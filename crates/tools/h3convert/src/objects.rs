@@ -1,0 +1,745 @@
+//! Halo 3 scenery, devices and the sky as Halo 2 objects for the store
+//! (docs/tools/h3/objects.md).
+//!
+//! An object placed by the scenario (`scen`, `mach`, `ctrl`) becomes a chain
+//! of Halo 2 tags, each under `<prefix><Halo 3 path>`:
+//!
+//! | Halo 3 | Halo 2 | Written |
+//! |---|---|---|
+//! | `scen` | `scen` | object type 6, bounding sphere, `hlmt`, the render model as its one predicted resource |
+//! | `mach`, `ctrl` | `mach` (a control is placed as a machine) | object type 7, the same header; device and machine fields at their defaults, machine type platform (no behaviour of its own) |
+//! | `hlmt` (`+0x00` render model, `+0x10` collision model, `+0x20` animation, `+0x30` physics model) | `hlmt` | render and collision model, nodes from the render model, regions mapped to the collision regions by name, one material per collision material |
+//! | `mode` | `mode` | [`crate::model`] |
+//! | `coll` | `coll` | regions, permutations, BSPs ([`crate::collision::decode`]), nodes, pathfinding spheres; a scenery's BSPs get BSP physics slots, as retail Halo 2 scenery with no `phmo` |
+//!
+//! The level's sky (the scenario's `skies` block names a `scen`) becomes a
+//! Halo 2 `sky ` at `<prefix><scen path>` whose model is the sky object's
+//! render model laid out as strips for the sky draw, under
+//! `<prefix><mode path>_strips` ([`convert_sky`]).
+//!
+//! The object header is read from the tag's bytes (big-endian): `+0x00`
+//! object type, `+0x04` bounding radius, `+0x08` bounding offset, `+0x34`
+//! the `hlmt` reference, the layout `scen` and every object group share
+//! (`h3map` `defs/scen.txt`). Each reference read is checked to name its
+//! group, so a layout that is wrong on retail data is an error, never a
+//! misread.
+//!
+//! Nothing is dropped quietly: an animation graph or physics model (the
+//! object does not move: a lift's or man cannon's push is its physics),
+//! a collision model whose materials have no Halo 2 global material, and
+//! the render model's losses are each in [`Object::losses`].
+
+use std::collections::BTreeSet;
+use std::io::{Read, Seek};
+
+use h1store::key::Game;
+use h1store::{Built, Refs};
+use h3map::resource::MapSet;
+use h3map::tag::{Struct, Value};
+use h3map::{H3Map, TagId as H3Id};
+use map::build::{Block, FixupKind};
+use map::{FourCC, TagId};
+use tags::collision::{BSP_BLOCKS_SIZE, BSP_PHYSICS_SIZE, BSP_SIZE, BSP_STRIDES, Bsp, COLL_ROOT_SIZE};
+use tags::defs::{self, Defs, Record, Target, Val};
+use tags::repo::TagKey;
+
+use crate::model::{self, RenderModel};
+use crate::structure::{block, int, key};
+use crate::{Error, Result, collision, invalid};
+
+/// The own-datum stand-in of a converted tree (`h1_assets::models::SELF_ID`).
+pub const SELF_ID: TagId = h1_assets::models::SELF_ID;
+
+/// Object header offsets every Halo 3 object group shares (`defs/scen.txt`).
+pub mod header {
+    pub const OBJECT_TYPE: usize = 0x00;
+    pub const BOUNDING_RADIUS: usize = 0x04;
+    pub const BOUNDING_OFFSET: usize = 0x08;
+    /// The `hlmt` reference: group at `+0x34`, datum at `+0x40`.
+    pub const MODEL: usize = 0x34;
+    /// Bytes the header needs.
+    pub const LEN: usize = 0x44;
+}
+
+/// Halo 3 `hlmt` references (group at the offset, datum 12 bytes on).
+pub mod hlmt {
+    pub const RENDER: usize = 0x00;
+    pub const COLLISION: usize = 0x10;
+    pub const ANIMATION: usize = 0x20;
+    pub const PHYSICS: usize = 0x30;
+    pub const LEN: usize = 0x40;
+}
+
+/// Halo 2 object types (`obje +0`; docs/formats/tags/objects.md).
+pub const SCENERY_TYPE: u32 = 6;
+pub const MACHINE_TYPE: u32 = 7;
+/// `mach +0x11c`: platform, the machine type with no behaviour of its own
+/// (a door runs its open timer, a gear loops its position;
+/// `h1objects::rebuild::FIXTURE_MACHINE_TYPE`).
+pub const PLATFORM: u32 = 1;
+
+/// One converted tag: its key, tree, raw resources and the keys its stand-in
+/// datums name.
+#[derive(Debug, Clone)]
+pub struct Out {
+    pub key: TagKey,
+    pub root: Block,
+    pub raw: Vec<(Vec<u8>, u32)>,
+    pub refs: Refs,
+}
+
+impl Out {
+    /// The tag laid out for the store ([`SELF_ID`] its own datum).
+    pub fn to_store(&self) -> Result<Built> {
+        Ok(Built::new_in(Game::Halo3, self.key.clone(), &self.root, &self.raw, Some(SELF_ID), &self.refs, None)?)
+    }
+}
+
+/// A converted object (or sky) and the tags under it.
+#[derive(Debug, Clone)]
+pub struct Object {
+    /// The key a scenario palette (or skies block) names.
+    pub key: TagKey,
+    /// Every tag of the chain, the object first.
+    pub tags: Vec<Out>,
+    /// The placeholder shader keys the render model names.
+    pub materials: BTreeSet<TagKey>,
+    /// What the chain does not carry, each named, by the Halo 3 tag's key.
+    pub losses: Vec<(TagKey, String)>,
+}
+
+fn be16(b: &[u8], o: usize) -> u16 {
+    u16::from_be_bytes([b[o], b[o + 1]])
+}
+fn be32(b: &[u8], o: usize) -> u32 {
+    u32::from_be_bytes(b[o..o + 4].try_into().expect("4 bytes"))
+}
+fn bef32(b: &[u8], o: usize) -> f32 {
+    f32::from_bits(be32(b, o))
+}
+
+/// The key of a Halo 3 tag under `prefix`, in its own group.
+pub fn h3_key<R: Read + Seek>(m: &H3Map<R>, id: H3Id, prefix: &str) -> Result<TagKey> {
+    let g = m.tag_group(id)?.to_string();
+    let mut code = [b' '; 4];
+    for (d, s) in code.iter_mut().zip(g.bytes()) {
+        *d = s;
+    }
+    let path = m.tag_name(id).ok_or_else(|| invalid(format!("tag {id:?} has no name")))?;
+    Ok(key(prefix, FourCC(code), path))
+}
+
+/// The datum of the tag reference at `at` of `bytes` when it names `group`;
+/// `None` when it is null; an error naming `what` when it names another group.
+pub fn reference(bytes: &[u8], at: usize, group: &str, what: &str) -> Result<Option<H3Id>> {
+    if bytes.len() < at + 16 {
+        return Err(invalid(format!("{what}: the tag ends before its reference at {at:#x}")));
+    }
+    let g = be32(bytes, at);
+    let datum = H3Id(be32(bytes, at + 12));
+    if datum.is_none() {
+        return Ok(None);
+    }
+    let want = u32::from_be_bytes(group.as_bytes().try_into().map_err(|_| invalid("a group is four characters"))?);
+    if g != want {
+        return Err(invalid(format!(
+            "{what}: the reference at {at:#x} names group {:?}, not {group}",
+            String::from_utf8_lossy(&g.to_be_bytes())
+        )));
+    }
+    Ok(Some(datum))
+}
+
+/// The object header of a Halo 3 object tag's bytes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Header {
+    pub object_type: u16,
+    pub bounding_radius: f32,
+    pub bounding_offset: [f32; 3],
+    pub model: Option<H3Id>,
+}
+
+impl Header {
+    /// Reads the header out of `bytes`.
+    pub fn read(bytes: &[u8], what: &str) -> Result<Self> {
+        if bytes.len() < header::LEN {
+            return Err(invalid(format!("{what}: {} bytes, short of the object header", bytes.len())));
+        }
+        Ok(Self {
+            object_type: be16(bytes, header::OBJECT_TYPE),
+            bounding_radius: bef32(bytes, header::BOUNDING_RADIUS),
+            bounding_offset: [0, 4, 8].map(|k| bef32(bytes, header::BOUNDING_OFFSET + k)),
+            model: reference(bytes, header::MODEL, "hlmt", what)?,
+        })
+    }
+}
+
+/// The four references of a Halo 3 `hlmt`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ModelRefs {
+    pub render: Option<H3Id>,
+    pub collision: Option<H3Id>,
+    pub animation: Option<H3Id>,
+    pub physics: Option<H3Id>,
+}
+
+impl ModelRefs {
+    /// Reads them out of an `hlmt`'s bytes.
+    pub fn read(bytes: &[u8], what: &str) -> Result<Self> {
+        Ok(Self {
+            render: reference(bytes, hlmt::RENDER, "mode", what)?,
+            collision: reference(bytes, hlmt::COLLISION, "coll", what)?,
+            animation: reference(bytes, hlmt::ANIMATION, "jmad", what)?,
+            physics: reference(bytes, hlmt::PHYSICS, "phmo", what)?,
+        })
+    }
+}
+
+// ---- collision ------------------------------------------------------------
+
+/// A Halo 3 collision model in Halo 2's terms.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Collision {
+    /// Material names (a surface with none takes an extra
+    /// [`crate::materials::DEFAULT`] at the end).
+    pub materials: Vec<String>,
+    pub regions: Vec<CollRegion>,
+    /// Name, region, parent, next sibling, first child.
+    pub nodes: Vec<(String, i16, i16, i16, i16)>,
+    /// Node, centre, radius.
+    pub spheres: Vec<(i16, [f32; 3], f32)>,
+    /// Flag bits Halo 2's surface has no field for.
+    pub dropped: collision::Dropped,
+}
+
+/// A collision region.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CollRegion {
+    pub name: String,
+    /// Each permutation: its name and BSPs (node, BSP).
+    pub permutations: Vec<(String, Vec<(i16, Bsp)>)>,
+}
+
+fn sid<R: Read + Seek>(m: &H3Map<R>, s: &Struct, name: &str) -> Result<String> {
+    let id = int(s, name)? as u32;
+    if id == 0 {
+        return Ok(String::new());
+    }
+    m.string_id(id)
+        .map(str::to_owned)
+        .ok_or_else(|| invalid(format!("{} {name}: string id {id:#x} not in the map's table", s.def.name)))
+}
+
+/// The element bytes of the block field `name` of `s`.
+fn raw_block<R: Read + Seek>(m: &mut H3Map<R>, s: &Struct, name: &str, stride: usize) -> Result<Vec<u8>> {
+    match s.get(name) {
+        Some(Value::Block(b)) if b.elements.is_empty() => Ok(Vec::new()),
+        Some(Value::Block(b)) => Ok(m.read_tag_addr(b.addr, b.elements.len() * stride)?),
+        _ => Err(invalid(format!("{} has no block {name}", s.def.name))),
+    }
+}
+
+/// The eight block fields of a collision BSP, in [`collision::STRIDES`] order.
+pub const BSP_BLOCKS: [&str; 8] =
+    ["bsp3d_nodes", "planes", "leaves", "bsp2d_references", "bsp2d_nodes", "surfaces", "edges", "vertices"];
+
+/// Reads the collision model `id` of `m`. A collision BSP in a `coll` is
+/// the structure's own layout ([`collision::decode`]), in tag memory.
+pub fn read_collision<R: Read + Seek>(m: &mut H3Map<R>, id: H3Id) -> Result<Collision> {
+    let tag = m.read_typed(id)?;
+    let r = &tag.root;
+    let mut out = Collision::default();
+    for e in block(r, "materials")? {
+        out.materials.push(sid(m, e, "name")?);
+    }
+    let default = out.materials.len() as u16;
+    let mut any_none = false;
+    for g in block(r, "regions")? {
+        let mut region = CollRegion { name: sid(m, g, "name")?, permutations: Vec::new() };
+        for p in block(g, "permutations")? {
+            let mut bsps = Vec::new();
+            for b in block(p, "bsps")? {
+                let mut blocks: [Vec<u8>; 8] = Default::default();
+                for (k, name) in BSP_BLOCKS.iter().enumerate() {
+                    blocks[k] = raw_block(m, b, name, collision::STRIDES[k])?;
+                }
+                let count = out.materials.len();
+                let bsp = collision::decode_counted(
+                    &blocks,
+                    |mat| {
+                        if mat < 0 {
+                            any_none = true;
+                            return Ok(default);
+                        }
+                        if mat as usize >= count {
+                            return Err(invalid(format!("a surface names collision material {mat} of {count}")));
+                        }
+                        Ok(mat as u16)
+                    },
+                    &mut out.dropped,
+                )?;
+                bsps.push((int(b, "node_index")? as i16, bsp));
+            }
+            region.permutations.push((sid(m, p, "name")?, bsps));
+        }
+        out.regions.push(region);
+    }
+    if any_none {
+        out.materials.push(crate::materials::DEFAULT.to_owned());
+    }
+    for n in block(r, "nodes")? {
+        out.nodes.push((
+            sid(m, n, "name")?,
+            int(n, "unknown_4")? as i16,
+            int(n, "parent_node_index")? as i16,
+            int(n, "next_sibling_node_index")? as i16,
+            int(n, "first_child_node_index")? as i16,
+        ));
+    }
+    for s in block(r, "pathfinding_spheres")? {
+        let c = s.floats("center").ok_or_else(|| invalid("a pathfinding sphere has no center"))?;
+        out.spheres.push((
+            int(s, "node_index")? as i16,
+            [c[0], c[1], c[2]],
+            s.float("radius").ok_or_else(|| invalid("a pathfinding sphere has no radius"))?,
+        ));
+    }
+    Ok(out)
+}
+
+fn array(elements: Vec<Block>, stride: usize) -> Block {
+    let mut out = Block::zeroed(elements.len() * stride);
+    for (i, e) in elements.into_iter().enumerate() {
+        out.bytes[i * stride..(i + 1) * stride].copy_from_slice(&e.bytes);
+        for mut f in e.fixups {
+            f.offset += (i * stride) as u32;
+            out.fixups.push(f);
+        }
+    }
+    out
+}
+
+fn put_block(parent: &mut Block, at: u32, elements: Vec<Block>, stride: usize) {
+    if !elements.is_empty() {
+        let n = elements.len() as u32;
+        parent.block(at, n, array(elements, stride));
+    }
+}
+
+fn put_sid(b: &mut Block, at: usize, name: &str) {
+    if !name.is_empty() {
+        b.string_id(at as u32, name);
+    }
+}
+
+/// One Halo 2 BSP element (`0x44`): the node word, then the eight blocks
+/// (`h1objects::coll`, the layout the Halo 1 import writes).
+fn bsp_element(bsp: &Bsp, node: i16) -> Block {
+    let enc = bsp.encode_blocks(0);
+    let mut e = Block::zeroed(BSP_SIZE);
+    e.put_u32(0, node as u16 as u32);
+    let mut at = BSP_BLOCKS_SIZE;
+    for (i, stride) in BSP_STRIDES.iter().enumerate() {
+        let count = u32::from_le_bytes(enc[i * 8..i * 8 + 4].try_into().expect("4 bytes")) as usize;
+        let len = count * stride;
+        if count > 0 {
+            e.block(4 + 8 * i as u32, count as u32, Block::new(enc[at..at + len].to_vec()));
+        }
+        at += len;
+    }
+    e
+}
+
+/// The Halo 2 `coll` tree (`h1objects::coll::convert_collision`'s layout):
+/// materials `+0x14`, regions `+0x1c` (permutations `+4`: BSPs `+4`, BSP
+/// physics slots `+0xc`), pathfinding spheres `+0x24`, nodes `+0x2c`.
+/// `bsp_physics`: write a slot per BSP (a scenery's, as retail scenery with
+/// no `phmo`).
+pub fn coll_root(c: &Collision, bsp_physics: bool) -> Block {
+    let mut root = Block::zeroed(COLL_ROOT_SIZE);
+    let materials = c
+        .materials
+        .iter()
+        .map(|m| {
+            let mut b = Block::zeroed(4);
+            put_sid(&mut b, 0, m);
+            b
+        })
+        .collect();
+    put_block(&mut root, 0x14, materials, 4);
+    let mut regions = Vec::new();
+    for g in &c.regions {
+        let mut perms = Vec::new();
+        for (name, bsps) in &g.permutations {
+            let mut e = Block::zeroed(0x14);
+            put_sid(&mut e, 0, name);
+            put_block(&mut e, 4, bsps.iter().map(|(n, b)| bsp_element(b, *n)).collect(), BSP_SIZE);
+            if bsp_physics && !bsps.is_empty() {
+                let slots: Vec<Block> = bsps.iter().map(|(_, b)| h1convert::bsp_physics::slot(b, SELF_ID).0).collect();
+                let n = slots.len() as u32;
+                e.block(0xc, n, array(slots, BSP_PHYSICS_SIZE).aligned(16));
+            }
+            perms.push(e);
+        }
+        let mut e = Block::zeroed(12);
+        put_sid(&mut e, 0, &g.name);
+        put_block(&mut e, 4, perms, 0x14);
+        regions.push(e);
+    }
+    put_block(&mut root, 0x1c, regions, 12);
+    let spheres = c
+        .spheres
+        .iter()
+        .map(|(node, centre, radius)| {
+            let mut b = Block::zeroed(0x14);
+            b.put_u16(0, *node as u16);
+            for (k, v) in centre.iter().enumerate() {
+                b.put_f32(4 + 4 * k, *v);
+            }
+            b.put_f32(0x10, *radius);
+            b
+        })
+        .collect();
+    put_block(&mut root, 0x24, spheres, 0x14);
+    let nodes = c
+        .nodes
+        .iter()
+        .map(|(name, region, parent, sibling, child)| {
+            let mut b = Block::zeroed(12);
+            put_sid(&mut b, 0, name);
+            b.put_u16(4, *region as u16)
+                .put_u16(6, *parent as u16)
+                .put_u16(8, *sibling as u16)
+                .put_u16(10, *child as u16);
+            b
+        })
+        .collect();
+    put_block(&mut root, 0x2c, nodes, 12);
+    root
+}
+
+// ---- hlmt -----------------------------------------------------------------
+
+fn def(group: &[u8; 4]) -> &'static tags::defs::StructDef {
+    Defs::builtin().group(FourCC(*group)).expect("a Halo 2 definition")
+}
+
+fn set(r: &mut Record, path: &str, v: Val) -> Result<()> {
+    r.set(path, v).map_err(|e| invalid(e.to_string()))
+}
+
+fn built(d: &tags::defs::StructDef, r: &Record) -> Result<Block> {
+    defs::to_built(d, r, &mut |_| None).map_err(|e| invalid(e.to_string()))
+}
+
+/// `hlmt +0x58`: the materials (`0x14` each; `h1objects::rebuild::HLMT_MATERIALS`).
+/// Element `k` is collision material `k`: its name, `+4` `0xffff0000`, `+8`
+/// `k | 0xffff0000`, the global material's name at `+0xc` and its index at
+/// `+0x10`. The engine reads element `i` for a ray's hit on material `i`
+/// with no bound check (E `0x000d8ae0`).
+pub const HLMT_MATERIALS: u32 = 0x58;
+pub const HLMT_MATERIAL: usize = 0x14;
+
+/// The Halo 2 global material of each collision material, in order, or the
+/// names that have none.
+pub fn global_materials(names: &[String], halo2: &[String]) -> std::result::Result<Vec<(String, i16)>, String> {
+    let mut out = Vec::new();
+    let mut missing = Vec::new();
+    for n in names {
+        let to = crate::materials::halo2_name(n, halo2);
+        match to.and_then(|to| halo2.iter().position(|g| g == to).map(|i| (to, i))) {
+            Some((to, i)) => out.push((to.to_owned(), i as i16)),
+            None => missing.push(format!("{n:?}")),
+        }
+    }
+    if missing.is_empty() { Ok(out) } else { Err(missing.join(", ")) }
+}
+
+/// For each render region, the collision region of the same name and per
+/// permutation the collision permutation of the same name (-1 none).
+pub fn region_map(render: &[(String, Vec<String>)], coll: &[(String, Vec<String>)]) -> Vec<(i8, Vec<i8>)> {
+    render
+        .iter()
+        .map(|(name, perms)| {
+            let Some(r) = coll.iter().position(|c| &c.0 == name) else {
+                return (-1, vec![-1; perms.len()]);
+            };
+            let cp = &coll[r].1;
+            (r as i8, perms.iter().map(|p| cp.iter().position(|q| q == p).map_or(-1, |i| i as i8)).collect())
+        })
+        .collect()
+}
+
+/// The Halo 2 `hlmt` tree: the render model, the collision model, the
+/// nodes, the regions and the materials.
+pub fn hlmt_root(
+    h1: &h1_assets::models::h1::Model,
+    render: TagId,
+    coll: Option<(TagId, &Collision, &[(String, i16)])>,
+) -> Result<Block> {
+    let d = def(b"hlmt");
+    let mut r = defs::default_record(d);
+    set(&mut r, "render_model", Val::tag(FourCC(*b"mode"), render))?;
+    set(&mut r, "collision_model", Val::tag(FourCC(*b"coll"), coll.map_or(TagId::NULL, |c| c.0)))?;
+    set(&mut r, "animation_group", Val::Int(i64::from(u32::MAX)))?;
+    set(&mut r, "physics_model", Val::tag(FourCC(*b"phmo"), TagId::NULL))?;
+    let (count, nodes) = h1_assets::models::mode::hlmt_nodes(h1);
+    let node_def = d.child("nodes").expect("hlmt nodes");
+    let nodes = defs::from_built_array(node_def, &nodes, count).map_err(|e| invalid(format!("hlmt nodes: {e}")))?;
+    set(&mut r, "nodes", Val::Block(nodes))?;
+    let render_names: Vec<(String, Vec<String>)> = h1
+        .regions
+        .iter()
+        .map(|g| (g.name.clone(), g.permutations.iter().map(|p| p.name.clone()).collect()))
+        .collect();
+    let coll_names: Vec<(String, Vec<String>)> = coll.map_or_else(Vec::new, |c| {
+        c.1.regions
+            .iter()
+            .map(|g| (g.name.clone(), g.permutations.iter().map(|p| p.0.clone()).collect()))
+            .collect()
+    });
+    let map = region_map(&render_names, &coll_names);
+    let region_def = d.child("regions").expect("hlmt regions");
+    let perm_def = d.child("regions.permutations").expect("hlmt permutations");
+    let mut regions = Vec::new();
+    for ((name, perms), (c, cp)) in render_names.iter().zip(&map) {
+        let mut e = defs::default_record(region_def);
+        set(&mut e, "name", Val::text(name))?;
+        set(&mut e, "collision_region", Val::Int((*c).into()))?;
+        set(&mut e, "physics_region", Val::Int(0))?;
+        let mut out = Vec::new();
+        for (p, c) in perms.iter().zip(cp) {
+            let mut q = defs::default_record(perm_def);
+            set(&mut q, "name", Val::text(p))?;
+            set(&mut q, "collision_permutation", Val::Int((*c).into()))?;
+            set(&mut q, "physics_permutation", Val::Int(0))?;
+            out.push(q);
+        }
+        set(&mut e, "permutations", Val::Block(out))?;
+        regions.push(e);
+    }
+    set(&mut r, "regions", Val::Block(regions))?;
+    let mut root = built(d, &r)?;
+    if let Some((_, c, globals)) = coll {
+        let mut b = Block::zeroed(HLMT_MATERIAL * c.materials.len());
+        for (k, (name, (global, index))) in c.materials.iter().zip(globals).enumerate() {
+            let at = HLMT_MATERIAL * k;
+            put_sid(&mut b, at, name);
+            b.put_u32(at + 4, 0xffff_0000);
+            b.put_u32(at + 8, 0xffff_0000 | k as u32);
+            b.string_id((at + 0xc) as u32, global);
+            b.put_u32(at + 0x10, *index as u16 as u32);
+        }
+        root.fixups.retain(|f| f.offset != HLMT_MATERIALS);
+        let a = HLMT_MATERIALS as usize;
+        root.bytes[a..a + 8].fill(0);
+        if !c.materials.is_empty() {
+            root.fixup(HLMT_MATERIALS, FixupKind::Block { count: c.materials.len() as u32, child: b });
+        }
+    }
+    Ok(root)
+}
+
+// ---- the object -----------------------------------------------------------
+
+/// The Halo 2 object root of `group` (`scen` or `mach`): the header's type,
+/// bounding sphere and model, the render model as its one predicted
+/// resource (kind 2, index -1, as every retail vehicle lists its `mode`).
+pub fn object_root(group: &[u8; 4], h: &Header, hlmt: TagId, mode: TagId) -> Result<Block> {
+    let d = def(group);
+    let mut r = defs::default_record(d);
+    let (obje, ty) = match group {
+        b"scen" => ("object", SCENERY_TYPE),
+        b"mach" => ("devi.obje", MACHINE_TYPE),
+        g => return Err(invalid(format!("no Halo 2 object root for {}", FourCC(*g)))),
+    };
+    set(&mut r, &format!("{obje}.object_type"), Val::Enum(ty))?;
+    set(&mut r, &format!("{obje}.bounding_radius"), Val::Float(h.bounding_radius))?;
+    set(&mut r, &format!("{obje}.bounding_offset"), Val::floats(&h.bounding_offset))?;
+    set(&mut r, &format!("{obje}.model"), Val::tag(FourCC(*b"hlmt"), hlmt))?;
+    let pd = d.child(&format!("{obje}.predicted_resources")).expect("obje predicted resources");
+    let mut p = defs::default_record(pd);
+    set(&mut p, "type", Val::Enum(2))?;
+    set(&mut p, "resource_index", Val::Int(-1))?;
+    set(&mut p, "tag", Val::Datum(Target::Id(mode)))?;
+    set(&mut r, &format!("{obje}.predicted_resources"), Val::Block(vec![p]))?;
+    if group == b"mach" {
+        set(&mut r, "machine_type", Val::Enum(PLATFORM))?;
+    }
+    built(d, &r)
+}
+
+/// The render model of `id`, read and wound; its losses go to `losses`.
+fn render_model<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    id: H3Id,
+    prefix: &str,
+    losses: &mut Vec<(TagKey, String)>,
+) -> Result<(TagKey, RenderModel)> {
+    let k = h3_key(&set.main, id, prefix)?;
+    let mut m = model::read(set, id, prefix)?;
+    model::wind(&mut m.meshes);
+    for l in std::mem::take(&mut m.losses) {
+        losses.push((k.clone(), l));
+    }
+    Ok((k, m))
+}
+
+fn mode_out(m: &RenderModel, key: TagKey, h1: &h1_assets::models::h1::Model, strips: bool) -> Result<Out> {
+    let mut refs = Refs::new();
+    let shaders: Vec<TagId> = m.materials.iter().map(|x| refs.id(&x.key)).collect();
+    let name = key.path.rsplit('\\').next().unwrap_or(&key.path).to_owned();
+    let c = model::convert(h1, &name, &shaders, strips)?;
+    Ok(Out { key, root: c.root, raw: c.raw, refs })
+}
+
+/// Converts the object `id` of `set` (a `scen`, `mach` or `ctrl`) and the
+/// tags under it, every key under `prefix`; `halo2` are Halo 2's global
+/// material names. An error names why the object cannot be placed.
+pub fn convert_object<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    id: H3Id,
+    prefix: &str,
+    halo2: &[String],
+) -> Result<Object> {
+    let source = h3_key(&set.main, id, prefix)?;
+    let what = source.to_string();
+    let group: &[u8; 4] = match &source.group.0 {
+        b"scen" => b"scen",
+        b"mach" | b"ctrl" => b"mach",
+        g => return Err(Error::Unsupported(format!("{what}: a {} object", FourCC(*g)))),
+    };
+    let mut losses = Vec::new();
+    if &source.group.0 == b"ctrl" {
+        losses.push((
+            source.clone(),
+            "placed as a machine: Halo 2's control placements (scenario +0xb8) have no checked layout; it does not operate".into(),
+        ));
+    }
+    let bytes = set.main.read_tag(id)?;
+    let h = Header::read(&bytes, &what)?;
+    let hlmt_id = h.model.ok_or_else(|| invalid(format!("{what}: no model (hlmt)")))?;
+    let hlmt_key = h3_key(&set.main, hlmt_id, prefix)?;
+    let refs3 = ModelRefs::read(&set.main.read_tag(hlmt_id)?, &hlmt_key.to_string())?;
+    if let Some(a) = refs3.animation {
+        let k = h3_key(&set.main, a, prefix)?;
+        losses.push((k, format!("{what}: its animation graph is not converted: the object does not animate")));
+    }
+    if let Some(p) = refs3.physics {
+        let k = h3_key(&set.main, p, prefix)?;
+        losses.push((
+            k,
+            format!("{what}: its physics model is not converted: the object is static, and what its physics does (a lift's or man cannon's push) does not happen"),
+        ));
+    }
+    let render = refs3.render.ok_or_else(|| invalid(format!("{hlmt_key}: no render model")))?;
+    let (mode_key, m) = render_model(set, render, prefix, &mut losses)?;
+    let h1 = model::to_halo1(&m, false)?;
+    let mode = mode_out(&m, mode_key.clone(), &h1, false)?;
+
+    let mut tags = Vec::new();
+    let mut hlmt_refs = Refs::new();
+    let mode_id = hlmt_refs.id(&mode_key);
+    let coll = match refs3.collision {
+        None => None,
+        Some(c) => {
+            let coll_key = h3_key(&set.main, c, prefix)?;
+            match read_collision(&mut set.main, c) {
+                Err(e) => {
+                    losses.push((coll_key, format!("{what}: collision left out: {e}")));
+                    None
+                }
+                Ok(col) => match global_materials(&col.materials, halo2) {
+                    Err(names) => {
+                        losses.push((
+                            coll_key,
+                            format!("{what}: collision left out: collision materials with no Halo 2 global material: {names}"),
+                        ));
+                        None
+                    }
+                    Ok(globals) => {
+                        if col.dropped.slip + col.dropped.plane_negated > 0 {
+                            losses.push((
+                                coll_key.clone(),
+                                format!(
+                                    "surface flags Halo 2 has no field for: slip on {}, plane negated on {}",
+                                    col.dropped.slip, col.dropped.plane_negated
+                                ),
+                            ));
+                        }
+                        Some((coll_key, col, globals))
+                    }
+                },
+            }
+        }
+    };
+    let coll_id = coll.as_ref().map(|c| hlmt_refs.id(&c.0));
+    let hlmt_root = hlmt_root(&h1, mode_id, coll.as_ref().zip(coll_id).map(|(c, id)| (id, &c.1, c.2.as_slice())))?;
+
+    let key = TagKey::new(FourCC(*group), source.path.clone());
+    let mut obj_refs = Refs::new();
+    let hlmt_ref = obj_refs.id(&hlmt_key);
+    let mode_ref = obj_refs.id(&mode_key);
+    let root = object_root(group, &h, hlmt_ref, mode_ref)?;
+    tags.push(Out { key: key.clone(), root, raw: Vec::new(), refs: obj_refs });
+    tags.push(Out { key: hlmt_key, root: hlmt_root, raw: Vec::new(), refs: hlmt_refs });
+    if let Some((coll_key, col, _)) = &coll {
+        tags.push(Out { key: coll_key.clone(), root: coll_root(col, group == b"scen"), raw: Vec::new(), refs: Refs::new() });
+    }
+    let materials = m.materials.iter().map(|x| x.key.clone()).collect();
+    tags.push(mode);
+    Ok(Object { key, tags, materials, losses })
+}
+
+/// The Halo 2 `sky ` tree: its model, scale 1, camera translation scale 0
+/// (the sky's translation is that scale times the camera position, E
+/// `0x0003ebd0`: Halo 3's sky object stands where it was built, so it stays
+/// put), the fallback object-lighting colour, no fog (the level's fog is
+/// the scenario's authored atmosphere), no lights.
+pub fn sky_root(model: TagId, fallback: [f32; 3]) -> Result<Block> {
+    let d = def(b"sky ");
+    let mut r = defs::default_record(d);
+    set(&mut r, "model", Val::tag(FourCC(*b"mode"), model))?;
+    set(&mut r, "model_scale", Val::Float(1.0))?;
+    set(&mut r, "camera_translation_scale", Val::Float(0.0))?;
+    set(&mut r, "fallback_color", Val::floats(&fallback))?;
+    built(d, &r)
+}
+
+/// Converts the sky object `id` (a `scen` the skies block names) as a Halo
+/// 2 `sky ` at `<prefix><scen path>` whose model is the object's render
+/// model laid out as strips, at `<prefix><mode path>_strips`.
+pub fn convert_sky<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, prefix: &str, fallback: [f32; 3]) -> Result<Object> {
+    let source = h3_key(&set.main, id, prefix)?;
+    let what = source.to_string();
+    let bytes = set.main.read_tag(id)?;
+    let h = Header::read(&bytes, &what)?;
+    let hlmt_id = h.model.ok_or_else(|| invalid(format!("{what}: the sky object has no model (hlmt)")))?;
+    let hlmt_key = h3_key(&set.main, hlmt_id, prefix)?;
+    let refs3 = ModelRefs::read(&set.main.read_tag(hlmt_id)?, &hlmt_key.to_string())?;
+    let mut losses = Vec::new();
+    for (r, why) in [
+        (refs3.collision, "its collision model: the sky is not collided with"),
+        (refs3.animation, "its animation graph: the sky does not animate"),
+        (refs3.physics, "its physics model"),
+    ] {
+        if let Some(r) = r {
+            losses.push((h3_key(&set.main, r, prefix)?, format!("{what}: the sky leaves out {why}")));
+        }
+    }
+    let render = refs3.render.ok_or_else(|| invalid(format!("{hlmt_key}: no render model")))?;
+    let (mode_key, m) = render_model(set, render, prefix, &mut losses)?;
+    let strips_key = TagKey::new(FourCC(*b"mode"), format!("{}_strips", mode_key.path));
+    let h1 = model::to_halo1(&m, true)?;
+    let mode = mode_out(&m, strips_key.clone(), &h1, true)?;
+    let key = TagKey::new(FourCC(*b"sky "), source.path.clone());
+    let mut refs = Refs::new();
+    let model_id = refs.id(&strips_key);
+    let root = sky_root(model_id, fallback)?;
+    let materials = m.materials.iter().map(|x| x.key.clone()).collect();
+    Ok(Object { key: key.clone(), tags: vec![Out { key, root, raw: Vec::new(), refs }, mode], materials, losses })
+}
+
+#[cfg(test)]
+#[path = "objects_tests.rs"]
+mod tests;

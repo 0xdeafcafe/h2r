@@ -2,14 +2,18 @@
 //! (docs/tools/h3/scenario.md).
 //!
 //! [`read`] takes what the conversion needs out of the typed Halo 3 `scnr`
-//! ([`Source`]): its one player starting location and every object
-//! placement with its palette entry's tag and its multiplayer fields.
+//! ([`Source`]): its one player starting location, every object
+//! placement with its palette entry's tag and its multiplayer fields, the
+//! skies and the decal palette.
 //! [`convert`] writes a Halo 2 scenario from nothing (every root field
 //! empty, as `h1campaign::scenario::fresh_root` starts) with these fields:
 //!
 //! | Halo 2 field | Stride | From |
 //! |---|---|---|
+//! | `+0x08` skies | `0x08` | each `skies` element's sky, the `sky ` [`Level::skies`] names |
 //! | `+0x10` scenario type | | 1, multiplayer |
+//! | `+0x50` scenery, `+0x58` its palette | `0x5c`, `0x28` | every scenery placement outside `objects\multi\`, on the object [`Level::objects`] names ([`object_placement`]) |
+//! | `+0xa8` machines, `+0xb0` their palette | `0x48`, `0x28` | every machine and control placement, the same way |
 //! | `+0x100` player starting locations | `0x34` | the starting location, every `respawn_point` and `respawn_point_invisible` scenery placement, every `<mode>_initial_spawn_point` |
 //! | `+0x118` netgame flags | `0x20` | the CTF flag spawns and return areas, assault bomb spawns and goals, oddball spawns, territories and King of the Hill hills (crates) |
 //! | `+0x120` netgame equipment | `0x90` | every weapon, equipment and vehicle placement, its tag the one [`Level::items`] names |
@@ -21,8 +25,9 @@
 //! ([`Bases`]) with the fields above written over it. Anything the
 //! conversion does not write is in [`Report::unmapped`], named with the
 //! Halo 3 tag it came from: a placement left out (a respawn zone, a
-//! Juggernaut or VIP goal, scenery and props of slice 8, an item whose
-//! role Halo 2 lacks) and a field a written placement loses.
+//! Juggernaut or VIP goal, a crate, an object that did not convert, a
+//! decal ([`DECALS_LEFT_OUT`]), an item whose role Halo 2 lacks) and a
+//! field a written placement loses (a device's groups).
 
 use std::collections::BTreeMap;
 use std::io::{Read, Seek};
@@ -187,7 +192,7 @@ pub struct Mp {
 }
 
 /// One object placement of the Halo 3 scenario.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Placement {
     /// The placement block (`scenery`, `weapons`, `crates`, ...).
     pub block: &'static str,
@@ -203,6 +208,13 @@ pub struct Placement {
     pub bsp: i16,
     /// `None` for a block with no multiplayer fields (bipeds, machines).
     pub mp: Option<Mp>,
+    /// `scale`; 0 is 1, as in Halo 2.
+    pub scale: f32,
+    /// `placement_flags`: bit 0 not placed automatically.
+    pub flags: u32,
+    /// A device's `power_group_index` and `position_group_index` (-1 none;
+    /// both -1 for a placement that is not a device's).
+    pub groups: [i16; 2],
 }
 
 /// One `player_starting_locations` element.
@@ -231,6 +243,10 @@ pub struct Source {
     pub starts: Vec<Start>,
     pub placements: Vec<Placement>,
     pub profiles: Vec<Profile>,
+    /// The `skies` block: each element's sky object (`scen`).
+    pub skies: Vec<Option<Object>>,
+    /// The decal palette's tags, each with the decals placed from it.
+    pub decals: Vec<(Option<Object>, usize)>,
 }
 
 /// The placement blocks read: block, palette, the palette entry's
@@ -348,13 +364,135 @@ pub fn read<R: Read + Seek>(map: &H3Map<R>, scnr: &Struct, path: &str) -> Result
                 rotation: floats(p, "rotation")?,
                 bsp: p.int("origin_bsp_index").unwrap_or(0) as i16,
                 mp: mp_of(p)?,
+                scale: p.float("scale").unwrap_or(1.0),
+                flags: p.int("placement_flags").unwrap_or(0) as u32,
+                groups: [
+                    p.int("power_group_index").unwrap_or(-1) as i16,
+                    p.int("position_group_index").unwrap_or(-1) as i16,
+                ],
             });
         }
+    }
+    for s in scnr.block("skies").unwrap_or_default() {
+        out.skies.push(object(s, "sky_object"));
+    }
+    let decals = scnr.block("decals").unwrap_or_default();
+    for (k, e) in scnr.block("decal_palette").unwrap_or_default().iter().enumerate() {
+        let n = decals.iter().filter(|d| d.int("palette_index") == Some(k as i64)).count();
+        out.decals.push((object(e, "decal"), n));
     }
     Ok(out)
 }
 
 // ---- the conversion ------------------------------------------------------
+
+/// `scnr +0x08`: the skies, an 8-byte `sky ` reference each
+/// (`h1convert::sky::SKIES`); every converted cluster shows sky 0.
+pub const SKIES: u32 = 0x08;
+pub const SKY: usize = 8;
+/// A scenery placement's bytes (`+0x50`, E: the object type table
+/// `0x00468630`).
+pub const SCENERY_PLACEMENT: usize = 0x5c;
+/// A machine placement's bytes (`+0xa8`).
+pub const MACHINE_PLACEMENT: usize = 0x48;
+/// The high word of a converted placement's unique ID (`+0x28`): `H3`.
+pub const UNIQUE_ID_HIGH: u32 = 0x4833;
+
+/// Halo 2 object types, a placement's `+0x2e` (docs/formats/tags/objects.md).
+pub mod object_type {
+    pub const SCENERY: u8 = 6;
+    pub const MACHINE: u8 = 7;
+}
+
+/// Object placement fields (`map::scenario_layout`, the common head; the
+/// rest as `h1convert::convert::halo1::scenery_placement` writes them).
+pub mod placement {
+    pub const PALETTE: usize = 0x00;
+    pub const NAME: usize = 0x02;
+    pub const FLAGS: usize = 0x04;
+    pub const POSITION: usize = 0x08;
+    pub const ROTATION: usize = 0x14;
+    pub const SCALE: usize = 0x20;
+    pub const UNIQUE_ID: usize = 0x28;
+    pub const ORIGIN_BSP: usize = 0x2c;
+    pub const TYPE: usize = 0x2e;
+    pub const SOURCE: usize = 0x2f;
+    pub const WORD_32: usize = 0x32;
+    /// A machine's power and position groups (`i16`, -1 none), then its
+    /// device and machine flags.
+    pub const POWER_GROUP: usize = 0x34;
+    pub const POSITION_GROUP: usize = 0x36;
+}
+
+/// Why a Halo 3 decal is not placed.
+pub const DECALS_LEFT_OUT: &str = "a decal (decs, drawn with an rmd material): Halo 2's scenario decals name a deca with its own bitmap and blend, and the rmd decal family is slice 11; not placed";
+
+/// One object block in the making: its palette (the converted objects'
+/// stand-in datums) and placements.
+#[derive(Default)]
+struct Placed {
+    palette: Vec<map::TagId>,
+    placements: Vec<Block>,
+}
+
+impl Placed {
+    fn slot(&mut self, id: map::TagId) -> u16 {
+        match self.palette.iter().position(|&p| p == id) {
+            Some(i) => i as u16,
+            None => {
+                self.palette.push(id);
+                (self.palette.len() - 1) as u16
+            }
+        }
+    }
+}
+
+/// A Halo 2 object placement of `len` bytes from `p`, on palette entry
+/// `slot`: no name, Halo 3's "not placed automatically" bit, position,
+/// rotation, scale, unique ID `H3` and `unique`, the object type, source
+/// editor, and the words the Halo 1 import writes -1 (`+0x2c`, `+0x32`); a
+/// machine's power and position groups none.
+pub fn object_placement(p: &Placement, slot: u16, unique: u32, ty: u8, len: usize) -> Block {
+    let mut b = Block::zeroed(len);
+    b.put_u16(placement::PALETTE, slot)
+        .put_u16(placement::NAME, u16::MAX)
+        .put_u32(placement::FLAGS, p.flags & 1);
+    put3(&mut b, placement::POSITION, p.position);
+    put3(&mut b, placement::ROTATION, p.rotation);
+    b.put_f32(placement::SCALE, if p.scale == 0.0 { 1.0 } else { p.scale })
+        .put_u32(placement::UNIQUE_ID, UNIQUE_ID_HIGH << 16 | (unique & 0xffff))
+        .put_u16(placement::ORIGIN_BSP, u16::MAX)
+        .put_u16(placement::WORD_32, u16::MAX);
+    b.bytes[placement::TYPE] = ty;
+    b.bytes[placement::SOURCE] = 1;
+    if len >= MACHINE_PLACEMENT && ty == object_type::MACHINE {
+        b.put_u16(placement::POWER_GROUP, u16::MAX).put_u16(placement::POSITION_GROUP, u16::MAX);
+    }
+    b
+}
+
+/// What a written object placement loses, each named.
+fn object_losses(p: &Placement) -> Vec<String> {
+    let mut out = Vec::new();
+    if p.groups.iter().any(|&g| g >= 0) {
+        out.push(format!(
+            "device groups (power {}, position {}): not converted; the device is static",
+            p.groups[0], p.groups[1]
+        ));
+    }
+    if p.flags & !1 != 0 {
+        out.push(format!("placement_flags {:#x}: only bit 0 (not placed automatically) is written", p.flags));
+    }
+    if let Some(mp) = &p.mp {
+        if mp.modes != 0 && mp.modes & 0x7f != 0x7f {
+            out.push(format!("game_engine_flags {:#x}: placed in every game", mp.modes));
+        }
+        if mp.symmetric != 0 {
+            out.push(format!("symmetric_placement {}: placed in every game", mp.symmetric));
+        }
+    }
+    out
+}
 
 /// The retail elements every converted start, flag and item is written
 /// over: each the first of its block in a retail Halo 2 multiplayer
@@ -407,6 +545,12 @@ pub struct BspRef {
 /// `0x0015ab46`: any other group leaves the definition -1).
 pub type Items<'a> = &'a dyn Fn(&Object) -> std::result::Result<TagKey, String>;
 
+/// The converted Halo 2 object (`scen`, `mach`) a scenery, machine or
+/// control placement names, or why there is none: the import's object step
+/// ([`crate::objects::convert_object`]). The same for a sky object and its
+/// Halo 2 `sky ` ([`crate::objects::convert_sky`]).
+pub type Objects<'a> = &'a dyn Fn(&Object) -> std::result::Result<TagKey, String>;
+
 /// What the conversion is given besides the source.
 pub struct Level<'a> {
     /// The scenario's key (`halo3\<scenario path>`).
@@ -420,6 +564,10 @@ pub struct Level<'a> {
     /// The Halo 2 collection of an item: the sandbox rows' Halo 2 tag, then
     /// the retail collection holding it alone.
     pub items: Items<'a>,
+    /// The object a scenery, machine or control placement names.
+    pub objects: Objects<'a>,
+    /// The `sky ` a skies element names.
+    pub skies: Objects<'a>,
 }
 
 /// One thing the conversion did not write, by the Halo 3 tag it came from.
@@ -448,6 +596,15 @@ pub struct Report {
     pub items: usize,
     /// Starting equipment entries written.
     pub starting: usize,
+    /// Scenery placements written (`+0x50`), and their palette's size.
+    pub scenery: usize,
+    pub scenery_palette: usize,
+    /// Machine placements written (`+0xa8`; controls among them), and their
+    /// palette's size.
+    pub machines: usize,
+    pub machine_palette: usize,
+    /// Skies written (`+0x08`).
+    pub skies: usize,
     /// Each thing not written, sorted, one entry per (tag, reason).
     pub unmapped: Vec<Unmapped>,
 }
@@ -503,6 +660,8 @@ enum Becomes {
     Territory,
     Hill,
     Item,
+    /// A scenery object or device, placed as a Halo 2 object.
+    Object,
     Dropped(String),
 }
 
@@ -567,13 +726,21 @@ fn becomes(p: &Placement) -> Becomes {
             }
             _ => Becomes::Dropped("a multiplayer object with no Halo 2 netgame flag".into()),
         },
-        "scenery" | "crates" | "machines" | "controls" | "sound_scenery" | "giants"
-        | "effect_scenery" | "bipeds" => Becomes::Dropped(format!(
-            "{} placement: scenery, devices and props are slice 8",
-            p.block
-        )),
+        "scenery" | "machines" | "controls" => Becomes::Object,
+        "crates" => Becomes::Dropped(
+            "a crate (a physics prop, Halo 2 `bloc`): its physics model is not converted".into(),
+        ),
+        "sound_scenery" => Becomes::Dropped("a sound scenery placement: the level's sound is slice 9".into()),
+        "giants" | "bipeds" => Becomes::Dropped(format!("a {} placement: Halo 3's units are slice 13", p.block)),
+        "effect_scenery" => Becomes::Dropped("an effect scenery placement: Halo 3's effects are not converted".into()),
         other => Becomes::Dropped(format!("{other} placement: no conversion")),
     }
+}
+
+/// Whether `p` is placed as a Halo 2 object (scenery, a machine, a
+/// control): what the import's object step converts first.
+pub fn is_object(p: &Placement) -> bool {
+    becomes(p) == Becomes::Object
 }
 
 /// Halo 2's team for a Halo 3 one: red, blue and neutral are the same
@@ -864,12 +1031,36 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
         .collect();
     let mut flags: Vec<Block> = Vec::new();
     let mut items: Vec<Block> = Vec::new();
+    let mut scenery = Placed::default();
+    let mut machines = Placed::default();
 
     for p in &src.placements {
         let key = p.object.as_ref().map_or_else(|| none_key(p.block), |o| o.key(prefix));
         let how = becomes(p);
         if let Becomes::Dropped(why) = how {
             misses.add(key, why, true);
+            continue;
+        }
+        if how == Becomes::Object {
+            let object = p.object.as_ref().expect("an object placement has a tag");
+            let to = match (level.objects)(object) {
+                Ok(k) => k,
+                Err(why) => {
+                    misses.add(key, why, true);
+                    continue;
+                }
+            };
+            let unique = (scenery.placements.len() + machines.placements.len()) as u32;
+            let (placed, ty, len) = if p.block == "scenery" {
+                (&mut scenery, object_type::SCENERY, SCENERY_PLACEMENT)
+            } else {
+                (&mut machines, object_type::MACHINE, MACHINE_PLACEMENT)
+            };
+            let slot = placed.slot(refs.id(&to));
+            placed.placements.push(object_placement(p, slot, unique, ty, len));
+            for why in object_losses(p) {
+                misses.add(key.clone(), why, false);
+            }
             continue;
         }
         let Some(mp) = &p.mp else {
@@ -969,17 +1160,60 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
                     misses.add(key.clone(), why, false);
                 }
             }
-            Becomes::Dropped(_) => unreachable!("handled above"),
+            Becomes::Dropped(_) | Becomes::Object => unreachable!("handled above"),
         }
     }
 
     let starting = starting_equipment(src, level, &mut refs, &mut misses, &none_key);
+
+    let mut skies = Vec::new();
+    for (k, sky) in src.skies.iter().enumerate() {
+        let Some(o) = sky else {
+            misses.add(none_key("skies"), format!("skies element {k} names no sky object"), true);
+            continue;
+        };
+        match (level.skies)(o) {
+            Ok(to) => {
+                let mut e = Block::zeroed(SKY);
+                e.tag_ref(0, refs.id(&to));
+                skies.push(e);
+            }
+            Err(why) => misses.add(o.key(prefix), format!("the sky: {why}"), true),
+        }
+    }
+    for (decal, n) in &src.decals {
+        let key = decal.as_ref().map_or_else(|| none_key("decal_palette"), |o| o.key(prefix));
+        for _ in 0..*n {
+            misses.add(key.clone(), DECALS_LEFT_OUT, true);
+        }
+    }
 
     let mut root = fresh_root();
     root.put_u16(SCENARIO_TYPE, 1);
     report.starts = starts.len();
     report.items = items.len();
     report.starting = starting.len();
+    report.scenery = scenery.placements.len();
+    report.scenery_palette = scenery.palette.len();
+    report.machines = machines.placements.len();
+    report.machine_palette = machines.palette.len();
+    report.skies = skies.len();
+    put_block(&mut root, SKIES, SKY, skies);
+    for (placed, kind) in [(scenery, BlockKind::Scenery), (machines, BlockKind::Machines)] {
+        let l = layout_of(kind);
+        let pal = l.palette.as_ref().expect("an object block has a palette");
+        let palette = placed
+            .palette
+            .iter()
+            .map(|id| {
+                let mut e = Block::zeroed(pal.stride as usize);
+                e.tag_ref(0, *id);
+                e
+            })
+            .collect();
+        put_block(&mut root, pal.offset, pal.stride as usize, palette);
+        put_block(&mut root, l.offset, l.stride as usize, placed.placements);
+    }
     for (kind, list) in [
         (BlockKind::StartingLocations, starts),
         (BlockKind::NetgameFlags, flags),

@@ -19,21 +19,24 @@ fn guardian_s_content_is_beavercreek_and_an_authored_fog() {
     let c = content_of(&content(), "guardian").unwrap();
     assert_eq!(c.base, "beavercreek");
     assert!(c.fog.max_density > 0.0 && c.fog.start_distance < c.fog.opaque_distance);
+    assert!(c.sky_fallback.iter().all(|c| (0.0..=1.0).contains(c)) && c.sky_fallback != [0.0; 3]);
     let e = content_of(&content(), "nothere").unwrap_err();
     assert!(e.contains("nothere.toml"), "{e}");
 }
 
 #[test]
-fn level_content_reads_a_base_and_a_fog_and_refuses_the_rest() {
-    let good = "base = 'Lockout'\n[fog]\ncolor = [0.5, 0.5, 1]\ndensity = 0.4\nstart = 2\nopaque = 50.0\n";
-    let c = parse_content(good).unwrap();
+fn level_content_reads_a_base_a_fog_and_a_sky_and_refuses_the_rest() {
+    const FOG: &str = "[fog]\ncolor = [0.5, 0.5, 1]\ndensity = 0.4\nstart = 2\nopaque = 50.0\n";
+    let good = format!("base = 'Lockout'\n{FOG}[sky]\nfallback_color = [0.25, 0.5, 1]\n");
+    let c = parse_content(&good).unwrap();
     assert_eq!(c.base, "lockout");
+    assert_eq!(c.sky_fallback, [0.25, 0.5, 1.0]);
     assert_eq!(c.fog.color, [0.5, 0.5, 1.0]);
     assert_eq!((c.fog.max_density, c.fog.start_distance, c.fog.opaque_distance), (0.4, 2.0, 50.0));
     for (bad, says) in [
         ("[fog]\ncolor = [0,0,0]\ndensity = 0.4\nstart = 2\nopaque = 50\n", "no base"),
         ("base = 'x'\n", "no [fog]"),
-        ("base = 'x'\nsky = 1\n[fog]\n", "unknown key sky"),
+        ("base = 'x'\nfar = 1\n[fog]\n", "unknown key far"),
         ("base = 'x'\n[fog]\ncolor = [0,0]\ndensity = 0.4\nstart = 2\nopaque = 50\n", "three numbers"),
         ("base = 'x'\n[fog]\ncolor = [0,0,2]\ndensity = 0.4\nstart = 2\nopaque = 50\n", "channel"),
         ("base = 'x'\n[fog]\ncolor = [0,0,0]\ndensity = 0\nstart = 2\nopaque = 50\n", "density"),
@@ -44,6 +47,23 @@ fn level_content_reads_a_base_and_a_fog_and_refuses_the_rest() {
         let e = parse_content(bad).unwrap_err();
         assert!(e.contains(says), "{bad:?}: {e}");
     }
+    for (sky, says) in [
+        ("", "no [sky]"),
+        ("[sky]\n", "no fallback_color"),
+        ("[sky]\nfallback_color = [0, 0]\n", "three numbers"),
+        ("[sky]\nfallback_color = [0, 0, 1.5]\n", "channel"),
+        ("[sky]\nfallback_color = [0, 0, 0]\nmodel = 'x'\n", "unknown key model"),
+    ] {
+        let e = parse_content(&format!("base = 'x'\n{FOG}{sky}")).unwrap_err();
+        assert!(e.contains(says), "{sky:?}: {e}");
+    }
+}
+
+#[test]
+fn the_losses_of_tags_the_level_reaches_go_under_the_scenario_s_objects_key() {
+    let k = losses_key("levels\\multi\\Guardian\\guardian");
+    assert_eq!(k, key(b"scnr", "halo3\\levels\\multi\\guardian\\guardian\\objects"));
+    assert!(Game::Halo3.owns(&k));
 }
 
 #[test]
@@ -90,6 +110,7 @@ fn item_rows_print_both_sandboxes_and_name_no_halo1_row() {
         rotation: [0.0; 3],
         bsp: 0,
         mp: None,
+        ..scenario::Placement::default()
     };
     let ar = weap("objects\\weapons\\rifle\\assault_rifle\\assault_rifle");
     let src = scenario::Source {
@@ -97,6 +118,7 @@ fn item_rows_print_both_sandboxes_and_name_no_halo1_row() {
         starts: Vec::new(),
         placements: vec![place(ar.clone()), place(ar.clone())],
         profiles: Vec::new(),
+        ..scenario::Source::default()
     };
     let (lines, misses) = item_rows(&rows, &src);
     assert_eq!(lines.len(), 1, "one line per tag: {lines:?}");
