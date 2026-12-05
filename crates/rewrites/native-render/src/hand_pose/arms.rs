@@ -865,16 +865,18 @@ mod tests {
             pose(&scene(x), &ArmIk { forearm_twist: share, ..t() }, &mut n, &sides);
             (w(&n, 2), w(&n, 3))
         };
-        // The hand turned 60 degrees about the posed forearm (the solve
-        // does not depend on the hand's turn).
-        let (e, h) = forearm(&base, 0.0);
+        // The wrist twisted 60 degrees: the gun holds the hand, so the twist
+        // is the retail arm's bend plane turned the other way about the
+        // retail forearm (the shoulder swung about the elbow-wrist line;
+        // the bone lengths, the target and so the solve are unchanged).
+        // Turning the hand node instead turns the target with it: the
+        // hand's turn on its retail forearm, and so the twist, is the same.
+        let (e, h) = (w(&base, 2), w(&base, 3));
         let along = norm(sub(h.position, e.position)).unwrap();
-        let about = frame(along, [0.0, 0.0, 1.0], h.position).unwrap();
+        let about = frame(along, [0.0, 0.0, 1.0], e.position).unwrap();
         let turn = about.compose(&about_forward(60f32.to_radians())).compose(&inverse(&about));
         let mut twisted = base.clone();
-        for i in [3, 4] {
-            twisted[i] = inverse(&x).compose(&turn.compose(&w(&base, i)));
-        }
+        twisted[1] = inverse(&x).compose(&turn.compose(&w(&base, 1)));
         let ((f0, h0), (f_half, h_half), (f1, _)) = (forearm(&twisted, 0.0), forearm(&twisted, 0.5), forearm(&twisted, 1.0));
         assert!(near(h0.position, h_half.position, 1e-6) && near(h0.forward, h_half.forward, 1e-6), "the hand does not move");
         let bone = norm(sub(h0.position, f0.position)).unwrap();
@@ -1119,10 +1121,19 @@ mod tests {
         let left_gun_hand = NodeMatrix { position: [0.12, 0.08, -0.06], ..NodeMatrix::IDENTITY };
         nodes[7] = inverse(&x).compose(&left_gun_hand);
         let s = Scene { dual: true, left_controller: Some(left_gun_hand), ..scene(x) };
+        let w = |n: &[NodeMatrix], i: usize| x.compose(&n[i]).position;
+        // The left gun is just past the arm's reach: the shoulder the solve
+        // starts from is the head's, moved toward the hand (`reach_shoulder`).
+        let full = (length(sub(w(&nodes, 6), w(&nodes, 5))) + length(sub(w(&nodes, 7), w(&nodes, 6)))) * t().max_reach;
+        let rest = shoulder(&s.head, &body_frame(&s.head).unwrap(), true, &t()).unwrap();
+        let reached = reach_shoulder(&s.head, rest, left_gun_hand.position, full, &t());
+        assert!(length(sub(reached, rest)) > 1e-3, "the reach moves it");
         let posed = pose(&s, &t(), &mut nodes, &sides);
         assert!(posed.left && posed.right && posed.left_hold == Hold::Gun);
-        assert!(near(x.compose(&nodes[7]).position, left_gun_hand.position, 1e-5));
-        assert!(near(x.compose(&nodes[5]).position, shoulder(&s.head, &body_frame(&s.head).unwrap(), true, &t()).unwrap(), 1e-5));
+        assert_eq!(posed.confidence[1], 1.0, "a sure pose: the upper arm is whole");
+        assert!(near(w(&nodes, 7), left_gun_hand.position, 1e-5));
+        // The drawn upper arm starts at the shoulder the solve used.
+        assert!(near(w(&nodes, 5), reached, 1e-5), "{:?} vs {reached:?}", w(&nodes, 5));
     }
 
     #[test]
