@@ -320,6 +320,19 @@ fn a_crate_stands_on_one_fixed_body_cut_from_its_collision() {
 }
 
 #[test]
+fn a_crate_with_no_collision_model_becomes_scenery() {
+    // Before, a crate with no collision model was not placed ("a crate with
+    // no collision model"): Guardian's man cannons, lift, holy light and
+    // holograms have their shape only in their Halo 3 physics model.
+    assert_eq!(halo2_group(b"bloc", true), Some(b"bloc"));
+    assert_eq!(halo2_group(b"bloc", false), Some(b"scen"));
+    assert_eq!(halo2_group(b"scen", false), Some(b"scen"));
+    assert_eq!(halo2_group(b"ctrl", true), Some(b"mach"));
+    assert_eq!(halo2_group(b"weap", true), None);
+    assert!(CRATE_NO_COLLISION.starts_with("no collision: its shape is only in its Halo 3 physics model"));
+}
+
+#[test]
 fn a_crate_with_no_solid_cell_is_refused() {
     let h1 = model::to_halo1(&render_model(), false).unwrap();
     let e = crate_physics(&crate_collision(Bsp::default()), &h1).unwrap_err().to_string();
