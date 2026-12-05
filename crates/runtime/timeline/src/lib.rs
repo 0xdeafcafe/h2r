@@ -29,6 +29,8 @@ pub mod frame_rows;
 pub mod phase;
 pub mod native;
 pub mod setup;
+// Steps from the process start to the first game tick (launch.rs).
+pub mod launch;
 
 use std::cell::Cell;
 use std::collections::HashMap;

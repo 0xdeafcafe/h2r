@@ -796,6 +796,32 @@ pub fn held_in(maps: &Path, dir: &str, package: &str, item: usize, key: &str) ->
     id.strip_prefix("id = \"")?.strip_suffix('"')?.parse().ok()
 }
 
+/// Why `m` was built rather than held ([`held_in`]): what
+/// `<maps>/<dir>/` holds instead.
+pub fn why_built(maps: &Path, m: &MapPackage) -> String {
+    if m.key.is_empty() {
+        return "its item has no key (a map-patch builds each boot)".into();
+    }
+    let Ok(text) = std::fs::read_to_string(maps.join(&m.dir).join(BUILT_FILE)) else {
+        return format!("no {BUILT_FILE}");
+    };
+    let lines: Vec<&str> = text.lines().collect();
+    match lines.as_slice() {
+        [p, i, _, k] => {
+            if *p != format!("package = {:?}", m.package) || *i != format!("item = {}", m.item) {
+                "another package item built it".into()
+            } else if *k != format!("key = \"{}\"", m.key) {
+                format!("its inputs changed ({}, now key = \"{}\")", k, m.key)
+            } else if !maps.join(&m.dir).join(format!("{}.map", m.dir)).is_file() {
+                format!("no {}.map", m.dir)
+            } else {
+                "held, but its id did not read".into()
+            }
+        }
+        _ => format!("{BUILT_FILE} does not read"),
+    }
+}
+
 /// Write `m` to `<maps>/<dir>/`: nothing when the directory holds the
 /// package already, a replacement when it holds an older build of the same
 /// item, and a refusal when it holds anything else (a package the user
@@ -839,6 +865,9 @@ pub fn write(maps: &Path, m: &MapPackage) -> Result<Wrote, String> {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Prepared {
     pub written: Vec<MapPackage>,
+    /// Why each of [`Prepared::written`] was built, by directory: what the
+    /// directory held instead of its key ([`why_built`]).
+    pub why: Vec<(String, String)>,
     /// Packages already in place: left as they are.
     pub unchanged: Vec<Held>,
     pub failed: Vec<Failed>,
@@ -863,8 +892,12 @@ pub fn prepare(
         ..Prepared::default()
     };
     for m in built.maps {
+        let why = why_built(maps, &m);
         match write(maps, &m) {
-            Ok(Wrote::Written) => out.written.push(m),
+            Ok(Wrote::Written) => {
+                out.why.push((m.dir.clone(), why));
+                out.written.push(m);
+            }
             Ok(Wrote::Unchanged) => out.unchanged.push(Held::from(&m)),
             Err(why) => out.failed.push(Failed {
                 package: m.package,

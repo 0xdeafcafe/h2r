@@ -439,7 +439,7 @@ fn run_configured(
     // feature plan (telemetry, lockstep, the level-loaded mark, our strings)
     // take theirs from the feature arena (`hooks::arena`).
     // SAFETY: the dylib is ours and stays loaded until the end of this fn.
-    let module = unsafe { load_module(dylib, &loaded.runtime, xbe_bytes)? };
+    let module = timeline::launch::timed("module registration", || unsafe { load_module(dylib, &loaded.runtime, xbe_bytes) })?;
     anyhow::ensure!(module.slim == (tier == tier::Tier::Host), "module coverage table and build stamp disagree");
     // Interpreting past unsupported instructions is a stopgap too.
     fallback::set_recovery(opts.stopgaps);
@@ -456,6 +456,10 @@ fn run_configured(
     // them in the coverage ledger (game::coverage_ledger).
     let mut coverage = game::coverage_ledger::Recorder::from_env(&loaded.runtime);
     let k = kernel::Kernel::for_image(&mut loaded).context("attaching the kernel")?;
+    // The host copies a map's payload into its cache slot through the
+    // game's own handles (docs/runtime/cache-slots-host-copy.md, "The payload, copied
+    // by the host").
+    game::map_copy_direct::install(Arc::new(Arc::downgrade(&k)));
     // The disc's map hashes, shared by the package resolver and the Live
     // map gate's bases (docs/formats/content/maps.md §5): each disc map is read at most
     // once a session, or not at all when the stamp under <data>/maps/cache
@@ -625,6 +629,16 @@ fn run_configured(
     cfg.mmap_disc = host_light;
     cfg.map_guest_reads = options.map_guest_reads;
     cfg.store_maps = store_maps.then(|| store_status::root(&opts.data_root));
+    // N: keeps the slots whose source is unchanged since their copy, so a
+    // launch finds the main menu (and the maps it played last) copied
+    // already (docs/runtime/cache-slots-host-copy.md, "N: kept across launches").
+    // The copy machine's hook records each slot's source: without it
+    // (`-map-copy`) nothing is kept. A light host seeds N: from its
+    // template instead.
+    cfg.keep_cache_slots = !host_light
+        && sim_mode.is_none()
+        && features.switches().feature(game::map_copy::FEATURE, true)
+        && features.switches().feature(game::map_copy::KEEP, true);
     if host_light {
         cfg.server_maps = std::env::var_os("H2_SERVER_MAP_DIR")
             .filter(|path| !path.is_empty())
@@ -686,13 +700,13 @@ fn run_configured(
     // the kits' inputs once the campaigns and fonts are ready.
     let content_set = {
         let switches = features.switches();
-        packages::read_set(&opts.data_root, &|name| switches.feature(name, true))
+        timeline::launch::timed("package set", || packages::read_set(&opts.data_root, &|name| switches.feature(name, true)))
     };
     // The maps those packages build (`map` and `map-patch` items) are written
     // as map packages under <data>/maps before the content library reads
     // that folder: a map built for the same inputs is left alone
     // (docs/apps/studio/studio-redesign.md, "How the game consumes packages").
-    let staged = packages::prepare_maps(&opts.data_root, &opts.disc, &content_set.loaded);
+    let staged = timeline::launch::timed("map stage", || packages::prepare_maps(&opts.data_root, &opts.disc, &content_set.loaded));
     // A headless match names its map up front: a package that did not
     // stage stops it here, rather than as a missing level later.
     if sim_mode.is_some() {
@@ -701,10 +715,10 @@ fn run_configured(
     // Packages for maps the disc doesn't have become content packages
     // under T:\$c, which the main menu reads for its map list
     // (docs/formats/content/maps.md §4); before the VFS lists that folder.
-    let mods_not_shown = new_maps::install_at_boot(&opts.data_root, &opts.disc);
+    let mods_not_shown = timeline::launch::timed("map list install", || new_maps::install_at_boot(&opts.data_root, &opts.disc));
     // The map select by category (docs/extensions/game/map-select.md), from the list
     // the main menu will build: the disc's maps and those packages.
-    let _ = map_select::prepare_at_boot(&opts.data_root, &opts.disc, mods_not_shown);
+    let _ = timeline::launch::timed("map select", || map_select::prepare_at_boot(&opts.data_root, &opts.disc, mods_not_shown));
     // The sandbox levels load in starts as the settings say; the "Sandbox"
     // row and `--set game.sandbox=` change it (`sandbox::install`, at
     // registration), and the VFS's level backend reads it at each open
@@ -712,7 +726,7 @@ fn run_configured(
     sandbox::set(setting_defs::game_sandbox(&setting_defs::load(&opts.data_root, &[]).0));
     // A second campaign (docs/extensions/h1-runtime/campaign-picker.md): read before the
     // VFS mounts, which builds its levels from the store.
-    let campaigns = campaigns::boot_state(&opts.data_root, &opts.disc);
+    let campaigns = timeline::launch::timed("campaigns", || campaigns::boot_state(&opts.data_root, &opts.disc));
     let store_campaign = campaigns
         .as_ref()
         .is_some_and(|s| s.built.iter().any(|b| b.key == campaigns::HALO1_KEY));
@@ -751,7 +765,7 @@ fn run_configured(
     // The store's levels: built on open for the sandbox in force, on the
     // disc's map paths and the data partition's level paths
     // (docs/tools/h1/asset-store.md, "Build on load").
-    cfg.levels = store_status::level_serve(&opts.data_root, &content_set.loaded);
+    cfg.levels = timeline::launch::timed("store levels", || store_status::level_serve(&opts.data_root, &content_set.loaded));
     // Our campaigns' level pictures, added to mainmenu as the VFS serves it
     // (docs/extensions/h1-runtime/campaign-picker.md, "Pictures").
     let cards = campaigns.as_ref().and_then(|s| {
@@ -761,7 +775,7 @@ fn run_configured(
             .flat_map(|b| b.levels.iter().map(|l| (b.key.clone(), l.map.clone())))
             .collect();
         let mut cards = campaign_cards::read_cards(&opts.data_root, &levels);
-        campaign_cards::picker::prepare(&opts.data_root, &opts.disc, &mut cards);
+        timeline::launch::timed("campaign cards", || campaign_cards::picker::prepare(&opts.data_root, &opts.disc, &mut cards));
         workspace::kits::Cards::new(cards, s.cards.clone())
     });
     // The game's content packages: their per-map items and kits through the
@@ -996,6 +1010,7 @@ fn run_configured(
         film: film.as_ref().map(|f| plan_inputs::Film { player_features: f.player_features(), live_service: live.server_url.is_some() }),
         ..Default::default()
     };
+    let registering = timeline::launch::step("feature registration");
     let core = registration::register_core_film(
         &mut features,
         registration::CoreInputs {
@@ -1019,6 +1034,7 @@ fn run_configured(
         registration::non_player(film.as_deref(), replaying, host_light, sim_mode.is_some()),
         map_rebind.clone(),
     )?;
+    drop(registering);
     let (skulls, skulls_mp_on, skulls_custom_on, health_on) = (
         core.skulls,
         core.skulls_mp_on,

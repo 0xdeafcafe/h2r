@@ -839,7 +839,7 @@ pub(crate) fn run_with_theater(
     // The packages' convert items (the Map Pack and Halo 1 discs beside
     // the game disc), before the level is resolved so `--level a30` finds
     // a level this converts.
-    crate::package_prepare::before_boot(&disc, &data, no_halo1, no_mappack);
+    timeline::launch::timed("package prepare", || crate::package_prepare::before_boot(&disc, &data, no_halo1, no_mappack));
     // The built-in Firefight kits build on a worker while the game boots.
     crate::firefight_kits::start(&disc, &data);
     // Before the build and the window, so a bad name stops here with the
@@ -873,13 +873,13 @@ pub(crate) fn run_with_theater(
         boot::editor_bots::request(req).map_err(anyhow::Error::msg)?;
         eprintln!("play: {} {} bots join as phantom peers", req.count, req.difficulty.name());
     }
-    let xbe = boot::read_xbe(&disc)?;
+    let xbe = timeline::launch::timed("read the XBE", || boot::read_xbe(&disc))?;
     let choice = match tier {
         Some(t) => t,
         None => boot::tier::Choice::from_env()?,
     };
     let jobs = std::thread::available_parallelism().map_or(4, |n| n.get());
-    let tier_plan = boot::tier::prepare(&xbe, &disc, &out, choice, jobs, true)?;
+    let tier_plan = timeline::launch::timed("module check", || boot::tier::prepare(&xbe, &disc, &out, choice, jobs, true))?;
     let lib = tier_plan.dylib.clone();
     // A start on the fast tier while clang builds runs slowly: say so on
     // screen, and say when the full-speed image is ready.

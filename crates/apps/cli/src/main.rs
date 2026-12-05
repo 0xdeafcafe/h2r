@@ -359,6 +359,9 @@ fn perf_cmd(cmd: &str, _: Vec<String>) -> Result<()> {
 static ALLOC: dhat::Alloc = dhat::Alloc;
 
 fn main() -> Result<()> {
+    // The zero of the launch's step times (`launch:` line, load.timeline's
+    // boot load).
+    timeline::launch::begin();
     // The game's map bases for `h2 live mod-capture`, which reaches them
     // without depending on the game.
     #[cfg(feature = "desktop")]

@@ -261,7 +261,8 @@ pub fn prepare_maps(data_root: &Path, disc: &Path, loaded: &[workspace::Loaded])
         eprintln!("packages: {} item {}: {}", f.package, f.item, f.why);
     }
     for m in &out.written {
-        eprintln!("packages: built the map {} ({})", m.dir, m.package);
+        let why = out.why.iter().find(|(dir, _)| *dir == m.dir).map_or("", |(_, why)| why.as_str());
+        eprintln!("packages: built the map {} ({}): {why}", m.dir, m.package);
     }
     out
 }

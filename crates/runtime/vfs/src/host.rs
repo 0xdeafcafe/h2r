@@ -1162,6 +1162,65 @@ impl Backend for HostBackend {
         format::finish(&mut self.format_roots, swaps);
         Ok(())
     }
+    /// The files named in `keep` (root files the volume shows) and their
+    /// records move beside the volume (`.<root>-kept`), the volume is
+    /// formatted, and they move back: renames, so a kept slot costs no
+    /// copy. A file that cannot move aside is formatted with the rest; one
+    /// that cannot move back is lost as a format would lose it, and said.
+    fn format_keeping(&mut self, keep: &[String]) -> Result<Vec<String>> {
+        if keep.is_empty() {
+            return self.format().map(|()| Vec::new());
+        }
+        self.settle_all();
+        self.handles.clear();
+        let root_name = self.root.file_name().and_then(|n| n.to_str()).ok_or(Error::InvalidParameter)?.to_owned();
+        let aside = self.root.parent().ok_or(Error::InvalidParameter)?.join(format!(".{root_name}-kept"));
+        let _ = fs::remove_dir_all(&aside);
+        let (disk, records) = (aside.join("disk"), aside.join("metadata"));
+        fs::create_dir_all(&disk)?;
+        let mut moved = Vec::new();
+        for name in keep {
+            if !visible_name(name) || name.contains('\\') {
+                continue;
+            }
+            let from = self.root.join(name);
+            if !from.is_file() || fs::rename(&from, disk.join(name)).is_err() {
+                continue;
+            }
+            let record = record_path(&self.metadata_root, name);
+            if record.is_file() {
+                let to = record_path(&records, name);
+                let placed = to.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| fs::rename(&record, &to));
+                if placed.is_err() {
+                    // Its times go with the format; the file reads with the host file's.
+                    let _ = fs::remove_file(&record);
+                }
+            }
+            moved.push(name.clone());
+        }
+        // Into the new empty volume, or back into the old one if the format
+        // failed (which leaves the volume as it was).
+        let formatted = self.format();
+        let mut kept = Vec::new();
+        for name in moved {
+            let record = record_path(&records, &name);
+            if record.is_file() {
+                let to = record_path(&self.metadata_root, &name);
+                if durable_create_dirs(to.parent().ok_or(Error::InvalidParameter)?).is_ok() {
+                    let _ = fs::rename(&record, &to);
+                }
+            }
+            match fs::rename(disk.join(&name), self.root.join(&name)) {
+                Ok(()) => kept.push(name),
+                Err(e) => eprintln!("vfs: {name} could not be kept across the format ({e}); the title copies it again"),
+            }
+        }
+        let _ = sync_directory(&self.root);
+        let _ = fs::remove_dir_all(&aside);
+        // The volume changed behind the cached listings and usage.
+        *self.cache.borrow_mut() = Cache::default();
+        formatted.map(|()| kept)
+    }
     /// The seed's root files, cloned (`crate::clone_or_copy`), each with its
     /// record when the seed has one. Subdirectories and names FATX cannot
     /// hold are skipped; a name already on the volume is a collision.

@@ -2,7 +2,7 @@
 
 Status: Built.
 Code: `crates/extensions/game-core/src/map_slots.rs`, `crates/extensions/game-core/src/map_copy.rs`, `crates/rewrites/engine/src/map_status.rs`, `crates/rewrites/sim-bridge/src/sim_status_poll.rs`, `crates/apps/cli/src/sim_cmd/cache_template.rs`, `crates/runtime/vfs/src/host.rs` (`seed`), `crates/platform/xapi/src/vfs_storage.rs` (`mount_cache`). Tests: `crates/runtime/kernel/tests/cache_slots.rs` (ignored; needs the disc), `crates/rewrites/engine/tests/map_status_differential.rs` (needs `H2_XBE`), `sim_cmd::cache_template::tests`, `map_copy::tests`, `crates/platform/xapi/tests/cache_seed.rs`.
-Switches: `map-copy.lobby` ([Copy speed on the loading screen](#copy-speed-on-the-loading-screen), on for light hosts), `map-copy.menu` (the same section, on by default), `H2_SIM_CACHE_TEMPLATE` ([Sim batches: a warm Z:](#sim-batches-a-warm-z), on by default).
+Switches: `map-copy.lobby` ([Copy speed on the loading screen](#copy-speed-on-the-loading-screen), on for light hosts), `map-copy.menu` (the same section, on by default), `map-copy.direct` ([The payload, copied by the host](cache-slots-host-copy.md#the-payload-copied-by-the-host), on by default), `map-copy.keep` ([N: kept across launches](cache-slots-host-copy.md#n-kept-across-launches), on by default for a player's boot), `H2_SIM_CACHE_TEMPLATE` ([Sim batches: a warm Z:](#sim-batches-a-warm-z), on by default).
 
 `crates/runtime/kernel/tests/cache_slots.rs` is an opt-in retail integration test.
 It reads and analyses the supplied XBE at runtime, lifts the cache path and its
@@ -410,10 +410,12 @@ and the boot reads it back:
 (`fFormatClean = FALSE`, [xapi.md](../platform/xapi/xapi.md#launch-utility-and-startup)),
 so slots 0 (`shared`) and 1 (`single_player_shared`) persist. N: is
 formatted by `XMountCacheDrive` on every boot
-(`crates/platform/xapi/src/cache.rs`, `VfsStorage::mount_cache`), so the
-main menu (slot 2), the multiplayer map (slot 3) and campaign levels
-(slots 4-5) are copied again on every boot, from any data directory.
-The map the System Link lobby waits for is in slot 3, on N:.
+(`crates/platform/xapi/src/cache.rs`, `VfsStorage::mount_cache`). On
+retail, and on a light host or a sim, the main menu (slot 2), the
+multiplayer map (slot 3) and campaign levels (slots 4-5) are copied again
+on every boot. A player's boot keeps the ones whose source is unchanged
+([N: kept across launches](cache-slots-host-copy.md#n-kept-across-launches)). The map the System
+Link lobby waits for is in slot 3, on N:.
 
 **What the boot accepts.** After that check, `0x213970` opens each slot
 file with `OPEN_ALWAYS`. A file whose size is not its slot's capacity is
