@@ -6,7 +6,9 @@
 //! one of the maps `play` names (`shared.map`, `mainmenu.map`). [`MapSet`]
 //! routes a page to the right file.
 
+use std::collections::HashMap;
 use std::io::{Read, Seek};
+use std::sync::Arc;
 
 use flate2::read::DeflateDecoder;
 
@@ -19,6 +21,9 @@ const MAX_PAGE: u64 = 1 << 28;
 const ZONE_MIN: usize = 0x100;
 const ZONE_TYPES: (usize, usize) = (0x4, 0x8);
 const ZONE_RESOURCES: (usize, usize) = (0x58, 0x5c);
+/// The zone's definition data: a data reference (size at `+0x13c`, address
+/// at `+0x148`) holding every resource's definition bytes.
+const ZONE_DEFINITIONS: (usize, usize) = (0x13c, 0x148);
 const TYPE_LEN: usize = 0x1c;
 const RESOURCE_LEN: usize = 0x40;
 
@@ -70,6 +75,14 @@ pub struct ResourceEntry {
     pub bits: u16,
     /// Index into [`Play::segments`], or negative for none.
     pub segment: i16,
+    /// `+0x24`: where the resource's root definition struct is, as a fixup
+    /// address ([`Target::decode`]; a definition offset on Guardian).
+    pub root: u32,
+    /// `+0x28`: the resource fixups (count, tag-space address of 8-byte
+    /// `(definition offset, fixup address)` pairs).
+    pub fixups: (u32, u32),
+    /// `+0x34`: the definition fixups (count, address); not read.
+    pub definition_fixups: (u32, u32),
 }
 
 impl ResourceEntry {
@@ -86,6 +99,10 @@ pub struct Zone {
     pub types: Vec<ResourceType>,
     /// Resources, in table order.
     pub resources: Vec<ResourceEntry>,
+    /// The definition data a resource's [`ResourceEntry::words`] `[0]`
+    /// (offset) and `[1]` (size) index: (size, tag-space address). `None`
+    /// when the zone tag is too short to hold the reference.
+    pub definitions: Option<(u32, u32)>,
 }
 
 /// Where a page's bytes are.
@@ -125,11 +142,148 @@ impl Page {
     pub const DEFLATE: i8 = 0;
 }
 
-/// A segment: where a resource's bytes sit in the pages.
+/// A segment: where a resource's bytes sit in the pages. A resource has a
+/// primary page and may have a secondary one; each part starts at an
+/// offset in its page's inflated bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Segment {
-    /// The 16 bytes as they are in the file; the fields are not settled.
+    /// The 16 bytes as they are in the file.
     pub raw: [u8; SEGMENT_LEN],
+    /// `+0`: index into [`Play::pages`] of the primary page; negative for none.
+    pub primary_page: i16,
+    /// `+2`: the secondary page; negative for none.
+    pub secondary_page: i16,
+    /// `+4`: offset of the resource in the primary page.
+    pub primary_offset: i32,
+    /// `+8`: offset in the secondary page.
+    pub secondary_offset: i32,
+    /// `+0xc`, `+0xe`: size indices (meaning not settled; -1 on geometry).
+    pub size_indices: [i16; 2],
+}
+
+impl Segment {
+    /// Parses the 16 bytes.
+    pub fn parse(raw: [u8; SEGMENT_LEN]) -> Self {
+        Self {
+            raw,
+            primary_page: be16(&raw, 0) as i16,
+            secondary_page: be16(&raw, 2) as i16,
+            primary_offset: be32(&raw, 4) as i32,
+            secondary_offset: be32(&raw, 8) as i32,
+            size_indices: [be16(&raw, 0xc) as i16, be16(&raw, 0xe) as i16],
+        }
+    }
+}
+
+/// Where a fixup address points: its top nibble is the space, the low 28
+/// bits the offset in it. V (every resource of Guardian): only nibbles 2, 4
+/// and 6 occur.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Target {
+    /// Nibble 2: an offset in the resource's own definition bytes.
+    Definition(u32),
+    /// Nibble 4: an offset in the resource's primary page data.
+    Primary(u32),
+    /// Nibble 6: an offset in the secondary page data.
+    Secondary(u32),
+}
+
+impl Target {
+    /// Decodes a fixup address; any other space is an error.
+    pub fn decode(addr: u32) -> Result<Self> {
+        let off = addr & 0x0fff_ffff;
+        match addr >> 28 {
+            2 => Ok(Self::Definition(off)),
+            4 => Ok(Self::Primary(off)),
+            6 => Ok(Self::Secondary(off)),
+            k => Err(Error::Invalid(format!("fixup address {addr:#010x}: unknown space {k}"))),
+        }
+    }
+}
+
+/// One resource read whole: its definition bytes, where its fixups point,
+/// and the pages they point into. A resource's structs live in the
+/// definition bytes (big-endian, as tags are); a block in them is 12 bytes:
+/// a count, an address a fixup fills, and a word not read.
+#[derive(Debug, Clone)]
+pub struct ResourceData {
+    /// The definition bytes (the zone's definition data at the entry's offset).
+    pub definition: Vec<u8>,
+    /// Offset of the root struct in [`Self::definition`].
+    pub root: u32,
+    /// Fixups by the definition offset of the word they fill.
+    pub fixups: HashMap<u32, Target>,
+    /// The primary page's inflated bytes, and where the resource starts in it.
+    pub primary: Option<(Arc<Vec<u8>>, usize)>,
+    /// The secondary page and offset, if any.
+    pub secondary: Option<(Arc<Vec<u8>>, usize)>,
+}
+
+impl ResourceData {
+    /// A big-endian word of the definition bytes.
+    pub fn word(&self, at: u32) -> Result<u32> {
+        let a = at as usize;
+        self.definition
+            .get(a..a + 4)
+            .map(|b| be32(b, 0))
+            .ok_or_else(|| Error::Invalid(format!("resource definition word at {at:#x} is past its end")))
+    }
+
+    /// A big-endian half-word of the definition bytes.
+    pub fn half(&self, at: u32) -> Result<u16> {
+        let a = at as usize;
+        self.definition
+            .get(a..a + 2)
+            .map(|b| be16(b, 0))
+            .ok_or_else(|| Error::Invalid(format!("resource definition half at {at:#x} is past its end")))
+    }
+
+    /// Where the word at `at` points, if a fixup fills it.
+    pub fn target(&self, at: u32) -> Option<Target> {
+        self.fixups.get(&at).copied()
+    }
+
+    /// The block at `at`: its count and where its elements are; an empty
+    /// block has no target. A count with no fixup is an error.
+    pub fn block(&self, at: u32) -> Result<(u32, Option<Target>)> {
+        let n = self.word(at)?;
+        if n == 0 {
+            return Ok((0, None));
+        }
+        let t = self
+            .target(at + 4)
+            .ok_or_else(|| Error::Invalid(format!("resource block at {at:#x} has {n} elements and no fixup")))?;
+        Ok((n, Some(t)))
+    }
+
+    /// `len` bytes at `target`.
+    pub fn bytes(&self, target: Target, len: usize) -> Result<&[u8]> {
+        let (src, base, what): (&[u8], usize, &'static str) = match target {
+            Target::Definition(o) => (&self.definition, o as usize, "resource definition"),
+            Target::Primary(o) => {
+                let (p, at) = self.primary.as_ref().ok_or_else(|| Error::Page("no primary page".into()))?;
+                (p.as_slice(), at + o as usize, "primary page")
+            }
+            Target::Secondary(o) => {
+                let (p, at) = self.secondary.as_ref().ok_or_else(|| Error::Page("no secondary page".into()))?;
+                (p.as_slice(), at + o as usize, "secondary page")
+            }
+        };
+        src.get(base..base.saturating_add(len)).ok_or(Error::Bounds {
+            what,
+            offset: base as u64,
+            size: len as u64,
+            limit: src.len() as u64,
+        })
+    }
+
+    /// The definition offset `target` names; a page target is an error.
+    pub fn definition_offset(target: Target) -> Result<u32> {
+        match target {
+            Target::Definition(o) => Ok(o),
+            t => Err(Error::Invalid(format!("{t:?} where a definition struct was expected"))),
+        }
+    }
 }
 
 /// The `play` tag's external maps, page table and segment table.
@@ -198,9 +352,14 @@ impl<R: Read + Seek> H3Map<R> {
                 words: [be32(c, 0x14) as i32, be32(c, 0x18) as i32, be32(c, 0x1c) as i32],
                 bits: be16(c, 0x20),
                 segment: be16(c, 0x22) as i16,
+                root: be32(c, 0x24),
+                fixups: (be32(c, 0x28), be32(c, 0x2c)),
+                definition_fixups: (be32(c, 0x34), be32(c, 0x38)),
             })
             .collect();
-        Ok(Zone { types, resources })
+        let definitions = (t.len() >= ZONE_DEFINITIONS.1 + 4)
+            .then(|| (be32(&t, ZONE_DEFINITIONS.0), be32(&t, ZONE_DEFINITIONS.1)));
+        Ok(Zone { types, resources, definitions })
     }
 
     /// Reads the `play` tag.
@@ -245,7 +404,7 @@ impl<R: Read + Seek> H3Map<R> {
         )?;
         let segments = sb
             .chunks_exact(SEGMENT_LEN)
-            .map(|c| Segment { raw: c.try_into().unwrap() })
+            .map(|c| Segment::parse(c.try_into().unwrap()))
             .collect();
         Ok(Play { externals, pages, segments })
     }
@@ -283,12 +442,15 @@ pub struct MapSet<R> {
     pub main: H3Map<R>,
     /// The maps `play` may name; a page in a map not here is an error.
     pub shared: Vec<(String, H3Map<R>)>,
+    /// Pages [`MapSet::cached_page`] has inflated, by page index: a level's
+    /// geometry and collision share one large page.
+    pub cache: HashMap<usize, Arc<Vec<u8>>>,
 }
 
 impl<R: Read + Seek> MapSet<R> {
     /// A set of just `main`.
     pub fn new(main: H3Map<R>) -> Self {
-        Self { main, shared: Vec::new() }
+        Self { main, shared: Vec::new(), cache: HashMap::new() }
     }
 
     /// Adds a shared map under its file name (`shared.map`).
@@ -311,5 +473,62 @@ impl<R: Read + Seek> MapSet<R> {
                 map.read_page_here(page)
             }
         }
+    }
+
+    /// Page `index` of `play`, inflated once and kept in [`Self::cache`].
+    pub fn cached_page(&mut self, play: &Play, index: usize) -> Result<Arc<Vec<u8>>> {
+        if let Some(p) = self.cache.get(&index) {
+            return Ok(p.clone());
+        }
+        let page = *play.pages.get(index).ok_or_else(|| Error::Page(format!("no page {index}")))?;
+        let bytes = Arc::new(self.read_page(play, &page)?);
+        self.cache.insert(index, bytes.clone());
+        Ok(bytes)
+    }
+
+    /// Reads resource `index` of `zone`: its definition bytes from the zone's
+    /// definition data, its fixups, and the pages its segment names.
+    pub fn read_resource(&mut self, zone: &Zone, play: &Play, index: usize) -> Result<ResourceData> {
+        let e = *zone.resources.get(index).ok_or_else(|| Error::Invalid(format!("no resource {index}")))?;
+        if e.is_empty() {
+            return Err(Error::Invalid(format!("resource {index} is an empty slot")));
+        }
+        let (size, addr) = zone.definitions.ok_or_else(|| Error::Invalid("zone has no definition data".into()))?;
+        let (off, len) = (e.words[0], e.words[1]);
+        if off < 0 || len < 0 || off as u64 + len as u64 > size as u64 {
+            return Err(Error::Invalid(format!("resource {index}: definition {off:#x}+{len:#x} past {size:#x}")));
+        }
+        let definition = self.main.read_tag_addr(addr.wrapping_add(off as u32), len as usize)?;
+        let root = match Target::decode(e.root)? {
+            Target::Definition(o) => o,
+            t => return Err(Error::Invalid(format!("resource {index}: root {t:?} is not in its definition"))),
+        };
+        let (n, at) = e.fixups;
+        let raw = self.main.table(at, n, 8, "resource fixups")?;
+        let mut fixups = HashMap::with_capacity(n as usize);
+        for c in raw.chunks_exact(8) {
+            fixups.insert(be32(c, 0), Target::decode(be32(c, 4))?);
+        }
+        let (mut primary, mut secondary) = (None, None);
+        if e.segment >= 0 {
+            let seg = *play
+                .segments
+                .get(e.segment as usize)
+                .ok_or_else(|| Error::Invalid(format!("resource {index}: no segment {}", e.segment)))?;
+            for (page, offset, slot) in [
+                (seg.primary_page, seg.primary_offset, &mut primary),
+                (seg.secondary_page, seg.secondary_offset, &mut secondary),
+            ] {
+                if page < 0 {
+                    continue;
+                }
+                let bytes = self.cached_page(play, page as usize)?;
+                if offset < 0 || offset as usize > bytes.len() {
+                    return Err(Error::Page(format!("resource {index}: offset {offset:#x} past page {page}")));
+                }
+                *slot = Some((bytes, offset as usize));
+            }
+        }
+        Ok(ResourceData { definition, root, fixups, primary, secondary })
     }
 }

@@ -59,14 +59,16 @@ A level's `play` names the shared maps its pages use; `disc::open_set` opens tho
 | stored | the page | stored size and recorded size agree |
 | Deflate | one raw Deflate stream (`flate2`, no zlib header) | inflated length equals the recorded size, one byte more or less is an error |
 
-`zone` lists resources (owner tag, type, a segment index); `play` lists externals, pages and segments. `ResourceEntry::parent` is a tag datum, salt high and index low, and resolves in the owning map's tag table. A segment's fields and the resource entry's three words are kept raw: slices 3 and 8 settle them.
+`zone` lists resources (owner tag, type, a segment index); `play` lists externals, pages and segments. `ResourceEntry::parent` is a tag datum, salt high and index low, and resolves in the owning map's tag table. A segment is primary page `i16`, secondary page `i16`, primary offset `i32`, secondary offset `i32`, two size indices `i16` (`Segment`).
+
+`MapSet::read_resource` gathers one resource into a `ResourceData`: its definition bytes (from the zone's data reference at `+0x13c`, the entry's offset `+0x14` and size `+0x18`), its root (entry `+0x24`) and its fixups (entry `+0x28`, 8-byte pairs of definition offset and address). An address's top nibble names its space (`Target`): 2 the definition, 4 the primary page, 6 the secondary page; any other is an error. Pages inflate once per `MapSet`. A block inside a definition is a count and a fixed-up address; [geometry.md](geometry.md) reads geometry and collision through it.
 
 ## Interfaces
 
 | Caller | Uses |
 |---|---|
 | Typed definitions (slice 2) | `H3Map::read_tag`, `tag_group`, `tag_name` |
-| Bitmaps, geometry, sound (slices 3, 4, 8) | `Zone`, `Play`, `MapSet::read_page` |
+| Bitmaps, geometry, sound (slices 3, 4, 8) | `Zone`, `Play`, `MapSet::read_page`, `MapSet::read_resource` |
 | The importer | `disc::list_maps`, `disc::open_set`, `disc::read_file` |
 
 ## Rules and limits
@@ -84,6 +86,7 @@ A level's `play` names the shared maps its pages use; `disc::open_set` opens tho
 | `shared.map`, `campaign.map` have no tags, `mainmenu.map` does | V | `disc_resource_only_maps_open` |
 | Every page of a multiplayer map inflates to its recorded size, from itself and both shared maps | V | `disc_every_guardian_page_decompresses_to_its_recorded_size` |
 | Resource owners resolve by index and salt | V | `disc_guardian_opens` |
+| Fixup spaces, segment fields, definition data | V (script); Test | [geometry.md](geometry.md); `resource_data_follows_blocks_into_definition_and_page` |
 | Layout of the synthetic container, page checks, bounds | Test | `crates/tools/h3map/src/tests.rs` |
 | XGD2 partition offset | Test, V | `xiso::tests::finds_xgd2_partition`, `disc_lists_the_maps` |
 
@@ -91,7 +94,7 @@ Field layouts were re-derived from the retail files. Assembly's retail Halo 3 pl
 
 ## Not verified
 
-- The meaning of the page flags, the segment fields, the resource entry's flags and three words, and the page salt.
+- The meaning of the page flags, the segment's size indices, the resource entry's flags and the definition fixups (`+0x34`), and the page salt.
 - That a tag's extent is its size: it includes padding to the next tag.
 - Locale section contents, string ids, and the zone sets (which resources a level loads together).
 - Campaign levels: the container is the same by the shared maps' headers, but no campaign level has been opened.

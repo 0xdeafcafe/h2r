@@ -455,6 +455,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [import.md](tools/h3/import.md): design: one Halo 3 (Xbox 360) map, Guardian first, imported into the tag store under `halo3\`, drawn with natively ported Halo 3 materials, lit by its SH lighting through the lightmap bundle, with Halo 2 fog and an XMA2 decoder of our own; the slices
 - [map-format.md](tools/h3/map-format.md): `h3map`, the cache map reader: disc partition, header, sections, tag index and names, `zone` resources and `play` pages from a map or its shared maps (built)
 - [tags.md](tools/h3/tags.md): typed tag definitions for 16 groups (`bitm`, `sbsp`, `sLdT`, `scnr`, `mode`, `rm*`, `skya`, `coll`, `phmo`, `scen`) as text files, read into named values and written back to the same bytes (built; disc tier not yet run)
+- [geometry.md](tools/h3/geometry.md): `h3convert`, a Halo 3 structure BSP into a Halo 2 `sbsp`: render geometry from the lighting tag's resource with instances baked into clusters, collision in Halo 2's layout, a fresh MOPP, instanced collision as definitions and placements (built; disc tier not yet run)
 
 ## Halo 1 (`halo1/`)
 
