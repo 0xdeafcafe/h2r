@@ -4158,6 +4158,7 @@ dependencies = [
  "h1-assets",
  "h1convert",
  "h1map",
+ "h1objects",
  "h1store",
  "h3map",
  "map",

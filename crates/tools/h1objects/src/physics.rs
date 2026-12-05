@@ -442,6 +442,20 @@ pub fn enclosing(hulls: &[Hull]) -> Option<Hull> {
     hull(&planes)
 }
 
+/// The radius of the sphere about the corners' box centre holding every
+/// corner of `pieces`, as [`crate::rebuild::physics_model`] writes a
+/// body's bounding sphere (`+0x14`).
+pub fn bounding_radius(pieces: &[Hull]) -> f32 {
+    let all: Vec<[f32; 3]> = pieces.iter().flat_map(|p| p.vertices.iter().copied()).collect();
+    let (centre, _) = aabb(&all);
+    all.iter()
+        .map(|v| {
+            ((v[0] - centre[0]).powi(2) + (v[1] - centre[1]).powi(2) + (v[2] - centre[2]).powi(2))
+                .sqrt()
+        })
+        .fold(0.0f32, f32::max)
+}
+
 /// The most convex pieces one rigid body gets; a body with more is one
 /// [`enclosing`] piece per node instead.
 pub const MAX_PIECES: usize = 64;

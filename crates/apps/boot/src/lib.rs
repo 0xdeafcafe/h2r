@@ -1566,6 +1566,17 @@ fn run_configured(
                 })
             })
         };
+        // Tag names: the map's bytes however the VFS serves them, so a
+        // store level's image names its tags too.
+        let sources = || {
+            k.vfs().map(|vfs| -> hot_glue::MapSourceLocator {
+                let binding = map_rebind.clone();
+                Box::new(move |guest| {
+                    let mut v = vfs.lock().unwrap_or_else(|e| e.into_inner());
+                    map_override::active_map_bytes(&mut v, guest, binding.as_ref())
+                })
+            })
+        };
         if !replaying
             && !host.embedded_live
             && _live.as_ref().is_some_and(|h| h.config().server_url.is_some())
@@ -1585,6 +1596,7 @@ fn run_configured(
             &a.agent,
             &loaded.runtime,
             maps(),
+            sources(),
             k.vfs(),
             watch_overrides,
             replaying,
@@ -1600,7 +1612,7 @@ fn run_configured(
         forge_glue::markers_world::add_method(&a.agent);
         // sim.give and sim.spawn find tags as edit.* does (agent_methods.rs).
         if let Some(sim) = &a.sim {
-            sim.set_tags(Box::new(hot_glue::map_tags(&loaded.runtime, maps())));
+            sim.set_tags(Box::new(hot_glue::map_tags(&loaded.runtime, sources())));
             // world.placement.edit grows blocks into edit.batch's arena.
             if let Some(calls) = sim.calls() {
                 agent::sim::calls::lock(&calls).set_arena(arena);
@@ -1610,13 +1622,13 @@ fn run_configured(
             }
         }
         // world.* results name their tags the same way.
-        a.agent.set_tag_names(Box::new(hot_glue::map_tags(&loaded.runtime, maps())));
+        a.agent.set_tag_names(Box::new(hot_glue::map_tags(&loaded.runtime, sources())));
         if let Some(audio) = &ds {
             dsound_glue::add_loop_agent_method(
                 &mut features,
                 &a.agent,
                 audio,
-                hot_glue::map_tags(&loaded.runtime, maps()),
+                hot_glue::map_tags(&loaded.runtime, sources()),
             )?;
         }
     }

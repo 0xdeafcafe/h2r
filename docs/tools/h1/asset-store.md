@@ -464,13 +464,25 @@ stand-ins from `h1store::Refs`; `h1store::Built::new` lays it out as a
 | `bitm` | `h1_assets::bitmaps::store::to_store` | `.bitm` | itself |
 | `snd!` | `h1_assets::sounds::store::to_store` | `.snd!` | a promotion's target `snd!` |
 | `lsnd`, `snde` | `h1_assets::sounds::store` | `.lsnd`, `.snde` | its `snd!`s |
-| `mode` | `h1_assets::models::store::model_to_store` | `.mode` | one `.shad` per material |
+| `mode` | `h1_assets::models::store::model_to_store`, with the markers the map's vehicles add (`Env::model_markers`) | `.mode` | one `.shad` per material |
 | `antr` | `h1_assets::models::store::graph_to_store` | `.jmad` | nothing |
 | `sky ` | `h1_assets::sky::store::to_store` | `.sky ` | its `.mode`, each light's `.lens` |
 | `ustr`, `hmt ` | `h1_assets::text::store` | `.unic` | nothing |
 | `lens` | `h1convert::lens::to_store` | `.lens` | its `.bitm` |
 | shaders | `h1convert::shad::to_store`, `sky_shaders::to_store` | `.shad` | its `.bitm`s; Halo 2 `stem` and default `bitm` templates |
 | shaders of a group in `h1convert::h1_shaders::NATIVE_GROUPS` (none yet) | `h1convert::h1_shaders::to_store` | `.<h1 group>` (`.senv`, `.soso`, ...) | its `.bitm`s, `.lens` and its extra layers' shaders; no Halo 2 key |
+
+A vehicle's model is stored once as an asset, apart from the vehicle, yet
+its friction and hover points and its graph's suspension name markers the
+object converter adds to it: one per powered mass point
+(`h1objects::convert::vehicle_model_markers`, the same `point_markers` the
+object converter puts on the model it builds). The import fills
+`Env::model_markers` with them per model before the asset stage
+(`cmd-h1` `h1_store_import`), and `model_to_store` adds each the model has
+no marker of. A vehicle whose points do not convert is an import error
+naming it. Without them the stored ghost held no `hull_back_seat`,
+`wing_left` or `wing_right` and the scorpion none of its eight tread
+points.
 
 A shader of a native group is Halo 1's tag as it is, with the "multipurpose
 map uses Xbox channel order" flag set on an Xbox `soso` and the type word

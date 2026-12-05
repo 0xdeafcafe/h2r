@@ -39,14 +39,16 @@ another object answers `GONE` and never another object's data.
   text its name contains (any case, `/` for `\`). Pages default to 50, at
   most 500.
 - **Tag names.** An object with a `tag` also has `tag_name`, the
-  definition's path from the loaded map file's names (as `edit.tags`
+  definition's path from the loaded map's name table (as `edit.tags`
   reads them); it is absent when the names cannot be read. A name filter
-  then matches nothing. The map file is found as `boot::map_override::map_file`
-  finds it: by file name first, then by the cache header's name (`+0x198`)
-  among the maps folder's files, so a converted map served under a disc
-  map's file name is the one read. With two files of the same header name
-  the first in folder order wins. A map installed as content on the data
-  partition is not searched.
+  then matches nothing. The map is found as `game_core::map_override::map_source`
+  finds it (`active_map_bytes`): the cache slot's file, a map installed as
+  content by its offer path, then by file name, then by the cache header's
+  name (`+0x198`) among the maps folder's files, so a converted map served
+  under a disc map's file name is the one read. With two files of the same
+  header name the first in folder order wins. Its bytes are read as the
+  VFS serves them: a host region, a rewrite's bytes, or a store level's
+  image, whose names are the tag store's paths.
 - **Fields.** `pos`, `velocity`, `team`, `tag`, `tag_name`, `vehicle`,
   `weapon`, `name` and `local_user` and `unit` (players), `mounted_on` (a
   turret is a vehicle with `mounted_on` set; its `pos` and `forward` are

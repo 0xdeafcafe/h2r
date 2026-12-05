@@ -698,3 +698,119 @@ fn the_display_frames_scene_is_b_with_the_blended_values() {
     let s = blend(&a, &b, 0.5).apply(&b);
     assert_eq!((s.nodes, s.rows), (b.nodes.clone(), b.rows.clone()));
 }
+
+/// A node folded away, as the VR own body folds its head, neck and the
+/// arms the IK draws: no axes, scale 0.
+fn folded_node(position: V3) -> NodeMatrix {
+    NodeMatrix { scale: 0.0, forward: [0.0; 3], left: [0.0; 3], up: [0.0; 3], position }
+}
+
+/// The VR own body's palette holds rows of nodes folded to scale 0. Such
+/// a row blends its place and stays folded, and the palette's other rows
+/// (the legs) blend: one folded row snapping the whole palette drew the
+/// legs at the tick while the camera moved at the display rate. A row
+/// that folds or unfolds between the scenes is `B`'s, and the rest still
+/// blend.
+#[test]
+fn a_palette_with_a_folded_row_still_blends_its_other_rows() {
+    let make = |leg: NodeMatrix, head: NodeMatrix, tick| {
+        let mut s = scene(ViewKind::Game, camera(), leg, tick);
+        s.nodes.push(head);
+        s.instances[0].nodes = 0..2;
+        s.rows.extend(rows_of(&head));
+        s.parts[0].rows = 0..6;
+        s
+    };
+    let a = make(node([0.0; 3], 0.0), folded_node([0.0, 0.0, 2.0]), 1);
+    let b = make(node([2.0, 0.0, 0.0], 1.0), folded_node([2.0, 0.0, 2.0]), 2);
+    let out = blend(&a, &b, 0.5);
+    assert_eq!((out.counts.instances_blended, out.counts.parts_blended), (1, 1));
+    assert!(close(out.nodes[0].position, [1.0, 0.0, 0.0]), "the leg node blends");
+    assert_eq!(out.nodes[1], folded_node([1.0, 0.0, 2.0]), "the folded node blends its place");
+    let leg = Affine::from_rows(&out.rows[0..3]).unwrap();
+    assert!(close(leg.t, [1.0, 0.0, 0.0]) && close(leg.columns[0], [0.5f32.cos(), 0.5f32.sin(), 0.0]), "the leg row blends");
+    let head = Affine::from_rows(&out.rows[3..6]).unwrap();
+    assert!(close(head.t, [1.0, 0.0, 2.0]), "the folded row blends its place");
+    assert!(head.columns.iter().all(|c| *c == [0.0; 3]), "and stays folded");
+
+    // In the first person's camera space too.
+    let fp = |leg, head, yaw: f32, tick| {
+        let mut s = make(leg, head, tick);
+        s.views[0].key.kind = ViewKind::FirstPerson;
+        s.views[0].camera = looking(yaw, [0.0; 3]);
+        s.parts[0].flags = PartFlags::AUX_DEPTH;
+        s
+    };
+    let a = fp(node([1.0, 0.0, 0.0], 0.0), folded_node([1.0, 0.0, 1.0]), 0.0, 1);
+    let b = fp(node([0.0, 1.0, 0.0], 1.0), folded_node([0.0, 1.0, 1.0]), std::f32::consts::FRAC_PI_2, 2);
+    let out = blend(&a, &b, 0.5);
+    assert_eq!(out.counts.parts_blended, 1);
+    let ahead = out.cameras[0].forward;
+    assert!(close(Affine::from_rows(&out.rows[3..6]).unwrap().t, [ahead[0], ahead[1], 1.0]), "locked to the camera");
+
+    // A row that unfolds between the scenes is B's; the leg still blends.
+    let a = make(node([0.0; 3], 0.0), folded_node([0.0, 0.0, 2.0]), 1);
+    let b = make(node([2.0, 0.0, 0.0], 1.0), node([2.0, 0.0, 2.0], 0.0), 2);
+    let out = blend(&a, &b, 0.5);
+    assert_eq!(out.rows[3..6], b.rows[3..6]);
+    assert_eq!(out.nodes[1], b.nodes[1]);
+    assert!(close(Affine::from_rows(&out.rows[0..3]).unwrap().t, [1.0, 0.0, 0.0]));
+    assert!(close(out.nodes[0].position, [1.0, 0.0, 0.0]));
+}
+
+/// The first person's arms (model 2) and look-down body (model 3) are two
+/// instances of one owner. A layer item (the depth layer 3's `Equal`
+/// passes test) blends when its own model's instance does, as that
+/// instance's parts (the colour) do: gated on the owner's first instance
+/// (the arms), a teleported body's depth blended while its colour drew
+/// `B`, and the equal test passed only slices.
+#[test]
+fn a_layer_item_and_its_part_take_the_same_instances_pose() {
+    use crate::layer::{LayerInputs, LayerItem, LayerOwner, LayerPass};
+    let ahead = |yaw: f32, d: f32| node([d * yaw.cos(), d * yaw.sin(), 0.0], yaw);
+    let make = |yaw: f32, tick| {
+        let mut s = scene(ViewKind::FirstPerson, looking(yaw, [0.0; 3]), ahead(yaw, 1.0), tick);
+        let body = ahead(yaw, 2.0);
+        s.nodes.push(body);
+        s.rows.extend(rows_of(&body));
+        s.instances.push(Instance { model: 3, nodes: 1..2, parts: 1..2, ..s.instances[0].clone() });
+        s.parts.push(PartDraw { instance: 1, rows: 3..6, flags: PartFlags::NONE, ..s.parts[0].clone() });
+        s.views[0].instances = 0..2;
+        s.layer_passes.push(LayerPass {
+            layer: 1, stencil_off: true, texaccum: true, items: 0..2, remainder: 0, inputs: LayerInputs::default(),
+        });
+        s.views[0].layers = 0..1;
+        for (model, part_rows) in [(2, 0u32), (3, 3)] {
+            let rows = s.rows[part_rows as usize..part_rows as usize + 3].to_vec();
+            let r = s.rows.len() as u32;
+            s.rows.extend(rows);
+            s.layer_items.push(LayerItem {
+                slot: model,
+                key: part_key(),
+                level: 0,
+                pass: 0,
+                owner: LayerOwner::Object(InstanceKey(7)),
+                model,
+                rows: r..r + 3,
+                lighting: None,
+                flags: if model == 2 { PartFlags::AUX_DEPTH } else { PartFlags::NONE },
+                subparts: None,
+                refusal: None,
+                prt: None,
+            });
+        }
+        s
+    };
+    let quarter = std::f32::consts::FRAC_PI_2;
+    for teleported in [1, 0] {
+        let a = make(0.0, 1);
+        let mut b = make(quarter, 2);
+        b.instances[teleported].teleported = true;
+        let out = blend(&a, &b, 0.5);
+        assert_eq!(out.rows[6..9], out.rows[0..3], "teleported {teleported}: the arms' depth is their colour");
+        assert_eq!(out.rows[9..12], out.rows[3..6], "teleported {teleported}: the body's depth is its colour");
+        let (snapped, blended) = if teleported == 1 { (3..6, 0..3) } else { (0..3, 3..6) };
+        assert_eq!(out.rows[snapped.clone()], b.rows[snapped], "the teleported instance draws B");
+        assert_ne!(out.rows[blended.clone()], b.rows[blended], "the other blends");
+    }
+}

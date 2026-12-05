@@ -33,6 +33,30 @@ pub const DECL_RIGID: u16 = 2;
 /// Declaration of a lightmap texture coordinate stream: `u16` ×2,
 /// normalised to `[0, 1]`; 4 bytes.
 pub const DECL_LIGHTMAP: u16 = 4;
+/// Declaration of an ambient PRT stream: one byte per vertex, four vertices
+/// to a 4-byte element (`ceil(n / 4)` elements); a mesh's slot 3.
+pub const DECL_PRT_AMBIENT: u16 = 9;
+/// Declaration of a linear PRT stream: 4 bytes per vertex; slot 3.
+pub const DECL_PRT_LINEAR: u16 = 10;
+/// Declaration of a quadratic PRT stream: 12 bytes per vertex; slot 3.
+pub const DECL_PRT_QUADRATIC: u16 = 11;
+/// Declaration of a per-vertex colour stream: `f32` red, green, blue, each
+/// in `[0, 1]`; 12 bytes; a mesh's slot 2 (`mesh_has_vertex_color`).
+pub const DECL_VERTEX_COLOR: u16 = 14;
+
+/// A stream a mesh may name beside its vertices that Halo 2 has no place
+/// for: its declaration, stride, elements for `n` vertices, and what it is.
+/// [`decode_mesh`] checks its shape and leaves it out, named
+/// ([`Mesh::left_out`]).
+pub fn side_stream(declaration: u16, n: u32) -> Option<(u16, u32, &'static str)> {
+    match declaration {
+        DECL_PRT_AMBIENT => Some((4, n.div_ceil(4), "ambient PRT occlusion")),
+        DECL_PRT_LINEAR => Some((4, n, "linear PRT coefficients")),
+        DECL_PRT_QUADRATIC => Some((12, n, "quadratic PRT coefficients")),
+        DECL_VERTEX_COLOR => Some((12, n, "per-vertex colour")),
+        _ => None,
+    }
+}
 
 /// The stride each declaration this module reads has.
 pub fn stride(declaration: u16) -> Option<u16> {
@@ -436,6 +460,9 @@ pub struct Mesh {
     pub vertices: Vec<Vertex>,
     /// Parts in order.
     pub parts: Vec<Part>,
+    /// The side streams the mesh names and the conversion does not carry,
+    /// each named ([`side_stream`]).
+    pub left_out: Vec<String>,
 }
 
 impl Mesh {
@@ -463,12 +490,13 @@ pub fn decode_mesh(
             ))
         })
     };
-    let (mut stream, mut uv) = (None, None);
+    let (mut stream, mut uv, mut side) = (None, None, Vec::new());
     for &slot in mesh.vertex_buffers.iter().filter(|&&s| s >= 0) {
         let b = buffer(slot as usize)?;
         match b.declaration {
             DECL_WORLD | DECL_RIGID if stream.is_none() => stream = Some(b),
             DECL_LIGHTMAP if uv.is_none() => uv = Some(b),
+            d if side_stream(d, 0).is_some() => side.push(b),
             d => {
                 return Err(Error::Unsupported(format!(
                     "vertex declaration {d} in mesh slot {slot}"
@@ -485,12 +513,19 @@ pub fn decode_mesh(
         uv = Some(buffer(i)?);
     }
     let Some(stream) = stream else {
+        if !side.is_empty() {
+            return Err(invalid("a mesh with side streams and no vertex buffer"));
+        }
         if mesh.parts.iter().any(|p| p.index_count > 0) {
             return Err(invalid("a mesh draws indices with no vertex buffer"));
         }
         return Ok(Mesh::default());
     };
     let mut vertices = decode_vertices(stream, compression)?;
+    let left_out = side
+        .iter()
+        .map(|b| check_side_stream(b, vertices.len() as u32))
+        .collect::<Result<Vec<_>>>()?;
     if let Some(uv) = uv {
         let coords = decode_lightmap(uv)?;
         if coords.len() != vertices.len() {
@@ -546,5 +581,29 @@ pub fn decode_mesh(
             })
         })
         .collect::<Result<_>>()?;
-    Ok(Mesh { vertices, parts })
+    Ok(Mesh { vertices, parts, left_out })
+}
+
+/// Checks a side stream's stride and element count against `n` vertices
+/// (a vertex colour's channels in `[0, 1]` too) and names it as left out.
+pub fn check_side_stream(b: &VertexBuffer, n: u32) -> Result<String> {
+    let (stride, count, what) = side_stream(b.declaration, n)
+        .ok_or_else(|| Error::Unsupported(format!("vertex declaration {} as a side stream", b.declaration)))?;
+    if b.stride != stride || b.count != count {
+        return Err(invalid(format!(
+            "{what} (declaration {}): {} x {} bytes where {n} vertices take {count} x {stride}",
+            b.declaration, b.count, b.stride
+        )));
+    }
+    if b.declaration == DECL_VERTEX_COLOR {
+        if let Some(c) = b.data.chunks_exact(4).map(|c| bef32(c, 0)).find(|c| !(0.0..=1.0).contains(c)) {
+            return Err(invalid(format!("per-vertex colour channel {c} is not in [0, 1]")));
+        }
+    }
+    let why = if b.declaration == DECL_VERTEX_COLOR {
+        "Halo 2's render model has no colour stream"
+    } else {
+        "Halo 2 has no PRT lighting"
+    };
+    Ok(format!("{what} (declaration {}): {why}; not carried", b.declaration))
 }

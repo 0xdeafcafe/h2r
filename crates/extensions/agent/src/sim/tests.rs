@@ -204,6 +204,57 @@ fn a_host_write_lands_where_the_readers_read() {
     assert_eq!(pl.team(&game.g).unwrap(), 1);
 }
 
+/// An energy weapon holds no rounds: its one magazine is empty in the tag,
+/// so `loaded` and `reserve` read 0 while it fires. The view adds its
+/// `battery` (1 - age) and its first barrel's `heat`.
+#[test]
+fn the_view_reports_an_energy_weapons_battery_and_heat() {
+    use super::state::{BARREL_HEAT, BARREL_HEAT_RATE, BARREL_USAGE, WEAP_BARRELS, WEAP_MAGAZINES};
+    const TAG_INDEX: u32 = 0x8140_0000;
+    const TAG_ENTRIES: u32 = 0x8141_0000;
+    const WEAP: u32 = 0x8142_0000;
+    const PP: u32 = 0xe329_0000;
+    let (h, mut game) = (Harness::new(), game());
+    // Without a loaded definition: the rounds alone.
+    let v = h.ok(&mut game, method::VIEW, json!({"roots": ["player"]}));
+    assert_eq!(v["player"]["0"]["ammo"], json!({"loaded": 0, "reserve": 0}));
+    let g = &mut game.g;
+    g.put_u32(guest_layout::points::TAG_INDEX.base, TAG_INDEX)
+        .map(TAG_INDEX, 0x40)
+        .put_u32(TAG_INDEX + 0x18, 1);
+    g.put_u32(guest_layout::points::TAG_ENTRIES.base, TAG_ENTRIES)
+        .map(TAG_ENTRIES, 0x10);
+    g.put_u32(TAG_ENTRIES, u32::from_be_bytes(*b"weap"))
+        .put_u32(TAG_ENTRIES + 4, PP)
+        .put_u32(TAG_ENTRIES + 8, WEAP);
+    g.map(WEAP, 0x400);
+    // One empty magazine, as the plasma rifle's; one barrel using battery
+    // per shot and heating as it fires.
+    let barrel = WEAP + 0x300;
+    g.put_u32(WEAP + WEAP_MAGAZINES, 1)
+        .put_u32(WEAP + WEAP_MAGAZINES + 4, WEAP + 0x200)
+        .put_u32(WEAP + WEAP_BARRELS, 1)
+        .put_u32(WEAP + WEAP_BARRELS + 4, barrel)
+        .put_f32(barrel + BARREL_USAGE, 0.002)
+        .put_f32(barrel + BARREL_HEAT_RATE, 1.25);
+    g.put_u32(WEAPON_BODY, PP)
+        .put_f32(WEAPON_BODY + 0x184, 0.25)
+        .put_f32(WEAPON_BODY + BARREL_HEAT, 0.5);
+    let v = h.ok(&mut game, method::VIEW, json!({"roots": ["player"]}));
+    assert_eq!(
+        v["player"]["0"]["ammo"],
+        json!({"loaded": 0, "reserve": 0, "battery": 0.75, "heat": 0.5})
+    );
+    // A gun with rounds and a barrel that neither ages nor heats: no
+    // battery, no heat.
+    game.g
+        .put_u16(WEAP + 0x200 + 0x8, 60)
+        .put_f32(barrel + BARREL_USAGE, 0.0)
+        .put_f32(barrel + BARREL_HEAT_RATE, 0.0);
+    let v = h.ok(&mut game, method::VIEW, json!({"roots": ["player"]}));
+    assert_eq!(v["player"]["0"]["ammo"], json!({"loaded": 0, "reserve": 0}));
+}
+
 /// The player record's lives: a count, null when unlimited, and there
 /// between lives too.
 #[test]

@@ -50,7 +50,13 @@ The structure BSP's own render geometry resource is an empty zone slot; the leve
 | 1, world (`DECL_WORLD`) | 32 | `f32` position ×3, `f32` texture coordinate ×2, normal, tangent, binormal as `DHEN3N` |
 | 2, rigid (`DECL_RIGID`) | 24 | `i16` position ×4 and texture coordinate ×2, normalised and expanded over the mesh's `compression_info` bounds, then the three `DHEN3N` vectors |
 | 4, lightmap (`DECL_LIGHTMAP`) | 4 | `u16` ×2 normalised to `[0, 1]` |
-| other (per-vertex lighting) | | not read; a mesh naming one is an error |
+| 9, ambient PRT (`DECL_PRT_AMBIENT`) | 4 | one byte per vertex, four vertices an element (`ceil(n / 4)` elements); slot 3 |
+| 10, linear PRT (`DECL_PRT_LINEAR`) | 4 | one element per vertex; slot 3 |
+| 11, quadratic PRT (`DECL_PRT_QUADRATIC`) | 12 | one element per vertex; slot 3 |
+| 14, vertex colour (`DECL_VERTEX_COLOR`) | 12 | `f32` red, green, blue in `[0, 1]`, one per vertex; slot 2 |
+| other | | not read; a mesh naming one is an error |
+
+Declarations 9, 10, 11 and 14 are side streams (`geometry::side_stream`): `decode_mesh` checks each one's stride and element count against the mesh's vertices and names it in `Mesh::left_out`, since Halo 2 has neither PRT lighting nor a model colour stream. A render model records each as a loss ([objects.md](objects.md)); a structure mesh with one is unsupported. A mesh's slot is fixed by kind: 0 vertices, 1 lightmap coordinates, 2 colour, 3 PRT ([notes/2026-12-05-model-vertex-streams.md](notes/2026-12-05-model-vertex-streams.md)).
 
 `DHEN3N` is x in bits 0-9 over 511, y in 10-20 and z in 21-31 over 1023 (`geometry::dhen3n`); Halo 2 packs 11:11:10 the other way round (`structure::pack_normal`). Index buffers are lists (primitive 3) or strips (5, `0xffff` restarting, degenerate triangles dropped); a part is an index range of one material.
 

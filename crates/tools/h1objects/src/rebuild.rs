@@ -1810,6 +1810,31 @@ pub struct BodyWords {
     pub word_1e: u16,
 }
 
+/// `+0x1a`: motion 5, Havok's fixed motion (7; E the table at
+/// `0x001d5bd4`). A fixed body does not move.
+pub const FIXED_MOTION: u16 = 5;
+
+/// The size class (`+0x1e`) of a body whose bounding sphere has `radius`
+/// world units, by the retail bands ([`BodyWords::word_1e`]), each band
+/// reaching to the next.
+pub fn size_class(radius: f32) -> u16 {
+    if radius < 0.72 {
+        3
+    } else if radius < 1.3 {
+        4
+    } else if radius < 2.0 {
+        5
+    } else {
+        6
+    }
+}
+
+/// The words of a fixed body (no flag, [`FIXED_MOTION`]) whose bounding
+/// sphere has `radius`: a block-out piece's and a static crate's.
+pub fn fixed_body(radius: f32) -> BodyWords {
+    BodyWords { flags: 0, motion: FIXED_MOTION, word_1e: size_class(radius) }
+}
+
 /// A built device's body words (V: the disc's polyhedron physics models,
 /// `high_small_door`, `ghost`, `pelican`).
 pub const DEVICE_BODY: BodyWords = BodyWords {

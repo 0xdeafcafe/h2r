@@ -20,7 +20,8 @@
 //! model by majority ([`wind`]). A skinned mesh (vertex type 2), a model
 //! whose meshes name more than one compression record per mesh, and a part
 //! naming a material the model lacks are errors. A model's instanced meshes
-//! (`instance_placements`) are a named loss.
+//! (`instance_placements`) and each mesh's vertex colour and PRT streams
+//! (checked by [`geometry::decode_mesh`], not carried) are named losses.
 
 use std::io::{Read, Seek};
 
@@ -235,7 +236,13 @@ pub fn read<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, prefix: &str) -> Resu
             )));
         }
         let k = if compression.len() == 1 { &compression[0] } else { &compression[i] };
-        let mesh = geometry::decode_mesh(&buffers, d, Some(k), None)?;
+        let mut mesh = geometry::decode_mesh(&buffers, d, Some(k), None)?;
+        for l in std::mem::take(&mut mesh.left_out) {
+            let l = format!("mesh {i}: {l}");
+            if !out.losses.contains(&l) {
+                out.losses.push(l);
+            }
+        }
         let node = if ty == VERTEX_RIGID { int(s, "rigid_node_index")?.max(0) as i16 } else { 0 };
         out.meshes.push(ModelMesh { mesh, node });
     }

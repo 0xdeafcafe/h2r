@@ -352,7 +352,8 @@ One tick of delay, as D. If the next scene is late, hold at `alpha = 1`. Never e
 | Thing | Matched by | Blend | Snap (use `B`) when |
 |---|---|---|---|
 | View camera | `ViewKey` | position linear, orientation slerp, fov linear; projection rebuilt | `View::cut`, no match |
-| Instance palette rows | `InstanceKey`, then part and row index | per row: translation linear, rotation slerp, scale linear | no match, different model or row count, `teleported`, a row moved further than a threshold |
+| Instance palette rows | `InstanceKey` and model, then part and row index | per row: translation linear, rotation slerp, scale linear; a row folded to scale 0 at both ends (the VR own body's head, neck and IK-drawn arms) blends its translation and stays folded, and one that folds or unfolds between the two is `B`'s alone (`blend::blend_affine`) | no match, different model or row count, `teleported`, a row moved further than a threshold, a sheared or mirrored row |
+| An object's layer items (depth layer 1 and the rest) | owner, model, key, pass and level | as its parts: the gate is the instance of the item's model under the owner (`blend::item_instance`), the one its layer-3 parts blend with, so depth and colour draw one pose | as that instance's parts snap |
 | First person | the view | rows blended in camera space, so the weapon stays locked to the blended camera | weapon or mode change |
 | A view's auxiliary rows (`View::aux_depth`, `B`'s view-projection the first person's parts draw through) | the view | `B`'s rows re-based onto the blended camera, `rows · F_B · F_blend⁻¹` with `F` a camera's frame (`blend::rebase_aux`): a point placed relative to the blended camera projects where `B` draws it relative to its own | the view's camera snaps |
 | Lights | light datum | position, direction, colour and cone linear | no match |
