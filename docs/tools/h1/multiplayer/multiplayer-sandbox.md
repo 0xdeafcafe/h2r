@@ -94,7 +94,10 @@ first-person arms model (`+0x8` the first-person body). The Halo 1
 sandbox and the Halo 1 campaign put Halo 1's arms there
 (`globals::set_player_hands`; the arms Halo 1's globals name at
 `matg +0x17c`, element `+0x0`, `characters\cyborg\fp\fp` on every map,
-converted on their own by `h1objects`). The engine binds the arms' nodes
+converted on their own by `h1objects`). A store level built on load
+takes them from the sandbox's `player.arms` row
+(`workspace::sandbox_source`, [asset-store.md](../asset-store.md), "Build
+on load"): the Halo 2 globals it reads name Halo 2's arms. The engine binds the arms' nodes
 and the weapon's first-person model's nodes to the weapon's first-person
 graph **by name** (E `0x001dd4c0`, called from `0x001680eb` for the
 weapon model and `0x00168083` for the arms): Halo 2's arms name no node

@@ -26,11 +26,15 @@
 //! doesn't know (E `0x0015a640`: `0x0015eb80` returns -1, the item is
 //! returned as is), and the vehicle and powerup types keep the item when
 //! the variant leaves the map's default (E `0x0015a4d0`, `0x0015a5b0`).
+//! Every entry carries Halo 1's game types as Halo 2's four slots
+//! ([`item_slots`], [`vehicle_slots`]): the tick `0x15ae70` spawns an
+//! entry only when a slot matches the running engine.
 
 use std::io::{Cursor, Read, Seek};
 
 use h1map::H1Map;
 use map::build::{Block, TagPayload, TagSet};
+use map::scenario_layout::game_types;
 use map::{FourCC, Map, TagId};
 use scenario_edit::{BlockKind, Scenario, Value};
 
@@ -151,13 +155,95 @@ pub struct Halo1Spawn {
     pub facing: f32,
     /// Respawn seconds, 0 for the collection's.
     pub respawn: u16,
+    /// The netgame equipment entry's four game-type slots (`+0x04`), as
+    /// Halo 2's matcher reads them ([`item_slots`], [`vehicle_slots`]);
+    /// `None` when Halo 1 places it in no game type Halo 2 has, and the
+    /// spawn is not written.
+    pub slots: Option<[i16; 4]>,
     source: SpawnSource,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum SpawnSource {
+    /// Halo 1's game types (kept for the report) and team.
     Equipment([h1map::scenario::GameType; 4], u16),
     Vehicle(u8),
+}
+
+/// Halo 1's game type `t` as a Halo 2 game-type slot (the engine codes of
+/// `map::scenario_layout::game_types`), `None` for one Halo 2 has no
+/// engine for (0 none, 5 race, and the values past it that name no game).
+///
+/// Halo 1's King of the Hill is 4, Halo 2's engine code 0, and Halo 2's
+/// 0 is not "none": a slot of 0 matches King of the Hill. 13 and 14 keep
+/// their numbers: Halo 2's 13 and 14 match every engine but the two flag
+/// games (CTF and Assault), Halo 1's every game but CTF (13) or but CTF
+/// and race (14, and Halo 2 has no race).
+fn h2_game_type(t: h1map::scenario::GameType) -> Option<i16> {
+    match t.0 {
+        1 => Some(1),
+        2 => Some(2),
+        3 => Some(3),
+        4 => Some(0),
+        12 => Some(game_types::ALL),
+        13 => Some(13),
+        14 => Some(14),
+        _ => None,
+    }
+}
+
+/// The game-type slots of a Halo 1 netgame equipment entry with game
+/// types `types`: each Halo 2 code once, in Halo 1's order, the last
+/// repeated into the free slots (a zero slot would match King of the
+/// Hill). `None` when no type has a Halo 2 engine.
+///
+/// E (docs/formats/rules/notes/2026-11-23-item-game-types.md): the
+/// netgame equipment tick `0x15ae70` spawns an entry only when one of its
+/// four slots matches the running engine's code (`0x15a090`); the rules
+/// engine's code is Slayer's, 2. V: every Blood Gulch entry is
+/// `(12, 0, 0, 0)` on the Xbox disc.
+pub fn item_slots(types: [h1map::scenario::GameType; 4]) -> Option<[i16; 4]> {
+    let mut codes: Vec<i16> = Vec::with_capacity(4);
+    for code in types.into_iter().filter_map(h2_game_type) {
+        if !codes.contains(&code) {
+            codes.push(code);
+        }
+    }
+    let last = *codes.last()?;
+    let mut out = [last; 4];
+    out[..codes.len()].copy_from_slice(&codes);
+    Some(out)
+}
+
+/// A Halo 1 vehicle placement's multiplayer spawn flags (`u16` at
+/// `+0x5a`; its multiplayer team the byte at `+0x58`): bits 0 to 3 the
+/// game types whose default vehicle set places it (Slayer, CTF, King of
+/// the Hill, Oddball), bits 8 to 11 the ones a custom set may.
+pub const VEHICLE_SPAWN_FLAGS: usize = 0x5a;
+
+/// The game-type slots of a Halo 1 vehicle placement `raw` (the `0x78`
+/// bytes) from a map of cache version `version`.
+///
+/// V: on the Xbox disc every vehicle placement of every multiplayer map
+/// has the word at [`VEHICLE_SPAWN_FLAGS`] zero (Blood Gulch's eight
+/// among them), and the Xbox game places them in every game type: the
+/// Xbox engine reads no such flags, so an Xbox map's vehicle gets every
+/// engine (12). A Custom Edition map sets them (Danger Canyon's: `0x0f0f`,
+/// `0x0f02`, `0x0d09`, `0x0f00`), and its vehicle gets the codes of its
+/// default bits (Slayer 2, CTF 1, King of the Hill 0, Oddball 3); `None`
+/// when it has none (it is placed only by a custom vehicle set, which
+/// Halo 2's variants do not have).
+pub fn vehicle_slots(version: u32, raw: &[u8]) -> Option<[i16; 4]> {
+    if version != h1map::CE_VERSION {
+        return Some([game_types::ALL; 4]);
+    }
+    let flags = u16::from_le_bytes(raw.get(VEHICLE_SPAWN_FLAGS..VEHICLE_SPAWN_FLAGS + 2)?.try_into().ok()?);
+    const DEFAULTS: [(u16, i16); 4] = [(0, 2), (1, 1), (2, 0), (3, 3)];
+    let codes: Vec<i16> = DEFAULTS.iter().filter(|(bit, _)| flags & (1 << bit) != 0).map(|&(_, c)| c).collect();
+    let last = *codes.last()?;
+    let mut out = [last; 4];
+    out[..codes.len()].copy_from_slice(&codes);
+    Some(out)
 }
 
 impl Halo1Spawn {
@@ -214,6 +300,7 @@ pub(crate) fn vehicle_spawn(
         position: [x, y, z + vehicle_tag_depth(h1, tag)?],
         facing: v.rotation[0],
         respawn: 0,
+        slots: vehicle_slots(h1.header().version, &v.raw),
         source: SpawnSource::Vehicle(class),
     })
 }
@@ -236,6 +323,7 @@ fn item_spawn(h1: &H1Map, e: &h1map::scenario::NetgameEquipment) -> Result<Halo1
         position: e.position,
         facing: e.facing,
         respawn: e.spawn_time,
+        slots: item_slots(e.game_types),
         source: SpawnSource::Equipment(e.game_types, e.team),
     })
 }
@@ -412,16 +500,20 @@ fn write_spawn(
     group: [u8; 4],
     id: TagId,
     kind: u8,
+    slots: [i16; 4],
 ) -> Result<()> {
     let e = BlockKind::NetgameEquipment;
+    // Every entry's four game-type slots: the template's are zero, which
+    // matches King of the Hill alone, so a weapon, grenade or vehicle
+    // left with them never spawned under any other engine.
+    let at = game_types::ITEM_SLOTS as usize;
+    for (i, slot) in slots.iter().enumerate() {
+        entry[at + 2 * i..at + 2 + 2 * i].copy_from_slice(&slot.to_le_bytes());
+    }
     if kind == 9 {
-        if let SpawnSource::Equipment(types, team) = sp.source {
-            // The four 16-bit game-type filters and the team are in the
-            // same slots as on the source netgame equipment. Type 12 is
-            // "all games" on both games' retail powerup placements.
-            for (i, ty) in types.iter().enumerate() {
-                entry[4 + 2 * i..6 + 2 * i].copy_from_slice(&ty.0.to_le_bytes());
-            }
+        if let SpawnSource::Equipment(_, team) = sp.source {
+            // The team is in the same slot as on the source netgame
+            // equipment.
             entry[0xc..0xe].copy_from_slice(&team.to_le_bytes());
         }
     }
@@ -454,9 +546,24 @@ pub fn prepare_halo1<R: Read + Seek>(
         .new_entry(BlockKind::NetgameEquipment, None, None)?;
     let mut applied = std::mem::take(&mut p.applied);
     let first = base.index_slots() as usize;
+    // A spawn in no game type Halo 2 has is not written: said, not placed.
+    let (placed, unplaced): (Vec<_>, Vec<_>) =
+        plan_objects(h1)?.into_iter().partition(|sp| sp.slots.is_some());
+    for sp in unplaced {
+        let types = match sp.source {
+            SpawnSource::Equipment(types, _) => {
+                types.map(|t| t.name()).join(", ")
+            }
+            SpawnSource::Vehicle(_) => "no default vehicle set".to_owned(),
+        };
+        applied.unresolved.push(format!(
+            "{} at {:?}: in no Halo 2 game type (Halo 1's: {types})",
+            sp.collection, sp.position
+        ));
+    }
     let (mut collections, spawns) = collect_spawns(
         &h1.header().name,
-        plan_objects(h1)?,
+        placed,
         |group, name| objects.object(group, name),
     )?;
     // The player: Halo 1's multiplayer biped, converted like the objects.
@@ -523,6 +630,7 @@ pub fn prepare_halo1<R: Read + Seek>(
             collections[*c].group,
             added_datum(after + c),
             *kind,
+            sp.slots.expect("spawns in no Halo 2 game type are left out above"),
         )?;
         applied.counts[2] += 1;
         if sp.is_vehicle() {
@@ -1164,6 +1272,7 @@ mod tests {
         assert_eq!(spawns.len(), 2);
         for ((spawn, collection_index, kind), x) in spawns.iter().zip([0.0, 3.0]) {
             assert_eq!((*collection_index, *kind), (0, 4));
+            assert_eq!(spawn.slots, Some([12; 4]), "an Xbox map's vehicle is in every game type");
             assert_eq!(spawn.position, [x, 0.0, 0.0]);
             assert_eq!(spawn.facing, x * 0.25);
         }
@@ -1206,6 +1315,46 @@ mod tests {
         assert_eq!(sc.palette_block().bytes.len(), 2 * SCENERY_PALETTE_ENTRY);
         assert_eq!(sc.palette_block().fixups.len(), 2);
         assert_eq!(sc.placements_block().bytes.len(), 2 * SCENERY_PLACEMENT);
+    }
+
+    /// Halo 1's netgame equipment game types become slots Halo 2's matcher
+    /// (`map::scenario_layout::game_types::slot_matches`) reads the same
+    /// way: Blood Gulch's `(12, 0, 0, 0)` spawns under Slayer's code (the
+    /// rules engine's), where a zero slot (the template's) matches only
+    /// King of the Hill.
+    #[test]
+    fn halo1_game_types_become_halo2_slots() {
+        use h1map::scenario::GameType;
+        let s = |t: [u16; 4]| item_slots(t.map(GameType));
+        assert_eq!(s([12, 0, 0, 0]), Some([12; 4]));
+        assert_eq!(s([2, 4, 0, 0]), Some([2, 0, 0, 0]), "King of the Hill is Halo 2's 0");
+        assert_eq!(s([1, 2, 2, 0]), Some([1, 2, 2, 2]), "each code once, the last repeated");
+        assert_eq!(s([13, 14, 0, 0]), Some([13, 14, 14, 14]));
+        assert_eq!(s([0; 4]), None, "none");
+        assert_eq!(s([5, 6, 0, 0]), None, "race and terminator have no Halo 2 engine");
+        let slayer = |slots: [i16; 4]| game_types::first_match(&slots, Some(2)).is_some();
+        assert!(slayer(s([12, 0, 0, 0]).unwrap()));
+        assert!(!slayer([0; 4]), "the zero template spawns nothing under Slayer");
+        assert!(!slayer(s([4, 0, 0, 0]).unwrap()));
+        assert!(game_types::first_match(&s([4, 0, 0, 0]).unwrap(), Some(0)).is_some());
+    }
+
+    /// An Xbox map's vehicle (its spawn flags zero, as every disc map's
+    /// are) is in every game type; a Custom Edition map's in the game
+    /// types of its default bits, and in none without one.
+    #[test]
+    fn a_vehicle_takes_the_game_types_of_its_map_and_flags() {
+        let raw = |flags: u16| {
+            let mut r = vec![0u8; 0x78];
+            r[VEHICLE_SPAWN_FLAGS..VEHICLE_SPAWN_FLAGS + 2].copy_from_slice(&flags.to_le_bytes());
+            r
+        };
+        assert_eq!(vehicle_slots(5, &raw(0)), Some([12; 4]));
+        let ce = |flags| vehicle_slots(h1map::CE_VERSION, &raw(flags));
+        assert_eq!(ce(0x0f0f), Some([2, 1, 0, 3]));
+        assert_eq!(ce(0x0f02), Some([1; 4]), "CTF alone");
+        assert_eq!(ce(0x0d09), Some([2, 3, 3, 3]), "Slayer and Oddball");
+        assert_eq!(ce(0x0f00), None, "custom vehicle sets only");
     }
 
     #[test]

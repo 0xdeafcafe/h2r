@@ -160,6 +160,7 @@ hud: halo1                    # halo1 | halo2: the HUD of a build for this sandb
 player:
   multiplayer: { group: bipd, path: 'halo1\characters\cyborg_mp\cyborg_mp' }
   campaign:    { group: bipd, path: 'halo1\characters\cyborg\cyborg' }
+  arms:        { group: mode, path: 'halo1\characters\cyborg\fp\fp' }   # optional
 roles:
   weapon.rifle.automatic: { group: weap, path: 'halo1\weapons\assault rifle\assault rifle' }
   vehicle.warthog:        { group: vehi, path: 'halo1\vehicles\warthog\warthog', also: ['halo1\vehicles\warthog\mp_warthog'] }
@@ -194,7 +195,7 @@ characters:
 | `characters` | role name to the cast's `biped` path and, where the game has one, its `char` path. A game with no `char` leaves the level's own, so the AI's behaviour stays Halo 2's in every sandbox and only the model, and the biped the scripts animate, change |
 | `none` | the role is known and has no item or cast here; its spawns are dropped |
 | `aliases` | a role this game has no row for, sent to one of its own rows, in `roles` or `characters` |
-| `player`, `starting` | the globals' player units and the multiplayer item list (roles of `roles`) |
+| `player`, `starting` | the globals' player units, their first-person arms (`arms`, a `mode`; optional: without it the globals keep their own) and the multiplayer item list (roles of `roles`) |
 | `health`, `hud` | the health model and the HUD of a build for this sandbox; no setting of the player's decides either |
 | `keep` | what the swap leaves alone: `scripted`, the objects a script names. A level's placed casts are not kept: `characters` swaps them |
 
@@ -211,7 +212,7 @@ Custom Edition item on a disc-only store, a campaign character no level
 gave yet) is dropped and named in `Resolved::unavailable`; a `precision`
 tag the store lacks drops only the precision. A placed object of a dropped
 role takes its alias, `none`, or the build error below. A `player` unit
-the store lacks refuses the set with the file and the row, as in
+or `player.arms` the store lacks refuses the set with the file and the row, as in
 `halo1.sandbox.yaml: player.multiplayer: <key> is not in the store`.
 
 A placed object's role is the role whose tag it is, in whichever file
@@ -289,8 +290,12 @@ target sandbox; a placement with a name stays when the target's `keep`
 has `scripted`; a role the target maps to `none` drops its placements, the
 palette entries left empty are removed and the indices renumbered; the
 character palette takes the target's `char`; the globals' player units
-(campaign, multiplayer) and the multiplayer globals' weapon and vehicle
-lists take the role rows. A role with no row fails with the role and the
+(campaign, multiplayer) take the target's `player` rows, and their
+`first_person_hands` its `player.arms` when it names them (Halo 1's
+weapon graphs bind the arms' nodes by name, which Halo 2's arms lack:
+[multiplayer-sandbox.md](multiplayer/multiplayer-sandbox.md), "First-person
+arms"); the multiplayer globals' weapon and vehicle lists take the role
+rows. A role with no row fails with the role and the
 sandbox file. Globals with no player unit for the scenario's mode fail
 the build naming the globals; `Applied::players` counts the mode's units,
 each the target's (set by the swap or already its own).

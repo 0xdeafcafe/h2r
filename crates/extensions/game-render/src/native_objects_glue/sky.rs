@@ -29,6 +29,10 @@ pub(super) fn sky_states() -> EntryStates {
 
 pub(super) struct Section {
     index: u16,
+    /// The section's node map as read from its raw block: a palette
+    /// section's rows go through it (`sky_rows::rows_of`), since the
+    /// guest's `0x0003e380` that would load it does not run.
+    node_map: Vec<u8>,
     parts: Vec<(u8, u32, u8)>,
 }
 
@@ -62,7 +66,8 @@ pub(super) fn load(opened: &mut Opened, mode: TagId, device: &wgpu::Device, queu
     let mut sections = Vec::new();
     for region in &geo.regions {
         let Some(section) = region.permutations.first().and_then(|p| p.lod_sections[4]) else { continue };
-        let geometry = &geo.sections.get(section).ok_or("sky section outside model")?.geometry;
+        let loaded = geo.sections.get(section).ok_or("sky section outside model")?;
+        let geometry = &loaded.geometry;
         let mut parts = Vec::new();
         for (i, p) in geometry.parts.iter().enumerate() {
             if !sky_part(p) { continue; }
@@ -74,7 +79,11 @@ pub(super) fn load(opened: &mut Opened, mode: TagId, device: &wgpu::Device, queu
                 u8::try_from(layer.passes.len()).map_err(|_| "sky pass count")?));
         }
         if !parts.is_empty() {
-            sections.push(Section { index: u16::try_from(section).map_err(|_| "sky section index")?, parts });
+            sections.push(Section {
+                index: u16::try_from(section).map_err(|_| "sky section index")?,
+                node_map: loaded.node_map.clone(),
+                parts,
+            });
         }
     }
     let models = lit.get_or_insert_with(|| LitObjects::new(device));
@@ -183,7 +192,7 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
     }).expect("one_frame: sky material pass");
     let mut slot = 0;
     for section in sections {
-        let rows = match sky_rows::rows_of(&reader, u32::from(section.index)) {
+        let rows = match sky_rows::rows_of(&reader, u32::from(section.index), || Ok(section.node_map.clone())) {
             Ok(rows) => rows,
             Err(why) => {
                 render_bridge::gap::once(format_args!("one_frame: sky section {} pose: {why}", section.index));
