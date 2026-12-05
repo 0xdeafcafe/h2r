@@ -68,10 +68,11 @@ One table; each row's owner page holds the detail. Size: S under a day, M a few 
 
 | Item | Slice | Owner page | Size | Blocker |
 |---|---|---|---|---|
-| Surfaces draw too dark against a retail capture | 11 | [materials.md](materials.md) | M | Open: locate the loss in `albedo_color`, map curves, mean light or exposure (`h3::world::EXPOSURE` is 1, not `g_exposure`) |
+| Surfaces against a retail capture | 11 | [materials.md](materials.md) | M | A matched-exposure capture to compare |
 | `rmsh` specular (two-lobe Phong, masks), environment maps, simple lights, fog interpolators | 11 | [materials.md](materials.md) | L | Standard family first matched to retail |
-| Other `rmsh` option sets: alpha test, self-illumination, parallax, `bump_mapping=detail`, blend modes; most materials are placeholders | 11 | [materials.md](materials.md) | L | Same |
-| `rmtr` terrain, `rmhg` halogram, `rmd ` decal families | 11 | [materials.md](materials.md) | L | Standard family |
+| Parallax and `bump_mapping=detail`'s detail bump (drawn flat and with `bump_map` alone) | 11 | [materials.md](materials.md) | M | Same |
+| Transparent family looks: glass (`blend_mode=pre_multiplied_alpha`, `alpha_blend`; 0.4% of Guardian's area) and the `rmhg` halogram (additive, 0.3%) | 11 | [materials.md](materials.md) | L | The world pass draws Halo 1 and Halo 3 family looks opaque only: a blended family pipeline, sorting and routing of transparent parts are not built |
+| `rmd ` decal family | 11 | [materials.md](materials.md) | L | Standard family |
 | Which decal materials the level places; `decs` untyped; decals themselves | 8, 11 | [objects.md](objects.md), [scenario.md](scenario.md) | M | `rmd ` family |
 | Per-vertex SH decode (426 of Guardian's 479 instances draw the mean light) | 5, 10 | [lighting.md](lighting.md) | L | `static_per_vertex` vertex shader decode, buffer declarations |
 | Probe constants (`static_sh`) for objects | 5 | [lighting.md](lighting.md) | M | Layout unread; empty on Guardian |

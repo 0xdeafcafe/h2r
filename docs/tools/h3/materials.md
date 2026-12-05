@@ -32,18 +32,19 @@ Sampler `s<n>` is texture fetch constant `tf<n>`; a pixel shader's bool `b<n>` a
 
 ## The stored material
 
-A level `rmsh` or `rmtr` a native family covers is stored under its own key of group `rmsh` (`tags::h3_shader`), a fixed 0x170-byte root naming the converted maps: up to three layers of base, detail and bump map, the terrain's blend map, and a standard material's self-illumination. Every other material stays a copy of Halo 2's `shaders\invalid` under a `shad` key, named in the import's errors with the category that refused it.
+A level `rmsh` or `rmtr` a native family covers is stored under its own key of group `rmsh` (`tags::h3_shader`), a fixed 0x1d0-byte root naming the converted maps: up to three layers of base, detail and bump map, the terrain's blend map, and a standard material's self-illumination, albedo option and alpha test. Every other material stays a copy of Halo 2's `shaders\invalid` under a `shad` key, named in the import's errors with the category that refused it.
 
 | Offset | Field | From |
 |---|---|---|
 | `0x00` | `u16` family (1 standard, 2 terrain) | group and picks (`h3convert::shader::family_for`) |
-| `0x02` | `u16` flags: bit `i` layer `i` draws its bump map, bit `4 + i` layer `i` drawn (the layers run to the last drawn), bit 8 self-illuminated, bit 9 `illum_detail` | `bump_mapping`, `material_<i>`, `self_illumination` |
+| `0x02` | `u16` flags: bit `i` layer `i` draws its bump map, bit `4 + i` layer `i` drawn (the layers run to the last drawn), bit 8 self-illuminated, bit 9 `illum_detail`, bits 10 and 11 the albedo option (`tags::h3_shader::Albedo`), bit 12 alpha tested | `bump_mapping`, `material_<i>`, `self_illumination`, `albedo`, `alpha_test` |
 | `0x04` | `i32` lightmap page, -1 none | the key's chart |
 | `0x08` | `albedo_color` (terrain: `global_albedo_tint.x` in red, green, blue; 1 in alpha), 4 `f32` | `postprocess[0].float_constants` by the template's names |
 | `0x18` | blend map transform (scale x, y, offset x, y) | `blend_map`'s transform constant |
 | `0x28` | `u64` blend map key, 0 none | `blend_map` |
 | `0x30 + 0x50 i` | layer `i`: base, detail, bump transforms (3 x 16 bytes); base, detail, bump keys (3 x `u64`); `diffuse_coefficient` | standard: `base_map`, `detail_map`, `bump_map`; terrain: `base_map_m_<i>`, `detail_map_m_<i>`, `bump_map_m_<i>`, `diffuse_coefficient_m_<i>` |
 | `0x120` | self-illumination: colour (4 `f32`), map and detail map transforms, their keys (2 x `u64`), intensity | `self_illum_color`, `self_illum_map`, `self_illum_detail_map`, `self_illum_intensity` |
+| `0x170` | albedo option: `albedo_color2`, `albedo_color3`, `neutral_gray`; second map and alpha test map transforms, their keys | `color_mask_map` or `detail_map2`, `alpha_test_map` |
 
 A key is FNV-1a 64 of the lower-cased bitmap path (`tags::h3_shader::map_key`), from `postprocess[0].textures`. A material's key is its path plus `@page<p>` or `@vertex` (`h3convert::shader::Chart`): one slot per chart ([lighting.md](lighting.md), "Draw to chart"). The level step (`halo3_shader`) finds the `rmsh` or `rmtr` by name (`h3convert::shader::find`) and writes the root. A built map carries no Halo 3 bitmap.
 
@@ -66,7 +67,7 @@ A map the pack cannot read (cube, array, interleaved, no pixels) is named in the
 
 ## The standard family
 
-Picks drawn (`h3convert::shader::STANDARD`): `albedo=default`, `bump_mapping=standard`, `off` or `detail`, `alpha_test=none`, `self_illumination=off`, `simple` or `illum_detail`, `blend_mode=opaque`, `parallax=off`, `simple` or `interpolated`; any `specular_mask`, `material_model`, `environment_mapping`. `bump_mapping=detail` draws its `bump_map` alone and parallax draws flat (`APPROXIMATED`, named in the import's losses). It covers the commonest set (27 level materials) and the other level sets with these picks.
+Picks drawn (`h3convert::shader::STANDARD`): `albedo=default`, `constant_color`, `two_detail` or `color_mask`, `bump_mapping=standard`, `off` or `detail`, `alpha_test=none` or `simple`, `self_illumination=off`, `simple` or `illum_detail`, `blend_mode=opaque`, `parallax=off`, `simple` or `interpolated`; any `specular_mask`, `material_model`, `environment_mapping`. `bump_mapping=detail` draws its `bump_map` alone and parallax draws flat (`APPROXIMATED`, named in the import's losses). It covers the commonest set (27 level materials) and the other level sets with these picks.
 
 One forward pass a material (`native_render::h3::STANDARD`, CPU reference `h3::reference::shade`):
 
@@ -118,6 +119,19 @@ out   = sqrt(max((diffuse + glow) * exposure, 0))
 
 The standard family draws one layer, so the glow's two maps take layer 1's base and detail slots of the batch (`h3::world::batch_uniform`); CPU reference `h3::reference::self_illumination`. `g_alt_exposure` is the camera's and is not read: **S**, 1 (`ALT_EXPOSURE`).
 
+### Albedo options and alpha test
+
+Each option's albedo entry point (sets 113 `constant_color`, 125 `two_detail`, 126 `color_mask` in the variant dump), with `bd` = base times detail, linear:
+
+| Option | Albedo | Ucode |
+|---|---|---|
+| `default` | `bd * 4.59479 * albedo_color` | the standard family's |
+| `constant_color` | `albedo_color` | `max oC0.xyz, c98, c98` |
+| `two_detail` | `bd * detail_map2 * 21.112095` (4.59479 squared), no `albedo_color` | `mul r8, r0, c255.xxxy`, `mul oC0, r7, r6` |
+| `color_mask` | `bd * 4.59479 * product over k (mask_k * color_k / neutral_gray + 1 - mask_k)`; `color_k` `albedo_color`, `albedo_color2`, `albedo_color3`, `mask` the `color_mask_map` texel | `mul r8, r7.x, c98`, `rcp c102`, `mad r8, r8, 1/gray, 1 - mask.x` |
+
+`alpha_test=simple` writes the `alpha_test_map` texel's alpha to `oC0.w` in both entry points; the test itself is the render state's, whose reference is not read (**S**: 0.5, `h3::reference::ALPHA_REFERENCE`). A pixel under it is discarded. The second map and the alpha test map take layer 2's base and detail slots (grey and white where the material names none).
+
 ## The terrain family
 
 Picks drawn (`h3convert::shader::TERRAIN`): `material_0` to `material_2` each `diffuse_only`, `diffuse_plus_specular` or `off`, not all off; `material_3=off`. `blending` and `environment_map` take any option. Each drawn layer reads `base_map_m_<i>`, `detail_map_m_<i>` and `bump_map_m_<i>`; a `diffuse_plus_specular` layer also reads `diffuse_coefficient_m_<i>`, a `diffuse_only` one lights at 1. An off layer between drawn ones keeps its place, undrawn (flag bit `4 + i` clear). The stored `albedo_color` is `global_albedo_tint.x` in red, green and blue.
@@ -160,7 +174,7 @@ Where every weight is 0 the family draws black and lights the interpolated norma
 | Two-lobe Phong, Fresnel, area specular | `rmsh` (56 level), `rmtr` diffuse_plus_specular | static_per_pixel |
 | Dynamic cube maps, blend, roughness LOD | `rmsh` dynamic (53) | static_per_pixel |
 | Simple lights loop | every lit family | static_per_pixel, dynamic_light |
-| Parallax, alpha test, pre-multiplied blend | `rmsh` | matching option sets |
+| Parallax, alpha and pre-multiplied blend | `rmsh` | matching option sets |
 | Morph blend of up to three materials | `rmtr` | albedo, static_per_pixel |
 | Additive halogram with edge fade | `rmhg` (1 on the level) | albedo, static entry points |
 | Decal with alpha blend | `rmd ` | `default` |
@@ -183,3 +197,4 @@ Rolled up in [import.md](import.md), "What's left".
 - `disc_guardian_renders_through_the_standard_family` writes `diagnostics.txt` beside its pictures: each native material's family, `albedo_color`, blend map and layers (coefficient, bump, transforms), each map's curve and mean texel before and after it, the bundle's mean light, the exposure, the pack's size and the coverage by triangle area per option set.
 - Culling: Halo 3's cull mode per material is not read.
 - `g_alt_exposure` (**S**): the self-illumination's exposure, set by the camera, taken as 1.
+- The alpha test's reference (**S**): in the render state, not the ucode; taken as 0.5.

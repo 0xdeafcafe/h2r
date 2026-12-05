@@ -12,9 +12,9 @@ use content::lightmap_bundle::{Basis, Bundle, Manifest, Sample, ShLevel, ShPage,
 use content::texture_pack::Curve;
 use map::TagId;
 use native_render::gpu::Image;
-use native_render::h3::reference::{self, Pixel, PixelLayer, PixelSelfIllum};
+use native_render::h3::reference::{self, Pixel, PixelAlbedo, PixelLayer, PixelSelfIllum};
 use native_render::h3::world::{H3Look, H3World, mean_texel};
-use tags::h3_shader::{Family, Halo3Shader, Layer, SelfIllum};
+use tags::h3_shader::{Albedo, Family, Halo3Shader, Layer, SelfIllum};
 
 #[test]
 fn h3_world_wgsl_validates() {
@@ -193,7 +193,22 @@ fn expected(shader: &Halo3Shader, light: Sample, maps: &Maps) -> [u8; 3] {
             intensity: s.intensity,
         }
     });
+    let second = |default| get(shader.second, default);
+    let albedo = match shader.albedo {
+        Albedo::Default => PixelAlbedo::Default,
+        Albedo::ConstantColor => PixelAlbedo::ConstantColor,
+        Albedo::TwoDetail => {
+            let (d, curve) = second([128, 128, 128, 255]);
+            PixelAlbedo::TwoDetail { detail2: unit(d), curve }
+        }
+        Albedo::ColorMask => {
+            let (m, curve) = second([128, 128, 128, 255]);
+            let c = |v: [f32; 4]| [v[0], v[1], v[2]];
+            PixelAlbedo::ColorMask { mask: unit(m), curve, colors: shader.mask_colors.map(c) }
+        }
+    };
     let p = Pixel {
+        albedo,
         self_illum,
         layers,
         blend,
@@ -336,6 +351,39 @@ fn h3_world_a_self_illuminated_part_adds_its_glow() {
 }
 
 #[test]
+fn h3_world_each_albedo_option_draws_the_reference() {
+    let mut m = maps([Curve::Gamma2; 2]);
+    m.insert(70, ([200, 90, 160, 255], Curve::Gamma2));
+    m.insert(71, ([255, 40, 120, 255], Curve::Linear));
+    let b = bundle(&[SH], 1);
+    let base = Halo3Shader { page: Some(0), albedo_color: [0.9, 0.7, 0.5, 1.0], layers: vec![standard(false, 1.0, KEYS.map(Some))], ..Default::default() };
+    let mut seen = Vec::new();
+    for (albedo, second) in [(Albedo::Default, None), (Albedo::ConstantColor, None), (Albedo::TwoDetail, Some(70)), (Albedo::ColorMask, Some(71))] {
+        let s = Halo3Shader { albedo, second, mask_colors: [[0.3, 0.6, 0.9, 1.0], [0.8, 0.2, 0.4, 1.0], [0.5, 0.5, 0.5, 1.0]], ..base.clone() };
+        let Some(got) = draw(s.clone(), Some(&b), &m) else { return };
+        close(got, expected(&s, sample(&SH), &m), &format!("{albedo:?}"));
+        seen.push(got);
+    }
+    for i in 1..seen.len() {
+        assert_ne!(seen[i], seen[0], "option {i} draws differently from default");
+    }
+}
+
+#[test]
+fn h3_world_an_alpha_tested_part_is_cut_where_the_map_is_clear() {
+    let mut m = maps([Curve::Gamma2; 2]);
+    m.insert(80, ([255, 255, 255, 0], Curve::Linear));
+    m.insert(81, ([255, 255, 255, 200], Curve::Linear));
+    let b = bundle(&[SH], 1);
+    let s = |key| Halo3Shader { page: Some(0), layers: vec![standard(false, 1.0, KEYS.map(Some))], alpha_test: Some(Some(key)), ..Default::default() };
+    let Some(cut) = draw(s(80), Some(&b), &m) else { return };
+    assert_eq!(cut, [0, 0, 0, 255], "clear alpha: the clear colour stays");
+    let Some(kept) = draw(s(81), Some(&b), &m) else { return };
+    close(kept, expected(&s(81), sample(&SH), &m), "opaque alpha");
+    assert!(reference::ALPHA_REFERENCE > 0.0 && 200.0 / 255.0 >= reference::ALPHA_REFERENCE);
+}
+
+#[test]
 fn h3_world_the_uniform_block_carries_the_material() {
     use native_render::h3::world::batch_uniform;
     let s = Halo3Shader {
@@ -374,6 +422,19 @@ fn h3_world_the_uniform_block_carries_the_material() {
     assert_eq!((&g[24..28], &g[28..32]), (&[3.0; 4][..], &[5.0; 4][..]));
     assert_eq!(&g[64..72], &[0.5, 0.25, 0.125, 1.0, 2.0, 4.59479, 1.0, 1.0]);
     assert_eq!(&u[64..72], &[0.0; 8], "no glow");
+    // The albedo option: its colours, the option and the alpha test.
+    let mask = Halo3Shader {
+        albedo: Albedo::ColorMask,
+        second_transform: [6.0; 4],
+        alpha_test: Some(None),
+        alpha_test_transform: [7.0; 4],
+        mask_colors: [[0.1; 4], [0.2; 4], [0.5; 4]],
+        ..s.clone()
+    };
+    let c = batch_uniform(&mask, true, 1.0, curves, [false; 3]);
+    assert_eq!((&c[36..40], &c[40..44]), (&[6.0; 4][..], &[7.0; 4][..]));
+    assert_eq!((c[72], c[76], c[80], c[84], c[85]), (0.1, 0.2, 0.5, 3.0, 1.0));
+    assert_eq!((u[84], u[85]), (0.0, 0.0));
 }
 
 #[test]
