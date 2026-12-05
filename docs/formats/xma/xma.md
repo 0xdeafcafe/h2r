@@ -21,7 +21,7 @@ flowchart LR
 | Stage | Code | What it does |
 |---|---|---|
 | Packet | `packet::PacketHeader`, `packet::FrameSplitter` | 32-bit header: frame count (6), first frame bit offset (15), metadata (3), skip count (8). Frames run on into the stream's next packet; the offset must agree with the frame lengths. |
-| Streams | `Decoder::push_packet` | A stream takes a packet, then skips `skip` packets of other streams. Streams are stereo pairs, the last one mono when the channel count is odd. |
+| Streams | `Decoder::push_packet` | A stream takes a packet, then skips `skip` packets of other streams. Streams are stereo pairs, the last one mono when the channel count is odd. A packet no skip count reaches is block padding and must carry no frames. |
 | Frame | `frame::FrameDecoder::decode` | 15-bit length, tiling, post-process matrix and gain bits (skipped), trim fields, then subframes until every channel has 512 samples. The frame ends with one spare bit and a "more frames" bit. |
 | Tiling | `FrameDecoder::read_tiling` | Subframes of 512, 256 or 128 samples per channel, shared or per channel. |
 | Subframe | `FrameDecoder::decode_subframe` | Fill bits, channel groups (mid/side per band), quantiser step and per-channel modifiers, scale factors, coefficients. |

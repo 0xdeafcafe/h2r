@@ -35,7 +35,7 @@ pub enum Error {
     PacketSync { expected: usize, found: usize },
     #[error("packet of {0} bytes (packets are 2048)")]
     PacketSize(usize),
-    #[error("packet {0} belongs to no stream")]
+    #[error("packet {0} belongs to no stream and carries frames")]
     PacketOrder(usize),
     #[error("data is not a whole number of packets ({0} bytes)")]
     Length(usize),
@@ -173,11 +173,15 @@ impl Decoder {
     pub fn push_packet(&mut self, packet: &[u8]) -> Result<PacketHeader> {
         let index = self.packets;
         self.packets += 1;
-        let s = self
-            .streams
-            .iter_mut()
-            .position(|s| s.next_packet == index)
-            .ok_or(Error::PacketOrder(index))?;
+        let Some(s) = self.streams.iter().position(|s| s.next_packet == index) else {
+            // Interleaved streams pad the end of a block with packets no
+            // stream's skip count reaches; they carry no frames.
+            let h = PacketHeader::parse(packet)?;
+            if packet.len() != PACKET_BYTES || h.frame_count != 0 {
+                return Err(Error::PacketOrder(index));
+            }
+            return Ok(h);
+        };
         let stream = &mut self.streams[s];
         self.scratch.clear();
         let h = stream.splitter.push(packet, &mut self.scratch)?;
@@ -245,5 +249,32 @@ impl Decoder {
             let ch = s.frames.channels();
             s.pcm.drain(..ready * ch);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unclaimed_padding_packet_is_skipped() {
+        // Two streams: packet 0 (stream 0) skips 2, packet 1 (stream 1)
+        // skips 2, so packet 2 is no one's; it must carry no frames.
+        let pk = |skip: u8, frames: u8| {
+            let mut p = vec![0u8; PACKET_BYTES];
+            let h = PacketHeader { frame_count: frames, first_frame_bit: 0x7FFF, metadata: 0, skip };
+            p[..4].copy_from_slice(&h.to_bytes());
+            p
+        };
+        let format = Format { channels: 4, sample_rate: 44_100 };
+        let mut d = Decoder::new(&format).unwrap();
+        d.push_packet(&pk(2, 0)).unwrap();
+        d.push_packet(&pk(2, 0)).unwrap();
+        d.push_packet(&vec![0u8; PACKET_BYTES]).unwrap();
+        d.push_packet(&pk(0, 0)).unwrap(); // stream 0 again
+        let mut d = Decoder::new(&format).unwrap();
+        d.push_packet(&pk(2, 0)).unwrap();
+        d.push_packet(&pk(2, 0)).unwrap();
+        assert_eq!(d.push_packet(&pk(0, 1)), Err(Error::PacketOrder(2)));
     }
 }
