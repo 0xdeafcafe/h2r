@@ -666,6 +666,16 @@ impl TagSource for StageSource<'_> {
     fn groups(&self) -> Vec<map::TagGroup> {
         self.base.groups()
     }
+
+    fn low_detail_region(
+        &mut self,
+        key: &TagKey,
+    ) -> tags::repo::Result<Option<tags::repo::LowDetail>> {
+        if self.own.contains_key(key) || self.hidden.contains(key) {
+            return Ok(None);
+        }
+        self.base.low_detail_region(key)
+    }
 }
 
 /// The built stage.

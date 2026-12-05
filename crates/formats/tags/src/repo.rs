@@ -275,6 +275,36 @@ pub trait TagSource {
     /// The group hierarchy (every group the source's tags use, with its
     /// ancestors), in table order.
     fn groups(&self) -> Vec<map::TagGroup>;
+    /// The low-detail region behind the copy of `key` this source serves:
+    /// the region of the map the copy was extracted from, which the
+    /// copy's bitmap images index (`+0x60` offset, `+0x64` size). `None`
+    /// when the source knows no such map (a tag made by a converter, or a
+    /// source that does not track it); the builder then reads the
+    /// pictures from the build's own region, if it has one
+    /// ([`build::BuildOptions::low_detail`]).
+    fn low_detail_region(&mut self, key: &TagKey) -> Result<Option<LowDetail>> {
+        let _ = key;
+        Ok(None)
+    }
+}
+
+/// A map's low-detail bitmap region (header `+0x158`, `+0x15c`): the small
+/// pictures its bitmaps' images index by offset.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LowDetail {
+    /// SHA-256 of the bytes (the region's name in a repository's `raw/`).
+    pub hash: [u8; 32],
+    pub bytes: std::sync::Arc<Vec<u8>>,
+}
+
+impl LowDetail {
+    /// The region holding `bytes`.
+    pub fn new(bytes: Vec<u8>) -> Self {
+        LowDetail {
+            hash: sha256(&bytes),
+            bytes: std::sync::Arc::new(bytes),
+        }
+    }
 }
 
 /// Tags reached from some roots.
@@ -415,3 +445,5 @@ pub fn canonical_with(tag: &LooseTag, full: bool) -> (Vec<String>, Vec<RawRes>) 
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod low_detail_tests;

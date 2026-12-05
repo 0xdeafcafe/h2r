@@ -413,8 +413,12 @@ variants, closes over references from the globals and the scenario, and
   a built BSP region and the descriptor's three words its `Bsp` fixups. A BSP
   tag no descriptor names gets no data (reported);
 - the header template (dependency identities and other fields the builder
-  does not own) is the map's retail header, and the low-detail region its
-  own.
+  does not own) is the map's retail header, and the low-detail region
+  starts from its own (below).
+
+**The low-detail region.** Bitmaps index their map's low-detail region;
+the build lays its own from each copy's map region
+([low-detail-region.md](low-detail-region.md)).
 
 **Onto the disc map** (`--onto disc.iso`, `build::onto_retail`): the disc
 map decomposed with every tag pinned (`TagSet::from_map`), then every tag
@@ -488,7 +492,8 @@ map's skeleton (bytes past the declared size included) and the plan
 takes a map lacking one whole again. Normal forms: a sound at two indices
 of two gestalts has one form and another when a sample differs, and a
 form encodes and reads back; a bitmap's low-detail picture at two places
-is one; a resource of the globals is cut to its stored size and a
+is one; the build's low-detail region
+([low-detail-region.md](low-detail-region.md)); a resource of the globals is cut to its stored size and a
 locale's, another group's or one with no layout is not. The catalogue
 lists each asset by hash with its maps, files and the keys that reference
 it; one rebuilt from the manifests equals the one kept; a changed
@@ -565,8 +570,11 @@ name is the open question `h1convert::fresh` keeps them for
   and bitmaps index their map's low-detail region (header `+0x158`). A
   retail map rebuilds from its own variants, so both stay right; a new map
   mixing tags from several maps needs the gestalt merged
-  (`h1sounds::merge_sound`) and the low-detail ranges re-based. The main
-  file of a key is just the first content seen. The asset hash is over a
+  (`h1sounds::merge_sound`), and lays its own low-detail region
+  ([low-detail-region.md](low-detail-region.md)). A main file listed by several maps names
+  the first one's region: two maps holding the same bitmap bytes could
+  hold different pictures at its offset, and the build takes the first
+  map's. The main file of a key is just the first content seen. The asset hash is over a
   normal form that takes the indices and the picture's place out (above,
   "The catalogue"); the three bytes of a sound's header at `+0xb..+0xe`
   are not read and stay in it.

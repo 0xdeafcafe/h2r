@@ -711,4 +711,13 @@ impl TagSource for View<'_> {
     fn groups(&self) -> Vec<map::TagGroup> {
         self.repo.groups()
     }
+
+    /// The region of the map that lists the copy this view serves.
+    fn low_detail_region(
+        &mut self,
+        key: &TagKey,
+    ) -> tags::repo::Result<Option<tags::repo::LowDetail>> {
+        let variant = self.variants.get(key).map(String::as_str);
+        self.repo.low_detail_of(key, variant)
+    }
 }
