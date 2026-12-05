@@ -261,6 +261,6 @@ marine's shield shader and damage sections.
 | The ghost's `specific_type` (`+0x218`) and `vehicle_flags` bit 20 | the converted ghost holds 0 and Halo 1's low half; the retail ghost holds 1 and bit 20. `0xf1320` gates a type 4 with `specific_type` 1 when the object's `+0x10a` bit 2 is set; bit 20 is read at `0x115676` | `rebuild::vehicle` |
 | Converted hover box against retail's | a rule (D) where retail's boxes are hand-set; the converted ghost's box is not measured against the retail ghost's | `rebuild::hover_reach` |
 | Engine loops and attachments scaled by Halo 2 functions the rebuilt vehicles lack | may play at a fixed level | [rebuild-effects.md](rebuild-effects.md) |
-| Seat HUD, unit HUD, damage | null: no converted Halo 1 tag | `rebuild::vehicle` |
+| Seat HUD, unit HUD, damage | null: no converted Halo 1 tag. A seat that holds the vehicle's weapon draws that weapon's seated HUD ([vehicle weapons](objects-build-weapons.md#vehicle-weapons-built)) | `rebuild::vehicle` |
 | Biped `unhi` HUDs, `actv` | not carried | `rebuild::biped` |
 | Camera field of view name | D; no reader found | `unit +0xcc` |
