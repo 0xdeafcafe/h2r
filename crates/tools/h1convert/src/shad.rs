@@ -2007,7 +2007,8 @@ pub const SENV_MICRO: usize = environment::MICRO;
 ///   falling back to the above.
 /// - `swat` with a ripple map: [`WATER_POOL`] (`swat_water`), falling
 ///   back to [`ONE_ALPHA_ENV`] with the base map, as without one.
-/// - `sgla`: [`ONE_ALPHA_ENV`] with the base map.
+/// - `sgla`: [`ONE_ALPHA_ENV`] with its diffuse map as the base and its
+///   reflection map as the cube.
 /// - `smet`: none here. A meter draws through a pass of its own
 ///   ([`program::meter`]: [`to_store`], and `h1objects` for a model), not
 ///   a retail stem.
@@ -2321,7 +2322,40 @@ fn read_h1_maps(h1: &h1map::H1Map, tag: &h1map::Tag) -> Option<H1Shader> {
                 fallback: plain.map(Box::new),
             })
         }
-        "sgla" => one(&ONE_ALPHA_ENV, crate::textures::h1_maps_of(h1, tag)?.base),
+        "sgla" => {
+            // The diffuse map is the picture and the reflection map the
+            // cube; reading the reflection as the picture left the
+            // powerups' and the Warthog's glass with no picture at all
+            // (h1_assets::store converter version 5).
+            let d = h1.tag_data(tag).ok()?;
+            let g = glass::Glass::read(d).ok()?;
+            let diffuse_scale = d
+                .get(glass::DIFFUSE - 4..glass::DIFFUSE)
+                .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+                .filter(|s| s.is_finite() && *s > 0.0)
+                .unwrap_or(1.0);
+            let bound = |r: Option<h1_contract::shaders::Ref>, scale: f32| {
+                r.map(|r| H1Bound {
+                    bitmap: h1map::TagId(r.id),
+                    scale: [scale; 2],
+                })
+            };
+            let maps: Vec<(Role, H1Bound)> = [
+                (Role::Base, bound(g.diffuse(), diffuse_scale)),
+                (Role::Cube, bound(g.reflection(), 1.0)),
+            ]
+            .into_iter()
+            .filter_map(|(role, b)| Some((role, b?)))
+            .collect();
+            Some(H1Shader {
+                name: tag.name.clone(),
+                group,
+                layout: &ONE_ALPHA_ENV,
+                maps,
+                extras: Extras::default(),
+                fallback: None,
+            })
+        }
         "schi" | "scex" | "sotr" => {
             let s = crate::sky_shaders::read_h1(h1, tag.id)?;
             let k = match crate::sky_shaders::recipe(&s)? {
@@ -3258,6 +3292,95 @@ pub fn soso_change_colour(h1: &h1map::H1Map, tag: &h1map::Tag) -> Option<(usize,
     Some((slot, soso_multipurpose(h1, tag)?))
 }
 
+/// How a converted shader's role takes its Halo 1 bitmap ([`bindings`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Derive {
+    /// The bitmap as it is.
+    Plain,
+    /// The base with half the red of the `soso`'s multipurpose map (this
+    /// bitmap) as its alpha, the reflection mask of [`TEX_BUMP_ENV`] and
+    /// [`TEX_BUMP_ENV_FOUR_CHANGE_COLOR`]
+    /// (`h1_assets::bitmaps::mask::convert_reflection_mask`).
+    ReflectionMask(h1map::TagId),
+    /// The picture with this gain times its brightest channel as alpha
+    /// ([`Extras::brightest_mask`],
+    /// `h1_assets::bitmaps::mask::convert_brightest`).
+    Brightest(f32),
+    /// The multipurpose map's blue ([`SOSO_CHANGE_COLOUR_CHANNEL`]) in
+    /// this Halo 2 slot's channel, the rest 0
+    /// (`h1_assets::bitmaps::mask::convert_change_colour`).
+    ChangeColour(usize),
+    /// A flat bump cut out where the bitmap's alpha is under a half
+    /// (`h1_assets::bitmaps::mask::convert_cutout_bump`).
+    CutoutBump,
+}
+
+/// One map a converted shader binds: its role, the Halo 1 bitmap and
+/// tiling, and what is made of the bitmap.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Binding {
+    pub role: Role,
+    pub map: H1Bound,
+    pub derive: Derive,
+}
+
+/// The maps the shader `s` (read from `tag` by [`read_h1`], or one of its
+/// fallbacks) binds, each with what is made of its bitmap, and the extras
+/// it builds with. The one rule for both conversions: the object
+/// converter's tree (`h1objects`) and the tag store's
+/// ([`crate::textures::bind_to_store`]). A level built from the store
+/// takes the store's `shad`, so a rule only one of them followed never
+/// reached the game: before converter version 5 of `h1_assets::store` the
+/// store's model shaders bound the plain base under the reflection (the
+/// Warthog and sniper rifle reflected at full strength everywhere) and
+/// the default bump under a cut-out (the leaves drew as whole cards).
+///
+/// - A `soso` on [`TEX_BUMP_ENV`] or [`TEX_BUMP_ENV_FOUR_CHANGE_COLOR`]
+///   with a multipurpose map: the base takes [`Derive::ReflectionMask`].
+/// - The [`Role::Mask`] of a shader with [`Extras::brightest_mask`]:
+///   [`Derive::Brightest`].
+/// - [`Role::ChangeColour`]: [`Derive::ChangeColour`] in the slot of the
+///   `soso`'s change colour ([`soso_change_colour`]).
+/// - A `soso` on [`TEX_BUMP_ALPHA_TEST`] with no bump map: the base again
+///   as [`Role::Bump`], [`Derive::CutoutBump`]. The stem's depth and
+///   shadow passes kill by the bump map's alpha (slot 0), not the base's;
+///   the default bump is opaque.
+/// - A `soso` on either reflection stem gets
+///   [`Extras::cinematic_reflection`].
+pub fn bindings(h1: &h1map::H1Map, tag: &h1map::Tag, s: &H1Shader) -> (Vec<Binding>, Extras) {
+    let soso = tag.group == h1map::Group::new(b"soso");
+    let env = [TEX_BUMP_ENV.stem, TEX_BUMP_ENV_FOUR_CHANGE_COLOR.stem].contains(&s.layout.stem);
+    let mask = env.then(|| soso_multipurpose(h1, tag)).flatten();
+    let change_colour = soso_change_colour(h1, tag);
+    let mut out: Vec<Binding> = s
+        .maps
+        .iter()
+        .map(|&(role, map)| {
+            let derive = match (role, mask, s.extras.brightest_mask, change_colour) {
+                (Role::Base, Some(mask), _, _) => Derive::ReflectionMask(mask),
+                (Role::Mask, _, Some(gain), _) => Derive::Brightest(gain),
+                (Role::ChangeColour, _, _, Some((slot, _))) => Derive::ChangeColour(slot),
+                _ => Derive::Plain,
+            };
+            Binding { role, map, derive }
+        })
+        .collect();
+    if soso
+        && s.layout.stem == TEX_BUMP_ALPHA_TEST.stem
+        && !out.iter().any(|b| b.role == Role::Bump)
+        && let Some(base) = out.iter().find(|b| b.role == Role::Base).copied()
+    {
+        out.push(Binding {
+            role: Role::Bump,
+            map: base.map,
+            derive: Derive::CutoutBump,
+        });
+    }
+    let mut extras = s.extras.clone();
+    extras.cinematic_reflection = soso && env;
+    (out, extras)
+}
+
 /// A `soso`'s reflection for [`TEX_BUMP_ENV`], as [`senv_reflection`]'s:
 /// the tints are Halo 1's colours as they are (a `soso` has no separate
 /// specular brightness).
@@ -3427,9 +3550,9 @@ pub fn to_store(
     if !library.has(s.layout) {
         return Err(ctx.fail(tag, format!("no template for {}", s.layout.stem)));
     }
-    let (maps, mut out) = crate::textures::bind_to_store(ctx, tag, &s, &mut refs)?;
+    let (maps, extras, mut out) = crate::textures::bind_to_store(ctx, tag, &s, &mut refs)?;
     let root = library
-        .build_with(s.layout, &maps, &s.extras)
+        .build_with(s.layout, &maps, &extras)
         .map_err(|e| ctx.fail(tag, e))?;
     let c = h1_assets::models::Converted {
         group: SHAD,
@@ -4577,5 +4700,225 @@ mod tests {
             assert_eq!(f.kind, FunctionType::Constant, "property {k}");
             assert_eq!(f.range[0], if k <= 3 { 1.0 } else { 0.0 }, "property {k}");
         }
+    }
+
+    /// An invented map with a `soso` `gun` naming its multipurpose map
+    /// and change colour source `change_colour`, the base and that map:
+    /// the map and the two bitmaps' IDs.
+    fn soso_map(change_colour: u16) -> (h1map::H1Map, h1map::TagId, h1map::TagId) {
+        use h1map::testing::{SCNR_ID, Spec, build_with_extra_tags, group, put};
+        let bitm = |name| Spec {
+            group: b"bitm",
+            parent: None,
+            name,
+            data: Some(vec![0; 0x6c]),
+        };
+        let mut built = build_with_extra_tags(
+            &Default::default(),
+            vec![
+                Spec {
+                    group: b"soso",
+                    parent: Some(b"shdr"),
+                    name: "weapons\\gun\\shaders\\gun",
+                    data: Some(vec![0; model::ROOT_LEN]),
+                },
+                bitm("weapons\\gun\\bitmaps\\gun"),
+                bitm("weapons\\gun\\bitmaps\\gun multipurpose"),
+            ],
+        );
+        let first = built.data_at.len() - 3;
+        let at = built.data_at[first].unwrap();
+        let base = h1map::TagId(SCNR_ID + first as u32 + 1);
+        let multipurpose = h1map::TagId(SCNR_ID + first as u32 + 2);
+        put(&mut built.file, at + SOSO_MULTIPURPOSE, group(b"bitm"));
+        put(&mut built.file, at + SOSO_MULTIPURPOSE + 12, multipurpose.0);
+        put(&mut built.file, at + SOSO_CHANGE_COLOUR, u32::from(change_colour));
+        let map = h1map::H1Map::from_decompressed(built.file).unwrap();
+        (map, base, multipurpose)
+    }
+
+    fn model_shader(layout: &'static Layout, maps: Vec<(Role, H1Bound)>, extras: Extras) -> H1Shader {
+        H1Shader {
+            name: "weapons\\gun\\shaders\\gun".into(),
+            group: "soso".into(),
+            layout,
+            maps,
+            extras,
+            fallback: None,
+        }
+    }
+
+    fn derives(b: &[Binding]) -> Vec<(Role, h1map::TagId, Derive)> {
+        b.iter().map(|b| (b.role, b.map.bitmap, b.derive)).collect()
+    }
+
+    /// The one rule the object converter and the tag store bind a model
+    /// shader's maps by: the reflection stems take the base with the
+    /// multipurpose map's red as alpha, the change-colour map its blue in
+    /// the slot's channel, a cut-out a bump cut out by the base; the plain
+    /// stem binds the maps as they are. Before the store followed it, a
+    /// level built from the store drew the Warthog and the sniper rifle
+    /// reflecting everywhere and the leaves as whole cards.
+    #[test]
+    fn a_model_shaders_derived_maps_follow_one_rule() {
+        let (map, base, multipurpose) = soso_map(3);
+        let tag = map
+            .find(h1map::Group::new(b"soso"), "weapons\\gun\\shaders\\gun")
+            .unwrap()
+            .clone();
+        let cube = h1map::TagId(0xe000_0001);
+        let detail = h1map::TagId(0xe000_0002);
+        let b = |bitmap| H1Bound { bitmap, scale: [1.0, 1.0] };
+
+        let env = model_shader(
+            &TEX_BUMP_ENV,
+            vec![(Role::Base, b(base)), (Role::Detail, b(detail)), (Role::Cube, b(cube))],
+            Extras::default(),
+        );
+        let (got, extras) = bindings(&map, &tag, &env);
+        assert_eq!(
+            derives(&got),
+            vec![
+                (Role::Base, base, Derive::ReflectionMask(multipurpose)),
+                (Role::Detail, detail, Derive::Plain),
+                (Role::Cube, cube, Derive::Plain),
+            ]
+        );
+        assert!(extras.cinematic_reflection);
+
+        let cc = model_shader(
+            &TEX_BUMP_ENV_FOUR_CHANGE_COLOR,
+            vec![(Role::Base, b(base)), (Role::ChangeColour, b(multipurpose))],
+            Extras::default(),
+        );
+        assert_eq!(
+            derives(&bindings(&map, &tag, &cc).0),
+            vec![
+                (Role::Base, base, Derive::ReflectionMask(multipurpose)),
+                (Role::ChangeColour, multipurpose, Derive::ChangeColour(0)),
+            ]
+        );
+
+        let cut = model_shader(
+            &TEX_BUMP_ALPHA_TEST,
+            vec![(Role::Base, H1Bound { bitmap: base, scale: [2.0, 3.0] })],
+            Extras::default(),
+        );
+        let (got, extras) = bindings(&map, &tag, &cut);
+        assert_eq!(
+            derives(&got),
+            vec![(Role::Base, base, Derive::Plain), (Role::Bump, base, Derive::CutoutBump)]
+        );
+        assert_eq!(got[1].map.scale, [2.0, 3.0]);
+        assert!(!extras.cinematic_reflection);
+
+        // A cut-out with a bump of its own keeps it.
+        let own = model_shader(
+            &TEX_BUMP_ALPHA_TEST,
+            vec![(Role::Base, b(base)), (Role::Bump, b(detail))],
+            Extras::default(),
+        );
+        assert_eq!(
+            derives(&bindings(&map, &tag, &own).0),
+            vec![(Role::Base, base, Derive::Plain), (Role::Bump, detail, Derive::Plain)]
+        );
+
+        let plain = model_shader(
+            &TEX_BUMP,
+            vec![(Role::Base, b(base)), (Role::Detail, b(detail))],
+            Extras::default(),
+        );
+        assert_eq!(
+            derives(&bindings(&map, &tag, &plain).0),
+            vec![(Role::Base, base, Derive::Plain), (Role::Detail, detail, Derive::Plain)]
+        );
+
+        let plasma = model_shader(
+            &PLASMA_ALPHA,
+            vec![(Role::Base, b(base)), (Role::Mask, b(detail))],
+            Extras {
+                brightest_mask: Some(1.25),
+                ..Extras::default()
+            },
+        );
+        assert_eq!(
+            derives(&bindings(&map, &tag, &plasma).0),
+            vec![(Role::Base, base, Derive::Plain), (Role::Mask, detail, Derive::Brightest(1.25))]
+        );
+    }
+
+    /// An environment shader has no multipurpose map: on the reflection
+    /// stem its base stays as it is, and no cut-out bump is added to it.
+    #[test]
+    fn only_a_model_shader_takes_derived_maps() {
+        let (map, base, _) = soso_map(0);
+        let tag = map
+            .find(h1map::Group::new(b"senv"), "levels\\test\\tiny\\shaders\\floor")
+            .unwrap()
+            .clone();
+        let b = |bitmap| H1Bound { bitmap, scale: [1.0, 1.0] };
+        for layout in [&TEX_BUMP_ENV, &TEX_BUMP_ALPHA_TEST] {
+            let s = model_shader(layout, vec![(Role::Base, b(base))], Extras::default());
+            let (got, extras) = bindings(&map, &tag, &s);
+            assert_eq!(derives(&got), vec![(Role::Base, base, Derive::Plain)], "{}", layout.stem);
+            assert!(!extras.cinematic_reflection);
+        }
+    }
+
+    /// Each derived bitmap is a part of its source bitmap's key.
+    #[test]
+    fn derived_bitmaps_are_parts_of_their_source() {
+        use crate::textures::derived_part;
+        let (map, _, multipurpose) = soso_map(0);
+        assert_eq!(derived_part(&map, Derive::Plain), None);
+        assert_eq!(
+            derived_part(&map, Derive::ReflectionMask(multipurpose)).as_deref(),
+            Some("reflection_gun multipurpose")
+        );
+        assert_eq!(derived_part(&map, Derive::Brightest(1.329)).as_deref(), Some("brightness_1329"));
+        assert_eq!(derived_part(&map, Derive::ChangeColour(2)).as_deref(), Some("change_color_2"));
+        assert_eq!(derived_part(&map, Derive::CutoutBump).as_deref(), Some("alpha_test_bump"));
+    }
+
+    /// A glass draws its diffuse map (`+0x158`, at its own scale) as the
+    /// picture and its reflection map (`+0xac`) as the cube. Blood
+    /// Gulch's powerup glass names `cube map forerunner interiors` first
+    /// and `powerups` second; with the first read as the picture the
+    /// glass had none.
+    #[test]
+    fn a_glass_draws_its_diffuse_map_and_reflects_its_reflection_map() {
+        use h1map::testing::{SCNR_ID, Spec, build_with_extra_tags, group, put};
+        let mut built = build_with_extra_tags(
+            &Default::default(),
+            vec![Spec {
+                group: b"sgla",
+                parent: Some(b"shdr"),
+                name: "powerups\\shaders\\powerup glass",
+                data: Some(vec![0; glass::ROOT_LEN]),
+            }],
+        );
+        let at = built.data_at[built.data_at.len() - 1].unwrap();
+        let f = &mut built.file;
+        for s in glass::SLOTS {
+            put(f, at + s, group(b"bitm"));
+            put(f, at + s + 12, u32::MAX);
+        }
+        let (cube, diffuse) = (SCNR_ID + 1, SCNR_ID + 2);
+        put(f, at + glass::REFLECTION + 12, cube);
+        put(f, at + glass::DIFFUSE + 12, diffuse);
+        put(f, at + glass::DIFFUSE - 4, 2f32.to_bits());
+        let map = h1map::H1Map::from_decompressed(built.file).unwrap();
+        let tag = map
+            .find(h1map::Group::new(b"sgla"), "powerups\\shaders\\powerup glass")
+            .unwrap();
+        let s = read_h1_maps(&map, tag).unwrap();
+        assert_eq!(s.layout.stem, ONE_ALPHA_ENV.stem);
+        assert_eq!(
+            s.maps,
+            vec![
+                (Role::Base, H1Bound { bitmap: h1map::TagId(diffuse), scale: [2.0, 2.0] }),
+                (Role::Cube, H1Bound { bitmap: h1map::TagId(cube), scale: [1.0, 1.0] }),
+            ]
+        );
     }
 }

@@ -207,9 +207,17 @@ fn water_glass_meter_and_plasma_read_their_maps() {
     assert_eq!((w.base.map(|r| r.id), w.ripple_map.map(|r| r.id), w.ripple_scale), (Some(1), Some(2), 40.0));
     assert_eq!(w.ripples, 0);
 
+    // The reflection (a cube) comes before the diffuse map in the root;
+    // only the diffuse map is the glass's picture.
     let mut d = root(Group::Glass);
-    put_ref(&mut d, glass::DIFFUSE_SECOND, b"bitm", 3);
-    assert_eq!(glass::Glass::read(&d).unwrap().maps().base.map(|r| r.id), Some(3));
+    put_ref(&mut d, glass::REFLECTION, b"bitm", 6);
+    put_ref(&mut d, glass::DIFFUSE, b"bitm", 3);
+    let g = glass::Glass::read(&d).unwrap();
+    assert_eq!(g.maps().base.map(|r| r.id), Some(3));
+    assert_eq!((g.reflection().map(|r| r.id), g.diffuse().map(|r| r.id)), (Some(6), Some(3)));
+    let mut d = root(Group::Glass);
+    put_ref(&mut d, glass::REFLECTION, b"bitm", 6);
+    assert_eq!(glass::Glass::read(&d).unwrap().maps().base, None);
 
     let mut d = root(Group::Meter);
     put_ref(&mut d, meter::MAP, b"bitm", 4);

@@ -2113,9 +2113,8 @@ impl<'a> Converter<'a> {
             return Ok(None);
         }
         let Some(s) = h1convert::shad::read_h1(self.h1, tag) else { return Ok(None) };
-        let mut chosen = s.choose(library)
+        let chosen = s.choose(library)
             .ok_or_else(|| Error::NoTemplate(s.layout.stem.into()))?.clone();
-        let change_colour = h1convert::shad::soso_change_colour(self.h1, tag);
         // A `soso` is rebuilt for its reflection (converter version 76)
         // or its cut-out base (84, `shad::soso_alpha_tested`): otherwise
         // the caller builds the ordinary opaque shader.
@@ -2129,39 +2128,38 @@ impl<'a> Converter<'a> {
         {
             return Ok(None);
         }
-        // On tex_bump_env the base's alpha masks the reflection: a `soso`'s
-        // base takes half its multipurpose map's red there, since the
-        // stem's lighting pass doubles that alpha
-        // (`h1_assets::bitmaps::mask::halo2_reflection_mask`; with the base's
-        // own alpha, 1 on Halo 1's DXT1 weapon bases, they reflected
-        // everywhere at full strength). The change-colour stem masks its
-        // reflection the same way.
-        let mask = env
-            .contains(&chosen.layout.stem)
-            .then(|| h1convert::shad::soso_multipurpose(self.h1, tag))
-            .flatten();
+        // What each role's bitmap is made of is `shad::bindings`, the rule
+        // the tag store follows too: on the reflection stems a `soso`'s
+        // base takes half its multipurpose map's red as alpha (the stem's
+        // lighting pass doubles it; with the base's own alpha, 1 on Halo
+        // 1's DXT1 weapon bases, they reflected everywhere at full
+        // strength); a plasma's picture its brightness (converter version
+        // 90); the change-colour map the multipurpose map's blue in the
+        // slot's channel; and a cut-out `soso` a flat bump cut out where
+        // its base is, since the stem's depth and shadow passes kill by the
+        // bump's alpha (converter version 92; the leaves drew as whole dark
+        // cards with the default bump).
+        use h1convert::shad::Derive;
+        let (bindings, extras) = h1convert::shad::bindings(self.h1, tag, &chosen);
         let mut maps = HashMap::new();
-        for (role, m) in &chosen.maps {
-            let id = match (role, mask, chosen.extras.brightest_mask) {
-                (h1convert::shad::Role::Base, Some(mask), _) => {
-                    self.masked_bitmap(m.bitmap, mask)
-                }
-                // A plasma's picture with its brightness as alpha
-                // (converter version 90, `shad::plasma_shader`).
-                (h1convert::shad::Role::Mask, _, Some(gain)) => self.brightest_bitmap(m.bitmap, gain),
-                // The multipurpose map's blue in the slot's channel; no
-                // change-colour map is synthesized without its source.
-                (h1convert::shad::Role::ChangeColour, _, _) => match change_colour {
-                    Some((slot, _)) => self.change_colour_bitmap(m.bitmap, slot),
-                    None => None,
-                },
-                _ => self.bitmap(m.bitmap),
+        for b in &bindings {
+            let m = b.map;
+            let id = match b.derive {
+                Derive::ReflectionMask(mask) => self.masked_bitmap(m.bitmap, mask),
+                Derive::Brightest(gain) => self.brightest_bitmap(m.bitmap, gain),
+                Derive::ChangeColour(slot) => self.change_colour_bitmap(m.bitmap, slot),
+                Derive::CutoutBump => self.cutout_bump(m.bitmap),
+                Derive::Plain => self.bitmap(m.bitmap),
             };
             let id = id.ok_or_else(|| {
-                Error::Invalid(format!("cannot convert {role:?} bitmap {}", self.bitmap_failure(m.bitmap)))
+                Error::Invalid(format!(
+                    "cannot convert {:?} bitmap {}",
+                    b.role,
+                    self.bitmap_failure(m.bitmap)
+                ))
             })?;
             maps.insert(
-                *role,
+                b.role,
                 h1convert::shad::Bound {
                     id,
                     scale: m.scale,
@@ -2172,29 +2170,7 @@ impl<'a> Converter<'a> {
         if maps.is_empty() {
             return Ok(None);
         }
-        // The cut-out stem's depth and shadow passes kill by its bump
-        // map's alpha, not the base's (`h1_assets::bitmaps::mask::cutout_bump`):
-        // a `soso` has no bump map, so it takes a flat one cut out where
-        // its base is (converter version 92; the stem's default bump is
-        // opaque, and the leaves drew as whole dark cards).
-        if chosen.layout.stem == h1convert::shad::TEX_BUMP_ALPHA_TEST.stem
-            && !maps.contains_key(&h1convert::shad::Role::Bump)
-        {
-            let (_, base) = chosen.maps.iter().find(|(role, _)| *role == h1convert::shad::Role::Base)
-                .ok_or_else(|| Error::Invalid("cutout shader has no base map".into()))?;
-            let id = self.cutout_bump(base.bitmap)
-                .ok_or_else(|| Error::Invalid(format!("cannot convert cutout bitmap {}", base.bitmap)))?;
-            maps.insert(
-                h1convert::shad::Role::Bump,
-                h1convert::shad::Bound {
-                    id,
-                    scale: base.scale,
-                    lod_offset: h1convert::shad::h1_lod_offset(self.h1, base.bitmap),
-                },
-            );
-        }
-        chosen.extras.cinematic_reflection = group == "soso" && env.contains(&chosen.layout.stem);
-        let tree = library.build_with(chosen.layout, &maps, &chosen.extras)?;
+        let tree = library.build_with(chosen.layout, &maps, &extras)?;
         self.cached(
             tag,
             Converted {

@@ -1,5 +1,18 @@
 //! `sgla`, transparent glass (the page's "The nine groups"): a flat root of
-//! seven bitmap slots (the diffuse, bump and reflection maps), no block.
+//! seven bitmap slots (background tint, reflection, bump, diffuse and
+//! specular maps with their details), no block.
+//!
+//! The fields between the slots, in root order: background tint colour
+//! (`+0x54`, RGB) and map scale, the tint map; the reflection type
+//! (`+0x8a`, which the Xbox draw reads first: **E** case 8 at `0x68274`),
+//! perpendicular brightness and colour (`+0x8c`, `+0x90`), parallel
+//! brightness and colour (`+0x9c`, `+0xa0`), the reflection map; the bump
+//! map's scale and map; the diffuse map's and its detail's; the specular
+//! map's and its detail's. **V** (Blood Gulch): the slot at `+0xac` is a
+//! cube map on the Warthog's windshield and the powerups' glass (`cube
+//! map forerunner interiors`), and `+0x158` their 2D picture (`warthog
+//! reflection mask`, `powerups`, which the powerups' edge `soso` also
+//! draws).
 
 use super::{Fields, Group, Maps, Ref, Result, Shape, bitmap, named};
 
@@ -8,24 +21,43 @@ pub const ROOT_LEN: usize = 0x1e0;
 
 /// Flags (`u16`).
 pub const FLAGS: usize = 0x28;
-/// The bitmap slots, in the order of the roots: the first of the page's
-/// `0x64` is null on the disc's glass.
-pub const SLOTS: [usize; 7] = [0x64, 0xac, 0xc0, 0x158, 0x16c, 0x1a0, 0x1b4];
-/// The diffuse map (`+0xac`); some glass names only [`DIFFUSE_SECOND`].
-pub const DIFFUSE: usize = 0xac;
-/// The second diffuse map.
-pub const DIFFUSE_SECOND: usize = 0x158;
+/// The bitmap slots, in the order of the root: background tint,
+/// reflection, bump, diffuse, diffuse detail, specular, specular detail.
+pub const SLOTS: [usize; 7] = [
+    BACKGROUND_TINT_MAP,
+    REFLECTION,
+    BUMP,
+    DIFFUSE,
+    DIFFUSE_DETAIL,
+    SPECULAR,
+    SPECULAR_DETAIL,
+];
+/// The background tint map, which tints what is behind the glass.
+pub const BACKGROUND_TINT_MAP: usize = 0x64;
+/// The reflection map (a cube map on the disc's glass).
+pub const REFLECTION: usize = 0xac;
+/// The bump map.
+pub const BUMP: usize = 0xc0;
+/// The diffuse map, the glass's own picture; its scale is the `f32`
+/// before it.
+pub const DIFFUSE: usize = 0x158;
+/// The diffuse detail map.
+pub const DIFFUSE_DETAIL: usize = 0x16c;
+/// The specular map.
+pub const SPECULAR: usize = 0x1a0;
+/// The specular detail map.
+pub const SPECULAR_DETAIL: usize = 0x1b4;
 
 /// Every reference of an `sgla` (V: `tests/disc.rs`).
 pub const SHAPE: Shape = Shape {
     refs: &[
-        bitmap(0x64, "map +0x64"),
-        bitmap(DIFFUSE, "diffuse"),
-        bitmap(0xc0, "map +0xc0"),
-        bitmap(DIFFUSE_SECOND, "map +0x158"),
-        bitmap(0x16c, "map +0x16c"),
-        bitmap(0x1a0, "map +0x1a0"),
-        bitmap(0x1b4, "map +0x1b4"),
+        bitmap(BACKGROUND_TINT_MAP, "background tint map"),
+        bitmap(REFLECTION, "reflection map"),
+        bitmap(BUMP, "bump map"),
+        bitmap(DIFFUSE, "diffuse map"),
+        bitmap(DIFFUSE_DETAIL, "diffuse detail map"),
+        bitmap(SPECULAR, "specular map"),
+        bitmap(SPECULAR_DETAIL, "specular detail map"),
     ],
     blocks: &[],
 };
@@ -53,10 +85,20 @@ impl Glass {
         })
     }
 
-    /// The diffuse map, else the second.
+    /// The reflection map ([`REFLECTION`]).
+    pub fn reflection(&self) -> Option<Ref> {
+        self.maps[1]
+    }
+
+    /// The diffuse map ([`DIFFUSE`]).
+    pub fn diffuse(&self) -> Option<Ref> {
+        self.maps[3]
+    }
+
+    /// The diffuse map as the base.
     pub fn maps(&self) -> Maps {
         Maps {
-            base: self.maps[1].or(self.maps[3]),
+            base: self.diffuse(),
             ..Maps::default()
         }
     }
