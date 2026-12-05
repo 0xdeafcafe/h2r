@@ -19,6 +19,19 @@ pub fn structure_key(index: usize) -> u32 {
     (STRUCTURE_KEY_TYPE << 29) | index as u32
 }
 
+/// Key type of an instanced geometry placement: `key >> 29 == 2`, the
+/// placement index (`sbsp+0x140`) in the low 16 bits. The structure
+/// shape's box query (`0x001eea50`) turns such a key into the placement's
+/// definition surfaces (type 5) and the level collection (`0x001ef950`)
+/// gives it the definition's shape under the placement's transform
+/// (docs/formats/mopp/mopp.md, "Keys").
+pub const INSTANCE_KEY_TYPE: u32 = 2;
+
+/// Key for instanced geometry placement `index`.
+pub fn instance_key(index: usize) -> u32 {
+    (INSTANCE_KEY_TYPE << 29) | index as u32
+}
+
 impl Surface {
     pub fn bounds(&self) -> Aabb {
         let mut b = Aabb {
