@@ -46,7 +46,7 @@ Each tag goes under `halo3\<Halo 3 path>` in its Halo 2 group. Two objects shari
 | A `rmhg`, `rmd `, `rmfl` or `rmw ` method is a transparent shader slot, the rest opaque | `model::transparent` |
 | Material `k` names `halo3\<render method path>.shad`, the placeholder copy of `shaders\invalid` the level step puts | `model::convert` |
 
-A skinned mesh, more than one compression record per mesh, and a part naming a material the model lacks are errors. Instanced meshes (`instance_placements`) are a named loss.
+A skinned mesh, more than one compression record per mesh, and a part naming a material the model lacks are errors. Instanced meshes (`instance_placements`) are a named loss, and so is each mesh's vertex colour (the sky's) and PRT stream (the halogram's ambient occlusion): their shapes are checked ([geometry.md](geometry.md), "Render geometry"), their values not carried.
 
 ### The sky
 
@@ -82,6 +82,7 @@ The losses of a tag the level reaches (a placed object, its model) would refuse 
 | Halo 3 object header: `+0x00` type, `+0x04` bounding radius, `+0x08` offset, `+0x34` the `hlmt` reference | Code, `h3map` `defs/scen.txt`; every read checks the reference's group (`objects::reference`) |
 | Halo 3 `hlmt`: render model `+0x00`, collision `+0x10`, animation `+0x20`, physics `+0x30` | Assembly's retail Halo 3 plugin; checked by group on every read |
 | The `hlmt` materials are read by index with no bound check | E `0x000d8ae0` |
+| Render model side streams: slot 2 vertex colour (declaration 14, 12 bytes, channels in `[0, 1]`), slot 3 PRT (9: `ceil(n / 4)` 4-byte elements; 10: 4 bytes; 11: 12 bytes, one per vertex) | V, every Guardian render model ([notes/2026-12-05-model-vertex-streams.md](notes/2026-12-05-model-vertex-streams.md)); `disc_guardian_s_render_models_read_with_their_side_streams` |
 | Machine type platform has no behaviour of its own | E `0x001153ee`, `0x0011557e` (`tags::defs` `devi.txt`) |
 
 ## Not verified
