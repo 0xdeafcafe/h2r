@@ -372,7 +372,7 @@ fn a_map_s_press_says_which_map_and_the_titles_follow_the_category() {
     // The rows the game is handed: the category's label as the title, a
     // label id a map, a press that pushes the maps on the same stack.
     let rows = MapRows(Arc::clone(&sel));
-    assert_eq!(rows.title(), IDS.id(CATEGORY_LABELS + 3));
+    assert_eq!(rows.title(), IDS.id(CATEGORY_LABELS + 4), "Halo: CE is the fifth label, after Custom Maps");
     assert_eq!(rows.count(), 3);
     assert_eq!(
         rows.texts(1),
@@ -608,7 +608,7 @@ fn categories_report_overflow_even_when_no_mod_fits() {
     );
     assert_eq!(
         row_label(&catalogue, Mode::Categories, 2),
-        Some((2, "Mods (3 mods not shown, list full)".into()))
+        Some((3, "Mods (3 mods not shown, list full)".into()))
     );
     assert!(list_for(&catalogue, Mode::Maps(Category::Mods), &|_| 0).is_empty());
     assert_eq!(row_label(&catalogue, Mode::Maps(Category::Halo2), 1), None);
@@ -833,7 +833,7 @@ fn the_lobbys_mode_picks_what_change_map_opens() {
         probe.clone(),
     ]);
     assert_eq!(cat.categories(), [Category::Halo2, Category::Mods]);
-    assert_eq!(Category::ALL.len(), 4, "there is no Firefight category");
+    assert_eq!(Category::ALL.len(), 5, "there is no Firefight category");
     let _ = Mode::Firefight;
     // Every label has its own string id, clear of the footers.
     let ids: Vec<u32> = cat.strings().into_iter().map(|(id, _)| id).collect();
