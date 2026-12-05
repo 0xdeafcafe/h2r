@@ -81,7 +81,8 @@ The bitstream layout was learnt from reading FFmpeg's `wmaprodec.c`
 `crates/formats/xma/src/tables.rs` (band frequencies, prefix-code lengths
 and symbols, run and level values) are format constants taken as data
 from FFmpeg's `wmaprodata.h`, each book checked to be a complete prefix
-code. No leaked-build-derived source was used.
+code. So the crate is LGPL-2.1-or-later (`crates/formats/xma/COPYING.LGPL`,
+credited in `THIRD_PARTIES.md`); nothing else in the repository is. No leaked-build-derived source was used.
 
 ## Evidence
 

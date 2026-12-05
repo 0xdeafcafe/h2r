@@ -6,7 +6,8 @@
 //! run-level symbol stands for. They were taken as data from FFmpeg's
 //! `libavcodec/wmaprodata.h` (LGPL-2.1) by a script that checks each book is
 //! a complete prefix code; no FFmpeg code is used. See
-//! docs/formats/xma/xma.md, "Provenance".
+//! docs/formats/xma/xma.md, "Provenance". This crate is LGPL-2.1-or-later
+//! (COPYING.LGPL) because of these tables; see THIRD_PARTIES.md.
 //!
 //! Symbol meanings:
 //! - `SCALE_CODES`: scale-factor delta + 60.

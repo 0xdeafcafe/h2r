@@ -1,7 +1,7 @@
 # Third-party media
 
 Everything in this repository is either this project's own code and art
-(the [WTFPL](LICENSE)) or third-party media, listed here with whose it is
+(the [WTFPL](LICENSE)), one crate under the LGPL (below), or third-party media, listed here with whose it is
 and on what terms it ships. Nothing of the game itself ships: executables
 and maps come from each visitor's own disc.
 
@@ -68,3 +68,9 @@ binaries. A binary that links them is distributed under their licence.
 | What | Linked into | Terms |
 |---|---|---|
 | `infinitier_bik_decoder` and its `infinitier_datasource` (Francesco Cina, https://github.com/ufoscout/infinitier): the Bink 1 decoder that plays the disc's movies | `bink-hle` with `playback`: the native game, the apps and the browser's module | GPL-3.0-or-later; those binaries are GPL-3.0-or-later as distributed ([bink-hle.md](docs/audio/bink-hle.md#decoders)) |
+
+## Code under another licence
+
+| What | Whose | Terms |
+|---|---|---|
+| The `xma` crate (`crates/formats/xma`), the XMA2 decoder: its code tables (`src/tables.rs`) are WMA Pro format constants taken as data from FFmpeg's `libavcodec/wmaprodata.h` | the FFmpeg developers (tables); this project (the rest of the crate) | The whole crate is LGPL-2.1-or-later; `crates/formats/xma/COPYING.LGPL`. The rest of the repository stays WTFPL |
