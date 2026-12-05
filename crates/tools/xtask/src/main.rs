@@ -455,15 +455,17 @@ struct NextestRun {
     ok: bool,
     cases: Option<Vec<report::Case>>,
     skipped: Option<BTreeMap<String, usize>>,
-    /// Stale test executables and debug-info leftovers deleted after the
-    /// run, and the bytes freed.
+    /// The run's own test executables, stale ones and debug-info leftovers
+    /// deleted after the run, and the bytes freed.
     pruned: (usize, u64),
     /// Superseded workspace-crate units deleted after the run.
     superseded: superseded::Outcome,
 }
 
+/// `drop` deletes the run's own executables after it (`prune::drop_ran`);
+/// a run another tier follows keeps them for it.
 fn run_nextest(
-    ws: &Workspace, packages: &BTreeSet<String>, tier: Tier, env: &BTreeMap<String, String>, filter: Option<&str>,
+    ws: &Workspace, packages: &BTreeSet<String>, tier: Tier, env: &BTreeMap<String, String>, filter: Option<&str>, drop: bool,
 ) -> Result<NextestRun> {
     // The xtask profile's JUnit report (.config/nextest.toml). nextest's
     // store is `target/nextest` under the workspace root whatever
@@ -490,6 +492,10 @@ fn run_nextest(
             let binaries = prune::binaries_from_list(&v);
             pruned = prune::prune(&binaries);
             dropped = prune_superseded(ws, &binaries);
+            if drop {
+                let (n, b) = prune::drop_ran(&binaries);
+                pruned = (pruned.0 + n, pruned.1 + b);
+            }
         }
     }
     Ok(NextestRun { ok, cases, skipped, pruned, superseded: dropped })
@@ -702,10 +708,10 @@ fn cmd_test(ws: &Workspace, o: &Opts) -> Result<bool> {
         // With --disc the normal tier gets the disc too: its differentials
         // read `H2_XBE` and pass vacuously without it.
         let normal_env = if o.disc { disc_vars.clone() } else { BTreeMap::new() };
-        let r = run_nextest(ws, &to_run, Tier::Normal, &normal_env, filter)?;
+        let r = run_nextest(ws, &to_run, Tier::Normal, &normal_env, filter, !o.disc)?;
         if r.pruned.0 > 0 {
             let (n, b) = r.pruned;
-            steps.note("prune", "DONE", format!("{n} stale test executables and debug leftovers, {} MiB", b >> 20));
+            steps.note("prune", "DONE", format!("{n} test executables and debug leftovers, {} MiB", b >> 20));
         }
         if r.superseded.units > 0 {
             let s = &r.superseded;
@@ -810,7 +816,7 @@ fn disc_tier(
         return Ok(());
     }
     let mut summary = Summary::new();
-    let r = run_nextest(ws, packages, Tier::Disc, disc_vars, filter)?;
+    let r = run_nextest(ws, packages, Tier::Disc, disc_vars, filter, true)?;
     match &r.cases {
         Some(cases) if !cases.is_empty() => {
             add_cases(&mut summary, cases, r.skipped.as_ref());

@@ -1,4 +1,5 @@
-//! Drops the test executables a nextest run has made stale.
+//! Drops the test executables after a nextest run: the stale ones, and
+//! then the ones the run used ([`drop_ran`]).
 //!
 //! Cargo names a test executable `deps/<stem>-<hash>`, and the hash changes
 //! with the crate's features, its dependencies and the profile. A merge of
@@ -119,6 +120,29 @@ pub fn prune(binaries: &[PathBuf]) -> (usize, u64) {
     (count, bytes)
 }
 
+/// Deletes the executables the run just used, with their `.d` dep-info.
+/// Each links the whole dependency tree (tens to hundreds of MB), and
+/// the ledger already holds what they passed; the next run that needs
+/// one relinks it from the libraries, which stay. Returns how many went
+/// and the bytes freed. Errors are skipped: pruning never fails a run.
+pub fn drop_ran(binaries: &[PathBuf]) -> (usize, u64) {
+    let (mut count, mut bytes) = (0, 0);
+    for exe in binaries {
+        let Some(name) = exe.file_name().and_then(|n| n.to_str()) else { continue };
+        if stem_hash(name).is_none() {
+            continue;
+        }
+        let size = std::fs::symlink_metadata(exe).map(|m| m.len()).unwrap_or(0);
+        if std::fs::remove_file(exe).is_err() {
+            continue;
+        }
+        count += 1;
+        bytes += size;
+        let _ = std::fs::remove_file(exe.with_file_name(format!("{name}.d")));
+    }
+    (count, bytes)
+}
+
 /// Removes a directory tree, returning the bytes its files held.
 fn remove_tree(p: &Path) -> u64 {
     fn size(p: &Path) -> u64 {
@@ -229,6 +253,23 @@ mod tests {
         assert!(!deps.join(format!("engine-{B}")).exists());
         assert!(!deps.join(format!("engine-{B}.d")).exists());
         assert!(!deps.join(format!("engine-{B}.dSYM")).exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_run_drops_its_own_executables_and_keeps_libraries() {
+        let dir = std::env::temp_dir().join(format!("xtask-drop-{}", std::process::id()));
+        let deps = dir.join("debug/deps");
+        std::fs::create_dir_all(&deps).unwrap();
+        for n in [format!("engine-{A}"), format!("engine-{A}.d"), format!("libengine-{A}.rlib"), "engine".to_owned()] {
+            std::fs::write(deps.join(n), b"xyz").unwrap();
+        }
+        let ran = [deps.join(format!("engine-{A}")), deps.join("engine"), deps.join(format!("gone-{B}"))];
+        assert_eq!(drop_ran(&ran), (1, 3));
+        assert!(!deps.join(format!("engine-{A}")).exists());
+        assert!(!deps.join(format!("engine-{A}.d")).exists());
+        assert!(deps.join(format!("libengine-{A}.rlib")).exists());
+        assert!(deps.join("engine").exists(), "a name cargo did not hash is not a test executable");
         let _ = std::fs::remove_dir_all(dir);
     }
 }
