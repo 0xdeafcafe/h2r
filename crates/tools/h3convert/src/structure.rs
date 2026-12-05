@@ -285,9 +285,12 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
     let sbsp_ref = *entry
         .tag_ref("structure_bsp")
         .ok_or_else(|| invalid("no structure_bsp"))?;
-    let light_ref = *entry
-        .tag_ref("structure_lighting")
-        .ok_or_else(|| invalid("no structure_lighting"))?;
+    // The BSP entry's `structure_lighting` is a `stli` reference (null on
+    // multiplayer maps); the lighting tag is the scenario's `lightmaps`.
+    let light_ref = *scnr
+        .root
+        .tag_ref("lightmaps")
+        .ok_or_else(|| invalid("the scenario has no lightmaps"))?;
     let sbsp_name = set
         .main
         .tag_name(sbsp_ref.datum)
@@ -757,7 +760,15 @@ impl Converted {
             Built::new(self.sbsp.clone(), &root, &raws, Some(sbsp), &refs, None)?.in_bsp_region();
         let ltmp_tag =
             Built::new(self.ltmp.clone(), &light, &[], Some(ltmp), &refs, None)?.in_bsp_region();
-        Ok([sbsp_tag, ltmp_tag])
+        // The bridge files every key outside `halo1\` as a Halo 2 template,
+        // the pair's own keys included (they name each other and themselves);
+        // until the prefix is a bridge parameter (slice 7), only the material
+        // keys stay.
+        let mut out = [sbsp_tag, ltmp_tag];
+        for b in &mut out {
+            b.templates.retain(|k| *k != self.sbsp && *k != self.ltmp);
+        }
+        Ok(out)
     }
 
     /// Adds the instanced geometry definitions, placements and each

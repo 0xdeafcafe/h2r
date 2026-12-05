@@ -9,7 +9,7 @@ Switch: none. The disc tests are the disc tier (`cargo xtask test --disc -p h3co
 ```mermaid
 flowchart LR
   scnr[scnr structure_bsps] --> sbsp[sbsp]
-  scnr --> sldt[sLdT lightmap_bsp_s]
+  scnr -->|lightmaps| sldt[sLdT lightmap_bsp_s]
   sldt -->|zone_asset_datum| geo[render_geometry resource]
   sbsp -->|zone_tag_resources_asset_datum| res[structure resource]
   geo --> meshes[clusters' and definitions' meshes]
@@ -35,7 +35,7 @@ A resource is an entry of `zone`; its structs are in the zone's definition data,
 
 ## Render geometry
 
-The structure BSP's own render geometry resource is an empty zone slot; the level draws the lighting tag's `lightmap_bsp_s` element for the BSP (its meshes carry the lightmap coordinates). Its mesh indices are the structure's: `clusters.mesh_index` and a definition's mesh index name the same meshes.
+The structure BSP's own render geometry resource is an empty zone slot; the level draws the lighting tag's `lightmap_bsp_s` element for the BSP. The lighting tag is the scenario's `lightmaps` reference; a BSP entry's `structure_lighting` is a `stli` reference, null on multiplayer maps (its meshes carry the lightmap coordinates). Its mesh indices are the structure's: `clusters.mesh_index` and a definition's mesh index name the same meshes.
 
 | Resource struct | Fields (big-endian) |
 |---|---|
@@ -91,7 +91,7 @@ Instance collision cannot join the structure BSP: Halo 2's surface and edge indi
 | `geometry::read_buffers`, `decode_mesh` | a resource's buffers, a mesh's vertices and parts |
 | `collision::read_blocks`, `decode`, `worst_plane_fit` | a BSP in Halo 2's layout; the largest ring-vertex distance from its surface's plane |
 
-What the import still needs before a Halo 3 level is a store level: `h1store::key` builds only `halo1\` keys and `h1store::bridge::Built::new` sorts every key not under `halo1\` into `templates`; both take the prefix as a parameter at slice 7. Collision materials write Halo 2 global material 0 and keep Halo 3's index in `CollisionMaterial::global_material` for the sandbox slice.
+What the import still needs before a Halo 3 level is a store level: `h1store::key` builds only `halo1\` keys and `h1store::bridge::Built::new` sorts every key not under `halo1\` into `templates`; both take the prefix as a parameter at slice 7. Until then `to_store` drops the pair's own keys from `templates`, leaving the material keys. Collision materials write Halo 2 global material 0 and keep Halo 3's index in `CollisionMaterial::global_material` for the sandbox slice.
 
 ## Rules and limits
 

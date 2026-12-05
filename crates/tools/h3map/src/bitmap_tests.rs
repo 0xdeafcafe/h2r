@@ -317,8 +317,8 @@ fn located() -> (Bitmap, Zone, Play, TagId) {
         hardware: vec![0xe1630000, 0xe1630001, 0xe1630001],
         interleaved: vec![0xe1630002],
     };
-    let entry = |parent: TagId, segment: i16| ResourceEntry { parent, type_index: 0, flags: 2, words: [0; 3], bits: 0, segment };
-    let zone = Zone { types: Vec::new(), resources: vec![entry(tag, 0), entry(tag, 1), entry(tag, 1), entry(TagId::new(9, 1), 0)] };
+    let entry = |parent: TagId, segment: i16| ResourceEntry { parent, type_index: 0, flags: 2, words: [0; 3], bits: 0, segment, root: 0, fixups: (0, 0), definition_fixups: (0, 0) };
+    let zone = Zone { types: Vec::new(), definitions: None, resources: vec![entry(tag, 0), entry(tag, 1), entry(tag, 1), entry(TagId::new(9, 1), 0)] };
     let seg = |req: (i16, i32), opt: (i16, i32)| {
         let mut raw = [0u8; 16];
         raw[0..2].copy_from_slice(&req.0.to_be_bytes());
@@ -326,7 +326,7 @@ fn located() -> (Bitmap, Zone, Play, TagId) {
         raw[4..8].copy_from_slice(&req.1.to_be_bytes());
         raw[8..12].copy_from_slice(&opt.1.to_be_bytes());
         raw[12..].copy_from_slice(&[0xff; 4]);
-        Segment { raw }
+        Segment::parse(raw)
     };
     let play = Play { externals: Vec::new(), pages: Vec::<Page>::new(), segments: vec![seg((2, 0x1000), (5, 0x300)), seg((3, 0), (-1, -1))] };
     (bm, zone, play, tag)
