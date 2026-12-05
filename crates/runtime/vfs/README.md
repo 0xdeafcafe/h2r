@@ -19,8 +19,8 @@ sit on it, and `boot`, `game`, `studio`, `h2host`, `uwp-host`,
 - `src/host.rs`, `src/write_behind.rs`, `src/save_meta.rs`: host files,
   deferred writes and save metadata.
 - `src/packages.rs`, `src/content_maps.rs`, `src/map_override.rs`,
-  `src/campaign_maps.rs`, `src/film_map.rs`, `src/variants.rs`: layered
-  maps and packages.
+  `src/package_files.rs`, `src/level_map.rs`, `src/store_map.rs`, `src/film_map.rs`: layered
+  maps, packages and the tag store's levels.
 - `src/rewrite.rs`, `src/sim_store.rs`: path rewrites and the sim store.
 
 ## Tests

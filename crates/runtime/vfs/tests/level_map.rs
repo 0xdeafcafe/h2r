@@ -214,6 +214,33 @@ fn level_map_serves_native_from_the_disc_and_a_sandbox_from_its_image() {
     assert_eq!(listed[0].metadata.end_of_file, built.len() as u64);
 }
 
+/// A level served from its image is a stream of the image's bytes to a
+/// reader outside the VFS (the native renderer's map open); a native one
+/// is the inner backend's source.
+#[test]
+fn level_map_an_image_is_a_file_source_of_its_bytes() {
+    let mut r = rig();
+    let built = bytes(5, LEN + 0x40);
+    let img = image(&r.dir.0, &r.dir.0, "bbbb", &built);
+    r.give("level", "halo1", Ok(Some(img)));
+    r.active.set("halo1");
+    r.backend.opened(PATH);
+    let Some(FileSource::Stream(f)) = r.backend.file_source(PATH) else {
+        panic!("an image is a stream");
+    };
+    assert_eq!(f.len(), built.len() as u64);
+    let mut got = vec![0u8; built.len()];
+    let mut at = 0;
+    while at < got.len() {
+        let n = f.read_at(at as u64, &mut got[at..]).unwrap();
+        assert!(n > 0, "short at {at}");
+        at += n;
+    }
+    assert_eq!(got, built);
+    // The VFS's own reads go on from where they were.
+    assert_eq!(r.read(built.len()), built);
+}
+
 /// A file open keeps its image when the sandbox changes; `map_changed`
 /// reports the change once; the next open has the other image.
 #[test]

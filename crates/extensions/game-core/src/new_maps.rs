@@ -2,7 +2,7 @@
 //! each offer's `patch.lvl` to a free slot (docs/formats/content/map-pack.md §8).
 //! The VFS resolves the map at that offer's path on demand.
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeSet, HashMap},
     fs::File,
     io::BufReader,
     path::{Path, PathBuf},
@@ -39,10 +39,10 @@ pub struct Report {
     /// Packages left out, with why.
     pub skipped: Vec<String>,
     pub notices: Vec<String>,
-    /// Converted maps with a variant per sandbox: the path 1.0 opens on
-    /// the data partition and the two variant files, served by the choice
-    /// made for the next game (`crate::h1_variants`).
-    pub variants: Vec<(String, vfs::VariantPair)>,
+    /// The store's multiplayer levels in the list: the path 1.0 opens on
+    /// the data partition and the level's stem, built for the sandbox in
+    /// force when opened (`crate::sandbox::level_paths`).
+    pub levels: Vec<(String, String)>,
 }
 
 impl Report {
@@ -103,7 +103,7 @@ pub fn install_at_boot(data_root: &Path, disc: &Path) -> usize {
             for n in &r.notices {
                 logging::info!(target: "new_maps", "{n}");
             }
-            crate::h1_variants::mp_variants().replace(r.variants.iter().cloned());
+            crate::sandbox::level_paths().replace(r.levels.iter().cloned());
             if let Some(l) = r.line() {
                 eprintln!("{l}");
             }
@@ -177,52 +177,33 @@ fn alias(id: u32, package: MapId) -> String {
     format!("m-{id:08x}-{}", &package.to_string()[..20])
 }
 
-/// Installs one content record per package using the remaining slots.
-/// Existing `active.toml` and source files are left in place.
-fn stored_halo1(
-    root: &Path,
-    sandbox: &str,
-) -> Vec<(Package, vfs::VariantPair)> {
-    use tags::repo::converted::{halo1_metadata, halo1_mp_stem, levels, verified};
-    let hashes: BTreeMap<_, _> = levels(root)
+/// A store level's picture in its folder, as `workspace::card::destinations`
+/// writes it.
+const STORE_CARD: &str = "preview.png";
+
+/// The store's multiplayer levels as packages the map list can show: one
+/// a level, its map named by its scenario (docs/tools/h1/asset-store.md,
+/// "Build on load"). The VFS's level backend serves each from the image
+/// built for the sandbox in force.
+fn store_packages(data_root: &Path) -> Vec<(Package, String)> {
+    crate::sandbox::store_levels(data_root)
         .into_iter()
-        .filter_map(|mark| Some((mark.stem.clone(), verified(root, &mark, "halo1")?)))
-        .collect();
-    let Ok(dirs) = std::fs::read_dir(halo1_metadata(root)) else {
-        return Vec::new();
-    };
-    let mut packages: Vec<_> = dirs.flatten().filter_map(|dir| {
-        let dir = dir.path();
-        let full = content::Manifest::from_toml(
-            &std::fs::read_to_string(dir.join(content::manifest::MANIFEST_FILE)).ok()?,
-        ).ok()?;
-        let map = &full.base.map;
-        if dir.file_name()?.to_str()? != map.as_str() {
-            return None;
-        }
-        let load = |sandbox| {
-            let stem = halo1_mp_stem(map, sandbox);
-            let hash = hashes.get(&stem).copied().filter(|hash| {
-                full.variant(sandbox).is_some_and(|v| v.sha256 == *hash && v.origin.game == "halo1")
-            });
-            vfs::VariantFile {
-                file: vfs::MapSource::Stored { root: root.to_owned(), stem, hash },
-                id: hash.map(|_| full.select_variant(Some(sandbox)).map_id()),
+        .filter(|l| l.kind == crate::level_boot::Kind::Multiplayer)
+        .map(|l| {
+            let mut manifest = content::Manifest::retail(
+                l.map(),
+                content::Sha256::of(format!("store level {}", l.stem).as_bytes()),
+            );
+            manifest.base.derived = true;
+            let dir = content::store::tags_root(data_root).join("halo1/levels").join(&l.stem);
+            // The level's rendered card (`h2 h1 cards`, docs/tools/h1/level-cards.md).
+            if dir.join(STORE_CARD).is_file() {
+                manifest.package.image = Some(STORE_CARD.to_owned());
             }
-        };
-        let pair = vfs::VariantPair { h1: load("h1"), h2: load("h2") };
-        let fallback = if pair.h1.id.is_some() { "h1" } else { "h2" };
-        let display = match sandbox {
-            "h1" if pair.h1.id.is_some() => "h1",
-            "h2" if pair.h2.id.is_some() => "h2",
-            _ => fallback,
-        };
-        let manifest = full.select_variant(Some(display));
-        let id = pair.h1.id.or(pair.h2.id)?;
-        Some((Package { dir, id: manifest.map_id(), list_key: full.variants_key().unwrap_or(id), manifest }, pair))
-    }).collect();
-    packages.sort_by(|(a, _), (b, _)| a.dir.cmp(&b.dir));
-    packages
+            let id = manifest.map_id();
+            (Package { dir, manifest, id, list_key: id }, l.stem)
+        })
+        .collect()
 }
 
 pub fn install(data_root: &Path, disc: &mut dyn Disc) -> Result<Report> {
@@ -232,18 +213,13 @@ pub fn install(data_root: &Path, disc: &mut dyn Disc) -> Result<Report> {
     let mut report = Report::default();
     let mut keep = BTreeSet::new();
     {
-        let (settings, _) = crate::setting_defs::load(data_root, &[]);
-        let sandbox = crate::setting_defs::halo1_sandbox(&settings);
-        let mut library = Library::open_with_sandbox(&maps, Some(sandbox));
+        let mut library = Library::open(&maps);
         if maps.is_dir() {
             report.notices.extend(library.take_notices());
         }
-        let stored = stored_halo1(&data_root.join("tags"), sandbox);
-        let mut packages: Vec<_> = library.packages().iter()
-            .filter(|p| !(p.manifest.base.derived && p.manifest.base.map.starts_with("h1_")))
-            .map(|p| (p, None))
-            .collect();
-        packages.extend(stored.iter().map(|(p, pair)| (p, Some(pair))));
+        let stored = store_packages(data_root);
+        let mut packages: Vec<_> = library.packages().iter().map(|p| (p, None)).collect();
+        packages.extend(stored.iter().map(|(p, stem)| (p, Some(stem))));
         if !packages.is_empty() {
             let slots = disc.slots().context("reading mainmenu.map's map list")?;
             let bases: Vec<_> = slots
@@ -389,12 +365,9 @@ pub fn install(data_root: &Path, disc: &mut dyn Disc) -> Result<Report> {
                         keep.insert(offer);
                         let path = content_path(offer, map);
                         report.installed.push((map.to_owned(), offer, id));
-                        if let Some(pair) = stored {
-                            report.variants.push((path, pair.clone()));
+                        if let Some(stem) = stored {
+                            report.levels.push((path, stem.clone()));
                         } else {
-                            if alias.is_none() && let Some(pair) = variant_pair(p) {
-                                report.variants.push((path.clone(), pair));
-                            }
                             report.mounts.push((
                                 path,
                                 vfs::ContentMap { package: p.clone(), base, alias },
@@ -431,26 +404,6 @@ pub fn content_path(offer: u64, map: &str) -> String {
         vfs::CONTENT_DIR,
         vfs::content_dir_name(offer)
     )
-}
-
-/// A converted map's two sandbox variants, when its package has both
-/// files (docs/tools/h1/multiplayer/multiplayer.md): read from its manifest, each with
-/// the `MapId` it has when loaded.
-pub fn variant_pair(p: &Package) -> Option<vfs::VariantPair> {
-    let text = std::fs::read_to_string(p.dir.join(content::manifest::MANIFEST_FILE)).ok()?;
-    let full = content::Manifest::from_toml(&text).ok()?;
-    let file = |sandbox: &str| {
-        let v = full.variant(sandbox)?;
-        let file = p.dir.join(content::manifest::relative(&v.file).ok()?);
-        file.is_file().then(|| vfs::VariantFile {
-            file: file.into(),
-            id: Some(full.select_variant(Some(sandbox)).map_id()),
-        })
-    };
-    Some(vfs::VariantPair {
-        h1: file("h1")?,
-        h2: file("h2")?,
-    })
 }
 
 fn parse_offer(name: &str) -> Option<u64> {

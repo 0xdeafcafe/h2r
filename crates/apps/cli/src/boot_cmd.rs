@@ -50,9 +50,10 @@ const USAGE: &str = "usage:
   It refuses to when the disc, image or --out lies inside what it would empty.
 `run` installs a mappack.iso found next to the disc into --data (once; a warning
 never stops the run). --no-mappack or H2_MAPPACK=0 skips it (docs/formats/content/map-pack.md).
-`run` and `serve` convert a halo1.iso found next to the disc into --data when
-it is new or the converter changed (a warning never stops the run);
---no-halo1 or H2_HALO1=0 skips it (docs/tools/h1/campaign/campaign.md).
+`run` and `serve` import a halo1.iso found next to the disc into --data's tag
+store (`h2 import halo1`) when it is new or the converter changed (a warning
+never stops the run); --no-halo1 or H2_HALO1=0 skips that import
+(docs/tools/h1/asset-store.md).
 The intro, attract and credits movies are skipped: `run` and `serve` are
 headless, and a level boot (H2_LEVEL) has no intro. --movies DIR plays those
 `h2 movies` installed there for this disc. The run logs which

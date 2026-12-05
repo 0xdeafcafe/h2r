@@ -364,24 +364,28 @@ fn the_hooks_hold_regeneration_on_the_feature_plan() {
 }
 
 #[test]
-fn halo1_maps_pick_halo1s_model_by_name_and_sandbox() {
-    let m = |n: &str, s: bool| model_for_map(n, s);
-    assert_eq!(m("h1_bloodgulch", true), HealthModel::Halo1);
-    assert_eq!(m("H1_Bloodgulch", true), HealthModel::Halo1);
-    assert_eq!(
-        m("h1_bloodgulch", false),
-        HealthModel::Halo2,
-        "Halo 2 sandbox"
-    );
-    assert_eq!(
-        m("a30", false),
-        HealthModel::Halo1,
-        "campaigns whatever the sandbox"
-    );
-    assert_eq!(m("d40", true), HealthModel::Halo1);
-    for retail in ["coagulation", "01a_tutorial", "mainmenu", "", "a300"] {
-        assert_eq!(m(retail, true), HealthModel::Halo2, "{retail}");
+fn the_model_follows_the_sandbox_the_image_was_built_for() {
+    use crate::sandbox::{Built, record};
+    let built = |health: bool| Built {
+        sandbox: if health { "halo1" } else { "halo2" }.into(),
+        halo1_health: health,
+        halo1_hud: health,
+    };
+    // Halo 1's level in its own sandbox, then in Halo 2's.
+    record("hm_gulch", Some(built(true)));
+    assert_eq!(model_for_map("HM_Gulch"), HealthModel::Halo1);
+    record("hm_gulch", Some(built(false)));
+    assert_eq!(model_for_map("hm_gulch"), HealthModel::Halo2);
+    // A Halo 2 level built for Halo 1's sandbox.
+    record("hm_ascension", Some(built(true)));
+    assert_eq!(model_for_map("hm_ascension"), HealthModel::Halo1);
+    // Served from its own file again: Halo 2's.
+    record("hm_ascension", None);
+    assert_eq!(model_for_map("hm_ascension"), HealthModel::Halo2);
+    for retail in ["hm_never_served", "", "mainmenu"] {
+        assert_eq!(model_for_map(retail), HealthModel::Halo2, "{retail}");
     }
+    assert_eq!(model_of(None), HealthModel::Halo2);
 }
 
 #[test]
@@ -426,8 +430,18 @@ fn a_loaded_snapshot_picks_the_model_from_the_loaded_map() {
     set_mode(HealthModel::Halo2);
     let mut g = FakeGuest::new();
     g.map(CACHE_MAP_NAME, 0x20);
+    // The VFS recorded a30's image as built with Halo 1 health.
+    crate::sandbox::record(
+        "a30",
+        Some(crate::sandbox::Built {
+            sandbox: "native".into(),
+            halo1_health: true,
+            halo1_hud: true,
+        }),
+    );
     g.put(CACHE_MAP_NAME, b"a30\0");
     reload_mode(&g).unwrap();
+    crate::sandbox::record("a30", None);
     assert_eq!(mode(), HealthModel::Halo1, "a Halo 1 level was loaded");
     g.put(CACHE_MAP_NAME, b"03a_oldmombasa\0");
     reload_mode(&g).unwrap();

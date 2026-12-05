@@ -1,7 +1,7 @@
-//! The "Halo 1 Options..." row on a multiplayer custom game's Game Setup
-//! dialog, next to its map and game type, while the lobby's map is a
-//! converted Halo 1 map; and the page it opens (`crate::h1_options::page`,
-//! docs/tools/h1/multiplayer/multiplayer.md "Halo 1 options"). The row's text and its
+//! The "Sandbox..." row on a multiplayer custom game's Game Setup dialog,
+//! next to its map and game type, for every map; and the page it opens
+//! (`crate::h1_options::page`, docs/tools/h1/asset-store.md "Settings").
+//! The row's text and its
 //! Game Setup description are the page's caller (`settings.caller` in
 //! `content/ui/screens/h1-options.yaml`), written from the page's own text
 //! slots, as the Clankers row's are.
@@ -12,10 +12,7 @@
 //! Retail adds "Change Map" (action 0) only for the multiplayer custom game
 //! lobbies (kinds 1, 3 and 5). An `after` hook on the constructor adds one
 //! row with our action ([`OPTIONS_ACTION`], past retail's 0 to 9) when the
-//! list has Change Map and the lobby's map ([`LOBBY_MAP`]) is a converted
-//! Halo 1 map ([`converted_map_name`]). The dialog is built again each time
-//! it opens, so changing the map and coming back shows or hides the row.
-//! `before` hooks draw its text (`0x2bb74f`; retail leaves an unknown
+//! list has Change Map ([`wants_row`]). `before` hooks draw its text (`0x2bb74f`; retail leaves an unknown
 //! action's text as it was) and take its press (`0x2bb801`, whose jump
 //! table has no bounds check, so the original never sees our action).
 //!
@@ -29,9 +26,10 @@
 //! **The lobby's map** is the map id at `0x51098c`: `0x19a6f2` stores it
 //! when the lobby's map is set (`0x19a864` sets it with campaign -1 for a
 //! multiplayer game; the Change Map list `0x2c9a73` focuses the row whose
-//! record names it). A converted map's id is its content package's list id
-//! (`content::map_list`), and its package directory's marker
-//! (`new_maps::MARKER`) names the map: `h1_<map>`.
+//! record names it). The log line names it: a generated offer's map id is
+//! its content package's list id (`content::map_list`), and its package
+//! directory's marker (`new_maps::MARKER`) names the map
+//! ([`converted_map_name`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -78,17 +76,11 @@ pub const OPTIONS_ACTION: i16 = 10;
 const WIDGET_TYPE: u32 = 4;
 const WIDGET_PARENT: u32 = 0x10;
 
-/// Whether a Game Setup list with these actions, on a lobby whose map is
-/// `map` (`Some` name when it is a converted map), gets our row.
-pub fn wants_row(actions: &[i16], map: Option<&str>) -> bool {
-    actions.contains(&CHANGE_MAP)
-        && !actions.contains(&OPTIONS_ACTION)
-        && map.is_some_and(is_halo1_map)
-}
-
-/// Whether `name` is a converted Halo 1 multiplayer map.
-pub fn is_halo1_map(name: &str) -> bool {
-    name.to_ascii_lowercase().starts_with("h1_")
+/// Whether a Game Setup list with these actions gets our row: a custom
+/// game's (it has Change Map), whatever its map, since every level can be
+/// played in another sandbox (docs/tools/h1/asset-store.md, "Settings").
+pub fn wants_row(actions: &[i16]) -> bool {
+    actions.contains(&CHANGE_MAP) && !actions.contains(&OPTIONS_ACTION)
 }
 
 /// The name of the converted map whose list id is `map_id`, from its
@@ -425,20 +417,14 @@ impl hooks::Feature for SetupRow {
                 (setup_actions(&*mem, list).unwrap_or_default(), mem.u32(LOBBY_MAP).unwrap_or(u32::MAX))
             };
             // The package marker is read with guest memory released.
-            let map = converted_map_name(&content_root, map_id);
-            if !wants_row(&actions, map.as_deref()) {
-                if actions.contains(&CHANGE_MAP) {
-                    logging::warn!(
-                        target: "h1_options", "Game Setup list: map {map_id:#x} ({}) is not a Halo 1 map; no row",
-                        map.as_deref().unwrap_or("not a converted map")
-                    );
-                }
+            if !wants_row(&actions) {
                 return Ok(());
             }
+            let map = converted_map_name(&content_root, map_id);
             match add_row(&mut *rt.memory(), list) {
                 Ok(n) => logging::info!(
-                    target: "h1_options", "Game Setup list: Halo 1 Options row added for {} ({n} rows)",
-                    map.unwrap_or_default()
+                    target: "h1_options", "Game Setup list: Sandbox row added for map {map_id:#x} ({}; {n} rows)",
+                    map.as_deref().unwrap_or("a disc map")
                 ),
                 Err(why) => logging::info!(target: "h1_options", "Game Setup list: row not added: {why}"),
             }
@@ -488,15 +474,10 @@ mod tests {
     }
 
     #[test]
-    fn only_a_custom_games_list_on_a_halo1_map_gets_the_row() {
-        assert!(wants_row(&[0, 1, 2], Some("h1_bloodgulch")));
-        assert!(!wants_row(&[0, 1, 2], Some("lockout")), "not a Halo 1 map");
-        assert!(!wants_row(&[0, 1, 2], None), "a disc map");
-        assert!(
-            !wants_row(&[1, 2], Some("h1_bloodgulch")),
-            "no Change Map: not a custom game"
-        );
-        assert!(!wants_row(&[0, 10], Some("h1_bloodgulch")), "already there");
+    fn a_custom_games_list_gets_the_row_on_every_map() {
+        assert!(wants_row(&[0, 1, 2]));
+        assert!(!wants_row(&[1, 2]), "no Change Map: not a custom game");
+        assert!(!wants_row(&[0, 10]), "already there");
     }
 
     #[test]

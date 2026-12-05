@@ -24,7 +24,7 @@ Select Map            Halo 2                 Lockout
 | Halo 2 | Maps from the Halo 2 disc | The game's order |
 | Map Pack | Maps installed by `h2 import-mappack` | The game's order |
 | Mods | Community packages, including mods based on disc and Map Pack maps | Name, then list ID |
-| Halo: CE | Converted Halo 1 maps | Name, then list ID |
+| Halo: CE | The tag store's Halo 1 multiplayer levels ([asset-store.md](../../tools/h1/asset-store.md); `map_select::category_of` asks `sandbox::level_paths`) | Name, then list ID |
 
 The pregame picker opens the catalogue even with a single category. A full
 Mods category can show an overflow notice even when no mod fits.

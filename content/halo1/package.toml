@@ -7,10 +7,10 @@ description = "Halo: Combat Evolved's campaign and multiplayer maps, converted f
 [credit]
 authors = ["Alexander Forbes-Reed"]
 
-# The Halo 1 import (h2 import halo1) as a recipe: which maps, which
-# sandboxes. The bytes come from the Halo 1 disc beside the game disc when
-# `h2 package prepare` (or h2 play, run or serve) runs, and the maps stay
-# under the data root. With no disc and nothing converted before, the
+# The Halo 1 import into the tag store (h2 import halo1) as a recipe. The
+# bytes come from the Halo 1 disc beside the game disc when
+# `h2 package prepare` (or h2 play, run or serve) runs, and the levels stay
+# in the data root's store. With no disc and nothing imported before, the
 # package is off and says why.
 
 [[item]]

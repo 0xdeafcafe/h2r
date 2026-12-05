@@ -37,7 +37,7 @@ copies. Nothing is ever written next to it.
 | `--movies DIR` | `movies` in the app data directory ([storage.md](vfs/storage.md#host-directories)) | where `h2 movies` installed the transcodes, the fallback for a movie the disc lacks; the disc's own `.bik` files play first, and naming a directory plays the movies even headless or on a level boot ([bink-hle.md](../platform/bink-hle/bink-hle.md)); the run logs `movies: playback (...)` or `movies: skip (...)` |
 | `--no-movies` | | skip every movie (Bink HLE skip mode) |
 | `--no-mappack` | | skip installing a `mappack.iso` beside the disc into `--data` (`H2_MAPPACK=0` does the same; [map-pack.md](../formats/content/map-pack.md)) |
-| `--no-halo1` | | skip the Halo 1 content setup |
+| `--no-halo1` | | skip the pre-boot Halo 1 store import (the `halo1` package's `convert` item, [asset-store.md](../tools/h1/asset-store.md), "Import CLI"; `H2_HALO1=0` does the same) |
 
 The other flags are in `h2 --help` (`--arch`, `--settings`, `--film`, `--system-link`, `--host-light`, `--socket`).
 

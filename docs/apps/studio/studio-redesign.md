@@ -56,7 +56,7 @@ the calls before it):
 
 | Content | Source in Git | How it gets in |
 |---|---|---|
-| Halo 1 maps and campaign | the recipe, `content/halo1/convert/` (the bytes are the user's disc) | the `halo1` package's `convert` item, run before boot by `package_prepare::before_boot` (PK10, "Conversions"), writes converted levels to the tag store and campaign metadata to `<data>/campaigns/halo1/`; `campaigns::boot_state` and `new_maps::install_at_boot` list them |
+| Halo 1 maps and campaign | the recipe, `content/halo1/convert/` (the bytes are the user's disc) | the `halo1` package's `convert` item, run before boot by `package_prepare::before_boot` (PK10, "Conversions"), writes converted levels to the tag store and campaign metadata to `<data>/campaigns/halo1/`; `game_core::campaigns::installed` and `game_core::new_maps` list them |
 | Pogo Stick | `content/pogo/` (the `pogo` package) | `workspace::PackageRewrite` (PK4; `content_kit::served` reads the weapons it left) |
 | Menu screens, retail screen edits | `content/ui/` (the `ui` package) | `workspace::PackageRewrite` (PK5) |
 | HUD kit HUDs | `hud` items (`content/{superbounce,forge,modes}/huds/`); their states in Rust (`crates/rewrites/hud-kit-core/src/views/`) | `hud_kit::install` in `game/src/registration.rs`, compiled against the loaded map |
@@ -964,7 +964,7 @@ as its unit: a project is a `map` item, a `ContentKit` is a builder, and
 | `modes` (built, PK8: `variant`, `rules`, `playlist`, `hud`) | `rules` (the community modes, Siege, Firefight's director with its wave sets (built, PK12), which the director script is built from), `variant`, `playlist`, `hud`, `sound` (start lines), `map` (our Firefight and Siege maps, with `ground`) | the rest of the scripts of `rules::builtin` (now `content/modes/rules/`), `community_variants`' table of scripts, `crates/formats/firefight`'s built-in sets, `huds/firefight.rs` |
 | `superbounce` | `rules`, `hud`, `sound` (the announcer clips), `screens` | `hud-kit-core/src/views/superbounce*.rs`' element lists, `art/announcer/` |
 | `pogo` (built, PK4) | `model`, `tag` (the weapons), `sound` (the clips `pogo_sound.rs` plays), `data` (the atlases, the pose set `pogo_pose.rs` reads) | `art/pogo/`, `PogoRewrite`; `content_kit::{kit, mesh, source, texture}` is the `model` builder's code and `inject::add_pogo` the test's reference |
-| `halo1` | `convert` (built, PK10: converter `halo1`, every multiplayer map in both sandboxes and the campaign), `kit: campaign-cards` (built, PK12), `screens` | `h1_import::auto_import` (gone), `campaign_cards::add_cards` |
+| `halo1` | `convert` (built, PK10: converter `halo1`, the tag store import of every campaign level and multiplayer map), `kit: campaign-cards` (built, PK12), `screens` | `h1_import_package::Halo1`, `campaign_cards::add_cards` |
 | `map-pack` (built, PK10: the `convert` item) | `convert` (converter `map-pack`: the nine maps and the title update from the user's Map Pack disc), `playlist` | `mappack_cmd::auto_install` at boot (`h2 import-mappack` and Live's capture still call it), the Map Pack rotations in `hopper/defaults.rs` |
 | `stage` | `map` (`fresh`), `model`, `bitmap` | `content/stage/map.toml` ([content-stage.md](content-stage.md)) |
 | a community mod pack | `map-patch` per map, `[credit]` | a Live mod pack's member manifests ([maps.md](../../formats/content/maps.md), "The mod repository") |
@@ -991,10 +991,10 @@ makes in Forge is shared as a Forge document, as today.
 
 ### Conversions
 
-A `convert` item holds the recipe only: which maps, which sandbox, which
-base. The Halo 1 or Map Pack bytes come from the user's disc at prepare
+A `convert` item holds the recipe only: the converter and its settings
+(`halo1` takes none: one unit, the store import). The Halo 1 or Map Pack bytes come from the user's disc at prepare
 time and the outputs stay under the data root. The converters stay Rust
-(`crates/tools/h1convert`, `crates/apps/cmd-h1/src/h1_import.rs`,
+(`crates/tools/h1convert`, `crates/apps/cmd-h1/src/h1_import_package.rs`,
 `mappack_cmd.rs`); the package is what names and orders them, and what
 other packages build on: an `edits` item whose `maps` names a converted
 map is the overlay [modeling.md](../../tools/mesh-edit/modeling.md), "Converted Halo 1 maps"
@@ -1004,19 +1004,17 @@ describes.
   `content/map-pack/convert/map-pack.convert.toml`) names a `converter`
   from the closed list `workspace::CONVERTERS` and its `[settings]`. The
   `convert` builder checks it (`h2 package check`) and changes no map.
-  `halo1` takes `campaign`, `halo2_assets`, `multiplayer` (true or false)
-  and `sandboxes` (`"h1"`, `"h2"`) (`h1_import::package::Picks`);
-  `map-pack` takes none. A key the converter does not know is an error.
+  `halo1` and `map-pack` take none (a setting is an error). A key the converter does not know is an error.
 - **The run** is `workspace::convert(data, packages, converters, force,
   say)`. A `workspace::Converter` finds its input (the disc beside the
-  game disc), lists its units (a level, a map in one sandbox; the Map
-  Pack is one unit) and converts the ones it is given, saying each as it
-  finishes. `h2` has two: `h1_import::package::Halo1` (the import's jobs
-  on its worker threads) and `mappack_cmd::package::MapPack`.
+  game disc), lists its units (the Halo 1 store import and the Map Pack are
+  one unit each) and converts the ones it is given, saying each as it
+  finishes. `h2` has two: `h1_import_package::Halo1` (the store import)
+  and `mappack_cmd::package::MapPack`.
 - **Stamps.** `<data>/packages/stamps/<package>.toml` holds, per item,
   the key each unit was converted with, or why it failed. A unit's key
   (`workspace::unit_key`) covers the converter's version
-  (`h1_import::CONVERTER_VERSION`, the Map Pack stamp's version), the
+  (`h1_store_import::converter_version`, the Map Pack stamp's version), the
   input's identity (the disc's size and modification time), the settings
   and the unit. The stamp is written after every unit, so a run that
   stops resumes with the units it had not reached; a unit whose key moved
@@ -1651,7 +1649,7 @@ need only SH1 to open as documents.
   decoder reads its output (**Test**, `crates/tools/h1-assets/src/models/tests.rs`;
   [models.md](../../tools/h1/objects/models.md)).
 - Converted Halo 1 maps and Firefight's per-map builds are already map packages the
-  game loads by id (**Code**, `crates/apps/cmd-h1/src/h1_import.rs`,
+  game loads by id (**Code**, `crates/apps/cmd-h1/src/h1_store_import.rs`,
   `crates/tools/firefight-kit/src/lib.rs`).
 - That one rewrite over a pinned map gives the game what the four
   separate rewrites give it is **S**: PK4, PK5 and PK12 compare the

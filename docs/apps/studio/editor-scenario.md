@@ -111,32 +111,9 @@ for either yet, so the gradient stands in), detail and bump maps, and
 `senv`'s blended types (the base map's alpha blends two detail maps,
 which shows as dark patches on Sidewinder's snow, for example).
 
-**Convert to Halo 2** (`app/convert.rs`). The inspector of a Halo 1 map
-offers the sandbox (Halo 2, or Halo 1, whose `Error::Halo1Sandbox` is
-shown as it comes) and a button that builds a new map, `h1_<map>`, from
-scratch (`convert::from_scratch`: `prepare_halo2` or `prepare_halo1`,
-`structure_mopp`, then `build_fresh`). The new map still takes Halo 2's
-shaders, objects and globals from a retail multiplayer map, read
-silently from the open Halo 2 source (`retail_sources`: `known`'s
-default for the map, else any multiplayer map the source has); the user
-never picks one, and without a Halo 2 source the button is disabled
-with the reason. A thread reads those bytes, builds the map, and writes
-it as `h2 h1 convert` does: `<data>/maps/h1_<map>/<sandbox>/h1_<map>.map`
-and the `Converted` manifest, keeping the other sandbox's `[[variant]]`
-from a manifest already there. When the Halo 1 source has its `ui` map,
-the map's card (its name and description, `h1convert::ui`) goes in as
-the package's name and description, and its `image` names `preview.png`
-once `h2 h1 cards` has rendered it ([level-cards.md](../../tools/h1/level-cards.md));
-the converter's notes (a structure that fell back) are logged. Each
-frame `poll_convert`
-picks up the result: the Maps list is re-read and the new variant opened
-(`OpenPackageEntry`, guarded as usual), or the error is logged and shown
-under the button in plain words (`explain`: `TooManySurfaces(n)` is
-"This level has n surfaces; Halo 2 holds at most 65,536", any other error
-its own text). The converter is a function pointer
-(`App::set_converter`) so the tests run the whole flow with a stub;
-`disc_maps_convert_open_and_find_their_source` (ignored) runs the real
-one on the owner's discs, end to end.
+The editor does not convert Halo 1 maps: `h2 import halo1` puts the levels
+in the tag store and the game builds each one's map on load
+([asset-store.md](../../tools/h1/asset-store.md)).
 
 **The Halo 1 overlay.** Opening a converted variant looks for its
 `[origin] map` in the open Halo 1 source, then `$H1_MAP_DIR`, and checks
@@ -177,7 +154,7 @@ in the repository, all are read from the user's files):
 |---|---|---|
 | Halo 2 (the open disc or folder) | `mainmenu.map`'s level lists in the globals tag (`tags::ui_levels`): the multiplayer list Select Map shows (`matg +0x178` element 0, block `+0x10`, `0xc64`-byte slots: name `+0xc`, description `+0x24c`) and the campaign levels Select Level shows (the start list `matg +0x170` joined with the level select's entries, block `+0x8`, `0xb50` bytes: name `+0x10`, description `+0x250`); keyed by the stem of each entry's scenario path, English | the bitmap tag each entry references (multiplayer `+0x4`, campaign `+0x8`), its first image decoded with `assets::decode_image` from `mainmenu.map` and `shared.map`, else read as a linear `ARGB8888` image (`rgba_bitmap::Template::rgba`) |
 | Map Pack | the installed `patch.lvl` records (below) | the record's preview |
-| Packages and converted Halo 1 maps | the package's name; `[package] description` | `[package] image`, a PNG or JPEG inside the package (`content::manifest::relative`); `h2 h1 cards` renders a Halo 1 map's there (`preview.png`) |
+| Packages | the package's name; `[package] description` | `[package] image`, a PNG or JPEG inside the package (`content::manifest::relative`) |
 | Halo 1 (an open Halo 1 disc or folder) | `ui.map`'s map and level lists (`h1convert::ui::mp_card`, `campaign_card`) | the level's rendered card under the data root (`workspace::card::destinations`), once `h2 h1 cards` has made it |
 
 `tags::ui_levels` is the one reader of the main menu's lists: the boot's

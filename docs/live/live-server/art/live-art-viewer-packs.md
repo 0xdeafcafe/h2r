@@ -160,10 +160,9 @@ Nothing of them is in the repository.
 
 ### Halo 1 maps
 
-The Halo 1 maps `h2 import halo1` (or `h2 play`'s automatic import)
-converted into Halo 2 maps under the runtime data root
-([campaign.md](../../../tools/h1/campaign/campaign.md#10-importing-built-clih1_import),
-[multiplayer.md](../../../tools/h1/multiplayer/multiplayer.md)) get the same art as the
+The Halo 1 maps found as Halo 2 cache files under the runtime data root
+(`live_halo1::installed`; the store import, `h2 import halo1`, keeps
+levels as tags, [asset-store.md](../../../tools/h1/asset-store.md)) get the same art as the
 disc's maps: `map.glb`, `sky.glb`, the views and a preview, extracted by
 the same code (`live_halo1`). They are real Halo 2 cache files, opened
 with the Halo 2 disc's shared maps.
@@ -177,8 +176,8 @@ with the Halo 2 disc's shared maps.
   `origin.game` is `halo1`: the Halo 1 sandbox's map (`h1/`) when there is
   one, else the first (the level is the same in both), named and pictured
   by the package (`name`, `image`).
-- **`--halo1 ISO`** runs the import into that data root first (only what
-  its stamp says is missing or stale) and then extracts. Without it the
+- **`--halo1 ISO`** runs the store import into that data root first (a
+  source the store has recorded is skipped) and then extracts. Without it the
   extractor uses whatever is converted already; it never reads the Halo 1
   disc itself.
 - **Names.** Each map is keyed by the name the game reports it by, the
@@ -194,10 +193,10 @@ with the Halo 2 disc's shared maps.
   copied as it is; a map without one lists `map/<stem>/preview` under
   `skipped`. Halo 1 maps are not in the catalogue (`catalog.json`): their map
   list records are the import's, not the disc's.
-- **Cache key.** Each converted map's path, size and header, and
-  `<data>/campaigns/halo1/import.stamp` (the Halo 1 disc's hash and the
-  converter version), join the art's cache key, so a new conversion
-  extracts again and an unchanged one does not.
+- **Cache key.** Each map's path, size and header join the art's cache
+  key, so a new conversion extracts again and an unchanged one does not.
+  The store import records no per-map outcome here, so no map is listed as
+  failed.
 - **Frame.** Halo 1 levels are low-poly: a canyon floor is a few dozen
   large triangles, one or two to a frame grid cell, which [the
   frame](#pipeline) (step 3, at least 3 triangles a dense cell) would leave

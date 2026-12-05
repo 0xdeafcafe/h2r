@@ -495,8 +495,7 @@ studio crate only draws them and turns input into actions.
     and import), `app/shared_refs.rs` (where tags live) ([Tags](#tags)).
   - `app/scripts.rs`, `ui/scripts.rs`, `api/scripts.rs`: the Scripts tab
     of the Map tool, read only ([rich-editors.md](rich-editors.md#scripts)).
-  - `app/convert.rs`: Convert to Halo 2 (the background build of a new
-    map and its plain-words errors). `app/editing.rs`: multi-selection
+  - `app/editing.rs`: multi-selection
     delete and duplicate, placing at the cursor, framing the selection.
   - `camera.rs`: the camera controller's maths (fly, orbit, pan, dolly,
     easing, framing), with unit tests and no UI.
@@ -532,7 +531,6 @@ last. The flags that set the scene up:
 | `--mappack <iso\|dir>` | open the Map Pack (else `$H2_MAPPACK_ISO`, `mappack.iso` beside the disc, `disc/mappack.iso`) |
 | `--halo1-map <map>` | show a map of it, read-only |
 | `--package <dir>[#H1\|#H2]` | open a package from the Maps list (a converted map's variant by its sandbox) |
-| `--convert h2\|h1` | with `--halo1-map`, run Convert to Halo 2 with that sandbox, wait for it and open the result (writes under `--data`) |
 | `--overlay on\|off` | switch the Halo 1 overlay |
 | `--select <block>:<index>` | select a placement (`vehicles:0`, `netgameequipment:3`) |
 | `--focus` | frame the camera on the selection (F) |

@@ -63,7 +63,7 @@ pub const WEAPON_SETTINGS: [SettingId; 2] = [SettingId(89), SettingId(94)];
 
 /// The weapon values the game plays but its editor never offers, and the
 /// weapon list entry each one spawns (`0x19eda0`'s jump table at
-/// `0x19eee8`; `h1convert::globals::STARTING_WEAPON_ENTRY` has them all).
+/// `0x19eee8`).
 /// They are real references in the list; Studio names them from the
 /// disc's tag (docs/extensions/game/game-options.md, "Any weapon").
 pub const UNOFFERED_WEAPONS: [(i32, usize); 3] = [(15, 11), (16, 15), (20, 17)];

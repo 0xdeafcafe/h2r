@@ -778,7 +778,7 @@ impl Rows for SkullsScreen {
                 Some(PageRow::Option(o)) => {
                     return vec![(
                         LABEL_SLOT,
-                        crate::h1_options::label_id(o, crate::h1_options::is_halo1(&self.store, o)),
+                        crate::h1_options::label_id(o, crate::h1_options::current(&self.store, o)),
                     )];
                 }
                 Some(PageRow::Skull(_)) | None => {}
@@ -1426,12 +1426,12 @@ mod tests {
     /// B BACK`, a locked skull `B BACK`; A on an option opens its picker.
     #[test]
     fn campaign_options_open_the_picker_and_footers_follow_focus() {
-        use crate::h1_options::{self, ASSETS, CAMPAIGN, HUD};
+        use crate::h1_options::{self, CAMPAIGN, SANDBOX};
         use crate::ui_kit::{input::footer_legend, picker};
 
         let defs: Vec<&'static settings::Def> = SKULLS
             .iter()
-            .chain([ASSETS.def, HUD.def])
+            .chain([SANDBOX.def])
             .collect();
         let store = Arc::new(Store::defaults(&defs));
         let screen = SkullsScreen::new(Arc::clone(&store));
@@ -1453,15 +1453,14 @@ mod tests {
         mp.open("Chief".into());
         assert_eq!(mp.focused_footer(Some(0)), Some(LOCKED_FOOTER_ID), "Famine: locked");
 
-        let halo1 = h1_options::is_halo1(&store, &ASSETS);
+        assert_eq!(h1_options::current(&store, &SANDBOX), 0);
         assert_eq!(screen.press(1), Chosen::Open(picker::NAME));
-        let pick = screen.pick(1).expect("campaign asset picker");
-        assert_eq!(pick.title, "ASSETS");
-        assert_eq!(pick.values, ["Halo 1", "Halo 2"]);
-        assert_eq!(pick.current, usize::from(!halo1));
-        assert_eq!(h1_options::is_halo1(&store, &ASSETS), halo1);
-        (pick.set)(usize::from(halo1));
-        assert_eq!(h1_options::is_halo1(&store, &ASSETS), !halo1);
+        let pick = screen.pick(1).expect("the sandbox picker");
+        assert_eq!(pick.title, "SANDBOX");
+        assert_eq!(pick.values, ["Native", "Halo 1", "Halo 2"]);
+        assert_eq!(pick.current, 0);
+        (pick.set)(1);
+        assert_eq!(h1_options::current(&store, &SANDBOX), 1);
         assert_eq!(screen.focused_footer(Some(1)), Some(SETTING_FOOTER_ID));
     }
 

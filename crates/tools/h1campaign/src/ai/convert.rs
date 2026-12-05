@@ -29,8 +29,6 @@ use crate::ai::{Error, Result};
 /// style palette entry.
 #[derive(Debug, Clone)]
 pub struct Options {
-    /// Use the explicitly selected Halo 2 asset set for the AI sandbox.
-    pub halo2_assets: bool,
     /// First generated HS command script, after the authored scenario scripts.
     /// Absent when the caller is building AI without scripts.
     pub first_command_script: Option<u16>,
@@ -56,7 +54,6 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self {
-            halo2_assets: false,
             first_command_script: None,
             firing_position_flags: 0x42,
             zone_flags: 1,
@@ -241,12 +238,8 @@ pub fn convert_for_map(
             })?;
             let kind = actor.kind;
             let uncover = actor.uncover;
-            let (path, grenade) = character_for(kind, &v.name);
-            let path = if !opts.halo2_assets || rebuilds_character(kind) {
-                v.name.as_str()
-            } else {
-                path
-            };
+            let (_, grenade) = character_for(kind, &v.name);
+            let path = v.name.as_str();
             if let Some(k) = characters.iter().position(|c| {
                 c.h2_character == path && c.uncover.map(f32::to_bits) == uncover.map(f32::to_bits)
             }) {

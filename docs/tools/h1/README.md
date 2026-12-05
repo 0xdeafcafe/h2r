@@ -2,14 +2,15 @@
 
 Halo 1 (Halo: Combat Evolved, Xbox) running in the Halo 2 engine. We don't
 port Halo 1 engine code or recompile Halo 1's XBE: Halo 1's data is read
-from your own disc image (`disc/halo1.iso`) and converted offline into Halo 2
-`.map` files, which the game loads like any other level. Where the two
-engines differ, Halo 2's wins, except for health. No game data goes in the
+from your own disc image (`disc/halo1.iso`), converted once into the tag
+store, and each level is built for the chosen sandbox when it loads
+([asset-store.md](asset-store.md)). Where the two engines differ, Halo 2's
+wins, except for health and the HUD. No game data goes in the
 repo.
 
 To play: put `halo1.iso` next to `halo2.iso` and run `cargo h2 play
-disc/halo2.iso`. The first start converts the disc
-([campaign.md](campaign/campaign.md) §10, "Importing").
+disc/halo2.iso`. The first start imports the disc into the tag store
+([asset-store.md](asset-store.md), "Import CLI").
 
 Each doc's status line is the current word on how far its part got.
 
@@ -18,11 +19,12 @@ Each doc's status line is the current word on how far its part got.
 | Doc | What | Crates |
 |---|---|---|
 | [campaign.md](campaign/campaign.md) | The plan for Halo 1's campaign: decisions, pipeline, order of work, the ten levels, importing | `h1campaign`, `cli::h1_import` |
-| [multiplayer.md](multiplayer/multiplayer.md) | The 13 multiplayer maps on Halo 2 base maps, the Halo 1 sandbox, packages with variants (`h2 h1 convert`) | `h1convert` |
+| [asset-store.md](asset-store.md) | Halo 1 in the tag store: the import, the sandbox table, levels built on load, the `game.sandbox` setting | `h1store`, `workspace`, `vfs` |
+| [multiplayer.md](multiplayer/multiplayer.md) | The multiplayer maps and the Halo 1 sandbox | `h1convert` |
 | [campaign-picker.md](../../extensions/h1-runtime/campaign-picker.md) | How 1.0's menus list campaign levels, the campaign picker and per-campaign progress | `boot` |
 | [parity.md](../../extensions/h1-runtime/parity.md) | Headless behavioural checks for Blood Gulch and a30 against the Halo 1 disc | `agent`, `h1objects`, `cli` |
 | [health.md](../../extensions/h1-runtime/health.md) | Halo 1's health model: no body regeneration, health packs, the meter | `boot` |
-| [hud.md](../../extensions/h1-runtime/hud.md) | Halo 1's HUD on converted maps | `boot` |
+| [hud.md](../../extensions/h1-runtime/hud.md) | Halo 1's HUD on a level built for Halo 1's sandbox | `boot` |
 
 ## Reading and converting Halo 1 data
 

@@ -30,7 +30,6 @@ no Halo 2 counterpart is shown as that and never mapped quietly.
 | Halo 1 disc maps opened read-only: structure, lightmaps, multiplayer placements | Built | `editor_core::halo1` (`H1View`), `editor_core::halo1_art` |
 | Reading Halo 1 tags | Built for the header, index, scenario placements, BSPs, bitmaps and the object groups the converter carries; no writer | `crates/tools/h1map`, `h1objects::h1` |
 | Which built fields came from a Halo 2 role | Built, for the role audit | `h1objects::provenance` |
-| Convert to Halo 2 from the editor | Built | `app/convert.rs` |
 
 New here: the unified selection and inspector, the tag chain, navigation,
 "where is this used", one undo timeline, unique copies, the layout
@@ -222,8 +221,8 @@ without a word. The override is a file in the data root,
 Editing a built tag in the inspector writes the document and a
 converted-tag override in one undo step. Saving writes the package and
 the override file. Live apply of a built-tag edit is a poke like any
-other. Live apply of a Halo 1 source edit is: rebuild in the background
-(`app/convert.rs`), diff the new map against the one the game holds,
+other. Live apply of a Halo 1 source edit is: re-import the level
+(`h2 import halo1 --only`), diff the new map against the one the game holds,
 send the changed fields as pokes, and put what cannot be poked under
 Reload.
 
@@ -242,7 +241,7 @@ the Halo 1 references name them, with **All references** as above.
 
 It is editable. An edit is a Halo 1 source override, saved in the same
 override file, undone on a document of its own (`doc: "h1"`). The map on
-the disc is never written. **Convert to Halo 2** reads the disc and the
+the disc is never written. The import (`h2 import halo1`) reads the disc and the
 override.
 
 What `h1map` has: the header, the zlib stream inflated once, the tag

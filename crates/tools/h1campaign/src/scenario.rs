@@ -1,11 +1,7 @@
-//! The converted level's scenario: the base's `scnr`, relocated as a block
-//! tree (`tags::schema::Relocator::to_built_emptied`) with the fields below
-//! emptied first ([`replaced_fields`]), so the base scenario's old bytes
-//! are free for built tags; only the arrays other tags keep inside them
-//! stay, as unowned metadata. When the base scenario does not relocate,
-//! the root is rebuilt over the old bytes instead (`0x3e0` bytes, its
-//! untouched fields keeping their raw addresses, the old bytes kept). The
-//! fields below are replaced.
+//! The converted level's scenario: a root written from nothing
+//! ([`fresh_root`]) in the base's `scnr` slot; the base scenario's old
+//! bytes stay in the intermediate pinned map only, and none reach the
+//! level's set. The fields below are written.
 //!
 //! | Field | Stride | Written |
 //! |---|---|---|
@@ -15,7 +11,7 @@
 //! | `+0x50`..`+0x330` object placements and palettes | per type (`tags::object::OBJECT_TYPES`) | emptied; weapons, equipment, vehicles, scenery and bipeds from Halo 1's |
 //! | `+0xf8` player starting profiles | `0x44` | Halo 1's, weapons the converted tags ([`crate::profiles`]) |
 //! | `+0x100` player starting locations | `0x34` | Halo 1's, each on the base's first element |
-//! | `+0x108` trigger volumes | `0x44` | the base's, parked out of the level (`h1convert::convert::park_trigger_volumes`), then Halo 1's |
+//! | `+0x108` trigger volumes | `0x44` | Halo 1's |
 //! | `+0x130` BSP switch trigger volumes | `0xe` | Halo 1's (`h1::BSP_SWITCHES`), on its volumes and BSPs |
 //! | AI fields (`crate::ai::convert::ScenarioBlocks`) | | Halo 1's AI, or empty |
 //! | script fields (`crate::scripts::compile::field`) | | Halo 1's scripts, or empty |
@@ -199,26 +195,11 @@ pub struct Descriptor {
 }
 
 /// The base's scenario, as read.
-/// A relocated base scenario: its tree, and the old byte ranges other
-/// tags' arrays still use (address, end).
-type Relocated = (Block, Vec<(u32, u32)>);
-
 pub struct BaseScenario {
     pub id: TagId,
     pub address: u32,
     pub bytes: Vec<u8>,
     pub descriptors: Vec<Descriptor>,
-    /// The base scenario as a relocatable tree (`tags::schema`), when it
-    /// is one and no other tag points into it. The converted scenario is
-    /// built from it, so the fields replaced here leave the map and the
-    /// base scenario's old bytes are free for built tags. `None` keeps the
-    /// old bytes as unowned metadata instead.
-    pub tree: Option<Block>,
-    /// Why the base scenario did not relocate, when it did not.
-    pub refusal: Option<String>,
-    /// With a tree: the old bytes other tags' arrays still use, as
-    /// (address, end). They stay as unowned metadata.
-    pub keep: Vec<(u32, u32)>,
     /// The base's sky shaders converted sky models' materials copy, and
     /// the one a material falls back to
     /// (`h1convert::sky_shaders::sky_templates`).
@@ -247,18 +228,8 @@ impl BaseScenario {
             address,
             bytes,
             descriptors: Vec::new(),
-            tree: None,
-            refusal: None,
-            keep: Vec::new(),
             sky_templates: h1convert::sky_shaders::sky_templates(base),
         };
-        match s.relocate(base)? {
-            Ok((t, keep)) => {
-                s.tree = Some(t);
-                s.keep = keep;
-            }
-            Err(why) => s.refusal = Some(why),
-        }
         s.descriptors = s
             .elements(BSPS, BSP)?
             .iter()
@@ -268,44 +239,6 @@ impl BaseScenario {
             })
             .collect();
         Ok(s)
-    }
-
-    /// The base scenario as a relocatable tree, or why not: `tags::schema`
-    /// refuses it, or another tag points into it. The fields `write`
-    /// replaces are emptied first, so neither their old contents (the BSP
-    /// descriptors' region words point into BSP space, which the walk
-    /// refuses) nor their bytes come along.
-    fn relocate<R: Read + Seek>(
-        &self,
-        base: &mut Map<R>,
-    ) -> Result<std::result::Result<Relocated, String>> {
-        let mut r = tags::schema::Relocator::new(tags::schema::Schema::builtin(), base)
-            .map_err(|e| invalid(format!("base scenario: {e}")))?;
-        // Other tags' arrays inside the old scenario bytes stay put.
-        let mut keep: Vec<(u32, u32)> = r
-            .pointed_into(self.id)
-            .into_iter()
-            .map(|(_, a, n)| (a, a + n))
-            .collect();
-        keep.sort_unstable();
-        let mut merged: Vec<(u32, u32)> = Vec::new();
-        for (lo, hi) in keep {
-            match merged.last_mut() {
-                Some(last) if lo <= last.1 => last.1 = last.1.max(hi),
-                _ => merged.push((lo, hi)),
-            }
-        }
-        for at in replaced_fields() {
-            r.memory_mut().patch(self.address + at, &[0; 8]);
-        }
-        Ok(r.to_built_emptied(self.id)
-            .map(|b| (b, merged))
-            .map_err(|d| {
-                format!(
-                    "{:?} at field path {:x?} +{:#x} ({:#x})",
-                    d.refusal, d.path, d.offset, d.value
-                )
-            }))
     }
 
     /// The elements of the root's block field `at`.
@@ -330,12 +263,6 @@ pub struct ScenarioReport {
     pub bsps: usize,
     /// Halo 1's BSP switch trigger volumes written.
     pub bsp_switches: usize,
-    /// Halo 1 palette entries placed as a retail object a donor brought:
-    /// (Halo 1 tag name, retail datum).
-    pub stand_ins: Vec<(String, TagId)>,
-    /// Halo 1 objects the Halo 2-assets variant placed retail Halo 2 tags
-    /// for (`crate::h2assets`): (Halo 1 tag name, retail datum).
-    pub swapped: Vec<(String, TagId)>,
     /// Skies converted (Halo 1 tag names).
     pub skies: Vec<String>,
     /// Player starting locations written.
@@ -363,19 +290,11 @@ pub struct ScenarioReport {
     /// Where the player's Halo 1 HUD centres the motion sensor's blips
     /// (`h1objects::h1hud::sensor_centre`), for `boot::hud_swap`.
     pub hud_sensor: Option<[i16; 2]>,
-    /// `None` when the scenario was rebuilt from the base's relocated tree
-    /// (the base scenario's old bytes freed); else why it was written over
-    /// them.
-    pub base_tree: Option<String>,
-    /// Bytes of the old scenario kept for other tags' arrays.
-    pub base_kept: u32,
     /// The scenario's largest root fields, as (offset, bytes of the
     /// field's tree).
     pub fields: Vec<(u32, u64)>,
     /// Object names written.
     pub names: usize,
-    /// Base trigger volumes parked.
-    pub parked_volumes: usize,
     /// Simulation table entries (fresh levels).
     pub simulation: usize,
     /// Halo 1 player starting profiles written.
@@ -444,13 +363,6 @@ impl std::fmt::Display for ScenarioReport {
             self.bsps, self.bsp_switches
         )?;
         writeln!(f, "  skies: {:?}", self.skies)?;
-        for (n, _) in &self.stand_ins {
-            writeln!(f, "  placed as the retail object a donor brought: {n}")?;
-        }
-        if !self.swapped.is_empty() {
-            let names: Vec<&str> = self.swapped.iter().map(|s| s.0.as_str()).collect();
-            writeln!(f, "  Halo 2 assets placed for: {}", names.join(", "))?;
-        }
         writeln!(f, "  player starts: {}", self.starts)?;
         for (k, placed, of, pal, pals) in &self.placements {
             writeln!(
@@ -460,24 +372,13 @@ impl std::fmt::Display for ScenarioReport {
         }
         writeln!(
             f,
-            "  object tags added: {}, player biped: {:?}, names: {}, base trigger volumes parked: {}",
-            self.object_tags, self.player_biped, self.names, self.parked_volumes
+            "  object tags added: {}, player biped: {:?}, names: {}",
+            self.object_tags, self.player_biped, self.names
         )?;
         writeln!(
             f,
             "  object sounds: {}, looping sounds: {} ({:#x} sample bytes, {:#x} of dialogue)",
             self.object_sounds, self.object_loops, self.object_sound_bytes, self.dialogue_bytes
-        )?;
-        writeln!(
-            f,
-            "  scenario: {}",
-            match &self.base_tree {
-                None => format!(
-                    "rebuilt from the base's relocated tree ({:#x} old bytes kept for other tags)",
-                    self.base_kept
-                ),
-                Some(why) => format!("over the base's old bytes ({why})"),
-            }
         )?;
         let fields: Vec<String> = self
             .fields
@@ -793,9 +694,7 @@ pub fn fresh_root() -> Block {
     root
 }
 
-/// Writes the scenario layers into `set` (built from the base), leaving
-/// out what `lean` says ([`crate::Lean`]; object textures are left out in
-/// `lib.rs`).
+/// Writes the scenario layers into `set` (built from the base).
 /// `bsps[k]` is Halo 1 BSP `k`, converted.
 pub fn write(
     h1: &H1Map,
@@ -807,18 +706,11 @@ pub fn write(
     sounds: &h1convert::ambience::Installed,
     objects: Option<&h1objects::base::Base>,
     opts: &Options,
-    lean: crate::Lean,
     level_text: &h1_assets::text::scenario::LevelText,
     report: &mut Report,
 ) -> Result<()> {
-    // A fresh level's scenario is written from nothing ([`fresh_root`]);
-    // a pinned one is the base's with the replaced fields emptied.
-    let fresh = !opts.pinned;
-    let mut root = match &base.tree {
-        _ if fresh => fresh_root(),
-        Some(t) => t.clone(),
-        None => Block::new(base.bytes[..ROOT].to_vec()),
-    };
+    // The level's scenario is written from nothing ([`fresh_root`]).
+    let mut root = fresh_root();
     let rep = &mut report.scenario;
     level_text.write(&mut root);
 
@@ -936,13 +828,7 @@ pub fn write(
             put_block(&mut root, u32::from(at), 0, Vec::new());
         }
     }
-    let mut aliases = crate::h2assets::Aliases::default();
     let ai_src = crate::ai::h1::H1Ai::read(h1).map_err(|e| invalid(format!("ai: {e}")))?;
-    let (ai_weapon_tags, ai_weapon_loudness) = if opts.ai && opts.assets == crate::h2assets::Assets::Halo2 {
-        ai_weapons::retail_tags(h1, &ai_src, set)?
-    } else {
-        (Vec::new(), Vec::new())
-    };
     let mut weapon_palette = Vec::new();
     let mut kit = crate::roster::Loadout::default();
     let source_tables = (opts.ai || opts.scripts.is_some())
@@ -954,7 +840,7 @@ pub fn write(
         Some(b) if opts.objects => {
             // Device groups are written with the scripts' level data;
             // without them a placement's group index would dangle.
-            let groups = opts.scripts.is_some() && !lean.leaves_out(crate::Lean::LevelData);
+            let groups = opts.scripts.is_some();
             h1map::phase::time("objects", || {
                 place_objects(
                     h1,
@@ -968,34 +854,18 @@ pub fn write(
                     opts.ai.then_some(&ai_src),
                     script_tags,
                     &mut kit,
-                    opts.assets,
-                    &mut aliases,
                     &mut weapon_palette,
                 )
             })?
         }
         Some(b) if opts.ai => {
             let mut conv = h1objects::convert::Converter::new(h1, b);
-            if !fresh {
-                weapon_palette = ai_weapons::base_palette(base)?;
-            }
-            // No placements: the Halo 2-assets variant still arms its
-            // rebuilt crew with retail weapons.
-            let retail = (opts.assets == crate::h2assets::Assets::Halo2).then_some(&*set);
-            let roster =
-                crate::roster::prepare(h1, &ai_src, &mut conv, opts.assets, retail, script_tags)?;
+            let roster = crate::roster::prepare(h1, &ai_src, &mut conv, script_tags)?;
             let ids = conv
                 .tree
                 .install(set)
                 .map_err(|e| invalid(format!("AI objects: {e}")))?;
             kit = crate::roster::install(set, &ids, roster)?;
-            HashMap::new()
-        }
-        None => {
-            if !fresh && opts.ai {
-                // The pinned base keeps its own palette when objects are disabled.
-                weapon_palette = ai_weapons::base_palette(base)?;
-            }
             HashMap::new()
         }
         _ => HashMap::new(),
@@ -1026,23 +896,8 @@ pub fn write(
     let names_placed: Vec<bool> = names.iter().map(|b| i16_at(&b.bytes, 0x22) >= 0).collect();
     put_block(&mut root, OBJECT_NAMES, OBJECT_NAME, names);
 
-    // The base's trigger volumes are its own level's: parked, and free of
-    // object names (which are now Halo 1's).
-    let mut volumes: Vec<Block> = base
-        .elements(TRIGGER_VOLUMES, TRIGGER_VOLUME)?
-        .iter()
-        .filter(|_| !fresh)
-        .map(|e| {
-            let mut b = Block::new(e.to_vec());
-            for (k, v) in h1convert::convert::PARKED.iter().enumerate() {
-                b.put_f32(0x24 + 4 * k, *v);
-            }
-            b.put_u16(4, 0xffff);
-            b
-        })
-        .collect();
-    rep.parked_volumes = volumes.len();
-    let parked = volumes.len();
+    // Halo 1's trigger volumes; none of the base's.
+    let mut volumes: Vec<Block> = Vec::new();
     let h1_volumes = crate::scenario::trigger_volumes(h1)?;
     for v in &h1_volumes {
         let mut b = Block::zeroed(TRIGGER_VOLUME);
@@ -1064,13 +919,13 @@ pub fn write(
     }
     put_block(&mut root, TRIGGER_VOLUMES, TRIGGER_VOLUME, volumes);
 
-    // BSP switch trigger volumes: Halo 1's, on its volumes (after the
-    // parked ones) and BSPs (same indices); the base's go.
+    // BSP switch trigger volumes: Halo 1's, on its volumes and BSPs (same
+    // indices); the base's go.
     let switches: Vec<Block> = h1_block(h1, h1::BSP_SWITCHES)?
         .iter()
         .map(|e| {
             let mut b = Block::zeroed(BSP_SWITCH);
-            b.put_u16(0, (i16_at(e, 0) as i32 + parked as i32) as u16);
+            b.put_u16(0, i16_at(e, 0) as u16);
             b.put_u16(2, i16_at(e, 2) as u16);
             b.put_u16(4, i16_at(e, 4) as u16);
             for at in [6, 8, 0xa, 0xc] {
@@ -1084,10 +939,7 @@ pub fn write(
 
     // AI.
     let mut retained = ai_src.clone();
-    let mut ai_options = crate::ai::convert::Options {
-        halo2_assets: opts.assets == crate::h2assets::Assets::Halo2,
-        ..Default::default()
-    };
+    let mut ai_options = crate::ai::convert::Options::default();
     let mut requests = Vec::new();
     let mut selection = None;
     let mut unscripted_indices = None;
@@ -1139,12 +991,7 @@ pub fn write(
         let tags: Vec<_> = ai_src
             .actor_palette
             .iter()
-            .enumerate()
-            .map(|(i, v)| {
-                v.as_ref()
-                    .and_then(|v| kit.weapon(&v.name))
-                    .unwrap_or_else(|| ai_weapon_tags.get(i).copied().flatten())
-            })
+            .map(|v| v.as_ref().and_then(|v| kit.weapon(&v.name)).flatten())
             .collect();
         Some(ai_weapons::install(&mut root, weapon_palette, &tags)?)
     } else {
@@ -1166,12 +1013,6 @@ pub fn write(
     .map_err(|e| invalid(format!("{} AI roster: {e}", h1.header().name)))?;
     if opts.ai && opts.scripts.is_some() {
         ai_control.bind_script_indices(&plan);
-    }
-    for (weapon, loudness) in &ai_weapon_loudness {
-        ai_control
-            .weapon_reports
-            .entry(weapon.clone())
-            .or_insert(*loudness);
     }
     if let Some((retained, subjects)) = &selection {
         crate::ai::control::install_teleport_starts(
@@ -1268,7 +1109,7 @@ pub fn write(
         }
     }
 
-    // Recordings also drive gameplay outside cinematics, on every lean step.
+    // Recordings also drive gameplay outside cinematics.
     let command_recording = opts.scripts.is_some() && ai_src.command_lists.iter()
         .any(|list| list.atoms.iter().any(|atom| atom.kind == 14));
     let mut recordings = if opts.cutscene_data || command_recording {
@@ -1318,7 +1159,6 @@ pub fn write(
                     names: &names,
                     placed: &names_placed,
                     volumes: &volume_names,
-                    parked,
                     squads,
                     groups,
                 },
@@ -1335,16 +1175,10 @@ pub fn write(
                 } else {
                     Default::default()
                 },
-                !lean.leaves_out(crate::Lean::LevelData),
-                !lean.leaves_out(crate::Lean::SeatTable),
-                opts.cutscene_data
-                    && opts.cutscene_graphs
-                    && !lean.leaves_out(crate::Lean::CutsceneData),
+                opts.cutscene_data && opts.cutscene_graphs,
                 &recordings,
                 rewritten,
                 crate::cutscenes::policy(opts, &h1.header().name.to_ascii_lowercase()),
-                &aliases,
-                opts.assets,
                 level_text,
             )?);
         }
@@ -1355,28 +1189,14 @@ pub fn write(
         }
     }
 
-    // Without a tree, the old bytes stay where they were, so the untouched
-    // fields' children (still raw addresses in the root) stay valid.
-    // With one, only the ranges other tags' arrays use stay.
     let pinned = set
         .pinned
         .as_mut()
         .ok_or_else(|| invalid("the set is not from a retail map"))?;
-    // A fresh level keeps them all in the intermediate pinned map, so the
-    // base tags whose arrays live there unpin from it whole (zero bytes
-    // included); none of it reaches the fresh map.
-    if base.tree.is_none() || fresh {
-        pinned.unowned.push((base.address, base.bytes.clone()));
-    } else {
-        for &(lo, hi) in &base.keep {
-            let (a, b) = ((lo - base.address) as usize, (hi - base.address) as usize);
-            pinned
-                .unowned
-                .push((lo, base.bytes[a..b.min(base.bytes.len())].to_vec()));
-        }
-        rep.base_kept = base.keep.iter().map(|(lo, hi)| hi - lo).sum();
-    }
-    rep.base_tree = base.refusal.clone();
+    // The level keeps them all in the intermediate pinned map, so the base
+    // tags whose arrays live there unpin from it whole (zero bytes
+    // included); none of it reaches the level's set.
+    pinned.unowned.push((base.address, base.bytes.clone()));
     let mut fields: Vec<(u32, u64)> = root
         .fixups
         .iter()
@@ -1396,13 +1216,6 @@ pub fn write(
     Ok(())
 }
 
-/// A palette entry: a tree tag `h1objects` converted, or a retail tag
-/// already in the set.
-#[derive(Clone, Copy)]
-enum Pal {
-    Converted(TagId),
-    Retail(TagId),
-}
 
 /// Converts the palettes' objects, installs them, and writes the
 /// placements. Returns, per (Halo 1 object type, Halo 1 placement), the
@@ -1422,36 +1235,12 @@ fn place_objects(
     ai: Option<&crate::ai::h1::H1Ai>,
     scripts: Option<&crate::scripts::Tables>,
     kit: &mut crate::roster::Loadout,
-    assets: crate::h2assets::Assets,
-    aliases: &mut crate::h2assets::Aliases,
     weapon_palette: &mut Vec<TagId>,
 ) -> Result<HashMap<(i16, i16), (i16, i16)>> {
-    let halo2 = assets == crate::h2assets::Assets::Halo2;
-    // The Halo 2-assets variant's stand-in for a Halo 1 object
-    // (`crate::h2assets`): a retail tag is placed, Halo 1's own is
-    // converted, a dropped one is skipped with a report note, a missing
-    // counterpart is an error.
-    let swap = |set: &TagSet, tag: &h1map::Tag| -> std::result::Result<crate::h2assets::StandIn, String> {
-        if !halo2 {
-            return Ok(crate::h2assets::StandIn::Own);
-        }
-        crate::h2assets::stand_in(set, tag)
-    };
-    // A retail stand-in's tag, None for Halo 1's own; a dropped one is
-    // refused by name where the caller needs the object.
-    let retail = |s: crate::h2assets::StandIn| -> std::result::Result<Option<TagId>, String> {
-        match s {
-            crate::h2assets::StandIn::Retail(id) => Ok(Some(id)),
-            crate::h2assets::StandIn::Own => Ok(None),
-            crate::h2assets::StandIn::Dropped(why) => Err(format!("left out: {why}")),
-        }
-    };
     let mut conv = h1objects::convert::Converter::new(h1, base);
     conv.options.unit_hud_draw_colour = true;
     let roster = ai
-        .map(|src| {
-            crate::roster::prepare(h1, src, &mut conv, assets, halo2.then_some(&*set), scripts)
-        })
+        .map(|src| crate::roster::prepare(h1, src, &mut conv, scripts))
         .transpose()?
         .unwrap_or_default();
     let mut palettes = Vec::new();
@@ -1476,37 +1265,9 @@ fn place_objects(
                 None
             } else {
                 let tag = h1.tag(r.id)?;
-                // Weapons, equipment and vehicles swap; placed bipeds are
-                // the cutscenes' casts and stay Halo 1's.
-                let swappable = matches!(k.h1_type, 1..=3);
-                let swapped = match if swappable {
-                    swap(&*set, tag)
-                } else {
-                    Ok(crate::h2assets::StandIn::Own)
-                } {
-                    Ok(crate::h2assets::StandIn::Retail(id)) => {
-                        aliases.insert(FourCC(tag.group.0.to_be_bytes()), &tag.name, id);
-                        rep.swapped.push((tag.name.clone(), id));
-                        Some(Some(Pal::Retail(id)))
-                    }
-                    Ok(crate::h2assets::StandIn::Own) => None,
-                    Ok(crate::h2assets::StandIn::Dropped(why)) => {
-                        dropped.push(format!("{} left out: {why}", tag.name));
-                        Some(None)
-                    }
-                    Err(why) => {
-                        return Err(
-                            h1convert::Error::no_rebuild(&h1.header().name, &tag.name, why).into(),
-                        );
-                    }
-                };
-                if let Some(got) = swapped {
-                    pal.push(got);
-                    continue;
-                }
-                Some(Pal::Converted(conv.object(tag).map_err(|e| {
+                Some(conv.object(tag).map_err(|e| {
                     h1convert::Error::no_rebuild(&h1.header().name, &tag.name, e)
-                })?))
+                })?)
             };
             pal.push(got);
         }
@@ -1548,18 +1309,10 @@ fn place_objects(
         .flat_map(|p| p.weapons.iter().filter_map(|w| w.0))
     {
         let tag = h1.tag(w)?;
-        if let Some(id) = swap(set, tag)
-            .and_then(retail)
-            .map_err(|why| h1convert::Error::no_rebuild(&h1.header().name, &tag.name, why))?
-        {
-            aliases.insert(FourCC(*b"weap"), &tag.name, id);
-            profile_weapons.insert(w, Pal::Retail(id));
-            continue;
-        }
         let id = conv
             .object(tag)
             .map_err(|e| h1convert::Error::no_rebuild(&h1.header().name, &tag.name, e))?;
-        profile_weapons.insert(w, Pal::Converted(id));
+        profile_weapons.insert(w, id);
     }
     // The players' first-person arms: Halo 1's, which Halo 1's
     // first-person graphs name node for node (the engine binds them by
@@ -1577,22 +1330,9 @@ fn place_objects(
         None => None,
     };
     let mut player = None;
-    let mut retail_player = None;
     let cyborg = h1.find(h1map::Group::new(b"bipd"), PLAYER_BIPED);
-    // A swap that leaves the cyborg out is a named error, not Halo 1's.
-    let cyborg_swap = match cyborg {
-        Some(t) => swap(&*set, t)
-            .and_then(retail)
-            .map_err(|why| h1convert::Error::no_rebuild(&h1.header().name, &t.name, why))?,
-        None => None,
-    };
-    rep.player_biped = match (cyborg, cyborg_swap) {
-        (Some(t), Some(id)) => {
-            aliases.insert(FourCC(*b"bipd"), &t.name, id);
-            retail_player = Some(id);
-            set.slots[id.index()].name.clone()
-        }
-        (Some(t), None) => match conv.object(t) {
+    rep.player_biped = match cyborg {
+        Some(t) => match conv.object(t) {
             Ok(id) => {
                 player = Some(id);
                 Some(t.name.clone())
@@ -1601,16 +1341,12 @@ fn place_objects(
                 return Err(h1convert::Error::no_rebuild(&h1.header().name, &t.name, e).into());
             }
         },
-        (None, _) => None,
+        None => None,
     };
     // Halo 1's grenade types (the globals), through the same converter.
     let mut grenades = Vec::new();
-    // With Halo 2's assets the base's grenade types stay.
-    let h1_grenades = if halo2 {
-        Vec::new()
-    } else {
-        h1convert::globals::h1_grenades(h1).map_err(|e| invalid(format!("grenades: {e}")))?
-    };
+    let h1_grenades =
+        h1convert::globals::h1_grenades(h1).map_err(|e| invalid(format!("grenades: {e}")))?;
     for g in h1_grenades {
         let mut one = |id: Option<h1map::TagId>| -> Result<Option<TagId>> {
             let Some(id) = id else { return Ok(None) };
@@ -1633,9 +1369,6 @@ fn place_objects(
             }
             let t = h1.tag(r.id)?;
             let group = FourCC(t.group.0.to_be_bytes());
-            if aliases.get(group, &t.name).is_some() {
-                continue;
-            }
             match &group.0 {
                 b"effe" => {
                     conv.effect(t)
@@ -1646,21 +1379,9 @@ fn place_objects(
                         .map_err(|e| h1convert::Error::no_rebuild(&h1.header().name, &t.name, e))?;
                 }
                 b"bipd" | b"vehi" | b"mach" | b"weap" | b"scen" => {
-                    let stand_in = swap(set, t).map_err(|why| {
-                        h1convert::Error::no_rebuild(&h1.header().name, &t.name, why)
+                    conv.object(t).map_err(|e| {
+                        h1convert::Error::no_rebuild(&h1.header().name, &t.name, e)
                     })?;
-                    if matches!(stand_in, crate::h2assets::StandIn::Dropped(_)) {
-                        continue;
-                    }
-                    if let Some(id) = retail(stand_in).map_err(|why| {
-                        h1convert::Error::no_rebuild(&h1.header().name, &t.name, why)
-                    })? {
-                        aliases.insert(group, &t.name, id);
-                    } else {
-                        conv.object(t).map_err(|e| {
-                            h1convert::Error::no_rebuild(&h1.header().name, &t.name, e)
-                        })?;
-                    }
                 }
                 _ => {} // Sounds, actor variants and animation graphs have dedicated installers.
             }
@@ -1693,13 +1414,10 @@ fn place_objects(
         .iter()
         .map(|s| [resolve(s.owner), resolve(s.halo1), resolve(s.halo2)])
         .collect();
-    let palette_id = |p: &Pal| match *p {
-        Pal::Converted(t) => real(t),
-        Pal::Retail(t) => t,
-    };
+    let palette_id = |t: &TagId| real(*t);
     // The campaign players (globals representation 0 and 1) are the Halo 1
     // cyborg; Halo 1 health follows from the map name at boot.
-    if let Some(p) = player.map(real).or(retail_player) {
+    if let Some(p) = player.map(real) {
         h1convert::globals::set_player_unit(set, p, h1convert::globals::Players::Campaign)
             .map_err(|e| invalid(format!("player unit: {e}")))?;
     }
@@ -1716,10 +1434,8 @@ fn place_objects(
             projectile: g.projectile.map(real),
         })
         .collect();
-    if !halo2 {
-        rep.grenades = h1convert::globals::set_grenades(set, &grenades)
-            .map_err(|e| invalid(format!("grenades: {e}")))?;
-    }
+    rep.grenades = h1convert::globals::set_grenades(set, &grenades)
+        .map_err(|e| invalid(format!("grenades: {e}")))?;
 
     let profile_blocks =
         crate::profiles::elements(&profiles, |w| profile_weapons.get(&w).map(palette_id));
@@ -1952,9 +1668,8 @@ pub struct Targets<'a> {
     /// Whether each of `names` points at a converted placement (a name
     /// whose palette entry did not convert points at -1).
     pub placed: &'a [bool],
-    /// Halo 1 trigger volume names, written after `parked` base volumes.
+    /// Halo 1 trigger volume names, in order.
     pub volumes: &'a [&'a str],
-    pub parked: usize,
     /// The converted AI's squad and squad group names (empty when the AI
     /// isn't written).
     pub squads: &'a [String],
@@ -1995,7 +1710,7 @@ pub fn hook_value(h: &crate::scripts::compile::Hook, t: &Targets) -> Option<u32>
             .volumes
             .iter()
             .position(|n| n.eq_ignore_ascii_case(&h.token))
-            .map(|i| (t.parked + i) as u32),
+            .map(|i| i as u32),
         // Adapter defaults read `<builtin>:<value>`.
         "short" => short(h.token.rsplit(':').next()?.trim().parse::<i16>().ok()? as u16 as usize),
         "team" => short(
@@ -2036,14 +1751,10 @@ fn install_scripts(
     ai_control: &crate::ai::control::Control,
     conversations: &[crate::ai::conversations::Conversation],
     speaker_scopes: &crate::ai::conversations::SpeakerScopes,
-    level_data: bool,
-    seat_table: bool,
     cutscene_graphs: bool,
     recordings: &[crate::cutscenes::Recording],
     rewritten: crate::recordings::Report,
     cutscenes: crate::scripts::compile::Cutscenes,
-    aliases: &crate::h2assets::Aliases,
-    assets: crate::h2assets::Assets,
     level_text: &h1_assets::text::scenario::LevelText,
 ) -> Result<ScriptReport> {
     use crate::scripts::compile::{Missing, compile_scenario};
@@ -2058,14 +1769,11 @@ fn install_scripts(
         })
         .collect::<Result<_>>()?;
     // Level data the scripts name (cutscene flags, camera points, titles,
-    // device groups), in h1scripts. Without it (`Lean::LevelData`), or for a name
-    // it lacks, a call naming one is stubbed: the engine indexes these
-    // blocks unchecked (`crate::scripts::compile::INDEXED`).
-    let level = if level_data {
-        crate::scripts::level::Level::read(h1).map_err(|e| invalid(format!("scripts: {e}")))?
-    } else {
-        Default::default()
-    };
+    // device groups), in h1scripts. For a name it lacks, a call naming one
+    // is stubbed: the engine indexes these blocks unchecked
+    // (`crate::scripts::compile::INDEXED`).
+    let level =
+        crate::scripts::level::Level::read(h1).map_err(|e| invalid(format!("scripts: {e}")))?;
     let resolves = |ty: &str, token: &str| {
         // An object name handed to a builtin that does not check for none
         // (`crate::scripts::compile::NONE_UNSAFE`) must name a placement.
@@ -2149,17 +1857,13 @@ fn install_scripts(
         Vec::new()
     };
     // The seat-mapping table, in h1scripts.
-    let seats = if seat_table {
-        crate::scripts::seats::Table::build(
-            c.hooks
-                .iter()
-                .filter(|h| h.type_name == "unit_seat_mapping")
-                .map(|h| h.token.as_str()),
-            &crate::scripts::seats::units(set),
-        )
-    } else {
-        Default::default()
-    };
+    let seats = crate::scripts::seats::Table::build(
+        c.hooks
+            .iter()
+            .filter(|h| h.type_name == "unit_seat_mapping")
+            .map(|h| h.token.as_str()),
+        &crate::scripts::seats::units(set),
+    );
     let blocks = level.blocks(level_text.chapter_text_ids())
         .map_err(|e| invalid(format!("script level data: {e}")))?;
     for (at, stride, elements) in blocks {
@@ -2167,7 +1871,7 @@ fn install_scripts(
     }
     let (at, stride) = crate::scripts::seats::MAPPINGS;
     put_block(root, at, stride, seats.elements());
-    let free_characters = crate::actor_control::install(h1, set, aliases, assets, &c.hooks)?;
+    let free_characters = crate::actor_control::install(h1, set, &c.hooks)?;
     let tags_by_name: HashMap<(FourCC, String), TagId> = set
         .slots
         .iter()
@@ -2194,8 +1898,7 @@ fn install_scripts(
             _ if hook_value(h, targets).is_some() => hook_value(h, targets),
             "unit_seat_mapping" => seats.values.get(&h.token).copied(),
             "cutscene_recording" => crate::cutscenes::recording_index(recordings, &h.token),
-            // An object definition: the converted tag of that name, or the
-            // Halo 2 tag placed instead of it (`crate::h2assets`).
+            // An object definition: the converted tag of that name.
             "object_definition" => {
                 let name = h.token.to_ascii_lowercase();
                 let mut sources = h1.tags().iter().filter(|tag| {
@@ -2214,17 +1917,13 @@ fn install_scripts(
                     }
                     _ => group,
                 };
-                aliases
-                    .get(group, &name)
-                    .or_else(|| set.converted(dest, &name))
-                    .map(|id| id.0)
+                set.converted(dest, &name).map(|id| id.0)
             }
             ty => level.resolve(h).or_else(|| {
                 let g = crate::scripts::level::tag_group(ty)?;
                 tags_by_name
                     .get(&(g, h.token.to_ascii_lowercase()))
                     .map(|id| id.0)
-                    .or_else(|| aliases.get(g, &h.token).map(|id| id.0))
             }),
         }
         .inspect(|_| {
@@ -2301,8 +2000,7 @@ fn install_scripts(
         } else if source == FourCC(*b"snd!") {
             sounds.get(&name.to_ascii_lowercase()).copied()
         } else {
-            let id = set.converted(dest, name)
-                .or_else(|| aliases.get(source, name));
+            let id = set.converted(dest, name);
             // A weapon row of the perception table: the runtime finds the
             // rows by their place at the end of the references, so a
             // dropped one would shift every row after it.

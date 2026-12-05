@@ -47,10 +47,9 @@ An `impl.` name is an implementation switch
 | `editor-bots` | On by default; `-editor-bots` refuses `h2 play --editor --bots`. The loopback System Link host of an editor-mode game with bots (`crates/extensions/game-core/src/editor_bots/host.rs`, [game-view.md](../apps/studio/game-view.md#bots)) |
 | `h2 play --editor --forge [--map-variant FILE]` | boot an editor-mode multiplayer level as a Forge session, opening with that `.h2mapvariant` of the level's map ([forge-editing.md](../extensions/forge/forge-editing.md#starting-in-forge)) |
 | `H2_MAP_DIR` | Startup directory for disc map overrides. The first lookup, including a directory listing, selects the source for each map. A paired editor can request a separate play copy. [Map overrides](vfs/storage.md#map-overrides) |
-| `H2_MAPPACK=0`, `H2_HALO1=0` | Leave the `map-pack` or `halo1` converter out of the prepare before boot and of `h2 package prepare`, so the adjacent Map Pack or Halo 1 disc is not imported ([map pack](../formats/content/map-pack.md), [Halo 1](../tools/h1/campaign/campaign.md), [conversions](../apps/studio/studio-redesign.md)). |
+| `H2_MAPPACK=0`, `H2_HALO1=0` | Leave the `map-pack` or `halo1` converter out of the prepare before boot and of `h2 package prepare`, so the adjacent Map Pack or Halo 1 disc is not imported ([map pack](../formats/content/map-pack.md), [Halo 1 into the tag store](../tools/h1/asset-store.md), [conversions](../apps/studio/studio-redesign.md)). |
 | `H2_H2X_DIR`, `H2_H2X=0` | The folder of Xbox-format maps `h2 tags extract` and Studio's extraction read with the disc (default: `h2x/` beside the disc image; `h2 tags extract --h2x DIR` and `--no-h2x` override per run). `H2_H2X=0` (`false`, `no`, `off`) leaves auto-discovery out (`crates/tools/editor-core/src/h2x.rs`, [tag repo](../formats/tags/tag-repo.md)). |
 | `H2_MAPPACK_ISO`, `H2_MAPPACK_DATA` | Editor Map Pack ISO override and installed Map Pack test-data root (`crates/tools/editor-core/src/mappack.rs`, `crates/apps/studio/src/app/map_pack_tests.rs`). |
-| `H2_IMPORT_JOBS` | Parallel jobs for Halo 1 import (`crates/apps/cmd-h1/src/h1_import.rs`). |
 | `H2_CLOUD_SAVES=0` | Keep saves on this machine during Live play (`crates/apps/cli/src/play_cloud.rs`). |
 | `game-variants` | On by default; `-game-variants` turns it off. Writes a game-variant store variant's options and script reference on the game at its start ([Live game variants in the game](../formats/rules/rules-engine.md#live-game-variants-in-the-game)). |
 | `H2_LIVE_SERVER` | Service selected by `h2 play --live`. Use a URL or `off` ([app.md](../apps/app/app.md)). |
@@ -345,7 +344,6 @@ person reading a process environment can tell what set them.
 
 | Switch | What |
 |---|---|
-| `H2_HALO1_SANDBOX`, `H2_HALO1_ASSETS`, `H2_HALO1_HUD` | The Halo 1 options' environment names; each takes `halo1` or `halo2` ([campaign.md](../tools/h1/campaign/campaign.md)). |
 | `H2_HEALTH_MODEL` | `halo1` or `halo2`: debug override of the health model chosen per map (`crates/extensions/game-core/src/health.rs`). |
 | `H2_BOT_AIM_MODEL` | `code` or `net`: the aim model for bots whose tuning names none; anything else keeps `code` (`crates/live/bots/src/tuning.rs`). |
 | `H2_PHANTOM_LOBBY` | `0`: phantom bots join only a running game and leave when it ends, not the lobby ([bots.md](../live/bots/bots.md)). |

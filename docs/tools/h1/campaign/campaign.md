@@ -1,10 +1,9 @@
 # Campaigns: Halo 1 in the Halo 2 engine (design)
 
-Status: **Partly built.** All ten levels convert to Halo 2
-maps with their structure (every BSP, and Halo 1's BSP switch volumes),
+Status: **Partly built.** All ten levels convert into the tag store
+as Halo 2 levels, built on open, with their structure (every BSP, and Halo 1's BSP switch volumes),
 sky, player starts, the cyborg as the player, objects with scenery and
-placed bipeds, AI (characters the base lacks copied from other retail
-maps), scripts and script sounds, proven offline (§9). a30 has run headless
+placed bipeds, AI (characters from the sandbox table), scripts and script sounds, proven offline (§9). a30 has run headless
 in the game (no input, so AI and play are unproven); no level is verified
 by play.
 
@@ -23,9 +22,9 @@ bytes, or read the disc at run time in `#[ignore]` tests.
 |---|---|---|
 | 1 | Where Halo 1 and Halo 2 differ, which engine wins | **Halo 2**, for physics, AI, damage, rendering, scripting, saves. Halo 1 data is converted to what Halo 2's code expects |
 | 2 | Health | **Exception: keep Halo 1's** health bar and health packs. This needs a health system added to the Halo 2 engine (§6) |
-| 3 | Characters, weapons, vehicles | **Halo 1's own, converted**, by default. A setting switches to **Halo 2's** assets instead (§5) |
+| 3 | Characters, weapons, vehicles | **Halo 1's own, converted**, by default. The `game.sandbox` setting switches to **Halo 2's** instead (§5) |
 | 4 | First walkable level | **a30** (Halo): open outdoor ground, the easiest first proof |
-| 5 | When conversion happens | **Offline, at import**: `h2 import halo1` writes Halo 2 `.map` files into the data folder, and `h2 play` runs it by itself when `halo1.iso` is next to the Halo 2 disc (§10). The engine loads them like any other level |
+| 5 | When conversion happens | **Offline, at import**: `h2 import halo1` writes the assets and a level entry per level into the tag store, and the game builds the map when the level opens ([asset-store.md](../asset-store.md)). `h2 play` runs the import by itself when `halo1.iso` is next to the Halo 2 disc (§10) |
 
 ## 1. Pipeline
 
@@ -40,7 +39,10 @@ disc/halo1.iso ──xiso──▶ maps/*.map (cache v5, zlib)
                            │        single_player_shared.map)
                            │  map builder: write a whole v8 cache file
                            ▼
-              tag store level halo1_campaign_<level>_h1  ──▶ Halo 2 engine
+              store level entry (tags/halo1/levels/<stem>.toml)
+                           │  vfs level backend: build on open
+                           ▼
+                    v8 map for (level, sandbox)  ──▶ Halo 2 engine
 ```
 
 Pieces:
@@ -61,11 +63,11 @@ Pieces:
   trees, pixels copied as they are ([bitmaps.md](../assets/bitmaps.md)).
 - **The converter** (`crates/tools/h1convert`) works one tag group at a time, in
   the order of §3: collision, structure BSP, placements, MOPP
-  (`h2 h1 convert`), see [multiplayer.md](../multiplayer/multiplayer.md).
+  (`h2 import halo1`), see [multiplayer.md](../multiplayer/multiplayer.md).
   **`crates/tools/h1campaign`** puts it and the other Halo 1 crates together for
   a campaign level (§9).
 - **The import command**, `h2 import halo1 [disc/halo1.iso]`, converts
-  every campaign level and every multiplayer map into the data root, with
+  every campaign level and every multiplayer map into the tag store, with
   the campaign's level list (§4, §10). `h2 play`, `run`, `serve` and
   `play --follow` run it before booting when `halo1.iso` is beside the
   Halo 2 disc.
@@ -95,7 +97,7 @@ Each step is proven with tests; the user plays the result.
 
 1. **Import and read.** Recognise the Halo 1 disc (title ID `4D530004`),
    pull out its maps, decompress them, list their tags.
-   **Built:** `crates/tools/h1map`, `h2 h1 info|tags|bitmap|convert`,
+   **Built:** `crates/tools/h1map`, `h2 h1 info|tags|bitmap`,
    `h2 import halo1`; format in
    [map-format.md](../assets/map-format.md). The disc's multiplayer maps
    are read and converted in tests ([multiplayer.md](../multiplayer/multiplayer.md)).
@@ -108,7 +110,7 @@ Each step is proven with tests; the user plays the result.
 3. **a30 walkable.** Geometry, collision, lightmaps, sky, shaders, one
    player spawn. You walk around a30 in Halo 2's engine with Halo 2's
    physics. Halo 2's assets stand in for anything not converted yet.
-   **Built** (§9): `h2 h1 convert <iso> a30` (and the other nine levels,
+   **Built** (§9): `h2 import halo1 --only a30` (and the other nine levels,
    every BSP each); a30 has run headless in the game.
 4. **Objects.** Scenery, machines and doors, weapons, vehicles, equipment.
    **Built for weapons, equipment, vehicles, scenery, placed bipeds,
@@ -182,121 +184,62 @@ a30, a50, b30, b40, c10, c20, c40, d20 and d40. A picker screen comes
 before the main menu's level select. The VFS serves a converted level's
 map from the tag store as `maps\<map>.map`.
 
-## 5. The asset setting
+## 5. The sandbox setting
 
-Chosen per game on the campaign's game options screen: **Halo 1 assets**
-(default) or **Halo 2 assets**, kept as `campaign.halo1_assets`. The
-import writes both variants of each level (**Built**, tests only). The
-setting picks which file the VFS serves when the level loads.
+Chosen per game on the campaign's pregame page (the "Sandbox" row,
+`game_core::h1_options`) or with `--set game.sandbox=<id>`: `native`
+(default: Halo 1's own characters, weapons and vehicles, converted),
+`halo1` or `halo2` (Halo 2's retail tags). The sandbox is a data table
+over the store, not a second conversion of the level: the build on open
+swaps the level's placements, palettes, starting profiles, AI characters
+and the globals' player unit through the table's rows
+([asset-store.md](../asset-store.md), "The sandbox table", "Build on load",
+"Settings"). The choice applies at the level's next open; each (level,
+sandbox) pair has its own image.
 
-**The Halo 2-assets variant (Built: `h1campaign::h2assets`,
-`Options::assets`).** The level is converted as the Halo 1 one is
-(structure, sky, scenery, devices, AI, scripts, sounds), except that the
-weapon, equipment and vehicle palettes, the starting profiles' weapons and
-the player name **retail Halo 2 tags**: the base's (05a), or copied whole
-from a donor map off the Halo 2 disc (`h2assets::wanted`, then
-`donor::bring`, as the characters are). A Halo 1 tag is recognised by
-words in its path; the Halo 2 tag by its group and the last part of its
-name (`h2assets::find`). No tag list is copied from either game.
+With `halo2`, the swaps are the rows of `content/core/sandboxes/halo2.sandbox.yaml`:
 
 | Halo 1 | Halo 2 | Why |
 |---|---|---|
 | Assault rifle | SMG | The user's multiplayer rule ([multiplayer.md](../multiplayer/multiplayer.md)): both automatic; a campaign has no game variant to make it the battle rifle |
 | Pistol | Magnum | Same slot, the user's multiplayer choice |
 | Plasma pistol, plasma rifle, needler, sniper rifle, rocket launcher, shotgun | The same | |
-| Fuel rod (`plasma_cannon`) | Fuel rod gun (`flak_cannon`) | Halo 2's campaign has one (multiplayer's table makes it the rocket launcher only because multiplayer lacks it) |
-| Hunter's fuel rod cannon | Halo 1's, converted | The hunter's own arm; Halo 2 has no hunter weapon to stand in (the row precedes the plain fuel rod's in `h2assets::SWAPS`) |
-| Flamethrower | Shotgun | Close range; Halo 2 has none (multiplayer's choice) |
+| Fuel rod (`plasma_cannon`) | Fuel rod gun (`flak_cannon`) | Halo 2's campaign has one |
+| Flamethrower | Shotgun | Close range; Halo 2 has none |
 | Energy sword | Energy blade | |
-| Frag and plasma grenades | Halo 2's | The globals keep the base's grenade types (Halo 1's are not written) |
-| Health pack | Halo 1's, converted | Halo 1's health model stays whatever the assets (§6) |
-| Overshield, active camouflage | Halo 1's, converted | The engine reads the rebuilt `eqip` type and duration |
-| Ammo pickups | Left out | Halo 2 has none, and the Halo 1 weapons they fill are gone; a placement skips it with a `dropped` report line |
+| Frag and plasma grenades | Halo 2's | |
+| Overshield, active camouflage | Halo 2's | |
+| Health pack, double speed, vision | Dropped (`none`) | Halo 2 has no such item; the level's health model is the sandbox's `health` field (§6) |
 | Warthog, rocket warthog | Warthog | The gauss warthog is a model variant a campaign placement does not name |
 | Ghost, scorpion, banshee, wraith | The same | |
 | Shade (`c gun turret`) | Covenant turret (`c_turret_ap`) | |
-| Pelican, Covenant dropship, lifepod | Halo 1's, converted | Set pieces: the scripts fly them with Halo 1's recorded and custom animations and load the AI into their seats |
-| The cyborg (the player) | Master Chief (`masterchief`) | Set as the campaign players' unit (`matg +0x138`) |
-| Cutscene props (`..._cinematic`: a10's scorpion) | Halo 1's, converted | Cutscenes keep Halo 1's objects |
-| Vehicles flown by a recording (`..._playback`: d20's banshee) | Halo 1's, converted | The recording replays Halo 1's controls, which on Halo 2's vehicle would fly another path |
+| The cyborg (the player) | Master Chief (`masterchief`) | The `player.campaign` row; the AI's characters take the `characters` rows |
 
-A Halo 2 tag neither the base nor a donor has is a conversion error
-naming the Halo 1 tag and the map (`h2assets::stand_in`); the Halo 1
-object is never placed in its stead (**Built**: the placements, the
-starting profiles' weapons, the cyborg, the AI's weapons and the actor
-variants' weapons). `stand_in` answers `StandIn::Retail`, `StandIn::Own`
-(Halo 1's, converted) or `StandIn::Dropped`. A placement the swap leaves
-out (an ammo pickup) is skipped with a report line, not a map failure.
-An AI weapon it leaves out is a named error, rather than an unarmed
-variant; one it keeps is converted from Halo 1 with the roster
-(`scenario::ai_weapons::retail_tags`, `roster::prepare`), as placements are.
+A Halo 1 object with no row in the table (a Pelican, a cutscene prop, the
+hunter's fuel rod cannon) fills no role and stays the level's own. A role
+the target sandbox has no row, alias or `none` for is a build error naming
+the role and the sandbox file; the Halo 1 object is never placed in its
+stead. A placement with a name stays the level's own when the table's
+`keep` has `scripted`, so the scripts' object references still resolve.
 
-**Kept Halo 1's in both variants:**
+**Kept Halo 1's in every sandbox:**
 
-- **Placed bipeds.** They are the cutscenes' casts and the levels'
-  bodies. Halo 1's cutscenes are animated on Halo 1's skeletons, so with
-  Halo 2 assets they need retargeting; until that exists, cutscenes keep
-  Halo 1's characters in both variants. They play on eight of the ten
-  levels (§9, Cutscenes).
-- **The AI's characters.** Both asset variants use the same squad roster.
-  Crew and Sentinels take Halo 1's actor variants, equipment and rebuilt
-  bipeds; with Halo 2 assets their weapons are the retail counterparts,
-  as every placed weapon is. Other types use the retail character table
-  in `h1campaign::ai`.
+- **Cutscene casts.** Halo 1's cutscenes are animated on Halo 1's
+  skeletons, so they need retargeting to take Halo 2's characters; until
+  that exists, cutscenes keep Halo 1's characters. They play on eight of
+  the ten levels (§9, Cutscenes).
 - **Scenery, devices, sounds, text**: the level.
 
-**The scripts' references.** Object names point at the placements as
-before (the palette entry changed, not the placement). Each swap is kept
-as an alias (`h2assets::Aliases`): the scripts' `object_definition`
-atoms (`unit_has_weapon`, ...) and their reference block resolve a Halo
-1 tag name to the Halo 2 tag placed for it. `object_definition` atoms
-resolve by tag name in the Halo 1 variant too.
-Seat mappings already match Halo 2 vehicles' seats by role
-(`h1campaign::scripts::seats`).
-
-**Writing and serving it.** `h2 import halo1` writes it as the job
-`<level>/h2` after every other job (Halo 1's assets are the default),
-to the store as `halo1_campaign_<level>_h2`. The manifest lists the
-level once and its HUD pairs refer to the Halo 1-assets variant. `game::h1_variants::set_campaign_assets` flips the
-`vfs::SandboxChoice` the campaign maps backend serves by
-(`vfs::CampaignMapsBackend::with_assets`). With Halo 2 assets chosen and
-no stored alternate, the level is served from its Halo 1 map and the first open says so once on stderr:
-`campaigns: a30: no Halo 2 assets level (<path>); serving its Halo 1
-map`. The choice applies at the level's next open: an open map keeps its
-file, and `map_changed` lets `game::map_slots` drop a cached copy of the
-other file (slots 4 and 5). Each file has its own `MapId`. The Halo 1
-map's HUD pairs (`<level>.hud.toml`) name its own datums, so `game::hud_swap`
-skips them while a level's Halo 2-assets map is served
-(`hud_swap::campaign_halo2_levels`).
-
-Tests: `h1campaign` `h2assets::tests` (the table, finding a role by
-name, aliases); `vfs`
-`campaign_maps::tests::the_assets_choice_picks_the_level_at_its_next_open`,
-`without_a_halo2_assets_level_the_halo1_one_is_served`; `cli`
-`h1_import::tests` (the job list and where `<level>/h2` writes); `game`
-`hud_swap::tests::campaign_levels_read_their_hud_files`. Against the
-discs (ignored): `H1_ISO=disc/halo1.iso H2_DISC=disc/halo2.iso cargo
-test --release -p h1campaign --test assets -- --ignored --nocapture`
-builds both variants of every level (`H1_LEVELS=a30,b40` for some): each
-from scratch, every reference resolving, every script tag atom naming a
-tag of its group; in the Halo 2 variant no Halo 1 item the table swaps
-is placed or given, the player is the Chief, the AI's characters are the
-Halo 1 variant's. Tag memory, file sizes and resolved reference counts of
-all twenty variants are in [notes/campaign.md](../notes/campaign.md). Both
-variants of every level build from scratch with 0 dangling references and
-every script tag atom resolving; the Halo 2 variant is a little smaller
-everywhere. Every retail tag the table names is in 05a except the fuel rod gun
-(`flak_cannon`), which comes from a donor: `04b_floodlab`, else
-`08a_deltacliffs` (`donor::MAPS`). Swapped on the ten levels: the assault rifle, pistol, sniper
-rifle, rocket launcher, shotgun, needler, plasma pistol and rifle, both
-grenades, the warthog, ghost, scorpion, banshee, wraith and shade; ammo
-pickups dropped (26 palette entries).
-
 **Only a game run shows:** Halo 2 weapons and vehicles in Halo 1's
-encounters; the Chief in Halo 1's cutscenes that move the player (the
-casts are Halo 1's, but a script may animate `(player0)`); Halo 1's
-health model and meter on Halo 2's Chief; Halo 1's scripted drops with
-Halo 1 pelicans and dropships carrying Halo 2 vehicles and AI.
+encounters; the Chief in Halo 1's cutscenes that move the player (a
+script may animate `(player0)`); Halo 1's health model and meter on
+Halo 2's Chief; Halo 1's scripted drops with Halo 1 pelicans and
+dropships carrying Halo 2 vehicles and AI. Health and the HUD follow the
+sandbox of the image the level was served from
+(`game_core::sandbox::record`, [health.md](../../../extensions/h1-runtime/health.md)).
+
+Tests: `workspace::sandbox` and `level_sandbox` (the table, resolution,
+swaps); parity cases ([parity.md](../../../extensions/h1-runtime/parity.md)).
 
 ## 6. Health (the exception)
 
@@ -324,7 +267,7 @@ Halo 1's multiplayer maps follow the same rules, with a sandbox setting:
 
 Moved to [Halo 1 campaign: the ten levels](campaign-levels.md#9-the-ten-levels-on-a-pinned-base-built-tests-only).
 
-## 10. Importing (**Built**: `cli::h1_import`)
+## 10. Importing (**Built**: `cmd-h1`)
 
 ### Playing Halo 1 (the user's steps)
 
@@ -333,118 +276,64 @@ Moved to [Halo 1 campaign: the ten levels](campaign-levels.md#9-the-ten-levels-o
    works if it is the only other Halo 1 image there; `mappack.iso` is never
    taken for it).
 2. `cargo h2 play disc/halo2.iso` (or `play --follow`, `run`, `serve`).
-   The first start converts the disc before the window opens, a line per
-   map on stderr, `halo1: [3/46] campaign a50: done (5.4 s)`. The jobs are
-   the ten levels, the 13 multiplayer maps in two sandboxes, and then each
-   level's Halo 2-assets variant (§5), `halo1: [37/46] campaign a10 (Halo 2
-   assets): done`. Timing: [notes/campaign.md](../notes/campaign.md). Later
-   starts convert nothing and go straight on.
+   The first start imports the disc into the tag store before the window
+   opens ([asset-store.md](../asset-store.md), "Import CLI"). Later starts
+   skip every source the store has recorded under the current converters.
 3. Sign in, **Campaign**, then **Halo: Combat Evolved**, the picker's first row (Halo 2 is second):
    the ten levels, a10 to d40, as far as the profile has got. Halo 1's
-   multiplayer maps are `h1_<map>` in the multiplayer map list (Custom
-   Game, Xbox Live), named as in Halo 1 (docs/tools/h1/multiplayer/multiplayer.md
-   "Importing"). `--level a30` starts a converted level directly.
+   multiplayer maps are in the multiplayer map list (Custom Game, Xbox
+   Live) under their own names ([multiplayer.md](../multiplayer/multiplayer.md),
+   "Importing"). `--level a30` starts a store level directly.
 
-`h2 package prepare` runs the `halo1` package's `convert` item
-(`content/halo1/convert/halo1.convert.toml`, whose settings pick the
-campaign, the Halo 2-assets variants, the multiplayer maps and the
-sandboxes) through `h1_import::package::Halo1`
-([studio-redesign.md](../../../apps/studio/studio-redesign.md),
-"Conversions"). `h2 play`, `h2 run` and `h2 serve` convert nothing: they
-say how many maps are not converted, and a map that failed for this
-converter version stays failed (`--force` tries again). The package's stamp,
-`<data>/packages/stamps/halo1.toml`, sits beside the import stamp below,
-and both are written after every map. `--no-halo1` or `H2_HALO1=0` (also
-`false`, `no`, `off`) skips it. A failure never stops the game: a map
-that fails is a line, `halo1: [5/36] campaign b40: failed: <why>`, and
-the others are still there; a problem before any map (an unreadable
-disc) is `halo1: not imported: <why>`. With no Halo 1 disc, or a bare
-`default.xbe` as the game disc, and nothing converted before, the
-`halo1` package is off, and `packages.list` and `h2 package prepare` say
-why.
+`h2 package prepare` runs the `halo1` package's `convert` item, which is
+the same store import (`crates/apps/cmd-h1/src/h1_import_package.rs`;
+[studio-redesign.md](../../../apps/studio/studio-redesign.md),
+"Conversions"). `--no-halo1` or `H2_HALO1=0` (also `false`, `no`, `off`)
+skips it. A failure never stops the game: the import prints it and boot
+goes on. With no Halo 1 disc, or a bare `default.xbe` as the game disc,
+and nothing imported before, the `halo1` package is off, and
+`packages.list` and `h2 package prepare` say why.
 
-By hand, the same import: `cargo h2 import halo1 --maps [disc/halo1.iso]
-[--data DIR] [--disc disc/halo2.iso] [--force] [--dry-run]
-[--copy-source]`. Without `--maps`, `h2 import halo1` imports the disc and
-Custom Edition maps into the tag store instead, as scenarios and BSPs over
-shared `halo1\` assets ([asset-store.md](../asset-store.md), "Import CLI",
-"Levels into the store"); `--ce DIR`, `--only LEVEL` and `h2 h1 store
-status|errors` belong to that import. `--data` defaults to the data root `h2 play` uses
-(`~/Library/Application Support/h2recomp/data`); `--disc` (the Halo 2 disc, for the bases) to
-`$H2_DISC`, else `halo2.iso` beside the Halo 1 disc, else
-`disc/halo2.iso`. It exits non-zero when a map failed, after trying every
-map. `--copy-source` also copies the disc's campaign maps unchanged to
-`<data>/campaigns/halo1/source/` with a SHA-256 manifest.
+By hand: `cargo h2 import halo1 [disc/halo1.iso] [--ce DIR] [--data DIR]
+[--disc disc/halo2.iso] [--force] [--only LEVEL] [--dry-run]`; `h2 h1 store
+status|errors` reads what it wrote. `--data` defaults to the data root
+`h2 play` uses (`~/Library/Application Support/h2recomp/data`); `--disc`
+(the Halo 2 disc, for the bases) to `$H2_DISC`, else `halo2.iso` beside the
+Halo 1 disc, else `disc/halo2.iso`. It exits non-zero when a level is not
+listed.
 
 ### What it writes
 
-| Job | Output | Read by |
-|---|---|---|
-| each of a10 .. d40 | stored level `halo1_campaign_<level>_h1` and `campaign.toml` (`content::campaign_list::HALO1`) | the campaign picker and lists (`game::campaigns`), `vfs::CampaignMapsBackend` as `maps\<level>.map`, `--level` (`level_boot::resolve_in`) |
-| each Halo 1 multiplayer map on the disc (`h1convert::convert::MAPS`), Halo 2 then Halo 1 sandbox | stored levels `h1_<map>_h2` and `h1_<map>_h1` and multiplayer list metadata | `game::new_maps`, the `multiplayer.halo1_sandbox` setting picks the variant |
-| then each level's Halo 2-assets variant, job `<level>/h2` (§5) | stored level `halo1_campaign_<level>_h2` | `vfs::CampaignMapsBackend::with_assets` when `campaign.halo1_assets` is Halo 2 |
+| Output | Read by |
+|---|---|
+| Halo 1 assets and level scenarios, BSPs and lightmaps as tags under `<data>/tags/halo1/` | the build on open |
+| a level entry per level, `<data>/tags/halo1/levels/<stem>.toml` | the campaign picker and lists (`game_core::campaigns::installed`), the multiplayer list (`game_core::new_maps`), `--level` (`level_boot::store_request`) |
+| `campaign.toml` (`content::campaign_list::HALO1`) | the picker |
 
-Campaign levels are written fresh from their base (§9); multiplayer maps
-fresh from their default base (`--pinned` for either keeps the base).
+The game opens a level by its scenario's basename (`a30`, `bloodgulch`),
+as `maps\<name>.map`; the vfs level backend builds the image for (level,
+sandbox) on open.
 
-### The stamp, and when it converts again
+### When it converts again
 
-`<data>/campaigns/halo1/import.stamp` holds the Halo 1 disc's SHA-256,
-size and modification time, the converter version, and each map's
-outcome, written after every map (an interrupted import resumes). A start
-converts what is missing: a map not in the stamp, or stamped done but
-whose store marker is gone. Everything is converted again when:
+A source whose SHA-256 is in the store's `sources.txt` under the current
+converters' version is skipped; `--force` converts all. **Bump the
+converters' version in the commit that changes what the Halo 1 converters
+write** (`h1convert`, `h1campaign`, `h1objects`, `h1-assets`, or the map
+builder under them). `--follow` builds each new commit's `h2 play`, so
+after such a merge the next F5 imports again with the new code. A level
+that fails is not listed and is named in `errors.txt`; a failure from a
+converter bug stays until the converter changes.
 
-- **the converter version changes**: `CONVERTER_VERSION` in
-  `crates/apps/cmd-h1/src/h1_import.rs`. **Bump it in the commit that changes what
-  the Halo 1 converters write** (`h1convert`, `h1campaign`, `h1objects`, `h1-assets`, or the map
-  builder under them). `--follow` builds each new commit's `h2 play`, so
-  after such a merge the next F5 converts again with the new code;
-- the disc is another one (its hash; it is hashed again only when its size
-  or modification time changed);
-- `--force`, or the stamp is deleted.
+**Tests.** `cmd-h1` `h1_import_tests` (the automatic import's switch and
+finding `halo1.iso`: any case, or a Halo 1 image by its XBE, and never the
+game disc or `mappack.iso`; no Halo 1 disc writes nothing) and
+`h1_store_import_tests`. `game_core` `level_boot` tests: `--level a30`
+resolves a store level to the campaign and map ids the lists give it.
 
-A map that failed is not tried again until one of those: a failure from
-a converter bug stays a failure until the converter changes.
-
-A failed job leaves no playable map. If an older converter had written
-that level, `run_jobs` (`h1_import::withdraw`) renames its store marker
-(`<stem>.converted`) to the `<stem>.converting` ownership record, so the
-level is no longer listed or booted and the next conversion still owns the
-stem, and the line says so: `halo1: [5/36] campaign b40: the map an older
-converter wrote is removed, so it is not offered`. A multiplayer map's other
-sandbox stays; a map with neither sandbox left is not in the multiplayer
-list. The stamp keeps the failure's reason.
-
-**Tests.** `cli` `h1_import::tests`: the job list (campaign in play
-order, then the multiplayer maps the disc has, both sandboxes, then each
-level's Halo 2-assets variant); each job's store marker; the stamp
-reads back; an unchanged disc is not hashed again and keeps its outcomes,
-another disc or converter version starts again; what is pending; a map
-that fails or panics is recorded, the stamp saved after each, the rest
-converted; `H2_HALO1`/`--no-halo1`; finding `halo1.iso` (any case, or a
-Halo 1 image by its XBE) and never the game disc or `mappack.iso`; no
-Halo 1 disc, or a game "disc" that is no image, writes nothing.
-`game` `campaigns::tests::a_halo1_import_is_picked_started_and_served`:
-an import's folder (stamp and `source/` included) lists Halo 1 in the
-picker with the ten levels in order and named; each level's
-start record, looked up as `0x19c270` does after the lists are extended,
-names a scenario path `0x214db0` turns into `d:\maps\<level>.map`, and
-`CampaignMapsBackend` serves exactly the converted file there.
-`level_boot::tests::an_installed_campaign_level_resolves_by_map_or_scenario`:
-`--level a30` gets the campaign and map ids the lists give it.
-Against the discs (ignored): `H1_ISO=disc/halo1.iso H2_DISC=disc/halo2.iso
-cargo test --release -p cli --bin h2 h1_import::tests::real -- --ignored
---nocapture` imports everything into a scratch data root, imports again
-(nothing to do), and checks `game::new_maps` lists every `h1_<map>`, the
-picker's Halo 1 lists the ten levels, the VFS serves each level's map
-(and its Halo 2-assets map when those are chosen), and
-`--level` resolves each (`H1_JOBS=a30,bloodgulch` for some).
-
-**`--level`.** `h2 play --level` and `H2_LEVEL` resolve the disc's levels
-and the campaigns installed in the data root, with the ids
-`game::campaigns` gives them (`level_boot::resolve_in`); `h2 play` imports
-before it resolves the level.
+**`--level`.** `h2 play --level` and `H2_LEVEL` take a stem or map name
+(`level_boot::store_request`); `h2 play` imports before it resolves the
+level.
 
 ## 8. Open questions
 

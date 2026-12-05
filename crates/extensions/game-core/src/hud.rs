@@ -1,15 +1,16 @@
-//! Which HUD a game shows: Halo 2's own, or Halo 1's on a Halo 1 map when
-//! the player chose it (the `halo1.hud` setting, on the Halo 1 options
-//! screens, `crate::h1_options`).
+//! Which HUD a game shows: the `hud` of the sandbox the loaded level's
+//! image was built for (docs/tools/h1/asset-store.md, "Settings"), Halo 2's
+//! for a level served from its own file. No setting of the player's
+//! decides it.
 //!
 //! This is the switch, the way `crate::health::set_mode` is the health
-//! model's: the choice is kept as the player makes it ([`set_choice`]), and
-//! each game start picks the style from the loaded map ([`style_for_map`],
-//! the `hud` feature's game-start observer). The Halo 1 HUD itself is
-//! another lane's; it reads [`style`] and draws Halo 1's when it says so.
-//! Until then nothing reads it, and Halo 2's HUD shows whatever it says.
+//! model's: each game start picks the style from the loaded map
+//! ([`style_for_map`], the `hud` feature's game-start observer). The Halo 1
+//! HUD itself is another lane's; it reads [`style`] and draws Halo 1's when
+//! it says so. Until then nothing reads it, and Halo 2's HUD shows whatever
+//! it says.
 
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 
 use hooks::{BuildError, Builder, Manifest};
 
@@ -46,29 +47,19 @@ impl HudStyle {
 #[cfg(test)]
 pub static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// The player's choice for Halo 1 maps (`halo1.hud`): Halo 1's by default.
-static HALO1_CHOSEN: AtomicBool = AtomicBool::new(true);
 /// The style of the game started last; 0 before any.
 static ACTIVE: AtomicU8 = AtomicU8::new(0);
 
-/// Records the player's choice for Halo 1 maps. Safe from any thread; it
-/// counts from the next game start ([`start`]).
-pub fn set_choice(halo1: bool) {
-    HALO1_CHOSEN.store(halo1, Ordering::SeqCst);
+/// The style the map `name` (the cache header's) shows: its image's
+/// sandbox's `hud` ([`crate::sandbox::loaded`]); Halo 2's for a level
+/// served from its own file.
+pub fn style_for_map(name: &str) -> HudStyle {
+    style_of(crate::sandbox::loaded(name).as_ref())
 }
 
-/// The player's choice for Halo 1 maps.
-pub fn halo1_chosen() -> bool {
-    HALO1_CHOSEN.load(Ordering::SeqCst)
-}
-
-/// The style a map shows by its name (the cache header's), given the
-/// choice: Halo 1's only on a Halo 1 map (a converted multiplayer map,
-/// `h1_<map>`, or one of Halo 1's campaign levels) with Halo 1's chosen.
-pub fn style_for_map(name: &str, halo1_chosen: bool) -> HudStyle {
-    let name = name.trim().to_ascii_lowercase();
-    let halo1_map = name.starts_with("h1_") || crate::health::HALO1_LEVELS.contains(&name.as_str());
-    if halo1_map && halo1_chosen {
+/// The style of a level built as `built` (`None`: its own file).
+pub fn style_of(built: Option<&crate::sandbox::Built>) -> HudStyle {
+    if built.is_some_and(|b| b.halo1_hud) {
         HudStyle::Halo1
     } else {
         HudStyle::Halo2
@@ -77,7 +68,7 @@ pub fn style_for_map(name: &str, halo1_chosen: bool) -> HudStyle {
 
 /// A game is starting on map `name`: its style from now on.
 pub fn start(name: &str) -> HudStyle {
-    let s = style_for_map(name, halo1_chosen());
+    let s = style_for_map(name);
     ACTIVE.store(s.code(), Ordering::SeqCst);
     s
 }
@@ -137,49 +128,54 @@ impl hooks::Feature for Hud {
 mod tests {
     use super::*;
 
-    #[test]
-    fn halo1_maps_show_the_chosen_hud_and_the_rest_halo2s() {
-        assert_eq!(style_for_map("h1_bloodgulch", true), HudStyle::Halo1);
-        assert_eq!(style_for_map("H1_Bloodgulch ", true), HudStyle::Halo1);
-        assert_eq!(style_for_map("a30", true), HudStyle::Halo1);
-        assert_eq!(style_for_map("h1_bloodgulch", false), HudStyle::Halo2);
-        assert_eq!(style_for_map("a30", false), HudStyle::Halo2);
-        assert_eq!(style_for_map("lockout", true), HudStyle::Halo2);
-        assert_eq!(style_for_map("03a_oldmombasa", true), HudStyle::Halo2);
+    fn built(hud: bool) -> crate::sandbox::Built {
+        crate::sandbox::Built {
+            sandbox: if hud { "halo1" } else { "halo2" }.into(),
+            halo1_health: hud,
+            halo1_hud: hud,
+        }
     }
 
     #[test]
-    fn the_choice_counts_from_the_next_start() {
+    fn a_level_shows_its_images_sandboxs_hud_and_the_rest_halo2s() {
+        crate::sandbox::record("hud_gulch", Some(built(true)));
+        assert_eq!(style_for_map("HUD_Gulch "), HudStyle::Halo1);
+        crate::sandbox::record("hud_gulch", Some(built(false)));
+        assert_eq!(style_for_map("hud_gulch"), HudStyle::Halo2, "Halo 2's sandbox");
+        crate::sandbox::record("hud_gulch", None);
+        assert_eq!(style_for_map("hud_gulch"), HudStyle::Halo2, "its own file");
+        assert_eq!(style_for_map("03a_oldmombasa"), HudStyle::Halo2);
+    }
+
+    #[test]
+    fn the_style_counts_from_the_next_start() {
         let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        set_choice(true);
-        assert_eq!(start("a30"), HudStyle::Halo1);
-        set_choice(false);
+        crate::sandbox::record("hud_a30", Some(built(true)));
+        assert_eq!(start("hud_a30"), HudStyle::Halo1);
+        crate::sandbox::record("hud_a30", Some(built(false)));
         assert_eq!(style(), HudStyle::Halo1, "the game in progress keeps it");
-        assert_eq!(start("a30"), HudStyle::Halo2);
+        assert_eq!(start("hud_a30"), HudStyle::Halo2);
         assert_eq!(style(), HudStyle::Halo2);
-        set_choice(true);
     }
 
     #[test]
-    fn a_snapshot_keeps_the_style_in_force_not_the_choice() {
+    fn a_snapshot_keeps_the_style_in_force() {
         let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        set_choice(true);
-        start("a30");
+        crate::sandbox::record("hud_snap", Some(built(true)));
+        start("hud_snap");
         let bytes = save_state();
         assert_eq!(bytes, vec![1]);
-        set_choice(false);
-        start("lockout");
+        start("hud_lockout");
         load_state(&bytes).unwrap();
         assert_eq!(
             style(),
             HudStyle::Halo1,
-            "the saved game's style, not the choice's"
+            "the saved game's style"
         );
         assert!(load_state(&[3]).is_err());
         assert!(load_state(&[]).is_err());
         assert_eq!(style(), HudStyle::Halo1, "bad bytes change nothing");
         load_state(&[0]).unwrap();
         assert_eq!(save_state(), vec![0]);
-        set_choice(true);
     }
 }

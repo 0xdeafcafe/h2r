@@ -44,13 +44,11 @@ impl Table {
 
 struct Case {
     client: Client,
-    h2: map::Map<tags::repo::StoreFile>,
+    h2: map::Map<Cursor<Vec<u8>>>,
     h1: H1Map,
     rules: Rules,
-    h2_sandbox: bool,
     mp: bool,
     table: Table,
-    rifle_projectile: Option<u32>,
 }
 impl Case {
     fn call(&mut self, method: &str, params: Value) -> Result<Value> {
@@ -78,31 +76,6 @@ impl Case {
             .context("player.0 missing")?;
         ensure!(p["unit"].is_string(), "player.0 has no live unit");
         Ok(p.clone())
-    }
-
-    fn weapon_name(&self, path: &str) -> Result<String> {
-        if !self.h2_sandbox {
-            return Ok(path.to_owned());
-        }
-        use h1convert::sandbox::{H2Item, h2_equivalent};
-        let Some(H2Item::Weapon(role)) = h2_equivalent(path) else {
-            bail!("{path}: no Halo 2 sandbox weapon role")
-        };
-        let mut candidates = self
-            .h2
-            .tags()
-            .iter()
-            .filter(|t| t.group == map::FourCC(*b"weap"))
-            .filter_map(|t| t.name.as_deref())
-            .filter(|n| n.rsplit('\\').next() == Some(role));
-        let name = candidates
-            .next()
-            .with_context(|| format!("no weap for sandbox role {role}"))?;
-        ensure!(
-            candidates.next().is_none(),
-            "ambiguous weap for role {role}"
-        );
-        Ok(name.to_owned())
     }
 
     fn round(&mut self) -> Result<()> {
@@ -185,32 +158,39 @@ impl Case {
     }
 }
 
-/// The stored level a case compares: the import's stem in the tag store
-/// (`tags::repo::converted::halo1_mp_stem`, `halo1_campaign_stem`).
-fn stem(case: &str) -> String {
-    use tags::repo::converted::{halo1_campaign_stem, halo1_mp_stem};
+/// The level a case compares and the sandbox it is built for: the store's
+/// stem (`<data>/tags/halo1/levels/<stem>.toml`) and the `game.sandbox`
+/// value the serve runs with (docs/tools/h1/asset-store.md, "Settings").
+fn level(case: &str) -> (&'static str, &'static str) {
     match case {
-        "bloodgulch-h1" => halo1_mp_stem("h1_bloodgulch", "h1"),
-        "bloodgulch-h2" => halo1_mp_stem("h1_bloodgulch", "h2"),
-        "a30" => halo1_campaign_stem("a30", "h1"),
-        _ => unimplemented!("parity: no stored level for case {case}"),
+        "bloodgulch-h1" => ("bloodgulch", "native"),
+        "a30" => ("a30", "native"),
+        _ => unimplemented!("parity: no level for case {case}"),
     }
 }
 
-/// Opens the level `stem` that `h2 import halo1` stored under
-/// `<data>/tags`, checking its marker against the stored file. A missing or
-/// stale level is an error naming the stem: the import has not run.
-fn open_level(data: &Path, stem: &str) -> Result<map::Map<tags::repo::StoreFile>> {
-    use tags::repo::{StoreFile, converted::{marked, verified}};
+/// Builds the level `stem` of the store under `<data>/tags` for `sandbox`,
+/// as the game's level backend does on open, under the checkout's sandbox
+/// files. A level the store lacks is an error naming the import.
+fn open_level(data: &Path, stem: &str, sandbox: &str) -> Result<map::Map<Cursor<Vec<u8>>>> {
+    use workspace::level_sandbox::{NATIVE, build_file, level_ref, target_of};
+    use workspace::sandbox::{checkout_dirs, read_dirs, resolve_in};
     let root = data.join("tags");
-    let mark = marked(&root, stem)
-        .with_context(|| format!("{stem}: not in the store at {}; run h2 import halo1", root.display()))?;
     ensure!(
-        verified(&root, &mark, "halo1").is_some(),
-        "{stem}: the stored level does not match its marker; run h2 import halo1"
+        h1store::LevelEntry::read(&root, stem)?.is_some(),
+        "{stem}: not a level of the store at {}; run h2 import halo1",
+        root.display()
     );
-    let file = StoreFile::open(&root, stem).with_context(|| format!("{stem}: open the stored level"))?;
-    Ok(map::Map::from_reader(file)?)
+    let dirs = checkout_dirs(&std::env::current_dir()?).context("no content/core/sandboxes above here")?;
+    let set = resolve_in(read_dirs(&dirs).map_err(anyhow::Error::msg)?, &root).map_err(anyhow::Error::msg)?;
+    let level = level_ref(&root, stem).map_err(anyhow::Error::msg)?;
+    let target = if sandbox == NATIVE {
+        target_of(sandbox, &level, &set).map_err(anyhow::Error::msg)?
+    } else {
+        sandbox.to_owned()
+    };
+    let built = build_file(&root, &set, &level, &target).map_err(anyhow::Error::msg)?;
+    Ok(map::Map::from_reader(Cursor::new(built.bytes))?)
 }
 
 pub fn run(args: Vec<String>) -> Result<()> {
@@ -222,16 +202,16 @@ pub fn run(args: Vec<String>) -> Result<()> {
     };
     let [iso_path, data, case, socket] = args else {
         bail!(
-            "usage: h2 parity <halo1.iso> <data root> <bloodgulch-h1|bloodgulch-h2|a30> <serve socket> [--round-only|--objects-only]"
+            "usage: h2 parity <halo1.iso> <data root> <bloodgulch-h1|a30> <serve socket> [--round-only|--objects-only]"
         )
     };
-    let (mp, h2_sandbox, name) = match case.as_str() {
-        "bloodgulch-h1" => (true, false, "bloodgulch"),
-        "bloodgulch-h2" => (true, true, "bloodgulch"),
-        "a30" => (false, false, "a30"),
+    let (mp, name) = match case.as_str() {
+        "bloodgulch-h1" => (true, "bloodgulch"),
+        "a30" => (false, "a30"),
         _ => bail!("unknown parity case {case}"),
     };
-    let h2 = open_level(Path::new(data), &stem(case))?;
+    let (stem, sandbox) = level(case);
+    let h2 = open_level(Path::new(data), stem, sandbox)?;
     let mut iso = xiso::Xiso::open(BufReader::new(File::open(iso_path)?))?;
     let disc = h1map::disc::Disc::open(&mut iso)?;
     let entry = iso.find("default.xbe")?;
@@ -269,9 +249,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
         h1,
         h2,
         rules,
-        h2_sandbox,
         mp,
-        rifle_projectile: None,
         table: Table { rows: 0, failed: 0 },
     };
     c.call(agent_proto::method::CLAIM, json!({}))?;
@@ -293,7 +271,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
         c.h2.header().name
     );
     ensure!(
-        actual == if mp { "h1_bloodgulch" } else { "a30" },
+        actual == if mp { "bloodgulch" } else { "a30" },
         "wrong map for {case}: {actual}"
     );
     // An override keeps the same map header in both sandboxes. Verify the
@@ -327,7 +305,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
             .as_str()
             .context("local biped name is missing")?;
         ensure!(
-            (name == r"characters\cyborg_mp\cyborg_mp") != h2_sandbox,
+            name != r"characters\cyborg_mp\cyborg_mp",
             "unexpected player biped {name} for {case}"
         );
     }
@@ -359,52 +337,19 @@ pub fn run(args: Vec<String>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{io::Read, path::PathBuf};
-    use tags::repo::skeleton::{EXTENTS_EXT, Extents, SKEL_EXT, Skeleton};
 
-    fn store(root: &Path, stem: &str, bytes: &[u8]) {
-        let maps = root.join("maps");
-        std::fs::create_dir_all(&maps).unwrap();
-        let len = bytes.len() as u64;
-        let file = content::Sha256::of(bytes).to_string();
-        let skeleton = Skeleton { len, ranges: vec![(0, len)], bytes: bytes.to_vec() };
-        let extents = Extents { len, file: file.clone(), extents: Vec::new() };
-        std::fs::write(maps.join(format!("{stem}.{SKEL_EXT}")), skeleton.encode().unwrap()).unwrap();
-        std::fs::write(maps.join(format!("{stem}.{EXTENTS_EXT}")), extents.to_text()).unwrap();
-        std::fs::write(
-            tags::repo::converted::marker_path(root, stem),
-            format!("converter halo1\nfile {file}\n"),
-        )
-        .unwrap();
+    #[test]
+    fn the_cases_name_the_store_levels_and_sandboxes() {
+        assert_eq!(level("bloodgulch-h1"), ("bloodgulch", "native"));
+        assert_eq!(level("a30"), ("a30", "native"));
     }
 
-    fn data(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("h2-parity-{name}-{}", std::process::id()));
+    #[test]
+    fn a_level_the_store_lacks_names_the_import() {
+        let dir = std::env::temp_dir().join(format!("h2-parity-open-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
-    #[test]
-    fn the_cases_name_the_stems_the_import_writes() {
-        assert_eq!(stem("bloodgulch-h1"), "h1_bloodgulch_h1");
-        assert_eq!(stem("bloodgulch-h2"), "h1_bloodgulch_h2");
-        assert_eq!(stem("a30"), "halo1_campaign_a30_h1");
-    }
-
-    #[test]
-    fn a_stored_level_opens_by_stem_and_a_missing_one_names_the_import() {
-        let dir = data("open");
-        let bytes: Vec<u8> = (0..0x1000u32).map(|i| (i as u8).wrapping_mul(3) ^ 0x5a).collect();
-        store(&dir.join("tags"), "halo1_campaign_a30_h1", &bytes);
-        let mut file = tags::repo::StoreFile::open(&dir.join("tags"), "halo1_campaign_a30_h1").unwrap();
-        let mut read = Vec::new();
-        file.read_to_end(&mut read).unwrap();
-        assert_eq!(read, bytes);
-        // The fixture is not a map, so the open reaches the map reader and fails there.
-        let e = open_level(&dir, "halo1_campaign_a30_h1").err().unwrap();
-        assert!(!format!("{e:#}").contains("h2 import halo1"), "{e:#}");
-        let e = open_level(&dir, "h1_bloodgulch_h1").err().unwrap();
+        std::fs::create_dir_all(dir.join("tags")).unwrap();
+        let e = open_level(&dir, "bloodgulch", "native").err().unwrap();
         assert!(format!("{e:#}").contains("h2 import halo1"), "{e:#}");
         std::fs::remove_dir_all(&dir).unwrap();
     }

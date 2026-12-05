@@ -447,12 +447,11 @@ test checks the table against the disc).
 | mounted weapon | `ai\generic_turret` | most levels |
 | engineer, assassin, player, none | `ai\generic` | every level with AI |
 
-A converted level needs each chosen tag in its map; no single retail map
-holds them all. `h1campaign::donor` copies the ones the base (05a) lacks
-from a donor, whole tree and sounds (`h1_assets::sounds::transplant`): hunter
-from 03a, flood combat elite, infection, carrier and the monitor from
-04b, flood combat human from 06a, and the special-ops elite and grunt
-from 04b.
+A converted level needs each chosen `char` in the store. The sandbox
+table's `characters` rows name the retail `char` and biped of each cast,
+read from the store by key (`content/core/sandboxes/halo2.sandbox.yaml`,
+[asset-store.md](../asset-store.md), "The sandbox table"); no retail map
+is opened to borrow one.
 
 **Built - Sentinel graph.** The Halo 1 variant points to its own rebuilt
 biped. The model converter reads the biped's `antr` and emits a `jmad`
@@ -466,7 +465,7 @@ defensive variants both name the Sentinel beam and upgrade to the major.
 The eleven flight parameters at Halo 1 `bipd+0x324` correspond to the
 sequence at `+0x2cc` on 04b's Halo 1 aggressor. Both retail aggressors
 have biped flags `0xe00` and character-physics flags `0x13`. The style
-comes from 04b when donor maps are supplied.
+is 04b's aggressor's, read from the store.
 
 **Built - crew.** Each distinct `actv` gets a definition-built `char`
 with its unit, perception, vitality and weapon properties. a10's tech,
