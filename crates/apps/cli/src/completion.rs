@@ -149,7 +149,7 @@ mod tests {
         for (line, expected) in [
             ("", "live"),
             ("live account re", "recover"),
-            ("h1 co", "convert"),
+            ("h1 sto", "store"),
             ("tags project ", "show"),
             ("tags extract --v", "--verify"),
             ("lab run --bra", "--branch"),

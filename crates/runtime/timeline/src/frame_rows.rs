@@ -229,6 +229,7 @@ mod tests {
         let _one = lock(&ONE);
         drain();
         set_main(1);
+        let t0 = std::time::Instant::now();
         enter("outer");
         std::thread::sleep(std::time::Duration::from_millis(8));
         excuse(6_000_000); // a step inside it
@@ -236,9 +237,13 @@ mod tests {
         kernel(2, 9_000_000); // not the frame's thread: no row, no excuse
         slice(2, 500_000); // another thread ran inside it
         exit("outer");
+        // However long a loaded runner kept the thread asleep, the item is
+        // at most the wall time less the 7.5 ms others took, and at least
+        // the 8 ms sleep less that.
+        let wall = t0.elapsed().as_nanos() as u64;
         let d = drain();
         let outer = d.named.iter().find(|(_, k, _)| *k == "outer").unwrap().2;
-        assert!((500_000..8_000_000).contains(&outer), "{outer}: the 8 ms less the 7.5 ms others took");
+        assert!(outer >= 500_000 && outer + 7_500_000 <= wall, "{outer}: the {wall} ns wall less the 7.5 ms others took");
         assert_eq!(d.kernel, [(1, 1_000_000)]);
         step_open();
         kernel(1, 5);
