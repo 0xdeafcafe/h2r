@@ -350,6 +350,24 @@ fn a_part_not_drawn_says_why() {
     assert!(part_why(4, 0, false, false, &capped).unwrap().contains("wrote 40 records and 32 are read"));
 }
 
+/// The shoulder sockets are each side's upper arm as posed: the
+/// clavicle is the torso's, and the socket hangs with the body's
+/// `torso_back`.
+#[test]
+fn the_shoulder_sockets_are_the_upper_arms_where_the_body_hangs() {
+    let rig = rig();
+    let unit = pose_nodes();
+    assert_eq!(rig.shoulders(&unit), [Some(SKELETON[R_UPPERARM].2), Some(SKELETON[L_UPPERARM].2)]);
+    let mut nodes = pose_nodes();
+    let t = OwnBody { torso_back: 0.1, torso_down: 0.0, ..still() };
+    let posed = pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, true], &t).unwrap();
+    let [r, l] = rig.shoulders(&nodes);
+    assert!(near(r.unwrap(), posed.moved.point(SKELETON[R_UPPERARM].2), 1e-5));
+    assert!(near(l.unwrap(), posed.moved.point(SKELETON[L_UPPERARM].2), 1e-5));
+    let bare = BodyRig::new(&[Some("pelvis"), Some("neck")], &[-1, 0], &[NodeMatrix::IDENTITY; 2], []);
+    assert_eq!(bare.shoulders(&[NodeMatrix::IDENTITY; 2]), [None, None]);
+}
+
 #[test]
 fn follow_height_zero_keeps_the_body_on_the_sims_feet() {
     // A body with no skin near the eye: only the ankle's vertex.

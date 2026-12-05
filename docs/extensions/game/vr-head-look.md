@@ -1388,10 +1388,10 @@ space, so the placement's X still takes them to the hand
 | Piece | Rule |
 |---|---|
 | Body heading | `arms::Torso::step`, once an extract in `hand_pose::current_grip`: the head's yaw, leaned `hand_lean` of the way toward the tracked hands' midpoint (not past square, none within `hand_lean_min` across the floor). The heading holds while that aim is within `heading_dead_deg`, then turns at `heading_rate_dps` to the dead zone's edge, and is never more than `heading_max_lag_deg` behind the head. The first extract of a hold takes the aim at once. Render-side state, one per hold (`Layers::torso`). |
-| Shoulders | `arm_ik.shoulder_in_head` (forward, out, up) in the heading's frame at the eye, then pushed back along the head's forward until `shoulder_behind_eye` behind the eye plane: at any pitch a shoulder is behind both eyes, never in view (`arms::shoulder`). |
-| Reach shift | Past `reach_shift_from` of the arm's reach the shoulder moves toward the hand, up to `reach_forward` toward it and `reach_raise` up at full reach, still behind the eye plane (`arms::reach_shoulder`). |
+| Shoulders | With the own body drawn, each arm roots at the body's shoulder socket: its upper arm node where the body hangs this extract, after `torso_back` and `torso_down`, so the shoulders ride the torso with the body's yaw, not the head (`BodyRig::shoulders`, `arms::Scene::shoulders`; the body is posed before the arms in `viewmodels::extract`). With the body off, or no arm node on the unit, `arm_ik.shoulder_in_head` (forward, out, up) in the heading's frame at the eye, then pushed back along the head's forward until `shoulder_behind_eye` behind the eye plane: at any pitch a shoulder is behind both eyes, never in view (`arms::shoulder`). `vr.body` reports each root and its source (`shoulders`, `shoulder_sources`). |
+| Reach shift | From the head's shoulder only: past `reach_shift_from` of the arm's reach the shoulder moves toward the hand, up to `reach_forward` toward it and `reach_raise` up at full reach, still behind the eye plane (`arms::reach_shoulder`). A body socket stays put. |
 | Bone lengths | The posed distances shoulder to elbow and elbow to wrist of the arms model's own nodes this frame. |
-| Solve | `arms::solve_two_bone`: a target past `max_reach` of the arm's length stretches the bones by up to `stretch_max`; past that the free wrist stops on the shoulder-target line. On an authored supported gun, a pinned wrist translates the solved arm by the remaining distance so fingers keep contact. The same rule applies inside the shortest fold. |
+| Solve | `arms::solve_two_bone`: a target past `max_reach` of the arm's length stretches the bones by up to `stretch_max`; past that, from the head's shoulder the free wrist stops on the shoulder-target line; from a body socket the hand leads and the solved arm, still bent by `max_reach`, follows it by what it fell short. On an authored supported gun, a pinned wrist translates the solved arm by the remaining distance so fingers keep contact. The same rule applies inside the shortest fold. |
 | Pole | `elbow_pole` (forward, out, up) in the body frame, plus `pole_raised`, `pole_across` and `pole_behind` by how far the hand is above its shoulder, across the midline and behind the shoulder, in arm lengths; then turned by `pole_bias` toward the hand's own down, so a rolled wrist turns the elbow with it (`arms::pole`). The drawn pole follows the wanted one over `pole_smooth_s` and never turns faster than `pole_max_dps`, so the elbow never flips in a frame (`Torso::follow_pole`). |
 | Forearm twist | The hand's twist about the forearm, against the retail hand's turn on its forearm, goes `forearm_twist` onto the forearm (`arms::twist_about_forward`); the rest stays at the wrist. |
 | Confidence | The least of: the stretch (fading from `fade_stretch_from` of the stretch range, 0 when clamped), the hand behind the shoulder's plane (0 at `fade_behind`), and the wanted pole's turn rate (from `fade_pole_from_dps` to `fade_pole_to_dps`); falling over `fade_out_s`, rising over `fade_in_s` (`arms::confidence`, `Torso::follow_confidence`). The upper arm is drawn shrunk toward the elbow by it and collapses onto the elbow below `collapse_below`; the forearm and hand always draw (`Posed::confidence`). |
@@ -1499,7 +1499,10 @@ eye along the view and no drawn vertex comes within 0.15 m, and at 60 and
 lie within 45 degrees of the view (and at 80 the feet), and the nearest
 drawn torso vertex is the chest's front; no drawn triangle
 has a vertex mostly on a folded node; the head's skin sits on the
-collar).
+collar; `the_first_person_arms_root_at_the_bodys_shoulder_sockets`: at
+60 and 80 degrees down each first-person upper arm roots within 0.02 of
+its body socket and no arm vertex comes within `near_eye`), and
+`arms::tests::the_arms_root_at_the_bodys_shoulder_sockets_and_a_far_hand_leads`.
 
 ### Editing the grip live
 

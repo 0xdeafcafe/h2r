@@ -461,3 +461,96 @@ fn the_third_person_bipeds_draw_their_torso_belt_and_legs_and_fold_their_head_an
         assert!(report.nearest_drawn.is_some_and(|n| n >= t.near_eye), "{tag}: a drawn vertex {:?} from the eye", report.nearest_drawn);
     }
 }
+
+/// The Chief's first-person arms (`...masterchief\fp\fp`) root at the
+/// own body's shoulder sockets on 05a: the body posed with the default
+/// tuning under a headset 60 and 80 degrees down, the arms model in its
+/// rest pose at the eye (retail's hands, the right on the gun, the left
+/// hand's controller where retail holds it), posed by the arm IK. Each
+/// upper arm's root lies within 0.02 world units of its socket, and no
+/// vertex of an upper arm or forearm comes within `near_eye` of the eye.
+#[test]
+#[ignore = "needs the disc (H2_DISC)"]
+fn the_first_person_arms_root_at_the_bodys_shoulder_sockets() {
+    use native_render::hand_pose::Side;
+    use native_render::hand_pose::arms::{self, Scene, Torso};
+    let t = OwnBody { enabled: true, ..OwnBody::default() };
+    let (mut map, files) = open_disc("05a_deltaapproach");
+    let mut raw = Raw(files);
+    let find = |map: &Map<BufReader<File>>, want: &dyn Fn(&str) -> bool| {
+        map.tags().iter().find(|t| t.group.0 == *b"mode" && t.location.is_some() && t.name.as_deref().is_some_and(|n| want(n))).map(|t| t.id)
+    };
+    let body_id = find(&map, &|n| n == "objects\\characters\\masterchief\\masterchief").expect("the Chief's body");
+    let arms_id = find(&map, &|n| n.ends_with("masterchief\\fp\\fp")).expect("the Chief's first-person arms");
+    let geometry = RenderModelGeometry::read_in(&mut map, body_id, &mut raw, None).unwrap();
+    let mut rig = body_rig(&geometry).unwrap();
+    BodyDrops::new(&rig, &geometry).set_cells(&mut rig, &geometry);
+    let biped = map.tags().iter().find(|t| t.group.0 == *b"bipd" && t.name.as_deref() == Some("objects\\characters\\masterchief\\masterchief")).map(|t| t.id);
+    let camera = biped.and_then(|id| {
+        let bytes = map.read_tag_bytes(id).ok()?;
+        Some(f32::from_le_bytes(bytes.get(0x218..0x21c)?.try_into().ok()?))
+    });
+    let t = t.with_eye(body::eye_from_neck(&rig, camera, &t));
+    let rest: Vec<NodeMatrix> = geometry
+        .nodes
+        .iter()
+        .map(|n| model_load::inverse_bind(&n.wire.unknown_028[..]).map(|m| inverse(&m)).unwrap())
+        .map(|m| NodeMatrix { position: [m.position[0] + 10.0, m.position[1] + 10.0, m.position[2]], ..m })
+        .collect();
+    // The arms model: its rest pose in retail space, its sides and skin.
+    let fp = RenderModelGeometry::read_in(&mut map, arms_id, &mut raw, None).unwrap();
+    let names: Vec<Option<&str>> = fp.nodes.iter().map(|n| n.name.as_deref()).collect();
+    let sides: Vec<Option<Side>> = names.iter().map(|n| n.and_then(Side::from_node_name)).collect();
+    let parents: Vec<i16> = fp.nodes.iter().map(|n| n.wire.parent_index).collect();
+    let fp_inverse: Vec<NodeMatrix> = fp.nodes.iter().map(|n| model_load::inverse_bind(&n.wire.unknown_028[..]).unwrap()).collect();
+    let fp_rest: Vec<NodeMatrix> = fp_inverse.iter().map(inverse).collect();
+    let fp_rig = BodyRig::new(&names, &parents, &fp_inverse, fp.sections.iter().flat_map(section_skin));
+    let node_of = |want: Side| sides.iter().position(|s| *s == Some(want)).expect("an arm bone");
+    let ik = frame_types::vr_tuning::ArmIk { enabled: true, ..Default::default() };
+    let heading = [0.0, 1.0, 0.0];
+    for pitch in [60.0f32, 80.0] {
+        let (s, c) = pitch.to_radians().sin_cos();
+        let look = NodeMatrix { scale: 1.0, forward: [0.0, c, -s], left: [-1.0, 0.0, 0.0], up: [0.0, s, c], position: [1.0, 2.0, 0.7] };
+        let mut at = rest.clone();
+        body::pose(&mut at, &rig, [1.0, 0.0, 0.0], &BodyAnchor { head: look, heading }, [true, true], &t).unwrap();
+        let sockets = rig.shoulders(&at);
+        println!("{pitch} degrees down: sockets {sockets:?}");
+        assert!(sockets.iter().all(Option::is_some), "the Chief has both shoulder sockets");
+        let left_hand = look.compose(&fp_rest[node_of(Side::LeftHand)]);
+        let scene = Scene {
+            x: look,
+            head: look,
+            left_controller: Some(left_hand),
+            right_up: Some(look.up),
+            dual: false,
+            support_engaged: false,
+            support_blocked: false,
+            support_offset: None,
+            left_rest: NodeMatrix::IDENTITY,
+            left_layer: NodeMatrix::IDENTITY,
+            left_drawn: true,
+            right_drawn: true,
+            shoulders: sockets,
+        };
+        let mut nodes = fp_rest.clone();
+        let posed = arms::pose_with(&scene, &ik, &mut Torso::default(), 0.0, &mut nodes, &sides);
+        println!("  posed right {} left {} clamped {} confidence {:?} roots {:?} from the body {:?}", posed.right, posed.left, posed.clamped, posed.confidence, posed.shoulders, posed.from_body);
+        let world: Vec<NodeMatrix> = nodes.iter().map(|n| look.compose(n)).collect();
+        for (i, upper) in [(0, Side::RightUpper), (1, Side::LeftUpper)] {
+            let root = world[node_of(upper)].position;
+            let d = distance(root, sockets[i].unwrap());
+            println!("  {upper:?} root {root:?}, {d:.4} from its socket");
+            assert!(d < 0.02, "{pitch}: the {upper:?} root is {d} from its socket");
+        }
+        let points = drawn(&fp_rig, &world);
+        let mut nearest = f32::INFINITY;
+        for (v, p) in fp_rig.skin.iter().zip(&points) {
+            let k = (0..usize::from(v.count)).max_by(|&a, &b| v.influences[a].1.total_cmp(&v.influences[b].1)).unwrap();
+            if matches!(sides[usize::from(v.influences[k].0)], Some(Side::LeftUpper | Side::RightUpper | Side::LeftFore | Side::RightFore)) {
+                nearest = nearest.min(distance(*p, look.position));
+            }
+        }
+        println!("  the nearest arm vertex {nearest:.4} from the eye (near_eye {})", t.near_eye);
+        assert!(nearest >= t.near_eye, "{pitch}: an arm vertex {nearest} from the eye");
+    }
+}

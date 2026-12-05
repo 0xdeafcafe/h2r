@@ -120,6 +120,12 @@ pub struct VrBodyReply {
     /// down).
     pub torso_back: Option<f32>,
     pub torso_down: Option<f32>,
+    /// The first-person arms' roots (right, left; world), and where each
+    /// came from: `body` (the own body's shoulder socket) or `head` (the
+    /// head-frame rule, with the body off or no arm node). Null for an
+    /// arm the IK did not pose.
+    pub shoulders: [Option<[f32; 3]>; 2],
+    pub shoulder_sources: [Option<String>; 2],
     pub nearest: Option<f32>,
     /// The triangles the near clip cut this extract (`near_eye`).
     pub clipped: usize,

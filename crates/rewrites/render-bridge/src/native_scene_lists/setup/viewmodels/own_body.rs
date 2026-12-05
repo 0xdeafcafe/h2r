@@ -30,6 +30,9 @@ pub(super) struct Drawn {
     /// subpart, `native_first_person_load`) it keeps: the walk draws
     /// those alone (`BodyRig::near_clip`).
     pub clips: Vec<native_render::hand_pose::body::Clip>,
+    /// Its shoulder sockets (right, left; world) where it hangs, the
+    /// first-person arms' roots (`BodyRig::shoulders`).
+    pub shoulders: [Option<[f32; 3]>; 2],
 }
 
 /// The body model the newest extract wanted and the set had not loaded:
@@ -291,7 +294,8 @@ fn pose_body(
     report.outcome = "drawn";
     DRAWN.store(model, Ordering::Relaxed);
     let folded_parts = rig.folded_parts(&nodes);
-    Ok(Some(Drawn { model, index, moved: posed.moved, nodes, folded_parts, clips }))
+    let shoulders = rig.shoulders(&nodes);
+    Ok(Some(Drawn { model, index, moved: posed.moved, nodes, folded_parts, clips, shoulders }))
 }
 
 #[cfg(test)]

@@ -165,14 +165,15 @@ fn write_node(scratch: &mut Staged<'_>, address: u32, node: &frame_scene::NodeMa
 /// (`hand_pose::pose_arms`), writing the nodes it moved, and marks
 /// `placement`'s posed sides. The whole pose when an arm was posed.
 fn pose_arms(scratch: &mut Staged<'_>, camera: &frame_scene::Camera, pose: u32, sides: &[Option<hand_pose::Side>],
-             placement: &mut hand_pose::Placement, dual: bool) -> Result<Option<Vec<frame_scene::NodeMatrix>>> {
+             placement: &mut hand_pose::Placement, dual: bool, shoulders: [Option<[f32; 3]>; 2]) -> Result<Option<Vec<frame_scene::NodeMatrix>>> {
     if sides.len() > 64 { return Err(Refusal::Layout) }
     const MATRIX_SIZE: u32 = frame_scene::NODE_MATRIX_SIZE as u32;
     let mem: &Staged<'_> = scratch;
     let read = (0..sides.len() as u32).map(|i| palette::matrix(mem, at(pose, i * MATRIX_SIZE)?, i, false))
         .collect::<Result<Vec<_>>>()?;
     let mut nodes = read.clone();
-    let posed = hand_pose::pose_arms(camera, placement, &mut nodes, sides, dual);
+    let posed = hand_pose::pose_arms(camera, placement, &mut nodes, sides, dual, shoulders);
+    hand_pose::body::publish_shoulders(posed.shoulders, posed.from_body);
     if !(posed.left || posed.right) {
         return Ok(None);
     }
@@ -260,28 +261,32 @@ fn extract(
         aux.at_hand = gun.is_some();
         builder.set_aux_depth(aux).map_err(|_| Refusal::Layout)?;
     }
+    // The VR own body (`own_body::prepare`): with the gun at the hand,
+    // the unit's own render model stands under the headset, posed by the sim.
+    // It runs every extract, so `vr.body` reports the model and its load
+    // with the hand away too (outcome `no_hand`). It hangs before the arms
+    // pose: they root at its shoulder sockets.
+    let own_body = own_body::prepare(m, &mut scratch, scene.tags, owner, body, &roots, set, gun.as_ref())?;
     // The arms posed from the tracked hands and head (`hand_pose::pose_arms`),
     // in retail space: the private pose feeds the inverse bind, blends and
     // section remaps, and the arms instance's nodes below take the same pose.
     let mut posed_arms: Vec<(u32, Vec<frame_scene::NodeMatrix>)> = Vec::new();
+    // The arms root at the own body's shoulder sockets; with no body,
+    // the head's rule.
+    let shoulders = own_body.as_ref().map_or([None; 2], |b| b.shoulders);
     if let (Some(placement), Some(set)) = (gun.as_mut(), set) {
         for arms in roots.iter().filter(|row| row.moved && row.owner == owner) {
             if let Some(sides) = set.arm_sides.get(&arms.model) {
                 if let Some(delta) = &left_arm_delta {
                     split_arm_pose(&mut scratch, arms.pose, sides, delta)?;
                 }
-                if let Some(nodes) = pose_arms(&mut scratch, &camera, arms.pose, sides, placement, left_arm_delta.is_some())? {
+                if let Some(nodes) = pose_arms(&mut scratch, &camera, arms.pose, sides, placement, left_arm_delta.is_some(), shoulders)? {
                     posed_arms.push((arms.model, nodes));
                 }
                 mask_arm_pose(&mut scratch, arms.pose, sides, placement)?;
             }
         }
     }
-    // The VR own body (`own_body::prepare`): with the gun at the hand,
-    // the unit's own render model stands under the headset, posed by the sim.
-    // It runs every extract, so `vr.body` reports the model and its load
-    // with the hand away too (outcome `no_hand`).
-    let own_body = own_body::prepare(m, &mut scratch, scene.tags, owner, body, &roots, set, gun.as_ref())?;
     // The body is never moved with the gun: its rows are the world's.
     let placement_of = |kind: Kind| match kind {
         Kind::LeftWeapon => left_gun.as_ref().or(gun.as_ref()),

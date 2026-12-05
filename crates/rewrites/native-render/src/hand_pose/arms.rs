@@ -501,6 +501,11 @@ pub struct Scene {
     /// Each arm is drawn (its policy does not hide it).
     pub left_drawn: bool,
     pub right_drawn: bool,
+    /// The own body's shoulder sockets (right, left; world): its arm
+    /// roots where the body hangs this extract
+    /// ([`super::body::BodyRig::shoulders`]). An arm with one roots there;
+    /// one with none takes the head's rule ([`shoulder`]).
+    pub shoulders: [Option<V>; 2],
 }
 
 /// Which arms the IK posed, and where the off hand went.
@@ -515,6 +520,10 @@ pub struct Posed {
     /// upper arm is drawn shrunk toward the elbow by it, gone below
     /// `collapse_below`.
     pub confidence: [f32; 2],
+    /// Each posed arm's root (right, left; world), and whether it is the
+    /// body's shoulder socket (else the head's rule).
+    pub shoulders: [Option<V>; 2],
+    pub from_body: [bool; 2],
 }
 
 /// An arm's bones, by node index.
@@ -610,12 +619,16 @@ pub fn pose_with(scene: &Scene, t: &ArmIk, torso: &mut Torso, dt: f32, nodes: &m
             posed.left_hold = hold;
         }
         let Some(target) = target.filter(NodeMatrix::is_finite) else { continue };
-        let Some(rest) = shoulder(&scene.head, &body, left, t) else { continue };
+        let i = usize::from(left);
+        // The body's socket, else the head's rule.
+        let socket = scene.shoulders[i].filter(|p| finite(*p));
+        let Some(rest) = socket.or_else(|| shoulder(&scene.head, &body, left, t)) else { continue };
         let (s0, e0, w0) = (upper.position, fore.position, hand.position);
         let (upper_len, fore_len) = (length(sub(e0, s0)), length(sub(w0, e0)));
         let full = (upper_len + fore_len) * t.max_reach;
-        let s = reach_shoulder(&scene.head, rest, target.position, full, t);
-        let i = usize::from(left);
+        // A socket stays on the body; the head's shoulder leans toward a
+        // far hand.
+        let s = if socket.is_some() { rest } else { reach_shoulder(&scene.head, rest, target.position, full, t) };
         let reach = (upper_len + fore_len > 1e-6).then(|| inverse(&body).vector(scale(sub(target.position, s), 1.0 / (upper_len + fore_len))));
         let (smoothed, pole_dps) = torso.follow_pole(i, pole(&body, left, reach, up, t), dt, t);
         let Some(arm) = solve_two_bone(s, target.position, upper_len, fore_len, smoothed, t.max_reach, t.stretch_max) else { continue };
@@ -628,7 +641,11 @@ pub fn pose_with(scene: &Scene, t: &ArmIk, torso: &mut Torso, dt: f32, nodes: &m
         // contact beyond the arm's stretch, let the shoulder reach forward
         // by the residual, keeping the solved bones and fingers together.
         let pin = scene.support_offset.is_some() && !scene.dual && matches!(hold, Hold::Gun | Hold::ForeGrip);
-        let residual = if pin { sub(target.position, arm.wrist) } else { [0.0; 3] };
+        // From a body socket, a hand past the stretch leads: the solved
+        // arm (bent by `max_reach`, never locked straight) follows it by
+        // what it fell short.
+        let lead = socket.is_some() && arm.clamped && dot(sub(target.position, arm.wrist), sub(arm.wrist, s)) > 0.0;
+        let residual = if pin || lead { sub(target.position, arm.wrist) } else { [0.0; 3] };
         let (s, elbow, wrist) = (add(s, residual), add(arm.elbow, residual), add(arm.wrist, residual));
         let old_normal = bend(s0, e0, w0, upper.up);
         let frames = (
@@ -666,6 +683,8 @@ pub fn pose_with(scene: &Scene, t: &ArmIk, torso: &mut Torso, dt: f32, nodes: &m
             *node = back.compose(&m.compose(&world(node)));
         }
         posed.clamped |= arm.clamped;
+        posed.shoulders[i] = Some(s);
+        posed.from_body[i] = socket.is_some();
         if left {
             posed.left = true;
         } else {
@@ -1000,6 +1019,7 @@ mod tests {
             left_layer: NodeMatrix::IDENTITY,
             left_drawn: true,
             right_drawn: true,
+            shoulders: [None; 2],
         }
     }
 
@@ -1031,6 +1051,38 @@ mod tests {
         for n in &nodes {
             assert!((length(n.forward) - 1.0).abs() < 1e-4 && dot(n.forward, n.left).abs() < 1e-4);
         }
+    }
+
+    /// With the body's shoulder sockets, each upper arm roots on its
+    /// socket, not the head's shoulder, and the hand stays on the gun; a
+    /// hand past the stretch leads, the arm following it bent.
+    #[test]
+    fn the_arms_root_at_the_bodys_shoulder_sockets_and_a_far_hand_leads() {
+        let x = x();
+        let (mut nodes, sides) = arms(&x);
+        let before = nodes.clone();
+        let sockets = [[-0.04, -0.08, -0.1], [-0.04, 0.08, -0.1]];
+        let s = Scene { shoulders: sockets.map(Some), ..scene(x) };
+        let posed = pose(&s, &t(), &mut nodes, &sides);
+        assert!(posed.right && posed.left);
+        assert_eq!(posed.from_body, [true, true]);
+        let w = |n: &[NodeMatrix], i: usize| x.compose(&n[i]).position;
+        assert!(near(w(&nodes, 1), sockets[0], 1e-5), "{:?}", w(&nodes, 1));
+        assert!(near(posed.shoulders[0].unwrap(), sockets[0], 1e-6));
+        assert!(near(w(&nodes, 3), x.compose(&before[3]).position, 1e-5), "the hand on the gun");
+        // A right socket far behind: the hand still reaches the gun, the
+        // root follows it off the socket, and the elbow stays bent.
+        let mut far = before.clone();
+        let s = Scene { shoulders: [Some([-0.6, -0.08, -0.1]), None], ..scene(x) };
+        let posed = pose(&s, &t(), &mut far, &sides);
+        assert!(posed.clamped && posed.from_body == [true, false]);
+        let (sh, el, wr) = (w(&far, 1), w(&far, 2), w(&far, 3));
+        assert!(near(wr, x.compose(&before[3]).position, 1e-4), "the hand leads: {wr:?}");
+        assert!(length(cross(sub(el, sh), sub(wr, el))) > 1e-6, "bent, not locked straight");
+        // No socket: the head's rule.
+        let mut head = before.clone();
+        let posed = pose(&scene(x), &t(), &mut head, &sides);
+        assert_eq!(posed.from_body, [false, false]);
     }
 
     #[test]

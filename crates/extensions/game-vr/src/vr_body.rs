@@ -42,6 +42,8 @@ pub fn from_report(r: native_render::hand_pose::body::Report) -> VrBodyReply {
         sternum_eye: r.sternum_eye,
         sternum_angle: r.sternum_angle,
         torso_back: r.torso_back,
+        shoulders: r.shoulders,
+        shoulder_sources: r.shoulder_sources.map(|s| s.map(str::to_owned)),
         torso_down: r.torso_down,
         clipped: r.clipped,
         nearest: r.nearest,

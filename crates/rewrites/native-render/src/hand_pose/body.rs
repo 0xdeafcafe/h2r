@@ -293,6 +293,21 @@ impl BodyRig {
         total > 0.0 && hidden > 0.5 * total
     }
 
+    /// The shoulder sockets (right, left) where `nodes` put them: each
+    /// side's arm root, its topmost arm node (the upper arm; the clavicle
+    /// is the torso's). The first-person arms root there
+    /// (`arms::Scene::shoulders`). `None` for a side with no arm node.
+    pub fn shoulders(&self, nodes: &[NodeMatrix]) -> [Option<V>; 2] {
+        [false, true].map(|left| {
+            let arm = |i: usize| self.nodes.get(i).is_some_and(|n| n.part == Some(BodyPart::Arm { left }));
+            (0..self.nodes.len())
+                .find(|&i| arm(i) && !self.nodes[i].parent.is_some_and(arm))
+                .and_then(|i| nodes.get(i))
+                .map(|n| n.position)
+                .filter(|p| p.iter().all(|c| c.is_finite()))
+        })
+    }
+
     /// Whether a vertex at model-space rest `position` stands above the
     /// head node ([`BodyRig::ceiling`]): outside the arms' parts the own
     /// body drops it with the head and the neck. An Elite's armour
@@ -707,6 +722,12 @@ pub struct Report {
     /// from the pivot ([`place`]).
     pub torso_back: Option<f32>,
     pub torso_down: Option<f32>,
+    /// The first-person arms' roots (right, left; world) and where each
+    /// came from: `body` (the own body's shoulder socket,
+    /// [`BodyRig::shoulders`]) or `head` (`arms::shoulder`)
+    /// ([`publish_shoulders`]).
+    pub shoulders: [Option<V>; 2],
+    pub shoulder_sources: [Option<&'static str>; 2],
     pub nearest: Option<f32>,
     /// The triangles the near clip cut this extract (`near_eye`).
     pub clipped: usize,
@@ -883,6 +904,16 @@ pub fn publish_draw(parts: Vec<(u16, u8)>, instance_posed: Option<bool>, why: &D
         }
         r.drawn_parts = parts;
         r.instance_posed = instance_posed;
+    }
+}
+
+/// Adds the first-person arms' roots to the newest report: `points`
+/// (right, left; world) of the arms the IK posed, each `from_body` (the
+/// body's socket) or the head's rule.
+pub fn publish_shoulders(points: [Option<V>; 2], from_body: [bool; 2]) {
+    if let Some(r) = report_lock().as_mut() {
+        r.shoulders = points;
+        r.shoulder_sources = std::array::from_fn(|i| points[i].map(|_| if from_body[i] { "body" } else { "head" }));
     }
 }
 
