@@ -18,6 +18,12 @@ h2 agent wait '{"phase":"gameplay","map_ticks":30}' && h2 agent loads 1
   from when the agent started. Each load has a `stall` segment (the last
   tick before to the first after) and a `settle` segment (the next 30
   ticks); a load cut short by the next one says `settled: false`.
+- **The launch.** The `boot` load also has `launch_ms`, from the
+  process's start (`main`, `timeline::launch::begin`) to the first tick,
+  and `launch_steps`: each timed step before it (`name`, `at_ms`, `ms`;
+  module registration, the map stage, the map list install, feature
+  registration, ...), in the order they began (`crates/runtime/timeline/src/launch.rs`).
+  The same first tick prints them once on stderr as the `launch:` line.
 - **What each segment counted.** The difference of the frame-stats running
   totals (`timeline::phase::totals`) across it: frames, ms per phase
   (`cpu`, `gpu-wait`, `render-wait`, ...) and each counter that moved

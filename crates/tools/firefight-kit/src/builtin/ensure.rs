@@ -153,6 +153,25 @@ pub fn pending(maps_dir: &Path) -> Vec<&'static str> {
         .collect()
 }
 
+/// Why the built-in `map`'s package is pending ([`pending`]): no
+/// package, no stamp, or the stamp of another kit version or layout.
+/// `None` when it is current.
+pub fn why_pending(maps_dir: &Path, map: &str) -> Option<String> {
+    let Some(t) = target(map) else {
+        return Some("not a built-in kit".into());
+    };
+    if current(&t, maps_dir) {
+        return None;
+    }
+    if !maps_dir.join(package_dir(t.map)).join("manifest.toml").is_file() {
+        return Some("no package".into());
+    }
+    Some(match std::fs::read_to_string(stamp_path(maps_dir, t.map)) {
+        Err(_) => "no stamp".into(),
+        Ok(s) => format!("stamped {:?}, wants {:?}", s.trim(), stamp(&t).trim()),
+    })
+}
+
 /// [`pending`] over `targets`.
 pub fn pending_with<'a>(targets: &[Target<'a>], maps_dir: &Path) -> Vec<&'a str> {
     targets

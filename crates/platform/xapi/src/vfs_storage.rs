@@ -97,7 +97,14 @@ impl VfsStorage {
         if Self::uses(&vfs, other, &device) {
             return Err(Error::Win32(ERROR_SHARING_VIOLATION));
         }
-        if format {
+        if format && link == CACHE_LINK {
+            // N: keeps the slots whose source is unchanged since their copy
+            // (docs/runtime/cache-slots-host-copy.md, "N: kept across launches").
+            let kept = vfs.format_cache_device(&device).map_err(win32)?;
+            if !kept.is_empty() {
+                eprintln!("vfs: N: kept {} across its format (sources unchanged)", kept.join(", "));
+            }
+        } else if format {
             vfs.format_device(&device).map_err(win32)?;
         }
         match vfs.namespace.delete_symbolic_link(link) {

@@ -72,6 +72,13 @@ pub trait Source {
         }
         Ok(())
     }
+    /// What names these bytes across processes without reading them: a
+    /// host file's path, region, length, modification time and inode
+    /// (`host_identity`). `None` when the source cannot say; a reader that
+    /// needs a name then reads the bytes.
+    fn identity(&self) -> Option<String> {
+        None
+    }
     /// All of it.
     fn read_all(&mut self) -> io::Result<Vec<u8>> {
         let len = usize::try_from(self.size()).map_err(|_| io::Error::other("source too large"))?;
@@ -88,6 +95,35 @@ impl<S: Source + ?Sized> Source for &mut S {
     fn read_at(&mut self, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
         (**self).read_at(offset, buf)
     }
+    fn identity(&self) -> Option<String> {
+        (**self).identity()
+    }
+}
+
+/// The [`Source::identity`] of `len` bytes at `offset` in the host file at
+/// `path`: the path, the region, and the file's length, modification time
+/// and inode, so a file replaced or written since has another. `None` when
+/// the file cannot be read.
+pub fn host_identity(path: &std::path::Path, offset: u64, len: u64) -> Option<String> {
+    let meta = std::fs::metadata(path).ok()?;
+    let modified = meta
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_nanos();
+    #[cfg(unix)]
+    let inode = {
+        use std::os::unix::fs::MetadataExt;
+        format!("{}:{}", meta.dev(), meta.ino())
+    };
+    #[cfg(not(unix))]
+    let inode = String::from("-");
+    Some(format!(
+        "host {} @{offset}+{len} file {} {modified} {inode}",
+        path.display(),
+        meta.len()
+    ))
 }
 
 impl Source for &[u8] {

@@ -24,6 +24,16 @@ pub trait Backend: Send {
     fn host_file(&mut self, _path: &str) -> Option<HostFile> {
         None
     }
+    /// What names the bytes served at `path` across processes without
+    /// reading them ([`content::patch::Source::identity`]): by default the
+    /// host file region [`Backend::host_file`] gives, with that file's
+    /// length, time and inode. A layer that serves other bytes than its
+    /// inner file's says so in its own identity (`RewriteBackend`), or has
+    /// none. `None` when the bytes cannot be named.
+    fn identity(&mut self, path: &str) -> Option<String> {
+        let file = self.host_file(path)?;
+        content::patch::host_identity(&file.path, file.offset, file.len)
+    }
     /// Backing for readers outside the VFS, including immutable in-memory files.
     fn file_source(&mut self, path: &str) -> Option<FileSource> {
         self.host_file(path).map(FileSource::Host)
@@ -125,6 +135,14 @@ pub trait Backend: Send {
     /// failed format leaves the volume unchanged.
     fn format(&mut self) -> Result<()> {
         Err(Error::MediaWriteProtected)
+    }
+    /// [`Backend::format`], keeping the root files named in `keep` (and
+    /// their records) as they are; returns the ones kept. Only
+    /// [`crate::Vfs::format_cache_device`] calls this. The default keeps
+    /// none: a plain format.
+    fn format_keeping(&mut self, keep: &[String]) -> Result<Vec<String>> {
+        let _ = keep;
+        self.format().map(|()| Vec::new())
     }
     /// Clones a seed directory's root files (`<seed>/disk/*`) and their
     /// records (`<seed>/metadata`) into this volume, straight after a

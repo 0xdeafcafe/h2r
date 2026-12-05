@@ -35,8 +35,12 @@
 //! loading widget. In a game the main loop keeps its pace.
 //! `H2_FEATURES=-map-copy` turns it all off.
 
-use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
+use std::sync::Arc;
+
+use guest_layout::entry::{Cx, EntryError, EntryFuture, EntryResult, GuestCall, Ret};
 use hooks::{BuildError, Builder, Flow, Manifest};
+
+use crate::map_copy_direct::PayloadFiles;
 
 pub const GUEST_CALLS: &[u32] = &[
     guest_layout::points::CACHE_COPY_STEP.base,
@@ -60,6 +64,10 @@ pub const LOBBY: &str = "map-copy.lobby";
 /// active game, within [`MENU_FRAME_LIMIT`] a frame: on by default;
 /// `-map-copy.menu` is its A/B arm.
 pub const MENU: &str = "map-copy.menu";
+/// The sub-feature keeping N:'s slots across launches when their source is
+/// unchanged (`vfs::Config::keep_cache_slots`, set by the boot): on by
+/// default; `-map-copy.keep` formats N: as retail does.
+pub const KEEP: &str = "map-copy.keep";
 /// Wall time one boosted main-loop call may spend stepping the copy while
 /// the main menu is up: about one 60 Hz frame, so the menu and its loading
 /// widget keep drawing while the copy runs several steps a frame
@@ -167,21 +175,35 @@ fn plan_call(
 /// Stops when the machine is idle or a job is still running after `yields`
 /// yields. Returns the last step's AL.
 pub async fn steps(cx: Cx, steps: u32, yields: u32) -> EntryResult {
-    steps_within(cx, steps, yields, None).await
+    steps_within(cx, steps, yields, None, None).await
 }
 
 /// [`steps`] that also stops once `limit` of wall time has passed since the
 /// first step, so a slow host still presents a loading frame (and advances
 /// the bar) every [`FRAME_LIMIT`] rather than once per whole batch. The
 /// first step always runs, so the copy always moves.
+///
+/// With `direct`, the host copies the payload's chunks before each step
+/// ([`crate::map_copy_direct::advance`]) within the same limit, and the
+/// machine's own steps take the last chunk and the states around the
+/// payload.
 pub async fn steps_within(
     cx: Cx,
     steps: u32,
     yields: u32,
     limit: Option<std::time::Duration>,
+    direct: Option<Arc<dyn PayloadFiles>>,
 ) -> EntryResult {
     let copy = GuestCall::new(guest_layout::points::CACHE_COPY_STEP.base);
     let began = timeline::host_clock::Instant::now();
+    let until = limit.map(|l| began + l);
+    let host_chunks = |cx: &Cx| -> Result<(), EntryError> {
+        if let Some(files) = &direct {
+            crate::map_copy_direct::advance(cx, files.as_ref(), until)?;
+        }
+        Ok(())
+    };
+    host_chunks(&cx)?;
     let mut eax = cx.call(copy.clone()).await?.eax;
     for _ in 1..steps {
         if limit.is_some_and(|l| began.elapsed() >= l) {
@@ -201,6 +223,7 @@ pub async fn steps_within(
         if !done {
             break;
         }
+        host_chunks(&cx)?;
         eax = cx.call(copy.clone()).await?.eax;
     }
     Ok(Ret::new(eax & 0xff, 0))
@@ -221,11 +244,23 @@ impl hooks::Feature for MapCopy {
         let fast_boot = b.switches().feature("map-copy.boot", true);
         let lobby = b.switches().feature(LOBBY, false);
         let menu = b.switches().feature(MENU, true);
+        let direct = b.switches().feature(crate::map_copy_direct::DIRECT, true);
+        // Read by the boot for the VFS; named here so the switch is known.
+        let _ = b.switches().feature(KEEP, true);
         b.raw().before(
             &guest_layout::points::CACHE_COPY_STEP,
             "several copy steps a loading frame",
             move |c| {
-                let mem = c.ctx.runtime().memory();
+                let mut mem = c.ctx.runtime().memory();
+                // Every payload's source is recorded, whoever steps the
+                // machine (N: kept across launches).
+                if let Some(start) = crate::map_copy_direct::payload_start(&*mem) {
+                    drop(mem);
+                    if let Some(files) = crate::map_copy_direct::installed() {
+                        crate::map_copy_direct::note_start(start, files.as_ref());
+                    }
+                    mem = c.ctx.runtime().memory();
+                }
                 let ret = mem.u32(c.cpu.esp)?;
                 if ret != LOADING_LOOP_RETURN && ret != MAIN_LOOP_RETURN {
                     return Ok(Flow::Continue);
@@ -244,10 +279,11 @@ impl hooks::Feature for MapCopy {
                     return Ok(Flow::Continue);
                 };
                 drop(mem);
+                let files = if direct { crate::map_copy_direct::installed() } else { None };
                 // The steps it calls return to the body, not to the loop,
                 // so they run the machine itself.
                 c.answer_async(move |cx| -> EntryFuture {
-                    Box::pin(steps_within(cx, plan.steps, YIELDS, plan.limit))
+                    Box::pin(steps_within(cx, plan.steps, YIELDS, plan.limit, files.clone()))
                 })
             },
         );
@@ -479,7 +515,7 @@ mod tests {
         let mut g = m.guest();
         g.put_u32(STATE, 1);
         let f = |cx| -> EntryFuture {
-            Box::pin(steps_within(cx, STEPS, YIELDS, Some(std::time::Duration::ZERO)))
+            Box::pin(steps_within(cx, STEPS, YIELDS, Some(std::time::Duration::ZERO), None))
         };
         let run = testing::run(&f, g, Regs::default(), |c, mem| m.callee(c, mem));
         assert_eq!(run.result, Ok(Ret::new(1, 0)));
