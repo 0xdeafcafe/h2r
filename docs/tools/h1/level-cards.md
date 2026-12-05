@@ -45,8 +45,9 @@ h2 h1 cards copies it to workspace::card::destinations(<data>, stem, kind)
    and `h2 h1 cards` stops on them.
 4. The PNG goes to each destination; a destination with a package manifest
    beside it gets `[package] image = "preview.png"`.
-5. `h2 import halo1` runs step 1 to 4 for the levels it listed, unless
-   `--no-cards`.
+
+`h2 import halo1` runs steps 1 to 4 for the levels it listed, unless
+`--no-cards`.
 
 ## The card file
 
@@ -106,12 +107,15 @@ draws a 4x substitute kept from the 880x828 source in its place
 - No GPU adapter: `card.render` answers `NO_GPU` and `h2 h1 cards` fails naming it.
 - A level the store lacks is skipped and said, or an error when `--only` names it.
 - `card.render` replaces Studio's open source; over unsaved edits it is refused unless `discard` (`h2 h1 cards` passes it only to the editor it started).
-- `h2 package prepare` (the boot's conversion) renders no cards: it runs inside the game's boot. Run `h2 h1 cards` after it.
 
-## Not verified
+## What's left
 
-- Every card on the real store: run `h2 h1 cards` and review the contact sheet.
-- Whether the Art preset shows placed objects the cards should leave out.
+| Item | State | Where |
+|---|---|---|
+| Every card on the real store | not rendered; run `h2 h1 cards` and review the contact sheet | `h1_cards.rs` |
+| Cameras | await review on a contact sheet | `card::default_camera` |
+| Art preset shows placed objects the cards should leave out | not checked | `card.render` |
+| `h2 package prepare` renders no cards | by design (runs in the boot); run `h2 h1 cards` after it | `h1_import_package.rs` |
 
 ## Related
 

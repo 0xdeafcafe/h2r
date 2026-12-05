@@ -1,6 +1,6 @@
 # Halo 1 levels in the tag store
 
-Status: Built (slice 5 of [asset-store.md](asset-store.md)); the Xbox disc import is written and not run on real data, the Custom Edition import is run.
+Status: Built ([asset-store.md](asset-store.md) is the store). The Xbox disc import is written and not run on real data; the Custom Edition import is run.
 Code: `crates/tools/h1convert/src/level.rs`, `crates/tools/h1convert/src/fresh.rs` (`Prepared::level_set`), `crates/tools/h1campaign/src/lib.rs` (`convert_set`), `crates/apps/cmd-h1/src/h1_store_import.rs`.
 Switch: none.
 
@@ -26,32 +26,35 @@ The simulation table and the sound gestalt are not in the set: they are made
 at build ("Per asset, per level, per build"). A datum that is no tag of the
 set is an error naming the tag and the field.
 
-The import's steps per source, each recording its named errors in the store:
+The import runs three steps per source (the table in
+[asset-store.md](asset-store.md), "Import CLI"). The level step runs only
+when no tag its Halo 1 scenario reaches errored.
 
-| Step | Entry | Put |
-|---|---|---|
-| assets | `h1convert::store::to_store`, each tag of a handled group | the keys of "Assets into the store" |
-| objects | `h1objects::to_store::to_store`, each object tag | the keys of slice 4 |
-| level | the closure test, the conversion, `to_loose`, `Store::put_built`, `Store::add_level` | the scenario, BSPs, lightmaps and level-only tags, then the entry |
+## The closure test
 
-In a Custom Edition map a tag whose key the disc holds is not converted
-(the report counts it). The level step runs only when no tag its Halo 1
-scenario reaches errored: the closure is the scenario's references through
-the Halo 1 map, each tag as the key its converter gives it. Such a level is
+The closure is the scenario's references through the Halo 1 map, each tag as
+the key its converter gives it. A level whose closure holds an errored key is
 listed in `errors.txt` with the keys, the report names each error, and the
-conversion does not run. Past that test a conversion that fails records its
-error on the scenario's key (`Store::record_error`, `Store::refuse_level`).
-A `bitm` or `unic` the level's tags name that the store does not hold (the
-lightmap's pages, the level's own text), the `char` its actors become, an
-`effe` or `jpt!` only its scripts name, and the `hmt ` pickup text and the
-`itmc` and `vehc` collections its spawns name (Halo 1 has no tag they
-convert from), are put with the level (`level_made`). An error recorded for
-a `char`, `hmt `, `itmc` or `vehc`, by any level, does not refuse a level before its
-conversion runs (`only_level_made`); any other key
-the level names that nothing put is a named error, and `Store::add_level`
-refuses a closure that names a key the store lacks (a Halo 2 template when
-Halo 2 is not extracted). No Halo 2 tag stands in for any of them.
+conversion does not run. Past that test a failed conversion records its error
+on the scenario's key (`Store::record_error`, `Store::refuse_level`).
 
-A Custom Edition map is converted by the multiplayer path with the Halo 1
-sandbox. Its `mod2` models and its bitmaps convert like the disc's `mode` and
-`bitm`; a Custom Edition campaign map is a named error.
+| Case | Result |
+|---|---|
+| a tag whose key the disc holds, met in a CE map | not converted; the report counts it |
+| a `bitm` or `unic` the store lacks (lightmap pages, the level's text) | put with the level (`level_made`) |
+| the `char` its actors become; an `effe` or `jpt!` only its scripts name | put with the level |
+| the `hmt ` pickup text, the `itmc` and `vehc` collections its spawns name (Halo 1 has no tag they convert from) | put with the level |
+| an error recorded for a `char`, `hmt `, `itmc` or `vehc` by any level | does not refuse a level before its conversion runs (`only_level_made`) |
+| any other key the level names that nothing put | a named error; `Store::add_level` refuses a closure naming a key the store lacks (a Halo 2 template when Halo 2 is not extracted) |
+
+No Halo 2 tag stands in for any of them. A Custom Edition map takes the
+multiplayer path with the Halo 1 sandbox; its `mod2` models and bitmaps
+convert like the disc's `mode` and `bitm`, and a Custom Edition campaign map
+is a named error.
+
+## What's left
+
+| Item | State | Where |
+|---|---|---|
+| Xbox disc import on real data | written, not run | `h1_import_tests.rs` (`#[ignore]`) |
+| Custom Edition campaign maps | named error | `h1_store_import.rs` |
