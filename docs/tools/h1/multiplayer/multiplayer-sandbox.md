@@ -126,7 +126,6 @@ evidence](text.md#multiplayer-pickup-text).
 
 | Item | State | Where |
 |---|---|---|
-| Ghost boarding | Ghost seat has no entry marker: entry is the vehicle origin with Halo 2's 60 degree / 1.25 m limits; Halo 1 boards from the side | vehicle seats in `h1objects` |
 | Detached weapons | Weapons lie in the world while their unit is seated | sim unit weapons |
 | Scorpion/Ghost draw | Partly view-angle dependent; fix in progress | native render |
 | Island solve | "LIFO block does not fit" | sim-havok |

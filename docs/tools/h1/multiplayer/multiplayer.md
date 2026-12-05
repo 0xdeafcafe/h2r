@@ -223,4 +223,4 @@ Moved to [Halo 1 multiplayer: sandbox and converted structure](multiplayer-sandb
 | Root blocks `+0x4c`, `+0x1d0` | Written empty; no engine reader found | `structure.rs` |
 | Precision variants | BR on assault-rifle spawns in BR-start variants, SMG in Slayer: needs a game run | `boot::precision` |
 | Game-run proof | Converted `sbsp`/`ltmp` loads, spawns land, map listed and starts from the lobby | game run |
-| Live Blood Gulch gaps | Scorpion/Ghost view-angle draw, Ghost boarding, island solve, detached weapons | [multiplayer-vehicles.md](multiplayer-vehicles.md) |
+| Live Blood Gulch gaps | Scorpion/Ghost view-angle draw, island solve, detached weapons | [multiplayer-vehicles.md](multiplayer-vehicles.md) |
