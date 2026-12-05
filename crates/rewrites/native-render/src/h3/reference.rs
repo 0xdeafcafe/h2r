@@ -48,6 +48,81 @@ pub struct Pixel {
     pub light: Sample,
     pub albedo_color: [f32; 3],
     pub exposure: f32,
+    pub self_illum: Option<PixelSelfIllum>,
+    /// The standard family's albedo option and its second map's texel.
+    pub albedo: PixelAlbedo,
+}
+
+/// The standard family's albedo option at a pixel.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum PixelAlbedo {
+    #[default]
+    Default,
+    ConstantColor,
+    /// `detail_map2`'s texel as stored, and its curve.
+    TwoDetail { detail2: [f32; 3], curve: Curve },
+    /// `color_mask_map`'s texel as stored, its curve, `albedo_color2`,
+    /// `albedo_color3` and `neutral_gray`.
+    ColorMask { mask: [f32; 3], curve: Curve, colors: [[f32; 3]; 3] },
+}
+
+/// The alpha test's reference: an alpha test map texel below it is not
+/// drawn. Xenos tests in the render state, not the shader, and the state
+/// is not read (**S**: 0.5).
+pub const ALPHA_REFERENCE: f32 = 0.5;
+
+/// The albedo of `base_detail` (the layers' base times detail, linear) by
+/// option, from each option's albedo entry point:
+/// - default: `* 4.59479 * albedo_color`;
+/// - constant_color: `albedo_color` alone (`max oC0.xyz, c98, c98`);
+/// - two_detail: `* detail_map2 * 21.112095` (4.59479 squared, `c255.x`),
+///   no `albedo_color`;
+/// - color_mask: `* 4.59479 * product over k of (mask_k * color_k /
+///   neutral_gray + 1 - mask_k)`, `color_k` `albedo_color`,
+///   `albedo_color2`, `albedo_color3`.
+pub fn albedo(option: &PixelAlbedo, base_detail: [f32; 3], albedo_color: [f32; 3]) -> [f32; 3] {
+    match option {
+        PixelAlbedo::Default => std::array::from_fn(|c| base_detail[c] * DETAIL_MULTIPLIER * albedo_color[c]),
+        PixelAlbedo::ConstantColor => albedo_color,
+        PixelAlbedo::TwoDetail { detail2, curve } => {
+            let d = degamma(*detail2, *curve);
+            std::array::from_fn(|c| base_detail[c] * d[c] * DETAIL_MULTIPLIER * DETAIL_MULTIPLIER)
+        }
+        PixelAlbedo::ColorMask { mask, curve, colors } => {
+            let m = degamma(*mask, *curve);
+            let [c2, c3, gray] = *colors;
+            let tint = |c: usize| {
+                [albedo_color, c2, c3].iter().enumerate().map(|(k, col)| m[k] * col[c] / gray[c] + 1.0 - m[k]).product::<f32>()
+            };
+            std::array::from_fn(|c| base_detail[c] * DETAIL_MULTIPLIER * tint(c))
+        }
+    }
+}
+
+/// A standard material's self-illumination inputs at a pixel.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PixelSelfIllum {
+    /// The map's and the detail map's texels, as stored, and their curves;
+    /// `simple` reads no detail (`None`).
+    pub map: [f32; 3],
+    pub detail: Option<[f32; 3]>,
+    pub curves: [Curve; 2],
+    pub color: [f32; 3],
+    pub intensity: f32,
+}
+
+/// `g_alt_exposure.x`, the self-illumination's own exposure, before
+/// `g_exposure`: the camera sets it, and it is not read (**S**: 1).
+pub const ALT_EXPOSURE: f32 = 1.0;
+
+/// The self-illumination's colour, linear, before the exposure:
+/// static_per_pixel's `map * (detail * 4.59479) * self_illum_color *
+/// self_illum_intensity * g_alt_exposure.x` (`illum_detail`; `simple`
+/// has no detail).
+pub fn self_illumination(s: &PixelSelfIllum) -> [f32; 3] {
+    let map = degamma(s.map, s.curves[0]);
+    let detail = s.detail.map_or([1.0; 3], |d| degamma(d, s.curves[1]).map(|x| x * DETAIL_MULTIPLIER));
+    std::array::from_fn(|c| map[c] * detail[c] * s.color[c] * s.intensity * ALT_EXPOSURE)
 }
 
 fn normalize(v: [f32; 3]) -> [f32; 3] {
@@ -82,7 +157,8 @@ pub fn weights(layers: &[PixelLayer], blend: Option<[f32; 3]>) -> [f32; 3] {
 /// normals, normalized. static_per_pixel lights it with the SH's diffuse
 /// light at that normal over pi, times the layers' diffuse coefficients
 /// mixed by the same weights (`mad r2.w, w1, diffuse_coefficient_m_1,
-/// w0`), times the exposure, then the gamma-2 encode (`ldr_gamma2`).
+/// w0`), adds the self-illumination ([`self_illumination`]), times the
+/// exposure, then the gamma-2 encode (`ldr_gamma2`).
 pub fn shade(p: &Pixel) -> [f32; 3] {
     let w = weights(&p.layers, p.blend);
     let mut albedo = [0.0f32; 3];
@@ -107,9 +183,10 @@ pub fn shade(p: &Pixel) -> [f32; 3] {
     let n = normalize(n);
     let normal = normalize(std::array::from_fn(|k| t[0] * tg[k] + t[1] * b[k] + t[2] * n[k]));
     let e = p.light.irradiance(normal, &[]);
+    let emit = p.self_illum.as_ref().map_or([0.0; 3], self_illumination);
+    let albedo = self::albedo(&p.albedo, albedo, p.albedo_color);
     std::array::from_fn(|c| {
-        let albedo = albedo[c] * DETAIL_MULTIPLIER * p.albedo_color[c];
-        let diffuse = albedo * e[c] / std::f32::consts::PI * coefficient;
-        (diffuse * p.exposure).max(0.0).sqrt()
+        let diffuse = albedo[c] * e[c] / std::f32::consts::PI * coefficient;
+        ((diffuse + emit[c]) * p.exposure).max(0.0).sqrt()
     })
 }

@@ -107,9 +107,13 @@ fn sh_texture(device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u3
     t.create_view(&Default::default())
 }
 
-/// The per-batch uniform block (`standard.wgsl`'s `Batch`): 16 vectors.
+/// The per-batch uniform block (`standard.wgsl`'s `Batch`): 18 vectors.
 /// `curves[l]` are layer `l`'s base and detail maps' ([`Curve`] as 0, 1,
-/// 2); `bumps[l]` whether its bump map is bound.
+/// 2); `bumps[l]` whether its bump map is bound. A standard material's
+/// self-illumination maps take layer 1's base and detail slots (the
+/// family draws one layer): their transforms at 3 and 4, their curves in
+/// `curves[1]`. Its second albedo map and alpha test map take layer 2's
+/// base and detail slots: transforms at 6 and 7, curves in `curves[2]`.
 pub fn batch_uniform(shader: &Halo3Shader, lit: bool, exposure: f32, curves: [[Curve; 2]; LAYERS], bumps: [bool; LAYERS]) -> [f32; BATCH_FLOATS] {
     let mut u = [0.0f32; BATCH_FLOATS];
     u[0..4].copy_from_slice(&shader.albedo_color);
@@ -129,11 +133,33 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, exposure: f32, curves: [[C
         u[56 + l] = f32::from(curves[l][0] as u8);
         u[60 + l] = f32::from(curves[l][1] as u8);
     }
+    if let Some(s) = shader.self_illum.as_ref().filter(|_| shader.family == Family::Standard) {
+        u[24..28].copy_from_slice(&s.transforms[0]);
+        u[28..32].copy_from_slice(&s.transforms[1]);
+        u[57] = f32::from(curves[1][0] as u8);
+        u[61] = f32::from(curves[1][1] as u8);
+        u[64..68].copy_from_slice(&s.color);
+        u[68] = s.intensity;
+        u[69] = if s.detail { crate::h3::reference::DETAIL_MULTIPLIER } else { 1.0 };
+        u[70] = 1.0;
+        u[71] = crate::h3::reference::ALT_EXPOSURE;
+    }
+    if shader.family == Family::Standard {
+        u[36..40].copy_from_slice(&shader.second_transform);
+        u[40..44].copy_from_slice(&shader.alpha_test_transform);
+        u[58] = f32::from(curves[2][0] as u8);
+        u[62] = f32::from(curves[2][1] as u8);
+        for (k, c) in shader.mask_colors.iter().enumerate() {
+            u[72 + 4 * k..76 + 4 * k].copy_from_slice(c);
+        }
+        u[84] = f32::from(shader.albedo as u8);
+        u[85] = f32::from(u8::from(shader.alpha_test.is_some()));
+    }
     u
 }
 
 /// The floats of the per-batch uniform block.
-pub const BATCH_FLOATS: usize = 64;
+pub const BATCH_FLOATS: usize = 88;
 
 /// The two bind group layouts: group 0 the view block, group 1 the batch.
 pub struct Layouts {
@@ -376,11 +402,27 @@ impl H3World {
             let mut views: Vec<wgpu::TextureView> = Vec::with_capacity(3 * LAYERS + 1);
             let mut curves = [[Curve::Gamma2; 2]; LAYERS];
             let mut bumps = [false; LAYERS];
+            // A standard material's self-illumination reads layer 1's base
+            // and detail slots (`batch_uniform`): white where it names no
+            // map, and no detail for `simple`.
+            let illum = s.self_illum.as_ref().filter(|_| s.family == Family::Standard);
             for l in 0..LAYERS {
                 let layer = s.layers.get(l);
                 let key = |m: Map| layer.and_then(|x| x.maps[m as usize]);
-                let base = view(key(Map::Base), &white).unwrap_or_else(|d| d);
-                let detail = view(key(Map::Detail), &grey).unwrap_or_else(|d| d);
+                let (base, detail) = match illum.filter(|_| l == 1) {
+                    Some(i) => (
+                        view(i.maps[0], &white).unwrap_or_else(|d| d),
+                        if i.detail { view(i.maps[1], &grey).unwrap_or_else(|d| d) } else { (white.clone(), Curve::Linear) },
+                    ),
+                    // The second albedo map (grey where missing, as a
+                    // detail map reads) and the alpha test map (white:
+                    // drawn where missing).
+                    None if l == 2 && s.family == Family::Standard => (
+                        view(s.second, &grey).unwrap_or_else(|d| d),
+                        view(s.alpha_test.flatten(), &white).unwrap_or_else(|d| d),
+                    ),
+                    None => (view(key(Map::Base), &white).unwrap_or_else(|d| d), view(key(Map::Detail), &grey).unwrap_or_else(|d| d)),
+                };
                 let bump = view(key(Map::Bump), &flat);
                 bumps[l] = bump.is_ok();
                 let bump = bump.unwrap_or_else(|d| d);
