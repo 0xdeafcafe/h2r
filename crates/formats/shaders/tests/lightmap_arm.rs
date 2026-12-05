@@ -4,7 +4,11 @@
 //! with a bump map, half of it under an occluder: the draw is the layers'
 //! sum, Dynamic with the cascades' `S` equal to the baked `V` draws what
 //! Retail draws, the arm's block at 0 draws the retail page, and a program
-//! without the option is retail's, byte for byte.
+//! without the option is retail's, byte for byte. On a retail-shaped bump
+//! pass (the bump dotted with the lighting vector in `v1`, scaling the
+//! lightmap), `psh::bump_dot` finds the dot, the arm draws `light(n)` at
+//! the bump normal as `content::lightmap_bundle::irradiance` predicts, and
+//! the block at 0 draws retail's dot times the page.
 
 mod common;
 
@@ -13,8 +17,8 @@ use content::lightmap_bundle::{
 };
 use shaders::psh::bits::*;
 use shaders::psh::{
-    self, LIGHTMAP_ARM_BINDINGS, LightmapArm, LightmapArmBlock, PixelOptions, PixelShaderDef,
-    PixelUniforms, SUN_BINDINGS, TextureDim,
+    self, ArmDot, LIGHTMAP_ARM_BINDINGS, LightmapArm, LightmapArmBlock, PixelOptions, PixelShaderDef,
+    PixelUniforms, Reg, SUN_BINDINGS, TextureDim,
 };
 
 /// Stage 0 the bump map, stage 1 the lightmap, the lightmap's texel out.
@@ -35,11 +39,11 @@ fn options(arm: Option<LightmapArm>) -> PixelOptions {
     }
 }
 
-const ARM: LightmapArm = LightmapArm { stage: 1, bump: Some(0) };
+const ARM: LightmapArm = LightmapArm { stage: 1, bump: Some(0), dot: None };
 
 #[test]
 fn the_arm_declares_the_layers_and_validates_with_and_without_a_bump() {
-    for arm in [ARM, LightmapArm { stage: 1, bump: None }] {
+    for arm in [ARM, LightmapArm { stage: 1, bump: None, dot: None }] {
         for explicit_lod in [false, true] {
             let o = PixelOptions { explicit_lod, ..options(Some(arm)) };
             let ps = psh::translate(&def(), &o);
@@ -64,9 +68,9 @@ fn the_arm_takes_the_sun_stages_place_and_names_a_bad_bump() {
     assert!(both.body.contains("xps_lightmap_irradiance("));
     common::check(&both.module());
     // A bump stage after the lightmap's has no texel yet.
-    let late = psh::translate(&def(), &options(Some(LightmapArm { stage: 0, bump: Some(1) })));
+    let late = psh::translate(&def(), &options(Some(LightmapArm { stage: 0, bump: Some(1), dot: None })));
     assert!(late.warnings.iter().any(|w| w.contains("bump stage 1")), "{:?}", late.warnings);
-    let out_of_range = psh::translate(&def(), &options(Some(LightmapArm { stage: 7, bump: None })));
+    let out_of_range = psh::translate(&def(), &options(Some(LightmapArm { stage: 7, bump: None, dot: None })));
     assert!(out_of_range.warnings.iter().any(|w| w.contains("not a texture stage")));
 }
 
@@ -100,7 +104,8 @@ fn harness(@builtin(global_invocation_id) id: vec3u) {
     let z = vec4f(0.0);
     let b = 2u * id.x;
     xps_frag = hin[b + 1u];
-    let r = xps_program(XpsInputs(z, z, z, z, hin[b], hin[b], z, z, 0.0, true));
+    let d1 = vec4f(0.62, 0.41, 0.93, 1.0);
+    let r = xps_program(XpsInputs(z, d1, z, z, hin[b], hin[b], z, z, 0.0, true));
     hout[id.x] = r.color;
 }
 "#;
@@ -235,9 +240,22 @@ fn texture(gpu: &common::Gpu, format: wgpu::TextureFormat, layers: u32, bytes: &
 /// Draws the wall's four texels with the arm's block `arm` and the sun's
 /// block live or not; the rgba of each.
 fn draw(gpu: &common::Gpu, w: &Wall, arm: LightmapArmBlock, live: bool) -> Vec<[f32; 4]> {
+    draw_pass(gpu, w, &def(), ARM, arm, live)
+}
+
+/// [`draw`] of pass `def` with the arm `lightmap`; the fragments' `v1`
+/// is [`D1`].
+fn draw_pass(
+    gpu: &common::Gpu,
+    w: &Wall,
+    def: &PixelShaderDef,
+    lightmap: LightmapArm,
+    arm: LightmapArmBlock,
+    live: bool,
+) -> Vec<[f32; 4]> {
     use wgpu::util::DeviceExt;
     let d = &gpu.device;
-    let ps = psh::translate(&def(), &PixelOptions { explicit_lod: true, ..options(Some(ARM)) });
+    let ps = psh::translate(def, &PixelOptions { explicit_lod: true, ..options(Some(lightmap)) });
     assert!(ps.warnings.is_empty(), "{:?}", ps.warnings);
     let source = format!("{}{HARNESS}", ps.module());
     common::check(&source);
@@ -398,6 +416,138 @@ fn gpu_the_draw_is_the_layers_sum_and_dynamic_with_s_equal_v_is_retail() {
         for c in 0..4 {
             let want = f32::from(w.page[x][c]) / 255.0;
             assert!(common::close(page[x][c], want, 1e-4), "texel {x} channel {c}: {} {want}", page[x][c]);
+        }
+    }
+}
+
+/// The fragments' `v1` in the harness: the lighting vector, stored
+/// unsigned (`0.5 * L + 0.5`) as the interpolant carries it.
+const D1: [f32; 3] = [0.62, 0.41, 0.93];
+
+/// A retail-shaped bump pass: stage 0 the bump map, stage 1 the lightmap;
+/// combiner 0 dots the bump with the lighting vector in `v1` into `r0`,
+/// combiner 1 scales the lightmap by it, and the final combiner's `D` is
+/// `r0`.
+fn dot_def() -> PixelShaderDef {
+    let mut d = PixelShaderDef {
+        texture_modes: texture_modes([TEX_PROJECT2D, TEX_PROJECT2D, TEX_NONE, TEX_NONE]),
+        final_inputs_abcd: inputs(0, 0, 0, REG_R0),
+        final_inputs_efg: final_efg(0, 0, REG_T1 | CHAN_ALPHA, 0),
+        combiner_count: 2,
+        ..Default::default()
+    };
+    d.rgb_inputs[0] = inputs(REG_T0 | MAP_EXPAND_NORMAL, REG_V1 | MAP_EXPAND_NORMAL, 0, 0);
+    d.rgb_outputs[0] = outputs(REG_R0, 0, 0, OUT_AB_DOT_PRODUCT);
+    d.rgb_inputs[1] = inputs(REG_R0, REG_T1, 0, 0);
+    d.rgb_outputs[1] = outputs(REG_R0, 0, 0, 0);
+    d
+}
+
+const DOT_ARM: LightmapArm = LightmapArm { stage: 1, bump: Some(0), dot: Some(ArmDot { combiner: 0, cd: false }) };
+
+#[test]
+fn the_bump_dot_is_found_where_it_only_scales_the_lightmap() {
+    let found = psh::bump_dot(&dot_def(), 1, &[Reg::V1], 0).unwrap();
+    assert_eq!((found.bump, found.dot), (0, ArmDot { combiner: 0, cd: false }));
+    assert_eq!(LightmapArm { bump: Some(found.bump), dot: Some(found.dot), ..ARM }, DOT_ARM);
+    let refused = |d: &PixelShaderDef, vector: &[Reg], signed: u8, why: &str| {
+        let e = psh::bump_dot(d, 1, vector, signed).unwrap_err();
+        assert!(e.contains(why), "{e}: want {why}");
+    };
+    // `v0` is the view vector here, not the lighting vector.
+    refused(&dot_def(), &[Reg::V0], 0, "no dot");
+    // A signed bump map is read without the expand.
+    refused(&dot_def(), &[Reg::V1], 1, "is read with ExpandNormal");
+    // The bump map after the lightmap is no bump of it.
+    assert!(psh::bump_dot(&dot_def(), 0, &[Reg::V1], 0).is_err());
+    // The dot summed in its own stage.
+    let mut d = dot_def();
+    d.rgb_outputs[0] = outputs(REG_R0, 0, REG_R1, OUT_AB_DOT_PRODUCT);
+    refused(&d, &[Reg::V1], 0, "summed");
+    // The dot added to the lightmap instead of scaling it.
+    let mut d = dot_def();
+    d.rgb_inputs[1] = inputs(REG_R0, ONE, REG_T1, ONE);
+    d.rgb_outputs[1] = outputs(0, 0, REG_R0, 0);
+    refused(&d, &[Reg::V1], 0, "added");
+    // The dot read expanded again.
+    let mut d = dot_def();
+    d.rgb_inputs[1] = inputs(REG_R0 | MAP_EXPAND_NORMAL, REG_T1, 0, 0);
+    refused(&d, &[Reg::V1], 0, "read with");
+    // The dot as the final combiner's blend factor.
+    let mut d = dot_def();
+    d.combiner_count = 1;
+    d.final_inputs_abcd = inputs(REG_R0, REG_T1, REG_T1, 0);
+    refused(&d, &[Reg::V1], 0, "blend");
+    // The dot added to the colour, the lightmap unscaled.
+    let mut d = dot_def();
+    d.combiner_count = 1;
+    refused(&d, &[Reg::V1], 0, "added in the final combiner");
+}
+
+#[test]
+fn the_arms_dot_is_one_under_the_bundle_and_default_options_are_retail() {
+    let ps = psh::translate(&dot_def(), &options(Some(DOT_ARM)));
+    assert!(ps.warnings.is_empty(), "{:?}", ps.warnings);
+    common::check(&ps.module());
+    assert!(ps.body.contains("select(clamp(rgb_ab, vec3f(-1.0), vec3f(1.0)), vec3f(1.0), xps_lm.k.w > 0.5)"), "{}", ps.body);
+    assert!(ps.body.contains("xps_lm_normal(t0.xyz * 2.0 - 1.0)"));
+    // No arm: retail's program, byte for byte.
+    let dims = options(None).texture_dims;
+    let retail = psh::translate(&dot_def(), &PixelOptions { texture_dims: dims, ..Default::default() });
+    assert_eq!(retail.body, psh::translate(&dot_def(), &options(None)).body);
+    assert!(!retail.body.contains("xps_lm"));
+    // An arm without a dot leaves every combiner as retail's.
+    let flat = psh::translate(&dot_def(), &options(Some(LightmapArm { dot: None, ..DOT_ARM })));
+    assert!(!flat.body.contains("vec3f(1.0), xps_lm.k.w"));
+    let json = serde_json::to_string(&options(Some(ARM))).unwrap();
+    assert!(!json.contains("\"dot\""), "{json}");
+    assert!(serde_json::to_string(&options(Some(DOT_ARM))).unwrap().contains("\"dot\""));
+    let bad = LightmapArm { dot: Some(ArmDot { combiner: 5, cd: false }), ..DOT_ARM };
+    let bad = psh::translate(&dot_def(), &options(Some(bad)));
+    assert!(bad.warnings.iter().any(|w| w.contains("dot combiner 5")), "{:?}", bad.warnings);
+}
+
+#[test]
+fn gpu_a_bump_tilted_normal_lights_as_the_irradiance_predicts() {
+    let Some(gpu) = common::gpu() else {
+        eprintln!("no GPU adapter; skipping");
+        return;
+    };
+    let w = wall();
+    let block = LightmapArmBlock::bundle(w.k, HALO2_VECTOR_SCALE, false);
+    let bundle = draw_pass(&gpu, &w, &dot_def(), DOT_ARM, block, false);
+    let mut tilted = 0;
+    for x in 0..TEXELS {
+        // The dot is 1 and the lightmap stage is light(n) at the bump
+        // normal: `Sample::irradiance` there ([`Wall::sum`] checks it).
+        let want = w.sum(x);
+        let sample = Sample::Halo2 {
+            ambient: rgb9e5_unpack(w.ambient[x]),
+            vectors: [0, 1, 2].map(|c| {
+                let v = w.vectors[c][x].map(snorm8_unpack);
+                [v[0], v[1], v[2]]
+            }),
+            suns: vec![w.sun[x].map(snorm8_unpack)],
+        };
+        let flat = sample.irradiance([0.0, 0.0, 1.0], &[w.k]);
+        for c in 0..3 {
+            assert!(common::close(bundle[x][c], want[c], 1e-4), "texel {x} channel {c}: gpu {} irradiance {}", bundle[x][c], want[c]);
+            if (bundle[x][c] - flat[c]).abs() > 1e-3 {
+                tilted += 1;
+            }
+        }
+    }
+    assert!(tilted > 0, "the bump normal changes the light");
+    // The arm's block at 0: retail's dot times the page.
+    let retail = draw_pass(&gpu, &w, &dot_def(), DOT_ARM, LightmapArmBlock::retail(), false);
+    let expand = |v: f32| 2.0 * v.max(0.0) - 1.0;
+    for x in 0..TEXELS {
+        let t0 = [0, 1, 2].map(|c| f32::from(w.bump[x][c]) / 255.0);
+        let dot = (0..3).map(|c| expand(t0[c]) * expand(D1[c])).sum::<f32>().clamp(-1.0, 1.0);
+        for c in 0..3 {
+            let page = f32::from(w.page[x][c]) / 255.0;
+            let want = (dot.max(0.0) * page).clamp(0.0, 1.0);
+            assert!(common::close(retail[x][c], want, 1e-4), "texel {x} channel {c}: gpu {} retail {want}", retail[x][c]);
         }
     }
 }

@@ -1557,13 +1557,18 @@ fn load_ready(
     let bundle = {
         let header = map.header();
         match crate::relight::load_bundle(&header.name, key.index, checksum, header.checksum) {
-            Ok(bundle) => bundle,
+            Ok(bundle) => bundle.map(Arc::new),
             Err(why) => {
                 logging::info!(target: "native_world", "{} BSP {}: no lightmap bundle, the Lightmaps row draws retail's ({why})", key.map, key.index);
                 None
             }
         }
     };
+    // The objects' lighting samples the last BSP's bundle no more; this
+    // BSP's is installed once it draws.
+    if key.current() {
+        engine::sim_lightmap::bundle::install(None);
+    }
     let sun_bake = if bundle.is_some() {
         None
     } else {
@@ -1701,7 +1706,14 @@ fn load_ready(
                     .map_err(str::to_owned)
             };
             match installed {
-                Ok(()) => logging::info!(target: "native_world", "{} BSP {}: lightmap bundle {} ready for the Lightmaps row", key.map, key.index, bundle.manifest.state_hash),
+                Ok(()) => {
+                    logging::info!(target: "native_world", "{} BSP {}: lightmap bundle {} ready for the Lightmaps row", key.map, key.index, bundle.manifest.state_hash);
+                    // The object lighting query samples it too
+                    // (native-objects.md, "Object lighting").
+                    if key.current() {
+                        engine::sim_lightmap::bundle::install(Some(Arc::new(crate::relight::ObjectLight::new(Arc::clone(bundle)))));
+                    }
+                }
                 Err(why) => logging::info!(target: "native_world", "{} BSP {}: using retail lightmaps, the bundle is refused ({why})", key.map, key.index),
             }
         }

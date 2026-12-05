@@ -268,6 +268,13 @@ pub struct LightmapArm {
     /// normal `z`, `light(z)`, which is what a retail lightmap colour is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bump: Option<u8>,
+    /// The combiner output that dots [`Self::bump`] with the vertex
+    /// lighting vector ([`super::arm::bump_dot`]): 1 where the bundle
+    /// draws, since `light(n)` already holds the bump's light; retail's
+    /// dot where the stage's own page is the colour. `None` leaves every
+    /// combiner as retail's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dot: Option<super::arm::ArmDot>,
 }
 
 /// The group 1 bindings a program with [`PixelOptions::lightmap_arm`] adds,
@@ -1657,6 +1664,11 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
     }
     s.push_str("    var r1 = vec4f(0.0);\n");
 
+    if let Some(d) = arm.and_then(|a| a.dot)
+        && usize::from(d.combiner) >= c.stages.len()
+    {
+        g.warnings.push(format!("lightmap arm: dot combiner {} is not a combiner stage", d.combiner));
+    }
     for (n, st) in c.stages.iter().enumerate() {
         let _ = writeln!(s, "    // combiner stage {n}\n    {{");
         if c.mux_msb {
@@ -1696,12 +1708,18 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
             } else {
                 let _ = writeln!(s, "        let {p}_s: {t} = {p}_ab + {p}_cd;");
             }
+            // The arm's dot of the bump with the lighting vector: 1 where
+            // the bundle draws ([`LightmapArm::dot`]).
+            let arm_dot = arm.and_then(|a| a.dot).filter(|d| !alpha && usize::from(d.combiner) == n);
             for (which, reg) in [("ab", o.ab), ("cd", o.cd), ("s", o.sum)] {
                 let Some(dst) = g.dest(reg) else { continue };
-                let val = format!(
+                let mut val = format!(
                     "clamp({}, {t}(-1.0), {t}(1.0))",
                     out_map(&format!("{p}_{which}"), o.map)
                 );
+                if arm_dot.is_some_and(|d| which == if d.cd { "cd" } else { "ab" }) {
+                    val = format!("select({val}, vec3f(1.0), xps_lm.k.w > 0.5)");
+                }
                 if alpha {
                     let _ = writeln!(writes, "        {dst}.a = {val};");
                 } else {

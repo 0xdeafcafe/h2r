@@ -334,7 +334,14 @@ impl<S: Source> Run<'_, S> {
             // 0x000d1fc1: the lightmap UV stays (0, 0) when the section
             // has no fourth stream.
             let (lu, lv) = geometry::lightmap_uv(self, section, tri, u, v)?.unwrap_or((0.0, 0.0));
-            texture::lightmap(self, page, palette, lu, lv, &mut light)?
+            let result = texture::lightmap(self, page, palette, lu, lv, &mut light)?;
+            // The render's sample under the Lightmaps row's Rebaked: our
+            // bundle's light at the same texel, the page's result kept
+            // ([`super::bundle`]).
+            if let Some(c) = super::bundle::light(page, lu, lv) {
+                light = c.map(f32::to_bits);
+            }
+            result
         } else {
             // 0x000d1ff3.
             let stream = geometry::instance_stream(self, group, instance)?;
