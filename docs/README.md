@@ -113,6 +113,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [2026-12-03-transition-state-row.md](extensions/game/notes/2026-12-03-transition-state-row.md): the `transition_state` loop row
 - [2026-12-03-vr-hands-retail-facts.md](extensions/game/notes/2026-12-03-vr-hands-retail-facts.md): retail facts for the VR hands
 - [2026-12-04-vr-frame-budget.md](extensions/game/notes/2026-12-04-vr-frame-budget.md): VR frame budget at 72 Hz
+- [2026-12-05-vr-render-thread.md](extensions/game/notes/2026-12-05-vr-render-thread.md): VR render thread: where its time goes
 - [2026-12-01-p4-residue.md](recompiler/locate/notes/2026-12-01-p4-residue.md): P4 residue over the retail image
 - [2026-12-01-memory.md](rewrites/native-render/notes/2026-12-01-memory.md): object and light model memory
 - [2026-12-01-vt-poisoned-in-game.md](rewrites/native-render/notes/2026-12-01-vt-poisoned-in-game.md): videoToolbox sessions die after one frame in the game's process
@@ -120,6 +121,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [2026-12-01-browser-title-profile.md](rewrites/notes/2026-12-01-browser-title-profile.md): browser title screen: where the game thread goes
 - [parity-scoreboard.md](rewrites/notes/parity-scoreboard.md): parity scoreboard
 - [2026-12-01-menu-trips.md](runtime/notes/2026-12-01-menu-trips.md): the runner's trips on the main menu
+- [2026-12-05-load-cpu-waits.md](runtime/notes/2026-12-05-load-cpu-waits.md): 05a menu to gameplay, launch to menu and the gameplay frame wait, ranked
 - [2026-12-01-runner-trips.md](runtime/notes/2026-12-01-runner-trips.md): the runner's trips: the retail image's sites and the wasm boot
 - [debug-menu.md](extensions/debug-menu/debug-menu.md): our in-game debug menu: an overlay over the game image, in the 8x8 font, over the same registries as `h2 agent` (built and unit tested, not yet seen in the game)
 - [contract-thin-transfers-flat-ram.md](runtime/contract-thin-transfers-flat-ram.md): spec for the first recompiler-contract change: calls and host calls that stay off the runner, and one-instruction guest memory with a fixup table and card marking; why the opt-in flat RAM is slower; slices, gates and measurements (design only)
@@ -260,6 +262,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [pathfinding.md](formats/tags/pathfinding.md): AI pathfinding data in structure BSPs, and generating it from collision (`crates/formats/pathfind`)
 - [shader-instances.md](formats/tags/shader-instances.md): shader instance, template and pass tags (`shad`, `stem`, `spas`)
 - [sound.md](formats/tags/sound.md): sound tags (`snd!`, `ugh!`) and `h2 sound`
+- [xenos-ucode.md](formats/xenos-ucode/xenos-ucode.md): the Xbox 360 Xenos shader microcode disassembler (`crates/formats/xenos-ucode`): control flow, ALU, fetch, the XDK container
 - [xma.md](formats/xma/xma.md): the pure-Rust XMA2 decoder (`crates/formats/xma`) and where Halo 3 keeps its sounds
 - [structure-bsp.md](formats/tags/structure-bsp.md): render model and structure BSP geometry, lightmaps, and the viewer
 - [ui.md](formats/tags/ui.md): user-interface tags (`wgit`, `wgtz`, `wigl`, `skin`) Also [ui-validation.md](formats/tags/ui-validation.md), [ui-classes.md](formats/tags/ui-classes.md).
@@ -454,8 +457,10 @@ follow [meta/docs-style.md](meta/docs-style.md).
 
 - [import.md](tools/h3/import.md): design: one Halo 3 (Xbox 360) map, Guardian first, imported into the tag store under `halo3\`, drawn with natively ported Halo 3 materials, lit by its SH lighting through the lightmap bundle, with Halo 2 fog and an XMA2 decoder of our own; the slices
 - [map-format.md](tools/h3/map-format.md): `h3map`, the cache map reader: disc partition, header, sections, tag index and names, `zone` resources and `play` pages from a map or its shared maps (built)
-- [tags.md](tools/h3/tags.md): typed tag definitions for 16 groups (`bitm`, `sbsp`, `sLdT`, `scnr`, `mode`, `rm*`, `skya`, `coll`, `phmo`, `scen`) as text files, read into named values and written back to the same bytes (built; disc tier not yet run)
+- [tags.md](tools/h3/tags.md): typed tag definitions for 18 groups (`bitm`, `sbsp`, `sLdT`, `scnr`, `mode`, `rm*`, `pixl`, `vtsh`, `skya`, `coll`, `phmo`, `scen`) as text files, read into named values and written back to the same bytes (built; disc tier not yet run)
+- [materials.md](tools/h3/materials.md): Guardian's four material families (`rmsh`, `rmtr`, `rmd `, `rmhg`): option census, templates, entry points, what the commonest shader computes and what the WGSL ports need; `pixl`/`vtsh` compiled shaders and string ids (tooling built, ports not)
 - [bitmaps.md](tools/h3/bitmaps.md): `h3map` reads a `bitm` image's pixels (datum, resource, segment, page), untiles them (Xenos 2D tiling, mip tail, word swap), and `h3-assets` converts them to Halo 2 `bitm` under `halo3\` (partly built: interleaved, array and volume images refused by name)
+- [geometry.md](tools/h3/geometry.md): `h3convert`, a Halo 3 structure BSP into a Halo 2 `sbsp`: render geometry from the lighting tag's resource with instances baked into clusters, collision in Halo 2's layout, a fresh MOPP, instanced collision as definitions and placements (built; disc tier not yet run)
 
 ## Halo 1 (`halo1/`)
 

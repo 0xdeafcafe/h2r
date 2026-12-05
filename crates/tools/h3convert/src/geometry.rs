@@ -1,0 +1,550 @@
+//! A Halo 3 `render_geometry` resource and its meshes
+//! (docs/tools/h3/geometry.md, "Render geometry").
+//!
+//! The resource's root struct holds four 12-byte blocks: PC vertex and
+//! index buffers (empty on the Xbox 360), then the Xenon vertex and index
+//! buffers. Each Xenon element is a 12-byte wrapper whose first word points
+//! (a definition fixup) at the buffer's own struct; the buffer's struct
+//! points (a page fixup) at its bytes. Everything is big-endian.
+//!
+//! | Struct | Field |
+//! |---|---|
+//! | vertex buffer (`0x1c`) | `+0` count, `+4` declaration `u16`, `+6` stride `u16`, `+8` byte size, `+0x14` data |
+//! | index buffer (`0x18`) | `+0` primitive type, `+4` byte size, `+0x10` data (`u16` indices) |
+//!
+//! A mesh (`render_geometry_meshes` of the tag) names up to eight vertex
+//! buffers and one index buffer; its parts are index ranges, each drawn
+//! with one material.
+
+use h3map::resource::{ResourceData, Target};
+use h3map::tag::Struct;
+
+use crate::{Error, Result, invalid};
+
+/// Declaration of a world vertex: `f32` position ×3, `f32` texture
+/// coordinate ×2, then normal, tangent and binormal packed ([`dhen3n`]);
+/// 32 bytes.
+pub const DECL_WORLD: u16 = 1;
+/// Declaration of a compressed rigid vertex: `i16` position ×4 (the fourth
+/// unused) and `i16` texture coordinate ×2, both normalised and expanded
+/// over the mesh's [`Compression`] bounds, then the three packed vectors;
+/// 24 bytes.
+pub const DECL_RIGID: u16 = 2;
+/// Declaration of a lightmap texture coordinate stream: `u16` ×2,
+/// normalised to `[0, 1]`; 4 bytes.
+pub const DECL_LIGHTMAP: u16 = 4;
+
+/// The stride each declaration this module reads has.
+pub fn stride(declaration: u16) -> Option<u16> {
+    match declaration {
+        DECL_WORLD => Some(32),
+        DECL_RIGID => Some(24),
+        DECL_LIGHTMAP => Some(4),
+        _ => None,
+    }
+}
+
+/// Primitive type: a triangle list.
+pub const TRIANGLE_LIST: u8 = 3;
+/// Primitive type: a triangle strip (`0xffff` restarts it).
+pub const TRIANGLE_STRIP: u8 = 5;
+
+const ROOT_PC_VERTEX: u32 = 0x00;
+const ROOT_PC_INDEX: u32 = 0x0c;
+const ROOT_VERTEX: u32 = 0x18;
+const ROOT_INDEX: u32 = 0x24;
+const WRAPPER: u32 = 12;
+
+/// One vertex buffer: its declaration and its bytes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VertexBuffer {
+    /// Vertices.
+    pub count: u32,
+    /// What each vertex holds ([`DECL_WORLD`], [`DECL_RIGID`], [`DECL_LIGHTMAP`], or another).
+    pub declaration: u16,
+    /// Bytes per vertex.
+    pub stride: u16,
+    /// `count * stride` bytes.
+    pub data: Vec<u8>,
+}
+
+/// One index buffer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IndexBuffer {
+    /// Primitive type ([`TRIANGLE_LIST`], [`TRIANGLE_STRIP`]).
+    pub primitive: u32,
+    /// The indices.
+    pub indices: Vec<u16>,
+}
+
+/// A `render_geometry` resource's buffers.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Buffers {
+    /// Vertex buffers, as meshes index them.
+    pub vertex: Vec<VertexBuffer>,
+    /// Index buffers, as meshes index them.
+    pub index: Vec<IndexBuffer>,
+}
+
+fn be16(b: &[u8], o: usize) -> u16 {
+    u16::from_be_bytes([b[o], b[o + 1]])
+}
+fn be32(b: &[u8], o: usize) -> u32 {
+    u32::from_be_bytes(b[o..o + 4].try_into().expect("4 bytes"))
+}
+fn bef32(b: &[u8], o: usize) -> f32 {
+    f32::from_bits(be32(b, o))
+}
+
+/// The definition offset of each element of the wrapper block at `at`.
+fn wrapped(r: &ResourceData, at: u32) -> Result<Vec<u32>> {
+    let (n, t) = r.block(at)?;
+    let Some(t) = t else { return Ok(Vec::new()) };
+    let base = ResourceData::definition_offset(t)?;
+    (0..n)
+        .map(|i| {
+            let w = base + i * WRAPPER;
+            let t = r
+                .target(w)
+                .ok_or_else(|| invalid(format!("buffer wrapper at {w:#x} has no fixup")))?;
+            Ok(ResourceData::definition_offset(t)?)
+        })
+        .collect()
+}
+
+fn data(r: &ResourceData, at: u32, len: usize, what: &str) -> Result<Vec<u8>> {
+    if len == 0 {
+        return Ok(Vec::new());
+    }
+    let t: Target = r
+        .target(at)
+        .ok_or_else(|| invalid(format!("{what} at {at:#x} has bytes and no data fixup")))?;
+    Ok(r.bytes(t, len)?.to_vec())
+}
+
+/// Reads the buffers of a `render_geometry` resource.
+pub fn read_buffers(r: &ResourceData) -> Result<Buffers> {
+    for at in [ROOT_PC_VERTEX, ROOT_PC_INDEX] {
+        if r.word(r.root + at)? != 0 {
+            return Err(Error::Unsupported(format!(
+                "render geometry with PC buffers (root +{at:#x})"
+            )));
+        }
+    }
+    let mut out = Buffers::default();
+    for o in wrapped(r, r.root + ROOT_VERTEX)? {
+        let count = r.word(o)?;
+        let declaration = r.half(o + 4)?;
+        let stride = r.half(o + 6)?;
+        let size = r.word(o + 8)?;
+        if u64::from(count) * u64::from(stride) != u64::from(size) {
+            return Err(invalid(format!(
+                "vertex buffer at {o:#x}: {count} x {stride} is not its size {size}"
+            )));
+        }
+        out.vertex.push(VertexBuffer {
+            count,
+            declaration,
+            stride,
+            data: data(r, o + 0x14, size as usize, "vertex buffer")?,
+        });
+    }
+    for o in wrapped(r, r.root + ROOT_INDEX)? {
+        let primitive = r.word(o)?;
+        let size = r.word(o + 4)? as usize;
+        if size % 2 != 0 {
+            return Err(invalid(format!("index buffer at {o:#x}: odd size {size}")));
+        }
+        let bytes = data(r, o + 0x10, size, "index buffer")?;
+        out.index.push(IndexBuffer {
+            primitive,
+            indices: bytes
+                .chunks_exact(2)
+                .map(|c| u16::from_be_bytes([c[0], c[1]]))
+                .collect(),
+        });
+    }
+    Ok(out)
+}
+
+/// The bounds a compressed vertex expands over (`compression_info`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Compression {
+    /// `[min, max]` per axis.
+    pub position: [[f32; 2]; 3],
+    /// `[min, max]` of u and v.
+    pub texcoord: [[f32; 2]; 2],
+}
+
+impl Compression {
+    /// Reads a `compression_info` element.
+    pub fn from_tag(s: &Struct) -> Result<Self> {
+        let r = |n: &str| -> Result<[f32; 2]> {
+            match s.floats(n) {
+                Some(&[a, b]) => Ok([a, b]),
+                _ => Err(invalid(format!("compression info has no {n}"))),
+            }
+        };
+        Ok(Self {
+            position: [
+                r("position_bounds_x")?,
+                r("position_bounds_y")?,
+                r("position_bounds_z")?,
+            ],
+            texcoord: [r("texcoord_bounds_x")?, r("texcoord_bounds_y")?],
+        })
+    }
+}
+
+/// A unit vector packed as Xenos `DHEN3N`: x in bits 0-9 (signed, over
+/// 511), y in bits 10-20 and z in bits 21-31 (signed, over 1023).
+pub fn dhen3n(v: u32) -> [f32; 3] {
+    let field = |shift: u32, bits: u32| {
+        let raw = (v >> shift) & ((1 << bits) - 1);
+        let s = ((raw << (32 - bits)) as i32) >> (32 - bits);
+        (s as f32 / ((1 << (bits - 1)) - 1) as f32).max(-1.0)
+    };
+    [field(0, 10), field(10, 11), field(21, 11)]
+}
+
+/// A signed normalised 16-bit value, in `[-1, 1]`.
+pub fn snorm16(s: i16) -> f32 {
+    (f32::from(s) / 32767.0).max(-1.0)
+}
+
+/// `v` in `[-1, 1]` expanded over `[min, max]`.
+pub fn expand(v: f32, [min, max]: [f32; 2]) -> f32 {
+    min + (v + 1.0) * 0.5 * (max - min)
+}
+
+/// A decoded vertex, in the mesh's own space.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Vertex {
+    /// Position.
+    pub position: [f32; 3],
+    /// Texture coordinate.
+    pub texcoord: [f32; 2],
+    /// Normal.
+    pub normal: [f32; 3],
+    /// Tangent (the direction of increasing u).
+    pub tangent: [f32; 3],
+    /// Binormal (the direction of increasing v).
+    pub binormal: [f32; 3],
+    /// Lightmap texture coordinate, when the mesh has one.
+    pub lightmap: Option<[f32; 2]>,
+}
+
+/// Decodes a world or rigid vertex buffer. A rigid buffer needs the mesh's
+/// compression bounds; any other declaration is unsupported.
+pub fn decode_vertices(b: &VertexBuffer, compression: Option<&Compression>) -> Result<Vec<Vertex>> {
+    let want = stride(b.declaration)
+        .filter(|_| b.declaration != DECL_LIGHTMAP)
+        .ok_or_else(|| {
+            Error::Unsupported(format!(
+                "vertex declaration {} as a vertex stream",
+                b.declaration
+            ))
+        })?;
+    if b.stride != want {
+        return Err(invalid(format!(
+            "declaration {} has stride {}, not {want}",
+            b.declaration, b.stride
+        )));
+    }
+    let s = usize::from(b.stride);
+    let frame = |c: &[u8], at: usize| {
+        [
+            dhen3n(be32(c, at)),
+            dhen3n(be32(c, at + 4)),
+            dhen3n(be32(c, at + 8)),
+        ]
+    };
+    b.data
+        .chunks_exact(s)
+        .map(|c| match b.declaration {
+            DECL_WORLD => {
+                let [normal, tangent, binormal] = frame(c, 20);
+                Ok(Vertex {
+                    position: [bef32(c, 0), bef32(c, 4), bef32(c, 8)],
+                    texcoord: [bef32(c, 12), bef32(c, 16)],
+                    normal,
+                    tangent,
+                    binormal,
+                    lightmap: None,
+                })
+            }
+            _ => {
+                let k = compression.ok_or_else(|| {
+                    invalid("a compressed (rigid) vertex buffer with no compression bounds")
+                })?;
+                let q = |at: usize| snorm16(be16(c, at) as i16);
+                let [normal, tangent, binormal] = frame(c, 12);
+                Ok(Vertex {
+                    position: std::array::from_fn(|a| expand(q(2 * a), k.position[a])),
+                    texcoord: [expand(q(8), k.texcoord[0]), expand(q(10), k.texcoord[1])],
+                    normal,
+                    tangent,
+                    binormal,
+                    lightmap: None,
+                })
+            }
+        })
+        .collect()
+}
+
+/// Decodes a lightmap texture coordinate buffer.
+pub fn decode_lightmap(b: &VertexBuffer) -> Result<Vec<[f32; 2]>> {
+    if b.declaration != DECL_LIGHTMAP || b.stride != 4 {
+        return Err(invalid(format!(
+            "declaration {} stride {} is not a lightmap coordinate stream",
+            b.declaration, b.stride
+        )));
+    }
+    Ok(b.data
+        .chunks_exact(4)
+        .map(|c| {
+            [
+                f32::from(be16(c, 0)) / 65535.0,
+                f32::from(be16(c, 2)) / 65535.0,
+            ]
+        })
+        .collect())
+}
+
+/// The triangles of `count` indices from `start`, as a list or a strip.
+/// A strip restarts at `0xffff`; its degenerate triangles are dropped and
+/// every other one is turned to keep the strip's winding. A list keeps
+/// every triangle, degenerate or not.
+pub fn triangles(
+    indices: &[u16],
+    primitive: u8,
+    start: usize,
+    count: usize,
+) -> Result<Vec<[u32; 3]>> {
+    let run = indices
+        .get(start..start.saturating_add(count))
+        .ok_or_else(|| {
+            invalid(format!(
+                "indices {start}+{count} past the buffer's {}",
+                indices.len()
+            ))
+        })?;
+    match primitive {
+        TRIANGLE_LIST => {
+            if count % 3 != 0 {
+                return Err(invalid(format!("a triangle list of {count} indices")));
+            }
+            Ok(run
+                .chunks_exact(3)
+                .map(|t| [t[0], t[1], t[2]].map(u32::from))
+                .collect())
+        }
+        TRIANGLE_STRIP => {
+            let mut out = Vec::new();
+            for strip in run.split(|&i| i == 0xffff) {
+                for (k, w) in strip.windows(3).enumerate() {
+                    let [a, b, c] = [w[0], w[1], w[2]].map(u32::from);
+                    if a == b || b == c || a == c {
+                        continue;
+                    }
+                    out.push(if k % 2 == 0 { [a, b, c] } else { [b, a, c] });
+                }
+            }
+            Ok(out)
+        }
+        p => Err(Error::Unsupported(format!(
+            "index buffer primitive type {p}"
+        ))),
+    }
+}
+
+/// One part of a mesh as the tag gives it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PartDef {
+    /// Index into the structure's materials.
+    pub material: i16,
+    /// Halo 3's part type (`+0xc`).
+    pub kind: i8,
+    /// First index.
+    pub index_start: u32,
+    /// Index count.
+    pub index_count: u32,
+}
+
+/// A mesh as the tag gives it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MeshDef {
+    /// The eight vertex buffer slots (-1 empty).
+    pub vertex_buffers: [i16; 8],
+    /// The index buffer, -1 for none.
+    pub index_buffer: i16,
+    /// Primitive type of the index buffer (`index_buffer_type`).
+    pub primitive: u8,
+    /// Parts.
+    pub parts: Vec<PartDef>,
+}
+
+fn int(s: &Struct, name: &str) -> Result<i64> {
+    s.int(name)
+        .ok_or_else(|| invalid(format!("{} has no {name}", s.def.name)))
+}
+
+impl MeshDef {
+    /// Reads a `render_geometry_meshes` element.
+    pub fn from_tag(s: &Struct) -> Result<Self> {
+        let mut vertex_buffers = [-1i16; 8];
+        for (k, v) in vertex_buffers.iter_mut().enumerate() {
+            *v = int(s, &format!("vertex_buffer_index_{k}"))? as i16;
+        }
+        let parts = s
+            .block("parts")
+            .ok_or_else(|| invalid("mesh has no parts block"))?
+            .iter()
+            .map(|p| {
+                Ok(PartDef {
+                    material: int(p, "render_method_index")? as i16,
+                    kind: p.int("part_type").unwrap_or(0) as i8,
+                    index_start: int(p, "index_start")? as u32,
+                    index_count: int(p, "index_count")? as u32,
+                })
+            })
+            .collect::<Result<_>>()?;
+        Ok(Self {
+            vertex_buffers,
+            index_buffer: int(s, "index_buffer_index")? as i16,
+            primitive: int(s, "index_buffer_type")? as u8,
+            parts,
+        })
+    }
+}
+
+/// One part decoded: its material and triangles.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Part {
+    /// Index into the structure's materials.
+    pub material: i16,
+    /// Halo 3's part type.
+    pub kind: i8,
+    /// Triangles, as indices into the mesh's vertices.
+    pub triangles: Vec<[u32; 3]>,
+}
+
+/// A mesh decoded.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Mesh {
+    /// Vertices, in the mesh's own space.
+    pub vertices: Vec<Vertex>,
+    /// Parts in order.
+    pub parts: Vec<Part>,
+}
+
+impl Mesh {
+    /// Triangles over every part.
+    pub fn triangle_count(&self) -> usize {
+        self.parts.iter().map(|p| p.triangles.len()).sum()
+    }
+}
+
+/// Decodes `mesh` from `buffers`. Its one vertex stream is the world or
+/// rigid buffer among its slots; a lightmap coordinate stream comes from
+/// its slots or from `lightmap` (an instance's own buffer). A mesh with no
+/// vertex buffer is empty. A slot of another declaration is unsupported.
+pub fn decode_mesh(
+    buffers: &Buffers,
+    mesh: &MeshDef,
+    compression: Option<&Compression>,
+    lightmap: Option<usize>,
+) -> Result<Mesh> {
+    let buffer = |i: usize| {
+        buffers.vertex.get(i).ok_or_else(|| {
+            invalid(format!(
+                "mesh names vertex buffer {i} of {}",
+                buffers.vertex.len()
+            ))
+        })
+    };
+    let (mut stream, mut uv) = (None, None);
+    for &slot in mesh.vertex_buffers.iter().filter(|&&s| s >= 0) {
+        let b = buffer(slot as usize)?;
+        match b.declaration {
+            DECL_WORLD | DECL_RIGID if stream.is_none() => stream = Some(b),
+            DECL_LIGHTMAP if uv.is_none() => uv = Some(b),
+            d => {
+                return Err(Error::Unsupported(format!(
+                    "vertex declaration {d} in mesh slot {slot}"
+                )));
+            }
+        }
+    }
+    if let Some(i) = lightmap {
+        if uv.is_some() {
+            return Err(invalid(
+                "a mesh with its own lightmap coordinates and an instance's",
+            ));
+        }
+        uv = Some(buffer(i)?);
+    }
+    let Some(stream) = stream else {
+        if mesh.parts.iter().any(|p| p.index_count > 0) {
+            return Err(invalid("a mesh draws indices with no vertex buffer"));
+        }
+        return Ok(Mesh::default());
+    };
+    let mut vertices = decode_vertices(stream, compression)?;
+    if let Some(uv) = uv {
+        let coords = decode_lightmap(uv)?;
+        if coords.len() != vertices.len() {
+            return Err(invalid(format!(
+                "{} lightmap coordinates for {} vertices",
+                coords.len(),
+                vertices.len()
+            )));
+        }
+        for (v, c) in vertices.iter_mut().zip(coords) {
+            v.lightmap = Some(c);
+        }
+    }
+    let indices: &[u16] = if mesh.index_buffer < 0 {
+        &[]
+    } else {
+        let ib = buffers
+            .index
+            .get(mesh.index_buffer as usize)
+            .ok_or_else(|| {
+                invalid(format!(
+                    "mesh names index buffer {} of {}",
+                    mesh.index_buffer,
+                    buffers.index.len()
+                ))
+            })?;
+        if ib.primitive != u32::from(mesh.primitive) {
+            return Err(invalid(format!(
+                "index buffer primitive {} where the mesh says {}",
+                ib.primitive, mesh.primitive
+            )));
+        }
+        &ib.indices
+    };
+    let n = vertices.len() as u32;
+    let parts = mesh
+        .parts
+        .iter()
+        .map(|p| {
+            let triangles = triangles(
+                indices,
+                mesh.primitive,
+                p.index_start as usize,
+                p.index_count as usize,
+            )?;
+            if let Some(&i) = triangles.iter().flatten().find(|&&i| i >= n) {
+                return Err(invalid(format!("index {i} past the mesh's {n} vertices")));
+            }
+            Ok(Part {
+                material: p.material,
+                kind: p.kind,
+                triangles,
+            })
+        })
+        .collect::<Result<_>>()?;
+    Ok(Mesh { vertices, parts })
+}

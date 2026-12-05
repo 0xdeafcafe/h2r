@@ -513,10 +513,13 @@ impl<'a, 'g> Walk<'a, 'g> {
         [crate::cone_shadows::tile_edge(factor, false), crate::cone_shadows::tile_edge(factor, true)]
     }
 
+    /// The encoder and its uploads, submitted on the device's turn
+    /// ([`gfx::turn`]): the window's present does not come in while the
+    /// encoder is finished, where it would stall this submit.
     fn submit(&mut self) {
         let encoder = std::mem::replace(&mut self.encoder, self.gpu.device.create_command_encoder(&Default::default()));
         let uploads = self.arena.upload_commands(self.gpu.queue);
-        self.gpu.queue.submit(uploads.into_iter().chain([encoder.finish()]));
+        gfx::turn::submit(self.gpu.queue, uploads, encoder);
         self.arena = self.gpu.uploads.begin();
         self.written.clear();
         self.report.submits += 1;

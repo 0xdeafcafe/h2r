@@ -10,9 +10,9 @@ fn fourcc(s: &str) -> FourCc {
 }
 
 /// The groups slice 2 defines.
-const GROUPS: [&str; 16] = [
-    "bitm", "sbsp", "sLdT", "scnr", "mode", "rmsh", "rmtr", "rmd ", "rmhg", "rmt2", "rmdf", "rmop", "skya", "coll",
-    "phmo", "scen",
+const GROUPS: [&str; 18] = [
+    "bitm", "sbsp", "sLdT", "scnr", "mode", "rmsh", "rmtr", "rmd ", "rmhg", "rmt2", "rmdf", "rmop", "pixl", "vtsh", "skya",
+    "coll", "phmo", "scen",
 ];
 
 struct Mem {

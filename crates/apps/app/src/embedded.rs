@@ -201,7 +201,11 @@ impl Embedded {
         );
         let cmd = enc.finish();
         timeline::host::UI_SUBMIT.time(|| self.ctx.queue.submit([cmd]));
-        timeline::host::PRESENT.time(|| self.ctx.queue.present(target));
+        // On the device's turn, as the shell's present (gfx::turn).
+        timeline::host::PRESENT.time(|| {
+            let _turn = gfx::turn::hold();
+            self.ctx.queue.present(target)
+        });
     }
 
     /// The player-one pad's handle: whether the game's virtual keyboard has

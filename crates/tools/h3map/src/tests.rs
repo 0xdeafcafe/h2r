@@ -188,6 +188,60 @@ fn fourcc_forms() {
     assert_eq!(format!("{}", FourCc(0xffff_ffff)), "none");
 }
 
+#[test]
+fn fixup_addresses_name_their_space() {
+    use crate::resource::Target;
+    assert_eq!(Target::decode(0x2000_00a0).unwrap(), Target::Definition(0xa0));
+    assert_eq!(Target::decode(0x4012_3456).unwrap(), Target::Primary(0x12_3456));
+    assert_eq!(Target::decode(0x6000_0010).unwrap(), Target::Secondary(0x10));
+    assert!(Target::decode(0x8000_0000).is_err());
+    assert!(Target::decode(0).is_err());
+}
+
+#[test]
+fn segment_fields_parse() {
+    use crate::resource::Segment;
+    let mut raw = [0u8; 16];
+    raw[0..2].copy_from_slice(&3i16.to_be_bytes());
+    raw[2..4].copy_from_slice(&(-1i16).to_be_bytes());
+    raw[4..8].copy_from_slice(&0x1234i32.to_be_bytes());
+    raw[8..12].copy_from_slice(&(-1i32).to_be_bytes());
+    raw[12..16].copy_from_slice(&[0xff; 4]);
+    let s = Segment::parse(raw);
+    assert_eq!((s.primary_page, s.secondary_page, s.primary_offset, s.secondary_offset), (3, -1, 0x1234, -1));
+    assert_eq!(s.size_indices, [-1, -1]);
+}
+
+#[test]
+fn resource_data_follows_blocks_into_definition_and_page() {
+    use std::collections::HashMap;
+    use std::sync::Arc;
+
+    use crate::resource::{ResourceData, Target};
+    let mut definition = vec![0u8; 0x20];
+    definition[0..4].copy_from_slice(&2u32.to_be_bytes());
+    definition[0xc..0x10].copy_from_slice(&3u32.to_be_bytes());
+    definition[0x18..0x1c].copy_from_slice(&1u32.to_be_bytes());
+    let fixups = HashMap::from([(4, Target::Definition(0x10)), (0x10, Target::Primary(2))]);
+    let r = ResourceData {
+        definition,
+        root: 0,
+        fixups,
+        primary: Some((Arc::new(b"..abcdef".to_vec()), 2)),
+        secondary: None,
+    };
+    assert_eq!(r.block(0).unwrap(), (2, Some(Target::Definition(0x10))));
+    assert_eq!(r.word(0x18).unwrap(), 1);
+    assert_eq!(r.bytes(Target::Primary(2), 3).unwrap(), b"cde");
+    assert_eq!(r.bytes(Target::Definition(0x18), 4).unwrap(), &[0, 0, 0, 1]);
+    // A count with no fixup, a range past the page and a missing page are errors.
+    assert_eq!(r.block(0xc).unwrap(), (3, Some(Target::Primary(2))));
+    assert!(r.block(0x18).is_err());
+    assert!(r.bytes(Target::Primary(4), 3).is_err());
+    assert!(r.bytes(Target::Secondary(0), 1).is_err());
+    assert!(r.word(0x1e).is_err());
+}
+
 // ---------------------------------------------------------------------------
 // The owner's disc.
 

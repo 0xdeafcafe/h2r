@@ -116,6 +116,11 @@ checksum, BSP, structure checksum and bake version, `light_bake::cache::VERSION`
 with `fit.json` and `report.md`, to a directory outside Git; slice G3
 installs it into the cache directory.
 
+A change to the fit alone needs no trace: `--from DIR` reads an earlier
+run's `transport.h2gi` (refused when its key, version or receiver count
+differ) and runs the solve and fit, about a minute against four.
+`--gains A,B,..` sets the fit's gain grid (`fit::Config::gains`).
+
 It traces with the CPU BVH of the level's render geometry (clusters and
 placements, each material's alpha test applied at the hit), the same on
 every host. A ray that meets a back face is dark; a ray that leaves the

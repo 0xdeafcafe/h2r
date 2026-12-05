@@ -1,0 +1,22 @@
+[package]
+name = "h3convert"
+description = "Halo 3 (Xbox 360) tags converted to Halo 2 tags for the tag store: the structure BSP's render geometry and collision"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+h3map = { path = "../h3map" }
+# The Halo 2 structure writer, collision walk checks and point queries the
+# Halo 1 conversion uses (docs/tools/h3/geometry.md).
+h1convert = { path = "../h1convert" }
+# A converted tag as a stored tag (`Built`, `Refs`).
+h1store = { path = "../h1store" }
+map.workspace = true
+# The structure's and the clusters' Havok MOPP code.
+mopp = { path = "../../formats/mopp" }
+tags.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

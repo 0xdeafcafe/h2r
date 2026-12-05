@@ -1,8 +1,8 @@
 # Campaign cache integration gate
 
 Status: Built.
-Code: `crates/extensions/game-core/src/map_slots.rs`, `crates/extensions/game-core/src/map_copy.rs`, `crates/runtime/vfs/src/campaign_maps.rs`, `crates/rewrites/engine/src/map_status.rs`, `crates/rewrites/sim-bridge/src/sim_status_poll.rs`, `crates/apps/cli/src/sim_cmd/cache_template.rs`, `crates/runtime/vfs/src/host.rs` (`seed`), `crates/platform/xapi/src/vfs_storage.rs` (`mount_cache`). Tests: `crates/runtime/kernel/tests/cache_slots.rs` (ignored; needs the disc), `crates/rewrites/engine/tests/map_status_differential.rs` (needs `H2_XBE`), `sim_cmd::cache_template::tests`, `map_copy::tests`, `crates/platform/xapi/tests/cache_seed.rs`.
-Switches: `map-copy.lobby` ([Copy speed on the loading screen](#copy-speed-on-the-loading-screen), on for light hosts), `H2_SIM_CACHE_TEMPLATE` ([Sim batches: a warm Z:](#sim-batches-a-warm-z), on by default).
+Code: `crates/extensions/game-core/src/map_slots.rs`, `crates/extensions/game-core/src/map_copy.rs`, `crates/rewrites/engine/src/map_status.rs`, `crates/rewrites/sim-bridge/src/sim_status_poll.rs`, `crates/apps/cli/src/sim_cmd/cache_template.rs`, `crates/runtime/vfs/src/host.rs` (`seed`), `crates/platform/xapi/src/vfs_storage.rs` (`mount_cache`). Tests: `crates/runtime/kernel/tests/cache_slots.rs` (ignored; needs the disc), `crates/rewrites/engine/tests/map_status_differential.rs` (needs `H2_XBE`), `sim_cmd::cache_template::tests`, `map_copy::tests`, `crates/platform/xapi/tests/cache_seed.rs`.
+Switches: `map-copy.lobby` ([Copy speed on the loading screen](#copy-speed-on-the-loading-screen), on for light hosts), `map-copy.menu` (the same section, on by default), `H2_SIM_CACHE_TEMPLATE` ([Sim batches: a warm Z:](#sim-batches-a-warm-z), on by default).
 
 `crates/runtime/kernel/tests/cache_slots.rs` is an opt-in retail integration test.
 It reads and analyses the supplied XBE at runtime, lifts the cache path and its
@@ -288,21 +288,34 @@ nothing drawn. The flush loop's call is left alone.
 too, only while the job-done byte is set (the test at `0x12b564`, the
 call at `0x12b56c`, returning to `0x12b571`; it ignores the result). That
 is the copy the System Link lobby waits on while the match's map goes
-into slot 3: 1 MiB every two main-loop frames. On a light host (a sim or
-a dedicated host) the sub-feature `map-copy.lobby` answers that call the
-same way, with the 16-step budget: the same calls in the same order with
-the same job results, in fewer frames. The main loop calls the machine
-every frame, idle too; an idle machine gets the original call, and a copy
-that call starts is boosted from the next frame. It is on by default there
-(`profile_switches`, `crates/extensions/game/src/registration.rs`) and off
-elsewhere; `H2_FEATURES=-map-copy.lobby` is its A/B arm. The title still owns reads, checksums, invalidation, flushes and header
-publication in either mode.
+into slot 3, and the copy a campaign start from the difficulty menu waits
+on behind the menu's loading widget: 1 MiB every two main-loop frames.
+`0x2141f0` has three direct callers: this one, the loading-screen loop
+(`0x1639bd`) and the flush loop (`0x213fc0`).
+
+| Where the main loop runs | Sub-feature | Answer while copying |
+|---|---|---|
+| A light host (a sim or a dedicated host) | `map-copy.lobby`, on there (`profile_switches`, `crates/extensions/game/src/registration.rs`), off elsewhere | up to 16 steps, step-counted |
+| Any host, while the main menu is the active game (`level_boot::active_mode` is 3) | `map-copy.menu`, on by default | up to 16 steps, handing back after `MENU_FRAME_LIMIT` (16 ms) |
+| A campaign or multiplayer game | none | the original call |
+
+- **Same calls.** Either boost makes the same calls in the same order
+  with the same job results, in fewer frames. The title still owns reads,
+  checksums, invalidation, flushes and header publication.
+- **Idle.** The main loop calls the machine every frame, idle too. An
+  idle machine gets the original call (the mode is not read); a copy that
+  call starts is boosted from the next frame.
+- **The menu's limit** keeps the menu and its loading widget drawing
+  while the copy runs.
+- **A/B arms:** `H2_FEATURES=-map-copy.lobby`, `H2_FEATURES=-map-copy.menu`.
+  Numbers: [notes/2026-12-05-load-cpu-waits.md](notes/2026-12-05-load-cpu-waits.md).
 
 Tests (`map_copy::tests`, a synthetic copy machine and worker): the same
 bytes, checksum and step sequence in 3 frames instead of 42 for 21
 chunks; from the main loop's return address with `map-copy.lobby`, the
 same bytes, checksum and steps in 6 frames instead of 82 for 41 chunks;
-a slow worker; a job that outlasts its yields; idle; the plan.
+with `map-copy.menu` in the menu, in 4 frames instead of 62 for 31
+chunks; a slow worker; a job that outlasts its yields; idle; the plan.
 
 ## The status poll
 

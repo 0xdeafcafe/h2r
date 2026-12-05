@@ -58,3 +58,16 @@ Same command, on the fit and gel lanes (gel brightness only, its tint not carrie
 | gain picked | 1.15 | 1.15, the top of the grid |
 
 Still refused: `flickering_flourescent` 6 and `alphamoon_fire` 6, both authored dynamic-only. The gain sits at the grid's top value both runs, so the grid may be too short. Median bar (25%) not met.
+
+## Run 5: the gain grid widened, run 4's trace reused
+
+`h2 lighting bake 03a_oldmombasa --bsp 0 --from <run 4> --gains 0.85,1.0,1.15,1.3,1.5,1.75,2.0 --out <dir>`, commit `112c5c7271`: the fit alone, 2 min 8 s (trace read in 0.1 s).
+
+| | run 4 | run 5 |
+|---|---:|---:|
+| gain picked | 1.15 (grid top) | 2.0 (grid top) |
+| held-out median / p90 | 28.2% / 94.2% | 21.1% / 68.1% |
+| with fill, median / p90 | 9.5% / 121.4% | 0.7% / 44.5% |
+| explained share (fill off) | 85.8% | 85.3% |
+
+The bar reads met, but the number is not a test score: the held-out charts both pick the gain, transfer and over-cost and give the median, and 74,143 receivers (15.7%) are left out. The gain is at the grid's top again. A fair score needs charts the selection never sees and the same receivers across runs.

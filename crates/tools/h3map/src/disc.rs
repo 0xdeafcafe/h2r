@@ -76,5 +76,5 @@ pub fn open_set<R: Read + Seek>(
         }
         set_shared.push((file.clone(), open_map(open_image()?, &format!("{MAPS_DIR}{file}"))?));
     }
-    Ok(MapSet { main, shared: set_shared })
+    Ok(MapSet { main, shared: set_shared, cache: Default::default() })
 }

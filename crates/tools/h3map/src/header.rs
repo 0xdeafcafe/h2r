@@ -20,6 +20,7 @@ const O_TYPE: usize = 0x13c;
 const O_NAME: usize = 0x18c;
 const O_SCENARIO: usize = 0x1b0;
 const O_NAMES: usize = 0x2b4;
+const O_STRING_IDS: usize = 0x158;
 const O_CHECKSUM: usize = 0x2c4;
 const O_META_BASE: usize = 0x2e8;
 const O_XDK: usize = 0x2ec;
@@ -95,10 +96,10 @@ impl Section {
     }
 }
 
-/// Where the tag-name table is, in the debug section.
+/// Where a string table (tag names or string ids) is, in the debug section.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct NameTable {
-    /// Number of names (one per tag).
+    /// Number of strings.
     pub count: u32,
     /// Virtual address of the NUL-terminated names.
     pub data: u32,
@@ -131,6 +132,8 @@ pub struct Header {
     pub scenario: String,
     /// Tag-name table location.
     pub names: NameTable,
+    /// String-id table location: one string per global string index.
+    pub string_ids: NameTable,
     /// The header's checksum field.
     pub checksum: u32,
     /// Virtual address tag pointers are relative to.
@@ -193,6 +196,12 @@ impl Header {
                 data: be32(bytes, O_NAMES + 4),
                 data_size: be32(bytes, O_NAMES + 8),
                 index: be32(bytes, O_NAMES + 12),
+            },
+            string_ids: NameTable {
+                count: be32(bytes, O_STRING_IDS),
+                data_size: be32(bytes, O_STRING_IDS + 4),
+                index: be32(bytes, O_STRING_IDS + 8),
+                data: be32(bytes, O_STRING_IDS + 12),
             },
             checksum: be32(bytes, O_CHECKSUM),
             meta_base: be32(bytes, O_META_BASE),

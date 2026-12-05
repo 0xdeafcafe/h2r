@@ -1,6 +1,6 @@
 # Halo 3 tag definitions: typed groups read from a map
 
-Status: Built for slice 2 of [import.md](import.md), for 16 groups. The round trip is proved on Guardian by the disc tier; the tests in this lane were written and compiled (`cargo check -p h3map --tests`) but not yet run.
+Status: Built for slice 2 of [import.md](import.md), for 18 groups. The round trip is proved on Guardian by the disc tier; the tests in this lane were written and compiled (`cargo check -p h3map --tests`) but not yet run.
 Code: `crates/tools/h3map/src/def.rs` (definitions), `crates/tools/h3map/src/tag.rs` (read and write), definition files in `crates/tools/h3map/src/defs/`. Tests: `crates/tools/h3map/src/tag_tests.rs`.
 Switch: none. The disc tests are the disc tier (`cargo xtask test --disc -p h3map`).
 
@@ -84,6 +84,7 @@ Tag memory is not one blob per tag. A block's elements may lie anywhere in the t
 | `mode` | render_model | 0x1cc | 31 | 315 | 0 |
 | `rmsh` `rmtr` `rmd ` `rmhg` | the four material families | 0x44 / 0x5c / 0x40 / 0x44 | 12 each | about 70 | 4 each |
 | `rmt2` `rmdf` `rmop` | template, definition, option | 0x84 / 0x5c / 0xc | 16 / 9 / 2 | 63 / 28 / 14 | 0 |
+| `pixl` `vtsh` | pixel and vertex shader ([materials.md](materials.md)) | 0x20 each | 5 / 6 | 22 / 23 | 6 each |
 | `skya` | sky_atmosphere | 0x4c | 3 | 45 | 0 |
 | `coll` | collision_model | 0x44 | 18 | 114 | 12 |
 | `phmo` | physics_model | 0x198 | 38 | 496 | 172 |
@@ -123,7 +124,8 @@ The scenario definition has no netgame flag or netgame equipment block: the plug
 
 ## Not verified
 
-- The disc tier ran only as a script against the file (the checks above), not as the Rust tests. Run `cargo xtask test --disc -p h3map` first.
+- The disc tier ran only as a script against the file (the checks above), not as the Rust tests.
+- `pixl` and `vtsh` are in the round-trip test but not in the script check of the 16 groups above; their blocks were read by script for every Guardian shader ([materials.md](materials.md)). Run `cargo xtask test --disc -p h3map` first.
 - Layouts are checked for pointer sanity, not field by field. A wrong type for a field the data never exercises (a field that is zero in Guardian) is not caught; the `raw_` spans and `u32` stand-ins are where the plugin and the data disagreed or were silent.
 - Two pairs of blocks name the same address at different element sizes in Guardian: `rmtr.options` (2-byte elements) with `scnr.ai_user_hint_data.flood_hints` (12 bytes), and `scnr.zone_set_audibility.game_portal_to_door_occluder_mapping` (8 bytes) with `sbsp.per_mesh_mopp.mopp_reorder_table` (2 bytes). One side of each is probably a wrong count or element size; the round trip is unaffected because both read the same memory.
 - Geometry vertex and index data, bitmap pixels, sound and collision payloads are resources named by `zone` and `play` ([map-format.md](map-format.md)); they are not tag memory and are not read here.
