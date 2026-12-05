@@ -257,6 +257,40 @@ fraction and mixes it with the menu music timer at weights of 70% and 30%.
 The published progress can only increase. Elapsed kernel ticks and the
 selected scenario's loading duration limit each increase.
 
+### The menu music fade
+
+Retail paces the whole widget by one length, the shared UI tag's music
+fade (`wigl +0x1c0`, read by `0x235ca9`; 5,500 ms in the main menu's
+`ui\ui_shared_globals`). The music controller (`0x54e7e0`: `+8` wanted,
+`+0x10` the loop, `+0x14` its stop time) stops the music loop
+(`0x235b82`, `0x18a5e0`) once the callback clears `+8`, at most once in
+6 s (`0x235b9c`'s change guard). The loop's stop has no fade of its own,
+so its track fades out over the tag's fade-out
+(`sound\ui\main_menu_music\main_menu_music`: 5 s).
+
+| Reader of the length | Call site | Retail effect |
+|---|---|---|
+| Progress step limit | `0x2c530c` | the bar needs at least the length to fill |
+| Music share | `0x235ce6` (from `0x2c53e1`) | 30% of the target grows over the length after the stop |
+| Copy-time fade start | `0x235c8e` (in `0x235c4a`) | the stop starts once the copy left is within the length |
+| Fade complete | `0x235cbf` (`0x14a217`, from `0x2c54f8`) | the campaign start waits until the length has passed since the stop |
+| Attract lead | `0x2239e9` | the music stops the length before the attract movie |
+
+`load.fast-fade` (on by default, [switches](../../../runtime/switches.md))
+reads `loading_progress::paced` in the first four: the shorter of the
+scenario's length and `FAST_FADE_MS` (500 ms). The fade-complete check runs
+as Rust (`loading_progress::fade_complete`) instead of the guest call. A
+ready map's widget ends about half a second after the stop, and the first
+progress tick of a load logs one `loading` INFO line naming both lengths.
+
+When the callback asks for the stop, it arms the sound table
+(`sim_bridge::sim_sound::entries::hasten_loop_stop`): the next stop of the
+music loop's tag (`wigl +0x1bc`) with no fade of its own fades every sound
+of the loop over 500 ms (`Sounds::loop_fade_out`) instead of the track's
+fade-out. An arm lasts 15 ticks and is renewed each widget frame, so a stop
+held by the change guard still takes it, and a later stop (the attract
+lead) does not. The attract lead and the change guard stay retail's.
+
 The animation clock is the game's tick count times its tick scale
 (`0x146630`). The share is the clamped progress float, or elapsed game
 time divided by the timed fade length when the widget has released the

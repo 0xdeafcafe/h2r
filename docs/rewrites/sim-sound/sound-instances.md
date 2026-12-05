@@ -360,9 +360,14 @@ The phantom seat hooks in `bot_glue/audio.rs` hide non-human seats around both t
 | 0, 1 | playing | the source (unless source word 0 bit 1 keeps it), then `loop_set_alternate` | 0 |
 | 2 | none | nothing | 1 |
 | 2 | holds no sound | freed at once (`0x21b070`) | 1 |
-| 2 | playing | fade 0: `loop_stop` with the outs; else `loop_fade_out` over the fade | 0 |
+| 2 | playing | fade 0: `loop_stop` with the outs, or `loop_fade_out` over a hastened stop's length; else `loop_fade_out` over the fade | 0 |
 | 2 | stopping | nothing | 0 |
 | any | tag -1 | nothing, the source not read | 1 |
+
+A hastened stop is the host's, not retail's: `Table::hasten_stop` (through
+`hasten_loop_stop`) arms the next fade-0 stop of a playing loop's tag, if it
+comes within 15 ticks, to fade over a given length. `load.fast-fade` arms it
+for the menu music ([the menu music fade](../native-render/ui/native-menus-overlay.md#the-menu-music-fade)).
 
 A tag with flag bit 7 and a source with a spatial type (word 0 bits 24 to 27) keys its loop `tag | 0x6000`: one loop for every owner. The phase reads every live loop's tag and its sounds from the map before `step_loops` (`Snapshot::read_loop`).
 
@@ -522,6 +527,7 @@ One ledger, `sim_sound::entries::SoundLedger` beside `Sounds::counters`, read by
 | `sound.mouth_calls`, `sound.level_faults` | mouths made; levels a guest read fault left at the floor | `level_faults` 0 |
 | `sound.loops_full` | loop starts the full loop pool (128) refused | 0 |
 | `sound.loop_calls`, `sound.loop_starts`, `sound.loops_freed_stale`, `sound.loops_deleted` | `0x21a250` calls with a tag; loops they started; loops the stale test (`0x21b0e0`) freed because no owner reached them in a pass; loops a map's dispose deleted | a held loop: `loop_calls` climbs every frame, `loop_starts` once |
+| `sound.loop_stops_hastened` | loop stops a hastened stop shortened (`load.fast-fade`'s menu music) | 1 a campaign load from the menu with the music playing |
 | `sound.service_events`, `sound.phase_runs`, `sound.phase_ns` | events handed to the host, sound phase runs and their time | `phase_runs` one a tick |
 | `sound.playback_faults` | started sounds whose playback rows faulted to read; they play dry | 0 |
 | `dsound.manager_calls` | DirectSound entries whose return address is sound code | 0 from D1 |

@@ -1,5 +1,16 @@
 //! Loading widget progress (0x2c52e7). The widget publishes a rate-limited
 //! fraction at 0x509334. Its XMM0 return is the target before that limit.
+//!
+//! Retail paces the widget by the menu music fade length (`wigl +0x1c0`,
+//! read by 0x235ca9): it limits each progress step (0x2c530c), weighs 30%
+//! of the target by the fade (0x235ce6, called at 0x2c53e1), starts the
+//! fade during a copy (0x235c8e) and holds the campaign start until the
+//! fade ends (0x235cbf through 0x14a217, called at 0x2c54f8). With
+//! `load.fast-fade` on ([`FAST_FADE`]) those four read [`paced`] instead:
+//! the shorter of the scenario's length and [`FAST_FADE_MS`]. The menu
+//! music's stop then fades over that length too
+//! (`sim_bridge::sim_sound::entries::hasten_loop_stop`), not its track's
+//! own fade-out.
 
 mod cache;
 
@@ -9,14 +20,41 @@ use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points;
 use sim_bridge::sim_sound::clock::system_time;
 use std::cell::Cell;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const INITIAL: u32 = 0x0050_9330;
 const FRACTION: u32 = 0x0050_9334;
 const STAMP: u32 = 0x0050_9338;
 
-/// 0x235ca9 reads the music fade duration from the current scenario's wigl.
-/// Retain read faults when using the overlay's shared tag lookup.
-fn duration(m: &dyn GuestMemory) -> Result<i32, MemFault> {
+/// The host feature: on by default; `H2_FEATURES=-load.fast-fade` paces
+/// the widget by the scenario's fade, as retail does.
+pub(super) const FAST_FADE: &str = "load.fast-fade";
+
+/// The menu music fade the widget waits for with [`FAST_FADE`] on,
+/// milliseconds: short, so the level starts as soon as it is loaded, but
+/// a fade, not a cut.
+pub(super) const FAST_FADE_MS: i32 = 500;
+
+static FAST: AtomicBool = AtomicBool::new(false);
+
+/// [`FAST_FADE`] as the build placed it.
+pub(super) fn fast_fade() -> bool {
+    FAST.load(Ordering::Relaxed)
+}
+
+/// The fade length the widget paces by: the scenario's (`span`), or with
+/// `fast` the shorter of it and [`FAST_FADE_MS`].
+pub(super) fn paced(span: i32, fast: bool) -> i32 {
+    if fast && span > FAST_FADE_MS {
+        FAST_FADE_MS
+    } else {
+        span
+    }
+}
+
+/// The shared UI tag (`wigl`) as 0x148350 returns it, through the
+/// overlay's lookup. Retain read faults.
+fn wigl(m: &dyn GuestMemory) -> Result<Option<u32>, MemFault> {
     struct Read<'a>(&'a dyn GuestMemory, Cell<Option<MemFault>>);
     impl scene_extract::GuestRead for Read<'_> {
         fn read_u32(&self, at: u32) -> Option<u32> {
@@ -31,19 +69,55 @@ fn duration(m: &dyn GuestMemory) -> Result<i32, MemFault> {
             write: false,
         })
     })?;
-    match tag {
-        None | Some(0) => Ok(0),
+    Ok(tag.filter(|&wigl| wigl != 0))
+}
+
+/// 0x235ca9 reads the music fade duration from the current scenario's wigl.
+fn duration(m: &dyn GuestMemory) -> Result<i32, MemFault> {
+    match wigl(m)? {
+        None => Ok(0),
         Some(wigl) => m.i32(wigl.wrapping_add(0x1c0)),
     }
 }
 
-pub(super) fn fade_estimate(m: &dyn GuestMemory, path: u32) -> Result<(i32, i32), MemFault> {
-    let span = duration(m)?;
+/// With `fast`, the menu music's looping sound tag (`wigl +0x1bc`, read
+/// by 0x235b46, the one the music controller starts and stops) and the
+/// fade its stop takes instead of its track's: [`FAST_FADE_MS`], when that
+/// is shorter than the scenario's fade. None when nothing is shortened.
+pub(super) fn hastened_stop(m: &dyn GuestMemory, fast: bool) -> Result<Option<(u32, u32)>, MemFault> {
+    let Some(wigl) = wigl(m)? else {
+        return Ok(None);
+    };
+    let scenario = m.i32(wigl.wrapping_add(0x1c0))?;
+    let span = paced(scenario, fast);
+    let tag = m.u32(wigl.wrapping_add(0x1bc))?;
+    Ok((span != scenario && tag != u32::MAX).then_some((tag, span as u32)))
+}
+
+/// The estimated copy time left, and the fade length 0x235c4a compares it
+/// with ([`paced`]).
+pub(super) fn fade_estimate(m: &dyn GuestMemory, path: u32, fast: bool) -> Result<(i32, i32), MemFault> {
+    let span = paced(duration(m)?, fast);
     Ok((cache::remaining_ms(m, path)?, span))
 }
 
-fn update(m: &mut dyn GuestMemory, raw: f32) -> Result<(f32, u32), MemFault> {
-    let span = duration(m)? as f32;
+/// 0x235cbf on the music controller 0x54e7e0 (0x14a217's body): the music
+/// is stopped (`+8` 0, no sound at `+0x10`) and more than the fade length
+/// ([`paced`]) has passed since its stop (`+0x14`), compared unsigned as
+/// its `cmp`/`sbb` do.
+pub(super) fn fade_complete(m: &dyn GuestMemory, fast: bool) -> Result<bool, MemFault> {
+    let music = UI_MUSIC_STATE.base;
+    if m.u32(music + 8)? != 0 || m.u32(music + 0x10)? != u32::MAX {
+        return Ok(false);
+    }
+    let span = paced(duration(m)?, fast);
+    let elapsed = system_time(m)?.wrapping_sub(m.u32(music + 0x14)?);
+    Ok((span as u32) < elapsed)
+}
+
+fn update(m: &mut dyn GuestMemory, raw: f32, fast: bool) -> Result<(f32, u32), MemFault> {
+    let scenario = duration(m)?;
+    let span = paced(scenario, fast) as f32;
     let now = system_time(m)?;
     let elapsed = now.wrapping_sub(m.u32(STAMP)?);
     m.set_u32(STAMP, now)?;
@@ -58,6 +132,12 @@ fn update(m: &mut dyn GuestMemory, raw: f32) -> Result<(f32, u32), MemFault> {
     if initial < 0.0 {
         initial = raw;
         m.set_f32(INITIAL, initial)?;
+        if paced(scenario, fast) != scenario {
+            logging::info!(
+                target: "loading",
+                "load.fast-fade: the widget paces by a {FAST_FADE_MS} ms menu music fade, not the scenario's {scenario} ms; the level starts once loaded"
+            );
+        }
     }
     let left = 1.0 - initial;
     let normalized = if left <= 0.001 {
@@ -96,12 +176,14 @@ fn update(m: &mut dyn GuestMemory, raw: f32) -> Result<(f32, u32), MemFault> {
 
 /// One tick of 0x2c52e7 for the scenario path at `path`: the published
 /// fraction advances and the pre-limit target and EAX are returned.
-pub(super) fn advance(m: &mut dyn GuestMemory, path: u32) -> Result<(f32, u32), MemFault> {
+/// `fast` is [`FAST_FADE`]; off, every step is retail's.
+pub(super) fn advance(m: &mut dyn GuestMemory, path: u32, fast: bool) -> Result<(f32, u32), MemFault> {
     let raw = cache::fraction(&*m, path)?;
-    update(m, raw)
+    update(m, raw, fast)
 }
 
 pub(super) fn place(b: &mut hooks::Builder<'_>) {
+    FAST.store(b.switches().feature(FAST_FADE, true), Ordering::Relaxed);
     b.raw()
         .implement(
             &points::UI_LOADING_PROGRESS,
@@ -110,7 +192,7 @@ pub(super) fn place(b: &mut hooks::Builder<'_>) {
                 let rt = std::sync::Arc::clone(ctx.runtime());
                 let mut m = rt.memory();
                 let path = m.u32(cpu.esp.wrapping_add(4))?;
-                let (target, eax) = advance(&mut *m, path)
+                let (target, eax) = advance(&mut *m, path, fast_fade())
                     .map_err(|e| runtime::GuestFault {
                         addr: e.addr,
                         len: e.len as usize,
