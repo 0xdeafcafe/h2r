@@ -134,7 +134,7 @@ pub(in crate::lighting) fn baked<R: Read + Seek>(
                         gels.insert(id, loaded);
                     }
                     cone.gel = gels[&id].clone();
-                } else if let (None, Some(id)) = (&cone, gel) {
+                } else if cone.is_none() && gel.is_some() {
                     // A sphere's stage 3 is the attenuation volume, not the gel.
                     let note = format!("{}: a sphere light's gel is not sampled by retail's pass; ignored", lamp.name);
                     if !notes.contains(&note) {
