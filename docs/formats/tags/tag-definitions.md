@@ -405,7 +405,7 @@ file in the meaning text:
   `deca`, `udlg`, `proj` and `jpt!` done; open: damage parts in effects,
   particle systems and Halo 1's particles as `prt3`, contrails; `lens`
   and `garb` done, their open fields in
-  [rebuild.md](../../tools/h1/objects/rebuild.md), "Lens flares, debris and light
+  [rebuild-effects.md](../../tools/h1/objects/rebuild-effects.md), "Lens flares, debris and light
   fixtures"), and the other object groups (`bloc`, `crea`, `ssce`),
   which `struct obje` already covers.
 - **Physics shapes from Halo 1**: built from the collision BSP's solid

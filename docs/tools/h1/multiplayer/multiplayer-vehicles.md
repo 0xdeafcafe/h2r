@@ -1,19 +1,14 @@
 # Halo 1 multiplayer: vehicles and what is not placed
 
-Vehicles and the Halo 1 objects the converter leaves out, split from [multiplayer.md](multiplayer.md).
-
-| Section |
-|---|
-| [Vehicles](#vehicles) |
-| [What isn't placed, and why](#what-isnt-placed-and-why) |
-
-Part of [multiplayer.md](multiplayer.md).
+Vehicles and the Halo 1 objects the converter leaves out. Part of [multiplayer.md](multiplayer.md).
 
 ## Vehicles
 
 Halo 2 spawns multiplayer vehicles from netgame equipment, not from the
-scenario's vehicle block (which is empty on every retail map but
-Headlong's seven placements with no palette). An entry names a vehicle
+scenario's vehicle block (empty on every retail map but
+Headlong's seven placements with no palette).
+
+An entry names a vehicle
 collection (`vehc`, `multiplayer\single_vehicles\<role>`: one entry, the
 `vehi` and its model variant) and carries a type, the vehicle's class
 (V, every retail and Map Pack map): 1 warthog and gauss warthog, 2 ghost,
@@ -47,11 +42,7 @@ differ:
 | Map Pack: Turf | warthog |
 | Map Pack: Backwash, Elongation, Gemini, Warlock | none |
 
-The Map Pack maps read with the same tools (`xiso` entries under
-`/demos/dlc/0000000N/`); `h2 tags <map> vehi --disc` looks in `/maps`,
-which the Map Pack disc doesn't have. Containment (snow, and the only map
-with a scorpion collection) would suit Sidewinder or Ice Fields, but a
-base must be on the player's disc, so the bases stay retail.
+Map Pack maps are `xiso` entries under `/demos/dlc/0000000N/`; `h2 tags <map> vehi --disc` looks only in `/maps`. A base must be on the player's disc, so bases stay retail maps.
 
 So a converted vehicle's collection is the base's when it has one, and
 **otherwise a built one** for the base's own `vehi`, in the slot of a tag
@@ -64,19 +55,7 @@ warthog becomes the gauss warthog (the user's decision). Blood Gulch and
 Sidewinder place all 8 of their vehicles (2 warthogs, 4 ghosts, 2
 scorpions; the Xbox maps have no rocket warthog).
 
-**Built. Multiplayer vehicle placements.** In the Halo 2 sandbox, a vehicle
-with no counterpart uses the Halo 1 object converter. Its netgame entry
-names a built `vehc` whose sole weighted entry references the rebuilt
-`vehi`. Repeated placements share that collection and retain their own
-position and yaw. The source render-model depth raises the origin by the same amount
-as in the Halo 1 sandbox. The H2 spawner checks for a collection at
-`0x15ab12..0x15ab23`. Source controller types choose the H2 game-variant
-slot for a rebuilt vehicle: tracked uses heavy, wheeled and hover use the
-two light slots, aircraft use flying, and stationary uses primary turret.
-The retail maps place eight Ghosts, four Warthogs and four Scorpions.
-The disc regression renames the Blood Gulch Ghost in memory to check the
-unmatched path through fresh-map assembly and read the resulting vehicle
-and its placements back.
+**Placements.** In the Halo 2 sandbox a vehicle with no counterpart goes through the Halo 1 object converter. Its netgame entry names a built `vehc` whose one weighted entry references the rebuilt `vehi`; repeated placements share it and keep their own position and yaw. The source render-model depth raises the origin as in the Halo 1 sandbox. The Halo 2 spawner reads the collection at `0x15ab12..0x15ab23`. The source controller type picks the game-variant slot: tracked is heavy, wheeled and hover are the two light slots, aircraft is flying, stationary is primary turret. The disc regression renames Blood Gulch's Ghost in memory to exercise the unmatched path through fresh-map assembly.
 
 **Game-type slots.** The netgame equipment tick `0x15ae70` spawns an
 entry only when one of its four game-type slots (`+0x04`) matches the
@@ -139,25 +118,7 @@ The import (`h2 import halo1`) reports race flags with their positions; a
 role the target sandbox maps to `none` (an ammo pickup, in Halo 2's) drops
 its spawns at build time.
 
-**Built in both sandboxes.** Halo 1's overshield, camouflage and health
-pack collections are rebuilt from `itmc`. The spawn points, facing,
-weights, game-type filters and respawn times come from Halo 1. Blood
-Gulch's shield-invisibility collection can still roll either item.
-Beaver Creek's `powerup_super_shield` and Zanzibar's
-`powerup_invisibility` establish the Halo 2 layout (V). Each uses a
-type 9 netgame equipment placement and a collection referencing an
-`eqip`. The game reads those references at `0x0015ab12` and selects
-by weight at `0x0019f1a0` (E). The normal import uses
-`prepare_halo1` or `prepare_halo2`, both supplied with the object
-converter. The direct base-only `prepare` reports missing collections.
-
-The ignored test `bloodgulch_native_powerups_spawn_in_both_sandboxes`
-reads both discs and checks all four placements and their rebuilt item
-and collection data in the fresh maps.
-
-The retail disc test checks each material against its rebuilt shader and
-reads back the diffuse and lightmap coordinates. It checks the images
-through the Halo 2 decoder against the Halo 1 source.
+**Powerups and health packs (both sandboxes).** Halo 1's overshield, camouflage and health pack collections are rebuilt from `itmc`; spawn points, facing, weights, game-type filters and respawn times come from Halo 1. Each is a type 9 netgame equipment placement plus a collection referencing an `eqip`, the layout of Beaver Creek's `powerup_super_shield` and Zanzibar's `powerup_invisibility` (V); the game reads the references at `0x0015ab12` and picks by weight at `0x0019f1a0` (E). The import uses `prepare_halo1` or `prepare_halo2`; the base-only `prepare` reports missing collections. Check: ignored test `bloodgulch_native_powerups_spawn_in_both_sandboxes`.
 
 Lightmap pages (clusters): beavercreek 25
 (29), bloodgulch 30 (30), boardingaction 41 (41), carousel 36 (36),
@@ -200,3 +161,15 @@ render blocks are unreviewed), so a Halo 1 system can't be written into
 one, and pointing the palette at a retail `weat` would be Halo 2's
 weather, not Halo 1's. The structure side is also the render lane's
 (`structure.rs`). The palette stays empty and each cluster `-1`.
+
+## What's left
+
+| Item | State | Where |
+|---|---|---|
+| Ghost entry | The Ghost seat has no entry marker, so entry is the vehicle origin with Halo 2's 60 degree / 1.25 m limits; Halo 1 boards from the side | `h1objects` vehicle seats |
+| Scorpion and Ghost draw | Partly depends on view angle; a fix is in progress | native render |
+| Island solve | "LIFO block does not fit" gap | sim-havok |
+| Weapons while seated | Weapons lie detached in the world while their unit is seated | sim, unit weapons |
+| Weather | Halo 2 `weat` is opaque; palette stays empty, clusters `-1` | `structure.rs` |
+| Race flags, ammo pickups, double speed, full-spectrum vision | Dropped; the import reports race flags | `placements::h2_flags` |
+| Danger Canyon, Death Island, Gephyrophobia, Ice Fields, Infinity, Timberland | Not on the Xbox disc | none |

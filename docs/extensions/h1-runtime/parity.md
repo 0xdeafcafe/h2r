@@ -1,20 +1,25 @@
 # Behaviour parity on converted maps
 
-**Built.** `h2 parity` reads Halo 1's Xbox
-executable and source cache from the owner's disc. It takes observations
-through the agent socket on a running Halo 2 serve. Each comparison prints a
-tab-separated check name, Halo 1 value, observed value and PASS or FAIL.
-Missing data, a refused give, an unresolved state, a missed target or a
-missing bot fails the case. The command returns non-zero on failure.
+Built. `h2 parity` reads Halo 1's Xbox executable and source cache from the
+owner's disc and takes observations through the agent socket of a running
+Halo 2 serve (`probe.*` methods). Each comparison prints a tab-separated
+check name, Halo 1 value, observed value and PASS or FAIL. Missing data, a
+refused give, an unresolved state, a missed target or a missing bot fails
+the case; the command returns non-zero on any failure.
 
-## Coordinator run
+```text
+ halo1.iso ─► h2 parity ─► reference values (weap/bipd/coll tags, XBE routines)
+                 │ probe.* over the agent socket
+                 ▼
+ h2 serve (headless, game.sandbox=native, store level) ─► observed values ─► PASS / FAIL rows
+```
 
-Use the integrated desktop `h2` on PATH, its matching prebuilt game image,
-and the data root `h2 import halo1` wrote to. The parity runner opens each
-level from the import's tag store (`<data>/tags`) by stem, so a plain import
-is enough: there are no `.map` files to produce. Run from the repository
-root. Replace the image and data paths with the integration build's
-directories.
+## Run
+
+Use the desktop `h2` on PATH, its matching prebuilt image and the data root
+`h2 import halo1` wrote; the runner opens each level from the store
+(`<data>/tags`) by stem, so a plain import is enough. From the repository
+root:
 
 ```sh
 H1_ISO="$PWD/disc/halo1.iso" H2_DISC="$PWD/disc/halo2.iso" \
@@ -22,55 +27,71 @@ H2_IMAGE="/path/to/prebuilt-image" H2_DATA="/path/to/installed-data" \
 scripts/h1-parity.sh
 ```
 
-The script runs three headless serves in sequence. Blood Gulch gets one
-two-seat Slayer round for control timing and one solo run for weapon,
-animation and hit probes. This keeps bot input and incoming fire out of the
-weapon and hit measurements. a30 uses a normal-difficulty campaign serve.
-Each serve boots the store level with `--set game.sandbox=native`, Halo 1's
-own sandbox ([asset-store.md](../../tools/h1/asset-store.md), "Settings").
-The script prints its log directory and returns failure if any pass fails.
-It uses its own sockets, settings and snapshot directory, stops each child
-on exit, and disables automatic disc imports. It stops with a named error
-when a level it needs has no entry under `<data>/tags/halo1/levels/`.
+The script runs three headless serves in sequence with `H2_OPT=2` and
+`H2_DIFFICULTY=normal`, each booting the store level with
+`--set game.sandbox=native` ([asset-store.md](../../tools/h1/asset-store.md),
+"Settings"). It uses its own sockets, settings and snapshot directory,
+prints its log directory, disables automatic disc imports, stops with a
+named error when a level has no entry under `<data>/tags/halo1/levels/`, and
+returns failure if any pass fails.
 
-| Case | Store level (stem) | Serve |
-|---|---|---|
-| `bloodgulch-h1` | `bloodgulch` | `H2_LEVEL=bloodgulch`, `--set game.sandbox=native` |
-| `a30` | `a30` | `H2_LEVEL=a30`, `--set game.sandbox=native` |
+| Case | Store level | Phase | Measures |
+|---|---|---|---|
+| `bloodgulch-h1` | `bloodgulch` | `--round-only`, two-seat Slayer round (`H2_SIM` match file) | control timing |
+| `bloodgulch-h1` | `bloodgulch` | `--objects-only`, solo | weapon, animation, hit probes, with no bot input or incoming fire |
+| `a30` | `a30` | `--objects-only`, normal-difficulty campaign | the same probes on the source biped |
 
-For example, these are the serve and runner commands for a single solo pass.
-Use different terminals with the same environment.
+One solo pass by hand, in two terminals with the same environment:
 
 ```sh
 H2_OPT=2 H2_LEVEL=bloodgulch \
 h2 serve "$H2_DISC" --out "$H2_IMAGE" --data "$H2_DATA" --settings "$SETTINGS" \
   --no-halo1 --no-mappack --set game.sandbox=native --socket "$SOCKET"
-```
-
-```sh
 h2 parity "$H1_ISO" "$H2_DATA" bloodgulch-h1 "$SOCKET" --objects-only
 ```
 
-The runner's second argument is the data root. It builds the case's level
-(`parity::level`) from the store for its sandbox, as the game's level
-backend does, under the checkout's sandbox files (`parity::open_level`,
-`workspace::level_sandbox::build_file`); run it from the checkout. For
-round timing the script supplies `H2_SIM` with a two-seat match file and
-uses `--round-only`. Without a phase switch the runner performs all checks
-applicable to the map on the supplied socket. Before changing state it
-checks the cache name, cache type, live weapon datums and names, and the
-multiplayer player's biped.
+The second argument is the data root: the runner builds the case's level
+(`parity::level`, `parity::open_level`,
+`workspace::level_sandbox::build_file`) from the store for its sandbox, so
+run it from the checkout. With no phase switch it runs every check the map
+supports, after checking the cache name and type, live weapon datums and
+names, and the multiplayer player's biped.
+
+## What is measured
+
+| Check | Halo 1 reference | Observation |
+|---|---|---|
+| Trigger and cadence | `weap` trigger array `+0x4fc` (flags, rates, acceleration and charge time, rounds per shot); XBE `0xbdd69` press-latch mask, `0xbdd14` tick-frequency float | sustained pull and separate presses (semi-auto also rapid alternating inputs); automatic shots against the source rate during spin-up and at speed; no trigger means zero shots |
+| Shot count and spread | trigger `+0x6e` pellets, `+0x70` distribution angle, `+0x78..0x80` error and cone bounds, `+0x38` error acceleration time | projectiles per barrel event; applied cone, barrel fraction `+0x1c`, each launch direction; envelope, variation, fully bloomed cone |
+| Ammo, reload, heat | `weap +0x4f0` magazines (capacity, reload duration, rounds per reload); trigger cost and heat per round; weapon cooling | fresh magazine, rounds after presses, first-shot heat; reload from known counts, first non-idle state to first loaded-count increase |
+| Animation selection | `bipd` animation reference to `antr`: slot indices, each clip's name and frame count; a borrowed slot keeps the clip it names | the live biped's selector for stand, move, crouch, jump, aim, fire, reload, melee, throw, death: graph name, clip, index, frames (playback and blending are separate) |
+| Collision and damage | the biped's `coll` and model: per node, a face of each material (edge ring, normal, region, node, material type); XBE `0x94f3f`, `0x94a37` multipliers, `0x956ab`, `0x9505c` coefficients | an assault-rifle projectile at the face centroid; victim, region, node, material; shielded and unshielded vitality loss against the source damage range, from one snapshot per trial |
+| Round control | Halo 1 has no multiplayer bots: the first applied control packet of the participant in the same round | the other seat's first move or fire tick against seat zero's; an early action or missing participant fails; no fixed countdown |
+
+The Blood Gulch shotgun has a clear press-latch bit and a fixed repeat rate,
+so a held trigger expects shots spaced by it. a30 uses a live player or
+actor of the source biped type, or instantiates that biped for a controlled
+trial. Weapons or actors the engine refuses are reported by name. The probes
+cover simulation only.
+
+Tolerances: automatic fire and reload are measured at tick boundaries, so an
+interval may land one tick either side (a semi-auto sweep presses every two
+ticks: floor of the source interval to its ceiling plus one tick). First-shot
+heat is sampled after the shot, so zero to one tick of cooling may have
+occurred. Damage and spread compare in single precision against the disc's
+bounds. Clip identity, frame counts, ammo, pellet counts, collision identity
+and round ordering have no tolerance.
 
 ## Boot sweep
 
 `scripts/h1-boot-sweep.sh` boots every Halo 1 level in the store in each
-sandbox of `SWEEP_SANDBOXES` (default `native halo2`), one headless serve
-on the fast tier each, and prints one tab-separated row per run:
+sandbox of `SWEEP_SANDBOXES` (default `native halo2`), one headless serve on
+the fast tier each, and prints one row per run:
 
 | Column | Source |
 |---|---|
 | `stem` | the level's entry, `<data>/tags/halo1/levels/<stem>.toml` |
-| `sandbox` | the `game.sandbox` it booted with (`--set`) |
+| `sandbox` | the `game.sandbox` it booted with |
 | `state` | `ok`; `boot` when `session.wait` for `gameplay` at `SWEEP_TICKS` map ticks (600) failed; `panic` when the serve log holds a panic or `unimplemented!` line |
 | `ledger_loops` | `sim.ledger` `loops` |
 | `arms` | `sim.arms` |
@@ -81,48 +102,25 @@ H2_DISC="$PWD/disc/halo2.iso" H2_IMAGE="/path/to/prebuilt-image" \
 H2_DATA="/path/to/installed-data" scripts/h1-boot-sweep.sh [stem...]
 ```
 
-Each run boots with `H2_LEVEL=<stem>`. The script exits non-zero if any
-row is not `ok`.
-## What is measured
+Each run boots with `H2_LEVEL=<stem>`; the script exits non-zero if any row
+is not `ok`.
 
-| Check | Halo 1 reference | Observation and decision |
-|---|---|---|
-| Trigger and cadence | The `weap` trigger array at `+0x4fc` supplies flags, rates, acceleration time, charge time and rounds per shot. The XBE at `0xbdd69` supplies the press-latch mask. The firing calculation at `0xbdd14` names the tick-frequency float. | Give the named weapon and use the local pad. Compare the shot ticks for a sustained pull and for separate presses. For semi-auto weapons also issue rapid alternating press/release inputs. Compare consecutive automatic shots to the source firing rate during spin-up and at speed. A gun with no trigger must emit zero shots. |
-| Shot count and spread | Trigger `+0x6e` gives pellets per shot, `+0x70` distribution angle, and `+0x78..0x80` minimum error and cone bounds. `+0x38` gives error acceleration time. | Count spawned projectiles in each barrel event. Read the applied cone from the fire routine, the live barrel fraction at `+0x1c` and the final direction of each launch. Check the interpolated cone, the direction envelope, that multiple spread samples actually vary from the unperturbed direction, and the fully bloomed cone under sustained automatic fire. |
-| Ammo, reload and heat | `weap +0x4f0` magazines give capacity, reload duration and rounds per reload. The trigger gives cost per shot and heat per round. The weapon gives cooling per second. | Compare the fresh magazine, rounds after separate presses and first-shot heat increase. Start a reload from known loaded and reserve counts with the normal reload button. Count from the first non-idle magazine state to the first loaded-count increase and check the filled magazine. |
-| Animation selection | Follow the `bipd` animation reference to `antr`. Read the unit, class and weapon-type slot indices, then read each referenced clip's name and frame count. A borrowed slot retains the clip it actually names. | Ask the live biped's native selector for stand, move, crouch, jump, aim, fire, reload, melee, throw and death requests where the source assigned a slot. Compare graph name, selected clip, index and frames. The printed result includes the engine's selected path. Both games' labels are expressed in Halo 2's naming vocabulary. The state request exercises graph lookup; playback, blending and the choice to enter a state are separate behaviours. |
-| Collision and damage | Follow the biped's `coll` and model references. Use the default permutation of each node and a face of each distinct surface material. Read its edge ring, plane normal, region, node name and material type. The XBE body and shield readers (`0x94f3f`, `0x94a37`) name the collision-material multipliers. `0x956ab` and `0x9505c` locate the damage effect's per-material coefficients. | Launch an assault-rifle projectile towards the face centroid in its current node pose. Check the actual victim, region, node and material. Compare shielded and unshielded impact vitality with the source rifle projectile's impact damage range, material multiplier and target vitality. Restore the same pre-hit snapshot for each trial. |
-| Round control | Halo 1 has no multiplayer bots. The reference is the participant's first applied control packet in the same converted round. | Compare the other seat's first movement/fire tick against seat zero's first control tick. An early action or missing participant fails. This is a relative ordering check, with no fixed countdown duration. |
-
-Differences from Halo 1 appear as failures. a30 uses a live
-player or actor of the source biped type when present, and instantiates that
-exact biped for a controlled trial when the type is absent at the checkpoint.
-Weapons or actors the engine refuses are reported by name. The four probes
-cover simulation behaviour. Pickup-prompt display requires a HUD check.
-
-Blood Gulch’s source shotgun has a clear press-latch bit and a fixed repeat rate, so the held-trigger check expects shots spaced by that rate. A fast repeating shotgun fails on cadence. The source assault rifle's spread grows over its error acceleration time.
-
-## Tolerances
-
-- Automatic fire and reload transitions are measured at tick boundaries.
-  A fractional interval can be reported one tick either side of the ideal
-  duration. A semi-auto pressure sweep has a new press every two ticks. The
-  observed interval must lie from the floor of the source interval through
-  its ceiling plus one tick for the next press.
-- First-shot heat is sampled at the boundary after the shot. Between zero
-  and one source tick of cooling can have occurred in that sample.
-- Damage uses the disc's own random damage bounds. The comparison applies
-  the bounds in single precision to the pre-impact vitality. Pellet spread
-  compares the measured unit-vector cosine to the source angular envelope
-  in single precision. Clip identity, frame counts, ammo, pellet counts,
-  collision identity and round ordering have no tolerance.
-
-## Integration tests
+## Tests
 
 ```sh
-cargo test -p agent probe
-cargo test -p h1objects --lib parity
+cargo xtask test -p agent probe
+cargo xtask test -p h1objects --lib parity
 cargo xtask test -p cmd-dev parity
 H1_ISO="$PWD/disc/halo1.iso" H2_DISC="$PWD/disc/halo2.iso" \
-  cargo test -p h1objects --test parity_disc -- --ignored --nocapture
+  cargo xtask test -p h1objects --disc -E 'test(parity_disc)'
 ```
+
+## What's left
+
+| Item | State | Where |
+|---|---|---|
+| Pickup-prompt display | not checked; needs a HUD check | `cmd-dev/src/parity` |
+| Vehicle boarding: the Ghost seat has no entry marker, so entry is the vehicle origin with H2's 60 degree and 1.25 m limits; Halo 1 boards from the side | open gap found 2026-12-05; no parity check | `probe.*`, `cmd-dev/src/parity` |
+| Weapons lie detached in the world while their unit is seated | open gap found 2026-12-05; no parity check | sim unit and weapon attach |
+| Vehicles (Scorpion, Ghost) draw partly depending on view angle | being fixed; a render gap, see [h1-shaders.md](../../rewrites/native-render/h1-shaders.md) | native render |
+| Campaign levels beyond a30 | no behaviour case; only the boot sweep covers them | `scripts/h1-parity.sh` |
