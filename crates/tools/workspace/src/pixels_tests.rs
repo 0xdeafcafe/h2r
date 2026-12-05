@@ -95,7 +95,7 @@ fn erase_clears_alpha_and_undo_and_redo_swap_the_texels() {
 
 #[test]
 fn fill_floods_the_connected_texels_within_the_tolerance() {
-    let mut d = Doc::new(4, 4, vec![0, 0, 0, 255].repeat(16)).unwrap();
+    let mut d = Doc::new(4, 4, [0, 0, 0, 255].repeat(16)).unwrap();
     let wall = Brush {
         size: 1.0,
         hardness: 1.0,

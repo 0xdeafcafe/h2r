@@ -281,7 +281,7 @@ mod tests {
         let options = RenderOptions::default();
         let report = FrameReport { id, options, stages: 1, draws: 5, render_passes: 3, submits: 2, vibey: None };
         // Unarmed: counters only.
-        let mut walk = observe(41)(id, options);
+        let walk = observe(41)(id, options);
         assert!(!walk.recording());
         walk.complete(&report, 9);
         let shown = agent::render::private_graph::display_stats().unwrap();

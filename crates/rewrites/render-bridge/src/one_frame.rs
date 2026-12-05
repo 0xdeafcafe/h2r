@@ -48,25 +48,6 @@ const MAIN_STEPS: [Step; 6] = [
     Step::Attachments,
 ];
 
-#[cfg(test)]
-mod order {
-    use super::{MAIN_STEPS, Step};
-
-    fn at(step: Step) -> usize {
-        MAIN_STEPS.iter().position(|&s| s == step).unwrap()
-    }
-
-    #[test]
-    fn the_effects_run_after_the_gather_publishes_the_visibility_struct() {
-        assert!(at(Step::Gather) < at(Step::FirstPersonEffects));
-        assert!(at(Step::Gather) < at(Step::MainEffects));
-        assert!(at(Step::Reset) < at(Step::FirstPersonEffects));
-        assert!(at(Step::PoseGather) < at(Step::FirstPersonEffects));
-        assert!(at(Step::FirstPersonEffects) < at(Step::MainEffects));
-        assert!(at(Step::Gather) < at(Step::Attachments));
-    }
-}
-
 /// The HUD's steps for `render.scene` (`hud_<step>`).
 pub fn hud_counters() -> Vec<(String, u64)> {
     hud::counters()
@@ -380,4 +361,23 @@ pub fn install(b: &mut Builder) {
             |cx| Box::pin(game::side(cx)),
         )
         .replaces_guest();
+}
+
+#[cfg(test)]
+mod order {
+    use super::{MAIN_STEPS, Step};
+
+    fn at(step: Step) -> usize {
+        MAIN_STEPS.iter().position(|&s| s == step).unwrap()
+    }
+
+    #[test]
+    fn the_effects_run_after_the_gather_publishes_the_visibility_struct() {
+        assert!(at(Step::Gather) < at(Step::FirstPersonEffects));
+        assert!(at(Step::Gather) < at(Step::MainEffects));
+        assert!(at(Step::Reset) < at(Step::FirstPersonEffects));
+        assert!(at(Step::PoseGather) < at(Step::FirstPersonEffects));
+        assert!(at(Step::FirstPersonEffects) < at(Step::MainEffects));
+        assert!(at(Step::Gather) < at(Step::Attachments));
+    }
 }

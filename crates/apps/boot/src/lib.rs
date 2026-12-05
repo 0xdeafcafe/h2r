@@ -619,7 +619,7 @@ fn run_configured(
     #[cfg(feature = "gpu")]
     // Live: a resize or a move to another display changes the raster the
     // layout is placed on, as it changes the one the renderer draws.
-    let mut active_size = output_size.clone();
+    let active_size = output_size.clone();
     std::fs::create_dir_all(&opts.data_root)?;
     let mut cfg = vfs::Config::new(&opts.data_root, x.certificate.title_id);
     cfg.mmap_disc = host_light;

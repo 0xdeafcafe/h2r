@@ -15,13 +15,15 @@
 //! and the game refuses that body by name, or Forge itself when it is the
 //! Monitor. Nothing is swapped for another body.
 
+#[cfg(test)]
+use map::TagQuery;
 use std::collections::BTreeMap;
 use std::io::Cursor;
 
 use content_kit::blockout::{Cost, cost_since};
 use forge_doc::bodies::{Body, Refused, Spec, TagPath};
 use map::build::TagSet;
-use map::{FourCC, Map, TagQuery};
+use map::{FourCC, Map};
 
 use crate::Error;
 

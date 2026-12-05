@@ -1678,7 +1678,7 @@ mod tests {
         );
         // Every alias names an image of its set.
         for (prefix, names) in ALIASES.iter().filter(|(p, _)| p.starts_with("menu/")) {
-            let n = layout(*prefix).sizes.len();
+            let n = layout(prefix).sizes.len();
             assert!(names.iter().all(|&(_, i)| i < n), "{prefix}");
         }
     }

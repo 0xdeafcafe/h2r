@@ -35,7 +35,7 @@ use render_bridge::native_map_work::{self, Stage as MapStage};
 use render_bridge::native_world::{Host, PartSet};
 use map::{Map, TagId};
 use native_render::camera::RenderCamera;
-use native_render::gpu::{DepthRule, GpuWorld, Image, PassStencil, PassViewport, WorldSelection};
+use native_render::gpu::{GpuWorld, Image, PassStencil, PassViewport, WorldSelection};
 use native_render::light_gpu::TextureDim;
 use native_render::load::{self, LoadedWorld};
 /// The decodes and the draw filter live in the renderer, where the editor
@@ -148,18 +148,6 @@ impl Ready {
 
     pub(crate) fn gpu(&self) -> std::sync::MutexGuard<'_, Option<GpuWorld>> {
         self.gpu.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    /// The GPU world with the renderer's device and scene formats, for a
-    /// stage's prewarm before any guest mask is cleared. A busy GPU world
-    /// prepares nothing.
-    pub(crate) fn with_pipeline_target<T>(
-        &self,
-        prepare: impl FnOnce(&mut GpuWorld, &wgpu::Device, wgpu::TextureFormat, wgpu::TextureFormat) -> Option<T>,
-    ) -> Option<T> {
-        let (device, color, depth) = pipeline_target();
-        let mut guard = self.gpu.try_lock().ok()?;
-        prepare(guard.as_mut()?, &device, color, depth)
     }
 }
 

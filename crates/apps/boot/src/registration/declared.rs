@@ -7,7 +7,6 @@
 //! with these answered, the only rows left are edges between the two
 //! libraries and a D3D body, which go once those are cut.
 
-use std::collections::BTreeSet;
 
 /// Words in the `.XTLID` section, the XDK's library table: it lists XNet
 /// API entries for the certification tools, and no title code reads it, so
@@ -43,6 +42,9 @@ pub(super) const XON_RD_WORDS: [u32; 21] = [
     0x003b_d660, 0x003b_d6b2, 0x003b_d973, 0x003b_da51, 0x003b_db6c, 0x003b_dcef, 0x003b_df6b, 0x003b_e3d9,
     0x003b_e58d, 0x003b_e9ed, 0x003b_ebd8, 0x003b_ebf2, 0x003b_ec3c,
 ];
+
+#[cfg(test)]
+use std::collections::BTreeSet;
 
 /// Every entry address the host answers, for [`emit::pruned::Replaced::declared`]:
 ///

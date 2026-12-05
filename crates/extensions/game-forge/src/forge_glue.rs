@@ -683,7 +683,7 @@ impl Feature for Hooks {
             driver
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .tick(&mut *c.ctx.memory());
+                .tick(&mut c.ctx.memory());
             Ok(())
         })
         // Forge's input sits after every other tick-after hook.

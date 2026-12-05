@@ -691,7 +691,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             t.quads.iter().map(|q| q.index).collect::<Vec<_>>(),
-            [b'a', b'a', b'b', b'b', b'c', b'c', b'd', b'd'].map(u32::from)
+            b"aabbccdd".map(u32::from)
         );
         // Each glyph where the measure puts it, 49 wide from 531: the
         // last ends one short of the point at 580. Its shadow is first.

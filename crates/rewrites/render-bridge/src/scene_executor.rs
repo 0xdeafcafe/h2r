@@ -220,6 +220,8 @@ impl SceneThread {
     /// guest RAM first (it reads `main`'s guest time, which takes the
     /// kernel lock, then takes `main`'s memory guard: call it with no
     /// runtime lock held). Never waits for the thread.
+    // A failed send hands the job back, so its executor returns to idle.
+    #[allow(clippy::result_large_err)]
     pub fn launch(
         &mut self,
         main: &Runtime,

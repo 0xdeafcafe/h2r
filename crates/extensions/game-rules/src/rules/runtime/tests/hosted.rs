@@ -94,7 +94,8 @@ fn script_index_role_options_reach_the_holder_and_a_guest_with_the_same_record()
 #[test]
 fn a_role_given_at_init_lasts_for_the_first_round_and_expires_at_the_next_reset() {
     let src = "rules \"Opening role\" 1\ntype slayer\non init { for each players p { role_traits(p, true) } }\n";
-    for index in [i32::from(::rules::SCRIPT_INDEX)] {
+    {
+        let index = i32::from(::rules::SCRIPT_INDEX);
         let store = Local::default();
         let (s, id) = hosting(&store, src);
         let (m, _) = guest(block(prefix(&id), 0), index);

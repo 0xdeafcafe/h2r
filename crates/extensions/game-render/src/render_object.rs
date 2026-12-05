@@ -309,7 +309,7 @@ fn explain_view(
     let mut out = RenderObject {
         handle: format!("{handle:#010x}"),
         frame: scene.id.frame,
-        tick: scene.id.tick as u32,
+        tick: scene.id.tick,
         view: key.clone(),
         ..Default::default()
     };

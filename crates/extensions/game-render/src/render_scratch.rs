@@ -29,7 +29,7 @@ use std::sync::{Arc, Mutex};
 use guest_layout::datum::layout;
 use guest_layout::GuestMemory;
 use hooks::render_rows::At;
-use hooks::{Builder, Feature, Flow, Manifest};
+use hooks::{Builder, Feature, Manifest};
 
 pub const ID: &str = "render-scratch";
 

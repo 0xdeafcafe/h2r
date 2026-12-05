@@ -19,7 +19,7 @@ use super::inspector;
 use crate::app::panel_state::Panel;
 use crate::ui::states;
 use crate::theme::{self, Fonts, icon};
-use crate::ui::map_list::{self, MapListUi};
+use crate::ui::map_list::MapListUi;
 use crate::viewport::Gpu;
 
 #[path = "disc.rs"]

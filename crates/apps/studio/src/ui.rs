@@ -1169,7 +1169,7 @@ impl Studio {
                         continue;
                     }
                     // A kind with nothing placed is listed only on ask.
-                    if b.len() == 0 && !show_empty {
+                    if b.is_empty() && !show_empty {
                         continue;
                     }
                     let count = if filter.is_empty() {

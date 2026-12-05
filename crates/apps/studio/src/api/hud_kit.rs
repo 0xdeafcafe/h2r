@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 
 use content::package::{Kind as ItemKind, Manifest};
 use hud_edit::Mode;
-use hud_kit::model::{Anchor, Art, Describe, Element, Hud, HudRef, Origin, Value as Cell, Values};
+use hud_kit::model::{Anchor, Art, Element, Hud, HudRef, Origin, Value as Cell, Values};
 use hud_kit::{Source, data, preview, views};
 use map::{FourCC, TagQuery};
 use serde_json::{Value, json};

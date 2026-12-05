@@ -199,18 +199,6 @@ fn keep_size(rect: [i16; 4], own: [i16; 4]) -> [i16; 4] {
     [rect[0], rect[1], rect[0] - (t - b), rect[1] + (r - l)]
 }
 
-#[cfg(test)]
-mod tests {
-    use super::keep_size;
-
-    /// A bitmap's file rect is a point: the widget keeps its image's size.
-    #[test]
-    fn a_bitmaps_file_rect_gives_its_top_left_only() {
-        assert_eq!(keep_size([108, 52, 108, 52], [100, -40, 20, 120]), [108, 52, 28, 212]);
-        assert_eq!(keep_size([0, 0, 0, 0], [10, 10, 0, 30]), [0, 0, -10, 20]);
-    }
-}
-
 /// `ui.apply_edits`: a retail edit file's edits made on the retail screen
 /// shown, so `ui.render` draws what the package build would make of it.
 fn apply_edits(app: &mut App, p: &P) -> Reply {
@@ -364,4 +352,16 @@ fn apply_edits(app: &mut App, p: &P) -> Reply {
         "art": drawn,
         "dirty": app.session.is_dirty(),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::keep_size;
+
+    /// A bitmap's file rect is a point: the widget keeps its image's size.
+    #[test]
+    fn a_bitmaps_file_rect_gives_its_top_left_only() {
+        assert_eq!(keep_size([108, 52, 108, 52], [100, -40, 20, 120]), [108, 52, 28, 212]);
+        assert_eq!(keep_size([0, 0, 0, 0], [10, 10, 0, 30]), [0, 0, -10, 20]);
+    }
 }

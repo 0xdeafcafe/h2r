@@ -131,12 +131,6 @@ fn index_groups(ix: &Index, a: &Address, limit: usize, g: &mut Groups) {
     }
 }
 
-/// The Links column of a node as the Bench draws it (`node.column`'s
-/// answer); `None` while the Index builds or for a node it refuses.
-pub(crate) fn links(app: &mut App, a: &Address) -> Option<serde_json::Value> {
-    links_up_to(app, a, 6)
-}
-
 /// The Links column with up to `limit` items of each edge.
 pub(crate) fn links_up_to(app: &mut App, a: &Address, limit: usize) -> Option<serde_json::Value> {
     let params = serde_json::json!({"address": a.to_string(), "limit": limit});
@@ -253,13 +247,6 @@ fn tag_of(s: &scenario_edit::Scenario, handle: u32) -> Option<::tags::repo::TagK
         .iter()
         .find(|(id, _)| id.0 == handle)
         .and_then(|(_, i)| Some(::tags::repo::TagKey::new(i.group, i.name.as_deref()?)))
-}
-
-// ---- library.list --------------------------------------------------------
-
-/// `library.list`'s answer for the Library drawer and the Repository.
-pub(crate) fn library_json(app: &mut App, params: &Value) -> Result<Value, String> {
-    library(app, &P(params)).map_err(|e| e.message)
 }
 
 /// `bench.live`'s answer for the Live lens.

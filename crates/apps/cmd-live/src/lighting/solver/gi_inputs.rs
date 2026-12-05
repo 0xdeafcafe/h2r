@@ -26,16 +26,10 @@ pub(in crate::lighting) struct GiReceiver {
     pub retail: [f32; 3],
 }
 
-pub(in crate::lighting) struct GiPage {
-    pub image: u32,
-    pub palette: u32,
-    pub width: u32,
-    pub height: u32,
-}
-
 pub(in crate::lighting) struct GiReceivers {
     pub receivers: Vec<GiReceiver>,
-    pub pages: Vec<GiPage>,
+    /// How many pages the receivers sit on.
+    pub pages: usize,
     pub runs: Vec<String>,
     pub warnings: Vec<String>,
 }
@@ -56,7 +50,7 @@ pub(in crate::lighting) fn gi_receivers<R: Read + Seek>(
     for level in [0u32, 1] {
         let mut out = GiReceivers {
             receivers: Vec::new(),
-            pages: Vec::new(),
+            pages: 0,
             runs: Vec::new(),
             warnings: inputs.warnings.clone(),
         };
@@ -81,13 +75,8 @@ pub(in crate::lighting) fn gi_receivers<R: Read + Seek>(
                     }
                 }
             };
-            let index = out.pages.len() as u32;
-            out.pages.push(GiPage {
-                image: page.image as u32,
-                palette: page.palette as u32,
-                width: mip.width,
-                height: mip.height,
-            });
+            let index = out.pages as u32;
+            out.pages += 1;
             let (w, h) = (mip.width as usize, mip.height as usize);
             let mut taken = vec![false; w * h];
             for pass in 0..2 {

@@ -47,9 +47,6 @@ use native_render::layers_load::Resolved as Loaded;
 /// (`native_first_person_glue`), each the set its layer 3 draws from.
 pub(crate) trait LayerModels: Send + Sync {
     fn lit(&self) -> &Mutex<Option<LitObjects>>;
-    /// Whether model `model` (a render record's `+4`) is uploaded and
-    /// current. Called without [`Self::lit`] held.
-    fn ready(&self, model: u32) -> bool;
 }
 
 struct Glue {
@@ -850,6 +847,11 @@ impl LayerViewPass {
     }
 }
 
+/// A stage's empty work: a logged gap draws nothing.
+fn nothing() -> StageWork {
+    StageWork::Encoded(gfx::external::ExternalEncoded { ranges: 0, draws: 0, passes: 0, commands: Box::new(|_| {}) })
+}
+
 #[cfg(test)]
 mod accumulation_tests {
     use super::{HashMap, LayerRun, LayerSamples, LayerViewPass, Pass, Segment, TargetRef, layer_segments, texaccum_index};
@@ -912,9 +914,4 @@ mod accumulation_tests {
         }
         assert_eq!(texaccum_index(&[refraction], true, false), 1);
     }
-}
-
-/// A stage's empty work: a logged gap draws nothing.
-fn nothing() -> StageWork {
-    StageWork::Encoded(gfx::external::ExternalEncoded { ranges: 0, draws: 0, passes: 0, commands: Box::new(|_| {}) })
 }

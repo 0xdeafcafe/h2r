@@ -20,7 +20,7 @@ fn count(outcome: &str, n: u64) {
     #[cfg(test)]
     TESTED.with(|t| *t.borrow_mut().entry(outcome.to_owned()).or_default() += n);
     #[cfg(not(test))]
-    crate::native_layers::count(15, &format!("effects_shadow_{outcome}"), n);
+    crate::native_layers::count(15, format!("effects_shadow_{outcome}"), n);
 }
 
 // Tests run in parallel and the outcome counters are process-wide: each

@@ -44,7 +44,7 @@ fn the_tutorials_window_glass_plans_into_the_blended_transparents() {
     let mut files = raw.0;
     let name = |map: &Map<_>, m: u16| map.tag(loaded.shaders[usize::from(m)]).ok().and_then(|t| t.name.clone()).unwrap_or_default();
     let is_glass = |n: &str| n.ends_with("glass_basic") || n.ends_with("glass_interior");
-    let scene: Vec<u32> = (0..256u32).map(|i| 0xff00_0000 | i * 0x0001_0101).collect();
+    let scene: Vec<u32> = (0..256u32).map(|i| 0xff00_0000 | (i * 0x0001_0101)).collect();
     let mut decoder = StageDecoder::new([Some(scene.clone()), Some(scene.clone()), Some(scene), None]);
     let mut images = StageImages::new();
     let view = layers_load::load(&mut map, &mut files, &loaded.shaders, &loaded.world, &HashMap::new(), &mut images, &mut decoder);

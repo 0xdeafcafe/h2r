@@ -388,7 +388,7 @@ mod tests {
         for s in 0..SIMPLE_STATES {
             m.set_u32(
                 engine::render_loop::states::HEADERS + 4 * s,
-                0x0004_0000 | 4 * s,
+                0x0004_0000 | (4 * s),
             )
             .unwrap();
         }
@@ -413,7 +413,7 @@ mod tests {
         render_state(&mut m, &d, 0x3b, 7).unwrap();
         assert_eq!(m.u32(HALO_STATES + 4 * 0x3b).unwrap(), 7);
         assert_eq!(m.u32(device_state::render_state(0x3b)).unwrap(), 7);
-        assert_eq!(*d.simple.lock().unwrap(), vec![(0x0004_0000 | 4 * 0x3b, 7)]);
+        assert_eq!(*d.simple.lock().unwrap(), vec![(0x0004_0000 | (4 * 0x3b), 7)]);
         assert_eq!(render_state(&mut m, &d, 0x88, 0), Err("state"));
     }
 

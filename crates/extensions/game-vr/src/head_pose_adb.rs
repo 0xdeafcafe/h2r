@@ -13,6 +13,7 @@
 //! permission is a line in the log and nothing more, and the game runs
 //! on whatever way the page was opened by hand.
 
+#[cfg(test)]
 use std::net::TcpListener;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -24,6 +25,12 @@ static EYES_OPEN: AtomicUsize = AtomicUsize::new(0);
 /// Held by `serve_eyes` for the life of one stream: the route keeper
 /// counts the streams to know when the headset has no way in.
 pub struct EyesGuard;
+
+impl Default for EyesGuard {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 impl EyesGuard {
     pub fn new() -> Self {
@@ -207,8 +214,8 @@ fn offer_devtools(quiet: &dyn Fn(&[&str]) -> bool) {
                 use std::io::{Read, Write};
                 stream.write_all(b"GET /json/version HTTP/1.0\r\n\r\n")?;
                 let mut head = [0u8; 12];
-                stream.read(&mut head)?;
-                Ok(head.starts_with(b"HTTP/1."))
+                let n = stream.read(&mut head)?;
+                Ok(head[..n].starts_with(b"HTTP/1."))
             })
             .unwrap_or(false);
             if answered {

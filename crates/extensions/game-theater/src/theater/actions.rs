@@ -20,10 +20,13 @@ use engine::players_seam::tick_input::{
 };
 use guest_layout::GuestMemory;
 use film::blam::{MAX_SEATS, SeatInput};
-use sim_world::{ApplyInput, ENTRY_BYTES};
+use sim_world::ApplyInput;
+#[cfg(test)]
+use sim_world::ENTRY_BYTES;
 
 use super::{Mode, Session, State, film_play, game_start};
 
+#[cfg(test)]
 const ACTION_BYTES: usize = ENTRY_BYTES;
 /// The film's body column: the apply's part of the tick input, encoded
 /// ([`ApplyInput::encode`]) and zero-padded.

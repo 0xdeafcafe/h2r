@@ -135,10 +135,9 @@ pub const ENTRIES: &[(u32, &str, &str)] = &[
 /// The last fence [`set_fence`] handed out.
 static FENCE: AtomicU32 = AtomicU32::new(0);
 
-/// What an entry does: answer with `eax` and pop `cleanup` bytes, or panic.
+/// What an entry does: set the fence, store a state, reset the defaults, or panic.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Answer {
-    Return { eax: Option<u32>, cleanup: u32 },
     SetFence,
     /// A state setter's store ([`device_state::set`]).
     State(device_state::Setter),
@@ -221,7 +220,6 @@ fn call(
 ) -> Result<TransferAbi, GuestFault> {
     let mut mem = ctx.memory();
     let (eax, cleanup) = match answer {
-        Answer::Return { eax, cleanup } => (eax, cleanup),
         Answer::SetFence => (Some(FENCE.fetch_add(1, Ordering::Relaxed).wrapping_add(1)), 4),
         Answer::State(s) => (None, device_state::set(s, cpu, &mut mem)?),
         Answer::DeviceDefaults => {

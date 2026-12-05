@@ -154,7 +154,6 @@ fn read(roots: &Roots, p: &P) -> Reply {
 /// A project built and written: what `project.build`, `project.play` and
 /// `doc.open {project}` share.
 pub(super) struct Made {
-    pub file: project::ProjectFile,
     pub built: project_build::Built,
     pub wrote: project_build::Wrote,
     pub took_ms: u64,
@@ -183,7 +182,6 @@ pub(super) fn build_and_write_with(
     let built = project_build::build(roots, &file, &tools()).map_err(failed)?;
     let wrote = project_build::write(roots, &built).map_err(failed)?;
     Ok(Made {
-        file,
         built,
         wrote,
         took_ms: started.elapsed().as_millis() as u64,

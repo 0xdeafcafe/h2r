@@ -471,6 +471,12 @@ pub mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     pub struct Temp(pub PathBuf);
+    impl Default for Temp {
+        fn default() -> Self {
+            Self::new()
+        }
+    }
+
     impl Temp {
         pub fn new() -> Self {
             static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -504,6 +510,7 @@ pub mod tests {
         b
     }
     /// An XISO with `fonts\font` ("glyphs") and `maps\level.map` ("disc map").
+    #[cfg(test)]
     fn iso(t: &Temp) -> PathBuf {
         iso_at(&t.0, b"disc map")
     }
@@ -541,6 +548,7 @@ pub mod tests {
             Some(original.to_ascii_uppercase())
         }
     }
+    #[cfg(test)]
     fn read(v: &mut vfs::Vfs, name: &str) -> Vec<u8> {
         let h = v.open(name, vfs::OpenOptions::default()).unwrap().handle;
         let mut buf = vec![0; v.query_information(h).unwrap().metadata.end_of_file as usize];
@@ -551,9 +559,11 @@ pub mod tests {
         v.close(h).unwrap();
         buf
     }
+    #[cfg(test)]
     fn mounted(t: &Temp, fonts: bool, maps: Option<&Path>) -> vfs::Vfs {
         mounted_with(t, fonts, maps, None)
     }
+    #[cfg(test)]
     fn mounted_with(
         t: &Temp,
         fonts: bool,
@@ -658,7 +668,9 @@ pub mod tests {
     }
 
     /// Replaces every map with a named synthetic one, as the pogo kit does.
+    #[cfg(test)]
     struct Maps;
+    #[cfg(test)]
     impl vfs::Rewrite for Maps {
         fn wants(&self, path: &str) -> bool {
             path.to_ascii_lowercase().starts_with("maps\\")
@@ -670,7 +682,9 @@ pub mod tests {
 
     /// Serves every map as an overlay over the disc's: its last byte
     /// written as `!`, the rest read from the disc by offset.
+    #[cfg(test)]
     struct Spliced;
+    #[cfg(test)]
     impl vfs::Rewrite for Spliced {
         fn wants(&self, path: &str) -> bool {
             path.to_ascii_lowercase().starts_with("maps\\")
@@ -923,6 +937,7 @@ pub mod tests {
 
     /// A package in `<data>/maps` for `level`: an IPS patch over the disc's
     /// map ("disc map" becomes "DISC map").
+    #[cfg(test)]
     fn level_package(t: &Temp) -> PathBuf {
         let root = packages_dir(&t.0.join("data"));
         let dir = root.join("level-mod");
@@ -939,6 +954,7 @@ pub mod tests {
     }
 
     /// Everything the guest sees of the disc, for comparing mounts.
+    #[cfg(test)]
     fn observe(v: &mut vfs::Vfs) -> Vec<String> {
         let mut seen = Vec::new();
         for name in ["D:\\maps\\level.map", "D:\\fonts\\font"] {

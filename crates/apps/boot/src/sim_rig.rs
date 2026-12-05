@@ -379,9 +379,7 @@ impl Rig {
         let code: Vec<Mapping> = fixture
             .layout
             .mappings
-            .iter()
-            .cloned()
-            .filter(|m| interp.text.iter().any(|t| m.virtual_start < t.end && t.start < m.virtual_start.saturating_add(m.len)))
+            .iter().filter(|&m| interp.text.iter().any(|t| m.virtual_start < t.end && t.start < m.virtual_start.saturating_add(m.len))).cloned()
             .collect();
         restore(&rt, &fixture, code)?;
 
@@ -734,20 +732,4 @@ fn pins_of(allocs: &Option<Vec<snapshot::features::AllocRecord>>, path: &Path) -
 fn layout_problems(pins: &[hooks::arena::Pin], ours: &[hooks::Alloc]) -> Option<String> {
     let diff = hooks::arena::pin_differences(pins, ours);
     (!diff.is_empty()).then(|| diff.join("; "))
-}
-
-/// The on features this plan and the fixture's game differ by, from the
-/// build key's `; features a,b,...` list.
-fn feature_diff(plan: &hooks::Plan, key: &str) -> String {
-    let theirs: std::collections::BTreeSet<&str> = key
-        .split_once("; features ")
-        .map(|(_, rest)| rest.split(';').next().unwrap_or(""))
-        .unwrap_or("")
-        .split(',')
-        .filter(|s| !s.is_empty())
-        .collect();
-    let ours: std::collections::BTreeSet<&str> = plan.features.iter().filter(|f| f.off.is_none()).map(|f| f.id).collect();
-    let only_ours: Vec<_> = ours.difference(&theirs).collect();
-    let only_theirs: Vec<_> = theirs.difference(&ours).collect();
-    format!("features only in this plan {only_ours:?}, only in the fixture's {only_theirs:?}")
 }

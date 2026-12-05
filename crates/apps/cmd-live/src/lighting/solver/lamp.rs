@@ -72,7 +72,6 @@ pub(in crate::lighting) fn list<R: Read + Seek>(map: &mut Map<R>, bsp: usize) ->
 
 /// A placed sphere the bake may have counted, for live GI's sources.
 pub(in crate::lighting) struct BakedLamp {
-    pub index: usize,
     pub definition: TagId,
     pub name: String,
     pub position: [f32; 3],
@@ -99,7 +98,6 @@ pub(in crate::lighting) fn baked<R: Read + Seek>(map: &mut Map<R>, bsp: usize) -
         placed += 1;
         match Placement::decode(row, &palette, index, bsp).and_then(|p| Ok((p.definition, p.resolve(map)?))) {
             Ok((definition, lamp)) => lamps.push(BakedLamp {
-                index,
                 definition,
                 name: lamp.name,
                 position: lamp.position,

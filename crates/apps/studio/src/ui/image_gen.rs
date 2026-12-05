@@ -100,7 +100,7 @@ pub(super) fn body(
             s.width, s.height, s.format
         )),
         Err(e) => {
-            crate::ui::states::failed(ui, "This slot cannot take a generated picture", e.to_string());
+            crate::ui::states::failed(ui, "This slot cannot take a generated picture", e);
         }
     }
     if let Ok(slot) = &slot {

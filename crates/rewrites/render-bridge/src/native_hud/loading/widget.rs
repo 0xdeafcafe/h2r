@@ -217,7 +217,6 @@ pub(super) fn place(b: &mut hooks::Builder) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use guest_layout::GuestMemory;
     use guest_layout::entry::{Regs, testing::run};
     use guest_layout::testing::FakeGuest;
 

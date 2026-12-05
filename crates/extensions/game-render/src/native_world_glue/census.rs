@@ -118,7 +118,7 @@ pub fn bsp<R: Read + Seek>(
             Err(format!("a part's lightmap page does not decode ({why})"))
         }
     };
-    let stand_in: Vec<u32> = (0..256u32).map(|i| 0xff00_0000 | i * 0x0001_0101).collect();
+    let stand_in: Vec<u32> = (0..256u32).map(|i| 0xff00_0000 | (i * 0x0001_0101)).collect();
     let mut decoder = StageDecoder::new([Some(stand_in.clone()), Some(stand_in.clone()), Some(stand_in.clone()), Some(stand_in)]);
     let mut layered_images = LayeredImages::new();
     let stage_world = World {

@@ -303,7 +303,7 @@ pub(super) fn load(
         warnings,
         glow_names,
         light_names,
-        pages: read.pages.len(),
+        pages: read.pages,
     })
 }
 

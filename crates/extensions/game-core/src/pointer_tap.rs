@@ -289,7 +289,6 @@ impl Dir {
 }
 
 struct Goal {
-    screen: u32,
     widget: u32,
     kind: Kind,
     list: Option<u32>,
@@ -404,10 +403,7 @@ impl PointerTap {
                 self.goal = under.as_ref().map(|u| Self::goal_of(u, None));
             }
             if p.primary_edge == Some(true) {
-                match under {
-                    Some(u) => self.goal = Some(Self::goal_of(&u, Some(now))),
-                    None => {}
-                }
+                if let Some(u) = under { self.goal = Some(Self::goal_of(&u, Some(now))) }
             }
         }
 
@@ -471,7 +467,6 @@ impl PointerTap {
 
     fn goal_of(u: &Under, click_at: Option<u64>) -> Goal {
         Goal {
-            screen: u.target.screen,
             widget: u.widget,
             kind: u.kind,
             list: u.list,

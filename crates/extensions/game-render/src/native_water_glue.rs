@@ -164,7 +164,7 @@ pub fn load<R: std::io::Read + std::io::Seek>(
                     };
                     if let Some(cause) = refusal {
                         *refused.entry(cause.into()).or_default() += 1;
-                        render_bridge::native_layers::count(WATER_LATE_LAYER.into(), &format!("refused_{cause}_load"), 1);
+                        render_bridge::native_layers::count(WATER_LATE_LAYER.into(), format!("refused_{cause}_load"), 1);
                         continue;
                     }
                 }

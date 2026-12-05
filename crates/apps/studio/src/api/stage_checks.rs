@@ -21,7 +21,9 @@ use serde_json::{Value, json};
 use super::checks::{Finding, Severity};
 use crate::App;
 use crate::app::subject::STAGE_BAY;
-use crate::play::stage::{self as play, LIGHTINGS, Link, Plan};
+#[cfg(test)]
+use crate::play::stage::LIGHTINGS;
+use crate::play::stage::{self as play, Link, Plan};
 
 /// The `first` shot: the player's own view with the HUD.
 pub const FIRST: &str = play::FIRST_SHOT;
@@ -43,10 +45,13 @@ pub const GOLDEN_MAX: f64 = 0.01;
 /// `golden` compares a channel within this.
 pub const GOLDEN_DIFF: u8 = 8;
 /// `agrees`: the farthest the mean colours may be apart (0 to 1 a channel).
+#[cfg(test)]
 pub const AGREES_COLOUR: f64 = 0.2;
 /// `agrees`: the least silhouette overlap (intersection over union).
+#[cfg(test)]
 pub const AGREES_OVERLAP: f64 = 0.5;
 /// `scale`: the largest relative error of the bounds on any axis.
+#[cfg(test)]
 pub const SCALE_BAR: f32 = 0.1;
 /// Fewer subject pixels than this and `lit` reads the whole frame.
 const MIN_SUBJECT: usize = 64;
@@ -361,6 +366,7 @@ pub fn golden(shot: &Picture, reference: &Picture) -> Result<Verdict, String> {
 
 /// The pixels of `p` that differ from its top-left pixel: the silhouette
 /// over a plain background.
+#[cfg(test)]
 fn silhouette(p: &Picture) -> Vec<bool> {
     let bg = p.px(0).to_vec();
     (0..p.pixels())
@@ -368,6 +374,7 @@ fn silhouette(p: &Picture) -> Vec<bool> {
         .collect()
 }
 
+#[cfg(test)]
 fn mean_colour(p: &Picture, mask: &[bool]) -> [f64; 3] {
     let mut sum = [0.0; 3];
     let mut n = 0.0;
@@ -389,6 +396,7 @@ fn mean_colour(p: &Picture, mask: &[bool]) -> [f64; 3] {
 /// `agrees`: Studio's render (`model.render`) and the game's shot from the
 /// same camera, each over a plain background, overlap in silhouette and
 /// are near in mean colour. Loose on purpose.
+#[cfg(test)]
 pub fn agrees(game: &Picture, studio: &Picture) -> Result<Verdict, String> {
     same_size(game, studio)?;
     let (a, b) = (silhouette(game), silhouette(studio));
@@ -418,6 +426,7 @@ pub fn spawned(in_world: bool, held: Option<bool>) -> Verdict {
 
 /// `scale`: the object's bounds against the size the kit declares, each
 /// axis within [`SCALE_BAR`] of it.
+#[cfg(test)]
 pub fn scale(declared: [f32; 3], bounds: [f32; 3]) -> Verdict {
     let error = declared
         .iter()
@@ -848,6 +857,7 @@ pub fn findings(last: &Value, target: Option<&str>) -> Vec<Finding> {
 
 /// The shots a bay's run takes, by file stem (`<bay>-<shot>-<lighting>`):
 /// each camera of the layout, then `first`, in both lightings.
+#[cfg(test)]
 pub fn shot_stems(bay: &str, first: bool) -> Result<Vec<String>, String> {
     let layout = play::layout()?;
     let mut names: Vec<String> = play::cameras(&layout, bay, &[])?

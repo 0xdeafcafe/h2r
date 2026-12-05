@@ -105,7 +105,7 @@ edits:
         ui.package
             .manifest
             .items
-            .retain(|item| item.source.as_ref().map_or(true, |s| !others.contains(s)));
+            .retain(|item| item.source.as_ref().is_none_or(|s| !others.contains(s)));
         for other in &others {
             ui.files.remove(other);
         }
