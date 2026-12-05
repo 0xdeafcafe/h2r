@@ -399,3 +399,50 @@ fn nnls_keeps_scales_non_negative() {
     let s = fit::nnls(&[1.0, 0.0, 0.0, 1.0], &[1.0, -1.0], 2);
     assert!((s[0] - 1.0).abs() < 1e-9 && s[1] == 0.0);
 }
+
+/// A frustum lamp at (0, 0, 4) facing down: a 90 degree cone (slope 1), full
+/// to depth 2 and fading to nothing at depth 6.
+fn spot() -> PointLight {
+    PointLight {
+        position: [0.0, 0.0, 4.0],
+        radius: 6.0,
+        definition: 0,
+        cone: Some(Cone {
+            axis: [0.0, 0.0, -1.0],
+            right: [0.0, 1.0, 0.0],
+            up: [1.0, 0.0, 0.0],
+            slopes: [1.0, 1.0],
+            near_extent: [0.0, 0.0],
+            falloff: 2.0,
+            cutoff: 6.0,
+        }),
+    }
+}
+
+#[test]
+fn a_spot_lights_a_texel_inside_its_cone_and_not_outside() {
+    let cone = spot().cone.unwrap();
+    // Below the lamp at depth 4: inside the fade, half way.
+    assert_eq!(cone.profile([0.0, 0.0, -4.0]), Some(0.5));
+    // Near the cone's edge (slope 1) and just past it.
+    assert!(cone.profile([3.9, 0.0, -4.0]).is_some());
+    assert!(cone.profile([4.1, 0.0, -4.0]).is_none());
+    assert!(cone.profile([0.0, 4.1, -4.0]).is_none());
+    // Full strength before the falloff; nothing behind or past the cutoff.
+    assert_eq!(cone.profile([0.0, 0.0, -1.0]), Some(1.0));
+    assert!(cone.profile([0.0, 0.0, 1.0]).is_none());
+    assert!(cone.profile([0.0, 0.0, -6.0]).is_none());
+}
+
+#[test]
+fn a_spot_shares_light_to_a_floor_under_it_only() {
+    let tris = face(2, 0.0, [-20.0, -20.0], [20.0, 20.0], true, 0, 0).to_vec();
+    let world = World::new(tris, vec![GREY], &Solid);
+    let (spot, up) = (spot(), [0.0, 0.0, 1.0]);
+    let under = transport::light_share(&world, &spot, [0.0, 0.0, 0.0], up).unwrap();
+    assert!((under - 0.5).abs() < 1e-3, "{under}");
+    // Depth 4, 3 to the side: inside the cone, lit at a slant.
+    let beside = transport::light_share(&world, &spot, [3.0, 0.0, 0.0], up).unwrap();
+    assert!(beside > 0.0 && beside < under);
+    assert!(transport::light_share(&world, &spot, [5.0, 0.0, 0.0], up).is_none());
+}

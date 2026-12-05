@@ -216,6 +216,7 @@ fn point_lamp_fit_recovers_the_floor_pool_up_to_channel_quantization() {
         name: "invented ceiling lamp".into(),
         position,
         radius,
+        cone: None,
     });
     // Roof halfway between floor and lamp has its edge directly underneath
     // the emitter. Ray convergence therefore leaves the same half-lit

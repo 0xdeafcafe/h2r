@@ -17,7 +17,7 @@
 use crate::accumulate::{Accumulator, BakedPage, SunInput};
 use crate::receivers::{self, Mesh, Page, Texel};
 use crate::solve::Solved;
-use crate::transport::{Cell, Transport, hash01, par_map, point_share};
+use crate::transport::{Cell, Transport, hash01, light_share, par_map};
 use crate::{Material, Sources, V3, World, add, cross, dot, mul, scale, unit};
 use std::collections::HashMap;
 
@@ -278,7 +278,7 @@ fn direct(scene: &Scene, p: V3, n: V3, albedo: V3, s: &mut Stream) -> V3 {
     if count > 0 {
         let j = ((s.next() * count as f32) as usize).min(count - 1);
         let l = &scene.sources.lights[j];
-        if let Some(share) = point_share(world, l.position, l.radius, p, n) {
+        if let Some(share) = light_share(world, l, p, n) {
             e = add(e, scale(scene.lights.lights[j], share * count as f32));
         }
     }
