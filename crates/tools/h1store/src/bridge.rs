@@ -132,6 +132,11 @@ impl Lay<'_> {
     /// Lays `b` out as node `index` (already reserved).
     fn node(&mut self, index: usize, b: &Block, count: u32, size: u32) -> Result<()> {
         if b.sort_by_string_id.is_some() {
+            // The store keeps no element order. An animation graph's
+            // lookup tree (modes, classes, types, actions, overlays,
+            // damage sets) is laid out in string-ID order again when a map
+            // is built from the store (`tags::repo::build`,
+            // `sort_graph_lookups`).
             self.losses
                 .push("elements sorted by string ID at build (not kept)".into());
         }

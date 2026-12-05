@@ -482,7 +482,7 @@ pub(crate) async fn frame_effects(cx: &Cx) -> Result<(), EntryError> {
 /// | the view's user `[0x004b9ed8]` is -1 | `0x0003d316`..`0x0003d31f` | `no_user` |
 /// | the user's camera is not the first person's with no blend (`0x00155760` not 0) | `0x0003d328`..`0x0003d32a` | `camera_blend`, `camera_kind_<kind>` |
 /// | the user has no player (`[[0x004e8c20] + 0xc + 4 * user]` is -1) | `0x0003d32c`..`0x0003d338` | `no_player` |
-/// | `0x00165f16` returns 0 | `0x0003d36a` | `pose_zero_block_empty`, `pose_zero_block_unit_differs`, `pose_zero_after_block` |
+/// | `0x00165f16` returns 0 | `0x0003d36a` | `pose_zero_<gate>`, see [`pose_gate`] |
 fn gather_gate(m: &dyn GuestMemory) -> String {
     gate(m).unwrap_or_else(|_| "unreadable".to_owned())
 }
@@ -497,7 +497,6 @@ fn gate(m: &dyn GuestMemory) -> Result<String, guest_layout::memory::MemFault> {
     const NO_BLEND: u32 = 0x0045_dbd8;
     const GLOBALS: u32 = 0x004e_8c20;
     const PLAYERS: u32 = 0x004e_8c24;
-    const BLOCKS: u32 = 0x004e_9bc8;
     let observer = m.u32(OBSERVER)?;
     if observer != 0 && m.u8(observer)? == 0 && m.u16(observer.wrapping_add(2))? & 1 != 0 {
         return Ok("observer_unit".to_owned());
@@ -523,15 +522,58 @@ fn gate(m: &dyn GuestMemory) -> Result<String, guest_layout::memory::MemFault> {
     }
     let record = m.u32(m.u32(PLAYERS)?.wrapping_add(0x44))?.wrapping_add((handle & 0xffff).wrapping_mul(0x21c));
     let unit = m.u32(record.wrapping_add(0x2c))?;
-    let held = m.u32(m.u32(BLOCKS)?.wrapping_add(user.wrapping_mul(0x20cc)).wrapping_add(4))?;
-    Ok(if held == u32::MAX {
-        "pose_zero_block_empty"
-    } else if held != unit {
-        "pose_zero_block_unit_differs"
-    } else {
-        "pose_zero_after_block"
+    pose_gate(m, user, unit).map(str::to_owned)
+}
+
+/// Which of `0x00165f16`'s gates returned 0 for `user` and `unit`, in its
+/// order (`h2 disasm 0x00165f16`):
+///
+/// | Gate | Guest | Name |
+/// |---|---|---|
+/// | campaign (`[[0x004e6948] + 8]` 1) with the Blind skull's byte `[0x004f55e2]` | `0x00165f1f`..`0x00165f39` | `pose_zero_blind` |
+/// | neither slot of the block (`+0xc`, `0x1010` each) has flag bit 0 | `0x00165f68`..`0x00165f84` | `pose_zero_no_slot_on` |
+/// | neither slot holds a weapon (`+4` -1) | `0x00165f8a` | `pose_zero_no_slot_weapon` |
+/// | the block's unit (`+4`) is not the player's, or is -1 | `0x00165f92`..`0x00165fa2` | `pose_zero_block_unit_differs`, `pose_zero_block_empty` |
+/// | the block's selection (`+8`) is outside the globals' player representations (`[[0x004e034c] + 0x138]`) | `0x00165fa8`..`0x00165fbf` | `pose_zero_selection` |
+///
+/// Past them the function returns at least 1; `pose_zero_past_gates` says
+/// the memory read here is not what the call saw.
+fn pose_gate(m: &dyn GuestMemory, user: u32, unit: u32) -> Result<&'static str, guest_layout::memory::MemFault> {
+    const ENGINE: u32 = 0x004e_6948;
+    const BLIND: u32 = 0x004f_55e2;
+    const BLOCKS: u32 = 0x004e_9bc8;
+    const BLOCK_LEN: u32 = 0x20cc;
+    const SLOTS: u32 = 0xc;
+    const SLOT_LEN: u32 = 0x1010;
+    const SESSION: u32 = 0x004e_034c;
+    if m.u32(m.u32(ENGINE)?.wrapping_add(8))? == 1 && m.u8(BLIND)? != 0 {
+        return Ok("pose_zero_blind");
     }
-    .to_owned())
+    let block = m.u32(BLOCKS)?.wrapping_add(user.wrapping_mul(BLOCK_LEN));
+    let (mut on, mut weapon) = (false, false);
+    for slot in 0..2 {
+        let s = block.wrapping_add(SLOTS).wrapping_add(slot * SLOT_LEN);
+        on |= m.u8(s)? & 1 != 0;
+        weapon |= m.u32(s.wrapping_add(4))? != u32::MAX;
+    }
+    if !on {
+        return Ok("pose_zero_no_slot_on");
+    }
+    if !weapon {
+        return Ok("pose_zero_no_slot_weapon");
+    }
+    let held = m.u32(block.wrapping_add(4))?;
+    if held == u32::MAX {
+        return Ok("pose_zero_block_empty");
+    }
+    if held != unit {
+        return Ok("pose_zero_block_unit_differs");
+    }
+    let selection = m.u32(block.wrapping_add(8))? as i32;
+    if selection < 0 || selection >= m.u32(m.u32(SESSION)?.wrapping_add(0x138))? as i32 {
+        return Ok("pose_zero_selection");
+    }
+    Ok("pose_zero_past_gates")
 }
 
 pub(crate) fn frame_draw(mem: &mut dyn GuestMemory, key: frame_scene::ViewKey, camera: frame_scene::Camera) {
@@ -623,6 +665,7 @@ mod gate_tests {
 
     const USER: u32 = 0x004b_9ed8;
     const CAMERA: u32 = 0x004e_8c44;
+    const SLOT: u32 = 0x0062_1000 + 0xc;
 
     /// A game with local user 0 on player 0, whose unit is `unit`, in the
     /// first-person camera, and a first-person block holding `held`.
@@ -636,14 +679,33 @@ mod gate_tests {
         g.put_u32(0x004e_8c24, 0x0061_0000).put_u32(0x0061_0000 + 0x44, 0x0062_0000);
         g.put_u32(0x0062_0000 + 0x2c, unit);
         g.put_u32(0x004e_9bc8, 0x0062_1000).put_u32(0x0062_1000 + 4, held);
+        // Slot 0 on and holding weapon 3; slot 1 off and empty; selection 0
+        // of 4 representations; multiplayer engine with the Blind byte clear.
+        g.put_u8(SLOT, 1).put_u32(SLOT + 4, 3).put_u32(SLOT + 0x1010 + 4, u32::MAX).put_u32(0x0062_1000 + 8, 0);
+        g.map(0x004e_0000, 0x1000).map(0x004e_6000, 0x1000).map(0x004f_5000, 0x1000).map(0x0063_0000, 0x1000);
+        g.put_u32(0x004e_034c, 0x0063_0000).put_u32(0x0063_0000 + 0x138, 4);
+        g.put_u32(0x004e_6948, 0x0063_0800).put_u32(0x0063_0800 + 8, 2);
         g
     }
 
     #[test]
     fn a_zero_count_names_the_gate_that_closed() {
-        assert_eq!(gate(&guest(7, 7)).unwrap(), "pose_zero_after_block");
+        assert_eq!(gate(&guest(7, 7)).unwrap(), "pose_zero_past_gates");
         assert_eq!(gate(&guest(u32::MAX, 7)).unwrap(), "pose_zero_block_empty");
         assert_eq!(gate(&guest(6, 7)).unwrap(), "pose_zero_block_unit_differs");
+        // A weapon whose animation never bound leaves the slot's on bit clear.
+        let mut g = guest(7, 7);
+        g.put_u8(SLOT, 0);
+        assert_eq!(gate(&g).unwrap(), "pose_zero_no_slot_on");
+        let mut g = guest(7, 7);
+        g.put_u32(SLOT + 4, u32::MAX);
+        assert_eq!(gate(&g).unwrap(), "pose_zero_no_slot_weapon");
+        let mut g = guest(7, 7);
+        g.put_u32(0x0062_1000 + 8, 4);
+        assert_eq!(gate(&g).unwrap(), "pose_zero_selection");
+        let mut g = guest(7, 7);
+        g.put_u32(0x0063_0800 + 8, 1).put_u8(0x004f_55e2, 1);
+        assert_eq!(gate(&g).unwrap(), "pose_zero_blind");
         let mut g = guest(7, 7);
         g.put_u32(0x004b_72c0, 2);
         assert_eq!(gate(&g).unwrap(), "view_unit_word");

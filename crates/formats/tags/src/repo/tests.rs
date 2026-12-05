@@ -2408,3 +2408,96 @@ fn h2x_set_names_orders_and_round_trips() {
     assert!(m.to_text().contains("set\th2x\n"));
     assert_eq!(Manifest::parse(&m.to_text()).unwrap().set, MapSet::H2x);
 }
+
+/// An animation graph's lookup tree is laid out in string-ID order at the
+/// build, whatever order the stored tag holds it in: the engine finds a
+/// mode, class, type and action by binary search (E `0x001dd560`), and a
+/// stored tag's names only get their IDs here. A Halo 1 weapon's
+/// first-person actions in name order (`firing`, `idle`, `ready`) hid
+/// `idle` and `ready` from the search. Each element's other words, and
+/// its subtree, move with it.
+#[test]
+fn an_animation_graphs_lookup_tree_is_laid_out_in_string_id_order() {
+    fn node(count: u32, size: u32, fields: Vec<(u32, Value)>, bytes: Vec<u8>) -> Node {
+        assert_eq!(bytes.len(), (count * size) as usize);
+        Node { bytes, count, size, align: 4, fields }
+    }
+    fn put(bytes: &mut [u8], at: usize, word: &[u8]) {
+        bytes[at..at + word.len()].copy_from_slice(word);
+    }
+    let s = |x: &str| Value::String(x.into());
+    let mut root = vec![0u8; 0xbc];
+    put(&mut root, 0x34, &2u32.to_le_bytes());
+    // Modes `combat` (6 letters) then `any` (3); `combat`'s one class and
+    // type, and the type's three actions and two overlays, in name order.
+    let mut modes = vec![0u8; 0x28];
+    put(&mut modes, 4, &1u32.to_le_bytes());
+    let mut classes = vec![0u8; 0x14];
+    put(&mut classes, 4, &1u32.to_le_bytes());
+    let mut types = vec![0u8; 0x34];
+    put(&mut types, 4, &3u32.to_le_bytes());
+    put(&mut types, 0xc, &2u32.to_le_bytes());
+    let mut actions = vec![0u8; 0x18];
+    for (k, animation) in [7u16, 8, 9].into_iter().enumerate() {
+        put(&mut actions, k * 8 + 4, &u16::MAX.to_le_bytes());
+        put(&mut actions, k * 8 + 6, &animation.to_le_bytes());
+    }
+    let mut overlays = vec![0u8; 0x10];
+    put(&mut overlays, 6, &1u16.to_le_bytes());
+    put(&mut overlays, 0xe, &2u16.to_le_bytes());
+    let jmad = LooseTag {
+        key: TagKey::new(g(b"jmad"), "a\\fp"),
+        body: Body::Tree(Tree {
+            region: Region::Metadata,
+            nodes: vec![
+                node(1, 0xbc, vec![(0x34, Value::Block(1))], root),
+                node(2, 0x14, vec![(0, s("combat")), (4, Value::Block(2)), (0x14, s("any"))], modes),
+                node(1, 0x14, vec![(0, s("any")), (4, Value::Block(3))], classes),
+                node(1, 0x34, vec![(0, s("any")), (4, Value::Block(4)), (0xc, Value::Block(5))], types),
+                node(3, 8, vec![(0, s("firing")), (8, s("idle")), (0x10, s("ready"))], actions),
+                node(2, 8, vec![(0, s("overlays")), (8, s("moving"))], overlays),
+            ],
+            raws: Vec::new(),
+            losses: Vec::new(),
+        }),
+    };
+    let mut src = sample();
+    src.groups.push(map::TagGroup { class: g(b"jmad"), parent: None, grandparent: None });
+    src.tags.push(jmad);
+    let tags = src.tags.clone();
+    let (set, _) = to_tag_set(&mut src, &tags, &options()).unwrap();
+    let mut map = Map::from_reader(Cursor::new(set.build().unwrap().0)).unwrap();
+    let query = || map::TagQuery::NameInGroup("a\\fp", g(b"jmad"));
+    let at = map.tag(query()).unwrap().location.unwrap().address;
+    let b = map.read_tag_bytes(query()).unwrap();
+    let strings = map.strings().to_vec();
+    let slice = |addr: u32, n: usize| &b[(addr - at) as usize..(addr - at) as usize + n];
+    let word = |addr: u32| u32::from_le_bytes(slice(addr, 4).try_into().unwrap());
+    let half = |addr: u32| u16::from_le_bytes(slice(addr, 2).try_into().unwrap());
+    // A block field's elements: (name, ID, address).
+    let elements = |field: u32, stride: u32| -> Vec<(String, u32, u32)> {
+        let (count, first) = (word(field), word(field + 4));
+        (0..count)
+            .map(|i| {
+                let id = word(first + i * stride);
+                (strings[(id & 0xff_ffff) as usize].clone().unwrap(), id, first + i * stride)
+            })
+            .collect()
+    };
+    let in_order = |e: &[(String, u32, u32)]| {
+        assert!(e.windows(2).all(|w| (w[0].1 as i32) < (w[1].1 as i32)), "{e:x?}");
+        e.iter().map(|x| x.0.clone()).collect::<Vec<_>>()
+    };
+    let modes = elements(at + 0x34, 0x14);
+    assert_eq!(in_order(&modes), ["any", "combat"]);
+    let classes = elements(modes[1].2 + 4, 0x14);
+    assert_eq!(in_order(&classes), ["any"], "combat's classes moved with it");
+    let types = elements(classes[0].2 + 4, 0x34);
+    assert_eq!(in_order(&types), ["any"]);
+    let actions = elements(types[0].2 + 4, 8);
+    assert_eq!(in_order(&actions), ["idle", "ready", "firing"]);
+    assert_eq!(actions.iter().map(|a| half(a.2 + 6)).collect::<Vec<_>>(), [8, 9, 7], "each action keeps its animation");
+    let overlays = elements(types[0].2 + 0xc, 8);
+    assert_eq!(in_order(&overlays), ["moving", "overlays"]);
+    assert_eq!(overlays.iter().map(|o| half(o.2 + 6)).collect::<Vec<_>>(), [2, 1]);
+}
