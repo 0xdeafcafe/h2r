@@ -581,22 +581,41 @@ fn scatter_block<T: RecordImage, M: MemMut + ?Sized>(m: &mut M, at: u32, block: 
         return Ok(());
     }
     BLOCKS_COMPARED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let mut now = vec![0u8; image.len()];
+    let mut now = take_buf(image.len());
     m.read_bytes(addr, &mut now)?;
     if now != image {
         m.write_bytes(addr, &image)?;
     }
+    give_buf(now);
     *held = BlockImage { addr, image };
     Ok(())
 }
 
+thread_local! {
+    /// The buffer a scatter reads the guest's bytes into to compare them, kept between stores.
+    static COMPARE_BUF: std::cell::Cell<Vec<u8>> = const { std::cell::Cell::new(Vec::new()) };
+}
+
+/// The kept compare buffer, zeroed to `len` bytes; hand it back with [`give_buf`].
+fn take_buf(len: usize) -> Vec<u8> {
+    let mut buf = COMPARE_BUF.with(|b| b.take());
+    buf.clear();
+    buf.resize(len, 0);
+    buf
+}
+
+fn give_buf(buf: Vec<u8>) {
+    COMPARE_BUF.with(|b| b.set(buf));
+}
+
 /// `bytes` stored at `at` when the guest's differ, as a block is ([`scatter_block`]).
 fn store_changed<M: MemMut + ?Sized>(m: &mut M, at: u32, bytes: &[u8]) -> Result<(), Fault> {
-    let mut held = vec![0u8; bytes.len()];
+    let mut held = take_buf(bytes.len());
     m.read_bytes(at, &mut held)?;
     if held != bytes {
         m.write_bytes(at, bytes)?;
     }
+    give_buf(held);
     Ok(())
 }
 
@@ -912,11 +931,12 @@ impl Ai {
             let fields: Vec<(u32, u32)> = (0..self.swarm_spawners.len())
                 .map(|i| ((i * SwarmSpawner::SIZE) as u32, SwarmSpawner::SIZE as u32))
                 .collect();
-            let mut held = vec![0u8; image.len()];
+            let mut held = take_buf(image.len());
             m.read_fields(spawners, &mut held, &fields)?;
             if held != image {
                 m.write_fields(spawners, &image, &fields)?;
             }
+            give_buf(held);
         }
         // The four words in two adjacent pairs, each pair one store when the memory allows it.
         let words = self.cs_context.to_retail();
