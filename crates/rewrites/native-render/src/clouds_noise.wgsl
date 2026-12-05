@@ -128,9 +128,16 @@ fn shape_texel(p: vec3f) -> vec4f {
     return vec4f(r, worley_fbm(p, 4u, 20u), worley_fbm(p, 8u, 30u), worley_fbm(p, 16u, 40u));
 }
 
-// A texel of the detail volume: Worley octaves at three frequencies.
+// The detail's finest octave: Worley from 16 and 32 cells, the fibres of
+// a wisp's edge.
+fn fibres(p: vec3f) -> f32 {
+    return worley(p, 16u, 80u) * 0.7 + worley(p, 32u, 81u) * 0.3;
+}
+
+// A texel of the detail volume: Worley octaves at three frequencies, and
+// the fibres in a.
 fn detail_texel(p: vec3f) -> vec4f {
-    return vec4f(worley_fbm(p, 2u, 50u), worley_fbm(p, 4u, 60u), worley_fbm(p, 8u, 70u), 1.0);
+    return vec4f(worley_fbm(p, 2u, 50u), worley_fbm(p, 4u, 60u), worley_fbm(p, 8u, 70u), fibres(p));
 }
 
 // A texel of the weather map at `uv`: coverage in r (Worley cells from 12 for

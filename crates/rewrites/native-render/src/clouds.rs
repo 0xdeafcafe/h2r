@@ -30,7 +30,7 @@ use crate::frame_graph::targets::COLOUR_FORMAT;
 
 /// Texels a side of the shape volume, the detail volume and the weather map.
 pub const SHAPE_SIZE: u32 = 128;
-pub const DETAIL_SIZE: u32 = 32;
+pub const DETAIL_SIZE: u32 = 64;
 pub const WEATHER_SIZE: u32 = 256;
 
 /// Passes a frame records: march, resolve, composite.
@@ -178,7 +178,11 @@ pub mod noise {
     }
 
     pub fn detail_texel(p: [f32; 3]) -> [f32; 4] {
-        [worley_fbm(p, 2, 50), worley_fbm(p, 4, 60), worley_fbm(p, 8, 70), 1.0]
+        [worley_fbm(p, 2, 50), worley_fbm(p, 4, 60), worley_fbm(p, 8, 70), fibres(p)]
+    }
+
+    pub fn fibres(p: [f32; 3]) -> f32 {
+        worley(p, 16, 80) * 0.7 + worley(p, 32, 81) * 0.3
     }
 
     pub fn weather_texel(uv: [f32; 2]) -> [f32; 4] {
@@ -288,9 +292,15 @@ pub mod light {
     /// cloud: at its edges for cumulus (`style` 0), across all of it for
     /// wispy (1).
     pub fn erode(c: f32, d: [f32; 4], hn: f32, strength: f32, style: f32) -> f32 {
-        let f = d[0] * 0.625 + d[1] * 0.25 + d[2] * 0.125;
+        let f = d[0] * 0.5 + d[1] * 0.25 + d[2] * 0.15 + d[3] * 0.1;
         let m = mix(mix(f, 1.0 - f, (hn * 4.0).clamp(0.0, 1.0)), f, style);
         remap(c, m * strength * mix(1.0 - c, 1.0, style), 1.0, 0.0, 1.0).clamp(0.0, 1.0)
+    }
+
+    /// A wisp's edge made crisp (by `style`): the faintest parts fall away
+    /// faster; never denser than `c`.
+    pub fn sharpen(c: f32, style: f32) -> f32 {
+        c * mix(1.0, smoothstep(0.0, 0.2, c), style)
     }
 
     /// The wind's unit direction; +x with no wind.
@@ -332,7 +342,7 @@ pub mod light {
         if let Some(d) = d
             && c > 0.0
         {
-            c = erode(c, d, hn, detail, style);
+            c = sharpen(erode(c, d, hn, detail, style), style);
         }
         (c, hn)
     }
@@ -434,9 +444,21 @@ pub fn clock(draw: Option<u64>) -> Clock {
     s.now
 }
 
-/// The march target's size for a scene of `size`: half each way.
-pub fn march_size(size: (u32, u32)) -> (u32, u32) {
-    (size.0.max(1).div_ceil(2), size.1.max(1).div_ceil(2))
+/// The march target's size for a scene of `size` when a march texel spans
+/// `scale` scene texels a side (2: half each way; 1: full size).
+pub fn march_size(size: (u32, u32), scale: u32) -> (u32, u32) {
+    (size.0.max(1).div_ceil(scale), size.1.max(1).div_ceil(scale))
+}
+
+/// The scene texels a march texel spans a side: 1 for `full_res`, else 2.
+pub fn march_scale(look: &SkyClouds) -> u32 {
+    if look.full_res { 1 } else { 2 }
+}
+
+/// The march's transmittance floor: 0.01 for cumulus up to 0.35 for wisps,
+/// so a wispy cloud is never opaque.
+pub fn transmittance_floor(style: f32) -> f32 {
+    0.01 + 0.34 * style.clamp(0.0, 1.0)
 }
 
 fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
@@ -481,6 +503,7 @@ pub struct Params {
     pub sun: [f32; 4],
     pub sun_light: [f32; 4],
     pub ambient: [f32; 4],
+    pub march: [f32; 4],
     pub prev: [[f32; 4]; 4],
 }
 
@@ -526,6 +549,12 @@ impl Params {
             sun: v4(normalised(to_sun), look.horizon_fade_deg.to_radians().sin()),
             sun_light: v4(tint, look.cloud_type),
             ambient: v4(look.ambient, look.ambient_bottom),
+            march: [
+                march_scale(look) as f32,
+                transmittance_floor(look.style),
+                look.thickness / 8.0,
+                0.0,
+            ],
             prev: history.unwrap_or(IDENTITY),
         }
     }
@@ -551,6 +580,8 @@ pub struct Clouds {
 /// What depends on the scene's size, and the history.
 struct Sized {
     scene: (u32, u32),
+    /// Scene texels a march texel spans a side.
+    scale: u32,
     march: (u32, u32),
     colour: wgpu::TextureView,
     front: wgpu::TextureView,
@@ -776,15 +807,16 @@ impl Clouds {
         })
     }
 
-    fn sized(&mut self, device: &wgpu::Device, scene: (u32, u32)) -> &mut Sized {
-        if self.sized.as_ref().is_none_or(|s| s.scene != scene) {
-            let march = march_size(scene);
+    fn sized(&mut self, device: &wgpu::Device, scene: (u32, u32), scale: u32) -> &mut Sized {
+        if self.sized.as_ref().is_none_or(|s| s.scene != scene || s.scale != scale) {
+            let march = march_size(scene, scale);
             let at = (march.0, march.1, 1);
             let d2 = wgpu::TextureDimension::D2;
             let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
             let view = |t: wgpu::Texture| t.create_view(&Default::default());
             self.sized = Some(Sized {
                 scene,
+                scale,
                 march,
                 colour: view(texture(device, "clouds march", at, d2, CLOUD_FORMAT, usage)),
                 front: view(texture(device, "clouds front", at, d2, FRONT_FORMAT, usage)),
@@ -841,7 +873,7 @@ impl Clouds {
             return 0;
         }
         let mut passes = self.make_noise(encoder, device);
-        self.sized(device, scene_size);
+        self.sized(device, scene_size, march_scale(look));
         let sized = self.sized.as_mut().expect("sized above");
         if sized.view != Some(view) {
             sized.prev = None;
@@ -959,8 +991,8 @@ mod tests {
     }
 
     #[test]
-    fn the_block_is_the_shaders_seventeen_vectors() {
-        assert_eq!(std::mem::size_of::<Params>(), 17 * 16);
+    fn the_block_is_the_shaders_eighteen_vectors() {
+        assert_eq!(std::mem::size_of::<Params>(), 18 * 16);
     }
 
     #[test]
@@ -1087,15 +1119,19 @@ mod tests {
         assert_eq!(coverage(1.0, 1.0), 1.0);
         assert_eq!(coverage(0.3, 0.5), 0.0, "a third of the sky: the weather's middle is clear");
         assert!(coverage(0.3, 0.95) > 0.9, "and its peaks are cloud");
-        let (full, half) = ([1.0, 1.0, 1.0, 1.0], [0.5, 0.5, 0.5, 1.0]);
+        let (full, half) = ([1.0, 1.0, 1.0, 1.0], [0.5, 0.5, 0.5, 0.5]);
         for style in [0.0, 1.0] {
             assert!(erode(thick, full, 0.0, 1.0, style) < thick, "the detail eats the cloud");
-            assert_eq!(erode(thick, [0.0, 0.0, 0.0, 1.0], 0.0, 1.0, style), thick);
+            assert_eq!(erode(thick, [0.0, 0.0, 0.0, 0.0], 0.0, 1.0, style), thick);
+            assert!(sharpen(0.05, style) <= 0.05 && sharpen(0.6, style) == 0.6);
             let lost = |c: f32| (c - erode(c, half, 0.0, 0.6, style)) / c;
             assert!(lost(0.2) > lost(0.8), "thin parts go first");
         }
         assert_eq!(erode(1.0, full, 0.0, 1.0, 0.0), 1.0, "a cumulus core keeps its shape");
         assert!(erode(0.8, half, 0.0, 0.6, 1.0) < erode(0.8, half, 0.0, 0.6, 0.0), "a wisp frays through");
+        assert!(sharpen(0.05, 1.0) < 0.5 * 0.05, "a wisp's faint edge falls away");
+        assert_eq!(sharpen(0.05, 0.0), 0.05, "a cumulus edge is left soft");
+        assert!((transmittance_floor(0.0) - 0.01).abs() < 1e-6 && transmittance_floor(1.0) > 0.3, "wisps stay see-through");
     }
 
     #[test]
@@ -1256,6 +1292,7 @@ mod tests {
         assert!((s[0] - 1.0).abs() < 1e-6 && s[1].abs() < 1e-6, "squeezed along the wind: {s:?}");
         assert_eq!(p.depth, [1000.0, look.sky_depth, look.max_distance, 5.0]);
         assert_eq!(p.prev, IDENTITY);
+        assert_eq!(p.march, [2.0, transmittance_floor(look.style), look.thickness / 8.0, 0.0]);
         let vp = camera().view_projection();
         let held = Params::new(&look, &camera(), [0.0; 4], (1, 1), (2, 2), [1.0, 0.0, 0.0], clock, Some(vp));
         assert_eq!((held.wind[3], held.prev), (1.0, vp));
@@ -1263,8 +1300,11 @@ mod tests {
 
     #[test]
     fn the_march_is_a_quarter_of_the_pixels() {
-        assert_eq!(march_size((3840, 2160)), (1920, 1080));
-        assert_eq!(march_size((3, 1)), (2, 1));
-        assert_eq!(march_size((0, 0)), (1, 1));
+        assert_eq!(march_size((3840, 2160), 2), (1920, 1080));
+        assert_eq!(march_size((3, 1), 2), (2, 1));
+        assert_eq!(march_size((0, 0), 2), (1, 1));
+        assert_eq!(march_size((3840, 2160), 1), (3840, 2160), "full size");
+        let full = SkyClouds { full_res: true, ..Default::default() };
+        assert_eq!((march_scale(&SkyClouds::default()), march_scale(&full)), (2, 1));
     }
 }

@@ -21,8 +21,8 @@ After each game view's last op and its graph stages (`walk_with`, `cloud_views`)
 
 | Step | When | What | Code |
 |---|---|---|---|
-| Noise | the first frame a target set draws clouds | three compute passes: shape 128³, detail 32³, weather 256², `Rgba8Unorm` | `Clouds::make_noise`, `clouds_make.wgsl` |
-| March | every frame, half width by half height | each texel's ray through the layer's slab: coarse steps in clear sky, 64 fine steps a span in cloud, at most 128 samples; 5 towards the sun at a step in cloud | `fs_march` |
+| Noise | the first frame a target set draws clouds | three compute passes: shape 128³, detail 64³, weather 256², `Rgba8Unorm` | `Clouds::make_noise`, `clouds_make.wgsl` |
+| March | every frame, half width by half height (full size with `full_res`) | each texel's ray through the layer's slab: coarse steps in clear sky, fine steps in cloud (64 a span, no longer than an eighth of the layer's thickness), at most 160 samples; 5 towards the sun at a step in cloud | `fs_march` |
 | Resolve | same size | the march blended with last frame's result reprojected, clamped to the march's 3x3 neighbourhood | `fs_resolve` |
 | Composite | full size, scissored to the view | the result upsampled over the scene: `scene * transmittance + light` | `fs_composite`, the blend state |
 
@@ -31,7 +31,7 @@ After each game view's last op and its graph stages (`walk_with`, `cloud_views`)
 | Texture | Channels | Tile |
 |---|---|---|
 | Shape | r: Perlin-Worley (four octaves of gradient noise from 4 cells, remapped by Worley octaves from 4 cells); g, b, a: three-octave Worley from 4, 8 and 16 cells | `shape_size` world units |
-| Detail | r, g, b: three-octave Worley from 2, 4 and 8 cells | `detail_size` |
+| Detail | r, g, b: three-octave Worley from 2, 4 and 8 cells; a: the fibres, Worley from 16 and 32 cells | `detail_size` |
 | Weather | r: coverage (Worley cells from 12 for distinct clouds, over gradient noise from 4 for regions of more and fewer, stretched to fill 0 to 1); g: cloud type; b: cloud height | `weather_size` |
 
 Every function tiles (lattice cells wrap), so a repeat sampler shows no seam. `clouds_noise.wgsl` holds them once for both modules; `clouds::noise` is its CPU twin, function for function, and `the_gpu_noise_is_the_cpu_noise` holds the GPU's texels to it within 1.5/255.
@@ -47,7 +47,7 @@ At a world point, with `h` its height in the layer (0 base, 1 top; outside the l
 | Type and top | type `cloud_type + (weather.g - 0.5) / 2`; the cloud's top `mix(0.5, 1, type) · mix(0.7, 1, weather.b)` of the layer; `hn = h / top` | `light::cloud_kind`, `light::cloud_top` |
 | Profile | full within 4% of the layer above the base (a flat base), then `1 - hn²`, narrowing to nothing at the top | `light::height_gradient` |
 | Shape | the shape's r remapped by its Worley octaves and stretched from 0.65..0.95 to 0..1, so the Worley billows stand out; then cut: `remap(base, 1 - k, 1, 0, 1) · k` with `k` the coverage times the profile, so the cut rises towards the top and only the billows reach it | `light::base_shape`, `light::shape_cloud` |
-| Erosion (fine steps only) | the detail's octaves, sampled `curl` round the shape's Worley octaves, eat `m · detail · mix(1 - c, 1, style)` off the cloud `c`: cumulus (`style` 0) loses its edges only, wispy at the base and billowy above (`m` the octaves or their inverse by `hn`); wispy (1) frays through, thin parts first | `light::erode` |
+| Erosion (fine steps only) | the detail's octaves (r, g, b, a weighted 0.5, 0.25, 0.15, 0.1), sampled `curl` round the shape's Worley octaves, eat `m · detail · mix(1 - c, 1, style)` off the cloud `c`: cumulus (`style` 0) loses its edges only, wispy at the base and billowy above (`m` the octaves or their inverse by `hn`); wispy (1) frays through, thin parts first; then a wisp's faintest parts (under 0.2) fall away faster, so strands end in a fine edge | `light::erode`, `light::sharpen` |
 | Extinction | the cloud times `density` per world unit | `march` |
 
 `light::cloud` is the CPU twin of `cloud_at`, and `light::column` gives a column's densest cloud and optical depth. Both styles' items (Delta Halo's wispy, the multiplayer maps' cumulus) leave over 30% of the columns of a weather tile clear and have no cloud below the base: `both_styles_leave_clear_sky_and_wisps_are_thinner` (the CPU's noise, which also holds the wispy style's mean optical depth under the cumulus one's at one coverage) and `both_styles_leave_clear_sky_and_nothing_below_the_base` (the GPU's textures).
@@ -75,7 +75,9 @@ The sun is the Dynamic lighting's direction when the frame noted one (`glamour::
                           └─ back one ┘
 ```
 
-The ray starts a coarse step times the dither into the slab. A coarse step samples weather and shape only (clear weather costs one fetch); one that finds cloud backs up a coarse step and goes on fine, with the detail and the light; six fine steps without cloud go back to coarse. A ray takes at most 128 samples and ends when the transmittance is under 0.01. The cloud fades into the sky behind it over the far half of `max_distance` (by the front's distance) and below `horizon_fade_deg` of elevation.
+The ray starts a coarse step times the dither into the slab. A coarse step samples weather and shape only (clear weather costs one fetch); one that finds cloud backs up a coarse step and goes on fine, with the detail and the light; six fine steps without cloud go back to coarse. A ray takes at most 160 samples.
+
+It ends at the transmittance floor (`transmittance_floor`: 0.01 for cumulus up to 0.35 for wisps, and a step never takes it lower), so a wisp is never an opaque blob. The cloud fades into the sky behind it over the far half of `max_distance` (by the front's distance) and below `horizon_fade_deg` of elevation.
 
 ### Depth
 
@@ -113,6 +115,7 @@ A `sky-clouds` item is one YAML document of `frame_types::sky_clouds::SkyClouds`
 | `style` | 0 | 0 cumulus to 1 wispy, or a blend |
 | `stretch` | 1 | how many times longer along the wind than across, 1 to 16 |
 | `curl` | 0 | how far the detail curls round the shape, 0 to 1 |
+| `full_res` | false | march every pixel, not one in four: sharp strands in a thin layer, about four times the march's cost |
 | `shape_size`, `detail_size`, `weather_size` | 700, 70, 12000 | world units a tile |
 | `sun_tint`, `sun_strength`, `ambient` | warm white, 1, pale blue | linear colour |
 | `ambient_bottom` | 0.4 | the share of `ambient` at a cloud's base, 0 to 1 |
@@ -126,7 +129,7 @@ A `sky-clouds` item is one YAML document of `frame_types::sky_clouds::SkyClouds`
 | Level | Map | Item | Style | Why |
 |---|---|---|---|---|
 | Ascension | `ascension` | `ascension.clouds.yaml` | cumulus | the spire stands above a sea of cloud: billowing tops below it (base -220, top -20), coverage 0.5, the best test of depth and parallax |
-| Delta Halo, Uprising | `05a_deltaapproach`, `08a_deltacliffs` | `delta.clouds.yaml` | wispy | thin strands high over the lake, towers and cliffs: base 650, 140 deep, coverage 0.3, stretch 3.5 |
+| Delta Halo, Uprising | `05a_deltaapproach`, `08a_deltacliffs` | `delta.clouds.yaml` | wispy | thin, fine strands just above the towers and cliffs, large overhead: base 280, 120 deep, coverage 0.3, stretch 3.5, full size march |
 | Coagulation, Burial Mounds, Zanzibar | `coagulation`, `burial_mounds`, `zanzibar` | `multiplayer.clouds.yaml` | cumulus | fair-weather cumulus over open terrain: base 600, 450 deep, coverage 0.35 |
 | Outskirts | `03a_oldmombasa` | `earth.clouds.yaml` | mostly wispy (0.8) | hazy streaks over the city in a warm late sun: base 550, 150 deep, stretch 3 |
 
@@ -143,7 +146,7 @@ Estimate, **S** (verify with `profile.gpu` on the lab Mac: the stage is `clouds`
 | Composite | 8.3 M pixels, 3 fetches and a blend | 0.2 to 0.3 ms |
 | **Frame** | | **about 2 to 3 ms per eye; 4 to 6 ms a headset frame** |
 
-A whole view of overcast with a low sun takes every ray's 128 samples fine and no early exit: about 1.7 G fetches, 8 to 10 ms per eye. The noise is made once (about 2 M shape texels of 12 Worley and 4 gradient evaluations: tens of ms, once). Memory per target set: the noise 8.4 MB; at 4K the march, front and two history textures 58 MB.
+A whole view of overcast with a low sun takes every ray's 160 samples fine and no early exit: about 1.7 G fetches, 8 to 10 ms per eye. The noise is made once (about 2 M shape texels of 12 Worley and 4 gradient evaluations: tens of ms, once). Memory per target set: the noise 9.3 MB; at 4K the march, front and two history textures 58 MB (230 MB with `full_res`).
 
 ## Rules and limits
 
@@ -156,7 +159,7 @@ A whole view of overcast with a low sun takes every ray's 128 samples fine and n
 ## Not verified
 
 - What the sky model writes into depth on the disc's maps. `sky_depth` (0.999) assumes the sky leaves depth at the clear; a sky drawn nearer would cut the march short.
-- The look on any real map, the per-level numbers in `content/sky/` (each map's terrain and tower heights against its `altitude`), and the cost: no game run and no `profile.gpu` yet.
+- The look on any real map, the per-level numbers in `content/sky/` (each map's terrain and tower heights against its `altitude`; no doc gives Delta Halo's tower heights, so its base of 280 is a guess to check), and the cost: no game run and no `profile.gpu` yet.
 - Each item's style against its retail sky: the styles are judged from the level descriptions above and the owner's word for Delta Halo (wispy), not from the sky tags' bitmaps.
 - That the Dynamic lighting's sun and the item's fallback sun agree with each map's sky light.
 

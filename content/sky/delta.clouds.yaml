@@ -1,19 +1,21 @@
 # Delta Halo (docs/rewrites/native-render/post/clouds.md, "Levels"): thin,
-# see-through wisps high over the lake, the towers and the cliffs, frayed
-# and drawn out along the wind, with clear sky between them.
+# see-through wisps just above the towers and cliffs, large overhead, frayed
+# into fine strands and drawn out along the wind, with clear sky between
+# them. Marched at full size so the strands stay sharp.
 format: 1
 coverage: 0.3
-altitude: 650.0
-thickness: 140.0
-density: 0.02
+altitude: 280.0
+thickness: 120.0
+density: 0.025
 wind: [2.0, -1.2]
-detail: 0.65
+detail: 0.7
 cloud_type: 0.3
 style: 1.0
 stretch: 3.5
 curl: 0.6
-shape_size: 700.0
-detail_size: 60.0
+full_res: true
+shape_size: 600.0
+detail_size: 35.0
 weather_size: 12000.0
 sun_tint: [1.0, 0.97, 0.92]
 sun_strength: 1.2

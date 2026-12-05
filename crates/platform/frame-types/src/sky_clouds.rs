@@ -51,6 +51,10 @@ pub struct SkyClouds {
     /// How far the detail curls round the shape, 0 to 1, so frayed edges
     /// swirl into strands.
     pub curl: f32,
+    /// March every pixel rather than one in four, for a thin wispy layer
+    /// whose fine strands the half-size march and its upsample blur (about
+    /// four times the march's cost).
+    pub full_res: bool,
     /// The world units one tile of the shape noise, the detail noise and the
     /// weather map spans.
     pub shape_size: f32,
@@ -92,6 +96,7 @@ impl Default for SkyClouds {
             style: 0.0,
             stretch: 1.0,
             curl: 0.0,
+            full_res: false,
             shape_size: 700.0,
             detail_size: 70.0,
             weather_size: 12000.0,
