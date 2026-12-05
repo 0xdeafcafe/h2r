@@ -223,6 +223,7 @@ impl super::App {
         };
         doc.undo.push(std::mem::replace(l, next).tables);
         doc.redo.clear();
+        self.cinematics.for_rev = None;
         self.working_copy_follows();
         Ok(report)
     }
@@ -271,6 +272,7 @@ impl super::App {
         let now = std::mem::replace(l, next).tables;
         let stack = if redo { &mut doc.undo } else { &mut doc.redo };
         stack.push(now);
+        self.cinematics.for_rev = None;
         self.working_copy_follows();
         Ok(true)
     }

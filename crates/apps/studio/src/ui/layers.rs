@@ -4,19 +4,16 @@ use dear_imgui_rs::{StyleColor, Ui};
 use scenario_edit::layers::{LayerId, Preset};
 
 use crate::app::{Action, App};
-use crate::theme::{self, icon};
+use crate::theme;
 
 /// The toolbar's Show button and its popover. Returns whether the
 /// button is hovered, for the status bar's hint.
 pub(super) fn show_button(ui: &Ui, app: &App, actions: &mut Vec<Action>) -> bool {
-    if ui.button_with_size(
-        format!("{}##Show", icon::LAYERS),
-        [theme::TOOL_BUTTON, ui.frame_height()],
-    ) {
+    if super::controls::picker(ui, "Overlays", "viewport-overlays") {
         ui.open_popup("viewport-layers");
     }
     let hovered = ui.is_item_hovered();
-    ui.set_item_tooltip("Show: what the viewport draws");
+    ui.set_item_tooltip("Choose what the viewport draws");
     // Placements dragged over the button open the list, to be let go on
     // their layer.
     if super::interact::dragging_over(ui, |p| {

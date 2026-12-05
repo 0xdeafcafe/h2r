@@ -10,7 +10,7 @@
 //! | chain: Here > link > link                                |
 //! +---------------------------+-+----------------------------+
 //! | HERE                      |||  BENCH: header, strip,     |
-//! | World and Outline, or the ||| lenses, body, Links        |
+//! | Scenario viewport, or the||| editor and its tools       |
 //! | Library when no level     |||                            |
 //! +---------------------------+-+----------------------------+
 //! | drawer body (when a tab is open)                         |
@@ -218,7 +218,7 @@ fn lenses(a: &Address) -> Vec<(&'static str, &'static str)> {
             vec![("primary", "Face")]
         }
         Address::Other { kind, .. } if kind == "game" => {
-            vec![("primary", "Engine"), ("passes", "Render"), ("live", "Objects")]
+            vec![("primary", "Session"), ("passes", "Render"), ("live", "Objects")]
         }
         Address::Other { kind, .. } if kind == "cine" => vec![("primary", "Timeline"), ("live", "Live")],
         Address::Other { kind, .. } if kind == "hud" || kind == "screen" => {
@@ -283,6 +283,7 @@ impl Studio {
         actions: &mut Vec<Action>,
     ) {
         app.sync_bench();
+        self.tags.follow_edit_scope(app);
         self.library.follow(app);
         self.frame_keys(ui, app);
         let r = regions(ui, app, top);
@@ -338,27 +339,15 @@ impl Studio {
         }
     }
 
-    /// Here: the level's World and Outline, or the Library on the
-    /// Repository.
+    /// The scenario owns the viewport. The placement picker opens from its toolbar.
     fn here(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
         if repository(app) {
             let window = pinned(ui.window("Library###here-library"), r, WindowFlags::empty());
-            window.build(|| super::library::draw(ui, app, &mut self.library, "here", true, actions));
-            return;
-        }
-        // At 75 % the Outline sits beside the World; narrower, under it.
-        let (world, outline) = if app.frame.split == Split::Wide {
-            let (o, w) = r.split_x((r.size[0] * 0.24).clamp(160.0, 300.0));
-            (w, o)
+            window.build(|| super::library::draw(ui, app, &mut self.library, "here", true, gpu, &mut self.map_list, actions));
         } else {
-            r.split_y(r.size[1] * 0.58)
-        };
-        {
-            let _t = crate::perf::span("ui.outliner");
-            self.outliner_window(ui, app, outline, actions);
+            let _t = crate::perf::span("ui.viewport");
+            self.viewport_window(ui, app, gpu, r, actions);
         }
-        let _t = crate::perf::span("ui.viewport");
-        self.viewport_window(ui, app, gpu, world, actions);
     }
 
     /// The one divider: a click steps it, a drag stops at the nearest of
@@ -415,27 +404,13 @@ impl Studio {
         let (head, body) = r.split_y(head_h);
         let window = pinned(ui.window("##bench-head"), head, WindowFlags::NO_SCROLLBAR);
         window.build(|| self.bench_head(ui, app, &bench));
-        let (body, links) = match &bench {
-            Bench::Link(l)
-                if body.size[0] > if repository(app) { 480.0 } else { 720.0 }
-                    && matches!(&l.address, Address::Tag { .. } | Address::Other { .. }) =>
-            {
-                let (b, k) = body.split_x(body.size[0] - if repository(app) { 300.0 } else { 250.0 });
-                (b, Some((k, l.address.clone())))
-            }
-            _ => (body, None),
-        };
         self.bench_body(ui, app, gpu, &bench, body, actions);
-        if let Some((k, a)) = links {
-            let window = pinned(ui.window("Links###bench-links"), k, WindowFlags::empty());
-            window.build(|| self.links_column(ui, app, &a));
-        }
     }
 
     fn bench_head(&mut self, ui: &Ui, app: &mut App, bench: &Bench) {
         match bench {
             Bench::Empty => {
-                ui.text_disabled("Pick a tag in the tree: its fields are here, its links beside them.");
+                ui.text_disabled("Choose a tag to see its preview and properties.");
             }
             Bench::Level => {
                 let map = crate::app::places::here_map(app).unwrap_or_default();
@@ -448,6 +423,11 @@ impl Studio {
                 }
             }
             Bench::Link(l) => {
+                if matches!(&l.address, Address::Other { kind, .. } if kind == "text") {
+                    let _title = ui.push_font(self.fonts.title);
+                    ui.text("Text");
+                    return;
+                }
                 let index = app.index().ok();
                 let ix = index.as_deref();
                 let t = NodeType::of(&l.address);
@@ -475,20 +455,25 @@ impl Studio {
                     ui.same_line();
                     controls::readout(ui, &place.join("   "), None);
                 }
-                match frame::edit_strip_with(&l.address, ix, &l.scope, Some(&package), &edited) {
-                    Some(strip) => {
-                        let text = strip["text"].as_str().unwrap_or("").replace('\n', "  ");
-                        let warn = (strip["level_scoped"] == true).then_some(theme::WARN);
-                        controls::readout(ui, &text, warn);
+                let tag_form = matches!(&l.address, Address::Tag { key, .. }
+                    if key.group.0 != *b"scnr")
+                    && (l.lens == "fields" || (l.lens == "primary" && t == NodeType::TAG));
+                if !tag_form {
+                    match frame::edit_strip_with(&l.address, ix, &l.scope, Some(&package), &edited) {
+                        Some(strip) => {
+                            let text = strip["text"].as_str().unwrap_or("").replace('\n', "  ");
+                            let warn = (strip["level_scoped"] == true).then_some(theme::WARN);
+                            controls::readout(ui, &text, warn);
+                        }
+                        None => match &l.scope {
+                            frame::Scope::Level(m) => controls::readout(
+                                ui,
+                                &format!("level-local: {m} only   EDITS GO TO  {package}"),
+                                Some(theme::WARN),
+                            ),
+                            frame::Scope::Everywhere => controls::readout(ui, &format!("EDITS GO TO  {package}"), None),
+                        },
                     }
-                    None => match &l.scope {
-                        frame::Scope::Level(m) => controls::readout(
-                            ui,
-                            &format!("level-local: {m} only   EDITS GO TO  {package}"),
-                            Some(theme::WARN),
-                        ),
-                        frame::Scope::Everywhere => controls::readout(ui, &format!("EDITS GO TO  {package}"), None),
-                    },
                 }
                 // New from this and Bring into are asks about a tag; a
                 // level's scenario is the level, not a tag to copy.
@@ -498,7 +483,10 @@ impl Studio {
                     super::bring::strip(ui, app, &::workspace::edits::key_text(key));
                 }
                 let cursor = app.frame.chain.cursor;
-                let lenses = lenses(&l.address);
+                let mut lenses = lenses(&l.address);
+                if tag_form && l.lens == "fields" {
+                    lenses.retain(|(id, _)| *id != "primary");
+                }
                 let labels: Vec<&str> = lenses.iter().map(|(_, label)| *label).collect();
                 let on = lenses.iter().position(|(id, _)| l.lens == *id).unwrap_or(0);
                 if let Some(i) = controls::segmented(ui, &labels, "lens", on)
@@ -585,6 +573,11 @@ impl Studio {
                 next(r);
                 self.play.patches_window(ui, app, &self.keys.panels(self.scope).patches.clone());
             }
+            (Address::Tag { key, .. }, "primary" | "bytes")
+                if key.group.0 != *b"scnr" && self.tags.needs_edit_scope(app, key) =>
+            {
+                self.fields_window(ui, app, gpu, r, actions);
+            }
             (Address::Tag { .. }, "bytes") => {
                 let window = pinned(ui.window(&self.keys.bytes), r, WindowFlags::empty());
                 window.build(|| {
@@ -646,9 +639,21 @@ impl Studio {
                 let window = pinned(ui.window("VR poses###bench-vr"), r, WindowFlags::empty());
                 window.build(|| self.play.vr_lens(ui, app, gpu));
             }
+            (Address::Other { kind, rest }, "primary") if kind == "game" && rest == "vr" => {
+                let window = pinned(ui.window("VR###engine-vr"), r, WindowFlags::empty());
+                window.build(|| self.play.vr_lens(ui, app, gpu));
+            }
             (Address::Other { kind, .. }, "primary") if kind == "game" => {
                 let window = pinned(ui.window(&self.keys.bench), r, WindowFlags::empty());
                 window.build(|| super::bench::draw(ui, app));
+            }
+            (Address::Other { kind, .. }, _) if kind == "text" => {
+                let window = pinned(ui.window("Text###bench-text"), r, WindowFlags::empty());
+                window.build(|| self.text.draw(ui, app));
+            }
+            (Address::Other { kind, rest }, _) if kind == "cine" && rest == "drafts" => {
+                let window = pinned(ui.window("Cinematic drafts###bench-cinematic-drafts"), r, WindowFlags::empty());
+                window.build(|| super::cinematic_drafts::draw(ui, app, actions));
             }
             (Address::Other { kind, .. }, _) if kind == "cine" => {
                 app.sync_cinematics();
@@ -678,17 +683,14 @@ impl Studio {
         }
     }
 
-    /// The scenario's own lens: what the Outline does not say. Spawns and
-    /// objectives in a line, the scripts and cinematics counts, the
-    /// level's size and its BSPs; each row opens its thing (the Outline
-    /// already lists every placement by kind).
+    /// Scenario summary with shortcuts to placements, scripts, cinematics and BSPs.
     fn scenario_window(&mut self, ui: &Ui, app: &mut App, r: Rect, actions: &mut Vec<Action>) {
         use scenario_edit::BlockKind;
         let window = pinned(ui.window("Scenario###bench-scenario"), r, WindowFlags::empty());
         window.build(|| {
             let map = crate::app::places::here_map(app).unwrap_or_default();
-            theme::section(ui, format!("SCENARIO  {map}: the whole level"));
-            ui.text_wrapped("Click a placement in the picture or the Outline to open it; Back comes to the scenario.");
+            theme::section(ui, format!("Scenario · {map}"));
+            ui.text_wrapped("Select a placement in the viewport or open Find placements.");
             // Read first: the rows below write to the app.
             let Some(s) = app.session.scenario() else {
                 ui.text_disabled("The level's scenario is still reading");
@@ -752,11 +754,11 @@ impl Studio {
                     actions.push(Action::Select(Some((kind, 0))));
                 }
                 let text = scripts.map_or("still reading".to_owned(), |n| plural(n, "script", "scripts"));
-                if row(ui, "scripts", "Scripts", &text, scripts.is_some_and(|n| n > 0)) {
+                if row(ui, "scripts", "Scripts", &text, scripts.is_some()) {
                     open_lens = Some("scripts");
                 }
                 let text = cinematics.map_or("still reading".to_owned(), |n| plural(n, "cinematic", "cinematics"));
-                if row(ui, "cinematics", "Cinematics", &text, cinematics.is_some_and(|n| n > 0)) {
+                if row(ui, "cinematics", "Cinematics", &text, cinematics.is_some()) {
                     open_lens = Some("cinematics");
                 }
                 let text = size.map_or("not read yet".to_owned(), |d| format!("{:.0} x {:.0} x {:.0} units", d[0], d[1], d[2]));
@@ -861,48 +863,6 @@ impl Studio {
     }
 
     /// The Links column: is a, uses, used by, seen in, live, as chips.
-    fn links_column(&mut self, ui: &Ui, app: &mut App, a: &Address) {
-        if self.links.as_ref().is_none_or(|(at, _)| at != a) {
-            self.links = Some((a.clone(), crate::api::bench::links_up_to(app, a, 40)));
-        }
-        theme::section(ui, "LINKS");
-        let Some((_, Some(column))) = self.links.clone() else {
-            ui.text_disabled("The Index is still building");
-            return;
-        };
-        let mut to = None;
-        let groups = column["groups"].as_array().cloned().unwrap_or_default();
-        if groups.is_empty() {
-            ui.text_disabled("No links");
-        }
-        for (g, group) in groups.iter().enumerate() {
-            ui.text_disabled(format!(
-                "{}  {}",
-                group["edge"].as_str().unwrap_or(""),
-                group["count"].as_u64().unwrap_or(0)
-            ));
-            for (i, item) in group["items"].as_array().into_iter().flatten().enumerate() {
-                let Some(address) = item["address"].as_str().and_then(|s| Address::parse(s).ok()) else {
-                    continue;
-                };
-                if chip(ui, app, &address, &format!("link-{g}-{i}")) {
-                    to = Some(address);
-                }
-                ui.same_line();
-                ui.text_disabled(format!(
-                    "> {}  {}",
-                    item["destination"].as_str().unwrap_or(""),
-                    item["reach_text"].as_str().unwrap_or("")
-                ));
-            }
-        }
-        if let Some(a) = to {
-            hop(app, a);
-        }
-    }
-
-    /// A document with no address: today's editor in its list, centre and
-    /// inspector, pinned in the Bench.
     fn tool_bench(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
         let (list, rest) = r.split_x((r.size[0] * 0.24).clamp(160.0, 300.0));
         let (centre, side) = rest.split_x(rest.size[0] - (rest.size[0] * 0.32).clamp(220.0, 360.0));
@@ -993,7 +953,7 @@ impl Studio {
                 let window = pinned(ui.window("Library###drawer-library"), r, WindowFlags::empty());
                 window.build(|| {
                     let repo = repository(app);
-                    super::library::draw(ui, app, &mut self.library, "drawer", repo, actions)
+                    super::library::draw(ui, app, &mut self.library, "drawer", repo, gpu, &mut self.map_list, actions)
                 });
             }
             Drawer::Patches => {

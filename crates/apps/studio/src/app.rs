@@ -45,6 +45,7 @@ pub mod playtest_shown;
 pub mod playtest_static;
 pub mod external;
 pub mod rules_edit;
+pub mod cinematic_drafts;
 pub mod cinematics;
 pub mod recordings;
 pub mod script_edit;
@@ -238,6 +239,7 @@ pub enum Action {
     NewMap {
         title: String,
         kind: starter_map::Kind,
+        template: &'static str,
     },
     Undo,
     Redo,
@@ -323,6 +325,7 @@ pub enum Action {
     },
     /// Remove an entry of a volume block: a trigger volume or a kill
     /// trigger.
+    LinkBsp(scenario_edit::volumes::BspSwitch),
     RemoveVolume(scenario_edit::volumes::VolumeKind, usize),
     Navigate(NavAction),
     /// Open the Map workspace on the palette's tag or placement.
@@ -380,6 +383,9 @@ pub enum Action {
     Review(review::ReviewAction),
     /// Show another tool.
     SetTool(ToolKind),
+    OpenEngineVr,
+    OpenText,
+    OpenCinematicDrafts { create: bool },
     /// Show an editor's surface: the View menu's editors and a document
     /// brought forward.
     Show(Surface),
@@ -784,6 +790,7 @@ pub struct App {
     /// The Scripts tool: the open map's scripts, read.
     pub scripts: ScriptsTool,
     /// The Cinematics panel: the open map's cutscenes and camera points.
+    pub cinematic_drafts: cinematic_drafts::Drafts,
     pub cinematics: CinematicsTool,
     /// Pairing with a running game: what the agent API asks of it and what
     /// it publishes back (`crate::play::pair`).
@@ -953,6 +960,7 @@ impl App {
             ui_screens: UiScreens::default(),
             hud: HudTool::default(),
             scripts: ScriptsTool::default(),
+            cinematic_drafts: cinematic_drafts::Drafts::default(),
             cinematics: CinematicsTool::default(),
             pairing: Default::default(),
             tags: TagDoc::default(),
@@ -1401,8 +1409,14 @@ impl App {
             Action::SetLayers(layers) => self.layers = layers,
             Action::BlockoutGrid(grid) => self.blockout_set_grid(grid),
             Action::SetLighting(lighting) => self.lighting = lighting,
-            Action::NewMap { title, kind } => {
-                if let Err(e) = self.start_new_map(&title, kind, false) {
+            Action::NewMap { title, kind, template } => {
+                let built = if template == "courtyard" {
+                    self.start_new_map(&title, kind, false)
+                } else {
+                    starter_map::Template::named(template).map_err(|why| why.to_string())
+                        .and_then(|selected| self.start_new_map_with(&title, kind, false, selected))
+                };
+                if let Err(e) = built {
                     self.error(format!("new map: {e}"));
                     self.new_map_error = Some(e);
                 }
@@ -1544,6 +1558,14 @@ impl App {
                     self.record_placement_selection(before);
                 }
             }
+            Action::LinkBsp(link) => {
+                let before = self.nav_location();
+                let result = self.session.link_bsp(link);
+                if self.ok_or_log(result).is_some() {
+                    self.info(format!("Linked BSP {} to {}", link.from, link.to));
+                    self.record_placement_selection(before);
+                }
+            }
             Action::RemoveVolume(kind, i) => {
                 let r = self.session.remove_volume(kind, i);
                 if self.ok_or_log(r).is_some() {
@@ -1621,6 +1643,25 @@ impl App {
             Action::Bitmap(a) => self.run_bitmap(a),
             Action::Image(a) => self.run_image(a),
             Action::Review(a) => self.run_review(a),
+            Action::OpenCinematicDrafts { create } => self.open_cinematic_drafts(create),
+            Action::OpenText => {
+                self.frame.peek = None;
+                self.frame.chain.hop(frame::Link {
+                    address: graph::Address::Other { kind: "text".into(), rest: "Text".into() },
+                    lens: "primary".into(),
+                    selection: None,
+                    scope: frame::Scope::Everywhere,
+                });
+            }
+            Action::OpenEngineVr => {
+                self.frame.peek = None;
+                self.frame.chain.hop(frame::Link {
+                    address: graph::Address::Other { kind: "game".into(), rest: "vr".into() },
+                    lens: "primary".into(),
+                    selection: None,
+                    scope: frame::Scope::Everywhere,
+                });
+            }
             Action::SetTool(tool) => {
                 self.set_tool(tool);
                 self.follow_tool(tool);

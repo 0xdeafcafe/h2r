@@ -36,7 +36,7 @@ const METHODS_DEFS: [(&str, &str, &str, &str, &str); 5] = [
         m::GAME_STATUS,
         "The one game session: instance, origin (launched by Studio, or connected), lifecycle rights, access (edit or view), endpoint, map, tick and placement, with the link's state, edit permissions and issues, and the picture's state, size, rate, age, dropped frames and tick lag. Reading it takes the newest frame. Needs the window or --serve for the link fields",
         "{}",
-        r#"{"session":"{instance,origin:launched|connected,endpoint,pid,rights:{stop,replace_map,edit_at_start},access:edit|view,state,map,tick,placement}|null","state":"off|connecting|reconnecting|connected|lost","why":"string|null","socket":"string|null","map":"string|null","phase":"string|null","paused":"boolean|null","tick":"integer|null","matches":"same|different|unknown","open_map":"string|null","live_edits":"boolean","edits_blocked":"string|null","games":"integer","ask":"send|load|null","prompt":"integer|null","playtest_busy":"boolean","link":"{state,text,why,issues,unavailable?,elapsed_ms?}|null","camera":"player|free|editor","launched":"{state,map?,socket?,editor?,forge?}","picture":"{state,why?,transport,size,asked_fps,frames,dropped,fps,age_ms,tick,tick_lag,events}|null"}"#,
+        r#"{"session":"{instance,origin:launched|connected,endpoint,pid,rights:{stop,replace_map,edit_at_start},access:edit|view,state,map,tick,placement}|null","state":"off|connecting|reconnecting|connected|lost","why":"string|null","socket":"string|null","map":"string|null","phase":"string|null","paused":"boolean|null","tick":"integer|null","matches":"same|different|unknown","open_map":"string|null","live_edits":"boolean","edits_blocked":"string|null","games":"integer","ask":"send|load|null","prompt":"integer|null","playtest_busy":"boolean","link":"{state,text,why,issues,unavailable?,elapsed_ms?}|null","camera":"player|free|editor","launched":"{state,map?,socket?,editor?,forge?,walkthrough?}","picture":"{state,why?,transport,size,asked_fps,frames,dropped,fps,age_ms,tick,tick_lag,events}|null"}"#,
         "null",
     ),
     (
@@ -49,7 +49,7 @@ const METHODS_DEFS: [(&str, &str, &str, &str, &str); 5] = [
     (
         m::GAME_START,
         "Start the editor's own game on the open document: h2 play --editor, no window, no menu, the session shown in the Game panel. Replaces the game this editor started before; refused while Studio is connected to a game it did not start (game.disconnect first). With no params it starts in the mode the Game panel's picker holds for the document (the game's default until one is chosen). variant (a .h2variant file path), script (a built-in script's key such as siege, a game type's key such as slayer, or a .rules file path) or mode (default or firefight; forge and bots are not built and are refused) start in that mode instead, and the document keeps it: give one of them, or none. Refused with no map open, with no h2 or disc to start, with a script or variant that does not build, and in a window-less editor with no game link. The game is up once game.status says launched.state running",
-        r#"{"variant?":"path of a .h2variant file","script?":"script key, game type key or .rules path","mode?":"default|firefight|forge|bots","forge?":"boolean"}"#,
+        r#"{"variant?":"path of a .h2variant file","script?":"script key, game type key or .rules path","mode?":"default|firefight|forge|bots","forge?":"boolean","walkthrough?":"boolean"}"#,
         r#"{"requested":"boolean"}"#,
         r#"{"script":"siege"}"#,
     ),
@@ -94,6 +94,15 @@ impl Provider for Game {
 /// (`play::mode`); with none, the request starts the mode the document holds.
 fn start(app: &mut App, p: &P) -> Reply {
     app.pairing.resolver.may_launch().map_err(|why| err(code::REFUSED, why.to_string()))?;
+    if p.bool("walkthrough")? {
+        if p.bool("forge")? || ["variant", "script", "mode"].into_iter().any(|name| p.get(name).is_some()) {
+            return Err(err(code::INVALID_PARAMS, "walkthrough is a campaign preset and takes no variant or Forge options"));
+        }
+        if !crate::play::Play::walkthrough_available(app) {
+            return Err(err(code::REFUSED, "Open a Halo 2 campaign scenario to start a walkthrough"));
+        }
+        return super::game_link::enqueue(app, Request::StartWalkthrough);
+    }
     if p.bool("forge")? {
         return super::game_link::enqueue(app, Request::StartOwnForge);
     }
@@ -166,6 +175,7 @@ fn launched(app: &App) -> Value {
             "socket": o.socket,
             "editor": o.editor,
             "forge": o.forge,
+            "walkthrough": app.pairing.walkthrough,
         }),
     }
 }

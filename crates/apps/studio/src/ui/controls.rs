@@ -432,6 +432,13 @@ pub fn menu_width(ui: &Ui, text: &str) -> f32 {
     ui.calc_text_size(text)[0] + 2.0 * style.frame_padding()[0] + 4.0 + CHEVRON_ROOM - 6.0 + style.item_spacing()[0]
 }
 
+pub(super) fn same_line_if_fits(ui: &Ui, label: &str) {
+    let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
+    if ui.item_rect_max()[0] + menu_width(ui, label) <= right {
+        ui.same_line();
+    }
+}
+
 /// A menu drawn as a status pill (the game pill): a rounded button with
 /// a coloured dot, the text and a ▾. Returns the click; the caller opens
 /// its list.

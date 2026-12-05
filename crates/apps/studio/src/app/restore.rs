@@ -7,9 +7,9 @@ use std::path::PathBuf;
 
 use serde_json::{Value, json};
 
-use super::frame::{Chain, Link, Scope};
+use super::frame::{Chain, Drawer, Link, Scope, Split};
 use super::graph::Address;
-use super::{Action, App};
+use super::{Action, App, ToolKind};
 
 impl App {
     /// The source, level and chain, as a restart keeps them.
@@ -32,8 +32,29 @@ impl App {
             "source": self.source().map(|s| s.path().display().to_string()),
             "map": self.loaded,
             "package": self.opened_package,
+            "tool": self.tool.title(),
+            "split": self.frame.split.percent(),
+            "drawer": self.frame.drawer.map(Drawer::id),
+            "cinematic_draft": self.cinematic_drafts.active.as_ref().map(|draft| draft.id),
             "chain": {"cursor": self.frame.chain.cursor, "links": links},
         })
+    }
+
+    pub fn load_session_snapshot(&mut self) {
+        let path = self.data_root().join("studio").join("session.json");
+        match std::fs::read(&path) {
+            Ok(bytes) => match serde_json::from_slice(&bytes) {
+                Ok(snapshot) => self.apply_restore(&snapshot),
+                Err(why) => self.error(format!("Studio session was not restored: {why}")),
+            },
+            Err(why) if why.kind() == std::io::ErrorKind::NotFound => {}
+            Err(why) => self.error(format!("Studio session was not read: {why}")),
+        }
+    }
+
+    pub fn save_session_snapshot(&self) -> std::io::Result<()> {
+        let path = self.data_root().join("studio").join("session.json");
+        content::store::write_atomic(&path, self.restore_snapshot().to_string().as_bytes())
     }
 
     /// Open what [`Self::restore_snapshot`] kept. A source or level that
@@ -51,6 +72,22 @@ impl App {
         {
             self.dispatch(Action::SelectMap(map.to_owned()));
         }
+        if let Some(tool) = ToolKind::ALL.into_iter().find(|tool| snap["tool"].as_str() == Some(tool.title())) {
+            self.dispatch(Action::SetTool(tool));
+        }
+        if let Some(split) = snap["split"].as_u64().and_then(Split::from_percent) {
+            self.frame.split = split;
+        }
+        self.frame.drawer = snap["drawer"].as_str().and_then(Drawer::parse);
+        if let Some(id) = snap["cinematic_draft"].as_u64() {
+            match super::cinematic_drafts::saved(&self.data_root()) {
+                Ok(drafts) => self.cinematic_drafts.active = drafts.into_iter().find(|draft| draft.id == id),
+                Err(why) => self.error(format!("Cinematic draft was not restored: {why}")),
+            }
+        }
+        // Initialize the open scenario's frame before installing the saved chain.
+        self.sync_tabs();
+        self.sync_bench();
         match chain_from(&snap["chain"]) {
             Ok(chain) => self.frame.chain = chain,
             Err(why) => self.error(format!("restart: the chain was not restored: {why}")),
@@ -107,6 +144,24 @@ mod tests {
         let mut next = App::new();
         next.apply_restore(&serde_json::from_str(&text).unwrap());
         assert_eq!(next.frame.chain, app.frame.chain);
+    }
+
+    #[test]
+    fn studio_session_keeps_the_active_editor_and_layout() {
+        let data = tempfile::tempdir().unwrap();
+        let mut app = App::new();
+        app.set_data_root(data.path().to_owned());
+        app.dispatch(Action::SetTool(ToolKind::UiScreens));
+        app.frame.split = Split::Narrow;
+        app.frame.drawer = Some(Drawer::Problems);
+        app.save_session_snapshot().unwrap();
+
+        let mut next = App::new();
+        next.set_data_root(data.path().to_owned());
+        next.load_session_snapshot();
+        assert_eq!(next.tool, ToolKind::UiScreens);
+        assert_eq!(next.frame.split, Split::Narrow);
+        assert_eq!(next.frame.drawer, Some(Drawer::Problems));
     }
 
     #[test]

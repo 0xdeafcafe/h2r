@@ -412,6 +412,12 @@ and stays a viewer with a working preview.
 
 ### Scripts
 
+The embedded source editor has **Save script** to check and compile into
+the editor's map. **Apply to test** compiles the draft and reloads Studio's
+running test of that scenario. Zed and VS Code use a working copy checked
+on save. **Ask AI** edits the draft, with a summary, Review diff and Undo.
+The draft still goes through the compiler when saved or applied.
+
 **What the user does.** With a map open, the Map tool's **Scripts** tab
 lists the scenario's globals (name, type) and scripts (name, kind,
 return type), with a search over names and source, and counts the free
@@ -427,10 +433,10 @@ builtin of the executable as its call form, `(name <short> <object>)`,
 with where the name comes from (below); an unnamed one is
 `(#builtin:<index> ...)`. **Script documentation** picks the listing
 builtin names may come from, with a file dialog, and says what it
-named. **Edit** puts the shown definition's source in a text box; **Compile**
-writes it into the map's tables as one undo step, **Check** says what it
-would do without writing, and **Undo compile** and **Redo compile** step
-through the compiles. A definition the map has is replaced where it is; a
+named. **Edit** puts the shown definition's source in a text box. **Save
+script** writes it into the map's tables as one undo step. **Check** reports
+what would change. **Undo compile** and **Redo compile** step through the
+compiles. A definition the map has is replaced where it is; a
 new one is added at the end of its table; no other definition's nodes
 change. The result shows under the buttons: the definitions, nodes used,
 slots reused and added, new string bytes, free nodes left, and a line

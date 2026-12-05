@@ -43,6 +43,15 @@ as a local one ([theater-design.md](../../live/theater-state/theater-design.md#p
 profiler session at the first present after the level loaded; with no
 level requested it waits for the first game that is not the main menu.
 
+## Campaign walkthrough
+
+An editor-owned campaign game can run in [walkthrough mode](../../runtime/switches.md).
+Mission scripts still run, including location triggers and checkpoints. The
+game keeps AI actors from spawning or updating and leaves camera control with
+the player when scripts call cinematic presentation functions. Script waits
+still run, including waits for events that depend on AI. Scripted sounds and
+object animations can still play.
+
 ## What a run says
 
 ```

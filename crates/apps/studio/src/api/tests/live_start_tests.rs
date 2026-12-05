@@ -19,7 +19,7 @@ fn live_with_no_game_starts_the_own_game_once_and_shows_it_starting() {
     for _ in 0..5 {
         app.world_live_wanted();
     }
-    assert_eq!(app.pairing.requests, [Request::StartOwn]);
+    assert_eq!(app.pairing.requests, [Request::StartPreview]);
     let level = app.session.map_name().unwrap().to_owned();
     assert_eq!(app.pairing.auto_live.as_deref(), Some(level.as_str()));
 
@@ -48,13 +48,20 @@ fn live_with_no_game_starts_the_own_game_once_and_shows_it_starting() {
     let state = app.panel_state(Panel::Game);
     assert_eq!((state.kind(), state.text()), (Kind::Error, "The game did not start"));
 
-    // The own game Live started for another level restarts into this one.
+    // A held preview may switch maps; a test stays where it is running.
+    app.pairing.held = true;
     app.pairing.auto_live = Some("elsewhere".into());
     view.own = Some(OwnGame { running: true, ..own });
     app.pairing.link = Some(std::sync::Arc::new(view.clone()));
     app.world_live_wanted();
-    assert_eq!(app.pairing.requests, [Request::StartOwn]);
+    assert_eq!(app.pairing.requests, [Request::StartPreview]);
     assert_eq!(app.pairing.start_failure, None);
+
+    app.pairing.requests.clear();
+    app.pairing.held = false;
+    app.pairing.auto_live = Some("elsewhere".into());
+    app.world_live_wanted();
+    assert!(app.pairing.requests.is_empty(), "a running test keeps its map");
 
     // A game started any other way is left alone.
     app.pairing.requests.clear();
@@ -64,7 +71,7 @@ fn live_with_no_game_starts_the_own_game_once_and_shows_it_starting() {
 }
 
 #[test]
-fn the_live_game_boots_held_and_full_releases_it_once() {
+fn the_preview_boots_held_and_run_releases_it_once() {
     use crate::play::pair::Request;
     let t = Temp::new("world-live-hold");
     let mut app = app(&t);
@@ -74,9 +81,9 @@ fn the_live_game_boots_held_and_full_releases_it_once() {
     app.pairing.link = Some(std::sync::Arc::new(view));
     // The auto start asks for a held launch.
     app.world_live_wanted();
-    assert_eq!(app.pairing.requests, [Request::StartOwn]);
+    assert_eq!(app.pairing.requests, [Request::StartPreview]);
     assert!(app.pairing.hold_next);
-    // Not held yet (no launch happened): Full has nothing to release.
+    // Not held yet (no launch happened): Run has nothing to release.
     app.pairing.requests.clear();
     app.world_release();
     assert!(app.pairing.requests.is_empty());

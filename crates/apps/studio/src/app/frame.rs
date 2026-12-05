@@ -351,8 +351,8 @@ pub struct Frame {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Split {
     /// Here at 75 %: placing in the level.
-    Wide,
     #[default]
+    Wide,
     Half,
     /// Here at 20 %: the bench has the room.
     Narrow,

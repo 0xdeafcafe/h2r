@@ -19,7 +19,7 @@ use crate::play::LinkTone;
 /// framebuffer scale, so this stays crisp on HiDPI displays.
 pub const CAPTION_SIZE: f32 = 12.0;
 pub const FONT_SIZE: f32 = 15.0;
-pub const TITLE_SIZE: f32 = 18.0;
+pub const TITLE_SIZE: f32 = 20.0;
 
 /// The command palette's preferred width and visible result rows.
 pub const PALETTE_WIDTH: f32 = 744.0;
@@ -68,7 +68,7 @@ pub const TERMINAL_SYMBOLS: &[(u32, u32)] = &[
 
 /// The 16-bit codepoints outside [`TERMINAL_SYMBOLS`], as inclusive ranges.
 /// Every window's padding; popups take it back from a bar that pushed its own.
-pub const WINDOW_PADDING: [f32; 2] = [10.0, 8.0];
+pub const WINDOW_PADDING: [f32; 2] = [14.0, 10.0];
 
 pub fn terminal_symbol_excludes() -> Vec<(u32, u32)> {
     let mut out = Vec::new();
@@ -388,8 +388,6 @@ pub const WARN: [f32; 4] = rgb(230, 180, 80);
 /// The bar between the menu and the frame.
 pub const BAR: f32 = 36.0;
 pub const BAR_BG: [f32; 4] = rgb(30, 31, 35);
-pub const BAR_SPACING: f32 = 8.0;
-pub const BAR_BUTTON: f32 = 30.0;
 pub const LIVE_FRAME: f32 = 2.0;
 /// The status bar height in points.
 pub const STATUS_BAR: f32 = 26.0;
@@ -546,51 +544,6 @@ pub fn link_badge(ui: &Ui, tone: LinkTone, text: &str) {
     ui.dummy(size);
 }
 
-pub enum TransportIcon {
-    Play,
-    Stop,
-    Pause,
-    Step,
-}
-
-pub fn transport_button(ui: &Ui, icon: TransportIcon, tooltip: &str) -> bool {
-    let clicked = ui.button_with_size(format!("##{tooltip}"), [BAR_BUTTON, ui.frame_height()]);
-    let min = ui.item_rect_min();
-    let max = ui.item_rect_max();
-    let [x, y] = [(min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5];
-    let colour = ui.style_color(StyleColor::Text);
-    let dl = ui.get_window_draw_list();
-    let rect = |x0, x1| {
-        dl.add_rect([x + x0, y - 5.0], [x + x1, y + 5.0], colour)
-            .filled(true)
-            .build();
-    };
-    let triangle = |dx| {
-        dl.add_triangle(
-            [x - 4.0 + dx, y - 5.0],
-            [x + 5.0 + dx, y],
-            [x - 4.0 + dx, y + 5.0],
-            colour,
-        )
-        .filled(true)
-        .build();
-    };
-    match icon {
-        TransportIcon::Play => triangle(0.0),
-        TransportIcon::Stop => rect(-5.0, 5.0),
-        TransportIcon::Pause => {
-            rect(-5.0, -2.0);
-            rect(2.0, 5.0);
-        }
-        TransportIcon::Step => {
-            triangle(-1.5);
-            rect(4.0, 6.0);
-        }
-    }
-    ui.set_item_tooltip(tooltip);
-    clicked
-}
-
 /// Apply the theme to a style.
 pub fn apply(style: &mut Style) {
     // Field descriptions and reference paths open on a deliberate hover.
@@ -604,8 +557,8 @@ pub fn apply(style: &mut Style) {
     // Shape and spacing.
     style.set_window_rounding(4.0);
     style.set_child_rounding(3.0);
-    style.set_frame_rounding(3.0);
-    style.set_popup_rounding(4.0);
+    style.set_frame_rounding(5.0);
+    style.set_popup_rounding(8.0);
     style.set_scrollbar_rounding(6.0);
     style.set_grab_rounding(3.0);
     style.set_tab_rounding(3.0);
@@ -615,7 +568,7 @@ pub fn apply(style: &mut Style) {
     style.set_tab_border_size(0.0);
     style.set_window_padding(WINDOW_PADDING);
     style.set_frame_padding([8.0, 5.0]);
-    style.set_item_spacing([8.0, 6.0]);
+    style.set_item_spacing([8.0, 7.0]);
     style.set_item_inner_spacing([6.0, 4.0]);
     style.set_indent_spacing(16.0);
     style.set_scrollbar_size(12.0);
@@ -693,6 +646,7 @@ pub fn faded(colour: [f32; 4], alpha: f32) -> [f32; 4] {
 
 /// A labelled rule, shared by inspector and library sections.
 pub fn section(ui: &Ui, label: impl AsRef<str>) {
+    let _bold = BOLD_FONT.with(|font| font.get()).map(|font| ui.push_font(font));
     ui.separator_with_text(label.as_ref());
 }
 

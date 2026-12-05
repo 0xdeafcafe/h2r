@@ -1,9 +1,6 @@
 # The frame: Content, Chain, Bench
 
-Status: built. The window is one fixed frame: the global bar, the chain row, Here (the level's World, or the Repository's tag tree) and the Bench either side of one divider, and the Drawer. The chain, the chip, the peek, the edit strip, `chain.*`, `node.peek`, the Links column, the Library, the Live lens, the Timeline, scoped patches, the World's Game or Draft source and the Engine bench work as below. Not built: the Forge variant as a Bench lens (it is still an editor of its own, drawn in the Bench).
-Code: `crates/apps/studio/src/app/frame.rs`, `app/frame/sync.rs`, `app/places.rs`, `api/chain.rs`, `api/nodes.rs` (`node.peek`), `api/bench.rs`, `app/world.rs`, `api/world.rs`, `play/engine.rs`, `ui/frame.rs`, `ui/frame/stage_lens.rs`, `ui/library.rs`, `ui/tag_tree.rs`, `app/graph.rs`, `ui/engine.rs`, `ui/bench.rs`, `ui/chain_row.rs`, `ui/bar.rs`, `ui/controls.rs`, `ui/outliner.rs`, `app/shortcuts.rs`.
-Tests: `app::graph::tests` (`a_tag_in_three_maps_is_one_row_with_two_variants`, `files_that_are_one_asset_are_one_variant`), `api::tests::nodes_tests` (the Library and the graph list a tag once with its variants), `app::frame::tests`, `api::tests::chain_tests`, `api::tests::bench_tests`, `app::bench_stage::tests`, `api::bench_compare::tests`, `api::preview::tests` (the stage switch), `api::tests::world_tests` (the drag included), `app::world::tests`, `play::engine::tests`, `ui::tag_tree::tests` (the path split, the folder counts), `headless::frame_shots` (each screen below drawn to a PNG in `<temp>/studio-frame-shots/`, each checked against "Controls"; `the_repository_is_a_tree_with_the_tags_fields_and_links` draws the three columns, `the_levels_picker_is_grouped_and_keys_maps_by_game` the chain chip), `headless::gate::ui_gate_every_control_looks_like_its_kind_and_no_two_share_a_name`, `ui::controls::tests`, `ui::outliner::tests`, `headless::tests::the_library_lists_the_tree_and_a_click_hops_to_a_row` (the search opens the folders of its hit), `headless::tests::the_map_grid_opens_a_named_map` (a picked level's scenario is the tree's selection).
-Switch: none.
+Status: built. The fixed frame holds global controls, the scenario viewport or Content browser, the active editor, and the Drawer. Commands and navigation share the same application state exposed by `chain.*`, `node.peek`, and `world.*`.
 
 One window shape for every asset: a global bar, **Here** (the level you
 stand in, or the Repository), the **Chain** of hops from Here outward, the
@@ -22,37 +19,33 @@ The words, one each across the window and the guide:
 
 | Part | Scope | State |
 |---|---|---|
-| Global bar | global | **Go to…** (the command bar, Cmd+K), **Writes to ▾** (the write target and the package stack), the changes that wait on a reload and the game pill; `chain.get` `global` names the write target, the waiting count and the game. Nothing on it is needed to start editing a level |
-| Chain | your path | one chip, the open scenario's name (**Content** when none is open) with ▾, which is the level picker; then the links opened after it (`ui/chain_row.rs`); navigation only |
-| Here | the level, or the Repository | the World with the Outline; on the Repository, the tag tree (see "Content") |
-| Bench | one asset | the editor of the chain's link in front: a header (type, name, reach, origin, the edit strip, the lenses), the body, the Links column when there is room |
+| Global bar | global | **Go to…** (Cmd+K), **Content**, **Engine**, **Writes to**, reload status, and the game session. `chain.get` reports the write target, the waiting count and the game under `global`. |
+| Chain | your path | one chip, the open scenario's name (**Scenarios** when none is open) with ▾, which is the level picker; then the links opened after it (`ui/chain_row.rs`); navigation only |
+| Here | the level, or the Repository | the scenario viewport, or the Content tag tree |
+| Bench | one asset | the active editor. Tag forms include a preview, fields, References and Where used |
 | Drawer | global | Library, Patches, Problems, Generate, Console |
 
 ## The window
 
-```
+```text
 +---------------------------------------------------------------+
-| File Edit View Help                                           |
-| Go to… | Writes to scratch ▾             • game ▾  > || Edit |
-| example ▾ > [P] scenery #0 > [T] blaster                       |
-+-------------------------+---+---------------------------------+
-| Game Draft  tools       | | | [T] TAG DATA blaster   reach    |
-| World                   | | | EDITS GO TO ...                 |
-|                         | | | New from this  Bring into       |
-|                         | | | Fields VR poses Bytes Live ...  |
-+-------------------------+ | +----------------------+----------+
-| OUTLINE                 | | | body                 | LINKS    |
-+-------------------------+---+----------------------+----------+
-| (the open drawer tab)                                         |
-| Library  All patches (0)  Problems (0)  Generate  Console     |
+| Go to…  Content ▾  Engine ▾  Writes to scratch ▾       Preview |
+| Courtyard ▾                                                   |
++-----------------------------------------+---------------------+
+| Start round  Find placements…  BSPs ▾  | Inspector           |
+| Select  Move  Rotate  Add placement…  | Courtyard           |
+|                                         |                     |
+|              Scenario viewport          | Spawns and settings |
+|                                         |                     |
++-----------------------------------------+---------------------+
+| Library   All patches   Problems   Generate   Console         |
 +---------------------------------------------------------------+
 ```
 
-Every part is a window pinned to its rectangle (`ui::frame::regions`,
-`frame::pinned`): nothing docks, moves or saves a layout. Here takes 75,
-50 or 20 % of the width (`Split`); a click on the divider or ` steps it, a
-drag stops at the nearest. At 75 % the Outline sits beside the World,
-narrower under it.
+The rectangles come from `ui::frame::regions`. Drag the divider to set the
+viewport to 75, 50 or 20 percent of the editing width. The Drawer uses the
+space above its row when it is open.
+
 
 | Bench shows | When |
 |---|---|
@@ -92,18 +85,18 @@ and one meaning; nothing else on those rows is clickable.
 | Rule | |
 |---|---|
 | One lens | a segmented control of one option is not drawn (`controls::segmented`): a lone lens is no tab bar |
-| Off actions | an action that cannot be done now is greyed with its reason in a one-line tooltip (`controls::action_off`), as the Outline's **Duplicate** and **Delete** with nothing picked |
+| Off actions | an action that cannot be done now is greyed with its reason in a one-line tooltip (`controls::action_off`), as **Duplicate** and **Delete** in the placement picker with nothing picked |
 | Say it once | a header names each fact once: the kind after an id only when it differs from it, and a level's own node says `this level` without its origin `level` (`place_facts`) |
 | World text | text the World's overlay draws (gauge labels, the block-out hint) overlaps no other and stays inside the picture: gauge labels stack with a leader line, the hint sits over the readout line, cut with `controls::fit_text` and whole in its tooltip |
 | Off options | a segmented option that cannot be picked is greyed and says why in a one-line tooltip (`segmented_off`, `Some(reason)` per option); a click on it picks nothing. The stage strips (Draft, Game, Diff) turn Game and Diff off while no game is paired |
 | Names | no two controls on screen share a name (the text without its mark or count, any case): the drawer's **All patches** is not the Bench's **Patches** lens |
 | Actions | never in the middle of a navigation row: a row of tabs holds tabs only |
-| Global bar | left: **Go to…**, **Writes to ▾**, then the reload read-out and **Reload map**; right: the game pill (a menu: pair, the Engine bench, the patches that wait), the transport actions and the **Aim** and **Edit** switches |
+| Global bar | **Go to…**, **Content**, **Engine**, and controls for where edits go. The session menu holds the Engine bench, game controls, aim selection and sending edits. |
 | Chain row | navigation only: the one chip (a menu: the open scenario's name, or **Content**), then the links opened after it (tabs). The edit strip is the Bench header's |
 | Bench header | line 1 and 2 read-outs (type, name, reach and origin when the Index knows them; where edits go; the level is `LEVEL <map>`, named as Here names it), then, for a tag (never a level's scenario), the actions (**New from this**, **Bring into**), then the lenses as one segmented control on a line of their own |
 | Drawer row | its tabs, then the status read-out at the right |
-| Chips | a chip in a list says only what the row's place does not: inside a group of one type there is no type chip (`controls::row_chip`, `check_chips`). The Outline, the Library with a Type chosen and command-bar results of one kind leave it out |
-| Folded rows | one tag placed many times is one Outline row, `frag_grenade ×8` (`outliner::folds`); it opens to the numbered placements, and a click on it selects them all |
+| Chips | a chip in a list says only what the row's place does not: inside a group of one type there is no type chip (`controls::row_chip`, `check_chips`). The placement picker, the Library with a Type chosen and command-bar results of one kind leave it out |
+| Folded rows | one tag placed many times is one placement row, `frag_grenade ×8` (`outliner::folds`); it opens to the numbered placements, and a click on it selects them all |
 
 The UI gate (`headless::gate`, every fixture and workspace) and each frame
 shot run `controls::check` and `controls::check_chips`: a labelled widget
@@ -129,20 +122,24 @@ scrolls. The level's scenario is the chip itself, so the row does not repeat it 
 
 ## Opening a level
 
-Opening a level is the way in to editing it (`App::open_level`,
-`app/frame/sync.rs`): Here is the whole map, the camera framed on the
-level's structure bounds (the trimmed placements when it has none) from above at an angle (`Session::frame_all`, the moment the level is open, before its scenario is known), and the
-chain's first link is the level's scenario (`scnr`) on the Bench. Its
-**Scenario** lens says what the Outline does not: spawns and objectives
-in a line, the scripts and cinematics counts, the level's size and its
-BSPs, each row opening its thing (the Outline lists every placement by
-kind, and hides the kinds with none, Volumes and AI and objectives included, behind **Show empty kinds**); **Scripts** and **Cinematics** are its
-next lenses, then the tag's own. A click on anything in the picture or the
-Outline is a hop from the scenario; clearing the pick, or Back, returns to
-it.
+The scenario viewport frames the open map and takes the full height of its pane.
+The initial split gives it 75 percent of the editing width. Select, Move,
+Rotate, Place and Overlays sit in its toolbar. More opens secondary tools.
+**Run mission** or **Start round** starts the test from the scenario. The session
+menu in the global bar carries pause, resume and stop controls across tabs.
 
-The empty states say what each part is for, one line each: Here: the map.
-Bench: what you opened. Content: every tag.
+**Find placements** or Cmd/Ctrl+F opens the searchable list of placements and
+volumes over the viewport. Use **Switch BSP** in the BSP menu to frame another
+BSP. Double-click a BSP row or a surface to enter geometry editing.
+
+The Inspector shows what is under selection. With the selection clear, the
+Scenario view shows level properties, counts, scripts and cinematics. A volume
+can link two BSPs through its **Link BSPs** menu. Choose a source and destination
+in scenario order.
+
+Adding the link is one undo step. See
+[trigger volumes](editor-scenario.md) and
+[`volume.link_bsp`](agent-api/agent-api-pairing.md).
 
 ## Content
 
@@ -160,35 +157,19 @@ or closes a folder.
 The rows are the Index's (`api::bench::library_tags`, the
 filters of `library.list`).
 
-The search narrows the tree and opens the folders of its hits (up to 1 500
-hits; a wider search leaves the folders to you). The Type and Origin filters
-stay. The tree follows the chain: the tag in front of it is the one selected,
-its folders open and scrolled to (`LibraryUi::follow`, once a frame). A level's
-scenario is therefore selected the moment its level is picked.
+Search returns ranked matches with the tag type and path. Reveal in tree
+opens a result's folders and selects it. Bitmap and model previews are
+available from a result and at the top of the tag form.
 
-On the Repository (no level open) Here is three columns, the tree at 28 % of
-the width (260 to 440 points) and the Bench beside it:
+A tag opens in its field form, with a route into the dedicated editor for
+supported types. References and Where used expand inside the form. When a shared tag is
+opened for editing, choose the scenario or all maps that use it before
+changing fields.
 
-```text
-+--------------------+---------------------------+------------------+
-| CONTENT            | [T] TAG DATA blaster      | LINKS            |
-| Search the path    | Fields  Bytes  Live       | in maps  1       |
-| objects         1  +---------------------------+ [L] example      |
-|  v test         1  | the tag's fields          | uses  ...        |
-|     blaster weap   | (the Fields lens)         | used by  ...     |
-| scenarios       1  |                           |                  |
-+--------------------+---------------------------+------------------+
-```
-
-A click on a tag is a hop to it from nothing (the chain restarts at it; the
-Fields lens for a tag, the Fields lens too for a typed tag whose own lens is a
-preview). The middle column is the Bench's body, the right column the Links
-column (what it references, what references it, the maps that hold it), each
-item a click that selects that tag in the tree. A render, a model or a sound
-preview is a lens of the Bench, where it is today, and not a column. Nothing
-selected shows one line in the middle. In the Drawer the tree is one column: a
-click selects, Enter or a double-click opens the tag from Here, and a level
-open keeps its World.
+**Content → Text** searches the localized strings of the open or browsed map
+using `strings.list`. Choose a language and click a result to copy its text.
+**Engine** opens VR, UI screens and HUD tools. Go to includes those destinations,
+the Text workspace, and New scenario and New cinematic.
 
 A tag that maps hold in different contents is one tag with variants; a variant
 is one asset of the store's catalogue, so files that differ only in what ties
@@ -356,30 +337,17 @@ window waits the same way (`App::patches_write`).
 
 ## One World
 
-World draws the level Here from one of two sources (`app::world::Source`):
-the paired game's own frames, or Studio's Draft render. The choice is
-`asked` and defaults to Game; what is drawn follows from where the game is
-(`shown`).
+The scenario viewport keeps showing the open map while Studio's game starts.
+It shows the game's frames once they match this scenario. **Run mission** or
+**Start round** starts simulation. Projection and lighting options affect the
+picture. A launch failure preserves the editor camera and selection and puts
+retry and details next to the run action. The trace and render comparison
+remain under Controls.
 
-| Asked | Game | Drawn | Says |
-|---|---|---|---|
-| Game | on the level Here | Game | |
-| Game | none paired | Draft | `No game is paired` |
-| Game | on another level | Draft | `Game is on <map>`; **Bring the game here** is offered only when Studio started the game (`rights.stop`) |
-| Draft | any | Draft | |
-
-The **Game** and **Draft** segmented control at the head of the World window
-(`PlayUi::level_view_switch`, `ui/play.rs`) and `world.source` set it; `world.get` reads it with `why`, `bring` and the
-game's map.
-
-A gizmo drag of a placement ends in `App::world_drag_ended`, which makes the
-same `world.move` call (the viewport's Translate gizmo, on the Draft or on the
-game's picture). A gizmo move of a placement writes the same patch the edit strip does:
-`world.move {address, to}` sets `<list>[<index>].position` of the level's
-scenario over that level only, through `patches.add`, in the write target
-(else `scratch`). The same placement moved again updates its patch; a
-placement of another level is refused. The Draft and the Game source take
-the same gizmo, so both write this patch.
+The agent API can request a particular source using `world.source`. A gizmo
+drag goes through `world.move` either way and writes the placement's position
+to the open scenario in the selected package, or scratch when no package is
+selected.
 
 Block-out, the World's toolbar mode for grey-boxing a level with brushes
 and terrain, is a design: [blockout.md](blockout.md).

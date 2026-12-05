@@ -563,7 +563,7 @@ impl ViewportView {
 
     /// Draw the viewport into the current window's remaining space and
     /// handle its input. Returns the actions it asks for.
-    pub fn draw(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, actions: &mut Vec<Action>) {
+    pub fn draw(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, cancel: bool, actions: &mut Vec<Action>) {
         let avail = ui.content_region_avail();
         let size = [avail[0].max(64.0), avail[1].max(64.0)];
         let scale = ui.io().display_framebuffer_scale();
@@ -737,9 +737,7 @@ impl ViewportView {
                 && ui.is_mouse_clicked(MouseButton::Left),
             released: ui.is_mouse_released(MouseButton::Left),
             extend: cmd,
-            // Escape releases captured play first (docs/apps/studio/game-view.md,
-            // "Input").
-            cancel: !app.pairing.input.captured() && ui.is_key_pressed(Key::Escape),
+            cancel,
             double: false,
         };
         // Block-out mode takes the pointer: its tools place, pick and resize
@@ -792,6 +790,8 @@ impl ViewportView {
                 } else if let Some(pick) = app.session.pick_nav(&ray, &app.layers) {
                     actions.push(Action::SelectNav(Some(pick)));
                     actions.push(Action::FocusSelected);
+                } else if let Some((target, _)) = app.hover_area(ray.origin, ray.dir) {
+                    actions.push(Action::Area(crate::app::bsp_areas::AreaAction::Edit(target)));
                 } else if let Some(surface) = app.session.pick_surface(&ray, &app.layers) {
                     actions.push(Action::SelectSurface(Some(surface)));
                     actions.push(Action::FocusSelected);

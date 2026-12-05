@@ -478,6 +478,20 @@ pub fn volume(app: &mut App, method: &str, p: &P) -> Reply {
                 "volume": volume_row(&open(app)?.volumes, index),
             }))
         }
+        m::VOLUME_LINK_BSP => {
+            let switch = open(app)?.volumes.switches.len();
+            let index = |name| {
+                i16::try_from(p.usize(name)?)
+                    .map_err(|_| err(code::INVALID_PARAMS, format!("{name}: index exceeds 32767")))
+            };
+            let link = scenario_edit::volumes::BspSwitch {
+                volume: index("volume")?,
+                from: index("from")?,
+                to: index("to")?,
+            };
+            perform(app, Action::LinkBsp(link))?;
+            Ok(json!({ "index": switch }))
+        }
         m::VOLUME_REMOVE => {
             let kind = match p.opt_str("kind")? {
                 None | Some("trigger") => VolumeKind::Trigger,

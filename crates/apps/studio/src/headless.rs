@@ -790,7 +790,7 @@ mod tests {
     }
 
     #[test]
-    fn the_toolbar_has_icon_buttons_and_snap_steps_in_one_popover() {
+    fn the_toolbar_has_labelled_tools_and_snap_steps_in_one_popover() {
         let Some((_turn, mut h)) = headless() else { return };
         let source = crate::app::map_cards_tests::Temp::new("toolbar");
         let path = source.0.join("invented.map");
@@ -799,7 +799,7 @@ mod tests {
         app.set_data_root(source.0.join("data"));
         app.dispatch(Action::OpenSource(path));
         let steps = crate::script::parse(
-            "click Rotate (E); click ##Snap; click ##Grid step; click Combo>1; click ##Angle step; click Combo>45°",
+            "click ###Rotate; click ###toolbar-more; click ##Snap; click ##Grid step; click Combo>1; click ##Angle step; click Combo>45°",
         )
         .unwrap();
         crate::probe::want(crate::script::labels(crate::script::targets(&steps)));
@@ -823,6 +823,7 @@ mod tests {
         let mut app = App::new();
         app.set_data_root(source.0.join("data"));
         app.dispatch(Action::OpenSource(path));
+        app.frame.world.asked = crate::app::world::Source::Draft;
         h.frames(&mut app, 12).unwrap();
         assert!(!h.studio.level_shows_game());
         app.preview.focus_game = true;
@@ -1026,7 +1027,8 @@ mod tests {
         app.dispatch(Action::OpenSource(map));
         // The ids of `theme::panel_body` and `theme::bounded_list` callers
         // (and the empty card).
-        const ALLOWED: [&str; 16] = [
+        const ALLOWED: [&str; 17] = [
+            "viewport-placement-picker",
             "##outliner-body",
             // The script editor's text scrolls on its own, as an editor does.
             "##rules-body",
@@ -2012,22 +2014,13 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(app.session.selected_volume(), Some(1));
         assert_eq!(app.session.selected(), None);
-        // The pick opens the Volumes group and scrolls its row into view.
-        let scene: Vec<&str> = h
-            .scene
-            .items
-            .iter()
-            .filter(|i| i.window.contains("###outliner"))
-            .map(|i| i.label.as_str())
-            .collect();
-        assert!(
-            scene.iter().any(|l| l.contains("Volumes  (2)")),
-            "the Scene tab lists the volumes: {scene:?}"
-        );
-        assert!(
-            scene.iter().any(|l| l.ends_with("###volume-1")),
-            "the Scene tab shows the picked volume's row: {scene:?}"
-        );
+        // Find placements opens on demand and shows the picked volume.
+        h.step(&mut app, &Step::Click("Find placements".into(), Button::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        let scene: Vec<&str> = h.scene.items.iter().map(|item| item.label.as_str()).collect();
+        assert!(scene.iter().any(|label| label.contains("Volumes  (2)")), "{scene:?}");
+        assert!(scene.iter().any(|label| label.ends_with("###volume-1")), "{scene:?}");
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
         assert!(
             h.scene
                 .items
@@ -2439,9 +2432,8 @@ mod tests {
 
     /// The tag tree holds the invented tree's tags on the Repository (one
     /// for a shared tag, one for a tag the maps hold differently), the
-    /// search narrows it and opens the folders of its hit, and a click on
-    /// the hit is a hop to it: the chain gains its link and the Bench shows
-    /// it. Skipped without a wgpu adapter.
+    /// search lists ranked hits. A click opens the result as fields, and
+    /// Reveal in tree opens the result's folders and selects it.
     #[test]
     fn the_library_lists_the_tree_and_a_click_hops_to_a_row() {
         use crate::script::{Button, Step};
@@ -2464,23 +2456,27 @@ mod tests {
                 "tag:weap:objects\\weapons\\rifle",
             ]
         );
-        // The folders start closed; the search narrows the tree and opens the
-        // folders of its hit, so the hit is a row.
+        // Type a partial name to get a result without opening folders.
         let row = "##lib-here-tag:weap:objects\\weapons\\rifle";
+        let result = "###library-result-tag:weap:objects\\weapons\\rifle";
         assert!(!h.studio.library.is_open("objects"));
         assert!(!h.scene.items.iter().any(|i| i.label.contains(row)));
         h.step(&mut app, &Step::Click("##library-text-here".into(), Button::Left)).unwrap();
-        h.step(&mut app, &Step::Type("rifle".into())).unwrap();
+        h.step(&mut app, &Step::Type("rif".into())).unwrap();
         h.frames(&mut app, 3).unwrap();
         assert_eq!(shown(&h), ["tag:weap:objects\\weapons\\rifle"]);
-        assert!(h.studio.library.is_open("objects") && h.studio.library.is_open("objects\\weapons"));
-        assert!(h.scene.items.iter().any(|i| i.label.contains(row)), "the hit's row is drawn");
-        // A click shows the tag in the columns: a hop to it from Here.
-        h.step(&mut app, &Step::Click(row.into(), Button::Left)).unwrap();
+        assert!(!h.studio.library.is_open("objects"));
+        assert!(h.scene.items.iter().any(|i| i.label.contains(result)), "the result is drawn");
+        h.step(&mut app, &Step::Click(result.into(), Button::Left)).unwrap();
         h.frames(&mut app, 2).unwrap();
         let link = app.frame.chain.current().expect("a link in front");
         assert_eq!(link.address.to_string(), "tag:weap:objects\\weapons\\rifle");
         assert_eq!(link.scope, crate::app::frame::Scope::Everywhere);
+        assert_eq!(link.lens, "fields");
+        h.step(&mut app, &Step::Click("Reveal in tree".into(), Button::Left)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        assert!(h.studio.library.is_open("objects") && h.studio.library.is_open("objects\\weapons"));
+        assert!(h.scene.items.iter().any(|i| i.label.contains(row)), "the tree row is drawn");
         h.scene.find("win:bench-head").unwrap();
     }
 

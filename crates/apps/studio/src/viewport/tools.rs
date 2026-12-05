@@ -268,7 +268,16 @@ impl ViewportView {
             }
             return;
         }
+        let before = actions.len();
         pick_click(app, &pointer.ray, press.extend, linked, actions);
+        if press.double
+            && !press.extend
+            && matches!(&actions[before..], [Action::Select(None)])
+            && let Some((target, _)) = app.hover_area(pointer.ray.origin, pointer.ray.dir)
+        {
+            actions.truncate(before);
+            actions.push(Action::Area(crate::app::bsp_areas::AreaAction::Edit(target)));
+        }
     }
 
     /// Drawing a trigger volume: the press sets one corner on the level,

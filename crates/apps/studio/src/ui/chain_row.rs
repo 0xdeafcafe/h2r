@@ -24,10 +24,10 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
     // What Space peeks is the chip the mouse is over, as this frame draws it.
     app.frame.hovered = None;
 
-    // The one chip: the open scenario's name, or Content when none is open.
+    // The one chip: the open scenario's name, or Scenarios when none is open.
     // It is the level picker (docs/apps/studio/frame.md, "Chain"); the links
     // opened after it follow.
-    let label = here.clone().unwrap_or_else(|| "Content".to_owned());
+    let label = here.clone().unwrap_or_else(|| "Scenarios".to_owned());
     size_picker(ui);
     if let Some(_p) = controls::menu(ui, &label, "chain-here-menu", "Change level, or stand in Content") {
         here_menu(ui, app, here.as_deref());

@@ -66,7 +66,6 @@ pub(super) use crate::app::commands::panels::panel_id;
 pub(super) struct Keys {
     panels: [Panels; 5],
     pub scripts: WindowKey,
-    pub outliner: WindowKey,
     pub playtest: WindowKey,
     pub render_passes: WindowKey,
     /// The Engine bench (`ui/bench.rs`).
@@ -93,7 +92,6 @@ impl Keys {
             panels: Scope::ALL.map(Panels::new),
             package: key("package", icon::PACKAGE, "Package"),
             scripts: key("scripts", icon::FILE, "Scripts"),
-            outliner: key("outliner", icon::TREE, "Scene"),
             playtest: key("playtest", icon::CROSSHAIR, "Playtest"),
             render_passes: key("render-passes", icon::EYE, "Render passes"),
             bench: key("bench", icon::RUN, "Bench"),
@@ -160,7 +158,6 @@ mod tests {
         let tools = [&keys.variants, &keys.playlists, &keys.screens, &keys.hud, &keys.textures];
         let own = [
             &keys.scripts,
-            &keys.outliner,
             &keys.playtest,
             &keys.render_passes,
             &keys.bench,

@@ -885,6 +885,13 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"kill":true,"center":[0,0,2]}"#,
     ),
     def(
+        m::VOLUME_LINK_BSP,
+        "Link a source BSP to a destination BSP through an existing world-space trigger volume, as one undo step",
+        r#"{"volume":"integer","from":"integer","to":"integer"}"#,
+        r#"{"index":"integer"}"#,
+        r#"{"volume":0,"from":0,"to":1}"#,
+    ),
+    def(
         m::VOLUME_REMOVE,
         "Remove a trigger volume or a kill trigger (the last entry takes its slot; kill triggers and BSP switches follow a moved volume). A volume a kill trigger or BSP switch names is refused, naming them, as is a source volume of a scripted map",
         r#"{"kind?":"trigger|kill","index":"integer"}"#,
