@@ -42,3 +42,19 @@ Commit `25566ea3c4`, same command. P8 and P8Bump alpha casters cast solid (`scen
 | light definitions baked | 0 | 3 |
 
 Still refused (log lines, 73 in all): textured gels (`ec_streetlamp` 10, `flickering_flourescent` 6, `ec_frustum_dim_yellow` 6, `ec_frustum_square_dim_blue` 2, …) and `alphamoon_fire` 6, authored dynamic-only. Bars not met.
+
+## Run 4: gelled lamps, the over-cost by held-out median, noisy and low-link texels left out
+
+Same command, on the fit and gel lanes (gel brightness only, its tint not carried).
+
+| | run 3 | run 4 |
+|---|---:|---:|
+| explained share (fill off) | 74.2% | 85.8% |
+| held-out median / p90 | 33.1% / 92.3% | 28.2% / 94.2% |
+| with fill, median / p90 | 0.3% / 96.0% | 9.5% / 121.4% |
+| light definitions baked | 3 | 6 |
+| over-cost picked | 4 (fixed) | 1 |
+| left out of fit and error | none | 74,143: 63,633 noisy halved, 15,805 low-link |
+| gain picked | 1.15 | 1.15, the top of the grid |
+
+Still refused: `flickering_flourescent` 6 and `alphamoon_fire` 6, both authored dynamic-only. The gain sits at the grid's top value both runs, so the grid may be too short. Median bar (25%) not met.
