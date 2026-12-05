@@ -229,6 +229,8 @@ pub fn begin_frame(main: u32) {
         l.add_row(Key::Kernel, ns);
     }
     l.begin_frame(Instant::now());
+    drop(l);
+    crate::read_census::frame();
 }
 
 /// `ns` in `step`, for a span the caller timed itself. A loop item open
@@ -248,16 +250,29 @@ pub fn rows() -> Rows {
 pub struct Timer {
     step: Step,
     at: Instant,
+    prior: Option<Step>,
+}
+
+std::thread_local! {
+    static OPEN: std::cell::Cell<Option<Step>> = const { std::cell::Cell::new(None) };
+}
+
+/// The step timed on this thread right now ([`time`]), if any: what the
+/// read census charges a guest read to (`crate::read_census`).
+pub fn current_step() -> Option<Step> {
+    OPEN.with(std::cell::Cell::get)
 }
 
 /// Starts timing `step`.
 pub fn time(step: Step) -> Timer {
     timeline::frame_rows::step_open();
-    Timer { step, at: Instant::now() }
+    let prior = OPEN.with(|o| o.replace(Some(step)));
+    Timer { step, at: Instant::now(), prior }
 }
 
 impl Drop for Timer {
     fn drop(&mut self) {
+        OPEN.with(|o| o.set(self.prior));
         timeline::frame_rows::step_close();
         add(self.step, u64::try_from(self.at.elapsed().as_nanos()).unwrap_or(u64::MAX));
     }
@@ -427,6 +442,17 @@ mod tests {
         assert_eq!(r.extra(Key::Hook("bots_phantom_pads")), 250_000);
         assert_eq!(r.extra(Key::Thread(7)), 2_000_000);
         assert_eq!(r.extra(Key::Thread(1)), 0);
+    }
+
+    #[test]
+    fn the_open_step_is_the_threads_until_its_timer_drops() {
+        assert_eq!(current_step(), None);
+        {
+            let _t = time(Step::Gather);
+            assert_eq!(current_step(), Some(Step::Gather));
+            assert_eq!(std::thread::spawn(current_step).join().unwrap(), None, "another thread's");
+        }
+        assert_eq!(current_step(), None);
     }
 
     #[test]

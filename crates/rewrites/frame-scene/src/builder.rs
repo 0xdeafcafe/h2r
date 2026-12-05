@@ -348,6 +348,25 @@ impl SceneBuilder {
         Ok(())
     }
 
+    /// The open view's index in the scene's views, and the scene's
+    /// instance count: where an objects stage's instances start
+    /// ([`Self::push_object_plan`]).
+    pub fn open_at(&self) -> Option<(u32, u32)> {
+        let scene = self.scene.as_ref()?;
+        Some((self.open? as u32, scene.instances.len() as u32))
+    }
+
+    /// Records what the render thread's planning of the open view's
+    /// objects reads ([`crate::ObjectPlanInputs`]); its index in
+    /// [`FrameScene::object_plans`]. `inputs.view` is set to the open view.
+    pub fn push_object_plan(&mut self, mut inputs: crate::ObjectPlanInputs) -> Result<u32, BuildError> {
+        let (scene, open) = self.open_mut()?;
+        inputs.view = open as u32;
+        let index = scene.object_plans.len() as u32;
+        scene.object_plans.push(inputs);
+        Ok(index)
+    }
+
     /// Adds an instance to the open view; its index in the scene.
     pub fn push_instance(&mut self, input: InstanceInput<'_>) -> Result<u32, BuildError> {
         let (scene, open) = self.open_mut()?;
@@ -836,6 +855,30 @@ mod tests {
         assert_eq!(s.counts(w).rows, 9);
         assert_eq!(s.nodes_of(&s.instances_of(w)[0]).len(), 3);
         assert!(s.part_at(w, 2).is_none(), "another view's slot");
+    }
+
+    #[test]
+    fn an_object_plan_names_its_view_and_only_the_instances_after_its_start() {
+        let mut b = SceneBuilder::default();
+        b.begin(SceneId::default());
+        b.open_view(key(0), camera()).unwrap();
+        b.open_view(key(1), camera()).unwrap();
+        // Another stage's instance before the objects stage's.
+        b.push_instance(object(9, &[NodeMatrix::IDENTITY])).unwrap();
+        let (view, start) = b.open_at().unwrap();
+        assert_eq!((view, start), (1, 1));
+        b.push_instance(object(1, &[NodeMatrix::IDENTITY])).unwrap();
+        b.push_instance(object(2, &[NodeMatrix::IDENTITY])).unwrap();
+        let end = b.open_at().unwrap().1;
+        let plan = b
+            .push_object_plan(crate::ObjectPlanInputs { view: 7, instances: start..end, time: Some(1.5), ..Default::default() })
+            .unwrap();
+        let s = b.seal(Stamp::default()).unwrap();
+        let (v, instances, inputs) = s.object_plan(plan).unwrap();
+        assert_eq!(v.key, key(1), "the open view, whatever the caller set");
+        assert_eq!(instances.iter().map(|i| i.key.0).collect::<Vec<_>>(), [1, 2]);
+        assert_eq!(inputs.time, Some(1.5));
+        assert!(s.object_plan(plan + 1).is_none());
     }
 
     #[test]

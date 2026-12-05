@@ -156,6 +156,9 @@ impl FrameOwner {
     }
 
     fn swap(&mut self, mut frame: Frame) {
+        // The render thread takes the scene: what the frame step handed it
+        // to plan is planned here, off the game thread.
+        frame.plan();
         let readback = frame.readback.take();
         let kept = Kept::new(frame);
         self.newest = Some(kept.clone());

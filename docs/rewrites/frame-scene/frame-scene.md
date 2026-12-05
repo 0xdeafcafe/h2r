@@ -271,6 +271,36 @@ Full cutover requires an unavailable instance to be omitted for that frame and c
 
 **Snapshots and pause.** `state.save` needs no scene. `state.load` publishes a scene with `cut` set. A paused game publishes nothing; the render thread holds the last scene.
 
+### 6.1 Object planning on the render thread
+
+The sim publishes typed records by value; the render thread plans from them and never reads guest memory. A stage that plans this way pushes a `native_render::stage::FrameOp::Plan` where its ops belong, and `Frame::plan` replaces it in place with the ops it plans when the render thread takes the frame (`frame_owner::FrameOwner::swap`; every `Renderer::draw`, capture and walk calls it first, and a planned frame is left as it is).
+
+Layer 3's objects plan this way (`crates/extensions/game-render/src/native_objects_glue/plan.rs`):
+
+| Where | Does |
+|---|---|
+| game thread, `draw_view` (`native_objects_glue/frame.rs`) | extracts the visible objects into the scene (instances, parts, rows), plans the other layers' items (1, 5, 8, 20, 7, 2, 17 and the sorted list's), takes the plan's inputs (`frame_scene::ObjectPlanInputs`, `SceneBuilder::push_object_plan`) and pushes one `ObjectsPlan` with layer 1's ops before it and the Halo 1 opaque parts' and later layers' ops after it |
+| render thread, `Frame::plan` | each part of the plan's instances: `LitObjects::plan_part_of`, the structure-lit gather (`fill_structure_lit`), the fade's stipple rows, `c[20]` from draw to draw; then `frame_pipelines_ready` for the set; then the ops: layer 1, the objects stage, the rest |
+
+`ObjectPlanInputs` (`frame-scene/src/object.rs`) holds what planning reads beyond the scene, in `FrameScene::object_plans`:
+
+| Field | Taken from |
+|---|---|
+| `view`, `instances` | the open view and the instances the objects stage pushed (`SceneBuilder::open_at`), so the first person's instances in the same view are not planned twice |
+| `time`, `tint`, `row20` | the render clock (`layer_pass::render_time`), the cinematic's reflection tint, the material bank's register 2 |
+| `fades` | each faded record's stipple rows (`opaque_material::faded_rows` under the game's control word) |
+| `structure_lit` | each section lit by a lightmap placement, with its streams (`structure_lit::streams`) or why they did not read |
+| `stream_formats`, `stream_bytes` | the stream format table's bytes and each structure stream's bytes, for the vertices of the buffer the part's draw takes (`LitObjects::structure_lit_vertices`) |
+
+The frame's `FrameWorld` (`sim_bridge::frame_world::installed`) rides in the plan, so the tables the frame step read live as long as it. A set whose pipelines are still compiling is held: the plan makes no ops, and `render_bridge::frame_wait::planned` keeps the hold until the render thread plans a newer frame without one, which `frame_wait::held` reports with the game thread's own holds. The sorted list's object entries are queued for slot 9 on the game thread before the plan runs, so a held frame still draws them.
+
+Proof: `frame_world_ratchet::the_render_threads_planner_names_no_guest_memory` (no `GuestMemory`, `GuestRead`, `ReadMemory`, `sim_view` or sim table named in a planner file), `native_render::stage::tests::a_frame_plans_each_plan_in_place_once`, `frame_scene::builder::tests::an_object_plan_names_its_view_and_only_the_instances_after_its_start`, `frame_scene::object::tests::plan_inputs_answer_by_instance_section_and_exact_bytes`, `frame_wait::tests::a_planned_hold_lasts_until_a_newer_frame_plans_clean`, `native_objects_glue::plan::tests`. `render.census` ([sim-render-split.md](../sim-bridge/sim-render-split.md), "The read census") counts the guest reads still made on the game thread by step; its `off_thread` stays zero.
+
+| Still on the game thread | Why |
+|---|---|
+| extraction (`native_scene_lists::frame_models`, the setup's port over `SimOwned`) | it reads object bodies through the frame's tables and tag data, node maps and the setup's guest scratch through guest memory; `render.census`'s `draw_view` rows count it |
+| the other layers' item planning | the sorted list's entries merge with the structure's layer 15 on the game thread, and `c[18]` carries through the layers in order into them |
+
 ## 7. 60 and 120 fps from two scenes
 
 The tick stays 30 Hz and bit-identical, so super bounces are untouched by construction ([high-framerate.md](../../extensions/game/high-framerate.md), section 4). The rules below are that page's design D, with the scene in place of the replayed draw list. Typed content is GPU-resident and drawn with indirect draws, so a display frame costs a cull, a few uniform and palette uploads, and the encode, with no re-encode of a thousand guest draws.

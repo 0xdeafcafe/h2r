@@ -143,33 +143,44 @@ pub(crate) fn layer_slot(layer: u8) -> Slot {
     }
 }
 
-/// Pushes a view's object items of world layer `layer` (1, 5, 7, 8, 20, 2 or 17,
-/// `native_objects_glue/frame.rs`) as one stage in the opaque slot, layer
-/// 1's into the accumulation target as the structure's (`frame::draw`).
-/// `texaccum`: the target's guest size, when a draw samples it.
-pub(crate) fn push_object_layer(
+/// The ops of a view's object items of world layer `layer` (1, 5, 7, 8,
+/// 20, 2 or 17, `native_objects_glue/frame.rs`): one stage in its slot,
+/// layer 1's into the accumulation target as the structure's
+/// (`frame::draw`). `texaccum`: the target's guest size, when a draw
+/// samples it.
+pub(crate) fn object_layer_ops(
     view: u8, token: u64, layer: u8, models: Arc<dyn LayerModels>, draws: Vec<(u32, PlannedDraw)>,
     texaccum: Option<(u32, u32)>,
-) {
+) -> Vec<FrameOp> {
     let slot = layer_slot(layer);
     let pass = if slot == Slot::Transparents { Pass::TransparentObjects } else { Pass::Objects };
-    push_object_layer_at(SlotAt { slot, view }, token, layer, models, draws, texaccum, pass);
+    object_layer_ops_at(SlotAt { slot, view }, token, layer, models, draws, texaccum, pass)
 }
 
-/// [`push_object_layer`] in `slot`: the first person's layers draw in its
-/// view's transparents slot, around its layer 3
-/// (`native_first_person_glue`).
+/// [`object_layer_ops`] in `slot`, pushed to the open frame: the first
+/// person's layers draw in its view's transparents slot, around its layer
+/// 3 (`native_first_person_glue`).
 /// `pass`: the `render.toggle` pass the object runs belong to.
 pub(crate) fn push_object_layer_at(
     slot: SlotAt, token: u64, layer: u8, models: Arc<dyn LayerModels>, draws: Vec<(u32, PlannedDraw)>,
     texaccum: Option<(u32, u32)>, pass: Pass,
 ) {
-    use frame_types::TargetRef;
     let frames = frame_builder();
-    if layer == 1 {
-        frames.push(FrameOp::Bind { colour: TargetRef::Game(1), depth: TargetRef::SceneDepth });
+    for op in object_layer_ops_at(slot, token, layer, models, draws, texaccum, pass) {
+        frames.push(op);
     }
-    frames.push(FrameOp::Stage {
+}
+
+fn object_layer_ops_at(
+    slot: SlotAt, token: u64, layer: u8, models: Arc<dyn LayerModels>, draws: Vec<(u32, PlannedDraw)>,
+    texaccum: Option<(u32, u32)>, pass: Pass,
+) -> Vec<FrameOp> {
+    use frame_types::TargetRef;
+    let mut ops = Vec::with_capacity(3);
+    if layer == 1 {
+        ops.push(FrameOp::Bind { colour: TargetRef::Game(1), depth: TargetRef::SceneDepth });
+    }
+    ops.push(FrameOp::Stage {
         slot,
         stage: Box::new(LayerViewPass {
             ready: None, objects: Some(models), texaccum, layer, runs: vec![LayerRun::Objects(draws)],
@@ -179,8 +190,9 @@ pub(crate) fn push_object_layer_at(
         }),
     });
     if layer == 1 {
-        frames.push(FrameOp::Bind { colour: TargetRef::SceneColour, depth: TargetRef::SceneDepth });
+        ops.push(FrameOp::Bind { colour: TargetRef::SceneColour, depth: TargetRef::SceneDepth });
     }
+    ops
 }
 
 /// The display's projection factor: the lens the layer culls and the

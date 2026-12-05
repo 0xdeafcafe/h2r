@@ -51,6 +51,7 @@ h2 agent render.parity '{"arm": true}'
 | `render.head.current` | read | none | `{enabled, player, yaw, pitch, yaw_limit, pitch_limit, overtaken_yaw, overtaken_pitch, applied: [{view, player, yaw, pitch}]}` |
 | `render.capture` | read | `{tick?, pass?, lighting?, game_id?}` | `{path, tick, present, pass?, lighting?, scene_hash, source?}` |
 | `render.scene` | read | `{dump?}` | `{sealed, map_epoch, frame, tick, hash, cut, views, counters, stalled, entries?, carried?, carried_census?, carried_activation?, carried_checkpoint?, first_person_visibility_first_mismatch?, dump?, display_frame?, private_frame?}` |
+| `render.census` | read | `{reset?, pages?, top?}`: start again after answering; count reads per 4 KiB page from now on (`true`) or stop (`false`); at most `top` pages (default 16) | `{frames, reads, per_frame, off_thread, live_reads, rows: [{step, region, reads, bytes, per_frame}], pages_armed, pages?: [{page, region, reads}]}` |
 | `render.object` | read | `{id, view?}`: an id as `world.object` takes it, or a bare `0x` handle | `{id, handle, frame, tick, view, outcome, stopped_at?, reason?, stages}` |
 | `render.particles` | read | `{filter?, limit?}`: a case-insensitive substring of the `prt3` path; at most `limit` systems (default 50) | `{total, systems: [{index, prt3?, datum, template, blend, live, births, drawn, stage?, skipped?, invisible, size, alpha, colour, age, normalized_age, bbox, nearest?}]}` |
 | `render.pick` | read | `{x, y, unit?, view?, limit?, lights?}`: a window point, pixels or `0..1` fractions; `lights: true` also names the dynamic lights that lit it | `{frame, view, window, origin, direction, hits: [{kind, distance, point, cluster?, instance?, bsp?, material?, part?, triangle?, bary?, vertices?, shader?, parts?, id?, handle?, definition?, tested}], lights?: [{n, position, layer, contribution, rgb}], notes?}` |
@@ -336,6 +337,37 @@ h2 agent render.parity '{"arm": true}'
 
   ```sh
   h2 agent render.particles '{"filter": "hyperspace_ripple"}'
+  ```
+
+- **`render.census`.** The frame step's guest reads that its `FrameWorld`
+  snapshot did not answer: every read a reader running over
+  `render_bridge::sim_view::SimOwned` makes outside the sim's objects and
+  players, counted by `engine::read_census` under the frame-ledger step
+  open on the reading thread (`engine::frame_ledger::current_step`) and
+  the region the address lies in. Types in
+  `crates/extensions/agent-proto/src/render.rs` (`RenderCensusParams`,
+  `RenderCensus`); the answer is `agent::render::census_reply`
+  ([sim-render-split.md](../../rewrites/sim-bridge/sim-render-split.md),
+  "The read census").
+
+  | Field | Meaning |
+  |---|---|
+  | `frames` | frames the ledger began since the census started (`reset`, or the process) |
+  | `reads`, `per_frame` | every row's reads, and over `frames` |
+  | `rows[].step` | the frame-ledger step (`sim_frame_<step>_ns`'s name: `draw_view`, `gather`, `attachments`, ...), `none` outside every step |
+  | `rows[].region` | `image` (the executable's code, data and globals, below `0x00600000`), `arena` (the game-state arena behind `0x004e6080`), `physical` (read through `0x80000000`: resident geometry and vertex streams), `other` (tag data and the heaps) |
+  | `rows[].bytes` | bytes those reads asked for |
+  | `off_thread` | reads on a thread other than the frame step's (the render thread's planning); zero is the goal |
+  | `live_reads` | frame readers that found no `FrameWorld` installed (`frame_world::live_reads`), since the process started |
+  | `pages` | with pages armed, the most-read 4 KiB pages, most first |
+
+  Each read costs two relaxed atomic adds; armed pages add a short lock,
+  so arm them for a measurement and disarm after.
+
+  ```sh
+  h2 agent render.census '{"reset": true, "pages": true}'
+  # ... let 300 frames run ...
+  h2 agent render.census '{"pages": false}'
   ```
 
 - **`render.pick`.** What is under one point of a view in the last sealed
