@@ -57,8 +57,9 @@ fn bsp() -> BspRef {
 const AR: &str = "objects\\weapons\\rifle\\assault_rifle\\assault_rifle";
 const HAMMER: &str = "objects\\weapons\\melee\\gravity_hammer\\gravity_hammer";
 
+/// The retail collection holding the SMG alone: what an item names.
 fn smg() -> TagKey {
-    TagKey::new(FourCC(*b"weap"), "objects\\weapons\\rifle\\smg\\smg")
+    TagKey::new(FourCC(*b"itmc"), "multiplayer\\single_weapons\\smg")
 }
 
 fn items(o: &Object) -> std::result::Result<TagKey, String> {
@@ -110,6 +111,7 @@ fn source() -> Source {
             place("weapons", obj("weap", HAMMER), [5.0, 6.0, 7.0], Some(mp(NEUTRAL))),
             place("weapons", obj("weap", HAMMER), [5.0, 6.0, 8.0], Some(mp(NEUTRAL))),
         ],
+        profiles: Vec::new(),
     }
 }
 
@@ -210,6 +212,7 @@ fn an_asymmetric_only_objective_is_left_out_and_named() {
         path: "levels\\multi\\test\\test".into(),
         starts: Vec::new(),
         placements: vec![terr(1, 0), terr(1, 1), terr(2, 0), terr(2, 1), terr(0, 2)],
+        profiles: Vec::new(),
     };
     let b = bases();
     let bsps = [bsp()];
@@ -249,6 +252,62 @@ fn items_name_their_sandbox_tag_with_their_timing() {
         })
         .unwrap();
     assert_eq!(c.refs.key(item), Some(&smg()));
+}
+
+/// The SMG's collection at the starting equipment's slot `n`, or the
+/// slot null.
+fn starting_slot(e: &Block, n: usize) -> Option<TagKey> {
+    let at = starting::COLLECTIONS[n];
+    e.fixups.iter().find(|f| f.offset == at).map(|f| match f.kind {
+        FixupKind::TagRef(_) => smg(),
+        ref k => panic!("{k:?}"),
+    })
+}
+
+#[test]
+fn the_first_starting_profile_is_the_starting_equipment() {
+    // Before, the scenario had no starting equipment: a player spawned with
+    // no weapon.
+    assert_eq!(convert_test().report.starting, 0);
+    let mut src = source();
+    let profile = |primary, secondary| Profile { primary, secondary, grenades: [2, 0, 0, 0] };
+    src.profiles = vec![profile(obj("weap", AR), obj("weap", HAMMER)), profile(obj("weap", AR), None)];
+    let b = bases();
+    let bsps = [bsp()];
+    let level = Level {
+        key: TagKey::new(FourCC(*b"scnr"), "halo3\\levels\\multi\\test\\test"),
+        bsps: &bsps,
+        fog: fog(),
+        bases: &b,
+        items: &items,
+    };
+    let c = convert(&src, &level).unwrap();
+    assert_eq!(c.report.starting, 1);
+    let (n, e) = child(&c.root, layout_of(BlockKind::StartingEquipment).offset);
+    assert_eq!((n, e.bytes.len()), (1, starting::LEN));
+    for k in 0..4 {
+        assert_eq!(u16_at(&e.bytes, starting::SLOTS + 2 * k) as i16, game_types::ALL);
+    }
+    // The primary's collection; the hammer has none (named), so its slot
+    // and the other three are null itmc references.
+    assert_eq!(starting_slot(e, 0), Some(smg()));
+    let id = e.fixups.iter().find_map(|f| match f.kind {
+        FixupKind::TagRef(id) if f.offset == starting::COLLECTIONS[0] => Some(id),
+        _ => None,
+    });
+    assert_eq!(c.refs.key(id.unwrap()), Some(&smg()));
+    for k in 1..5 {
+        let at = starting::COLLECTIONS[k] as usize;
+        assert_eq!(starting_slot(e, k), None);
+        assert_eq!(&e.bytes[at..at + 8], &[b'c', b'm', b't', b'i', 0xff, 0xff, 0xff, 0xff]);
+    }
+    let lines = c.report.lines().join("\n");
+    for want in ["a starting weapon not given: gravity_hammer: no row", "2 starting profiles", "starting grenades [2, 0, 0, 0]"] {
+        assert!(lines.contains(want), "{want} in {lines}");
+    }
+    // A profile with no weapon a collection holds writes no entry.
+    src.profiles = vec![profile(obj("weap", HAMMER), None)];
+    assert_eq!(convert(&src, &level).unwrap().report.starting, 0);
 }
 
 #[test]

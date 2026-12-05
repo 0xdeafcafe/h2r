@@ -327,6 +327,10 @@ impl SoundGestalt {
     }
 
     /// The inverse of [`Self::to_block`].
+    ///
+    /// A retail resource pointer the store read back as an external raw
+    /// (a chunk's, an extra info's) is the word the map holds: the file's
+    /// selector in the top two bits over the offset.
     pub fn from_block(root: &Block) -> Result<Self> {
         let bad = |what: &str| Error::Invalid(format!("ugh! block: {what}"));
         let child = |b: &Block, at: usize| -> Result<Option<(u32, Block)>> {
@@ -363,13 +367,7 @@ impl SoundGestalt {
                             // A retail chunk read back from the store: the
                             // word the map holds (selector in the top two bits).
                             FixupKind::Raw(RawRef::External { file, offset }) if offset < 1 << 30 => {
-                                let selector: u32 = match file {
-                                    map::ResourceFile::Local => 0,
-                                    map::ResourceFile::MainMenu => 1,
-                                    map::ResourceFile::Shared => 2,
-                                    map::ResourceFile::SinglePlayerShared => 3,
-                                };
-                                ChunkPointer::Stored(selector << 30 | offset)
+                                ChunkPointer::Stored(external_word(file, offset))
                             }
                             ref k => return Err(bad(&format!("a chunk pointer is {k:?}"))),
                         },
@@ -384,6 +382,10 @@ impl SoundGestalt {
                 let stride = STRIDES[i];
                 for k in 0..n {
                     let at = k * stride;
+                    let mut e = Nested {
+                        bytes: b.bytes[at..at + stride].to_vec(),
+                        children: Vec::new(),
+                    };
                     if i == blocks::EXTRA_INFOS
                         && let Some(f) = b.fixups.iter().find(|f| f.offset as usize == at + 8)
                     {
@@ -391,13 +393,16 @@ impl SoundGestalt {
                             FixupKind::Raw(RawRef::Local(r)) => {
                                 g.extra_raws.insert(k, r);
                             }
-                            _ => return Err(bad("an extra-info resource pointer")),
+                            // A retail extra info read back from the store
+                            // (a shared map's): the word the map holds, as a
+                            // chunk pointer's.
+                            FixupKind::Raw(RawRef::External { file, offset }) if offset < 1 << 30 => {
+                                let word = external_word(file, offset);
+                                e.bytes[8..12].copy_from_slice(&word.to_le_bytes());
+                            }
+                            ref k => return Err(bad(&format!("an extra-info resource pointer is {k:?}"))),
                         }
                     }
-                    let mut e = Nested {
-                        bytes: b.bytes[at..at + stride].to_vec(),
-                        children: Vec::new(),
-                    };
                     for &(off, _) in child_blocks(i) {
                         let (count, bytes) = match child(&b, at + off)? {
                             Some((c, cb)) => (c, cb.bytes),
@@ -431,4 +436,16 @@ impl SoundGestalt {
             TagPayload::Built(self.block_with_owner(Some(id)));
         Ok(id)
     }
+}
+
+/// The word a map holds for a resource in `file` at `offset`: the
+/// selector in the top two bits.
+fn external_word(file: map::ResourceFile, offset: u32) -> u32 {
+    let selector: u32 = match file {
+        map::ResourceFile::Local => 0,
+        map::ResourceFile::MainMenu => 1,
+        map::ResourceFile::Shared => 2,
+        map::ResourceFile::SinglePlayerShared => 3,
+    };
+    selector << 30 | offset
 }

@@ -12,7 +12,7 @@
 //! | `roles` | role name to the one tag that fills it (`group`, `path`; optionally `precision`, `variant`, `also`), or `none` |
 //! | `characters` | role name to a biped path and the matching `char` path, or `none` |
 //! | `aliases` | a role this game has no row for, sent to one of its own |
-//! | `player`, `starting`, `keep`, `health`, `hud` | the globals' player units, the multiplayer item list, what the swap leaves alone, and the health model and HUD of a build for this sandbox |
+//! | `player`, `starting`, `keep`, `health`, `hud` | the globals' player units and (optionally) their first-person arms, the multiplayer item list, what the swap leaves alone, and the health model and HUD of a build for this sandbox |
 //!
 //! Rows are in file order. When two rows of one table name one tag, the
 //! first is that tag's role.
@@ -94,6 +94,8 @@ struct Doc {
 struct PlayerDoc {
     multiplayer: PickDoc,
     campaign: PickDoc,
+    #[serde(default)]
+    arms: Option<PickDoc>,
 }
 
 #[derive(Deserialize)]
@@ -177,6 +179,11 @@ pub struct Sandbox {
     pub hud: Game,
     pub player_multiplayer: TagKey,
     pub player_campaign: TagKey,
+    /// The first-person arms (`mode`) the player units are drawn with: the
+    /// globals' `first_person_hands` of the mode's player representations.
+    /// `None` leaves the level's globals' own (Halo 2's arms, whose nodes
+    /// Halo 2's first-person graphs bind by name).
+    pub player_arms: Option<TagKey>,
     pub roles: IndexMap<String, Row>,
     pub characters: IndexMap<String, CharRow>,
     pub aliases: BTreeMap<String, String>,
@@ -254,6 +261,13 @@ impl Sandbox {
         };
         let player_mp = plain("player.multiplayer", &doc.player.multiplayer)?;
         let player_camp = plain("player.campaign", &doc.player.campaign)?;
+        let player_arms = match &doc.player.arms {
+            Some(p) if p.group != "mode" => {
+                return Err(row_err("player.arms", format!("group {:?}: the arms are a render model, `mode`", p.group)));
+            }
+            Some(p) => Some(plain("player.arms", p)?.key),
+            None => None,
+        };
         let mut roles = IndexMap::new();
         for (name, r) in &doc.roles {
             let row = format!("roles.{name}");
@@ -318,6 +332,7 @@ impl Sandbox {
             hud: doc.hud,
             player_multiplayer: player_mp.key,
             player_campaign: player_camp.key,
+            player_arms,
             roles,
             characters,
             aliases: doc.aliases,
@@ -332,6 +347,9 @@ impl Sandbox {
             ("player.multiplayer".into(), self.player_multiplayer.clone()),
             ("player.campaign".into(), self.player_campaign.clone()),
         ];
+        if let Some(k) = &self.player_arms {
+            out.push(("player.arms".into(), k.clone()));
+        }
         for (name, row) in &self.roles {
             if let Row::Tag(p) = row {
                 out.push((format!("roles.{name}"), p.key.clone()));
@@ -464,9 +482,13 @@ pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> 
             continue;
         }
         for (row, k) in [
-            ("player.multiplayer", &s.player_multiplayer),
-            ("player.campaign", &s.player_campaign),
-        ] {
+            ("player.multiplayer", Some(&s.player_multiplayer)),
+            ("player.campaign", Some(&s.player_campaign)),
+            ("player.arms", s.player_arms.as_ref()),
+        ]
+        .into_iter()
+        .filter_map(|(row, k)| Some((row, k?)))
+        {
             if !store.has(k) {
                 return Err(Error::Missing {
                     file: s.file.clone(),
@@ -576,6 +598,26 @@ impl Resolved {
                 role: role.clone(),
                 file: target.file.clone(),
             }),
+        }
+    }
+
+    /// What an entry of the globals' universal weapon or vehicle lists
+    /// becomes in sandbox `target`: as [`Self::object`], except that a role
+    /// whose row the target dropped for want of its tag (in
+    /// [`Self::unavailable`], already reported) leaves the list. A list
+    /// names what the game may spawn, not what the level places, so a
+    /// vehicle the store lacks is one the level cannot offer.
+    pub fn list_entry(&self, target: &str, key: &TagKey) -> Result<Swap, Error> {
+        match self.object(target, key, false) {
+            Err(Error::NoRow { role, file }) => {
+                let row = format!("roles.{role}");
+                if self.unavailable.iter().any(|(f, r, _)| *f == file && *r == row) {
+                    Ok(Swap::Drop)
+                } else {
+                    Err(Error::NoRow { role, file })
+                }
+            }
+            other => other,
         }
     }
 

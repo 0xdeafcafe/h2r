@@ -147,9 +147,9 @@ worker slice. The frames and the worker hold the copy, not the bytes.
 | after (0069) | 22.70 s | 17.78 s | 552 | 22.0 ms/frame |
 
 ```sh
-h2 lab bench --name "load: menu copy off" --host lab-mac --branch <branch> \
+h2 lab bench --name "load: menu copy off" --host lab-mac --branch master \
   --level 05a_deltaapproach --build-env H2_OPT=2 --env H2_FEATURES=-map-copy.menu --to "$out"
-h2 lab bench --name "load: menu copy on" --host lab-mac --branch <branch> \
+h2 lab bench --name "load: menu copy on" --host lab-mac --branch master \
   --level 05a_deltaapproach --build-env H2_OPT=2 --to "$out"
 python3 scripts/load-phases.py "$out"/<id>...
 ```
@@ -164,12 +164,11 @@ prepare` on lab-mac), then `--level h1_bloodgulch`.
 Targets: 05a menu to gameplay in 5 s (22.7 s after round 1), and a
 launch that goes straight to the menu with no loading % screen.
 
-What the launch's loading screen waits on: N: (Partition4, cache slots 2
-to 5) is formatted on every boot by `XMountCacheDrive`
-(`VfsStorage::mount_cache`), so the main menu's map, which the game
-keeps in slot 2, copies in again on every launch through the
-loading-screen loop. Z: (slots 0 and 1) persists and its copies already
-count as done.
+What the launch's loading screen waits on: the main menu's map copying
+into slot 2 through the loading-screen loop. N: (Partition4, cache slots
+2 to 5) is formatted on every boot by `XMountCacheDrive`
+(`VfsStorage::mount_cache`). Z: (slots 0 and 1) is not formatted, but
+on lab-mac its slots are copied again on every launch too ([Why](#why-four-copies-a-launch-two-without-the-host-and-a-fixed-tail)).
 
 | Change | Code | What it buys toward 5 s |
 |---|---|---|
@@ -179,10 +178,9 @@ count as done.
 | Launch timed from `main` | `timeline/src/launch.rs`, `load.timeline`'s `boot` load (`launch_ms`, `launch_steps`) | Measures what is left; the `launch:` log line and `load-phases.py` name each step |
 | Rebuild reasons logged | `firefight_kits.rs`, `maps.rs` `why_built` | Tells why kits or the map stage rebuild on a launch, the next item to cache |
 
-Expected 05a menu to gameplay after these: open about 0.3 s, copy about
-0.8 s on a first play and none after, activation 2.3 s. That is about
-3.5 s on a first play and about 2.5 s on a second, before the objects
-set loads in parallel (item 1 below, about 1.2 s more).
+The estimate these were made with (05a menu to gameplay 3.5 s on a first
+play, 2.5 s on a second) took the copy as the widget's only wait and
+05a as 814 MB; neither holds ([Why](#why-four-copies-a-launch-two-without-the-host-and-a-fixed-tail)).
 
 `copy_mb` in `load-phases.py` counts the game's frame reads only; the
 host copy's reads are not in `frames.csv`, so with `map-copy.direct` on
@@ -190,20 +188,95 @@ it reads near 0 MB.
 
 | Arm | Launch to first tick | Open | Copy | Activate | Menu to gameplay |
 |---|---|---|---|---|---|
-| off (`H2_FEATURES=-map-copy.direct,-map-copy.keep`) | | | | | |
-| on, first launch | | | | | |
-| on, second launch (the same command again) | | | | | |
+| off (`H2_FEATURES=-map-copy.direct,-map-copy.keep`, 0072) | 11.55 s | 2.19 s | 23.71 s (814 MB, 526 frames) | 2.23 s | 28.14 s |
+| on, first launch (0073) | 4.98 s | 0.41 s | 13.24 s (202 MB, 572 frames) | 2.03 s | 15.69 s |
+| on, second launch (0074) | 4.58 s | 0.41 s | 13.97 s (199 MB, 561 frames) | 2.02 s | 16.40 s |
 
-Not measured yet: this lane could not run lab jobs. The runs:
+Measured on lab-mac at 5ebd8b6f74 (05a, `H2_OPT=2`). Launch to first
+tick fell by 7 s (module registration 1.91 s to 0.01 s, map stage
+1.19 s to 0.03 s, store levels 0.95 s to 0.18 s). The copy did not
+fall as expected: with `map-copy.direct` on, about 200 MB still moves
+through the game's frames, and the second launch copies as much as the
+first, so `map-copy.keep` kept nothing 05a needs. The 5 s target is not
+met.
+
+### Why: four copies a launch, two without the host, and a fixed tail
+
+Each copy's reads in `frames.csv` are whole MiB, starting after a
+2,048-byte header read and ending with the payload's remainder, which
+names the map (`h2 ls` sizes, less the 0x800 header):
+
+| Copy | Slot | Ends with | When (0073) | 0072 | 0073 / 0074 |
+|---|---|---|---|---|---|
+| `mainmenu` (59.7 MB) | 2 | 947,712 | launch, frames 3 to 17 | in frames | in frames |
+| `shared` (183.4 MB) | 0 | 916,480 | menu, frames 18 to 74 | in frames | in frames |
+| `single_player_shared` (429.0 MB) | 1 | 147,456 | widget, frames 78 to 85 | in frames | host |
+| `05a_deltaapproach` (195.0 MB) | 4 or 5 | 1,045,504 | widget, frames 88 to 93 | in frames | host |
+
+So the 814 MB of round 1 and 0072 are four maps, and all four copy on
+every launch, in every arm.
+
+- **The host skips the main menu and `shared`.** `0x55bf24` is the
+  copy's priority (`0x213d20`'s argument, raised in place at
+  `0x213db6`), not a map type, and it indexes seven-entry tables
+  (`0x448fd4`; chunk sizes at `0x448ff0`: 256 KiB for 0, 1 MiB for 1 to
+  6). `map_copy_direct::payload` took 0 to 4 only, so the two copies at
+  higher priorities ran in the game's jobs at 3 to 6 MiB a frame:
+  237 MiB, the ~200 MB `copy_mb` counts (part of `shared` lands before
+  the widget opens) and the launch loading screen's 1.7 s. The other two
+  took about 1 s together.
+- **The kept slots are deleted at boot.** `vfs: N: kept cache002.map,
+  cache004.map, cache005.map` prints in 0073 and 0074, and all three are
+  copied again. The boot's slot pass (`0x213970`) deletes every slot
+  above the first slot file whose size is not its capacity. A campaign
+  boot never fills slot 3, so the format removes `cache003.map`, the pass
+  finds it at size 0, and deletes slots 4 and 5. Slots 0 to 2 are copied
+  again too, so a slot below 2 is also deleted, or every slot is (the
+  preferences check `0x2136c0` deletes `cache000` to `cache005` when
+  `z:\preferences.dat` does not load); run.log does not say which.
+- **The widget's tail is retail's music fade.** The widget ends 8.5 s
+  after the last copy in 0073 and 0074 (499 and 495 frames with no
+  reads) and 5.3 s after it in 0072. Its progress (`0x2c52e7`,
+  `loading_progress::update`) is 0.3 of the menu music fade plus 0.7 of
+  the copy, each step capped at elapsed time over the scenario's `wigl`
+  music fade length (`+0x1c0`), and the campaign starts at 1. The fade
+  starts when the map is ready, or during a copy once the estimated time
+  left is within the fade length (0072's long copy). So from the widget's
+  open to gameplay takes at least that length (about 8.5 s here) plus
+  activation, however fast the copy: 5 s cannot be met while the widget
+  paces as retail's does.
+
+The fixes, on the branch after 7629e79152:
+
+| Fix | Code | Test |
+|---|---|---|
+| The host copies at every priority 0 to 6 | `map_copy_direct::addr::TYPES`, `payload` | `map_copy_direct::tests::the_host_copies_at_every_priority` |
+| A payload that starts inside a boosted call is recorded before the host's first chunk | `map_copy_direct::advance` (`note_start`) | the host-copy tests |
+| Slot files below a kept slot stay, at their size, header zeroed | `vfs::Vfs::format_cache_device`, `blank_slots` | `vfs` `tests/storage.rs` `the_cache_format_keeps_unchanged_slots_and_empties_the_slots_below` |
+| A slot the title deletes loses its record and is named | `Vfs::close` (`slot_removed`) | the same test |
+| One `map_copy` line a slot copy (`direct` or `in-frame`, MB, ms) and one a slot at boot (`kept` or `empty`) | `map_copy_direct::{note_start, idle, census}` | none: log lines |
+
+What the next run shows: `slot N: kept ...` or `empty at boot` for each
+slot, then `vfs: the title deleted ...` for each slot the boot throws
+away, which names the deletion that sends slots 0 to 2 back to the copy.
+
+Expected next (`on`, both launches, until that deletion is fixed): every
+copy `direct`; `copy_mb` near 0; the launch's `mainmenu` copy a few
+loading frames instead of 1.7 s; the copy over about 1 s after the open;
+menu to gameplay about 11 to 12 s (open 0.4 s, the fade's 8.5 s
+from the copy's end or less, activation 2.0 s). With the slots kept, no
+copy at all, and menu to gameplay about 11 s: the music fade.
+
+The runs:
 
 ```sh
 out=$TMPDIR/load-r2
-h2 lab bench --name "load r2: off" --host lab-mac --branch <branch> \
+h2 lab bench --name "load r2: off" --host lab-mac --branch master \
   --level 05a_deltaapproach --build-env H2_OPT=2 \
   --env H2_FEATURES=-map-copy.direct,-map-copy.keep --to "$out"
-h2 lab bench --name "load r2: on, first" --host lab-mac --branch <branch> \
+h2 lab bench --name "load r2: on, first" --host lab-mac --branch master \
   --level 05a_deltaapproach --build-env H2_OPT=2 --to "$out"
-h2 lab bench --name "load r2: on, second" --host lab-mac --branch <branch> \
+h2 lab bench --name "load r2: on, second" --host lab-mac --branch master \
   --level 05a_deltaapproach --build-env H2_OPT=2 --to "$out"
 python3 scripts/load-phases.py "$out"/<id>...
 ```
@@ -212,6 +285,8 @@ python3 scripts/load-phases.py "$out"/<id>...
 
 | # | Cost | Next step |
 |---|---|---|
+| 0a | The widget's music fade, about 8.5 s from the map ready | Retail's pacing; a shorter widget is a departure from retail for the owner to decide |
+| 0b | Slots 0 to 2 copied again each launch (mainmenu 1.7 s at launch, `shared` in the menu) | Read the next run's `slot N: ... at boot` and `vfs: the title deleted` lines |
 | 1 | Activation's objects set, one definition at a time (1.8 s) | Load definitions on several workers; `preload_model` shares `&mut Opened`, the lit set and the H1 state, so split the read and decode from the shared insert |
 | 2 | Module registration (1.9 to 3.7 s) | dlopen, two ABI probe passes an entry, the pcmap scans and the host-fault fixup sort; keep the probe results by module identity |
 | 3 | The map stage reads and hashes the Lockout base before its held check | Check the receipt first |

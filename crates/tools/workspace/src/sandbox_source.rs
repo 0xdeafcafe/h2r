@@ -8,7 +8,7 @@
 //! |---|---|
 //! | the scenario (`scnr`) | each placed object and each character palette entry swapped by role ([`Resolved::object`], [`Resolved::character`]); netgame item spawns the same |
 //! | an item or vehicle collection (`itmc`, `vehc`) | each entry's object swapped by role; an entry whose role is `none` is removed |
-//! | the globals (`matg`) | the player units of the level's mode (`player_representations`), when the unit is not the target sandbox's own; a mode with no unit is an error |
+//! | the globals (`matg`) | the player units of the level's mode (`player_representations`), when the unit is not the target sandbox's own, and their `first_person_hands` when the target names arms (`player.arms`); a mode with no unit is an error |
 //! | the multiplayer globals (`mulg`) | each weapon and vehicle list entry swapped by role |
 //!
 //! A swap that has a target tag points the palette entry (or a new one) at
@@ -498,6 +498,22 @@ impl<S: TagSource> SandboxSource<S> {
                 set_ref(e, "unit", &unit);
                 set += 1;
             }
+            // The unit's first-person arms, where the target names them.
+            // The engine binds the arms' nodes to the held weapon's
+            // first-person graph by name (E `0x001dd4c0`, from
+            // `0x00168083`): Halo 2's arms bind no node of a Halo 1
+            // weapon's graph (docs/tools/h1/multiplayer/multiplayer-sandbox.md,
+            // "First-person arms").
+            if let Some(arms) = &target.player_arms {
+                let have = match e.get("first_person_hands") {
+                    Some(Val::Ref { target: Target::Key(k), .. }) => Some(k),
+                    _ => None,
+                };
+                if have != Some(arms) {
+                    set_ref(e, "first_person_hands", arms);
+                    set += 1;
+                }
+            }
         }
         if units == 0 {
             return Err(self.fail(
@@ -574,7 +590,9 @@ impl<S: TagSource> SandboxSource<S> {
     }
 
     fn object_in(&self, key: &TagKey) -> Result<Swap> {
-        self.object(key)
+        self.resolved
+            .list_entry(&self.target, key)
+            .map_err(|e| invalid(format!("sandbox {}: {e}", self.target)))
     }
 }
 

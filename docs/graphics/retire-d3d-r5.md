@@ -91,10 +91,15 @@ A section with no single node (`SECTION_NODE` -1) takes its node map's
 palette as `0x00137800` builds it (from `0x0003e380`, detail level 4):
 every node's rows, then the sky group's compound nodes (`mode +0x38`,
 group `byte mode +0x3c + 4`), each the weighted sum of up to four of the
-matrices so far (`m·w + sum`, the fourth weight `1 - sum`), then the loaded
-section's (`+0x34`) node map (`+0x64`) over them. A model with flag bit 2
-(one matrix) is declined, `palette`; a group or record that does not read,
-`blend`; a node map that does not read or names a matrix not made, `map`.
+matrices so far (`m·w + sum`, the fourth weight `1 - sum`), then the
+section's node map over them. The guest reads that map from the loaded
+section (`+0x34`, its `+0x64`); the cut never runs `0x0003e380`, so that
+pointer stays null and the native draw passes the map of the section it
+read from the same raw block (`native_objects_glue::sky::Section`,
+`tags::model::Section::node_map`). Every converted Halo 1 sky is such a
+section. A model with flag bit 2 (one matrix) is declined, `palette`; a
+group or record that does not read, `blend`; a node map that is empty or
+names a matrix not made, `map`.
 
 ## The sky's program and textures
 

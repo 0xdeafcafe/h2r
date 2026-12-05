@@ -96,6 +96,7 @@ fn item_rows_print_both_sandboxes_and_name_no_halo1_row() {
         path: "levels\\multi\\test\\test".into(),
         starts: Vec::new(),
         placements: vec![place(ar.clone()), place(ar.clone())],
+        profiles: Vec::new(),
     };
     let (lines, misses) = item_rows(&rows, &src);
     assert_eq!(lines.len(), 1, "one line per tag: {lines:?}");
@@ -159,4 +160,99 @@ fn a_missing_base_level_names_the_extract() {
     let dir = tempfile::tempdir().unwrap();
     let e = read_bases(dir.path(), "beavercreek").unwrap_err();
     assert!(e.contains("beavercreek") && e.contains("h2 tags extract"), "{e}");
+}
+
+/// A tag of one element holding `marker`, naming nothing.
+fn marked(k: &TagKey, marker: u8) -> LooseTag {
+    LooseTag {
+        key: k.clone(),
+        body: Body::Tree(Tree {
+            region: Region::Metadata,
+            nodes: vec![Node { bytes: vec![marker; 4], ..node(4, 1, Vec::new()) }],
+            raws: Vec::new(),
+            losses: Vec::new(),
+        }),
+    }
+}
+
+#[test]
+fn the_entry_reads_the_base_map_s_copies_not_the_menu_s_main_files() {
+    use tags::repo::store::{Manifest, Stored};
+    let dir = tempfile::tempdir().unwrap();
+    let mut repo = TagRepo::create(dir.path()).unwrap();
+    let globals = key(b"matg", "globals\\globals");
+    let mulg = key(b"mulg", "multiplayer\\multiplayer_globals");
+    let hud = key(b"nhdt", "ui\\hud\\masterchief");
+    // The main files are the menu's copies (first in extraction order).
+    for k in [&globals, &mulg, &hud] {
+        repo.put(&marked(k, 1)).unwrap();
+    }
+    let variant = |repo: &mut TagRepo, k: &TagKey, m: u8| match repo.put(&marked(k, m)).unwrap() {
+        Stored::Variant(v) => v,
+        other => panic!("{other:?}"),
+    };
+    let (g, h) = (variant(&mut repo, &globals, 2), variant(&mut repo, &hud, 2));
+    repo.write_manifest(&Manifest {
+        map: "beavercreek".into(),
+        cache_type: 1,
+        name: "beavercreek".into(),
+        // The base's multiplayer globals are the main file's copy.
+        tags: vec![(globals.clone(), Some(g.clone())), (mulg.clone(), None), (hud.clone(), Some(h))],
+        ..Manifest::default()
+    })
+    .unwrap();
+    // The import's own variant of a key wins over the base's.
+    let own = BTreeMap::from([(hud.clone(), "0123456789ab".to_owned())]);
+    let v = entry_variants(dir.path(), "beavercreek", &own).unwrap();
+    assert_eq!(v.get(&globals), Some(&g), "the base's globals, not the menu's");
+    assert_eq!(v.get(&mulg), None, "the base reads the main file");
+    assert_eq!(v.get(&hud).map(String::as_str), Some("0123456789ab"));
+    let e = entry_variants(dir.path(), "nomap", &own).unwrap_err();
+    assert!(e.contains("nomap"), "{e}");
+}
+
+/// A collection of `items`, each entry a weight and a reference.
+fn collection(k: &TagKey, items: &[&TagKey]) -> LooseTag {
+    let mut root = node(0xc, 1, vec![(0, Value::Block(1))]);
+    root.bytes = vec![0; 0xc];
+    let refs = items.iter().enumerate().map(|(i, k)| (0x10 * i as u32 + 4, Value::Ref((*k).clone())));
+    let entries = node(0x10, items.len() as u32, refs.collect());
+    LooseTag {
+        key: k.clone(),
+        body: Body::Tree(Tree {
+            region: Region::Metadata,
+            nodes: vec![root, entries],
+            raws: Vec::new(),
+            losses: Vec::new(),
+        }),
+    }
+}
+
+#[test]
+fn an_item_names_the_multiplayer_collection_that_holds_it_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut repo = TagRepo::create(dir.path()).unwrap();
+    let smg = key(b"weap", "objects\\weapons\\rifle\\smg\\smg");
+    let br = key(b"weap", "objects\\weapons\\rifle\\battle_rifle\\battle_rifle");
+    let camo = key(b"eqip", "objects\\powerups\\invisibility\\invisibility");
+    let needler = key(b"weap", "objects\\weapons\\pistol\\needler\\needler");
+    let smg_c = key(b"itmc", "multiplayer\\single_weapons\\smg");
+    for t in [
+        collection(&smg_c, &[&smg]),
+        // Two entries: not the battle rifle's.
+        collection(&key(b"itmc", "multiplayer\\mixed"), &[&br, &smg]),
+        // Outside multiplayer\: not read.
+        collection(&key(b"itmc", "item collections\\powerups\\camo"), &[&camo]),
+        collection(&key(b"itmc", "multiplayer\\powerups\\camo_a"), &[&camo]),
+        collection(&key(b"itmc", "multiplayer\\powerups\\camo_b"), &[&camo]),
+    ] {
+        repo.put(&t).unwrap();
+    }
+    let c = Collections::read(&mut repo).unwrap();
+    assert_eq!(c.of(&smg).unwrap(), smg_c);
+    let e = c.of(&br).unwrap_err();
+    assert!(e.contains("battle_rifle") && e.contains("no collection"), "{e}");
+    let e = c.of(&camo).unwrap_err();
+    assert!(e.contains("2 collections") && e.contains("camo_a") && e.contains("camo_b"), "{e}");
+    assert!(c.of(&needler).is_err());
 }

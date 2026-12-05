@@ -252,6 +252,12 @@ impl hooks::Feature for MapCopy {
             "several copy steps a loading frame",
             move |c| {
                 let mut mem = c.ctx.runtime().memory();
+                // The slots the boot kept, logged once; an idle machine
+                // ends the last copy's log line.
+                crate::map_copy_direct::census(&*mem);
+                if mem.u32(crate::map_slots::STATE).ok() == Some(0) {
+                    crate::map_copy_direct::idle();
+                }
                 // Every payload's source is recorded, whoever steps the
                 // machine (N: kept across launches).
                 if let Some(start) = crate::map_copy_direct::payload_start(&*mem) {

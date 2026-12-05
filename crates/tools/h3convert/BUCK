@@ -66,6 +66,7 @@ workspace_test(
         "//crates/formats/map:map",
         "//crates/formats/mopp:mopp",
         "//crates/formats/tags:tags",
+        "//crates/formats/xiso:xiso",
         "//crates/tools/h1-assets:h1-assets",
         "//crates/tools/h1convert:h1convert",
         "//crates/tools/h1store:h1store",

@@ -10,6 +10,9 @@ hud: halo1
 player:
   multiplayer: { group: bipd, path: 'halo1\characters\cyborg_mp\cyborg_mp' }
   campaign:    { group: bipd, path: 'halo1\characters\cyborg\cyborg' }
+  # The first-person arms Halo 1's globals name (`matg +0x17c`): Halo 1's
+  # weapon graphs bind the arms' nodes by name, which Halo 2's arms lack.
+  arms:        { group: mode, path: 'halo1\characters\cyborg\fp\fp' }
 roles:
   weapon.rifle.automatic:  { group: weap, path: 'halo1\weapons\assault rifle\assault rifle' }
   weapon.pistol:           { group: weap, path: 'halo1\weapons\pistol\pistol' }

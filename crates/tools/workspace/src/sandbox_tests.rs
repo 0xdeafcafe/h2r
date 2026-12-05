@@ -193,6 +193,22 @@ fn sandbox_a_shipped_path_absent_from_the_store_drops_its_row() {
 }
 
 #[test]
+fn sandbox_a_list_entry_of_a_dropped_row_leaves_the_list_and_a_placement_still_fails() {
+    // Halo 2's multiplayer globals list the Wraith; a store whose Halo 1
+    // Wraith did not convert drops halo1's row. The globals' list entry
+    // leaves the list; a placed Wraith is still the build error.
+    let mut store = full_store();
+    let gone = k("vehi", r"halo1\vehicles\wraith\wraith");
+    assert!(store.remove(&gone));
+    let r = resolve(shipped(), &store).unwrap();
+    let h2_wraith = k("vehi", r"objects\vehicles\wraith\wraith");
+    assert_eq!(r.list_entry("halo1", &h2_wraith).unwrap(), Swap::Drop);
+    assert!(matches!(r.object("halo1", &h2_wraith, false), Err(Error::NoRow { .. })));
+    let h2_ghost = k("vehi", r"objects\vehicles\ghost\ghost");
+    assert_eq!(r.list_entry("halo1", &h2_ghost).unwrap(), r.object("halo1", &h2_ghost, false).unwrap());
+}
+
+#[test]
 fn sandbox_a_missing_player_unit_refuses_the_set() {
     let mut store = full_store();
     let gone = k("bipd", r"halo1\characters\cyborg_mp\cyborg_mp");
@@ -200,6 +216,26 @@ fn sandbox_a_missing_player_unit_refuses_the_set() {
     let e = resolve(shipped(), &store).unwrap_err();
     assert!(matches!(&e, Error::Missing { file, row, .. }
         if file == "halo1.sandbox.yaml" && row == "player.multiplayer"), "{e}");
+}
+
+/// Halo 1's sandbox names Halo 1's first-person arms; Halo 2's names none
+/// (its globals' own arms stay). Arms the store lacks refuse the set as a
+/// player unit does, and arms that are not a `mode` are a row error.
+#[test]
+fn sandbox_player_arms_are_halo1s_and_checked() {
+    let set = shipped();
+    assert_eq!(set[1].player_arms, Some(k("mode", r"halo1\characters\cyborg\fp\fp")));
+    assert_eq!(set[0].player_arms, None);
+    let mut store = full_store();
+    assert!(store.remove(&k("mode", r"halo1\characters\cyborg\fp\fp")));
+    let e = resolve(shipped(), &store).unwrap_err();
+    assert!(matches!(&e, Error::Missing { file, row, .. }
+        if file == "halo1.sandbox.yaml" && row == "player.arms"), "{e}");
+    let text = "sandbox: x\nname: X\nprefix: ''\nhealth: halo2\nhud: halo2\nplayer:\n  \
+                multiplayer: { group: bipd, path: 'a\\mp' }\n  campaign: { group: bipd, path: 'a\\camp' }\n  \
+                arms: { group: bipd, path: 'a\\fp' }\n";
+    let e = Sandbox::parse("x.sandbox.yaml", text).unwrap_err();
+    assert!(matches!(&e, Error::Row { row, .. } if row == "player.arms"), "{e}");
 }
 
 #[test]
