@@ -7,6 +7,7 @@
 //! | Tag | What the build changes |
 //! |---|---|
 //! | the scenario (`scnr`) | each placed object and each character palette entry swapped by role ([`Resolved::object`], [`Resolved::character`]); netgame item spawns the same |
+//! | an item or vehicle collection (`itmc`, `vehc`) | each entry's object swapped by role; an entry whose role is `none` is removed |
 //! | the globals (`matg`) | the player units of the level's mode (`player_representations`), when the unit is not the target sandbox's own |
 //! | the multiplayer globals (`mulg`) | each weapon and vehicle list entry swapped by role |
 //!
@@ -396,6 +397,36 @@ impl<S: TagSource> SandboxSource<S> {
             .map_err(|e| self.fail(key, e))
     }
 
+    /// A collection a netgame spawn names (Halo 1's multiplayer spawns name
+    /// collections, not items): each entry's object swapped by role; an
+    /// entry the target has `none` for is removed.
+    fn swap_collection(&mut self, tag: LooseTag) -> Result<LooseTag> {
+        let key = tag.key.clone();
+        let mut rec = self.rec_of(&tag)?;
+        let Some(Val::Block(entries)) = rec.get("entries").cloned() else {
+            return Ok(tag);
+        };
+        let mut out = Vec::new();
+        for mut e in entries {
+            let Some(Val::Ref { target: Target::Key(k), .. }) = e.get("object").cloned() else {
+                out.push(e);
+                continue;
+            };
+            match self.object(&k)? {
+                Swap::Itself => out.push(e),
+                Swap::Drop => self.applied.dropped += 1,
+                Swap::Replace { key: to, .. } => {
+                    set_ref(&mut e, "object", &to);
+                    self.applied.swapped += 1;
+                    out.push(e);
+                }
+            }
+        }
+        rec.set("entries", Val::Block(out))
+            .map_err(|e| self.fail(&key, e))?;
+        self.tag_of(&key, &tag, &rec)
+    }
+
     /// The characters squads draw from. A cast with a `char` here is that
     /// `char`; one with none keeps the level's own. A cast the target has
     /// `none` for cannot be dropped from the palette without taking its
@@ -635,6 +666,8 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
             self.swap_globals(tag)?
         } else if key.group == FourCC(*b"mulg") {
             self.swap_lists(tag)?
+        } else if key.group == FourCC(*b"itmc") || key.group == FourCC(*b"vehc") {
+            self.swap_collection(tag)?
         } else {
             return Ok(Some(tag));
         };

@@ -331,6 +331,32 @@ Studio's first start and later starts pass the pack too
 tree's maps are the levels a project's `map.toml` can name as its `base`,
 the pack's as the disc's (`workspace::project::base_maps`).
 
+### h2x maps
+
+Xbox builds of levels that are on neither the disc nor the Map Pack
+(`derelict`, `highplains2`) sit as loose version 8 cache maps in an `h2x/`
+folder beside the disc image (`disc/h2x/`). They are extracted into the
+same tree as the Map Pack's maps are, under their own set
+(`store::MapSet::H2x`, `set\th2x` in the manifest and `set = "h2x"` in
+`extract.toml`), after the disc's and the Map Pack's in extraction order.
+Like the pack's they are not self-contained: their bitmap and sound
+resources point into `mainmenu.map` and `shared.map` (never
+`single_player_shared.map`), so a run that extracts them holds the disc's
+shared caches. `editor_core::h2x` reads the folder: each `.map` whose
+header is `daeh` version 8, named in lower case; a shared cache in the
+folder is skipped (the disc's are used) and any other `.map` is refused by
+name. The names are one namespace with the disc's and the pack's.
+
+```sh
+h2 tags extract halo2.iso --out REPO              # h2x/ beside halo2.iso is read
+h2 tags extract halo2.iso --h2x DIR --out REPO    # an explicit folder
+h2 tags extract halo2.iso --no-h2x --out REPO     # leave them out
+```
+
+`$H2_H2X_DIR` names the folder when no `--h2x` is given; `H2_H2X=0` turns the
+beside-the-disc lookup off. `project::base_maps` lists the maps with
+`set = "h2x"` after the pack's, so a level's `base` can name them.
+
 ### Extraction on compile (`compile::prepare`)
 
 `tags::repo::compile::prepare` is the one call that brings a tree up to

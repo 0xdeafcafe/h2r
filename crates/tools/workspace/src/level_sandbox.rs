@@ -470,25 +470,29 @@ const UNIC: FourCC = FourCC(*b"unic");
 const SKY: FourCC = FourCC(*b"sky ");
 
 /// The farthest one point of the level can be from another: the diagonal of
-/// the box round the BSPs' world bounds. 0 with no BSP.
+/// the box round the BSPs' world bounds. 0 with no BSP. The bounds are read
+/// from the root's bytes (`x_bounds` `+0x34`, `y_bounds` `+0x3c`, `z_bounds`
+/// `+0x44`, `tags/src/defs/sbsp.txt`), not by decoding the whole tag: the
+/// definition's inferred element sizes are not all the engine's.
 fn level_reach(tags: &[LooseTag]) -> Result<f32, String> {
     let mut lo = [f32::INFINITY; 3];
     let mut hi = [f32::NEG_INFINITY; 3];
     for t in tags.iter().filter(|t| t.key.group == FourCC(*b"sbsp")) {
-        let def = crate::edit::def_of(t.key.group)?;
-        let rec = tags::defs::decode(def, t).map_err(|e| format!("{}: {e}", t.key))?;
-        for (a, name) in ["x_bounds", "y_bounds", "z_bounds"].iter().enumerate() {
-            let Some(tags::defs::Val::List(v)) = rec.get(name) else {
-                continue;
-            };
-            let (Some(tags::defs::Val::Float(l)), Some(tags::defs::Val::Float(h))) =
-                (v.first(), v.get(1))
-            else {
-                continue;
-            };
+        let tags::repo::Body::Tree(tree) = &t.body else {
+            return Err(format!("{}: not a tree", t.key));
+        };
+        let root = tree
+            .nodes
+            .first()
+            .map(|n| n.bytes.as_slice())
+            .filter(|b| b.len() >= 0x4c)
+            .ok_or_else(|| format!("{}: root shorter than its bounds", t.key))?;
+        let f = |at: usize| f32::from_le_bytes(root[at..at + 4].try_into().expect("4"));
+        for (a, at) in [0x34, 0x3c, 0x44].into_iter().enumerate() {
+            let (l, h) = (f(at), f(at + 4));
             if l.is_finite() && h.is_finite() && l <= h {
-                lo[a] = lo[a].min(*l);
-                hi[a] = hi[a].max(*h);
+                lo[a] = lo[a].min(l);
+                hi[a] = hi[a].max(h);
             }
         }
     }

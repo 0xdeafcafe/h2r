@@ -19,13 +19,16 @@ use tags::schema::Schema;
 use crate::safe_out::{self, OutDir};
 
 const USAGE: &str = "usage:
-  h2 tags extract [disc.iso|file.map|MAPPACK_DIR ...] --out REPO [--mappack mappack.iso|DIR] [--maps a,b] [--verify] [--update]
+  h2 tags extract [disc.iso|file.map|MAPPACK_DIR ...] --out REPO [--mappack mappack.iso|DIR] [--h2x DIR|--no-h2x] [--maps a,b] [--verify] [--update]
       every tag of every map into REPO (one file per tag, raw by hash);
       identical tags are stored once, others as variants (see the report).
       A folder is the Halo 2 Multiplayer Map Pack (an extracted disc, or its
       dlc folder), as is --mappack's image or folder: its maps go into the
       same REPO after the disc's, each with its own manifest and marked
-      `mappack` in REPO/extract.toml, and read the disc's shared caches
+      `mappack` in REPO/extract.toml, and read the disc's shared caches.
+      The Xbox-format maps in a folder (--h2x DIR; by default `h2x/` beside
+      the disc image, or $H2_H2X_DIR; --no-h2x or H2_H2X=0 leaves them out)
+      go in the same way, marked `h2x`
       REPO/extract.toml records the map files, the extractor version and
       each group's layout hash; --update extracts only what moved (a new
       or changed map, a map an interrupted run did not finish, the groups
@@ -195,10 +198,39 @@ fn mappack_sources(path: &Path) -> Result<Vec<Source>> {
         .collect())
 }
 
-/// The disc's sources and the Map Pack's, with one name for one map: a Map
-/// Pack map named like a disc map is refused, naming both files.
-fn all_sources(discs: &[PathBuf], packs: &[PathBuf]) -> Result<Vec<Source>> {
+/// The maps of the `h2x/` folder at `path`, as the h2x set.
+fn h2x_sources(path: &Path) -> Result<Vec<Source>> {
+    safe_out::protect(path);
+    Ok(editor_core::h2x::disc_maps(path)?
+        .into_iter()
+        .map(|m| Source {
+            stem: m.stem,
+            path: m.path,
+            base: m.base,
+            len: m.len,
+            set: m.set,
+        })
+        .collect())
+}
+
+/// The disc's sources, the Map Pack's and `h2x/`'s, with one name for one
+/// map: a Map Pack or h2x map named like another is refused, naming both
+/// files.
+fn all_sources(discs: &[PathBuf], packs: &[PathBuf], h2x: &[PathBuf]) -> Result<Vec<Source>> {
     let mut out = sources(discs)?;
+    for p in h2x {
+        for m in h2x_sources(p)? {
+            if let Some(o) = out.iter().find(|o| o.stem == m.stem) {
+                bail!(
+                    "{}.map is in {} and in the h2x folder {}: one name cannot be two maps",
+                    m.stem,
+                    o.path.display(),
+                    p.display()
+                );
+            }
+            out.push(m);
+        }
+    }
     for p in packs {
         for m in mappack_sources(p)? {
             if let Some(o) = out.iter().find(|o| o.stem == m.stem) {
@@ -237,6 +269,8 @@ fn shared(schema: &Schema, all: &[Source]) -> Result<SharedFiles<BufReader<File>
 fn extract(args: &[String]) -> Result<()> {
     let mut inputs = Vec::new();
     let mut packs = Vec::new();
+    let mut h2x = Vec::new();
+    let mut no_h2x = false;
     let mut out = None;
     let mut wanted: Option<Vec<String>> = None;
     let mut verify = false;
@@ -257,6 +291,10 @@ fn extract(args: &[String]) -> Result<()> {
             "--mappack" => packs.push(PathBuf::from(
                 it.next().context("--mappack needs an image or a folder")?,
             )),
+            "--h2x" => h2x.push(PathBuf::from(
+                it.next().context("--h2x needs a folder of maps")?,
+            )),
+            "--no-h2x" => no_h2x = true,
             "--verify" => verify = true,
             "--update" => only_moved = true,
             "-h" | "--help" => {
@@ -274,10 +312,13 @@ fn extract(args: &[String]) -> Result<()> {
         inputs.push(super::default_disc()?);
     }
     let out = out.context(format!("--out is required\n{USAGE}"))?;
-    for i in inputs.iter().chain(&packs) {
+    if h2x.is_empty() && !no_h2x {
+        h2x.extend(inputs.first().and_then(|d| editor_core::h2x::near(d)));
+    }
+    for i in inputs.iter().chain(&packs).chain(&h2x) {
         safe_out::guard_target(&out, Some(i))?;
     }
-    let all = all_sources(&inputs, &packs)?;
+    let all = all_sources(&inputs, &packs, &h2x)?;
     let schema = Schema::builtin();
     let mut maps: Vec<&Source> = all
         .iter()
@@ -1217,4 +1258,105 @@ fn import_cmd(args: &[String]) -> Result<()> {
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("h2-tagrepo-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn head() -> Vec<u8> {
+        let mut b = b"daeh".to_vec();
+        b.extend([8, 0, 0, 0, 0, 0, 0, 0]);
+        b
+    }
+
+    #[test]
+    fn h2x_maps_join_the_disc_maps_under_their_own_set() {
+        let d = tmp("h2x");
+        std::fs::write(d.join("lockout.map"), head()).unwrap();
+        std::fs::create_dir_all(d.join("h2x")).unwrap();
+        std::fs::write(d.join("h2x/Derelict.map"), head()).unwrap();
+        let all = all_sources(&[d.join("lockout.map")], &[], &[d.join("h2x")]).unwrap();
+        let sets: Vec<_> = all.iter().map(|s| (s.stem.as_str(), s.set)).collect();
+        assert_eq!(sets, [("lockout", MapSet::Disc), ("derelict", MapSet::H2x)]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn an_h2x_map_named_like_a_disc_map_is_refused() {
+        let d = tmp("h2x-dup");
+        std::fs::write(d.join("lockout.map"), head()).unwrap();
+        std::fs::create_dir_all(d.join("h2x")).unwrap();
+        std::fs::write(d.join("h2x/lockout.map"), head()).unwrap();
+        let e = all_sources(&[d.join("lockout.map")], &[], &[d.join("h2x")])
+            .err()
+            .expect("refused")
+            .to_string();
+        assert!(e.contains("lockout.map") && e.contains("one name"), "{e}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Extracts the `$PWD/disc/h2x` maps (`derelict`, `highplains2`) with
+    /// the shared caches of `$PWD/disc/halo2.iso` into a temp repository and
+    /// checks each is recorded as `h2x`, has its scenario and reassembles
+    /// byte for byte. Run: `cargo xtask test -p h2-tools -- --ignored
+    /// h2x_maps_extract_from_the_disc_folder`.
+    #[test]
+    #[ignore = "needs disc/halo2.iso and disc/h2x/*.map"]
+    fn h2x_maps_extract_from_the_disc_folder() {
+        let cwd = std::env::current_dir().unwrap();
+        let root = cwd
+            .ancestors()
+            .find(|p| p.join("disc/h2x").is_dir())
+            .expect("run from a checkout with disc/h2x")
+            .to_owned();
+        let out = tmp("h2x-disc");
+        let args: Vec<String> = [
+            "--out",
+            out.to_str().unwrap(),
+            root.join("disc/halo2.iso").to_str().unwrap(),
+            "--h2x",
+            root.join("disc/h2x").to_str().unwrap(),
+            "--maps",
+            "derelict,highplains2",
+        ]
+        .map(String::from)
+        .into();
+        extract(&args).unwrap();
+        let repo = TagRepo::open(&out).unwrap();
+        for (map, scenario) in [
+            ("derelict", "scenarios\\multi\\halo\\derelict\\derelict"),
+            (
+                "highplains2",
+                "scenarios\\multi\\halo\\highplains\\highplains2",
+            ),
+        ] {
+            let m = repo.manifest(map).unwrap();
+            assert_eq!(m.set, MapSet::H2x, "{map}");
+            assert_eq!(m.scenario.map(|k| k.path).as_deref(), Some(scenario));
+            let file = out.join(format!("{map}.reassembled.map"));
+            reassemble(&[
+                "--repo".into(),
+                out.display().to_string(),
+                map.into(),
+                "--out".into(),
+                file.display().to_string(),
+            ])
+            .unwrap();
+            assert_eq!(
+                std::fs::read(&file).unwrap(),
+                std::fs::read(root.join("disc/h2x").join(format!("{map}.map"))).unwrap(),
+                "{map} reassembles byte for byte"
+            );
+            std::fs::remove_file(&file).unwrap();
+        }
+        let _ = std::fs::remove_dir_all(&out);
+    }
 }
