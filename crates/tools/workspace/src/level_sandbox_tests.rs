@@ -46,6 +46,7 @@ hud: halo1
 player:
   multiplayer: { group: bipd, path: 'b\mp' }
   campaign:    { group: bipd, path: 'b\camp' }
+  arms:        { group: mode, path: 'b\fp' }
 roles:
   rifle: { group: weap, path: 'b\ar' }
   gone:  { group: weap, path: 'b\health' }
@@ -166,6 +167,8 @@ fn fixture(name: &str) -> Fx {
         ("bipd", "b\\mp"),
         ("bipd", "b\\camp"),
         ("bipd", "b\\elite"),
+        ("mode", "b\\fp"),
+        ("mode", "a\\fpa"),
     ] {
         repo.put(&plain(&k(g, p), &[])).unwrap();
     }
@@ -313,6 +316,7 @@ fn fixture(name: &str) -> Fx {
         block(def, "player_representations", 4, |i, r| {
             if let Some(u) = &units[i] {
                 r.set("unit", as_ref(u)).unwrap();
+                r.set("first_person_hands", as_ref(&k("mode", "a\\fpa"))).unwrap();
             }
         }),
     )
@@ -552,9 +556,12 @@ fn level_sandbox_a_halo1_level_takes_the_shared_maps_globals() {
         assert_eq!(l.variants.get(key), v.as_ref(), "{key}");
     }
     // (sandbox, its multiplayer unit, the other's, its list rifle, lists swapped)
-    for (sandbox, unit, gone, rifle, lists) in [
-        ("bb", "b\\mp", "a\\mpa", "b\\ar", 2),
-        ("aa", "a\\mpa", "b\\mp", "a\\smg", 0),
+    // (sandbox, its multiplayer unit, the other's, its list rifle, lists
+    // swapped, the arms drawn, the arms gone): bb names its arms, aa keeps
+    // the globals' own.
+    for (sandbox, unit, gone, rifle, lists, arms, no_arms) in [
+        ("bb", "b\\mp", "a\\mpa", "b\\ar", 2, "b\\fp", "a\\fpa"),
+        ("aa", "a\\mpa", "b\\mp", "a\\smg", 0, "a\\fpa", "b\\fp"),
     ] {
         let built = build_file(&fx.root, &fx.set, &l, sandbox).unwrap();
         assert_eq!(built.applied.players, 2, "{sandbox}: the multiplayer units");
@@ -562,6 +569,7 @@ fn level_sandbox_a_halo1_level_takes_the_shared_maps_globals() {
         let n = names(&Map::from_reader(Cursor::new(built.bytes)).unwrap());
         assert!(n.contains(unit) && !n.contains(gone), "{sandbox}: {n:?}");
         assert!(n.contains(rifle), "{sandbox}: {n:?}");
+        assert!(n.contains(arms) && !n.contains(no_arms), "{sandbox}: the first-person arms: {n:?}");
     }
 }
 
