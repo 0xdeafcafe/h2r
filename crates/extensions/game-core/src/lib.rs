@@ -106,6 +106,7 @@ pub mod h1_options;
 pub mod h1_options_row;
 pub mod h1_variants;
 pub mod health;
+pub mod hires;
 pub mod weapon_origin;
 pub mod host_audit;
 pub mod host_lobby;

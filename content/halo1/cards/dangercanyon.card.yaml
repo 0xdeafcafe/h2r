@@ -1,0 +1,7 @@
+# dangercanyon's menu picture camera (docs/tools/h1/level-cards.md).
+# Made by `h2 h1 cards --init` from the level's player spawns and BSP
+# bounds; edit freely.
+level: dangercanyon
+eye: [-59.45, 23.89, -6.43]
+look_at: [0.03, 9.49, -3.1]
+fov: 60

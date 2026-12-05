@@ -1624,6 +1624,9 @@ fn every_method_in_methods_has_a_test() {
             // No renderer on this machine: the snapshot says so.
             (None, Err(e))
                 if matches!(d.name, m::VIEW_SNAPSHOT | m::MODEL_RENDER | m::MARKERS_RENDER | m::BLOCKOUT_RENDER | m::SHELL_CAPTURE) && e.code == code::NO_GPU => {}
+            // No renderer, or (with one) no tag store holding the level.
+            (None, Err(e))
+                if d.name == m::CARD_RENDER && matches!(e.code, code::NO_GPU | code::FAILED) => {}
             // These reads need an active watchdog, recorded samples or sampling.
             (None, Err(e))
                 if matches!(d.name, mem::HISTORY | mem::HEAP | mem::DIFF | mem::POSTMORTEM)
@@ -6620,4 +6623,30 @@ fn variant_export_suggests_the_map_variants_variant_maps_lists() {
     );
     assert_eq!(code_of(bad), code::INVALID_PARAMS);
     assert!(!t.path("out/bad.h2variant").exists());
+}
+
+/// One Halo 1 level's card rendered from the real tag store
+/// (docs/tools/h1/level-cards.md): `H2_CARD_LEVEL` (default bloodgulch)
+/// of `<data>/tags`, written to `$TMPDIR/h2-card-<level>.png`. Needs a
+/// GPU and `h2 import halo1` run first, so it is ignored.
+#[test]
+#[ignore = "needs a GPU and the user's imported Halo 1 store"]
+fn card_render_one_level_from_the_store() {
+    let level = std::env::var("H2_CARD_LEVEL").unwrap_or_else(|_| "bloodgulch".into());
+    let out = std::env::temp_dir().join(format!("h2-card-{level}.png"));
+    let mut app = App::new();
+    app.set_data_root(content::store::default_data_root());
+    let mut api = Api::new();
+    let r = call(
+        &mut api,
+        &mut app,
+        m::CARD_RENDER,
+        json!({"level": level, "out": out}),
+    );
+    assert_eq!((r["width"].as_u64(), r["height"].as_u64()), (Some(880), Some(828)), "{r}");
+    assert!(r.get("native_errors").is_none(), "{r}");
+    let px = png_pixels(&out);
+    let lit = px.chunks(4).filter(|p| p[0] > 16 || p[1] > 16 || p[2] > 16).count();
+    assert!(lit * 2 > px.len() / 4, "{}: mostly black ({lit} lit pixels)", out.display());
+    eprintln!("{}", out.display());
 }

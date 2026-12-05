@@ -25,6 +25,7 @@ const H1_USAGE: &str = "usage: h2 h1 info <iso|map> [map]
        h2 h1 convert <iso|map> [map] --out DIR [--sandbox h2|h1] [--base MAP]
                      [--disc halo2.iso] [--pinned] [--dry-run] [--force]
        h2 h1 store status|errors [--data DIR]
+       h2 h1 cards [--only LEVEL]... [--data DIR] [--socket PATH] | --init <iso|map>...
 
 info: with a disc and no map, the disc's title and each map's header; with a
 map (a .map file, or a disc and a map name such as a30), its header, tag index
@@ -53,11 +54,16 @@ $H2_DISC, else disc/halo2.iso), written as the package DIR/h1_<map>/
 mostly beavercreek). A multiplayer map is built with nothing of the base
 pinned: every tag laid out anew, raw data copied (docs/formats/tags/tag-schema.md,
 \"Fresh maps\"); --pinned keeps the base's file and metadata instead. From a
-disc, the map's name, description and picture come from Halo 1's ui.map. --dry-run does everything but
-write and prints what it would write. See docs/tools/h1/multiplayer/multiplayer.md.";
+disc, the map's name and description come from Halo 1's ui.map; its picture
+is rendered from the level (`h2 h1 cards`). --dry-run does everything but
+write and prints what it would write. See docs/tools/h1/multiplayer/multiplayer.md.
+
+cards: each level's menu picture rendered from its card camera at 880x828
+(`h2 h1 cards --help`, docs/tools/h1/level-cards.md).";
 
 const IMPORT_USAGE: &str = "usage: h2 import halo1 [halo1.iso] [--ce DIR]... [--data DIR] [--disc halo2.iso]
                         [--force] [--only LEVEL]... [--dry-run] [--no-halo2-check]
+                        [--no-cards]
        h2 import halo1 --maps [halo1.iso] [--data DIR] [--disc halo2.iso]
                         [--force] [--dry-run] [--copy-source]
 
@@ -83,7 +89,8 @@ listed. --disc is the Halo 2 disc (the bases): $H2_DISC, else halo2.iso beside
 the Halo 1 disc, else disc/halo2.iso. A source whose SHA-256 is recorded
 under the current converters is skipped; --force converts every source
 again; --only converts the named levels. --data is the data root, as for
-`h2 play`.
+`h2 play`. After the import, each listed level's menu picture is rendered
+from its card camera (`h2 h1 cards`, which needs a GPU); --no-cards skips it.
 
 --maps is the older import: the ten campaign levels into
 <data>/campaigns/halo1/ and each multiplayer map, in both sandboxes, into
@@ -110,6 +117,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
         "sound" => sound(rest),
         "convert" => convert(rest),
         "store" => crate::h1_store_import::run_store(rest),
+        "cards" => crate::h1_cards::run(rest),
         "-h" | "--help" => {
             println!("{H1_USAGE}");
             Ok(())
@@ -489,6 +497,8 @@ pub struct ImportArgs {
     pub maps: bool,
     /// Import without Halo 2 extracted into the store.
     pub no_halo2_check: bool,
+    /// Skip rendering the levels' menu pictures (`--no-cards`).
+    pub no_cards: bool,
 }
 
 pub fn parse_import(args: &[String], default_iso: PathBuf) -> Result<ImportArgs, String> {
@@ -503,6 +513,7 @@ pub fn parse_import(args: &[String], default_iso: PathBuf) -> Result<ImportArgs,
         only: Vec::new(),
         maps: false,
         no_halo2_check: false,
+        no_cards: false,
     };
     let mut iso = None;
     let mut it = args.iter();
@@ -523,6 +534,7 @@ pub fn parse_import(args: &[String], default_iso: PathBuf) -> Result<ImportArgs,
             "--only" => a.only.push(it.next().ok_or("--only needs a level, such as a30")?.clone()),
             "--maps" => a.maps = true,
             "--no-halo2-check" => a.no_halo2_check = true,
+            "--no-cards" => a.no_cards = true,
             s if s.starts_with("--") => return Err(format!("unknown option {s}")),
             _ if iso.is_none() => iso = Some(PathBuf::from(arg)),
             _ => return Err(format!("unexpected argument {arg}")),
@@ -705,6 +717,13 @@ fn import_store(a: &ImportArgs, data: &Path) -> Result<()> {
         sum.refused(),
         content::store::tags_root(data).display()
     );
+    // Each listed level's menu picture, rendered from its card camera
+    // (docs/tools/h1/level-cards.md).
+    if !a.dry_run && !a.no_cards && sum.entered() > 0 {
+        let only: Vec<String> = a.only.iter().map(|l| l.to_ascii_lowercase()).collect();
+        let cards = crate::h1_cards::render(data, &only, None, &mut |s| println!("  card {s}"))?;
+        println!("{} card(s) rendered", cards.rendered);
+    }
     if sum.refused() > 0 {
         bail!(
             "{} level(s) not listed; `h2 h1 store errors` names why. The other levels are in place",
@@ -970,8 +989,8 @@ fn convert(args: &[String]) -> Result<()> {
     let out = OutDir::new(&out_root, a.force)?.protecting(&a.path);
     let card = mp_card(&a.path, a.map.is_some(), &h1_name);
     match &card {
-        Some(c) => println!("  card: {} ({}), Halo 1's picture", c.name, c.description),
-        None => println!("  card: none (no ui.map beside the map), the base's picture"),
+        Some(c) => println!("  card: {} ({}); `h2 h1 cards` renders its picture", c.name, c.description),
+        None => println!("  card: none (no ui.map beside the map), the base's name"),
     }
     let (map_file, manifest) = write_mp_package(&out, &out_root, a.sandbox, &done, card.as_ref())?;
     println!("wrote {} ({} bytes)", map_file.display(), done.bytes.len());
@@ -979,8 +998,9 @@ fn convert(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// A converted multiplayer map's picture in its package.
-pub const PREVIEW_FILE: &str = "preview.png";
+/// A converted multiplayer map's picture in its package, rendered from
+/// the level by `h2 h1 cards` (docs/tools/h1/level-cards.md).
+pub const PREVIEW_FILE: &str = workspace::card::PREVIEW_FILE;
 
 /// The Halo 1 map's own card from `ui.map`: on the disc `path` when the
 /// map came from one (`from_disc`), else a `ui.map` beside the map file.
@@ -1083,11 +1103,11 @@ pub fn write_mp_metadata(
             .sort_by(|x, y| x.origin.sandbox.cmp(&y.origin.sandbox));
     }
     if let Some(c) = card {
-        let mut png = Vec::new();
-        assets::png::write_rgba(&mut png, c.width, c.height, &c.rgba)?;
-        out.write(&[name.clone(), PREVIEW_FILE.to_owned()], &png)?;
         manifest.package.name = c.name.clone();
         manifest.package.description = Some(c.description.clone());
+    }
+    // The rendered picture, once `h2 h1 cards` has made it.
+    if out_root.join(&name).join(PREVIEW_FILE).is_file() {
         manifest.package.image = Some(PREVIEW_FILE.to_owned());
     }
     Ok(out.write(
@@ -1393,6 +1413,7 @@ mod tests {
                 only: Vec::new(),
                 maps: false,
                 no_halo2_check: false,
+                no_cards: false,
             }
         );
         let a = parse_import(

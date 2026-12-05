@@ -189,5 +189,30 @@ pub fn pictures(slots: &[Slot]) -> BTreeMap<String, u32> {
     out
 }
 
+/// Registers each staged 4x package picture (`new_maps` stages them by
+/// map file name) under the bitmap datum of the slot that holds the map,
+/// for the native menu overlay to draw in place of the slot's 220x207
+/// (`hires`). Returns how many slots took one. Call it after a content
+/// scan has filled the slots (`map_select`, `CONTENT_SCAN` and
+/// `MP_ARRAY_BUILD`).
+pub fn register_staged(slots: &[Slot]) -> usize {
+    crate::hires::with(|t| register_from(t, slots))
+}
+
+fn register_from(table: &mut crate::hires::Table, slots: &[Slot]) -> usize {
+    let mut n = 0;
+    for s in slots {
+        let datum = s.bitmap()[1];
+        if s.id() == FREE || datum == FREE {
+            continue;
+        }
+        if let Some(p) = table.staged(&s.file()).cloned() {
+            table.register(datum, p);
+            n += 1;
+        }
+    }
+    n
+}
+
 #[cfg(test)]
 pub mod tests;

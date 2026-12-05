@@ -1,0 +1,7 @@
+# icefields's menu picture camera (docs/tools/h1/level-cards.md).
+# Made by `h2 h1 cards --init` from the level's player spawns and BSP
+# bounds; edit freely.
+level: icefields
+eye: [33.72, -30.29, 5.43]
+look_at: [-26.95, 33.11, 2.53]
+fov: 60

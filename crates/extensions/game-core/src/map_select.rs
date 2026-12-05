@@ -1139,10 +1139,11 @@ fn write_ours(
     // The catalogue already contains the maps supported by this variant.
     // Retail profile unlocks must not remove rows from only this picker.
     let items = list_for(cat, mode, &|_| 0);
-    let slots: Vec<u32> = crate::mod_slots::read_slots(&crate::layout_glue::ReadGm(&*mem))
-        .iter()
-        .map(crate::mod_slots::Slot::id)
-        .collect();
+    let read = crate::mod_slots::read_slots(&crate::layout_glue::ReadGm(&*mem));
+    // The packages' 4x pictures under their slots' datums, before the
+    // list draws them (`crate::hires`).
+    crate::mod_slots::register_staged(&read);
+    let slots: Vec<u32> = read.iter().map(crate::mod_slots::Slot::id).collect();
     // No slots read (not the main menu's globals): nothing to compare.
     let lost = if slots.is_empty() {
         Vec::new()

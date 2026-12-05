@@ -34,6 +34,8 @@ use crate::native_map::NativeMap;
 struct MenuArt {
     map: NativeMap,
     art: Art,
+    /// The loaded map's name, for [`game_core::hires`].
+    name: String,
 }
 
 /// The map whose overlay assets are held, the assets (one generation a
@@ -71,7 +73,7 @@ fn slot(mem: &dyn GuestMemory) -> Option<(Arc<Mutex<MenuArt>>, Arc<Mutex<Overlay
     let mut slot = SLOT.lock().unwrap_or_else(|e| e.into_inner());
     if slot.art.is_none() || slot.map.as_ref().is_none_or(|(n, g)| *n != name || *g != generation) {
         let art = match crate::native_map::open(&name) {
-            Ok((map, files)) => MenuArt { map, art: Art::new(files) },
+            Ok((map, files)) => MenuArt { map, art: Art::new(files), name: name.clone() },
             Err(e) => {
                 render_bridge::gap::once(format_args!("menu overlay: {name}: the loaded map does not open ({e}); menus draw as nothing"));
                 return None;
@@ -187,13 +189,35 @@ fn decode_named(a: &mut MenuArt, part: &Overlay, assets: &mut OverlayAssets) -> 
         if assets.images.contains_key(&(tag, image)) {
             continue;
         }
-        let (width, height, rgba) = a
-            .art
-            .image(&mut a.map, TagId(tag), usize::from(image))
+        let picked = pick(&a.name, tag, image, || a.art.image(&mut a.map, TagId(tag), usize::from(image)))
             .map_err(|e| format!("bitmap {tag:#010x} image {image} did not decode: {e:?}"))?;
-        assets.images.insert((tag, image), OverlayImage { width, height, rgba: rgba.into() });
+        assets.images.insert((tag, image), picked);
     }
     Ok(())
+}
+
+/// The image the overlay draws for bitmap `tag`'s `image` of map `map`: a
+/// registered 4x substitute (`hires`; the draw coordinates are normalised
+/// over the guest header's size, so it is sampled over the same rectangle)
+/// in place of the decode, else `decode`'s.
+fn pick<'a, E>(
+    map: &str,
+    tag: u32,
+    image: u16,
+    decode: impl FnOnce() -> Result<(u32, u32, &'a [u8]), E>,
+) -> Result<OverlayImage, E> {
+    pick_from(&crate::hires::lookup(map, tag, image), decode)
+}
+
+fn pick_from<'a, E>(
+    substitute: &Option<crate::hires::Picture>,
+    decode: impl FnOnce() -> Result<(u32, u32, &'a [u8]), E>,
+) -> Result<OverlayImage, E> {
+    if let Some(p) = substitute {
+        return Ok(OverlayImage { width: p.width, height: p.height, rgba: p.rgba.clone() });
+    }
+    let (width, height, rgba) = decode()?;
+    Ok(OverlayImage { width, height, rgba: rgba.into() })
 }
 
 fn decode_images(a: &mut MenuArt, part: &Overlay, assets: &mut OverlayAssets) -> bool {
@@ -203,10 +227,10 @@ fn decode_images(a: &mut MenuArt, part: &Overlay, assets: &mut OverlayAssets) ->
         if assets.images.contains_key(&(tag, image)) {
             continue;
         }
-        let Ok((width, height, rgba)) = a.art.image(&mut a.map, TagId(tag), usize::from(image)) else {
+        let Ok(picked) = pick(&a.name, tag, image, || a.art.image(&mut a.map, TagId(tag), usize::from(image))) else {
             return false;
         };
-        assets.images.insert((tag, image), OverlayImage { width, height, rgba: rgba.into() });
+        assets.images.insert((tag, image), picked);
     }
     true
 }
@@ -920,6 +944,22 @@ mod tests {
     use super::*;
     use frame_scene::ClipRect;
     use frame_scene::OverlayBlend;
+
+    #[test]
+    fn a_registered_datums_substitute_is_chosen_over_the_decode() {
+        let big = crate::hires::Picture { width: 8, height: 4, rgba: vec![9; 8 * 4 * 4].into() };
+        let got = pick_from::<()>(&Some(big), || panic!("the decode is skipped")).unwrap();
+        assert_eq!((got.width, got.height), (8, 4));
+        assert_eq!(got.rgba.len(), 8 * 4 * 4);
+    }
+
+    #[test]
+    fn an_unregistered_datum_decodes_as_before() {
+        let got = pick_from::<()>(&None, || Ok((2, 1, &[1u8; 8][..]))).unwrap();
+        assert_eq!((got.width, got.height, &*got.rgba), (2, 1, &[1u8; 8][..]));
+        assert_eq!(pick_from::<&str>(&None, || Err("no")).unwrap_err(), "no");
+    }
+
     #[test]
     fn a_coloured_glyphs_texels_take_their_pixels_colour_and_their_own_coverage() {
         // A green pixel beside a red one, two texels to a pixel.

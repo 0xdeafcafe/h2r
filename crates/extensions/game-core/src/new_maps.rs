@@ -343,8 +343,22 @@ pub fn install(data_root: &Path, disc: &mut dyn Disc) -> Result<Report> {
                 let preview = if own_preview {
                     match map_list::preview_for(&p.manifest, &p.dir, None) {
                         Ok(mut pixels) => {
-                            if let Some(Some(frame)) = &frame {
+                            let retail = frame.as_ref().and_then(|f| f.as_deref());
+                            if let Some(frame) = retail {
                                 map_list::with_frame(&mut pixels, frame);
+                            }
+                            // The same picture at 4x for the native menu
+                            // overlay, kept for the slot's datum
+                            // (`mod_slots::register_staged`).
+                            if let Some(rgba) = map_list::preview_large_for(&p.manifest, &p.dir, retail) {
+                                crate::hires::stage(
+                                    map,
+                                    crate::hires::Picture {
+                                        width: map_list::LARGE_W as u32,
+                                        height: map_list::LARGE_H as u32,
+                                        rgba: rgba.into(),
+                                    },
+                                );
                             }
                             pixels
                         }

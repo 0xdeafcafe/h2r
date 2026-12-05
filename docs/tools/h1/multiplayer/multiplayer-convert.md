@@ -234,18 +234,17 @@ is cut to the 1,270 kept sounds (`h1convert::compact`; campaign.md §9):
 naming the same entries, import names and chunk bytes as in the pinned
 map.
 
-**The map's card is Halo 1's** (`h1convert::ui`). Halo 1's `ui.map` holds
-the map select's pictures (`ui\shell\bitmaps\mp_map_grafix`, 14 images,
-256x128), names (`ui\shell\main_menu\mp_map_list`) and descriptions
-(`...\mp_map_select\map_data`), all in one list order (`ui::MP_ORDER`;
-image 9 is Blood Gulch); each picture fills the top-left 139x113 of its
-image. The converter crops it, writes it as `preview.png` in the package
-and sets the manifest's `name`, `description` and `image`, which the map
-list already shows for added maps (`boot::new_maps`). From a disc it reads
-the disc's `ui.map`; from a `.map` file, a `ui.map` beside it, else the
-card stays the base's. The campaign's (`ui\shell\bitmaps\sp_levels`,
-`ui::campaign_card`) read the same way; the campaign picker's pictures are
-bitmaps in `mainmenu.map` (content::campaign_list), which the map card does not serve.
+**The map's name and description are Halo 1's** (`h1convert::ui`). Halo
+1's `ui.map` holds the map select's names (`ui\shell\main_menu\mp_map_list`)
+and descriptions (`...\mp_map_select\map_data`), in one list order
+(`ui::MP_ORDER`; string 9 is Blood Gulch). The converter sets the
+manifest's `name` and `description`, which the map list already shows for
+added maps (`boot::new_maps`). From a disc it reads the disc's `ui.map`;
+from a `.map` file, a `ui.map` beside it, else the card stays the base's.
+The campaign's (`ui::campaign_card`) read the same way. **The picture is
+rendered from the level** (`h2 h1 cards`,
+[level-cards.md](../level-cards.md)): `preview.png` in the package at
+880x828, which the manifest's `image` names once it is there.
 
 The Halo 1 map is a `.map` file or a disc and a map name; the base comes
 from the Halo 2 disc (`--disc`, else `$H2_DISC`, else `disc/halo2.iso`).

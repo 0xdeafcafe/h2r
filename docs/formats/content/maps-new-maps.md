@@ -88,6 +88,18 @@ install. The base's picture is the level element's bitmap (tag reference at
 treatment. The plain card is a vertical gradient in a colour from the
 `MapId`.
 
+**Draw size and the 4x substitute.** The menu draws the picture widget at
+220x207 on a 640x480 canvas scaled by `min(w/640, h/480)`: about 660x621
+px at 1440p. The guest keeps 220x207 (the record, the slot's bitmap, the
+draw coordinates). A package's own image is also kept at 880x828
+(`map_list::preview_large_for`: covered to 4x, each preview pixel's alpha
+and frame colour repeated 4x4, RGBA) in `game::hires`, staged by map file
+name at install (`new_maps`). `mod_slots::register_staged` moves each
+staged picture to the datum of the slot that holds the map when Select Map
+opens (`map_select::write_ours`); the native overlay (`game_render::hud_overlay`) then draws it
+in place of the slot's decoded image. The coordinates are normalised over
+the guest header's size, so the larger texture covers the same rectangle.
+
 #### Map ids and offer IDs
 
 - **Map ids** are `0x10000 + (the MapId's first four bytes, little-endian)

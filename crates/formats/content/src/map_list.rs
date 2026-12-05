@@ -399,17 +399,67 @@ fn decode_jpeg(bytes: &[u8]) -> Result<(usize, usize, Vec<u8>), String> {
 /// An RGBA image scaled to cover 220x207 and cropped to its centre, as a
 /// preview (bilinear, then [`preview_alpha`]).
 pub fn preview_from_rgba(w: usize, h: usize, rgba: &[u8]) -> Vec<u8> {
+    let mut out = cover_rgba(w, h, rgba, PREVIEW_W, PREVIEW_H);
+    for (i, p) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        *p = [p[2], p[1], p[0], preview_alpha(i % PREVIEW_W, i / PREVIEW_W)];
+    }
+    out
+}
+
+/// The scale of the native menu overlay's substitute over the preview.
+pub const LARGE: usize = 4;
+/// The substitute's size, 880x828.
+pub const LARGE_W: usize = PREVIEW_W * LARGE;
+pub const LARGE_H: usize = PREVIEW_H * LARGE;
+
+/// An RGBA image as [`LARGE`] times the preview, RGBA (the overlay's
+/// order, not the record's): covered to 880x828 and framed as the preview
+/// is, each preview pixel's alpha and frame colour (`retail`, a preview in
+/// the record's BGRA, as [`with_frame`] takes it) repeated 4x4, so the
+/// cut and the border line up with the preview's at every fourth pixel.
+pub fn preview_large_from_rgba(w: usize, h: usize, rgba: &[u8], retail: Option<&[u8]>) -> Vec<u8> {
+    let mut out = cover_rgba(w, h, rgba, LARGE_W, LARGE_H);
+    let retail = retail.filter(|r| r.len() == PREVIEW_LEN);
+    for (i, p) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let (x, y) = ((i % LARGE_W) / LARGE, (i / LARGE_W) / LARGE);
+        let alpha = preview_alpha(x, y);
+        if let (0xff, Some(r)) = (alpha, retail) {
+            let at = (y * PREVIEW_W + x) * 4;
+            *p = [r[at + 2], r[at + 1], r[at], 0xff];
+        } else {
+            p[3] = alpha;
+        }
+    }
+    out
+}
+
+/// The large preview for `manifest`'s own image, `None` without one or
+/// when it does not read.
+pub fn preview_large_for(
+    manifest: &Manifest,
+    dir: &std::path::Path,
+    retail: Option<&[u8]>,
+) -> Option<Vec<u8>> {
+    let image = manifest.package.image.as_ref()?;
+    let path = dir.join(crate::manifest::relative(image).ok()?);
+    let (w, h, rgba) = decode_image(&std::fs::read(path).ok()?).ok()?;
+    Some(preview_large_from_rgba(w, h, &rgba, retail))
+}
+
+/// An RGBA image scaled to cover `dw` x `dh` and cropped to its centre
+/// (bilinear), RGBA out.
+fn cover_rgba(w: usize, h: usize, rgba: &[u8], dw: usize, dh: usize) -> Vec<u8> {
     assert_eq!(rgba.len(), w * h * 4);
-    let scale = (PREVIEW_W as f64 / w as f64).max(PREVIEW_H as f64 / h as f64);
-    let (sw, sh) = (PREVIEW_W as f64 / scale, PREVIEW_H as f64 / scale);
+    let scale = (dw as f64 / w as f64).max(dh as f64 / h as f64);
+    let (sw, sh) = (dw as f64 / scale, dh as f64 / scale);
     let (x0, y0) = ((w as f64 - sw) / 2.0, (h as f64 - sh) / 2.0);
     let at = |x: usize, y: usize, c: usize| f64::from(rgba[(y * w + x) * 4 + c]);
-    let mut out = vec![0u8; PREVIEW_LEN];
-    for y in 0..PREVIEW_H {
+    let mut out = vec![0u8; dw * dh * 4];
+    for y in 0..dh {
         let fy = (y0 + (y as f64 + 0.5) / scale - 0.5).clamp(0.0, (h - 1) as f64);
         let (ya, ty) = (fy.floor() as usize, fy.fract());
         let yb = (ya + 1).min(h - 1);
-        for x in 0..PREVIEW_W {
+        for x in 0..dw {
             let fx = (x0 + (x as f64 + 0.5) / scale - 0.5).clamp(0.0, (w - 1) as f64);
             let (xa, tx) = (fx.floor() as usize, fx.fract());
             let xb = (xa + 1).min(w - 1);
@@ -418,8 +468,8 @@ pub fn preview_from_rgba(w: usize, h: usize, rgba: &[u8]) -> Vec<u8> {
                 let bot = at(xa, yb, c) * (1.0 - tx) + at(xb, yb, c) * tx;
                 (top * (1.0 - ty) + bot * ty).round() as u8
             };
-            let o = (y * PREVIEW_W + x) * 4;
-            out[o..o + 4].copy_from_slice(&[px(2), px(1), px(0), preview_alpha(x, y)]);
+            let o = (y * dw + x) * 4;
+            out[o..o + 4].copy_from_slice(&[px(0), px(1), px(2), px(3)]);
         }
     }
     out

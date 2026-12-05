@@ -31,6 +31,7 @@ mod areas;
 mod interact;
 mod assets;
 mod bitmaps;
+mod card;
 pub(crate) mod blockout;
 mod blockout_doc;
 mod blockout_edit;
@@ -1143,6 +1144,20 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"out":"$OUT/view.png","size":[64,48]}"#,
     ),
     def(
+        m::CARD_LIST,
+        "The game's Halo 1 level cards (content/halo1/cards): each card's camera, whether the tag store (store, default the tags tree) has its level, its kind and where `h2 h1 cards` writes its picture",
+        r#"{"store?":"string"}"#,
+        r#"{"store":"string","cards":"[{level,kind,in_store,destinations,camera}]","problems":"[string]"}"#,
+        "null",
+    ),
+    def(
+        m::CARD_RENDER,
+        "Render a Halo 1 level's menu picture: build the level from the tag store under its native sandbox, open it as the source (refused over unsaved edits unless discard) and draw its card camera (the package's, or camera) offscreen at size (default 880x828), the level alone, to out (default studio/cards/ in the cache directory; never into a Git checkout). NO_GPU with no renderer: no other picture stands in",
+        r#"{"level":"string","camera?":{"level":"string","eye":"[x,y,z]","look_at?":"[x,y,z]","yaw?":"number","pitch?":"number","fov?":"number","lighting?":"string"},"out?":"string","size?":"[w,h] (default [880,828])","store?":"string","discard?":"boolean"}"#,
+        r#"{"path":"string","width":"integer","height":"integer","level":"string","kind":"campaign|multiplayer|null","map":"string","camera":"object","native_errors?":"[{bsp,why}]"}"#,
+        r#"{"level":"bloodgulch","out":"$OUT/card.png","size":[88,83]}"#,
+    ),
+    def(
         m::VIEW_STATS,
         "What the viewport draws for the open map: lightmap pages and each BSP's lighting, the world's triangles by blend, every material (template, blend, picture), the sky's sun and fog",
         "{}",
@@ -1362,6 +1377,7 @@ impl Api {
             "chain" => chain::call(app, method, &p),
             "patches" => patches::call(app, method, &p),
             "view" => self.view(app, method, &p),
+            "card" => self.card(app, method, &p),
             _ => Err(err(code::METHOD_NOT_FOUND, format!("no method {method}"))),
         }
     }
@@ -1391,6 +1407,25 @@ impl Api {
                         })
                         .collect(),
                 ))
+            }
+            _ => Err(err(code::METHOD_NOT_FOUND, format!("no method {method}"))),
+        }
+    }
+
+    fn card(&mut self, app: &mut App, method: &str, p: &P) -> Reply {
+        match method {
+            m::CARD_LIST => card::list(app, p),
+            m::CARD_RENDER => {
+                let gpu = self
+                    .gpu
+                    .get_or_insert_with(|| view::Gpu::new().map_err(|e| format!("{e:#}")));
+                match gpu {
+                    Ok(gpu) => card::render(gpu, app, p),
+                    Err(e) => Err(err(
+                        code::NO_GPU,
+                        format!("no renderer here ({e}): a card is rendered on the GPU and nothing else stands in for it"),
+                    )),
+                }
             }
             _ => Err(err(code::METHOD_NOT_FOUND, format!("no method {method}"))),
         }

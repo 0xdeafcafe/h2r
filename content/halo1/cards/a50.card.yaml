@@ -1,0 +1,8 @@
+# a50's menu picture camera (docs/tools/h1/level-cards.md).
+# Made by `h2 h1 cards --init` from the level's player spawns and BSP
+# bounds; edit freely.
+level: a50
+eye: [37.01, -30.66, 88.35]
+yaw: 140.01
+pitch: -5
+fov: 60

@@ -140,6 +140,18 @@ impl Cards {
     pub(crate) fn fill(&self, table: BTreeMap<String, u32>) {
         *self.table.lock().unwrap_or_else(|e| e.into_inner()) = table;
     }
+
+    /// Keep each card at four times its 220x207 for the menu overlay,
+    /// under its datum in `table` (`campaign_cards::register_large`): the
+    /// level select draws the picture at window resolution
+    /// (docs/extensions/h1-runtime/campaign-picker.md). `mainmenu` is the
+    /// disc's, whose template frames the cards.
+    pub(crate) fn register_large(&self, mainmenu: &[u8], table: &BTreeMap<String, u32>) {
+        match campaign_cards::register_large(mainmenu, &self.cards, table) {
+            Ok(n) => eprintln!("campaigns: {n} level pictures at 4x for the menu"),
+            Err(e) => eprintln!("campaigns: the level pictures draw at 220x207: {e:#}"),
+        }
+    }
 }
 
 /// The key mainmenu with the cards is cached under, in the rewrite's cache

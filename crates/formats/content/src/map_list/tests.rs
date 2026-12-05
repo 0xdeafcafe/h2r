@@ -136,6 +136,30 @@ fn long_text_is_cut_with_room_for_the_terminator() {
 }
 
 #[test]
+fn the_large_preview_lines_up_with_the_preview_at_every_fourth_pixel() {
+    let png = png_bytes(300, 100, |x, y| [(x % 251) as u8, y as u8, 7]);
+    let (w, h, rgba) = decode_image(&png).unwrap();
+    let retail: Vec<u8> = (0..PREVIEW_LEN).map(|i| (i % 253) as u8).collect();
+    let mut small = preview_from_rgba(w, h, &rgba);
+    with_frame(&mut small, &retail);
+    let big = preview_large_from_rgba(w, h, &rgba, Some(&retail));
+    assert_eq!(big.len(), LARGE_W * LARGE_H * 4);
+    for y in 0..PREVIEW_H {
+        for x in 0..PREVIEW_W {
+            let s = &small[(y * PREVIEW_W + x) * 4..][..4];
+            for (dy, dx) in [(0, 0), (LARGE - 1, LARGE - 1)] {
+                let b = &big[((y * LARGE + dy) * LARGE_W + x * LARGE + dx) * 4..][..4];
+                assert_eq!(b[3], s[3], "{x},{y}: alpha");
+                if s[3] == 0xff {
+                    // The frame: BGRA in the record, RGBA in the substitute.
+                    assert_eq!([b[2], b[1], b[0]], s[..3], "{x},{y}: frame colour");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn the_alpha_mask_has_the_shipped_shape() {
     let count = |a: u8| {
         (0..PREVIEW_H)

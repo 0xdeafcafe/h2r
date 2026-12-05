@@ -33,3 +33,124 @@ maps = ["mainmenu"]
 [[item]]
 kind = "sandbox"
 source = "sandboxes/halo1.sandbox.yaml"
+
+# Each level's menu picture camera: `h2 h1 cards` builds the level from
+# the tag store and renders it from here at 880x828, into the campaign
+# cards and the multiplayer packages' preview.png
+# (docs/tools/h1/level-cards.md).
+
+[[item]]
+kind = "card"
+source = "cards/a10.card.yaml"
+
+[[item]]
+kind = "card"
+source = "cards/a30.card.yaml"
+
+[[item]]
+kind = "card"
+source = "cards/a50.card.yaml"
+
+[[item]]
+kind = "card"
+source = "cards/b30.card.yaml"
+
+[[item]]
+kind = "card"
+source = "cards/b40.card.yaml"
+
+[[item]]
+kind = "card"
+source = "cards/beavercreek.card.yaml"
+
+[[item]]
+kind = "card"
+source = "cards/bloodgulch.card.yaml"
+
+[[item]]
+kind = "card"
+source = "cards/boardingaction.card.yaml"
+
+[[item]]
+kind = "card"
+source = "cards/c10.card.yaml"
+
+[[item]]
+kind = "card"
+source = "cards/c20.card.yaml"
+
+[[item]]
+kind = "card"
+source = "cards/c40.card.yaml"
+
+[[item]]
+kind = "card"
+source = "cards/carousel.card.yaml"
+
+[[item]]
+kind = "card"
+source = "cards/chillout.card.yaml"
+
+[[item]]
+kind = "card"
+source = "cards/d20.card.yaml"
+
+[[item]]
+kind = "card"
+source = "cards/d40.card.yaml"
+
+[[item]]
+kind = "card"
+source = "cards/damnation.card.yaml"
+
+[[item]]
+kind = "card"
+source = "cards/dangercanyon.card.yaml"
+
+[[item]]
+kind = "card"
+source = "cards/deathisland.card.yaml"
+
+[[item]]
+kind = "card"
+source = "cards/gephyrophobia.card.yaml"
+
+[[item]]
+kind = "card"
+source = "cards/hangemhigh.card.yaml"
+
+[[item]]
+kind = "card"
+source = "cards/icefields.card.yaml"
+
+[[item]]
+kind = "card"
+source = "cards/infinity.card.yaml"
+
+[[item]]
+kind = "card"
+source = "cards/longest.card.yaml"
+
+[[item]]
+kind = "card"
+source = "cards/prisoner.card.yaml"
+
+[[item]]
+kind = "card"
+source = "cards/putput.card.yaml"
+
+[[item]]
+kind = "card"
+source = "cards/ratrace.card.yaml"
+
+[[item]]
+kind = "card"
+source = "cards/sidewinder.card.yaml"
+
+[[item]]
+kind = "card"
+source = "cards/timberland.card.yaml"
+
+[[item]]
+kind = "card"
+source = "cards/wizard.card.yaml"

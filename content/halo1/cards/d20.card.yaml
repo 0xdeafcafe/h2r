@@ -1,0 +1,8 @@
+# d20's menu picture camera (docs/tools/h1/level-cards.md).
+# Made by `h2 h1 cards --init` from the level's player spawns and BSP
+# bounds; edit freely.
+level: d20
+eye: [14.67, -95.2, -72.93]
+yaw: -0.52
+pitch: -5
+fov: 60

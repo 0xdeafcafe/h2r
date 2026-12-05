@@ -1,0 +1,7 @@
+# beavercreek's menu picture camera (docs/tools/h1/level-cards.md).
+# Made by `h2 h1 cards --init` from the level's player spawns and BSP
+# bounds; edit freely.
+level: beavercreek
+eye: [-2.11, 10.44, 3.06]
+look_at: [14.83, 13.79, 0.32]
+fov: 60

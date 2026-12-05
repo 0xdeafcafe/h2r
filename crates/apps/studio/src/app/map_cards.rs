@@ -13,7 +13,10 @@
 //!   that map or `shared.map`).
 //! - **Map Pack**: the installed records ([`super::map_pack`]).
 //! - **Halo 1** (an open Halo 1 disc or folder): `ui.map`'s map and level
-//!   lists (`h1convert::ui`, as a conversion's card is made).
+//!   lists (`h1convert::ui`, as a conversion's card is made) for the name
+//!   and description; the picture is the level's rendered card under the
+//!   data root, once `h2 h1 cards` has made it
+//!   (docs/tools/h1/level-cards.md).
 //! - **Packages** (yours and converted Halo 1 maps): the manifest's
 //!   `[package] image` and `description`.
 //!
@@ -278,8 +281,9 @@ fn linear<R: Read + Seek>(map: &mut Map<R>, id: u32) -> Option<Picture> {
 }
 
 /// The open Halo 1 source's cards for `maps`, from its `ui.map`'s map
-/// and level lists (`h1convert::ui`). Blocking.
-pub fn read_halo1(source: &H1Source, maps: &[String]) -> Result<Cards, String> {
+/// and level lists (`h1convert::ui`), each with its rendered picture under
+/// `data_root` when there is one. Blocking.
+pub fn read_halo1(source: &H1Source, maps: &[String], data_root: &Path) -> Result<Cards, String> {
     let ui = source
         .open_map("ui")
         .map_err(|e| format!("Halo 1's ui.map: {e:#}"))?;
@@ -294,12 +298,20 @@ pub fn read_halo1(source: &H1Source, maps: &[String]) -> Result<Cards, String> {
                 .map(|c| (c, Kind::Campaign)),
         };
         if let Some((c, kind)) = card {
+            let level = match kind {
+                Kind::Campaign => workspace::card::LevelKind::Campaign,
+                _ => workspace::card::LevelKind::Multiplayer,
+            };
+            let rendered = workspace::card::destinations(data_root, &lower, level).into_iter().next();
             out.add(
                 m,
                 Card {
                     name: c.name,
                     description: c.description,
-                    picture: picture(c.width, c.height, c.rgba),
+                    picture: rendered.and_then(|p| {
+                        let dir = p.parent()?.to_owned();
+                        package_picture(&dir, p.file_name()?.to_str()?)
+                    }),
                     kind,
                 },
             );
@@ -492,7 +504,8 @@ impl App {
             return;
         }
         let maps = self.h1_maps.clone();
-        self.h1_cards.start(move || read_halo1(&source, &maps));
+        let data = self.data_root();
+        self.h1_cards.start(move || read_halo1(&source, &maps, &data));
     }
 
     /// Read the packages' pictures, when any names one.

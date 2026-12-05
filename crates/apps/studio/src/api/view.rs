@@ -170,25 +170,7 @@ pub fn layers(app: &mut App, p: &P) -> Reply {
 
 pub fn snapshot(gpu: &Gpu, app: &mut App, p: &P) -> Reply {
     super::scenario::open(app)?;
-    let size = match p.get("size") {
-        None => [960, 540],
-        Some(v) => {
-            let a: Option<Vec<u32>> = v.as_array().map(|a| {
-                a.iter()
-                    .filter_map(|x| x.as_u64().and_then(|n| u32::try_from(n).ok()))
-                    .collect()
-            });
-            match a.as_deref() {
-                Some(&[w, h]) if (1..=8192).contains(&w) && (1..=8192).contains(&h) => [w, h],
-                _ => {
-                    return Err(err(
-                        code::INVALID_PARAMS,
-                        format!("size: [w, h] of 1..8192, not {v}"),
-                    ));
-                }
-            }
-        }
-    };
+    let size = size_param(p, [960, 540])?;
     let mut cam = *app.session.camera();
     if let Some(c) = p.get("camera") {
         apply_camera(&mut cam, &P(c))?;
@@ -200,6 +182,48 @@ pub fn snapshot(gpu: &Gpu, app: &mut App, p: &P) -> Reply {
             .join(format!("{}.png", app.loaded_map().unwrap_or("map"))),
     };
     super::docs::outside_git(&out)?;
+    let (width, height) = draw(gpu, app, &cam, size, &out, true)?;
+    let _ = m::VIEW_SNAPSHOT;
+    Ok(json!({
+        "path": out.display().to_string(),
+        "width": width,
+        "height": height,
+        "camera": camera_json(&cam),
+    }))
+}
+
+/// `size` of `p` (`[w, h]` of 1..8192), else `default`.
+pub(super) fn size_param(p: &P, default: [u32; 2]) -> Result<[u32; 2], agent_proto::RpcError> {
+    let Some(v) = p.get("size") else {
+        return Ok(default);
+    };
+    let a: Option<Vec<u32>> = v.as_array().map(|a| {
+        a.iter()
+            .filter_map(|x| x.as_u64().and_then(|n| u32::try_from(n).ok()))
+            .collect()
+    });
+    match a.as_deref() {
+        Some(&[w, h]) if (1..=8192).contains(&w) && (1..=8192).contains(&h) => Ok([w, h]),
+        _ => Err(err(
+            code::INVALID_PARAMS,
+            format!("size: [w, h] of 1..8192, not {v}"),
+        )),
+    }
+}
+
+/// Draws the open map from `cam` at `size` offscreen into `out` (a PNG,
+/// its folder made): its width and height. `marks` draws what a snapshot
+/// shows over the level too (gameplay labels, the live game's players); a
+/// card (`card.render`) is the level alone.
+pub(super) fn draw(
+    gpu: &Gpu,
+    app: &mut App,
+    cam: &Camera,
+    size: [u32; 2],
+    out: &std::path::Path,
+    marks: bool,
+) -> Result<(u32, u32), agent_proto::RpcError> {
+    let cam = *cam;
     if let Some(dir) = out.parent() {
         std::fs::create_dir_all(dir)
             .map_err(|e| err(code::FAILED, format!("{}: {e}", dir.display())))?;
@@ -227,18 +251,14 @@ pub fn snapshot(gpu: &Gpu, app: &mut App, p: &P) -> Reply {
         .ok_or_else(|| err(code::FAILED, "the viewport drew nothing"))?;
     let mut rgba = crate::headless::read_texture(&gpu.device, &gpu.queue, texture)
         .map_err(|e| err(code::FAILED, format!("{e:#}")))?;
-    let labels = crate::viewport::mirror::gameplay_labels(app, cam.eye());
-    crate::viewport::mirror::snapshot_labels(&mut rgba, size, &cam, &labels);
-    live.snapshot(&mut rgba, size, &cam);
-    crate::headless::write_png(&out, &rgba, texture.width(), texture.height())
+    if marks {
+        let labels = crate::viewport::mirror::gameplay_labels(app, cam.eye());
+        crate::viewport::mirror::snapshot_labels(&mut rgba, size, &cam, &labels);
+        live.snapshot(&mut rgba, size, &cam);
+    }
+    crate::headless::write_png(out, &rgba, texture.width(), texture.height())
         .map_err(|e| err(code::FAILED, format!("{e:#}")))?;
-    let _ = m::VIEW_SNAPSHOT;
-    Ok(json!({
-        "path": out.display().to_string(),
-        "width": texture.width(),
-        "height": texture.height(),
-        "camera": camera_json(&cam),
-    }))
+    Ok((texture.width(), texture.height()))
 }
 
 /// `view.lighting`: the viewport's Lighting mode, set by `mode` (an id
