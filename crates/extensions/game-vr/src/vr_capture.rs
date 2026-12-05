@@ -82,11 +82,13 @@ pub const WAIT: Duration = Duration::from_secs(15);
 
 /// What a read answers with that the next frame may not: the ring of
 /// reads in flight is momentarily full (the eye stream's reads hold it),
-/// or the draw read was not the immersive one (a frame drawn between
-/// poses, a stream reconnecting). The ask waits for a later frame until
-/// its [`WAIT`] is up, with no count.
+/// the draw read was not the immersive one (a frame drawn between
+/// poses, a stream reconnecting), or the frame was replaced by a newer one
+/// before it was presented (`native_render::stage::Readback`'s drop, as the
+/// render thread skips a sealed frame a newer one overtook). The ask waits
+/// for a later frame until its [`WAIT`] is up, with no count.
 fn passing(why: &str) -> bool {
-    why.contains("ring is full") || why.contains("not the immersive one")
+    why.contains("ring is full") || why.contains("not the immersive one") || why.contains("replaced by a newer one")
 }
 
 /// Which part of the side-by-side eye targets is kept.
@@ -342,6 +344,12 @@ mod tests {
         }
         take().expect("still armed").answer(4, &Err("the last draw was not the immersive one".into()));
         assert!(slot.lock().unwrap().is_none());
+        for _ in 0..MAX_TRIES + 4 {
+            take()
+                .expect("still armed")
+                .answer(4, &Err("the frame was replaced by a newer one before it was presented".into()));
+            assert!(slot.lock().unwrap().is_none(), "a skipped frame is not the capture's answer");
+        }
         take().expect("still armed").answer(5, &Ok(((4, 2), frame())));
         assert_eq!(slot.lock().unwrap().take().unwrap().unwrap().present, 5);
         drop(slot);

@@ -711,7 +711,7 @@ third asker of the frame's eye read (`frame_writer::readback_for`,
 | A frame's read answers | The capture |
 |---|---|
 | the rows | writes the PNG and replies |
-| a full ring of reads in flight, or a draw that was not the immersive one | waits for a later frame, until its 15 s are up; then `UNAVAILABLE` with that reason |
+| a full ring of reads in flight, a draw that was not the immersive one, or a frame a newer one overtook before it was presented | waits for a later frame, until its 15 s are up; then `UNAVAILABLE` with that reason |
 | overtaken by a newer picture | waits for a later frame, at most `MAX_TRIES` (8) times |
 | anything else | `UNAVAILABLE` with the reason |
 
