@@ -1435,7 +1435,7 @@ fn h3_shader_group_switch() {
     let id = TagId(0xe200_0001);
     let stored = TagId(0xe200_0002);
     f.tags.push((id, crate::h3_shader::GROUP, 0));
-    let root = crate::h3_shader::Halo3Shader { page: Some(3), diffuse_coefficient: 0.5, ..Default::default() };
+    let root = crate::h3_shader::Halo3Shader { page: Some(3), albedo_color: [0.5; 4], ..Default::default() };
     let at = f.arena.put(&root.to_bytes());
     f.tags.push((stored, crate::h3_shader::GROUP, at));
     let lib = library(&f);

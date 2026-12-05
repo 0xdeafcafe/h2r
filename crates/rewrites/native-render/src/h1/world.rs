@@ -199,6 +199,18 @@ impl H1World {
         Some((pipeline, &self.frame_group, self.groups.get(index)?.as_ref()?))
     }
 
+    /// What a world packet drawing `material`'s batches reports to the
+    /// pass it joins ([`pipeline::described`]).
+    pub fn described(
+        &self,
+        material: u16,
+        color: wgpu::TextureFormat,
+        depth: wgpu::TextureFormat,
+        stencil: &wgpu::StencilState,
+    ) -> Option<gfx::pipeline::PipelineKey> {
+        Some(pipeline::described(&self.looks.get(&material)?.key, color, depth, stencil))
+    }
+
     /// The view block's buffer, offset and bytes for `view`.
     pub fn frame_write(&self, view: &ViewInputs) -> (wgpu::Buffer, u64, Vec<u8>) {
         (self.frame.clone(), 0, bytemuck::cast_slice(&frame_bytes(view)).to_vec())

@@ -148,6 +148,48 @@ pub fn build(
     build_with(device, layouts, key, color, depth, &wgpu::StencilState::default())
 }
 
+/// The primitive, depth and colour state a pipeline of `key` is made
+/// with: [`build_with`]'s, and what its world packets report
+/// ([`described`]).
+fn states(
+    key: &PipelineKey,
+    color: wgpu::TextureFormat,
+    depth: Option<wgpu::TextureFormat>,
+    stencil: &wgpu::StencilState,
+) -> (wgpu::PrimitiveState, Option<wgpu::DepthStencilState>, wgpu::ColorTargetState) {
+    (
+        wgpu::PrimitiveState { cull_mode: key.cull, ..Default::default() },
+        depth.map(|format| wgpu::DepthStencilState {
+            format,
+            depth_write_enabled: Some(key.depth_write),
+            depth_compare: Some(key.depth_compare),
+            stencil: stencil.clone(),
+            bias: Default::default(),
+        }),
+        wgpu::ColorTargetState { format: color, blend: key.blend.map(super::blend::state), write_mask: wgpu::ColorWrites::ALL },
+    )
+}
+
+/// The state a world packet drawing a pipeline of `key` reports to the
+/// pass it joins (`GpuWorld::culled_selection_draws`).
+pub fn described(
+    key: &PipelineKey,
+    color: wgpu::TextureFormat,
+    depth: wgpu::TextureFormat,
+    stencil: &wgpu::StencilState,
+) -> gfx::pipeline::PipelineKey {
+    let (primitive, depth_stencil, color_target) = states(key, color, Some(depth), stencil);
+    gfx::pipeline::PipelineKey {
+        shader: crate::program::WORLD_FAMILY_PROGRAM,
+        vertex_buffers: Vec::new(),
+        primitive,
+        depth_stencil,
+        color_target,
+        samples: 1,
+        multiview: false,
+    }
+}
+
 /// [`build`] with the stencil state the world pass draws with.
 pub fn build_with(
     device: &wgpu::Device,
@@ -176,6 +218,7 @@ pub fn build_with(
         immediate_size: 0,
     });
     let attributes = vertex_attributes();
+    let (primitive, depth_stencil, target) = states(key, color, depth, stencil);
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("h1 pipeline"),
         layout: Some(&layout),
@@ -193,20 +236,10 @@ pub fn build_with(
             module: &module,
             entry_point: Some("fs_main"),
             compilation_options: Default::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: color,
-                blend: key.blend.map(super::blend::state),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
+            targets: &[Some(target)],
         }),
-        primitive: wgpu::PrimitiveState { cull_mode: key.cull, ..Default::default() },
-        depth_stencil: depth.map(|format| wgpu::DepthStencilState {
-            format,
-            depth_write_enabled: Some(key.depth_write),
-            depth_compare: Some(key.depth_compare),
-            stencil: stencil.clone(),
-            bias: Default::default(),
-        }),
+        primitive,
+        depth_stencil,
         multisample: wgpu::MultisampleState::default(),
         multiview_mask: None,
         cache: None,

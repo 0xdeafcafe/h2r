@@ -1,16 +1,16 @@
 //! Halo 3 level materials as the store's own Halo 3 shaders
 //! (docs/tools/h3/materials.md, "The stored material").
 //!
-//! A level `rmsh` whose option set a native family covers ([`family`]) is
-//! stored as a [`tags::h3_shader::Halo3Shader`] under a key of group
-//! `rmsh`; every other material stays Halo 2's placeholder `shad`
-//! ([`Coverage`] names each and why).
+//! A level `rmsh` or `rmtr` whose option set a native family covers
+//! ([`family`]) is stored as a [`tags::h3_shader::Halo3Shader`] under a
+//! key of group `rmsh`; every other material stays Halo 2's placeholder
+//! `shad` ([`Coverage`] names each and why).
 //!
 //! | Halo 3 | Stored |
 //! |---|---|
-//! | `rmdf` categories and the material's `options` | the family ([`family`]), the bump flag |
-//! | `postprocess[0].textures[i]` named by the template's `textures[i]` | the `base_map`, `detail_map`, `bump_map` bitmaps, as `halo3\` `bitm` keys |
-//! | `postprocess[0].float_constants[j]` named by the template's `float_constants[j]` | `albedo_color`, `diffuse_coefficient`; a texture's transform is the constant its `texture_transform_constant_index` names |
+//! | `rmdf` categories and the material's `options` | the family ([`family`]), the layers and their bump flags |
+//! | `postprocess[0].textures[i]` named by the template's `textures[i]` | `rmsh`: `base_map`, `detail_map`, `bump_map`; `rmtr`: `blend_map` and `base_map_m_<i>`, `detail_map_m_<i>`, `bump_map_m_<i>`; each a texture pack key ([`tags::h3_shader::map_key`]) |
+//! | `postprocess[0].float_constants[j]` named by the template's `float_constants[j]` | `albedo_color` (`rmtr`: `global_albedo_tint`), `diffuse_coefficient` (`rmtr`: `diffuse_coefficient_m_<i>`); a texture's transform is the constant its `texture_transform_constant_index` names |
 //! | the parts' lightmap chart | the key's chart suffix ([`Chart`]) and the stored page |
 //!
 //! The postprocess holds the values the game binds (defaults already
@@ -20,14 +20,34 @@ use std::io::{Read, Seek};
 
 use h3map::{FourCc, H3Map, TagId};
 use map::FourCC;
-use tags::h3_shader::{Family, Halo3Shader, Map};
+use tags::h3_shader::{Family, Halo3Shader, Layer, Map};
 use tags::repo::TagKey;
 
 use crate::structure::key;
 use crate::{Result, invalid};
 
-/// The Halo 3 group a native family reads.
+/// The Halo 3 groups the native families read.
 pub const RMSH: &str = "rmsh";
+pub const RMTR: &str = "rmtr";
+
+/// The picks the [`Family::Terrain`] family draws: each `material_<i>`
+/// diffuse (its specular a loss) or off, `material_3` off (the family has
+/// three layers). `blending` and `environment_map` take any option; what
+/// is lost of them is [`TERRAIN_LOSSES`].
+pub const TERRAIN: &[(&str, &[&str])] = &[
+    ("material_0", &["diffuse_only", "diffuse_plus_specular", "off"]),
+    ("material_1", &["diffuse_only", "diffuse_plus_specular", "off"]),
+    ("material_2", &["diffuse_only", "diffuse_plus_specular", "off"]),
+    ("material_3", &["off"]),
+];
+
+/// What [`Family::Terrain`] does not draw of the materials it covers.
+pub const TERRAIN_LOSSES: &[&str] = &[
+    "a diffuse_plus_specular layer's specular",
+    "environment_map (any but none)",
+    "detail_bump_m_<i> (each layer's detail bump)",
+    "simple (dynamic) lights",
+];
 
 /// The picks the [`Family::Standard`] family draws: category and the
 /// options it covers. A category not listed takes any option; what the
@@ -50,13 +70,20 @@ pub const APPROXIMATED: &[(&str, &str, &str)] = &[
     ("parallax", "interpolated", "parallax (height_map offset): drawn flat"),
 ];
 
-/// What [`Family::Standard`] draws of `picks` as a simpler option.
+/// What a family draws of `picks` as a simpler option.
 pub fn approximations(picks: &[(String, String)]) -> Vec<&'static str> {
-    APPROXIMATED
+    let mut out: Vec<&'static str> = APPROXIMATED
         .iter()
         .filter(|(c, o, _)| picks.iter().any(|(pc, po)| pc == c && po == o))
         .map(|(.., why)| *why)
-        .collect()
+        .collect();
+    if picks.iter().any(|(c, o)| c.starts_with("material_") && o == "diffuse_plus_specular") {
+        out.push("a diffuse_plus_specular terrain layer: drawn diffuse only");
+    }
+    if picks.iter().any(|(c, o)| c == "environment_map" && o != "none") {
+        out.push("the terrain's environment map: not drawn");
+    }
+    out
 }
 
 /// What [`Family::Standard`] does not draw of the materials it covers.
@@ -69,8 +96,29 @@ pub const STANDARD_LOSSES: &[&str] = &[
 /// A material's picks: each category with the option it picks.
 pub type Picks = Vec<(String, String)>;
 
-/// The family that draws `picks`, or why none does (the first category it
-/// does not cover).
+/// The family that draws a render method of `group` (`rmsh`, `rmtr`)
+/// with `picks`, or why none does (the first category it does not cover).
+pub fn family_for(group: &str, picks: &[(String, String)]) -> std::result::Result<Family, String> {
+    match group {
+        RMSH => family(picks),
+        RMTR => {
+            for (category, allowed) in TERRAIN {
+                let picked = picks.iter().find(|(c, _)| c == category).map_or("", |(_, o)| o.as_str());
+                if !allowed.contains(&picked) {
+                    return Err(format!("{category}={picked}"));
+                }
+            }
+            if TERRAIN.iter().take(3).all(|(c, _)| picks.iter().any(|(pc, po)| pc == c && po == "off")) {
+                return Err("material_0..2=off".into());
+            }
+            Ok(Family::Terrain)
+        }
+        g => Err(format!("'{g}': no native family")),
+    }
+}
+
+/// The family that draws an `rmsh` with `picks`, or why none does (the
+/// first category it does not cover).
 pub fn family(picks: &[(String, String)]) -> std::result::Result<Family, String> {
     for (category, allowed) in STANDARD {
         let picked = picks
@@ -136,47 +184,93 @@ impl Params {
     }
 }
 
-/// What a stored material holds and the bitmaps it names, by [`Map`].
+/// What a stored material holds and the bitmaps it names: the blend map
+/// first, then each layer's base, detail and bump, in the order of
+/// [`Halo3Shader::map_keys`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stored {
     pub shader: Halo3Shader,
-    pub bitmaps: [Option<String>; 3],
+    pub bitmaps: Vec<String>,
 }
 
 /// The stored material of `family` for `picks` and `params`, lit through
 /// `chart`.
 pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart: Chart) -> Stored {
-    let bump = picks.iter().any(|(c, o)| c == "bump_mapping" && (o == "standard" || o == "detail"));
     let mut shader = Halo3Shader {
         family,
-        bump,
         page: match chart {
             Chart::Page(p) => Some(p),
             Chart::None => None,
         },
+        layers: Vec::new(),
         ..Default::default()
     };
-    if let Some(c) = params.float("albedo_color") {
-        shader.albedo_color = c;
-    }
-    if let Some(d) = params.float("diffuse_coefficient") {
-        shader.diffuse_coefficient = d[0];
-    }
-    let mut bitmaps: [Option<String>; 3] = Default::default();
-    for (map, name) in [(Map::Base, "base_map"), (Map::Detail, "detail_map"), (Map::Bump, "bump_map")] {
-        let Some((_, path, transform)) = params.textures.iter().find(|(n, ..)| n == name) else {
-            continue;
-        };
-        if map == Map::Bump && !bump {
-            continue;
+    let mut bitmaps = Vec::new();
+    // A texture's path and transform by its parameter name.
+    let texture = |name: &str| -> Option<(Option<String>, Option<[f32; 4]>)> {
+        let (_, path, transform) = params.textures.iter().find(|(n, ..)| n == name)?;
+        let t = transform.and_then(|i| params.floats.get(i).map(|(_, v)| *v)).or_else(|| params.float(name));
+        Some((path.clone(), t))
+    };
+    let layer = |names: [&str; 3], bump: bool, diffuse: Option<[f32; 4]>, bitmaps: &mut Vec<String>| {
+        let mut l = Layer { bump, ..Default::default() };
+        if let Some(d) = diffuse {
+            l.diffuse_coefficient = d[0];
         }
-        bitmaps[map as usize] = path.clone();
-        shader.maps[map as usize] = path.as_deref().map(tags::h3_shader::map_key);
-        let t = transform
-            .and_then(|i| params.floats.get(i).map(|(_, v)| *v))
-            .or_else(|| params.float(name));
-        if let Some(t) = t {
-            shader.transforms[map as usize] = t;
+        for (map, name) in [Map::Base, Map::Detail, Map::Bump].into_iter().zip(names) {
+            if map == Map::Bump && !bump {
+                continue;
+            }
+            let Some((path, t)) = texture(name) else { continue };
+            if let Some(p) = &path {
+                bitmaps.push(p.clone());
+            }
+            l.maps[map as usize] = path.as_deref().map(tags::h3_shader::map_key);
+            if let Some(t) = t {
+                l.transforms[map as usize] = t;
+            }
+        }
+        l
+    };
+    match family {
+        Family::Standard => {
+            let bump = picks.iter().any(|(c, o)| c == "bump_mapping" && (o == "standard" || o == "detail"));
+            if let Some(c) = params.float("albedo_color") {
+                shader.albedo_color = c;
+            }
+            let l = layer(["base_map", "detail_map", "bump_map"], bump, params.float("diffuse_coefficient"), &mut bitmaps);
+            shader.layers.push(l);
+        }
+        Family::Terrain => {
+            if let Some(c) = params.float("global_albedo_tint") {
+                shader.albedo_color = c;
+            }
+            if let Some((path, t)) = texture("blend_map") {
+                if let Some(p) = &path {
+                    bitmaps.insert(0, p.clone());
+                }
+                shader.blend = path.as_deref().map(tags::h3_shader::map_key);
+                if let Some(t) = t {
+                    shader.blend_transform = t;
+                }
+            }
+            // One layer a terrain material, in order; an `off` material
+            // keeps its place with no maps, so the blend map's channel
+            // `i` stays layer `i`'s.
+            for i in 0..tags::h3_shader::LAYERS {
+                let on = picks.iter().any(|(c, o)| *c == format!("material_{i}") && o != "off");
+                if !on {
+                    shader.layers.push(Layer { diffuse_coefficient: 0.0, ..Default::default() });
+                    continue;
+                }
+                let (b, d, n) = (format!("base_map_m_{i}"), format!("detail_map_m_{i}"), format!("bump_map_m_{i}"));
+                let diffuse = params.float(&format!("diffuse_coefficient_m_{i}"));
+                let l = layer([&b, &d, &n], texture(&n).is_some_and(|(p, _)| p.is_some()), diffuse, &mut bitmaps);
+                shader.layers.push(l);
+            }
+            while shader.layers.len() > 1 && shader.layers.last().is_some_and(|l| l.maps.iter().all(Option::is_none) && l.diffuse_coefficient == 0.0) {
+                shader.layers.pop();
+            }
         }
     }
     Stored { shader, bitmaps }
@@ -285,10 +379,20 @@ pub fn read<R: Read + Seek>(m: &mut H3Map<R>, id: TagId) -> Result<RenderMethod>
 /// The native family of render method `id`, or why it has none.
 pub fn family_of<R: Read + Seek>(m: &mut H3Map<R>, id: TagId) -> std::result::Result<Family, String> {
     let group = m.tag_group(id).map_err(|e| e.to_string())?;
-    if group != FourCc::new(RMSH).expect("fourcc") {
+    let name = [RMSH, RMTR].into_iter().find(|g| FourCc::new(g) == Some(group));
+    let Some(name) = name else {
         return Err(format!("{group:?}: no native family"));
-    }
-    family(&read(m, id).map_err(|e| e.to_string())?.picks)
+    };
+    family_for(name, &read(m, id).map_err(|e| e.to_string())?.picks)
+}
+
+/// The tag of render method `path` in `m`: an `rmsh` or `rmtr` of that
+/// name, case folded.
+pub fn find<R: Read + Seek>(m: &H3Map<R>, path: &str) -> Option<TagId> {
+    [RMSH, RMTR].into_iter().find_map(|g| {
+        let g = FourCc::new(g)?;
+        m.tags_of_group(g).into_iter().find(|&id| m.tag_name(id).is_some_and(|n| n.eq_ignore_ascii_case(path)))
+    })
 }
 
 /// The bitmap key of a Halo 3 bitmap path.

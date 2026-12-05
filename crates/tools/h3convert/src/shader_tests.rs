@@ -2,6 +2,7 @@
 //! picks and values only.
 
 use super::*;
+use tags::h3_shader::Layer;
 
 fn picks(over: &[(&str, &str)]) -> Picks {
     let base = [
@@ -84,23 +85,79 @@ fn a_stored_material_takes_the_postprocess_values_by_name() {
     };
     let s = stored(Family::Standard, &picks(&[]), &params, Chart::Page(0));
     assert_eq!(s.shader.page, Some(0));
-    assert!(s.shader.bump);
+    assert_eq!(s.shader.layers.len(), 1);
+    let l = &s.shader.layers[0];
+    assert!(l.bump);
     assert_eq!(s.shader.albedo_color, [0.5, 0.6, 0.7, 1.0]);
-    assert_eq!(s.shader.diffuse_coefficient, 0.8);
-    assert_eq!(s.shader.transforms, [[2.0, 3.0, 0.25, 0.5], [16.0, 16.0, 0.0, 0.0], [4.0, 4.0, 0.0, 0.0]]);
-    assert_eq!(s.bitmaps, [Some("a\\base".into()), Some("a\\detail".into()), Some("a\\bump".into())]);
+    assert_eq!(l.diffuse_coefficient, 0.8);
+    assert_eq!(l.transforms, [[2.0, 3.0, 0.25, 0.5], [16.0, 16.0, 0.0, 0.0], [4.0, 4.0, 0.0, 0.0]]);
+    assert_eq!(s.bitmaps, ["a\\base", "a\\detail", "a\\bump"]);
     // The maps by their texture pack keys, never as tags.
-    assert_eq!(s.shader.maps, ["a\\base", "a\\detail", "a\\bump"].map(|p| Some(tags::h3_shader::map_key(p))));
+    assert_eq!(l.maps, ["a\\base", "a\\detail", "a\\bump"].map(|p| Some(tags::h3_shader::map_key(p))));
+    assert_eq!(s.shader.map_keys().count(), 3);
     let detail = stored(Family::Standard, &picks(&[("bump_mapping", "detail")]), &params, Chart::None);
-    assert!(detail.shader.bump && detail.bitmaps[2].is_some(), "detail bump draws its bump_map");
+    assert!(detail.shader.layers[0].bump && detail.bitmaps.len() == 3, "detail bump draws its bump_map");
 
     // bump_mapping=off: no bump map, whatever the template samples.
     let off = stored(Family::Standard, &picks(&[("bump_mapping", "off")]), &params, Chart::None);
-    assert!(!off.shader.bump);
+    assert!(!off.shader.layers[0].bump);
     assert_eq!(off.shader.page, None);
-    assert_eq!(off.bitmaps[2], None);
-    assert_eq!(off.shader.maps[2], None);
+    assert_eq!(off.bitmaps.len(), 2);
+    assert_eq!(off.shader.layers[0].maps[2], None);
     // No values: the defaults (identity transforms, white, coefficient 1).
     let bare = stored(Family::Standard, &picks(&[]), &Params::default(), Chart::None);
-    assert_eq!(bare.shader, Halo3Shader { bump: true, ..Default::default() });
+    assert_eq!(bare.shader, Halo3Shader { layers: vec![Layer { bump: true, ..Default::default() }], ..Default::default() });
+}
+
+fn terrain_picks(materials: [&str; 4]) -> Picks {
+    let mut p: Picks = vec![("blending".into(), "morph".into()), ("environment_map".into(), "none".into())];
+    p.extend(materials.iter().enumerate().map(|(i, o)| (format!("material_{i}"), (*o).to_owned())));
+    p
+}
+
+#[test]
+fn the_terrain_family_takes_three_layers_and_refuses_a_fourth() {
+    assert_eq!(family_for(RMTR, &terrain_picks(["diffuse_only", "diffuse_plus_specular", "off", "off"])), Ok(Family::Terrain));
+    assert_eq!(family_for(RMTR, &terrain_picks(["diffuse_only", "off", "off", "diffuse_only"])), Err("material_3=diffuse_only".into()));
+    assert_eq!(family_for(RMTR, &terrain_picks(["off", "off", "off", "off"])), Err("material_0..2=off".into()));
+    assert!(family_for("rmhg", &[]).is_err());
+    assert_eq!(family_for(RMSH, &picks(&[])), Ok(Family::Standard));
+    // Specular and an environment map are named as drawn simpler.
+    let mut spec = terrain_picks(["diffuse_plus_specular", "off", "off", "off"]);
+    assert_eq!(approximations(&spec).len(), 1);
+    spec[1].1 = "per_pixel".into();
+    assert_eq!(approximations(&spec).len(), 2);
+}
+
+#[test]
+fn a_stored_terrain_names_its_blend_map_and_each_layer() {
+    let mut params = Params {
+        floats: vec![("global_albedo_tint".into(), [0.9, 0.8, 0.7, 1.0]), ("blend_xform".into(), [1.0, 1.0, 0.0, 0.0])],
+        textures: vec![("blend_map".into(), Some("t\\blend".into()), Some(1))],
+    };
+    for i in 0..3 {
+        for (k, map) in ["base_map", "detail_map", "bump_map"].iter().enumerate() {
+            params.floats.push((format!("{map}_m_{i}"), [(i * 3 + k + 2) as f32, 1.0, 0.0, 0.0]));
+            params.textures.push((format!("{map}_m_{i}"), Some(format!("t\\{map}{i}")), None));
+        }
+    }
+    params.floats.push(("diffuse_coefficient_m_1".into(), [0.5, 0.0, 0.0, 0.0]));
+    let s = stored(Family::Terrain, &terrain_picks(["diffuse_only", "diffuse_plus_specular", "off", "off"]), &params, Chart::Page(0));
+    let t = &s.shader;
+    assert_eq!((t.family, t.albedo_color), (Family::Terrain, [0.9, 0.8, 0.7, 1.0]));
+    assert_eq!(t.blend, Some(tags::h3_shader::map_key("t\\blend")));
+    // The off third layer is dropped from the end; layers keep their
+    // blend channel by place.
+    assert_eq!(t.layers.len(), 2);
+    assert_eq!(t.layers[1].diffuse_coefficient, 0.5);
+    assert_eq!(t.layers[0].diffuse_coefficient, 1.0);
+    assert!(t.layers.iter().all(|l| l.bump));
+    assert_eq!(t.layers[1].transforms[0], [5.0, 1.0, 0.0, 0.0]);
+    assert_eq!(s.bitmaps[0], "t\\blend");
+    assert_eq!(s.bitmaps.len(), 7);
+    // A middle layer off keeps its place, with no weight.
+    let gap = stored(Family::Terrain, &terrain_picks(["diffuse_only", "off", "diffuse_only", "off"]), &params, Chart::None);
+    assert_eq!(gap.shader.layers.len(), 3);
+    assert_eq!((gap.shader.layers[1].diffuse_coefficient, gap.shader.layers[1].maps), (0.0, [None; 3]));
+    assert_eq!(tags::h3_shader::Halo3Shader::parse(&gap.shader.to_bytes()), Some(gap.shader.clone()));
 }

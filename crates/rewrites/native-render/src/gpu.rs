@@ -2366,7 +2366,61 @@ impl GpuWorld {
         for &(i, first, last) in &selection.spans {
             let batch = &world.batches[i];
             if p.has_family_batch(i) {
-                return Err("halo 1 and halo 3 parts draw on the direct pass");
+                // A Halo 1 or Halo 3 batch: the look's pipeline, the view
+                // block and its own group, as `record_spans` draws it. Its
+                // clusters' parts draw; placements of it stay on the guest.
+                let Some((pipeline, frame, group)) = p.family_batch(i, batch.material, color_format, depth_format, &stencil.state) else {
+                    logging::gap!((), "native world: a halo 1 or halo 3 batch has no pipeline for this pass; its parts are not drawn");
+                    continue;
+                };
+                let key = p.family_described(i, batch.material, color_format, depth_format, &stencil.state)
+                    .ok_or("world family batch undescribed")?;
+                let pipeline = packet_pipelines.entry(pipeline.clone())
+                    .or_insert_with(|| gfx::compile::Pending::ready(Some(pipeline.clone())))
+                    .clone();
+                let ordered = keeps_order(&key);
+                let draws = &world.draws[first..last];
+                let mut k = 0;
+                while k < draws.len() {
+                    let reference = stencil.reference_of(draws[k].owner);
+                    let end = k + draws[k..].iter().take_while(|d| matches!(d.owner, Owner::Cluster(_))
+                        && stencil.reference_of(d.owner) == reference).count();
+                    if end == k {
+                        k += 1;
+                        continue;
+                    }
+                    let binding = (batch.material, group.clone(), None, reference, None);
+                    if bound.as_ref().is_none_or(|(at, _)| *at != binding) {
+                        if let (Some(range), Some((_, b))) = (pending.take(), &bound) {
+                            emit(&mut packets, &mut late, b, range);
+                        }
+                        let mut state = gfx::state::RenderState::default();
+                        state.stencil.reference = if has_stencil { reference as u8 } else { 0 };
+                        bound = Some((binding, Bound {
+                            ordered,
+                            key: key.clone(),
+                            pipeline: pipeline.clone(),
+                            groups: vec![BoundGroup::new(0, frame.clone()), BoundGroup::new(1, group.clone())],
+                            state,
+                        }));
+                    }
+                    for (j, d) in draws[k..end].iter().enumerate() {
+                        let joined = if culled.is_some() {
+                            let slot = (first + k + j) as u32;
+                            let value = if ordered { crate::cull_gpu::ORDERED } else { crate::cull_gpu::OCCLUDABLE };
+                            start[slot as usize] = start[slot as usize].max(value);
+                            append_slot(&mut pending, slot..slot + 1)
+                        } else {
+                            append_triangles(&mut pending, d.first_index..d.first_index + d.index_count)
+                        };
+                        if let Some(previous) = joined {
+                            emit(&mut packets, &mut late, &bound.as_ref().expect("bound before its draws").1, previous);
+                        }
+                    }
+                    ranges += end - k;
+                    k = end;
+                }
+                continue;
             }
             let textures: &wgpu::BindGroup = match p.lit_batch_binding(i, lighting).ok_or("world batch textures unavailable")? {
                 BatchTextures::Resident(group) => group,

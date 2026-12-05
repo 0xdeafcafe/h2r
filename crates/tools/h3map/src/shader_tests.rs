@@ -231,3 +231,42 @@ fn disc_the_common_rmsh_static_pixel_shaders_disassemble() {
         eprintln!("{out}");
     }
 }
+
+/// Every level `rmtr` option set's `albedo` and `static_per_pixel` pixel
+/// shaders as text: the terrain family's spec (docs/tools/h3/materials.md,
+/// "The terrain family"). Written to `$H3_RMTR_UCODE_OUT` if it is set.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_level_rmtr_pixel_shaders_disassemble() {
+    let Some(img) = image() else { return };
+    let mut m = disc::open_map(img, "maps/guardian.map").unwrap();
+    let c = material::census(&mut m, fourcc("rmtr")).unwrap();
+    let mut out = String::new();
+    for set in c.sets.iter().filter(|s| s.level > 0) {
+        let pixl = set.template.pixel_shader.unwrap();
+        let (tag, compiled) = m.compiled_shaders(pixl).unwrap();
+        out += &format!(
+            "; ===== rmtr option set [{}] ({} materials, {} on the level): {}\n",
+            set.options.iter().map(i16::to_string).collect::<Vec<_>>().join(" "),
+            set.materials,
+            set.level,
+            c.describe(set)
+        );
+        for ep in ["albedo", "static_per_pixel"] {
+            let e = material::ENTRY_POINTS.iter().position(|&n| n == ep).unwrap();
+            for i in shader::pixel_entry_point(&tag, e) {
+                let Some(s) = compiled[i].as_ref() else { continue };
+                out += &format!("\n; ----- entry point {ep}: compiled shader {i} -----\n");
+                out += &s.text(|x| m.string_id(x).map(str::to_owned)).unwrap();
+            }
+        }
+        out += "\n";
+    }
+    assert!(out.contains("tfetch2D") && out.contains("entry point albedo"), "the level's terrain has an albedo shader");
+    if let Ok(path) = std::env::var("H3_RMTR_UCODE_OUT") {
+        std::fs::write(&path, &out).unwrap();
+        eprintln!("wrote {path}");
+    } else {
+        eprintln!("{out}");
+    }
+}

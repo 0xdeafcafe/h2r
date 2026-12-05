@@ -1095,6 +1095,14 @@ pub(crate) fn view_rect(view: &ViewInputs) -> (u32, u32, u32, u32) {
     ((cx - sx) as u32, (cy + sy) as u32, (2.0 * sx) as u32, (-2.0 * sy) as u32)
 }
 
+/// A stage that draws nothing: what a world stage returns after logging
+/// the gap that stopped it.
+fn skipped() -> native_render::stage::StageWork {
+    native_render::stage::StageWork::Draws(gfx::external::ExternalDraws {
+        ranges: 0, packets: Vec::new(), discards: false, writes: Vec::new(),
+    })
+}
+
 /// The viewport `(x, y, width, height)` in `texels` of a view whose
 /// rectangle is in guest pixels of `view.guest_size`.
 pub(crate) fn stage_viewport(view: &native_render::program::ViewInputs, texels: (u32, u32)) -> [f32; 4] {
@@ -1149,7 +1157,7 @@ impl native_render::stage::Stage for WorldPass {
         configure_world(gpu, t.depth_format, self.cull, &self.stencil);
         let selection = &self.selection;
         if !gpu.prepare_selection(&t.device, t.color_format, t.depth_format, selection) {
-            unimplemented!("world: part or program binding unavailable");
+            return logging::gap!(skipped(), "world: a part or program binding is unavailable; the stage draws nothing");
         }
         let view = ViewInputs { size: t.size, ..*request };
         let accumulation = selection.texaccum.map(|_| {
@@ -1177,7 +1185,7 @@ impl native_render::stage::Stage for WorldPass {
         });
         match encoded {
             Ok(e) => native_render::stage::StageWork::Encoded(e),
-            Err(why) => unimplemented!("world: {why}"),
+            Err(why) => logging::gap!(skipped(), "world: {why}; the stage draws nothing"),
         }
     }
 
@@ -1239,7 +1247,7 @@ impl native_render::stage::Stage for WorldPass {
         });
         match encoded {
             Ok(e) => native_render::stage::StageWork::Encoded(e),
-            Err(why) => unimplemented!("world stereo: {why}"),
+            Err(why) => logging::gap!(skipped(), "world stereo: {why}; the stage draws nothing"),
         }
     }
 }

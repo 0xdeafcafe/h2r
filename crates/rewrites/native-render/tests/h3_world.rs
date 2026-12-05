@@ -12,9 +12,9 @@ use content::lightmap_bundle::{Basis, Bundle, Manifest, Sample, ShLevel, ShPage,
 use content::texture_pack::Curve;
 use map::TagId;
 use native_render::gpu::Image;
-use native_render::h3::reference::{self, Pixel};
+use native_render::h3::reference::{self, Pixel, PixelLayer};
 use native_render::h3::world::{H3Look, H3World, mean_texel};
-use tags::h3_shader::{Family, Halo3Shader};
+use tags::h3_shader::{Family, Halo3Shader, Layer};
 
 #[test]
 fn h3_world_wgsl_validates() {
@@ -59,10 +59,22 @@ const BUMP: [u8; 4] = [160, 110, 255, 255];
 /// The maps' pack keys.
 const KEYS: [u64; 3] = [10, 11, 12];
 
+/// Solid maps by key, each with its curve.
+type Maps = HashMap<u64, ([u8; 4], Curve)>;
+
+/// The standard test maps, base and detail read through `curves`.
+fn maps(curves: [Curve; 2]) -> Maps {
+    HashMap::from([(10, (BASE, curves[0])), (11, (DETAIL, curves[1])), (12, (BUMP, Curve::Linear))])
+}
+
+/// One layer over the standard test maps.
+fn standard(bump: bool, diffuse_coefficient: f32, maps: [Option<u64>; 3]) -> Layer {
+    Layer { bump, maps, diffuse_coefficient, ..Default::default() }
+}
+
 /// A triangle covering an 8 x 8 target drawn by one look of the family,
-/// its normal up the view's z, its base and detail maps read through
-/// `curves`; the centre pixel.
-fn draw(shader: Halo3Shader, bundle: Option<&Bundle>, curves: [Curve; 2]) -> Option<[u8; 4]> {
+/// its normal up the view's z, its maps from `maps`; the centre pixel.
+fn draw(shader: Halo3Shader, bundle: Option<&Bundle>, maps: &Maps) -> Option<[u8; 4]> {
     use native_render::program::{VIEW_CONSTANTS, ViewInputs};
     use native_render::world::{Batch, World, WorldVertex};
     let Ok(ctx) = gfx::GfxContext::headless() else {
@@ -81,12 +93,7 @@ fn draw(shader: Halo3Shader, bundle: Option<&Bundle>, curves: [Curve; 2]) -> Opt
     };
     let world = World { batches: vec![Batch { material: 3, lightmap: None, first_draw: 0, draw_count: 1 }], ..Default::default() };
     let looks = HashMap::from([(3, H3Look { tag: TagId(1), shader })]);
-    let mut images = |key: u64| match key {
-        10 => Some((Image::solid(BASE), curves[0])),
-        11 => Some((Image::solid(DETAIL), curves[1])),
-        12 => Some((Image::solid(BUMP), Curve::Linear)),
-        _ => None,
-    };
+    let mut images = |key: u64| maps.get(&key).map(|&(c, curve)| (Image::solid(c), curve));
     let mut h3 = H3World::new(&ctx.device, &ctx.queue, &world, looks, &mut images, bundle, 1.0).expect("a batch of the look");
     let (color_format, depth_format) = (wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureFormat::Depth32Float);
     assert!(h3.pipelines(&ctx.device, color_format, depth_format, &wgpu::StencilState::default()));
@@ -160,16 +167,27 @@ fn unit(c: [u8; 4]) -> [f32; 3] {
     [c[0], c[1], c[2]].map(|v| f32::from(v) / 255.0)
 }
 
-fn expected(shader: &Halo3Shader, light: Sample, curves: [Curve; 2]) -> [u8; 3] {
+fn expected(shader: &Halo3Shader, light: Sample, maps: &Maps) -> [u8; 3] {
+    // A map the pack lacks reads the family's default (white base, grey
+    // detail, flat), through gamma 2.
+    let get = |k: Option<u64>, default: [u8; 4]| k.and_then(|k| maps.get(&k).copied()).unwrap_or((default, Curve::Gamma2));
+    let layers = shader
+        .layers
+        .iter()
+        .map(|l| {
+            let (base, bc) = get(l.maps[0], [255; 4]);
+            let (detail, dc) = get(l.maps[1], [128, 128, 128, 255]);
+            let bump = l.maps[2].and_then(|k| maps.get(&k)).filter(|_| l.bump).map(|(c, _)| [f32::from(c[0]) / 255.0, f32::from(c[1]) / 255.0]);
+            PixelLayer { base: unit(base), detail: unit(detail), curves: [bc, dc], bump, diffuse_coefficient: l.diffuse_coefficient }
+        })
+        .collect();
+    let blend = (shader.family == Family::Terrain).then(|| unit(get(shader.blend, [255; 4]).0));
     let p = Pixel {
-        base: unit(BASE),
-        detail: unit(DETAIL),
-        curves,
-        bump: shader.bump.then(|| [f32::from(BUMP[0]) / 255.0, f32::from(BUMP[1]) / 255.0]),
+        layers,
+        blend,
         frame: [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]],
         light,
         albedo_color: [shader.albedo_color[0], shader.albedo_color[1], shader.albedo_color[2]],
-        diffuse_coefficient: shader.diffuse_coefficient,
         exposure: 1.0,
     };
     reference::shade(&p).map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
@@ -184,31 +202,29 @@ fn close(got: [u8; 4], want: [u8; 3], what: &str) {
 
 #[test]
 fn h3_world_a_lit_part_draws_the_reference() {
-    let maps = KEYS.map(Some);
-    let g2 = [Curve::Gamma2; 2];
+    let m = maps([Curve::Gamma2; 2]);
     let b = bundle(&[SH], 1);
     for bump in [false, true] {
         let shader = Halo3Shader {
-            bump,
             page: Some(0),
             albedo_color: [0.9, 1.0, 0.8, 1.0],
-            diffuse_coefficient: 0.85,
-            maps,
+            layers: vec![standard(bump, 0.85, KEYS.map(Some))],
             ..Default::default()
         };
-        let Some(got) = draw(shader.clone(), Some(&b), g2) else { return };
-        close(got, expected(&shader, sample(&SH), g2), if bump { "bumped" } else { "flat" });
+        let Some(got) = draw(shader.clone(), Some(&b), &m) else { return };
+        close(got, expected(&shader, sample(&SH), &m), if bump { "bumped" } else { "flat" });
     }
 }
 
 #[test]
 fn h3_world_each_map_reads_through_its_curve() {
     let b = bundle(&[SH], 1);
-    let shader = Halo3Shader { page: Some(0), maps: KEYS.map(Some), ..Default::default() };
+    let shader = Halo3Shader { page: Some(0), layers: vec![standard(false, 1.0, KEYS.map(Some))], ..Default::default() };
     let mut seen = Vec::new();
     for curves in [[Curve::Linear, Curve::Srgb], [Curve::Srgb, Curve::Gamma2], [Curve::Gamma2, Curve::Linear]] {
-        let Some(got) = draw(shader.clone(), Some(&b), curves) else { return };
-        close(got, expected(&shader, sample(&SH), curves), &format!("{curves:?}"));
+        let m = maps(curves);
+        let Some(got) = draw(shader.clone(), Some(&b), &m) else { return };
+        close(got, expected(&shader, sample(&SH), &m), &format!("{curves:?}"));
         seen.push(got);
     }
     assert!(seen[0] != seen[1] && seen[1] != seen[2], "the curves draw differently: {seen:?}");
@@ -228,34 +244,79 @@ fn h3_world_a_part_with_no_chart_reads_the_mean_light() {
     for c in 0..3 {
         assert!((got[c] - 0.75 * want[c]).abs() < 0.01, "{got:?} against 3/4 of {want:?}");
     }
-    let shader = Halo3Shader { page: None, maps: [Some(10), Some(11), None], ..Default::default() };
-    let g2 = [Curve::Gamma2; 2];
-    let Some(px) = draw(shader.clone(), Some(&b), g2) else { return };
-    close(px, expected(&shader, sample(&mean), g2), "no chart");
+    let shader = Halo3Shader { page: None, layers: vec![standard(false, 1.0, [Some(10), Some(11), None])], ..Default::default() };
+    let m = maps([Curve::Gamma2; 2]);
+    let Some(px) = draw(shader.clone(), Some(&b), &m) else { return };
+    close(px, expected(&shader, sample(&mean), &m), "no chart");
     // No bundle: white light, L00 alone (E = 1 on every normal).
-    let Some(white) = draw(shader.clone(), None, g2) else { return };
+    let Some(white) = draw(shader.clone(), None, &m) else { return };
     let ones = [[1.0 / 0.886_227, 1.0 / 0.886_227, 1.0 / 0.886_227, 0.0], [0.0; 4], [0.0; 4], [0.0; 4]];
-    close(white, expected(&shader, sample(&ones), g2), "no bundle");
+    close(white, expected(&shader, sample(&ones), &m), "no bundle");
+}
+
+#[test]
+fn h3_world_a_terrain_mixes_its_layers_by_the_blend_map() {
+    // Three layers of different colours, the second bumped; the blend
+    // texel weighs them 1 : 2 : 1.
+    let m: Maps = HashMap::from([
+        (20, ([200, 60, 60, 255], Curve::Gamma2)),
+        (30, ([60, 200, 60, 255], Curve::Linear)),
+        (31, (BUMP, Curve::Linear)),
+        (40, ([60, 60, 200, 255], Curve::Srgb)),
+        (50, ([64, 128, 64, 255], Curve::Linear)),
+    ]);
+    let layer = |base, bump: Option<u64>, d| Layer { bump: bump.is_some(), maps: [Some(base), None, bump], diffuse_coefficient: d, ..Default::default() };
+    let b = bundle(&[SH], 1);
+    let terrain = Halo3Shader {
+        family: Family::Terrain,
+        page: Some(0),
+        albedo_color: [1.0, 0.9, 1.0, 1.0],
+        layers: vec![layer(20, None, 1.0), layer(30, Some(31), 0.8), layer(40, None, 1.0)],
+        blend: Some(50),
+        ..Default::default()
+    };
+    let Some(got) = draw(terrain.clone(), Some(&b), &m) else { return };
+    close(got, expected(&terrain, sample(&SH), &m), "three layers");
+    // An off layer (no diffuse coefficient) weighs nothing: the rest
+    // share its weight.
+    let mut two = terrain.clone();
+    two.layers[1] = Layer { diffuse_coefficient: 0.0, ..Default::default() };
+    let Some(got2) = draw(two.clone(), Some(&b), &m) else { return };
+    close(got2, expected(&two, sample(&SH), &m), "an off layer");
+    assert_ne!(got, got2);
+    let w = reference::weights(
+        &[0.0, 1.0, 1.0].map(|d| PixelLayer { base: [0.0; 3], detail: [0.0; 3], curves: [Curve::Linear; 2], bump: None, diffuse_coefficient: d }),
+        Some([0.5, 0.25, 0.25]),
+    );
+    assert_eq!(w, [0.0, 0.5, 0.5]);
 }
 
 #[test]
 fn h3_world_the_uniform_block_carries_the_material() {
+    use native_render::h3::world::batch_uniform;
     let s = Halo3Shader {
-        bump: true,
         albedo_color: [0.1, 0.2, 0.3, 0.4],
-        transforms: [[1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0], [9.0, 10.0, 11.0, 12.0]],
-        diffuse_coefficient: 0.5,
-        maps: [None, None, Some(3)],
+        layers: vec![Layer {
+            bump: true,
+            transforms: [[1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0], [9.0, 10.0, 11.0, 12.0]],
+            diffuse_coefficient: 0.5,
+            maps: [None, None, Some(3)],
+        }],
+        blend_transform: [2.0, 2.0, 0.5, 0.5],
         ..Default::default()
     };
-    let u = native_render::h3::world::batch_uniform(&s, true, 2.0, [Curve::Srgb, Curve::Linear]);
+    let curves = [[Curve::Srgb, Curve::Linear], [Curve::Gamma2; 2], [Curve::Gamma2; 2]];
+    let u = batch_uniform(&s, true, 2.0, curves, [true, false, false]);
     assert_eq!(&u[0..4], &[0.1, 0.2, 0.3, 0.4]);
-    assert_eq!(&u[4..16], &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0]);
-    assert_eq!(&u[16..20], &[0.5, 2.0, 1.0, 1.0]);
-    assert_eq!(&u[20..24], &[2.0, 0.0, 0.0, 0.0]);
-    // A bump flag with no bump map draws flat.
-    let flat = native_render::h3::world::batch_uniform(&Halo3Shader { maps: [None; 3], ..s }, false, 1.0, [Curve::Gamma2; 2]);
-    assert_eq!(&flat[18..20], &[0.0, 0.0]);
+    assert_eq!(&u[4..8], &[2.0, 1.0, 0.0, 0.0], "exposure, lit, standard");
+    assert_eq!(&u[8..12], &[2.0, 2.0, 0.5, 0.5]);
+    assert_eq!(&u[12..24], &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0]);
+    assert_eq!(&u[48..52], &[0.5, 0.0, 0.0, 0.0], "diffuse; no layers 1 and 2");
+    assert_eq!(&u[52..56], &[1.0, 0.0, 0.0, 0.0], "bump");
+    assert_eq!((u[56], u[60]), (2.0, 0.0), "the curves");
+    // A bump flag with no bump map bound draws flat; a terrain says so.
+    let flat = batch_uniform(&Halo3Shader { family: Family::Terrain, ..s }, false, 1.0, curves, [false; 3]);
+    assert_eq!((flat[5], flat[6], flat[52]), (0.0, 1.0, 0.0));
 }
 
 #[test]
@@ -272,4 +333,108 @@ fn h3_world_the_level_exposure_draws_an_albedo_under_the_mean_light_at_itself() 
     // No lit texel: the white-light stand-in's exposure.
     let dark = auto_exposure(Some(&bundle(&[[[0.0; 4]; 4]], 1)));
     assert!((dark - std::f32::consts::PI).abs() < 0.01, "{dark}");
+}
+
+/// A game view's world stage culls its selection on the GPU
+/// (`GpuWorld::culled_selection_draws`): a Halo 3 batch in it draws as
+/// packets in that path, the pixel the family's own pipeline draws, and
+/// the cull keeps its part.
+#[test]
+fn h3_world_a_culled_game_view_draws_the_halo3_batch() {
+    use native_render::camera::RenderCamera;
+    use native_render::gpu::GpuWorld;
+    use native_render::program::{ProgramSet, VIEW_CONSTANTS, ViewInputs};
+    use native_render::world::{Owner, PartInput, Placement, SectionInput, WorldBuilder};
+    use wgpu::{TextureFormat as F, TextureUsages as U};
+    let m = maps([Curve::Gamma2; 2]);
+    let shader = Halo3Shader { albedo_color: [0.9, 1.0, 0.8, 1.0], layers: vec![standard(true, 0.85, KEYS.map(Some))], ..Default::default() };
+    // The family's pipeline drawing the same triangle directly.
+    let Some(want) = draw(shader.clone(), None, &m) else { return };
+    let ctx = gfx::GfxContext::headless().expect("draw found an adapter");
+    const SIZE: u32 = 8;
+    let section = SectionInput {
+        positions: vec![[-1.0, -1.0, 0.0], [3.0, -1.0, 0.0], [-1.0, 3.0, 0.0]],
+        uvs: vec![[0.5; 2]; 3],
+        lightmap_uvs: vec![[0.5; 2]; 3],
+        normals: vec![[0.0, 0.0, 1.0]; 3],
+        binormals: vec![[0.0, 1.0, 0.0]; 3],
+        tangents: vec![[1.0, 0.0, 0.0]; 3],
+        parts: vec![PartInput { material: 3, transparent: false, triangles: vec![[0, 1, 2]] }],
+        ..Default::default()
+    };
+    let mut b = WorldBuilder::new();
+    b.add_section(Owner::Cluster(0), &section, &Placement::IDENTITY, None);
+    let world = b.finish();
+    let mut set = ProgramSet::new(&ctx.device, &ctx.queue, &world, HashMap::new(), &mut |_| None, &mut |_| None);
+    let mut images = |key: u64| m.get(&key).map(|&(c, curve)| (Image::solid(c), curve));
+    set.install_h3(&ctx.device, &ctx.queue, &world, HashMap::from([(3, H3Look { tag: TagId(1), shader })]), &mut images, None);
+    let mut gpu = GpuWorld::with_programs(&ctx.device, &ctx.queue, world, set);
+    let half = SIZE as f32 / 2.0;
+    let mut constants = [[0.0; 4]; VIEW_CONSTANTS];
+    constants[0] = [1.0, 0.0, 0.0, 0.0];
+    constants[1] = [0.0, 1.0, 0.0, 0.0];
+    constants[3] = [0.0, 0.0, 0.0, 1.0];
+    constants[10] = [half, -half, 0.0, 0.0];
+    constants[11] = [half, half, 0.0, 0.0];
+    let z = 16_777_215.0;
+    let view = ViewInputs { eye_view: false, constants, guest_size: (SIZE, SIZE), size: (SIZE, SIZE), z_scale: z, w_clip: Some(([0.0, z], false)) };
+    // The cull's lens: above the triangle, looking down at all of it.
+    let camera = RenderCamera {
+        position: [0.0, 0.0, 5.0],
+        forward: [0.0, 0.0, -1.0],
+        up: [0.0, 1.0, 0.0],
+        fov: 90f32.to_radians(),
+        projection_xy: None,
+        viewport: [0, 0, SIZE as i16, SIZE as i16],
+        near: 0.0625,
+        far: 1024.0,
+    };
+    let selection = gpu.select_unculled(&[(Owner::Cluster(0), 0)]).expect("the part is resident");
+    assert!(gpu.prepare_selection(&ctx.device, F::Rgba8Unorm, F::Depth32Float, &selection));
+    let texture = |format| ctx.device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 },
+        mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format,
+        usage: U::RENDER_ATTACHMENT | U::COPY_SRC, view_formats: &[],
+    });
+    let (color, depth) = (texture(F::Rgba8Unorm), texture(F::Depth32Float));
+    let (cv, dv) = (color.create_view(&Default::default()), depth.create_view(&Default::default()));
+    let target = gfx::RenderTarget {
+        color: &cv, color_format: F::Rgba8Unorm, depth: Some(&dv), depth_format: Some(F::Depth32Float),
+        size: (SIZE, SIZE), samples: 1,
+    };
+    let arena = gfx::ring::UploadPool::default().begin();
+    let mut enc = ctx.device.create_command_encoder(&Default::default());
+    drop(enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: None,
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: &cv, depth_slice: None, resolve_target: None,
+            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+        })],
+        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+            view: &dv, stencil_ops: None,
+            depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+        }),
+        timestamp_writes: None, occlusion_query_set: None, multiview_mask: None,
+    }));
+    let culled = gpu.culled_selection_draws(&arena, &ctx.device, &ctx.queue, F::Rgba8Unorm, F::Depth32Float, (SIZE, SIZE),
+        &selection, &view, &camera, native_render::lighting::Lighting::Retail, None, None);
+    let culled = match culled {
+        Ok(c) => c,
+        Err(why) => panic!("the culled path refuses the halo 3 batch: {why}"),
+    };
+    assert_eq!((culled.draws.ranges, culled.draws.packets.len()), (1, 1));
+    culled.dispatch.record(&mut enc);
+    for (buffer, offset, bytes) in &culled.draws.writes {
+        arena.write_front(&ctx.device, &ctx.queue, buffer, *offset, bytes);
+    }
+    gfx::renderer::encode_pass(&mut enc, &target, gfx::Clear::NONE, &culled.draws.packets);
+    let front = arena.upload_commands(&ctx.queue);
+    ctx.queue.submit(front.into_iter().chain([enc.finish()]));
+    ctx.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    assert_eq!(gpu.read_guest_drawn(&ctx.device, &ctx.queue), [true], "the cull keeps the part");
+    let pixels = gfx::readback::read_texture(&ctx, &color, wgpu::TextureAspect::All, 4, (SIZE, SIZE));
+    let at = ((SIZE / 2 * SIZE + SIZE / 2) * 4) as usize;
+    let got: [u8; 4] = pixels[at..at + 4].try_into().unwrap();
+    close(got, [want[0], want[1], want[2]], "culled packets");
 }
