@@ -297,5 +297,16 @@ fn the_report_names_each_nodes_part_fold_and_positions_and_bounds_the_skin() {
     publish(r.clone());
     publish_draw(vec![(3, 1)], Some(true));
     let back = report().unwrap();
-    assert_eq!((back.drawn_parts, back.instance_posed, back.nodes), (vec![(3, 1)], Some(true), r.nodes));
+    assert_eq!((back.drawn_parts, back.instance_posed, back.nodes), (vec![(3, 1)], Some(true), r.nodes.clone()));
+    // The loader's state rides on the report, and the next extract for the
+    // same model keeps it until the draw publishes a newer one; another
+    // model's extract drops it.
+    let load = ModelLoad { asked: true, tried: true, sends: 1, worker: true, phase: "lane".into(), ..ModelLoad::default() };
+    publish(Report { model: Some(0xe000_0002), ..r.clone() });
+    assert_eq!(report_model(), Some(0xe000_0002));
+    publish_load(Some(load.clone()));
+    publish(Report { model: Some(0xe000_0002), ..r.clone() });
+    assert_eq!(report().unwrap().load, Some(load));
+    publish(Report { model: Some(0xe000_0003), ..r });
+    assert_eq!(report().unwrap().load, None);
 }

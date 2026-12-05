@@ -46,6 +46,19 @@ pub struct Models {
     uploads: Mutex<Option<LitObjects>>,
     pub palettes: Mutex<StagePalettes>,
     pub failed: Mutex<HashMap<u32, String>>,
+    /// What the worker is doing (`vr.body`'s `load.phase`): empty while
+    /// it sleeps, else `lane` (waiting for the models' load lane),
+    /// `opening`, `loading 0x...`, or `stopped: ...`.
+    pub phase: Mutex<String>,
+    /// The tag each asked datum resolved to (`native_map::tag_of`), as
+    /// `group name`, or why none did.
+    pub resolved: Mutex<HashMap<u32, String>>,
+}
+
+impl Models {
+    pub fn set_phase(&self, phase: impl Into<String>) {
+        *self.phase.lock().unwrap_or_else(|e| e.into_inner()) = phase.into();
+    }
 }
 
 impl Drop for Models {
@@ -68,6 +81,11 @@ pub struct MapState {
     /// live edit of its `mode` asks the worker for it again under the
     /// same key.
     pub requested: HashMap<u16, u32>,
+    /// How often each model was sent to the worker, by index, and the
+    /// frame of the last send: a model sent, not loaded, not failed and
+    /// not pending while the worker sleeps is sent again
+    /// (`Host::want`).
+    pub sent: HashMap<u16, (u32, u64)>,
     pub worker: Option<ModelWorker>,
 }
 
@@ -144,11 +162,21 @@ pub fn spawn_worker(
     // Each batch is the first model asked for and every other already
     // waiting; a `Stop` ends the loader (and its summary line).
     let mut read_grips = false;
+    let phase = {
+        let models = models.clone();
+        move |phase: String| {
+            if let Some(models) = models.upgrade() {
+                models.set_phase(phase);
+            }
+        }
+    };
     background::serve("native-first-person load", rx, move |batch| {
         let _lifetime = &lifetime;
         let Summary { loaded, refused, .. } = &mut summary;
-        {
+        let flow = {
+            phase("lane".into());
             let Some(_load) = native_map::begin_load(timeline::setup::Stage::Objects, &current) else {
+                phase("stopped: the map moved on while waiting for the load lane".into());
                 return background::Flow::Stop;
             };
             let Some(models) = models.upgrade() else { return background::Flow::Stop };
@@ -164,6 +192,7 @@ pub fn spawn_worker(
                 Ok(opened) => opened,
                 Err(e) => {
                     logging::warn!(target: "native_first_person", "{name}: map not opened ({e}); first person not drawn");
+                    models.set_phase(format!("stopped: map not opened ({e})"));
                     return background::Flow::Stop;
                 }
             };
@@ -193,8 +222,21 @@ pub fn spawn_worker(
             let mut asked = HashSet::new();
             for definition in batch {
                 if !current() {
+                    models.set_phase("stopped: the map moved on");
                     return background::Flow::Stop;
                 }
+                models.set_phase(format!("loading {definition:#010x}"));
+                let resolved = match native_map::tag_of(&opened.map, definition).map(|id| opened.map.tag(id)) {
+                    Some(Ok(tag)) => format!(
+                        "{} {:#010x} {}",
+                        String::from_utf8_lossy(&tag.group.0),
+                        tag.id.0,
+                        tag.name.as_deref().unwrap_or("?")
+                    ),
+                    Some(Err(e)) => format!("unreadable ({e})"),
+                    None => "no tag with its index".into(),
+                };
+                models.resolved.lock().unwrap_or_else(|e| e.into_inner()).insert(definition, resolved);
                 // A model asked for again is a live edit's reload
                 // (docs/apps/studio/realtime-edits.md, "The native refresh"): the
                 // map is opened again, so the geometry is read as the raw
@@ -246,8 +288,13 @@ pub fn spawn_worker(
                         }
                         {
                             let mut lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
-                            let Some(lit) = lit.as_mut() else { return background::Flow::Stop };
+                            let Some(lit) = lit.as_mut() else {
+                                models.set_phase("stopped: no lit table");
+                                return background::Flow::Stop;
+                            };
                             if !uploads.move_model_into(definition, lit) {
+                                logging::warn!(target: "native_first_person", "{name}: mode {definition:#010x} did not move into the lit table; the loader stops");
+                                models.set_phase(format!("stopped: {definition:#010x} did not move into the lit table"));
                                 return background::Flow::Stop;
                             }
                         }
@@ -256,7 +303,10 @@ pub fn spawn_worker(
                             let mut st = state.lock().unwrap_or_else(|e| e.into_inner());
                             let Some(current) = st.as_mut().filter(|s| {
                                 s.generation == set.generation && s.map_generation == render_bridge::native_map_work::generation()
-                            }) else { return background::Flow::Stop };
+                            }) else {
+                                models.set_phase("stopped: the map moved on");
+                                return background::Flow::Stop;
+                            };
                             models.failed.lock().unwrap_or_else(|e| e.into_inner()).remove(&definition);
                             current.next = Some((timeline::frames(), Arc::clone(&set)));
                         }
@@ -270,14 +320,20 @@ pub fn spawn_worker(
                     Err(why) => {
                         models.failed.lock().unwrap_or_else(|e| e.into_inner()).insert(definition, why.to_string());
                         *refused += 1;
-                        if hooks::native_verbose() {
-                            logging::warn!(target: "native_first_person", "{name}: definition {definition:#010x} left out ({why})");
-                        }
+                        // Always said: a model left out is never drawn,
+                        // and `Host::want` faults on it.
+                        logging::warn_once!(
+                            target: "native_first_person",
+                            key: u64::from(definition),
+                            "{name}: definition {definition:#010x} left out ({why})"
+                        );
                     }
                 }
             }
-        }
-        background::Flow::Continue
+            models.set_phase(String::new());
+            background::Flow::Continue
+        };
+        flow
     }).ok()?;
     Some(worker)
 }
@@ -825,6 +881,7 @@ mod publication_tests {
             next: None,
             tried: HashSet::new(),
             requested: HashMap::new(),
+            sent: HashMap::new(),
             worker: None,
         };
         Arc::make_mut(&mut state.set).definitions.insert(4, 2);

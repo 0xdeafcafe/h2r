@@ -399,6 +399,37 @@ pub struct Report {
     /// The model's sections as `region/permutation/lod`
     /// ([`BodyRig::sections`]).
     pub sections: Vec<String>,
+    /// The first-person loader's state for the row's model; `None` before
+    /// the first draw that asked.
+    pub load: Option<ModelLoad>,
+}
+
+/// The first-person loader's state for one model (`vr.body`'s `load`):
+/// whether the draw asked for it, whether it went to the load worker and
+/// how often, whether it is loaded or waiting to be swapped in, and why it
+/// failed.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ModelLoad {
+    /// In the loader's `requested` set: the draw asked for it this map.
+    pub asked: bool,
+    /// Sent to the load worker (`tried`).
+    pub tried: bool,
+    /// Times it was sent, the first included.
+    pub sends: u32,
+    /// In the live set's definitions.
+    pub loaded: bool,
+    /// In a built set waiting to be swapped in.
+    pub pending: bool,
+    /// Why the worker could not build it.
+    pub failed: Option<String>,
+    /// The load worker is running.
+    pub worker: bool,
+    /// What the worker is doing: empty while it sleeps, else `lane`,
+    /// `opening`, `loading 0x...` or `stopped: ...`.
+    pub phase: String,
+    /// The tag the loader resolved the datum to (`native_map::tag_of`),
+    /// with its group, or `None` when the map has none.
+    pub tag: Option<String>,
 }
 
 /// One node of [`Report`].
@@ -420,8 +451,26 @@ fn report_lock() -> std::sync::MutexGuard<'static, Option<Report>> {
 }
 
 /// Publishes an extract's report, replacing the one before.
-pub fn publish(report: Report) {
-    *report_lock() = Some(report);
+pub fn publish(mut report: Report) {
+    let mut lock = report_lock();
+    if let Some(old) = lock.as_ref() {
+        if old.model == report.model {
+            report.load = report.load.take().or_else(|| old.load.clone());
+        }
+    }
+    *lock = Some(report);
+}
+
+/// The model of the newest report, for the loader's state.
+pub fn report_model() -> Option<u32> {
+    report_lock().as_ref().and_then(|r| r.model)
+}
+
+/// Adds the loader's state for the report's model to the newest report.
+pub fn publish_load(load: Option<ModelLoad>) {
+    if let Some(r) = report_lock().as_mut() {
+        r.load = load;
+    }
 }
 
 /// Adds what the walk drew of the body to the newest report.

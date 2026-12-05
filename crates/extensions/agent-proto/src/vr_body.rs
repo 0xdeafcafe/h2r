@@ -22,6 +22,27 @@ pub struct VrBodyNode {
     pub drawn: [f32; 3],
 }
 
+/// The first-person loader's state for the body's model.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct VrBodyLoad {
+    /// The draw asked the loader for it this map.
+    pub asked: bool,
+    /// It went to the load worker, and how many times.
+    pub tried: bool,
+    pub sends: u32,
+    /// In the live set, or built and waiting to be swapped in.
+    pub loaded: bool,
+    pub pending: bool,
+    /// Why the worker could not build it.
+    pub failed: Option<String>,
+    /// The worker is running, and what it is doing: empty while it
+    /// sleeps, else `lane`, `opening`, `loading 0x...` or `stopped: ...`.
+    pub worker: bool,
+    pub phase: String,
+    /// The tag the datum resolved to (`group datum name`), or why none.
+    pub tag: Option<String>,
+}
+
 /// `vr.body`'s reply; world units.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct VrBodyReply {
@@ -67,6 +88,8 @@ pub struct VrBodyReply {
     /// The model's sections by index, each `region/permutation/lod` (`;`
     /// between several uses).
     pub sections: Vec<String>,
+    /// The loader's state for `model`; null before the draw asked.
+    pub load: Option<VrBodyLoad>,
 }
 
 #[cfg(test)]
@@ -76,6 +99,6 @@ mod tests {
     #[test]
     fn an_unseen_body_reads_as_not_seen_with_no_nodes() {
         let r: VrBodyReply = serde_json::from_value(serde_json::to_value(VrBodyReply::default()).unwrap()).unwrap();
-        assert!(!r.seen && r.nodes.is_empty() && r.row.is_none());
+        assert!(!r.seen && r.nodes.is_empty() && r.row.is_none() && r.load.is_none());
     }
 }

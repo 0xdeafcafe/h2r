@@ -18,6 +18,10 @@ use crate::native_first_person_load::{self, MapState, Models};
 use crate::native_objects_glue::device_state;
 use crate::native_world_glue::{palettes_hold, stage_palettes};
 
+/// Frames before a model asked for, sent and never loaded is sent again
+/// (`Host::want`).
+const RESEND_FRAMES: u64 = 60;
+
 /// Hook memory as the stream-format reader expects it.
 struct Ro<'a>(&'a dyn GuestMemory);
 
@@ -179,6 +183,7 @@ impl Host for Glue {
                     next: None,
                     tried: Default::default(),
                     requested: Default::default(),
+                    sent: Default::default(),
                     worker,
                 });
                 drop(state);
@@ -266,11 +271,48 @@ impl Host for Glue {
             panic!("one_frame: first-person model {model:#x} loader stopped");
         }
         state.requested.insert(model as u16, model);
-        if state.tried.insert(model as u16)
+        let now = timeline::frames();
+        let first = state.tried.insert(model as u16);
+        // Sent before, yet not loaded, not waiting to swap in and not
+        // failed while the worker sleeps: the ask was lost, so it goes
+        // again, at most once a second.
+        let lost = !first
+            && !state.set.definitions.contains_key(&(model as u16))
+            && !state.next.as_ref().is_some_and(|(_, next)| next.definitions.contains_key(&(model as u16)))
+            && state.models.phase.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
+            && state.sent.get(&(model as u16)).is_none_or(|&(_, at)| now.saturating_sub(at) >= RESEND_FRAMES);
+        if (first || lost)
             && let Some(worker) = &state.worker
         {
+            if lost {
+                logging::warn_once!(
+                    target: "native_first_person",
+                    key: u64::from(model),
+                    "{}: first-person model {model:#010x} was asked for and never loaded; asked again",
+                    state.name
+                );
+            }
+            let sent = state.sent.entry(model as u16).or_default();
+            *sent = (sent.0 + 1, now);
             let _ = worker.send(model);
         }
+    }
+
+    fn model_load(&self, model: u32) -> Option<native_render::hand_pose::body::ModelLoad> {
+        let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let state = state.as_ref()?;
+        let index = model as u16;
+        Some(native_render::hand_pose::body::ModelLoad {
+            asked: state.requested.contains_key(&index),
+            tried: state.tried.contains(&index),
+            sends: state.sent.get(&index).map_or(0, |&(n, _)| n),
+            loaded: state.set.definitions.contains_key(&index),
+            pending: state.next.as_ref().is_some_and(|(_, next)| next.definitions.contains_key(&index)),
+            failed: state.models.failed.lock().unwrap_or_else(|e| e.into_inner()).get(&model).cloned(),
+            worker: state.worker.as_ref().is_some_and(|w| w.running()),
+            phase: state.models.phase.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+            tag: state.models.resolved.lock().unwrap_or_else(|e| e.into_inner()).get(&model).cloned(),
+        })
     }
 
     /// The first person's parts from the scene, drawn in slot 10
