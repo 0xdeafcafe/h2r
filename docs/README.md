@@ -260,6 +260,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [pathfinding.md](formats/tags/pathfinding.md): AI pathfinding data in structure BSPs, and generating it from collision (`crates/formats/pathfind`)
 - [shader-instances.md](formats/tags/shader-instances.md): shader instance, template and pass tags (`shad`, `stem`, `spas`)
 - [sound.md](formats/tags/sound.md): sound tags (`snd!`, `ugh!`) and `h2 sound`
+- [xma.md](formats/xma/xma.md): the pure-Rust XMA2 decoder (`crates/formats/xma`) and where Halo 3 keeps its sounds
 - [structure-bsp.md](formats/tags/structure-bsp.md): render model and structure BSP geometry, lightmaps, and the viewer
 - [ui.md](formats/tags/ui.md): user-interface tags (`wgit`, `wgtz`, `wigl`, `skin`) Also [ui-validation.md](formats/tags/ui-validation.md), [ui-classes.md](formats/tags/ui-classes.md).
 - Notes: [2026-11-24-facial-sequences.md](formats/tags/notes/2026-11-24-facial-sequences.md) (the engine read of a sound's facial sequence), [asset-variants.md](formats/tags/notes/asset-variants.md) (a store's variants by group as files and as assets), [2026-11-29-mcc-tag-names.md](formats/tags/notes/2026-11-29-mcc-tag-names.md) (MCC tag names adopted into the definitions)
