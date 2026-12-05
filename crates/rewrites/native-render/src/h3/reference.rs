@@ -30,6 +30,8 @@ pub struct PixelLayer {
     /// The bump map's texel (`x`, `y` as stored, 0..1), when drawn.
     pub bump: Option<[f32; 2]>,
     pub diffuse_coefficient: f32,
+    /// The layer draws (a terrain's `off` material does not).
+    pub drawn: bool,
 }
 
 /// The inputs of one pixel.
@@ -61,39 +63,53 @@ pub fn tangent_normal(bump: Option<[f32; 2]>) -> [f32; 3] {
 }
 
 /// The layers' weights: the standard family's one layer whole; the
-/// terrain's blend texel's red, green and blue over their sum (layers with
-/// no diffuse coefficient weigh nothing), the first layer whole where they
-/// sum to 0. **S** until the terrain's disassembly is read.
+/// terrain's blend texel's red, green and blue (layer 0, 1, 2) over their
+/// sum across the drawn layers (`rmtr` albedo: `dp3` of the blend with 1
+/// for three layers, `adds` of red and green for two, then `rcp`). Where
+/// they sum to 0 retail's `rcp` is infinite and every layer is skipped
+/// (`cndgt` on a NaN weight): all 0.
 pub fn weights(layers: &[PixelLayer], blend: Option<[f32; 3]>) -> [f32; 3] {
     let Some(b) = blend else { return [1.0, 0.0, 0.0] };
-    let w: [f32; 3] = std::array::from_fn(|l| if layers.get(l).is_some_and(|x| x.diffuse_coefficient != 0.0) { b[l] } else { 0.0 });
+    let w: [f32; 3] = std::array::from_fn(|l| if layers.get(l).is_some_and(|x| x.drawn) { b[l] } else { 0.0 });
     let sum = w[0] + w[1] + w[2];
-    if sum > 1e-6 { w.map(|x| x / sum) } else { [1.0, 0.0, 0.0] }
+    if sum > 0.0 { w.map(|x| x / sum) } else { [0.0; 3] }
 }
 
-/// The pixel's colour in Halo 2's LDR frame: each layer's albedo (base
-/// times detail times the detail multiplier times its diffuse coefficient,
-/// linear) mixed by [`weights`], times `albedo_color`, times the SH's
-/// diffuse light at the mixed normal over pi, times the exposure, then the
-/// gamma-2 encode (`ldr_gamma2`).
+/// The pixel's colour in Halo 2's LDR frame. The albedo entry point mixes
+/// each drawn layer's base times detail (linear) by [`weights`] (a layer
+/// of weight 0 is skipped), times the detail multiplier and
+/// `albedo_color`; its normal is the weighted sum of the layers' tangent
+/// normals, normalized. static_per_pixel lights it with the SH's diffuse
+/// light at that normal over pi, times the layers' diffuse coefficients
+/// mixed by the same weights (`mad r2.w, w1, diffuse_coefficient_m_1,
+/// w0`), times the exposure, then the gamma-2 encode (`ldr_gamma2`).
 pub fn shade(p: &Pixel) -> [f32; 3] {
     let w = weights(&p.layers, p.blend);
     let mut albedo = [0.0f32; 3];
     let mut t = [0.0f32; 3];
+    let mut coefficient = 0.0;
     for (l, layer) in p.layers.iter().enumerate().take(3) {
+        if w[l] <= 0.0 {
+            continue;
+        }
         let (base, detail) = (degamma(layer.base, layer.curves[0]), degamma(layer.detail, layer.curves[1]));
         let tn = tangent_normal(layer.bump);
         for c in 0..3 {
-            albedo[c] += w[l] * base[c] * detail[c] * DETAIL_MULTIPLIER * layer.diffuse_coefficient;
+            albedo[c] += w[l] * base[c] * detail[c];
             t[c] += w[l] * tn[c];
         }
+        coefficient += w[l] * layer.diffuse_coefficient;
+    }
+    if t == [0.0; 3] {
+        t = [0.0, 0.0, 1.0];
     }
     let [n, b, tg] = p.frame;
     let n = normalize(n);
     let normal = normalize(std::array::from_fn(|k| t[0] * tg[k] + t[1] * b[k] + t[2] * n[k]));
     let e = p.light.irradiance(normal, &[]);
     std::array::from_fn(|c| {
-        let diffuse = albedo[c] * p.albedo_color[c] * e[c] / std::f32::consts::PI;
+        let albedo = albedo[c] * DETAIL_MULTIPLIER * p.albedo_color[c];
+        let diffuse = albedo * e[c] / std::f32::consts::PI * coefficient;
         (diffuse * p.exposure).max(0.0).sqrt()
     })
 }

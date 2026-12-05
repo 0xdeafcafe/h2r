@@ -18,9 +18,9 @@
 //! | Offset | Field |
 //! |---|---|
 //! | `0x00` | `u16` family ([`Family`]) |
-//! | `0x02` | `u16` flags: bit `i` layer `i` draws its bump map, bit `4 + i` layer `i` is present |
+//! | `0x02` | `u16` flags: bit `i` layer `i` draws its bump map, bit `4 + i` layer `i` is drawn (its `material_<i>` is not `off`); the layers run to the last drawn one |
 //! | `0x04` | `i32` lightmap page of the bundle, -1 for none (lit per vertex or unlit) |
-//! | `0x08` | `albedo_color` (`rmtr`: `global_albedo_tint`), four `f32` |
+//! | `0x08` | `albedo_color` (`rmtr`: `global_albedo_tint.x` in red, green and blue, 1 in alpha), four `f32` |
 //! | `0x18` | the blend map's transform: scale x, y, offset x, y |
 //! | `0x28` | `u64` key of the blend map, 0 for none |
 //! | `0x30 + 0x50 i` | layer `i`: the base, detail and bump transforms (3 x 16 bytes), the base, detail and bump keys (3 x `u64`, [`map_key`], 0 for none), `diffuse_coefficient` (`f32`), 4 zero bytes |
@@ -90,6 +90,9 @@ pub enum Map {
 /// One layer: a base, detail and bump map with their transforms.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layer {
+    /// The layer draws: false for a terrain's `off` material, which keeps
+    /// its place (its blend channel) and weighs nothing.
+    pub drawn: bool,
     /// The bump map is drawn.
     pub bump: bool,
     /// Per [`Map`]: the map's key in the texture pack ([`map_key`]).
@@ -101,7 +104,7 @@ pub struct Layer {
 
 impl Default for Layer {
     fn default() -> Self {
-        Self { bump: false, maps: [None; 3], transforms: [[1.0, 1.0, 0.0, 0.0]; 3], diffuse_coefficient: 1.0 }
+        Self { drawn: true, bump: false, maps: [None; 3], transforms: [[1.0, 1.0, 0.0, 0.0]; 3], diffuse_coefficient: 1.0 }
     }
 }
 
@@ -149,7 +152,7 @@ fn key_at(b: &[u8], at: usize) -> Option<u64> {
 
 impl Halo3Shader {
     /// Reads a root of [`ROOT`] bytes; `None` for a short root, an unknown
-    /// family or no layer.
+    /// family or no drawn layer.
     pub fn parse(b: &[u8]) -> Option<Self> {
         if b.len() < ROOT {
             return None;
@@ -157,11 +160,12 @@ impl Halo3Shader {
         let family = Family::from_raw(u16::from_le_bytes([b[0], b[1]]))?;
         let flags = u16::from_le_bytes([b[2], b[3]]);
         let page = i32::from_le_bytes(b[4..8].try_into().ok()?);
-        let layers: Vec<Layer> = (0..LAYERS)
-            .filter(|i| flags & (1 << (4 + i)) != 0)
+        let count = (0..LAYERS).rev().find(|i| flags & (1 << (4 + i)) != 0).map_or(0, |i| i + 1);
+        let layers: Vec<Layer> = (0..count)
             .map(|i| {
                 let at = LAYER + LAYER_SIZE * i;
                 Layer {
+                    drawn: flags & (1 << (4 + i)) != 0,
                     bump: flags & (1 << i) != 0,
                     transforms: std::array::from_fn(|k| vec4_at(b, at + 16 * k)),
                     maps: std::array::from_fn(|k| key_at(b, at + 0x30 + 8 * k)),
@@ -188,7 +192,9 @@ impl Halo3Shader {
         b[0..2].copy_from_slice(&(self.family as u16).to_le_bytes());
         let mut flags = 0u16;
         for (i, l) in self.layers.iter().take(LAYERS).enumerate() {
-            flags |= 1 << (4 + i);
+            if l.drawn {
+                flags |= 1 << (4 + i);
+            }
             if l.bump {
                 flags |= 1 << i;
             }
@@ -233,6 +239,7 @@ mod tests {
             page: Some(0),
             albedo_color: [0.5, 0.25, 1.0, 1.0],
             layers: vec![Layer {
+                drawn: true,
                 bump: true,
                 maps: [Some(map_key("levels\\a\\base")), None, Some(7)],
                 transforms: [[2.0, 3.0, 0.5, 0.25], [8.0, 8.0, 0.0, 0.0], [1.0, 1.0, 0.0, 0.0]],
@@ -256,7 +263,7 @@ mod tests {
 
     #[test]
     fn a_terrain_keeps_its_layers_and_blend_map() {
-        let layer = |k: u64, bump| Layer { bump, maps: [Some(k), Some(k + 1), bump.then_some(k + 2)], transforms: [[k as f32, 1.0, 0.0, 0.0]; 3], diffuse_coefficient: 1.0 };
+        let layer = |k: u64, bump| Layer { drawn: true, bump, maps: [Some(k), Some(k + 1), bump.then_some(k + 2)], transforms: [[k as f32, 1.0, 0.0, 0.0]; 3], diffuse_coefficient: 1.0 };
         let t = Halo3Shader {
             family: Family::Terrain,
             page: Some(0),
@@ -268,6 +275,14 @@ mod tests {
         let back = Halo3Shader::parse(&t.to_bytes()).unwrap();
         assert_eq!(back, t);
         assert_eq!(back.map_keys().collect::<Vec<_>>(), [5, 10, 11, 12, 20, 21, 30, 31, 32]);
+        // An off layer between drawn ones keeps its place.
+        let mut gap = t.clone();
+        gap.layers[1] = Layer { drawn: false, ..Default::default() };
+        assert_eq!(Halo3Shader::parse(&gap.to_bytes()), Some(gap.clone()));
+        // Off layers at the end are not kept.
+        let mut tail = t;
+        tail.layers[2] = Layer { drawn: false, ..Default::default() };
+        assert_eq!(Halo3Shader::parse(&tail.to_bytes()).unwrap().layers.len(), 2);
     }
 
     #[test]

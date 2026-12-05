@@ -116,6 +116,7 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, exposure: f32, curves: [[C
     u[4] = exposure;
     u[5] = f32::from(u8::from(lit));
     u[6] = f32::from(u8::from(shader.family == Family::Terrain));
+    u[7] = shader.layers.iter().take(LAYERS).enumerate().filter(|(_, l)| l.drawn).map(|(l, _)| (1u8 << l) as f32).sum();
     u[8..12].copy_from_slice(&shader.blend_transform);
     for l in 0..LAYERS {
         let Some(layer) = shader.layers.get(l) else { continue };

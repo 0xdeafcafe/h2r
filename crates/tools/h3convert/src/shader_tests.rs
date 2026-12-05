@@ -132,7 +132,7 @@ fn the_terrain_family_takes_three_layers_and_refuses_a_fourth() {
 #[test]
 fn a_stored_terrain_names_its_blend_map_and_each_layer() {
     let mut params = Params {
-        floats: vec![("global_albedo_tint".into(), [0.9, 0.8, 0.7, 1.0]), ("blend_xform".into(), [1.0, 1.0, 0.0, 0.0])],
+        floats: vec![("global_albedo_tint".into(), [0.9, 0.8, 0.7, 0.5]), ("blend_xform".into(), [1.0, 1.0, 0.0, 0.0])],
         textures: vec![("blend_map".into(), Some("t\\blend".into()), Some(1))],
     };
     for i in 0..3 {
@@ -141,23 +141,26 @@ fn a_stored_terrain_names_its_blend_map_and_each_layer() {
             params.textures.push((format!("{map}_m_{i}"), Some(format!("t\\{map}{i}")), None));
         }
     }
+    params.floats.push(("diffuse_coefficient_m_0".into(), [0.25, 0.0, 0.0, 0.0]));
     params.floats.push(("diffuse_coefficient_m_1".into(), [0.5, 0.0, 0.0, 0.0]));
     let s = stored(Family::Terrain, &terrain_picks(["diffuse_only", "diffuse_plus_specular", "off", "off"]), &params, Chart::Page(0));
     let t = &s.shader;
-    assert_eq!((t.family, t.albedo_color), (Family::Terrain, [0.9, 0.8, 0.7, 1.0]));
+    // The tint's red alone, as the albedo entry point reads it.
+    assert_eq!((t.family, t.albedo_color), (Family::Terrain, [0.9, 0.9, 0.9, 1.0]));
     assert_eq!(t.blend, Some(tags::h3_shader::map_key("t\\blend")));
     // The off third layer is dropped from the end; layers keep their
     // blend channel by place.
     assert_eq!(t.layers.len(), 2);
+    // Only a diffuse_plus_specular layer reads its coefficient.
     assert_eq!(t.layers[1].diffuse_coefficient, 0.5);
     assert_eq!(t.layers[0].diffuse_coefficient, 1.0);
     assert!(t.layers.iter().all(|l| l.bump));
     assert_eq!(t.layers[1].transforms[0], [5.0, 1.0, 0.0, 0.0]);
     assert_eq!(s.bitmaps[0], "t\\blend");
     assert_eq!(s.bitmaps.len(), 7);
-    // A middle layer off keeps its place, with no weight.
+    // A middle layer off keeps its place, undrawn.
     let gap = stored(Family::Terrain, &terrain_picks(["diffuse_only", "off", "diffuse_only", "off"]), &params, Chart::None);
     assert_eq!(gap.shader.layers.len(), 3);
-    assert_eq!((gap.shader.layers[1].diffuse_coefficient, gap.shader.layers[1].maps), (0.0, [None; 3]));
+    assert_eq!((gap.shader.layers[1].drawn, gap.shader.layers[1].maps), (false, [None; 3]));
     assert_eq!(tags::h3_shader::Halo3Shader::parse(&gap.shader.to_bytes()), Some(gap.shader.clone()));
 }
