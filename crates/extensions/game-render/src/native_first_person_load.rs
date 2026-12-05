@@ -50,9 +50,12 @@ pub struct Models {
     /// it sleeps, else `lane` (waiting for the models' load lane),
     /// `opening`, `loading 0x...`, or `stopped: ...`.
     pub phase: Mutex<String>,
-    /// The tag each asked datum resolved to (`native_map::tag_of`), as
-    /// `group name`, or why none did.
+    /// The tag each datum the worker left out resolved to
+    /// (`native_map::tag_of`), as `group datum name`, or why none did.
     pub resolved: Mutex<HashMap<u32, String>>,
+    /// How many asks for each datum the worker has answered (loaded or
+    /// left out): [`send_again`] sends nothing while an ask is unanswered.
+    pub answered: Mutex<HashMap<u32, u32>>,
 }
 
 impl Models {
@@ -81,12 +84,23 @@ pub struct MapState {
     /// live edit of its `mode` asks the worker for it again under the
     /// same key.
     pub requested: HashMap<u16, u32>,
-    /// How often each model was sent to the worker, by index, and the
-    /// frame of the last send: a model sent, not loaded, not failed and
-    /// not pending while the worker sleeps is sent again
-    /// (`Host::want`).
-    pub sent: HashMap<u16, (u32, u64)>,
+    /// How often each model was sent to the worker, by index
+    /// ([`send_again`]).
+    pub sent: HashMap<u16, u32>,
     pub worker: Option<ModelWorker>,
+}
+
+/// The most times one model is sent to the worker in a load.
+pub const MOST_SENDS: u32 = 2;
+
+/// Whether `Host::want` sends a model it has sent `sends` times again: only
+/// once the worker has answered every send (`answered`), the model is
+/// neither in the live set (`loaded`) nor built and waiting (`pending`),
+/// the map load is over (`map_loaded`), and it has gone fewer than
+/// [`MOST_SENDS`] times. A model asked every frame while the worker is
+/// busy, or during a map load, is sent once, never again and again.
+pub fn send_again(sends: u32, answered: u32, loaded: bool, pending: bool, map_loaded: bool) -> bool {
+    sends > 0 && answered >= sends && !loaded && !pending && map_loaded && sends < MOST_SENDS
 }
 
 pub struct ModelWorker {
@@ -226,17 +240,6 @@ pub fn spawn_worker(
                     return background::Flow::Stop;
                 }
                 models.set_phase(format!("loading {definition:#010x}"));
-                let resolved = match native_map::tag_of(&opened.map, definition).map(|id| opened.map.tag(id)) {
-                    Some(Ok(tag)) => format!(
-                        "{} {:#010x} {}",
-                        String::from_utf8_lossy(&tag.group.0),
-                        tag.id.0,
-                        tag.name.as_deref().unwrap_or("?")
-                    ),
-                    Some(Err(e)) => format!("unreadable ({e})"),
-                    None => "no tag with its index".into(),
-                };
-                models.resolved.lock().unwrap_or_else(|e| e.into_inner()).insert(definition, resolved);
                 // A model asked for again is a live edit's reload
                 // (docs/apps/studio/realtime-edits.md, "The native refresh"): the
                 // map is opened again, so the geometry is read as the raw
@@ -310,6 +313,7 @@ pub fn spawn_worker(
                             models.failed.lock().unwrap_or_else(|e| e.into_inner()).remove(&definition);
                             current.next = Some((timeline::frames(), Arc::clone(&set)));
                         }
+                        *models.answered.lock().unwrap_or_else(|e| e.into_inner()).entry(definition).or_default() += 1;
                         *loaded += 1;
                         if hooks::native_verbose() {
                             logging::warn!(
@@ -318,7 +322,19 @@ pub fn spawn_worker(
                         }
                     }
                     Err(why) => {
+                        let resolved = match native_map::tag_of(&opened.map, definition).map(|id| opened.map.tag(id)) {
+                            Some(Ok(tag)) => format!(
+                                "{} {:#010x} {}",
+                                String::from_utf8_lossy(&tag.group.0),
+                                tag.id.0,
+                                tag.name.as_deref().unwrap_or("?")
+                            ),
+                            Some(Err(e)) => format!("unreadable ({e})"),
+                            None => "no tag with its index".into(),
+                        };
+                        models.resolved.lock().unwrap_or_else(|e| e.into_inner()).insert(definition, resolved);
                         models.failed.lock().unwrap_or_else(|e| e.into_inner()).insert(definition, why.to_string());
+                        *models.answered.lock().unwrap_or_else(|e| e.into_inner()).entry(definition).or_default() += 1;
                         *refused += 1;
                         // Always said: a model left out is never drawn,
                         // and `Host::want` faults on it.
@@ -868,6 +884,27 @@ mod publication_tests {
         assert!(!first.view && !first.scene_copy);
         assert!(world.view && world.scene_copy);
         assert!(first.normalization && first.lightmap.is_none());
+    }
+
+    /// A model asked every frame is sent once while the worker has not
+    /// answered, and never during a map load; once answered and still not
+    /// in the set it goes once more, and no more after that.
+    #[test]
+    fn a_model_asked_again_is_sent_at_most_once_until_the_worker_answers() {
+        // Unanswered: never again, map loaded or not.
+        assert!(!send_again(1, 0, false, false, true));
+        assert!(!send_again(1, 0, false, false, false));
+        // Answered but the map is still loading: not now.
+        assert!(!send_again(1, 1, false, false, false));
+        // Answered, loaded or waiting to swap in: nothing to send.
+        assert!(!send_again(1, 1, true, false, true));
+        assert!(!send_again(1, 1, false, true, true));
+        // Answered, after the load, and missing: once more.
+        assert!(send_again(1, 1, false, false, true));
+        // The second send is the last.
+        assert!(!send_again(MOST_SENDS, MOST_SENDS, false, false, true));
+        // Never sent: `want`'s first send, not this.
+        assert!(!send_again(0, 0, false, false, true));
     }
 
     #[test]

@@ -18,10 +18,6 @@ use crate::native_first_person_load::{self, MapState, Models};
 use crate::native_objects_glue::device_state;
 use crate::native_world_glue::{palettes_hold, stage_palettes};
 
-/// Frames before a model asked for, sent and never loaded is sent again
-/// (`Host::want`).
-const RESEND_FRAMES: u64 = 60;
-
 /// Hook memory as the stream-format reader expects it.
 struct Ro<'a>(&'a dyn GuestMemory);
 
@@ -271,16 +267,19 @@ impl Host for Glue {
             panic!("one_frame: first-person model {model:#x} loader stopped");
         }
         state.requested.insert(model as u16, model);
-        let now = timeline::frames();
-        let first = state.tried.insert(model as u16);
-        // Sent before, yet not loaded, not waiting to swap in and not
-        // failed while the worker sleeps: the ask was lost, so it goes
-        // again, at most once a second.
-        let lost = !first
-            && !state.set.definitions.contains_key(&(model as u16))
-            && !state.next.as_ref().is_some_and(|(_, next)| next.definitions.contains_key(&(model as u16)))
-            && state.models.phase.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
-            && state.sent.get(&(model as u16)).is_none_or(|&(_, at)| now.saturating_sub(at) >= RESEND_FRAMES);
+        let index = model as u16;
+        let first = state.tried.insert(index);
+        // Answered by the worker, yet not in the set: sent once more
+        // (`native_first_person_load::send_again`). An unanswered ask is
+        // never repeated, so a model asked every frame while the worker
+        // is busy costs one load, not one per frame.
+        let lost = !first && native_first_person_load::send_again(
+            state.sent.get(&index).copied().unwrap_or(0),
+            state.models.answered.lock().unwrap_or_else(|e| e.into_inner()).get(&model).copied().unwrap_or(0),
+            state.set.definitions.contains_key(&index),
+            state.next.as_ref().is_some_and(|(_, next)| next.definitions.contains_key(&index)),
+            render_bridge::map_load::loaded(),
+        );
         if (first || lost)
             && let Some(worker) = &state.worker
         {
@@ -292,8 +291,7 @@ impl Host for Glue {
                     state.name
                 );
             }
-            let sent = state.sent.entry(model as u16).or_default();
-            *sent = (sent.0 + 1, now);
+            *state.sent.entry(index).or_default() += 1;
             let _ = worker.send(model);
         }
     }
@@ -305,7 +303,7 @@ impl Host for Glue {
         Some(native_render::hand_pose::body::ModelLoad {
             asked: state.requested.contains_key(&index),
             tried: state.tried.contains(&index),
-            sends: state.sent.get(&index).map_or(0, |&(n, _)| n),
+            sends: state.sent.get(&index).copied().unwrap_or(0),
             loaded: state.set.definitions.contains_key(&index),
             pending: state.next.as_ref().is_some_and(|(_, next)| next.definitions.contains_key(&index)),
             failed: state.models.failed.lock().unwrap_or_else(|e| e.into_inner()).get(&model).cloned(),

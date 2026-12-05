@@ -39,7 +39,8 @@ pub struct VrBodyLoad {
     /// sleeps, else `lane`, `opening`, `loading 0x...` or `stopped: ...`.
     pub worker: bool,
     pub phase: String,
-    /// The tag the datum resolved to (`group datum name`), or why none.
+    /// For a model left out: the tag the datum resolved to (`group datum
+    /// name`), or why none did.
     pub tag: Option<String>,
 }
 

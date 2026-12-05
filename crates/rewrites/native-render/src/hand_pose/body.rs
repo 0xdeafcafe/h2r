@@ -427,8 +427,8 @@ pub struct ModelLoad {
     /// What the worker is doing: empty while it sleeps, else `lane`,
     /// `opening`, `loading 0x...` or `stopped: ...`.
     pub phase: String,
-    /// The tag the loader resolved the datum to (`native_map::tag_of`),
-    /// with its group, or `None` when the map has none.
+    /// For a model the worker left out: the tag the datum resolved to
+    /// (`native_map::tag_of`), as `group datum name`, or why none did.
     pub tag: Option<String>,
 }
 

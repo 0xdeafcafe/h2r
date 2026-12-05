@@ -761,7 +761,7 @@ units.
 | `skin_min`, `skin_max`, `skin_count` | the skinned vertices as drawn, relative to the eye: least and greatest on each axis, and how many |
 | `drawn_parts [[section, part]]`, `instance_posed` | what the first-person walk drew of the body's row, and whether its instance took the posed nodes (null with none drawn) |
 | `sections` | the model's sections by index, each `region/permutation/lod` (`;` between several uses): which regions `drawn_parts` drew |
-| `load {asked, tried, sends, loaded, pending, failed, worker, phase, tag}` | the first-person loader's state for `model` (`native_first_person_glue` `Host::model_load`): asked this map, sent to the load worker and how often, in the live set or built and waiting to swap in, why the worker left it out, whether the worker runs and what it is doing (empty while it sleeps, `lane` while it waits for the models' load lane, `opening`, `loading 0x...`, `stopped: ...`), and the tag the datum resolved to (`group datum name`); null before the draw asked |
+| `load {asked, tried, sends, loaded, pending, failed, worker, phase, tag}` | the first-person loader's state for `model` (`native_first_person_glue` `Host::model_load`): asked this map, sent to the load worker and how often, in the live set or built and waiting to swap in, why the worker left it out, whether the worker runs and what it is doing (empty while it sleeps, `lane` while it waits for the models' load lane, `opening`, `loading 0x...`, `stopped: ...`), and, for a model left out, the tag the datum resolved to (`group datum name`); null before the draw asked |
 
 The two eyes each run an extract; the record is the later one's. Types
 `VrBodyReply`, `VrBodyNode`, `VrBodyLoad` in `crates/extensions/agent-proto/src/vr_body.rs`;
