@@ -9,6 +9,7 @@
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use agent_proto::VrCaptureReply;
 
@@ -25,6 +26,9 @@ pub struct Ask {
     slot: Slot,
     /// Frames already tried whose read a newer one overtook.
     tries: u32,
+    /// Past this the ask is answered with a timeout wherever it is: armed,
+    /// put back, or read back ([`WAIT`] after [`arm`]).
+    deadline: Instant,
     /// The slot is filled ([`Ask::answer`]); a drop before that fills it.
     answered: bool,
 }
@@ -34,6 +38,20 @@ impl Ask {
     /// deferred reply holds clones). A method that timed out has let go.
     fn awaited(&self) -> bool {
         Arc::strong_count(&self.slot) > 1
+    }
+
+    fn expired(&self, now: Instant) -> bool {
+        now >= self.deadline
+    }
+
+    /// Answers the ask that outlived its [`WAIT`], with the last thing
+    /// that held it back.
+    fn time_out(mut self, last: Option<&str>) {
+        let why = match last {
+            Some(last) => format!("no eye frame was read in {} s (last: {last})", WAIT.as_secs()),
+            None => format!("no eye frame was read in {} s", WAIT.as_secs()),
+        };
+        self.fill(Err(why));
     }
 
     fn fill(&mut self, done: Result<VrCaptureReply, String>) {
@@ -56,6 +74,20 @@ impl Drop for Ask {
 /// answers the error. The eye stream reads every frame through the same
 /// three-deep ring, so a capture's read is often overtaken.
 pub const MAX_TRIES: u32 = 8;
+
+/// How long a capture waits for its frame, from [`arm`]: the method's
+/// deferred reply answers by then, and an ask still held anywhere after
+/// it is answered with a timeout the next time a frame meets it.
+pub const WAIT: Duration = Duration::from_secs(15);
+
+/// What a read answers with that the next frame may not: the ring of
+/// reads in flight is momentarily full (the eye stream's reads hold it),
+/// or the draw read was not the immersive one (a frame drawn between
+/// poses, a stream reconnecting). The ask waits for a later frame until
+/// its [`WAIT`] is up, with no count.
+fn passing(why: &str) -> bool {
+    why.contains("ring is full") || why.contains("not the immersive one")
+}
 
 /// Which part of the side-by-side eye targets is kept.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,18 +122,28 @@ fn held() -> std::sync::MutexGuard<'static, Option<Ask>> {
     ASK.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Arms a capture of `view` to `path`; the slot fills when a frame answers.
-/// Refused while another is armed and not yet taken.
+/// Arms a capture of `view` to `path`; the slot fills when a frame answers,
+/// or with a timeout once [`WAIT`] is up. Refused while another is armed,
+/// not yet taken and still in its wait.
 pub fn arm(view: View, path: PathBuf) -> Result<Slot, String> {
+    arm_for(view, path, WAIT)
+}
+
+fn arm_for(view: View, path: PathBuf, wait: Duration) -> Result<Slot, String> {
+    let now = Instant::now();
     let mut ask = held();
     // An ask whose method gave up (it timed out while the ask's read was in
-    // flight and the overtaken read put it back) is no one's: it must not
-    // keep a new capture out.
-    if ask.as_ref().is_some_and(Ask::awaited) {
+    // flight and the overtaken read put it back), or whose wait is over, is
+    // no one's: it must not keep a new capture out.
+    if ask.as_ref().is_some_and(|a| a.awaited() && !a.expired(now)) {
         return Err("a vr.capture is already waiting for its frame".into());
     }
     let slot = Slot::default();
-    *ask = Some(Ask { view, path, slot: Arc::clone(&slot), tries: 0, answered: false });
+    let old = ask.replace(Ask { view, path, slot: Arc::clone(&slot), tries: 0, deadline: now + wait, answered: false });
+    drop(ask);
+    if let Some(old) = old {
+        old.time_out(None);
+    }
     Ok(slot)
 }
 
@@ -110,9 +152,15 @@ pub fn pending() -> bool {
     held().is_some()
 }
 
-/// Takes the armed capture for the frame being read back.
+/// Takes the armed capture for the frame being read back. One whose
+/// [`WAIT`] is up is answered with the timeout instead and not taken.
 pub fn take() -> Option<Ask> {
-    held().take()
+    let ask = held().take()?;
+    if ask.expired(Instant::now()) {
+        ask.time_out(None);
+        return None;
+    }
+    Some(ask)
 }
 
 /// Forgets an armed capture no frame has taken (its method gave up).
@@ -121,6 +169,25 @@ pub fn cancel(slot: &Slot) {
     if ask.as_ref().is_some_and(|a| Arc::ptr_eq(&a.slot, slot)) {
         *ask = None;
     }
+}
+
+/// The method's deferred reply, `waited` after it armed `slot`: the slot's
+/// answer, or at [`WAIT`] the timeout (the armed ask is forgotten, so it
+/// keeps no later capture out); `None` while it still waits. It answers by
+/// `WAIT` whether or not a frame, a read or the eye stream ever meets the
+/// ask again.
+pub fn poll(slot: &Slot, waited: Duration) -> Option<Result<VrCaptureReply, String>> {
+    if let Some(done) = slot.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        return Some(done);
+    }
+    if waited < WAIT {
+        return None;
+    }
+    cancel(slot);
+    Some(Err(format!(
+        "no frame was drawn with the eyes in {} s (is the game drawing, with a pose held?)",
+        WAIT.as_secs()
+    )))
 }
 
 /// The columns of `view` out of `rgba` (`w` by `h`, side-by-side eyes).
@@ -147,18 +214,24 @@ pub fn crop(view: View, (w, h): (u32, u32), rgba: &[u8]) -> Option<((u32, u32), 
 impl Ask {
     /// The frame read back for present `present`: crops, encodes, writes
     /// the PNG and fills the slot. A read a newer one overtook puts the ask
-    /// back for the next frame, up to [`MAX_TRIES`] times.
+    /// back for the next frame, up to [`MAX_TRIES`] times; a read refused
+    /// for a full ring or a draw that was not the immersive one
+    /// ([`passing`]) puts it back until its [`WAIT`] is up, then answers
+    /// the timeout. An ask whose method has gone is not put back.
     pub fn answer(mut self, present: u64, result: &ReadbackResult) {
-        if let Err(why) = result
-            && why.contains("newer picture")
-            && self.tries < MAX_TRIES
-            && self.awaited()
-        {
-            self.tries += 1;
-            let mut ask = held();
-            if ask.is_none() {
-                *ask = Some(self);
-                return;
+        if let Err(why) = result {
+            let again = (why.contains("newer picture") && self.tries < MAX_TRIES) || passing(why);
+            if again && self.awaited() {
+                if self.expired(Instant::now()) {
+                    self.time_out(Some(why));
+                    return;
+                }
+                self.tries += u32::from(why.contains("newer picture"));
+                let mut ask = held();
+                if ask.is_none() {
+                    *ask = Some(self);
+                    return;
+                }
             }
         }
         let done = (|| {
@@ -249,6 +322,78 @@ mod tests {
         take().unwrap().answer(10, &stale);
         assert!(!pending());
         assert!(slot.lock().unwrap().take().unwrap().unwrap_err().contains("newer picture"));
+    }
+
+    /// A read refused for a full ring (the eye stream's reads hold it) or a
+    /// draw that was not the immersive one waits for a later frame, past
+    /// `MAX_TRIES`, and the next frame that reads answers it; once its wait
+    /// is up the same refusal answers the timeout with the reason.
+    #[test]
+    fn a_capture_waits_for_a_ring_place_and_times_out_with_the_reason() {
+        let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        take();
+        let dir = std::env::temp_dir().join(format!("h2-vr-capture-ring-{}", std::process::id()));
+        let path = dir.join("eyes.png");
+        let full: ReadbackResult = Err("the readback ring is full".into());
+        let slot = arm(View::Eyes, path.clone()).unwrap();
+        for _ in 0..MAX_TRIES + 4 {
+            take().expect("still armed").answer(3, &full);
+            assert!(slot.lock().unwrap().is_none(), "a full ring is not the capture's answer");
+        }
+        take().expect("still armed").answer(4, &Err("the last draw was not the immersive one".into()));
+        assert!(slot.lock().unwrap().is_none());
+        take().expect("still armed").answer(5, &Ok(((4, 2), frame())));
+        assert_eq!(slot.lock().unwrap().take().unwrap().unwrap().present, 5);
+        drop(slot);
+
+        // Past its wait, a full ring answers the timeout and why.
+        let slot = arm(View::Eyes, path).unwrap();
+        let mut ask = take().unwrap();
+        ask.deadline = Instant::now();
+        ask.answer(6, &full);
+        assert!(!pending());
+        let why = slot.lock().unwrap().take().unwrap().unwrap_err();
+        assert!(why.contains("15 s") && why.contains("ring is full"), "{why}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The method's reply answers by `WAIT` whatever became of the ask: one
+    /// still armed (no frame took it), one whose read never answers (a
+    /// reconnected eye stream left it in a dropped frame), one put back.
+    /// None of them keeps the next capture out, and an ask past its wait
+    /// is answered by the next frame that meets it.
+    #[test]
+    fn the_reply_answers_by_its_wait_and_a_stranded_ask_keeps_no_capture_out() {
+        let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        take();
+        // Armed, no frame takes it.
+        let slot = arm(View::Eyes, PathBuf::from("/nonexistent/a.png")).unwrap();
+        assert!(poll(&slot, Duration::from_secs(1)).is_none(), "still in its wait");
+        assert!(poll(&slot, WAIT).unwrap().unwrap_err().contains("15 s"));
+        assert!(!pending(), "the reply forgets its ask");
+        drop(slot);
+
+        // Taken, its read stranded (held, never answered).
+        let slot = arm(View::Eyes, PathBuf::from("/nonexistent/b.png")).unwrap();
+        let stranded = take().unwrap();
+        assert!(poll(&slot, WAIT).unwrap().is_err());
+        drop(slot);
+        let next = arm(View::Eyes, PathBuf::from("/nonexistent/c.png")).expect("the stranded read keeps nothing out");
+        drop(stranded);
+        assert!(next.lock().unwrap().is_none(), "the old read's drop is not the new capture's answer");
+        drop(take());
+        drop(next);
+
+        // An ask past its wait, still awaited, is answered by the next
+        // frame instead of being read, and does not refuse a new capture.
+        let slot = arm_for(View::Eyes, PathBuf::from("/nonexistent/d.png"), Duration::ZERO).unwrap();
+        assert!(take().is_none(), "past its wait: not read");
+        assert!(slot.lock().unwrap().take().unwrap().unwrap_err().contains("15 s"));
+        let old = arm_for(View::Eyes, PathBuf::from("/nonexistent/e.png"), Duration::ZERO).unwrap();
+        let new = arm(View::Eyes, PathBuf::from("/nonexistent/f.png")).expect("an ask past its wait refuses nothing");
+        assert!(old.lock().unwrap().take().unwrap().unwrap_err().contains("15 s"));
+        assert!(new.lock().unwrap().is_none());
+        drop(take());
     }
 
     /// The sequence of a session: a capture answered, a pose with a new

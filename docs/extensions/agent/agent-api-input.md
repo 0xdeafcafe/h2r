@@ -703,9 +703,23 @@ after a second and the pad adjust after 250 ms, so a bench re-posts before each
 the path (default `frames/vr-<pid>-<n>.png` in the agent cache). The reply is
 `{path, size, view, present, epoch, pose_id}`: the present the eyes were read
 from and the pose that draw used. It is `UNAVAILABLE` with no pose held, and
-after 15 s with no eye draw. Unlike `render.capture` it is not the window: the
-two eyes are not squeezed into halves. The read is a third asker of the frame's
-eye read (`frame_writer::readback_for`, `vr_capture`).
+after 15 s (`vr_capture::WAIT`) with no eye frame read. Unlike `render.capture`
+it is not the window: the two eyes are not squeezed into halves. The read is a
+third asker of the frame's eye read (`frame_writer::readback_for`,
+`vr_capture`).
+
+| A frame's read answers | The capture |
+|---|---|
+| the rows | writes the PNG and replies |
+| a full ring of reads in flight, or a draw that was not the immersive one | waits for a later frame, until its 15 s are up; then `UNAVAILABLE` with that reason |
+| overtaken by a newer picture | waits for a later frame, at most `MAX_TRIES` (8) times |
+| anything else | `UNAVAILABLE` with the reason |
+
+The reply comes by 15 s whatever became of the ask (`vr_capture::poll`): an
+ask still armed, put back, or in a read that never answers (an eye stream that
+reconnected while it was read) is forgotten then, and an ask past its 15 s is
+answered by the next frame that meets it rather than read. Neither keeps a
+later capture out.
 
 `vr.rig {bones?}` (read) answers what hand aim decided on its newest tick and
 how the frame was drawn. World units unless named `_m`.
