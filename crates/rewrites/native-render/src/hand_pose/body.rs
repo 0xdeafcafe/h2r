@@ -93,7 +93,8 @@ pub struct BodyRig {
     /// whether it is folded away ([`BodyRig::folded_parts`]) and where it
     /// lies from the eye (`vr.body`).
     pub parts: Vec<RigPart>,
-    /// Where the head and neck fold to ([`BodyRig::collar_of`]): a torso
+    /// Where the head and neck fold to ([`BodyRig::collar_of`],
+    /// [`BodyRig::seam_collar`]): a torso
     /// node and a point in its rest frame, the middle of the seam where
     /// the neck's skin meets the torso's. `None` with no such seam: they
     /// fold onto the neck joint.
@@ -182,36 +183,41 @@ impl BodyRig {
         Self { nodes, skin, sections: Vec::new(), parts: Vec::new(), collar }
     }
 
-    /// The collar: of the skin vertices the head or neck share with a
-    /// torso or leg node, each by its heaviest such node, the node most
-    /// of them hang on and the mean of their places in its rest frame.
+    /// The collar from shared skin: of the skin vertices the head or neck
+    /// share with a torso or leg node (an Elite's head sections share a
+    /// few with `spine1`), each by its heaviest such node, the node most of
+    /// them hang on and the mean of their places in its rest frame.
     /// Folding the head and the neck there, rather than onto the neck
     /// joint, lays the neck's skin across the collar's opening as a cap,
-    /// so looking down shows no hole into the torso.
+    /// so looking down shows no hole into the torso. A model whose neck
+    /// skin is wholly the neck's (the Chief's) shares none: the loader
+    /// finds its collar by the mesh's edges ([`BodyRig::seam_collar`]).
     pub fn collar_of(nodes: &[BodyNode], skin: &[SkinVertex]) -> Option<(u16, V)> {
-        let part = |n: u16| nodes.get(usize::from(n)).and_then(|n| n.part);
-        let head = |n: u16| matches!(part(n), Some(BodyPart::Head | BodyPart::Neck));
-        let torso = |n: u16| usize::from(n) < nodes.len() && !head(n) && !matches!(part(n), Some(BodyPart::Arm { .. }));
-        let mut seams: Vec<(u16, V, usize)> = Vec::new();
-        for v in skin {
-            let influences = &v.influences[..usize::from(v.count)];
-            if !influences.iter().any(|i| head(i.0)) {
-                continue;
-            }
-            let Some(&(node, _, local)) = influences.iter().filter(|i| torso(i.0)).max_by(|a, b| a.1.total_cmp(&b.1)) else { continue };
-            match seams.iter_mut().find(|s| s.0 == node) {
-                Some(s) => {
-                    for k in 0..3 {
-                        s.1[k] += local[k];
-                    }
-                    s.2 += 1;
-                }
-                None => seams.push((node, local, 1)),
-            }
+        let head = |n: u16| is_head(nodes, n);
+        collar_mean(nodes, skin.iter().filter(|v| v.influences[..usize::from(v.count)].iter().any(|i| head(i.0))))
+    }
+
+    /// The collar from the mesh: `seam` holds the vertices on the torso's
+    /// side of a triangle that also has a head or neck vertex (the
+    /// collar's ring where the Chief's neck, skinned to `neck` and `head`
+    /// alone, joins his chest, skinned to `spine1` alone), as (model-space
+    /// position, model node indices, weights). Their mean, in the frame
+    /// of the torso node most hang on, is the rig's collar. With no seam
+    /// the collar is left as it was.
+    pub fn seam_collar(&mut self, inverse_rest: &[NodeMatrix], seam: impl IntoIterator<Item = (V, [u16; 4], [f32; 4])>) {
+        let skin: Vec<SkinVertex> = seam
+            .into_iter()
+            .filter_map(|(position, indices, weights)| skin_vertex(inverse_rest, position, indices, weights))
+            .collect();
+        if let Some(collar) = collar_mean(&self.nodes, skin.iter()) {
+            self.collar = Some(collar);
         }
-        let (node, sum, n) = seams.into_iter().max_by_key(|s| s.2)?;
-        let mean = sum.map(|c| c / n as f32);
-        mean.iter().all(|c| c.is_finite()).then_some((node, mean))
+    }
+
+    /// Whether a vertex with `indices` and `weights` hangs at all on the
+    /// head or the neck.
+    pub fn on_head(&self, indices: [u16; 4], weights: [f32; 4]) -> bool {
+        indices.iter().zip(&weights).any(|(&n, &w)| w > 0.0 && is_head(&self.nodes, n))
     }
 
     /// Adds part `part` of section `section`, whose vertices are
@@ -266,6 +272,37 @@ impl BodyRig {
         let find = |want: BodyPart| self.nodes.iter().position(|n| n.part == Some(want));
         find(BodyPart::Neck).or_else(|| find(BodyPart::Head))
     }
+}
+
+/// Whether node `n` is the head, under it, or the neck.
+fn is_head(nodes: &[BodyNode], n: u16) -> bool {
+    matches!(nodes.get(usize::from(n)).and_then(|n| n.part), Some(BodyPart::Head | BodyPart::Neck))
+}
+
+/// Of `vertices`, each by its heaviest torso or leg node (not the head,
+/// the neck or an arm), the node most hang on and the mean of their
+/// places in its rest frame.
+fn collar_mean<'a>(nodes: &[BodyNode], vertices: impl Iterator<Item = &'a SkinVertex>) -> Option<(u16, V)> {
+    let torso = |n: u16| {
+        usize::from(n) < nodes.len() && !is_head(nodes, n) && !matches!(nodes[usize::from(n)].part, Some(BodyPart::Arm { .. }))
+    };
+    let mut seams: Vec<(u16, V, usize)> = Vec::new();
+    for v in vertices {
+        let influences = &v.influences[..usize::from(v.count)];
+        let Some(&(node, _, local)) = influences.iter().filter(|i| torso(i.0)).max_by(|a, b| a.1.total_cmp(&b.1)) else { continue };
+        match seams.iter_mut().find(|s| s.0 == node) {
+            Some(s) => {
+                for k in 0..3 {
+                    s.1[k] += local[k];
+                }
+                s.2 += 1;
+            }
+            None => seams.push((node, local, 1)),
+        }
+    }
+    let (node, sum, n) = seams.into_iter().max_by_key(|s| s.2)?;
+    let mean = sum.map(|c| c / n as f32);
+    mean.iter().all(|c| c.is_finite()).then_some((node, mean))
 }
 
 fn sub(a: V, b: V) -> V {

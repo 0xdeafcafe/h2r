@@ -638,6 +638,34 @@ pub(crate) fn body_rig(geometry: &RenderModelGeometry) -> Option<native_render::
             rig.add_part(&inverse_rest, index, p, used.into_iter().filter_map(|i| skin.get(i).copied()));
         }
     }
+    // The collar by the mesh: the torso-side vertices of every triangle
+    // that joins a head or neck vertex to one that is neither.
+    let mut seam = BTreeSet::new();
+    for (index, section) in geometry.sections.iter().enumerate() {
+        let skin: Vec<_> = section_skin(section).collect();
+        let head = |i: usize| skin.get(i).is_some_and(|&(_, n, w)| rig.on_head(n, w));
+        for part in section.geometry.parts.iter().filter(|p| p.is_drawn()) {
+            let indices = section.geometry.indices.get(part.index_range()).unwrap_or(&[]);
+            let triangles: Vec<[usize; 3]> = if part.is_triangle_list() {
+                indices.chunks_exact(3).map(|t| [t[0], t[1], t[2]].map(usize::from)).collect()
+            } else {
+                indices.windows(3).map(|t| [t[0], t[1], t[2]].map(usize::from)).collect()
+            };
+            for t in triangles {
+                if t[0] == t[1] || t[1] == t[2] || t[0] == t[2] || t.iter().any(|&i| i >= skin.len()) {
+                    continue;
+                }
+                if t.iter().any(|&i| head(i)) {
+                    seam.extend(t.iter().filter(|&&i| !head(i)).map(|&i| (index, i)));
+                }
+            }
+        }
+    }
+    let seam: Vec<_> = seam
+        .into_iter()
+        .filter_map(|(section, i)| section_skin(&geometry.sections[section]).nth(i))
+        .collect();
+    rig.seam_collar(&inverse_rest, seam);
     // Each section's region, permutation and level, for `vr.body`.
     rig.sections = vec![String::new(); geometry.sections.len()];
     for region in &geometry.regions {

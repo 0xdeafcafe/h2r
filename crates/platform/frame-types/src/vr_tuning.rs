@@ -1118,7 +1118,7 @@ mod tests {
         assert_eq!((k.fade_in_s, k.fade_out_s, k.collapse_below), (0.25, 0.05, 0.1));
         let b = t.own_body;
         assert!(!b.enabled);
-        assert_eq!((b.neck_below_eye, b.neck_behind_eye, b.follow_height, b.near_eye, b.max_drop), (0.065, 0.03, 1.0, 0.066, 0.05));
+        assert_eq!((b.neck_below_eye, b.neck_behind_eye, b.follow_height, b.near_eye, b.max_drop), (0.07, 0.05, 1.0, 0.066, 0.05));
         let g = t.grunt_throw;
         assert_eq!((g.cap_mps, g.gain, g.spin_gain, g.spin_cap), (10.0, 1.0, 1.0, 14.0));
         assert_eq!((g.assist_cone_deg, g.assist_strength, g.assist_max_deg, g.assist_range_m), (12.0, 0.5, 6.0, 25.0));

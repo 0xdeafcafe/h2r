@@ -435,3 +435,29 @@ fn the_report_names_each_parts_region_and_bounds_it_in_eye_space() {
     let back = report().unwrap();
     assert_eq!(back.parts.iter().map(|p| p.drawn).collect::<Vec<_>>(), vec![true, false, false]);
 }
+
+/// A neck skinned to the neck alone, as the Chief's is, shares no vertex
+/// with the chest: the collar comes from the mesh's seam, the torso-side
+/// vertices of the triangles that join the neck to the chest.
+#[test]
+fn a_neck_with_no_shared_skin_takes_its_collar_from_the_seam() {
+    let one = |i: usize, dz: f32| -> (V, [u16; 4], [f32; 4]) {
+        let p = SKELETON[i].2;
+        ([p[0], p[1], p[2] + dz], [i as u16, 0, 0, 0], [1.0, 0.0, 0.0, 0.0])
+    };
+    let mut rig = rig_with(vec![one(NECK, 0.01), one(SPINE1, 0.0), one(PELVIS, 0.0)]);
+    assert_eq!(rig.collar, None, "no vertex is shared");
+    assert!(rig.on_head([NECK as u16, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]) && !rig.on_head([SPINE1 as u16, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]));
+    let inverse: Vec<NodeMatrix> = SKELETON.iter().map(|(_, _, p)| at([-p[0], -p[1], -p[2]])).collect();
+    let neck = SKELETON[NECK].2;
+    let ring = [[neck[0] + 0.02, neck[1], neck[2] - 0.01], [neck[0] - 0.02, neck[1], neck[2] - 0.01]];
+    rig.seam_collar(&inverse, ring.map(|p| (p, [SPINE1 as u16, 0, 0, 0], [1.0, 0.0, 0.0, 0.0])));
+    let (node, local) = rig.collar.unwrap();
+    let spine1 = SKELETON[SPINE1].2;
+    assert_eq!(usize::from(node), SPINE1);
+    assert!(near(local, [neck[0] - spine1[0], neck[1] - spine1[1], neck[2] - 0.01 - spine1[2]], 1e-6), "{local:?}");
+    // An empty seam leaves the collar alone.
+    let before = rig.collar;
+    rig.seam_collar(&inverse, []);
+    assert_eq!(rig.collar, before);
+}
