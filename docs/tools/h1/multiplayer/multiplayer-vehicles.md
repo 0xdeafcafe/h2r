@@ -94,6 +94,36 @@ entry's zeros match King of the Hill alone.
 
 Blood Gulch's 35 netgame equipment entries are all `(12, 0, 0, 0)`.
 
+**Respawn.** Halo 1 places a multiplayer vehicle with no respawn fields,
+so a vehicle spawn's entry takes Coagulation's entry of its type
+(`convert::halo1::vehicle_respawn`): flags bit 1, respawn mode 1, and
+these times.
+
+| Type | Respawn time | Abandon limit |
+|---|---|---|
+| 1 warthog | 75 | 90 |
+| 2 ghost | 50 | 90 |
+| 3 and 5, heavy | 100 | 160 |
+| 4 flier | 110 | 90 |
+| 6 turret | 100 | 120 |
+
+What each field does in the tick `0x15ae70` (E):
+
+| Field | Effect |
+|---|---|
+| mode 0 | a vehicle more than 1 unit from its spot (`[0x45dbc0]`, squared, `0x15b0df`) arms the countdown |
+| mode 1 | only the object's `+0x10a` bit 2 arms it (`0x15b06d`) |
+| abandon limit | a vehicle away from its spot with nobody in it counts up each update; past the limit the countdown is set to 1 (`0x15af7d`..`0x15b02e`); 0 never |
+| flags bit 1 | at the countdown's end the old vehicle is deleted before the new one spawns (`0x15b156`, `0x15b19f`); clear, both stay |
+
+Mode 0 with flags clear, the template's form, spawned a second vehicle
+into one that had settled a unit off its spot, every 30 updates (the
+default time for a collection time of 0, `[0x45dcfc]`, `0x15ac50`): on a
+converted Blood Gulch the scorpions threw each other over and 2 spawns
+grew to 20 scorpions. V: every retail multiplayer vehicle entry holds
+mode 1 (58 on the disc, 23 on the Map Pack), all but 6 turrets flags bit
+1 (`tests/h2_scenario.rs`, `retail_vehicle_entries_respawn_by_mode_1`).
+
 **Added tags.** A built vehicle collection is added after the base's
 tags (`TagSet::add_tag`, which keeps the pinned index's tail); its datum
 is known when the placements are written (slot `n`, salt `0xe174 + n`,

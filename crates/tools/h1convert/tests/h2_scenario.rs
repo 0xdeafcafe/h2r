@@ -254,3 +254,76 @@ fn weather_systems_are_named_by_the_weather_palettes() {
     eprintln!("weather palette references: {seen:?}");
     assert!(!seen.is_empty());
 }
+
+/// `scnr +0x120`: netgame equipment, `0x90` each: flags `+0x00`, respawn
+/// time `+0x0e`, abandon limit `+0x10`, respawn mode `+0x12`, type byte
+/// `+0x14` (crates/formats/map/src/scenario_layout.rs).
+const NETGAME_EQUIPMENT: usize = 0x120;
+const EQUIPMENT_LEN: usize = 0x90;
+
+/// V: every retail multiplayer vehicle entry (type 1 to 7) respawns by
+/// mode 1, most with flags bit 1, and Coagulation's are the form
+/// `h1convert::convert::halo1::vehicle_respawn` writes, type for type.
+#[test]
+#[ignore = "reads the Halo 2 disc ($H2_DISC)"]
+fn retail_vehicle_entries_respawn_by_mode_1() {
+    use h1convert::convert::halo1::vehicle_respawn;
+    let disc = std::env::var("H2_DISC").expect("set H2_DISC");
+    let mut iso = xiso::Xiso::open(BufReader::new(File::open(&disc).unwrap())).unwrap();
+    let (mut vehicles, mut deleting, mut coagulation) = (0, 0, 0);
+    for e in iso.entries().unwrap() {
+        if !e.path.ends_with(".map") {
+            continue;
+        }
+        let base = iso.partition_offset() + u64::from(e.sector) * xiso::SECTOR;
+        let Ok(mut m) = Map::from_region(
+            BufReader::new(File::open(&disc).unwrap()),
+            base,
+            e.size.into(),
+        ) else {
+            continue;
+        };
+        if m.header().cache_type != CacheType::Multiplayer {
+            continue;
+        }
+        let s = m.scenario().unwrap();
+        let (id, address) = (s.id, s.location.unwrap().address);
+        let b = m.read_tag_bytes(id).unwrap();
+        let u = |o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
+        let (count, at) = (
+            u(NETGAME_EQUIPMENT) as usize,
+            (u(NETGAME_EQUIPMENT + 4).wrapping_sub(address)) as usize,
+        );
+        for i in 0..count {
+            let n = &b[at + i * EQUIPMENT_LEN..at + (i + 1) * EQUIPMENT_LEN];
+            let ty = n[0x14];
+            if !(1..=7).contains(&ty) {
+                continue;
+            }
+            let h = |o: usize| i16::from_le_bytes([n[o], n[o + 1]]);
+            let flags = u32::from_le_bytes(n[..4].try_into().unwrap());
+            let (respawn, abandon, mode) = (h(0x0e), h(0x10), h(0x12));
+            eprintln!(
+                "{} {i}: type {ty} flags {flags} respawn {respawn} abandon {abandon} mode {mode}",
+                e.path
+            );
+            assert_eq!(mode, 1, "{} entry {i}", e.path);
+            vehicles += 1;
+            if flags & 2 != 0 {
+                deleting += 1;
+            }
+            if e.path.ends_with("coagulation.map") {
+                let want = vehicle_respawn(ty);
+                assert_eq!(
+                    (flags, respawn, abandon, mode),
+                    (want.flags, want.respawn as i16, want.abandon, want.mode),
+                    "coagulation entry {i}, type {ty}"
+                );
+                coagulation += 1;
+            }
+        }
+    }
+    eprintln!("{vehicles} vehicle entries, {deleting} with flags bit 1");
+    assert_eq!(coagulation, 12);
+    assert!(deleting * 10 >= vehicles * 9, "{deleting} of {vehicles}");
+}
