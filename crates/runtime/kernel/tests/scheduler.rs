@@ -870,14 +870,16 @@ fn spawn(h: &mut Harness, slot: u32, start: u32) {
 
 /// Wake order, pinned. Waiters a wake pass satisfies ready in the order
 /// they began to wait (the kernel's wait queue), not by thread ID: thread
-/// 2 sleeps first and so queues behind threads 3 and 4, and one release
-/// of three semaphore units readies 3, 4, 2.
+/// 2 sleeps first and so queues behind threads 3 and 4, and one set of a
+/// notification event, which satisfies every waiter, readies 3, 4, 2.
 #[test]
 fn released_waiters_ready_in_wait_order_not_thread_order() {
     let mut h = Harness::new();
     let mut machine = machine(&h);
-    const SEM: u32 = OBJECT;
-    h.success(112, &[SEM, 0, 3]);
+    const EVENT_HANDLE: u32 = OBJECT;
+    // NtCreateEvent: a notification event, clear.
+    assert_eq!(h.success(189, &[EVENT_HANDLE, 0, 0, 0]), 0);
+    let handle = h.get(EVENT_HANDLE);
     {
         let mut m = h.runtime.memory();
         m.set_u64(DATA + 0x20, (-10_000i64) as u64).unwrap(); // 1 ms
@@ -886,15 +888,14 @@ fn released_waiters_ready_in_wait_order_not_thread_order() {
     for (slot, start) in [(0, 0x200), (1, 0x300), (2, 0x300)] {
         spawn(&mut h, slot, start);
     }
-    // Thread 1: sleep 5 ms, release all three units, exit.
+    // Thread 1: sleep 5 ms, by when 3, 4 and then 2 wait; set the event
+    // from the host (one wake pass) and exit.
     h.code(0, |cpu, ctx, _| {
         guest_call(cpu, ctx, token(99), &[0, 0, DATA + 0x28], CODE + 0x10)
     });
-    h.code(0x10, |cpu, ctx, _| {
-        guest_call(cpu, ctx, token(132), &[SEM, 0, 3, 0], CODE + 0x20)
-    });
-    h.code(0x20, |cpu, ctx, _| {
-        assert_eq!(cpu.eax, 0, "previous semaphore count");
+    let kernel = h.kernel.clone();
+    h.code(0x10, move |cpu, ctx, _| {
+        assert_eq!(kernel.signal_event(handle).unwrap(), 0, "previous state");
         cpu.eax = 0;
         ctx.memory().ret(cpu, 0)
     });
@@ -902,23 +903,34 @@ fn released_waiters_ready_in_wait_order_not_thread_order() {
     h.code(0x200, |cpu, ctx, _| {
         guest_call(cpu, ctx, token(99), &[0, 0, DATA + 0x20], CODE + 0x300)
     });
-    // Threads 2 to 4: wait on the semaphore, log, exit.
-    h.code(0x300, |cpu, ctx, _| {
-        guest_call(cpu, ctx, token(159), &[SEM, 0, 0, 0, 0], CODE + 0x310)
+    // Threads 2 to 4: NtWaitForSingleObject on the event, log, exit.
+    h.code(0x300, move |cpu, ctx, _| {
+        guest_call(cpu, ctx, token(233), &[handle, 0, 0], CODE + 0x310)
     });
     h.code(0x310, |cpu, ctx, _| {
         assert_eq!(cpu.eax, status::SUCCESS);
         log(ctx, ctx.thread_id)?;
         ctx.memory().ret(cpu, 4)
     });
+    let outcome = machine.run(50).unwrap();
+    let detail = match &outcome {
+        RunOutcome::Stopped { thread, transfer } => format!(
+            "{:?}; stop reasons {:?}",
+            machine
+                .thread(*thread)
+                .and_then(|t| t.ctx.event(transfer.event_id)),
+            h.kernel.stop_reasons()
+        ),
+        _ => String::new(),
+    };
     assert_eq!(
-        machine.run(50).unwrap(),
+        outcome,
         RunOutcome::Complete {
             exits: [(1, 0), (2, 0), (3, 0), (4, 0)].into()
-        }
+        },
+        "{detail}"
     );
     assert_eq!(logged(&h), [3, 4, 2]);
-    assert_eq!(h.get(SEM + 4), 0);
 }
 
 /// Wake order, pinned. One wake pass readies every due sleeper first, by
