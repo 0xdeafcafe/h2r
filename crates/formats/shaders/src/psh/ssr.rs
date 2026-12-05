@@ -249,3 +249,17 @@ fn xps_ssr_fetch(cube: vec4f, r: vec3f) -> vec4f {
     return vec4f(c, cube.a);
 }
 "#;
+
+/// [`WGSL`]'s fetch for a program that also fetches the ocean's planar
+/// mirror (`PixelOptions::ssr_planar`): where the march finds nothing (off
+/// screen, a miss, a ray at the camera) the answer is the mirror's colour;
+/// the cube's alpha stays. The caller samples both textures in uniform
+/// control flow, and a hit is [`WGSL`]'s.
+pub(crate) const WGSL_PLANAR: &str = r#"
+fn xps_ssr_fetch_planar(cube: vec4f, planar: vec4f, r: vec3f) -> vec4f {
+    let h = xps_ssr_trace(r);
+    var c = mix(planar.rgb, h.rgb, h.a);
+    if (xps_ssr.reach.z > 0.0) { c = c * (1.0 + xps_ssr.reach.z * xps_ssr_fresnel(r)); }
+    return vec4f(c, cube.a);
+}
+"#;
