@@ -31,6 +31,21 @@ The Rust frame publishes the view camera and projection before its visibility ga
 
 The first-person owner goes through the first-person producer. The frame producer in `native_objects_glue/frame.rs` copies the chosen rows, sphere, node matrices and material keys into the open `FrameScene`.
 
+#### The LOD and permutation rows across frames
+
+Retail keeps two rows per object and view (`[0x004ba050]` 0 to 3) in the object's lighting record (`[0x00509434]`), and the setup reads last frame's before it writes this frame's:
+
+| Record | Holds | Read | Written |
+|---|---|---|---|
+| `+0xbc + view` | the tier drawn, `0xff` unset (`0x0003ddd0` sets all four) | the chooser's hysteresis (`0x0004c5a6..0x0004c62e`); the palette reuse and prior-tier retry (`0x0004b6ea..0x0004b72d`) | `0x0004c640`, from the section pick `0x0004c190`: the tier it drew (`0x0004c288`), or `0xff` when none drew (`0x0004c298`) |
+| `+0xc0 + 0x10 * view` | each region's permutation (`0x0003ddd0` copies the body's) | `0x0003d430` gives the row; the pick `0x0004c2b0` draws a region's last permutation while its current one is not resident | `0x0004c2b0` (`0x0004c3b1`), each region it draws |
+
+The hysteresis (`0x0004c450`, `sections::hysteresis`) compares the saved tier with the chooser's. The chooser's tier `i` covers distances above cut `i` and up to cut `i - 1` (`hlmt +0x34`, farthest first), and its fraction runs from 0 at the far cut to 1 at the near cut. A saved tier one finer is kept while the fraction is below `[0x0044ae88]` (0.8); a saved tier one coarser while it is above `[0x0045dc5c]` (0.2). Any other saved tier, or none, gives the chooser's.
+
+`frame_models` runs the setup on an overlay it drops after each object, so the record itself never changes. `setup::lod_carry` carries the rows on the render side instead, per view and per object, keyed by the full handle (index and salt). Before the setup reads the record, `Carry::seed` gives the overlay the rows the object's last frame left. After the walk, `Carry::keep` takes back what the setup wrote. Nothing writes the sim or the guest.
+
+A reused handle has a new salt, so it starts from the record's own bytes, as a new record does. A row goes once its handle names no live object, and every row goes with the map (`native_map_work::generation`). One retail case is not carried: a full lighting cache hands its oldest record to another object (`0x0003ddd0`), which starts fresh. The display views and first person carry nothing.
+
 #### The entry and the run
 
 Each record's parts come with the layers their items draw in ("The layers a part draws in" below). The item walk (`setup::record_parts`, `first_person_items::mounted_records_by`) reads each record's section parts from the mounted model (`ModelCoverage::section_parts`, built by `native_scene_lists::section_parts`), not from the guest's geometry cache at `mode` section `+0x34`, which `one_frame` never fills: a model only the native loader read, such as a weapon on the ground or a grenade, has no parts there. A record of a model with no coverage takes no parts, and the producer names the model.
@@ -304,9 +319,11 @@ The sample's period is the frames a sample lasts by the object's projected size:
 
 Retail's setup `0x0003db00` refreshes a root's lighting record with `0x0003dfe0` at `0x0003db98`. The setup's build is staged and has no collision world, so one_frame runs that call first, per game view, between the visibility gather and `frame_models` (`one_frame::game::sample_lighting`, `native_scene_lists::sample_roots`).
 
-The pass takes each visible handle that is drawn (not suppressed, opacity above 0) and is a root lit by its own record (body `+7` bit 0 clear, `+0xd0` -1). It gets the record (`0x0003ddd0`) and runs `0x0003dfe0` on the runtime's guest, with the pixels the setup uses. The call's frame is `SAMPLE_FRAME_DEPTH` below the entry's ESP. The setup's root arm then takes a record the pass refreshed this frame as done. A root the pass stopped on is still `SampleDue`, with the pass's cause.
+The pass takes each visible handle that is drawn (not suppressed, opacity above 0 at the distance `frame_models` fades it at: the camera distance over LOD Distance's reach, `draw_reach::objects`) and is a root lit by its own record (body `+7` bit 0 clear, `+0xd0` -1). It gets the record (`0x0003ddd0`) and runs `0x0003dfe0` on the runtime's guest, with the pixels the setup uses. The call's frame is `SAMPLE_FRAME_DEPTH` below the entry's ESP. The setup's root arm then takes a record the pass refreshed this frame as done. A root the pass stopped on is still `SampleDue`, with the pass's cause.
 
 A root whose saved palette the setup reuses this frame is not refreshed, as retail's setup does not call `0x0003db00` for it (`0x0004b7ae`): its record names the object, has a palette (`+0x4c`), its view's LOD byte (`+0xbc`) is set and its token (`+0x50`) is this frame's and view's (`palette_reused`). The pass records it as done.
+
+The pass and `frame_models` take an object's fade at the same distance, so a root the frame path draws past retail's disappear distance is sampled there too. A drawn root the pass skipped would keep an old sample, which its refresh finds due (`SampleDue`), and draw nothing.
 
 The pass ends as retail's setup does for each object it draws, with `0x0004bac2`: the record that names the object gets the frame as its last-used frame (`+0xc`, `stamp_used`). The staged setup's own writes are not kept, so the pass makes the stamp. The next frame's `0x0003dfe0` then finds the record used the frame before (`+0xc` at most 1 behind), and a lit record blends rather than copies.
 

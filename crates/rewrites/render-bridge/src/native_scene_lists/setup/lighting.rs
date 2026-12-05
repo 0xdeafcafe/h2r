@@ -160,7 +160,8 @@ pub(super) fn record_pass(frame: u32, handle: u32, result: std::result::Result<(
 pub const SAMPLE_FRAME_DEPTH: u32 = 0x100;
 
 /// The light samples of one view's setup, before `frame_models`: for each
-/// handle the setup draws (not suppressed, opacity above 0) that is a
+/// handle the setup draws (not suppressed, opacity above 0 at the reach
+/// distance, as `model_records` fades it) that is a
 /// root lit by its own record (body `+7` bit 0 clear, no BSP light
 /// `+0xd0`), its record (`0x0003ddd0`) and `0x0003dfe0` over it, as
 /// `0x0003db00` makes them at `0x0003db67` and `0x0003db98`, with the
@@ -174,7 +175,8 @@ pub fn sample_roots(
     handles: &[u32],
     esp: u32,
 ) -> std::result::Result<(), String> {
-    let (frame, roots, drawn) = sample_targets(&*g, handles).map_err(|why| format!("{why:?}"))?;
+    let reach = frame_types::draw_reach::objects();
+    let (frame, roots, drawn) = sample_targets(&*g, handles, reach).map_err(|why| format!("{why:?}"))?;
     run_samples(g, cpu, esp, frame, roots)?;
     // 0x0004bac2: once the setup has drawn an object, its record's last-used
     // frame is this frame, which the next frame's refresh reads (+0xc: a
@@ -334,10 +336,12 @@ fn stamp_used(m: &mut dyn GuestMemory, handle: u32, frame: u32) -> Result<()> {
 }
 
 /// The render frame, the roots [`sample_roots`] refreshes with each one's
-/// pixels, and every handle the setup draws.
-fn sample_targets(
+/// pixels, and every handle the setup draws, its fades taken at the
+/// distance over `reach` (LOD Distance's, `draw_reach::objects`).
+pub(super) fn sample_targets(
     m: &dyn GuestMemory,
     handles: &[u32],
+    reach: f32,
 ) -> Result<(u32, Vec<(u32, f32)>, Vec<u32>)> {
     let objects = Pool::read(m, ptr(m, OBJECTS)?, 12)?;
     let tags = ptr(m, TAGS)?;
@@ -349,7 +353,11 @@ fn sample_targets(
             continue;
         }
         let (_, radius, pixels, distance) = projected(m, SceneView::Guest, body)?;
-        if lod_bytes(m, SceneView::Guest, tags, handle, body, distance, radius)?.0 == 0 {
+        // The setup that draws it (`model_records`) fades it at the reach
+        // distance: one it draws past retail's disappear distance is
+        // sampled and stamped too, or its refresh finds the sample due
+        // and it is not drawn (`LightingRefusal::SampleDue`).
+        if lod_bytes(m, SceneView::Guest, tags, handle, body, reach_distance(distance, reach), radius)?.0 == 0 {
             continue;
         }
         drawn.push(handle);

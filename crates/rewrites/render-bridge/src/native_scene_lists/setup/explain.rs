@@ -162,7 +162,9 @@ fn try_why(m: &dyn GuestMemory, view: SceneView<'_>, handle: u32, lod: LodDetail
     }
     let (_, radius, pixels, distance) = projected(m, view, body)?;
     let _ = lod;
-    let (opacity, _) = lod_bytes(m, view, tags, handle, body, distance, radius)?;
+    // `model_records` fades at the reach distance (`draw_reach`).
+    let reach = reach_distance(distance, frame_types::draw_reach::objects());
+    let (opacity, _) = lod_bytes(m, view, tags, handle, body, reach, radius)?;
     Ok(if opacity == 0 {
         NoRecords::Faded { pixels, distance, radius }
     } else {
