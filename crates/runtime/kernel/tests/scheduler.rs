@@ -860,3 +860,133 @@ fn recheck_recurrent_head_must_not_defer_distinct_dpc() {
 fn recheck_yielder_exclusion_floor() {
     recheck_boundary(5);
 }
+
+/// PsCreateSystemThreadEx from the harness: a ready thread whose start
+/// routine `start` runs directly, its handle at `HANDLES + slot * 4`.
+fn spawn(h: &mut Harness, slot: u32, start: u32) {
+    let handle = HANDLES + slot * 4;
+    h.success(255, &[handle, 0, 0x4000, 0, 0, CODE + start, 0, 0, 0, 0]);
+}
+
+/// Wake order, pinned. Waiters a wake pass satisfies ready in the order
+/// they began to wait (the kernel's wait queue), not by thread ID: thread
+/// 2 sleeps first and so queues behind threads 3 and 4, and one release
+/// of three semaphore units readies 3, 4, 2.
+#[test]
+fn released_waiters_ready_in_wait_order_not_thread_order() {
+    let mut h = Harness::new();
+    let mut machine = machine(&h);
+    const SEM: u32 = OBJECT;
+    h.success(112, &[SEM, 0, 3]);
+    {
+        let mut m = h.runtime.memory();
+        m.set_u64(DATA + 0x20, (-10_000i64) as u64).unwrap(); // 1 ms
+        m.set_u64(DATA + 0x28, (-50_000i64) as u64).unwrap(); // 5 ms
+    }
+    for (slot, start) in [(0, 0x200), (1, 0x300), (2, 0x300)] {
+        spawn(&mut h, slot, start);
+    }
+    // Thread 1: sleep 5 ms, release all three units, exit.
+    h.code(0, |cpu, ctx, _| {
+        guest_call(cpu, ctx, token(99), &[0, 0, DATA + 0x28], CODE + 0x10)
+    });
+    h.code(0x10, |cpu, ctx, _| {
+        guest_call(cpu, ctx, token(132), &[SEM, 0, 3, 0], CODE + 0x20)
+    });
+    h.code(0x20, |cpu, ctx, _| {
+        assert_eq!(cpu.eax, 0, "previous semaphore count");
+        cpu.eax = 0;
+        ctx.memory().ret(cpu, 0)
+    });
+    // Thread 2: sleep 1 ms before it waits.
+    h.code(0x200, |cpu, ctx, _| {
+        guest_call(cpu, ctx, token(99), &[0, 0, DATA + 0x20], CODE + 0x300)
+    });
+    // Threads 2 to 4: wait on the semaphore, log, exit.
+    h.code(0x300, |cpu, ctx, _| {
+        guest_call(cpu, ctx, token(159), &[SEM, 0, 0, 0, 0], CODE + 0x310)
+    });
+    h.code(0x310, |cpu, ctx, _| {
+        assert_eq!(cpu.eax, status::SUCCESS);
+        log(ctx, ctx.thread_id)?;
+        ctx.memory().ret(cpu, 4)
+    });
+    assert_eq!(
+        machine.run(50).unwrap(),
+        RunOutcome::Complete {
+            exits: [(1, 0), (2, 0), (3, 0), (4, 0)].into()
+        }
+    );
+    assert_eq!(logged(&h), [3, 4, 2]);
+    assert_eq!(h.get(SEM + 4), 0);
+}
+
+/// Wake order, pinned. One wake pass readies every due sleeper first, by
+/// thread ID, then every timed-out waiter, in wait order. Threads 2 and 4
+/// start their sleep and their wait after threads 3 and 5 do, and one
+/// jump of the clock past all four deadlines readies 2, 3, then 5, 4.
+#[test]
+fn one_wake_pass_readies_sleepers_by_thread_id_then_waiters_in_wait_order() {
+    let mut h = Harness::new();
+    let mut machine = machine(&h);
+    const EVENT: u32 = OBJECT;
+    h.success(108, &[EVENT, 1, 0]); // a synchronization event, never set
+    {
+        let mut m = h.runtime.memory();
+        m.set_u64(DATA + 0x20, (-10_000i64) as u64).unwrap(); // 1 ms
+        m.set_u64(DATA + 0x28, (-20_000i64) as u64).unwrap(); // 2 ms
+        m.set_u64(DATA + 0x30, (-100_000i64) as u64).unwrap(); // 10 ms
+    }
+    for (slot, start) in [(0, 0x200), (1, 0x300), (2, 0x400), (3, 0x500)] {
+        spawn(&mut h, slot, start);
+    }
+    // Thread 1: sleep 2 ms, by when 2 and 4 have gone back to sleep and
+    // to wait, then move the clock 20 ms (one wake pass) and exit.
+    h.code(0, |cpu, ctx, _| {
+        guest_call(cpu, ctx, token(99), &[0, 0, DATA + 0x28], CODE + 0x10)
+    });
+    let (kernel, runtime) = (h.kernel.clone(), h.runtime.clone());
+    h.code(0x10, move |cpu, ctx, _| {
+        kernel.advance_time(&runtime, 200_000).unwrap();
+        cpu.eax = 0;
+        ctx.memory().ret(cpu, 0)
+    });
+    // Sleepers: thread 2 sleeps 1 ms, then 10 ms; thread 3 sleeps 10 ms.
+    h.code(0x200, |cpu, ctx, _| {
+        guest_call(cpu, ctx, token(99), &[0, 0, DATA + 0x20], CODE + 0x300)
+    });
+    h.code(0x300, |cpu, ctx, _| {
+        guest_call(cpu, ctx, token(99), &[0, 0, DATA + 0x30], CODE + 0x310)
+    });
+    h.code(0x310, |cpu, ctx, _| {
+        assert_eq!(cpu.eax, status::SUCCESS);
+        log(ctx, ctx.thread_id)?;
+        ctx.memory().ret(cpu, 4)
+    });
+    // Waiters: thread 4 sleeps 1 ms, then waits 10 ms; thread 5 waits 10 ms.
+    h.code(0x400, |cpu, ctx, _| {
+        guest_call(cpu, ctx, token(99), &[0, 0, DATA + 0x20], CODE + 0x500)
+    });
+    h.code(0x500, |cpu, ctx, _| {
+        guest_call(
+            cpu,
+            ctx,
+            token(159),
+            &[EVENT, 0, 0, 0, DATA + 0x30],
+            CODE + 0x510,
+        )
+    });
+    h.code(0x510, |cpu, ctx, _| {
+        assert_eq!(cpu.eax, status::TIMEOUT);
+        log(ctx, ctx.thread_id)?;
+        cpu.eax = 0;
+        ctx.memory().ret(cpu, 4)
+    });
+    assert_eq!(
+        machine.run(50).unwrap(),
+        RunOutcome::Complete {
+            exits: [(1, 0), (2, 0), (3, 0), (4, 0), (5, 0)].into()
+        }
+    );
+    assert_eq!(logged(&h), [2, 3, 5, 4]);
+}

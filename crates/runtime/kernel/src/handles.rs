@@ -7,6 +7,9 @@ pub type ObjectId = u32;
 pub struct HandleTable {
     next: u32,
     entries: BTreeMap<u32, ObjectId>,
+    /// Live handles per object: `entries` inverted, so `references` is a
+    /// lookup rather than a scan. Derived; not saved.
+    counts: BTreeMap<ObjectId, usize>,
 }
 impl HandleTable {
     /// Fails with STATUS_INSUFFICIENT_RESOURCES once `limits::MAX_HANDLES`
@@ -15,6 +18,7 @@ impl HandleTable {
         let handle = self.next_value()?;
         self.next = handle;
         self.entries.insert(handle, object);
+        *self.counts.entry(object).or_default() += 1;
         Ok(handle)
     }
     /// Whether one more `insert` would succeed. Callers with side effects
@@ -40,7 +44,14 @@ impl HandleTable {
             .ok_or(status::INVALID_HANDLE)
     }
     pub fn close(&mut self, handle: u32) -> Result<ObjectId, NtStatus> {
-        self.entries.remove(&handle).ok_or(status::INVALID_HANDLE)
+        let object = self.entries.remove(&handle).ok_or(status::INVALID_HANDLE)?;
+        if let Some(count) = self.counts.get_mut(&object) {
+            *count -= 1;
+            if *count == 0 {
+                self.counts.remove(&object);
+            }
+        }
+        Ok(object)
     }
     pub fn duplicate(&mut self, handle: u32) -> Result<u32, NtStatus> {
         let id = self.get(handle)?;
@@ -52,9 +63,77 @@ impl HandleTable {
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
+    /// Live handles to `object`.
     pub fn references(&self, object: ObjectId) -> usize {
-        self.entries.values().filter(|id| **id == object).count()
+        self.counts.get(&object).copied().unwrap_or(0)
     }
 }
 
-crate::snapshot::persist_struct!(HandleTable { next, entries });
+/// Saved as `next` and `entries`; the counts are rebuilt on load.
+impl crate::snapshot::Persist for HandleTable {
+    fn put(&self, w: &mut snapshot::codec::Writer) {
+        crate::snapshot::Persist::put(&self.next, w);
+        crate::snapshot::Persist::put(&self.entries, w);
+    }
+    fn get(r: &mut snapshot::codec::Reader<'_>) -> Result<Self, crate::snapshot::CodecError> {
+        use crate::snapshot::Persist;
+        let next = u32::get(r)?;
+        let entries: BTreeMap<u32, ObjectId> = Persist::get(r)?;
+        let mut counts = BTreeMap::<ObjectId, usize>::new();
+        for object in entries.values() {
+            *counts.entry(*object).or_default() += 1;
+        }
+        Ok(Self {
+            next,
+            entries,
+            counts,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `references` counts live handles per object through insert,
+    /// duplicate and close, as a scan of the table would.
+    #[test]
+    fn references_track_insert_duplicate_close() {
+        let mut t = HandleTable::default();
+        let scan = |t: &HandleTable, o| t.entries.values().filter(|id| **id == o).count();
+        let a = t.insert(0x100).unwrap();
+        let b = t.duplicate(a).unwrap();
+        let c = t.insert(0x200).unwrap();
+        for o in [0x100, 0x200, 0x300] {
+            assert_eq!(t.references(o), scan(&t, o));
+        }
+        assert_eq!(t.references(0x100), 2);
+        t.close(a).unwrap();
+        assert_eq!(t.references(0x100), 1);
+        t.close(b).unwrap();
+        assert_eq!(t.references(0x100), 0);
+        assert!(t.close(b).is_err());
+        assert_eq!(t.references(0x100), 0);
+        t.close(c).unwrap();
+        assert_eq!(t.references(0x200), 0);
+        assert!(t.counts.is_empty());
+    }
+
+    /// A saved table loads with the same counts.
+    #[test]
+    fn references_survive_a_save_and_load() {
+        use crate::snapshot::Persist;
+        let mut t = HandleTable::default();
+        let a = t.insert(0x100).unwrap();
+        t.duplicate(a).unwrap();
+        t.insert(0x200).unwrap();
+        let mut w = snapshot::codec::Writer::new();
+        t.put(&mut w);
+        let bytes = w.into_bytes();
+        let mut r = snapshot::codec::Reader::new(&bytes, "handles");
+        let back = <HandleTable as Persist>::get(&mut r).unwrap();
+        assert_eq!(back.entries, t.entries);
+        assert_eq!(back.counts, t.counts);
+        assert_eq!(back.references(0x100), 2);
+    }
+}

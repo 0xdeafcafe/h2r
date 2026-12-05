@@ -427,3 +427,59 @@ mod mutants {
         assert_eq!(h.success(187, &[handle]), 0);
     }
 }
+
+/// WaitAny takes the lowest-indexed signalled object and consumes only
+/// it; the rest keep their state for the next wait.
+#[test]
+fn wait_any_takes_the_first_signalled_object_and_only_it() {
+    let mut h = Harness::new();
+    h.success(108, &[DATA, 1, 0]); // synchronization event, clear
+    h.success(112, &[DATA + 0x20, 1, 3]); // semaphore, one unit
+    h.success(108, &[DATA + 0x40, 1, 1]); // synchronization event, set
+    h.set(DATA + 0x100, DATA);
+    h.set(DATA + 0x104, DATA + 0x20);
+    h.set(DATA + 0x108, DATA + 0x40);
+    h.runtime.memory().set_u64(DATA + 0x110, 0).unwrap();
+    let any = [3, DATA + 0x100, 1, 0, 0, 0, DATA + 0x110, 0];
+    assert_eq!(h.success(158, &any), 1);
+    assert_eq!(h.get(DATA + 0x24), 0);
+    assert_eq!(h.get(DATA + 0x44), 1);
+    assert_eq!(h.success(158, &any), 2);
+    assert_eq!(h.get(DATA + 0x44), 0);
+    assert_eq!(h.success(158, &any), status::TIMEOUT);
+}
+
+/// The 64-object edge (MAXIMUM_WAIT_OBJECTS): WaitAny reports index 63,
+/// WaitAll with one clear object consumes nothing, and with all set
+/// consumes all 64. A 65th object is refused.
+#[test]
+fn sixty_four_object_waits_report_the_last_index_and_stay_atomic() {
+    let mut h = Harness::new();
+    const EVENTS: u32 = DATA + 0x1000;
+    const LIST: u32 = DATA + 0x2000;
+    const TIMEOUT: u32 = DATA + 0x110;
+    h.runtime.memory().set_u64(TIMEOUT, 0).unwrap();
+    for i in 0..64 {
+        let event = EVENTS + i * 0x10;
+        h.success(108, &[event, 1, (i == 63) as u32]);
+        h.set(LIST + i * 4, event);
+    }
+    let any = [64, LIST, 1, 0, 0, 0, TIMEOUT, 0];
+    let all = [64, LIST, 0, 0, 0, 0, TIMEOUT, 0];
+    assert_eq!(h.success(158, &any), 63);
+    assert_eq!(h.get(EVENTS + 63 * 0x10 + 4), 0);
+    for i in 0..63 {
+        h.set(EVENTS + i * 0x10 + 4, 1);
+    }
+    assert_eq!(h.success(158, &all), status::TIMEOUT);
+    for i in 0..63 {
+        assert_eq!(h.get(EVENTS + i * 0x10 + 4), 1, "event {i} consumed");
+    }
+    h.set(EVENTS + 63 * 0x10 + 4, 1);
+    assert_eq!(h.success(158, &all), status::SUCCESS);
+    for i in 0..64 {
+        assert_eq!(h.get(EVENTS + i * 0x10 + 4), 0, "event {i} left set");
+    }
+    let too_many = [65, LIST, 1, 0, 0, 0, TIMEOUT, 0];
+    assert_eq!(h.success(158, &too_many), status::INVALID_PARAMETER);
+}

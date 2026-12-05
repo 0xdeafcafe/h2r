@@ -253,6 +253,7 @@ impl Machine {
                 },
             );
             core.objects.insert(object, Object::Thread { tid: 1 });
+            core.unstarted = true;
             core.ready.push_back(1);
             core.next_tid = 2;
         }
@@ -362,7 +363,15 @@ impl Machine {
         Ok(())
     }
     fn collect_threads(&mut self) -> Result<(), Error> {
-        for (&id, record) in &mut self.kernel.lock().threads {
+        let mut core = self.kernel.lock();
+        if !core.unstarted {
+            return Ok(());
+        }
+        // Cleared first: a fault below leaves the rest for the next call
+        // only if it sets the flag again, so set it back on the way out.
+        core.unstarted = false;
+        let core = &mut *core;
+        for (&id, record) in &mut core.threads {
             if let Some(mut cpu) = record.initial_cpu.take() {
                 let mut ctx = ExecCtx::new(Arc::clone(&self.runtime), id);
                 if id != 1 {
@@ -1336,6 +1345,7 @@ impl Core {
                     },
                 );
                 self.objects.insert(object, Object::Thread { tid: id });
+                self.unstarted = true;
                 if !suspended {
                     self.ready.push_back(id);
                 }

@@ -208,6 +208,11 @@ pub(crate) struct Core {
     /// Pages marked by MmPersistContiguousMemory.
     persistent: BTreeSet<u32>,
     sections: BTreeMap<u32, sections::Section>,
+    /// Some thread record may still hold its `initial_cpu`: set when a
+    /// thread is made or a snapshot loads, cleared once
+    /// `Machine::collect_threads` has built every context. Saves that pass
+    /// its walk of every thread on every slice.
+    unstarted: bool,
 }
 
 /// One HAL_SHUTDOWN_REGISTRATION recorded by HalRegisterShutdownNotification.
@@ -338,6 +343,7 @@ impl Kernel {
                 shutdown: Vec::new(),
                 persistent: BTreeSet::new(),
                 sections: BTreeMap::new(),
+                unstarted: false,
             }),
             deferred: Mutex::new(Vec::new()),
         });

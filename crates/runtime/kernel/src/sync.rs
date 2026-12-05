@@ -30,6 +30,8 @@ pub(crate) enum Object {
 /// OwnerThread (KTHREAD) and Abandoned. SignalState is 1 when free and
 /// 1 - recursion while owned.
 pub(crate) const MUTANT_TYPE: u8 = 2;
+/// MAXIMUM_WAIT_OBJECTS: the most objects one wait may name.
+const MAXIMUM_WAIT_OBJECTS: usize = 64;
 pub(crate) const MUTANT_SIZE: u32 = 0x20;
 const MUTANT_LIST_ENTRY: u32 = 0x10;
 const MUTANT_OWNER: u32 = 0x18;
@@ -200,34 +202,47 @@ impl Core {
         all: bool,
         tid: u32,
     ) -> Result<Option<u32>, GuestFault> {
-        let mut kinds = Vec::new();
-        let mut available = Vec::new();
-        for &address in objects {
+        // A wait names at most MAXIMUM_WAIT_OBJECTS (`wait` checks), so the
+        // kinds and the signalled set fit on the stack: no allocation per
+        // test, and a wake pass tests every waiter.
+        if objects.len() > MAXIMUM_WAIT_OBJECTS {
+            return Err(GuestFault {
+                addr: objects[0],
+                len: 16,
+                access: Access::Read,
+                reason: runtime::guest::FaultReason::InvalidOperation,
+            });
+        }
+        let mut kinds = [Object::Mutant; MAXIMUM_WAIT_OBJECTS];
+        let mut available = 0u64;
+        for (i, &address) in objects.iter().enumerate() {
             let kind = self.ensure_object(memory, address)?.ok_or(GuestFault {
                 addr: address,
                 len: 16,
                 access: Access::Read,
                 reason: runtime::guest::FaultReason::InvalidOperation,
             })?;
-            kinds.push(kind);
+            kinds[i] = kind;
             // A mutant is also available to the thread that already owns it.
-            available.push(
-                memory.u32(address + 4)? as i32 > 0
-                    || kind == Object::Mutant && self.mutant_owners.get(&address) == Some(&tid),
-            );
+            if memory.u32(address + 4)? as i32 > 0
+                || kind == Object::Mutant && self.mutant_owners.get(&address) == Some(&tid)
+            {
+                available |= 1 << i;
+            }
         }
         let selected = if all {
-            if !available.iter().all(|s| *s) {
+            if available.count_ones() as usize != objects.len() {
                 return Ok(None);
             }
-            (0..objects.len()).collect::<Vec<_>>()
+            0..objects.len()
         } else {
-            let Some(i) = available.iter().position(|s| *s) else {
+            if available == 0 {
                 return Ok(None);
-            };
-            vec![i]
+            }
+            let i = available.trailing_zeros() as usize;
+            i..i + 1
         };
-        for &i in &selected {
+        for i in selected.clone() {
             if matches!(
                 kinds[i],
                 Object::Event { manual: false }
@@ -243,7 +258,7 @@ impl Core {
             }
         }
         let mut abandoned = false;
-        for &i in &selected {
+        for i in selected.clone() {
             let address = objects[i];
             match kinds[i] {
                 Object::Event { manual: false }
@@ -263,7 +278,11 @@ impl Core {
         } else {
             status::WAIT_0
         };
-        Ok(Some(if all { base } else { base + selected[0] as u32 }))
+        Ok(Some(if all {
+            base
+        } else {
+            base + selected.start as u32
+        }))
     }
     /// KiWaitSatisfyMutant: one more level of ownership for `tid`. Returns
     /// whether the mutant had been abandoned (the flag is cleared).
@@ -366,7 +385,7 @@ impl Core {
             alertable,
             mode,
         } = options;
-        if objects.is_empty() || objects.len() > 64 || mode as u8 > 1 {
+        if objects.is_empty() || objects.len() > MAXIMUM_WAIT_OBJECTS || mode as u8 > 1 {
             return Ok(Action::status(status::INVALID_PARAMETER));
         }
         if alertable {
@@ -450,26 +469,48 @@ impl Core {
         memory: &mut Guest,
         due: impl Fn(u64) -> bool,
     ) -> Result<(), GuestFault> {
-        let sleeping: Vec<_> = self
+        // Most passes ready no sleeper: look before collecting, so the pass
+        // allocates nothing. Sleepers ready in thread ID order.
+        let any_sleeper = self
             .threads
-            .iter()
-            .filter_map(|(&id, r)| {
-                matches!(r.state, State::Sleeping(deadline) if due(deadline)).then_some(id)
-            })
-            .collect();
-        for tid in sleeping {
-            self.mark_ready(memory, tid, Value::U32(status::SUCCESS))?;
+            .values()
+            .any(|r| matches!(r.state, State::Sleeping(deadline) if due(deadline)));
+        if any_sleeper {
+            let sleeping: Vec<_> = self
+                .threads
+                .iter()
+                .filter_map(|(&id, r)| {
+                    matches!(r.state, State::Sleeping(deadline) if due(deadline)).then_some(id)
+                })
+                .collect();
+            for tid in sleeping {
+                self.mark_ready(memory, tid, Value::U32(status::SUCCESS))?;
+            }
         }
-        let queue = std::mem::take(&mut self.wait_order);
-        for tid in queue {
-            let state = self.threads[&tid].state.clone();
-            let result = match state {
+        // Waiters are tested in wait order. The queue turns over in place:
+        // each one is popped from the front and, still waiting, pushed to
+        // the back, so after `len` turns it holds the ones left in their
+        // old order, with no new queue per pass.
+        for _ in 0..self.wait_order.len() {
+            let tid = self.wait_order.pop_front().expect("counted");
+            let record = self.threads.get_mut(&tid).expect("waiting thread");
+            let result = match &mut record.state {
                 State::Waiting(Wait::Objects {
                     objects,
                     all,
                     deadline,
                 }) => {
-                    if let Some(status) = self.acquire(memory, &objects, all, tid)? {
+                    let (all, deadline) = (*all, *deadline);
+                    // Lent out for the test rather than cloned; nothing the
+                    // test reaches reads this thread's wait list.
+                    let list = std::mem::take(objects);
+                    let acquired = self.acquire(memory, &list, all, tid);
+                    if let State::Waiting(Wait::Objects { objects, .. }) =
+                        &mut self.threads.get_mut(&tid).expect("waiting thread").state
+                    {
+                        *objects = list;
+                    }
+                    if let Some(status) = acquired? {
                         Some(Value::U32(status))
                     } else if deadline.is_some_and(&due) {
                         Some(Value::U32(status::TIMEOUT))
@@ -478,6 +519,7 @@ impl Core {
                     }
                 }
                 State::Waiting(Wait::Critical(address)) => {
+                    let address = *address;
                     if self.critical[&address].owner.is_none() {
                         let c = self.critical.get_mut(&address).unwrap();
                         c.owner = Some(tid);
@@ -498,25 +540,30 @@ impl Core {
         }
         Ok(())
     }
+    /// Free every kernel-owned object with no handle, pin, waiter or mutant
+    /// owner, in address order. Handle counts are a lookup
+    /// (`HandleTable::references`); the waited objects are gathered once
+    /// per pass, and only for the objects left after the cheap tests.
     pub(crate) fn collect_objects(&mut self) {
-        // Follow-up: maintain reverse counts instead of scanning handles and
-        // every thread's wait objects for every owned object on each wake.
-        let unused: Vec<_> = self
-            .owned_objects
-            .iter()
-            .copied()
-            .filter(|object| {
-                let handled = self.handles.references(*object) != 0;
-                let pinned = self.references.get(object).copied().unwrap_or(0) != 0;
-                let waited = self.threads.values().any(|record| {
-                    matches!(&record.state, State::Waiting(Wait::Objects { objects, .. })
+        let mut unused: Vec<u32> = Vec::new();
+        for &object in &self.owned_objects {
+            let handled = self.handles.references(object) != 0;
+            let pinned = self.references.get(&object).copied().unwrap_or(0) != 0;
+            // An owned mutant stays linked in its owner's mutant list.
+            let owned = self.mutant_owners.contains_key(&object);
+            if !handled && !pinned && !owned {
+                unused.push(object);
+            }
+        }
+        if unused.is_empty() {
+            return;
+        }
+        unused.retain(|object| {
+            !self.threads.values().any(|record| {
+                matches!(&record.state, State::Waiting(Wait::Objects { objects, .. })
                     if objects.contains(object))
-                });
-                // An owned mutant stays linked in its owner's mutant list.
-                let owned = self.mutant_owners.contains_key(object);
-                !handled && !pinned && !waited && !owned
             })
-            .collect();
+        });
         for object in unused {
             self.owned_objects.remove(&object);
             self.objects.remove(&object);
@@ -924,7 +971,7 @@ impl Core {
                 );
             }
             ord::KE_WAIT_FOR_MULTIPLE_OBJECTS | ord::NT_WAIT_FOR_MULTIPLE_OBJECTS_EX => {
-                if a.get(0) == 0 || a.get(0) > 64 || a.get(2) > 1 {
+                if a.get(0) == 0 || a.get(0) as usize > MAXIMUM_WAIT_OBJECTS || a.get(2) > 1 {
                     return Ok(Action::status(status::INVALID_PARAMETER));
                 }
                 let mut objects = Vec::new();
