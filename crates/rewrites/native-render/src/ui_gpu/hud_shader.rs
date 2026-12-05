@@ -200,17 +200,13 @@ impl HudPipeline {
     pub(super) fn bind(
         &self,
         device: &wgpu::Device,
+        reuse: &mut super::reuse::Reuse,
         textures: &dyn super::OverlayTextures,
         batch: &crate::overlay::OverlayBatch,
         fallback_sampler: &wgpu::Sampler,
         pixel: &PixelUniforms,
     ) -> Option<(wgpu::BindGroup, wgpu::BindGroup)> {
-        use wgpu::util::DeviceExt;
-        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("HUD constants"),
-            contents: &pixel.to_bytes(),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
+        let buffer = reuse.buffer(device, "HUD constants", &pixel.to_bytes(), wgpu::BufferUsages::UNIFORM);
         let constants = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("HUD constants"),
             layout: &self.uniforms,
