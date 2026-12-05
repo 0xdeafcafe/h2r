@@ -103,6 +103,29 @@ pub struct ModelStats {
     pub missing_attributes: u32,
 }
 
+/// A vertex's weights as the skin applies them: the positive, finite ones
+/// scaled to sum to one, the rest zero; all of it on the first slot when
+/// none is positive.
+///
+/// The decoded weights are bytes over 255 (`tags::geometry`,
+/// `Vertices::node_weights`) and need not sum to one. The skin is a sum
+/// of whole node matrices in world space (`Σ wₖ · N · I · p`), so a sum
+/// short of one by `e` pulls the vertex `e` of its distance from the
+/// world origin towards it: a weighted vertex of a body tens of units
+/// from the origin lands well outside the body, and the shadow caster
+/// skinned from it drew a stripe across its tile (docs/rewrites/native-render/lighting/native-shadows.md,
+/// "The object shadows in the one frame"). Weights that sum to one leave
+/// it at the body's skin.
+pub fn affine_weights(w: [f32; 4]) -> [f32; 4] {
+    let kept = w.map(|x| if x > 0.0 && x.is_finite() { x } else { 0.0 });
+    let total: f32 = kept.iter().sum();
+    if total > 0.0 && total.is_finite() {
+        kept.map(|x| x / total)
+    } else {
+        [1.0, 0.0, 0.0, 0.0]
+    }
+}
+
 /// A built model.
 #[derive(Clone, Debug, Default)]
 pub struct Model {
@@ -129,6 +152,7 @@ impl Model {
     }
 
     /// [`Model::build`] with the blend rows and rigid nodes of `skin`.
+    /// A vertex's weights are scaled to sum to one ([`affine_weights`]).
     /// Vertex node indices past the nodes name blend rows; a section with
     /// no vertex nodes is rigid on its own node, else on its node map's
     /// first entry. Node indices that name no row are bound to node 0 and
@@ -198,11 +222,11 @@ impl Model {
             let base = m.vertices.len() as u32;
             for i in 0..n {
                 let (nodes, weights) = if skinned {
-                    let w = s.node_weights[i];
+                    let (indices, w) = (s.node_indices[i], affine_weights(s.node_weights[i]));
                     let mut nodes = [0u8; 4];
                     for k in 0..4 {
                         // A zero weight's index is padding: do not count it.
-                        nodes[k] = if w[k] > 0.0 { map(s.node_indices[i][k], &mut m.stats.bad_nodes) } else { 0 };
+                        nodes[k] = if w[k] > 0.0 { map(indices[k], &mut m.stats.bad_nodes) } else { 0 };
                     }
                     (nodes, w)
                 } else {
@@ -549,6 +573,37 @@ mod tests {
         let m = Model::build_skinned(&input, &SkinInput { name: "arm".into(), blends, ..Default::default() });
         assert_eq!(m.stats.bad_nodes, 0);
         assert_eq!(m.blends[1], vec![(0, 0.5), (1, 0.5)]);
+    }
+
+    /// Weights of 128 and 126 over 255 sum short of one. The body stands a
+    /// thousand units from the world origin, in its rest pose: the vertex
+    /// on both nodes is where its rest position puts it, not 2/255 of the
+    /// way to the origin (eight units off, far outside the caster's
+    /// sphere, a stripe across its shadow tile).
+    #[test]
+    fn weights_short_of_one_skin_to_the_body_not_towards_the_origin() {
+        let mut input = arm();
+        input.sections[0].node_map.clear();
+        input.sections[0].node_indices[1] = [0, 1, 0, 0];
+        input.sections[0].node_weights[1] = [128.0 / 255.0, 126.0 / 255.0, 0.0, 0.0];
+        let m = Model::build(&input);
+        let w = m.vertices[1].weights;
+        assert!((w.iter().sum::<f32>() - 1.0).abs() < 1e-6, "{w:?}");
+        let at = |x: f32| NodeMatrix { position: [x, 0.0, 0.0], ..NodeMatrix::IDENTITY };
+        // The rest frames (node 1's at x = 1) moved a thousand along x.
+        let posed = [at(1000.0), at(1001.0)];
+        let p = m.skin(&m.vertices[1], &posed);
+        assert!((p[0] - 1002.0).abs() < 1e-3 && p[1].abs() < 1e-6 && p[2].abs() < 1e-6, "{p:?}");
+        let skinned = crate::sun_casters::skin_within(&m, &posed, Some(([1001.0, 0.5, 0.0], 1.2)));
+        assert_eq!((skinned.far, skinned.unplaced), (0, 0));
+        assert_eq!(skinned.mesh.indices.len(), 3);
+    }
+
+    #[test]
+    fn affine_weights_drop_what_weighs_nothing_and_fall_back_to_the_first_slot() {
+        assert_eq!(affine_weights([0.5, 0.25, 0.25, 0.0]), [0.5, 0.25, 0.25, 0.0]);
+        assert_eq!(affine_weights([0.5, 0.5, -1.0, f32::NAN]), [0.5, 0.5, 0.0, 0.0]);
+        assert_eq!(affine_weights([0.0; 4]), [1.0, 0.0, 0.0, 0.0]);
     }
 
     #[test]
