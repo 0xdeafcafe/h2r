@@ -1,0 +1,89 @@
+# Halo 3 in the tag store: one map, Halo 2 engine
+
+Status: Design. Nothing is built; "Slices" is the build order.
+Code: none yet. Planned: `crates/tools/h3map` (reader), `crates/formats/xma` (XMA2 decoder), a `halo3\` importer beside `crates/tools/h1store`.
+Switch: none. The level takes the `game.sandbox` setting like a Halo 1 level ([asset-store.md](../h1/asset-store.md)).
+
+A Halo 3 (Xbox 360) multiplayer map, read from the owner's `halo3.iso`, has its visible assets imported once into the tag store under `halo3\`, beside Halo 2's and Halo 1's. The level then builds on load like a Halo 1 level. It is drawn with Halo 3's own materials ported natively and lit by Halo 3's own SH lighting through Halo 2's renderer, under Halo 2 fog, with a Halo 1, Halo 2 or (later) Halo 3 sandbox. The Halo 3 executable is not recompiled or decompiled: it is the spec for the native ports, read in Ghidra.
+
+| Owner's pick | Choice |
+|---|---|
+| First map | Guardian: indoor, four material families, no water |
+| Materials | Hand-ported to Rust + WGSL, one family at a time, like Halo 1's nine families |
+| Static lighting | Halo 3's SH data goes into Halo 2's renderer, through the lightmap bundle of [gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md) |
+| Fog | Halo 2's, authored per level |
+| Sound | Our own XMA2 decoder in Rust; no external tool |
+| Milestone 1 | Guardian playable with the Halo 1 and Halo 2 sandboxes, with its ambient sound |
+
+## Pipeline
+
+```mermaid
+flowchart LR
+  iso[halo3.iso] --> xdvdfs[XDVDFS at the XGD2 game partition]
+  xdvdfs --> map[guardian.map + shared.map + mainmenu.map]
+  map --> h3map[h3map: header, sections, tag index, zone/play pages]
+  h3map --> conv[per-tag converters]
+  conv --> store[tag store: halo3\ keys]
+  conv --> lm[lightmap bundle: SH layers]
+  store --> level[level entry: scenario + BSP]
+  level --> build[build on load, per sandbox]
+  xex[default.xex] --> ghidra[Ghidra via XEXLoaderWV] -.spec.-> conv
+```
+
+## The source data
+
+| Part | What it is | Our work |
+|---|---|---|
+| Disc | Xbox 360 XGD2; the game partition is an XDVDFS volume at a fixed offset | Teach `crates/formats/xiso` the offset |
+| Map container | Cache version 11, big-endian; header, four sections (debug, resource, tag, locale), each mapped by a per-section mask | `h3map` |
+| Tags | Uncompressed memory image; every tag of a multiplayer map is in its own file | Typed definitions, our own |
+| Resources | `zone` lists resources, `play` lists pages; a page is stored or raw Deflate, and may live in `shared.map` or `mainmenu.map` | `h3map` opens the shared maps too |
+| Bitmaps | Xenos 2D-tiled DXT and DXN | Untile, then the store's `bitm` |
+| Geometry | `render_geometry` with compressed positions and texcoords (bounds in the compression info) | To Halo 2 `sbsp` clusters and instances |
+| Collision | `collision_bsp`; Halo 3's MOPP | Convert the BSP, regenerate the MOPP with `mopp::build_structure` |
+| Static lighting | Per-texel SH lightmaps, per-vertex SH for instances, dominant light | Write SH layers into the lightmap bundle |
+| Materials | `rm*` tags pick options from a `render_method_definition`; `rmt2` names compiled Xenos shaders | Native families; the microcode is read as spec |
+| Sky | `sky_atm_parameters`; no Halo 2 fog tags | Halo 2 fog authored for the level |
+| Sound | XMA2 in `snd!` resources | `crates/formats/xma` |
+
+Guardian's material families: `shader` (most surfaces), `halogram`, `decal`, `terrain`.
+
+## Lighting
+
+Halo 3 stores incident SH in world space with the sun folded in. The lightmap bundle stores linear SH in the tangent frame, divided by `ambient`, with the sun in its own layers ([gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md)). The bundle gains a basis field and per-coefficient layers so a Halo 3 level can carry quadratic SH, its own lightmap charts and the per-vertex streams it reserves. One WGSL lighting arm reads both Halo 2 bakes and Halo 3 imports. The lighting work owns the bundle format and the arm; the Halo 3 import only writes bundles.
+
+## Sources
+
+| Source | Use |
+|---|---|
+| Our `halo3.iso` and `default.xex` (in Ghidra) | Proof of layout and behaviour |
+| Assembly's retail Halo 3 plugins and Blamite | Names used as our own; code re-derived, never copied (GPL-3) |
+| blam-tags `halo3_mcc` definitions | Hints only: PC layouts, checked against 360 data |
+| XEXLoaderWV | Ghidra loader for the XEX; no PDB or MAP input |
+| FFmpeg's XMA2 decoder | Reading only (LGPL); our decoder is written from the format |
+
+Not used: projects derived from leaked builds, a decompilation of retail `default.xex` with Bungie symbol names, and blam-tags' Xbox 360 cache code (written against a development build).
+
+## Slices
+
+| # | Slice | Proof |
+|---|---|---|
+| 0 | `default.xex` in a Ghidra project (XEXLoaderWV built for our pinned Ghidra), functions exported | Function count and the render entry points named |
+| 1 | `h3map`: disc partition, header, sections, tag index, names, zone/play pages, shared maps | Every page of Guardian decompresses to its recorded size |
+| 2 | Typed definitions: `scnr`, `sbsp`, `sLdT`, `mode`, `bitm`, `rm*`, `rmt2`, `rmdf`, `rmop`, `skya`, `coll`, `phmo`, `scen` | Byte-identical round trip per tag |
+| 3 | Bitmaps: untiling and formats into `bitm` | Studio render of Guardian's bitmaps |
+| 4 | Geometry and collision into `sbsp`, MOPP regenerated | Walk the BSP headless |
+| 5 | SH into the lightmap bundle (with the lighting work) | Studio render against a Halo 3 capture |
+| 6 | Material families: `shader`, `terrain`, `decal`, `halogram` | Per-family render checks |
+| 7 | Scenario: spawns, netgame flags, scenery, Halo 2 fog, level entry, sandbox rows | Guardian in the map list, played with both sandboxes |
+| 8 | XMA2 decoder; ambient sounds into `snd!` | Decoded samples against the page sizes; heard in game |
+| 9 | Later: the Halo 3 sandbox (weapons, vehicles, bipeds, `jmad`) | |
+
+The store's `halo1` prefix, folder names and `Game` enum are parameterised before slice 7 (`crates/tools/h1store/src/key.rs`, `crates/tools/workspace/src/{level_sandbox,sandbox}.rs`).
+
+## Not verified
+
+- The codec table in `ugh!` and that every Guardian sound is XMA2.
+- The Deflate wrapper on every page kind and the mip-tail packing of tiled bitmaps.
+- The SH order and space of `sLdT` data, read from the tags rather than from names.
+- Stringid decoding; tag names come from the file-name table.
