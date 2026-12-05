@@ -48,8 +48,10 @@ length) on the vehicle and its attached objects. No other read of bit 15
 was found (every `vehi +0x1cc` load followed by a bit 15 test, over the
 whole `.text`). The retail ghost driver holds it (`0x801c`); Halo 1 has no
 such flag and its graphs no such state, so a rebuilt seat never takes it.
-It is not a grenade switch: the converted ghost driver throwing grenades is
-unexplained.
+
+Bit 15 is not a grenade switch: a rider throws when its seat mode holds
+`throw_grenade` ([models-animation reference](2026-12-05-models-animation-reference.md#unit-graphs),
+"No throw from a seat").
 
 ### Boarding
 
@@ -108,8 +110,8 @@ Test: `a_seat_with_no_enter_marker_gets_halo_1s_entry_point`,
 | Region | a gripping point's is the root node's collision region, any other's its own node's. One marker instance per permutation of the model's first region (D) |
 | Rotation | none. V: the retail warthog's tire markers are on node 0, 0.23 below it (wheel centres, 0.19 above the origin, where Halo 1's tire points are), facing out along their axles; the scorpion's tread markers are on node 0, unrotated. The axle rotation is not taken: one rule would give the scorpion's gripping treads it too, and no run has shown it helping |
 | Halo 2 point | names the marker (`+0`) and the collision region of the collision node named as the model node (friction `+0x44`, hover `+0x34`: the warthog's `tire`; the ghost's collision has one region, `__unnamed`). Friction material (`+0x3c`) stays null |
-| Steering | friction flags `+4` bit 2 (V: retail warthog front pair `0x26`, back pair `0x32`): Halo 1's first powered group steers, the second takes bit 3 on a jeep |
-| Order | points are written in Halo 1's mass-point order, and the phantom's spheres (the physics element's first multisphere, count at `+0x6c`, centres from `+0x70`, `0x10` each) in the same order (`write_vehicle_phantom`). E: friction point `i`'s suspension compression comes from phantom sphere `i` (loop at `0x2067dd`; `0x207ab0` writes the radius less the sphere's ground distance, clamped to the radius), so they pair by index |
+| Steering | friction flags `+4`, the counterpart point's of the same index (V: retail warthog front pair `0x26`, back pair `0x32`; every scorpion point `0x2`). E: the wheel update `0xf1f80` turns a point with bit 2 by the steering angle (object `+0x35c`, halved into a quaternion about z at `0xf1faf`; `0xf2111`) and one with bit 3 by its negative (`0xf2178`) |
+| Order | points are written left and right alternating, front to back, left first (`rebuild::friction_order`), and the phantom's spheres (the physics element's first multisphere, count at `+0x6c`, centres from `+0x70`, `0x10` each) in the same order (`write_vehicle_phantom`). E: friction point `i`'s suspension compression comes from phantom sphere `i` (loop at `0x2067dd`; `0x207ab0` writes the radius less the sphere's ground distance, clamped to the radius), so they pair by index. E: the tread update `0xf1cd0` gives each point its tread speed by index parity (`0xf1e70..0xf1e8b`, `test al, 1`, into the point's `+0x8c`) |
 | Region index `+0x48` | the region's own index among the `hlmt` regions, -1 for none (V: the retail warthog's 4, 7, 3, 6, its four wheel regions; the scorpion's -1). E: `0x205fd1` turns a point off once that region's damage state reaches `+0x42` |
 
 **Wheels and treads** (`convert::wheel_nodes`: the gripping points' nodes

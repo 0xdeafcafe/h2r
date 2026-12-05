@@ -88,8 +88,17 @@ space. V: Halo 1's mass point positions are in object space.
 
 Powered mass points become markers of the converted model (`Converter::powered_points`)
 and friction or hover points. Every point rides node 0 at its Halo 1 position
-with no rotation; a gripping point takes the root node's collision region;
-Halo 1's first powered group steers. A wheeled vehicle's body holds its wheel
+with no rotation; a gripping point takes the root node's collision region.
+Friction points are written in the engine's order (`rebuild::friction_order`):
+left and right alternating, front to back, left first, and each takes the
+counterpart point of its index's tuning.
+
+| Engine (E) | Reads the order as | Halo 1's own order gave |
+|---|---|---|
+| wheel update `0xf1f80` (warthog) | each point's flags: bit 2 steers it, bit 3 counter-steers; the retail front pair holds bit 2 | the back tires (listed first) the steering pair's flags, the front ones the hand brake's |
+| tread update `0xf1cd0` (scorpion) | index parity: even points one tread, odd the other; retail even points are left | two points of each side on each tread: no turn |
+
+A wheeled vehicle's body holds its wheel
 nodes above the hull's lowest point (`convert::held_wheels`), the converted
 scorpion holds its treads and the converted warthog leaves its tires out, as
 retail. Rules, retail measurements and the proof tests:
@@ -219,6 +228,9 @@ marine's shield shader and damage sections.
 | Camera tracks | built, not checked by eye | `rebuild::camera_track` |
 | Ghost hovering and driving on the hover phantom and the driver's power | built, not yet seen in a game run (re-import, then board and drive) | `rebuild::write_hover_phantom`, `rebuild::UNIT_POWERED_SEATS` |
 | Halo 1's own powered seats | not read; the counterpart's are written | `rebuild::copy_drive` |
+| Warthog and scorpion steering in a game run | built (`friction_order`), not yet seen in a game run (re-import, then drive and turn both) | `rebuild::friction_order` |
+| `vehicle_flags` high half | Halo 1's low half only: the retail warthog adds bits 17 and 20, the scorpion 19 and 20. Bit 17 lets the hand-brake state (`+0x348` bit 5, `0xef4f0`) set, which the friction points' hand-brake bit (bit 4) needs (`0x205be0`) | `rebuild::vehicle` |
+| AI riders' grenade throw | the marine, elite and grunt graphs still bind `throw_grenade` in their seat modes; the player's cyborg does not | `h1_assets::models::jmad` |
 | The ghost's `specific_type` (`+0x218`) and `vehicle_flags` bit 20 | the converted ghost holds 0 and Halo 1's low half; the retail ghost holds 1 and bit 20. `0xf1320` gates a type 4 with `specific_type` 1 when the object's `+0x10a` bit 2 is set; bit 20 is read at `0x115676` | `rebuild::vehicle` |
 | Converted hover box against retail's | a rule (D) where retail's boxes are hand-set; the converted ghost's box is not measured against the retail ghost's | `rebuild::hover_reach` |
 | Engine loops and attachments scaled by Halo 2 functions the rebuilt vehicles lack | may play at a fixed level | [rebuild-effects.md](rebuild-effects.md) |

@@ -2468,6 +2468,43 @@ fn sentinel_fixed_slots_build_a_runtime_idle_and_aim_overlay() {
     assert_eq!(graph.blend_screens.len(), 1);
 }
 
+/// Halo 2 starts a throw only when the rider's mode holds `throw_grenade`
+/// (`0xe8220`), and the retail Chief's seat modes hold none. The cyborg's
+/// seat classes fill their throw slot; the converted seat class keeps its
+/// other slots and drops the throw, while the standing class keeps it.
+#[test]
+fn a_seat_class_takes_no_grenade_throw() {
+    let (img, at) = synthetic_graph();
+    let mut g = h1::Graph::read(&img, at).unwrap();
+    g.animations[0].next_permutation = -1;
+    g.animations[1].first_permutation = 1;
+    g.animations[1].next_permutation = -1;
+    let mut slots = vec![-1; 39];
+    slots[0] = 0;
+    slots[20] = 0;
+    let unit = |label: &str| h1::UnitSlots {
+        label: label.into(),
+        classes: vec![h1::ClassSlots {
+            label: "rifle".into(),
+            slots: slots.clone(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    g.units = vec![unit("stand"), unit("crouch"), unit("W-driver"), unit("W-passenger")];
+    let (out, _) =
+        jmad::convert_graph_for(&g, None, &Default::default(), jmad::GraphRole::Player).unwrap();
+    let r = Raw32::new(out);
+    for mode in ["combat", "crouch"] {
+        let ty = r.ty([mode, "rifle", "any"]).unwrap();
+        assert_eq!(r.entries(ty + 4), [("idle".into(), 0), ("throw_grenade".into(), 0)], "{mode}");
+    }
+    for mode in ["warthog_d", "warthog_p"] {
+        let ty = r.ty([mode, "rifle", "any"]).unwrap();
+        assert_eq!(r.entries(ty + 4), [("idle".into(), 0)], "{mode}");
+    }
+}
+
 #[test]
 fn cyborg_action_overlay_and_damage_use_slot_indices() {
     let (mut img, at) = synthetic_graph();
