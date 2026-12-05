@@ -136,7 +136,13 @@ pub fn depth_plan(
     blur_combiner: &game_glow::Psdef,
     reference: f32,
 ) -> Result<Plan, String> {
-    let surface = |t: u32| Surface::of_target(t, view).ok_or(format!("target {t} in the depth of field"));
+    // The levels are the guest's targets 5 and 6, in the plan's first two
+    // surfaces; `frame.down` and `frame.other` are their sizes.
+    let surface = |t: u32| match t {
+        engine::depth_of_field::TARGET_DOWN => Ok(Surface::Down),
+        engine::depth_of_field::TARGET_OTHER => Ok(Surface::Other),
+        t => Surface::of_target(t, view).filter(|s| *s == Surface::View).ok_or(format!("target {t} in the depth of field")),
+    };
     let one_stage = game_glow::depth_of_field_combiner();
     // The GPU tests the quad's fragment (at the split) against the stored
     // depth: the near side is the stored depth at or below the split, the
@@ -727,6 +733,14 @@ pub fn screen_slot_targets(call: &ScreenCall) -> [Option<(PostTarget, bool)>; 6]
 pub const GLOW_TARGETS: [PostTarget; 3] =
     [PostTarget::Bound, PostTarget::Role(TargetRole::Game(7)), PostTarget::Role(TargetRole::Game(8))];
 
+/// The depth of field's blur levels: targets 5 and 6, 320 by 240 (`0x00021a80`
+/// down-samples into 5 and `0x000211a0` ping-pongs 5 and 6), not the glow's
+/// 160 by 120 targets 7 and 8.
+pub const DOF_TARGETS: [PostTarget; 2] = [
+    PostTarget::Role(TargetRole::Game(engine::depth_of_field::TARGET_DOWN as u8)),
+    PostTarget::Role(TargetRole::Game(engine::depth_of_field::TARGET_OTHER as u8)),
+];
+
 /// The body's target-table writes (`0x0001ddd0`) in its order, for
 /// `effect` as planned and `drawn` its passes' template gates: before a
 /// pass's gate (`0x0002d49f`, ahead of `0x00016610` at `0x0002d4b7`),
@@ -953,6 +967,9 @@ struct GlowPass {
     /// Per stage, whether the down-sample's entry reads the view as `X8`
     /// (alpha one): [`reads_opaque`] for the stages it binds the view at.
     opaque_entry: [bool; 4],
+    /// The two blur levels: targets 7 and 8 for the glow, 5 and 6 for the
+    /// depth of field.
+    levels: [PostTarget; 2],
     plan: Plan,
     gpu: Arc<Mutex<GpuGlow>>,
     entry: Arc<Mutex<OpaqueEntry>>,
@@ -996,7 +1013,7 @@ impl GlowPass {
     fn prepare(&self, t: &gfx::external::ExternalAttachments, view: &native_render::program::ViewInputs) -> Option<GlowRecording> {
         let colour = frame_colour(t, view);
         let opaque = self.opaque_entry;
-        let intermediates = [GLOW_TARGETS[1], GLOW_TARGETS[2]].map(|r| Some(frame_target(t, &self.refs, r, view)));
+        let intermediates = self.levels.map(|r| Some(frame_target(t, &self.refs, r, view)));
         let entry = opaque
             .contains(&true)
             .then(|| self.entry.lock().unwrap_or_else(|e| e.into_inner()).copy(&t.device, colour.view));
@@ -1222,6 +1239,7 @@ impl Host for Glue {
         let pass = GlowPass {
             refs: target_refs([GLOW_TARGETS[1], GLOW_TARGETS[2]]),
             opaque_entry,
+            levels: [GLOW_TARGETS[1], GLOW_TARGETS[2]],
             plan,
             gpu: Arc::clone(&self.gpu),
             entry: Arc::clone(&self.entry),
@@ -1232,7 +1250,11 @@ impl Host for Glue {
 
     fn depth_of_field(&self, mem: &mut dyn GuestMemory, dof: &engine::depth_of_field::Plan, fp: Fp) -> Result<(), String> {
         let mem: &dyn GuestMemory = &*mem;
-        let frame = glow::read_frame(&Ro(mem)).ok_or("the window, signs or target sizes")?;
+        let mut frame = glow::read_frame(&Ro(mem)).ok_or("the window, signs or target sizes")?;
+        // Targets 5 and 6, not 7 and 8: the blur's spread is in their texels.
+        let size = |t| glow::target_size(&Ro(mem), t).filter(|s| s.0 != 0 && s.1 != 0).ok_or("the depth of field's target sizes");
+        frame.down = size(engine::depth_of_field::TARGET_DOWN)?;
+        frame.other = size(engine::depth_of_field::TARGET_OTHER)?;
         let view = u32::from(mem.u32(glow::VIEW_TARGET).map_err(|_| "the view's target")? as u16);
         let view_target = view as u16 as i16 as i32 as u32;
         // `0x000211a0` as the screen effect calls it: the blur combiner at
@@ -1248,8 +1270,9 @@ impl Host for Glue {
         let entry = plan.draws.first().ok_or("the depth of field has no down-sample")?;
         let opaque_entry = std::array::from_fn(|n| opaque && entry.stages[n] == Some(Surface::View));
         let pass = GlowPass {
-            refs: target_refs([GLOW_TARGETS[1], GLOW_TARGETS[2]]),
+            refs: target_refs(DOF_TARGETS),
             opaque_entry,
+            levels: DOF_TARGETS,
             plan,
             gpu: Arc::clone(&self.gpu),
             entry: Arc::clone(&self.entry),
@@ -1539,20 +1562,20 @@ mod tests {
             far: Some(engine::depth_of_field::Side {
                 amount: 0.5,
                 weight: 0.7955,
-                blur: BlurArgs { source: 7, steps: 0.5f32.to_bits(), scale: 1.0f32.to_bits(), growth: 0, dest: 8, other: u32::MAX, last: u32::MAX },
+                blur: BlurArgs { source: 5, steps: 0.5f32.to_bits(), scale: 1.0f32.to_bits(), growth: 0, dest: 6, other: u32::MAX, last: u32::MAX },
             }),
         };
         let blur = game_glow::Blur {
-            draws: vec![game_glow::BlurDraw { source: 7, dest: 8, spread: 0.5f32.to_bits() }],
-            result: 8,
+            draws: vec![game_glow::BlurDraw { source: 5, dest: 6, spread: 0.5f32.to_bits() }],
+            result: 6,
             copy: None,
         };
         let frame = Plan {
             window: [0.0, 0.0, 640.0, 480.0],
             signs: [-0.5, 0.5],
             view: (640, 480),
-            down: (160, 120),
-            other: (160, 120),
+            down: (320, 240),
+            other: (320, 240),
             draws: Vec::new(),
         };
         let reference = depth_reference(dof.split, 16_777_215.0);
@@ -1585,6 +1608,52 @@ mod tests {
         assert_eq!(plan.quad(composite).dest[2], reference, "the quad sits at the split's depth");
     }
 
+    /// The retail kernel (`0x00021a80`): the view is down-sampled by one
+    /// bilinear tap into target 5 (320 by 240, so a 2 by 2 box of the
+    /// 640 by 480 view), `0x000211a0` blurs 5 and 6 with four taps
+    /// `spread` of a 320 by 240 texel apart (`[[-s, -s], [s, -s], [-s, s],
+    /// [s, s]]`), and the result is drawn back by one tap. Spread in
+    /// targets 7 and 8's 160 by 120 texels would blur twice as wide and
+    /// sample the view four apart.
+    #[test]
+    fn the_blur_is_in_the_texels_of_targets_five_and_six() {
+        let dof = engine::depth_of_field::Plan {
+            state: engine::depth_of_field::State { focus: 0.85, near: 0.0, far: 1.0 },
+            split: 0.85 * (1.0 / 100.0) * 16_777_215.0,
+            near: None,
+            far: Some(engine::depth_of_field::Side {
+                amount: 1.0,
+                weight: 1.0,
+                blur: BlurArgs { source: 5, steps: 1.0f32.to_bits(), scale: 1.0f32.to_bits(), growth: 0, dest: 6, other: u32::MAX, last: u32::MAX },
+            }),
+        };
+        let blur = game_glow::Blur {
+            draws: vec![game_glow::BlurDraw { source: 5, dest: 6, spread: 1.0f32.to_bits() }],
+            result: 6,
+            copy: None,
+        };
+        let frame = Plan {
+            window: [0.0, 0.0, 640.0, 480.0],
+            signs: [-0.5, 0.5],
+            view: (640, 480),
+            down: (320, 240),
+            other: (320, 240),
+            draws: Vec::new(),
+        };
+        let blur_combiner = game_glow::Psdef([1; game_glow::PSDEF_WORDS]);
+        let plan = depth_plan(frame, &dof, 0x12, [None, Some(&blur)], &blur_combiner, 0.5).unwrap();
+        assert_eq!((plan.size(Surface::Down), plan.size(Surface::Other)), ((320, 240), (320, 240)));
+        let [down, blur, back] = [0, 1, 2].map(|i| plan.quad(&plan.draws[i]));
+        assert_eq!(down.taps[0], [0.0, 0.0, 2.0, 2.0], "one tap, no spread, the view's texels two a target texel");
+        assert_eq!(down.dest[..2], [2.0 / 320.0, 2.0 / 240.0]);
+        for (k, tap) in blur.taps.iter().enumerate() {
+            let (sx, sy) = (if k & 1 != 0 { 0.5 } else { -0.5 }, if k & 2 != 0 { 0.5 } else { -0.5 });
+            assert_eq!(*tap, [sx, sy, 1.0, 1.0], "tap {k}: one target texel of spread, source and dest the same size");
+        }
+        assert_eq!(back.taps[0], [0.0, 0.0, 0.5, 0.5], "the composite reads the half-size result");
+        assert_eq!(back.dest[..2], [2.0 / 640.0, 2.0 / 480.0]);
+    }
+
     /// 01b's rack focus `x02_07_dof_01` (focus 1.5, both sides blurred):
     /// the near composite blurs only what is nearer than the focus and the
     /// far composite only what is beyond it, as the stored depth (W over
@@ -1595,7 +1664,7 @@ mod tests {
         let side = |amount: f32| engine::depth_of_field::Side {
             amount,
             weight: 1.0,
-            blur: BlurArgs { source: 7, steps: amount.to_bits(), scale: 1.0f32.to_bits(), growth: 0, dest: 8, other: u32::MAX, last: u32::MAX },
+            blur: BlurArgs { source: 5, steps: amount.to_bits(), scale: 1.0f32.to_bits(), growth: 0, dest: 6, other: u32::MAX, last: u32::MAX },
         };
         let dof = engine::depth_of_field::Plan {
             state: engine::depth_of_field::State { focus: 1.5, near: 1.0, far: 0.75 },
@@ -1604,16 +1673,16 @@ mod tests {
             far: Some(side(0.75)),
         };
         let blur = game_glow::Blur {
-            draws: vec![game_glow::BlurDraw { source: 7, dest: 8, spread: 1.0f32.to_bits() }],
-            result: 8,
+            draws: vec![game_glow::BlurDraw { source: 5, dest: 6, spread: 1.0f32.to_bits() }],
+            result: 6,
             copy: None,
         };
         let frame = Plan {
             window: [0.0, 0.0, 640.0, 480.0],
             signs: [-0.5, 0.5],
             view: (640, 480),
-            down: (160, 120),
-            other: (160, 120),
+            down: (320, 240),
+            other: (320, 240),
             draws: Vec::new(),
         };
         let reference = depth_reference(dof.split, 16_777_215.0);
