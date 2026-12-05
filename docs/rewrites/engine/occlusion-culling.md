@@ -188,7 +188,7 @@ a level never reaches less than retail.
 | Limit | Retail value | Level factor | Where |
 |---|---|---|---|
 | Model tier | `hlmt +0x34` cutoffs, tier limit `[0x004ba01c]` | pixel multiplier (resolution-adjusted); Highest the finest tier | `choose_lod` |
-| Object disappear and begin-fade distance, and the range the tier fades over | `hlmt +0x28`, `+0x2c` | distance divided by the factor | `native_scene_lists::setup::model_records` |
+| Object disappear and begin-fade distance, and the range the tier fades over | `hlmt +0x28`, `+0x2c` | distance divided by the factor | `native_scene_lists::setup::model_records`, and its light pass `lighting::sample_targets` |
 | Decorator draw box | `0x00525930` around the camera | times the factor | `layout::decorators::cells::build_view` |
 | Decorator group distance per detail level | `0x00525980` + 4 per level | times the factor | `layout::decorators::placements::in_range` |
 | Decorator shader level | projected size against the template's thresholds | size times the factor | `placements::shader_level` |
@@ -240,7 +240,10 @@ reaches only the display draws.
 - **Object models.** The chooser at `0x0004c450` compares the
   camera-to-centre distance to the model's cutoffs at `hlmt + 0x34`; the
   guest's chooser always runs at retail selection (a legacy film's
-  multiplier divides the distance for pose-independent models). The
+  multiplier divides the distance for pose-independent models). Its
+  hysteresis reads the tier the object drew last frame in the view
+  (lighting record `+0xbc`); the frame path carries that tier across
+  frames itself ([native-objects.md](../native-render/objects/native-objects.md#the-lod-and-permutation-rows-across-frames)). The
   substituting paths take the finest authored tier under the limit that can draw every
   active region, the next when a section is absent. An object with the
   cinematic LOD flag (body flags bit 19, set by `object_cinematic_lod`,

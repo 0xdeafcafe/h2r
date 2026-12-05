@@ -55,7 +55,7 @@ pub(super) struct Model {
 
 pub(super) fn prepare(
     m: &mut Staged<'_>,
-    scene: Scene<'_, '_>,
+    scene: Scene<'_, '_, '_>,
     handle: u32,
     state: ObjectState,
 ) -> Result<Prepared> {
@@ -133,6 +133,18 @@ pub(super) fn prepare(
     // An unindexed presentation view still needs permutation scratch.
     // The original cache row is left intact by the overlay.
     let view = if scene.private && !(0..4).contains(&view) { 0 } else { view };
+    // The frame path's overlay starts from the record's own bytes each
+    // frame; its carry gives the record the LOD byte and permutation row
+    // this object's last frame in the view left (retail's record keeps
+    // them: `lod_carry`). The requested object is the slot's owner here:
+    // a first-person walk is not the frame path's.
+    if let Some(carry) = scene.carry
+        && !first_person
+        && (0..4).contains(&view)
+    {
+        let entry = lighting::cache(m, handle)?;
+        carry.seed(m, handle, view, entry)?;
+    }
     let root_model = if first_person {
         0
     } else {
@@ -226,7 +238,7 @@ struct Slot {
 
 fn prepare_model(
     m: &mut Staged<'_>,
-    scene: Scene<'_, '_>,
+    scene: Scene<'_, '_, '_>,
     state: ObjectState,
     slot: Slot,
     current: &mut u8,
@@ -412,7 +424,7 @@ pub(super) fn suppressed(m: &dyn GuestMemory, objects: Pool, mut handle: u32) ->
 
 fn effects(
     m: &dyn GuestMemory,
-    scene: Scene<'_, '_>,
+    scene: Scene<'_, '_, '_>,
     handle: u32,
     hlmt: u32,
     body: u32,

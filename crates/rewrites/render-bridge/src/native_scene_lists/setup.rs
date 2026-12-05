@@ -5,6 +5,7 @@ mod adjust;
 mod explain;
 mod functions;
 mod lighting;
+mod lod_carry;
 mod overlay;
 mod palette;
 mod residency;
@@ -50,7 +51,7 @@ const CAMERA_FORWARD: u32 = CAMERA + 0xc;
 const VIS_CAMERA_POSITION: u32 = 0x2a68;
 
 #[derive(Clone, Copy)]
-struct Scene<'a, 'v> {
+struct Scene<'a, 'v, 'c> {
     tags: u32,
     objects: Pool,
     frame: u32,
@@ -63,6 +64,10 @@ struct Scene<'a, 'v> {
     /// Where the view globals come from: the published record in the
     /// frame step's extraction, the guest elsewhere.
     view: SceneView<'v>,
+    /// The frame path's per-view LOD and permutation rows, carried across
+    /// frames ([`lod_carry`]); `None` for the guest's setup, whose record
+    /// keeps them, and the display views.
+    carry: Option<&'c lod_carry::Carry>,
 }
 
 #[derive(Clone, Copy)]
@@ -325,6 +330,7 @@ fn setup(m: &dyn GuestMemory, cpu: &CpuAbi, lod: LodDetail) -> Result<Output> {
         private: false,
         geometry: None,
         view: SceneView::Guest,
+        carry: None,
         objects,
         frame: m.u32(FRAME)?,
         vis,
@@ -648,9 +654,12 @@ fn model_records(
         return Ok(Vec::new());
     }
     let (centre, radius, pixels, distance) = projected(m, view, body)?;
+    // The frame path carries each object's LOD and permutation rows from
+    // frame to frame, as retail's lighting record does (`lod_carry`).
+    let carry = attachments.then(lod_carry::Carry::shared);
     let scene = Scene {
         tags: ptr(m, TAGS)?, objects, frame: view.frame(m)?, vis: MAIN_VIS,
-        kind: 0, retry: false, lod, private: true, geometry, view,
+        kind: 0, retry: false, lod, private: true, geometry, view, carry: carry.as_ref(),
     };
     let tags = scene.tags;
     // LOD Distance's reach carries the disappear and fade distances out
@@ -719,6 +728,11 @@ fn model_records(
         walk.emit(&mut overlay, &prepared, state, true)?;
     }
     let overlaid = walk.overlaid.take();
+    // What the setup chose is what the next frame's hysteresis reads, as
+    // in retail, whatever the item build makes of the records.
+    if let Some(carry) = &carry {
+        carry.keep(&overlay, objects, scene.frame)?;
+    }
     let count = overlay.u32(records::COUNT)?;
     // one_frame draws each part in the layers its item names.
     let (mut parts, mut skipped, mut native) = match parts {
@@ -793,8 +807,8 @@ fn model_records(
     Ok(models)
 }
 
-struct Walk<'a, 'v> {
-    scene: Scene<'a, 'v>,
+struct Walk<'a, 'v, 'c> {
+    scene: Scene<'a, 'v, 'c>,
     ancestors: Vec<u32>,
     /// The group counter of a private walk, which has no guest counter
     /// (`ObjectState::group_counter` is 0): the walk numbers its own groups.
@@ -815,7 +829,7 @@ pub(super) struct WrittenRecord {
     pub lighting: u32,
 }
 
-impl Walk<'_, '_> {
+impl Walk<'_, '_, '_> {
     fn visit(
         &mut self,
         m: &mut Staged<'_>,
@@ -1653,6 +1667,87 @@ mod setup_tests {
         for (i, threshold) in [100., 80., 60., 40., 20., 0.].into_iter().enumerate() {
             m.put_f32(HLMT + 0x34 + i as u32 * 4, threshold);
         }
+    }
+
+    /// [`far_unflagged`] at `distance` from the camera, under retail's
+    /// hysteresis constants (`[0x0044ae88]` 0.8 keeps a finer saved tier,
+    /// `[0x0045dc5c]` 0.2 a coarser one, read from the XBE): tiers 0 to 4
+    /// draw section 0, tier 5 section 1.
+    fn on_the_frame_path(m: &mut FakeGuest, handle: u32, distance: f32) -> (u16, Option<u8>) {
+        m.put_f32(ROOT + 0x30, distance).put_f32(0x0044_ae88, 0.8).put_f32(0x0045_dc5c, 0.2);
+        let frames = frame_models_now(m, handle, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap();
+        let (_, _, sections) = frames.iter().find(|(object, _, _)| object.handle == handle).expect("the root draws");
+        assert_eq!(sections.len(), 1);
+        (sections[0].section, lod_carry::carried(handle, 0).map(|row| row.lod))
+    }
+
+    /// Retail keeps each object's tier per view in its lighting record
+    /// (`+0xbc + view`, `0x0004c640`) and the chooser's hysteresis reads it
+    /// back (`0x0004c5a6..0x0004c62e`). The frame path's overlay is
+    /// dropped each frame, so the tier is carried render-side: a root that
+    /// drew tier 5 and moves back and forth in tier 4's band, short of 80 %
+    /// of the way to the finer cut, keeps tier 5 and stays drawn. With
+    /// nothing carried the same distance draws tier 4.
+    #[test]
+    fn a_root_moving_back_and_forth_keeps_its_carried_tier_and_stays_drawn() {
+        lod_carry::forget();
+        let (mut m, _) = fixture();
+        far_unflagged(&mut m);
+        assert_eq!(on_the_frame_path(&mut m, ROOT_HANDLE, 10.0), (1, Some(5)));
+        for step in 0..8 {
+            let distance = if step % 2 == 0 { 28.0 } else { 32.0 };
+            m.put_u32(FRAME, 24 + step);
+            assert_eq!(on_the_frame_path(&mut m, ROOT_HANDLE, distance), (1, Some(5)), "at {distance}");
+        }
+        // Within the last fifth of the band the chooser's tier wins
+        // (fraction (40 - 22) / 20 = 0.9).
+        assert_eq!(on_the_frame_path(&mut m, ROOT_HANDLE, 22.0), (0, Some(4)));
+
+        lod_carry::forget();
+        assert_eq!(on_the_frame_path(&mut m, ROOT_HANDLE, 30.0), (0, Some(4)), "nothing carried");
+    }
+
+    /// A deleted object's handle reused under a new salt names another
+    /// object: it starts from its record's own bytes, as a new lighting
+    /// record does (`0x0003ddd0` sets `+0xbc` to `0xff`), and the old
+    /// handle's row goes at the next frame.
+    #[test]
+    fn a_reused_handle_starts_fresh_and_the_dead_ones_row_is_dropped() {
+        lod_carry::forget();
+        let (mut m, _) = fixture();
+        far_unflagged(&mut m);
+        assert_eq!(on_the_frame_path(&mut m, ROOT_HANDLE, 10.0), (1, Some(5)));
+        m.put_u32(FRAME, 24);
+        assert_eq!(on_the_frame_path(&mut m, ROOT_HANDLE, 30.0), (1, Some(5)));
+
+        let reused = (ROOT_HANDLE & 0xffff) | 0x7200_0000;
+        m.put_u16(OBJECT_SLOTS, (reused >> 16) as u16)
+            .put_u32(CACHE_ENTRIES + 4, reused)
+            .put_u32(CACHE_ENTRIES + 0x44, reused)
+            .put_u32(CHILD + 0x14, reused)
+            .put_u32(FRAME, 25);
+        assert_eq!(on_the_frame_path(&mut m, reused, 30.0), (0, Some(4)));
+        assert_eq!(lod_carry::carried(ROOT_HANDLE, 0), None, "the deleted handle's row is dropped");
+    }
+
+    /// The frame path fades an object at its distance over LOD Distance's
+    /// reach (`model_records`); the light pass before it takes the same
+    /// distance, so an object drawn past retail's disappear distance is
+    /// sampled and stamped. Taken at retail's distance, it was left
+    /// unsampled there, its refresh found the sample due and it was not
+    /// drawn: it popped out at the disappear distance and back in inside.
+    #[test]
+    fn the_light_pass_draws_what_the_frame_path_draws_at_the_reach_distance() {
+        let (mut m, _) = fixture();
+        far_unflagged(&mut m);
+        // Disappear at 50, begin fading at 40; the root at 60.
+        m.put_f32(HLMT + 0x28, 50.0).put_f32(HLMT + 0x2c, 40.0).put_f32(ROOT + 0x30, 60.0);
+        let drawn = |m: &FakeGuest, reach| lighting::sample_targets(m, &[ROOT_HANDLE], reach).unwrap().2;
+        assert_eq!(drawn(&m, 1.0), Vec::<u32>::new(), "retail: past the disappear distance");
+        assert_eq!(drawn(&m, 2.0), vec![ROOT_HANDLE], "at 2x it is at 30, short of the fade");
+        // Between them the two agree on a fading object too.
+        m.put_f32(ROOT + 0x30, 45.0);
+        assert_eq!(drawn(&m, 1.0), vec![ROOT_HANDLE]);
     }
 
     #[test]
