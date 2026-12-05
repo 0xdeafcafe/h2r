@@ -4,7 +4,7 @@
 //! pixel `(i, j)` centred at `x = -4 + (i + 0.5) / 8`, `y = 4 - (j + 0.5) / 8`.
 
 use gfx::GfxContext;
-use native_render::sun_tiles::{SunCaster, SunWork, rows_hash, screen_diameter};
+use native_render::sun_tiles::{SunCaster, SunWork, depth_fade, depth_fade_range, rows_hash, screen_diameter};
 use native_render::sun_tiles_gpu::{SunMesh, SunReceiver, SunShadows, SunTarget};
 
 const SIZE: u32 = 64;
@@ -135,6 +135,17 @@ impl Geometry {
 const SUN_45: [f32; 3] = [1.0, 0.0, 1.0];
 /// 200 times one minus `cos 45`: an up-facing receiver in full shadow.
 const SHADED_45: i32 = 59;
+
+/// The 200-grey of an up-facing receiver at `p` in `caster`'s full shadow
+/// under [`SUN_45`]'s gate, less retail's fade with distance behind it.
+fn shaded_at(caster: &SunCaster, p: [f32; 3]) -> i32 {
+    let n = caster.towards_light.iter().map(|v| v * v).sum::<f32>().sqrt();
+    let l = caster.towards_light.map(|v| v / n);
+    let behind: f32 = -(0..3).map(|k| l[k] * (p[k] - caster.centre[k])).sum::<f32>();
+    let z = 0.5 + 0.5 * behind / caster.radius;
+    let fade = depth_fade(z, depth_fade_range(l, caster.radius));
+    (200.0 * (1.0 - std::f32::consts::FRAC_1_SQRT_2 * fade)).round() as i32
+}
 
 struct Frame {
     colour: wgpu::Texture,
@@ -301,13 +312,44 @@ fn a_box_on_a_plane_casts_a_hard_shadow() {
     assert_eq!(px(&pixels, 16, 15), GREY, "ground beside the shadow");
     // The edge at x = -3 falls between pixels 7 and 8.
     let row: Vec<u8> = (0..20).map(|i| px(&pixels, i, 28)[0]).collect();
+    // Retail's distance fade lightens the shadow's far end by up to a
+    // quarter, but never to the half-lit range.
     let between = row
         .iter()
-        .filter(|&&v| i32::from(v) > SHADED_45 + 3 && v < GREY[0] - 3)
+        .filter(|&&v| i32::from(v) > 130 && v < GREY[0] - 3)
         .count();
     assert!(between <= 2, "the edge is hard: {row:?}");
     let first = row.iter().position(|&v| v < 130).unwrap();
     assert!((7..=9).contains(&first), "the edge is at x = -3: {row:?}");
+}
+
+/// Retail fades an object shadow out one radius past its sphere's far
+/// side (`sun_tiles::depth_fade_range`). A small plate hung three units up
+/// has a sphere under a unit across: the ground its silhouette projects on,
+/// three and a half units behind it, is lit, where the atlas alone (which
+/// the plate covers all the way down) would shade it.
+#[test]
+fn the_ground_far_behind_a_high_caster_is_lit() {
+    let Some(ctx) = test_gpu() else { return };
+    let floor = Geometry::ground();
+    let mut plate = Geometry::default();
+    plate.cuboid([-0.5, -0.5, 3.0], [0.5, 0.5, 3.2]);
+    let (ground_mesh, plate_mesh) = (floor.mesh(&ctx), plate.mesh(&ctx));
+    let mut shadows = SunShadows::new(&ctx.device, ATLAS);
+    let caster = plate.caster(1, SUN_45, 1);
+    let (pixels, work) = render(
+        &ctx,
+        &mut shadows,
+        &[caster],
+        &[(1, &plate_mesh)],
+        &[receiver(&floor, &ground_mesh)],
+        GREY,
+    );
+    assert_eq!(work.receiver_draws, 1);
+    // The plate's shadow spans x in (-3.7, -2.5), y in (-0.5, 0.5):
+    // pixel 7 on row 28 is (-3.06, 0.44).
+    assert_eq!(shaded_at(&caster, [-3.0625, 0.4375, 0.0]), 200, "the model says lit");
+    assert_eq!(px(&pixels, 7, 28), GREY, "ground far behind the caster");
 }
 
 /// A structure part as a receiver: its mesh from the loaded world, with
@@ -401,9 +443,13 @@ fn a_box_shadows_the_structure_it_stands_on() {
     // Row 28 is y = 0.44, inside the platform's y in (-0.5, 0.5).
     assert_eq!(px(&pixels, 4, 28), GREY, "ground up-sun of the shadow");
     let ground_shade = px(&pixels, 10, 28);
+    // The ground at x = -2.7 is past the sphere's far side: retail's
+    // distance fade has taken part of the shadow.
+    let faded = shaded_at(&boxed.caster(1, SUN_45, 1), [-2.6875, 0.4375, 0.0]);
+    assert!(faded > SHADED_45 + 5 && faded < GREY[0] as i32 - 30, "{faded}");
     assert!(
-        near(ground_shade[0], SHADED_45, 3),
-        "the cluster's ground in shadow at x = -2.7: {ground_shade:?}"
+        near(ground_shade[0], faded, 3),
+        "the cluster's ground in shadow at x = -2.7: {ground_shade:?}, want {faded}"
     );
     let platform_shade = px(&pixels, 16, 28);
     assert!(

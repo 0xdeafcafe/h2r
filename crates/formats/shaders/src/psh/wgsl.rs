@@ -255,7 +255,8 @@ fn xps_sun_receive(p: vec4f, share: f32) -> f32 {
     }
     let lit = xps_sun_lit(p, n);
     let s = clamp(share, 0.0, 1.0);
-    return (1.0 - s * (1.0 - lit)) * (1.0 + xps_sun.light.w * s * lit);
+    let strength = (1.0 + xps_sun.light.w) * (1.0 + xps_sun.split.w) - 1.0;
+    return (1.0 - s * (1.0 - lit)) * (1.0 + strength * s * lit);
 }
 "#,
     );
@@ -282,7 +283,8 @@ struct XpsSun {
     off: vec4f,
     // clip x, y over w = position.xy * pix.xy + pix.zw.
     pix: vec4f,
-    // The clip w at which cascades 0, 1 and 2 end.
+    // x, y, z: the clip w at which cascades 0, 1 and 2 end; w: the live
+    // sun's strength less 1 (0 is retail), apart from the Glamour boost.
     split: vec4f,
     // xyz: unit vector towards the sun; w: the Glamour boost (0 is retail).
     light: vec4f,
@@ -317,10 +319,12 @@ fn xps_sun_world(p: vec4f, w: f32) -> vec3f {
 
 // The direct page under the Glamour boost `g` (`light.w`): stronger and
 // warmer, so a sun-lit surface reads sharper against its shade. 0 is the
-// page itself, bit for bit.
+// page itself, bit for bit. The live sun's strength (`split.w`, its scale
+// less 1) multiplies the page and leaves the warmth to `g`.
 fn xps_sun_boost(direct: vec4f) -> vec4f {
     let g = xps_sun.light.w;
-    return vec4f(direct.rgb * (1.0 + g) * vec3f(1.0, 1.0 - 0.10 * g, 1.0 - 0.30 * g), direct.a);
+    let k = 1.0 + xps_sun.split.w;
+    return vec4f(direct.rgb * (1.0 + g) * k * vec3f(1.0, 1.0 - 0.10 * g, 1.0 - 0.30 * g), direct.a);
 }
 
 // The lit fraction of the sun at the fragment `p` (`@builtin(position)`),

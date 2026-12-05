@@ -112,6 +112,8 @@ pub mod render_object_shaders;
 #[cfg(feature = "gpu")]
 pub mod render_particles;
 #[cfg(feature = "gpu")]
+pub mod render_sun_tiles;
+#[cfg(feature = "gpu")]
 pub mod render_lights;
 #[cfg(feature = "gpu")]
 pub mod render_flares;
