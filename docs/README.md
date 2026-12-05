@@ -497,6 +497,7 @@ Halo 1 (Xbox) running in the Halo 2 engine: its data read from your own `halo1.i
 - Notes: [hud.md](extensions/h1-runtime/notes/hud.md) (the reload warning's thresholds on a converted map)
 - Notes: [multiplayer.md](tools/h1/notes/multiplayer.md) (the teleporter receiver's brightness against Halo 1's)
 - Notes: [campaign-picker.md](extensions/h1-runtime/notes/campaign-picker.md) (the card rewrite on the disc's mainmenu, the retail level-picture frame, the owner's progress)
+
 - Notes: [not-adopted.md](tools/h1/notes/not-adopted.md) (Halo 1 designs built and removed)
 
 Reading and converting Halo 1 data:
