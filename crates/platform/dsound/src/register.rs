@@ -217,6 +217,13 @@ pub struct Hle {
     /// Lock-wait, prepare and completion windows of the output thread's
     /// host calls ([`crate::timing`]).
     audio_times: Arc<crate::timing::AudioTimes>,
+    /// A completion DPC ([`Hle::completion_dpc`]) exists: the guest thread
+    /// can apply the completions the output thread leaves owed.
+    guest_drains: AtomicBool,
+    /// Set by the output thread after a prepared quantum, cleared by the
+    /// guest's next `DirectSoundDoWork` (the completion DPC's call, or the
+    /// game's own): the guest owes `service_all`.
+    service_owed: AtomicBool,
 }
 
 fn lock<T: ?Sized>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -238,6 +245,8 @@ impl Hle {
             signal_failures: Mutex::new(Vec::new()),
             mix_probe: Mutex::new(None),
             audio_times: Arc::default(),
+            guest_drains: AtomicBool::new(false),
+            service_owed: AtomicBool::new(false),
         })
     }
 
@@ -309,9 +318,10 @@ impl Hle {
     + Send
     + 'static {
         let hle = Arc::clone(self);
+        hle.guest_drains.store(true, Ordering::Release);
         move |_, _, _| {
             Ok(
-                (hle.pending_callbacks() > 0).then(|| runtime::GuestInterrupt {
+                (hle.pending_callbacks() > 0 || hle.service_owed.load(Ordering::Acquire)).then(|| runtime::GuestInterrupt {
                     target: COMPLETION_DPC_TARGET,
                     args: Vec::new(),
                     convention: runtime::CallConvention::Stdcall,
@@ -383,6 +393,13 @@ impl Hle {
 
     /// [`DirectSound::render_leased_job`] from the host: the state half of a
     /// render, with completions published as for [`Hle::render_leased`].
+    ///
+    /// The mixer half takes the DirectSound lock alone (it reads no guest
+    /// memory). With `defer_service` and a completion DPC installed, the
+    /// completion half is left owed to the guest thread (the DPC's
+    /// `DirectSoundDoWork` applies it), so the caller never takes the guest
+    /// memory lock; otherwise it runs here under that lock (the guest takes
+    /// memory, then DirectSound, so the order is safe).
     #[cfg(feature = "playback")]
     pub(crate) fn render_leased_job(
         &self,
@@ -390,13 +407,15 @@ impl Hle {
         frames: usize,
         side: bool,
         lease: &Lease,
+        defer_service: bool,
     ) -> Result<Option<audio::MixJob>, Stop> {
-        // The mixer half takes the DirectSound lock alone (it reads no guest
-        // memory); the guest memory lock is held only for the completions.
-        // The guest takes memory, then DirectSound, so this order is safe.
         let job = lock(&self.ds).prepare_leased_job(frames, side, lease)?;
         if job.is_some() {
-            self.host_call(runtime, |ds, bridge| ds.service_leased_job(bridge))?;
+            if defer_service && self.guest_drains.load(Ordering::Acquire) {
+                self.service_owed.store(true, Ordering::Release);
+            } else {
+                self.host_call(runtime, |ds, bridge| ds.service_leased_job(bridge))?;
+            }
         }
         Ok(job)
     }
@@ -775,6 +794,11 @@ fn call(
     cpu: &mut CpuAbi,
     ctx: &mut ExecCtx,
 ) -> Result<TransferAbi, GuestFault> {
+    if e.va == COMPLETION_DPC_TARGET {
+        // Before the state is read: a quantum prepared after this swap sets
+        // the flag again and owes the next DoWork.
+        hle.service_owed.store(false, Ordering::Release);
+    }
     let (ret_pc, args, result, finished) = {
         let mut guard = ctx.memory();
         let ret_pc = guard.u32(cpu.esp)?;

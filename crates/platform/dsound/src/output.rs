@@ -810,6 +810,7 @@ impl Output {
                     QUANTUM as usize,
                     side_live,
                     &self.lease,
+                    false,
                 )?;
                 let work = match job {
                     Some(job) => Work::Job(Box::new(job)),
@@ -1324,8 +1325,10 @@ impl Quantum<'_> {
     ///
     /// With a `synth` (the output thread's) only the state half of the
     /// render (cursors, status, completions, the voices' frames read out of
-    /// their buffers: `Hle::render_leased_job`) runs under the guest memory
-    /// lock; the effects, routing, HRTF and reverb are mixed after it is
+    /// their buffers: `Hle::render_leased_job`) runs under the `DirectSound`
+    /// lock alone, and the completions it owes are applied by the guest
+    /// thread's completion DPC when one is installed (else under the guest
+    /// memory lock); the effects, routing, HRTF and reverb are mixed after it is
     /// released, so the game thread never waits on them. A mixer that cannot
     /// defer (bins tapped into guest memory) mixes inline.
     #[allow(clippy::too_many_arguments)]
@@ -1346,6 +1349,7 @@ impl Quantum<'_> {
                 block.len() / width,
                 side_live,
                 self.lease,
+                true,
             )?,
             None => None,
         };
