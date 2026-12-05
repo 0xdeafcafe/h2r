@@ -553,7 +553,7 @@ pub const TEX_BUMP_DETAIL_BLEND_DETAIL: Layout = Layout {
 /// facing the eye and at a grazing angle, lerped by the bump normal's dot
 /// with the eye vector, and colours 3 and 4's alphas its brightness the
 /// same way; the reflection is masked by the colour pass's alpha (base
-/// × detail). Colours 5 and 6 (vectors 5 and 6 their copies) tint a
+/// × detail) times two (`h1_assets::bitmaps::mask::halo2_reflection_mask`). Colours 5 and 6 (vectors 5 and 6 their copies) tint a
 /// lightmap highlight weighted by the cube map's alpha: black, Halo 1
 /// has none (`tests/shad_rebuild.rs`, `env_reflection_is_halo1s_rule`).
 pub const TEX_BUMP_ENV: Layout = Layout {
@@ -3182,9 +3182,9 @@ pub const SOSO_CUBE: usize = model::CUBE;
 /// its red channel masks the reflection (V: every weapon `soso` on Blood
 /// Gulch names one; the sniper rifle's is red only, dark but for its
 /// metal). [`TEX_BUMP_ENV`] masks the reflection with the colour pass's
-/// alpha (the base map's times the detail's), so a converted `soso` on it
-/// takes a base whose alpha is this map's red
-/// (`h1_assets::bitmaps::mask::red_into_alpha`).
+/// alpha (the base map's times the detail's) doubled, so a converted
+/// `soso` on it takes a base whose alpha is half this map's red
+/// (`h1_assets::bitmaps::mask::red_into_alpha`, `halo2_reflection_mask`).
 pub const SOSO_MULTIPURPOSE: usize = model::MULTIPURPOSE;
 
 /// The `soso` `tag`'s multipurpose map ([`SOSO_MULTIPURPOSE`]), if it names

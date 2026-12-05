@@ -2130,10 +2130,12 @@ impl<'a> Converter<'a> {
             return Ok(None);
         }
         // On tex_bump_env the base's alpha masks the reflection: a `soso`'s
-        // base takes its multipurpose map's red there (converter version
-        // 80; before, the base's own alpha, 1 on Halo 1's DXT1 weapon
-        // bases, so they reflected everywhere at full strength). The
-        // change-colour stem masks its reflection the same way.
+        // base takes half its multipurpose map's red there, since the
+        // stem's lighting pass doubles that alpha
+        // (`h1_assets::bitmaps::mask::halo2_reflection_mask`; with the base's
+        // own alpha, 1 on Halo 1's DXT1 weapon bases, they reflected
+        // everywhere at full strength). The change-colour stem masks its
+        // reflection the same way.
         let mask = env
             .contains(&chosen.layout.stem)
             .then(|| h1convert::shad::soso_multipurpose(self.h1, tag))
@@ -2291,7 +2293,7 @@ impl<'a> Converter<'a> {
         self.cached(tag, conv).ok()
     }
 
-    /// The Halo 1 base map `base` with the red channel of `mask` (a
+    /// The Halo 1 base map `base` with half the red channel of `mask` (a
     /// `soso`'s multipurpose map) as its alpha, DXT5, on every image
     /// (`h1_assets::bitmaps::mask::convert_reflection_mask`), `<base
     /// name>_reflection_<mask leaf>`, built once per pair. `None` when

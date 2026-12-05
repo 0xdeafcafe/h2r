@@ -488,10 +488,28 @@ fn a_colour_block_survives_a_round_trip() {
     }
 }
 
+/// Halo 1's reflection mask goes into the alpha at half (Halo 2's
+/// lighting pass doubles the alpha): 0 stays 0, a full mask doubles back
+/// to full, and no non-zero mask is lost.
+#[test]
+fn the_reflection_mask_is_halved_for_halo2s_doubling() {
+    use crate::bitmaps::mask::halo2_reflection_mask;
+    assert_eq!(halo2_reflection_mask(0), 0);
+    assert_eq!(halo2_reflection_mask(1), 1);
+    assert_eq!(halo2_reflection_mask(2), 1);
+    assert_eq!(halo2_reflection_mask(128), 64);
+    assert_eq!(halo2_reflection_mask(255), 128);
+    for red in 0..=255u8 {
+        // Doubled as Halo 2 draws it, within one step of Halo 1's mask.
+        let drawn = (u16::from(halo2_reflection_mask(red)) * 2).min(255);
+        assert!(drawn.abs_diff(u16::from(red)) <= 1, "red {red}: drawn {drawn}");
+    }
+}
+
 /// A DXT1 base with one mip level and an invented A8R8G8B8 mask: the
 /// result is DXT5 of the same size and chain, its colours the base's, its
-/// alpha the mask's red (level 0 within a DXT5 alpha step; level 1 the
-/// mask sampled at every other texel, within a step).
+/// alpha half the mask's red (level 0 within a DXT5 alpha step; level 1
+/// the mask sampled at every other texel, within a step).
 #[test]
 fn a_base_takes_its_masks_red_as_alpha() {
     use crate::bitmaps::decode::texture_desc;
@@ -524,7 +542,7 @@ fn a_base_takes_its_masks_red_as_alpha() {
         for t in 0..(g.width * g.height) as usize {
             assert_eq!(g.rgba[t * 4..t * 4 + 3], w.rgba[t * 4..t * 4 + 3], "level {} texel {t}", g.level);
             let x = t as u32 % g.width;
-            let red = (x * (8 / g.width) * 32) as u8;
+            let red = crate::bitmaps::mask::halo2_reflection_mask((x * (8 / g.width) * 32) as u8);
             let a = g.rgba[t * 4 + 3];
             // Within half a step of the block's 8-value mode (its range
             // over 14): 96 over level 0's blocks, 192 over level 1's.

@@ -11,6 +11,19 @@
 //! ([`alpha_block`]), every mip level the base has. DXT5 keeps the base's
 //! size per texel twice that of DXT1 and is a format Halo 2's decoder and
 //! retail bitmaps use (format 16).
+//!
+//! The alpha is half the red ([`halo2_reflection_mask`]). Halo 1 adds
+//! `cube × tint × M.r × k` with no scale (**E** `0x6f340`: stage 2 alpha
+//! `r1.a = M.r × v1.a`, stage 6 or 7 `r0 = base × light + t3 × r1.a`, both
+//! outputs unscaled). Halo 2's lighting pass on these stems doubles the
+//! colour pass's alpha before it weighs the reflection: `v0.a = r1.b ×
+//! t0.a × 2`, where `r1.b = r0.rgb · 0.753` is the light, which clamps to
+//! 1 on a lit surface (`lightmap_env` and `old_lightmap_tangentspace`,
+//! stage 7 alpha; stage 4's `c1` is `0xc0000000` in the pass's combiner
+//! records; `h2 shader coagulation
+//! objects\weapons\rifle\shotgun\shaders\shotgun_gun`). With the full
+//! red, every weapon and the cyborg's armour drew twice Halo 1's
+//! reflection, saturated wherever the red passed one half.
 
 use assets::Level;
 use h1map::bitmap::{
@@ -26,8 +39,16 @@ use crate::bitmaps::{Error, Result};
 /// it to draw).
 pub const INTERPOLATED_ALPHA: u16 = 2;
 
+/// Halo 1's reflection mask `red` as the alpha Halo 2's lighting pass
+/// doubles (the module's note): half of it, rounded up, so 255 stays
+/// full (128, doubled past one) and no non-zero mask drops to 0.
+pub fn halo2_reflection_mask(red: u8) -> u8 {
+    red.div_ceil(2)
+}
+
 /// The base image `base` (its stored pixels `base_px`) as DXT5 whose
-/// alpha is the red channel of `mask` (pixels `mask_px`), sampled at the
+/// alpha is the red channel of `mask` (pixels `mask_px`) as
+/// [`halo2_reflection_mask`] halves it, sampled at the
 /// base's size: the mask's level of the same size where it has one, else
 /// its largest level, nearest texel. Every level of the base's chain is
 /// written; the colours are the base's (exact where a DXT1 block's
@@ -358,7 +379,8 @@ fn encode_alpha_dxt5(w: u32, h: u32, alpha: &[u8], colour: [u8; 8]) -> Vec<u8> {
     out
 }
 
-/// The red channel of `masks` (face 0) at `w` x `h`, row-major.
+/// The red channel of `masks` (face 0) at `w` x `h`, row-major, as
+/// [`halo2_reflection_mask`] halves it.
 fn mask_red(masks: &[Level], w: u32, h: u32) -> Result<Vec<u8>> {
     let face0 = || masks.iter().filter(|m| m.face == 0);
     let m = face0()
@@ -369,7 +391,7 @@ fn mask_red(masks: &[Level], w: u32, h: u32) -> Result<Vec<u8>> {
     for y in 0..h {
         for x in 0..w {
             let (mx, my) = (x * m.width / w, y * m.height / h);
-            red.push(m.rgba[((my * m.width + mx) * 4) as usize]);
+            red.push(halo2_reflection_mask(m.rgba[((my * m.width + mx) * 4) as usize]));
         }
     }
     Ok(red)
