@@ -1,0 +1,47 @@
+# sky_atmosphere: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
+group skya 0x4c sky_atmosphere
+  0x0 flags16 flags 0=lock_effects_to_nearest_cluster
+  0x2 i16 unknown_2
+  0x4 tagref fog_bitmap
+  0x14 f32 texture_repeat_rate
+  0x18 f32 distance_between_sheets
+  0x1c f32 depth_fade_factor
+  0x20 f32 cluster_search_radius
+  0x24 f32 falloff_start_distance
+  0x28 f32 distance_falloff_power
+  0x2c f32 transparent_sort_distance
+  0x30 enum8 transparent_sort_layer 0=invalid 1=pre_pass 2=normal 3=post_pass
+  0x31 i8 unknown_31
+  0x32 i16 unknown_32
+  0x34 block atmosphere_settings 0xa4
+    0x0 flags16 flags 0=enable_atmosphere 1=override_real_sun_values 2=patchy_fog
+    0x2 i16 unknown_2
+    0x4 stringid name
+    0x8 f32 pitch
+    0xc f32 heading
+    0x10 colorf color
+    0x1c f32 intensity
+    0x20 f32 sea_level
+    0x24 f32 rayleign_height_scale
+    0x28 f32 mie_height_scale
+    0x2c f32 rayleigh_multiplier
+    0x30 f32 mie_multiplier
+    0x34 f32 sun_phase_function
+    0x38 f32 de_saturation
+    0x3c f32 distance_bias
+    0x40 f32 max_fog_thickness
+    0x44 vector3 beta_m
+    0x50 vector3 beta_p
+    0x5c vector3 beta_m_theta_prefix
+    0x68 vector3 beta_p_theta_prefix
+    0x74 f32 sheet_density
+    0x78 f32 full_intensity_height
+    0x7c f32 half_intensity_height
+    0x80 vector3 wind_direction
+    0x8c tagref weather_effect
+    0x9c f32 runtime_weight
+    0xa0 f32 runtime_effect_weight
+  0x40 block underwater_settings 0x14
+    0x0 stringid name
+    0x4 f32 murkiness
+    0x8 colorf fog_color

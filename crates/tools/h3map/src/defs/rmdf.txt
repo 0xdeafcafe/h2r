@@ -1,0 +1,30 @@
+# render_method_definition: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
+group rmdf 0x5c render_method_definition
+  0x0 tagref global_options
+  0x10 block categories 0x18
+    0x0 stringid category_name
+    0x4 block options 0x1c
+      0x0 stringid option_name
+      0x4 tagref option
+      0x14 stringid vertex_function
+      0x18 stringid pixel_function
+    0x10 stringid vertex_function
+    0x14 stringid pixel_function
+  0x1c block entry_points 0x10
+    0x0 enum32 entry_point 0=default 1=albedo 2=static_default 3=static_per_pixel 4=static_per_vertex 5=static_sh 6=static_prt_ambient 7=static_prt_linear 8=static_prt_quadratic 9=dynamic_light 10=shadow_generate 11=shadow_apply 12=active_camo 13=lightmap_debug_mode 14=vertex_color_lighting 15=water_tessellation 16=water_shading 17=dynamic_light_cinematic
+    0x4 block passes 0x10
+      0x0 flags16 flags 0=shared_entry_point_compilation
+      0x2 i16 unknown_2
+      0x4 block category_dependencies 0x2
+        0x0 i16 category_index
+  0x28 block vertex_types 0x10
+    0x0 enum16 vertex_type 0=world 1=rigid 2=skinned 3=particle_model 4=flat_world 5=flat_rigid 6=flat_skinned 7=screen 8=debug 9=transparent 10=particle 11=contrail 12=light_volume 13=chud_simple 14=chud_fancy 15=decorator 16=tiny_position 17=patchy_fog 18=water 19=ripple 20=implicit_geometry 21=beam
+    0x2 i16 unknown_2
+    0x4 block dependencies_entry_point_category 0x10
+      0x0 enum32 entry_point 0=default 1=albedo 2=static_default 3=static_per_pixel 4=static_per_vertex 5=static_sh 6=static_prt_ambient 7=static_prt_linear 8=static_prt_quadratic 9=dynamic_light 10=shadow_generate 11=shadow_apply 12=active_camo 13=lightmap_debug_mode 14=vertex_color_lighting 15=water_tessellation 16=water_shading 17=dynamic_light_cinematic
+      0x4 block category_dependencies 0x2
+        0x0 i16 category_index
+  0x34 tagref shared_pixel_shaders
+  0x44 tagref shared_vertex_shaders
+  0x54 flags32 flags 0=use_automatic_macros
+  0x58 i32 version

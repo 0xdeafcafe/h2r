@@ -1,0 +1,16 @@
+# render_method_option: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
+group rmop 0xc render_method_option
+  0x0 block parameters 0x48
+    0x0 stringid parameter_name
+    0x4 enum32 parameter_type 0=bitmap 1=color 2=real 3=int 4=bool 5=argb_color
+    0x8 enum32 source_extern 0=none 1=texaccum_target 2=normal_target 3=z_target 4=shadow_1_target 5=shadow_2_target 6=shadow_3_target 7=shadow_4_target 8=texture_camera_target 9=reflection_target 10=refraction_target 11=lightprobe_texture 12=dominant_light_intensity_texture 13=unused_1 14=unused_2 15=change_color_primary 16=change_color_secondary 17=change_color_tertiary 18=change_color_quaternary 19=change_color_quinary 20=emblem_color_background 21=emblem_color_primary 22=emblem_color_secondary 23=dynamic_environment_map_1 24=dynamic_environment_map_2 25=cook_torrance_cc0236 26=cook_torrance_dd0236 27=cook_torrance_c78d78 28=light_dir_0 29=light_color_0 30=light_dir_1 31=light_color_1 32=light_dir_2 33=light_color_2 34=light_dir_3 35=light_color_3 36=unused_3 37=unused_4 38=unused_5 39=dynamic_light_gel_0 40=flat_envmap_matrix_x 41=flat_envmap_matrix_y 42=flat_envmap_matrix_z 43=debug_tint 44=screen_constants 45=active_camo_distortion_texture 46=scene_ldr_texture 47=scene_hdr_texture 48=water_memexport_addr 49=tree_animation_timer
+    0xc tagref default_bitmap
+    0x1c f32 default_real_value
+    0x20 i32 default_int_bool_value
+    0x24 i16 flags
+    0x26 enum16 default_filter_mode 0=trilinear 1=point 2=bilinear 3=anisotropic_1 4=anisotropic_2_expensive 5=anisotropic_3_expensive 6=anisotropic_4_expensive 7=lightprobe_texture_array 8=comparison_point 9=comparison_bilinear
+    0x28 enum16 default_comparison_function 0=never 1=less 2=equal 3=less_equal 4=greater 5=not_equal 6=greater_equal 7=always
+    0x2a enum16 default_address_mode 0=wrap 1=clamp 2=mirror 3=black_border
+    0x2c color32 default_color
+    0x30 f32 default_bitmap_scale
+    0x34 dataref help_text
