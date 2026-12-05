@@ -11,7 +11,7 @@ mod residency;
 mod sections;
 mod staged;
 mod viewmodels;
-pub(crate) use viewmodels::append as append_viewmodels;
+pub(crate) use viewmodels::{append as append_viewmodels, own_body_wanted, refuse_own_body};
 pub use explain::{NoRecords, ObjectFacts, SCENE_LIGHT_WORDS, object_facts, scene_lights, why_no_records};
 pub use lighting::{SAMPLE_FRAME_DEPTH, sample_first_person, sample_roots};
 

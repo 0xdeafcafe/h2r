@@ -1,0 +1,141 @@
+//! Disc tests of the VR own body's rig over the retail look-down bodies
+//! (`--disc`): the Chief's on 05a, the Arbiter's on 06b
+//! (docs/extensions/game/vr-head-look.md, "The own body").
+
+use super::*;
+use assets::{Region, ResourceFiles};
+use frame_scene::NodeMatrix;
+use frame_types::vr_tuning::OwnBody;
+use map::{Map, ResourceFile};
+use native_render::hand_pose::BodyAnchor;
+use native_render::hand_pose::body::{self, BodyPart, BodyRig};
+use std::fs::File;
+use std::io::BufReader;
+
+/// Opens `name` from the disc in `$H2_DISC`, with the region table.
+fn open_disc(name: &str) -> (Map<BufReader<File>>, ResourceFiles) {
+    let disc = std::path::PathBuf::from(std::env::var("H2_DISC").expect("H2_DISC"));
+    let mut iso = xiso::Xiso::open(BufReader::new(File::open(&disc).unwrap())).unwrap();
+    let part = iso.partition_offset();
+    let at = |e: &xiso::Entry| part + u64::from(e.sector) * xiso::SECTOR;
+    let mut files = ResourceFiles::new();
+    let entry = iso.find(&format!("maps/{name}.map")).unwrap();
+    files.set(ResourceFile::Local, Region { path: disc.clone(), base: at(&entry), length: entry.size.into() }).unwrap();
+    for (sel, n) in [
+        (ResourceFile::MainMenu, "mainmenu"),
+        (ResourceFile::Shared, "shared"),
+        (ResourceFile::SinglePlayerShared, "single_player_shared"),
+    ] {
+        if let Ok(e) = iso.find(&format!("maps/{n}.map")) {
+            files.set(sel, Region { path: disc.clone(), base: at(&e), length: e.size.into() }).unwrap();
+        }
+    }
+    let map = Map::from_region(BufReader::new(File::open(&disc).unwrap()), at(&entry), entry.size.into()).unwrap();
+    (map, files)
+}
+
+/// `m`'s inverse: the rest frame from its inverse rest matrix.
+fn inverse(m: &NodeMatrix) -> NodeMatrix {
+    let s = 1.0 / m.scale;
+    let t = |i: usize| [m.forward[i], m.left[i], m.up[i]];
+    let (forward, left, up) = (t(0), t(1), t(2));
+    let p = m.position;
+    let back = |axis: [f32; 3]| -(axis[0] * p[0] + axis[1] * p[1] + axis[2] * p[2]) * s;
+    NodeMatrix { scale: s, forward, left, up, position: [back(m.forward), back(m.left), back(m.up)] }
+}
+
+fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
+    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
+}
+
+/// Every vertex of `rig`'s skin as `nodes` draw it.
+fn drawn(rig: &BodyRig, nodes: &[NodeMatrix]) -> Vec<[f32; 3]> {
+    rig.skin
+        .iter()
+        .map(|v| {
+            let mut p = [0.0; 3];
+            for &(node, w, local) in &v.influences[..usize::from(v.count)] {
+                let q = nodes[usize::from(node)].point(local);
+                for k in 0..3 {
+                    p[k] += w * q[k];
+                }
+            }
+            p
+        })
+        .collect()
+}
+
+/// Each look-down body (`mode` tags named `...fp_body`) of 05a and 06b,
+/// read as the loader reads it ([`body_rig`]): its node names, parents and
+/// parts are printed; it has a neck or head, legs, a torso and both arms,
+/// and a skin. Stood in its rest pose under a headset with the default
+/// tuning (the arms the IK's), it poses: no vertex within `near_eye` of
+/// the eye, legs reaching at least 0.4 world units below it, and every
+/// vertex of folded nodes alone on one point (nothing loose).
+#[test]
+#[ignore = "needs the disc (H2_DISC)"]
+fn the_retail_look_down_bodies_fold_their_head_and_arms_and_clear_the_eye() {
+    let t = OwnBody { enabled: true, ..OwnBody::default() };
+    let mut seen = 0;
+    for name in ["05a_deltaapproach", "06b_floodzone"] {
+        let (mut map, files) = open_disc(name);
+        let mut raw = Raw(files);
+        let bodies: Vec<(map::TagId, String)> = map
+            .tags()
+            .iter()
+            .filter(|t| t.group.0 == *b"mode" && t.location.is_some())
+            .filter_map(|t| t.name.clone().filter(|n| n.ends_with("fp_body")).map(|n| (t.id, n)))
+            .collect();
+        assert!(!bodies.is_empty(), "{name}: no look-down body");
+        for (id, tag) in bodies {
+            seen += 1;
+            let geometry = RenderModelGeometry::read_in(&mut map, id, &mut raw, None).unwrap();
+            let rig = body_rig(&geometry).unwrap_or_else(|| panic!("{tag}: no head or neck node"));
+            println!("{name} {tag}: {} nodes, {} skin vertices, {} sections", rig.nodes.len(), rig.skin.len(), geometry.sections.len());
+            for (i, (node, n)) in rig.nodes.iter().zip(&geometry.nodes).enumerate() {
+                println!("  {i:2} {:<24} parent {:>3} {:?}", n.name.as_deref().unwrap_or("-"), node.parent.map_or(-1, |p| p as i32), node.part);
+            }
+            let has = |want: &dyn Fn(BodyPart) -> bool| rig.nodes.iter().any(|n| n.part.is_some_and(want));
+            assert!(has(&|p| p == BodyPart::Neck || p == BodyPart::Head), "{tag}: a neck or head");
+            assert!(has(&|p| p == BodyPart::Leg), "{tag}: legs");
+            assert!(has(&|p| p == BodyPart::Torso), "{tag}: a torso");
+            assert!(has(&|p| p == BodyPart::Arm { left: true }) && has(&|p| p == BodyPart::Arm { left: false }), "{tag}: both arms");
+            assert!(rig.skin.len() > 100, "{tag}: a skin ({} vertices)", rig.skin.len());
+
+            // The rest pose, standing at (10, 10) facing +x, with a headset
+            // above its neck looking along +y.
+            let rest: Vec<NodeMatrix> = geometry
+                .nodes
+                .iter()
+                .map(|n| model_load::inverse_bind(&n.wire.unknown_028[..]).map(|m| inverse(&m)).unwrap())
+                .map(|m| NodeMatrix { position: [m.position[0] + 10.0, m.position[1] + 10.0, m.position[2]], ..m })
+                .collect();
+            let neck = rig.nodes.iter().position(|n| n.part == Some(BodyPart::Neck))
+                .or_else(|| rig.nodes.iter().position(|n| n.part == Some(BodyPart::Head))).unwrap();
+            let eye = [1.0, 2.0, rest[neck].position[2] + 0.07];
+            let head = NodeMatrix { forward: [0.0, 1.0, 0.0], left: [-1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], scale: 1.0, position: eye };
+            let anchor = BodyAnchor { head, heading: [0.0, 1.0, 0.0] };
+            let mut nodes = rest.clone();
+            let posed = body::pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor, [true, true], &t)
+                .unwrap_or_else(|why| panic!("{tag}: not posed: {why:?}"));
+            println!("  lowered {:.4}, nearest vertex {:.4} from the eye", posed.drop, posed.nearest);
+            let points = drawn(&rig, &nodes);
+            let nearest = points.iter().map(|p| distance(*p, eye)).fold(f32::INFINITY, f32::min);
+            assert!(nearest >= t.near_eye, "{tag}: a vertex {nearest} from the eye");
+            let lowest = points.iter().map(|p| p[2]).fold(f32::INFINITY, f32::min);
+            assert!(eye[2] - lowest > 0.4, "{tag}: the feet {} below the eye", eye[2] - lowest);
+            // A vertex of folded nodes alone sits on a fold point.
+            let folded: Vec<[f32; 3]> = nodes.iter().filter(|n| n.scale == 0.0).map(|n| n.position).collect();
+            let mut loose = 0;
+            for (v, p) in rig.skin.iter().zip(&points) {
+                let all_folded = v.influences[..usize::from(v.count)].iter().all(|&(node, _, _)| nodes[usize::from(node)].scale == 0.0);
+                if all_folded && !folded.iter().any(|f| distance(*f, *p) < 1e-4) {
+                    loose += 1;
+                }
+            }
+            println!("  {loose} vertices of folded nodes between fold points");
+            assert_eq!(loose, 0, "{tag}: vertices of folded nodes off every fold point");
+        }
+    }
+    assert!(seen >= 2, "the Chief's and the Arbiter's bodies");
+}

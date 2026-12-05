@@ -3,6 +3,9 @@
 //! (docs/extensions/game/vr-head-look.md, "The own body"). Render only: the
 //! rows and pose live in the extract's scratch, never in the game's memory.
 
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, Ordering};
+
 use super::*;
 
 /// The view's user (`[0x004b9ed8]`), as the pose gather reads it.
@@ -26,17 +29,53 @@ pub(super) struct Drawn {
     pub nodes: Vec<frame_scene::NodeMatrix>,
 }
 
-/// Writes the look-down body row as `0x00166198`..`0x0016621f` does, minus
-/// its camera-pitch test (`mode +0x70` against the render camera's forward
-/// z, which in VR is the gun's aim, not the head's), as row `index`: the
-/// user's representation's body model, the unit as its owner, flag 0, and
-/// the unit's world node matrices. `None` where retail would write none (no
-/// representation, no body model, a body whose node count or checksum
-/// differs from the unit's model, no nodes, no row left).
-fn write_row(m: &dyn GuestMemory, scratch: &mut Staged<'_>, tags: u32, owner: u32, unit_body: u32, index: u32) -> Result<Option<u32>> {
-    if index >= sections::MODEL_LIMIT {
-        return Ok(None);
+/// The body model the newest extract wanted and the set had not loaded:
+/// `native_first_person::frame_draw` asks the loader for it, so the row is
+/// written only once its model can draw and the view never waits on it.
+static WANTED: AtomicU32 = AtomicU32::new(NONE);
+/// The body model the newest extract drew, `NONE` for none.
+static DRAWN: AtomicU32 = AtomicU32::new(NONE);
+/// Bodies (set generation, model) a first-person view failed with: not
+/// drawn again for that load ([`refuse_drawn`]).
+static REFUSED: Mutex<Vec<(u64, u32)>> = Mutex::new(Vec::new());
+
+/// The body model to ask the loader for, once.
+pub(crate) fn wanted() -> Option<u32> {
+    Some(WANTED.swap(NONE, Ordering::Relaxed)).filter(|&m| m != NONE)
+}
+
+/// The view's extract failed, no model missing, while the newest extract
+/// drew a body: that body is not drawn again for set `generation`, so a
+/// body the view cannot draw costs one frame of the first person, not
+/// every frame.
+pub(crate) fn refuse_drawn(generation: u64, why: &str) {
+    let model = DRAWN.swap(NONE, Ordering::Relaxed);
+    if model == NONE {
+        return;
     }
+    crate::gap::once(format_args!("own body: model {model:#x} failed the first-person view ({why}); not drawn again this load"));
+    REFUSED.lock().unwrap_or_else(|e| e.into_inner()).push((generation, model));
+}
+
+fn refused(generation: u64, model: u32) -> bool {
+    REFUSED.lock().unwrap_or_else(|e| e.into_inner()).contains(&(generation, model))
+}
+
+/// A look-down body row as retail writes it, read but not yet written.
+struct Row {
+    model: u32,
+    /// The unit's world node matrices, `0x34` bytes each.
+    bytes: Vec<u8>,
+}
+
+/// Reads the look-down body row as `0x00166198`..`0x0016621f` writes it,
+/// minus its camera-pitch test (`mode +0x70` against the render camera's
+/// forward z, which in VR is the gun's aim, not the head's): the user's
+/// representation's body model and the unit's world node matrices. `None`
+/// where retail would write none (no representation, no body model, a
+/// body whose node count or checksum differs from the unit's model, no
+/// nodes).
+fn read_row(m: &dyn GuestMemory, tags: u32, unit_body: u32) -> Result<Option<Row>> {
     let user = m.u32(USER)?;
     if user == NONE {
         return Ok(None);
@@ -70,22 +109,34 @@ fn write_row(m: &dyn GuestMemory, scratch: &mut Staged<'_>, tags: u32, owner: u3
     let nodes = unit_body.wrapping_add(m.u16(at(unit_body, 0x116)?)? as i16 as i32 as u32);
     let mut bytes = vec![0; count as usize * frame_scene::NODE_MATRIX_SIZE];
     m.read(nodes, &mut bytes)?;
-    let row = at(sections::FIRST_PERSON_MODELS, index * sections::FIRST_PERSON_STRIDE)?;
-    scratch.set_u32(row, body_model)?;
-    scratch.set_u32(at(row, 4)?, owner)?;
-    scratch.set_u32(at(row, 8)?, 0)?;
-    scratch.write(at(row, 0xc)?, &bytes)?;
-    scratch.set_u16(sections::FIRST_PERSON_COUNT, (index + 1) as u16)?;
-    Ok(Some(body_model))
+    Ok(Some(Row { model: body_model, bytes }))
 }
 
-/// Poses the own body for this extract: retail's body row, or one written
-/// as retail writes it ([`write_row`]), moved under the headset and turned
-/// to the arms' heading, its head, the arms the IK draws and anything near
-/// the eye collapsed (`hand_pose::body::pose`), in the private pose.
-/// `None` draws no body: the tuning turns it off, no extract posed a
-/// heading, or the model is not loaded yet (its row is then still
-/// written, so the sections ask for it).
+/// Writes `row` as row `index` as retail writes it (the model, the unit as
+/// its owner, flag 0, the nodes) and the row count past it. `false` with
+/// no row left.
+fn write_row(scratch: &mut Staged<'_>, row: &Row, owner: u32, index: u32) -> Result<bool> {
+    if index >= sections::MODEL_LIMIT {
+        return Ok(false);
+    }
+    let at_row = at(sections::FIRST_PERSON_MODELS, index * sections::FIRST_PERSON_STRIDE)?;
+    scratch.set_u32(at_row, row.model)?;
+    scratch.set_u32(at(at_row, 4)?, owner)?;
+    scratch.set_u32(at(at_row, 8)?, 0)?;
+    scratch.write(at(at_row, 0xc)?, &row.bytes)?;
+    scratch.set_u16(sections::FIRST_PERSON_COUNT, (index + 1) as u16)?;
+    Ok(true)
+}
+
+/// Poses the own body for this extract: retail's body row, or one read as
+/// retail writes it ([`read_row`]), moved under the headset and turned to
+/// the arms' heading, its head and the arms the IK draws folded away and
+/// the whole lowered clear of the eye (`hand_pose::body::pose`), in the
+/// private pose. Nothing is written until the pose is made, so a body
+/// that does not pose leaves the scratch as it was. `None` draws no body:
+/// the tuning turns it off, no extract posed a heading, the model is not
+/// loaded yet (it is asked for, [`wanted`]), is no body, failed a view
+/// ([`refuse_drawn`]) or does not pose (a gap, logged once).
 pub(super) fn prepare(
     m: &dyn GuestMemory,
     scratch: &mut Staged<'_>,
@@ -96,28 +147,70 @@ pub(super) fn prepare(
     set: &NativeSet,
     placement: &hand_pose::Placement,
 ) -> Result<Option<Drawn>> {
+    DRAWN.store(NONE, Ordering::Relaxed);
     let t = frame_types::vr_tuning::get().own_body;
     let Some(anchor) = hand_pose::body_anchor().filter(|_| t.enabled) else { return Ok(None) };
-    let (index, model) = match roots.iter().position(|r| !r.moved && r.owner == owner) {
-        Some(i) => (i as u32, roots[i].model),
-        None => match write_row(m, scratch, tags, owner, unit_body, roots.len() as u32)? {
-            Some(model) => (roots.len() as u32, model),
+    const MATRIX_SIZE: u32 = frame_scene::NODE_MATRIX_SIZE as u32;
+    // Retail's own row, else one read as retail writes it.
+    let (index, model, new_row) = match roots.iter().position(|r| !r.moved && r.owner == owner) {
+        Some(i) => (i as u32, roots[i].model, None),
+        None => match read_row(m, tags, unit_body)? {
+            Some(row) => (roots.len() as u32, row.model, Some(row)),
             None => return Ok(None),
         },
     };
-    let Some(parts) = set.body_parts.get(&model) else { return Ok(None) };
-    let pose = at(at(sections::FIRST_PERSON_MODELS, index * sections::FIRST_PERSON_STRIDE)?, 0xc)?;
-    const MATRIX_SIZE: u32 = frame_scene::NODE_MATRIX_SIZE as u32;
-    let count = parts.len().min(64) as u32;
-    let mem: &Staged<'_> = scratch;
-    let mut nodes = (0..count).map(|i| palette::matrix(mem, at(pose, i * MATRIX_SIZE)?, i, false)).collect::<Result<Vec<_>>>()?;
+    if refused(set.generation, model) {
+        return Ok(None);
+    }
+    let Some(rig) = set.body_rigs.get(&model) else {
+        if set.definitions.contains_key(&(model as u16)) {
+            crate::gap::once(format_args!("own body: model {model:#x} has no head or neck node; no body drawn"));
+        } else {
+            WANTED.store(model, Ordering::Relaxed);
+        }
+        return Ok(None);
+    };
+    let count = rig.nodes.len();
+    let mut nodes = match &new_row {
+        Some(row) => row
+            .bytes
+            .chunks_exact(frame_scene::NODE_MATRIX_SIZE)
+            .take(count)
+            .map(|b| {
+                let words: [f32; 13] = std::array::from_fn(|i| f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap()));
+                frame_scene::NodeMatrix::from_words(&words)
+            })
+            .collect::<Vec<_>>(),
+        None => {
+            let pose = at(at(sections::FIRST_PERSON_MODELS, index * sections::FIRST_PERSON_STRIDE)?, 0xc)?;
+            let mem: &Staged<'_> = scratch;
+            (0..count.min(64) as u32).map(|i| palette::matrix(mem, at(pose, i * MATRIX_SIZE)?, i, false)).collect::<Result<Vec<_>>>()?
+        }
+    };
+    if nodes.len() != count || nodes.iter().any(|n| !n.is_finite()) {
+        crate::gap::once(format_args!("own body: model {model:#x} has {count} nodes, the unit's pose {} finite ones; no body drawn", nodes.len()));
+        return Ok(None);
+    }
     let facing = m.vec3(at(unit_body, 0x70)?)?;
     let hide_arms = [placement.arm_drawn(false), placement.arm_drawn(true)];
-    let Some(moved) = hand_pose::body::pose(&mut nodes, parts, facing, &anchor, hide_arms, &t) else { return Ok(None) };
+    let posed = match hand_pose::body::pose(&mut nodes, rig, facing, &anchor, hide_arms, &t) {
+        Ok(posed) => posed,
+        Err(why) => {
+            crate::gap::once(format_args!("own body: model {model:#x} not posed: {why:?}"));
+            return Ok(None);
+        }
+    };
+    if let Some(row) = &new_row
+        && !write_row(scratch, row, owner, index)?
+    {
+        return Ok(None);
+    }
+    let pose = at(at(sections::FIRST_PERSON_MODELS, index * sections::FIRST_PERSON_STRIDE)?, 0xc)?;
     for (i, node) in nodes.iter().enumerate() {
         write_node(scratch, at(pose, i as u32 * MATRIX_SIZE)?, node)?;
     }
-    Ok(Some(Drawn { model, moved, nodes }))
+    DRAWN.store(model, Ordering::Relaxed);
+    Ok(Some(Drawn { model, moved: posed.moved, nodes }))
 }
 
 #[cfg(test)]
@@ -172,11 +265,13 @@ mod tests {
     fn the_body_row_is_written_as_retail_writes_it_in_the_scratch_alone() {
         let m = guest();
         let mut scratch = Staged::new(&m);
-        assert_eq!(write_row(&m, &mut scratch, TAGS, OWNER, UNIT, 1).unwrap(), Some(BODY_MODEL));
-        let row = sections::FIRST_PERSON_MODELS + sections::FIRST_PERSON_STRIDE;
-        assert_eq!((scratch.u32(row).unwrap(), scratch.u32(row + 4).unwrap(), scratch.u32(row + 8).unwrap()), (BODY_MODEL, OWNER, 0));
+        let row = read_row(&m, TAGS, UNIT).unwrap().unwrap();
+        assert_eq!(row.model, BODY_MODEL);
+        assert!(write_row(&mut scratch, &row, OWNER, 1).unwrap());
+        let at_row = sections::FIRST_PERSON_MODELS + sections::FIRST_PERSON_STRIDE;
+        assert_eq!((scratch.u32(at_row).unwrap(), scratch.u32(at_row + 4).unwrap(), scratch.u32(at_row + 8).unwrap()), (BODY_MODEL, OWNER, 0));
         let mut written = vec![0; 2 * 0x34];
-        scratch.read(row + 0xc, &mut written).unwrap();
+        scratch.read(at_row + 0xc, &mut written).unwrap();
         let mut unit = vec![0; 2 * 0x34];
         m.read(UNIT + 0x200, &mut unit).unwrap();
         assert_eq!(written, unit, "the unit's world nodes");
@@ -189,17 +284,31 @@ mod tests {
         // The body's checksum differs from the unit's model.
         let mut m = guest();
         m.put_u32(0x0143_0000 + 0x44, 0x9999);
-        assert_eq!(write_row(&m, &mut Staged::new(&m), TAGS, OWNER, UNIT, 1).unwrap(), None);
+        assert!(read_row(&m, TAGS, UNIT).unwrap().is_none());
         // No representation body.
         let mut m = guest();
         m.put_u32(0x0122_0000 + 0xc, NONE);
-        assert_eq!(write_row(&m, &mut Staged::new(&m), TAGS, OWNER, UNIT, 1).unwrap(), None);
+        assert!(read_row(&m, TAGS, UNIT).unwrap().is_none());
         // A representation index out of range.
         let mut m = guest();
         m.put_u32(0x0120_0000 + 8, 1);
-        assert_eq!(write_row(&m, &mut Staged::new(&m), TAGS, OWNER, UNIT, 1).unwrap(), None);
+        assert!(read_row(&m, TAGS, UNIT).unwrap().is_none());
         // No row left.
         let m = guest();
-        assert_eq!(write_row(&m, &mut Staged::new(&m), TAGS, OWNER, UNIT, sections::MODEL_LIMIT).unwrap(), None);
+        let row = read_row(&m, TAGS, UNIT).unwrap().unwrap();
+        let mut scratch = Staged::new(&m);
+        assert!(!write_row(&mut scratch, &row, OWNER, sections::MODEL_LIMIT).unwrap());
+        assert_eq!(scratch.u16(sections::FIRST_PERSON_COUNT).unwrap(), 1);
+    }
+
+    #[test]
+    fn a_body_refused_by_a_view_is_not_drawn_again_that_load() {
+        DRAWN.store(BODY_MODEL, Ordering::Relaxed);
+        refuse_drawn(7, "a test");
+        assert!(refused(7, BODY_MODEL));
+        assert!(!refused(8, BODY_MODEL), "a new load tries it again");
+        // With no body drawn, a failed view refuses nothing.
+        refuse_drawn(9, "a test");
+        assert!(!refused(9, BODY_MODEL));
     }
 }

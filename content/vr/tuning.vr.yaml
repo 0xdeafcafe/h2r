@@ -188,15 +188,16 @@ arm_ik:
 
 # The player's own body while the gun is at the hand: retail's look-down
 # body posed by the sim, its neck neck_below_eye below and neck_behind_eye
-# behind the eye (follow_height of the height difference taken), nothing
-# drawn within near_eye (0.066 is 0.2 m) plus a node's node_reach of the eye.
+# behind the eye (follow_height of the height difference taken), its head
+# and the IK's arms folded away, and lowered (at most max_drop) until no
+# vertex of its skin is within near_eye (0.066 is 0.2 m) of the eye.
 own_body:
-  enabled: true
+  enabled: false
   neck_below_eye: 0.065
   neck_behind_eye: 0.03
   follow_height: 1.0
   near_eye: 0.066
-  node_reach: 0.03
+  max_drop: 0.05
 # Throwing a carried Grunt. Unlike the rest of this item these change the
 # simulation (where the body goes), so peers in one match share one package.
 # cap_mps: the fastest a throw leaves the hand; gain and spin_gain scale the

@@ -8,6 +8,7 @@ use native_render::hand_pose::{self, Kind};
 use crate::native_objects::NativeSet;
 
 mod own_body;
+pub(crate) use own_body::{refuse_drawn as refuse_own_body, wanted as own_body_wanted};
 
 /// The first person's layers besides 3 whose object items its view draws,
 /// in the order their stages are pushed: 1 before layer 3 (it writes the
