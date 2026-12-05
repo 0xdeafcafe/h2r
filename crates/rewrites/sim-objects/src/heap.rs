@@ -261,20 +261,36 @@ impl BlockPool {
 
     /// [`Self::check_blocks`] for the block headers on `w`'s pages alone:
     /// every other block header lies in the span, on a page the guest did
-    /// not write since the last read.
+    /// not write since the last read. The listed pages ascend, so the
+    /// blocks are checked in address order, each once: one walk of the map
+    /// per page, a block's neighbours read off the walk.
     fn check_listed<M: Mem + ?Sized>(&mut self, m: &M, w: &crate::WrittenPages<'_>) -> Result<bool, Fault> {
-        let mut at = Vec::new();
+        debug_assert!(w.pages.is_sorted(), "written pages ascend");
+        // The last block checked: a header on two listed pages is one block.
+        let mut done: Option<u32> = None;
         for (a, b) in w.ranges() {
-            at.extend(self.blocks.range(a.saturating_sub(BLOCK_HEADER - 1)..b).map(|(a, _)| *a));
-        }
-        at.dedup();
-        for a in at {
-            let [size, owner, up, down] = block_words(m, a)?;
-            if up != self.above(a) || down != self.below(a) {
-                return Ok(false);
+            let mut lo = a.saturating_sub(BLOCK_HEADER - 1);
+            if let Some(d) = done {
+                let Some(next) = d.checked_add(1) else { break };
+                lo = lo.max(next);
             }
-            let b = self.blocks.get_mut(&a).expect("a listed block");
-            (b.size, b.owner) = (size, owner);
+            if lo >= b {
+                continue;
+            }
+            let mut below = self.blocks.range(..lo).next_back().map_or(0, |(k, _)| *k);
+            let mut walk = self.blocks.range_mut(lo..).peekable();
+            while let Some((&at, block)) = walk.next() {
+                if at >= b {
+                    break;
+                }
+                let above = walk.peek().map_or(0, |(k, _)| **k);
+                let [size, owner, up, down] = block_words(m, at)?;
+                if up != above || down != below {
+                    return Ok(false);
+                }
+                (block.size, block.owner) = (size, owner);
+                (below, done) = (at, Some(at));
+            }
         }
         Ok(true)
     }

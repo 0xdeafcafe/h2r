@@ -130,8 +130,11 @@ A request (`1236f0`) ages a resident entry or queues the resource. Get
 returns its data address.
 
 The World holds decoded resource handles, ages
-and block indices. Writes through aliases invalidate these projections.
-The cache still calls the datum services, block allocator, clock, I/O
+and block indices (`manager/resource/state.rs`), each with the physical
+address it was read at. A guest write, through any alias, drops the values
+on the pages it wrote; the write-watch subscription and the pages it
+watches stay (`manager/watch.rs`, `Watch::drain`). A new guest view, a
+simulation epoch change or a full table drops them all. The cache still calls the datum services, block allocator, clock, I/O
 submission and thread wait services.
 
 The World holds decoded signed name blocks for `1dd560`
