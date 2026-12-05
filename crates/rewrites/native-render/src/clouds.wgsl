@@ -20,10 +20,10 @@
 // compares with the W-buffer's depth * far directly.
 
 struct Params {
-    eye: vec4f,       // camera position, unused
-    ray0: vec4f,      // the ray through ndc (0, 0), unit along forward
-    ray_x: vec4f,     // the ray's change per ndc x
-    ray_y: vec4f,     // the ray's change per ndc y
+    eye: vec4f,       // camera position; the detail's curl
+    ray0: vec4f,      // the ray through ndc (0, 0), unit along forward; the stretch along the wind
+    ray_x: vec4f,     // the ray's change per ndc x; the wind's direction, radians
+    ray_y: vec4f,     // the ray's change per ndc y; the style, 0 cumulus to 1 wispy
     rect: vec4f,      // the view in scene texels: x, y, width, height
     sizes: vec4f,     // march target width, height; scene width, height
     depth: vec4f,     // far, sky depth, max distance, frame
@@ -33,6 +33,7 @@ struct Params {
     sun: vec4f,       // to-sun unit vector; sine of the horizon fade's elevation
     sun_light: vec4f, // the sun's light on the clouds; the layer's cloud type
     ambient: vec4f,   // the sky's light on the clouds; its share at a cloud's base
+    march: vec4f,     // scene texels a march texel spans a side (1 or 2), transmittance floor, longest fine step
     prev: mat4x4f,    // last frame's world-to-clip for this eye
 };
 
@@ -49,13 +50,18 @@ struct Params {
 @group(1) @binding(2) var dist_tex: texture_2d<f32>;
 
 // Fine steps across the march's span; an empty-space step is COARSE of
-// them; at most MAX_STEPS samples a ray; EMPTY_RUN fine steps without
-// cloud go back to coarse ones.
+// them; at most MAX_STEPS samples a ray; a fine step is also at most
+// `cp.march.z` world units (a thin layer gets several across it), unless
+// that would need more than MAX_STEPS over the span; EMPTY_RUN fine steps
+// without cloud go back to coarse ones.
 const STEPS: i32 = 64;
 const COARSE: f32 = 3.0;
-const MAX_STEPS: i32 = 128;
+const MAX_STEPS: i32 = 160;
 const EMPTY_RUN: i32 = 6;
 const LIGHT_STEPS: i32 = 5;
+// The share of the extinction the sun's light march counts: light scattered
+// forward inside a cloud keeps going, so a cloud's sunlit side stays bright.
+const LIGHT_DENSITY: f32 = 0.35;
 const PI: f32 = 3.14159265;
 const FAR: f32 = 1e30;
 
@@ -77,11 +83,11 @@ fn powder(d: f32) -> f32 {
 }
 
 // The sun's light reaching a point under optical depth `d`: Beer's law
-// with a floor for multiple scattering, times the powder term, which
-// darkens thin edges only when the eye looks away from the sun.
+// with a floor for multiple scattering, times a light powder term, which
+// takes at most 35% off a thin edge and only with the sun behind the eye.
 fn beer_powder(d: f32, cos_sun: f32) -> f32 {
     let scattered = max(beer(d), 0.7 * beer(0.25 * d));
-    return scattered * mix(powder(d), 1.0, 0.5 + 0.5 * cos_sun);
+    return scattered * mix(1.0, powder(d), 0.35 * (0.5 - 0.5 * cos_sun));
 }
 
 fn henyey_greenstein(c: f32, g: f32) -> f32 {
@@ -91,9 +97,9 @@ fn henyey_greenstein(c: f32, g: f32) -> f32 {
 
 // Two lobes over the isotropic phase (1 everywhere for isotropic
 // scattering): a narrow forward one, the silver lining round a cloud in
-// front of the sun, and a broad back one.
+// front of the sun, and a broad back one that lights the sunlit side.
 fn phase(c: f32) -> f32 {
-    return 4.0 * PI * mix(henyey_greenstein(c, 0.7), henyey_greenstein(c, -0.25), 0.5);
+    return 4.0 * PI * mix(henyey_greenstein(c, 0.75), henyey_greenstein(c, -0.3), 0.6);
 }
 
 // How much of the sun's light reaching a point it scatters on to the eye,
@@ -111,7 +117,7 @@ fn in_scatter(c: f32, hn: f32) -> f32 {
 // `kind` (0 stratus, 0.5 cumulus, 1 cumulonimbus) and the weather map's
 // height `height`.
 fn cloud_top(kind: f32, height: f32) -> f32 {
-    return clamp(mix(0.4, 1.0, kind) * mix(0.6, 1.0, height), 0.1, 1.0);
+    return clamp(mix(0.5, 1.0, kind) * mix(0.7, 1.0, height), 0.1, 1.0);
 }
 
 // The cloud type at a point: the layer's, varied by the weather map's.
@@ -121,16 +127,20 @@ fn cloud_kind(layer: f32, weather: f32) -> f32 {
 
 // The cumulus profile at layer height `h` (0 base, 1 top) under a cloud
 // whose top is `top`: full within 4% of the layer above the base (a flat
-// base), then a dome narrowing to nothing at the top.
+// base), then `1 - hn²`, narrowing to nothing at the top, so above the
+// middle only the shape's billows reach.
 fn height_gradient(h: f32, top: f32) -> f32 {
     let hn = h / max(top, 1e-3);
-    return smoothstep(0.0, 0.04, h) * sqrt(clamp(1.0 - hn * hn, 0.0, 1.0));
+    return smoothstep(0.0, 0.04, h) * clamp(1.0 - hn * hn, 0.0, 1.0);
 }
 
-// The shape's low-frequency Perlin-Worley remapped by its Worley octaves.
+// The shape's low-frequency Perlin-Worley remapped by its Worley octaves,
+// then stretched from its usual 0.65..0.95 to 0..1, so the billows (the
+// Worley balls) stand out rather than a smooth blob.
 fn base_shape(s: vec4f) -> f32 {
     let low = s.g * 0.625 + s.b * 0.25 + s.a * 0.125;
-    return clamp(remap(s.r, low - 1.0, 1.0, 0.0, 1.0), 0.0, 1.0);
+    let raw = clamp(remap(s.r, low - 1.0, 1.0, 0.0, 1.0), 0.0, 1.0);
+    return clamp(remap(raw, 0.65, 0.95, 0.0, 1.0), 0.0, 1.0);
 }
 
 // The cloud at a point from its shape texel: the coverage times the
@@ -142,13 +152,28 @@ fn shape_cloud(s: vec4f, cover: f32, top: f32, h: f32) -> f32 {
     return clamp(remap(base_shape(s), 1.0 - kept, 1.0, 0.0, 1.0), 0.0, 1.0) * kept;
 }
 
-// The detail noise eroding a cloud `c` at its edge: by `strength` times
-// (1 - c), so a cloud's dense core keeps its shape; wispy at the base,
-// billowy above (`hn`, the height in its own cloud).
-fn erode(c: f32, d: vec4f, hn: f32, strength: f32) -> f32 {
-    let f = d.r * 0.625 + d.g * 0.25 + d.b * 0.125;
-    let m = mix(f, 1.0 - f, clamp(hn * 4.0, 0.0, 1.0));
-    return clamp(remap(c, m * strength * (1.0 - c), 1.0, 0.0, 1.0), 0.0, 1.0);
+// The detail noise eroding a cloud `c` by `strength`, by the item's
+// `style`: cumulus (0) loses `strength · (1 - c)`, its edges only, wispy at
+// the base and billowy above (`hn`, the height in its own cloud); wispy (1)
+// loses `strength` across all of it, frayed into strands, thin parts first.
+fn erode(c: f32, d: vec4f, hn: f32, strength: f32, style: f32) -> f32 {
+    let f = d.r * 0.5 + d.g * 0.25 + d.b * 0.15 + d.a * 0.1;
+    let m = mix(mix(f, 1.0 - f, clamp(hn * 4.0, 0.0, 1.0)), f, style);
+    return clamp(remap(c, m * strength * mix(1.0 - c, 1.0, style), 1.0, 0.0, 1.0), 0.0, 1.0);
+}
+
+// A wisp's edge made crisp: the faintest parts of an eroded cloud (under
+// 0.2) fall away faster, by `style`, so strands end in a fine edge rather
+// than a blur. Never denser than `c`.
+fn sharpen(c: f32, style: f32) -> f32 {
+    return c * mix(1.0, smoothstep(0.0, 0.2, c), style);
+}
+
+// World `xy` in the wind's frame (along, across), squeezed along the wind
+// by `by`, so the noise is drawn out `by` times along it.
+fn along_wind(xy: vec2f, by: f32) -> vec2f {
+    let a = vec2f(cos(cp.ray_x.w), sin(cp.ray_x.w));
+    return vec2f(dot(xy, a) / by, a.x * xy.y - a.y * xy.x);
 }
 
 // The coverage at a point, 0 to 1: the weather map's coverage above a
@@ -173,19 +198,23 @@ fn cloud_at(w: vec3f, fine: bool) -> vec2f {
     if h <= 0.0 || h >= 1.0 {
         return vec2f(0.0);
     }
-    let drift = vec3f(cp.wind.xy, 0.0);
-    let weather = textureSampleLevel(weather_tex, tile_smp, (w.xy + cp.wind.xy) * cp.scale.z, 0.0);
+    let stretch = cp.ray0.w;
+    let weather = textureSampleLevel(weather_tex, tile_smp, along_wind(w.xy + cp.wind.xy, stretch) * cp.scale.z, 0.0);
     let cover = coverage(cp.layer.z, weather.r);
     let top = cloud_top(cloud_kind(cp.sun_light.w, weather.g), weather.b);
     if cover <= 0.0 || h >= top {
         return vec2f(0.0);
     }
     let hn = h / top;
-    let s = textureSampleLevel(shape_tex, tile_smp, (w + drift) * cp.scale.x, 0.0);
+    let s = textureSampleLevel(shape_tex, tile_smp, vec3f(along_wind(w.xy + cp.wind.xy, stretch), w.z) * cp.scale.x, 0.0);
     var c = shape_cloud(s, cover, top, h);
     if fine && c > 0.0 {
-        let d = textureSampleLevel(detail_tex, tile_smp, (w + drift * 1.5) * cp.scale.y, 0.0);
-        c = erode(c, d, hn, cp.scale.w);
+        // The detail, drawn out by the square root of the stretch and curled by the shape's
+        // Worley octaves, so the frayed edges swirl into strands.
+        let curl = vec3f(s.g - 0.5, s.b - 0.5, 0.0) * cp.eye.w;
+        let pd = vec3f(along_wind(w.xy + cp.wind.xy * 1.5, sqrt(stretch)), w.z) * cp.scale.y + curl;
+        let d = textureSampleLevel(detail_tex, tile_smp, pd, 0.0);
+        c = sharpen(erode(c, d, hn, cp.scale.w, cp.ray_y.w), cp.ray_y.w);
     }
     return vec2f(c, hn);
 }
@@ -193,13 +222,13 @@ fn cloud_at(w: vec3f, fine: bool) -> vec2f {
 // The optical depth from `w` towards the sun: LIGHT_STEPS coarse samples,
 // each further than the last.
 fn light_depth(w: vec3f) -> f32 {
-    let stride = (cp.layer.y - cp.layer.x) * 0.12;
+    let stride = (cp.layer.y - cp.layer.x) * 0.06;
     var od = 0.0;
     var at = 0.0;
     for (var i = 0; i < LIGHT_STEPS; i++) {
         let len = stride * (1.0 + f32(i) * 0.5);
         at += len;
-        od += cloud_at(w + cp.sun.xyz * (at - 0.5 * len), false).x * cp.layer.w * len;
+        od += cloud_at(w + cp.sun.xyz * (at - 0.5 * len), false).x * cp.layer.w * LIGHT_DENSITY * len;
     }
     return od;
 }
@@ -260,7 +289,8 @@ fn march(px: vec2f, stored: f32) -> Marched {
     // Fine steps where there is cloud, COARSE times longer in clear sky:
     // a coarse step that lands in cloud backs up one and goes on fine, and
     // EMPTY_RUN fine steps without cloud go back to coarse.
-    let dt = (r.y - r.x) / f32(STEPS);
+    let span = r.y - r.x;
+    let dt = clamp(cp.march.z / len, span / f32(MAX_STEPS), span / f32(STEPS));
     let big = dt * COARSE;
     let step_len = dt * len;
     let cos_sun = dot(dir, cp.sun.xyz);
@@ -272,7 +302,7 @@ fn march(px: vec2f, stored: f32) -> Marched {
     var light = vec3f(0.0);
     var front = 0.0;
     for (var i = 0; i < MAX_STEPS; i++) {
-        if trans < 0.01 || t >= r.y {
+        if trans <= cp.march.y * 1.001 || t >= r.y {
             break;
         }
         let w = cp.eye.xyz + d * t;
@@ -290,11 +320,15 @@ fn march(px: vec2f, stored: f32) -> Marched {
         if c.x > 0.0 {
             empty = 0;
             let sigma = c.x * cp.layer.w;
-            let sun = beer_powder(light_depth(w), cos_sun) * mix(0.3, 1.0, in_scatter(c.x, c.y));
+            // The in-scatter darkening eases towards the sun, so a thin
+            // edge in front of it keeps its silver lining.
+            let dim = mix(mix(0.75, 1.0, in_scatter(c.x, c.y)), 1.0, max(cos_sun, 0.0));
+            let sun = beer_powder(light_depth(w), cos_sun) * dim;
             // The sky's light, darker towards a cloud's base.
             let ambient = cp.ambient.rgb * mix(cp.ambient.w, 1.0, c.y);
             let s = cp.sun_light.rgb * (sun * ph) + ambient;
-            let tr = exp(-sigma * step_len);
+            // Never below the floor: a wisp stays see-through.
+            let tr = max(exp(-sigma * step_len), cp.march.y / trans);
             // Energy-conserving: what one step scatters, as the step's
             // own extinction lets it (albedo 1).
             light += trans * s * (1.0 - tr);
@@ -325,8 +359,9 @@ fn march(px: vec2f, stored: f32) -> Marched {
 
 @fragment
 fn fs_march(@builtin(position) pos: vec4f) -> Marched {
-    let origin = vec2i(floor(pos.xy)) * 2;
-    let centre = vec2f(origin) + 1.0;
+    let k = i32(cp.march.x);
+    let origin = vec2i(floor(pos.xy)) * k;
+    let centre = vec2f(origin) + 0.5 * cp.march.x;
     if centre.x < cp.rect.x || centre.y < cp.rect.y || centre.x > cp.rect.x + cp.rect.z || centre.y > cp.rect.y + cp.rect.w {
         return nothing();
     }
@@ -334,8 +369,8 @@ fn fs_march(@builtin(position) pos: vec4f) -> Marched {
     // the cloud behind it short; the composite hides it per pixel.
     let last = vec2i(textureDimensions(scene_depth)) - 1;
     var stored = 0.0;
-    for (var j = 0; j < 2; j++) {
-        for (var i = 0; i < 2; i++) {
+    for (var j = 0; j < k; j++) {
+        for (var i = 0; i < k; i++) {
             stored = max(stored, textureLoad(scene_depth, min(origin + vec2i(i, j), last), 0));
         }
     }
@@ -363,7 +398,7 @@ fn fs_resolve(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     }
     // Where this texel's cloud (or, with none, the march's far end) was on
     // last frame's screen.
-    let d = ray_at(vec2f(q * 2) + 1.0);
+    let d = ray_at(vec2f(q * i32(cp.march.x)) + 0.5 * cp.march.x);
     let reach = cp.depth.z / length(d);
     let world = cp.eye.xyz + d * min(textureLoad(dist_tex, q, 0).r, reach);
     let clip = cp.prev * vec4f(world, 1.0);
@@ -372,7 +407,7 @@ fn fs_resolve(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     }
     let ndc = clip.xy / clip.w;
     let px = vec2f(cp.rect.x + (ndc.x * 0.5 + 0.5) * cp.rect.z, cp.rect.y + (0.5 - ndc.y * 0.5) * cp.rect.w);
-    let uv = px / (2.0 * cp.sizes.xy);
+    let uv = px / (cp.march.x * cp.sizes.xy);
     if any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) {
         return current;
     }
@@ -384,8 +419,8 @@ fn fs_resolve(@builtin(position) pos: vec4f) -> @location(0) vec4f {
 
 @fragment
 fn fs_composite(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-    let c = textureSampleLevel(tex_a, edge_smp, pos.xy / (2.0 * cp.sizes.xy), 0.0);
-    let q = min(vec2i(floor(pos.xy * 0.5)), vec2i(cp.sizes.xy) - 1);
+    let c = textureSampleLevel(tex_a, edge_smp, pos.xy / (cp.march.x * cp.sizes.xy), 0.0);
+    let q = min(vec2i(floor(pos.xy / cp.march.x)), vec2i(cp.sizes.xy) - 1);
     let front = textureLoad(dist_tex, q, 0).r;
     let surface = surface_t(textureLoad(scene_depth, vec2i(floor(pos.xy)), 0));
     // 0 where the pixel's surface stands in front of the cloud.

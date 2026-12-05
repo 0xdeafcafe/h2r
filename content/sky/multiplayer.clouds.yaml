@@ -9,20 +9,22 @@ format: 1
 # sits well above the terrain so the clouds read as sky, not fog.
 coverage: 0.35
 altitude: 600.0
-thickness: 300.0
-density: 0.05
+thickness: 450.0
+density: 0.1
 
 # Drift across the weather map (world units a second, x and y), how much the
-# detail noise erodes the edges, and the cloud type (0 stratus, 0.5 cumulus,
-# 1 cumulonimbus).
+# detail noise erodes the edges, the cloud type (0 stratus, 0.5 cumulus,
+# 1 cumulonimbus) and the style (0 cumulus billows, 1 wisps; a wispy map also
+# sets `stretch` along the wind and `curl`).
 wind: [2.5, 0.8]
-detail: 0.4
-cloud_type: 0.5
+detail: 0.5
+cloud_type: 0.6
+style: 0.0
 
 # The world units one tile of each noise spans: the shape sets a cloud's
 # billows, the weather map where the clouds are.
-shape_size: 1300.0
-detail_size: 100.0
+shape_size: 700.0
+detail_size: 70.0
 weather_size: 12000.0
 
 # The sun on the clouds and the sky's fill (and its share at a cloud's base).

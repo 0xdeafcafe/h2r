@@ -87,17 +87,17 @@ fn nearest(bytes: &[u8], n: u32, p: &[f32]) -> [f32; 4] {
     std::array::from_fn(|k| f32::from(bytes[index * 4 + k]) / 255.0)
 }
 
-/// Delta Halo's item on the noise the GPU makes: the coverage remap leaves
-/// clear sky between the clouds (well over 30% of the columns over a
-/// weather tile have no cloud) and some cloud, and below the base and
-/// above the top there is none.
+/// Both styles' items on the noise the GPU makes: Delta Halo's wispy layer
+/// and the multiplayer maps' cumulus. The coverage remap leaves clear sky
+/// between the clouds (well over 30% of the columns over a weather tile
+/// have no cloud) and some cloud, and below the base and above the top
+/// there is none.
 #[test]
-fn deltas_layer_leaves_clear_sky_and_nothing_below_its_base() {
+fn both_styles_leave_clear_sky_and_nothing_below_the_base() {
     let Ok(ctx) = gfx::GfxContext::headless() else {
         eprintln!("no wgpu adapter; skipping");
         return;
     };
-    let look = SkyClouds::parse(include_str!("../../../../content/sky/delta.clouds.yaml")).unwrap();
     let mut clouds = Clouds::new(&ctx.device);
     let mut enc = ctx.device.create_command_encoder(&Default::default());
     clouds.make_noise(&mut enc, &ctx.device);
@@ -107,29 +107,36 @@ fn deltas_layer_leaves_clear_sky_and_nothing_below_its_base() {
     let weather_at = |p: [f32; 2]| nearest(&weather, WEATHER_SIZE, &p);
     let shape_at = |p: [f32; 3]| nearest(&shape, SHAPE_SIZE, &p);
     let detail_at = |p: [f32; 3]| nearest(&detail, DETAIL_SIZE, &p);
-    let n = 48;
-    let (mut clear, mut cloud) = (0, 0);
-    for j in 0..n {
-        for i in 0..n {
-            let xy = [noise::centre(i, n) * look.weather_size, noise::centre(j, n) * look.weather_size];
-            let peak = light::column_peak(&look, xy, 12, weather_at, shape_at, detail_at);
-            if peak < 0.01 {
-                clear += 1;
-            } else if peak > 0.1 {
-                cloud += 1;
+    let items = [
+        ("delta", include_str!("../../../../content/sky/delta.clouds.yaml")),
+        ("multiplayer", include_str!("../../../../content/sky/multiplayer.clouds.yaml")),
+    ];
+    for (name, text) in items {
+        let look = SkyClouds::parse(text).unwrap();
+        let n = 48;
+        let (mut clear, mut cloud) = (0, 0);
+        for j in 0..n {
+            for i in 0..n {
+                let xy = [noise::centre(i, n) * look.weather_size, noise::centre(j, n) * look.weather_size];
+                let (peak, _) = light::column(&look, xy, 12, weather_at, shape_at, detail_at);
+                if peak < 0.01 {
+                    clear += 1;
+                } else if peak > 0.05 {
+                    cloud += 1;
+                }
             }
         }
-    }
-    let all = (n * n) as f32;
-    assert!(clear as f32 / all > 0.3, "clear share {}", clear as f32 / all);
-    assert!(cloud as f32 / all > 0.05, "cloud share {}", cloud as f32 / all);
-    // Below the base (and above the top) a column's densest weather, shape
-    // and detail make no cloud.
-    let layer = [look.coverage, look.cloud_type, look.detail];
-    let (w, s, d) = ([1.0, 1.0, 1.0, 1.0], [1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]);
-    assert!(light::cloud(w, s, Some(d), layer, 0.2).0 > 0.5, "inside the layer it is dense");
-    for h in [-2.0, -0.01, 0.0, 1.0, 1.3] {
-        assert_eq!(light::cloud(w, s, Some(d), layer, h).0, 0.0, "{h}");
+        let all = (n * n) as f32;
+        assert!(clear as f32 / all > 0.3, "{name}: clear share {}", clear as f32 / all);
+        assert!(cloud as f32 / all > 0.03, "{name}: cloud share {}", cloud as f32 / all);
+        // Below the base (and above the top) the densest weather, shape and
+        // detail make no cloud.
+        let layer = [look.coverage, look.cloud_type, look.detail, look.style];
+        let (w, s, d) = ([1.0, 1.0, 1.0, 1.0], [1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]);
+        assert!(light::cloud(w, s, Some(d), layer, 0.2).0 > 0.5, "{name}: inside the layer it is dense");
+        for h in [-2.0, -0.01, 0.0, 1.0, 1.3] {
+            assert_eq!(light::cloud(w, s, Some(d), layer, h).0, 0.0, "{name}: {h}");
+        }
     }
 }
 
@@ -252,4 +259,91 @@ fn two_eyes_see_the_same_clouds() {
     let apart = mean_difference(&left, &right);
     assert!(signal > 0.05, "{signal}");
     assert!(apart < signal * 0.1, "the eyes differ by {apart} against a signal of {signal}");
+}
+
+/// Frames of a cloud item for review, not a check: `CLOUDS_PREVIEW_OUT=dir
+/// CLOUDS_PREVIEW_ITEM=content/sky/delta.clouds.yaml cargo xtask test -p
+/// native-render -E 'test(preview_frames)' --run-ignored only` writes
+/// `<view>.rgba` (1280x720, RGBA8, rows top-down) for three views from
+/// 20 units above the ground, over a sky-blue background.
+#[test]
+#[ignore]
+fn preview_frames() {
+    let (Ok(out), Ok(item)) = (std::env::var("CLOUDS_PREVIEW_OUT"), std::env::var("CLOUDS_PREVIEW_ITEM")) else {
+        eprintln!("CLOUDS_PREVIEW_OUT and CLOUDS_PREVIEW_ITEM unset; skipping");
+        return;
+    };
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("no wgpu adapter; skipping");
+        return;
+    };
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let text = std::fs::read_to_string(root.join(&item)).expect("the item");
+    let look = SkyClouds::parse(&text).expect("the item parses");
+    let (w, h) = (1280u32, 720u32);
+    let sun = look.fallback_sun();
+    let az = sun[1].atan2(sun[0]);
+    let views = [("horizon", 0.0f32, 8f32), ("up", 0.0, 35.0), ("into-sun", az, 12.0), ("away", az + std::f32::consts::PI, 12.0)];
+    for (name, yaw, pitch) in views {
+        let (p, y) = (pitch.to_radians(), yaw);
+        let camera = RenderCamera {
+            position: [0.0, 0.0, 20.0],
+            forward: [p.cos() * y.cos(), p.cos() * y.sin(), p.sin()],
+            up: [0.0, 0.0, 1.0],
+            fov: 80f32.to_radians(),
+            projection_xy: None,
+            viewport: [0, 0, h as i16, w as i16],
+            near: 0.06,
+            far: 20000.0,
+        };
+        let texture = |format, usage| {
+            ctx.device.create_texture(&wgpu::TextureDescriptor {
+                label: None,
+                size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage,
+                view_formats: &[],
+            })
+        };
+        let attach = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        let colour = texture(COLOUR_FORMAT, attach | wgpu::TextureUsages::COPY_SRC);
+        let depth = texture(wgpu::TextureFormat::Depth24PlusStencil8, attach);
+        let colour_view = colour.create_view(&Default::default());
+        let depth_view = depth.create_view(&Default::default());
+        let mut clouds = Clouds::new(&ctx.device);
+        let rect = [0.0, 0.0, w as f32, h as f32];
+        // Several frames, so the temporal resolve settles.
+        for frame in 0..16u32 {
+            let mut enc = ctx.device.create_command_encoder(&Default::default());
+            {
+                let [r, g, b, a] = SKY;
+                enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("clear"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &colour_view,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }), store: wgpu::StoreOp::Store },
+                    })],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &depth_view,
+                        depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                        stencil_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0), store: wgpu::StoreOp::Store }),
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+            }
+            let clock = Clock { seconds: 4.0, frame };
+            clouds.apply(&ctx.device, &mut enc, &colour_view, (w, h), &depth, 0, rect, &camera, &look, sun, clock);
+            ctx.queue.submit([enc.finish()]);
+        }
+        let pixels = read(&ctx, &colour);
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(std::path::Path::new(&out).join(format!("{name}.rgba")), pixels).unwrap();
+    }
 }

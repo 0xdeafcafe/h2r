@@ -41,6 +41,20 @@ pub struct SkyClouds {
     /// (cumulus) to 1 (cumulonimbus, the full thickness); the weather map
     /// varies it a quarter either way.
     pub cloud_type: f32,
+    /// The look, 0 (cumulus: dense billows whose detail eats the edges
+    /// only) to 1 (wispy: the detail frays the whole cloud into strands),
+    /// or a blend; chosen per map to match its retail sky.
+    pub style: f32,
+    /// How many times longer the clouds are drawn out along the wind than
+    /// across it, 1 or more (wisps: 3 to 4).
+    pub stretch: f32,
+    /// How far the detail curls round the shape, 0 to 1, so frayed edges
+    /// swirl into strands.
+    pub curl: f32,
+    /// March every pixel rather than one in four, for a thin wispy layer
+    /// whose fine strands the half-size march and its upsample blur (about
+    /// four times the march's cost).
+    pub full_res: bool,
     /// The world units one tile of the shape noise, the detail noise and the
     /// weather map spans.
     pub shape_size: f32,
@@ -74,13 +88,17 @@ impl Default for SkyClouds {
             format: FORMAT,
             coverage: 0.35,
             altitude: 600.0,
-            thickness: 300.0,
-            density: 0.06,
+            thickness: 450.0,
+            density: 0.1,
             wind: [2.0, 0.6],
-            detail: 0.4,
-            cloud_type: 0.5,
-            shape_size: 1200.0,
-            detail_size: 100.0,
+            detail: 0.5,
+            cloud_type: 0.6,
+            style: 0.0,
+            stretch: 1.0,
+            curl: 0.0,
+            full_res: false,
+            shape_size: 700.0,
+            detail_size: 70.0,
             weather_size: 12000.0,
             sun_tint: [1.0, 0.96, 0.9],
             sun_strength: 1.0,
@@ -127,6 +145,8 @@ impl SkyClouds {
             ("coverage", self.coverage),
             ("detail", self.detail),
             ("cloud_type", self.cloud_type),
+            ("style", self.style),
+            ("curl", self.curl),
             ("ambient_bottom", self.ambient_bottom),
             ("sky_depth", self.sky_depth),
         ];
@@ -138,6 +158,9 @@ impl SkyClouds {
         let finite = [self.altitude, self.wind[0], self.wind[1], self.sun_azimuth_deg];
         if finite.iter().any(|v| !v.is_finite()) {
             return Err("altitude, wind and sun_azimuth_deg must be finite".into());
+        }
+        if !(1.0..=16.0).contains(&self.stretch) {
+            return Err(format!("stretch must be in 1..=16, not {}", self.stretch));
         }
         if !(0.0..=90.0).contains(&self.horizon_fade_deg) {
             return Err(format!("horizon_fade_deg must be in 0..=90, not {}", self.horizon_fade_deg));
@@ -195,6 +218,9 @@ mod tests {
         assert!(SkyClouds::parse("format: 2\n").unwrap_err().contains("format"));
         assert!(SkyClouds::parse("sun_elevation_deg: 120\n").unwrap_err().contains("sun_elevation_deg"));
         assert!(SkyClouds::parse("cloud_type: 1.2\n").unwrap_err().contains("cloud_type"));
+        assert!(SkyClouds::parse("style: 2\n").unwrap_err().contains("style"));
+        assert!(SkyClouds::parse("curl: -1\n").unwrap_err().contains("curl"));
+        assert!(SkyClouds::parse("stretch: 0.5\n").unwrap_err().contains("stretch"));
         assert!(SkyClouds::parse("ambient_bottom: -0.1\n").unwrap_err().contains("ambient_bottom"));
         assert!(SkyClouds::parse("horizon_fade_deg: 95\n").unwrap_err().contains("horizon_fade_deg"));
         assert!(SkyClouds::parse("ambient: [0.5, -1, 0.5]\n").unwrap_err().contains("ambient"));
