@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::*;
-use native_render::hand_pose::body::{BodyPart, Report};
+use native_render::hand_pose::body::Report;
 
 /// The own body drawn this extract: its model and the move that took the
 /// unit's pose under the headset.
@@ -242,15 +242,15 @@ fn pose_body(
     }
     let facing = m.vec3(at(unit_body, 0x70)?)?;
     let hide_arms = [placement.arm_drawn(false), placement.arm_drawn(true)];
-    let neck = rig.nodes.iter().position(|n| n.part == Some(BodyPart::Neck))
-        .or_else(|| rig.nodes.iter().position(|n| n.part == Some(BodyPart::Head)));
-    report.neck_target = neck.map(|neck| hand_pose::body::neck_target(nodes[neck].position, &anchor, t));
+    let eye = hand_pose::body::eye_from_neck(rig, t);
+    report.eye_from_neck = Some(eye);
+    report.neck_pivot = Some(hand_pose::body::neck_pivot(&anchor.head, eye));
     let posed = match hand_pose::body::pose(&mut nodes, rig, facing, &anchor, hide_arms, t) {
         Ok(posed) => posed,
         Err(why) => {
             report.outcome = "not_posed";
             report.detail = Some(format!("{why:?}"));
-            hand_pose::body::describe(report, rig, &unit, &unit, &anchor.head);
+            hand_pose::body::describe(report, rig, &unit, &unit, &anchor.head, anchor.heading);
             crate::gap::once(format_args!("own body: model {model:#x} not posed: {why:?}"));
             return Ok(None);
         }
@@ -258,7 +258,7 @@ fn pose_body(
     report.drop = Some(posed.drop);
     report.nearest = Some(posed.nearest);
     report.moved = Some(posed.moved);
-    hand_pose::body::describe(report, rig, &unit, &nodes, &anchor.head);
+    hand_pose::body::describe(report, rig, &unit, &nodes, &anchor.head, anchor.heading);
     if !write_row(scratch, &row, owner, index)? {
         report.outcome = "no_row_left";
         return Ok(None);

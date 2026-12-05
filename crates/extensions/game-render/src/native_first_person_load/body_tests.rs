@@ -144,7 +144,13 @@ fn the_retail_look_down_bodies_fold_their_head_and_arms_and_clear_the_eye() {
                 .unwrap_or_else(|why| panic!("{tag}: not posed: {why:?}"));
             println!("  lowered {:.4}, nearest vertex {:.4} from the eye", posed.drop, posed.nearest);
             let points = drawn(&rig, &nodes);
-            let nearest = points.iter().map(|p| distance(*p, eye)).fold(f32::INFINITY, f32::min);
+            // Of the vertices that draw (not mostly on folded nodes).
+            let nearest = points
+                .iter()
+                .zip(&rig.skin)
+                .filter(|(_, v)| v.influences[..usize::from(v.count)].iter().filter(|i| nodes[usize::from(i.0)].scale == 0.0).map(|i| i.1).sum::<f32>() <= 0.5)
+                .map(|(p, _)| distance(*p, eye))
+                .fold(f32::INFINITY, f32::min);
             assert!(nearest >= t.near_eye, "{tag}: a vertex {nearest} from the eye");
             let lowest = points.iter().map(|p| p[2]).fold(f32::INFINITY, f32::min);
             assert!(eye[2] - lowest > 0.4, "{tag}: the feet {} below the eye", eye[2] - lowest);
@@ -176,11 +182,10 @@ fn the_retail_look_down_bodies_fold_their_head_and_arms_and_clear_the_eye() {
 /// region, permutation and bounds in eye space are printed, as `vr.body`
 /// reports them; no vertex comes within `near_eye` of the eye and the feet
 /// reach at least 0.4 world units below it. Looking 60 and 80 degrees
-/// down, the nearest drawn vertex is more than 0.12 m from the eye,
-/// a drawn part lies ahead of the eye along its view, and shins and
-/// feet show past the chest; no drawn triangle has a vertex mostly on a
-/// folded node; the body clears the eye unlowered; the head's skin closes
-/// over the collar.
+/// down (and level), the neck pivot lies behind the eye along the view and
+/// no drawn vertex is within 0.15 m, and looking down the nearest drawn
+/// torso vertex is the chest's front; no drawn triangle has a vertex
+/// mostly on a folded node; the head's skin closes over the collar.
 #[test]
 #[ignore = "needs the disc (H2_DISC)"]
 fn the_third_person_bipeds_draw_their_torso_belt_and_legs_and_fold_their_head_and_arms() {
@@ -224,7 +229,7 @@ fn the_third_person_bipeds_draw_their_torso_belt_and_legs_and_fold_their_head_an
             .unwrap_or_else(|why| panic!("{tag}: not posed: {why:?}"));
         println!("  lowered {:.4}, nearest vertex {:.4} from the eye", posed.drop, posed.nearest);
         let mut report = body::Report::default();
-        body::describe(&mut report, &rig, &rest, &nodes, &head);
+        body::describe(&mut report, &rig, &rest, &nodes, &head, [0.0, 1.0, 0.0]);
         let folded = rig.folded_parts(&nodes);
         // Each drawn part's vertices by their heaviest node's part.
         let mut seen = std::collections::BTreeSet::new();
@@ -254,20 +259,6 @@ fn the_third_person_bipeds_draw_their_torso_belt_and_legs_and_fold_their_head_an
             }
         }
         println!("  drawn by heaviest node: {seen:?}");
-        // Looking 60 and 80 degrees down, the nearest drawn vertex is more
-        // than 0.12 m (0.039 world units) from the eye, and the drawn parts
-        // lie ahead of the eye along its view.
-        for pitch in [60.0f32, 80.0] {
-            let (s, c) = pitch.to_radians().sin_cos();
-            let look = NodeMatrix { forward: [0.0, c, -s], left: [-1.0, 0.0, 0.0], up: [0.0, s, c], ..head };
-            let mut seen = body::Report::default();
-            body::describe(&mut seen, &rig, &rest, &nodes, &look);
-            let nearest = seen.nearest_drawn.unwrap_or_else(|| panic!("{tag}: no drawn part"));
-            println!("  {pitch} degrees down: nearest drawn vertex {nearest:.4} ({:.3} m)", nearest * 3.048);
-            assert!(nearest > 0.12 / 3.048, "{tag}: at {pitch} degrees a drawn vertex {nearest} from the eye");
-            let ahead = seen.parts.iter().filter(|p| !p.folded && p.eye_max.is_some_and(|m| m[0] > 0.0)).count();
-            assert!(ahead > 0, "{tag}: no drawn part ahead of the eye at {pitch}");
-        }
         // No drawn triangle has a vertex mostly on a folded node (no axes,
         // scale 0, where it would shade black): the loader drops them
         // (`BodyDrops`), the neck's ring into the collar among them.
@@ -305,43 +296,54 @@ fn the_third_person_bipeds_draw_their_torso_belt_and_legs_and_fold_their_head_an
         }
         println!("  {dropped} triangles of drawn parts dropped on folded nodes");
         assert!(dropped > 0, "{tag}: the neck's ring is dropped");
-        // The body clears the eye without lowering: the nearest drawn
-        // vertex is not held at `near_eye`.
-        assert_eq!(posed.drop, 0.0, "{tag}: lowered {} to clear the eye, nearest {}", posed.drop, posed.nearest);
-        assert!(posed.nearest > t.near_eye * 1.2, "{tag}: nearest {} at near_eye", posed.nearest);
-        // Looking 60 and 80 degrees down, some of the feet and shins show
-        // past the chest: a leg vertex in the view (within 40 degrees of
-        // its centre) with no nearer drawn vertex within 1.5 degrees of
-        // its direction.
-        let on_folded = |v: &body::SkinVertex| -> f32 {
-            v.influences[..usize::from(v.count)].iter().filter(|i| nodes[usize::from(i.0)].scale == 0.0).map(|i| i.1).sum()
-        };
-        let heaviest = |v: &body::SkinVertex| {
-            let k = (0..usize::from(v.count)).max_by(|&a, &b| v.influences[a].1.total_cmp(&v.influences[b].1)).unwrap();
-            rig.nodes[usize::from(v.influences[k].0)].part
-        };
-        let mut shown: Vec<([f32; 3], bool)> = Vec::new();
-        for part in rig.parts.iter().filter(|p| !folded.contains(&(p.section, p.part))) {
-            let skin: Vec<_> = part.skin.iter().filter(|v| on_folded(v) <= 0.5).copied().collect();
-            let points = drawn(&BodyRig { skin: skin.clone(), ..BodyRig::default() }, &nodes);
-            shown.extend(points.into_iter().zip(&skin).map(|(q, v)| (sub3(q, eye), heaviest(v) == Some(BodyPart::Leg))));
-        }
-        let low = shown.iter().filter(|s| s.1).map(|s| s.0[2]).fold(f32::INFINITY, f32::min);
-        for pitch in [60.0f32, 80.0] {
+        // The head turns on the neck pivot. Posed for a head level and 60
+        // and 80 degrees down: the pivot lies behind the eye along the
+        // view; no drawn vertex comes within 0.15 m (0.049 world units);
+        // and looking down, the nearest drawn torso vertex is the chest's
+        // front, ahead of the pivot along the heading and below it, not the
+        // neck's opening or a shoulder's top.
+        println!("  eye from the neck {:?} (tuning {:?})", rig.eye_from_neck, [t.eye_forward, t.eye_above]);
+        let heading = [0.0, 1.0, 0.0];
+        for pitch in [0.0f32, 60.0, 80.0] {
             let (s, c) = pitch.to_radians().sin_cos();
-            let view = [0.0, c, -s];
-            let unit = |q: [f32; 3]| { let l = distance(q, [0.0; 3]); [q[0] / l, q[1] / l, q[2] / l] };
-            let cos = |a: [f32; 3], b: [f32; 3]| { let (a, b) = (unit(a), unit(b)); a[0] * b[0] + a[1] * b[1] + a[2] * b[2] };
-            let seen = shown
+            let look = NodeMatrix { forward: [0.0, c, -s], left: [-1.0, 0.0, 0.0], up: [0.0, s, c], ..head };
+            let mut at = rest.clone();
+            let posed = body::pose(&mut at, &rig, [1.0, 0.0, 0.0], &BodyAnchor { head: look, heading }, [true, true], &t)
+                .unwrap_or_else(|why| panic!("{tag}: not posed at {pitch}: {why:?}"));
+            let mut seen = body::Report { neck_pivot: Some(posed.pivot), ..body::Report::default() };
+            body::describe(&mut seen, &rig, &rest, &at, &look, heading);
+            let nearest = seen.nearest_drawn.unwrap_or_else(|| panic!("{tag}: no drawn part"));
+            let pivot = seen.neck_pivot_eye.unwrap();
+            println!(
+                "  {pitch} degrees down: lowered {:.4}, pivot in eye space {pivot:?}, nearest drawn {nearest:.4} ({:.3} m), sternum {:?} at {:?} degrees",
+                posed.drop, nearest * 3.048, seen.sternum_eye, seen.sternum_angle
+            );
+            assert!(pivot[0] < 0.0, "{tag}: at {pitch} the pivot {pivot:?} is not behind the eye");
+            assert!(nearest > 0.15 / 3.048, "{tag}: at {pitch} degrees a drawn vertex {nearest} from the eye");
+            if pitch < 60.0 {
+                continue;
+            }
+            let folded_now = rig.folded_parts(&at);
+            let on_folded = |v: &body::SkinVertex| -> f32 {
+                v.influences[..usize::from(v.count)].iter().filter(|i| at[usize::from(i.0)].scale == 0.0).map(|i| i.1).sum()
+            };
+            let torso = |v: &body::SkinVertex| {
+                let k = (0..usize::from(v.count)).max_by(|&a, &b| v.influences[a].1.total_cmp(&v.influences[b].1)).unwrap();
+                rig.nodes[usize::from(v.influences[k].0)].part == Some(BodyPart::Torso)
+            };
+            let skin: Vec<body::SkinVertex> = rig
+                .parts
                 .iter()
-                .filter(|(q, leg)| *leg && q[2] < low * 0.6 && cos(*q, view) > 40f32.to_radians().cos())
-                .filter(|(q, _)| {
-                    let d = distance(*q, [0.0; 3]);
-                    !shown.iter().any(|(o, _)| distance(*o, [0.0; 3]) < d - 0.01 && cos(*o, *q) > 1.5f32.to_radians().cos())
-                })
-                .count();
-            println!("  {pitch} degrees down: {seen} shin and foot vertices show past the chest");
-            assert!(seen > 0, "{tag}: no foot or shin shows past the chest at {pitch} degrees");
+                .filter(|p| !folded_now.contains(&(p.section, p.part)))
+                .flat_map(|p| p.skin.iter())
+                .filter(|v| on_folded(v) <= 0.5 && torso(v))
+                .copied()
+                .collect();
+            let points = drawn(&BodyRig { skin, ..BodyRig::default() }, &at);
+            let q = points.into_iter().min_by(|a, b| distance(*a, look.position).total_cmp(&distance(*b, look.position))).unwrap();
+            let from = sub3(q, posed.pivot);
+            println!("  {pitch} degrees down: the nearest torso vertex is {from:?} from the pivot");
+            assert!(from[1] > 0.0 && from[2] < 0.0, "{tag}: at {pitch} the nearest torso vertex {from:?} is not the chest's front");
         }
         // The head's and neck's skin closes over the collar: every vertex
         // wholly on them sits on the collar point.
@@ -355,8 +357,6 @@ fn the_third_person_bipeds_draw_their_torso_belt_and_legs_and_fold_their_head_an
         }
         assert!(seen.contains("Torso") && seen.contains("Leg"), "{tag}: the torso and belt and the legs draw");
         assert!(lowest < -0.4, "{tag}: the feet {lowest} below the eye");
-        let points = drawn(&rig, &nodes);
-        let nearest = points.iter().map(|p| distance(*p, eye)).fold(f32::INFINITY, f32::min);
-        assert!(nearest >= t.near_eye, "{tag}: a vertex {nearest} from the eye");
+        assert!(report.nearest_drawn.is_some_and(|n| n >= t.near_eye), "{tag}: a drawn vertex {:?} from the eye", report.nearest_drawn);
     }
 }

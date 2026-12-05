@@ -89,12 +89,23 @@ pub struct VrBodyReply {
     /// The unit's body flags (`+4`); bit 30 set with bit 29 clear: its
     /// pose waits to be evaluated, so the node block may be stale.
     pub unit_flags: Option<u32>,
-    /// The unit's forward, the eye, the body heading, the neck target
-    /// before the drop, the drop and the nearest skinned vertex to the eye.
+    /// The unit's forward, the eye, the body heading, the neck pivot the
+    /// head turns on (world, before the drop), the drop and the nearest
+    /// skinned vertex to the eye.
     pub facing: Option<[f32; 3]>,
     pub eye: Option<[f32; 3]>,
     pub heading: Option<[f32; 3]>,
-    pub neck_target: Option<[f32; 3]>,
+    pub neck_pivot: Option<[f32; 3]>,
+    /// The eye's offset from the neck pivot, `[forward, up]` in the
+    /// head's frame, world units.
+    pub eye_from_neck: Option<[f32; 2]>,
+    /// The neck pivot in eye space (forward, left, up of the head).
+    pub neck_pivot_eye: Option<[f32; 3]>,
+    /// The sternum (the drawn torso vertex farthest along the heading
+    /// above mid-torso) in eye space, and the angle in degrees from the
+    /// view direction to it.
+    pub sternum_eye: Option<[f32; 3]>,
+    pub sternum_angle: Option<f32>,
     pub drop: Option<f32>,
     pub nearest: Option<f32>,
     /// The nearest vertex to the eye of the parts drawn (not folded away),

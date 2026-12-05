@@ -148,7 +148,7 @@ fn the_body_hangs_below_and_behind_the_eye_facing_the_heading() {
     let m = posed.moved;
     // The neck lands under and behind the eye, lowered by the drop.
     let neck = m.point(before[NECK].position);
-    assert!(near(neck, [1.0, 2.0 - t.neck_behind_eye, 0.62 - t.neck_below_eye - posed.drop], 1e-5), "{neck:?}");
+    assert!(near(neck, [1.0, 2.0 - t.eye_forward, 0.62 - t.eye_above - posed.drop], 1e-5), "{neck:?}");
     // The unit's forward (+x) now points along the heading (+y).
     assert!(near(m.vector([1.0, 0.0, 0.0]), [0.0, 1.0, 0.0], 1e-6));
     // The legs keep the unit's pose relative to the neck and draw.
@@ -241,12 +241,12 @@ fn an_arm_the_ik_does_not_draw_is_the_bodys() {
 
 #[test]
 fn the_body_is_lowered_until_none_of_its_skin_is_near_the_eye() {
-    let t = OwnBody { neck_below_eye: 0.065, neck_behind_eye: 0.03, ..OwnBody::default() };
+    let t = OwnBody { eye_above: 0.065, eye_forward: 0.03, ..OwnBody::default() };
     let rig = rig();
     let eye = anchor().head.position;
     // Placed with no drop, the collar would hang within near_eye; the
     // second puts the body's neck at the eye.
-    for t in [t, OwnBody { neck_below_eye: 0.0, neck_behind_eye: 0.0, max_drop: 0.2, ..t }] {
+    for t in [t, OwnBody { eye_above: 0.0, eye_forward: 0.0, max_drop: 0.2, ..t }] {
         let mut nodes = pose_nodes();
         let posed = pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, true], &t).unwrap();
         assert!(posed.drop > 0.0, "the collar hung within near_eye: lowered {}", posed.drop);
@@ -258,7 +258,7 @@ fn the_body_is_lowered_until_none_of_its_skin_is_near_the_eye() {
 
 #[test]
 fn a_body_that_would_need_more_than_max_drop_is_not_posed() {
-    let t = OwnBody { neck_below_eye: 0.0, neck_behind_eye: 0.0, max_drop: 0.01, ..OwnBody::default() };
+    let t = OwnBody { eye_above: 0.0, eye_forward: 0.0, max_drop: 0.01, ..OwnBody::default() };
     let mut nodes = pose_nodes();
     let before = nodes.clone();
     let why = pose(&mut nodes, &rig(), [1.0, 0.0, 0.0], &anchor(), [true, true], &t).unwrap_err();
@@ -314,7 +314,7 @@ fn the_report_names_each_nodes_part_fold_and_positions_and_bounds_the_skin() {
     let a = anchor();
     pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &a, [true, true], &OwnBody::default()).unwrap();
     let mut r = Report { outcome: "drawn", ..Report::default() };
-    describe(&mut r, &rig, &unit, &nodes, &a.head);
+    describe(&mut r, &rig, &unit, &nodes, &a.head, a.heading);
     assert_eq!(r.nodes.len(), SKELETON.len());
     assert_eq!((r.nodes[HEAD].part, r.nodes[HEAD].folded), (Some(BodyPart::Head), true));
     assert_eq!((r.nodes[PELVIS].part, r.nodes[PELVIS].folded, r.nodes[PELVIS].parent), (Some(BodyPart::Torso), false, None));
@@ -412,7 +412,7 @@ fn the_report_names_each_parts_region_and_bounds_it_in_eye_space() {
     let a = anchor();
     pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &a, [true, true], &OwnBody::default()).unwrap();
     let mut r = Report { outcome: "drawn", ..Report::default() };
-    describe(&mut r, &rig, &unit, &nodes, &a.head);
+    describe(&mut r, &rig, &unit, &nodes, &a.head, a.heading);
     let legs = &r.parts[0];
     assert_eq!((legs.region.as_str(), legs.permutation.as_str(), legs.folded, legs.drawn, legs.vertices), ("body", "base", false, false, 5));
     let (lo, hi) = (legs.eye_min.unwrap(), legs.eye_max.unwrap());
@@ -496,7 +496,7 @@ fn the_skin_of_folded_nodes_does_not_lower_the_body() {
     let one = |i: usize| -> (V, [u16; 4], [f32; 4]) { (SKELETON[i].2, [i as u16, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]) };
     let rig = rig_with(vec![one(PELVIS), one(L_ANKLE), one(HEAD)]);
     assert_eq!(rig.collar, None);
-    let t = OwnBody { neck_below_eye: 0.03, neck_behind_eye: 0.0, ..OwnBody::default() };
+    let t = OwnBody { eye_above: 0.03, eye_forward: 0.0, ..OwnBody::default() };
     let mut nodes = pose_nodes();
     let posed = pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, true], &t).unwrap();
     assert_eq!(posed.drop, 0.0, "nearest {}", posed.nearest);
@@ -508,7 +508,115 @@ fn the_skin_of_folded_nodes_does_not_lower_the_body() {
     with_parts.add_part(&inverse, 0, 0, [one(PELVIS), one(L_ANKLE), one(HEAD)]);
     with_parts.sections = vec!["body/base/4".into()];
     let mut report = Report::default();
-    describe(&mut report, &with_parts, &pose_nodes(), &nodes, &anchor().head);
+    describe(&mut report, &with_parts, &pose_nodes(), &nodes, &anchor().head, anchor().heading);
     assert!((report.nearest_drawn.unwrap() - posed.nearest).abs() < 1e-5, "{:?} {}", report.nearest_drawn, posed.nearest);
     assert_eq!(report.parts[0].vertices, 2, "the head's vertex is not drawn");
+}
+
+/// The headset at (1, 2, 0.62) facing +y, pitched `down` degrees.
+fn looking_down(down: f32) -> BodyAnchor {
+    let (s, c) = down.to_radians().sin_cos();
+    let head = NodeMatrix { forward: [0.0, c, -s], left: [-1.0, 0.0, 0.0], up: [0.0, s, c], ..at([1.0, 2.0, 0.62]) };
+    BodyAnchor { head, heading: [0.0, 1.0, 0.0] }
+}
+
+/// The head turns on the neck: the pivot is the eye less the eye's offset
+/// (forward, up) turned with the head, so looking down carries the eye
+/// forward and down from it. The body hangs its neck from the pivot,
+/// upright and turned to the heading alone, at every pitch; the pivot is
+/// always behind the eye along the view.
+#[test]
+fn the_body_hangs_upright_from_the_neck_the_head_pivots_on() {
+    // A skin far below the eye: no drop.
+    let mut rig = rig_with(vec![(SKELETON[L_ANKLE].2, [L_ANKLE as u16, 0, 0, 0], [1.0, 0.0, 0.0, 0.0])]);
+    rig.eye_from_neck = Some([0.03, 0.036]);
+    let t = OwnBody::default();
+    assert_eq!(eye_from_neck(&rig, &t), [0.03, 0.036]);
+    let mut previous: Option<V> = None;
+    for down in [0.0f32, 60.0, 80.0] {
+        let a = looking_down(down);
+        let (s, c) = down.to_radians().sin_cos();
+        let pivot = neck_pivot(&a.head, [0.03, 0.036]);
+        let want = [1.0, 2.0 - 0.03 * c - 0.036 * s, 0.62 + 0.03 * s - 0.036 * c];
+        assert!(near(pivot, want, 1e-6), "{down}: {pivot:?} {want:?}");
+        let back = sub(pivot, a.head.position);
+        assert!(dot(back, a.head.forward) < 0.0, "{down}: the pivot is behind the eye along the view");
+        let mut nodes = pose_nodes();
+        let before = nodes.clone();
+        let posed = pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &a, [true, true], &t).unwrap();
+        assert_eq!(posed.drop, 0.0);
+        assert!(near(posed.pivot, pivot, 1e-6));
+        assert!(near(posed.moved.point(before[NECK].position), pivot, 1e-5), "{down}: the neck on the pivot");
+        assert!(near(posed.moved.up, [0.0, 0.0, 1.0], 1e-6) && near(posed.moved.forward, [0.0, 1.0, 0.0], 1e-6), "{down}: upright, facing the heading");
+        // Looking further down, the eye drops about the pivot: the pivot
+        // rises relative to the eye, and from 0 the eye moves forward.
+        if let Some(p) = previous {
+            assert!(back[2] > p[2] && back[1] < -0.03, "{down}: {back:?} after {p:?}");
+        }
+        previous = Some(back);
+    }
+    // With no offset of its own, the rig takes the tuning's.
+    let bare = rig_with(Vec::new());
+    assert_eq!(bare.eye_from_neck, None);
+    assert_eq!(eye_from_neck(&bare, &t), [t.eye_forward, t.eye_above]);
+}
+
+/// The eye's offset from the neck node comes from the head's own skin in
+/// the rest pose: up, the mean height of the vertices more than half on
+/// the head over the neck node; forward, three quarters of the way to
+/// their front. Fewer than 8 such vertices give none.
+#[test]
+fn the_eye_sits_forward_of_and_above_the_neck_by_the_heads_skin() {
+    let neck = SKELETON[NECK].2;
+    let head_vertex = |dx: f32, dz: f32| ([neck[0] + dx, neck[1], neck[2] + dz], [HEAD as u16, SPINE1 as u16, 0, 0], [0.8, 0.2, 0.0, 0.0]);
+    let mut skin: Vec<(V, [u16; 4], [f32; 4])> = (0..8).map(|k| head_vertex(0.01 * k as f32, 0.02 + 0.01 * k as f32)).collect();
+    // Half on the head is not the head's; nor is a chest vertex.
+    skin.push(([neck[0] + 1.0, neck[1], neck[2] + 1.0], [HEAD as u16, SPINE1 as u16, 0, 0], [0.5, 0.5, 0.0, 0.0]));
+    skin.push(one_of(SPINE1));
+    let rig = rig_with(skin.clone());
+    let [forward, up] = rig.eye_from_neck.unwrap();
+    assert!((forward - 0.75 * 0.07).abs() < 1e-5, "{forward}");
+    assert!((up - (0.02 + 0.035)).abs() < 1e-5, "{up}");
+    let few = rig_with(skin[1..].iter().take(6).copied().collect());
+    assert_eq!(few.eye_from_neck, None);
+}
+
+fn one_of(i: usize) -> (V, [u16; 4], [f32; 4]) {
+    (SKELETON[i].2, [i as u16, 0, 0, 0], [1.0, 0.0, 0.0, 0.0])
+}
+
+/// `vr.body` reports the pivot and the sternum in eye space: the pivot
+/// behind and below a level eye, and the sternum the drawn torso vertex
+/// farthest along the heading above mid-torso (not the pelvis's, below
+/// it), with the angle from the view to it.
+#[test]
+fn the_report_gives_the_pivot_and_the_sternum_in_eye_space() {
+    let neck = SKELETON[NECK].2;
+    let chest = ([neck[0] + 0.04, neck[1], neck[2] - 0.06], [SPINE1 as u16, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]);
+    let belly = ([neck[0] + 0.06, neck[1], SKELETON[PELVIS].2[2]], [PELVIS as u16, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]);
+    let vertices = vec![one_of(PELVIS), one_of(L_ANKLE), chest, belly, one_of(SPINE1)];
+    let mut rig = rig_with(vertices.clone());
+    rig.eye_from_neck = Some([0.03, 0.036]);
+    let inverse: Vec<NodeMatrix> = SKELETON.iter().map(|(_, _, p)| at([-p[0], -p[1], -p[2]])).collect();
+    rig.add_part(&inverse, 0, 0, vertices);
+    rig.sections = vec!["body/base/4".into()];
+    for down in [0.0f32, 80.0] {
+        let a = looking_down(down);
+        let mut nodes = pose_nodes();
+        let posed = pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &a, [true, true], &OwnBody::default()).unwrap();
+        let mut r = Report { neck_pivot: Some(posed.pivot), ..Report::default() };
+        describe(&mut r, &rig, &pose_nodes(), &nodes, &a.head, a.heading);
+        let p = r.neck_pivot_eye.unwrap();
+        assert!(near(p, [-0.03, 0.0, -0.036], 1e-5), "{down}: the pivot in eye space {p:?}");
+        // The chest vertex, 4 cm ahead of the neck, not the belly's 6 cm
+        // (below mid-torso).
+        let m = posed.moved;
+        let want = m.point(chest.0);
+        let e = a.head;
+        let d = sub(want, e.position);
+        let in_eye = [dot(d, e.forward), dot(d, e.left), dot(d, e.up)];
+        assert!(near(r.sternum_eye.unwrap(), in_eye, 1e-5), "{down}: {:?} {in_eye:?}", r.sternum_eye);
+        let angle = (in_eye[0] / length(in_eye)).acos().to_degrees();
+        assert!((r.sternum_angle.unwrap() - angle).abs() < 1e-3);
+    }
 }
