@@ -785,7 +785,7 @@ the logical clock. They are heard about one target later.
 
 `output::sim` tests it on a virtual clock. The device pulls 512-frame
 callbacks; the output thread wakes every 5 ms with jitter and a 15 ms stall
-every 500 ms (a device probe); a paced guest renders at 60 Hz (3-15 ms of
+every 500 ms; a paced guest renders at 60 Hz (3-15 ms of
 work) or 30 Hz (8-31 ms). Immediate playout underruns. The playout has no
 underrun, discontinuity or drop at 48 kHz or 44.1 kHz, with a mean fill
 under 50 ms. With a 100 ms hitch every 4 s it costs at most two clean gaps
