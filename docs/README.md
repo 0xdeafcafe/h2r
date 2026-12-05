@@ -484,9 +484,9 @@ Halo 1 (Xbox) running in the Halo 2 engine: its data read from your own `halo1.i
 - [campaign-picker.md](extensions/h1-runtime/campaign-picker.md): how 1.0's menus list campaign levels and keep progress, and the campaign picker and per-campaign progress built on them (confirmed in the game)
 - [parity.md](extensions/h1-runtime/parity.md): headless behavioural checks of converted Blood Gulch and a30 against the Halo 1 disc, driven through the agent API's `probe.*` methods (`h2 parity`)
 - [health.md](extensions/h1-runtime/health.md): Halo 1's health model on Halo 2's engine: no body regeneration, health packs, the meter in Halo 2's HUD; picked from the map at game start (`H2_HEALTH_MODEL` overrides)
-- [hud.md](extensions/h1-runtime/hud.md): Halo 1's HUD on converted maps: the unit HUD is built and the default; weapon HUDs, grenades and the HUD globals are not converted yet Also [hud-weapons.md](extensions/h1-runtime/hud-weapons.md).
+- [hud.md](extensions/h1-runtime/hud.md): Halo 1's HUD on converted maps: unit, grenade and weapon HUDs are built and the default; the HUD globals are not converted. Also [hud-weapons.md](extensions/h1-runtime/hud-weapons.md).
 - [script-builtins.md](extensions/h1-runtime/script-builtins.md): Halo 1 unit, object and miscellaneous script builtins: retail equivalents and the hooks on converted campaign maps (`boot::h1_script_builtins`)
-- [shared-map.md](extensions/h1-runtime/shared-map.md): design for a shared Halo 1 cache and the Halo 1 sandbox on every map: the sandbox built once and added to a map as a layer, its raw in an appendix to `shared.map`'s offset space (not built)
+- [shared-map.md](extensions/h1-runtime/shared-map.md): design for a shared Halo 1 cache: the Halo 1 raw kept once in an appendix to `shared.map`'s offset space (not built; the sandbox-as-a-layer half is the asset store)
 - Notes: [shared-map.md](extensions/h1-runtime/notes/shared-map.md) (what the converted maps repeat, and the room in the shared caches)
 - Notes: [campaign.md](tools/h1/notes/campaign.md) (campaign conversion sizes, per-level counts, the stub survey and import timing)
 - Notes: [sky.md](tools/h1/notes/sky.md) (a10's grey slab under the space sky)
