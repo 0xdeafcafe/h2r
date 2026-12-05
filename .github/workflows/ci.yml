@@ -76,7 +76,11 @@ jobs:
       # hold global state (Dear ImGui's context, the hook tables) trip each other.
       - name: Install nextest
         if: ${{ !cancelled() }}
-        run: curl -LsSf https://get.nexte.st/0.9/mac | tar zxf - -C "${CARGO_HOME:-$HOME/.cargo}/bin"
+        run: |
+          bin="$RUNNER_TEMP/nextest"
+          mkdir -p "$bin"
+          curl -LsSf https://get.nexte.st/0.9/mac | tar zxf - -C "$bin"
+          echo "$bin" >> "$GITHUB_PATH"
       # Runs after a clippy failure too, so one push reports both.
       - name: Test
         if: ${{ !cancelled() }}

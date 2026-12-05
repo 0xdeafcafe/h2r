@@ -44,6 +44,8 @@ use tags::model::RenderModelGeometry;
 
 /// Bind-pose meshes missing from the open scene, resolved against the
 /// same map and shared resource files as the scenario's placed objects.
+/// The viewport's live instances (`render.rs`) are its only reader.
+#[cfg(feature = "native-preview")]
 pub(crate) fn streamed_models(source: &MapSource, objects: Vec<TagId>) -> crate::Result<Scene> {
     let mut map = source.open()?;
     let mut raw = geometry::RawFiles::open(source)?;
