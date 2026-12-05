@@ -188,6 +188,39 @@ the box exactly the points' cubes), `banshee_drive_is_the_counterparts_and_the_r
 (no phantom), and on the discs `powered_mass_points_become_friction_and_hover_points`
 (the b30 ghost's box holds each Halo 1 mass point's ray).
 
+### Powered seats (`unit +0x1b8`)
+
+E, the XBE (`h2 disasm`):
+
+| Address | What it does |
+|---|---|
+| `0xc5f47..0xc608a` | the unit update's powered seats (`c5eb0`): for each element of `+0x1b8` (8 bytes: rise time, fall time), seat 0 is powered while the object has a driver (`+0x248`) or `+0x134` bit 1, seat 1 while it has a gunner (`+0x24c`); the power at object `+0x25c + 4n` moves toward 1 or 0 by one tick over the time, or jumps when the time is not above 0. Object `+0x10a` bit 2 powers it down |
+| `0xf0078` | the vehicle update's type physics by `vehicle_type`: 0 `0xf1cd0`, 1 `0xf1f80`, 3 `0xf2360`, 4 `0xf3010`, 5 `0xf4800`, 6 the solver alone |
+| `0xf3055` | `0xf3010` (type 4, hover) reads the driver's power |
+| `0xf401e` | scales the thrust and steering vectors by it |
+| `0xf40ea` | writes it as each hover point's lift scale (gather buffer `+0x12c + 0xa8 i`); `0xf4116` writes the point's lift error from its damage region's state (`+0x32`, `+0x38 + 4 * state`) |
+| `0x206559` | the hover lift loop multiplies the point's lift by that scale (`[edi+4Ch]`) |
+| `0xf51cf`, `0xf5a91` | `0xf4800` (type 5, flier) multiplies by it too |
+
+No reader in `0xf1cd0` or `0xf1f80`: the warthog and the scorpion drive
+without power.
+
+V: the retail ghost, warthog, scorpion and banshee each hold one element
+(`h2 object coagulation <tag> vehi`, `0x1b8`).
+
+Game run, converted Blood Gulch, converter version 5 (`daf3b797c8`), read
+with `h2 agent edit.get`: the converted ghost (`0xe683050f`) held
+`powered_seats` count 0 and the retail ghost (`0xe2ae013a`) count 1. Every
+other drive field, the three hover points' tuning and the phantom (flags
+bit 0, a box near retail's) matched; the hover markers are on node 0.
+Boarded and driven with the stick forward 150 ticks, it stayed at z 0.34
+at about 0.01 a second; its body read `inactive` in `havok.bodies`.
+
+Fixed in converter version 6 (`copy_drive` writes the counterpart's powered
+seats). Tests: the drive tests (`ghost_drive_is_the_counterparts_and_the_rest_halo_1s`
+and the scorpion's, banshee's, warthog's and rocket warthog's) check the
+block is the counterpart's.
+
 ### Control, gears, contacts
 
 | Item | Rule |
