@@ -1,5 +1,5 @@
-//! `cinematic.*`: the loaded map's cutscenes listed, played and stopped,
-//! and a camera point moved (docs/extensions/agent/agent-api-input.md,
+//! `cinematic.*`: the loaded map's cutscenes listed, played, stopped and
+//! skipped, and a camera point moved (docs/extensions/agent/agent-api-input.md,
 //! "`cinematic`: play a cutscene"; docs/apps/studio/cinematics.md).
 //!
 //! A cutscene is a script (`hs::cinematic`): `cinematic.list` decompiles
@@ -11,12 +11,15 @@
 //! `cinematic.stop` ends its thread. `cinematic.point.set` writes a
 //! camera point's position and orientation into the loaded scenario, so
 //! the next `camera_set` that names it goes to the new place.
+//! `cinematic.skip` asks for the skip a player's accept press (A) asks for
+//! (`engine::cinematic_skip::ask`): the main loop reverts to the
+//! cutscene's checkpoint and its script passes the cutscene over.
 //!
-//! The three acts change the game's state: they are refused where a host
+//! The four acts change the game's state: they are refused where a host
 //! write is (`SimHandle::writable_session`), a co-op session included.
 
 use agent_proto::cinematic::{
-    self as wire, Cinematic, Event, Flag, List, Played, Point, PointSetParams, Stopped,
+    self as wire, Cinematic, Event, Flag, List, Played, Point, PointSetParams, Skipped, Stopped,
 };
 use agent_proto::{RpcError, code};
 use guest_layout::{GuestMemory, MemFault, points};
@@ -55,6 +58,14 @@ pub fn install(agent: &Agent, sim: SimHandle) {
         let p: wire::StopParams = parse(params)?;
         s.writable_session(ctx)?;
         stop(p.name.as_deref())
+    });
+    let s = sim.clone();
+    agent.add_game_method(wire::SKIP, Access::Act, move |params, ctx| {
+        let _: wire::SkipParams = parse(params)?;
+        s.writable_session(ctx)?;
+        let tick = ctx.at.tick;
+        let a = ctx.with_guest(|m| engine::cinematic_skip::ask(m).map_err(fault))?;
+        answer(&skipped(a, tick))
     });
     agent.add_game_method(wire::POINT_SET, Access::Act, move |params, ctx| {
         let p: PointSetParams = parse(params)?;
@@ -305,6 +316,15 @@ fn stop(name: Option<&str>) -> Result<Value, RpcError> {
         },
         stopped,
     })
+}
+
+/// `cinematic.skip`'s answer from the engine's.
+pub fn skipped(a: engine::cinematic_skip::Answer, tick: Option<u64>) -> Skipped {
+    Skipped {
+        skipped: a.skipped,
+        why: a.why,
+        tick,
+    }
 }
 
 /// Write `p`'s position and orientation into the camera point it names.
@@ -577,6 +597,31 @@ mod tests {
             ("sleeping", Some(90))
         );
         assert!(opening.events[1].after_open);
+    }
+
+    /// `cinematic.skip` over a guest in a cutscene: the press's bytes, then
+    /// the reasons it gives when it does nothing.
+    #[test]
+    fn skip_asks_as_the_press_does_and_says_why_not() {
+        use engine::cinematic_skip::{self as cs, ask};
+        const BLOCK: u32 = 0x8130_0000;
+        let mut g = FakeGuest::new();
+        g.put_u32(cs::CINEMATIC, BLOCK).put_u8(BLOCK + cs::SKIP, 1).put_u8(BLOCK + cs::OUTRO, 0);
+        g.put_u32(cs::SAVE_LEVEL, 0).put_u8(cs::SAVING, 0).put_u8(cs::BSP_PENDING, 1);
+        g.put_u8(cs::REQUEST, 0).put_u8(cs::REVERT_NOW, 0);
+        let s = skipped(ask(&mut g).unwrap(), Some(40));
+        assert!(s.skipped, "{}", s.why);
+        assert_eq!(s.tick, Some(40));
+        assert_eq!(g.u8(cs::REQUEST).unwrap(), 1);
+        assert_eq!(g.u8(cs::BSP_PENDING).unwrap(), 0);
+        let again = skipped(ask(&mut g).unwrap(), None);
+        assert_eq!((again.skipped, again.why.as_str()), (false, cs::PENDING));
+        g.put_u8(cs::REQUEST, 0).put_u8(BLOCK + cs::SKIP, 0);
+        let none = skipped(ask(&mut g).unwrap(), None);
+        assert_eq!((none.skipped, none.why.as_str()), (false, cs::NOT_SKIPPABLE));
+        let v = serde_json::to_value(&none).unwrap();
+        assert_eq!(v["skipped"], false);
+        assert!(v.get("tick").is_none());
     }
 
     #[test]

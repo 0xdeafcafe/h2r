@@ -833,6 +833,35 @@ pub static PLAYER_BOT: Def = Def {
     menu: None,
 };
 
+/// Skip every skippable cutscene as it starts, as a player's accept
+/// press (A) skips it: for agents' gameplay checks and lab runs that should
+/// not sit through intros (`h2 play --set game.skip_cutscenes=true`,
+/// `H2_SKIP_CUTSCENES=1`). `engine::cinematic_skip` asks for the skip
+/// after each tick's scripts (docs/extensions/agent/agent-api-input.md,
+/// "`cinematic`: play a cutscene"). Sim scope: it changes what the game
+/// runs, so a film keeps it.
+pub static SKIP_CUTSCENES: Def = Def {
+    key: "game.skip_cutscenes",
+    label: "Skip Cutscenes",
+    help: "Skip every cutscene that a press of A could skip, as soon as its \
+           checkpoint is written. For agents and lab runs.",
+    kind: Kind::Bool,
+    default: Value::Bool(false),
+    env: Some("H2_SKIP_CUTSCENES"),
+    flag: None,
+    aliases: &[],
+    parse_env: None,
+    apply: Apply::Live,
+    scope: Scope::Sim,
+    tier: Tier::Diagnostic,
+    menu: None,
+};
+
+/// [`SKIP_CUTSCENES`] in `store`.
+pub fn skip_cutscenes(store: &Store) -> bool {
+    matches!(store.get(SKIP_CUTSCENES.key), Some(Value::Bool(true)))
+}
+
 /// Every setting, in the order `h2 settings list` shows them.
 pub static ALL: &[&Def] = &[
     &FOV,
@@ -876,6 +905,7 @@ pub static ALL: &[&Def] = &[
     &SUPERBOUNCE_TUTORIAL_SEEN,
     &SUPERBOUNCE_FALL_ASSIST,
     &PLAYER_BOT,
+    &SKIP_CUTSCENES,
     // The campaign skulls, kept per profile (crate::skulls, docs/extensions/game/skulls.md).
     &crate::skulls::SKULLS[0],
     &crate::skulls::SKULLS[1],
@@ -1191,6 +1221,7 @@ mod tests {
                 ("H2_VR_RESOLUTION", "75"),
                 ("H2_PAD_SPEAKER", "0"),
                 ("H2_PAD_MUTE", "0"),
+                ("H2_SKIP_CUTSCENES", "1"),
                 ("H2_LIVE_VISIBILITY", "friends"),
                 ("H2_STEAM_SPEAKER", "0"),
                 ("H2_STEAM_SENSITIVITY", "8"),
@@ -1247,6 +1278,7 @@ mod tests {
         );
         assert_eq!(s.get(PAD_SPEAKER.key), Some(Value::Bool(false)));
         assert_eq!(s.get(PAD_MUTE.key), Some(Value::Bool(false)));
+        assert_eq!(s.get(SKIP_CUTSCENES.key), Some(Value::Bool(true)));
         assert!(
             ALL.iter()
                 .filter(|d| d.env.is_some())
@@ -1402,6 +1434,24 @@ mod tests {
         assert!(!coop_join_in_progress(&s));
         let (s, _) = with_env(&data, &[("H2_COOP_JOIN_IN_PROGRESS", "1")]);
         assert!(coop_join_in_progress(&s));
+    }
+
+    #[test]
+    fn skip_cutscenes_is_off_unless_the_environment_or_set_asks() {
+        let data = tmp("skip-cutscenes");
+        let (s, p) = with_env(&data, &[]);
+        assert!(p.is_empty(), "{p:?}");
+        assert!(!skip_cutscenes(&s));
+        let (s, _) = with_env(&data, &[("H2_SKIP_CUTSCENES", "1")]);
+        assert!(skip_cutscenes(&s));
+        let flag = settings::Flag::parse_set("game.skip_cutscenes=true").unwrap();
+        let (s, p) = Store::load(&defs(), Some(&settings::path_in(&data)), &|_| None, &[flag]);
+        assert!(p.is_empty(), "{p:?}");
+        assert!(skip_cutscenes(&s));
+        assert_eq!(
+            (SKIP_CUTSCENES.scope, SKIP_CUTSCENES.tier, SKIP_CUTSCENES.menu),
+            (Scope::Sim, Tier::Diagnostic, None)
+        );
     }
 
     #[test]

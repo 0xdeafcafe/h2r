@@ -261,6 +261,16 @@ wgpu. The mechanisms below hide the cost instead.
   state. Output is identical with or without workers and with or without the
   cache (`d3d/tests/pipeline_cache.rs`). Several misses in one pass compile
   in parallel.
+- **One build per module at a time.** Metal makes a pipeline's library
+  from its module's source, so two pipelines of one module that differ only
+  in state ask it for the same library. Asked from two threads at once,
+  the second waits inside Metal on the first's build, and that build can
+  wait for good on the compiler service's reply: both workers stop and
+  every later pipeline stays pending. `gfx::churn::create_render_pipeline`
+  runs each build under its vertex module through `compile::Exclusive`, so
+  builds of one module take turns and builds of different modules still run
+  side by side. Calls to `device.create_render_pipeline` that skip `churn`
+  are not gated.
 - **Bounded residency.** Each renderer holds up to 1,536 draw pipelines and
   128 count pipelines. A draw miss at the cap evicts the coldest quarter,
   including entries kept only for prewarming. Prewarming takes available

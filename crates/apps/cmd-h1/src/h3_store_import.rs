@@ -48,7 +48,7 @@ use crate::h3_store_level::{self, LevelInputs, LevelStep};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 16;
+pub const CONVERTER: u32 = 17;
 
 /// The maps imported when none is asked for.
 pub const DEFAULT_MAPS: &[&str] = &["guardian"];
@@ -649,6 +649,12 @@ fn lightmaps<R: std::io::Read + std::io::Seek>(
             let l = h3convert::lighting::convert(set, n, stem).map_err(|e| e.to_string())?;
             let path = content::lightmap_bundle::path_for(data, stem, n as u16, &l.bundle.manifest.state_hash);
             l.bundle.write(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            // The bundles this one replaces go, or the game may find a
+            // stale one of the same structure first.
+            let stale = content::lightmap_bundle::Bundle::superseded(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            for old in stale {
+                std::fs::remove_file(&old).map_err(|e| format!("{}: superseded, not removed: {e}", old.display()))?;
+            }
             Ok::<_, String>((path, l.per_vertex.len(), l.unlit_instances.len(), l.bundle.manifest.structure_checksum))
         }))
         .unwrap_or_else(|_| Err("the lighting conversion panicked".into()));

@@ -192,6 +192,26 @@ pub struct Manifest {
     #[serde(default)]
     pub charts: Vec<Chart>,
     pub layers: Vec<LayerDigest>,
+    /// A [`Basis::Halo3`] level's camera exposure, which the lighting is
+    /// drawn under; `None` for Halo 2's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exposure: Option<Exposure>,
+}
+
+/// A Halo 3 level's camera exposure: the exposure fields of the
+/// scenario's `camera_effects` (`cfxs`), in stops (docs/tools/h3/materials.md,
+/// "Exposure"). Retail draws with `g_exposure.x = 0.66943 * 2^stops`,
+/// `stops` the target clamped to `[minimum, maximum]`: `exposure` when
+/// `auto` is off, else the one its luminance feedback settles on, which
+/// aims the frame's measured log2 luminance at `auto_target`.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Exposure {
+    pub auto: bool,
+    pub exposure: f32,
+    pub minimum: f32,
+    pub maximum: f32,
+    pub auto_target: f32,
 }
 
 impl Manifest {
@@ -222,6 +242,7 @@ impl Manifest {
             streams: Vec::new(),
             charts: Vec::new(),
             layers: Vec::new(),
+            exposure: None,
         }
     }
 }
@@ -710,6 +731,32 @@ impl Bundle {
         let tmp = path.with_extension("h2lm.tmp");
         fs::write(&tmp, bytes).map_err(io)?;
         fs::rename(&tmp, path).map_err(io)
+    }
+
+    /// The other bundles in `kept`'s directory of `kept`'s basis, map, BSP
+    /// and structure checksum: the ones writing `kept` replaces. A writer
+    /// removes them so no reader finds a stale one first (a bundle's name
+    /// is its state hash, so a changed import is a new file beside the
+    /// old). A file whose manifest does not read is not named.
+    pub fn superseded(kept: &Path) -> Result<Vec<PathBuf>, BundleError> {
+        let mine = Self::read_manifest(kept)?;
+        let Some(dir) = kept.parent() else { return Ok(Vec::new()) };
+        let entries = fs::read_dir(dir).map_err(|source| BundleError::Io { path: dir.to_owned(), source })?;
+        let mut stale: Vec<PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p != kept && p.extension().is_some_and(|e| e == EXTENSION))
+            .filter(|p| {
+                Self::read_manifest(p).is_ok_and(|m| {
+                    m.basis == mine.basis
+                        && m.bsp == mine.bsp
+                        && m.map.eq_ignore_ascii_case(&mine.map)
+                        && m.structure_checksum == mine.structure_checksum
+                })
+            })
+            .collect();
+        stale.sort();
+        Ok(stale)
     }
 
     /// The manifest at the head of a bundle file, without reading or

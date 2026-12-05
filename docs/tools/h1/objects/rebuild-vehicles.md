@@ -75,6 +75,31 @@ and bit 15 (the open and close animation state) is never set, because Halo 1
 has no such state. The engine's enter-seat checks, who fires, bit 15 and the
 tests: [reference](notes/2026-12-05-rebuild-vehicles-reference.md#seats).
 
+#### Look rates (`+0x44..+0x5c`)
+
+A seated player's look turns at the seat's rate, not the player's, when
+the seat names one. Halo 1 and Halo 2 read it differently:
+
+| Game | Rule (E) |
+|---|---|
+| Halo 1 (`0x000f99bc`) | seat yaw rate `+0x7c`, pitch rate `+0x80`, degrees a second; above zero replaces the player's rate, zero keeps it |
+| Halo 2 (`0x00185d77`..`0x00185e75`) | `t = clamp((speed - lo) / (hi - lo), 0, 1)` (0 when `hi - lo` is not above zero), raised to `+0x5c` unless 0; a pair `(a, b)` with either end above zero turns at `a + (b - a) * t` degrees a second, else the player's rate |
+
+The rebuilt seat holds speed range 0 to 0 and exponent 0, so `t` is 0,
+and each pair is Halo 1's rate at both ends (`rebuild::seat_rate_bounds`):
+Halo 1's rate at any speed, or the player's where Halo 1's is zero.
+
+| Seat (Blood Gulch) | Halo 1 yaw, pitch | Written yaw pair, pitch pair |
+|---|---|---|
+| warthog driver | 60, 30 | (60, 60), (30, 30) |
+| warthog gunner | 60, 0 | (60, 60), (0, 0) |
+| scorpion driver | 50, 0 | (50, 50), (0, 0) |
+| ghost driver | 80, 0 | (80, 80), (0, 0) |
+| passengers | 0, 0 | (0, 0), (0, 0) |
+
+Retail's driver seats against these, every other seat field, and the
+proof: [reference](notes/2026-12-05-rebuild-vehicles-reference.md#look-rates).
+
 ### Friction and hover points (`+0x2f0`, `+0x2e8`)
 
 Halo 1's counterparts are the `phys` mass points with a powered mass point:
@@ -228,6 +253,8 @@ marine's shield shader and damage sections.
 | Camera tracks | built, not checked by eye | `rebuild::camera_track` |
 | Ghost hovering and driving on the hover phantom and the driver's power | built, not yet seen in a game run (re-import, then board and drive) | `rebuild::write_hover_phantom`, `rebuild::UNIT_POWERED_SEATS` |
 | Halo 1's own powered seats | not read; the counterpart's are written | `rebuild::copy_drive` |
+| A seated player's look turning (and so look-to-steer) in a game run | built (`seat_rate_bounds`), not yet seen in a game run (re-import, then board the warthog, scorpion and ghost and turn with the right stick) | `rebuild::seat_rate_bounds` |
+| Seat rider sway and listener: `turnover_time`, `acceleration_range`, `seat_action_acceleration_scale`, `listener_blend` | 0 on every rebuilt seat; the retail warthog driver holds 0.65, (0.05, 0.05, 0.0357), 1.0, 0.6. They feed the rider's acceleration pose (`0x000d1080`), not the look | `rebuild::vehicle` |
 | Warthog and scorpion steering in a game run | built (`friction_order`), not yet seen in a game run (re-import, then drive and turn both) | `rebuild::friction_order` |
 | `vehicle_flags` high half | Halo 1's low half only: the retail warthog adds bits 17 and 20, the scorpion 19 and 20. Bit 17 lets the hand-brake state (`+0x348` bit 5, `0xef4f0`) set, which the friction points' hand-brake bit (bit 4) needs (`0x205be0`) | `rebuild::vehicle` |
 | AI riders' grenade throw | the marine, elite and grunt graphs still bind `throw_grenade` in their seat modes; the player's cyborg does not | `h1_assets::models::jmad` |

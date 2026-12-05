@@ -1,5 +1,5 @@
-//! `cinematic.*`: the loaded map's cutscenes listed, played and stopped,
-//! and a camera point moved (docs/extensions/agent/agent-api-input.md,
+//! `cinematic.*`: the loaded map's cutscenes listed, played, stopped and
+//! skipped, and a camera point moved (docs/extensions/agent/agent-api-input.md,
 //! "`cinematic`: play a cutscene"; the methods are
 //! `agent::cinematic`, the reading of a script as a cutscene
 //! `hs::cinematic`). Wire types only.
@@ -16,12 +16,16 @@ pub const PLAY: &str = "cinematic.play";
 /// `cinematic.stop`: end a played script where it stands
 /// ([`StopParams`]). An act.
 pub const STOP: &str = "cinematic.stop";
+/// `cinematic.skip`: skip the playing cutscene as a player's accept press
+/// (A) skips it (`engine::cinematic_skip`). No params; answers
+/// [`Skipped`]. An act.
+pub const SKIP: &str = "cinematic.skip";
 /// `cinematic.point.set`: move a camera point of the loaded scenario
 /// ([`PointSetParams`]). An act.
 pub const POINT_SET: &str = "cinematic.point.set";
 
 /// The methods above.
-pub const ALL: &[&str] = &[LIST, PLAY, STOP, POINT_SET];
+pub const ALL: &[&str] = &[LIST, PLAY, STOP, POINT_SET, SKIP];
 
 /// `cinematic.play`'s params.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -159,6 +163,25 @@ pub struct Stopped {
     pub note: String,
 }
 
+/// `cinematic.skip`'s params: none.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SkipParams {}
+
+/// `cinematic.skip`'s result.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Skipped {
+    /// The skip was asked of the game as a press asks it: the main loop
+    /// reverts to the cutscene's checkpoint and its script passes it over.
+    pub skipped: bool,
+    /// Why not (no skippable cutscene, its checkpoint still being written,
+    /// a skip already asked), or what decides it.
+    pub why: String,
+    /// The game's tick when it was asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tick: Option<u64>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -209,6 +232,16 @@ mod tests {
         assert!(v["cinematics"][0].get("wake").is_none());
         assert!(v.get("tick").is_none());
         assert_eq!(serde_json::from_value::<List>(v).unwrap(), list);
-        assert_eq!(ALL.len(), 4);
+        assert_eq!(ALL.len(), 5);
+        assert!(serde_json::from_value::<SkipParams>(json!({})).is_ok());
+        assert!(serde_json::from_value::<SkipParams>(json!({"name": "intro"})).is_err());
+        let s = Skipped {
+            skipped: false,
+            why: "no skippable cutscene is playing".into(),
+            tick: None,
+        };
+        let v = serde_json::to_value(&s).unwrap();
+        assert_eq!(v, json!({"skipped": false, "why": "no skippable cutscene is playing"}));
+        assert_eq!(serde_json::from_value::<Skipped>(v).unwrap(), s);
     }
 }

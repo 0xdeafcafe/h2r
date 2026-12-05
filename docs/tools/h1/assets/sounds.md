@@ -155,4 +155,8 @@ Both games number classes in one list that Halo 2 extended, so most keep their n
 | Campaign loops in play | checked against the disc and by read-back; a converted level with every loop has not been played | `looping`, `campaign_cache.rs` |
 | Gestalt index limits | range, permutation and chunk indices are 16 bits; a campaign base holds up to 19,963 chunks, so a whole Halo 1 level on top may not fit (`install_sounds` fails cleanly) | `convert::install_sounds` |
 | Split voiced permutation chains | converted with a report; segment timing has no retail example | `convert` |
-| Stored `snd!` for the per-build gestalt | payload round trip tested; a built map's sound reading back with its samples is unverified | `to_payload`, `level_sandbox` |
+| Stored `snd!` for the per-build gestalt | on the owner's Blood Gulch image every Halo 1 sound's chain ends in local ADPCM chunks ([census](notes/2026-12-06-bloodgulch-store-sounds.md)); not heard in a run | `to_payload`, `level_sandbox` |
+| Halo 1 sounds the sandbox build replaces with Halo 2's | the announcer, water and falling sounds (Halo 1's `globals`), the HUD's shield and health sounds (`unhi`) and the thrown grenades' (the globals' grenade rows name Halo 2's `proj`) play Halo 2's | `level_sandbox`, sandbox rows ([census](notes/2026-12-06-bloodgulch-store-sounds.md)) |
+| Shell casings | their `foot` converts; the casing particles do not reach a store build, so nothing lands | `h1objects` particles |
+| Projectile responses of one Halo 2 material | Halo 1's "metal (hollow)" and "metal (thin)" both map to `hard_metal_thin`; the first's effects play for both | `arsenal::responses_from` |
+| A store-level sound census | done by hand for the census above; no command reports it | `h2 h1 store` |

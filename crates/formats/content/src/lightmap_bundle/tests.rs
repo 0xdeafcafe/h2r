@@ -695,3 +695,22 @@ fn a_bundles_manifest_reads_without_its_layers() {
     assert!(matches!(Bundle::read_manifest(&other), Err(BundleError::BadMagic)));
     fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A second import of the same BSP writes a new file (its name is the
+/// state hash): the old one of the same basis and structure checksum is
+/// superseded, one of another checksum is not, and the kept one never.
+#[test]
+fn a_new_bundle_supersedes_the_old_one_of_its_structure() {
+    let dir = tmp("superseded");
+    let old = halo3_sample();
+    let old_path = path_for(&dir, "guardian", 0, &Sha256::of(b"old import"));
+    old.write(&old_path).unwrap();
+    let mut other = halo3_sample();
+    other.manifest.structure_checksum ^= 1;
+    let other_path = path_for(&dir, "guardian", 0, &Sha256::of(b"other structure"));
+    other.write(&other_path).unwrap();
+    let new_path = path_for(&dir, "guardian", 0, &Sha256::of(b"new import"));
+    halo3_sample().write(&new_path).unwrap();
+    assert_eq!(Bundle::superseded(&new_path).unwrap(), vec![old_path.clone()]);
+    assert_eq!(Bundle::superseded(&old_path).unwrap(), vec![new_path]);
+}

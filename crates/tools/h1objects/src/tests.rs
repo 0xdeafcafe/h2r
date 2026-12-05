@@ -1967,6 +1967,53 @@ fn foot_kinds_keep_their_materials() {
     assert_eq!(e[0].at("unknown_16"), Some(&Val::Bytes(vec![1, 0])));
 }
 
+/// Halo 1's object impact (kind 8) and vehicle kinds (9, 10) land where
+/// Halo 2's weapons, casings and vehicles keep theirs (10, 11, 12); the
+/// walk to landing kinds keep their index, and the kinds with no known
+/// Halo 2 home have none. Before, only kinds 0 to 5 were written, so a
+/// dropped weapon, a shell casing and a skidding vehicle played nothing.
+#[test]
+fn halo1_foot_kinds_land_at_their_halo2_kinds() {
+    use crate::rebuild::{FootKind, FootLine, foot, foot_kind};
+    use tags::defs::{self, Defs, Val};
+    let got: Vec<Option<usize>> = (0..14).map(foot_kind).collect();
+    assert_eq!(
+        got,
+        [
+            Some(0),
+            Some(1),
+            Some(2),
+            Some(3),
+            Some(4),
+            Some(5),
+            None,
+            None,
+            Some(10),
+            Some(11),
+            Some(12),
+            None,
+            None,
+            None
+        ]
+    );
+    // A weapon's impact sounds written at kind 10, the kinds before empty.
+    let mut kinds = vec![FootKind::default(); 11];
+    kinds[foot_kind(8).unwrap()].sounds =
+        vec![FootLine { material: "tough_terrain_dirt", index: 7, tag: local(1) }];
+    let root = foot(&kinds).unwrap();
+    let d = Defs::builtin().group(FourCC(*b"foot")).unwrap();
+    let r = defs::from_built(d, &root).unwrap();
+    let Some(Val::Block(out)) = r.at("effects") else { panic!() };
+    assert_eq!(out.len(), 11);
+    let filled: Vec<usize> = out
+        .iter()
+        .enumerate()
+        .filter(|(_, k)| matches!(k.at("sounds"), Some(Val::Block(s)) if !s.is_empty()))
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(filled, [10]);
+}
+
 /// An `hlmt`'s materials follow its `coll`'s: one per collision material
 /// in order, named as it, mapped through its Halo 1 type to the global
 /// material and that material's index in the globals; a type with no
@@ -3763,7 +3810,7 @@ fn seat_vehicle(
 }
 
 /// A seat takes its entry prompt and AI role from the paired counterpart
-/// seat, and its turn rates from Halo 1.
+/// seat, and its turn rates from Halo 1, as both ends of each pair.
 #[test]
 fn seats_have_prompts_and_turn_rates() {
     use crate::rebuild::{SEAT_DRIVER, SEAT_GUNNER};
@@ -3775,8 +3822,65 @@ fn seats_have_prompts_and_turn_rates() {
     assert_eq!(got.at("seats[0].enter_seat_string"), Some(&Val::text("driver prompt")));
     assert_eq!(got.at("seats[1].enter_seat_string"), Some(&Val::text("gunner prompt")));
     assert_eq!(got.at("seats[1].ai_seat_role"), Some(&Val::Enum(4)));
-    assert_eq!(got.at("seats[1].yaw_rate_bounds"), Some(&Val::floats(&[0.0, 1.5])));
-    assert_eq!(got.at("seats[1].pitch_rate_bounds"), Some(&Val::floats(&[0.0, 0.75])));
+    assert_eq!(got.at("seats[0].yaw_rate_bounds"), Some(&Val::floats(&[0.0, 0.0])));
+    assert_eq!(got.at("seats[1].yaw_rate_bounds"), Some(&Val::floats(&[1.5, 1.5])));
+    assert_eq!(got.at("seats[1].pitch_rate_bounds"), Some(&Val::floats(&[0.75, 0.75])));
+}
+
+/// The rate Halo 2's bound controller read (`0x00185d77`..`0x00185e75`)
+/// turns a seated player's look at, degrees a second, for one rate pair
+/// `(a, b)` of a seat with speed range `lo..hi` and exponent `e` at vehicle
+/// speed `speed`; `player` when neither end is above zero.
+fn engine_seat_rate(pair: [f32; 2], lo: f32, hi: f32, e: f32, speed: f32, player: f32) -> f32 {
+    let span = hi - lo;
+    let mut t = if span > 0.0 { ((speed - lo) / span).clamp(0.0, 1.0) } else { 0.0 };
+    if e != 0.0 {
+        t = t.powf(e);
+    }
+    let [a, b] = pair;
+    if a > 0.0 || b > 0.0 { a + (b - a) * t } else { player }
+}
+
+/// A rebuilt seat turns a seated player's look at Halo 1's seat rate at
+/// any speed, and at the player's own rate where Halo 1's is zero (Halo 1,
+/// `0x000f99bc`: a seat rate above zero replaces the player's). The rebuilt
+/// seat holds no speed range (0 to 0, exponent 0). Through
+/// `to_store::CONVERTER` 9 the pair was `(0, rate)`, which the engine reads as 0 at
+/// every speed: the Blood Gulch warthog's (60, 30), scorpion's (50, 0) and
+/// ghost's (80, 0) drivers could not turn their look, so the look-to-steer
+/// vehicles drove straight.
+#[test]
+fn a_seated_player_turns_at_halo_1s_seat_rate() {
+    use crate::rebuild::{SEAT_DRIVER, seat_rate_bounds};
+    use tags::defs::Val;
+    let player = 90.0;
+    for (yaw, pitch) in [(60.0f32, 30.0f32), (50.0, 0.0), (80.0, 0.0)] {
+        let got = seat_vehicle(&[(SEAT_DRIVER, [yaw, pitch])], None);
+        let float = |v: &Val| match v {
+            Val::Float(x) => *x,
+            other => panic!("not a float: {other:?}"),
+        };
+        let pair = |name: &str| match got.at(&format!("seats[0].{name}")) {
+            Some(Val::List(v)) if v.len() == 2 => [float(&v[0]), float(&v[1])],
+            other => panic!("{name}: {other:?}"),
+        };
+        let f = |name: &str| float(got.at(&format!("seats[0].{name}")).expect(name));
+        let (lo, hi, e) = (
+            f("low_speed_reference"),
+            f("high_speed_reference"),
+            f("speed_response_exponent"),
+        );
+        assert_eq!((lo, hi, e), (0.0, 0.0, 0.0));
+        assert_eq!(pair("yaw_rate_bounds"), seat_rate_bounds(yaw));
+        for speed in [0.0, 2.0, 20.0] {
+            let turn = |name: &str| engine_seat_rate(pair(name), lo, hi, e, speed, player);
+            assert_eq!(turn("yaw_rate_bounds"), yaw, "yaw at speed {speed}");
+            let want_pitch = if pitch > 0.0 { pitch } else { player };
+            assert_eq!(turn("pitch_rate_bounds"), want_pitch, "pitch at speed {speed}");
+        }
+        // The old pair turns at nothing.
+        assert_eq!(engine_seat_rate([0.0, yaw], lo, hi, e, 10.0, player), 0.0);
+    }
 }
 
 /// Seats of one kind pair in order, the extra ones with the last; a

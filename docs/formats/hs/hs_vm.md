@@ -108,7 +108,10 @@ unless the game has just reverted. The revert puts the threads back as
 they were at the save, so after the cutscene its dormant scripts (score,
 foley, lines) read -2 again in `hs.threads`, and `game_reverted` sends the
 startup script past the cutscene. `hs.calls` keeps what ran before the
-revert. The VM allocates slots the way `datum_new` does: lowest free slot from the
+revert. A skipped cutscene takes the same revert early: a press of A
+while the skip byte (`[0x510c50]+6`) is set asks the main loop for it
+(`0x14d74b`, `0x12bad0`; `cinematic.skip` and `game.skip_cutscenes` ask
+the same way, [agent-api-input.md](../../extensions/agent/agent-api-input.md#cinematic-play-a-cutscene)). The VM allocates slots the way `datum_new` does: lowest free slot from the
 scan start, then the high-water slot. Scheduling order is slot order.
 
 The guest never calls it: its four callers

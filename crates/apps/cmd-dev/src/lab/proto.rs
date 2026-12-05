@@ -41,6 +41,9 @@ pub const RUN_ENV: &[&str] = &[
     "H2_FEATURES",
     "H2_LOCKSTEP_TICKS",
     "H2_ICONS",
+    // Skippable cutscenes skipped as a press of A skips them
+    // (game.skip_cutscenes), for gameplay checks past a level's intro.
+    "H2_SKIP_CUTSCENES",
     // Sim jobs: the warm Z: template and the bots' think mode, for A/B arms.
     "H2_SIM_CACHE_TEMPLATE",
     "H2_BOT_THREADS",

@@ -281,12 +281,14 @@ h2 agent recording.play '{"recording": "arrive", "mode": "hover"}'
 | `cinematic.list` | read | none | `{cinematics: [{name, script, kind, ticks, open, events, camera_points, titles, state, wake?}], camera_points: [{index, name, position, orientation}], flags: [{index, name, position, facing}], scripts, tick?}` |
 | `cinematic.play` | act | `{name}` | `{name, script, kind, slot, tick?}` |
 | `cinematic.stop` | act | `{name?}` | `{stopped: [name], note}` |
+| `cinematic.skip` | act | none | `{skipped, why, tick?}` |
 | `cinematic.point.set` | act | `{index or name, position?, orientation?}` | the point as the scenario then holds it |
 
 ```sh
 h2 agent cinematic.list
 h2 agent cinematic.play '{"name": "intro"}'
 h2 agent cinematic.stop
+h2 agent cinematic.skip
 ```
 
 Game methods of `crates/extensions/agent/src/cinematic.rs` (`install`,
@@ -309,10 +311,45 @@ panel calls them ([cinematics.md](../../apps/studio/cinematics.md)).
   every played static script's, ends where it stands. The script's own
   `cinematic_stop` and `camera_control` do not run; `note` says the camera
   and letterbox stay as it left them.
+- **Skip.** What a player's press of A does to a skippable cutscene
+  (`engine::cinematic_skip`, `crates/rewrites/engine/src/cinematic_skip.rs`).
+  Use it, or the `game.skip_cutscenes` setting below, to get past a
+  level's intro before a gameplay check; `cinematic.stop` does not skip
+  (the map's own scripts carry on). `skipped` true means the skip was
+  asked; the next main-loop pass reverts to the cutscene's checkpoint and
+  the cutscene's script passes it over, so the phase leaves `cinematic`
+  when that script reaches its `cinematic_stop` (a level that opens
+  another cutscene at once stays in `cinematic`: skip again). `skipped`
+  false gives `why`: no game, no skippable cutscene (the skip byte is
+  clear: not every cutscene is skippable), its checkpoint still being
+  written (ask again a tick later: a press then would cancel it and go
+  back to the checkpoint before), or a skip already asked. With the outro
+  playing `skipped` is true and retail's check decides.
+
+  The retail path, read with `h2 disasm` (no other sources):
+
+  | Step | Guest | What |
+  |---|---|---|
+  | Arm | `0x2a9780` | `cinematic_skip_start_internal` sets the skip byte `[0x510c50]+6`; the map's `cinematic_skip_start` then asks for the level-4 save (`0x2ac3a0`) and sleeps until it is written |
+  | Press | `0x218420`, `0x186996` | the accept action is slot 14 of the controls record `0x51ea18`, A in every layout; on the press's first tick the action builder sets the action entry's `+0x1d` bit 0 |
+  | Ask | `0x14d722`..`0x14d759` (`players_before`, Rust in `sim_players::system::before`) | a player whose unit has body bit `+0x134` 0 and that bit, with the skip byte set and the outro byte `+0x22` clear or `0x163b60` false: `[0x547f73]` and `[0x547f70]` cleared, `[0x547f72]` set |
+  | Check | `0x12b48c` then `0x12bad0` (main loop) | the same gate again; `[0x547f72]` cleared, and when it holds `[0x547f6f]` (revert now) and `[0x547f74]` set, `[0x547f75]` cleared |
+  | Revert | `0x12b499` then `0x12ba30` | back to the level-4 save; `game_reverted` is true on that tick, so the script passes the cutscene over and `cinematic_skip_stop` reverts no more |
+
+  `cinematic.skip` is the Ask step without the pad and the unit; the
+  Check and Revert steps are the game's own.
+- **Skip every cutscene.** The setting `game.skip_cutscenes` (off;
+  `H2_SKIP_CUTSCENES=1`, `h2 play --set game.skip_cutscenes=true`, the same
+  for `h2 vr`, and `h2 lab run --env H2_SKIP_CUTSCENES=1` or
+  `-- --set game.skip_cutscenes=true`) asks for the skip after each tick's
+  scripts, once a skippable cutscene's checkpoint is written and not on
+  the tick of a revert (`cinematic_skip::after_scripts`, from
+  `engine::hs_update`). `h2 run` and `h2 serve` read the variable when
+  they have no `--settings`. It is a sim setting, so a film keeps it.
 - **Point set.** Writes the position and the orientation (yaw, pitch,
   roll, radians) of one camera point of the loaded scenario, in memory.
   The map file is not touched; Studio saves the same edit to the map.
-- **Who may ask.** The three acts follow the host-write rule
+- **Who may ask.** The four acts follow the host-write rule
   (`SimHandle::writable_session`): a co-op session, or one another
   machine hosts, is refused (`INVALID_REQUEST`).
 - **Errors.** No map's scripts loaded is `UNAVAILABLE`; a name or a point

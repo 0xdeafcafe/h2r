@@ -9,10 +9,10 @@ fn fourcc(s: &str) -> FourCc {
     FourCc::new(s).unwrap()
 }
 
-/// The groups slices 2 and 9 define.
-const GROUPS: [&str; 22] = [
+/// The groups slices 2 and 9 define, and the camera's exposure.
+const GROUPS: [&str; 23] = [
     "bitm", "sbsp", "sLdT", "scnr", "mode", "rmsh", "rmtr", "rmd ", "rmhg", "rmt2", "rmdf", "rmop", "pixl", "vtsh", "skya",
-    "coll", "phmo", "scen", "lsnd", "snd!", "ugh!", "snde",
+    "coll", "phmo", "scen", "lsnd", "snd!", "ugh!", "snde", "cfxs",
 ];
 
 struct Mem {

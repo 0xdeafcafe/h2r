@@ -46,7 +46,7 @@ pub const H2_SOUND_REF_LEN: usize = 0x0c;
 pub const H2_SOUND_EVENTS: u32 = 0x54;
 pub const H2_SOUND_EVENT_LEN: usize = 8;
 /// Halo 2 `jmad +0x2c`: the animations (`0x6c` each).
-const H2_ANIMATIONS: u32 = 0x2c;
+pub const H2_ANIMATIONS: u32 = 0x2c;
 const H2_ANIMATION_LEN: usize = 0x6c;
 
 /// A Halo 1 graph's sounds.

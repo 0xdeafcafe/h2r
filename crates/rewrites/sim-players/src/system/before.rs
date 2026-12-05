@@ -12,9 +12,12 @@
 //! | 4 | each player with a unit (`+0x2c`, else `+0x30`): the topmost parent's `(i16) +0x2c` goes to `player+0x2a` unless -1 | |
 //! | 5 | each player whose bit is set in `R+8` and whose entry `14d0a0` accepts: a unit with object flag `+0x134` bit 0 takes the unit path, otherwise the no-unit path | see below |
 //!
-//! Step 5, unit path: entry `+0x1d` bit 0 with the display shown and the
-//! (held clear or `163b60` false) pair clears `[0x547f73]`, `[0x547f70]` and
-//! sets `[0x547f72]`. With `[G+6]` set, object `+0x12c` -1 calls `150790`
+//! Step 5, unit path: entry `+0x1d` bit 0 (the accept action, A, on its
+//! first tick) with the display shown and the (held clear or `163b60`
+//! false) pair clears `[0x547f73]`, `[0x547f70]` and sets `[0x547f72]`:
+//! the cutscene skip a press asks for (`display_shown` is the skip byte
+//! `[0x510c50]+6`, `display_held` the outro byte `+0x22`; the main loop's
+//! `0x12bad0` runs it, `engine::cinematic_skip`). With `[G+6]` set, object `+0x12c` -1 calls `150790`
 //! and the player is done. Else the entry is copied, `14d040` rebuilds the
 //! copy when `[G+7]` is set and `P+0x28` is not -1, `14f6f0` applies it to
 //! the player, and `1e6b00`, `14f820` and `1505f0` take it. No-unit path

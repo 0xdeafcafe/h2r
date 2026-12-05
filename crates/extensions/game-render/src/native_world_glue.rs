@@ -2011,10 +2011,11 @@ struct Programs {
 }
 
 /// The Halo 3 lightmap bundle of the BSP whose structure checksum is
-/// `checksum`: the first `.h2lm` of basis `halo3` under
+/// `checksum`: the newest `.h2lm` (by modification time, as the Halo 2
+/// relight's `read_bundle`) of basis `halo3` under
 /// `<data>/lightmaps/*-bsp<index>/` whose manifest names it (the import
-/// writes it, docs/tools/h3/lighting.md, "The bundle"). `None`, logged,
-/// when there is none.
+/// writes it and removes the ones it supersedes, docs/tools/h3/lighting.md,
+/// "The bundle"). `None`, logged, when there is none.
 fn halo3_bundle(key: &BspKey, checksum: u32) -> Option<content::lightmap_bundle::Bundle> {
     use content::lightmap_bundle::{self as lm, Basis};
     let root = crate::native_map::data_root()?.join(lm::DIRECTORY);
@@ -2026,16 +2027,22 @@ fn halo3_bundle(key: &BspKey, checksum: u32) -> Option<content::lightmap_bundle:
         }
         for f in std::fs::read_dir(dir.path()).into_iter().flatten().flatten() {
             if f.path().extension().is_some_and(|e| e == lm::EXTENSION) {
-                found.push(f.path());
+                let modified = f.metadata().and_then(|m| m.modified()).ok();
+                found.push((modified, f.path()));
             }
         }
     }
-    found.sort();
-    for path in found {
+    // Newest first; a tie in time falls back to the name.
+    found.sort_by(|a, b| b.cmp(a));
+    for (_, path) in found {
         match lm::Bundle::read_manifest(&path) {
             Ok(m) if m.basis == Basis::Halo3 && m.structure_checksum == checksum => match lm::Bundle::read(&path) {
                 Ok(b) => {
                     logging::info!(target: "native_world", "{} BSP {}: halo 3 lighting from {}", key.map, key.index, path.display());
+                    match &b.manifest.exposure {
+                        Some(e) => logging::info!(target: "native_world", "{} BSP {}: camera exposure {e:?}, g_exposure.x {}", key.map, key.index, native_render::h3::world::exposure(Some(&b))),
+                        None => logging::info!(target: "native_world", "{} BSP {}: the bundle carries no camera exposure (the scenario's passes on, or an import before it was read); halo 3 materials draw at exposure {}", key.map, key.index, native_render::h3::world::EXPOSURE),
+                    }
                     return Some(b);
                 }
                 Err(e) => logging::info!(target: "native_world", "{}: {e}", path.display()),

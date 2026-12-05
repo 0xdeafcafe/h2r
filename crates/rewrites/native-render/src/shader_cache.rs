@@ -324,6 +324,41 @@ mod tests {
         }
     }
 
+    /// Sources asked for by another thread while a prewarm's workers make
+    /// them: whichever of the two reaches a slot first parses it, the other
+    /// waits on the slot, and both end with the same valid module, parsed
+    /// once. A worker that holds a slot never leaves its other user
+    /// without a module.
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn a_source_asked_while_a_worker_makes_it_is_ready_for_both() {
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let device = &ctx.device;
+        let sources = sources("asked while made", 24);
+        let mut prewarm = Prewarm::start(device, "test", 4);
+        for source in &sources {
+            prewarm.submit(source.clone());
+        }
+        // The second user asks at once, in reverse order, so its asks meet
+        // the workers' makes in flight.
+        let asker = {
+            let (device, sources) = (device.clone(), sources.clone());
+            std::thread::spawn(move || {
+                sources.iter().rev().map(|s| module(&device, "test", s).expect("valid")).collect::<Vec<_>>()
+            })
+        };
+        prewarm.finish();
+        let mut asked = asker.join().expect("the asker ends");
+        asked.reverse();
+        for (source, theirs) in sources.iter().zip(asked) {
+            let slot = gpu::slot(device, key(source));
+            let made = slot.module.get().cloned().flatten().expect("the slot is made");
+            assert_eq!(theirs, made, "the asker got the slot's module");
+            assert_eq!(module(device, "test", source), Some(made), "a later ask gets it too");
+            assert_eq!(slot.parses.load(Ordering::Relaxed), 1, "{source}");
+        }
+    }
+
     /// The same sources asked for serially (no prewarm) and on a prewarm
     /// of no workers: one parse each, as with workers.
     #[cfg(feature = "gpu")]
