@@ -3202,7 +3202,8 @@ fn drive_vehicle_keeps_halo1_and_takes_the_counterpart_drive(
     theirs: usize,
 ) {
     use crate::rebuild::{
-        DRIVE_SPANS, Point, VEHI_FRICTION, VEHI_GEARS, VEHI_HOVER, VEHI_SEATS, VehicleSpec,
+        DRIVE_SPANS, Point, UNIT_POWERED_SEATS, VEHI_FRICTION, VEHI_GEARS, VEHI_HOVER, VEHI_SEATS,
+        VehicleSpec,
     };
     use tags::defs::{self, Defs, Val};
     let def = Defs::builtin().group(map::FourCC(*b"vehi")).unwrap();
@@ -3235,6 +3236,12 @@ fn drive_vehicle_keeps_halo1_and_takes_the_counterpart_drive(
         })
         .collect();
     drive.set(VEHI_GEARS, Val::Block(gears)).unwrap();
+    // One powered seat, as every retail counterpart holds.
+    let powered = def.child(UNIT_POWERED_SEATS).unwrap();
+    let mut seat_power = defs::default_record(powered);
+    seat_power.set("driver_power_rise_time", Val::Float(0.75)).unwrap();
+    seat_power.set("driver_power_fall_time", Val::Float(1.25)).unwrap();
+    drive.set(UNIT_POWERED_SEATS, Val::Block(vec![seat_power])).unwrap();
     let block = if friction { VEHI_FRICTION } else { VEHI_HOVER };
     let point = def.child(block).unwrap();
     let their_points = (0..theirs)
@@ -3328,6 +3335,10 @@ fn drive_vehicle_keeps_halo1_and_takes_the_counterpart_drive(
         }
     }
     assert_eq!(got.at(VEHI_GEARS), drive.at(VEHI_GEARS), "{path}: gears");
+    // The driver's power rises by the counterpart's powered seat: with
+    // none it stays 0, and a hover vehicle neither lifts nor thrusts.
+    assert_eq!(got.at(UNIT_POWERED_SEATS), drive.at(UNIT_POWERED_SEATS), "{path}: powered seats");
+    assert!(matches!(got.at(UNIT_POWERED_SEATS), Some(Val::Block(b)) if b.len() == 1), "{path}");
     assert_eq!(got.at("vehicle_type"), Some(&Val::Enum(kind.into())));
 
     // The model, bounds, seats and points are Halo 1's.

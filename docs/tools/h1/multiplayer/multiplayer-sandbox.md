@@ -47,7 +47,7 @@ name: Blood Gulch's boulders and trees among them) has that collision
 merged into the level's collision BSP, and the object still draws as
 scenery. "Collision" (above) has how.
 
-**Object and scenery textures (Built, `textures::ModelTemplate`).** Each Halo 1 model shader gets a Halo 2 `shad` copy on `tex_bump` with Halo 1's base and detail maps. A `soso` with a reflection is rebuilt on `tex_bump_env` with its multipurpose map's red as the reflection mask (`h1bitmaps::mask::red_into_alpha`); detail maps tile by the shader's own scale; a base with alpha is alpha-tested (`tex_bump_alpha_test_single_pass`). Map offsets, the mask evidence and the tests: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#object-and-scenery-textures).
+**Object and scenery textures (Built, `textures::ModelTemplate`).** Each Halo 1 model shader gets a Halo 2 `shad` copy on `tex_bump` with Halo 1's base and detail maps. A `soso` with a reflection is rebuilt on `tex_bump_env` with half its multipurpose map's red as the reflection mask, since the stem's lighting pass doubles it (`h1bitmaps::mask::red_into_alpha`, `halo2_reflection_mask`); detail maps tile by the shader's own scale; a base with alpha is alpha-tested (`tex_bump_alpha_test_single_pass`). Map offsets, the mask evidence and the tests: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#object-and-scenery-textures).
 
 **Additive chicago chains and plasma `sotr`.** An additive `schi` or `scex` whose maps multiply is rebuilt on `two_add_clouds`, a plasma `sotr` (seven stages over four maps) on `plasma_alpha`, and every additive transparent shader fades as Halo 1's fade mode says (`shad::Tint`). Stage programs, the disc inventory, brightness maths and tests: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#additive-chicago-chains-the-view-angle-fade-and-plasma-sotr).
 
@@ -130,3 +130,5 @@ evidence](text.md#multiplayer-pickup-text).
 | Scorpion/Ghost draw | Partly view-angle dependent; fix in progress | native render |
 | Island solve | "LIFO block does not fit" | sim-havok |
 | First-person body | Stays Halo 2's; binds to no Halo 1 graph node | `globals::set_player_hands` |
+| Object reflection in shade | `tex_bump_env` weighs the reflection by the light (`r1.b`), so it fades in shadow where Halo 1's does not | converted `soso` on `tex_bump_env` |
+| Reflection tint and brightness | **S**: vertex program `0x0a` assumed to lerp the tints and brightnesses by the view angle, as `tex_bump_env` does; not read | `h1convert::shad::soso_reflection` |

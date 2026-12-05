@@ -167,9 +167,19 @@ the metal reflects in places). `tex_bump_env` has no mask map of its own:
 the reflection is masked by the colour pass's alpha, the base map's times
 the detail's (`shad::TEX_BUMP_ENV`). Halo 1's weapon bases are DXT1 with
 no alpha, so without the mask the converted weapons would reflect everywhere
-at full strength. A `soso` drawn on `tex_bump_env` takes a copy of its
-base whose alpha is the multipurpose map's red
-(`h1bitmaps::mask::red_into_alpha`, `Converter::masked_bitmap`), named
+at full strength. Halo 1 weighs the reflection by the red once, with no
+scale (**E** combiner builder `0x6f340`: stage 2 alpha `r1.a = M.r ×
+v1.a`, stage 6 or 7 `base × light + cube × tint × r1.a`, outputs
+unscaled). `tex_bump_env`'s lighting pass (`lightmap_env`; the
+change-colour stem's `old_lightmap_tangentspace` the same) weighs it by
+`v0.a = r1.b × t0.a × 2`, `t0.a` the colour pass's alpha and `r1.b` the
+light dotted with 0.753 (stage 4's `c1`, `0xc0000000` in the pass's
+combiner records), which clamps to 1 on a lit surface. So a `soso` drawn
+on `tex_bump_env` takes a copy of its base whose alpha is half the
+multipurpose map's red, rounded up (`h1bitmaps::mask::red_into_alpha`,
+`halo2_reflection_mask`, `Converter::masked_bitmap`; with the whole red,
+weapons and armour reflected twice as strongly as Halo 1's, saturated
+where the red passed one half), named
 `<base>_reflection_<multipurpose leaf>` and built once per pair: DXT5, as
 retail's weapon bases are (V: the battle rifle's and sniper rifle's on
 Coagulation, 0x203), the base's colours re-encoded from its decoded
@@ -183,7 +193,7 @@ base or mask that does not decode, or images that do not pair, fail the
 conversion. Proof: h1bitmaps
 `a_base_takes_its_masks_red_as_alpha` and the block round trips;
 `tests/model_shaders_disc.rs`, `bloodgulch_sniper_metal_reflects_its_cube_map`
-(the sniper's converted base against its multipurpose red). **Detail
+(the sniper's converted base against half its multipurpose red). **Detail
 tiling and cut-outs.** A `soso` tiles its detail
 map by its own scale (`+0xd8`, v times `+0xec`; `textures::scales_from`):
 16 on the Warthog's hull and chain gun and the Scorpion's hull, 8 on the
