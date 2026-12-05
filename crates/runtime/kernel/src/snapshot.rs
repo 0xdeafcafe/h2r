@@ -403,6 +403,8 @@ fn save_core(core: &Core, w: &mut Writer) -> Result<(), SnapshotError> {
         tls: _,
         console: _,
         sections: _,
+        // Derived: set again by the load.
+        unstarted: _,
         // Diagnostics.
         log: _,
         log_bytes: _,
@@ -584,6 +586,7 @@ fn prepare_core(
         core.dpc_complete = dpc_complete;
         core.shutdown = shutdown;
         core.persistent = persistent;
+        core.unstarted = true;
         for (id, schedule) in schedules {
             core.periodic.get_mut(&id).unwrap().restore(schedule);
         }

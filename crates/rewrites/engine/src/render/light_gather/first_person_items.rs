@@ -34,7 +34,7 @@
 //! caller leaves the call to the guest.
 
 use super::guest::{NONE, TAGS};
-use super::items::{ALPHA_SCALE, List, Lod, PART, SCREEN_SCALE, part_visible, subparts_visible, record_at, selected};
+use super::items::{ALPHA_SCALE, List, Lod, PART, part_visible, subparts_visible, record_at, selected};
 use super::{Refusal, Result, Writes};
 use crate::light_constants::constant::ONE;
 use guest_layout::memory::GuestMemory;
@@ -61,6 +61,20 @@ pub const SORTED_DRAW: u32 = 0x0004_1020;
 /// along (`0x00041390`).
 pub const VIEW_POSITION: u32 = 0x0048_5618;
 pub const VIEW_FORWARD: u32 = 0x0048_5624;
+pub use super::items::SCREEN_SCALE;
+
+/// The view globals the item build reads: the screen scale a part's pixel
+/// size takes ([`SCREEN_SCALE`]) and the position and forward vector the
+/// sorted depth is taken along ([`VIEW_POSITION`], [`VIEW_FORWARD`]). The
+/// world objects' walk takes them from the view's published record
+/// (`frame_scene::ViewRecord::items`); every other walk reads them where
+/// the guest keeps them.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ItemView {
+    pub screen_scale: f32,
+    pub position: [f32; 3],
+    pub forward: [f32; 3],
+}
 /// The node matrices a record's `+8` offsets into (`0x0001d6b0`).
 pub const NODE_MATRICES: u32 = 0x0048_7b1c;
 /// The scale of a record's depth bias (`0x00045efc`).
@@ -384,7 +398,7 @@ pub fn make(m: &dyn GuestMemory, mode: u32) -> Result<Items> {
     let writes = prologue(m)?;
     let mut list = List::read(m, 0)?;
     list.layers = 0;
-    record_loop(m, mode, writes, list, m.u32(SORTED_COUNT)?, None)
+    record_loop(m, mode, writes, list, m.u32(SORTED_COUNT)?, None, None)
 }
 
 /// The record loop's writes and appends (`0x0003fe48`..`0x0003ff93`),
@@ -392,24 +406,26 @@ pub fn make(m: &dyn GuestMemory, mode: u32) -> Result<Items> {
 /// (`super::first_person_effects`) are in memory: list 0 and the sorted
 /// list as they left them.
 pub fn records(m: &dyn GuestMemory, mode: u32) -> Result<Items> {
-    record_loop(m, mode, Writes::new(), List::read(m, 0)?, m.u32(SORTED_COUNT)?, None)
+    record_loop(m, mode, Writes::new(), List::read(m, 0)?, m.u32(SORTED_COUNT)?, None, None)
 }
 
 /// The same item walk using the native renderer's mounted section parts.
 pub fn mounted_records(m: &dyn GuestMemory, mode: u32, mounted: &MountedParts) -> Result<Items> {
-    record_loop(m, mode, Writes::new(), List::read(m, 0)?, m.u32(SORTED_COUNT)?, Some(Mounted::Map(mounted)))
+    record_loop(m, mode, Writes::new(), List::read(m, 0)?, m.u32(SORTED_COUNT)?, Some(Mounted::Map(mounted)), None)
 }
 
 /// [`mounted_records`] with each model's sections from `of` (by model
 /// datum): the world objects' walk (`native_scene_lists::frame_models`),
 /// whose models one_frame mounts and never makes resident in the guest's
-/// geometry cache. A model `of` does not hold makes no items.
+/// geometry cache. A model `of` does not hold makes no items. `view`: the
+/// view's globals as the walk publishes them; `None` reads the guest's.
 pub fn mounted_records_by<'a>(
     m: &dyn GuestMemory,
     mode: u32,
     of: &(dyn Fn(u32) -> Option<&'a [SectionParts]> + 'a),
+    view: Option<ItemView>,
 ) -> Result<Items> {
-    record_loop(m, mode, Writes::new(), List::read(m, 0)?, m.u32(SORTED_COUNT)?, Some(Mounted::By(of)))
+    record_loop(m, mode, Writes::new(), List::read(m, 0)?, m.u32(SORTED_COUNT)?, Some(Mounted::By(of)), view)
 }
 
 /// The group data of the record writer (`0x004c152c`, `0x24` a group): its
@@ -613,22 +629,21 @@ fn record_loop(
     mut list: List,
     sorted_count: u32,
     mounted: Option<Mounted<'_, '_>>,
+    item_view: Option<ItemView>,
 ) -> Result<Items> {
     let mut out = Items { writes, ..Items::default() };
     let filter = filter(mode);
     let mut sorted = sorted_count;
     let sorted_at = m.u32(SORTED_ENTRIES)?;
-    let (screen, alpha) = (m.f32(SCREEN_SCALE)?, m.f32(ALPHA_SCALE)?);
-    let view = [
-        m.f32(VIEW_POSITION)?,
-        m.f32(VIEW_POSITION + 4)?,
-        m.f32(VIEW_POSITION + 8)?,
-    ];
-    let forward = [
-        m.f32(VIEW_FORWARD)?,
-        m.f32(VIEW_FORWARD + 4)?,
-        m.f32(VIEW_FORWARD + 8)?,
-    ];
+    let ItemView { screen_scale: screen, position: view, forward } = match item_view {
+        Some(item_view) => item_view,
+        None => ItemView {
+            screen_scale: m.f32(SCREEN_SCALE)?,
+            position: [m.f32(VIEW_POSITION)?, m.f32(VIEW_POSITION + 4)?, m.f32(VIEW_POSITION + 8)?],
+            forward: [m.f32(VIEW_FORWARD)?, m.f32(VIEW_FORWARD + 4)?, m.f32(VIEW_FORWARD + 8)?],
+        },
+    };
+    let alpha = m.f32(ALPHA_SCALE)?;
 
     let by = matches!(mounted, Some(Mounted::By(_)));
     let camo_keys = if by { camouflage_entries(m)? } else { Vec::new() };
@@ -944,23 +959,23 @@ mod tests {
         let of = |_: u32| Some(sections.as_slice());
         // A shader of layers 3 and 15: the lighting byte unset keeps bit 15.
         let m = world_record(2, 1, 0xff, 0x8008);
-        let made = mounted_records_by(&m, 0, &of).unwrap().made;
+        let made = mounted_records_by(&m, 0, &of, None).unwrap().made;
         assert_eq!(made.len(), 1);
         assert_eq!((made[0].layers, made[0].item, made[0].sorted), (0x4_8000, None, None));
         assert_eq!(made[0].key.map(|k| (k.class, k.depth)), Some((3, 0.0)));
         // The lighting byte set keeps layers 3 and 15 of 0x11818e.
         let m = world_record(2, 1, 0x40, 0x8008);
-        assert_eq!(mounted_records_by(&m, 0, &of).unwrap().made[0].layers, 0x4_8008);
+        assert_eq!(mounted_records_by(&m, 0, &of, None).unwrap().made[0].layers, 0x4_8008);
         // The camouflage's second layer joins when its strength passes the threshold.
         let mut m = world_record(2, 1, 0x40, 0x8008);
         m.put_u32(CAMO_INDEX, 0).put_f32(CAMO_STRENGTHS[0], 2.0).put_f32(CAMO_THRESHOLD, 1.0);
-        assert_eq!(mounted_records_by(&m, 0, &of).unwrap().made[0].layers, 0xc_8008);
+        assert_eq!(mounted_records_by(&m, 0, &of, None).unwrap().made[0].layers, 0xc_8008);
         // A part with no layers at all is kept, as a group's call keeps it.
         let m = world_record(2, 1, 0xff, 0);
-        assert_eq!(mounted_records_by(&m, 0, &of).unwrap().made[0].layers, 0x4_0000);
+        assert_eq!(mounted_records_by(&m, 0, &of, None).unwrap().made[0].layers, 0x4_0000);
         // A group of a cookie neither handler has is not walked here.
         let m = world_record(2, 2, 0xff, 0x8008);
-        let skipped = mounted_records_by(&m, 0, &of).unwrap();
+        let skipped = mounted_records_by(&m, 0, &of, None).unwrap();
         assert!(skipped.made.is_empty() && skipped.skipped[0].why.contains("cookie 0x2"));
     }
 
@@ -1008,22 +1023,22 @@ mod tests {
         let mut m = world_record(2, 3, 0xff, 0x8008);
         let at = GROUP_DATA + 2 * GROUP_STRIDE;
         m.put_f32(at, 7.0).put_f32(at + 4, 1.0).put_f32(at + 8, 2.0).put_f32(at + 0xc, 3.0);
-        let made = mounted_records_by(&m, 0, &of).unwrap().made;
+        let made = mounted_records_by(&m, 0, &of, None).unwrap().made;
         assert_eq!(made.len(), 1);
         assert_eq!((made[0].layers, made[0].item, made[0].sorted), (0x8008, None, None));
         assert_eq!(made[0].key, Some(SortedKey { class: 3, depth: -7.0, centre: [1.0, 2.0, 3.0] }));
         // A part with no layers is kept too.
         let m = world_record(2, 3, 0x40, 0);
-        assert_eq!(mounted_records_by(&m, 0, &of).unwrap().made[0].layers, 0);
+        assert_eq!(mounted_records_by(&m, 0, &of, None).unwrap().made[0].layers, 0);
         // Mode 2's filter is 0x10; a record holding bit 0 only passes a
         // hologram's widened filter (bit 0 is in it) but not a camouflage
         // group's.
         let mut m = world_record(2, 3, 0xff, 0x8008);
         m.put_u32(record_at(0), 0x41);
-        assert_eq!(mounted_records_by(&m, 2, &of).unwrap().made.len(), 1);
+        assert_eq!(mounted_records_by(&m, 2, &of, None).unwrap().made.len(), 1);
         let mut m = world_record(2, 1, 0xff, 0x8008);
         m.put_u32(record_at(0), 0x41);
-        let none = mounted_records_by(&m, 2, &of).unwrap();
+        let none = mounted_records_by(&m, 2, &of, None).unwrap();
         assert!(none.made.is_empty() && none.skipped[0].why.contains("hold none"));
     }
 
@@ -1046,7 +1061,7 @@ mod tests {
             m.put_u32(table + 0x11 * 16 + 8, UNMAPPED).put_u32(table + 0x14 * 16 + 8, UNMAPPED);
             m.put_u8(ATTACHMENT_BYTES, 0).put_u32(OVERRIDES, 0x14);
             m.put_u32(record_at(0) + 8, 0).put_u8(record_at(0) + 0x1b, 7).put_f32(BIAS_SCALE, 0.5);
-            let items = mounted_records_by(&m, 0, &of).unwrap_or_else(|e| panic!("group {group}: {e:?}"));
+            let items = mounted_records_by(&m, 0, &of, None).unwrap_or_else(|e| panic!("group {group}: {e:?}"));
             assert!(items.made.is_empty(), "group {group}: {:?}", items.made);
             assert_eq!(items.native.len(), 1, "group {group}");
             let n = items.native[0];
@@ -1058,7 +1073,7 @@ mod tests {
         let table = m.u32(TAGS).unwrap();
         m.put_u32(table + 0x11 * 16 + 8, UNMAPPED);
         let plain = part();
-        assert!(mounted_records_by(&m, 0, &|_: u32| Some(plain.as_slice())).is_err());
+        assert!(mounted_records_by(&m, 0, &|_: u32| Some(plain.as_slice()), None).is_err());
     }
 
     /// `0x00042760`: one entry per group of cookie 3, however their

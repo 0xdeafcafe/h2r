@@ -218,17 +218,27 @@ pub fn definition(mem: &dyn GuestRead, handle: u32) -> Option<u32> {
 /// the block is empty, misaligned, too long or not finite), its sphere,
 /// and a copy of its lighting.
 pub fn read_object(mem: &dyn GuestRead, handle: u32) -> Option<ObjectFrame> {
-    let (definition, nodes, sphere, state) = crate::guest::with_object(mem, handle, |m, v| {
+    let state = crate::guest::with_object(mem, handle, |m, v| v.body().render_state(m).ok())?;
+    let mut frame = read_object_unlit(mem, handle)?;
+    frame.lighting = object_lighting(mem, handle, state).and_then(|at| Lighting::read(mem, at));
+    Some(frame)
+}
+
+/// [`read_object`] without its lighting (`lighting` `None`), for a caller
+/// that holds the object's lighting record itself
+/// (`render_bridge::native_scene_lists`'s frame path): the render-state
+/// cache is not read.
+pub fn read_object_unlit(mem: &dyn GuestRead, handle: u32) -> Option<ObjectFrame> {
+    let (definition, nodes, sphere) = crate::guest::with_object(mem, handle, |m, v| {
         let sphere = v.bounding_sphere().ok()?;
-        Some((v.definition().ok()?.raw(), read_nodes(m, v.body())?, (sphere.center, sphere.radius), v.body().render_state(m).ok()?))
+        Some((v.definition().ok()?.raw(), read_nodes(m, v.body())?, (sphere.center, sphere.radius)))
     })?;
-    let lighting = object_lighting(mem, handle, state).and_then(|at| Lighting::read(mem, at));
     Some(ObjectFrame {
         handle,
         definition,
         nodes,
         sphere,
-        lighting,
+        lighting: None,
         defaults: Defaults::read(mem),
     })
 }

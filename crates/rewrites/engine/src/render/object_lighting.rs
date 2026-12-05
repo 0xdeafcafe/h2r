@@ -7,8 +7,8 @@
 //! |---|---|---|
 //! | `0x0003dc90` | [`sample`] | the default lighting, or the object's record's lighting `+0x54` once it is lit; a child takes its root's |
 //! | `0x000baf80` | [`root`] | the root of an object's parent chain |
-//! | `0x0003ddd0` | [`record`] | the object's record: its own, a new one, or the oldest one taken over |
-//! | `0x0003dd10` | [`colours`] | the record's change colours `+0xa8..+0xb8` |
+//! | `0x0003ddd0` | [`record`], [`init`] | the object's record: its own, a new one, or the oldest one taken over; a new record's fields |
+//! | `0x0003dd10` | [`colours`], [`colours_at`] | the record's change colours `+0xa8..+0xb8` |
 //! | `0x0002c3b0` | `default_light` | a new record's light at `+0x44` |
 //! | `0x000bad50` | `change_colour` | one of the body's change colours |
 //! | `0x00131ed0` | `pack` | a colour as a D3D word's low 24 bits |
@@ -133,6 +133,20 @@ pub fn record(m: &mut dyn GuestMemory, object: u32, fpu: Fpu) -> Result<u32, Err
         },
     };
     let entry = record_at(m, handle)?;
+    init(m, entry, object, fpu)?;
+    m.set_u32(b.wrapping_add(0xcc), handle)?;
+    colours_at(m, b, entry, fpu)?;
+    Ok(handle)
+}
+
+/// `0x0003ddd0`'s writes to a record it makes `object`'s, at `entry`: its
+/// owner, stamps, default light, callback, unset LOD bytes and each view's
+/// permutations (`0x0003df4b`). The body's `+0xcc` and the change colours
+/// are the caller's ([`record`]; [`colours_at`]): a record held outside
+/// the cache, such as the render's own (`render_bridge`'s frame path),
+/// takes them without naming the body.
+pub fn init(m: &mut dyn GuestMemory, entry: u32, object: u32, fpu: Fpu) -> Result<(), Error> {
+    let b = body(m, object)?;
     m.set_u32(entry + 4, object)?;
     m.set_u32(entry + 8, NONE)?;
     m.set_u32(entry + 0xc, NONE)?;
@@ -153,9 +167,7 @@ pub fn record(m: &mut dyn GuestMemory, object: u32, fpu: Fpu) -> Result<u32, Err
     for view in 0..4 {
         m.write(entry + 0xc0 + view * 0x10, &bytes)?;
     }
-    m.set_u32(b.wrapping_add(0xcc), handle)?;
-    colours(m, object, true, fpu)?;
-    Ok(handle)
+    Ok(())
 }
 
 /// `0x0003de3e..0x0003dedb`: the live record whose stamp `+0xc` is the
@@ -262,9 +274,15 @@ pub fn colours(m: &mut dyn GuestMemory, object: u32, force: bool, fpu: Fpu) -> R
         }
     }
     let entry = record_at(m, handle)?;
+    colours_at(m, b, entry, fpu)
+}
+
+/// [`colours`]' writes for the body at `body`, into the record at `entry`
+/// (`+0xa8..+0xb8`, the count at `+0xb8`), whatever the body names.
+pub fn colours_at(m: &mut dyn GuestMemory, body: u32, entry: u32, fpu: Fpu) -> Result<(), Error> {
     m.set_u8(entry + 0xb8, 0)?;
     for i in 0..4 {
-        if let Some(colour) = change_colour(m, b, i)? {
+        if let Some(colour) = change_colour(m, body, i)? {
             m.set_u32(entry + 0xa8 + 4 * i, pack(m, colour, fpu)?)?;
             let count = m.u8(entry + 0xb8)?;
             m.set_u8(entry + 0xb8, count.wrapping_add(1))?;

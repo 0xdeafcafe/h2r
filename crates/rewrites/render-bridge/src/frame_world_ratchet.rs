@@ -76,15 +76,17 @@ const PLANNERS: &[&str] = &[
 /// lowers its count here, a new line is a failure, and a file at zero
 /// leaves the list for [`PLANNERS`]. The records the extraction reads in
 /// place of the arena are published on the game thread after the lighting
-/// step (`native_scene_lists/setup/view.rs`, `publish`), which stays there
-/// by design and is not listed.
+/// step (`native_scene_lists/setup/view.rs`, `publish`; the step itself is
+/// `setup/light_pass.rs`), which stay there by design and are not listed.
 const EXTRACTION: &[(&str, usize)] = &[
     ("rewrites/render-bridge/src/native_scene_lists.rs", 18),
     ("rewrites/render-bridge/src/native_scene_lists/setup.rs", 15),
     ("rewrites/render-bridge/src/native_scene_lists/setup/adjust.rs", 6),
     ("rewrites/render-bridge/src/native_scene_lists/setup/explain.rs", 5),
     ("rewrites/render-bridge/src/native_scene_lists/setup/functions.rs", 7),
-    ("rewrites/render-bridge/src/native_scene_lists/setup/lighting.rs", 7),
+    ("rewrites/render-bridge/src/native_scene_lists/setup/cache_store.rs", 0),
+    ("rewrites/render-bridge/src/native_scene_lists/setup/lighting.rs", 2),
+    ("rewrites/render-bridge/src/native_scene_lists/setup/lod_carry.rs", 2),
     ("rewrites/render-bridge/src/native_scene_lists/setup/overlay.rs", 7),
     ("rewrites/render-bridge/src/native_scene_lists/setup/palette.rs", 9),
     ("rewrites/render-bridge/src/native_scene_lists/setup/residency.rs", 3),
