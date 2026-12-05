@@ -153,6 +153,46 @@ pub fn active_map_file(
     map_file_at(vfs, &name, slot.as_deref())
 }
 
+/// The loaded map's bytes as the VFS serves them, by the same slot and
+/// header name as [`active_map_file`]: a host region, or where the map has
+/// none, the bytes a rewrite holds or a store level's image streams
+/// (docs/tools/h1/asset-store.md, "Build on load"). The agent's tag names
+/// are read from these (`hot_glue::map_tags`).
+pub fn active_map_bytes(
+    vfs: &mut vfs::Vfs,
+    guest: &runtime::Guest,
+    binding: Option<&vfs::MapRebind>,
+) -> Option<vfs::FileSource> {
+    let name = crate::telemetry::loaded_map_name(guest).ok()?;
+    if name.is_empty() {
+        return None;
+    }
+    let slot = binding
+        .filter(|b| b.has_ever_bound())
+        .and_then(|_| crate::map_slots::active_file(guest));
+    map_source(vfs, &name, slot.as_deref())
+}
+
+/// A seekable reader of a map's bytes, whatever serves them.
+pub trait MapBytes: std::io::Read + std::io::Seek {}
+impl<T: std::io::Read + std::io::Seek> MapBytes for T {}
+
+/// The map `source` serves, opened for reading: its header, tag index and
+/// name tables. `None` when it does not open or is not a map.
+pub fn open_source(source: vfs::FileSource) -> Option<map::Map<Box<dyn MapBytes>>> {
+    use std::io::{BufReader, Cursor};
+    let whole = |r: Box<dyn MapBytes>| map::Map::from_reader(r).ok();
+    match source {
+        vfs::FileSource::Host(file) => {
+            let r: Box<dyn MapBytes> = Box::new(BufReader::new(std::fs::File::open(&file.path).ok()?));
+            map::Map::from_region(r, file.offset, file.len).ok()
+        }
+        vfs::FileSource::Memory(bytes) => whole(Box::new(Cursor::new(bytes))),
+        vfs::FileSource::Spliced(file) => whole(Box::new(BufReader::new(file.reader().ok()?))),
+        vfs::FileSource::Stream(file) => whole(Box::new(BufReader::new(file.reader()))),
+    }
+}
+
 /// The loaded map's bytes for the telemetry worker: its host region where it
 /// has one, else, for a map the VFS rewrites in memory (the pogo kit, the
 /// screens: no contiguous host file), those bytes. Frame names come from them
@@ -228,26 +268,13 @@ pub fn map_source(vfs: &mut vfs::Vfs, name: &str, slot: Option<&str>) -> Option<
 /// no names, so the host looks them up. `None` when the map or the tag is not
 /// there.
 pub fn tag_datum_named(vfs: &std::sync::Mutex<vfs::Vfs>, name: &str, tag: &str) -> Option<u32> {
-    use std::io::{BufReader, Cursor};
-    fn find<R: std::io::Read + std::io::Seek>(map: map::Map<R>, tag: &str) -> Option<u32> {
-        map.tags()
-            .iter()
-            .find(|t| t.name.as_deref() == Some(tag))
-            .map(|t| t.id.0)
-    }
     // The VFS is held to find the file, not to read the name table.
     let source = map_source(&mut vfs.lock().unwrap_or_else(|e| e.into_inner()), name, None)?;
-    match source {
-        vfs::FileSource::Host(file) => {
-            let reader = BufReader::new(std::fs::File::open(&file.path).ok()?);
-            find(map::Map::from_region(reader, file.offset, file.len).ok()?, tag)
-        }
-        vfs::FileSource::Memory(bytes) => find(map::Map::from_reader(Cursor::new(bytes)).ok()?, tag),
-        vfs::FileSource::Spliced(file) => {
-            find(map::Map::from_reader(BufReader::new(file.reader().ok()?)).ok()?, tag)
-        }
-        vfs::FileSource::Stream(file) => find(map::Map::from_reader(BufReader::new(file.reader())).ok()?, tag),
-    }
+    open_source(source)?
+        .tags()
+        .iter()
+        .find(|t| t.name.as_deref() == Some(tag))
+        .map(|t| t.id.0)
 }
 
 /// The internal name in the header of a file as the VFS serves it.
@@ -743,6 +770,52 @@ pub mod tests {
         let file = crate::telemetry::MapFile::memory("level", bytes);
         let names = crate::telemetry::TagNames::load(&file).unwrap();
         assert!(names.is_for(map::Map::from_reader(std::io::Cursor::new(named_map("level"))).unwrap().scenario().unwrap().id.0));
+    }
+
+    /// The agent's names of a map with no host file: the loaded map, by
+    /// its header name, is the rewrite's bytes, and they name its tags.
+    #[test]
+    fn the_loaded_map_with_no_host_file_names_its_tags_for_the_agent() {
+        let t = Temp::new();
+        let cfg = vfs::Config::new(t.0.join("data"), 0x4D530064);
+        let mut v = mount(cfg, &iso(&t), Some(Maps), None).unwrap();
+        let mut guest = runtime::Guest::new();
+        let name = crate::health::CACHE_MAP_NAME;
+        guest.map_zeroed(name & !0xfff, 0x1000, runtime::guest::Permissions::RW).unwrap();
+        guest.write_bytes(name, b"level\0", 1).unwrap();
+        assert!(active_map_file(&mut v, &guest, None).is_none());
+        let source = active_map_bytes(&mut v, &guest, None).unwrap();
+        assert!(matches!(source, vfs::FileSource::Memory(_)));
+        let names = hot_tags::Names::from_map(&open_source(source).unwrap()).unwrap();
+        assert_eq!(names.name(names.scenario), Some("test"));
+    }
+
+    /// A store level's image is served as a stream over its skeleton and
+    /// raw files (`vfs::level_map`), never a host region: its name table
+    /// gives every tag's store path, as a map file's does.
+    #[test]
+    fn a_streamed_image_names_its_tags_as_a_host_file_does() {
+        let bytes = named_map("level");
+        let t = Temp::new();
+        let path = t.0.join("level.map");
+        std::fs::write(&path, &bytes).unwrap();
+        let host = vfs::FileSource::Host(vfs::HostFile {
+            generation: None,
+            path,
+            offset: 0,
+            len: bytes.len() as u64,
+        });
+        let stream = vfs::FileSource::Stream(vfs::StreamFile::whole(std::sync::Arc::new(bytes.clone())));
+        let from = |s| hot_tags::Names::from_map(&open_source(s).unwrap()).unwrap();
+        let (host, stream) = (from(host), from(stream));
+        assert_eq!(stream, host);
+        assert_eq!(stream.name(stream.scenario), Some("test"));
+        let globals = stream.find("globals", Some(map::FourCC(*b"matg")));
+        assert_eq!(globals.len(), 1);
+        assert_eq!(stream.name(globals[0].0), Some("globals"));
+        // Bytes that are no map name nothing.
+        let junk = vfs::FileSource::Memory(std::sync::Arc::from(vec![0u8; 64]));
+        assert!(open_source(junk).is_none());
     }
 
     #[test]

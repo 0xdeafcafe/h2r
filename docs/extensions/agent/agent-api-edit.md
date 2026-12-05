@@ -65,7 +65,13 @@ h2 agent edit get <tag name> <path>
 h2 agent render toggle <name> off
 ```
 
-Tag names come from the map file the game loaded ([`world`](agent-api-world.md#world-what-is-in-the-level)).
+Tag names come from the name table of the map the game loaded, read as the VFS
+serves it (`map_override::active_map_bytes`, `hot_glue::map_tags`): a map file's
+host region, a rewrite's bytes, or a store level's image
+([asset-store.md](../../tools/h1/asset-store.md), "Build on load"), which has no
+host file and names every tag by its store path
+(`halo1\weapons\assault rifle\assault rifle`). `edit.tags` answers
+`names: true` when the table is read ([`world`](agent-api-world.md#world-what-is-in-the-level)).
 
 ### Pass toggles
 
