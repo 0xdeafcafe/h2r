@@ -16,7 +16,9 @@ mod staged;
 mod viewmodels;
 mod view;
 pub use view::{publish as publish_records, view_record};
-pub(super) use view::rect_camera;
+pub(super) use view::{active_group, rect_camera};
+#[cfg(test)]
+pub(super) use view::published_lightmap;
 use view::SceneView;
 pub(crate) use viewmodels::{append as append_viewmodels, own_body_wanted, refuse_own_body, refuse_own_body_model};
 pub use explain::{NoRecords, ObjectFacts, SCENE_LIGHT_WORDS, object_facts, scene_lights, why_no_records};
@@ -1052,6 +1054,7 @@ impl Walk<'_, '_, '_> {
                     self.scene.lod.pixel_multiplier(),
                     self.scene.geometry.is_some(),
                     self.scene.view.rect(),
+                    self.scene.published.map(|p| &p.lightmap),
                 )?;
                 let before = m.u32(records::COUNT)?;
                 m.apply(writes)?;
@@ -1786,6 +1789,21 @@ mod setup_tests {
         assert_eq!(lit_sections(&m, &records), before);
     }
 
+    /// The fixture's objects are scene-lit (body `+7` bit 0): the frame
+    /// path's refresh copies the light the sim published with them, not
+    /// the scene lighting's bytes in the arena.
+    #[test]
+    fn the_frame_paths_refresh_copies_the_published_scene_light_not_the_arenas() {
+        let (mut m, _) = fixture();
+        let records = view::publish(&m, &[ROOT_HANDLE]).unwrap();
+        assert!(records.get(ROOT_HANDLE).unwrap().light.is_some());
+        let before = lit_sections(&m, &records);
+        m.put(0x19e00 + 0x1c, &[0xee; 0x54]);
+        assert_eq!(lit_sections(&m, &records), before);
+        let republished = view::publish(&m, &[ROOT_HANDLE]).unwrap();
+        assert_ne!(lit_sections(&m, &republished), before, "the light the sim publishes is the arena's");
+    }
+
     /// An object the sim published without a record of its own (its body
     /// names none) gets a new one in the walk, as `0x0003ddd0` makes it:
     /// its owner and the lighting payload's callback (`+0x48`). The
@@ -2411,7 +2429,7 @@ mod setup_tests {
         mem.map(0x0044_5000, 0x1000).map(0x0045_e000, 0x1000);
         let due = |mem: &FakeGuest| matches!(setup(mem, &cpu, LodDetail::Highest).map(|o| o.al), Err(Refusal::Lighting(LightingRefusal::SampleDue { .. })));
         assert!(due(&mem), "no pass ran: the sample is due");
-        light_pass::record_pass(4141, ROOT_HANDLE, Ok(()));
+        light_pass::record_pass(4141, ROOT_HANDLE, frame_scene::LightPass::Refreshed);
         assert!(!due(&mem), "the pass sampled the object this frame");
     }
 

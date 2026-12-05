@@ -181,6 +181,8 @@ mod tests {
                 class: LightClass::Own,
                 cache: Some(cache()),
                 extra_resident: Some(false),
+                pass: Some(frame_scene::LightPass::Refreshed),
+                light: None,
             }],
         );
         let mut records = Records::new(&published);

@@ -224,6 +224,8 @@ A call the setup cannot build (a refusal of `Refusal`: memory, layout, x87 or MX
 
 A record's lighting class (`0x0002d000`, `records::light_class`) is 2 for the structure's lightmap instance or an object with the default lighting, and 3 otherwise. An object with a lightmap placement (body `+0x134` for slot type 6, below `0x7ff`) in a map whose lightmap group matches the active structure is class 1 when the group's row for the placement names the model (`+8` of the tag data) and the block the placement maps to (`group +0x44`, `+0x64`, `+0x5c`) is resident (`0x0012de70(block + 0xc, 3)`, `setup::touch_resource`; its cache stamp joins the record's writes). A model the row does not name, or a block that is not resident, is class 3. With mounted geometry (`frame_models`) nothing services the guest's resource queue, so a lookup that would need a queue entry, a priority raise or a stall (`Refusal::Residency`) leaves the block not resident: class 3, and the same for the model's extra resource (a resident extra resource sets effect bit 6 and caps the model tier at 4: `0x0004bda5`..`0x0004bdb4`, `0x0004be5f`). A mounted section is resident by its node map (`sections::pick`); the guest's cache is not consulted for it.
 
+The frame path takes the group's test and each placement's row and residency from the view's published lightmap (`ObjectRecords::lightmap`, [frame-scene.md](../../frame-scene/frame-scene.md), "6.1 Object planning on the render thread"), answered by the same mounted lookup when the sim publishes; a placement it did not publish is a named refusal (`LightingRefusal::Placement`).
+
 #### Cinematic lighting
 
 A script lights a cutscene object from the scene block (`[0x004de2f4]`), not from the object's lightmap sample.

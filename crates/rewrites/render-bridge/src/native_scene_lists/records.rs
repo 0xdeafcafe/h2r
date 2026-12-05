@@ -1,7 +1,7 @@
 //! The object arm of the shared record writer in the section-emission
 //! loop. Resources and node palettes have already been chosen there.
 
-use super::objects::{ACTIVE_BSP, VIEW_KIND};
+use super::objects::VIEW_KIND;
 use super::*;
 use native_render::skip::{RENDER_RECORD_SIZE, RENDER_RECORDS};
 
@@ -14,7 +14,6 @@ const ATTACHMENT_DATA: u32 = 0x004c_1228;
 pub(super) const ATTACHMENT_COUNT: u32 = 0x004c_1528;
 const GROUP_DATA: u32 = 0x004c_152c;
 const GROUP_COUNT: u32 = 0x004c_19ac;
-const LIGHTMAP: u32 = 0x004e_0344;
 pub(super) const FULL_RECT: u32 = 0x0050_9410;
 pub(super) const EMPTY_RECT: u32 = 0x0050_9411;
 const RECT_MIN: u32 = 0x0044_09d4;
@@ -38,6 +37,7 @@ fn append(m: &dyn GuestMemory, cpu: &CpuAbi, scale: f32) -> Result<Output> {
         |offset| stack(m, cpu, offset),
         None,
         false,
+        None,
         None,
     )?;
     out.pop = 0x54;
@@ -75,8 +75,12 @@ pub(super) struct ObjectRecord {
 impl ObjectRecord {
     /// `camera`: the view's published camera (`ViewRecord::rect`), which
     /// the frame path's records project with; `None` reads the guest's.
+    /// `lightmap`: the view's published lightmap group
+    /// (`ObjectRecords::lightmap`), which the frame path's light class
+    /// reads; `None` reads the guest's.
     pub(super) fn plan(
         &self, m: &dyn GuestMemory, scale: f32, mounted: bool, camera: Option<&frame_scene::RectCamera>,
+        lightmap: Option<&frame_scene::StructureLightmap>,
     ) -> Result<Output> {
         let words = [
             self.flags,
@@ -114,6 +118,7 @@ impl ObjectRecord {
             Some(self.sphere),
             mounted,
             camera,
+            lightmap,
         )
     }
 }
@@ -128,6 +133,7 @@ fn plan_append(
     sphere: Option<([f32; 3], f32)>,
     mounted: bool,
     camera: Option<&frame_scene::RectCamera>,
+    lightmap: Option<&frame_scene::StructureLightmap>,
 ) -> Result<Output> {
     let count = m.i32(COUNT)?;
     let count = u32::try_from(count).map_err(|_| Refusal::Layout)?;
@@ -157,7 +163,7 @@ fn plan_append(
     }
     let lighting = args(0x10)?;
     let placement = selector & 0x7ff;
-    let light_class = light_class(m, &mut out, model, placement, lighting, mounted)?;
+    let light_class = light_class(m, &mut out, model, placement, lighting, mounted, lightmap)?;
     let vis = ptr(m, CURRENT_VIS)?;
     // The writer tests the kind against 0 only (`0x0002cf64`): the main
     // count advances for the main view, and a light's or a menu model
@@ -261,12 +267,12 @@ fn quantize(value: f32, integer: impl FnOnce(f32) -> f32) -> Result<u8> {
 
 /// The lightmap group's placement rows and the resource blocks they name
 /// (`0x0002d000`'s `edx != -1` arm).
-const GROUP_BLOCKS: u32 = 0x44;
-const GROUP_PLACEMENTS: u32 = 0x5c;
-const GROUP_BLOCK_MAP: u32 = 0x64;
+pub(super) const GROUP_BLOCKS: u32 = 0x44;
+pub(super) const GROUP_PLACEMENTS: u32 = 0x5c;
+pub(super) const GROUP_BLOCK_MAP: u32 = 0x64;
 /// The size of a placement row and of a block.
-const PLACEMENT_ROW: u32 = 12;
-const BLOCK_SIZE: u32 = 0x38;
+pub(super) const PLACEMENT_ROW: u32 = 12;
+pub(super) const BLOCK_SIZE: u32 = 0x38;
 
 /// The record's lighting class (`0x0002d000`): 1 for a model lit by its
 /// own lightmap placement, 2 for the structure's lightmap instance or an
@@ -281,6 +287,9 @@ const BLOCK_SIZE: u32 = 0x38;
 /// queue entry, a priority raise or a stall is not resident: the
 /// nonblocking lookup returns 0 and the record is class 3 (`0x0002d000`),
 /// as for a block that is simply not loaded.
+///
+/// `published`: the frame path reads the group and the placement's row
+/// from the view's published lightmap ([`lightmap`]), not the arena.
 fn light_class(
     m: &dyn GuestMemory,
     out: &mut Output,
@@ -288,39 +297,37 @@ fn light_class(
     placement: u32,
     lighting: u32,
     mounted: bool,
+    published: Option<&frame_scene::StructureLightmap>,
 ) -> Result<u32> {
-    let lightmap = m.u32(LIGHTMAP)?;
-    if lightmap != 0 && m.i32(at(lightmap, 0x80)?)? > 0 {
-        let bsp = m.u32(ACTIVE_BSP)?;
-        if bsp != 0 {
-            let group = ptr(m, at(lightmap, 0x84)?)?;
-            if m.u32(at(group, 0x1c)?)? != NONE && m.u32(at(group, 4)?)? == m.u32(at(bsp, 8)?)? {
-                if placement == 0x7ff {
-                    return Ok(2);
+    let identity = || -> Result<u32> { Ok(m.u32(at(tag(m, ptr(m, TAGS)?, model)?, 8)?)?) };
+    let placed = match published {
+        Some(lightmap) => published_class(lightmap, identity, placement)?,
+        // The placed arm where the guest keeps the group.
+        None => match setup::active_group(m)? {
+            None => None,
+            Some(_) if placement == 0x7ff => Some(2),
+            Some(group) => {
+                let row = at(ptr(m, at(group, GROUP_PLACEMENTS)?)?, placement * PLACEMENT_ROW)?;
+                if identity()? != m.u32(at(row, 8)?)? {
+                    Some(3)
+                } else {
+                    let map = at(ptr(m, at(group, GROUP_BLOCK_MAP)?)?, placement * PLACEMENT_ROW)?;
+                    let block = u32::from(m.u16(at(map, 2)?)?);
+                    let block = at(ptr(m, at(group, GROUP_BLOCKS)?)?, block * BLOCK_SIZE + 0xc)?;
+                    match setup::touch_resource(m, block) {
+                        Ok((resident, writes)) => {
+                            out.writes.extend(writes.writes);
+                            Some(if resident { 1 } else { 3 })
+                        }
+                        Err(Refusal::Residency) if mounted => Some(3),
+                        Err(e) => return Err(e),
+                    }
                 }
-                let row = at(
-                    ptr(m, at(group, GROUP_PLACEMENTS)?)?,
-                    placement * PLACEMENT_ROW,
-                )?;
-                let identity = m.u32(at(tag(m, ptr(m, TAGS)?, model)?, 8)?)?;
-                if identity != m.u32(at(row, 8)?)? {
-                    return Ok(3);
-                }
-                let map = at(
-                    ptr(m, at(group, GROUP_BLOCK_MAP)?)?,
-                    placement * PLACEMENT_ROW,
-                )?;
-                let block = u32::from(m.u16(at(map, 2)?)?);
-                let block = at(ptr(m, at(group, GROUP_BLOCKS)?)?, block * BLOCK_SIZE + 0xc)?;
-                let (resident, writes) = match setup::touch_resource(m, block) {
-                    Ok(touched) => touched,
-                    Err(Refusal::Residency) if mounted => return Ok(3),
-                    Err(e) => return Err(e),
-                };
-                out.writes.extend(writes.writes);
-                return Ok(if resident { 1 } else { 3 });
             }
-        }
+        },
+    };
+    if let Some(class) = placed {
+        return Ok(class);
     }
     if lighting == 0 {
         return Ok(3);
@@ -331,6 +338,32 @@ fn light_class(
     }
     let body = Pool::read(m, ptr(m, OBJECTS)?, 12)?.body(m, owner)?;
     Ok(if m.u8(at(body, 7)?)? & 1 != 0 { 2 } else { 3 })
+}
+
+/// The placed arm from the published group (`identity`: the model's tag
+/// identity, `+8` of its tag data): `None` when the group does not light
+/// this structure, so the record takes the unplaced arm. A placement the
+/// sim did not publish is a named refusal; a row or block that did not
+/// read is a memory refusal, as the guest's read faults.
+fn published_class(
+    lightmap: &frame_scene::StructureLightmap,
+    identity: impl FnOnce() -> Result<u32>,
+    placement: u32,
+) -> Result<Option<u32>> {
+    if !lightmap.active {
+        return Ok(None);
+    }
+    if placement == 0x7ff {
+        return Ok(Some(2));
+    }
+    let row = u16::try_from(placement)
+        .ok()
+        .and_then(|index| lightmap.get(index))
+        .ok_or(Refusal::Lighting(LightingRefusal::Placement { placement }))?;
+    if identity()? != row.identity.ok_or(Refusal::Memory)? {
+        return Ok(Some(3));
+    }
+    Ok(Some(if row.resident.ok_or(Refusal::Memory)? { 1 } else { 3 }))
 }
 
 fn group_data(
@@ -478,6 +511,9 @@ mod tests {
             }))
         );
     }
+    use super::super::objects::ACTIVE_BSP;
+    const LIGHTMAP: u32 = 0x004e_0344;
+
     /// A lightmap group at `GROUP` that matches the active structure, one
     /// placed model (`PLACEMENT`, tag `MODEL`) and a resident block.
     fn placed() -> guest_layout::testing::FakeGuest {
@@ -529,7 +565,7 @@ mod tests {
     fn a_model_in_its_placements_resident_block_is_lightmapped() {
         let mem = placed();
         let mut out = Output::default();
-        assert_eq!(light_class(&mem, &mut out, PLACED_MODEL, 3, 0, false), Ok(1));
+        assert_eq!(light_class(&mem, &mut out, PLACED_MODEL, 3, 0, false, None), Ok(1));
         assert!(!out.writes.is_empty(), "the block's cache stamp is written");
     }
 
@@ -538,11 +574,11 @@ mod tests {
         let mut out = Output::default();
         let mut other = placed();
         other.put_u32(0x11300 + 3 * PLACEMENT_ROW + 8, 0x1234);
-        assert_eq!(light_class(&other, &mut out, PLACED_MODEL, 3, 0, false), Ok(3));
+        assert_eq!(light_class(&other, &mut out, PLACED_MODEL, 3, 0, false, None), Ok(3));
         let mut unloaded = placed();
         let resource = 0x11500 + 2 * BLOCK_SIZE + 0xc;
         unloaded.put_u8(resource + 0x1e, 0);
-        assert_eq!(light_class(&unloaded, &mut out, PLACED_MODEL, 3, 0, false), Ok(3));
+        assert_eq!(light_class(&unloaded, &mut out, PLACED_MODEL, 3, 0, false, None), Ok(3));
         assert!(out.writes.is_empty());
     }
 
@@ -554,10 +590,10 @@ mod tests {
         let resource = 0x11500 + 2 * BLOCK_SIZE + 0xc;
         queued.put_u8(resource + 0x1e, 0).put_u32(resource + 8, 12).put_u32(resource + 0x20, NONE);
         let mut out = Output::default();
-        assert_eq!(light_class(&queued, &mut out, PLACED_MODEL, 3, 0, true), Ok(3));
+        assert_eq!(light_class(&queued, &mut out, PLACED_MODEL, 3, 0, true, None), Ok(3));
         assert!(out.writes.is_empty());
         assert_eq!(
-            light_class(&queued, &mut out, PLACED_MODEL, 3, 0, false),
+            light_class(&queued, &mut out, PLACED_MODEL, 3, 0, false, None),
             Err(Refusal::Residency)
         );
     }
@@ -566,8 +602,84 @@ mod tests {
     fn the_structures_own_instance_is_class_two() {
         let mut out = Output::default();
         assert_eq!(
-            light_class(&placed(), &mut out, PLACED_MODEL, 0x7ff, 0, false),
+            light_class(&placed(), &mut out, PLACED_MODEL, 0x7ff, 0, false, None),
             Ok(2)
+        );
+    }
+
+
+    /// The published group holds whether it lights the active structure
+    /// and each named placement's row: its identity and its block's
+    /// residency. The structure's own instance (`0x7ff`) has no row.
+    #[test]
+    fn the_published_lightmap_holds_the_group_and_each_placements_row() {
+        let group = setup::published_lightmap(&placed(), &[3, 0x7ff]).unwrap();
+        assert!(group.active);
+        assert_eq!(group.len(), 1);
+        assert_eq!(
+            group.get(3),
+            Some(&frame_scene::Placement { index: 3, identity: Some(0xabcd), resident: Some(true) })
+        );
+        let mut unloaded = placed();
+        unloaded.put_u8(0x11500 + 2 * BLOCK_SIZE + 0xc + 0x1e, 0);
+        assert_eq!(setup::published_lightmap(&unloaded, &[3]).unwrap().get(3).and_then(|p| p.resident), Some(false));
+    }
+
+    /// A block whose lookup needs the guest's queue is not resident, as
+    /// the mounted frame path's lookup answers it.
+    #[test]
+    fn a_published_block_needing_a_queue_entry_is_not_resident() {
+        let mut queued = placed();
+        let resource = 0x11500 + 2 * BLOCK_SIZE + 0xc;
+        queued.put_u8(resource + 0x1e, 0).put_u32(resource + 8, 12).put_u32(resource + 0x20, NONE);
+        assert_eq!(setup::published_lightmap(&queued, &[3]).unwrap().get(3).and_then(|p| p.resident), Some(false));
+    }
+
+    #[test]
+    fn a_group_of_another_structure_publishes_no_rows() {
+        let mut other = placed();
+        other.put_u32(0x11100 + 4, 8);
+        let group = setup::published_lightmap(&other, &[3]).unwrap();
+        assert!(!group.active);
+        assert!(group.is_empty());
+    }
+
+    /// The frame path's light class reads the group and the row from the
+    /// published lightmap: the same classes as the guest's group, with
+    /// no lightmap, structure or resource cache in the arena.
+    #[test]
+    fn the_frame_paths_light_class_reads_the_published_rows_not_the_arena() {
+        let published = setup::published_lightmap(&placed(), &[3]).unwrap();
+        // The placed model's tag, with no lightmap, structure or resource
+        // cache where the guest keeps them.
+        let mut mem = placed();
+        mem.put_u32(0x004e_0344, 0).put_u32(ACTIVE_BSP, 0).put_u32(0x004e_649c, 0);
+        let mut out = Output::default();
+        assert_eq!(light_class(&mem, &mut out, PLACED_MODEL, 3, 0, true, Some(&published)), Ok(1));
+        assert_eq!(light_class(&mem, &mut out, PLACED_MODEL, 0x7ff, 0, true, Some(&published)), Ok(2));
+        assert!(out.writes.is_empty(), "the frame path stamps no guest cache");
+        let other = frame_scene::StructureLightmap::new(
+            true,
+            vec![frame_scene::Placement { index: 3, identity: Some(0x1234), resident: Some(true) }],
+        );
+        assert_eq!(light_class(&mem, &mut out, PLACED_MODEL, 3, 0, true, Some(&other)), Ok(3));
+        let unloaded = frame_scene::StructureLightmap::new(
+            true,
+            vec![frame_scene::Placement { index: 3, identity: Some(0xabcd), resident: Some(false) }],
+        );
+        assert_eq!(light_class(&mem, &mut out, PLACED_MODEL, 3, 0, true, Some(&unloaded)), Ok(3));
+        // An inactive group: the unplaced arm, without lighting class 3.
+        let inactive = frame_scene::StructureLightmap::default();
+        assert_eq!(light_class(&mem, &mut out, PLACED_MODEL, 3, 0, true, Some(&inactive)), Ok(3));
+    }
+
+    #[test]
+    fn a_placement_the_sim_did_not_publish_is_a_named_refusal() {
+        let published = setup::published_lightmap(&placed(), &[3]).unwrap();
+        let mut out = Output::default();
+        assert_eq!(
+            light_class(&placed(), &mut out, PLACED_MODEL, 5, 0, true, Some(&published)),
+            Err(Refusal::Lighting(LightingRefusal::Placement { placement: 5 }))
         );
     }
 }
