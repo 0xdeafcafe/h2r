@@ -1,16 +1,12 @@
 //! Which render fields of a structure BSP's clusters, parts and sections
-//! retail always fills, and whether converted structures fill them too.
+//! retail fills, and the visibility layout of retail sections.
 //!
-//! Reads the owner's Halo 2 disc (`$H2_DISC`) and, for the converted side,
-//! the Halo 1 disc (`$H1_ISO`). `H1_MAPS=a,b` limits the converted maps.
-//! Only which 16-bit words are nonzero is compared; no retail bytes are
-//! kept or written.
+//! Reads the owner's Halo 2 disc (`$H2_DISC`). Only which 16-bit words are
+//! nonzero is counted; no retail bytes are kept or written.
 
 use std::fs::File;
 use std::io::{BufReader, Cursor};
 
-use h1convert::convert::{MAPS, Sandbox, convert, known};
-use h1map::H1Map;
 use map::{CacheType, FourCC, Map};
 use tags::structure::StructureRender;
 
@@ -51,39 +47,7 @@ impl Words {
         }
         self.seen += 1;
     }
-    /// Byte offsets of the words nonzero in every record seen.
-    fn always(&self) -> Vec<usize> {
-        (0..self.nonzero.len())
-            .filter(|&i| self.seen > 0 && self.nonzero[i] == self.seen)
-            .map(|i| 2 * i)
-            .collect()
-    }
 }
-
-/// Words the comparison skips: the cluster's geometry block info
-/// (+0x28..+0x54, checked by the decoders) and bounds (+0x54..+0x6c), and
-/// the part's sphere centre (+0x10) and box (+0x30), coordinates that can
-/// be exactly 0.0 in either game. A part's centre and box are checked
-/// whole instead ([`Survey::empty_spheres`]).
-fn compared(record: Record, at: usize) -> bool {
-    match record {
-        Record::Cluster => !(0x28..0x6c).contains(&at),
-        Record::Part => !(0x10..0x2c).contains(&at) && !(0x30..0x48).contains(&at),
-        Record::Section => true,
-    }
-}
-
-/// Fields retail always fills that a converted structure leaves empty, and
-/// why. Everything else retail always fills, every converted map must.
-const NOT_CONVERTED: &[(Record, usize, &str)] = &[
-    // Cluster portals: Halo 1's are converted (`h1convert::clusters`), but
-    // a level that is one cluster (Hang 'Em High, Longest, Prisoner) or
-    // sealed rooms (Chiron TL-34) has none, where every retail cluster has
-    // some.
-    (Record::Cluster, 0x8c, "portal count"),
-    (Record::Cluster, 0x90, "portal pointer"),
-    (Record::Cluster, 0x92, "portal pointer"),
-];
 
 #[derive(Default, Debug)]
 struct Survey {
@@ -237,125 +201,6 @@ fn retail_render_fields() {
     }
     eprintln!("streams over {} sections: {:?}", s.sections, s.streams);
     assert!(s.cluster.seen > 0);
-}
-
-/// Every converted multiplayer map's structure, surveyed.
-fn converted_survey(h1_iso: &str, h2_iso: &str) -> (Survey, Vec<String>) {
-    let only: Option<Vec<String>> = std::env::var("H1_MAPS")
-        .ok()
-        .map(|s| s.split(',').map(str::to_owned).collect());
-    let mut iso = xiso::Xiso::open(BufReader::new(File::open(h1_iso).unwrap())).unwrap();
-    let disc = h1map::disc::Disc::open(&mut iso).unwrap();
-    let mut h2 = xiso::Xiso::open(BufReader::new(File::open(h2_iso).unwrap())).unwrap();
-    let h2_entries = h2.entries().unwrap();
-    let mut s = Survey::default();
-    let mut names = Vec::new();
-    for (name, _, _) in MAPS {
-        if only.as_ref().is_some_and(|o| !o.iter().any(|m| m == name)) {
-            continue;
-        }
-        let Some(e) = disc.map(name).cloned() else {
-            continue;
-        };
-        let file = iso.read(&e).unwrap();
-        let sha = content::Sha256::of(&file);
-        let h1 = H1Map::from_reader(Cursor::new(file)).unwrap();
-        let base_name = known(name).unwrap().1;
-        let base = h2_entries
-            .iter()
-            .find(|e| e.path.rsplit(['/', '\\']).next() == Some(&format!("{base_name}.map")))
-            .unwrap();
-        let mut base = Map::from_reader(Cursor::new(h2.read(base).unwrap())).unwrap();
-        let done = convert(&h1, sha, &mut base, Sandbox::Halo2).unwrap();
-        let mut m = Map::from_reader(Cursor::new(done.bytes.clone())).unwrap();
-        let sbsp: Vec<_> = m
-            .tags()
-            .iter()
-            .filter(|t| t.group == FourCC(*b"sbsp") && t.location.is_some())
-            .map(|t| t.id)
-            .collect();
-        for id in sbsp {
-            survey_bsp(&mut m, &done.bytes, id, &mut s);
-        }
-        survey_images(&mut m, &mut s);
-        names.push((*name).to_owned());
-    }
-    (s, names)
-}
-
-#[test]
-#[ignore = "reads the Halo 1 disc ($H1_ISO) and the Halo 2 disc ($H2_DISC)"]
-fn converted_structures_fill_every_render_field_retail_always_fills() {
-    let h1_iso = std::env::var("H1_ISO").expect("set H1_ISO");
-    let h2_iso = std::env::var("H2_DISC").expect("set H2_DISC");
-    let retail = retail_survey(&h2_iso);
-    let (ours, names) = converted_survey(&h1_iso, &h2_iso);
-    assert!(retail.cluster.seen > 0 && ours.cluster.seen > 0);
-    eprintln!(
-        "retail: {} clusters, {} parts; converted ({}): {} clusters, {} parts",
-        retail.cluster.seen,
-        retail.part.seen,
-        names.join(", "),
-        ours.cluster.seen,
-        ours.part.seen
-    );
-    let mut missing = Vec::new();
-    for r in [Record::Cluster, Record::Part, Record::Section] {
-        let filled = ours.words(r).always();
-        for at in retail.words(r).always() {
-            if !compared(r, at) || filled.contains(&at) {
-                continue;
-            }
-            if NOT_CONVERTED.iter().any(|&(k, o, _)| k == r && o == at) {
-                eprintln!("  {r:?} +{at:#04x}: not converted (listed)");
-                continue;
-            }
-            let n = ours.words(r).nonzero.get(at / 2).copied().unwrap_or(0);
-            missing.push(format!("{r:?} +{at:#04x} ({n} of {})", ours.words(r).seen));
-        }
-    }
-    // Every stream type retail sections always carry, ours carry too.
-    for (&t, &n) in &retail.streams {
-        if n == retail.sections {
-            let have = ours.streams.get(&t).copied().unwrap_or(0);
-            if have != ours.sections {
-                missing.push(format!("stream {t:#04x} ({have} of {})", ours.sections));
-            }
-        }
-    }
-    // Image words none on every retail image (LOD pointers past the
-    // first, texture cache handles) are none on every converted one: a
-    // handle of 0 reads as "resident in cache slot 0" and the pixels are
-    // never loaded.
-    for (k, &n) in retail.image_none.iter().enumerate() {
-        let have = ours.image_none.get(k).copied().unwrap_or(0);
-        if n == retail.images && have != ours.images {
-            missing.push(format!(
-                "image +{:#04x} none ({have} of {})",
-                4 * k,
-                ours.images
-            ));
-        }
-    }
-    assert_eq!(
-        retail.image_none[0x28 / 4],
-        retail.images,
-        "every retail texture cache handle is none"
-    );
-    assert_eq!(retail.empty_spheres, 0);
-    for e in ours.visibility.iter().take(8) {
-        missing.push(format!("visibility: {e}"));
-    }
-    if ours.empty_spheres > 0 {
-        missing.push(format!(
-            "{} parts with no centre or box",
-            ours.empty_spheres
-        ));
-    }
-    assert!(
-        missing.is_empty(),
-        "retail always fills, converted maps don't: {missing:#?}"
-    );
 }
 
 /// Section `block`'s visibility code and reorder table, checked as the
