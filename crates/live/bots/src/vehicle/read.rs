@@ -200,6 +200,22 @@ fn seat_roles(flags: &[u32]) -> impl Iterator<Item = SeatRole> + '_ {
     })
 }
 
+/// The vehicle `id`'s seats as the engine offers them: each seat's role,
+/// boarding target and resolved entry points (`0xc6fb0`) with their
+/// admission limits (`0xc9040`). `None` when `id` is no live vehicle or
+/// its tag does not read. Riders are not filled (`sim.interaction`).
+pub fn seats(m: &dyn GuestMemory, id: DatumHandle) -> R<Option<Vec<Seat>>> {
+    let Some(body) = vehicle_body(m, Some(id))? else {
+        return Ok(None);
+    };
+    let Some(def) = body.definition(m)? else {
+        return Ok(None);
+    };
+    let world = world_pose(m, body)?;
+    let mut buffers = SeatBuffers::default();
+    Ok(definition(m, def, body, world, &mut buffers)?.map(|d| d.seats))
+}
+
 /// An object's own pose: position, forward, up.
 fn pose(m: &dyn GuestMemory, body: objects::Body) -> R<[Vec3; 3]> {
     Ok([body.position(m)?, body.forward(m)?, body.up(m)?])

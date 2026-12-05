@@ -16,6 +16,8 @@
 //! - `sim.session`: the session kind, from the host's [`SessionProbe`].
 //! - `sim.objects`: every live object through `sim-state`'s typed views
 //!   ([`objects`]).
+//! - `sim.interaction`: what a local player can pick up or enter now, and
+//!   the retail tests that decide it ([`interaction`]).
 //! - `sim.events`: the last tick's simulation events from `sim-state`
 //!   ([`events`]).
 //! - `sim.ledger`: the guest phases of the game tick the Rust driver still
@@ -45,6 +47,7 @@ pub use edits::{MapRebind, MapReload, MapReloader, PreparedMapReload, ReservedMa
 pub use edits::active_options;
 pub mod events;
 pub mod hashes;
+pub mod interaction;
 pub mod ledger;
 pub mod objects;
 pub mod overhead;
@@ -246,6 +249,7 @@ pub fn install(agent: &Agent, bots: Box<dyn Bots>, probe: Option<SessionProbe>) 
     add(method::RECORDING_PLAY, Access::Act, Sim::recording_play);
     add(method::OBJECTS, Access::Read, Sim::objects_method);
     add(method::EVENTS, Access::Read, Sim::events_method);
+    add(method::INTERACTION, Access::Read, Sim::interaction_method);
     add(method::PLAYER_MARK, Access::Act, Sim::player_mark);
     add(method::PLAYER_RECALL, Access::Act, Sim::player_recall);
     add(method::PROFILE_VIEW, Access::Act, Sim::profile_view);
@@ -899,6 +903,12 @@ impl Sim {
     fn objects_method(&mut self, v: Value, ctx: &mut GameCtx<'_>) -> R {
         let p: wire::objects::ObjectsParams = params(v)?;
         let reply = ctx.with_guest(|m| objects::list(&*m, &p))?;
+        Ok(serde_json::to_value(reply).expect("serialises"))
+    }
+
+    fn interaction_method(&mut self, v: Value, ctx: &mut GameCtx<'_>) -> R {
+        let p: wire::interaction::InteractionParams = params(v)?;
+        let reply = ctx.with_guest(|m| interaction::view(&*m, &p))?;
         Ok(serde_json::to_value(reply).expect("serialises"))
     }
 

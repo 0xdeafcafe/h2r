@@ -31,6 +31,9 @@ sim-collision = { workspace = true, features = ["runtime-glue"] }
 guest-layout = { path = "../../hooking/guest-layout" }
 # The simulation's typed object views (src/sim/objects.rs, `sim.objects`).
 sim-state.workspace = true
+# Vehicle seats and their resolved entry points (src/sim/interaction.rs,
+# `sim.interaction`).
+bots = { path = "../../live/bots" }
 live-telemetry = { path = "../../live/live-telemetry" }
 # The island solve's fallback counters (src/havok.rs, `havok.islands`).
 sim-havok.workspace = true
