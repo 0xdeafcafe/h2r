@@ -74,10 +74,25 @@ base, detail  = curve(texel(map, uv * scale + offset))   the map's curve: c * c,
 albedo        = base * detail * 4.59479 * albedo_color
 n             = bump ? T/B/N * (bump.xy * 2 - 1, z rebuilt) : interpolated normal
 E             = xps_lightmap_halo3(sh0..sh3 at the lightmap uv, n)     the bundle's evaluator
-out           = sqrt(max(albedo * E / pi * diffuse_coefficient * exposure, 0))
+out           = sqrt(max(albedo * E / pi * diffuse_coefficient * exposure, 0))   ldr_gamma2's sqrt
+exposure      = pi / Y(mean lit texel's irradiance over the six axes)    h3::world::auto_exposure
 ```
 
-| Left out | Drawn instead |
+The albedo arm is the retail albedo entry point's (its disassembly, `disc_the_common_rmsh_static_pixel_shaders_disassemble`):
+
+```text
+r5 = tfetch(detail_map, uv * detail_map_xform.xy + .zw)       tf3
+r4 = tfetch(base_map,   uv * base_map_xform.xy   + .zw)       tf0
+albedo.rgb = base.rgb * (detail.rgb * c255.z) ; c255.z = 4.59479
+albedo.a   = base.a * detail.a
+oC0 = albedo * albedo_color                                   (alpha: albedo_color.w)
+bump.xy = tfetch(bump_map, uv * bump_map_xform)               used as fetched: no * 2 - 1
+n = normalize(x T + y B + sqrt(1 - min(x^2 + y^2, 1)) N), oC1 = n * 0.5 + 0.5
+```
+
+The shader applies no gamma: the texture fetch does, by each image's curve. The bump map is used as fetched, so the fetch returns it signed; the family maps the stored bytes with `* 2 - 1`.
+
+| What the family leaves out | Drawn instead |
 |---|---|
 | Specular (two-lobe Phong analytical and area, mask) | nothing |
 | Environment maps (dynamic, per-pixel) | nothing |
@@ -116,11 +131,12 @@ Culling is off, depth writes `LessEqual`, as Halo 1's world families.
 
 Rolled up in [import.md](import.md), "What's left".
 
-- Open: Guardian draws darker than a retail capture; `disc_guardian_renders_through_the_standard_family` prints each material's `albedo_color`, map means before and after the curve, and the bundle's mean light.
-- Disc tests ran only as a Python mirror, not as Rust tests; the string-id set table is Assembly's, checked on Guardian's names only.
-- Which decal materials the level places (`decs` untyped).
-- The two interpolators read as fog from use, not from the vertex shader.
-- The albedo arm (**S**): detail multiplier 4.59479 and the order of base, detail, `albedo_color`; `disc_the_common_rmsh_static_pixel_shaders_disassemble` prints it.
-- The curve of an `unknown` image (read as gamma 2), and that the fetch's gamma follows it.
-- Exposure (**S**): `h3::world::EXPOSURE` is 1, not `g_exposure`; `sqrt` follows `ldr_gamma2`.
-- Halo 3's cull mode per material is not read.
+- The disc tests have run only as a Python mirror of the code against the file, not as the Rust tests.
+- The string-id set table is from Assembly's retail description; only Guardian's names were checked.
+- Which decal materials the level places (`decs` is not typed).
+- The two interpolators the lighting pass multiplies and adds are read as fog from their use, not from the vertex shader.
+- The fetch's gamma (**S**): that it follows each image's `curve`, the gamma-2 curve as `c * c` (Xenos fetches a piecewise-linear gamma), and `unknown` read as gamma 2.
+- The bump map's sign (**S**): the shader uses the fetch as signed; the pack's BC5 is read unsigned and mapped with `* 2 - 1`, right for a biased fetch, not for a two's-complement one. `diagnostics.txt` prints each bump map's mean stored texel (about 0.5 for a biased map).
+- Exposure (**S**): retail's `g_exposure` comes from the camera's auto exposure, whose settings are not read; `auto_exposure` stands for it with one value a level. The output's `sqrt` follows `ldr_gamma2` into Halo 2's frame.
+- `disc_guardian_renders_through_the_standard_family` writes `diagnostics.txt` beside its pictures: each native material's `albedo_color`, `diffuse_coefficient` and transforms, each map's curve and mean texel before and after it, the bundle's mean light, the exposure, the pack's size and the coverage by triangle area per option set.
+- Culling: Halo 3's cull mode per material is not read.

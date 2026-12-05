@@ -81,13 +81,31 @@ fn disc_guardian_renders_through_the_standard_family() {
         eprintln!("skipped: no wgpu adapter");
         return;
     };
+    // Everything printed also goes to `diagnostics.txt` beside the
+    // pictures: the test runner hides a passing test's output.
+    let out = std::env::var_os("H3_RENDER_OUT")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("h3-guardian-render"));
+    std::fs::create_dir_all(&out).unwrap();
+    let diagnostics = out.join("diagnostics.txt");
+    let diag = std::cell::RefCell::new(String::new());
+    macro_rules! say {
+        ($($t:tt)*) => {{
+            let line = format!($($t)*);
+            eprintln!("{line}");
+            let mut d = diag.borrow_mut();
+            d.push_str(&line);
+            d.push('\n');
+            std::fs::write(&diagnostics, d.as_bytes()).unwrap();
+        }};
+    }
     let mut set = h3map::disc::open_set(|| std::fs::File::open(&path).map(BufReader::new), "guardian").unwrap();
     let c = structure::convert(&mut set, 0, "halo3\\").unwrap();
     let lighting = crate::lighting::convert(&mut set, 0, "guardian").unwrap();
     // The pack the import writes, built the same way.
     let packed = crate::textures::pack(&mut set, 0, c.checksum).unwrap();
     let pack = &packed.pack;
-    eprintln!("texture pack: {} maps, {:.1} MiB", packed.maps.len(), pack.bytes() as f64 / f64::from(1 << 20));
+    say!("texture pack: {} maps, {:.1} MiB", packed.maps.len(), pack.bytes() as f64 / f64::from(1 << 20));
     let mut by_format = BTreeMap::<String, (usize, usize)>::new();
     for (_, f, bytes) in &packed.maps {
         let e = by_format.entry(format!("{f:?}")).or_default();
@@ -95,10 +113,10 @@ fn disc_guardian_renders_through_the_standard_family() {
         e.1 += bytes;
     }
     for (f, (n, bytes)) in by_format {
-        eprintln!("  {f}: {n} maps, {:.1} MiB", bytes as f64 / f64::from(1 << 20));
+        say!("  {f}: {n} maps, {:.1} MiB", bytes as f64 / f64::from(1 << 20));
     }
     for why in &packed.losses {
-        eprintln!("  left out: {why}");
+        say!("  left out: {why}");
     }
     assert!(!pack.textures.is_empty(), "the pack holds the native materials' maps");
 
@@ -141,7 +159,7 @@ fn disc_guardian_renders_through_the_standard_family() {
                             _ => "-".into(),
                         })
                         .collect();
-                    eprintln!(
+                    say!(
                         "material {}: albedo_color {:?} diffuse_coefficient {} transforms {:?}\n    base {}\n    detail {}\n    bump {}",
                         m.path, s.shader.albedo_color, s.shader.diffuse_coefficient, s.shader.transforms, maps[0], maps[1], maps[2]
                     );
@@ -160,20 +178,22 @@ fn disc_guardian_renders_through_the_standard_family() {
     native.dedup();
     placeholder.sort();
     placeholder.dedup();
-    eprintln!("{} material slots drawn by the standard family:\n  {}", native.len(), native.join("\n  "));
-    eprintln!("{} placeholders (magenta):\n  {}", placeholder.len(), placeholder.join("\n  "));
+    say!("{} material slots drawn by the standard family:\n  {}", native.len(), native.join("\n  "));
+    say!("{} placeholders (magenta):\n  {}", placeholder.len(), placeholder.join("\n  "));
     let charts = c.materials.iter().filter(|m| m.native.is_ok()).fold([0usize; 2], |[p, v], m| match m.chart {
         Chart::Page(_) => [p + 1, v],
         Chart::None => [p, v + 1],
     });
-    eprintln!("native slots by chart: {} on a page, {} with none (the mean light)", charts[0], charts[1]);
+    say!("native slots by chart: {} on a page, {} with none (the mean light)", charts[0], charts[1]);
     let levels: Vec<_> = lighting.bundle.sh_pages.iter().filter_map(|p| p.mips.first()).collect();
     let m = mean_texel(&levels);
-    eprintln!("bundle mean lit texel: L00 {:?}, irradiance up {:?}", &m[0][..3], content::lightmap_bundle::Sample::Halo3 {
+    say!("bundle mean lit texel: L00 {:?}, irradiance up {:?}", &m[0][..3], content::lightmap_bundle::Sample::Halo3 {
         sh: m.map(|v| [v[0], v[1], v[2]]),
         dominant: [m[0][3], m[1][3], m[2][3]],
     }
     .irradiance([0.0, 0.0, 1.0], &[]));
+    let exposure_lit = native_render::h3::world::auto_exposure(Some(&lighting.bundle));
+    say!("exposure (lit): {exposure_lit}, from the bundle's mean light (h3::world::auto_exposure)");
     assert!(!native.is_empty(), "a level material the standard family draws");
 
     // The geometry, one batch per material slot; the area of each.
@@ -215,11 +235,11 @@ fn disc_guardian_renders_through_the_standard_family() {
         e.2 += 1;
     }
     let covered: f64 = c.materials.iter().zip(&slot_area).filter(|(m, _)| m.native.is_ok()).map(|(_, a)| a).sum();
-    eprintln!("coverage by triangle area: {:.1}% of {total:.0} square units drawn by the standard family", 100.0 * covered / total.max(1e-9));
+    say!("coverage by triangle area: {:.1}% of {total:.0} square units drawn by the standard family", 100.0 * covered / total.max(1e-9));
     let mut sets: Vec<_> = by_set.into_iter().collect();
     sets.sort_by(|a, b| b.1.0.total_cmp(&a.1.0));
     for (picks, (a, drawn, slots)) in &sets {
-        eprintln!("  {:5.1}% {} ({slots} slots) {picks}", 100.0 * a / total.max(1e-9), if *drawn { "drawn" } else { "PLACEHOLDER" });
+        say!("  {:5.1}% {} ({slots} slots) {picks}", 100.0 * a / total.max(1e-9), if *drawn { "drawn" } else { "PLACEHOLDER" });
     }
     let mut order: Vec<u16> = by_material.keys().copied().collect();
     order.sort_unstable();
@@ -233,12 +253,8 @@ fn disc_guardian_renders_through_the_standard_family() {
     let (cluster, _) = native_tris.iter().enumerate().max_by_key(|(_, n)| **n).unwrap();
     let b = c.sections[cluster].bounds();
     let centre = [(b[0] + b[1]) / 2.0, (b[2] + b[3]) / 2.0, (b[4] + (b[5] - b[4]).min(0.7)).min((b[4] + b[5]) / 2.0)];
-    eprintln!("camera in cluster {cluster} (bounds {b:?}) at {centre:?}");
+    say!("camera in cluster {cluster} (bounds {b:?}) at {centre:?}");
 
-    let out = std::env::var_os("H3_RENDER_OUT")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::env::temp_dir().join("h3-guardian-render"));
-    std::fs::create_dir_all(&out).unwrap();
     let (w, h) = (960u32, 540u32);
     let (color_format, depth_format) = (wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureFormat::Depth32Float);
     let vbuf = buffer(&ctx, bytemuck::cast_slice(&vertices), wgpu::BufferUsages::VERTEX);
@@ -259,7 +275,11 @@ fn disc_guardian_renders_through_the_standard_family() {
             .collect();
         let mut maps = |k: u64| image(pack, k);
         let bundle = (look == Look::Lit).then_some(&lighting.bundle);
-        let exposure = if look == Look::Albedo { std::f32::consts::PI } else { EXPOSURE };
+        let exposure = match look {
+            Look::Albedo => std::f32::consts::PI,
+            Look::Untextured => EXPOSURE,
+            Look::Lit => exposure_lit,
+        };
         let mut world_h3 = H3World::new(&ctx.device, &ctx.queue, &world, looks, &mut maps, bundle, exposure).unwrap();
         assert!(world_h3.pipelines(&ctx.device, color_format, depth_format, &wgpu::StencilState::default()));
         for (dir, forward) in [("x+", [1.0, 0.0, 0.0]), ("x-", [-1.0, 0.0, 0.0]), ("y+", [0.0, 1.0, 0.0]), ("y-", [0.0, -1.0, 0.0])] {
@@ -281,7 +301,7 @@ fn disc_guardian_renders_through_the_standard_family() {
                 / f64::from(w * h);
             let file = out.join(format!("guardian-{dir}-{look:?}.png").to_ascii_lowercase());
             write_png(&file, w, h, &pixels);
-            eprintln!("{} (mean luminance {lum:.1} of 255)", file.display());
+            say!("{} (mean luminance {lum:.1} of 255)", file.display());
         }
     }
 }

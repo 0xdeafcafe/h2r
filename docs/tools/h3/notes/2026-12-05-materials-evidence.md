@@ -72,3 +72,20 @@ The native `shader` family fuses the two into one forward pass per option set (t
 | Guardian drawn untextured, albedo only (`sqrt(albedo)`) and lit, from a view inside the most-covered cluster, its maps from the texture pack; the coverage by triangle area per option set | Test (disc), pictures | `disc_guardian_renders_through_the_standard_family` writes `guardian-<dir>-{untextured,albedo,lit}.png` to `$H3_RENDER_OUT` (default `$TMPDIR/h3-guardian-render`) |
 | The pack's layout, its refusals and the BC decode | Test | `a_pack_writes_and_reads_back`, `a_bad_pack_is_refused_by_name`, `blocks_decode_as_bc_defines_them` (`crates/formats/content/src/texture_pack_tests.rs`) |
 | Each map reads through its curve | Test | `h3_world_each_map_reads_through_its_curve` |
+
+## The standard family and the texture pack
+
+| Claim | Label | Where |
+|---|---|---|
+| The census numbers above; every material of a family names one definition; one template per option set; every set's template has a pixel shader | V (script against the file, mirroring `census`) | `disc_census_of_guardians_four_material_families` |
+| String ids resolve with the set table: category, option, parameter and constant names read as words | V (script) | `string_ids_map_set_and_index_to_the_global_table` (rule), the census test (names) |
+| `pixl`/`vtsh` layouts, the object sizes 0x28 and 0x368 and the container right after the object, for all 2,122 shaders | V (script) | `disc_every_guardian_shader_disassembles_with_no_unknown_opcodes` |
+| What the commonest `rmsh` computes | V (read from its disassembly) | `disc_the_common_rmsh_static_pixel_shaders_disassemble` |
+| The albedo arm: base times detail times 4.59479 times `albedo_color`, no gamma in the shader, the bump map used as fetched | V (read from the albedo entry point's disassembly) | the same test, `$H3_UCODE_OUT` |
+| The lit output: times `g_exposure.x`, clamped at 0, square-rooted under `ldr_gamma2` | V (the same, `static_per_pixel` slots 175 to 185) | the same test |
+| The family's diffuse arm: SH at the normal, `/ pi`, `diffuse_coefficient` | V (the lighting disassembly, [lighting.md](../lighting.md)) | the same test |
+| The GPU pass matches the CPU reference (flat and bumped, lit and mean-lit) | Test | `h3_world_a_lit_part_draws_the_reference`, `h3_world_a_part_with_no_chart_reads_the_mean_light` |
+| The stored root, its keys and the template-named postprocess values | Test | `a_stored_halo3_shader_reads_back`, `a_stored_material_takes_the_postprocess_values_by_name`, `a_chart_key_names_its_page_and_splits_back` |
+| Guardian drawn untextured, albedo only (`sqrt(albedo)`) and lit, from a view inside the most-covered cluster, its maps from the texture pack; the coverage by triangle area per option set | Test (disc), pictures | `disc_guardian_renders_through_the_standard_family` writes `guardian-<dir>-{untextured,albedo,lit}.png` to `$H3_RENDER_OUT` (default `$TMPDIR/h3-guardian-render`) |
+| The pack's layout, its refusals and the BC decode | Test | `a_pack_writes_and_reads_back`, `a_bad_pack_is_refused_by_name`, `blocks_decode_as_bc_defines_them` (`crates/formats/content/src/texture_pack_tests.rs`) |
+| Each map reads through its curve | Test | `h3_world_each_map_reads_through_its_curve` |

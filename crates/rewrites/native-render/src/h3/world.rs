@@ -22,11 +22,32 @@ use crate::gpu::{Image, texture};
 use crate::program::ViewInputs;
 use crate::world::World;
 
-/// The exposure a Halo 3 surface is drawn with into Halo 2's LDR frame
-/// (`g_exposure.x` of `static_per_pixel`). **S**: Halo 3 sets it per
-/// frame from the camera's exposure; this constant stands for it until
-/// matched-exposure captures fix it (materials.md, "Not verified").
+/// The exposure of a level with no Halo 3 light ([`auto_exposure`]);
+/// `g_exposure.x` of `static_per_pixel` multiplies the lit colour.
 pub const EXPOSURE: f32 = 1.0;
+
+/// The exposure a level is drawn with: Halo 3 sets `g_exposure` each
+/// frame from the camera's auto exposure, whose settings are not read.
+/// This stands for it with one value a level (**S**): the one that draws
+/// an albedo under the bundle's mean light at that albedo, `pi / Y` with
+/// `Y` the luminance of the mean lit texel's irradiance averaged over the
+/// six axis normals. [`EXPOSURE`] with no bundle or no light.
+pub fn auto_exposure(bundle: Option<&Bundle>) -> f32 {
+    let Some(b) = bundle else { return EXPOSURE };
+    let levels: Vec<&ShLevel> = b.sh_pages.iter().filter_map(|p| p.mips.first()).collect();
+    let m = mean_texel(&levels);
+    let sample = content::lightmap_bundle::Sample::Halo3 { sh: m.map(|v| [v[0], v[1], v[2]]), dominant: [m[0][3], m[1][3], m[2][3]] };
+    let axes = [[1.0, 0.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0], [0.0, 0.0, -1.0]];
+    let y = axes
+        .iter()
+        .map(|&n| {
+            let e = sample.irradiance(n, &[]);
+            0.2126 * e[0] + 0.7152 * e[1] + 0.0722 * e[2]
+        })
+        .sum::<f32>()
+        / 6.0;
+    if y.is_finite() && y > 1e-6 { std::f32::consts::PI / y } else { EXPOSURE }
+}
 
 /// One stored Halo 3 material of the level.
 #[derive(Clone, Debug, PartialEq)]
