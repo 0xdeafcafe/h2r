@@ -579,6 +579,51 @@ fn crates_are_placed_on_their_converted_crate() {
 }
 
 #[test]
+fn a_crate_converted_as_scenery_is_placed_in_the_scenery_block() {
+    // A crate with no collision model converts to a scen
+    // (objects::halo2_group); before, the crates block was chosen by the
+    // Halo 3 block and the placement named a scen from the crates palette.
+    let holo = "objects\\levels\\multi\\guardian\\jittery_holo\\jittery_holo_01";
+    let as_scenery = |o: &Object| -> std::result::Result<TagKey, String> {
+        if o.path == holo {
+            Ok(TagKey::new(FourCC(*b"scen"), format!("halo3\\{}", o.path)))
+        } else {
+            objects(o)
+        }
+    };
+    let src = Source {
+        path: "levels\\multi\\test\\test".into(),
+        placements: vec![
+            place("crates", obj("bloc", holo), [1.0, 2.0, 3.0], Some(mp(NEUTRAL))),
+            place("crates", obj("bloc", BATTERY), [3.0, 2.0, 1.0], Some(mp(NEUTRAL))),
+        ],
+        ..Source::default()
+    };
+    let b = bases();
+    let bsps = [bsp()];
+    let level = Level {
+        key: TagKey::new(FourCC(*b"scnr"), "halo3\\levels\\multi\\test\\test"),
+        bsps: &bsps,
+        fog: fog(),
+        bases: &b,
+        items: &items,
+        objects: &as_scenery,
+        skies: &skies,
+    };
+    let c = convert(&src, &level).unwrap();
+    assert_eq!((c.report.scenery, c.report.scenery_palette), (1, 1));
+    assert_eq!((c.report.crates, c.report.crate_palette), (1, 1));
+    let l = layout_of(BlockKind::Scenery);
+    let (_, placed) = child(&c.root, l.offset);
+    assert_eq!(placed.bytes.len(), SCENERY_PLACEMENT);
+    assert_eq!(placed.bytes[placement::TYPE], object_type::SCENERY);
+    let pal = l.palette.as_ref().unwrap();
+    let (_, palette) = child(&c.root, pal.offset);
+    let want = TagKey::new(FourCC(*b"scen"), format!("halo3\\{holo}"));
+    assert_eq!(ref_at(&c, palette, 0, pal.stride as usize, 0), Some(want));
+}
+
+#[test]
 fn the_skies_block_names_each_converted_sky() {
     // Before, the scenario's skies block was empty: the level drew no sky.
     let c = convert_objects();
@@ -663,6 +708,9 @@ fn disc_guardian_s_scenario_converts_with_its_starts_flags_and_items() {
         "battery",
         "power_core_for_stable",
         "jittery_holo_01",
+        "jittery_holo_02",
+        "jittery_holo_04",
+        "jittery_holo_05",
     ] {
         assert!(crates.contains(want), "{want} among the crates placed as objects: {crates:?}");
     }

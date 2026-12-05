@@ -336,6 +336,19 @@ reload time, every weapon's error angles and cone ranges, the plasma
 rifle's heat, the needler's magazine and rate of fire, and every bullet's
 speed (Halo 1's are slower than the Halo 2 templates').
 
+Each barrel's cached rates (`+0xcc..+0xe0`: illumination and ejection
+port recovery, rate-of-fire acceleration `+0xd4` and deceleration
+`+0xd8`, error acceleration and deceleration) are inverse seconds of
+Halo 1's trigger times (`arsenal::barrel_rates`), and a zero time is
+1000, an instant change. Retail Halo 2 stores the same: on Coagulation
+every barrel with zero acceleration and deceleration times holds
+1000/1000, and the plasma rifle's 0.8 s and 0.6 s hold 1.25/1.67. They
+are not heat: the heat fields are the barrel's `+0xa4` (heat per round,
+Halo 1 trigger `+0xb8`) and the weapon's heat words (Halo 1 `weap
++0x34c..+0x360`). The converted plasma pistol's 1000/1000 is its Halo 1
+trigger's zero ramp times; the Halo 1 plasma rifle's 0.56/4.0 is its
+1.8 s and 0.25 s.
+
 ### Blood Gulch hit registration (**Built**)
 
 The imported cyborg has one collision region and one permutation,

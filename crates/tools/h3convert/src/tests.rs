@@ -136,9 +136,11 @@ fn rigid_vertices_expand_over_the_compression_bounds() {
         position: [[-2.0, 2.0], [0.0, 10.0], [1.0, 3.0]],
         texcoord: [[0.0, 4.0], [-1.0, 1.0]],
     };
+    // Unsigned normalised: 0 is each bound's minimum, 0xffff its maximum,
+    // and 0x8000 (a signed reading's -1) just past the middle.
     let mut data = Vec::new();
-    for s in [32767i16, -32767, 0, 0, 0, 32767] {
-        data.extend(s.to_be_bytes());
+    for u in [0xffffu16, 0x0000, 0x8000, 0, 0x0000, 0xffff] {
+        data.extend(u.to_be_bytes());
     }
     for n in [[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]] {
         data.extend(pack_dhen3n(n).to_be_bytes());
@@ -150,10 +152,39 @@ fn rigid_vertices_expand_over_the_compression_bounds() {
         data,
     };
     let v = decode_vertices(&b, Some(&k)).unwrap();
-    assert!(close3(v[0].position, [2.0, 0.0, 2.0]));
-    assert!(close(v[0].texcoord[0], 2.0) && close(v[0].texcoord[1], 1.0));
+    assert!(close3(v[0].position, [2.0, 0.0, 2.0]), "{:?}", v[0].position);
+    assert!(close(v[0].texcoord[0], 0.0) && close(v[0].texcoord[1], 1.0), "{:?}", v[0].texcoord);
     // Without bounds a compressed buffer is an error, not raw shorts.
     assert!(decode_vertices(&b, None).is_err());
+}
+
+#[test]
+fn rigid_values_either_side_of_0x8000_stay_neighbours() {
+    // A signed reading puts 0x7fff at the maximum and 0x8000 at the
+    // minimum: an edge between them spans the whole bounds.
+    let k = Compression {
+        position: [[0.0, 10.0]; 3],
+        texcoord: [[0.0, 1.0]; 2],
+    };
+    let mut data = Vec::new();
+    for u in [0x7fffu16, 0x8000] {
+        for _ in 0..4 {
+            data.extend(u.to_be_bytes());
+        }
+        data.extend([0u8; 4]);
+        data.extend([0u8; 12]);
+    }
+    let b = VertexBuffer {
+        count: 2,
+        declaration: DECL_RIGID,
+        stride: 24,
+        data,
+    };
+    let v = decode_vertices(&b, Some(&k)).unwrap();
+    for a in 0..3 {
+        assert!((v[0].position[a] - 5.0).abs() < 1e-3, "{:?}", v[0].position);
+        assert!((v[1].position[a] - v[0].position[a]).abs() < 1e-3, "{:?} {:?}", v[0].position, v[1].position);
+    }
 }
 
 #[test]

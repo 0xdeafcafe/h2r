@@ -253,8 +253,20 @@ pub const SCHEMA_FRICTION_TWIST: u32 = 0x0006_1808;
 pub const PROPERTY_BYTES: u32 = 0x1c;
 /// The friction schemas' output stride.
 pub const FRICTION_STRIDE: u32 = 8;
-/// More points than this decline; a manifold holds a handful.
-pub const MAX_POINTS: u32 = 64;
+/// The most points a contact constraint holds. The builder `0x0031f620`
+/// loops over its count with no bound of its own (`0x0031f672..0x0031f68b`
+/// tests only `count - 1` for a sign); the bound is the manager's add
+/// (`0x00318c10`), which refuses a point once the constraint holds more
+/// than [`crate::commit::MAX_PROPERTIES`] properties (`cmp edx,0FAh; jg`
+/// at `0x00318c22`), so a constraint reaches 251 points and no more. A
+/// count past it, or negative, is not a constraint retail builds.
+pub const MAX_POINTS: u32 = crate::commit::MAX_PROPERTIES as u32 + 1;
+
+/// Whether the builder takes a constraint of `count` points
+/// ([`MAX_POINTS`]); the count is the guest's signed word.
+pub fn takes_points(count: u32) -> bool {
+    (0..=MAX_POINTS as i32).contains(&(count as i32))
+}
 
 /// Image constants the builder reads, by address.
 pub mod constant {
@@ -588,8 +600,8 @@ pub fn contact(
     if !fpu.masked() {
         return Err(Float);
     }
-    if a.count as i32 > MAX_POINTS as i32 || (a.count as i32) < 0 {
-        return Err(crate::island_solve::why(Constraint, "contact: the point count is past MAX_POINTS or negative"));
+    if !takes_points(a.count) {
+        return Err(crate::island_solve::why(Constraint, "contact: the point count is past the 251 the manager allows (MAX_POINTS) or negative"));
     }
     let n = a.count;
     let k = Constants::read(j).ok_or(Memory)?;
@@ -991,6 +1003,20 @@ mod tests {
         assert_eq!(c.rows, 0xff);
         assert_eq!(Class::of(CONTACT_BUILD), Some(Class::Contact));
         assert_eq!(Class::of(0x0031_be20), None);
+    }
+
+    /// The builder takes every count the manager's add can leave on a
+    /// constraint (up to 251, `0x00318c22`), and nothing past it or
+    /// negative.
+    #[test]
+    fn the_builder_takes_every_point_count_the_manager_can_reach() {
+        assert_eq!(MAX_POINTS, 251);
+        for n in [0, 1, 4, 64, 65, 128, 250, 251] {
+            assert!(takes_points(n), "{n}");
+        }
+        for n in [252, 1000, u32::MAX, 0x8000_0000] {
+            assert!(!takes_points(n), "{n:#x}");
+        }
     }
 
     #[test]

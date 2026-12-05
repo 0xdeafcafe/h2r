@@ -492,9 +492,13 @@ holds a motion whose two solver slots are not one of the six classes
 `vt[+0x24]` is not one of the seven ported classes, finds the solver
 tables unbuilt, runs under an unmasked float exception or would load a
 non-finite float into the x87 unit from memory (`float`), names an
-accumulator outside the island, or is a contact retail would corrupt or
+accumulator outside the island, is a contact retail would corrupt or
 spin on (a paired first point, two paired points in a row, a friction
-axis that stays short). `solver` counts a stream `Stream::solve`
+axis that stays short), or is a contact of more than 251 points or a
+negative count (`jacobian::MAX_POINTS`: the builder `0x0031f620` loops
+over any count, and the manager's add refuses a point once a constraint
+holds more than 250 properties, `0x00318c22`, so retail never builds one
+past 251). `solver` counts a stream `Stream::solve`
 declines.
 
 ## The island integrate

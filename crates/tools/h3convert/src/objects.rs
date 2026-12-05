@@ -87,6 +87,31 @@ pub const PLATFORM: u32 = 1;
 /// man cannon's or lift's push) does not happen.
 pub const CRATE_STATIC: &str = "static: its Halo 3 physics (phantoms/push) is not converted";
 
+/// The loss of a crate whose collision model did not convert, placed as
+/// scenery that is seen but not touched.
+pub const CRATE_COLLISION_LEFT_OUT: &str =
+    "no collision: its collision model did not convert (named on the collision model), so it is placed as scenery";
+
+/// The loss of a crate with no collision model, placed as scenery that
+/// is seen and not touched ([`halo2_group`]).
+pub const CRATE_NO_COLLISION: &str =
+    "no collision: its shape is only in its Halo 3 physics model, which is not converted";
+
+/// The Halo 2 group a Halo 3 object of group `source` becomes: `scen` as
+/// itself, `mach` and `ctrl` as a machine, `bloc` as a crate when its
+/// model has a collision model (`collision`) and as scenery when not (its
+/// shape is only in its Halo 3 physics model: visible, not solid, named
+/// [`CRATE_NO_COLLISION`]). `None` for any other group.
+pub fn halo2_group(source: &[u8; 4], collision: bool) -> Option<&'static [u8; 4]> {
+    match source {
+        b"scen" => Some(b"scen"),
+        b"mach" | b"ctrl" => Some(b"mach"),
+        b"bloc" if collision => Some(b"bloc"),
+        b"bloc" => Some(b"scen"),
+        _ => None,
+    }
+}
+
 /// A static crate's body mass (kilograms): a fixed body does not move, so
 /// the mass only has to be positive (the block-out pieces' figure,
 /// `content/blockout/kit.yaml` `physics.mass`).
@@ -675,12 +700,9 @@ pub fn convert_object<R: Read + Seek>(
 ) -> Result<Object> {
     let source = h3_key(&set.main, id, prefix)?;
     let what = source.to_string();
-    let group: &[u8; 4] = match &source.group.0 {
-        b"scen" => b"scen",
-        b"mach" | b"ctrl" => b"mach",
-        b"bloc" => b"bloc",
-        g => return Err(Error::Unsupported(format!("{what}: a {} object", FourCC(*g)))),
-    };
+    if halo2_group(&source.group.0, true).is_none() {
+        return Err(Error::Unsupported(format!("{what}: a {} object", source.group)));
+    }
     let mut losses = Vec::new();
     if &source.group.0 == b"ctrl" {
         losses.push((
@@ -693,13 +715,17 @@ pub fn convert_object<R: Read + Seek>(
     let hlmt_id = h.model.ok_or_else(|| invalid(format!("{what}: no model (hlmt)")))?;
     let hlmt_key = h3_key(&set.main, hlmt_id, prefix)?;
     let refs3 = ModelRefs::read(&set.main.read_tag(hlmt_id)?, &hlmt_key.to_string())?;
+    let group = halo2_group(&source.group.0, refs3.collision.is_some()).expect("checked above");
+    if &source.group.0 == b"bloc" && group == b"scen" {
+        losses.push((source.clone(), CRATE_NO_COLLISION.into()));
+    }
     if let Some(a) = refs3.animation {
         let k = h3_key(&set.main, a, prefix)?;
         losses.push((k, format!("{what}: its animation graph is not converted: the object does not animate")));
     }
     if group == b"bloc" {
         losses.push((source.clone(), CRATE_STATIC.into()));
-    } else if let Some(p) = refs3.physics {
+    } else if let Some(p) = refs3.physics.filter(|_| &source.group.0 != b"bloc") {
         let k = h3_key(&set.main, p, prefix)?;
         losses.push((
             k,
@@ -746,6 +772,16 @@ pub fn convert_object<R: Read + Seek>(
                 },
             }
         }
+    };
+    // A crate whose collision model did not convert (its loss is named on
+    // the collision's key) has nothing to stand on: it is placed as
+    // scenery, seen but not touched.
+    let group: &[u8; 4] = if group == b"bloc" && coll.is_none() {
+        losses.retain(|(k, why)| !(*k == source && why == CRATE_STATIC));
+        losses.push((source.clone(), CRATE_COLLISION_LEFT_OUT.into()));
+        b"scen"
+    } else {
+        group
     };
     // A crate stands on a physics model built from its collision, at the
     // collision's path.

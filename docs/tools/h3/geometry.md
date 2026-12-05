@@ -1,7 +1,7 @@
 # Halo 3 structure geometry and collision into a Halo 2 `sbsp`
 
 Status: Built for slice 4 of [import.md](import.md); the disc tests pass (`cargo xtask test --disc -p h3convert`). The lighting (slice 5) is a lightmap bundle of its own ([lighting.md](lighting.md)); material families (slice 11) are not in it.
-Code: `crates/tools/h3convert/src` (`structure::convert`, `Converted::to_store`; `geometry`, `collision`, `visibility`), with `h3map::resource::MapSet::read_resource`. Tests: `crates/tools/h3convert/src/tests.rs`, `crates/tools/h3convert/src/visibility_tests.rs`, `crates/tools/h3map/src/tests.rs`.
+Code: `crates/tools/h3convert/src` (`structure::convert`, `Converted::to_store`; `geometry`, `collision`, `visibility`, `readback`), with `h3map::resource::MapSet::read_resource`; the offline view `crates/tools/h3convert/examples/h3_geometry_view.rs`. Tests: `crates/tools/h3convert/src/tests.rs`, `crates/tools/h3convert/src/render_geometry_tests.rs`, `crates/tools/h3convert/src/visibility_tests.rs`, `crates/tools/h3map/src/tests.rs`.
 Switch: none. The disc tests are the disc tier (`cargo xtask test --disc -p h3convert`).
 
 `h3convert` reads a level's structure BSP from a Halo 3 map and writes it as a Halo 2 `sbsp` and `ltmp` for the tag store, through the structure writer the Halo 1 levels use ([asset-store-levels.md](../h1/asset-store-levels.md)). Render geometry comes from the lighting tag, collision from the structure BSP's own resource; the MOPP code is built afresh. Material references are placeholder keys under the prefix the caller passes (`halo3\`).
@@ -48,7 +48,7 @@ The structure BSP's own render geometry resource is an empty zone slot; the leve
 | Declaration | Stride | Vertex |
 |---|---|---|
 | 1, world (`DECL_WORLD`) | 32 | `f32` position ×3, `f32` texture coordinate ×2, normal, tangent, binormal as `DHEN3N` |
-| 2, rigid (`DECL_RIGID`) | 24 | `i16` position ×4 and texture coordinate ×2, normalised and expanded over the mesh's `compression_info` bounds, then the three `DHEN3N` vectors |
+| 2, rigid (`DECL_RIGID`) | 24 | `u16` position ×4 and texture coordinate ×2, unsigned normalised (0 the bound's minimum, `0xffff` its maximum, `geometry::unorm16`) and expanded over the mesh's `compression_info` bounds, then the three `DHEN3N` vectors |
 | 4, lightmap (`DECL_LIGHTMAP`) | 4 | `u16` ×2 normalised to `[0, 1]` |
 | 9, ambient PRT (`DECL_PRT_AMBIENT`) | 4 | one byte per vertex, four vertices an element (`ceil(n / 4)` elements); slot 3 |
 | 10, linear PRT (`DECL_PRT_LINEAR`) | 4 | one element per vertex; slot 3 |
@@ -67,6 +67,21 @@ Declarations 9, 10, 11 and 14 are side streams (`geometry::side_stream`): `decod
 | a cluster's triangles past one section (65,535 vertices) | extra clusters after Halo 3's, no collision leaves, reached through link portals from the cluster they spill from ([Visibility](#visibility)) |
 | part materials | one Halo 1 writer mesh per piece and material; `fix_winding` turns all triangles if most disagree with their normals |
 | lightmap coordinates (the mesh's, or the placement's own buffer through `per_instance_lightmap_texcoords`) | stream `0x1f` of each section; `Piece::lightmap_texture` keeps the Halo 3 lightmap texture each piece addresses, for slice 5 |
+
+### Checking the render geometry
+
+Collision is an independent copy of each shape: an instance definition's collision BSP sits on its render mesh, and a cluster's structure collision on its world mesh. The checks compare the decoded render geometry against it, and the written `sbsp` against the conversion.
+
+| Check | How |
+|---|---|
+| Rigid values are unsigned | Guardian's rigid buffers hold the bounds' ends, 0 and `0xffff`, as 5,738 and 2,716 of 171,078 position values; a signed encoding's ends, `0x8001` and `0x7fff`, are 5 and 581 |
+| Each definition's render mesh lies on its collision | mean distance of 40 sampled vertices from the collision surfaces: 0.002 units over Guardian's 185 definitions with both (the worst 0.07); a signed reading gives 0.87 (90th percentile 2.4), since a value past `0x7fff` lands on the far side of the bounds and an edge across the middle spans the whole mesh |
+| A known part | definition 169 (mesh 169, compression 169): 1,340 triangles, a third of its parts' index counts; render bounds equal its collision bounds |
+| Every part's triangles | a third of its index count, every mesh (lists) |
+| The written sections | each cluster section read back through `tags::geometry` (`readback::cluster_section`) draws the converted section's triangles in order, every part a list |
+| By eye | `cargo run --release -p h3convert --example h3_geometry_view -- <dir> [cluster] [placement]` draws a cluster's collision, Halo 3 render mesh with its baked placements and written section, and one placement's collision and render mesh, top-down and from the side |
+
+Numbers: [notes/2026-12-05-rigid-vertex-encoding.md](notes/2026-12-05-rigid-vertex-encoding.md).
 
 ## Collision
 
@@ -162,6 +177,8 @@ The six planes are appended to the structure collision BSP's planes after the MO
 | `Converted::to_store(halo2_globals)` | `[sbsp, ltmp]` as `h1store::Built`, both in the BSP region; every material a `Ref` to `<prefix><render method path>` (`shad`); every collision material's Halo 2 global material index from `halo2_globals`; every cluster's atmosphere (`+0x6f`) element 0, the level's authored fog ([scenario.md](scenario.md)) |
 | `Converted::written(halo2_globals)` | the `sbsp` root and `ltmp` payload before layout (what the written-sbsp tests read back) |
 | `geometry::read_buffers`, `decode_mesh` | a resource's buffers, a mesh's vertices and parts |
+| `readback::cluster_section(written, cluster)` | a written cluster section's parts and triangles, read through `tags::geometry` as the game loads them |
+| `readback::collision_triangles`, `point_triangle` | a collision BSP's surfaces fanned into triangles; a point's distance from a triangle |
 | `collision::read_blocks`, `decode`, `decode_counted`, `worst_plane_fit` | a BSP in Halo 2's layout; the largest ring-vertex distance from its surface's plane |
 
 `to_store` builds the pair with `Built::new_in(Game::Halo3, ..)`: the `halo3\` keys (the pair's own and the material keys) are references to tags of the store, so `templates` is empty. Until the material families of slice 11, `h2 import halo3` puts a copy of Halo 2's `shaders\invalid` under each material key ([scenario.md](scenario.md), "The import's level step"). `CollisionMaterial` keeps Halo 3's index and name beside the Halo 2 index the writer computes.
@@ -181,7 +198,8 @@ The six planes are appended to the structure collision BSP's planes after the MO
 | Fixup address spaces, segment fields, the two resources and their roots | V (read with a script on the owner's disc) | `disc_guardian_converts_with_the_source_s_triangles_and_vertices` reads through them |
 | The sbsp's render geometry slot is empty; the lighting tag's resource holds the cluster and definition meshes | V (script) | the same test |
 | Vertex declarations and `DHEN3N`: unit frames, the tangent along increasing u | V (script) | `dhen3n_reads_each_axis_and_sign` |
-| Rigid positions expand as `min + (s / 32767 + 1) / 2 (max - min)`: the largest coordinate meets the bound | V (script) | `rigid_vertices_expand_over_the_compression_bounds` |
+| Rigid positions and texture coordinates expand as `min + u / 65535 (max - min)` | Test (disc) | `disc_guardian_rigid_positions_are_unsigned`, `disc_guardian_instance_meshes_lie_on_their_collision`, `disc_guardian_definition_169_matches_its_collision`; on invented data `rigid_vertices_expand_over_the_compression_bounds`, `rigid_values_either_side_of_0x8000_stay_neighbours` |
+| The written sections read back through the game's section reader draw the converted triangles | Test (disc) | `disc_guardian_written_sections_read_back_as_converted` |
 | Node child order: the spawn is in an open leaf, a point far below is solid | V (script) | `disc_guardian_answers_downward_queries_above_the_floor` |
 | Placement transform: every definition collision vertex, moved, lies in the placement's world sphere | V (script) | `a_placement_moves_points_and_turns_directions` |
 | Leaf flags in the first byte, the second zero | V (script) | `a_leaf_halo_2_cannot_hold_is_an_error` |

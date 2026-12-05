@@ -381,9 +381,9 @@ pub const DENSITY: f32 = 28_317.0;
 /// What a built physics model is for ([`Converter::object_physics`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PhysicsKind {
-    /// One body from the collision hulls or source mass points. Its wheels and
-    /// treads are held in the body above the hull's lowest point
-    /// ([`held_wheels`]),
+    /// One body from the collision hulls (one enclosing piece per
+    /// collision node) or source mass points. Its wheels and treads are
+    /// held in the body above the hull's lowest point ([`held_wheels`]),
     /// else left out.
     Vehicle { wheels: bool },
     /// A scripted flyer, built from its collision or its own mass
@@ -3346,7 +3346,17 @@ impl<'a> Converter<'a> {
     /// mass; a device one body per collision node, on the model node of
     /// that name, so each moves with its node as the door opens. A body
     /// over [`crate::physics::MAX_PIECES`] cells keeps one enclosing piece
-    /// per node. `None` with no collision, no model or no solid cell.
+    /// per node, and a vehicle's body always does
+    /// ([`crate::physics::enclosed`]): retail vehicles hold a handful of
+    /// shapes (coagulation: the scorpion a hull and two treads, the warthog
+    /// a hull and a bumper box), and every piece touching the level is its
+    /// own convex agent of up to four manifold points (`0x00302c70`), all
+    /// on the one contact constraint of the body and the level. A hull of
+    /// dozens of cells resting on the ground gathers more points than that
+    /// constraint holds in retail (251, the manager's bound at
+    /// `0x00318c22`) and an island block past what the step's allocator
+    /// gives (docs/tools/h1/objects/rebuild.md, "Physics models from Halo
+    /// 1"). `None` with no collision, no model or no solid cell.
     fn built_physics(
         &mut self,
         obj: &h1::Object,
@@ -3419,7 +3429,7 @@ impl<'a> Converter<'a> {
         let mut cap = |cells: Vec<physics::Hull>, total: usize| {
             if total > physics::MAX_PIECES {
                 enclosed = true;
-                physics::enclosing(&cells).map_or(cells, |h| vec![h])
+                physics::enclosed(cells)
             } else {
                 cells
             }
@@ -3469,7 +3479,12 @@ impl<'a> Converter<'a> {
                 let mut pieces = Vec::new();
                 for (node, cells) in parts {
                     let m = place(node);
-                    pieces.extend(cap(cells, total).iter().map(|h| h.transformed(&m)));
+                    let cells = if matches!(kind, PhysicsKind::Vehicle { .. }) {
+                        physics::enclosed(cells)
+                    } else {
+                        cap(cells, total)
+                    };
+                    pieces.extend(cells.iter().map(|h| h.transformed(&m)));
                 }
                 if !hold && !wheel_parts.is_empty() {
                     wheels_note = format!(
@@ -3538,6 +3553,8 @@ impl<'a> Converter<'a> {
             bodies.len(),
             if enclosed {
                 " (over the piece cap: one enclosing piece per node)"
+            } else if matches!(kind, PhysicsKind::Vehicle { .. }) {
+                " (one enclosing piece per collision node)"
             } else {
                 ""
             },

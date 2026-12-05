@@ -14,7 +14,7 @@
 //! | `+0x10` scenario type | | 1, multiplayer |
 //! | `+0x50` scenery, `+0x58` its palette | `0x5c`, `0x28` | every scenery placement outside `objects\multi\`, on the object [`Level::objects`] names ([`object_placement`]) |
 //! | `+0xa8` machines, `+0xb0` their palette | `0x48`, `0x28` | every machine and control placement, the same way |
-//! | `+0x328` crates, `+0x330` their palette | `0x4c`, `0x28` | every crate placement outside `objects\multi\`, the same way: a static crate |
+//! | `+0x328` crates, `+0x330` their palette | `0x4c`, `0x28` | every crate placement outside `objects\multi\`, the same way: a static crate; one with no collision model is converted as scenery and placed in the scenery block |
 //! | `+0x100` player starting locations | `0x34` | the starting location, every `respawn_point` and `respawn_point_invisible` scenery placement, every `<mode>_initial_spawn_point` |
 //! | `+0x118` netgame flags | `0x20` | the CTF flag spawns and return areas, assault bomb spawns and goals, oddball spawns, territories and King of the Hill hills (crates) |
 //! | `+0x120` netgame equipment | `0x90` | every weapon, equipment and vehicle placement, its tag the one [`Level::items`] names |
@@ -1057,10 +1057,16 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
                 }
             };
             let unique = (scenery.placements.len() + machines.placements.len() + crates.placements.len()) as u32;
-            let (placed, ty, len) = match p.block {
-                "scenery" => (&mut scenery, object_type::SCENERY, SCENERY_PLACEMENT),
-                "crates" => (&mut crates, object_type::CRATE, CRATE_PLACEMENT),
-                _ => (&mut machines, object_type::MACHINE, MACHINE_PLACEMENT),
+            // The block is the converted object's group: a crate with no
+            // collision model is scenery ([`crate::objects::halo2_group`]).
+            let (placed, ty, len) = match &to.group.0 {
+                b"scen" => (&mut scenery, object_type::SCENERY, SCENERY_PLACEMENT),
+                b"bloc" => (&mut crates, object_type::CRATE, CRATE_PLACEMENT),
+                b"mach" => (&mut machines, object_type::MACHINE, MACHINE_PLACEMENT),
+                g => {
+                    misses.add(key, format!("converted as a {}, which no object block places", FourCC(*g)), true);
+                    continue;
+                }
             };
             let slot = placed.slot(refs.id(&to));
             placed.placements.push(object_placement(p, slot, unique, ty, len));

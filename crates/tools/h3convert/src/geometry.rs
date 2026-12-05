@@ -25,10 +25,11 @@ use crate::{Error, Result, invalid};
 /// coordinate ×2, then normal, tangent and binormal packed ([`dhen3n`]);
 /// 32 bytes.
 pub const DECL_WORLD: u16 = 1;
-/// Declaration of a compressed rigid vertex: `i16` position ×4 (the fourth
-/// unused) and `i16` texture coordinate ×2, both normalised and expanded
-/// over the mesh's [`Compression`] bounds, then the three packed vectors;
-/// 24 bytes.
+/// Declaration of a compressed rigid vertex: `u16` position ×4 (the fourth
+/// unused) and `u16` texture coordinate ×2, both unsigned normalised
+/// ([`unorm16`]: 0 is the bound's minimum, `0xffff` its maximum) and
+/// expanded over the mesh's [`Compression`] bounds, then the three packed
+/// vectors; 24 bytes (docs/tools/h3/geometry.md, "Render geometry").
 pub const DECL_RIGID: u16 = 2;
 /// Declaration of a lightmap texture coordinate stream: `u16` ×2,
 /// normalised to `[0, 1]`; 4 bytes.
@@ -231,14 +232,19 @@ pub fn dhen3n(v: u32) -> [f32; 3] {
     [field(0, 10), field(10, 11), field(21, 11)]
 }
 
-/// A signed normalised 16-bit value, in `[-1, 1]`.
-pub fn snorm16(s: i16) -> f32 {
-    (f32::from(s) / 32767.0).max(-1.0)
+/// An unsigned normalised 16-bit value, in `[0, 1]`. A rigid vertex's
+/// position and texture coordinate are read so: Guardian's rigid buffers
+/// hold 0 and `0xffff` (each bound) thousands of times and `0x8001` (a
+/// signed reading's minimum) five times in 171,078 position values, and
+/// read signed, a value past `0x7fff` lands on the far side of the bounds
+/// (docs/tools/h3/geometry.md, "Checking the render geometry").
+pub fn unorm16(u: u16) -> f32 {
+    f32::from(u) / 65535.0
 }
 
-/// `v` in `[-1, 1]` expanded over `[min, max]`.
-pub fn expand(v: f32, [min, max]: [f32; 2]) -> f32 {
-    min + (v + 1.0) * 0.5 * (max - min)
+/// `t` in `[0, 1]` expanded over `[min, max]`.
+pub fn expand(t: f32, [min, max]: [f32; 2]) -> f32 {
+    min + t * (max - min)
 }
 
 /// A decoded vertex, in the mesh's own space.
@@ -301,7 +307,7 @@ pub fn decode_vertices(b: &VertexBuffer, compression: Option<&Compression>) -> R
                 let k = compression.ok_or_else(|| {
                     invalid("a compressed (rigid) vertex buffer with no compression bounds")
                 })?;
-                let q = |at: usize| snorm16(be16(c, at) as i16);
+                let q = |at: usize| unorm16(be16(c, at));
                 let [normal, tangent, binormal] = frame(c, 12);
                 Ok(Vertex {
                     position: std::array::from_fn(|a| expand(q(2 * a), k.position[a])),
