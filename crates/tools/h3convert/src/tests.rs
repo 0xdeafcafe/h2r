@@ -38,10 +38,12 @@ fn dhen3n_reads_each_axis_and_sign() {
     ] {
         assert!(close3(dhen3n(pack_dhen3n(v)), v), "{v:?}");
     }
-    // Words as Xenos packs a down normal, a -y tangent and a -x binormal.
+    // Words as Xenos packs a down normal, a -y tangent and a -x binormal:
+    // -1 is the field's minimum, and x's 0x202 is -510/511.
     assert!(close3(dhen3n(0x8020_0000), [0.0, 0.0, -1.0]));
     assert!(close3(dhen3n(0x0010_0800), [0.0, -1.0, 0.0]));
-    assert!(close3(dhen3n(0x0000_0202), [-1.0, 0.0, 0.0]));
+    assert!(close3(dhen3n(0x0000_0200), [-1.0, 0.0, 0.0]));
+    assert!(close3(dhen3n(0x0000_0202), [-510.0 / 511.0, 0.0, 0.0]));
 }
 
 #[test]

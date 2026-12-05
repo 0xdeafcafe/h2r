@@ -235,7 +235,8 @@ fn resource_data_follows_blocks_into_definition_and_page() {
     assert_eq!(r.bytes(Target::Primary(2), 3).unwrap(), b"cde");
     assert_eq!(r.bytes(Target::Definition(0x18), 4).unwrap(), &[0, 0, 0, 1]);
     // A count with no fixup, a range past the page and a missing page are errors.
-    assert!(r.block(0xc).is_err());
+    assert_eq!(r.block(0xc).unwrap(), (3, Some(Target::Primary(2))));
+    assert!(r.block(0x18).is_err());
     assert!(r.bytes(Target::Primary(4), 3).is_err());
     assert!(r.bytes(Target::Secondary(0), 1).is_err());
     assert!(r.word(0x1e).is_err());
