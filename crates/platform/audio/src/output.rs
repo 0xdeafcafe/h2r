@@ -665,6 +665,8 @@ mod tests {
         sink.maintain();
         assert!(t.elapsed() < Duration::from_millis(100), "maintain waited on the probe");
         assert_eq!(sink.reopen_count(), 0);
+        // The device did change: the reopen (the test's opener) finds dev-b.
+        PROBE.with(|p| *p.borrow_mut() = Some(("dev-b".into(), 44_100)));
         let end = Instant::now() + Duration::from_secs(5);
         while sink.reopen_count() == 0 && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(20));
