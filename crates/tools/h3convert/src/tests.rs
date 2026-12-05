@@ -394,6 +394,13 @@ fn a_leaf_halo_2_cannot_hold_is_an_error() {
     );
     b[2] = vec![0, 1, 0, 1, 0, 0, 0, 0];
     assert!(collision::decode(&b, |m| Ok(m as u16)).is_err());
+    // An empty leaf's first reference -1 is Halo 2's 0xffff; with references
+    // it is still out of range.
+    b[2] = vec![0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff];
+    let leaf = &collision::decode(&b, |m| Ok(m as u16)).unwrap().leaves[0];
+    assert_eq!((leaf.ref_count, leaf.first_ref), (0, 0xffff));
+    b[2] = vec![0, 0, 0, 1, 0xff, 0xff, 0xff, 0xff];
+    assert!(collision::decode(&b, |m| Ok(m as u16)).is_err());
 }
 
 #[test]

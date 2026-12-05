@@ -98,7 +98,13 @@ pub fn decode(blocks: &[Vec<u8>; 8], mut material: impl FnMut(i16) -> Result<u16
                     )));
                 },
                 ref_count: narrow("leaf reference count", u32::from(be16(c, 2)))?,
-                first_ref: narrow("leaf first reference", be32(c, 4))?,
+                // An empty leaf's first reference is -1 in both games:
+                // Halo 2's is 0xffff.
+                first_ref: if be16(c, 2) == 0 && be32(c, 4) == u32::MAX {
+                    u16::MAX
+                } else {
+                    narrow("leaf first reference", be32(c, 4))?
+                },
             })
         })
         .collect::<Result<_>>()?;

@@ -67,7 +67,7 @@ The structure BSP's own render geometry resource is an empty zone slot; the leve
 | Block | Halo 3 element | Halo 2 element |
 |---|---|---|
 | 3D node, 8 | one big-endian `u64`: plane bits 0-15, back child 16-39, front 40-63 | the same `u64`, little-endian |
-| leaf, 8 → 4 | flags `u8`, a zero byte, reference count `u16`, first reference `u32` | flags `u8`, count `u8`, first `u16` |
+| leaf, 8 → 4 | flags `u8`, a zero byte, reference count `u16`, first reference `u32` | flags `u8`, count `u8`, first `u16`; an empty leaf's -1 becomes `0xffff` |
 | surface, 12 → 8 | plane, first edge, material `i16`, breakable set `i16`, breakable surface `i16`, flags `u8`, a byte not read | plane, first edge, flags, breakable surface `u8`, material `u16` |
 
 Planes, 2D references, 2D nodes, edges and vertices keep their fields. A count or index Halo 2's narrower field cannot hold is an error. Surface flag bits 0-5 carry over; bit 6 and above have no Halo 2 field. A surface with material -1 gets one extra collision material with no shader.
