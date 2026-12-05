@@ -2037,3 +2037,73 @@ fn changes_are_observed_at_close_and_removal() {
     vfs.close(z).unwrap();
     assert_eq!(take(&seen), []);
 }
+
+/// N:'s format at boot (`map-copy.keep`) keeps the slot files whose
+/// recorded source is unchanged, and keeps each other slot file below the
+/// highest of them at its size with its header zeroed, so the game's boot
+/// pass (which deletes every slot above the first one of the wrong size)
+/// keeps them. A slot the title deletes loses its record.
+#[test]
+fn the_cache_format_keeps_unchanged_slots_and_empties_the_slots_below() {
+    let temp = TempDir::new();
+    let mut config = Config::new(&temp.0, 0x4D530064);
+    config.keep_cache_slots = true;
+    let mut fs = linked(config);
+    let n = "\\Device\\Harddisk0\\Partition4";
+    let source_path = "\\Device\\Harddisk0\\Partition5\\source.map";
+    let source = create(&mut fs, source_path);
+    fs.write(source, Offset::Absolute(0), &[7u8; 0x1000]).unwrap();
+    fs.close(source).unwrap();
+    let source = fs.open(source_path, options(CreateDisposition::Open)).unwrap().handle;
+    let slot = |fs: &mut Vfs, name: &str, fill: u8| {
+        let h = create(fs, &format!("{n}\\{name}"));
+        fs.write(h, Offset::Absolute(0), &[fill; 0x2000]).unwrap();
+        h
+    };
+    // Slots 2 and 4 hold copies of the source; 3 was never filled; 5's
+    // copy has no record.
+    let slots = [2u8, 3, 4, 5].map(|i| slot(&mut fs, &format!("cache00{i}.map"), i));
+    fs.note_slot_source(slots[0], source);
+    fs.note_slot_source(slots[2], source);
+    for h in slots.into_iter().chain([source]) {
+        fs.close(h).unwrap();
+    }
+
+    assert_eq!(fs.format_cache_device(n).unwrap(), ["cache002.map", "cache004.map"]);
+    let read = |fs: &mut Vfs, name: &str| -> Option<Vec<u8>> {
+        let h = fs.open(&format!("{n}\\{name}"), options(CreateDisposition::Open)).ok()?.handle;
+        let bytes = read_all(fs, h);
+        fs.close(h).unwrap();
+        Some(bytes)
+    };
+    assert_eq!(read(&mut fs, "cache002.map"), Some(vec![2; 0x2000]));
+    assert_eq!(read(&mut fs, "cache004.map"), Some(vec![4; 0x2000]));
+    let empty = read(&mut fs, "cache003.map").expect("slot 3 kept below slot 4");
+    assert_eq!(empty.len(), 0x2000, "at its size");
+    assert!(empty[..SLOT_HEADER_LEN].iter().all(|&b| b == 0), "header zeroed");
+    assert!(empty[SLOT_HEADER_LEN..].iter().all(|&b| b == 3));
+    assert_eq!(read(&mut fs, "cache005.map"), None, "above the highest kept slot: formatted");
+
+    // The title deletes slot 4: its record goes with it, and the next
+    // format keeps slot 2 alone, with nothing below it to empty.
+    let h = fs
+        .open(
+            &format!("{n}\\cache004.map"),
+            OpenOptions { delete_on_close: true, ..options(CreateDisposition::Open) },
+        )
+        .unwrap()
+        .handle;
+    fs.close(h).unwrap();
+    assert_eq!(fs.format_cache_device(n).unwrap(), ["cache002.map"]);
+    assert_eq!(read(&mut fs, "cache003.map"), None);
+}
+
+#[test]
+fn slot_file_names_are_cache_nnn_map() {
+    for name in ["cache000.map", "CACHE005.MAP", "cache123.map"] {
+        assert!(is_slot_file(name), "{name}");
+    }
+    for name in ["cache00.map", "cache0001.map", "cachexyz.map", "cache000.bin", "preferences.dat"] {
+        assert!(!is_slot_file(name), "{name}");
+    }
+}

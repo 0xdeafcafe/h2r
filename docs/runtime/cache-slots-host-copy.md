@@ -1,7 +1,7 @@
 # Map copies the host shortens
 
 Status: Built.
-Code: `crates/extensions/game-core/src/map_copy_direct.rs` (`advance`, `note_start`), `crates/runtime/vfs/src/lib.rs` (`format_cache_device`, `note_slot_source`), `crates/runtime/vfs/src/host.rs` (`format_keeping`). Tests: `map_copy_direct::tests`.
+Code: `crates/extensions/game-core/src/map_copy_direct.rs` (`advance`, `note_start`, `idle`, `census`), `crates/runtime/vfs/src/lib.rs` (`format_cache_device`, `blank_slots`, `note_slot_source`, `slot_removed`), `crates/runtime/vfs/src/host.rs` (`format_keeping`). Tests: `map_copy_direct::tests`, `crates/runtime/vfs/tests/storage.rs` (`the_cache_format_keeps_unchanged_slots_and_empties_the_slots_below`).
 Switch: `map-copy.direct`, `map-copy.keep` (both on by default for a player's boot), listed in [switches.md](switches.md).
 
 Two ways a player's game spends less time on retail's cache-slot copy
@@ -45,6 +45,21 @@ checksum, the compare with the header and the states after the payload.
 A read or write that moves less than a chunk stops the host at that chunk
 with nothing recorded for it, says so once, and the game copies the rest.
 
+`0x55bf24` is the copy's priority, not the map's type: the request's
+argument to `0x213d20`, raised in place when a caller asks again for the
+map being copied (`0x213db6`). It indexes two seven-entry tables, so it
+runs 0 to 6 (`addr::TYPES`): the chunk size at `0x448ff0` is 256 KiB for 0
+and 1 MiB for 1 to 6. The host copies at every one of them. A raise from
+0 changes the chunk size, and the host waits for the game's next state 11
+to size the buffer again.
+
+**The log.** One `map_copy` line a slot copy, from its payload's start to
+the machine's next idle call: `slot N: direct` (the host copied all but
+the last chunk) or `slot N: in-frame` (the game's jobs copied all of it),
+the payload's MB, the milliseconds, and the MB on each side. At the
+machine's first call, after the boot's slot pass, one line a slot:
+`slot N: kept, <map> (<MB>) ready at boot, no copy`, or `empty at boot`.
+
 - **Same results.** The slot's bytes, the checksum and its compare, and
   every global the machine leaves are retail's; the source and slot file
   positions are set by the game's own last job. Not reproduced: the job
@@ -58,9 +73,9 @@ Tests (`map_copy_direct::tests`, a synthetic machine shaped as states 11
 and 12 with their globals at retail's addresses): a 41-chunk payload
 copied by the host but its last chunk, with the same slot bytes, checksum
 compare, globals and job serial as the game's own steps, in one frame; a
-short host read leaving the rest to the game with the same result; no
-copy outside state 11, cancelled, or with the buffer at another size;
-the checksum.
+short host read leaving the rest to the game with the same result; a
+host copy at every priority 0 to 6 and none at 7; no copy outside state
+11, cancelled, or with the buffer at another size; the checksum.
 
 ### N: kept across launches
 
@@ -74,8 +89,14 @@ screen, and a level played last time is copied again.
   copy machine's hook records the slot file's source
   (`vfs::Vfs::note_slot_source`): its volume, path and identity, in
   `<data>/metadata/slot-sources/<partition>/<slot file>`. The hook runs on
-  every call of the machine, whoever makes it. A source the VFS cannot
-  name removes the record.
+  every call of the machine, whoever makes it, and the host copy records
+  a payload that began inside a boosted call before it copies its first
+  chunk. A source the VFS cannot name removes the record. A slot file the
+  title deletes (`Vfs::close`) loses its record, and
+  `vfs: the title deleted <device>\<slot file>, a cache slot copied from <path>`
+  names it: the boot's slot pass and the preferences check
+  ([what the boot accepts](cache-slots.md#sim-batches-a-warm-z)) delete
+  slots, and a deleted slot is copied again.
 - **The identity** (`vfs::Backend::identity`): the host file region the
   bytes come from (`host_file`) with that file's length, modification
   time and inode; through a package rewrite (`RewriteBackend`) that, plus
@@ -90,6 +111,15 @@ screen, and a level played last time is copied again.
   slot 2 means no copy before the menu, a valid slot 4 or 5 no copy of
   that level. A slot whose copy did not finish has a zeroed header, which
   the game does not use. `vfs: N: kept ...` names what stayed.
+- **The slots below a kept one.** The boot's slot pass (`0x213970`)
+  deletes every slot above the first slot file whose size is not its
+  slot's capacity, and a file the format removed comes back at size 0. A
+  campaign boot never fills slot 3 (multiplayer), so a kept slot 4 or 5
+  would go at the next boot. Each other slot file below the highest kept
+  one (`Vfs::blank_slots`) therefore stays too, at its size, with its
+  0x800-byte header zeroed: the boot reads it as an empty slot, as it reads
+  a file it has just resized, and keeps the slots above it.
+  `vfs: <device>: kept cache003.map empty ...` names them.
 - **Off.** `-map-copy.keep`, or `-map-copy` (no hook records sources),
   formats N: as retail, and a plain `Vfs::format_device` (Z:'s
   `XFormatUtilityDrive`) drops the device's records.

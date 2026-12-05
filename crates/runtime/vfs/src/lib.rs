@@ -140,6 +140,19 @@ pub const CACHE_SEED_ENV: &str = "H2_SIM_CACHE_SEED";
 /// last filled from ([`Vfs::note_slot_source`]).
 pub const SLOT_SOURCES: &str = "slot-sources";
 
+/// A cache slot file's header, which the copy writes as zeros first and as
+/// the map's header last (docs/runtime/cache-slots.md, "The slot files").
+pub const SLOT_HEADER_LEN: usize = 0x800;
+
+/// A cache slot file's name: `cache%03d.map`.
+pub fn is_slot_file(name: &str) -> bool {
+    let n = name.as_bytes();
+    n.len() == 12
+        && n[..5].eq_ignore_ascii_case(b"cache")
+        && n[5..8].iter().all(u8::is_ascii_digit)
+        && n[8..].eq_ignore_ascii_case(b".map")
+}
+
 impl Config {
     pub fn new(data_root: impl Into<PathBuf>, title_id: u32) -> Self {
         Self {
@@ -599,6 +612,13 @@ impl Vfs {
     /// map it copied last time is not copied again. Returns the files kept.
     /// Without the switch, or on failure, nothing is kept and the records
     /// go with the files.
+    ///
+    /// The game's boot pass (`0x213970`) deletes every slot above the first
+    /// slot file whose size is not its slot's capacity, and a slot file the
+    /// format removed comes back empty. So each other slot file below the
+    /// highest kept one ([`Vfs::blank_slots`]) stays too, at its size, with
+    /// its 0x800-byte header zeroed: the boot reads it as an empty slot, as
+    /// it reads one it has just resized, and keeps the slots above it.
     pub fn format_cache_device(&mut self, device: &str) -> Result<Vec<String>> {
         let device = path::object_name(device)?;
         let index = self
@@ -612,11 +632,67 @@ impl Vfs {
             return Err(Error::SharingViolation);
         }
         let keep = if self.keep_cache_slots { self.unchanged_slots(index) } else { Vec::new() };
+        let blank = self.blank_slots(index, &keep);
         self.journals.forget_mount(index);
-        let result = self.mounts[index].backend.format_keeping(&keep);
-        let kept = result.as_ref().map(Vec::as_slice).unwrap_or(&[]);
-        self.forget_slot_sources(index, kept);
-        result
+        let both: Vec<String> = keep.iter().chain(&blank).cloned().collect();
+        let result = self.mounts[index].backend.format_keeping(&both);
+        let Ok(moved) = result else {
+            self.forget_slot_sources(index, &[]);
+            return result;
+        };
+        let mut kept = Vec::new();
+        let mut blanked = Vec::new();
+        for name in moved {
+            if !blank.iter().any(|b| b.eq_ignore_ascii_case(&name)) {
+                kept.push(name);
+                continue;
+            }
+            let backend = &mut self.mounts[index].backend;
+            let zeroed = backend.write_at(&name, 0, &[0u8; SLOT_HEADER_LEN]).and_then(|_| backend.flush(&name));
+            match zeroed {
+                Ok(()) => blanked.push(name),
+                Err(e) => {
+                    eprintln!("vfs: {name} could not be kept empty ({e:?}); the format removes it");
+                    let _ = backend.remove(&name);
+                }
+            }
+        }
+        if !blanked.is_empty() {
+            eprintln!(
+                "vfs: {device}: kept {} empty (header zeroed), so the boot keeps the slots above",
+                blanked.join(", ")
+            );
+        }
+        self.forget_slot_sources(index, &kept);
+        Ok(kept)
+    }
+    /// The root slot files of `mount` (`cacheNNN.map`) that are not in
+    /// `keep` and sort below the highest slot file in it; none when `keep`
+    /// names no slot file.
+    fn blank_slots(&mut self, mount: usize, keep: &[String]) -> Vec<String> {
+        let Some(highest) = keep.iter().filter(|n| is_slot_file(n)).map(|n| n.to_ascii_lowercase()).max() else {
+            return Vec::new();
+        };
+        let Ok(entries) = self.mounts[mount].backend.read_directory("") else { return Vec::new() };
+        let mut blank: Vec<String> = entries
+            .into_iter()
+            .filter(|e| !e.metadata.is_directory() && is_slot_file(&e.name))
+            .map(|e| e.name)
+            .filter(|n| n.to_ascii_lowercase() < highest && !keep.iter().any(|k| k.eq_ignore_ascii_case(n)))
+            .collect();
+        blank.sort();
+        blank
+    }
+    /// The title deleted the file `path` on `mount`: a slot file with a
+    /// source record loses it and is named, since a deleted slot is copied
+    /// again (the boot's slot pass `0x213970` and the cache services'
+    /// preferences check `0x2136c0` delete slots, docs/runtime/cache-slots.md).
+    fn slot_removed(&self, mount: usize, path: &str) {
+        let Some(record) = self.slot_source_path(mount, path) else { return };
+        let Ok(text) = std::fs::read_to_string(&record) else { return };
+        let _ = std::fs::remove_file(&record);
+        let source = text.lines().nth(1).unwrap_or("?");
+        eprintln!("vfs: the title deleted {}\\{path}, a cache slot copied from {source}", self.mounts[mount].device);
     }
     /// Removes `mount`'s slot records but those of `kept`.
     fn forget_slot_sources(&self, mount: usize, kept: &[String]) {
@@ -1107,6 +1183,7 @@ impl Vfs {
             self.pending.remove(&key);
             self.cleanup_pending.remove(&key);
             result?;
+            self.slot_removed(object.mount, &object.path);
             self.report_change(object.mount, &object.path, ChangeKind::Removed);
             return Ok(());
         }
