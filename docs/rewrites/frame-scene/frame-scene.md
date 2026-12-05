@@ -275,12 +275,15 @@ Full cutover requires an unavailable instance to be omitted for that frame and c
 
 The sim publishes typed records by value; the render thread plans from them and never reads guest memory. A stage that plans this way pushes a `native_render::stage::FrameOp::Plan` where its ops belong, and `Frame::plan` replaces it in place with the ops it plans when the render thread takes the frame (`frame_owner::FrameOwner::swap`; every `Renderer::draw`, capture and walk calls it first, and a planned frame is left as it is).
 
-Layer 3's objects plan this way (`crates/extensions/game-render/src/native_objects_glue/plan.rs`):
+Every object layer plans this way (`crates/extensions/game-render/src/native_objects_glue/plan.rs`), and slot 9's layer 15 with it (`native_layers_glue/sorted_plan.rs`):
 
 | Where | Does |
 |---|---|
-| game thread, `draw_view` (`native_objects_glue/frame.rs`) | extracts the visible objects into the scene (instances, parts, rows), plans the other layers' items (1, 5, 8, 20, 7, 2, 17 and the sorted list's), takes the plan's inputs (`frame_scene::ObjectPlanInputs`, `SceneBuilder::push_object_plan`) and pushes one `ObjectsPlan` with layer 1's ops before it and the Halo 1 opaque parts' and later layers' ops after it |
-| render thread, `Frame::plan` | each part of the plan's instances: `LitObjects::plan_part_of`, the structure-lit gather (`fill_structure_lit`), the fade's stipple rows, `c[20]` from draw to draw; then `frame_pipelines_ready` for the set; then the ops: layer 1, the objects stage, the rest |
+| game thread, `draw_view` (`native_objects_glue/frame.rs`) | extracts the visible objects into the scene (instances, parts, rows); pushes the layer passes and items of layers 1, 5, 8, 20, 7, 2, 17 and the sorted list's (15, 18, 19, 21); keys the sorted list's entries, one per candidate (`frame::sorted_entries`), and queues them for slot 9 with an empty `native_layers_glue::SortedCell`; takes the plan's inputs (`frame_scene::ObjectPlanInputs`, `SceneBuilder::push_object_plan`, and in `plan::LayerPlans` the layers' entry state and `c[18]` row); pushes one `ObjectsPlan` |
+| render thread, `Frame::plan`: `ObjectsPlan` | the layers' items in pass order (`LitObjects::plan_layer_item`), `c[18]` carried from item to item through the layers (`c18_after`), layer 1's stipple rows (layer 3's); `frame_pipelines_ready` for each layer's set; the sorted list's draws by entry into the cell; then each part of layer 3's instances (`LitObjects::plan_part_of`, the structure-lit gather `fill_structure_lit`, the fade's stipple rows, `c[20]` from draw to draw) and `frame_pipelines_ready` for it; then the ops: layer 1, the objects stage, the Halo 1 opaque parts, layers 5, 8, 20, 7, 2 and 17 |
+| render thread, `Frame::plan`: `TransparentsPlan` | pushed by the view's layer 15 (`native_layers_glue/frame.rs`, `push_transparents`) when the queued entries wait on a cell; later in the frame's ops than the `ObjectsPlan`, so it takes the cell's draws, orders the structure's parts and the objects' entries (`transparent_order`) and makes the layer's stages |
+
+Every sorted candidate takes its entry, whether or not its passes plan a draw: the game's list holds an entry for each layer-15 item, and one whose draw returns early still has its place in the order. An entry without draws draws nothing.
 
 `ObjectPlanInputs` (`frame-scene/src/object.rs`) holds what planning reads beyond the scene, in `FrameScene::object_plans`:
 
@@ -292,14 +295,21 @@ Layer 3's objects plan this way (`crates/extensions/game-render/src/native_objec
 | `structure_lit` | each section lit by a lightmap placement, with its streams (`structure_lit::streams`) or why they did not read |
 | `stream_formats`, `stream_bytes` | the stream format table's bytes and each structure stream's bytes, for the vertices of the buffer the part's draw takes (`LitObjects::structure_lit_vertices`) |
 
-The frame's `FrameWorld` (`sim_bridge::frame_world::installed`) rides in the plan, so the tables the frame step read live as long as it. A set whose pipelines are still compiling is held: the plan makes no ops, and `render_bridge::frame_wait::planned` keeps the hold until the render thread plans a newer frame without one, which `frame_wait::held` reports with the game thread's own holds. The sorted list's object entries are queued for slot 9 on the game thread before the plan runs, so a held frame still draws them.
+The frame's `FrameWorld` (`sim_bridge::frame_world::installed`) rides in the plan, so the tables the frame step read live as long as it. A set whose pipelines are still compiling is held: the plan makes no ops, and `render_bridge::frame_wait::planned` keeps the hold until the render thread plans a newer frame without one, which `frame_wait::held` reports with the game thread's own holds. A held or dropped layer set (1 to 21) holds or drops the whole view's objects, the sorted list's entries with them. A held or dropped layer 3 alone leaves the sorted list's draws, which slot 9 draws.
 
-Proof: `frame_world_ratchet::the_render_threads_planner_names_no_guest_memory` (no `GuestMemory`, `GuestRead`, `ReadMemory`, `sim_view` or sim table named in a planner file), `native_render::stage::tests::a_frame_plans_each_plan_in_place_once`, `frame_scene::builder::tests::an_object_plan_names_its_view_and_only_the_instances_after_its_start`, `frame_scene::object::tests::plan_inputs_answer_by_instance_section_and_exact_bytes`, `frame_wait::tests::a_planned_hold_lasts_until_a_newer_frame_plans_clean`, `native_objects_glue::plan::tests`. `render.census` ([sim-render-split.md](../sim-bridge/sim-render-split.md), "The read census") counts the guest reads still made on the game thread by step; its `off_thread` stays zero.
+Proof: `frame_world_ratchet::the_render_threads_planner_names_no_guest_memory` (no `GuestMemory`, `GuestRead`, `ReadMemory`, `sim_view` or sim table named in a planner file: `plan.rs`, `sorted_plan.rs`), `frame_world_ratchet::the_object_extractions_guest_reads_only_fall` (the extraction files below name guest memory on no more lines than they do), `native_render::stage::tests::a_frame_plans_each_plan_in_place_once`, `frame_scene::builder::tests::an_object_plan_names_its_view_and_only_the_instances_after_its_start`, `frame_scene::object::tests::plan_inputs_answer_by_instance_section_and_exact_bytes`, `frame_wait::tests::a_planned_hold_lasts_until_a_newer_frame_plans_clean`, `native_objects_glue::plan::tests`, `native_objects_glue::frame::tests::each_sorted_candidate_takes_one_entry_in_pass_order`, `native_layers_glue::sorted_plan::tests`. `render.census` ([sim-render-split.md](../sim-bridge/sim-render-split.md), "The read census") counts the guest reads still made on the game thread by step; its `off_thread` stays zero.
 
-| Still on the game thread | Why |
-|---|---|
-| extraction (`native_scene_lists::frame_models`, the setup's port over `SimOwned`) | it reads object bodies through the frame's tables and tag data, node maps and the setup's guest scratch through guest memory; `render.census`'s `draw_view` rows count it |
-| the other layers' item planning | the sorted list's entries merge with the structure's layer 15 on the game thread, and `c[18]` carries through the layers in order into them |
+Extraction stays on the game thread (`native_scene_lists::frame_models` and the item build `first_person_items::mounted_records_by`, the setup's port over `SimOwned` and a staged overlay). Object bodies, node matrices (body `+0x116`), change colours (`+0x124`), regions and permutations (`+0x118`, `+0x11a`) and the LOD inputs come from the frame's tables; tag data and XBE constants could come from the map and the image. What ties it to the game thread:
+
+| Read | Where | Why it cannot be taken by value yet |
+|---|---|---|
+| lighting cache `[0x00509434]`: the record per object, LOD hysteresis (`+0xbc`), permutation history (`+0xc0`), palette token, the light sample | `setup/lighting.rs`, `setup/sections.rs`, `scene_extract::layout::object_lighting` | state carried across frames in the arena, written by the frame's lighting step (`sample_roots`) before `draw_view` |
+| geometry resource cache `[0x004e649c]`, `[0x004e648c]` | `setup/residency.rs` (a model with an extra resource, a placed lightmap record) | the answer sets the effect flag, the LOD cap and the light class |
+| lightmap group and active structure `[0x004e0344]`, `[0x004e0348]`, scene lighting `[0x004de2f4]` | `records.rs`, `setup/lighting.rs` | chosen by arena pointers |
+| the function evaluator's globals: game time, game globals, script values, device groups | `setup/functions.rs`, `engine::sim_objects::functions` | the evaluator reads the game's state, not the object's |
+| a speaking unit's animation cache, the look adjust's observers | `setup/overlay.rs`, `setup/adjust.rs` | the arena's animation state |
+| the guest's render scratch read without a reset (records `0x004ba138`, group rows `0x004c19ac`, list 0 `0x004c1a48`, `[0x004b6288]`) | `records.rs`, `first_person_items.rs` | rows the guest left, which the port reads as it finds them |
+| about 30 view globals (camera `0x004b9da0`, LOD and frame `0x004ba019`..`0x004ba050`, `MAIN_VIS +0x2a60`) | throughout | a per-view record would answer them; not built |
 
 ## 7. 60 and 120 fps from two scenes
 
