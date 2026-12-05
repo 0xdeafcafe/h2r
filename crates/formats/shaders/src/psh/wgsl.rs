@@ -1249,8 +1249,11 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
     let pool = (0..4).find(|&i| {
         options.ssr_pool & (1 << i) != 0
             && matches!(c.texture_modes[i], TexMode::BumpEnvMap | TexMode::BumpEnvMapLum)
-            && textures[i] == Some(TextureDim::D2)
+            && matches!(textures[i], Some(TextureDim::D2 | TextureDim::Cube))
     });
+    // A cube on the bump stage (Delta's temple pools) is read along the
+    // water's reflection ([`super::ssr::WGSL_POOL_CUBE`]).
+    let pool_cube = pool.is_some_and(|i| textures[i] == Some(TextureDim::Cube));
     // The module reads the march's group: a marked cube or a pool stage.
     let ssr_group = ssr_used || pool.is_some();
     if ssr_group {
@@ -1264,6 +1267,9 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
         }
         if pool.is_some() {
             s.push_str(super::ssr::WGSL_POOL);
+        }
+        if pool_cube {
+            s.push_str(super::ssr::WGSL_POOL_CUBE);
         }
     }
     // The fragment's position, which the sun lookup and the march both read.
@@ -1555,9 +1561,13 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
             TexMode::BumpEnvMap | TexMode::BumpEnvMapLum if pool == Some(i) => {
                 // The water's reflection: the march, the lake mirror, then
                 // the image at the bumped coordinates.
+                let fetch = if textures[i] == Some(TextureDim::Cube) {
+                    format!("let r = xps_ssr_pool_r(uv, bump);\n        t{i} = xps_ssr_fetch_pool({}, bump);", sample("r"))
+                } else {
+                    format!("t{i} = xps_ssr_fetch_pool({}, bump);", sample2("uv"))
+                };
                 let mut l = format!(
-                    "{{\n        let m = xps.bump_mat[{i}];\n        let d = {src}.rg;\n        let bump = vec2f(m.x * d.x + m.z * d.y, m.y * d.x + m.w * d.y);\n        let uv = {tc}.xy + bump;\n        t{i} = xps_ssr_fetch_pool({}, bump);",
-                    sample2("uv")
+                    "{{\n        let m = xps.bump_mat[{i}];\n        let d = {src}.rg;\n        let bump = vec2f(m.x * d.x + m.z * d.y, m.y * d.x + m.w * d.y);\n        let uv = {tc}.xy + bump;\n        {fetch}"
                 );
                 if mode == TexMode::BumpEnvMapLum {
                     let _ = write!(

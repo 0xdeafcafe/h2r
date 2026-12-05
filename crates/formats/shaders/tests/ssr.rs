@@ -797,3 +797,58 @@ fn a_pools_far_side_shows_the_box_above_the_screen_and_retail_its_image() {
     assert_eq!(draw_mirror_with(&gpu, &scene, &pool, z, &full, lakes, images, FAR), BOX, "Full: the march misses, the box");
     assert_eq!(draw_mirror_with(&gpu, &scene, &pool, z, &retail, lakes, images, FAR), IMAGE, "Retail: the image");
 }
+
+/// A pool whose bump stage has a cube bound (Delta's `temple_pool_water`
+/// on `cubemap_temple`): with the bit the cube is read along the water's
+/// reflection and is the last fallback after the march and the lake
+/// mirror; without it the program is the one it always was.
+#[test]
+fn a_pools_cube_on_the_bump_stage_falls_back_last() {
+    let cube_options = |ssr_pool: u8| PixelOptions {
+        texture_dims: [Some(TextureDim::D2), Some(TextureDim::Cube), None, None],
+        ssr_pool,
+        ..Default::default()
+    };
+    let plain = psh::translate(&pool_def(), &cube_options(0)).module();
+    assert!(!plain.contains("xps_ssr"), "{plain}");
+    assert_eq!(psh::translate(&pool_def(), &cube_options(0b01)).module(), plain, "stage 0 is not bump-mapped");
+    let ps = psh::translate(&pool_def(), &cube_options(0b10));
+    assert!(ps.ssr && ps.warnings.is_empty(), "{:?}", ps.warnings);
+    let m = ps.module();
+    common::check(&m);
+    assert!(m.contains("let r = xps_ssr_pool_r(uv, bump);"), "{m}");
+    assert!(m.contains("t1 = xps_ssr_fetch_pool(textureSampleBias(xps_tex1, xps_samp1, r,"), "{m}");
+    // A 2D image keeps its own text: no cube helper.
+    assert!(!psh::translate(&pool_def(), &pool_options(0b10)).module().contains("xps_ssr_pool_r"));
+    assert_eq!(ssr::pool_stage(&pool_def(), [Some(TextureDim::D2), Some(TextureDim::Cube), None, None], 0b10), 0b10);
+
+    let Some(gpu) = common::gpu() else {
+        eprintln!("no GPU adapter; skipping");
+        return;
+    };
+    const BLUE: [u8; 4] = [0, 0, 255, 255];
+    const BOX: [u8; 4] = [255, 255, 0, 255];
+    const WATER: [u8; 4] = [40, 40, 40, 255];
+    const FAR: (u32, u32) = (41, 6);
+    let texels: Vec<[u8; 4]> = (0..SIZE * SIZE).map(|n| if n / SIZE < 20 { BOX } else { WATER }).collect();
+    let mirror = gpu.texture(wgpu::TextureViewDimension::D2, [SIZE, SIZE, 1], &texels);
+    let other = gpu.texture(wgpu::TextureViewDimension::D2, [1, 1, 1], &[WATER]);
+    let bump = gpu.texture(wgpu::TextureViewDimension::D2, [1, 1, 1], &[[0, 0, 0, 255]]);
+    let cube = gpu.texture(wgpu::TextureViewDimension::Cube, [1, 1, 6], &[BLUE; 6]);
+    let scene = draw_scene(&gpu, [1.2, 1.4, -0.2, 0.2]);
+    let view = |march: March, count: u32| {
+        let lakes = ssr::Lakes { heights: [MIRROR_W, 1000.0], count, eye_z: 0.0, distortion: ssr::LAKE_DISTORTION };
+        View { march, ..flat_view_at(SCALE) }.to_bytes_with(&lakes)
+    };
+    let planar = view(March { steps: 0, ..March::default() }, 1);
+    let full = view(March::default(), 1);
+    let no_mirror = view(March { steps: 0, ..March::default() }, 0);
+    let retail = [0u8; ssr::UNIFORM_SIZE];
+    let images = Some([&bump, &cube]);
+    let lakes = Some([&mirror, &other]);
+    let z = [0.0; 3];
+    assert_eq!(draw_mirror_with(&gpu, &scene, &ps, z, &planar, lakes, images, FAR), BOX, "Planar: the box");
+    assert_eq!(draw_mirror_with(&gpu, &scene, &ps, z, &full, lakes, images, FAR), BOX, "Full: the march misses, the box");
+    assert_eq!(draw_mirror_with(&gpu, &scene, &ps, z, &no_mirror, lakes, images, FAR), BLUE, "no mirror: the cube");
+    assert_eq!(draw_mirror_with(&gpu, &scene, &ps, z, &retail, lakes, images, FAR), BLUE, "Retail's empty group: the cube");
+}

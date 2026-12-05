@@ -270,10 +270,11 @@ mod tests {
         assert_eq!(WaterPlane::of(&Aabb::EMPTY), None);
         assert!(crate::world::is_water_template("shaders\\shader_templates\\water\\water_lake"));
         assert!(!crate::world::is_water_template("shaders\\shader_templates\\opaque\\tex_bump_env"));
-        // The pools', the sea's and the shore's families.
-        for t in ["water\\water_pool", "water\\water_pool_static", "water\\water_static", "transparent\\waves"] {
+        // The pools' and the sea's families; the shore's foam is not one.
+        for t in ["water\\water_pool", "water\\water_pool_static", "water\\water_static"] {
             assert!(crate::world::is_water_template(&format!("shaders\\shader_templates\\{t}")), "{t}");
         }
+        assert!(!crate::world::is_water_template("shaders\\shader_templates\\transparent\\waves"));
         assert!(!crate::world::is_water_template("shaders\\shader_templates\\transparent\\one_add"));
     }
 
