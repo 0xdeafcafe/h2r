@@ -1,0 +1,317 @@
+# render_model: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
+group mode 0x1cc render_model
+  0x0 stringid name
+  0x4 flags16 flags 0=bit_0 1=bit_1 2=has_node_maps
+  0x6 i16 unknown_6
+  0x8 i32 import_info_checksum
+  0xc block regions 0x10
+    0x0 stringid name
+    0x4 block permutations 0x10
+      0x0 stringid name
+      0x4 i16 mesh_index
+      0x6 i16 mesh_count
+      0x8 flags32 instance_flags_1 0=index_0 1=index_1 2=index_2 3=index_3 4=index_4 5=index_5 6=index_6 7=index_7 8=index_8 9=index_9 10=index_10 11=index_11 12=index_12 13=index_13 14=index_14 15=index_15 16=index_16 17=index_17 18=index_18 19=index_19 20=index_20 21=index_21 22=index_22 23=index_23 24=index_24 25=index_25 26=index_26 27=index_27 28=index_28 29=index_29 30=index_30 31=index_31
+      0xc flags32 instance_flags_2 0=index_32 1=index_33 2=index_34 3=index_35 4=index_36 5=index_37 6=index_38 7=index_39 8=index_40 9=index_41 10=index_42 11=index_43 12=index_44 13=index_45 14=index_46 15=index_47 16=index_48 17=index_49 18=index_50 19=index_51 20=index_52 21=index_53 22=index_54 23=index_55 24=index_56 25=index_57 26=index_58 27=index_59 28=index_60 29=index_61 30=index_62 31=index_63
+  0x18 i8 l1_section_group_index
+  0x19 i8 l2_section_group_index
+  0x1a i16 unknown_1a
+  0x1c i32 instance_mesh_index
+  0x20 block instance_placements 0x3c
+    0x0 stringid name
+    0x4 i32 node_index
+    0x8 f32 scale
+    0xc vector3 forward
+    0x18 vector3 left
+    0x24 vector3 up
+    0x30 point3 position
+  0x2c i32 node_list_checksum
+  0x30 block nodes 0x60
+    0x0 stringid name
+    0x4 i16 parent_node_index
+    0x6 i16 first_child_node_index
+    0x8 i16 next_sibling_node_index
+    0xa i16 unknown_a
+    0xc point3 default_translation
+    0x18 vector4 default_rotation
+    0x28 f32 inverse_scale
+    0x2c vector3 inverse_forward
+    0x38 vector3 inverse_left
+    0x44 vector3 inverse_up
+    0x50 point3 inverse_position
+    0x5c f32 distance_from_parent
+  0x3c block marker_groups 0x10
+    0x0 stringid name
+    0x4 block markers 0x24
+      0x0 i8 region_index
+      0x1 i8 permutation_index
+      0x2 i8 node_index
+      0x3 i8 unknown_3
+      0x4 point3 translation
+      0x10 vector4 rotation
+      0x20 f32 scale
+  0x48 block materials 0x24
+    0x0 tagref render_method
+    0x10 block properties 0xc
+      0x0 enum16 type 0=lightmap_resolution 1=lightmap_power 2=lightmap_half_life 3=lightmap_diffuse_scale 4=lightmap_photon_fidelity 5=lightmap_translucency_tint_color 6=lightmap_transparency_override 7=lightmap_additive_transparency 8=lightmap_ignore_default_res_scale
+      0x2 i16 integer_value
+      0x4 i32 long_value
+      0x8 f32 real_value
+    0x1c i32 imported_material_index
+    0x20 i8 breakable_surface_index
+    0x21 i8 unknown_21
+    0x22 i16 unknown_22
+  0x54 u32 errors_block
+  0x58 u32 errors_block_58
+  0x5c u32 errors_block_5c
+  0x60 f32 don_t_draw_over_camera_cosine_angle
+  0x64 flags32 flags_64 0=processed 1=available 2=version_2
+  0x68 block meshes 0x4c
+    0x0 block parts 0x10
+      0x0 i16 render_method_index
+      0x2 i16 transparent_sorting_index
+      0x4 u16 index_start
+      0x6 u16 index_count
+      0x8 i16 subpart_start
+      0xa u16 subpart_count
+      0xc i8 part_type
+      0xd flags8 part_flags 0=dislikes_photons 1=ignored_by_lightmapper 2=has_transparent_sorting_plane 3=is_water_surface
+      0xe u16 budget_vertex_count
+    0xc block subparts 0x8
+      0x0 u16 index_start
+      0x2 u16 index_count
+      0x4 i16 part_index
+      0x6 u16 budget_vertex_count
+    0x18 i16 vertex_buffer_index_0
+    0x1a i16 vertex_buffer_index_1
+    0x1c i16 vertex_buffer_index_2
+    0x1e i16 vertex_buffer_index_3
+    0x20 i16 vertex_buffer_index_4
+    0x22 i16 vertex_buffer_index_5
+    0x24 i16 vertex_buffer_index_6
+    0x26 i16 vertex_buffer_index_7
+    0x28 i16 index_buffer_index
+    0x2a i16 index_buffer_tessellation_index
+    0x2c flags8 mesh_flags 0=mesh_has_vertex_color 1=use_region_index_for_sorting 2=use_vertex_buffers_for_indices 3=mesh_has_per_instance_lighting 4=mesh_is_unindexed
+    0x2d i8 rigid_node_index
+    0x2e enum8 vertex_type 0=world 1=rigid 2=skinned 3=particle_model 4=flat_world 5=flat_rigid 6=flat_skinned 7=screen 8=debug 9=transparent 10=particle 11=contrail 12=light_volume 13=chud_simple 14=chud_fancy 15=decorator 16=position_only 17=patchy_fog 18=water 19=ripple 20=implicit_geometry 21=beam
+    0x2f enum8 prt_vertex_type 0=none 1=ambient 2=linear 3=quadratic
+    0x30 enum8 index_buffer_type 0=point_list 1=line_list 2=line_strip 3=triangle_list 4=triangle_fan 5=triangle_strip 6=quad_list
+    0x31 i8 unknown_31
+    0x32 i16 unknown_32
+    0x34 block instance_buckets 0x10
+      0x0 i16 mesh_index
+      0x2 i16 definition_index
+      0x4 block instances 0x2
+        0x0 i16 instance_index
+    0x40 block water_indices_start 0x2
+      0x0 i16 short
+  0x74 block compression_info 0x2c
+    0x0 flags16 compression_flags 0=compressed_position 1=compressed_texcoord 2=compression_optimized
+    0x2 i16 unknown_2
+    0x4 rangef position_bounds_x
+    0xc rangef position_bounds_y
+    0x14 rangef position_bounds_z
+    0x1c rangef texcoord_bounds_x
+    0x24 rangef texcoord_bounds_y
+  0x80 block part_sorting_position 0x30
+    0x0 plane3 plane
+    0x10 point3 position
+    0x1c f32 radius
+    0x20 i8 node_index_0
+    0x21 i8 node_index_1
+    0x22 i8 node_index_2
+    0x23 i8 node_index_3
+    0x24 f32 node_weight_0
+    0x28 f32 node_weight_1
+    0x2c f32 node_weight_2
+  0x8c block user_data 0x18
+    0x0 enum8 data_type 0=prt_info
+    0x1 i8 data_count
+    0x2 u16 data_size
+    0x4 dataref user_data
+  0x98 u32 per_mesh_temporary_block
+  0x9c u32 per_mesh_temporary_block_9c
+  0xa0 u32 per_mesh_temporary_block_a0
+  0xa4 block per_mesh_mopp 0x20
+    0x0 dataref mopp_code
+    0x14 block mopp_reorder_table 0x2
+      0x0 i16 index
+  0xb0 block per_mesh_node_map 0xc
+    0x0 block node_map 0x1
+      0x0 i8 node_index
+  0xbc block per_mesh_subpart_visibility 0xc
+    0x0 block bounding_sphere 0x30
+      0x0 plane3 plane
+      0x10 point3 position
+      0x1c f32 radius
+      0x20 u8 node_index_0
+      0x21 u8 node_index_1
+      0x22 u8 node_index_2
+      0x23 u8 node_index_3
+      0x24 f32 node_weight_0
+      0x28 f32 node_weight_1
+      0x2c f32 node_weight_2
+  0xc8 block per_mesh_prt_data 0x20
+    0x0 dataref mesh_pca_data
+    0x14 block per_instance_prt_data 0x14
+      0x0 dataref mesh_pca_data
+  0xd4 block per_instance_lightmap_texcoords 0x10
+    0x0 block texture_coordinates 0x60
+      0x0 point3 position
+      0xc point2 texcoord
+      0x14 point3 normal
+      0x20 point3 binormal
+      0x2c point3 tangent
+      0x38 point2 lightmap_texcoord
+      0x40 i8 node_index_0
+      0x41 i8 node_index_1
+      0x42 i8 node_index_2
+      0x43 i8 node_index_3
+      0x44 f32 node_weight_0
+      0x48 f32 node_weight_1
+      0x4c f32 node_weight_2
+      0x50 f32 node_weight_3
+      0x54 point3 vertex_color
+    0xc i16 vertex_buffer_index
+    0xe i16 unknown_e
+  0xe0 datum zone_asset_datum
+  0xe4 i32 useless_padding
+  0xe8 block sky_lights 0x1c
+    0x0 vector3 direction
+    0xc vector3 intensity
+    0x18 f32 solid_angle
+  0xf4 f32 ambient
+  0xf8 f32 coefficient_0
+  0xfc f32 coefficient_1
+  0x100 f32 coefficient_2
+  0x104 f32 coefficient_3
+  0x108 f32 coefficient_4
+  0x10c f32 coefficient_5
+  0x110 f32 coefficient_6
+  0x114 f32 coefficient_7
+  0x118 f32 coefficient_8
+  0x11c f32 coefficient_9
+  0x120 f32 coefficient_10
+  0x124 f32 coefficient_11
+  0x128 f32 coefficient_12
+  0x12c f32 coefficient_13
+  0x130 f32 coefficient_14
+  0x134 f32 ambient_134
+  0x138 f32 coefficient_0_138
+  0x13c f32 coefficient_1_13c
+  0x140 f32 coefficient_2_140
+  0x144 f32 coefficient_3_144
+  0x148 f32 coefficient_4_148
+  0x14c f32 coefficient_5_14c
+  0x150 f32 coefficient_6_150
+  0x154 f32 coefficient_7_154
+  0x158 f32 coefficient_8_158
+  0x15c f32 coefficient_9_15c
+  0x160 f32 coefficient_10_160
+  0x164 f32 coefficient_11_164
+  0x168 f32 coefficient_12_168
+  0x16c f32 coefficient_13_16c
+  0x170 f32 coefficient_14_170
+  0x174 f32 ambient_174
+  0x178 f32 coefficient_0_178
+  0x17c f32 coefficient_1_17c
+  0x180 f32 coefficient_2_180
+  0x184 f32 coefficient_3_184
+  0x188 f32 coefficient_4_188
+  0x18c f32 coefficient_5_18c
+  0x190 f32 coefficient_6_190
+  0x194 f32 coefficient_7_194
+  0x198 f32 coefficient_8_198
+  0x19c f32 coefficient_9_19c
+  0x1a0 f32 coefficient_10_1a0
+  0x1a4 f32 coefficient_11_1a4
+  0x1a8 f32 coefficient_12_1a8
+  0x1ac f32 coefficient_13_1ac
+  0x1b0 f32 coefficient_14_1b0
+  0x1b4 block volume_samples 0x150
+    0x0 vector3 position
+    0xc f32 element_0
+    0x10 f32 element_1
+    0x14 f32 element_2
+    0x18 f32 element_3
+    0x1c f32 element_4
+    0x20 f32 element_5
+    0x24 f32 element_6
+    0x28 f32 element_7
+    0x2c f32 element_8
+    0x30 f32 element_9
+    0x34 f32 element_10
+    0x38 f32 element_11
+    0x3c f32 element_12
+    0x40 f32 element_13
+    0x44 f32 element_14
+    0x48 f32 element_15
+    0x4c f32 element_16
+    0x50 f32 element_17
+    0x54 f32 element_18
+    0x58 f32 element_19
+    0x5c f32 element_20
+    0x60 f32 element_21
+    0x64 f32 element_22
+    0x68 f32 element_23
+    0x6c f32 element_24
+    0x70 f32 element_25
+    0x74 f32 element_26
+    0x78 f32 element_27
+    0x7c f32 element_28
+    0x80 f32 element_29
+    0x84 f32 element_30
+    0x88 f32 element_31
+    0x8c f32 element_32
+    0x90 f32 element_33
+    0x94 f32 element_34
+    0x98 f32 element_35
+    0x9c f32 element_36
+    0xa0 f32 element_37
+    0xa4 f32 element_38
+    0xa8 f32 element_39
+    0xac f32 element_40
+    0xb0 f32 element_41
+    0xb4 f32 element_42
+    0xb8 f32 element_43
+    0xbc f32 element_44
+    0xc0 f32 element_45
+    0xc4 f32 element_46
+    0xc8 f32 element_47
+    0xcc f32 element_48
+    0xd0 f32 element_49
+    0xd4 f32 element_50
+    0xd8 f32 element_51
+    0xdc f32 element_52
+    0xe0 f32 element_53
+    0xe4 f32 element_54
+    0xe8 f32 element_55
+    0xec f32 element_56
+    0xf0 f32 element_57
+    0xf4 f32 element_58
+    0xf8 f32 element_59
+    0xfc f32 element_60
+    0x100 f32 element_61
+    0x104 f32 element_62
+    0x108 f32 element_63
+    0x10c f32 element_64
+    0x110 f32 element_65
+    0x114 f32 element_66
+    0x118 f32 element_67
+    0x11c f32 element_68
+    0x120 f32 element_69
+    0x124 f32 element_70
+    0x128 f32 element_71
+    0x12c f32 element_72
+    0x130 f32 element_73
+    0x134 f32 element_74
+    0x138 f32 element_75
+    0x13c f32 element_76
+    0x140 f32 element_77
+    0x144 f32 element_78
+    0x148 f32 element_79
+    0x14c f32 element_80
+  0x1c0 block runtime_node_orientations 0x20
+    0x0 vector4 rotation
+    0x10 point3 translation
+    0x1c f32 scale

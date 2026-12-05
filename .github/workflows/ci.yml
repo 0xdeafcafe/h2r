@@ -9,9 +9,11 @@ on:
 permissions:
   contents: read
 
+# Master is pushed every few minutes: cancelling there meant the macOS job
+# never finished. A master run finishes; the newest push waits behind it.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 env:
   CARGO_BUILD_JOBS: 4

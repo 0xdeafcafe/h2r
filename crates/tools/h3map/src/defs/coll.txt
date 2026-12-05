@@ -1,0 +1,116 @@
+# collision_model: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
+group coll 0x44 collision_model
+  0x0 i32 import_info_checksum
+  0x4 u32 errors_block
+  0x8 u32 errors_block_8
+  0xc u32 errors_block_c
+  0x10 flags32 flags 0=contains_open_edges
+  0x14 block materials 0x4
+    0x0 stringid name
+  0x20 block regions 0x10
+    0x0 stringid name
+    0x4 block permutations 0x28
+      0x0 stringid name
+      0x4 block bsps 0x64
+        0x0 i16 node_index
+        0x2 i16 unknown_2
+        0x4 block bsp3d_nodes 0x8
+          0x0 u8 back_child_upper
+          0x1 u8 back_child_mid
+          0x2 u8 back_child_lower
+          0x3 u8 front_child_upper
+          0x4 u8 front_child_mid
+          0x5 u8 front_child_lower
+          0x6 i16 plane
+        0x10 block planes 0x10
+          0x0 plane3 plane
+        0x1c block leaves 0x8
+          0x0 flags8 flags 0=contains_double_sided_surfaces
+          0x1 i8 unknown_1
+          0x2 u16 bsp2d_reference_count
+          0x4 u32 first_bsp2d_reference
+        0x28 block bsp2d_references 0x4
+          0x0 i16 plane
+          0x2 i16 bsp2d_node
+        0x34 block bsp2d_nodes 0x10
+          0x0 plane2 plane
+          0xc i16 left_child
+          0xe i16 right_child
+        0x40 block surfaces 0xc
+          0x0 u16 plane_index
+          0x2 u16 first_edge
+          0x4 i16 material
+          0x6 i16 breakable_surface_set
+          0x8 i16 breakable_surface
+          0xa flags8 flags 0=two_sided 1=invisible 2=climbable 3=breakable 4=invalid 5=conveyor 6=slip
+          0xb u8 best_plane_calculation_vertex_index
+        0x4c block edges 0xc
+          0x0 i16 start_vertex
+          0x2 i16 end_vertex
+          0x4 i16 forward_edge
+          0x6 i16 reverse_edge
+          0x8 i16 left_surface
+          0xa i16 right_surface
+        0x58 block vertices 0x10
+          0x0 point3 point
+          0xc i16 first_edge
+          0xe i16 sink
+      0x10 block bsp_physics 0x70
+        0x0 u32 runtime_code_pointer
+        0x4 i16 size
+        0x6 i16 count
+        0x8 u32 user_data
+        0xc i32 type
+        0x10 u32 runtime_code_pointer_10
+        0x14 i8 disable_welding
+        0x15 i8 collection_type
+        0x16 i16 unknown_16
+        0x20 vector3 center
+        0x2c f32 w_center
+        0x30 vector3 half_extent
+        0x3c f32 w_half_extent
+        0x40 u32 runtime_model_tag
+        0x44 u32 runtime_pointer
+        0x48 i8 structure_bsp_index
+        0x49 i8 collision_geometry_shape_type
+        0x4a i16 instance_index
+        0x4c f32 scale
+        0x50 u32 runtime_code_pointer_50
+        0x54 i16 size_54
+        0x56 i16 count_56
+        0x58 u32 user_data_58
+        0x5c i32 type_5c
+        0x60 u32 runtime_child_shape_vtable_pointer
+        0x64 enum16 shape_type 0=sphere 1=pill 2=box 3=triangle 4=polyhedron 5=multi_sphere 6=phantom 7=unused_1 8=unused_2 9=unused_3 10=unused_4 11=unused_5 12=unused_6 13=unused_7 14=list 15=mopp
+        0x66 i16 shape_index
+        0x68 u32 runtime_mopp_code_pointer
+      0x1c block mopp_codes 0x40
+        0x0 u32 runtime_code_pointer
+        0x4 i16 size
+        0x6 i16 count
+        0x8 u32 user_data
+        0xc i32 type
+        0x10 vector3 v
+        0x1c f32 w_v
+        0x20 u32 runtime_mopp_code_pointer
+        0x24 i32 data_size
+        0x28 u32 data_capacity
+        0x2c i8 build_type
+        0x2d i8 unknown_2d
+        0x2e i16 unknown_2e
+        0x30 block mopp_data 0x1
+          0x0 u8 data
+        0x3c i8 mopp_build_type
+        0x3d i8 unknown_3d
+        0x3e i16 unknown_3e
+  0x2c block pathfinding_spheres 0x14
+    0x0 i16 node_index
+    0x2 flags16 flags 0=remains_when_open 1=vehicle_only 2=with_sectors
+    0x4 point3 center
+    0x10 f32 radius
+  0x38 block nodes 0xc
+    0x0 stringid name
+    0x4 i16 unknown_4
+    0x6 i16 parent_node_index
+    0x8 i16 next_sibling_node_index
+    0xa i16 first_child_node_index

@@ -1,0 +1,498 @@
+# physics_model: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
+group phmo 0x198 physics_model
+  0x0 flags32 flags 0=mopp_codes_dirty 1=expensive_plant
+  0x4 f32 mass
+  0x8 f32 low_frequency_deactivation_scale
+  0xc f32 high_frequency_deactivation_scale
+  0x10 f32 custom_shape_radius
+  0x14 f32 maximum_penetration_depth_scale
+  0x18 i8 import_version
+  0x19 i8 unknown_19
+  0x1a i16 unknown_1a
+  0x1c block damped_spring_motors 0x18
+    0x0 stringid name
+    0x4 f32 maximum_force
+    0x8 f32 minimum_force
+    0xc f32 spring_k
+    0x10 f32 damping
+    0x14 f32 initial_position
+  0x28 block position_motors 0x20
+    0x0 stringid name
+    0x4 f32 maximum_force
+    0x8 f32 minimum_force
+    0xc f32 tau
+    0x10 f32 damping
+    0x14 f32 proportion_recover_velocity
+    0x18 f32 constant_recover_velocity
+    0x1c f32 initial_position
+  0x34 block phantom_types 0x68
+    0x0 flags32 flags 0=generates_effects 1=use_acceleration_as_force 2=negates_gravity 3=ignores_players 4=ignores_non_players 5=ignores_bipeds 6=ignores_vehicles 7=ignores_weapons 8=ignores_equipment 9=ignores_terminals 10=ignores_projectiles 11=ignores_scenery 12=ignores_machines 13=ignores_controls 14=ignores_sound_scenery 15=ignores_crates 16=ignores_creatures 17=ignores_giants 18=ignores_effect_scenery 19=bit_19 20=bit_20 21=bit_21 22=bit_22 23=bit_23 24=localizes_physics 25=disable_linear_damping 26=disable_angular_damping 27=ignores_dead_bipeds 28=reciprocal_acceleration 29=reciprocal_acceleration_only 30=latching_disabled 31=mirrored_axis
+    0x4 enum8 minimum_size 0=default 1=tiny 2=small 3=medium 4=large 5=huge 6=extra_huge
+    0x5 enum8 maximum_size 0=default 1=tiny 2=small 3=medium 4=large 5=huge 6=extra_huge
+    0x6 i16 unknown_6
+    0x8 stringid marker_name
+    0xc stringid alignment_marker_name
+    0x18 f32 hooke_s_law_e
+    0x1c f32 linear_dead_radius
+    0x20 f32 center_acceleration
+    0x24 f32 center_maximum_velocity
+    0x28 f32 axis_acceleration
+    0x2c f32 axis_maximum_velocity
+    0x30 f32 direction_acceleration
+    0x34 f32 direction_maximum_velocity
+    0x38 f32 orbit_acceleration
+    0x3c f32 orbit_maximum_velocity
+    0x54 f32 alignment_hooke_s_law_e
+    0x58 f32 alignment_acceleration
+    0x5c f32 alignment_maximum_velocity
+  0x40 block powered_chains 0x18
+    0x0 block nodes 0x2
+      0x0 i16 node_index
+    0xc block constraints 0x10
+      0x0 enum16 constraint_type 0=hinge 1=limited_hinge 2=ragdoll 3=stiff_spring 4=ball_and_socket 5=prismatic 6=powered_chain
+      0x2 i16 constraint_index
+      0x4 enum16 motor_type 0=none 1=damped_spring 2=stongest_force
+      0x6 i16 motor_index
+      0x8 enum16 motor_type_8 0=none 1=damped_spring 2=stongest_force
+      0xa i16 motor_index_a
+      0xc enum16 motor_type_c 0=none 1=damped_spring 2=stongest_force
+      0xe i16 motor_index_e
+  0x4c block node_edges 0x1c
+    0x0 i16 node_a_global_material_index
+    0x2 i16 node_b_global_material_index
+    0x4 i16 node_a_index
+    0x6 i16 node_b_index
+    0x8 block constraints 0x24
+      0x0 enum16 type 0=hinge 1=limited_hinge 2=ragdoll 3=stiff_spring 4=ball_and_socket 5=prismatic 6=powered_chain
+      0x2 i16 index
+      0x4 flags32 flags 0=is_rigid 1=disable_effects 2=not_created_automatically
+      0x8 f32 friction
+      0xc block ragdoll_motors 0xc
+        0x0 enum16 motor_type 0=none 1=damped_spring 2=stongest_force
+        0x2 i16 motor_index
+        0x4 enum16 motor_type_4 0=none 1=damped_spring 2=stongest_force
+        0x6 i16 motor_index_6
+        0x8 enum16 motor_type_8 0=none 1=damped_spring 2=stongest_force
+        0xa i16 motor_index_a
+      0x18 block limited_hinge_motors 0x4
+        0x0 enum16 motor_type 0=none 1=damped_spring 2=stongest_force
+        0x2 i16 motor_index
+    0x14 stringid node_a_global_material_name
+    0x18 stringid node_b_global_material_name
+  0x58 block rigid_bodies 0xb0
+    0x0 i16 node_index
+    0x2 i16 region_index
+    0x4 i16 permutation_index
+    0x6 i16 unknown_6
+    0x8 point3 bounding_sphere_offset
+    0x14 f32 bounding_sphere_radius
+    0x18 flags16 flags 0=no_collisions_with_self 1=only_collide_with_environment 2=disable_effects 3=does_not_interact_with_environment 4=best_early_mover_body 5=has_no_phantom_power_version 6=infinite_intertia_tensor 7=can_use_mopps
+    0x1a enum16 motion_type 0=sphere 1=stabilized_sphere 2=box 3=stabilized_box 4=keyframed 5=fixed
+    0x1c i16 no_phantom_power_alternative_rigid_body_index
+    0x1e enum16 size 0=default 1=tiny 2=small 3=medium 4=large 5=huge 6=extra_huge
+    0x20 f32 inertia_tensor_scale
+    0x24 f32 linear_damping
+    0x28 f32 angular_damping
+    0x2c vector3 center_of_mass_offset
+    0x38 f32 water_physics_x0
+    0x3c f32 water_physics_x1
+    0x40 f32 water_physics_y0
+    0x44 f32 water_physics_y1
+    0x48 f32 water_physics_z0
+    0x4c f32 water_physics_z1
+    0x58 enum16 shape_type 0=sphere 1=pill 2=box 3=triangle 4=polyhedron 5=multi_sphere 6=phantom 7=unused_1 8=unused_2 9=unused_3 10=unused_4 11=unused_5 12=unused_6 13=unused_7 14=list 15=mopp
+    0x5a i16 shape_index
+    0x5c f32 mass
+    0x60 vector3 center_of_mass
+    0x6c f32 w_center_of_mass
+    0x70 vector3 inertia_tensor_x
+    0x7c f32 w_inertia_tensor_x
+    0x80 vector3 inertia_tensor_y
+    0x8c f32 w_inertia_tensor_y
+    0x90 vector3 inertia_tensor_z
+    0x9c f32 w_inertia_tensor_z
+    0xa0 f32 bounding_sphere_pad
+    0xac enum8 collision_quality_override_type 0=none 1=debris_simple_toi 2=moving 3=critical 4=bullet 5=character 6=fixed
+    0xad i8 unknown_ad
+    0xae flags16 runtime_flags 0=bit_0 1=bit_1 2=bit_2 3=bit_3 4=bit_4 5=bit_5 6=bit_6 7=bit_7 8=bit_8 9=bit_9 10=bit_10 11=bit_11 12=bit_12 13=bit_13 14=bit_14 15=bit_15
+  0x64 block materials 0xc
+    0x0 stringid name
+    0x4 stringid global_material_name
+    0x8 i16 phantom_type_index
+    0xa enum8 proxy_collision_group 0=none 1=small_crate 2=crate 3=machine 4=only_collide_with_environment 5=expensive_plant 6=small_expensive_plant 7=behemoth 8=early_mover_machine
+    0xb enum8 collision_group 255=no_override 0=everything 1=environment_default 2=environment_only 3=unknown_x3 4=small_crate 5=unknown_x5 6=unknown_x6 7=unknown_x7 8=unknown_x8 9=machine 10=early_mover_machine 11=unknown_xb 12=unknown_xc 13=unknown_xd 14=unknown_xe 15=unknown_xf 16=unknown_x10 17=tech_art_custom 18=unknown_x12 19=unknown_x13 20=unknown_x14 21=unknown_x15 22=unknown_x16 23=huge_vehicle 24=unknown_x18 25=unknown_x19 26=unknown_x1a
+  0x70 block spheres 0x70
+    0x0 stringid name
+    0x4 i16 material_index
+    0x6 flags16 flags 0=unused
+    0x8 f32 relative_mass_scale
+    0xc f32 friction
+    0x10 f32 restitution
+    0x14 f32 volume
+    0x18 f32 mass
+    0x1c i16 mass_distribution_index
+    0x1e i8 phantom_type_index
+    0x1f enum8 collision_group 255=no_override 0=everything 1=environment_default 2=environment_only 3=unknown_x3 4=small_crate 5=unknown_x5 6=unknown_x6 7=unknown_x7 8=unknown_x8 9=machine 10=early_mover_machine 11=unknown_xb 12=unknown_xc 13=unknown_xd 14=unknown_xe 15=unknown_xf 16=unknown_x10 17=tech_art_custom 18=unknown_x12 19=unknown_x13 20=unknown_x14 21=unknown_x15 22=unknown_x16 23=huge_vehicle 24=unknown_x18 25=unknown_x19 26=unknown_x1a
+    0x20 u32 runtime_code_pointer
+    0x24 i16 size
+    0x26 i16 count
+    0x28 u32 user_data
+    0x2c i32 type
+    0x30 f32 radius
+    0x40 u32 runtime_code_pointer_40
+    0x44 i16 size_44
+    0x46 i16 count_46
+    0x48 u32 user_data_48
+    0x4c i32 type_4c
+    0x50 f32 radius_50
+    0x54 u32 runtime_code_pointer_54
+    0x58 enum16 shape_type 0=sphere 1=pill 2=box 3=triangle 4=polyhedron 5=multi_sphere 6=phantom 7=unused_1 8=unused_2 9=unused_3 10=unused_4 11=unused_5 12=unused_6 13=unused_7 14=list 15=mopp
+    0x5a i16 shape_index
+    0x5c i32 child_shape_size
+    0x60 vector3 translation
+    0x6c f32 w_translation
+  0x7c block multi_spheres 0xc0
+    0x0 stringid name
+    0x4 i16 material_index
+    0x6 flags16 flags 0=unused
+    0x8 f32 relative_mass_scale
+    0xc f32 friction
+    0x10 f32 restitution
+    0x14 f32 volume
+    0x18 f32 mass
+    0x1c i16 mass_distribution_index
+    0x1e i8 phantom_type_index
+    0x1f enum8 collision_group 255=no_override 0=everything 1=environment_default 2=environment_only 3=unknown_x3 4=small_crate 5=unknown_x5 6=unknown_x6 7=unknown_x7 8=unknown_x8 9=machine 10=early_mover_machine 11=unknown_xb 12=unknown_xc 13=unknown_xd 14=unknown_xe 15=unknown_xf 16=unknown_x10 17=tech_art_custom 18=unknown_x12 19=unknown_x13 20=unknown_x14 21=unknown_x15 22=unknown_x16 23=huge_vehicle 24=unknown_x18 25=unknown_x19 26=unknown_x1a
+    0x20 u32 runtime_code_pointer
+    0x24 i16 size
+    0x26 i16 count
+    0x28 u32 user_data
+    0x2c i32 type
+    0x30 i32 number_of_spheres
+    0x40 vector3 sphere_0
+    0x4c f32 w_sphere_0
+    0x50 vector3 sphere_1
+    0x5c f32 w_sphere_1
+    0x60 vector3 sphere_2
+    0x6c f32 w_sphere_2
+    0x70 vector3 sphere_3
+    0x7c f32 w_sphere_3
+    0x80 vector3 sphere_4
+    0x8c f32 w_sphere_4
+    0x90 vector3 sphere_5
+    0x9c f32 w_sphere_5
+    0xa0 vector3 sphere_6
+    0xac f32 w_sphere_6
+    0xb0 vector3 sphere_7
+    0xbc f32 w_sphere_7
+  0x88 block pills 0x60
+    0x0 stringid name
+    0x4 i16 material_index
+    0x6 flags16 flags 0=unused
+    0x8 f32 relative_mass_scale
+    0xc f32 friction
+    0x10 f32 restitution
+    0x14 f32 volume
+    0x18 f32 mass
+    0x1c i16 mass_distribution_index
+    0x1e i8 phantom_type_index
+    0x1f enum8 collision_group 255=no_override 0=everything 1=environment_default 2=environment_only 3=unknown_x3 4=small_crate 5=unknown_x5 6=unknown_x6 7=unknown_x7 8=unknown_x8 9=machine 10=early_mover_machine 11=unknown_xb 12=unknown_xc 13=unknown_xd 14=unknown_xe 15=unknown_xf 16=unknown_x10 17=tech_art_custom 18=unknown_x12 19=unknown_x13 20=unknown_x14 21=unknown_x15 22=unknown_x16 23=huge_vehicle 24=unknown_x18 25=unknown_x19 26=unknown_x1a
+    0x20 u32 runtime_code_pointer
+    0x24 i16 size
+    0x26 i16 count
+    0x28 u32 user_data
+    0x2c i32 type
+    0x30 f32 radius
+    0x40 vector3 bottom
+    0x4c f32 w_bottom
+    0x50 vector3 top
+    0x5c f32 w_top
+  0x94 block boxes 0xb0
+    0x0 stringid name
+    0x4 i16 material_index
+    0x6 flags16 flags 0=unused
+    0x8 f32 relative_mass_scale
+    0xc f32 friction
+    0x10 f32 restitution
+    0x14 f32 volume
+    0x18 f32 mass
+    0x1c i16 mass_distribution_index
+    0x1e i8 phantom_type_index
+    0x1f enum8 collision_group 255=no_override 0=everything 1=environment_default 2=environment_only 3=unknown_x3 4=small_crate 5=unknown_x5 6=unknown_x6 7=unknown_x7 8=unknown_x8 9=machine 10=early_mover_machine 11=unknown_xb 12=unknown_xc 13=unknown_xd 14=unknown_xe 15=unknown_xf 16=unknown_x10 17=tech_art_custom 18=unknown_x12 19=unknown_x13 20=unknown_x14 21=unknown_x15 22=unknown_x16 23=huge_vehicle 24=unknown_x18 25=unknown_x19 26=unknown_x1a
+    0x20 u32 runtime_code_pointer
+    0x24 i16 size
+    0x26 i16 count
+    0x28 u32 user_data
+    0x2c i32 type
+    0x30 f32 radius
+    0x40 vector3 half_extents
+    0x4c f32 w_half_extents
+    0x50 u32 runtime_code_pointer_50
+    0x54 i16 size_54
+    0x56 i16 count_56
+    0x58 u32 user_data_58
+    0x5c i32 type_5c
+    0x60 f32 radius_60
+    0x64 u32 runtime_code_pointer_64
+    0x68 enum16 shape_type 0=sphere 1=pill 2=box 3=triangle 4=polyhedron 5=multi_sphere 6=phantom 7=unused_1 8=unused_2 9=unused_3 10=unused_4 11=unused_5 12=unused_6 13=unused_7 14=list 15=mopp
+    0x6a i16 shape_index
+    0x6c i32 child_shape_size
+    0x70 vector3 rotation_i
+    0x7c f32 w_rotation_i
+    0x80 vector3 rotation_j
+    0x8c f32 w_rotation_j
+    0x90 vector3 rotation_k
+    0x9c f32 w_rotation_k
+    0xa0 vector3 translation
+    0xac f32 w_translation
+  0xa0 block triangles 0x80
+    0x0 stringid name
+    0x4 i16 material_index
+    0x6 flags16 flags 0=unused
+    0x8 f32 relative_mass_scale
+    0xc f32 friction
+    0x10 f32 restitution
+    0x14 f32 volume
+    0x18 f32 mass
+    0x1c i16 mass_distribution_index
+    0x1e i8 phantom_type_index
+    0x1f enum8 collision_group 255=no_override 0=everything 1=environment_default 2=environment_only 3=unknown_x3 4=small_crate 5=unknown_x5 6=unknown_x6 7=unknown_x7 8=unknown_x8 9=machine 10=early_mover_machine 11=unknown_xb 12=unknown_xc 13=unknown_xd 14=unknown_xe 15=unknown_xf 16=unknown_x10 17=tech_art_custom 18=unknown_x12 19=unknown_x13 20=unknown_x14 21=unknown_x15 22=unknown_x16 23=huge_vehicle 24=unknown_x18 25=unknown_x19 26=unknown_x1a
+    0x20 u32 runtime_code_pointer
+    0x24 i16 size
+    0x26 i16 count
+    0x28 u32 user_data
+    0x2c i32 type
+    0x30 f32 radius
+    0x34 i16 welding_info
+    0x36 i8 welding_type
+    0x37 i8 is_extruded
+    0x40 vector3 point_a
+    0x4c f32 w_point_a
+    0x50 vector3 point_b
+    0x5c f32 w_point_b
+    0x60 vector3 point_c
+    0x6c f32 w_point_c
+    0x70 vector3 extrusion
+    0x7c f32 w_extrusion
+  0xac block polyhedra 0x80
+    0x0 stringid name
+    0x4 i16 material_index
+    0x6 flags16 flags 0=unused
+    0x8 f32 relative_mass_scale
+    0xc f32 friction
+    0x10 f32 restitution
+    0x14 f32 volume
+    0x18 f32 mass
+    0x1c i16 mass_distribution_index
+    0x1e i8 phantom_type_index
+    0x1f enum8 collision_group 255=no_override 0=everything 1=environment_default 2=environment_only 3=unknown_x3 4=small_crate 5=unknown_x5 6=unknown_x6 7=unknown_x7 8=unknown_x8 9=machine 10=early_mover_machine 11=unknown_xb 12=unknown_xc 13=unknown_xd 14=unknown_xe 15=unknown_xf 16=unknown_x10 17=tech_art_custom 18=unknown_x12 19=unknown_x13 20=unknown_x14 21=unknown_x15 22=unknown_x16 23=huge_vehicle 24=unknown_x18 25=unknown_x19 26=unknown_x1a
+    0x20 u32 runtime_code_pointer
+    0x24 i16 size
+    0x26 i16 count
+    0x28 u32 user_data
+    0x2c i32 type
+    0x30 f32 radius
+    0x40 vector3 axis_aligned_bounding_box_half_extents
+    0x4c f32 w_axis_aligned_bounding_box_half_extents
+    0x50 vector3 axis_aligned_bounding_box_center
+    0x5c f32 w_axis_aligned_bounding_box_center
+    0x60 u32 runtime_four_vectors_pointer
+    0x64 i32 four_vectors_size
+    0x68 u32 four_vectors_capacity
+    0x6c i32 number_of_vertices
+    0x70 u32 runtime_plane_equations_pointer
+    0x74 i32 plane_equations_size
+    0x78 u32 plane_equations_capacity
+    0x7c i32 connectivity
+  0xb8 block polyhedron_four_vectors 0x30
+    0x0 vector3 four_vectors_x
+    0xc f32 w_four_vectors_x
+    0x10 vector3 four_vectors_y
+    0x1c f32 w_four_vectors_y
+    0x20 vector3 four_vectors_z
+    0x2c f32 w_four_vectors_z
+  0xc4 block polyhedron_plane_equations 0x10
+    0x0 vector3 plane_equations
+    0xc f32 w_plane_equations
+  0xd0 block mass_distributions 0x40
+    0x0 vector3 center_of_mass
+    0xc f32 w_center_of_mass
+    0x10 vector3 inertia_tensor_i
+    0x1c f32 w_inertia_tensor_i
+    0x20 vector3 inertia_tensor_j
+    0x2c f32 w_inertia_tensor_j
+    0x30 vector3 inertia_tensor_k
+    0x3c f32 w_inertia_tensor_k
+  0xdc block lists 0x50
+    0x0 u32 runtime_code_pointer
+    0x4 i16 size
+    0x6 i16 count
+    0x8 u32 user_data
+    0xc i32 type
+    0x10 u32 runtime_code_pointer_10
+    0x14 i8 disable_welding
+    0x15 i8 collection_type
+    0x16 i16 unknown_16
+    0x18 u32 runtime_list_pointer
+    0x1c i32 child_shapes_size
+    0x20 u32 child_shapes_capacity
+    0x2c f32 unknown_2c
+    0x30 vector3 axis_aligned_bounding_box_half_extents
+    0x3c f32 w_axis_aligned_bounding_box_half_extents
+    0x40 vector3 axis_aligned_bounding_box_center
+    0x4c f32 w_axis_aligned_bounding_box_center
+  0xe8 block list_shapes 0x10
+    0x0 enum16 shape_type 0=sphere 1=pill 2=box 3=triangle 4=polyhedron 5=multi_sphere 6=phantom 7=unused_1 8=unused_2 9=unused_3 10=unused_4 11=unused_5 12=unused_6 13=unused_7 14=list 15=mopp
+    0x2 i16 shape_index
+    0x8 u32 unknown_8
+    0xc i32 number_of_child_shapes
+  0xf4 block mopps 0x20
+    0x0 u32 runtime_code_pointer
+    0x4 i16 size
+    0x6 i16 count
+    0x8 u32 user_data
+    0xc i32 type
+    0x10 u32 runtime_child_shape_vtable_pointer
+    0x14 enum16 shape_type 0=sphere 1=pill 2=box 3=triangle 4=polyhedron 5=multi_sphere 6=phantom 7=unused_1 8=unused_2 9=unused_3 10=unused_4 11=unused_5 12=unused_6 13=unused_7 14=list 15=mopp
+    0x16 i16 shape_index
+    0x18 u32 runtime_mopp_code_pointer
+  0x100 dataref mopp_codes
+  0x114 block hinge_constraints 0x78
+    0x0 stringid name
+    0x4 i16 node_a_index
+    0x6 i16 node_b_index
+    0x8 f32 a_scale
+    0xc vector3 a_forward
+    0x18 vector3 a_left
+    0x24 vector3 a_up
+    0x30 point3 a_position
+    0x3c f32 b_scale
+    0x40 vector3 b_forward
+    0x4c vector3 b_left
+    0x58 vector3 b_up
+    0x64 point3 b_position
+    0x70 i16 edge_index
+    0x72 i16 unknown_72
+  0x120 block ragdoll_constraints 0x94
+    0x0 stringid name
+    0x4 i16 node_a_index
+    0x6 i16 node_b_index
+    0x8 f32 a_scale
+    0xc vector3 a_forward
+    0x18 vector3 a_left
+    0x24 vector3 a_up
+    0x30 point3 a_position
+    0x3c f32 b_scale
+    0x40 vector3 b_forward
+    0x4c vector3 b_left
+    0x58 vector3 b_up
+    0x64 point3 b_position
+    0x70 i16 edge_index
+    0x72 i16 unknown_72
+    0x78 rangef twist
+    0x80 rangef cone
+    0x88 rangef plane
+    0x90 f32 maximum_friction_torque
+  0x12c block regions 0x10
+    0x0 stringid name
+    0x4 block permutations 0x10
+      0x0 stringid name
+      0x4 block rigid_bodies 0x2
+        0x0 i16 rigid_body_index
+  0x138 block nodes 0xc
+    0x0 stringid name
+    0x4 flags16 flags 0=does_not_animate
+    0x6 i16 parent_index
+    0x8 i16 sibling_index
+    0xa i16 child_index
+  0x150 block point_to_path_curves 0x14
+    0x0 stringid name
+    0x4 i16 node_index
+    0x6 i16 unknown_6
+    0x8 block points 0x10
+      0x0 point3 position
+      0xc f32 t_value
+  0x15c block limited_hinge_constraints 0x84
+    0x0 stringid name
+    0x4 i16 node_a_index
+    0x6 i16 node_b_index
+    0x8 f32 a_scale
+    0xc vector3 a_forward
+    0x18 vector3 a_left
+    0x24 vector3 a_up
+    0x30 point3 a_position
+    0x3c f32 b_scale
+    0x40 vector3 b_forward
+    0x4c vector3 b_left
+    0x58 vector3 b_up
+    0x64 point3 b_position
+    0x70 i16 edge_index
+    0x72 i16 unknown_72
+    0x78 f32 limit_friction
+    0x7c ranged limit_angle
+  0x168 block ball_and_socket_constraints 0x78
+    0x0 stringid name
+    0x4 i16 node_a_index
+    0x6 i16 node_b_index
+    0x8 f32 a_scale
+    0xc vector3 a_forward
+    0x18 vector3 a_left
+    0x24 vector3 a_up
+    0x30 point3 a_position
+    0x3c f32 b_scale
+    0x40 vector3 b_forward
+    0x4c vector3 b_left
+    0x58 vector3 b_up
+    0x64 point3 b_position
+    0x70 i16 edge_index
+    0x72 i16 unknown_72
+  0x174 block stiff_spring_constraints 0x7c
+    0x0 stringid name
+    0x4 i16 node_a_index
+    0x6 i16 node_b_index
+    0x8 f32 a_scale
+    0xc vector3 a_forward
+    0x18 vector3 a_left
+    0x24 vector3 a_up
+    0x30 point3 a_position
+    0x3c f32 b_scale
+    0x40 vector3 b_forward
+    0x4c vector3 b_left
+    0x58 vector3 b_up
+    0x64 point3 b_position
+    0x70 i16 edge_index
+    0x72 i16 unknown_72
+    0x78 f32 spring_length
+  0x180 block prismatic_constraints 0x84
+    0x0 stringid name
+    0x4 i16 node_a_index
+    0x6 i16 node_b_index
+    0x8 f32 a_scale
+    0xc vector3 a_forward
+    0x18 vector3 a_left
+    0x24 vector3 a_up
+    0x30 point3 a_position
+    0x3c f32 b_scale
+    0x40 vector3 b_forward
+    0x4c vector3 b_left
+    0x58 vector3 b_up
+    0x64 point3 b_position
+    0x70 i16 edge_index
+    0x72 i16 unknown_72
+    0x78 rangef limit_angle
+    0x80 f32 maximum_friction_force
+  0x18c block phantoms 0x2c
+    0x0 u32 runtime_code_pointer
+    0x4 i16 size
+    0x6 i16 count
+    0x8 u32 user_data
+    0xc i32 type
+    0x10 enum16 shape_type 0=sphere 1=pill 2=box 3=triangle 4=polyhedron 5=multi_sphere 6=phantom 7=unused_1 8=unused_2 9=unused_3 10=unused_4 11=unused_5 12=unused_6 13=unused_7 14=list 15=mopp
+    0x12 i16 shape_index
+    0x14 u32 runtime_child_shape_vtable_pointer
+    0x18 u32 runtime_self_pointer
+    0x1c u32 runtime_code_pointer_1c
+    0x20 i16 size_20
+    0x22 i16 count_22
+    0x24 u32 user_data_24
+    0x28 i32 type_28
