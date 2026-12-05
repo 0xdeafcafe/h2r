@@ -19,7 +19,7 @@ Evidence labels: **E** engine code, **V** checked on the disc, **D** a choice.
 | Header, physics | object header (type, bounds, model chain, predicted resources); physics model from Halo 1's collision ([rebuild.md](rebuild.md#physics-models-from-halo-1-h1objectsphysics-rebuildphysics_model)); camera field of view |
 | Type, flags | vehicle type (Halo 1 `vehi +0x2f4`, `u16`); flags' low half (Halo 1 `+0x2f0`) |
 | Drive | seats, unit weapons, powered mass points, speeds and accelerations (cache values per tick times 30 and 900 into seconds, `rebuild::vehicle_with_tuning`), ground contact, gravity and slope words of Halo 1's `phys` |
-| References | unit weapons are the converted Halo 1 weapons; attachments and creation effect are Halo 1's ([objects.md](objects.md#object-attachments)); HUD (`unhi`) and damage stay null (no converted Halo 1 tag) |
+| References | unit weapons are the converted Halo 1 weapons, whose barrels spend no rounds ([objects-build-weapons.md](objects-build-weapons.md#vehicle-weapons-built)); attachments and creation effect are Halo 1's ([objects.md](objects.md#object-attachments)); HUD (`unhi`) and damage stay null (no converted Halo 1 tag) |
 
 ### Seats
 

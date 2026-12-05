@@ -244,6 +244,9 @@ pub struct WeaponParts {
     /// The weapon class and type a unit's graph holds it by
     /// ([`WEAPON_CLASS`], [`WEAPON_TYPE_NAME`]); `None` leaves both null.
     pub animation: Option<(String, String)>,
+    /// A Halo 1 vehicle carries it (`unit +0x2d8`): its barrels spend no
+    /// rounds ([`vehicle_barrel`]).
+    pub vehicle: bool,
 }
 
 /// One firing effect of a barrel (`barrels.firing_effects`, `0x34`) from Halo
@@ -333,6 +336,56 @@ pub const MAGAZINE_RESERVE_MAXIMUM: &str = "rounds_inventory_maximum";
 /// `loaded` sit in the weapon.
 pub fn reserve_maximum(total: i16, loaded: i16) -> u16 {
     total.saturating_sub(loaded).max(0) as u16
+}
+
+/// Barrel `+0x28` (i16): the magazine a shot takes rounds from, -1 for
+/// none. E: the barrel start `0x102540` reads it; at -1 it skips the
+/// magazine's rounds and reload state (`sim_objects::weapon_fire::start`),
+/// else a shot needs the slot's rounds (`+0x22c`) and no reload under way.
+/// V: no retail vehicle weapon on Coagulation spends a round: of the 13
+/// weapons' 17 barrels, 15 name no magazine (-1) and the wraith minigun's
+/// and spectre turret's name a magazine of 0 rounds and take 0 a shot.
+/// The scorpion's cannon barrel is -1 with a fire recovery of 2.85 s
+/// (`cannon_turret_mp`; 1.85 s on `cannon_turret`).
+pub const BARREL_NO_MAGAZINE: u16 = 0xffff;
+
+/// The seconds a vehicle weapon's barrel (Halo 1 trigger `trigger` of `w`)
+/// waits between shots for its magazine: when every shot empties the
+/// magazine (loaded maximum no more than the rounds a shot takes), each
+/// shot waits for the reload and the chamber, Halo 1's magazine `+0x14`
+/// and `+0x1c`. `None` for a trigger with no magazine, taking no rounds, or
+/// whose magazine holds more than one shot. V (Blood Gulch): the scorpion
+/// cannon's trigger 0 takes 1 of 1 loaded round with reload 0 and chamber
+/// 4, so 4 s; its machine gun names no magazine; the ghost gun's holds 50
+/// shots; the warthog gun takes 0 rounds a shot. D: the cycle as the sum.
+pub fn vehicle_shot_cycle(w: &h1::Weapon, trigger: usize) -> Option<f32> {
+    let t = w.triggers.get(trigger)?;
+    let m = w.magazines.get(usize::try_from(t.magazine).ok()?)?;
+    if t.rounds_per_shot <= 0 || m.rounds_loaded_maximum > t.rounds_per_shot {
+        return None;
+    }
+    let cycle = m.reload_time.max(0.0) + m.chamber_time.max(0.0);
+    (cycle > 0.0).then_some(cycle)
+}
+
+/// A vehicle weapon's barrel `e` for Halo 1 trigger `trigger` of `w`:
+/// no magazine ([`BARREL_NO_MAGAZINE`], the rounds a shot takes kept), and
+/// the magazine's cycle ([`vehicle_shot_cycle`]) as the fire recovery
+/// when longer than `recovery`, the one already written. Until converter
+/// version 6 the barrels kept Halo 1's magazine: the converted scorpion
+/// cannon spent its one loaded round and fired no second shell in a game
+/// run (2026-12-05, Blood Gulch): nothing reloaded it.
+pub fn vehicle_barrel(e: &mut Record, w: &h1::Weapon, trigger: usize, recovery: f32) -> Result<()> {
+    let rounds = w.triggers.get(trigger).map_or(0, |t| t.rounds_per_shot);
+    word(
+        e,
+        "magazine_index",
+        u32::from(BARREL_NO_MAGAZINE) | u32::from(rounds as u16) << 16,
+    )?;
+    if let Some(cycle) = vehicle_shot_cycle(w, trigger).filter(|c| *c > recovery) {
+        word(e, "fire_recovery_time", cycle.to_bits())?;
+    }
+    Ok(())
 }
 
 /// `weap +0x2c8`: the triggers (`0x40` each). A weapon fires only through
@@ -638,12 +691,17 @@ pub fn weapon(w: &h1::Weapon, b: &[u8], parts: &WeaponParts) -> Result<Block> {
         check_trigger_flags(i, flags)?;
         word(&mut e, "flags", barrel_flags(flags))?;
         let single = single_shot(w.weapon_type, flags, i);
+        let mut recovery = 0.0f32;
         if single || charging {
             word(&mut e, "shots_per_fire", 0x0001_0001)?; // one shot, regardless of pellet count
             let rate = f32::from_bits(u32_at(&trig[i], 4));
             if rate > 0.0 {
-                word(&mut e, "fire_recovery_time", rate.recip().to_bits())?;
+                recovery = rate.recip();
+                word(&mut e, "fire_recovery_time", recovery.to_bits())?;
             }
+        }
+        if parts.vehicle {
+            vehicle_barrel(&mut e, w, i, recovery)?;
         }
         // The MP firing path at 0x10429b dispatches on prediction type.
         let prediction = if charging { 0 } else if single { 2 } else { 1 };
