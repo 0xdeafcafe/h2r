@@ -44,10 +44,10 @@ pub struct NativeSet {
     /// Retail VR measurements by weapon definition index and arm membership by model node.
     pub weapon_grips: HashMap<u16, native_render::hand_pose::Grip>,
     pub arm_sides: HashMap<u32, Vec<Option<native_render::hand_pose::Side>>>,
-    /// Each loaded model's nodes as parts of a look-down body, by name
-    /// (`None` for an unnamed node): what the VR own body hides
-    /// (`native_render::hand_pose::body`).
-    pub body_parts: HashMap<u32, Vec<Option<native_render::hand_pose::body::BodyPart>>>,
+    /// Each loaded model as a look-down body: its nodes' parts and
+    /// parents and its skin, what the VR own body folds away and keeps
+    /// clear of the eye (`native_render::hand_pose::body::BodyRig`).
+    pub body_rigs: HashMap<u32, std::sync::Arc<native_render::hand_pose::body::BodyRig>>,
     /// The first-person item's section geometry from that same mount.
     pub section_parts: engine::render::light_gather::first_person_items::MountedParts,
 }
@@ -121,8 +121,13 @@ pub struct MarkerDraw {
 /// What draws the objects: boot's glue over the GPU models and the device.
 pub trait Host: Send + Sync {
     /// Add the visible handles and their mounted geometry to the open scene,
-    /// then enqueue the view's object stage.
-    fn frame_objects(&self, _mem: &dyn GuestMemory, _handles: &[u32], _lod: LodDetail, _scene: &mut frame_scene::SceneBuilder) {
+    /// then enqueue the view's object stage. `records` are the view's
+    /// globals and objects as the sim published them after the lighting
+    /// step (`native_scene_lists::publish_records`).
+    fn frame_objects(
+        &self, _mem: &dyn GuestMemory, _handles: &[u32], _lod: LodDetail, _records: &frame_scene::ObjectRecords,
+        _scene: &mut frame_scene::SceneBuilder,
+    ) {
         panic!("one_frame: visible objects have no frame producer");
     }
 
@@ -220,7 +225,11 @@ fn sky_in(mem: &mut dyn GuestMemory, mirror: Option<&[u32; 48]>) -> Result<(), g
     Ok(())
 }
 
-pub(crate) fn frame_objects(mem: &dyn GuestMemory, handles: &[u32]) -> Option<MarkerDraw> {
+/// `records`: the view's published records; without them the objects
+/// draw nothing (the publisher logged why), and the markers still do.
+pub(crate) fn frame_objects(
+    mem: &dyn GuestMemory, handles: &[u32], records: Option<&frame_scene::ObjectRecords>,
+) -> Option<MarkerDraw> {
     let Some(host) = host() else {
         assert!(handles.is_empty(), "one_frame: visible objects have no model host");
         return None;
@@ -246,8 +255,8 @@ pub(crate) fn frame_objects(mem: &dyn GuestMemory, handles: &[u32]) -> Option<Ma
             } else {
                 handles
             };
-            if !handles.is_empty() {
-                host.frame_objects(mem, handles, view_lod(), scene);
+            if let Some(records) = records.filter(|_| !handles.is_empty()) {
+                host.frame_objects(mem, handles, view_lod(), records, scene);
             }
             markers
         })

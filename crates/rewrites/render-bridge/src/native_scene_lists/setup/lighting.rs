@@ -348,8 +348,8 @@ fn sample_targets(
         if sections::suppressed(m, objects, handle)? {
             continue;
         }
-        let (_, radius, pixels, distance) = projected(m, body)?;
-        if lod_bytes(m, tags, handle, body, distance, radius)?.0 == 0 {
+        let (_, radius, pixels, distance) = projected(m, SceneView::Guest, body)?;
+        if lod_bytes(m, SceneView::Guest, tags, handle, body, distance, radius)?.0 == 0 {
             continue;
         }
         drawn.push(handle);

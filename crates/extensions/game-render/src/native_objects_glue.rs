@@ -887,8 +887,11 @@ impl Host for Glue {
         sky::mirror(words, height, scene);
     }
 
-    fn frame_objects(&self, mem: &dyn GuestMemory, handles: &[u32], lod: render_bridge::native_scene_lists::LodDetail, scene: &mut frame_scene::SceneBuilder) {
-        self.draw_frame_objects(mem, handles, lod, scene);
+    fn frame_objects(
+        &self, mem: &dyn GuestMemory, handles: &[u32], lod: render_bridge::native_scene_lists::LodDetail,
+        records: &frame_scene::ObjectRecords, scene: &mut frame_scene::SceneBuilder,
+    ) {
+        self.draw_frame_objects(mem, handles, lod, records, scene);
     }
 
     fn retire_map(&self) {

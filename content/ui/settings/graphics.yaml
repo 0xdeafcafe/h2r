@@ -126,8 +126,8 @@ settings:
     number: 4617
     feed: store.graphics.vr_resolution
     title: VR Resolution
-    help: How many pixels each eye of the headset stream has, against the headset's own recommended size (a Quest 3's is 2064 by 2208). Lower is lighter on the Mac and the Wi-Fi. Above 100 is untested on the encoder.
-    default: 100
+    help: How many pixels each eye of the headset stream has, against the headset's own recommended size (a Quest 3's is 2064 by 2208). Lower is lighter on the Mac and the Wi-Fi. The default is 125.
+    default: 125
     options:
       - { value: 50, label: "50%" }
       - { value: 75, label: "75%" }

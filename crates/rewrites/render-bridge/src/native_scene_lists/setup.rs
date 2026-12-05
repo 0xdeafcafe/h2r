@@ -11,7 +11,10 @@ mod residency;
 mod sections;
 mod staged;
 mod viewmodels;
-pub(crate) use viewmodels::append as append_viewmodels;
+mod view;
+pub use view::{publish as publish_records, view_record};
+use view::SceneView;
+pub(crate) use viewmodels::{append as append_viewmodels, own_body_wanted, refuse_own_body};
 pub use explain::{NoRecords, ObjectFacts, SCENE_LIGHT_WORDS, object_facts, scene_lights, why_no_records};
 pub use lighting::{SAMPLE_FRAME_DEPTH, sample_first_person, sample_roots};
 
@@ -47,7 +50,7 @@ const CAMERA_FORWARD: u32 = CAMERA + 0xc;
 const VIS_CAMERA_POSITION: u32 = 0x2a68;
 
 #[derive(Clone, Copy)]
-struct Scene<'a> {
+struct Scene<'a, 'v> {
     tags: u32,
     objects: Pool,
     frame: u32,
@@ -57,6 +60,9 @@ struct Scene<'a> {
     lod: LodDetail,
     private: bool,
     geometry: Option<DisplayGeometry<'a>>,
+    /// Where the view globals come from: the published record in the
+    /// frame step's extraction, the guest elsewhere.
+    view: SceneView<'v>,
 }
 
 #[derive(Clone, Copy)]
@@ -133,13 +139,14 @@ fn reach_distance(distance: f32, reach: f32) -> f32 {
 
 fn lod_bytes(
     m: &dyn GuestMemory,
+    view: SceneView<'_>,
     table: u32,
     handle: u32,
     body: u32,
     distance: f32,
     radius: f32,
 ) -> Result<(u8, u8)> {
-    if m.u8(FORCE_FULL_LOD)? != 0 || m.u32(at(body, 4)?)? & (1 << 19) != 0 {
+    if view.force_full_lod(m)? != 0 || m.u32(at(body, 4)?)? & (1 << 19) != 0 {
         return Ok((255, 255));
     }
     let object = tag(m, table, m.u32(body)?)?;
@@ -194,22 +201,22 @@ fn lod_bytes(
     Ok((byte(visible)?, byte(detail)?))
 }
 
-pub(super) fn section_flags(m: &dyn GuestMemory, vis: u32, tags: u32, flags: u16) -> Result<u32> {
+pub(super) fn section_flags(m: &dyn GuestMemory, view: SceneView<'_>, vis: u32, tags: u32, flags: u16) -> Result<u32> {
     let flags = u32::from(flags);
     let mut section = ((((flags >> 2) & 0x2c00) | (flags & 0x4000)) >> 9) | ((flags & 0x200) << 5);
-    if m.u8(at(vis, VIS_FLAGS)?)? & 0x80 != 0 {
+    if view.vis_flags(m, vis)? as u8 & 0x80 != 0 {
         section |= 1;
     }
-    if m.u32(VIEW_CATEGORY)? == 3 {
-        let sky = m.u32(VIEW_SKY_DATUM)?;
+    if view.category(m)? == 3 {
+        let sky = view.sky(m)?;
         if sky != NONE
             && flags & 0x400 == 0
-            && m.f32(SKY_FADE_FRACTION)? == m.f32(DISTANCE_EPSILON)?
+            && view.sky_fade_fraction(m)? == m.f32(DISTANCE_EPSILON)?
             && m.u8(tag(m, tags, sky)?)? & 2 == 0
         {
             section |= 0x100;
         }
-        if m.u8(SKY_FLAT_AMBIENT)? == 0 || flags & 0x400 != 0 {
+        if view.sky_flat_ambient(m)? == 0 || flags & 0x400 != 0 {
             section |= 0x80;
         }
     }
@@ -247,24 +254,24 @@ fn eye_origin(camera: [f32; 3], eyes: Option<[f32; 3]>) -> [f32; 3] {
     eyes.filter(|p| p.iter().all(|v| v.is_finite())).unwrap_or(camera)
 }
 
-fn projected(m: &dyn GuestMemory, body: u32) -> Result<([f32; 3], f32, f32, f32)> {
+fn projected(m: &dyn GuestMemory, view: SceneView<'_>, body: u32) -> Result<([f32; 3], f32, f32, f32)> {
     let [px, py, pz] = m.vec3(at(body, 0x30)?)?;
     let radius = m.f32(at(body, 0x3c)?)?;
-    let [x, y, z, w] = PROJECTION_DEPTH;
-    let [x, y, z, w] = [m.f32(x)?, m.f32(y)?, m.f32(z)?, m.f32(w)?];
+    let projection = view.projection(m)?;
+    let [x, y, z, w] = projection.depth_row;
     let depth = (((z * pz + y * py) + x * px) + w).abs();
     let min_depth = m.f32(MIN_DEPTH)?;
     let depth = if depth > min_depth { depth } else { min_depth };
-    let pixel_size = (((m.f32(PIXEL_SCALE)? / depth) * radius) * m.f32(SIZE_FACTOR)?)
-        * m.f32(OBJECT_SIZE_SCALE)?;
-    let [cx, cy, cz] = eye_origin(m.vec3(CAMERA)?, native_render::immersive::gather_origin());
+    let pixel_size = (((projection.pixel_scale / depth) * radius) * m.f32(SIZE_FACTOR)?)
+        * projection.object_size_scale;
+    let [cx, cy, cz] = eye_origin(projection.camera, native_render::immersive::gather_origin());
     let (dx, dy, dz) = (
         f64::from(px) - f64::from(cx),
         f64::from(py) - f64::from(cy),
         f64::from(pz) - f64::from(cz),
     );
     let distance =
-        (((dz * dz + dy * dy) + dx * dx).sqrt() * f64::from(m.f32(CAMERA_DISTANCE_SCALE)?)) as f32;
+        (((dz * dz + dy * dy) + dx * dx).sqrt() * f64::from(projection.distance_scale)) as f32;
     let values = [px, py, pz, radius, depth, pixel_size, distance];
     if !values.into_iter().all(f32::is_finite) {
         return Err(Refusal::Unsupported(UnsupportedRefusal::Projection {
@@ -300,12 +307,12 @@ fn setup(m: &dyn GuestMemory, cpu: &CpuAbi, lod: LodDetail) -> Result<Output> {
     let handle = m.u32(at(list.column(m, 0xc)?, index * 4)?)?;
     let objects = Pool::read(m, ptr(m, OBJECTS)?, 12)?;
     let body = objects.body(m, handle)?;
-    let (centre, radius, pixel_size, distance) = projected(m, body)?;
+    let (centre, radius, pixel_size, distance) = projected(m, SceneView::Guest, body)?;
 
     let tags = ptr(m, TAGS)?;
-    let (opacity, _) = lod_bytes(m, tags, handle, body, distance, radius)?;
+    let (opacity, _) = lod_bytes(m, SceneView::Guest, tags, handle, body, distance, radius)?;
     let row_flags = m.u16(at(list.column(m, 8)?, index * 2)?)?;
-    let flags = section_flags(m, vis, tags, row_flags)?;
+    let flags = section_flags(m, SceneView::Guest, vis, tags, row_flags)?;
     let mask = if row_flags & 0x800 == 0 {
         m.u16(at(list.column(m, 0x14)?, index * 2)?)?
     } else {
@@ -317,6 +324,7 @@ fn setup(m: &dyn GuestMemory, cpu: &CpuAbi, lod: LodDetail) -> Result<Output> {
         lod,
         private: false,
         geometry: None,
+        view: SceneView::Guest,
         objects,
         frame: m.u32(FRAME)?,
         vis,
@@ -560,7 +568,7 @@ pub fn display_model(
 pub fn display_model_why(
     m: &dyn GuestMemory, handle: u32, lod: LodDetail, geometry: Option<DisplayGeometry<'_>>,
 ) -> std::result::Result<(frame_scene::ObjectFrame, u32, Vec<DisplaySection>), String> {
-    let mut models = model_records(m, handle, lod, geometry, None).map_err(|why| format!("{why:?}"))?;
+    let mut models = model_records(m, SceneView::Guest, handle, lod, geometry, None).map_err(|why| format!("{why:?}"))?;
     match models.len() {
         1 => Ok(models.pop().unwrap()),
         n => Err(format!("{n} records (suppressed, faded out or no model selected when 0)")),
@@ -573,11 +581,14 @@ type ModelSections = (frame_scene::ObjectFrame, u32, Vec<DisplaySection>);
 /// object or one without a selected model contributes no records.
 /// The root and its attachments' records for one_frame. Sections remap
 /// their nodes from `mounted`, the native renderer's models, and their
-/// parts are `parts`' sections of the same models.
+/// parts are `parts`' sections of the same models. The view's globals are
+/// `view`, the record the sim published after the view's lighting step
+/// ([`publish_records`]); none is read from the guest.
 pub fn frame_models(
-    m: &dyn GuestMemory, handle: u32, lod: LodDetail, mounted: DisplayGeometry<'_>, parts: &MountedSections<'_>,
+    m: &dyn GuestMemory, view: &frame_scene::ViewRecord, handle: u32, lod: LodDetail, mounted: DisplayGeometry<'_>,
+    parts: &MountedSections<'_>,
 ) -> std::result::Result<Vec<ModelSections>, FrameModelsError> {
-    model_records(m, handle, lod, Some(mounted), Some(parts)).map_err(|why| match why {
+    model_records(m, SceneView::Record(view), handle, lod, Some(mounted), Some(parts)).map_err(|why| match why {
         // The frame step reads matrices and never builds them
         // (docs/rewrites/sim-bridge/sim-render-split.md, "2. Node matrices"): a pose
         // no tick has built yet is a named gap, not a refusal to panic on.
@@ -627,7 +638,7 @@ impl std::fmt::Display for FrameModelsError {
 /// `parts`: one_frame's walk ([`frame_models`]), with the attachments and
 /// each record's parts; `None` for the display views' root alone.
 fn model_records(
-    m: &dyn GuestMemory, handle: u32, lod: LodDetail, geometry: Option<DisplayGeometry<'_>>,
+    m: &dyn GuestMemory, view: SceneView<'_>, handle: u32, lod: LodDetail, geometry: Option<DisplayGeometry<'_>>,
     parts: Option<&MountedSections<'_>>,
 ) -> Result<Vec<ModelSections>> {
     let attachments = parts.is_some();
@@ -636,23 +647,23 @@ fn model_records(
     if sections::suppressed(m, objects, handle)? {
         return Ok(Vec::new());
     }
-    let (centre, radius, pixels, distance) = projected(m, body)?;
+    let (centre, radius, pixels, distance) = projected(m, view, body)?;
     let scene = Scene {
-        tags: ptr(m, TAGS)?, objects, frame: m.u32(FRAME)?, vis: MAIN_VIS,
-        kind: 0, retry: false, lod, private: true, geometry,
+        tags: ptr(m, TAGS)?, objects, frame: view.frame(m)?, vis: MAIN_VIS,
+        kind: 0, retry: false, lod, private: true, geometry, view,
     };
     let tags = scene.tags;
     // LOD Distance's reach carries the disappear and fade distances out
     // (`frame_types::draw_reach`); the guest's own setup call above keeps
     // the retail ones.
-    let (opacity, _) = lod_bytes(m, scene.tags, handle, body, reach_distance(distance, draw_reach::objects()), radius)?;
+    let (opacity, _) = lod_bytes(m, view, scene.tags, handle, body, reach_distance(distance, draw_reach::objects()), radius)?;
     // The display gather supplies the object set, without the optional
     // secondary clipping plane, restriction list, or cluster subpart mask.
     if opacity == 0 {
         return Ok(Vec::new());
     }
     let parent = m.u32(at(body, 0x14)?)?;
-    let view_flags = m.u32(at(MAIN_VIS, VIS_FLAGS)?)?;
+    let view_flags = view.vis_flags(m, MAIN_VIS)?;
     // A fading object draws (`frame_models`: each record's fade byte
     // masks its draws with the stipple, `DisplaySection::fade`); the
     // display views have no stipple to draw it with.
@@ -668,7 +679,7 @@ fn model_records(
     }
     let state = ObjectState {
         centre, radius, pixels, distance, opacity, lock_pose: false,
-        flags: section_flags(m, MAIN_VIS, scene.tags, 0xf000)?, mode: 1 | 0x208, clip_mask: u16::MAX,
+        flags: section_flags(m, view, MAIN_VIS, scene.tags, 0xf000)?, mode: 1 | 0x208, clip_mask: u16::MAX,
         group: 31, group_cookie: NONE, group_counter: 0, attachment: NONE,
         mirror_alpha: 0., effect_alpha: 0., group_depth: 0., mirror_mode: false,
     };
@@ -782,8 +793,8 @@ fn model_records(
     Ok(models)
 }
 
-struct Walk<'a> {
-    scene: Scene<'a>,
+struct Walk<'a, 'v> {
+    scene: Scene<'a, 'v>,
     ancestors: Vec<u32>,
     /// The group counter of a private walk, which has no guest counter
     /// (`ObjectState::group_counter` is 0): the walk numbers its own groups.
@@ -804,7 +815,7 @@ pub(super) struct WrittenRecord {
     pub lighting: u32,
 }
 
-impl Walk<'_> {
+impl Walk<'_, '_> {
     fn visit(
         &mut self,
         m: &mut Staged<'_>,
@@ -919,8 +930,7 @@ impl Walk<'_> {
     }
 
     fn depth(&self, m: &dyn GuestMemory, centre: [f32; 3]) -> Result<f32> {
-        let eye = m.vec3(at(self.scene.vis, VIS_CAMERA_POSITION)?)?;
-        let forward = m.vec3(CAMERA_FORWARD)?;
+        let (eye, forward) = self.scene.view.eye_forward(m, self.scene.vis)?;
         let x = (centre[0] - eye[0]) * forward[0];
         let y = (centre[1] - eye[1]) * forward[1];
         let z = (centre[2] - eye[2]) * forward[2];
@@ -1331,6 +1341,15 @@ mod setup_tests {
         assert_eq!([pose(&m, ROOT), pose(&m, CHILD)], before);
     }
 
+    /// [`frame_models`] with the view's record taken from `m` as the
+    /// publisher takes it after the lighting step.
+    fn frame_models_now(
+        m: &FakeGuest, handle: u32, lod: LodDetail, mounted: DisplayGeometry<'_>, parts: &MountedSections<'_>,
+    ) -> std::result::Result<Vec<ModelSections>, FrameModelsError> {
+        let view = view::view_record(m).expect("the fixture's view globals read");
+        frame_models(m, &view, handle, lod, mounted, parts)
+    }
+
     /// Every model mounted with two empty section remaps.
     static TEST_MAPS: [Vec<u8>; 2] = [Vec::new(), Vec::new()];
     fn test_maps(_: u32) -> Option<&'static [Vec<u8>]> {
@@ -1362,7 +1381,7 @@ mod setup_tests {
         for index in 0..2 {
             m.put_u32(SECTIONS + 0x5c * index + 0x34, 0);
         }
-        let frames = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap();
+        let frames = frame_models_now(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap();
         assert_eq!(frames.len(), 2);
         for (_, _, sections) in &frames {
             let parts: Vec<_> = sections.iter().flat_map(|s| s.parts.iter()).collect();
@@ -1370,15 +1389,30 @@ mod setup_tests {
             assert_eq!((parts[0].part, parts[0].shader, parts[0].layers), (0, 0x4141_0004, 1 << 3));
         }
         let unmounted = |_: u32| -> Option<&'static [engine::render::light_gather::first_person_items::SectionParts]> { None };
-        let frames = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &unmounted).unwrap();
+        let frames = frame_models_now(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &unmounted).unwrap();
         assert_eq!(frames.len(), 2);
         assert!(frames.iter().flat_map(|(_, _, s)| s).all(|s| s.parts.is_empty()));
+    }
+
+    /// The frame step's extraction takes the view's globals from the record
+    /// published after the lighting step, not from the arena: the first
+    /// person's owner changed in the arena after the record was taken
+    /// (which would make the root the first person, a refusal) is not seen.
+    #[test]
+    fn frame_models_reads_the_views_globals_from_the_record_not_the_arena() {
+        let (mut m, _) = fixture();
+        let view = view::view_record(&m).unwrap();
+        m.put_u32(sections::FIRST_PERSON_OWNER, ROOT_HANDLE);
+        assert!(frame_models_now(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).is_err());
+        let frames = frame_models(&m, &view, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap();
+        let handles: Vec<_> = frames.iter().map(|(frame, _, _)| frame.handle).collect();
+        assert_eq!(handles, [ROOT_HANDLE, CHILD_HANDLE]);
     }
 
     #[test]
     fn frame_models_distinguishes_attachments_hidden_objects_and_invalid_models() {
         let (mut m, _) = fixture();
-        let frames = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap();
+        let frames = frame_models_now(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap();
         let handles: Vec<_> = frames.iter().map(|(frame, _, _)| frame.handle).collect();
         assert_eq!(handles, [ROOT_HANDLE, CHILD_HANDLE]);
         for (_, _, sections) in &frames {
@@ -1391,11 +1425,11 @@ mod setup_tests {
             );
         }
         m.put_u8(OBJECT_SLOTS + 2, 0x10);
-        assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap().is_empty());
+        assert!(frame_models_now(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap().is_empty());
         m.put_u8(OBJECT_SLOTS + 2, 0).put_u32(DEFINITION + 0x38, NONE);
-        assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap().is_empty());
+        assert!(frame_models_now(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap().is_empty());
         m.put_u32(DEFINITION + 0x38, 0xdead_beef);
-        assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).is_err());
+        assert!(frame_models_now(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).is_err());
     }
 
     /// A pose no tick has built (the first frames of a level) is a named
@@ -1406,12 +1440,12 @@ mod setup_tests {
         let (mut m, _) = fixture();
         m.put_u32(HLMT + 0xc4, 0b11);
         m.put_u16(ROOT + 0x112, 0x500).put_u32(ROOT + 4, (1 << 19) | (1 << 24) | DIRTY);
-        let Err(err) = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts) else { panic!("a dirty pose draws nothing") };
+        let Err(err) = frame_models_now(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts) else { panic!("a dirty pose draws nothing") };
         assert!(matches!(err, FrameModelsError::DirtyPose { .. }), "{err}");
         assert!(err.to_string().starts_with("Palette(dirty pose: section "));
         let flags = m.u32(ROOT + 4).unwrap();
         m.put_u32(ROOT + 4, flags & !DIRTY);
-        assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).is_ok());
+        assert!(frame_models_now(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).is_ok());
     }
 
     /// The intro's Pelicans (03a_oldmombasa): body flags 0x1099b22 (cinematic
@@ -1421,7 +1455,7 @@ mod setup_tests {
     fn a_cinematic_vehicle_with_attachments_flag_makes_records() {
         let (mut m, _) = fixture();
         m.put_u32(ROOT + 4, 0x0109_9b22).put_u8(OBJECT_SLOTS + 2, 0x47);
-        let frames = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap();
+        let frames = frame_models_now(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap();
         assert!(frames.iter().any(|(f, _, _)| f.handle == ROOT_HANDLE), "the root has records");
     }
 
@@ -1433,7 +1467,7 @@ mod setup_tests {
         let (mut m, _) = fixture();
         m.put_u32(HLMT + 0xf4, 0x1234_5678).put_u32(HLMT + 0xf8, 0x0300_05a6);
         m.put_u16(ROOT + 0xc0, 0x140);
-        let with = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap();
+        let with = frame_models_now(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap();
         assert!(!with.is_empty(), "the overlay walk draws");
     }
 
@@ -1448,7 +1482,7 @@ mod setup_tests {
         m.map(MAIN_VIS + 0x2a68, 16).map(0x0045_db00, 0x100).map(0x0044_09d4, 8).map(0x0044_aed4, 8).map(0x0050_9410, 8).put_f32(0x0045_dbc0, 1.0); let shield = shield_hit(&mut m, 0x88); m.put_f32(ROOT + 0xf4, 0.0);
         m.put_u32(HLMT + 0xf4, shield).put_u32(HLMT + 0xf8, 0x0300_05a6);
         m.put_u16(ROOT + 0xc0, 0x140).put_f32(ONE, 1.0);
-        let frames = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap();
+        let frames = frame_models_now(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap();
         let root: Vec<_> = frames.iter().filter(|(f, _, _)| f.handle == ROOT_HANDLE)
             .flat_map(|(_, _, sections)| sections.iter().flat_map(|s| s.parts.iter()))
             .collect();
@@ -1467,10 +1501,10 @@ mod setup_tests {
         m.put_u16(ROOT + 0xc0, 0x140);
         for function in [0, 0x0300_05a6, 0x0400_05a7] {
             m.put_u32(HLMT + 0xf8, function);
-            assert!(frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).is_ok(), "{function:#x}");
+            assert!(frame_models_now(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).is_ok(), "{function:#x}");
         }
         m.put_u32(HLMT + 0xf8, 0x0300_1234);
-        let Err(err) = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts) else { panic!("an export function is a gap") };
+        let Err(err) = frame_models_now(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts) else { panic!("an export function is a gap") };
         assert_eq!(
             err,
             FrameModelsError::FunctionOverlay { attachment: 0x1234_5678, function: 0x0300_1234, flags: 0x140 }
@@ -1478,7 +1512,7 @@ mod setup_tests {
         assert!(err.to_string().starts_with("function overlay: attachment 0x12345678"));
         m.put_u32(HLMT + 0xf8, 0).put_u16(ROOT + 0xc0, 0x340);
         assert!(matches!(
-            frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts),
+            frame_models_now(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts),
             Err(FrameModelsError::FunctionOverlay { .. })
         ));
     }
@@ -1492,7 +1526,7 @@ mod setup_tests {
     fn frame_models_draws_a_shield_variant_overlay_in_the_sorted_list() {
         let (mut m, _) = fixture();
         let shield = shield_hit(&mut m, 0x88);
-        let frames = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap();
+        let frames = frame_models_now(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap();
         let root: Vec<_> = frames.iter().filter(|(f, _, _)| f.handle == ROOT_HANDLE)
             .flat_map(|(_, _, sections)| sections.iter().flat_map(|s| s.parts.iter()))
             .collect();
@@ -1594,7 +1628,7 @@ mod setup_tests {
             .put_f32(BYTE_SCALE, 255.0)
             .put_f32(HLMT + 0x28, 200_000.0)
             .put_f32(HLMT + 0x2c, 0.0);
-        let frames = frame_models(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap();
+        let frames = frame_models_now(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap();
         let root: Vec<_> = frames.iter().filter(|(f, _, _)| f.handle == ROOT_HANDLE).collect();
         assert!(root.iter().flat_map(|(_, _, s)| s).all(|s| s.fade == 127));
         assert!(!root.is_empty());

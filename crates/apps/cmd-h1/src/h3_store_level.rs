@@ -1,0 +1,536 @@
+//! The level step of `h2 import halo3`: a Halo 3 map's scenario as a Halo 2
+//! scenario in the store, and the level's entry under `<store>/halo3/levels/`
+//! (docs/tools/h3/scenario.md, "The import's level step").
+//!
+//! | Input | From |
+//! |---|---|
+//! | the level's content: `base`, `[fog]` | `content/halo3/levels/<stem>.toml` ([`content_of`]) |
+//! | the item rows | `content/halo3/sandboxes/halo3.sandbox.yaml`, `content/core/sandboxes/halo2.sandbox.yaml`, `content/halo1/sandboxes/halo1.sandbox.yaml` ([`Rows`]) |
+//! | the base elements | the first start, netgame flag and netgame equipment entry of the base level's scenario in the store, `h2 tags extract` ([`read_bases`]) |
+//! | the structure BSPs and their material keys | the import's structure step |
+//!
+//! It puts the placeholder shaders (a copy of [`PLACEHOLDER`] under each
+//! material key the structure BSPs name, until the material families of
+//! slice 11) and the scenario, records each unmapped entry of the
+//! conversion as a named error under its Halo 3 tag's key, and enters the
+//! level with the native sandbox [`NATIVE`]. A step that cannot run (no
+//! level content, no base, a structure BSP that did not convert) refuses the
+//! level with a named error under the scenario's key.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{Read, Seek};
+use std::path::Path;
+
+use h1_assets::sky::h1::Fog;
+use h1store::key::Game;
+use h1store::{Built, Error as StoreError, LevelEntry, LevelKind, Outcome, Source, Store};
+use h3convert::scenario::{self, Bases, BspRef, Level, Object, Report};
+use h3map::resource::MapSet;
+use map::FourCC;
+use map::build::Block;
+use map::scenario_layout::{BlockKind, block as layout_of};
+use tags::repo::{LooseTag, TagKey, TagRepo, TagSource, Value};
+use workspace::sandbox::{Row, Sandbox};
+
+use crate::h3_store_import::{CONVERTER, Counts};
+
+/// A Halo 3 level's native sandbox: its items are Halo 2's (the store holds
+/// no Halo 3 weapon yet, slice 13), and a `halo1` build swaps them by role.
+pub const NATIVE: &str = "halo2";
+
+/// The Halo 2 shader each placeholder material key holds.
+pub const PLACEHOLDER: &str = "shaders\\invalid";
+
+/// The authored content of a Halo 3 level.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LevelContent {
+    /// The retail Halo 2 level whose first start, flag and item element are
+    /// the bases.
+    pub base: String,
+    /// The level's Halo 2 fog.
+    pub fog: Fog,
+}
+
+/// The content of level `stem` from the checkout's `content` folder.
+pub fn content_of(content: &Path, stem: &str) -> Result<LevelContent, String> {
+    let path = content.join("halo3").join("levels").join(format!("{stem}.toml"));
+    let text = std::fs::read_to_string(&path)
+        .map_err(|e| format!("{}: {e} (the level's authored content)", path.display()))?;
+    parse_content(&text).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn number(v: &toml::Value) -> Option<f32> {
+    v.as_float().or_else(|| v.as_integer().map(|i| i as f64)).map(|f| f as f32)
+}
+
+/// Reads a level content file: `base` and `[fog]` (`color`, `density`,
+/// `start`, `opaque`), nothing else.
+pub fn parse_content(text: &str) -> Result<LevelContent, String> {
+    let t: toml::Table = text.parse().map_err(|e: toml::de::Error| e.to_string())?;
+    if let Some(k) = t.keys().find(|k| !["base", "fog"].contains(&k.as_str())) {
+        return Err(format!("unknown key {k}"));
+    }
+    let base = t
+        .get("base")
+        .and_then(|v| v.as_str())
+        .ok_or("no base: the retail Halo 2 level whose elements the conversion writes over")?
+        .to_ascii_lowercase();
+    let fog = t
+        .get("fog")
+        .and_then(|v| v.as_table())
+        .ok_or("no [fog]: the level's authored Halo 2 fog")?;
+    if let Some(k) = fog
+        .keys()
+        .find(|k| !["color", "density", "start", "opaque"].contains(&k.as_str()))
+    {
+        return Err(format!("[fog]: unknown key {k}"));
+    }
+    let num = |k: &str| fog.get(k).and_then(number).ok_or_else(|| format!("[fog]: no number {k}"));
+    let color: Vec<Option<f32>> = fog
+        .get("color")
+        .and_then(|v| v.as_array())
+        .ok_or("[fog]: no color")?
+        .iter()
+        .map(number)
+        .collect();
+    let [Some(r), Some(g), Some(b)] = color[..] else {
+        return Err("[fog]: color is three numbers".into());
+    };
+    let fog = Fog {
+        color: [r, g, b],
+        max_density: num("density")?,
+        start_distance: num("start")?,
+        opaque_distance: num("opaque")?,
+    };
+    if !(fog.max_density > 0.0 && fog.max_density <= 1.0) {
+        return Err(format!("[fog]: density {} is not in (0, 1]", fog.max_density));
+    }
+    if fog.color.iter().any(|c| !(0.0..=1.0).contains(c)) {
+        return Err("[fog]: a color channel is not in [0, 1]".into());
+    }
+    if !(fog.start_distance >= 0.0 && fog.start_distance < fog.opaque_distance) {
+        return Err(format!(
+            "[fog]: start {} is not below opaque {}",
+            fog.start_distance, fog.opaque_distance
+        ));
+    }
+    Ok(LevelContent { base, fog })
+}
+
+/// The sandbox rows an import reads: Halo 3's (a Halo 3 tag's role), the
+/// native sandbox's (the tag placed) and Halo 1's (the tag a `halo1` build
+/// swaps in).
+#[derive(Clone, Debug)]
+pub struct Rows {
+    pub halo3: Sandbox,
+    pub halo2: Sandbox,
+    pub halo1: Sandbox,
+}
+
+/// The sandbox files [`Rows::read`] reads, under the checkout's `content`.
+pub const ROW_FILES: [&str; 3] = [
+    "halo3/sandboxes/halo3.sandbox.yaml",
+    "core/sandboxes/halo2.sandbox.yaml",
+    "halo1/sandboxes/halo1.sandbox.yaml",
+];
+
+impl Rows {
+    /// The three files of [`ROW_FILES`].
+    pub fn read(content: &Path) -> Result<Self, String> {
+        let one = |rel: &str| -> Result<Sandbox, String> {
+            let p = content.join(rel);
+            let text = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+            Sandbox::parse(rel, &text).map_err(|e| e.to_string())
+        };
+        Ok(Self {
+            halo3: one(ROW_FILES[0])?,
+            halo2: one(ROW_FILES[1])?,
+            halo1: one(ROW_FILES[2])?,
+        })
+    }
+
+    /// The role of a Halo 3 tag: the row of `halo3` that names it (its
+    /// path or an `also`).
+    pub fn role(&self, key: &TagKey) -> Option<&str> {
+        self.halo3.roles.iter().find_map(|(role, row)| match row {
+            Row::Tag(p) if p.key == *key || p.also.contains(key) => Some(role.as_str()),
+            _ => None,
+        })
+    }
+
+    fn row(s: &Sandbox, role: &str) -> Result<TagKey, String> {
+        match s.role_row(role) {
+            Some(Row::Tag(p)) => Ok(p.key.clone()),
+            Some(Row::None) => Err(format!("role {role}: {} has none for it", s.file)),
+            None => Err(format!("role {role}: {} has no row or alias for it", s.file)),
+        }
+    }
+
+    fn role_of(&self, o: &Object) -> Result<&str, String> {
+        self.role(&o.key(Game::Halo3.prefix()))
+            .ok_or_else(|| format!("no row of {} names this tag", self.halo3.file))
+    }
+
+    /// The Halo 2 tag an item placement places: what the conversion names.
+    pub fn halo2(&self, o: &Object) -> Result<TagKey, String> {
+        Self::row(&self.halo2, self.role_of(o)?)
+    }
+
+    /// The Halo 1 tag a `halo1` build swaps in for the item: the Halo 1 row
+    /// of the role the build reads off the Halo 2 tag placed (the first row
+    /// of the Halo 2 file naming it, as `workspace::sandbox::resolve` keys
+    /// them), which is not always the Halo 3 tag's own role.
+    pub fn halo1(&self, o: &Object) -> Result<TagKey, String> {
+        let h2 = self.halo2(o)?;
+        let role = self
+            .halo2
+            .roles
+            .iter()
+            .find_map(|(role, row)| match row {
+                Row::Tag(p) if p.key == h2 || p.also.contains(&h2) => Some(role.as_str()),
+                _ => None,
+            })
+            .ok_or_else(|| format!("{h2}: no row of {} names it", self.halo2.file))?;
+        Self::row(&self.halo1, role)
+    }
+}
+
+/// The item rows of a converted scenario: per Halo 3 item tag placed, its
+/// role and its Halo 2 and Halo 1 tags (each line the report prints), and
+/// each item a `halo1` build does not place, as an unmapped entry.
+pub fn item_rows(rows: &Rows, src: &scenario::Source) -> (Vec<String>, Vec<(TagKey, String)>) {
+    let objects: BTreeSet<&Object> = src
+        .placements
+        .iter()
+        .filter(|p| matches!(p.block, "weapons" | "equipment" | "vehicles"))
+        .filter_map(|p| p.object.as_ref())
+        .collect();
+    let mut lines = Vec::new();
+    let mut misses = Vec::new();
+    for o in objects {
+        let key = o.key(Game::Halo3.prefix());
+        let Ok(role) = rows.role_of(o) else {
+            continue;
+        };
+        let (h2, h1) = (rows.halo2(o), rows.halo1(o));
+        let show = |r: &Result<TagKey, String>| match r {
+            Ok(k) => k.to_string(),
+            Err(_) => "-".to_owned(),
+        };
+        lines.push(format!("{key}: {role}: halo2 {}, halo1 {}", show(&h2), show(&h1)));
+        if let (Ok(_), Err(why)) = (&h2, &h1) {
+            misses.push((key, format!("not placed under the halo1 sandbox: {why}")));
+        }
+    }
+    (lines, misses)
+}
+
+/// The base elements: the first start, netgame flag and netgame equipment
+/// entry of `base`'s scenario in the store at `root`.
+pub fn read_bases(root: &Path, base: &str) -> Result<Bases, String> {
+    let extracted = TagRepo::open(root).is_ok_and(|r| r.has_manifest(base));
+    if !extracted {
+        return Err(format!(
+            "the store has no {base}, the level's base (content: base): run h2 tags extract"
+        ));
+    }
+    let mut repo = TagRepo::for_map(root, base).map_err(|e| format!("{base}: {e}"))?;
+    let key = repo
+        .manifest(base)
+        .map_err(|e| format!("{base}: {e}"))?
+        .scenario
+        .ok_or_else(|| format!("{base}: its manifest names no scenario"))?;
+    let tag = TagSource::read(&mut repo, &key)
+        .map_err(|e| format!("{key}: {e}"))?
+        .ok_or_else(|| format!("the store has no {key}"))?;
+    bases_of(&tag)
+}
+
+/// [`read_bases`] of a scenario tag. A base element names no tag (but the
+/// item reference the conversion writes) and no block; its string IDs are
+/// kept as fixups.
+pub fn bases_of(tag: &LooseTag) -> Result<Bases, String> {
+    let key = &tag.key;
+    let tree = tag.tree().ok_or_else(|| format!("{key}: an alias, not a tree"))?;
+    let root = tree.nodes.first().ok_or_else(|| format!("{key}: no root"))?;
+    let element = |kind: BlockKind, what: &str, item_ref: Option<u32>| -> Result<Block, String> {
+        let l = layout_of(kind);
+        let child = root
+            .fields
+            .iter()
+            .find_map(|(at, v)| match v {
+                Value::Block(i) if *at == l.offset => Some(*i as usize),
+                _ => None,
+            })
+            .ok_or_else(|| format!("{key}: no {what} (+{:#x})", l.offset))?;
+        let node = tree
+            .nodes
+            .get(child)
+            .ok_or_else(|| format!("{key}: {what}: node {child} past the tree"))?;
+        let stride = l.stride as usize;
+        if node.count == 0 || node.size != l.stride || node.bytes.len() < stride {
+            return Err(format!(
+                "{key}: {what}: {} elements of {:#x} bytes, not one or more of {stride:#x}",
+                node.count, node.size
+            ));
+        }
+        let mut b = Block::new(node.bytes[..stride].to_vec());
+        for (at, v) in node.fields.iter().filter(|(at, _)| (*at as usize) < stride) {
+            match v {
+                Value::String(s) => {
+                    b.string_id(*at, s);
+                }
+                Value::Ref(_) if item_ref.is_some_and(|r| (r..r + 8).contains(at)) => {}
+                other => {
+                    return Err(format!(
+                        "{key}: the first {what} has {other:?} at +{at:#x}: a base names no tag and no block"
+                    ));
+                }
+            }
+        }
+        Ok(b)
+    };
+    Ok(Bases {
+        start: element(BlockKind::StartingLocations, "starting location", None)?,
+        flag: element(BlockKind::NetgameFlags, "netgame flag", None)?,
+        item: element(BlockKind::NetgameEquipment, "netgame equipment entry", Some(scenario::item::ITEM))?,
+    })
+}
+
+/// What the level step did.
+#[derive(Clone, Debug, Default)]
+pub struct LevelStep {
+    /// The scenario's key, once read.
+    pub scenario: Option<TagKey>,
+    /// The conversion's report: what it wrote and each unmapped entry.
+    pub report: Option<Report>,
+    /// Per Halo 3 item tag placed: its role and its Halo 2 and Halo 1 tags.
+    pub rows: Vec<String>,
+    /// The placeholder shaders put.
+    pub shaders: Counts,
+    /// The scenario put.
+    pub tags: Counts,
+    /// The unmapped entries recorded as errors, one per key, merged.
+    pub unmapped: Vec<(TagKey, String)>,
+    /// Whether the level was entered.
+    pub entered: bool,
+    /// Why it was not, each named.
+    pub refused: Vec<String>,
+}
+
+impl LevelStep {
+    /// The line the import prints.
+    pub fn line(&self) -> String {
+        let Some(r) = &self.report else {
+            return "level refused".to_owned();
+        };
+        let state = if self.entered { "entered" } else { "refused" };
+        format!(
+            "level {state}: {} starts, {} netgame flags, {} items; {} placements not placed, {} unmapped tag(s); {} placeholder shaders",
+            r.starts,
+            r.flag_count(),
+            r.items,
+            r.dropped(),
+            self.unmapped.len(),
+            self.shaders.new + self.shaders.reused + self.shaders.variant
+        )
+    }
+}
+
+/// What the level step is given.
+pub struct LevelInputs<'a> {
+    /// The checkout's `content` folder.
+    pub content: &'a Path,
+    /// The store's root (`<data>/tags`).
+    pub root: &'a Path,
+    /// The structure BSPs, in the scenario's order; `None` for one that did
+    /// not convert.
+    pub bsps: &'a [Option<BspRef>],
+    /// The material keys the structure BSPs name.
+    pub materials: &'a BTreeSet<TagKey>,
+}
+
+fn note_variant(variants: &mut BTreeMap<TagKey, String>, k: &TagKey, out: &Outcome) {
+    match out {
+        Outcome::Variant(v) | Outcome::Reused { variant: Some(v) } => {
+            variants.insert(k.clone(), v.clone());
+        }
+        _ => {}
+    }
+}
+
+/// The level step for the map of `set`. `variants` holds the keys the
+/// import's earlier steps stored as variants; the entry records them.
+pub fn level<R: Read + Seek>(
+    store: &mut Store,
+    source: &Source,
+    set: &mut MapSet<R>,
+    inputs: &LevelInputs<'_>,
+    variants: &mut BTreeMap<TagKey, String>,
+) -> LevelStep {
+    let mut step = LevelStep::default();
+    if let Err(why) = convert_and_enter(store, source, set, inputs, variants, &mut step) {
+        let stem = &source.stem;
+        if let Some(k) = &step.scenario {
+            let _ = store.record_error(stem, k, &why);
+            let _ = store.refuse_level(stem, std::slice::from_ref(k));
+        }
+        step.entered = false;
+        step.refused.push(format!("{stem}: {why}"));
+    }
+    step
+}
+
+fn convert_and_enter<R: Read + Seek>(
+    store: &mut Store,
+    source: &Source,
+    set: &mut MapSet<R>,
+    inputs: &LevelInputs<'_>,
+    variants: &mut BTreeMap<TagKey, String>,
+    step: &mut LevelStep,
+) -> Result<(), String> {
+    let stem = source.stem.clone();
+    let prefix = Game::Halo3.prefix();
+    let m = &mut set.main;
+    let id = m
+        .singleton(h3map::FourCc::new("scnr").expect("fourcc"))
+        .map_err(|e| format!("the map's scenario: {e}"))?;
+    let path = m.tag_name(id).ok_or("the scenario has no name")?.to_owned();
+    let key = TagKey::new(FourCC(*b"scnr"), format!("{prefix}{}", path.to_ascii_lowercase()));
+    step.scenario = Some(key.clone());
+    let scnr = m.read_typed(id).map_err(|e| format!("reading {path}: {e}"))?;
+    let src = scenario::read(m, &scnr.root, &path).map_err(|e| e.to_string())?;
+
+    let content = content_of(inputs.content, &stem)?;
+    let rows = Rows::read(inputs.content)?;
+    let bases = read_bases(inputs.root, &content.base)?;
+    let mut bsps = Vec::new();
+    for (n, b) in inputs.bsps.iter().enumerate() {
+        bsps.push(
+            b.clone()
+                .ok_or_else(|| format!("structure BSP {n} did not convert (its error is listed)"))?,
+        );
+    }
+
+    // The placeholder shaders: the structure's material keys, each a copy
+    // of Halo 2's invalid shader.
+    let invalid = TagKey::new(FourCC(*b"shad"), PLACEHOLDER);
+    let shader = TagSource::read(store.repo(), &invalid)
+        .map_err(|e| format!("{invalid}: {e}"))?
+        .ok_or_else(|| format!("the store has no {invalid}, the placeholder material: run h2 tags extract"))?;
+    let tree = shader.tree().ok_or_else(|| format!("{invalid}: an alias, not a tree"))?;
+    let mut templates: Vec<TagKey> = Vec::new();
+    for n in &tree.nodes {
+        for (_, v) in &n.fields {
+            if let Value::Ref(k) = v
+                && !Game::Halo3.owns(k)
+                && !templates.contains(k)
+            {
+                templates.push(k.clone());
+            }
+        }
+    }
+    for k in inputs.materials {
+        let built = Built {
+            tag: LooseTag { key: k.clone(), body: shader.body.clone() },
+            raws: Vec::new(),
+            templates: templates.clone(),
+        };
+        let out = store
+            .put_built(source, CONVERTER, &built)
+            .map_err(|e| format!("{k}: {e}"))?;
+        step.shaders.add(&out);
+        note_variant(variants, k, &out);
+    }
+
+    let items = |o: &Object| rows.halo2(o);
+    let level = Level { key: key.clone(), bsps: &bsps, fog: content.fog, bases: &bases, items: &items };
+    let c = scenario::convert(&src, &level).map_err(|e| e.to_string())?;
+    let built = c.to_store().map_err(|e| e.to_string())?;
+    let out = store
+        .put_built(source, CONVERTER, &built)
+        .map_err(|e| format!("{key}: {e}"))?;
+    step.tags.add(&out);
+    note_variant(variants, &key, &out);
+
+    // Each unmapped entry is a named error under its Halo 3 tag's key: the
+    // level does not reach those keys, so they refuse nothing.
+    let (lines, halo1_misses) = item_rows(&rows, &src);
+    step.rows = lines;
+    let mut merged: BTreeMap<TagKey, Vec<String>> = BTreeMap::new();
+    for u in &c.report.unmapped {
+        let what = if u.dropped { "not placed" } else { "placed without" };
+        let n = if u.count == 1 { String::new() } else { format!(" (x{})", u.count) };
+        merged.entry(u.key.clone()).or_default().push(format!("{what}{n}: {}", u.why));
+    }
+    for (k, why) in halo1_misses {
+        merged.entry(k).or_default().push(why);
+    }
+    for (k, whys) in merged {
+        let why = whys.join("; ");
+        store.record_error(&stem, &k, &why).map_err(|e| e.to_string())?;
+        step.unmapped.push((k, why));
+    }
+    step.report = Some(c.report);
+
+    let entry = LevelEntry {
+        stem: stem.clone(),
+        kind: LevelKind::Multiplayer,
+        source: source.kind,
+        sandbox: NATIVE.into(),
+        scenario: key.clone(),
+        variants: variants.clone(),
+    };
+    match store.add_level(entry) {
+        Ok(()) => {
+            step.entered = true;
+            Ok(())
+        }
+        Err(StoreError::Errored { keys, .. }) => {
+            let named: Vec<String> = keys.iter().map(|k| format!("the closure reaches {k}, which errored")).collect();
+            Err(named.join("; "))
+        }
+        Err(StoreError::Missing { keys, .. }) => {
+            let mut named = Vec::new();
+            for (k, by) in keys {
+                let text = format!("the store has no {k} (named by {by})");
+                let _ = store.record_error(&stem, &k, &text);
+                named.push(text);
+            }
+            Err(named.join("; "))
+        }
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// The scenario's view of a converted structure BSP: its keys, checksum
+/// and one centroid per Halo 2 cluster (the middle of the cluster's
+/// bounds).
+pub fn bsp_ref(c: &h3convert::structure::Converted) -> BspRef {
+    BspRef {
+        sbsp: c.sbsp.clone(),
+        ltmp: c.ltmp.clone(),
+        checksum: c.checksum,
+        centroids: c
+            .sections
+            .iter()
+            .map(|s| {
+                let b = s.bounds();
+                [(b[0] + b[1]) / 2.0, (b[2] + b[3]) / 2.0, (b[4] + b[5]) / 2.0]
+            })
+            .collect(),
+    }
+}
+
+/// The material keys of a converted structure BSP: its render and
+/// collision materials.
+pub fn material_keys(c: &h3convert::structure::Converted) -> impl Iterator<Item = TagKey> + '_ {
+    c.materials
+        .iter()
+        .map(|m| m.key.clone())
+        .chain(c.collision_materials.iter().filter_map(|m| m.key.clone()))
+}
+
+#[cfg(test)]
+#[path = "h3_store_level_tests.rs"]
+mod tests;

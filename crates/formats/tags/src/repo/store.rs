@@ -594,7 +594,7 @@ impl TagRepo {
                 manifests.push(m);
             }
         }
-        manifests.sort_by(|a, b| extraction_key(a.set, &a.map).cmp(&extraction_key(b.set, &b.map)));
+        manifests.sort_by_key(|m| extraction_key(m.set, &m.map));
         let mut index = HashMap::new();
         for m in manifests {
             let hash = m.low_detail.expect("kept");

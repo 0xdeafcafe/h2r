@@ -31,7 +31,7 @@ use native_render::stage_images::{LayeredImages, MapStageSource};
 struct CpuModel {
     nodes: usize,
     arm_sides: Vec<Option<native_render::hand_pose::Side>>,
-    body_parts: Vec<Option<native_render::hand_pose::body::BodyPart>>,
+    body_rig: Option<Arc<native_render::hand_pose::body::BodyRig>>,
     node_maps: Vec<Vec<u8>>,
     section_parts: Vec<SectionParts>,
     lit: LitModelInput,
@@ -216,17 +216,20 @@ pub fn spawn_worker(
                     if !uploads.add_model(&device, &queue, definition, cpu.lit) {
                         return Err("GPU refused the model's programs or textures".into());
                     }
-                    Ok((cpu.nodes, (cpu.arm_sides, cpu.body_parts), cpu.node_maps, cpu.section_parts, parts))
+                    Ok((cpu.nodes, (cpu.arm_sides, cpu.body_rig), cpu.node_maps, cpu.section_parts, parts))
                 });
                 // Flush writes even if a later program in the upload failed.
                 queue.submit([]);
                 match result {
-                    Ok((nodes, (arm_sides, body_parts), node_maps, section_parts, parts)) => {
+                    Ok((nodes, (arm_sides, body_rig), node_maps, section_parts, parts)) => {
                         let part_count = parts.len();
                         let next = Arc::make_mut(&mut set);
                         next.definitions.insert(definition as u16, nodes);
                         next.arm_sides.insert(definition, arm_sides);
-                        next.body_parts.insert(definition, body_parts);
+                        match body_rig {
+                            Some(rig) => next.body_rigs.insert(definition, rig),
+                            None => next.body_rigs.remove(&definition),
+                        };
                         next.node_maps.insert(definition, node_maps);
                         next.section_parts.insert(definition, section_parts);
                         next.parts.retain(|&(model, _, _), _| model != definition as u16);
@@ -505,7 +508,7 @@ fn load_model(opened: &mut Opened, definition: u32) -> Result<CpuModel, load::Er
     Ok(CpuModel {
         nodes,
         arm_sides: geometry.nodes.iter().map(|n| n.name.as_deref().and_then(native_render::hand_pose::Side::from_node_name)).collect(),
-        body_parts: geometry.nodes.iter().map(|n| n.name.as_deref().map(native_render::hand_pose::body::BodyPart::from_node_name)).collect(),
+        body_rig: body_rig(&geometry).map(Arc::new),
         node_maps: geometry.sections.iter().map(|section| section.node_map.clone()).collect(),
         section_parts: geometry.sections.iter().map(|s| SectionParts {
             has_subparts: !s.geometry.subparts.is_empty(),
@@ -525,6 +528,56 @@ fn load_model(opened: &mut Opened, definition: u32) -> Result<CpuModel, load::Er
         lit: input,
         normalization,
     })
+}
+
+/// The model as a look-down body (`native_render::hand_pose::body::BodyRig`):
+/// its nodes' names and parents, and its skin, every section's vertices
+/// with their section node indices taken through the section's node map
+/// to model nodes, as the palette's remap rows take them
+/// (`render_bridge::native_scene_lists::setup::palette::fill`). `None`
+/// for a model with no head or neck node (the arms, a weapon), which is
+/// never a body.
+pub(crate) fn body_rig(geometry: &RenderModelGeometry) -> Option<native_render::hand_pose::body::BodyRig> {
+    use native_render::hand_pose::body::{BodyPart, BodyRig};
+    let names: Vec<Option<&str>> = geometry.nodes.iter().map(|n| n.name.as_deref()).collect();
+    if !names.iter().flatten().any(|n| matches!(BodyPart::from_node_name(n), BodyPart::Head | BodyPart::Neck)) {
+        return None;
+    }
+    let parents: Vec<i16> = geometry.nodes.iter().map(|n| n.wire.parent_index).collect();
+    let inverse_rest: Vec<frame_scene::NodeMatrix> = geometry
+        .nodes
+        .iter()
+        .map(|n| model_load::inverse_bind(&n.wire.unknown_028[..]))
+        .collect::<Option<_>>()?;
+    let vertices = geometry.sections.iter().flat_map(|section| {
+        let v = &section.vertices;
+        let map = |local: u8| -> u16 {
+            if section.node_map.is_empty() {
+                u16::from(local)
+            } else {
+                // Past the map: no node, so the rig drops the influence.
+                section.node_map.get(usize::from(local)).map_or(u16::MAX, |&node| u16::from(node))
+            }
+        };
+        v.positions.iter().zip(&v.node_indices).zip(&v.node_weights).map(move |((&position, indices), &weights)| {
+            (position, indices.map(map), weights)
+        })
+    });
+    let mut rig = BodyRig::new(&names, &parents, &inverse_rest, vertices);
+    // Each section's region, permutation and level, for `vr.body`.
+    rig.sections = vec![String::new(); geometry.sections.len()];
+    for region in &geometry.regions {
+        for permutation in &region.permutations {
+            for (lod, section) in permutation.lod_sections.iter().enumerate() {
+                let Some(label) = section.and_then(|s| rig.sections.get_mut(s)) else { continue };
+                if !label.is_empty() {
+                    label.push(';');
+                }
+                label.push_str(&format!("{}/{}/{lod}", region.name.as_deref().unwrap_or("-"), permutation.name.as_deref().unwrap_or("-")));
+            }
+        }
+    }
+    Some(rig)
 }
 
 /// A layer-3 refusal names one material. Other layers of that material
@@ -786,3 +839,6 @@ mod publication_tests {
         assert_eq!(state.set.node_count(7), Some(3));
     }
 }
+
+#[cfg(test)]
+mod body_tests;

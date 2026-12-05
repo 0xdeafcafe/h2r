@@ -1,0 +1,115 @@
+//! `vr.body`: the VR own body as the newest first-person extract posed and
+//! drew it (docs/extensions/agent/agent-api-input.md, "`vr.body`"). The
+//! extract keeps its record (`native_render::hand_pose::body::report`);
+//! this reads it and recomputes nothing.
+
+use agent_proto::{VrBodyNode, VrBodyReply};
+
+#[cfg(feature = "gpu")]
+fn part_name(part: native_render::hand_pose::body::BodyPart) -> &'static str {
+    use native_render::hand_pose::body::BodyPart;
+    match part {
+        BodyPart::Head => "head",
+        BodyPart::Neck => "neck",
+        BodyPart::Arm { left: true } => "left_arm",
+        BodyPart::Arm { left: false } => "right_arm",
+        BodyPart::Leg => "leg",
+        BodyPart::Torso => "torso",
+    }
+}
+
+/// The wire form of an extract's report.
+#[cfg(feature = "gpu")]
+pub fn from_report(r: native_render::hand_pose::body::Report) -> VrBodyReply {
+    VrBodyReply {
+        seen: true,
+        outcome: r.outcome.to_owned(),
+        detail: r.detail,
+        row: r.row.map(str::to_owned),
+        row_index: r.row_index,
+        model: r.model,
+        model_nodes: r.model_nodes,
+        rig_nodes: r.rig_nodes,
+        unit_nodes: r.unit_nodes,
+        unit_flags: r.unit_flags,
+        facing: r.facing,
+        eye: r.eye,
+        heading: r.heading,
+        neck_target: r.neck_target,
+        drop: r.drop,
+        nearest: r.nearest,
+        moved: r.moved.as_ref().map(crate::vr_rig::wire_frame),
+        nodes: r
+            .nodes
+            .iter()
+            .enumerate()
+            .map(|(index, n)| VrBodyNode {
+                index,
+                part: n.part.map(|p| part_name(p).to_owned()),
+                parent: n.parent,
+                folded: n.folded,
+                unit: n.unit,
+                unit_scale: n.unit_scale,
+                drawn: n.drawn,
+            })
+            .collect(),
+        skin_min: r.skin_min,
+        skin_max: r.skin_max,
+        skin_count: r.skin_count,
+        drawn_parts: r.drawn_parts.iter().map(|&(section, part)| [section, u16::from(part)]).collect(),
+        instance_posed: r.instance_posed,
+        sections: r.sections,
+    }
+}
+
+/// The newest extract's own body; `seen: false` before any (or with no
+/// renderer).
+pub fn reply() -> VrBodyReply {
+    #[cfg(feature = "gpu")]
+    if let Some(r) = native_render::hand_pose::body::report() {
+        return from_report(r);
+    }
+    VrBodyReply::default()
+}
+
+#[cfg(all(test, feature = "gpu"))]
+mod tests {
+    use super::*;
+    use native_render::hand_pose::body::{BodyPart, Report, ReportNode};
+
+    #[test]
+    fn the_report_goes_on_the_wire_as_the_extract_kept_it() {
+        let report = Report {
+            outcome: "drawn",
+            row: Some("own"),
+            row_index: Some(2),
+            model: Some(0xe000_0002),
+            model_nodes: Some(51),
+            rig_nodes: 51,
+            unit_nodes: Some(51),
+            drop: Some(0.01),
+            nodes: vec![
+                ReportNode { part: Some(BodyPart::Arm { left: true }), parent: Some(3), folded: true, unit: [1.0, 2.0, 3.0], unit_scale: 1.0, drawn: [4.0, 5.0, 6.0] },
+                ReportNode { part: None, parent: None, folded: false, unit: [0.0; 3], unit_scale: 0.0, drawn: [0.0; 3] },
+            ],
+            skin_min: Some([-0.1, -0.2, -0.6]),
+            skin_max: Some([0.1, 0.2, -0.07]),
+            skin_count: 900,
+            drawn_parts: vec![(3, 1)],
+            instance_posed: Some(true),
+            sections: vec!["body/base/0".into()],
+            ..Report::default()
+        };
+        let r = from_report(report);
+        assert!(r.seen);
+        assert_eq!((r.outcome.as_str(), r.row.as_deref(), r.row_index), ("drawn", Some("own"), Some(2)));
+        assert_eq!((r.model_nodes, r.rig_nodes, r.unit_nodes), (Some(51), 51, Some(51)));
+        assert_eq!(r.nodes[0], VrBodyNode { index: 0, part: Some("left_arm".into()), parent: Some(3), folded: true, unit: [1.0, 2.0, 3.0], unit_scale: 1.0, drawn: [4.0, 5.0, 6.0] });
+        assert_eq!((r.nodes[1].index, r.nodes[1].part.as_deref()), (1, None));
+        assert_eq!((r.skin_count, r.drawn_parts.clone(), r.instance_posed), (900, vec![[3, 1]], Some(true)));
+        assert_eq!(r.sections, vec!["body/base/0".to_owned()]);
+        let json = serde_json::to_value(&r).unwrap();
+        assert_eq!(json["nodes"][0]["part"], "left_arm");
+        assert_eq!(json["drop"], serde_json::json!(0.01f32));
+    }
+}

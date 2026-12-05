@@ -351,8 +351,10 @@ impl Sandbox {
         out
     }
 
-    /// The row a role has here: its own, else its alias's.
-    fn role_row(&self, role: &str) -> Option<&Row> {
+    /// The row a role has here: its own, else its alias's; `None` when the
+    /// file has neither (an import names such a role as unmapped,
+    /// docs/tools/h3/scenario.md).
+    pub fn role_row(&self, role: &str) -> Option<&Row> {
         self.roles
             .get(role)
             .or_else(|| self.aliases.get(role).and_then(|a| self.roles.get(a)))

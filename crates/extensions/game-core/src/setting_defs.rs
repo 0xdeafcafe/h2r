@@ -1031,10 +1031,10 @@ mod tests {
         let store = std::sync::Arc::new(Store::defaults(ALL));
         crate::graphics_options::install(&store);
         for d in DEFS {
-            // The VR Resolution row is a size, not a look: 100 percent, no retail or off.
+            // The VR Resolution row is a size, not a look: 125 percent, no retail or off.
             if d.key == crate::graphics_options::VR_RESOLUTION.key {
-                assert_eq!(d.default, Value::Int(100));
-                assert_eq!(store.get(d.key), Some(Value::Int(100)));
+                assert_eq!(d.default, Value::Int(125));
+                assert_eq!(store.get(d.key), Some(Value::Int(125)));
                 continue;
             }
             // Glamour and the crisp set start On (Texture Filtering at 16x); the preset then reads Custom.

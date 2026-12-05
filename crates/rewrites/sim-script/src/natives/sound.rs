@@ -155,7 +155,8 @@ pub trait SoundHost {
 /// them (see [`super::calls::GUEST_CALLS`]).
 pub const GUEST_CALLS: &[u32] = &[
     0x0018_9a50, 0x0018_9cd0, 0x0018_a1c0, 0x0018_a2f0, 0x0018_a240, 0x0018_a380, 0x0018_9b20,
-    0x0018_a3e0, 0x0018_a430, 0x0018_a4d0, 0x0018_a530, 0x0018_d1c0, 0x0022_1a20, 0x0022_5ef0,
+    0x0012_5f10, 0x0018_a3e0, 0x0018_a430, 0x0018_a4d0, 0x0018_a530, 0x0018_d1c0, 0x0022_1a20,
+    0x0022_5ef0,
 ];
 
 pub const SPECS: &[Spec] = &[

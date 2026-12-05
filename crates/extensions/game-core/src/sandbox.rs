@@ -7,7 +7,7 @@
 //! | the sandbox in force ([`set`]; `game.sandbox`, [`install`]) | the "Sandbox" row (`crate::h1_options`), `--set game.sandbox=<id>` | the vfs level backend, at each open of a level |
 //! | the data partition's level paths ([`level_paths`]) | `crate::new_maps`, one content offer per store multiplayer level | the vfs level backend over the data partition |
 //! | what each loaded level was built for ([`record`], [`loaded`]) | the boot's level builds, as each image is served | `crate::health` (its `health`), `crate::hud` (its `hud`) |
-//! | the store's levels ([`store_levels`]) | `h2 import halo1` (`<data>/tags/halo1/levels/`) | `crate::level_boot` (`--level`), `crate::new_maps`, `crate::campaigns` |
+//! | the store's levels ([`store_levels`]) | `h2 import halo1` (`<data>/tags/halo1/levels/`), `h2 import halo3` (`<data>/tags/halo3/levels/`) | `crate::level_boot` (`--level`), `crate::new_maps`, `crate::campaigns` |
 //!
 //! All of it is safe from any thread and takes no guest memory. A level
 //! open now keeps what it opened with; `boot::map_slots` drops the game's
@@ -102,11 +102,14 @@ pub fn loaded(name: &str) -> Option<Built> {
         .cloned()
 }
 
-/// A level of the store (`<data>/tags/halo1/levels/<stem>.toml`).
+/// A level of the store (`<data>/tags/<game>/levels/<stem>.toml`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoreLevel {
     /// The store's stem.
     pub stem: String,
+    /// The store folder of the game it was imported from (`halo1`,
+    /// `halo3`): its entry and card are in `<data>/tags/<folder>/levels/`.
+    pub folder: &'static str,
     /// Its scenario's path: the game opens `<basename of it>.map`.
     pub scenario: String,
     pub kind: crate::level_boot::Kind,
@@ -119,19 +122,30 @@ impl StoreLevel {
     }
 }
 
-/// The store's levels, by stem: every entry `h2 import halo1` wrote.
+/// The store's levels, by stem: every entry `h2 import halo1` and
+/// `h2 import halo3` wrote. A stem two games hold is the first's
+/// (`h1store::key::Game::ALL`), as `h1store::LevelEntry::read` finds it.
 pub fn store_levels(data_root: &Path) -> Vec<StoreLevel> {
-    h1store::LevelEntry::list(&content::store::tags_root(data_root))
-        .into_iter()
-        .map(|e| StoreLevel {
-            kind: match e.kind {
-                h1store::LevelKind::Campaign => crate::level_boot::Kind::Campaign,
-                h1store::LevelKind::Multiplayer => crate::level_boot::Kind::Multiplayer,
-            },
-            scenario: e.scenario.path,
-            stem: e.stem,
-        })
-        .collect()
+    let root = content::store::tags_root(data_root);
+    let mut out: Vec<StoreLevel> = Vec::new();
+    for game in h1store::key::Game::ALL {
+        for e in h1store::LevelEntry::list_in(game, &root) {
+            if out.iter().any(|l| l.stem == e.stem) {
+                continue;
+            }
+            out.push(StoreLevel {
+                kind: match e.kind {
+                    h1store::LevelKind::Campaign => crate::level_boot::Kind::Campaign,
+                    h1store::LevelKind::Multiplayer => crate::level_boot::Kind::Multiplayer,
+                },
+                folder: game.dir(),
+                scenario: e.scenario.path,
+                stem: e.stem,
+            });
+        }
+    }
+    out.sort_by(|a, b| a.stem.cmp(&b.stem));
+    out
 }
 
 #[cfg(test)]
@@ -191,15 +205,23 @@ mod tests {
             "stem = \"a10\"\nkind = \"campaign\"\nsource = \"disc\"\nsandbox = \"halo1\"\nscenario = \"scnr:halo1\\\\levels\\\\a10\\\\a10\"\n",
         )
         .unwrap();
+        let halo3 = content::store::tags_root(&d).join("halo3").join("levels");
+        std::fs::create_dir_all(&halo3).unwrap();
+        std::fs::write(
+            halo3.join("guardian.toml"),
+            "stem = \"guardian\"\nkind = \"multiplayer\"\nsource = \"disc\"\nsandbox = \"halo2\"\nscenario = \"scnr:halo3\\\\levels\\\\multi\\\\guardian\\\\guardian\"\n",
+        )
+        .unwrap();
         let got = store_levels(&d);
         let _ = std::fs::remove_dir_all(&d);
-        let got: Vec<(&str, &str, crate::level_boot::Kind)> =
-            got.iter().map(|l| (l.stem.as_str(), l.map(), l.kind)).collect();
+        let got: Vec<(&str, &str, &str, crate::level_boot::Kind)> =
+            got.iter().map(|l| (l.stem.as_str(), l.map(), l.folder, l.kind)).collect();
         assert_eq!(
             got,
             [
-                ("a10", "a10", crate::level_boot::Kind::Campaign),
-                ("island_v2", "island", crate::level_boot::Kind::Multiplayer),
+                ("a10", "a10", "halo1", crate::level_boot::Kind::Campaign),
+                ("guardian", "guardian", "halo3", crate::level_boot::Kind::Multiplayer),
+                ("island_v2", "island", "halo1", crate::level_boot::Kind::Multiplayer),
             ]
         );
     }

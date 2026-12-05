@@ -15,7 +15,6 @@ const SKY_CLUSTER: u32 = 0x004b_9eec;
 const VIEW_PLAYER: u32 = 0x004b_9ed8;
 const PLAYER_WINDOWS: u32 = 0x004e_d284;
 const MAX_LOD: u32 = 0x004b_a01c;
-const VIEW_INDEX: u32 = 0x004b_a050;
 pub(in crate::native_scene_lists) const LOD_FRACTION_MAX: u32 = 0x0045_dc78;
 const LOD_KEEP_COARSER: u32 = 0x0044_ae88;
 const LOD_KEEP_FINER: u32 = 0x0045_dc5c;
@@ -56,7 +55,7 @@ pub(super) struct Model {
 
 pub(super) fn prepare(
     m: &mut Staged<'_>,
-    scene: Scene<'_>,
+    scene: Scene<'_, '_>,
     handle: u32,
     state: ObjectState,
 ) -> Result<Prepared> {
@@ -65,7 +64,7 @@ pub(super) fn prepare(
     }
     let slot = scene.objects.slot(m, handle)?;
     let body = scene.objects.body(m, handle)?;
-    let first_person = !scene.retry && handle == m.u32(FIRST_PERSON_OWNER)?;
+    let first_person = !scene.retry && handle == scene.view.first_person_owner(m)?;
     let mut prepared = Prepared {
         first_person,
         ..Prepared::default()
@@ -130,7 +129,7 @@ pub(super) fn prepare(
     };
     // Hysteresis and the selected LOD are stored on the requested object.
     // A first-person slot can have a separate palette and lighting owner.
-    let view = m.i32(VIEW_INDEX)?;
+    let view = scene.view.index(m)?;
     // An unindexed presentation view still needs permutation scratch.
     // The original cache row is left intact by the overlay.
     let view = if scene.private && !(0..4).contains(&view) { 0 } else { view };
@@ -227,7 +226,7 @@ struct Slot {
 
 fn prepare_model(
     m: &mut Staged<'_>,
-    scene: Scene<'_>,
+    scene: Scene<'_, '_>,
     state: ObjectState,
     slot: Slot,
     current: &mut u8,
@@ -413,7 +412,7 @@ pub(super) fn suppressed(m: &dyn GuestMemory, objects: Pool, mut handle: u32) ->
 
 fn effects(
     m: &dyn GuestMemory,
-    scene: Scene<'_>,
+    scene: Scene<'_, '_>,
     handle: u32,
     hlmt: u32,
     body: u32,

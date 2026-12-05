@@ -1,9 +1,10 @@
 //! The player's own body in VR: retail's look-down body (the first-person
 //! body model, posed by the sim's unit nodes, so its legs walk and crouch
 //! with the unit) moved under the headset and turned to the arms' body
-//! heading, its head, the arms the IK draws and anything near the eye
-//! collapsed (docs/extensions/game/vr-head-look.md, "The own body").
-//! Render only: nothing here reaches the sim.
+//! heading, its head and the arms the IK draws folded away, and lowered
+//! until none of its skin is near the eye
+//! (docs/extensions/game/vr-head-look.md, "The own body"). Render only:
+//! nothing here reaches the sim.
 
 use frame_scene::NodeMatrix;
 use frame_types::vr_tuning::OwnBody;
@@ -12,7 +13,7 @@ use super::BodyAnchor;
 
 type V = [f32; 3];
 
-/// What a node of the look-down body is, by its name.
+/// What a node of the look-down body is, by its name alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BodyPart {
     /// `head`: the helmet. Never drawn in VR.
@@ -45,7 +46,7 @@ impl BodyPart {
             return Self::Torso;
         };
         let rest = &name[2..];
-        if ["thigh", "calf", "foot", "toe", "leg", "knee"].iter().any(|p| rest.contains(p)) {
+        if ["thigh", "calf", "foot", "toe", "leg", "knee", "ankle", "shin"].iter().any(|p| rest.contains(p)) {
             Self::Leg
         } else if rest.contains("clavicle") {
             Self::Torso
@@ -55,12 +56,122 @@ impl BodyPart {
     }
 }
 
+/// One node of a look-down body model: its part and its parent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BodyNode {
+    /// What it is: its name's part, except that every node under a head,
+    /// an arm or a leg is that head, arm or leg ([`BodyRig::new`]). `None`
+    /// for an unnamed node with no such ancestor.
+    pub part: Option<BodyPart>,
+    pub parent: Option<usize>,
+}
+
+/// One skinned vertex of the body: up to four nodes, each with its weight
+/// and the vertex in that node's rest frame (the node's inverse rest
+/// matrix applied to the model-space vertex), so a pose's node matrices
+/// skin it as the palette does: `Σ weight · node(local)`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SkinVertex {
+    pub influences: [(u16, f32, V); 4],
+    pub count: u8,
+}
+
+/// A look-down body model as the own body poses it: its nodes and its
+/// skin, read once when the model loads (`native_first_person_load`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BodyRig {
+    pub nodes: Vec<BodyNode>,
+    pub skin: Vec<SkinVertex>,
+    /// Each section's `region/permutation/lod` uses (`;` between several),
+    /// for `vr.body`; empty when not read.
+    pub sections: Vec<String>,
+}
+
+/// The most skin vertices a rig keeps: beyond it every `n`th is kept.
+pub const SKIN_LIMIT: usize = 16384;
+
+impl BodyRig {
+    /// The rig of a model whose nodes have `names` and `parents` (`-1` a
+    /// root) and inverse rest matrices `inverse_rest`, and whose vertices
+    /// are (model-space position, model node indices, weights). A node's
+    /// part is its name's ([`BodyPart::from_node_name`]) unless an
+    /// ancestor is a head, an arm or a leg: then it is that ancestor's, so
+    /// an Elite's mandibles go with its head and every finger, whatever
+    /// its name, with its arm. Influences naming no node, or weighing
+    /// nothing, are dropped and the rest renormalised.
+    pub fn new(
+        names: &[Option<&str>],
+        parents: &[i16],
+        inverse_rest: &[NodeMatrix],
+        vertices: impl IntoIterator<Item = (V, [u16; 4], [f32; 4])>,
+    ) -> Self {
+        let n = names.len();
+        let parent = |i: usize| parents.get(i).and_then(|&p| usize::try_from(p).ok()).filter(|&p| p < n && p != i);
+        let own: Vec<Option<BodyPart>> = names.iter().map(|name| name.map(BodyPart::from_node_name)).collect();
+        let nodes = (0..n)
+            .map(|i| {
+                // A head at or above the node, else the nearest arm or leg
+                // at or above it; the walk stops at a cycle in a broken tag.
+                let mut at = Some(i);
+                let (mut head, mut limb) = (false, None);
+                for _ in 0..n {
+                    let Some(j) = at else { break };
+                    match own[j] {
+                        Some(BodyPart::Head) => head = true,
+                        Some(part @ (BodyPart::Arm { .. } | BodyPart::Leg)) => limb = limb.or(Some(part)),
+                        _ => {}
+                    }
+                    at = parent(j);
+                }
+                let part = if head { Some(BodyPart::Head) } else { limb.or(own[i]) };
+                BodyNode { part, parent: parent(i) }
+            })
+            .collect();
+        let mut skin: Vec<SkinVertex> = vertices
+            .into_iter()
+            .filter_map(|(position, indices, weights)| {
+                let mut v = SkinVertex { influences: [(0, 0.0, [0.0; 3]); 4], count: 0 };
+                let mut total = 0.0;
+                for (&node, &w) in indices.iter().zip(&weights) {
+                    let Some(rest) = inverse_rest.get(usize::from(node)).filter(|_| w > 0.0 && w.is_finite()) else { continue };
+                    v.influences[usize::from(v.count)] = (node, w, rest.point(position));
+                    v.count += 1;
+                    total += w;
+                }
+                if v.count == 0 {
+                    return None;
+                }
+                for influence in &mut v.influences[..usize::from(v.count)] {
+                    influence.1 /= total;
+                }
+                Some(v)
+            })
+            .collect();
+        if skin.len() > SKIN_LIMIT {
+            let step = skin.len().div_ceil(SKIN_LIMIT);
+            skin = skin.into_iter().step_by(step).collect();
+        }
+        Self { nodes, skin, sections: Vec::new() }
+    }
+
+    /// The node the body hangs under the headset by: its neck, else its
+    /// head.
+    fn neck(&self) -> Option<usize> {
+        let find = |want: BodyPart| self.nodes.iter().position(|n| n.part == Some(want));
+        find(BodyPart::Neck).or_else(|| find(BodyPart::Head))
+    }
+}
+
 fn sub(a: V, b: V) -> V {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
+fn dot(a: V, b: V) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
 fn length(a: V) -> f32 {
-    (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt()
+    dot(a, a).sqrt()
 }
 
 /// The yaw of `v` across the floor, `None` for a vertical one.
@@ -91,145 +202,270 @@ pub fn place(neck: V, facing: V, anchor: &BodyAnchor, t: &OwnBody) -> Option<Nod
     m.is_finite().then_some(m)
 }
 
-/// `p` moved straight away from `eye` until it is `at_least` from it.
-fn away_from(eye: V, p: V, at_least: f32) -> V {
-    let d = sub(p, eye);
-    let l = length(d);
-    if l >= at_least {
-        return p;
-    }
-    let dir = if l > 1e-6 { d.map(|v| v / l) } else { [0.0, 0.0, -1.0] };
-    std::array::from_fn(|i| eye[i] + dir[i] * at_least)
+/// A node folded away: no axes and no scale, so every draw (the palette,
+/// which multiplies by the scale, and one that reads the axes alone) puts
+/// all its skin on `at`.
+fn folded(at: V) -> NodeMatrix {
+    NodeMatrix { scale: 0.0, forward: [0.0; 3], left: [0.0; 3], up: [0.0; 3], position: at }
 }
 
-/// Poses the look-down body's `nodes` (world, as the sim posed the unit;
-/// `parts` by node) for the headset: each moved by [`place`], and the head,
-/// the neck, the arms of the sides in `hide_arms` (right, left) and every
-/// node within `near_eye` plus `node_reach` of the eye collapsed onto the
-/// placed neck (itself kept `near_eye` from the eye). `facing` is the
-/// unit's forward. Returns the move, `None` (the nodes untouched) for a
-/// body with no neck or head node or a heading that is not one.
-pub fn pose(nodes: &mut [NodeMatrix], parts: &[Option<BodyPart>], facing: V, anchor: &BodyAnchor, hide_arms: [bool; 2], t: &OwnBody) -> Option<NodeMatrix> {
-    let find = |want: BodyPart| parts.iter().position(|p| *p == Some(want)).filter(|&i| i < nodes.len());
-    let neck = nodes[find(BodyPart::Neck).or_else(|| find(BodyPart::Head))?].position;
-    let m = place(neck, facing, anchor, t)?;
-    let eye = anchor.head.position;
-    let collapse = away_from(eye, m.point(neck), t.near_eye);
-    for (i, node) in nodes.iter_mut().enumerate() {
-        let moved = m.compose(node);
-        let hidden = match parts.get(i).copied().flatten() {
-            Some(BodyPart::Head | BodyPart::Neck) => true,
-            Some(BodyPart::Arm { left }) => hide_arms[usize::from(left)],
-            _ => false,
-        } || length(sub(moved.position, eye)) < t.near_eye + t.node_reach;
-        *node = if hidden { NodeMatrix { scale: 0.0, position: collapse, ..NodeMatrix::IDENTITY } } else { moved };
+/// The least `s >= 0` that moves every point of `points` (each relative to
+/// the eye) `s` along the unit `d` to at least `r` from the eye. Each
+/// point is too near over one open interval of `s` (the roots of
+/// `|q + s·d|² = r²`); the answer is the first `s` in none of them.
+pub fn clearance(points: impl IntoIterator<Item = V>, d: V, r: f32) -> f32 {
+    let mut near: Vec<(f32, f32)> = points
+        .into_iter()
+        .filter_map(|q| {
+            let b = dot(q, d);
+            let disc = b * b - (dot(q, q) - r * r);
+            (disc > 0.0).then(|| (-b - disc.sqrt(), -b + disc.sqrt()))
+        })
+        .filter(|&(_, to)| to > 0.0)
+        .collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut s = 0.0f32;
+    for (from, to) in near {
+        if from > s {
+            break;
+        }
+        s = s.max(to);
     }
-    Some(m)
+    s
+}
+
+/// Why [`pose`] drew no body.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum NotPosed {
+    /// The rig has no neck or head node, or not one node per pose node.
+    NoNeck,
+    /// The heading or the unit's facing is vertical, or the move is not
+    /// finite.
+    NoHeading,
+    /// Its skin would come within `near_eye` of the eye unless it were
+    /// lowered `needed`, more than `max_drop`.
+    TooNear { needed: f32 },
+}
+
+/// The own body as [`pose`] left it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Posed {
+    /// The rigid move from the unit's pose to the drawn body, its drop
+    /// included.
+    pub moved: NodeMatrix,
+    /// How far it was lowered below the neck target to clear the eye.
+    pub drop: f32,
+    /// The nearest of its skin to the eye once lowered.
+    pub nearest: f32,
+}
+
+/// Poses the look-down body's `nodes` (world, as the sim posed the unit)
+/// for the headset:
+///
+/// 1. each moved by [`place`] (`facing` the unit's forward);
+/// 2. its head and neck, and the arms of the sides in `hide_arms` (right,
+///    left), folded ([`folded`]) onto the joint where they hang from the
+///    drawn body (the neck, a shoulder), so the skin they share with it
+///    tapers to that joint instead of reaching for a far point;
+/// 3. the whole body lowered the least that keeps every vertex of its
+///    skin at least `near_eye` from the eye ([`clearance`]), at most
+///    `max_drop`.
+///
+/// The nodes are left untouched when it returns an error.
+pub fn pose(nodes: &mut [NodeMatrix], rig: &BodyRig, facing: V, anchor: &BodyAnchor, hide_arms: [bool; 2], t: &OwnBody) -> Result<Posed, NotPosed> {
+    if rig.nodes.len() != nodes.len() {
+        return Err(NotPosed::NoNeck);
+    }
+    let neck = rig.neck().ok_or(NotPosed::NoNeck)?;
+    let m = place(nodes[neck].position, facing, anchor, t).ok_or(NotPosed::NoHeading)?;
+    let hidden = |i: usize| match rig.nodes[i].part {
+        Some(BodyPart::Head | BodyPart::Neck) => true,
+        Some(BodyPart::Arm { left }) => hide_arms[usize::from(left)],
+        _ => false,
+    };
+    let moved: Vec<NodeMatrix> = nodes.iter().map(|n| m.compose(n)).collect();
+    let mut posed = moved.clone();
+    for (i, node) in posed.iter_mut().enumerate() {
+        if !hidden(i) {
+            continue;
+        }
+        // The topmost hidden node of the chain this one hangs in.
+        let mut root = i;
+        for _ in 0..nodes.len() {
+            match rig.nodes[root].parent.filter(|&p| hidden(p)) {
+                Some(p) => root = p,
+                None => break,
+            }
+        }
+        *node = folded(moved[root].position);
+    }
+    let eye = anchor.head.position;
+    let relative = |posed: &[NodeMatrix]| -> Vec<V> {
+        if rig.skin.is_empty() {
+            // No skin read: the drawn joints stand in for it.
+            return (0..posed.len()).filter(|&i| !hidden(i)).map(|i| sub(posed[i].position, eye)).collect();
+        }
+        skinned(rig, posed).into_iter().map(|p| sub(p, eye)).collect()
+    };
+    let points = relative(&posed);
+    let down = [0.0, 0.0, -1.0];
+    // A hair past the sphere, so the nearest vertex is not on it.
+    let drop = clearance(points.iter().copied(), down, t.near_eye);
+    let drop = if drop > 0.0 { drop + 1e-4 } else { 0.0 };
+    if drop > t.max_drop {
+        return Err(NotPosed::TooNear { needed: drop });
+    }
+    let nearest = points.iter().map(|q| length([q[0], q[1], q[2] - drop])).fold(f32::INFINITY, f32::min);
+    for node in &mut posed {
+        node.position[2] -= drop;
+    }
+    nodes.copy_from_slice(&posed);
+    let moved = NodeMatrix { position: [m.position[0], m.position[1], m.position[2] - drop], ..m };
+    Ok(Posed { moved, drop, nearest })
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+mod tests;
 
-    fn near(a: V, b: V, eps: f32) -> bool {
-        a.iter().zip(&b).all(|(x, y)| (x - y).abs() < eps)
-    }
-
-    fn at(position: V) -> NodeMatrix {
-        NodeMatrix { position, ..NodeMatrix::IDENTITY }
-    }
-
-    /// A unit standing at (5, 5) facing +x: the neck 0.21 up (world units),
-    /// the head above it, an arm, a leg and the pelvis.
-    fn unit() -> (Vec<NodeMatrix>, Vec<Option<BodyPart>>) {
-        let names = ["pelvis", "spine1", "neck", "head", "r_clavicle", "r_upperarm", "l_upperarm", "r_thigh", "l_foot"];
-        let at_ = [[5.0, 5.0, 0.12], [5.0, 5.0, 0.18], [5.0, 5.0, 0.21], [5.0, 5.0, 0.23], [5.0, 4.97, 0.2], [5.0, 4.94, 0.19], [5.0, 5.06, 0.19], [5.0, 4.98, 0.1], [5.01, 5.02, 0.0]];
-        (at_.iter().map(|p| at(*p)).collect(), names.iter().map(|n| Some(BodyPart::from_node_name(n))).collect())
-    }
-
-    /// A headset at (1, 2, 0.3) looking along +y, the heading +y.
-    fn anchor() -> BodyAnchor {
-        let head = NodeMatrix { forward: [0.0, 1.0, 0.0], left: [-1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], ..at([1.0, 2.0, 0.3]) };
-        BodyAnchor { head, heading: [0.0, 1.0, 0.0] }
-    }
-
-    #[test]
-    fn node_names_sort_into_head_neck_arms_legs_and_torso() {
-        use BodyPart::*;
-        let cases = [("head", Head), ("neck", Neck), ("l_upperarm", Arm { left: true }), ("r_forearm", Arm { left: false }),
-            ("r_index_low", Arm { left: false }), ("l_clavicle", Torso), ("r_thigh", Leg), ("l_calf", Leg), ("l_toe", Leg),
-            ("pelvis", Torso), ("spine1", Torso), ("base", Torso)];
-        for (name, part) in cases {
-            assert_eq!(BodyPart::from_node_name(name), part, "{name}");
-        }
-    }
-
-    #[test]
-    fn the_body_hangs_below_and_behind_the_eye_facing_the_heading() {
-        let t = OwnBody::default();
-        let (mut nodes, parts) = unit();
-        let before = nodes.clone();
-        let a = anchor();
-        let m = pose(&mut nodes, &parts, [1.0, 0.0, 0.0], &a, [true, true], &t).unwrap();
-        // The neck lands under and behind the eye.
-        let neck = m.point(before[2].position);
-        assert!(near(neck, [1.0, 2.0 - t.neck_behind_eye, 0.3 - t.neck_below_eye], 1e-5), "{neck:?}");
-        // The unit's forward (+x) now points along the heading (+y).
-        assert!(near(m.vector([1.0, 0.0, 0.0]), [0.0, 1.0, 0.0], 1e-6));
-        // The legs keep the unit's pose relative to the neck: the foot is
-        // still 0.21 below it and, turned, its +0.01 forward is +y.
-        let foot = nodes[8].position;
-        assert!(near(foot, [neck[0] - 0.02, neck[1] + 0.01, neck[2] - 0.21], 1e-5), "{foot:?}");
-        assert_eq!(nodes[8].scale, 1.0);
-        // The pelvis draws; the head and neck and the IK's arms do not.
-        assert_eq!(nodes[0].scale, 1.0);
-        for i in [2, 3, 5, 6] {
-            assert_eq!(nodes[i].scale, 0.0, "node {i}");
-        }
-    }
-
-    #[test]
-    fn an_arm_the_ik_does_not_draw_is_the_bodys() {
-        let (mut nodes, parts) = unit();
-        let t = OwnBody { near_eye: 0.0, node_reach: 0.0, ..OwnBody::default() };
-        pose(&mut nodes, &parts, [1.0, 0.0, 0.0], &anchor(), [true, false], &t).unwrap();
-        assert_eq!((nodes[5].scale, nodes[6].scale), (0.0, 1.0), "right hidden, left drawn");
-    }
-
-    #[test]
-    fn nothing_is_drawn_near_the_eye() {
-        let t = OwnBody::default();
-        let a = anchor();
-        // Placed with no drop, the body's neck would sit at the eye.
-        for t in [t, OwnBody { neck_below_eye: 0.0, neck_behind_eye: 0.0, ..t }] {
-            let (mut nodes, parts) = unit();
-            pose(&mut nodes, &parts, [1.0, 0.0, 0.0], &a, [false, false], &t).unwrap();
-            for n in &nodes {
-                let d = length(sub(n.position, a.head.position));
-                if n.scale != 0.0 {
-                    assert!(d >= t.near_eye + t.node_reach, "a drawn node {d} from the eye");
-                } else {
-                    assert!(d >= t.near_eye - 1e-6, "a collapsed node {d} from the eye");
+/// Every vertex of `rig`'s skin as `nodes` draw it (world): each
+/// influence's node applied to the vertex in its rest frame, weighted, as
+/// the palette's rows skin it.
+pub fn skinned(rig: &BodyRig, nodes: &[NodeMatrix]) -> Vec<V> {
+    rig.skin
+        .iter()
+        .map(|v| {
+            let mut p = [0.0; 3];
+            for &(node, w, local) in &v.influences[..usize::from(v.count)] {
+                let Some(n) = nodes.get(usize::from(node)) else { continue };
+                let q = n.point(local);
+                for k in 0..3 {
+                    p[k] += w * q[k];
                 }
             }
+            p
+        })
+        .collect()
+}
+
+/// The newest own-body extract, for `vr.body`
+/// (docs/extensions/agent/agent-api-input.md): what was read, how it was
+/// posed and what was drawn. Every extract with the gun at the hand
+/// replaces it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Report {
+    /// What the extract did: `drawn`, or why no body drew (`off`,
+    /// `no_anchor`, `no_row`, `unloaded`, `no_rig`, `refused`,
+    /// `node_count`, `not_posed`, `no_row_left`).
+    pub outcome: &'static str,
+    /// The detail of a `not_posed` or `node_count` outcome.
+    pub detail: Option<String>,
+    /// Who wrote the row: `retail` (the guest's pose gather) or `own`
+    /// (`own_body::write_row`); `None` with no row.
+    pub row: Option<&'static str>,
+    pub row_index: Option<u32>,
+    /// The row's model datum, its node count (`mode +0x48`) and the
+    /// rig's, and the node matrices the unit's pose holds
+    /// (`body +0x114 / 0x34`).
+    pub model: Option<u32>,
+    pub model_nodes: Option<u32>,
+    pub rig_nodes: usize,
+    pub unit_nodes: Option<u32>,
+    /// The unit's body flags (`+4`): bit 30 set and bit 29 clear is the
+    /// pose waiting to be evaluated (`palette::object_pose`'s dirty pose),
+    /// so its node block may be stale.
+    pub unit_flags: Option<u32>,
+    /// The unit's forward (body `+0x70`), the headset's eye and the body
+    /// heading, and where the neck was taken before the drop.
+    pub facing: Option<V>,
+    pub eye: Option<V>,
+    pub heading: Option<V>,
+    pub neck_target: Option<V>,
+    pub drop: Option<f32>,
+    pub nearest: Option<f32>,
+    /// The move from the unit's pose to the drawn body.
+    pub moved: Option<NodeMatrix>,
+    /// Each node: its part, whether it is folded, and its world position
+    /// in the unit's pose and as drawn.
+    pub nodes: Vec<ReportNode>,
+    /// The skinned vertices as drawn, relative to the eye: the least and
+    /// the greatest on each axis, and how many.
+    pub skin_min: Option<V>,
+    pub skin_max: Option<V>,
+    pub skin_count: usize,
+    /// What the first-person walk drew of the body's row: its parts
+    /// (section, part) and whether the instance took the posed nodes.
+    pub drawn_parts: Vec<(u16, u8)>,
+    pub instance_posed: Option<bool>,
+    /// The model's sections as `region/permutation/lod`
+    /// ([`BodyRig::sections`]).
+    pub sections: Vec<String>,
+}
+
+/// One node of [`Report`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ReportNode {
+    pub part: Option<BodyPart>,
+    pub parent: Option<usize>,
+    pub folded: bool,
+    pub unit: V,
+    /// The node's scale in the unit's pose.
+    pub unit_scale: f32,
+    pub drawn: V,
+}
+
+static REPORT: std::sync::Mutex<Option<Report>> = std::sync::Mutex::new(None);
+
+fn report_lock() -> std::sync::MutexGuard<'static, Option<Report>> {
+    REPORT.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Publishes an extract's report, replacing the one before.
+pub fn publish(report: Report) {
+    *report_lock() = Some(report);
+}
+
+/// Adds what the walk drew of the body to the newest report.
+pub fn publish_draw(parts: Vec<(u16, u8)>, instance_posed: Option<bool>) {
+    if let Some(r) = report_lock().as_mut() {
+        r.drawn_parts = parts;
+        r.instance_posed = instance_posed;
+    }
+}
+
+/// The newest report; `None` before any extract with the gun at the hand.
+pub fn report() -> Option<Report> {
+    report_lock().clone()
+}
+
+/// The report's pose half: `rig`'s nodes in the unit's pose `unit` and as
+/// drawn `drawn`, the skin's bounds relative to `eye`.
+pub fn describe(report: &mut Report, rig: &BodyRig, unit: &[NodeMatrix], drawn: &[NodeMatrix], eye: V) {
+    report.sections = rig.sections.clone();
+    report.nodes = rig
+        .nodes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| ReportNode {
+            part: n.part,
+            parent: n.parent,
+            folded: drawn.get(i).is_some_and(|d| d.scale == 0.0),
+            unit: unit.get(i).map_or([f32::NAN; 3], |u| u.position),
+            unit_scale: unit.get(i).map_or(f32::NAN, |u| u.scale),
+            drawn: drawn.get(i).map_or([f32::NAN; 3], |d| d.position),
+        })
+        .collect();
+    let points = skinned(rig, drawn);
+    report.skin_count = points.len();
+    if !points.is_empty() {
+        let rel = points.iter().map(|p| sub(*p, eye));
+        let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+        for q in rel {
+            for k in 0..3 {
+                lo[k] = lo[k].min(q[k]);
+                hi[k] = hi[k].max(q[k]);
+            }
         }
-    }
-
-    #[test]
-    fn follow_height_zero_keeps_the_body_on_the_sims_feet() {
-        let t = OwnBody { follow_height: 0.0, ..OwnBody::default() };
-        let (mut nodes, parts) = unit();
-        let before = nodes.clone();
-        let m = pose(&mut nodes, &parts, [1.0, 0.0, 0.0], &anchor(), [true, true], &t).unwrap();
-        assert!((m.point(before[8].position)[2] - before[8].position[2]).abs() < 1e-6, "the foot keeps its height");
-    }
-
-    #[test]
-    fn a_body_with_no_neck_or_head_is_left_alone() {
-        let mut nodes = vec![at([0.0; 3]); 2];
-        let before = nodes.clone();
-        let parts = [Some(BodyPart::Torso), Some(BodyPart::Leg)];
-        assert!(pose(&mut nodes, &parts, [1.0, 0.0, 0.0], &anchor(), [true, true], &OwnBody::default()).is_none());
-        assert_eq!(nodes, before);
+        report.skin_min = Some(lo);
+        report.skin_max = Some(hi);
     }
 }

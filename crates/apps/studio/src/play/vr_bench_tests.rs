@@ -251,7 +251,7 @@ fn verdicts_are_appended_as_events_and_read_over_the_socket() {
     let last = api.call(&mut app, m::VR_BENCH_VERDICTS, json!({"limit": 1, "weapon": "magnum"})).unwrap();
     assert_eq!((last["count"].clone(), last["verdicts"][0]["choice"].clone()), (json!(1), json!("worse")));
     let t = first["t"].as_u64().unwrap();
-    assert_eq!(api.call(&mut app, m::VR_BENCH_VERDICTS, json!({"since": t})).unwrap()["count"].as_u64().unwrap() <= 1, true);
+    assert!(api.call(&mut app, m::VR_BENCH_VERDICTS, json!({"since": t})).unwrap()["count"].as_u64().unwrap() <= 1);
 }
 
 #[test]

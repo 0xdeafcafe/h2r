@@ -6798,7 +6798,16 @@ mod tests {
             stage_states: vec![border],
             ..final_look(false)
         };
-        assert_eq!(refusal(bordered), "stage 0 addresses the border");
+        // `world_parity` still refuses a border; `compile_world` supplies it
+        // from the shader (`border_scope`), so the pass compiles.
+        assert_eq!(
+            world_parity(&bordered).unwrap_err(),
+            "stage 0 addresses the border"
+        );
+        assert!(
+            compile_world(&world_pass(bordered), &plain_program()).is_ok(),
+            "the shader reads the border colour"
+        );
         let unsampled = PassLook {
             stage_states: vec![border],
             ..final_look(false)
