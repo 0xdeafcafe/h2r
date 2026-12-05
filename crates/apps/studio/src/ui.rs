@@ -1016,17 +1016,20 @@ impl Studio {
         let keys = &self.keys.variants;
         frame::pinned(ui.window(&keys.list), r[0], WindowFlags::empty())
             .build(|| variants::list(ui, app, st, fonts, actions));
-        frame::pinned(ui.window(&keys.center), r[1], WindowFlags::empty())
-            .build(|| {
-                variants::settings(ui, app, st, fonts, actions);
-            });
-        frame::pinned(ui.window(&keys.inspector), r[2], WindowFlags::empty())
-            .build(|| variants::inspector(ui, app, st, fonts, self.dialogs, actions));
-        // The game type script takes the centre while it is in front.
+        // The game type script takes the centre while it is in front. One
+        // window holds the centre: two pinned there stack by focus, not by
+        // draw order, so the settings would cover the script.
         if app.rules.show || app.front_doc() == Some(crate::app::Doc::Rules) {
             frame::pinned(ui.window(&self.keys.rules), r[1], WindowFlags::empty())
                 .build(|| game_script::window(ui, app, fonts, self.dialogs));
+        } else {
+            frame::pinned(ui.window(&keys.center), r[1], WindowFlags::empty())
+                .build(|| {
+                    variants::settings(ui, app, st, fonts, actions);
+                });
         }
+        frame::pinned(ui.window(&keys.inspector), r[2], WindowFlags::empty())
+            .build(|| variants::inspector(ui, app, st, fonts, self.dialogs, actions));
     }
 
     fn playlist_windows(&mut self, ui: &Ui, app: &mut App, r: [frame::Rect; 3], actions: &mut Vec<Action>) {
