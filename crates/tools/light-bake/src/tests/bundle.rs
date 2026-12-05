@@ -281,6 +281,7 @@ fn a_bundle_round_trips_through_the_file() {
             sky: 0,
             light: 1,
             direction: [0.0, 0.0, 1.0],
+            colour: [1.0, 0.9, 0.8],
         }],
     );
     let bundle = Bundle::halo2(manifest, vec![page]);

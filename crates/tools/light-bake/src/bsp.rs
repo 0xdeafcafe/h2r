@@ -294,6 +294,7 @@ pub fn bake_with_tail(
                 sky: s.sky,
                 light: s.light,
                 direction: s.direction,
+                colour: s.colour,
             })
             .collect(),
     );
