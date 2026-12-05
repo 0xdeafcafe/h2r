@@ -108,7 +108,7 @@ impl<M: CollisionMemory> CollisionMemory for Guard<'_, M> {
     fn physical_range(&self, at: u32, len: u32) -> Option<u32> {
         self.base.physical_range(at, len)
     }
-    fn spans(&self, at: u32, len: u32) -> Option<Vec<(u64, u64)>> {
+    fn spans(&self, at: u32, len: u32) -> Option<crate::preflight::Spans> {
         self.base.spans(at, len)
     }
     fn writable(&self, at: u32, len: u32) -> bool {
