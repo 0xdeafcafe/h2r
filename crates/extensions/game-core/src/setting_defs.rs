@@ -1221,6 +1221,7 @@ mod tests {
                 ("H2_VR_RESOLUTION", "75"),
                 ("H2_PAD_SPEAKER", "0"),
                 ("H2_PAD_MUTE", "0"),
+                ("H2_SKIP_CUTSCENES", "1"),
                 ("H2_LIVE_VISIBILITY", "friends"),
                 ("H2_STEAM_SPEAKER", "0"),
                 ("H2_STEAM_SENSITIVITY", "8"),
@@ -1277,6 +1278,7 @@ mod tests {
         );
         assert_eq!(s.get(PAD_SPEAKER.key), Some(Value::Bool(false)));
         assert_eq!(s.get(PAD_MUTE.key), Some(Value::Bool(false)));
+        assert_eq!(s.get(SKIP_CUTSCENES.key), Some(Value::Bool(true)));
         assert!(
             ALL.iter()
                 .filter(|d| d.env.is_some())
