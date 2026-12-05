@@ -337,6 +337,9 @@ impl Ctx<'_> {
         if key.group.0 == *b"bitm" {
             self.place_low_detail(key, &mut root)?;
         }
+        if key.group.0 == *b"jmad" {
+            sort_graph_lookups(&mut root);
+        }
         Ok(root)
     }
 
@@ -497,6 +500,67 @@ impl Ctx<'_> {
             }
         }
         Ok(b)
+    }
+}
+
+/// An animation graph's lookup tree (`jmad`, defs/jmad.txt): modes at
+/// `+0x34`, each mode's classes at `+0x4`, each class's types at `+0x4`,
+/// and in each type its actions (`+0x4`), overlays (`+0xc`) and damage
+/// sets (`+0x14`). [`TYPE_LISTS`] is (offset in the type, stride).
+const GRAPH_MODES: u32 = 0x34;
+const MODE_STRIDE: u32 = 0x14;
+const CLASS_STRIDE: u32 = 0x14;
+const TYPE_STRIDE: u32 = 0x34;
+const TYPE_LISTS: [(u32, u32); 3] = [(0x4, 0x8), (0xc, 0x8), (0x14, 0xc)];
+
+/// Lays out every level of `root`'s lookup tree (an animation graph's
+/// root block) in ascending string-ID order, once the build has interned
+/// the names ([`Block::sort_by_string_id`]).
+///
+/// The engine finds a mode, class, type and action by binary search over
+/// the full string ID (E `0x001db170` calls `0x001dd560` for each level;
+/// `engine::animation_manager::graph_lookup::find_record`), so a level out
+/// of ID order hides names. A string ID is known only when the map is
+/// built: a stored tag names its strings, and a name outside the starting
+/// table takes the next free index here. Laid out in name order, a Halo 1
+/// weapon's first-person graph had `firing` before `idle` and `ready`, the
+/// slot never bound `idle`, and the first person drew nothing
+/// (`first_person_gather_pose_zero_no_slot_on`); a retail graph's modes
+/// lost their order the same way (`warthog_g` re-interned past
+/// `banshee_d`). Retail maps hold every level in ID order, so a graph
+/// whose names keep their retail IDs is laid out as it was.
+///
+/// A sorted block shares only with blocks sorted the same way: its key is
+/// salted by its stride, so an equal block laid out in its own order
+/// elsewhere is never the one this tree points at.
+fn sort_graph_lookups(root: &mut Block) {
+    fn sorted(b: &mut Block, stride: u32) {
+        b.sort_by_string_id = Some(stride);
+        b.share = b.share.map(|k| k ^ 0x5157_0000_0000_0000 ^ u64::from(stride));
+    }
+    fn children(b: &mut Block, stride: u32, at: u32) -> impl Iterator<Item = &mut Block> {
+        b.fixups.iter_mut().filter_map(move |f| match &mut f.kind {
+            FixupKind::Block { child, .. } if f.offset % stride == at => Some(child),
+            _ => None,
+        })
+    }
+    let Some(modes) = root.fixups.iter_mut().find_map(|f| match &mut f.kind {
+        FixupKind::Block { child, .. } if f.offset == GRAPH_MODES => Some(child),
+        _ => None,
+    }) else {
+        return;
+    };
+    sorted(modes, MODE_STRIDE);
+    for classes in children(modes, MODE_STRIDE, 4) {
+        sorted(classes, CLASS_STRIDE);
+        for types in children(classes, CLASS_STRIDE, 4) {
+            sorted(types, TYPE_STRIDE);
+            for (at, stride) in TYPE_LISTS {
+                for list in children(types, TYPE_STRIDE, at) {
+                    sorted(list, stride);
+                }
+            }
+        }
     }
 }
 

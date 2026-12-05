@@ -500,7 +500,13 @@ is one of these per asset:
 The inputs hash covers a tag as converted, so a block kept sorted by
 string ID at build (an animation graph's modes, classes, types and
 actions) and a block's address phase are a line in `Tree::losses`, for the
-build to redo.
+build to redo. The build redoes the graph's order: `to_tag_set` lays every
+`jmad`'s lookup tree out by the string IDs it mints
+([tag-repo.md](../../formats/tags/tag-repo.md), `sort_graph_lookups`).
+Without it the engine's binary search misses a converted graph's actions
+(`firing` sorts after `idle` by name, before it by ID), the first-person
+slot never binds an animation, and `render.scene` counts
+`first_person_gather_pose_zero_no_slot_on` every frame.
 
 **Named errors**, each recorded for the key (`Store::record_error`) so
 every level reaching it is refused, and none replaced by a Halo 2 tag:

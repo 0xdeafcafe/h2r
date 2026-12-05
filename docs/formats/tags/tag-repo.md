@@ -407,6 +407,8 @@ variants, closes over references from the globals and the scenario, and
   (`bitm`, whose blocks retail keeps inside the tag and
   `tags::DecodedTag` reads only from the tag's own bytes), both in
   `crates/formats/tags/src/repo/build.rs`;
+- a `jmad`'s modes, classes, types, actions, overlays and damage sort by
+  the build's string IDs, as `0x001dd560` binary-searches them (`sort_graph_lookups`);
 - local raw resources are copied in, once per hash, at `0x200`. Pointers
   into the shared caches stay pointers;
 - each scenario BSP descriptor names an `sbsp` and `ltmp`: that pair becomes

@@ -134,7 +134,12 @@ gate that closed, `first_person_gather_<why>` in `render.scene`
 | `no_user` | the view's user `[0x004b9ed8]` is -1 |
 | `camera_kind_<kind>`, `camera_blend` | the user's camera is not the first person's (`0x0023c110`), or its blend is not `[0x0045dbd8]` (`0x00155760` not 0) |
 | `no_player` | the user's player in `[[0x004e8c20] + 0xc]` is -1 |
-| `pose_zero_block_empty`, `pose_zero_block_unit_differs`, `pose_zero_after_block` | `0x00165f16` returned 0: the user's block at `[0x004e9bc8]` holds no unit, another unit than the player's, or the unit the player has |
+| `pose_zero_blind` | `0x00165f16` returned 0: campaign (`[[0x004e6948] + 8]` 1) with the Blind skull's byte `[0x004f55e2]` set |
+| `pose_zero_no_slot_on` | `0x00165f16` returned 0: neither slot of the user's block (`[0x004e9bc8] + 0x20cc * user + 0xc`, `0x1010` each) has flag bit 0, which the slot finish `0x00166d75` sets only for a bound animation (a weapon whose first-person graph lacks the action, or whose lookup is out of string-ID order) |
+| `pose_zero_no_slot_weapon` | `0x00165f16` returned 0: neither slot holds a weapon (`+4` -1) |
+| `pose_zero_block_empty`, `pose_zero_block_unit_differs` | `0x00165f16` returned 0: the block's unit (`+4`) is -1 or not the player's |
+| `pose_zero_selection` | `0x00165f16` returned 0: the block's representation (`+8`) is outside the globals' player representations (`[[0x004e034c] + 0x138]`) |
+| `pose_zero_past_gates` | `0x00165f16` returned 0 past every gate above: the memory read afterwards is not what the call saw |
 
 ## Host
 
