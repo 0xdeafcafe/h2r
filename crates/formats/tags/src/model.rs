@@ -56,7 +56,26 @@ pub struct RenderModelGeometry {
     pub nodes: Vec<Node>,
     pub materials: Vec<ModeMaterial>,
     pub sections: Vec<Section>,
+    /// The blend groups (`+0x34`): each group's blend rows.
+    pub blend_groups: Vec<Vec<BlendRow>>,
+    /// The blend group each detail level (0 lowest to 5) uses (`+0x3c`).
+    pub lod_groups: [u8; 6],
     pub validation: Validation,
+}
+/// One blend row: a weighted sum of the rows before it (node rows, then the
+/// blend rows of its group). Retail walks `indices` until `0xff`, scaling
+/// each by its weight, the fourth by one less the sum before it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BlendRow {
+    pub indices: [u8; 4],
+    pub weights: [f32; 3],
+}
+impl RenderModelGeometry {
+    /// The blend group of detail level `lod` (0..=5), when the model has it.
+    pub fn blend_group(&self, lod: u8) -> Option<&[BlendRow]> {
+        let index = *self.lod_groups.get(usize::from(lod))?;
+        self.blend_groups.get(usize::from(index)).map(Vec::as_slice)
+    }
 }
 #[derive(Clone, Debug)]
 pub struct Region {
@@ -262,7 +281,26 @@ impl RenderModelGeometry {
             }),
             material_count: materials.len(),
             node_count,
+            max_blends: 0,
         };
+        let mut blend_groups = Vec::new();
+        let mut max_blends = 0;
+        for (group, _) in elements::<ModeBlendGroup>(&p, &view, header.blend_groups, &mut v)? {
+            let rows = elements::<ModeBlend>(&p, &view, group.blends, &mut v)?
+                .into_iter()
+                .map(|(b, _)| BlendRow {
+                    indices: b.indices.to_le_bytes(),
+                    weights: b.weights,
+                })
+                .collect::<Vec<_>>();
+            max_blends = max_blends.max(rows.len());
+            blend_groups.push(rows);
+        }
+        let lod_groups: [u8; 6] = bytes
+            .get(root + 0x3c..root + 0x42)
+            .and_then(|b| b.try_into().ok())
+            .ok_or(Error::Invalid("model header shorter than its blend levels"))?;
+        let ctx = SectionContext { max_blends, ..ctx };
         let mut sections = Vec::new();
         for (index, (wire, record)) in elements::<ModeSection>(&p, &view, header.sections, &mut v)?
             .into_iter()
@@ -286,6 +324,8 @@ impl RenderModelGeometry {
             nodes,
             materials,
             sections,
+            blend_groups,
+            lod_groups,
             validation: v,
         })
     }
@@ -366,6 +406,8 @@ struct SectionContext {
     compression: Option<Compression>,
     material_count: usize,
     node_count: usize,
+    /// The most blend rows of any group: a node map entry may name one.
+    max_blends: usize,
 }
 
 fn read_section(
@@ -408,7 +450,7 @@ fn read_section(
         .into_iter()
         .map(|b| b[0])
         .collect();
-    if node_map.iter().any(|&n| usize::from(n) >= ctx.node_count) {
+    if node_map.iter().any(|&n| usize::from(n) >= ctx.node_count + ctx.max_blends) {
         return Err(Error::Invalid("node map entry out of range"));
     }
     let flags = wire.compression_flags.0;
