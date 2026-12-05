@@ -48,6 +48,23 @@ pub fn inputs(request: &ViewInputs, words: &[u32; 48], height: f32) -> ViewInput
     view
 }
 
+/// The view volume of the mirrored view `words` (`c[0..12]`): the four
+/// sides and the front of its x, y and w rows (`-w <= x, y <= w`, `w >=
+/// 0`, as [`crate::cull::Frustum::sides`]; the programs' own depth range
+/// is the clip), and the water's side of the plane at `height`. What
+/// the world's and the objects' parts are chosen by for the mirror: the
+/// view's own volume lacks what the mirrored camera sees (looking down
+/// drops the walls above the screen).
+pub fn frustum(words: &[u32; 48], height: f32) -> crate::cull::Frustum {
+    let row = |r: usize| -> [f32; 4] { std::array::from_fn(|i| f32::from_bits(words[4 * r + i])) };
+    let (x, y, w) = (row(0), row(1), row(3));
+    let add = |a: [f32; 4], b: [f32; 4]| -> [f32; 4] { std::array::from_fn(|i| a[i] + b[i]) };
+    let sub = |a: [f32; 4], b: [f32; 4]| -> [f32; 4] { std::array::from_fn(|i| a[i] - b[i]) };
+    crate::cull::Frustum {
+        planes: [add(w, x), sub(w, x), add(w, y), sub(w, y), w, [0.0, 0.0, 1.0, -height]],
+    }
+}
+
 /// The z row for the plane at world height `height`, given the w row
 /// `w`: z is [`SHARE`] of the height above the plane, in depth units.
 pub fn clip_row(w: &[f32; 4], height: f32) -> [f32; 4] {
@@ -191,6 +208,34 @@ mod tests {
         let (g, d) = (5.0, 10.0);
         let above = 4.0 * d;
         assert!(z(clip_row(&[g, 0.0, 0.0, 0.0], 0.0), [0.0, 0.0, above]) <= g * d);
+    }
+
+    /// The mirror's volume is the mirrored view's own: rows `x`, `y` and
+    /// `w` of the words, whatever the view's selection saw, and only the
+    /// water's side of the plane.
+    #[test]
+    fn the_mirrors_volume_is_the_mirrored_views_and_the_waters_side() {
+        use crate::world::Aabb;
+        // A view looking along +x: depth w = x, clip x = -y, clip y = z.
+        let mut words = [0u32; 48];
+        let rows = [[0.0, -1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0; 4], [1.0, 0.0, 0.0, 0.0]];
+        for (r, row) in rows.iter().enumerate() {
+            for (i, v) in row.iter().enumerate() {
+                words[4 * r + i] = v.to_bits();
+            }
+        }
+        let f = frustum(&words, 2.0);
+        let bx = |min: [f32; 3], max: [f32; 3]| Aabb { min, max };
+        assert!(f.may_see(&bx([4.0, -1.0, 3.0], [5.0, 1.0, 4.0])), "ahead, above the plane");
+        assert!(!f.may_see(&bx([-5.0, -1.0, 3.0], [-4.0, 1.0, 4.0])), "behind the mirrored camera");
+        assert!(!f.may_see(&bx([4.0, 30.0, 3.0], [5.0, 31.0, 4.0])), "off to the side");
+        assert!(!f.may_see(&bx([4.0, -1.0, -9.0], [5.0, 1.0, 1.9])), "wholly below the plane");
+        assert!(f.may_see(&bx([4.0, -1.0, 1.0], [5.0, 1.0, 3.0])), "across the plane");
+        // Above the view's own top edge (clip y beyond w): the mirrored
+        // view sees it only when its own rows say so; the volume has no
+        // other source.
+        assert!(!f.may_see(&bx([4.0, -1.0, 40.0], [5.0, 1.0, 41.0])), "above the screen");
+        assert!(f.may_see(&bx([100.0, -1.0, 40.0], [101.0, 1.0, 41.0])), "far enough ahead it is on the screen");
     }
 
     #[test]
