@@ -1426,6 +1426,23 @@ impl<'a> PoolMem<'a> {
         Self { table, shape }
     }
 
+    /// Whether the `len` bytes at `addr` touch what this memory shows: its array header, bitmap or
+    /// headers, or a live body. A caller that layers it over the guest's memory reads the guest only
+    /// for a span this answers `false` for, so a span it cannot serve whole is a fault, never the
+    /// guest's older copy of a body.
+    pub fn overlaps(&self, addr: u32, len: usize) -> bool {
+        let end = u64::from(addr) + len as u64;
+        let shape = &*self.shape;
+        let hit = |base: u32, n: usize| u64::from(addr) < u64::from(base) + n as u64 && end > u64::from(base);
+        if hit(VIRT_ARRAY, shape.array.len()) || hit(VIRT_BITMAP, shape.bitmap.len()) || hit(VIRT_DATA, shape.headers.len()) {
+            return true;
+        }
+        let bodies = &shape.bodies;
+        let after = bodies.partition_point(|b| b.0 <= addr);
+        let inside = after.checked_sub(1).is_some_and(|i| u64::from(addr) < u64::from(bodies[i].1));
+        inside || bodies.get(after).is_some_and(|b| u64::from(b.0) < end)
+    }
+
     fn region(&self, addr: u32, len: usize) -> Option<&[u8]> {
         fn within(addr: u32, len: usize, base: u32, bytes: &[u8]) -> Option<&[u8]> {
             let at = addr.checked_sub(base)? as usize;

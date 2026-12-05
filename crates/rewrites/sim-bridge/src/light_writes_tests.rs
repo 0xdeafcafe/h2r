@@ -135,6 +135,40 @@ fn a_guest_store_is_seen_and_a_changed_or_restored_table_is_read_whole() {
     assert_eq!(lock_lights(&table).encode(), whole(&g).encode());
 }
 
+/// A callout scatters the lights the `World` rows left dirty only when its callee declares them: one that names
+/// other stores leaves them dirty and the guest's array as it was, and the next scatter (a seam row's, or a callee
+/// that declares them) sends them.
+#[test]
+fn a_callout_scatters_the_lights_only_when_its_callee_declares_them() {
+    use sim_world::{StoreId, StoreSet};
+    let owner_at = DATA + field::OWNER as u32;
+    let mut g = guest();
+    let lights = Mutex::new(whole(&g));
+    let game = Mutex::new(sim_game::GameState::default());
+    game.lock().unwrap().dirty = Default::default();
+    {
+        let mut t = lock_lights(&lights);
+        let h = t.handle_at(0).unwrap();
+        t.get_mut(h).unwrap().set_u32(field::OWNER, 77);
+    }
+    let send = |g: &mut Guest, callout: bool, stores: &[StoreId]| {
+        crate::world::scatter_records(StoreSet::of(stores), callout, g as &mut dyn GuestMemory, &game, &lights).unwrap();
+    };
+    send(&mut g, true, &[StoreId::Ai, StoreId::Objects, StoreId::Rng]);
+    assert_eq!(word(&g, owner_at), 0, "the guest's array is as it was");
+    assert!(lock_lights(&lights).is_dirty(), "the lights stay dirty");
+    send(&mut g, true, &[StoreId::Lights]);
+    assert_eq!(word(&g, owner_at), 77, "a callee that declares the lights gets them");
+    assert!(!lock_lights(&lights).is_dirty());
+    {
+        let mut t = lock_lights(&lights);
+        let h = t.handle_at(0).unwrap();
+        t.get_mut(h).unwrap().set_u32(field::OWNER, 78);
+    }
+    send(&mut g, false, &[]);
+    assert_eq!(word(&g, owner_at), 78, "a seam row sends them whatever its sets");
+}
+
 /// xorshift64.
 struct Rng(u64);
 

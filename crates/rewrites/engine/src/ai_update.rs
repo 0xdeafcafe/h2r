@@ -28,6 +28,8 @@ pub mod dialogue_queues;
 pub mod slot_updates;
 pub mod teardown;
 pub mod callees;
+#[cfg(feature = "runtime-glue")]
+pub mod marker_lookup;
 pub mod row;
 
 /// The phase's guest entry.
