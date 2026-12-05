@@ -26,7 +26,8 @@ flowchart LR
 | `scen` | `scen` | object type 6, bounding sphere, the `hlmt`, the render model as its one predicted resource (kind 2, index -1) |
 | `mach` | `mach` | object type 7, the same header, machine type platform (`mach +0x11c` = 1: no behaviour of its own) |
 | `ctrl` | `mach` | as a machine; named: it does not operate |
-| `bloc` | `bloc` | object type 11, the same header; its `hlmt` names a `phmo` built from its collision ([Crates](#crates)) |
+| `bloc` with a collision model | `bloc` | object type 11, the same header; its `hlmt` names a `phmo` built from its collision ([Crates](#crates)) |
+| `bloc` with none | `scen` | as scenery: render model only, no collision, no `phmo` ([Crates](#crates)) |
 | `hlmt` | `hlmt` | render and collision model, a crate's physics model at `+0x20`, nodes from the render model, regions matched to the collision regions by name (each on physics region and permutation 0), one material per collision material at `+0x58` |
 | `mode` | `mode` | nodes, regions and permutations, markers, one section per permutation, materials naming the placeholder shader keys ([Render models](#render-models)) |
 | `coll` | `coll` | materials, regions, permutations, BSPs (`collision::decode_counted`), pathfinding spheres, nodes; a scenery's BSPs each get a BSP physics slot (`h1convert::bsp_physics::slot`) |
@@ -61,7 +62,7 @@ A crate (`bloc`) is placed static and solid: it stands where it is placed and do
 | One rigid body on the object (node -1), mass 1000 (`CRATE_MASS`, the block-out pieces' figure), flags 0, motion 5 (Havok's fixed), size class by its bounding radius | `h1objects::rebuild::fixed_body`, `physics_model` |
 | The `phmo` goes at the `coll`'s path; the crate's `coll` has no BSP physics slots, as no retail tag with a `phmo` has | `objects::crate_physics` |
 
-A crate with no collision model, or whose collision has no solid cell, is not placed: its error names why. Retail crates follow the same layouts (`disc_retail_crates_are_laid_out_as_the_conversion_writes_them`): the placement's object type byte `+0x2e` is 11, the palette names the `bloc` at `+0`, the `bloc`'s type is 11 and its `hlmt` at `+0x34`, a physics model hangs at `hlmt +0x20`, and the `coll` of a crate with one has no BSP physics slots.
+A crate whose `hlmt` names no collision model has its shape only in its Halo 3 physics model, which is not read: `objects::halo2_group` makes it a `scen` (its render model, no `coll`, no `phmo`), placed in the scenery block, seen and not touched. Guardian's man cannons, lift, holy light and holograms are these. A crate whose collision is left out (it does not read, or its materials have no Halo 2 global material) or has no solid cell is not placed: its error names why. Retail crates follow the same layouts (`disc_retail_crates_are_laid_out_as_the_conversion_writes_them`): the placement's object type byte `+0x2e` is 11, the palette names the `bloc` at `+0`, the `bloc`'s type is 11 and its `hlmt` at `+0x34`, a physics model hangs at `hlmt +0x20`, and the `coll` of a crate with one has no BSP physics slots.
 
 ### The sky
 
@@ -73,7 +74,7 @@ The Halo 2 sky draw draws every part as a strip, so the sky's model is a second 
 |---|---|---|
 | `scenery` outside `objects\multi\` | scenery `+0x50` (`0x5c` each), palette `+0x58` | palette, name none, flags bit 0, position, rotation, scale (0 is 1), unique ID `0x4833xxxx`, type 6, source editor |
 | `machines`, `controls` | machines `+0xa8` (`0x48` each), palette `+0xb0` | as above, type 7, power and position group none |
-| `crates` outside `objects\multi\` | crates `+0x328` (`0x4c` each), palette `+0x330` | as above, type 11 |
+| `crates` outside `objects\multi\` | crates `+0x328` (`0x4c` each), palette `+0x330`; one converted as a `scen`, the scenery block | as above, type 11 (6 as scenery) |
 | `skies` | skies `+0x08` (8 each) | the `sky ` reference |
 
 ## Rules and limits
@@ -84,6 +85,7 @@ The Halo 2 sky draw draws every part as a strip, so the sky's model is a second 
 | An animation graph | `its animation graph is not converted: the object does not animate`, on the `jmad` |
 | A scenery or device's physics model | `the object is static, and what its physics does (a lift's or man cannon's push) does not happen`, on the `phmo` |
 | A crate's Halo 3 physics | `static: its Halo 3 physics (phantoms/push) is not converted` (`objects::CRATE_STATIC`), on the `bloc`: a man cannon or lift crate does not launch or lift |
+| A crate with no collision model | `no collision: its shape is only in its Halo 3 physics model, which is not converted` (`objects::CRATE_NO_COLLISION`), on the `bloc`; placed as scenery |
 | A control's use | `placed as a machine: ... it does not operate`, on the `ctrl` |
 | A collision model that does not read, or whose materials Halo 2's globals lack | `collision left out: ...`, on the `coll`; the object is placed without it |
 | Placement flags past bit 0, `game_engine_flags`, `symmetric_placement` | on the placement; it is placed in every game |
