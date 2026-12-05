@@ -1,45 +1,37 @@
 # Halo 1 models and animations as Halo 2 tags (`crates/tools/h1-assets`)
 
-Status: **Built** for Halo 1 Xbox `mode` -> Halo 2 `mode` and
-`antr` -> `jmad`, including compressed (keyframed) animations. It is proven
-by decoding the converted tags through `crates/formats/tags` and comparing
-them with the source; the converted maps load in the game
-([campaign.md](../campaign/campaign.md), [multiplayer.md](../multiplayer/multiplayer.md)), and what
-only a game run shows is under "Needs a game run".
+Status: **Built** for Halo 1 Xbox `mode` -> Halo 2 `mode` and `antr` -> `jmad`,
+including compressed (keyframed) animations. Decoding the converted tags
+through `crates/formats/tags` and comparing them with the source proves it;
+the converted maps load in the game ([campaign.md](../campaign/campaign.md),
+[multiplayer.md](../multiplayer/multiplayer.md)).
 
-This is the model and animation step of the Halo 1 campaign work
-([campaign.md](../campaign/campaign.md) §2). The Halo 1 cache container is in
-[map-format.md](../assets/map-format.md), the Halo 2 targets in
-[map-format.md](../../../formats/map/map-format.md) ("Render-model geometry"),
-[structure-bsp.md](../../../formats/tags/structure-bsp.md) and [animation.md](../../../formats/tags/animation.md), and
-the builder the output feeds in [map-builder.md](../../../formats/map/map-builder.md).
+| Page | Holds |
+|---|---|
+| this page | H1 `mode` layout, name tables, API, tests, first-person graphs |
+| [models-animation.md](models-animation.md) | H1 `antr`, compressed animations, the H2 `mode` and `jmad` output, emblem, marker names |
+| [map-format.md](../assets/map-format.md) | the H1 cache container |
+| [map-format.md](../../../formats/map/map-format.md), [structure-bsp.md](../../../formats/tags/structure-bsp.md), [animation.md](../../../formats/tags/animation.md) | the H2 targets |
+| [map-builder.md](../../../formats/map/map-builder.md) | the builder the output feeds |
 
-No map bytes, tag dumps or extracted assets are in the repository. The
-tests build invented tags in memory. The `#[ignore]` tests read real maps at
-run time and print only counts and error figures.
+No map bytes, tag dumps or extracted assets are in the repository. Tests
+build invented tags in memory; the `#[ignore]` tests read real maps at run
+time and print only counts and error figures.
 
 ## Evidence labels
 
-- **V1:** checked on the owner's Halo 1 Xbox multiplayer maps
-  (`beavercreek.map`, `carousel.map`) by the ignored tests: every one of
-  their 103 `mode` and 39 `antr` tags reads and converts, and the values
-  read pass the stated checks.
-- **V2:** checked on retail Halo 2 `mode` tags (`lockout.map`) by the
-  ignored test `retail_h2_mode_layouts`.
-- **V3:** checked against the `jmad` mode/class/type/action trees of every
-  map on the owner's retail disc (30 maps, 2,268 graphs) by the ignored test
-  `retail_h2_animation_names` in `crates/tools/h1-assets/src/models/names.rs`.
-- **V4:** checked on every map of the owner's Halo 1 disc (24 maps, 628
-  graphs, 186 compressed animations) by the ignored test
-  `h1_disc_compressed_animations_decode`.
-- **V5:** checked on every biped and first-person model of the disc's a10
-  and Blood Gulch by the ignored tests in `crates/tools/h1-assets/src/models/skin_tests.rs`,
-  which print only counts and error figures.
-- **X:** read from the Halo 1 Xbox XBE's own code (disassembled from
-  `default.xbe` on the disc; addresses are virtual addresses in that XBE).
-- **S:** field order and meaning unverified, checked against the data
-  where a V label says so.
-- **Design:** an implementation choice.
+| Label | Meaning |
+|---|---|
+| V1 | owner's Halo 1 Xbox multiplayer maps (`beavercreek.map`, `carousel.map`): all 103 `mode` and 39 `antr` tags read and convert, values pass the stated checks |
+| V2 | retail Halo 2 `mode` tags (`lockout.map`), ignored test `retail_h2_mode_layouts` |
+| V3 | the `jmad` mode/class/type/action trees of every map on the retail disc (30 maps, 2,268 graphs), ignored test `retail_h2_animation_names` (`crates/tools/h1-assets/src/models/names.rs`) |
+| V4 | every map of the Halo 1 disc (24 maps, 628 graphs, 186 compressed animations), ignored test `h1_disc_compressed_animations_decode` |
+| V5 | every biped and first-person model of a10 and Blood Gulch, ignored tests in `crates/tools/h1-assets/src/models/skin_tests.rs` |
+| V | checked on real data by a test named in the row |
+| X | read from the Halo 1 Xbox XBE (`default.xbe`; virtual addresses) |
+| E | read from the Halo 2 engine's code |
+| S | field order and meaning unverified; a V label says where data checks it |
+| Design | an implementation choice |
 
 ## Halo 1 Xbox `mode` (render model)
 
@@ -62,17 +54,15 @@ unused.
 | `b8` | nodes, stride `0x9c` | V1 |
 | `c4` | regions, stride `0x4c` | V1 |
 | `d0` | geometries, stride `0x30` | V1 |
-| `dc` | shaders, stride `0x20`: tag reference (`00`), i16 permutation (`10`): the per-sampler image index on a model material and the digit a numeric `schi` draws ([objects.md](objects.md), "Ammunition counter") | V1 (references name `soso`/`schi`/... tags); the assault rifle's first-person model names its `numbers` twice, permutations 1 and 0 |
+| `dc` | shaders, stride `0x20`: tag reference (`00`), i16 permutation (`10`): the per-sampler image index on a model material and the digit a numeric `schi` draws ([objects-build-weapons.md](objects-build-weapons.md#ammunition-counter-built)) | V1 (references name `soso`/`schi`/... tags); the assault rifle's first-person model names its `numbers` twice, permutations 1 and 0 |
 
-The H1 draw uses a nonzero texture override from the object
-(`obje +0x13e`, copied at `0x8febc`), otherwise the model shader's
-permutation. Each bitmap takes the signed remainder by its own image count
-at `0x8038b`. The converted b30 floor light fixtures bind the second image
-of both their base and reflection mask. Their detail and cube have one
-image each, shared with the wall and ceiling fixtures. The retail model
-survey found six distinct `soso` materials with multi-image bases, including
-four Grunt materials, and one `senv` (`levels\a50\shaders\covenant metal panel`). No nonzero actor-variant override at `actv +0x20c` targets a
-model using one of these seven materials.
+The H1 draw uses a nonzero object texture override (`obje +0x13e`, copied at
+`0x8febc`), else the model shader's permutation; each bitmap takes the signed
+remainder by its own image count (`0x8038b`). The converted b30 floor light
+fixtures bind image one of both base and reflection mask. The retail survey
+found seven materials with multi-image bases (six `soso`, four of them Grunt,
+and `levels\a50\shaders\covenant metal panel`, a `senv`); no nonzero
+actor-variant override (`actv +0x20c`) targets a model using one.
 
 **Marker** (`0x40`): `char[32]` name, `34` block of instances (`0x20`):
 i8 region, i8 permutation, i8 node, pad, f32x3 translation (`04`), f32x4
@@ -89,20 +79,17 @@ the skin test checks against them. V1: links in range, unit rotations;
 V5: the inverse at `68`.
 
 **Rotations are the conjugate of Halo 2's.** Every Halo 1 rotation (node
-defaults, marker instances, animation frames) is the conjugate of the
-quaternion Halo 2's rule (`mode::quat_matrix`, the rule the retail
-`mode` inverse frames fix, V2) means. V5: composing the disc's bipeds'
-nodes by Halo 2's rule puts their vertices about 3x farther from their own
-node than the conjugate does (cyborg 0.267 against 0.084 units, grunt
-0.275 against 0.090, elite 0.388 against 0.076), and only the conjugate
-reproduces Halo 1's cached inverse frames at node `68` (to 7e-7 on every
-biped). `h1::h2_rotation` converts; **the reader returns every rotation
-already in Halo 2's convention**, so every consumer (the `mode` and
-`jmad` writers, `hlmt` nodes, h1objects' physics and marker placement)
-composes with Halo 2's rule. Copied unconverted, the rotations would leave
-the rest pose matching (the inverse frames would be computed with the same
-wrong rule) but put every animated pose's body parts in the wrong place, up
-to 1.2 units off on the cyborg ([notes/models.md](../notes/models.md)).
+defaults, marker instances, animation frames) is the conjugate of what Halo 2's
+rule (`mode::quat_matrix`, fixed by the retail inverse frames, V2) means. V5:
+composing the disc bipeds' nodes by Halo 2's rule puts vertices about 3x
+farther from their node than the conjugate does (cyborg 0.267 against 0.084
+units, grunt 0.275 against 0.090, elite 0.388 against 0.076), and only the
+conjugate reproduces H1's cached inverse frames at node `68` (to 7e-7 on every
+biped). `h1::h2_rotation` converts, and **the reader returns every rotation in
+Halo 2's convention**, so every consumer (`mode` and `jmad` writers, `hlmt`
+nodes, h1objects physics and marker placement) composes with Halo 2's rule.
+Unconverted, the rest pose would match but every animated pose would misplace
+body parts by up to 1.2 units on the cyborg ([notes/models.md](../notes/models.md)).
 
 **Region** (`0x4c`): `char[32]` name, block of permutations at `40`.
 **Permutation** (`0x58`): `char[32]` name, u32 flags (`20`), i16 x5
@@ -172,10 +159,9 @@ every vertex's two weights sum to 1):
 | `6b`, `6c` | u8 local node count, then that many u8 model node indices |
 | `84` | the part's size (`0x68` on Xbox) |
 
-A part with local nodes (a count above 0) numbers its vertices' nodes into
-that list; a part without one numbers the model's nodes. The reader
-returns global node indices either way. `+0x60` and the table entry words
-are not addresses of anything in the file and are not read.
+A part with local nodes numbers its vertices' nodes into that list, else into
+the model's nodes; the reader returns global indices either way. `+0x60` and
+the table entry words are not addresses and are not read.
 
 ## Halo 1 Xbox `antr` (animation graph)
 
@@ -187,47 +173,24 @@ Moved to [Halo 1 models: animation graphs and Halo 2 output](models-animation.md
 
 ## Campaign biped idles and talking (Built)
 
-The ten Xbox campaign maps reference 25 distinct animation graphs from
-their biped object layers. On a10, crew and armored marines share the marine
-graph. Keyes and Cortana have their own. The pilot and cinematic Chief
-reference graphs in the cinematics directory. The biped's animation
-reference selects the conversion, including graphs shared by several models.
+The ten Xbox campaign maps reference 25 distinct animation graphs from their
+biped object layers. On a10, crew and armored marines share the marine graph;
+Keyes and Cortana have their own; the pilot and cinematic Chief use graphs in
+the cinematics directory. The biped's animation reference selects the
+conversion, including graphs shared by several models.
 
-Halo 1 selects a resting pose from class slot 0 and directional cycles
-from slots 8–11. Keyes's standing slot points to `stand unarmed idle%1`.
-The marine's standing unarmed slot points to an alert pistol idle, and
-its bridge-chair mode has its own seated idle. Splitting labels alone
-would give a variant key without an `idle` key and merge standing and
-alert labels. Halo 2 searches the actual action key and tries the
-eight combinations of specific and wildcard mode, class and weapon type
-(`0x1db170`, `0x2963f0`). The converted graph binds each source slot
-to that key, including `patrol` for the alert pose and the rebuilt vehicle's
-seat label for a passenger. Explicit script pose requests use the same mode.
-When a rebuilt weapon carries the cyborg's class, the exact weapon type
-still selects the owner's pose. A marine holds the Needler with its rifle
-idle, and an Elite holds the plasma rifle with its pistol idle.
+| Topic | Rule |
+|---|---|
+| Source slots | H1 selects a resting pose from class slot 0 and directional cycles from slots 8-11. Keyes's standing slot points to `stand unarmed idle%1`; the marine's standing unarmed slot to an alert pistol idle; its bridge-chair mode has its own seated idle. Splitting labels alone would give a variant key without an `idle` key and merge standing and alert labels. |
+| H2 lookup | H2 searches the actual action key through the eight combinations of specific and wildcard mode, class and weapon type (`0x1db170`, `0x2963f0`). The converted graph binds each source slot to that key, including `patrol` for the alert pose and the rebuilt vehicle's seat label for a passenger; script pose requests use the same mode. |
+| Weapon class | With a rebuilt weapon carrying the cyborg's class, the exact weapon type still selects the owner's pose: a marine holds the Needler with its rifle idle, an Elite the plasma rifle with its pistol idle. |
+| Fallbacks | A wildcard class uses the mode's unarmed idle, then the first class with an authored idle; unspecified modes use the standing pose. The x30 pilot has an explicit standalone base animation `idle` and an empty standing slot. A cinematic actor without a walking cycle keeps its authored base when asked to move. A missing or ambiguous base is reported. |
+| Graph shape | Base clips keep loop and permutation links; the graph uses the model's node order, enables the biped channels and partitions the left arm from the remaining nodes. Xbox H1 can encode the graph root as its own parent; H2 terminates it with -1, as does the H1 model; all other links agree. |
+| Talk overlay | H1 unit slot 10 supplies a weighted talk overlay, converted as a `talk` entry in the weapon type's overlay block. Keyes's pose rotates `frame jawbone`; Cortana's also translates her mouth corners; the shared marine graph moves its own head and facial rig; wounded marines without a talk slot keep their poses. Sound timing and native playback: [sounds.md](../assets/sounds.md#dialogue-mouth-curves-built). |
 
-For a wildcard class, conversion uses the mode's unarmed idle when present,
-then the first class with an authored idle. For unspecified modes it uses
-the standing pose. The x30 pilot has an explicit standalone base animation
-named `idle` and an empty standing slot. A cinematic actor without a walking
-cycle keeps its authored base when asked to move. Conversion reports a
-missing or ambiguous base. Base clips retain their loop and permutation
-links. The graph uses the model's node order, enables the biped channels
-and partitions the left arm from the remaining nodes. Xbox H1 can encode
-the graph root as its own parent. H2 terminates it with -1, as does the H1
-model. All other hierarchy links agree in the campaign biped/model pairs.
-
-Halo 1 unit slot 10 supplies a weighted talk overlay. The converted
-`talk` entry is in the weapon type's overlay block. Keyes's pose rotates
-`frame jawbone`. Cortana's also translates her mouth corners. The shared
-marine graph moves its own head and facial rig. Wounded marine graphs
-without a talk slot retain their authored poses. Sound timing and native
-playback are documented in [sounds.md](../assets/sounds.md#dialogue-mouth-curves-built).
-
-The ignored `campaign_biped_slots_and_talk_frames` check follows every
-campaign biped reference, checks the installed action and overlay lookups,
-and decodes a10's talk frames against the original animated channels.
+The ignored `campaign_biped_slots_and_talk_frames` follows every campaign
+biped reference, checks the installed action and overlay lookups and decodes
+a10's talk frames against the original animated channels.
 
 ## Animation names
 
@@ -255,52 +218,47 @@ the cyborg).
 | action `melee` | `melee` (unchanged) | V3 (`combat:rifle:any:melee`, `combat:pistol:any:melee` on the retail elite; the cyborg binds its weapon melee under overlay `melee_strike_1`) |
 | action `throw-grenade` | `throw_grenade` | V3 (`combat:sword:any:throw_grenade` on the masterchief) |
 | vehicle actions `stand opening` / `stand closing` | `combat:opening` / `combat:closing` | V3 - the only actions any retail vehicle graph carries (banshee, scorpion, pelican, `c_turret_ap`, the phantom and wraith turrets) |
-| `first-person <action>` (a weapon's first-person graph) | mode, class and type `any`, animation `first_person:<action>`; `melee` becomes `melee_strike_1`; the graph's `+0x54` the one pair (`any`, `any`) | V3 (every retail first-person graph on Coagulation, 34, has the one mode `any` and that pair; h1objects `first_person_graphs_take_retail_modes`, which lists the converted actions retail has and has not: 19 shared on Blood Gulch, and `ammunition`, `enter`, `firing`, `light_off`, `moving`, `overcharged_jitter`, `overheating_again`, `overlays`, `reload_full2`, `stealth_melee` it lacks; `ammunition`, `moving`, `overcharged_jitter` and `overlays` are overlays, not actions, and the converter follows the AR’s empty firing slot) |
+| `first-person <action>` (a weapon's first-person graph) | mode, class, type `any`; animation `first_person:<action>`; `melee` becomes `melee_strike_1`; graph `+0x54` is the one pair (`any`, `any`) | V3 (all 34 retail first-person graphs on Coagulation have the one mode `any` and that pair). h1objects `first_person_graphs_take_retail_modes` lists the converted actions retail has (19 shared on Blood Gulch) and lacks: `ammunition`, `enter`, `firing`, `light_off`, `moving`, `overcharged_jitter`, `overheating_again`, `overlays`, `reload_full2`, `stealth_melee`. Of those, `ammunition`, `moving`, `overcharged_jitter` and `overlays` are overlays, and the AR's firing slot is empty |
 | `%n` | `:var<n>` on the action | Design; retail variant suffixes (`:var0`, ...) sit on animation names, never on tree actions |
 
 **No Halo 2 equivalent, or not mapped:**
 
-- Unit damage outside the cyborg still has only record labels. The
-  cyborg uses the directional damage tables described above.
+- Unit damage outside the cyborg keeps only record labels; the cyborg uses the
+  directional damage tables ([models-animation.md](models-animation.md)).
 - Vehicle overlays (`suspension left back`, `vehicle steering`,
-  `vehicle ground-speed`, `firing`, `acc-front-back` and kin): V3 that
-  retail vehicle graphs carry only `combat:opening`/`combat:closing` as
-  actions, no `suspension` or `vehicle` mode. Halo 2 finds the rest as
-  overlays, in the suspension and object overlay blocks and by blend
-  screen; the converter puts them there (Vehicle graphs, above).
-- Seats that keep their Halo 1 label: `P-riderLM`, `P-riderLB`,
-  `P-riderRM`, `P-riderRB` (their retail row number among `pelican_p_l01..05`
-  is not recoverable from the trees) and the dropship seats
-  `CD-passengerL01`/`CD-passenger01` (retail phantom seats are columns
-  `phantom_p_a01..c03`, with no left/right correspondence).
-- Other biped graphs use named actions and borrowed slots. The cyborg,
+  `vehicle ground-speed`, `firing`, `acc-front-back` and kin). V3: retail
+  vehicle graphs carry only `combat:opening` / `combat:closing` as actions and
+  no `suspension` or `vehicle` mode; H2 finds the rest as overlays, in the
+  suspension and object overlay blocks and by blend screen, and the converter
+  puts them there ("Vehicle graphs" in models-animation.md).
+- Seats that keep their H1 label: `P-riderLM`, `P-riderLB`, `P-riderRM`,
+  `P-riderRB` (their row among `pelican_p_l01..05` is not recoverable from the
+  trees) and the dropship seats `CD-passengerL01` / `CD-passenger01` (retail
+  phantom seats are columns `phantom_p_a01..c03`, with no left/right match).
+- Other biped graphs use named actions and borrowed slots; the cyborg,
   sentinel and vehicle graphs have dedicated slot bindings.
-- Root movement follows both channel flag sets in the rebuilt
-  resource. H2 `0x20aa70` reads one record per frame, with strides of 8,
-  12 and 16 for XY, XY/yaw and XYZ/yaw. The source values retain their
-  signs and order. The synthetic and disc round trips compare every byte.
-- An overlay keeps only the channels Halo 1 animates in it
-  (`jmad::overlay_default_channels`). V (Blood Gulch's scorpion and
-  ghost graphs): Halo 1 overlay frames are changes from the pose under
-  them (the scorpion's `tread suspension left back` moves its node from
-  (0, 0, -0.1) to (0, 0, 0.12); its aim and the ghost's steering pass
-  the identity at the middle frame), and every overlay's default data is
-  the model's rest pose. E: Halo 2 adds an overlay's channels to the
-  pose (`sim_anim::kernel::Mode::Add`, `AddScaled`), so a carried rest
-  pose stacks once more under each playing overlay: the scorpion, with
-  eight suspension overlays, drew its treads, hull and turret apart in
-  the air. `GraphReport::dropped_overlay_defaults` counts what is left
-  out.
+- Root movement follows both channel flag sets in the rebuilt resource. H2
+  `0x20aa70` reads one record per frame, strides 8, 12, 16 for XY, XY/yaw and
+  XYZ/yaw; source values keep their signs and order. Synthetic and disc round
+  trips compare every byte.
+- An overlay keeps only the channels H1 animates in it
+  (`jmad::overlay_default_channels`). V (Blood Gulch scorpion and ghost
+  graphs): H1 overlay frames are changes from the pose under them (the
+  scorpion's `tread suspension left back` moves its node from (0, 0, -0.1) to
+  (0, 0, 0.12); its aim and the ghost's steering pass the identity at the
+  middle frame) and every overlay's default data is the model's rest pose. E:
+  H2 adds an overlay's channels to the pose (`sim_anim::kernel::Mode::Add`,
+  `AddScaled`), so a carried rest pose stacks once more under each playing
+  overlay: the scorpion, with eight suspension overlays, drew its treads, hull
+  and turret apart in the air. `GraphReport::dropped_overlay_defaults` counts
+  what is left out.
 - A replacement animation repeats each non-identity default rotation,
-  translation and scale in its animated stream. H2 reads the static
-  stream only on base animations. An undriven identity channel keeps its
-  mask clear.
-- The round-trip tests sample each frame through the H2 decoder and
-  check both channel presence and value
-  (`an_overlay_leaves_its_undriven_channels_as_the_pose_has_them` adds a
-  converted overlay over a pose and checks the undriven channels stay).
-- Playback timing for the cyborg and first-person weapons is described
-  above. Other graphs omit loop starts and foot contacts.
+  translation and scale in its animated stream (H2 reads the static stream only
+  on base animations); an undriven identity channel keeps its mask clear. The
+  round-trip tests sample each frame through the H2 decoder and check channel
+  presence and value (`an_overlay_leaves_its_undriven_channels_as_the_pose_has_them`).
+- Other graphs omit loop starts and foot contacts (the cyborg and first-person
+  weapons have playback timing above).
 
 ## API
 
@@ -332,133 +290,94 @@ Halo 1 animation can name the converted one (h1campaign's cutscenes).
 
 ## Tests and measured error
 
-`cargo xtask test -p h1-assets` runs the synthetic tests. The real-data
-tests build a v8 map in memory with `map::build`, open it with `map::Map`,
-decode through `tags::model::RenderModelGeometry` and
-`tags::anim::AnimationGraph`, and compare with the Halo 1 source:
+`cargo xtask test -p h1-assets` runs the synthetic tests. The real-data tests
+build a v8 map in memory with `map::build`, open it with `map::Map`, decode
+through `tags::model::RenderModelGeometry` and `tags::anim::AnimationGraph`,
+and compare with the Halo 1 source:
 
 ```sh
 H1_MAPS=<dir with beavercreek.map, carousel.map> H1_ISO=disc/halo1.iso H2_DISC=disc/halo2.iso [H2_MAP=lockout] cargo xtask test --disc -p h1-assets
 ```
 
-The geometry test compares every vertex and triangle of every geometry at
-all LODs: node names, hierarchy, default transforms, region and permutation
-names, LOD sections, marker names and instances (exactly), per-triangle
-indices, and the largest position, texture coordinate, normal and weight
-errors, which are the i16 and u8 quantisation (about 1e-5 world units for
-positions). The animation test compares every frame of every animation,
-each channel the conversion carries; the rotation error is the i16
-re-quantisation of normalised quaternions (6e-5 rad at most). The figures
-are in [notes/models.md](../notes/models.md).
+| Test | Compares | Result |
+|---|---|---|
+| geometry | every vertex and triangle at all LODs; node names, hierarchy, default transforms, region and permutation names, LOD sections, marker names and instances (exact); per-triangle indices | position, texture coordinate, normal and weight errors are the i16 and u8 quantisation (about 1e-5 world units for positions) |
+| animation | every frame of every animation, each carried channel | rotation error is the i16 re-quantisation of normalised quaternions (6e-5 rad at most) |
+| retail control, `retail_h2_bipeds_pose_sanely` (V5, 05a) | a retail biped's rest frames times the inverse frames its `mode` stores, read as columns, and its own animations composed the same way | identity on every node within 5e-7 (as rows, off by up to 2.0); triangle edges stretch little (median 1.0, 99th percentile 1.5 to 2.4) and less than with conjugated rotations (2.6 to 3.5), so decoded quaternions are used as they are. This holds the H2 side to retail so the round trip shares no assumption with the converter |
+| skinned round trip, `h1_disc_bipeds_skin` (V5) | each model and graph converted, built, decoded; every vertex skinned the H2 way (decoded position, node map, weights, `jmad` frame by H2's rule, times the inverse frame at node `+0x2c`) against the H1 vertex skinned the H1 way, at the bind pose and the middle frame of about seven base animations per graph | largest vertex distance (a biped is about 0.7 tall; vertices travel up to 0.93): under 1e-5 at bind and 4e-4 posed on the cyborg, armored marine, crewman, elite, grunt, captain, pilot, Cortana and the cyborg's first-person arms; every bind vertex stays within the model's H1 bounding radius |
 
-**Retail control** (V5, `retail_h2_bipeds_pose_sanely`, 05a). The Halo 2
-side of the round trip below is first held to retail data, so the round
-trip cannot share an assumption with the converter: a retail biped's rest
-frames times the inverse frames its `mode` stores, read as columns, are the
-identity on every node (within 5e-7; read as rows, off by up to 2.0), and
-its own retail animations, decoded by `crates/formats/tags` and composed
-the same way, stretch the mesh's triangle edges little (median 1.0, 99th
-percentile 1.5 to 2.4) and less than the same frames with conjugated
-rotations (2.6 to 3.5), so the decoded quaternions are used as they are.
-
-**Skinned round trip** (V5, `h1_disc_bipeds_skin`). Each model and its
-graph are converted, built into a map and decoded through
-`crates/formats/tags`; every vertex is skinned the Halo 2 way (decoded
-position, node indices through the section node map, weights, the decoded
-jmad frame composed by Halo 2's rule, times the inverse frame the `mode`
-stores at node `+0x2c`, read as the control reads retail's) and compared
-with the Halo 1 vertex skinned the Halo 1 way (its frame composed by Halo
-1's rule, times Halo 1's own cached inverse), at the bind pose and at the
-middle frame of about seven base animations per graph. Errors are the
-largest vertex distance in world units (a biped is about 0.7 tall); the
-vertices travel up to 0.93 in those frames. What is left is the i16
-quantisation of positions and rotations: under 1e-5 at the bind pose and
-under 4e-4 posed, on the cyborg, the armored marine, crewman, elite, grunt,
-captain, pilot, Cortana and the cyborg's first-person arms. Every bind-pose
-vertex stays within the model's Halo 1 bounding radius. The per-model
-figures are in [notes/models.md](../notes/models.md).
+Per-model figures are in [notes/models.md](../notes/models.md).
 
 ### First-person graphs
 
-**The engine binds by name** (E). When a weapon's first-person state is
-set up (`0x00167e86`), `0x001dd4c0` builds one table per model, the
-arms (the player representation's `+0x0`, `0x00168083`) and the weapon's
-first-person model (`weap +0x2a8` element `+0x0`, `0x001680eb`): for each
-`mode` node (`+0x48`, stride `0x60`), the index of the `jmad` node
-(`+0x0c`, stride `0x20`) whose string-ID name is equal, else -1; it
-returns whether every node was found, which sets the state's flag `4`
-(arms) or `2` (weapon). `0x0016774f` then seeds each bound graph node's
-pose from the model node's default rotation and translation. Node order
-does not matter: retail graphs list the arms' 37 nodes first, then the
-weapon's and `camera_control` (V2, 14 graphs on 05a), but that is the
-tool's order, not a rule the engine needs. Halo 1's graphs interleave
-them (the assault rifle's `frame gun` is node 7) and are kept in their
-order.
+**The engine binds by name** (E). When a weapon's first-person state is set
+up (`0x00167e86`), `0x001dd4c0` builds one table per model, for the arms (the
+representation's `+0x0`, `0x00168083`) and the weapon's first-person model
+(`weap +0x2a8` element `+0x0`, `0x001680eb`): for each `mode` node (`+0x48`,
+stride `0x60`), the index of the `jmad` node (`+0x0c`, stride `0x20`) with an
+equal string-ID name, else -1. It returns whether every node was found, which
+sets the state's flag `4` (arms) or `2` (weapon); `0x0016774f` then seeds each
+bound node's pose from the model node's default rotation and translation. Node
+order does not matter: retail graphs list the arms' 37 nodes first, then the
+weapon's and `camera_control` (V2, 14 graphs on 05a), but that is the tool's
+order. H1 graphs interleave them (the assault rifle's `frame gun` is node 7)
+and keep their order.
 
-Halo 2's arms have nodes (`l_upperarm`, ...) that match no node of a Halo
-1 graph (`frame l upperarm`, ...), so the Halo 1 sandbox and campaign use
-Halo 1's arms (docs/tools/h1/multiplayer/multiplayer.md, "First-person arms"), whose 37
-names all occur in every Halo 1 first-person graph.
+H2's arms have nodes (`l_upperarm`, ...) that match no node of an H1 graph
+(`frame l upperarm`, ...), so the H1 sandbox and campaign use H1's arms
+([multiplayer-sandbox.md](../multiplayer/multiplayer-sandbox.md), "First-person arms"), whose 37
+names occur in every H1 first-person graph.
 
-V5 (`h1_disc_first_person_skin`): Halo 1's arms and five weapons'
-first-person models on Blood Gulch, with each weapon's converted graph,
-bound by name, posed at the middle frame of base animations and skinned
-both ways as for the bipeds. Every node of both models finds its graph
-node. Largest vertex error per weapon over 5 to 8 animations: assault
-rifle 1.2e-4, pistol 1.5e-4, plasma rifle 5.4e-5, needler 6.0e-5,
-rocket launcher 6.3e-5 (the i16 quantisation). The inverse frames are
-stored as columns (Nodes, above); stored transposed, the arms and the
-weapons' first-person models would be drawn as a large flat shape over the
-view.
+V5 (`h1_disc_first_person_skin`): H1's arms and five weapons' first-person
+models on Blood Gulch, each weapon's converted graph bound by name, posed at
+the middle frame of base animations and skinned both ways as for bipeds.
+Every node of both models finds its graph node. Largest vertex error over 5 to
+8 animations: assault rifle 1.2e-4, pistol 1.5e-4, plasma rifle 5.4e-5,
+needler 6.0e-5, rocket launcher 6.3e-5 (the i16 quantisation). The inverse
+frames are stored as columns (Nodes, above); stored transposed, the arms and
+weapons would draw as a large flat shape over the view.
 
-**The first-person body** (the representation's `+0x8`) stays Halo 2's,
-and the engine skips it for a Halo 1 player (E). The first-person draw
-list (`0x00165f16`) reads the representation's arms (`+0x4`) and body
-(`+0xc`) datums (`0x00165fdb`, `0x00165fde`), adds the arms when the
-state's flag `4` is set and each weapon when its flag `2` is, and adds the
-body last, posed with the third-person unit's own node matrices
-(`0x000b8c00`), only when the body's `mode` and the unit's have the same
-node count (`+0x48`, `0x001661d8`) and the same `+0x44` (`0x001661e0`).
-Halo 2's body has the Chief's 33 nodes and his `+0x44` (V5, 05a); a converted Halo 1 biped (the
-cyborg, 19 nodes) does not, so the body is never drawn. Halo 1 has no
-first-person body.
-
-## Needs a game run
-
-- Whether the engine draws a model whose PRT and other
-  unread header blocks are empty, with header flags 0, and whether it needs the section blocks
-  the decoder skips.
-- Part kinds 2 and 4 for opaque and transparent, the part fields from
-  `0e`, and the section record's `24`..`2c`.
-- Marker group order: retail may expect it sorted by name.
-- Marker rotations take the same conjugation as nodes and animations
-  (V5 proves it only for nodes and frames).
-- Overlay semantics: Halo 1 overlays are copied verbatim (frame 0 is not
-  subtracted). The engine may expect a different reference.
-- Every name in the table above.
-- How the player emblem on the converted cyborg looks in the running game.
+**The first-person body** (the representation's `+0x8`) stays Halo 2's, and the
+engine skips it for a Halo 1 player (E). The draw list (`0x00165f16`) reads the
+arms (`+0x4`) and body (`+0xc`) datums (`0x00165fdb`, `0x00165fde`), adds the
+arms when flag `4` is set and each weapon when flag `2` is, and adds the body
+last, posed with the third-person unit's node matrices (`0x000b8c00`), only
+when the body's `mode` and the unit's have the same node count (`+0x48`,
+`0x001661d8`) and the same `+0x44` (`0x001661e0`). H2's body has the Chief's 33
+nodes and his `+0x44` (V5, 05a); a converted H1 biped (the cyborg, 19 nodes)
+does not, so the body is never drawn. H1 has no first-person body.
 
 ## Animation sounds
 
-Halo 1 keeps a graph's sounds in `antr +0x54` (`0x14` each: a `snd!`
-reference and 4 bytes of padding) and gives an animation at most one:
-`+0x3c` i16 the reference index (-1 none), `+0x3e` i16 the frame. V
-(`weapon_sounds_disc::halo1_animation_sounds`, every map): every element
-names a `snd!` at `+0` and nothing else. The first-person reloads,
-readies and the rest of a weapon's handling sounds are these.
+H1 keeps a graph's sounds in `antr +0x54` (`0x14` each: a `snd!` reference and
+4 bytes of padding) and gives an animation at most one: `+0x3c` i16 reference
+index (-1 none), `+0x3e` i16 frame. V (`weapon_sounds_disc::halo1_animation_sounds`,
+every map): every element names a `snd!` at `+0` and nothing else. First-person
+reloads, readies and the rest of a weapon's handling sounds are these.
 
-Halo 2 holds a graph's sound references at `jmad +0x14` (`0xc`: group,
-datum, u16 flags) and each animation's sound events at `+0x54` (8: i16
-reference index, i16 frame, string ID). The engine's event walk
-`0x001c7450` reads the frame events (`+0x4c`, `+0x50`) and the sound
-events (`0x001c7545` `+0x54`, `0x001c7564` `+0x58`) of the animation
-and plays those whose frame the update passed (E). The string ID is
+H2 holds a graph's sound references at `jmad +0x14` (`0xc`: group, datum, u16
+flags) and each animation's sound events at `+0x54` (8: i16 reference index,
+i16 frame, string ID). The event walk `0x001c7450` reads the frame events
+(`+0x4c`, `+0x50`) and the sound events (`0x001c7545` `+0x54`, `0x001c7564`
+`+0x58`) and plays those whose frame the update passed (E). The string ID is
 written empty (S: `retail_animation_sound_events` prints retail's).
 
-`h1_assets::models::sounds` reads Halo 1's and, after `jmad::convert_graph`,
-writes them into the converted graph (`add_sound_events`): the sounds
-`h1objects` converted, in order, and one event per animation that plays
-one; a sound that did not convert takes its events with it. The
-weapons' first-person graphs and the vehicle graphs the object
-converter builds carry them (`Converter::graph_sounds`,
-`crates/tools/h1objects/src/convert_arsenal.rs`).
+`h1_assets::models::sounds` reads H1's and, after `jmad::convert_graph`, writes
+them into the converted graph (`add_sound_events`): the sounds `h1objects`
+converted, in order, and one event per animation that plays one; a sound that
+did not convert takes its events with it. The weapons' first-person graphs and
+the vehicle graphs the object converter builds carry them
+(`Converter::graph_sounds`, `crates/tools/h1objects/src/convert_arsenal.rs`).
+
+## What's left
+
+| Item | State | Where |
+|---|---|---|
+| Scorpion and Ghost draw only partly, depending on view angle | open, being fixed (2026-12-05 Blood Gulch play test) | converted vehicle `mode` parts, [Halo 2 output](models-animation.md#halo-2-output) |
+| Engine draw of a model whose PRT and other unread header blocks are empty, header flags 0 | needs a game run, and whether it needs the section blocks the decoder skips | `mode.rs` |
+| Part kinds 2 and 4 (opaque, transparent), part fields from `0e`, section record `24`..`2c` | meaning unverified | [Halo 1 Xbox `mode`](#halo-1-xbox-mode-render-model) |
+| Marker group order | retail may expect it sorted by name | `mode.rs` |
+| Marker rotation conjugation | V5 proves it for nodes and frames only | `h1::h2_rotation` |
+| Overlay semantics | H1 overlays are copied verbatim (frame 0 not subtracted); the engine may expect another reference | `jmad.rs` |
+| Every name in the animation-names table | S rows need a game run | [Animation names](#animation-names) |
+| Player emblem on the converted cyborg | how it looks in the running game | [The emblem](models-animation.md#the-emblem-built) |
