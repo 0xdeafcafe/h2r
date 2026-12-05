@@ -79,6 +79,12 @@ bound waits through loads, and keep the CLI's `--timeout` in seconds
 above the RPC deadline. If it times out, check the reported stamp and
 current status. `watch` streams transitions until interrupted.
 
+Skip a level's intro before a gameplay check: `h2 agent cinematic.skip` in
+phase `cinematic` (a press of A, as retail skips; `skipped: false` says
+why), or start the run with `--set game.skip_cutscenes=true`
+(`H2_SKIP_CUTSCENES=1`; lab: `--env H2_SKIP_CUTSCENES=1`) to skip every
+skippable cutscene. `cinematic.stop` does not skip.
+
 ## Inspect and send input
 
 ```sh

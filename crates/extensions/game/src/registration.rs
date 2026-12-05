@@ -810,6 +810,10 @@ pub fn register_core_film(
     if let Some(s) = &i.settings {
         crate::player_bot::follow_setting(s);
     }
+    // Skippable cutscenes skipped as a press of A skips them, by the
+    // game.skip_cutscenes setting (engine::cinematic_skip,
+    // docs/extensions/agent/agent-api-input.md, "`cinematic`: play a cutscene").
+    follow_skip_cutscenes(i.settings.as_deref());
     if let Some(live) = &i.live {
         features.add(&crate::live_appearance::Appearance(live.clone()))
             .map_err(anyhow::Error::msg)
@@ -1332,6 +1336,28 @@ pub fn register_late_for_profile(
     // snapshot (snapshot_probe.rs, docs/runtime/snapshot/snapshots.md).
     let snapshot_probe = snapshot_probe::Probe::from_env(features)?;
     Ok(Late { harness, agent, snapshot_probe })
+}
+
+/// Makes `engine::cinematic_skip` follow the `game.skip_cutscenes` setting
+/// in `store`, now and at each change. A run with no store (`h2 run` or
+/// `h2 serve` without `--settings`) takes the setting's own variable,
+/// `H2_SKIP_CUTSCENES`; a value it cannot read is said and taken as off.
+fn follow_skip_cutscenes(store: Option<&settings::Store>) {
+    let def = &crate::setting_defs::SKIP_CUTSCENES;
+    let Some(store) = store else {
+        let env = def.env.and_then(|k| std::env::var(k).ok().map(|v| (k, v)));
+        let on = env.is_some_and(|(k, v)| match def.parse_env_text(&v) {
+            Ok(value) => value.as_bool() == Some(true),
+            Err(e) => {
+                logging::warn!(target: "cinematic", "{k}={v:?}: {e}; cutscenes are not skipped");
+                false
+            }
+        });
+        engine::cinematic_skip::set_auto(on);
+        return;
+    };
+    engine::cinematic_skip::set_auto(crate::setting_defs::skip_cutscenes(store));
+    store.on_change(def.key, |v| engine::cinematic_skip::set_auto(*v == settings::Value::Bool(true)));
 }
 
 #[cfg(test)]

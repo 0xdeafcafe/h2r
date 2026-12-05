@@ -13,6 +13,7 @@
 //! | 3 | each thread in slot order that is not external and whose wake `+8` is in `0..=tick`: `call 0x209850` | `Vm::update`; a builtin with no Rust body parks the pass and its lifted evaluator runs ([`crate::hs_guest`]) |
 //! | 4 | the scripts-on byte read again after each thread | the VM's own switch |
 //! | 5 | `jmp 0x1deed0` (a tail call, nothing on the stack) | [`crate::hs_object_lists::sweep`] |
+//! | 6 | none (ours) | with `game.skip_cutscenes` on, [`crate::cinematic_skip::after_scripts`] asks for a skippable cutscene's skip |
 //!
 //! With no map's scripts loaded in the VM there are no threads, as after
 //! the guest's own clear.
@@ -57,6 +58,9 @@ pub async fn run(cx: &Cx, reserve: u32) -> Result<(), EntryError> {
     crate::hs_runtime::update(cx, reserve).await?;
     cx.write(|m| -> Result<(), MemFault> {
         crate::hs_object_lists::sweep(m)?;
+        // `game.skip_cutscenes`: a skippable cutscene the scripts started
+        // is skipped as a press skips it (crate::cinematic_skip).
+        crate::cinematic_skip::after_scripts(m, crate::cinematic_skip::auto())?;
         Ok(())
     })?;
     Ok(())

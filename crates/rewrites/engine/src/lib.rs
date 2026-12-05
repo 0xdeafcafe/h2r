@@ -94,6 +94,7 @@ pub mod havok_shell;
 pub mod lights_seam;
 pub mod players_seam;
 pub mod tick_phases;
+pub mod cinematic_skip;
 pub mod hs_actions;
 pub mod hs_guest;
 pub mod hs_object_lists;

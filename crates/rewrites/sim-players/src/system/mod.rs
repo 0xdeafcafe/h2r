@@ -166,9 +166,9 @@ pub struct Env {
     pub tick_seconds: f32,
     /// `[[0x510c54]+8]`, the tick number.
     pub tick: u32,
-    /// `[[0x510c50]+6] != 0`.
+    /// `[[0x510c50]+6] != 0`: the cutscene skip byte (`engine::cinematic_skip`).
     pub display_shown: bool,
-    /// `[[0x510c50]+0x22] != 0`.
+    /// `[[0x510c50]+0x22] != 0`: the outro byte, which makes the skip ask `163b60`.
     pub display_held: bool,
     /// `[0x45dbc0]` and `[0x45dbcc]`: the entry's float range.
     pub range_max: f32,
