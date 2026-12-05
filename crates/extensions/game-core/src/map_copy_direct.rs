@@ -117,8 +117,27 @@ impl PayloadFiles for Weak<kernel::Kernel> {
     }
 }
 
-/// The payload the last [`note_start`] recorded.
-static NOTED: Mutex<Option<(u32, u32, u32)>> = Mutex::new(None);
+/// The game's files, as boot installs them ([`install`]).
+static FILES: Mutex<Option<Arc<dyn PayloadFiles>>> = Mutex::new(None);
+
+/// The kernel's files for the host copy and the source records; boot
+/// installs them once the kernel exists.
+pub fn install(files: Arc<dyn PayloadFiles>) {
+    *FILES.lock().unwrap_or_else(|e| e.into_inner()) = Some(files);
+}
+
+/// The files [`install`] set, if any.
+pub fn installed() -> Option<Arc<dyn PayloadFiles>> {
+    FILES.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// The payload (source, slot file, end) the host stopped copying: the
+/// game copies the rest of it.
+static GAVE_UP: Mutex<Option<(u32, u32, u32)>> = Mutex::new(None);
+
+fn gave_up() -> std::sync::MutexGuard<'static, Option<(u32, u32, u32)>> {
+    GAVE_UP.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// The payload starting: at its first chunk (state 11, offset 0x800,
 /// nothing moved yet), the slot file's and the source's handles and the
