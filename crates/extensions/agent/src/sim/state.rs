@@ -171,17 +171,81 @@ pub fn vitals(m: &dyn GuestMemory, index: u32) -> Result<serde_json::Map<String,
     out.insert("shield".into(), json!(u.shield(m).map_err(fault)?));
     let [frag, plasma] = Unit::at(u.addr).grenade_counts(m).map_err(fault)?;
     out.insert("grenades".into(), json!({ "frag": frag, "plasma": plasma }));
-    if let Some(w) = held_weapon(m, u)? {
-        let w = Weapon::at(w.addr);
-        out.insert(
-            "ammo".into(),
-            json!({
-                "loaded": w.magazine_loaded(m).map_err(fault)?,
-                "reserve": w.magazine_reserve(m).map_err(fault)?,
-            }),
-        );
+    if let Some(body) = held_weapon(m, u)? {
+        let w = Weapon::at(body.addr);
+        let mut ammo = json!({
+            "loaded": w.magazine_loaded(m).map_err(fault)?,
+            "reserve": w.magazine_reserve(m).map_err(fault)?,
+        });
+        // A definition that does not read leaves the rounds alone.
+        if let Some(energy) = energy(m, body).ok().flatten() {
+            if let Some(b) = energy.battery {
+                ammo["battery"] = json!(b);
+            }
+            if let Some(h) = energy.heat {
+                ammo["heat"] = json!(h);
+            }
+        }
+        out.insert("ammo".into(), ammo);
     }
     Ok(out)
+}
+
+/// `weap +0x2c0`: the magazines block (count, then address).
+pub const WEAP_MAGAZINES: u32 = 0x2c0;
+/// `weap +0x2d0`: the barrels block; `0xec` bytes each.
+pub const WEAP_BARRELS: u32 = 0x2d0;
+pub const BARREL_STRIDE: u32 = 0xec;
+/// Barrel `+0xa8`: the battery a shot uses (the plasma pistol's and
+/// plasma rifle's are above 0).
+pub const BARREL_USAGE: u32 = 0xa8;
+/// Barrel `+0xd4`: the heat a firing barrel gains per second.
+pub const BARREL_HEAT_RATE: u32 = 0xd4;
+/// The weapon body's first barrel state (`+0x1a4`, `0x34` each), its heat
+/// at `+0x10`, 0 to 1 (`sim_objects::weapon::barrels`).
+pub const BARREL_HEAT: u32 = 0x1a4 + 0x10;
+
+/// An energy weapon's state, beside the rounds: an energy weapon holds
+/// none (its one magazine is empty in the tag, as the plasma rifle's is),
+/// so `loaded` and `reserve` read 0 while it fires.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Energy {
+    /// The battery left, 0 to 1 (`1 - age`, body `+0x184`), for a weapon
+    /// with no magazine or a barrel that uses battery per shot: the test
+    /// `0x101a10` makes, which the Unlimited Ammo skull holds full.
+    pub battery: Option<f32>,
+    /// The first barrel's heat, 0 to 1, for a barrel that heats.
+    pub heat: Option<f32>,
+}
+
+/// The held weapon `body`'s [`Energy`]; `None` when its definition is not
+/// a loaded tag.
+pub fn energy(m: &dyn GuestMemory, body: Body) -> Result<Option<Energy>, guest_layout::MemFault> {
+    let Some(def) = body.definition(m)? else {
+        return Ok(None);
+    };
+    let Some(tag) = guest_layout::view::Tags.entry(m, def)? else {
+        return Ok(None);
+    };
+    let weap = tag.address(m)?;
+    if weap == 0 {
+        return Ok(None);
+    }
+    let magazines = m.i32(weap + WEAP_MAGAZINES)?;
+    let barrels = m.i32(weap + WEAP_BARRELS)?.max(0) as u32;
+    let first = if barrels > 0 { m.u32(weap + WEAP_BARRELS + 4)? } else { 0 };
+    let mut uses_battery = magazines <= 0;
+    for i in 0..barrels.min(8) {
+        if m.f32(first + i * BARREL_STRIDE + BARREL_USAGE)? > 0.0 {
+            uses_battery = true;
+        }
+    }
+    let age = Weapon::at(body.addr).age(m)?;
+    let heats = barrels > 0 && m.f32(first + BARREL_HEAT_RATE)? > 0.0;
+    Ok(Some(Energy {
+        battery: uses_battery.then(|| (1.0 - age).clamp(0.0, 1.0)),
+        heat: heats.then(|| m.f32(body.addr + BARREL_HEAT)).transpose()?,
+    }))
 }
 
 fn bad(msg: impl Into<String>) -> RpcError {

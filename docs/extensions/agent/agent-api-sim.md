@@ -576,11 +576,21 @@ types are `agent_proto::sim::events`.
 answer, `null` without `H2_UI_WATCH=1`), `player` (by index: the `world`
 object plus `lives` and `score`, and while the player has a unit
 `health`, `shield`, `grenades {frag, plasma}` and the held weapon's
-`ammo {loaded, reserve}`), `object` (every `world` object by id;
+`ammo {loaded, reserve, battery?, heat?}`), `object` (every `world` object by id;
 only when asked for), `count` (by kind, `team` counting players per team,
 `total`), `sim` (simulated players by `<n>`, and `count`) and `input`
 (`input.state`). Pointers read straight off it: `/player/1/team`,
 `/object/<id>/occupied`, `/count/team/1`, `/sim/1/player`.
+
+`ammo`'s `loaded` and `reserve` are the first magazine's rounds (weapon
+`+0x22c`, `+0x22a`). An energy weapon holds none: its one magazine is
+empty in the tag (the plasma rifle's, Halo 1's plasma pistol's), so both
+read 0 while it fires. `battery` (1 - age, weapon `+0x184`, 0 to 1) is
+there for a weapon with no magazine or a barrel that uses battery per
+shot (barrel `+0xa8` above 0), the test `0x101a10` makes; `heat` (the
+first barrel state's heat, weapon `+0x1b4`, 0 to 1) for a first barrel
+that heats (barrel `+0xd4` above 0). Both are left out when the weapon's
+definition is not a loaded tag (`sim::state::energy`).
 
 `lives` is the player record's lives remaining (`+0x1ac`, an `i16` the
 engine writes; `null` while unlimited, -1). `score` is the player's row
@@ -787,7 +797,8 @@ calls are queued.
   true` is mode 1, the starting profile's: added, held only if the unit's
   own weapon choice (`0xcdeb0`) picks it. `ammo` writes the new weapon's
   first magazine once it is made. The tag is a datum or a name with `/` or
-  `\` (names come from the map file, as `edit.tags` lists them: `h2 agent
+  `\` (names come from the loaded map's name table, a store level's image
+  included, as `edit.tags` lists them: `h2 agent
   edit tags weap`). A bare name is looked for among `weap` tags only, since
   a weapon shares its name with its model, render model, collision and
   animations (`hlmt mode coll jmad`); `group:name` or `name.group` gives
