@@ -25,6 +25,31 @@ pub struct Ask {
     slot: Slot,
     /// Frames already tried whose read a newer one overtook.
     tries: u32,
+    /// The slot is filled ([`Ask::answer`]); a drop before that fills it.
+    answered: bool,
+}
+
+impl Ask {
+    /// Whether the method that armed this ask still waits on its slot (its
+    /// deferred reply holds clones). A method that timed out has let go.
+    fn awaited(&self) -> bool {
+        Arc::strong_count(&self.slot) > 1
+    }
+
+    fn fill(&mut self, done: Result<VrCaptureReply, String>) {
+        self.answered = true;
+        *self.slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(done);
+    }
+}
+
+impl Drop for Ask {
+    /// An ask lost on its way (its readback dropped before answering) tells
+    /// the method why, instead of leaving it silent until its own timeout.
+    fn drop(&mut self) {
+        if !self.answered {
+            self.fill(Err("the eye read was dropped before it answered".into()));
+        }
+    }
 }
 
 /// How many overtaken reads a capture rides on to the next frame before it
@@ -69,11 +94,14 @@ fn held() -> std::sync::MutexGuard<'static, Option<Ask>> {
 /// Refused while another is armed and not yet taken.
 pub fn arm(view: View, path: PathBuf) -> Result<Slot, String> {
     let mut ask = held();
-    if ask.is_some() {
+    // An ask whose method gave up (it timed out while the ask's read was in
+    // flight and the overtaken read put it back) is no one's: it must not
+    // keep a new capture out.
+    if ask.as_ref().is_some_and(Ask::awaited) {
         return Err("a vr.capture is already waiting for its frame".into());
     }
     let slot = Slot::default();
-    *ask = Some(Ask { view, path, slot: Arc::clone(&slot), tries: 0 });
+    *ask = Some(Ask { view, path, slot: Arc::clone(&slot), tries: 0, answered: false });
     Ok(slot)
 }
 
@@ -124,6 +152,7 @@ impl Ask {
         if let Err(why) = result
             && why.contains("newer picture")
             && self.tries < MAX_TRIES
+            && self.awaited()
         {
             self.tries += 1;
             let mut ask = held();
@@ -156,13 +185,16 @@ impl Ask {
                 pose_id,
             })
         })();
-        *self.slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(done);
+        self.fill(done);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The armed ask is a process global: the tests take turns.
+    static SERIAL: Mutex<()> = Mutex::new(());
 
     /// 4x2 RGBA: pixel values 0..8 in the red channel.
     fn frame() -> Vec<u8> {
@@ -183,7 +215,6 @@ mod tests {
 
     #[test]
     fn an_eye_asker_alone_gets_its_png_and_a_failed_read_fills_the_slot_with_why() {
-        static SERIAL: Mutex<()> = Mutex::new(());
         let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         take();
         assert!(!pending());
@@ -218,5 +249,59 @@ mod tests {
         take().unwrap().answer(10, &stale);
         assert!(!pending());
         assert!(slot.lock().unwrap().take().unwrap().unwrap_err().contains("newer picture"));
+    }
+
+    /// The sequence of a session: a capture answered, a pose with a new
+    /// epoch and id, another capture answered; and the ways an ask is
+    /// lost on the way, none of which may keep a later capture out or
+    /// leave its method silent.
+    #[test]
+    fn a_capture_after_an_answered_one_and_after_a_lost_one_is_answered() {
+        let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        take();
+        let dir = std::env::temp_dir().join(format!("h2-vr-capture-seq-{}", std::process::id()));
+        let path = dir.join("eyes.png");
+        let answered = |slot: &Slot| slot.lock().unwrap().take();
+
+        // Capture 1, answered (the pose's epoch 2, id 2).
+        let slot = arm(View::Eyes, path.clone()).unwrap();
+        take().expect("armed").answer(2, &Ok(((4, 2), frame())));
+        assert!(answered(&slot).unwrap().is_ok());
+        drop(slot);
+
+        // A new pose, a new epoch and id (7, 7): capture 2 arms and is answered.
+        let slot = arm(View::Eyes, path.clone()).expect("an answered capture leaves nothing armed");
+        take().expect("armed").answer(7, &Ok(((4, 2), frame())));
+        assert_eq!(answered(&slot).unwrap().unwrap().present, 7);
+        drop(slot);
+
+        // A capture that gave up while its read was in flight: the overtaken
+        // read does not put it back, and a new capture arms and is answered.
+        let slot = arm(View::Eyes, path.clone()).unwrap();
+        let in_flight = take().expect("armed");
+        cancel(&slot);
+        drop(slot);
+        in_flight.answer(8, &Err("a newer picture was read first".into()));
+        assert!(!pending(), "no one waits on it: not put back");
+        let slot = arm(View::Eyes, path.clone()).unwrap();
+        take().expect("armed").answer(9, &Ok(((4, 2), frame())));
+        assert_eq!(answered(&slot).unwrap().unwrap().present, 9);
+        drop(slot);
+
+        // A put-back ask whose method has gone does not refuse a new one.
+        let slot = arm(View::Eyes, path.clone()).unwrap();
+        let in_flight = take().unwrap();
+        in_flight.answer(10, &Err("a newer picture was read first".into()));
+        assert!(pending(), "its method still waits: put back for the next frame");
+        drop(slot);
+        let slot = arm(View::Eyes, path).expect("an abandoned ask does not block a new one");
+        take().unwrap().answer(11, &Ok(((4, 2), frame())));
+        assert_eq!(answered(&slot).unwrap().unwrap().present, 11);
+
+        // An ask dropped unanswered (its readback lost) tells its method why.
+        let slot = arm(View::Eyes, PathBuf::from("/nonexistent/z.png")).unwrap();
+        drop(take().unwrap());
+        assert!(answered(&slot).unwrap().unwrap_err().contains("dropped"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
