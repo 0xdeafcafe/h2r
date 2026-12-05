@@ -12,6 +12,7 @@ use crate::{Error, Result};
 pub(super) mod clouds;
 pub mod force_field;
 pub mod glass;
+pub mod meter;
 pub mod model_defaults;
 pub mod model_effects;
 pub mod particle_vertex;
@@ -163,6 +164,53 @@ fn pass_with_inputs(
     vertex_bindings: &[[u8; 4]],
     scalars: u64,
 ) -> Result<Block> {
+    pass_sampled(
+        vertex_shader,
+        pixel,
+        textures,
+        addresses,
+        Sampling {
+            filter: FILTER_LINEAR,
+            mip_filter,
+            alpha_kill: false,
+        },
+        states,
+        restore,
+        pixel_bindings,
+        vertex_bindings,
+        scalars,
+    )
+}
+
+/// `D3DTEXF_POINT`.
+pub(super) const FILTER_POINT: u8 = 1;
+/// `D3DTEXF_LINEAR`.
+pub(super) const FILTER_LINEAR: u8 = 2;
+
+/// How every texture stage of a pass samples.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Sampling {
+    /// The magnification and minification filter.
+    pub filter: u8,
+    /// The mip filter (0 none).
+    pub mip_filter: u8,
+    /// `D3DTALPHAKILL_ENABLE` on every bound stage: a fetched alpha of 0
+    /// discards the fragment.
+    pub alpha_kill: bool,
+}
+
+pub(super) fn pass_sampled(
+    vertex_shader: TagId,
+    pixel: &PixelShaderDef,
+    textures: &[(u8, u8)],
+    addresses: [u8; 4],
+    sampling: Sampling,
+    states: &[(u8, u32)],
+    restore: &[(u8, u32)],
+    pixel_bindings: &[[u8; 4]],
+    vertex_bindings: &[[u8; 4]],
+    scalars: u64,
+) -> Result<Block> {
     if textures.len() > addresses.len() {
         return Err(Error::Invalid("a shader pass has more than four texture stages"));
     }
@@ -238,10 +286,13 @@ fn pass_with_inputs(
         &mut body,
         pp,
         "stage_states",
-        textures.iter().zip(addresses).map(|(_, address)| {
+        textures.iter().zip(addresses).map(|(&(slot, source), address)| {
+            // An unbound stage (no slot, no engine texture) fetches nothing to kill by.
+            let kill = sampling.alpha_kill && (slot, source) != (0xff, 0);
             vec![
-                ("min_filter", int(0x20)),
-                ("mag_mip_filter", int(2 | (mip_filter << 4))),
+                ("min_filter", int(sampling.filter << 4)),
+                ("mag_mip_filter", int(sampling.filter | (sampling.mip_filter << 4))),
+                ("alpha_kill_color_key_op", int(if kill { 4 } else { 0 })),
                 ("address_u", int(address)),
                 ("address_v", int(address)),
                 ("address_w", int(address)),
