@@ -3,7 +3,7 @@
 //! extract keeps its record (`native_render::hand_pose::body::report`);
 //! this reads it and recomputes nothing.
 
-use agent_proto::{VrBodyNode, VrBodyReply};
+use agent_proto::{VrBodyLoad, VrBodyNode, VrBodyReply};
 
 #[cfg(feature = "gpu")]
 fn part_name(part: native_render::hand_pose::body::BodyPart) -> &'static str {
@@ -59,6 +59,17 @@ pub fn from_report(r: native_render::hand_pose::body::Report) -> VrBodyReply {
         drawn_parts: r.drawn_parts.iter().map(|&(section, part)| [section, u16::from(part)]).collect(),
         instance_posed: r.instance_posed,
         sections: r.sections,
+        load: r.load.map(|l| VrBodyLoad {
+            asked: l.asked,
+            tried: l.tried,
+            sends: l.sends,
+            loaded: l.loaded,
+            pending: l.pending,
+            failed: l.failed,
+            worker: l.worker,
+            phase: l.phase,
+            tag: l.tag,
+        }),
     }
 }
 
@@ -75,7 +86,7 @@ pub fn reply() -> VrBodyReply {
 #[cfg(all(test, feature = "gpu"))]
 mod tests {
     use super::*;
-    use native_render::hand_pose::body::{BodyPart, Report, ReportNode};
+    use native_render::hand_pose::body::{BodyPart, ModelLoad, Report, ReportNode};
 
     #[test]
     fn the_report_goes_on_the_wire_as_the_extract_kept_it() {
@@ -98,6 +109,16 @@ mod tests {
             drawn_parts: vec![(3, 1)],
             instance_posed: Some(true),
             sections: vec!["body/base/0".into()],
+            load: Some(ModelLoad {
+                asked: true,
+                tried: true,
+                sends: 2,
+                failed: Some("no such mode tag".into()),
+                worker: true,
+                phase: "lane".into(),
+                tag: Some("mode 0xe0000002 objects/characters/masterchief/fp_body/fp_body".into()),
+                ..ModelLoad::default()
+            }),
             ..Report::default()
         };
         let r = from_report(report);
@@ -111,5 +132,9 @@ mod tests {
         let json = serde_json::to_value(&r).unwrap();
         assert_eq!(json["nodes"][0]["part"], "left_arm");
         assert_eq!(json["drop"], serde_json::json!(0.01f32));
+        let load = r.load.unwrap();
+        assert_eq!((load.asked, load.tried, load.sends, load.loaded, load.pending), (true, true, 2, false, false));
+        assert_eq!((load.failed.as_deref(), load.worker, load.phase.as_str()), (Some("no such mode tag"), true, "lane"));
+        assert_eq!(json["load"]["tag"], "mode 0xe0000002 objects/characters/masterchief/fp_body/fp_body");
     }
 }

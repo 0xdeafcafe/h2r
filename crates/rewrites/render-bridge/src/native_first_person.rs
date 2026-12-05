@@ -180,6 +180,10 @@ pub trait Host: Send + Sync {
     fn resident(&self) -> Option<Arc<NativeSet>>;
     /// Asks for a first-person model that is not resident (cheap to repeat).
     fn want(&self, model: u32);
+    /// The loader's state for `model` (`vr.body`); `None` with no load.
+    fn model_load(&self, _model: u32) -> Option<native_render::hand_pose::body::ModelLoad> {
+        None
+    }
     /// Draws `parts` (indices into `scene.parts`, in the view's order) of
     /// `view` in `slot` for call `mode`. Every part it does not draw is
     /// in the outcome's drops; it makes no guest draw.
@@ -614,8 +618,17 @@ pub(crate) fn frame_draw(mem: &mut dyn GuestMemory, key: frame_scene::ViewKey, c
         });
         // The VR own body's model, asked for before its row is written
         // (`own_body::prepare`), so the view never waits on it.
+        // A body model that failed to load is not asked again (`want`
+        // panics on one): it is refused for the load, with the reason in
+        // `vr.body`. Each frame's report carries the loader's state.
         if let Some(model) = crate::native_scene_lists::own_body_wanted() {
-            host.want(model);
+            match (host.model_load(model).and_then(|l| l.failed), set.as_deref()) {
+                (Some(why), Some(set)) => crate::native_scene_lists::refuse_own_body_model(set.generation, model, &why),
+                _ => host.want(model),
+            }
+        }
+        if let Some(model) = native_render::hand_pose::body::report_model() {
+            native_render::hand_pose::body::publish_load(host.model_load(model));
         }
         if let Err(why) = appended {
             let Some(model) = missing.get() else {

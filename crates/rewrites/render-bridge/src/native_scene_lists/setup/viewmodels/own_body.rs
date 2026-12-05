@@ -58,6 +58,18 @@ pub(crate) fn refuse_drawn(generation: u64, why: &str) {
     REFUSED.lock().unwrap_or_else(|e| e.into_inner()).push((generation, model));
 }
 
+/// Refuses `model` for the load `generation` when the first-person loader
+/// could not build it, so the draw stops asking: `Host::want` treats an
+/// ask for a failed model as a fault.
+pub(crate) fn refuse_model(generation: u64, model: u32, why: &str) {
+    let mut refused = REFUSED.lock().unwrap_or_else(|e| e.into_inner());
+    if refused.contains(&(generation, model)) {
+        return;
+    }
+    crate::gap::once(format_args!("own body: model {model:#x} failed to load ({why}); not asked again this load"));
+    refused.push((generation, model));
+}
+
 fn refused(generation: u64, model: u32) -> bool {
     REFUSED.lock().unwrap_or_else(|e| e.into_inner()).contains(&(generation, model))
 }
