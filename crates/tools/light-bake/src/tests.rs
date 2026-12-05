@@ -633,3 +633,5 @@ fn a_spot_shares_light_to_a_floor_under_it_only() {
     assert!(beside > 0.0 && beside < under);
     assert!(transport::light_share(&world, &spot, [5.0, 0.0, 0.0], up).is_none());
 }
+
+mod bundle;

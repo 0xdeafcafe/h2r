@@ -34,6 +34,8 @@ struct Sums {
     /// Sum and sum of squares of the irradiance sample's luminance.
     lum: f64,
     lum2: f64,
+    /// Samples whose first hit was a back face.
+    back: u32,
 }
 
 /// A page's texels as the paths come in.
@@ -60,6 +62,10 @@ pub struct BakedPage {
     pub sh: [Vec<[f32; 4]>; 3],
     /// The direction to the sun in the tangent frame, and its `V`.
     pub sun: Vec<[f32; 4]>,
+    /// The share of each texel's samples whose first hit was a back face.
+    pub buried: Vec<f32>,
+    /// Samples taken over the page.
+    pub samples: u64,
 }
 
 impl Accumulator {
@@ -72,6 +78,7 @@ impl Accumulator {
     pub fn add(&mut self, i: usize, s: &Sample) {
         let a = &mut self.sums[i];
         a.n += 1;
+        a.back += s.buried as u32;
         a.radiance = add(a.radiance, s.radiance);
         let w = scale(s.dir, 1.0 / s.dir[2].max(COSINE_FLOOR));
         for c in 0..3 {
@@ -93,6 +100,12 @@ impl Accumulator {
             return [0.0; 3];
         }
         scale(a.radiance, std::f32::consts::PI / a.n as f32)
+    }
+
+    /// The share of the texel's samples that started inside a solid.
+    pub fn buried(&self, i: usize) -> f32 {
+        let a = &self.sums[i];
+        if a.n == 0 { 0.0 } else { a.back as f32 / a.n as f32 }
     }
 
     /// The standard error of the irradiance's luminance; infinite before
@@ -122,6 +135,8 @@ impl Accumulator {
             ambient: vec![[0.0; 3]; n],
             sh: std::array::from_fn(|_| vec![[0.0; 4]; n]),
             sun: vec![[0.0; 4]; n],
+            buried: (0..n).map(|i| self.buried(i)).collect(),
+            samples: self.sums.iter().map(|s| u64::from(s.n)).sum(),
         };
         for i in 0..n {
             let texel = &page.texels[i];
@@ -144,13 +159,28 @@ impl Accumulator {
                     0.0,
                 ];
             }
-            if let Some(s) = sun {
-                let (t, b, nrm) = frame_of(texel);
-                let d = unit(s.direction).unwrap_or([0.0, 0.0, 1.0]);
-                let vis = s.visibility.get(i).copied().unwrap_or(0.0);
-                out.sun[i] = [dot(d, t), dot(d, b), dot(d, nrm), vis];
-            }
+        }
+        if let Some(s) = sun {
+            out.sun = sun_layer(page, s);
         }
         out
     }
+}
+
+/// A sun's layer over `page`: its direction in each covered texel's
+/// tangent frame and its visibility there; an uncovered texel is zero.
+pub fn sun_layer(page: &Page, s: SunInput) -> Vec<[f32; 4]> {
+    let d = unit(s.direction).unwrap_or([0.0, 0.0, 1.0]);
+    page.texels
+        .iter()
+        .enumerate()
+        .map(|(i, texel)| {
+            if !texel.covered() {
+                return [0.0; 4];
+            }
+            let (t, b, nrm) = frame_of(texel);
+            let vis = s.visibility.get(i).copied().unwrap_or(0.0);
+            [dot(d, t), dot(d, b), dot(d, nrm), vis]
+        })
+        .collect()
 }

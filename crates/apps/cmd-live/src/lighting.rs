@@ -42,6 +42,18 @@ light placements).
 require --palette. A page is not the final shaded material.";
 
 type Cache = Map<BufReader<File>>;
+
+/// Every map on the disc, by the path the disc lists.
+fn disc_maps(disc: Option<PathBuf>) -> Result<Vec<String>> {
+    let disc = disc.map(Ok).unwrap_or_else(super::default_disc)?;
+    let mut iso = super::open_iso(&disc)?;
+    Ok(iso
+        .entries()?
+        .into_iter()
+        .filter(|e| !e.is_dir && e.path.to_ascii_lowercase().ends_with(".map"))
+        .map(|e| e.path)
+        .collect())
+}
 #[derive(Default, Debug)]
 struct Options {
     map: Option<String>,
@@ -183,13 +195,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
         let names = if let Some(name) = &o.map {
             vec![name.clone()]
         } else {
-            let disc = o.disc.clone().map(Ok).unwrap_or_else(super::default_disc)?;
-            let mut iso = super::open_iso(&disc)?;
-            iso.entries()?
-                .into_iter()
-                .filter(|e| !e.is_dir && e.path.to_ascii_lowercase().ends_with(".map"))
-                .map(|e| e.path)
-                .collect()
+            disc_maps(o.disc.clone())?
         };
         for name in names {
             if let Err(e) = inspect(&name, &o, &mut stats) {

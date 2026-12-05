@@ -18,7 +18,7 @@ use crate::accumulate::{Accumulator, BakedPage, SunInput};
 use crate::receivers::{self, Mesh, Page, Texel};
 use crate::solve::Solved;
 use crate::transport::{Cell, Transport, hash01, light_share, par_map};
-use crate::{Material, Sources, V3, World, add, cross, dot, mul, scale, unit};
+use crate::{Material, Sources, V3, World, add, cross, dot, luminance, mul, scale, unit};
 use std::collections::HashMap;
 
 /// How far a ray's origin is lifted along its surface's normal.
@@ -115,6 +115,9 @@ pub struct Scene<'a, 'w> {
 pub struct Sample {
     pub dir: V3,
     pub radiance: V3,
+    /// The path's first hit was a back face: the texel's origin is inside
+    /// a solid (`finish` fills a texel most of whose rays are).
+    pub buried: bool,
 }
 
 /// The texel's orthonormal frame `(tangent, bitangent, normal)`; the
@@ -205,8 +208,13 @@ pub fn sample(
     let dir = cosine(u, v);
     let from = receivers::footprint_at(mesh, page, x, y, k);
     let o = add(from, scale(f.2, LIFT));
-    let radiance = path(scene, o, to_world(f, dir), &mut s);
-    Some(Sample { dir, radiance })
+    let mut buried = false;
+    let radiance = path(scene, o, to_world(f, dir), &mut s, &mut buried);
+    Some(Sample {
+        dir,
+        radiance,
+        buried,
+    })
 }
 
 fn gain(sum: &mut V3, through: V3, c: V3) {
@@ -215,7 +223,7 @@ fn gain(sum: &mut V3, through: V3, c: V3) {
 
 /// Radiance arriving at `o` along `-d`: two surfaces with their own
 /// light, then the third ends the path.
-fn path(scene: &Scene, mut o: V3, mut d: V3, s: &mut Stream) -> V3 {
+fn path(scene: &Scene, mut o: V3, mut d: V3, s: &mut Stream, buried: &mut bool) -> V3 {
     let world = scene.world;
     let mut through = [1.0f32; 3];
     let mut sum = [0.0f32; 3];
@@ -226,7 +234,11 @@ fn path(scene: &Scene, mut o: V3, mut d: V3, s: &mut Stream) -> V3 {
         };
         let tri = &world.tris[hit.tri as usize];
         // A back face is a leak, as in the transport: dark.
-        let Some(mut n) = tri.normal().filter(|_| hit.front) else {
+        if !hit.front {
+            *buried |= depth == 0;
+            return sum;
+        }
+        let Some(mut n) = tri.normal() else {
             return sum;
         };
         if dot(n, d) > 0.0 {
@@ -304,6 +316,20 @@ pub struct Plan {
     /// A texel stops when the standard error of its irradiance's
     /// luminance is under this; negative never stops it early.
     pub bar: f32,
+    /// A texel is done only with at least this many samples.
+    pub min: u32,
+    /// `bar` is a share of the texel's own irradiance luminance, not an
+    /// absolute error.
+    pub relative: bool,
+}
+
+fn done(acc: &Accumulator, i: usize, plan: Plan) -> bool {
+    let bar = if plan.relative {
+        plan.bar * luminance(acc.ambient(i))
+    } else {
+        plan.bar
+    };
+    acc.count(i) >= plan.min && acc.done(i, bar)
 }
 
 /// Runs the passes over `page` and accumulates them: a texel that is done
@@ -319,7 +345,7 @@ pub fn bake_page(
     let w = page.size[0] as usize;
     for pass in 0..plan.passes {
         let active: Vec<usize> = (0..page.texels.len())
-            .filter(|&i| page.texels[i].covered() && !acc.done(i, plan.bar))
+            .filter(|&i| page.texels[i].covered() && !done(&acc, i, plan))
             .collect();
         if active.is_empty() {
             break;
@@ -459,7 +485,12 @@ mod tests {
             tail,
             sky: &dark_sky,
         };
-        let plan = Plan { passes, bar: -1.0 };
+        let plan = Plan {
+            passes,
+            bar: -1.0,
+            min: 0,
+            relative: false,
+        };
         let sun = None;
         bake_page(&scene, at.0, at.1, plan, sun)
     }
