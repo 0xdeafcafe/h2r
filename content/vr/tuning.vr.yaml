@@ -191,7 +191,7 @@ arm_ik:
 # behind the eye (follow_height of the height difference taken), nothing
 # drawn within near_eye (0.066 is 0.2 m) plus a node's node_reach of the eye.
 own_body:
-  enabled: true
+  enabled: false
   neck_below_eye: 0.065
   neck_behind_eye: 0.03
   follow_height: 1.0
