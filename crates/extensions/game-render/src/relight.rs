@@ -6,6 +6,7 @@ use std::io::{BufReader, Read};
 use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
+use content::lightmap_bundle::{self, Basis, Bundle};
 use content::{Sha256, relight};
 use native_render::{gpu::Image, world::LightmapKey};
 
@@ -52,6 +53,72 @@ pub(crate) fn load_sun(
         return Ok(None);
     }
     read_sun(&dir, map, index, checksum, map_checksum, retail).map_err(|e| format!("{}: {e:#}", dir.display()))
+}
+
+/// Our own lightmap bundle for `map`'s BSP `index`
+/// (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "What layer 3
+/// draws"), from `<data>/lightmaps/<map>-bsp<N>/`: `Ok(None)` when none is
+/// there, an error naming why the bundles there are refused. A BSP with a
+/// bundle does not read a sun split.
+pub(crate) fn load_bundle(map: &str, index: u16, checksum: u32, map_checksum: u32) -> Result<Option<Bundle>, String> {
+    let root = crate::native_map::data_root().ok_or("no runtime data directory")?;
+    let dir = lightmap_bundle::path_for(&root, map, index, &Sha256::of(b""))
+        .parent()
+        .map(Path::to_owned)
+        .ok_or("no bundle directory")?;
+    read_bundle(&dir, map, index, checksum, map_checksum).map_err(|e| format!("{}: {e:#}", dir.display()))
+}
+
+/// The newest `.h2lm` in `dir` (by modification time) whose manifest is a
+/// Halo 2 bundle of this map and BSP with both checksums, read and
+/// verified (`Bundle::read`: magic, version, sizes, digests). The state
+/// hash is not checked here. A bundle that fails is refused by name, and
+/// with it the BSP's bundles: the next entry is retail.
+fn read_bundle(dir: &Path, map: &str, index: u16, checksum: u32, map_checksum: u32) -> Result<Option<Bundle>> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Ok(None) };
+    let mut found = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().is_some_and(|e| e == lightmap_bundle::EXTENSION) {
+            let modified = entry.metadata().and_then(|m| m.modified()).ok();
+            found.push((modified, path));
+        }
+    }
+    if found.is_empty() {
+        return Ok(None);
+    }
+    // Newest first; a tie in time falls back to the name.
+    found.sort_by(|a, b| b.cmp(a));
+    let mut why = Vec::new();
+    let mut chosen = None;
+    for (_, path) in found {
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        match Bundle::read_manifest(&path) {
+            Err(e) => why.push(format!("{name}: {e}")),
+            Ok(m) if m.basis != Basis::Halo2 => {}
+            Ok(m) if m.bsp != index || !m.map.eq_ignore_ascii_case(map) => {
+                why.push(format!("{name}: for {} BSP {}", m.map, m.bsp));
+            }
+            Ok(m) if m.structure_checksum != checksum || m.map_checksum != map_checksum => {
+                why.push(format!("{name}: for another revision of {map} BSP {index}"));
+            }
+            Ok(_) => {
+                chosen = Some((name, path));
+                break;
+            }
+        }
+    }
+    let Some((name, path)) = chosen else {
+        anyhow::bail!("no bundle matches the BSP ({})", why.join("; "));
+    };
+    let bundle = Bundle::read(&path).with_context(|| format!("{name} refused"))?;
+    ensure!(!bundle.pages.is_empty(), "{name} refused: it has no pages");
+    for sun in &bundle.manifest.suns {
+        let length = sun.direction.iter().map(|v| v * v).sum::<f32>().sqrt();
+        ensure!(length.is_finite() && (length - 1.0).abs() < 1e-3, "{name} refused: a sun's direction is not a unit vector");
+        ensure!(sun.colour.iter().all(|c| c.is_finite() && *c >= 0.0), "{name} refused: a sun's colour is not a colour");
+    }
+    Ok(Some(bundle))
 }
 
 fn read_sun(
@@ -277,6 +344,55 @@ fn read_png(path: &Path, w: u32, h: u32, retail: &[u8], digest: Sha256) -> Resul
 mod tests {
     use super::*;
     use crate::map_override::tests::Temp;
+
+    /// A one-page Halo 2 bundle of the invented BSP (map checksum 71,
+    /// structure 89, BSP 1) written as `name` in `dir`.
+    fn write_bundle(dir: &Path, name: &str, structure: u32) -> std::path::PathBuf {
+        use lightmap_bundle::{Level, Manifest, Page, Sun, rgb9e5_pack};
+        let sun = Sun { sky: 0, light: 0, direction: [0.0, 0.0, 1.0], colour: [0.5, 0.4, 0.3] };
+        let manifest = Manifest::new("invented", 71, structure, 1, Sha256::of(name.as_bytes()), "draft", 1, vec![sun]);
+        let level = Level {
+            ambient: vec![rgb9e5_pack([0.25; 3]); 2],
+            sh: [vec![[0; 4]; 2], vec![[0; 4]; 2], vec![[0; 4]; 2]],
+            suns: vec![vec![[0, 0, 127, 127]; 2]],
+        };
+        let page = Page { index: 4, width: 2, height: 1, mips: vec![level] };
+        let path = dir.join(name);
+        Bundle::halo2(manifest, vec![page]).write(&path).unwrap();
+        path
+    }
+
+    #[test]
+    fn a_matching_bundle_is_read_and_none_there_is_none() {
+        let dir = Temp::new();
+        assert!(read_bundle(&dir.0.join("absent"), "invented", 1, 89, 71).unwrap().is_none());
+        assert!(read_bundle(&dir.0, "invented", 1, 89, 71).unwrap().is_none(), "no .h2lm: no bundle, nothing to say");
+        write_bundle(&dir.0, "a.h2lm", 89);
+        let bundle = read_bundle(&dir.0, "INVENTED", 1, 89, 71).unwrap().expect("read");
+        assert_eq!(bundle.pages[0].index, 4);
+        assert_eq!(bundle.manifest.suns[0].colour, [0.5, 0.4, 0.3]);
+    }
+
+    #[test]
+    fn a_refused_bundle_is_none_with_its_reason() {
+        let dir = Temp::new();
+        // Another revision of the BSP: named, not drawn.
+        write_bundle(&dir.0, "old.h2lm", 88);
+        let why = format!("{:#}", read_bundle(&dir.0, "invented", 1, 89, 71).unwrap_err());
+        assert!(why.contains("old.h2lm: for another revision"), "{why}");
+        // A layer that fails its digest refuses the bundle by name.
+        let path = write_bundle(&dir.0, "bad.h2lm", 89);
+        let mut bytes = std::fs::read(&path).unwrap();
+        *bytes.last_mut().unwrap() ^= 1;
+        std::fs::write(&path, bytes).unwrap();
+        let why = format!("{:#}", read_bundle(&dir.0, "invented", 1, 89, 71).unwrap_err());
+        assert!(why.contains("bad.h2lm refused") && why.contains("digest"), "{why}");
+        // A file that is no bundle at all.
+        std::fs::remove_file(&path).unwrap();
+        std::fs::write(dir.0.join("junk.h2lm"), b"not a bundle").unwrap();
+        let why = format!("{:#}", read_bundle(&dir.0, "invented", 1, 89, 71).unwrap_err());
+        assert!(why.contains("junk.h2lm"), "{why}");
+    }
 
     struct Bake {
         dir: Temp,

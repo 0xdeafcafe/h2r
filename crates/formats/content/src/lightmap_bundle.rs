@@ -103,6 +103,12 @@ pub struct Sun {
     pub light: u32,
     /// World-space unit vector from a receiver towards the sun.
     pub direction: [f32; 3],
+    /// `k`: the sky light's colour times its power, in the units of the
+    /// bundle's `ambient`, which the layer-3 arm multiplies the sun's facing
+    /// and shade by (gpu-lightmaps.md, "What layer 3 draws"). The bake
+    /// writes what it lit with; absent reads as black, no sun term.
+    #[serde(default)]
+    pub colour: [f32; 3],
 }
 
 /// A page's size at mip 0 and its mip count.

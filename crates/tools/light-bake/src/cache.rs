@@ -9,7 +9,7 @@ use anyhow::{Context, Result, bail, ensure};
 pub const MAGIC: &[u8; 4] = b"H2GI";
 /// Bumped whenever the trace or the layout changes; a cache of another
 /// version is refused by name and baked again.
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
 pub const FILE: &str = "transport.h2gi";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -27,6 +27,23 @@ pub struct Baseline {
     pub surfels: Vec<V3>,
     pub receivers: Vec<V3>,
     pub probes: Vec<[V3; 9]>,
+    /// The fitted radiance of each sky sender: `skies * SKY_BINS` values,
+    /// sky by sky, bin by bin (`Transport::sky_sender` less the surfels).
+    pub sky: Vec<V3>,
+}
+
+/// The fitted radiance of sky `sky` along `dir`: that of the sky sender
+/// whose direction is nearest it (`Transport::sky_dirs`), the bin a ray
+/// that left the level was sent to. Dark for a sky with no stored bins.
+pub fn sky_radiance(sky_dirs: &[V3], baseline_sky: &[V3], sky: u32, dir: V3) -> V3 {
+    let bins = sky_dirs.len();
+    let best = (0..bins).max_by(|&x, &y| {
+        crate::dot(dir, sky_dirs[x])
+            .total_cmp(&crate::dot(dir, sky_dirs[y]))
+            .then(y.cmp(&x))
+    });
+    best.and_then(|b| baseline_sky.get(sky as usize * bins + b).copied())
+        .unwrap_or([0.0; 3])
 }
 
 pub fn write(key: &Key, t: &Transport, b: &Baseline) -> Vec<u8> {
@@ -108,6 +125,8 @@ pub fn write(key: &Key, t: &Transport, b: &Baseline) -> Vec<u8> {
     b.probes
         .iter()
         .for_each(|p| p.iter().for_each(|v| w.v3(*v)));
+    w.u32(b.sky.len() as u32);
+    b.sky.iter().for_each(|v| w.v3(*v));
     w.0
 }
 
@@ -225,6 +244,7 @@ pub fn read(bytes: &[u8]) -> Result<(Key, Transport, Baseline)> {
             }
             Ok(p)
         })?,
+        sky: r.many(|r| r.v3())?,
     };
     ensure!(
         r.at == bytes.len(),

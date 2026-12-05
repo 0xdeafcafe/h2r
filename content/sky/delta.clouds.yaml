@@ -1,18 +1,22 @@
-# Delta Halo (docs/rewrites/native-render/post/clouds.md, "Levels"): tall,
-# broken cumulus over the lake, the towers and the cliffs.
+# Delta Halo (docs/rewrites/native-render/post/clouds.md, "Levels"):
+# separate, billowing cumulus high over the lake, the towers and the
+# cliffs, with clear sky between them.
 format: 1
-coverage: 0.48
-altitude: 110.0
-thickness: 110.0
-density: 0.14
+coverage: 0.3
+altitude: 650.0
+thickness: 350.0
+density: 0.05
 wind: [2.0, -1.2]
-detail: 0.3
-shape_size: 180.0
-detail_size: 28.0
-weather_size: 2600.0
+detail: 0.4
+cloud_type: 0.55
+shape_size: 1400.0
+detail_size: 110.0
+weather_size: 12000.0
 sun_tint: [1.0, 0.97, 0.92]
 sun_strength: 1.05
 ambient: [0.5, 0.57, 0.7]
+ambient_bottom: 0.4
 sun_azimuth_deg: 120.0
 sun_elevation_deg: 50.0
-max_distance: 3500.0
+max_distance: 9000.0
+horizon_fade_deg: 5.0

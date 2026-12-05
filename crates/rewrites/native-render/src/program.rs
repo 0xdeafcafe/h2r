@@ -1050,6 +1050,32 @@ pub(crate) fn local_shadow_scope() -> LocalScope {
 }
 
 thread_local! {
+    /// Whether the lit passes this thread now compiles draw our lightmap
+    /// bundle ([`bundle_scope`]).
+    static BUNDLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Holds [`bundle_scope`]'s value until it is dropped.
+pub struct BundleScope(bool);
+
+impl Drop for BundleScope {
+    fn drop(&mut self) {
+        BUNDLE.set(self.0);
+    }
+}
+
+/// Until the result is dropped, a lit pass this thread compiles
+/// ([`compile_section_lit`] and [`compile_section_rigid_lit`] with `sun`)
+/// puts our lightmap bundle's light at its lightmap stage
+/// (`shaders::psh::PixelOptions::lightmap_arm`,
+/// docs/rewrites/native-render/lighting/gpu-lightmaps.md, "What layer 3
+/// draws") in place of the sun split's `I + D * S`. The same program draws
+/// the retail page where its group binds [`crate::bundle_world::retail`].
+pub fn bundle_scope() -> BundleScope {
+    BundleScope(BUNDLE.replace(true))
+}
+
+thread_local! {
     /// Whether the passes this thread now compiles supply a stage's border
     /// in the shader ([`border_scope`]).
     static BORDER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -1385,7 +1411,9 @@ fn translate_program(
         alpha_test: p.alpha_test.map(|(f, _)| alpha_func(f)),
         shadow: p.shadow,
         sharp_shadow: p.sharp_shadow,
-        sun_stage: p.sun_stage,
+        // Under [`bundle_scope`] the lit stage draws the bundle instead.
+        sun_stage: if BUNDLE.get() { None } else { p.sun_stage },
+        lightmap_arm: if BUNDLE.get() { p.sun_stage.map(|stage| psh::LightmapArm { stage, bump: None }) } else { None },
         sun_receive: p.sun_receive,
         local_shadow: LOCAL.get(),
         // A pass compiled in a marching layer ([`march_scope`]) marches
@@ -2421,6 +2449,10 @@ pub struct ProgramSet {
     /// The Dynamic lighting row's groups: each lightmap batch with its
     /// indirect and direct pages bound. `None` without a sun bake.
     sun: Option<SunBatches>,
+    /// The Lightmaps row's Rebaked groups: each lightmap batch with its
+    /// retail page and our bundle's layers bound, under every Lighting
+    /// value. `None` without a bundle.
+    bundle: Option<BundleBatches>,
     /// The cull the passes that inherit it draw with
     /// ([`ProgramSet::pipelines`]).
     cull: InheritedCull,
@@ -2445,6 +2477,26 @@ pub struct ProgramSet {
     h1: Option<crate::h1::world::H1World>,
     /// The level's Halo 3 materials, bound ([`ProgramSet::install_h3`]).
     h3: Option<crate::h3::world::H3World>,
+}
+
+/// What [`ProgramSet::install_bundle`] publishes.
+struct BundleBatches {
+    /// Per batch of the world, as `batch_groups`: shaded by the baked `V`
+    /// (Retail, Vibey) and by the cascades (Dynamic).
+    batches: [Vec<Option<BatchTextures>>; 2],
+    /// The layers of each retail page number the groups bind.
+    pages: HashMap<u16, [wgpu::TextureView; 5]>,
+    /// The arm's two blocks, in `batches`' order.
+    blocks: [wgpu::Buffer; 2],
+    /// The unit vector towards the bundle's sun, when it has one.
+    to_sun: Option<[f32; 3]>,
+}
+
+impl BundleBatches {
+    /// The layers of retail page `page` under arm `n` of `batches`.
+    fn layers(&self, page: u16, n: usize) -> Option<crate::bundle_world::BundleLayers> {
+        Some(crate::bundle_world::BundleLayers { views: self.pages.get(&page)?.clone(), block: self.blocks[n].clone() })
+    }
 }
 
 /// What [`ProgramSet::install_sun`] publishes.
@@ -2627,8 +2679,13 @@ impl Gpu {
                 count: None,
             });
         }
-        if program.pixel_options.sun_stage.is_some() {
+        if program.pixel_options.sun_stage.is_some() || program.pixel_options.lightmap_arm.is_some() {
             entries.extend(crate::sun_world::SunShared::layout_entries());
+        }
+        // The bundle's arm reads the sun's block and cascades as well, and
+        // its layers ([`crate::bundle_world`]).
+        if program.pixel_options.lightmap_arm.is_some() {
+            entries.extend(crate::bundle_world::layout_entries());
         }
         let textures_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("native world program textures"),
@@ -2752,7 +2809,7 @@ impl Gpu {
         page: Option<&wgpu::TextureView>,
         supplied: &HashMap<usize, wgpu::TextureView>,
     ) -> Option<wgpu::BindGroup> {
-        self.textures_with(device, page, supplied, [None; 4], None)
+        self.textures_with(device, page, supplied, [None; 4], None, None)
     }
 
     /// [`Gpu::textures`] with `frames`' views in place of their stages'
@@ -2764,7 +2821,7 @@ impl Gpu {
         page: Option<&wgpu::TextureView>,
         frames: [Option<&wgpu::TextureView>; 4],
     ) -> Option<wgpu::BindGroup> {
-        self.textures_with(device, page, &HashMap::new(), frames, None)
+        self.textures_with(device, page, &HashMap::new(), frames, None, None)
     }
 
     /// [`Gpu::textures_supplied`] with `frames`' views at the bitmap
@@ -2776,7 +2833,7 @@ impl Gpu {
         supplied: &HashMap<usize, wgpu::TextureView>,
         frames: [Option<&wgpu::TextureView>; 4],
     ) -> Option<wgpu::BindGroup> {
-        self.textures_with(device, page, supplied, frames, None)
+        self.textures_with(device, page, supplied, frames, None, None)
     }
 
     /// Uploads `image` as stage `n` samples it (its signed channels
@@ -2812,7 +2869,19 @@ impl Gpu {
         page: Option<&wgpu::TextureView>,
         direct: Option<&wgpu::TextureView>,
     ) -> Option<wgpu::BindGroup> {
-        self.textures_with(device, page, &HashMap::new(), [None; 4], direct)
+        self.textures_with(device, page, &HashMap::new(), [None; 4], direct, None)
+    }
+
+    /// The texture group of a bundle program
+    /// (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "What layer 3
+    /// draws") with `page` the retail page and `layers` the bundle page's.
+    pub(crate) fn textures_bundle(
+        &self,
+        device: &wgpu::Device,
+        page: Option<&wgpu::TextureView>,
+        layers: &crate::bundle_world::BundleLayers,
+    ) -> Option<wgpu::BindGroup> {
+        self.textures_with(device, page, &HashMap::new(), [None; 4], None, Some(layers))
     }
 
     fn textures_with(
@@ -2822,6 +2891,7 @@ impl Gpu {
         supplied: &HashMap<usize, wgpu::TextureView>,
         frames: [Option<&wgpu::TextureView>; 4],
         direct: Option<&wgpu::TextureView>,
+        layers: Option<&crate::bundle_world::BundleLayers>,
     ) -> Option<wgpu::BindGroup> {
         let mut views = Vec::new();
         for (n, d) in self.program.dims.iter().enumerate() {
@@ -2852,12 +2922,25 @@ impl Gpu {
         }
         // A sun program also binds the direct page, the sun's block and the
         // cascades; with no sun resources on the device it has no group.
-        let sun = match self.program.pixel_options.sun_stage {
-            Some(_) => Some(crate::sun_world::registered(device)?),
-            None => None,
+        let options = &self.program.pixel_options;
+        let sun = if options.sun_stage.is_some() || options.lightmap_arm.is_some() {
+            Some(crate::sun_world::registered(device)?)
+        } else {
+            None
         };
         if let Some(sun) = &sun {
             entries.extend(sun.entries(direct));
+        }
+        // A bundle program binds the bundle page's layers, or the black
+        // ones whose block draws the retail page.
+        let retail_layers = match (options.lightmap_arm, layers) {
+            (Some(_), None) => Some(crate::bundle_world::registered(device)?),
+            _ => None,
+        };
+        if options.lightmap_arm.is_some()
+            && let Some(layers) = layers.or(retail_layers.as_ref())
+        {
+            entries.extend(layers.entries());
         }
         Some(gfx::churn::create_bind_group(
             device,
@@ -3366,8 +3449,12 @@ impl ProgramSet {
         let mut rigid = HashMap::new();
         let mut images = HashMap::new();
         // A program with a sun stage binds the device's sun resources.
-        if programs.values().any(|p| p.pixel_options.sun_stage.is_some()) {
+        if programs.values().any(|p| p.pixel_options.sun_stage.is_some() || p.pixel_options.lightmap_arm.is_some()) {
             crate::sun_world::shared(device, queue);
+        }
+        // A bundle program binds the black layers until a bundle is installed.
+        if programs.values().any(|p| p.pixel_options.lightmap_arm.is_some()) {
+            crate::bundle_world::retail(device, queue);
         }
         for (material, program) in programs {
             let g = material_gpu(device, queue, program, stage_image, layered, &mut images);
@@ -3396,6 +3483,7 @@ impl ProgramSet {
             batch_groups,
             relit: None,
             sun: None,
+            bundle: None,
             cull: InheritedCull::default(),
             pages,
             frame_groups,
@@ -3542,6 +3630,27 @@ impl ProgramSet {
                 }
             }
         }
+        if let Some(bundle) = &mut self.bundle {
+            for n in 0..2 {
+                let mut made: HashMap<(u16, Option<LightmapKey>), Option<BatchTextures>> = HashMap::new();
+                let mut batches = std::mem::take(&mut bundle.batches[n]);
+                for (batch, key) in batches.iter_mut().zip(keys) {
+                    let (Some(batch), Some(gpu), Some(k)) = (batch.as_mut(), self.materials.get(&key.0), key.1) else {
+                        continue;
+                    };
+                    let (Some(layers), Some(page)) = (bundle.layers(k.page, n), self.pages.get(&k).and_then(Option::as_ref)) else {
+                        continue;
+                    };
+                    let group = made.entry(*key).or_insert_with(|| {
+                        gpu.textures_bundle(device, Some(page), &layers).map(BatchTextures::Resident)
+                    });
+                    if let Some(group) = group {
+                        *batch = group.clone();
+                    }
+                }
+                bundle.batches[n] = batches;
+            }
+        }
         true
     }
 
@@ -3645,17 +3754,89 @@ impl ProgramSet {
         Ok(())
     }
 
+    /// Whether the world has a live sun to cast: a sun split's, or a
+    /// bundle's with a sun.
     pub(crate) fn has_sun(&self) -> bool {
-        self.sun.is_some()
+        self.sun.is_some() || self.bundle.as_ref().is_some_and(|b| b.to_sun.is_some())
     }
 
-    /// The unit vector towards the installed sun.
+    /// The unit vector towards the installed sun (the bundle's first).
     pub(crate) fn sun_direction(&self) -> Option<[f32; 3]> {
-        self.sun.as_ref().map(|s| s.to_sun)
+        self.bundle.as_ref().and_then(|b| b.to_sun).or_else(|| self.sun.as_ref().map(|s| s.to_sun))
     }
 
     pub(crate) fn discard_sun(&mut self) -> bool {
-        self.sun.take().is_some()
+        let bundle = self.bundle.take().is_some();
+        self.sun.take().is_some() || bundle
+    }
+
+    /// Whether our lightmap bundle is installed.
+    pub fn has_bundle(&self) -> bool {
+        self.bundle.is_some()
+    }
+
+    /// Bind our lightmap bundle (docs/rewrites/native-render/lighting/gpu-lightmaps.md,
+    /// "What layer 3 draws") for the Lightmaps row's Rebaked: every batch
+    /// that samples the lightmap gets two groups, its retail page and the
+    /// bundle page of the same number with the arm's block, the sun shaded
+    /// by its baked `V` in one and by the cascades in the other. `k` is the
+    /// sun's colour times its power and `to_sun` its direction (`None`, and
+    /// `k` black, for a bundle with no sun). Published only when every
+    /// lightmap batch has both groups and every lightmap material's program
+    /// is a bundle program ([`bundle_scope`]).
+    pub fn install_bundle(
+        &mut self, device: &wgpu::Device, queue: &wgpu::Queue, world: &World,
+        bundle: &content::lightmap_bundle::Bundle, k: [f32; 3], to_sun: Option<[f32; 3]>,
+    ) -> Result<(), &'static str> {
+        use content::lightmap_bundle::HALO2_VECTOR_SCALE;
+        use psh::LightmapArmBlock;
+        let blocks = [false, true].map(|live| crate::bundle_world::block(device, LightmapArmBlock::bundle(k, HALO2_VECTOR_SCALE, live)));
+        let mut out = BundleBatches { batches: [Vec::new(), Vec::new()], pages: HashMap::new(), blocks, to_sun };
+        let mut groups: HashMap<(u16, LightmapKey), [BatchTextures; 2]> = HashMap::new();
+        for batch in &world.batches {
+            let gpu = self.materials.get(&batch.material).ok_or("world material unavailable")?;
+            if !gpu.program.samples_lightmap() {
+                out.batches.iter_mut().for_each(|b| b.push(None));
+                continue;
+            }
+            if gpu.program.pixel_options.lightmap_arm.is_none() {
+                return Err("a world material that samples the lightmap is not a bundle program");
+            }
+            if gpu.program.texaccum_stages().contains(&true) {
+                return Err("a world material that samples the lightmap also accumulates");
+            }
+            if gpu.has_frames() {
+                return Err("a world material that samples the lightmap also binds animated frames");
+            }
+            let key = batch.lightmap.ok_or("world batch has no lightmap key")?;
+            if let std::collections::hash_map::Entry::Vacant(e) = out.pages.entry(key.page) {
+                let page = bundle.pages.iter().find(|p| p.index == u32::from(key.page)).ok_or("the bundle has no page the world samples")?;
+                e.insert(crate::bundle_world::upload_page(device, queue, page));
+            }
+            let pair = match groups.get(&(batch.material, key)) {
+                Some(pair) => pair.clone(),
+                None => {
+                    let page = self.pages.get(&key).and_then(Option::as_ref).ok_or("a retail lightmap page did not decode")?;
+                    let mut made = Vec::with_capacity(2);
+                    for n in 0..2 {
+                        let layers = out.layers(key.page, n).ok_or("bundle page missing")?;
+                        let group = gpu.textures_bundle(device, Some(page), &layers).ok_or("bundle binding unavailable")?;
+                        made.push(BatchTextures::Resident(group));
+                    }
+                    let pair: [BatchTextures; 2] = made.try_into().map_err(|_| "bundle binding unavailable")?;
+                    groups.insert((batch.material, key), pair.clone());
+                    pair
+                }
+            };
+            for (b, g) in out.batches.iter_mut().zip(pair) {
+                b.push(Some(g));
+            }
+        }
+        if out.batches[0].iter().flatten().next().is_none() {
+            return Err("no native world batch samples a lightmap page");
+        }
+        self.bundle = Some(out);
+        Ok(())
     }
 
     pub(crate) fn has_relight(&self) -> bool {
@@ -3676,6 +3857,17 @@ impl ProgramSet {
     }
 
     pub(crate) fn lit_batch_binding(&self, index: usize, lighting: crate::lighting::Lighting) -> Option<&BatchTextures> {
+        // The Lightmaps row's Rebaked: our bundle under every Lighting value
+        // but the relight review's, its sun cast live under Dynamic.
+        if crate::options::lightmaps_rebaked()
+            && !lighting.is_relight()
+            && let Some(bundle) = &self.bundle
+            && let Some(batch) = bundle.batches[usize::from(lighting == crate::lighting::Lighting::Dynamic)]
+                .get(index)
+                .and_then(Option::as_ref)
+        {
+            return Some(batch);
+        }
         if lighting == crate::lighting::Lighting::Dynamic
             && let Some(batch) = self.sun.as_ref().and_then(|s| s.batches.get(index)).and_then(Option::as_ref)
         {
@@ -3803,9 +3995,11 @@ impl ProgramSet {
                         }
                     }
                     done.rebuilt.push(m);
-                    // The sun's groups were made for the program they
-                    // replace; its pages bind again at the next load.
+                    // The sun's and the bundle's groups were made for the
+                    // program they replace; their pages bind again at the
+                    // next load.
                     self.sun = None;
+                    self.bundle = None;
                 }
             }
         }

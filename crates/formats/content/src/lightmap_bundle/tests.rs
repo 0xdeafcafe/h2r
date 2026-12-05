@@ -122,11 +122,13 @@ fn halo2_sample() -> Bundle {
             sky: 0,
             light: 0,
             direction: [0.0, 0.6, 0.8],
+            colour: [0.0; 3],
         },
         Sun {
             sky: 0,
             light: 1,
             direction: [1.0, 0.0, 0.0],
+            colour: [0.0; 3],
         },
     ];
     let manifest = Manifest::new(
@@ -337,6 +339,7 @@ fn the_wrong_basis_and_bad_charts_are_refused() {
         sky: 0,
         light: 0,
         direction: [0.0, 0.0, 1.0],
+        colour: [0.0; 3],
     });
     assert!(matches!(b.to_bytes(), Err(BundleError::BadManifest(_))));
     // pages of the other basis
@@ -450,6 +453,7 @@ fn halo2_texel(ambient: [f32; 3], vectors: [[f32; 3]; 3], sun: [f32; 4]) -> Bund
             sky: 0,
             light: 0,
             direction: [0.0, 0.0, 1.0],
+            colour: [0.0; 3],
         }],
     );
     Bundle::halo2(

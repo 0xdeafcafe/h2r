@@ -191,6 +191,23 @@ pub static LIGHTMAP_FILTERING: Def = Def {
     )
 };
 
+/// Lightmaps: Rebaked draws our own lightmap bundle where a BSP has one that
+/// matches it (docs/rewrites/native-render/lighting/gpu-lightmaps.md); a BSP
+/// without one draws the map's lightmap under both values. Rebaked by
+/// default; both sets are resident, so the change is live.
+pub static LIGHTMAPS: Def = Def {
+    default: Value::Int(1),
+    ..row!(
+        "graphics.lightmaps",
+        "Lightmaps",
+        "Rebaked lights a level from our own bake where one is installed, its sun lit live under \
+         Dynamic: about 0.1 ms a frame at 4x (an estimate). Retail is the game's own lightmaps.",
+        "H2_LIGHTMAPS",
+        None,
+        [choice(0, "retail", "Retail"), choice(1, "rebaked", "Rebaked")]
+    )
+};
+
 /// Sharpen: a mild luma-only sharpen in Glamour's composite. On by default;
 /// it has no effect with Glamour Off.
 pub static SHARPEN: Def = Def {
@@ -248,7 +265,7 @@ fn lighting_env(text: &str) -> Result<Value, String> {
 
 /// The rows below the preset, in the page's order: each is the field of
 /// `native_render::options::RenderOptions` it feeds and its `Def`.
-pub static ROWS: [(&str, &Def); 11] = [
+pub static ROWS: [(&str, &Def); 12] = [
     ("lighting", &LIGHTING),
     ("shadows", &SHADOWS),
     ("reflections", &REFLECTIONS),
@@ -259,11 +276,12 @@ pub static ROWS: [(&str, &Def); 11] = [
     ("clouds", &CLOUDS),
     ("sun_glare", &SUN_GLARE),
     ("lightmap_filtering", &LIGHTMAP_FILTERING),
+    ("lightmaps", &LIGHTMAPS),
     ("sharpen", &SHARPEN),
 ];
 
 /// Every Graphics setting, the preset first (for `setting_defs::ALL`).
-pub static DEFS: [&Def; 13] = [
+pub static DEFS: [&Def; 14] = [
     &PRESET,
     &LIGHTING,
     &SHADOWS,
@@ -275,6 +293,7 @@ pub static DEFS: [&Def; 13] = [
     &CLOUDS,
     &SUN_GLARE,
     &LIGHTMAP_FILTERING,
+    &LIGHTMAPS,
     &SHARPEN,
     &VR_RESOLUTION,
 ];
@@ -324,11 +343,11 @@ fn page_of(text: &str) -> Result<Vec<PageRow>, String> {
 
 /// The rows' values under each preset, in [`ROWS`] order
 /// (`native_render::options::RenderOptions::default` and `ENHANCED`).
-pub const RETAIL: [i64; 11] = [0; 11];
-pub const ENHANCED: [i64; 11] = [0, 1, 1, 1, 3, 0, 1, 0, 1, 1, 1];
+pub const RETAIL: [i64; 12] = [0; 12];
+pub const ENHANCED: [i64; 12] = [0, 1, 1, 1, 3, 0, 1, 0, 1, 1, 1, 1];
 
 /// The preset's value for rows holding `values`.
-pub fn preset_of(values: [i64; 11]) -> i64 {
+pub fn preset_of(values: [i64; 12]) -> i64 {
     if values == RETAIL {
         0
     } else if values == ENHANCED {
@@ -339,8 +358,8 @@ pub fn preset_of(values: [i64; 11]) -> i64 {
 }
 
 /// The values the rows show now.
-fn shown(store: &Store) -> Option<[i64; 11]> {
-    let mut out = [0; 11];
+fn shown(store: &Store) -> Option<[i64; 12]> {
+    let mut out = [0; 12];
     for (slot, (_, def)) in out.iter_mut().zip(ROWS) {
         *slot = store.state(def.key)?.shown.as_int()?;
     }
@@ -421,8 +440,8 @@ pub fn name_or_default(def: &Def, value: i64) -> &'static str {
 
 /// Each row's field and the name of the value `store` holds, for
 /// `RenderOptions::apply`.
-pub fn names(store: &Store) -> Result<[(&'static str, &'static str); 11], String> {
-    let mut out = [("", ""); 11];
+pub fn names(store: &Store) -> Result<[(&'static str, &'static str); 12], String> {
+    let mut out = [("", ""); 12];
     for (slot, (field, def)) in out.iter_mut().zip(ROWS) {
         let value = store
             .get(def.key)
@@ -461,11 +480,11 @@ mod tests {
         let s = store();
         for def in DEFS {
             // Glamour and the crisp set (Anti-Aliasing Edge, Texture Filtering 16x, Sun Glare,
-            // Lightmap Filtering Bicubic, Sharpen) default to On; VR Resolution is a size, 125
+            // Lightmap Filtering Bicubic, Lightmaps Rebaked, Sharpen) default to On; VR Resolution is a size, 125
             // percent, and a row of its own. The rest are Retail (or Off).
             let default = match def.key {
                 k if k == TEXTURE_FILTERING.key => 3,
-                k if [GLAMOUR.key, ANTI_ALIASING.key, SUN_GLARE.key, LIGHTMAP_FILTERING.key, SHARPEN.key].contains(&k) => 1,
+                k if [GLAMOUR.key, ANTI_ALIASING.key, SUN_GLARE.key, LIGHTMAP_FILTERING.key, LIGHTMAPS.key, SHARPEN.key].contains(&k) => 1,
                 k if k == VR_RESOLUTION.key => 125,
                 _ => 0,
             };
@@ -478,7 +497,7 @@ mod tests {
         }
         assert_eq!(
             DEFS.map(|d| d.env.unwrap()),
-            ["H2_GRAPHICS", "H2_LIGHTING", "H2_SHADOWS", "H2_REFLECTIONS", "H2_AA", "H2_ANISO", "H2_AO", "H2_GLAMOUR", "H2_CLOUDS", "H2_SUN_GLARE", "H2_LIGHTMAP", "H2_SHARPEN", "H2_VR_RESOLUTION"]
+            ["H2_GRAPHICS", "H2_LIGHTING", "H2_SHADOWS", "H2_REFLECTIONS", "H2_AA", "H2_ANISO", "H2_AO", "H2_GLAMOUR", "H2_CLOUDS", "H2_SUN_GLARE", "H2_LIGHTMAP", "H2_LIGHTMAPS", "H2_SHARPEN", "H2_VR_RESOLUTION"]
         );
         assert_eq!(names(&s).unwrap()[1], ("shadows", "retail"));
     }
@@ -511,6 +530,7 @@ mod tests {
         assert_eq!(offered(&CLOUDS), [0, 1], "Off and On");
         assert_eq!(offered(&SUN_GLARE), [0, 1], "Off and On");
         assert_eq!(offered(&LIGHTMAP_FILTERING), [0, 1], "Retail and Bicubic");
+        assert_eq!(offered(&LIGHTMAPS), [0, 1], "Retail and Rebaked");
         assert_eq!(offered(&SHARPEN), [0, 1], "Off and On");
         assert_eq!(offered(&VR_RESOLUTION), [50, 75, 100, 125]);
         let doc = SettingsDoc::parse("graphics", page_file()).unwrap();
@@ -665,7 +685,7 @@ mod tests {
         // The next run reads every row back, and the renderer gets them.
         let (s, _) = load();
         let values: Vec<i64> = ROWS.iter().map(|(_, d)| get(&s, d)).collect();
-        assert_eq!(values, [1, 2, 0, 1, 3, 1, 1, 0, 1, 1, 1]);
+        assert_eq!(values, [1, 2, 0, 1, 3, 1, 1, 0, 1, 1, 1, 1]);
         let names = names(&s).unwrap();
         assert_eq!(names[0], ("lighting", "vibey"));
         assert_eq!(names[5], ("ambient_occlusion", "contact"));
@@ -706,7 +726,7 @@ mod tests {
     fn the_rows_and_presets_are_the_renderers_options() {
         use native_render::options::{FIELDS, Preset, RenderOptions};
         assert_eq!(ROWS.map(|(f, _)| f), FIELDS);
-        let apply = |values: [i64; 11]| {
+        let apply = |values: [i64; 12]| {
             let mut o = RenderOptions::default();
             for ((field, def), v) in ROWS.iter().zip(values) {
                 o.apply(field, choice_name(def, v).unwrap()).unwrap();

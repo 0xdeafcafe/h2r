@@ -1,8 +1,8 @@
 # GPU lightmaps: a bake of our own, and lights you can edit
 
-Status: Design. Slice 1 (Rays) is built and its ray rate is not yet measured: run `h2 lighting rays` on the M1 Max ("The tracer"). Slice 2 is started: steps 2 (Receivers) and 4 (Sun) of "The bake" are built and tested on invented levels; the rest of slices 2 to 8 is not built. The CPU transport, solve, fit and fill it reuses are built and not yet run on the owner's disc ([live-gi.md](live-gi.md), slice G1).
-Code: `crates/tools/light-bake` (`bvh.rs`, `flat.rs` the storage buffers, `mask.rs` the alpha test, `gpu.rs` and `trace.wgsl` the compute tracer, `rays.rs`, `rooms.rs` the invented levels, `receivers.rs` and `receivers.wgsl` the lightmap-space raster and its CPU reference, `sun.rs` the sun's visibility, `paths.rs` the paths, `accumulate.rs` the sums, and the CPU core `transport.rs`, `solve.rs`, `fit.rs`, `cache.rs`), `crates/apps/cmd-live/src/lighting/gi/rays.rs` (the bench). Planned: the compute passes in `crates/tools/light-bake`, `crates/formats/content/src/lightmap.rs` (the bundle), `crates/extensions/game-render/src/relight.rs` (the loader), `crates/formats/shaders/src/psh/wgsl.rs` (the layer-3 arm) and `crates/apps/studio/src/api/lighting.rs`. `crates/formats/content/src/lightmap_bundle.rs` (the `.h2lm` writer and reader, both bases), `crates/formats/content/src/lightmap_bundle/irradiance.rs` and `shaders::psh::LIGHTMAP_WGSL` (the evaluator, `crates/formats/shaders/tests/lightmap.rs`).
-Switch: none built. The design adds a Lightmaps row to the Graphics page ([graphics-options.md](../post/graphics-options.md)).
+Status: Design. Slice 1 (Rays) is built and its ray rate is not yet measured: run `h2 lighting rays` on the M1 Max ("The tracer"). Slice 2 is built on the CPU and the GPU tracer: steps 2 (Receivers), 4 (Sun), 5 (Paths), 6 (Accumulate) and 7 (Finish) of "The bake" run end to end as `light_bake::bake_bsp`, and `h2 lighting lightmaps` writes a BSP's `.h2lm` bundle; step 3 runs as the CPU transport, solve, fit and fill ([live-gi.md](live-gi.md), slice G1). Slice 3 is partly built: the loader, the layer-3 arm under Retail, Vibey and Dynamic and the Lightmaps row are built and tested on an invented wall; the bump normal, vertex streams, the object query and the `render.capture` pairs on three levels are not. Slices 4 to 8 are not built, and no disc BSP has been baked or timed.
+Code: `crates/tools/light-bake` (`bvh.rs`, `flat.rs` the storage buffers, `mask.rs` the alpha test, `gpu.rs` and `trace.wgsl` the compute tracer, `rays.rs`, `rooms.rs` the invented levels, `receivers.rs` and `receivers.wgsl` the lightmap-space raster and its CPU reference, `sun.rs` the sun's visibility, `paths.rs` the paths, `accumulate.rs` the sums, and the CPU core `transport.rs`, `solve.rs`, `fit.rs`, `cache.rs`), `crates/apps/cmd-live/src/lighting/gi/rays.rs` (the bench). `crates/formats/content/src/lightmap_bundle.rs` (the `.h2lm` writer and reader, both bases), `crates/formats/content/src/lightmap_bundle/irradiance.rs` and `shaders::psh::LIGHTMAP_WGSL` (the evaluator, `crates/formats/shaders/tests/lightmap.rs`). Layer 3: `crates/extensions/game-render/src/relight.rs` (`load_bundle`, the loader), `crates/extensions/game-render/src/native_world_glue.rs` (its order at BSP load), `shaders::psh::PixelOptions::lightmap_arm` in `crates/formats/shaders/src/psh/wgsl.rs` (the arm, `crates/formats/shaders/tests/lightmap_arm.rs`), `crates/rewrites/native-render/src/bundle_world.rs` (the layers on the GPU), `program::bundle_scope` and `program::ProgramSet::install_bundle` in `crates/rewrites/native-render/src/program.rs`, the Lightmaps row in `crates/rewrites/native-render/src/options.rs` and `crates/extensions/game-core/src/graphics_options.rs`. Planned: the compute passes in `crates/tools/light-bake` and `crates/apps/studio/src/api/lighting.rs`.
+Switch: the Lightmaps row, `graphics.lightmaps` (`H2_LIGHTMAPS`: `retail`, `rebaked`; [graphics-options.md](../post/graphics-options.md)).
 
 A bake that runs on the GPU in seconds and writes a new set of lightmaps
 for each structure BSP, drawn by every Lighting mode in place of the
@@ -81,7 +81,7 @@ bundle keeps what makes a page findable and replaces what it stores:
 | `red`, `green`, `blue` | `Rgba8Snorm` x 3 | that channel's linear SH over its `ambient`, in the texel's tangent frame; `w` spare | 12 |
 | `sun n`, one per sky light that lights the BSP | `Rgba8Snorm` | `xyz` the direction to the sun in the tangent frame, `w` its baked visibility `V` | 4 |
 | vertex streams, `v<n>.<layer>` | the page layers' formats, one texel a vertex in the mesh's vertex order | the same layers for geometry lit per vertex; the loader turns them into what the pass reads | as the layers |
-| manifest | text | basis, map and structure checksums, BSP, state hash, tier, each sun's sky and light index, the pages, streams and charts, digests | |
+| manifest | text | basis, map and structure checksums, BSP, state hash, tier, each sun's sky and light index, direction and `k` (its colour times power, `colour`), the pages, streams and charts, digests | |
 
 A bundle is in one of two bases (`content::lightmap_bundle::Basis`); the
 table above is Halo 2's. A Halo 3 import ([lighting.md](../../../tools/h3/lighting.md))
@@ -111,7 +111,7 @@ keeps Halo 3's own:
 - **Built.** `content::lightmap_bundle` (`crates/formats/content/src/lightmap_bundle.rs`)
   writes and reads the file: the magic `H2LM`, version 2, the manifest as
   TOML (basis, checksums, BSP, state hash, tier, scale 1, 2 or 4, each sun's
-  sky, light and direction, the pages, vertex streams and charts, and every
+  sky, light, direction and colour, the pages, vertex streams and charts, and every
   layer's name, size and SHA-256), then the layer blobs: pages first, then
   streams. `Bundle::read` refuses a wrong magic, version, size or digest,
   each with its own `BundleError`, and a bundle mixing the bases or a chart
@@ -121,8 +121,8 @@ keeps Halo 3's own:
 
 ### What layer 3 draws
 
-One `PixelOptions` arm in `shaders::psh::wgsl`, in the place of
-`sun_stage`, for all three Lighting values:
+One `PixelOptions` arm in `shaders::psh::wgsl`, `lightmap_arm`, in the
+place of `sun_stage`, for all three Lighting values:
 
 ```text
 shade      = sun.w                        Retail, Vibey
@@ -131,14 +131,31 @@ light_c(n) = ambient_c * (1 + s * dot(vec_c, n - z))
            + k_c * max(0, dot(sun.xyz, n)) * shade        c = r, g, b
 ```
 
-`n` is the pass's bump sample, `z` the flat normal, `k` the sky light's
-colour times power (a uniform, read from the scene) and `s` the vectors'
-scale. The arm replaces two inputs of the game's own pass: the lightmap
-sample and the bump map's dot with the vertex lighting vector. A pass
-whose use of that vector is not a replaceable dot takes `light(z)`, which
-is what a retail lightmap colour is (**S**: slice 3 reads the 147 passes).
-With `shade = sun.w` Dynamic draws the Retail image exactly, so the
-closure rule of dynamic-lighting.md holds by construction and needs no fit.
+`n` is the pass's bump sample, `z` the flat normal, `k` the sun's colour
+times power and `s` the vectors' scale (`HALO2_VECTOR_SCALE`); both are in
+the arm's uniform block (`LightmapArmBlock`), `k` from the manifest's sun
+(`Sun::colour`, what the bake lit with). The arm puts `light(n)` where the
+pass sampled the lightmap: it samples the page's `ambient`, `red`,
+`green`, `blue` and first `sun` layers at the lightmap's coordinates with
+the lightmap stage's sampler and calls `xps_lightmap_irradiance`. The
+page's alpha stays the retail page's.
+
+`LightmapArm::bump` names an
+earlier stage whose texel is the bump normal; the world's passes give
+none yet, so every pass takes `light(z)`, which is what a retail lightmap
+colour is. Which of the 147 passes replace their dot of the bump map with
+the vertex lighting vector by `light(n)` is not read yet (**S**). With
+`shade = sun.w` Dynamic draws the Retail image exactly, so the closure
+rule of dynamic-lighting.md holds by construction and needs no fit.
+
+The game's side:
+
+| Step | Where | Does |
+|---|---|---|
+| Load | `game::relight::load_bundle`, at BSP load before the sun split | the newest `.h2lm` in `<data>/lightmaps/<map>-bsp<N>/` whose manifest is a Halo 2 bundle of the map and BSP with both checksums (the state hash is slice 4's), read whole by `Bundle::read`. None there: retail, nothing said. One refused (magic, version, size, digest, layer, another revision, a sun not a unit vector): retail, named once. A BSP with a bundle reads no split |
+| Compile | `native_render::program::bundle_scope` around the world's programs | a lit pass's lightmap stage takes the arm; a pass whose lightmap fetch is not a plain projective one is refused by name, as under the split |
+| Upload | `native_render::bundle_world`, `ProgramSet::install_bundle` | each bundle page the world's batches sample, by its retail page number: `ambient` `Rgb9e5Ufloat`, the vectors and the sun `Rgba8Snorm`, every mip. Two groups a batch: the sun shaded by `V` (Retail, Vibey) and by the cascades (Dynamic). Installed only when every lit part draws natively, as the split is |
+| Draw | `ProgramSet::lit_batch_binding` | Rebaked: the bundle's group for the Lighting value. Retail, and a BSP without a bundle: the retail group, whose black layers and block (`bundle_world::retail`, `w` 0) draw the page |
 
 Objects keep the game's lighting inputs
 ([native-objects.md](../objects/native-objects.md), "Object lighting"): the
@@ -162,7 +179,8 @@ A Halo 2 pass puts `E` where it read the lightmap colour; a Halo 3 family
 divides by pi, as Halo 3's shader does. The CPU reference is
 `content::lightmap_bundle::irradiance(bundle, texel, normal, sun_colours)`
 (`Sample::irradiance`); `crates/formats/shaders/tests/lightmap.rs` runs
-the WGSL on the GPU against it for both bases. Not yet called by any pass.
+the WGSL on the GPU against it for both bases. The layer-3 arm calls it
+with basis 0.
 
 ## The bake
 
@@ -174,7 +192,7 @@ the WGSL on the GPU against it for both bases. Not yet called by any pass.
 | 4 Sun (built, `sun.rs`) | compute | `sun.xyz` from the frame; `V` from rays over the footprint and the sun's disc | 1 (draft), 16, 64 a texel |
 | 5 Paths (built, `paths.rs`, on the CPU) | one sample a texel a pass | a cosine ray from a footprint point; at each of two hits, a ray to each sun (a point of the disc) and one chosen light, the material's albedo and glow (a per-material table for now); a bounce; then the surfel solve's radiance at the third hit (`Tail`) or the sky ends the path. The sun's direct light at the texel is not added | 7 a sample |
 | 6 Accumulate (built, `accumulate.rs`) | CPU, f32 | per texel and channel, `ambient` (pi times the mean radiance) and the linear SH's gradient over it in the tangent frame, stored over `SH_SCALE`; the luminance's standard error, and `done` when it is under the bar. `BakedPage` holds `ambient`, `sh` and `sun` as the bundle's writers take them | |
-| 7 Finish | compute | sample on where a texel is over the noise bar; denoise `ambient` within a chart; stitch seams; fill buried texels and gutters; mips; encode | |
+| 7 Finish (built, `finish.rs`, on the CPU) | per page | denoise `ambient` within a chart (a 3 by 3 box weighted by the normals' cosine and the texels' distance); fill a texel with over a quarter of its rays on back faces from its covered neighbours in the chart, and a gutter of 4 texels around each chart; box mips over the texels that hold data; encode `rgb9e5` and `snorm8`. Seams between charts are not stitched; sampling on where a texel is over the noise bar is the path loop's `done` | |
 
 Nothing is random: sample `i` of texel `t` is a point of a fixed
 low-discrepancy set turned by a hash of `t`, as `light_bake::transport` does. The
@@ -305,7 +323,7 @@ Where near-instant does not hold:
 | The state hash | the recipe resolved over the stack; the BSP's sky lights, fixtures and their `ligh` fields after patches; the glow inputs of its materials; map and structure checksums; the bake's version |
 | The cache | the bundle under its hash. A `.h2pkg` refuses it (`package_doc::exportable`): the receiver's machine bakes from its own disc |
 | Who bakes | Studio (`lighting.bake`), the CLI (`h2 lighting lightmaps <map> [--bsp N \| --all] [--tier T]`), and the game: a queue that runs in menus and loads, the map being loaded first |
-| The verb's state | `h2 lighting lightmaps <map> [--bsp N]` reads the BSP into the receivers' mesh and the suns (`gi/receivers_mesh.rs`: triangles on the retail pages, `1f` coordinates and charts, page sizes, each sky light's direction, colour times power and cutoff angle) and prints a census. It bakes nothing yet; the verb above is its target |
+| The verb's state | `h2 lighting lightmaps <map> [--bsp N \| --all] [--tier draft\|standard\|final] [--census]` bakes each BSP with `light_bake::bake_bsp` and writes the bundle at `content::lightmap_bundle::path_for` (atomically, `Bundle::write`), printing the time, texels, samples, bytes and path; `--all` takes every BSP of the map, or of every map on the disc. A tier is a density (1x, 1x, 2x), the sun's rays a texel (`sun::DRAFT`, `STANDARD`, `FINAL`) and the path samples (8, 64, and for Final 128 to 256 to a relative standard error of 2%). The paths end in the solve of the BSP's `transport.h2gi` beside the bundle (`SolvedTail` on its fitted surfel radiance); the verb traces the transport, fits it and writes that file when none matches the BSP's checksums (`gi/bake.rs`, `trace_and_fit`, shared with `h2 lighting bake`). A ray that leaves the level takes the fitted radiance of its cluster's sky in the nearest of the `SKY_BINS` directions (`cache::sky_radiance`); the fit has one strength a sky, so every bin of a sky holds it. Placed lights come only through the solve. `light_bake::bake_bsp` alone, given no cache, ends the paths dark with one line saying so. The state hash is provisional (`light_bake::state_hash`: map and structure checksums, tier, scale, suns, `BAKE_VERSION`); the manifest's checksums are what the game matches by until slice 4's hash replaces it. `--census` keeps the print-only census (`gi/receivers_mesh.rs`) |
 
 At BSP load the game takes the first that holds:
 
@@ -448,13 +466,16 @@ The game ([agent-api.md](../../../extensions/agent/agent-api.md)):
 | `lighting.bake` | act | `{tier?, budget_ms?}` | starts or retunes the game's own re-bake |
 | `render.capture`, `render.compare` | read | `options: {lighting, lightmaps}` | one sealed scene under each arm |
 
-- **The row.** Lightmaps: Rebaked (default), Retail. `graphics.lightmaps`,
-  `Apply::Live`: both sets are resident, and the switch is a binding.
+- **The row.** Lightmaps: Retail, Rebaked (the player setting starts
+  Rebaked; the Retail preset and a host with no settings run Retail).
+  `graphics.lightmaps`, `H2_LIGHTMAPS`, `Apply::Live`: both sets of groups
+  are resident, and the switch is a binding
+  (`native_render::options::lightmaps_rebaked`).
 - **FrameScene.** The view's sky light (direction, colour, power) beside
   the sky index dynamic-lighting.md adds. The row and the bundle are
   parameters of the render thread, so the scene's hash does not know them.
-- **Loaders.** `game::relight` loads the bundle at BSP load, as it loads a
-  sun split. A BSP with a bundle does not read a split.
+- **Loaders.** `game::relight::load_bundle` loads the bundle at BSP load,
+  before the sun split. A BSP with a bundle does not read a split.
 
 ## Rules and limits
 
@@ -481,7 +502,7 @@ The game ([agent-api.md](../../../extensions/agent/agent-api.md)):
 |---|---|---|
 | 1 | **Rays** (built, `h2 lighting rays`; the rate not yet measured). The `light-bake` crate from `gi/`'s core; the BVH in storage buffers; the compute tracer with alpha tests; a bench verb | The same million rays on invented rooms hit what `Bvh::closest` hits. The M1 Max's ray rate in `notes/`. Go at 50 M rays a second or more |
 | 2 | **The bake.** Receivers by raster, the sun layer, paths with transport tails, SH, the noise bar, denoise, seams, mips, the bundle; the tiers; the CLI verb | Invented rooms: a closed white box's irradiance within 1% of the closed form; a penumbra as wide as the disc; the GPU within 3% of `light_bake::solve`. Time per tier on three owner BSPs in `notes/` |
-| 3 | **The game reads it.** The loader and its order, the layer-3 arm under Retail, Vibey and Dynamic, vertex streams, the object query, the Lightmaps row | GPU tests on an invented wall, occluder and bump: the draw equals the layers' sum; Dynamic with `S = V` equals Retail; a refused bundle draws retail, named once. `render.capture` pairs on three levels; `sim.hashes` equal across the row |
+| 3 | **The game reads it** (partly built: the loader and its order, the arm under Retail, Vibey and Dynamic on the flat normal, the Lightmaps row; `shaders` `tests/lightmap_arm.rs`, `game::relight::tests`). The loader and its order, the layer-3 arm under Retail, Vibey and Dynamic, the bump normal per pass, vertex streams, the object query, the Lightmaps row | GPU tests on an invented wall, occluder and bump: the draw equals the layers' sum; Dynamic with `S = V` equals Retail; a refused bundle draws retail, named once. `render.capture` pairs on three levels; `sim.hashes` equal across the row |
 | 4 | **The item and the queue.** `Kind::Lightmap`, the recipe, the state hash, the cache, `content/lighting`, the game's bake queue | Workspace tests: an item scoped to one map reaches only it; a patched sky changes the hash; a `.h2pkg` carries the recipe and refuses a bundle; a second data root bakes to the same hash |
 | 5 | **Edits as patches.** `lighting.sun.set`, light add and remove, baked fixtures, the Outline rows, the gizmos, the inspector | Socket tests: each edit's patch (op, tag, `from`, scope); undo removes it; a sky held by two maps is patched for the level and the other map is not stale |
 | 6 | **The live re-bake.** The stale check, Drag, Settle and Standard in the game and in Studio under the budget, Dynamic's sun from the scene | Invented: Drag's sun layer within a bar of Standard's. Game: after `lighting.sun.set`, `render.capture` shows the moved shadow next frame in Dynamic and within three in Retail; `render.stats` holds the budget; `h2 lab` frame time through a drag |
@@ -525,7 +546,7 @@ Risks, largest first:
 
 ## Not verified
 
-- Every time and size on this page. Nothing is built or measured.
+- Every time and size on this page. Nothing is measured.
 - That a compute BVH tracer reaches the planning rate on an M1 Max.
 - Which of the 147 passes take the per-channel vector, and how each
   combines its bump term with the lightmap.

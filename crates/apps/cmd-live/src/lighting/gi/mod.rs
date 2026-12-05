@@ -6,7 +6,8 @@
 //! into its inputs, `bake` is the `h2 lighting bake` verb and `rays` the
 //! `h2 lighting rays` bench. `receivers_mesh` reads a BSP as the GPU
 //! lightmap bake's inputs and `lightmaps` is the `h2 lighting lightmaps`
-//! census of them. Nothing here draws or runs at play time.
+//! verb: it bakes them into the BSP's bundle, or with `--census` counts them.
+//! Nothing here draws or runs at play time.
 pub(super) mod bake;
 pub(super) mod disc;
 pub(super) mod lightmaps;

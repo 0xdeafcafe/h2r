@@ -339,7 +339,8 @@ incomplete and damaged bundles.
    (`shaders::psh::PixelOptions::hard_shadow`,
    `crates/formats/shaders/src/psh/wgsl.rs`). Base maps, detail maps,
    bump modulation, specular, alpha test and every later layer are
-   untouched.
+   untouched. A BSP with our own lightmap bundle reads no split; its stage
+   takes `S` as the bundle's sun shade ([gpu-lightmaps.md](gpu-lightmaps.md)).
 3. **Objects.** An object draws with the lighting record the guest
    computed. It casts (slice 4) and receives (slice 5): its lit pass's
    vertex-lit diffuse is scaled per pixel by the cascades' shadow over

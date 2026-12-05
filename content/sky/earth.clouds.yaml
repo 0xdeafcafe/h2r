@@ -1,18 +1,22 @@
 # Outskirts and Metropolis (docs/rewrites/native-render/post/clouds.md,
-# "Levels"): a hazy, flat layer over the city, warm in the late sun.
+# "Levels"): fair-weather cumulus high over the city, flatter and warm in
+# the late sun.
 format: 1
-coverage: 0.5
-altitude: 180.0
-thickness: 40.0
-density: 0.08
+coverage: 0.35
+altitude: 550.0
+thickness: 220.0
+density: 0.045
 wind: [1.5, 0.4]
-detail: 0.5
-shape_size: 260.0
-detail_size: 36.0
-weather_size: 3000.0
+detail: 0.45
+cloud_type: 0.4
+shape_size: 1300.0
+detail_size: 100.0
+weather_size: 11000.0
 sun_tint: [1.0, 0.86, 0.68]
 sun_strength: 1.0
 ambient: [0.6, 0.58, 0.55]
+ambient_bottom: 0.45
 sun_azimuth_deg: 300.0
 sun_elevation_deg: 25.0
-max_distance: 3000.0
+max_distance: 8000.0
+horizon_fade_deg: 6.0
