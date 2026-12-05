@@ -674,3 +674,20 @@ fn a_texel_the_bundle_has_not_is_none() {
         .is_none()
     );
 }
+
+#[test]
+fn a_bundles_manifest_reads_without_its_layers() {
+    let dir = tmp("manifest");
+    let b = halo3_sample();
+    let path = path_for(&dir, "guardian", 0, &b.manifest.state_hash);
+    b.write(&path).unwrap();
+    let m = Bundle::read_manifest(&path).unwrap();
+    let full = Bundle::read(&path).unwrap();
+    assert_eq!(m, full.manifest);
+    assert_eq!((m.basis, m.structure_checksum), (Basis::Halo3, 0x120c_1512));
+    // A file that is no bundle is refused by its magic.
+    let other = dir.join("other.h2lm");
+    fs::write(&other, b"not a bundle at all").unwrap();
+    assert!(matches!(Bundle::read_manifest(&other), Err(BundleError::BadMagic)));
+    fs::remove_dir_all(&dir).unwrap();
+}

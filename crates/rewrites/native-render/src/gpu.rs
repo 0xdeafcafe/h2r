@@ -1894,7 +1894,7 @@ impl GpuWorld {
             if draw.index_count == 0 {
                 return None;
             }
-            let h1 = self.programs.as_ref().is_some_and(|p| p.has_h1(draw.material));
+            let h1 = self.programs.as_ref().is_some_and(|p| p.has_family(draw.material));
             selection.push(slot, draw, h1);
         }
         Some(selection)
@@ -1992,10 +1992,10 @@ impl GpuWorld {
         if !p.selected_pipelines(device, color, depth, state, &selection.materials, usage) {
             return Some("a material's pipeline");
         }
-        if !p.h1_pipelines(device, color, depth, state) {
-            return Some("the halo 1 pipelines");
+        if !p.family_pipelines(device, color, depth, state) {
+            return Some("the halo 1 and halo 3 pipelines");
         }
-        if !selection.spans.iter().all(|&(batch, _, _)| p.has_h1_batch(batch) || p.lit_batch_binding(batch, crate::lighting::Lighting::Retail).is_some()) {
+        if !selection.spans.iter().all(|&(batch, _, _)| p.has_family_batch(batch) || p.lit_batch_binding(batch, crate::lighting::Lighting::Retail).is_some()) {
             return Some("a lightmap batch's binding");
         }
         if selection.texaccum.is_none() && selection.materials.keys().any(|&m| p.program(m).is_some_and(|p| p.needs_texaccum())) {
@@ -2363,8 +2363,8 @@ impl GpuWorld {
         };
         for &(i, first, last) in &selection.spans {
             let batch = &world.batches[i];
-            if p.has_h1_batch(i) {
-                return Err("halo 1 parts draw on the direct pass");
+            if p.has_family_batch(i) {
+                return Err("halo 1 and halo 3 parts draw on the direct pass");
             }
             let textures: &wgpu::BindGroup = match p.lit_batch_binding(i, lighting).ok_or("world batch textures unavailable")? {
                 BatchTextures::Resident(group) => group,
@@ -2540,10 +2540,10 @@ impl GpuWorld {
         for &(i, first, last) in spans {
             let b = &self.world.batches[i];
             if let Some(p) = self.programs.as_ref().filter(|_| !mode.replaces_programs()) {
-                if p.has_h1_batch(i) {
+                if p.has_family_batch(i) {
                     // A Halo 1 batch: the look's pipeline, the view block and
                     // its own group. Placements of it stay on the guest.
-                    let Some((pipeline, frame, group)) = p.h1_batch(i, b.material, color_format, depth_format, &self.stencil.state) else {
+                    let Some((pipeline, frame, group)) = p.family_batch(i, b.material, color_format, depth_format, &self.stencil.state) else {
                         unbound += 1;
                         continue;
                     };

@@ -12,6 +12,8 @@
 //! - [`acoustics`]: a structure BSP's acoustics palette as Halo 2's
 //!   background sound and sound environment palettes, cluster by cluster
 //!   (docs/tools/h3/sound.md).
+//! - [`shader`]: level materials a native family draws, as the store's
+//!   own Halo 3 shaders (docs/tools/h3/materials.md).
 //! - [`structure`]: a level's structure BSP (`sbsp`, with its lighting
 //!   tag's geometry) as a Halo 2 `sbsp` and `ltmp` for the store.
 //! - [`readback`]: a written `sbsp`'s sections read back through the
@@ -38,11 +40,14 @@ pub mod model;
 pub mod objects;
 pub mod readback;
 pub mod scenario;
+pub mod shader;
 pub mod structure;
 pub mod visibility;
 
 #[cfg(test)]
 mod render_geometry_tests;
+#[cfg(test)]
+mod render_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

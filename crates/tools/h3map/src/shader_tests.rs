@@ -179,7 +179,8 @@ fn disc_census_of_guardians_four_material_families() {
 }
 
 /// The most common `rmsh` option set's pixel shaders for `static_per_pixel`
-/// and `static_sh`, as text. Written to `$H3_UCODE_OUT` if it is set.
+/// and `static_sh`, and its `albedo` ones, as text. Written to
+/// `$H3_UCODE_OUT` if it is set.
 #[test]
 #[ignore = "reads the Halo 3 disc ($H3_ISO)"]
 fn disc_the_common_rmsh_static_pixel_shaders_disassemble() {
@@ -211,6 +212,16 @@ fn disc_the_common_rmsh_static_pixel_shaders_disassemble() {
             out += &format!("\n; ===== entry point {ep}: compiled shader {i} =====\n");
             out += &s.text(|x| m.string_id(x).map(str::to_owned)).unwrap();
         }
+    }
+    // The albedo entry point: the spec of the standard family's albedo arm
+    // (docs/tools/h3/materials.md, "The standard family").
+    let albedo = material::ENTRY_POINTS.iter().position(|&n| n == "albedo").unwrap();
+    let range = shader::pixel_entry_point(&tag, albedo);
+    assert!(!range.is_empty(), "the common set has an albedo pixel shader");
+    for i in range {
+        let s = compiled[i].as_ref().unwrap();
+        out += &format!("\n; ===== entry point albedo: compiled shader {i} =====\n");
+        out += &s.text(|x| m.string_id(x).map(str::to_owned)).unwrap();
     }
     assert!(out.contains("tfetch2D") && out.contains("oC0"));
     if let Ok(path) = std::env::var("H3_UCODE_OUT") {

@@ -13,7 +13,8 @@
 //! | bitmaps | `h3_assets::store::to_store`, each `bitm` of the map | `halo3\<path>.bitm` |
 //! | sounds | `h3_assets::sounds::looping_to_store` and `environment_to_store`, each background sound and sound environment the structure BSPs' acoustics palettes name | `halo3\<path>.lsnd`, the `.snd!` it names, `halo3\<path>.snde` |
 //! | structure | `h3convert::structure::convert` and `to_store`, each structure BSP | `halo3\<bsp path>.sbsp` and `.ltmp` |
-//! | level | [`crate::h3_store_level::level`]: the placeholder shaders, `h3convert::scenario::convert`, the entry | `halo3\<rm path>.shad`, `halo3\<scenario path>.scnr`, `halo3/levels/<stem>.toml` |
+//! | lightmaps | [`lightmaps`]: each structure BSP's lighting through `h3convert::lighting::convert` | `<data>/lightmaps/<stem>-bsp<N>/<state hash>.h2lm` |
+//! | level | [`crate::h3_store_level::level`]: the native Halo 3 shaders and the placeholder shaders, `h3convert::scenario::convert`, the entry | `halo3\<rm path>.shad`, `halo3\<scenario path>.scnr`, `halo3/levels/<stem>.toml` |
 //!
 //! A tag that does not convert (an interleaved bitmap, an image with no pixels
 //! in the file, a BSP the writer refuses) is a named error recorded under its
@@ -47,7 +48,7 @@ use crate::h3_store_level::{self, LevelInputs, LevelStep};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 10;
+pub const CONVERTER: u32 = 11;
 
 /// The maps imported when none is asked for.
 pub const DEFAULT_MAPS: &[&str] = &["guardian"];
@@ -127,6 +128,8 @@ pub struct MapReport {
     pub sounds: SoundStep,
     /// The structure BSP tags put (each BSP is an `sbsp` and an `ltmp`).
     pub bsps: Counts,
+    /// Each structure BSP's lightmap bundle written (`lightmaps`).
+    pub lightmaps: Vec<String>,
     /// Each tag that did not convert: its key and the named reason. All are
     /// recorded in the store.
     pub errors: Vec<(TagKey, String)>,
@@ -348,6 +351,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         let mut variants = BTreeMap::new();
         sounds(&mut store, &source, &mut set, &mut report);
         let (bsps, materials) = structures(&mut store, &source, &mut set, &globals, &mut report, &mut variants);
+        lightmaps(r.data, &source.stem, &mut set, bsps.len(), &mut report);
         for (key, why) in &report.errors {
             store.record_error(&source.stem, key, why).map_err(|e| anyhow!("{e}"))?;
         }
@@ -359,6 +363,9 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         }
         for note in &report.sounds.notes {
             say(format!("  {note}"));
+        }
+        for line in &report.lightmaps {
+            say(format!("  {line}"));
         }
         for line in &report.level.rows {
             say(format!("  row {line}"));
@@ -615,6 +622,40 @@ fn structures<R: std::io::Read + std::io::Seek>(
         refs.push(put.then(|| h3_store_level::bsp_ref(&c)));
     }
     (refs, materials)
+}
+
+/// Every structure BSP's lighting as a Halo 3 lightmap bundle, written to
+/// `<data>/lightmaps/<stem>-bsp<N>/<state hash>.h2lm`, where the game's
+/// native world finds it by its structure checksum
+/// (docs/tools/h3/lighting.md, "The bundle"). A BSP whose lighting does
+/// not convert is a named error under its `ltmp` key; the import goes on.
+fn lightmaps<R: std::io::Read + std::io::Seek>(
+    data: &std::path::Path,
+    stem: &str,
+    set: &mut h3map::resource::MapSet<R>,
+    bsps: usize,
+    report: &mut MapReport,
+) {
+    let prefix = Game::Halo3.prefix();
+    let names = structure::bsp_names(set).unwrap_or_default();
+    for n in 0..bsps {
+        let name = names.get(n).cloned().unwrap_or_else(|| format!("bsp{n}"));
+        let key = structure::key(prefix, FourCC(*b"ltmp"), &name);
+        let written = catch_unwind(AssertUnwindSafe(|| {
+            let l = h3convert::lighting::convert(set, n, stem).map_err(|e| e.to_string())?;
+            let path = content::lightmap_bundle::path_for(data, stem, n as u16, &l.bundle.manifest.state_hash);
+            l.bundle.write(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            Ok::<_, String>((path, l.per_vertex.len(), l.unlit_instances.len()))
+        }))
+        .unwrap_or_else(|_| Err("the lighting conversion panicked".into()));
+        match written {
+            Ok((path, per_vertex, unlit)) => report.lightmaps.push(format!(
+                "{key}: lightmap bundle {} ({per_vertex} instances lit per vertex are drawn with the bundle's mean light, {unlit} unlit)",
+                path.display()
+            )),
+            Err(why) => report.errors.push((key, format!("lightmap bundle: {why}"))),
+        }
+    }
 }
 
 /// Whether Halo 3's `halo3\` keys of a store have an error recorded: what

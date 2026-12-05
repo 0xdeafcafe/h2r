@@ -1503,6 +1503,8 @@ fn load_ready(
     let prepared_parts = out.parts;
     let palettized = out.palettized;
     let h1_looks = out.h1_looks;
+    let h3_looks = out.h3_looks;
+    let h3_bundle = if h3_looks.is_empty() { None } else { halo3_bundle(key, checksum) };
     if !h1_looks.is_empty() && hooks::native_verbose() {
         let mut by_group = BTreeMap::<&str, usize>::new();
         for look in h1_looks.values() {
@@ -1562,6 +1564,7 @@ fn load_ready(
         let mut set = ProgramSet::with_layered(&device, &queue, &world, programs, &mut |s| stage_bitmap(&stage_images, s),
             &mut |k| lightmaps.get(&k).cloned(), &layered_images);
         set.install_h1(&device, &queue, &world, h1_looks, &mut |s| stage_bitmap(&stage_images, s), &mut |k| lightmaps.get(&k).cloned());
+        set.install_h3(&device, &queue, &world, h3_looks, &mut |s| stage_bitmap(&stage_images, s), h3_bundle.as_ref());
         if relight_requested {
             let header = map.header();
             let loaded = crate::relight::load(&header.name, key.index, checksum, header.checksum, &lightmaps)
@@ -1879,6 +1882,48 @@ struct Programs {
     /// have a part the look draws, by the look the family gives them (never
     /// in `programs`).
     h1_looks: HashMap<u16, native_render::h1::look::H1Look>,
+    /// The materials whose shader tag is a stored Halo 3 shader (group
+    /// `rmsh`) and have a part the family draws, by their look (never in
+    /// `programs`).
+    h3_looks: HashMap<u16, native_render::h3::world::H3Look>,
+}
+
+/// The Halo 3 lightmap bundle of the BSP whose structure checksum is
+/// `checksum`: the first `.h2lm` of basis `halo3` under
+/// `<data>/lightmaps/*-bsp<index>/` whose manifest names it (the import
+/// writes it, docs/tools/h3/lighting.md, "The bundle"). `None`, logged,
+/// when there is none.
+fn halo3_bundle(key: &BspKey, checksum: u32) -> Option<content::lightmap_bundle::Bundle> {
+    use content::lightmap_bundle::{self as lm, Basis};
+    let root = crate::native_map::data_root()?.join(lm::DIRECTORY);
+    let suffix = format!("-bsp{}", key.index);
+    let mut found = Vec::new();
+    for dir in std::fs::read_dir(&root).ok()?.flatten() {
+        if !dir.file_name().to_string_lossy().ends_with(&suffix) {
+            continue;
+        }
+        for f in std::fs::read_dir(dir.path()).into_iter().flatten().flatten() {
+            if f.path().extension().is_some_and(|e| e == lm::EXTENSION) {
+                found.push(f.path());
+            }
+        }
+    }
+    found.sort();
+    for path in found {
+        match lm::Bundle::read_manifest(&path) {
+            Ok(m) if m.basis == Basis::Halo3 && m.structure_checksum == checksum => match lm::Bundle::read(&path) {
+                Ok(b) => {
+                    logging::info!(target: "native_world", "{} BSP {}: halo 3 lighting from {}", key.map, key.index, path.display());
+                    return Some(b);
+                }
+                Err(e) => logging::info!(target: "native_world", "{}: {e}", path.display()),
+            },
+            Ok(_) => {}
+            Err(e) => logging::info!(target: "native_world", "{}: {e}", path.display()),
+        }
+    }
+    logging::info!(target: "native_world", "{} BSP {}: no halo 3 lightmap bundle for structure {checksum:#010x} under {}; halo 3 materials draw in white light", key.map, key.index, root.display());
+    None
 }
 
 /// The world's layer-3 programs, the parts that supply their inputs
@@ -1908,6 +1953,7 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
         rigid_refused,
         palettized,
         h1_looks,
+        h3_looks,
     } = &mut out;
     let placed: HashSet<u16> = world
         .draws
@@ -1966,6 +2012,47 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
             } else {
                 for why in reasons.into_keys() {
                     refused.entry(format!("halo 1 {}: {why}", group.name())).or_default().push(m);
+                }
+            }
+            continue;
+        }
+        // A stored Halo 3 shader by its group alone (docs/tools/h3/materials.md,
+        // "In the world pass"): its family draws a cluster part with
+        // positions and texture coordinates, its maps decoded here; the
+        // lighting is the BSP's Halo 3 bundle, not a page of the BSP.
+        if let Ok(tags::material::Drawn::Halo3 { tag }) = lib.drawn(shader) {
+            let Some(h3) = lib.h3_shader(tag) else {
+                refused.entry("halo 3 shader: its root does not read".into()).or_default().push(m);
+                continue;
+            };
+            let mut any = false;
+            let mut reasons = BTreeMap::<String, usize>::new();
+            for d in world.draws.iter().filter(|d| d.material == m) {
+                let fit = match d.owner {
+                    Owner::Instance(_) => Err("a placement of a halo 3 material stays undrawn".to_owned()),
+                    Owner::Cluster(_) if d.inputs & 0b11 != 0b11 => Err("a part has no positions or texture coordinates".to_owned()),
+                    Owner::Cluster(_) => Ok(()),
+                };
+                match fit {
+                    Ok(()) => { parts.insert((d.owner, d.part)); any = true; }
+                    Err(why) => *reasons.entry(why).or_default() += 1,
+                }
+            }
+            if any {
+                for bitmap in h3.maps.into_iter().flatten() {
+                    if let Err(why) = decoder.decode(map, files, images, bitmap, 0, 0, false) {
+                        logging::info!(target: "native_world", "halo 3 material {m}: a map does not decode ({why}); it draws the family's default");
+                    }
+                }
+                h3_looks.insert(m, native_render::h3::world::H3Look { tag, shader: h3 });
+                if hooks::native_verbose() {
+                    for (why, count) in reasons {
+                        logging::info!(target: "native_world", "halo 3 material {m} leaves {count} parts undrawn: {why}");
+                    }
+                }
+            } else {
+                for why in reasons.into_keys() {
+                    refused.entry(format!("halo 3: {why}")).or_default().push(m);
                 }
             }
             continue;

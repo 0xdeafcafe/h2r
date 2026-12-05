@@ -1,6 +1,6 @@
 # Halo 3 static lighting: the SH lightmap, and the bundle it becomes
 
-Status: Partly built. Per-pixel lighting (clusters and instances with a page) converts into a Halo 3 lightmap bundle; the per-vertex data's decode and the probe constants are not read. The disc tests are written and compiled, not yet run.
+Status: Partly built. Per-pixel lighting (clusters and instances with a page) converts into a Halo 3 lightmap bundle, which the import writes and the native `rmsh` family draws through its parts' charts. The per-vertex data's decode and the probe constants are not read: those parts draw the bundle's mean light. The disc tests are written and compiled, not yet run.
 Code: `crates/tools/h3convert/src/lighting.rs` (`convert`, `decode_pair`), `crates/formats/content/src/lightmap_bundle.rs` (`Basis::Halo3`, `ShPage`, `Chart`), `crates/formats/content/src/lightmap_bundle/irradiance.rs` (`Sample::irradiance`). Tests: `crates/tools/h3convert/src/lighting_tests.rs`, `crates/formats/content/src/lightmap_bundle/tests.rs`.
 Switch: none. The disc tests are the disc tier (`cargo xtask test --disc -p h3convert`).
 
@@ -63,10 +63,23 @@ On Guardian: one image (both arrays), 26 clusters and 45 instances per pixel, 42
 | dominant intensity decoded | `w` of `sh0`, `sh1`, `sh2` (red, green, blue); `sh3.w` is 0 |
 | the compression scales | multiplied in, not stored |
 | cluster or instance with a page | a `Chart` naming the page |
-| instance lit per vertex | a `Chart` naming a vertex stream, once the decode is read; none written yet |
+| instance lit per vertex | none written: the decode is not read |
 | suns | none: Halo 3 folds them into the SH |
 
 The state hash is the SHA-256 of the scales, the slices' decoded bytes and the structure checksum; the tier is `import`.
+
+`h2 import halo3` writes each BSP's bundle to `<data>/lightmaps/<map>-bsp<N>/<state hash>.h2lm` (`content::lightmap_bundle::path_for`; the import's `lightmaps` step, [import.md](import.md)). The game finds it by the BSP's index and structure checksum: the first bundle of basis `halo3` under `lightmaps/*-bsp<N>/` whose manifest names that checksum (`halo3_bundle` in `native_world_glue.rs`, reading only the manifest with `Bundle::read_manifest`).
+
+## Draw to chart
+
+A stored Halo 3 material carries its chart in its key and its root ([materials.md](materials.md), "The stored material"). The structure conversion (`h3convert::structure`, the `add` step) gives each converted part's material one slot per chart:
+
+| Part | Chart | Drawn with |
+|---|---|---|
+| a piece with `lightmap_texture` `t` and a lightmap coordinate on every vertex | `Page(t)`, key suffix `@page<t>` | the page's four SH layers at the part's lightmap coordinates |
+| anything else (lit per vertex, unlit) | `None`, key suffix `@vertex` | a 1 x 1 texture of the bundle's mean lit texel (white `L00` when the bundle has none), a named loss |
+
+Each slot is its own material in the `sbsp`, so a section that mixes charts needs no split. Collision materials name the `@vertex` key. On Guardian the per-vertex instances (426 of 479) draw the mean light until the per-vertex decode is read.
 
 ## Evidence
 
@@ -86,7 +99,8 @@ The state hash is the SHA-256 of the scales, the slices' decoded bytes and the s
 - The per-vertex buffers' declaration and the vertex shader's decode (`static_per_vertex`); the test prints each buffer's declaration and stride.
 - The probe constants' layout (`static_sh`), for objects.
 - The texture filter: the fetch constant is set at run time; the CPU reference reads one texel.
-- A Studio render against a Halo 3 capture (slice 5's proof).
+- A Studio render against a Halo 3 capture (slice 5's proof). `disc_guardian_renders_through_the_standard_family` (`crates/tools/h3convert/src/render_tests.rs`) draws Guardian lit through the bundle, with no capture beside it.
+- The mean lit texel as a stand-in for per-vertex light: its level against the per-vertex buffers'.
 
 ## Related
 

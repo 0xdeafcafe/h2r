@@ -1,8 +1,8 @@
 # Halo 3 materials: Guardian's four families, and what a port needs
 
-Status: Partly built. The spec tooling is built: shader tags read, microcode disassembled ([xenos-ucode.md](../../formats/xenos-ucode/xenos-ucode.md)), family census. The WGSL ports (slice 11 of [import.md](import.md)) are not.
-Code: `crates/tools/h3map/src/material.rs` (`census`), `crates/tools/h3map/src/shader.rs` (`H3Map::compiled_shaders`, `Compiled::text`), `crates/tools/h3map/src/defs/{pixl,vtsh}.txt`, `H3Map::string_id`. Tests: `crates/tools/h3map/src/shader_tests.rs`.
-Switch: none. The disc tests are the disc tier (`cargo xtask test --disc -p h3map`).
+Status: Partly built. The spec tooling is built: shader tags read, microcode disassembled ([xenos-ucode.md](../../formats/xenos-ucode/xenos-ucode.md)), family census. One native family is built, `rmsh` standard (albedo and SH diffuse, no specular or reflections); the other option sets and families (slice 11 of [import.md](import.md)) draw the placeholder. Not yet seen in the game or against a retail capture.
+Code: `crates/tools/h3map/src/material.rs` (`census`), `crates/tools/h3map/src/shader.rs` (`H3Map::compiled_shaders`, `Compiled::text`), `crates/tools/h3map/src/defs/{pixl,vtsh}.txt`, `H3Map::string_id`; `crates/tools/h3convert/src/shader.rs` (`family`, `stored`, `Chart`), `crates/formats/tags/src/h3_shader.rs` (`Halo3Shader`), `crates/apps/cmd-h1/src/h3_store_level.rs` (`halo3_shader`), `crates/rewrites/native-render/src/h3/` (`standard.wgsl`, `world.rs`, `reference.rs`), `crates/extensions/game-render/src/native_world_glue.rs` (`Drawn::Halo3`, `halo3_bundle`). Tests: `crates/tools/h3map/src/shader_tests.rs`, `crates/tools/h3convert/src/{shader_tests,render_tests}.rs`, `crates/formats/tags/src/shader_tests.rs` (`h3_shader_group_switch`), `crates/rewrites/native-render/tests/h3_world.rs`.
+Switch: none. The disc tests are the disc tier (`cargo xtask test --disc -p h3map -p h3convert`).
 
 A Halo 3 material (`rmsh`, `rmtr`, `rmd `, `rmhg`) picks one option per category of its `render_method_definition` and names the `render_method_template` compiled for that pick. The template names a pixel and a vertex shader tag holding Xenos microcode per entry point. The ports read that microcode as spec, family by family, like Halo 1's nine families.
 
@@ -82,6 +82,52 @@ Its pixel shaders, disassembled by `disc_the_common_rmsh_static_pixel_shaders_di
 
 The native `shader` family fuses the two into one forward pass per option set (the owner's pick, [import.md](import.md)): the albedo arm's colour and normal feed the lighting arm directly, with no intermediate targets. Halo 3's exposure applies, and the result goes to Halo 2's LDR frame.
 
+## The stored material
+
+A level `rmsh` the native family covers is stored under its own key of group `rmsh` (`tags::h3_shader`), a fixed root of 0x80 bytes that names the converted bitmaps. Every other material stays a copy of Halo 2's `shaders\invalid` under a `shad` key, named in the import's errors with the category that refused it.
+
+| Offset | Field | From |
+|---|---|---|
+| `0x00` | `u16` family (1: standard) | the picks (`h3convert::shader::family`) |
+| `0x02` | `u16` flags, bit 0: the bump map is drawn | `bump_mapping=standard` |
+| `0x04` | `i32` lightmap page, -1 for none | the key's chart |
+| `0x08` | `albedo_color`, 4 `f32` | `postprocess[0].float_constants`, named by the template's `float_constants` |
+| `0x18`, `0x28`, `0x38` | base, detail, bump transform: scale x, y, offset x, y | the float constant each texture's `texture_transform_constant_index` names |
+| `0x48` | `diffuse_coefficient` | as `albedo_color` |
+| `0x50`, `0x58`, `0x60` | tag references to the base, detail and bump `bitm` (`halo3\` keys) | `postprocess[0].textures`, named by the template's `textures`; a bitmap missing from the store is left null and named |
+
+The key is the material's path with a chart suffix, `@page<p>` or `@vertex` (`h3convert::shader::Chart`): a material whose parts read different charts is one material slot per chart ([lighting.md](lighting.md), "Draw to chart"). The structure's render and collision materials name these keys; the level step (`halo3_shader`) reads the `rmsh` from the map by name and writes the root.
+
+## The standard family
+
+The picks it draws (`h3convert::shader::STANDARD`): `albedo=default`, `bump_mapping=standard` or `off`, `alpha_test=none`, `self_illumination=off`, `blend_mode=opaque`, `parallax=off`; any `specular_mask`, `material_model` and `environment_mapping`. It covers the commonest set (27 level materials) and the other level sets with these picks; the import's report counts the stored materials and names the rest.
+
+One forward pass a material (`native_render::h3::STANDARD`, CPU reference `h3::reference::shade`):
+
+```text
+base, detail  = texel(map, uv * scale + offset)       stored colour, gamma 2 read: c * c
+albedo        = base * detail * 4.59479 * albedo_color
+n             = bump ? T/B/N * (bump.xy * 2 - 1, z rebuilt) : interpolated normal
+E             = xps_lightmap_halo3(sh0..sh3 at the lightmap uv, n)     the bundle's evaluator
+out           = sqrt(max(albedo * E / pi * diffuse_coefficient * exposure, 0))
+```
+
+| What the family leaves out | Drawn instead |
+|---|---|
+| Specular: two-lobe Phong analytical and area, the specular mask | nothing |
+| Environment maps (dynamic and per-pixel cubes) | nothing |
+| Simple (dynamic) lights | nothing |
+| The two fog interpolators | no fog on Halo 3 surfaces |
+| Per-vertex SH | the bundle's mean lit texel ([lighting.md](lighting.md), "Draw to chart") |
+
+Culling is off and depth writes `LessEqual`, as Halo 1's world families.
+
+## In the world pass
+
+`Drawn::Halo3` (`tags::material`) picks out a shader of group `rmsh` before any Halo 2 rule. The glue (`native_world_glue.rs`) takes every cluster part of such a material that has positions and texture coordinates, decodes its three maps through the game's bitmap decoder, and installs the looks with `ProgramSet::install_h3`. Placed instances of a Halo 3 material are refused, named. The lighting is the BSP's Halo 3 bundle found by structure checksum (`halo3_bundle`); with none, the family draws in white light and logs it.
+
+`H3World` (`native_render::h3::world`) shares Halo 1's view block, frame uniform and direct pass (`ProgramSet::family_batch`, `family_pipelines`, [h1-shaders.md](../../rewrites/native-render/h1-shaders.md)). A batch binds its uniform block, its three maps (white, grey 128, flat when absent) and the four SH layers of its page, or a 1 x 1 texture of the bundle's mean lit texel for a part with no page.
+
 ## What the ports need
 
 | Need | Families | Source |
@@ -105,6 +151,10 @@ The native `shader` family fuses the two into one forward pass per option set (t
 | String ids resolve with the set table: category, option, parameter and constant names read as words | V (script) | `string_ids_map_set_and_index_to_the_global_table` (rule), the census test (names) |
 | `pixl`/`vtsh` layouts, the object sizes 0x28 and 0x368 and the container right after the object, for all 2,122 shaders | V (script) | `disc_every_guardian_shader_disassembles_with_no_unknown_opcodes` |
 | What the commonest `rmsh` computes | V (read from its disassembly) | `disc_the_common_rmsh_static_pixel_shaders_disassemble` |
+| The family's diffuse arm: SH at the normal, `/ pi`, `diffuse_coefficient` | V (the lighting disassembly, [lighting.md](lighting.md)) | the same test |
+| The GPU pass matches the CPU reference (flat and bumped, lit and mean-lit) | Test | `h3_world_a_lit_part_draws_the_reference`, `h3_world_a_part_with_no_chart_reads_the_mean_light` |
+| The stored root, its keys and the template-named postprocess values | Test | `a_stored_halo3_shader_reads_back`, `a_stored_material_takes_the_postprocess_values_by_name`, `a_chart_key_names_its_page_and_splits_back` |
+| Guardian drawn untextured, albedo only and lit, from a view inside the most-covered cluster | Test (disc), pictures | `disc_guardian_renders_through_the_standard_family` writes `guardian-<dir>-{untextured,albedo,lit}.png` to `$H3_RENDER_OUT` (default `$TMPDIR/h3-guardian-render`) |
 
 ## Not verified
 
@@ -112,3 +162,6 @@ The native `shader` family fuses the two into one forward pass per option set (t
 - The string-id set table is from Assembly's retail description; only Guardian's names were checked.
 - Which decal materials the level places (`decs` is not typed).
 - The two interpolators the lighting pass multiplies and adds are read as fog from their use, not from the vertex shader.
+- The standard family's albedo arm (**S**): the gamma-2 texture read, the detail multiplier 4.59479 and the order of base, detail and `albedo_color`. `disc_the_common_rmsh_static_pixel_shaders_disassemble` prints the albedo entry point to check them.
+- Exposure (**S**): `h3::world::EXPOSURE` is 1, not the camera's `g_exposure`; the output's `sqrt` follows `ldr_gamma2` into Halo 2's frame.
+- Culling: Halo 3's cull mode per material is not read.
