@@ -521,6 +521,7 @@ fn the_bake_is_deterministic_and_the_cache_round_trips() {
         surfels: vec![[1.0; 3]; 2],
         receivers: vec![[2.0; 3]],
         probes: vec![[[3.0; 3]; 9]],
+        sky: vec![[4.0; 3]; 3],
     };
     let bytes = cache::write(&key, &a, &base);
     let (k, t, b2) = cache::read(&bytes).unwrap();
@@ -633,3 +634,5 @@ fn a_spot_shares_light_to_a_floor_under_it_only() {
     assert!(beside > 0.0 && beside < under);
     assert!(transport::light_share(&world, &spot, [5.0, 0.0, 0.0], up).is_none());
 }
+
+mod bundle;

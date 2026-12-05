@@ -320,7 +320,8 @@ impl Rasteriser {
             .collect()
     }
 
-    fn page(&self, mesh: &Mesh, page: u32, size: [u32; 2]) -> Page {
+    /// One page of the mesh at `size`.
+    pub fn page(&self, mesh: &Mesh, page: u32, size: [u32; 2]) -> Page {
         let mut verts = Vec::new();
         for (i, t) in mesh.tris.iter().enumerate() {
             if t.page != page || bary(t, [0.0; 2]).is_none() {

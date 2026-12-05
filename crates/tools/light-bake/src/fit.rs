@@ -107,6 +107,10 @@ pub struct Fitted {
     pub baseline_receivers: Vec<V3>,
     pub baseline_surfels: Vec<V3>,
     pub baseline_probes: Vec<[V3; 9]>,
+    /// The fitted radiance of each sky sender, sky by sky and bin by bin: a
+    /// sky's scale in every bin (the fit has one strength a sky, not one a
+    /// direction). Zero for a sky that has no fitted group.
+    pub baseline_sky: Vec<V3>,
     /// Per receiver: the fill alone, and the fitted model with no fill.
     pub fill: Vec<V3>,
     pub model: Vec<V3>,
@@ -282,6 +286,13 @@ pub fn fit(
             }
         }
     }
+    let mut baseline_sky = vec![[0.0f32; 3]; t.skies as usize * super::transport::SKY_BINS];
+    for (g, s) in groups.iter().zip(&scales) {
+        if let Group::Sky(k) = g {
+            let n = super::transport::SKY_BINS;
+            baseline_sky[*k as usize * n..(*k as usize + 1) * n].fill(*s);
+        }
+    }
     let passes = bases.iter().map(|b| b.passes).max().unwrap_or(0);
     Fitted {
         report: Report {
@@ -301,6 +312,7 @@ pub fn fit(
         baseline_receivers,
         baseline_surfels,
         baseline_probes,
+        baseline_sky,
         fill: fill.receivers,
         model,
     }

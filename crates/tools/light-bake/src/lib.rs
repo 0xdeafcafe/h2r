@@ -9,8 +9,10 @@
 //! CLI reads a BSP into those inputs (`h2 lighting bake`) and times the
 //! tracer (`h2 lighting rays`). Nothing here draws or runs at play time.
 pub mod accumulate;
+pub mod bsp;
 pub mod bvh;
 pub mod cache;
+pub mod finish;
 pub mod fit;
 pub mod flat;
 pub mod gpu;
@@ -22,6 +24,8 @@ pub mod rooms;
 pub mod solve;
 pub mod sun;
 pub mod transport;
+
+pub use bsp::{BAKE_VERSION, BspInput, PageSpec, SunBake, Tier, bake_bsp, state_hash};
 
 #[cfg(test)]
 mod tests;

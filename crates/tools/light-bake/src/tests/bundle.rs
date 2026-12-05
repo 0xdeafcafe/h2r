@@ -1,0 +1,424 @@
+//! Step 7 and the bundle: the finish, the bake of a BSP and the file, on
+//! `rooms` levels and pages built by hand.
+use crate::accumulate::BakedPage;
+use crate::bsp::{self, BspInput, PageSpec, SunBake, Tier};
+use crate::finish::{self, Options};
+use crate::mask::Masks;
+use crate::paths::{self, Lights, Look, Plan, Scene, Tail};
+use crate::receivers::{Mesh, MeshTri, Page, Texel, Vertex};
+use crate::{Material, Sources, Tri, V3, World, rooms};
+use content::lightmap_bundle::{self, Bundle, Manifest, Sun, rgb9e5_unpack};
+
+struct Const(V3);
+impl Tail for Const {
+    fn radiance(&self, _: u32, _: V3, _: V3) -> V3 {
+        self.0
+    }
+}
+
+fn dark_sky(_: V3, _: V3) -> V3 {
+    [0.0; 3]
+}
+
+/// The level's closed shell: the triangles on the room's six planes.
+fn shell(level: &rooms::Level) -> Vec<Tri> {
+    let on = |t: &Tri, axis: usize, at: f32| t.p.iter().all(|p| (p[axis] - at).abs() < 1e-4);
+    level
+        .tris
+        .iter()
+        .filter(|t| {
+            [0.0, 4.0].iter().any(|&a| on(t, 0, a) || on(t, 1, a))
+                || [0.0, 3.0].iter().any(|&a| on(t, 2, a))
+        })
+        .copied()
+        .collect()
+}
+
+/// A page of one texel at `position`, with a mesh triangle for its
+/// footprint.
+fn one_texel(position: V3, normal: V3, tangent: V3) -> (Mesh, Page) {
+    let bit = crate::cross(normal, tangent);
+    let t4 = [tangent[0], tangent[1], tangent[2], 1.0];
+    let v = |p: V3, uv: [f32; 2]| Vertex {
+        position: p,
+        normal,
+        tangent: t4,
+        uv,
+    };
+    let mesh = Mesh {
+        tris: vec![MeshTri {
+            v: [
+                v(position, [0.0, 0.0]),
+                v(crate::add(position, crate::scale(tangent, 0.01)), [1.0, 0.0]),
+                v(crate::add(position, crate::scale(bit, 0.01)), [0.0, 1.0]),
+            ],
+            page: 0,
+            chart: 0,
+        }],
+    };
+    let page = Page {
+        index: 0,
+        size: [1, 1],
+        texels: vec![Texel {
+            tri: 0,
+            chart: 0,
+            position,
+            normal,
+            tangent: t4,
+        }],
+    };
+    (mesh, page)
+}
+
+/// Albedo and the tail's radiance of the white box.
+const RHO: f32 = 0.8;
+const RADIANCE: f32 = 0.4;
+
+fn box_world<'a>(level: &rooms::Level, masks: &'a Masks) -> World<'a> {
+    let materials = vec![
+        Material {
+            albedo: [RHO; 3],
+            ..Material::default()
+        };
+        level.coverage.len()
+    ];
+    World::new(shell(level), materials, masks)
+}
+
+#[test]
+fn a_closed_white_box_bakes_the_closed_form_irradiance() {
+    // Every surface reflects RHO and the third hit's radiance is RADIANCE,
+    // so each path brings rho^2 * l and the irradiance is pi times it.
+    let level = rooms::level([1, 1], 2, 5);
+    let masks = Masks::new(&level.coverage);
+    let world = box_world(&level, &masks);
+    assert!(world.tris.len() >= 12);
+    let looks = Look::from_materials(&world.materials);
+    let (sources, lights) = (Sources::default(), Lights::default());
+    let tail = Const([RADIANCE; 3]);
+    let scene = Scene {
+        world: &world,
+        sources: &sources,
+        lights: &lights,
+        looks: &looks,
+        tail: &tail,
+        sky: &dark_sky,
+    };
+    let (mesh, page) = one_texel([1.7, 2.3, 3.0], [0.0, 0.0, -1.0], [1.0, 0.0, 0.0]);
+    let plan = Plan {
+        passes: 64,
+        bar: -1.0,
+        min: 0,
+        relative: false,
+    };
+    let baked = paths::bake_page(&scene, &mesh, &page, plan, None);
+    let want = std::f32::consts::PI * RHO * RHO * RADIANCE;
+    for c in 0..3 {
+        assert!(
+            (baked.ambient[0][c] - want).abs() < 0.01 * want,
+            "{:?} against {want}",
+            baked.ambient
+        );
+    }
+    assert_eq!(baked.buried[0], 0.0);
+    // Through the finish and the encoding.
+    let out = finish::finish(&page, &baked, &[], Options::default());
+    assert_eq!(out.mips.len(), 1);
+    let got = rgb9e5_unpack(out.mips[0].ambient[0]);
+    for c in 0..3 {
+        assert!((got[c] - want).abs() < 0.01 * want, "{got:?} against {want}");
+    }
+}
+
+const W: usize = 12;
+const H: usize = 4;
+
+/// A page of 12 by 4 whose chart 0 covers x in 3..=6, y in 1..=2; the
+/// texel (4, 1) is buried and holds 99 where the rest hold 1.
+fn fill_page() -> (Page, BakedPage, Vec<Vec<[f32; 4]>>) {
+    let in_chart = |x: usize, y: usize| (3..=6).contains(&x) && (1..=2).contains(&y);
+    let texels: Vec<Texel> = (0..W * H)
+        .map(|i| {
+            let (x, y) = (i % W, i / W);
+            if in_chart(x, y) {
+                Texel {
+                    tri: 0,
+                    chart: 0,
+                    position: [x as f32, y as f32, 0.0],
+                    normal: [0.0, 0.0, 1.0],
+                    tangent: [1.0, 0.0, 0.0, 1.0],
+                }
+            } else {
+                Texel::EMPTY
+            }
+        })
+        .collect();
+    let covered: Vec<bool> = texels.iter().map(|t| t.covered()).collect();
+    let mut baked = BakedPage {
+        ambient: (0..W * H)
+            .map(|i| if covered[i] { [1.0; 3] } else { [0.0; 3] })
+            .collect(),
+        sh: std::array::from_fn(|_| vec![[0.0; 4]; W * H]),
+        sun: vec![[0.0; 4]; W * H],
+        buried: vec![0.0; W * H],
+        samples: 0,
+    };
+    baked.ambient[W + 4] = [99.0; 3];
+    baked.buried[W + 4] = 1.0;
+    let sun = (0..W * H)
+        .map(|i| {
+            if covered[i] {
+                [0.0, 0.0, 1.0, 1.0]
+            } else {
+                [0.0; 4]
+            }
+        })
+        .collect();
+    let page = Page {
+        index: 3,
+        size: [W as u32, H as u32],
+        texels,
+    };
+    (page, baked, vec![sun])
+}
+
+fn no_denoise() -> Options {
+    Options { denoise: false }
+}
+
+#[test]
+fn gutter_texels_are_filled_and_a_buried_texel_takes_its_neighbours() {
+    let (page, baked, sun) = fill_page();
+    let out = finish::finish(&page, &baked, &sun, no_denoise());
+    let m0 = &out.mips[0];
+    let amb = |x: usize, y: usize| rgb9e5_unpack(m0.ambient[y * W + x])[0];
+    let vis = |x: usize, y: usize| m0.suns[0][y * W + x][3];
+    // The buried texel is its neighbours' value, not its own.
+    assert!((amb(4, 1) - 1.0).abs() < 0.01, "{}", amb(4, 1));
+    // The gutter: next to the chart and out to its width, in the
+    // visibility too; past it nothing.
+    for (x, y) in [(2, 1), (0, 1), (7, 2), (10, 2), (4, 0), (5, 3)] {
+        assert!((amb(x, y) - 1.0).abs() < 0.01, "({x}, {y}) is {}", amb(x, y));
+        assert!(vis(x, y) > 0, "({x}, {y}) has no visibility");
+    }
+    assert_eq!(amb(11, 1), 0.0);
+    assert_eq!(m0.suns[0][11 + W], [0, 0, 0, 0]);
+    // The buried texel keeps its own sun direction.
+    assert_eq!(m0.suns[0][W + 4][..3], [0, 0, 127]);
+}
+
+#[test]
+fn the_denoiser_stays_within_a_chart_and_keeps_a_flat_value() {
+    let (mut page, mut baked, sun) = fill_page();
+    baked.buried[W + 4] = 0.0;
+    baked.ambient[W + 4] = [1.0; 3];
+    // A texel of another chart beside the first, far brighter.
+    page.texels[W + 7] = Texel {
+        chart: 1,
+        ..page.texels[W + 6]
+    };
+    baked.ambient[W + 7] = [50.0; 3];
+    let out = finish::finish(&page, &baked, &sun, Options::default());
+    let got = rgb9e5_unpack(out.mips[0].ambient[W + 6])[0];
+    assert!((got - 1.0).abs() < 0.01, "chart 1 leaked into chart 0: {got}");
+    let other = rgb9e5_unpack(out.mips[0].ambient[W + 7])[0];
+    assert!((other - 50.0).abs() < 0.5, "{other}");
+}
+
+#[test]
+fn mips_halve_to_one_texel() {
+    let (page, baked, sun) = fill_page();
+    let out = finish::finish(&page, &baked, &sun, no_denoise());
+    assert_eq!((out.index, out.width, out.height), (3, W as u32, H as u32));
+    let dims: Vec<usize> = out.mips.iter().map(|m| m.ambient.len()).collect();
+    assert_eq!(dims, [48, 12, 3, 1]);
+    for m in &out.mips {
+        assert_eq!(m.suns.len(), 1);
+        assert!(m.sh.iter().all(|c| c.len() == m.ambient.len()));
+        assert_eq!(m.suns[0].len(), m.ambient.len());
+    }
+    // The mean runs over texels that hold data, so a mip of a chart with
+    // a gutter around it is not dimmed by the empty page.
+    let top = rgb9e5_unpack(out.mips[3].ambient[0])[0];
+    assert!((top - 1.0).abs() < 0.02, "{top}");
+}
+
+fn suns() -> Vec<SunBake> {
+    vec![SunBake {
+        sky: 0,
+        light: 1,
+        direction: [0.0, 0.0, 1.0],
+        colour: [1.0; 3],
+    }]
+}
+
+#[test]
+fn the_state_hash_follows_what_changes_the_bake() {
+    let h = |tier, scale, suns: &[SunBake], version| bsp::state_hash(7, 9, tier, scale, suns, version);
+    let base = h(Tier::Draft, 1, &suns(), 1);
+    assert_eq!(base, h(Tier::Draft, 1, &suns(), 1));
+    assert_ne!(base, h(Tier::Final, 1, &suns(), 1));
+    assert_ne!(base, h(Tier::Draft, 2, &suns(), 1));
+    assert_ne!(base, h(Tier::Draft, 1, &[], 1));
+    assert_ne!(base, h(Tier::Draft, 1, &suns(), 2));
+    assert_ne!(base, bsp::state_hash(8, 9, Tier::Draft, 1, &suns(), 1));
+    assert_ne!(base, bsp::state_hash(7, 10, Tier::Draft, 1, &suns(), 1));
+}
+
+#[test]
+fn a_bundle_round_trips_through_the_file() {
+    let (page, baked, sun) = fill_page();
+    let page = finish::finish(&page, &baked, &sun, Options::default());
+    let manifest = Manifest::new(
+        "invented",
+        7,
+        9,
+        0,
+        bsp::state_hash(7, 9, Tier::Draft, 1, &suns(), 1),
+        "draft",
+        1,
+        vec![Sun {
+            sky: 0,
+            light: 1,
+            direction: [0.0, 0.0, 1.0],
+        }],
+    );
+    let bundle = Bundle::halo2(manifest, vec![page]);
+    let path = std::env::temp_dir().join(format!("light-bake-{}.h2lm", std::process::id()));
+    bundle.write(&path).unwrap();
+    let back = Bundle::read(&path);
+    let _ = std::fs::remove_file(&path);
+    let back = back.unwrap();
+    assert_eq!(back.pages, bundle.pages);
+    assert_eq!(back.manifest.version, lightmap_bundle::VERSION);
+    assert_eq!(back.manifest.state_hash, bundle.manifest.state_hash);
+    assert_eq!(back.manifest.map_checksum, 7);
+    assert_eq!(back.manifest.structure_checksum, 9);
+    assert_eq!(back.manifest.pages.len(), 1);
+    assert_eq!(back.manifest.pages[0].mips, 4);
+    assert_eq!(back.manifest.suns, bundle.manifest.suns);
+}
+
+#[test]
+fn a_closed_box_bakes_a_bundle_on_the_gpu() {
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("skipped: no GPU device");
+        return;
+    };
+    let level = rooms::level([1, 1], 2, 5);
+    let masks = Masks::new(&level.coverage);
+    let world = box_world(&level, &masks);
+    // The ceiling's underside as one page.
+    let v = |p: V3, uv: [f32; 2]| Vertex {
+        position: p,
+        normal: [0.0, 0.0, -1.0],
+        tangent: [1.0, 0.0, 0.0, 1.0],
+        uv,
+    };
+    let (a, b, c, d) = (
+        v([0.5, 0.5, 3.0], [0.0, 0.0]),
+        v([3.5, 0.5, 3.0], [1.0, 0.0]),
+        v([3.5, 3.5, 3.0], [1.0, 1.0]),
+        v([0.5, 3.5, 3.0], [0.0, 1.0]),
+    );
+    let mesh = Mesh {
+        tris: vec![
+            MeshTri {
+                v: [a, c, b],
+                page: 0,
+                chart: 0,
+            },
+            MeshTri {
+                v: [a, d, c],
+                page: 0,
+                chart: 0,
+            },
+        ],
+    };
+    let pages = [PageSpec {
+        index: 0,
+        size: [4, 4],
+    }];
+    let suns = [SunBake {
+        colour: [0.0; 3],
+        ..suns()[0]
+    }];
+    let input = BspInput {
+        map: "invented",
+        map_checksum: 7,
+        structure_checksum: 9,
+        bsp: 0,
+        world: &world,
+        masks: &masks,
+        mesh: &mesh,
+        pages: &pages,
+        suns: &suns,
+        sky: &dark_sky,
+    };
+    let tail = Const([RADIANCE; 3]);
+    let baked = bsp::bake_with_tail(&input, Tier::Draft, &ctx.device, &ctx.queue, &tail, "test").unwrap();
+    assert_eq!((baked.pages, baked.texels), (1, 16));
+    assert_eq!(baked.samples, 16 * 8);
+    let m = &baked.bundle.manifest;
+    assert_eq!((m.tier.as_str(), m.scale, m.suns.len()), ("draft", 1, 1));
+    assert_eq!((m.map_checksum, m.structure_checksum), (7, 9));
+    let page = &baked.bundle.pages[0];
+    assert_eq!(page.mips.len(), 3);
+    let want = std::f32::consts::PI * RHO * RHO * RADIANCE;
+    let got = rgb9e5_unpack(page.mips[0].ambient[5])[0];
+    assert!((got - want).abs() < 0.01 * want, "{got} against {want}");
+    // The writer accepts these pages and suns.
+    baked.bundle.to_bytes().unwrap();
+}
+
+#[test]
+fn a_box_open_at_the_top_under_a_constant_sky_gets_the_openings_solid_angle() {
+    // Black walls and floor: the floor's centre sees the sky through the
+    // opening alone, so its irradiance is pi times the sky's radiance times
+    // the opening's form factor (four corner rectangles of half-sides 2 at
+    // height 3).
+    let level = rooms::level([1, 1], 2, 5);
+    let masks = Masks::new(&level.coverage);
+    let tris: Vec<Tri> = shell(&level)
+        .into_iter()
+        .filter(|t| !t.p.iter().all(|p| (p[2] - 3.0).abs() < 1e-4))
+        .collect();
+    let world = World::new(tris, vec![Material::default(); level.coverage.len()], &masks);
+    let looks = vec![Look::default(); level.coverage.len()];
+    let (sources, lights) = (Sources::default(), Lights::default());
+    let sky = |_: V3, _: V3| [0.5f32; 3];
+    let scene = Scene {
+        world: &world,
+        sources: &sources,
+        lights: &lights,
+        looks: &looks,
+        tail: &crate::paths::Dark,
+        sky: &sky,
+    };
+    let (mesh, page) = one_texel([2.0, 2.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let plan = Plan {
+        passes: 40_000,
+        bar: -1.0,
+        min: 0,
+        relative: false,
+    };
+    let baked = paths::bake_page(&scene, &mesh, &page, plan, None);
+    let k = 2.0f32 / 3.0;
+    let a = k / (1.0 + k * k).sqrt();
+    let f = 4.0 * (2.0 * a * (k / (1.0 + k * k).sqrt()).atan()) / std::f32::consts::TAU;
+    let want = std::f32::consts::PI * 0.5 * f;
+    let got = baked.ambient[0][0];
+    assert!((got - want).abs() < 0.02 * want, "{got} against the closed form {want}");
+}
+
+#[test]
+fn an_escaping_ray_takes_the_nearest_bin_of_its_sky() {
+    use crate::cache::sky_radiance;
+    let dirs = [[0.0, 0.0, 1.0], [0.0, 0.0, -1.0]];
+    // Two skies, two bins each.
+    let fitted = [[1.0; 3], [2.0; 3], [3.0; 3], [4.0; 3]];
+    assert_eq!(sky_radiance(&dirs, &fitted, 0, [0.0, 0.1, 0.9]), [1.0; 3]);
+    assert_eq!(sky_radiance(&dirs, &fitted, 0, [0.0, 0.1, -0.9]), [2.0; 3]);
+    assert_eq!(sky_radiance(&dirs, &fitted, 1, [0.0, 0.1, 0.9]), [3.0; 3]);
+    assert_eq!(sky_radiance(&dirs, &fitted, 2, [0.0, 0.0, 1.0]), [0.0; 3]);
+}

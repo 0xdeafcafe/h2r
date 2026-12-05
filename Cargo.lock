@@ -5232,6 +5232,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bytemuck",
+ "content",
  "gfx",
  "serde",
  "wgpu",
