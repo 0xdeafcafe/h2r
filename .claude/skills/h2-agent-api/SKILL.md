@@ -92,6 +92,12 @@ what each port holds. Use `ui.stack` for the active menu channels and
 Back target. `ui.screen` needs a run with `H2_UI_WATCH=1` and supplies
 active screen, dialog and layout findings.
 
+When a pickup or a vehicle boarding does not happen, read
+`h2 agent sim.interaction '{}'` while the player stands there. It shows
+the record the game chose and, for each nearby seat entry point and
+weapon, the test that failed (`distance`, `aim`, `cone`, `speed`, or a
+weapon out of `reach`).
+
 When the run is available for driving, submit a bounded pad step, wait
 and check the result. Input goes through the game's controller path.
 Choose the port from `input.state`. A queued step survives the CLI

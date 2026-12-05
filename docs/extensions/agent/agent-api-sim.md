@@ -415,6 +415,7 @@ boundary while the game ticks. The wire types are `agent_proto::sim`.
 | `sim.expect` | read | `{checks}`: expectations judged against `sim.view`, at one tick |
 | `sim.session` | read | the session kind; the squad session as read (`host`, `peers`, `players`, `protocol`, `campaign`, and the `campaign_id`, `map_id` and `difficulty` it holds); and whether writes are allowed |
 | `sim.objects` | read | `{kinds?, max?}`: every live object in slot order through the simulation's typed views, `{objects, truncated}` |
+| `sim.interaction` | read | `{user?, radius?}`: what a local player can pick up or enter now: the record the retail search chose, the prompt, and the seat and weapon tests near the unit ([below](#siminteraction-what-the-player-can-pick-up-or-enter)) |
 | `sim.events` | read | `{kinds?}`: the last tick's simulation events in order (`deleted`, `damage`, `kill`, `actor_killed`), `{events}` |
 | `sim.ledger` | read | `{}`: the guest phases of the game tick the Rust driver still calls, `{tick, ticks, phases: [{entry, name, owner, calls, ns, last_ns}], guest_total, tick_ns, tick_last_ns, loop_ns, loop_last_ns, loops, sound}`, with nanoseconds per phase (total and last tick) and for the whole loop; answered on the connection's thread |
 | `sim.parity.capture` | act | `{name, scenario?, ticks?, replace?}`: trace the machine's RAM at the entry and exit of the next `ticks` Rust ticks (default 90, at most 1800) to `sim-parity/<name>.h2pt` under the agent output root, for the parity harness ([below](#simparity-traces-for-the-parity-harness)); answers the status |
@@ -609,6 +610,34 @@ positions and vitality, read from `f32`s). One implementation,
 on the client, `sim.expect` judges `sim.view` in the game. Its answer is
 the verdict's fields, `{"pass", "failed", "expects": [{expect, pass, want,
 got}], "at"}`.
+
+### `sim.interaction`: what the player can pick up or enter
+
+The retail search `0x151110` runs each tick for a local player on foot and
+keeps the one thing a held X would take in the user's interaction record
+(`[0x4ed284] + user * 0x94 + 0x80`). `sim.interaction` reads that record
+and the prompt the HUD shows, and works out the tests the search applies to
+the vehicles and weapons within `radius` (default 6) of the unit, so a
+failed boarding or pickup names the test it failed. It changes nothing
+(`crates/extensions/agent/src/sim/interaction.rs`).
+
+| Field | What it is |
+|---|---|
+| `unit`, `eye`, `aim` | the user's unit, its sight point (`0xcafc0`: origin raised by the biped's camera height, `bipd +0x218` to `+0x21c` by crouch) and aim (unit `+0x168`) |
+| `record` | `{kind, what, detail, object}`: kind 1 or 7 `weapon` (`detail` the pickup flags: 1 add, 2 swap, 4 and 8 dual), 4 to 6 `seat` (`detail` the seat index), 8 `other`; `null` when none |
+| `prompt` | the prompt's text while shown (HUD `+0x444`) |
+| `vehicles[]` | `{id, distance, seats: [{index, role, rider, boards, entries}]}`, nearest first |
+| `entries[]` | each entry point `0xc6fb0` resolves (the vehicle origin when the seat names no marker): `at`, `distance` against `radius` (seat `+0x98`), `aim_angle` against `aim_limit` (`+0xa0`), `approach_angle` against `cone` (`+0x9c`), `relative_speed` against `speed_limit` (`+0xa4`), and `fails`, the tests it fails (`distance`, `aim`, `cone`, `speed`) |
+| `weapons[]` | weapons lying loose: `{id, distance, reach, in_reach}`, the sphere centres' distance against the unit's radius plus 0.3, plus 0.1 for a weapon with a multiplayer type (`0x151780`) |
+
+Angles are degrees. An entry point admits the unit when `fails` is empty
+(`0xc9040`); the search then keeps the nearest candidate. The entry points
+come from `bots::vehicle::read::seats`, the reader the bots board with.
+The wire types are `agent_proto::sim::interaction`.
+
+```sh
+h2 agent sim.interaction '{}'
+```
 
 ### `sim.parity`: traces for the parity harness
 

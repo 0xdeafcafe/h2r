@@ -4,7 +4,8 @@
 //!
 //! - The wire types of `sim.player.*`, `sim.state.set`, `sim.view`,
 //!   `sim.expect` and `sim.session` (here), `sim.objects`
-//!   ([`objects`]), `sim.events` ([`events`]) and `sim.ledger`
+//!   ([`objects`]), `sim.events` ([`events`]), `sim.interaction`
+//!   ([`interaction`]) and `sim.ledger`
 //!   ([`ledger`]).
 //! - `sim.view`: the game as one JSON document ([`ROOTS`]), which
 //!   `h2 agent run`'s `expect` lines and `sim.expect` check in the same
@@ -27,6 +28,7 @@ mod edits;
 pub use edits::*;
 pub mod events;
 pub mod hashes;
+pub mod interaction;
 pub mod ledger;
 pub mod menu;
 pub mod objects;
@@ -74,6 +76,9 @@ pub mod method {
     pub const OBJECTS: &str = "sim.objects";
     /// The last tick's simulation events ([`super::events`]).
     pub const EVENTS: &str = "sim.events";
+    /// What a local player can pick up or enter now, and the tests that
+    /// decide it ([`super::interaction`]).
+    pub const INTERACTION: &str = "sim.interaction";
     /// The guest phases the Rust tick driver still calls
     /// ([`super::ledger`]).
     pub const LEDGER: &str = "sim.ledger";
@@ -142,6 +147,7 @@ pub mod method {
         RECORDING_PLAY,
         OBJECTS,
         EVENTS,
+        INTERACTION,
         LEDGER,
         PARITY_CAPTURE,
         PARITY_STATUS,
