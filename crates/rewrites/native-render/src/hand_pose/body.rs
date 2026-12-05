@@ -354,8 +354,8 @@ pub fn skinned(rig: &BodyRig, nodes: &[NodeMatrix]) -> Vec<V> {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Report {
     /// What the extract did: `drawn`, or why no body drew (`off`,
-    /// `no_anchor`, `no_row`, `unloaded`, `no_rig`, `refused`,
-    /// `node_count`, `not_posed`, `no_row_left`).
+    /// `no_row`, `no_set`, `refused`, `unloaded`, `no_rig`, `no_hand`, `no_anchor`,
+    /// `node_count`, `not_posed`, `no_row_left`, `error`).
     pub outcome: &'static str,
     /// The detail of a `not_posed` or `node_count` outcome.
     pub detail: Option<String>,
@@ -481,7 +481,7 @@ pub fn publish_draw(parts: Vec<(u16, u8)>, instance_posed: Option<bool>) {
     }
 }
 
-/// The newest report; `None` before any extract with the gun at the hand.
+/// The newest report; `None` before any first-person extract.
 pub fn report() -> Option<Report> {
     report_lock().clone()
 }

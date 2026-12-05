@@ -742,16 +742,16 @@ h2 agent vr.capture '{"view":"left","out":"/tmp/left.png"}'
 
 #### `vr.body`: the own body as the extract posed it
 
-`vr.body` (read, no params) answers how the newest first-person extract with
-the gun at the hand posed and drew the VR own body
+`vr.body` (read, no params) answers how the newest first-person extract
+posed and drew the VR own body
 ([The own body](../game/vr-head-look.md#the-own-body)). The extract keeps the
 record (`native_render::hand_pose::body::report`); the method reads it. World
 units.
 
 | Field | Meaning |
 |---|---|
-| `seen` | false before any extract with the gun at the hand (the rest is empty) |
-| `outcome`, `detail` | `drawn`, or why no body drew: `off` (`own_body.enabled` false), `no_anchor` (no headset heading), `no_row` (retail would write none), `unloaded` (the model is being loaded; `load` says how far), `no_rig` (the model has no head or neck node), `refused` (it failed a view this load), `node_count`, `not_posed` (`detail` says why, e.g. `TooNear`), `no_row_left`, `error` (a guest read failed; `detail` names it) |
+| `seen` | false before any first-person extract (the rest is empty) |
+| `outcome`, `detail` | `drawn`, or why no body drew: `off` (`own_body.enabled` false), `no_row` (retail would write none), `no_set` (no first-person set loaded yet), `unloaded` (the model is being loaded; `load` says how far), `no_rig` (the model has no head or neck node), `refused` (it failed a view this load), `no_hand` (the gun is not at the hand: retail's viewmodel draws, the model loaded and reported), `no_anchor` (no headset heading), `node_count`, `not_posed` (`detail` says why, e.g. `TooNear`), `no_row_left`, `error` (a guest read failed; `detail` names it) |
 | `row`, `row_index` | who wrote the body's row this frame: `retail` (the guest's pose gather) or `own` (`own_body::write_row`), and its index |
 | `model`, `model_nodes`, `rig_nodes`, `unit_nodes`, `unit_flags` | the row's model datum, its node count (`mode +0x48`), the loaded rig's node count, how many matrices the unit's pose block holds (`body +0x114 / 0x34`), and the unit's body flags (`+4`; bit 30 set with bit 29 clear: its pose waits to be evaluated, so the block may be stale) |
 | `facing`, `eye`, `heading`, `neck_target` | the unit's forward (`body +0x70`), the headset's eye, the body heading, and the neck's target before the drop |

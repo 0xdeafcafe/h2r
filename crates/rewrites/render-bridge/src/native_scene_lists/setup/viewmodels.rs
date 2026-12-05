@@ -275,10 +275,9 @@ fn extract(
     }
     // The VR own body (`own_body::prepare`): with the gun at the hand,
     // retail's look-down body stands under the headset, posed by the sim.
-    let own_body = match (gun.as_ref(), set) {
-        (Some(placement), Some(set)) => own_body::prepare(m, &mut scratch, scene.tags, owner, body, &roots, set, placement)?,
-        _ => None,
-    };
+    // It runs every extract, so `vr.body` reports the model and its load
+    // with the hand away too (outcome `no_hand`).
+    let own_body = own_body::prepare(m, &mut scratch, scene.tags, owner, body, &roots, set, gun.as_ref())?;
     // The body is never moved with the gun: its rows are the world's.
     let placement_of = |kind: Kind| match kind {
         Kind::LeftWeapon => left_gun.as_ref().or(gun.as_ref()),
