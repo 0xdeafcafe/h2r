@@ -1,0 +1,151 @@
+# Load time, CPU and waits, 2026-12-05
+
+Where a level boot's time goes, from launch to gameplay, and what the
+game thread waits on while playing. Evidence for
+[cache-slots.md](../cache-slots.md), "Copy speed on the loading screen".
+
+## Runs
+
+Five lab jobs on `lab-mac` (M3 Pro, Metal, 2560x1662 window, clang tier,
+`H2_OPT=2`), all `--level 05a_deltaapproach`, normal difficulty, no
+`--fresh-data`. 0065 to 0067 are `h2 lab bench` runs (600-tick capture at
+map tick about 5100, 30 fps cap).
+
+| Job | Commit | Kind |
+|---|---|---|
+| 0061 | f0a1e06cd | `run`, frames |
+| 0062 | eacce383c | `run`, frames |
+| 0065 | d451bb5f1 | `bench` |
+| 0066 | 0ef7ec0a1 | `bench` |
+| 0067 | 93642ebac | `bench` |
+
+No lab run of Lockout or a Halo 1 level has frame stats yet (job 0001,
+Lockout, kept its build log only; 0059, Blood Gulch, found no converted
+level). Their rows are open below. This note's lane could not start a
+game: lanes may not run `h2 lab` or `h2 run`, and the owner was playing
+on the driving Mac.
+
+```sh
+python3 scripts/load-phases.py <run dir>...   # the load table below
+```
+
+The phases come from `frames.csv` (`native_ui_loading_frames` marks the
+loading widget's frames) and `level_boot`'s "loaded at present N". Times
+are on the frame-stats clock, which starts at the process's first
+frame-stats use, after the module loads ("registered 15488 entries ...
+in 1.9s" in `run.log` comes before it).
+
+## Menu to gameplay: 05a
+
+```text
+menu ready   widget opens   map copies into its slot          activation   gameplay
+  3.7 s  -->  2.2 s stall -> 31.5 s, 1,889 frames, 814 MB  ->  2.3 s    -->
+```
+
+| Job | Menu ready | Open | Copy | Copy frames | Copied | Activate | Menu to gameplay |
+|---|---|---|---|---|---|---|---|
+| 0061 | 3.96 s | 2.27 s | 32.45 s | 1,889 | 814 MB | 2.51 s | 37.2 s |
+| 0062 | 4.15 s | 2.13 s | 31.60 s | 1,889 | 814 MB | 2.32 s | 36.1 s |
+| 0065 | 3.80 s | 2.17 s | 31.50 s | 1,889 | 814 MB | 2.23 s | 35.9 s |
+| 0066 | 3.55 s | 2.04 s | 31.50 s | 1,889 | 814 MB | 2.25 s | 35.8 s |
+| 0067 | 3.73 s | 2.22 s | 31.50 s | 1,889 | 814 MB | 2.29 s | 36.0 s |
+
+- **Copy.** Every second widget frame reads exactly 1 MiB (frames 1000
+  to 1010 of 0067: 1,048,576 bytes, then 0, in turn). The frames are
+  paced at 60 Hz: 6.1 ms CPU and 10.6 ms pacer sleep each. A read frame
+  costs about 9.5 ms CPU, a write frame about 3 ms. This is the main
+  loop's copy (`0x12b56c`, returning to `0x12b571`), not the
+  loading-screen loop's that `map-copy` already boosted: the widget is a
+  main-menu screen, and the main loop steps the copy once a frame.
+  `0x2141f0` has three direct callers in the XBE: `0x12b56c`, `0x1639bd`
+  (the loading-screen loop) and `0x213fc0` (the flush loop).
+- **Open.** One frame of 2.0 to 2.3 s, 18 KB read. `run.log` shows, in
+  it, `packages: <map> is served without its packages` for 25 maps in
+  name order, campaign and multiplayer: a listing of `maps` makes
+  `RewriteBackend` rewrite every map to give its size
+  (`crates/runtime/vfs/src/rewrite.rs`, `read_directory`), and each
+  rewrite hashes the whole map (`PackageRewrite::base_id`, SHA-256) and
+  then fails on lab-mac's `ui` and `pogo` packages (Git LFS pointers).
+- **Activate.** One frame of 2.2 to 2.5 s: `map_load::finish` waits for
+  the native sets. Worker time in that frame (0067): objects 1.81 s,
+  pipelines 0.71 s, lights 0.32 s, layers 0.19 s, world 0.17 s. The
+  objects set loads one definition at a time on one worker
+  (`native_objects_glue::load_objects`).
+
+## Launch to menu: 05a boot
+
+| Job | First present | Menu ready (widget opens) |
+|---|---|---|
+| 0061 | 1.07 s | 3.96 s |
+| 0065 | 1.22 s | 3.80 s |
+| 0067 | 1.12 s | 3.73 s |
+
+The first frame takes 0.8 to 1.0 s (0.55 to 0.77 s of file I/O); the
+main menu's sets load in one 1.2 to 1.3 s frame (objects 0.50 s,
+pipelines 0.14 s, world 0.12 s of worker time). Process start to the
+first frame-stats use is not measured; the module's registration alone
+logs 1.9 s.
+
+## Gameplay: 05a, 30 fps cap
+
+`capture` (600 ticks) and `profile.counters` (150 frames), map tick
+about 5100.
+
+| Job | fps | Frame p50 / p95 | `cpu` phase p50 / p95 | Pace mean | Sim frame | Frame wait | Sim tick |
+|---|---|---|---|---|---|---|---|
+| 0065 | 29.6 | 30.7 / 52.7 ms | 24.0 / 30.3 ms | 9.1 ms | 29.4 ms | 18.2 ms | 5.9 ms |
+| 0066 | 29.4 | 32.0 / 52.7 ms | 24.0 / 32.0 ms | 8.8 ms | 29.5 ms | 18.1 ms | 6.1 ms |
+| 0067 | 29.8 | 30.2 / 51.9 ms | 26.1 / 32.4 ms | 7.1 ms | 29.4 ms | 17.4 ms | 6.5 ms |
+
+The frame wait is the engine's own (`0x12b2e0`, overridden by
+`render_bridge::frame_wait`): it yields until the 60 Hz vblank count
+arrives, which is retail's 30 Hz pacing. The kernel advances to the next
+deadline and the pacer sleeps in it, so of its 17 to 18 ms, 7 to 9 ms is
+the pacer's sleep; the other 9 to 10 ms is other guest threads' slices
+and the yields, counted as `cpu`. Process CPU (`host.metrics`) is not in
+the bench's artifacts.
+
+## Ranked
+
+| # | Cost | Size (05a, lab-mac) | State |
+|---|---|---|---|
+| 1 | The menu's copy at 1 MiB every two frames | 31.5 s of 36 s menu to gameplay | Fixed: `map-copy.menu` |
+| 2 | Opening the widget rewrites and hashes all 25 maps | 2.0 to 2.3 s, once a process | Open: measure on a host whose packages build; identify a base map without hashing it on each process |
+| 3 | Activation waits for the objects set, loaded serially | 2.2 to 2.5 s (objects 1.8 s) | Open: load definitions on several workers |
+| 4 | Gameplay frame wait: 9 to 10 ms a frame of other threads' slices and yields | up to a third of the 29 ms sim frame | Open: `host.metrics` CPU % and a `profile.sample` of the wait, to tell needed guest work from polling |
+| 5 | Launch to menu | 3.7 s after the frame clock starts, plus module load (1.9 s registration) | Open: time from process start (`load.timeline`'s `boot` load) |
+| 6 | Lockout and a Halo 1 level | not measured | Open: runs below |
+
+## The fix: the menu's copy
+
+`map-copy.menu` (`crates/extensions/game-core/src/map_copy.rs`, on by
+default): while the main menu is the active game
+(`level_boot::active_mode` is 3), the main loop's call to the copy
+machine runs up to 16 steps and hands back after `MENU_FRAME_LIMIT`
+(16 ms), as the loading-screen loop's does within 60 ms. The machine sees
+the same calls in the same order with the same job results; only fewer
+menu frames pass. In a campaign or multiplayer game the call is as the
+game makes it. Test: `map_copy::tests::a_boosted_menu_copy_makes_the_same_steps_and_bytes_in_fewer_frames`.
+
+Expected from the numbers above: a chunk costs about 6.5 ms of the game
+thread, so 16 ms holds two to three chunks a frame of about 21 ms, and
+814 MB copies in about 6 s instead of 31.5 s. Menu to gameplay: about
+10 s instead of 36 s. Not yet measured.
+
+| Arm | Menu to gameplay | Copy | Copy frames |
+|---|---|---|---|
+| before (`H2_FEATURES=-map-copy.menu`) | | | |
+| after | | | |
+
+```sh
+h2 lab bench --name "load: menu copy off" --host lab-mac --branch <branch> \
+  --level 05a_deltaapproach --build-env H2_OPT=2 --env H2_FEATURES=-map-copy.menu --to "$out"
+h2 lab bench --name "load: menu copy on" --host lab-mac --branch <branch> \
+  --level 05a_deltaapproach --build-env H2_OPT=2 --to "$out"
+python3 scripts/load-phases.py "$out"/<id>...
+```
+
+Lockout: the same two `bench` lines with `--level lockout`. A Halo 1
+level needs its conversion on the host first: job 0059 stopped at
+`no level "h1_bloodgulch"` with 55 maps not converted (`h2 package
+prepare` on lab-mac), then `--level h1_bloodgulch`.
