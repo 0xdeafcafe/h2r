@@ -230,9 +230,10 @@ refuses it by name and reason in the bake's warnings (`not a bake source`).
 | Frustum | Half extent across a unit of depth `z` from the light is `tan(fov / 2) * z + near_width` across, times the height stretch up; lit from the light out to the cutoff times scale | **E** `pose` (`0x000c1a80`) |
 | Frustum strength | Facing times 1 to the falloff distance, then a linear fade to zero at the cutoff. Retail draws it from an attenuation volume, so the fade is the hypothesis the fit tests | **S** |
 | Facing | The placement's forward from its yaw, pitch and roll (`+0x14`, `geometry::rotation`); the target point (`+0x4c`) when set and ahead of forward | rotation **V** (placements); target as this placement's **S** |
-| Refused, logged | Orthogonal and pyramid shapes, a gel (`ligh +0x78`), a dynamic-only light, and a frustum with a non-finite or empty field | |
+| Gel | A frustum's gel (`ligh +0x78`, image 0, level 0) projects through the frustum: `u = 0.5 + 0.5 x / extent`, `v = 0.5 - 0.5 y / extent` over the cross-section at the receiver's depth (`Cone::gel_uv`). Retail's frame block holds those rows as `(axis cross / extent + forward) * half` over `forward` (`0x000497a0`, stage 3 of `lightaccum_frustum_*_gel_tex`). The share is times the gel's luminance (a group is one scale per channel, so the tint is lost). P8 gels have no palette offline: logged by name, lit flat. Animated gels (several images) take frame 0, logged. A sphere's gel is ignored (its stage 3 is the volume), logged | rows **E**; axis signs and luminance **S** |
+| Refused, logged | Orthogonal and pyramid shapes, a dynamic-only light, and a frustum with a non-finite or empty field | |
 
-The transport cache (`VERSION` 5) holds the footprints, so a cache from
+The transport cache (`VERSION` 6) holds the footprints, so a cache from
 spheres only is rebaked.
 
 ### Light sources

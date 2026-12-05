@@ -1,9 +1,13 @@
 //! Scenario light placements for the offline comparison. The sphere's fitted
 //! coefficient includes the source colour and intensity in lightmap units.
 use anyhow::{Context, Result, bail, ensure};
-use light_bake::{Cone, cross, dot, unit};
+use assets::ResourceFiles;
+use light_bake::{Cone, Gel, cross, dot, unit};
 use map::{FourCC, Map, TagId};
+use std::collections::HashMap;
 use std::io::{Read, Seek};
+use std::sync::Arc;
+use tags::{DecodedTag, PixelFormat, TagData, TextureKind};
 use tags::effects::{
     self, Ctx, Rec,
     light::{Light, LightKind},
@@ -27,7 +31,13 @@ impl PlacedLamp {
             .and_then(|tag| tag.location)
             .context("scenario has no local payload")?;
         let placement = Placement::read(&mut Ctx::new(map), scenario.address, index, bsp)?;
-        placement.resolve(map).with_context(|| format!("placed:{index}"))
+        let (lamp, gel) = placement.resolve(map).with_context(|| format!("placed:{index}"))?;
+        ensure!(
+            gel.is_none() || lamp.cone.is_none(),
+            "placed:{index}: {} has a textured light gel, which the offline comparison does not model",
+            lamp.name
+        );
+        Ok(lamp)
     }
 
     /// Receiver-to-lamp unit vector, exclusive ray distance, and strength at
@@ -61,7 +71,15 @@ pub(in crate::lighting) fn list<R: Read + Seek>(map: &mut Map<R>, bsp: usize) ->
     let mut eligible = 0;
     for (index, row) in rows.iter().enumerate() {
         let result = Placement::decode(row, &palette, index, bsp)
-            .and_then(|p| p.resolve(map));
+            .and_then(|p| p.resolve(map))
+            .and_then(|(lamp, gel)| {
+                ensure!(
+                    gel.is_none() || lamp.cone.is_none(),
+                    "{} has a textured light gel, which the offline comparison does not model",
+                    lamp.name
+                );
+                Ok(lamp)
+            });
         match result {
             Ok(lamp) => {
                 let shape = if lamp.cone.is_some() { "frustum cutoff" } else { "radius" };
@@ -85,9 +103,13 @@ pub(in crate::lighting) struct BakedLamp {
 }
 
 /// The scenario's light placements in BSP `bsp`: how many there are, the
-/// baked spheres among them (the split's eligibility), and why each other
-/// one is not.
-pub(in crate::lighting) fn baked<R: Read + Seek>(map: &mut Map<R>, bsp: usize) -> Result<(usize, Vec<BakedLamp>, Vec<String>)> {
+/// baked lamps among them (the split's eligibility), why each other one is
+/// not, and what was approximated in a frustum's gel (once per bitmap).
+pub(in crate::lighting) fn baked<R: Read + Seek>(
+    map: &mut Map<R>,
+    files: &mut ResourceFiles,
+    bsp: usize,
+) -> Result<(usize, Vec<BakedLamp>, Vec<String>, Vec<String>)> {
     let address = map.scenario().and_then(|s| s.location).context("missing scenario")?.address;
     let (rows, palette) = {
         let mut ctx = Ctx::new(map);
@@ -96,24 +118,109 @@ pub(in crate::lighting) fn baked<R: Read + Seek>(map: &mut Map<R>, bsp: usize) -
         let palette = ctx.block(Rec(&head).block(0xf0), 0x28)?;
         (rows, palette)
     };
-    let (mut placed, mut lamps, mut refused) = (0, Vec::new(), Vec::new());
+    let (mut placed, mut lamps, mut refused, mut notes) = (0, Vec::new(), Vec::new(), Vec::new());
+    let mut gels: HashMap<TagId, Option<Arc<Gel>>> = HashMap::new();
     for (index, row) in rows.iter().enumerate() {
         if !super::placement_in_bsp(row, bsp)? {
             continue;
         }
         placed += 1;
         match Placement::decode(row, &palette, index, bsp).and_then(|p| Ok((p.definition, p.resolve(map)?))) {
-            Ok((definition, lamp)) => lamps.push(BakedLamp {
-                definition,
-                name: lamp.name,
-                position: lamp.position,
-                radius: lamp.radius,
-                cone: lamp.cone,
-            }),
+            Ok((definition, (lamp, gel))) => {
+                let mut cone = lamp.cone;
+                if let (Some(cone), Some(id)) = (cone.as_mut(), gel) {
+                    if !gels.contains_key(&id) {
+                        let loaded = load_gel(map, files, id, &mut notes)?;
+                        gels.insert(id, loaded);
+                    }
+                    cone.gel = gels[&id].clone();
+                } else if let (None, Some(id)) = (&cone, gel) {
+                    // A sphere's stage 3 is the attenuation volume, not the gel.
+                    let note = format!("{}: a sphere light's gel is not sampled by retail's pass; ignored", lamp.name);
+                    if !notes.contains(&note) {
+                        notes.push(note);
+                    }
+                }
+                lamps.push(BakedLamp {
+                    definition,
+                    name: lamp.name,
+                    position: lamp.position,
+                    radius: lamp.radius,
+                    cone,
+                });
+            }
             Err(why) => refused.push(format!("placed:{index}: {why:#}")),
         }
     }
-    Ok((placed, lamps, refused))
+    Ok((placed, lamps, refused, notes))
+}
+
+/// Whether frame 0 of a gel bitmap of `frames` images can be read, logging
+/// to `notes` by name what is approximated: an animated gel takes frame 0,
+/// a palette image (no palette offline) or a non-2D one lights flat.
+fn gel_decodes(name: &str, frames: usize, format: PixelFormat, kind: TextureKind, notes: &mut Vec<String>) -> bool {
+    if frames > 1 {
+        notes.push(format!("{name}: animated gel of {frames} frames; frame 0"));
+    }
+    if matches!(format, PixelFormat::P8 | PixelFormat::P8Bump) {
+        notes.push(format!("{name}: P8 gel has no palette offline; lit flat at a mean of 1.0"));
+        return false;
+    }
+    if kind != TextureKind::D2 {
+        notes.push(format!("{name}: gel is not a 2D image; lit flat"));
+        return false;
+    }
+    true
+}
+
+/// A gel bitmap as the bake multiplies it: image 0, level 0, texels as
+/// stored over 255. A palette image has no palette offline, a non-2D one
+/// no projection, so each is logged by name and lights flat (a mean of
+/// 1.0, `None`); an animated gel (several images) takes frame 0, logged.
+fn load_gel<R: Read + Seek>(
+    map: &mut Map<R>,
+    files: &mut ResourceFiles,
+    id: TagId,
+    notes: &mut Vec<String>,
+) -> Result<Option<Arc<Gel>>> {
+    let name = map.tag(id).ok().and_then(|t| t.name.clone()).unwrap_or_else(|| id.to_string());
+    let TagData::Bitmap(bitmap) = DecodedTag::read(map, id)?.data else {
+        notes.push(format!("{name}: gel is not a bitmap; lit flat"));
+        return Ok(None);
+    };
+    let Some(frame) = bitmap.images.first() else {
+        notes.push(format!("{name}: gel has no image; lit flat"));
+        return Ok(None);
+    };
+    if !gel_decodes(&name, bitmap.images.len(), frame.format, frame.kind, notes) {
+        return Ok(None);
+    }
+    let decoded = match assets::decode_image(frame, files) {
+        Ok(decoded) => decoded,
+        Err(why) => {
+            notes.push(format!("{name}: gel does not decode ({why:#}); lit flat"));
+            return Ok(None);
+        }
+    };
+    let Some(level) = decoded
+        .levels
+        .iter()
+        .filter(|l| l.face == 0 && l.depth == 1 && !l.rgba.is_empty())
+        .min_by_key(|l| l.level)
+    else {
+        notes.push(format!("{name}: gel has no readable 2D level; lit flat"));
+        return Ok(None);
+    };
+    let rgb = level
+        .rgba
+        .chunks_exact(4)
+        .map(|px| std::array::from_fn(|k| f32::from(px[k]) / 255.0))
+        .collect();
+    let gel = Gel::new(level.width as usize, level.height as usize, rgb);
+    if gel.is_none() {
+        notes.push(format!("{name}: gel image size does not match its texels; lit flat"));
+    }
+    Ok(gel.map(Arc::new))
 }
 
 struct Placement {
@@ -179,12 +286,15 @@ impl Placement {
         })
     }
 
-    fn resolve<R: Read + Seek>(&self, map: &mut Map<R>) -> Result<PlacedLamp> {
+    /// The lamp and the definition's gel bitmap, if it has one (the cone
+    /// carries it once [`load_gel`] has read it).
+    fn resolve<R: Read + Seek>(&self, map: &mut Map<R>) -> Result<(PlacedLamp, Option<TagId>)> {
         let tag = map.tag(self.definition)?;
         let name = tag.name.clone().unwrap_or_else(|| tag.id.to_string());
         let light: Light = effects::read(map, self.definition)
             .with_context(|| format!("{name}: reading the light definition"))?;
-        self.lamp(name, &light)
+        let gel = (!light.bitmap.is_null()).then_some(light.bitmap.id);
+        Ok((self.lamp(name, &light)?, gel))
     }
 
     fn lamp(&self, name: String, light: &Light) -> Result<PlacedLamp> {
@@ -196,8 +306,6 @@ impl Placement {
             "{name} is a {} light; the bake models spheres and frustums",
             kind.name()
         );
-        ensure!(light.bitmap.is_null(), "{name} has a textured light gel");
-
         // Gen2 Light +a4 is the definition's default lightmap setting.
         // Placement mode 0 inherits it; modes 1..3 specify it directly.
         let mode = match self.lightmap_mode {
@@ -281,6 +389,7 @@ impl Placement {
             near_extent: [width, width * stretch],
             falloff: falloff.clamp(0.0, cutoff),
             cutoff,
+            gel: None,
         })
     }
 }
@@ -337,6 +446,20 @@ mod tests {
         assert!(placement.lamp("fixture".into(), &def).is_err());
         def.kind = LightKind::Frustum;
         assert!(placement.lamp("fixture".into(), &def).is_err());
+    }
+
+    #[test]
+    fn a_p8_gel_logs_by_name_and_lights_flat_and_an_animated_one_takes_frame_0() {
+        let mut notes = Vec::new();
+        assert!(!gel_decodes("fx\\gel_p8", 1, PixelFormat::P8, TextureKind::D2, &mut notes));
+        assert_eq!(notes.len(), 1);
+        assert!(notes[0].contains("fx\\gel_p8") && notes[0].contains("P8") && notes[0].contains("flat"), "{notes:?}");
+        notes.clear();
+        assert!(gel_decodes("fx\\gel_anim", 4, PixelFormat::A8R8G8B8, TextureKind::D2, &mut notes));
+        assert!(notes[0].contains("4 frames") && notes[0].contains("frame 0"), "{notes:?}");
+        // A lamp with no gel loaded (what a flat result gives) is lit as the plain cone.
+        let lamp = placement().lamp("spot".into(), &spot_definition()).unwrap();
+        assert!(lamp.cone.unwrap().gel.is_none());
     }
 
     #[test]
