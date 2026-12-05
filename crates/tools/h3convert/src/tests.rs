@@ -745,13 +745,14 @@ fn placement_at(places: &Block, k: usize) -> Placement {
 /// is the definition's BSP physics slot: its MOPP, over the same local box.
 /// The engine's query code is guest ABI over a guest image, so the kernels
 /// are the same models its tests use (`mopp::query_aabb`,
-/// `h1convert::query`). `(first hit fraction, physics keys)`.
+/// `h1convert::query`). `(first hit fraction, the Havok MOPP's keys in a box
+/// round the hit point, the placement hit)`.
 fn trace_written(
     c: &structure::Converted,
     w: &structure::Written,
     a: [f32; 3],
     b: [f32; 3],
-) -> Option<(f64, Vec<u32>)> {
+) -> Option<(f64, Vec<u32>, usize)> {
     use h1convert::query::{first_hit, leaf_at};
     let leaves = child(&w.root, 0x2c);
     let clusters = child(&w.root, 0x9c);
@@ -768,7 +769,7 @@ fn trace_written(
             }
         }
     }
-    let mut best: Option<(f64, Vec<u32>)> = None;
+    let mut best: Option<(f64, Vec<u32>, usize)> = None;
     for cl in seen {
         let Some(code) = child_opt(clusters, h1convert::structure::CLUSTER * cl + structure::CLUSTER_INSTANCE_MOPP)
         else {
@@ -787,17 +788,19 @@ fn trace_written(
             let Some(f) = first_hit(&bsp, la, lb) else {
                 continue;
             };
-            // The Havok shape of the same definition: its MOPP over the
-            // segment's box in definition space.
+            // The Havok shape of the same definition: its MOPP over a small
+            // box round the hit point in definition space (the BSP's hit is
+            // on one of its surfaces, so the code must key one).
             let slot = child(defs, at + structure::DEFINITION_PHYSICS);
             let code = mopp::Code::parse(&child(slot, 0x64).bytes).unwrap();
+            let hit: [f32; 3] = std::array::from_fn(|i| la[i] + (lb[i] - la[i]) * f as f32);
             let local = mopp::Aabb {
-                min: std::array::from_fn(|i| la[i].min(lb[i])),
-                max: std::array::from_fn(|i| la[i].max(lb[i])),
+                min: hit.map(|v| v - 0.01),
+                max: hit.map(|v| v + 0.01),
             };
             let keys = mopp::query_aabb(&code, &local).unwrap();
-            if best.as_ref().is_none_or(|(g, _)| f < *g) {
-                best = Some((f, keys));
+            if best.as_ref().is_none_or(|(g, _, _)| f < *g) {
+                best = Some((f, keys, key as usize));
             }
         }
     }
@@ -848,7 +851,7 @@ fn a_query_resolves_an_instance_through_the_written_sbsp() {
     assert_eq!((read.scale, read.basis, read.position), (1.0, place.basis, place.position));
     assert_eq!(read.sphere, place.sphere);
     // Down through the moved floor: at its middle, half way.
-    let (f, keys) = trace_written(&c, &w, [9.5, 20.5, 3.0], [9.5, 20.5, 1.0]).expect("hit");
+    let (f, keys, _) = trace_written(&c, &w, [9.5, 20.5, 3.0], [9.5, 20.5, 1.0]).expect("hit");
     assert!((f - 0.5).abs() < 1e-5, "{f}");
     assert_eq!(keys, [0], "the Havok MOPP keys surface 0");
     // The same drop over the definition's own space misses: only the
@@ -1172,19 +1175,32 @@ fn disc_guardian_resolves_instances_through_the_written_sbsp() {
         assert_eq!(keys, want, "definition {i}");
     }
     assert_eq!(slots, c.definitions.len());
-    let (mut tried, mut hit, mut physics) = (0, 0, 0);
+    let (mut tried, mut hit, mut physics, mut buried) = (0, 0, 0, 0);
     for (i, p) in c.placements.iter().enumerate().filter(|(_, p)| p.collidable()).step_by(11) {
         let d = &c.definitions[p.definition as usize];
         for s in floors(&d.collision).into_iter().take(1) {
             let m = p.point(centroid(&d.collision, s));
             let n = p.direction([0.0, 0.0, 1.0]);
-            let off = p.scale * 0.05;
-            let a: [f32; 3] = std::array::from_fn(|k| m[k] + n[k] * off);
-            let b: [f32; 3] = std::array::from_fn(|k| m[k] - n[k] * off);
+            // The engine's query starts in a leaf of the structure BSP, as the
+            // player's does: start in the first empty space above the floor
+            // (an instance buried in solid structure has none and is
+            // counted apart).
+            let b: [f32; 3] = std::array::from_fn(|k| m[k] - n[k] * 0.05);
+            let Some(a) = [0.05f32, 0.25, 0.5, 1.0, 2.0]
+                .map(|h| std::array::from_fn::<f32, 3, _>(|k| m[k] + n[k] * h))
+                .into_iter()
+                .find(|a| h1convert::query::leaf_at(&c.collision, *a).is_some())
+            else {
+                buried += 1;
+                continue;
+            };
             tried += 1;
-            if let Some((_, keys)) = trace_written(&c, &w, a, b) {
+            if let Some((_, keys, placed)) = trace_written(&c, &w, a, b) {
                 hit += 1;
                 physics += usize::from(!keys.is_empty());
+                if keys.is_empty() {
+                    eprintln!("no Havok key: placement {i}, hit placement {placed} (definition {})", c.placements[placed].definition);
+                }
             } else {
                 // Why: no leaf at the segment (solid in the structure BSP),
                 // the placement in no cluster's list, or the BSP missed.
@@ -1198,7 +1214,7 @@ fn disc_guardian_resolves_instances_through_the_written_sbsp() {
             }
         }
     }
-    eprintln!("instance floors through the written sbsp: {hit} of {tried}; Havok keys on {physics}");
+    eprintln!("instance floors through the written sbsp: {hit} of {tried} ({buried} buried in solid structure); Havok keys on {physics}");
     assert!(tried >= 5 && hit * 10 >= tried * 9, "{hit} of {tried}");
     assert_eq!(physics, hit);
 }
