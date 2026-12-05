@@ -1,20 +1,8 @@
 # Halo 1 multiplayer maps in the Halo 2 engine (design)
 
-Status: **Partly built.** Converted maps are confirmed in the game by the
-owner. Each section says what is **Built** (with its proof) and what is
-design only. The maps reach the game through the tag store: `h2 import
-halo1` converts each map's assets and level into it, and the game builds
-the level for the sandbox in force when it loads
-([asset-store.md](../asset-store.md)). This applies the rules of
-[campaign.md](../campaign/campaign.md) to multiplayer: Halo 2's engine runs
-everything (physics, AI, rendering, game types); Halo 1's health bar and
-shield model come with Halo 1's sandbox. Both sandboxes keep Halo 1's
-health packs, overshields and active camouflage.
+Status: **Partly built.** The owner has confirmed converted maps in the game. Each section marks what is **Built** and what is design only. `h2 import halo1` converts each map's assets and level into the tag store; the game builds the level for the sandbox in force when it loads ([asset-store.md](../asset-store.md)). The rules are those of [campaign.md](../campaign/campaign.md): Halo 2's engine runs physics, AI, rendering and game types; Halo 1's health bar and shield model come with Halo 1's sandbox. Both sandboxes keep Halo 1's health packs, overshields and active camouflage.
 
-Like every import, this reads the user's own disc (`disc/halo1.iso`). No
-map bytes, tag dumps or extracted assets are in the repository. Tests use
-invented data, or read real maps at run time in `#[ignore]` tests
-(`H1_MAP_DIR`, a folder of maps as stored on the disc).
+The import reads the user's own disc (`disc/halo1.iso`). No map bytes, tag dumps or extracted assets are in the repository; tests use invented data, or read real maps at run time in `#[ignore]` tests (`H1_MAP_DIR`, a folder of maps as stored on the disc).
 
 ## Goal
 
@@ -140,26 +128,12 @@ Ry(−pitch) · Rx(roll)`, the record's `+0x14` as it is drawn) and merged:
   was, and listed with the unresolved placements; that object stays
   walk-through.
 
-Proof: `h1convert/src/scenery_collision_tests.rs` (invented: a moved box
-hit on every face, 2D-split face included, after turns about all three
-axes; a box merged into a floor-and-wall level is solid, its top hit from
-above, the floor and the wall still hit from inside its gate box but off
-it, rays away from it unchanged, the structure MOPP code returning it; two
-overlapping boxes; a box in solid ground adding nothing; a merge that
-doesn't fit changing nothing) and
-`h1objects/tests/scenery_collision_disc.rs` (Blood Gulch on Coagulation:
-a point inside `boulder_doublewide` that the level alone leaves open is
-solid, a ray from above stops on the rock's top where the rock alone is
-hit and not on the ground, the MOPP code returns that surface there, the
-ground is found as before around the rock, and a 121 by 121 grid of
-vertical rays away from every placed object meets the level exactly as
-before; every multiplayer map merges every placement, validates (the level's own
-surfaces may hold material `0xffff`, none, as retail structure BSPs do),
-and keys every surface in its MOPP code; each prints its node growth and
-collision BSP bytes before and after; Boarding Action, merged again
-piece by piece, grows by each piece's own blocks once, six gate planes a
-piece, six gate nodes a level leaf it is put in and the references its
-copied leaves carry, and by nothing else).
+Proof:
+
+| Test | Checks |
+|---|---|
+| `h1convert/src/scenery_collision_tests.rs` (invented data) | A moved box is hit on every face (2D-split face included) after turns about all three axes. A box merged into a floor-and-wall level is solid, its top hit from above, floor and wall still hit from inside its gate box but off it, rays away from it unchanged, the structure MOPP returning it. Two overlapping boxes; a box in solid ground adds nothing; a merge that doesn't fit changes nothing |
+| `h1objects/tests/scenery_collision_disc.rs` | Blood Gulch on Coagulation: a point inside `boulder_doublewide` is solid that the level alone leaves open; a ray from above stops on the rock's top; the MOPP returns that surface; the ground is found as before; a 121 by 121 grid of vertical rays away from every placed object meets the level as before. Every multiplayer map merges every placement, validates (level surfaces may hold material `0xffff`, as retail does) and keys every surface in its MOPP; node growth and collision BSP bytes are printed. Boarding Action merged piece by piece grows by each piece's own blocks once, six gate planes a piece, six gate nodes per level leaf, and the references its copied leaves carry |
 
 ## Halo 2 sandbox rows (`content/core/sandboxes/halo2.sandbox.yaml`)
 
@@ -290,7 +264,7 @@ so nothing is emptied for decals.
 
 ## The converted structure BSP (**Built** as `h1convert::structure`)
 
-Moved to [Halo 1 multiplayer: sandbox and converted structure](multiplayer-sandbox.md#the-converted-structure-bsp-built-as-h1convertstructure).
+Moved to [Halo 1 multiplayer: the converted structure BSP](multiplayer-structure.md#the-converted-structure-bsp-built-as-h1convertstructure).
 
 ## What the engine reads
 
@@ -384,31 +358,10 @@ Moved to [Halo 1 multiplayer: vehicles and what is not placed](multiplayer-vehic
 
 ## Open items
 
-- **Root blocks the engine read doesn't settle.** What the disc shows
-  (`structure_bsp_root_blocks_on_the_disc`, all 12 multiplayer maps;
-  element sizes are upper bounds from block spacing, not engine-backed):
-  every map uses the root blocks at `+0x0c` (collision materials, 20),
-  `+0x14` (collision BSP), `+0x2c` (8 bytes, **one per collision leaf** on
-  every map: V), `+0x4c` (8), `+0x54` (1), `+0x5c`, `+0x94` (36), `+0x9c`
-  (clusters, `0xb0`), `+0xa4` (materials, 32), `+0xac` (2), `+0xd4` (100),
-  `+0xdc` (72), `+0x138`/`+0x140` (instanced geometry, `0xc8`/`0x58`),
-  `+0x148`, `+0x150`, `+0x1d0` (one element), `+0x1e0` (bytes, up to
-  160 KB: a Havok MOPP code block), `+0x21c`, `+0x224`, `+0x234` (one
-  element each). The rest are used by some maps only. The converter
-  writes `+0x4c`, `+0x94`, `+0x148` and `+0x1d0` empty without an engine
-  reading that allows it (above).
+- **Root blocks the engine read doesn't settle.** Disc survey (`structure_bsp_root_blocks_on_the_disc`, all 12 multiplayer maps; element sizes are upper bounds from block spacing, not engine-backed): every map uses the root blocks at `+0x0c` (collision materials, 20), `+0x14` (collision BSP), `+0x2c` (8 bytes, one per collision leaf: V), `+0x4c` (8), `+0x54` (1), `+0x5c`, `+0x94` (36), `+0x9c` (clusters, `0xb0`), `+0xa4` (materials, 32), `+0xac` (2), `+0xd4` (100), `+0xdc` (72), `+0x138`/`+0x140` (instanced geometry, `0xc8`/`0x58`), `+0x148`, `+0x150`, `+0x1d0` (one element), `+0x1e0` (up to 160 KB: a Havok MOPP block), `+0x21c`, `+0x224`, `+0x234` (one element each); others only on some maps. The converter writes `+0x4c` and `+0x1d0` empty without an engine reading that allows it.
 - **Precision variants.** A game run should show the battle rifle on Blood
   Gulch's assault rifle spawns in a BR-start variant and the SMG in Slayer.
-- **Predicted resources on converted object models.** The structure lists
-  predicted resources (above); converted object models don't need them:
-  prediction only prefetches. A model's geometry block is loaded when
-  drawn (`0x0012de70` → `0x00223c70`, from the draw paths) and a bitmap
-  image when sampled with no cache handle (`0x0012c9fb` → `0x0012d5a0`);
-  the lists (`obje +0xb4`, read at `0x000bbe00`..`0x000bbeb6` →
-  `0x0016e5e0`, type 2 a render model at `0x0016e950`) only start those
-  loads early. A converted object keeps its template's list, which
-  prefetches the template's model; the cost is a possible first-frame
-  hitch, not a missing model.
+- **Predicted resources on converted object models.** Prediction only prefetches: a model's geometry loads when drawn (`0x0012de70` -> `0x00223c70`) and a bitmap when sampled with no cache handle (`0x0012c9fb` -> `0x0012d5a0`); the lists (`obje +0xb4`, read at `0x000bbe00`..`0x000bbeb6` -> `0x0016e5e0`, type 2 a render model at `0x0016e950`) start those loads early. A converted object keeps its template's list; the cost is a possible first-frame hitch, not a missing model.
 
 ## Importing (**Built**: `h2 import halo1`)
 
@@ -467,3 +420,14 @@ Moved to [Halo 1 multiplayer: sandbox and converted structure](multiplayer-sandb
   the converted collision;
 - that spawn points, flags and weapons land where the Halo 1 map had them;
 - that the map is listed and starts from the multiplayer lobby.
+
+## What's left
+
+| Item | State | Where |
+|---|---|---|
+| Per-map collision maxima | Not measured over the disc | `collision::check_bounds` |
+| Netgame flag kind names (`H2Flag::raw`) | Fit the disc, not confirmed from engine code | `h1convert/tests/h2_scenario.rs` |
+| Root blocks `+0x4c`, `+0x1d0` | Written empty; no engine reader found | `structure.rs` |
+| Precision variants | BR on assault-rifle spawns in BR-start variants, SMG in Slayer: needs a game run | `boot::precision` |
+| Game-run proof | Converted `sbsp`/`ltmp` loads, spawns land, map listed and starts from the lobby | game run |
+| Live Blood Gulch gaps | Scorpion/Ghost view-angle draw, Ghost boarding, island solve, detached weapons | [multiplayer-vehicles.md](multiplayer-vehicles.md) |

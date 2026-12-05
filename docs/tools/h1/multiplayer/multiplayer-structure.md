@@ -1,12 +1,6 @@
 # Halo 1 multiplayer: the converted structure BSP
 
-The structure BSP built for a converted map, split from [multiplayer-sandbox.md](multiplayer-sandbox.md).
-
-| Section |
-|---|
-| [The converted structure BSP (**Built** as `h1convert::structure`)](#the-converted-structure-bsp-built-as-h1convertstructure) |
-
-Part of [multiplayer-sandbox.md](multiplayer-sandbox.md).
+The structure BSP built for a converted map. Part of [multiplayer-sandbox.md](multiplayer-sandbox.md).
 
 ## The converted structure BSP (**Built** as `h1convert::structure`)
 
@@ -278,8 +272,12 @@ new structure, every cluster loads, and the trigger volumes are parked.
 Those two tests use a stand-in MOPP block (a header and `00`, which emits
 nothing); nothing written for play does.
 
-Not covered by the engine reading and left empty: root blocks at `+0x4c`,
-`+0x94`, `+0x148` and `+0x1d0`, which every retail multiplayer BSP fills
-(see the disc survey under "Open items"). No direct read of them from
-the active BSP pointer was found; if the game faults on load, these are
-the first suspects.
+Not covered by the engine reading and left empty: root blocks at `+0x4c` and `+0x1d0`, which every retail multiplayer BSP fills (survey: [multiplayer.md](multiplayer.md), "Open items"). `+0x94` (one zeroed element) and `+0x148` (a sound cluster) are written (`structure.rs`). No direct read of the empty ones from the active BSP pointer was found; if the game faults on load, they are the first suspects.
+
+## What's left
+
+| Item | State | Where |
+|---|---|---|
+| Root blocks `+0x4c`, `+0x1d0` | Written empty; no engine reader found | `structure.rs` |
+| Cluster split | A guess ("clusters whose centre lies ...") decides thousands of cases | `clusters.rs` |
+| Windowed boot of every map | Only a game run proves the engine loads the converted `sbsp`/`ltmp` | game run |
