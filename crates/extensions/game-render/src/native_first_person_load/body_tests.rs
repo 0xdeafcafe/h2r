@@ -34,6 +34,10 @@ fn open_disc(name: &str) -> (Map<BufReader<File>>, ResourceFiles) {
     (map, files)
 }
 
+fn sub3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
 /// `m`'s inverse: the rest frame from its inverse rest matrix.
 fn inverse(m: &NodeMatrix) -> NodeMatrix {
     let s = 1.0 / m.scale;
@@ -172,9 +176,11 @@ fn the_retail_look_down_bodies_fold_their_head_and_arms_and_clear_the_eye() {
 /// region, permutation and bounds in eye space are printed, as `vr.body`
 /// reports them; no vertex comes within `near_eye` of the eye and the feet
 /// reach at least 0.4 world units below it. Looking 60 and 80 degrees
-/// down, the nearest drawn vertex is more than 0.12 m from the eye and
-/// every drawn part lies ahead of the eye along its view; the head's skin
-/// closes over the collar.
+/// down, the nearest drawn vertex is more than 0.12 m from the eye,
+/// a drawn part lies ahead of the eye along its view, and shins and
+/// feet show past the chest; no drawn triangle has a vertex mostly on a
+/// folded node; the body clears the eye unlowered; the head's skin closes
+/// over the collar.
 #[test]
 #[ignore = "needs the disc (H2_DISC)"]
 fn the_third_person_bipeds_draw_their_torso_belt_and_legs_and_fold_their_head_and_arms() {
@@ -259,9 +265,83 @@ fn the_third_person_bipeds_draw_their_torso_belt_and_legs_and_fold_their_head_an
             let nearest = seen.nearest_drawn.unwrap_or_else(|| panic!("{tag}: no drawn part"));
             println!("  {pitch} degrees down: nearest drawn vertex {nearest:.4} ({:.3} m)", nearest * 3.048);
             assert!(nearest > 0.12 / 3.048, "{tag}: at {pitch} degrees a drawn vertex {nearest} from the eye");
-            for part in seen.parts.iter().filter(|p| !p.folded && p.vertices > 0) {
-                assert!(part.eye_max.unwrap()[0] > 0.0, "{tag}: part {}/{} wholly behind the view at {pitch}", part.section, part.part);
+            let ahead = seen.parts.iter().filter(|p| !p.folded && p.eye_max.is_some_and(|m| m[0] > 0.0)).count();
+            assert!(ahead > 0, "{tag}: no drawn part ahead of the eye at {pitch}");
+        }
+        // No drawn triangle has a vertex mostly on a folded node (no axes,
+        // scale 0, where it would shade black): the loader drops them
+        // (`BodyDrops`), the neck's ring into the collar among them.
+        let drops = BodyDrops::new(&rig, &geometry);
+        let mut dropped = 0usize;
+        for (index, section) in geometry.sections.iter().enumerate() {
+            let skin: Vec<_> = section_skin(section).collect();
+            for (p, part) in section.geometry.parts.iter().enumerate().filter(|(_, p)| p.is_drawn()) {
+                let p = p as u8;
+                if folded.contains(&(index as u16, p)) {
+                    continue;
+                }
+                for t in section.geometry.part_triangles(part) {
+                    if t[0] == t[1] || t[1] == t[2] || t[0] == t[2] {
+                        continue;
+                    }
+                    if !drops.keeps(index, p, &t) {
+                        dropped += 1;
+                        continue;
+                    }
+                    for i in t {
+                        let Some(&(_, n, w)) = skin.get(usize::from(i)) else { continue };
+                        let (mut total, mut on) = (0.0f32, 0.0f32);
+                        for (&n, &w) in n.iter().zip(&w) {
+                            let Some(node) = nodes.get(usize::from(n)).filter(|_| w > 0.0) else { continue };
+                            total += w;
+                            if node.scale == 0.0 && node.forward == [0.0; 3] {
+                                on += w;
+                            }
+                        }
+                        assert!(on <= 0.5 * total, "{tag}: section {index} part {p} draws vertex {i} {on}/{total} on folded nodes");
+                    }
+                }
             }
+        }
+        println!("  {dropped} triangles of drawn parts dropped on folded nodes");
+        assert!(dropped > 0, "{tag}: the neck's ring is dropped");
+        // The body clears the eye without lowering: the nearest drawn
+        // vertex is not held at `near_eye`.
+        assert_eq!(posed.drop, 0.0, "{tag}: lowered {} to clear the eye, nearest {}", posed.drop, posed.nearest);
+        assert!(posed.nearest > t.near_eye * 1.2, "{tag}: nearest {} at near_eye", posed.nearest);
+        // Looking 60 and 80 degrees down, some of the feet and shins show
+        // past the chest: a leg vertex in the view (within 40 degrees of
+        // its centre) with no nearer drawn vertex within 1.5 degrees of
+        // its direction.
+        let on_folded = |v: &body::SkinVertex| -> f32 {
+            v.influences[..usize::from(v.count)].iter().filter(|i| nodes[usize::from(i.0)].scale == 0.0).map(|i| i.1).sum()
+        };
+        let heaviest = |v: &body::SkinVertex| {
+            let k = (0..usize::from(v.count)).max_by(|&a, &b| v.influences[a].1.total_cmp(&v.influences[b].1)).unwrap();
+            rig.nodes[usize::from(v.influences[k].0)].part
+        };
+        let mut shown: Vec<([f32; 3], bool)> = Vec::new();
+        for part in rig.parts.iter().filter(|p| !folded.contains(&(p.section, p.part))) {
+            let skin: Vec<_> = part.skin.iter().filter(|v| on_folded(v) <= 0.5).copied().collect();
+            let points = drawn(&BodyRig { skin: skin.clone(), ..BodyRig::default() }, &nodes);
+            shown.extend(points.into_iter().zip(&skin).map(|(q, v)| (sub3(q, eye), heaviest(v) == Some(BodyPart::Leg))));
+        }
+        let low = shown.iter().filter(|s| s.1).map(|s| s.0[2]).fold(f32::INFINITY, f32::min);
+        for pitch in [60.0f32, 80.0] {
+            let (s, c) = pitch.to_radians().sin_cos();
+            let view = [0.0, c, -s];
+            let unit = |q: [f32; 3]| { let l = distance(q, [0.0; 3]); [q[0] / l, q[1] / l, q[2] / l] };
+            let cos = |a: [f32; 3], b: [f32; 3]| { let (a, b) = (unit(a), unit(b)); a[0] * b[0] + a[1] * b[1] + a[2] * b[2] };
+            let seen = shown
+                .iter()
+                .filter(|(q, leg)| *leg && q[2] < low * 0.6 && cos(*q, view) > 40f32.to_radians().cos())
+                .filter(|(q, _)| {
+                    let d = distance(*q, [0.0; 3]);
+                    !shown.iter().any(|(o, _)| distance(*o, [0.0; 3]) < d - 0.01 && cos(*o, *q) > 1.5f32.to_radians().cos())
+                })
+                .count();
+            println!("  {pitch} degrees down: {seen} shin and foot vertices show past the chest");
+            assert!(seen > 0, "{tag}: no foot or shin shows past the chest at {pitch} degrees");
         }
         // The head's and neck's skin closes over the collar: every vertex
         // wholly on them sits on the collar point.

@@ -575,12 +575,14 @@ fn load_model(opened: &mut Opened, definition: u32) -> Result<CpuModel, load::Er
     if geometry.nodes.iter().any(|node| model_load::inverse_bind(&node.wire.unknown_028[..]).is_none()) {
         return Err("a node's inverse rest frame is not finite".into());
     }
-    let input = compiled_parts(lit_parts(opened, &geometry))?;
+    let rig = body_rig(&geometry);
+    let drops = rig.as_ref().map(|rig| BodyDrops::new(rig, &geometry));
+    let input = compiled_parts(lit_parts(opened, &geometry, drops.as_ref()))?;
     let normalization = opened.normalization.clone().flatten();
     Ok(CpuModel {
         nodes,
         arm_sides: geometry.nodes.iter().map(|n| n.name.as_deref().and_then(native_render::hand_pose::Side::from_node_name)).collect(),
-        body_rig: body_rig(&geometry).map(Arc::new),
+        body_rig: rig.map(Arc::new),
         node_maps: geometry.sections.iter().map(|section| section.node_map.clone()).collect(),
         section_parts: geometry.sections.iter().map(|s| SectionParts {
             has_subparts: !s.geometry.subparts.is_empty(),
@@ -704,6 +706,46 @@ fn section_skin(section: &tags::model::Section) -> impl Iterator<Item = ([f32; 3
     })
 }
 
+/// The triangles a body model (one with a [`body_rig`]) does not draw:
+/// each with a vertex [`BodyRig::drops`](native_render::hand_pose::body::BodyRig::drops)
+/// names, mostly on the head and neck (and, outside the arms' parts, the
+/// arms), which the own body folds to points with no axes. The first
+/// person set loads a body model only as the VR own body, so its head
+/// draws in no other view.
+pub(crate) struct BodyDrops {
+    /// Per section, per vertex: dropped in an arm part, dropped elsewhere.
+    sections: Vec<Vec<(bool, bool)>>,
+    arm_parts: BTreeSet<(u16, u8)>,
+}
+
+impl BodyDrops {
+    pub(crate) fn new(rig: &native_render::hand_pose::body::BodyRig, geometry: &RenderModelGeometry) -> Self {
+        let sections = geometry
+            .sections
+            .iter()
+            .map(|section| section_skin(section).map(|(_, n, w)| (rig.drops(n, w, true), rig.drops(n, w, false))).collect())
+            .collect();
+        let arm_parts = rig.parts.iter().filter(|p| rig.arm_part(p.section, p.part)).map(|p| (p.section, p.part)).collect();
+        BodyDrops { sections, arm_parts }
+    }
+
+    /// Whether part `part` of section `section` draws triangle `t`.
+    pub(crate) fn keeps(&self, section: usize, part: u8, t: &[u16; 3]) -> bool {
+        let arm = u16::try_from(section).is_ok_and(|s| self.arm_parts.contains(&(s, part)));
+        let Some(vertices) = self.sections.get(section) else { return true };
+        !t.iter().any(|&i| vertices.get(usize::from(i)).is_some_and(|&(in_arm, elsewhere)| if arm { in_arm } else { elsewhere }))
+    }
+
+    /// `triangles` of part `part` of section `section` without those it
+    /// drops.
+    fn filter(drops: Option<&Self>, section: usize, part: u8, triangles: Vec<[u16; 3]>) -> Vec<[u16; 3]> {
+        match drops {
+            Some(d) => triangles.into_iter().filter(|t| d.keeps(section, part, t)).collect(),
+            None => triangles,
+        }
+    }
+}
+
 /// A layer-3 refusal names one material. Other layers of that material
 /// and compiled siblings have independent entries in the GPU input.
 fn compiled_parts(build: LitBuild) -> Result<LitModelInput, load::Error> {
@@ -719,6 +761,7 @@ fn compiled_parts(build: LitBuild) -> Result<LitModelInput, load::Error> {
 fn lit_parts(
     opened: &mut Opened,
     geo: &RenderModelGeometry,
+    drops: Option<&BodyDrops>,
 ) -> LitBuild {
     let mut sections = Vec::new();
     let mut used = BTreeSet::new();
@@ -750,7 +793,7 @@ fn lit_parts(
         // sorted pass `0x00040870`) name it as the scene's objects' do.
         let parts: Vec<_> = geometry.parts.iter().enumerate()
             .filter(|(_, part)| part.is_drawn())
-            .map(|(index, part)| (index as u8, part.material, geometry.part_triangles(part)))
+            .map(|(index, part)| (index as u8, part.material, BodyDrops::filter(drops, section_index, index as u8, geometry.part_triangles(part))))
             .collect();
         let vertex_count = section.vertices.positions.len();
         used.extend(parts.iter().filter_map(|(_, material, triangles)| {
@@ -775,10 +818,11 @@ fn lit_parts(
                 .enumerate()
                 .filter(|(_, part)| part.is_drawn())
                 .filter_map(|(index, part)| {
-                    Some((
-                        index as u8,
-                        native_render::object_program_gpu::lit_subparts(&geometry.indices, &geometry.subparts, part)?,
-                    ))
+                    let mut subparts = native_render::object_program_gpu::lit_subparts(&geometry.indices, &geometry.subparts, part)?;
+                    for triangles in &mut subparts.triangles {
+                        *triangles = BodyDrops::filter(drops, section_index, index as u8, std::mem::take(triangles));
+                    }
+                    Some((index as u8, subparts))
                 })
                 .collect(),
             // A record without bit 9 draws a strip part as a list.
@@ -788,7 +832,8 @@ fn lit_parts(
                 .enumerate()
                 .filter(|(_, part)| part.is_drawn())
                 .filter_map(|(index, part)| {
-                    Some((index as u8, native_render::object_program_gpu::lit_listed(&geometry.indices, part)?))
+                    let listed = native_render::object_program_gpu::lit_listed(&geometry.indices, part)?;
+                    Some((index as u8, BodyDrops::filter(drops, section_index, index as u8, listed)))
                 })
                 .collect(),
         });

@@ -188,14 +188,14 @@ arm_ik:
 
 # The player's own body while the gun is at the hand: the unit's own
 # render model posed by the sim, its neck neck_below_eye (0.07 is 21 cm)
-# below and neck_behind_eye (0.05 is 15 cm) behind the eye, so the eye is
-# ahead of the collar (follow_height of the height difference taken), its
+# below and neck_behind_eye (0.1 is 30 cm) behind the eye, so the legs and
+# feet show past the chest looking down (follow_height of the height difference taken), its
 # head and the IK's arms folded away, and lowered (at most max_drop) until
 # no vertex of its skin is within near_eye (0.066 is 0.2 m) of the eye.
 own_body:
   enabled: false
   neck_below_eye: 0.07
-  neck_behind_eye: 0.05
+  neck_behind_eye: 0.1
   follow_height: 1.0
   near_eye: 0.066
   max_drop: 0.05

@@ -220,6 +220,35 @@ impl BodyRig {
         indices.iter().zip(&weights).any(|(&n, &w)| w > 0.0 && is_head(&self.nodes, n))
     }
 
+    /// Whether part `part` of section `section` hangs mostly on the arms:
+    /// the third-person arms, drawn whole when the IK leaves an arm to
+    /// them.
+    pub fn arm_part(&self, section: u16, part: u8) -> bool {
+        self.parts.iter().find(|p| p.section == section && p.part == part).is_some_and(|p| {
+            !p.skin.is_empty() && p.skin.iter().map(|v| weight_on(v, |n| is_arm(&self.nodes, n))).sum::<f32>() > 0.5 * p.skin.len() as f32
+        })
+    }
+
+    /// Whether the own body draws no triangle with the vertex of model
+    /// node `indices` and `weights`: more than half its weight hangs on
+    /// the head and the neck, or, in a part that is not an arm's
+    /// ([`BodyRig::arm_part`]), on them and the arms. Those nodes fold to
+    /// a point with no axes ([`pose`]), where such a vertex would shade
+    /// black: the neck's ring into the collar drew as a dark funnel.
+    pub fn drops(&self, indices: [u16; 4], weights: [f32; 4], arm_part: bool) -> bool {
+        let (mut total, mut hidden) = (0.0f32, 0.0f32);
+        for (&n, &w) in indices.iter().zip(&weights) {
+            if !(w > 0.0) || usize::from(n) >= self.nodes.len() {
+                continue;
+            }
+            total += w;
+            if is_head(&self.nodes, n) || (!arm_part && is_arm(&self.nodes, n)) {
+                hidden += w;
+            }
+        }
+        total > 0.0 && hidden > 0.5 * total
+    }
+
     /// Adds part `part` of section `section`, whose vertices are
     /// (model-space position, model node indices, weights) as
     /// [`BodyRig::new`] takes them. Each part keeps at most
@@ -272,6 +301,17 @@ impl BodyRig {
         let find = |want: BodyPart| self.nodes.iter().position(|n| n.part == Some(want));
         find(BodyPart::Neck).or_else(|| find(BodyPart::Head))
     }
+}
+
+/// The share of `v`'s weight on the nodes `on` picks (its influences
+/// weigh 1 together).
+fn weight_on(v: &SkinVertex, on: impl Fn(u16) -> bool) -> f32 {
+    v.influences[..usize::from(v.count)].iter().filter(|i| on(i.0)).map(|i| i.1).sum()
+}
+
+/// Whether node `n` is an arm's.
+fn is_arm(nodes: &[BodyNode], n: u16) -> bool {
+    matches!(nodes.get(usize::from(n)).and_then(|n| n.part), Some(BodyPart::Arm { .. }))
 }
 
 /// Whether node `n` is the head, under it, or the neck.
@@ -459,7 +499,13 @@ pub fn pose(nodes: &mut [NodeMatrix], rig: &BodyRig, facing: V, anchor: &BodyAnc
             // No skin read: the drawn joints stand in for it.
             return (0..posed.len()).filter(|&i| !hidden(i)).map(|i| sub(posed[i].position, eye)).collect();
         }
-        skinned(rig, posed).into_iter().map(|p| sub(p, eye)).collect()
+        // A vertex mostly on hidden nodes is not drawn (`BodyRig::drops`).
+        skinned(rig, posed)
+            .into_iter()
+            .zip(&rig.skin)
+            .filter(|(_, v)| weight_on(v, |n| hidden(usize::from(n))) <= 0.5)
+            .map(|(p, _)| sub(p, eye))
+            .collect()
     };
     let points = relative(&posed);
     let down = [0.0, 0.0, -1.0];
@@ -718,8 +764,12 @@ pub fn describe(report: &mut Report, rig: &BodyRig, unit: &[NodeMatrix], drawn: 
             let mut names = first.split('/');
             let mut name = || names.next().filter(|n| !n.is_empty()).unwrap_or("-").to_owned();
             let (region, permutation) = (name(), name());
-            let points = skin_points(&p.skin, drawn);
             let folded = folded.contains(&(p.section, p.part));
+            // A drawn part's vertices mostly on folded nodes are dropped
+            // with their triangles (`BodyRig::drops`).
+            let on_folded = |n: u16| drawn.get(usize::from(n)).is_some_and(|d| d.scale == 0.0);
+            let skin: Vec<SkinVertex> = p.skin.iter().filter(|v| folded || weight_on(v, on_folded) <= 0.5).copied().collect();
+            let points = skin_points(&skin, drawn);
             if !folded {
                 for q in &points {
                     let d = length(sub(*q, eye));

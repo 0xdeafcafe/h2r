@@ -461,3 +461,54 @@ fn a_neck_with_no_shared_skin_takes_its_collar_from_the_seam() {
     rig.seam_collar(&inverse, []);
     assert_eq!(rig.collar, before);
 }
+
+/// A vertex more than half on the head and neck is dropped with its
+/// triangles; outside an arm's own part, its weight on the arms counts
+/// too, so a chest strap's vertex on a folded arm is dropped but the arm
+/// part the IK leaves to the third-person arm keeps its own. Exactly half
+/// draws, and an influence naming no node weighs nothing.
+#[test]
+fn a_vertex_mostly_on_the_head_neck_or_arms_outside_an_arm_part_is_dropped() {
+    let rig = rig_with_parts();
+    let none = u16::MAX;
+    let n = |a: usize, b: usize, c: usize| [a as u16, b as u16, c as u16, none];
+    assert!(rig.drops(n(HEAD, 0, 0), [1.0, 0.0, 0.0, 0.0], false));
+    assert!(rig.drops(n(MANDIBLE, 0, 0), [1.0, 0.0, 0.0, 0.0], true), "under the head, in an arm part too");
+    assert!(!rig.drops(n(SPINE1, NECK, 0), [0.5, 0.5, 0.0, 0.0], false), "exactly half draws");
+    assert!(rig.drops(n(SPINE1, NECK, 0), [0.4, 0.6, 0.0, 0.0], false));
+    assert!(rig.drops(n(R_UPPERARM, 0, 0), [1.0, 0.0, 0.0, 0.0], false), "an arm's vertex in a chest part");
+    assert!(!rig.drops(n(R_UPPERARM, 0, 0), [1.0, 0.0, 0.0, 0.0], true), "in its own arm part");
+    assert!(rig.drops(n(SPINE1, R_UPPERARM, NECK), [0.4, 0.3, 0.3, 0.0], false), "the arm and neck together");
+    assert!(!rig.drops(n(SPINE1, R_UPPERARM, NECK), [0.4, 0.3, 0.3, 0.0], true));
+    assert!(!rig.drops([99, SPINE1 as u16, none, none], [0.9, 0.1, 0.0, 0.0], false), "no node, no weight");
+    assert!(!rig.drops([none; 4], [0.0; 4], false), "a vertex on no node");
+    // The arm part is the right arm's; the body and the helmet are not.
+    assert!(rig.arm_part(0, 1));
+    assert!(!rig.arm_part(0, 0) && !rig.arm_part(1, 0) && !rig.arm_part(5, 0));
+}
+
+/// Only vertices that draw decide the drop: the head's skin, folded onto
+/// the neck joint (this skin shares none with the chest, so no collar),
+/// sits within `near_eye` of the eye, and the body is not lowered for it.
+/// `vr.body`'s `nearest_drawn` skips it too.
+#[test]
+fn the_skin_of_folded_nodes_does_not_lower_the_body() {
+    let one = |i: usize| -> (V, [u16; 4], [f32; 4]) { (SKELETON[i].2, [i as u16, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]) };
+    let rig = rig_with(vec![one(PELVIS), one(L_ANKLE), one(HEAD)]);
+    assert_eq!(rig.collar, None);
+    let t = OwnBody { neck_below_eye: 0.03, neck_behind_eye: 0.0, ..OwnBody::default() };
+    let mut nodes = pose_nodes();
+    let posed = pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, true], &t).unwrap();
+    assert_eq!(posed.drop, 0.0, "nearest {}", posed.nearest);
+    assert!(posed.nearest > t.near_eye);
+    let eye = anchor().head.position;
+    assert!(length(sub(nodes[HEAD].position, eye)) < t.near_eye, "the folded head is near the eye");
+    let mut with_parts = rig.clone();
+    let inverse: Vec<NodeMatrix> = SKELETON.iter().map(|(_, _, p)| at([-p[0], -p[1], -p[2]])).collect();
+    with_parts.add_part(&inverse, 0, 0, [one(PELVIS), one(L_ANKLE), one(HEAD)]);
+    with_parts.sections = vec!["body/base/4".into()];
+    let mut report = Report::default();
+    describe(&mut report, &with_parts, &pose_nodes(), &nodes, &anchor().head);
+    assert!((report.nearest_drawn.unwrap() - posed.nearest).abs() < 1e-5, "{:?} {}", report.nearest_drawn, posed.nearest);
+    assert_eq!(report.parts[0].vertices, 2, "the head's vertex is not drawn");
+}
