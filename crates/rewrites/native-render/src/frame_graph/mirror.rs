@@ -218,7 +218,7 @@ mod tests {
         use crate::world::Aabb;
         // A view looking along +x: depth w = x, clip x = -y, clip y = z.
         let mut words = [0u32; 48];
-        let rows = [[0.0, -1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0; 4], [1.0, 0.0, 0.0, 0.0]];
+        let rows: [[f32; 4]; 4] = [[0.0, -1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0; 4], [1.0, 0.0, 0.0, 0.0]];
         for (r, row) in rows.iter().enumerate() {
             for (i, v) in row.iter().enumerate() {
                 words[4 * r + i] = v.to_bits();
