@@ -232,28 +232,26 @@ fn disc_the_common_rmsh_static_pixel_shaders_disassemble() {
     }
 }
 
-/// Every level `rmtr` option set's `albedo` and `static_per_pixel` pixel
-/// shaders as text: the terrain family's spec (docs/tools/h3/materials.md,
-/// "The terrain family"). Written to `$H3_RMTR_UCODE_OUT` if it is set.
-#[test]
-#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
-fn disc_the_level_rmtr_pixel_shaders_disassemble() {
-    let Some(img) = image() else { return };
-    let mut m = disc::open_map(img, "maps/guardian.map").unwrap();
-    let c = material::census(&mut m, fourcc("rmtr")).unwrap();
+/// The level option sets of `group` that `keep` takes, as text: each
+/// set's pixel shaders of the entry points `eps` (every entry point with a
+/// shader when empty).
+fn level_sets_text<R: std::io::Read + std::io::Seek>(m: &mut crate::H3Map<R>, group: &str, eps: &[&str], keep: impl Fn(usize) -> bool) -> String {
+    let c = material::census(m, fourcc(group)).unwrap();
     let mut out = String::new();
-    for set in c.sets.iter().filter(|s| s.level > 0) {
+    for (n, set) in c.sets.iter().enumerate().filter(|(n, s)| s.level > 0 && keep(*n)) {
         let pixl = set.template.pixel_shader.unwrap();
         let (tag, compiled) = m.compiled_shaders(pixl).unwrap();
         out += &format!(
-            "; ===== rmtr option set [{}] ({} materials, {} on the level): {}\n",
+            "; ===== {group} option set {n} [{}] ({} materials, {} on the level): {}\n",
             set.options.iter().map(i16::to_string).collect::<Vec<_>>().join(" "),
             set.materials,
             set.level,
             c.describe(set)
         );
-        for ep in ["albedo", "static_per_pixel"] {
-            let e = material::ENTRY_POINTS.iter().position(|&n| n == ep).unwrap();
+        for (e, ep) in material::ENTRY_POINTS.iter().enumerate() {
+            if !eps.is_empty() && !eps.contains(ep) {
+                continue;
+            }
             for i in shader::pixel_entry_point(&tag, e) {
                 let Some(s) = compiled[i].as_ref() else { continue };
                 out += &format!("\n; ----- entry point {ep}: compiled shader {i} -----\n");
@@ -262,11 +260,46 @@ fn disc_the_level_rmtr_pixel_shaders_disassemble() {
         }
         out += "\n";
     }
-    assert!(out.contains("tfetch2D") && out.contains("entry point albedo"), "the level's terrain has an albedo shader");
-    if let Ok(path) = std::env::var("H3_RMTR_UCODE_OUT") {
-        std::fs::write(&path, &out).unwrap();
+    out
+}
+
+fn write_or_print(var: &str, out: &str) {
+    if let Ok(path) = std::env::var(var) {
+        std::fs::write(&path, out).unwrap();
         eprintln!("wrote {path}");
     } else {
         eprintln!("{out}");
     }
+}
+
+/// Every level `rmtr` option set's `albedo` and `static_per_pixel` pixel
+/// shaders as text: the terrain family's spec (docs/tools/h3/materials.md,
+/// "The terrain family"). Written to `$H3_RMTR_UCODE_OUT` if it is set.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_level_rmtr_pixel_shaders_disassemble() {
+    let Some(img) = image() else { return };
+    let mut m = disc::open_map(img, "maps/guardian.map").unwrap();
+    let out = level_sets_text(&mut m, "rmtr", &["albedo", "static_per_pixel"], |_| true);
+    assert!(out.contains("tfetch2D") && out.contains("entry point albedo"), "the level's terrain has an albedo shader");
+    write_or_print("H3_RMTR_UCODE_OUT", &out);
+}
+
+/// Every level `rmsh` option set but the commonest (its own dump,
+/// `disc_the_common_rmsh_static_pixel_shaders_disassemble`), its `albedo`
+/// and `static_per_pixel` pixel shaders, then every level `rmhg` option
+/// set's shaders of every entry point: the spec of the option variants
+/// (self-illumination, albedo variants, alpha test, blend modes) and the
+/// halogram (docs/tools/h3/materials.md, "What the ports need"). Written
+/// to `$H3_VARIANTS_UCODE_OUT` if it is set.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_level_rmsh_variants_and_rmhg_pixel_shaders_disassemble() {
+    let Some(img) = image() else { return };
+    let mut m = disc::open_map(img, "maps/guardian.map").unwrap();
+    let mut out = level_sets_text(&mut m, "rmsh", &["albedo", "static_per_pixel"], |n| n > 0);
+    assert!(out.contains("self_illum"), "the level's self-illuminated sets are dumped");
+    out += &level_sets_text(&mut m, "rmhg", &[], |_| true);
+    assert!(out.contains("===== rmhg"), "the level's halogram is dumped");
+    write_or_print("H3_VARIANTS_UCODE_OUT", &out);
 }

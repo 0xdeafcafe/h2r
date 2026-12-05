@@ -178,7 +178,7 @@ fn expected(shader: &Halo3Shader, light: Sample, maps: &Maps) -> [u8; 3] {
             let (base, bc) = get(l.maps[0], [255; 4]);
             let (detail, dc) = get(l.maps[1], [128, 128, 128, 255]);
             let bump = l.maps[2].and_then(|k| maps.get(&k)).filter(|_| l.bump).map(|(c, _)| [f32::from(c[0]) / 255.0, f32::from(c[1]) / 255.0]);
-            PixelLayer { base: unit(base), detail: unit(detail), curves: [bc, dc], bump, diffuse_coefficient: l.diffuse_coefficient }
+            PixelLayer { base: unit(base), detail: unit(detail), curves: [bc, dc], bump, diffuse_coefficient: l.diffuse_coefficient, drawn: l.drawn }
         })
         .collect();
     let blend = (shader.family == Family::Terrain).then(|| unit(get(shader.blend, [255; 4]).0));
@@ -277,18 +277,22 @@ fn h3_world_a_terrain_mixes_its_layers_by_the_blend_map() {
     };
     let Some(got) = draw(terrain.clone(), Some(&b), &m) else { return };
     close(got, expected(&terrain, sample(&SH), &m), "three layers");
-    // An off layer (no diffuse coefficient) weighs nothing: the rest
-    // share its weight.
+    // An off layer weighs nothing: the rest share its weight.
     let mut two = terrain.clone();
-    two.layers[1] = Layer { diffuse_coefficient: 0.0, ..Default::default() };
+    two.layers[1] = Layer { drawn: false, ..Default::default() };
     let Some(got2) = draw(two.clone(), Some(&b), &m) else { return };
     close(got2, expected(&two, sample(&SH), &m), "an off layer");
     assert_ne!(got, got2);
-    let w = reference::weights(
-        &[0.0, 1.0, 1.0].map(|d| PixelLayer { base: [0.0; 3], detail: [0.0; 3], curves: [Curve::Linear; 2], bump: None, diffuse_coefficient: d }),
-        Some([0.5, 0.25, 0.25]),
-    );
-    assert_eq!(w, [0.0, 0.5, 0.5]);
+    let layers = [false, true, true].map(|drawn| PixelLayer { base: [0.0; 3], detail: [0.0; 3], curves: [Curve::Linear; 2], bump: None, diffuse_coefficient: 1.0, drawn });
+    assert_eq!(reference::weights(&layers, Some([0.5, 0.25, 0.25])), [0.0, 0.5, 0.5]);
+    // A blend texel of nothing skips every layer, as retail's NaN weights do.
+    assert_eq!(reference::weights(&layers, Some([0.0; 3])), [0.0; 3]);
+    let mut black = terrain.clone();
+    black.blend = Some(60);
+    let mut m0 = m.clone();
+    m0.insert(60, ([0, 0, 0, 255], Curve::Linear));
+    let Some(got3) = draw(black, Some(&b), &m0) else { return };
+    assert_eq!(&got3[..3], &[0, 0, 0], "no weight draws black");
 }
 
 #[test]
@@ -297,6 +301,7 @@ fn h3_world_the_uniform_block_carries_the_material() {
     let s = Halo3Shader {
         albedo_color: [0.1, 0.2, 0.3, 0.4],
         layers: vec![Layer {
+            drawn: true,
             bump: true,
             transforms: [[1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0], [9.0, 10.0, 11.0, 12.0]],
             diffuse_coefficient: 0.5,
@@ -308,7 +313,7 @@ fn h3_world_the_uniform_block_carries_the_material() {
     let curves = [[Curve::Srgb, Curve::Linear], [Curve::Gamma2; 2], [Curve::Gamma2; 2]];
     let u = batch_uniform(&s, true, 2.0, curves, [true, false, false]);
     assert_eq!(&u[0..4], &[0.1, 0.2, 0.3, 0.4]);
-    assert_eq!(&u[4..8], &[2.0, 1.0, 0.0, 0.0], "exposure, lit, standard");
+    assert_eq!(&u[4..8], &[2.0, 1.0, 0.0, 1.0], "exposure, lit, standard, layer 0 drawn");
     assert_eq!(&u[8..12], &[2.0, 2.0, 0.5, 0.5]);
     assert_eq!(&u[12..24], &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0]);
     assert_eq!(&u[48..52], &[0.5, 0.0, 0.0, 0.0], "diffuse; no layers 1 and 2");
@@ -317,6 +322,9 @@ fn h3_world_the_uniform_block_carries_the_material() {
     // A bump flag with no bump map bound draws flat; a terrain says so.
     let flat = batch_uniform(&Halo3Shader { family: Family::Terrain, ..s }, false, 1.0, curves, [false; 3]);
     assert_eq!((flat[5], flat[6], flat[52]), (0.0, 1.0, 0.0));
+    let mut gap = Halo3Shader { family: Family::Terrain, layers: vec![Layer::default(); 3], ..Default::default() };
+    gap.layers[1].drawn = false;
+    assert_eq!(batch_uniform(&gap, true, 1.0, curves, [false; 3])[7], 5.0, "layers 0 and 2 drawn");
 }
 
 #[test]

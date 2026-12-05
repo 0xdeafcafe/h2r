@@ -11,15 +11,15 @@ struct Batch {
     albedo_color: vec4<f32>,
     // x: exposure; y: 1 when the batch reads its lightmap page (else the
     // fallback texel at the page's centre); z: 1 for the terrain's blend;
-    // w: unused.
+    // w: the drawn layers, bit l layer l.
     params: vec4<f32>,
     // Scale x, y, offset x, y of the blend map, then of layer l's map k
     // at 3 l + k (base, detail, bump).
     blend_xform: vec4<f32>,
     xforms: array<vec4<f32>, 9>,
-    // Per layer (x, y, z): diffuse_coefficient (0 for no layer), the bump
-    // map drawn, the base map's curve, the detail map's curve (0 linear,
-    // 1 gamma 2, 2 sRGB).
+    // Per layer (x, y, z): diffuse_coefficient, the bump map drawn, the
+    // base map's curve, the detail map's curve (0 linear, 1 gamma 2,
+    // 2 sRGB).
     diffuse: vec4<f32>,
     bump: vec4<f32>,
     base_curve: vec4<f32>,
@@ -105,14 +105,12 @@ struct H3Layer {
     normal: vec3<f32>,
 };
 
-// One layer's albedo (base times detail times the multiplier times its
-// diffuse_coefficient) and tangent-space normal. Every layer is sampled
-// whatever its weight: a sample in non-uniform control flow has no
-// derivatives.
+// One layer's albedo (base times detail, linear) and tangent-space
+// normal. Every layer is sampled whatever its weight: a sample in
+// non-uniform control flow has no derivatives.
 fn h3_layer(uv: vec2<f32>, l: u32, base: vec4<f32>, detail: vec4<f32>, bump: vec4<f32>) -> H3Layer {
     var out: H3Layer;
-    out.albedo = h3_degamma(base.rgb, batch.base_curve[l]) * h3_degamma(detail.rgb, batch.detail_curve[l])
-        * H3_DETAIL_MULTIPLIER * batch.diffuse[l];
+    out.albedo = h3_degamma(base.rgb, batch.base_curve[l]) * h3_degamma(detail.rgb, batch.detail_curve[l]);
     out.normal = vec3<f32>(0.0, 0.0, 1.0);
     if (batch.bump[l] > 0.5) {
         let t = bump.xy * 2.0 - vec2<f32>(1.0);
@@ -121,15 +119,16 @@ fn h3_layer(uv: vec2<f32>, l: u32, base: vec4<f32>, detail: vec4<f32>, bump: vec
     return out;
 }
 
-// The layers' weights: the standard family's one layer whole; the
-// terrain's from its blend map's red, green and blue over their sum, the
-// first layer whole where they are all 0.
+// The layers' weights (`h3::reference::weights`): the standard family's
+// one layer whole; the terrain's blend map's red, green and blue over
+// their sum across the drawn layers, all 0 where that sum is 0.
 fn h3_weights(uv: vec2<f32>) -> vec3<f32> {
     let b = textureSample(blend_map, wrap, h3_xform(uv, batch.blend_xform)).rgb;
-    let present = vec3<f32>(batch.diffuse.xyz != vec3<f32>(0.0));
-    let w = b * present;
+    let mask = u32(batch.params.w + 0.5);
+    let drawn = select(vec3<f32>(0.0), vec3<f32>(1.0), (vec3<u32>(mask) & vec3<u32>(1u, 2u, 4u)) != vec3<u32>(0u));
+    let w = b * drawn;
     let sum = w.x + w.y + w.z;
-    let blended = select(vec3<f32>(1.0, 0.0, 0.0), w / max(sum, 1e-6), sum > 1e-6);
+    let blended = select(vec3<f32>(0.0), w / sum, sum > 0.0);
     return select(vec3<f32>(1.0, 0.0, 0.0), blended, batch.params.z > 0.5);
 }
 
@@ -150,8 +149,10 @@ fn fs_main(v: V) -> Out {
         textureSample(detail_2, wrap, h3_xform(uv, batch.xforms[7])),
         textureSample(bump_2, wrap, h3_xform(uv, batch.xforms[8])));
     let w = h3_weights(uv);
-    let albedo = (l0.albedo * w.x + l1.albedo * w.y + l2.albedo * w.z) * batch.albedo_color.rgb;
-    let t = l0.normal * w.x + l1.normal * w.y + l2.normal * w.z;
+    let albedo = (l0.albedo * w.x + l1.albedo * w.y + l2.albedo * w.z) * H3_DETAIL_MULTIPLIER * batch.albedo_color.rgb;
+    let coefficient = dot(w, batch.diffuse.xyz);
+    let mixed = l0.normal * w.x + l1.normal * w.y + l2.normal * w.z;
+    let t = select(vec3<f32>(0.0, 0.0, 1.0), mixed, any(mixed != vec3<f32>(0.0)));
     let n = normalize(t.x * v.tangent + t.y * v.binormal + t.z * normalize(v.normal));
     let at = select(vec2<f32>(0.5), v.lightmap_uv, batch.params.y > 0.5);
     let e = xps_lightmap_halo3(
@@ -161,7 +162,7 @@ fn fs_main(v: V) -> Out {
         textureSample(sh3, clamped, at),
         n,
     );
-    let diffuse = albedo * (e / 3.14159265);
+    let diffuse = albedo * (e / 3.14159265) * coefficient;
     let colour = sqrt(max(diffuse * batch.params.x, vec3<f32>(0.0)));
     return Out(vec4<f32>(colour, 1.0), depth);
 }

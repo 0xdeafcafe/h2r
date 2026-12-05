@@ -242,8 +242,10 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
             shader.layers.push(l);
         }
         Family::Terrain => {
+            // The albedo entry point scales by the tint's red alone
+            // (`mul r0.x, c99.x, c255.z`) and keeps the albedo's alpha.
             if let Some(c) = params.float("global_albedo_tint") {
-                shader.albedo_color = c;
+                shader.albedo_color = [c[0], c[0], c[0], 1.0];
             }
             if let Some((path, t)) = texture("blend_map") {
                 if let Some(p) = &path {
@@ -255,20 +257,22 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                 }
             }
             // One layer a terrain material, in order; an `off` material
-            // keeps its place with no maps, so the blend map's channel
-            // `i` stays layer `i`'s.
+            // keeps its place undrawn, so the blend map's channel `i`
+            // stays layer `i`'s. `diffuse_coefficient_m_<i>` is read by a
+            // `diffuse_plus_specular` material's static_per_pixel alone; a
+            // `diffuse_only` one lights at 1.
             for i in 0..tags::h3_shader::LAYERS {
-                let on = picks.iter().any(|(c, o)| *c == format!("material_{i}") && o != "off");
-                if !on {
-                    shader.layers.push(Layer { diffuse_coefficient: 0.0, ..Default::default() });
+                let pick = picks.iter().find(|(c, _)| *c == format!("material_{i}")).map_or("off", |(_, o)| o.as_str());
+                if pick == "off" {
+                    shader.layers.push(Layer { drawn: false, ..Default::default() });
                     continue;
                 }
                 let (b, d, n) = (format!("base_map_m_{i}"), format!("detail_map_m_{i}"), format!("bump_map_m_{i}"));
-                let diffuse = params.float(&format!("diffuse_coefficient_m_{i}"));
+                let diffuse = (pick == "diffuse_plus_specular").then(|| params.float(&format!("diffuse_coefficient_m_{i}"))).flatten();
                 let l = layer([&b, &d, &n], texture(&n).is_some_and(|(p, _)| p.is_some()), diffuse, &mut bitmaps);
                 shader.layers.push(l);
             }
-            while shader.layers.len() > 1 && shader.layers.last().is_some_and(|l| l.maps.iter().all(Option::is_none) && l.diffuse_coefficient == 0.0) {
+            while shader.layers.len() > 1 && shader.layers.last().is_some_and(|l| !l.drawn) {
                 shader.layers.pop();
             }
         }
