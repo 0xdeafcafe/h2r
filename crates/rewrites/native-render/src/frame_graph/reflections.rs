@@ -16,6 +16,13 @@
 //! The marked passes are the env-map layer's cube reflections: glass and
 //! visors, and the other env-mapped surfaces the retail layer holds.
 //!
+//! The lake mirrors ([`super::lake`]) ride the same uniform: with the row
+//! at Planar or Full, a frame that draws one plans the stage for every
+//! game view that draws layer 8, so each view's lake row (its mirrors'
+//! heights and count, `shaders::psh::ssr::Lakes`) is its own, and the
+//! group binds the mirrors' colours ([`super::Targets::lake_views`]).
+//! Below Full the stage copies nothing and writes no march steps.
+//!
 //! The march's cost is the [`March`] given to [`plan`]: its step count,
 //! bisections and stride. The copy's cost is one colour and one depth
 //! texture copy of the scene's size. The stage is timed as
@@ -25,7 +32,7 @@
 use frame_scene::RenderCamera;
 use frame_types::SlotAt;
 use gfx::external::{ExternalAttachments, ExternalEncoded};
-use shaders::psh::ssr::{March, View};
+use shaders::psh::ssr::{Lakes, March, View};
 use wgpu::util::DeviceExt as _;
 
 use super::{Cameras, guest_rect, nothing, texel_viewport};
@@ -46,11 +53,17 @@ pub fn march() -> March {
 
 /// The copy stage of each game view that draws layer 8, by the index of the
 /// op it follows (the one before the view's first layer-8 stage). Empty
-/// unless Reflections is Full or Glamour is On (then the stage only writes
-/// the view: [`glass_march`]).
-pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, options: RenderOptions, march: March) -> Vec<(usize, SlotAt, Box<dyn Stage>)> {
+/// unless Reflections is Full, Glamour is On or the frame draws `lakes`
+/// (then, below Full, the stage only writes the view: [`glass_march`]).
+pub(crate) fn plan(
+    ops: &[FrameOp],
+    cameras: &Cameras,
+    options: RenderOptions,
+    march: March,
+    lakes: &[super::lake::LakeMirror],
+) -> Vec<(usize, SlotAt, Box<dyn Stage>)> {
     let copy = options.reflections == Reflections::Full;
-    if !copy && options.glamour != Glamour::On {
+    if !copy && options.glamour != Glamour::On && lakes.is_empty() {
         return Vec::new();
     }
     let march = March { glass: crate::glamour::glass_boost(options.glamour == Glamour::On), ..if copy { march } else { glass_march(march) } };
@@ -69,9 +82,21 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, options: RenderOptions, m
         // drawn before the pass: the target holds another view's, or the
         // last frame's, otherwise.
         let planar = copy && mirrored_before(ops, i, slot.view);
-        out.push((before, *slot, Box::new(CopyStage { camera, rect, march, copy, planar }) as Box<dyn Stage>));
+        let lakes = lakes_of(lakes, slot.view, &camera);
+        out.push((before, *slot, Box::new(CopyStage { camera, rect, march, copy, planar, lakes }) as Box<dyn Stage>));
     }
     out
+}
+
+/// Game view `view`'s lake row from the frame's `lakes`: its mirrors'
+/// heights by slot, how many, and the camera's height.
+pub(crate) fn lakes_of(lakes: &[super::lake::LakeMirror], view: u8, camera: &RenderCamera) -> Lakes {
+    let mut row = Lakes { eye_z: camera.position[2], distortion: shaders::psh::ssr::LAKE_DISTORTION, ..Lakes::default() };
+    for m in lakes.iter().filter(|m| m.view == view && m.slot < shaders::psh::ssr::LAKES) {
+        row.heights[m.slot] = m.height;
+        row.count = row.count.max(m.slot as u32 + 1);
+    }
+    row
 }
 
 /// Whether the ocean's mirror of game view `view` is among the ops before
@@ -111,7 +136,7 @@ struct Shared {
 static SHARED: std::sync::Mutex<Vec<std::sync::Arc<Shared>>> = std::sync::Mutex::new(Vec::new());
 
 fn shared(device: &wgpu::Device) -> std::sync::Arc<Shared> {
-    use shaders::psh::ssr::{COLOUR_BINDING, DEPTH_BINDING, VIEW_BINDING};
+    use shaders::psh::ssr::{COLOUR_BINDING, DEPTH_BINDING, LAKE_BINDINGS, VIEW_BINDING};
     let mut all = SHARED.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(s) = all.iter().find(|s| &s.device == device) {
         return s.clone();
@@ -135,6 +160,8 @@ fn shared(device: &wgpu::Device) -> std::sync::Arc<Shared> {
                     min_binding_size: wgpu::BufferSize::new(shaders::psh::ssr::UNIFORM_SIZE as u64),
                 },
             ),
+            entry(LAKE_BINDINGS[0], texture(wgpu::TextureSampleType::Float { filterable: false })),
+            entry(LAKE_BINDINGS[1], texture(wgpu::TextureSampleType::Float { filterable: false })),
         ],
     });
     let texel = |label, format: wgpu::TextureFormat| {
@@ -162,7 +189,7 @@ fn shared(device: &wgpu::Device) -> std::sync::Arc<Shared> {
         usage: wgpu::BufferUsages::UNIFORM,
         mapped_at_creation: false,
     });
-    let nothing = group_of(device, &layout, &colour, &depth, &view);
+    let nothing = group_of(device, &layout, &colour, &depth, &view, [&colour, &colour]);
     let made = std::sync::Arc::new(Shared { device: device.clone(), layout, nothing });
     all.push(made.clone());
     made
@@ -174,8 +201,9 @@ fn group_of(
     colour: &wgpu::TextureView,
     depth: &wgpu::TextureView,
     view: &wgpu::Buffer,
+    mirrors: [&wgpu::TextureView; 2],
 ) -> wgpu::BindGroup {
-    use shaders::psh::ssr::{COLOUR_BINDING, DEPTH_BINDING, VIEW_BINDING};
+    use shaders::psh::ssr::{COLOUR_BINDING, DEPTH_BINDING, LAKE_BINDINGS, VIEW_BINDING};
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("reflection march"),
         layout,
@@ -183,6 +211,8 @@ fn group_of(
             wgpu::BindGroupEntry { binding: COLOUR_BINDING, resource: wgpu::BindingResource::TextureView(colour) },
             wgpu::BindGroupEntry { binding: DEPTH_BINDING, resource: wgpu::BindingResource::TextureView(depth) },
             wgpu::BindGroupEntry { binding: VIEW_BINDING, resource: view.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: LAKE_BINDINGS[0], resource: wgpu::BindingResource::TextureView(mirrors[0]) },
+            wgpu::BindGroupEntry { binding: LAKE_BINDINGS[1], resource: wgpu::BindingResource::TextureView(mirrors[1]) },
         ],
     })
 }
@@ -206,7 +236,9 @@ impl Drop for Bound {
 /// A frame without copies (Reflections below Full) binds a view that finds
 /// nothing.
 pub fn bind(t: &ExternalAttachments) -> Bound {
-    let group = t.reflections.as_ref().map(|c| group_of(&t.device, &layout(&t.device), &c.colour, &c.depth, &c.view));
+    let group = t.reflections.as_ref().map(|c| {
+        group_of(&t.device, &layout(&t.device), &c.colour, &c.depth, &c.view, [&c.mirrors[0], &c.mirrors[1]])
+    });
     Bound(CURRENT.with(|c| std::mem::replace(&mut *c.borrow_mut(), group)))
 }
 
@@ -257,6 +289,8 @@ struct CopyStage {
     /// Whether the planar mirror answers where the march misses
     /// ([`March::planar`]): Full, with this view's mirror drawn first.
     planar: bool,
+    /// The view's lake mirrors ([`lakes_of`]).
+    lakes: Lakes,
 }
 
 impl Stage for CopyStage {
@@ -287,7 +321,7 @@ impl CopyStage {
         }
         let copy = self.copy;
         let rect = texel_viewport(self.rect, t.size);
-        let bytes = view_of(&self.camera, rect, March { planar: self.planar, ..self.march }).to_bytes();
+        let bytes = view_of(&self.camera, rect, March { planar: self.planar, ..self.march }).to_bytes_with(&self.lakes);
         let staging = t.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("reflection view staging"),
             contents: &bytes,
@@ -363,7 +397,7 @@ mod tests {
             stage(Slot::Opaque, 1, Some(8)),
             stage(Slot::Transparents, 0, Some(8)),
         ];
-        let planned = plan(&ops, &cameras(), full(), March::default());
+        let planned = plan(&ops, &cameras(), full(), March::default(), &[]);
         let at: Vec<(usize, u8)> = planned.iter().map(|(i, s, _)| (*i, s.view)).collect();
         assert_eq!(at, [(1, 0), (4, 1)]);
         assert!(planned.iter().all(|(_, _, s)| s.name() == COPY_STAGE));
@@ -377,12 +411,12 @@ mod tests {
         let ops = vec![stage(Slot::Opaque, 0, Some(7)), stage(Slot::Opaque, 0, None), stage(Slot::Opaque, 0, Some(8))];
         for reflections in [Reflections::Retail, Reflections::Planar] {
             let options = RenderOptions { reflections, ..Default::default() };
-            assert!(plan(&ops, &cameras(), options, March::default()).is_empty());
+            assert!(plan(&ops, &cameras(), options, March::default(), &[]).is_empty());
         }
-        assert_eq!(plan(&ops, &cameras(), full(), March::default()).len(), 1);
-        assert!(plan(&[stage(Slot::Opaque, 0, Some(7))], &cameras(), full(), March::default()).is_empty());
-        assert!(plan(&[stage(Slot::Opaque, 0, Some(8))], &cameras(), full(), March::default()).is_empty(), "no op before it");
-        assert!(plan(&ops, &Cameras { eye_view: false, views: Vec::new(), sealed: Vec::new(), fog: Vec::new(), aux: Vec::new(), counts: Default::default() }, full(), March::default()).is_empty());
+        assert_eq!(plan(&ops, &cameras(), full(), March::default(), &[]).len(), 1);
+        assert!(plan(&[stage(Slot::Opaque, 0, Some(7))], &cameras(), full(), March::default(), &[]).is_empty());
+        assert!(plan(&[stage(Slot::Opaque, 0, Some(8))], &cameras(), full(), March::default(), &[]).is_empty(), "no op before it");
+        assert!(plan(&ops, &Cameras { eye_view: false, views: Vec::new(), sealed: Vec::new(), fog: Vec::new(), aux: Vec::new(), counts: Default::default() }, full(), March::default(), &[]).is_empty());
     }
 
     /// The mirror a view's marched passes fall back to is its own and
@@ -397,7 +431,24 @@ mod tests {
         assert!(!mirrored_before(&ops, 3, 1), "view 1's mirror is after the pass");
         assert!(mirrored_before(&ops, 99, 1), "ops past the end are all the ops");
         // The plan still copies the view once, with or without the mirror.
-        assert_eq!(plan(&ops, &cameras(), full(), March::default()).len(), 1);
+        assert_eq!(plan(&ops, &cameras(), full(), March::default(), &[]).len(), 1);
+    }
+
+    /// A frame with lake mirrors plans the stage under Planar for every
+    /// view that draws layer 8, with no march steps; each view's lake row
+    /// holds its own mirrors.
+    #[test]
+    fn lakes_plan_a_view_only_stage_for_every_view() {
+        use super::super::lake::LakeMirror;
+        let ops = vec![stage(Slot::Opaque, 0, Some(7)), stage(Slot::Opaque, 0, Some(8)), stage(Slot::Opaque, 1, Some(7)), stage(Slot::Opaque, 1, Some(8))];
+        let lakes = [LakeMirror { at: 0, view: 0, slot: 0, height: 2.0 }, LakeMirror { at: 0, view: 0, slot: 1, height: -1.0 }];
+        let planar = RenderOptions { reflections: Reflections::Planar, ..Default::default() };
+        assert_eq!(plan(&ops, &cameras(), planar, March::default(), &lakes).len(), 2, "both views");
+        assert!(plan(&ops, &cameras(), planar, March::default(), &[]).is_empty());
+        let c = camera();
+        let row = lakes_of(&lakes, 0, &c);
+        assert_eq!((row.heights, row.count, row.eye_z), ([2.0, -1.0], 2, c.position[2]));
+        assert_eq!(lakes_of(&lakes, 1, &c).count, 0, "view 1 has none");
     }
 
     /// With Glamour On and Reflections below Full the stage is planned to
@@ -407,8 +458,8 @@ mod tests {
     fn glamour_plans_a_view_only_stage_without_the_march() {
         let ops = vec![stage(Slot::Opaque, 0, Some(7)), stage(Slot::Opaque, 0, Some(8))];
         let glamour = RenderOptions { glamour: Glamour::On, ..Default::default() };
-        assert_eq!(plan(&ops, &cameras(), glamour, March::default()).len(), 1);
-        assert!(plan(&ops, &cameras(), RenderOptions { glamour: Glamour::Off, ..glamour }, March::default()).is_empty());
+        assert_eq!(plan(&ops, &cameras(), glamour, March::default(), &[]).len(), 1);
+        assert!(plan(&ops, &cameras(), RenderOptions { glamour: Glamour::Off, ..glamour }, March::default(), &[]).is_empty());
         assert_eq!(glass_march(March::default()).steps, 0);
         assert_eq!(glass_march(March::default()).glass, March::default().glass);
     }

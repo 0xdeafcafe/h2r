@@ -1,0 +1,317 @@
+//! The lake mirrors (docs/rewrites/native-render/post/graphics-options.md,
+//! "Reflections"): with Reflections at Planar or Full, each game view that
+//! draws water in layer 8 other than the ocean (a water template's flat
+//! part, [`crate::world::WaterPlane`]: Delta Halo's lake) gets a planar
+//! mirror of its largest water planes on screen, at most [`PER_VIEW`].
+//!
+//! A mirror is the view's opaque world and objects and its sky drawn again
+//! ([`super::Walk::lake_mirror`]) under the view's camera as drawn (a
+//! display frame's blend, each VR eye its own) reflected about the plane
+//! (`mirror::reflected`), with the oblique clip at the water
+//! (`mirror::inputs`), into a target of the scene's size
+//! (`Targets::lake`), at the view's own pixels. It is drawn after the op
+//! before the view's first layer-8 stage, where Full's copy is taken
+//! (`reflections::plan`), and the layer-8 water passes read it: the march
+//! first, then the mirror at the fragment's pixel moved by the bump's
+//! distortion, then the cube (`shaders::psh::ssr::WGSL_LAKE`).
+//!
+//! The mirror's cost is one replay of the view's opaque stages and sky per
+//! plane: the world selected against the mirror's own volume
+//! (`mirror::frustum_of`), with no GPU cull, and the objects of the view's
+//! list the volume meets.
+
+use frame_scene::{RenderCamera, transform};
+
+use super::Cameras;
+use crate::options::{Reflections, RenderOptions};
+use crate::stage::FrameOp;
+use crate::world::{Aabb, WaterPlane};
+
+/// The most lake mirrors a view draws (`shaders::psh::ssr::LAKES`).
+pub const PER_VIEW: usize = shaders::psh::ssr::LAKES;
+
+/// Water planes this close in height are one mirror, their screen areas
+/// summed.
+pub const SAME_HEIGHT: f32 = 0.05;
+
+/// One lake mirror of a frame: drawn after op `at` for game view `view`
+/// into lake target `slot`, the water at `height`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LakeMirror {
+    pub at: usize,
+    pub view: u8,
+    pub slot: usize,
+    pub height: f32,
+}
+
+/// The frame's lake mirrors: for each game view that draws layer 8 with an
+/// op before it, the heights [`choose`] picks from the water planes of the
+/// view's layer-8 stages, at the op before its first. None for Retail.
+pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, options: RenderOptions) -> Vec<LakeMirror> {
+    if options.reflections == Reflections::Retail {
+        return Vec::new();
+    }
+    let mut seen: Vec<u8> = Vec::new();
+    let mut out = Vec::new();
+    for (i, op) in ops.iter().enumerate() {
+        let FrameOp::Stage { slot, stage } = op else { continue };
+        if stage.layer() != Some(super::reflections::LAYER) || !slot.slot.in_game_view() || seen.contains(&slot.view) {
+            continue;
+        }
+        seen.push(slot.view);
+        let Some(at) = i.checked_sub(1) else { continue };
+        let Some(camera) = cameras.get(slot.view) else { continue };
+        let planes = view_planes(ops, slot.view);
+        for (n, height) in choose(&camera, &planes).into_iter().enumerate() {
+            out.push(LakeMirror { at, view: slot.view, slot: n, height });
+        }
+    }
+    out
+}
+
+/// Every water plane game view `view`'s layer-8 stages draw.
+fn view_planes(ops: &[FrameOp], view: u8) -> Vec<WaterPlane> {
+    ops.iter()
+        .filter_map(|op| match op {
+            FrameOp::Stage { slot, stage } if slot.view == view && slot.slot.in_game_view() && stage.layer() == Some(super::reflections::LAYER) => {
+                Some(stage.water_planes())
+            }
+            _ => None,
+        })
+        .flatten()
+        .collect()
+}
+
+/// The heights of the largest [`PER_VIEW`] water planes on `camera`'s
+/// screen, largest first. Planes within [`SAME_HEIGHT`] of each other are
+/// one, their areas summed; a plane the camera is not above, or that
+/// covers none of the screen, is left out.
+pub fn choose(camera: &RenderCamera, planes: &[WaterPlane]) -> Vec<f32> {
+    let mut heights: Vec<(f32, f32)> = Vec::new();
+    for p in planes {
+        if camera.position[2] <= p.height {
+            continue;
+        }
+        let area = screen_area(camera, &p.bounds, p.height);
+        if area.is_nan() || area <= 0.0 {
+            continue;
+        }
+        match heights.iter_mut().find(|(h, _)| (h - p.height).abs() <= SAME_HEIGHT) {
+            Some((_, a)) => *a += area,
+            None => heights.push((p.height, area)),
+        }
+    }
+    heights.sort_by(|a, b| b.1.total_cmp(&a.1));
+    heights.into_iter().take(PER_VIEW).map(|(h, _)| h).collect()
+}
+
+/// The screen `camera` sees of the rectangle of `bounds` at `height`, in
+/// normalized device units (the whole screen is 4): the rectangle clipped
+/// to the space in front of the camera and to the four sides, then its
+/// area.
+pub fn screen_area(camera: &RenderCamera, bounds: &Aabb, height: f32) -> f32 {
+    let vp = camera.view_projection();
+    let (lo, hi) = (bounds.min, bounds.max);
+    let mut poly: Vec<[f32; 4]> = [[lo[0], lo[1]], [hi[0], lo[1]], [hi[0], hi[1]], [lo[0], hi[1]]]
+        .iter()
+        .map(|&[x, y]| transform(&vp, [x, y, height, 1.0]))
+        .collect();
+    let sides: [fn(&[f32; 4]) -> f32; 5] = [
+        |p| p[3] - 1e-4,
+        |p| p[3] + p[0],
+        |p| p[3] - p[0],
+        |p| p[3] + p[1],
+        |p| p[3] - p[1],
+    ];
+    for side in sides {
+        poly = clip(&poly, side);
+        if poly.len() < 3 {
+            return 0.0;
+        }
+    }
+    let ndc: Vec<[f32; 2]> = poly.iter().map(|p| [p[0] / p[3], p[1] / p[3]]).collect();
+    let twice: f32 = (0..ndc.len()).map(|i| {
+        let (a, b) = (ndc[i], ndc[(i + 1) % ndc.len()]);
+        a[0] * b[1] - b[0] * a[1]
+    }).sum();
+    0.5 * twice.abs()
+}
+
+/// `poly` cut to where `side` is not negative (Sutherland-Hodgman, one
+/// plane).
+fn clip(poly: &[[f32; 4]], side: fn(&[f32; 4]) -> f32) -> Vec<[f32; 4]> {
+    let mut out = Vec::with_capacity(poly.len() + 1);
+    for (i, a) in poly.iter().enumerate() {
+        let b = &poly[(i + 1) % poly.len()];
+        let (da, db) = (side(a), side(b));
+        if da >= 0.0 {
+            out.push(*a);
+        }
+        if (da >= 0.0) != (db >= 0.0) {
+            let t = da / (da - db);
+            out.push(std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::program::ViewInputs;
+    use crate::stage::{Stage, StageWork};
+    use frame_types::{Slot, SlotAt};
+    use gfx::external::ExternalAttachments;
+
+    /// The invented scene: the camera 10 units above the water at z 0,
+    /// looking down at 45 degrees along +x with a 1.2 radian lens, so the
+    /// screen holds the water from about x 2 to x 53.
+    fn camera() -> RenderCamera {
+        RenderCamera {
+            position: [0.0, 0.0, 10.0],
+            forward: [1.0, 0.0, -1.0],
+            up: [0.0, 0.0, 1.0],
+            fov: 1.2,
+            projection_xy: None,
+            viewport: [0, 0, 480, 640],
+            near: 0.1,
+            far: 1000.0,
+        }
+    }
+
+    fn lake(x: [f32; 2], y: [f32; 2], height: f32) -> WaterPlane {
+        WaterPlane { height, bounds: Aabb { min: [x[0], y[0], height], max: [x[1], y[1], height] } }
+    }
+
+    /// A tall box standing on the far bank, above and behind the top of
+    /// the screen: off the view's screen, so the march cannot find it.
+    const TOWER: Aabb = Aabb { min: [150.0, -5.0, 0.0], max: [160.0, 5.0, 120.0] };
+
+    fn ndc(clip: [f32; 4]) -> [f32; 2] {
+        [clip[0] / clip[3], clip[1] / clip[3]]
+    }
+
+    fn apply(rows: &[[f32; 4]], p: [f32; 3]) -> [f32; 4] {
+        std::array::from_fn(|r| rows[r][0] * p[0] + rows[r][1] * p[1] + rows[r][2] * p[2] + rows[r][3])
+    }
+
+    /// Looking down at the lake, the tower above the top of the screen is
+    /// in the lake's mirror on the far side of the water: through the
+    /// mirrored view it lands on the screen's upper half, at the pixel
+    /// whose water is its reflection, and the mirror's volume holds it
+    /// where the view's does not. The plane is chosen for the view.
+    #[test]
+    fn the_far_side_of_the_lake_holds_the_tower_above_the_screen() {
+        let cam = camera();
+        let water = lake([0.0, 200.0], [-100.0, 100.0], 0.0);
+        assert_eq!(choose(&cam, &[water]), [0.0]);
+        let view = ViewInputs::from_camera(&cam, (640, 480));
+        let top = [155.0, 0.0, 50.0];
+        let seen = ndc(apply(&view.constants[..4], top));
+        assert!(seen[1] > 1.0, "the tower is above the view's screen: {seen:?}");
+        let words = super::super::mirror::reflected(&view.constants, water.height);
+        let mirrored = super::super::mirror::inputs(&view, &words, water.height, None);
+        let rows = &mirrored.constants[..4];
+        let shown = ndc(apply(rows, top));
+        assert!(shown[0].abs() < 1.0 && shown[1].abs() < 1.0, "in the mirror: {shown:?}");
+        assert!(shown[1] > 0.0, "on the far side, the screen's upper half: {shown:?}");
+        // The water at that pixel is where the ray from the camera to the
+        // tower's reflection crosses the plane.
+        let image = [top[0], top[1], -top[2]];
+        let t = cam.position[2] / (cam.position[2] - image[2]);
+        let crossing = std::array::from_fn(|k| cam.position[k] + (image[k] - cam.position[k]) * t);
+        let at = ndc(apply(&view.constants[..4], crossing));
+        assert!((at[0] - shown[0]).abs() < 1e-3 && (at[1] - shown[1]).abs() < 1e-3, "{at:?} {shown:?}");
+        assert!(crossing[0] > 0.0 && crossing[0] < 200.0, "on the lake: {crossing:?}");
+        // The mirror's volume selects the tower; the view's own does not.
+        assert!(super::super::mirror::frustum_of(&mirrored).may_see(&TOWER));
+        assert!(!crate::cull::Frustum::from_view_projection(&cam.view_projection()).may_see(&TOWER));
+    }
+
+    /// The largest planes on screen first, two at most; planes of one
+    /// height are one; a plane above the camera or off the screen is none.
+    #[test]
+    fn the_largest_two_planes_on_screen_are_mirrored() {
+        let cam = camera();
+        let big = lake([0.0, 60.0], [-40.0, 40.0], 0.0);
+        let near_bank = lake([2.0, 6.0], [-1.0, 1.0], 1.0);
+        let pond = lake([10.0, 30.0], [-10.0, 10.0], -2.0);
+        let same = lake([0.0, 60.0], [40.0, 80.0], 0.02);
+        let behind = lake([-60.0, -10.0], [-10.0, 10.0], 3.0);
+        let above = lake([0.0, 60.0], [-40.0, 40.0], 12.0);
+        assert_eq!(choose(&cam, &[near_bank, pond, big, same, behind, above]), [0.0, -2.0]);
+        assert!(screen_area(&cam, &behind.bounds, behind.height) == 0.0, "behind the camera");
+        let whole = screen_area(&cam, &lake([-1000.0, 1000.0], [-1000.0, 1000.0], 0.0).bounds, 0.0);
+        assert!((whole - 4.0).abs() < 1e-3, "a plane under the whole screen covers all of it: {whole}");
+    }
+
+    /// A water part is a plane only flat and spread; templates in a
+    /// `water` folder are water.
+    #[test]
+    fn a_flat_part_of_a_water_template_is_a_plane() {
+        let flat = Aabb { min: [0.0, 0.0, 3.0], max: [9.0, 4.0, 3.004] };
+        assert!(WaterPlane::of(&flat).is_some_and(|p| (p.height - 3.002).abs() < 1e-5 && p.bounds == flat));
+        assert_eq!(WaterPlane::of(&Aabb { max: [9.0, 4.0, 4.0], ..flat }), None, "sloped");
+        assert_eq!(WaterPlane::of(&Aabb { max: [0.0, 4.0, 3.0], ..flat }), None, "a line");
+        assert_eq!(WaterPlane::of(&Aabb::EMPTY), None);
+        assert!(crate::world::is_water_template("shaders\\shader_templates\\water\\water_lake"));
+        assert!(!crate::world::is_water_template("shaders\\shader_templates\\opaque\\tex_bump_env"));
+    }
+
+    struct Probe(Option<u8>, Vec<WaterPlane>);
+    impl Stage for Probe {
+        fn name(&self) -> &'static str {
+            "probe"
+        }
+        fn layer(&self) -> Option<u8> {
+            self.0
+        }
+        fn water_planes(&self) -> Vec<WaterPlane> {
+            self.1.clone()
+        }
+        fn record(&mut self, _: &ExternalAttachments, _: &ViewInputs) -> StageWork {
+            unimplemented!("test: record")
+        }
+    }
+
+    fn stage(view: u8, layer: Option<u8>, planes: Vec<WaterPlane>) -> FrameOp {
+        FrameOp::Stage { slot: SlotAt { slot: Slot::Opaque, view }, stage: Box::new(Probe(layer, planes)) }
+    }
+
+    fn cameras() -> Cameras {
+        Cameras {
+            eye_view: false,
+            views: vec![(0, camera()), (1, camera())],
+            sealed: Vec::new(),
+            fog: Vec::new(),
+            aux: Vec::new(),
+            counts: Default::default(),
+        }
+    }
+
+    /// Planar and Full plan the view's mirrors after the op before its
+    /// first layer-8 stage, one slot each; Retail, a view without water
+    /// and a layer 8 that opens the frame plan none.
+    #[test]
+    fn mirrors_are_planned_before_the_views_layer_8() {
+        let water = lake([0.0, 60.0], [-40.0, 40.0], 0.0);
+        let pond = lake([10.0, 30.0], [-10.0, 10.0], -2.0);
+        let ops = vec![
+            stage(0, Some(7), Vec::new()),
+            stage(0, Some(8), vec![water]),
+            stage(0, Some(8), vec![pond]),
+            stage(1, Some(8), Vec::new()),
+        ];
+        for reflections in [Reflections::Planar, Reflections::Full] {
+            let planned = plan(&ops, &cameras(), RenderOptions { reflections, ..Default::default() });
+            assert_eq!(
+                planned,
+                [LakeMirror { at: 0, view: 0, slot: 0, height: 0.0 }, LakeMirror { at: 0, view: 0, slot: 1, height: -2.0 }]
+            );
+        }
+        assert!(plan(&ops, &cameras(), RenderOptions::default()).is_empty(), "Retail");
+        assert!(plan(&ops[1..], &cameras(), RenderOptions { reflections: Reflections::Planar, ..Default::default() })
+            .iter()
+            .all(|m| m.view != 0), "no op before the view's layer 8");
+    }
+}

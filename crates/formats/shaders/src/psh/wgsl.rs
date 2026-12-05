@@ -159,6 +159,18 @@ pub struct PixelOptions {
     /// persisted keys.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub ssr_planar: u8,
+    /// The pass is a water surface whose plane the frame graph mirrors (a
+    /// lake, not the ocean): its marked cube reflections ([`Self::ssr`])
+    /// fall back, where the march misses, to the view's lake mirror at the
+    /// fragment's pixel moved by the bump's distortion
+    /// ([`super::ssr::WGSL_LAKE`]), and to the cube where the view has no
+    /// mirror. The module then also declares the mirrors
+    /// ([`super::ssr::LAKE_BINDINGS`]). A program with a planar stage
+    /// ([`Self::ssr_planar`]) keeps that one. `false` (the default) is the
+    /// program without it, byte for byte, and is left out of persisted
+    /// keys.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ssr_mirror: bool,
     /// The stage that fetches the world's lightmap, when the pass draws
     /// the live sun (docs/rewrites/native-render/lighting/dynamic-lighting.md, "The frame"). Its
     /// plain 2D fetch is the indirect page `I`; the program also reads
@@ -1210,8 +1222,15 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
             && textures[i] == Some(TextureDim::D2)
     });
     let ssr_planar = if ssr_used { ssr_planar } else { None };
+    // A water pass the frame graph mirrors falls back to the view's lake
+    // mirror; the ocean's planar stage, where there is one, keeps its own.
+    let ssr_lake = ssr_used && ssr_planar.is_none() && options.ssr_mirror;
     if ssr_used {
-        s.push_str(super::ssr::WGSL);
+        if ssr_lake {
+            s.push_str(&super::ssr::wgsl_lake());
+        } else {
+            s.push_str(super::ssr::WGSL);
+        }
         if ssr_planar.is_some() {
             s.push_str(super::ssr::WGSL_PLANAR);
         }
@@ -1299,6 +1318,7 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
         // A reflection the screen is marched for first (`PixelOptions::ssr`).
         let reflect = |i: usize, cube: String, r: &str| match (ssr_stage(i), ssr_planar) {
             (false, _) => cube,
+            (true, None) if ssr_lake => format!("xps_ssr_fetch_lake({cube}, {r})"),
             (true, None) => format!("xps_ssr_fetch({cube}, {r})"),
             // The mirror's fetch as its own stage makes it: a miss shows
             // the planar reflection, not the cube.

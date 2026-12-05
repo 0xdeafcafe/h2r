@@ -10,7 +10,7 @@
 //! from the map file alone (`tags::material::ShaderLibrary`), so the
 //! game's glue and the editor load the same layers.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use frame_scene::{ItemKey, LayerItem, LayerOwner, LayerPass};
@@ -24,7 +24,7 @@ use crate::look::{self, Stage};
 use crate::object_lighting::ShaderValues;
 use crate::program;
 use crate::stage_images::{LayeredImages, StageDecoder, StageImages};
-use crate::world::{LightmapKey, Owner, World};
+use crate::world::{LightmapKey, Owner, WaterPlane, World};
 
 /// The cause a per-draw resolution is refused with when the view holds
 /// no shader library to resolve it from (a view not made by [`load`]).
@@ -104,6 +104,12 @@ pub struct LayerData {
     /// Each refused material's cause, for a host that names it when a
     /// part of it is to be drawn.
     pub material_refused: HashMap<u16, String>,
+    /// In the marched layer (8), each drawn part of a water template's
+    /// material that is one horizontal plane ([`WaterPlane::of`]): the
+    /// lakes the frame graph mirrors (`frame_graph::lake`), whose passes
+    /// compile with the lake's fallback (`program::lake_scope`). Empty in
+    /// every other layer.
+    pub water: HashMap<(Owner, u8), WaterPlane>,
 }
 
 impl LayerData {
@@ -249,6 +255,8 @@ pub fn load_with<R: std::io::Read + std::io::Seek>(
     let default_texture = lib.rasterizer_datum(tags::material::RASTERIZER_DEFAULT);
     out.default_texture = default_texture;
     let mut resolved: HashMap<u16, Arc<Material>> = HashMap::new();
+    // The materials of water templates, whose flat layer-8 parts are lakes.
+    let mut water: HashSet<u16> = HashSet::new();
     for &m in &materials {
         let Some(&shader) = shaders.get(usize::from(m)) else {
             *out.unresolved.entry("no shader".to_owned()).or_default() += 1;
@@ -276,6 +284,10 @@ pub fn load_with<R: std::io::Read + std::io::Seek>(
                     },
                 }),
             );
+        }
+        let template = map.tags().iter().find(|t| t.id == material.template).and_then(|t| t.name.as_deref());
+        if template.is_some_and(crate::world::is_water_template) {
+            water.insert(m);
         }
         out.materials.insert(shader.0, Arc::clone(&material));
         resolved.insert(m, material);
@@ -309,6 +321,9 @@ pub fn load_with<R: std::io::Read + std::io::Seek>(
                 continue; // the layer draws nothing of it
             }
             let properties = out.instances.get(&material.shader.0).map_or(&[][..], |i| i.properties.as_slice());
+            // A water template's marched passes fall back to the view's lake
+            // mirror where the march misses.
+            let _lake = program::lake_scope(layer == crate::frame_graph::reflections::LAYER && water.contains(&m));
             match compile(map, files, &lib, images, &mut out.layered, decoder, material, layer, selection, given, properties) {
                 Ok(p) => {
                     data.words
@@ -363,6 +378,9 @@ pub fn load_with<R: std::io::Read + std::io::Seek>(
             .iter()
             .filter_map(|&(k, (_, _, _, m))| Some((k, (m, shaders.get(usize::from(m))?.0))))
             .collect();
+        if layer == crate::frame_graph::reflections::LAYER {
+            data.water = water_planes(world, &data.part_set, &water);
+        }
         if !data.programs.is_empty() || !refused.is_empty() {
             eprintln!(
                 "native-layers: layer {layer}: {} materials translate, {} parts native; on the D3D path: {refused:?}",
@@ -375,6 +393,24 @@ pub fn load_with<R: std::io::Read + std::io::Seek>(
     }
     out.per_draw.get_mut().unwrap_or_else(|e| e.into_inner()).library = Some(lib);
     out
+}
+
+/// The drawn parts of `parts` whose material is in `water` and whose
+/// vertices are one horizontal plane ([`WaterPlane::of`]), by part.
+pub fn water_planes(
+    world: &World,
+    parts: &HashMap<(Owner, u8), (u16, u32)>,
+    water: &HashSet<u16>,
+) -> HashMap<(Owner, u8), WaterPlane> {
+    if water.is_empty() {
+        return HashMap::new();
+    }
+    world
+        .draws
+        .iter()
+        .filter(|d| water.contains(&d.material) && parts.contains_key(&(d.owner, d.part)))
+        .filter_map(|d| Some(((d.owner, d.part), WaterPlane::of(&d.bounds)?)))
+        .collect()
 }
 
 /// One material's passes of `layer`, compiled (with the rigid

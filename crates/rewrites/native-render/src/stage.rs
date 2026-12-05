@@ -392,6 +392,20 @@ pub trait Stage: Send {
     /// scene is drawn as it is.
     fn set_aux_depth(&mut self, _swaps: &[(frame_scene::AuxDepth, frame_scene::AuxDepth)]) {}
 
+    /// Set the objects' bounds for this draw: a stage whose mirrored draw
+    /// culls its objects against the mirror's volume
+    /// ([`crate::frame_graph::mirror::frustum_of`]) takes their spheres
+    /// from `scene`, the scene as drawn.
+    fn set_bounds(&mut self, _scene: &FrameScene) {}
+
+    /// The water planes this stage draws this frame: a layer-8 stage's
+    /// lakes ([`crate::world::WaterPlane`]), which the frame graph gives a
+    /// planar mirror each (`crate::frame_graph::lake`). None for any other
+    /// stage.
+    fn water_planes(&self) -> Vec<crate::world::WaterPlane> {
+        Vec::new()
+    }
+
     /// Whether the stage's draws march the view's copies when the frame
     /// has them (`ExternalAttachments::reflections`): its stage timing is
     /// then reported as `reflection_march`.
@@ -403,8 +417,9 @@ pub trait Stage: Send {
     /// pass, or commands encoded on their own.
     fn record(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork;
 
-    /// Whether the ocean's mirror draws this stage again
-    /// ([`FrameOp::Mirror`]): the opaque world and objects do, with
+    /// Whether the ocean's mirror ([`FrameOp::Mirror`]) and the lakes'
+    /// (`crate::frame_graph::lake`) draw this stage again: the opaque world
+    /// and objects do, and the sky in a lake's, with
     /// [`Stage::record_mirrored`].
     fn mirrors(&self) -> bool {
         false
