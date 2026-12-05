@@ -187,8 +187,18 @@ static NOTED: Mutex<Option<Start>> = Mutex::new(None);
 struct Running {
     start: Start,
     began: Instant,
+    /// When a call first found the machine past the payload ([`observe`]):
+    /// the line's time ends here, not at the idle call, which can come
+    /// frames later (the launch's main menu copy is followed by the menu's
+    /// load before the main loop's first call).
+    ended: Option<Instant>,
     /// The payload bytes the host copied ([`advance`]).
     host: u64,
+}
+
+/// The states a payload is copied in: 11 submits a chunk's job, 12 takes it.
+fn in_payload(state: u32) -> bool {
+    matches!(state, PAYLOAD | 12)
 }
 
 static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
@@ -208,11 +218,27 @@ pub fn note_start(start: Start, files: &dyn PayloadFiles) {
     }
     *noted = Some(start);
     drop(noted);
-    let previous = running().replace(Running { start, began: Instant::now(), host: 0 });
+    let previous = running().replace(Running {
+        start,
+        began: Instant::now(),
+        ended: None,
+        host: 0,
+    });
     if let Some(p) = previous {
         report(&p);
     }
     files.note_source(start.slot_file, start.source);
+}
+
+/// The machine's state as a call to it begins: once it is out of the
+/// payload's states, the payload [`note_start`] began has ended.
+pub fn observe(state: u32) {
+    if in_payload(state) {
+        return;
+    }
+    if let Some(r) = running().as_mut() {
+        r.ended.get_or_insert_with(Instant::now);
+    }
 }
 
 /// The machine is idle (state 0): the payload copied since [`note_start`]
@@ -230,19 +256,24 @@ fn mb(bytes: u64) -> f64 {
 }
 
 /// One line a slot copy: `direct` when the host copied its payload's
-/// chunks, `in-frame` when the game's own jobs copied all of it.
+/// chunks, `in-frame` when the game's own jobs copied all of it. The time
+/// is the payload's, from its first chunk to the first call past it.
 fn report(r: &Running) {
+    logging::info!(target: "map_copy", "{}", line(r, Instant::now()));
+}
+
+fn line(r: &Running, now: Instant) -> String {
     let payload = u64::from(r.start.total.saturating_sub(0x800));
     let mode = if r.host > 0 { "direct" } else { "in-frame" };
-    logging::info!(
-        target: "map_copy",
+    let ended = r.ended.unwrap_or(now);
+    format!(
         "slot {}: {mode}, {:.1} MB in {} ms ({:.1} MB by the host, {:.1} MB in the game's frames)",
         r.start.slot,
         mb(payload),
-        r.began.elapsed().as_millis(),
+        ended.saturating_duration_since(r.began).as_millis(),
         mb(r.host),
         mb(payload.saturating_sub(r.host)),
-    );
+    )
 }
 
 static CENSUS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
