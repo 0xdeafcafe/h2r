@@ -497,7 +497,6 @@ fn gate(m: &dyn GuestMemory) -> Result<String, guest_layout::memory::MemFault> {
     const NO_BLEND: u32 = 0x0045_dbd8;
     const GLOBALS: u32 = 0x004e_8c20;
     const PLAYERS: u32 = 0x004e_8c24;
-    const BLOCKS: u32 = 0x004e_9bc8;
     let observer = m.u32(OBSERVER)?;
     if observer != 0 && m.u8(observer)? == 0 && m.u16(observer.wrapping_add(2))? & 1 != 0 {
         return Ok("observer_unit".to_owned());
