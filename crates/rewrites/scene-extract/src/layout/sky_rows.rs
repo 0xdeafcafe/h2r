@@ -23,6 +23,12 @@
 //!
 //! A model with flag bit 2 (`mode +0x4`, one matrix only) is declined,
 //! `palette`.
+//!
+//! The cut draws the sky without `0x0003e380`, so no guest section is
+//! loaded: [`rows_of`] takes the node map from the caller, which read the
+//! section's raw block itself (the bytes the loaded section's `+0x64`
+//! holds). Converted Halo 1 skies are palette sections (`SECTION_NODE`
+//! -1, `h1_assets::models::mode`), so they always take this path.
 
 use super::decorators::SCENARIO;
 use super::object_nodes::{MODEL_SECTIONS, Row, SECTION_NODE, SECTION_STRIDE, TAG_INSTANCES};
@@ -161,7 +167,21 @@ pub fn native_rows(mem: &dyn GuestRead, esp: u32) -> Result<Vec<Row>, &'static s
     let section = stack(0x24).ok_or("sky")?;
     let sections = field(mem, model, MODEL_SECTIONS).ok_or("sky")?;
     let offset = section.checked_sub(sections).filter(|o| o % SECTION_STRIDE == 0).ok_or("sky")?;
-    rows_of(mem, offset / SECTION_STRIDE)
+    let section = offset / SECTION_STRIDE;
+    rows_of(mem, section, || loaded_node_map(mem, sections + section * SECTION_STRIDE))
+}
+
+/// The node map of the section `0x0003e380` loaded (`section +0x34`, its
+/// `+0x64` count and `+0x68` bytes), as `0x00137ac0` reads it at the
+/// guest's strip; `map` when the section is not loaded or the map does
+/// not read.
+fn loaded_node_map(mem: &dyn GuestRead, section: u32) -> Result<Vec<u8>, &'static str> {
+    let loaded = field(mem, section, SECTION_LOADED).filter(|&a| a != 0).ok_or("map")?;
+    let (entries, map) = (field(mem, loaded, NODE_MAP).ok_or("map")?, field(mem, loaded, NODE_MAP + 4).ok_or("map")?);
+    if entries as usize > super::object_nodes::MAX_PALETTE {
+        return Err("map");
+    }
+    (0..entries).map(|j| Ok((mem.read_u32(map.checked_add(j).ok_or("map")?).ok_or("map")? & 0xff) as u8)).collect()
 }
 
 /// The render model data of the view's sky (`[0x004b9eec]`, the
@@ -187,7 +207,18 @@ pub fn sky_and_model(mem: &dyn GuestRead) -> Result<(u32, u32), &'static str> {
 /// sky's transform with no strip on the stack: what the cut draws when
 /// `0x0003ede0` is passed over. Refusals as [`native_rows`]'s, and
 /// `sky` for a section past the model's.
-pub fn rows_of(mem: &dyn GuestRead, section: u32) -> Result<Vec<Row>, &'static str> {
+///
+/// `node_map` gives a palette section's node map, asked for only when
+/// the section has no single node. The cut never runs `0x0003e380`, so
+/// the guest's section is not loaded and its `+0x34` stays null: the
+/// native draw passes the map of the section it read itself
+/// (`tags::model::Section::node_map`), the bytes `0x0003e380` loads from
+/// the same raw block.
+pub fn rows_of(
+    mem: &dyn GuestRead,
+    section: u32,
+    node_map: impl FnOnce() -> Result<Vec<u8>, &'static str>,
+) -> Result<Vec<Row>, &'static str> {
     let (sky, model) = sky_and_model(mem)?;
     if section >= field(mem, model, MODEL_SECTIONS - 4).ok_or("sky")? {
         return Err("sky");
@@ -228,15 +259,13 @@ pub fn rows_of(mem: &dyn GuestRead, section: u32) -> Result<Vec<Row>, &'static s
             }
             let mut matrices = (0..count).map(node_at).collect::<Result<Vec<_>, _>>()?;
             compound(mem, model, &mut matrices)?;
-            let loaded = field(mem, section, SECTION_LOADED).filter(|&a| a != 0).ok_or("map")?;
-            let (entries, map) = (field(mem, loaded, NODE_MAP).ok_or("map")?, field(mem, loaded, NODE_MAP + 4).ok_or("map")?);
-            if entries == 0 || entries as usize > super::object_nodes::MAX_PALETTE {
+            let map = node_map()?;
+            if map.is_empty() || map.len() > super::object_nodes::MAX_PALETTE {
                 return Err("map");
             }
-            let mut rows = Vec::with_capacity(entries as usize * 3);
-            for j in 0..entries {
-                let index = mem.read_u32(map.checked_add(j).ok_or("map")?).ok_or("map")? & 0xff;
-                rows.extend(matrices.get(index as usize).ok_or("map")?);
+            let mut rows = Vec::with_capacity(map.len() * 3);
+            for &index in &map {
+                rows.extend(matrices.get(usize::from(index)).ok_or("map")?);
             }
             rows
         }
@@ -376,8 +405,9 @@ mod tests {
         let rows = native_rows(&mem, esp).unwrap();
         assert_eq!(rows, vec![[2.0, 0.0, 0.0, 10.0], [0.0, 2.0, 0.0, 20.0], [0.0, 0.0, 2.0, 30.0]]);
         // The cut's rows: the same section, no strip on the stack.
-        assert_eq!(rows_of(&mem, 1), Ok(rows.clone()));
-        assert_eq!(rows_of(&mem, 2), Err("sky"), "past the model's sections");
+        let unasked = || -> Result<Vec<u8>, &'static str> { panic!("a single-node section has no palette") };
+        assert_eq!(rows_of(&mem, 1, unasked), Ok(rows.clone()));
+        assert_eq!(rows_of(&mem, 2, unasked), Err("sky"), "past the model's sections");
         mem.w(REST_COUNT, 3);
         assert_eq!(native_rows(&mem, esp), Err("rest"), "the rest pose is another model's");
         mem.w(REST_COUNT, 2);
@@ -410,6 +440,14 @@ mod tests {
         let node0 = [[2.0, 0.0, 0.0, 12.0], [0.0, 2.0, 0.0, 20.0], [0.0, 0.0, 2.0, 30.0]];
         let blend = [[2.0, 0.0, 0.0, 10.5], [0.0, 2.0, 0.0, 20.0], [0.0, 0.0, 2.0, 30.0]];
         assert_eq!(native_rows(&mem, esp), Ok([blend, node0].concat()));
+        // The cut: the guest's section is not loaded; the draw's own map
+        // gives the same palette.
+        mem.w(section + SECTION_LOADED, 0);
+        assert_eq!(native_rows(&mem, esp), Err("map"), "the section is not loaded");
+        assert_eq!(rows_of(&mem, 1, || Ok(vec![2, 0])), Ok([blend, node0].concat()));
+        assert_eq!(rows_of(&mem, 1, || Ok(Vec::new())), Err("map"), "an empty map names no matrix");
+        assert_eq!(rows_of(&mem, 1, || Ok(vec![3])), Err("map"), "past the matrices made");
+        mem.w(section + SECTION_LOADED, loaded);
         mem.w(map + 1, 3);
         assert_eq!(native_rows(&mem, esp), Err("map"), "past the matrices made");
         mem.w(model + MODE_FLAGS, ONE_MATRIX);
