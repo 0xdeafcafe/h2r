@@ -1967,6 +1967,53 @@ fn foot_kinds_keep_their_materials() {
     assert_eq!(e[0].at("unknown_16"), Some(&Val::Bytes(vec![1, 0])));
 }
 
+/// Halo 1's object impact (kind 8) and vehicle kinds (9, 10) land where
+/// Halo 2's weapons, casings and vehicles keep theirs (10, 11, 12); the
+/// walk to landing kinds keep their index, and the kinds with no known
+/// Halo 2 home have none. Before, only kinds 0 to 5 were written, so a
+/// dropped weapon, a shell casing and a skidding vehicle played nothing.
+#[test]
+fn halo1_foot_kinds_land_at_their_halo2_kinds() {
+    use crate::rebuild::{FootKind, FootLine, foot, foot_kind};
+    use tags::defs::{self, Defs, Val};
+    let got: Vec<Option<usize>> = (0..14).map(foot_kind).collect();
+    assert_eq!(
+        got,
+        [
+            Some(0),
+            Some(1),
+            Some(2),
+            Some(3),
+            Some(4),
+            Some(5),
+            None,
+            None,
+            Some(10),
+            Some(11),
+            Some(12),
+            None,
+            None,
+            None
+        ]
+    );
+    // A weapon's impact sounds written at kind 10, the kinds before empty.
+    let mut kinds = vec![FootKind::default(); 11];
+    kinds[foot_kind(8).unwrap()].sounds =
+        vec![FootLine { material: "tough_terrain_dirt", index: 7, tag: local(1) }];
+    let root = foot(&kinds).unwrap();
+    let d = Defs::builtin().group(FourCC(*b"foot")).unwrap();
+    let r = defs::from_built(d, &root).unwrap();
+    let Some(Val::Block(out)) = r.at("effects") else { panic!() };
+    assert_eq!(out.len(), 11);
+    let filled: Vec<usize> = out
+        .iter()
+        .enumerate()
+        .filter(|(_, k)| matches!(k.at("sounds"), Some(Val::Block(s)) if !s.is_empty()))
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(filled, [10]);
+}
+
 /// An `hlmt`'s materials follow its `coll`'s: one per collision material
 /// in order, named as it, mapped through its Halo 1 type to the global
 /// material and that material's index in the globals; a type with no

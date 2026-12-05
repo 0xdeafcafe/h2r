@@ -149,7 +149,10 @@ them into the converted graph (`add_sound_events`): the sounds `h1objects`
 converted, in order, and one event per animation that plays one; a sound that
 did not convert takes its events with it. The weapons' first-person graphs and
 the vehicle graphs the object converter builds carry them
-(`Converter::graph_sounds`, `crates/tools/h1objects/src/convert_arsenal.rs`).
+(`Converter::graph_sounds`, `crates/tools/h1objects/src/convert_arsenal.rs`),
+and so does every graph the tag store keeps (`models::store::graph_to_store`,
+each sound named by its `halo1\` key; `a_stored_graph_keeps_its_animation_sounds`):
+the first-person reloads, readies, melees and the cyborg's body falls.
 
 ## What's left
 

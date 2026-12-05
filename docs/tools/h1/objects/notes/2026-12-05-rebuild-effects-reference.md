@@ -84,9 +84,20 @@ then a word that is 2 on most sound elements and 1 on every effect element
 character's `foot` kinds 0, 1, 3, 4 play walk, run, shuffle and jump sounds
 and kind 2 none (`halo2_foot_survey`).
 
-Halo 1's `foot` (`h1::Foot`, `halo1_foot_survey`): six kinds (`0x1c`), each 32
-materials (`0x30`: effect `+0`, sound `+0x10`) in Halo 1's material order,
-named by their sounds (walk, run, none, shuffle, jump up, landing).
+Halo 1's `foot` (`h1::Foot`, `halo1_foot_survey`): kinds of `0x1c`, each 32
+materials (`0x30`: effect `+0`, sound `+0x10`) in Halo 1's material order.
+A character's has six, named by their sounds (walk, run, none, shuffle,
+jump up, landing); a weapon's or shell casing's has nine, a vehicle's
+thirteen. Where each kind goes (`rebuild::FOOT_KINDS`, V on Blood Gulch of
+both discs, read from the cache files):
+
+| Halo 1 kind | Fills it on Blood Gulch | Halo 2 kind | Fills it on Halo 2's Blood Gulch |
+|---|---|---|---|
+| 0 to 5 | characters: walk, run, none, shuffle, jump, landing | same index | characters: walk, run, none, shuffle, jump |
+| 8 | `material_effects\weapon` (12 impact sounds), shell casings (10 each) | 10 | every weapon foot; casing feet fill only 10 |
+| 9 | `vehicles\vehicle`: skids, `water_driving` (5 sounds, 27 effects) | 11 | every vehicle foot; `vehicle` 33 skid sounds |
+| 10 | `vehicles\vehicle`: skids, `vehicle_impact` (7 sounds, 27 effects) | 12 | every vehicle foot; `vehicle` 7 impact sounds |
+| 6, 7, 11, 12 | nothing | none | a kind that holds one is reported |
 
 ### Lens flares, debris and light fixtures (`lens`, `garb`, `lifi`)
 
