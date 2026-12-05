@@ -393,7 +393,7 @@ pub fn hud(src: &mut Source, d: &dyn Describe, modes: &[Mode]) -> Result<Report>
         return Ok(r);
     }
     let compiled = compile::compile(&hud, &t)?;
-    modes_static(&mut r, &hud, &compiled);
+    modes_static(&mut r, &hud, &compiled, d.partial_modes());
     // Glyphs.
     match src.fonts.as_ref() {
         None => r.skip(
@@ -416,7 +416,7 @@ pub fn hud(src: &mut Source, d: &dyn Describe, modes: &[Mode]) -> Result<Report>
         let st = preview::retail_states(mode, src.words).remove(0);
         for (s, v) in &states {
             let shot = preview::shot(src, &hud, &compiled, monitor, s, v, &d.world(s), &st)?;
-            per_shot(&mut r, src, &hud, v, &shot, &covers);
+            per_shot(&mut r, src, &hud, v, &shot, &covers, d.over_prompt_modes());
             r.shots.push(shot);
         }
     }
@@ -425,7 +425,7 @@ pub fn hud(src: &mut Source, d: &dyn Describe, modes: &[Mode]) -> Result<Report>
 
 /// The modes rule on the compiled bytes: a text hidden in a mode has no
 /// font there, and the widgets of the HUD agree on the modes they show in.
-fn modes_static(r: &mut Report, hud: &Hud, c: &Compiled) {
+fn modes_static(r: &mut Report, hud: &Hud, c: &Compiled, partial: &[Mode]) {
     let back = c.as_hud_edit(preview::KIT_BASE);
     for m in [Mode::Half, Mode::Quarter] {
         let widgets: Vec<_> = hud
@@ -435,7 +435,7 @@ fn modes_static(r: &mut Report, hud: &Hud, c: &Compiled) {
             .collect();
         let (shown, hidden): (Vec<_>, Vec<_>) =
             widgets.iter().partition(|e| e.at.offset(m).is_some());
-        if !shown.is_empty() && !hidden.is_empty() {
+        if !shown.is_empty() && !hidden.is_empty() && !partial.contains(&m) {
             let ids = |v: &[&&crate::model::Element]| {
                 v.iter().map(|e| e.id.to_owned()).collect::<Vec<_>>()
             };
@@ -486,6 +486,7 @@ fn per_shot(
     values: &Values,
     s: &Shot,
     retail: &[(String, Cover)],
+    over_prompt: &[Mode],
 ) {
     let state = Some(s.state.clone());
     let mode = Some(s.mode);
@@ -689,6 +690,9 @@ fn per_shot(
             }
             for c in claims(d) {
                 for (what, rr) in RESERVED {
+                    if what == "the prompt line" && over_prompt.contains(&s.mode) {
+                        continue;
+                    }
                     if let Some(x) = c.intersect(&rr) {
                         r.push(f(
                             Check::Retail,
