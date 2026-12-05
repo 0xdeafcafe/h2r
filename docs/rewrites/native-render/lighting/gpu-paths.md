@@ -1,0 +1,59 @@
+# GPU paths: step 5 of the lightmap bake on the device
+
+Status: Built. The CPU's paths are its oracle; its times are not measured.
+Code: `crates/tools/light-bake/src/gpu_paths.rs` (`PathTracer`), `crates/tools/light-bake/src/gpu_paths.wgsl`. Tests: `crates/tools/light-bake/src/gpu_paths/tests.rs`.
+Switch: none.
+
+Step 5 (Paths) of [gpu-lightmaps.md](gpu-lightmaps.md) ("The bake") on
+the GPU, so a disc's bake is bound by the ray rate, not the CPU. The rule
+that must hold: the same seeds give the CPU's paths (`paths::bake_page`),
+within float rounding.
+
+## How it works
+
+`light_bake::gpu_paths::PathTracer` runs step 5 as a wavefront around
+`gpu::Tracer`, in `gpu_paths.wgsl`. A pass takes one sample of every
+texel that is not done, in chunks of `gpu_paths::CHUNK` paths, in one
+submission:
+
+| Kernel | Does |
+|---|---|
+| `generate` | a path a texel: the footprint point, the R2 point and the stream of `paths::sample`, from the texel's key (`paths::texel_key`) |
+| trace, `shade` (three rounds) | the hit's glow and albedo (`Look`), a shadow ray to each sun's disc and to one chosen light with the light it would bring held aside, the bounce; a miss takes the sky's bin, the third hit the surfel tail |
+| trace, `resolve` (the first two rounds) | adds the held light of each shadow ray that met nothing |
+| `emit` | each path's direction in the tangent frame, radiance and buried flag, read back |
+
+The CPU's `Accumulator` sums the samples read back, so the done test, the
+layers and the noise bar are the CPU path's own. Every number a path
+draws comes from its texel's stream in the CPU's order: the same seeds
+give the same paths but for a ray Metal's fast math parts at an edge.
+
+| Input | On the device |
+|---|---|
+| triangles | normal, material, cluster, by input index |
+| looks, suns, lights | albedo and glow; each sun's frame, disc and strength; each light's position, radius or frustum and strength. A light with a gel is not carried: the BSP's paths run on the CPU |
+| sky | `gpu_paths::SkyTable`: the bins' directions, each sky's fitted radiance in them (`cache::Baseline::sky`), each cluster's sky. A ray leaving a texel takes the texel's sky, one leaving a hit the sky of the hit triangle's cluster |
+| tail | the surfels' cells in an open-addressed table (`cell_hash`), their positions and solved radiance: `Transport::surfel_at`'s cell, then the nearest in the 26 about it |
+
+`bake_bsp` runs the paths on the GPU when its input has a sky table
+(`BspInput::sky_table`, which `h2 lighting lightmaps` gives). A scene or
+a page over the device's largest storage binding runs on the CPU, named
+once on stderr; `Baked::gpu_pages` counts the pages that did not.
+`bake_with_tail` runs them on the CPU with any tail.
+
+| Proof | Test |
+|---|---|
+| on `rooms` levels open to the sky, with a sun, a point light, a frustum, a glowing grate, the sky's bins and a tail with holes, the GPU's ambient and SH gradients are within 3% of the CPU's after 24 samples, summed over two pages, and a second run is the same | `gpu_paths::tests::the_gpu_paths_match_the_cpu_on_rooms` |
+| the closed white box within 1% of the closed form | `gpu_paths::tests::a_closed_white_box_bakes_the_closed_form_on_the_gpu` |
+| `bake_bsp` takes the GPU and ends the paths in the cache's solve | `gpu_paths::tests::bake_bsp_runs_the_paths_on_the_gpu` |
+
+All skip with no device.
+
+## Not verified
+
+- The time per BSP at each tier on the M1 Max, and the share of it the
+  read back and the CPU's accumulate take.
+- That the GPU stays within 3% of the CPU on disc BSPs.
+- That a texel's sky by the cluster of its position, and a hit's by its
+  triangle's cluster, match the CPU's by the cluster of each ray's
+  lifted origin on the disc.
