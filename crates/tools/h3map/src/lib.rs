@@ -1,0 +1,65 @@
+//! Halo 3 (Xbox 360, retail) cache file reader: cache version 11, big-endian.
+//!
+//! A map is a `0x3000`-byte header and four sections (debug, resource, tag,
+//! locale), each mapped to the file by its own offset mask. [`H3Map`] reads the
+//! header, the tag index and the tag names; [`resource`] reads the `zone` tag's
+//! resource table and the `play` tag's pages, and reads a page from the map or
+//! from `shared.map`, `mainmenu.map` or `campaign.map`. [`disc`] opens a map
+//! on the Xbox 360 disc image.
+//!
+//! No game data is in this crate or its tests: the tests build invented maps in
+//! memory, and the tests on the owner's disc skip without it. See
+//! `docs/tools/h3/map-format.md` for the format.
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+pub mod disc;
+mod header;
+mod map;
+pub mod resource;
+#[cfg(test)]
+mod testing;
+#[cfg(test)]
+mod tests;
+
+pub use header::{Header, MapType, Section, SectionKind};
+pub use map::{FourCc, Group, H3Map, TagEntry, TagId};
+
+/// A malformed, unsupported or unreadable Halo 3 cache file.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    /// The backing stream failed, or a page's Deflate stream is corrupt.
+    #[error("map I/O: {0}")]
+    Io(#[from] std::io::Error),
+    /// A structural invariant was violated.
+    #[error("invalid Halo 3 map: {0}")]
+    Invalid(String),
+    /// The cache version is not the retail Xbox 360 one this reader knows.
+    #[error("unsupported cache: {0}")]
+    Unsupported(String),
+    /// An address or range falls outside the region it must be in.
+    #[error("{what} range {offset:#x}+{size:#x} exceeds {limit:#x}")]
+    Bounds {
+        /// The range's purpose.
+        what: &'static str,
+        /// Requested offset or address.
+        offset: u64,
+        /// Requested byte count.
+        size: u64,
+        /// Exclusive upper bound.
+        limit: u64,
+    },
+    /// No tag has this datum, or no tag matches a query.
+    #[error("tag not found")]
+    TagNotFound,
+    /// A page read produced the wrong number of bytes, or names a map the
+    /// caller did not supply.
+    #[error("page: {0}")]
+    Page(String),
+    /// The disc has no such file, or is not an Xbox 360 disc.
+    #[error("disc: {0}")]
+    Disc(String),
+}
+
+/// Result alias for this crate.
+pub type Result<T> = std::result::Result<T, Error>;
