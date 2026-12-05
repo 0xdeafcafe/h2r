@@ -10,6 +10,10 @@
 //! time from the sun layers, and only sun light that arrives by a bounce
 //! is in `ambient`. Placed lights reach the bundle through that solve.
 //!
+//! The bundle is named by the state hash the caller gives
+//! ([`BspInput::state_hash`], `content::lightmap_recipe::state_hash`), and
+//! the recipe sets Final's density and the sun disc's radius.
+//!
 //! [`bake_bsp`] runs the paths on the GPU ([`crate::gpu_paths`]) when the
 //! input carries the sky as a table ([`BspInput::sky_table`]); a page the
 //! device cannot hold, or a scene it cannot carry, runs on the CPU
@@ -28,13 +32,14 @@ use crate::sun::{self, SunParams};
 use crate::transport::Transport;
 use crate::{Sources, SunLight, V3, World};
 use anyhow::{Result, ensure};
+use content::Sha256;
 use content::lightmap_bundle::{Bundle, Manifest, Sun};
-use content::{Hasher, Sha256};
+use content::lightmap_recipe::{self as recipe, Recipe};
 use std::time::Instant;
 
 /// Bumped whenever the bake's output changes for the same inputs; part of
 /// the state hash.
-pub const BAKE_VERSION: u32 = 1;
+pub use content::lightmap_recipe::BAKE_VERSION;
 
 /// How good a bake is and how long it takes ("Tiers and times").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,12 +65,10 @@ impl Tier {
         Tier::ALL.into_iter().find(|t| t.name() == s)
     }
 
-    /// Texels a retail texel gives on each axis.
-    pub fn density(self) -> u32 {
-        match self {
-            Tier::Draft | Tier::Standard => 1,
-            Tier::Final => 2,
-        }
+    /// Texels a retail texel gives on each axis under `recipe`: Draft and
+    /// Standard 1x, Final the recipe's density.
+    pub fn density(self, r: &Recipe) -> u32 {
+        u32::from(recipe::Tier::from(self).density(r))
     }
 
     /// Rays a texel takes at the sun's disc.
@@ -104,6 +107,26 @@ impl Tier {
     }
 }
 
+impl From<Tier> for recipe::Tier {
+    fn from(t: Tier) -> Self {
+        match t {
+            Tier::Draft => recipe::Tier::Draft,
+            Tier::Standard => recipe::Tier::Standard,
+            Tier::Final => recipe::Tier::Final,
+        }
+    }
+}
+
+impl From<recipe::Tier> for Tier {
+    fn from(t: recipe::Tier) -> Self {
+        match t {
+            recipe::Tier::Draft => Tier::Draft,
+            recipe::Tier::Standard => Tier::Standard,
+            recipe::Tier::Final => Tier::Final,
+        }
+    }
+}
+
 /// A sky light that lights the BSP.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SunBake {
@@ -130,6 +153,11 @@ pub struct BspInput<'a> {
     pub map_checksum: u32,
     pub structure_checksum: u32,
     pub bsp: u16,
+    /// The BSP's recipe, resolved over the package stack.
+    pub recipe: &'a Recipe,
+    /// The state hash the bundle is named by: the recipe, the light state,
+    /// the checksums and [`BAKE_VERSION`] (`content::lightmap_recipe::state_hash`).
+    pub state_hash: Sha256,
     pub world: &'a World<'a>,
     /// The coverage the tracer's alpha tests read.
     pub masks: &'a Masks,
@@ -157,36 +185,6 @@ pub struct Baked {
     pub tail: &'static str,
     /// Pages whose paths ran on the GPU; the rest ran on the CPU.
     pub gpu_pages: usize,
-}
-
-/// The provisional state hash: the BSP's checksums, the tier, the page
-/// scale, the suns and the bake's version. Slice 4's hash (the recipe,
-/// patches, fixtures and glow inputs) replaces it; the manifest's
-/// checksums are what the game matches a bundle by until then.
-pub fn state_hash(
-    map_checksum: u32,
-    structure_checksum: u32,
-    tier: Tier,
-    scale: u8,
-    suns: &[SunBake],
-    version: u32,
-) -> Sha256 {
-    let mut h = Hasher::default();
-    h.update(b"h2lm-state-provisional");
-    for v in [map_checksum, structure_checksum, version] {
-        h.update(&v.to_le_bytes());
-    }
-    h.update(tier.name().as_bytes());
-    h.update(&[scale]);
-    h.update(&(suns.len() as u32).to_le_bytes());
-    for s in suns {
-        h.update(&s.sky.to_le_bytes());
-        h.update(&s.light.to_le_bytes());
-        for v in s.direction.into_iter().chain(s.colour) {
-            h.update(&v.to_bits().to_le_bytes());
-        }
-    }
-    h.finish()
 }
 
 /// Bakes one BSP. `cache` is its transport and the fitted baseline's
@@ -292,7 +290,7 @@ fn bake(
             }
         }
     };
-    let density = tier.density();
+    let density = tier.density(input.recipe);
     let (mut texels, mut samples, mut gpu_pages) = (0u64, 0u64, 0usize);
     let mut pages = Vec::new();
     for spec in input.pages {
@@ -303,7 +301,10 @@ fn bake(
             .suns
             .iter()
             .map(|s| {
-                let params = SunParams::new(s.direction, tier.sun_rays());
+                let params = SunParams {
+                    radius_degrees: input.recipe.sun_radius_deg,
+                    ..SunParams::new(s.direction, tier.sun_rays())
+                };
                 let visibility = sun::visibility(&tracer, input.mesh, &page, &params);
                 sun_layer(
                     &page,
@@ -328,14 +329,7 @@ fn bake(
         pages.push(finish::finish(&page, &baked, &layers, Options::default()));
     }
     let scale = density as u8;
-    let state_hash = state_hash(
-        input.map_checksum,
-        input.structure_checksum,
-        tier,
-        scale,
-        input.suns,
-        BAKE_VERSION,
-    );
+    let state_hash = input.state_hash;
     let manifest = Manifest::new(
         input.map,
         input.map_checksum,

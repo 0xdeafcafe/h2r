@@ -178,6 +178,12 @@ pub(crate) fn upload_device() -> (wgpu::Device, wgpu::Queue) {
     RENDER_DEVICE.get().cloned().unwrap_or_else(|| unimplemented!("world: a load with no renderer installed"))
 }
 
+/// The renderer's device and queue, `None` before the renderer is
+/// installed: the lightmap bake queue runs on them (`lightmap_queue`).
+pub(crate) fn render_device() -> Option<(wgpu::Device, wgpu::Queue)> {
+    RENDER_DEVICE.get().cloned()
+}
+
 /// The active BSP. The index and activation distinguish reused addresses
 /// within a map and a reload of the same map.
 #[derive(Clone, PartialEq, Eq)]
@@ -1552,17 +1558,19 @@ fn load_ready(
     // or not. A bake that is installed and refused says why, once.
     // Our own lightmap bundle (docs/rewrites/native-render/lighting/gpu-lightmaps.md,
     // "What layer 3 draws") comes first: a BSP with one never reads a split.
-    // A bundle that is there and refused says why, once, and the BSP draws
-    // retail's lightmaps.
+    // The loader takes the bundle of the BSP's state hash, else a stale one
+    // of its structure, else retail's lightmaps ("Install"); the choice and
+    // why are logged once and read by `lighting.state`, and a stale or
+    // missing bundle is queued for the game's own bake (`lightmap_queue`).
     let bundle = {
-        let header = map.header();
-        match crate::relight::load_bundle(&header.name, key.index, checksum, header.checksum) {
-            Ok(bundle) => bundle.map(Arc::new),
-            Err(why) => {
-                logging::info!(target: "native_world", "{} BSP {}: no lightmap bundle, the Lightmaps row draws retail's ({why})", key.map, key.index);
-                None
-            }
-        }
+        let (name, map_checksum) = {
+            let header = map.header();
+            (header.name.clone(), header.checksum)
+        };
+        let (expected, recipe) = crate::lightmap_queue::expected_state(&mut map, &name, checksum, map_checksum);
+        let chosen = crate::relight::load_bundle(&name, key.index, checksum, map_checksum, &expected);
+        crate::lightmap_queue::loaded(&name, key.index, &chosen, expected, recipe);
+        chosen.bundle.map(Arc::new)
     };
     // The objects' lighting samples the last BSP's bundle no more; this
     // BSP's is installed once it draws.

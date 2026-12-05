@@ -562,6 +562,17 @@ pub fn run(args: Vec<String>) -> Result<()> {
     run_with_theater(args, Some(theater::open_library))
 }
 
+/// One job of the game's lightmap bake queue, through `h2 lighting
+/// lightmaps`'s bake on the game's device.
+fn bake_lightmaps(
+    job: &game::lightmap_queue::Job,
+    device: &light_bake::wgpu::Device,
+    queue: &light_bake::wgpu::Queue,
+) -> std::result::Result<content::lightmap_recipe::BakeOutput, String> {
+    cmd_live::lighting::bake_for_game(&job.map, job.bsp, job.tier, &job.root, device, queue)
+        .map_err(|e| format!("{e:#}"))
+}
+
 pub(crate) fn run_with_theater(
     args: Vec<String>,
     open_library: Option<boot::theater_ui::adapter::OpenLibrary>,
@@ -578,6 +589,9 @@ pub(crate) fn run_with_theater(
     // rows and `--set voice.microphone=...`: listed once, before any
     // setting is read.
     boot::voice_settings::use_host_devices(&audio::voice::HostDevices);
+    // The game's lightmap bake queue bakes through the CLI's own bake
+    // (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "Install").
+    game::lightmap_queue::set_baker(std::sync::Arc::new(bake_lightmaps));
     let tmp = std::env::temp_dir();
     let mut out = std::env::var_os("H2_IMAGE")
         .filter(|value| !value.is_empty())

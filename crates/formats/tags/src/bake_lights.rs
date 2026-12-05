@@ -1,0 +1,192 @@
+//! The light state a lightmap bake depends on, as the state hash takes it
+//! (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "Install";
+//! `content::lightmap_recipe::state_hash`).
+//!
+//! [`read`] reads the map as it is loaded, patches applied, into named
+//! parts of plain values: each of the scenario's skies with each light's
+//! yaw, pitch and parameter block, each light fixture placement, and each
+//! `ligh` a fixture places with its shape, colour and intensity fields and
+//! function data. A tag is named by its path, never by its datum, and no
+//! pointer is in a part, so a map whose tags were laid out anew reads the
+//! same parts. `h2 lighting lightmaps` and the game's loader both call it,
+//! so a bundle the CLI bakes matches the game's BSP when their lights do.
+//!
+//! The skies and fixtures are the scenario's, every BSP's: a light of
+//! another BSP changing makes this BSP's bundle stale too.
+use std::collections::BTreeMap;
+use std::io::{Read, Seek};
+
+use map::{FourCC, Map, TagId};
+
+use crate::effects::light::{LIGHT_SIZE, Light};
+use crate::effects::{self, Ctx, Rec};
+use crate::lighting::{Atmosphere, Sky};
+use crate::{Error, Result};
+
+/// The scenario root bytes read: through the light fixture palette.
+const SCENARIO_HEAD: usize = 0xf8;
+/// The scenario's `skies` block (stride 8, a tag reference each).
+const SKIES: usize = 0x8;
+/// The scenario's light fixture placements (stride 0x6c) and their palette
+/// (stride 0x28, a `ligh` reference at +0); the offsets
+/// `h2 lighting`'s lamp reader takes (docs/formats/tags/effects.md).
+const FIXTURES: usize = 0xe8;
+const FIXTURE_STRIDE: usize = 0x6c;
+const PALETTE: usize = 0xf0;
+const PALETTE_STRIDE: usize = 0x28;
+/// The `ligh` root's value ranges: everything but its tag references
+/// (+0x78, +0x90, +0x9c, +0xdc) and block headers (+0xc4, +0xcc, +0xd4).
+const LIGHT_VALUES: [(usize, usize); 4] = [(0, 0x78), (0x80, 0x90), (0x98, 0x9c), (0xa4, 0xc4)];
+
+/// One named part of the light state: what it is and its bytes.
+pub type Part = (String, Vec<u8>);
+
+fn name_of<R: Read + Seek>(map: &Map<R>, id: TagId) -> String {
+    if id == TagId::NULL {
+        return "none".into();
+    }
+    map.tag(id)
+        .ok()
+        .and_then(|t| t.name.clone())
+        .unwrap_or_else(|| format!("unnamed {:#010x}", id.0))
+}
+
+fn sky_part(sky: &Sky) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend((sky.lights.len() as u32).to_le_bytes());
+    for light in &sky.lights {
+        for v in light.yaw_pitch {
+            out.extend(v.to_bits().to_le_bytes());
+        }
+        out.extend((light.parameters.len() as u32).to_le_bytes());
+        out.extend(&light.parameters);
+    }
+    out
+}
+
+fn light_part(light: &Light) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (from, to) in LIGHT_VALUES {
+        out.extend(light.raw.get(from..to.min(LIGHT_SIZE)).unwrap_or_default());
+    }
+    for block in [&light.functions_c4, &light.functions_cc, &light.functions_d4] {
+        out.extend((block.len() as u32).to_le_bytes());
+        for f in block {
+            out.extend((f.len() as u32).to_le_bytes());
+            out.extend(f);
+        }
+    }
+    out
+}
+
+/// The map's light state, in the map's order: `sky[i] <path>` for each of
+/// the scenario's skies, `fixture[i] <ligh path>` for each light fixture
+/// placement (its row's bytes), then `ligh <path>` for each `ligh` the
+/// fixtures place, by path. A sky or `ligh` that does not read is a part
+/// naming the error, so the state still differs from one that reads.
+pub fn read<R: Read + Seek>(map: &mut Map<R>) -> Result<Vec<Part>> {
+    let address = map
+        .scenario()
+        .and_then(|s| s.location)
+        .ok_or(Error::Invalid("no scenario"))?
+        .address;
+    let (skies, rows, palette) = {
+        let mut ctx = Ctx::new(map);
+        let head = ctx.mem.read(address, SCENARIO_HEAD)?;
+        let head = Rec(&head);
+        let skies = ctx.block(head.block(SKIES), 8)?;
+        let rows = ctx.block(head.block(FIXTURES), FIXTURE_STRIDE)?;
+        let palette = ctx.block(head.block(PALETTE), PALETTE_STRIDE)?;
+        (skies, rows, palette)
+    };
+    let mut parts = Vec::new();
+    for (i, entry) in skies.iter().enumerate() {
+        let id = Rec(entry).tag_ref(0).id;
+        let name = name_of(map, id);
+        let bytes = if id == TagId::NULL {
+            Vec::new()
+        } else {
+            match Atmosphere::read(map, id) {
+                Ok(Atmosphere::Sky(sky)) => sky_part(&sky),
+                Ok(_) => b"not a sky".to_vec(),
+                Err(e) => format!("unreadable: {e}").into_bytes(),
+            }
+        };
+        parts.push((format!("sky[{i}] {name}"), bytes));
+    }
+    let definitions: Vec<TagId> = palette
+        .iter()
+        .map(|e| {
+            let r = Rec(e).tag_ref(0);
+            if r.is_null() || r.group != FourCC(*b"ligh") { TagId::NULL } else { r.id }
+        })
+        .collect();
+    let mut placed: BTreeMap<String, TagId> = BTreeMap::new();
+    for (i, row) in rows.iter().enumerate() {
+        let slot = usize::try_from(Rec(row).i16(0)).ok();
+        let id = slot.and_then(|s| definitions.get(s).copied()).unwrap_or(TagId::NULL);
+        let name = name_of(map, id);
+        if id != TagId::NULL {
+            placed.insert(name.clone(), id);
+        }
+        parts.push((format!("fixture[{i}] {name}"), row.clone()));
+    }
+    for (name, id) in placed {
+        let bytes = match effects::read::<Light, R>(map, id) {
+            Ok(light) => light_part(&light),
+            Err(e) => format!("unreadable: {e}").into_bytes(),
+        };
+        parts.push((format!("ligh {name}"), bytes));
+    }
+    Ok(parts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn light(raw_byte: u8) -> Light {
+        let mut raw = vec![0u8; LIGHT_SIZE];
+        raw[0x58] = raw_byte;
+        // A reference's datum: not part of the state.
+        raw[0x7c] = 0x55;
+        Light {
+            flags: 0,
+            kind: effects::light::LightKind::Sphere,
+            radius: 0.0,
+            specular_radius: 0.0,
+            near_width: 0.0,
+            height_stretch: 0.0,
+            field_of_view: 0.0,
+            falloff_distance: 0.0,
+            cutoff_distance: 0.0,
+            interpolation: 0,
+            specular_colour: [[0.0; 3]; 2],
+            diffuse_colour: [[0.0; 3]; 2],
+            brightness: [0.0; 2],
+            duration: 0.0,
+            duration_falloff: 0,
+            bitmap: Rec(&[0xff; 8]).tag_ref(0),
+            lens_flare: Rec(&[0xff; 8]).tag_ref(0),
+            mgs2: Rec(&[0xff; 8]).tag_ref(0),
+            shader: Rec(&[0xff; 8]).tag_ref(0),
+            functions_c4: Vec::new(),
+            functions_cc: Vec::new(),
+            functions_d4: Vec::new(),
+            raw,
+        }
+    }
+
+    #[test]
+    fn a_lights_part_holds_its_values_and_not_its_references() {
+        let a = light(1);
+        let mut moved = a.clone();
+        moved.raw[0x7c] = 0x66;
+        moved.raw[0xc8] = 0x10;
+        assert_eq!(light_part(&a), light_part(&moved), "a datum or block address moved");
+        assert_ne!(light_part(&a), light_part(&light(2)), "a colour changed");
+        let mut f = a.clone();
+        f.functions_c4.push(vec![1, 2]);
+        assert_ne!(light_part(&a), light_part(&f));
+    }
+}

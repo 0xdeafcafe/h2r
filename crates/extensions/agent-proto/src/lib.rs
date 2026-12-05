@@ -501,6 +501,13 @@ pub mod method {
     /// caster, light and mesh bounds, optionally as PNGs
     /// ([`crate::RenderSunTilesParams`], [`crate::RenderSunTiles`]).
     pub const RENDER_SUN_TILES: &str = "render.sun_tiles";
+    /// Where each loaded BSP's lightmaps come from (`bundle`, `stale` or
+    /// `retail`, with why), its state hash, tier and bytes, and the bake
+    /// queue (docs/extensions/agent/agent-api.md, "lighting").
+    pub const LIGHTING_STATE: &str = "lighting.state";
+    /// Start the game's own bake of the loaded BSPs: `{tier?}` (`draft`,
+    /// `standard`, the default, or `final`).
+    pub const LIGHTING_BAKE: &str = "lighting.bake";
     /// What is under one point of the main view: structure and objects
     /// along the camera's ray, nearest first ([`crate::RenderPickParams`],
     /// [`crate::RenderPick`]).

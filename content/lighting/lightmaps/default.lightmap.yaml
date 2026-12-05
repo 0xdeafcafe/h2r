@@ -1,0 +1,15 @@
+# The default recipe for every BSP (gpu-lightmaps.md, "Install").
+format: 1
+# Final's texels per retail texel on each axis: 1, 2 or 4. Draft and
+# Standard bake at 1x.
+density: 2
+# The sun disc's angular radius in degrees.
+sun_radius_deg: 0.27
+# What the sky's fitted radiance and the fill are multiplied by.
+sky_gain: 1.0
+fill: 1.0
+# retail: fit the sources to the retail lightmap first; none: authored values.
+calibrate: retail
+# The tier `h2 lighting lightmaps` bakes at with no --tier. A player's first
+# bake is Standard; the game's queue then bakes Final.
+tier: final
