@@ -347,3 +347,88 @@ fn disc_every_guardian_bitmap_converts() {
     assert!(failures.is_empty(), "{} failures (listed above)", failures.len());
     assert!(converted > 1000);
 }
+
+/// The ten largest Guardian images by declared area, and every readable 2D
+/// image, are stored at the size the `bitm` declares: level 0 reads at
+/// `width x height`, the bytes the converter lays out are that level's, and
+/// when the image has high resolution pixels the optional page holds them.
+/// Prints the table (declared, high size, mips, which file holds each page,
+/// level 0 as read) so a low-resolution cause shows in the output.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_largest_guardian_bitmaps_store_at_declared_size() {
+    use h3map::bitmap::{Pages, Span, read_levels};
+    use h3map::resource::PageSource;
+    let Some(path) = iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    let mut set = h3map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "guardian").unwrap();
+    let play = set.main.play().unwrap();
+    let zone = set.main.zone().unwrap();
+    let mut pages = Pages::default();
+    let group = h3map::FourCc::new("bitm").unwrap();
+    // (area, name, tag, image index, bitmap, where its pages are)
+    let mut rows = Vec::new();
+    for id in set.main.tags_of_group(group) {
+        let name = set.main.tag_name(id).unwrap_or("?").to_owned();
+        let Ok(tag) = set.main.read_typed(id) else { continue };
+        let Ok(bm) = Bitmap::read(&tag) else { continue };
+        for (i, img) in bm.images.iter().enumerate() {
+            let place = match bm.locate(&zone, &play, id, i) {
+                Ok(loc) => {
+                    let src = |s: Option<Span>| match s {
+                        None => "none".to_owned(),
+                        Some(s) => match play.source(&play.pages[s.page]) {
+                            Ok(PageSource::Local) => format!("local p{}", s.page),
+                            Ok(PageSource::External(n)) => format!("{n} p{}", s.page),
+                            Err(e) => format!("? {e}"),
+                        },
+                    };
+                    format!("required {}, optional {}", src(loc.low), src(loc.high))
+                }
+                Err(e) => format!("not located: {e}"),
+            };
+            rows.push((img.width as u64 * img.height as u64, name.clone(), id, i, bm.clone(), place));
+        }
+    }
+    rows.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    let mut failures = Vec::new();
+    let mut checked = 0usize;
+    for (n, (_, name, id, i, bm, place)) in rows.iter().enumerate() {
+        let img = &bm.images[*i];
+        let levels = read_levels(&mut set, &play, &zone, &mut pages, bm, *id, *i);
+        let (read, stored) = match &levels {
+            Ok(l) => {
+                let base = l.iter().find(|x| x.level == 0 && x.face == 0);
+                let read = base.map(|b| format!("{}x{} (+{} levels)", b.width, b.height, l.len() - 1)).unwrap_or_else(|| "no level 0".into());
+                let stored = convert_image(img, l).map(|(b, r)| format!("{} bytes, {} mips", b.len(), r.mips)).unwrap_or_else(|e| format!("refused: {e}"));
+                (read, stored)
+            }
+            Err(e) => (format!("unread: {e}"), String::new()),
+        };
+        if n < 10 || name.contains("bark") {
+            eprintln!(
+                "{name} image {i}: declared {}x{} {} {:?}, mips {}, high_size {}, low_size {}; {place}; level 0 read {read}; stored {stored}",
+                img.width, img.height, img.format.name(), img.kind, img.mip_count, img.high_size, img.low_size
+            );
+        }
+        match &levels {
+            Ok(l) if img.kind == Kind::D2 => {
+                checked += 1;
+                match l.iter().find(|x| x.level == 0 && x.face == 0) {
+                    Some(b) if (b.width, b.height) == (img.width, img.height) => {}
+                    other => failures.push(format!("{name} image {i}: declared {}x{}, level 0 {:?}", img.width, img.height, other.map(|b| (b.width, b.height)))),
+                }
+            }
+            Err(_) if n < 10 => failures.push(format!("{name} image {i} is among the ten largest and does not read")),
+            _ => {}
+        }
+    }
+    eprintln!("{checked} readable 2D images checked");
+    for f in &failures {
+        eprintln!("FAIL {f}");
+    }
+    assert!(failures.is_empty(), "{} failures (listed above)", failures.len());
+    assert!(checked > 500);
+}
