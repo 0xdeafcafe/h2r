@@ -1,8 +1,8 @@
-//! The player's own body in VR: retail's look-down body (the first-person
-//! body model, posed by the sim's unit nodes, so its legs walk and crouch
-//! with the unit) moved under the headset and turned to the arms' body
-//! heading, its head and the arms the IK draws folded away, and lowered
-//! until none of its skin is near the eye
+//! The player's own body in VR: the unit's own render model, the one its
+//! third-person biped draws (posed by the sim's unit nodes, so its legs
+//! walk and crouch with the unit), moved under the headset and turned to
+//! the arms' body heading, its head and the arms the IK draws folded away,
+//! and lowered until none of its skin is near the eye
 //! (docs/extensions/game/vr-head-look.md, "The own body"). Render only:
 //! nothing here reaches the sim.
 
@@ -13,12 +13,13 @@ use super::BodyAnchor;
 
 type V = [f32; 3];
 
-/// What a node of the look-down body is, by its name alone.
+/// What a node of the body is, by its name alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BodyPart {
     /// `head`: the helmet. Never drawn in VR.
     Head,
-    /// `neck`: where the body hangs under the headset. Never drawn in VR.
+    /// `neck` (an Elite's `neck1` too): where the body hangs under the
+    /// headset. Never drawn in VR.
     Neck,
     /// An `l_`/`r_` node from the upper arm to the fingertips: drawn only
     /// where the IK arms do not draw that side.
@@ -35,7 +36,8 @@ impl BodyPart {
         if name.starts_with("head") {
             return Self::Head;
         }
-        if name == "neck" {
+        // An Elite's neck is two nodes, `neck` and `neck1`.
+        if name.starts_with("neck") {
             return Self::Neck;
         }
         let left = if name.starts_with("l_") {
@@ -46,7 +48,8 @@ impl BodyPart {
             return Self::Torso;
         };
         let rest = &name[2..];
-        if ["thigh", "calf", "foot", "toe", "leg", "knee", "ankle", "shin"].iter().any(|p| rest.contains(p)) {
+        // An Elite's leg has a third bone, the `horselink`.
+        if ["thigh", "calf", "foot", "toe", "leg", "knee", "ankle", "shin", "horselink"].iter().any(|p| rest.contains(p)) {
             Self::Leg
         } else if rest.contains("clavicle") {
             Self::Torso
@@ -56,7 +59,7 @@ impl BodyPart {
     }
 }
 
-/// One node of a look-down body model: its part and its parent.
+/// One node of the body's model: its part and its parent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BodyNode {
     /// What it is: its name's part, except that every node under a head,
@@ -76,15 +79,50 @@ pub struct SkinVertex {
     pub count: u8,
 }
 
-/// A look-down body model as the own body poses it: its nodes and its
-/// skin, read once when the model loads (`native_first_person_load`).
+/// The unit's own render model as the own body poses it: its nodes and
+/// its skin, read once when the model loads (`native_first_person_load`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BodyRig {
     pub nodes: Vec<BodyNode>,
+    /// Every section's skin, for the clearance of the eye.
     pub skin: Vec<SkinVertex>,
     /// Each section's `region/permutation/lod` uses (`;` between several),
     /// for `vr.body`; empty when not read.
     pub sections: Vec<String>,
+    /// Each drawn part of each section with its own skin ([`BodyRig::add_part`]):
+    /// whether it is folded away ([`BodyRig::folded_parts`]) and where it
+    /// lies from the eye (`vr.body`).
+    pub parts: Vec<RigPart>,
+}
+
+/// One part of a section of the rig: the vertices its indices name.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RigPart {
+    pub section: u16,
+    pub part: u8,
+    pub skin: Vec<SkinVertex>,
+}
+
+/// The skin vertex of `position` (model space) with `indices` and
+/// `weights`, each influence in its node's rest frame. Influences naming
+/// no node, or weighing nothing, are dropped and the rest renormalised;
+/// `None` when none is left.
+fn skin_vertex(inverse_rest: &[NodeMatrix], position: V, indices: [u16; 4], weights: [f32; 4]) -> Option<SkinVertex> {
+    let mut v = SkinVertex { influences: [(0, 0.0, [0.0; 3]); 4], count: 0 };
+    let mut total = 0.0;
+    for (&node, &w) in indices.iter().zip(&weights) {
+        let Some(rest) = inverse_rest.get(usize::from(node)).filter(|_| w > 0.0 && w.is_finite()) else { continue };
+        v.influences[usize::from(v.count)] = (node, w, rest.point(position));
+        v.count += 1;
+        total += w;
+    }
+    if v.count == 0 {
+        return None;
+    }
+    for influence in &mut v.influences[..usize::from(v.count)] {
+        influence.1 /= total;
+    }
+    Some(v)
 }
 
 /// The most skin vertices a rig keeps: beyond it every `n`th is kept.
@@ -129,29 +167,59 @@ impl BodyRig {
             .collect();
         let mut skin: Vec<SkinVertex> = vertices
             .into_iter()
-            .filter_map(|(position, indices, weights)| {
-                let mut v = SkinVertex { influences: [(0, 0.0, [0.0; 3]); 4], count: 0 };
-                let mut total = 0.0;
-                for (&node, &w) in indices.iter().zip(&weights) {
-                    let Some(rest) = inverse_rest.get(usize::from(node)).filter(|_| w > 0.0 && w.is_finite()) else { continue };
-                    v.influences[usize::from(v.count)] = (node, w, rest.point(position));
-                    v.count += 1;
-                    total += w;
-                }
-                if v.count == 0 {
-                    return None;
-                }
-                for influence in &mut v.influences[..usize::from(v.count)] {
-                    influence.1 /= total;
-                }
-                Some(v)
-            })
+            .filter_map(|(position, indices, weights)| skin_vertex(inverse_rest, position, indices, weights))
             .collect();
         if skin.len() > SKIN_LIMIT {
             let step = skin.len().div_ceil(SKIN_LIMIT);
             skin = skin.into_iter().step_by(step).collect();
         }
-        Self { nodes, skin, sections: Vec::new() }
+        Self { nodes, skin, sections: Vec::new(), parts: Vec::new() }
+    }
+
+    /// Adds part `part` of section `section`, whose vertices are
+    /// (model-space position, model node indices, weights) as
+    /// [`BodyRig::new`] takes them. Each part keeps at most
+    /// [`SKIN_LIMIT`] vertices, every `n`th beyond it.
+    pub fn add_part(
+        &mut self,
+        inverse_rest: &[NodeMatrix],
+        section: u16,
+        part: u8,
+        vertices: impl IntoIterator<Item = (V, [u16; 4], [f32; 4])>,
+    ) {
+        let mut skin: Vec<SkinVertex> = vertices
+            .into_iter()
+            .filter_map(|(position, indices, weights)| skin_vertex(inverse_rest, position, indices, weights))
+            .collect();
+        if skin.len() > SKIN_LIMIT {
+            let step = skin.len().div_ceil(SKIN_LIMIT);
+            skin = skin.into_iter().step_by(step).collect();
+        }
+        self.parts.push(RigPart { section, part, skin });
+    }
+
+    /// The parts most of whose skin weight hangs on folded nodes (scale 0
+    /// in `nodes`, as [`pose`] folds the head, the neck and the arms the
+    /// IK draws): the helmet and head, and the third-person arms with the
+    /// straps that join them to the chest. The walk draws none of them. A
+    /// part that is mostly torso or legs draws, its folded vertices
+    /// tapering to their joints. A part with no skin read is never folded.
+    pub fn folded_parts(&self, nodes: &[NodeMatrix]) -> Vec<(u16, u8)> {
+        let folded = |node: u16| nodes.get(usize::from(node)).is_some_and(|n| n.scale == 0.0);
+        self.parts
+            .iter()
+            .filter(|p| {
+                let on_folded: f32 = p
+                    .skin
+                    .iter()
+                    .flat_map(|v| &v.influences[..usize::from(v.count)])
+                    .filter(|&&(node, _, _)| folded(node))
+                    .map(|&(_, w, _)| w)
+                    .sum();
+                !p.skin.is_empty() && on_folded > 0.5 * p.skin.len() as f32
+            })
+            .map(|p| (p.section, p.part))
+            .collect()
     }
 
     /// The node the body hangs under the headset by: its neck, else its
@@ -259,7 +327,7 @@ pub struct Posed {
     pub nearest: f32,
 }
 
-/// Poses the look-down body's `nodes` (world, as the sim posed the unit)
+/// Poses the body's `nodes` (world, as the sim posed the unit)
 /// for the headset:
 ///
 /// 1. each moved by [`place`] (`facing` the unit's forward);
@@ -331,8 +399,12 @@ mod tests;
 /// influence's node applied to the vertex in its rest frame, weighted, as
 /// the palette's rows skin it.
 pub fn skinned(rig: &BodyRig, nodes: &[NodeMatrix]) -> Vec<V> {
-    rig.skin
-        .iter()
+    skin_points(&rig.skin, nodes)
+}
+
+/// Every vertex of `skin` as `nodes` draw it (world).
+fn skin_points(skin: &[SkinVertex], nodes: &[NodeMatrix]) -> Vec<V> {
+    skin.iter()
         .map(|v| {
             let mut p = [0.0; 3];
             for &(node, w, local) in &v.influences[..usize::from(v.count)] {
@@ -399,6 +471,10 @@ pub struct Report {
     /// The model's sections as `region/permutation/lod`
     /// ([`BodyRig::sections`]).
     pub sections: Vec<String>,
+    /// Each part of the rig: its region and permutation, whether it is
+    /// folded away and whether the walk drew it, and its skin's bounds in
+    /// eye space.
+    pub parts: Vec<ReportPart>,
     /// The first-person loader's state for the row's model; `None` before
     /// the first draw that asked.
     pub load: Option<ModelLoad>,
@@ -430,6 +506,28 @@ pub struct ModelLoad {
     /// For a model the worker left out: the tag the datum resolved to
     /// (`native_map::tag_of`), as `group datum name`, or why none did.
     pub tag: Option<String>,
+}
+
+/// One part of [`Report`]: a part of a section of the body's model.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ReportPart {
+    pub section: u16,
+    pub part: u8,
+    /// The region and permutation of the section's first use
+    /// ([`BodyRig::sections`]); `-` when the model names none.
+    pub region: String,
+    pub permutation: String,
+    /// Most of its skin weight hangs on folded nodes
+    /// ([`BodyRig::folded_parts`]): the walk does not draw it.
+    pub folded: bool,
+    /// The first-person walk drew it this extract ([`publish_draw`]).
+    pub drawn: bool,
+    /// Its skin as drawn in eye space (world units along the headset's
+    /// forward, left and up from the eye): the least and the greatest on
+    /// each axis, and how many vertices. `None` with no skin.
+    pub eye_min: Option<V>,
+    pub eye_max: Option<V>,
+    pub vertices: usize,
 }
 
 /// One node of [`Report`].
@@ -473,9 +571,13 @@ pub fn publish_load(load: Option<ModelLoad>) {
     }
 }
 
-/// Adds what the walk drew of the body to the newest report.
+/// Adds what the walk drew of the body to the newest report, marking
+/// each drawn part of [`Report::parts`].
 pub fn publish_draw(parts: Vec<(u16, u8)>, instance_posed: Option<bool>) {
     if let Some(r) = report_lock().as_mut() {
+        for p in &mut r.parts {
+            p.drawn = parts.contains(&(p.section, p.part));
+        }
         r.drawn_parts = parts;
         r.instance_posed = instance_posed;
     }
@@ -487,8 +589,11 @@ pub fn report() -> Option<Report> {
 }
 
 /// The report's pose half: `rig`'s nodes in the unit's pose `unit` and as
-/// drawn `drawn`, the skin's bounds relative to `eye`.
-pub fn describe(report: &mut Report, rig: &BodyRig, unit: &[NodeMatrix], drawn: &[NodeMatrix], eye: V) {
+/// drawn `drawn`, the skin's bounds relative to the eye of `head` (world
+/// axes), and each part with its region, its fold and its bounds in eye
+/// space (`head`'s forward, left and up).
+pub fn describe(report: &mut Report, rig: &BodyRig, unit: &[NodeMatrix], drawn: &[NodeMatrix], head: &NodeMatrix) {
+    let eye = head.position;
     report.sections = rig.sections.clone();
     report.nodes = rig
         .nodes
@@ -505,16 +610,54 @@ pub fn describe(report: &mut Report, rig: &BodyRig, unit: &[NodeMatrix], drawn: 
         .collect();
     let points = skinned(rig, drawn);
     report.skin_count = points.len();
-    if !points.is_empty() {
-        let rel = points.iter().map(|p| sub(*p, eye));
-        let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
-        for q in rel {
-            for k in 0..3 {
-                lo[k] = lo[k].min(q[k]);
-                hi[k] = hi[k].max(q[k]);
-            }
-        }
+    if let Some((lo, hi)) = bounds(points.iter().map(|p| sub(*p, eye))) {
         report.skin_min = Some(lo);
         report.skin_max = Some(hi);
     }
+    let folded = rig.folded_parts(drawn);
+    let unit_axis = |a: V| {
+        let n = length(a);
+        if n > 0.0 { [a[0] / n, a[1] / n, a[2] / n] } else { a }
+    };
+    let axes = [unit_axis(head.forward), unit_axis(head.left), unit_axis(head.up)];
+    report.parts = rig
+        .parts
+        .iter()
+        .map(|p| {
+            let first = rig.sections.get(usize::from(p.section)).and_then(|l| l.split(';').next()).unwrap_or("");
+            let mut names = first.split('/');
+            let mut name = || names.next().filter(|n| !n.is_empty()).unwrap_or("-").to_owned();
+            let (region, permutation) = (name(), name());
+            let points = skin_points(&p.skin, drawn);
+            let range = bounds(points.iter().map(|q| {
+                let d = sub(*q, eye);
+                [dot(d, axes[0]), dot(d, axes[1]), dot(d, axes[2])]
+            }));
+            ReportPart {
+                section: p.section,
+                part: p.part,
+                region,
+                permutation,
+                folded: folded.contains(&(p.section, p.part)),
+                drawn: false,
+                eye_min: range.map(|r| r.0),
+                eye_max: range.map(|r| r.1),
+                vertices: points.len(),
+            }
+        })
+        .collect();
+}
+
+/// The least and the greatest of `points` on each axis; `None` for none.
+fn bounds(points: impl IntoIterator<Item = V>) -> Option<(V, V)> {
+    let mut any = false;
+    let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+    for q in points {
+        any = true;
+        for k in 0..3 {
+            lo[k] = lo[k].min(q[k]);
+            hi[k] = hi[k].max(q[k]);
+        }
+    }
+    any.then_some((lo, hi))
 }

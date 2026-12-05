@@ -765,9 +765,9 @@ units.
 | Field | Meaning |
 |---|---|
 | `seen` | false before any first-person extract (the rest is empty) |
-| `outcome`, `detail` | `drawn`, or why no body drew: `off` (`own_body.enabled` false), `no_row` (retail would write none), `no_set` (no first-person set loaded yet), `unloaded` (the model is being loaded; `load` says how far), `no_rig` (the model has no head or neck node), `refused` (it failed a view this load), `no_hand` (the gun is not at the hand: retail's viewmodel draws, the model loaded and reported), `no_anchor` (no headset heading), `node_count`, `not_posed` (`detail` says why, e.g. `TooNear`), `no_row_left`, `error` (a guest read failed; `detail` names it) |
-| `row`, `row_index` | who wrote the body's row this frame: `retail` (the guest's pose gather) or `own` (`own_body::write_row`), and its index |
-| `model`, `model_nodes`, `rig_nodes`, `unit_nodes`, `unit_flags` | the row's model datum, its node count (`mode +0x48`), the loaded rig's node count, how many matrices the unit's pose block holds (`body +0x114 / 0x34`), and the unit's body flags (`+4`; bit 30 set with bit 29 clear: its pose waits to be evaluated, so the block may be stale) |
+| `outcome`, `detail` | `drawn`, or why no body drew: `off` (`own_body.enabled` false), `no_row` (the unit has no render model, no nodes, a node count other than its model's, or more than 64), `no_set` (no first-person set loaded yet), `unloaded` (the model is being loaded; `load` says how far), `no_rig` (the model has no head or neck node), `refused` (it failed a view this load), `no_hand` (the gun is not at the hand: retail's viewmodel draws, the model loaded and reported), `no_anchor` (no headset heading), `node_count`, `not_posed` (`detail` says why, e.g. `TooNear`), `no_row_left`, `error` (a guest read failed; `detail` names it) |
+| `row`, `row_index` | where `own_body::write_row` put the body's row this frame: `replaced` (over the look-down row retail's pose gather wrote) or `own` (after the rows), and its index |
+| `model`, `model_nodes`, `rig_nodes`, `unit_nodes`, `unit_flags` | the row's model datum (the unit's own render model, its `hlmt +4`), its node count (`mode +0x48`), the loaded rig's node count, how many matrices the unit's pose block holds (`body +0x114 / 0x34`), and the unit's body flags (`+4`; bit 30 set with bit 29 clear: its pose waits to be evaluated, so the block may be stale) |
 | `facing`, `eye`, `heading`, `neck_target` | the unit's forward (`body +0x70`), the headset's eye, the body heading, and the neck's target before the drop |
 | `drop`, `nearest` | how far the body was lowered to clear the eye, and the nearest skinned vertex to the eye after it |
 | `moved {forward, left, up, position}` | the rigid move from the unit's pose to the drawn body |
@@ -775,10 +775,11 @@ units.
 | `skin_min`, `skin_max`, `skin_count` | the skinned vertices as drawn, relative to the eye: least and greatest on each axis, and how many |
 | `drawn_parts [[section, part]]`, `instance_posed` | what the first-person walk drew of the body's row, and whether its instance took the posed nodes (null with none drawn) |
 | `sections` | the model's sections by index, each `region/permutation/lod` (`;` between several uses): which regions `drawn_parts` drew |
+| `parts [{section, part, region, permutation, folded, drawn, eye_min, eye_max, vertices}]` | every drawn-kind part of the model's sections: the region and permutation of its section's first use, whether it is folded away (more than half its skin weight on folded nodes: the helmet, the head, the third-person arms; the walk skips it), whether the walk drew it this extract, and its skin as drawn in eye space (world units along the headset's forward, left and up from the eye; least and greatest on each axis, null with no skin) and how many vertices. The drawn ones are the body the player sees: the torso and belt (`up` a little below 0) and the legs (`up` down to the feet) |
 | `load {asked, tried, sends, loaded, pending, failed, worker, phase, tag}` | the first-person loader's state for `model` (`native_first_person_glue` `Host::model_load`): asked this map, sent to the load worker and how often, in the live set or built and waiting to swap in, why the worker left it out, whether the worker runs and what it is doing (empty while it sleeps, `lane` while it waits for the models' load lane, `opening`, `loading 0x...`, `stopped: ...`), and, for a model left out, the tag the datum resolved to (`group datum name`); null before the draw asked |
 
 The two eyes each run an extract; the record is the later one's. Types
-`VrBodyReply`, `VrBodyNode`, `VrBodyLoad` in `crates/extensions/agent-proto/src/vr_body.rs`;
+`VrBodyReply`, `VrBodyNode`, `VrBodyPart`, `VrBodyLoad` in `crates/extensions/agent-proto/src/vr_body.rs`;
 the reply in `crates/extensions/game-vr/src/vr_body.rs`; the record filled in
 `render-bridge` `native_scene_lists/setup/viewmodels/own_body.rs`.
 

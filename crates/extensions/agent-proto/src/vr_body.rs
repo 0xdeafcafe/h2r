@@ -22,6 +22,28 @@ pub struct VrBodyNode {
     pub drawn: [f32; 3],
 }
 
+/// One part of a section of the own body's model.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct VrBodyPart {
+    pub section: u16,
+    pub part: u8,
+    /// The region and permutation of the section's first use (`-` when
+    /// the model names none).
+    pub region: String,
+    pub permutation: String,
+    /// Most of its skin weight hangs on folded nodes (the helmet, the
+    /// third-person arms the IK arms replace): the walk does not draw it.
+    pub folded: bool,
+    /// The first-person walk drew it.
+    pub drawn: bool,
+    /// Its skin as drawn in eye space, world units along the headset's
+    /// forward, left and up from the eye: least and greatest on each
+    /// axis, and how many vertices. Null with no skin.
+    pub eye_min: Option<[f32; 3]>,
+    pub eye_max: Option<[f32; 3]>,
+    pub vertices: usize,
+}
+
 /// The first-person loader's state for the body's model.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct VrBodyLoad {
@@ -54,10 +76,11 @@ pub struct VrBodyReply {
     /// `no_row_left`, `error`.
     pub outcome: String,
     pub detail: Option<String>,
-    /// Who wrote the row: `retail` or `own`; null with none.
+    /// Where the row went: `replaced` (over retail's look-down row) or
+    /// `own` (after the rows); null with none.
     pub row: Option<String>,
     pub row_index: Option<u32>,
-    /// The row's model datum, its node count (`mode +0x48`), the rig's
+    /// The row's model datum (the unit's own render model), its node count (`mode +0x48`), the rig's
     /// node count and the matrices the unit's pose holds.
     pub model: Option<u32>,
     pub model_nodes: Option<u32>,
@@ -89,6 +112,9 @@ pub struct VrBodyReply {
     /// The model's sections by index, each `region/permutation/lod` (`;`
     /// between several uses).
     pub sections: Vec<String>,
+    /// Every part of the model's sections: region, permutation, folded,
+    /// drawn and its bounds in eye space.
+    pub parts: Vec<VrBodyPart>,
     /// The loader's state for `model`; null before the draw asked.
     pub load: Option<VrBodyLoad>,
 }

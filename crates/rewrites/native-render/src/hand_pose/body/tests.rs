@@ -106,7 +106,8 @@ fn node_names_sort_into_head_neck_arms_legs_and_torso() {
     use BodyPart::*;
     let cases = [("head", Head), ("neck", Neck), ("l_upperarm", Arm { left: true }), ("r_forearm", Arm { left: false }),
         ("r_index_low", Arm { left: false }), ("l_clavicle", Torso), ("r_thigh", Leg), ("l_calf", Leg), ("l_toe", Leg),
-        ("l_ankle", Leg), ("pelvis", Torso), ("spine1", Torso), ("base", Torso)];
+        ("l_ankle", Leg), ("pelvis", Torso), ("spine1", Torso), ("base", Torso), ("neck1", Neck), ("l_horselink", Leg),
+        ("physics_control", Torso)];
     for (name, part) in cases {
         assert_eq!(BodyPart::from_node_name(name), part, "{name}");
     }
@@ -282,7 +283,7 @@ fn the_report_names_each_nodes_part_fold_and_positions_and_bounds_the_skin() {
     let a = anchor();
     pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &a, [true, true], &OwnBody::default()).unwrap();
     let mut r = Report { outcome: "drawn", ..Report::default() };
-    describe(&mut r, &rig, &unit, &nodes, a.head.position);
+    describe(&mut r, &rig, &unit, &nodes, &a.head);
     assert_eq!(r.nodes.len(), SKELETON.len());
     assert_eq!((r.nodes[HEAD].part, r.nodes[HEAD].folded), (Some(BodyPart::Head), true));
     assert_eq!((r.nodes[PELVIS].part, r.nodes[PELVIS].folded, r.nodes[PELVIS].parent), (Some(BodyPart::Torso), false, None));
@@ -309,4 +310,97 @@ fn the_report_names_each_nodes_part_fold_and_positions_and_bounds_the_skin() {
     assert_eq!(report().unwrap().load, Some(load));
     publish(Report { model: Some(0xe000_0003), ..r });
     assert_eq!(report().unwrap().load, None);
+}
+
+/// The rig of [`SKELETON`] with three parts in two sections: a torso and
+/// leg part (pelvis, thigh, calf, ankle), a helmet rigid on the head, and
+/// the right arm (upper arm, forearm, finger).
+fn rig_with_parts() -> BodyRig {
+    let mut rig = rig();
+    let inverse: Vec<NodeMatrix> = SKELETON.iter().map(|(_, _, p)| at([-p[0], -p[1], -p[2]])).collect();
+    let one = |i: usize| -> (V, [u16; 4], [f32; 4]) {
+        let p = SKELETON[i].2;
+        ([p[0] + 0.01, p[1], p[2]], [i as u16, u16::MAX, u16::MAX, u16::MAX], [1.0, 0.0, 0.0, 0.0])
+    };
+    rig.sections = vec!["body/base/4".into(), "helmet/base/4;helmet/base/5".into()];
+    rig.add_part(&inverse, 0, 0, [PELVIS, SPINE1, 13, 14, L_ANKLE].map(one));
+    rig.add_part(&inverse, 1, 0, [HEAD, MANDIBLE].map(one));
+    rig.add_part(&inverse, 0, 1, [R_UPPERARM, 8, R_FINGER].map(one));
+    rig
+}
+
+#[test]
+fn the_parts_wholly_on_folded_nodes_are_the_helmet_and_the_arms_the_ik_draws() {
+    let rig = rig_with_parts();
+    let mut nodes = pose_nodes();
+    pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, true], &OwnBody::default()).unwrap();
+    assert_eq!(rig.folded_parts(&nodes), vec![(1, 0), (0, 1)], "the helmet and the right arm");
+    // With the right arm not drawn by the IK, only the helmet folds.
+    let mut nodes = pose_nodes();
+    pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [false, true], &OwnBody::default()).unwrap();
+    assert_eq!(rig.folded_parts(&nodes), vec![(1, 0)]);
+    // A part with no skin read is never folded.
+    let mut empty = rig.clone();
+    empty.add_part(&[], 2, 0, []);
+    assert!(!empty.folded_parts(&nodes).contains(&(2, 0)));
+    // A part mostly on the chest draws, its arm vertex tapering to the
+    // shoulder; a strap mostly on the arms folds with them.
+    let inverse: Vec<NodeMatrix> = SKELETON.iter().map(|(_, _, p)| at([-p[0], -p[1], -p[2]])).collect();
+    let v = |i: usize, j: usize, w: f32| -> (V, [u16; 4], [f32; 4]) {
+        (SKELETON[i].2, [i as u16, j as u16, u16::MAX, u16::MAX], [w, 1.0 - w, 0.0, 0.0])
+    };
+    let mut mixed = rig_with_parts();
+    mixed.add_part(&inverse, 3, 0, [v(SPINE1, SPINE1, 1.0), v(SPINE1, SPINE1, 1.0), v(PELVIS, PELVIS, 1.0), v(R_UPPERARM, R_UPPERARM, 1.0)]);
+    mixed.add_part(&inverse, 3, 1, [v(R_UPPERARM, SPINE1, 0.8), v(R_UPPERARM, SPINE1, 0.6)]);
+    let mut nodes = pose_nodes();
+    pose(&mut nodes, &mixed, [1.0, 0.0, 0.0], &anchor(), [true, true], &OwnBody::default()).unwrap();
+    let folded = mixed.folded_parts(&nodes);
+    assert!(!folded.contains(&(3, 0)) && folded.contains(&(3, 1)), "{folded:?}");
+}
+
+#[test]
+fn a_part_keeps_its_own_skin_and_drops_influences_naming_no_node() {
+    let rig = rig_with_parts();
+    assert_eq!(rig.parts.iter().map(|p| (p.section, p.part, p.skin.len())).collect::<Vec<_>>(), vec![(0, 0, 5), (1, 0, 2), (0, 1, 3)]);
+    // The `u16::MAX` influences named no node and were dropped.
+    assert!(rig.parts.iter().flat_map(|p| &p.skin).all(|v| v.count == 1 && v.influences[0].1 == 1.0));
+    let mut r = rig.clone();
+    r.add_part(&[NodeMatrix::IDENTITY], 3, 0, [([0.0; 3], [u16::MAX; 4], [0.0; 4])]);
+    assert!(r.parts.last().unwrap().skin.is_empty(), "a vertex with no node is no skin");
+}
+
+/// Each part's bounds are in eye space: along the headset's forward, left
+/// and up. The headset looks along +y from (1, 2, 0.62) and the body stands
+/// under it facing +y, so the legs lie below the eye (up negative) and the
+/// part's region and permutation are its section's first use.
+#[test]
+fn the_report_names_each_parts_region_and_bounds_it_in_eye_space() {
+    let rig = rig_with_parts();
+    let unit = pose_nodes();
+    let mut nodes = unit.clone();
+    let a = anchor();
+    pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &a, [true, true], &OwnBody::default()).unwrap();
+    let mut r = Report { outcome: "drawn", ..Report::default() };
+    describe(&mut r, &rig, &unit, &nodes, &a.head);
+    let legs = &r.parts[0];
+    assert_eq!((legs.region.as_str(), legs.permutation.as_str(), legs.folded, legs.drawn, legs.vertices), ("body", "base", false, false, 5));
+    let (lo, hi) = (legs.eye_min.unwrap(), legs.eye_max.unwrap());
+    assert!(hi[2] < 0.0 && lo[2] < -0.5, "below the eye: {lo:?} {hi:?}");
+    // In eye space: the ankle's vertex, lowest, against the world bound.
+    let p = super::skin_points(&rig.parts[0].skin, &nodes);
+    let low = p.iter().map(|q| q[2] - a.head.position[2]).fold(f32::INFINITY, f32::min);
+    assert!((lo[2] - low).abs() < 1e-6);
+    // The vertices 1 cm in front of their nodes along the unit's +x turn
+    // with the body to the heading +y: the eye's forward.
+    let ahead = p.iter().map(|q| q[1] - a.head.position[1]);
+    let (f_lo, f_hi) = ahead.fold((f32::INFINITY, f32::NEG_INFINITY), |(l, h), x| (l.min(x), h.max(x)));
+    assert!((lo[0] - f_lo).abs() < 1e-6 && (hi[0] - f_hi).abs() < 1e-6, "forward is world +y: {lo:?} {hi:?}");
+    let helmet = &r.parts[1];
+    assert_eq!((helmet.region.as_str(), helmet.permutation.as_str(), helmet.folded), ("helmet", "base", true));
+    assert!(r.parts[2].folded, "the right arm");
+    // The walk's draw marks the parts it drew.
+    publish(r);
+    publish_draw(vec![(0, 0)], Some(true));
+    let back = report().unwrap();
+    assert_eq!(back.parts.iter().map(|p| p.drawn).collect::<Vec<_>>(), vec![true, false, false]);
 }

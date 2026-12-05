@@ -602,13 +602,15 @@ fn load_model(opened: &mut Opened, definition: u32) -> Result<CpuModel, load::Er
     })
 }
 
-/// The model as a look-down body (`native_render::hand_pose::body::BodyRig`):
+/// The model as the VR own body (`native_render::hand_pose::body::BodyRig`):
 /// its nodes' names and parents, and its skin, every section's vertices
 /// with their section node indices taken through the section's node map
 /// to model nodes, as the palette's remap rows take them
-/// (`render_bridge::native_scene_lists::setup::palette::fill`). `None`
-/// for a model with no head or neck node (the arms, a weapon), which is
-/// never a body.
+/// (`render_bridge::native_scene_lists::setup::palette::fill`); a section
+/// with no vertex nodes is rigid on its `rigid_node`, as the palette draws
+/// it. Each drawn part keeps the vertices its indices name, for its fold
+/// and its bounds (`vr.body`). `None` for a model with no head or neck
+/// node (the arms, a weapon), which is never a body.
 pub(crate) fn body_rig(geometry: &RenderModelGeometry) -> Option<native_render::hand_pose::body::BodyRig> {
     use native_render::hand_pose::body::{BodyPart, BodyRig};
     let names: Vec<Option<&str>> = geometry.nodes.iter().map(|n| n.name.as_deref()).collect();
@@ -621,21 +623,21 @@ pub(crate) fn body_rig(geometry: &RenderModelGeometry) -> Option<native_render::
         .iter()
         .map(|n| model_load::inverse_bind(&n.wire.unknown_028[..]))
         .collect::<Option<_>>()?;
-    let vertices = geometry.sections.iter().flat_map(|section| {
-        let v = &section.vertices;
-        let map = |local: u8| -> u16 {
-            if section.node_map.is_empty() {
-                u16::from(local)
-            } else {
-                // Past the map: no node, so the rig drops the influence.
-                section.node_map.get(usize::from(local)).map_or(u16::MAX, |&node| u16::from(node))
-            }
-        };
-        v.positions.iter().zip(&v.node_indices).zip(&v.node_weights).map(move |((&position, indices), &weights)| {
-            (position, indices.map(map), weights)
-        })
-    });
+    let vertices = geometry.sections.iter().flat_map(section_skin);
     let mut rig = BodyRig::new(&names, &parents, &inverse_rest, vertices);
+    for (index, section) in geometry.sections.iter().enumerate() {
+        let (Ok(index), skin) = (u16::try_from(index), section_skin(section).collect::<Vec<_>>()) else { continue };
+        for (p, part) in section.geometry.parts.iter().enumerate() {
+            let Ok(p) = u8::try_from(p) else { break };
+            if !part.is_drawn() {
+                continue;
+            }
+            let mut used: Vec<usize> = section.geometry.indices.get(part.index_range()).unwrap_or(&[]).iter().map(|&i| usize::from(i)).collect();
+            used.sort_unstable();
+            used.dedup();
+            rig.add_part(&inverse_rest, index, p, used.into_iter().filter_map(|i| skin.get(i).copied()));
+        }
+    }
     // Each section's region, permutation and level, for `vr.body`.
     rig.sections = vec![String::new(); geometry.sections.len()];
     for region in &geometry.regions {
@@ -650,6 +652,28 @@ pub(crate) fn body_rig(geometry: &RenderModelGeometry) -> Option<native_render::
         }
     }
     Some(rig)
+}
+
+/// `section`'s vertices as the rig takes them: model-space position, the
+/// model node of each influence (through the section's node map; past the
+/// map, `u16::MAX`, no node) and its weight. A section with no vertex
+/// nodes is wholly its rigid node's; with none of those either, its
+/// vertices name no node and the rig drops them.
+fn section_skin(section: &tags::model::Section) -> impl Iterator<Item = ([f32; 3], [u16; 4], [f32; 4])> + '_ {
+    let v = &section.vertices;
+    let rigid = u16::try_from(section.wire.rigid_node).ok().filter(|_| v.node_indices.is_empty());
+    let map = move |local: u8| -> u16 {
+        if section.node_map.is_empty() {
+            u16::from(local)
+        } else {
+            section.node_map.get(usize::from(local)).map_or(u16::MAX, |&node| u16::from(node))
+        }
+    };
+    v.positions.iter().enumerate().map(move |(i, &position)| match (v.node_indices.get(i), v.node_weights.get(i), rigid) {
+        (Some(indices), Some(&weights), _) => (position, indices.map(map), weights),
+        (_, _, Some(node)) => (position, [node, u16::MAX, u16::MAX, u16::MAX], [1.0, 0.0, 0.0, 0.0]),
+        _ => (position, [u16::MAX; 4], [0.0; 4]),
+    })
 }
 
 /// A layer-3 refusal names one material. Other layers of that material

@@ -1422,57 +1422,66 @@ upper arm, the shoulders, the fore-grip, dual wield, the layers) and
 ### The own body
 
 While the gun is at the hand the player can see their own body looking
-down: retail's look-down body, moved under the headset
+down: the unit's own render model, the one its third-person biped draws,
+moved under the headset with its helmet and third-person arms hidden
 (`render-bridge` `native_scene_lists/setup/viewmodels/own_body.rs`,
 `native_render::hand_pose::body`). Render only: the row and the pose live
 in the extract's private scratch, and nothing reaches the sim. It is off
 by default (`own_body.enabled: false` in `content/vr/tuning.vr.yaml`).
 
 ```text
-unit's world nodes (row +0xc)
+unit's render model (hlmt +4) + unit's world nodes (body +0x116)
+  -> first-person row: over retail's look-down row, else after the rows
   -> place: neck under and behind the eye, turned to the body heading
   -> fold: head + neck onto the neck joint, each IK arm onto its shoulder
   -> skin the rig's vertices; lower the body the least that keeps
      every vertex near_eye from the eye (at most max_drop, else no body)
-  -> private pose -> palette -> drawn in the first-person view
+  -> private pose -> palette -> the object's permutation of each region
+  -> the walk skips the folded parts (helmet, arms) -> first-person view
 ```
 
 | Piece | Rule |
 |---|---|
-| Model | The user's player representation's first-person body (`matg +0x138/+0x13c`, element `+0xc`; the Chief's is `objects\characters\masterchief\fp_body\fp_body`). |
-| Rig | Read once with the model (`native_first_person_load::body_rig`, `NativeSet::body_rigs`): each node's part and parent, and the skin, every section's vertices with their node indices taken through the section's node map and kept in each node's rest frame (`BodyRig::new`). A node's part is its name's (`BodyPart::from_node_name`) unless a head is above it (then it is the head's: an Elite's mandibles) or an arm or leg is (then that limb's: fingers, unnamed nodes). A model with no `head` or `neck` node has no rig and draws no body. |
-| Row | Retail's own row when the guest wrote one; otherwise `own_body::read_row` reads it as `0x00166198`..`0x0016621f` writes it (the unit as owner, flag 0, the unit's world node matrices from body `+0x116`, `+0x114 / 0x34` of them), with the same node count (`mode +0x48`) and checksum (`+0x44`) test, but without the pitch test: retail draws the body only when the render camera's forward z (`0x004b9db4`) is below the body's `mode +0x70`, and in VR that camera is the gun's aim, not the head's. It is written (`own_body::write_row`) only once the body has posed. |
+| Model | The unit's own render model (its `hlmt`'s `+4`): the Chief's `objects\characters\masterchief\masterchief` (regions `arms`, `body`, `helmet`, `legs`), the Arbiter's `objects\characters\elite\elite`. Retail's look-down body (`fp_body`, the representation's `matg +0x138/+0x13c` element `+0xc`) is not drawn: the Chief's is one section of 819 vertices, the pelvis and the legs, with no torso, and from an eye above its neck its pelvis hides its legs. |
+| Rig | Read once with the model (`native_first_person_load::body_rig`, `NativeSet::body_rigs`): each node's part and parent, and the skin, every section's vertices with their node indices taken through the section's node map (a section with no vertex nodes on its `rigid_node`, as the palette draws it) and kept in each node's rest frame (`BodyRig::new`); and each drawn part's own vertices, the ones its indices name (`BodyRig::add_part`). A node's part is its name's (`BodyPart::from_node_name`: `neck` and an Elite's `neck1` are the neck, a `horselink` is a leg) unless a head is above it (then it is the head's: an Elite's jaws) or an arm or leg is (then that limb's: fingers, unnamed nodes). A model with no `head` or `neck` node has no rig and draws no body. |
+| Row | `own_body::read_row`: the model and the unit's world node matrices (body `+0x116`, `+0x114 / 0x34` of them), the model's node count (`mode +0x48`) the unit's and at most 64, the most a row holds. `own_body::write_row` writes it as retail writes its look-down row at `0x0016621f` (the unit as owner, flag 0, the nodes) over that row when the guest wrote one (`vr.body` `row: replaced`), else after the rows (`own`), the row count at least past it, and only once the body has posed. |
+| Regions | The row draws as the third-person object does: `sections::prepare` gives a first-person row of the owner's own render model, flag 0, the object's permutation of each region (body `+0x118/+0x11a`, a region with none draws nothing) at the finest tier the render allows (`finest_lod`); retail's rows take permutation 0 of every region. |
 | Load | A body model the set has not loaded writes no row: `own_body::wanted` hands it to `frame_draw`, which asks the loader (`Host::want`), and the arms and gun draw meanwhile. An ask is never repeated while the worker has not answered it, nor during a map load; one the worker answered that is still not in the set goes once more, at most `MOST_SENDS` (2) sends in all (`native_first_person_load::send_again`), with a warning once. A model the worker left out (always warned, `native_first_person` target) is refused for the load (`own_body::refuse_model`) rather than asked again. `vr.body`'s `load` shows the loader's state. |
 | Pose | The sim's unit nodes: the legs walk and crouch with the unit's own locomotion and crouch animation. |
 | Place | One rigid move (`body::place`): the neck node to `neck_below_eye` below and `neck_behind_eye` behind the eye along the arms' body heading ([`hand_pose::body_anchor`](#arms-from-the-hands)), its height taken `follow_height` of the way from the unit's own neck; turned about the vertical from the unit's forward (body `+0x70`) to the heading. |
 | Folded | The head (and all under it) and the neck; each arm on a side the first-person arms draw (`Placement::arm_drawn`). A folded node has no axes and scale 0 and sits on the joint its folded chain hangs from: the neck's for the head, the upper arm's for an arm (`body::pose`). Skin it shares with a drawn node tapers to that joint; skin of folded nodes alone collapses to it. |
+| Hidden parts | A part more than half of whose skin weight hangs on folded nodes (`BodyRig::folded_parts`: the helmet, the head, the third-person arms and the straps that join them to the chest) is not drawn: the walk skips it (`Drawn::folded_parts`). The torso, the belt and the legs draw. |
 | Clear of the eye | The rig's skin, skinned by the posed nodes as the palette skins it, decides a drop: the least lowering that keeps every vertex at least `near_eye` from the eye (`body::clearance`). Over `max_drop` the body is not drawn that frame (a gap, logged once). |
-| Draw | Its rows are the world's: the gun's `X` does not move them (`placement_of`), and it blends in world space as the retail body does. |
+| Draw | Its rows are the world's: the gun's `X` does not move them (`placement_of`), and it blends in world space as the third-person object does. |
 | Failure | A body that does not pose writes nothing. A first-person extract that fails with a body drawn and no model missing refuses that body for the load (`own_body::refuse_drawn`, a gap): the next frames draw the arms and gun without it. |
-| Off | `own_body.enabled: false`: hidden during placement. A Halo 1 player has no first-person body, so none draws. |
-| Seen | Each first-person extract runs the step and records what it read, posed and drew (`body::Report`), the gun at the hand or not: with the hand away it reads the row, reports the model and asks the loader for it (outcome `no_hand`), writes nothing, and a guest read that fails then does not fail the view. [`vr.body`](../agent/agent-api-input.md#vrbody-the-own-body-as-the-extract-posed-it) answers it. |
+| Off | `own_body.enabled: false`: retail's look-down row, if any, is hidden during placement. A Halo 1 player's model has Halo 1 shaders, which the first-person pass does not draw. |
+| Seen | Each first-person extract runs the step and records what it read, posed and drew (`body::Report`), the gun at the hand or not: with the hand away it reads the row, reports the model and asks the loader for it (outcome `no_hand`), writes nothing, and a guest read that fails then does not fail the view. [`vr.body`](../agent/agent-api-input.md#vrbody-the-own-body-as-the-extract-posed-it) answers it, each part with its region, permutation, fold, whether it drew, and its bounds in eye space. |
 
-The look-down body is the source rather than the third-person biped: retail
-already poses it with the unit's own node matrices, so its legs are the
-sim's animation with nothing extra; it is drawn through the first-person
-pass, whose private records, lighting and section remaps it shares with the
-arms; and it is the model authored to be seen from the eye. The biped's own
-object is suppressed from its owner's view (`sections::suppressed`) and
-would need its helmet and arms hidden through the third-person draw.
+The unit's own render model is the source: the sim poses it with the
+unit's own node matrices, so its legs are the sim's animation with nothing
+extra; it holds the torso, the belt and the legs; and it is drawn through
+the first-person pass, whose private records, lighting and section remaps
+it shares with the arms. The biped's own object stays suppressed from its
+owner's view (`sections::suppressed`).
 
 The tests are `hand_pose::body::tests` (the node names and inherited
 parts, the skin in rest frames, the placement under and behind the eye
 facing the heading, the folds onto the neck and shoulders, shared skin
 tapering with no spike, the drop that clears the eye and its `max_drop`,
-`clearance`, `follow_height`, a body with no neck),
-`viewmodels::own_body::tests` (the row read and written as retail writes
-it, in the scratch alone; no row where retail writes none; a refused body
+`clearance`, `follow_height`, a body with no neck, the parts folded away,
+each part's region and eye-space bounds),
+`viewmodels::own_body::tests` (the row is the unit's own render model and
+world nodes, written after retail's rows or over its look-down row in the
+scratch alone; no row with no model, no nodes or too many; a refused body
 stays refused for its load; with the gun away from the hand the model is
-reported and asked for and nothing is written) and, with the disc,
-`native_first_person_load::body_tests` (the Chief's and the Arbiter's
-`fp_body` node names, parents and parts printed; each has a neck, legs, a
-torso, both arms and a skin; stood in its rest pose it clears the eye,
-reaches its feet and leaves no vertex loose).
+reported and asked for and nothing is written),
+`sections::tests::the_own_body_row_draws_the_objects_permutations_and_retails_rows_permutation_zero`
+and, with the disc, `native_first_person_load::body_tests`
+(`the_retail_look_down_bodies_fold_their_head_and_arms_and_clear_the_eye`:
+the `fp_body` rigs; `the_third_person_bipeds_draw_their_torso_belt_and_legs_and_fold_their_head_and_arms`:
+the Chief's and the Arbiter's bipeds, each part's region, fold and
+eye-space bounds printed, the helmet, head and arms folded, the torso and
+legs drawn below the eye, the eye cleared and the feet reached).
 
 ### Editing the grip live
 
@@ -2147,10 +2156,9 @@ the clamps (±45° yaw, ±30° pitch) over a long play, the reticle's
 reprojected place in one, and the stereo pair's parallax and halves in
 a run.
 
-The own body has not been seen in a headset: the first-person body's node
-names (taken to be the Chief biped's `head`, `neck`, `l_`/`r_` arms and
-legs), whether its mesh holds a helmet, and how the shipped neck offsets
-and near-eye radius look are unchecked.
+The own body has not been seen in a headset: how the third-person body
+looks from the eye with the shipped neck offsets and near-eye radius, and
+the straps folded with the arms, are unchecked.
 
 ## Related
 

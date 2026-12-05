@@ -159,3 +159,96 @@ fn the_retail_look_down_bodies_fold_their_head_and_arms_and_clear_the_eye() {
     }
     assert!(seen >= 2, "the Chief's and the Arbiter's bodies");
 }
+
+/// The VR own body is the unit's own render model: the Chief's biped
+/// (`masterchief\masterchief`, 05a) and the Arbiter's (`elite\elite`,
+/// 06b), each read as the loader reads it ([`body_rig`]) and drawn as its
+/// third-person object is, the `base` permutation of each region (else
+/// the first) at the finest tier the render allows (4). Stood in its rest
+/// pose under a headset with the default tuning (both arms the IK's), it
+/// poses; its helmet, head and arms regions' parts fold away, so the walk
+/// skips them; the parts left draw the torso, the belt (the pelvis) and
+/// the legs, each below the eye; each part's
+/// region, permutation and bounds in eye space are printed, as `vr.body`
+/// reports them; no vertex comes within `near_eye` of the eye and the feet
+/// reach at least 0.4 world units below it.
+#[test]
+#[ignore = "needs the disc (H2_DISC)"]
+fn the_third_person_bipeds_draw_their_torso_belt_and_legs_and_fold_their_head_and_arms() {
+    let t = OwnBody { enabled: true, ..OwnBody::default() };
+    for (name, tag) in [("05a_deltaapproach", "objects\\characters\\masterchief\\masterchief"), ("06b_floodzone", "objects\\characters\\elite\\elite")] {
+        let (mut map, files) = open_disc(name);
+        let mut raw = Raw(files);
+        let id = map
+            .tags()
+            .iter()
+            .find(|t| t.group.0 == *b"mode" && t.location.is_some() && t.name.as_deref() == Some(tag))
+            .map(|t| t.id)
+            .unwrap_or_else(|| panic!("{name}: no {tag}"));
+        let geometry = RenderModelGeometry::read_in(&mut map, id, &mut raw, None).unwrap();
+        let rig = body_rig(&geometry).unwrap_or_else(|| panic!("{tag}: no head or neck node"));
+        println!("{name} {tag}: {} nodes, {} sections, {} parts", rig.nodes.len(), geometry.sections.len(), rig.parts.len());
+        // The sections its third-person object draws.
+        let mut drawn_sections = Vec::new();
+        for region in &geometry.regions {
+            let permutation = region.permutations.iter().find(|p| p.name.as_deref() == Some("base")).or(region.permutations.first());
+            if let Some(section) = permutation.and_then(|p| p.lod_sections[4].or(p.best_section())) {
+                println!("  region {:<8} permutation {:<8} section {section}", region.name.as_deref().unwrap_or("-"), permutation.and_then(|p| p.name.as_deref()).unwrap_or("-"));
+                drawn_sections.push((region.name.clone().unwrap_or_default(), section));
+            }
+        }
+        // The rest pose, standing at (10, 10) facing +x, with a headset
+        // above its neck looking along +y.
+        let rest: Vec<NodeMatrix> = geometry
+            .nodes
+            .iter()
+            .map(|n| model_load::inverse_bind(&n.wire.unknown_028[..]).map(|m| inverse(&m)).unwrap())
+            .map(|m| NodeMatrix { position: [m.position[0] + 10.0, m.position[1] + 10.0, m.position[2]], ..m })
+            .collect();
+        let neck = rig.nodes.iter().position(|n| n.part == Some(BodyPart::Neck))
+            .or_else(|| rig.nodes.iter().position(|n| n.part == Some(BodyPart::Head))).unwrap();
+        let eye = [1.0, 2.0, rest[neck].position[2] + 0.07];
+        let head = NodeMatrix { forward: [0.0, 1.0, 0.0], left: [-1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], scale: 1.0, position: eye };
+        let anchor = BodyAnchor { head, heading: [0.0, 1.0, 0.0] };
+        let mut nodes = rest.clone();
+        let posed = body::pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor, [true, true], &t)
+            .unwrap_or_else(|why| panic!("{tag}: not posed: {why:?}"));
+        println!("  lowered {:.4}, nearest vertex {:.4} from the eye", posed.drop, posed.nearest);
+        let mut report = body::Report::default();
+        body::describe(&mut report, &rig, &rest, &nodes, &head);
+        let folded = rig.folded_parts(&nodes);
+        // Each drawn part's vertices by their heaviest node's part.
+        let mut seen = std::collections::BTreeSet::new();
+        let mut lowest = f32::INFINITY;
+        for (region, section) in &drawn_sections {
+            for (part, rig_part) in report.parts.iter().zip(&rig.parts).filter(|(p, _)| usize::from(p.section) == *section) {
+                let mut by = std::collections::BTreeMap::<String, usize>::new();
+                for v in &rig_part.skin {
+                    let k = (0..usize::from(v.count)).max_by(|&a, &b| v.influences[a].1.total_cmp(&v.influences[b].1)).unwrap();
+                    let of = rig.nodes[usize::from(v.influences[k].0)].part.map_or("-".to_owned(), |p| format!("{p:?}"));
+                    *by.entry(of).or_default() += 1;
+                }
+                println!(
+                    "  section {section:2} part {} {}/{} folded {} eye {:?}..{:?} vertices {} by part {by:?}",
+                    part.part, part.region, part.permutation, part.folded, part.eye_min, part.eye_max, part.vertices
+                );
+                assert_eq!(part.folded, folded.contains(&(part.section, part.part)));
+                if region == "helmet" || region == "head" || region == "arms" {
+                    assert!(part.folded || part.vertices == 0, "{tag}: {region} section {section} part {} drawn", part.part);
+                }
+                if part.folded {
+                    continue;
+                }
+                seen.extend(by.keys().cloned());
+                lowest = lowest.min(part.eye_min.map_or(f32::INFINITY, |m| m[2]));
+                assert!(part.eye_max.is_some_and(|m| m[2] < 0.0), "{tag}: a drawn part reaches above the eye: {:?}", part.eye_max);
+            }
+        }
+        println!("  drawn by heaviest node: {seen:?}");
+        assert!(seen.contains("Torso") && seen.contains("Leg"), "{tag}: the torso and belt and the legs draw");
+        assert!(lowest < -0.4, "{tag}: the feet {lowest} below the eye");
+        let points = drawn(&rig, &nodes);
+        let nearest = points.iter().map(|p| distance(*p, eye)).fold(f32::INFINITY, f32::min);
+        assert!(nearest >= t.near_eye, "{tag}: a vertex {nearest} from the eye");
+    }
+}

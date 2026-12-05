@@ -274,7 +274,7 @@ fn extract(
         }
     }
     // The VR own body (`own_body::prepare`): with the gun at the hand,
-    // retail's look-down body stands under the headset, posed by the sim.
+    // the unit's own render model stands under the headset, posed by the sim.
     // It runs every extract, so `vr.body` reports the model and its load
     // with the hand away too (outcome `no_hand`).
     let own_body = own_body::prepare(m, &mut scratch, scene.tags, owner, body, &roots, set, gun.as_ref())?;
@@ -358,6 +358,14 @@ fn extract(
         let own = own_body.as_ref().filter(|b| kind == Kind::Body && b.model == model);
         if !kind.drawn(gun.as_ref()) && own.is_none() {
             continue;
+        }
+        // The own body's parts folded away whole (its helmet, the
+        // third-person arms the IK arms replace) are not drawn.
+        if let Some(own) = own {
+            let section = ((mem.read_u32(address + object_nodes::RECORD_KEY).ok_or(Refusal::Layout)? >> 9) & 0x1ff) as u16;
+            if own.folded_parts.iter().any(|&(s, p)| s == section && u32::from(p) == part.part) {
+                continue;
+            }
         }
         let sides = set.and_then(|s| s.arm_sides.get(&model)).map_or(&[][..], Vec::as_slice);
         let (instance, lighting) = match last {
