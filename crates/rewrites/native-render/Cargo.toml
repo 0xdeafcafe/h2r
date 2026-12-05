@@ -10,7 +10,7 @@ license.workspace = true
 default = ["gpu"]
 # The map loader and the wgpu pass. Without it only the pure parts
 # (world, camera, cull, skip) build: what the feature crate's hooks need.
-gpu = ["dep:mem-watch", "dep:assets", "dep:map", "dep:tags", "dep:wgpu", "dep:shaders", "dep:gfx", "dep:pollster", "dep:background"]
+gpu = ["dep:mem-watch", "dep:assets", "dep:map", "dep:tags", "dep:wgpu", "dep:shaders", "dep:gfx", "dep:pollster", "dep:background", "dep:content"]
 # Seeded differential tests of the object lighting and model-row ports
 # against the lifted original (tests/*_differential.rs; need the user's
 # XBE). The lifter they run is a dev-dependency.
@@ -43,6 +43,8 @@ font = { path = "../../formats/font" }
 frame-scene = { path = "../frame-scene" }
 frame-types = { path = "../../platform/frame-types" }
 scene-extract = { path = "../scene-extract" }
+# The Halo 3 lightmap bundle the Halo 3 family samples (h3/world.rs).
+content = { workspace = true, optional = true }
 # `spla`'s numbers (h1/plasma.rs): the tag layouts the converter and the renderer share.
 h1-contract.workspace = true
 

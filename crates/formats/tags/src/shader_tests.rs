@@ -1425,3 +1425,24 @@ fn h1_foundation_group_switch() {
     assert_eq!(H1Group::ALL.iter().filter(|g| g.transparent()).count(), 7);
     assert_eq!(H1Group::from_fourcc(FourCC(*b"shad")), None);
 }
+
+/// A stored Halo 3 shader (group `rmsh`) is `Drawn::Halo3` by its group
+/// alone, never a translated or Halo 1 one; a tag whose bytes the metadata
+/// does not cover has no root to read.
+#[test]
+fn h3_shader_group_switch() {
+    let mut f = fixture();
+    let id = TagId(0xe200_0001);
+    let stored = TagId(0xe200_0002);
+    f.tags.push((id, crate::h3_shader::GROUP, 0));
+    let root = crate::h3_shader::Halo3Shader { page: Some(3), diffuse_coefficient: 0.5, ..Default::default() };
+    let at = f.arena.put(&root.to_bytes());
+    f.tags.push((stored, crate::h3_shader::GROUP, at));
+    let lib = library(&f);
+    assert_eq!(lib.h3_shader(stored), Some(root));
+    assert_eq!(lib.drawn(id).unwrap(), Drawn::Halo3 { tag: id });
+    assert_eq!(lib.h1_group(id), None);
+    assert!(lib.drawn_shader(id).is_err());
+    assert_eq!(lib.h3_shader(SHAD_ID), None, "a Halo 2 shader is not Halo 3's");
+    assert_eq!(lib.h3_shader(id), None, "address 0 is outside the metadata");
+}

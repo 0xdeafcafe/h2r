@@ -13,9 +13,9 @@
 //! | each instance's mesh, moved by its placement | baked into the section of the cluster holding its centre; a cluster past 65,535 vertices spills into extra render-only clusters at the end |
 //! | the structure collision BSP | `sbsp+0x14`; the level MOPP code (`+0x1e0`) is built from it and the collidable placements ([`Converted::level_mopp`]), not copied |
 //! | instanced geometry definitions' collision BSPs | definitions (`+0x138`, `0xc8` each, the BSP at `+0x70`, its BSP physics slot at `+0xb0`, no render geometry) and placements (`+0x140`, `0x58`); each cluster's instance MOPP (`+0xa8`) over the collidable placements whose spheres reach its box |
-//! | `materials` (render methods) | materials, each a reference to `<prefix><render method path>` (`shad`), a placeholder the material slice resolves |
+//! | `materials` (render methods) | materials: a render method a native family draws is a stored Halo 3 shader (`rmsh`), one slot per chart its parts use ([`crate::shader::chart_key`]); any other is a reference to `<prefix><render method path>` (`shad`), Halo 2's placeholder |
 //! | `collision_materials` | collision materials, the same references; the global material is the Halo 2 index of the Halo 3 material's namesake ([`crate::materials`]) |
-//! | lightmap texture coordinates | stream `0x1f` of every section; no lightmap pages (the `ltmp` has every cluster unlit) |
+//! | lightmap texture coordinates | stream `0x1f` of every section; no lightmap pages (the `ltmp` has every cluster unlit): a native material's slot names its parts' bundle page instead ([`crate::shader::Chart`]) |
 //! | `cluster_portals`, each cluster's `portals` | portals (`+0x5c`) and cluster portal lists (`+0x8c`), with six link portals from a full cluster to each extra cluster ([`crate::visibility`]) |
 //!
 //! The writer is Halo 1's ([`h1convert::structure::Structure`]); a tag's
@@ -93,15 +93,24 @@ pub struct Piece {
     pub lightmap_texture: Option<i16>,
 }
 
-/// A render material: the placeholder reference written.
+/// A render material: the reference written.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Material {
-    /// `<prefix><render method path>`, group [`SHADER`].
+    /// `<prefix><render method path>`, group [`SHADER`], for a placeholder;
+    /// for a material a native family draws, the stored Halo 3 shader's
+    /// key with its chart ([`crate::shader::chart_key`]).
     pub key: TagKey,
     /// The Halo 3 render method's group (`rmsh`, `rmtr`, `rmd `, `rmhg`).
     pub group: FourCc,
     /// The Halo 2 part kind its parts are drawn with.
     pub part_kind: u16,
+    /// The render method's path.
+    pub path: String,
+    /// The native family that draws it, or why it is the placeholder.
+    pub native: std::result::Result<tags::h3_shader::Family, String>,
+    /// The chart its parts' lighting is read from (a native material has
+    /// one slot per chart its parts use).
+    pub chart: crate::shader::Chart,
 }
 
 /// A collision material.
@@ -472,10 +481,18 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
             .ok_or_else(|| invalid("material has no render_method"))?;
         let (name, group) =
             names(set, r)?.ok_or_else(|| invalid("a structure material with no render method"))?;
+        let native = crate::shader::family_of(&mut set.main, r.datum);
+        let chart = crate::shader::Chart::None;
         materials.push(Material {
-            key: key(prefix, SHADER, &name),
+            key: match native {
+                Ok(_) => crate::shader::chart_key(prefix, &name, chart),
+                Err(_) => key(prefix, SHADER, &name),
+            },
             group,
             part_kind: part_kind(group),
+            path: name,
+            native,
+            chart,
         });
     }
     let mut collision_materials = Vec::new();
@@ -489,8 +506,14 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         } else {
             render_method_material(set, r, global_material)?
         };
+        // A native material's collision reference names its chart-less
+        // key, which the render materials list too.
+        let native = !r.datum.is_none() && crate::shader::family_of(&mut set.main, r.datum).is_ok();
         collision_materials.push(CollisionMaterial {
-            key: names(set, r)?.map(|(n, _)| key(prefix, SHADER, &n)),
+            key: names(set, r)?.map(|(n, _)| match native {
+                true => crate::shader::chart_key(prefix, &n, crate::shader::Chart::None),
+                false => key(prefix, SHADER, &n),
+            }),
             global_material,
             global_name,
         });
@@ -632,6 +655,15 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
             lightmap_texture,
         });
         let vertices: Vec<h1s::Vertex> = m.vertices.iter().map(|v| to_h1(v, place)).collect();
+        // The piece's chart: the page its lightmap coordinates address
+        // whole, when it has a page and coordinates (docs/tools/h3/lighting.md,
+        // "Draw to chart").
+        let chart = match lightmap_texture {
+            Some(t) if m.vertices.iter().all(|v| v.lightmap.is_some()) => {
+                crate::shader::Chart::Page(t as u32)
+            }
+            _ => crate::shader::Chart::None,
+        };
         let mut by: BTreeMap<i16, Vec<[u32; 3]>> = BTreeMap::new();
         for p in &m.parts {
             if p.material < 0 || p.material as usize >= materials.len() {
@@ -644,10 +676,11 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
             by.entry(p.material).or_default().extend(&p.triangles);
         }
         for (mat, triangles) in by {
+            let mat = chart_slot(&mut materials, mat as usize, chart, prefix);
             h1_meshes.push((
-                mat as u16,
+                mat,
                 h1s::Mesh {
-                    shader: materials[mat as usize].key.path.clone(),
+                    shader: materials[usize::from(mat)].key.path.clone(),
                     page: None,
                     cluster,
                     vertices: vertices.clone(),
@@ -810,6 +843,28 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
     })
 }
 
+/// The material slot of `materials[mat]` drawn through `chart`: the
+/// material itself for a placeholder; for a native material, the slot of
+/// that render method with that chart, made on first use (the first chart
+/// a material's parts use takes its own slot only when that is its chart,
+/// so the chart-less key the collision materials name stays listed).
+pub(crate) fn chart_slot(materials: &mut Vec<Material>, mat: usize, chart: crate::shader::Chart, prefix: &str) -> u16 {
+    let m = &materials[mat];
+    if m.native.is_err() || m.chart == chart {
+        return mat as u16;
+    }
+    if let Some(i) = materials.iter().position(|o| o.path == m.path && o.native.is_ok() && o.chart == chart) {
+        return i as u16;
+    }
+    let slot = Material {
+        key: crate::shader::chart_key(prefix, &m.path, chart),
+        chart,
+        ..m.clone()
+    };
+    materials.push(slot);
+    (materials.len() - 1) as u16
+}
+
 /// The global material name of the render method `r`, for the collision
 /// material whose own global material index is `index`: the method's
 /// `global_material_name`, or for a terrain (four names) the one whose
@@ -935,7 +990,7 @@ impl Converted {
         for m in &self.materials {
             let id = refs.id(&m.key);
             let mut head = [0u8; 16];
-            head[8..12].copy_from_slice(&SHADER.as_u32().to_le_bytes());
+            head[8..12].copy_from_slice(&m.key.group.as_u32().to_le_bytes());
             head[12..16].copy_from_slice(&id.0.to_le_bytes());
             t.material_heads.push(head);
             t.part_kinds.push(m.part_kind);
@@ -951,7 +1006,8 @@ impl Converted {
             row[8..10].copy_from_slice(&global.to_le_bytes());
             row[10..12].copy_from_slice(&(-1i16).to_le_bytes());
             let id = m.key.as_ref().map_or(TagId::NULL, |k| refs.id(k));
-            row[12..16].copy_from_slice(&SHADER.as_u32().to_le_bytes());
+            let group = m.key.as_ref().map_or(SHADER, |k| k.group);
+            row[12..16].copy_from_slice(&group.as_u32().to_le_bytes());
             row[16..20].copy_from_slice(&id.0.to_le_bytes());
             t.collision_materials.push(row);
         }

@@ -2443,6 +2443,8 @@ pub struct ProgramSet {
     filtering: Option<u16>,
     /// The level's Halo 1 materials, bound ([`ProgramSet::install_h1`]).
     h1: Option<crate::h1::world::H1World>,
+    /// The level's Halo 3 materials, bound ([`ProgramSet::install_h3`]).
+    h3: Option<crate::h3::world::H3World>,
 }
 
 /// What [`ProgramSet::install_sun`] publishes.
@@ -3397,6 +3399,7 @@ impl ProgramSet {
             batch_keys,
             filtering,
             h1: None,
+            h3: None,
         }
     }
 
@@ -3416,18 +3419,35 @@ impl ProgramSet {
         self.h1 = crate::h1::world::H1World::new(device, queue, world, looks, stage_image, lightmap);
     }
 
-    /// Whether `material` draws as a Halo 1 look.
-    pub fn has_h1(&self, material: u16) -> bool {
-        self.h1.as_ref().is_some_and(|h| h.has(material))
+    /// Binds the level's stored Halo 3 shaders (`looks`, by material) to
+    /// the world's batches, lit by the BSP's Halo 3 lightmap `bundle`
+    /// ([`crate::h3::world::H3World`]). Without a batch of theirs it holds
+    /// nothing.
+    pub fn install_h3(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        world: &World,
+        looks: HashMap<u16, crate::h3::world::H3Look>,
+        stage_image: &mut dyn FnMut(Stage) -> Option<Image>,
+        bundle: Option<&content::lightmap_bundle::Bundle>,
+    ) {
+        self.h3 = crate::h3::world::H3World::new(device, queue, world, looks, stage_image, bundle, crate::h3::world::EXPOSURE);
     }
 
-    /// Whether batch `index` is bound as a Halo 1 batch.
-    pub(crate) fn has_h1_batch(&self, index: usize) -> bool {
-        self.h1.as_ref().is_some_and(|h| h.has_batch(index))
+    /// Whether `material` draws as a family look (Halo 1's or Halo 3's),
+    /// which keeps no program state.
+    pub fn has_family(&self, material: u16) -> bool {
+        self.h1.as_ref().is_some_and(|h| h.has(material)) || self.h3.as_ref().is_some_and(|h| h.has(material))
     }
 
-    /// Batch `index`'s Halo 1 pipeline, view group and own group.
-    pub(crate) fn h1_batch(
+    /// Whether batch `index` is bound as a family (Halo 1 or Halo 3) batch.
+    pub(crate) fn has_family_batch(&self, index: usize) -> bool {
+        self.h1.as_ref().is_some_and(|h| h.has_batch(index)) || self.h3.as_ref().is_some_and(|h| h.has_batch(index))
+    }
+
+    /// Batch `index`'s family pipeline, view group and own group.
+    pub(crate) fn family_batch(
         &self,
         index: usize,
         material: u16,
@@ -3435,19 +3455,24 @@ impl ProgramSet {
         depth: wgpu::TextureFormat,
         stencil: &wgpu::StencilState,
     ) -> Option<(&wgpu::RenderPipeline, &wgpu::BindGroup, &wgpu::BindGroup)> {
+        if let Some(h) = self.h3.as_ref().filter(|h| h.has_batch(index)) {
+            return h.batch(index, material, color, depth, stencil);
+        }
         self.h1.as_ref()?.batch(index, material, color, depth, stencil)
     }
 
-    /// Makes the Halo 1 pipelines for these formats and stencil state;
-    /// true when there is nothing to make or every one is made.
-    pub(crate) fn h1_pipelines(
+    /// Makes the Halo 1 and Halo 3 pipelines for these formats and stencil
+    /// state; true when there is nothing to make or every one is made.
+    pub(crate) fn family_pipelines(
         &mut self,
         device: &wgpu::Device,
         color: wgpu::TextureFormat,
         depth: wgpu::TextureFormat,
         stencil: &wgpu::StencilState,
     ) -> bool {
-        self.h1.as_mut().is_none_or(|h| h.pipelines(device, color, depth, stencil))
+        let h1 = self.h1.as_mut().is_none_or(|h| h.pipelines(device, color, depth, stencil));
+        let h3 = self.h3.as_mut().is_none_or(|h| h.pipelines(device, color, depth, stencil));
+        h1 && h3
     }
 
     /// Binds the batch, frame, relit and sun groups again when the Texture
@@ -3895,7 +3920,7 @@ impl ProgramSet {
         cull: InheritedCull,
     ) {
         self.cull = cull;
-        self.h1_pipelines(device, color, depth, stencil);
+        self.family_pipelines(device, color, depth, stencil);
         for (&material, g) in &mut self.materials {
             Self::material_pipelines(
                 g,
@@ -3999,6 +4024,10 @@ impl ProgramSet {
             let (buffer, offset, bytes) = h.frame_write(view);
             uploads.write(&buffer, offset, &bytes);
         }
+        if let Some(h) = &self.h3 {
+            let (buffer, offset, bytes) = h.frame_write(view);
+            uploads.write(&buffer, offset, &bytes);
+        }
         let bytes = view_bytes(view);
         for (buffer, offset, block) in self.stipple_writes(view, selection, &bytes[VIEW_PREFIX + 32..]) {
             uploads.write(&buffer, offset, &block);
@@ -4046,6 +4075,7 @@ impl ProgramSet {
         let (viewport, pixel) = rest.split_at(32);
         let mut writes = self.sampled_writes(view, selection);
         writes.extend(self.h1.as_ref().map(|h| h.frame_write(view)));
+        writes.extend(self.h3.as_ref().map(|h| h.frame_write(view)));
         writes.extend(self.stipple_writes(view, selection, pixel));
         for material in selection.materials.keys() {
             if selection.constants.contains_key(material) || self.materials[material].program.needs_texaccum() {

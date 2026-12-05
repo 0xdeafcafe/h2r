@@ -11,9 +11,10 @@
 //! | the base map's copies of the shared Halo 2 tags | the base level's manifest ([`entry_variants`]) |
 //! | the structure BSPs and their material keys | the import's structure step |
 //!
-//! It puts the placeholder shaders (a copy of [`PLACEHOLDER`] under each
-//! material key the structure BSPs name, until the material families of
-//! slice 11) and the scenario, records each unmapped entry of the
+//! It puts the material keys the structure BSPs name: a stored Halo 3
+//! shader under each `rmsh` key, the materials a native family draws
+//! ([`halo3_shader`]), and a copy of [`PLACEHOLDER`] under every other
+//! material key the structure BSPs and objects name; then the scenario. It records each unmapped entry of the
 //! conversion as a named error under its Halo 3 tag's key, and enters the
 //! level with the native sandbox [`NATIVE`], reading the base map's copies.
 //! A step that cannot run (no level content, no base, a structure BSP that
@@ -403,6 +404,12 @@ pub struct LevelStep {
     pub rows: Vec<String>,
     /// The placeholder shaders put.
     pub shaders: Counts,
+    /// The Halo 3 shaders a native family draws, put (`rmsh` keys,
+    /// [`halo3_shader`]).
+    pub native_shaders: Counts,
+    /// Each native shader's bitmap the store lacks, and each that did not
+    /// convert: key and why.
+    pub native_losses: Vec<(TagKey, String)>,
     /// The object and sky tags put (`scen`, `mach`, `bloc`, `hlmt`, `mode`, `coll`, `phmo`, `sky `).
     pub objects: Counts,
     /// Objects and skies converted, and those that did not convert.
@@ -426,7 +433,7 @@ impl LevelStep {
         };
         let state = if self.entered { "entered" } else { "refused" };
         format!(
-            "level {state}: {} starts, {} netgame flags, {} items, {} starting equipment; {} scenery ({} objects), {} machines ({} objects), {} crates ({} objects), {} skies; {} objects or skies converted, {} not; {} object tags; {} placements not placed, {} unmapped tag(s); {} placeholder shaders",
+            "level {state}: {} starts, {} netgame flags, {} items, {} starting equipment; {} scenery ({} objects), {} machines ({} objects), {} crates ({} objects), {} skies; {} objects or skies converted, {} not; {} object tags; {} placements not placed, {} unmapped tag(s); {} placeholder shaders, {} native Halo 3 shaders",
             r.starts,
             r.flag_count(),
             r.items,
@@ -443,7 +450,8 @@ impl LevelStep {
             self.objects.new + self.objects.reused + self.objects.variant,
             r.dropped(),
             self.unmapped.len(),
-            self.shaders.new + self.shaders.reused + self.shaders.variant
+            self.shaders.new + self.shaders.reused + self.shaders.variant,
+            self.native_shaders.new + self.native_shaders.reused + self.native_shaders.variant
         )
     }
 }
@@ -574,6 +582,21 @@ fn convert_and_enter<R: Read + Seek>(
         }
     }
     for k in &material_keys {
+        if k.group == tags::h3_shader::GROUP {
+            let built = halo3_shader(store, &mut set.main, k);
+            match built.and_then(|(b, lost)| {
+                let out = store.put_built(source, CONVERTER, &b).map_err(|e| format!("{k}: {e}"))?;
+                Ok((out, lost))
+            }) {
+                Ok((out, lost)) => {
+                    step.native_shaders.add(&out);
+                    note_variant(variants, k, &out);
+                    step.native_losses.extend(lost.into_iter().map(|why| (k.clone(), why)));
+                }
+                Err(why) => step.native_losses.push((k.clone(), format!("not stored: {why}"))),
+            }
+            continue;
+        }
         let built = Built {
             tag: LooseTag { key: k.clone(), body: shader.body.clone() },
             raws: Vec::new(),
@@ -637,6 +660,11 @@ fn convert_and_enter<R: Read + Seek>(
     }
     for (k, why) in &objects.losses {
         note(k.clone(), why.clone());
+    }
+    // A native shader's key is one the level reaches: its losses go under
+    // the scenario's `objects` key, each naming the shader.
+    for (k, why) in &step.native_losses {
+        merged.entry(notes.clone()).or_default().push(format!("{k}: {why}"));
     }
     for (k, whys) in merged {
         let why = whys.join("; ");
@@ -786,6 +814,45 @@ pub fn bsp_ref(c: &h3convert::structure::Converted) -> BspRef {
             .collect(),
         acoustics: c.acoustics.clone(),
     }
+}
+
+/// The stored Halo 3 shader of material key `k` (group `rmsh`, its path
+/// the render method's with a chart suffix, [`h3convert::shader::Chart`]),
+/// read from the map, and each bitmap it names that the store lacks (left
+/// out, named) (docs/tools/h3/materials.md, "The stored material").
+pub fn halo3_shader<R: Read + Seek>(
+    store: &mut Store,
+    m: &mut h3map::H3Map<R>,
+    k: &TagKey,
+) -> Result<(Built, Vec<String>), String> {
+    use h3convert::shader::{self as sh, Chart};
+    let prefix = Game::Halo3.prefix();
+    let (base, chart) = Chart::split(&k.path).ok_or_else(|| format!("{k}: no chart in the key"))?;
+    let path = base.strip_prefix(prefix).unwrap_or(base);
+    let rmsh = h3map::FourCc::new(sh::RMSH).expect("fourcc");
+    let id = m
+        .tags_of_group(rmsh)
+        .into_iter()
+        .find(|&id| m.tag_name(id).is_some_and(|n| n.eq_ignore_ascii_case(path)))
+        .ok_or_else(|| format!("{k}: no rmsh {path} in the map"))?;
+    let rm = sh::read(m, id).map_err(|e| format!("{k}: {e}"))?;
+    let family = sh::family(&rm.picks).map_err(|why| format!("{k}: no native family ({why})"))?;
+    let stored = sh::stored(family, &rm.picks, &rm.params, chart);
+    let mut refs = h1store::Refs::new();
+    let mut root = Block::new(stored.shader.to_bytes());
+    let mut lost = Vec::new();
+    for (at, path) in tags::h3_shader::MAP_REFS.iter().zip(&stored.bitmaps) {
+        let Some(path) = path else { continue };
+        let b = sh::bitmap_key(prefix, path);
+        match TagSource::read(store.repo(), &b) {
+            Ok(Some(_)) => {
+                root.tag_ref(*at as u32, refs.id(&b));
+            }
+            _ => lost.push(format!("{b}: not in the store, drawn as the family's default")),
+        }
+    }
+    let built = Built::new_in(Game::Halo3, k.clone(), &root, &[], None, &refs, None).map_err(|e| format!("{k}: {e}"))?;
+    Ok((built, lost))
 }
 
 /// The material keys of a converted structure BSP: its render and

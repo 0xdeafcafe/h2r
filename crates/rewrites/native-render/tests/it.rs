@@ -25,6 +25,8 @@ mod h1_foundation;
 mod h1_world;
 #[path = "h1_objects.rs"]
 mod h1_objects;
+#[path = "h3_world.rs"]
+mod h3_world;
 #[path = "gpu.rs"]
 mod gpu;
 #[path = "markers_gpu.rs"]

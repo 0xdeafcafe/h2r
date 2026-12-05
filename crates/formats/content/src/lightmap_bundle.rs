@@ -706,6 +706,35 @@ impl Bundle {
         fs::rename(&tmp, path).map_err(io)
     }
 
+    /// The manifest at the head of a bundle file, without reading or
+    /// checking its layers: what a loader picks a bundle by before
+    /// [`Self::read`].
+    pub fn read_manifest(path: &Path) -> Result<Manifest, BundleError> {
+        use std::io::Read;
+        let io = |source| BundleError::Io {
+            path: path.to_owned(),
+            source,
+        };
+        let mut f = fs::File::open(path).map_err(io)?;
+        let mut head = [0u8; HEADER];
+        f.read_exact(&mut head).map_err(|_| BundleError::BadMagic)?;
+        if head[..4] != MAGIC {
+            return Err(BundleError::BadMagic);
+        }
+        let version = u32::from_le_bytes(head[4..8].try_into().unwrap());
+        if version != VERSION {
+            return Err(BundleError::BadVersion { found: version });
+        }
+        let mlen = u32::from_le_bytes(head[8..12].try_into().unwrap()) as usize;
+        if mlen > MAX_MANIFEST {
+            return Err(bad(format!("manifest of {mlen} bytes")));
+        }
+        let mut text = vec![0u8; mlen];
+        f.read_exact(&mut text).map_err(io)?;
+        let text = std::str::from_utf8(&text).map_err(|e| BundleError::BadManifest(e.to_string()))?;
+        toml::from_str(text).map_err(|e| BundleError::BadManifest(e.to_string()))
+    }
+
     /// Reads and verifies a bundle.
     pub fn read(path: &Path) -> Result<Self, BundleError> {
         let bytes = fs::read(path).map_err(|source| BundleError::Io {
