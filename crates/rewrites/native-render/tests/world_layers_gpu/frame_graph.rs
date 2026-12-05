@@ -855,8 +855,8 @@ impl Stage for ShadowProbe {
 }
 
 /// The Shadows row's High draws the guest's shadow maps as tiles at
-/// `shadow_scale` with the Sharp edge: at 1x a 1024 map where Retail has
-/// 512, and at 4x the 2048 map both have (docs/rewrites/native-render/post/graphics-options.md,
+/// `shadow_scale` with the Sharp edge: at 1x a 1024 map and at 4x a 2048
+/// one, where Retail keeps the guest's 512 at every scale (docs/rewrites/native-render/post/graphics-options.md,
 /// "Shadows"). The scene and its other targets do not move with the row.
 #[test]
 fn shadows_high_makes_the_map_a_shadow_scale_tile_with_the_sharp_edge() {
@@ -880,7 +880,7 @@ fn shadows_high_makes_the_map_a_shadow_scale_tile_with_the_sharp_edge() {
             (false, Some((512, 512))),
             (true, Some((1024, 1024))),
             (true, Some((2048, 2048))),
-            (false, Some((2048, 2048))),
+            (false, Some((512, 512))),
         ]
     );
     assert_eq!(retail.rgba, high.rgba, "no shadow drawn: the scene's pixels do not move");

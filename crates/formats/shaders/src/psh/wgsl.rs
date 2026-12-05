@@ -1295,9 +1295,26 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                         } else {
                             "cross(dpdx(wpos), dpdy(wpos))"
                         };
+                        // The selected filter reads both pages: the row's
+                        // bicubic (a uniform branch, as the plain stage's)
+                        // smooths the indirect page and the direct page alike.
+                        let smooth = bicubic & (1 << i) != 0 && sign == 0 && axes == 0;
+                        let (indirect, direct) = if smooth {
+                            (
+                                format!(
+                                    "var indirect: vec4f;\n        var direct_page: vec4f;\n        if xps.alpha_ref.y > 0.5 {{\n            indirect = xps_bicubic(xps_tex{i}, xps_samp{i}, suv);\n            direct_page = xps_bicubic(xps_sun_d, xps_samp{i}, suv);\n        }} else {{\n            indirect = {};\n            direct_page = {func}(xps_sun_d, xps_samp{i}, suv{lod});\n        }}",
+                                    sample2(&format!("{tc}.xy / {tc}.w"))
+                                ),
+                                "xps_sun_boost(direct_page)".to_string(),
+                            )
+                        } else {
+                            (
+                                format!("let indirect = {};", sample2(&format!("{tc}.xy / {tc}.w"))),
+                                format!("xps_sun_boost({func}(xps_sun_d, xps_samp{i}, suv{lod}))"),
+                            )
+                        };
                         format!(
-                            "{{\n        let suv = ({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy;\n        let indirect = {};\n        let direct = xps_sun_boost({func}(xps_sun_d, xps_samp{i}, suv{lod}));\n        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let lit = xps_sun_lit(xps_frag, {normal});\n        t{i} = vec4f(indirect.rgb + direct.rgb * lit, indirect.a);\n    }}",
-                            sample2(&format!("{tc}.xy / {tc}.w"))
+                            "{{\n        let suv = ({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy;\n        {indirect}\n        let direct = {direct};\n        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let lit = xps_sun_lit(xps_frag, {normal});\n        t{i} = vec4f(indirect.rgb + direct.rgb * lit, indirect.a);\n    }}"
                         )
                     }
                     // The lightmap, smoothed where the row says so
