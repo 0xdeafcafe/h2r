@@ -11,7 +11,7 @@
 //! |---|---|
 //! | cluster `c`'s mesh | cluster `c`'s section |
 //! | each instance's mesh, moved by its placement | baked into the section of the cluster holding its centre; a cluster past 65,535 vertices spills into extra render-only clusters at the end |
-//! | the structure collision BSP | `sbsp+0x14`; the MOPP code (`+0x1e0`) is built from it, not copied |
+//! | the structure collision BSP | `sbsp+0x14`; the level MOPP code (`+0x1e0`) is built from it and the collidable placements ([`Converted::level_mopp`]), not copied |
 //! | instanced geometry definitions' collision BSPs | definitions (`+0x138`, `0xc8` each, the BSP at `+0x70`, its BSP physics slot at `+0xb0`, no render geometry) and placements (`+0x140`, `0x58`); each cluster's instance MOPP (`+0xa8`) over the collidable placements whose spheres reach its box |
 //! | `materials` (render methods) | materials, each a reference to `<prefix><render method path>` (`shad`), a placeholder the material slice resolves |
 //! | `collision_materials` | collision materials, the same references; the global material is the Halo 2 index of the Halo 3 material's namesake ([`crate::materials`]) |
@@ -265,8 +265,6 @@ pub struct Converted {
     pub leaf_clusters: Vec<u16>,
     /// The structure collision BSP.
     pub collision: Bsp,
-    /// Its MOPP code block.
-    pub mopp: Vec<u8>,
     /// Instanced geometry definitions.
     pub definitions: Vec<Definition>,
     /// Placements.
@@ -763,10 +761,9 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
             bounds[2 * a + 1] = bounds[2 * a + 1].max(b[2 * a + 1]);
         }
     }
-    let mopp = mopp::build_structure(&collision);
     // The portals: Halo 3's, and links from each full cluster to its extra
-    // clusters, whose planes join the collision planes after the MOPP is
-    // built (no surface names them).
+    // clusters, whose planes join the collision planes (no surface names
+    // them, so the level MOPP built at write time skips them).
     let mut collision = collision;
     let (portals, lists) = crate::visibility::read(&sbsp.root, n_clusters, collision.planes.len())?;
     let vis = crate::visibility::build(portals, lists, &spill_parents, &mut collision, bounds)?;
@@ -778,7 +775,6 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         source_clusters: n_clusters,
         leaf_clusters,
         collision,
-        mopp,
         definitions,
         placements,
         cluster_placements,
@@ -950,13 +946,14 @@ impl Converted {
         // Every cluster takes its fog from the scenario's atmosphere element
         // 0, the level's authored fog (`crate::scenario`, cluster +0x6f).
         let atmosphere = vec![ATMOSPHERE_ELEMENT; self.sections.len()];
+        let mopp = self.level_mopp()?;
         let s = Structure {
             collision: &self.collision,
             collision_materials: self.collision_materials.len(),
             sections: &self.sections,
             materials: &materials,
             bounds: self.bounds,
-            mopp: &self.mopp,
+            mopp: &mopp,
             checksum: self.checksum,
             templates: &t,
             lightmap_bitmap: TagId::NULL,
@@ -978,6 +975,43 @@ impl Converted {
             _ => return Err(invalid("the structure writer left no ltmp")),
         };
         Ok(Written { set, sbsp, ltmp, refs, root, light })
+    }
+
+    /// The level's Havok MOPP code block (`sbsp+0x1e0`): every structure
+    /// surface (key type 1) and every collidable placement (key type 2,
+    /// [`mopp::geom::instance_key`]) over the world box of its definition's
+    /// collision. Havok finds instanced geometry only through this program:
+    /// the structure shape's box query (`0x001eea50`) takes each type 2 key
+    /// to the placement's definition surfaces, so a body (a biped's ground
+    /// contacts) collides with an instance only when the level's program
+    /// keys it (docs/tools/h3/geometry.md, "Instance physics").
+    pub fn level_mopp(&self) -> Result<Vec<u8>> {
+        let mut surfaces = mopp::geom::structure_surfaces(&self.collision);
+        for (i, p) in self.placements.iter().enumerate() {
+            let Some(d) = self.definitions.get(p.definition as usize) else {
+                continue;
+            };
+            if !p.collidable() || d.collision.surfaces.is_empty() {
+                continue;
+            }
+            if i > 0xffff {
+                return Err(invalid("over 65535 placements"));
+            }
+            let mut lo = [f32::INFINITY; 3];
+            let mut hi = [f32::NEG_INFINITY; 3];
+            for v in &d.collision.vertices {
+                let w = p.point(v.point);
+                for a in 0..3 {
+                    lo[a] = lo[a].min(w[a]);
+                    hi[a] = hi[a].max(w[a]);
+                }
+            }
+            surfaces.push(mopp::Surface {
+                key: mopp::geom::instance_key(i),
+                vertices: vec![lo, hi],
+            });
+        }
+        Ok(mopp::build(&surfaces).to_block())
     }
 
     /// Adds the instanced geometry definitions (each with its BSP physics

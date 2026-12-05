@@ -16,9 +16,10 @@ flowchart LR
   res --> coll[structure collision BSP]
   res --> defs[instanced geometry definitions]
   meshes --> sections[Halo 2 sections, instances baked in]
-  coll --> mopp[mopp::build_structure]
+  coll --> mopp[Converted::level_mopp]
   defs --> inst[Halo 2 definitions, placements, cluster instance MOPPs]
   sbsp -->|cluster_portals| vis[portals + links to extra clusters]
+  defs --> mopp
   sections & coll & mopp & inst & vis --> out[sbsp + ltmp as h1store::Built]
 ```
 
@@ -89,16 +90,25 @@ A surface with material -1 gets one extra collision material with no shader.
 
 | Halo 3 | Halo 2 |
 |---|---|
-| structure resource root `+0x00`, the structure BSP (exactly one) | `sbsp+0x14`; `sbsp+0x1e0` is `mopp::build_structure` over it |
+| structure resource root `+0x00`, the structure BSP (exactly one) | `sbsp+0x14`; `sbsp+0x1e0` is `Converted::level_mopp`: its surfaces and the collidable placements ([Instance physics](#instance-physics)) |
 | `leaves` (cluster per collision leaf) | `sbsp+0x2c`, each leaf's cluster |
 | root `+0x0c`, definitions (`0xb8`: checksum `+0`, sphere `+4`, BSP `+0x14`, mesh `+0xb0`, compression `+0xb2`) | `sbsp+0x138` definitions (`0xc8`): no render geometry (subpart count 0, so the renderer skips them), checksum `+0x54`, sphere `+0x58`, the BSP at `+0x70`, the BSP physics block at `+0xb0` |
 | `instanced_geometry_instances` BSP physics rows (`+0x60`, `0x70` each; 454 of Guardian's 479) | one BSP physics slot per definition ([Instance physics](#instance-physics)) |
 | `instanced_geometry_instances` | `sbsp+0x140` placements (`0x58`): the first `0x34` bytes' fields, sphere `+0x3c` |
-| placement flag bit 3 (collidable) | the placement is a key (its index) of the instance MOPP (`+0xa8`) of each Halo 3 cluster whose box its sphere's box reaches |
+| placement flag bit 3 (collidable) | the placement is a key (its index) of the instance MOPP (`+0xa8`) of each Halo 3 cluster whose box its sphere's box reaches, and a key of type 2 (`0x40000000` and its index) of the level MOPP (`sbsp+0x1e0`) over its world box |
 
 Instance collision cannot join the structure BSP: Halo 2's surface and edge indices are 15 and 16 bits, and the instances hold more surfaces and edges than the structure.
 
 ### Instance physics
+
+The game finds an instance two ways, and the converter writes both:
+
+| Query | Finds the placement through | Then |
+|---|---|---|
+| Collision ray (entries E and J: projectiles, the camera, sight) | the instance MOPP (`+0xa8`) of each cluster the ray passes; key = placement index | the placement's inverse transform and the definition's BSP (`+0x70`) |
+| Havok box (bodies' contact points: a biped's ground, vehicles, crates) | the level MOPP (`sbsp+0x1e0`), the structure shape's own program; key = `0x40000000 \| index` (type 2) | the structure shape's box query (`0x001eea50`) takes a type 2 key whose definition has fewer than `0x2000` surfaces to that definition's surfaces under the placement (type 5 keys, `0xa0000000 \| surface << 16 \| index`); the level collection (`0x001ef950`) builds each one's polygon |
+
+The cluster instance MOPPs are not Havok's: a placement the level MOPP does not key has no contacts, and a biped falls through it while rays still hit it. `Converted::level_mopp` builds the level MOPP over the structure's surfaces (type 1) and each collidable placement whose definition has collision, as the world box of the definition's collision vertices under the placement.
 
 The engine reaches an instance's Havok shape through the definition: the query's key filter hands the transform shape the collection at `[definition + 0xb4]` with its tree at `+0x40` ([collision-queries-entries.md](../../rewrites/sim-collision/collision-queries-entries.md), entry J's collection table). That is a block at `definition+0xb0` of one `0x70` slot, the same slot a `coll` permutation carries per BSP ([collision.md](../../formats/tags/collision.md), "BSP physics"): a Havok shape over the definition's BSP (box at `+0x10` and `+0x20`, the MOPP wrapper at `+0x40`, the code at `+0x64` keying each surface by index, the tag's own datum at `+0x30`). `write_instances` writes one per definition with `h1convert::bsp_physics::slot` (shared with `h1objects::coll`), so the Halo 2 sim collides with an instance as it does with retail instanced geometry: the cluster's instance MOPP names the placement, the placement's transform takes the ray into the definition, the definition's BSP and slot answer. The Havok instance transform has no scale (entry J), so a collidable placement whose scale is not 1 (141 of Guardian's 479) takes a copy of its definition scaled to match (`Definition::scaled`: vertices and plane and 2D-node distances times the scale; the MOPP and slot are built from the copy), one per distinct (definition, scale), and is written with scale 1. The render geometry is baked at the placement's scale and is not touched. `Converted::scaled_definitions` counts the copies.
 
@@ -169,6 +179,8 @@ The six planes are appended to the structure collision BSP's planes after the MO
 | Node child order: the spawn is in an open leaf, a point far below is solid | V (script) | `disc_guardian_answers_downward_queries_above_the_floor` |
 | Placement transform: every definition collision vertex, moved, lies in the placement's world sphere | V (script) | `a_placement_moves_points_and_turns_directions` |
 | Leaf flags in the first byte, the second zero | V (script) | `a_leaf_halo_2_cannot_hold_is_an_error` |
+| Havok reaches an instance only through a type 2 key of the level MOPP | E (lifted `0x001eea50`: keys with `key & 0xe0000000 == 0x40000000` go to placement `key & 0xffff`, its definition (`sbsp+0x13c`, `+0x34`) and the definition's surface count at `+0x98` against `0x2000`) |
+| The level MOPP keys each collidable placement at its floor | Test | `the_level_mopp_keys_each_collidable_placement`, `disc_guardian_resolves_instances_through_the_written_sbsp` |
 | An instance resolves through the written placement, cluster MOPP, definition BSP and BSP physics slot | Test | `a_query_resolves_an_instance_through_the_written_sbsp`, `disc_guardian_resolves_instances_through_the_written_sbsp` |
 | Collision materials index Halo 2's globals; unmapped names are errors | Test | `global_materials_map_by_an_explicit_table_and_unmapped_ones_are_named_errors`, `a_collision_material_is_written_with_its_halo_2_global_material`, `disc_guardian_collision_materials_map_to_halo_2_global_materials` |
 | Buffers, meshes, strips, BSP layouts and store tags on invented data | Test | `crates/tools/h3convert/src/tests.rs` |
@@ -179,7 +191,7 @@ The six planes are appended to the structure collision BSP's planes after the MO
 
 - That Halo 3's portal plane index names the structure collision BSP's planes and that its back cluster is behind the plane: the conversion refuses a polygon off its plane, and `disc_guardian_s_portals_reach_every_cluster` checks the winding; not yet seen drawn on a running game.
 - That no view culls a link face by distance: the flood culls a portal whose nearest corner is past the frustum's `+0x88` distance when its `+0x84` byte is set, and a link face's corners are the grown world box's.
-- That the engine traces instances through the cluster instance MOPPs built here, and that Havok collides with them (bipeds and vehicles on instance floors) through the definition's slot: the slot's place (`+0xb0`) is read from the engine's `[definition + 0xb4]` collection and its `+0x40` tree, not from a retail `sbsp` dump. `sbsp+0x140` bytes `+0x38`, `+0x4c` to `+0x58` and a definition's `+0x68` and `+0xb8` on are left zero. The slot test reads the written blocks back with `mopp::query_aabb` and `h1convert::query` (the models the engine's own tests use); the engine's query is guest ABI over a guest image.
+- That bipeds and vehicles stand on instance floors in the game: the type 2 key's path (`0x001eea50`, `0x001ef3e0`, `0x001ef950`) is read from the lifted code, and the slot's place (`+0xb0`) from the engine's `[definition + 0xb4]` collection and its `+0x40` tree, not from a retail `sbsp` dump. The 13-bit field retail type 2 keys carry at `key >> 16` ([mopp.md](../../formats/mopp/mopp.md), "Keys") is written zero; nothing on that path reads it. `sbsp+0x140` bytes `+0x38`, `+0x4c` to `+0x58` and a definition's `+0x68` and `+0xb8` on are left zero. The slot test reads the written blocks back with `mopp::query_aabb` and `h1convert::query` (the models the engine's own tests use); the engine's query is guest ABI over a guest image.
 - Halo 3's `slip` and `plane negated` flag meanings (Assembly's names).
 - The Halo 3 to Halo 2 material table: its Halo 3 names are not read from Guardian yet; the disc test prints them and names any the table lacks.
 - The lightmap coordinate format (unsigned against signed normalised) and what each coordinate addresses; slice 5 checks them against the lighting data.
