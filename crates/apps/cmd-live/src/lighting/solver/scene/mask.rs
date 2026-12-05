@@ -114,6 +114,36 @@ impl interp::Sampler for Mask {
     }
 }
 
+/// What a material whose silhouette could not be decoded casts, and the line
+/// that says so. An opaque pass is solid (its cutout is unknown, its body is
+/// not), so a ray never passes through ground or a wall for want of a
+/// decoder; a transparent pass has no body to fall back to and casts nothing.
+fn settle(
+    error: &anyhow::Error,
+    transparent: bool,
+    name: &str,
+    shader: TagId,
+) -> (Coverage, String) {
+    let (coverage, effect) = if transparent {
+        (
+            Coverage::Empty,
+            "Its transparent triangles were excluded from visibility.",
+        )
+    } else {
+        (
+            Coverage::Solid,
+            "Its opaque triangles are treated as solid.",
+        )
+    };
+    (
+        coverage,
+        format!(
+            "Caster material {name} ({:#010x}): {error:#}. {effect}",
+            shader.0
+        ),
+    )
+}
+
 pub(super) struct Materials {
     pub coverage: Vec<Coverage>,
     pub warnings: Vec<String>,
@@ -162,8 +192,9 @@ impl Materials {
                     .ok()
                     .and_then(|t| t.name.as_deref())
                     .unwrap_or("unnamed");
-                self.warnings.push(format!("Caster material {name} ({:#010x}): {e:#}. Its triangles were excluded from visibility.",shader.0));
-                Coverage::Empty
+                let (coverage, warning) = settle(&e, transparent, name, shader);
+                self.warnings.push(warning);
+                coverage
             }
         };
         let idx = self.coverage.len();
@@ -301,12 +332,15 @@ impl Materials {
                     frame.kind == tags::TextureKind::D2,
                     "alpha-test frame is not a 2D image"
                 );
+                // The tag carries no palette: a P8 or P8Bump image's alpha is
+                // the device's runtime palette, which an offline bake lacks.
                 ensure!(
                     !matches!(
                         frame.format,
                         tags::PixelFormat::P8 | tags::PixelFormat::P8Bump
                     ),
-                    "alpha-test texture requires a runtime colour palette"
+                    "alpha-test texture is {:?}, whose palette alpha is runtime device state",
+                    frame.format
                 );
                 let level = assets::decode_image(frame, files)?
                     .levels
@@ -390,4 +424,25 @@ pub(super) fn invented_cutout() -> Coverage {
         options,
         uniforms: Default::default(),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn undecodable_opaque_material_is_solid_and_named() {
+        let e = anyhow::anyhow!("alpha-test texture is P8, whose palette alpha is runtime device state");
+        let (c, w) = settle(&e, false, "levels/a/ground_sandwet", TagId(0x1234));
+        assert!(matches!(c, Coverage::Solid));
+        assert!(c.covers([0.5, 0.5]));
+        assert!(w.contains("ground_sandwet") && w.contains("P8"), "{w}");
+    }
+
+    #[test]
+    fn undecodable_transparent_material_casts_nothing() {
+        let e = anyhow::anyhow!("alpha-test texture is P8Bump");
+        let (c, _) = settle(&e, true, "glass", TagId(1));
+        assert!(matches!(c, Coverage::Empty));
+    }
 }
