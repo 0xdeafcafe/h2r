@@ -7,6 +7,7 @@ mod common;
 use xma::{Decoder, FRAME_SAMPLES, Format, PACKET_BYTES};
 
 #[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
 fn guardian_sounds_decode() {
     let Some(map) = common::read_map("guardian") else {
         eprintln!("skipped: no disc/halo3.iso");
@@ -49,6 +50,7 @@ fn guardian_sounds_decode() {
 
 /// `decode` on the whole buffer and packet-at-a-time decoding agree.
 #[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
 fn whole_buffer_and_streaming_agree() {
     let Some(map) = common::read_map("guardian") else {
         eprintln!("skipped: no disc/halo3.iso");

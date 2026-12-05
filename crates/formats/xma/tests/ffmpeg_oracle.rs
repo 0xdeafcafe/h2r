@@ -60,6 +60,7 @@ fn ffmpeg_decode(dir: &Path, name: &str, riff: &[u8]) -> Option<Vec<f32>> {
 }
 
 #[test]
+#[ignore = "reads the Halo 3 disc and runs ffmpeg"]
 fn matches_ffmpeg() {
     if Command::new("ffmpeg").arg("-version").output().is_err() {
         eprintln!("skipped: no ffmpeg");
