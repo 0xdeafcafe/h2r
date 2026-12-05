@@ -516,13 +516,17 @@ fn place(d: &mut runtime::Dispatch, c: Chain, body: Body) {
             return body.invoke(cpu, ctx, addr);
         };
         let rt = Arc::clone(ctx.runtime());
-        let Ok(return_pc) = rt.memory().u32(cpu.esp) else {
+        // One guard reads the return address and sets up the call; it is
+        // gone before the body runs (a fallback below included).
+        let mem = rt.memory();
+        let Ok(return_pc) = mem.u32(cpu.esp) else {
+            drop(mem);
             return body.invoke(cpu, ctx, addr);
         };
         cpu.esp = cpu.esp.wrapping_add(4);
         let (after, observe_after) = (Arc::clone(&after), Arc::clone(&observe_after));
         let transfer = {
-            let mut mem = rt.memory();
+            let mut mem = mem;
             ctx.call_guest_named(cpu, &mut mem, shadow, AFTER_HOOKS, move |cpu, ctx| {
                 for a in after.iter() {
                     a.announce();

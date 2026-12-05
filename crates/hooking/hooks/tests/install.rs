@@ -826,3 +826,60 @@ fn a_site_on_a_calls_continuation_is_refused_at_install() {
     assert!(installed.notes.is_empty(), "{:?}", installed.notes);
     assert!(rt.read_dispatch(|d| d.override_name(CONTINUATION.base).is_some()));
 }
+
+/// Reads `name` through an observer at `DAMAGE_DATA_INIT` (`packet` in
+/// EDX, `effect` the first stack argument) while another thread holds the
+/// guest memory lock. Returns the value and whether the read waited for
+/// that lock (`Runtime::memory_contention`). The holder lets go when the
+/// read is done, or after `hold` if the read is waiting for it.
+fn arg_while_memory_held(name: &str, hold: std::time::Duration) -> (Option<u32>, bool) {
+    use std::sync::mpsc;
+    let rt = runtime();
+    rt.memory().set_u32(STACK + 4, 0xbeef).unwrap();
+    let cpu = CpuAbi {
+        esp: STACK,
+        edx: 0x1234,
+        ..Default::default()
+    };
+    let obs = hooks::Obs {
+        thread_id: 1,
+        cpu: &cpu,
+        runtime: &rt,
+        addr: LEAF,
+        point: &points::DAMAGE_DATA_INIT,
+    };
+    let (held_tx, held_rx) = mpsc::channel();
+    let (done_tx, done_rx) = mpsc::channel::<()>();
+    let holder = {
+        let rt = Arc::clone(&rt);
+        std::thread::spawn(move || {
+            let guard = rt.memory();
+            held_tx.send(()).unwrap();
+            let _ = done_rx.recv_timeout(hold);
+            drop(guard);
+        })
+    };
+    held_rx.recv().unwrap();
+    let before = rt.memory_contention().waits;
+    let value = obs.arg_u32(name);
+    let waited = rt.memory_contention().waits != before;
+    let _ = done_tx.send(());
+    holder.join().unwrap();
+    (value, waited)
+}
+
+/// A register argument is the CPU's: reading it takes no guest memory
+/// guard, so a hook that only reads registers never waits on the lock.
+#[test]
+fn a_register_argument_is_read_without_the_guest_memory_lock() {
+    // A read that took the lock would wait the whole 5 s and fail.
+    let hold = std::time::Duration::from_secs(5);
+    assert_eq!(arg_while_memory_held("packet", hold), (Some(0x1234), false));
+}
+
+/// A stack argument is read from guest memory, under its lock.
+#[test]
+fn a_stack_argument_is_read_from_guest_memory_under_its_lock() {
+    let hold = std::time::Duration::from_millis(100);
+    assert_eq!(arg_while_memory_held("effect", hold), (Some(0xbeef), true));
+}
