@@ -299,10 +299,65 @@ pub(crate) fn vehicle_spawn(
         collection_respawn: 0,
         position: [x, y, z + vehicle_tag_depth(h1, tag)?],
         facing: v.rotation[0],
-        respawn: 0,
+        respawn: vehicle_respawn(class).respawn,
         slots: vehicle_slots(h1.header().version, &v.raw),
         source: SpawnSource::Vehicle(class),
     })
+}
+
+/// How a vehicle spawn's netgame equipment entry respawns its vehicle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VehicleRespawn {
+    /// Entry flags (`+0x00`): bit 1 deletes the entry's old vehicle when
+    /// the new one spawns.
+    pub flags: u32,
+    /// Respawn time (`+0x0e`).
+    pub respawn: u16,
+    /// Abandon limit (`+0x10`).
+    pub abandon: i16,
+    /// Respawn mode (`+0x12`).
+    pub mode: i16,
+}
+
+/// The netgame equipment entry form a vehicle of `class` (the entry's
+/// type byte, as [`vehicle_spawn`] gives it) is written with: Coagulation's
+/// (Blood Gulch's Halo 2 base) entry of that type. Halo 1 places
+/// multiplayer vehicles with no respawn fields (its variant times them).
+///
+/// E, the tick `0x0015ae70`: in respawn mode 0 (the template's) a vehicle
+/// more than 1 unit from its spot (`[0x0045dbc0]` 1.0, squared, at
+/// `0x0015b0df`) arms the countdown; at zero the spawner `0x0015aad0` runs,
+/// and only with flags bit 1 (`0x0015b156`) is the old vehicle deleted
+/// first (`0x0015b19f`). A converted Blood Gulch therefore spawned a
+/// second scorpion into the first one once it had settled a unit off its
+/// spot, every 30 updates (the default time, `[0x0045dcfc]`, for a
+/// collection time of 0, `0x0015ac50`): they threw each other over, and
+/// those moved further, so it went on (2026-12-05 game run, 20 scorpions
+/// for 2 spawns). Mode 1 arms only on the object's `+0x10a` bit 2
+/// (`0x0015b06d`); a vehicle left away from its spot is taken back by the
+/// abandon count (`0x0015af7d`..`0x0015b02e`, past the abandon limit with
+/// nobody in it), and flags bit 1 deletes it as its replacement spawns.
+///
+/// V: every retail multiplayer vehicle entry (58 on the disc, 23 on the
+/// Map Pack) holds mode 1, and 54 and 21 of them flags bit 1 (the rest
+/// are turrets); Coagulation's 12 all hold flags 2, mode 1, and per type
+/// these times (`tests/h2_scenario.rs`,
+/// `retail_vehicle_entries_respawn_by_mode_1`).
+pub fn vehicle_respawn(class: u8) -> VehicleRespawn {
+    let (respawn, abandon) = match class {
+        1 => (75, 90),
+        2 => (50, 90),
+        4 => (110, 90),
+        6 => (100, 120),
+        // 3 and 5, the heavy slots.
+        _ => (100, 160),
+    };
+    VehicleRespawn {
+        flags: 2,
+        respawn,
+        abandon,
+        mode: 1,
+    }
 }
 
 fn item_spawn(h1: &H1Map, e: &h1map::scenario::NetgameEquipment) -> Result<Halo1Spawn> {
@@ -526,6 +581,12 @@ fn write_spawn(
     scenario.set(e, i, "orientation", Value::Vec3([sp.facing, 0.0, 0.0]))?;
     scenario.set(e, i, "respawn time", Value::Int(sp.respawn.into()))?;
     scenario.set(e, i, "type", Value::Int(kind.into()))?;
+    if let SpawnSource::Vehicle(class) = sp.source {
+        let r = vehicle_respawn(class);
+        scenario.set(e, i, "flags", Value::Int(r.flags.into()))?;
+        scenario.set(e, i, "abandon limit", Value::Int(r.abandon.into()))?;
+        scenario.set(e, i, "respawn mode", Value::Int(r.mode.into()))?;
+    }
     Ok(())
 }
 
@@ -1370,7 +1431,45 @@ mod tests {
             assert_eq!(spawn.slots, Some([12; 4]), "an Xbox map's vehicle is in every game type");
             assert_eq!(spawn.position, [x, 0.0, 0.0]);
             assert_eq!(spawn.facing, x * 0.25);
+            assert_eq!(spawn.respawn, vehicle_respawn(4).respawn);
         }
+    }
+
+    /// A vehicle spawn's entry takes Coagulation's form for its type (flags
+    /// bit 1, mode 1, the respawn time and abandon limit), so a vehicle that
+    /// settles a unit off its spot is not spawned into again; an item
+    /// spawn keeps the template's flags and mode.
+    #[test]
+    fn a_vehicle_spawn_respawns_as_the_bases_vehicles_do() {
+        use std::io::Cursor;
+        let mut base =
+            map::Map::from_reader(Cursor::new(scenario_edit::fixture::fixture_at_end())).unwrap();
+        let mut s = Scenario::read(&mut base).unwrap();
+        let e = BlockKind::NetgameEquipment;
+        let template = s.new_entry(e, None, None).unwrap();
+        let first = s.block(e).len();
+        let spawn = |source, respawn| Halo1Spawn {
+            collection: "c".into(),
+            items: Vec::new(),
+            collection_respawn: 0,
+            position: [1.0, 2.0, 3.0],
+            facing: 0.5,
+            respawn,
+            slots: Some([12; 4]),
+            source,
+        };
+        let heavy = spawn(SpawnSource::Vehicle(3), vehicle_respawn(3).respawn);
+        write_spawn(&mut s, template.clone(), &heavy, *b"vehc", added_datum(1), 3, [12; 4]).unwrap();
+        let item = spawn(SpawnSource::Equipment([h1map::scenario::GameType::ALL; 4], 0), 30);
+        write_spawn(&mut s, template.clone(), &item, *b"itmc", added_datum(2), 0, [12; 4]).unwrap();
+        let int = |i: usize, f: &str| s.get(e, i, f).unwrap().as_int().unwrap();
+        let fields = |i| {
+            ["flags", "respawn time", "abandon limit", "respawn mode", "type"].map(|f| int(i, f))
+        };
+        assert_eq!(fields(first), [2, 100, 160, 1, 3]);
+        let t = |o: usize| i64::from(i16::from_le_bytes([template[o], template[o + 1]]));
+        let flags = i64::from(u32::from_le_bytes(template[..4].try_into().unwrap()));
+        assert_eq!(fields(first + 1), [flags, 30, t(0x10), t(0x12), 0]);
     }
 
     #[test]
