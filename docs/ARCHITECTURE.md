@@ -170,7 +170,9 @@ the workspace checks are in
 | `ui-raster` | formats | The software canvas the UI preview draws on: fills, blending, bitmap images, text runs and the dialog backdrop's blur | [ui-screens.md](extensions/game/ui-screens.md) | done |
 | `variants` | formats | Halo 2 game variants: the 0x130-byte record, the settings schema, saved-variant files and the editor panel (docs/formats/variants/variants.md) | [variants.md](formats/variants/variants.md) | in progress |
 | `xbe` | formats | Parses the XBE: header, certificate, sections, libraries, kernel thunks † |  | done |
+| `xenos-ucode` | formats | *(no description)* † |  |  |
 | `xiso` | formats | Reads the XDVDFS game partition (plain XISO or full Redump image) † |  | done |
+| `xma` | formats | *(no description)* † |  |  |
 | `analyze` | recompiler | Disassembly (iced-x86), function discovery, coverage report, per-function CFG export † |  | done |
 | `clif` | recompiler | The Cranelift fast tier: planned IR straight to host objects (docs/recompiler/clif/cranelift-tier.md) | [cranelift-tier.md](recompiler/clif/cranelift-tier.md) |  |
 | `emit` | recompiler | IR to C11 against the runtime ABI (`h2abi.h`), sharded; clang build glue (output under `target/`, never committed) † |  | done |
@@ -288,6 +290,8 @@ the workspace checks are in
 | `h1map` | tools | Halo 1 Xbox cache (v5) reader ([map-format.md](tools/h1/assets/map-format.md)) † | [map-format.md](tools/h1/assets/map-format.md) | done |
 | `h1objects` | tools | Halo 1 sandbox objects converted to Halo 2 tags |  |  |
 | `h1store` | tools | *(no description)* † |  |  |
+| `h3-assets` | tools | Halo 3 assets as Halo 2 tags: bitmaps read from Xbox 360 cache files (docs/tools/h3/bitmaps.md) | [bitmaps.md](tools/h3/bitmaps.md) |  |
+| `h3convert` | tools | Halo 3 (Xbox 360) tags converted to Halo 2 tags for the tag store: the structure BSP's render geometry and collision |  |  |
 | `h3map` | tools | *(no description)* † |  |  |
 | `hopper-edit` | tools | The playlist (multiplayer_hopper.dat) editor's UI-free logic: the working copy, validation, presets, the variant picker's sources, undo and file handling | [editor.md](apps/studio/editor.md) | in progress |
 | `hud-edit` | tools | The HUD editor's UI-free logic: a map's nhdt HUDs and their widgets, the engine's placement, a preview canvas, layout checks, edits with undo and the patched-map save (docs/tools/hud-edit/hud-editor.md) | [hud-editor.md](tools/hud-edit/hud-editor.md) |  |

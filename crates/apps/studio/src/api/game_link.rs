@@ -119,7 +119,7 @@ impl Provider for GameLink {
     }
 }
 
-fn need_window(app: &App) -> Result<(&Value, &LinkView), RpcError> {
+pub(super) fn need_window(app: &App) -> Result<(&Value, &LinkView), RpcError> {
     app.pairing.published.as_ref().zip(app.pairing.link.as_deref()).ok_or_else(|| {
         err(
             code::REFUSED,

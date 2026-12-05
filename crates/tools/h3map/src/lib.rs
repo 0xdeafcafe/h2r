@@ -10,6 +10,9 @@
 //! [`def`] holds the typed tag definitions (text files in `src/defs/`) and
 //! [`tag`] reads a tag through one into a tree of named values and writes it
 //! back to the bytes it came from; `docs/tools/h3/tags.md` has the details.
+//! [`shader`] reads the compiled Xenos shaders of `pixl` and `vtsh` tags and
+//! [`material`] takes a census of a material family
+//! (`docs/tools/h3/materials.md`).
 //!
 //! No game data is in this crate or its tests: the tests build invented maps in
 //! memory, and the tests on the owner's disc skip without it. See
@@ -22,10 +25,14 @@ pub mod def;
 pub mod disc;
 mod header;
 mod map;
+pub mod material;
 pub mod resource;
+pub mod shader;
 pub mod tag;
 mod texel;
 pub mod xenos;
+#[cfg(test)]
+mod shader_tests;
 #[cfg(test)]
 mod tag_tests;
 #[cfg(test)]
@@ -33,8 +40,8 @@ mod testing;
 #[cfg(test)]
 mod tests;
 
-pub use header::{Header, MapType, Section, SectionKind};
-pub use map::{FourCc, Group, H3Map, TagEntry, TagId};
+pub use header::{Header, MapType, NameTable, Section, SectionKind};
+pub use map::{FourCc, Group, H3Map, TagEntry, TagId, string_index};
 pub use tag::{Tag, Value};
 
 /// A malformed, unsupported or unreadable Halo 3 cache file.

@@ -1,0 +1,859 @@
+//! A Halo 3 structure BSP as a Halo 2 `sbsp` and `ltmp` for the store
+//! (docs/tools/h3/geometry.md).
+//!
+//! The level's drawn geometry is the lighting tag's (`sLdT`
+//! `lightmap_bsp_s`, whose meshes carry the lightmap texture coordinates);
+//! the structure BSP's own render geometry resource is an empty slot on
+//! the disc. Its meshes are the clusters' (one each, `world` vertices) and
+//! the instanced geometry definitions' (`rigid`, compressed).
+//!
+//! | Halo 3 | Halo 2 |
+//! |---|---|
+//! | cluster `c`'s mesh | cluster `c`'s section |
+//! | each instance's mesh, moved by its placement | baked into the section of the cluster holding its centre; a cluster past 65,535 vertices spills into extra render-only clusters at the end |
+//! | the structure collision BSP | `sbsp+0x14`; the MOPP code (`+0x1e0`) is built from it, not copied |
+//! | instanced geometry definitions' collision BSPs | definitions (`+0x138`, `0xc8` each, the BSP at `+0x70`, no render geometry) and placements (`+0x140`, `0x58`); each cluster's instance MOPP (`+0xa8`) over the collidable placements whose spheres reach its box |
+//! | `materials` (render methods) | materials, each a reference to `<prefix><render method path>` (`shad`), a placeholder the material slice resolves |
+//! | `collision_materials` | collision materials, the same references; the Halo 3 global material is kept in [`CollisionMaterial`], the Halo 2 field is 0 |
+//! | lightmap texture coordinates | stream `0x1f` of every section; no lightmap pages (the `ltmp` has every cluster unlit) |
+//!
+//! The writer is Halo 1's ([`h1convert::structure::Structure`]); a tag's
+//! store key is `<prefix><path>`. The `halo1\` prefix is still fixed in
+//! `h1store::key` and `h1store::bridge` (`is_halo1` sorts keys into
+//! templates): those need the prefix as a parameter before Halo 3 levels go
+//! into the store as levels (docs/tools/h3/import.md, slice 7).
+
+use std::collections::BTreeMap;
+use std::io::{Read, Seek};
+
+use h1convert::clusters::Visibility;
+use h1convert::structure::{
+    self as h1s, COLLISION_MATERIAL, PART_KIND, PART_KIND_DECAL, PART_KIND_TRANSPARENT, Section,
+    Sound, Structure, Templates,
+};
+use h1store::{Built, Refs};
+use h3map::resource::{MapSet, ResourceData, Zone};
+use h3map::tag::Struct;
+use h3map::{FourCc, TagId as H3Id};
+use map::build::{Block, FixupKind, TagPayload, TagSet};
+use map::{CacheType, FourCC, TagId};
+use tags::collision::{BSP_BLOCKS_SIZE, BSP_STRIDES, Bsp};
+use tags::repo::TagKey;
+
+use crate::geometry::{self, Compression, MeshDef};
+use crate::{Error, Result, collision, invalid};
+
+/// The Halo 2 group of every material reference written.
+pub const SHADER: FourCC = FourCC(*b"shad");
+/// Halo 2 instanced geometry definition size (`sbsp+0x138`).
+pub const DEFINITION: usize = 0xc8;
+/// Offset of a definition's collision BSP.
+pub const DEFINITION_COLLISION: usize = 0x70;
+/// Halo 2 placement size (`sbsp+0x140`).
+pub const PLACEMENT: usize = 0x58;
+/// Cluster field: the instance MOPP code block.
+pub const CLUSTER_INSTANCE_MOPP: usize = 0xa8;
+/// Halo 3 instanced geometry definition size in the structure resource.
+pub const H3_DEFINITION: u32 = 0xb8;
+/// Halo 3 placement flag bit 3: the placement collides.
+pub const COLLIDABLE: u16 = 0x8;
+
+/// Where a converted mesh came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// Halo 3 cluster `n`'s mesh.
+    Cluster(usize),
+    /// Halo 3 placement `n`'s definition's mesh, moved to the placement.
+    Instance(usize),
+}
+
+/// One source mesh as converted.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Piece {
+    /// Where it came from.
+    pub source: Source,
+    /// The Halo 2 cluster it was packed with (its triangles may spill into
+    /// an extra cluster when that one is full).
+    pub cluster: u16,
+    /// Vertices the source mesh has.
+    pub vertices: usize,
+    /// Triangles the source mesh has.
+    pub triangles: usize,
+    /// The Halo 3 lightmap texture its lightmap coordinates address (the
+    /// lighting tag's cluster or instance `lightprobe_texture_array_index`),
+    /// for the lighting slice; `None` when it has none.
+    pub lightmap_texture: Option<i16>,
+}
+
+/// A render material: the placeholder reference written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Material {
+    /// `<prefix><render method path>`, group [`SHADER`].
+    pub key: TagKey,
+    /// The Halo 3 render method's group (`rmsh`, `rmtr`, `rmd `, `rmhg`).
+    pub group: FourCc,
+    /// The Halo 2 part kind its parts are drawn with.
+    pub part_kind: u16,
+}
+
+/// A collision material.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CollisionMaterial {
+    /// The render method's placeholder key; `None` for no render method,
+    /// and for the material added for surfaces with none (-1).
+    pub key: Option<TagKey>,
+    /// Halo 3's global material index; Halo 2's field is written 0 until
+    /// the sandbox slice maps materials.
+    pub global_material: i16,
+}
+
+/// An instanced geometry definition: its collision and where it sits.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Definition {
+    /// Halo 3's checksum.
+    pub checksum: u32,
+    /// Bounding sphere centre, definition space.
+    pub centre: [f32; 3],
+    /// Bounding sphere radius.
+    pub radius: f32,
+    /// Its collision BSP, Halo 2 layout, definition space.
+    pub collision: Bsp,
+    /// Its render mesh (index into the lighting tag's meshes).
+    pub mesh: i16,
+    /// Its compression bounds (index into `compression_info`).
+    pub compression: i16,
+}
+
+/// A placement of a definition: Halo 3's first `0x34` bytes are Halo 2's.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Placement {
+    /// Uniform scale.
+    pub scale: f32,
+    /// Forward, left, up rows.
+    pub basis: [[f32; 3]; 3],
+    /// Translation.
+    pub position: [f32; 3],
+    /// Definition index.
+    pub definition: i16,
+    /// Halo 3's flags.
+    pub flags: u16,
+    /// World bounding sphere centre and radius.
+    pub sphere: ([f32; 3], f32),
+    /// Index into the lighting tag's `per_instance_lightmap_texcoords`, -1 none.
+    pub lightmap_texcoords: i16,
+}
+
+impl Placement {
+    /// `p` (definition space) in the world:
+    /// `position + scale * (x forward + y left + z up)`.
+    pub fn point(&self, p: [f32; 3]) -> [f32; 3] {
+        let [f, l, u] = self.basis;
+        std::array::from_fn(|a| {
+            self.position[a] + self.scale * (p[0] * f[a] + p[1] * l[a] + p[2] * u[a])
+        })
+    }
+
+    /// A direction turned by the basis and renormalised.
+    pub fn direction(&self, v: [f32; 3]) -> [f32; 3] {
+        let [f, l, u] = self.basis;
+        normalise(std::array::from_fn(|a| {
+            v[0] * f[a] + v[1] * l[a] + v[2] * u[a]
+        }))
+    }
+
+    /// A world point in definition space (the basis is orthonormal).
+    pub fn inverse(&self, p: [f32; 3]) -> [f32; 3] {
+        let d: [f32; 3] = std::array::from_fn(|a| (p[a] - self.position[a]) / self.scale);
+        self.basis.map(|r| r[0] * d[0] + r[1] * d[1] + r[2] * d[2])
+    }
+
+    /// Whether Halo 3 marks it collidable.
+    pub fn collidable(&self) -> bool {
+        self.flags & COLLIDABLE != 0
+    }
+}
+
+fn normalise(v: [f32; 3]) -> [f32; 3] {
+    let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    if len > 0.0 { v.map(|c| c / len) } else { v }
+}
+
+/// Source totals: what the Halo 3 BSP draws.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Counts {
+    /// Vertices over every cluster mesh and every placement's mesh.
+    pub vertices: usize,
+    /// Triangles over the same.
+    pub triangles: usize,
+}
+
+/// A converted structure BSP.
+#[derive(Debug, Clone)]
+pub struct Converted {
+    /// The `sbsp` key.
+    pub sbsp: TagKey,
+    /// The `ltmp` key.
+    pub ltmp: TagKey,
+    /// Per source mesh, what became of it.
+    pub pieces: Vec<Piece>,
+    /// Render sections, one per Halo 2 cluster; the first
+    /// [`Self::source_clusters`] are Halo 3's clusters, the rest spill.
+    pub sections: Vec<Section>,
+    /// Halo 3's cluster count.
+    pub source_clusters: usize,
+    /// Each collision leaf's cluster.
+    pub leaf_clusters: Vec<u16>,
+    /// The structure collision BSP.
+    pub collision: Bsp,
+    /// Its MOPP code block.
+    pub mopp: Vec<u8>,
+    /// Instanced geometry definitions.
+    pub definitions: Vec<Definition>,
+    /// Placements.
+    pub placements: Vec<Placement>,
+    /// Per Halo 2 cluster, the placements its instance MOPP keys.
+    pub cluster_placements: Vec<Vec<u16>>,
+    /// Render materials.
+    pub materials: Vec<Material>,
+    /// Collision materials.
+    pub collision_materials: Vec<CollisionMaterial>,
+    /// World bounds, `[x min, x max, y min, y max, z min, z max]`.
+    pub bounds: [f32; 6],
+    /// Structure checksum (the lighting tag's copy of the BSP's).
+    pub checksum: u32,
+    /// What the source draws.
+    pub source: Counts,
+    /// Whether the triangles were turned to Halo 2's winding.
+    pub flipped: bool,
+}
+
+fn int(s: &Struct, name: &str) -> Result<i64> {
+    s.int(name)
+        .ok_or_else(|| invalid(format!("{} has no {name}", s.def.name)))
+}
+
+fn block<'a>(s: &'a Struct, name: &str) -> Result<&'a [Struct]> {
+    s.block(name)
+        .ok_or_else(|| invalid(format!("{} has no block {name}", s.def.name)))
+}
+
+fn floats<const N: usize>(s: &Struct, name: &str) -> Result<[f32; N]> {
+    s.floats(name)
+        .and_then(|f| f.try_into().ok())
+        .ok_or_else(|| invalid(format!("{} has no {name}", s.def.name)))
+}
+
+/// The resource the datum `field` of `owner` names, checked to be owned by it.
+fn resource_of(zone: &Zone, owner: H3Id, datum: u32, what: &str) -> Result<usize> {
+    let index = (datum & 0xffff) as usize;
+    let e = zone.resources.get(index).ok_or_else(|| {
+        invalid(format!(
+            "{what}: resource {index} past the zone's {}",
+            zone.resources.len()
+        ))
+    })?;
+    if e.is_empty() || e.parent != owner {
+        return Err(invalid(format!(
+            "{what}: resource {index} is not {owner:?}'s"
+        )));
+    }
+    Ok(index)
+}
+
+/// The Halo 2 part kind of a Halo 3 render method group.
+pub fn part_kind(group: FourCc) -> u16 {
+    match &group.0.to_be_bytes() {
+        b"rmd " => PART_KIND_DECAL,
+        b"rmhg" | b"rmfl" | b"rmw " => PART_KIND_TRANSPARENT,
+        _ => PART_KIND,
+    }
+}
+
+/// A store key under `prefix`, path lower case.
+pub fn key(prefix: &str, group: FourCC, path: &str) -> TagKey {
+    TagKey::new(group, format!("{prefix}{}", path.to_ascii_lowercase()))
+}
+
+/// Converts structure BSP `bsp` of `set`'s scenario, naming its tags under
+/// `prefix` (`halo3\`).
+pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) -> Result<Converted> {
+    let scnr_id = set.main.singleton(FourCc::new("scnr").expect("fourcc"))?;
+    let scnr = set.main.read_typed(scnr_id)?;
+    let entry = block(&scnr.root, "structure_bsps")?
+        .get(bsp)
+        .ok_or_else(|| invalid(format!("the scenario has no structure BSP {bsp}")))?;
+    let sbsp_ref = *entry
+        .tag_ref("structure_bsp")
+        .ok_or_else(|| invalid("no structure_bsp"))?;
+    // The BSP entry's `structure_lighting` is a `stli` reference (null on
+    // multiplayer maps); the lighting tag is the scenario's `lightmaps`.
+    let light_ref = *scnr
+        .root
+        .tag_ref("lightmaps")
+        .ok_or_else(|| invalid("the scenario has no lightmaps"))?;
+    let sbsp_name = set
+        .main
+        .tag_name(sbsp_ref.datum)
+        .ok_or_else(|| invalid("the structure BSP has no name"))?
+        .to_owned();
+    let sbsp = set.main.read_typed(sbsp_ref.datum)?;
+    let light = set.main.read_typed(light_ref.datum)?;
+    let lit = block(&light.root, "lightmap_bsp_s")?
+        .iter()
+        .find(|l| l.int("bsp_reference_index") == Some(bsp as i64))
+        .ok_or_else(|| invalid(format!("the lighting tag has no data for BSP {bsp}")))?;
+    let zone = set.main.zone()?;
+    let play = set.main.play()?;
+
+    // Render geometry: the lighting tag's.
+    let geo_index = resource_of(
+        &zone,
+        light_ref.datum,
+        int(lit, "zone_asset_datum")? as u32,
+        "lighting geometry",
+    )?;
+    let geo = set.read_resource(&zone, &play, geo_index)?;
+    let buffers = geometry::read_buffers(&geo)?;
+    drop(geo);
+    let meshes: Vec<MeshDef> = block(lit, "meshes")?
+        .iter()
+        .map(MeshDef::from_tag)
+        .collect::<Result<_>>()?;
+    let compression: Vec<Compression> = block(lit, "compression_info")?
+        .iter()
+        .map(Compression::from_tag)
+        .collect::<Result<_>>()?;
+    let instance_uvs: Vec<i16> = block(lit, "per_instance_lightmap_texcoords")?
+        .iter()
+        .map(|e| int(e, "vertex_buffer_index").map(|v| v as i16))
+        .collect::<Result<_>>()?;
+    let lit_clusters: Vec<i16> = block(lit, "clusters")?
+        .iter()
+        .map(|e| int(e, "lightprobe_texture_array_index").map(|v| v as i16))
+        .collect::<Result<_>>()?;
+    let lit_instances: Vec<i16> = block(lit, "instances")?
+        .iter()
+        .map(|e| int(e, "lightprobe_texture_array_index").map(|v| v as i16))
+        .collect::<Result<_>>()?;
+    let checksum = int(lit, "checksum_from_structure_bsp")? as u32;
+
+    // Collision and instance definitions: the structure BSP's resource.
+    let res_index = resource_of(
+        &zone,
+        sbsp_ref.datum,
+        int(&sbsp.root, "zone_tag_resources_asset_datum")? as u32,
+        "structure resource",
+    )?;
+    let res = set.read_resource(&zone, &play, res_index)?;
+
+    let names = |set: &MapSet<R>, r: &h3map::tag::TagRef| -> Result<Option<(String, FourCc)>> {
+        if r.datum.is_none() {
+            return Ok(None);
+        }
+        let name = set
+            .main
+            .tag_name(r.datum)
+            .ok_or_else(|| invalid(format!("tag {:?} has no name", r.datum)))?;
+        Ok(Some((name.to_owned(), r.group)))
+    };
+    let mut materials = Vec::new();
+    for m in block(&sbsp.root, "materials")? {
+        let r = m
+            .tag_ref("render_method")
+            .ok_or_else(|| invalid("material has no render_method"))?;
+        let (name, group) =
+            names(set, r)?.ok_or_else(|| invalid("a structure material with no render method"))?;
+        materials.push(Material {
+            key: key(prefix, SHADER, &name),
+            group,
+            part_kind: part_kind(group),
+        });
+    }
+    let mut collision_materials = Vec::new();
+    for m in block(&sbsp.root, "collision_materials")? {
+        let r = m
+            .tag_ref("render_method")
+            .ok_or_else(|| invalid("collision material has no render_method"))?;
+        collision_materials.push(CollisionMaterial {
+            key: names(set, r)?.map(|(n, _)| key(prefix, SHADER, &n)),
+            global_material: int(m, "global_material_index")? as i16,
+        });
+    }
+    let n_coll = collision_materials.len();
+    let mut none_used = false;
+    let mut map_material = |m: i16| -> Result<u16> {
+        if m < 0 {
+            none_used = true;
+            return Ok(n_coll as u16);
+        }
+        if m as usize >= n_coll {
+            return Err(invalid(format!(
+                "collision surface material {m} of {n_coll}"
+            )));
+        }
+        Ok(m as u16)
+    };
+
+    let (n_bsps, bsps_at) = res.block(res.root)?;
+    if n_bsps != 1 {
+        return Err(Error::Unsupported(format!(
+            "{n_bsps} structure collision BSPs"
+        )));
+    }
+    let bsps_at = ResourceData::definition_offset(bsps_at.expect("non-empty"))?;
+    let collision = collision::decode(&collision::read_blocks(&res, bsps_at)?, &mut map_material)?;
+    let mut definitions = Vec::new();
+    let (n_defs, defs_at) = res.block(res.root + 12)?;
+    if let Some(t) = defs_at {
+        let base = ResourceData::definition_offset(t)?;
+        for i in 0..n_defs {
+            let at = base + i * H3_DEFINITION;
+            let f = |o: u32| -> Result<f32> { Ok(f32::from_bits(res.word(at + o)?)) };
+            let blocks = collision::read_blocks(&res, at + 0x14)?;
+            definitions.push(Definition {
+                checksum: res.word(at)?,
+                centre: [f(4)?, f(8)?, f(0xc)?],
+                radius: f(0x10)?,
+                collision: collision::decode(&blocks, &mut map_material)?,
+                mesh: res.half(at + 0xb0)? as i16,
+                compression: res.half(at + 0xb2)? as i16,
+            });
+        }
+    }
+    drop(res);
+    if none_used {
+        collision_materials.push(CollisionMaterial {
+            key: None,
+            global_material: -1,
+        });
+    }
+
+    let mut placements = Vec::new();
+    for p in block(&sbsp.root, "instanced_geometry_instances")? {
+        let c = floats::<3>(p, "world_bounding_sphere_center")?;
+        placements.push(Placement {
+            scale: p
+                .float("scale")
+                .ok_or_else(|| invalid("placement has no scale"))?,
+            basis: [floats(p, "forward")?, floats(p, "left")?, floats(p, "up")?],
+            position: floats(p, "position")?,
+            definition: int(p, "instance_definition_index")? as i16,
+            flags: int(p, "flags")? as u16,
+            sphere: (
+                c,
+                p.float("world_bounding_sphere_radius")
+                    .ok_or_else(|| invalid("no sphere radius"))?,
+            ),
+            lightmap_texcoords: int(p, "lightmap_texcoord_block_index")? as i16,
+        });
+    }
+    let cluster_boxes: Vec<[f32; 6]> = block(&sbsp.root, "clusters")?
+        .iter()
+        .map(|c| {
+            let [x, y, z] = [
+                floats::<2>(c, "bounds_x")?,
+                floats::<2>(c, "bounds_y")?,
+                floats::<2>(c, "bounds_z")?,
+            ];
+            Ok([x[0], x[1], y[0], y[1], z[0], z[1]])
+        })
+        .collect::<Result<_>>()?;
+    let cluster_meshes: Vec<i16> = block(&sbsp.root, "clusters")?
+        .iter()
+        .map(|c| int(c, "mesh_index").map(|v| v as i16))
+        .collect::<Result<_>>()?;
+    let leaf_clusters: Vec<u16> = block(&sbsp.root, "leaves")?
+        .iter()
+        .map(|l| {
+            let c = int(l, "cluster")?;
+            usize::try_from(c)
+                .ok()
+                .filter(|&c| c < cluster_boxes.len())
+                .map(|c| c as u16)
+                .ok_or_else(|| invalid(format!("a collision leaf names cluster {c}")))
+        })
+        .collect::<Result<_>>()?;
+    if leaf_clusters.len() != collision.leaves.len() {
+        return Err(invalid(format!(
+            "{} leaf clusters for {} collision leaves",
+            leaf_clusters.len(),
+            collision.leaves.len()
+        )));
+    }
+
+    let mesh = |i: i16| -> Result<&MeshDef> {
+        meshes
+            .get(i as usize)
+            .ok_or_else(|| invalid(format!("mesh {i} of {}", meshes.len())))
+    };
+    let mut pieces = Vec::new();
+    let mut h1_meshes = Vec::new();
+    let mut source = Counts::default();
+    let mut add = |src: Source,
+                   cluster: u16,
+                   m: geometry::Mesh,
+                   place: Option<&Placement>,
+                   lightmap_texture: Option<i16>,
+                   pieces: &mut Vec<Piece>|
+     -> Result<()> {
+        source.vertices += m.vertices.len();
+        source.triangles += m.triangle_count();
+        pieces.push(Piece {
+            source: src,
+            cluster,
+            vertices: m.vertices.len(),
+            triangles: m.triangle_count(),
+            lightmap_texture,
+        });
+        let vertices: Vec<h1s::Vertex> = m.vertices.iter().map(|v| to_h1(v, place)).collect();
+        let mut by: BTreeMap<i16, Vec<[u32; 3]>> = BTreeMap::new();
+        for p in &m.parts {
+            if p.material < 0 || p.material as usize >= materials.len() {
+                return Err(invalid(format!(
+                    "{src:?}: part material {} of {}",
+                    p.material,
+                    materials.len()
+                )));
+            }
+            by.entry(p.material).or_default().extend(&p.triangles);
+        }
+        for (mat, triangles) in by {
+            h1_meshes.push((
+                mat as u16,
+                h1s::Mesh {
+                    shader: materials[mat as usize].key.path.clone(),
+                    page: None,
+                    cluster,
+                    vertices: vertices.clone(),
+                    triangles,
+                },
+            ));
+        }
+        Ok(())
+    };
+    for (c, &mi) in cluster_meshes.iter().enumerate() {
+        if mi < 0 {
+            continue;
+        }
+        let m = geometry::decode_mesh(&buffers, mesh(mi)?, None, None)?;
+        let tex = lit_clusters.get(c).copied().filter(|&t| t >= 0);
+        add(Source::Cluster(c), c as u16, m, None, tex, &mut pieces)?;
+    }
+    for (i, p) in placements.iter().enumerate() {
+        let d = definitions
+            .get(p.definition as usize)
+            .ok_or_else(|| invalid(format!("placement {i} names definition {}", p.definition)))?;
+        if d.mesh < 0 {
+            continue;
+        }
+        let k = compression.get(d.compression as usize).ok_or_else(|| {
+            invalid(format!(
+                "definition {} names compression {}",
+                p.definition, d.compression
+            ))
+        })?;
+        let uv = if p.lightmap_texcoords >= 0 {
+            let b = *instance_uvs
+                .get(p.lightmap_texcoords as usize)
+                .ok_or_else(|| {
+                    invalid(format!(
+                        "placement {i} names lightmap coordinates {}",
+                        p.lightmap_texcoords
+                    ))
+                })?;
+            (b >= 0).then_some(b as usize)
+        } else {
+            None
+        };
+        let m = geometry::decode_mesh(&buffers, mesh(d.mesh)?, Some(k), uv)?;
+        let cluster = cluster_of(&cluster_boxes, p.sphere.0);
+        let tex = lit_instances.get(i).copied().filter(|&t| t >= 0);
+        add(Source::Instance(i), cluster, m, Some(p), tex, &mut pieces)?;
+    }
+
+    let (material_of, mut meshes_out): (Vec<u16>, Vec<h1s::Mesh>) = h1_meshes.into_iter().unzip();
+    let flipped = h1s::fix_winding(&mut meshes_out);
+    let n_clusters = cluster_boxes.len();
+    let mut sections = Vec::with_capacity(n_clusters);
+    let mut spill = Vec::new();
+    for c in 0..n_clusters {
+        let mine: Vec<usize> = (0..meshes_out.len())
+            .filter(|&i| usize::from(meshes_out[i].cluster) == c)
+            .collect();
+        let mut packed = h1s::pack_order(&meshes_out, &material_of, mine).into_iter();
+        sections.push(packed.next().unwrap_or_default());
+        spill.extend(packed);
+    }
+    sections.extend(spill);
+
+    // Each cluster's instance MOPP keys the collidable placements whose
+    // sphere box reaches its box.
+    let mut cluster_placements = vec![Vec::new(); sections.len()];
+    for (i, p) in placements.iter().enumerate() {
+        let collides = p.collidable()
+            && definitions
+                .get(p.definition as usize)
+                .is_some_and(|d| !d.collision.surfaces.is_empty());
+        if !collides {
+            continue;
+        }
+        let (c, r) = p.sphere;
+        for (k, b) in cluster_boxes.iter().enumerate() {
+            if (0..3).all(|a| c[a] + r >= b[2 * a] && c[a] - r <= b[2 * a + 1]) {
+                cluster_placements[k]
+                    .push(u16::try_from(i).map_err(|_| invalid("over 65535 placements"))?);
+            }
+        }
+    }
+
+    let mut bounds = h1s::bounds(
+        collision.vertices.iter().map(|v| v.point).chain(
+            sections
+                .iter()
+                .flat_map(|s| s.vertices.iter().map(|v| v.position)),
+        ),
+    );
+    for b in &cluster_boxes {
+        for a in 0..3 {
+            bounds[2 * a] = bounds[2 * a].min(b[2 * a]);
+            bounds[2 * a + 1] = bounds[2 * a + 1].max(b[2 * a + 1]);
+        }
+    }
+    let mopp = mopp::build_structure(&collision);
+    Ok(Converted {
+        sbsp: key(prefix, FourCC(*b"sbsp"), &sbsp_name),
+        ltmp: key(prefix, FourCC(*b"ltmp"), &sbsp_name),
+        pieces,
+        sections,
+        source_clusters: n_clusters,
+        leaf_clusters,
+        collision,
+        mopp,
+        definitions,
+        placements,
+        cluster_placements,
+        materials,
+        collision_materials,
+        bounds,
+        checksum,
+        source,
+        flipped,
+    })
+}
+
+/// The cluster whose box holds `p`, else the one whose box is nearest.
+pub fn cluster_of(boxes: &[[f32; 6]], p: [f32; 3]) -> u16 {
+    let gap = |b: &[f32; 6]| -> f32 {
+        (0..3)
+            .map(|a| (b[2 * a] - p[a]).max(p[a] - b[2 * a + 1]).max(0.0).powi(2))
+            .sum()
+    };
+    boxes
+        .iter()
+        .enumerate()
+        .min_by(|(_, a), (_, b)| gap(a).total_cmp(&gap(b)))
+        .map_or(0, |(i, _)| i as u16)
+}
+
+/// Packs a unit vector as Halo 2's 11:11:10 (x in the low bits).
+pub fn pack_normal(v: [f32; 3]) -> u32 {
+    let q =
+        |x: f32, scale: f32, mask: u32| ((x.clamp(-1.0, 1.0) * scale).round() as i32 as u32) & mask;
+    q(v[0], 1023.0, 0x7ff) | q(v[1], 1023.0, 0x7ff) << 11 | q(v[2], 511.0, 0x3ff) << 22
+}
+
+/// A decoded vertex as the Halo 1 writer's, moved by `place`.
+pub fn to_h1(v: &geometry::Vertex, place: Option<&Placement>) -> h1s::Vertex {
+    let (p, n, b, t) = match place {
+        Some(pl) => (
+            pl.point(v.position),
+            pl.direction(v.normal),
+            pl.direction(v.binormal),
+            pl.direction(v.tangent),
+        ),
+        None => (v.position, v.normal, v.binormal, v.tangent),
+    };
+    let normal = pack_normal(n);
+    h1s::Vertex {
+        position: p,
+        frame: [normal, pack_normal(b), pack_normal(t)],
+        texcoord: v.texcoord,
+        lightmap: v.lightmap.unwrap_or([0.0; 2]),
+        incident: normal,
+    }
+}
+
+impl Converted {
+    /// Triangles over every section.
+    pub fn triangles(&self) -> usize {
+        self.sections.iter().map(|s| s.indices.len() / 3).sum()
+    }
+
+    /// The `sbsp` and `ltmp` as store tags. Every material reference is a
+    /// `Ref` to its placeholder key.
+    pub fn to_store(&self) -> Result<[Built; 2]> {
+        let mut refs = Refs::new();
+        let mut set = TagSet::new(CacheType::Multiplayer, "halo3", &self.sbsp.path);
+        for g in [b"sbsp", b"ltmp"] {
+            set.add_group(FourCC(*g), None, None);
+        }
+        let sbsp = set
+            .add_tag(FourCC(*b"sbsp"), &self.sbsp.path, TagPayload::Empty)
+            .map_err(|e| invalid(e.to_string()))?;
+        let ltmp = set
+            .add_tag(FourCC(*b"ltmp"), &self.ltmp.path, TagPayload::Empty)
+            .map_err(|e| invalid(e.to_string()))?;
+
+        let mut t = Templates::default();
+        for m in &self.materials {
+            let id = refs.id(&m.key);
+            let mut head = [0u8; 16];
+            head[8..12].copy_from_slice(&SHADER.as_u32().to_le_bytes());
+            head[12..16].copy_from_slice(&id.0.to_le_bytes());
+            t.material_heads.push(head);
+            t.part_kinds.push(m.part_kind);
+        }
+        for m in &self.collision_materials {
+            let mut row = [0u8; COLLISION_MATERIAL];
+            row[10..12].copy_from_slice(&(-1i16).to_le_bytes());
+            let id = m.key.as_ref().map_or(TagId::NULL, |k| refs.id(k));
+            row[12..16].copy_from_slice(&SHADER.as_u32().to_le_bytes());
+            row[16..20].copy_from_slice(&id.0.to_le_bytes());
+            t.collision_materials.push(row);
+        }
+        let materials: Vec<usize> = (0..self.materials.len()).collect();
+        let sound = Sound {
+            leaves: self.leaf_clusters.clone(),
+            ..Sound::default()
+        };
+        let visibility = Visibility::default();
+        let s = Structure {
+            collision: &self.collision,
+            collision_materials: self.collision_materials.len(),
+            sections: &self.sections,
+            materials: &materials,
+            bounds: self.bounds,
+            mopp: &self.mopp,
+            checksum: self.checksum,
+            templates: &t,
+            lightmap_bitmap: TagId::NULL,
+            sound: &sound,
+            visibility: &visibility,
+            atmosphere: &[],
+        };
+        s.write(&mut set, sbsp, ltmp)?;
+        let mut root = match set
+            .tag_mut(sbsp)
+            .map(|t| std::mem::replace(&mut t.payload, TagPayload::Empty))
+        {
+            Some(TagPayload::Built(b)) => b,
+            _ => return Err(invalid("the structure writer left no sbsp")),
+        };
+        self.write_instances(&mut root)?;
+        let light = match set.tag(ltmp).map(|t| &t.payload) {
+            Some(TagPayload::Built(b)) => b.clone(),
+            _ => return Err(invalid("the structure writer left no ltmp")),
+        };
+        let raws: Vec<(Vec<u8>, u32)> =
+            set.raw.iter().map(|b| (b.bytes.clone(), b.align)).collect();
+        let sbsp_tag =
+            Built::new(self.sbsp.clone(), &root, &raws, Some(sbsp), &refs, None)?.in_bsp_region();
+        let ltmp_tag =
+            Built::new(self.ltmp.clone(), &light, &[], Some(ltmp), &refs, None)?.in_bsp_region();
+        // The bridge files every key outside `halo1\` as a Halo 2 template,
+        // the pair's own keys included (they name each other and themselves);
+        // until the prefix is a bridge parameter (slice 7), only the material
+        // keys stay.
+        let mut out = [sbsp_tag, ltmp_tag];
+        for b in &mut out {
+            b.templates.retain(|k| *k != self.sbsp && *k != self.ltmp);
+        }
+        Ok(out)
+    }
+
+    /// Adds the instanced geometry definitions, placements and each
+    /// cluster's instance MOPP to the written `sbsp` root.
+    pub fn write_instances(&self, root: &mut Block) -> Result<()> {
+        if self.placements.is_empty() {
+            return Ok(());
+        }
+        let mut defs = Block::zeroed(DEFINITION * self.definitions.len());
+        for (k, d) in self.definitions.iter().enumerate() {
+            let at = DEFINITION * k;
+            // No render geometry: subpart count (+0x24) 0, no raw block
+            // (pointer, owner and cache handle none).
+            defs.put_u32(at + 0x28, u32::MAX)
+                .put_u32(at + 0x40, u32::MAX)
+                .put_u32(at + 0x48, u32::MAX);
+            defs.put_u32(at + 0x54, d.checksum);
+            for (a, v) in d.centre.iter().enumerate() {
+                defs.put_f32(at + 0x58 + 4 * a, *v);
+            }
+            defs.put_f32(at + 0x64, d.radius);
+            let bytes = d.collision.encode_blocks(0);
+            let mut from = BSP_BLOCKS_SIZE;
+            for (i, stride) in BSP_STRIDES.iter().enumerate() {
+                let count = u32::from_le_bytes(bytes[8 * i..8 * i + 4].try_into().expect("4"));
+                let len = count as usize * stride;
+                if count > 0 {
+                    defs.block(
+                        (at + DEFINITION_COLLISION + 8 * i) as u32,
+                        count,
+                        Block::new(bytes[from..from + len].to_vec()),
+                    );
+                }
+                from += len;
+            }
+        }
+        let mut places = Block::zeroed(PLACEMENT * self.placements.len());
+        for (k, p) in self.placements.iter().enumerate() {
+            let at = PLACEMENT * k;
+            places.put_f32(at, p.scale);
+            for (r, row) in p.basis.iter().enumerate() {
+                for (a, v) in row.iter().enumerate() {
+                    places.put_f32(at + 4 + 12 * r + 4 * a, *v);
+                }
+            }
+            for (a, v) in p.position.iter().enumerate() {
+                places.put_f32(at + 0x28 + 4 * a, *v);
+            }
+            places.put_u16(at + 0x34, p.definition as u16);
+            for (a, v) in p.sphere.0.iter().enumerate() {
+                places.put_f32(at + 0x3c + 4 * a, *v);
+            }
+            places.put_f32(at + 0x48, p.sphere.1);
+        }
+        root.block(0x138, self.definitions.len() as u32, defs);
+        root.block(0x140, self.placements.len() as u32, places);
+        let clusters = root
+            .fixups
+            .iter_mut()
+            .find_map(|f| match &mut f.kind {
+                FixupKind::Block { child, .. } if f.offset == 0x9c => Some(child),
+                _ => None,
+            })
+            .ok_or_else(|| invalid("the written sbsp has no cluster block"))?;
+        for (c, list) in self.cluster_placements.iter().enumerate() {
+            if list.is_empty() {
+                continue;
+            }
+            let surfaces: Vec<mopp::Surface> = list
+                .iter()
+                .map(|&i| {
+                    let (c, r) = self.placements[usize::from(i)].sphere;
+                    mopp::Surface {
+                        key: u32::from(i),
+                        vertices: vec![c.map(|v| v - r), c.map(|v| v + r)],
+                    }
+                })
+                .collect();
+            let code = mopp::build(&surfaces).to_block();
+            clusters.block(
+                (h1s::CLUSTER * c + CLUSTER_INSTANCE_MOPP) as u32,
+                code.len() as u32,
+                Block::new(code).aligned(16),
+            );
+        }
+        Ok(())
+    }
+}

@@ -460,6 +460,18 @@ pub mod method {
     pub const GAME_CONTROL: &str = "game.control";
     pub const GAME_GRIP: &str = "game.grip";
     pub const GAME_VR: &str = "game.vr";
+    // The VR bench (docs/apps/studio/game-view.md, "VR bench"; api/vr_bench.rs).
+    pub const VR_BENCH_STATUS: &str = "vr.bench.status";
+    pub const VR_BENCH_WEAPONS: &str = "vr.bench.weapons";
+    pub const VR_BENCH_GIVE: &str = "vr.bench.give";
+    pub const VR_BENCH_MIRROR: &str = "vr.bench.mirror";
+    pub const VR_BENCH_SOURCE: &str = "vr.bench.source";
+    pub const VR_BENCH_REPLAY: &str = "vr.bench.replay";
+    pub const VR_BENCH_HOLD: &str = "vr.bench.hold";
+    pub const VR_BENCH_SAVE: &str = "vr.bench.save";
+    pub const VR_BENCH_AB: &str = "vr.bench.ab";
+    pub const VR_BENCH_VERDICT: &str = "vr.bench.verdict";
+    pub const VR_BENCH_VERDICTS: &str = "vr.bench.verdicts";
     pub const GAME_SETTINGS: &str = "game.settings";
     pub const GAME_PREVIEW: &str = "game.preview";
     pub const GAME_AUDIO: &str = "game.audio";

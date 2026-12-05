@@ -1,5 +1,5 @@
 //! Installed map packages on the data partition
-//! (docs/formats/content/map-pack.md, "Loading").
+//! (docs/formats/content/map-pack.md, "6. How the maps play on 1.0").
 //!
 //! 1.0 opens a new map from its content offer, `T:\$c\<offer>\<map>.map`,
 //! which `game_core::new_maps` writes at boot as an empty placeholder.

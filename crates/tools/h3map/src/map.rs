@@ -3,7 +3,7 @@
 use std::fmt;
 use std::io::{Read, Seek, SeekFrom};
 
-use crate::header::{HEADER_LEN, Header, SectionKind};
+use crate::header::{HEADER_LEN, Header, NameTable, SectionKind};
 use crate::{Error, Result};
 
 /// The largest block this reader will allocate for one read: far above any
@@ -110,6 +110,8 @@ pub struct H3Map<R> {
     groups: Vec<Group>,
     tags: Vec<TagEntry>,
     names: Vec<Option<String>>,
+    /// The string-id table, by global index.
+    strings: Vec<Option<String>>,
     /// Sorted, deduplicated tag addresses, to bound a tag's extent.
     addrs: Vec<u32>,
 }
@@ -137,6 +139,7 @@ impl<R: Read + Seek> H3Map<R> {
             groups: Vec::new(),
             tags: Vec::new(),
             names: Vec::new(),
+            strings: Vec::new(),
             addrs: Vec::new(),
         };
         if map.header.index_vaddr != 0 {
@@ -179,20 +182,27 @@ impl<R: Read + Seek> H3Map<R> {
     }
 
     fn read_names(&mut self) -> Result<()> {
-        let n = self.header.names;
+        self.names = self.read_table(self.header.names, "name table")?;
+        self.strings = self.read_table(self.header.string_ids, "string-id table")?;
+        Ok(())
+    }
+
+    /// A table of NUL-terminated strings in the debug section: `count` `i32`
+    /// offsets into a blob.
+    fn read_table(&mut self, n: NameTable, what: &str) -> Result<Vec<Option<String>>> {
         if n.count == 0 {
-            return Ok(());
+            return Ok(Vec::new());
         }
         let debug = *self.header.section(SectionKind::Debug);
-        let bad = |what| Error::Invalid(format!("name table: {what}"));
+        let bad = |why: &str| Error::Invalid(format!("{what}: {why}"));
         let io = debug.file_offset(n.index).ok_or_else(|| bad("index outside the debug section"))?;
         let dat = debug.file_offset(n.data).ok_or_else(|| bad("data outside the debug section"))?;
         if n.count as u64 * 4 > MAX_READ || n.data_size as u64 > MAX_READ {
             return Err(bad("too large"));
         }
-        let index = self.read_file(io, n.count as usize * 4, "name index")?;
-        let blob = self.read_file(dat, n.data_size as usize, "name data")?;
-        self.names = index
+        let index = self.read_file(io, n.count as usize * 4, "string index")?;
+        let blob = self.read_file(dat, n.data_size as usize, "string data")?;
+        Ok(index
             .chunks_exact(4)
             .map(|c| {
                 let off = i32::from_be_bytes(c.try_into().unwrap());
@@ -200,8 +210,14 @@ impl<R: Read + Seek> H3Map<R> {
                 let end = s.iter().position(|&b| b == 0)?;
                 Some(String::from_utf8_lossy(&s[..end]).into_owned())
             })
-            .collect();
-        Ok(())
+            .collect())
+    }
+
+    /// The text of a string id: its set (bits 16..24) and index in the set
+    /// (bits 0..16) give a global index into the string-id table. `None` for
+    /// an id outside the table. See [`string_index`].
+    pub fn string_id(&self, id: u32) -> Option<&str> {
+        self.strings.get(string_index(id)? as usize)?.as_deref()
     }
 
     /// The header.
@@ -329,5 +345,25 @@ impl<R: Read + Seek> H3Map<R> {
         self.reader.seek(SeekFrom::Start(off))?;
         self.reader.read_exact(&mut buf)?;
         Ok(buf)
+    }
+}
+
+/// Where each string-id set starts in the global string table, for the
+/// retail Xbox 360 build. Set 0's ids below [`SET0_SPLIT`] index the table
+/// directly; set 0 continues at the end of the others.
+const SET_STARTS: [u32; 9] = [0xc11, 0x4b7, 0xa7d, 0xb0f, 0xbaf, 0xb63, 0xbbf, 0xbf0, 0xc04];
+/// Set 0's ids from here on are its continuation after the other sets.
+const SET0_SPLIT: u32 = 0x4b7;
+
+/// The global string-table index of a string id; `None` for a set this
+/// build does not have. The set table is from Assembly's retail Halo 3
+/// string-id description, checked on Guardian's names
+/// (`docs/tools/h3/materials.md`).
+pub fn string_index(id: u32) -> Option<u32> {
+    let (set, index) = ((id >> 16) & 0xff, id & 0xffff);
+    match set {
+        0 if index < SET0_SPLIT => Some(index),
+        0 => Some(index - SET0_SPLIT + SET_STARTS[0]),
+        s => SET_STARTS.get(s as usize).map(|&start| start + index),
     }
 }

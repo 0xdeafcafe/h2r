@@ -29,7 +29,11 @@
 //! dedicated host) the main loop's background copy is boosted the same way
 //! ([`MAIN_LOOP_RETURN`], the sub-feature [`LOBBY`]): it is what the System
 //! Link lobby waits on while the match's map copies into its slot. Elsewhere
-//! the main loop keeps its pace. `H2_FEATURES=-map-copy` turns it all off.
+//! the main loop's call is boosted while the main menu is the active game
+//! ([`MENU`], within [`MENU_FRAME_LIMIT`] a frame): that is the copy a
+//! campaign start from the difficulty menu waits on, behind the menu's
+//! loading widget. In a game the main loop keeps its pace.
+//! `H2_FEATURES=-map-copy` turns it all off.
 
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret};
 use hooks::{BuildError, Builder, Flow, Manifest};
@@ -52,6 +56,15 @@ pub const MAIN_LOOP_RETURN: u32 = 0x0012_b571;
 /// host (`profile_switches` in crates/extensions/game/src/registration.rs), off
 /// elsewhere; `-map-copy.lobby` is its A/B arm.
 pub const LOBBY: &str = "map-copy.lobby";
+/// The sub-feature boosting the main loop's call while the main menu is the
+/// active game, within [`MENU_FRAME_LIMIT`] a frame: on by default;
+/// `-map-copy.menu` is its A/B arm.
+pub const MENU: &str = "map-copy.menu";
+/// Wall time one boosted main-loop call may spend stepping the copy while
+/// the main menu is up: about one 60 Hz frame, so the menu and its loading
+/// widget keep drawing while the copy runs several steps a frame
+/// (docs/runtime/notes/2026-12-05-load-cpu-waits.md).
+pub const MENU_FRAME_LIMIT: std::time::Duration = std::time::Duration::from_millis(16);
 /// The copy job's done byte: cleared when a job is submitted (`0x1a1286`),
 /// set by the worker when it finishes. Callers step the machine only while
 /// it is set.
@@ -84,28 +97,69 @@ fn step_budget(ret: u32, fast_boot: bool, state: Option<u32>, slot: Option<u32>)
     }
 }
 
+/// How the main loop's call to the copy machine runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MainLoop {
+    /// As the game makes it, once a frame.
+    Paced,
+    /// [`STEPS`] a frame, step-counted: a light host's lobby ([`LOBBY`]).
+    Lobby,
+    /// [`STEPS`] a frame within [`MENU_FRAME_LIMIT`]: the main menu is the
+    /// active game ([`MENU`]).
+    Menu,
+}
+
+impl MainLoop {
+    /// The mode for the switches. `menu_active` (the main menu is the
+    /// active game) is read only when it decides.
+    pub fn choose(lobby: bool, menu: bool, menu_active: impl FnOnce() -> bool) -> Self {
+        if lobby {
+            Self::Lobby
+        } else if menu && menu_active() {
+            Self::Menu
+        } else {
+            Self::Paced
+        }
+    }
+}
+
 /// Whether a call to the copy machine returning to `ret` is boosted: the
-/// loading screen's always, the main loop's with `lobby` ([`LOBBY`]).
-pub fn boosted(ret: u32, lobby: bool) -> bool {
-    ret == LOADING_LOOP_RETURN || (lobby && ret == MAIN_LOOP_RETURN)
+/// loading screen's always, the main loop's unless it keeps its pace.
+pub fn boosted(ret: u32, main_loop: MainLoop) -> bool {
+    ret == LOADING_LOOP_RETURN || (main_loop != MainLoop::Paced && ret == MAIN_LOOP_RETURN)
+}
+
+/// A boosted call: up to `steps` steps, handing back once `limit` of wall
+/// time has passed (the first step always runs).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Plan {
+    pub steps: u32,
+    pub limit: Option<std::time::Duration>,
 }
 
 /// How a call to the copy machine returning to `ret` runs: `None` as the
-/// game makes it, else the boosted body with this many steps. The main
-/// loop calls the machine every frame, idle too (the job-done byte stays
-/// set), so an idle machine gets the original call there and no body: a
-/// copy that call starts is boosted from the next frame.
+/// game makes it, else the boosted body. The main loop calls the machine
+/// every frame, idle too (the job-done byte stays set), so an idle machine
+/// gets the original call there and no body: a copy that call starts is
+/// boosted from the next frame. The loading screen's call must present, so
+/// it hands back within [`FRAME_LIMIT`]; the menu's within
+/// [`MENU_FRAME_LIMIT`]; a light host's lobby batches stay step-counted.
 fn plan_call(
     ret: u32,
-    lobby: bool,
+    main_loop: MainLoop,
     fast_boot: bool,
     state: Option<u32>,
     slot: Option<u32>,
-) -> Option<u32> {
-    if !boosted(ret, lobby) || (ret == MAIN_LOOP_RETURN && state == Some(0)) {
+) -> Option<Plan> {
+    if !boosted(ret, main_loop) || (ret == MAIN_LOOP_RETURN && state == Some(0)) {
         return None;
     }
-    Some(step_budget(ret, fast_boot, state, slot))
+    let limit = match (ret, main_loop) {
+        (LOADING_LOOP_RETURN, _) => Some(FRAME_LIMIT),
+        (_, MainLoop::Menu) => Some(MENU_FRAME_LIMIT),
+        _ => None,
+    };
+    Some(Plan { steps: step_budget(ret, fast_boot, state, slot), limit })
 }
 
 /// The boosted call: the step the loop asked for, then up to `steps - 1`
@@ -166,31 +220,35 @@ impl hooks::Feature for MapCopy {
         b.calls_guest_slice(GUEST_CALLS);
         let fast_boot = b.switches().feature("map-copy.boot", true);
         let lobby = b.switches().feature(LOBBY, false);
+        let menu = b.switches().feature(MENU, true);
         b.raw().before(
             &guest_layout::points::CACHE_COPY_STEP,
             "several copy steps a loading frame",
             move |c| {
                 let mem = c.ctx.runtime().memory();
                 let ret = mem.u32(c.cpu.esp)?;
-                if !boosted(ret, lobby) {
+                if ret != LOADING_LOOP_RETURN && ret != MAIN_LOOP_RETURN {
                     return Ok(Flow::Continue);
                 }
-                let Some(budget) = plan_call(
-                    ret,
-                    lobby,
-                    fast_boot,
-                    mem.u32(crate::map_slots::STATE).ok(),
-                    mem.u32(COPY_SLOT).ok(),
-                ) else {
+                let state = mem.u32(crate::map_slots::STATE).ok();
+                // The main loop calls every frame; the mode is read only
+                // while it copies.
+                let main_loop = if ret == MAIN_LOOP_RETURN && state != Some(0) {
+                    MainLoop::choose(lobby, menu, || {
+                        crate::level_boot::active_mode(&*mem) == Some(crate::level_boot::MODE_MAINMENU)
+                    })
+                } else {
+                    MainLoop::Paced
+                };
+                let Some(plan) = plan_call(ret, main_loop, fast_boot, state, mem.u32(COPY_SLOT).ok()) else {
                     return Ok(Flow::Continue);
                 };
                 drop(mem);
-                // Only the loading screen's call is time-bounded: it must
-                // present; the main loop's batches stay step-counted.
-                let limit = (ret == LOADING_LOOP_RETURN).then_some(FRAME_LIMIT);
                 // The steps it calls return to the body, not to the loop,
                 // so they run the machine itself.
-                c.answer_async(move |cx| -> EntryFuture { Box::pin(steps_within(cx, budget, YIELDS, limit)) })
+                c.answer_async(move |cx| -> EntryFuture {
+                    Box::pin(steps_within(cx, plan.steps, YIELDS, plan.limit))
+                })
             },
         );
         // No state of its own: the copy is the game's, in guest memory.
@@ -511,46 +569,89 @@ mod tests {
     }
 
     #[test]
-    fn the_main_loop_is_boosted_only_with_the_lobby_switch() {
-        assert!(boosted(LOADING_LOOP_RETURN, false));
-        assert!(boosted(LOADING_LOOP_RETURN, true));
-        // The main loop's call (0x12b56c) on a light host only.
+    fn the_main_loop_is_boosted_in_a_light_lobby_or_the_menu_only() {
+        use MainLoop::*;
+        for main_loop in [Paced, Lobby, Menu] {
+            assert!(boosted(LOADING_LOOP_RETURN, main_loop));
+            // The flush loop's (0x213fc0) never.
+            assert!(!boosted(0x0021_3fc5, main_loop));
+        }
+        // The main loop's call (0x12b56c) on a light host or in the menu.
         assert_eq!(MAIN_LOOP_RETURN, 0x0012_b571);
-        assert!(!boosted(MAIN_LOOP_RETURN, false));
-        assert!(boosted(MAIN_LOOP_RETURN, true));
-        // The flush loop's (0x213fc0) never.
-        assert!(!boosted(0x0021_3fc5, false));
-        assert!(!boosted(0x0021_3fc5, true));
+        assert!(!boosted(MAIN_LOOP_RETURN, Paced));
+        assert!(boosted(MAIN_LOOP_RETURN, Lobby));
+        assert!(boosted(MAIN_LOOP_RETURN, Menu));
+    }
+
+    #[test]
+    fn the_menu_boost_needs_its_switch_and_the_main_menu() {
+        use MainLoop::*;
+        assert_eq!(MainLoop::choose(false, true, || true), Menu);
+        // A campaign or multiplayer game, or none active: the game's pace.
+        assert_eq!(MainLoop::choose(false, true, || false), Paced);
+        // `-map-copy.menu`: the game's pace, and the mode is not read.
+        assert_eq!(MainLoop::choose(false, false, || panic!("read the mode")), Paced);
+        // A light host's lobby boost stays step-counted, menu or not.
+        assert_eq!(MainLoop::choose(true, true, || panic!("read the mode")), Lobby);
+        assert_eq!(MainLoop::choose(true, false, || true), Lobby);
     }
 
     #[test]
     fn an_idle_machine_gets_the_main_loop_call_as_it_is() {
-        // Idle: the original call, every frame of a match.
-        assert_eq!(
-            plan_call(MAIN_LOOP_RETURN, true, true, Some(0), Some(3)),
-            None
-        );
-        // Copying: the 16-step budget, whatever the slot.
+        use MainLoop::*;
+        // Idle: the original call, every frame of a match or the menu.
+        for main_loop in [Lobby, Menu] {
+            assert_eq!(plan_call(MAIN_LOOP_RETURN, main_loop, true, Some(0), Some(3)), None);
+        }
+        // Copying: the 16-step budget, whatever the slot: step-counted in a
+        // light host's lobby, within MENU_FRAME_LIMIT in the menu.
         for slot in 0..=5 {
             assert_eq!(
-                plan_call(MAIN_LOOP_RETURN, true, true, Some(12), Some(slot)),
-                Some(STEPS)
+                plan_call(MAIN_LOOP_RETURN, Lobby, true, Some(12), Some(slot)),
+                Some(Plan { steps: STEPS, limit: None })
+            );
+            assert_eq!(
+                plan_call(MAIN_LOOP_RETURN, Menu, true, Some(12), Some(slot)),
+                Some(Plan { steps: STEPS, limit: Some(MENU_FRAME_LIMIT) })
             );
         }
+        assert_eq!(plan_call(MAIN_LOOP_RETURN, Paced, true, Some(12), Some(3)), None);
+        // The loading screen's call is boosted as before, idle or not, and
+        // hands back within FRAME_LIMIT.
         assert_eq!(
-            plan_call(MAIN_LOOP_RETURN, false, true, Some(12), Some(3)),
-            None
-        );
-        // The loading screen's call is boosted as before, idle or not.
-        assert_eq!(
-            plan_call(LOADING_LOOP_RETURN, false, true, Some(0), None),
-            Some(STEPS)
+            plan_call(LOADING_LOOP_RETURN, Paced, true, Some(0), None),
+            Some(Plan { steps: STEPS, limit: Some(FRAME_LIMIT) })
         );
         assert_eq!(
-            plan_call(LOADING_LOOP_RETURN, false, true, Some(12), Some(2)),
-            Some(BOOT_STEPS)
+            plan_call(LOADING_LOOP_RETURN, Paced, true, Some(12), Some(2)),
+            Some(Plan { steps: BOOT_STEPS, limit: Some(FRAME_LIMIT) })
         );
-        assert_eq!(plan_call(0x0021_3fc5, true, true, Some(12), Some(3)), None);
+        for main_loop in [Lobby, Menu] {
+            assert_eq!(plan_call(0x0021_3fc5, main_loop, true, Some(12), Some(3)), None);
+        }
+    }
+
+    /// A campaign start from the difficulty menu: the menu's loading widget
+    /// is up while the main loop steps the copy once a frame (05a on
+    /// lab-mac: 814 MB at 1 MiB every two frames, 1,890 frames, 31.5 s).
+    /// Boosted in the menu, the level's copy into a campaign slot makes the
+    /// same steps in the same order with the same bytes and checksum, in a
+    /// sixteenth of the frames while the host keeps within the limit.
+    #[test]
+    fn a_boosted_menu_copy_makes_the_same_steps_and_bytes_in_fewer_frames() {
+        let plan = plan_call(MAIN_LOOP_RETURN, MainLoop::Menu, true, Some(12), Some(4)).unwrap();
+        assert_eq!(plan.limit, Some(MENU_FRAME_LIMIT));
+        let len = 30 * MIB + 4_321;
+        let (plain, plain_frames) = load(Machine::new(len, MIB), None);
+        let (boosted, boosted_frames) = load(Machine::new(len, MIB), Some((plan.steps, YIELDS)));
+        assert_eq!(boosted.slot, boosted.source);
+        assert_eq!(
+            (&boosted.slot, &boosted.trace, boosted.checksum),
+            (&plain.slot, &plain.trace, plain.checksum)
+        );
+        // 31 chunks, two steps each: a frame a step before, 16 a frame now.
+        assert_eq!(plain_frames, 62);
+        assert_eq!(boosted_frames, 62u32.div_ceil(STEPS));
     }
 
     /// The System Link lobby's wait: the main loop steps the machine once a
@@ -589,8 +690,8 @@ mod tests {
     }
 
     #[test]
-    fn the_lobby_switch_keeps_the_hook_on_the_copy_machine() {
-        for spec in ["map-copy.lobby", "-map-copy.lobby"] {
+    fn the_lobby_and_menu_switches_keep_the_hook_on_the_copy_machine() {
+        for spec in ["map-copy.lobby", "-map-copy.lobby", "map-copy.menu", "-map-copy.menu"] {
             let mut r = hooks::Registry::new(hooks::Switches::parse(spec).unwrap());
             r.add(&MapCopy).unwrap();
             let plan = r.build(&hooks::Base).unwrap_or_else(|e| panic!("{e:?}"));
