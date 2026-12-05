@@ -61,7 +61,6 @@ impl<B: Blocks> StateWatch<B> {
             id.tick = tick;
             scene::scene(builder, id, camera, &sample, sparks, models, gaps).ok().flatten()
         });
-        drop(sample);
         self.playback.set_view(&camera);
         self.published += u64::from(published);
         Ok(published)

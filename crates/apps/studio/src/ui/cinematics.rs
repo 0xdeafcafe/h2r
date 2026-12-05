@@ -99,9 +99,7 @@ pub fn draw(ui: &Ui, app: &App, actions: &mut Vec<Action>) -> Option<GameRequest
     if !states::panel(ui, app, Panel::Cinematics) {
         return None;
     }
-    let Some(rows) = tool.rows.as_ref() else {
-        return None;
-    };
+    let rows = tool.rows.as_ref()?;
     let request = transport(ui, app, tool, actions);
     ui.separator();
     theme::panel_body(ui, "##cinematics-body", || {

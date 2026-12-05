@@ -1627,7 +1627,7 @@ fn dropped_by_cause(map: &str) -> BTreeMap<(u8, &'static str), usize> {
         let loaded = load::load_world(&mut map, &mut Files(&mut files), index).unwrap();
         let mut images = StageImages::new();
         // The game binds the scene's default palette at stages 0 to 2.
-        let scene: Vec<u32> = (0..256u32).map(|i| 0xff00_0000 | i * 0x0001_0101).collect();
+        let scene: Vec<u32> = (0..256u32).map(|i| 0xff00_0000 | (i * 0x0001_0101)).collect();
         let mut decoder = StageDecoder::new([Some(scene.clone()), Some(scene.clone()), Some(scene), None]);
         let mut view = layers_load::load(
             &mut map,

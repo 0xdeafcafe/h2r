@@ -145,7 +145,7 @@ pub struct Track {
 }
 
 impl Track {
-    pub fn from_entry(entry: &Entry) -> Self {
+    pub(super) fn from_entry(entry: &Entry) -> Self {
         Self {
             film: entry.film.id.clone(),
             tick: 0,

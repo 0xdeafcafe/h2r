@@ -4,7 +4,7 @@
 //! not fit are listed under its last button ([`fit`]). The ids behind the
 //! glyphs are stable script targets.
 
-use dear_imgui_rs::{SliderFlags, StyleColor, StyleVar, Ui};
+use dear_imgui_rs::{SliderFlags, StyleVar, Ui};
 
 use super::layers;
 use crate::app::blockout_tools;

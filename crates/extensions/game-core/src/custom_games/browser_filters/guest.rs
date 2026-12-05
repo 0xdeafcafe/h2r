@@ -192,7 +192,7 @@ pub struct Presentation {
 }
 
 impl Presentation {
-    pub fn new(browser: Arc<Browser>) -> Self {
+    pub(super) fn new(browser: Arc<Browser>) -> Self {
         Presentation {
             browser,
             texts: Arc::new(SlotTexts::new(CHROME)),

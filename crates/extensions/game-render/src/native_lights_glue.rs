@@ -6,13 +6,13 @@ pub mod models;
 mod residency;
 
 use crate::native_gels_glue::Binding;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use guest_layout::memory::GuestMemory;
-use frame_scene::{LayerOwner, LightEntry, Row};
+use frame_scene::{LightEntry, Row};
 use map::{Map, TagId};
 use native_render::gpu::Image;
 use native_render::light_gpu::{
@@ -25,7 +25,6 @@ pub use native_render::light_gpu::layered;
 use native_render::light_look::{
     DIFFUSE_LAYER, LightInputs, LightProgram, LightStage, SPECULAR_LAYER,
 };
-use native_render::light_models::LightModels;
 use native_render::lights::LightConstants;
 use native_render::look;
 use native_render::program::ViewInputs;
@@ -263,15 +262,6 @@ fn push(mem: &dyn GuestMemory, slot: frame_types::Slot, stage: Box<dyn Stage>) {
 /// Pushes `stage` into the frame at `slot` of game view `view`.
 fn push_at(view: u8, slot: frame_types::Slot, stage: Box<dyn Stage>) {
     frame_builder().push(FrameOp::Stage { slot: frame_types::SlotAt { slot, view }, stage });
-}
-
-/// A structure entry's key in [`ClusterParts`]; `None` for an object's.
-fn structure_key(e: &LightEntry) -> Option<(Owner, u8)> {
-    match e.owner {
-        LayerOwner::Cluster(c) => Some((Owner::Cluster(u32::from(c)), e.stream.part)),
-        LayerOwner::Placement(p) => Some((Owner::Instance(u32::from(p)), e.stream.part)),
-        LayerOwner::Object(_) => None,
-    }
 }
 
 impl Glue {
@@ -645,7 +635,6 @@ pub struct Planned {
     /// The world material; [`MODEL_MATERIAL`] for a model's part.
     material: u16,
     layer: usize,
-    implementation: usize,
     pub compiled: Arc<Compiled>,
     /// Ranges of the world's indices, or of the model section's.
     pub ranges: Vec<Range<u32>>,
@@ -763,12 +752,6 @@ impl ModelDraw {
         self.lights.models.models.get(&self.model)?.sections.get(&self.section)
     }
 
-    fn buffer(&self) -> Result<&native_render::light_models::LightBuffer, Keep> {
-        self.section()
-            .and_then(|section| section.buffers.get(self.buffer))
-            .ok_or(Keep::Unsupported("model light buffer unavailable"))
-    }
-
     /// Its buffers on `device`, uploaded the first time.
     fn geometry(&self, device: &wgpu::Device) -> Option<ModelGeometry<'_>> {
         let section = self.section()?;
@@ -790,45 +773,16 @@ pub struct LightsWorld {
     materials: HashMap<u16, LitMaterial>,
     clusters: ClusterParts,
     placements: HashMap<u32, ModelRows>,
-    structure_ranges: Arc<native_render::world::light_parts::Ranges>,
     /// Stage images by (stage, bitmap, image) since palettes are per stage.
     images: Arc<HashMap<(usize, TagId, u32), Image>>,
-    palettized: HashSet<(usize, TagId, u32)>,
     palettes: StagePalettes,
     /// Gel bitmaps' image 0 by datum.
     gels: HashMap<u32, Image>,
-    /// The gel shaders a scene light draws into target 13
-    /// ([`crate::native_gels_scene`]).
-    scene_gels: Arc<crate::native_gels_scene::Gels>,
     normalization: Option<Arc<StaticLightTexture>>,
     attenuation: Option<Arc<StaticLightTexture>>,
 }
 
 impl LightsWorld {
-    /// A gathered structure entry's draws: its part's triangles in the
-    /// record's topology, or each of its visible subparts' native ranges
-    /// (docs/rewrites/native-render/lighting/native-lights.md, "Visible subparts"), each with
-    /// whether it winds the other way round than the buffer holds it
-    /// (a strip span at an odd start).
-    fn structure_entry(&self, e: &LightEntry) -> Result<Vec<(WorldDraw, bool)>, Keep> {
-        let key = structure_key(e).ok_or(Keep::Unsupported("expected a gathered structure part"))?;
-        let (shader, draw) = self.clusters.get(&key)
-            .ok_or(Keep::Unsupported("structure part has no resident lit material or geometry"))?;
-        if shader.0 != e.binding.shader {
-            return Err(Keep::Unsupported("gathered shader datum differs from the structure material"));
-        }
-        if e.stream.vertex_class != residency::classification(draw.owner) {
-            return Err(Keep::Unsupported("gathered structure vertex class differs from the loaded geometry"));
-        }
-        let ranges = self.structure_ranges.get(&key)
-            .ok_or(Keep::Unsupported("structure source index range unavailable"))?;
-        match &e.subparts {
-            None => ranges.draw(&e.stream, *draw).map(|d| vec![(d, false)]),
-            Some(spans) => ranges.subpart_draws_wound(&e.stream, spans, *draw),
-        }
-        .map_err(Keep::Unsupported)
-    }
-
     fn placement(&self, owner: Owner) -> Result<Option<ModelRows>, Keep> {
         match owner {
             Owner::Cluster(_) => Ok(None),
@@ -977,7 +931,6 @@ impl LightsWorld {
                 compiled,
                 material: m,
                 layer,
-                implementation: imp,
                 ranges: vec![range],
                 flipped,
                 sample: None,
@@ -1047,7 +1000,6 @@ impl LightsWorld {
         let forward = Planned {
             material: MODEL_MATERIAL,
             layer,
-            implementation: imp,
             compiled,
             ranges: indices,
             flipped: false,
@@ -1135,7 +1087,6 @@ impl LightsWorld {
                 compiled,
                 material: m,
                 layer,
-                implementation: imp,
                 ranges: vec![range],
                 flipped: false,
                 sample: None,
@@ -1203,7 +1154,6 @@ impl LightsWorld {
             Planned {
                 material: MODEL_MATERIAL,
                 layer,
-                implementation: usize::from(entry.binding.implementation),
                 compiled,
                 ranges: Vec::new(),
                 flipped: false,
@@ -1305,7 +1255,6 @@ pub fn load<R: std::io::Read + std::io::Seek>(
     let mut materials = HashMap::new();
     let mut microcode = HashMap::new();
     let mut images = HashMap::new();
-    let mut palettized = HashSet::new();
     // Each material once, with default inputs: what any light's pass may
     // need that does not depend on the light (programs, bitmaps).
     let mut lit_shaders = HashMap::new();
@@ -1354,13 +1303,10 @@ pub fn load<R: std::io::Read + std::io::Seek>(
                 };
                 let key = (stage, bitmap, image);
                 if !images.contains_key(&key)
-                    && let Some((pixels, expanded)) =
+                    && let Some((pixels, _)) =
                         light_image(map, files, bitmap, image as usize, stage, &palettes[stage])
                 {
                     images.insert(key, pixels);
-                    if expanded {
-                        palettized.insert(key);
-                    }
                 }
             }
         }
@@ -1368,7 +1314,6 @@ pub fn load<R: std::io::Read + std::io::Seek>(
     let (clusters, unread) = residency::structure_parts(world, &lit_shaders, &materials);
     let (normalization, attenuation) = light_textures(map, lib.metadata(), files);
     let gels = gels(map, &lib, files);
-    let scene_gels = Arc::new(crate::native_gels_scene::load(map, &mut lib, files));
     logging::info!(
         target: "native_lights", "{} resident lit structure parts, {unread} structure parts with unread materials, {} vertex programs, {} stage images, {} gels",
         clusters.len(),
@@ -1381,12 +1326,9 @@ pub fn load<R: std::io::Read + std::io::Seek>(
         materials,
         clusters,
         placements: world.placements.iter().copied().collect(),
-        structure_ranges: world.light_parts.clone(),
         images: Arc::new(images),
-        palettized,
         palettes: palettes.clone(),
         gels,
-        scene_gels,
         normalization,
         attenuation,
     })

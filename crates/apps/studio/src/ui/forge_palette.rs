@@ -183,7 +183,7 @@ impl Palette {
                     rows.len(),
                     7,
                     || {
-                        let mut clip = ListClipper::new(rows.len())
+                        let clip = ListClipper::new(rows.len())
                             .items_height(row_height)
                             .begin(ui);
                         for i in clip.iter() {

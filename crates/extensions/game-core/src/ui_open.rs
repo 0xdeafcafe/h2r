@@ -17,7 +17,6 @@ use agent_proto::{RpcError, code, method};
 use guest_layout::points;
 use serde_json::{Value, json};
 
-use crate::layout_glue::ReadGm;
 
 /// Ticks `ui.open` waits for the guest call (one tick makes it).
 const CALL_TICKS: u64 = 30;

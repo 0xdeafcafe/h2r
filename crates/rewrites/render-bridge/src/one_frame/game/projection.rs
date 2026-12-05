@@ -189,6 +189,8 @@ fn p(off: u32) -> u32 {
 /// [`LENS_FLAG`], then the camera's `+0x58` lens (its centre `+0x5c`,
 /// `+0x60` and size `+0x64`) or its `+0x68` shift (`+0x6c`, `+0x70`) on the
 /// extents.
+// Registers move as retail's do, a write the next branch overwrites included.
+#[allow(unused_assignments)]
 pub fn update(mem: &mut dyn GuestMemory, local: u32, mxcsr: u32) -> Result<Updated, Cause> {
     simd_state(mxcsr)?;
     let mut g = G(mem);

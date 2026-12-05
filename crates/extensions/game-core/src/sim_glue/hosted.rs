@@ -231,7 +231,7 @@ impl LobbyState {
     }
 }
 
-pub fn install(b: &mut hooks::Builder, sim: Arc<Inner>) -> Result<(), hooks::BuildError> {
+pub(super) fn install(b: &mut hooks::Builder, sim: Arc<Inner>) -> Result<(), hooks::BuildError> {
     b.calls_guest_slice(GUEST_CALLS);
     b.calls_guest_slice(crate::host_lobby::retail::GUEST_CALLS);
     let buffer = b.guest_alloc(0x1000, runtime::guest::Permissions::RW)?;

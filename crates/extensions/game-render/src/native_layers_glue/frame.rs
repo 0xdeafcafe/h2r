@@ -725,6 +725,19 @@ pub(crate) fn sorted_runs<W: Copy, O>(
     out
 }
 
+/// The words the engine-texture switch (`0x00019530`) reads, as the guest
+/// holds them now (`native_render::screen_look::EngineWords`).
+pub(super) fn engine_words(mem: &dyn GuestMemory) -> native_render::screen_look::EngineWords {
+    let byte = |address| mem.u8(address).is_ok_and(|b| b != 0);
+    native_render::screen_look::EngineWords {
+        light_context: mem.u32(0x0048_58c8).is_ok_and(|w| w & 0xffff != 0),
+        fog: byte(0x0048_5a76),
+        flag_485607: byte(0x0048_5607),
+        // `0x00025960`: the first live of targets `0x14` and `0x12`.
+        target_18: [0x14u32, 0x12].into_iter().find(|&t| crate::native_shadows_glue::target_header(mem, t).is_some()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -852,18 +865,5 @@ mod tests {
     #[should_panic(expected = "outside the list, or twice")]
     fn an_entry_sorted_twice_is_a_named_stop() {
         sorted_runs::<char, _>(&[0, 0], &[], vec![1]);
-    }
-}
-
-/// The words the engine-texture switch (`0x00019530`) reads, as the guest
-/// holds them now (`native_render::screen_look::EngineWords`).
-pub(super) fn engine_words(mem: &dyn GuestMemory) -> native_render::screen_look::EngineWords {
-    let byte = |address| mem.u8(address).is_ok_and(|b| b != 0);
-    native_render::screen_look::EngineWords {
-        light_context: mem.u32(0x0048_58c8).is_ok_and(|w| w & 0xffff != 0),
-        fog: byte(0x0048_5a76),
-        flag_485607: byte(0x0048_5607),
-        // `0x00025960`: the first live of targets `0x14` and `0x12`.
-        target_18: [0x14u32, 0x12].into_iter().find(|&t| crate::native_shadows_glue::target_header(mem, t).is_some()),
     }
 }

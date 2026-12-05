@@ -221,7 +221,7 @@ pub fn section(ui: &Ui, app: &mut App, st: &mut ModelingPanel, gpu: &mut crate::
             c.class.name().replace('_', " ")
         ));
         if let Some(why) = &c.refused {
-            crate::ui::states::failed(ui, "The edit was refused", why.to_string());
+            crate::ui::states::failed(ui, "The edit was refused", why);
         }
     }
     if let Some(why) = app.geometry_save_refusal() {

@@ -21,7 +21,6 @@ pub struct Report {
 /// calls, tails, branches and switch cases: not the addresses code holds
 /// or the tables it names.
 pub struct Adj<'a> {
-    pub m: &'a Model,
     pub out: BTreeMap<u32, Vec<&'a Edge>>,
     pub inn: BTreeMap<u32, Vec<&'a Edge>>,
 }
@@ -37,7 +36,7 @@ impl<'a> Adj<'a> {
             out.entry(e.from).or_default().push(e);
             inn.entry(e.to).or_default().push(e);
         }
-        Adj { m, out, inn }
+        Adj { out, inn }
     }
 
     fn next(&self, a: u32, forward: bool) -> impl Iterator<Item = (u32, &'a Edge)> + '_ {
@@ -318,7 +317,7 @@ pub fn parse_set(m: &Model, spec: &str) -> Result<BTreeSet<u32>> {
     let items: Vec<String> = if std::path::Path::new(spec).is_file() {
         std::fs::read_to_string(spec)?
             .lines()
-            .map(|l| l.split('#').next().unwrap_or("").trim().split_whitespace().next().unwrap_or("").to_owned())
+            .map(|l| l.split('#').next().unwrap_or("").split_whitespace().next().unwrap_or("").to_owned())
             .filter(|l| !l.is_empty())
             .collect()
     } else {

@@ -9,6 +9,7 @@ use gfx::external::{ExternalAttachments, ExternalEncoded};
 use native_render::shadow_chain::Pair;
 use native_render::program::ViewInputs;
 use native_render::stage::{Stage, StageWork};
+#[cfg(test)]
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
 
@@ -57,22 +58,26 @@ impl Chain {
     }
 }
 
+#[cfg(test)]
 thread_local! {
     /// The chain offered to the layer-10 draw now running on this thread.
     static OFFER: RefCell<Option<Arc<Chain>>> = const { RefCell::new(None) };
 }
 
 /// Offer `chain` to the caster pass the current `draw_alone` builds.
+#[cfg(test)]
 pub(crate) fn offer(chain: Arc<Chain>) {
     OFFER.set(Some(chain));
 }
 
 /// Claim the offer, just before the caster pass is reserved.
+#[cfg(test)]
 pub(crate) fn take() -> Option<Arc<Chain>> {
     OFFER.take()
 }
 
 /// After the draw: the offer if nobody claimed it.
+#[cfg(test)]
 pub(crate) fn withdraw() -> Option<Arc<Chain>> {
     OFFER.take()
 }

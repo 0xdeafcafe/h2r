@@ -1044,51 +1044,6 @@ impl ViewportView {
         }
         Some(r)
     }
-
-    /// The gizmo on the selected world-space trigger volume, when one is
-    /// selected and shown: whether the mouse is over it and whether it is
-    /// being dragged.
-    fn volume_gizmo(
-        &mut self,
-        ui: &Ui,
-        app: &mut App,
-        origin: [f32; 2],
-        size: [f32; 2],
-        view: &[f32; 16],
-        proj: &[f32; 16],
-    ) -> Option<(bool, bool)> {
-        let index = app.session.selected_volume()?;
-        let before = app.session.selected_volume_frame()?;
-        let shown = app
-            .session
-            .volumes()?
-            .kinds(index)
-            .into_iter()
-            .any(|k| app.layers.visible(LayerId::Volume(k)));
-        if !shown {
-            return None;
-        }
-        let mut model = before.matrix()?;
-        let gizmo = ui.guizmo();
-        gizmo.set_drawlist_window();
-        gizmo.set_rect(origin[0], origin[1], size[0], size[1]);
-        gizmo.set_orthographic(false);
-        let mode = if self.local { Mode::Local } else { Mode::World };
-        let mut config = gizmo
-            .manipulate_config(view, proj, &mut model)
-            .operation(volume_gizmo_operation(self.op))
-            .mode(mode);
-        if let Some(snap) = gizmo_snap(self.op, &self.snap) {
-            config = config.snap(snap);
-        }
-        let changed = config.build();
-        let r = (gizmo.is_over(), gizmo.is_using());
-        if changed && let Some(frame) = volume_gizmo_frame(self.op, &before, &model) {
-            // Through the command layer, as the agent API's edits.
-            app.dispatch(Action::VolumeGesture(frame));
-        }
-        Some(r)
-    }
 }
 
 /// A linked hit uses the same frame action as an authored placement click.

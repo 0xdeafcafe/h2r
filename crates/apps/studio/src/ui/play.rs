@@ -12,7 +12,7 @@ use crate::app::world::Source;
 use crate::play::camera;
 use crate::play::mode::Mode;
 use crate::play::pair::Request;
-use crate::play::{self, LinkState, LinkTone, LinkView, Play, Spawn, launch, phase_label};
+use crate::play::{self, LinkState, LinkView, Play, Spawn, launch, phase_label};
 use crate::app::panel_state::Panel;
 use crate::ui::states;
 use crate::theme::{self, icon};

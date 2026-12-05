@@ -254,7 +254,7 @@ impl<S: TagSource> SandboxSource<S> {
         }
         let used_before: BTreeSet<usize> = placed
             .iter()
-            .filter_map(|p| placement(p).and_then(|r| palette_index(r)))
+            .filter_map(|p| placement(p).and_then(palette_index))
             .collect();
         let mut gone = Vec::new();
         let mut kept_rows: Vec<Record> = Vec::new();
@@ -313,7 +313,7 @@ impl<S: TagSource> SandboxSource<S> {
         // A palette entry the swap emptied goes; the others keep their order.
         let used_after: BTreeSet<usize> = kept_rows
             .iter()
-            .filter_map(|p| placement(p).and_then(|r| palette_index(r)))
+            .filter_map(|p| placement(p).and_then(palette_index))
             .collect();
         let emptied: BTreeSet<usize> = used_before
             .iter()
@@ -330,7 +330,7 @@ impl<S: TagSource> SandboxSource<S> {
             kept_palette.push(e);
         }
         for p in &mut kept_rows {
-            if let Some(i) = placement(p).and_then(|r| palette_index(r))
+            if let Some(i) = placement(p).and_then(palette_index)
                 && let Some(&to) = remap.get(&i)
             {
                 set_placement_index(p, to);

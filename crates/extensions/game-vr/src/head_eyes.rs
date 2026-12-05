@@ -256,6 +256,12 @@ pub fn restore_immersive_rate() {
 /// at a key. One flag; the encoder thread takes it with the next frame.
 pub struct KeyRequest(AtomicBool);
 
+impl Default for KeyRequest {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl KeyRequest {
     pub const fn new() -> Self {
         Self(AtomicBool::new(false))
@@ -1825,7 +1831,7 @@ mod encoder {
                 gap,
             },
             (Profile::Preview, Pixels::Rgba(rgba)) => Job {
-                size: (size.0 / 2 & !1, size.1 / 2 & !1),
+                size: ((size.0 / 2) & !1, (size.1 / 2) & !1),
                 profile: Profile::Preview,
                 record,
                 pixels: halved(width, height, &rgba),
@@ -1844,7 +1850,7 @@ mod encoder {
     /// encoder's 4:2:0 needs, the last output one.
     fn halved(width: usize, height: usize, rgba: &[u8]) -> Vec<u8> {
         let out_w = width / 2;
-        let out_h = height / 2 & !1;
+        let out_h = (height / 2) & !1;
         let row = out_w * 4;
         let mut out = vec![0u8; out_h * row];
         for y in 0..out_h {
@@ -2052,6 +2058,29 @@ mod encoder {
         }
     }
 
+    /// [`super::selftest`]: three grey frames through the sidecar and
+    /// what came back, on the encoder thread.
+    pub fn selftest() -> String {
+        let size = (320u32, 240u32);
+        let rgba = vec![128u8; size.0 as usize * size.1 as usize * 4];
+        for _ in 0..3 {
+            encode(size, crate::head_eyes::Pixels::Rgba(rgba.clone()), Default::default());
+        }
+        thread::sleep(Duration::from_secs(2));
+        let bytes: usize = super::drain(Duration::ZERO)
+            .iter()
+            .map(|entry| entry.bytes.len())
+            .sum();
+        match bytes {
+            0 => format!(
+                "the sidecar produced nothing (found: {}, broken: {})",
+                found(),
+                BROKEN.load(Ordering::Relaxed)
+            ),
+            bytes => format!("{bytes} encoded bytes from three frames"),
+        }
+    }
+
     #[cfg(test)]
     mod tests {
         use super::*;
@@ -2197,28 +2226,6 @@ mod encoder {
 
     }
 
-    /// [`super::selftest`]: three grey frames through the sidecar and
-    /// what came back, on the encoder thread.
-    pub fn selftest() -> String {
-        let size = (320u32, 240u32);
-        let rgba = vec![128u8; size.0 as usize * size.1 as usize * 4];
-        for _ in 0..3 {
-            encode(size, crate::head_eyes::Pixels::Rgba(rgba.clone()), Default::default());
-        }
-        thread::sleep(Duration::from_secs(2));
-        let bytes: usize = super::drain(Duration::ZERO)
-            .iter()
-            .map(|entry| entry.bytes.len())
-            .sum();
-        match bytes {
-            0 => format!(
-                "the sidecar produced nothing (found: {}, broken: {})",
-                found(),
-                BROKEN.load(Ordering::Relaxed)
-            ),
-            bytes => format!("{bytes} encoded bytes from three frames"),
-        }
-    }
 }
 
 /// The encoder's absence: [`frame`] stops at its [`wants`] gate, and
@@ -2393,7 +2400,7 @@ mod tests {
         assert!(!has_slice(&[0, 0, 0, 1, 0x40, 1, 0, 0, 0, 1, 0x42, 1, 0, 0, 0, 1, 0x44, 1], Codec::Hevc), "sets alone");
         // A stamped unit keeps its record and stays a key.
         let record = crate::render_record::RenderRecord { frame_id: 21, ..Default::default() };
-        let mut pending = VecDeque::from([record.clone()]);
+        let mut pending = VecDeque::from([record]);
         let stamped = stamp(vec![unit(Codec::Hevc, true)], &mut pending, Codec::Hevc);
         assert_eq!(crate::render_record::parse_sei(&stamped[0], Codec::Hevc).map(|r| r.frame_id), Some(21));
         assert!(carries_key(&stamped[0], Codec::Hevc));

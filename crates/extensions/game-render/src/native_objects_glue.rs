@@ -43,7 +43,6 @@ mod frame;
 pub(crate) use frame::opaque_states;
 pub(crate) mod model_view;
 mod palette;
-pub(crate) use palette::{palette_counters, palette_ready};
 
 /// One distinct render-model tag, shared by its object definitions.
 struct CpuModel {
@@ -1521,22 +1520,9 @@ impl crate::native_layers_glue::LayerModels for Models {
     fn lit(&self) -> &Mutex<Option<LitObjects>> {
         &self.lit
     }
-
-    fn ready(&self, model: u32) -> bool {
-        self.coverage.read().is_ok_and(|c| c.get(&TagId(model)).is_some_and(|cover| cover.assets.uploaded()))
-    }
 }
 
-/// The current map's resident models for the object items of a scene
-/// world layer (docs/rewrites/frame-scene/frame-scene.md, slice 4): the ones layer 3
-/// draws from, once the load has published them (the objects host's own
-/// walk starts the load; this never does), and only while the stage
-/// palettes they were expanded through hold.
-pub(crate) fn layer_models(mem: &dyn GuestMemory) -> Option<Arc<dyn crate::native_layers_glue::LayerModels>> {
-    Some(layer_source_models(mem)?)
-}
-
-/// The current map's resident models, as [`layer_models`] gives them:
+/// The current map's resident models:
 /// `None` until the load has published them, or while the stage palettes
 /// they were expanded through do not hold.
 fn layer_source_models(mem: &dyn GuestMemory) -> Option<Arc<Models>> {
@@ -1652,6 +1638,7 @@ pub(crate) const LAYER_BEGIN_ZENABLE: u32 = 2;
 
 /// Whether a held `ZENABLE` (`None`: it does not read) is another than
 /// the one the layer's draws run with ([`LAYER_BEGIN_ZENABLE`]).
+#[cfg(test)]
 pub(crate) fn needs_layer_begin_zenable(held: Option<u32>) -> bool {
     held != Some(LAYER_BEGIN_ZENABLE)
 }
@@ -1684,17 +1671,9 @@ pub(crate) fn stencil_with(states: &dyn Fn(u32) -> Option<u32>) -> Option<gfx::s
     Some(rs.stencil)
 }
 
-/// Whether the draws are W-buffered once `restore` is written: its
-/// `ZENABLE`, whose setter redoes `SET_CONTROL0`'s z-perspective, is
-/// `D3DZB_USEW`. `None` when it writes no `ZENABLE` (the held control
-/// stands).
-pub(crate) fn w_buffered_after(restore: &[(u32, u32)]) -> Option<bool> {
-    let zenable = STATE_TABLE.canonical_to_guest(gfx::state::RenderStateType::ZEnable.index())?;
-    restore.iter().rev().find(|&&(slot, _)| slot == zenable).map(|&(_, v)| v == LAYER_BEGIN_ZENABLE)
-}
-
 /// [`device_stipple`] once `restore` is written: its stipple switch, which
 /// its setter pushes, stands for the held control.
+#[cfg(test)]
 pub(crate) fn device_stipple_after(mem: &dyn GuestMemory, restore: &[(u32, u32)]) -> Result<Option<[u32; 32]>, ()> {
     let slot = STATE_TABLE.canonical_to_guest(STIPPLE_ENABLE);
     match restore.iter().rev().find(|&&(s, _)| Some(s) == slot).map(|&(_, v)| v) {
@@ -1719,18 +1698,6 @@ pub(crate) fn layer_draw_fog(
     let pass = lit.planned_pass(model, draw)?;
     let fog = native_render::fog_gpu::FogWords::from_states(&pass.implementation.render_states).resolve(fog_words)?;
     set_fog(draw, fog, specular)
-}
-
-/// Whether `draws` write depth or stencil.
-pub(crate) fn draws_write_depth_stencil<'a>(draws: impl IntoIterator<Item = &'a PlannedDraw>) -> bool {
-    draws.into_iter().any(|d| {
-        use gfx::state::StencilOp;
-        let stencil = d.state.stencil;
-        d.state.depth_write
-            || (stencil.enable
-                && stencil.write_mask != 0
-                && [stencil.fail, stencil.depth_fail, stencil.pass].iter().any(|&op| op != StencilOp::Keep))
-    })
 }
 
 /// Empties the object pass memo when the load ends, however it ends.
@@ -3048,15 +3015,6 @@ pub(crate) fn sampled_texaccum(
         return Ok(None);
     }
     native_render::world_layers::Texaccum::read(&Ro(mem)).map(Some).ok_or(())
-}
-
-/// The texture accumulation target layer 1 draws into, read at the hook
-/// (`world_layers::Texaccum::read`): its passes that sample it bind a copy
-/// of the bound colour made before each such draw
-/// (`native_layers_glue::layer_segments`), so the levels need not
-/// be sampled in place. `None` when the guest gives none.
-pub(crate) fn accumulation_target(mem: &dyn GuestMemory) -> Option<native_render::world_layers::Texaccum> {
-    native_render::world_layers::Texaccum::read(&Ro(mem))
 }
 
 #[cfg(test)]

@@ -648,42 +648,6 @@ impl crate::native_layers_glue::LayerModels for Models {
     fn lit(&self) -> &Mutex<Option<native_render::object_program_gpu::LitObjects>> {
         &self.lit
     }
-
-    fn ready(&self, model: u32) -> bool {
-        self.lit
-            .try_lock()
-            .is_ok_and(|lit| lit.as_ref().is_some_and(|lit| lit.has(model)))
-    }
-}
-
-/// The current map's first-person models for the object items of the
-/// first person's layers (docs/rewrites/frame-scene/frame-scene.md, slice 4): the
-/// ones its layer 3 draws from (its call loads them; this never does),
-/// only while the stage palettes they were expanded through hold.
-pub(crate) fn layer_models(mem: &dyn GuestMemory) -> Option<Arc<dyn crate::native_layers_glue::LayerModels>> {
-    let source = LAYER_SOURCE.lock().ok()?.clone()?;
-    let mut map_name = [0; 32];
-    let name = crate::health::read_map_name(mem, &mut map_name).ok()?;
-    let map_generation = render_bridge::native_map_work::generation();
-    let models = {
-        let state = source.lock().unwrap_or_else(|e| e.into_inner());
-        let s = state
-            .as_ref()
-            .filter(|s| s.name == name.as_ref() && s.map_generation == map_generation)?;
-        Arc::clone(&s.models)
-    };
-    let used = models
-        .palettes
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone();
-    if used.iter().any(Option::is_some) {
-        let now = stage_palettes(mem);
-        if !palettes_hold(&used, &|stage| now[stage].clone()) {
-            return None;
-        }
-    }
-    Some(models)
 }
 
 #[derive(Default)]

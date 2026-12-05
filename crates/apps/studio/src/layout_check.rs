@@ -237,7 +237,7 @@ mod tests {
             no_scroll: true,
             ..window("w", [0.0, 0.0, 300.0, 200.0], [0.0, 90.0])
         };
-        let got = check(&[], &[w.clone()], DISPLAY);
+        let got = check(&[], std::slice::from_ref(&w), DISPLAY);
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].kind, Kind::Unreachable);
         // Padding's worth of overrun is not content, and a window that
@@ -290,7 +290,7 @@ mod tests {
     fn a_button_cut_by_a_window_that_cannot_scroll_is_clipped() {
         let w = window("w", [0.0, 0.0, 300.0, 200.0], [0.0, 0.0]);
         let items = [item("Apply", "w", [250.0, 10.0, 340.0, 34.0])];
-        let got = check(&items, &[w.clone()], DISPLAY);
+        let got = check(&items, std::slice::from_ref(&w), DISPLAY);
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].kind, Kind::Clipped);
         // The same in a window that scrolls sideways is reached.
@@ -305,7 +305,7 @@ mod tests {
     fn a_button_wholly_outside_a_window_that_cannot_scroll_is_unreachable() {
         let w = window("w", [0.0, 0.0, 300.0, 200.0], [0.0, 0.0]);
         let items = [item("Apply", "w", [10.0, 230.0, 90.0, 254.0])];
-        let got = check(&items, &[w.clone()], DISPLAY);
+        let got = check(&items, std::slice::from_ref(&w), DISPLAY);
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].kind, Kind::Unreachable);
         // Scrolled out of a window that scrolls: reachable.

@@ -356,7 +356,7 @@ fn a_bare_bitmap_name_finds_the_one_bitmap_that_ends_so() {
         package: Package::new(manifest, lock).unwrap(),
         files,
     };
-    let report = build(&mut set, &[p.clone()], &target(), None).unwrap();
+    let report = build(&mut set, std::slice::from_ref(&p), &target(), None).unwrap();
     assert_eq!(report.images[0].bitmap, "invented\\ui\\alpha\\pics");
     assert_eq!(images(&set, id).0, 2);
 

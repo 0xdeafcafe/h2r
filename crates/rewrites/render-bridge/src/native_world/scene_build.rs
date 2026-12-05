@@ -11,7 +11,6 @@ const FOG_ACTIVE: u32 = 0x004b_a004;
 pub struct Entry {
     pub bytes: [u8; 24],
     pub accepted: bool,
-    pub model: bool,
 }
 
 fn ptr(m: &dyn GuestMemory, at: u32) -> Option<u32> {
@@ -126,5 +125,5 @@ pub fn build(m: &dyn GuestMemory, shader: u32, lod: u8, layer: u32, selector: u8
             }
         };
     }
-    Some(Entry { bytes: old, accepted, model: model != u32::MAX })
+    Some(Entry { bytes: old, accepted })
 }

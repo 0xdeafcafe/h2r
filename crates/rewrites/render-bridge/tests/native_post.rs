@@ -28,7 +28,8 @@ fn the_master_switch_places_it() {
 /// It holds nothing a load must drop: never a blocker.
 #[test]
 fn its_snapshot_policy_is_stateless() {
-    for switches in [""] {
+    {
+        let switches = "";
         let mut r = Registry::new(Switches::parse(switches).unwrap());
         assert!(r.add(&NativePost).unwrap());
         let plan = r.build(&Base).unwrap();
@@ -43,7 +44,8 @@ fn its_snapshot_policy_is_stateless() {
 #[test]
 fn the_screen_effect_is_implemented_in_rust() {
     let plan = placed("").expect("placed");
-    for point in ["SCREEN_EFFECT"] {
+    {
+        let point = "SCREEN_EFFECT";
         let chain = plan.chains.values().find(|c| c.point.name == point).expect(point);
         assert!(chain.implement.is_some(), "{point}: no guest body runs");
         assert!(!chain.needs_shadow(), "{point}: no return continuation");

@@ -261,7 +261,7 @@ fn a_set_lowers_to_an_edits_item_for_the_maps_that_apply() {
     assert_eq!(entries[0].0.set[0].from.as_ref().and_then(|v| v.as_f64()), Some(8.0));
     assert_eq!(receipt.maps["lockout"].applies, ["p-0001"]);
     assert_eq!(receipt.maps["zanzibar"].lacks, ["p-0001"]);
-    assert!(DIR.len() > 0);
+    assert!(!DIR.is_empty());
 }
 
 #[test]

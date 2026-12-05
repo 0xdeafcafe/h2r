@@ -289,7 +289,7 @@ impl Host for Targets {
 
     fn take_scene(&self, _: &mut dyn GuestMemory, target: u32) -> bool {
         let Ok(target) = u8::try_from(target) else { return false };
-        let mut frame = frame_builder();
+        let frame = frame_builder();
         frame.push(FrameOp::Copy { from: TargetRef::SceneColour, to: TargetRef::Game(target) });
         // The next view opens on a frame as the first does.
         frame.push(FrameOp::Clear {

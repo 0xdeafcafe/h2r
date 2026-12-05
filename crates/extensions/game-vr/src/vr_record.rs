@@ -644,7 +644,7 @@ mod tests {
         let f = i as f32;
         let hand = |s: f32| Hand {
             grip: Pose { q: [0.0, 0.0, 0.0, 1.0], p: [s, f * 0.01, -0.3] },
-            aim: Pose { q: [0.0, 0.7071, 0.0, 0.7071], p: [s, f * 0.01, -0.4] },
+            aim: Pose { q: [0.0, std::f32::consts::FRAC_1_SQRT_2, 0.0, std::f32::consts::FRAC_1_SQRT_2], p: [s, f * 0.01, -0.4] },
             v: [f, 0.0, 0.5],
             w: [0.0, f, 0.25],
             ok: 3,

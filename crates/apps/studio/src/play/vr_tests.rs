@@ -183,7 +183,7 @@ fn a_synthetic_pose_is_one_pose_set_with_the_head_and_both_hands() {
     // A quarter turn left about up: y = w = sin 45 degrees.
     let q = head_quat(90.0, 0.0);
     assert!(
-        (q[1] - 0.70710678).abs() < 1e-5 && (q[3] - 0.70710678).abs() < 1e-5,
+        (q[1] - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-5 && (q[3] - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-5,
         "{q:?}"
     );
 }

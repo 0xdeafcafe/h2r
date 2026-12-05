@@ -14,7 +14,7 @@ use std::sync::Arc;
 use dear_imgui_rs::{Condition, ListClipper, TreeNodeToken, Ui};
 use tags::registry::Layout;
 
-use super::{Cx, DOT, Element, FILTER_AFTER, GAP, LABEL, Row, command, form, row};
+use super::{Cx, DOT, Element, FILTER_AFTER, GAP, Row, command, form, row};
 use crate::app::{Action, BlockOp, NavAction, TagAction};
 use crate::theme::{self, icon};
 

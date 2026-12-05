@@ -260,6 +260,7 @@ pub(crate) enum Looks {
     /// Shaders read from the disc's maps.
     Disc(Sources),
     /// Looks already made (the fixture's, in tests).
+    #[cfg(test)]
     Made(Resolution),
 }
 
@@ -281,6 +282,7 @@ impl Preview {
         std::thread::spawn(move || {
             let from = match looks {
                 Looks::Disc(sources) => resolve(&built, &sources),
+                #[cfg(test)]
                 Looks::Made(r) => r,
             };
             let _ = tx.send(make(&built, from));
@@ -300,6 +302,7 @@ impl Preview {
     }
 
     /// Waits for the running job (the headless shots and the tests).
+    #[cfg(test)]
     pub fn wait(&mut self) {
         if let Some((rev, rx)) = self.job.take() {
             if let Ok(done) = rx.recv() {

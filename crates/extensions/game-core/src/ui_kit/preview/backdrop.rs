@@ -8,8 +8,6 @@ pub use ui_raster::backdrop::*;
 mod tests {
     use crate::ui_kit::preview::Canvas;
 
-    use super::*;
-
     /// A dialog drawn over a screen of ours (its `underlay`) draws the
     /// backdrop over that screen, as one over its opener does: the
     /// brightest pixel of `layout.list`'s rows is darker under

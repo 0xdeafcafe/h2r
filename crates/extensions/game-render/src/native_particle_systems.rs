@@ -20,7 +20,6 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use guest_layout::memory::GuestMemory;
 use native_render::particle_compute::Blend;
-use native_render::particle_definition as pd;
 use native_render::particle_mirror::{self as nm, Key};
 use native_render::particle_set::{self, Origin, Set, SpriteBitmap, System};
 use native_render::particle_system::{Definition, Look, Sprite, orientation};
@@ -493,16 +492,6 @@ pub(crate) fn seal(batches: Vec<Batch>, generation: u64) -> Option<Arc<Set>> {
     drop(parts);
     render_bridge::native_layers::count(15, "particle_walk_unbuilt", unbuilt);
     particle_set::publish(Some(Set { systems }))
-}
-
-/// Whether the system of `key` builds, for the mirror's host
-/// (`mirror_host`): a particle it takes is one more birth of the frame's
-/// set, or `Err` names why the system is not built.
-pub(crate) fn accepts(m: &dyn GuestMemory, key: &Key) -> Result<(), &'static str> {
-    let systems = SYSTEMS.get().ok_or("no_host")?;
-    let generation = render_bridge::native_map_work::generation();
-    let mut parts = systems.parts.lock().unwrap_or_else(|e| e.into_inner());
-    parts.get(generation, key, || systems.build(m, generation, key)).map(|_| ())
 }
 
 /// Installs the walk's host (with the native particle path's,

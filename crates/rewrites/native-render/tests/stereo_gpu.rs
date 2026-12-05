@@ -676,7 +676,7 @@ fn lit_stereo_and_mono(ctx: &gfx::GfxContext) -> ([Vec<u8>; 2], [Vec<u8>; 2]) {
     use native_render::program::ViewInputs;
     use native_render::sun_world::{self, SunBlock, SunDepth, SunShared};
     use wgpu::util::DeviceExt;
-    const SUN: [f32; 3] = [0.707_106_8, 0.0, 0.707_106_8];
+    const SUN: [f32; 3] = [std::f32::consts::FRAC_1_SQRT_2, 0.0, std::f32::consts::FRAC_1_SQRT_2];
     let device = &ctx.device;
     let cover = lit_camera(0.0);
     let views = [lit_camera(-1.0), lit_camera(1.0)].map(|c| ViewInputs::from_camera(&c, (SIZE, SIZE)));

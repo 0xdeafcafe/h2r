@@ -424,7 +424,7 @@ impl State {
                     datum: *old,
                     generation,
                 };
-                match self.authority.claim_swap(
+                if let Ok(()) = self.authority.claim_swap(
                     tick,
                     SEAT,
                     Side::Right,
@@ -433,14 +433,11 @@ impl State {
                     right.pose,
                     scene,
                 ) {
-                    Ok(()) => {
-                        self.toss = Some(Toss {
-                            weapon,
-                            since: tick,
-                            at: right.pose,
-                        });
-                    }
-                    Err(_) => {}
+                    self.toss = Some(Toss {
+                        weapon,
+                        since: tick,
+                        at: right.pose,
+                    });
                 }
                 out.records.extend(self.authority.log().back().copied());
             }
@@ -964,7 +961,7 @@ mod tests {
         // The hand throws forward at 30 m/s (1 m a tick), well past the cap.
         let (s, outs) = carried(
             |t| {
-                let travelled = -1.0 * (t.min(7) - 4) as f32;
+                let travelled = -((t.min(7) - 4) as f32);
                 ([0.25, 0.0, -0.3 + travelled], t < 8)
             },
             8,

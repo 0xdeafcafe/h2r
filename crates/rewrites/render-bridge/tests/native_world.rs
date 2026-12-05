@@ -18,9 +18,8 @@ fn world_draws_without_a_guest_layer_draw_hook() {
 /// Its section holds no bytes.
 #[test]
 fn its_snapshot_policy_is_a_section() {
-    for (switches, policy) in [
-        ("", "section"),
-    ] {
+    {
+        let (switches, policy) = ("", "section");
         let mut r = Registry::new(Switches::parse(switches).unwrap());
         assert!(r.add(&NativeWorld).unwrap());
         let plan = r.build(&Base).unwrap();

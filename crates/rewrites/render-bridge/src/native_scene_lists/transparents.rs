@@ -1,5 +1,4 @@
 use scene_extract::layer_sort::{SortKey, sort};
-pub(crate) mod bsp;
 
 use super::*;
 
@@ -104,10 +103,6 @@ fn entry_depth(m: &dyn GuestMemory, position: [f32; 3], radius: Option<f32>) -> 
         }));
     }
     Ok(depth)
-}
-
-pub(crate) fn display_sort_key(m: &dyn GuestMemory, position: [f32; 3], flags: u8) -> Option<[u32; 2]> {
-    Some([geometry_class(flags), entry_depth(m, position, Some(0.)).ok()?.to_bits()])
 }
 
 fn geometry_class(flags: u8) -> u32 { [3, 1, 2, 0][usize::from(flags & 3)] }
@@ -285,6 +280,11 @@ fn sorted(m: &dyn GuestMemory, first: u32, end: u32) -> Result<Vec<u16>> {
         });
     }
     Ok(indices)
+}
+
+#[cfg(test)]
+pub(crate) fn display_sort_key(m: &dyn GuestMemory, position: [f32; 3], flags: u8) -> Option<[u32; 2]> {
+    Some([geometry_class(flags), entry_depth(m, position, Some(0.)).ok()?.to_bits()])
 }
 
 #[cfg(test)]

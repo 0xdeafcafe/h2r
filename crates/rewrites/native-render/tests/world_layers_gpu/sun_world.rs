@@ -20,7 +20,7 @@ use wgpu::util::DeviceExt;
 const SIZE: u32 = 64;
 const COLOUR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// Towards the sun, unit length.
-const SUN: [f32; 3] = [0.707_106_8, 0.0, 0.707_106_8];
+const SUN: [f32; 3] = [std::f32::consts::FRAC_1_SQRT_2, 0.0, std::f32::consts::FRAC_1_SQRT_2];
 
 fn test_gpu() -> Option<GfxContext> {
     match GfxContext::headless() {

@@ -12,7 +12,6 @@ use super::Play;
 use super::link::Purpose;
 use crate::app::App;
 use crate::app::graph::Address;
-use crate::app::inspect::landing;
 
 /// The strip's speeds: the label and the game's `game_speed`.
 pub const SPEEDS: [(&str, f64); 4] = [("1x", 1.0), ("1/2", 0.5), ("1/4", 0.25), ("1/10", 0.1)];

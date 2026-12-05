@@ -550,7 +550,7 @@ impl Glue {
                         native_render::object_tap::note_planned(
                             &format!("objects:view{}:planned", view.key.view),
                             part.key.part as usize,
-                            part.key.implementation as usize,
+                            part.key.implementation,
                         );
                     }
                 }
@@ -867,6 +867,18 @@ pub(crate) fn sorted_entries(
     out.into_iter().map(|(_, entry)| entry).collect()
 }
 
+/// Notes an armed object's draws in `set` as dropped before the encode
+/// (`render.object`'s `gpu` stage, [`native_render::object_tap`]).
+fn tap_held(set: &[(u32, PlannedDraw)], view: u8, why: &str) {
+    let Some(armed) = native_render::object_tap::armed() else { return };
+    let label = format!("objects:view{view}:held");
+    for (_, d) in set.iter().filter(|(_, d)| d.instance.0 == armed) {
+        let mut tap = d.tapped(&label, (0, 0), None);
+        tap.reason = Some(why.to_owned());
+        native_render::object_tap::note(tap);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -983,17 +995,5 @@ mod tests {
     fn the_sorted_handler_draws_level_0() {
         assert_eq!(item_level(SORTED_LAYER, 2), 0);
         assert_eq!(item_level(7, 2), 2);
-    }
-}
-
-/// Notes an armed object's draws in `set` as dropped before the encode
-/// (`render.object`'s `gpu` stage, [`native_render::object_tap`]).
-fn tap_held(set: &[(u32, PlannedDraw)], view: u8, why: &str) {
-    let Some(armed) = native_render::object_tap::armed() else { return };
-    let label = format!("objects:view{view}:held");
-    for (_, d) in set.iter().filter(|(_, d)| d.instance.0 == armed) {
-        let mut tap = d.tapped(&label, (0, 0), None);
-        tap.reason = Some(why.to_owned());
-        native_render::object_tap::note(tap);
     }
 }

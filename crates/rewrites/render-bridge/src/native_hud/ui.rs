@@ -81,7 +81,7 @@ fn enter(
         let stack = cpu.esp.checked_add(4)?;
         let loading_model = draw == Some(MODEL_WIDGET_DRAW) && model_view(&mut *mem, c.cpu.ecx, c.cpu.esp);
         // A widget the overlay draws (`super::ui_overlay`) is left out.
-        if draw.is_some() && let Some(transfer) = super::menu_item(c, &mut *mem, stack, loading_model) {
+        if draw.is_some() && let Some(transfer) = super::menu_item(c, &mut mem, stack, loading_model) {
             return Some(transfer);
         }
         if draw.is_some() && let Some(transfer) = replaced(c, &mut *mem, stack) {
@@ -228,9 +228,8 @@ fn tail_caller(mem: &dyn GuestMemory, stack: u32, caller: u32) -> bool {
 
 pub(super) fn place(b: &mut Builder<'_>) {
     super::screen_draw::place(b);
-    for (start, end, caller) in [
-        (&TAIL_COPY, &TAIL_COPY_END, TAIL_COPY_CALLER),
-    ] {
+    {
+        let (start, end, caller) = (&TAIL_COPY, &TAIL_COPY_END, TAIL_COPY_CALLER);
         b.raw().before(start, "native_frame_tail_draw", move |c| {
             if c.ctx.runtime().read_dispatch(|d| d.has_generated(end.base)) {
                 let mut mem = c.ctx.memory();

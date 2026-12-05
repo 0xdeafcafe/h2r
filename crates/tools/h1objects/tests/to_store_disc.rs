@@ -95,7 +95,7 @@ fn xbox_objects_are_in_the_store_once_each() {
         assert!(!asked.is_empty());
     }
     assert_eq!(seen.len(), store.keys().count());
-    assert!(seen.iter().all(|k| h1store::key::is_halo1(k)));
+    assert!(seen.iter().all(h1store::key::is_halo1));
 }
 
 #[test]

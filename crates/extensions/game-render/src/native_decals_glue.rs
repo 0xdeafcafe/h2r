@@ -245,8 +245,8 @@ impl MapData {
         let parsed = shaders::vsh::Program::parse(&microcode).map_err(|e| format!("vertex program: {e:?}"))?;
         // The game view gives the whole of `c[0..17]`
         // ([`program::GAME_VIEW_GIVEN`]); a relative read based in it
-        // panics, named.
-        program::ViewGiven::game_view("decals").check(&parsed);
+        // is refused, named.
+        program::ViewGiven::game_view("decals").check(&parsed)?;
         if let Some(c) = program::constants_read(&parsed)?.into_iter().find(|&c| usize::from(c) >= program::VIEW_CONSTANTS) {
             return Err(format!("vertex program reads c[{c}], past the constants the view gives"));
         }

@@ -36,7 +36,7 @@ fn settled(now: u32, interval: u32, acquired: bool, deadline: &mut u32) -> bool 
     now.wrapping_sub(*deadline) as i32 >= 0
 }
 
-pub fn shoot(
+pub(super) fn shoot(
     m: &mut dyn GuestMemory,
     a: Atom,
     actor: u32,
@@ -86,7 +86,7 @@ fn face_complete(origin: [f32; 3], facing: [f32; 3], target: [f32; 3], flight: b
 }
 
 // H1 0x14c4f5 promotes the driver to flying for a vehicle with both flags.
-pub fn flying(m: &dyn GuestMemory, a: Atom, unit: u32) -> R<bool> {
+pub(super) fn flying(m: &dyn GuestMemory, a: Atom, unit: u32) -> R<bool> {
     if control::tuning(m, a.scenario, unit)?.flying {
         return Ok(true);
     }
@@ -112,7 +112,7 @@ pub fn flying(m: &dyn GuestMemory, a: Atom, unit: u32) -> R<bool> {
     Ok(address != 0 && m.u32(address + 0x1ec)? & 0x1800 == 0x1800)
 }
 
-pub fn face(m: &mut dyn GuestMemory, a: Atom, actor: u32, state: u32) -> R<bool> {
+pub(super) fn face(m: &mut dyn GuestMemory, a: Atom, actor: u32, state: u32) -> R<bool> {
     let Some(target) = point(m, a)? else {
         return Ok(true);
     };
@@ -159,7 +159,7 @@ fn clear_gaze(m: &mut dyn GuestMemory, command: u32) -> R<()> {
     m.set_u8(command + 0x52, 0)
 }
 
-pub async fn begin_gaze(
+pub(super) async fn begin_gaze(
     cx: Cx,
     a: Atom,
     actor: u32,
@@ -217,7 +217,7 @@ pub async fn begin_gaze(
     Ok(Ret::new(0, 16))
 }
 
-pub fn update_gaze(m: &mut dyn GuestMemory, a: Atom, state: u32) -> R<bool> {
+pub(super) fn update_gaze(m: &mut dyn GuestMemory, a: Atom, state: u32) -> R<bool> {
     if (clock(m)?.0.wrapping_sub(m.u32(state + 12)?) as i32) < 0 {
         return Ok(false);
     }

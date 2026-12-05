@@ -468,7 +468,7 @@ impl Machine {
         })
     }
 
-    pub fn advertisement(
+    pub(super) fn advertisement(
         &self,
         cmd: &Command,
         live: Option<&live_hle::Hle>,
@@ -594,7 +594,7 @@ impl Machine {
         Ok(state)
     }
 
-    pub async fn advance(
+    pub(super) async fn advance(
         &mut self,
         cx: &Cx,
         cmd: &Command,
