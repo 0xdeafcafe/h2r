@@ -50,7 +50,12 @@ Guardian's material families: `shader` (most surfaces), `halogram`, `decal`, `te
 
 ## Lighting
 
-Halo 3 stores incident SH in world space with the sun folded in. The lightmap bundle stores linear SH in the tangent frame, divided by `ambient`, with the sun in its own layers ([gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md)). The bundle gains a basis field and per-coefficient layers so a Halo 3 level can carry quadratic SH, its own lightmap charts and the per-vertex streams it reserves. One WGSL lighting arm reads both Halo 2 bakes and Halo 3 imports. The lighting work owns the bundle format and the arm; the Halo 3 import only writes bundles.
+| | Halo 3 data | Lightmap bundle ([gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md)) |
+|---|---|---|
+| Basis | SH in world space, sun folded in | Linear SH in the tangent frame, divided by `ambient`, sun in its own layers |
+| Change | | A basis field and per-coefficient layers (quadratic SH), Halo 3's own charts, the reserved per-vertex streams |
+
+One WGSL lighting arm reads both Halo 2 bakes and Halo 3 imports. The lighting work owns the bundle format and the arm; the Halo 3 import only writes bundles.
 
 ## Sources
 
