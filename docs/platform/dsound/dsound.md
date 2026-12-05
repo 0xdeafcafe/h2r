@@ -627,20 +627,34 @@ never reached the guest. `StreamHealth::unrouted_frames` counts on the
 `Synth` (`MixThread::unrouted_frames`).
 
 The `dsound-output` thread of real-time pacing does the same split
-(`Quantum::render` with its own `audio::Synth`), and narrows the guest lock
-further. `Hle::render_leased_job` runs the mixer half
+(`Quantum::render` with its own `audio::Synth`) and never takes the guest
+memory lock. `Hle::render_leased_job` runs the mixer half
 (`DirectSound::prepare_leased_job`: voices, cursors, clock, which read no
-guest memory) under the `DirectSound` lock alone, then takes the guest memory
-lock only for the completion half (`DirectSound::service_leased_job`:
-packet completions, events, voice-ring pumps). Both are released and
-`Synth::mix_wide` mixes the block with none held. The game thread's
-`guest <- dsound-output` memory wait is the completion half alone; a guest
-override call still waits on the `DirectSound` lock for the mixer half (the
-guest takes memory, then `DirectSound`, the order the host keeps). A quantum
-that cannot defer renders inline under the locks, as above. Tests:
-`realtime_output_mixes_without_the_guest_lock` (`Hle::set_mix_probe` runs a
-check on the thread just before the mix) and
-`the_mixer_half_of_a_render_runs_without_the_guest_lock`.
+guest memory) under the `DirectSound` lock alone, and `Synth::mix_wide` mixes
+the block with no lock held. The completion half
+(`DirectSound::service_leased_job`: packet completions, events, voice-ring
+pumps) is level-triggered on mixer state, so the thread only sets
+`Hle::service_owed`; the guest thread applies it. `Hle::completion_dpc`
+(installed whenever a completion DPC exists, as `boot::dsound_glue` does)
+returns the `DirectSoundDoWork` call while that flag is set as well as while
+callbacks are queued, and the override clears the flag before it reads state,
+so a quantum prepared during the call owes the next one. The DPC runs on the
+scheduler's periodic grid (one per quantum, also while every guest thread
+waits: its deadlines bound the idle advance), so an event a guest thread waits
+on is signalled at the next DPC. Worst-case latency from a quantum's
+completion to its status, event and callback is one DPC period (5.3 ms) plus
+the scheduler's lag behind wall time. Completions of several quanta merge
+into one call, and the voice-ring taps hold more than a second, so deferring
+the pump loses no samples. Without a completion DPC (a host with no
+scheduler) the thread runs the completion half itself under the guest memory
+lock, and logical pacing always does, so its completions stay final when
+`advance_to` returns. A guest override call still waits on the `DirectSound`
+lock for the mixer half (the guest takes memory, then `DirectSound`, the order
+the host keeps). A quantum that cannot defer renders inline under the locks,
+as above. Tests: `realtime_output_mixes_without_the_guest_lock`
+(`Hle::set_mix_probe` runs a check on the thread just before the mix),
+`the_mixer_half_of_a_render_runs_without_the_guest_lock` and
+`realtime_output_leaves_completions_to_the_guest_thread`.
 
 ### Real-time output
 

@@ -158,6 +158,9 @@ impl Hle {
             mix_probe: _,
             // Output thread timing windows: diagnostics, not state.
             audio_times: _,
+            // Host wiring; the owed flag is set again by the next quantum.
+            guest_drains: _,
+            service_owed: _,
         } = self;
         let ds = lock(ds);
         let mut w = Writer::new();

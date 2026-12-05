@@ -2282,3 +2282,58 @@ fn the_mixer_half_of_a_render_runs_without_the_guest_lock() {
     drop(guard);
     assert_eq!(done, Ok(Ok(true)), "the mixer half waited on the guest memory lock");
 }
+
+/// With the completion DPC installed the output thread never takes the guest
+/// memory lock: it keeps rendering quanta while another thread holds it, and
+/// leaves the completions (statuses, events) owed to the guest thread, whose
+/// next `DirectSoundDoWork` applies them.
+#[test]
+fn realtime_output_leaves_completions_to_the_guest_thread() {
+    let (mut w, status_of, seen) = status_world();
+    let stream = stream_of(&mut w, 8);
+    for event in 0xc1..=0xc4u32 {
+        let status = tone_packet(&mut w, stream, 1024, 4096, event);
+        // `StatusAtSignal` only records events it knows the status of.
+        status_of.lock().unwrap().push((event, status));
+    }
+    let _dpc = w.hle.completion_dpc();
+    let probes = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let p = Arc::clone(&probes);
+    w.hle.set_mix_probe(Some(Arc::new(move || {
+        p.fetch_add(1, Ordering::SeqCst);
+    })));
+    let output = w
+        .hle
+        .spawn_output(
+            Arc::clone(&w.runtime),
+            move || WallSink {
+                rate: 8000,
+                state: Mutex::default(),
+                stats: Arc::default(),
+            },
+            dsound::OutputConfig {
+                period: Duration::from_millis(5),
+                pacing: dsound::Pacing::Realtime {
+                    playout: dsound::Playout::default(),
+                },
+                halt_when: None,
+                side: None,
+            },
+        )
+        .unwrap();
+    // Held for far longer than the first packet (128 ms) takes to play out.
+    let guard = w.runtime.memory();
+    thread::sleep(Duration::from_millis(400));
+    let rendered = probes.load(Ordering::SeqCst);
+    drop(guard);
+    assert!(rendered > 5, "the output thread stalled on the guest lock ({rendered} quanta)");
+    assert!(seen.lock().unwrap().is_empty(), "the output thread applied a completion");
+    // The guest's DoWork (the DPC's call) applies what the quanta finished.
+    w.ok(0x0037_b844, &[]);
+    let seen = seen.lock().unwrap().clone();
+    assert!(!seen.is_empty(), "DoWork did not complete the packets");
+    assert_eq!(seen[0], (0xc1, XMEDIAPACKET_STATUS_SUCCESS), "status written before the signal");
+    assert!(w.hle.take_signal_failures().is_empty());
+    drop(output);
+    w.hle.set_mix_probe(None);
+}

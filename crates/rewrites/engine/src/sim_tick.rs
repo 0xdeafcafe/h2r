@@ -268,8 +268,8 @@ impl Callouts<'_> {
     /// across it: the guest may change any slot of the stores in the callee's
     /// `writes`, so the body resolves its handles again.
     pub async fn call(&self, a: &mut Access<'_>, callee: &Callee, call: GuestCall) -> Result<Regs, EntryError> {
-        let counter = crate::store_stats::callout(callee.name);
-        let _t = counter.time();
+        let counter = crate::store_stats::callout_cached(callee.name);
+        let _scope = crate::store_stats::enter_callout();
         let (start, args) = (Instant::now(), CallArgs::of(&call));
         let seam_row = self.declared(callee);
         self.cx.write(|m| self.seam.call_before(&seam_row, a.lend(), m))?;
@@ -280,11 +280,13 @@ impl Callouts<'_> {
         Ok(regs)
     }
 
-    /// Keeps the call that started at `start` as its callee's slowest
-    /// ([`crate::store_stats::Seam::is_slowest`]) when it is, with its arguments
-    /// described ([`slow_args`]).
+    /// Counts the call that started at `start` under its callee, and keeps it as the callee's
+    /// slowest ([`crate::store_stats::Seam::is_slowest`]) when it is, with its arguments
+    /// described ([`slow_args`]). The call's one pair of clock reads is both: the seams it
+    /// crossed are sampled meanwhile ([`crate::store_stats::enter_callout`]).
     fn slowest(&self, counter: &crate::store_stats::Seam, name: &str, start: Instant, args: &CallArgs) {
         let ns = ns_between(start, Instant::now());
+        counter.record(ns);
         if counter.is_slowest(ns) {
             let args = self.cx.read(|m| slow_args(name, args, m));
             counter.set_slowest(crate::store_stats::Slowest { ns, args });
@@ -298,8 +300,8 @@ impl Callouts<'_> {
     /// (the players) is [`call`](Self::call)'s, and the seam panics by name if
     /// it is asked for one here.
     pub async fn call_shared(&self, callee: &Callee, call: GuestCall) -> Result<Regs, EntryError> {
-        let counter = crate::store_stats::callout(callee.name);
-        let _t = counter.time();
+        let counter = crate::store_stats::callout_cached(callee.name);
+        let _scope = crate::store_stats::enter_callout();
         let (start, args) = (Instant::now(), CallArgs::of(&call));
         let seam_row = self.declared(callee);
         self.cx.write(|m| self.seam.call_before(&seam_row, &mut World::new(1), m))?;
@@ -914,6 +916,18 @@ pub const ENVELOPE: System = System {
     run: Run::World(ENVELOPE_OPEN),
     form: Form::EbxRecord,
 };
+/// The envelope row as its close runs it: the same sets and ledger slot as [`ENVELOPE`], with
+/// the close's own entry ([`RECORD_AFTER`]), so a seam tells the close from the open
+/// (`sim_bridge::tick::WorldSeam::enter` reads the stores again at the open, and at the close
+/// only when the guest wrote them since).
+pub const ENVELOPE_CLOSE_ROW: System = System {
+    entry: RECORD_AFTER,
+    name: "envelope",
+    reads: ENVELOPE.reads,
+    writes: ENVELOPE.writes,
+    run: Run::World(ENVELOPE_CLOSE),
+    form: Form::EbxRecord,
+};
 /// The envelope's slot in the ledger: after `SYSTEMS`' rows.
 pub const ENVELOPE_ROW: usize = SYSTEMS.len();
 /// The rows outside [`SYSTEMS`] that make callouts, for [`callout_rows`].
@@ -1339,7 +1353,7 @@ pub async fn run_table(
         })?;
     }
     // The envelope's close.
-    run_world_row(&cx, rows, ledger, ENVELOPE_ROW, &ENVELOPE, ENVELOPE_CLOSE, &Tick::new(tick_number(), rows.rate_hz)).await?;
+    run_world_row(&cx, rows, ledger, ENVELOPE_ROW, &ENVELOPE_CLOSE_ROW, ENVELOPE_CLOSE, &Tick::new(tick_number(), rows.rate_hz)).await?;
     // The close may clear the flag; the tick counts only if it is still set.
     let advance = cx.read(|m| m.u8(flag_at))? != 0;
     let tick = cx.write(|m| {

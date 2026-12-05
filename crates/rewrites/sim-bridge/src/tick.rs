@@ -164,9 +164,9 @@ async fn run_record_idle(cx: guest_layout::entry::Cx) -> guest_layout::entry::En
         cx.read(|m| m.u32(points::GAME_TIME.base).and_then(|t| m.u32(t.wrapping_add(sim_tick::TIME_TICK))))
             .unwrap_or_else(|_| LEDGER.lock().unwrap_or_else(|e| e.into_inner()).tick())
     };
-    for row in [sim_tick::ENVELOPE_OPEN, sim_tick::ENVELOPE_CLOSE] {
+    for (system, row) in [(&sim_tick::ENVELOPE, sim_tick::ENVELOPE_OPEN), (&sim_tick::ENVELOPE_CLOSE_ROW, sim_tick::ENVELOPE_CLOSE)] {
         let at = sim_world::Tick::new(tick(), rows.rate_hz);
-        sim_tick::run_world_row(&cx, &rows, &LEDGER, sim_tick::ENVELOPE_ROW, &sim_tick::ENVELOPE, row, &at).await?;
+        sim_tick::run_world_row(&cx, &rows, &LEDGER, sim_tick::ENVELOPE_ROW, system, row, &at).await?;
     }
     Ok(guest_layout::entry::Ret::new(0, 0))
 }
@@ -264,9 +264,14 @@ impl sim_tick::Seam for WorldSeam {
         m: &mut dyn guest_layout::memory::GuestMemory,
     ) -> Result<(), guest_layout::memory::MemFault> {
         // The tick's first row reads what the guest wrote since the last
-        // tick, in whole.
+        // tick, in whole, noting where the players and the game records
+        // were read from. The close reads them again, unless the guest
+        // wrote none of those bytes since the open ([`crate::envelope_watch`]).
         if row.entry == sim_tick::RECORD_BUILD {
-            crate::world::import_stores(crate::world::TICK_ENTRY, world, &mut *m)?;
+            let reads = crate::world::import_tick_entry(world, &mut *m)?;
+            crate::envelope_watch::note_open(reads);
+        } else if row.entry == sim_tick::RECORD_AFTER {
+            crate::world::import_tick_close(world, &mut *m)?;
         }
         engine::ai_update::row::enter(row, world, &*m)?;
         engine::players_seam::enter(row, record, world, m)
@@ -285,7 +290,16 @@ impl sim_tick::Seam for WorldSeam {
         }
         // The game records a row changed go out, and a row that writes the
         // players refreshes the game store's inputs (the players' globals),
-        // as a seam row's import does: `game_seam::leave`.
+        // as a seam row's import does: `game_seam::leave`. The envelope's open
+        // notes where that import reads and arms the watch the close asks.
+        if row.entry == sim_tick::RECORD_BUILD && row.writes.contains(sim_world::StoreId::Players) {
+            engine::game_seam::scatter(m, &sim_game::GAME)?;
+            let reads = crate::envelope_watch::Reads::new(&*m);
+            engine::game_seam::import(&reads, &sim_game::GAME)?;
+            let spans = reads.into_spans();
+            crate::envelope_watch::arm(m, spans);
+            return Ok(());
+        }
         engine::game_seam::leave(row.writes, m, &sim_game::GAME)
     }
 

@@ -32,10 +32,15 @@
 //! the side's blur as the step count, scale 1.0, growth 0, then a blend of
 //! the result over the view by the constant colour [`weight`].
 
-use crate::glow::{BlurArgs, TARGET_DOWN, TARGET_OTHER, constant};
+use crate::glow::{BlurArgs, constant};
 use crate::light_constants::Error;
 use guest_layout::memory::GuestMemory;
 
+/// The targets `0x00021a80` blurs in: the down-sample's (`0x00021c02`,
+/// the quad draw's first word) and the blur's other buffer (`0x00021c14`),
+/// 320 by 240 (the glow's 7 and 8 are 160 by 120).
+pub const TARGET_DOWN: u32 = 5;
+pub const TARGET_OTHER: u32 = 6;
 /// The screen-effect record's pointer.
 pub const RECORD: u32 = 0x0050_93e0;
 /// The live state's offsets ([`State`]).
