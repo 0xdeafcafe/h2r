@@ -843,9 +843,38 @@ fn point_markers(
         .collect()
 }
 
+/// The entry markers the vehicles of `source` showing the model `mode`
+/// (`model`, its Halo 1 tag) add to it ([`crate::rebuild::entry_markers`]):
+/// Halo 1's entry point of each seat with no `<marker> enter` of its own,
+/// from the player's graph `graph`. A scripted prop is built as another
+/// group and adds none.
+fn seat_entry_markers(
+    source: &H1Map,
+    mode: h1map::TagId,
+    model: &h1_assets::models::h1::Model,
+    graph: &h1_assets::models::h1::Graph,
+) -> Result<Vec<h1_assets::models::h1::Marker>> {
+    let mut out: Vec<h1_assets::models::h1::Marker> = Vec::new();
+    for tag in source.tags().iter().filter(|t| {
+        t.group == h1map::Group::new(b"vehi") && scripted_props::replacement_group(&t.name).is_none()
+    }) {
+        let unit = Unit::read(source, tag)?;
+        if unit.object.model != Some(mode) {
+            continue;
+        }
+        for m in crate::rebuild::entry_markers(model, &unit.seats, graph) {
+            if !out.iter().any(|have| have.name == m.name) {
+                out.push(m);
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// The markers each vehicle of `source` adds to its render model, by the
 /// model's Halo 1 tag: its powered mass points ([`point_markers`]), which
-/// its friction and hover points and its graph's suspension name.
+/// its friction and hover points and its graph's suspension name, and its
+/// seats' entry markers ([`seat_entry_markers`]).
 ///
 /// The tag store converts a `mode` once, as an asset
 /// (`h1_assets::models::store::model_to_store`), apart from the object that
@@ -864,6 +893,16 @@ pub fn vehicle_model_markers(
 ) {
     let mut out: HashMap<h1map::TagId, Vec<h1_assets::models::h1::Marker>> = HashMap::new();
     let mut errors = Vec::new();
+    let graph = match h1_assets::models::player_graph(source) {
+        Ok(g) => g,
+        Err(e) => {
+            errors.push(Error::Invalid(format!(
+                "{}: the player's graph, for seat entry markers: {e}",
+                source.header().name
+            )));
+            None
+        }
+    };
     for tag in source
         .tags()
         .iter()
@@ -883,7 +922,11 @@ pub fn vehicle_model_markers(
             let (model, _) =
                 h1_assets::models::model_from_map(source, source.tag(mode)?, &ModelOptions::default())?;
             let points = powered_points(source, &unit.object, &model)?;
-            Ok(Some((mode, point_markers(&model, &points))))
+            let mut markers = point_markers(&model, &points);
+            if let Some(g) = &graph {
+                markers.extend(seat_entry_markers(source, mode, &model, g)?);
+            }
+            Ok(Some((mode, markers)))
         })();
         match markers {
             Ok(Some((mode, markers))) => {
@@ -896,7 +939,7 @@ pub fn vehicle_model_markers(
             }
             Ok(None) => {}
             Err(e) => errors.push(Error::Invalid(format!(
-                "{}: vehi {}: powered mass point markers: {e}",
+                "{}: vehi {}: powered mass point and seat entry markers: {e}",
                 source.header().name,
                 tag.name
             ))),
@@ -950,6 +993,8 @@ pub struct Converter<'a> {
     fixture_variants: HashMap<(TagId, [u32; 4]), TagId>,
     /// Render models by source, weapon counter maximum and object texture override.
     render_models: HashMap<(h1map::TagId, Option<i16>, i16), TagId>,
+    /// Seat entry markers by vehicle model ([`Self::entry_markers`]).
+    entry_markers: HashMap<h1map::TagId, Vec<h1_assets::models::h1::Marker>>,
     permuted_shaders: HashMap<(h1map::TagId, i16), TagId>,
     emblem_shader: Option<TagId>,
     colls: HashMap<(u32, bool), TagId>,
@@ -1022,6 +1067,7 @@ impl<'a> Converter<'a> {
             done: HashMap::new(),
             fixture_variants: HashMap::new(),
             render_models: HashMap::new(),
+            entry_markers: HashMap::new(),
             permuted_shaders: HashMap::new(),
             emblem_shader: None,
             colls: HashMap::new(),
@@ -1552,10 +1598,13 @@ impl<'a> Converter<'a> {
             None => {
                 // A vehicle's powered mass points become markers, which
                 // its friction or hover points name (crate::rebuild::Point).
+                // Its seats' entry points too, which they name.
                 if h1::OBJECT_TYPES.get(obj.object_type as usize) == Some(&b"vehi") {
                     let points = self.powered_points(obj, &h1_model)?;
                     let markers = point_markers(&h1_model, &points);
+                    let entries = self.entry_markers(mode_id, &h1_model)?;
                     h1_model.add_markers(&markers);
+                    h1_model.add_markers(&entries);
                 }
                 let mut shaders =
                     self.model_shaders(rep, &h1_model, rounds, obj.texture_override)?;
@@ -2767,9 +2816,12 @@ impl<'a> Converter<'a> {
         let predicted = self.predicted(hlmt);
         let (markers, bounds) = match u.object.model {
             Some(m) => {
-                let model =
+                let mut model =
                     h1_assets::models::model_from_map(self.h1, self.h1_tag(m)?, &ModelOptions::default())?.0;
                 let bounds = crate::rebuild::model_sphere(&model);
+                // The entry markers its model is given (Self::model).
+                let entries = self.entry_markers(m, &model)?;
+                model.add_markers(&entries);
                 (model.markers.into_iter().map(|m| m.name).collect(), bounds)
             }
             None => (Vec::new(), None),
@@ -2939,6 +2991,25 @@ impl<'a> Converter<'a> {
     /// for an object without physics. A vehicle graph's suspension names
     /// its mass points by index (V: the warthog's four tire points, the
     /// scorpion's eight tread points, all powered).
+    /// The entry markers the vehicles showing the model `mode` (`model`)
+    /// add to it ([`seat_entry_markers`], from the player's graph; none
+    /// when the map has no player graph), once per model.
+    fn entry_markers(
+        &mut self,
+        mode: h1map::TagId,
+        model: &h1_assets::models::h1::Model,
+    ) -> Result<Vec<h1_assets::models::h1::Marker>> {
+        if let Some(m) = self.entry_markers.get(&mode) {
+            return Ok(m.clone());
+        }
+        let out = match h1_assets::models::player_graph(self.h1)? {
+            Some(g) => seat_entry_markers(self.h1, mode, model, &g)?,
+            None => Vec::new(),
+        };
+        self.entry_markers.insert(mode, out.clone());
+        Ok(out)
+    }
+
     fn mass_point_markers(&self, obj: &h1::Object) -> Result<Vec<Option<String>>> {
         let Some(p) = obj.physics else {
             return Ok(Vec::new());

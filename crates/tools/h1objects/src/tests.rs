@@ -879,6 +879,9 @@ fn rebuilt_vehicle_is_the_definition_with_seats_and_the_turret_role() {
     for (p, w) in TURRET_SEAT_ROLE {
         s.set(p, word(*w)).unwrap();
     }
+    // Halo 1's reach (the retail turret's too) and no look test.
+    s.set("entry_radius", word(crate::rebuild::H1_ENTRY_RADIUS.to_bits())).unwrap();
+    s.set("entry_marker_facing_angle", word(std::f32::consts::PI.to_bits())).unwrap();
     // The label is the rider's mode as the converted graphs name it.
     s.set("label", Val::text("c_turret_ap_d")).unwrap();
     s.set("seat_marker_name", Val::text("driver")).unwrap();
@@ -3660,31 +3663,180 @@ fn seats_have_prompts_and_turn_rates() {
 
 /// Seats of one kind pair in order, the extra ones with the last; a
 /// counterpart-driven seat keeps the no-region word and its paired seat's
-/// entry numbers, and a turret holds the turret role whole.
+/// relative speed, and a turret holds the turret role's. Every seat holds
+/// Halo 1's reach and no look or facing test (`rebuild::H1_ENTRY_RADIUS`).
 #[test]
 fn each_seat_gets_its_own_entry_role() {
-    use crate::rebuild::{SEAT_DRIVER, SEAT_GUNNER, SeatKind, TURRET_SEAT_ROLE, seat_kind};
+    use crate::rebuild::{
+        H1_ENTRY_RADIUS, SEAT_DRIVER, SEAT_GUNNER, SeatKind, TURRET_SEAT_ROLE, seat_kind,
+    };
+    use std::f32::consts::PI;
     assert_eq!(seat_kind(SEAT_DRIVER | SEAT_GUNNER), SeatKind::Driver);
     assert_eq!(seat_kind(0), SeatKind::Passenger);
+    let halo_1s = |got: &tags::defs::Record, i: usize| {
+        let word = |name: &str| got.bytes(&format!("seats[{i}].{name}"), 4).unwrap();
+        assert_eq!(word("entry_radius"), H1_ENTRY_RADIUS.to_le_bytes().to_vec(), "seat {i}");
+        assert_eq!(word("entry_marker_facing_angle"), PI.to_le_bytes().to_vec(), "seat {i}");
+        assert_eq!(word("entry_marker_cone_angle"), PI.to_le_bytes().to_vec(), "seat {i}");
+    };
     let ours = [(SEAT_DRIVER, [0.0; 2]), (0, [0.0; 2]), (0, [0.0; 2]), (0, [0.0; 2])];
     let got = seat_vehicle(
         &ours,
         Some(&[(SEAT_DRIVER, 2.0, "d"), (0, 5.0, "p0"), (0, 6.0, "p1")]),
     );
-    for (i, want) in [2.0f32, 5.0, 6.0, 6.0].into_iter().enumerate() {
+    for (i, paired) in [2.0f32, 5.0, 6.0, 6.0].into_iter().enumerate() {
         let word = |name: &str| got.bytes(&format!("seats[{i}].{name}"), 4).unwrap();
-        assert_eq!(word("entry_radius"), want.to_le_bytes().to_vec(), "seat {i}");
-        assert_eq!(word("entry_marker_facing_angle"), (want * 2.0).to_le_bytes().to_vec());
+        assert_eq!(word("maximum_relative_velocity"), (paired * 3.0).to_le_bytes().to_vec(), "seat {i}");
         assert_eq!(word("invisible_seat_region_index"), u32::MAX.to_le_bytes().to_vec());
-        // The facing test stays open: Halo 1's entry markers face forward.
-        assert_eq!(word("entry_marker_cone_angle"), std::f32::consts::PI.to_le_bytes().to_vec());
+        halo_1s(&got, i);
     }
     // A gunner with no counterpart gunner takes the counterpart's first seat.
     let got = seat_vehicle(&[(SEAT_GUNNER, [0.0; 2])], Some(&[(SEAT_DRIVER, 2.0, "d")]));
-    assert_eq!(got.bytes("seats[0].entry_radius", 4).unwrap(), 2.0f32.to_le_bytes().to_vec());
-    // A turret has no counterpart and holds the turret role.
+    assert_eq!(
+        got.bytes("seats[0].maximum_relative_velocity", 4).unwrap(),
+        6.0f32.to_le_bytes().to_vec()
+    );
+    halo_1s(&got, 0);
+    // A turret has no counterpart and holds the turret role's speed and
+    // region, with Halo 1's reach and no look test.
     let got = seat_vehicle(&[(SEAT_GUNNER, [0.0; 2])], None);
-    for (path, word) in TURRET_SEAT_ROLE {
+    for (path, word) in TURRET_SEAT_ROLE.iter().filter(|(p, _)| *p != "entry_marker_facing_angle") {
         assert_eq!(got.bytes(&format!("seats[0].{path}"), 4).unwrap(), word.to_le_bytes().to_vec(), "{path}");
     }
+    halo_1s(&got, 0);
+}
+
+/// Halo 1's entry point for a seat whose marker has no `<marker> enter`:
+/// the player's root at the first frame of its `<label>` mode's `enter`
+/// (unit slot 7), turned by the seat marker's rotation and put on the
+/// marker, one instance for every region where the marker's differ only by
+/// region and permutation (`rebuild::entry_markers`).
+/// The ghost's numbers: its `driver` on node 4 at (-0.259, 0, 0.014), the
+/// cyborg's `G-driver enter` root at (-0.008, -0.317, -0.003). A marker
+/// with its own `enter` marker, and a mode with no `enter`, get none.
+#[test]
+fn a_seat_with_no_enter_marker_gets_halo_1s_entry_point() {
+    use h1_assets::models::h1::{AnimType, Animation, Graph, Marker, MarkerInstance, Model, UnitSlots};
+    use tags::anim_write::Transform;
+    let instance = |node: i8, permutation: i8, translation: [f32; 3], rotation: [f32; 4]| MarkerInstance {
+        region: 0,
+        permutation,
+        node,
+        translation,
+        rotation,
+    };
+    let identity = [0.0, 0.0, 0.0, 1.0];
+    // Half a turn about y, as the warthog's `driver` holds.
+    let half_y = [0.0, 1.0, 0.0, 0.0];
+    let model = Model {
+        flags: 0,
+        node_list_checksum: 0,
+        lod_cutoffs: [0.0; 5],
+        base_map_scale: [1.0; 2],
+        markers: vec![
+            Marker {
+                name: "driver".into(),
+                instances: vec![
+                    instance(4, 0, [-0.259, 0.0, 0.014], identity),
+                    instance(4, 1, [-0.259, 0.0, 0.014], identity),
+                ],
+            },
+            Marker { name: "gunner".into(), instances: vec![instance(1, 0, [0.5, 0.0, 0.25], half_y)] },
+            Marker { name: "passenger".into(), instances: vec![instance(0, 0, [0.0, -0.2, 0.1], identity)] },
+            Marker { name: "passenger enter".into(), instances: vec![instance(0, 0, [0.0, -0.6, -0.4], identity)] },
+            // Instances on two nodes stay two.
+            Marker {
+                name: "rider".into(),
+                instances: vec![instance(2, 0, [0.0; 3], identity), instance(3, 1, [0.0; 3], identity)],
+            },
+        ],
+        nodes: Vec::new(),
+        regions: Vec::new(),
+        geometries: Vec::new(),
+        shaders: Vec::new(),
+    };
+    let anim = |root: [f32; 3]| Animation {
+        name: String::new(),
+        kind: AnimType::Base,
+        frame_count: 2,
+        frame_info_type: 0,
+        frame_info: Vec::new(),
+        node_list_checksum: 0,
+        node_count: 1,
+        loop_frame: 0,
+        key_frames: [-1; 2],
+        foot_frames: [0; 2],
+        next_permutation: -1,
+        first_permutation: -1,
+        cumulative_weight: 0.0,
+        flags: 0,
+        animated: [1, 1, 0],
+        // Only the first frame counts.
+        frames: vec![
+            vec![Transform { translation: root, ..Transform::default() }],
+            vec![Transform { translation: [9.0; 3], ..Transform::default() }],
+        ],
+        zero_rotations: 0,
+        compressed: None,
+    };
+    let mode = |label: &str, enter: i16| UnitSlots {
+        label: label.into(),
+        slots: (0..8).map(|i| if i == 7 { enter } else { -1 }).collect(),
+        ..UnitSlots::default()
+    };
+    let graph = Graph {
+        nodes: Vec::new(),
+        animations: vec![anim([-0.008, -0.317, -0.003]), anim([0.1, 0.4, 0.2]), anim([0.0, -0.4, 0.0])],
+        unit_count: 4,
+        weapon_count: 0,
+        vehicle_count: 0,
+        units: vec![
+            mode("G-driver", 0),
+            mode("W-gunner", 1),
+            mode("W-passenger", 2),
+            mode("no-enter", -1),
+        ],
+        damage_slots: Vec::new(),
+        first_person_slots: Vec::new(),
+        vehicle: None,
+        objects: Vec::new(),
+    };
+    let seat = |label: &str, marker: &str| crate::h1::Seat {
+        flags: 0,
+        camera_angles: [0; 5],
+        rates: [0; 2],
+        label: label.into(),
+        marker: marker.into(),
+        camera_marker: String::new(),
+        camera_tracks: Vec::new(),
+    };
+    let seats = [
+        seat("no-enter", "driver"),
+        seat("G-driver", "DRIVER"),
+        seat("W-gunner", "gunner"),
+        seat("W-passenger", "passenger"),
+        seat("G-driver", "missing"),
+        seat("W-passenger", "rider"),
+    ];
+    let got = crate::rebuild::entry_markers(&model, &seats, &graph);
+    let near = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-5);
+    assert_eq!(
+        got.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(),
+        ["driver enter", "gunner enter", "rider enter"]
+    );
+    let rider: Vec<_> = got[2].instances.iter().map(|i| (i.node, i.region, i.permutation)).collect();
+    assert_eq!(rider, [(2, 0, 0), (3, 0, 1)]);
+    // The ghost's driver: 0.32 to its right, on node 4; its two
+    // permutations' instances are one for every region and permutation.
+    assert_eq!(got[0].instances.len(), 1);
+    let i = got[0].instances[0];
+    assert_eq!((i.node, i.region, i.permutation, i.rotation), (4, -1, -1, identity));
+    assert!(near(i.translation, [-0.267, -0.317, 0.011]), "{:?}", i.translation);
+    // A turned marker turns the root with it: half a turn about y sends
+    // (0.1, 0.4, 0.2) to (-0.1, 0.4, -0.2).
+    assert!(near(got[1].instances[0].translation, [0.4, 0.4, 0.05]), "{:?}", got[1].instances[0]);
+    // seat_names then names the new marker as the seat's entry marker.
+    let mut names: Vec<String> = model.markers.iter().map(|m| m.name.clone()).collect();
+    names.extend(got.iter().map(|m| m.name.clone()));
+    assert_eq!(crate::rebuild::seat_names(&seats[1], &names).enter_marker, "driver enter");
 }

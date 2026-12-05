@@ -125,6 +125,17 @@ pub fn player_weapon_types(map: &h1map::H1Map) -> Result<Vec<(String, String)>> 
         .map_err(|e| Error::Invalid(format!("{}: {}: {e}", map.header().name, tag.name)))
 }
 
+/// The player's graph (`characters\cyborg\cyborg`), decoded; `None` when
+/// the map has none.
+pub fn player_graph(map: &h1map::H1Map) -> Result<Option<h1::Graph>> {
+    let Some(tag) = map.find(h1map::Group::new(b"antr"), r"characters\cyborg\cyborg") else {
+        return Ok(None);
+    };
+    h1::Graph::read(map, tag_address(map, tag, b"antr")?)
+        .map(Some)
+        .map_err(|e| Error::Invalid(format!("{}: {}: {e}", map.header().name, tag.name)))
+}
+
 /// The graph the `antr` `tag` inherits: a cinematic graph
 /// (`cinematics\animations\<character>\...`) animates the character whose
 /// own graph is `characters\<character>\<character>`, which holds the idle,
