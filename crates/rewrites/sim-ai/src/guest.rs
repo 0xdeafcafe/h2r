@@ -1298,8 +1298,12 @@ mod tests {
         let mut logged = guest_layout::testing::Logged::new(mem.lock().unwrap().clone(), true);
         ai.scatter(&mut logged).expect("scatter");
         let span = spawners..spawners + (ai.swarm_spawners.len() * SwarmSpawner::SIZE) as u32;
-        let touched = |logged: &guest_layout::testing::Logged<FlatRam>| logged.log.borrow().iter().any(|a| span.contains(&a.addr));
-        assert!(!touched(&logged), "the spawners were neither read nor written");
+        // Debug builds re-read the spawners to check the skip (`scatter`), so only release
+        // builds also leave them unread; neither writes them.
+        let touched = |logged: &guest_layout::testing::Logged<FlatRam>| {
+            logged.log.borrow().iter().any(|a| span.contains(&a.addr) && (a.write || !cfg!(debug_assertions)))
+        };
+        assert!(!touched(&logged), "the spawners were not written (nor read, in a release build)");
         assert_eq!(SPAWNERS_SKIPPED.load(Relaxed) - skipped, 1);
         // A changed record is stored, once.
         ai.swarm_spawners[3].set_first(0x1234_5678);
