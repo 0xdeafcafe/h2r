@@ -830,7 +830,12 @@ impl SandboxLevels {
         let Some(stem) = self.stem_of(name)? else {
             return Ok(None);
         };
-        if h1store::LevelEntry::read(&self.store, &stem)
+        // A retail level of the same name (Halo 2's `beavercreek`) is the
+        // map the game names: the Halo 1 level of that stem is not reached
+        // by it.
+        let retail = crate::level::find_stem(&self.store, &stem).is_some();
+        if !retail
+            && h1store::LevelEntry::read(&self.store, &stem)
             .map_err(|e| err(&stem, e))?
             .is_some()
         {

@@ -777,4 +777,14 @@ fn level_sandbox_a_retail_level_in_its_own_game_is_not_built_by_the_vfs() {
         assert_eq!(levels.id("tiny", sandbox).unwrap(), None, "{sandbox}");
         assert!(levels.image("Tiny", sandbox).unwrap().is_none(), "{sandbox}");
     }
+    // A Halo 1 level of the same stem does not take the retail map's name.
+    let entries = s.tags.join("halo1").join("levels");
+    std::fs::create_dir_all(&entries).unwrap();
+    std::fs::write(
+        entries.join("tiny.toml"),
+        "stem = \"tiny\"\nkind = \"multiplayer\"\nsource = \"disc\"\nsandbox = \"own\"\nscenario = \"scnr:halo1\\\\tiny\"\n",
+    )
+    .unwrap();
+    assert!(h1store::LevelEntry::read(&s.tags, "tiny").unwrap().is_some());
+    assert_eq!(levels.built_stem("tiny", NATIVE).unwrap(), None);
 }

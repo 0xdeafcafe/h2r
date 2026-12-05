@@ -134,8 +134,9 @@ pub const HALO1_PREFIX: &str = "h1_";
 /// - not under `t:\`: the disc's (`d:\maps\<name>.map`, `0x214db0`): Halo 2;
 /// - `t:\$C\<offer ID>\<map>`, the low half of the offer in the Map Pack's
 ///   range: the Map Pack;
-/// - a new map's offer ([`content::map_list::is_new_map_offer`]) whose map
-///   is `h1_<map>`: Halo 1;
+/// - a new map's offer ([`content::map_list::is_new_map_offer`]) that is a
+///   store level's (`crate::sandbox::level_paths`, docs/tools/h1/asset-store.md)
+///   or whose map is `h1_<map>`: Halo 1;
 /// - any other content: Mods.
 pub fn category_of(path: &str) -> Category {
     let lower = path.to_ascii_lowercase();
@@ -150,7 +151,15 @@ pub fn category_of(path: &str) -> Category {
     let map = lower.rsplit('\\').next().unwrap_or("");
     match offer.map(|o| o as u32) {
         Some(low) if MAP_PACK_OFFERS.contains(&low) => Category::MapPack,
-        Some(low) if content::map_list::is_new_map_offer(low) && map.starts_with(HALO1_PREFIX) => {
+        Some(low)
+            if content::map_list::is_new_map_offer(low)
+                && (map.starts_with(HALO1_PREFIX)
+                    || offer.is_some_and(|o| {
+                        crate::sandbox::level_paths()
+                            .level(&crate::new_maps::content_path(o, map))
+                            .is_some()
+                    })) =>
+        {
             Category::Halo1
         }
         _ => Category::Mods,
