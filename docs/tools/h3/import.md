@@ -1,6 +1,6 @@
 # Halo 3 in the tag store: one map, Halo 2 engine
 
-Status: Partly built. Slices 0 to 5 are built and pass their tests ([map-format.md](map-format.md), [tags.md](tags.md), [bitmaps.md](bitmaps.md), [geometry.md](geometry.md), [lighting.md](lighting.md)), with the gaps slice 10 lists; slice 6's scenario, level entry, discovery and fog are built, its round in each sandbox not yet played ([scenario.md](scenario.md)); the XMA2 decoder for slice 9 is built ([xma.md](../../formats/xma/xma.md)); slices 7 to 12 are not.
+Status: Partly built. Slices 0 to 5 are built and pass their tests ([map-format.md](map-format.md), [tags.md](tags.md), [bitmaps.md](bitmaps.md), [geometry.md](geometry.md), [lighting.md](lighting.md)), with the gaps slice 10 lists; slice 6's scenario, level entry, discovery and fog are built, its round in each sandbox not yet played ([scenario.md](scenario.md)); slice 8's sky, scenery and devices are built, static and without decals, its disc tier not yet run ([objects.md](objects.md)); the XMA2 decoder for slice 9 is built ([xma.md](../../formats/xma/xma.md)); slices 7 and 9 to 12 are not.
 Code: `crates/tools/h3map` (reader, typed definitions: [tags.md](tags.md)), `crates/tools/h3convert` (structure BSP: [geometry.md](geometry.md); scenario: [scenario.md](scenario.md)), `crates/apps/cmd-h1/src/h3_store_import.rs` and `h3_store_level.rs` (`h2 import halo3`), `crates/formats/xma` (XMA2 decoder).
 Switch: none. The level takes the `game.sandbox` setting like a Halo 1 level ([asset-store.md](../h1/asset-store.md)).
 
@@ -45,7 +45,7 @@ flowchart LR
 | Collision | `collision_bsp`; Halo 3's MOPP | Convert the BSP, regenerate the MOPP with `mopp::build_structure` |
 | Static lighting | Per-texel SH lightmaps, per-vertex SH for instances, dominant light | Write SH layers into the lightmap bundle |
 | Materials | `rm*` tags pick options from a `render_method_definition`; `rmt2` names compiled Xenos shaders | Native families; the microcode is read as spec |
-| Sky | `sky_atm_parameters`; no Halo 2 fog tags | Halo 2 fog authored for the level |
+| Sky | A `scen` in the scenario's `skies` block; `sky_atm_parameters` | Its render model as a Halo 2 `sky ` ([objects.md](objects.md)); Halo 2 fog authored for the level |
 | Sound | XMA2 in `snd!` resources | `crates/formats/xma` |
 
 Guardian's material families: `shader` (most surfaces), `halogram`, `decal`, `terrain`.
@@ -83,7 +83,7 @@ Not used: projects derived from leaked builds, a decompilation of retail `defaul
 | 5 | SH into the lightmap bundle (with the lighting work; [lighting.md](lighting.md), per-pixel part built) | Studio render against a Halo 3 capture |
 | 6 | Playable Guardian: level entry and discovery; multiplayer placements (respawn-point scenery, starts, CTF flag spawns and returns, weapon and equipment placements with their mode, team and timing fields) to Halo 2 netgame flags and sandbox rows; Halo 2 fog | Guardian in the map list; a round in each sandbox: spawn, pick up a mapped weapon, score an objective, respawn |
 | 7 | Instance physics: the BSP-physics rows of the instances, collision materials, flagged surfaces | Through the loaded map: a biped walks and a rigid body lands on an instance-only floor (agent API) |
-| 8 | What the player sees beyond the BSP: the sky (a `scen` model), placed scenery and devices (man cannons, lift, halogram), decals (`decs` to `rmd `) | Studio and game captures of a skyline under Halo 2 fog, a lift ride, a decal on its surface |
+| 8 | What the player sees beyond the BSP: the sky (a `scen` model), placed scenery and devices (man cannons, lift, halogram), decals (`decs` to `rmd `) ([objects.md](objects.md); built static, decals left out by name) | Studio and game captures of a skyline under Halo 2 fog, a lift ride, a decal on its surface |
 | 9 | Ambient sound: the acoustics palette's two `lsnd` loops through `snd!`, `ugh!` and pages into the store, chosen per cluster | Heard in game: the loop seam and the indoor change |
 | 10 | Correctness: bounded resource spans (one owner of the segment types), interleaved bitmaps (the level's reflection cubes), mip tails and cube mips, per-vertex SH, the draw-to-chart mapping, blended `rmsh` parts | Reads one byte into a neighbouring resource fail; faces and mips compared with retail |
 | 11 | Material families: one fused, lit `shader` option set proven against retail first, then the rest of `shader`, `terrain`, `decal`, `halogram` ([materials.md](materials.md); spec tooling built) | Matched-exposure renders against retail: the common bumped wall, glass, a decal |

@@ -235,11 +235,31 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
     assert_eq!(objectives, 19, "{:?}", r.flags);
     assert!(r.flag_count() >= 19 + 4 * 4, "{:?}", r.flags);
     assert!(r.items > 0 && r.items <= 32, "{}", r.items);
-    let named = |part: &str| l.unmapped.iter().any(|(k, _)| k.path.contains(part));
+    // The sky and the placed scenery and devices.
+    eprintln!(
+        "scenery {} ({} objects), machines {} ({} objects), skies {}; {} objects or skies converted, {} not; {} object tags",
+        r.scenery,
+        r.scenery_palette,
+        r.machines,
+        r.machine_palette,
+        r.skies,
+        l.objects_converted,
+        l.objects_failed,
+        l.objects.new + l.objects.reused + l.objects.variant
+    );
+    assert_eq!(r.skies, 1, "{:?}", l.unmapped);
+    assert!(r.scenery > 0 && l.objects_converted > 0, "{:?}", l.unmapped);
+    // A tag the level reaches carries no error: its losses are under the
+    // scenario's objects key.
+    let losses = h3_store_level::losses_key("levels\\multi\\guardian\\guardian");
+    assert!(l.unmapped.iter().any(|(k, _)| *k == losses), "the objects' losses are named");
+    let named = |part: &str| l.unmapped.iter().any(|(k, w)| k.path.contains(part) || w.contains(part));
     for part in ["respawn_zone", "juggernaut", "gravity_hammer", "excavator"] {
         assert!(named(part), "{part} is not named: {:?}", l.unmapped);
     }
     let store = Store::open_game(Game::Halo3, &root).unwrap();
+    let sky = store.keys().filter(|k| k.group == map::FourCC(*b"sky ")).count();
+    assert_eq!(sky, 1, "Guardian's sky");
     let entry = store.level("guardian").expect("the entry");
     assert_eq!(entry.sandbox, "halo2");
     assert_eq!(Some(&entry.scenario), l.scenario.as_ref());

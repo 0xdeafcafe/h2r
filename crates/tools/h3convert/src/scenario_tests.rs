@@ -32,6 +32,8 @@ fn place(block: &'static str, o: Option<Object>, at: [f32; 3], m: Option<Mp>) ->
         rotation: [0.5, 0.0, 0.0],
         bsp: 0,
         mp: m,
+        groups: [-1, -1],
+        ..Placement::default()
     }
 }
 
@@ -70,6 +72,24 @@ fn items(o: &Object) -> std::result::Result<TagKey, String> {
     }
 }
 
+const THING: &str = "objects\\halograms\\thing\\thing";
+
+/// The Halo 2 object a converted Halo 3 object is: the halogram, a man
+/// cannon and a lift convert (a control as a machine), every other object
+/// does not.
+fn objects(o: &Object) -> std::result::Result<TagKey, String> {
+    if o.path == THING || o.path.contains("man_cannon") || o.path.contains("lift") {
+        let group = if o.group == "ctrl" { "mach" } else { o.group.as_str() };
+        Ok(Object { group: group.into(), path: o.path.clone() }.key("halo3\\"))
+    } else {
+        Err(format!("{}: not converted in this test", o.name()))
+    }
+}
+
+fn skies(o: &Object) -> std::result::Result<TagKey, String> {
+    Ok(TagKey::new(FourCC(*b"sky "), format!("halo3\\{}", o.path)))
+}
+
 fn source() -> Source {
     let ctf = |team| {
         place(
@@ -100,7 +120,7 @@ fn source() -> Source {
             place("scenery", obj("scen", "objects\\multi\\spawning\\respawn_point"), [2.0, 0.0, 0.0], Some(mp(NEUTRAL))),
             place("scenery", obj("scen", "objects\\multi\\slayer\\slayer_initial_spawn_point"), [3.0, 0.0, 0.0], Some(mp(1))),
             place("scenery", obj("scen", "objects\\multi\\ctf\\ctf_respawn_zone"), [3.0, 0.0, 0.0], Some(mp(0))),
-            place("scenery", obj("scen", "objects\\halograms\\thing\\thing"), [3.0, 0.0, 0.0], Some(mp(0))),
+            place("scenery", obj("scen", THING), [3.0, 0.0, 0.0], Some(mp(0))),
             ctf(0),
             ctf(1),
             ctf(3),
@@ -112,6 +132,7 @@ fn source() -> Source {
             place("weapons", obj("weap", HAMMER), [5.0, 6.0, 8.0], Some(mp(NEUTRAL))),
         ],
         profiles: Vec::new(),
+        ..Source::default()
     }
 }
 
@@ -133,6 +154,8 @@ fn convert_test() -> Converted {
         fog: fog(),
         bases: &b,
         items: &items,
+        objects: &objects,
+        skies: &skies,
     };
     convert(&source(), &level).unwrap()
 }
@@ -213,6 +236,7 @@ fn an_asymmetric_only_objective_is_left_out_and_named() {
         starts: Vec::new(),
         placements: vec![terr(1, 0), terr(1, 1), terr(2, 0), terr(2, 1), terr(0, 2)],
         profiles: Vec::new(),
+        ..Source::default()
     };
     let b = bases();
     let bsps = [bsp()];
@@ -222,6 +246,8 @@ fn an_asymmetric_only_objective_is_left_out_and_named() {
         fog: fog(),
         bases: &b,
         items: &items,
+        objects: &objects,
+        skies: &skies,
     };
     let c = convert(&src, &level).unwrap();
     assert_eq!(c.report.flags[&flag_type::TERRITORY], 3);
@@ -280,6 +306,8 @@ fn the_first_starting_profile_is_the_starting_equipment() {
         fog: fog(),
         bases: &b,
         items: &items,
+        objects: &objects,
+        skies: &skies,
     };
     let c = convert(&src, &level).unwrap();
     assert_eq!(c.report.starting, 1);
@@ -320,15 +348,13 @@ fn what_is_not_written_is_named_by_its_halo3_tag() {
     for want in [
         "ctf_respawn_zone.scen",
         "respawn zone",
-        "thing.scen",
-        "slice 8",
         "vip_destination_static",
         "team 3",
         "unique_spawn",
     ] {
         assert!(lines.contains(want) || format!("{:?}", c.report.unmapped).contains(want), "{want}:\n{lines}");
     }
-    assert_eq!(c.report.dropped(), 6, "{lines}");
+    assert_eq!(c.report.dropped(), 5, "{lines}");
     // A field lost is named, and its placement still written.
     assert!(c.report.unmapped.iter().any(|u| !u.dropped && u.why.contains("unique_spawn")));
 }
@@ -402,9 +428,166 @@ fn a_short_base_element_is_refused() {
         fog: fog(),
         bases: &b,
         items: &items,
+        objects: &objects,
+        skies: &skies,
     };
     let e = convert(&source(), &level).unwrap_err().to_string();
     assert!(e.contains("item"), "{e}");
+}
+
+/// The Halo 2 key of `block`'s element `k`'s tag reference at `at`.
+fn ref_at(c: &Converted, block: &Block, k: usize, stride: usize, at: usize) -> Option<TagKey> {
+    block.fixups.iter().find_map(|f| match f.kind {
+        FixupKind::TagRef(id) if f.offset as usize == k * stride + at => c.refs.key(id).cloned(),
+        _ => None,
+    })
+}
+
+const CANNON: &str = "objects\\levels\\multi\\guardian\\man_cannon\\man_cannon";
+const LIFT: &str = "objects\\levels\\multi\\guardian\\lift\\lift_control";
+const SKY_PATH: &str = "levels\\multi\\guardian\\sky\\sky";
+
+fn object_source() -> Source {
+    let mut cannon = place("machines", obj("mach", CANNON), [7.0, 8.0, 9.0], None);
+    cannon.groups = [-1, 3];
+    let mut thing = place("scenery", obj("scen", THING), [1.0, 2.0, 3.0], Some(mp(NEUTRAL)));
+    thing.scale = 2.0;
+    thing.flags = 1;
+    Source {
+        path: "levels\\multi\\test\\test".into(),
+        placements: vec![
+            thing,
+            place("scenery", obj("scen", THING), [4.0, 5.0, 6.0], Some(mp(NEUTRAL))),
+            cannon,
+            place("controls", obj("ctrl", LIFT), [0.0, 0.0, 0.0], None),
+            place("scenery", obj("scen", "objects\\levels\\rock\\rock"), [0.0, 0.0, 0.0], None),
+            place("crates", obj("bloc", "objects\\levels\\crate\\crate"), [0.0, 0.0, 0.0], None),
+            place("sound_scenery", obj("ssce", "sound\\wind\\wind"), [0.0, 0.0, 0.0], None),
+        ],
+        skies: vec![obj("scen", SKY_PATH), None],
+        decals: vec![(obj("decs", "fx\\decals\\scorch\\scorch"), 2), (obj("decs", "fx\\decals\\unused\\unused"), 0)],
+        ..Source::default()
+    }
+}
+
+fn convert_objects() -> Converted {
+    let b = bases();
+    let bsps = [bsp()];
+    let level = Level {
+        key: TagKey::new(FourCC(*b"scnr"), "halo3\\levels\\multi\\test\\test"),
+        bsps: &bsps,
+        fog: fog(),
+        bases: &b,
+        items: &items,
+        objects: &objects,
+        skies: &skies,
+    };
+    convert(&object_source(), &level).unwrap()
+}
+
+#[test]
+fn scenery_is_placed_on_its_converted_object() {
+    // Before, every scenery placement outside objects\multi was left out
+    // and the scenery block was empty.
+    let c = convert_objects();
+    assert_eq!((c.report.scenery, c.report.scenery_palette), (2, 1), "two placements, one object");
+    let l = layout_of(BlockKind::Scenery);
+    assert_eq!(l.stride as usize, SCENERY_PLACEMENT);
+    let pal = l.palette.as_ref().unwrap();
+    let (n, palette) = child(&c.root, pal.offset);
+    assert_eq!(n, 1);
+    let thing = Object { group: "scen".into(), path: THING.into() }.key("halo3\\");
+    assert_eq!(ref_at(&c, palette, 0, pal.stride as usize, 0), Some(thing));
+    let (n, placed) = child(&c.root, l.offset);
+    assert_eq!(n, 2);
+    let e = |k: usize| &placed.bytes[k * SCENERY_PLACEMENT..(k + 1) * SCENERY_PLACEMENT];
+    for k in 0..2 {
+        assert_eq!(u16_at(e(k), placement::PALETTE), 0);
+        assert_eq!(u16_at(e(k), placement::NAME), u16::MAX);
+        assert_eq!(e(k)[placement::TYPE], object_type::SCENERY);
+        assert_eq!(e(k)[placement::SOURCE], 1);
+        assert_eq!(u16_at(e(k), placement::ORIGIN_BSP), u16::MAX);
+        assert_eq!(u16_at(e(k), placement::WORD_32), u16::MAX);
+    }
+    assert_eq!((f32_at(e(0), 8), f32_at(e(0), 0x0c), f32_at(e(0), 0x10)), (1.0, 2.0, 3.0));
+    assert_eq!(f32_at(e(0), placement::ROTATION), 0.5);
+    assert_eq!(f32_at(e(0), placement::SCALE), 2.0);
+    assert_eq!(f32_at(e(1), placement::SCALE), 1.0, "a scale of 0 is 1");
+    assert_eq!(u32::from_le_bytes(e(0)[4..8].try_into().unwrap()), 1, "not placed automatically");
+    let ids: Vec<u32> =
+        (0..2).map(|k| u32::from_le_bytes(e(k)[placement::UNIQUE_ID..placement::UNIQUE_ID + 4].try_into().unwrap())).collect();
+    assert_eq!(ids, [0x4833_0000, 0x4833_0001]);
+}
+
+#[test]
+fn machines_and_controls_are_placed_as_static_machines() {
+    let c = convert_objects();
+    assert_eq!((c.report.machines, c.report.machine_palette), (2, 2));
+    let l = layout_of(BlockKind::Machines);
+    assert_eq!(l.stride as usize, MACHINE_PLACEMENT);
+    let pal = l.palette.as_ref().unwrap();
+    let (_, palette) = child(&c.root, pal.offset);
+    let cannon = Object { group: "mach".into(), path: CANNON.into() }.key("halo3\\");
+    let lift = Object { group: "mach".into(), path: LIFT.into() }.key("halo3\\");
+    assert_eq!(ref_at(&c, palette, 0, pal.stride as usize, 0), Some(cannon.clone()));
+    assert_eq!(ref_at(&c, palette, 1, pal.stride as usize, 0), Some(lift), "the control is a machine");
+    let (n, placed) = child(&c.root, l.offset);
+    assert_eq!(n, 2);
+    let e = |k: usize| &placed.bytes[k * MACHINE_PLACEMENT..(k + 1) * MACHINE_PLACEMENT];
+    for k in 0..2 {
+        assert_eq!(u16_at(e(k), placement::PALETTE), k as u16);
+        assert_eq!(e(k)[placement::TYPE], object_type::MACHINE);
+        assert_eq!(u16_at(e(k), placement::POWER_GROUP), u16::MAX);
+        assert_eq!(u16_at(e(k), placement::POSITION_GROUP), u16::MAX);
+    }
+    // Unique IDs run on from the scenery's.
+    assert_eq!(u32::from_le_bytes(e(0)[placement::UNIQUE_ID..placement::UNIQUE_ID + 4].try_into().unwrap()), 0x4833_0002);
+    // The man cannon's position group is named; it is placed all the same.
+    let u = c.report.unmapped.iter().find(|u| u.key == Object { group: "mach".into(), path: CANNON.into() }.key("halo3\\"));
+    assert!(u.is_some_and(|u| !u.dropped && u.why.contains("device groups") && u.why.contains("static")), "{u:?}");
+}
+
+#[test]
+fn the_skies_block_names_each_converted_sky() {
+    // Before, the scenario's skies block was empty: the level drew no sky.
+    let c = convert_objects();
+    assert_eq!(c.report.skies, 1);
+    let (n, skies_block) = child(&c.root, SKIES);
+    assert_eq!((n, skies_block.bytes.len()), (1, SKY));
+    let want = TagKey::new(FourCC(*b"sky "), format!("halo3\\{SKY_PATH}"));
+    assert_eq!(ref_at(&c, skies_block, 0, SKY, 0), Some(want));
+    assert!(c.report.lines().iter().any(|l| l.contains("skies element 1 names no sky object")), "{:?}", c.report.lines());
+}
+
+#[test]
+fn what_does_not_become_an_object_is_named() {
+    let c = convert_objects();
+    let lines = c.report.lines().join("\n");
+    for want in [
+        "rock.scen: not placed: rock: not converted in this test",
+        "crate.bloc: not placed: a crate",
+        "wind.ssce: not placed: a sound scenery placement",
+        "scorch.decs (x2): not placed: a decal",
+    ] {
+        assert!(lines.contains(want), "{want} in\n{lines}");
+    }
+    assert!(!lines.contains("unused.decs"), "a palette entry with no decal placed is not a loss");
+    // The rock, the crate, the sound, two decals and the missing sky.
+    assert_eq!(c.report.dropped(), 6, "{lines}");
+}
+
+#[test]
+fn a_placement_s_losses_are_its_device_groups_and_extra_flags() {
+    let mut p = place("machines", obj("mach", CANNON), [0.0; 3], Some(mp(NEUTRAL)));
+    assert!(object_losses(&p).is_empty());
+    p.groups = [2, -1];
+    p.flags = 0x21;
+    p.mp.as_mut().unwrap().modes = 0b10;
+    p.mp.as_mut().unwrap().symmetric = 1;
+    let l = object_losses(&p).join("\n");
+    for want in ["power 2", "placement_flags 0x21", "game_engine_flags 0x2", "symmetric_placement 1"] {
+        assert!(l.contains(want), "{want} in {l}");
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -430,6 +613,18 @@ fn disc_guardian_s_scenario_converts_with_its_starts_flags_and_items() {
     let scnr = m.read_typed(id).unwrap();
     let src = read(m, &scnr.root, &name).unwrap();
     assert_eq!(src.starts.len(), 1);
+    // The objects the object step converts, the skies and the decals.
+    let as_objects: Vec<&Placement> = src.placements.iter().filter(|p| is_object(p)).collect();
+    let unique: std::collections::BTreeSet<&Object> = as_objects.iter().filter_map(|p| p.object.as_ref()).collect();
+    for b in ["scenery", "machines", "controls"] {
+        eprintln!("{b}: {} placed as objects", as_objects.iter().filter(|p| p.block == b).count());
+    }
+    eprintln!("{} objects: {:?}", unique.len(), unique.iter().map(|o| o.key("halo3\\").to_string()).collect::<Vec<_>>());
+    eprintln!("skies {:?}", src.skies);
+    eprintln!("decals {:?}", src.decals);
+    assert!(!src.skies.is_empty() && src.skies.iter().all(|s| s.as_ref().is_some_and(|o| o.group == "scen")));
+    assert!(!as_objects.is_empty(), "Guardian places scenery and devices");
+    assert!(src.decals.iter().map(|d| d.1).sum::<usize>() > 0);
     let named = |n: &str| src.placements.iter().filter(|p| p.object.as_ref().is_some_and(|o| o.name() == n)).count();
     assert_eq!(named("respawn_point"), 47);
     assert_eq!(named("respawn_point_invisible"), 6);
@@ -462,6 +657,8 @@ fn disc_guardian_s_scenario_converts_with_its_starts_flags_and_items() {
         fog: fog(),
         bases: &b,
         items: &table,
+        objects: &objects,
+        skies: &skies,
     };
     let c = convert(&src, &level).unwrap();
     for l in c.report.lines() {

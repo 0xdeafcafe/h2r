@@ -13,6 +13,9 @@
 //!   tag's geometry) as a Halo 2 `sbsp` and `ltmp` for the store.
 //! - [`visibility`]: the structure's portals as Halo 2's, with link
 //!   portals to the extra clusters a full cluster spills into.
+//! - [`model`]: a render model (`mode`) as a Halo 2 `mode`.
+//! - [`objects`]: placed scenery and devices, with their `hlmt`, `mode` and
+//!   `coll`, and the level's sky, as Halo 2 tags (docs/tools/h3/objects.md).
 //! - [`scenario`]: a multiplayer scenario's BSPs, starts, netgame flags and
 //!   items as a Halo 2 `scnr` (docs/tools/h3/scenario.md).
 //!
@@ -24,6 +27,8 @@ pub mod collision;
 pub mod geometry;
 pub mod lighting;
 pub mod materials;
+pub mod model;
+pub mod objects;
 pub mod scenario;
 pub mod structure;
 pub mod visibility;

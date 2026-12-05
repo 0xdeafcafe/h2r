@@ -8,7 +8,7 @@
 # does. It must be extracted into the store (`h2 tags extract`).
 base = "beavercreek"
 
-# Halo 2 fog, authored: Halo 3's sky (`skya` levels\multi\guardian\sky\guardian,
+# Halo 2 fog, authored: Halo 3's atmosphere (`skya` levels\multi\guardian\sky\guardian,
 # its sky_atm_parameters) is not converted. The scenario's atmosphere element
 # 0 holds it, and every cluster of the level names that element (cluster
 # +0x6f), so it is the fog of the whole level: a pale, cool haze over the
@@ -18,3 +18,10 @@ color = [0.62, 0.69, 0.74]
 density = 0.3
 start = 25.0
 opaque = 160.0
+
+# The sky's model is converted from the scenario's skies block (a `scen`
+# per sky); its fallback colour (`sky +0x34`, the object lighting where no
+# lightmap reaches) is authored: Halo 3's sky object has no such field. A
+# cool daylight grey, near the fog's colour.
+[sky]
+fallback_color = [0.6, 0.65, 0.7]

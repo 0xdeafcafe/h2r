@@ -52,6 +52,9 @@ pub struct LevelContent {
     pub base: String,
     /// The level's Halo 2 fog.
     pub fog: Fog,
+    /// The sky's fallback object-lighting colour (`sky +0x34`), `[sky]`
+    /// `fallback_color`.
+    pub sky_fallback: [f32; 3],
 }
 
 /// The content of level `stem` from the checkout's `content` folder.
@@ -66,11 +69,11 @@ fn number(v: &toml::Value) -> Option<f32> {
     v.as_float().or_else(|| v.as_integer().map(|i| i as f64)).map(|f| f as f32)
 }
 
-/// Reads a level content file: `base` and `[fog]` (`color`, `density`,
-/// `start`, `opaque`), nothing else.
+/// Reads a level content file: `base`, `[fog]` (`color`, `density`,
+/// `start`, `opaque`) and `[sky]` (`fallback_color`), nothing else.
 pub fn parse_content(text: &str) -> Result<LevelContent, String> {
     let t: toml::Table = text.parse().map_err(|e: toml::de::Error| e.to_string())?;
-    if let Some(k) = t.keys().find(|k| !["base", "fog"].contains(&k.as_str())) {
+    if let Some(k) = t.keys().find(|k| !["base", "fog", "sky"].contains(&k.as_str())) {
         return Err(format!("unknown key {k}"));
     }
     let base = t
@@ -117,7 +120,27 @@ pub fn parse_content(text: &str) -> Result<LevelContent, String> {
             fog.start_distance, fog.opaque_distance
         ));
     }
-    Ok(LevelContent { base, fog })
+    let sky = t
+        .get("sky")
+        .and_then(|v| v.as_table())
+        .ok_or("no [sky]: the sky's authored fallback object-lighting colour")?;
+    if let Some(k) = sky.keys().find(|k| k.as_str() != "fallback_color") {
+        return Err(format!("[sky]: unknown key {k}"));
+    }
+    let fallback: Vec<Option<f32>> = sky
+        .get("fallback_color")
+        .and_then(|v| v.as_array())
+        .ok_or("[sky]: no fallback_color")?
+        .iter()
+        .map(number)
+        .collect();
+    let [Some(r), Some(g), Some(b)] = fallback[..] else {
+        return Err("[sky]: fallback_color is three numbers".into());
+    };
+    if [r, g, b].iter().any(|c| !(0.0..=1.0).contains(c)) {
+        return Err("[sky]: a fallback_color channel is not in [0, 1]".into());
+    }
+    Ok(LevelContent { base, fog, sky_fallback: [r, g, b] })
 }
 
 /// The sandbox rows an import reads: Halo 3's (a Halo 3 tag's role), the
@@ -380,6 +403,11 @@ pub struct LevelStep {
     pub rows: Vec<String>,
     /// The placeholder shaders put.
     pub shaders: Counts,
+    /// The object and sky tags put (`scen`, `mach`, `hlmt`, `mode`, `coll`, `sky `).
+    pub objects: Counts,
+    /// Objects and skies converted, and those that did not convert.
+    pub objects_converted: usize,
+    pub objects_failed: usize,
     /// The scenario put.
     pub tags: Counts,
     /// The unmapped entries recorded as errors, one per key, merged.
@@ -398,11 +426,19 @@ impl LevelStep {
         };
         let state = if self.entered { "entered" } else { "refused" };
         format!(
-            "level {state}: {} starts, {} netgame flags, {} items, {} starting equipment; {} placements not placed, {} unmapped tag(s); {} placeholder shaders",
+            "level {state}: {} starts, {} netgame flags, {} items, {} starting equipment; {} scenery ({} objects), {} machines ({} objects), {} skies; {} objects or skies converted, {} not; {} object tags; {} placements not placed, {} unmapped tag(s); {} placeholder shaders",
             r.starts,
             r.flag_count(),
             r.items,
             r.starting,
+            r.scenery,
+            r.scenery_palette,
+            r.machines,
+            r.machine_palette,
+            r.skies,
+            self.objects_converted,
+            self.objects_failed,
+            self.objects.new + self.objects.reused + self.objects.variant,
             r.dropped(),
             self.unmapped.len(),
             self.shaders.new + self.shaders.reused + self.shaders.variant
@@ -421,6 +457,9 @@ pub struct LevelInputs<'a> {
     pub bsps: &'a [Option<BspRef>],
     /// The material keys the structure BSPs name.
     pub materials: &'a BTreeSet<TagKey>,
+    /// Halo 2's global material names, in order: what an object's
+    /// collision materials map to.
+    pub halo2_globals: &'a [String],
 }
 
 fn note_variant(variants: &mut BTreeMap<TagKey, String>, k: &TagKey, out: &Outcome) {
@@ -508,8 +547,14 @@ fn convert_and_enter<R: Read + Seek>(
         );
     }
 
-    // The placeholder shaders: the structure's material keys, each a copy
-    // of Halo 2's invalid shader.
+    // The objects and skies, before the placeholders: their render models
+    // name more material keys.
+    let objects = object_step(store, source, set, inputs, &src, content.sky_fallback, variants, step);
+    let mut material_keys = inputs.materials.clone();
+    material_keys.extend(objects.materials.iter().cloned());
+
+    // The placeholder shaders: the structure's and the objects' material
+    // keys, each a copy of Halo 2's invalid shader.
     let invalid = TagKey::new(FourCC(*b"shad"), PLACEHOLDER);
     let shader = TagSource::read(store.repo(), &invalid)
         .map_err(|e| format!("{invalid}: {e}"))?
@@ -526,7 +571,7 @@ fn convert_and_enter<R: Read + Seek>(
             }
         }
     }
-    for k in inputs.materials {
+    for k in &material_keys {
         let built = Built {
             tag: LooseTag { key: k.clone(), body: shader.body.clone() },
             raws: Vec::new(),
@@ -541,7 +586,21 @@ fn convert_and_enter<R: Read + Seek>(
 
     let collections = Collections::read(store.repo())?;
     let items = |o: &Object| collections.of(&rows.halo2(o)?);
-    let level = Level { key: key.clone(), bsps: &bsps, fog: content.fog, bases: &bases, items: &items };
+    let placed = |o: &Object| {
+        objects.placed.get(o).cloned().unwrap_or_else(|| Err("the object step did not reach it".into()))
+    };
+    let skies = |o: &Object| {
+        objects.skies.get(o).cloned().unwrap_or_else(|| Err("the object step did not reach it".into()))
+    };
+    let level = Level {
+        key: key.clone(),
+        bsps: &bsps,
+        fog: content.fog,
+        bases: &bases,
+        items: &items,
+        objects: &placed,
+        skies: &skies,
+    };
     let c = scenario::convert(&src, &level).map_err(|e| e.to_string())?;
     let built = c.to_store().map_err(|e| e.to_string())?;
     let out = store
@@ -551,17 +610,31 @@ fn convert_and_enter<R: Read + Seek>(
     note_variant(variants, &key, &out);
 
     // Each unmapped entry is a named error under its Halo 3 tag's key: the
-    // level does not reach those keys, so they refuse nothing.
+    // level does not reach those keys, so they refuse nothing. A key the
+    // object step wrote (a placed scenery object, its model) is one the
+    // level reaches: its entries go under the scenario's `objects` key
+    // instead, each naming the tag ([`losses_key`]).
     let (lines, halo1_misses) = item_rows(&rows, &src);
     step.rows = lines;
     let mut merged: BTreeMap<TagKey, Vec<String>> = BTreeMap::new();
+    let notes = losses_key(&path);
+    let mut note = |k: TagKey, why: String| {
+        if objects.written.contains_key(&k) {
+            merged.entry(notes.clone()).or_default().push(format!("{k}: {why}"));
+        } else {
+            merged.entry(k).or_default().push(why);
+        }
+    };
     for u in &c.report.unmapped {
         let what = if u.dropped { "not placed" } else { "placed without" };
         let n = if u.count == 1 { String::new() } else { format!(" (x{})", u.count) };
-        merged.entry(u.key.clone()).or_default().push(format!("{what}{n}: {}", u.why));
+        note(u.key.clone(), format!("{what}{n}: {}", u.why));
     }
     for (k, why) in halo1_misses {
-        merged.entry(k).or_default().push(why);
+        note(k, why);
+    }
+    for (k, why) in &objects.losses {
+        note(k.clone(), why.clone());
     }
     for (k, whys) in merged {
         let why = whys.join("; ");
@@ -598,6 +671,99 @@ fn convert_and_enter<R: Read + Seek>(
         }
         Err(e) => Err(e.to_string()),
     }
+}
+
+/// The key the losses of tags the level reaches are recorded under: the
+/// scenario's path and `objects`, as a `scnr` the level never names.
+pub fn losses_key(scenario: &str) -> TagKey {
+    TagKey::new(FourCC(*b"scnr"), format!("{}{}\\objects", Game::Halo3.prefix(), scenario.to_ascii_lowercase()))
+}
+
+/// What the object step made.
+#[derive(Debug, Default)]
+pub struct Objects {
+    /// Per Halo 3 object placed: the Halo 2 object its palette names, or
+    /// why it has none.
+    pub placed: BTreeMap<Object, Result<TagKey, String>>,
+    /// Per sky object: the Halo 2 `sky `, or why there is none.
+    pub skies: BTreeMap<Object, Result<TagKey, String>>,
+    /// The material keys the converted render models name.
+    pub materials: BTreeSet<TagKey>,
+    /// Every key put, with the bytes it was put as.
+    pub written: BTreeMap<TagKey, Vec<u8>>,
+    /// What the converted chains leave out, by Halo 3 key.
+    pub losses: Vec<(TagKey, String)>,
+}
+
+/// Converts every object a scenery, machine or control placement names, and
+/// every sky, and puts their tags ([`h3convert::objects`]). A tag key two
+/// objects share is put once; a second, different conversion of it is a
+/// named loss and the first stays.
+#[allow(clippy::too_many_arguments)]
+fn object_step<R: Read + Seek>(
+    store: &mut Store,
+    source: &Source,
+    set: &mut MapSet<R>,
+    inputs: &LevelInputs<'_>,
+    src: &scenario::Source,
+    sky_fallback: [f32; 3],
+    variants: &mut BTreeMap<TagKey, String>,
+    step: &mut LevelStep,
+) -> Objects {
+    let prefix = Game::Halo3.prefix();
+    let mut out = Objects::default();
+    let wanted: BTreeSet<Object> =
+        src.placements.iter().filter(|p| scenario::is_object(p)).filter_map(|p| p.object.clone()).collect();
+    let skies: BTreeSet<Object> = src.skies.iter().flatten().cloned().collect();
+    let jobs = wanted.into_iter().map(|o| (o, false)).chain(skies.into_iter().map(|o| (o, true)));
+    for (o, sky) in jobs {
+        let id = h3map::FourCc::new(&o.group).and_then(|g| set.main.find_tag(&o.path, g));
+        let done = match id {
+            None => Err(format!("{}: not in the map", o.key(prefix))),
+            Some(id) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                if sky {
+                    h3convert::objects::convert_sky(set, id, prefix, sky_fallback)
+                } else {
+                    h3convert::objects::convert_object(set, id, prefix, inputs.halo2_globals)
+                }
+            }))
+            .unwrap_or_else(|_| Err(h3convert::Error::Invalid("the conversion panicked".into())))
+            .map_err(|e| e.to_string()),
+        };
+        let result = done.and_then(|c| {
+            for t in &c.tags {
+                let built = t.to_store().map_err(|e| format!("{}: {e}", t.key))?;
+                let bytes = tags::repo::format::encode(&built.tag);
+                if let Some(had) = out.written.get(&t.key) {
+                    if *had != bytes {
+                        out.losses.push((
+                            t.key.clone(),
+                            "converted two ways (by two objects); the first is kept".into(),
+                        ));
+                    }
+                    continue;
+                }
+                let put = store.put_built(source, CONVERTER, &built).map_err(|e| format!("{}: {e}", t.key))?;
+                step.objects.add(&put);
+                note_variant(variants, &t.key, &put);
+                out.written.insert(t.key.clone(), bytes);
+            }
+            out.materials.extend(c.materials.iter().cloned());
+            out.losses.extend(c.losses.iter().cloned());
+            Ok(c.key)
+        });
+        if result.is_ok() {
+            step.objects_converted += 1;
+        } else {
+            step.objects_failed += 1;
+        }
+        if sky {
+            out.skies.insert(o, result);
+        } else {
+            out.placed.insert(o, result);
+        }
+    }
+    out
 }
 
 /// The scenario's view of a converted structure BSP: its keys, checksum

@@ -42,7 +42,7 @@ use crate::h3_store_level::{self, LevelInputs, LevelStep};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 4;
+pub const CONVERTER: u32 = 5;
 
 /// The maps imported when none is asked for.
 pub const DEFAULT_MAPS: &[&str] = &["guardian"];
@@ -308,7 +308,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         for (key, why) in &report.errors {
             store.record_error(&source.stem, key, why).map_err(|e| anyhow!("{e}"))?;
         }
-        let inputs = LevelInputs { content: r.content, root: &root, bsps: &bsps, materials: &materials };
+        let inputs = LevelInputs { content: r.content, root: &root, bsps: &bsps, materials: &materials, halo2_globals: &globals };
         report.level = h3_store_level::level(&mut store, &source, &mut set, &inputs, &mut variants);
         say(report.line());
         for (key, why) in &report.errors {
