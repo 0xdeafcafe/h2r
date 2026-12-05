@@ -180,7 +180,7 @@ impl Host for RowHost<'_, '_, '_> {
         out_at: Option<u32>,
         out: &mut [u8],
     ) -> Option<u32> {
-        let counter = crate::store_stats::callout("obj_b8d30");
+        let counter = crate::store_stats::callout_cached("obj_b8d30");
         let _t = counter.time();
         let out_at = out_at.unwrap_or_else(|| self.c.scratch(out.len() as u32 + 0x100));
         let frame_at = self.c.scratch(out.len() as u32 + 0x2000);
