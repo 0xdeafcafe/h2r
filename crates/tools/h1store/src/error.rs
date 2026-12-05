@@ -1,5 +1,7 @@
 use tags::repo::TagKey;
 
+use crate::key::Game;
+
 /// What can go wrong keeping the Halo 1 store.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -44,9 +46,14 @@ pub enum Error {
         /// The datum.
         datum: u32,
     },
-    /// A tag handed to the store is not under `halo1\`.
-    #[error("{0} is not a halo1\\ key")]
-    NotHalo1(TagKey),
+    /// A tag handed to the store is not under its game's prefix.
+    #[error("{key} is not a {} key", game.prefix())]
+    NotOwn {
+        /// The store's game.
+        game: Game,
+        /// The key.
+        key: TagKey,
+    },
     /// The key is held from a Custom Edition map and the source is the disc:
     /// sources were not imported in the fixed order.
     #[error("map {map}: {key} is already held from a Custom Edition map; the disc is imported first")]

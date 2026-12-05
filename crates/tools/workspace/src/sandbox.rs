@@ -38,6 +38,7 @@ pub const KEEP: &[&str] = &["scripted"];
 pub enum Game {
     Halo1,
     Halo2,
+    Halo3,
 }
 
 /// A refusal, naming the file and the row.

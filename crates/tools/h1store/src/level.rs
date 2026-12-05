@@ -6,6 +6,7 @@ use map::FourCC;
 use serde::{Deserialize, Serialize};
 use tags::repo::TagKey;
 
+use crate::key::Game;
 use crate::sources::{LevelKind, SourceKind};
 use crate::{Error, Result};
 
@@ -71,7 +72,12 @@ impl LevelEntry {
     /// The entry of level `stem` in the store at `root`, read with nothing
     /// opened or created; `None` when the store has no such level.
     pub fn read(root: &std::path::Path, stem: &str) -> Result<Option<Self>> {
-        let file = root.join("halo1").join("levels").join(format!("{stem}.toml"));
+        Self::read_in(Game::Halo1, root, stem)
+    }
+
+    /// [`LevelEntry::read`] of `game`'s store folder.
+    pub fn read_in(game: Game, root: &std::path::Path, stem: &str) -> Result<Option<Self>> {
+        let file = root.join(game.dir()).join("levels").join(format!("{stem}.toml"));
         match std::fs::read_to_string(&file) {
             Ok(text) => Self::from_toml(&file.display().to_string(), &text).map(Some),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -86,7 +92,12 @@ impl LevelEntry {
     /// nothing opened or created: what the game lists as levels. An entry
     /// that does not read is left out.
     pub fn list(root: &std::path::Path) -> Vec<Self> {
-        let Ok(dir) = std::fs::read_dir(root.join("halo1").join("levels")) else {
+        Self::list_in(Game::Halo1, root)
+    }
+
+    /// [`LevelEntry::list`] of `game`'s store folder.
+    pub fn list_in(game: Game, root: &std::path::Path) -> Vec<Self> {
+        let Ok(dir) = std::fs::read_dir(root.join(game.dir()).join("levels")) else {
             return Vec::new();
         };
         let mut out: Vec<Self> = dir
@@ -94,7 +105,7 @@ impl LevelEntry {
             .filter_map(|e| {
                 let name = e.file_name().into_string().ok()?;
                 let stem = name.strip_suffix(".toml")?;
-                Self::read(root, stem).ok().flatten()
+                Self::read_in(game, root, stem).ok().flatten()
             })
             .collect();
         out.sort_by(|a, b| a.stem.cmp(&b.stem));

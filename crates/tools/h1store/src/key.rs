@@ -12,6 +12,41 @@ use crate::{Error, Result};
 /// The prefix of every Halo 1 key.
 pub const PREFIX: &str = "halo1\\";
 
+/// The game whose tags a store holds under a key prefix and a folder of its
+/// own (`<store>/<dir>/`): the prefix of own keys, and what the bridge does
+/// not file as a Halo 2 template.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Game {
+    /// `halo1\`, `<store>/halo1/`.
+    #[default]
+    Halo1,
+    /// `halo3\`, `<store>/halo3/`.
+    Halo3,
+}
+
+impl Game {
+    /// The prefix of every key of this game.
+    pub const fn prefix(self) -> &'static str {
+        match self {
+            Game::Halo1 => PREFIX,
+            Game::Halo3 => "halo3\\",
+        }
+    }
+
+    /// The folder of the store's files for this game.
+    pub const fn dir(self) -> &'static str {
+        match self {
+            Game::Halo1 => "halo1",
+            Game::Halo3 => "halo3",
+        }
+    }
+
+    /// Whether `key` is under this game's prefix.
+    pub fn owns(self, key: &TagKey) -> bool {
+        key.path.starts_with(self.prefix())
+    }
+}
+
 /// The key of Halo 1 tag `path` converted to Halo 2 group `group`.
 pub fn key(group: FourCC, path: &str) -> Result<TagKey> {
     check(path)?;

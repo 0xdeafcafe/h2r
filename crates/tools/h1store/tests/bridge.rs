@@ -165,3 +165,21 @@ fn put_built_follows_the_dedup_rows() {
     let ce = source(SourceKind::CustomEdition, "dangercanyon");
     assert_eq!(store.put_built(&ce, 1, &b2).unwrap(), Outcome::DiscWins);
 }
+
+#[test]
+fn the_games_own_prefix_is_not_a_template() {
+    use h1store::key::Game;
+    let mut refs = Refs::new();
+    let own = TagKey::new(g(b"shad"), "halo3\\a\\s");
+    let h1 = TagKey::new(g(b"shad"), "halo1\\a\\s");
+    let template = TagKey::new(g(b"stem"), "shaders\\t");
+    let mut root = Block::zeroed(0x10);
+    root.tag_ref(0, refs.id(&own)).tag_ref(8, refs.id(&h1));
+    let me = TagKey::new(g(b"bitm"), "halo3\\a\\me");
+    let b3 = Built::new_in(Game::Halo3, me.clone(), &root, &[], None, &refs, None).unwrap();
+    assert_eq!(b3.templates, vec![h1.clone()]);
+    let mut root = Block::zeroed(0x10);
+    root.tag_ref(0, refs.id(&own)).tag_ref(8, refs.id(&template));
+    let b1 = Built::new(me, &root, &[], None, &refs, None).unwrap();
+    assert_eq!(b1.templates, vec![own, template], "Halo 1 files every other key as a template");
+}

@@ -88,7 +88,7 @@ Building and installing:
 - The `h2` binary owns offline commands that share modules with runtime
   commands. They include `bitmap` (its reader is shared with `lighting`), `lighting`
   (Live's sky and the input crate), `font` and `ui` (`boot`'s icons and screens),
-  `movies` (the Theater export), `import halo1`, `h1` and `parity` (the
+  `movies` (the Theater export), `import halo1`, `import halo3`, `h1` and `parity` (the
   importer `h2 play` runs), `import-mappack` (the kernel's content
   signature, and `h2 play`), `bots nav`, `server-map`, `info`, `ls`,
   `extract`, `extract-xbe`, `disasm`, `analyze`, `fpstats` and `symbols`

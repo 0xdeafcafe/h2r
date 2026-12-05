@@ -10,6 +10,7 @@
 use std::io::{Read, Seek};
 
 use h1_assets::models::{Converted, SELF_ID};
+use h1store::key::Game;
 use h1store::{Built, Outcome, Refs};
 use h3map::bitmap::{Bitmap, Pages, read_levels};
 use h3map::resource::{MapSet, Play, Zone};
@@ -20,7 +21,7 @@ use crate::bitmaps::{ConvertedImage, convert_with};
 use crate::{Error, Result};
 
 /// The prefix of every Halo 3 key.
-pub const PREFIX: &str = "halo3\\";
+pub const PREFIX: &str = Game::Halo3.prefix();
 
 /// The key of the Halo 3 tag `path` converted to Halo 2 group `group`. Halo 3
 /// paths are folded to lower case here, in this one place.
@@ -98,7 +99,7 @@ pub fn to_store<R: Read + Seek, S: Sink>(ctx: &mut Ctx<'_, R, S>, id: h3map::Tag
 /// Lays out `converted` as the tag `key` and puts it. A bitmap names no other
 /// tag, so it has no references but its own datum.
 pub fn put_converted<S: Sink>(sink: &mut S, key: TagKey, converted: &Converted) -> Result<Outcome> {
-    let built = Built::new(key, &converted.root, &converted.raw, Some(SELF_ID), &Refs::new(), None)?;
+    let built = Built::new_in(Game::Halo3, key, &converted.root, &converted.raw, Some(SELF_ID), &Refs::new(), None)?;
     sink.put(&built)
 }
 

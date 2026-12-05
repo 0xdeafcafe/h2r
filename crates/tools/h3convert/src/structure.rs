@@ -18,10 +18,10 @@
 //! | lightmap texture coordinates | stream `0x1f` of every section; no lightmap pages (the `ltmp` has every cluster unlit) |
 //!
 //! The writer is Halo 1's ([`h1convert::structure::Structure`]); a tag's
-//! store key is `<prefix><path>`. The `halo1\` prefix is still fixed in
-//! `h1store::key` and `h1store::bridge` (`is_halo1` sorts keys into
-//! templates): those need the prefix as a parameter before Halo 3 levels go
-//! into the store as levels (docs/tools/h3/import.md, slice 7).
+//! store key is `<prefix><path>`. The bridge is told the game
+//! ([`h1store::key::Game::Halo3`]), so the `halo3\` keys (the pair's own and
+//! the material keys) are references to tags of the store, not Halo 2
+//! templates.
 
 use std::collections::BTreeMap;
 use std::io::{Read, Seek};
@@ -31,6 +31,7 @@ use h1convert::structure::{
     self as h1s, COLLISION_MATERIAL, PART_KIND, PART_KIND_DECAL, PART_KIND_TRANSPARENT, Section,
     Sound, Structure, Templates,
 };
+use h1store::key::Game;
 use h1store::{Built, Refs};
 use h3map::resource::{MapSet, ResourceData, Zone};
 use h3map::tag::Struct;
@@ -272,6 +273,25 @@ pub fn part_kind(group: FourCc) -> u16 {
 /// A store key under `prefix`, path lower case.
 pub fn key(prefix: &str, group: FourCC, path: &str) -> TagKey {
     TagKey::new(group, format!("{prefix}{}", path.to_ascii_lowercase()))
+}
+
+/// The names of the structure BSP tags of `set`'s scenario, in order: what
+/// [`convert`] names its tags after, `bsp` indexing this list.
+pub fn bsp_names<R: Read + Seek>(set: &mut MapSet<R>) -> Result<Vec<String>> {
+    let scnr_id = set.main.singleton(FourCc::new("scnr").expect("fourcc"))?;
+    let scnr = set.main.read_typed(scnr_id)?;
+    let mut out = Vec::new();
+    for entry in block(&scnr.root, "structure_bsps")? {
+        let r = *entry
+            .tag_ref("structure_bsp")
+            .ok_or_else(|| invalid("no structure_bsp"))?;
+        let name = set
+            .main
+            .tag_name(r.datum)
+            .ok_or_else(|| invalid("the structure BSP has no name"))?;
+        out.push(name.to_owned());
+    }
+    Ok(out)
 }
 
 /// Converts structure BSP `bsp` of `set`'s scenario, naming its tags under
@@ -757,18 +777,12 @@ impl Converted {
         let raws: Vec<(Vec<u8>, u32)> =
             set.raw.iter().map(|b| (b.bytes.clone(), b.align)).collect();
         let sbsp_tag =
-            Built::new(self.sbsp.clone(), &root, &raws, Some(sbsp), &refs, None)?.in_bsp_region();
+            Built::new_in(Game::Halo3, self.sbsp.clone(), &root, &raws, Some(sbsp), &refs, None)?
+                .in_bsp_region();
         let ltmp_tag =
-            Built::new(self.ltmp.clone(), &light, &[], Some(ltmp), &refs, None)?.in_bsp_region();
-        // The bridge files every key outside `halo1\` as a Halo 2 template,
-        // the pair's own keys included (they name each other and themselves);
-        // until the prefix is a bridge parameter (slice 7), only the material
-        // keys stay.
-        let mut out = [sbsp_tag, ltmp_tag];
-        for b in &mut out {
-            b.templates.retain(|k| *k != self.sbsp && *k != self.ltmp);
-        }
-        Ok(out)
+            Built::new_in(Game::Halo3, self.ltmp.clone(), &light, &[], Some(ltmp), &refs, None)?
+                .in_bsp_region();
+        Ok([sbsp_tag, ltmp_tag])
     }
 
     /// Adds the instanced geometry definitions, placements and each

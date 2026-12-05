@@ -85,8 +85,9 @@ pub struct ImageEntry {
 
 fn game_word(g: Game) -> &'static str {
     match g {
-        Game::Halo1 => "halo1",
+        Game::Halo1 => h1store::key::Game::Halo1.dir(),
         Game::Halo2 => "halo2",
+        Game::Halo3 => h1store::key::Game::Halo3.dir(),
     }
 }
 
@@ -189,7 +190,7 @@ pub fn level_ref_of(store: &Path, scenario: &str) -> Result<LevelRef, String> {
     if let Ok(Some(stem)) = repo.map_of_scenario(scenario) {
         return level_ref(store, &stem);
     }
-    let dir = store.join("halo1").join("levels");
+    let dir = store.join(h1store::key::Game::Halo1.dir()).join("levels");
     for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
         let Some(stem) = name.strip_suffix(".toml") else {

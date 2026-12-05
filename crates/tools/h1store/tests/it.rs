@@ -104,7 +104,7 @@ fn a_key_outside_halo1_is_refused() {
     let e = s
         .put(&src(SourceKind::Disc, "a10"), 1, &tag(&h2, 1, &[]), h(1))
         .unwrap_err();
-    assert!(matches!(e, Error::NotHalo1(_)), "{e}");
+    assert!(matches!(e, Error::NotOwn { .. }), "{e}");
 }
 
 // ---- sources and order ---------------------------------------------------
@@ -514,4 +514,41 @@ fn a_level_imported_again_drops_only_its_own_errors() {
     s.clear_level_errors("a10");
     assert!(!s.is_errored(&gone), "found again, or not at all");
     assert!(s.is_errored(&other), "another level's error stands");
+}
+
+// ---- the game a store is for ----------------------------------------------
+
+#[test]
+fn a_game_names_its_prefix_and_folder() {
+    use h1store::key::Game;
+    assert_eq!((Game::Halo1.prefix(), Game::Halo1.dir()), ("halo1\\", "halo1"));
+    assert_eq!((Game::Halo3.prefix(), Game::Halo3.dir()), ("halo3\\", "halo3"));
+    assert_eq!(Game::default(), Game::Halo1);
+    let h1 = TagKey::new(g(b"bitm"), "halo1\\a");
+    let h3 = TagKey::new(g(b"bitm"), "halo3\\a");
+    assert!(Game::Halo1.owns(&h1) && !Game::Halo1.owns(&h3));
+    assert!(Game::Halo3.owns(&h3) && !Game::Halo3.owns(&h1));
+    assert!(key::is_halo1(&h1) && !key::is_halo1(&h3));
+}
+
+#[test]
+fn a_halo3_store_is_apart_from_the_halo1_one_in_the_same_root() {
+    use h1store::key::Game;
+    let d = tempfile::tempdir().unwrap();
+    let a = TagKey::new(g(b"bitm"), "halo1\\a");
+    let b = TagKey::new(g(b"bitm"), "halo3\\a");
+    let mut s1 = Store::open(d.path()).unwrap();
+    s1.put(&src(SourceKind::Disc, "a10"), 1, &tag(&a, 1, &[]), h(1)).unwrap();
+    s1.commit().unwrap();
+    let mut s3 = Store::open_game(Game::Halo3, d.path()).unwrap();
+    assert_eq!(s3.keys().count(), 0, "the Halo 1 index is not the Halo 3 one");
+    let e = s3.put(&src(SourceKind::Disc, "guardian"), 1, &tag(&a, 1, &[]), h(1)).unwrap_err();
+    assert!(matches!(e, Error::NotOwn { game: Game::Halo3, .. }), "{e}");
+    s3.put(&src(SourceKind::Disc, "guardian"), 1, &tag(&b, 1, &[]), h(2)).unwrap();
+    s3.commit().unwrap();
+    assert_eq!(Store::open(d.path()).unwrap().keys().count(), 1);
+    assert_eq!(Store::open_game(Game::Halo3, d.path()).unwrap().keys().count(), 1);
+    assert!(d.path().join("halo1").join("index").is_file());
+    assert!(d.path().join("halo3").join("index").is_file());
+    assert!(LevelEntry::list_in(Game::Halo3, d.path()).is_empty());
 }
