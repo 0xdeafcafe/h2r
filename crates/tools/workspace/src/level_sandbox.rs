@@ -3,9 +3,11 @@
 //!
 //! [`assemble_sandbox`] is [`crate::level::assemble`] for a (level, sandbox)
 //! pair. A level of the store is either a retail Halo 2 map (its manifest and
-//! skeleton: `h2 tags extract`) or a Halo 1 level (its entry under
-//! `<store>/halo1/levels/`: `h2 import halo1`). The pair is built from the
-//! store's loose tags with no retail map under it:
+//! skeleton: `h2 tags extract`) or an imported level: a Halo 1 one (its
+//! entry under `<store>/halo1/levels/`, `h2 import halo1`) or a Halo 3 one
+//! (`<store>/halo3/levels/`, `h2 import halo3`; docs/tools/h3/scenario.md).
+//! The pair is built from the store's loose tags with no retail map under
+//! it:
 //!
 //! ```text
 //! TagRepo (or the level's variants) -> SandboxSource (the swaps) -> closure
@@ -20,7 +22,8 @@
 //!
 //! The [`LevelId`] names its inputs ([`content::BuiltInputs`]): the scenario's
 //! key, the sandbox's id and the hash of its resolved rows (each row's key and
-//! the content hash of its tag), the store's Halo 1 revision, the identity of
+//! the content hash of its tag), the store's revision of each imported game
+//! the build reads ([`revision_of`]), the identity of
 //! `extract.toml`, the builder version and the package set. A changed input
 //! is a new id, so a stale image is never served; nothing is compared at
 //! open beyond the id. [`sweep`] drops images whose recorded revision is not
@@ -76,8 +79,9 @@ pub struct ImageEntry {
     pub health: String,
     /// That sandbox's HUD.
     pub hud: String,
-    /// `<store>/halo1/revision` the image was built from; empty when it
-    /// read no Halo 1 tag.
+    /// The store revisions the image was built from ([`revision_of`]):
+    /// `<store>/halo1/revision`, and for a Halo 3 level
+    /// `<store>/halo3/revision` too; empty when it read no imported tag.
     pub revision: String,
     /// The keys of the sandbox's `starting` roles, in its order.
     pub starting: Vec<String>,
@@ -112,8 +116,12 @@ pub struct LevelRef {
     pub cache_type: CacheType,
     /// The map's internal name.
     pub name: String,
-    /// The Halo 1 level's native sandbox; `None` for a retail Halo 2 map.
+    /// An imported level's native sandbox (a Halo 1 or Halo 3 import);
+    /// `None` for a retail Halo 2 map.
     pub halo1: Option<String>,
+    /// The game whose store folder holds an imported level's entry; `None`
+    /// for a retail Halo 2 map.
+    pub game: Option<h1store::key::Game>,
     /// Keys read from a variant file instead of the main one.
     pub variants: BTreeMap<TagKey, String>,
     header: Option<Vec<u8>>,
@@ -125,7 +133,8 @@ pub struct LevelRef {
 pub const DEFAULT_GLOBALS: &str = "globals\\globals";
 
 /// The level `stem` of the store at `store`: a retail Halo 2 map (its
-/// manifest) or a Halo 1 level (its entry); neither is an error.
+/// manifest) or an imported level (its Halo 1 or Halo 3 entry); none is an
+/// error.
 pub fn level_ref(store: &Path, stem: &str) -> Result<LevelRef, String> {
     let stem = stem.to_ascii_lowercase();
     let repo = TagRepo::open(store).map_err(|e| format!("level {stem}: {e}"))?;
@@ -150,6 +159,7 @@ pub fn level_ref(store: &Path, stem: &str) -> Result<LevelRef, String> {
             cache_type: m.cache_type(),
             name: m.name.clone(),
             halo1: None,
+            game: None,
             variants,
             header: repo.header(&stem).ok(),
             low_detail,
@@ -158,11 +168,11 @@ pub fn level_ref(store: &Path, stem: &str) -> Result<LevelRef, String> {
             stem,
         });
     }
-    let entry = h1store::LevelEntry::read(store, &stem)
+    let (game, entry) = h1store::LevelEntry::find(store, &stem)
         .map_err(|e| format!("level {stem}: {e}"))?
         .ok_or_else(|| {
             format!(
-                "the store at {} has no level {stem} (no manifest, no Halo 1 entry)",
+                "the store at {} has no level {stem} (no manifest, no Halo 1 or Halo 3 entry)",
                 store.display()
             )
         })?;
@@ -175,6 +185,7 @@ pub fn level_ref(store: &Path, stem: &str) -> Result<LevelRef, String> {
         },
         name: stem.clone(),
         halo1: Some(entry.sandbox.clone()),
+        game: Some(game),
         variants: entry.variants.clone(),
         header: None,
         low_detail: None,
@@ -190,17 +201,11 @@ pub fn level_ref_of(store: &Path, scenario: &str) -> Result<LevelRef, String> {
     if let Ok(Some(stem)) = repo.map_of_scenario(scenario) {
         return level_ref(store, &stem);
     }
-    let dir = store.join(h1store::key::Game::Halo1.dir()).join("levels");
-    for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-        let name = e.file_name().to_string_lossy().into_owned();
-        let Some(stem) = name.strip_suffix(".toml") else {
-            continue;
-        };
-        if let Ok(Some(entry)) = h1store::LevelEntry::read(store, stem)
-            && entry.scenario.path.eq_ignore_ascii_case(scenario)
-        {
-            return level_ref(store, stem);
-        }
+    if let Some(entry) = h1store::LevelEntry::list(store)
+        .into_iter()
+        .find(|e| e.scenario.path.eq_ignore_ascii_case(scenario))
+    {
+        return level_ref(store, &entry.stem);
     }
     level_ref(store, scenario)
 }
@@ -308,11 +313,7 @@ pub fn built_inputs(
     let prefixed = set
         .get(target)
         .is_some_and(|s| !s.prefix.is_empty());
-    let revision = if level.halo1.is_some() || prefixed {
-        h1store::Store::read_revision(store).unwrap_or_default()
-    } else {
-        String::new()
-    };
+    let revision = revision_of(store, level, prefixed);
     Ok(BuiltInputs {
         scenario: format!("{}:{}", level.scenario.group, level.scenario.path),
         sandbox: target.to_owned(),
@@ -323,6 +324,23 @@ pub fn built_inputs(
             extract_identity(&repo)
         ),
     })
+}
+
+/// The store revisions a build of `level` reads (`prefixed`: under a
+/// sandbox whose tags have a prefix, Halo 1's): Halo 1's when the level is
+/// a Halo 1 import or the sandbox is prefixed, Halo 3's when the level is a
+/// Halo 3 import, joined by `+` in that order; empty for a retail level in
+/// Halo 2's own sandbox.
+pub fn revision_of(store: &Path, level: &LevelRef, prefixed: bool) -> String {
+    use h1store::key::Game as G;
+    let mut parts = Vec::new();
+    if level.game == Some(G::Halo1) || prefixed {
+        parts.push(h1store::Store::read_revision(store).unwrap_or_default());
+    }
+    if level.game == Some(G::Halo3) {
+        parts.push(h1store::Store::read_revision_of(G::Halo3, store).unwrap_or_default());
+    }
+    parts.join("+")
 }
 
 /// The id of the built image of `level` under `target`.
@@ -834,8 +852,8 @@ impl SandboxLevels {
             return Ok(None);
         };
         // A retail level of the same name (Halo 2's `beavercreek`) is the
-        // map the game names: the Halo 1 level of that stem is not reached
-        // by it.
+        // map the game names: the imported level of that stem is not
+        // reached by it.
         let retail = crate::level::find_stem(&self.store, &stem).is_some();
         if !retail
             && h1store::LevelEntry::read(&self.store, &stem)

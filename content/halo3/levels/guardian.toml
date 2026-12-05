@@ -1,0 +1,20 @@
+# Guardian's level content for Halo 2's engine, read by `h2 import halo3`
+# (docs/tools/h3/scenario.md). Every value here is authored for the level,
+# not read from the Halo 3 map.
+
+# The retail Halo 2 multiplayer level whose first starting location, netgame
+# flag and netgame equipment entry each converted one is written on (the
+# bytes the engine keeps and no Halo 3 field fills), as the Halo 1 import
+# does. It must be extracted into the store (`h2 tags extract`).
+base = "beavercreek"
+
+# Halo 2 fog, authored: Halo 3's sky (`skya` levels\multi\guardian\sky\guardian,
+# its sky_atm_parameters) is not converted. The scenario's atmosphere element
+# 0 holds it, and every cluster of the level names that element (cluster
+# +0x6f), so it is the fog of the whole level: a pale, cool haze over the
+# jungle that starts past the level's middle and closes off the far skyline.
+[fog]
+color = [0.62, 0.69, 0.74]
+density = 0.3
+start = 25.0
+opaque = 160.0

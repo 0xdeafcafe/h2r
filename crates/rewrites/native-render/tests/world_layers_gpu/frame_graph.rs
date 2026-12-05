@@ -195,15 +195,22 @@ fn page_frames_draw_between_ticks_at_the_display_rate() {
         let display = native_render::frame_graph::display_rate::Display::new(move || frame_scene::pace::Rate::from_setting(fps));
         let mut page = native_render::PageFrames::new(renderer, presenter, frames, display);
         assert!(!page.frame(), "nothing published");
-        let now = Instant::now();
-        for published in [now.checked_sub(ms(40)).unwrap(), now.checked_sub(ms(7)).unwrap()] {
+        // The stamps sit well ahead of the clock, so the swaps (which read it
+        // as they run, and take however long the draws take) come before the
+        // second tick's publish and its display slots fall after it: the idle
+        // turn does not depend on how fast this machine draws.
+        let first = Instant::now() + Duration::from_secs(10);
+        let second = first + ms(33);
+        for published in [first, second] {
             let mut f = frame(vec![clear([0.0, 1.0, 0.0, 1.0])]);
             ticked(&mut f, published);
             assert!(publisher.publish(f).is_ok());
             assert!(page.frame(), "each tick's frame is presented");
         }
         assert_eq!(*presents.lock().unwrap(), 2);
-        assert_eq!(page.idle(now + ms(12)), between, "{fps} fps: a frame between ticks");
+        // 20 ms after the second tick: past its first display slot at 120 (and
+        // at the 60 a slow draw would cap it to), before the next tick is due.
+        assert_eq!(page.idle(second + ms(20)), between, "{fps} fps: a frame between ticks");
         assert_eq!(*presents.lock().unwrap(), 2 + u32::from(between));
     }
 }

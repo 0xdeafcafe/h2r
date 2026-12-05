@@ -25,6 +25,10 @@ pub enum Game {
 }
 
 impl Game {
+    /// Every game a store holds a folder for, in the order level entries
+    /// are looked up: a stem two games hold is the first's.
+    pub const ALL: [Game; 2] = [Game::Halo1, Game::Halo3];
+
     /// The prefix of every key of this game.
     pub const fn prefix(self) -> &'static str {
         match self {

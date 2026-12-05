@@ -1,0 +1,427 @@
+//! The scenario conversion on invented sources; the disc tier converts
+//! retail Guardian's scenario (`$H3_ISO`).
+
+use h1_assets::sky::h1::Fog;
+use map::FourCC;
+use map::build::{Block, FixupKind};
+use map::scenario_layout::{BlockKind, block as layout_of, game_types};
+use tags::repo::{Body, TagKey, Value};
+
+use super::*;
+
+fn obj(group: &str, path: &str) -> Option<Object> {
+    Some(Object {
+        group: group.into(),
+        path: path.into(),
+    })
+}
+
+fn mp(team: u16) -> Mp {
+    Mp {
+        team,
+        ..Mp::default()
+    }
+}
+
+fn place(block: &'static str, o: Option<Object>, at: [f32; 3], m: Option<Mp>) -> Placement {
+    Placement {
+        block,
+        index: 0,
+        object: o,
+        position: at,
+        rotation: [0.5, 0.0, 0.0],
+        bsp: 0,
+        mp: m,
+    }
+}
+
+fn bases() -> Bases {
+    let mut item = vec![0u8; 0x90];
+    item[0x14] = 3; // the retail entry's type byte, kept
+    Bases {
+        start: Block::new(vec![0xaa; 0x34]),
+        flag: Block::new(vec![0; 0x20]),
+        item: Block::new(item),
+    }
+}
+
+fn bsp() -> BspRef {
+    BspRef {
+        sbsp: TagKey::new(FourCC(*b"sbsp"), "halo3\\levels\\multi\\test\\test"),
+        ltmp: TagKey::new(FourCC(*b"ltmp"), "halo3\\levels\\multi\\test\\test"),
+        checksum: 0x1234,
+        centroids: vec![[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]],
+    }
+}
+
+const AR: &str = "objects\\weapons\\rifle\\assault_rifle\\assault_rifle";
+const HAMMER: &str = "objects\\weapons\\melee\\gravity_hammer\\gravity_hammer";
+
+fn smg() -> TagKey {
+    TagKey::new(FourCC(*b"weap"), "objects\\weapons\\rifle\\smg\\smg")
+}
+
+fn items(o: &Object) -> std::result::Result<TagKey, String> {
+    if o.path == AR {
+        Ok(smg())
+    } else {
+        Err(format!("{}: no row", o.name()))
+    }
+}
+
+fn source() -> Source {
+    let ctf = |team| {
+        place(
+            "crates",
+            obj("bloc", "objects\\multi\\ctf\\ctf_flag_spawn_point"),
+            [1.0, 0.0, 0.0],
+            Some(mp(team)),
+        )
+    };
+    let mut hill = mp(NEUTRAL);
+    hill.shape = 3;
+    hill.order = 2;
+    hill.bounds = [4.0, 2.0, 1.0, 0.5];
+    let mut weapon = mp(NEUTRAL);
+    weapon.spawn_time = 45;
+    weapon.abandon_time = 7;
+    weapon.spawn_flags = 1;
+    let mut territory = mp(NEUTRAL);
+    territory.order = 3;
+    Source {
+        path: "levels\\multi\\test\\test".into(),
+        starts: vec![Start {
+            position: [0.0, 0.0, 1.0],
+            facing: 1.0,
+            bsp: 0,
+        }],
+        placements: vec![
+            place("scenery", obj("scen", "objects\\multi\\spawning\\respawn_point"), [2.0, 0.0, 0.0], Some(mp(NEUTRAL))),
+            place("scenery", obj("scen", "objects\\multi\\slayer\\slayer_initial_spawn_point"), [3.0, 0.0, 0.0], Some(mp(1))),
+            place("scenery", obj("scen", "objects\\multi\\ctf\\ctf_respawn_zone"), [3.0, 0.0, 0.0], Some(mp(0))),
+            place("scenery", obj("scen", "objects\\halograms\\thing\\thing"), [3.0, 0.0, 0.0], Some(mp(0))),
+            ctf(0),
+            ctf(1),
+            ctf(3),
+            place("crates", obj("bloc", "objects\\multi\\koth\\koth_hill_static"), [10.0, 10.0, 5.0], Some(hill)),
+            place("crates", obj("bloc", "objects\\multi\\territories\\territory_static"), [0.0, 9.0, 0.0], Some(territory)),
+            place("crates", obj("bloc", "objects\\multi\\vip\\vip_destination_static"), [0.0, 9.0, 0.0], Some(mp(NEUTRAL))),
+            place("weapons", obj("weap", AR), [5.0, 6.0, 7.0], Some(weapon)),
+            place("weapons", obj("weap", HAMMER), [5.0, 6.0, 7.0], Some(mp(NEUTRAL))),
+            place("weapons", obj("weap", HAMMER), [5.0, 6.0, 8.0], Some(mp(NEUTRAL))),
+        ],
+    }
+}
+
+fn fog() -> Fog {
+    Fog {
+        color: [0.5, 0.6, 0.7],
+        max_density: 0.3,
+        start_distance: 20.0,
+        opaque_distance: 100.0,
+    }
+}
+
+fn convert_test() -> Converted {
+    let b = bases();
+    let bsps = [bsp()];
+    let level = Level {
+        key: TagKey::new(FourCC(*b"scnr"), "halo3\\levels\\multi\\test\\test"),
+        bsps: &bsps,
+        fog: fog(),
+        bases: &b,
+        items: &items,
+    };
+    convert(&source(), &level).unwrap()
+}
+
+/// The child block of `root`'s block field `at`, with its count.
+fn child(root: &Block, at: u32) -> (u32, &Block) {
+    root.fixups
+        .iter()
+        .find_map(|f| match &f.kind {
+            FixupKind::Block { count, child } if f.offset == at => Some((*count, child)),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no block at {at:#x}"))
+}
+
+fn u16_at(b: &[u8], at: usize) -> u16 {
+    u16::from_le_bytes([b[at], b[at + 1]])
+}
+
+fn f32_at(b: &[u8], at: usize) -> f32 {
+    f32::from_le_bytes(b[at..at + 4].try_into().unwrap())
+}
+
+#[test]
+fn starts_come_from_the_starting_location_respawn_points_and_initial_spawns() {
+    let c = convert_test();
+    assert_eq!(c.report.starts, 3);
+    let l = layout_of(BlockKind::StartingLocations);
+    let (n, starts) = child(&c.root, l.offset);
+    assert_eq!(n, 3);
+    let s = |k: usize| &starts.bytes[k * 0x34..(k + 1) * 0x34];
+    assert_eq!(f32_at(s(0), 8), 1.0, "the scenario's own start first");
+    assert_eq!(f32_at(s(1), 0), 2.0);
+    assert_eq!(f32_at(s(1), 0x0c), 0.5, "the facing is the yaw");
+    assert_eq!(u16_at(s(1), 0x10), NEUTRAL);
+    assert_eq!(u16_at(s(1), 0x14), 12, "a respawn point is in every game");
+    // Slayer's initial spawn: blue, Slayer (2), first spawn only (1).
+    assert_eq!((u16_at(s(2), 0x10), u16_at(s(2), 0x14), u16_at(s(2), 0x1c)), (1, 2, 1));
+    assert_eq!(&s(2)[0x24..0x34], &[0xaa; 0x10], "the base's other bytes kept");
+}
+
+#[test]
+fn objectives_become_netgame_flags() {
+    let c = convert_test();
+    let l = layout_of(BlockKind::NetgameFlags);
+    let (n, flags) = child(&c.root, l.offset);
+    // Two CTF flag spawns (the green one is named), four hill corners, a
+    // territory.
+    assert_eq!(n, 7);
+    assert_eq!(c.report.flag_count(), 7);
+    assert_eq!(c.report.flags[&flag_type::CTF_FLAG_SPAWN], 2);
+    assert_eq!(c.report.flags[&(flag_type::HILL + 2)], 4);
+    let f = |k: usize| &flags.bytes[k * 0x20..(k + 1) * 0x20];
+    assert_eq!((u16_at(f(0), 0x10), u16_at(f(0), 0x12)), (0, 0));
+    assert_eq!((u16_at(f(1), 0x10), u16_at(f(1), 0x12)), (0, 1));
+    // The box hill's corners lie on its rotated rectangle, at its height.
+    for k in 2..6 {
+        let (x, y, z) = (f32_at(f(k), 0) - 10.0, f32_at(f(k), 4) - 10.0, f32_at(f(k), 8));
+        assert_eq!(u16_at(f(k), 0x10), 13);
+        assert!(((x * x + y * y).sqrt() - (4.0f32 + 1.0).sqrt()).abs() < 1e-4, "{x} {y}");
+        assert_eq!(z, 5.0);
+    }
+    assert_eq!((u16_at(f(6), 0x10), u16_at(f(6), 0x14)), (flag_type::TERRITORY, 3));
+}
+
+#[test]
+fn an_asymmetric_only_objective_is_left_out_and_named() {
+    // Guardian has two territory sets, orders 0 to 4 each: symmetric (1)
+    // and asymmetric (2). Halo 2 reads one.
+    let terr = |sym: u32, order: i8| {
+        let mut m = mp(NEUTRAL);
+        m.symmetric = sym;
+        m.order = order;
+        place("crates", obj("bloc", "objects\\multi\\territories\\territory_static"), [0.0, 0.0, 0.0], Some(m))
+    };
+    let src = Source {
+        path: "levels\\multi\\test\\test".into(),
+        starts: Vec::new(),
+        placements: vec![terr(1, 0), terr(1, 1), terr(2, 0), terr(2, 1), terr(0, 2)],
+    };
+    let b = bases();
+    let bsps = [bsp()];
+    let level = Level {
+        key: TagKey::new(FourCC(*b"scnr"), "halo3\\x"),
+        bsps: &bsps,
+        fog: fog(),
+        bases: &b,
+        items: &items,
+    };
+    let c = convert(&src, &level).unwrap();
+    assert_eq!(c.report.flags[&flag_type::TERRITORY], 3);
+    assert_eq!(c.report.dropped(), 2);
+    assert!(c.report.lines().iter().any(|l| l.contains("asymmetric games only")), "{:?}", c.report.lines());
+}
+
+#[test]
+fn items_name_their_sandbox_tag_with_their_timing() {
+    let c = convert_test();
+    assert_eq!(c.report.items, 1);
+    let l = layout_of(BlockKind::NetgameEquipment);
+    let (n, items) = child(&c.root, l.offset);
+    assert_eq!(n, 1);
+    let b = &items.bytes;
+    for k in 0..4 {
+        assert_eq!(u16_at(b, 4 + 2 * k) as i16, game_types::ALL);
+    }
+    assert_eq!((u16_at(b, 0x0e), u16_at(b, 0x10)), (45, 7));
+    assert_eq!(b[0x14], 3, "the base's type byte kept");
+    assert_eq!((f32_at(b, 0x40), f32_at(b, 0x4c)), (5.0, 0.5));
+    let item = items
+        .fixups
+        .iter()
+        .find_map(|f| match f.kind {
+            FixupKind::TagRef(id) if f.offset == 0x58 => Some(id),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(c.refs.key(item), Some(&smg()));
+}
+
+#[test]
+fn what_is_not_written_is_named_by_its_halo3_tag() {
+    let c = convert_test();
+    let lines = c.report.lines().join("\n");
+    let hammer = TagKey::new(FourCC(*b"weap"), format!("halo3\\{HAMMER}"));
+    let u = c.report.unmapped.iter().find(|u| u.key == hammer).unwrap();
+    assert!(u.dropped && u.count == 2 && u.why.contains("no row"), "{u:?}");
+    for want in [
+        "ctf_respawn_zone.scen",
+        "respawn zone",
+        "thing.scen",
+        "slice 8",
+        "vip_destination_static",
+        "team 3",
+        "unique_spawn",
+    ] {
+        assert!(lines.contains(want) || format!("{:?}", c.report.unmapped).contains(want), "{want}:\n{lines}");
+    }
+    assert_eq!(c.report.dropped(), 6, "{lines}");
+    // A field lost is named, and its placement still written.
+    assert!(c.report.unmapped.iter().any(|u| !u.dropped && u.why.contains("unique_spawn")));
+}
+
+#[test]
+fn the_scenario_is_multiplayer_with_its_bsps_and_authored_fog() {
+    let c = convert_test();
+    assert_eq!(u16_at(&c.root.bytes, SCENARIO_TYPE), 1);
+    let (n, d) = child(&c.root, BSPS);
+    assert_eq!(n, 1);
+    let bsp_fields = d.fixups.iter().filter(|f| matches!(f.kind, FixupKind::Bsp { .. })).count();
+    assert_eq!(bsp_fields, 3);
+    let (n, clusters) = child(&c.root, CLUSTER_DATA);
+    assert_eq!(n, 1);
+    assert_eq!(u32::from_le_bytes(clusters.bytes[0x18..0x1c].try_into().unwrap()), 0x1234);
+    let (n, atmosphere) = child(&c.root, ATMOSPHERE);
+    assert_eq!(n, 1);
+    let got = h1_assets::sky::atmosphere::fog(&atmosphere.bytes).unwrap();
+    assert_eq!(got.color, fog().color);
+    assert_eq!(got.opaque_distance, 100.0);
+    let built = c.to_store().unwrap();
+    let Body::Tree(tree) = &built.tag.body else { panic!("a tree") };
+    let refs: Vec<&TagKey> = tree
+        .nodes
+        .iter()
+        .flat_map(|n| &n.fields)
+        .filter_map(|(_, v)| if let Value::Ref(k) = v { Some(k) } else { None })
+        .collect();
+    assert!(refs.contains(&&bsp().sbsp) && refs.contains(&&bsp().ltmp) && refs.contains(&&smg()));
+    assert_eq!(built.templates, vec![smg()], "the Halo 2 item is the one template");
+    assert!(tree.nodes.iter().flat_map(|n| &n.fields).any(|(_, v)| matches!(v, Value::Bsp)));
+    assert!(tree.nodes.iter().flat_map(|n| &n.fields).any(
+        |(_, v)| matches!(v, Value::String(s) if s == "test_authored_fog")
+    ));
+}
+
+#[test]
+fn item_slots_follow_the_engine_codes() {
+    assert_eq!(item_slots(0).unwrap(), [12; 4]);
+    assert_eq!(item_slots(0x3ff).unwrap(), [12; 4], "all of Halo 3's modes");
+    assert_eq!(item_slots(0b1).unwrap(), [1; 4], "CTF");
+    assert_eq!(item_slots(0b1010).unwrap(), [2, 0, 0, 0], "Slayer, King of the Hill");
+    assert!(item_slots(1 << 7).unwrap_err().contains("lacks"), "VIP only");
+    assert!(item_slots(0b11111).unwrap_err().contains("four"));
+    for (modes, code) in [(1 << 4, 7), (1 << 5, 8), (1 << 6, 9), (1 << 2, 3)] {
+        let s = item_slots(modes).unwrap();
+        assert!(game_types::slot_matches(s[0], Some(code)), "{modes:#x}");
+    }
+}
+
+#[test]
+fn a_round_hill_has_eight_corners_and_a_sizeless_one_is_refused() {
+    let mut m = mp(NEUTRAL);
+    m.bounds = [3.0, 0.0, 1.0, 1.0];
+    let p = place("crates", None, [1.0, 1.0, 1.0], None);
+    let c = hill_corners(&p, &m).unwrap();
+    assert_eq!(c.len(), 8);
+    assert!(c.iter().all(|q| (((q[0] - 1.0).powi(2) + (q[1] - 1.0).powi(2)).sqrt() - 3.0).abs() < 1e-4));
+    m.bounds = [0.0; 4];
+    assert!(hill_corners(&p, &m).is_none());
+}
+
+#[test]
+fn a_short_base_element_is_refused() {
+    let mut b = bases();
+    b.item.bytes.truncate(0x40);
+    let bsps = [bsp()];
+    let level = Level {
+        key: TagKey::new(FourCC(*b"scnr"), "halo3\\x"),
+        bsps: &bsps,
+        fog: fog(),
+        bases: &b,
+        items: &items,
+    };
+    let e = convert(&source(), &level).unwrap_err().to_string();
+    assert!(e.contains("item"), "{e}");
+}
+
+// ---------------------------------------------------------------------------
+// The owner's disc.
+
+/// Guardian's scenario through [`read`] and [`convert`], with the sandbox
+/// lookup a fixed table of the Halo 2 tags this test knows.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_guardian_s_scenario_converts_with_its_starts_flags_and_items() {
+    let Some(path) = crate::tests::iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    let mut set = h3map::disc::open_set(
+        || std::fs::File::open(&path).map(std::io::BufReader::new),
+        "guardian",
+    )
+    .unwrap();
+    let m = &mut set.main;
+    let id = m.singleton(h3map::FourCc::new("scnr").unwrap()).unwrap();
+    let name = m.tag_name(id).unwrap().to_owned();
+    let scnr = m.read_typed(id).unwrap();
+    let src = read(m, &scnr.root, &name).unwrap();
+    assert_eq!(src.starts.len(), 1);
+    let named = |n: &str| src.placements.iter().filter(|p| p.object.as_ref().is_some_and(|o| o.name() == n)).count();
+    assert_eq!(named("respawn_point"), 47);
+    assert_eq!(named("respawn_point_invisible"), 6);
+    assert_eq!(named("ctf_flag_spawn_point"), 2);
+    assert_eq!(named("ctf_flag_return_area"), 2);
+    assert_eq!(src.placements.iter().filter(|p| p.block == "weapons").count(), 20);
+    assert_eq!(src.placements.iter().filter(|p| p.block == "equipment").count(), 12);
+    // One retail objective from placement through palette to its flag: red's
+    // CTF flag spawn, crate palette `objects\multi\ctf\ctf_flag_spawn_point`.
+    let red = src
+        .placements
+        .iter()
+        .find(|p| p.object.as_ref().is_some_and(|o| o.name() == "ctf_flag_spawn_point") && p.mp.as_ref().unwrap().team == 0)
+        .unwrap();
+    assert_eq!(red.block, "crates");
+    let h2 = |path: &str| TagKey::new(FourCC(*b"weap"), path);
+    let table = |o: &Object| -> std::result::Result<TagKey, String> {
+        match o.name().as_str() {
+            "assault_rifle" | "smg" => Ok(h2("objects\\weapons\\rifle\\smg\\smg")),
+            "magnum" => Ok(h2("objects\\weapons\\pistol\\magnum\\magnum")),
+            "frag_grenade" => Ok(TagKey::new(FourCC(*b"eqip"), "objects\\weapons\\grenade\\frag_grenade\\frag_grenade")),
+            n => Err(format!("{n}: not in this test's table")),
+        }
+    };
+    let b = bases();
+    let bsps = [bsp()];
+    let level = Level {
+        key: TagKey::new(FourCC(*b"scnr"), format!("halo3\\{name}")),
+        bsps: &bsps,
+        fog: fog(),
+        bases: &b,
+        items: &table,
+    };
+    let c = convert(&src, &level).unwrap();
+    for l in c.report.lines() {
+        eprintln!("{l}");
+    }
+    eprintln!("starts {} flags {:?} items {}", c.report.starts, c.report.flags, c.report.items);
+    // 1 + 47 + 6 respawn points + 16 initial spawn points (8 modes, 2 teams).
+    assert_eq!(c.report.starts, 70);
+    assert_eq!(c.report.flags[&flag_type::CTF_FLAG_SPAWN], 2);
+    assert_eq!(c.report.flags[&flag_type::CTF_FLAG_RETURN], 2);
+    assert_eq!(c.report.flags[&flag_type::ODDBALL_SPAWN], 5);
+    assert_eq!(c.report.flags[&flag_type::TERRITORY], 5);
+    assert_eq!(c.report.flags[&flag_type::ASSAULT_BOMB_SPAWN], 3);
+    assert_eq!(c.report.flags[&flag_type::ASSAULT_BOMB_RETURN], 2);
+    assert_eq!((0..4).filter(|h| c.report.flags.contains_key(&(flag_type::HILL + h))).count(), 4);
+    // AR, SMG, two magnums, four frag grenades.
+    assert_eq!(c.report.items, 8);
+    let keys = |w: &str| c.report.unmapped.iter().filter(|u| u.key.path.contains(w)).count();
+    assert!(keys("respawn_zone") >= 1 && keys("juggernaut_destination_static") >= 1);
+    assert!(keys("gravity_hammer") >= 1 && keys("excavator") >= 1);
+    c.to_store().unwrap();
+}

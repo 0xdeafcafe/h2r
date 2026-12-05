@@ -195,7 +195,10 @@ fn store_packages(data_root: &Path) -> Vec<(Package, String)> {
                 content::Sha256::of(format!("store level {}", l.stem).as_bytes()),
             );
             manifest.base.derived = true;
-            let dir = content::store::tags_root(data_root).join("halo1/levels").join(&l.stem);
+            let dir = content::store::tags_root(data_root)
+                .join(l.folder)
+                .join("levels")
+                .join(&l.stem);
             // The level's rendered card (`h2 h1 cards`, docs/tools/h1/level-cards.md).
             if dir.join(STORE_CARD).is_file() {
                 manifest.package.image = Some(STORE_CARD.to_owned());

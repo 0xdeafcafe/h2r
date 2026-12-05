@@ -20,6 +20,10 @@ fn the_arguments_are_a_disc_maps_a_data_root_and_two_switches() {
     assert_eq!(a.maps, s(&["guardian", "riverworld"]));
     assert_eq!(a.data, Some("d".into()));
     assert!(a.force && a.dry_run);
+    assert_eq!(a.disc, None);
+    let with = parse(&s(&["--disc", "h2.iso"])).unwrap();
+    assert_eq!(with.disc, Some("h2.iso".into()));
+    assert!(parse(&s(&["--disc"])).is_err());
     let none = parse(&[]).unwrap();
     assert_eq!((none.iso, none.maps.is_empty(), none.force), (None, true, false));
     assert!(parse(&s(&["--map"])).is_err());
@@ -66,22 +70,48 @@ fn a_halo1_store_is_unchanged_and_refuses_halo3_keys() {
     assert!(matches!(e, StoreError::NotOwn { game: Game::Halo1, .. }), "{e}");
 }
 
-/// The disc tier: Guardian into an empty store. Every bitmap and the
-/// structure BSP convert or are named errors, a second import reuses
-/// every key, and no level is entered.
-#[test]
-#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
-fn disc_guardian_imports_into_a_temp_store() {
+fn iso() -> Option<PathBuf> {
     let iso = std::env::var_os("H3_ISO")
         .map(PathBuf::from)
         .unwrap_or_else(|| crate::repo_root().join("disc").join("halo3.iso"));
-    if !iso.is_file() {
+    iso.is_file().then_some(iso)
+}
+
+/// The Halo 2 disc whose global materials the collision materials index.
+fn h2_disc() -> Option<PathBuf> {
+    let h2 = std::env::var_os("H2_DISC")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| crate::repo_root().join("disc").join("halo2.iso"));
+    h2.is_file().then_some(h2)
+}
+
+/// The disc tier: Guardian into an empty store. Every bitmap and the
+/// structure BSP convert or are named errors, a second import reuses every
+/// key, and with no Halo 2 extracted the level is refused, naming the
+/// extract.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO) and the Halo 2 disc ($H2_DISC)"]
+fn disc_guardian_imports_into_a_temp_store() {
+    let Some(iso) = iso() else {
         eprintln!("skipped: no Halo 3 disc (set H3_ISO)");
         return;
-    }
+    };
     let data = tempfile::tempdir().unwrap();
     let maps = s(&["guardian"]);
-    let req = Request { iso: &iso, data: data.path(), maps: &maps, force: false, dry_run: false };
+    let Some(h2) = h2_disc() else {
+        eprintln!("skipped: no Halo 2 disc (set H2_DISC)");
+        return;
+    };
+    let content = crate::repo_root().join("content");
+    let req = Request {
+        iso: &iso,
+        data: data.path(),
+        h2_disc: &h2,
+        maps: &maps,
+        content: &content,
+        force: false,
+        dry_run: false,
+    };
     let sum = import(&req, &mut |l| eprintln!("{l}")).unwrap();
     let m = &sum.maps[0];
     assert!(!m.skipped);
@@ -95,6 +125,11 @@ fn disc_guardian_imports_into_a_temp_store() {
         m.bsps.new,
         m.errors.len()
     );
+    // No Halo 2 in the store: the level is refused under its scenario's key.
+    assert!(!m.level.entered);
+    assert!(m.level.refused.iter().any(|w| w.contains("beavercreek") && w.contains("h2 tags extract")), "{:?}", m.level.refused);
+    let scenario = m.level.scenario.clone().expect("the scenario was read");
+    assert_eq!(scenario.path, "halo3\\levels\\multi\\guardian\\guardian");
 
     let root = content::store::tags_root(data.path());
     let store = Store::open_game(Game::Halo3, &root).unwrap();
@@ -102,8 +137,9 @@ fn disc_guardian_imports_into_a_temp_store() {
     // Names that fold to one key are one key: never more keys than puts.
     assert!(keys > 0 && keys <= m.bitmaps.new + m.bsps.new);
     assert!(store.keys().all(|k| Game::Halo3.owns(k)));
-    assert_eq!(error_count(&store), m.errors.len());
-    assert_eq!(store.level_names().len(), 0, "no level is entered yet");
+    assert_eq!(error_count(&store), m.errors.len() + 1, "the conversion errors and the level's");
+    assert_eq!(store.level_names().len(), 0, "no level is entered without Halo 2");
+    assert!(store.refused_levels().contains_key("guardian"));
     assert_eq!(store.converter().as_deref(), Some(converter_version().as_str()));
     drop(store);
 
@@ -117,4 +153,119 @@ fn disc_guardian_imports_into_a_temp_store() {
     assert_eq!(f.errors.len(), m.errors.len());
     let store = Store::open_game(Game::Halo3, &root).unwrap();
     assert_eq!(store.keys().count(), keys);
+}
+
+/// A temporary store over an extracted one: its top files copied, every
+/// other file a symbolic link in a folder tree of its own, and no Halo 3
+/// folder. The import writes only new files (`tags/halo3/`, `halo3/`, new
+/// raw hashes) and replaces files by rename, so the extracted store is
+/// never written.
+#[cfg(unix)]
+fn linked_store(from: &Path, to: &Path) {
+    fn mirror(from: &Path, to: &Path, top: bool) {
+        std::fs::create_dir_all(to).unwrap();
+        for e in std::fs::read_dir(from).unwrap() {
+            let e = e.unwrap();
+            let name = e.file_name();
+            if (top || from.ends_with("tags")) && name == "halo3" {
+                continue;
+            }
+            let (src, dst) = (e.path(), to.join(&name));
+            if e.file_type().unwrap().is_dir() {
+                mirror(&src, &dst, false);
+            } else if top {
+                std::fs::copy(&src, &dst).unwrap();
+            } else {
+                std::os::unix::fs::symlink(&src, &dst).unwrap();
+            }
+        }
+    }
+    mirror(from, to, true);
+}
+
+/// The disc tier with Halo 2: Guardian imported into a temporary store over
+/// an extracted one (`$H2_TAGS`, default `<data>/tags`, with Halo 1 imported
+/// for the halo1 sandbox) is entered with its starts, flags and items and
+/// its unmapped entries named, and builds on load under the halo2 and halo1
+/// sandboxes with each sandbox's items.
+#[test]
+#[cfg(unix)]
+#[ignore = "reads the Halo 3 and Halo 2 discs ($H3_ISO, $H2_DISC) and a store with Halo 2 extracted and Halo 1 imported ($H2_TAGS)"]
+fn disc_guardian_enters_and_builds_under_both_sandboxes() {
+    use workspace::level_sandbox::{build_file, level_ref};
+    use workspace::sandbox::{checkout_dirs, read_dirs, resolve_in};
+    let Some(iso) = iso() else {
+        eprintln!("skipped: no Halo 3 disc (set H3_ISO)");
+        return;
+    };
+    let extracted = std::env::var_os("H2_TAGS")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| content::store::tags_root(&content::store::default_data_root()));
+    if !crate::h1_store_import::halo2_extracted(&extracted) {
+        eprintln!("skipped: no Halo 2 extracted at {} (set H2_TAGS)", extracted.display());
+        return;
+    }
+    let data = tempfile::tempdir().unwrap();
+    let root = content::store::tags_root(data.path());
+    linked_store(&extracted, &root);
+    let maps = s(&["guardian"]);
+    let content = crate::repo_root().join("content");
+    let Some(h2) = h2_disc() else {
+        eprintln!("skipped: no Halo 2 disc (set H2_DISC)");
+        return;
+    };
+    let req = Request {
+        iso: &iso,
+        data: data.path(),
+        h2_disc: &h2,
+        maps: &maps,
+        content: &content,
+        force: false,
+        dry_run: false,
+    };
+    let sum = import(&req, &mut |l| eprintln!("{l}")).unwrap();
+    let l = &sum.maps[0].level;
+    assert!(l.entered, "{:?}", l.refused);
+    let r = l.report.as_ref().unwrap();
+    // 1 starting location + 47 + 6 respawn points + 16 initial spawn points.
+    assert_eq!(r.starts, 70);
+    // CTF 2 + 2, assault 3 + 2, oddball 5, territories 5, and the hills'
+    // corners (four hills, a box's 4 or a circle's 8 each).
+    let objectives = r.flags.iter().filter(|(t, _)| **t < 11).map(|(_, n)| n).sum::<usize>();
+    assert_eq!(objectives, 19, "{:?}", r.flags);
+    assert!(r.flag_count() >= 19 + 4 * 4, "{:?}", r.flags);
+    assert!(r.items > 0 && r.items <= 32, "{}", r.items);
+    let named = |part: &str| l.unmapped.iter().any(|(k, _)| k.path.contains(part));
+    for part in ["respawn_zone", "juggernaut", "gravity_hammer", "excavator"] {
+        assert!(named(part), "{part} is not named: {:?}", l.unmapped);
+    }
+    let store = Store::open_game(Game::Halo3, &root).unwrap();
+    let entry = store.level("guardian").expect("the entry");
+    assert_eq!(entry.sandbox, "halo2");
+    assert_eq!(Some(&entry.scenario), l.scenario.as_ref());
+    drop(store);
+
+    // Discovery: the level and its store folder.
+    let found = h1store::LevelEntry::find(&root, "guardian").unwrap().unwrap();
+    assert_eq!(found.0, Game::Halo3);
+    let dirs = checkout_dirs(&crate::repo_root()).unwrap();
+    let set = resolve_in(read_dirs(&dirs).unwrap(), &root).unwrap();
+    let level = level_ref(&root, "guardian").unwrap();
+    assert_eq!(level.game, Some(Game::Halo3));
+    for (sandbox, rifle) in [
+        ("halo2", "objects\\weapons\\rifle\\smg\\smg"),
+        ("halo1", "halo1\\weapons\\assault rifle\\assault rifle"),
+    ] {
+        if set.get(sandbox).is_none() {
+            assert_eq!(sandbox, "halo1", "the store has no {sandbox} sandbox");
+            eprintln!("skipped halo1: the store has no Halo 1 imported (h2 import halo1)");
+            continue;
+        }
+        let built = build_file(&root, &set, &level, sandbox).unwrap_or_else(|e| panic!("{sandbox}: {e}"));
+        let m = map::Map::from_reader(std::io::Cursor::new(built.bytes)).unwrap();
+        let names: Vec<String> = m.tags().iter().filter_map(|t| t.name.clone()).collect();
+        assert!(names.iter().any(|n| n == rifle), "{sandbox}: no {rifle}");
+        assert!(names.iter().any(|n| n == "halo3\\levels\\multi\\guardian\\guardian"), "{sandbox}: no scenario");
+        eprintln!("{sandbox}: {} tags, {} swapped, {} dropped", built.tags, built.applied.swapped, built.applied.dropped);
+    }
 }

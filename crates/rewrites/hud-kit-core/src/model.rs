@@ -817,6 +817,20 @@ pub trait Describe {
     fn monitor(&self) -> bool {
         false
     }
+    /// The split-screen modes in which the HUD draws only some of its
+    /// widgets, by design: the `modes` check does not call such a block
+    /// "drawn in part" there (the Firefight block keeps its lives line and
+    /// pips in a quarter screen, one line lower).
+    fn partial_modes(&self) -> &'static [Mode] {
+        &[]
+    }
+    /// The split-screen modes in which the HUD's block sits over the
+    /// prompt line's five-line box by design, so the `retail` check does
+    /// not reserve it there (a bottom-right block of the frame's height
+    /// cannot be clear of it; the prompt text is left-justified and short).
+    fn over_prompt_modes(&self) -> &'static [Mode] {
+        &[]
+    }
     /// The sample poses of the HUD's world marks in the state `state`,
     /// for the preview and the checks: world units in a scene of the
     /// state's own, whose origin the preview puts at its world sample.

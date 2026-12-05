@@ -392,6 +392,18 @@ impl Describe for Firefight {
         Some("Firefight runs on multiplayer maps; its enemies meter is the energy sword's battery strip, which a campaign player HUD may lack")
     }
 
+    /// The quarter screen draws the lives and progress lines and the pips
+    /// alone (the file's header).
+    fn partial_modes(&self) -> &'static [crate::Mode] {
+        &[crate::Mode::Quarter]
+    }
+
+    /// The block rises 125 pixels from the corner, through the prompt
+    /// line's box, in the split screens.
+    fn over_prompt_modes(&self) -> &'static [crate::Mode] {
+        &[crate::Mode::Half, crate::Mode::Quarter]
+    }
+
     /// Firefight is a game of its own: never on the screen with a
     /// superbounce game's HUDs, and its block, at the bottom right, never
     /// meets the Forge readout's.

@@ -111,7 +111,10 @@ last surface has flag `0x10`). The engine fills in every pointer and
 vtable at load (`0x002122b0` → `0x00246c60`, which skips a BSP with no
 surfaces); the tag's own bytes that matter are the box and the code.
 `tags::collision::BspPhysics` decodes them; `h1objects::coll` writes them
-for converted Halo 1 objects.
+for converted Halo 1 objects. A structure BSP's instanced geometry
+definition carries one slot at `+0xb0` (the engine's `[definition + 0xb4]`
+collection, tree at `+0x40`); `h1convert::bsp_physics::slot` writes both
+([geometry.md](../../tools/h3/geometry.md), "Instance physics").
 
 ### `hlmt` region bytes
 

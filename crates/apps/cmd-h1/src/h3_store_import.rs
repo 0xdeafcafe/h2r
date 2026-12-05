@@ -1,23 +1,26 @@
-//! `h2 import halo3` into the tag store: Halo 3's bitmaps and structure BSPs
-//! of a map set, under `halo3\` (docs/tools/h3/import.md, "Import CLI";
+//! `h2 import halo3` into the tag store: Halo 3's bitmaps, structure BSPs and
+//! level of a map set, under `halo3\` (docs/tools/h3/import.md, "Import CLI";
 //! docs/tools/h1/asset-store.md, "One store, several games").
 //!
 //! It sits beside `h2 import halo1` ([`crate::h1_store_import`]) and uses the
 //! same [`h1store::Store`], opened for [`Game::Halo3`]: its files are in
 //! `<store>/halo3/`, its keys carry the `halo3\` prefix. Per map of the
 //! request (default `guardian`), the import opens the map and the shared maps
-//! its `play` tag names ([`h3map::disc::open_set`]) and runs two steps:
+//! its `play` tag names ([`h3map::disc::open_set`]) and runs three steps:
 //!
 //! | Step | Entry | Puts |
 //! |---|---|---|
 //! | bitmaps | `h3_assets::store::to_store`, each `bitm` of the map | `halo3\<path>.bitm` |
 //! | structure | `h3convert::structure::convert` and `to_store`, each structure BSP | `halo3\<bsp path>.sbsp` and `.ltmp` |
+//! | level | [`crate::h3_store_level::level`]: the placeholder shaders, `h3convert::scenario::convert`, the entry | `halo3\<rm path>.shad`, `halo3\<scenario path>.scnr`, `halo3/levels/<stem>.toml` |
 //!
 //! A tag that does not convert (an interleaved bitmap, an image with no pixels
 //! in the file, a BSP the writer refuses) is a named error recorded under its
 //! key and the map's stem, as for Halo 1 (`h2 h1 store errors` reads them);
-//! the other tags import. No level entry is written: that is slice 6.
+//! the other tags import. So is each placement or field the scenario
+//! conversion leaves out, under its Halo 3 tag's key (docs/tools/h3/scenario.md).
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::BufReader;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -27,6 +30,7 @@ use anyhow::{Context, Result, anyhow};
 use h1store::key::Game;
 use h1store::{Built, LevelKind, Outcome, Source, SourceKind, Store};
 use h3_assets::store::{Ctx, Sink};
+use h3convert::scenario::BspRef;
 use h3convert::structure;
 use h3map::bitmap::Pages;
 use h3map::disc;
@@ -34,25 +38,34 @@ use map::FourCC;
 use sha2::{Digest, Sha256};
 use tags::repo::TagKey;
 
+use crate::h3_store_level::{self, LevelInputs, LevelStep};
+
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 1;
+pub const CONVERTER: u32 = 3;
 
 /// The maps imported when none is asked for.
 pub const DEFAULT_MAPS: &[&str] = &["guardian"];
 
-const USAGE: &str = "usage: h2 import halo3 [halo3.iso] [--map NAME]... [--data DIR] [--force]
-                        [--dry-run]
+const USAGE: &str = "usage: h2 import halo3 [halo3.iso] [--map NAME]... [--data DIR] [--disc halo2.iso]
+                        [--force] [--dry-run]
 
-Imports Halo 3's bitmaps and structure BSPs into the tag store (<data>/tags)
-under halo3\\, converted to Halo 2 tags. Per map (default guardian; --map may
-be given more than once) it opens the map and the shared maps it reads, and
-converts every bitmap and every structure BSP. A tag that does not convert
-(an interleaved bitmap, an image with no pixels in the file) is a named
-error, listed by `h2 h1 store errors`; the others import. A map whose
-SHA-256 is recorded under this converter is skipped; --force converts it
-again. The disc defaults to disc/halo3.iso. --data is the data root, as for
-`h2 play`. No level is entered yet.";
+Imports a Halo 3 level into the tag store (<data>/tags) under halo3\\,
+converted to Halo 2 tags. Per map (default guardian; --map may be given more
+than once) it opens the map and the shared maps it reads, converts every
+bitmap and every structure BSP, then the scenario (its starts, netgame flags
+and items, with the level's authored fog from content/halo3/levels/<map>.toml
+and its items from the sandbox rows), and enters the level: the game lists
+it and builds it on load under the halo1 and halo2 sandboxes. Halo 2 must be
+extracted into the store first (h2 tags extract): the level is written over
+a retail level's elements and names Halo 2's items. A tag that does not
+convert, and each placement or field the scenario conversion leaves out, is
+a named error, listed by `h2 h1 store errors`; the others import. A map
+whose SHA-256 is recorded under this converter is skipped; --force converts
+it again. The disc defaults to disc/halo3.iso. --data is the data root, as
+for `h2 play`. --disc is the Halo 2 disc whose global materials the
+collision materials index: $H2_DISC, else halo2.iso beside the Halo 3 disc,
+else disc/halo2.iso.";
 
 /// What an import is asked to do.
 pub struct Request<'a> {
@@ -60,8 +73,14 @@ pub struct Request<'a> {
     pub iso: &'a Path,
     /// The data root; the store is `<data>/tags`.
     pub data: &'a Path,
+    /// The Halo 2 disc: its globals' material names are the indices the
+    /// collision materials are written with (`h3convert::materials`).
+    pub h2_disc: &'a Path,
     /// The maps (stems) to import.
     pub maps: &'a [String],
+    /// The checkout's `content` folder: the level content and sandbox rows
+    /// ([`crate::h3_store_level`]).
+    pub content: &'a Path,
     /// Convert every map again.
     pub force: bool,
     /// Say what would be imported; write nothing.
@@ -80,7 +99,8 @@ pub struct Counts {
 }
 
 impl Counts {
-    fn add(&mut self, o: &Outcome) {
+    /// Counts one put.
+    pub fn add(&mut self, o: &Outcome) {
         match o {
             Outcome::New => self.new += 1,
             Outcome::Reused { .. } => self.reused += 1,
@@ -103,6 +123,8 @@ pub struct MapReport {
     /// Each tag that did not convert: its key and the named reason. All are
     /// recorded in the store.
     pub errors: Vec<(TagKey, String)>,
+    /// The level step: the scenario, its unmapped entries, the entry.
+    pub level: LevelStep,
 }
 
 impl MapReport {
@@ -113,13 +135,14 @@ impl MapReport {
         }
         let (b, s) = (&self.bitmaps, &self.bsps);
         format!(
-            "{}: bitmaps new {} reused {}; structure tags new {} reused {}; {} conversion error(s)",
+            "{}: bitmaps new {} reused {}; structure tags new {} reused {}; {} conversion error(s); {}",
             self.stem,
             b.new,
             b.reused,
             s.new,
             s.reused,
-            self.errors.len()
+            self.errors.len(),
+            self.level.line()
         )
     }
 }
@@ -167,6 +190,9 @@ pub struct Args {
     pub iso: Option<PathBuf>,
     /// The data root.
     pub data: Option<PathBuf>,
+    /// The Halo 2 disc (`--disc`; `None`: `$H2_DISC`, `halo2.iso` beside
+    /// the Halo 3 disc, else `disc/halo2.iso`).
+    pub disc: Option<PathBuf>,
     /// The maps (`--map`); none is [`DEFAULT_MAPS`].
     pub maps: Vec<String>,
     /// `--force`.
@@ -177,7 +203,8 @@ pub struct Args {
 
 /// Parses the arguments after `h2 import halo3`.
 pub fn parse(args: &[String]) -> Result<Args, String> {
-    let mut a = Args { iso: None, data: None, maps: Vec::new(), force: false, dry_run: false };
+    let mut a =
+        Args { iso: None, data: None, disc: None, maps: Vec::new(), force: false, dry_run: false };
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
@@ -185,6 +212,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             "--dry-run" => a.dry_run = true,
             "--map" => a.maps.push(it.next().ok_or("--map needs a map name")?.to_ascii_lowercase()),
             "--data" => a.data = Some(it.next().ok_or("--data needs a folder")?.into()),
+            "--disc" => a.disc = Some(it.next().ok_or("--disc needs a Halo 2 disc")?.into()),
             s if s.starts_with("--") => return Err(format!("unknown option {s}")),
             _ if a.iso.is_none() => a.iso = Some(arg.into()),
             _ => return Err(format!("unexpected argument {arg}")),
@@ -207,14 +235,33 @@ pub fn run(args: &[String]) -> Result<()> {
     } else {
         a.maps
     };
+    let content_dir = crate::repo_root().join("content");
+    let h2_disc = a
+        .disc
+        .or_else(|| std::env::var_os("H2_DISC").map(PathBuf::from))
+        .unwrap_or_else(|| {
+            let beside = iso.with_file_name("halo2.iso");
+            if beside.is_file() { beside } else { crate::repo_root().join("disc").join("halo2.iso") }
+        });
     let sum = import(
-        &Request { iso: &iso, data: &data, maps: &maps, force: a.force, dry_run: a.dry_run },
+        &Request {
+            iso: &iso,
+            data: &data,
+            h2_disc: &h2_disc,
+            maps: &maps,
+            content: &content_dir,
+            force: a.force,
+            dry_run: a.dry_run,
+        },
         &mut |s| println!("{s}"),
     )?;
-    let errors: usize = sum.maps.iter().map(|m| m.errors.len()).sum();
+    let errors: usize = sum.maps.iter().map(|m| m.errors.len() + m.level.unmapped.len()).sum();
+    let entered: Vec<&str> =
+        sum.maps.iter().filter(|m| m.level.entered).map(|m| m.stem.as_str()).collect();
     println!(
-        "{} map(s) imported, {errors} conversion error(s); store {}",
+        "{} map(s) imported, {errors} named error(s); levels entered: {}; store {}",
         sum.maps.iter().filter(|m| !m.skipped).count(),
+        if entered.is_empty() { "none".to_owned() } else { entered.join(", ") },
         content::store::tags_root(&data).display()
     );
     Ok(())
@@ -232,6 +279,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         }
         return Ok(Summary::default());
     }
+    let globals = halo2_globals(r.h2_disc)?;
     let mut store =
         Store::open_game(Game::Halo3, &root).map_err(|e| anyhow!("{}: {e}", root.display()))?;
     let version = converter_version();
@@ -255,13 +303,25 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         store.clear_level_errors(&source.stem);
         let mut report = MapReport { stem: source.stem.clone(), ..MapReport::default() };
         bitmaps(&mut store, &source, &mut set, &mut report)?;
-        structures(&mut store, &source, &mut set, &mut report);
+        let mut variants = BTreeMap::new();
+        let (bsps, materials) = structures(&mut store, &source, &mut set, &globals, &mut report, &mut variants);
         for (key, why) in &report.errors {
             store.record_error(&source.stem, key, why).map_err(|e| anyhow!("{e}"))?;
         }
+        let inputs = LevelInputs { content: r.content, root: &root, bsps: &bsps, materials: &materials };
+        report.level = h3_store_level::level(&mut store, &source, &mut set, &inputs, &mut variants);
         say(report.line());
         for (key, why) in &report.errors {
             say(format!("  {key}: {why}"));
+        }
+        for line in &report.level.rows {
+            say(format!("  row {line}"));
+        }
+        for (key, why) in &report.level.unmapped {
+            say(format!("  {key}: {why}"));
+        }
+        for why in &report.level.refused {
+            say(format!("  {why}"));
         }
         store
             .add_source(&source, &file, &sha, std::slice::from_ref(&source.stem))
@@ -303,46 +363,83 @@ fn bitmap_key(name: &str) -> TagKey {
         .unwrap_or_else(|_| TagKey::new(FourCC(*b"bitm"), format!("{}{name}", Game::Halo3.prefix())))
 }
 
-/// Every structure BSP of the map: the `sbsp` and its `ltmp`.
+/// The names of Halo 2's global materials, in order, from the Halo 2 disc's
+/// `beavercreek.map` (every base map has the same globals; the Halo 1
+/// import's default base is this one).
+fn halo2_globals(disc: &Path) -> Result<Vec<String>> {
+    let bytes = crate::h1_cmd::read_h2_map(disc, "beavercreek")?;
+    let mut map = map::Map::from_reader(std::io::Cursor::new(bytes))
+        .map_err(|e| anyhow!("{}: beavercreek.map: {e}", disc.display()))?;
+    let meta = tags::object::Metadata::read(&mut map)
+        .map_err(|e| anyhow!("{}: beavercreek.map: {e}", disc.display()))?;
+    let names = h1convert::materials::global_materials(&mut map, &meta).map_err(|e| anyhow!("{e}"))?;
+    if names.is_empty() {
+        return Err(anyhow!("{}: beavercreek.map has no global materials", disc.display()));
+    }
+    Ok(names)
+}
+
+/// Every structure BSP of the map: the `sbsp` and its `ltmp`. Returns each
+/// BSP as the scenario names it, in the scenario's order (`None` for one
+/// that did not convert or put), and the material keys they name.
 fn structures<R: std::io::Read + std::io::Seek>(
     store: &mut Store,
     source: &Source,
     set: &mut h3map::resource::MapSet<R>,
+    globals: &[String],
     report: &mut MapReport,
-) {
+    variants: &mut BTreeMap<TagKey, String>,
+) -> (Vec<Option<BspRef>>, BTreeSet<TagKey>) {
     let prefix = Game::Halo3.prefix();
+    let mut refs = Vec::new();
+    let mut materials = BTreeSet::new();
     let names = match structure::bsp_names(set) {
         Ok(n) => n,
         Err(e) => {
             let key = structure::key(prefix, FourCC(*b"sbsp"), &source.stem);
             report.errors.push((key, e.to_string()));
-            return;
+            return (refs, materials);
         }
     };
     for (n, name) in names.iter().enumerate() {
         let key = structure::key(prefix, FourCC(*b"sbsp"), name);
         let built = catch_unwind(AssertUnwindSafe(|| {
             let c = structure::convert(set, n, prefix)?;
-            c.to_store()
+            let pair = c.to_store(globals)?;
+            Ok::<_, h3convert::Error>((c, pair))
         }));
-        let pair = match built {
-            Ok(Ok(pair)) => pair,
+        let (c, pair) = match built {
+            Ok(Ok(done)) => done,
             Ok(Err(e)) => {
                 report.errors.push((key, e.to_string()));
+                refs.push(None);
                 continue;
             }
             Err(_) => {
                 report.errors.push((key, "the conversion panicked".into()));
+                refs.push(None);
                 continue;
             }
         };
+        let mut put = true;
         for b in &pair {
             match store.put_built(source, CONVERTER, b) {
-                Ok(o) => report.bsps.add(&o),
-                Err(e) => report.errors.push((b.tag.key.clone(), e.to_string())),
+                Ok(o) => {
+                    report.bsps.add(&o);
+                    if let Outcome::Variant(v) | Outcome::Reused { variant: Some(v) } = &o {
+                        variants.insert(b.tag.key.clone(), v.clone());
+                    }
+                }
+                Err(e) => {
+                    report.errors.push((b.tag.key.clone(), e.to_string()));
+                    put = false;
+                }
             }
         }
+        materials.extend(h3_store_level::material_keys(&c));
+        refs.push(put.then(|| h3_store_level::bsp_ref(&c)));
     }
+    (refs, materials)
 }
 
 /// Whether Halo 3's `halo3\` keys of a store have an error recorded: what
