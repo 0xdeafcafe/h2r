@@ -2,8 +2,10 @@
 //! cache writes staged until the last child has been visited.
 
 mod adjust;
+mod cache_store;
 mod explain;
 mod functions;
+mod light_pass;
 mod lighting;
 mod lod_carry;
 mod overlay;
@@ -14,10 +16,11 @@ mod staged;
 mod viewmodels;
 mod view;
 pub use view::{publish as publish_records, view_record};
+pub(super) use view::rect_camera;
 use view::SceneView;
 pub(crate) use viewmodels::{append as append_viewmodels, own_body_wanted, refuse_own_body};
 pub use explain::{NoRecords, ObjectFacts, SCENE_LIGHT_WORDS, object_facts, scene_lights, why_no_records};
-pub use lighting::{SAMPLE_FRAME_DEPTH, sample_first_person, sample_roots};
+pub use light_pass::{SAMPLE_FRAME_DEPTH, sample_first_person, sample_roots};
 
 use frame_types::draw_reach;
 use records::ObjectRecord;
@@ -68,6 +71,10 @@ struct Scene<'a, 'v, 'c> {
     /// frames ([`lod_carry`]); `None` for the guest's setup, whose record
     /// keeps them, and the display views.
     carry: Option<&'c lod_carry::Carry>,
+    /// The records the sim published for the view: the frame path's
+    /// answers for each object ([`cache_store`], the geometry answer);
+    /// `None` where the setup reads the guest's.
+    published: Option<&'v frame_scene::ObjectRecords>,
 }
 
 #[derive(Clone, Copy)]
@@ -331,6 +338,7 @@ fn setup(m: &dyn GuestMemory, cpu: &CpuAbi, lod: LodDetail) -> Result<Output> {
         geometry: None,
         view: SceneView::Guest,
         carry: None,
+        published: None,
         objects,
         frame: m.u32(FRAME)?,
         vis,
@@ -457,7 +465,9 @@ const RECORD_TABLE: u32 = 32;
 /// the guest's geometry cache (section `+0x34`), so a model only the
 /// native renderer loaded (a weapon on the ground, a grenade) would read
 /// no parts there and draw nothing.
-fn record_parts(m: &mut Staged<'_>, count: u32, parts: &MountedSections<'_>) -> Result<RecordParts> {
+fn record_parts(
+    m: &mut Staged<'_>, count: u32, parts: &MountedSections<'_>, view: SceneView<'_>,
+) -> Result<RecordParts> {
     use engine::render::light_gather::first_person_items as items;
     let mut out = vec![Vec::new(); count as usize];
     let mut skipped = vec![Vec::new(); count as usize];
@@ -469,7 +479,7 @@ fn record_parts(m: &mut Staged<'_>, count: u32, parts: &MountedSections<'_>) -> 
         for i in 0..n {
             m.set_u16(items::RECORDS + 2 * i, (first + i) as u16)?;
         }
-        let made = items::mounted_records_by(&*m, 0, parts).map_err(|_| Refusal::PartItems)?;
+        let made = items::mounted_records_by(&*m, 0, parts, view.items()).map_err(|_| Refusal::PartItems)?;
         for s in made.skipped {
             let why = match s.part {
                 Some(part) => format!("part {part}: {}", s.why),
@@ -574,7 +584,8 @@ pub fn display_model(
 pub fn display_model_why(
     m: &dyn GuestMemory, handle: u32, lod: LodDetail, geometry: Option<DisplayGeometry<'_>>,
 ) -> std::result::Result<(frame_scene::ObjectFrame, u32, Vec<DisplaySection>), String> {
-    let mut models = model_records(m, SceneView::Guest, handle, lod, geometry, None).map_err(|why| format!("{why:?}"))?;
+    let mut models =
+        model_records(m, SceneView::Guest, handle, lod, geometry, None, None).map_err(|why| format!("{why:?}"))?;
     match models.len() {
         1 => Ok(models.pop().unwrap()),
         n => Err(format!("{n} records (suppressed, faded out or no model selected when 0)")),
@@ -587,14 +598,18 @@ type ModelSections = (frame_scene::ObjectFrame, u32, Vec<DisplaySection>);
 /// object or one without a selected model contributes no records.
 /// The root and its attachments' records for one_frame. Sections remap
 /// their nodes from `mounted`, the native renderer's models, and their
-/// parts are `parts`' sections of the same models. The view's globals are
-/// `view`, the record the sim published after the view's lighting step
-/// ([`publish_records`]); none is read from the guest.
+/// parts are `parts`' sections of the same models. The view's globals,
+/// each object's lighting record and its geometry answer are `records`,
+/// what the sim published after the view's lighting step
+/// ([`publish_records`]); none is read from the guest, and an object the
+/// walk reaches that is not in `records` is refused
+/// (`LightingRefusal::Unpublished`).
 pub fn frame_models(
-    m: &dyn GuestMemory, view: &frame_scene::ViewRecord, handle: u32, lod: LodDetail, mounted: DisplayGeometry<'_>,
-    parts: &MountedSections<'_>,
+    m: &dyn GuestMemory, records: &frame_scene::ObjectRecords, handle: u32, lod: LodDetail,
+    mounted: DisplayGeometry<'_>, parts: &MountedSections<'_>,
 ) -> std::result::Result<Vec<ModelSections>, FrameModelsError> {
-    model_records(m, SceneView::Record(view), handle, lod, Some(mounted), Some(parts)).map_err(|why| match why {
+    let view = SceneView::Record(&records.view);
+    model_records(m, view, handle, lod, Some(mounted), Some(parts), Some(records)).map_err(|why| match why {
         // The frame step reads matrices and never builds them
         // (docs/rewrites/sim-bridge/sim-render-split.md, "2. Node matrices"): a pose
         // no tick has built yet is a named gap, not a refusal to panic on.
@@ -643,9 +658,10 @@ impl std::fmt::Display for FrameModelsError {
 
 /// `parts`: one_frame's walk ([`frame_models`]), with the attachments and
 /// each record's parts; `None` for the display views' root alone.
-fn model_records(
-    m: &dyn GuestMemory, view: SceneView<'_>, handle: u32, lod: LodDetail, geometry: Option<DisplayGeometry<'_>>,
-    parts: Option<&MountedSections<'_>>,
+/// `published`: the frame path's records ([`frame_models`]).
+fn model_records<'v>(
+    m: &dyn GuestMemory, view: SceneView<'v>, handle: u32, lod: LodDetail, geometry: Option<DisplayGeometry<'_>>,
+    parts: Option<&MountedSections<'_>>, published: Option<&'v frame_scene::ObjectRecords>,
 ) -> Result<Vec<ModelSections>> {
     let attachments = parts.is_some();
     let objects = Pool::read(m, ptr(m, OBJECTS)?, 12)?;
@@ -659,7 +675,7 @@ fn model_records(
     let carry = attachments.then(lod_carry::Carry::shared);
     let scene = Scene {
         tags: ptr(m, TAGS)?, objects, frame: view.frame(m)?, vis: MAIN_VIS,
-        kind: 0, retry: false, lod, private: true, geometry, view, carry: carry.as_ref(),
+        kind: 0, retry: false, lod, private: true, geometry, view, carry: carry.as_ref(), published,
     };
     let tags = scene.tags;
     // LOD Distance's reach carries the disappear and fade distances out
@@ -692,7 +708,12 @@ fn model_records(
         group: 31, group_cookie: NONE, group_counter: 0, attachment: NONE,
         mirror_alpha: 0., effect_alpha: 0., group_depth: 0., mirror_mode: false,
     };
-    let mut overlay = Staged::new(m);
+    // The frame path's walk holds its objects' lighting records itself
+    // (`cache_store`); the display views read the guest's cache.
+    let mut overlay = match published {
+        Some(published) => Staged::new(m).holding(cache_store::Records::new(published)),
+        None => Staged::new(m),
+    };
     overlay.set_u32(palette::PALETTE_CURSOR, 0)?;
     let prepared = sections::prepare(&mut overlay, scene, handle, state)?;
     // Function and variant overlays draw in the frame step: `Walk::visit`
@@ -736,7 +757,7 @@ fn model_records(
     let count = overlay.u32(records::COUNT)?;
     // one_frame draws each part in the layers its item names.
     let (mut parts, mut skipped, mut native) = match parts {
-        Some(mounted) => record_parts(&mut overlay, count, mounted)?,
+        Some(mounted) => record_parts(&mut overlay, count, mounted, view)?,
         None => (Vec::new(), Vec::new(), Vec::new()),
     };
     let read = crate::native_world::Mem(&mut overlay);
@@ -771,7 +792,9 @@ fn model_records(
         let slot = match found {
             Some(slot) => slot,
             None => {
-            let mut frame = objects::read_object(&read, owner).ok_or(Refusal::ObjectModel(
+            // Its lighting is the record the setup lit (the walk's own on
+            // the frame path), never the render-state cache's.
+            let mut frame = objects::read_object_unlit(&read, owner).ok_or(Refusal::ObjectModel(
                 ObjectModelRefusal::OwnerRead { object: owner },
             ))?;
             frame.lighting = Some(frame_scene::Lighting::read(&read, lighting).ok_or(
@@ -1024,7 +1047,12 @@ impl Walk<'_, '_, '_> {
                     group_depth: record_state.group_depth,
                     sphere: (record_state.centre, record_state.radius),
                 };
-                let writes = record.plan(m, self.scene.lod.pixel_multiplier(), self.scene.geometry.is_some())?;
+                let writes = record.plan(
+                    m,
+                    self.scene.lod.pixel_multiplier(),
+                    self.scene.geometry.is_some(),
+                    self.scene.view.rect(),
+                )?;
                 let before = m.u32(records::COUNT)?;
                 m.apply(writes)?;
                 if m.u32(records::COUNT)? == before.wrapping_add(1) {
@@ -1355,13 +1383,13 @@ mod setup_tests {
         assert_eq!([pose(&m, ROOT), pose(&m, CHILD)], before);
     }
 
-    /// [`frame_models`] with the view's record taken from `m` as the
-    /// publisher takes it after the lighting step.
+    /// [`frame_models`] with the view's records taken from `m` as the
+    /// publisher takes them after the lighting step.
     fn frame_models_now(
         m: &FakeGuest, handle: u32, lod: LodDetail, mounted: DisplayGeometry<'_>, parts: &MountedSections<'_>,
     ) -> std::result::Result<Vec<ModelSections>, FrameModelsError> {
-        let view = view::view_record(m).expect("the fixture's view globals read");
-        frame_models(m, &view, handle, lod, mounted, parts)
+        let records = view::publish(m, &[handle]).expect("the fixture's records read");
+        frame_models(m, &records, handle, lod, mounted, parts)
     }
 
     /// Every model mounted with two empty section remaps.
@@ -1415,10 +1443,10 @@ mod setup_tests {
     #[test]
     fn frame_models_reads_the_views_globals_from_the_record_not_the_arena() {
         let (mut m, _) = fixture();
-        let view = view::view_record(&m).unwrap();
+        let records = view::publish(&m, &[ROOT_HANDLE]).unwrap();
         m.put_u32(sections::FIRST_PERSON_OWNER, ROOT_HANDLE);
         assert!(frame_models_now(&m, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).is_err());
-        let frames = frame_models(&m, &view, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap();
+        let frames = frame_models(&m, &records, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).unwrap();
         let handles: Vec<_> = frames.iter().map(|(frame, _, _)| frame.handle).collect();
         assert_eq!(handles, [ROOT_HANDLE, CHILD_HANDLE]);
     }
@@ -1730,6 +1758,113 @@ mod setup_tests {
         assert_eq!(lod_carry::carried(ROOT_HANDLE, 0), None, "the deleted handle's row is dropped");
     }
 
+    /// Each object's lighting words and drawn sections, as [`frame_models`]
+    /// gives them for `records`.
+    fn lit_sections(m: &FakeGuest, records: &frame_scene::ObjectRecords) -> Vec<(u32, [u32; frame_scene::LIGHTING_WORDS], Vec<u16>)> {
+        lod_carry::forget();
+        frame_models(m, records, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts)
+            .unwrap()
+            .into_iter()
+            .map(|(frame, _, sections)| {
+                let words = frame.lighting.expect("each object is lit").words;
+                (frame.handle, words, sections.iter().map(|s| s.section).collect())
+            })
+            .collect()
+    }
+
+    /// The frame path keeps its objects' lighting records itself
+    /// (`cache_store`), from the records the sim published: with the
+    /// arena's cache gone and its records overwritten after the publish,
+    /// the walk draws and lights each object as before.
+    #[test]
+    fn the_frame_path_reads_no_lighting_record_from_the_arena() {
+        let (mut m, _) = fixture();
+        let records = view::publish(&m, &[ROOT_HANDLE]).unwrap();
+        let before = lit_sections(&m, &records);
+        assert_eq!(before.iter().map(|(h, _, _)| *h).collect::<Vec<_>>(), [ROOT_HANDLE, CHILD_HANDLE]);
+        m.put(CACHE_ENTRIES, &[0xee; 0x200]).put_u32(0x0050_9434, 0);
+        assert_eq!(lit_sections(&m, &records), before);
+    }
+
+    /// An object the sim published without a record of its own (its body
+    /// names none) gets a new one in the walk, as `0x0003ddd0` makes it:
+    /// its owner and the lighting payload's callback (`+0x48`). The
+    /// arena's record, which another object's walk could take over, is
+    /// not read, and the body is not given one.
+    #[test]
+    fn an_object_published_without_a_record_gets_a_new_one_in_the_walk() {
+        let (mut m, _) = fixture();
+        // The default light's constants (`object_lighting::default_light`).
+        m.map(0x0045_d000, 0x1000).put_u32(CHILD + 0xcc, NONE);
+        let records = view::publish(&m, &[ROOT_HANDLE]).unwrap();
+        assert_eq!(records.get(CHILD_HANDLE).unwrap().cache, None);
+        let lit = lit_sections(&m, &records);
+        let (_, child, _) = lit.iter().find(|(h, _, _)| *h == CHILD_HANDLE).expect("the child draws");
+        assert_eq!((child[0], child[1]), (CHILD_HANDLE, 0x000b_e8b0));
+        let (_, root, _) = lit.iter().find(|(h, _, _)| *h == ROOT_HANDLE).unwrap();
+        assert_eq!(root[1], 0, "the root keeps its published record");
+        assert_eq!(m.u32(CHILD + 0xcc).unwrap(), NONE);
+    }
+
+    /// An object the walk reaches that the sim did not publish has no
+    /// record to read: the walk stops by name, it reads no arena record.
+    #[test]
+    fn an_unpublished_object_is_a_named_refusal() {
+        let (m, _) = fixture();
+        let records = frame_scene::ObjectRecords::new(view::view_record(&m).unwrap(), Vec::new());
+        let Err(err) = frame_models(&m, &records, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts) else {
+            panic!("an unpublished object draws nothing")
+        };
+        assert!(err.to_string().contains("unpublished"), "{err}");
+    }
+
+    /// The root's model with a resident extra geometry resource (model
+    /// `+0x74`, `+0x78` `+0x34`), and the address of its resident byte.
+    fn extra_resource(m: &mut FakeGuest) -> u32 {
+        const EXTRA: u32 = 0x17f00;
+        m.put_u32(MODEL + 0x74, 1).put_u32(MODEL + 0x78, EXTRA).put_u8(EXTRA + 0x34 + 0x1e, 1).put_u16(EXTRA + 0x34 + 0x20, 0);
+        EXTRA + 0x34 + 0x1e
+    }
+
+    /// The frame path takes the extra resource's answer the sim published
+    /// (`ObjectRecord::extra_resident`): a resident one caps the tier at 4
+    /// (`0x0004be5f`), whatever the arena's lookup answers by the time the
+    /// walk runs.
+    #[test]
+    fn the_extra_resources_answer_is_the_published_one() {
+        let (mut m, _) = fixture();
+        far_unflagged(&mut m);
+        m.put_f32(ROOT + 0x30, 10.0).put_f32(0x0044_ae88, 0.8).put_f32(0x0045_dc5c, 0.2);
+        let resident = extra_resource(&mut m);
+        let capped = view::publish(&m, &[ROOT_HANDLE]).unwrap();
+        assert_eq!(capped.get(ROOT_HANDLE).unwrap().extra_resident, Some(true));
+        m.put_u8(resident, 0);
+        let section = |records: &frame_scene::ObjectRecords| {
+            lit_sections(&m, records).into_iter().find(|(h, _, _)| *h == ROOT_HANDLE).unwrap().2
+        };
+        assert_eq!(section(&capped), [0], "tier 4: the published answer");
+        let uncapped = view::publish(&m, &[ROOT_HANDLE]).unwrap();
+        assert_eq!(uncapped.get(ROOT_HANDLE).unwrap().extra_resident, Some(false));
+        assert_eq!(section(&uncapped), [1], "tier 5");
+    }
+
+    /// The tier limit (`0x004ba01c`) is the view record's: a limit changed
+    /// in the arena after the publish is not seen.
+    #[test]
+    fn the_tier_limit_is_the_view_records() {
+        let (mut m, _) = fixture();
+        far_unflagged(&mut m);
+        m.put_f32(ROOT + 0x30, 10.0).put_f32(0x0044_ae88, 0.8).put_f32(0x0045_dc5c, 0.2);
+        let records = view::publish(&m, &[ROOT_HANDLE]).unwrap();
+        assert_eq!(records.view.lod_limit, 5);
+        m.put_u32(view::LOD_LIMIT, 4);
+        let section = |records: &frame_scene::ObjectRecords| {
+            lit_sections(&m, records).into_iter().find(|(h, _, _)| *h == ROOT_HANDLE).unwrap().2
+        };
+        assert_eq!(section(&records), [1], "tier 5 under the published limit");
+        assert_eq!(section(&view::publish(&m, &[ROOT_HANDLE]).unwrap()), [0], "tier 4 once published");
+    }
+
     /// The frame path fades an object at its distance over LOD Distance's
     /// reach (`model_records`); the light pass before it takes the same
     /// distance, so an object drawn past retail's disappear distance is
@@ -1742,7 +1877,7 @@ mod setup_tests {
         far_unflagged(&mut m);
         // Disappear at 50, begin fading at 40; the root at 60.
         m.put_f32(HLMT + 0x28, 50.0).put_f32(HLMT + 0x2c, 40.0).put_f32(ROOT + 0x30, 60.0);
-        let drawn = |m: &FakeGuest, reach| lighting::sample_targets(m, &[ROOT_HANDLE], reach).unwrap().2;
+        let drawn = |m: &FakeGuest, reach| light_pass::sample_targets(m, &[ROOT_HANDLE], reach).unwrap().2;
         assert_eq!(drawn(&m, 1.0), Vec::<u32>::new(), "retail: past the disappear distance");
         assert_eq!(drawn(&m, 2.0), vec![ROOT_HANDLE], "at 2x it is at 30, short of the fade");
         // Between them the two agree on a fading object too.
@@ -2276,7 +2411,7 @@ mod setup_tests {
         mem.map(0x0044_5000, 0x1000).map(0x0045_e000, 0x1000);
         let due = |mem: &FakeGuest| matches!(setup(mem, &cpu, LodDetail::Highest).map(|o| o.al), Err(Refusal::Lighting(LightingRefusal::SampleDue { .. })));
         assert!(due(&mem), "no pass ran: the sample is due");
-        lighting::record_pass(4141, ROOT_HANDLE, Ok(()));
+        light_pass::record_pass(4141, ROOT_HANDLE, Ok(()));
         assert!(!due(&mem), "the pass sampled the object this frame");
     }
 

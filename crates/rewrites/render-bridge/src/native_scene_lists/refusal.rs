@@ -175,6 +175,10 @@ pub(super) enum ObjectModelRefusal {
     /// No mounted model for `datum`: the native renderer has not made its
     /// node maps.
     NodeMaps { datum: u32 },
+    /// The sim published `object` without an answer for its model's extra
+    /// geometry resource (`ObjectRecord::extra_resident`): the lookup did
+    /// not read.
+    ExtraResource { object: u32 },
     /// The saved LOD byte `old` of the lighting record is past 5.
     SavedLod { old: u8 },
     /// An attachment `attachment` whose object function `function` is an
@@ -261,6 +265,9 @@ impl std::fmt::Debug for ObjectModelRefusal {
             }
             Self::NodeMaps { datum } => {
                 write!(f, "node maps: model {datum:#x} is not mounted")
+            }
+            Self::ExtraResource { object } => {
+                write!(f, "extra resource: the lookup for object {object:#010x} did not read when published")
             }
             Self::SavedLod { old } => write!(f, "saved LOD {old} (at most 5)"),
             Self::FunctionOverlay {

@@ -15,8 +15,8 @@ pub(super) const ATTACHMENT_COUNT: u32 = 0x004c_1528;
 const GROUP_DATA: u32 = 0x004c_152c;
 const GROUP_COUNT: u32 = 0x004c_19ac;
 const LIGHTMAP: u32 = 0x004e_0344;
-const FULL_RECT: u32 = 0x0050_9410;
-const EMPTY_RECT: u32 = 0x0050_9411;
+pub(super) const FULL_RECT: u32 = 0x0050_9410;
+pub(super) const EMPTY_RECT: u32 = 0x0050_9411;
 const RECT_MIN: u32 = 0x0044_09d4;
 const RECT_MAX: u32 = 0x0044_aed4;
 pub(super) const PIXEL_QUANTIZE: u32 = 0x0045_dc20;
@@ -38,6 +38,7 @@ fn append(m: &dyn GuestMemory, cpu: &CpuAbi, scale: f32) -> Result<Output> {
         |offset| stack(m, cpu, offset),
         None,
         false,
+        None,
     )?;
     out.pop = 0x54;
     Ok(out)
@@ -72,7 +73,11 @@ pub(super) struct ObjectRecord {
 }
 
 impl ObjectRecord {
-    pub(super) fn plan(&self, m: &dyn GuestMemory, scale: f32, mounted: bool) -> Result<Output> {
+    /// `camera`: the view's published camera (`ViewRecord::rect`), which
+    /// the frame path's records project with; `None` reads the guest's.
+    pub(super) fn plan(
+        &self, m: &dyn GuestMemory, scale: f32, mounted: bool, camera: Option<&frame_scene::RectCamera>,
+    ) -> Result<Output> {
         let words = [
             self.flags,
             self.model,
@@ -108,6 +113,7 @@ impl ObjectRecord {
             },
             Some(self.sphere),
             mounted,
+            camera,
         )
     }
 }
@@ -121,6 +127,7 @@ fn plan_append(
     args: impl Fn(u32) -> Result<u32>,
     sphere: Option<([f32; 3], f32)>,
     mounted: bool,
+    camera: Option<&frame_scene::RectCamera>,
 ) -> Result<Output> {
     let count = m.i32(COUNT)?;
     let count = u32::try_from(count).map_err(|_| Refusal::Layout)?;
@@ -169,7 +176,7 @@ fn plan_append(
         | (u32::from(m.u16(at(section, 0x18)?)?) << 29);
     let attachment = args(0x20)?;
     if group != 0x1f {
-        group_data(m, &mut out, &args, group, attachment, sphere)?;
+        group_data(m, &mut out, &args, group, attachment, sphere, camera)?;
     }
     let attachment_index = if attachment != NONE {
         let end = m.u32(ATTACHMENT_COUNT)?;
@@ -333,6 +340,7 @@ fn group_data(
     group: u32,
     attachment: u32,
     sphere: Option<([f32; 3], f32)>,
+    camera: Option<&frame_scene::RectCamera>,
 ) -> Result<()> {
     let address = at(GROUP_DATA, group * 0x24)?;
     out.word(GROUP_COUNT, m.u32(GROUP_COUNT)?.max(group + 1));
@@ -347,12 +355,18 @@ fn group_data(
     };
     let min = m.f32(RECT_MIN)?;
     let max = m.f32(RECT_MAX)?;
-    let limits = if args(0x30)? as u8 != 0 || m.u8(FULL_RECT)? != 0 {
+    let full = || -> Result<u8> { Ok(camera.map_or_else(|| m.u8(FULL_RECT), |c| Ok(c.full_rect))?) };
+    let empty = || -> Result<u8> { Ok(camera.map_or_else(|| m.u8(EMPTY_RECT), |c| Ok(c.empty_rect))?) };
+    let limits = if args(0x30)? as u8 != 0 || full()? != 0 {
         [min, max, min, max]
-    } else if args(0x34)? as u8 != 0 || m.u8(EMPTY_RECT)? != 0 {
+    } else if args(0x34)? as u8 != 0 || empty()? != 0 {
         [max, min, max, min]
     } else {
-        projected_rect(m, centre, radius, min, max)?
+        let camera = match camera {
+            Some(camera) => *camera,
+            None => setup::rect_camera(m)?,
+        };
+        projected_rect(m, &camera, centre, radius, min, max)?
     };
     for (axis, coordinate) in centre.into_iter().enumerate() {
         out.word(at(address, 4 + axis as u32 * 4)?, coordinate.to_bits());
@@ -368,28 +382,27 @@ fn group_data(
 // Y/depth planes. Its pixel bounds are not clipped to the viewport.
 fn projected_rect(
     m: &dyn GuestMemory,
+    view: &frame_scene::RectCamera,
     centre: [f32; 3],
     radius: f32,
     min: f32,
     max: f32,
 ) -> Result<[f32; 4]> {
-    const CAMERA: u32 = 0x004b_9da0;
-    const PROJECTION: u32 = 0x004b_9e14;
-    let camera = m.vec3(CAMERA)?;
+    let camera = view.position;
     let one = m.f32(0x0045_dbc0)?;
     let half = m.f32(0x0045_dbbc)?;
-    let scale = m.f32(PROJECTION)?;
+    let scale = view.scale;
     let [x, y, z] = std::array::from_fn(|i| {
         let d = centre[i] - camera[i];
         if scale == one { d } else { scale * d }
     });
-    let project = |row: u32| -> Result<f32> {
-        let ax = m.f32(PROJECTION + 4 + row * 4)?;
-        let ay = m.f32(PROJECTION + 0x10 + row * 4)?;
-        let az = m.f32(PROJECTION + 0x1c + row * 4)?;
-        Ok((az * z + ay * y) + ax * x)
+    let project = |row: usize| -> f32 {
+        let ax = view.rows[row];
+        let ay = view.rows[3 + row];
+        let az = view.rows[6 + row];
+        (az * z + ay * y) + ax * x
     };
-    let depth = project(2)? * m.f32(0x0045_dbcc)?;
+    let depth = project(2) * m.f32(0x0045_dbcc)?;
     let near = m.f32(0x0045_dc7c)?;
     if radius < 0.0 || ![radius, depth, near].into_iter().all(f32::is_finite) {
         return Err(Refusal::Unsupported(UnsupportedRefusal::Rect {
@@ -401,17 +414,15 @@ fn projected_rect(
     }
     let tiny = m.f32(0x0045_dbdc)?;
     let bound =
-        |row: u32, scale_offset: u32, bias_offset: u32, viewport: u32| -> Result<[f32; 2]> {
-            let coordinate = project(row)?;
+        |row: usize, projection_scale: f32, projection_bias: f32, edges: [i16; 2]| -> Result<[f32; 2]> {
+            let coordinate = project(row);
             let length_squared = coordinate * coordinate + depth * depth;
             let discriminant = length_squared - radius * radius;
             if discriminant <= tiny {
                 return Ok([min, max]);
             }
-            let projection_scale = m.f32(PROJECTION + scale_offset)?;
-            let projection_bias = m.f32(PROJECTION + bias_offset)?;
-            let lo = f32::from(m.u16(CAMERA + viewport)? as i16) * half;
-            let hi = f32::from(m.u16(CAMERA + viewport + 4)? as i16) * half;
+            let lo = f32::from(edges[0]) * half;
+            let hi = f32::from(edges[1]) * half;
             let tangent = discriminant.sqrt();
             let factor = radius / length_squared;
             let depth_radius = depth * radius;
@@ -439,8 +450,10 @@ fn projected_rect(
                 ),
             ])
         };
-    let [left, right] = bound(0, 0x78, 0x98, 0x32)?;
-    let [top, bottom] = bound(1, 0x8c, 0x9c, 0x30)?;
+    // The viewport's left and right (camera `+0x32`, `+0x36`), top and
+    // bottom (`+0x30`, `+0x34`).
+    let [left, right] = bound(0, view.x_scale, view.x_bias, [view.viewport[1], view.viewport[3]])?;
+    let [top, bottom] = bound(1, view.y_scale, view.y_bias, [view.viewport[0], view.viewport[2]])?;
     let limits = [left, right, top, bottom];
     if limits.into_iter().all(f32::is_finite) {
         Ok(limits)

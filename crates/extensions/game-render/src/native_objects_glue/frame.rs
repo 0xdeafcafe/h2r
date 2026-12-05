@@ -251,7 +251,7 @@ impl Glue {
         let mut seen = HashSet::new();
         for &handle in &drawn {
             let records =
-                match render_bridge::native_scene_lists::frame_models(mem, globals, handle, lod, mounted, &section_parts) {
+                match render_bridge::native_scene_lists::frame_models(mem, records, handle, lod, mounted, &section_parts) {
                     Ok(records) => records,
                     // No tick has built this pose yet (the first frames of a
                     // level, before a tick's end): a named gap, drawn when a

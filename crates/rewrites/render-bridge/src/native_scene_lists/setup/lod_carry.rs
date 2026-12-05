@@ -11,16 +11,16 @@
 //!
 //! Views 0 to 3 (`[0x004ba050]`) have them; any other view has none.
 //!
-//! The frame path runs that setup on a staged overlay it drops after each
-//! object, so the record keeps the bytes `0x0003ddd0` gave it and every
-//! frame would choose as if the object were new. A [`Carry`] gives the
-//! overlay the bytes the object's last frame left (`seed`) and takes back
-//! what the setup leaves (`keep`), here on the render side: nothing is
-//! written to the sim or the guest.
+//! The frame path runs that setup on records of its own, made each walk
+//! from what the sim published ([`super::cache_store`]) and dropped with
+//! it, so every frame would choose as if the object's record were as the
+//! sim left it. A [`Carry`] gives the walk's record the bytes the object's
+//! last frame left (`seed`) and takes back what the setup leaves (`keep`),
+//! here on the render side: nothing is written to the sim or the guest.
 //!
 //! The rows are keyed by the object's full handle (index and salt) and the
 //! view, so a deleted object's handle, reused with a new salt, starts with
-//! the record's own bytes, as a new record does in retail. A row is dropped
+//! its published record's bytes, or a new record's, as in retail. A row is dropped
 //! once its handle no longer names a live object, and all rows go with the
 //! map (`native_map_work::generation`).
 //!

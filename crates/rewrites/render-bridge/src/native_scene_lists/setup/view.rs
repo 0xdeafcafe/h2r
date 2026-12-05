@@ -21,6 +21,9 @@ use frame_scene::object_state::{
 
 const VIEW_INDEX: u32 = 0x004b_a050;
 const LIGHTING_CACHE: u32 = 0x0050_9434;
+/// The render's tier limit (`0x0002c490` writes it: 4 for the default
+/// detail, 3 and 2 for the lower ones).
+pub(super) const LOD_LIMIT: u32 = 0x004b_a01c;
 
 /// Where a setup takes its view globals from.
 #[derive(Clone, Copy)]
@@ -33,7 +36,7 @@ pub(in crate::native_scene_lists) enum SceneView<'a> {
     Record(&'a ViewRecord),
 }
 
-impl SceneView<'_> {
+impl<'a> SceneView<'a> {
     pub(super) fn frame(self, m: &dyn GuestMemory) -> Result<u32> {
         match self {
             Self::Guest => Ok(m.u32(FRAME)?),
@@ -66,6 +69,35 @@ impl SceneView<'_> {
         match self {
             Self::Guest => Ok(m.u8(FORCE_FULL_LOD)?),
             Self::Record(view) => Ok(view.force_full_lod),
+        }
+    }
+
+    /// The render's tier limit (`0x004ba01c`).
+    pub(super) fn lod_limit(self, m: &dyn GuestMemory) -> Result<i32> {
+        match self {
+            Self::Guest => Ok(m.i32(LOD_LIMIT)?),
+            Self::Record(view) => Ok(view.lod_limit),
+        }
+    }
+
+    /// The item build's view: the record's, `None` for the guest's.
+    pub(super) fn items(self) -> Option<engine::render::light_gather::first_person_items::ItemView> {
+        match self {
+            Self::Guest => None,
+            Self::Record(view) => Some(engine::render::light_gather::first_person_items::ItemView {
+                screen_scale: view.items.screen_scale,
+                position: view.items.position,
+                forward: view.items.forward,
+            }),
+        }
+    }
+
+    /// The record writer's camera: the record's, `None` for the guest's
+    /// (the writer reads it there only when it projects a rectangle).
+    pub(super) fn rect(self) -> Option<&'a frame_scene::RectCamera> {
+        match self {
+            Self::Guest => None,
+            Self::Record(view) => Some(&view.rect),
         }
     }
 
@@ -150,6 +182,9 @@ fn read_view(m: &dyn GuestMemory) -> Result<ViewRecord> {
         index: m.i32(VIEW_INDEX)?,
         projection: projection(m)?,
         force_full_lod: m.u8(FORCE_FULL_LOD)?,
+        lod_limit: m.i32(LOD_LIMIT)?,
+        rect: rect_camera(m)?,
+        items: item_view(m)?,
         vis_flags: m.u32(at(MAIN_VIS, VIS_FLAGS)?)?,
         eye,
         forward,
@@ -159,6 +194,42 @@ fn read_view(m: &dyn GuestMemory) -> Result<ViewRecord> {
         sky_fade_fraction: m.f32(SKY_FADE_FRACTION)?,
         sky_flat_ambient: m.u8(SKY_FLAT_AMBIENT)?,
         time: scene_extract::layout::layer_inputs::render_time(&Clock(m)),
+    })
+}
+
+const RECT_CAMERA: u32 = 0x004b_9da0;
+const PROJECTION: u32 = 0x004b_9e14;
+
+/// The record writer's camera where the guest keeps it, as its
+/// rectangle (`records::projected_rect`) reads it.
+pub(in crate::native_scene_lists) fn rect_camera(m: &dyn GuestMemory) -> Result<frame_scene::RectCamera> {
+    let word = |offset: u32| -> Result<f32> { Ok(m.f32(PROJECTION + offset)?) };
+    let edge = |offset: u32| -> Result<i16> { Ok(m.u16(RECT_CAMERA + offset)? as i16) };
+    let mut rows = [0.0; 9];
+    for (i, row) in rows.iter_mut().enumerate() {
+        *row = word(4 + 4 * i as u32)?;
+    }
+    Ok(frame_scene::RectCamera {
+        position: m.vec3(RECT_CAMERA)?,
+        scale: word(0)?,
+        rows,
+        x_scale: word(0x78)?,
+        x_bias: word(0x98)?,
+        y_scale: word(0x8c)?,
+        y_bias: word(0x9c)?,
+        viewport: [edge(0x30)?, edge(0x32)?, edge(0x34)?, edge(0x36)?],
+        full_rect: m.u8(records::FULL_RECT)?,
+        empty_rect: m.u8(records::EMPTY_RECT)?,
+    })
+}
+
+/// The item build's view where the guest keeps it.
+fn item_view(m: &dyn GuestMemory) -> Result<frame_scene::ItemView> {
+    use engine::render::light_gather::first_person_items::{SCREEN_SCALE, VIEW_FORWARD, VIEW_POSITION};
+    Ok(frame_scene::ItemView {
+        screen_scale: m.f32(SCREEN_SCALE)?,
+        position: m.vec3(VIEW_POSITION)?,
+        forward: m.vec3(VIEW_FORWARD)?,
     })
 }
 
@@ -187,7 +258,36 @@ fn object_record(m: &dyn GuestMemory, objects: Pool, handle: u32) -> Result<Publ
         let entry = at(pool.data, (named & 0xffff) * pool.stride)?;
         if m.u32(at(entry, 4)?)? == handle { Some(cache_record(m, named, entry)?) } else { None }
     };
-    Ok(PublishedObject { handle, parent, class, cache })
+    Ok(PublishedObject { handle, parent, class, cache, extra_resident: extra_resident(m, body) })
+}
+
+/// `sections::prepare`'s lookup of the object's render model's extra
+/// geometry resource (`0x0004bda5`..`0x0004bdb4`): whether it is resident,
+/// on a staged overlay that is dropped. A lookup that needs the guest's
+/// queue is not resident, as the frame path's mounted geometry takes it;
+/// `None` when the tags do not read.
+fn extra_resident(m: &dyn GuestMemory, body: u32) -> Option<bool> {
+    let answer = || -> Result<bool> {
+        let tags = ptr(m, TAGS)?;
+        let hlmt = m.u32(at(tag(m, tags, m.u32(body)?)?, 0x38)?)?;
+        if hlmt == NONE {
+            return Ok(false);
+        }
+        let datum = m.u32(at(tag(m, tags, hlmt)?, 4)?)?;
+        if datum == NONE {
+            return Ok(false);
+        }
+        let model = tag(m, tags, datum)?;
+        if m.i32(at(model, 0x74)?)? <= 0 {
+            return Ok(false);
+        }
+        let resource = at(ptr(m, at(model, 0x78)?)?, 0x34)?;
+        match residency::touch(&mut super::staged::Staged::new(m), resource, true) {
+            Err(Refusal::Residency) => Ok(false),
+            touched => touched,
+        }
+    };
+    answer().ok()
 }
 
 fn cache_record(m: &dyn GuestMemory, handle: u32, entry: u32) -> Result<CacheRecord> {
@@ -236,7 +336,13 @@ fn publish_records(m: &dyn GuestMemory, handles: &[u32]) -> Result<ObjectRecords
         if out.len() > objects.end as usize {
             return Err(Refusal::Layout);
         }
-        out.push(object_record(m, objects, handle)?);
+        let record = object_record(m, objects, handle)?;
+        // An attachment's refresh copies its root's sample and light: the
+        // root's record goes with it, visible or not.
+        if let LightClass::Child { root } = record.class {
+            pending.push(root);
+        }
+        out.push(record);
         let mut child = m.u32(at(objects.body(m, handle)?, 0x10)?)?;
         let mut children = Vec::new();
         for _ in 0..objects.end {
@@ -274,6 +380,13 @@ mod tests {
         let mut m = FakeGuest::new();
         m.map(0x004b_9000, 0x2000)
             .map(0x004c_1000, 0x1000)
+            .map(0x0046_7000, 0x1000)
+            .put_u32(LOD_LIMIT, 4)
+            .put_f32(0x004b_9e14 + 0x78, 320.0)
+            .put_u16(CAMERA + 0x36, 640)
+            .put_u8(0x0050_9411, 1)
+            .put_f32(0x0046_70e4, 0.5)
+            .put_f32(0x0048_5618 + 4, 6.0)
             .map(MAIN_VIS, 0x3000)
             .map(0x0048_5000, 0x1000)
             .put_u32(FRAME, 23)
@@ -350,6 +463,13 @@ mod tests {
         assert_eq!(view.first_person_owner, NONE);
         assert_eq!((view.category, view.sky, view.sky_fade_fraction, view.sky_flat_ambient), (3, 0xe100_0002, 0.25, 1));
         assert_eq!(view.time, Some(2.5));
+        assert_eq!(view.lod_limit, 4);
+        assert_eq!(view.rect.position, [4.0, 0.0, 0.0]);
+        assert_eq!(view.rect.x_scale, 320.0);
+        assert_eq!(view.rect.viewport, [0, 0, 0, 640]);
+        assert_eq!((view.rect.full_rect, view.rect.empty_rect), (0, 1));
+        assert_eq!(view.items.screen_scale, 0.5);
+        assert_eq!(view.items.position, [0.0, 6.0, 0.0]);
     }
 
     /// The record answers what the guest would, and reads nothing: the
@@ -371,6 +491,10 @@ mod tests {
         assert_eq!(record.sky(&empty).unwrap(), SceneView::Guest.sky(&m).unwrap());
         assert_eq!(record.sky_fade_fraction(&empty).unwrap(), SceneView::Guest.sky_fade_fraction(&m).unwrap());
         assert_eq!(record.sky_flat_ambient(&empty).unwrap(), SceneView::Guest.sky_flat_ambient(&m).unwrap());
+        assert_eq!(record.lod_limit(&empty).unwrap(), SceneView::Guest.lod_limit(&m).unwrap());
+        assert_eq!(record.rect(), Some(&rect_camera(&m).unwrap()));
+        assert_eq!(record.items().map(|i| (i.screen_scale, i.position)), Some((0.5, [0.0, 6.0, 0.0])));
+        assert!(SceneView::Guest.rect().is_none() && SceneView::Guest.items().is_none());
         // The record is the main view's: another view's globals are not in it.
         assert!(record.vis_flags(&empty, MAIN_VIS + 0x4000).is_err());
         assert!(record.eye_forward(&empty, MAIN_VIS + 0x4000).is_err());
@@ -400,6 +524,18 @@ mod tests {
         let lamp = records.get(LAMP).unwrap();
         assert_eq!(lamp.class, LightClass::Structure(4));
         assert_eq!(lamp.cache, None);
+    }
+
+    /// An attachment's refresh copies its root's sample and light
+    /// (`lighting::refresh`): the root's record is published with it even
+    /// when only the attachment is visible.
+    #[test]
+    fn publish_takes_an_attachments_root_with_it() {
+        let m = guest();
+        let records = publish(&m, &[CHILD]).unwrap();
+        assert_eq!(records.get(CHILD).map(|r| r.class), Some(LightClass::Child { root: ROOT }));
+        assert_eq!(records.get(ROOT).and_then(|r| r.cache).map(|c| c.owner), Some(ROOT));
+        assert!(records.get(LAMP).is_none());
     }
 
     /// A record the body names but that names another object is not the

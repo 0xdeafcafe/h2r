@@ -5,6 +5,10 @@ use super::*;
 
 pub(super) struct Staged<'a> {
     base: &'a dyn GuestMemory,
+    /// The frame path's lighting records, in their window
+    /// ([`super::cache_store`]): reads and writes there go to them, never
+    /// to the base or the pages.
+    records: Option<super::cache_store::Records<'a>>,
     /// The 4 KiB pages any edit touched, unordered: a setup writes a few
     /// (the records, the palette, a cursor) and reads many more (object
     /// bodies, node matrices, tags). A read in none of them takes the
@@ -40,10 +44,25 @@ impl<'a> Staged<'a> {
     pub(super) fn new(base: &'a dyn GuestMemory) -> Self {
         Self {
             base,
+            records: None,
             pages: Vec::new(),
             #[cfg(test)]
             walks: Default::default(),
         }
+    }
+
+    /// The overlay, holding the walk's lighting records itself.
+    pub(super) fn holding(mut self, records: super::cache_store::Records<'a>) -> Self {
+        self.records = Some(records);
+        self
+    }
+
+    pub(super) fn records(&self) -> Option<&super::cache_store::Records<'a>> {
+        self.records.as_ref()
+    }
+
+    pub(super) fn records_mut(&mut self) -> Option<&mut super::cache_store::Records<'a>> {
+        self.records.as_mut()
     }
 
     fn page(&self, number: u32) -> Option<&Page> {
@@ -90,6 +109,9 @@ impl<'a> Staged<'a> {
 
 impl GuestMemory for Staged<'_> {
     fn read(&self, addr: u32, buf: &mut [u8]) -> std::result::Result<(), MemFault> {
+        if let Some(read) = self.records.as_ref().and_then(|r| r.read(addr, buf)) {
+            return read;
+        }
         self.base.read(addr, buf)?;
         if buf.is_empty() || self.pages.is_empty() {
             return Ok(());
@@ -116,6 +138,9 @@ impl GuestMemory for Staged<'_> {
     fn write(&mut self, addr: u32, buf: &[u8]) -> std::result::Result<(), MemFault> {
         if buf.is_empty() {
             return Ok(());
+        }
+        if let Some(write) = self.records.as_mut().and_then(|r| r.write(addr, buf)) {
+            return write;
         }
         let end = u64::from(addr) + buf.len() as u64;
         if end > 1 << 32 {
@@ -225,6 +250,26 @@ mod tests {
         let writes = plan.finish().writes;
         let got: Vec<_> = writes.iter().map(|w| (w.addr, w.bytes.slice().to_vec())).collect();
         assert_eq!(got, runs);
+    }
+
+    /// An overlay holding the walk's records serves their window from
+    /// them: a write there is no staged write, and the base is not read.
+    #[test]
+    fn the_records_window_is_the_records_not_the_base_or_the_pages() {
+        use super::super::cache_store::{RECORD, Records, WINDOW};
+        let m = FlatMemory::new(0x1000, 0x10);
+        let published = frame_scene::ObjectRecords::default();
+        let mut plan = Staged::new(&m).holding(Records::new(&published));
+        let entry = plan.records_mut().unwrap().insert(0x7100_0000, Box::new([0; RECORD as usize])).unwrap();
+        assert_eq!(entry, WINDOW);
+        plan.set_u32(entry + 0xc, 23).unwrap();
+        plan.set_u32(0x1004, 7).unwrap();
+        assert_eq!(plan.u32(entry + 0xc).unwrap(), 23);
+        assert_eq!(plan.records().unwrap().find(0x7100_0000), Some(entry));
+        assert!(plan.u32(entry + RECORD).is_err(), "no second record");
+        let writes = plan.finish().writes;
+        assert_eq!(writes.len(), 1);
+        assert_eq!(writes[0].addr, 0x1004);
     }
 
     #[test]

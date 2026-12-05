@@ -25,6 +25,43 @@ pub struct ViewProjection {
     pub object_size_scale: f32,
 }
 
+/// The camera the record writer projects an attachment's sphere with
+/// (`0x0002d0e0`'s rectangle, `records::projected_rect`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct RectCamera {
+    /// The camera position (`0x004b9da0`).
+    pub position: [f32; 3],
+    /// The projection's scale (`0x004b9e14`).
+    pub scale: f32,
+    /// The projection's rows (`0x004b9e14 + 4`, nine words: the x, y and
+    /// z terms of rows 0 to 2, x terms first).
+    pub rows: [f32; 9],
+    /// The horizontal and vertical screen scales and biases
+    /// (`0x004b9e14 + 0x78`, `+0x98`, `+0x8c`, `+0x9c`).
+    pub x_scale: f32,
+    pub x_bias: f32,
+    pub y_scale: f32,
+    pub y_bias: f32,
+    /// The viewport's bounds (camera `+0x30`, `+0x32`, `+0x34`, `+0x36`:
+    /// top, left, bottom, right).
+    pub viewport: [i16; 4],
+    /// The full- and empty-rectangle switches (`0x00509410`, `0x00509411`).
+    pub full_rect: u8,
+    pub empty_rect: u8,
+}
+
+/// The view globals the item build reads (`first_person_items`'s record
+/// loop).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct ItemView {
+    /// The screen scale a part's pixel size takes (`0x004670e4`).
+    pub screen_scale: f32,
+    /// The position and forward vector the sorted depth is taken along
+    /// (`0x00485618`, `0x00485624`).
+    pub position: [f32; 3],
+    pub forward: [f32; 3],
+}
+
 /// One view's globals as object extraction reads them, taken after the
 /// view's lighting step.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
@@ -36,6 +73,13 @@ pub struct ViewRecord {
     pub projection: ViewProjection,
     /// The full-LOD switch (`0x004ba019`).
     pub force_full_lod: u8,
+    /// The render's tier limit (`0x004ba01c`): the finest tier the LOD
+    /// chooser picks.
+    pub lod_limit: i32,
+    /// The record writer's camera.
+    pub rect: RectCamera,
+    /// The item build's view.
+    pub items: ItemView,
     /// The main visibility's flags (`+0x2a60`).
     pub vis_flags: u32,
     /// The main visibility's eye (`+0x2a68`).
@@ -138,6 +182,11 @@ pub struct ObjectRecord {
     /// The cache record its body names (`+0xcc`) when that record names it
     /// back; `None` when it has none yet.
     pub cache: Option<CacheRecord>,
+    /// Its render model's extra geometry resource (model `+0x78`, `+0x34`),
+    /// as the setup's lookup `0x0012de70` answers: `Some(true)` resident
+    /// (the record's effect bit 6, which caps the tier at 4), `Some(false)`
+    /// none or not resident, `None` when the lookup does not read.
+    pub extra_resident: Option<bool>,
 }
 
 /// A view's records: its globals and each visible object's and
@@ -180,7 +229,7 @@ mod tests {
     use super::*;
 
     fn record(handle: u32, class: LightClass) -> ObjectRecord {
-        ObjectRecord { handle, parent: u32::MAX, class, cache: None }
+        ObjectRecord { handle, parent: u32::MAX, class, cache: None, extra_resident: Some(false) }
     }
 
     #[test]

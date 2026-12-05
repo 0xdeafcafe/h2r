@@ -14,7 +14,6 @@ const SKY_OVERRIDE: u32 = 0x004b_9ee9;
 const SKY_CLUSTER: u32 = 0x004b_9eec;
 const VIEW_PLAYER: u32 = 0x004b_9ed8;
 const PLAYER_WINDOWS: u32 = 0x004e_d284;
-const MAX_LOD: u32 = 0x004b_a01c;
 pub(in crate::native_scene_lists) const LOD_FRACTION_MAX: u32 = 0x0045_dc78;
 const LOD_KEEP_COARSER: u32 = 0x0044_ae88;
 const LOD_KEEP_FINER: u32 = 0x0045_dc5c;
@@ -94,22 +93,36 @@ pub(super) fn prepare(
         }));
     }
     if scene.kind == 0 && datum != NONE {
-        let model = tag(m, scene.tags, datum)?;
-        if m.i32(at(model, 0x74)?)? > 0 {
-            let extra = ptr(m, at(model, 0x78)?)?;
-            let resource = at(extra, 0x34)?;
-            // Mounted geometry has no guest queue to submit to: a lookup
-            // that needs a queue entry leaves the block not resident.
-            let resident = match residency::touch(m, resource, true) {
-                Err(Refusal::Residency) if scene.geometry.is_some() => false,
-                touched => touched?,
-            };
-            // `0x0004bda5`..`0x0004bdb4`: a resident extra resource sets the
-            // record's effect bit 6 (`0x0004bdb4`), which caps the model
-            // tier at 4 (`0x0004be58`) and sets the record's draw flag.
-            if resident {
-                prepared.effect_flags = 0x40;
+        // `0x0004bda5`..`0x0004bdb4`: a resident extra resource sets the
+        // record's effect bit 6 (`0x0004bdb4`), which caps the model tier
+        // at 4 (`0x0004be58`) and sets the record's draw flag. The frame
+        // path takes the answer the sim published with the object
+        // (`ObjectRecord::extra_resident`, the same lookup).
+        let resident = match scene.published {
+            Some(published) => published
+                .get(handle)
+                .ok_or(Refusal::Lighting(LightingRefusal::Unpublished { object: handle }))?
+                .extra_resident
+                .ok_or(Refusal::ObjectModel(ObjectModelRefusal::ExtraResource { object: handle }))?,
+            None => {
+                let model = tag(m, scene.tags, datum)?;
+                if m.i32(at(model, 0x74)?)? > 0 {
+                    let extra = ptr(m, at(model, 0x78)?)?;
+                    let resource = at(extra, 0x34)?;
+                    // Mounted geometry has no guest queue to submit to: a
+                    // lookup that needs a queue entry leaves the block not
+                    // resident.
+                    match residency::touch(m, resource, true) {
+                        Err(Refusal::Residency) if scene.geometry.is_some() => false,
+                        touched => touched?,
+                    }
+                } else {
+                    false
+                }
             }
+        };
+        if resident {
+            prepared.effect_flags = 0x40;
         }
     }
     effects(m, scene, handle, hlmt, body, &mut prepared)?;
@@ -164,7 +177,7 @@ pub(super) fn prepare(
         } else {
             ABSENT
         };
-        choose_lod(m, body, hlmt, state.distance, old, lod, prepared.effect_flags & 0x40 != 0)?
+        choose_lod(m, scene.view, body, hlmt, state.distance, old, lod, prepared.effect_flags & 0x40 != 0)?
     };
     let mut current = initial;
     for i in 0..slots {
@@ -282,7 +295,7 @@ fn prepare_model(
     // display path's Highest keeps that tier for it.
     let cinematic = !first_person && m.u32(at(requested_body, 4)?)? & (1 << 19) != 0;
     let initial = if lod == LodDetail::Highest && !cinematic {
-        finest_lod(m, model, requested_body, first_person)?
+        finest_lod(m, scene.view, model, requested_body, first_person)?
     } else {
         initial
     };
@@ -548,6 +561,7 @@ pub(super) fn builtin_function_value(function: u32, one: f32) -> Option<Option<f
 /// distances, farthest first.
 fn choose_lod(
     m: &dyn GuestMemory,
+    view: SceneView<'_>,
     body: u32,
     hlmt: u32,
     mut distance: f32,
@@ -556,12 +570,12 @@ fn choose_lod(
     capped: bool,
 ) -> Result<u8> {
     if lod == LodDetail::Highest {
-        return finest_allowed(m);
+        return finest_allowed(m, view);
     }
     if m.u32(at(body, 4)?)? & (1 << 19) != 0 {
         return Ok(HIGHEST_LOD);
     }
-    if m.u8(FORCE_FULL_LOD)? != 0 {
+    if view.force_full_lod(m)? != 0 {
         distance *= m.f32(LOCAL_LOD_SCALE)?;
     }
     if m.u8(at(body, 0x10a)?)? & 4 != 0 {
@@ -595,7 +609,7 @@ fn choose_lod(
         upper = 0.0;
     }
     let max_fraction = m.f32(LOD_FRACTION_MAX)?;
-    let limit = m.i32(MAX_LOD)?;
+    let limit = view.lod_limit(m)?;
     if !(0..=5).contains(&limit)
         || max_fraction < 0.0
         || ![upper, distance, max_fraction]
@@ -733,11 +747,12 @@ fn pick(
 
 /// The finest tier retail draws: the render's tier limit (`[0x004ba01c]`,
 /// written 4 for the default detail, 3 and 2 for the lower ones by
-/// `0x0002c490`, `view_records::split_globals` here). Tier 5 is the
-/// cutscene tier; retail's `0x0004bcc0` caps every pick at the limit, so
-/// Highest never goes past it.
-fn finest_allowed(m: &dyn GuestMemory) -> Result<u8> {
-    let limit = m.i32(MAX_LOD)?;
+/// `0x0002c490`, `view_records::split_globals` here; the view record's
+/// `lod_limit` on the frame path). Tier 5 is the cutscene tier; retail's
+/// `0x0004bcc0` caps every pick at the limit, so Highest never goes past
+/// it.
+fn finest_allowed(m: &dyn GuestMemory, view: SceneView<'_>) -> Result<u8> {
+    let limit = view.lod_limit(m)?;
     if !(0..=i32::from(HIGHEST_LOD)).contains(&limit) {
         return Err(Refusal::ObjectModel(ObjectModelRefusal::LodInputs {
             limit,
@@ -752,13 +767,14 @@ fn finest_allowed(m: &dyn GuestMemory) -> Result<u8> {
 /// finest authored tier that can draw every active region.
 pub(in crate::native_scene_lists) fn finest_lod(
     m: &dyn GuestMemory,
+    view: SceneView<'_>,
     model: u32,
     body: u32,
     first_person: bool,
 ) -> Result<u8> {
     let (regions, current) = permutations(m, model, body, first_person)?;
     let section_count = m.u32(at(model, 0x24)?)?;
-    for lod in (0..=finest_allowed(m)?).rev() {
+    for lod in (0..=finest_allowed(m, view)?).rev() {
         let mut complete = true;
         for (i, &permutation) in current.iter().enumerate() {
             let region = at(regions, i as u32 * 16)?;
@@ -909,11 +925,11 @@ mod tests {
         let mut mem = FakeGuest::new();
         mem.map(BODY, 0x200).map(HLMT, 0x100).map(0x004b_a000, 0x40);
         mem.map(0x0045_dc00, 0x100).map(0x0044_ae00, 0x100).map(0x0045_e300, 0x100);
-        mem.put_u32(MAX_LOD, 5).put_f32(LOD_FRACTION_MAX, 1.0);
+        mem.put_u32(super::super::view::LOD_LIMIT, 5).put_f32(LOD_FRACTION_MAX, 1.0);
         for (i, cut) in [100.0f32, 80.0, 60.0, 40.0, 20.0, 0.0].into_iter().enumerate() {
             mem.put_f32(HLMT + 0x28 + 0xc + 4 * i as u32, cut);
         }
-        let pick = |capped| choose_lod(&mem, BODY, HLMT, 0.0, ABSENT, LodDetail::Retail, capped).unwrap();
+        let pick = |capped| choose_lod(&mem, SceneView::Guest, BODY, HLMT, 0.0, ABSENT, LodDetail::Retail, capped).unwrap();
         assert_eq!(pick(false), 5);
         assert_eq!(pick(true), 4);
     }
