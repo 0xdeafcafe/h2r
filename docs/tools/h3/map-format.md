@@ -24,7 +24,7 @@ halo3.iso (XGD2) --xiso partition--> maps/<name>.map
 | Sections | `header::Section` | `file = vaddr + mask`, 32-bit wrapping, per section |
 | Tag memory | `Header::tag_file_offset` | A pointer in a tag is relative to the header's meta base; the tag section's size bounds it |
 | Tag index | `H3Map::open` | The index header names the group and tag tables; every table read is range-checked |
-| Names | `H3Map::tag_name` | One name per tag from the debug section's file-name table, not from string ids |
+| Names | `H3Map::tag_name`, `H3Map::string_id` | One name per tag from the debug section's file-name table; string ids from the debug section's string-id table |
 | Tag bytes | `H3Map::read_tag` | The index has no sizes; a tag's extent is the gap to the next tag address, an upper bound |
 | Zone, play | `H3Map::zone`, `H3Map::play` | Each is a singleton tag; its tables are read through pointers into tag memory |
 | A page | `H3Map::read_page_here`, `MapSet::read_page` | Offset is relative to the owning file's resource section; the result must equal the recorded size |
@@ -39,6 +39,7 @@ halo3.iso (XGD2) --xiso partition--> maps/<name>.map
 | meta base, meta size | the tag address space |
 | masks and sections (debug, resource, tag, locale) | file offsets |
 | name table (count, data, size, index) | tag names |
+| string-id table (count, size, index, data) | string ids: `H3Map::string_id`, set rule in `string_index` ([materials.md](materials.md)) |
 | map type | `MapType`: campaign, multiplayer, main menu, shared, campaign shared |
 | build, name, scenario | text, for display and tests |
 
@@ -76,7 +77,7 @@ A level's `play` names the shared maps its pages use; `disc::open_set` opens tho
 - No game bytes, names or tables are in the crate or its tests: the tests build invented maps (`crates/tools/h3map/src/testing.rs`) in the same container layout.
 - A read beyond a section, the tag image or the file is an error (`Error::Bounds`); a count too large to allocate is `Error::Invalid`.
 - An unknown codec, a wrong page size or a page in a shared map the caller did not supply is `Error::Page`. Nothing falls back to a guess.
-- Strings are lossy UTF-8; names are not decoded from string ids.
+- Strings are lossy UTF-8.
 
 ## Evidence
 
