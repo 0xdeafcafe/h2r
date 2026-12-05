@@ -740,6 +740,40 @@ h2 agent vr.rig
 h2 agent vr.capture '{"view":"left","out":"/tmp/left.png"}'
 ```
 
+#### `vr.body`: the own body as the extract posed it
+
+`vr.body` (read, no params) answers how the newest first-person extract with
+the gun at the hand posed and drew the VR own body
+([The own body](../game/vr-head-look.md#the-own-body)). The extract keeps the
+record (`native_render::hand_pose::body::report`); the method reads it. World
+units.
+
+| Field | Meaning |
+|---|---|
+| `seen` | false before any extract with the gun at the hand (the rest is empty) |
+| `outcome`, `detail` | `drawn`, or why no body drew: `off` (`own_body.enabled` false), `no_anchor` (no headset heading), `no_row` (retail would write none), `unloaded` (the model is being loaded), `no_rig` (the model has no head or neck node), `refused` (it failed a view this load), `node_count`, `not_posed` (`detail` says why, e.g. `TooNear`), `no_row_left`, `error` (a guest read failed; `detail` names it) |
+| `row`, `row_index` | who wrote the body's row this frame: `retail` (the guest's pose gather) or `own` (`own_body::write_row`), and its index |
+| `model`, `model_nodes`, `rig_nodes`, `unit_nodes`, `unit_flags` | the row's model datum, its node count (`mode +0x48`), the loaded rig's node count, how many matrices the unit's pose block holds (`body +0x114 / 0x34`), and the unit's body flags (`+4`; bit 30 set with bit 29 clear: its pose waits to be evaluated, so the block may be stale) |
+| `facing`, `eye`, `heading`, `neck_target` | the unit's forward (`body +0x70`), the headset's eye, the body heading, and the neck's target before the drop |
+| `drop`, `nearest` | how far the body was lowered to clear the eye, and the nearest skinned vertex to the eye after it |
+| `moved {forward, left, up, position}` | the rigid move from the unit's pose to the drawn body |
+| `nodes [{index, part, parent, folded, unit, unit_scale, drawn}]` | each node of the model: its part (`head`, `neck`, `left_arm`, `right_arm`, `leg`, `torso`, null), parent, whether it is folded away, its world position and scale in the unit's pose (the row as read), and its position as drawn |
+| `skin_min`, `skin_max`, `skin_count` | the skinned vertices as drawn, relative to the eye: least and greatest on each axis, and how many |
+| `drawn_parts [[section, part]]`, `instance_posed` | what the first-person walk drew of the body's row, and whether its instance took the posed nodes (null with none drawn) |
+| `sections` | the model's sections by index, each `region/permutation/lod` (`;` between several uses): which regions `drawn_parts` drew |
+
+The two eyes each run an extract; the record is the later one's. Types
+`VrBodyReply`, `VrBodyNode` in `crates/extensions/agent-proto/src/vr_body.rs`;
+the reply in `crates/extensions/game-vr/src/vr_body.rs`; the record filled in
+`render-bridge` `native_scene_lists/setup/viewmodels/own_body.rs`.
+
+```sh
+# the head 80 degrees down, the hands at grip height (the gun must be at the hand)
+h2 agent vr.pose.set '{"head":{"q":[-0.643,0,0,0.766],"p":[0,0,0]},"hands":[{"grip":{"q":[0,0,0,1],"p":[-0.2,-0.25,-0.35]},"aim":{"q":[0,0,0,1],"p":[-0.2,-0.25,-0.35]}},{"grip":{"q":[0,0,0,1],"p":[0.2,-0.25,-0.35]},"aim":{"q":[0,0,0,1],"p":[0.2,-0.25,-0.35]}}]}'
+h2 agent session.step '{"ticks":2}'
+h2 agent vr.body
+```
+
 #### Recording and replay: the owner's headset motion through the real game code
 
 While a headset posts, the pose server keeps every immersive sample it takes

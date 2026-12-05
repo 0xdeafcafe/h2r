@@ -539,6 +539,9 @@ fn install_methods(agent: &agent::Agent) {
         let reply = vr_pose_set(params).map_err(invalid)?;
         serde_json::to_value(reply).map_err(|err| RpcError::new(code::UNAVAILABLE, err.to_string()))
     });
+    agent.add_game_method(method::VR_BODY, agent::Access::Read, |_, _| {
+        serde_json::to_value(crate::vr_body::reply()).map_err(|err| RpcError::new(code::UNAVAILABLE, err.to_string()))
+    });
     agent.add_game_method(method::VR_RIG, agent::Access::Read, |params, ctx| {
         let params = if params.is_null() {
             VrRigParams::default()

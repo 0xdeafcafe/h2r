@@ -101,6 +101,26 @@ fn the_retail_look_down_bodies_fold_their_head_and_arms_and_clear_the_eye() {
             assert!(has(&|p| p == BodyPart::Torso), "{tag}: a torso");
             assert!(has(&|p| p == BodyPart::Arm { left: true }) && has(&|p| p == BodyPart::Arm { left: false }), "{tag}: both arms");
             assert!(rig.skin.len() > 100, "{tag}: a skin ({} vertices)", rig.skin.len());
+            for (i, label) in rig.sections.iter().enumerate() {
+                println!("  section {i:2}: {label} ({} vertices)", geometry.sections[i].vertices.positions.len());
+            }
+            // The first person draws permutation 0 of every region
+            // (`sections::permutations`): what parts of the body that
+            // holds, by each vertex's heaviest node, at the finest level.
+            let mut drawn_parts = std::collections::BTreeMap::<String, usize>::new();
+            for region in &geometry.regions {
+                let Some(section) = region.permutations.first().and_then(|p| p.best_section()) else { continue };
+                let s = &geometry.sections[section];
+                for (indices, weights) in s.vertices.node_indices.iter().zip(&s.vertices.node_weights) {
+                    let k = (0..4).max_by(|&a, &b| weights[a].total_cmp(&weights[b])).unwrap();
+                    let local = indices[k];
+                    let node = if s.node_map.is_empty() { usize::from(local) } else { s.node_map.get(usize::from(local)).map_or(usize::MAX, |&n| usize::from(n)) };
+                    let part = rig.nodes.get(node).and_then(|n| n.part).map_or("-".to_owned(), |p| format!("{p:?}"));
+                    *drawn_parts.entry(part).or_default() += 1;
+                }
+            }
+            println!("  permutation 0, finest: vertices by part {drawn_parts:?}");
+            assert!(drawn_parts.contains_key("Leg") && drawn_parts.contains_key("Torso"), "{tag}: permutation 0 holds the legs and torso");
 
             // The rest pose, standing at (10, 10) facing +x, with a headset
             // above its neck looking along +y.

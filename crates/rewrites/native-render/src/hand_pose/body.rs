@@ -82,6 +82,9 @@ pub struct SkinVertex {
 pub struct BodyRig {
     pub nodes: Vec<BodyNode>,
     pub skin: Vec<SkinVertex>,
+    /// Each section's `region/permutation/lod` uses (`;` between several),
+    /// for `vr.body`; empty when not read.
+    pub sections: Vec<String>,
 }
 
 /// The most skin vertices a rig keeps: beyond it every `n`th is kept.
@@ -148,7 +151,7 @@ impl BodyRig {
             let step = skin.len().div_ceil(SKIN_LIMIT);
             skin = skin.into_iter().step_by(step).collect();
         }
-        Self { nodes, skin }
+        Self { nodes, skin, sections: Vec::new() }
     }
 
     /// The node the body hangs under the headset by: its neck, else its
@@ -297,26 +300,14 @@ pub fn pose(nodes: &mut [NodeMatrix], rig: &BodyRig, facing: V, anchor: &BodyAnc
         *node = folded(moved[root].position);
     }
     let eye = anchor.head.position;
-    let skinned = |posed: &[NodeMatrix]| -> Vec<V> {
+    let relative = |posed: &[NodeMatrix]| -> Vec<V> {
         if rig.skin.is_empty() {
             // No skin read: the drawn joints stand in for it.
             return (0..posed.len()).filter(|&i| !hidden(i)).map(|i| sub(posed[i].position, eye)).collect();
         }
-        rig.skin
-            .iter()
-            .map(|v| {
-                let mut p = [0.0; 3];
-                for &(node, w, local) in &v.influences[..usize::from(v.count)] {
-                    let q = posed[usize::from(node)].point(local);
-                    for k in 0..3 {
-                        p[k] += w * q[k];
-                    }
-                }
-                sub(p, eye)
-            })
-            .collect()
+        skinned(rig, posed).into_iter().map(|p| sub(p, eye)).collect()
     };
-    let points = skinned(&posed);
+    let points = relative(&posed);
     let down = [0.0, 0.0, -1.0];
     // A hair past the sphere, so the nearest vertex is not on it.
     let drop = clearance(points.iter().copied(), down, t.near_eye);
@@ -335,3 +326,146 @@ pub fn pose(nodes: &mut [NodeMatrix], rig: &BodyRig, facing: V, anchor: &BodyAnc
 
 #[cfg(test)]
 mod tests;
+
+/// Every vertex of `rig`'s skin as `nodes` draw it (world): each
+/// influence's node applied to the vertex in its rest frame, weighted, as
+/// the palette's rows skin it.
+pub fn skinned(rig: &BodyRig, nodes: &[NodeMatrix]) -> Vec<V> {
+    rig.skin
+        .iter()
+        .map(|v| {
+            let mut p = [0.0; 3];
+            for &(node, w, local) in &v.influences[..usize::from(v.count)] {
+                let Some(n) = nodes.get(usize::from(node)) else { continue };
+                let q = n.point(local);
+                for k in 0..3 {
+                    p[k] += w * q[k];
+                }
+            }
+            p
+        })
+        .collect()
+}
+
+/// The newest own-body extract, for `vr.body`
+/// (docs/extensions/agent/agent-api-input.md): what was read, how it was
+/// posed and what was drawn. Every extract with the gun at the hand
+/// replaces it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Report {
+    /// What the extract did: `drawn`, or why no body drew (`off`,
+    /// `no_anchor`, `no_row`, `unloaded`, `no_rig`, `refused`,
+    /// `node_count`, `not_posed`, `no_row_left`).
+    pub outcome: &'static str,
+    /// The detail of a `not_posed` or `node_count` outcome.
+    pub detail: Option<String>,
+    /// Who wrote the row: `retail` (the guest's pose gather) or `own`
+    /// (`own_body::write_row`); `None` with no row.
+    pub row: Option<&'static str>,
+    pub row_index: Option<u32>,
+    /// The row's model datum, its node count (`mode +0x48`) and the
+    /// rig's, and the node matrices the unit's pose holds
+    /// (`body +0x114 / 0x34`).
+    pub model: Option<u32>,
+    pub model_nodes: Option<u32>,
+    pub rig_nodes: usize,
+    pub unit_nodes: Option<u32>,
+    /// The unit's body flags (`+4`): bit 30 set and bit 29 clear is the
+    /// pose waiting to be evaluated (`palette::object_pose`'s dirty pose),
+    /// so its node block may be stale.
+    pub unit_flags: Option<u32>,
+    /// The unit's forward (body `+0x70`), the headset's eye and the body
+    /// heading, and where the neck was taken before the drop.
+    pub facing: Option<V>,
+    pub eye: Option<V>,
+    pub heading: Option<V>,
+    pub neck_target: Option<V>,
+    pub drop: Option<f32>,
+    pub nearest: Option<f32>,
+    /// The move from the unit's pose to the drawn body.
+    pub moved: Option<NodeMatrix>,
+    /// Each node: its part, whether it is folded, and its world position
+    /// in the unit's pose and as drawn.
+    pub nodes: Vec<ReportNode>,
+    /// The skinned vertices as drawn, relative to the eye: the least and
+    /// the greatest on each axis, and how many.
+    pub skin_min: Option<V>,
+    pub skin_max: Option<V>,
+    pub skin_count: usize,
+    /// What the first-person walk drew of the body's row: its parts
+    /// (section, part) and whether the instance took the posed nodes.
+    pub drawn_parts: Vec<(u16, u8)>,
+    pub instance_posed: Option<bool>,
+    /// The model's sections as `region/permutation/lod`
+    /// ([`BodyRig::sections`]).
+    pub sections: Vec<String>,
+}
+
+/// One node of [`Report`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ReportNode {
+    pub part: Option<BodyPart>,
+    pub parent: Option<usize>,
+    pub folded: bool,
+    pub unit: V,
+    /// The node's scale in the unit's pose.
+    pub unit_scale: f32,
+    pub drawn: V,
+}
+
+static REPORT: std::sync::Mutex<Option<Report>> = std::sync::Mutex::new(None);
+
+fn report_lock() -> std::sync::MutexGuard<'static, Option<Report>> {
+    REPORT.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Publishes an extract's report, replacing the one before.
+pub fn publish(report: Report) {
+    *report_lock() = Some(report);
+}
+
+/// Adds what the walk drew of the body to the newest report.
+pub fn publish_draw(parts: Vec<(u16, u8)>, instance_posed: Option<bool>) {
+    if let Some(r) = report_lock().as_mut() {
+        r.drawn_parts = parts;
+        r.instance_posed = instance_posed;
+    }
+}
+
+/// The newest report; `None` before any extract with the gun at the hand.
+pub fn report() -> Option<Report> {
+    report_lock().clone()
+}
+
+/// The report's pose half: `rig`'s nodes in the unit's pose `unit` and as
+/// drawn `drawn`, the skin's bounds relative to `eye`.
+pub fn describe(report: &mut Report, rig: &BodyRig, unit: &[NodeMatrix], drawn: &[NodeMatrix], eye: V) {
+    report.sections = rig.sections.clone();
+    report.nodes = rig
+        .nodes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| ReportNode {
+            part: n.part,
+            parent: n.parent,
+            folded: drawn.get(i).is_some_and(|d| d.scale == 0.0),
+            unit: unit.get(i).map_or([f32::NAN; 3], |u| u.position),
+            unit_scale: unit.get(i).map_or(f32::NAN, |u| u.scale),
+            drawn: drawn.get(i).map_or([f32::NAN; 3], |d| d.position),
+        })
+        .collect();
+    let points = skinned(rig, drawn);
+    report.skin_count = points.len();
+    if !points.is_empty() {
+        let rel = points.iter().map(|p| sub(*p, eye));
+        let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+        for q in rel {
+            for k in 0..3 {
+                lo[k] = lo[k].min(q[k]);
+                hi[k] = hi[k].max(q[k]);
+            }
+        }
+        report.skin_min = Some(lo);
+        report.skin_max = Some(hi);
+    }
+}

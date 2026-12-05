@@ -1,0 +1,81 @@
+//! `vr.body`: the VR own body as the newest first-person extract posed and
+//! drew it (docs/extensions/agent/agent-api-input.md, "`vr.body`").
+
+use serde::{Deserialize, Serialize};
+
+use crate::VrFrame;
+
+/// One node of the own body's model.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct VrBodyNode {
+    pub index: usize,
+    /// `head`, `neck`, `left_arm`, `right_arm`, `leg`, `torso`; null for
+    /// an unnamed node with no head, arm or leg above it.
+    pub part: Option<String>,
+    pub parent: Option<usize>,
+    /// Folded away (the head, the neck, an arm the IK draws).
+    pub folded: bool,
+    /// World position in the unit's pose (the row as read) and as drawn.
+    pub unit: [f32; 3],
+    /// The node's scale in the unit's pose.
+    pub unit_scale: f32,
+    pub drawn: [f32; 3],
+}
+
+/// `vr.body`'s reply; world units.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct VrBodyReply {
+    /// False before any extract with the gun at the hand.
+    pub seen: bool,
+    /// `drawn`, or why no body drew: `off`, `no_anchor`, `no_row`,
+    /// `unloaded`, `no_rig`, `refused`, `node_count`, `not_posed`,
+    /// `no_row_left`, `error`.
+    pub outcome: String,
+    pub detail: Option<String>,
+    /// Who wrote the row: `retail` or `own`; null with none.
+    pub row: Option<String>,
+    pub row_index: Option<u32>,
+    /// The row's model datum, its node count (`mode +0x48`), the rig's
+    /// node count and the matrices the unit's pose holds.
+    pub model: Option<u32>,
+    pub model_nodes: Option<u32>,
+    pub rig_nodes: usize,
+    pub unit_nodes: Option<u32>,
+    /// The unit's body flags (`+4`); bit 30 set with bit 29 clear: its
+    /// pose waits to be evaluated, so the node block may be stale.
+    pub unit_flags: Option<u32>,
+    /// The unit's forward, the eye, the body heading, the neck target
+    /// before the drop, the drop and the nearest skinned vertex to the eye.
+    pub facing: Option<[f32; 3]>,
+    pub eye: Option<[f32; 3]>,
+    pub heading: Option<[f32; 3]>,
+    pub neck_target: Option<[f32; 3]>,
+    pub drop: Option<f32>,
+    pub nearest: Option<f32>,
+    /// The move from the unit's pose to the drawn body.
+    pub moved: Option<VrFrame>,
+    pub nodes: Vec<VrBodyNode>,
+    /// The skinned vertices as drawn, relative to the eye: least and
+    /// greatest on each axis, and how many.
+    pub skin_min: Option<[f32; 3]>,
+    pub skin_max: Option<[f32; 3]>,
+    pub skin_count: usize,
+    /// The parts (section, part) the first-person walk drew of the body's
+    /// row, and whether its instance took the posed nodes.
+    pub drawn_parts: Vec<[u16; 2]>,
+    pub instance_posed: Option<bool>,
+    /// The model's sections by index, each `region/permutation/lod` (`;`
+    /// between several uses).
+    pub sections: Vec<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unseen_body_reads_as_not_seen_with_no_nodes() {
+        let r: VrBodyReply = serde_json::from_value(serde_json::to_value(VrBodyReply::default()).unwrap()).unwrap();
+        assert!(!r.seen && r.nodes.is_empty() && r.row.is_none());
+    }
+}
