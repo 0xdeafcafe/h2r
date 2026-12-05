@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use super::*;
 use frame_scene::{ItemKey, LayerInputs, SceneBuilder};
 use frame_types::TargetRef;
-use native_render::layer_sort::{SortKey, geometry_class, transparent_order, view_depth};
+use native_render::layer_sort::{SortKey, geometry_class, view_depth};
 
 pub(super) fn draw(
     state: &State,
@@ -550,88 +550,35 @@ fn supplied(layer: u8, engine: u8) -> Option<TargetRef> {
 /// same list by the same key; where one falls, the layer's stage is cut
 /// and the family's stage (`native_render::h1::objects::ObjectStage`)
 /// draws it there ([`pieces`]). Without one the layer is one stage.
+///
+/// When the view's objects' plan makes their entries' draws on the render
+/// thread (`ObjectTransparents::planned`), the layer is pushed as a plan
+/// that runs after it (`sorted_plan::TransparentsPlan`); otherwise as its
+/// stages.
 #[allow(clippy::too_many_arguments)]
 fn push_transparents(
     view: u8,
     token: u64,
     ready: Option<Arc<Ready>>,
     world: Vec<(Owner, u8)>,
-    mut keys: Vec<SortKey>,
+    keys: Vec<SortKey>,
     camera: [f32; 3],
     objects: ObjectTransparents,
     samples: LayerSamples,
     fogs: HashMap<u16, (shaders::psh::fog::Fog, [f32; 4])>,
-    (targets, engines, world_view): (Vec<TargetRef>, Vec<(u8, usize)>, bool),
+    targets: (Vec<TargetRef>, Vec<(u8, usize)>, bool),
 ) {
     assert_eq!(
         objects.token, token,
         "one_frame: object transparents of another view"
     );
-    keys.extend(objects.entries.iter().map(|e| e.key));
-    keys.extend(objects.h1.iter().map(|e| e.key));
-    let order = transparent_order(&keys, camera);
-    let entries = objects.entries.into_iter().map(Entry::Halo2)
-        .chain(objects.h1.into_iter().map(|e| Entry::Halo1(e.draw)))
-        .collect();
-    let slot = SlotAt { slot: Slot::Transparents, view };
-    for piece in pieces(sorted_runs(&order, &world, entries)) {
-        let runs = match piece {
-            Piece::Halo1(draws) => {
-                let Some(shared) = objects.h1_objects.as_ref() else {
-                    render_bridge::gap::once("one_frame: halo 1 transparents queued without their parts");
-                    continue;
-                };
-                frame_builder().push(FrameOp::Stage {
-                    slot,
-                    stage: Box::new(native_render::h1::objects::ObjectStage {
-                        objects: Arc::clone(shared),
-                        draws,
-                        pass: native_render::passes::Pass::TransparentObjects,
-                    }),
-                });
-                continue;
-            }
-            Piece::Layer(runs) => runs,
-        };
-        let runs: Vec<LayerRun> = runs
-            .into_iter()
-            .filter_map(|run| match run {
-                Sorted::World(parts) => Some(LayerRun::World(parts)),
-                Sorted::Objects(entries) => {
-                    let draws: Vec<_> = entries
-                        .into_iter()
-                        .flat_map(|e| {
-                            let model = e.model;
-                            e.draws.into_iter().map(move |d| (model, d))
-                        })
-                        .collect();
-                    (!draws.is_empty()).then_some(LayerRun::Objects(draws))
-                }
-            })
-            .collect();
-        if runs.is_empty() {
-            continue;
-        }
-        frame_builder().push(FrameOp::Stage {
-            slot,
-            stage: Box::new(LayerViewPass {
-                ready: ready.clone(),
-                objects: objects.models.clone(),
-                texaccum: objects.texaccum,
-                layer: 15,
-                runs,
-                samples: samples.clone(),
-                fogs: fogs.clone(),
-                stencil: gfx::state::StencilState::default(),
-                copy_at: None,
-                camera: None,
-                token,
-                targets: targets.clone(),
-                engines: engines.clone(),
-                world_view,
-                objects_pass: native_render::passes::Pass::TransparentObjects,
-            }),
-        });
+    let layer = super::sorted_plan::TransparentsPlan { view, token, ready, world, keys, camera, objects, samples, fogs, targets };
+    if layer.objects.planned.is_some() {
+        frame_builder().push(FrameOp::Plan(Box::new(layer)));
+        return;
+    }
+    for op in layer.ops() {
+        frame_builder().push(op);
     }
 }
 
@@ -741,6 +688,7 @@ pub(super) fn engine_words(mem: &dyn GuestMemory) -> native_render::screen_look:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use native_render::layer_sort::transparent_order;
 
     /// A pool surface's refraction (engine texture 20, target `0x16`) is
     /// the one render target the sorted layer's stage supplies itself:

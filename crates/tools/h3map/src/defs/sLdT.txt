@@ -4,24 +4,13 @@ group sLdT 0x58 structure_lighting
     0x0 flags16 flags 0=compressed 1=xsynced_geometry 2=relightmapped 3=generate_fake_small_lightmaps 4=generated_from_match_data
     0x2 i16 bsp_reference_index
     0x4 i32 checksum_from_structure_bsp
-    0x8 vector3 compression_vector_0_shadows
-    0x14 vector3 compression_vector_1
-    0x20 vector3 compression_vector_2_midtones
-    0x2c vector3 compression_vector_3
-    0x38 vector3 compression_vector_4_highlights
-    0x44 vector3 compression_vector_5
-    0x50 vector3 compression_vector_6_top_down_whites
-    0x5c vector3 compression_vector_7
-    0x68 vector3 compression_vector_8_top_down_blacks
-    0x74 vector3 compression_vector_9
-    0x80 vector3 compression_vector_10
-    0x8c vector3 compression_vector_11
-    0x98 vector3 compression_vector_12
-    0xa4 vector3 compression_vector_13
-    0xb0 vector3 compression_vector_14
-    0xbc vector3 compression_vector_15
-    0xc8 vector3 compression_vector_16
-    0xd4 vector3 compression_vector_17
+    # Nine 0x18-byte rows from 0x8; the first float of the first five is
+    # set on Guardian, every other float is 0 (docs/tools/h3/lighting.md).
+    0x8 f32 lightmap_compress_scale_0
+    0x20 f32 lightmap_compress_scale_1
+    0x38 f32 lightmap_compress_scale_2
+    0x50 f32 lightmap_compress_scale_3
+    0x68 f32 lightmap_compress_scale_dominant
     0xe0 tagref lightprobe_texture_reference
     0xf0 tagref dominant_light_intensity_texture_reference
     0x100 block bsp_per_vertex_data 0x10

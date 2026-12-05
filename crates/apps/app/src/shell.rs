@@ -804,7 +804,12 @@ impl Shell {
         }
         g.ctx.queue.submit([enc.finish()]);
         g.window.pre_present_notify();
-        g.ctx.queue.present(target);
+        // On the device's turn: between the render thread's submits, never
+        // while it finishes an encoder (gfx::turn).
+        {
+            let _turn = gfx::turn::hold();
+            g.ctx.queue.present(target);
+        }
         if frame.as_ref().is_some_and(|f| f.new && !f.loading) {
             let at = self.status.epoch.elapsed();
             self.status.spread.shown(at);

@@ -101,6 +101,20 @@ follow: the cameras the frame drew with carry the turn to
 head turned itself. `render.stats`' `display_rate.head_moved` counts the
 views so turned.
 
+### The display rate
+
+VR play draws each sealed frame once: the VR data directory's Frame Rate
+row is 30, so the display-rate loop is off (`render.stats`'
+`display_rate.rate_hz` 0, `frame_scene::pace::Rate::Off`), and the headset
+gets a picture per tick. The loop stays off in VR:
+
+| Reason | Where |
+|---|---|
+| Scenes further apart than 45 ms are not blended, so below about 22 fps the loop draws nothing between them | `frame_scene::blend::MAX_GAP`, `plan_for` |
+| The eye stream's readback rides on a sealed frame; a display frame goes to the window only | `FrameOwner::swap`, `frame_writer::readback` |
+| A stereo draw takes 32 to 44 ms of the render thread, over a 72 Hz slot, and a display frame in progress delays the next sealed frame's draw | [the render-thread note](notes/2026-12-05-vr-render-thread.md) |
+| The headset reprojects the last picture to the display's pose, inside the overscan margin, and a blended frame shows the world a tick late | "The HUD layer (Mac side)", "Live projection" |
+
 ### The window's edge
 
 What a producer asks past the window turns into the player's own facing:
@@ -797,7 +811,7 @@ game's rate (50 ms at 20 fps), so the design keeps none in a queue.
 | Stage | Where | Frames held |
 |---|---|---|
 | Pose to the next draw | the renderer latches the pose at the start of each draw (`native_render::immersive::latch_for_draw`); a post that lands mid-draw waits for the next | up to one draw, average half |
-| Readback | `Renderer::read_eyes_async` queues the copy behind the draw and tags it with the draw's pose id. An NV12 read given a `RowSink` (the in-process encoder's pool buffer, [the in-process encoder](#the-in-process-encoder)) has the worker write the mapped rows into it with no `Vec`; otherwise the worker copies them unpadded into one. A `gfx-readback` worker (`gfx::readback::PipelinedReader`, 3 staging buffers, bookkeeping in `gfx::inflight::Ring`) watches every read in flight: a read whose mapping is ready is handed over without waiting for an older one, and a read with an older pose id than one already handed over is answered with an error (dropped as stale). Answers run on a `gfx-readback-answer` thread, so the pack and encoder hand-off never delay the next mapping. When all staging buffers are busy, the renderer drops the read before composing the eyes or converting to NV12 | 0 (the render thread does not stall) |
+| Readback | `Renderer::read_eyes_async` queues the copy behind the draw and tags it with the draw's pose id. An NV12 read given a `RowSink` (the in-process encoder's pool buffer, [the in-process encoder](#the-in-process-encoder)) has the worker write the mapped rows into it with no `Vec`; otherwise the worker copies them unpadded into one. A `gfx-readback` worker (`gfx::readback::PipelinedReader`, 3 staging buffers, bookkeeping in `gfx::inflight::Ring`) watches every read in flight: a read whose mapping is ready is handed over without waiting for an older one, and a read with an older pose id than one already handed over is answered with an error (dropped as stale). A pose id below the newest seen starts a new run of ids (a reconnected headset, `vr.replay`, `vr.pose.set`), so the order restarts there and the reads still in flight from the old run go untagged. Answers run on a `gfx-readback-answer` thread, so the pack and encoder hand-off never delay the next mapping. When all staging buffers are busy, the renderer drops the read before composing the eyes or converting to NV12 | 0 (the render thread does not stall) |
 | Encoder inbox | one slot (`head_eyes::encoder::Inbox`): a frame the encoder thread has not taken yet is replaced by the newer one, never queued behind it | 0 (the newest wins) |
 | In-process encoder | at most `hevc_units::MAX_IN_FLIGHT` (2) frames are inside the VideoToolbox session; the submit of a third waits for one to leave (`hevc_units::InFlight`), and each frame is flushed by `VTCompressionSessionCompleteFrames` on its own thread (`vt-complete`), not on the encoder thread, so the next submit does not wait for the last encode | 0 (the encoder thread submits while the previous frame encodes) |
 | ffmpeg and VideoToolbox | `-flags +low_delay` and `-max_ref_frames 1`; without low delay the sidecar holds about 4 frames between stdin and stdout | 0 (4 without the flag) |
@@ -1336,7 +1350,7 @@ The transform moves the skinned palette before layer 1 and layer 3 copy it.
 | Body parts | `base` is always collapsed. An arm the IK poses draws whole, shoulder to fingers; the `*_upperarm` of an arm it does not pose (`Side::is_body`, IK off, no three named bones, an untracked off hand on a one-handed gun) is collapsed, and that forearm ends a little short at the elbow. A fp arms model whose nodes are not named `base`, `l_/r_` `upperarm`, `forearm`, `hand` is not posed. |
 | Arm override | `Hide` and `HideUntracked` collapse the selected arm nodes to one point. The left set is `l_*` (graph flag `0x20`). The Chief’s left region also contains right fingers. The private pose feeds the inverse bind, blends and section remaps. |
 | Dual wield | Each gun follows its controller by weapon identity, so crossing hands preserves ownership. The left gun uses its own mirrored grip. Its transform moves the authored left-arm nodes before inverse bind and blending. With left tracking lost or `LeftGun::WithRight` set, the left gun and arms use the right placement. The local player's left shot and reticle take their direction from the admitted left controller ([Dual wield](#dual-wield)). |
-| Look-down body | Drawn as the player's own body under the headset ([The own body](#the-own-body)); hidden with `own_body.enabled: false`. Releasing the right hand restores the retail body and rows together. |
+| Look-down body | Hidden during placement by default (`own_body.enabled: false`); with it on, drawn as the player's own body under the headset ([The own body](#the-own-body)). Releasing the right hand restores the retail body and rows together. |
 | Muzzle flash | `particle_set::first_person_camera` moves births through the inverse of the extract’s transform. Tracers start at the simulated muzzle. |
 | Hand samples | The tick enables hand aim. The draw samples both hands and the head together (`hand_aim_glue::draw_hand`: `right` and `left` each `None` unless both pose bits are valid; `head` the headset in the same frame, for the arms' shoulders). A sample with an unusable right hand releases placement. An absent left hand beside a tracked right one is `ok` 0 in the sample and leaves the right gun alone. |
 
@@ -1968,6 +1982,15 @@ alone is about 17 ms) and about 1.1 at 100. A raised scale buys centre
 sharpness (10.7 pixels a degree at 1.4 against 7.6 at 1) at the square of the
 scale in GPU time. The expected times at 72 Hz are in
 [the frame budget note](notes/2026-12-04-vr-frame-budget.md).
+
+The render thread's own time per stereo draw (about 44 ms with a pose,
+32 ms without, in the player's session) is ranked in
+[the render-thread note](notes/2026-12-05-vr-render-thread.md): wgpu's
+encode at each submit, then stage recording, then waits on the device's
+locks against the window's present, which `gfx::turn` keeps out of the
+encode ([graphics.md](../../platform/gfx/graphics.md), "The device's
+turn"). In that session the guest thread, not the render thread, set the
+frame rate.
 
 ## Sound
 

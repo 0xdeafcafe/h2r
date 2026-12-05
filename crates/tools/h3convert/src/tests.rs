@@ -522,8 +522,9 @@ fn an_invented_structure_goes_to_store_tags() {
     let [sbsp, ltmp] = c.to_store().unwrap();
     assert_eq!(sbsp.tag.key.path, "halo3\\invented\\level");
     assert_eq!(ltmp.tag.key.group, map::FourCC(*b"ltmp"));
-    // The one material key is the only reference out, and it is lower case.
-    assert_eq!(sbsp.templates, vec![shader.clone()]);
+    // The material key is a store key of the game, not a Halo 2 template, and it is lower case.
+    assert!(sbsp.templates.is_empty());
+    assert!(sbsp.tag.references().contains(&shader));
     assert_eq!(shader.path, "halo3\\invented\\floor");
     // The cluster's raw block is stored with the tag.
     assert!(!sbsp.raws.is_empty());
@@ -536,7 +537,7 @@ fn an_invented_structure_goes_to_store_tags() {
 // ---------------------------------------------------------------------------
 // The owner's disc.
 
-fn iso_path() -> Option<std::path::PathBuf> {
+pub(crate) fn iso_path() -> Option<std::path::PathBuf> {
     if let Ok(p) = std::env::var("H3_ISO") {
         return Some(p.into());
     }
@@ -549,7 +550,7 @@ fn iso_path() -> Option<std::path::PathBuf> {
     .find(|p| p.exists())
 }
 
-fn guardian() -> Option<structure::Converted> {
+pub(crate) fn guardian() -> Option<structure::Converted> {
     guardian_with_tags().map(|(c, _)| c)
 }
 
@@ -665,7 +666,7 @@ fn disc_guardian_converts_with_the_source_s_triangles_and_vertices() {
         "halo3\\levels\\multi\\guardian\\guardian"
     );
     assert_eq!(ltmp.tag.key.path, sbsp.tag.key.path);
-    assert!(sbsp.templates.iter().all(|k| k.path.starts_with("halo3\\")));
+    assert!(sbsp.templates.is_empty());
     // One raw block per cluster (identical empty ones are stored once).
     assert!(!sbsp.raws.is_empty() && sbsp.raws.len() <= c.sections.len());
 }

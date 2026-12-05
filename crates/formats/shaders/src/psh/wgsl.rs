@@ -151,6 +151,14 @@ pub struct PixelOptions {
     /// keys.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub ssr: u8,
+    /// Stages (bit `i` for stage `i`) that fetch the ocean's planar mirror
+    /// (target `0x15`, a plain projective 2D fetch). A marked cube
+    /// reflection ([`Self::ssr`]) in a program with one takes that fetch,
+    /// not the cube, where the march misses ([`super::ssr::WGSL_PLANAR`]).
+    /// Zero (the default) is the cube's fallback and is left out of
+    /// persisted keys.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub ssr_planar: u8,
     /// The stage that fetches the world's lightmap, when the pass draws
     /// the live sun (docs/rewrites/native-render/lighting/dynamic-lighting.md, "The frame"). Its
     /// plain 2D fetch is the indirect page `I`; the program also reads
@@ -343,6 +351,73 @@ fn xps_sun_lit(p: vec4f, n: vec3f) -> f32 {
         return 1.0;
     }
     return textureSampleCompareLevel(xps_sun_map, xps_sun_cmp, uv, k, clamp(z - xps_sun.info[k].y, 0.0, 1.0));
+}
+"#;
+
+/// The lighting arm's evaluator (docs/rewrites/native-render/lighting/gpu-lightmaps.md,
+/// "The evaluator"): the irradiance a lightmap bundle texel gives a unit
+/// normal, in either of the bundle's bases. The arm samples the page's
+/// layers and calls `xps_lightmap_irradiance`; the CPU reference is
+/// `content::lightmap_bundle::irradiance`, and the two agree
+/// (`tests/lightmap.rs`).
+///
+/// | `basis` | `t0` | `t1`, `t2`, `t3` | `n` |
+/// |---|---|---|---|
+/// | 0, Halo 2 | `ambient` (`rgb`) | `red`, `green`, `blue` (`xyz`, snorm) | tangent frame |
+/// | 1, Halo 3 | `sh0` | `sh1`, `sh2`, `sh3` | world space |
+///
+/// Halo 2's suns are each `xps_lightmap_sun` of the sun's layer, the
+/// scene's colour `k` and the shade (`sun.w` Retail, the cascade lookup
+/// Dynamic); `xps_lightmap_irradiance` adds one, and an arm with more
+/// suns adds the rest. Halo 3's suns are folded into its SH.
+pub const LIGHTMAP_WGSL: &str = r#"
+const XPS_LM_HALO2: u32 = 0u;
+const XPS_LM_HALO3: u32 = 1u;
+// content::lightmap_bundle::HALO2_VECTOR_SCALE
+const XPS_LM_VECTOR_SCALE: f32 = 4.0;
+
+// Halo 2: ambient_c (1 + s dot(vec_c, n - z)), z the flat normal.
+fn xps_lightmap_halo2(ambient: vec3f, red: vec3f, green: vec3f, blue: vec3f, n: vec3f) -> vec3f {
+    let d = n - vec3f(0.0, 0.0, 1.0);
+    return ambient * (vec3f(1.0) + XPS_LM_VECTOR_SCALE * vec3f(dot(red, d), dot(green, d), dot(blue, d)));
+}
+
+// A Halo 2 sun: k max(0, dot(sun, n)) shade.
+fn xps_lightmap_sun(sun: vec4f, k: vec3f, n: vec3f, shade: f32) -> vec3f {
+    return k * max(0.0, dot(sun.xyz, n)) * shade;
+}
+
+// Halo 3 (docs/tools/h3/lighting.md): linear SH a channel (sh_k.rgb,
+// L00, L1-1, L10, L11) with the dominant light (sh0.w, sh1.w, sh2.w)
+// folded in. The dominant direction is the luminance's linear part; its
+// projection comes out of the SH and returns as a clamped cosine, weighted
+// 0.281 after Halo 3's own division by pi.
+fn xps_lightmap_halo3(sh0: vec4f, sh1: vec4f, sh2: vec4f, sh3: vec4f, n: vec3f) -> vec3f {
+    let lum = vec3f(0.212656, 0.715158, 0.0721856);
+    let raw = vec3f(-dot(sh3.rgb, lum), -dot(sh1.rgb, lum), dot(sh2.rgb, lum));
+    let len2 = dot(raw, raw);
+    var d = vec3f(0.0);
+    var dom = vec3f(0.0);
+    if len2 > 0.0 {
+        d = raw * inverseSqrt(len2);
+        dom = vec3f(sh0.w, sh1.w, sh2.w);
+    }
+    let y1 = 0.4886025;
+    let l0 = sh0.rgb - 0.2820948 * dom;
+    let l1 = sh1.rgb + y1 * d.y * dom;
+    let l2 = sh2.rgb - y1 * d.z * dom;
+    let l3 = sh3.rgb + y1 * d.x * dom;
+    let band1 = -n.x * l3 - n.y * l1 + n.z * l2;
+    return 0.886227 * l0 + 1.023328 * band1 + (3.14159265 * 0.281) * max(0.0, dot(n, d)) * dom;
+}
+
+// The irradiance on unit `n`; `sun`, `k` and `shade` are one Halo 2 sun
+// (k = 0 for none) and are not read for Halo 3.
+fn xps_lightmap_irradiance(basis: u32, t0: vec4f, t1: vec4f, t2: vec4f, t3: vec4f, n: vec3f, sun: vec4f, k: vec3f, shade: f32) -> vec3f {
+    if basis == XPS_LM_HALO3 {
+        return xps_lightmap_halo3(t0, t1, t2, t3, n);
+    }
+    return xps_lightmap_halo2(t0.rgb, t1.xyz, t2.xyz, t3.xyz, n) + xps_lightmap_sun(sun, k, n, shade);
 }
 "#;
 
@@ -1012,8 +1087,19 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
         options.ssr & (1 << i) != 0 && super::ssr::is_reflection(c.texture_modes[i], textures[i])
     };
     let ssr_used = (0..4).any(ssr_stage);
+    // The planar mirror a miss falls back to: the first marked stage that
+    // is a plain projective 2D fetch.
+    let ssr_planar = (0..4).find(|&i| {
+        options.ssr_planar & (1 << i) != 0
+            && c.texture_modes[i] == TexMode::Project2d
+            && textures[i] == Some(TextureDim::D2)
+    });
+    let ssr_planar = if ssr_used { ssr_planar } else { None };
     if ssr_used {
         s.push_str(super::ssr::WGSL);
+        if ssr_planar.is_some() {
+            s.push_str(super::ssr::WGSL_PLANAR);
+        }
     }
     // The fragment's position, which the sun lookup and the march both read.
     if ssr_used || sun_frag {
@@ -1096,8 +1182,23 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
             }
         };
         // A reflection the screen is marched for first (`PixelOptions::ssr`).
-        let reflect = |i: usize, cube: String, r: &str| {
-            if ssr_stage(i) { format!("xps_ssr_fetch({cube}, {r})") } else { cube }
+        let reflect = |i: usize, cube: String, r: &str| match (ssr_stage(i), ssr_planar) {
+            (false, _) => cube,
+            (true, None) => format!("xps_ssr_fetch({cube}, {r})"),
+            // The mirror's fetch as its own stage makes it: a miss shows
+            // the planar reflection, not the cube.
+            (true, Some(j)) => {
+                let layer = if layered[j] { ", xps_eye" } else { "" };
+                let bias = if options.explicit_lod {
+                    ", 0.0".to_string()
+                } else {
+                    format!(", clamp(xps.lod_bias[{j}], -16.0, 15.99)")
+                };
+                let planar = format!(
+                    "{func}(xps_tex{j}, xps_samp{j}, (i.t{j}.xy / i.t{j}.w) * xps.tex_scale[{j}].xy{layer}{bias})"
+                );
+                format!("xps_ssr_fetch_planar({cube}, {planar}, {r})")
+            }
         };
         let _ = writeln!(s, "    // texture stage {i}: {}", mode.name());
         let valid_stage = match mode {

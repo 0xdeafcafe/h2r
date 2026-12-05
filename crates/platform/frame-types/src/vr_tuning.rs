@@ -566,7 +566,7 @@ pub struct OwnBody {
 
 impl Default for OwnBody {
     fn default() -> Self {
-        Self { enabled: true, neck_below_eye: 0.065, neck_behind_eye: 0.03, follow_height: 1.0, near_eye: 0.066, node_reach: 0.03 }
+        Self { enabled: false, neck_below_eye: 0.065, neck_behind_eye: 0.03, follow_height: 1.0, near_eye: 0.066, node_reach: 0.03 }
     }
 }
 
@@ -1117,7 +1117,7 @@ mod tests {
         assert_eq!((k.forearm_twist, k.fade_stretch_from, k.fade_behind, k.fade_pole_from_dps, k.fade_pole_to_dps), (0.5, 0.5, 0.03, 360.0, 900.0));
         assert_eq!((k.fade_in_s, k.fade_out_s, k.collapse_below), (0.25, 0.05, 0.1));
         let b = t.own_body;
-        assert!(b.enabled);
+        assert!(!b.enabled, "the own body is off until it draws whole");
         assert_eq!((b.neck_below_eye, b.neck_behind_eye, b.follow_height, b.near_eye, b.node_reach), (0.065, 0.03, 1.0, 0.066, 0.03));
         let g = t.grunt_throw;
         assert_eq!((g.cap_mps, g.gain, g.spin_gain, g.spin_cap), (10.0, 1.0, 1.0, 14.0));

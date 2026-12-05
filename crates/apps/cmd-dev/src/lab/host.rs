@@ -2206,34 +2206,51 @@ fn agent_call(
 /// Most bytes one relayed file or folder copy into `runs/<id>/shots/` may hold.
 const SHOT_MAX: u64 = 512 << 20;
 
-/// When a relayed call's JSON result (or its `result`) names a `path` of a
-/// file or folder inside the lab's data root, the run's scratch directory
-/// or the run's own directory, copies it into `runs/<id>/shots/` under its
-/// own name and adds `"lab_path": "shots/<name>"` to the result in `stdout`,
-/// so `h2 lab fetch` brings it. Anything else is left as the game said it.
+/// The result fields a relay copies, each with the field it adds: a
+/// screenshot's or clip's `path`, and `render.scene`'s `dump`.
+const RELAYED: [(&str, &str); 2] = [("path", "lab_path"), ("dump", "lab_dump")];
+
+/// When a relayed call's JSON result (or its `result`) names a `path` or a
+/// scene `dump` of a file or folder inside the lab's data root, the run's
+/// scratch directory, the run's own directory or the game's scene dump
+/// directory (`agent_proto::cache_dir()/scenes`), copies it into
+/// `runs/<id>/shots/` under its own name and adds `"lab_path"` or
+/// `"lab_dump": "shots/<name>"` to the result in `stdout`, so `h2 lab
+/// fetch` brings it. Anything else is left as the game said it.
 fn relay_shots(cfg: &HostConfig, id: &str, out: &mut Value) {
+    relay_shots_in(cfg, id, out, &agent_proto::cache_dir().join("scenes"))
+}
+
+fn relay_shots_in(cfg: &HostConfig, id: &str, out: &mut Value, scenes: &Path) {
     let Some(text) = out.get("stdout").and_then(Value::as_str) else {
         return;
     };
     let Ok(mut result) = serde_json::from_str::<Value>(text) else {
         return;
     };
-    let target = if result.get("path").is_some() {
+    let named = |v: &Value| RELAYED.iter().any(|(k, _)| v.get(*k).is_some());
+    let target = if named(&result) {
         &mut result
-    } else if let Some(r) = result.get_mut("result").filter(|r| r.get("path").is_some()) {
+    } else if let Some(r) = result.get_mut("result").filter(|r| named(r)) {
         r
     } else {
         return;
     };
-    let Some(path) = target.get("path").and_then(Value::as_str).map(PathBuf::from) else {
-        return;
-    };
     let run_dir = cfg.dir("runs").join(id);
-    let allowed = [cfg.data.clone(), cfg.dir("scratch").join(id), run_dir.clone()];
-    let Some(name) = copy_shot(&path, &allowed, &run_dir.join("shots")) else {
+    let allowed = [cfg.data.clone(), cfg.dir("scratch").join(id), run_dir.clone(), scenes.to_owned()];
+    let mut changed = false;
+    for (key, lab_key) in RELAYED {
+        let Some(path) = target.get(key).and_then(Value::as_str).map(PathBuf::from) else {
+            continue;
+        };
+        if let Some(name) = copy_shot(&path, &allowed, &run_dir.join("shots")) {
+            target[lab_key] = json!(format!("shots/{name}"));
+            changed = true;
+        }
+    }
+    if !changed {
         return;
-    };
-    target["lab_path"] = json!(format!("shots/{name}"));
+    }
     if let Ok(mut s) = serde_json::to_string_pretty(&result) {
         s.push('\n');
         out["stdout"] = json!(s);
@@ -2839,6 +2856,23 @@ mod tests {
         let got: Value = serde_json::from_str(out["stdout"].as_str().unwrap()).unwrap();
         assert_eq!(got["lab_path"], "shots/h2-1.png");
         assert_eq!(fs::read(cfg.dir("runs").join("0001/shots/h2-1.png")).unwrap(), b"png");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_relayed_scene_dump_is_copied_from_the_scene_directory() {
+        let root = std::env::temp_dir().join(format!("h2lab-dump-{}", std::process::id()));
+        let cfg = config(&root);
+        let scenes = root.join("cache/scenes");
+        fs::create_dir_all(&scenes).unwrap();
+        fs::create_dir_all(cfg.dir("runs").join("0001")).unwrap();
+        let dump = scenes.join("scene-12-3.json");
+        fs::write(&dump, b"{}").unwrap();
+        let mut out = json!({"exit": 0, "stdout": json!({"tick": 3, "dump": dump}).to_string()});
+        relay_shots_in(&cfg, "0001", &mut out, &scenes);
+        let got: Value = serde_json::from_str(out["stdout"].as_str().unwrap()).unwrap();
+        assert_eq!(got["lab_dump"], "shots/scene-12-3.json");
+        assert_eq!(fs::read(cfg.dir("runs").join("0001/shots/scene-12-3.json")).unwrap(), b"{}");
         let _ = fs::remove_dir_all(&root);
     }
 

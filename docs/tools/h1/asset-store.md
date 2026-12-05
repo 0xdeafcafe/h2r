@@ -37,12 +37,32 @@ globals reach and nothing else.
 
 The path is Halo 1's own, read from the source map at import. `h1store::key` lower-cases
 it (Halo 1 paths are case-insensitive); the map's spelling stays with the importer.
-No tag is in this repository; the sandbox files name tags by path. A later game takes its own prefix
-(`halo3\`) by the same rule. A reference inside a converted tag is a
+No tag is in this repository; the sandbox files name tags by path. A reference inside a converted tag is a
 `Ref(key)` to another `halo1\` key, or to a Halo 2 key where the engine
 needs a Halo 2 tag (a shader template, a HUD definition): written by the
 converter on purpose, never as a substitute for a Halo 1 tag it could not
 convert.
+
+## One store, several games
+
+A game takes its own key prefix and its own folder of the store's files by the
+same rules. `h1store::key::Game` names them; `Store::open` is Halo 1's,
+`Store::open_game(game, root)` another game's.
+
+| | Halo 1 | Halo 3 |
+|---|---|---|
+| key prefix | `halo1\` | `halo3\` |
+| files | `<store>/halo1/` (index, levels, `sources.txt`, `errors.txt`, `revision`, `converter`) | `<store>/halo3/`, the same files |
+| tags | `tags/halo1/...` | `tags/halo3/...` |
+| `Store::put` and `put_built` | refuse a key not under the prefix (`Error::NotOwn`) | the same |
+| `Built::new` / `Built::new_in(game, ..)` | `new` is Halo 1's: every reference outside `halo1\` is a Halo 2 template | the references under `halo3\` are the game's own, the rest are templates |
+| import | `h2 import halo1` | `h2 import halo3` ([Halo 3 import](../h3/import.md), "Import CLI") |
+
+The two games share one tag repository (`<store>/tags`), so a Halo 2 tag both
+read is stored once; their index, errors and revision are apart.
+`LevelEntry::read_in` and `list_in` take the game; the level sandbox's
+`Game` enum (`crates/tools/workspace/src/sandbox.rs`) has `Halo3` for the
+health model and HUD of a later Halo 3 level.
 
 ## Per asset, per level, per build
 
@@ -241,10 +261,23 @@ other case is an image `<images>/<LevelId>.{img,extents}` with a
 revision, the starting items), kept by its `LevelId`; a hit needs both the
 image and the entry.
 
-The build reads a Halo 1 level through `h1store::View` (its variants) and a
-Halo 2 level through `TagRepo::for_map`, wraps the source in
-`SandboxSource`, and builds with `build::from_source`, which has no retail
-manifest and fails with the missing keys and who names them. The swaps:
+The build reads a Halo 1 level through `h1store::View` and a Halo 2 level
+through `TagRepo::for_map`, wraps the source in `SandboxSource`, and
+builds with `build::from_source`, which has no retail manifest and fails
+with the missing keys and who names them.
+
+| Halo 2 tags a Halo 1 level reaches (globals, multiplayer globals, what they name) | Read as |
+|---|---|
+| multiplayer level | the `shared` map's copies (`level_sandbox::halo2_base`) |
+| campaign level | the `single_player_shared` map's copies |
+| a key the level has a variant of | the level's variant, over the shared map's |
+| no manifest for the shared map | `level_ref` fails naming it |
+
+The main file of such a key is `mainmenu`'s, the first map extracted: its
+globals have no player units and its multiplayer globals no weapon or
+vehicle lists, so a level built from the main files spawns no player.
+
+The swaps:
 each placement of a kind (`bipd`, `vehi`, `weap`, `eqip`, `scen`, `mach`,
 `ligh`, `ssce`, `bloc`, netgame equipment) takes its role's row in the
 target sandbox; a placement with a name stays when the target's `keep`
@@ -253,7 +286,11 @@ palette entries left empty are removed and the indices renumbered; the
 character palette takes the target's `char`; the globals' player units
 (campaign, multiplayer) and the multiplayer globals' weapon and vehicle
 lists take the role rows. A role with no row fails with the role and the
-sandbox file. After the closure the build makes the per-build parts from
+sandbox file. Globals with no player unit for the scenario's mode fail
+the build naming the globals; `Applied::players` counts the mode's units,
+each the target's (set by the swap or already its own).
+
+After the closure the build makes the per-build parts from
 the stored payloads: the `ugh!` gestalt over the reached sounds, the locale
 rows (a second build patches the `matg` descriptor) and each sky's model
 scale from its nearest payload and the level's size.
@@ -496,6 +533,7 @@ a multiplayer map is a variant by the dedup rules.
 | key scheme, source order, dedup rows, inputs hash | `crates/tools/h1store/tests/` | invented maps |
 | sandbox parse, resolve, each "Placed object" row, both shipped files parse | `crates/tools/workspace/src/sandbox_tests.rs` | invented store |
 | build for (level, sandbox): closure holds no key outside what the scenario and globals reach; the key moves with each input in "Build on load" | `crates/tools/workspace/src/level_sandbox.rs` | invented store |
+| a Halo 1 level takes the shared map's globals: the mode's player units are the sandbox's and the multiplayer lists are swapped; no shared map, or globals with no unit, is a named error | `level_sandbox_a_halo1_level_takes_the_shared_maps_globals`, `level_sandbox_no_player_unit_is_a_named_error` (`crates/tools/workspace/src/level_sandbox_tests.rs`) | invented store |
 | converted bitmaps with equal sequence blocks, built into one map, each decode through `tags::DecodedTag` | `bitmaps_with_equal_sequences_each_decode_from_the_built_map` (`crates/tools/h1-assets/src/bitmaps/store.rs`) | invented bitmaps |
 | a retail level with the native sandbox is still the disc's bytes | the existing `level` tests | invented store |
 | a level's closure from its scenario holds no key outside `halo1\` and the listed Halo 2 templates; a BSP is a region tag; a script word is a `Ref`; an unknown datum is a named error | `crates/tools/h1convert/src/level_tests.rs` | invented set |

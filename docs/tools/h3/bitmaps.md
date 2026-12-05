@@ -98,15 +98,7 @@ Halo 2 has no DXN or CTX1, so a normal map becomes A8R8G8B8 with x in red, y in 
 
 `h3_assets::store::to_store` reads one `bitm` of a `MapSet`, converts it and puts it as `halo3\<path>.bitm` (path lower case) through a `Sink`. `MemorySink` is the sink the tests use. `put_converted` lays the tree out as an `h1store::Built`.
 
-`h1store::Store` is not a `Sink` yet: it is Halo 1 only. The new code names no prefix but its own (`store::PREFIX`). To put Halo 3 tags in the real store, parameterise:
-
-| Where | Hard-wired to |
-|---|---|
-| `crates/tools/h1store/src/key.rs` | `PREFIX`, `key`, `part`, `is_halo1`, `source_path` |
-| `crates/tools/h1store/src/store.rs` | the `is_halo1` refusal in `put_built`; the `<store>/halo1/` and `tags/halo1/` folders (index, levels, `sources.txt`, `errors.txt`, `revision`, `converter`) |
-| `crates/tools/h1store/src/bridge.rs` | the `is_halo1` check on references: a `halo3\` key, the tag's own included, is recorded as a Halo 2 template in `Built::templates` |
-| `crates/tools/h1store/src/sources.rs` | `Source`, `SourceKind`, `LevelKind`: Halo 1 discs and Custom Edition maps |
-| `crates/tools/h1-assets/src/store.rs` | `Ctx` holds an `H1Map` and a `Tag` |
+`put_converted` builds with `Built::new_in(Game::Halo3, ..)`, so the bitmap's own `halo3\` key is not a Halo 2 template (`Built::templates` is empty). The real store is a `Sink` through `h3_store_import::StoreSink` (`Store::put_built` of a store opened with `Store::open_game(Game::Halo3, ..)`; `h2 import halo3`, [import.md](import.md), "Import CLI"). A map's `Source` is a disc source (`SourceKind::Disc`, the map's stem, `LevelKind::Multiplayer`).
 
 ## Evidence
 

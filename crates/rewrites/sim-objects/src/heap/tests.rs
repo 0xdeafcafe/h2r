@@ -284,3 +284,36 @@ fn the_pool_scatters_and_compares_the_same_with_spans() {
     assert_eq!(store.agrees_with(&plain), store.agrees_with(&each));
     assert!(store.agrees_with(&each).is_err());
 }
+
+/// Listed pages over a pool of several pages: a block header on a listed
+/// page is read, every other is kept as held, and with every page listed
+/// the pool is the import.
+#[test]
+fn listed_pages_read_the_block_headers_on_them_alone() {
+    const BIG: u32 = 0x4000;
+    let mut ram = guest(true, false, false);
+    put(&mut ram, P + field::SIZE, BIG);
+    put(&mut ram, P + field::FREE, BIG);
+    for i in 0..64u32 {
+        if !pool::alloc(&mut ram, P, OWNERS + 4 * i, 0x1f0 + 0x10 * (i % 3), 0).unwrap() {
+            break;
+        }
+    }
+    let mut held = imported(&ram);
+    let blocks: Vec<u32> = held.blocks().map(|(at, _)| at).collect();
+    let pages: Vec<u32> = (R >> 12..(R + BIG) >> 12).collect();
+    assert!(blocks.len() > 16 && pages.iter().all(|p| blocks.iter().any(|at| at >> 12 == *p)));
+    // Every owner word rewritten in place; the links stay.
+    for &at in &blocks {
+        let owner = word(&ram, at + 4);
+        put(&mut ram, at + 4, owner ^ 0x10);
+    }
+    let some = vec![pages[1], pages[3]];
+    held.resync(&ram, &crate::ListedPages { span: (R, R + BIG), pages: some.clone() }).unwrap();
+    for &at in &blocks {
+        let read = some.contains(&(at >> 12));
+        assert_eq!(held.block(at).unwrap().owner == word(&ram, at + 4), read, "block {at:#x}");
+    }
+    held.resync(&ram, &crate::ListedPages { span: (R, R + BIG), pages }).unwrap();
+    assert_eq!(held, imported(&ram));
+}

@@ -8,7 +8,8 @@
 //! store's loose tags with no retail map under it:
 //!
 //! ```text
-//! TagRepo (or the level's variants) -> SandboxSource (the swaps) -> closure
+//! TagRepo (or the level's view: Halo 2's shared map's variants, then its own)
+//!   -> SandboxSource (the swaps) -> closure
 //!   -> to_tag_set -> per-build parts (sound gestalt, locale table, sky scale)
 //!   -> TagSet::build -> split -> <images>/<LevelId>.{img,extents,entry}
 //! ```
@@ -61,7 +62,7 @@ pub use vfs::level_map::NATIVE;
 
 /// The version of this build's own steps (the swaps, the per-build parts):
 /// part of every built image's id.
-pub const SANDBOX_BUILD_VERSION: u32 = 2;
+pub const SANDBOX_BUILD_VERSION: u32 = 3;
 /// Extension of an image's entry.
 pub const ENTRY_EXT: &str = "entry";
 
@@ -85,8 +86,9 @@ pub struct ImageEntry {
 
 fn game_word(g: Game) -> &'static str {
     match g {
-        Game::Halo1 => "halo1",
+        Game::Halo1 => h1store::key::Game::Halo1.dir(),
         Game::Halo2 => "halo2",
+        Game::Halo3 => h1store::key::Game::Halo3.dir(),
     }
 }
 
@@ -122,6 +124,18 @@ pub struct LevelRef {
 
 /// The globals every build starts from when the level names none.
 pub const DEFAULT_GLOBALS: &str = "globals\\globals";
+
+/// The Halo 2 map whose readings of Halo 2's tags a Halo 1 level of `kind`
+/// is built with: Halo 2's own levels of that kind share it. The main file
+/// of a key with variants is the first map's to hold it (`mainmenu`), whose
+/// globals have no player units and whose multiplayer globals have no
+/// weapon or vehicle lists.
+pub fn halo2_base(kind: h1store::LevelKind) -> &'static str {
+    match kind {
+        h1store::LevelKind::Campaign => "single_player_shared",
+        h1store::LevelKind::Multiplayer => "shared",
+    }
+}
 
 /// The level `stem` of the store at `store`: a retail Halo 2 map (its
 /// manifest) or a Halo 1 level (its entry); neither is an error.
@@ -165,16 +179,37 @@ pub fn level_ref(store: &Path, stem: &str) -> Result<LevelRef, String> {
                 store.display()
             )
         })?;
+    // The Halo 2 tags a Halo 1 level reaches (the globals, the multiplayer
+    // globals, what they name) are read as Halo 2's shared map of its kind
+    // has them; the level's own variants on top.
+    let base = halo2_base(entry.kind);
+    if !repo.has_manifest(base) {
+        return Err(format!(
+            "level {stem}: the store has no manifest for Halo 2's {base} map, whose globals a \
+             Halo 1 {} level is built with; extract Halo 2 into the store (h2 tags extract)",
+            match entry.kind {
+                h1store::LevelKind::Campaign => "campaign",
+                h1store::LevelKind::Multiplayer => "multiplayer",
+            }
+        ));
+    }
+    let m = repo.manifest(base).map_err(|e| format!("level {stem}: {base}: {e}"))?;
+    let mut variants: BTreeMap<TagKey, String> = m
+        .tags
+        .into_iter()
+        .filter_map(|(k, v)| Some((k, v?)))
+        .collect();
+    variants.extend(entry.variants.clone());
     Ok(LevelRef {
         scenario: entry.scenario.clone(),
-        globals,
+        globals: m.globals.unwrap_or(globals),
         cache_type: match entry.kind {
             h1store::LevelKind::Campaign => CacheType::Campaign,
             h1store::LevelKind::Multiplayer => CacheType::Multiplayer,
         },
         name: stem.clone(),
         halo1: Some(entry.sandbox.clone()),
-        variants: entry.variants.clone(),
+        variants,
         header: None,
         low_detail: None,
         index_word_14: 0,
@@ -189,7 +224,7 @@ pub fn level_ref_of(store: &Path, scenario: &str) -> Result<LevelRef, String> {
     if let Ok(Some(stem)) = repo.map_of_scenario(scenario) {
         return level_ref(store, &stem);
     }
-    let dir = store.join("halo1").join("levels");
+    let dir = store.join(h1store::key::Game::Halo1.dir()).join("levels");
     for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
         let Some(stem) = name.strip_suffix(".toml") else {
