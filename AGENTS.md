@@ -53,6 +53,10 @@ Use the agent API whenever it can do the job, before anything else.
   calls) and its numbers don't carry to the real game
   ([docs/recompiler/clif/cranelift-tier.md](docs/recompiler/clif/cranelift-tier.md)).
   Agents in other harnesses set `H2_TIER=clang` themselves.
+- **Incremental is off for agents.** `.claude/settings.json` sets
+  `CARGO_INCREMENTAL=0`: kache's incremental state was 10 to 26 GB a target
+  and filled the Builds volume. `cargo xtask test` deletes its test
+  executables after the run. Agents in other harnesses set it themselves.
 - **`H2_OPT` must match** between `h2 build` and `h2 run`/`h2 sim`, or the
   image silently recompiles.
 - **Rust:** kache is the machine-wide `rustc-wrapper` (`~/.cargo/config.toml`),

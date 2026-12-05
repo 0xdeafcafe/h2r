@@ -454,7 +454,14 @@ change links a new one beside the old. After its nextest run,
 `cargo xtask test` deletes them (`crates/tools/xtask/src/prune.rs`):
 nextest's list names the current executables, and every other
 `<stem>-<hash>` executable of the same stem in the same `deps`, with its
-`.d` and `.dSYM`, goes when it is over an hour old. Dev builds carry no
+`.d` and `.dSYM`, goes when it is over an hour old.
+
+Then the
+executables the run itself used go too, with their `.d` (`drop_ran`):
+each links the whole dependency tree, the ledger holds what they
+passed, and the next run that needs one relinks it from the libraries.
+With `--disc` the normal tier keeps them for the disc tier, which drops
+them after. Dev builds carry no
 debug info, so every object file (`*.o`) and `.dSYM` bundle in those
 `deps` over an hour old is a leftover and goes too. Libraries are never
 touched here; superseded workspace-crate libraries go by the rule in
@@ -776,6 +783,13 @@ runs in any worktree, and it refuses:
   `CARGO_TARGET_DIR` on a command: kache is the machine-wide wrapper
   (`~/.cargo/config.toml`) and each worktree keeps its own target.
 
+The same settings file sets `CARGO_INCREMENTAL=0` for every agent
+command. kache's adaptive incremental directory
+(`<profile>/incremental.kache-auto`) is 10 to 26 GB a target, and with
+several agent targets on the 140 GB Builds volume it filled the volume;
+with incremental off it stays empty. An agent's edit recompiles the
+changed crate whole, and unchanged crates are still kache hits.
+
 `cargo check`, `cargo clippy`, `cargo h2` and `cargo h2-tools` pass. Before one runs in a
 worktree with no `target` yet, the guard links and seeds it with the
 hooks directory's `target-on-builds.sh` and `seed-target.py` (section 2):
@@ -1023,7 +1037,8 @@ These are estimates from the counts above.
   links dominating, try
   `--config 'target.aarch64-apple-darwin.rustflags=["-Clink-arg=-fuse-ld=/opt/homebrew/bin/ld64.lld"]'`
   in a scratch target (changing `rustflags` rebuilds everything).
-- **`incremental`.** kache owns this setting and overrides the profile.
+- **`incremental`.** kache owns this setting and overrides the profile;
+  `CARGO_INCREMENTAL=0` turns it off, which agents run with (section 6).
   What its 16 GB `incremental.kache-auto` directory buys is a question
   for `kache explain boot` after an edit, not for `Cargo.toml`.
 - **`codegen-units`.** Left at cargo's default. More units would not
