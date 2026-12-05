@@ -4129,6 +4129,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "h3map"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "thiserror 2.0.21",
+ "xiso",
+]
+
+[[package]]
 name = "half"
 version = "2.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

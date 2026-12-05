@@ -657,6 +657,12 @@ hold what was done about their findings.
 - [2026-11-20-vibey-lighting.md](reviews/2026-11-20-vibey-lighting.md): the Vibey lighting design against the public record of the 2003 renderer and against FrameScene: what holds, what is stale, what was missing
 - [2026-11-20-sim.md](reviews/2026-11-20-sim.md): how the Halo 2 sim works, why it is slow, and a critique of the rewrite plan
 
+## Halo 3 (`tools/h3/`)
+
+Halo 3 (Xbox 360) read from your own `halo3.iso`.
+
+- [map-format.md](tools/h3/map-format.md): `h3map`, the cache map reader: disc partition, header, sections, tag index and names, `zone` resources and `play` pages from a map or its shared maps (built)
+
 ## About these docs (`meta/`)
 
 - [docs-style.md](meta/docs-style.md): how docs here are written, where each kind goes, the evidence labels and the checker
