@@ -9,6 +9,9 @@
 //! first and drops, as stale, any read whose tag is older than the newest
 //! tag already handed over (or found ahead of it in the same drain): a
 //! newer picture went out, so an older one is not worth feeding.
+//! A tag below the newest one seen starts a new run of ids (each headset
+//! connection, replay and posed rig counts from 1 again) and restarts the
+//! order, so the new run is not dropped as older than the last.
 
 /// What [`Ring::drain`] says about one read.
 #[derive(Debug, PartialEq, Eq)]
@@ -57,6 +60,18 @@ impl<T> Ring<T> {
     pub fn admit(&mut self, tag: u64) -> Option<u64> {
         if self.is_full() {
             return None;
+        }
+        // A tag below the newest handed over or admitted is a new run of
+        // ids (a reconnected headset, a replay, an agent's posed rig: each
+        // starts its ids again): the order restarts with it, and the reads
+        // still in flight become untagged so none of them outranks it.
+        // Without this every later read is stale until the ids pass the
+        // old run's, and the stream and `vr.capture` hand over nothing.
+        if tag != 0 && (tag < self.newest || self.slots.iter().any(|s| s.tag > tag)) {
+            self.newest = 0;
+            for slot in &mut self.slots {
+                slot.tag = 0;
+            }
         }
         let seq = self.next;
         self.next += 1;
@@ -146,6 +161,26 @@ mod tests {
             ring.complete(s[i], c);
             assert_eq!(delivered(&ring.drain()), vec![c]);
         }
+    }
+
+    /// Ids that start again (a new headset run, a replay, a posed rig)
+    /// restart the order: the new run's reads are delivered, not dropped
+    /// as older than the last run's.
+    #[test]
+    fn a_new_run_of_ids_is_delivered_after_a_higher_old_one() {
+        let mut ring = Ring::new(3);
+        let old = ring.admit(176_726).unwrap();
+        ring.complete(old, 'o');
+        assert_eq!(delivered(&ring.drain()), vec!['o']);
+        let pending_old = ring.admit(176_727).unwrap();
+        let first = ring.admit(38).unwrap();
+        ring.complete(first, 'a');
+        assert_eq!(delivered(&ring.drain()), vec!['a']);
+        ring.complete(pending_old, 'p');
+        assert_eq!(delivered(&ring.drain()), vec!['p'], "the old run's read in flight is untagged, not a new top");
+        let next = ring.admit(39).unwrap();
+        ring.complete(next, 'b');
+        assert_eq!(delivered(&ring.drain()), vec!['b']);
     }
 
     /// A read older by tag than one already handed over is dropped and
