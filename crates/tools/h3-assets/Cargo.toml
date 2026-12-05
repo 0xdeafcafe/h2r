@@ -1,0 +1,19 @@
+[package]
+name = "h3-assets"
+description = "Halo 3 assets as Halo 2 tags: bitmaps read from Xbox 360 cache files (docs/tools/h3/bitmaps.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+h3map = { path = "../h3map" }
+h1store = { path = "../h1store" }
+h1-assets = { path = "../h1-assets" }
+assets.workspace = true
+gfx = { path = "../../platform/gfx" }
+tags.workspace = true
+map.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

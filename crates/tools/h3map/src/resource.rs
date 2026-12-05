@@ -125,11 +125,32 @@ impl Page {
     pub const DEFLATE: i8 = 0;
 }
 
-/// A segment: where a resource's bytes sit in the pages.
+/// A segment: where a resource's bytes sit in the pages. Four words: the
+/// required page (`i16`) and the optional page (`i16`), the offset in each
+/// (`i32`, `-1` for none), and one more word, `-1` in every segment seen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Segment {
-    /// The 16 bytes as they are in the file; the fields are not settled.
+    /// The 16 bytes as they are in the file.
     pub raw: [u8; SEGMENT_LEN],
+}
+
+impl Segment {
+    /// The page and byte offset of the segment's required data: the part
+    /// every load reads. `None` when the segment has none.
+    pub fn required(&self) -> Option<(usize, usize)> {
+        let page = i16::from_be_bytes([self.raw[0], self.raw[1]]);
+        let offset = i32::from_be_bytes(self.raw[4..8].try_into().unwrap());
+        (page >= 0 && offset >= 0).then_some((page as usize, offset as usize))
+    }
+
+    /// The page and byte offset of the segment's optional data: the part a
+    /// load may skip (a bitmap's high resolution pixels). `None` when the
+    /// segment has none.
+    pub fn optional(&self) -> Option<(usize, usize)> {
+        let page = i16::from_be_bytes([self.raw[2], self.raw[3]]);
+        let offset = i32::from_be_bytes(self.raw[8..12].try_into().unwrap());
+        (page >= 0 && offset >= 0).then_some((page as usize, offset as usize))
+    }
 }
 
 /// The `play` tag's external maps, page table and segment table.
