@@ -314,6 +314,30 @@ fn a_built_gestalt_reads_back() {
     assert_eq!(SoundGestalt::from_set(&set).unwrap(), back);
 }
 
+/// A retail multiplayer map's gestalt read back from the store names an
+/// extra info's resource in a shared cache as an external raw: it reads as
+/// the word the map holds, as `decode` keeps it (Guardian builds on
+/// `beavercreek`'s gestalt, whose extra infos are in `shared.map`).
+#[test]
+fn an_extra_info_in_a_shared_cache_reads_back_as_its_word() {
+    use map::build::{FixupKind, RawRef};
+    let (bytes, base) = invented_gestalt();
+    let g = SoundGestalt::decode(&bytes, base).unwrap();
+    let mut root = g.to_block();
+    let at = blocks::EXTRA_INFOS as u32 * 8;
+    let f = root.fixups.iter_mut().find(|f| f.offset == at).unwrap();
+    let FixupKind::Block { child, .. } = &mut f.kind else {
+        panic!("the extra infos are a block");
+    };
+    let e = 0x2c + 8;
+    child.bytes[e..e + 4].fill(0);
+    child.raw(e as u32, RawRef::External { file: ResourceFile::Shared, offset: 0x1234 });
+    let back = SoundGestalt::from_block(&root).unwrap();
+    let word = &back.nested[blocks::EXTRA_INFOS][1].bytes[8..12];
+    assert_eq!(u32::from_le_bytes(word.try_into().unwrap()), 2 << 30 | 0x1234);
+    assert!(back.extra_raws.is_empty());
+}
+
 #[test]
 fn a_gestalt_is_covered_exactly_and_survives_a_build() {
     let (bytes, base) = invented_gestalt();

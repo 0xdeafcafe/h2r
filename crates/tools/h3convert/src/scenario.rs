@@ -96,6 +96,21 @@ pub mod item {
     pub const ITEM: u32 = 0x58;
 }
 
+/// Starting equipment fields (`scnr +0x128`, `map::scenario_layout`).
+/// E: with the variant's starting weapon at 0 (the map's default, which the
+/// built-in variants hold), `0x0019ef40` rolls the collections for the
+/// player's weapons (`h1convert::convert::halo1::STARTING_EQUIPMENT_COLLECTIONS`);
+/// retail Lockout's one entry names `multiplayer\single_weapons\smg` at the
+/// first.
+pub mod starting {
+    pub const LEN: usize = 0x9c;
+    /// Four game-type slots, as a netgame equipment entry's.
+    pub const SLOTS: usize = 0x04;
+    /// The five collection references, 8 apart: the primary weapon's
+    /// first, the secondary's second.
+    pub const COLLECTIONS: [u32; 5] = [0x3c, 0x44, 0x4c, 0x54, 0x5c];
+}
+
 /// Halo 2 netgame flag types (`starter_map::FlagKind`, V on the disc).
 pub mod flag_type {
     pub const CTF_FLAG_SPAWN: u16 = 0;
@@ -194,6 +209,15 @@ pub struct Start {
     pub bsp: i16,
 }
 
+/// One `player_starting_profile` element: what a player starts with.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Profile {
+    pub primary: Option<Object>,
+    pub secondary: Option<Object>,
+    /// Frag, plasma, spike and firebomb grenades.
+    pub grenades: [u8; 4],
+}
+
 /// What the conversion reads of a Halo 3 scenario.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Source {
@@ -201,6 +225,7 @@ pub struct Source {
     pub path: String,
     pub starts: Vec<Start>,
     pub placements: Vec<Placement>,
+    pub profiles: Vec<Profile>,
 }
 
 /// The placement blocks read: block, palette, the palette entry's
@@ -282,21 +307,31 @@ pub fn read<R: Read + Seek>(map: &H3Map<R>, scnr: &Struct, path: &str) -> Result
             bsp: int(s, "bsp_index")? as i16,
         });
     }
+    let object = |e: &Struct, field: &str| -> Option<Object> {
+        let r = e.tag_ref(field)?;
+        if r.datum.is_none() {
+            return None;
+        }
+        Some(Object {
+            group: map.tag_group(r.datum).ok()?.to_string(),
+            path: map.tag_name(r.datum)?.to_owned(),
+        })
+    };
+    for s in scnr.block("player_starting_profile").unwrap_or_default() {
+        out.profiles.push(Profile {
+            primary: object(s, "primary_weapon"),
+            secondary: object(s, "secondary_weapon"),
+            grenades: [
+                int(s, "starting_frag_grenade_count")? as u8,
+                int(s, "starting_plasma_grenade_count")? as u8,
+                int(s, "starting_spike_grenade_count")? as u8,
+                int(s, "starting_firebomb_grenade_count")? as u8,
+            ],
+        });
+    }
     for &(block, palette, field) in BLOCKS {
         let entries = scnr.block(palette).unwrap_or_default();
-        let objects: Vec<Option<Object>> = entries
-            .iter()
-            .map(|e| {
-                let r = e.tag_ref(field)?;
-                if r.datum.is_none() {
-                    return None;
-                }
-                Some(Object {
-                    group: map.tag_group(r.datum).ok()?.to_string(),
-                    path: map.tag_name(r.datum)?.to_owned(),
-                })
-            })
-            .collect();
+        let objects: Vec<Option<Object>> = entries.iter().map(|e| object(e, field)).collect();
         for (index, p) in scnr.block(block).unwrap_or_default().iter().enumerate() {
             let pi = int(p, "palette_index")?;
             let object = usize::try_from(pi).ok().and_then(|i| objects.get(i).cloned().flatten());
@@ -358,7 +393,10 @@ pub struct BspRef {
     pub centroids: Vec<[f32; 3]>,
 }
 
-/// The Halo 2 tag an item placement places, or why it has none.
+/// The Halo 2 collection (`itmc`, `vehc`) a Halo 3 item spawns from, or
+/// why it has none. The netgame equipment spawner and the starting
+/// equipment place an item only through a collection (E `0x0015ab03` to
+/// `0x0015ab46`: any other group leaves the definition -1).
 pub type Items<'a> = &'a dyn Fn(&Object) -> std::result::Result<TagKey, String>;
 
 /// What the conversion is given besides the source.
@@ -371,7 +409,8 @@ pub struct Level<'a> {
     /// names.
     pub fog: Fog,
     pub bases: &'a Bases,
-    /// The Halo 2 tag of an item: the sandbox rows' lookup.
+    /// The Halo 2 collection of an item: the sandbox rows' Halo 2 tag, then
+    /// the retail collection holding it alone.
     pub items: Items<'a>,
 }
 
@@ -399,6 +438,8 @@ pub struct Report {
     pub flags: BTreeMap<u16, usize>,
     /// Netgame equipment entries written.
     pub items: usize,
+    /// Starting equipment entries written.
+    pub starting: usize,
     /// Each thing not written, sorted, one entry per (tag, reason).
     pub unmapped: Vec<Unmapped>,
 }
@@ -661,6 +702,69 @@ fn cluster_datum(b: &BspRef) -> Block {
     e
 }
 
+/// The starting equipment: one entry, from the first starting profile, in
+/// every game type, naming the collections of its primary and secondary
+/// weapons. A weapon with no collection is named and its slot left empty;
+/// a profile with neither weapon writes no entry. Halo 2's multiplayer maps
+/// hold one entry, so a second profile is named; Halo 2's starting
+/// equipment has no grenade counts (the game variant gives grenades), so
+/// counts are named.
+fn starting_equipment(
+    src: &Source,
+    level: &Level<'_>,
+    refs: &mut Refs,
+    misses: &mut Misses,
+    none_key: &dyn Fn(&str) -> TagKey,
+) -> Vec<Block> {
+    let prefix = Game::Halo3.prefix();
+    let key = || none_key("player_starting_profile");
+    let Some(p) = src.profiles.first() else {
+        return Vec::new();
+    };
+    if src.profiles.len() > 1 {
+        misses.add(
+            key(),
+            format!(
+                "{} starting profiles: Halo 2's multiplayer maps hold one starting equipment entry; the first is written",
+                src.profiles.len()
+            ),
+            true,
+        );
+    }
+    if p.grenades.iter().any(|&n| n != 0) {
+        misses.add(
+            key(),
+            format!(
+                "starting grenades {:?} (frag, plasma, spike, firebomb): Halo 2's starting equipment holds no counts",
+                p.grenades
+            ),
+            false,
+        );
+    }
+    let mut e = Block::zeroed(starting::LEN);
+    for k in 0..4 {
+        e.put_u16(starting::SLOTS + 2 * k, game_types::ALL as u16);
+    }
+    let mut any = false;
+    for (k, at) in starting::COLLECTIONS.into_iter().enumerate() {
+        let weapon = [&p.primary, &p.secondary].get(k).and_then(|w| w.as_ref());
+        match weapon.map(|w| (w, (level.items)(w))) {
+            Some((_, Ok(c))) => {
+                e.tag_ref(at, refs.id(&c));
+                any = true;
+            }
+            Some((w, Err(why))) => {
+                misses.add(w.key(prefix), format!("a starting weapon not given: {why}"), true);
+                e.put_u32(at as usize, u32::from_be_bytes(*b"itmc")).put_u32(at as usize + 4, u32::MAX);
+            }
+            None => {
+                e.put_u32(at as usize, u32::from_be_bytes(*b"itmc")).put_u32(at as usize + 4, u32::MAX);
+            }
+        }
+    }
+    if any { vec![e] } else { Vec::new() }
+}
+
 /// Collects unmapped entries, one per (key, why, dropped).
 #[derive(Default)]
 struct Misses(BTreeMap<(TagKey, String, bool), usize>);
@@ -852,14 +956,18 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
         }
     }
 
+    let starting = starting_equipment(src, level, &mut refs, &mut misses, &none_key);
+
     let mut root = fresh_root();
     root.put_u16(SCENARIO_TYPE, 1);
     report.starts = starts.len();
     report.items = items.len();
+    report.starting = starting.len();
     for (kind, list) in [
         (BlockKind::StartingLocations, starts),
         (BlockKind::NetgameFlags, flags),
         (BlockKind::NetgameEquipment, items),
+        (BlockKind::StartingEquipment, starting),
     ] {
         let l = layout_of(kind);
         put_block(&mut root, l.offset, l.stride as usize, list);

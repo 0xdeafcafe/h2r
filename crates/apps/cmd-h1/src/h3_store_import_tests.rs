@@ -243,6 +243,12 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
     let entry = store.level("guardian").expect("the entry");
     assert_eq!(entry.sandbox, "halo2");
     assert_eq!(Some(&entry.scenario), l.scenario.as_ref());
+    // The Halo 2 tags it reads are beavercreek's copies, not the menu's.
+    let globals = TagKey::new(map::FourCC(*b"matg"), "globals\\globals");
+    let base = tags::repo::TagRepo::open(&root).unwrap().manifest("beavercreek").unwrap();
+    let want = base.tags.iter().find(|(k, _)| *k == globals).and_then(|(_, v)| v.clone());
+    assert!(want.is_some(), "beavercreek's globals are a variant");
+    assert_eq!(entry.variants.get(&globals), want.as_ref());
     drop(store);
 
     // Discovery: the level and its store folder.
@@ -266,6 +272,9 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
         let names: Vec<String> = m.tags().iter().filter_map(|t| t.name.clone()).collect();
         assert!(names.iter().any(|n| n == rifle), "{sandbox}: no {rifle}");
         assert!(names.iter().any(|n| n == "halo3\\levels\\multi\\guardian\\guardian"), "{sandbox}: no scenario");
+        // The multiplayer globals and HUD of a multiplayer map: the menu's
+        // copies reach no scoreboard.
+        assert!(names.iter().any(|n| n == "ui\\hud\\scoreboard"), "{sandbox}: no scoreboard HUD");
         eprintln!("{sandbox}: {} tags, {} swapped, {} dropped", built.tags, built.applied.swapped, built.applied.dropped);
     }
 }

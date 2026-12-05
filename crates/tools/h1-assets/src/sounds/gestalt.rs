@@ -327,6 +327,10 @@ impl SoundGestalt {
     }
 
     /// The inverse of [`Self::to_block`].
+    ///
+    /// A retail resource pointer the store read back as an external raw
+    /// (a chunk's, an extra info's) is the word the map holds: the file's
+    /// selector in the top two bits over the offset.
     pub fn from_block(root: &Block) -> Result<Self> {
         let bad = |what: &str| Error::Invalid(format!("ugh! block: {what}"));
         let child = |b: &Block, at: usize| -> Result<Option<(u32, Block)>> {
