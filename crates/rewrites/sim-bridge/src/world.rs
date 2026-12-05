@@ -401,7 +401,10 @@ pub fn scatter_dirty(stores: StoreSet, world: &World, m: &mut dyn guest_layout::
     scatter_stores(stores, world, m, false, false)
 }
 
-/// [`scatter_dirty`] for a callout. The players always go when declared.
+/// [`scatter_dirty`] for a callout. The players always go when declared. The
+/// game's records and the lights go when the callee declares them
+/// ([`StoreId::Game`], [`StoreId::Lights`]); a callee that names neither reads
+/// the guest's copy, and what stayed dirty goes at the next seam row.
 /// A callout that writes Seats keeps the live first-person block in the
 /// arena. The shared random stream goes when the callee names it.
 pub fn scatter_callout(
@@ -421,11 +424,41 @@ pub fn scatter_callout(
     first
 }
 
+/// The records the `World` rows leave dirty, back into the guest. The game's records
+/// (`sim_game::rows`) and the lights go out before every seam row, whatever its sets: a
+/// row that does not name the store can still be followed by a read of the guest's copy
+/// (row 16, `lights`, is a `World` row, and the readers after it, the link `c2d00` and
+/// the frame's light gather, read the array the row left). A callout sends a store when
+/// its callee declares it ([`StoreId::Game`], [`StoreId::Lights`]), and what it leaves
+/// dirty goes at the next seam row or the leave of the `World` row. A store with nothing
+/// dirty costs a flag check, with no timer.
+pub(crate) fn scatter_records(
+    stores: StoreSet,
+    callout: bool,
+    m: &mut dyn guest_layout::memory::GuestMemory,
+    game: &Mutex<sim_game::GameState>,
+    lights: &Mutex<sim_objects::LightTable>,
+) -> Result<(), MemFault> {
+    let mut first = Ok(());
+    if (!callout || stores.contains(StoreId::Game)) && sim_game::lock(game).dirty.any() {
+        let _t = engine::seam_static!("world scatter game", "write", "").time();
+        first = engine::game_seam::scatter(m, game);
+    }
+    if (!callout || stores.contains(StoreId::Lights)) && sim_objects::store::lock_lights(lights).is_dirty() {
+        let _t = engine::seam_static!("world scatter lights", "write", "").time();
+        let sent = scatter_lights(m, lights);
+        if first.is_ok() {
+            first = sent;
+        }
+    }
+    first
+}
+
 fn scatter_stores(
     stores: StoreSet,
     world: &World,
     m: &mut dyn guest_layout::memory::GuestMemory,
-    force_players: bool,
+    callout: bool,
     live_seats: bool,
 ) -> Result<(), MemFault> {
     let mut first = Ok(());
@@ -434,20 +467,7 @@ fn scatter_stores(
             first = r;
         }
     };
-    // The `World` rows' records (`sim_game::rows`) go out before every seam
-    // row, whatever its sets: a row that does not name the game store can
-    // still be followed by a read of the guest's copy.
-    note({
-        let _t = engine::seam_static!("world scatter game", "write", "").time();
-        engine::game_seam::scatter(m, &sim_game::GAME)
-    });
-    // The lights too: row 16 (`lights`) is a `World` row, and the guest
-    // readers after it (the link `c2d00`, the frame's light gather) read the
-    // array the row left.
-    note({
-        let _t = engine::seam_static!("world scatter lights", "write", "").time();
-        scatter_lights(m, &LIGHTS)
-    });
+    note(scatter_records(stores, callout, m, &sim_game::GAME, &LIGHTS));
     for store in stores.iter() {
         match store {
             StoreId::Objects => {
@@ -477,7 +497,7 @@ fn scatter_stores(
             StoreId::Players => {
                 let _t = engine::seam_static!("world scatter players", "write", "").time();
                 let t = world.get::<PlayersState>();
-                if force_players || t.players.is_dirty() {
+                if callout || t.players.is_dirty() {
                     let sent = if live_seats {
                         t.scatter_records(&mut *m)
                     } else {

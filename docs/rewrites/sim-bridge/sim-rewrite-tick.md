@@ -98,8 +98,8 @@ Rows 19, 20, 21 and 23 are `World` rows (`sim_game::rows`): they read the
 game store and `Env` (the inputs the world does not hold yet) and no guest
 memory. Their retail layout is `engine::game_seam`: `import` (a tick's first
 seam and after a row that writes the game or players store) and `scatter`
-(before every seam row and every callout, for the records a row marked
-`Dirty`); a fault in either ends the tick. The AI's notice is
+(before every seam row, and before a callout whose callee declares the game
+store, for the records a row marked `Dirty`; a leave sends what a callout left); a fault in either ends the tick. The AI's notice is
 row 19's callee (`engine::game_seam::rows`); the end fade is Rust. Rows 24 and 25 are not
 rows of the table: `engine::frame_services::step` runs them inside
 `sim_tick::run_table`, before row 26 `first_person` and only in a tick whose run
