@@ -18,7 +18,8 @@ fn map_category(selected: map_select::Category, packaged: bool) -> Option<MapCat
     use map_select::Category;
     match (selected, packaged) {
         (Category::Halo1, _) => Some(MapCategory::HaloCe),
-        (Category::Mods, _) => Some(MapCategory::Mods),
+        // The browser has no Custom Maps: another console sees a mod.
+        (Category::Custom | Category::Mods, _) => Some(MapCategory::Mods),
         (Category::Halo2, false) => Some(MapCategory::Halo2),
         (Category::MapPack, false) => Some(MapCategory::MapPack),
         // A package over a retail slot may consist of the base alone.

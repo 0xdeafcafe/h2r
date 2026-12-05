@@ -248,7 +248,10 @@ impl Presenter {
     /// frames (a display-rate frame); the sink's publish counts it apart.
     pub fn present(&mut self, ctx: &GfxContext, frame: Frame, made: bool) {
         match (&mut self.0, frame.0) {
-            (Out::Window { .. }, FrameOf::Surface { surface_texture, .. }) => ctx.queue.present(surface_texture),
+            (Out::Window { .. }, FrameOf::Surface { surface_texture, .. }) => {
+                let _turn = crate::turn::hold();
+                ctx.queue.present(surface_texture)
+            }
             (Out::Sink { target, publish }, FrameOf::Sink) => publish(ctx, &target.color_view, target.size, made),
             _ => unreachable!("presenter: a frame from another presenter"),
         }

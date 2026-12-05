@@ -22,6 +22,8 @@ gfx = { path = "../../platform/gfx", default-features = false, features = ["gpu"
 sha2 = { workspace = true }
 # The glyph option is left out of persisted keys when unset (tests/psh.rs).
 serde_json.workspace = true
+# The lightmap evaluator's CPU reference (tests/lightmap.rs).
+content.workspace = true
 
 [lints]
 workspace = true

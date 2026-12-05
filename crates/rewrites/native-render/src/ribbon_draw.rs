@@ -259,12 +259,13 @@ impl RibbonDraw {
     /// The bindings of one draw: the view uniform ([`crate::particle_system::View`]),
     /// the bitmap and its sampler (the particle draw's bindings 1 to 3),
     /// and the draw uniform (`StripDraw`: the blend mode, the three-stage
-    /// combiner and the flare combiner's words, then its register 8).
+    /// combiner and the flare combiner's words, then its register 8), a
+    /// range of a buffer the stage's draws share.
     pub fn bind(
         &self,
         device: &wgpu::Device,
         view: &wgpu::Buffer,
-        draw: &wgpu::Buffer,
+        draw: wgpu::BufferBinding<'_>,
         texture: &wgpu::TextureView,
         sampler: &wgpu::Sampler,
     ) -> wgpu::BindGroup {
@@ -275,19 +276,19 @@ impl RibbonDraw {
                 wgpu::BindGroupEntry { binding: 1, resource: view.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(texture) },
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(sampler) },
-                wgpu::BindGroupEntry { binding: 4, resource: draw.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Buffer(draw) },
             ],
         })
     }
 
     /// The bindings of one plate draw (a [`PLATE_STRIDE`] pipeline): the
     /// view uniform, the three layers' textures, one sampler and the plate
-    /// uniform (`PlateDraw`).
+    /// uniform (`PlateDraw`), a range of a buffer the stage's draws share.
     pub fn bind_plate(
         &self,
         device: &wgpu::Device,
         view: &wgpu::Buffer,
-        plate: &wgpu::Buffer,
+        plate: wgpu::BufferBinding<'_>,
         layers: [&wgpu::TextureView; 3],
         sampler: &wgpu::Sampler,
     ) -> wgpu::BindGroup {
@@ -298,18 +299,19 @@ impl RibbonDraw {
                 wgpu::BindGroupEntry { binding: 1, resource: view.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(layers[0]) },
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(sampler) },
-                wgpu::BindGroupEntry { binding: 5, resource: plate.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Buffer(plate) },
                 wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(layers[1]) },
                 wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(layers[2]) },
             ],
         })
     }
 
-    /// Draws `vertices` vertices of `buffer` as one strip.
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, group: &wgpu::BindGroup, buffer: &wgpu::Buffer, vertices: u32) {
+    /// Draws `vertices` vertices of `strip` (a range of a buffer the
+    /// stage's draws share) as one strip.
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, group: &wgpu::BindGroup, strip: wgpu::BufferSlice<'_>, vertices: u32) {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, group, &[]);
-        pass.set_vertex_buffer(0, buffer.slice(..));
+        pass.set_vertex_buffer(0, strip);
         pass.draw(0..vertices, 0..1);
     }
 }

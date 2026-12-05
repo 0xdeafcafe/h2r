@@ -61,7 +61,7 @@ pub use vfs::level_map::NATIVE;
 
 /// The version of this build's own steps (the swaps, the per-build parts):
 /// part of every built image's id.
-pub const SANDBOX_BUILD_VERSION: u32 = 1;
+pub const SANDBOX_BUILD_VERSION: u32 = 2;
 /// Extension of an image's entry.
 pub const ENTRY_EXT: &str = "entry";
 
@@ -85,8 +85,9 @@ pub struct ImageEntry {
 
 fn game_word(g: Game) -> &'static str {
     match g {
-        Game::Halo1 => "halo1",
+        Game::Halo1 => h1store::key::Game::Halo1.dir(),
         Game::Halo2 => "halo2",
+        Game::Halo3 => h1store::key::Game::Halo3.dir(),
     }
 }
 
@@ -189,7 +190,7 @@ pub fn level_ref_of(store: &Path, scenario: &str) -> Result<LevelRef, String> {
     if let Ok(Some(stem)) = repo.map_of_scenario(scenario) {
         return level_ref(store, &stem);
     }
-    let dir = store.join("halo1").join("levels");
+    let dir = store.join(h1store::key::Game::Halo1.dir()).join("levels");
     for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
         let Some(stem) = name.strip_suffix(".toml") else {
@@ -353,6 +354,12 @@ impl TagSource for Dyn<'_> {
     }
     fn groups(&self) -> Vec<map::TagGroup> {
         self.0.groups()
+    }
+    fn low_detail_region(
+        &mut self,
+        key: &TagKey,
+    ) -> tags::repo::Result<Option<tags::repo::LowDetail>> {
+        self.0.low_detail_region(key)
     }
 }
 

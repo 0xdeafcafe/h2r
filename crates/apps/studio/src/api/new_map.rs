@@ -1,7 +1,8 @@
 //! `map.new`: File > New map over the API (docs/apps/studio/agent-api/agent-api.md, "New
 //! maps"; docs/apps/studio/editor.md, "New maps"). The build is the window's
 //! (`App::start_new_map`); the call waits for it and answers what it wrote,
-//! with the new map open.
+//! with the new map open. `maps.custom` lists the maps Studio made, the
+//! game's Custom Maps (docs/extensions/game/map-select.md).
 
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
@@ -13,18 +14,52 @@ pub struct NewMap;
 
 impl Provider for NewMap {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![def(
-            m::MAP_NEW,
-            "File > New map: builds a starter map called `name` (`kind` multiplayer, the default, or campaign) over the open Halo 2 source's tags and writes it as a derived package in the data directory (maps/<map name>/): the `template`'s level, brushes built as the structure BSP with its lightmap and sky (`courtyard`: floor, walls, a ramp, a platform and pillars, with cover as block-out crates; `empty`: a floor plate; `range`: a lit lane with a bench of every weapon, targets and cover, for `h2 vr --range`), its block-out document saved as sources/<map>/blockout.yaml, and the kind's spawns (multiplayer: 16 respawns over two teams, CTF, assault, oddball, hill and territory points, a weapon and a vehicle; campaign: a start and one squad with its firing positions). Waits for the build, then opens the new map. REFUSED when no source is open, the source lacks the base map, the name is not a map name, a build is running, or the package exists (`replace` overwrites it); FAILED when the build fails, naming why",
-            r#"{"name":"string (the map's title; its map name is lowercase letters, digits and '_')","kind?":"multiplayer|campaign","template?":"courtyard|empty|range (default courtyard)","replace?":"boolean"}"#,
-            r#"{"name":"string (the map name)","kind":"multiplayer|campaign","dir":"string (the package directory)","map_id":"string (maps.load's map_id)","scenario":"string","opened":"boolean"}"#,
-            r#"{"name":"Courtyard","kind":"multiplayer"}"#,
-        )]
+        vec![
+            def(
+                m::MAPS_CUSTOM,
+                "The data directory's Custom Maps: each map package under maps/ that Studio made (File > New map, a block-out build, an opened package saved again; `[package] tool = \"studio\"` in its manifest.toml), which the game lists under Custom Maps in its Select Map. A paired game reads them again after each write (`maps.rescan`); its `maps.list` answers the same `map_id`s. A download or an import is not one (Mods)",
+                r#"{}"#,
+                r#"{"maps_dir":"string","maps":[{"dir":"string","name":"string","map":"string (the map name)","map_id":"string (maps.load's map_id)","derived":"boolean (a new map, not an edit of a disc map)"}]}"#,
+                r#"{}"#,
+            ),
+            def(
+                m::MAP_NEW,
+                "File > New map: builds a starter map called `name` (`kind` multiplayer, the default, or campaign) over the open Halo 2 source's tags and writes it as a derived package in the data directory (maps/<map name>/): the `template`'s level, brushes built as the structure BSP with its lightmap and sky (`courtyard`: floor, walls, a ramp, a platform and pillars, with cover as block-out crates; `empty`: a floor plate; `range`: a lit lane with a bench of every weapon, targets and cover, for `h2 vr --range`), its block-out document saved as sources/<map>/blockout.yaml, and the kind's spawns (multiplayer: 16 respawns over two teams, CTF, assault, oddball, hill and territory points, a weapon and a vehicle; campaign: a start and one squad with its firing positions). Waits for the build, then opens the new map. REFUSED when no source is open, the source lacks the base map, the name is not a map name, a build is running, or the package exists (`replace` overwrites it); FAILED when the build fails, naming why",
+                r#"{"name":"string (the map's title; its map name is lowercase letters, digits and '_')","kind?":"multiplayer|campaign","template?":"courtyard|empty|range (default courtyard)","replace?":"boolean"}"#,
+                r#"{"name":"string (the map name)","kind":"multiplayer|campaign","custom":"boolean (listed under the game's Custom Maps)","dir":"string (the package directory)","map_id":"string (maps.load's map_id)","scenario":"string","opened":"boolean"}"#,
+                r#"{"name":"Courtyard","kind":"multiplayer"}"#,
+            ),
+        ]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
-        (method == m::MAP_NEW).then(|| new_map(app, &P(params)))
+        match method {
+            m::MAP_NEW => Some(new_map(app, &P(params))),
+            m::MAPS_CUSTOM => Some(Ok(custom_maps(&app.data_root()))),
+            _ => None,
+        }
     }
+}
+
+/// The map packages under `<data_root>/maps` Studio made, by directory.
+pub(crate) fn custom_maps(data_root: &std::path::Path) -> Value {
+    let maps_dir = content::store::maps_dir(data_root);
+    let lib = content::Library::open(&maps_dir);
+    let maps: Vec<Value> = lib
+        .packages()
+        .iter()
+        .filter(|p| p.manifest.package.studio_made())
+        .map(|p| {
+            json!({
+                "dir": p.dir_name(),
+                "name": p.manifest.package.name,
+                "map": p.manifest.base.map,
+                "map_id": p.id.to_string(),
+                "derived": p.manifest.base.derived,
+            })
+        })
+        .collect();
+    json!({"maps_dir": maps_dir.display().to_string(), "maps": maps})
 }
 
 fn new_map(app: &mut App, p: &P) -> Reply {
@@ -56,7 +91,13 @@ fn new_map(app: &mut App, p: &P) -> Reply {
             .file_name()
             .is_some_and(|d| d.to_string_lossy() == k)
     });
+    // File > New map writes the user's own map: the game's Custom Maps.
+    let custom = std::fs::read_to_string(w.dir.join(content::manifest::MANIFEST_FILE))
+        .ok()
+        .and_then(|t| content::Manifest::from_toml(&t).ok())
+        .is_some_and(|m| m.package.studio_made());
     Ok(json!({
+        "custom": custom,
         "name": w.name,
         "kind": w.kind.name(),
         "dir": dir,

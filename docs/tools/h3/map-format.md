@@ -60,7 +60,7 @@ A level's `play` names the shared maps its pages use; `disc::open_set` opens tho
 | stored | the page | stored size and recorded size agree |
 | Deflate | one raw Deflate stream (`flate2`, no zlib header) | inflated length equals the recorded size, one byte more or less is an error |
 
-`zone` lists resources (owner tag, type, a segment index); `play` lists externals, pages and segments. `ResourceEntry::parent` is a tag datum, salt high and index low, and resolves in the owning map's tag table. A segment is 16 bytes: a required page and offset, and an optional page and offset (`Segment::required`, `Segment::optional`; [bitmaps.md](bitmaps.md) uses both). The resource entry's three words are kept raw: slice 8 settles them.
+`zone` lists resources (owner tag, type, a segment index); `play` lists externals, pages and segments. `ResourceEntry::parent` is a tag datum, salt high and index low, and resolves in the owning map's tag table. A segment is 16 bytes: a required page and offset, and an optional page and offset (`Segment::required`, `Segment::optional`; [bitmaps.md](bitmaps.md) uses both). The resource entry's three words are kept raw: slice 9 settles them.
 
 `MapSet::read_resource` gathers one resource into a `ResourceData`: its definition bytes (from the zone's data reference at `+0x13c`, the entry's offset `+0x14` and size `+0x18`), its root (entry `+0x24`) and its fixups (entry `+0x28`, 8-byte pairs of definition offset and address). An address's top nibble names its space (`Target`): 2 the definition, 4 the primary page, 6 the secondary page; any other is an error. Pages inflate once per `MapSet`. A block inside a definition is a count and a fixed-up address; [geometry.md](geometry.md) reads geometry and collision through it.
 
@@ -69,7 +69,7 @@ A level's `play` names the shared maps its pages use; `disc::open_set` opens tho
 | Caller | Uses |
 |---|---|
 | Typed definitions (slice 2) | `H3Map::read_tag`, `tag_group`, `tag_name` |
-| Bitmaps, geometry, sound (slices 3, 4, 8) | `Zone`, `Play`, `MapSet::read_page`, `MapSet::read_resource` |
+| Bitmaps, geometry, sound (slices 3, 4, 9) | `Zone`, `Play`, `MapSet::read_page`, `MapSet::read_resource` |
 | The importer | `disc::list_maps`, `disc::open_set`, `disc::read_file` |
 
 ## Rules and limits

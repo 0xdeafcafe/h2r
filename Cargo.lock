@@ -1478,6 +1478,9 @@ dependencies = [
  "h1map",
  "h1objects",
  "h1store",
+ "h3-assets",
+ "h3convert",
+ "h3map",
  "hs",
  "libc",
  "map",
@@ -4149,11 +4152,13 @@ dependencies = [
 name = "h3convert"
 version = "0.1.0"
 dependencies = [
+ "content",
  "h1convert",
  "h1store",
  "h3map",
  "map",
  "mopp",
+ "png",
  "tags",
  "thiserror 2.0.21",
 ]
@@ -8184,6 +8189,7 @@ name = "shaders"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "content",
  "gfx",
  "naga",
  "pollster",

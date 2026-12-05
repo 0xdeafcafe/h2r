@@ -54,6 +54,7 @@ struct Glue {
 }
 
 mod frame;
+mod sorted_plan;
 
 impl Host for Glue {
     fn frame_layer(&self, mem: &dyn GuestMemory, scene: &mut frame_scene::SceneBuilder, placements: &[u16],
@@ -85,7 +86,13 @@ pub(crate) struct ObjectTransparents {
     pub models: Option<Arc<dyn LayerModels>>,
     /// The accumulation target's guest size, when a draw samples it.
     pub texaccum: Option<(u32, u32)>,
+    /// Each entry's key and model, and its draws once planned.
     pub entries: Vec<SortedObject>,
+    /// Where the objects' plan leaves each entry's draws on the render
+    /// thread (`native_objects_glue/plan.rs`): slot 9's layer 15 is then a
+    /// plan of its own, run after it (`frame::TransparentsPlan`). `None`
+    /// when `entries` hold their draws already.
+    pub planned: Option<Arc<SortedCell>>,
     /// The Halo 1 object parts of the list (`native_render::h1::objects`),
     /// keyed as Halo 2's object entries are, and the parts they draw from.
     pub h1: Vec<SortedH1>,
@@ -101,9 +108,45 @@ pub(crate) struct SortedH1 {
 
 impl ObjectTransparents {
     fn empty(token: u64) -> Self {
-        Self { token, models: None, texaccum: None, entries: Vec::new(), h1: Vec::new(), h1_objects: None }
+        Self { token, models: None, texaccum: None, entries: Vec::new(), planned: None, h1: Vec::new(), h1_objects: None }
+    }
+
+    /// Fills the entries' draws and the accumulation target from what the
+    /// objects' plan left in `planned`. A plan that held, dropped or never
+    /// ran leaves the entries without draws: they keep their keys' places
+    /// in the order and draw nothing, as an entry whose draw returns early
+    /// does in the game's list.
+    fn take_planned(&mut self) {
+        let Some(cell) = self.planned.take() else { return };
+        let Some(SortedDraws { draws, texaccum }) = cell.lock().unwrap_or_else(|e| e.into_inner()).take() else {
+            return;
+        };
+        if draws.len() != self.entries.len() {
+            render_bridge::gap::once(format_args!(
+                "one_frame: the objects' plan made draws for {} sorted entries of {}; none draw",
+                draws.len(),
+                self.entries.len()
+            ));
+            return;
+        }
+        for (entry, made) in self.entries.iter_mut().zip(draws) {
+            entry.draws = made;
+        }
+        self.texaccum = texaccum;
     }
 }
+
+/// The sorted list's object draws a view's objects' plan makes on the
+/// render thread, by entry of its queued [`ObjectTransparents`], and the
+/// accumulation target's guest size when a draw samples it.
+pub(crate) struct SortedDraws {
+    pub draws: Vec<Vec<PlannedDraw>>,
+    pub texaccum: Option<(u32, u32)>,
+}
+
+/// Where a view's objects' plan leaves its [`SortedDraws`] for the view's
+/// layer 15: empty until the plan runs.
+pub(crate) type SortedCell = Mutex<Option<SortedDraws>>;
 
 /// The view's queued object entries, until its layer 15 takes them.
 static TRANSPARENTS: Mutex<Option<ObjectTransparents>> = Mutex::new(None);

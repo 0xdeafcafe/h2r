@@ -240,25 +240,97 @@ impl Stage for RibbonStage {
     }
 }
 
+/// One stage's draw uniforms and vertex strips, each kind packed into one
+/// buffer made once per record: the items' ranges in place of a uniform
+/// and a vertex buffer of their own. Each range starts where its kind
+/// must ([`Pack::uniform`], [`Pack::strip`]); the bytes are the items' own,
+/// so the draws read what they did from buffers of their own.
+#[derive(Default)]
+struct Pack {
+    uniforms: Vec<u8>,
+    strips: Vec<u8>,
+}
+
+/// Where a vertex buffer's range may start (`wgpu::VERTEX_ALIGNMENT`).
+const STRIP_ALIGN: usize = wgpu::VERTEX_ALIGNMENT as usize;
+
+/// A packed range: its start and length in bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Packed {
+    at: u64,
+    len: u64,
+}
+
+impl Pack {
+    fn push(into: &mut Vec<u8>, bytes: &[u8], align: usize) -> Packed {
+        into.resize(into.len().next_multiple_of(align), 0);
+        let at = into.len() as u64;
+        into.extend_from_slice(bytes);
+        Packed { at, len: bytes.len() as u64 }
+    }
+
+    /// A draw uniform, at a multiple of `align` (the device's
+    /// `min_uniform_buffer_offset_alignment`).
+    fn uniform(&mut self, bytes: &[u8], align: u32) -> Packed {
+        Self::push(&mut self.uniforms, bytes, align.max(1) as usize)
+    }
+
+    /// A strip's vertex bytes.
+    fn strip(&mut self, bytes: &[u8]) -> Packed {
+        Self::push(&mut self.strips, bytes, STRIP_ALIGN)
+    }
+
+    /// The two buffers; `None` for a kind with nothing in it.
+    fn buffers(&self, device: &wgpu::Device) -> (Option<wgpu::Buffer>, Option<wgpu::Buffer>) {
+        let make = |label, contents: &[u8], usage| {
+            (!contents.is_empty()).then(|| device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents, usage }))
+        };
+        (
+            make("ribbon draws", &self.uniforms, wgpu::BufferUsages::UNIFORM),
+            make("ribbon vertices", &self.strips, wgpu::BufferUsages::VERTEX),
+        )
+    }
+}
+
+/// A packed range of `buffer` as a binding.
+fn binding(buffer: &wgpu::Buffer, r: Packed) -> wgpu::BufferBinding<'_> {
+    wgpu::BufferBinding { buffer, offset: r.at, size: std::num::NonZeroU64::new(r.len) }
+}
+
+/// What an item binds besides its packed uniform.
+enum Sampled {
+    Strip { texture: wgpu::TextureView, sampler: wgpu::Sampler },
+    Plate { layers: [wgpu::TextureView; 3], sampler: wgpu::Sampler },
+}
+
+/// One item with its ranges in the stage's [`Pack`], before the buffers
+/// are made.
+struct Item {
+    pipeline: Arc<RibbonDraw>,
+    sampled: Sampled,
+    uniform: Packed,
+    strip: Packed,
+    count: u32,
+}
+
 /// One item ready to draw.
 struct Ready {
     pipeline: Arc<RibbonDraw>,
     group: wgpu::BindGroup,
-    vertices: wgpu::Buffer,
+    strip: Packed,
     count: u32,
 }
 
 /// The plate's strip, textures and uniform. A layer's bitmap the game did
 /// not register logs once and draws no plate.
-fn plate_ready(
+fn plate_item(
     held: &mut Held,
     target: &ExternalAttachments,
-    view: &wgpu::Buffer,
+    pack: &mut Pack,
     used: &mut Vec<Arc<SpriteBitmap>>,
     bitmaps: [u32; 3],
     placed: &Placed,
-) -> Option<Ready> {
-    let device = &target.device;
+) -> Option<Item> {
     let mut layers = Vec::with_capacity(3);
     for datum in bitmaps {
         let Some(bitmap) = crate::effect_bitmaps::get(datum, 0) else {
@@ -276,37 +348,31 @@ fn plate_ready(
         uniform.extend([s[0], s[1], 0.0, 0.0]);
     }
     uniform.extend([placed.tint[0], placed.tint[1], placed.tint[2], placed.w]);
-    let draw = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("weather plate"),
-        contents: bytemuck::cast_slice(&uniform),
-        usage: wgpu::BufferUsages::UNIFORM,
-    });
-    let group = pipeline.bind_plate(device, view, &draw, [&layers[0], &layers[1], &layers[2]], &sampler);
-    let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("weather plate vertices"),
-        contents: &placed.vertices,
-        usage: wgpu::BufferUsages::VERTEX,
-    });
-    Some(Ready { pipeline, group, vertices, count: 4 })
+    let align = target.device.limits().min_uniform_buffer_offset_alignment;
+    let layers: [wgpu::TextureView; 3] = layers.try_into().ok()?;
+    Some(Item {
+        pipeline,
+        sampled: Sampled::Plate { layers, sampler },
+        uniform: pack.uniform(bytemuck::cast_slice(&uniform), align),
+        strip: pack.strip(&placed.vertices),
+        count: 4,
+    })
 }
 
 impl RibbonStage {
     fn encode_on(&self, target: &ExternalAttachments) -> ExternalEncoded {
         let viewport = texel_viewport(self.rect, target.size);
         let device = &target.device;
-        let view = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("ribbon view"),
-            contents: particle_set::view(&self.camera).as_bytes(),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
+        let align = device.limits().min_uniform_buffer_offset_alignment;
         let slot = held_for(device);
         let mut held = slot.lock().unwrap_or_else(|e| e.into_inner());
-        let mut ready = Vec::new();
+        let mut items = Vec::new();
+        let mut pack = Pack::default();
         let mut used: Vec<Arc<SpriteBitmap>> = Vec::new();
         for item in self.scene.views[self.index].effects.items().iter().filter(|i| late(i) == self.late) {
             if let EffectItem::WeatherPlate(p) = item {
                 let Some(placed) = weather_scene::placed(p, self.camera.near, self.camera.far) else { continue };
-                ready.extend(plate_ready(&mut held, target, &view, &mut used, p.bitmaps, &placed));
+                items.extend(plate_item(&mut held, target, &mut pack, &mut used, p.bitmaps, &placed));
                 continue;
             }
             let Some(Drawn { bytes, stride, material, depth_tested, flare }) = drawn(item, &self.camera) else { continue };
@@ -344,24 +410,37 @@ impl RibbonStage {
             let texture = held.texture(&target.queue, &bitmap);
             let sampler = held.sampler(material);
             used.push(bitmap);
-            let draw = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("ribbon draw"),
-                contents: bytemuck::bytes_of(&ribbon_draw::draw_uniform(material, flare)),
-                usage: wgpu::BufferUsages::UNIFORM,
+            items.push(Item {
+                pipeline,
+                sampled: Sampled::Strip { texture, sampler },
+                uniform: pack.uniform(bytemuck::bytes_of(&ribbon_draw::draw_uniform(material, flare)), align),
+                strip: pack.strip(&bytes[..]),
+                count: vertices,
             });
-            let group = pipeline.bind(device, &view, &draw, &texture, &sampler);
-            let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("ribbon vertices"),
-                contents: &bytes[..],
-                usage: wgpu::BufferUsages::VERTEX,
-            });
-            ready.push(Ready { pipeline, group, vertices: buffer, count: vertices });
         }
         held.textures.retain(|(b, _)| used.iter().any(|u| Arc::ptr_eq(u, b)));
         drop(held);
-        if ready.is_empty() {
+        let (Some(uniforms), Some(strips)) = pack.buffers(device) else {
             return nothing();
-        }
+        };
+        let view = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("ribbon view"),
+            contents: particle_set::view(&self.camera).as_bytes(),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let ready: Vec<Ready> = items
+            .into_iter()
+            .map(|item| {
+                let draw = binding(&uniforms, item.uniform);
+                let group = match &item.sampled {
+                    Sampled::Strip { texture, sampler } => item.pipeline.bind(device, &view, draw, texture, sampler),
+                    Sampled::Plate { layers, sampler } => {
+                        item.pipeline.bind_plate(device, &view, draw, [&layers[0], &layers[1], &layers[2]], sampler)
+                    }
+                };
+                Ready { pipeline: item.pipeline, group, strip: item.strip, count: item.count }
+            })
+            .collect();
         let draws = ready.len();
         let (colour, depth) = (target.color.clone(), target.depth.clone());
         let stencil = target.depth_format.has_stencil_aspect();
@@ -393,7 +472,7 @@ impl RibbonStage {
                 let [x, y, w, h] = viewport;
                 pass.set_viewport(x, y, w, h, 0.0, 1.0);
                 for r in &ready {
-                    r.pipeline.draw(&mut pass, &r.group, &r.vertices, r.count);
+                    r.pipeline.draw(&mut pass, &r.group, strips.slice(r.strip.at..r.strip.at + r.strip.len), r.count);
                 }
             }),
         }
@@ -533,6 +612,22 @@ mod tests {
         assert!(draws(item, &camera()));
         let refused = scene(vec![plate([4.0, 1.0])]);
         assert!(stages(&refused, &ops(), &Cameras::of(&refused, None), false).is_empty());
+    }
+
+    #[test]
+    fn a_stage_packs_each_items_bytes_at_an_aligned_range_of_its_own() {
+        let mut pack = Pack::default();
+        let a = pack.uniform(&[1; 40], 256);
+        let b = pack.uniform(&[2; 52], 256);
+        let s = pack.strip(&[3; 6]);
+        let t = pack.strip(&[4; 48]);
+        assert_eq!((a, b), (Packed { at: 0, len: 40 }, Packed { at: 256, len: 52 }));
+        assert_eq!((s, t), (Packed { at: 0, len: 6 }, Packed { at: 8, len: 48 }), "a strip starts on a vertex buffer offset");
+        let bytes = |v: &[u8], r: Packed| v[r.at as usize..(r.at + r.len) as usize].to_vec();
+        assert_eq!(bytes(&pack.uniforms, a), [1; 40]);
+        assert_eq!(bytes(&pack.uniforms, b), [2; 52]);
+        assert_eq!(bytes(&pack.strips, s), [3; 6]);
+        assert_eq!(bytes(&pack.strips, t), [4; 48]);
     }
 
     #[test]

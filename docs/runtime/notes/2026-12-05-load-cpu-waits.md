@@ -127,15 +127,16 @@ the same calls in the same order with the same job results; only fewer
 menu frames pass. In a campaign or multiplayer game the call is as the
 game makes it. Test: `map_copy::tests::a_boosted_menu_copy_makes_the_same_steps_and_bytes_in_fewer_frames`.
 
-Expected from the numbers above: a chunk costs about 6.5 ms of the game
-thread, so 16 ms holds two to three chunks a frame of about 21 ms, and
-814 MB copies in about 6 s instead of 31.5 s. Menu to gameplay: about
-10 s instead of 36 s. Not yet measured.
+Measured on lab-mac at b649632ae9 (05a, `H2_OPT=2`, jobs 0068 and
+0069; `scripts/load-phases.py`). The estimate (about 6 s of copy) does
+not hold: a boosted frame copies about 1.5 MB, not three chunks, and
+takes 22 ms, so the copy is held by the per-frame budget and the frame
+it runs in, not by the bytes.
 
-| Arm | Menu to gameplay | Copy | Copy frames |
-|---|---|---|---|
-| before (`H2_FEATURES=-map-copy.menu`) | | | |
-| after | | | |
+| Arm | Menu to gameplay | Copy | Copy frames | Copy pace |
+|---|---|---|---|---|
+| before (`H2_FEATURES=-map-copy.menu`, 0068) | 36.56 s | 31.53 s | 1889 | 10.7 ms/frame (2 frames a step) |
+| after (0069) | 22.70 s | 17.78 s | 552 | 22.0 ms/frame |
 
 ```sh
 h2 lab bench --name "load: menu copy off" --host lab-mac --branch <branch> \

@@ -48,6 +48,30 @@ fn in_game_reloads_the_script_on_studios_paired_game() {
     assert!(app.preview.focus_game);
 }
 
+#[test]
+fn a_map_studio_writes_is_rescanned_by_the_paired_game() {
+    let (_temp, game, mut app, mut play) = paired("maps-rescan", "example", SessionKind::Local);
+    assert!(game.calls(agent_proto::method::MAPS_RESCAN).is_empty(), "nothing written yet");
+    // File > New map, a block-out build or a package saved again set it.
+    app.game_maps_stale = true;
+    until(&mut play, &mut app, "maps.rescan", |_, _| {
+        !game.calls(agent_proto::method::MAPS_RESCAN).is_empty()
+    });
+    until(&mut play, &mut app, "the answer's line", |_, app| {
+        app.log().iter().any(|l| l.status.text().contains("the game's Custom Maps: Yard"))
+    });
+    assert!(!app.game_maps_stale);
+    // Once a write: no second call.
+    for _ in 0..5 {
+        play.update(&mut app);
+    }
+    assert_eq!(game.calls(agent_proto::method::MAPS_RESCAN).len(), 1);
+    assert_eq!(
+        custom_maps_line(&json!({"categories": [{"category": "mods", "maps": [{"name": "Snow"}]}]})),
+        "the game's map list: no Custom Maps"
+    );
+}
+
 /// The editor with the invented map open as `example`.
 pub(super) fn editor(t: &Temp) -> App {
     let mut app = App::new();

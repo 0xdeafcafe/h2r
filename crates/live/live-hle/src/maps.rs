@@ -542,6 +542,9 @@ impl MapGate {
         // cannot give (an admin hid it, a bad copy) is left out of the
         // package written, never the reason a map cannot be had.
         let mut written = m.clone();
+        // A downloaded map is someone else's: it lists under Mods, never
+        // as this machine's own Studio map (`[package] tool`).
+        written.package.tool = None;
         if let Some((file, sha)) = m
             .package
             .image
@@ -954,6 +957,8 @@ mod tests {
         let patch = b"PATCH invented with a picture";
         let mut m = modded(patch);
         m.package.image = Some("preview.png".into());
+        // Made in someone's Studio: here it is a download, so a mod.
+        m.package.tool = Some(content::manifest::STUDIO_TOOL.into());
         let id = MapId::of(&m);
         let img = Sha256([0x55; 32]);
         let mut s = server_with(&m, patch);
@@ -977,6 +982,7 @@ mod tests {
         assert_eq!(lib.packages().len(), 1);
         assert_eq!(lib.packages()[0].id, id, "the same map, with no picture");
         assert_eq!(lib.packages()[0].manifest.package.image, None);
+        assert_eq!(lib.packages()[0].manifest.package.tool, None, "no download is a Studio map");
         assert!(!got.join("preview.png").exists());
 
         // A good picture is kept.

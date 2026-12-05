@@ -172,7 +172,10 @@ impl Obs<'_> {
     /// A `u32` argument by name, from the point's signature (at entry: for
     /// stack arguments only an observer before is meaningful).
     pub fn arg_u32(&self, name: &str) -> Option<u32> {
-        arg_u32(self.point, self.cpu, &self.guest(), name)
+        match arg(self.point, self.cpu, name)? {
+            Arg::Value(v) => Some(v),
+            Arg::Stack(at) => self.guest().u32(at).ok(),
+        }
     }
 }
 
@@ -221,15 +224,24 @@ impl Call<'_> {
         entry::start_render_with(self.cpu, self.ctx, self.addr, Some(setter), make).map(Flow::Return)
     }
     pub fn arg_u32(&mut self, name: &str) -> Option<u32> {
-        let rt = Arc::clone(self.ctx.runtime());
-        let mem = rt.memory();
-        arg_u32(self.point, self.cpu, &mem, name)
+        match arg(self.point, self.cpu, name)? {
+            Arg::Value(v) => Some(v),
+            Arg::Stack(at) => self.ctx.memory().u32(at).ok(),
+        }
     }
 }
 
-fn arg_u32(point: &Point, cpu: &CpuAbi, mem: &runtime::Guest, name: &str) -> Option<u32> {
+/// Where a named argument is: its value, for one in a register, or the
+/// address of its stack slot. Only a stack argument takes the guest memory
+/// lock to read (docs/hooking/hooks/feature-engine.md, "Kinds").
+enum Arg {
+    Value(u32),
+    Stack(u32),
+}
+
+fn arg(point: &Point, cpu: &CpuAbi, name: &str) -> Option<Arg> {
     use guest_layout::points::Loc;
-    Some(match point.sig.arg(name)? {
+    Some(Arg::Value(match point.sig.arg(name)? {
         Loc::Eax => cpu.eax,
         Loc::Al => cpu.eax & 0xff,
         Loc::Ecx => cpu.ecx,
@@ -240,8 +252,8 @@ fn arg_u32(point: &Point, cpu: &CpuAbi, mem: &runtime::Guest, name: &str) -> Opt
         Loc::Xmm0 => u32::from_le_bytes(cpu.xmm[0][..4].try_into().ok()?),
         Loc::Ax => cpu.eax & 0xffff,
         Loc::Xmm5 => u32::from_le_bytes(cpu.xmm[5][..4].try_into().ok()?),
-        Loc::Stack(n) => mem.u32(cpu.esp.wrapping_add(4 + 4 * n as u32)).ok()?,
-    })
+        Loc::Stack(n) => return Some(Arg::Stack(cpu.esp.wrapping_add(4 + 4 * n as u32))),
+    }))
 }
 
 pub type ObserveFn = dyn Fn(&Obs) + Send + Sync;

@@ -24,3 +24,37 @@ fn map_new_names_why_it_cannot_start() {
     assert!(app.new_map_running().is_none());
     assert!(!t.path("data").join("maps").join("yard").exists(), "nothing written");
 }
+
+#[test]
+fn maps_custom_lists_the_packages_studio_made() {
+    let t = Temp::new("maps-custom");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let maps = t.path("data").join("maps");
+    let package = |dir: &str, extra: &str| {
+        let d = maps.join(dir);
+        std::fs::create_dir_all(&d).unwrap();
+        let body = format!("the map file of {dir}").into_bytes();
+        std::fs::write(d.join(format!("{dir}.map")), &body).unwrap();
+        std::fs::write(
+            d.join("manifest.toml"),
+            format!(
+                "[package]\nformat = 1\nname = \"{dir} title\"\n{extra}\n[base]\nmap = \"{dir}\"\nderived = true\n\n[[patch]]\nfile = \"{dir}.map\"\nsha256 = \"{}\"\n",
+                content::Sha256::of(&body)
+            ),
+        )
+        .unwrap();
+    };
+    let empty = api.call(&mut app, m::MAPS_CUSTOM, json!({})).unwrap();
+    assert_eq!(empty["maps"], json!([]), "no maps folder yet");
+    package("yard", "tool = \"studio\"");
+    package("snow", "");
+    let v = api.call(&mut app, m::MAPS_CUSTOM, json!({})).unwrap();
+    let listed = v["maps"].as_array().unwrap();
+    assert_eq!(listed.len(), 1, "{v}");
+    assert_eq!(listed[0]["dir"], "yard");
+    assert_eq!(listed[0]["map"], "yard");
+    assert_eq!(listed[0]["name"], "yard title");
+    assert_eq!(listed[0]["derived"], true);
+    assert_eq!(listed[0]["map_id"].as_str().unwrap().len(), 64);
+}

@@ -33,6 +33,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+/// The bitmap group: its images index their map's low-detail region.
+const BITMAP: FourCC = FourCC(*b"bitm");
+
 /// First line of `repo.txt`.
 const REPO_MAGIC: &str = "h2 tag repository";
 
@@ -45,6 +48,14 @@ pub struct TagRepo {
     /// Variant per key for the map this repository was opened for.
     variants: HashMap<TagKey, String>,
     groups: Vec<TagGroup>,
+    /// The map this repository was opened for ([`TagRepo::for_map`]), its
+    /// low-detail region's hash and the bitmaps its manifest lists.
+    own: Option<(Option<String>, std::collections::HashSet<TagKey>)>,
+    /// Per bitmap copy (key, variant), the region of the first map in
+    /// extraction order that lists it and has a region; built on first use.
+    low_detail_index: Option<HashMap<(TagKey, Option<String>), String>>,
+    /// Low-detail regions read, by hash.
+    regions: HashMap<String, super::LowDetail>,
 }
 
 /// Which disc a map was extracted from. The Halo 2 disc's maps come
@@ -511,6 +522,9 @@ impl TagRepo {
             count_raw: None,
             variants: HashMap::new(),
             groups: Vec::new(),
+            own: None,
+            low_detail_index: None,
+            regions: HashMap::new(),
         };
         repo.groups = repo.read_groups()?;
         Ok(repo)
@@ -521,12 +535,76 @@ impl TagRepo {
     pub fn for_map(root: impl AsRef<Path>, map: &str) -> Result<Self> {
         let mut repo = Self::open(root)?;
         let m = repo.manifest(map)?;
+        let bitmaps = m
+            .tags
+            .iter()
+            .filter(|(k, _)| k.group == BITMAP)
+            .map(|(k, _)| k.clone())
+            .collect();
+        repo.own = Some((m.low_detail.clone(), bitmaps));
         repo.variants = m
             .tags
             .into_iter()
             .filter_map(|(k, v)| Some((k, v?)))
             .collect();
         Ok(repo)
+    }
+
+    /// The low-detail region behind the copy `variant` (`None`: the main
+    /// file) of bitmap `key`: the region of the map whose manifest lists
+    /// the key at that copy. The map this repository was opened for
+    /// ([`TagRepo::for_map`]) when it lists the key; otherwise the first
+    /// map in extraction order ([`extraction_key`]) that lists the copy
+    /// and has a region, the map the copy was first stored from. `None`
+    /// when no map with a region lists it.
+    pub fn low_detail_of(
+        &mut self,
+        key: &TagKey,
+        variant: Option<&str>,
+    ) -> Result<Option<super::LowDetail>> {
+        let hash = match &self.own {
+            Some((hash, keys)) if keys.contains(key) => hash.clone(),
+            _ => {
+                if self.low_detail_index.is_none() {
+                    self.low_detail_index = Some(self.build_low_detail_index()?);
+                }
+                self.low_detail_index
+                    .as_ref()
+                    .expect("built")
+                    .get(&(key.clone(), variant.map(str::to_owned)))
+                    .cloned()
+            }
+        };
+        let Some(hash) = hash else {
+            return Ok(None);
+        };
+        if let Some(r) = self.regions.get(&hash) {
+            return Ok(Some(r.clone()));
+        }
+        let r = super::LowDetail::new(self.raw_by_hash(&hash)?);
+        self.regions.insert(hash, r.clone());
+        Ok(Some(r))
+    }
+
+    fn build_low_detail_index(&self) -> Result<HashMap<(TagKey, Option<String>), String>> {
+        let mut manifests = Vec::new();
+        for map in self.maps()? {
+            let m = self.manifest(&map)?;
+            if m.low_detail.is_some() {
+                manifests.push(m);
+            }
+        }
+        manifests.sort_by(|a, b| extraction_key(a.set, &a.map).cmp(&extraction_key(b.set, &b.map)));
+        let mut index = HashMap::new();
+        for m in manifests {
+            let hash = m.low_detail.expect("kept");
+            for (k, v) in m.tags {
+                if k.group == BITMAP {
+                    index.entry((k, v)).or_insert_with(|| hash.clone());
+                }
+            }
+        }
+        Ok(index)
     }
 
     /// The directory.
@@ -1018,6 +1096,11 @@ impl TagSource for TagRepo {
 
     fn groups(&self) -> Vec<TagGroup> {
         self.groups.clone()
+    }
+
+    fn low_detail_region(&mut self, key: &TagKey) -> Result<Option<super::LowDetail>> {
+        let variant = self.variants.get(key).cloned();
+        self.low_detail_of(key, variant.as_deref())
     }
 }
 

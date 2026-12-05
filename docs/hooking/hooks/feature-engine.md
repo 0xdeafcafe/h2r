@@ -90,7 +90,9 @@ missing.
 | `after` | `After` | result, memory | already ran | yes, ordered |
 
 Typed access comes from the signature: `Obs::arg_u32(name)`,
-`Call::arg_u32(name)`. A `before` hook may answer with an async body
+`Call::arg_u32(name)`; only a stack argument takes the guest memory lock
+(`a_register_argument_is_read_without_the_guest_memory_lock`).
+A `before` hook may answer with an async body
 (`Call::answer_async`, see
 [Calling code that is still recompiled](#calling-code-that-is-still-recompiled)).
 A hook marked `HookRef::context_only` acts only on the registers, stack and
@@ -176,8 +178,8 @@ Structure layouts for a title update would go through `engine::view`
 the caller's return address, calls the body through a shadow entry from the
 arena, and a continuation runs the `after` hooks and observers and returns to
 the caller. During the body the stack slot holds the continuation token, the
-same in every run with the same plan. When the call cannot be set up the body
-runs alone.
+same in every run with the same plan; one guest memory guard reads the return
+address and pushes it. When the call cannot be set up the body runs alone.
 
 ### Resources
 
@@ -571,6 +573,8 @@ Design only. No type, crate or command named here exists.
 - **Test.** The differential harness agrees with the lifted original on every
   call of the 22 leaves and on the game path, and the views agree with the
   original: [notes/feature-engine.md](notes/feature-engine.md).
+- **Run.** What a crossing into a hook costs the guest thread, by part:
+  [notes/2026-12-05-hook-entry-cost.md](notes/2026-12-05-hook-entry-cost.md).
 - **Code.** `crates/apps/boot/tests/feature_plan.rs`
   (`the_full_plan_builds_and_reads_as_expected`) pins the plan text for the
   default configuration.

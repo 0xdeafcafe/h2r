@@ -360,6 +360,13 @@ pub(crate) mod fake {
                 reload(params);
                 Ok(json!({"mode":"in_place","hash":"invented","reasons":[],"tick":20}))
             });
+            let rescan = rec(agent_proto::method::MAPS_RESCAN);
+            agent.add_method(agent_proto::method::MAPS_RESCAN, Access::Act, move |params| {
+                rescan(params);
+                Ok(json!({"generation": 2, "categories": [
+                    {"category": "custom", "label": "Custom Maps", "maps": [{"id": 0x2_0001, "name": "Yard"}]},
+                ]}))
+            });
             let edits = Arc::new(Mutex::new(FakeEdits {
                 peers: (kind == SessionKind::MpHost).then_some(1),
                 ..Default::default()

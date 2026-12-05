@@ -363,6 +363,32 @@ pipelines the game thread had to wait for or build at encode time (the
 costs the frame nothing. Workers record no timeline spans.
 `Renderer::cache().misses()` still counts misses.
 
+## The device's turn
+
+The render thread draws and the main thread presents the window on one
+wgpu device. wgpu-core 30 holds the device's snatch lock, a task-fair
+`parking_lot` `RwLock`, for reading through all of
+`CommandEncoder::finish`, where a frame's passes are encoded, and takes it
+for writing in `Queue::present`. A present that arrives while the render
+thread finishes an encoder waits to write, and every new reader queues
+behind it, the render thread's next `Queue::submit` included. Both
+threads spin on `thread_yield` before they sleep.
+
+`gfx::turn::hold` is one mutex around the long spans:
+
+| Holder | Span | Where |
+|---|---|---|
+| render thread | an encoder's finish, its upload copies and the submit | `frame_graph::Walk::submit` through `gfx::turn::submit` |
+| main thread | the window's present | `app::shell` redraw, `app::embedded`, `Presenter::present` to a window |
+
+A present then waits on the mutex, comes in between two of the render
+thread's submits, and holds the snatch lock for writing only while the
+render thread's reads are short (recording calls). The turn changes no GPU
+order: each thread's submissions keep their order, and the window reads a
+frame only after the render thread published it. It does not nest, and no
+wgpu callback takes it. The samples behind it are in
+[the VR render-thread note](../../extensions/game/notes/2026-12-05-vr-render-thread.md).
+
 ## What the crate holds
 
 Draws are made by `native-render`'s stages; this crate supplies the retail

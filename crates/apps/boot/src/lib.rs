@@ -863,11 +863,15 @@ fn run_configured(
         }));
     }
     // Packages written while the game runs (the built-in Firefight kits)
-    // reach the VFS through `map_select::publish_packages`.
+    // reach the VFS through `map_select::publish_packages`. A map Studio
+    // writes under <data>/maps is seen by the watcher within a second or
+    // two, so the next Select Map lists it (Custom Maps,
+    // docs/extensions/game/map-select.md).
     if let Some(vfs) = k.vfs() {
         map_select::on_vfs_rescan(Box::new(move || {
             vfs.lock().unwrap_or_else(|e| e.into_inner()).rescan_maps();
         }));
+        map_select::watch_packages(&opts.disc);
     }
     // Skins of ours are found by tag name in the main menu map's skins:
     // the engine keeps no tag names, so the host reads them off the map
@@ -1612,6 +1616,11 @@ fn run_configured(
             &opts.data_root,
             k.vfs(),
         );
+    }
+    // maps.list, maps.rescan: the map list by category, read again on
+    // demand (map_select/agent_api.rs).
+    if let Some(a) = &agent {
+        map_select::install_agent(&a.agent, &opts.disc);
     }
     // packages.list: the content set and each map read (packages.rs).
     if let Some(a) = &agent {

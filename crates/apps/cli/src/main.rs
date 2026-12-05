@@ -234,6 +234,9 @@ const USAGE: &str = "usage: h2 <command> [disc]
                           Edition maps into the tag store: every asset once and each
                           level as a scenario; `h2 play` does it by itself when
                           halo1.iso is next to the disc (docs/tools/h1/asset-store.md)
+  import halo3 [iso] [--map NAME]... [--data DIR] [--force] [--dry-run]
+                          import Halo 3's bitmaps and structure BSPs (default disc/halo3.iso,
+                          map guardian) into the tag store under halo3 (docs/tools/h3/import.md)
   parity <h1.iso> <data root> <case> <socket>   compare a running level with its Halo 1 source
   h1 info <iso|map> [map] Halo 1 map header, tag index and tag counts by group
   h1 tags <iso|map> [map] [--group G]
