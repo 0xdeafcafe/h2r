@@ -52,8 +52,8 @@ Guardian's material families: `shader` (most surfaces), `halogram`, `decal`, `te
 
 | | Halo 3 data | Lightmap bundle ([gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md)) |
 |---|---|---|
-| Basis | SH in world space, sun folded in | Linear SH in the tangent frame, divided by `ambient`, sun in its own layers |
-| Change | | A basis field and per-coefficient layers (quadratic SH), Halo 3's own charts, the reserved per-vertex streams |
+| Basis | Linear SH in world space plus a dominant light intensity, sun folded in | Linear SH in the tangent frame, divided by `ambient`, sun in its own layers |
+| Change | | A basis field (`halo3`), four `Rgba16Float` layers of linear SH with the dominant light, Halo 3's own charts, per-vertex streams ([lighting.md](lighting.md)) |
 
 One WGSL lighting arm reads both Halo 2 bakes and Halo 3 imports. The lighting work owns the bundle format and the arm; the Halo 3 import only writes bundles.
 
@@ -78,7 +78,7 @@ Not used: projects derived from leaked builds, a decompilation of retail `defaul
 | 2 | Typed definitions: `scnr`, `sbsp`, `sLdT`, `mode`, `bitm`, `rm*`, `rmt2`, `rmdf`, `rmop`, `pixl`, `vtsh`, `skya`, `coll`, `phmo`, `scen` | Byte-identical round trip per tag |
 | 3 | Bitmaps: untiling and formats into `bitm` ([bitmaps.md](bitmaps.md); partly built) | Studio render of Guardian's bitmaps |
 | 4 | Geometry and collision into `sbsp`, MOPP regenerated | Walk the BSP headless |
-| 5 | SH into the lightmap bundle (with the lighting work) | Studio render against a Halo 3 capture |
+| 5 | SH into the lightmap bundle (with the lighting work; [lighting.md](lighting.md), per-pixel part built) | Studio render against a Halo 3 capture |
 | 6 | Material families: `shader`, `terrain`, `decal`, `halogram` ([materials.md](materials.md); spec tooling built) | Per-family render checks |
 | 7 | Scenario: spawns, netgame flags, scenery, Halo 2 fog, level entry, sandbox rows | Guardian in the map list, played with both sandboxes |
 | 8 | XMA2 decoder; ambient sounds into `snd!` | Decoded samples against the page sizes; heard in game |
@@ -90,5 +90,4 @@ The store's `halo1` prefix, folder names and `Game` enum are parameterised befor
 
 - The codec table in `ugh!` and that every Guardian sound is XMA2.
 - The Deflate wrapper on every page kind, and the layout of interleaved bitmaps ([bitmaps.md](bitmaps.md), "Not verified").
-- The SH order and space of `sLdT` data, read from the tags rather than from names.
 - Whether the engine draws Halo 3 polygon and object counts at frame rate. Halo 3 levels and models carry several times Halo 2's triangles; a performance pass (measured on the laptop through `h2 lab`) follows the first playable Guardian.

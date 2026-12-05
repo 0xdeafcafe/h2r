@@ -79,7 +79,7 @@ Tag memory is not one blob per tag. A block's elements may lie anywhere in the t
 |---|---|---|---|---|---|
 | `bitm` | bitmap | 0xa4 | 9 | 77 | 56 |
 | `sbsp` | scenario_structure_bsp | 0x388 | 117 | 662 | 144 |
-| `sLdT` | structure_lighting | 0x58 | 30 | 331 | 28 |
+| `sLdT` | structure_lighting | 0x58 | 30 | 318 | 224 |
 | `scnr` | scenario | 0x7b8 | 241 | 1616 | 868 |
 | `mode` | render_model | 0x1cc | 31 | 315 | 0 |
 | `rmsh` `rmtr` `rmd ` `rmhg` | the four material families | 0x44 / 0x5c / 0x40 / 0x44 | 12 each | about 70 | 4 each |
@@ -100,7 +100,7 @@ Names the import slices use:
 | Trigger volumes, zone sets, decals | `scnr.trigger_volumes`, `scnr.zone_sets`, `scnr.decals`, `scnr.decal_palette` |
 | Render geometry and its resource info | `sbsp.render_geometry_meshes`, `render_geometry_compression_info`, `render_geometry_per_mesh_*`, and the resource words `raw_resources_block*`, `zone_tag_resources_asset_datum`, `use_resource_items` |
 | Clusters, materials, instances | `sbsp.clusters`, `sbsp.materials`, `sbsp.instanced_geometry_instances` |
-| Static lighting | `sLdT` (lightmap BSP data; fields as the file) |
+| Static lighting | `sLdT` (lightmap BSP data; fields as the file; [lighting.md](lighting.md) reads `lightmap_bsp_s`) |
 
 The scenario definition has no netgame flag or netgame equipment block: the plugin names none, and the placements (`weapons`, `vehicles`, `equipment`, `scenery`) carry no multiplayer sub-block. The player spawns are `player_starting_locations`. Whether Guardian's gametype placements sit in bytes left as `raw_` spans in `scnr` (868 bytes) is open.
 

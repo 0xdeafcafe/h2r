@@ -1,16 +1,23 @@
-//! The lightmap bundle (`.h2lm`) of our own bake: the pages one BSP's lighting
-//! is drawn from (docs/rewrites/native-render/lighting/gpu-lightmaps.md,
-//! "The layout" and "Install").
+//! The lightmap bundle (`.h2lm`): the pages one BSP's lighting is drawn
+//! from, in one of two bases (docs/rewrites/native-render/lighting/gpu-lightmaps.md,
+//! "The layout", "Install" and "The evaluator"; Halo 3's basis is
+//! docs/tools/h3/lighting.md).
 //!
 //! File: the magic [`MAGIC`], the version (u32 LE), the manifest's byte
 //! length (u32 LE), the manifest as TOML, then every layer blob in the order
 //! the manifest lists them. Each blob's SHA-256 is in the manifest and is
 //! checked on [`Bundle::read`].
 //!
-//! Layers, per page and mip: `ambient` (`Rgb9e5Ufloat`, 4 bytes a texel),
-//! `red`, `green`, `blue` (`Rgba8Snorm`, a channel's linear SH) and one
-//! `sun n` (`Rgba8Snorm`) for each sky light in the manifest. Texels are
-//! row-major; mip `m` of a page is `max(1, size >> m)` on each side.
+//! Layers, per page and mip (`p<page>.m<mip>.<name>`), then per vertex
+//! stream (`v<stream>.<name>`, one texel a vertex, no mips):
+//!
+//! | Basis | Layers |
+//! |---|---|
+//! | [`Basis::Halo2`] | `ambient` (`Rgb9e5Ufloat`), `red`, `green`, `blue` (`Rgba8Snorm`, a channel's linear SH over its ambient, tangent frame) and one `sun<n>` (`Rgba8Snorm`) for each sky light in the manifest: [`Level`] |
+//! | [`Basis::Halo3`] | `sh0` to `sh3` (`Rgba16Float`): `rgb` the world-space linear SH coefficient `k` of red, green and blue; `w` of `sh0`, `sh1`, `sh2` the dominant light's red, green, blue, of `sh3` zero: [`ShLevel`] |
+//!
+//! Texels are row-major; mip `m` of a page is `max(1, size >> m)` on each
+//! side. [`irradiance`] evaluates a texel of either basis.
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -20,14 +27,21 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Sha256, relight::sun_directory};
 
+pub mod irradiance;
+pub use irradiance::{Sample, Texel, irradiance};
+
 /// The first four bytes of a bundle.
 pub const MAGIC: [u8; 4] = *b"H2LM";
 /// The layout this code writes and reads.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 /// The directory under the data root that holds the bundles.
 pub const DIRECTORY: &str = "lightmaps";
 /// A bundle's file extension.
 pub const EXTENSION: &str = "h2lm";
+/// [`Basis::Halo2`]'s vector scale `s`: a stored vector is the channel's
+/// linear SH over its `ambient`, divided by `s`, so `Rgba8Snorm` holds
+/// `|vector| <= s`. The bake writes with it (`light_bake::SH_SCALE`).
+pub const HALO2_VECTOR_SCALE: f32 = 4.0;
 
 const HEADER: usize = 12;
 const MAX_MANIFEST: usize = 1 << 24;
@@ -40,6 +54,43 @@ pub fn path_for(data_root: &Path, map: &str, bsp: u16, state_hash: &Sha256) -> P
         .join(DIRECTORY)
         .join(sun_directory(map, bsp))
         .join(format!("{state_hash}.{EXTENSION}"))
+}
+
+/// What a texel holds, and the frame its normal is in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Basis {
+    /// Our bake on Halo 2's charts: ambient irradiance on the flat normal,
+    /// a linear SH vector a channel over it in the texel's tangent frame,
+    /// and the suns apart. Pages are [`Page`]s.
+    #[default]
+    Halo2,
+    /// A Halo 3 import: world-space linear SH a channel with the dominant
+    /// light folded in, as `static_per_pixel` reads it. Pages are
+    /// [`ShPage`]s; there are no suns.
+    Halo3,
+}
+
+impl Basis {
+    /// Bytes a texel in each of this basis's layers.
+    pub fn texel_bytes(self) -> u64 {
+        match self {
+            Self::Halo2 => 4,
+            Self::Halo3 => 8,
+        }
+    }
+
+    /// The layer names of one page mip or stream, in file order.
+    fn layer_names(self, suns: usize) -> Vec<String> {
+        match self {
+            Self::Halo2 => ["ambient", "red", "green", "blue"]
+                .map(str::to_owned)
+                .into_iter()
+                .chain((0..suns).map(|s| format!("sun{s}")))
+                .collect(),
+            Self::Halo3 => (0..4).map(|k| format!("sh{k}")).collect(),
+        }
+    }
 }
 
 /// A sky light the bake split out into its own layer.
@@ -64,6 +115,43 @@ pub struct PageShape {
     pub mips: u32,
 }
 
+/// A per-vertex stream's index and vertex count.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StreamShape {
+    pub index: u32,
+    pub vertices: u32,
+}
+
+/// What a chart's geometry is in the source BSP.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Owner {
+    /// A cluster's mesh.
+    Cluster,
+    /// An instanced geometry placement.
+    Instance,
+}
+
+/// Where one cluster's or instance's lighting is: a page its lightmap
+/// coordinates address, or a vertex stream (one texel per mesh vertex, in
+/// the mesh's vertex order). Halo 3's keying (docs/tools/h3/lighting.md,
+/// "Charts"); a [`Basis::Halo2`] bundle keys pages by the retail charts
+/// and lists none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Chart {
+    pub owner: Owner,
+    /// The cluster or placement index.
+    pub index: u32,
+    /// The page, whose whole `[0, 1]` square the coordinates address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<u32>,
+    /// The vertex stream.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream: Option<u32>,
+}
+
 /// One layer blob's name, byte length and digest.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -73,29 +161,35 @@ pub struct LayerDigest {
     pub digest: Sha256,
 }
 
-/// The text at the head of a bundle. [`Bundle::write`] fills `version`,
-/// `pages` and `layers` from the pages, so a caller sets the rest.
+/// The text at the head of a bundle. [`Bundle::to_bytes`] fills `version`,
+/// `pages`, `streams` and `layers` from the bundle, so a caller sets the
+/// rest.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
     pub version: u32,
+    pub basis: Basis,
     pub map: String,
     pub map_checksum: u32,
     pub structure_checksum: u32,
     pub bsp: u16,
     /// The BSP's state (gpu-lightmaps.md, "Install"); the file's name.
     pub state_hash: Sha256,
-    /// The bake's tier, as the recipe names it.
+    /// The bake's tier, as the recipe names it (`import` for Halo 3's).
     pub tier: String,
     /// Page size against the retail bitmap: 1, 2 or 4.
     pub scale: u8,
     pub suns: Vec<Sun>,
     pub pages: Vec<PageShape>,
+    #[serde(default)]
+    pub streams: Vec<StreamShape>,
+    #[serde(default)]
+    pub charts: Vec<Chart>,
     pub layers: Vec<LayerDigest>,
 }
 
 impl Manifest {
-    /// A manifest with no pages yet.
+    /// A [`Basis::Halo2`] manifest with no pages yet.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         map: &str,
@@ -109,6 +203,7 @@ impl Manifest {
     ) -> Self {
         Self {
             version: VERSION,
+            basis: Basis::Halo2,
             map: map.to_owned(),
             map_checksum,
             structure_checksum,
@@ -118,12 +213,14 @@ impl Manifest {
             scale,
             suns,
             pages: Vec::new(),
+            streams: Vec::new(),
+            charts: Vec::new(),
             layers: Vec::new(),
         }
     }
 }
 
-/// One mip of a page, texel by texel.
+/// One mip of a [`Basis::Halo2`] page (or a vertex stream), texel by texel.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Level {
     /// `rgb9e5` irradiance ([`rgb9e5_pack`]).
@@ -135,7 +232,21 @@ pub struct Level {
     pub suns: Vec<Vec<[i8; 4]>>,
 }
 
-/// One lightmap page with its mips, largest first.
+/// One mip of a [`Basis::Halo3`] page (or a vertex stream): four
+/// `Rgba16Float` layers ([`f16_pack`]), `sh[k]` = (coefficient `k` of red,
+/// green, blue; the dominant light's red, green, blue, 0 for `k` = 0..3).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ShLevel {
+    pub sh: [Vec<[u16; 4]>; 4],
+}
+
+impl ShLevel {
+    fn len(&self) -> usize {
+        self.sh[0].len()
+    }
+}
+
+/// One [`Basis::Halo2`] lightmap page with its mips, largest first.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Page {
     pub index: u32,
@@ -144,11 +255,46 @@ pub struct Page {
     pub mips: Vec<Level>,
 }
 
-/// A whole bundle.
+/// One [`Basis::Halo3`] lightmap page with its mips, largest first.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ShPage {
+    pub index: u32,
+    pub width: u32,
+    pub height: u32,
+    pub mips: Vec<ShLevel>,
+}
+
+/// A vertex stream's texels, in its bundle's basis.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StreamData {
+    Halo2(Level),
+    Halo3(ShLevel),
+}
+
+/// Lighting per vertex for geometry lit per vertex.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stream {
+    pub index: u32,
+    pub data: StreamData,
+}
+
+impl Stream {
+    fn vertices(&self) -> usize {
+        match &self.data {
+            StreamData::Halo2(l) => l.ambient.len(),
+            StreamData::Halo3(l) => l.len(),
+        }
+    }
+}
+
+/// A whole bundle. Pages are in `pages` for [`Basis::Halo2`] and in
+/// `sh_pages` for [`Basis::Halo3`]; the other list is empty.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Bundle {
     pub manifest: Manifest,
     pub pages: Vec<Page>,
+    pub sh_pages: Vec<ShPage>,
+    pub streams: Vec<Stream>,
 }
 
 /// Why a bundle was not written or read.
@@ -180,38 +326,71 @@ fn texels(page: &PageShape, mip: usize) -> u64 {
     u64::from(mip_dim(page.width, mip)) * u64::from(mip_dim(page.height, mip))
 }
 
-/// The layers a manifest's pages and suns imply: name and byte length, in
-/// file order.
+/// The layers a manifest's pages, streams and suns imply: name and byte
+/// length, in file order.
 fn expected_layers(m: &Manifest) -> Vec<(String, u64)> {
+    let names = m.basis.layer_names(m.suns.len());
+    let per = m.basis.texel_bytes();
     let mut out = Vec::new();
+    let mut push = |base: String, n: u64| {
+        for l in &names {
+            out.push((format!("{base}.{l}"), n * per));
+        }
+    };
     for p in &m.pages {
         for mip in 0..p.mips as usize {
-            let n = texels(p, mip) * 4;
-            let base = format!("p{}.m{mip}", p.index);
-            out.push((format!("{base}.ambient"), n));
-            for c in ["red", "green", "blue"] {
-                out.push((format!("{base}.{c}"), n));
-            }
-            for s in 0..m.suns.len() {
-                out.push((format!("{base}.sun{s}"), n));
-            }
+            push(format!("p{}.m{mip}", p.index), texels(p, mip));
         }
+    }
+    for s in &m.streams {
+        push(format!("v{}", s.index), u64::from(s.vertices));
     }
     out
 }
 
+fn bad(s: String) -> BundleError {
+    BundleError::BadSize(s)
+}
+
 fn check_shape(m: &Manifest) -> Result<(), BundleError> {
     if !matches!(m.scale, 1 | 2 | 4) {
-        return Err(BundleError::BadSize(format!(
-            "scale {} is not 1, 2 or 4",
-            m.scale
-        )));
+        return Err(bad(format!("scale {} is not 1, 2 or 4", m.scale)));
+    }
+    if m.basis == Basis::Halo3 && !m.suns.is_empty() {
+        return Err(BundleError::BadManifest(
+            "a Halo 3 bundle has its suns folded in and lists none".into(),
+        ));
     }
     for p in &m.pages {
         if p.width == 0 || p.height == 0 || p.mips == 0 || p.mips as usize > MAX_MIPS {
-            return Err(BundleError::BadSize(format!(
+            return Err(bad(format!(
                 "page {} is {}x{} with {} mips",
                 p.index, p.width, p.height, p.mips
+            )));
+        }
+    }
+    let unique = |v: Vec<u32>| {
+        let mut s = v.clone();
+        s.sort_unstable();
+        s.dedup();
+        s.len() == v.len()
+    };
+    if !unique(m.pages.iter().map(|p| p.index).collect()) {
+        return Err(bad("two pages share an index".into()));
+    }
+    if !unique(m.streams.iter().map(|s| s.index).collect()) {
+        return Err(bad("two vertex streams share an index".into()));
+    }
+    for c in &m.charts {
+        let ok = match (c.page, c.stream) {
+            (Some(p), None) => m.pages.iter().any(|s| s.index == p),
+            (None, Some(v)) => m.streams.iter().any(|s| s.index == v),
+            _ => false,
+        };
+        if !ok {
+            return Err(BundleError::BadManifest(format!(
+                "chart {:?} {} names {:?} {:?}: want one page or one stream of the bundle",
+                c.owner, c.index, c.page, c.stream
             )));
         }
     }
@@ -230,51 +409,173 @@ fn unpack_texels(b: &[u8]) -> Vec<[i8; 4]> {
         .collect()
 }
 
+fn push_halves(out: &mut Vec<u8>, v: &[[u16; 4]]) {
+    for t in v {
+        for h in t {
+            out.extend_from_slice(&h.to_le_bytes());
+        }
+    }
+}
+
+fn unpack_halves(b: &[u8]) -> Vec<[u16; 4]> {
+    b.chunks_exact(8)
+        .map(|c| std::array::from_fn(|i| u16::from_le_bytes([c[2 * i], c[2 * i + 1]])))
+        .collect()
+}
+
+fn halo2_blobs(l: &Level, suns: usize, what: &str) -> Result<Vec<Vec<u8>>, BundleError> {
+    if l.suns.len() != suns {
+        return Err(bad(format!(
+            "{what} has {} sun layers, the manifest {suns} suns",
+            l.suns.len()
+        )));
+    }
+    let mut out = Vec::with_capacity(4 + suns);
+    let mut b = Vec::with_capacity(l.ambient.len() * 4);
+    for x in &l.ambient {
+        b.extend_from_slice(&x.to_le_bytes());
+    }
+    out.push(b);
+    for c in l.sh.iter().chain(&l.suns) {
+        let mut b = Vec::with_capacity(c.len() * 4);
+        push_texels(&mut b, c);
+        out.push(b);
+    }
+    Ok(out)
+}
+
+fn halo3_blobs(l: &ShLevel) -> Vec<Vec<u8>> {
+    l.sh.iter()
+        .map(|c| {
+            let mut b = Vec::with_capacity(c.len() * 8);
+            push_halves(&mut b, c);
+            b
+        })
+        .collect()
+}
+
+fn next_blob<'a>(it: &mut impl Iterator<Item = &'a [u8]>) -> &'a [u8] {
+    it.next().expect("layer list length was checked")
+}
+
+fn read_halo2<'a>(it: &mut impl Iterator<Item = &'a [u8]>, suns: usize) -> Level {
+    let ambient = next_blob(it)
+        .chunks_exact(4)
+        .map(|c| u32::from_le_bytes(c.try_into().unwrap()))
+        .collect();
+    let sh = std::array::from_fn(|_| unpack_texels(next_blob(it)));
+    let suns = (0..suns).map(|_| unpack_texels(next_blob(it))).collect();
+    Level { ambient, sh, suns }
+}
+
+fn read_halo3<'a>(it: &mut impl Iterator<Item = &'a [u8]>) -> ShLevel {
+    ShLevel {
+        sh: std::array::from_fn(|_| unpack_halves(next_blob(it))),
+    }
+}
+
 impl Bundle {
-    /// The file's bytes. The manifest's `version`, `pages` and `layers` are
-    /// set from the pages; a layer of the wrong size is refused.
+    /// A [`Basis::Halo2`] bundle of `pages` and no vertex streams.
+    pub fn halo2(manifest: Manifest, pages: Vec<Page>) -> Self {
+        Self {
+            manifest,
+            pages,
+            sh_pages: Vec::new(),
+            streams: Vec::new(),
+        }
+    }
+
+    /// The manifest's page list, from whichever page list the basis uses.
+    fn page_shapes(&self) -> Vec<PageShape> {
+        match self.manifest.basis {
+            Basis::Halo2 => self
+                .pages
+                .iter()
+                .map(|p| PageShape {
+                    index: p.index,
+                    width: p.width,
+                    height: p.height,
+                    mips: p.mips.len() as u32,
+                })
+                .collect(),
+            Basis::Halo3 => self
+                .sh_pages
+                .iter()
+                .map(|p| PageShape {
+                    index: p.index,
+                    width: p.width,
+                    height: p.height,
+                    mips: p.mips.len() as u32,
+                })
+                .collect(),
+        }
+    }
+
+    /// The file's bytes. The manifest's `version`, `pages`, `streams` and
+    /// `layers` are set from the bundle; a layer of the wrong size, or
+    /// pages or streams of the other basis, are refused.
     pub fn to_bytes(&self) -> Result<Vec<u8>, BundleError> {
         let mut m = self.manifest.clone();
         m.version = VERSION;
-        m.pages = self
-            .pages
+        m.pages = self.page_shapes();
+        m.streams = self
+            .streams
             .iter()
-            .map(|p| PageShape {
-                index: p.index,
-                width: p.width,
-                height: p.height,
-                mips: p.mips.len() as u32,
+            .map(|s| StreamShape {
+                index: s.index,
+                vertices: s.vertices() as u32,
             })
             .collect();
+        let other = match m.basis {
+            Basis::Halo2 => !self.sh_pages.is_empty(),
+            Basis::Halo3 => !self.pages.is_empty(),
+        };
+        if other {
+            return Err(BundleError::BadManifest(format!(
+                "a {:?} bundle holds pages of the other basis",
+                m.basis
+            )));
+        }
         check_shape(&m)?;
         let want = expected_layers(&m);
         let mut blobs: Vec<Vec<u8>> = Vec::with_capacity(want.len());
         for p in &self.pages {
             for l in &p.mips {
-                if l.suns.len() != m.suns.len() {
-                    return Err(BundleError::BadSize(format!(
-                        "page {} has {} sun layers, the manifest {} suns",
-                        p.index,
-                        l.suns.len(),
-                        m.suns.len()
+                blobs.extend(halo2_blobs(l, m.suns.len(), &format!("page {}", p.index))?);
+            }
+        }
+        for p in &self.sh_pages {
+            for l in &p.mips {
+                blobs.extend(halo3_blobs(l));
+            }
+        }
+        for s in &self.streams {
+            match (&s.data, m.basis) {
+                (StreamData::Halo2(l), Basis::Halo2) => blobs.extend(halo2_blobs(
+                    l,
+                    m.suns.len(),
+                    &format!("stream {}", s.index),
+                )?),
+                (StreamData::Halo3(l), Basis::Halo3) => blobs.extend(halo3_blobs(l)),
+                _ => {
+                    return Err(BundleError::BadManifest(format!(
+                        "stream {} is not in the bundle's basis {:?}",
+                        s.index, m.basis
                     )));
                 }
-                let mut b = Vec::with_capacity(l.ambient.len() * 4);
-                for x in &l.ambient {
-                    b.extend_from_slice(&x.to_le_bytes());
-                }
-                blobs.push(b);
-                for c in l.sh.iter().chain(&l.suns) {
-                    let mut b = Vec::with_capacity(c.len() * 4);
-                    push_texels(&mut b, c);
-                    blobs.push(b);
-                }
             }
+        }
+        if blobs.len() != want.len() {
+            return Err(bad(format!(
+                "{} layers, the pages and streams imply {}",
+                blobs.len(),
+                want.len()
+            )));
         }
         m.layers = Vec::with_capacity(want.len());
         for ((name, bytes), blob) in want.into_iter().zip(&blobs) {
             if blob.len() as u64 != bytes {
-                return Err(BundleError::BadSize(format!(
+                return Err(bad(format!(
                     "layer {name} is {} bytes, its page implies {bytes}",
                     blob.len()
                 )));
@@ -309,7 +610,7 @@ impl Bundle {
         }
         let mlen = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
         if mlen > MAX_MANIFEST || HEADER + mlen > bytes.len() {
-            return Err(BundleError::BadSize(format!("manifest of {mlen} bytes")));
+            return Err(bad(format!("manifest of {mlen} bytes")));
         }
         let text = std::str::from_utf8(&bytes[HEADER..HEADER + mlen])
             .map_err(|e| BundleError::BadManifest(e.to_string()))?;
@@ -329,14 +630,12 @@ impl Bundle {
                 .zip(&want)
                 .all(|(l, (n, b))| &l.name == n && l.bytes == *b);
         if !listed_ok {
-            return Err(BundleError::BadSize(
-                "layer list does not match the pages".into(),
-            ));
+            return Err(bad("layer list does not match the pages".into()));
         }
         let total: u64 = want.iter().map(|(_, b)| b).sum();
         let body = &bytes[HEADER + mlen..];
         if body.len() as u64 != total {
-            return Err(BundleError::BadSize(format!(
+            return Err(bad(format!(
                 "{} bytes of layers, the manifest lists {total}",
                 body.len()
             )));
@@ -354,33 +653,42 @@ impl Bundle {
             blobs.push(blob);
         }
         let mut blobs = blobs.into_iter();
-        let mut pages = Vec::with_capacity(manifest.pages.len());
+        let suns = manifest.suns.len();
+        let (mut pages, mut sh_pages, mut streams) = (Vec::new(), Vec::new(), Vec::new());
         for shape in &manifest.pages {
-            let mut mips = Vec::with_capacity(shape.mips as usize);
-            for _ in 0..shape.mips {
-                let ambient = blobs
-                    .next()
-                    .expect("layer list length was checked")
-                    .chunks_exact(4)
-                    .map(|c| u32::from_le_bytes(c.try_into().unwrap()))
-                    .collect();
-                let mut sh: [Vec<[i8; 4]>; 3] = Default::default();
-                for c in &mut sh {
-                    *c = unpack_texels(blobs.next().expect("layer list length was checked"));
-                }
-                let suns = (0..manifest.suns.len())
-                    .map(|_| unpack_texels(blobs.next().expect("layer list length was checked")))
-                    .collect();
-                mips.push(Level { ambient, sh, suns });
+            match manifest.basis {
+                Basis::Halo2 => pages.push(Page {
+                    index: shape.index,
+                    width: shape.width,
+                    height: shape.height,
+                    mips: (0..shape.mips)
+                        .map(|_| read_halo2(&mut blobs, suns))
+                        .collect(),
+                }),
+                Basis::Halo3 => sh_pages.push(ShPage {
+                    index: shape.index,
+                    width: shape.width,
+                    height: shape.height,
+                    mips: (0..shape.mips).map(|_| read_halo3(&mut blobs)).collect(),
+                }),
             }
-            pages.push(Page {
+        }
+        for shape in &manifest.streams {
+            let data = match manifest.basis {
+                Basis::Halo2 => StreamData::Halo2(read_halo2(&mut blobs, suns)),
+                Basis::Halo3 => StreamData::Halo3(read_halo3(&mut blobs)),
+            };
+            streams.push(Stream {
                 index: shape.index,
-                width: shape.width,
-                height: shape.height,
-                mips,
+                data,
             });
         }
-        Ok(Self { manifest, pages })
+        Ok(Self {
+            manifest,
+            pages,
+            sh_pages,
+            streams,
+        })
     }
 
     /// Writes the bundle, making the directory and replacing the file whole.
@@ -465,201 +773,47 @@ pub fn snorm8_unpack(b: i8) -> f32 {
     (f32::from(b) / 127.0).max(-1.0)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::testutil::Rng;
+/// The largest finite half float.
+pub const F16_MAX: f32 = 65504.0;
 
-    fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("h2lm-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
-        d
+/// A value as an IEEE half float (`Rgba16Float`'s components), rounded to
+/// nearest even. Out of range clamps to [`F16_MAX`] and NaN is 0.
+pub fn f16_pack(v: f32) -> u16 {
+    if v.is_nan() {
+        return 0;
     }
-
-    #[test]
-    fn rgb9e5_round_trips_within_precision() {
-        assert_eq!(rgb9e5_unpack(rgb9e5_pack([0.0; 3])), [0.0; 3]);
-        let mut rng = Rng::new(7);
-        for _ in 0..2000 {
-            let scale = 2f32.powi(rng.below(30) as i32 - 14);
-            let v = [0, 1, 2].map(|_| (rng.next() >> 40) as f32 / (1u64 << 24) as f32 * scale);
-            let max = v[0].max(v[1]).max(v[2]);
-            let back = rgb9e5_unpack(rgb9e5_pack(v));
-            for i in 0..3 {
-                // half a step of the shared exponent: 2^-9 of the largest
-                let tol = max * 2f32.powi(-8) + 2f32.powi(-25);
-                assert!((back[i] - v[i]).abs() <= tol, "{v:?} {back:?}");
-            }
-        }
+    let v = v.clamp(-F16_MAX, F16_MAX);
+    let bits = v.to_bits();
+    let sign = ((bits >> 16) & 0x8000) as u16;
+    let a = v.abs();
+    if a < 2f32.powi(-14) {
+        // subnormal (or zero): steps of 2^-24; 1024 steps is the smallest
+        // normal, which the same bits encode
+        return sign | (a * 2f32.powi(24)).round_ties_even() as u16;
     }
-
-    #[test]
-    fn rgb9e5_edges() {
-        // below the smallest step goes to 0; the step itself holds
-        assert_eq!(rgb9e5_unpack(rgb9e5_pack([1e-9; 3])), [0.0; 3]);
-        let step = 2f32.powi(-24);
-        assert_eq!(
-            rgb9e5_unpack(rgb9e5_pack([step, 0.0, 0.0])),
-            [step, 0.0, 0.0]
-        );
-        // powers of two are exact across the range
-        for e in -14..=15 {
-            let v = 2f32.powi(e);
-            assert_eq!(rgb9e5_unpack(rgb9e5_pack([v, v, v])), [v; 3], "2^{e}");
-        }
-        // large values clamp, as do infinity, negatives and NaN
-        assert_eq!(
-            rgb9e5_unpack(rgb9e5_pack([1e9, f32::INFINITY, 65408.0])),
-            [RGB9E5_MAX; 3]
-        );
-        assert_eq!(
-            rgb9e5_unpack(rgb9e5_pack([-1.0, f32::NAN, 1.0])),
-            [0.0, 0.0, 1.0]
-        );
-        // a mantissa that rounds up carries into the exponent
-        let near = 2.0 - 2f32.powi(-12);
-        assert_eq!(rgb9e5_unpack(rgb9e5_pack([near, 0.0, 0.0]))[0], 2.0);
+    let exp = ((bits >> 23) & 0xff) as i32 - 127 + 15;
+    let mant = bits & 0x7f_ffff;
+    let mut h = ((exp as u32) << 10) | (mant >> 13);
+    let rest = mant & 0x1fff;
+    if rest > 0x1000 || (rest == 0x1000 && h & 1 == 1) {
+        // a carry out of the mantissa steps the exponent, which is right
+        h += 1;
     }
+    sign | h as u16
+}
 
-    #[test]
-    fn snorm8_round_trips() {
-        for b in -127..=127i8 {
-            assert_eq!(snorm8_pack(snorm8_unpack(b)), b);
-        }
-        assert_eq!(snorm8_unpack(-128), -1.0);
-        assert_eq!(snorm8_pack(2.0), 127);
-        assert_eq!(snorm8_pack(-2.0), -127);
-        assert_eq!(snorm8_pack(f32::NAN), 0);
-        assert_eq!(snorm8_pack(0.0), 0);
-        let mut rng = Rng::new(3);
-        for _ in 0..1000 {
-            let v = (rng.below(2001) as f32 - 1000.0) / 1000.0;
-            assert!((snorm8_unpack(snorm8_pack(v)) - v).abs() <= 0.5 / 127.0 + 1e-6);
-        }
-    }
-
-    fn sample() -> Bundle {
-        let mut rng = Rng::new(11);
-        let suns = vec![
-            Sun {
-                sky: 0,
-                light: 0,
-                direction: [0.0, 0.6, 0.8],
-            },
-            Sun {
-                sky: 0,
-                light: 1,
-                direction: [1.0, 0.0, 0.0],
-            },
-        ];
-        let manifest = Manifest::new(
-            "bloodgulch",
-            0xdead_beef,
-            0x1234_5678,
-            1,
-            Sha256::of(b"state"),
-            "high",
-            2,
-            suns,
-        );
-        let tex = |rng: &mut Rng, n: usize| -> Vec<[i8; 4]> {
-            (0..n)
-                .map(|_| [0, 1, 2, 3].map(|_| rng.next() as i8))
-                .collect()
-        };
-        let mut pages = Vec::new();
-        for (index, w, h) in [(0u32, 4u32, 2u32), (3, 3, 3)] {
-            let mut mips = Vec::new();
-            for m in 0..2 {
-                let n = (mip_dim(w, m) * mip_dim(h, m)) as usize;
-                let ambient = (0..n)
-                    .map(|_| rgb9e5_pack([rng.below(100) as f32 / 7.0; 3]))
-                    .collect();
-                mips.push(Level {
-                    ambient,
-                    sh: [tex(&mut rng, n), tex(&mut rng, n), tex(&mut rng, n)],
-                    suns: vec![tex(&mut rng, n), tex(&mut rng, n)],
-                });
-            }
-            pages.push(Page {
-                index,
-                width: w,
-                height: h,
-                mips,
-            });
-        }
-        Bundle { manifest, pages }
-    }
-
-    #[test]
-    fn bundle_round_trips_through_a_file() {
-        let dir = tmp("round");
-        let b = sample();
-        let path = path_for(&dir, "blood gulch", 1, &b.manifest.state_hash);
-        assert!(path.ends_with(format!(
-            "lightmaps/blood_gulch-bsp1/{}.h2lm",
-            b.manifest.state_hash
-        )));
-        b.write(&path).unwrap();
-        let back = Bundle::read(&path).unwrap();
-        assert_eq!(back.pages, b.pages);
-        assert_eq!(back.manifest.suns, b.manifest.suns);
-        assert_eq!(back.manifest.state_hash, b.manifest.state_hash);
-        assert_eq!(back.manifest.layers.len(), 2 * 2 * (4 + 2));
-        assert_eq!(back.manifest.pages.len(), 2);
-        fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn a_flipped_byte_is_refused_by_its_digest() {
-        let bytes = sample().to_bytes().unwrap();
-        let mlen = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
-        let mut bad = bytes.clone();
-        bad[HEADER + mlen + 5] ^= 1;
-        assert!(matches!(
-            Bundle::from_bytes(&bad),
-            Err(BundleError::BadDigest { layer }) if layer == "p0.m0.ambient"
-        ));
-        // a flip in the last layer is caught too
-        let mut bad = bytes;
-        *bad.last_mut().unwrap() ^= 0x80;
-        assert!(matches!(
-            Bundle::from_bytes(&bad),
-            Err(BundleError::BadDigest { .. })
-        ));
-    }
-
-    #[test]
-    fn wrong_magic_version_and_size_are_named() {
-        let bytes = sample().to_bytes().unwrap();
-        let mut bad = bytes.clone();
-        bad[0] = b'X';
-        assert!(matches!(
-            Bundle::from_bytes(&bad),
-            Err(BundleError::BadMagic)
-        ));
-        let mut bad = bytes.clone();
-        bad[4..8].copy_from_slice(&(VERSION + 1).to_le_bytes());
-        assert!(matches!(
-            Bundle::from_bytes(&bad),
-            Err(BundleError::BadVersion { found }) if found == VERSION + 1
-        ));
-        assert!(matches!(
-            Bundle::from_bytes(&bytes[..bytes.len() - 1]),
-            Err(BundleError::BadSize(_))
-        ));
-        let mut long = bytes;
-        long.push(0);
-        assert!(matches!(
-            Bundle::from_bytes(&long),
-            Err(BundleError::BadSize(_))
-        ));
-        let mut b = sample();
-        b.pages[0].mips[0].ambient.pop();
-        assert!(matches!(b.to_bytes(), Err(BundleError::BadSize(_))));
-        let mut b = sample();
-        b.manifest.scale = 3;
-        assert!(matches!(b.to_bytes(), Err(BundleError::BadSize(_))));
+/// The value a half float holds.
+pub fn f16_unpack(h: u16) -> f32 {
+    let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
+    let exp = i32::from((h >> 10) & 0x1f);
+    let mant = f32::from(h & 0x3ff);
+    sign * match exp {
+        0 => mant * 2f32.powi(-24),
+        31 if mant == 0.0 => f32::INFINITY,
+        31 => f32::NAN,
+        e => (1.0 + mant / 1024.0) * 2f32.powi(e - 15),
     }
 }
+
+#[cfg(test)]
+mod tests;
