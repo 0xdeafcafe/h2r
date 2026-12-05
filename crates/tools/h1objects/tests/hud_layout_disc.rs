@@ -737,7 +737,7 @@ fn scope_masks_use_the_hud_screen_effect_in_each_view() {
             let image = &source.images[0];
             [image.width, image.height, image.depth]
         });
-        let hud = conv.weapon_hud(wphi.id).unwrap();
+        let hud = conv.weapon_hud(wphi.id, false).unwrap();
         scopes.push((local_index(hud).unwrap(), images, mask.filters));
     }
     assert_eq!(
@@ -959,7 +959,7 @@ fn every_retail_weapon_hud_element_is_placed() {
             for tag in m.tags().iter().filter(|t| t.group == Group::new(b"wphi")) {
                 let path = format!("{} {}", file.path, tag.name);
                 let id = converter
-                    .weapon_hud(tag.id)
+                    .weapon_hud(tag.id, false)
                     .unwrap_or_else(|e| panic!("{path}: {e}"));
                 let converted = &converter.tree.tags[local_index(id).unwrap()].1;
                 assert_eq!(converted.group, map::FourCC(*b"nhdt"), "{path}");
