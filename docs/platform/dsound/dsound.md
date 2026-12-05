@@ -627,13 +627,20 @@ never reached the guest. `StreamHealth::unrouted_frames` counts on the
 `Synth` (`MixThread::unrouted_frames`).
 
 The `dsound-output` thread of real-time pacing does the same split
-(`Quantum::render` with its own `audio::Synth`): `Hle::render_leased_job`
-runs the state half under the guest memory, `DirectSound` and gate locks, the
-locks are released, and `Synth::mix_wide` mixes the block with none held (the
-game thread's `guest <- dsound-output` lock wait is the state half alone).
-A quantum that cannot defer renders inline under the locks, as above. Test:
+(`Quantum::render` with its own `audio::Synth`), and narrows the guest lock
+further. `Hle::render_leased_job` runs the mixer half
+(`DirectSound::prepare_leased_job`: voices, cursors, clock, which read no
+guest memory) under the `DirectSound` lock alone, then takes the guest memory
+lock only for the completion half (`DirectSound::service_leased_job`:
+packet completions, events, voice-ring pumps). Both are released and
+`Synth::mix_wide` mixes the block with none held. The game thread's
+`guest <- dsound-output` memory wait is the completion half alone; a guest
+override call still waits on the `DirectSound` lock for the mixer half (the
+guest takes memory, then `DirectSound`, the order the host keeps). A quantum
+that cannot defer renders inline under the locks, as above. Tests:
 `realtime_output_mixes_without_the_guest_lock` (`Hle::set_mix_probe` runs a
-check on the thread just before the mix).
+check on the thread just before the mix) and
+`the_mixer_half_of_a_render_runs_without_the_guest_lock`.
 
 ### Real-time output
 
@@ -778,7 +785,7 @@ the logical clock. They are heard about one target later.
 
 `output::sim` tests it on a virtual clock. The device pulls 512-frame
 callbacks; the output thread wakes every 5 ms with jitter and a 15 ms stall
-every 500 ms (a device probe); a paced guest renders at 60 Hz (3-15 ms of
+every 500 ms; a paced guest renders at 60 Hz (3-15 ms of
 work) or 30 Hz (8-31 ms). Immediate playout underruns. The playout has no
 underrun, discontinuity or drop at 48 kHz or 44.1 kHz, with a mean fill
 under 50 ms. With a 100 ms hitch every 4 s it costs at most two clean gaps

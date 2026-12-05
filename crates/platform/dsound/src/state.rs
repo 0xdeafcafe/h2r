@@ -2680,6 +2680,24 @@ impl DirectSound {
         side: bool,
         lease: &Lease,
     ) -> Result<Option<audio::MixJob>, Stop> {
+        let job = self.prepare_leased_job(frames, side, lease)?;
+        if job.is_some() {
+            self.service_leased_job(h)?;
+        }
+        Ok(job)
+    }
+
+    /// The mixer half of [`render_leased_job`](Self::render_leased_job):
+    /// voices, cursors and the clock move on, with no guest memory touched
+    /// (so a host caller needs the `DirectSound` lock but not the guest
+    /// memory lock). `Some` owes a [`service_leased_job`](Self::service_leased_job).
+    #[cfg(feature = "playback")]
+    pub fn prepare_leased_job(
+        &mut self,
+        frames: usize,
+        side: bool,
+        lease: &Lease,
+    ) -> Result<Option<audio::MixJob>, Stop> {
         if !self.holds(lease) {
             return Err(Stop::Consumer(self.conflict(lease.who)));
         }
@@ -2699,12 +2717,18 @@ impl DirectSound {
             mixer.prepare_job(frames, side)
         };
         self.trace_render(&mixer, playing, frames as u64);
-        drop(mixer);
+        Ok(Some(job))
+    }
+
+    /// The guest half of [`render_leased_job`](Self::render_leased_job):
+    /// completes the packets the prepared quantum finished (and pumps the
+    /// voice rings) into guest memory.
+    #[cfg(feature = "playback")]
+    pub fn service_leased_job(&mut self, h: &mut dyn Host) -> Result<(), Stop> {
         let _span = timeline::span(
             timeline::Cat::Lock, timeline::Track::Host, "DirectSound completion service",
         );
-        self.service_all(h)?;
-        Ok(Some(job))
+        self.service_all(h).map(|_| ())
     }
 
     /// Makes every `DirectSoundDoWork` advance the clock by `frames` output

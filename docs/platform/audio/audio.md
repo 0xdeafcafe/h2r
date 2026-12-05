@@ -95,7 +95,7 @@ loop {                                               // once per game frame
 - **Sample rate and device change.** The sink opens the system default output
   at its native rate and the mixer renders at that rate (voices resample
   per render). A fatal stream error (the device went away) or a change of
-  the default device id or rate (polled every 500 ms in `maintain`, which
+  the default device id or rate (polled every 500 ms by `maintain` on a short-lived `audio-probe` thread whose answer the next call reads; `maintain`, which
   `pump` calls) rebuilds the stream; a route change cpal's backend already
   followed (`DeviceChanged`) and transient overloads (`Xrun`) do not. If the
   new stream has a new rate `Pump` calls `Mixer::set_sample_rate` before
