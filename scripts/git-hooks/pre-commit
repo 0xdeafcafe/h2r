@@ -9,7 +9,7 @@
 #     (an exception in scripts/crate-domains.toml, a module in the split
 #     table of scripts/crate-graph.py), and refuses the commit on a finding.
 #
-# Installed per clone: git config core.hooksPath scripts/git-hooks
+# Installed per clone with scripts/git-hooks/install.
 set -eu
 root=$(git rev-parse --show-toplevel)
 cd "$root"

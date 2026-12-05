@@ -223,7 +223,8 @@ The pre-commit hook keeps the generated files with the manifests:
 A finding needs a hand edit: an exception in `scripts/crate-domains.toml`
 or the module in `game-split`'s table. The hook is
 [scripts/git-hooks/pre-commit](../../scripts/git-hooks/pre-commit); a clone
-turns it on once with `git config core.hooksPath scripts/git-hooks`.
+turns it on once with `scripts/git-hooks/install`, which adds it beside the
+hooks already in `.git/hooks` (`core.hooksPath` would replace them).
 
 ## The crate table
 
