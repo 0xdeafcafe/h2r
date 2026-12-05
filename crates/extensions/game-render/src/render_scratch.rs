@@ -84,6 +84,13 @@ fn array(m: &dyn GuestMemory, pointer: u32, size: u32) -> Option<Array> {
 /// light record's render fields, and each live object's `+0xcc`.
 pub fn fields(m: &dyn GuestMemory) -> Vec<(u32, u32)> {
     let mut out = Vec::new();
+    fields_into(m, &mut out);
+    out
+}
+
+/// [`fields`] into `out`, which is cleared first.
+fn fields_into(m: &dyn GuestMemory, out: &mut Vec<(u32, u32)>) {
+    out.clear();
     if let Some(a) = array(m, RENDER_STATES, RENDER_STATE_SIZE) {
         out.push((a.header, layout::HEADER_SIZE));
         if a.bitmap != 0 {
@@ -108,22 +115,43 @@ pub fn fields(m: &dyn GuestMemory) -> Vec<(u32, u32)> {
             }
         }
     }
-    out
 }
 
-/// One field's two copies: the tick's bytes the last frame put back, and
-/// the render's as that frame left them.
-struct Copies {
-    tick: Vec<u8>,
-    render: Vec<u8>,
+/// A field's place in the render-private store: where its two copies lie in the arena and how
+/// long each is.
+#[derive(Clone, Copy)]
+struct Slot {
+    off: usize,
+    len: u32,
+}
+
+/// A field this frame entered: its address, and where the tick's bytes lie in `Store::tick`.
+#[derive(Clone, Copy)]
+struct Entered {
+    addr: u32,
+    off: usize,
+    len: u32,
 }
 
 /// The render-private store of the arena's render scratch.
+///
+/// Every field's two copies, the tick's bytes the last frame put back and the render's as that
+/// frame left them, lie one after the other in one arena (`tick` then `render`, `len` each), a
+/// field's place in it kept in `copies`. The buffers are kept between frames, so a frame
+/// allocates nothing once the fields are known.
 #[derive(Default)]
 pub struct Store {
-    copies: HashMap<u32, Copies>,
-    /// Inside a frame: each field and the tick's bytes to put back.
-    entered: Option<Vec<(u32, Vec<u8>)>>,
+    copies: HashMap<u32, Slot>,
+    arena: Vec<u8>,
+    /// Inside a frame: the fields and the tick's bytes to put back, in `tick`.
+    entering: bool,
+    entered: Vec<Entered>,
+    tick: Vec<u8>,
+    /// The list of fields, refilled each frame.
+    fields: Vec<(u32, u32)>,
+    /// The arena the next frame's copies are laid out in, swapped with `arena` at [`Store::leave`].
+    next: Vec<u8>,
+    live: std::collections::HashSet<u32>,
 }
 
 impl Store {
@@ -131,42 +159,62 @@ impl Store {
     /// the last frame, keeping the tick's bytes for [`Store::leave`].
     /// Entered already: nothing.
     pub fn enter(&mut self, m: &mut dyn GuestMemory) {
-        if self.entered.is_some() {
+        if self.entering {
             return;
         }
-        let mut entered = Vec::new();
-        for (addr, len) in fields(m) {
-            let mut tick = vec![0; len as usize];
-            if m.read(addr, &mut tick).is_err() {
+        self.entered.clear();
+        self.tick.clear();
+        fields_into(m, &mut self.fields);
+        for &(addr, len) in &self.fields {
+            let off = self.tick.len();
+            self.tick.resize(off + len as usize, 0);
+            if m.read(addr, &mut self.tick[off..]).is_err() {
+                self.tick.truncate(off);
                 continue;
             }
             if let Some(c) = self.copies.get(&addr)
-                && c.tick == tick
+                && c.len == len
+                && self.arena[c.off..c.off + len as usize] == self.tick[off..]
             {
-                let _ = m.write(addr, &c.render);
+                let _ = m.write(addr, &self.arena[c.off + len as usize..c.off + 2 * len as usize]);
             }
-            entered.push((addr, tick));
+            self.entered.push(Entered { addr, off, len });
         }
         // A field gone from the arena (its object deleted) is dropped.
-        let live: std::collections::HashSet<u32> = entered.iter().map(|(a, _)| *a).collect();
+        self.live.clear();
+        self.live.extend(self.entered.iter().map(|e| e.addr));
+        let live = &self.live;
         self.copies.retain(|a, _| live.contains(a));
-        self.entered = Some(entered);
+        self.entering = true;
     }
 
     /// Keep the render's bytes and put the tick's back. Not entered:
     /// nothing.
     pub fn leave(&mut self, m: &mut dyn GuestMemory) {
-        let Some(entered) = self.entered.take() else {
+        if !self.entering {
             return;
-        };
-        for (addr, tick) in entered {
-            let mut render = vec![0; tick.len()];
-            if m.read(addr, &mut render).is_err() {
+        }
+        self.entering = false;
+        self.next.clear();
+        for e in &self.entered {
+            let len = e.len as usize;
+            let at = self.next.len();
+            self.next.extend_from_slice(&self.tick[e.off..e.off + len]);
+            self.next.resize(at + 2 * len, 0);
+            if m.read(e.addr, &mut self.next[at + len..]).is_err() {
+                self.next.truncate(at);
+                // The field's last copy stays, laid out again.
+                if let Some(c) = self.copies.get_mut(&e.addr) {
+                    let old = &self.arena[c.off..c.off + 2 * c.len as usize];
+                    c.off = self.next.len();
+                    self.next.extend_from_slice(old);
+                }
                 continue;
             }
-            let _ = m.write(addr, &tick);
-            self.copies.insert(addr, Copies { tick, render });
+            let _ = m.write(e.addr, &self.tick[e.off..e.off + len]);
+            self.copies.insert(e.addr, Slot { off: at, len: e.len });
         }
+        std::mem::swap(&mut self.arena, &mut self.next);
     }
 
     /// Fields the store holds a render copy of.
@@ -181,7 +229,8 @@ impl Store {
     /// Drop every copy (a game's end).
     pub fn clear(&mut self) {
         self.copies.clear();
-        self.entered = None;
+        self.arena.clear();
+        self.entering = false;
     }
 }
 
