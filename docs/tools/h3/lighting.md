@@ -60,7 +60,9 @@ diffuse = out * albedo * diffuse_coefficient
 | instance lit per vertex | none written |
 | suns | none: folded into the SH |
 
-The state hash is the SHA-256 of the scales, the slices' decoded bytes, the camera exposure and the structure checksum; the tier is `import`. The manifest carries the scenario's camera exposure (`exposure`, [materials.md](materials.md) "Exposure"), which the lighting is drawn under. `h2 import halo3` writes `<data>/lightmaps/<map>-bsp<N>/<state hash>.h2lm` (`content::lightmap_bundle::path_for`). The game takes the first bundle of basis `halo3` under `lightmaps/*-bsp<N>/` whose manifest names the BSP's structure checksum (`halo3_bundle` in `native_world_glue.rs`, `Bundle::read_manifest`).
+The state hash is the SHA-256 of the scales, the slices' decoded bytes, the camera exposure and the structure checksum; the tier is `import`. The manifest carries the scenario's camera exposure (`exposure`, [materials.md](materials.md) "Exposure"), which the lighting is drawn under. `h2 import halo3` writes `<data>/lightmaps/<map>-bsp<N>/<state hash>.h2lm` (`content::lightmap_bundle::path_for`). It then removes the bundles the new one supersedes, the same basis, map, BSP and structure checksum (`Bundle::superseded`).
+
+The game takes the newest bundle of basis `halo3` under `lightmaps/*-bsp<N>/` whose manifest names the BSP's structure checksum (`halo3_bundle` in `native_world_glue.rs`, `Bundle::read_manifest`).
 
 ## Draw to chart
 

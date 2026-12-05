@@ -649,6 +649,12 @@ fn lightmaps<R: std::io::Read + std::io::Seek>(
             let l = h3convert::lighting::convert(set, n, stem).map_err(|e| e.to_string())?;
             let path = content::lightmap_bundle::path_for(data, stem, n as u16, &l.bundle.manifest.state_hash);
             l.bundle.write(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            // The bundles this one replaces go, or the game may find a
+            // stale one of the same structure first.
+            let stale = content::lightmap_bundle::Bundle::superseded(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            for old in stale {
+                std::fs::remove_file(&old).map_err(|e| format!("{}: superseded, not removed: {e}", old.display()))?;
+            }
             Ok::<_, String>((path, l.per_vertex.len(), l.unlit_instances.len(), l.bundle.manifest.structure_checksum))
         }))
         .unwrap_or_else(|_| Err("the lighting conversion panicked".into()));

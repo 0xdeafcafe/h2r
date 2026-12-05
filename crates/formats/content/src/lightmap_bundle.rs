@@ -733,6 +733,32 @@ impl Bundle {
         fs::rename(&tmp, path).map_err(io)
     }
 
+    /// The other bundles in `kept`'s directory of `kept`'s basis, map, BSP
+    /// and structure checksum: the ones writing `kept` replaces. A writer
+    /// removes them so no reader finds a stale one first (a bundle's name
+    /// is its state hash, so a changed import is a new file beside the
+    /// old). A file whose manifest does not read is not named.
+    pub fn superseded(kept: &Path) -> Result<Vec<PathBuf>, BundleError> {
+        let mine = Self::read_manifest(kept)?;
+        let Some(dir) = kept.parent() else { return Ok(Vec::new()) };
+        let entries = fs::read_dir(dir).map_err(|source| BundleError::Io { path: dir.to_owned(), source })?;
+        let mut stale: Vec<PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p != kept && p.extension().is_some_and(|e| e == EXTENSION))
+            .filter(|p| {
+                Self::read_manifest(p).is_ok_and(|m| {
+                    m.basis == mine.basis
+                        && m.bsp == mine.bsp
+                        && m.map.eq_ignore_ascii_case(&mine.map)
+                        && m.structure_checksum == mine.structure_checksum
+                })
+            })
+            .collect();
+        stale.sort();
+        Ok(stale)
+    }
+
     /// The manifest at the head of a bundle file, without reading or
     /// checking its layers: what a loader picks a bundle by before
     /// [`Self::read`].
