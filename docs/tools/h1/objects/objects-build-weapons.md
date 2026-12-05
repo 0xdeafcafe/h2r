@@ -98,10 +98,9 @@ globals. A `phmo` the converter builds (its shapes name material 0) adds
 an element for each of its materials past the `coll`'s; a borrowed retail
 `phmo` keeps the template's elements past the `coll`'s, each named as its
 global material. `h1objects::verify::hlmt_materials` checks the rule on a
-built map; `crates/tools/h1objects/tests/sandbox_disc.rs`
-(`every_hlmt_holds_its_materials_in_both_sandboxes`) and
-`crates/tools/h1campaign/tests/disc.rs` (`every_campaign_level_converts`) run it on
-every converted map against what the retail base already breaks.
+built map; no test runs it on a converted map.
+`crates/tools/h1objects/tests/hlmt_materials_disc.rs` surveys the retail
+maps' `hlmt`s.
 
 ### Cut-out model shaders (**Built**)
 
@@ -406,9 +405,4 @@ uses the node BSPs (`0x001695fb`).
   Attached detonation damage uses its dedicated slot.
 
 The Halo 2 sandbox uses its native player models and weapons.
-`crates/tools/h1objects/tests/hitreg_disc.rs` checks the Halo 1 sandbox after writing and
-reading the map. It compares head, torso and thigh rays to the disc
-collision, checks authored marker positions and character shapes,
-and follows each converted weapon's projectile and impact damage.
-It also checks the plasma grenade and needler's separate damage and
-impulse paths. A live hit and aiming check is under "Needs a game run".
+A live hit and aiming check is under "Needs a game run".
