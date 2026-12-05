@@ -294,3 +294,111 @@ python3 scripts/load-phases.py "$out"/<id>...
 | 5 | The map list install has no receipt | Add one keyed by the package set's identity |
 | 6 | Campaign cards reparse mainmenu and encode a PNG every launch | Keep the PNG by the map's identity |
 | 7 | The game variants store opens twice; the memory recorder recovers a stream after an unclean exit | Share one open; off the critical path |
+
+## Round 3: why every boot deletes the slots
+
+Lab at master 1c7d34c624 on lab-mac (05a, `H2_OPT=2`, `h2 lab bench`),
+the same data directory for both:
+
+| Job | Launch | Open | Widget (`copy_s`) | `copy_mb` | Activate | Menu to gameplay |
+|---|---|---|---|---|---|---|
+| 0075 (first) | 6.65 s | 0.42 s | 12.62 s, 690 frames | 25.3 MB | 2.07 s | 15.11 s |
+| 0076 (second) | 3.83 s | 0.41 s | 12.21 s, 688 frames | 21.9 MB | 2.16 s | 14.78 s |
+
+Both launches print, in order:
+
+```text
+vfs: N: kept cache002.map, cache004.map, cache005.map across its format (sources unchanged)
+vfs: the title deleted ...Partition5\cache000.map (shared), ...cache001.map (single_player_shared),
+     ...Partition4\cache002.map (mainmenu), cache004.map (05a), cache005.map (05b)
+map_copy: slot 0..5: empty at boot
+map_copy: slot 2: direct, 59.7 MB in 1858 ms (56.6 MB by the host, 3.0 MB in the game's frames)
+map_copy: slot 0: direct, 183.4 MB in 89 ms;  slot 1: direct, 429.0 MB in 232 ms
+map_copy: slot 4: direct, 195.0 MB in 142 ms
+map_copy: slot 5: in-frame, 213.9 MB in 54699 ms (0.0 MB by the host)
+```
+
+**The deletion is the preferences check, every boot.** Slot 0 itself is
+deleted, on Z:, which is never formatted, and slot 0 goes first: the boot's
+slot pass (`0x213970`) deletes only the slots above a wrong-sized file, so
+this is `0x2138f0(0, 6)`, called from `0x21371f` or `0x213743` in the
+cache services (`0x2136c0`, called at `0x1204f` right after the
+preferences load at `0x12045`). Those calls run when the language at
+`0x510838` or the build at `0x510a08` differs from the running one, which
+is what the defaults (`0x121220`: -1 and 0) give when
+`z:\preferences.dat` does not load.
+
+The file is there and written (a player's data directory holds a 0x1fc-byte
+file with version 8, language 0 and build `0x2651`), so the load refuses
+it. `0x121350` reads 0x1fc bytes, then needs the count, the version word
+and the signature to match (`0x1214b0` to `0x1214eb`).
+
+The signature is `XCalculateSignatureBegin(1)` (`0x2d6765`, non-roamable), `Update` over the
+0x1e8 bytes, and `0x213380` (`XCalculateSignatureEnd`, `0x2d67c7`). For
+flag 1 the end (`0x2d6627`) runs the HMAC with `XboxSignatureKey`, then
+`0x2d6532`, which reads `XboxHDKey` (import `0x4115e8`, ordinal 323). Ours
+is all zero (`kernel::crypto::XBOX_HD_KEY`), and for a zero key
+`0x2d6532` asks `XQueryValue(XC_MAX_ALL)` (`0x2d6f62`, `push 0FFFFh`)
+for the whole EEPROM into `ebp-0x108` and keys the second HMAC with the
+16 bytes at `ebp-0xd2` (EEPROM 0x36), without checking the result.
+
+The kernel answered `XC_MAX_ALL` with `OBJECT_NAME_NOT_FOUND` and wrote
+nothing, so the key was stack garbage: different in the main loop's save
+(`0x121120`) and the next boot's load. The player's file bears it out: its
+signature matches neither `HMAC(0, data)` nor
+`HMAC(0, HMAC(0, data))`. Every boot fell back to the defaults and deleted
+the six slots.
+
+**Fix.** The kernel answers `XC_MAX_ALL` with this console's EEPROM image
+(`kernel::console::ConsoleConfig::eeprom`: the configured settings in the
+xboxdevwiki layout, serial number and MAC zero), so the key at 0x36 is
+zero, the same as `XboxHDKey`, and the signature is
+`HMAC(0, HMAC(0, data))` at every call. The file then loads, the check
+passes, Z: keeps slots 0 and 1, and N: keeps what `map-copy.keep` kept.
+Tests: kernel `tests/xapi.rs`
+`xc_max_all_is_the_configured_eeprom_image`,
+`eeprom_checksums_fold_the_carry`.
+
+**Slot 2's 1858 ms is the log, not the copy.** The line ended at the
+machine's next idle call. The main menu's copy runs in the launch's
+loading frames 4 and 5 of 0075 (2.0 MB and 0.9 MB of game reads, the 3.0 MB
+the line names); the next idle call is the main loop's first, after
+frame 6 (the menu's 1.34 s load) and frame 7 (0.42 s). 1858 ms is 1.19 s
+to 3.08 s on the frame clock. The line now ends at the first call that
+finds the machine past the payload (`map_copy_direct::observe`).
+Test: `map_copy_direct::tests::a_copys_time_ends_at_the_first_call_past_its_payload`.
+
+**Slot 5 is 05b, copied behind 05a's gameplay.** A game's main-loop call
+was never boosted (`MainLoop::Paced`), and the host copy ran only inside
+boosted calls, so the game's jobs moved all 213.9 MB at 1 MiB every two
+frames: 54.7 s. With `map-copy.direct`, a game's call at state 11 now
+gets the host copy before its one step, within `GAME_FRAME_LIMIT` (2 ms,
+at least one chunk) a frame (`map_copy::paced_direct`); the steps stay one
+a frame. Test:
+`map_copy_direct::tests::a_games_paced_copy_gets_the_host_chunks_and_ends_as_retail`.
+
+The menu music fade's pacing is unchanged (a decision is with the owner).
+
+Expected next, the same data directory:
+
+- **First launch after the fix.** The file on disk carries the old
+  signature, so this boot still deletes the six slots and copies them, and
+  saves the file with the stable signature. `slot 2: direct, 59.7 MB in`
+  about 100 to 200 ms; `slot 5: direct, 213.9 MB in` a few seconds, about
+  210 MB by the host.
+- **Every launch after.** No `vfs: the title deleted` line;
+  `map_copy: slot 0: kept, ...shared.map`, `slot 1: kept,
+  ...single_player_shared.map`, `slot 2: kept, ...mainmenu.map`, `slot 3:
+  empty at boot`, `slot 4: kept, ...05a_deltaapproach.map`, `slot 5: kept,
+  ...05b_deltatowers.map`, each `ready at boot, no copy`; no `map_copy:
+  slot N: direct` line before gameplay; `copy_mb` near 0; menu to gameplay
+  about 11 s (open 0.4 s, the music fade about 8.5 s, activation 2.1 s).
+
+```sh
+out=$TMPDIR/load-r4
+h2 lab bench --name "load r4: first" --host lab-mac --branch master \
+  --level 05a_deltaapproach --build-env H2_OPT=2 --to "$out"
+h2 lab bench --name "load r4: second" --host lab-mac --branch master \
+  --level 05a_deltaapproach --build-env H2_OPT=2 --to "$out"
+python3 scripts/load-phases.py "$out"/<id>...
+```

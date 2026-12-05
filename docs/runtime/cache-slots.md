@@ -387,6 +387,17 @@ and the boot reads it back:
   (`0x2138f0`) and store the current values, which the main loop saves
   to the file (`0x121120`). So a data directory with slot files but no
   preferences file loses its slots at boot and copies every map again.
+  The file is the 0x1e8 bytes after a 20-byte signature, which the load
+  checks with the bytes read (0x1fc) and the version word (8). The
+  signature is non-roamable (`XCalculateSignatureBegin(1)`, `0x2d6765`):
+  HMAC-SHA1 keyed with `XboxSignatureKey`, then again keyed with
+  `XboxHDKey` (`0x2d6532`). Where `XboxHDKey` reads all zero, as ours
+  does, `0x2d6532` keys with the EEPROM's bytes 0x36 to 0x46
+  (`XC_MAX_ALL`), so the kernel answers that query with its image
+  ([XAPI.md](../../crates/runtime/kernel/XAPI.md)), zero there. Left
+  unanswered, the key is 16 bytes of whatever the stack holds, the
+  signature differs between the save and the next boot's load, and every
+  boot deletes all six slots.
 
 - **The slot files.** Slot *n* is `cache%03d.map`: slots 0-1 on Z:
   (`disk/Partition5`), slots 2-5 on N: (`disk/Partition4`)

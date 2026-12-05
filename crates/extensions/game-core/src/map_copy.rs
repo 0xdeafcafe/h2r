@@ -32,7 +32,9 @@
 //! the main loop's call is boosted while the main menu is the active game
 //! ([`MENU`], within [`MENU_FRAME_LIMIT`] a frame): that is the copy a
 //! campaign start from the difficulty menu waits on, behind the menu's
-//! loading widget. In a game the main loop keeps its pace.
+//! loading widget. In a game the main loop keeps its pace: one step a
+//! frame, with the host copying the payload's chunks before it
+//! ([`GAME_FRAME_LIMIT`], `map-copy.direct`).
 //! `H2_FEATURES=-map-copy` turns it all off.
 
 use std::sync::Arc;
@@ -170,6 +172,26 @@ fn plan_call(
     Some(Plan { steps: step_budget(ret, fast_boot, state, slot), limit })
 }
 
+/// Wall time a game's main-loop call may give the host copy
+/// ([`crate::map_copy_direct::advance`], at least one chunk) before the
+/// game's own step: the next level's background copy (05b behind 05a)
+/// moves a few MiB a frame at disk speed instead of a MiB every two
+/// frames through the job worker.
+pub const GAME_FRAME_LIMIT: std::time::Duration = std::time::Duration::from_millis(2);
+
+/// A main-loop call that keeps its pace (a game) while a payload copies
+/// (state 11) with `map-copy.direct` on: the game's own one step, the host
+/// copying chunks before it within [`GAME_FRAME_LIMIT`]. The step count
+/// and order are the game's; only the chunks the host takes no longer
+/// wait for the job worker.
+fn paced_direct(ret: u32, main_loop: MainLoop, direct: bool, state: Option<u32>) -> Option<Plan> {
+    (direct
+        && ret == MAIN_LOOP_RETURN
+        && main_loop == MainLoop::Paced
+        && state == Some(crate::map_copy_direct::PAYLOAD))
+        .then_some(Plan { steps: 1, limit: Some(GAME_FRAME_LIMIT) })
+}
+
 /// The boosted call: the step the loop asked for, then up to `steps - 1`
 /// more, each once the job before it is done, yielding as the loop does.
 /// Stops when the machine is idle or a job is still running after `yields`
@@ -258,6 +280,10 @@ impl hooks::Feature for MapCopy {
                 if mem.u32(crate::map_slots::STATE).ok() == Some(0) {
                     crate::map_copy_direct::idle();
                 }
+                // A payload's log line ends when the machine leaves it.
+                if let Ok(state) = mem.u32(crate::map_slots::STATE) {
+                    crate::map_copy_direct::observe(state);
+                }
                 // Every payload's source is recorded, whoever steps the
                 // machine (N: kept across launches).
                 if let Some(start) = crate::map_copy_direct::payload_start(&*mem) {
@@ -281,7 +307,9 @@ impl hooks::Feature for MapCopy {
                 } else {
                     MainLoop::Paced
                 };
-                let Some(plan) = plan_call(ret, main_loop, fast_boot, state, mem.u32(COPY_SLOT).ok()) else {
+                let plan = plan_call(ret, main_loop, fast_boot, state, mem.u32(COPY_SLOT).ok())
+                    .or_else(|| paced_direct(ret, main_loop, direct, state));
+                let Some(plan) = plan else {
                     return Ok(Flow::Continue);
                 };
                 drop(mem);
@@ -671,6 +699,27 @@ mod tests {
         for main_loop in [Lobby, Menu] {
             assert_eq!(plan_call(0x0021_3fc5, main_loop, true, Some(12), Some(3)), None);
         }
+    }
+
+    /// In a game the main loop keeps its one step a frame; with
+    /// `map-copy.direct` the host copies chunks before it while the payload
+    /// copies (state 11), within GAME_FRAME_LIMIT, and nowhere else.
+    #[test]
+    fn a_games_call_at_the_payload_gets_the_host_copy_and_its_one_step() {
+        use MainLoop::*;
+        let one = Some(Plan { steps: 1, limit: Some(GAME_FRAME_LIMIT) });
+        assert_eq!(paced_direct(MAIN_LOOP_RETURN, Paced, true, Some(11)), one);
+        // Not between chunks, not idle, not with the switch off.
+        for state in [None, Some(0), Some(8), Some(12), Some(13)] {
+            assert_eq!(paced_direct(MAIN_LOOP_RETURN, Paced, true, state), None);
+        }
+        assert_eq!(paced_direct(MAIN_LOOP_RETURN, Paced, false, Some(11)), None);
+        // The boosted modes and the other callers keep their own plans.
+        for main_loop in [Lobby, Menu] {
+            assert_eq!(paced_direct(MAIN_LOOP_RETURN, main_loop, true, Some(11)), None);
+        }
+        assert_eq!(paced_direct(LOADING_LOOP_RETURN, Paced, true, Some(11)), None);
+        assert_eq!(paced_direct(0x0021_3fc5, Paced, true, Some(11)), None);
     }
 
     /// A campaign start from the difficulty menu: the menu's loading widget
