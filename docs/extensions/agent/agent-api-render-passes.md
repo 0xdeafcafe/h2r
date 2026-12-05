@@ -120,15 +120,20 @@ passes panel](../../apps/studio/game-view.md#render-passes).
 `render.sun` overrides the world sun's direction and strength for the view
 (`native_render::sun_live`). `GpuWorld::sun_frame` reads it every frame: the
 tag's direction goes through `sun_live::direction`, and `sun_live::scale`
-multiplies the direct light's factor in the sun block. With nothing set the
-block is the tag's, bit for bit. It is private like a pass switch: no tag,
-scene or sim state changes, and `reset` gives the tag's sun back.
+goes in the sun block's own strength word (`SunBlock::scaled`, `split.w`),
+which multiplies the direct light and leaves the Glamour boost's strength and
+warmth (`light.w`) as they were. With nothing set the block is the tag's, bit
+for bit. It is private like a pass switch: no tag, scene or sim state
+changes, and `reset` gives the tag's sun back. A map load or a checkpoint
+revert (`native_map_work::reset`, through the lights' `retire_map`) clears
+the override, the sweep and the scale (`sun_live::retire`), so a level starts
+from its own sky.
 
 | Param | Does |
 |---|---|
-| `yaw`, `pitch` | degrees, z up, yaw about z from +x; a missing one keeps the tag's; null clears it. Setting `yaw` stops a sweep |
+| `yaw`, `pitch` | degrees, z up, yaw about z from +x; a missing one keeps the tag's; null clears it. Setting `yaw` stops a sweep. The pitch is held to 0 (the horizon) to 90 (the zenith): a lower one sits on the horizon, it does not flip over it |
 | `scale` | the sun's strength multiplier (default 1) |
-| `sweep` | the yaw runs linearly from `from` to `to` over `seconds` from the call, then holds at `to`; the pitch stays the override's or the tag's |
+| `sweep` | the yaw runs linearly from `from` to `to` over `seconds` of game time from the call (30 ticks a second, counted from the scene's tick: `sun_live::note_tick`), then holds at `to`; a pause stops it and a replay sweeps the same; the pitch stays the override's or the tag's |
 | `reset` | the tag's direction at scale 1 first, then the other params apply |
 
 `tag` is the sky's own sun (null until a frame has drawn a world with one);

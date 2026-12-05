@@ -438,10 +438,10 @@ Vibey the strip is not drawn and nothing is sent.
 
 | Control | Kind | Does |
 |---|---|---|
-| Time | slider, 0 to 1 | the time of day: the yaw runs from 0 to 180 degrees and the pitch from -10 up to 90 at the middle and back (`sun::time_to_sun`); sends `yaw` and `pitch` |
+| Time | slider, 0 to 1 | the time of day: the yaw runs from 0 to 180 degrees and the pitch from -10 (the horizon: the game holds the pitch to 0 to 90) up to 90 at the middle and back (`sun::time_to_sun`); sends `yaw` and `pitch` |
 | Sweep | switch | advances the time each frame, wrapping at a day's end; the yaw or pitch slider stops it |
 | A day ▾ | menu | how long a sweep's day takes: 30 s, 2 min or 10 min |
-| Yaw, Pitch | sliders, degrees | the sun's direction (pitch -10 to 90); sends `yaw` or `pitch` |
+| Yaw, Pitch | sliders, degrees | the sun's direction (pitch -10 to 90; the game sits a pitch below 0 on the horizon); sends `yaw` or `pitch` |
 | Strength | slider, 0 to 2 | the direct light's multiplier; sends `scale` |
 | Reset | action | the sky tag's sun at strength 1 (`render.sun` `reset`) |
 

@@ -39,6 +39,9 @@ fn a_sun_stage_adds_the_direct_page_and_the_cascade_lookup() {
     assert!(text.contains("xps_frag = v.position;"));
     assert!(text.contains("indirect.rgb + direct.rgb * lit"));
     assert!(text.contains("xps_sun_boost("), "the Glamour boost scales the direct page");
+    // The live sun's strength is its own word, not part of the warmth term.
+    assert!(text.contains("let k = 1.0 + xps_sun.split.w;"), "the strength scalar multiplies the page");
+    assert!(text.contains("direct.rgb * (1.0 + g) * k * vec3f(1.0, 1.0 - 0.10 * g, 1.0 - 0.30 * g)"), "the warmth follows g alone");
     assert_eq!(ps.textures, [Some(TextureDim::D2), None, None, None]);
 }
 
