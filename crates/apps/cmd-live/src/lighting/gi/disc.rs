@@ -230,7 +230,8 @@ pub(super) fn load(
             });
         }
     }
-    let (_, lamps, refused) = solver::lamp::baked(map, bsp_index)?;
+    let (_, lamps, refused, notes) = solver::lamp::baked(map, files, bsp_index)?;
+    warnings.extend(notes.into_iter().map(|n| format!("gel: {n}")));
     warnings.extend(
         refused
             .into_iter()
@@ -250,7 +251,7 @@ pub(super) fn load(
                 position: l.position,
                 radius: l.radius,
                 definition,
-                cone: l.cone,
+                cone: l.cone.clone(),
             }
         })
         .collect();

@@ -558,7 +558,50 @@ fn spot() -> PointLight {
             near_extent: [0.0, 0.0],
             falloff: 2.0,
             cutoff: 6.0,
+            gel: None,
         }),
+    }
+}
+
+/// `spot()` with a gel whose texels left of the axis (`u` under a half) are
+/// black and the rest white.
+fn gelled_spot() -> PointLight {
+    let mut light = spot();
+    let rgb = (0..4).map(|i| if i % 2 == 0 { [0.0; 3] } else { [1.0; 3] }).collect();
+    light.cone.as_mut().unwrap().gel = Some(std::sync::Arc::new(Gel::new(2, 2, rgb).unwrap()));
+    light
+}
+
+#[test]
+fn a_gel_with_a_dark_half_darkens_only_the_receivers_projecting_there() {
+    let cone = gelled_spot().cone.unwrap();
+    // Depth 4, slope 1: `right` is +y, so u rises with y.
+    assert_eq!(cone.gel_uv([0.0, 0.0, -4.0]), [0.5, 0.5]);
+    assert_eq!(cone.gel_uv([0.0, 4.0, -4.0])[0], 1.0);
+    assert_eq!(cone.gel_uv([0.0, -4.0, -4.0])[0], 0.0);
+    let dark = cone.profile([0.0, -3.0, -4.0]).unwrap();
+    let lit = cone.profile([0.0, 3.0, -4.0]).unwrap();
+    assert!(dark < 1e-6, "{dark}");
+    assert!((lit - 0.5).abs() < 1e-6, "the fade's half, gel white: {lit}");
+    // The frustum's own edge still cuts, gel or not.
+    assert!(cone.profile([0.0, 4.5, -4.0]).is_none());
+    // And the share reaches the floor through `light_share`.
+    let tris = face(2, 0.0, [-20.0, -20.0], [20.0, 20.0], true, 0, 0).to_vec();
+    let world = World::new(tris, vec![GREY], &Solid);
+    let (spot, up) = (gelled_spot(), [0.0, 0.0, 1.0]);
+    assert!(transport::light_share(&world, &spot, [0.0, -3.0, 0.0], up).unwrap() < 1e-6);
+    assert!(transport::light_share(&world, &spot, [0.0, 3.0, 0.0], up).unwrap() > 0.1);
+}
+
+#[test]
+fn a_flat_gel_of_one_lights_as_no_gel() {
+    let mut light = spot();
+    let gel = Gel::new(1, 1, vec![[1.0; 3]]).unwrap();
+    light.cone.as_mut().unwrap().gel = Some(std::sync::Arc::new(gel));
+    let (with, without) = (light.cone.unwrap(), spot().cone.unwrap());
+    for p in [[0.0, 0.0, -4.0], [2.0, -1.0, -3.0], [3.9, 0.0, -4.0]] {
+        let (a, b) = (with.profile(p).unwrap(), without.profile(p).unwrap());
+        assert!((a - b).abs() < 1e-6, "{a} {b}");
     }
 }
 
