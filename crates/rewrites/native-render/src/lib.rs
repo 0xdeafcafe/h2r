@@ -38,6 +38,9 @@ pub mod bodies;
 /// Halo 1's shader family (docs/rewrites/native-render/h1-shaders.md).
 #[cfg(feature = "gpu")]
 pub mod h1;
+/// Halo 3's material families (docs/tools/h3/materials.md).
+#[cfg(feature = "gpu")]
+pub mod h3;
 pub mod camera;
 pub mod cone_shadows;
 pub mod contrail_material;

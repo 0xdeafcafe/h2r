@@ -273,6 +273,10 @@ pub struct Image {
     pub format: Format,
     /// The element's `more_flags` byte.
     pub more_flags: u8,
+    /// The element's `curve` (0 unknown, 1 `xrgb_gamma_about_2_0`,
+    /// 2 `gamma_2_0`, 3 linear, 4 `offset_log`, 5 sRGB): the colour curve
+    /// the texture fetch reads it through.
+    pub curve: u8,
     /// The element's `flags` word.
     pub flags: u16,
     /// Mip levels below the base.
@@ -369,6 +373,7 @@ impl Image {
             kind,
             format,
             more_flags: field(e, "more_flags")? as u8,
+            curve: field(e, "curve")? as u8,
             flags: field(e, "flags")? as u16,
             mip_count: word(e, "mipmap_count")?,
             low_offset: u32::try_from(low_offset).map_err(|_| invalid("negative pixel offset"))?,

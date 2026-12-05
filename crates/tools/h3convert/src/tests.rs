@@ -656,6 +656,9 @@ pub(crate) fn invented(place: Placement) -> structure::Converted {
             key: shader.clone(),
             group: h3map::FourCc::new("rmsh").unwrap(),
             part_kind: 2,
+            path: "levels\\test\\shaders\\test".into(),
+            native: Err("a placeholder".into()),
+            chart: crate::shader::Chart::None,
         }],
         collision_materials: vec![CollisionMaterial {
             key: Some(shader.clone()),

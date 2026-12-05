@@ -28,6 +28,13 @@ h1map = { path = "../h1map" }
 h1objects = { path = "../h1objects" }
 
 [dev-dependencies]
+# The disc tier's offline picture of Guardian through the Halo 3 family
+# (render_tests.rs).
+native-render = { path = "../../rewrites/native-render" }
+gfx = { path = "../../platform/gfx" }
+wgpu = "30"
+bytemuck = "1"
+frame-types = { path = "../../platform/frame-types" }
 # The false-colour page of the lighting disc test.
 png.workspace = true
 # Halo 2's global material names, read from the Halo 2 disc by the disc tier.

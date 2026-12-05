@@ -316,6 +316,12 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
         );
     }
     assert!(group(b"phmo") >= 1 && group(b"phmo") <= group(b"bloc"), "a physics model per crate's collision");
+    // The native materials are stored, and their maps are in the BSP's
+    // texture pack beside the map, which names them by key.
+    assert!(group(b"rmsh") > 0, "native Halo 3 shaders are stored");
+    let pack = content::texture_pack::Pack::read(&content::texture_pack::path_for(data.path(), "guardian", 0)).expect("the texture pack");
+    assert!(!pack.textures.is_empty());
+    eprintln!("{} rmsh, texture pack {} maps {:.1} MiB", group(b"rmsh"), pack.textures.len(), pack.bytes() as f64 / f64::from(1 << 20));
     let entry = store.level("guardian").expect("the entry");
     assert_eq!(entry.sandbox, "halo2");
     assert_eq!(Some(&entry.scenario), l.scenario.as_ref());
@@ -344,6 +350,9 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
             continue;
         }
         let built = build_file(&root, &set, &level, sandbox).unwrap_or_else(|e| panic!("{sandbox}: {e}"));
+        // The Halo 3 maps stay out of the map (the texture pack): the
+        // multiplayer cache's 80 MiB holds the level.
+        eprintln!("{sandbox}: built map {:.1} MiB of the multiplayer cache's {:.1}", built.bytes.len() as f64 / f64::from(1 << 20), map::writer::cache_size_limit(map::CacheType::Multiplayer).unwrap() as f64 / f64::from(1 << 20));
         let m = map::Map::from_reader(std::io::Cursor::new(built.bytes)).unwrap();
         let names: Vec<String> = m.tags().iter().filter_map(|t| t.name.clone()).collect();
         assert!(names.iter().any(|n| n == rifle), "{sandbox}: no {rifle}");

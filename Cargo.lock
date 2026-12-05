@@ -4155,7 +4155,10 @@ dependencies = [
 name = "h3convert"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
  "content",
+ "frame-types",
+ "gfx",
  "h1-assets",
  "h1convert",
  "h1map",
@@ -4164,9 +4167,11 @@ dependencies = [
  "h3map",
  "map",
  "mopp",
+ "native-render",
  "png",
  "tags",
  "thiserror 2.0.21",
+ "wgpu",
  "xiso",
 ]
 
@@ -5815,6 +5820,7 @@ dependencies = [
  "background",
  "bytemuck",
  "canvas-fit",
+ "content",
  "font",
  "frame-scene",
  "frame-types",
