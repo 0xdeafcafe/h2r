@@ -1280,7 +1280,14 @@ mod tests {
         // subparts with one.
         with_record_bits(&mut mem, RECORD_SUBPARTS);
         mem.w(RENDER_RECORDS + RENDER_RECORD_SIZE + RECORD_SUBPART_MASK, 0);
-        mem.w(0x8000 + GEOMETRY_SUBPART_COUNT, 40);
+        // The section's 130 subparts, each with its own span of indices at
+        // `0xf000 + 8 * subpart` (count << 16 | first), which the emitter's
+        // spans are read from (`world_ranges::emissions`).
+        mem.w(0x8000 + GEOMETRY_SUBPART_COUNT, 130);
+        mem.w(0x8000 + 12, 0xf000);
+        for (subpart, first, count) in [(30, 90, 3), (33, 99, 3), (96, 200, 6)] {
+            mem.w(0xf000 + 8 * subpart, count << 16 | first);
+        }
         assert_eq!(walk(&mem).entries, [Entry::Object { handle, part: Some(part()) }]);
         let at_part = 0x9000 + 2 * PART_SIZE;
         // Subparts 30..35 of the section (first 30, count 5), across the
@@ -1294,6 +1301,7 @@ mod tests {
         let chosen = Part {
             flags: PartFlags::SUBPARTS,
             subparts: Some(Subparts { first: 30, count: 5, visible: vec![0b0_1001] }),
+            emissions: Some(vec![90..93, 99..102]),
             ..part()
         };
         assert_eq!(sorted.entries, [Entry::Object { handle, part: Some(chosen.clone()) }]);
@@ -1309,13 +1317,21 @@ mod tests {
         mem.w(0xd00c, 1);
         mem.w(0xd010, 0);
         mem.w(at_part + PART_SUBPART_COUNT, 100);
-        let many = Part { subparts: Some(Subparts::of(30, 100, [0, 3, 66])), ..chosen.clone() };
+        let many = Part {
+            subparts: Some(Subparts::of(30, 100, [0, 3, 66])),
+            emissions: Some(vec![90..93, 99..102, 200..206]),
+            ..chosen.clone()
+        };
         let sorted = walk(&mem);
         assert_eq!(sorted.entries, [Entry::Object { handle, part: Some(many) }]);
         assert_eq!(sorted.causes, Causes::default());
         // No subparts: drawn, as the guest draws it, with none.
         mem.w(at_part + PART_SUBPART_COUNT, 0);
-        let none = Part { subparts: Some(Subparts { first: 30, count: 0, visible: Vec::new() }), ..chosen };
+        let none = Part {
+            subparts: Some(Subparts { first: 30, count: 0, visible: Vec::new() }),
+            emissions: Some(Vec::new()),
+            ..chosen
+        };
         assert_eq!(walk(&mem).entries, [Entry::Object { handle, part: Some(none) }]);
         mem.w(0x8000 + GEOMETRY_SUBPART_COUNT, 0);
         assert_eq!(walk(&mem).entries, [Entry::Object { handle, part: Some(part()) }], "no subparts to choose");
