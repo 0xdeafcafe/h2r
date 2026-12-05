@@ -179,6 +179,7 @@ fn render_model() -> crate::model::RenderModel {
             mesh: Mesh {
                 vertices: vec![v([0.0, 0.0, 0.0]), v([1.0, 0.0, 0.0]), v([0.0, 1.0, 0.0])],
                 parts: vec![Part { material: 0, kind: 0, triangles: vec![[0, 1, 2]] }],
+                left_out: Vec::new(),
             },
             node: 0,
         }],

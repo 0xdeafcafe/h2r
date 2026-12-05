@@ -301,6 +301,81 @@ fn a_resource_s_buffers_and_mesh_decode() {
     assert!(decode_mesh(&b, &far, None, None).is_err());
 }
 
+
+/// Five world vertices in a fan of three triangles, and side streams.
+fn side_streams(side: Vec<VertexBuffer>) -> (Buffers, MeshDef) {
+    let mut data = Vec::new();
+    for k in 0..5u32 {
+        for f in [k as f32, 0.0, 0.0, 0.0, 0.0] {
+            data.extend(f.to_be_bytes());
+        }
+        data.extend([0u8; 12]);
+    }
+    let mut vertex = vec![VertexBuffer { count: 5, declaration: DECL_WORLD, stride: 32, data }];
+    let mut slots = [-1i16; 8];
+    slots[0] = 0;
+    for (k, b) in side.into_iter().enumerate() {
+        vertex.push(b);
+        slots[2 + k] = 1 + k as i16;
+    }
+    let buffers = Buffers {
+        vertex,
+        index: vec![IndexBuffer { primitive: u32::from(TRIANGLE_LIST), indices: vec![0, 1, 2, 0, 2, 3, 0, 3, 4] }],
+    };
+    let mesh = MeshDef {
+        vertex_buffers: slots,
+        index_buffer: 0,
+        primitive: TRIANGLE_LIST,
+        parts: vec![PartDef { material: 0, kind: 0, index_start: 0, index_count: 9 }],
+    };
+    (buffers, mesh)
+}
+
+fn colours(values: &[f32]) -> VertexBuffer {
+    let data = values.iter().flat_map(|f| f.to_be_bytes()).collect();
+    VertexBuffer { count: (values.len() / 3) as u32, declaration: DECL_VERTEX_COLOR, stride: 12, data }
+}
+
+fn prt(declaration: u16, count: u32, stride: u16) -> VertexBuffer {
+    VertexBuffer { count, declaration, stride, data: vec![0x40; (count * u32::from(stride)) as usize] }
+}
+
+#[test]
+fn a_mesh_s_vertex_colour_and_prt_streams_are_checked_and_named() {
+    // Before, a mesh naming declaration 14 or 9 was unsupported: Guardian's
+    // sky and halogram were not placed.
+    let (b, mesh) = side_streams(vec![colours(&[0.5; 15]), prt(DECL_PRT_AMBIENT, 2, 4)]);
+    let m = decode_mesh(&b, &mesh, None, None).unwrap();
+    assert_eq!((m.vertices.len(), m.triangle_count()), (5, 3), "the vertices and triangles as before");
+    assert_eq!(m.left_out.len(), 2);
+    assert!(m.left_out[0].contains("per-vertex colour (declaration 14)"), "{:?}", m.left_out);
+    assert!(m.left_out[1].contains("ambient PRT occlusion (declaration 9)"), "{:?}", m.left_out);
+    for (d, count, stride) in [(DECL_PRT_LINEAR, 5, 4), (DECL_PRT_QUADRATIC, 5, 12)] {
+        let (b, mesh) = side_streams(vec![prt(d, count, stride)]);
+        assert_eq!(decode_mesh(&b, &mesh, None, None).unwrap().left_out.len(), 1, "declaration {d}");
+    }
+}
+
+#[test]
+fn a_side_stream_of_the_wrong_shape_is_refused() {
+    // Ambient PRT packs four vertices to an element: five take two.
+    for side in [
+        prt(DECL_PRT_AMBIENT, 5, 4),
+        prt(DECL_PRT_LINEAR, 4, 4),
+        prt(DECL_PRT_QUADRATIC, 5, 4),
+        colours(&[0.5; 12]),
+        colours(&[0.5, 0.5, 1.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]),
+    ] {
+        let d = side.declaration;
+        let (b, mesh) = side_streams(vec![side]);
+        assert!(decode_mesh(&b, &mesh, None, None).is_err(), "declaration {d}");
+    }
+    // Another declaration is still unsupported, named.
+    let (b, mesh) = side_streams(vec![prt(3, 5, 4)]);
+    let e = decode_mesh(&b, &mesh, None, None).unwrap_err().to_string();
+    assert!(e.contains("vertex declaration 3"), "{e}");
+    assert_eq!(side_stream(DECL_PRT_AMBIENT, 867), Some((4, 217, "ambient PRT occlusion")));
+}
 #[test]
 fn a_block_with_elements_and_no_fixup_is_an_error() {
     let mut r = invented_geometry();
