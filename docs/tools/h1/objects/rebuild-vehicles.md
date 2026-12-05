@@ -72,7 +72,9 @@ definition. There is no vehicle template path: `convert::TEMPLATES` has no
   the warthog's four tires and the ghost's hull and two wings, the same
   counts as the Halo 2 warthog's four friction points and ghost's three
   hover points. Each becomes a marker of the converted model
-  (`Converter::powered_points`, added before the `mode` is converted):
+  (`Converter::powered_points`, added before the `mode` is converted;
+  in the tag store the asset stage adds the same markers to the stored
+  `mode`, [asset-store.md](../asset-store.md#assets-into-the-store)):
   named as the mass point (`tire_front_left`), at the mass point's
   position in its node's space. V: Halo 1's mass point positions are in
   object space (each warthog tire point lies within its radius of its

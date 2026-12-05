@@ -236,6 +236,17 @@ pub struct ShaderRef {
 }
 
 impl Model {
+    /// Adds each of `markers` whose name the model has no marker of. The
+    /// object converter makes these for what an object adds to its model:
+    /// a vehicle's powered mass points (`h1objects::convert::point_markers`).
+    pub fn add_markers(&mut self, markers: &[Marker]) {
+        for m in markers {
+            if !self.markers.iter().any(|have| have.name == m.name) {
+                self.markers.push(m.clone());
+            }
+        }
+    }
+
     /// Reads a `mode` tag whose header is at `address`.
     pub fn read<M: Memory + ?Sized>(m: &M, address: u32) -> Result<Self> {
         let h = m.read(address, MODE_HEADER)?;

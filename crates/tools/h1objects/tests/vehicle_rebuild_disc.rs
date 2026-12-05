@@ -49,6 +49,9 @@
 //!   marker of every vehicle on the three bases is on node 0, and the
 //!   converted Blood Gulch ghost's three hover markers are too, each at
 //!   its Halo 1 mass point's position in the object's space.
+//! - `the_store_model_gets_each_vehicles_point_markers`: on Blood Gulch,
+//!   `vehicle_model_markers` gives each vehicle's model a marker per
+//!   powered mass point, on node 0, with no error.
 
 use tags::bytes::{f32_at, u32_at};
 use std::collections::{BTreeMap, HashSet};
@@ -1453,4 +1456,42 @@ fn blood_gulch_vehicles_take_their_counterparts_drive_on_both_bases() {
             assert_eq!(seats.len(), unit.seats.len(), "{base_name} {name}: Halo 1's seats");
         }
     }
+}
+
+/// The tag store converts a vehicle's `mode` as an asset, apart from the
+/// vehicle; `vehicle_model_markers` gives the asset stage the markers the
+/// object converter adds to it. On Blood Gulch every vehicle's model gets
+/// one per powered mass point, named as the vehicle's friction and hover
+/// points name it, on node 0 at the point's Halo 1 position (the root
+/// node's default rotation is the identity on all three).
+#[test]
+#[ignore = "reads the Halo 1 disc ($H1_ISO)"]
+fn the_store_model_gets_each_vehicles_point_markers() {
+    let h1 = h1_level("bloodgulch").unwrap();
+    let (markers, errors) = h1objects::convert::vehicle_model_markers(&h1);
+    assert!(errors.is_empty(), "{errors:?}");
+    let mut vehicles = 0;
+    for t in h1.tags().iter().filter(|t| t.group.0.to_be_bytes() == *b"vehi") {
+        let u = h1::Unit::read(&h1, t).unwrap();
+        let phys = h1::Physics::read(&h1, h1.tag(u.object.physics.unwrap()).unwrap()).unwrap();
+        let want: Vec<_> = phys
+            .mass_points
+            .iter()
+            .filter(|m| m.powered_mass_point >= 0)
+            .collect();
+        let got = &markers[&u.object.model.unwrap()];
+        for m in &want {
+            let name = h1objects::coll::sid_name(&m.name);
+            let marker = got
+                .iter()
+                .find(|g| g.name == name)
+                .unwrap_or_else(|| panic!("{}: no marker {name}", t.name));
+            assert!(!marker.instances.is_empty(), "{}: {name}", t.name);
+            for i in &marker.instances {
+                assert_eq!(i.node, 0, "{}: {name}", t.name);
+            }
+        }
+        vehicles += usize::from(!want.is_empty());
+    }
+    assert!(vehicles >= 3, "{vehicles}");
 }

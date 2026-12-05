@@ -4,8 +4,10 @@
 //! static stream (codec 1, `uncompressed_static_data`) holding the channels
 //! Halo 1 keeps in its default data, and an animated stream (codec 3,
 //! `8byte_quantized_rotation_only`: i16 quaternions like Halo 1's, float
-//! translations and scales) holding the channels Halo 1 animates. Overlays and
-//! replacements repeat their non-identity defaults in the animated stream.
+//! translations and scales) holding the channels Halo 1 animates. Overlays
+//! keep only those (their default data is the rest pose, which Halo 2 would
+//! add again); replacements repeat their non-identity defaults in the
+//! animated stream.
 //! Record names come from [`crate::models::names`]. The player graph binds the engine
 //! keys by source slot.
 //!
@@ -56,8 +58,11 @@ pub struct GraphReport {
     pub variants: Vec<String>,
     /// Animations with per-frame root movement in the output resource.
     pub movement: Vec<String>,
-    /// Non-identity overlay and replacement channels encoded on every frame.
+    /// Non-identity replacement channels encoded on every frame.
     pub carried_default_channels: usize,
+    /// Non-identity channels of overlays' default data (the rest pose),
+    /// left out ([`overlay_default_channels`]).
+    pub dropped_overlay_defaults: usize,
     /// Zero quaternions in the source, written as identity.
     pub zero_rotations: usize,
     /// Suspension elements not written: their mass point has no marker on
@@ -165,6 +170,41 @@ const BLEND_SCREEN_LEN: usize = 0x1c;
 /// checks it).
 const STREAM_ALIGN: usize = 16;
 
+/// The non-identity channels of an overlay's Halo 1 default data (the
+/// channels it does not animate), which the converted overlay leaves out.
+///
+/// V (Blood Gulch's `vehicles\scorpion\scorpion`, `vehicles\ghost\ghost`):
+/// Halo 1 overlay frames are changes from the pose under them (the
+/// scorpion's `tread suspension left back` moves its node from (0, 0,
+/// -0.1) to (0, 0, 0.12), its aim and the ghost's steering pass through
+/// the identity at the middle frame), while the default data of every
+/// overlay is the model's rest pose (each node's default translation, the
+/// ghost flaps' default rotations). Halo 2 adds an overlay's channels to
+/// the pose (`sim_anim::kernel::Mode::Add`/`AddScaled`: translations
+/// added, rotations composed), so a rest pose carried as a channel stacks
+/// one more copy of it under every playing overlay: a converted scorpion
+/// with its eight suspension overlays drew its treads, hull and turret
+/// apart in the air.
+pub(crate) fn overlay_default_channels(anim: &Animation, nodes: usize) -> usize {
+    let Some(first) = anim.frames.first() else {
+        return 0;
+    };
+    first
+        .iter()
+        .take(nodes)
+        .enumerate()
+        .map(|(n, t)| {
+            let undriven = |c: usize| anim.animated[c] >> n & 1 == 0;
+            let non_identity = [
+                t.rotation[..3] != [0.0; 3] || t.rotation[3].abs() != 1.0,
+                t.translation != [0.0; 3],
+                t.scale != 1.0,
+            ];
+            (0..3).filter(|&c| undriven(c) && non_identity[c]).count()
+        })
+        .sum()
+}
+
 /// One animation's blob and its size fields: `(blob, static size,
 /// animated size)`.
 fn encode(
@@ -183,9 +223,14 @@ fn encode(
     let static_part = if anim.kind == AnimType::Base && defaults.iter().any(|&m| m != 0) {
         static_stream(&anim.frames[0], defaults)
     } else {
-        if anim.kind != AnimType::Base {
+        if anim.kind == AnimType::Overlay {
+            // An overlay keeps only the channels Halo 1 animates
+            // ([`overlay_default_channels`]): its default data is the rest
+            // pose, which Halo 2's additive overlay would add again.
+            report.dropped_overlay_defaults += overlay_default_channels(anim, nodes);
+        } else if anim.kind == AnimType::Replacement {
             // H2 only samples a static stream on base animations. A constant
-            // channel in codec 3 or 8 still participates in the overlay.
+            // channel in codec 3 or 8 still participates in the replacement.
             for (n, t) in anim.frames[0].iter().enumerate() {
                 let driven = [
                     t.rotation[..3] != [0.0; 3] || t.rotation[3].abs() != 1.0,

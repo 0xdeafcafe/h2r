@@ -279,11 +279,26 @@ the cyborg).
   resource. H2 `0x20aa70` reads one record per frame, with strides of 8,
   12 and 16 for XY, XY/yaw and XYZ/yaw. The source values retain their
   signs and order. The synthetic and disc round trips compare every byte.
-- Overlay and replacement animations repeat each non-identity
-  default rotation, translation and scale in their animated stream. H2
-  reads the static stream only on base animations. An undriven identity
-  channel keeps its mask clear. The round-trip tests sample each frame
-  through the H2 decoder and check both channel presence and value.
+- An overlay keeps only the channels Halo 1 animates in it
+  (`jmad::overlay_default_channels`). V (Blood Gulch's scorpion and
+  ghost graphs): Halo 1 overlay frames are changes from the pose under
+  them (the scorpion's `tread suspension left back` moves its node from
+  (0, 0, -0.1) to (0, 0, 0.12); its aim and the ghost's steering pass
+  the identity at the middle frame), and every overlay's default data is
+  the model's rest pose. E: Halo 2 adds an overlay's channels to the
+  pose (`sim_anim::kernel::Mode::Add`, `AddScaled`), so a carried rest
+  pose stacks once more under each playing overlay: the scorpion, with
+  eight suspension overlays, drew its treads, hull and turret apart in
+  the air. `GraphReport::dropped_overlay_defaults` counts what is left
+  out.
+- A replacement animation repeats each non-identity default rotation,
+  translation and scale in its animated stream. H2 reads the static
+  stream only on base animations. An undriven identity channel keeps its
+  mask clear.
+- The round-trip tests sample each frame through the H2 decoder and
+  check both channel presence and value
+  (`an_overlay_leaves_its_undriven_channels_as_the_pose_has_them` adds a
+  converted overlay over a pose and checks the undriven channels stay).
 - Playback timing for the cyborg and first-person weapons is described
   above. Other graphs omit loop starts and foot contacts.
 
