@@ -14,12 +14,12 @@ Halo 1's, `Store::open_game(game, root)` another's.
 | tags | `tags/halo1/...` | `tags/halo3/...` |
 | `Store::put`, `put_built` | refuse a key not under the prefix (`Error::NotOwn`) | the same |
 | `Built::new` / `new_in(game, ..)` | `new` is Halo 1's: references outside `halo1\` are Halo 2 templates | `halo3\` references are the game's own |
-| import | `h2 import halo1` | `h2 import halo3` ([Halo 3 import](../h3/import.md), "Import CLI") |
+| import | `h2 import halo1` | `h2 import halo3` ([Halo 3 import](../../h3/import.md), "Import CLI") |
 
 The games share one tag repository (`<store>/tags`), so a Halo 2 tag both
 read is stored once. `LevelEntry::find`, `read` and `list` look in every
 game's `levels/` (`Game::ALL`, Halo 1 first), so the map list and the build
-on load find a Halo 3 level ([scenario.md](../h3/scenario.md)) as they find
+on load find a Halo 3 level ([scenario.md](../../h3/scenario.md)) as they find
 a Halo 1 one. A Halo 3 level's image records the Halo 3 store's revision
 (`workspace::level_sandbox::revision_of`); the sandbox `Game` enum
 (`workspace/src/sandbox.rs`) has `Halo3` for its health model and HUD.
@@ -29,7 +29,7 @@ a Halo 1 one. A Halo 3 level's image records the Halo 3 store's revision
 | Source | Read by | Gives |
 |---|---|---|
 | Xbox disc (`halo1.iso`, cache version 5) | `h1map::disc::Disc`, `H1Map` | the campaign and the disc's multiplayer maps |
-| Custom Edition maps (`0x261`), with `bitmaps.map`, `sounds.map`, `loc.map` beside them | `H1Map::open_ce` ([map-format.md](assets/map-format.md#custom-edition)) | the six PC-only multiplayer maps |
+| Custom Edition maps (`0x261`), with `bitmaps.map`, `sounds.map`, `loc.map` beside them | `H1Map::open_ce` ([map-format.md](../assets/map-format.md#custom-edition)) | the six PC-only multiplayer maps |
 
 The user supplies Custom Edition maps from their own copy; no code or doc
 names or downloads an archive. Sources import in a fixed order: the disc's
@@ -158,7 +158,7 @@ spawns no player.
 - A named placement stays when the target's `keep` has `scripted`.
 - A `none` role drops its placements; empty palette entries are removed and indices renumbered.
 - The character palette takes the target's `char`.
-- The globals' player units take the target's `player` rows, and `first_person_hands` its `player.arms` when named (Halo 1's weapon graphs bind the arms' nodes by name, which Halo 2's arms lack: [multiplayer-sandbox.md](multiplayer/multiplayer-sandbox.md), "First-person arms").
+- The globals' player units take the target's `player` rows, and `first_person_hands` its `player.arms` when named (Halo 1's weapon graphs bind the arms' nodes by name, which Halo 2's arms lack: [multiplayer-sandbox.md](../multiplayer/multiplayer-sandbox.md), "First-person arms").
 - The multiplayer globals' weapon and vehicle lists take the role rows.
 - Globals with no player unit for the scenario's mode fail the build naming the globals (`Applied::players`).
 
@@ -174,7 +174,7 @@ A Halo 1 level has no low-detail region, and each retail Halo 2 bitmap it
 reaches indexes the region of the map its copy came from.
 `h1store::View` reports each copy's region (`TagRepo::low_detail_of`); the
 build cuts the pictures out and lays the level's own region
-([low-detail-region.md](../../formats/tags/low-detail-region.md)). A picture
+([low-detail-region.md](../../../formats/tags/low-detail-region.md)). A picture
 no region holds fails the build naming the bitmap.
 
 | In the key (`content::LevelInputs`) | Changes when |
@@ -203,7 +203,7 @@ no region holds fails the build naming the bitmap.
 
 A shader of a native group is Halo 1's tag as it is, with the "multipurpose
 map uses Xbox channel order" flag set on an Xbox `soso` and the type word
-zeroed ([h1-shaders.md](../../rewrites/native-render/h1-shaders.md), "Halo 1
+zeroed ([h1-shaders.md](../../../rewrites/native-render/h1-shaders.md), "Halo 1
 shader tags in the store").
 
 A vehicle's model is stored once as an asset, yet its friction and hover
@@ -234,7 +234,7 @@ The inputs hash covers a tag as converted, so a block kept sorted by string
 ID at build (an animation graph's modes, classes, types, actions) is a line
 in `Tree::losses` for the build to redo: `to_tag_set` lays every `jmad`'s
 lookup tree out by the IDs it mints (`sort_graph_lookups`, in
-[tag-repo.md](../../formats/tags/tag-repo.md)). Without it the engine's
+[tag-repo.md](../../../formats/tags/tag-repo.md)). Without it the engine's
 binary search misses a converted graph's actions and the first-person slot
 never binds an animation (`render.scene` counts
 `first_person_gather_pose_zero_no_slot_on` every frame).

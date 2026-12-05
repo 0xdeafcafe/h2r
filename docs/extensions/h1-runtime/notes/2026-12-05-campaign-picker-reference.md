@@ -8,7 +8,7 @@ Reference for [campaign-picker](../campaign-picker.md). Commit 6cfb99a77e.
 
 Three lists in the globals tag (`matg`) of `mainmenu.map`, each with free
 slots (as the multiplayer list has 38 for downloaded maps,
-[map-pack.md](../../formats/content/map-pack.md) 8.1):
+[map-pack.md](../../../formats/content/map-pack.md) 8.1):
 
 | list | where | element | on the owner's disc |
 |---|---|---|---|
@@ -29,7 +29,7 @@ element is the multiplayer list. Campaign 1's map ids are `100 * chapter + n`
 | `0x19c670` | returns the campaign data array `[0x4ee4e8]` |
 | `0x2c4ea0` | level select constructor (screen 11): **writes `0x54e7c0 = 1`**, takes the highest progress over the signed-in profiles (`0x190565`), adds each map id of `0x4ee4e8` in order and stops after the first above that progress. Each row's record comes from **`0x19c1f0(map id)`, which matches the map id alone**; its picture through `0x23625d`. With the lobby's second argument set, ids below `0x69` are skipped and progress is at least `0x68` |
 | `0x2b130a` / `0x2b136d` | the main menu's / the lobby's level-select loader (constructor flag 0 / 1); opened at `0x2b16d4` (via `0x149f49`) / `0x2bb923` |
-| `0x23643f` | the menu's campaign start: `0x19c270(0x54e7c0, 0x54e7c4)`, the scenario path copied into the options (`+0x1c`), ids into `+0x14`, `+0x18` ([level-boot.md](../../apps/app/level-boot.md)) |
+| `0x23643f` | the menu's campaign start: `0x19c270(0x54e7c0, 0x54e7c4)`, the scenario path copied into the options (`+0x1c`), ids into `+0x14`, `+0x18` ([level-boot.md](../../../apps/app/level-boot.md)) |
 | `0x19c270` | `(campaign, map)` to the start record: both ids compared |
 | `0x19c320` | scenario path to the start record, by basename |
 | `0x19c440` | `(campaign, map)` to the next level: smallest map id above it in the same campaign |
@@ -49,7 +49,7 @@ Nothing validates the records (no version, no CRC, unlike `patch.lvl`).
 
 Local player slots are 4 x `0xc70` at `0x54e8e0`; `+0` bit 4 is signed in and
 `+0x18` the profile's `0x1e0`-byte block, which is what is saved (`0x2153dd`
-through `0x2173d0`, [xapi.md](../../platform/xapi/xapi.md)). Setters change a
+through `0x2173d0`, [xapi.md](../../../platform/xapi/xapi.md)). Setters change a
 copy and hand it to `0x18fcc4`, which in a game marks the slot dirty
 (`0x18fb34`, flag `0x40`) and otherwise saves at once (`0x18fd20`).
 

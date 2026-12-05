@@ -5,7 +5,7 @@ Reference for [scripts](../scripts.md). Commit 6cfb99a77e.
 ## Halo 1's script tables in the scenario
 
 Offsets from the start of the `scnr` tag, same layout as the PC scenario (the
-BSP block at `0x5a4`: [map-format.md](../assets/map-format.md)). Data references
+BSP block at `0x5a4`: [map-format.md](../../assets/map-format.md)). Data references
 are 20 bytes: size `+0`, address `+0xc`.
 
 | Field | Layout | Evidence |
@@ -120,12 +120,12 @@ as a ladder everywhere b40 grew by 1,188 nodes and no longer fit its tag memory)
   the `MODES` table in any case, else the label lower-cased with `-` as `_`):
   a30's `"w-gunner"` becomes `warthog_g`; a10's `ct-driver` becomes
   `c_turret_ap_d`. `vehicle_load_magic`/`vehicle_unload` take a
-  `unit_seat_mapping` instead (table in [scripts-levels.md](scripts-levels.md#level-data-the-scripts-name)).
+  `unit_seat_mapping` instead (table in [scripts-levels.md](../scripts-levels.md#level-data-the-scripts-name)).
 
 ## Casts
 
 - **Casts.** Halo 2's interpreter casts every value to its node's type through a
-  table with no null check (`hs::castable`, [haloscript.md](../../../formats/hs/haloscript.md)).
+  table with no null check (`hs::castable`, [haloscript.md](../../../../formats/hs/haloscript.md)).
   A string literal stays a string only where that cast exists; elsewhere it
   becomes a hook of the expected type. A seat name where Halo 2 wants a
   `unit_seat_mapping` (`count << 16 | first`; retail `0x10004`) is written 0, an
@@ -142,7 +142,7 @@ as a ladder everywhere b40 grew by 1,188 nodes and no longer fit its tag memory)
   `dialog_flavor_captain` is eight lines with `(sleep -1)` between them, and
   a50's, b40's and c10's `kill_all_continuous` is one `(sleep -1 <script>)` per
   continuous script). Halo 2's `sleep` takes a negative duration as no sleep
-  (**E** `0x002087e0`, [hs_vm.md](../../../formats/hs/hs_vm.md)), so a plain
+  (**E** `0x002087e0`, [hs_vm.md](../../../../formats/hs/hs_vm.md)), so a plain
   mapping would restart every such continuous script each tick. A negative
   literal duration compiles as `sleep_forever` (builtin 20, **E** `0x00208750`:
   wake -2 on this thread or the named script; `wake` resumes), argument kept
@@ -170,7 +170,7 @@ as a ladder everywhere b40 grew by 1,188 nodes and no longer fit its tag memory)
   (`compile::OBJECT_NAME_TYPES`) that `resolves` says has no placement is stubbed
   and listed in `Compiled::unindexed`; a10's `fast_setup` opens and closes
   `cryotube_1`, which is built from the `vehi` definition and placed
-  ([rebuild.md](../objects/rebuild.md), "Vehicles with no template"), so a10
+  ([rebuild.md](../../objects/rebuild.md), "Vehicles with no template"), so a10
   stubs none. Every other call is guarded, since a placed name is still `none`
   when its object was never created: `(if (> (list_count x) 0) (unit_open x))`
   (`Compiled::guarded`). The unit casts to an object list (`0x0020a130` for a
@@ -179,7 +179,7 @@ as a ladder everywhere b40 grew by 1,188 nodes and no longer fit its tag memory)
   the retail short-to-boolean cast (`0x0020a020`) is `sete`, true for 0. Of the
   79 builtins with a unit or vehicle parameter, only these two reach an object
   unchecked. A cryotube with no physics model is placed but never created
-  (`vehicle_new` `0x000eeb80` refuses; [campaign-levels.md](campaign-levels.md),
+  (`vehicle_new` `0x000eeb80` refuses; [campaign-levels.md](../campaign-levels.md),
   "Engine caps and unchecked indices").
 
 ## Step 3 proof
@@ -208,4 +208,4 @@ Stubbed calls count outermost missing calls; a missing call's arguments go with
 it, so Halo 2 node counts are below Halo 1's. The table is the translation
 without command lists, unit builtins and AI controls, which compile calls that
 were stubbed here and add generated scripts: with them a10 needs more than
-retail's `0x9000` nodes ([scripts-levels.md](scripts-levels.md), "Syntax storage").
+retail's `0x9000` nodes ([scripts-levels.md](../scripts-levels.md), "Syntax storage").

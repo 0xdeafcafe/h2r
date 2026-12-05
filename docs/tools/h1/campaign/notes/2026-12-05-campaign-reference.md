@@ -10,7 +10,7 @@ alpha-tested `senv`, additive `schi`/`sotr`) picks a stem in `shared.map`;
 
 | Halo 1 | Draws on | Rule |
 |---|---|---|
-| `smet` meter (plasma gauges, warthog speedometer) | a pass and stem of its own (`shad::program::meter`, [h1-shaders.md](../../../rewrites/native-render/h1-shaders.md#smet-meter)) | no retail stem |
+| `smet` meter (plasma gauges, warthog speedometer) | a pass and stem of its own (`shad::program::meter`, [h1-shaders.md](../../../../rewrites/native-render/h1-shaders.md#smet-meter)) | no retail stem |
 | `senv` with detail maps | `tex_bump_detail_blend_detail` where the base has it (Coagulation, Beaver Creek, five campaign maps); else `tex_bump` with the primary detail | base alpha blends primary (0) and secondary (1) details, then micro detail, each a biased multiply |
 | normal `senv` with reflection cube (`+0x324`) | `tex_bump_env` | cube map; perpendicular/parallel colours (`+0x2a8`, `+0x2b4`) times specular brightness (`+0x290`) as facing/grazing tints; brightnesses (`+0x2f4`, `+0x2f8`) as facing/grazing brightness. A blended `senv` keeps its blend, no reflection. Other specular colours are black |
 | `swat` with ripple map | `water_pool` where the base has it (Delta Approach, Beaver Creek, Coagulation); else `one_alpha_env` | ripple map (`+0xc8`) as bump, tiled by `+0xc4`, scrolling at `+0xc0` along `+0xbc`; reflection map (`+0x9c`); retail's fresnel ramp. The four extra ripple layers (`+0x124`), base map and tints have no place on `water_pool` |
@@ -40,7 +40,7 @@ a10 is busiest with 175. The thirteen multiplayer scenarios have none.
 
 | Halo 1 | Halo 2 | Why |
 |---|---|---|
-| Assault rifle | SMG | both automatic ([multiplayer.md](../multiplayer/multiplayer.md)); a campaign has no variant to make it the battle rifle |
+| Assault rifle | SMG | both automatic ([multiplayer.md](../../multiplayer/multiplayer.md)); a campaign has no variant to make it the battle rifle |
 | Pistol | Magnum | same slot |
 | Plasma pistol, plasma rifle, needler, sniper, rocket launcher, shotgun | same | |
 | Fuel rod (`plasma_cannon`) | Fuel rod gun (`flak_cannon`) | |
@@ -57,11 +57,11 @@ a10 is busiest with 175. The thirteen multiplayer scenarios have none.
 
 | Step | State | Where |
 |---|---|---|
-| 1 Import and read: recognise the disc (title ID `4D530004`), extract and decompress maps, list tags | Built | `crates/tools/h1map`, `h2 h1 info\|tags\|bitmap`, `h2 import halo1`; [map-format.md](../assets/map-format.md); multiplayer maps convert in tests ([multiplayer.md](../multiplayer/multiplayer.md)) |
-| 2 Map builder: write a whole v8 map, proof by rebuilding a retail map tag by tag | Built; all 30 retail maps rebuild byte-identical, 18 also with every bitmap moved | `map::build`, `tags::rebuild` ([map-builder.md](../../../formats/map/map-builder.md)) |
+| 1 Import and read: recognise the disc (title ID `4D530004`), extract and decompress maps, list tags | Built | `crates/tools/h1map`, `h2 h1 info\|tags\|bitmap`, `h2 import halo1`; [map-format.md](../../assets/map-format.md); multiplayer maps convert in tests ([multiplayer.md](../../multiplayer/multiplayer.md)) |
+| 2 Map builder: write a whole v8 map, proof by rebuilding a retail map tag by tag | Built; all 30 retail maps rebuild byte-identical, 18 also with every bitmap moved | `map::build`, `tags::rebuild` ([map-builder.md](../../../../formats/map/map-builder.md)) |
 | 3 a30 walkable: geometry, collision, lightmaps, sky, shaders, one spawn | Built; a30 ran headless | `h2 import halo1 --only a30` (all ten levels, every BSP each) |
-| 4 Objects: weapons, equipment, vehicles, scenery, placed bipeds, the cyborg, machines, controls, light fixtures | Built | [tag-definitions.md](../../../formats/tags/tag-definitions.md) |
+| 4 Objects: weapons, equipment, vehicles, scenery, placed bipeds, the cyborg, machines, controls, light fixtures | Built | [tag-definitions.md](../../../../formats/tags/tag-definitions.md) |
 | 5 AI: characters, encounters to squads, generated pathfinding | Built | `h1campaign::ai`, `crates/formats/pathfind` |
 | 6 Scripts | Built, stubbed | `h1campaign::scripts` with `Missing::Stub` |
-| 7 Cutscenes, sound and dialogue, text and HUD, checkpoints | Built per level policy | [campaign-levels.md](campaign-levels.md) "Cutscenes" |
-| 8 Menus: picker, level list, per-campaign progress | Built, confirmed in game | [campaign-picker.md](../../../extensions/h1-runtime/campaign-picker.md) |
+| 7 Cutscenes, sound and dialogue, text and HUD, checkpoints | Built per level policy | [campaign-levels.md](../campaign-levels.md) "Cutscenes" |
+| 8 Menus: picker, level list, per-campaign progress | Built, confirmed in game | [campaign-picker.md](../../../../extensions/h1-runtime/campaign-picker.md) |
