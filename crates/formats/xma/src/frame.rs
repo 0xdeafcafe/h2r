@@ -369,7 +369,7 @@ impl FrameDecoder {
         if any_transmit {
             vec_counts_sent = r.bit()?;
             if vec_counts_sent {
-                let width = ((len + 3) / 4).ilog2() + 1;
+                let width = len.div_ceil(4).ilog2() + 1;
                 for &c in members {
                     let v = (r.read(width)? as usize) << 2;
                     if v > len {
