@@ -1268,6 +1268,7 @@ impl WorldPass {
         // pick them by: an eye's own camera while one walks.
         let sun_camera = native_render::immersive::walking_camera().unwrap_or(self.cull_camera);
         let frame = gpu.sun_frame(view, &sun_camera, &casters, &lights);
+        native_render::sun_world::set_cascades_live(frame.is_some());
         if frame.is_none() {
             native_render::local_shadows::withdraw(&t.device);
             note_no_sun(&self.ready, gpu.has_sun());
