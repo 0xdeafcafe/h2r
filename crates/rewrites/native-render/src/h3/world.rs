@@ -14,7 +14,7 @@
 
 use std::collections::HashMap;
 
-use content::lightmap_bundle::{Bundle, ShLevel, f16_pack, f16_unpack};
+use content::lightmap_bundle::{Bundle, Exposure, ShLevel, f16_pack, f16_unpack};
 use content::texture_pack::Curve;
 use tags::h3_shader::{Family, Halo3Shader, LAYERS, Map};
 
@@ -22,18 +22,53 @@ use crate::gpu::{Image, texture};
 use crate::program::ViewInputs;
 use crate::world::World;
 
-/// The exposure of a level with no Halo 3 light ([`auto_exposure`]);
+/// The exposure of a level with no camera exposure ([`exposure`]);
 /// `g_exposure.x` of `static_per_pixel` multiplies the lit colour.
 pub const EXPOSURE: f32 = 1.0;
 
-/// The exposure a level is drawn with: Halo 3 sets `g_exposure` each
-/// frame from the camera's auto exposure, whose settings are not read.
-/// This stands for it with one value a level (**S**): the one that draws
-/// an albedo under the bundle's mean light at that albedo, `pi / Y` with
-/// `Y` the luminance of the mean lit texel's irradiance averaged over the
-/// six axis normals. [`EXPOSURE`] with no bundle or no light.
-pub fn auto_exposure(bundle: Option<&Bundle>) -> f32 {
-    let Some(b) = bundle else { return EXPOSURE };
+/// The scale of retail's `g_exposure.x` over `2^stops`: the `f32` at
+/// default.xex 0x82000c3c (0x3f2b5ff5), applied by 0x8216bce0.
+pub const EXPOSURE_SCALE: f32 = f32::from_bits(0x3f2b_5ff5);
+
+/// `g_exposure.x` (pixel constant c0) for `stops`, as default.xex
+/// computes it (0x8216bce0 into 0x8216edb0): `0.66943 * 2^stops`, with
+/// no scripted exposure.
+pub fn exposure_of_stops(stops: f32) -> f32 {
+    EXPOSURE_SCALE * stops.exp2()
+}
+
+/// The stops retail settles on for `target`: clamped to the settings'
+/// bounds as default.xex 0x8216b4b8 does it (a target at or past the
+/// maximum, or a minimum past it, takes the maximum).
+pub fn clamp_stops(target: f32, e: &Exposure) -> f32 {
+    if target.max(e.minimum) >= e.maximum {
+        e.maximum
+    } else if target > e.minimum {
+        target
+    } else {
+        e.minimum
+    }
+}
+
+/// The exposure a level is drawn with, `g_exposure.x`, from the camera
+/// exposure its bundle carries ([`Exposure`]): `0.66943 * 2^stops`,
+/// `stops` clamped to the settings' bounds (**V**). With the luminance
+/// feedback off the target is the settings' `exposure`; with it on, the
+/// target retail settles on depends on the frame's measured luminance,
+/// which is not drawn: the stops that draw an albedo under the bundle's
+/// mean light at that albedo stand for it (**S**, [`mean_light_stops`]).
+/// [`EXPOSURE`] with no bundle or no camera exposure.
+pub fn exposure(bundle: Option<&Bundle>) -> f32 {
+    let Some((b, e)) = bundle.and_then(|b| Some((b, b.manifest.exposure?))) else { return EXPOSURE };
+    let target = if e.auto { mean_light_stops(b) } else { e.exposure };
+    exposure_of_stops(clamp_stops(target, &e))
+}
+
+/// The stops whose `g_exposure.x` draws an albedo under the bundle's
+/// mean light at that albedo: `log2(pi / (Y * 0.66943))`, `Y` the
+/// luminance of the mean lit texel's irradiance averaged over the six
+/// axis normals; white light (`Y = 1`) with no lit texel.
+pub fn mean_light_stops(b: &Bundle) -> f32 {
     let levels: Vec<&ShLevel> = b.sh_pages.iter().filter_map(|p| p.mips.first()).collect();
     let m = mean_texel(&levels);
     let sample = content::lightmap_bundle::Sample::Halo3 { sh: m.map(|v| [v[0], v[1], v[2]]), dominant: [m[0][3], m[1][3], m[2][3]] };
@@ -46,7 +81,8 @@ pub fn auto_exposure(bundle: Option<&Bundle>) -> f32 {
         })
         .sum::<f32>()
         / 6.0;
-    if y.is_finite() && y > 1e-6 { std::f32::consts::PI / y } else { EXPOSURE }
+    let y = if y.is_finite() && y > 1e-6 { y } else { 1.0 };
+    (std::f32::consts::PI / (y * EXPOSURE_SCALE)).log2()
 }
 
 /// One stored Halo 3 material of the level.
@@ -161,7 +197,8 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, exposure: f32, curves: [[C
 /// The floats of the per-batch uniform block.
 pub const BATCH_FLOATS: usize = 88;
 
-/// The two bind group layouts: group 0 the view block, group 1 the batch.
+/// The two bind group layouts: group 0 the view block and the maps'
+/// sampler ([`wrap_sampler`]), group 1 the batch.
 pub struct Layouts {
     pub frame: wgpu::BindGroupLayout,
     pub batch: wgpu::BindGroupLayout,
@@ -193,11 +230,11 @@ impl Layouts {
         };
         let frame = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("h3 frame"),
-            entries: &[uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT)],
+            entries: &[uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT), sampler(1)],
         });
         let mut entries = vec![uniform(0, wgpu::ShaderStages::FRAGMENT)];
         entries.extend((1..15).map(texture));
-        entries.extend([sampler(15), sampler(16)]);
+        entries.push(sampler(16));
         let batch = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("h3 batch"), entries: &entries });
         Self { frame, batch }
     }
@@ -300,12 +337,41 @@ pub fn pipeline(
 
 type Built = (Family, wgpu::TextureFormat, wgpu::TextureFormat, wgpu::StencilState);
 
+/// The Texture Filtering row's anisotropy clamps, in the order of
+/// [`H3World`]'s view groups: Retail's own (none), then 4x, 8x and 16x.
+pub const WRAP_CLAMPS: [Option<u16>; 4] = [None, Some(4), Some(8), Some(16)];
+
+/// The sampler the family's maps (base, detail, bump, blend) read through:
+/// trilinear and repeating, its anisotropy the Texture Filtering row's
+/// clamp (`options::TextureFiltering::clamp`) as Halo 2's plain world
+/// fetches are raised (`program::raised_sampler_descriptor`); 1 at Retail.
+pub fn wrap_sampler(clamp: Option<u16>) -> wgpu::SamplerDescriptor<'static> {
+    wgpu::SamplerDescriptor {
+        label: Some("h3 wrap"),
+        address_mode_u: wgpu::AddressMode::Repeat,
+        address_mode_v: wgpu::AddressMode::Repeat,
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        mipmap_filter: wgpu::MipmapFilterMode::Linear,
+        anisotropy_clamp: clamp.unwrap_or(1).max(1),
+        ..Default::default()
+    }
+}
+
+/// The index into [`WRAP_CLAMPS`] of the row now drawing.
+pub fn wrap_index() -> usize {
+    let now = crate::options::texture_filtering_clamp();
+    WRAP_CLAMPS.iter().position(|&c| c == now).unwrap_or(0)
+}
+
 /// A level's Halo 3 materials, bound.
 pub struct H3World {
     looks: HashMap<u16, H3Look>,
     layouts: Layouts,
     frame: wgpu::Buffer,
-    frame_group: wgpu::BindGroup,
+    /// The view group with each of [`WRAP_CLAMPS`]' samplers: the row's
+    /// change reaches the next batch bound, and makes no pipeline.
+    frame_groups: Vec<wgpu::BindGroup>,
     groups: Vec<Option<wgpu::BindGroup>>,
     pipelines: HashMap<Built, wgpu::RenderPipeline>,
 }
@@ -338,20 +404,20 @@ impl H3World {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let frame_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("h3 frame"),
-            layout: &layouts.frame,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: frame.as_entire_binding() }],
-        });
-        let wrap = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("h3 wrap"),
-            address_mode_u: wgpu::AddressMode::Repeat,
-            address_mode_v: wgpu::AddressMode::Repeat,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            ..Default::default()
-        });
+        let frame_groups = WRAP_CLAMPS
+            .iter()
+            .map(|&clamp| {
+                let wrap = device.create_sampler(&wrap_sampler(clamp));
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("h3 frame"),
+                    layout: &layouts.frame,
+                    entries: &[
+                        wgpu::BindGroupEntry { binding: 0, resource: frame.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&wrap) },
+                    ],
+                })
+            })
+            .collect();
         let clamped = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("h3 lightmap"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -440,11 +506,10 @@ impl H3World {
             let tv = wgpu::BindingResource::TextureView;
             let mut entries = vec![wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }];
             entries.extend(views.iter().chain(&page.layers).enumerate().map(|(i, v)| wgpu::BindGroupEntry { binding: 1 + i as u32, resource: tv(v) }));
-            entries.push(wgpu::BindGroupEntry { binding: 15, resource: wgpu::BindingResource::Sampler(&wrap) });
             entries.push(wgpu::BindGroupEntry { binding: 16, resource: wgpu::BindingResource::Sampler(&clamped) });
             groups.push(Some(device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("h3 batch"), layout: &layouts.batch, entries: &entries })));
         }
-        Some(Self { looks, layouts, frame, frame_group, groups, pipelines: HashMap::new() })
+        Some(Self { looks, layouts, frame, frame_groups, groups, pipelines: HashMap::new() })
     }
 
     /// Whether `material` draws as a Halo 3 look.
@@ -484,8 +549,9 @@ impl H3World {
         true
     }
 
-    /// Batch `index`'s pipeline, view group and own group, when the
-    /// pipelines for these formats are made.
+    /// Batch `index`'s pipeline, view group (with the Texture Filtering
+    /// row's sampler, [`wrap_index`]) and own group, when the pipelines
+    /// for these formats are made.
     pub fn batch(
         &self,
         index: usize,
@@ -496,7 +562,7 @@ impl H3World {
     ) -> Option<(&wgpu::RenderPipeline, &wgpu::BindGroup, &wgpu::BindGroup)> {
         let family = self.looks.get(&material)?.shader.family;
         let pipeline = self.pipelines.get(&(family, color, depth, stencil.clone()))?;
-        Some((pipeline, &self.frame_group, self.groups.get(index)?.as_ref()?))
+        Some((pipeline, &self.frame_groups[wrap_index()], self.groups.get(index)?.as_ref()?))
     }
 
     /// What a world packet drawing `material`'s batches reports to the

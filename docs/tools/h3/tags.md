@@ -1,6 +1,6 @@
 # Halo 3 tag definitions: typed groups read from a map
 
-Status: Built (slice 2 of [import.md](import.md)): 18 groups plus the four sound groups of [sound.md](sound.md). `h3map` turns a tag's bytes into a tree of named values and back, byte for byte; the round trip is proved on Guardian.
+Status: Built (slice 2 of [import.md](import.md)): 18 groups, `cfxs` (its exposure fields, [materials.md](materials.md) "Exposure") and the four sound groups of [sound.md](sound.md). `h3map` turns a tag's bytes into a tree of named values and back, byte for byte; the round trip is proved on Guardian.
 Code: `crates/tools/h3map/src/def.rs` (definitions), `tag.rs` (read, write), `defs/` (one file per group). Tests: `tag_tests.rs`; disc tier `cargo xtask test --disc -p h3map`.
 Switch: none. Evidence and rationale (why a text format of our own, group sizes): [notes/2026-12-05-tags-evidence.md](notes/2026-12-05-tags-evidence.md).
 

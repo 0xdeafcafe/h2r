@@ -225,3 +225,45 @@ fn false_colour(lum: f32) -> [u8; 3] {
     let k = f - i as f32;
     std::array::from_fn(|c| ((ramp[i][c] * (1.0 - k) + ramp[i + 1][c] * k) * 255.0).round() as u8)
 }
+
+/// A `cfxs` root of invented values: `flags`, then exposure 0.5, the
+/// bounds 1 and 3, the target -4.
+fn cfxs(flags: u16) -> h3map::Tag {
+    struct Mem(Vec<u8>);
+    impl h3map::tag::TagMemory for Mem {
+        fn read_addr(&mut self, _addr: u32, len: usize) -> h3map::Result<Vec<u8>> {
+            Ok(self.0[..len].to_vec())
+        }
+    }
+    let mut b = vec![0u8; 0xe4];
+    b[0..2].copy_from_slice(&flags.to_be_bytes());
+    for (at, v) in [(0x4, 0.5f32), (0x10, 1.0), (0x14, 3.0), (0x18, -4.0)] {
+        b[at..at + 4].copy_from_slice(&v.to_be_bytes());
+    }
+    let def = h3map::def::group(FourCc::new("cfxs").unwrap()).unwrap();
+    h3map::tag::read_root(&mut Mem(b), TagId(0), 0, def).unwrap()
+}
+
+/// The exposure fields read as default.xex applies them: bit 2 the
+/// luminance feedback, bit 0 settings that pass on to the next tag.
+#[test]
+fn a_camera_effects_tag_gives_its_exposure_or_passes_on() {
+    let want = Exposure { auto: false, exposure: 0.5, minimum: 1.0, maximum: 3.0, auto_target: -4.0 };
+    assert_eq!(exposure(&cfxs(0x10).root).unwrap(), Some(want));
+    assert_eq!(exposure(&cfxs(0x14).root).unwrap(), Some(Exposure { auto: true, ..want }));
+    assert_eq!(exposure(&cfxs(0x15).root).unwrap(), None);
+}
+
+/// Guardian's scenario names its own camera effects, with the luminance
+/// feedback on and the exposure held between 1.25 and 2.5 stops.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_guardian_lighting_carries_the_camera_exposure() {
+    let Some(l) = guardian_lighting() else { return };
+    let e = l.bundle.manifest.exposure.expect("guardian's camera_effects");
+    eprintln!("guardian exposure: {e:?}");
+    assert_eq!(
+        e,
+        Exposure { auto: true, exposure: 0.0, minimum: 1.25, maximum: 2.5, auto_target: f32::from_bits(0xc08f_2a72) }
+    );
+}

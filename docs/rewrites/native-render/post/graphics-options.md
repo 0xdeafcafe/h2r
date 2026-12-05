@@ -167,6 +167,8 @@ Code: `gfx::translate::SamplerKey::from_stage_raised` (the filter rule), `progra
 
 A change of the row reaches the next draw of every world layer. The groups a load builds remember the clamp they were made with: the world's material programs (`ProgramSet`: each batch's group, the animated frame groups, and the relight and sun groups when installed) and the fog and later layers' sets (`fog_gpu::FogSet`, layers 1, 5, 7, 8, 16 and 20: each page's groups and frame groups). Before a draw, the step that makes the pipelines (`GpuWorld`'s `selection_refusal` and `prepare_pipelines` for `ProgramSet::refilter`, `FogSet::prepare_pipelines_stencil` for `FogSet::refilter`) compares the row's clamp with that one and, when they differ, binds those groups again from the kept stage views and lightmap pages. A material's pages and pipelines are not rebuilt.
 
+Halo 3's world families (`h3::world::H3World`) read their maps through one sampler in their view group, which holds one group per row (`WRAP_CLAMPS`); `batch` binds the row's, so a change reaches the next batch and rebuilds nothing. Test: `h3_world_the_maps_sampler_follows_the_texture_filtering_row`.
+
 The groups made for each view already read the row when they are made: the passes that sample engine textures (`FogSet::supply`), the water (`WaterSet::groups_for`) and the accumulation groups (`ProgramSet::accumulation_group`). Tests: `program::tests::a_change_of_texture_filtering_binds_the_world_groups_again_at_the_next_draw`, `fog_gpu::selection_tests::a_change_of_texture_filtering_binds_the_layer_groups_again_at_the_next_draw`.
 
 ### Ambient Occlusion

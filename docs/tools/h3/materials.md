@@ -77,7 +77,7 @@ albedo        = base * detail * 4.59479 * albedo_color
 n             = bump ? T/B/N * (bump.xy * 2 - 1, z rebuilt) : interpolated normal
 E             = xps_lightmap_halo3(sh0..sh3 at the lightmap uv, n)     the bundle's evaluator
 out           = sqrt(max(albedo * E / pi * diffuse_coefficient * exposure, 0))   ldr_gamma2's sqrt
-exposure      = pi / Y(mean lit texel's irradiance over the six axes)    h3::world::auto_exposure
+exposure      = 0.66943 * 2^clamp(stops)                                h3::world::exposure ("Exposure")
 ```
 
 The albedo arm is the retail albedo entry point's (its disassembly, `disc_the_common_rmsh_static_pixel_shaders_disassemble`):
@@ -132,6 +132,24 @@ Each option's albedo entry point (sets 113 `constant_color`, 125 `two_detail`, 1
 
 `alpha_test=simple` writes the `alpha_test_map` texel's alpha to `oC0.w` in both entry points; the test itself is the render state's, whose reference is not read (**S**: 0.5, `h3::reference::ALPHA_REFERENCE`). A pixel under it is discarded. The second map and the alpha test map take layer 2's base and detail slots (grey and white where the material names none).
 
+### Exposure
+
+`g_exposure` is pixel constant c0, written each frame by default.xex 0x8216edb0 from the view's exposure; `g_alt_exposure` is c12 ([notes/2026-12-06-exposure-evidence.md](notes/2026-12-06-exposure-evidence.md)).
+
+```text
+cfxs  = scnr.camera_effects (exposure_flags bit 0: pass on to the next tag, the globals')   0x8216ae48
+stops = auto_exposure ? the feedback's target : exposure                                   0x8216b4b8
+stops = clamp(stops, exposure_minimum, exposure_maximum)                                   0x8216b4b8
+g_exposure   = (0.66943 * 2^stops, 2^hdr, 1 / 2^mips, 1 / 2^mips)                           0x8216bce0, 0x8216edb0
+g_alt_exposure = (x, g_exposure.x * x, 0, 0), x = 2^(state.0x15c - stops)                   0x8244ccb8
+```
+
+The import carries the scenario's exposure fields in the lightmap bundle's manifest (`content::lightmap_bundle::Exposure`, `h3convert::lighting::exposure`); `h3::world::exposure` draws with them. Guardian's: the feedback on, 1.25 to 2.5 stops, so `g_exposure.x` is 1.59 to 3.79.
+
+The feedback (**S**): retail measures the frame's luminance (the `aux_exposure` chain, read back as a half) and moves the stops toward `auto_exposure_target` plus last frame's stops minus that measure. The frame is not measured here: the stops that draw an albedo under the bundle's mean light at that albedo, `log2(pi / (Y * 0.66943))`, stand for the target (`h3::world::mean_light_stops`), then the retail clamp applies.
+
+On Guardian that target is about 4.2 stops, so it draws at the 2.5 maximum. With the feedback off the target is `exposure`. A bundle with no exposure draws at 1, logged (`halo3_bundle`).
+
 ## The terrain family
 
 Picks drawn (`h3convert::shader::TERRAIN`): `material_0` to `material_2` each `diffuse_only`, `diffuse_plus_specular` or `off`, not all off; `material_3=off`. `blending` and `environment_map` take any option. Each drawn layer reads `base_map_m_<i>`, `detail_map_m_<i>` and `bump_map_m_<i>`; a `diffuse_plus_specular` layer also reads `diffuse_coefficient_m_<i>`, a `diffuse_only` one lights at 1. An off layer between drawn ones keeps its place, undrawn (flag bit `4 + i` clear). The stored `albedo_color` is `global_albedo_tint.x` in red, green and blue.
@@ -162,7 +180,7 @@ Where every weight is 0 the family draws black and lights the interpolated norma
 
 `Drawn::Halo3` (`tags::material`) picks a shader of group `rmsh` (both families) before any Halo 2 rule. The glue (`native_world_glue.rs`) takes each cluster part with positions and texture coordinates and installs it with `ProgramSet::install_h3`, maps from the pack by key (`halo3_map`). Placed instances of a Halo 3 material are refused, named. Lighting is the BSP's bundle by structure checksum (`halo3_bundle`); with none the family draws in white light and logs it.
 
-`H3World` (`native_render::h3::world`) shares Halo 1's view block, frame uniform and world-pass hooks (`ProgramSet::family_batch`, `family_described`, `family_pipelines`, [h1-shaders.md](../../rewrites/native-render/h1-shaders.md)). A batch binds a uniform block (the maps' curves, the drawn layers, each layer's transforms, coefficient and bump flag), nine maps (three per layer: white, grey 128, flat when absent), the blend map (white when absent) and the page's four SH layers, or a 1 x 1 mean lit texel for a part with no page. One WGSL (`standard.wgsl`) draws both families: the uniform's terrain flag turns the blend on.
+`H3World` (`native_render::h3::world`) shares Halo 1's view block, frame uniform and world-pass hooks (`ProgramSet::family_batch`, `family_described`, `family_pipelines`, [h1-shaders.md](../../rewrites/native-render/h1-shaders.md)). A batch binds a uniform block (the maps' curves, the drawn layers, each layer's transforms, coefficient and bump flag), nine maps (three per layer: white, grey 128, flat when absent), the blend map (white when absent) and the page's four SH layers, or a 1 x 1 mean lit texel for a part with no page. One WGSL (`standard.wgsl`) draws both families: the uniform's terrain flag turns the blend on. The maps' sampler (`h3::world::wrap_sampler`) is in the view group, one group per Texture Filtering row: its anisotropy is the row's clamp, 1 at Retail, as Halo 2's plain world fetches are raised.
 
 ## What the ports need
 
@@ -193,8 +211,8 @@ Rolled up in [import.md](import.md), "What's left".
 - The two interpolators the lighting pass multiplies and adds are read as fog from their use, not from the vertex shader.
 - The fetch's gamma (**S**): that it follows each image's `curve`, the gamma-2 curve as `c * c` (Xenos fetches a piecewise-linear gamma), and `unknown` read as gamma 2.
 - The terrain's `detail_bump_m_<i>`: retail adds it to the layer's bump (both as fetched); the batch has no texture slot left for three more maps (16), so it is left out.
-- Exposure (**S**): retail's `g_exposure` comes from the camera's auto exposure, whose settings are not read; `auto_exposure` stands for it with one value a level. The output's `sqrt` follows `ldr_gamma2` into Halo 2's frame.
+- Exposure (**S**): the luminance feedback's target ("Exposure"); the clamp, the scale and the settings are retail's. No scripted exposure (the TLS block at `r13 + 0xe0`, zero on a multiplayer map as far as read). The output's `sqrt` follows `ldr_gamma2` into Halo 2's frame.
 - `disc_guardian_renders_through_the_standard_family` writes `diagnostics.txt` beside its pictures: each native material's family, `albedo_color`, blend map and layers (coefficient, bump, transforms), each map's curve and mean texel before and after it, the bundle's mean light, the exposure, the pack's size and the coverage by triangle area per option set.
 - Culling: Halo 3's cull mode per material is not read.
-- `g_alt_exposure` (**S**): the self-illumination's exposure, set by the camera, taken as 1.
+- `g_alt_exposure` (**S**): the self-illumination's exposure, taken as 1; retail's is `2^(state.0x15c - stops)` (0x8244ccb8), whose `0x15c` is not traced.
 - The alpha test's reference (**S**): in the render state, not the ucode; taken as 0.5.
