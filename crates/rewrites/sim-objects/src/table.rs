@@ -142,6 +142,62 @@ pub struct ObjectTable {
     /// The last [`PoolMem`] shape built, with the pool's stamp it was
     /// built at. Not state.
     shape: Mutex<Option<std::sync::Arc<PoolShape>>>,
+    /// The guest's headers and bitmap words as the table last agreed with
+    /// them ([`HeaderShadow`]): a listed read compares a written page's
+    /// headers with it and visits the slots whose bytes changed alone.
+    /// Interior, so a scatter that takes `&self` keeps it. Not state.
+    shadow: Mutex<HeaderShadow>,
+}
+
+/// The guest's object headers and bitmap words as they stood when the table
+/// last agreed with the guest (docs/rewrites/sim-objects/sim-rewrite-objects.md,
+/// "Reading the guest again"): set by a whole read, kept by a listed read
+/// for the slots it visits and by [`ObjectTable::scatter_slots_at`] for the
+/// slots it puts. While the table is clean its own headers and bits are
+/// these bytes, so a slot whose guest header and bit still equal them needs
+/// no visit, whatever else the guest wrote on their page. Valid only for
+/// the array it names; a whole scatter or a failed read drops it.
+#[derive(Default)]
+struct HeaderShadow {
+    /// `(data, bitmap, high_water)` of the array the bytes are of.
+    array: Option<(u32, u32, u32)>,
+    /// `high_water * 12` bytes of headers.
+    headers: Vec<u8>,
+    /// `ceil(high_water / 32) * 4` bytes of bitmap words.
+    words: Vec<u8>,
+}
+
+impl HeaderShadow {
+    /// Whether the bytes are of the array `array`.
+    fn is_of(&self, array: (u32, u32, u32)) -> bool {
+        self.array == Some(array)
+            && self.headers.len() == (array.2 * STRIDE) as usize
+            && self.words.len() == (array.2.div_ceil(32) * 4) as usize
+    }
+
+    /// The whole array's headers and words, as a whole read found them.
+    fn set(&mut self, array: (u32, u32, u32), headers: &[u8], words: &[u8]) {
+        self.array = Some(array);
+        self.headers.clear();
+        self.headers.extend_from_slice(headers);
+        self.words.clear();
+        self.words.extend_from_slice(words);
+    }
+
+    /// Slot `slot`'s header and the word its bit sits in, as the guest now
+    /// holds them; past the array the shadow is of, the shadow goes.
+    fn put(&mut self, (data, bitmap): (u32, u32), slot: u16, header: &[u8; STRIDE as usize], word: [u8; 4]) {
+        let s = u32::from(slot);
+        match self.array {
+            Some((d, b, high)) if d == data && b == bitmap && s < high => {
+                let at = (s * STRIDE) as usize;
+                self.headers[at..at + STRIDE as usize].copy_from_slice(header);
+                let w = (s >> 5) as usize * 4;
+                self.words[w..w + 4].copy_from_slice(&word);
+            }
+            _ => self.array = None,
+        }
+    }
 }
 
 /// Each slot's body as the guest last had it when the table read it, by
@@ -252,6 +308,35 @@ impl BodyIndex {
     }
 }
 
+/// The slots below `high` whose bit in the bitmap words `first..=last`
+/// differs from the shadow's, onto `visit`; the words read in one read
+/// into `buf`.
+fn changed_bits<M: Mem + ?Sized>(
+    m: &M,
+    buf: &mut Vec<u8>,
+    shadow: &HeaderShadow,
+    bitmap: u32,
+    (first, last): (u32, u32),
+    high: u32,
+    visit: &mut Vec<u16>,
+) -> Result<(), Fault> {
+    buf.resize(((last - first + 1) * 4) as usize, 0);
+    m.read_bytes(bitmap + first * 4, buf)?;
+    for (i, guest) in buf.chunks_exact(4).enumerate() {
+        let w = first as usize + i;
+        let held = &shadow.words[w * 4..w * 4 + 4];
+        let mut changed = u32::from_le_bytes(guest.try_into().expect("four bytes")) ^ u32::from_le_bytes(held.try_into().expect("four bytes"));
+        while changed != 0 {
+            let slot = w as u32 * 32 + changed.trailing_zeros();
+            changed &= changed - 1;
+            if slot < high {
+                visit.push(slot as u16);
+            }
+        }
+    }
+    Ok(())
+}
+
 impl Default for ObjectTable {
     fn default() -> Self {
         Self::new(OBJECT_CAPACITY, OBJECT_NAME)
@@ -277,6 +362,7 @@ impl ObjectTable {
             read_at: None,
             body_buf: Mutex::default(),
             shape: Mutex::default(),
+            shadow: Mutex::default(),
         }
     }
 
@@ -473,6 +559,7 @@ impl ObjectTable {
             graves: Mutex::default(),
             body_buf: Mutex::default(),
             shape: Mutex::default(),
+            shadow: Mutex::default(),
         }
     }
 
@@ -560,6 +647,7 @@ impl ObjectTable {
             graves: Mutex::default(),
             body_buf: Mutex::default(),
             shape: Mutex::default(),
+            shadow: Mutex::default(),
         })
     }
 
@@ -619,9 +707,11 @@ impl ObjectTable {
         }
         let listed = pages.filter(|w| self.listable(array, w));
         let mut bufs = std::mem::take(&mut self.bufs);
+        // Out of the table while the read runs: a read that fails leaves none.
+        let mut shadow = std::mem::take(self.shadow.get_mut().unwrap_or_else(|e| e.into_inner()));
         let read = match &listed {
-            Some(w) => self.read_listed(m, &mut bufs, array, unwritten, w),
-            None => self.read_slots(m, &mut bufs, array, unwritten, strict),
+            Some(w) => self.read_listed(m, &mut bufs, &mut shadow, array, unwritten, w),
+            None => self.read_slots(m, &mut bufs, &mut shadow, array, unwritten, strict),
         };
         self.bufs = bufs;
         match read {
@@ -649,6 +739,7 @@ impl ObjectTable {
         }
         self.data_addr = data;
         self.clear_dirty();
+        *self.shadow.get_mut().unwrap_or_else(|e| e.into_inner()) = shadow;
         Ok(true)
     }
 
@@ -669,10 +760,12 @@ impl ObjectTable {
     /// Every other slot's header, bit and body lie on pages the guest did
     /// not write since the last read, which left the table as the guest
     /// had them. The index is rebuilt when a visited slot's body moved.
+    #[allow(clippy::too_many_arguments)]
     fn read_listed<M: Mem + ?Sized>(
         &mut self,
         m: &M,
         bufs: &mut ReadBufs,
+        shadow: &mut HeaderShadow,
         (data, bitmap, high): (u32, u32, u32),
         unwritten: &dyn crate::Unwritten,
         w: &crate::WrittenPages<'_>,
@@ -680,14 +773,27 @@ impl ObjectTable {
         let (headers_end, words_len) = (data + high * STRIDE, high.div_ceil(32) * 4);
         let mut visit = std::mem::take(&mut bufs.visit);
         visit.clear();
+        // With the shadow of this array, a listed page's headers and words
+        // are compared with it and only the slots whose bytes changed are
+        // visited; without, every slot on the page.
+        let shadowed = shadow.is_of((data, bitmap, high));
         for (a, b) in w.ranges() {
             let (lo, hi) = (a.max(data), b.min(headers_end));
             if lo < hi {
-                visit.extend(((lo - data) / STRIDE..=(hi - 1 - data) / STRIDE).map(|s| s as u16));
+                let slots = (lo - data) / STRIDE..=(hi - 1 - data) / STRIDE;
+                if shadowed {
+                    self.changed_headers(m, bufs, shadow, data, slots, &mut visit)?;
+                } else {
+                    visit.extend(slots.map(|s| s as u16));
+                }
             }
             let (lo, hi) = (a.max(bitmap), b.min(bitmap + words_len));
             if lo < hi {
-                visit.extend(((lo - bitmap) * 8..((hi - bitmap) * 8).min(high)).map(|s| s as u16));
+                if shadowed {
+                    changed_bits(m, &mut bufs.body, shadow, bitmap, ((lo - bitmap) / 4, (hi - 1 - bitmap) / 4), high, &mut visit)?;
+                } else {
+                    visit.extend(((lo - bitmap) * 8..((hi - bitmap) * 8).min(high)).map(|s| s as u16));
+                }
             }
         }
         for page in w.pages {
@@ -719,6 +825,7 @@ impl ObjectTable {
                 m.read_bytes(bitmap + (s >> 5) * 4, &mut word)?;
             }
             self.read_slot(m, bufs, slot, &h, u32::from_le_bytes(word), unwritten, false)?;
+            shadow.put((data, bitmap), slot, &h, word);
             let now = self
                 .pool
                 .handle_at(slot)
@@ -731,6 +838,16 @@ impl ObjectTable {
         if moved {
             self.bodies.rebuild(&self.pool, (data, bitmap, high));
         }
+        // No shadow of this array (a whole scatter dropped it): every slot's header and bit now
+        // agree with the table, those visited and those on pages no store reached, so the
+        // guest's are the shadow. A read that fails leaves none, as before.
+        if !shadowed {
+            bufs.headers.resize((high * STRIDE) as usize, 0);
+            bufs.words.resize(words_len as usize, 0);
+            if m.read_bytes(data, &mut bufs.headers).is_ok() && m.read_bytes(bitmap, &mut bufs.words).is_ok() {
+                shadow.set((data, bitmap, high), &bufs.headers, &bufs.words);
+            }
+        }
         Ok(true)
     }
 
@@ -739,6 +856,7 @@ impl ObjectTable {
         &mut self,
         m: &M,
         bufs: &mut ReadBufs,
+        shadow: &mut HeaderShadow,
         (data, bitmap, high): (u32, u32, u32),
         unwritten: &dyn crate::Unwritten,
         strict: bool,
@@ -766,8 +884,39 @@ impl ObjectTable {
                 }
             }
         }
+        if matches!(done, Ok(true)) {
+            shadow.set((data, bitmap, high), &headers, &words);
+        }
         (bufs.headers, bufs.words) = (headers, words);
         done
+    }
+
+    /// The slots of `slots` whose guest header differs from the shadow's,
+    /// or which the table holds live with no body read from the guest yet
+    /// (a read visits those to take the guest's body as its baseline),
+    /// onto `visit`. The headers are read in one read.
+    fn changed_headers<M: Mem + ?Sized>(
+        &self,
+        m: &M,
+        bufs: &mut ReadBufs,
+        shadow: &HeaderShadow,
+        data: u32,
+        slots: std::ops::RangeInclusive<u32>,
+        visit: &mut Vec<u16>,
+    ) -> Result<(), Fault> {
+        let (first, last) = (*slots.start(), *slots.end());
+        let page = &mut bufs.body;
+        page.resize(((last - first + 1) * STRIDE) as usize, 0);
+        m.read_bytes(data + first * STRIDE, page)?;
+        for (i, guest) in page.chunks_exact(STRIDE as usize).enumerate() {
+            let slot = first + i as u32;
+            let at = (slot * STRIDE) as usize;
+            let unread = self.pool.handle_at(slot as u16).is_some() && !self.imported.has(slot as u16);
+            if guest != &shadow.headers[at..at + STRIDE as usize] || unread {
+                visit.push(slot as u16);
+            }
+        }
+        Ok(())
     }
 
     /// One slot of [`Self::read_slots`], from its guest header `h` and the
@@ -1102,16 +1251,32 @@ impl ObjectTable {
         if !self.agrees_with(m)? {
             return Ok(false);
         }
-        let Some((lo, hi)) = self.read_span() else { return Ok(false) };
-        if !unwritten.unwritten(lo, hi - lo) {
+        // Each part on its own, not the span around them all: a write to a
+        // page between the headers and the bodies (another array) is no
+        // write to the table. With the pages listed, a part is answered
+        // from the list, which costs the pages written, not the part's.
+        let listed = unwritten.written_pages();
+        let clear = |addr: u32, len: u32| {
+            len == 0
+                || match &listed {
+                    Some(w) if w.covers(addr, len) => !w.touches(addr, len),
+                    _ => unwritten.unwritten(addr, len),
+                }
+        };
+        let Some((data, bitmap, high)) = self.bodies.array.or(self.bodies.stale) else { return Ok(false) };
+        if !clear(data, high * STRIDE) || !clear(bitmap, high.div_ceil(32) * 4) {
+            return Ok(false);
+        }
+        let extent = if self.bodies.array.is_some() { self.bodies.extent } else { BodyIndex::extent_of(&self.pool) };
+        if extent.is_some_and(|(lo, hi)| !clear(lo, hi - lo)) {
             return Ok(false);
         }
         let (base, size) = self.heap.region();
-        if size != 0 && !unwritten.unwritten(base, size) {
+        if !clear(base, size) {
             return Ok(false);
         }
         let (low, high) = (self.heap.lowest(), self.heap.highest());
-        Ok(low == 0 || unwritten.unwritten(low, high - low + crate::heap::BLOCK_HEADER))
+        Ok(low == 0 || clear(low, high - low + crate::heap::BLOCK_HEADER))
     }
 
     /// Whether the guest's array holds this table's allocation state
@@ -1215,6 +1380,8 @@ impl ObjectTable {
                 }
             };
             store_changed(m, bitmap.wrapping_add((first >> 5) * 4), &word.to_le_bytes())?;
+            // The guest holds both now: the shadow follows.
+            self.shadow.lock().unwrap_or_else(|e| e.into_inner()).put((data, bitmap), slot, &header, word.to_le_bytes());
         }
         self.heap.scatter_dirty(m)
     }
@@ -1320,6 +1487,8 @@ impl ObjectTable {
     /// [`Self::scatter`], naming the seam that asked for it (kept for the
     /// callers' sake: a whole scatter has nothing to log by it).
     pub fn scatter_at<M: MemMut + ?Sized>(&self, m: &mut M, _site: &'static str) -> Result<(), Fault> {
+        // Every header is put: the next read takes the guest's whole.
+        self.shadow.lock().unwrap_or_else(|e| e.into_inner()).array = None;
         let Some(addr) = guest_layout::global::OBJECTS.pointer(&*m)? else {
             return Ok(());
         };
