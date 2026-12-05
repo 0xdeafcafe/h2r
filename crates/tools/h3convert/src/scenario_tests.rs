@@ -51,6 +51,7 @@ fn bsp() -> BspRef {
         ltmp: TagKey::new(FourCC(*b"ltmp"), "halo3\\levels\\multi\\test\\test"),
         checksum: 0x1234,
         centroids: vec![[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]],
+        acoustics: Default::default(),
     }
 }
 
@@ -483,4 +484,54 @@ fn disc_guardian_s_scenario_converts_with_its_starts_flags_and_items() {
     assert!(keys("respawn_zone") >= 1 && keys("juggernaut_destination_static") >= 1);
     assert!(keys("gravity_hammer") >= 1 && keys("excavator") >= 1);
     c.to_store().unwrap();
+}
+
+/// A BSP whose two clusters are outside and inside.
+fn bsp_with_sound() -> BspRef {
+    let entry = |name: &str| crate::acoustics::Entry {
+        name: name.into(),
+        environment: Some(format!("sound\\reverbs\\{name}")),
+        environment_fields: [1.0, 0.2],
+        background: Some(format!("sound\\levels\\test\\{name}")),
+        cutoff: 3.0,
+        interpolation_time: 0.5,
+        ..Default::default()
+    };
+    let acoustics = crate::acoustics::convert(&[entry("outside"), entry("inside")], &[0, 1], &[], "halo3\\").unwrap();
+    BspRef { acoustics, ..bsp() }
+}
+
+#[test]
+fn the_scenario_holds_the_ambient_sound_palettes_and_each_cluster_s_entries() {
+    let b = bases();
+    let bsps = [bsp_with_sound()];
+    let level = Level {
+        key: TagKey::new(FourCC(*b"scnr"), "halo3\\levels\\multi\\test\\test"),
+        bsps: &bsps,
+        fog: fog(),
+        bases: &b,
+        items: &items,
+    };
+    let c = convert(&source(), &level).unwrap();
+    let (n, bg) = child(&c.root, BACKGROUND_SOUNDS);
+    assert_eq!((n, bg.bytes.len()), (2, 2 * 0x64));
+    assert_eq!(f32_at(&bg.bytes, 0x64 + 0x44), 3.0);
+    let (n, env) = child(&c.root, SOUND_ENVIRONMENTS);
+    assert_eq!((n, env.bytes.len()), (2, 2 * 0x48));
+    let (_, data) = child(&c.root, CLUSTER_DATA);
+    let (n, backgrounds) = child(data, 0x08);
+    assert_eq!(n, 2);
+    assert_eq!((u16_at(&backgrounds.bytes, 0), u16_at(&backgrounds.bytes, 4)), (0, 1));
+    let (_, environments) = child(data, 0x10);
+    assert_eq!((u16_at(&environments.bytes, 0), u16_at(&environments.bytes, 4)), (0, 1));
+    let built = c.to_store().unwrap();
+    for k in bsps[0].acoustics.keys() {
+        assert!(built.tag.references().contains(k), "{k}");
+    }
+
+    // A second BSP with another palette: Halo 2 has one per scenario.
+    let bsps = [bsp_with_sound(), bsp()];
+    let level = Level { bsps: &bsps, ..level };
+    let e = convert(&source(), &level).unwrap_err().to_string();
+    assert!(e.contains("acoustics palette is not the first's"), "{e}");
 }

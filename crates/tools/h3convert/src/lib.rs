@@ -9,6 +9,9 @@
 //! - [`lighting`]: a BSP's static lighting as a Halo 3 lightmap bundle
 //!   (docs/tools/h3/lighting.md).
 //! - [`materials`]: Halo 3 collision materials as Halo 2 global materials.
+//! - [`acoustics`]: a structure BSP's acoustics palette as Halo 2's
+//!   background sound and sound environment palettes, cluster by cluster
+//!   (docs/tools/h3/sound.md).
 //! - [`structure`]: a level's structure BSP (`sbsp`, with its lighting
 //!   tag's geometry) as a Halo 2 `sbsp` and `ltmp` for the store.
 //! - [`visibility`]: the structure's portals as Halo 2's, with link
@@ -20,6 +23,7 @@
 //! buffers and BSPs, and the disc tests (the disc tier) read `$H3_ISO`.
 #![forbid(unsafe_code)]
 
+pub mod acoustics;
 pub mod collision;
 pub mod geometry;
 pub mod lighting;

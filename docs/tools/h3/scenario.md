@@ -116,7 +116,7 @@ The base's sound gestalt names its extra infos' resources in `shared.map`: `Soun
 
 The level's fog is authored, not read from Halo 3's sky: `content/halo3/levels/<stem>.toml` gives `base` and `[fog]` (`color`, `density`, `start`, `opaque`). It becomes the scenario's atmosphere element 0 (`h1_assets::sky::atmosphere::element`), named `<stem>_authored_fog`, and every cluster of the structure BSP names element 0 at cluster `+0x6f` (`h3convert::structure::ATMOSPHERE_ELEMENT`).
 
-The BSP descriptors, cluster data and BSP points take one element per structure BSP, as the Halo 1 campaign writes them, with one centroid per Halo 2 cluster (the middle of its bounds) and the BSP's checksum.
+The BSP descriptors, cluster data and BSP points take one element per structure BSP, as the Halo 1 campaign writes them, with one centroid per Halo 2 cluster (the middle of its bounds) and the BSP's checksum. Each cluster's background sound and sound environment (cluster data `+0x08`, `+0x10`) and the palettes (`+0x250`, `+0x258`) come from the BSP's acoustics ([sound.md](sound.md), "Clusters").
 
 ## The import's level step
 

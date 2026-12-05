@@ -12,7 +12,8 @@
 //! back to the bytes it came from; `docs/tools/h3/tags.md` has the details.
 //! [`shader`] reads the compiled Xenos shaders of `pixl` and `vtsh` tags and
 //! [`material`] takes a census of a material family
-//! (`docs/tools/h3/materials.md`).
+//! (`docs/tools/h3/materials.md`). [`sound`] reads a `snd!` through the
+//! `ugh!` gestalt to its permutations' bytes (`docs/tools/h3/sound.md`).
 //!
 //! No game data is in this crate or its tests: the tests build invented maps in
 //! memory, and the tests on the owner's disc skip without it. See
@@ -28,11 +29,14 @@ mod map;
 pub mod material;
 pub mod resource;
 pub mod shader;
+pub mod sound;
 pub mod tag;
 mod texel;
 pub mod xenos;
 #[cfg(test)]
 mod shader_tests;
+#[cfg(test)]
+mod sound_tests;
 #[cfg(test)]
 mod tag_tests;
 #[cfg(test)]

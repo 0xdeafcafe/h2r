@@ -43,6 +43,7 @@ use tags::collision::{BSP_BLOCKS_SIZE, BSP_STRIDES, Bsp};
 use tags::repo::TagKey;
 
 use crate::geometry::{self, Compression, MeshDef};
+use crate::acoustics::Acoustics;
 use crate::{Error, Result, collision, invalid};
 
 /// The Halo 2 group of every material reference written.
@@ -297,6 +298,9 @@ pub struct Converted {
     /// Halo 3 portals turned to wind counter-clockwise seen from their
     /// plane's front.
     pub rewound_portals: usize,
+    /// The ambient sound: the background sound and sound environment
+    /// palettes and each Halo 2 cluster's entries ([`crate::acoustics`]).
+    pub acoustics: Acoustics,
 }
 
 pub(crate) fn int(s: &Struct, name: &str) -> Result<i64> {
@@ -767,6 +771,8 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
     let mut collision = collision;
     let (portals, lists) = crate::visibility::read(&sbsp.root, n_clusters, collision.planes.len())?;
     let vis = crate::visibility::build(portals, lists, &spill_parents, &mut collision, bounds)?;
+    let (entries, cluster_acoustics) = crate::acoustics::read(&set.main, &sbsp.root)?;
+    let acoustics = crate::acoustics::convert(&entries, &cluster_acoustics, &spill_parents, prefix)?;
     Ok(Converted {
         sbsp: key(prefix, FourCC(*b"sbsp"), &sbsp_name),
         ltmp: key(prefix, FourCC(*b"ltmp"), &sbsp_name),
@@ -789,6 +795,7 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         visibility: vis.visibility,
         spill_parents,
         rewound_portals: vis.rewound,
+        acoustics,
     })
 }
 
@@ -938,7 +945,10 @@ impl Converted {
             t.collision_materials.push(row);
         }
         let materials: Vec<usize> = (0..self.materials.len()).collect();
+        // Each cluster's background sound and sound environment; the
+        // palettes are put in place of the writer's below.
         let sound = Sound {
+            clusters: self.acoustics.clusters.clone(),
             leaves: self.leaf_clusters.clone(),
             ..Sound::default()
         };
@@ -969,6 +979,7 @@ impl Converted {
             Some(TagPayload::Built(b)) => b,
             _ => return Err(invalid("the structure writer left no sbsp")),
         };
+        crate::acoustics::put_structure_palettes(&mut root, self.acoustics.palettes(|k| refs.id(k)));
         self.write_instances(&mut root, sbsp)?;
         let light = match set.tag(ltmp).map(|t| &t.payload) {
             Some(TagPayload::Built(b)) => b.clone(),

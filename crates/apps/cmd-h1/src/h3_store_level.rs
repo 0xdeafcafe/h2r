@@ -600,9 +600,9 @@ fn convert_and_enter<R: Read + Seek>(
     }
 }
 
-/// The scenario's view of a converted structure BSP: its keys, checksum
-/// and one centroid per Halo 2 cluster (the middle of the cluster's
-/// bounds).
+/// The scenario's view of a converted structure BSP: its keys, checksum,
+/// one centroid per Halo 2 cluster (the middle of the cluster's bounds) and
+/// its ambient sound.
 pub fn bsp_ref(c: &h3convert::structure::Converted) -> BspRef {
     BspRef {
         sbsp: c.sbsp.clone(),
@@ -616,6 +616,7 @@ pub fn bsp_ref(c: &h3convert::structure::Converted) -> BspRef {
                 [(b[0] + b[1]) / 2.0, (b[2] + b[3]) / 2.0, (b[4] + b[5]) / 2.0]
             })
             .collect(),
+        acoustics: c.acoustics.clone(),
     }
 }
 

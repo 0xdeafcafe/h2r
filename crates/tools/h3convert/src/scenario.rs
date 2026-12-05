@@ -49,6 +49,11 @@ pub const BSP: usize = 0x44;
 /// Cluster data, one element per BSP (`h1campaign::scenario::CLUSTER_DATA`).
 pub const CLUSTER_DATA: u32 = 0x290;
 pub const CLUSTER_DATUM: usize = 0x34;
+/// The background sound palette (`0x64` each,
+/// [`h1convert::ambience::background_entry`]).
+pub const BACKGROUND_SOUNDS: u32 = h1convert::ambience::BACKGROUND_SOUNDS as u32;
+/// The sound environment palette (`0x48` each).
+pub const SOUND_ENVIRONMENTS: u32 = h1convert::ambience::SOUND_ENVIRONMENTS as u32;
 /// Per-BSP points, one element per BSP.
 pub const BSP_POINTS: u32 = 0x388;
 pub const BSP_POINT: usize = 0x10;
@@ -391,6 +396,9 @@ pub struct BspRef {
     pub checksum: u32,
     /// One per Halo 2 cluster.
     pub centroids: Vec<[f32; 3]>,
+    /// The ambient sound palettes and each Halo 2 cluster's entries
+    /// ([`crate::acoustics`]).
+    pub acoustics: crate::acoustics::Acoustics,
 }
 
 /// The Halo 2 collection (`itmc`, `vehc`) a Halo 3 item spawns from, or
@@ -676,10 +684,19 @@ pub fn fresh_root() -> Block {
     root
 }
 
-/// The `+0x290` element of a BSP: no background sound or sound
-/// environment in any cluster, each cluster's centroid, the checksum.
+/// The `+0x290` element of a BSP: each cluster's background sound
+/// (`+0x08`) and sound environment (`+0x10`) palette entry (-1 none, in the
+/// first `i16` of 4 bytes), each cluster's centroid, the checksum.
 fn cluster_datum(b: &BspRef) -> Block {
     let n = b.centroids.len();
+    let sound = |k: usize| {
+        let mut c = Block::zeroed(4 * n);
+        for i in 0..n {
+            let v = b.acoustics.clusters.get(i).map_or(-1, |p| p[k]);
+            c.put_u16(4 * i, v as u16).put_u16(4 * i + 2, 0xffff);
+        }
+        c
+    };
     let none = || {
         let mut c = Block::zeroed(4 * n);
         for k in 0..n {
@@ -693,8 +710,8 @@ fn cluster_datum(b: &BspRef) -> Block {
     for (k, p) in b.centroids.iter().enumerate() {
         put3(&mut centroids, 0xc * k, *p);
     }
-    e.block(0x08, n as u32, none())
-        .block(0x10, n as u32, none())
+    e.block(0x08, n as u32, sound(0))
+        .block(0x10, n as u32, sound(1))
         .put_u32(0x18, b.checksum)
         .block(0x1c, n as u32, centroids)
         .block(0x24, n as u32, none())
@@ -987,6 +1004,23 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
     }
     put_block(&mut root, BSPS, BSP, desc);
     put_block(&mut root, CLUSTER_DATA, CLUSTER_DATUM, level.bsps.iter().map(cluster_datum).collect());
+    // The ambient sound palettes (`+0x250`, `+0x258`): the first BSP's,
+    // which the structure holds too. Halo 2 has one pair per scenario.
+    let first = &level.bsps[0].acoustics;
+    for (k, b) in level.bsps.iter().enumerate().skip(1) {
+        if b.acoustics.backgrounds != first.backgrounds || b.acoustics.environments != first.environments {
+            return Err(invalid(format!(
+                "{}: structure BSP {k}'s acoustics palette is not the first's; Halo 2 has one per scenario",
+                src.path
+            )));
+        }
+    }
+    let [bg, env] = first.palettes(|k| refs.id(k));
+    for (at, p) in [(BACKGROUND_SOUNDS, bg), (SOUND_ENVIRONMENTS, env)] {
+        if let Some((n, block)) = p {
+            root.block(at, n, block);
+        }
+    }
     let points = level
         .bsps
         .iter()

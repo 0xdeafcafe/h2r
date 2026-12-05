@@ -4139,6 +4139,7 @@ name = "h3-assets"
 version = "0.1.0"
 dependencies = [
  "assets",
+ "audio",
  "gfx",
  "h1-assets",
  "h1store",
@@ -4146,6 +4147,7 @@ dependencies = [
  "map",
  "tags",
  "thiserror 2.0.21",
+ "xma",
 ]
 
 [[package]]

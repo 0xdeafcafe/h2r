@@ -1,23 +1,28 @@
-//! `h2 import halo3` into the tag store: Halo 3's bitmaps, structure BSPs and
-//! level of a map set, under `halo3\` (docs/tools/h3/import.md, "Import CLI";
+//! `h2 import halo3` into the tag store: Halo 3's bitmaps, ambient sounds,
+//! structure BSPs and level of a map set, under `halo3\` (docs/tools/h3/import.md, "Import CLI";
 //! docs/tools/h1/asset-store.md, "One store, several games").
 //!
 //! It sits beside `h2 import halo1` ([`crate::h1_store_import`]) and uses the
 //! same [`h1store::Store`], opened for [`Game::Halo3`]: its files are in
 //! `<store>/halo3/`, its keys carry the `halo3\` prefix. Per map of the
 //! request (default `guardian`), the import opens the map and the shared maps
-//! its `play` tag names ([`h3map::disc::open_set`]) and runs three steps:
+//! its `play` tag names ([`h3map::disc::open_set`]) and runs four steps:
 //!
 //! | Step | Entry | Puts |
 //! |---|---|---|
 //! | bitmaps | `h3_assets::store::to_store`, each `bitm` of the map | `halo3\<path>.bitm` |
+//! | sounds | `h3_assets::sounds::looping_to_store` and `environment_to_store`, each background sound and sound environment the structure BSPs' acoustics palettes name | `halo3\<path>.lsnd`, the `.snd!` it names, `halo3\<path>.snde` |
 //! | structure | `h3convert::structure::convert` and `to_store`, each structure BSP | `halo3\<bsp path>.sbsp` and `.ltmp` |
 //! | level | [`crate::h3_store_level::level`]: the placeholder shaders, `h3convert::scenario::convert`, the entry | `halo3\<rm path>.shad`, `halo3\<scenario path>.scnr`, `halo3/levels/<stem>.toml` |
 //!
 //! A tag that does not convert (an interleaved bitmap, an image with no pixels
 //! in the file, a BSP the writer refuses) is a named error recorded under its
 //! key and the map's stem, as for Halo 1 (`h2 h1 store errors` reads them);
-//! the other tags import. So is each placement or field the scenario
+//! the other tags import. A background sound or sound environment that does
+//! not store is left out of the palettes, its clusters naming none
+//! (`h3convert::acoustics::Acoustics::keeping`), so the level still enters;
+//! what a sound loses on the way (a detail flag, a mix-down) is printed, not
+//! recorded, since the level reaches those tags. So is each placement or field the scenario
 //! conversion leaves out, under its Halo 3 tag's key (docs/tools/h3/scenario.md).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -42,7 +47,7 @@ use crate::h3_store_level::{self, LevelInputs, LevelStep};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 4;
+pub const CONVERTER: u32 = 5;
 
 /// The maps imported when none is asked for.
 pub const DEFAULT_MAPS: &[&str] = &["guardian"];
@@ -118,6 +123,8 @@ pub struct MapReport {
     pub skipped: bool,
     /// The bitmaps put.
     pub bitmaps: Counts,
+    /// The sound step: the ambient sounds put.
+    pub sounds: SoundStep,
     /// The structure BSP tags put (each BSP is an `sbsp` and an `ltmp`).
     pub bsps: Counts,
     /// Each tag that did not convert: its key and the named reason. All are
@@ -135,14 +142,49 @@ impl MapReport {
         }
         let (b, s) = (&self.bitmaps, &self.bsps);
         format!(
-            "{}: bitmaps new {} reused {}; structure tags new {} reused {}; {} conversion error(s); {}",
+            "{}: bitmaps new {} reused {}; {}; structure tags new {} reused {}; {} conversion error(s); {}",
             self.stem,
             b.new,
             b.reused,
+            self.sounds.line(),
             s.new,
             s.reused,
             self.errors.len(),
             self.level.line()
+        )
+    }
+}
+
+/// What the sound step put.
+#[derive(Clone, Debug, Default)]
+pub struct SoundStep {
+    /// The looping sounds (`lsnd`).
+    pub looping: Counts,
+    /// The sounds they name (`snd!`).
+    pub sounds: Counts,
+    /// The sound environments (`snde`).
+    pub environments: Counts,
+    /// Xbox ADPCM bytes over every sound converted.
+    pub bytes: usize,
+    /// The longest permutation, milliseconds.
+    pub longest_ms: u64,
+    /// What changed or was lost on the way, by tag.
+    pub notes: Vec<String>,
+    /// The keys put: what the structures' palettes may name.
+    pub stored: BTreeSet<TagKey>,
+}
+
+impl SoundStep {
+    /// Its part of the import's line.
+    pub fn line(&self) -> String {
+        let n = |c: &Counts| c.new + c.reused + c.variant;
+        format!(
+            "sounds {} looping, {} sounds ({} KiB ADPCM, longest {} ms), {} environments",
+            n(&self.looping),
+            n(&self.sounds),
+            self.bytes / 1024,
+            self.longest_ms,
+            n(&self.environments)
         )
     }
 }
@@ -304,6 +346,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         let mut report = MapReport { stem: source.stem.clone(), ..MapReport::default() };
         bitmaps(&mut store, &source, &mut set, &mut report)?;
         let mut variants = BTreeMap::new();
+        sounds(&mut store, &source, &mut set, &mut report);
         let (bsps, materials) = structures(&mut store, &source, &mut set, &globals, &mut report, &mut variants);
         for (key, why) in &report.errors {
             store.record_error(&source.stem, key, why).map_err(|e| anyhow!("{e}"))?;
@@ -313,6 +356,9 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         say(report.line());
         for (key, why) in &report.errors {
             say(format!("  {key}: {why}"));
+        }
+        for note in &report.sounds.notes {
+            say(format!("  {note}"));
         }
         for line in &report.level.rows {
             say(format!("  row {line}"));
@@ -356,6 +402,129 @@ fn bitmaps<R: std::io::Read + std::io::Seek>(
         }
     }
     Ok(())
+}
+
+/// The background sounds and sound environments of every structure BSP's
+/// acoustics palette, each once: the `lsnd` with every `snd!` it names, and
+/// the `snde`.
+fn sounds<R: std::io::Read + std::io::Seek>(
+    store: &mut Store,
+    source: &Source,
+    set: &mut h3map::resource::MapSet<R>,
+    report: &mut MapReport,
+) {
+    use h3_assets::sounds::{environment_to_store, key_or_prefixed, looping_to_store};
+    let lsnd = h3map::FourCc::new("lsnd").expect("fourcc");
+    let snde = h3map::FourCc::new("snde").expect("fourcc");
+    let sbsp = h3map::FourCc::new("sbsp").expect("fourcc");
+    let mut backgrounds: Vec<String> = Vec::new();
+    let mut environments: Vec<String> = Vec::new();
+    let names = match structure::bsp_names(set) {
+        Ok(n) => n,
+        Err(e) => {
+            let key = structure::key(Game::Halo3.prefix(), FourCC(*b"sbsp"), &source.stem);
+            report.errors.push((key, format!("its acoustics: {e}")));
+            return;
+        }
+    };
+    for name in &names {
+        let read = set
+            .main
+            .find_tag(name, sbsp)
+            .ok_or(h3map::Error::TagNotFound)
+            .and_then(|id| set.main.read_typed(id))
+            .map_err(h3convert::Error::from)
+            .and_then(|tag| h3convert::acoustics::read(&set.main, &tag.root));
+        match read {
+            Ok((entries, _)) => {
+                for e in entries {
+                    for (p, list) in [(e.background, &mut backgrounds), (e.environment, &mut environments)] {
+                        if let Some(p) = p
+                            && !list.contains(&p)
+                        {
+                            list.push(p);
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                let key = structure::key(Game::Halo3.prefix(), FourCC(*b"sbsp"), name);
+                report.errors.push((key, format!("its acoustics: {e}")));
+            }
+        }
+    }
+    if backgrounds.is_empty() && environments.is_empty() {
+        return;
+    }
+    let step = &mut report.sounds;
+    let (play, zone) = match (set.main.play(), set.main.zone()) {
+        (Ok(p), Ok(z)) => (p, z),
+        (Err(e), _) | (_, Err(e)) => {
+            for p in &backgrounds {
+                report.errors.push((key_or_prefixed(FourCC(*b"lsnd"), p), format!("the map's resources: {e}")));
+            }
+            return;
+        }
+    };
+    let gestalt = match h3map::sound::Gestalt::read(&mut set.main) {
+        Ok(g) => Some(g),
+        Err(e) => {
+            for p in &backgrounds {
+                report.errors.push((key_or_prefixed(FourCC(*b"lsnd"), p), format!("the sound gestalt: {e}")));
+            }
+            None
+        }
+    };
+    let mut pages = Pages::default();
+    let mut sink = StoreSink { store, source };
+    let mut done = std::collections::HashMap::new();
+    for p in gestalt.as_ref().map_or(&[][..], |_| &backgrounds[..]) {
+        let gestalt = gestalt.as_ref().expect("read");
+        let key = key_or_prefixed(FourCC(*b"lsnd"), p);
+        let Some(id) = set.main.find_tag(p, lsnd) else {
+            report.errors.push((key, "not in the map".into()));
+            continue;
+        };
+        let mut ctx = Ctx { sink: &mut sink, set: &mut *set, play: &play, zone: &zone, pages: &mut pages };
+        match catch_unwind(AssertUnwindSafe(|| looping_to_store(&mut ctx, gestalt, id, &mut done))) {
+            Ok(Ok(out)) => {
+                for s in &out.sounds {
+                    step.sounds.add(&s.outcome);
+                    step.bytes += s.report.bytes();
+                    step.longest_ms = step.longest_ms.max(s.report.longest_ms());
+                    step.stored.insert(s.key.clone());
+                    if !s.report.notes.is_empty() {
+                        step.notes.push(format!("{}: {}", s.key, s.report.notes.join("; ")));
+                    }
+                }
+                report.errors.extend(out.failed);
+                for why in out.lost {
+                    step.notes.push(format!("{key}: {why}"));
+                }
+                if let (Some(k), Some(o)) = (out.key, out.outcome) {
+                    step.looping.add(&o);
+                    step.stored.insert(k);
+                }
+            }
+            Ok(Err(e)) => report.errors.push((key, e.to_string())),
+            Err(_) => report.errors.push((key, "the conversion panicked".into())),
+        }
+    }
+    for p in &environments {
+        let key = key_or_prefixed(FourCC(*b"snde"), p);
+        let Some(id) = set.main.find_tag(p, snde) else {
+            report.errors.push((key, "not in the map".into()));
+            continue;
+        };
+        let mut ctx = Ctx { sink: &mut sink, set: &mut *set, play: &play, zone: &zone, pages: &mut pages };
+        match environment_to_store(&mut ctx, id) {
+            Ok((k, o)) => {
+                step.environments.add(&o);
+                step.stored.insert(k);
+            }
+            Err(e) => report.errors.push((key, e.to_string())),
+        }
+    }
 }
 
 fn bitmap_key(name: &str) -> TagKey {
@@ -403,8 +572,11 @@ fn structures<R: std::io::Read + std::io::Seek>(
     };
     for (n, name) in names.iter().enumerate() {
         let key = structure::key(prefix, FourCC(*b"sbsp"), name);
+        let stored = &report.sounds.stored;
         let built = catch_unwind(AssertUnwindSafe(|| {
-            let c = structure::convert(set, n, prefix)?;
+            let mut c = structure::convert(set, n, prefix)?;
+            // A palette element whose tag did not store is left out.
+            c.acoustics = c.acoustics.keeping(|k| stored.contains(k));
             let pair = c.to_store(globals)?;
             Ok::<_, h3convert::Error>((c, pair))
         }));
@@ -435,6 +607,9 @@ fn structures<R: std::io::Read + std::io::Seek>(
                     put = false;
                 }
             }
+        }
+        for why in &c.acoustics.lost {
+            report.sounds.notes.push(format!("{key}: {why}"));
         }
         materials.extend(h3_store_level::material_keys(&c));
         refs.push(put.then(|| h3_store_level::bsp_ref(&c)));

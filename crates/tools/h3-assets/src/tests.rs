@@ -244,7 +244,7 @@ fn keys_are_lower_case_and_refuse_a_foreign_prefix() {
 // ---------------------------------------------------------------------------
 // The owner's disc.
 
-fn iso_path() -> Option<std::path::PathBuf> {
+pub(crate) fn iso_path() -> Option<std::path::PathBuf> {
     if let Ok(p) = std::env::var("H3_ISO") {
         return Some(p.into());
     }

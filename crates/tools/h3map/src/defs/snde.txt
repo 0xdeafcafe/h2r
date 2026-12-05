@@ -1,0 +1,17 @@
+# sound_environment: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
+# Halo 2's layout, big-endian: the same fields at the same offsets.
+group snde 0x48 sound_environment
+  0x4 i16 priority
+  0x6 i16 unknown_6
+  0x8 f32 room_intensity
+  0xc f32 room_intensity_high_frequency
+  0x10 f32 room_rolloff
+  0x14 f32 decay_time
+  0x18 f32 decay_high_frequency_ratio
+  0x1c f32 reflections_intensity
+  0x20 f32 reflections_delay
+  0x24 f32 reverb_intensity
+  0x28 f32 reverb_delay
+  0x2c f32 diffusion
+  0x30 f32 density
+  0x34 f32 high_frequency_reference

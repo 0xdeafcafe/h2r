@@ -1,7 +1,10 @@
-//! Halo 3 assets as Halo 2 tags. Today: bitmaps (`docs/tools/h3/bitmaps.md`).
+//! Halo 3 assets as Halo 2 tags: bitmaps (`docs/tools/h3/bitmaps.md`) and
+//! sounds (`docs/tools/h3/sound.md`).
 //!
 //! - [`bitmaps`] converts a Halo 3 `bitm` ([`h3map::bitmap`]) to a Halo 2
 //!   `bitm` block tree in the [`h1_assets::models::Converted`] shape.
+//! - [`sounds`] converts a Halo 3 `snd!` (XMA2 decoded, Xbox ADPCM
+//!   encoded), `lsnd` and `snde` to Halo 2's.
 //! - [`store`] puts the result under a `halo3\` key through a [`store::Sink`].
 //!
 //! No game data is in this crate or its tests; the Halo 3 disc is read only by
@@ -10,6 +13,7 @@
 #![warn(missing_docs)]
 
 pub mod bitmaps;
+pub mod sounds;
 pub mod store;
 
 /// Why a Halo 3 asset did not convert.
@@ -38,5 +42,7 @@ pub enum Error {
 /// Result alias for this crate.
 pub type Result<T> = std::result::Result<T, Error>;
 
+#[cfg(test)]
+mod sounds_tests;
 #[cfg(test)]
 mod tests;
