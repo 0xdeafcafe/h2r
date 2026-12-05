@@ -128,8 +128,23 @@ base, detail  = curve(texel(map, uv * scale + offset))   the map's curve: c * c,
 albedo        = base * detail * 4.59479 * albedo_color
 n             = bump ? T/B/N * (bump.xy * 2 - 1, z rebuilt) : interpolated normal
 E             = xps_lightmap_halo3(sh0..sh3 at the lightmap uv, n)     the bundle's evaluator
-out           = sqrt(max(albedo * E / pi * diffuse_coefficient * exposure, 0))
+out           = sqrt(max(albedo * E / pi * diffuse_coefficient * exposure, 0))   ldr_gamma2's sqrt
+exposure      = pi / Y(mean lit texel's irradiance over the six axes)    h3::world::auto_exposure
 ```
+
+The albedo arm is the retail albedo entry point's (its disassembly, `disc_the_common_rmsh_static_pixel_shaders_disassemble`):
+
+```text
+r5 = tfetch(detail_map, uv * detail_map_xform.xy + .zw)       tf3
+r4 = tfetch(base_map,   uv * base_map_xform.xy   + .zw)       tf0
+albedo.rgb = base.rgb * (detail.rgb * c255.z) ; c255.z = 4.59479
+albedo.a   = base.a * detail.a
+oC0 = albedo * albedo_color                                   (alpha: albedo_color.w)
+bump.xy = tfetch(bump_map, uv * bump_map_xform)               used as fetched: no * 2 - 1
+n = normalize(x T + y B + sqrt(1 - min(x^2 + y^2, 1)) N), oC1 = n * 0.5 + 0.5
+```
+
+The shader applies no gamma: the texture fetch does, by each image's curve. The bump map is used as fetched, so the fetch returns it signed; the family maps the stored bytes with `* 2 - 1`.
 
 | What the family leaves out | Drawn instead |
 |---|---|
@@ -170,6 +185,8 @@ Culling is off and depth writes `LessEqual`, as Halo 1's world families.
 | String ids resolve with the set table: category, option, parameter and constant names read as words | V (script) | `string_ids_map_set_and_index_to_the_global_table` (rule), the census test (names) |
 | `pixl`/`vtsh` layouts, the object sizes 0x28 and 0x368 and the container right after the object, for all 2,122 shaders | V (script) | `disc_every_guardian_shader_disassembles_with_no_unknown_opcodes` |
 | What the commonest `rmsh` computes | V (read from its disassembly) | `disc_the_common_rmsh_static_pixel_shaders_disassemble` |
+| The albedo arm: base times detail times 4.59479 times `albedo_color`, no gamma in the shader, the bump map used as fetched | V (read from the albedo entry point's disassembly) | the same test, `$H3_UCODE_OUT` |
+| The lit output: times `g_exposure.x`, clamped at 0, square-rooted under `ldr_gamma2` | V (the same, `static_per_pixel` slots 175 to 185) | the same test |
 | The family's diffuse arm: SH at the normal, `/ pi`, `diffuse_coefficient` | V (the lighting disassembly, [lighting.md](lighting.md)) | the same test |
 | The GPU pass matches the CPU reference (flat and bumped, lit and mean-lit) | Test | `h3_world_a_lit_part_draws_the_reference`, `h3_world_a_part_with_no_chart_reads_the_mean_light` |
 | The stored root, its keys and the template-named postprocess values | Test | `a_stored_halo3_shader_reads_back`, `a_stored_material_takes_the_postprocess_values_by_name`, `a_chart_key_names_its_page_and_splits_back` |
@@ -183,8 +200,8 @@ Culling is off and depth writes `LessEqual`, as Halo 1's world families.
 - The string-id set table is from Assembly's retail description; only Guardian's names were checked.
 - Which decal materials the level places (`decs` is not typed).
 - The two interpolators the lighting pass multiplies and adds are read as fog from their use, not from the vertex shader.
-- The standard family's albedo arm (**S**): the detail multiplier 4.59479 and the order of base, detail and `albedo_color`. `disc_the_common_rmsh_static_pixel_shaders_disassemble` prints the albedo entry point to check them.
-- The curve of an image whose `curve` is `unknown` (read as gamma 2), and that the fetch's gamma follows the image's curve.
-- Guardian draws darker than a retail capture: `disc_guardian_renders_through_the_standard_family` prints each native material's `albedo_color`, its maps' mean texels before and after their curve, and the bundle's mean light, which locate the loss.
-- Exposure (**S**): `h3::world::EXPOSURE` is 1, not the camera's `g_exposure`; the output's `sqrt` follows `ldr_gamma2` into Halo 2's frame.
+- The fetch's gamma (**S**): that it follows each image's `curve`, the gamma-2 curve as `c * c` (Xenos fetches a piecewise-linear gamma), and `unknown` read as gamma 2.
+- The bump map's sign (**S**): the shader uses the fetch as signed; the pack's BC5 is read unsigned and mapped with `* 2 - 1`, right for a biased fetch, not for a two's-complement one. `diagnostics.txt` prints each bump map's mean stored texel (about 0.5 for a biased map).
+- Exposure (**S**): retail's `g_exposure` comes from the camera's auto exposure, whose settings are not read; `auto_exposure` stands for it with one value a level. The output's `sqrt` follows `ldr_gamma2` into Halo 2's frame.
+- `disc_guardian_renders_through_the_standard_family` writes `diagnostics.txt` beside its pictures: each native material's `albedo_color`, `diffuse_coefficient` and transforms, each map's curve and mean texel before and after it, the bundle's mean light, the exposure, the pack's size and the coverage by triangle area per option set.
 - Culling: Halo 3's cull mode per material is not read.

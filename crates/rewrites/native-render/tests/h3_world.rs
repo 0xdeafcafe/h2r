@@ -257,3 +257,19 @@ fn h3_world_the_uniform_block_carries_the_material() {
     let flat = native_render::h3::world::batch_uniform(&Halo3Shader { maps: [None; 3], ..s }, false, 1.0, [Curve::Gamma2; 2]);
     assert_eq!(&flat[18..20], &[0.0, 0.0]);
 }
+
+#[test]
+fn h3_world_the_level_exposure_draws_an_albedo_under_the_mean_light_at_itself() {
+    use native_render::h3::world::{EXPOSURE, auto_exposure};
+    // L00 alone at 1 / 0.886227: irradiance 1 on every normal.
+    let white = [[1.0 / 0.886_227, 1.0 / 0.886_227, 1.0 / 0.886_227, 0.0], [0.0; 4], [0.0; 4], [0.0; 4]];
+    let e = auto_exposure(Some(&bundle(&[white], 1)));
+    assert!((e - std::f32::consts::PI).abs() < 0.01, "{e}");
+    let twice = white.map(|v| v.map(|x| x * 2.0));
+    let e2 = auto_exposure(Some(&bundle(&[twice], 1)));
+    assert!((e2 - std::f32::consts::FRAC_PI_2).abs() < 0.01, "{e2}");
+    assert_eq!(auto_exposure(None), EXPOSURE);
+    // No lit texel: the white-light stand-in's exposure.
+    let dark = auto_exposure(Some(&bundle(&[[[0.0; 4]; 4]], 1)));
+    assert!((dark - std::f32::consts::PI).abs() < 0.01, "{dark}");
+}
