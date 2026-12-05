@@ -681,7 +681,10 @@ struct StartingEquipment {
 
 /// H1 starting equipment rows have flags, four game-type selectors and
 /// collection references at +0x3c (16 bytes apart). The H2 spawn code
-/// reads the same selectors and rolls its five compact references.
+/// reads the same selectors and rolls its five compact references. The
+/// map's rows are Halo 1's custom starting equipment, which Halo 1's
+/// built-in variants mostly use (Slayer, CTF, ...); after them comes the
+/// generic row ([`plan_generic_equipment`]).
 fn plan_starting_equipment(
     h1: &H1Map,
     objects: &mut dyn Halo1Objects,
@@ -736,7 +739,99 @@ fn plan_starting_equipment(
         }
         rows.push(row);
     }
+    rows.extend(plan_generic_equipment(h1, objects, collections)?);
     Ok(rows)
+}
+
+/// Halo 1's unit weapons: the `unit` block at `+0x2d8`, `0x24` each, a
+/// `weap` reference at `+0`. E: the unit's initial weapons `0x000449e0`
+/// read its count at `+0x2d8`, its elements at `+0x2dc` and each datum at
+/// `+0xc` (`0x00044a13`..`0x00044a3c`), and give each (`0x00044a91`).
+pub const H1_UNIT_WEAPONS: (usize, usize) = (0x2d8, 0x24);
+
+/// The game-type selector Halo 1 and Halo 2 both read as "all games"
+/// (Halo 1 `0x001023df`, Halo 2 `0x0015a0db`).
+pub const ALL_GAME_TYPES: i16 = 12;
+
+/// Where the generic starting equipment's collections are named.
+pub const GENERIC_EQUIPMENT_COLLECTIONS: &str = r"item collections\generic starting equipment";
+
+/// Halo 1's generic starting equipment as a last row that matches every
+/// game type: the multiplayer biped's own weapons (`unit +0x2d8`), in
+/// order, with Halo 2's grenades (flags 0). Halo 1 gives a spawning
+/// player its biped's weapons (`0x000449e0`) and then, unless the variant
+/// asks for generic equipment, the first scenario row whose game type
+/// matches replaces them (`0x00107bfb`..`0x00107c1b` -> `0x001078e0`).
+/// When no row matches, the player keeps the biped's weapons. Halo 2
+/// gives weapons only from a matching row (`0x0019ef40`) and stops at the
+/// first one, so the map's rows come first and this row covers what they
+/// leave out. `None` when the biped holds no weapon.
+fn plan_generic_equipment(
+    h1: &H1Map,
+    objects: &mut dyn Halo1Objects,
+    collections: &mut Vec<Halo1Collection>,
+) -> Result<Option<StartingEquipment>> {
+    let Some(name) = player_biped_name(h1) else {
+        return Ok(None);
+    };
+    let biped = h1
+        .tags()
+        .iter()
+        .find(|t| t.group.to_string() == "bipd" && t.name == name)
+        .expect("player_biped_name names a bipd");
+    let bytes = h1.tag_data(biped)?;
+    let mut row = StartingEquipment {
+        filters: generic_filters(),
+        collections: [None; 5],
+    };
+    let mut slot = 0;
+    for e in h1
+        .tag_space()
+        .block_at(bytes, H1_UNIT_WEAPONS.0, H1_UNIT_WEAPONS.1)?
+    {
+        let r = h1map::TagRef::read(e, 0).expect("unit weapon reference");
+        if r.id.is_none() {
+            continue;
+        }
+        let weapon = h1.tag(r.id)?;
+        if slot == row.collections.len() {
+            return Err(Error::no_rebuild(
+                &h1.header().name,
+                &weapon.name,
+                "sixth generic starting weapon has no H2 slot",
+            ));
+        }
+        let object = objects
+            .object(weapon.group.0.to_be_bytes(), &weapon.name)
+            .map_err(|why| Error::no_rebuild(&h1.header().name, &weapon.name, why))?;
+        let collection = format!("{GENERIC_EQUIPMENT_COLLECTIONS}\\{}", weapon.name);
+        let index = match collections
+            .iter()
+            .position(|c| c.group == *b"itmc" && c.name == collection)
+        {
+            Some(index) => index,
+            None => {
+                collections.push(Halo1Collection {
+                    group: *b"itmc",
+                    name: collection,
+                    entries: vec![(object, 1.0)],
+                    respawn: 0,
+                });
+                collections.len() - 1
+            }
+        };
+        row.collections[slot] = Some(index);
+        slot += 1;
+    }
+    Ok((slot > 0).then_some(row))
+}
+
+/// The generic row's header: flags 0 (Halo 2's grenades), then the four
+/// game-type selectors, the first [`ALL_GAME_TYPES`].
+fn generic_filters() -> [u8; 12] {
+    let mut f = [0u8; 12];
+    f[4..6].copy_from_slice(&ALL_GAME_TYPES.to_le_bytes());
+    f
 }
 
 /// `objects` followed by `collections`, whose entries name the objects
@@ -1372,5 +1467,161 @@ mod tests {
         assert_eq!(t(b"eqip", "powerups\\frag grenade ammo"), 9);
         assert_eq!(t(b"vehi", "vehicles\\banshee\\banshee_mp"), 4);
         assert_eq!(t(b"vehi", "vehicles\\rwarthog\\rwarthog"), 1);
+    }
+
+    /// Converts objects to consecutive indices and remembers the order.
+    #[derive(Default)]
+    struct Recorded(Vec<String>);
+
+    impl Halo1Objects for Recorded {
+        fn object(&mut self, _: [u8; 4], name: &str) -> std::result::Result<usize, String> {
+            Ok(match self.0.iter().position(|n| n == name) {
+                Some(k) => k,
+                None => {
+                    self.0.push(name.to_owned());
+                    self.0.len() - 1
+                }
+            })
+        }
+        fn fixture(
+            &mut self,
+            _: &h1map::Tag,
+            _: Option<crate::fixture::Lighting>,
+        ) -> std::result::Result<usize, String> {
+            unreachable!("no fixtures")
+        }
+        fn first_person_arms(&mut self, _: h1map::TagId) -> std::result::Result<usize, String> {
+            unreachable!("no arms")
+        }
+        fn collision(
+            &mut self,
+            _: [u8; 4],
+            _: &str,
+        ) -> std::result::Result<Vec<tags::collision::Bsp>, String> {
+            Ok(Vec::new())
+        }
+        fn take(&mut self) -> ObjectTags {
+            unreachable!("nothing taken")
+        }
+    }
+
+    /// A map whose `cyborg_mp` holds an assault rifle and a pistol, and,
+    /// with `row`, whose scenario has Blood Gulch's non-CTF row (no
+    /// grenades, all games but CTF, a plasma pistol collection).
+    fn starting_equipment_map(row: bool) -> H1Map {
+        use h1map::scenario::layout::{ITEM_PERMUTATIONS, STARTING_EQUIPMENT};
+        use h1map::testing::{BASE, SCNR_ID, Spec, build_with_extra_tags, group, put};
+
+        let weap = |name| Spec {
+            group: b"weap",
+            parent: Some(b"item"),
+            name,
+            data: Some(vec![0; 0x10]),
+        };
+        let mut built = build_with_extra_tags(
+            &Default::default(),
+            vec![
+                Spec {
+                    group: b"bipd",
+                    parent: Some(b"unit"),
+                    name: r"characters\cyborg_mp\cyborg_mp",
+                    data: Some(vec![0; 0x400]),
+                },
+                weap(r"weapons\assault rifle\assault rifle"),
+                weap(r"weapons\pistol\pistol"),
+                Spec {
+                    group: b"itmc",
+                    parent: None,
+                    name: r"item collections\single weapons\plasma pistol",
+                    data: Some(vec![0; 0x100]),
+                },
+                weap(r"weapons\plasma pistol\plasma pistol"),
+            ],
+        );
+        let address = |at: usize| BASE + (at - h1map::HEADER_LEN) as u32;
+        let (biped, itmc) = (6usize, 9usize);
+        let reference = |file: &mut [u8], at: usize, g: &[u8; 4], tag: usize| {
+            put(file, at, group(g));
+            put(file, at + 12, SCNR_ID + tag as u32);
+        };
+        let scnr = built.data_at[0].unwrap();
+        built.file[scnr..scnr + 0x600].fill(0);
+        if row {
+            let at = scnr + 0x500;
+            put(&mut built.file, scnr + STARTING_EQUIPMENT.0, 1);
+            put(&mut built.file, scnr + STARTING_EQUIPMENT.0 + 4, address(at));
+            put(&mut built.file, at, 1);
+            built.file[at + 4..at + 6].copy_from_slice(&13i16.to_le_bytes());
+            reference(&mut built.file, at + 0x3c, b"itmc", itmc);
+            for i in 1..6 {
+                put(&mut built.file, at + 0x3c + 16 * i + 12, u32::MAX);
+            }
+        }
+        let collection = built.data_at[itmc].unwrap();
+        let permutation = collection + 0x80;
+        put(&mut built.file, collection + ITEM_PERMUTATIONS.0, 1);
+        put(&mut built.file, collection + ITEM_PERMUTATIONS.0 + 4, address(permutation));
+        put(&mut built.file, permutation + 0x20, 1f32.to_bits());
+        reference(&mut built.file, permutation + 0x24, b"weap", 10);
+        let unit = built.data_at[biped].unwrap();
+        let weapons = unit + 0x300;
+        put(&mut built.file, unit + H1_UNIT_WEAPONS.0, 2);
+        put(&mut built.file, unit + H1_UNIT_WEAPONS.0 + 4, address(weapons));
+        for (k, tag) in [7, 8].into_iter().enumerate() {
+            reference(&mut built.file, weapons + k * H1_UNIT_WEAPONS.1, b"weap", tag);
+        }
+        H1Map::from_decompressed(built.file).unwrap()
+    }
+
+    #[test]
+    fn the_maps_rows_come_first_then_the_bipeds_weapons_for_every_game_type() {
+        let map = starting_equipment_map(true);
+        let mut objects = Recorded::default();
+        let mut collections = Vec::new();
+        let rows = plan_starting_equipment(&map, &mut objects, &mut collections).unwrap();
+        assert_eq!(rows.len(), 2);
+        // The map's own row, unchanged: no grenades, all games but CTF.
+        assert_eq!(rows[0].filters[..6], [1, 0, 0, 0, 13, 0]);
+        assert_eq!(rows[0].collections, [Some(0), None, None, None, None]);
+        // The generic row: Halo 2's grenades, every game type, the
+        // biped's weapons in its order (assault rifle first, the primary).
+        assert_eq!(rows[1].filters, generic_filters());
+        assert_eq!(rows[1].filters[..6], [0, 0, 0, 0, 12, 0]);
+        assert_eq!(rows[1].collections, [Some(1), Some(2), None, None, None]);
+        assert_eq!(
+            objects.0,
+            [
+                r"weapons\plasma pistol\plasma pistol",
+                r"weapons\assault rifle\assault rifle",
+                r"weapons\pistol\pistol",
+            ]
+        );
+        let names: Vec<_> = collections.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                r"item collections\single weapons\plasma pistol",
+                r"item collections\generic starting equipment\weapons\assault rifle\assault rifle",
+                r"item collections\generic starting equipment\weapons\pistol\pistol",
+            ]
+        );
+        for (c, object) in collections[1..].iter().zip([1, 2]) {
+            assert_eq!(c.group, *b"itmc");
+            assert_eq!(c.entries, [(object, 1.0)]);
+            assert_eq!(c.respawn, 0);
+        }
+    }
+
+    #[test]
+    fn a_map_without_rows_still_spawns_the_bipeds_weapons() {
+        let map = starting_equipment_map(false);
+        let mut collections = Vec::new();
+        let rows =
+            plan_starting_equipment(&map, &mut Recorded::default(), &mut collections).unwrap();
+        let [row] = rows.as_slice() else {
+            panic!("only the generic row")
+        };
+        assert_eq!(row.filters, generic_filters());
+        assert_eq!(row.collections, [Some(0), Some(1), None, None, None]);
     }
 }
