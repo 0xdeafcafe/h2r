@@ -116,18 +116,73 @@ fn configured_nonvolatile_dwords_and_encoder_readout_use_the_same_profile() {
     assert_ne!(ConsoleConfig::default().video_flags & AV_FLAGS_480P, 0);
     // XAPI's auto power-down setup (0x2d6f79) reads XC_MISC: default is off.
     assert_eq!(ConsoleConfig::default().setting(XC_MISC), Some(0));
-    // XC_MAX_ALL (whole EEPROM) with no image configured: not found, and
-    // nothing written. XQueryValue (0x2d6f62) maps it to a DOS error.
-    h.bytes(DATA + 40, &[0xcc; 12]);
-    assert_eq!(
-        h.success(24, &[0xffff, DATA + 40, DATA + 44, 256, DATA + 48]),
-        status::OBJECT_NAME_NOT_FOUND
-    );
-    assert_eq!(
-        [h.get(DATA + 40), h.get(DATA + 44), h.get(DATA + 48)],
-        [0xcccccccc; 3]
-    );
     h.stopped(2, &[0, 6, 1, DATA]);
+}
+
+/// XC_MAX_ALL (0xffff), the whole EEPROM, as XCalculateSignatureEnd's
+/// non-roamable step (`0x2d6532`) asks for it while XboxHDKey reads zero:
+/// type REG_BINARY, 256 bytes, the same image every call, holding the
+/// configured settings at their offsets, and the 16 bytes it keys with at
+/// 0x36 equal to the XboxHDKey export.
+#[test]
+fn xc_max_all_is_the_configured_eeprom_image() {
+    let profile = ConsoleConfig {
+        language: 2,
+        video_flags: AV_FLAGS_480P | 0x10000,
+        parental_games: 5,
+        misc_flags: XC_MISC_FLAG_DISABLE_DST,
+        ..ConsoleConfig::default()
+    };
+    let mut h = Harness::config(Config {
+        console: profile.clone(),
+        ..Config::default()
+    });
+    let image = profile.eeprom();
+    for _ in 0..2 {
+        h.bytes(DATA, &[0xcc; 0x120]);
+        assert_eq!(
+            h.success(24, &[XC_MAX_ALL, DATA, DATA + 16, 0x100, DATA + 4]),
+            status::SUCCESS
+        );
+        assert_eq!(h.get(DATA), REG_BINARY);
+        assert_eq!(h.get(DATA + 4), 0x100);
+        let got: Vec<u32> = (0..0x100).step_by(4).map(|o| h.get(DATA + 16 + o)).collect();
+        let want: Vec<u32> = image
+            .chunks_exact(4)
+            .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
+            .collect();
+        assert_eq!(got, want);
+        // Nothing past the image is written.
+        assert_eq!(h.get(DATA + 16 + 0x100), 0xcccccccc);
+    }
+    let word = |at: usize| u32::from_le_bytes(image[at..at + 4].try_into().unwrap());
+    assert_eq!(word(0x90), 2);
+    assert_eq!(word(0x94), AV_FLAGS_480P | 0x10000);
+    assert_eq!(word(0x9c), 5);
+    assert_eq!(word(0xb8), XC_MISC_FLAG_DISABLE_DST);
+    assert_eq!(word(0x58), profile.setting(XC_FACTORY_AV_REGION).unwrap());
+    assert_eq!(word(0x30), eeprom_checksum(&image[0x34..0x60]));
+    assert_eq!(word(0x60), eeprom_checksum(&image[0x64..0xc0]));
+    assert_eq!(image[EEPROM_FALLBACK_KEY], kernel::crypto::XBOX_HD_KEY);
+    // A short buffer: BUFFER_TOO_SMALL with the length, nothing else.
+    h.bytes(DATA, &[0xcc; 0x120]);
+    assert_eq!(
+        h.success(24, &[XC_MAX_ALL, DATA, DATA + 16, 0xff, DATA + 4]),
+        status::BUFFER_TOO_SMALL
+    );
+    assert_eq!(h.get(DATA + 4), 0x100);
+    assert_eq!([h.get(DATA), h.get(DATA + 16)], [0xcccccccc; 2]);
+}
+
+/// The section checksum: the words summed with their carries, inverted.
+#[test]
+fn eeprom_checksums_fold_the_carry() {
+    assert_eq!(eeprom_checksum(&[0; 8]), !0);
+    // 0xffffffff + 2 = 0x1_00000001: halves 1 + 1, inverted.
+    let mut words = [0u8; 8];
+    words[..4].copy_from_slice(&u32::MAX.to_le_bytes());
+    words[4..].copy_from_slice(&2u32.to_le_bytes());
+    assert_eq!(eeprom_checksum(&words), !2);
 }
 
 /// XC_MAX_OS (0xff), the whole user section: Halo's GetTimeZoneInformation

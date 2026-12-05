@@ -43,15 +43,24 @@ flags), 10/11/12 (parental values), 0x11 (XC_MISC flags), 0x103 (standard |
 factory flags), and 0x104 (game region). XC_MISC is `ConsoleConfig::misc_flags`,
 default zero: auto power-down off (0x01, XC_MISC_FLAG_AUTOPOWERDOWN) and DST
 adjustment on (0x02 disables it). XAPI's auto power-down setup reads it at
-0x2d6f79. Unknown/unconfigured indices stop. XC_MAX_ALL (0xffff, the whole
-EEPROM image) and XC_MAX_OS (0xff, the user section; GetTimeZoneInformation's
-0x331406 asks with a 0x100 buffer and fails soft to a zero bias) return
-STATUS_OBJECT_NAME_NOT_FOUND and writes nothing, because
-no EEPROM image is configured or fabricated; XQueryValue (0x2d6f62) turns that
-into ERROR_FILE_NOT_FOUND.
-It returns REG_DWORD and four-byte ResultLength; ResultLength may be null.
+0x2d6f79. Unknown/unconfigured indices stop. XC_MAX_ALL (0xffff) returns
+REG_BINARY and the 256-byte image `ConsoleConfig::eeprom` builds from the
+same values, in the xboxdevwiki EEPROM layout: the factory video standard at
+0x58, the user section's language, video, audio, parental and misc values at
+0x90 to 0xb8, both section checksums, and zero for the encrypted section,
+serial number, MAC, online key, time zone and network addresses. Its one
+reader in the lifted image is XCalculateSignatureEnd's non-roamable step
+(0x2d6532): while XboxHDKey reads all zero it keys its HMAC with the image's
+bytes 0x36 to 0x46, which are zero, so a non-roamable signature (the title's
+`z:\preferences.dat`) is keyed with `crypto::XBOX_HD_KEY` and is the same on
+every call. XC_MAX_OS (0xff, the user section; GetTimeZoneInformation's
+0x331406 asks with a 0x100 buffer and fails soft to a zero bias) returns
+STATUS_OBJECT_NAME_NOT_FOUND and writes nothing; XQueryValue (0x2d6f62)
+turns that into ERROR_FILE_NOT_FOUND.
+The DWORD indices return REG_DWORD and four-byte ResultLength (XC_MAX_ALL:
+REG_BINARY and 256); ResultLength may be null.
 Short buffers report BUFFER_TOO_SMALL and required length without writing the
-value or type. Full output spans are checked before effects, and a longer value
+value or type. Full output spans are checked before effects, and a longer DWORD value
 buffer has its tail cleared. Invalid guest pointers fault before any output.
 
 An AV pack is not an EEPROM setting. AvSendTVEncoderOption (2), option 6 with
