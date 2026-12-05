@@ -525,7 +525,7 @@ impl Cx<'_> {
             source: self.source,
             map: h1,
         };
-        let env = match Env::new(&ctx, StoreTemplates::default()) {
+        let mut env = match Env::new(&ctx, StoreTemplates::default()) {
             Ok(e) => e,
             Err(e) => {
                 (self.say)(format!("{}: {e}", self.source.stem));
@@ -533,6 +533,15 @@ impl Cx<'_> {
             }
         };
         let mut errors = 0;
+        // A vehicle's model carries its powered mass points as markers, as
+        // the object converter builds it: the stored `mode` is the one the
+        // vehicle's `hlmt` names.
+        let (markers, marker_errors) = h1objects::convert::vehicle_model_markers(h1);
+        env.model_markers = markers;
+        for e in marker_errors {
+            errors += 1;
+            (self.say)(format!("  {e}"));
+        }
         for tag in h1.tags() {
             let Some(g) = h2_group(tag.group) else {
                 continue;
