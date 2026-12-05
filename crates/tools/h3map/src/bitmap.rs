@@ -540,6 +540,15 @@ fn span_slice(page: &[u8], at: usize) -> Result<&[u8]> {
 }
 
 impl Image {
+    /// Whether the pixels are plain rows, not tiled: an uncompressed 2D image
+    /// at least 32 texels wide and under 32 high, with no mips. Its resource
+    /// holds exactly the rows (a tile of 32 rows would be mostly padding).
+    /// Seen on Guardian's gradient strips (`docs/tools/h3/bitmaps.md`, "Thin
+    /// images").
+    pub fn is_thin_linear(&self) -> bool {
+        self.kind == Kind::D2 && self.format.shape().block == 1 && self.mip_count == 0 && self.width >= 32 && self.height < 32
+    }
+
     /// The levels of this image's pixels. `low` and `high` start at the image's
     /// pixel data in the required and optional pages ([`Location`]); `high`
     /// is `Some` exactly when the image has high resolution data.
@@ -565,6 +574,13 @@ impl Image {
         };
         match self.kind {
             Kind::D3 => Err(Error::Unsupported("volume bitmap".into())),
+            Kind::D2 if self.is_thin_linear() => {
+                let chain = high.or(low).ok_or_else(|| invalid("no pixel data"))?;
+                let size = self.width as usize * self.height as usize * bytes;
+                let mut data = chain.get(..size).ok_or(Error::Bounds { what: "bitmap level", offset: 0, size: size as u64, limit: chain.len() as u64 })?.to_vec();
+                native_order(self.format, &mut data);
+                Ok(vec![Level { level: 0, face: 0, width: self.width, height: self.height, format: self.format, data }])
+            }
             Kind::D2 => {
                 let first = if high.is_some() { 1 } else { 0 };
                 let plan = xenos::plan_levels(shape, self.width, self.height, self.mip_count, first);

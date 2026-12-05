@@ -153,6 +153,30 @@ fn a_cube_face_smaller_than_a_tile_untiles() {
     }
 }
 
+/// A strip under 32 rows high and 32 or more wide is plain rows in a resource
+/// of exactly its size, not a tiled surface (a 256 x 1 strip tiled would need
+/// 28 KB).
+#[test]
+fn a_thin_uncompressed_strip_is_plain_rows() {
+    for (w, h) in [(256u32, 1u32), (256, 4), (32, 31)] {
+        let img = image(Kind::D2, Format::A8R8G8B8, w, h, 0);
+        assert!(img.is_thin_linear());
+        let bytes = blocks(w as usize * h as usize * 4, 3);
+        let levels = img.levels(Some(&bytes), None).unwrap();
+        assert_eq!(levels.len(), 1);
+        let mut want = bytes.clone();
+        native_order(Format::A8R8G8B8, &mut want);
+        assert_eq!(levels[0].data, want, "{w}x{h}");
+        // One byte short is a bounds error, not a zero fill.
+        assert!(matches!(img.levels(Some(&bytes[..bytes.len() - 1]), None), Err(Error::Bounds { .. })));
+    }
+    // Not thin: a full tile of rows, a narrow image, mips, a block format.
+    assert!(!image(Kind::D2, Format::A8R8G8B8, 256, 32, 0).is_thin_linear());
+    assert!(!image(Kind::D2, Format::A8R8G8B8, 18, 10, 0).is_thin_linear());
+    assert!(!image(Kind::D2, Format::A8R8G8B8, 256, 4, 2).is_thin_linear());
+    assert!(!image(Kind::D2, Format::Dxt1, 256, 4, 0).is_thin_linear());
+}
+
 #[test]
 fn a_cube_gives_six_faces_of_its_base_level() {
     let img = image(Kind::Cube, Format::Dxt1, 64, 64, 6);
@@ -364,10 +388,23 @@ fn disc_every_guardian_bitmap_decodes() {
     let mut census: std::collections::BTreeMap<(&str, u16), usize> = Default::default();
     let (mut images, mut levels_n, mut interleaved) = (0usize, 0usize, 0usize);
     let mut no_data: Vec<String> = Vec::new();
+    let mut failures: Vec<String> = Vec::new();
     for id in ids {
         let name = set.main.tag_name(id).unwrap_or("?").to_owned();
-        let tag = set.main.read_typed(id).unwrap_or_else(|e| panic!("{name}: {e}"));
-        let bm = Bitmap::read(&tag).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let tag = match set.main.read_typed(id) {
+            Ok(t) => t,
+            Err(e) => {
+                failures.push(format!("{name}: {e}"));
+                continue;
+            }
+        };
+        let bm = match Bitmap::read(&tag) {
+            Ok(b) => b,
+            Err(e) => {
+                failures.push(format!("{name}: {e}"));
+                continue;
+            }
+        };
         for (i, img) in bm.images.iter().enumerate() {
             let levels = match read_levels(&mut set, &play, &zone, &mut pages, &bm, id, i) {
                 Ok(levels) => levels,
@@ -379,14 +416,21 @@ fn disc_every_guardian_bitmap_decodes() {
                     interleaved += 1;
                     continue;
                 }
-                Err(e) => panic!("{name} image {i} ({:?} {}): {e}", img.kind, img.format.name()),
+                Err(e) => {
+                    failures.push(format!("{name} image {i} ({:?} {} {}x{} mips {}): {e}", img.kind, img.format.name(), img.width, img.height, img.mip_count));
+                    continue;
+                }
             };
-            assert!(!levels.is_empty(), "{name} image {i}");
-            assert_eq!((levels[0].level, levels[0].width, levels[0].height), (0, img.width, img.height), "{name} image {i}");
+            if levels.is_empty() || (levels[0].level, levels[0].width, levels[0].height) != (0, img.width, img.height) {
+                failures.push(format!("{name} image {i}: base level missing or the wrong size"));
+                continue;
+            }
             for l in &levels {
-                let rgba = l.to_rgba8().unwrap_or_else(|e| panic!("{name} image {i} level {}: {e}", l.level));
-                assert_eq!(rgba.len(), l.width as usize * l.height as usize * 4);
-                levels_n += 1;
+                match l.to_rgba8() {
+                    Ok(rgba) if rgba.len() == l.width as usize * l.height as usize * 4 => levels_n += 1,
+                    Ok(_) => failures.push(format!("{name} image {i} level {}: wrong RGBA size", l.level)),
+                    Err(e) => failures.push(format!("{name} image {i} level {}: {e}", l.level)),
+                }
             }
             *census.entry((img.format.name(), img.kind.raw())).or_default() += 1;
             images += 1;
@@ -396,5 +440,9 @@ fn disc_every_guardian_bitmap_decodes() {
         eprintln!("{n:5} {format} type {kind}");
     }
     eprintln!("{images} images, {levels_n} levels, {interleaved} interleaved (unsupported), {} without pixels: {no_data:?}", no_data.len());
+    for f in &failures {
+        eprintln!("FAIL {f}");
+    }
+    assert!(failures.is_empty(), "{} of {} images failed (listed above)", failures.len(), images + failures.len());
     assert!(images > 1000);
 }

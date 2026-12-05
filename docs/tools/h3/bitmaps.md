@@ -44,6 +44,10 @@ Level `n` of an image is its own tiled surface. The maths is in `xenos.rs`.
 | Mip count 0 | one plain surface |
 | Thin images with mips | the base level is in the tail |
 
+### Thin images
+
+An uncompressed 2D image at least 32 texels wide and under 32 high, with no mips, is plain rows, not a tiled surface (`Image::is_thin_linear`): its resource is exactly `width * height * bytes` long, where a tiled 256 x 1 surface would need 28 KB. The Guardian examples are gradient strips (256 x 1 and 256 x 4); the 8 x 8 and 18 x 10 images are tiled. **S**: rows of a width that is not a multiple of 32, thin block-compressed images and narrow tall images are not seen; verify with the disc tests, which list every failure.
+
 Byte order is fixed after untiling (`native_order`): DXT, BC4, BC5 and CTX1 blocks swap each 16-bit word; 2- and 4-byte texels reverse; half floats swap per component. A `Level` holds the bytes a PC file holds.
 
 ## Formats seen in Guardian
