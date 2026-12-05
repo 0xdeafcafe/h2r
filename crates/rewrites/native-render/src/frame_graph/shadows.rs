@@ -59,7 +59,10 @@ pub const RECEIVER_DEPTH_BIAS: f32 = 0.005;
 /// of the op it follows ([`super::contact::anchors`]). Empty when Shadows
 /// is Off, the scene has no caster, or no caster models or world receivers are offered for its map.
 /// The Dynamic `lighting` shadows objects in its cascades, which would
-/// darken the same ground twice with these tiles: it plans none.
+/// darken the same ground twice with these tiles: it plans none while the
+/// cascades draw (`cascades`, [`crate::sun_world::cascades_live`]). A
+/// level with no sun bake draws retail's lightmaps under Dynamic and
+/// keeps these tiles.
 /// `glamour`: the Glamour row is on, and the shadows are deepened.
 pub(crate) fn plan(
     ops: &[FrameOp],
@@ -67,10 +70,11 @@ pub(crate) fn plan(
     scene: &Arc<FrameScene>,
     shadows: Shadows,
     lighting: Lighting,
+    cascades: bool,
     glamour: bool,
 ) -> Vec<(usize, SlotAt, Box<dyn Stage>)> {
     if shadows == Shadows::Off
-        || lighting == Lighting::Dynamic
+        || (lighting == Lighting::Dynamic && cascades)
         || !scene.nearby_casters.iter().any(|(_, c)| casts(c.strength)) {
         return Vec::new();
     }
@@ -796,13 +800,13 @@ mod tests {
         let epoch = 0x5ad0_0001;
         let with = scene(epoch, &[(0, 0.5), (1, 0.05)]);
         let cameras = Cameras::of(&with, None);
-        assert!(plan(&ops, &cameras, &with, Shadows::Retail, Lighting::Retail, false).is_empty(), "no models or world offered for the map");
+        assert!(plan(&ops, &cameras, &with, Shadows::Retail, Lighting::Retail, false, false).is_empty(), "no models or world offered for the map");
 
         let models: SharedModels = Arc::new(Models);
         let world: SharedWorld = Arc::new(World);
         sun_casters::set_models(epoch, Some(&models));
         sun_casters::set_world(epoch, Some(&world));
-        let planned = plan(&ops, &cameras, &with, Shadows::Retail, Lighting::Retail, false);
+        let planned = plan(&ops, &cameras, &with, Shadows::Retail, Lighting::Retail, false, false);
         let at: Vec<_> = planned.iter().map(|(i, slot, s)| (*i, *slot, s.name())).collect();
         assert_eq!(
             at,
@@ -811,24 +815,29 @@ mod tests {
         );
 
         for on in [Shadows::Retail, Shadows::High, Shadows::Ultra] {
-            assert_eq!(plan(&ops, &cameras, &with, on, Lighting::Vibey, false).len(), 1, "{on:?} draws object shadows");
+            assert_eq!(plan(&ops, &cameras, &with, on, Lighting::Vibey, false, false).len(), 1, "{on:?} draws object shadows");
         }
-        assert!(plan(&ops, &cameras, &with, Shadows::Off, Lighting::Retail, false).is_empty(), "Shadows Off: no object shadows");
+        assert!(plan(&ops, &cameras, &with, Shadows::Off, Lighting::Retail, false, false).is_empty(), "Shadows Off: no object shadows");
         assert!(
-            plan(&ops, &cameras, &with, Shadows::Retail, Lighting::Dynamic, false).is_empty(),
+            plan(&ops, &cameras, &with, Shadows::Retail, Lighting::Dynamic, true, false).is_empty(),
             "Dynamic lighting: its cascades shadow the objects, so no tile stage doubles them"
+        );
+        assert_eq!(
+            plan(&ops, &cameras, &with, Shadows::Retail, Lighting::Dynamic, false, false).len(),
+            1,
+            "Dynamic on a level with no sun bake draws no cascades: the tiles keep its shadows"
         );
 
         // Where retail draws them: after the base layers, before layer 7.
         let layered = |layer| FrameOp::Stage { slot: SlotAt { slot: Slot::Opaque, view: 0 }, stage: Box::new(Layered(layer)) };
         let ops_by_layer = vec![layered(3), layered(5), layered(7), layered(8), stage(Slot::Opaque, 0)];
-        let planned = plan(&ops_by_layer, &cameras, &with, Shadows::Retail, Lighting::Retail, false);
+        let planned = plan(&ops_by_layer, &cameras, &with, Shadows::Retail, Lighting::Retail, false, false);
         assert_eq!(planned.iter().map(|(i, _, _)| *i).collect::<Vec<_>>(), [1], "after layer 5, before layers 7 and 8");
 
         let without = scene(epoch, &[]);
-        assert!(plan(&ops, &Cameras::of(&without, None), &without, Shadows::Retail, Lighting::Retail, false).is_empty(), "no caster, no stage");
+        assert!(plan(&ops, &Cameras::of(&without, None), &without, Shadows::Retail, Lighting::Retail, false, false).is_empty(), "no caster, no stage");
         let other = scene(epoch + 1, &[(0, 0.5)]);
-        assert!(plan(&ops, &Cameras::of(&other, None), &other, Shadows::Retail, Lighting::Retail, false).is_empty(), "another map's models are not read");
+        assert!(plan(&ops, &Cameras::of(&other, None), &other, Shadows::Retail, Lighting::Retail, false, false).is_empty(), "another map's models are not read");
         sun_casters::set_models(epoch, None);
         sun_casters::set_world(epoch, None);
     }
