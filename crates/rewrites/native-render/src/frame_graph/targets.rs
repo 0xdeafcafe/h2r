@@ -361,8 +361,14 @@ impl Targets {
     }
 
     /// The level-0 size in texels of `shape`: [`Self::game_size`], and for
-    /// the shadow map no less than its floor.
+    /// the shadow map no less than its floor. With no floor above 1 (the
+    /// Shadows row's Retail and Off) the shadow map keeps the guest's size
+    /// at every render scale, as the guest draws it
+    /// (docs/rewrites/native-render/post/graphics-options.md, "Shadows").
     fn entry_size(&self, shape: &GameTarget) -> (u32, u32) {
+        if shape.index == SHADOW_ENTRY && self.shadow_floor <= 1 {
+            return shape.size;
+        }
         let size = self.game_size(shape.size);
         let floor = (shape.size.0 * self.shadow_floor, shape.size.1 * self.shadow_floor);
         if shape.index == SHADOW_ENTRY && (size.0 < floor.0 || size.1 < floor.1) {
@@ -657,7 +663,7 @@ mod tests {
     fn the_shadow_map_is_at_least_its_floor_times_the_guest_size() {
         let nine = *game(9).unwrap();
         let mut t = Targets::new(RenderScale::ONE);
-        assert_eq!(t.entry_size(&nine), (512, 512), "retail: the guest's size at the scale");
+        assert_eq!(t.entry_size(&nine), (512, 512), "retail: the guest's size");
         t.set_shadow_floor(2);
         assert_eq!(t.entry_size(&nine), (1024, 1024), "High at 1x: a 1024 map");
         assert_eq!(t.entry_size(game(7).unwrap()), (160, 120), "no other target follows the floor");
@@ -666,7 +672,11 @@ mod tests {
         t.set_scale(RenderScale::from(2));
         assert_eq!(t.entry_size(&nine), (1024, 1024));
         t.set_shadow_floor(1);
-        assert_eq!(t.entry_size(&nine), (1024, 1024));
+        assert_eq!(t.entry_size(&nine), (512, 512), "Retail and Off keep the guest's size at 2x");
+        t.set_scale(RenderScale::from(4));
+        assert_eq!(t.entry_size(&nine), (512, 512), "and at 4x");
+        assert_eq!(t.entry_size(game(7).unwrap()), (640, 480), "other targets follow the scale");
+        t.set_scale(RenderScale::from(2));
         let wide = RenderScale::for_output(2560, 1440).unwrap();
         t.set_scale(wide);
         t.set_shadow_floor(6);

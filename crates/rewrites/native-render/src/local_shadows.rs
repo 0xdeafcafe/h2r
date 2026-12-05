@@ -15,7 +15,7 @@
 //!
 //! There is no cap on lights: [`plan`] gives each light its faces in the
 //! order the caller ranks them, until the depth array's layers
-//! ([`max_layers`], the device's own limit) are used. A light that does not
+//! ([`max_layers`]: the device's limit and the [`face_budget`]) are used. A light that does not
 //! fit is [`Plan::refused`] and its record has no faces, so the lookup
 //! reads it as lit: the guest's own per-light passes still draw it, with
 //! no live shadow. The refusal is named by the caller's gap, not hidden.
@@ -44,6 +44,23 @@ pub const FORMAT: wgpu::TextureFormat = crate::sun_world::FORMAT;
 pub const CUBE_FACES: usize = 6;
 /// The most layers the depth array is made with, whatever the device offers.
 pub const LAYER_CEILING: u32 = 1024;
+/// The most memory the depth array may take: 512 MiB, 128 faces at
+/// [`EDGE`] ([`face_budget`]), so a crowd of sphere lights cannot grow it
+/// to the gigabytes the device's layer limit alone would allow.
+pub const BYTE_BUDGET: u64 = 512 << 20;
+/// Frames the plan must need at most a quarter of the array's layers before
+/// [`LocalShadowMaps::prepare`] gives the rest back (about ten seconds at 60).
+pub const SHRINK_AFTER: u32 = 600;
+
+/// The bytes one face's layer takes.
+pub const fn face_bytes() -> u64 {
+    EDGE as u64 * EDGE as u64 * 4
+}
+
+/// The faces [`BYTE_BUDGET`] allows.
+pub const fn face_budget() -> u32 {
+    (BYTE_BUDGET / face_bytes()) as u32
+}
 
 /// A light that may cast: where it is, how far it reaches, and its frustum
 /// when it has one.
@@ -192,9 +209,28 @@ pub fn plan(sources: &[Source], max_layers: u32) -> Plan {
     out
 }
 
-/// The depth array's layers the device allows, up to [`LAYER_CEILING`].
+/// The depth array's layers: the device's limit, up to [`LAYER_CEILING`]
+/// and the [`face_budget`].
 pub fn max_layers(device: &wgpu::Device) -> u32 {
-    device.limits().max_texture_array_layers.min(LAYER_CEILING)
+    layers_allowed(device.limits().max_texture_array_layers)
+}
+
+/// [`max_layers`] for a device that allows `device_layers`.
+pub fn layers_allowed(device_layers: u32) -> u32 {
+    device_layers.min(LAYER_CEILING).min(face_budget()).max(1)
+}
+
+/// The layers an array holding `capacity` is made with when the plan needs
+/// `need` and the device allows `device_layers`: the next power of two, so
+/// growth is rare, never past the allowance and never short of `need`.
+pub fn grown(need: u32, device_layers: u32) -> u32 {
+    need.next_power_of_two().min(layers_allowed(device_layers)).max(need)
+}
+
+/// Whether an array of `capacity` layers is to be shrunk, given `quiet`
+/// frames in a row that needed at most a quarter of it.
+pub fn shrinks(capacity: u32, need: u32, quiet: u32) -> bool {
+    capacity > 4 && need.saturating_mul(4) <= capacity && quiet >= SHRINK_AFTER
 }
 
 /// A light offered to a view's plan: its datum, its source and how bright
@@ -351,7 +387,7 @@ pub fn offer(view: u8, candidates: Vec<Candidate>) {
 /// ([`crate::immersive::WalkEyes::draw`]).
 static DRAW_OFFERS: Mutex<Vec<(u64, u8, Vec<Candidate>)>> = Mutex::new(Vec::new());
 
-/// Takes what was [`offer`]ed for game view `view`: the light stages'
+/// Reads what was [`offer`]ed for game view `view`: the light stages'
 /// latest offer, which every display frame up to the next tick's offer
 /// shares, so a shadow holds between ticks. Within a two-eye draw
 /// ([`crate::immersive::walk_eyes`]) the offer is taken once and every
@@ -373,11 +409,11 @@ fn take_offer_in(view: u8, draw: Option<u64>) -> Vec<Candidate> {
     }
     let taken = {
         let mut all = OFFERS.lock().unwrap_or_else(|e| e.into_inner());
-        match all.iter().position(|(v, _)| *v == view) {
-            // A flat draw leaves the offer for the display frames that
-            // follow before the next tick; a two-eye draw keeps its own copy.
-            Some(i) if draw.is_none() => all[i].1.clone(),
-            Some(i) => all.swap_remove(i).1,
+        // The offer stays until the next tick replaces it, whatever kind of
+        // draw took it: a two-eye draw keeps its own copy for its walks, and
+        // the display frames that follow before the next tick still find it.
+        match all.iter().find(|(v, _)| *v == view) {
+            Some((_, c)) => c.clone(),
             None => Vec::new(),
         }
     };
@@ -432,6 +468,8 @@ pub struct LocalShadowMaps {
     /// The face rows of the frame's [`Plan`] (at least one, zeroed).
     pub faces: wgpu::Buffer,
     capacity: u32,
+    /// Frames in a row the plan needed a quarter of `capacity` or less.
+    quiet: u32,
 }
 
 impl LocalShadowMaps {
@@ -447,7 +485,7 @@ impl LocalShadowMaps {
             ..Default::default()
         });
         let (lights, faces) = Self::buffers(device, &Plan::default());
-        Self { texture, map, layers: Arc::new(layers), compare, lights, faces, capacity: 1 }
+        Self { texture, map, layers: Arc::new(layers), compare, lights, faces, capacity: 1, quiet: 0 }
     }
 
     fn array(device: &wgpu::Device, layers: u32) -> (wgpu::Texture, wgpu::TextureView, Vec<wgpu::TextureView>) {
@@ -501,26 +539,29 @@ impl LocalShadowMaps {
         (make("local shadow lights", bytemuck::cast_slice(&lights)), make("local shadow faces", bytemuck::cast_slice(&faces)))
     }
 
-    /// Makes the depth array and buffers fit `plan`, keeping the array when
-    /// it already has enough layers (it grows by doubling, so a frame's
-    /// bind groups are made again only then). Returns whether the array
-    /// was replaced; the buffers are always new, so the caller makes its
-    /// bind group after this each frame.
+    /// Makes the depth array and buffers fit `plan`. The array grows by
+    /// doubling (capped at [`max_layers`]) and is given back when the plan
+    /// has needed a quarter of it or less for [`SHRINK_AFTER`] frames.
+    /// Returns whether the array was replaced; the buffers are always new,
+    /// so the caller makes its bind group after this each frame.
     pub fn prepare(&mut self, device: &wgpu::Device, plan: &Plan) -> bool {
         let need = plan.layers().max(1);
-        let grew = need > self.capacity;
-        if grew {
-            let capacity = need.next_power_of_two().min(LAYER_CEILING.max(need));
+        let device_layers = device.limits().max_texture_array_layers;
+        self.quiet = if need.saturating_mul(4) <= self.capacity { self.quiet + 1 } else { 0 };
+        let resized = need > self.capacity || shrinks(self.capacity, need, self.quiet);
+        if resized {
+            let capacity = grown(need, device_layers);
             let (texture, map, layers) = Self::array(device, capacity);
             self.texture = texture;
             self.map = map;
             self.layers = Arc::new(layers);
             self.capacity = capacity;
+            self.quiet = 0;
         }
         let (lights, faces) = Self::buffers(device, plan);
         self.lights = lights;
         self.faces = faces;
-        grew
+        resized
     }
 
     /// Draws `plan`'s faces: the world, then `casters`, each layer cleared
@@ -615,7 +656,23 @@ mod tests {
 
     /// Both eyes of a two-eye draw (and a scope ring) plan from the one
     /// offer: the first walk takes it, the later ones get the same lights;
-    /// the next draw, or a flat one, takes afresh.
+    /// it stays until the next tick's offer replaces it.
+    #[test]
+    fn the_array_stays_within_the_limit_and_the_budget() {
+        assert_eq!(face_budget(), 128);
+        assert_eq!(layers_allowed(2048), 128, "the byte budget caps a roomy device");
+        assert_eq!(layers_allowed(100), 100, "the device's limit caps a small one");
+        assert_eq!(layers_allowed(0), 1);
+        assert_eq!(grown(70, 2048), 128);
+        assert_eq!(grown(65, 100), 100, "doubling never passes the device limit");
+        assert_eq!(grown(30, 2048), 32);
+        assert_eq!(grown(1, 2048), 1);
+        assert!(!shrinks(64, 20, SHRINK_AFTER), "a quarter is 16");
+        assert!(shrinks(64, 16, SHRINK_AFTER));
+        assert!(!shrinks(64, 16, SHRINK_AFTER - 1), "a brief lull keeps the array");
+        assert!(!shrinks(4, 1, SHRINK_AFTER), "a small array is not worth resizing");
+    }
+
     #[test]
     fn every_walk_of_a_two_eye_draw_gets_the_one_offer() {
         // A view number no other test offers for.
@@ -624,7 +681,8 @@ mod tests {
         offer(VIEW, lit.clone());
         assert_eq!(take_offer_in(VIEW, Some(u64::MAX - 1)), lit, "the first eye takes it");
         assert_eq!(take_offer_in(VIEW, Some(u64::MAX - 1)), lit, "the second eye gets the same lights");
-        assert_eq!(take_offer_in(VIEW, Some(u64::MAX)), Vec::new(), "the next draw: nothing offered since");
+        assert_eq!(take_offer_in(VIEW, Some(u64::MAX)), lit, "the next draw before a tick keeps the offer");
+        assert_eq!(take_offer_in(VIEW, None), lit, "a display frame after a two-eye draw keeps it too");
         offer(VIEW, lit.clone());
         assert_eq!(take_offer_in(VIEW, None), lit);
         assert_eq!(take_offer_in(VIEW, None), lit, "every display frame before the next tick keeps the tick's lights");

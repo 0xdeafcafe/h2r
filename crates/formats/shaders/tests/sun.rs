@@ -177,3 +177,20 @@ fn a_local_receiver_takes_the_local_lookup_in_place_of_the_map_compare() {
     assert!(!serde_json::to_string(&off).unwrap().contains("local_shadow"));
     assert!(serde_json::to_string(&local_receiving()).unwrap().contains("local_shadow"));
 }
+
+/// With the lightmap filter bicubic, the split pages are both smoothed: the
+/// indirect page and the direct page read through `xps_bicubic` under the
+/// row's branch, and the plain fetch otherwise.
+#[test]
+fn a_bicubic_sun_stage_smooths_both_pages() {
+    let smooth = PixelOptions { bicubic: 1, ..options(Some(0)) };
+    let ps = psh::translate(&def(), &smooth);
+    assert!(ps.warnings.is_empty(), "{:?}", ps.warnings);
+    common::check(&ps.module());
+    assert!(ps.body.contains("indirect = xps_bicubic(xps_tex0, xps_samp0, suv);"));
+    assert!(ps.body.contains("direct_page = xps_bicubic(xps_sun_d, xps_samp0, suv);"));
+    assert!(ps.body.contains("xps_sun_boost(direct_page)"));
+    assert!(ps.body.contains("indirect.rgb + direct.rgb * lit"));
+    let plain = psh::translate(&def(), &options(Some(0)));
+    assert!(!plain.body.contains("xps_bicubic(xps_sun_d"), "no bicubic row: the plain fetch");
+}

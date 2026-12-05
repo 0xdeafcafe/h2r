@@ -503,6 +503,10 @@ pub struct SunDepth {
     layout: wgpu::BindGroupLayout,
     rows: Vec<wgpu::Buffer>,
     groups: Vec<wgpu::BindGroup>,
+    /// The per-face uniforms and groups [`Self::record_faces`] made, by face
+    /// index, with the rows each holds: a face whose rows are the last
+    /// frame's (a light that has not moved) keeps its buffer and group.
+    faces: std::sync::Mutex<Vec<([[f32; 4]; 4], wgpu::BindGroup)>>,
 }
 
 impl SunDepth {
@@ -583,7 +587,7 @@ impl SunDepth {
                 })
             })
             .collect();
-        Self { world, mesh, layout, rows, groups }
+        Self { world, mesh, layout, rows, groups, faces: Default::default() }
     }
 
     /// The writes that put `cascades`' rows where the pass reads them, to
@@ -613,8 +617,9 @@ impl SunDepth {
     /// Draws the depth of `faces` (a view of one depth layer and the rows
     /// of its clip x, y, depth and w) with the world and `casters`, the
     /// pass the cascades use with a perspective's fourth row. Each face
-    /// gets a uniform of its own, made here, so any number of faces may be
-    /// recorded in one submission (docs/rewrites/native-render/lighting/dynamic-lighting.md,
+    /// gets a uniform of its own, so any number of faces may be recorded in
+    /// one submission; a face whose rows are the last record's keeps its
+    /// uniform and group, as a light that has not moved (docs/rewrites/native-render/lighting/dynamic-lighting.md,
     /// slice 6).
     pub fn record_faces(
         &self,
@@ -624,21 +629,31 @@ impl SunDepth {
         world: &SunGeometry,
         casters: &[SunMesh],
     ) {
-        for (view, rows) in faces {
-            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("local shadow face rows"),
-                size: 64,
-                usage: wgpu::BufferUsages::UNIFORM,
-                mapped_at_creation: true,
-            });
-            buffer.slice(..).get_mapped_range_mut().expect("mapped at creation").copy_from_slice(bytemuck::bytes_of(rows));
-            buffer.unmap();
-            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("local shadow face rows"),
-                layout: &self.layout,
-                entries: &[wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }],
-            });
-            self.draw_layer(encoder, view, &group, world, casters);
+        let mut cache = self.faces.lock().unwrap_or_else(|e| e.into_inner());
+        cache.truncate(faces.len());
+        for (i, (view, rows)) in faces.iter().enumerate() {
+            let fresh = cache.get(i).is_none_or(|(held, _)| held != rows);
+            if fresh {
+                let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("local shadow face rows"),
+                    size: 64,
+                    usage: wgpu::BufferUsages::UNIFORM,
+                    mapped_at_creation: true,
+                });
+                buffer.slice(..).get_mapped_range_mut().expect("mapped at creation").copy_from_slice(bytemuck::bytes_of(rows));
+                buffer.unmap();
+                let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("local shadow face rows"),
+                    layout: &self.layout,
+                    entries: &[wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }],
+                });
+                if i < cache.len() {
+                    cache[i] = (*rows, group);
+                } else {
+                    cache.push((*rows, group));
+                }
+            }
+            self.draw_layer(encoder, view, &cache[i].1, world, casters);
         }
     }
 
