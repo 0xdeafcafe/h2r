@@ -1505,6 +1505,7 @@ fn load_ready(
     let h1_looks = out.h1_looks;
     let h3_looks = out.h3_looks;
     let h3_bundle = if h3_looks.is_empty() { None } else { halo3_bundle(key, checksum) };
+    let h3_pack = if h3_looks.is_empty() { None } else { halo3_textures(key, checksum) };
     if !h1_looks.is_empty() && hooks::native_verbose() {
         let mut by_group = BTreeMap::<&str, usize>::new();
         for look in h1_looks.values() {
@@ -1564,7 +1565,7 @@ fn load_ready(
         let mut set = ProgramSet::with_layered(&device, &queue, &world, programs, &mut |s| stage_bitmap(&stage_images, s),
             &mut |k| lightmaps.get(&k).cloned(), &layered_images);
         set.install_h1(&device, &queue, &world, h1_looks, &mut |s| stage_bitmap(&stage_images, s), &mut |k| lightmaps.get(&k).cloned());
-        set.install_h3(&device, &queue, &world, h3_looks, &mut |s| stage_bitmap(&stage_images, s), h3_bundle.as_ref());
+        set.install_h3(&device, &queue, &world, h3_looks, &mut |k| halo3_map(h3_pack.as_ref(), k), h3_bundle.as_ref());
         if relight_requested {
             let header = map.header();
             let loaded = crate::relight::load(&header.name, key.index, checksum, header.checksum, &lightmaps)
@@ -1926,6 +1927,59 @@ fn halo3_bundle(key: &BspKey, checksum: u32) -> Option<content::lightmap_bundle:
     None
 }
 
+/// The texture pack of the BSP whose structure checksum is `checksum`:
+/// the first `<data>/materials/*-bsp<index>/textures.h2tp` that names it,
+/// as the import writes them (docs/tools/h3/materials.md, "The texture
+/// pack"). `None`, logged, when there is none: the materials draw their
+/// family's default maps.
+fn halo3_textures(key: &BspKey, checksum: u32) -> Option<content::texture_pack::Pack> {
+    use content::texture_pack::{self as tp, Pack};
+    let root = crate::native_map::data_root()?.join(tp::DIRECTORY);
+    let suffix = format!("-bsp{}", key.index);
+    let mut found: Vec<std::path::PathBuf> = std::fs::read_dir(&root)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|d| d.file_name().to_string_lossy().ends_with(&suffix))
+        .map(|d| d.path().join(tp::FILE))
+        .filter(|p| p.is_file())
+        .collect();
+    found.sort();
+    for path in found {
+        match Pack::read(&path) {
+            Ok(p) if p.structure_checksum == checksum => {
+                logging::info!(target: "native_world", "{} BSP {}: halo 3 maps from {} ({} maps)", key.map, key.index, path.display(), p.textures.len());
+                return Some(p);
+            }
+            Ok(_) => {}
+            Err(e) => logging::info!(target: "native_world", "{}: {e}", path.display()),
+        }
+    }
+    logging::info!(target: "native_world", "{} BSP {}: no halo 3 texture pack for structure {checksum:#010x} under {}; halo 3 materials draw their default maps", key.map, key.index, root.display());
+    None
+}
+
+/// Map `key` of `pack` as an image with its mip chain (BC blocks kept for
+/// a device that takes them) and its curve; `None` when the pack lacks it.
+fn halo3_map(pack: Option<&content::texture_pack::Pack>, key: u64) -> Option<(native_render::gpu::Image, content::texture_pack::Curve)> {
+    use content::texture_pack::Format;
+    let t = pack?.get(key)?;
+    let mut levels = t.rgba_levels();
+    let rgba = levels.remove(0);
+    let image = native_render::gpu::Image::from_rgba(t.width, t.height, rgba, levels);
+    let bc = match t.format {
+        Format::Bc1 => Some(wgpu::TextureFormat::Bc1RgbaUnorm),
+        Format::Bc2 => Some(wgpu::TextureFormat::Bc2RgbaUnorm),
+        Format::Bc3 => Some(wgpu::TextureFormat::Bc3RgbaUnorm),
+        Format::Bc5 | Format::Rgba8 => None,
+    };
+    let image = match bc {
+        Some(f) => image.with_blocks(f, t.levels.clone()),
+        None => image,
+    };
+    Some((image, t.curve))
+}
+
 /// The world's layer-3 programs, the parts that supply their inputs
 /// (`program::part_fit`), the images their stages sample, and the
 /// others by the reason they stay on the guest. Stage images go
@@ -2018,8 +2072,9 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
         }
         // A stored Halo 3 shader by its group alone (docs/tools/h3/materials.md,
         // "In the world pass"): its family draws a cluster part with
-        // positions and texture coordinates, its maps decoded here; the
-        // lighting is the BSP's Halo 3 bundle, not a page of the BSP.
+        // positions and texture coordinates; its maps are the BSP's texture
+        // pack's and its lighting the BSP's Halo 3 bundle, both beside the
+        // map.
         if let Ok(tags::material::Drawn::Halo3 { tag }) = lib.drawn(shader) {
             let Some(h3) = lib.h3_shader(tag) else {
                 refused.entry("halo 3 shader: its root does not read".into()).or_default().push(m);
@@ -2039,11 +2094,6 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
                 }
             }
             if any {
-                for bitmap in h3.maps.into_iter().flatten() {
-                    if let Err(why) = decoder.decode(map, files, images, bitmap, 0, 0, false) {
-                        logging::info!(target: "native_world", "halo 3 material {m}: a map does not decode ({why}); it draws the family's default");
-                    }
-                }
                 h3_looks.insert(m, native_render::h3::world::H3Look { tag, shader: h3 });
                 if hooks::native_verbose() {
                     for (why, count) in reasons {

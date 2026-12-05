@@ -583,7 +583,7 @@ fn convert_and_enter<R: Read + Seek>(
     }
     for k in &material_keys {
         if k.group == tags::h3_shader::GROUP {
-            let built = halo3_shader(store, &mut set.main, k);
+            let built = halo3_shader(&mut set.main, k);
             match built.and_then(|(b, lost)| {
                 let out = store.put_built(source, CONVERTER, &b).map_err(|e| format!("{k}: {e}"))?;
                 Ok((out, lost))
@@ -818,13 +818,10 @@ pub fn bsp_ref(c: &h3convert::structure::Converted) -> BspRef {
 
 /// The stored Halo 3 shader of material key `k` (group `rmsh`, its path
 /// the render method's with a chart suffix, [`h3convert::shader::Chart`]),
-/// read from the map, and each bitmap it names that the store lacks (left
-/// out, named) (docs/tools/h3/materials.md, "The stored material").
-pub fn halo3_shader<R: Read + Seek>(
-    store: &mut Store,
-    m: &mut h3map::H3Map<R>,
-    k: &TagKey,
-) -> Result<(Built, Vec<String>), String> {
+/// read from the map, and what it draws as a simpler option (named)
+/// (docs/tools/h3/materials.md, "The stored material"). Its maps are keys
+/// into the BSP's texture pack, not tags: the built map carries none.
+pub fn halo3_shader<R: Read + Seek>(m: &mut h3map::H3Map<R>, k: &TagKey) -> Result<(Built, Vec<String>), String> {
     use h3convert::shader::{self as sh, Chart};
     let prefix = Game::Halo3.prefix();
     let (base, chart) = Chart::split(&k.path).ok_or_else(|| format!("{k}: no chart in the key"))?;
@@ -838,20 +835,9 @@ pub fn halo3_shader<R: Read + Seek>(
     let rm = sh::read(m, id).map_err(|e| format!("{k}: {e}"))?;
     let family = sh::family(&rm.picks).map_err(|why| format!("{k}: no native family ({why})"))?;
     let stored = sh::stored(family, &rm.picks, &rm.params, chart);
-    let mut refs = h1store::Refs::new();
-    let mut root = Block::new(stored.shader.to_bytes());
-    let mut lost = Vec::new();
-    for (at, path) in tags::h3_shader::MAP_REFS.iter().zip(&stored.bitmaps) {
-        let Some(path) = path else { continue };
-        let b = sh::bitmap_key(prefix, path);
-        match TagSource::read(store.repo(), &b) {
-            Ok(Some(_)) => {
-                root.tag_ref(*at as u32, refs.id(&b));
-            }
-            _ => lost.push(format!("{b}: not in the store, drawn as the family's default")),
-        }
-    }
-    let built = Built::new_in(Game::Halo3, k.clone(), &root, &[], None, &refs, None).map_err(|e| format!("{k}: {e}"))?;
+    let root = Block::new(stored.shader.to_bytes());
+    let lost = sh::approximations(&rm.picks).into_iter().map(str::to_owned).collect();
+    let built = Built::new_in(Game::Halo3, k.clone(), &root, &[], None, &h1store::Refs::new(), None).map_err(|e| format!("{k}: {e}"))?;
     Ok((built, lost))
 }
 

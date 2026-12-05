@@ -15,10 +15,10 @@
 use std::collections::HashMap;
 
 use content::lightmap_bundle::{Bundle, ShLevel, f16_pack, f16_unpack};
+use content::texture_pack::Curve;
 use tags::h3_shader::{Family, Halo3Shader, Map};
 
 use crate::gpu::{Image, texture};
-use crate::look::Stage;
 use crate::program::ViewInputs;
 use crate::world::World;
 
@@ -86,9 +86,10 @@ fn sh_texture(device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u3
     t.create_view(&Default::default())
 }
 
-/// The per-batch uniform block (`standard.wgsl`'s `Batch`): 8 vectors.
-pub fn batch_uniform(shader: &Halo3Shader, lit: bool, exposure: f32) -> [f32; 20] {
-    let mut u = [0.0f32; 20];
+/// The per-batch uniform block (`standard.wgsl`'s `Batch`): 6 vectors.
+/// `curves` are the base and detail maps' ([`Curve`] as 0, 1, 2).
+pub fn batch_uniform(shader: &Halo3Shader, lit: bool, exposure: f32, curves: [Curve; 2]) -> [f32; BATCH_FLOATS] {
+    let mut u = [0.0f32; BATCH_FLOATS];
     u[0..4].copy_from_slice(&shader.albedo_color);
     for (k, t) in shader.transforms.iter().enumerate() {
         u[4 + 4 * k..8 + 4 * k].copy_from_slice(t);
@@ -97,8 +98,13 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, exposure: f32) -> [f32; 20
     u[17] = exposure;
     u[18] = f32::from(u8::from(shader.bump && shader.maps[Map::Bump as usize].is_some()));
     u[19] = f32::from(u8::from(lit));
+    u[20] = f32::from(curves[0] as u8);
+    u[21] = f32::from(curves[1] as u8);
     u
 }
+
+/// The floats of the per-batch uniform block.
+pub const BATCH_FLOATS: usize = 24;
 
 /// The two bind group layouts: group 0 the view block, group 1 the batch.
 pub struct Layouts {
@@ -234,15 +240,17 @@ pub struct H3World {
 }
 
 impl H3World {
-    /// Binds `looks` (by material) over `world`'s batches. `stage_image`
-    /// decodes a look's bitmap (image 0); `bundle` is the BSP's Halo 3
-    /// lightmap bundle. `None` when no batch names one of the looks.
+    /// Binds `looks` (by material) over `world`'s batches. `map_image`
+    /// gives a map by its key ([`Halo3Shader::maps`]) with the curve its
+    /// fetch reads it through, from the BSP's texture pack; `bundle` is
+    /// the BSP's Halo 3 lightmap bundle. `None` when no batch names one of
+    /// the looks.
     pub fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         world: &World,
         looks: HashMap<u16, H3Look>,
-        stage_image: &mut dyn FnMut(Stage) -> Option<Image>,
+        map_image: &mut dyn FnMut(u64) -> Option<(Image, Curve)>,
         bundle: Option<&Bundle>,
         exposure: f32,
     ) -> Option<Self> {
@@ -291,7 +299,7 @@ impl H3World {
             Page { layers: [layer(0), layer(1), layer(2), layer(3)] }
         };
         let mut pages: HashMap<u32, Page> = HashMap::new();
-        let mut maps: HashMap<map::TagId, wgpu::TextureView> = HashMap::new();
+        let mut maps: HashMap<u64, Option<(wgpu::TextureView, Curve)>> = HashMap::new();
         let mut groups = Vec::with_capacity(world.batches.len());
         for b in &world.batches {
             let Some(look) = looks.get(&b.material) else {
@@ -310,25 +318,25 @@ impl H3World {
             });
             let lit = page.is_some();
             let page = page.unwrap_or_else(|| mean.clone());
+            // A map the pack lacks reads the default, which is stored
+            // linear-to-gamma-2 like the maps it stands for.
             let mut view = |m: Map, default: &wgpu::TextureView| {
                 s.maps[m as usize]
-                    .and_then(|bitmap| {
-                        if !maps.contains_key(&bitmap) {
-                            let image = stage_image(Stage::Bitmap { bitmap, image: 0 })?;
-                            maps.insert(bitmap, texture(device, queue, &image, "h3 map"));
-                        }
-                        maps.get(&bitmap).cloned()
+                    .and_then(|key| {
+                        maps.entry(key)
+                            .or_insert_with(|| map_image(key).map(|(image, curve)| (texture(device, queue, &image, "h3 map"), curve)))
+                            .clone()
                     })
-                    .unwrap_or_else(|| default.clone())
+                    .unwrap_or_else(|| (default.clone(), Curve::Gamma2))
             };
-            let (base, detail, bump) = (view(Map::Base, &white), view(Map::Detail, &grey), view(Map::Bump, &flat));
+            let ((base, base_curve), (detail, detail_curve), (bump, _)) = (view(Map::Base, &white), view(Map::Detail, &grey), view(Map::Bump, &flat));
             let uniform = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("h3 batch"),
-                size: (20 * 4) as u64,
+                size: (BATCH_FLOATS * 4) as u64,
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
-            queue.write_buffer(&uniform, 0, bytemuck::cast_slice(&batch_uniform(s, lit, exposure)));
+            queue.write_buffer(&uniform, 0, bytemuck::cast_slice(&batch_uniform(s, lit, exposure, [base_curve, detail_curve])));
             let tv = wgpu::BindingResource::TextureView;
             groups.push(Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("h3 batch"),

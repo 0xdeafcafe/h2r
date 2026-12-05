@@ -1,19 +1,18 @@
 //! The disc tier's picture of Guardian through the native renderer's Halo
 //! 3 family (docs/tools/h3/materials.md, "Evidence"): the converted
-//! structure, its stored materials and its lightmap bundle, drawn offline
-//! by `native_render::h3::world::H3World` with the game's view epilogue.
-//! Writes PNGs under `$H3_RENDER_OUT` (default `$TMPDIR/h3-guardian-render`).
+//! structure, its stored materials, its texture pack and its lightmap
+//! bundle, drawn offline by `native_render::h3::world::H3World` with the
+//! game's view epilogue. Writes PNGs under `$H3_RENDER_OUT` (default
+//! `$TMPDIR/h3-guardian-render`), and prints what decides the level's
+//! brightness and the coverage by triangle area.
 
-use std::collections::HashMap;
-use std::io::{BufReader, Read, Seek};
+use std::collections::{BTreeMap, HashMap};
+use std::io::BufReader;
 
-use h3map::FourCc;
-use h3map::bitmap::{Bitmap, Pages, read_levels};
-use h3map::resource::MapSet;
+use content::texture_pack::{Curve, Pack};
 use map::TagId;
 use native_render::gpu::Image;
-use native_render::h3::world::{EXPOSURE, H3Look, H3World};
-use native_render::look::Stage;
+use native_render::h3::world::{EXPOSURE, H3Look, H3World, mean_texel};
 use native_render::world::{Batch, World, WorldVertex};
 use tags::h3_shader::Halo3Shader;
 
@@ -26,15 +25,37 @@ fn unpack(w: u32) -> [f32; 3] {
     [s(w & 0x7ff, 11, 1023.0), s((w >> 11) & 0x7ff, 11, 1023.0), s(w >> 22, 10, 511.0)]
 }
 
-/// Image 0 of the Halo 3 bitmap at `path`, as RGBA8.
-fn bitmap<R: Read + Seek>(set: &mut MapSet<R>, pages: &mut Pages, path: &str) -> Option<Image> {
-    let id = set.main.find_tag(path, FourCc::new("bitm").unwrap())?;
-    let tag = set.main.read_typed(id).ok()?;
-    let bm = Bitmap::read(&tag).ok()?;
-    let (zone, play) = (set.main.zone().ok()?, set.main.play().ok()?);
-    let levels = read_levels(set, &play, &zone, pages, &bm, id, 0).ok()?;
-    let l = levels.first()?;
-    Some(Image::from_rgba(l.width, l.height, l.to_rgba8().ok()?, Vec::new()))
+/// A pack texture as the game builds its image (`native_world_glue`'s
+/// `halo3_map`): RGBA levels, no BC blocks.
+fn image(pack: &Pack, key: u64) -> Option<(Image, Curve)> {
+    let t = pack.get(key)?;
+    let mut levels = t.rgba_levels();
+    let rgba = levels.remove(0);
+    Some((Image::from_rgba(t.width, t.height, rgba, levels), t.curve))
+}
+
+/// The mean of a pack texture's level 0, as stored (0..1), and after its
+/// curve.
+fn mean(pack: &Pack, key: u64) -> Option<([f32; 3], [f32; 3])> {
+    let t = pack.get(key)?;
+    let rgba = &t.rgba_levels()[0];
+    let n = (rgba.len() / 4) as f64;
+    let mut stored = [0f64; 3];
+    let mut linear = [0f64; 3];
+    for px in rgba.chunks_exact(4) {
+        for c in 0..3 {
+            let v = f32::from(px[c]) / 255.0;
+            stored[c] += f64::from(v);
+            linear[c] += f64::from(native_render::h3::reference::degamma([v; 3], t.curve)[0]);
+        }
+    }
+    Some((stored.map(|v| (v / n) as f32), linear.map(|v| (v / n) as f32)))
+}
+
+fn area(a: [f32; 3], b: [f32; 3], c: [f32; 3]) -> f64 {
+    let (u, v) = ([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]);
+    let x = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    0.5 * f64::from((x[0] * x[0] + x[1] * x[1] + x[2] * x[2]).sqrt())
 }
 
 /// What one picture draws with.
@@ -42,7 +63,8 @@ fn bitmap<R: Read + Seek>(set: &mut MapSet<R>, pages: &mut Pages, path: &str) ->
 enum Look {
     /// White maps in white light: the geometry alone.
     Untextured,
-    /// The maps in white light: the albedo arm alone.
+    /// The albedo arm alone: exposure pi in white light (E = 1), so the
+    /// pixel is `sqrt(albedo)`.
     Albedo,
     /// The family whole: the maps lit by the bundle.
     Lit,
@@ -62,40 +84,75 @@ fn disc_guardian_renders_through_the_standard_family() {
     let mut set = h3map::disc::open_set(|| std::fs::File::open(&path).map(BufReader::new), "guardian").unwrap();
     let c = structure::convert(&mut set, 0, "halo3\\").unwrap();
     let lighting = crate::lighting::convert(&mut set, 0, "guardian").unwrap();
+    // The pack the import writes, built the same way.
+    let packed = crate::textures::pack(&mut set, 0, c.checksum).unwrap();
+    let pack = &packed.pack;
+    eprintln!("texture pack: {} maps, {:.1} MiB", packed.maps.len(), pack.bytes() as f64 / f64::from(1 << 20));
+    let mut by_format = BTreeMap::<String, (usize, usize)>::new();
+    for (_, f, bytes) in &packed.maps {
+        let e = by_format.entry(format!("{f:?}")).or_default();
+        e.0 += 1;
+        e.1 += bytes;
+    }
+    for (f, (n, bytes)) in by_format {
+        eprintln!("  {f}: {n} maps, {:.1} MiB", bytes as f64 / f64::from(1 << 20));
+    }
+    for why in &packed.losses {
+        eprintln!("  left out: {why}");
+    }
+    assert!(!pack.textures.is_empty(), "the pack holds the native materials' maps");
 
-    // The level's materials: each slot's stored shader, its maps decoded
-    // and named by stand-in datums; a placeholder slot is magenta.
-    let mut images: HashMap<TagId, Image> = HashMap::new();
-    let mut by_path: HashMap<String, TagId> = HashMap::new();
-    let mut pages = Pages::default();
+    // The level's materials: each slot's stored shader; a placeholder slot
+    // is magenta. Print what decides each native one's brightness.
     let mut looks = HashMap::new();
+    let mut picks_of: Vec<String> = Vec::new();
     let (mut native, mut placeholder) = (Vec::new(), Vec::new());
+    let mut printed = std::collections::HashSet::new();
     for (i, m) in c.materials.iter().enumerate() {
-        let shader = match &m.native {
-            Ok(family) => {
-                let id = set.main.find_tag(&m.path, FourCc::new(shader::RMSH).unwrap()).unwrap();
-                let rm = shader::read(&mut set.main, id).unwrap();
+        let rm = h3map::FourCc::new(shader::RMSH)
+            .and_then(|g| set.main.find_tag(&m.path, g))
+            .and_then(|id| shader::read(&mut set.main, id).ok());
+        picks_of.push(match &rm {
+            Some(rm) => rm
+                .picks
+                .iter()
+                .filter(|(c, _)| c != "misc")
+                .map(|(c, o)| format!("{c}={o}"))
+                .collect::<Vec<_>>()
+                .join(" "),
+            None => format!("{:?} (not rmsh)", m.group),
+        });
+        let shader = match (&m.native, &rm) {
+            (Ok(family), Some(rm)) => {
                 let s = shader::stored(*family, &rm.picks, &rm.params, m.chart);
-                let mut h3 = s.shader;
-                for (slot, p) in h3.maps.iter_mut().zip(&s.bitmaps) {
-                    *slot = p.as_ref().and_then(|p| {
-                        if let Some(&id) = by_path.get(p) {
-                            return Some(id);
-                        }
-                        let image = bitmap(&mut set, &mut pages, p)?;
-                        let id = TagId(0xe000_0000 + by_path.len() as u32);
-                        by_path.insert(p.clone(), id);
-                        images.insert(id, image);
-                        Some(id)
-                    });
-                }
                 native.push(format!("{} {:?}", m.path, m.chart));
-                h3
+                if printed.insert(m.path.clone()) {
+                    let maps: Vec<String> = s
+                        .shader
+                        .maps
+                        .iter()
+                        .zip(&s.bitmaps)
+                        .map(|(k, p)| match (k.and_then(|k| mean(pack, k)), p) {
+                            (Some((st, lin)), Some(p)) => {
+                                let curve = pack.get(k.unwrap()).map(|t| t.curve);
+                                format!("{p} {curve:?} mean stored {st:.3?} linear {lin:.3?}")
+                            }
+                            (None, Some(p)) => format!("{p}: not in the pack"),
+                            _ => "-".into(),
+                        })
+                        .collect();
+                    eprintln!(
+                        "material {}: albedo_color {:?} diffuse_coefficient {} transforms {:?}\n    base {}\n    detail {}\n    bump {}",
+                        m.path, s.shader.albedo_color, s.shader.diffuse_coefficient, s.shader.transforms, maps[0], maps[1], maps[2]
+                    );
+                }
+                s.shader
             }
-            Err(why) => {
+            (Err(why), _) => {
                 placeholder.push(format!("{}: {why}", m.path));
                 Halo3Shader { albedo_color: [1.0, 0.0, 1.0, 1.0], ..Default::default() }
             }
+            (Ok(_), None) => panic!("{}: a native material whose rmsh does not read", m.path),
         };
         looks.insert(i as u16, H3Look { tag: TagId(i as u32), shader });
     }
@@ -110,12 +167,20 @@ fn disc_guardian_renders_through_the_standard_family() {
         Chart::None => [p, v + 1],
     });
     eprintln!("native slots by chart: {} on a page, {} with none (the mean light)", charts[0], charts[1]);
+    let levels: Vec<_> = lighting.bundle.sh_pages.iter().filter_map(|p| p.mips.first()).collect();
+    let m = mean_texel(&levels);
+    eprintln!("bundle mean lit texel: L00 {:?}, irradiance up {:?}", &m[0][..3], content::lightmap_bundle::Sample::Halo3 {
+        sh: m.map(|v| [v[0], v[1], v[2]]),
+        dominant: [m[0][3], m[1][3], m[2][3]],
+    }
+    .irradiance([0.0, 0.0, 1.0], &[]));
     assert!(!native.is_empty(), "a level material the standard family draws");
 
-    // The geometry, one batch per material slot.
+    // The geometry, one batch per material slot; the area of each.
     let mut vertices = Vec::new();
     let mut by_material: HashMap<u16, Vec<u32>> = HashMap::new();
     let mut native_tris = vec![0usize; c.sections.len()];
+    let mut slot_area = vec![0f64; c.materials.len()];
     for (k, s) in c.sections.iter().enumerate() {
         let base = vertices.len() as u32;
         vertices.extend(s.vertices.iter().map(|v| WorldVertex {
@@ -129,11 +194,32 @@ fn disc_guardian_renders_through_the_standard_family() {
         }));
         for p in &s.parts {
             let range = usize::from(p.first)..usize::from(p.first) + usize::from(p.count);
-            by_material.entry(p.material).or_default().extend(s.indices[range].iter().map(|&i| base + u32::from(i)));
+            let idx = &s.indices[range];
+            by_material.entry(p.material).or_default().extend(idx.iter().map(|&i| base + u32::from(i)));
+            for t in idx.chunks_exact(3) {
+                let at = |i: u16| s.vertices[usize::from(i)].position;
+                slot_area[usize::from(p.material)] += area(at(t[0]), at(t[1]), at(t[2]));
+            }
             if c.materials[usize::from(p.material)].native.is_ok() {
                 native_tris[k] += usize::from(p.count) / 3;
             }
         }
+    }
+    // Coverage by area, per option set (the next sets to port lead).
+    let total: f64 = slot_area.iter().sum();
+    let mut by_set = BTreeMap::<String, (f64, bool, usize)>::new();
+    for (i, m) in c.materials.iter().enumerate() {
+        let e = by_set.entry(picks_of[i].clone()).or_default();
+        e.0 += slot_area[i];
+        e.1 |= m.native.is_ok();
+        e.2 += 1;
+    }
+    let covered: f64 = c.materials.iter().zip(&slot_area).filter(|(m, _)| m.native.is_ok()).map(|(_, a)| a).sum();
+    eprintln!("coverage by triangle area: {:.1}% of {total:.0} square units drawn by the standard family", 100.0 * covered / total.max(1e-9));
+    let mut sets: Vec<_> = by_set.into_iter().collect();
+    sets.sort_by(|a, b| b.1.0.total_cmp(&a.1.0));
+    for (picks, (a, drawn, slots)) in &sets {
+        eprintln!("  {:5.1}% {} ({slots} slots) {picks}", 100.0 * a / total.max(1e-9), if *drawn { "drawn" } else { "PLACEHOLDER" });
     }
     let mut order: Vec<u16> = by_material.keys().copied().collect();
     order.sort_unstable();
@@ -171,12 +257,10 @@ fn disc_guardian_renders_through_the_standard_family() {
                 (m, l)
             })
             .collect();
-        let mut stage = |s: Stage| match s {
-            Stage::Bitmap { bitmap, .. } => images.get(&bitmap).cloned(),
-            _ => None,
-        };
+        let mut maps = |k: u64| image(pack, k);
         let bundle = (look == Look::Lit).then_some(&lighting.bundle);
-        let mut world_h3 = H3World::new(&ctx.device, &ctx.queue, &world, looks, &mut stage, bundle, EXPOSURE).unwrap();
+        let exposure = if look == Look::Albedo { std::f32::consts::PI } else { EXPOSURE };
+        let mut world_h3 = H3World::new(&ctx.device, &ctx.queue, &world, looks, &mut maps, bundle, exposure).unwrap();
         assert!(world_h3.pipelines(&ctx.device, color_format, depth_format, &wgpu::StencilState::default()));
         for (dir, forward) in [("x+", [1.0, 0.0, 0.0]), ("x-", [-1.0, 0.0, 0.0]), ("y+", [0.0, 1.0, 0.0]), ("y-", [0.0, -1.0, 0.0])] {
             let camera = frame_types::camera::RenderCamera {

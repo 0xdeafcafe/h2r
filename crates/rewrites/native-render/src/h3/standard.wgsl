@@ -15,6 +15,9 @@ struct Batch {
     // drawn; w: 1 when the batch reads its lightmap page (else the
     // fallback texel at the page's centre).
     params: vec4<f32>,
+    // x, y: the base and detail maps' curves (0 linear, 1 gamma 2,
+    // 2 sRGB); z, w unused.
+    curves: vec4<f32>,
 };
 
 @group(1) @binding(0) var<uniform> batch: Batch;
@@ -69,9 +72,18 @@ fn h3_xform(uv: vec2<f32>, t: vec4<f32>) -> vec2<f32> {
     return uv * t.xy + t.zw;
 }
 
-// The Xenos gamma-2 texture read (`h3::reference::degamma`).
-fn h3_degamma(c: vec3<f32>) -> vec3<f32> {
-    return c * c;
+// The texture fetch's curve: a stored colour to linear
+// (`h3::reference::degamma`).
+fn h3_degamma(c: vec3<f32>, curve: f32) -> vec3<f32> {
+    if (curve > 1.5) {
+        let lo = c / 12.92;
+        let hi = pow((c + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4));
+        return select(hi, lo, c <= vec3<f32>(0.04045));
+    }
+    if (curve > 0.5) {
+        return c * c;
+    }
+    return c;
 }
 
 @fragment
@@ -79,7 +91,7 @@ fn fs_main(v: V) -> Out {
     let depth = h1_w_depth(v.position);
     let base = textureSample(base_map, wrap, h3_xform(v.uv, batch.base_xform));
     let detail = textureSample(detail_map, wrap, h3_xform(v.uv, batch.detail_xform));
-    let albedo = h3_degamma(base.rgb) * h3_degamma(detail.rgb) * H3_DETAIL_MULTIPLIER * batch.albedo_color.rgb;
+    let albedo = h3_degamma(base.rgb, batch.curves.x) * h3_degamma(detail.rgb, batch.curves.y) * H3_DETAIL_MULTIPLIER * batch.albedo_color.rgb;
     var n = normalize(v.normal);
     let bump = textureSample(bump_map, wrap, h3_xform(v.uv, batch.bump_xform));
     if (batch.params.z > 0.5) {

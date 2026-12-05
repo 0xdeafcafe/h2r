@@ -13,7 +13,7 @@
 //! | bitmaps | `h3_assets::store::to_store`, each `bitm` of the map | `halo3\<path>.bitm` |
 //! | sounds | `h3_assets::sounds::looping_to_store` and `environment_to_store`, each background sound and sound environment the structure BSPs' acoustics palettes name | `halo3\<path>.lsnd`, the `.snd!` it names, `halo3\<path>.snde` |
 //! | structure | `h3convert::structure::convert` and `to_store`, each structure BSP | `halo3\<bsp path>.sbsp` and `.ltmp` |
-//! | lightmaps | [`lightmaps`]: each structure BSP's lighting through `h3convert::lighting::convert` | `<data>/lightmaps/<stem>-bsp<N>/<state hash>.h2lm` |
+//! | lightmaps | [`lightmaps`]: each structure BSP's lighting through `h3convert::lighting::convert`, and its native materials' maps through `h3convert::textures::pack` | `<data>/lightmaps/<stem>-bsp<N>/<state hash>.h2lm`, `<data>/materials/<stem>-bsp<N>/textures.h2tp` |
 //! | level | [`crate::h3_store_level::level`]: the native Halo 3 shaders and the placeholder shaders, `h3convert::scenario::convert`, the entry | `halo3\<rm path>.shad`, `halo3\<scenario path>.scnr`, `halo3/levels/<stem>.toml` |
 //!
 //! A tag that does not convert (an interleaved bitmap, an image with no pixels
@@ -48,7 +48,7 @@ use crate::h3_store_level::{self, LevelInputs, LevelStep};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 11;
+pub const CONVERTER: u32 = 12;
 
 /// The maps imported when none is asked for.
 pub const DEFAULT_MAPS: &[&str] = &["guardian"];
@@ -128,7 +128,8 @@ pub struct MapReport {
     pub sounds: SoundStep,
     /// The structure BSP tags put (each BSP is an `sbsp` and an `ltmp`).
     pub bsps: Counts,
-    /// Each structure BSP's lightmap bundle written (`lightmaps`).
+    /// Each structure BSP's lightmap bundle and texture pack written
+    /// (`lightmaps`).
     pub lightmaps: Vec<String>,
     /// Each tag that did not convert: its key and the named reason. All are
     /// recorded in the store.
@@ -627,8 +628,11 @@ fn structures<R: std::io::Read + std::io::Seek>(
 /// Every structure BSP's lighting as a Halo 3 lightmap bundle, written to
 /// `<data>/lightmaps/<stem>-bsp<N>/<state hash>.h2lm`, where the game's
 /// native world finds it by its structure checksum
-/// (docs/tools/h3/lighting.md, "The bundle"). A BSP whose lighting does
-/// not convert is a named error under its `ltmp` key; the import goes on.
+/// (docs/tools/h3/lighting.md, "The bundle"), and the maps its native
+/// materials read as its texture pack, `<data>/materials/<stem>-bsp<N>/`
+/// (docs/tools/h3/materials.md, "The texture pack"). A BSP whose lighting
+/// or pack does not convert, and each map the pack leaves out, is a named
+/// error under its `ltmp` key; the import goes on.
 fn lightmaps<R: std::io::Read + std::io::Seek>(
     data: &std::path::Path,
     stem: &str,
@@ -645,15 +649,44 @@ fn lightmaps<R: std::io::Read + std::io::Seek>(
             let l = h3convert::lighting::convert(set, n, stem).map_err(|e| e.to_string())?;
             let path = content::lightmap_bundle::path_for(data, stem, n as u16, &l.bundle.manifest.state_hash);
             l.bundle.write(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            Ok::<_, String>((path, l.per_vertex.len(), l.unlit_instances.len()))
+            Ok::<_, String>((path, l.per_vertex.len(), l.unlit_instances.len(), l.bundle.manifest.structure_checksum))
         }))
         .unwrap_or_else(|_| Err("the lighting conversion panicked".into()));
-        match written {
-            Ok((path, per_vertex, unlit)) => report.lightmaps.push(format!(
-                "{key}: lightmap bundle {} ({per_vertex} instances lit per vertex are drawn with the bundle's mean light, {unlit} unlit)",
-                path.display()
-            )),
-            Err(why) => report.errors.push((key, format!("lightmap bundle: {why}"))),
+        let checksum = match written {
+            Ok((path, per_vertex, unlit, checksum)) => {
+                report.lightmaps.push(format!(
+                    "{key}: lightmap bundle {} ({per_vertex} instances lit per vertex are drawn with the bundle's mean light, {unlit} unlit)",
+                    path.display()
+                ));
+                checksum
+            }
+            Err(why) => {
+                report.errors.push((key.clone(), format!("lightmap bundle: {why}")));
+                continue;
+            }
+        };
+        // The maps the BSP's native materials read: beside the map, not in
+        // it (docs/tools/h3/materials.md, "The texture pack").
+        let packed = catch_unwind(AssertUnwindSafe(|| {
+            let p = h3convert::textures::pack(set, n, checksum).map_err(|e| e.to_string())?;
+            let path = content::texture_pack::path_for(data, stem, n as u16);
+            p.pack.write(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            Ok::<_, String>((path, p))
+        }))
+        .unwrap_or_else(|_| Err("the texture pack panicked".into()));
+        match packed {
+            Ok((path, p)) => {
+                report.lightmaps.push(format!(
+                    "{key}: texture pack {} ({} maps, {:.1} MiB)",
+                    path.display(),
+                    p.maps.len(),
+                    p.pack.bytes() as f64 / f64::from(1 << 20)
+                ));
+                for why in p.losses {
+                    report.errors.push((key.clone(), format!("texture pack: {why}")));
+                }
+            }
+            Err(why) => report.errors.push((key, format!("texture pack: {why}"))),
         }
     }
 }

@@ -3429,10 +3429,10 @@ impl ProgramSet {
         queue: &wgpu::Queue,
         world: &World,
         looks: HashMap<u16, crate::h3::world::H3Look>,
-        stage_image: &mut dyn FnMut(Stage) -> Option<Image>,
+        map_image: &mut dyn FnMut(u64) -> Option<(Image, content::texture_pack::Curve)>,
         bundle: Option<&content::lightmap_bundle::Bundle>,
     ) {
-        self.h3 = crate::h3::world::H3World::new(device, queue, world, looks, stage_image, bundle, crate::h3::world::EXPOSURE);
+        self.h3 = crate::h3::world::H3World::new(device, queue, world, looks, map_image, bundle, crate::h3::world::EXPOSURE);
     }
 
     /// Whether `material` draws as a family look (Halo 1's or Halo 3's),

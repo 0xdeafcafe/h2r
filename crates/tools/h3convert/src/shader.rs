@@ -31,15 +31,33 @@ pub const RMSH: &str = "rmsh";
 
 /// The picks the [`Family::Standard`] family draws: category and the
 /// options it covers. A category not listed takes any option; what the
-/// family leaves out of those is [`STANDARD_LOSSES`].
+/// family leaves out of those is [`STANDARD_LOSSES`], and the options it
+/// draws as a simpler one are [`APPROXIMATED`].
 pub const STANDARD: &[(&str, &[&str])] = &[
     ("albedo", &["default"]),
-    ("bump_mapping", &["standard", "off"]),
+    ("bump_mapping", &["standard", "off", "detail"]),
     ("alpha_test", &["none"]),
     ("self_illumination", &["off"]),
     ("blend_mode", &["opaque"]),
-    ("parallax", &["off"]),
+    ("parallax", &["off", "simple", "interpolated"]),
 ];
+
+/// The covered options [`Family::Standard`] draws as a simpler one:
+/// category, option, and what is lost.
+pub const APPROXIMATED: &[(&str, &str, &str)] = &[
+    ("bump_mapping", "detail", "the detail bump map (bump_detail_map): drawn with bump_map alone"),
+    ("parallax", "simple", "parallax (height_map offset): drawn flat"),
+    ("parallax", "interpolated", "parallax (height_map offset): drawn flat"),
+];
+
+/// What [`Family::Standard`] draws of `picks` as a simpler option.
+pub fn approximations(picks: &[(String, String)]) -> Vec<&'static str> {
+    APPROXIMATED
+        .iter()
+        .filter(|(c, o, _)| picks.iter().any(|(pc, po)| pc == c && po == o))
+        .map(|(.., why)| *why)
+        .collect()
+}
 
 /// What [`Family::Standard`] does not draw of the materials it covers.
 pub const STANDARD_LOSSES: &[&str] = &[
@@ -128,7 +146,7 @@ pub struct Stored {
 /// The stored material of `family` for `picks` and `params`, lit through
 /// `chart`.
 pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart: Chart) -> Stored {
-    let bump = picks.iter().any(|(c, o)| c == "bump_mapping" && o == "standard");
+    let bump = picks.iter().any(|(c, o)| c == "bump_mapping" && (o == "standard" || o == "detail"));
     let mut shader = Halo3Shader {
         family,
         bump,
@@ -153,6 +171,7 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
             continue;
         }
         bitmaps[map as usize] = path.clone();
+        shader.maps[map as usize] = path.as_deref().map(tags::h3_shader::map_key);
         let t = transform
             .and_then(|i| params.floats.get(i).map(|(_, v)| *v))
             .or_else(|| params.float(name));

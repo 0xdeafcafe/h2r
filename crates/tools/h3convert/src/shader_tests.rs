@@ -33,13 +33,17 @@ fn the_standard_family_covers_the_commonest_level_set_and_names_what_it_refuses(
         family(&picks(&[("material_model", "diffuse_only"), ("environment_mapping", "none"), ("bump_mapping", "off")])),
         Ok(Family::Standard)
     );
+    // Detail bump and parallax draw as plain bump and flat, named.
+    assert!(approximations(&picks(&[])).is_empty());
+    for (c, o) in [("bump_mapping", "detail"), ("parallax", "simple"), ("parallax", "interpolated")] {
+        assert_eq!(family(&picks(&[(c, o)])), Ok(Family::Standard), "{c}={o}");
+        assert_eq!(approximations(&picks(&[(c, o)])).len(), 1, "{c}={o}");
+    }
     for (c, o) in [
         ("albedo", "two_detail"),
-        ("bump_mapping", "detail"),
         ("alpha_test", "simple"),
         ("self_illumination", "simple"),
         ("blend_mode", "alpha_blend"),
-        ("parallax", "simple"),
     ] {
         assert_eq!(family(&picks(&[(c, o)])), Err(format!("{c}={o}")));
     }
@@ -85,12 +89,17 @@ fn a_stored_material_takes_the_postprocess_values_by_name() {
     assert_eq!(s.shader.diffuse_coefficient, 0.8);
     assert_eq!(s.shader.transforms, [[2.0, 3.0, 0.25, 0.5], [16.0, 16.0, 0.0, 0.0], [4.0, 4.0, 0.0, 0.0]]);
     assert_eq!(s.bitmaps, [Some("a\\base".into()), Some("a\\detail".into()), Some("a\\bump".into())]);
+    // The maps by their texture pack keys, never as tags.
+    assert_eq!(s.shader.maps, ["a\\base", "a\\detail", "a\\bump"].map(|p| Some(tags::h3_shader::map_key(p))));
+    let detail = stored(Family::Standard, &picks(&[("bump_mapping", "detail")]), &params, Chart::None);
+    assert!(detail.shader.bump && detail.bitmaps[2].is_some(), "detail bump draws its bump_map");
 
     // bump_mapping=off: no bump map, whatever the template samples.
     let off = stored(Family::Standard, &picks(&[("bump_mapping", "off")]), &params, Chart::None);
     assert!(!off.shader.bump);
     assert_eq!(off.shader.page, None);
     assert_eq!(off.bitmaps[2], None);
+    assert_eq!(off.shader.maps[2], None);
     // No values: the defaults (identity transforms, white, coefficient 1).
     let bare = stored(Family::Standard, &picks(&[]), &Params::default(), Chart::None);
     assert_eq!(bare.shader, Halo3Shader { bump: true, ..Default::default() });

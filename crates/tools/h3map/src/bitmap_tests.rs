@@ -15,6 +15,7 @@ fn image(kind: Kind, format: Format, w: u32, h: u32, mips: u32) -> Image {
         kind,
         format,
         more_flags: 0x3e,
+        curve: 0,
         flags: 3,
         mip_count: mips,
         low_offset: 0,

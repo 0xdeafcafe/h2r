@@ -2,17 +2,18 @@
 //! (docs/tools/h3/materials.md, "The standard family"): its WGSL
 //! validates, a part draws what the CPU reference computes from the same
 //! texels and SH texel, and a part with no chart reads the bundle's mean
-//! light. Invented texels and lighting only.
+//! light, each map read through its curve. Invented texels and lighting
+//! only.
 
 use std::collections::HashMap;
 
 use content::Sha256;
 use content::lightmap_bundle::{Basis, Bundle, Manifest, Sample, ShLevel, ShPage, f16_pack, f16_unpack};
+use content::texture_pack::Curve;
 use map::TagId;
 use native_render::gpu::Image;
 use native_render::h3::reference::{self, Pixel};
 use native_render::h3::world::{H3Look, H3World, mean_texel};
-use native_render::look::Stage;
 use tags::h3_shader::{Family, Halo3Shader};
 
 #[test]
@@ -55,9 +56,13 @@ const BASE: [u8; 4] = [200, 150, 100, 255];
 const DETAIL: [u8; 4] = [140, 128, 120, 255];
 const BUMP: [u8; 4] = [160, 110, 255, 255];
 
+/// The maps' pack keys.
+const KEYS: [u64; 3] = [10, 11, 12];
+
 /// A triangle covering an 8 x 8 target drawn by one look of the family,
-/// its normal up the view's z; the centre pixel.
-fn draw(shader: Halo3Shader, bundle: Option<&Bundle>) -> Option<[u8; 4]> {
+/// its normal up the view's z, its base and detail maps read through
+/// `curves`; the centre pixel.
+fn draw(shader: Halo3Shader, bundle: Option<&Bundle>, curves: [Curve; 2]) -> Option<[u8; 4]> {
     use native_render::program::{VIEW_CONSTANTS, ViewInputs};
     use native_render::world::{Batch, World, WorldVertex};
     let Ok(ctx) = gfx::GfxContext::headless() else {
@@ -76,10 +81,10 @@ fn draw(shader: Halo3Shader, bundle: Option<&Bundle>) -> Option<[u8; 4]> {
     };
     let world = World { batches: vec![Batch { material: 3, lightmap: None, first_draw: 0, draw_count: 1 }], ..Default::default() };
     let looks = HashMap::from([(3, H3Look { tag: TagId(1), shader })]);
-    let mut images = |s: Stage| match s {
-        Stage::Bitmap { bitmap: TagId(10), .. } => Some(Image::solid(BASE)),
-        Stage::Bitmap { bitmap: TagId(11), .. } => Some(Image::solid(DETAIL)),
-        Stage::Bitmap { bitmap: TagId(12), .. } => Some(Image::solid(BUMP)),
+    let mut images = |key: u64| match key {
+        10 => Some((Image::solid(BASE), curves[0])),
+        11 => Some((Image::solid(DETAIL), curves[1])),
+        12 => Some((Image::solid(BUMP), Curve::Linear)),
         _ => None,
     };
     let mut h3 = H3World::new(&ctx.device, &ctx.queue, &world, looks, &mut images, bundle, 1.0).expect("a batch of the look");
@@ -155,10 +160,11 @@ fn unit(c: [u8; 4]) -> [f32; 3] {
     [c[0], c[1], c[2]].map(|v| f32::from(v) / 255.0)
 }
 
-fn expected(shader: &Halo3Shader, light: Sample) -> [u8; 3] {
+fn expected(shader: &Halo3Shader, light: Sample, curves: [Curve; 2]) -> [u8; 3] {
     let p = Pixel {
         base: unit(BASE),
         detail: unit(DETAIL),
+        curves,
         bump: shader.bump.then(|| [f32::from(BUMP[0]) / 255.0, f32::from(BUMP[1]) / 255.0]),
         frame: [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]],
         light,
@@ -178,7 +184,8 @@ fn close(got: [u8; 4], want: [u8; 3], what: &str) {
 
 #[test]
 fn h3_world_a_lit_part_draws_the_reference() {
-    let maps = [Some(TagId(10)), Some(TagId(11)), Some(TagId(12))];
+    let maps = KEYS.map(Some);
+    let g2 = [Curve::Gamma2; 2];
     let b = bundle(&[SH], 1);
     for bump in [false, true] {
         let shader = Halo3Shader {
@@ -189,9 +196,22 @@ fn h3_world_a_lit_part_draws_the_reference() {
             maps,
             ..Default::default()
         };
-        let Some(got) = draw(shader.clone(), Some(&b)) else { return };
-        close(got, expected(&shader, sample(&SH)), if bump { "bumped" } else { "flat" });
+        let Some(got) = draw(shader.clone(), Some(&b), g2) else { return };
+        close(got, expected(&shader, sample(&SH), g2), if bump { "bumped" } else { "flat" });
     }
+}
+
+#[test]
+fn h3_world_each_map_reads_through_its_curve() {
+    let b = bundle(&[SH], 1);
+    let shader = Halo3Shader { page: Some(0), maps: KEYS.map(Some), ..Default::default() };
+    let mut seen = Vec::new();
+    for curves in [[Curve::Linear, Curve::Srgb], [Curve::Srgb, Curve::Gamma2], [Curve::Gamma2, Curve::Linear]] {
+        let Some(got) = draw(shader.clone(), Some(&b), curves) else { return };
+        close(got, expected(&shader, sample(&SH), curves), &format!("{curves:?}"));
+        seen.push(got);
+    }
+    assert!(seen[0] != seen[1] && seen[1] != seen[2], "the curves draw differently: {seen:?}");
 }
 
 #[test]
@@ -208,13 +228,14 @@ fn h3_world_a_part_with_no_chart_reads_the_mean_light() {
     for c in 0..3 {
         assert!((got[c] - 0.75 * want[c]).abs() < 0.01, "{got:?} against 3/4 of {want:?}");
     }
-    let shader = Halo3Shader { page: None, maps: [Some(TagId(10)), Some(TagId(11)), None], ..Default::default() };
-    let Some(px) = draw(shader.clone(), Some(&b)) else { return };
-    close(px, expected(&shader, sample(&mean)), "no chart");
+    let shader = Halo3Shader { page: None, maps: [Some(10), Some(11), None], ..Default::default() };
+    let g2 = [Curve::Gamma2; 2];
+    let Some(px) = draw(shader.clone(), Some(&b), g2) else { return };
+    close(px, expected(&shader, sample(&mean), g2), "no chart");
     // No bundle: white light, L00 alone (E = 1 on every normal).
-    let Some(white) = draw(shader.clone(), None) else { return };
+    let Some(white) = draw(shader.clone(), None, g2) else { return };
     let ones = [[1.0 / 0.886_227, 1.0 / 0.886_227, 1.0 / 0.886_227, 0.0], [0.0; 4], [0.0; 4], [0.0; 4]];
-    close(white, expected(&shader, sample(&ones)), "no bundle");
+    close(white, expected(&shader, sample(&ones), g2), "no bundle");
 }
 
 #[test]
@@ -224,14 +245,15 @@ fn h3_world_the_uniform_block_carries_the_material() {
         albedo_color: [0.1, 0.2, 0.3, 0.4],
         transforms: [[1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0], [9.0, 10.0, 11.0, 12.0]],
         diffuse_coefficient: 0.5,
-        maps: [None, None, Some(TagId(3))],
+        maps: [None, None, Some(3)],
         ..Default::default()
     };
-    let u = native_render::h3::world::batch_uniform(&s, true, 2.0);
+    let u = native_render::h3::world::batch_uniform(&s, true, 2.0, [Curve::Srgb, Curve::Linear]);
     assert_eq!(&u[0..4], &[0.1, 0.2, 0.3, 0.4]);
     assert_eq!(&u[4..16], &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0]);
     assert_eq!(&u[16..20], &[0.5, 2.0, 1.0, 1.0]);
+    assert_eq!(&u[20..24], &[2.0, 0.0, 0.0, 0.0]);
     // A bump flag with no bump map draws flat.
-    let flat = native_render::h3::world::batch_uniform(&Halo3Shader { maps: [None; 3], ..s }, false, 1.0);
+    let flat = native_render::h3::world::batch_uniform(&Halo3Shader { maps: [None; 3], ..s }, false, 1.0, [Curve::Gamma2; 2]);
     assert_eq!(&flat[18..20], &[0.0, 0.0]);
 }

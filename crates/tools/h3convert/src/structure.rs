@@ -392,6 +392,30 @@ pub fn bsp_names<R: Read + Seek>(set: &mut MapSet<R>) -> Result<Vec<String>> {
     Ok(out)
 }
 
+/// The render methods structure BSP `bsp` names (`sbsp.materials`), each
+/// with its tag, in material order: what [`convert`] keys its materials
+/// by, read without the BSP's geometry.
+pub fn render_methods<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize) -> Result<Vec<(String, h3map::TagId)>> {
+    let scnr_id = set.main.singleton(FourCc::new("scnr").expect("fourcc"))?;
+    let scnr = set.main.read_typed(scnr_id)?;
+    let sbsp_ref = *block(&scnr.root, "structure_bsps")?
+        .get(bsp)
+        .ok_or_else(|| invalid(format!("the scenario has no structure BSP {bsp}")))?
+        .tag_ref("structure_bsp")
+        .ok_or_else(|| invalid("no structure_bsp"))?;
+    let sbsp = set.main.read_typed(sbsp_ref.datum)?;
+    let mut out = Vec::new();
+    for m in block(&sbsp.root, "materials")? {
+        let r = m.tag_ref("render_method").ok_or_else(|| invalid("material has no render_method"))?;
+        if r.datum.is_none() {
+            continue;
+        }
+        let name = set.main.tag_name(r.datum).ok_or_else(|| invalid(format!("tag {:?} has no name", r.datum)))?;
+        out.push((name.to_owned(), r.datum));
+    }
+    Ok(out)
+}
+
 /// Converts structure BSP `bsp` of `set`'s scenario, naming its tags under
 /// `prefix` (`halo3\`).
 pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) -> Result<Converted> {
