@@ -111,6 +111,11 @@ pub struct VrBodyReply {
     /// view direction to it.
     pub sternum_eye: Option<[f32; 3]>,
     pub sternum_angle: Option<f32>,
+    /// The tuning's `own_body.torso_back` and `torso_down` the body hung
+    /// by from the neck pivot (world units: back along the body's yaw,
+    /// down).
+    pub torso_back: Option<f32>,
+    pub torso_down: Option<f32>,
     pub nearest: Option<f32>,
     /// The triangles the near clip cut this extract (`near_eye`).
     pub clipped: usize,

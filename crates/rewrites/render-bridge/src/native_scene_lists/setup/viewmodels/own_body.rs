@@ -273,6 +273,8 @@ fn pose_body(
         }
     };
     report.nearest = Some(posed.nearest);
+    report.torso_back = Some(t.torso_back);
+    report.torso_down = Some(t.torso_down);
     report.moved = Some(posed.moved);
     // The near clip: the triangles that reach within `near_eye` of the
     // eye are not drawn; the body stays where the pivot hangs it.

@@ -1432,8 +1432,9 @@ by default (`own_body.enabled: false` in `content/vr/tuning.vr.yaml`).
 ```text
 unit's render model (hlmt +4) + unit's world nodes (body +0x116)
   -> first-person row: over retail's look-down row, else after the rows
-  -> place: neck on the pivot the headset's head turns on, upright,
-     turned to the body heading
+  -> place: neck on the pivot the headset's head turns on, less
+     torso_back along the heading and torso_down, upright, turned to
+     the body heading
   -> fold: head + neck onto the collar, each IK arm onto its shoulder
   -> near clip: the triangles with a vertex within near_eye of the eye
   -> private pose -> palette -> the object's permutation of each region
@@ -1449,7 +1450,7 @@ unit's render model (hlmt +4) + unit's world nodes (body +0x116)
 | Regions | The row draws as the third-person object does: `sections::prepare` gives a first-person row of the owner's own render model, flag 0, the object's permutation of each region (body `+0x118/+0x11a`, a region with none draws nothing) at the finest tier the render allows (`finest_lod`); retail's rows take permutation 0 of every region. |
 | Load | A body model the set has not loaded writes no row: `own_body::wanted` hands it to `frame_draw`, which asks the loader (`Host::want`), and the arms and gun draw meanwhile. An ask is never repeated while the worker has not answered it, nor during a map load; one the worker answered that is still not in the set goes once more, at most `MOST_SENDS` (2) sends in all (`native_first_person_load::send_again`), with a warning once. A model the worker left out (always warned, `native_first_person` target) is refused for the load (`own_body::refuse_model`) rather than asked again. `vr.body`'s `load` shows the loader's state. |
 | Pose | The sim's unit nodes: the legs walk and crouch with the unit's own locomotion and crouch animation. |
-| Place | The head is a rigid body that turns on the neck: the eyes sit `eye_from_neck` (`[forward, up]`) from the neck node in the head's frame, from the unit's first-person camera, which retail stands on the unit's vertical axis at the biped's standing camera height (`bipd +0x218`, the Chief's 0.64): up, that height over the neck node's rest place; forward, the axis ahead of the neck node (`BodyRig::eye_from_camera`, `own_body::pose_body`), else the tuning's `eye_forward` (0.0295, 9 cm) and `eye_above` (0.0361, 11 cm). Each frame the neck pivot is the eye less that offset turned with the headset's head (`body::neck_pivot`), and one rigid move hangs the body's neck node from it (`body::place`), its height taken `follow_height` of the way from the unit's own neck, turned about the vertical from the unit's forward (body `+0x70`) to the arms' body heading ([`hand_pose::body_anchor`](#arms-from-the-hands)): upright, the body's yaw alone. Looking down turns the eyes forward and down about the pivot, past the collar, so the view meets the chest's front, the belt and the legs, not the neck's opening or the shoulders' tops. |
+| Place | The head is a rigid body that turns on the neck: the eyes sit `eye_from_neck` (`[forward, up]`) from the neck node in the head's frame, from the unit's first-person camera, which retail stands on the unit's vertical axis at the biped's standing camera height (`bipd +0x218`, the Chief's 0.64): up, that height over the neck node's rest place; forward, the axis ahead of the neck node (`BodyRig::eye_from_camera`, `own_body::pose_body`), else the tuning's `eye_forward` (0.0295, 9 cm) and `eye_above` (0.0361, 11 cm). Each frame the neck pivot is the eye less that offset turned with the headset's head (`body::neck_pivot`), and one rigid move hangs the body's neck node from it (`body::place`), its height taken `follow_height` of the way from the unit's own neck, turned about the vertical from the unit's forward (body `+0x70`) to the arms' body heading ([`hand_pose::body_anchor`](#arms-from-the-hands)): upright, the body's yaw alone. The tuning's `torso_back` hangs the whole body that far behind the pivot along the heading and `torso_down` that far below it (both 0 by default, read each frame, so `vr.tuning.set` moves the body at once). Looking down turns the eyes forward and down about the pivot, past the collar, so the view meets the chest's front, the belt and the legs, not the neck's opening or the shoulders' tops. |
 | Folded | The head (and all under it) and the neck; each arm on a side the first-person arms draw (`Placement::arm_drawn`). A folded node has no axes and scale 0 (`body::pose`). The head and neck sit on the collar (`BodyRig::collar_of`): of the skin vertices they share with the torso, the mean place in the frame of the torso node most hang on (the Chief's `spine1`), or, for a model whose neck shares no skin with the chest (the Chief's), the mean of the chest's vertices in triangles that touch the neck (`BodyRig::seam_collar`). An arm sits on its upper arm's joint. Skin a folded node shares with a drawn node tapers to that point; skin of folded nodes alone collapses to it. |
 | Hidden parts | A part more than half of whose skin weight hangs on folded nodes (`BodyRig::folded_parts`: the helmet, the head, the third-person arms and the straps that join them to the chest) is not drawn: the walk skips it (`Drawn::folded_parts`). The torso, the belt and the legs draw. |
 | Dropped triangles | The set loads a body model's parts without every triangle with a vertex more than half on the head and neck, or, outside the arms' own parts (`BodyRig::arm_part`), on them and the arms (`BodyRig::drops`, `native_first_person_load::BodyDrops`): such a vertex would sit on a folded node with no axes and shade black, and the neck's ring drew as a dark funnel into the collar. Outside the arms' parts, a vertex standing above the head node in the rest pose (`BodyRig::rises`, the rig's `ceiling`) goes with them: armour rising beside the head, above the eye. Each part's skin is then the vertices of the triangles it keeps (`BodyRig::set_cells`), so its fold and its `vr.body` bounds are what it draws. The set loads a body model only as the own body. A strip part's subparts drawn as a list by a record without bit 9 keep their indices. |
@@ -1468,7 +1469,8 @@ owner's view (`sections::suppressed`).
 
 The tests are `hand_pose::body::tests` (the node names and inherited
 parts, the skin in rest frames, the neck pivot under the turned head
-and the body hung upright from it facing the heading, the eye's offset
+and the body hung upright from it facing the heading, `torso_back` and
+`torso_down`, the eye's offset
 from the camera height, skin above the head node, a part's skin from
 its kept triangles, the folds onto the neck and shoulders, shared skin
 tapering with no spike, the near clip's cut triangles with nothing
@@ -1492,9 +1494,9 @@ legs drawn below the eye and the feet reached, the vertices the near
 clip cuts printed by node, region and eye-space place; posed for
 a head level and 60 and 80 degrees down, the neck pivot lies behind the
 eye along the view and no drawn vertex comes within 0.15 m, and at 60 and
-80 the near clip cuts fewer than 20 triangles, the sternum lies less
-than 90 degrees from the view, and the nearest drawn torso vertex is
-the chest's front; no drawn triangle
+80 the near clip cuts fewer than 20 triangles, the sternum and the belt
+lie within 45 degrees of the view (and at 80 the feet), and the nearest
+drawn torso vertex is the chest's front; no drawn triangle
 has a vertex mostly on a folded node; the head's skin sits on the
 collar).
 

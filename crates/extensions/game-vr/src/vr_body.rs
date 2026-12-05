@@ -41,6 +41,8 @@ pub fn from_report(r: native_render::hand_pose::body::Report) -> VrBodyReply {
         neck_pivot_eye: r.neck_pivot_eye,
         sternum_eye: r.sternum_eye,
         sternum_angle: r.sternum_angle,
+        torso_back: r.torso_back,
+        torso_down: r.torso_down,
         clipped: r.clipped,
         nearest: r.nearest,
         nearest_drawn: r.nearest_drawn,

@@ -34,6 +34,10 @@ fn open_disc(name: &str) -> (Map<BufReader<File>>, ResourceFiles) {
     (map, files)
 }
 
+/// In view: within this many degrees of the view direction, about a
+/// headset's half field of view.
+const IN_VIEW: f32 = 45.0;
+
 fn sub3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
@@ -380,8 +384,41 @@ fn the_third_person_bipeds_draw_their_torso_belt_and_legs_and_fold_their_head_an
             assert!(pivot[0] < 0.0, "{tag}: at {pitch} the pivot {pivot:?} is not behind the eye");
             assert!(nearest > 0.15 / 3.048, "{tag}: at {pitch} degrees a drawn vertex {nearest} from the eye");
             if pitch >= 60.0 {
+                // Hung by the tuning's `torso_back` and `torso_down`, the
+                // eye stays ahead of the chest: the near clip, a last
+                // guard, cuts next to nothing, and
+                // the sternum, the belt and at 80 the feet are in view
+                // (within `IN_VIEW` degrees of the view direction).
+                println!("    torso back {} down {} near_eye {}", t.torso_back, t.torso_down, t.near_eye);
                 assert!(seen.clipped < 20, "{tag}: at {pitch} the near clip cuts {} triangles", seen.clipped);
-                assert!(seen.sternum_angle.is_some_and(|a| a < 90.0), "{tag}: at {pitch} the sternum at {:?} degrees", seen.sternum_angle);
+                assert!(seen.sternum_angle.is_some_and(|a| a < IN_VIEW), "{tag}: at {pitch} the sternum at {:?} degrees", seen.sternum_angle);
+                let folded_now = rig.folded_parts(&at);
+                // The least angle from the view of the drawn vertices whose
+                // heaviest node's name passes `on`.
+                let least = |on: &dyn Fn(&str) -> bool| -> Option<f32> {
+                    rig.parts
+                        .iter()
+                        .filter(|p| !folded_now.contains(&(p.section, p.part)))
+                        .flat_map(|p| p.skin.iter())
+                        .filter(|v| {
+                            let k = (0..usize::from(v.count)).max_by(|&a, &b| v.influences[a].1.total_cmp(&v.influences[b].1)).unwrap();
+                            geometry.nodes[usize::from(v.influences[k].0)].name.as_deref().is_some_and(|n| on(n))
+                        })
+                        .map(|v| {
+                            let q = drawn(&BodyRig { skin: vec![*v], ..BodyRig::default() }, &at)[0];
+                            let d = sub3(q, look.position);
+                            let n = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+                            ((d[0] * look.forward[0] + d[1] * look.forward[1] + d[2] * look.forward[2]) / n).clamp(-1.0, 1.0).acos().to_degrees()
+                        })
+                        .min_by(f32::total_cmp)
+                };
+                let belt = least(&|n| n == "pelvis");
+                let feet = least(&|n| n.contains("foot") || n.contains("toe") || n.contains("ankle"));
+                println!("    belt at {belt:?} degrees, feet at {feet:?} degrees from the view");
+                assert!(belt.is_some_and(|a| a < IN_VIEW), "{tag}: at {pitch} the belt at {belt:?} degrees");
+                if pitch >= 80.0 {
+                    assert!(feet.is_some_and(|a| a < IN_VIEW), "{tag}: at {pitch} the feet at {feet:?} degrees");
+                }
             }
             if pitch < 60.0 {
                 continue;

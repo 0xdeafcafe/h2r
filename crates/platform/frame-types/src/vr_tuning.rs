@@ -562,11 +562,16 @@ pub struct OwnBody {
     /// (0.066 is 0.2 m) is drawn: the near clip cuts it, and the body stays
     /// where the neck pivot hangs it.
     pub near_eye: f32,
+    /// How far behind the neck pivot along the body's yaw the whole body
+    /// hangs (0.0328 is 10 cm): the eye ahead of the chest's front.
+    pub torso_back: f32,
+    /// And how far below it.
+    pub torso_down: f32,
 }
 
 impl Default for OwnBody {
     fn default() -> Self {
-        Self { enabled: false, eye_forward: 0.0295, eye_above: 0.0361, follow_height: 1.0, near_eye: 0.066 }
+        Self { enabled: false, eye_forward: 0.0295, eye_above: 0.0361, follow_height: 1.0, near_eye: 0.066, torso_back: 0.0, torso_down: 0.0 }
     }
 }
 
@@ -585,6 +590,11 @@ impl OwnBody {
         for (name, v) in non_negative {
             if !(v.is_finite() && v >= 0.0) {
                 return Err(format!("{name} must be 0 or more, not {v}"));
+            }
+        }
+        for (name, v) in [("own_body.torso_back", self.torso_back), ("own_body.torso_down", self.torso_down)] {
+            if !v.is_finite() {
+                return Err(format!("{name} must be a number, not {v}"));
             }
         }
         if !(0.0..=1.0).contains(&self.follow_height) {
@@ -1123,6 +1133,7 @@ mod tests {
         let b = t.own_body;
         assert!(!b.enabled);
         assert_eq!((b.eye_forward, b.eye_above, b.follow_height, b.near_eye), (0.0295, 0.0361, 1.0, 0.066));
+        assert_eq!((b.torso_back, b.torso_down), (0.0, 0.0));
         let g = t.grunt_throw;
         assert_eq!((g.cap_mps, g.gain, g.spin_gain, g.spin_cap), (10.0, 1.0, 1.0, 14.0));
         assert_eq!((g.assist_cone_deg, g.assist_strength, g.assist_max_deg, g.assist_range_m), (12.0, 0.5, 6.0, 25.0));
@@ -1166,6 +1177,9 @@ mod tests {
         assert!(VrTuning::parse("arm_ik:\n  forearm_twist: 1.5\n").is_err());
         assert!(VrTuning::parse("own_body:\n  near_eye: -1\n").unwrap_err().contains("own_body.near_eye"));
         assert!(VrTuning::parse("own_body:\n  follow_height: 2\n").is_err());
+        assert!(VrTuning::parse("own_body:\n  torso_back: .nan\n").unwrap_err().contains("own_body.torso_back"));
+        let b = VrTuning::parse("own_body:\n  torso_back: 0.03\n  torso_down: -0.01\n").unwrap().own_body;
+        assert_eq!((b.torso_back, b.torso_down), (0.03, -0.01));
         assert!(VrTuning::parse("sight:\n  align_full_deg: 30.0\n").is_err());
         assert!(VrTuning::parse("sight:\n  lens_scale: 1.5\n").is_err());
         assert!(VrTuning::parse("grunt_throw:\n  cap_mps: 0\n").unwrap_err().contains("grunt_throw.cap_mps"));

@@ -510,7 +510,8 @@ pub fn neck_pivot(head: &NodeMatrix, eye: [f32; 2]) -> V {
 }
 
 /// The rigid move that takes the unit's body (its neck at `neck`, facing
-/// `facing`) to the neck `pivot` ([`neck_pivot`]), the height taken only
+/// `facing`) to the neck `pivot` ([`neck_pivot`]), less `t.torso_back`
+/// along the heading and `t.torso_down` down, the height taken only
 /// `follow_height` of the way from the unit's own neck, turned about the
 /// vertical from the unit's facing to the heading: upright, the body's
 /// yaw alone, never the head's pitch or roll.
@@ -518,7 +519,11 @@ pub fn place(neck: V, facing: V, anchor: &BodyAnchor, pivot: V, t: &OwnBody) -> 
     let turn = yaw_of(anchor.heading)? - yaw_of(facing)?;
     let (s, c) = turn.sin_cos();
     let r = NodeMatrix { scale: 1.0, forward: [c, s, 0.0], left: [-s, c, 0.0], up: [0.0, 0.0, 1.0], position: [0.0; 3] };
-    let to = [pivot[0], pivot[1], neck[2] + (pivot[2] - neck[2]) * t.follow_height];
+    // Hung `torso_back` behind the pivot along the heading and
+    // `torso_down` below it.
+    let h = (anchor.heading[0] * anchor.heading[0] + anchor.heading[1] * anchor.heading[1]).sqrt();
+    let back = if h > 0.0 { [anchor.heading[0] / h * t.torso_back, anchor.heading[1] / h * t.torso_back] } else { [0.0; 2] };
+    let to = [pivot[0] - back[0], pivot[1] - back[1], neck[2] + (pivot[2] - t.torso_down - neck[2]) * t.follow_height];
     let turned = r.point(neck);
     let m = NodeMatrix { position: sub(to, turned), ..r };
     m.is_finite().then_some(m)
@@ -698,6 +703,10 @@ pub struct Report {
     /// from the view direction to it.
     pub sternum_eye: Option<V>,
     pub sternum_angle: Option<f32>,
+    /// The tuning's `torso_back` and `torso_down` the body was hung by
+    /// from the pivot ([`place`]).
+    pub torso_back: Option<f32>,
+    pub torso_down: Option<f32>,
     pub nearest: Option<f32>,
     /// The triangles the near clip cut this extract (`near_eye`).
     pub clipped: usize,

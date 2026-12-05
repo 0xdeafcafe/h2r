@@ -306,6 +306,25 @@ fn skin_above_the_head_node_rises_and_a_parts_skin_is_what_it_draws() {
     assert_eq!(rig.parts[2].skin.len(), 3);
 }
 
+/// The tuning's `torso_back` hangs the whole body that far behind the
+/// neck pivot along the heading and `torso_down` that far below it,
+/// turned only by the body's yaw; 0 and 0 leave the neck on the pivot.
+#[test]
+fn torso_back_and_down_hang_the_body_behind_and_below_the_pivot() {
+    let rig = rig();
+    let a = anchor();
+    let neck = SKELETON[NECK].2;
+    for (back, down) in [(0.0, 0.0), (0.03, 0.0), (0.0, 0.02), (0.04, -0.01)] {
+        let t = OwnBody { torso_back: back, torso_down: down, ..OwnBody::default() };
+        let mut nodes = pose_nodes();
+        let posed = pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &a, [true, true], &t).unwrap();
+        // The heading is +y.
+        let want = [posed.pivot[0], posed.pivot[1] - back, posed.pivot[2] - down];
+        assert!(near(posed.moved.point(neck), want, 1e-5), "{back} {down}: {:?} {want:?}", posed.moved.point(neck));
+        assert!(near(posed.moved.up, [0.0, 0.0, 1.0], 1e-6), "upright");
+    }
+}
+
 #[test]
 fn follow_height_zero_keeps_the_body_on_the_sims_feet() {
     // A body with no skin near the eye: only the ankle's vertex.
