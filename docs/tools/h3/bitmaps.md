@@ -100,7 +100,7 @@ Halo 2 has no DXN or CTX1, so a normal map becomes A8R8G8B8 with x in red, y in 
 |---|---|
 | `crates/tools/h1store/src/key.rs` | `PREFIX`, `key`, `part`, `is_halo1`, `source_path` |
 | `crates/tools/h1store/src/store.rs` | the `is_halo1` refusal in `put_built`; the `<store>/halo1/` and `tags/halo1/` folders (index, levels, `sources.txt`, `errors.txt`, `revision`, `converter`) |
-| `crates/tools/h1store/src/bridge.rs` | the `is_halo1` check on references |
+| `crates/tools/h1store/src/bridge.rs` | the `is_halo1` check on references: a `halo3\` key, the tag's own included, is recorded as a Halo 2 template in `Built::templates` |
 | `crates/tools/h1store/src/sources.rs` | `Source`, `SourceKind`, `LevelKind`: Halo 1 discs and Custom Edition maps |
 | `crates/tools/h1-assets/src/store.rs` | `Ctx` holds an `H1Map` and a `Tag` |
 
