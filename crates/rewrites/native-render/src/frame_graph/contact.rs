@@ -541,6 +541,7 @@ mod tests {
             clouds: crate::options::Clouds::Off,
             sun_glare: crate::options::SunGlare::Off,
             lightmap_filtering: crate::options::LightmapFiltering::Retail,
+            lightmaps: crate::options::Lightmaps::Retail,
             sharpen: crate::options::Sharpen::Off,
         };
         let c = camera();

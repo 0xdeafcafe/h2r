@@ -1474,6 +1474,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
         }
         crate::options::set_texture_filtering(options.texture_filtering);
         crate::options::set_lightmap_filtering(options.lightmap_filtering);
+        crate::options::set_lightmaps(options.lightmaps);
         // The Dynamic lighting's world stage notes the sun again in this walk,
         // so a walk with none draws no glare.
         crate::glamour::note_sun(None);

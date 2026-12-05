@@ -104,6 +104,15 @@ row_values!(
     LightmapFiltering, "H2_LIGHTMAP", [Retail = "retail", Bicubic = "bicubic"]
 );
 row_values!(
+    /// The Lightmaps row: Rebaked draws our own lightmap bundle where a BSP
+    /// has one that matches it (`shaders::psh::PixelOptions::lightmap_arm`,
+    /// docs/rewrites/native-render/lighting/gpu-lightmaps.md); Retail, and a
+    /// BSP without a bundle, draw the map's lightmap. The player's setting
+    /// defaults to Rebaked (`game::graphics_options::LIGHTMAPS`); a host with
+    /// no settings runs the launch value, Retail.
+    Lightmaps, "H2_LIGHTMAPS", [Retail = "retail", Rebaked = "rebaked"]
+);
+row_values!(
     /// The Sharpen row: On adds a mild luma-only sharpen to Glamour's
     /// composite (`glamour.wgsl`, `fs_composite`); it has no effect with
     /// Glamour Off.
@@ -161,13 +170,29 @@ pub fn lightmap_bicubic() -> u8 {
     u8::from(LIGHTMAP_BICUBIC.load(std::sync::atomic::Ordering::Relaxed))
 }
 
+/// The Lightmaps row of the frame being drawn, set by `frame_graph::walk`
+/// and read where a world batch picks its texture group
+/// (`program::ProgramSet::lit_batch_binding`): both sets of groups are
+/// resident, so a change is the next draw's binding and recompiles nothing.
+static LIGHTMAPS_REBAKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Makes `value` the row the next draws bind.
+pub fn set_lightmaps(value: Lightmaps) {
+    LIGHTMAPS_REBAKED.store(value == Lightmaps::Rebaked, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the row now drawing is Rebaked.
+pub fn lightmaps_rebaked() -> bool {
+    LIGHTMAPS_REBAKED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The variable of the Lighting row (`H2_LIGHTING`): its review values
 /// `relight-on` and `relight-off` stay launch values with no row.
 pub const LIGHTING_VAR: &str = "H2_LIGHTING";
 
 /// The keys a row is named by in [`RenderOptions::apply`] and
 /// `render.capture {options}`, in the page's order.
-pub const FIELDS: [&str; 11] = [
+pub const FIELDS: [&str; 12] = [
     "lighting",
     "shadows",
     "reflections",
@@ -178,6 +203,7 @@ pub const FIELDS: [&str; 11] = [
     "clouds",
     "sun_glare",
     "lightmap_filtering",
+    "lightmaps",
     "sharpen",
 ];
 
@@ -194,6 +220,7 @@ pub struct RenderOptions {
     pub clouds: Clouds,
     pub sun_glare: SunGlare,
     pub lightmap_filtering: LightmapFiltering,
+    pub lightmaps: Lightmaps,
     pub sharpen: Sharpen,
 }
 
@@ -211,6 +238,7 @@ impl RenderOptions {
         clouds: Clouds::Off,
         sun_glare: SunGlare::On,
         lightmap_filtering: LightmapFiltering::Bicubic,
+        lightmaps: Lightmaps::Rebaked,
         sharpen: Sharpen::On,
     };
 
@@ -237,6 +265,7 @@ impl RenderOptions {
             "lightmap_filtering" => {
                 self.lightmap_filtering = pick(field, text, LightmapFiltering::parse(text), LightmapFiltering::expected())?
             }
+            "lightmaps" => self.lightmaps = pick(field, text, Lightmaps::parse(text), Lightmaps::expected())?,
             "sharpen" => self.sharpen = pick(field, text, Sharpen::parse(text), Sharpen::expected())?,
             _ => return Err(format!("no render option {field:?}; one of {}", FIELDS.join(", "))),
         }
@@ -255,7 +284,7 @@ impl RenderOptions {
             Ok(lighting) => o.lighting = lighting,
             Err(e) => bad.push(e),
         }
-        let rows: [(&str, &str); 10] = [
+        let rows: [(&str, &str); 11] = [
             (Shadows::VAR, "shadows"),
             (Reflections::VAR, "reflections"),
             (AntiAliasing::VAR, "anti_aliasing"),
@@ -265,6 +294,7 @@ impl RenderOptions {
             (Clouds::VAR, "clouds"),
             (SunGlare::VAR, "sun_glare"),
             (LightmapFiltering::VAR, "lightmap_filtering"),
+            (Lightmaps::VAR, "lightmaps"),
             (Sharpen::VAR, "sharpen"),
         ];
         for (name, field) in rows {
@@ -319,13 +349,14 @@ impl RenderOptions {
             "clouds" => self.clouds.name(),
             "sun_glare" => self.sun_glare.name(),
             "lightmap_filtering" => self.lightmap_filtering.name(),
+            "lightmaps" => self.lightmaps.name(),
             "sharpen" => self.sharpen.name(),
             _ => return None,
         })
     }
 
     /// Each row and the name it holds, in [`FIELDS`] order.
-    pub fn names(&self) -> [(&'static str, &'static str); 11] {
+    pub fn names(&self) -> [(&'static str, &'static str); 12] {
         FIELDS.map(|f| (f, self.name_of(f).expect("a field of FIELDS")))
     }
 
@@ -409,6 +440,7 @@ mod tests {
             ("H2_CLOUDS", "on"),
             ("H2_SUN_GLARE", "on"),
             ("H2_LIGHTMAP", "bicubic"),
+            ("H2_LIGHTMAPS", "rebaked"),
             ("H2_SHARPEN", "on"),
         ];
         let o = RenderOptions::from_vars(&vars(&all)).unwrap();
@@ -425,6 +457,7 @@ mod tests {
                 clouds: Clouds::On,
                 sun_glare: SunGlare::On,
                 lightmap_filtering: LightmapFiltering::Bicubic,
+                lightmaps: Lightmaps::Rebaked,
                 sharpen: Sharpen::On,
             }
         );
@@ -474,6 +507,7 @@ mod tests {
                 "clouds" => Clouds::ALL.iter().map(|v| v.name()).collect(),
                 "sun_glare" => SunGlare::ALL.iter().map(|v| v.name()).collect(),
                 "lightmap_filtering" => LightmapFiltering::ALL.iter().map(|v| v.name()).collect(),
+                "lightmaps" => Lightmaps::ALL.iter().map(|v| v.name()).collect(),
                 _ => Sharpen::ALL.iter().map(|v| v.name()).collect(),
             };
             for name in names {
@@ -510,6 +544,20 @@ mod tests {
             assert_eq!(texture_filtering_clamp(), v.clamp());
         }
         set_texture_filtering(TextureFiltering::Retail);
+    }
+
+    /// The Lightmaps row: Retail in the launch options, Rebaked in Enhanced,
+    /// and the row the walk sets is the one the world's groups read.
+    #[test]
+    fn lightmaps_are_retail_at_launch_and_rebaked_in_enhanced() {
+        assert_eq!(RenderOptions::default().lightmaps, Lightmaps::Retail);
+        assert_eq!(RenderOptions::ENHANCED.lightmaps, Lightmaps::Rebaked);
+        assert_eq!(Lightmaps::ALL.iter().map(|v| v.name()).collect::<Vec<_>>(), ["retail", "rebaked"]);
+        set_lightmaps(Lightmaps::Rebaked);
+        assert!(lightmaps_rebaked());
+        set_lightmaps(Lightmaps::Retail);
+        assert!(!lightmaps_rebaked());
+        assert_eq!(RenderOptions { lightmaps: Lightmaps::Rebaked, ..Default::default() }.unbuilt(), None);
     }
 
     #[test]

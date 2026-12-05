@@ -168,6 +168,20 @@ pub struct PixelOptions {
     /// program, byte for byte, and is left out of persisted keys.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sun_stage: Option<u8>,
+    /// The world's lightmap stage draws our own lightmap bundle
+    /// (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "What layer 3
+    /// draws"): beside the stage's plain 2D fetch the program samples the
+    /// bundle's layers at the same coordinates ([`LIGHTMAP_ARM_BINDINGS`])
+    /// and puts [`LIGHTMAP_WGSL`]'s irradiance in the fetch's place,
+    /// `ambient_c * (1 + s * dot(vec_c, n - z)) + k_c * max(0, dot(sun, n)) * shade`,
+    /// `shade` the sun layer's baked `V`, or the cascades' lit fraction
+    /// under Lighting Dynamic. The arm's block ([`LightmapArmBlock`])
+    /// carries `k`, `s`, which shade, and whether the bundle draws;
+    /// where it does not the stage's own page is the colour, as retail's.
+    /// Takes the place of [`Self::sun_stage`]. `None` (the default) is
+    /// retail's program, byte for byte, and is left out of persisted keys.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lightmap_arm: Option<LightmapArm>,
     /// The pass is an object's lit pass that receives the live sun's
     /// shadow (docs/rewrites/native-render/lighting/dynamic-lighting.md, slice 5): the vertex-lit
     /// diffuse `v0` is scaled by [`sun_receive_wgsl`]'s `xps_sun_receive`
@@ -219,6 +233,86 @@ impl PixelOptions {
 /// stage's sampler), the sun block ([`SUN_WGSL`]'s `XpsSun`), the cascades
 /// (`texture_depth_2d_array`) and their comparison sampler.
 pub const SUN_BINDINGS: [u32; 4] = [8, 9, 10, 11];
+
+/// Where [`PixelOptions::lightmap_arm`] reads its normal and puts its light.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub struct LightmapArm {
+    /// The stage whose plain 2D fetch is the lightmap.
+    pub stage: u8,
+    /// An earlier stage whose texel is the pass's bump normal in the
+    /// tangent frame (signed channels as they are, unsigned ones as
+    /// `2t - 1`): the light is evaluated on it. `None` takes the flat
+    /// normal `z`, `light(z)`, which is what a retail lightmap colour is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bump: Option<u8>,
+}
+
+/// The group 1 bindings a program with [`PixelOptions::lightmap_arm`] adds,
+/// after the stages', the sun's ([`SUN_BINDINGS`], whose direct page the arm
+/// does not read) and the local lights' ([`LOCAL_RECEIVE_BINDINGS`]): the
+/// bundle page's `ambient` (`Rgb9e5Ufloat`), `red`, `green`, `blue` and
+/// `sun0` (`Rgba8Snorm`) layers, each a `texture_2d<f32>` sampled with the
+/// lightmap stage's sampler, then the arm's block ([`LightmapArmBlock`]).
+pub const LIGHTMAP_ARM_BINDINGS: [u32; 6] = [16, 17, 18, 19, 20, 21];
+
+/// The uniform block at the last of [`LIGHTMAP_ARM_BINDINGS`] (`XpsLmArm`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LightmapArmBlock {
+    /// `rgb`: `k`, the sky light's colour times its power; `w`: 1 where the
+    /// bundle draws, 0 where the stage's own page does.
+    pub k: [f32; 4],
+    /// `x`: `s`, the vectors' scale (`content::lightmap_bundle::HALO2_VECTOR_SCALE`);
+    /// `y`: 1 where the shade is the cascades' lit fraction (Dynamic), 0
+    /// where it is the baked `V`.
+    pub p: [f32; 4],
+}
+
+impl LightmapArmBlock {
+    /// The block's size in bytes.
+    pub const SIZE: usize = 32;
+
+    /// The block of a bundle whose sun is `k` (colour times power) and
+    /// whose vectors are stored over `s`, shaded by the cascades when
+    /// `live` (Lighting Dynamic) and by the baked `V` otherwise.
+    pub fn bundle(k: [f32; 3], s: f32, live: bool) -> Self {
+        Self { k: [k[0], k[1], k[2], 1.0], p: [s, if live { 1.0 } else { 0.0 }, 0.0, 0.0] }
+    }
+
+    /// The block under which the arm draws the stage's own page.
+    pub fn retail() -> Self {
+        Self::default()
+    }
+
+    /// The uniform buffer bytes in WGSL member order.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.k.iter().chain(&self.p).flat_map(|f| f.to_le_bytes()).collect()
+    }
+}
+
+/// The arm's resources ([`LIGHTMAP_ARM_BINDINGS`]).
+const LIGHTMAP_ARM_WGSL: &str = r#"
+struct XpsLmArm {
+    // rgb: the sun's colour times its power; w: 1 where the bundle draws.
+    k: vec4f,
+    // x: the vectors' scale s; y: 1 where the cascades shade the sun.
+    p: vec4f,
+}
+@group(1) @binding(16) var xps_lm_ambient: texture_2d<f32>;
+@group(1) @binding(17) var xps_lm_red: texture_2d<f32>;
+@group(1) @binding(18) var xps_lm_green: texture_2d<f32>;
+@group(1) @binding(19) var xps_lm_blue: texture_2d<f32>;
+@group(1) @binding(20) var xps_lm_sun: texture_2d<f32>;
+@group(1) @binding(21) var<uniform> xps_lm: XpsLmArm;
+
+// A bump texel's direction, or the flat normal where it has none.
+fn xps_lm_normal(v: vec3f) -> vec3f {
+    let l = length(v);
+    if l < 1e-6 {
+        return vec3f(0.0, 0.0, 1.0);
+    }
+    return v / l;
+}
+"#;
 
 /// The number of cascades [`SUN_WGSL`] selects among.
 pub const SUN_CASCADES: usize = 3;
@@ -1016,18 +1110,28 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
     }
     // A sun stage must be a plain 2D lightmap fetch, or the program is the
     // retail one and says so.
-    let sun_stage = options.sun_stage.map(usize::from).filter(|&i| i < 4);
-    if options.sun_stage.is_some() && sun_stage.is_none() {
+    // The bundle's arm likewise, and it takes the sun stage's place.
+    let arm = options.lightmap_arm.filter(|a| a.stage < 4);
+    if options.lightmap_arm.is_some() && arm.is_none() {
+        g.warnings.push(format!("lightmap arm stage {:?} is not a texture stage", options.lightmap_arm));
+    }
+    let arm_stage = arm.map(|a| usize::from(a.stage));
+    let sun_stage = if arm.is_some() { None } else { options.sun_stage.map(usize::from).filter(|&i| i < 4) };
+    if arm.is_none() && options.sun_stage.is_some() && sun_stage.is_none() {
         g.warnings.push(format!("sun stage {:?} is not a texture stage", options.sun_stage));
     }
-    if sun_stage.is_some() {
+    if sun_stage.is_some() || arm.is_some() {
         s.push_str(SUN_WGSL);
+        if arm.is_some() {
+            s.push_str(LIGHTMAP_WGSL);
+            s.push_str(LIGHTMAP_ARM_WGSL);
+        }
     } else if options.sun_receive {
         s.push_str(&sun_receive_wgsl());
     } else if options.local_shadow {
         s.push_str(&local_receive_wgsl());
     }
-    let sun_frag = sun_stage.is_some() || options.sun_receive || options.local_shadow;
+    let sun_frag = sun_stage.is_some() || arm.is_some() || options.sun_receive || options.local_shadow;
 
     // Texture bindings.
     let mut textures = [None; 4];
@@ -1057,6 +1161,7 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
             let plain = dim == TextureDim::D2
                 && options.shadow[i].is_none()
                 && sun_stage != Some(i)
+                && arm_stage != Some(i)
                 && glyph & (1 << i) == 0;
             if plain {
                 layered[i] = true;
@@ -1126,7 +1231,7 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
         s.push_str("    var v1 = clamp(i.d1, vec4f(0.0), vec4f(1.0));\n");
     }
     s.push_str("    let fogr = vec4f(xps.fog_color.rgb, xps_fog_factor(i.fog));\n");
-    if options.sun_receive && sun_stage.is_none() {
+    if options.sun_receive && sun_stage.is_none() && arm.is_none() {
         // The object's direct share rides in `eye.w`, which no stage reads.
         s.push_str("    v0 = vec4f(v0.rgb * xps_sun_receive(xps_frag, xps.eye.w), v0.a);\n");
     }
@@ -1287,6 +1392,44 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                         "{{\n        let guest = {};\n        let uv = ({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy;\n        let px = uv * vec2f(textureDimensions(xps_tex{i}, 0));\n        let k = 1.0 / max(max(length(dpdx(px)), length(dpdy(px))), 1e-6);\n        t{i} = xps_glyph(xps_tex{i}, guest, uv, k);\n    }}",
                         sample2(&format!("{tc}.xy / {tc}.w"))
                     ),
+                    TextureDim::D2 if arm_stage == Some(i) && mode == TexMode::Project2d => {
+                        // Our bundle's light where the page's colour was:
+                        // the layers at the page's coordinates, on the bump
+                        // normal or the flat one.
+                        let normal = if options.explicit_lod {
+                            "vec3f(0.0)"
+                        } else {
+                            "cross(dpdx(wpos), dpdy(wpos))"
+                        };
+                        let bump = arm.and_then(|a| a.bump).map(usize::from);
+                        let n = match bump {
+                            Some(b) if b < i && textures[b].is_some() => {
+                                let rgb = bits::SIGN_R | bits::SIGN_G | bits::SIGN_B;
+                                if options.color_sign[b] & rgb == rgb {
+                                    format!("xps_lm_normal(t{b}.xyz)")
+                                } else {
+                                    format!("xps_lm_normal(t{b}.xyz * 2.0 - 1.0)")
+                                }
+                            }
+                            Some(b) => {
+                                g.warnings.push(format!(
+                                    "lightmap arm: bump stage {b} is not a sampled stage before {i}; lit on the flat normal"
+                                ));
+                                "vec3f(0.0, 0.0, 1.0)".to_string()
+                            }
+                            None => "vec3f(0.0, 0.0, 1.0)".to_string(),
+                        };
+                        let layer = |t: &str| format!("{func}({t}, xps_samp{i}, suv{lod})");
+                        format!(
+                            "{{\n        let suv = ({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy;\n        let page = {};\n        let lm_a = {};\n        let lm_r = {};\n        let lm_g = {};\n        let lm_b = {};\n        let lm_s = {};\n        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let lit = xps_sun_lit(xps_frag, {normal});\n        let shade = select(lm_s.w, lit, xps_lm.p.y > 0.5);\n        let lm_v = xps_lm.p.x / XPS_LM_VECTOR_SCALE;\n        let e = xps_lightmap_irradiance(XPS_LM_HALO2, lm_a, lm_r * lm_v, lm_g * lm_v, lm_b * lm_v, {n}, lm_s, xps_lm.k.rgb, shade);\n        t{i} = select(page, vec4f(e, page.a), xps_lm.k.w > 0.5);\n    }}",
+                            sample2(&format!("{tc}.xy / {tc}.w")),
+                            layer("xps_lm_ambient"),
+                            layer("xps_lm_red"),
+                            layer("xps_lm_green"),
+                            layer("xps_lm_blue"),
+                            layer("xps_lm_sun"),
+                        )
+                    }
                     TextureDim::D2 if sun_stage == Some(i) && mode == TexMode::Project2d => {
                         // I + D * S: the indirect page, plus the direct page
                         // under the cascades' lit fraction.

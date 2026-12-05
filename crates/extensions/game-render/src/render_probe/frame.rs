@@ -42,6 +42,7 @@ pub fn names(options: &RenderOptions) -> CaptureOptions {
         clouds: name("clouds"),
         sun_glare: name("sun_glare"),
         lightmap_filtering: name("lightmap_filtering"),
+        lightmaps: name("lightmaps"),
         sharpen: name("sharpen"),
     }
 }
