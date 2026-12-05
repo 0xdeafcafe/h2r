@@ -1,18 +1,17 @@
-//! A whole conversion: one Halo 1 multiplayer map onto a Halo 2 base map,
-//! as the bytes of `h1_<map>.map` and its package manifest
+//! A Halo 1 multiplayer map's conversion onto a Halo 2 base map
 //! (docs/tools/h1/multiplayer/multiplayer.md, "Converting a map").
 //!
-//! [`prepare`] does everything that needs no MOPP code and reports it;
-//! [`Prepared::build`] writes the map from it with given MOPP bytes;
-//! [`convert`] is both, taking the MOPP code from [`structure_mopp`].
+//! [`halo1::prepare_halo1`] does everything that needs no MOPP code and
+//! reports it; [`Prepared::level_set`] (`crate::fresh`) gives the level's
+//! tags for the tag store, with the MOPP code from [`structure_mopp`].
 
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read, Seek};
 
-use content::{Manifest, Origin, Sha256, Variant};
+use content::Sha256;
 use h1map::H1Map;
-use map::build::{Block, TagPayload, TagSet};
-use map::{FourCC, Map, TagId};
+use map::build::TagSet;
+use map::{Map, TagId};
 use scenario_edit::Scenario;
 
 use crate::apply::{Applied, apply};
@@ -21,33 +20,10 @@ use crate::{Error, Result, collision, placements, slots, structure};
 
 pub mod halo1;
 
-/// At most this many vehicle collections are built (one per vehicle role
-/// the base lacks a collection for).
-const MAX_NEW_COLLECTIONS: usize = 16;
-
 /// Size of a collection's (`itmc`, `vehc`) root.
 pub const COLLECTION_ROOT: usize = 0xc;
 /// Size of a collection entry.
 pub const COLLECTION_ENTRY: usize = 0x10;
-
-/// Which game's objects a converted map uses.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Sandbox {
-    /// Halo 1's weapons, vehicles and equipment (phase 4; not built).
-    Halo1,
-    /// Halo 2's nearest equivalents (docs/tools/h1/multiplayer/multiplayer.md).
-    Halo2,
-}
-
-impl Sandbox {
-    /// The manifest's name for it: `h1` or `h2`.
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Halo1 => "h1",
-            Self::Halo2 => "h2",
-        }
-    }
-}
 
 /// The structure's Havok MOPP code (`sbsp+0x1e0`), from
 /// `mopp::build_structure`: the block's bytes, one byte per element. It
@@ -65,7 +41,7 @@ pub fn structure_mopp(bsp: &tags::collision::Bsp) -> Result<Vec<u8>> {
 /// map used as the base when none is given. The base gives the sky, the
 /// item and vehicle collections and the globals. Maps with vehicles take
 /// Coagulation, which has most of Halo 2's vehicle collections (warthog,
-/// ghost, banshee; a missing one is built, `apply::NewCollection`).
+/// ghost, banshee).
 /// Waterworks would suit the snowy ones, but Sidewinder's placements grow
 /// its metadata past the engine's tag memory. The rest keep Beaver Creek's
 /// sky.
@@ -110,11 +86,6 @@ pub fn scenario_path(h1: &str) -> String {
     format!("scenarios\\multi\\{n}\\{n}")
 }
 
-/// A variant's map file in its package: `<sandbox>/h1_<map>.map`.
-pub fn variant_file(h1: &str, sandbox: Sandbox) -> String {
-    format!("{}/{}.map", sandbox.name(), map_name(h1))
-}
-
 /// The Halo 1 map's multiplayer placements, counted as the source holds
 /// them.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -135,8 +106,6 @@ pub struct Prepared {
     pub h1_name: String,
     /// The display name for the map list.
     pub display_name: String,
-    /// Which sandbox.
-    pub sandbox: Sandbox,
     /// SHA-256 of the Halo 1 map file.
     pub source_sha256: Sha256,
     /// The placements written into the base's scenario.
@@ -183,8 +152,8 @@ pub struct Prepared {
     /// the Halo 1 structure has no lightmap bitmap or the base none to
     /// replace: then every cluster is unlit.
     pub lightmap: Option<Lightmap>,
-    /// The Halo 1 sandbox's converted objects, added first when the map
-    /// is built ([`halo1::prepare_halo1`]); `None` for the Halo 2 sandbox.
+    /// The converted Halo 1 objects, added first when the set is built
+    /// ([`halo1::prepare_halo1`]).
     pub objects: Option<halo1::ObjectTags>,
     /// The index slot the first of them takes.
     objects_first: usize,
@@ -206,16 +175,6 @@ pub struct Prepared {
     /// among the added objects), written over the globals' when the map
     /// is built ([`crate::globals::set_grenades`]); empty keeps the base's.
     pub grenades: Vec<crate::globals::Grenade<TagId>>,
-    /// The Halo 1 sandbox's weapon list entries (entry, a Halo 1 weapon
-    /// among the added objects), written over the base `mulg`'s when the
-    /// map is built ([`crate::globals::set_weapon_list`]); empty keeps
-    /// the base's.
-    pub weapon_list: Vec<(usize, TagId)>,
-    /// The Halo 1 sandbox's vehicle list entries (entry, a Halo 1 vehicle
-    /// among the added objects), written over the base `mulg`'s when the
-    /// map is built ([`crate::globals::set_universal_list`]); empty keeps
-    /// the base's.
-    pub vehicle_list: Vec<(usize, TagId)>,
     /// The base's scenario with the placements applied.
     scenario: Scenario,
     /// The base's structure BSP and lightmap slots, reused.
@@ -228,7 +187,6 @@ impl std::fmt::Debug for Prepared {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Prepared")
             .field("h1_name", &self.h1_name)
-            .field("sandbox", &self.sandbox)
             .field("sections", &self.sections.len())
             .field("materials", &self.materials.len())
             .finish_non_exhaustive()
@@ -248,19 +206,6 @@ pub struct Lightmap {
     pub slot: TagId,
     /// The name of the tag in that slot before.
     pub replaces: String,
-}
-
-/// A finished conversion.
-#[derive(Debug, Clone)]
-pub struct Converted {
-    /// `h1_<map>`.
-    pub name: String,
-    /// The map file.
-    pub bytes: Vec<u8>,
-    /// Its package manifest: a derived map with `[list]` and one
-    /// `[[variant]]` (this sandbox's), file [`variant_file`]. Merge it with
-    /// the package's other variant to write both.
-    pub manifest: Manifest,
 }
 
 /// The scenario's first BSP descriptor: the sbsp and ltmp datums, and the
@@ -347,44 +292,18 @@ pub fn park_trigger_volumes(scnr: &mut [u8], address: u32) -> Result<usize> {
     Ok(count)
 }
 
-/// Everything short of writing: placements onto the base's scenario, the
-/// collision BSP, the render geometry and the base's templates. Fails for
-/// [`Sandbox::Halo1`], whose objects come from outside: use
-/// [`halo1::prepare_halo1`].
-pub fn prepare<R: Read + Seek>(
-    h1: &H1Map,
-    source_sha256: Sha256,
-    base: &mut Map<R>,
-    sandbox: Sandbox,
-) -> Result<Prepared> {
-    if sandbox == Sandbox::Halo1 {
-        return Err(Error::Halo1Sandbox);
-    }
-    let plan = placements::plan_map(h1)?;
-    if let Some(vehicle) = plan.source_vehicles.first() {
-        return Err(Error::no_rebuild(
-            &h1.header().name,
-            &vehicle.collection,
-            "use prepare_halo2 with a Halo 1 object converter",
-        ));
-    }
-    prepare_plan(h1, source_sha256, base, plan)
-}
-
+/// Everything short of writing: the spawns and flags of `plan` onto the
+/// base's scenario, the collision BSP, the render geometry and the base's
+/// templates. [`halo1::prepare_halo1`] adds the objects.
 fn prepare_plan<R: Read + Seek>(
     h1: &H1Map,
     source_sha256: Sha256,
     base: &mut Map<R>,
-    mut plan: placements::Plan,
+    plan: placements::Plan,
 ) -> Result<Prepared> {
     let h1_name = h1.header().name.clone();
     let display_name = known(&h1_name).map_or_else(|| h1_name.clone(), |(d, _)| d.to_owned());
 
-    // Halo 1's vehicle spots hold the origin on the floor; the base's
-    // vehicles are raised by how far each reaches below its origin.
-    if let Ok(ctx) = tags::object::Context::read(base) {
-        placements::lift_vehicles(&mut plan, |role| placements::retail_vehicle_depth(&ctx, role));
-    }
     let mp = h1.multiplayer()?;
     let source = SourceCounts {
         spawns: mp.starting_locations.len(),
@@ -392,11 +311,6 @@ fn prepare_plan<R: Read + Seek>(
         items: mp.equipment.len(),
         vehicles: mp.vehicles.len(),
     };
-    let tags: Vec<_> = base
-        .tags()
-        .iter()
-        .map(|t| (t.group, t.id, t.name.clone().unwrap_or_default()))
-        .collect();
     let mut scenario = Scenario::read(base)?;
 
     let refs = h1.structure_bsps()?;
@@ -499,19 +413,11 @@ fn prepare_plan<R: Read + Seek>(
         }
         (None, _) => None,
     };
-    // Built vehicle collections are added after the base's tags when the
-    // map is built (`TagSet::add_tag`), so their datums are known now:
-    // slot `n` gets salt `0xe174 + n` ([`halo1::added_datum`]).
-    let first = base.index_slots() as usize;
-    let mut spare: Vec<TagId> = (0..MAX_NEW_COLLECTIONS)
-        .map(|k| halo1::added_datum(first + k))
-        .collect();
-    let applied = apply(&mut scenario, &plan, &tags, &mut spare)?;
+    let applied = apply(&mut scenario, &plan)?;
 
     Ok(Prepared {
         h1_name,
         display_name,
-        sandbox: Sandbox::Halo2,
         source_sha256,
         applied,
         dropped: plan.dropped,
@@ -542,8 +448,6 @@ fn prepare_plan<R: Read + Seek>(
         player_biped: None,
         player_hands: None,
         grenades: Vec::new(),
-        weapon_list: Vec::new(),
-        vehicle_list: Vec::new(),
         scenario,
         sbsp,
         ltmp,
@@ -569,16 +473,6 @@ impl Prepared {
             .collect()
     }
 
-    /// The package manifest for `map_bytes`.
-    pub fn manifest(&self, map_bytes: &[u8]) -> Manifest {
-        self.manifest_with(map_bytes, &self.applied.precision, &self.hud_swaps())
-    }
-
-    /// The package manifest for the fresh map `f`, with its own datums.
-    pub fn manifest_fresh(&self, f: &crate::fresh::Fresh) -> Manifest {
-        self.manifest_with(&f.bytes, &f.precision, &f.hud)
-    }
-
     /// The HUD pairs of the Halo 1 objects (owner, Halo 1 HUD, Halo 2
     /// HUD), as the datums the pinned build gives them.
     pub fn hud_swaps(&self) -> Vec<[TagId; 3]> {
@@ -595,160 +489,11 @@ impl Prepared {
         })
     }
 
-    /// The package manifest for `map_bytes`, whose precision swaps'
-    /// collections are `precision` and HUD pairs `hud` (a fresh map's own
-    /// datums, `crate::fresh::Fresh`).
-    pub fn manifest_with(
-        &self,
-        map_bytes: &[u8],
-        precision: &[(TagId, TagId)],
-        hud: &[[TagId; 3]],
-    ) -> Manifest {
-        let name = map_name(&self.h1_name);
-        let variant = Variant {
-            file: variant_file(&self.h1_name, self.sandbox),
-            sha256: Sha256::of(map_bytes),
-            origin: Origin {
-                game: "halo1".into(),
-                map: self.h1_name.clone(),
-                sandbox: self.sandbox.name().into(),
-                source_sha256: self.source_sha256,
-            },
-            precision: precision
-                .iter()
-                .map(|&(from, to)| content::Swap {
-                    from: from.0,
-                    to: to.0,
-                })
-                .collect(),
-            hud: hud
-                .iter()
-                .map(|&[owner, halo1, halo2]| content::HudSwap {
-                    owner: owner.0,
-                    halo1: halo1.0,
-                    halo2: halo2.0,
-                })
-                .collect(),
-            hud_sensor: self.objects.as_ref().and_then(|o| o.hud_sensor),
-        };
-        // Parsed from text so the manifest's own checks run on it.
-        let text = format!(
-            "[package]\nformat = 1\nname = {display:?}\n\n[base]\nmap = {name:?}\nderived = true\n\n\
-             [list]\nbase = {base:?}\n\n[[variant]]\nfile = {file:?}\nsha256 = \"{sha}\"\n\
-             origin = {{ game = \"halo1\", map = {map:?}, sandbox = \"{sandbox}\", source_sha256 = \"{src}\" }}\n{precision}{hud}{sensor}",
-            display = self.display_name,
-            base = known(&self.h1_name).map_or("beavercreek", |(_, b)| b),
-            file = variant.file,
-            sha = variant.sha256,
-            map = variant.origin.map,
-            sandbox = variant.origin.sandbox,
-            src = variant.origin.source_sha256,
-            precision = if variant.precision.is_empty() {
-                String::new()
-            } else {
-                let swaps: Vec<String> = variant
-                    .precision
-                    .iter()
-                    .map(|p| format!("{{ from = {}, to = {} }}", p.from, p.to))
-                    .collect();
-                format!("precision = [{}]\n", swaps.join(", "))
-            },
-            hud = if variant.hud.is_empty() {
-                String::new()
-            } else {
-                let swaps: Vec<String> = variant
-                    .hud
-                    .iter()
-                    .map(|h| {
-                        format!(
-                            "{{ owner = {}, halo1 = {}, halo2 = {} }}",
-                            h.owner, h.halo1, h.halo2
-                        )
-                    })
-                    .collect();
-                format!("hud = [{}]\n", swaps.join(", "))
-            },
-            sensor = variant
-                .hud_sensor
-                .map_or(String::new(), |[x, y]| format!("hud_sensor = [{x}, {y}]\n")),
-        );
-        let m = Manifest::from_toml(&text).expect("a well-formed manifest");
-        debug_assert_eq!(m.variants, [variant]);
-        m
-    }
-
-    /// Adds the vehicle collections the placements name but the base lacks
-    /// ([`Applied::collections`]): a `0xc` root whose block at `+0` holds one
-    /// `0x10` entry (weight `+0`, vehicle reference `+4`, variant string ID
-    /// `+0xc`; docs/formats/tags/objects.md), and the base's own collection
-    /// root's `+0x8` word (each retail `vehc` and `itmc` has one). Each
-    /// takes the slot and datum of a tag the converted map no longer uses
-    /// ([`crate::slots`]), which the scenario already names.
-    fn add_collections<R: Read + Seek>(&self, base: &mut Map<R>, set: &mut TagSet) -> Result<()> {
-        if self.applied.collections.is_empty() {
-            return Ok(());
-        }
-        let like = base
-            .tags()
-            .iter()
-            .filter(|t| t.group.0 == *b"vehc" || t.group.0 == *b"itmc")
-            .min_by_key(|t| t.group.0 != *b"vehc")
-            .map(|t| t.id);
-        let word8 = match like {
-            Some(id) => base
-                .read_tag_bytes(id)?
-                .get(8..12)
-                .map_or(0, |b| u32::from_le_bytes(b.try_into().expect("4"))),
-            None => 0,
-        };
-        set.add_group(FourCC(*b"vehc"), None, None);
-        for c in &self.applied.collections {
-            let mut entry = Block::zeroed(COLLECTION_ENTRY);
-            entry.put_f32(0, 1.0).tag_ref(4, c.vehicle);
-            if let Some(v) = c.variant {
-                entry.string_id(0xc, v);
-            }
-            let mut root = Block::zeroed(COLLECTION_ROOT);
-            root.put_u32(8, word8).block(0, 1, entry);
-            let id = set.add_tag(FourCC(*b"vehc"), &c.name, TagPayload::Built(root))?;
-            if id != c.id {
-                return Err(Error::Invalid(
-                    "a built vehicle collection's datum moved from what the placements name",
-                ));
-            }
-        }
-        Ok(())
-    }
-
-    /// Writes the map with `mopp` as the structure's MOPP code block.
-    pub fn build<R: Read + Seek>(&self, base: &mut Map<R>, mopp: &[u8]) -> Result<Converted> {
-        Ok(self.build_pruned(base, mopp)?.0)
-    }
-
-    /// [`Self::build`], with what pinned pruning dropped and why each
-    /// kept tag stayed ([`crate::fresh::Pruned::why`]).
-    pub fn build_pruned<R: Read + Seek>(
-        &self,
-        base: &mut Map<R>,
-        mopp: &[u8],
-    ) -> Result<(Converted, crate::fresh::Pruned)> {
-        let (_, bytes, _, pruned) = self.assemble(base, mopp, false)?;
-        let manifest = self.manifest(&bytes);
-        Ok((
-            Converted {
-                name: map_name(&self.h1_name),
-                bytes,
-                manifest,
-            },
-            pruned,
-        ))
-    }
-
     /// The pinned map: the set it was built from (the base decomposed,
     /// with everything converted added, and the base's tags nothing
     /// reaches dropped: [`crate::fresh::prune_pinned`]), its bytes, the
     /// converted structure's BSP section, and what was dropped.
-    /// An `intermediate` one (for [`Prepared::build_fresh`], which lays
+    /// An `intermediate` one (for [`Prepared::level_set`], which lays
     /// every tag out anew and takes the BSP from the set) may outgrow the
     /// base's BSP space: placed scenery merged into the level's collision
     /// ([`halo1::merge_scenery_collision`]) grows Boarding Action's region
@@ -809,10 +554,8 @@ impl Prepared {
         let slot = (set.scenario.0 & 0xffff) as usize;
         set.slots[slot].name = Some(set.scenario_path.clone());
 
-        // The vehicle collections the placements build first (their
-        // datums were picked from the first added slot), then the
-        // converted objects.
-        self.add_collections(base, &mut set)?;
+        // The converted objects first (their datums were picked from the
+        // first added slot).
         if let Some(objects) = &self.objects {
             halo1::install(objects, self.objects_first, &mut set)?;
             if let Some(text) = &self.pickup_text {
@@ -829,16 +572,6 @@ impl Prepared {
         }
         if !self.grenades.is_empty() {
             crate::globals::set_grenades(&mut set, &self.grenades)?;
-        }
-        if !self.weapon_list.is_empty() {
-            crate::globals::set_weapon_list(&mut set, &self.weapon_list)?;
-        }
-        if !self.vehicle_list.is_empty() {
-            crate::globals::set_universal_list(
-                &mut set,
-                crate::globals::List::Vehicles,
-                &self.vehicle_list,
-            )?;
         }
 
         let lightmap_bitmap = match &self.lightmap {
@@ -917,10 +650,9 @@ impl Prepared {
         // placements the conversion removed, their weapons' effects...)
         // are dropped, their bytes free for the built tags, as the fresh
         // build drops them ([`crate::fresh::prune`]): the same roots, and
-        // the precision swaps' collections and each owner's Halo 2 HUD,
-        // which no placement names (`boot::precision`, `boot::hud_swap`).
-        let mut keep: Vec<TagId> = self.applied.precision.iter().map(|p| p.1).collect();
-        keep.extend(self.hud_swaps().iter().map(|h| h[2]));
+        // each owner's Halo 2 HUD, which no placement names
+        // (`boot::hud_swap`).
+        let mut keep: Vec<TagId> = self.hud_swaps().iter().map(|h| h[2]).collect();
         keep.extend(self.fixtures.palette.iter().copied());
         let pruned = crate::fresh::prune_pinned(
             &mut set,
@@ -930,17 +662,4 @@ impl Prepared {
         );
         Ok((set, section, pruned))
     }
-}
-
-/// Converts `h1` onto `base`. `source_sha256` is the Halo 1 map file's
-/// hash, for the manifest's `[origin]`.
-pub fn convert<R: Read + Seek>(
-    h1: &H1Map,
-    source_sha256: Sha256,
-    base: &mut Map<R>,
-    sandbox: Sandbox,
-) -> Result<Converted> {
-    let p = prepare(h1, source_sha256, base, sandbox)?;
-    let mopp = structure_mopp(&p.collision)?;
-    p.build(base, &mopp)
 }

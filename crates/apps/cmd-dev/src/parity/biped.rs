@@ -4,9 +4,7 @@ use h1objects::parity::{Pose, RegionRay, Target};
 impl Case {
     fn unit(&mut self, tag: &Tag) -> Result<String> {
         let player = self.player()?;
-        if player["tag_name"] == tag.name
-            || (self.h2_sandbox && tag.name == r"characters\cyborg_mp\cyborg_mp")
-        {
+        if player["tag_name"] == tag.name {
             return Ok(player["unit"].as_str().context("player unit")?.into());
         }
         let world = self.call(
@@ -96,15 +94,7 @@ impl Case {
                     .context("rifle projectile has no impact damage")?,
             )?
             .clone();
-        let projectile = if self.h2_sandbox {
-            format!(
-                "0x{:08x}",
-                self.rifle_projectile
-                    .context("no live projectile observed from the sandbox rifle")?
-            )
-        } else {
-            format!("proj:{}", bullet.name)
-        };
+        let projectile = format!("proj:{}", bullet.name);
         let meta = tags::object::Metadata::read(&mut self.h2)?;
         let materials = h1objects::base::global_materials(&mut self.h2, &meta).map_err(|e| anyhow::anyhow!(e))?;
         let snapshot = format!("parity-target-{}", std::process::id());

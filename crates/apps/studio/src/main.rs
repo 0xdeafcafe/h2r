@@ -22,7 +22,7 @@ static ALLOCATOR: studio::perf::Counting<mem_watch::TaggedAllocator> =
 
 const USAGE: &str = "usage: h2-editor call <call> [args] | h2-editor --serve [--socket PATH] [...]
        h2-editor [--socket PATH | --no-listen] [--disc <iso> | --map <file.map> | --folder <maps dir>] \
-[--halo1 <iso|maps dir>] [--mappack <iso|folder>] [--data <dir>] [--package <dir>[#H1|#H2]] [--halo1-map <map> [--convert h2|h1]] [--overlay on|off] [--tool scenario|tags|scripts|textures|variants|playlists|ui-screens|hud] [--hs-doc <hs_doc.txt>] [--tags-map <map>] [--tag <group>:<path>] [--ui-screen <screen>/<state> [--ui-press up,a,...]] \
+[--halo1 <iso|maps dir>] [--mappack <iso|folder>] [--data <dir>] [--package <dir>[#H1|#H2]] [--halo1-map <map>] [--overlay on|off] [--tool scenario|tags|scripts|textures|variants|playlists|ui-screens|hud] [--hs-doc <hs_doc.txt>] [--tags-map <map>] [--tag <group>:<path>] [--ui-screen <screen>/<state> [--ui-press up,a,...]] \
 [--hud-map <map>|--hud-package <key>] [--hud <nhdt name>] [--hud-widget <name>] [--pick <map>] [--select <block>:<index>] [--hopper <file.dat>|default] \
 [--variant <built-in index>] [--copy-variant <name>] [--playlist <1..16>] [--preset <n>] \
 [--focus] [--camera <yaw>,<pitch>,<distance>] [--dialog unsaved|edit-target] \
@@ -41,8 +41,6 @@ struct Args {
     /// The Halo 2 Map Pack (`--mappack`), else found beside the disc.
     mappack: Option<PathBuf>,
     halo1_map: Option<String>,
-    /// Convert the shown Halo 1 map (waiting for it) and open the result.
-    convert: Option<studio::app::ConvertSandbox>,
     overlay: Option<bool>,
     package: Option<String>,
     data: Option<PathBuf>,
@@ -103,7 +101,6 @@ fn args() -> Result<Args> {
         halo1: None,
         mappack: None,
         halo1_map: None,
-        convert: None,
         overlay: None,
         package: None,
         data: None,
@@ -156,13 +153,6 @@ fn args() -> Result<Args> {
             "--halo1" => a.halo1 = Some(value()?.into()),
             "--mappack" => a.mappack = Some(value()?.into()),
             "--halo1-map" => a.halo1_map = Some(value()?),
-            "--convert" => {
-                a.convert = Some(match value()?.as_str() {
-                    "h2" => studio::app::ConvertSandbox::Halo2,
-                    "h1" => studio::app::ConvertSandbox::Halo1,
-                    other => bail!("--convert wants h2 or h1, not {other:?}"),
-                })
-            }
             "--overlay" => {
                 a.overlay = Some(match value()?.as_str() {
                     "on" => true,
@@ -374,10 +364,6 @@ fn main() -> Result<()> {
     }
     if let Some(name) = &args.halo1_map {
         app.dispatch(Action::SelectHalo1Map(name.clone()));
-    }
-    if let Some(sandbox) = args.convert {
-        app.dispatch(Action::ConvertHalo1(sandbox));
-        app.wait_convert();
     }
     if let Some(on) = args.overlay {
         app.dispatch(Action::SetOverlay(on));

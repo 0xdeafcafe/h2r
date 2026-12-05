@@ -158,8 +158,8 @@ takes its place; the real backend is kept whole and does no I/O until the
 guard ends. Reads after a write see it. `end_guard` drops the copy and its
 directory and puts the real backend back, so a file created under the guard
 does not exist after, and a dropped backend removes its copy. A backend with
-nothing writable (the disc layers) has nothing to guard; `PackageBackend` and
-`VariantFiles` forward the call and forget their open-file cache. Take the
+nothing writable (the disc layers) has nothing to guard; `PackageBackend`,
+`PackageFiles` and `LevelMapBackend` forward the call and forget their open-file cache. Take the
 guard with no guest running. Theater's slice 4
 ([theater-design.md](../../live/theater-state/theater-design.md#slices)) is its user.
 
@@ -215,9 +215,16 @@ go through. An overlay over either is `Spliced` with that base
 file (the browser's mainmenu.map, which the content set splices) still has
 a source outside the VFS; its unchanged ranges are read from the shared
 reader a whole range per call. Wrappers that do not serve a path themselves
-(`CampaignMapsBackend`, `SimStoreBackend`, `StoreMapBackend`, `AnyDisc`)
+(`LevelMapBackend`, `SimStoreBackend`, `StoreMapBackend`, `AnyDisc`)
 forward `file_source` to their inner backend, so a `Stream` source is not
 lost under them.
+
+`LevelMapBackend` (`crates/runtime/vfs/src/level_map.rs`) serves a store
+level as `maps\<stem>.map` over the disc's `maps\` and, through
+`LevelPaths`, at the data partition content paths `new_maps` registers. It
+builds the image for (level, sandbox in force) when the file opens and
+reports a level whose key moved through `Backend::map_changed`
+([asset-store.md](../../tools/h1/asset-store.md), "Build on load").
 
 `RewriteBackend::new(inner, rewrite)` serves some of another backend's files
 with different contents (`Vfs::with_disc_rewrite` wraps the disc in one). For

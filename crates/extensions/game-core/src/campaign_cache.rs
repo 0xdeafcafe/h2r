@@ -37,13 +37,13 @@ pub fn reload_limits(
     }
 }
 
-/// Both asset variants and loose maps can be selected during a session.
-/// Reserve enough room for the largest at boot, rounded up to a MiB.
-fn slot_size<'a>(
-    maps: impl Iterator<Item = &'a vfs::MapSource>,
-    overrides: Option<&Path>,
-) -> u32 {
-    let installed = maps.filter_map(vfs::MapSource::len_on_disk);
+/// The store's Halo 1 campaign levels and loose maps can be loaded during
+/// a session. Reserve enough room for the largest at boot, rounded up to a
+/// MiB. A store level's image is built on open, for the sandbox in force,
+/// so its size is not known here: with any in the store the slots get the
+/// native limit.
+fn slot_size(store_campaign: bool, overrides: Option<&Path>) -> u32 {
+    let installed = store_campaign.then_some(u64::from(NATIVE_CAMPAIGN_FILE_LIMIT));
     // A loose map can have a retail filename and a converted header name.
     let loose = overrides
         .and_then(|dir| dir.read_dir().ok())
@@ -66,7 +66,7 @@ fn slot_size<'a>(
             let name = crate::map_override::header_name(&file)?;
             is_h1_level(name.as_bytes()).then_some(file.len)
         });
-    capacity(installed.chain(loose_sizes).max().unwrap_or(0))
+    capacity(installed.into_iter().chain(loose_sizes).max().unwrap_or(0))
 }
 
 fn capacity(bytes: u64) -> u32 {
@@ -161,14 +161,10 @@ pub fn configure(
     features: &mut hooks::Registry,
     rt: &runtime::Runtime,
     cfg: &mut vfs::Config,
-    maps: &[(String, vfs::MapSource)],
+    store_campaign: bool,
     overrides: Option<&Path>,
 ) -> Result<()> {
-    let variants = crate::campaigns::halo2_maps(&cfg.data_root);
-    let sources = maps.iter().flat_map(|(name, source)| {
-        std::iter::once(source).chain(variants.get(name))
-    });
-    let size = slot_size(sources, overrides);
+    let size = slot_size(store_campaign, overrides);
     if size > RETAIL && features.add(&CampaignLimit).map_err(anyhow::Error::msg)? {
         resize_slots(&mut rt.memory(), size)?;
         // N: holds both campaign slots. XAPI may choose any utility partition.
@@ -193,7 +189,7 @@ mod tests {
     }
 
     #[test]
-    fn size_uses_both_variants_and_the_internal_name_of_a_loose_map() {
+    fn size_covers_store_levels_and_the_internal_name_of_a_loose_map() {
         use std::io::{Seek, SeekFrom, Write};
         struct Temp(PathBuf);
         impl Drop for Temp {
@@ -204,7 +200,6 @@ mod tests {
         let path = std::env::temp_dir().join(format!("h2-campaign-slot-{}", std::process::id()));
         std::fs::create_dir(&path).unwrap();
         let dir = Temp(path);
-        std::fs::create_dir(dir.0.join("h2")).unwrap();
         std::fs::create_dir(dir.0.join("loose")).unwrap();
         let write = |path: PathBuf, name: &str, size: u32| {
             let mut f = std::fs::File::create_new(path).unwrap();
@@ -212,11 +207,8 @@ mod tests {
             f.seek(SeekFrom::Start(0x198)).unwrap();
             f.write_all(name.as_bytes()).unwrap();
         };
-        let primary = dir.0.join("a30.map");
-        write(primary.clone(), "a30", RETAIL + 1);
-        write(dir.0.join("h2/a30.map"), "a30", RETAIL + (2 << 20));
-        let maps = [primary.into(), dir.0.join("h2/a30.map").into()];
-        assert_eq!(slot_size(maps.iter(), None), RETAIL + (2 << 20));
+        assert_eq!(slot_size(false, None), RETAIL);
+        assert_eq!(slot_size(true, None), NATIVE_CAMPAIGN_FILE_LIMIT);
         let loose = dir.0.join("loose");
         write(
             loose.join("large.map"),
@@ -224,7 +216,7 @@ mod tests {
             NATIVE_CAMPAIGN_FILE_LIMIT,
         );
         write(loose.join("override.MAP"), "a10", RETAIL + (3 << 20));
-        assert_eq!(slot_size(maps.iter(), Some(&loose)), RETAIL + (3 << 20));
+        assert_eq!(slot_size(false, Some(&loose)), RETAIL + (3 << 20));
     }
 
     #[test]

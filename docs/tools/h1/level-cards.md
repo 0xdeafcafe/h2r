@@ -83,8 +83,7 @@ Edition maps) were made this way from the disc and the Custom Edition maps.
 | Level | Destination | Read by |
 |---|---|---|
 | Campaign | `<data>/campaigns/halo1/cards/<level>.png` | `game::campaign_cards` (the level select), Live (`live_halo1`) |
-| Multiplayer | `<data>/tags/halo1-mp/h1_<map>/preview.png` | the package's `[package] image`: `map_list::preview_for` (the Select Map list), Studio's Maps list, Live |
-| Multiplayer, converted in Studio | also `<data>/maps/h1_<map>/preview.png` when that package exists | the same |
+| Multiplayer | `<data>/tags/halo1/levels/<map>/preview.png` | the store level's package image (`game_core::new_maps`, `store_packages`): `map_list::preview_for` (the Select Map list) |
 
 ## Draw size
 

@@ -99,9 +99,9 @@ path starting `t:\` or `w:\` becomes `<path>.map`; anything else becomes
 path into the options, so a level's map file is named by the basename of
 its record's path.
 
-`h2 import halo1` and the automatic import store the converted levels
-under distinct names for each asset choice ([campaign.md](../../tools/h1/campaign/campaign.md)
-§10). `vfs::CampaignMapsBackend` serves them as `maps\<name>.map` using
+`h2 import halo1` and the automatic import put each level in the tag store
+([campaign.md](../../tools/h1/campaign/campaign.md) §10). `vfs::LevelMapBackend`
+serves it as `maps\<name>.map`, built for the sandbox in force, using
 the disc's `mainmenu.map` metadata resized to the selected level's
 length. The records keep `scenarios\solo\<map>\<map>` and the game
 copies the map into a campaign cache slot.

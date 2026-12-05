@@ -1,8 +1,9 @@
 //! The sound gestalt cut to the sounds a map keeps.
 //!
 //! A base map's `ugh!` holds the entries of every sound the base had; a map
-//! built from scratch keeps only the `snd!` tags something reaches, so the
-//! rest of the gestalt (and the raw its chunks name) is dead weight.
+//! that keeps only the `snd!` tags something reaches (a stage map,
+//! `content-kit`) carries the rest of the gestalt (and the raw its chunks
+//! name) as dead weight.
 //! [`gestalt`] builds a new gestalt from nothing: each kept `snd!`, in index
 //! order, takes its entries across ([`h1_assets::sounds::merge::merge_sound`]) and
 //! gets its indices rewritten. Chunk and extra-info raw stay the resources
@@ -17,7 +18,6 @@
 //! built 20-byte tree, or when the `ugh!` holds raw anywhere but a chunk or
 //! an extra info, or names in a form other than string IDs.
 
-use tags::bytes::u16_at;
 use std::collections::HashMap;
 
 use h1_assets::sounds::convert::snd;
@@ -272,186 +272,4 @@ pub fn gestalt(set: &mut TagSet) -> Result<Compacted> {
         raw_dropped,
         ..report
     })
-}
-
-/// The gestalt entries the `snd!` `header` names in `g`, without an index
-/// in them: what two maps holding the same sound under different indices
-/// (a gestalt and its [`gestalt`] cut, say) agree on. `name` shows an
-/// import name (a string ID); `chunk` a chunk, or an extra info's raw as a
-/// chunk of its pointer and size.
-pub fn entries(
-    g: &SoundGestalt,
-    header: &[u8],
-    name: &dyn Fn(u32) -> String,
-    chunk: &dyn Fn(&h1_assets::sounds::gestalt::Chunk) -> String,
-) -> Vec<String> {
-    let at = |i: usize, n: usize| {
-        if n < g.count(i) {
-            g.element(i, n).to_vec()
-        } else {
-            Vec::new()
-        }
-    };
-    let import = |n: u16| {
-        let e = at(blocks::IMPORT_NAMES, n as usize);
-        e.get(..4)
-            .map(|b| name(u32::from_le_bytes(b.try_into().expect("4"))))
-            .unwrap_or_else(|| "?".into())
-    };
-    let mut out = Vec::new();
-    let mut h = header[..snd::LEN].to_vec();
-    for (o, n) in [
-        (snd::PLAYBACK, 2),
-        (snd::FIRST_PITCH_RANGE, 2),
-        (snd::PITCH_RANGE_COUNT, 0),
-        (snd::SCALE, 1),
-        (snd::PROMOTION, 1),
-        (snd::CUSTOM_PLAYBACK, 1),
-        (snd::EXTRA_INFO, 2),
-    ] {
-        h[o..o + n].fill(0);
-    }
-    out.push(format!("header {h:02x?}"));
-    out.push(format!(
-        "playback {:02x?}",
-        at(blocks::PLAYBACKS, u16_at(header, snd::PLAYBACK) as usize)
-    ));
-    out.push(format!(
-        "scale {:02x?}",
-        at(blocks::SCALES, header[snd::SCALE] as usize)
-    ));
-    let first = u16_at(header, snd::FIRST_PITCH_RANGE) as usize;
-    for r in first..first + header[snd::PITCH_RANGE_COUNT] as usize {
-        let range = at(blocks::PITCH_RANGES, r);
-        if range.len() < 12 {
-            out.push(format!("pitch range {r} missing"));
-            continue;
-        }
-        let params = at(blocks::PITCH_RANGE_PARAMETERS, u16_at(&range, 2) as usize);
-        let (perm0, perms) = (u16_at(&range, 8) as usize, u16_at(&range, 10) as usize);
-        let bits = if u16_at(&range, 4) == 0xffff {
-            let from = u16_at(&range, 6) as usize;
-            let f = &g.flat[blocks::RUNTIME_PERMUTATION_FLAGS];
-            (0..perms)
-                .map(|b| {
-                    f.get((from + b) / 8)
-                        .map_or('?', |v| char::from(b'0' + (v >> ((from + b) % 8) & 1)))
-                })
-                .collect::<String>()
-        } else {
-            format!("{:02x?}", &range[4..8])
-        };
-        out.push(format!(
-            "range {} params {params:02x?} flags {bits}",
-            import(u16_at(&range, 0))
-        ));
-        for p in perm0..perm0 + perms {
-            let perm = at(blocks::PERMUTATIONS, p);
-            if perm.len() < 16 {
-                out.push(format!("permutation {p} missing"));
-                continue;
-            }
-            let (c0, cn) = (u16_at(&perm, 12) as usize, u16_at(&perm, 14) as usize);
-            let chunks: Vec<String> = (c0..c0 + cn)
-                .map(|c| g.chunks.get(c).map_or_else(|| "?".into(), chunk))
-                .collect();
-            out.push(format!(
-                "permutation {} {:02x?} chunks {chunks:?}",
-                import(u16_at(&perm, 0)),
-                &perm[2..12]
-            ));
-        }
-    }
-    let nested = |i: usize, n: usize| g.nested[i].get(n).map(|e| format!("{e:02x?}"));
-    if header[snd::CUSTOM_PLAYBACK] != 0xff {
-        out.push(format!(
-            "custom playback {:?}",
-            nested(
-                blocks::CUSTOM_PLAYBACKS,
-                header[snd::CUSTOM_PLAYBACK] as usize
-            )
-        ));
-    }
-    if header[snd::PROMOTION] != 0xff {
-        out.push(format!(
-            "promotion {:?}",
-            nested(blocks::PROMOTIONS, header[snd::PROMOTION] as usize)
-        ));
-    }
-    let extra = u16_at(header, snd::EXTRA_INFO);
-    if extra != 0xffff {
-        match g.nested[blocks::EXTRA_INFOS].get(extra as usize) {
-            Some(e) => {
-                let mut e = e.clone();
-                let raw = h1_assets::sounds::gestalt::Chunk {
-                    pointer: ChunkPointer::Stored(u32::from_le_bytes(
-                        e.bytes[8..12].try_into().expect("4"),
-                    )),
-                    size: u32::from_le_bytes(e.bytes[12..16].try_into().expect("4")),
-                    runtime: 0,
-                };
-                e.bytes[8..12].fill(0);
-                e.bytes[0x20..0x24].fill(0);
-                out.push(format!("extra info {e:02x?} raw {}", chunk(&raw)));
-            }
-            None => out.push("extra info missing".into()),
-        }
-    }
-    out
-}
-
-/// [`entries`] of every `snd!` of `m` (whose whole file is `file`), by tag
-/// name: import names as strings, local chunk and extra-info raw as a hash
-/// of their bytes, external pointers as they are.
-pub fn map_entries<R: std::io::Read + std::io::Seek>(
-    m: &mut map::Map<R>,
-    file: &[u8],
-) -> Result<HashMap<String, Vec<String>>> {
-    use std::hash::{Hash, Hasher};
-    let ugh = m
-        .tags()
-        .iter()
-        .find(|t| t.group == FourCC(*b"ugh!"))
-        .cloned()
-        .ok_or_else(|| fail("no ugh!"))?;
-    let address = ugh
-        .location
-        .ok_or_else(|| fail("ugh! has no data"))?
-        .address;
-    let g = SoundGestalt::decode(&m.read_tag_bytes(ugh.id)?, address)
-        .map_err(|e| fail(e.to_string()))?;
-    let strings = m.strings().to_vec();
-    let name = |id: u32| format!("{:?}", strings.get((id & 0xff_ffff) as usize));
-    let chunk = |c: &h1_assets::sounds::gestalt::Chunk| {
-        let p = match c.pointer {
-            ChunkPointer::Stored(p) => p,
-            ChunkPointer::Local(r) => return format!("local {}", r.0),
-        };
-        let n = (c.size & 0x7fff_ffff) as usize;
-        match p {
-            0 | u32::MAX => "null".to_owned(),
-            p if p >> 30 == 0 => {
-                let mut h = std::collections::hash_map::DefaultHasher::new();
-                file.get(p as usize..p as usize + n).hash(&mut h);
-                format!("{} {:016x}", c.size, h.finish())
-            }
-            p => format!("{} {p:#x}", c.size),
-        }
-    };
-    let mut out = HashMap::new();
-    for t in m.tags().to_vec() {
-        if t.group != FourCC(*b"snd!") {
-            continue;
-        }
-        let Ok(header) = m.read_tag_bytes(t.id) else {
-            continue;
-        };
-        if header.len() >= snd::LEN {
-            out.insert(
-                t.name.clone().unwrap_or_default(),
-                entries(&g, &header, &name, &chunk),
-            );
-        }
-    }
-    Ok(out)
 }

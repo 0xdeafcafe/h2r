@@ -321,7 +321,7 @@ def split_crate(mod):
         return "core"
     if mod.startswith(("native_", "render_")):
         return "render"
-    if mod in ("h1_options", "h1_options_row", "h1_variants"):
+    if mod in ("h1_options", "h1_options_row"):
         return "core"
     if mod.startswith("h1_") or mod == "hs_runtime":
         return "h1"

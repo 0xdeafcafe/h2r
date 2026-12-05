@@ -16,9 +16,15 @@
 //! sandbox (the store's revision moved), is a changed map
 //! ([`Backend::map_changed`]): reported once, and served from the next open
 //! with no handle on the old one. A file open keeps the image it opened.
-//! Everything that is not `maps\*.map` is the inner backend's.
+//!
+//! Over the DVD ([`LevelMapBackend::new`]) the levels are `maps\<level>.map`.
+//! Over the data partition ([`LevelMapBackend::on_paths`]) they are the
+//! paths a [`LevelPaths`] table names: the content offers `game_core::new_maps`
+//! writes for the store's multiplayer levels (`T:\$c\<offer>\<map>.map`).
+//! Everything else is the inner backend's; writes to it pass through, and a
+//! level's path is not written.
 use std::{
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     path::PathBuf,
     sync::{Arc, Mutex},
 };
@@ -56,6 +62,51 @@ impl ActiveSandbox {
     pub fn set(&self, id: &str) {
         *self.0.lock().unwrap_or_else(|e| e.into_inner()) = id.to_owned();
     }
+}
+
+/// Data-partition paths served as store levels: lower-case path to the
+/// level's stem. Cheap to clone; every clone is the same table, so the boot
+/// can fill it after the VFS is mounted.
+#[derive(Clone, Debug, Default)]
+pub struct LevelPaths(Arc<Mutex<BTreeMap<String, String>>>);
+
+impl LevelPaths {
+    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, String>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    /// Serve `path` (partition-relative, any case) as `level`.
+    pub fn register(&self, path: &str, level: &str) {
+        self.lock()
+            .insert(path.to_ascii_lowercase(), level.to_ascii_lowercase());
+    }
+    /// Replace the whole table.
+    pub fn replace(&self, paths: impl IntoIterator<Item = (String, String)>) {
+        *self.lock() = paths
+            .into_iter()
+            .map(|(p, l)| (p.to_ascii_lowercase(), l.to_ascii_lowercase()))
+            .collect();
+    }
+    /// The level `path` is served as.
+    pub fn level(&self, path: &str) -> Option<String> {
+        self.lock().get(&path.to_ascii_lowercase()).cloned()
+    }
+    pub fn len(&self) -> usize {
+        self.lock().len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.lock().is_empty()
+    }
+}
+
+/// What the game's VFS needs to serve store levels: the store's root, the
+/// builds, the sandbox in force and the data partition's level paths.
+#[derive(Clone, Debug)]
+pub struct LevelServe {
+    /// The tag store (`<data>/tags`): images read their extents from its `raw/`.
+    pub root: PathBuf,
+    pub builds: SharedBuilds,
+    pub active: ActiveSandbox,
+    pub paths: LevelPaths,
 }
 
 /// Gives the image of a level under a sandbox.
@@ -115,6 +166,8 @@ pub struct LevelMapBackend<B> {
     root: PathBuf,
     builds: SharedBuilds,
     active: ActiveSandbox,
+    /// The data partition's level paths; `None` serves `maps\<level>.map`.
+    paths: Option<LevelPaths>,
     /// By lower-case level name (no extension).
     held: HashMap<String, Held>,
 }
@@ -128,8 +181,44 @@ impl<B: Backend> LevelMapBackend<B> {
             root: root.into(),
             builds,
             active,
+            paths: None,
             held: HashMap::new(),
         }
+    }
+
+    /// Serve the paths `paths` names (on the data partition) as their
+    /// levels, over `inner`; everything else, writes included, is the
+    /// inner backend's.
+    pub fn on_paths(
+        inner: B,
+        root: impl Into<PathBuf>,
+        builds: SharedBuilds,
+        active: ActiveSandbox,
+        paths: LevelPaths,
+    ) -> Self {
+        Self {
+            paths: Some(paths),
+            ..Self::new(inner, root, builds, active)
+        }
+    }
+
+    /// The level `path` is served as, if it is one.
+    fn key_of(&self, path: &str) -> Option<String> {
+        match &self.paths {
+            Some(paths) => paths.level(path),
+            None => {
+                let name = is_map_path(path)?;
+                Some(name[..name.len() - 4].to_ascii_lowercase())
+            }
+        }
+    }
+
+    /// Refuses a write to a level's path.
+    fn writable(&self, path: &str) -> Result<()> {
+        if self.key_of(path).is_some() {
+            return Err(Error::AccessDenied);
+        }
+        Ok(())
     }
 
     fn load(&self, level: &str) -> Held {
@@ -167,8 +256,7 @@ impl<B: Backend> LevelMapBackend<B> {
 
     /// The level of a map path, loaded; `None` for any other path.
     fn ensure(&mut self, path: &str) -> Option<String> {
-        let name = is_map_path(path)?;
-        let key = name[..name.len() - 4].to_ascii_lowercase();
+        let key = self.key_of(path)?;
         if !self.held.contains_key(&key) {
             let held = self.load(&key);
             self.held.insert(key.clone(), held);
@@ -284,7 +372,7 @@ impl<B: Backend> Backend for LevelMapBackend<B> {
         self.inner.rescan()
     }
     fn read_only(&self) -> bool {
-        true
+        self.inner.read_only()
     }
     fn stat(&mut self, path: &str) -> Result<Metadata> {
         let Some(key) = self.ensure(path) else {
@@ -305,20 +393,19 @@ impl<B: Backend> Backend for LevelMapBackend<B> {
     }
     fn read_directory(&mut self, path: &str) -> Result<Vec<DirectoryEntry>> {
         let mut entries = self.inner.read_directory(path)?;
-        if path.eq_ignore_ascii_case("maps") {
-            for e in &mut entries {
-                if e.metadata.is_directory() || is_map_path(&format!("maps\\{}", e.name)).is_none()
-                {
-                    continue;
-                }
-                let key = e.name[..e.name.len() - 4].to_ascii_lowercase();
-                if let Some(Held {
-                    loaded: Loaded::Image(f),
-                    ..
-                }) = self.held.get(&key)
-                {
-                    resize(&mut e.metadata, f.len());
-                }
+        for e in &mut entries {
+            if e.metadata.is_directory() {
+                continue;
+            }
+            let Some(key) = self.key_of(&format!("{path}\\{}", e.name)) else {
+                continue;
+            };
+            if let Some(Held {
+                loaded: Loaded::Image(f),
+                ..
+            }) = self.held.get(&key)
+            {
+                resize(&mut e.metadata, f.len());
             }
         }
         Ok(entries)
@@ -382,7 +469,64 @@ impl<B: Backend> Backend for LevelMapBackend<B> {
         self.inner.map_id(path)
     }
     fn resolves_on_use(&mut self, path: &str) -> bool {
-        is_map_path(path).is_none() && self.inner.resolves_on_use(path)
+        self.key_of(path).is_none() && self.inner.resolves_on_use(path)
+    }
+    fn create(&mut self, path: &str, directory: bool, attributes: u32) -> Result<()> {
+        self.writable(path)?;
+        self.inner.create(path, directory, attributes)
+    }
+    fn create_allocated(
+        &mut self,
+        path: &str,
+        directory: bool,
+        attributes: u32,
+        allocation: u64,
+        owner: u64,
+    ) -> Result<()> {
+        self.writable(path)?;
+        self.inner
+            .create_allocated(path, directory, attributes, allocation, owner)
+    }
+    fn overwrite_allocated(&mut self, path: &str, allocation: u64, owner: u64) -> Result<()> {
+        self.writable(path)?;
+        self.inner.overwrite_allocated(path, allocation, owner)
+    }
+    fn release_allocation(&mut self, path: &str, owner: u64) -> Result<()> {
+        self.inner.release_allocation(path, owner)
+    }
+    fn write_at(&mut self, path: &str, offset: u64, buffer: &[u8]) -> Result<usize> {
+        self.writable(path)?;
+        self.inner.write_at(path, offset, buffer)
+    }
+    fn set_len(&mut self, path: &str, size: u64) -> Result<()> {
+        self.writable(path)?;
+        self.inner.set_len(path, size)
+    }
+    fn set_basic_info(&mut self, path: &str, basic: BasicInfo) -> Result<()> {
+        self.writable(path)?;
+        self.inner.set_basic_info(path, basic)
+    }
+    fn remove(&mut self, path: &str) -> Result<()> {
+        self.writable(path)?;
+        self.inner.remove(path)
+    }
+    fn flush(&mut self, path: &str) -> Result<()> {
+        self.inner.flush(path)
+    }
+    fn format(&mut self) -> Result<()> {
+        self.inner.format()
+    }
+    fn seed(&mut self, seed: &std::path::Path) -> Result<usize> {
+        self.inner.seed(seed)
+    }
+    fn guard_writes(&mut self, scratch: &std::path::Path) -> Result<()> {
+        self.inner.guard_writes(scratch)
+    }
+    fn end_guard(&mut self) {
+        self.inner.end_guard()
+    }
+    fn cleanup(&mut self, path: &str, write_access: bool) -> Result<()> {
+        self.inner.cleanup(path, write_access)
     }
     /// A level whose (sandbox, image) pair is not the one it was loaded
     /// under. Reported once per pair; with no handle open it is loaded

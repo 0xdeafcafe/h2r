@@ -24,10 +24,11 @@
 //!   retail map under the debug switch has no meter.
 //!
 //! **The switch.** At each game start [`set_mode`] gets [`model_for_map`]
-//! of the loaded map's name: converted Halo 1 maps (`h1_<map>` in the Halo
-//! 1 sandbox, Halo 1's campaign levels) are Halo 1's. The debug
-//! override `H2_HEALTH_MODEL=halo1|halo2` beats it, so the model can be
-//! tried on a retail level.
+//! of the loaded map's name: the `health` field of the sandbox the level's
+//! image was built for (the image's entry, `crate::sandbox::loaded`;
+//! docs/tools/h1/asset-store.md "Settings"). A level served from its own
+//! file is Halo 2's. The debug override `H2_HEALTH_MODEL=halo1|halo2`
+//! beats it, so the model can be tried on a retail level.
 
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
@@ -99,40 +100,22 @@ pub fn set_mode(m: HealthModel) {
     MAP_MODE.store(m.code(), Ordering::SeqCst);
 }
 
-/// Whether converted Halo 1 multiplayer maps were installed in their Halo
-/// 1 sandbox this run (`multiplayer.halo1_sandbox`, read at boot).
-static HALO1_SANDBOX: AtomicBool = AtomicBool::new(true);
-
-/// Records which sandbox `boot::new_maps` installed converted Halo 1
-/// multiplayer maps in (`multiplayer.halo1_sandbox` is `h1`): the game
-/// start then picks [`model_for_map`] by it.
-pub fn set_halo1_sandbox(on: bool) {
-    HALO1_SANDBOX.store(on, Ordering::SeqCst);
-}
-
-/// Whether converted Halo 1 multiplayer maps are in their Halo 1 sandbox
-/// this run ([`set_halo1_sandbox`]).
-pub fn halo1_sandbox() -> bool {
-    HALO1_SANDBOX.load(Ordering::SeqCst)
-}
-
-/// Halo 1's campaign levels, as a converted campaign names its map.
+/// Halo 1's campaign levels, as the store names them.
 pub const HALO1_LEVELS: [&str; 10] = [
     "a10", "a30", "a50", "b30", "b40", "c10", "c20", "c40", "d20", "d40",
 ];
 
-/// The model a map asks for by its name (the cache header's): a converted
-/// Halo 1 multiplayer map (`h1_<map>`) is Halo 1's in the Halo 1 sandbox
-/// and Halo 2's in the Halo 2 sandbox, a converted Halo 1 campaign level
-/// is Halo 1's, anything else Halo 2's.
-pub fn model_for_map(name: &str, halo1_sandbox: bool) -> HealthModel {
-    let name = name.trim().to_ascii_lowercase();
-    let halo1 = if name.starts_with("h1_") {
-        halo1_sandbox
-    } else {
-        HALO1_LEVELS.contains(&name.as_str())
-    };
-    if halo1 {
+/// The model the map `name` (the cache header's) asks for: the `health` of
+/// the sandbox its image was built for ([`crate::sandbox::loaded`]); a
+/// level served from its own file (a retail level in its own game) is
+/// Halo 2's.
+pub fn model_for_map(name: &str) -> HealthModel {
+    model_of(crate::sandbox::loaded(name).as_ref())
+}
+
+/// The model of a level built as `built` (`None`: its own file).
+pub fn model_of(built: Option<&crate::sandbox::Built>) -> HealthModel {
+    if built.is_some_and(|b| b.halo1_health) {
         HealthModel::Halo1
     } else {
         HealthModel::Halo2
@@ -171,7 +154,7 @@ pub fn read_map_name<'a>(
 /// game start picks it (the debug override still beats it).
 pub fn reload_mode(m: &dyn GuestMemory) -> Result<(), String> {
     let name = loaded_map_name(m).map_err(|e| format!("the map's name: {e:?}"))?;
-    set_mode(model_for_map(&name, HALO1_SANDBOX.load(Ordering::Relaxed)));
+    set_mode(model_for_map(&name));
     Ok(())
 }
 
@@ -410,7 +393,7 @@ impl hooks::Feature for H1Health {
                     // still beats it).
                     match loaded_map_name(&*o.guest()) {
                         Ok(name) => {
-                            set_mode(model_for_map(&name, HALO1_SANDBOX.load(Ordering::Relaxed)))
+                            set_mode(model_for_map(&name))
                         }
                         Err(e) => logging::warn!(
                             target: "health", "the map's name could not be read ({e:?}); model unchanged"

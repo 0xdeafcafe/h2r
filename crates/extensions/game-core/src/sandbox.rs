@@ -1,0 +1,206 @@
+//! The sandbox a level loads in, the store's levels, and what the loaded
+//! level was built for (docs/tools/h1/asset-store.md, "Settings" and
+//! "Build on load").
+//!
+//! | Piece | Who sets it | Who reads it |
+//! |---|---|---|
+//! | the sandbox in force ([`set`]; `game.sandbox`, [`install`]) | the "Sandbox" row (`crate::h1_options`), `--set game.sandbox=<id>` | the vfs level backend, at each open of a level |
+//! | the data partition's level paths ([`level_paths`]) | `crate::new_maps`, one content offer per store multiplayer level | the vfs level backend over the data partition |
+//! | what each loaded level was built for ([`record`], [`loaded`]) | the boot's level builds, as each image is served | `crate::health` (its `health`), `crate::hud` (its `hud`) |
+//! | the store's levels ([`store_levels`]) | `h2 import halo1` (`<data>/tags/halo1/levels/`) | `crate::level_boot` (`--level`), `crate::new_maps`, `crate::campaigns` |
+//!
+//! All of it is safe from any thread and takes no guest memory. A level
+//! open now keeps what it opened with; `boot::map_slots` drops the game's
+//! cached copy of a level whose image changed (`Backend::map_changed`).
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::{LazyLock, Mutex};
+
+pub use vfs::level_map::NATIVE;
+use vfs::level_map::{ActiveSandbox, LevelPaths};
+
+static ACTIVE: LazyLock<ActiveSandbox> = LazyLock::new(ActiveSandbox::default);
+static PATHS: LazyLock<LevelPaths> = LazyLock::new(LevelPaths::default);
+static LOADED: LazyLock<Mutex<HashMap<String, Built>>> = LazyLock::new(Mutex::default);
+
+/// Tests that move the sandbox in force hold this, so they don't race.
+#[cfg(test)]
+pub static TEST_LOCK: Mutex<()> = Mutex::new(());
+
+/// Puts sandbox `id` (`native` or a sandbox of the set) in force: each
+/// level's next open is built for it.
+pub fn set(id: &str) {
+    ACTIVE.set(id);
+}
+
+/// The sandbox id in force.
+pub fn get() -> String {
+    ACTIVE.get()
+}
+
+/// The sandbox in force, as the VFS's level backend holds it.
+pub fn active() -> ActiveSandbox {
+    ACTIVE.clone()
+}
+
+/// The data partition's level paths, as the VFS's level backend holds them.
+pub fn level_paths() -> LevelPaths {
+    PATHS.clone()
+}
+
+/// Sets the sandbox from `store`'s `game.sandbox` now, and again each time
+/// it changes. Once, at boot.
+pub fn install(store: &settings::Store) {
+    set(crate::setting_defs::game_sandbox(store));
+    store.on_change(crate::setting_defs::GAME_SANDBOX.key, move |v| {
+        let settings::Value::Int(v) = v else {
+            return;
+        };
+        let settings::Kind::Choice(choices) = crate::setting_defs::GAME_SANDBOX.kind else {
+            return;
+        };
+        if let Some(c) = choices.iter().find(|c| c.value == *v) {
+            set(c.name);
+        }
+    });
+}
+
+/// What a served level's image was built for: its entry's sandbox and the
+/// two things a sandbox changes beside its tags.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Built {
+    /// The sandbox id.
+    pub sandbox: String,
+    /// Its `health` is Halo 1's.
+    pub halo1_health: bool,
+    /// Its `hud` is Halo 1's.
+    pub halo1_hud: bool,
+}
+
+/// Records that the level `name` (the map's name, any case) is served from
+/// an image built as `built`, or from its own file (`None`).
+pub fn record(name: &str, built: Option<Built>) {
+    let mut loaded = LOADED.lock().unwrap_or_else(|e| e.into_inner());
+    let key = name.trim().to_ascii_lowercase();
+    match built {
+        Some(b) => {
+            loaded.insert(key, b);
+        }
+        None => {
+            loaded.remove(&key);
+        }
+    }
+}
+
+/// What the level `name` (the loaded map's name) was built for, when it is
+/// served from a built image.
+pub fn loaded(name: &str) -> Option<Built> {
+    LOADED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&name.trim().to_ascii_lowercase())
+        .cloned()
+}
+
+/// A level of the store (`<data>/tags/halo1/levels/<stem>.toml`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StoreLevel {
+    /// The store's stem.
+    pub stem: String,
+    /// Its scenario's path: the game opens `<basename of it>.map`.
+    pub scenario: String,
+    pub kind: crate::level_boot::Kind,
+}
+
+impl StoreLevel {
+    /// The map file's stem the game opens it by: its scenario's basename.
+    pub fn map(&self) -> &str {
+        self.scenario.rsplit('\\').next().unwrap_or(&self.stem)
+    }
+}
+
+/// The store's levels, by stem: every entry `h2 import halo1` wrote.
+pub fn store_levels(data_root: &Path) -> Vec<StoreLevel> {
+    h1store::LevelEntry::list(&content::store::tags_root(data_root))
+        .into_iter()
+        .map(|e| StoreLevel {
+            kind: match e.kind {
+                h1store::LevelKind::Campaign => crate::level_boot::Kind::Campaign,
+                h1store::LevelKind::Multiplayer => crate::level_boot::Kind::Multiplayer,
+            },
+            scenario: e.scenario.path,
+            stem: e.stem,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_sandbox_and_the_loaded_levels_hold_what_was_set() {
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        set("halo2");
+        assert_eq!(get(), "halo2");
+        assert_eq!(active().get(), "halo2", "the VFS's handle sees it");
+        set(NATIVE);
+        let b = Built {
+            sandbox: "halo1".into(),
+            halo1_health: true,
+            halo1_hud: true,
+        };
+        record("BloodGulch", Some(b.clone()));
+        assert_eq!(loaded("bloodgulch"), Some(b));
+        record("bloodgulch", None);
+        assert_eq!(loaded("bloodgulch"), None);
+    }
+
+    #[test]
+    fn the_setting_moves_the_sandbox() {
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let s = settings::Store::defaults(crate::setting_defs::ALL);
+        install(&s);
+        assert_eq!(get(), NATIVE);
+        s.set(
+            crate::setting_defs::GAME_SANDBOX.key,
+            settings::Value::Int(crate::setting_defs::SANDBOX_HALO1),
+        )
+        .unwrap();
+        assert_eq!(get(), "halo1");
+        s.set(
+            crate::setting_defs::GAME_SANDBOX.key,
+            settings::Value::Int(crate::setting_defs::SANDBOX_NATIVE),
+        )
+        .unwrap();
+        assert_eq!(get(), NATIVE);
+    }
+
+    #[test]
+    fn store_levels_list_the_entries_with_the_map_they_open() {
+        let d = std::env::temp_dir().join(format!("h2-sandbox-levels-{}", std::process::id()));
+        let levels = content::store::tags_root(&d).join("halo1").join("levels");
+        std::fs::create_dir_all(&levels).unwrap();
+        std::fs::write(
+            levels.join("island_v2.toml"),
+            "stem = \"island_v2\"\nkind = \"multiplayer\"\nsource = \"ce\"\nsandbox = \"halo1\"\nscenario = \"scnr:halo1\\\\levels\\\\ce\\\\island\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            levels.join("a10.toml"),
+            "stem = \"a10\"\nkind = \"campaign\"\nsource = \"disc\"\nsandbox = \"halo1\"\nscenario = \"scnr:halo1\\\\levels\\\\a10\\\\a10\"\n",
+        )
+        .unwrap();
+        let got = store_levels(&d);
+        let _ = std::fs::remove_dir_all(&d);
+        let got: Vec<(&str, &str, crate::level_boot::Kind)> =
+            got.iter().map(|l| (l.stem.as_str(), l.map(), l.kind)).collect();
+        assert_eq!(
+            got,
+            [
+                ("a10", "a10", crate::level_boot::Kind::Campaign),
+                ("island_v2", "island", crate::level_boot::Kind::Multiplayer),
+            ]
+        );
+    }
+}

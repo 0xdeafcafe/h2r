@@ -19,7 +19,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 mkdir "$work/settings"
 cat > "$work/round.toml" <<'TOML'
-map = "h1_bloodgulch"
+map = "bloodgulch"
 game_type = "slayer"
 pace = "realtime"
 score_limit = 50
@@ -44,7 +44,7 @@ trial() {
         unset H2_SIM
     fi
     "$h2bin" serve "$H2_DISC" --out "$H2_IMAGE" --data "$H2_DATA" --settings "$work/settings" \
-        --no-halo1 --no-mappack --socket "$socket" >"$log" 2>&1 &
+        --no-halo1 --no-mappack --set "game.sandbox=$sandbox" --socket "$socket" >"$log" 2>&1 &
     pid=$!
     if ! "$h2bin" parity "$H1_ISO" "$converted" "$case_name" "$socket" "$phase"; then
         printf 'Failed %s %s. Serve log: %s\n' "$case_name" "$phase" "$log" >&2
@@ -54,16 +54,16 @@ trial() {
 }
 printf 'Parity serve logs: %s\n' "$work"
 stored() {
-    [ -r "$H2_DATA/tags/maps/$1.converted" ] || { printf 'Missing stored level %s: run h2 import halo1\n' "$1" >&2; exit 1; }
+    [ -r "$H2_DATA/tags/halo1/levels/$1.toml" ] || { printf 'Missing store level %s: run h2 import halo1\n' "$1" >&2; exit 1; }
 }
-for sandbox in h1 h2; do
-    stored "h1_bloodgulch_$sandbox"
-    # The sandbox setting picks which stored variant the serve plays.
-    export H2_HALO1_SANDBOX=$sandbox H2_LEVEL=h1_bloodgulch
-    trial "bloodgulch-$sandbox" "$H2_DATA" --round-only
-    trial "bloodgulch-$sandbox" "$H2_DATA" --objects-only
-done
-stored halo1_campaign_a30_h1
-export H2_HALO1_SANDBOX=h1 H2_LEVEL=a30
+# Each case is one store level built for its own game's sandbox
+# (`game.sandbox`, docs/tools/h1/asset-store.md "Settings").
+sandbox=native
+stored bloodgulch
+export H2_LEVEL=bloodgulch
+trial bloodgulch-h1 "$H2_DATA" --round-only
+trial bloodgulch-h1 "$H2_DATA" --objects-only
+stored a30
+export H2_LEVEL=a30
 trial a30 "$H2_DATA" --objects-only
 exit "$failed"

@@ -689,124 +689,67 @@ pub static TOUCH_AUTO_FIRE: Def = Def {
     menu: None,
 };
 
-/// [`HALO1_SANDBOX`]'s values.
+/// [`GAME_SANDBOX`]'s values: the level's own game, then each sandbox of
+/// the set (docs/tools/h1/asset-store.md, "Settings").
+pub const SANDBOX_NATIVE: i64 = 0;
 pub const SANDBOX_HALO1: i64 = 1;
 pub const SANDBOX_HALO2: i64 = 2;
 
-pub static HALO1_SANDBOX: Def = Def {
-    key: "multiplayer.halo1_sandbox",
+/// The sandbox a level loads in: `native` (its own game's), or a sandbox
+/// id of the set (`halo1`, `halo2`). `crate::sandbox` puts it in force for
+/// the vfs level backend, which reads it at each open; the "Sandbox" row of
+/// the pregame screens (`crate::h1_options`) sets it.
+pub static GAME_SANDBOX: Def = Def {
+    key: "game.sandbox",
     label: "Sandbox",
-    help: "Which sandbox converted Halo 1 multiplayer maps play with: Halo 1's \
-           weapons, vehicles and health packs, or Halo 2's. Chosen on the \
-           pregame lobby's Halo 1 Options screen; applies at the next game's map \
-           load (docs/tools/h1/multiplayer/multiplayer.md).",
+    help: "Which game's weapons, vehicles, characters and health a level plays \
+           with: its own game's (native), Halo 1's or Halo 2's. Chosen on the \
+           pregame screens; applies at the level's next load \
+           (docs/tools/h1/asset-store.md).",
     kind: Kind::Choice(&[
         Choice {
+            value: SANDBOX_NATIVE,
+            name: "native",
+            label: "Native",
+        },
+        Choice {
             value: SANDBOX_HALO1,
-            name: "h1",
-            label: "Halo 1 Sandbox",
+            name: "halo1",
+            label: "Halo 1",
         },
         Choice {
             value: SANDBOX_HALO2,
-            name: "h2",
-            label: "Halo 2 Sandbox",
+            name: "halo2",
+            label: "Halo 2",
         },
     ]),
-    default: Value::Int(SANDBOX_HALO1),
-    env: Some("H2_HALO1_SANDBOX"),
+    default: Value::Int(SANDBOX_NATIVE),
+    env: None,
     flag: None,
-    aliases: &[
-        ("halo1", Value::Int(SANDBOX_HALO1)),
-        ("halo2", Value::Int(SANDBOX_HALO2)),
-    ],
+    aliases: &[],
     parse_env: None,
     apply: Apply::Live,
     scope: Scope::Sim,
     tier: Tier::User,
-    // On the pregame lobby's Halo 1 Options screen (crate::h1_options), not
-    // in Settings: it is chosen per game.
+    // On the pregame screens (crate::h1_options), not in Settings: it is
+    // chosen per game.
     menu: None,
 };
 
-/// [`HALO1_ASSETS`]'s and [`HALO1_HUD`]'s values: Halo 1's or Halo 2's.
-pub const HALO1: i64 = 1;
-pub const HALO2: i64 = 2;
-
-/// Halo 1's or Halo 2's, as a setting's two choices.
-const HALO_CHOICES: &[Choice] = &[
-    Choice {
-        value: HALO1,
-        name: "h1",
-        label: "Halo 1",
-    },
-    Choice {
-        value: HALO2,
-        name: "h2",
-        label: "Halo 2",
-    },
-];
-
-/// Which assets a Halo 1 campaign level is played with (the level variant,
-/// docs/tools/h1/campaign/campaign.md §5). On the campaign's Skulls page
-/// (crate::h1_options).
-pub static HALO1_ASSETS: Def = Def {
-    key: "campaign.halo1_assets",
-    label: "Assets",
-    help: "Which characters, weapons and vehicles a Halo 1 campaign level plays \
-           with: Halo 1's own, converted, or Halo 2's. Chosen on the Skulls page \
-           before the level; applies at the level's load \
-           (docs/tools/h1/campaign/campaign.md).",
-    kind: Kind::Choice(HALO_CHOICES),
-    default: Value::Int(HALO1),
-    env: Some("H2_HALO1_ASSETS"),
-    flag: None,
-    aliases: &[("halo1", Value::Int(HALO1)), ("halo2", Value::Int(HALO2))],
-    parse_env: None,
-    apply: Apply::Live,
-    scope: Scope::Sim,
-    tier: Tier::User,
-    menu: None,
-};
-
-/// Which HUD a Halo 1 map (campaign or multiplayer) shows: Halo 1's or
-/// Halo 2's (crate::hud). On both Halo 1 options screens.
-pub static HALO1_HUD: Def = Def {
-    key: "halo1.hud",
-    label: "HUD",
-    help: "Which HUD Halo 1 maps show: Halo 1's or Halo 2's. Chosen on the Halo 1 \
-           options screens; applies at the next game start.",
-    kind: Kind::Choice(HALO_CHOICES),
-    default: Value::Int(HALO1),
-    env: Some("H2_HALO1_HUD"),
-    flag: None,
-    aliases: &[("halo1", Value::Int(HALO1)), ("halo2", Value::Int(HALO2))],
-    parse_env: None,
-    apply: Apply::Live,
-    scope: Scope::View,
-    tier: Tier::User,
-    menu: None,
-};
-
-/// Whether `def` (one of the Halo 1 or Halo 2 choices) is Halo 1's in
-/// `store`.
-pub fn is_halo1(store: &Store, def: &Def) -> bool {
-    match store.get(def.key) {
-        Some(Value::Int(v)) => v != HALO2,
-        _ => true,
-    }
-}
-
-/// The content variant [`HALO1_ASSETS`] names in `store`: `h1` or `h2`.
-pub fn halo1_assets(store: &Store) -> &'static str {
-    if is_halo1(store, &HALO1_ASSETS) { "h1" } else { "h2" }
-}
-
-/// The content variant [`HALO1_SANDBOX`] names in `store`: `h1` or `h2`.
-pub fn halo1_sandbox(store: &Store) -> &'static str {
-    match store.get(HALO1_SANDBOX.key) {
-        Some(Value::Int(SANDBOX_HALO2)) => "h2",
-        _ => "h1",
-    }
+/// The sandbox id [`GAME_SANDBOX`] names in `store`: `native`, `halo1` or
+/// `halo2`.
+pub fn game_sandbox(store: &Store) -> &'static str {
+    let Kind::Choice(choices) = GAME_SANDBOX.kind else {
+        unreachable!("a choice")
+    };
+    let v = match store.get(GAME_SANDBOX.key) {
+        Some(Value::Int(v)) => v,
+        _ => SANDBOX_NATIVE,
+    };
+    choices
+        .iter()
+        .find(|c| c.value == v)
+        .map_or("native", |c| c.name)
 }
 
 /// Whether the superbounce HUD's tutorial steps have been seen
@@ -928,9 +871,7 @@ pub static ALL: &[&Def] = &[
     &TOUCH_GYRO,
     &TOUCH_ACCEL,
     &TOUCH_AUTO_FIRE,
-    &HALO1_SANDBOX,
-    &HALO1_ASSETS,
-    &HALO1_HUD,
+    &GAME_SANDBOX,
     &SUPERBOUNCE_TUTORIAL_SEEN,
     &SUPERBOUNCE_FALL_ASSIST,
     &PLAYER_BOT,
@@ -1259,9 +1200,6 @@ mod tests {
                 ("H2_TOUCH_GYRO", "off"),
                 ("H2_TOUCH_LOOK_ACCEL", "off"),
                 ("H2_TOUCH_AUTO_FIRE", "1"),
-                ("H2_HALO1_SANDBOX", "h2"),
-                ("H2_HALO1_ASSETS", "h2"),
-                ("H2_HALO1_HUD", "halo2"),
                 ("H2_COOP_MAX_PLAYERS", "4"),
                 ("H2_COOP_JOIN_IN_PROGRESS", "0"),
                 ("H2_COOP_LOOK_PREDICTION", "0"),
@@ -1289,9 +1227,6 @@ mod tests {
         assert_eq!(s.get(COOP_LOOK_PREDICTION.key), Some(Value::Bool(false)));
         assert_eq!(s.get(TOUCH_ACCEL.key), Some(Value::Int(0)));
         assert_eq!(s.get(TOUCH_AUTO_FIRE.key), Some(Value::Bool(true)));
-        assert_eq!(halo1_sandbox(&s), "h2");
-        assert_eq!(halo1_assets(&s), "h2");
-        assert!(!is_halo1(&s, &HALO1_HUD));
         assert_eq!(s.get(TOUCH_LOOK.key), Some(Value::Int(7)));
         assert_eq!(s.get(TOUCH_CROUCH.key), Some(Value::Int(TOUCH_CROUCH_HOLD)));
         assert_eq!(s.get(TOUCH_GYRO.key), Some(Value::Int(0)));
@@ -1469,23 +1404,21 @@ mod tests {
     }
 
     #[test]
-    fn halo1_maps_play_halo1s_sandbox_unless_asked() {
+    fn a_level_plays_its_own_games_sandbox_unless_asked() {
         let data = tmp("sandbox");
         let (s, p) = with_env(&data, &[]);
         assert!(p.is_empty(), "{p:?}");
-        assert_eq!(halo1_sandbox(&s), "h1");
-        assert_eq!(HALO1_SANDBOX.apply, Apply::Live, "it counts from the next game");
-        std::fs::write(
-            settings::path_in(&data),
-            "[multiplayer]\nhalo1_sandbox = \"h2\"\n",
-        )
-        .unwrap();
+        assert_eq!(game_sandbox(&s), "native");
+        assert_eq!(GAME_SANDBOX.apply, Apply::Live, "it counts from the next load");
+        std::fs::write(settings::path_in(&data), "[game]\nsandbox = \"halo1\"\n").unwrap();
         let (s, p) = with_env(&data, &[]);
         assert!(p.is_empty(), "{p:?}");
-        assert_eq!(halo1_sandbox(&s), "h2");
-        let (s, _) = with_env(&data, &[("H2_HALO1_SANDBOX", "halo1")]);
-        assert_eq!(halo1_sandbox(&s), "h1");
-        assert!(s.state(HALO1_SANDBOX.key).unwrap().locked);
+        assert_eq!(game_sandbox(&s), "halo1");
+        // `h2 play --set game.sandbox=halo2` beats the file.
+        let flag = settings::Flag::parse_set("game.sandbox=halo2").unwrap();
+        let (s, p) = Store::load(&defs(), Some(&settings::path_in(&data)), &|_| None, &[flag]);
+        assert!(p.is_empty(), "{p:?}");
+        assert_eq!(game_sandbox(&s), "halo2");
     }
 
     #[test]

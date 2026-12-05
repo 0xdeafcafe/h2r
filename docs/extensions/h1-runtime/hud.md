@@ -94,19 +94,21 @@ of the reference at `+0x2b0`), a unit's from its HUD interfaces. Both are
 loaded tag data, so rewriting the datum before the game starts changes what
 is drawn.
 
-`boot::hud` is the switch (the player's choice, `halo1.hud` on the Halo 1
-options screens: `set_choice`, `style_for_map`, `style`; Halo 1's by
-default, on Halo 1 maps only). `boot::hud_swap` (feature `h1-hud`) draws
-it:
+`boot::hud` is the switch: `hud::style_for_map` takes the `hud` of the
+sandbox the loaded level's image was built for (`game_core::sandbox::loaded`,
+set from the image's entry; [asset-store.md](../../tools/h1/asset-store.md),
+"Settings"), Halo 2's for a level served from its own file.
+`boot::hud_swap` (feature `h1-hud`) draws it:
 
 - Before `GAME_ACTIVATE`, `apply` points every recorded owner's HUD
   references (a `bipd`'s HUD interfaces, a `weap`'s `+0x2b0`) at the HUD
-  of `hud::style_for_map(map, hud::halo1_chosen())`, both ways; a target that is not a loaded `nhdt`, or
-  an owner that is not a loaded `bipd`/`weap`, is left alone.
-- The pairs come from the package manifest, `[[variant]] hud = [{ owner,
-  halo1, halo2 }]` (`content::HudSwap`), read for Halo 1 sandbox variants,
-  and for campaign levels from `<data>/campaigns/<campaign>/<level>.hud.toml`
-  (`content::LevelHud`), which `h2 h1 campaign` writes beside each level.
+  of `hud::style_for_map(map)`, both ways; a target that is not a loaded
+  `nhdt`, or an owner that is not a loaded `bipd`/`weap`, is left alone.
+- The pairs come from a package manifest under `<data>/maps`,
+  `[[variant]] hud = [{ owner, halo1, halo2 }]` (`content::HudSwap`), and
+  for campaign levels from `<data>/campaigns/<campaign>/<level>.hud.toml`
+  (`content::LevelHud`). A level built from the store records no pairs
+  ([asset-store.md](../../tools/h1/asset-store.md), slice 7, "Not in it").
 
 The converter records each pair (`h1objects::convert::Tree::hud_swaps`:
 the owner, its Halo 1 HUD, its Halo 2 HUD; a tree tag or a base-map tag).

@@ -16,7 +16,7 @@ impl Case {
         let reference = h1objects::parity::gun(&self.h1, tag)?;
         let w = &reference.weapon;
         if w.triggers.is_empty() {
-            let name = self.weapon_name(&tag.name)?;
+            let name = tag.name.clone();
             let made = self.call(agent_proto::sim::method::GIVE, json!({"player":"player.0","weapon":name}))?;
             self.wait((w.ready_time * self.rules.hz).ceil() as u64 + 8)?;
             let (_, rows) = self.firing(
@@ -36,7 +36,7 @@ impl Case {
             );
             return Ok(());
         }
-        let name = self.weapon_name(&tag.name)?;
+        let name = tag.name.clone();
         for (index, t) in w.triggers.iter().enumerate() {
             let check = format!("{} barrel {index}", tag.name);
             if let Err(e) = self.barrel(&tag.name, &name, index, t, &reference) {
@@ -137,13 +137,6 @@ impl Case {
             .collect::<Vec<_>>();
         let mut cones = Vec::new();
         let mut matched = !pellets.is_empty();
-        if source == RIFLE && index == 0 {
-            let first = pellets
-                .first()
-                .and_then(|p| p["definition"].as_u64())
-                .context("rifle projectile definition missing")?;
-            self.rifle_projectile = Some(u32::try_from(first)?);
-        }
         let mut perturbed = false;
         for p in pellets {
             let cone = p["cone"].as_f64().context("missing applied cone")? as f32;

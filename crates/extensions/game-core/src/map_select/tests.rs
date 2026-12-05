@@ -32,6 +32,11 @@ fn a_map_s_category_is_where_the_game_loads_it_from() {
     assert_eq!(c(&new_map_path(0x2_0000, "h1_bloodgulch")), Category::Halo1);
     assert_eq!(c(&new_map_path(0x2_0000, "H1_Bloodgulch")), Category::Halo1);
     assert_eq!(c(&new_map_path(0x2_0000, "coldsnap")), Category::Mods);
+    // A store level's offer (`new_maps` registers its path): Halo 1.
+    let offer = vfs::offer_id(crate::new_maps::HALO2_TITLE, content::map_list::offer_content(0x2_0009));
+    crate::sandbox::level_paths().register(&crate::new_maps::content_path(offer, "dangercanyon"), "dangercanyon");
+    assert_eq!(c(&new_map_path(0x2_0009, "dangercanyon")), Category::Halo1);
+    assert_eq!(c(&new_map_path(0x2_000a, "dangercanyon")), Category::Mods, "another offer");
     // h1_ outside a new map's offer: not one of ours, so a mod.
     assert_eq!(c("t:\\$C\\4D53006400000101\\h1_x"), Category::MapPack);
     assert_eq!(c("t:\\$C\\4D53006400000004\\h1_x"), Category::Mods);

@@ -104,7 +104,7 @@ pub mod game_setup_help;
 pub mod game_type_picture;
 pub mod h1_options;
 pub mod h1_options_row;
-pub mod h1_variants;
+pub mod sandbox;
 pub mod health;
 pub mod hires;
 pub mod weapon_origin;

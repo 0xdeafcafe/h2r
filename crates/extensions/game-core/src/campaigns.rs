@@ -67,27 +67,20 @@ pub const RETAIL_CAMPAIGN: u32 = 1;
 /// Most elements a list we copy may have.
 const MAX_ELEMENTS: u32 = 256;
 
-fn stored_maps(data_root: &Path, sandbox: &str) -> BTreeMap<String, vfs::MapSource> {
-    use tags::repo::converted::{levels, verified};
-    let root = data_root.join("tags");
-    let suffix = format!("_{sandbox}");
-    levels(&root)
+/// The store's campaign levels, by the map name the game opens (the
+/// scenario's basename), with their scenario paths.
+fn store_campaign(data_root: &Path) -> BTreeMap<String, String> {
+    crate::sandbox::store_levels(data_root)
         .into_iter()
-        .filter_map(|mark| {
-            let name = mark.stem.strip_prefix("halo1_campaign_")?.strip_suffix(&suffix)?;
-            let hash = verified(&root, &mark, "halo1")?;
-            Some((name.to_owned(), vfs::MapSource::Stored {
-                root: root.clone(),
-                stem: mark.stem,
-                hash: Some(hash),
-            }))
-        })
+        .filter(|l| l.kind == crate::level_boot::Kind::Campaign)
+        .map(|l| (l.map().to_owned(), l.scenario.clone()))
         .collect()
 }
 
 /// The campaigns installed under `<data>/campaigns`: every
 /// `<key>/campaign.toml` that parses, with levels available in the store
-/// for Halo 1 or on the disc for other campaigns. A campaign
+/// for Halo 1 (each starting at the store's scenario path, which the VFS's
+/// level backend builds on open) or on the disc for other campaigns. A campaign
 /// left with no level is not installed. Lines say what was skipped.
 pub fn installed(
     data_root: &Path,
@@ -104,7 +97,7 @@ pub fn installed(
         .filter(|p| p.is_dir())
         .collect();
     dirs.sort();
-    let halo1 = stored_maps(data_root, "h1");
+    let halo1 = store_campaign(data_root);
     for dir in dirs {
         let file = dir.join(cl::MANIFEST_FILE);
         let Ok(text) = std::fs::read_to_string(&file) else {
@@ -131,12 +124,16 @@ pub fn installed(
             m.fill_from(&b);
         }
         let before = m.levels.len();
-        m.levels.retain(|l| {
-            if m.campaign.key == HALO1_KEY {
-                halo1.contains_key(&l.map)
-            } else {
-                disc_has(&l.map)
+        let is_halo1 = m.campaign.key == HALO1_KEY;
+        m.levels.retain_mut(|l| {
+            if !is_halo1 {
+                return disc_has(&l.map);
             }
+            let Some(scenario) = halo1.get(&l.map) else {
+                return false;
+            };
+            l.scenario = Some(scenario.clone());
+            true
         });
         if m.levels.len() < before {
             lines.push(format!(
@@ -893,7 +890,7 @@ pub fn read_disc(disc: &Path) -> anyhow::Result<(Vec<String>, Vec<u32>, Vec<u32>
 fn has_installed_halo1(data_root: &Path) -> bool {
     let dir = data_root.join("campaigns").join(HALO1_KEY);
     let Ok(text) = std::fs::read_to_string(dir.join(cl::MANIFEST_FILE)) else { return false };
-    let stored = stored_maps(data_root, "h1");
+    let stored = store_campaign(data_root);
     match CampaignManifest::parse(&text) {
         Ok(m) => m.campaign.key == HALO1_KEY && m.levels.iter().any(|l| {
             stored.contains_key(&l.map)
@@ -953,38 +950,6 @@ pub fn boot_state(data_root: &Path, disc: &Path) -> Option<State> {
         progress,
         cards: Default::default(),
     })
-}
-
-/// Converted campaign levels for the VFS, keyed by the guest map name.
-pub fn host_maps(data_root: &Path, state: &State) -> Vec<(String, vfs::MapSource)> {
-    let mut stored = stored_maps(data_root, "h1");
-    state.built.iter()
-        .filter(|b| b.key == HALO1_KEY)
-        .flat_map(|b| &b.levels)
-        .filter_map(|level| stored.remove_entry(&level.map))
-        .collect()
-}
-
-/// The campaign levels with a stored Halo 2-assets variant.
-pub fn halo2_maps(data_root: &Path) -> BTreeMap<String, vfs::MapSource> {
-    stored_maps(data_root, "h2")
-}
-
-#[cfg(test)]
-pub fn store_fixture(root: &Path, stem: &str, bytes: &[u8]) {
-    use tags::repo::skeleton::{EXTENTS_EXT, Extents, SKEL_EXT, Skeleton};
-    let maps = root.join("maps");
-    std::fs::create_dir_all(&maps).unwrap();
-    let len = bytes.len() as u64;
-    let file = content::Sha256::of(bytes).to_string();
-    let skeleton = Skeleton { len, ranges: vec![(0, len)], bytes: bytes.to_vec() };
-    let extents = Extents { len, file: file.clone(), extents: Vec::new() };
-    std::fs::write(maps.join(format!("{stem}.{SKEL_EXT}")), skeleton.encode().unwrap()).unwrap();
-    std::fs::write(maps.join(format!("{stem}.{EXTENTS_EXT}")), extents.to_text()).unwrap();
-    std::fs::write(
-        tags::repo::converted::marker_path(root, stem),
-        format!("converter halo1\nfile {file}\n"),
-    ).unwrap();
 }
 
 #[cfg(test)]

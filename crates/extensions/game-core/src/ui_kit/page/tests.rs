@@ -545,8 +545,8 @@ fn skulls_pages_keep_to_the_design_system() {
     assert!(ours.is_empty(), "{ours:#?}");
 }
 
-/// The Halo 1 options screen: two rows, both step; A opens the value
-/// picker, as retail's two-value settings do.
+/// The Sandbox screen: one row that steps; A opens the value picker, as
+/// retail's settings do.
 #[test]
 fn halo1_options_page() {
     use ListEffect as E;
@@ -557,22 +557,21 @@ fn halo1_options_page() {
                 "focus-0",
                 &[A],
                 vec![E::Open(crate::ui_kit::picker::NAME)],
-                "focus 0 Sandbox = Halo 1",
+                "focus 0 Sandbox = Native",
             ),
             list_case(
                 "focus-0",
-                &[Down, Down],
-                vec![E::Focus(1), E::None],
-                "focus 1 HUD = Halo 1",
+                &[Down],
+                vec![E::None],
+                "focus 0 Sandbox = Native",
             ),
             list_case(
                 "focus-0",
                 &[Right],
                 vec![E::Stepped(
-                    "h1-options: right on row 0: multiplayer.halo1_sandbox -> Halo 2 Sandbox"
-                        .into(),
+                    "h1-options: right on row 0: game.sandbox -> Halo 1".into(),
                 )],
-                "focus 0 Sandbox = Halo 2",
+                "focus 0 Sandbox = Halo 1",
             ),
         ],
     );

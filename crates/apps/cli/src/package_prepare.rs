@@ -3,7 +3,7 @@
 //! packages", Prepare; "Conversions"). The game's set (baked, then
 //! `<data>/packages/`, under `set.toml`) is read as prepare sees it, and
 //! its `convert` items run with the converters `h2` has: the Map Pack
-//! install ([`MapPack`]) and the Halo 1 import ([`Halo1`]). What each
+//! install ([`MapPack`]) and the Halo 1 tag store import ([`Halo1`]). What each
 //! converted is stamped under `<data>/packages/stamps/`
 //! (`workspace::convert`). A package whose converter finds no disc and has
 //! converted nothing before is off at boot, with the reason.
@@ -25,12 +25,15 @@ use crate::mappack_cmd::package::MapPack;
 
 const USAGE: &str = "usage: h2 package prepare [--disc <halo2.iso>] [--data DIR] [--force] [--no-halo1] [--no-mappack]
 
-Runs the convert items of the game's packages: the Halo 1 maps from the
-Halo 1 disc beside the game disc, the Map Pack from the Map Pack disc beside
-it. Each map converts once; a map whose disc or converter changed, or whose
+Runs the convert items of the game's packages: the Halo 1 import into the
+tag store (`h2 import halo1`: the Halo 1 disc beside the game disc and the
+Custom Edition folders beside it), and the Map Pack from the Map Pack disc
+beside it. Each converts once; one whose disc or converter changed, or whose
 output is gone, converts again, and a run that stopped carries on where it
-was. --force converts everything again. h2 play, run and serve do this
-before they boot.";
+was. The Halo 1 import skips each map the store already has, and waits for
+Halo 2 to be extracted into the store. --force converts everything again.
+--no-halo1 (or H2_HALO1=0) skips the Halo 1 import, --no-mappack (or
+H2_MAPPACK=0) the Map Pack. h2 play, run and serve do this before they boot.";
 
 /// Which converters run, and whether the stamps are forgotten.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -471,7 +471,7 @@ impl Converter<'_> {
 
     pub(super) fn equipment(&mut self, tag: &Tag) -> Result<TagId> {
         let mut e = Equipment::read(self.h1, tag)?;
-        if h1convert::sandbox::native_powerup(e.powerup_type) {
+        if native_powerup(e.powerup_type) {
             return self.powerup(tag, &e);
         }
         self.halo2_change_colours(&mut e.object);
@@ -502,4 +502,10 @@ impl Converter<'_> {
         );
         Ok(id)
     }
+}
+
+/// The Halo 1 powerup types converted as powerups: Halo 2's native
+/// equipment pickup branches on these same type values at `0x00151f3e`.
+fn native_powerup(kind: i16) -> bool {
+    matches!(kind, 2 | 3 | 5)
 }

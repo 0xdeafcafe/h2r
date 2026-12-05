@@ -19,8 +19,6 @@ mod disc;
 mod effects_disc;
 #[path = "flares_disc.rs"]
 mod flares_disc;
-#[path = "hitreg_disc.rs"]
-mod hitreg_disc;
 #[path = "hlmt_materials_disc.rs"]
 mod hlmt_materials_disc;
 #[path = "hud_disc.rs"]
@@ -41,10 +39,6 @@ mod ragdoll_disc;
 mod rebuild_disc;
 #[path = "role_audit_disc.rs"]
 mod role_audit_disc;
-#[path = "sandbox_compare_disc.rs"]
-mod sandbox_compare_disc;
-#[path = "sandbox_disc.rs"]
-mod sandbox_disc;
 #[path = "scenery_collision_disc.rs"]
 mod scenery_collision_disc;
 #[path = "unit_rebuild_disc.rs"]

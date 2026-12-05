@@ -753,13 +753,29 @@ pub fn sweep(images: &Path, revision: Option<&str>) -> Vec<LevelId> {
 
 // ---- the vfs level backend's builds ----
 
+/// Told each level the backend loads: its file name, and the entry of the
+/// image it serves (`None` when it serves the inner backend's file).
+pub type OnServed = Arc<dyn Fn(&str, Option<&ImageEntry>) + Send + Sync>;
+
 /// The levels of the store under every sandbox, for
 /// [`vfs::level_map::LevelMapBackend`].
+///
+/// The backend names a level by its map file's name: the game opens
+/// `maps\<basename of the scenario path>.map`. That is the level's stem,
+/// or, for a Halo 1 level whose stem is another (a Custom Edition map's
+/// file name), the stem whose scenario has that basename.
+///
+/// | The name | Served |
+/// |---|---|
+/// | no level of the store | the inner backend's file (`Ok(None)`) |
+/// | a retail Halo 2 level in its own game, or one that is not a campaign or multiplayer map (`mainmenu`, `shared`) | the inner backend's file |
+/// | any other pair | [`assemble_sandbox`]'s image |
 pub struct SandboxLevels {
     store: PathBuf,
     images: PathBuf,
     sandboxes: Resolved,
     packages: Arc<[Loaded]>,
+    on_served: Option<OnServed>,
 }
 
 impl SandboxLevels {
@@ -775,6 +791,91 @@ impl SandboxLevels {
             images,
             sandboxes,
             packages: packages.into(),
+            on_served: None,
+        }
+    }
+
+    /// The levels of the store at `store` under the sandboxes of the set
+    /// `packages` (its `sandbox` items), resolved against the store, as the
+    /// game boots them. Lines say what was dropped: a sandbox item that does
+    /// not read, a row whose tag the store lacks.
+    pub fn for_set(
+        store: PathBuf,
+        images: PathBuf,
+        packages: impl Into<Arc<[Loaded]>>,
+    ) -> Result<(Self, Vec<String>), String> {
+        let packages = packages.into();
+        let (set, mut lines) = crate::sandbox::of_set(&packages);
+        let sandboxes = crate::sandbox::resolve_in(set, &store)?;
+        lines.extend(
+            sandboxes
+                .unavailable
+                .iter()
+                .map(|(file, row, key)| format!("{file}: {row}: {key} is not in the store; the row is dropped")),
+        );
+        Ok((Self::new(store, images, sandboxes, packages), lines))
+    }
+
+    /// Tell `f` each level loaded and the entry of the image it is served
+    /// from: what the game's health model and HUD follow.
+    pub fn on_served(mut self, f: OnServed) -> Self {
+        self.on_served = Some(f);
+        self
+    }
+
+    /// The stem of the level the map file `name` is, when the backend
+    /// builds it: `None` when the inner backend's file is served (see the
+    /// type's table).
+    pub fn built_stem(&self, name: &str, sandbox: &str) -> Result<Option<String>, String> {
+        let Some(stem) = self.stem_of(name)? else {
+            return Ok(None);
+        };
+        // A retail level of the same name (Halo 2's `beavercreek`) is the
+        // map the game names: the Halo 1 level of that stem is not reached
+        // by it.
+        let retail = crate::level::find_stem(&self.store, &stem).is_some();
+        if !retail
+            && h1store::LevelEntry::read(&self.store, &stem)
+            .map_err(|e| err(&stem, e))?
+            .is_some()
+        {
+            return Ok(Some(stem));
+        }
+        // A retail level: built only in another game's sandbox, and only
+        // when it is a level the game starts.
+        if retail_native(&self.store, &self.sandboxes, &stem, sandbox)? {
+            return Ok(None);
+        }
+        let l = level_ref(&self.store, &stem)?;
+        Ok(matches!(l.cache_type, CacheType::Campaign | CacheType::Multiplayer).then_some(stem))
+    }
+
+    /// The store's stem for the map file `name`; `None` when the store has
+    /// no such level.
+    fn stem_of(&self, name: &str) -> Result<Option<String>, String> {
+        let name = name.to_ascii_lowercase();
+        if h1store::LevelEntry::read(&self.store, &name)
+            .map_err(|e| err(&name, e))?
+            .is_some()
+            || crate::level::find_stem(&self.store, &name).is_some()
+        {
+            return Ok(Some(name));
+        }
+        Ok(h1store::LevelEntry::list(&self.store)
+            .into_iter()
+            .find(|e| {
+                e.scenario
+                    .path
+                    .rsplit('\\')
+                    .next()
+                    .is_some_and(|b| b.eq_ignore_ascii_case(&name))
+            })
+            .map(|e| e.stem))
+    }
+
+    fn told(&self, name: &str, entry: Option<&ImageEntry>) {
+        if let Some(f) = &self.on_served {
+            f(name, entry);
         }
     }
 
@@ -805,11 +906,10 @@ impl SandboxLevels {
 
 impl vfs::level_map::LevelBuilds for SandboxLevels {
     fn id(&mut self, level: &str, sandbox: &str) -> Result<Option<String>, String> {
-        let req = self.request(level, sandbox);
-        if retail_native(&self.store, &self.sandboxes, level, sandbox)? {
-            return Ok(Self::image_of(assemble_sandbox(&req)?).map(|i| i.id));
-        }
-        let l = level_ref(&self.store, level)?;
+        let Some(stem) = self.built_stem(level, sandbox)? else {
+            return Ok(None);
+        };
+        let l = level_ref(&self.store, &stem)?;
         let target = target_of(sandbox, &l, &self.sandboxes)?;
         let inputs = built_inputs(&self.store, &self.sandboxes, &l, &target)?;
         Ok(Some(built_id(&l, inputs, &self.packages).to_string()))
@@ -820,7 +920,12 @@ impl vfs::level_map::LevelBuilds for SandboxLevels {
         level: &str,
         sandbox: &str,
     ) -> Result<Option<vfs::store_map::LevelImage>, String> {
-        let a = assemble_sandbox(&self.request(level, sandbox))?;
+        let Some(stem) = self.built_stem(level, sandbox)? else {
+            self.told(level, None);
+            return Ok(None);
+        };
+        let a = assemble_sandbox(&self.request(&stem, sandbox))?;
+        self.told(level, a.entry.as_ref());
         Ok(Self::image_of(a))
     }
 }

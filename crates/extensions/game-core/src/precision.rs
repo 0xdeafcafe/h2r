@@ -142,9 +142,6 @@ impl hooks::Feature for Precision {
         let table = Arc::clone(&self.table);
         b.raw()
             .before(&GAME_ACTIVATE, "precision item swap", move |c| {
-                if crate::health::halo1_sandbox() {
-                    return Ok(Flow::Continue);
-                }
                 let options = c.cpu.eax;
                 let rt = Arc::clone(c.ctx.runtime());
                 let mut mem = rt.memory();

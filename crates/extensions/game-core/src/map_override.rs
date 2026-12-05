@@ -345,21 +345,18 @@ pub fn mount<R: vfs::Rewrite + 'static>(
     disc: &Path,
     fonts: Option<R>,
     maps: Option<&Path>,
-    campaign_maps: &[(String, vfs::MapSource)],
 ) -> vfs::Result<vfs::Vfs> {
     if maps.is_none()
         && cfg.server_maps.is_none()
         && cfg.sim_store.is_none()
         && cfg.store_maps.is_none()
-        && campaign_maps.is_empty()
+        && cfg.levels.is_none()
     {
         return match fonts {
             Some(r) => vfs::Vfs::with_disc_rewrite(cfg, disc, r),
             None => vfs::Vfs::with_disc(cfg, disc),
         };
     }
-    // A level's Halo 2-assets map, when there is one, is served while the
-    // pregame screen chooses Halo 2's assets (docs/tools/h1/campaign/campaign.md §5).
     // A partial store directory still serves the other immutable maps from DVD.
     let dvd = vfs::open_disc_with_mapping(disc, cfg.mmap_disc)?;
     // Sim stores sit under every other map layer: an editor override or a
@@ -380,23 +377,20 @@ pub fn mount<R: vfs::Rewrite + 'static>(
             ),
             fonts,
             maps,
-            campaign_maps,
         ),
         (Some(root), None) => over_disc(
             cfg,
             vfs::StoreMapBackend::new(dvd, root).with_levels(levels),
             fonts,
             maps,
-            campaign_maps,
         ),
         (None, Some(dir)) => over_disc(
             cfg,
             vfs::SimStoreBackend::new(dvd, dir),
             fonts,
             maps,
-            campaign_maps,
         ),
-        (None, None) => over_disc(cfg, dvd, fonts, maps, campaign_maps),
+        (None, None) => over_disc(cfg, dvd, fonts, maps),
     }
 }
 
@@ -407,33 +401,40 @@ pub fn mount_for_agent<R: vfs::Rewrite + 'static>(
     disc: &Path,
     fonts: Option<R>,
     maps: Option<&Path>,
-    campaign_maps: &[(String, vfs::MapSource)],
     allow_rebind: bool,
 ) -> vfs::Result<(vfs::Vfs, Option<vfs::MapRebind>)> {
     let writable = allow_rebind && cfg.server_maps.is_none();
-    let vfs = mount(cfg, disc, fonts, maps, campaign_maps)?;
+    let vfs = mount(cfg, disc, fonts, maps)?;
     Ok((vfs, writable.then(vfs::MapRebind::default)))
 }
 
-/// The disc's own map layers over `dvd`: campaign additions, verified
-/// server copies, explicit editor overrides, then the fonts rewrite.
+/// The disc's own map layers over `dvd`: the store's levels, built for the
+/// sandbox in force (`cfg.levels`, docs/tools/h1/asset-store.md "Build on
+/// load"), verified server copies, explicit editor overrides, then the
+/// fonts rewrite.
 fn over_disc<B: vfs::Backend + 'static, R: vfs::Rewrite + 'static>(
     cfg: vfs::Config,
     dvd: B,
     fonts: Option<R>,
     maps: Option<&Path>,
-    campaign_maps: &[(String, vfs::MapSource)],
 ) -> vfs::Result<vfs::Vfs> {
-    let disc = vfs::CampaignMapsBackend::new(dvd, campaign_maps.iter().cloned()).with_assets(
-        crate::h1_variants::campaign_choice(),
-        crate::campaigns::halo2_maps(&cfg.data_root),
-    );
-    if !campaign_maps.is_empty() {
-        logging::info!(
-            target: "campaigns", "{} map(s) served from the tag store",
-            campaign_maps.len()
-        );
+    match cfg.levels.clone() {
+        Some(l) => over_levels(
+            cfg,
+            vfs::level_map::LevelMapBackend::new(dvd, l.root, l.builds, l.active),
+            fonts,
+            maps,
+        ),
+        None => over_levels(cfg, dvd, fonts, maps),
     }
+}
+
+fn over_levels<B: vfs::Backend + 'static, R: vfs::Rewrite + 'static>(
+    cfg: vfs::Config,
+    disc: B,
+    fonts: Option<R>,
+    maps: Option<&Path>,
+) -> vfs::Result<vfs::Vfs> {
     if let Some(server_maps) = cfg.server_maps.clone() {
         let disc = vfs::MapOverrideBackend::server_maps(disc, server_maps);
         return match maps {
@@ -571,7 +572,7 @@ pub mod tests {
         _packages: Option<&Path>,
     ) -> vfs::Vfs {
         let cfg = vfs::Config::new(t.0.join("data"), 0x4D530064);
-        let mut v = mount(cfg, &iso(t), fonts.then_some(Upper), maps, &[]).unwrap();
+        let mut v = mount(cfg, &iso(t), fonts.then_some(Upper), maps).unwrap();
         v.namespace
             .create_symbolic_link("\\??\\D:", vfs::CDROM_DEVICE)
             .unwrap();
@@ -597,7 +598,7 @@ pub mod tests {
         let mut cfg = vfs::Config::new(t.0.join("data"), 0x4D530064);
         cfg.mmap_disc = true;
         cfg.sim_store = Some(stores);
-        let mut v = mount(cfg, &disc, None::<Upper>, None, &[]).unwrap();
+        let mut v = mount(cfg, &disc, None::<Upper>, None).unwrap();
         let path = r"\Device\CdRom0\maps\level.map";
         assert!(v.host_file(path).is_none());
         let h = v.open(path, vfs::OpenOptions::default()).unwrap().handle;
@@ -707,7 +708,7 @@ pub mod tests {
     fn a_map_the_vfs_splices_is_read_over_the_disc_image() {
         let t = Temp::new();
         let cfg = vfs::Config::new(t.0.join("data"), 0x4D530064);
-        let mut v = mount(cfg, &iso(&t), Some(Spliced), None, &[]).unwrap();
+        let mut v = mount(cfg, &iso(&t), Some(Spliced), None).unwrap();
         assert!(map_file(&mut v, "level").is_none());
         let Some(vfs::FileSource::Spliced(file)) = map_source(&mut v, "level", None) else {
             panic!("no spliced map")
@@ -727,7 +728,7 @@ pub mod tests {
     fn a_map_the_vfs_rewrites_names_its_tags_from_memory() {
         let t = Temp::new();
         let cfg = vfs::Config::new(t.0.join("data"), 0x4D530064);
-        let mut v = mount(cfg, &iso(&t), Some(Maps), None, &[]).unwrap();
+        let mut v = mount(cfg, &iso(&t), Some(Maps), None).unwrap();
         // The rewrite leaves no contiguous host file, so nothing locates one.
         assert!(map_file(&mut v, "level").is_none());
         let Some(vfs::FileSource::Memory(bytes)) = map_source(&mut v, "level", None) else {
@@ -752,7 +753,7 @@ pub mod tests {
         let t = Temp::new();
         let cfg = vfs::Config::new(t.0.join("data"), 0x4D530064);
         let offers = cfg.content_maps.clone();
-        let (mut v, handle) = mount_for_agent(cfg, &iso(&t), Some(Upper), None, &[], true).unwrap();
+        let (mut v, handle) = mount_for_agent(cfg, &iso(&t), Some(Upper), None, true).unwrap();
         let slot = reload_slot(r"D:\maps\LEVEL.map", r"scenarios\test\level").unwrap();
         let path = r"\Device\CdRom0\maps\level.map";
         assert_eq!(read(&mut v, path), b"disc map");
@@ -806,7 +807,7 @@ pub mod tests {
 
         let t = Temp::new();
         let cfg = vfs::Config::new(t.0.join("data"), 0x4D530064);
-        let (vfs, handle) = mount_for_agent(cfg, &iso(&t), None::<Upper>, None, &[], true).unwrap();
+        let (vfs, handle) = mount_for_agent(cfg, &iso(&t), None::<Upper>, None, true).unwrap();
         let handle = handle.unwrap();
         let mount = Arc::new(Mutex::new(vfs));
         handle.attach(&mut mount.lock().unwrap()).unwrap();
@@ -845,7 +846,7 @@ pub mod tests {
     fn the_telemetry_worker_keeps_its_map_until_it_has_read_the_names() {
         let t = Temp::new();
         let cfg = vfs::Config::new(t.0.join("data"), 0x4D530064);
-        let (mut vfs, handle) = mount_for_agent(cfg, &iso(&t), None::<Upper>, None, &[], true).unwrap();
+        let (mut vfs, handle) = mount_for_agent(cfg, &iso(&t), None::<Upper>, None, true).unwrap();
         let handle = handle.unwrap();
         handle.attach(&mut vfs).unwrap();
         let file = t.0.join("fixture.map");
@@ -865,7 +866,7 @@ pub mod tests {
     fn the_speaker_index_releases_a_displaced_map_generation() {
         let t = Temp::new();
         let cfg = vfs::Config::new(t.0.join("data"), 0x4D530064);
-        let (mut vfs, handle) = mount_for_agent(cfg, &iso(&t), None::<Upper>, None, &[], true).unwrap();
+        let (mut vfs, handle) = mount_for_agent(cfg, &iso(&t), None::<Upper>, None, true).unwrap();
         let handle = handle.unwrap();
         handle.attach(&mut vfs).unwrap();
         let file = t.0.join("fixture.map");
@@ -891,7 +892,7 @@ pub mod tests {
         let t = Temp::new();
         let mut cfg = vfs::Config::new(t.0.join("data"), 0x4D530064);
         cfg.server_maps = Some(t.0.join("maps"));
-        let (_, handle) = mount_for_agent(cfg, &iso(&t), None::<Upper>, None, &[], true).unwrap();
+        let (_, handle) = mount_for_agent(cfg, &iso(&t), None::<Upper>, None, true).unwrap();
         assert!(handle.is_none());
     }
 

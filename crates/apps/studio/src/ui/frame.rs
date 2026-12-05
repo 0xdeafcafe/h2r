@@ -801,7 +801,7 @@ impl Studio {
         window.build(|| {
             super::interact::panel(ui, super::interact::Panel::Fields);
             if let Some(view) = app.halo1_view() {
-                self.halo1_inspector(ui, app, view, actions);
+                self.halo1_inspector(ui, app, view);
                 return;
             }
             if let Some(c) = app.compare() {
