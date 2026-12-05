@@ -695,8 +695,6 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
     // definition scaled to match, one per distinct (definition, scale),
     // and scale 1: the Havok instance transform has no scale. The render
     // geometry is already baked at the placement's scale.
-    let mut definitions = definitions;
-    let mut placements = placements;
     let mut copies: BTreeMap<(i16, u32), i16> = BTreeMap::new();
     for p in placements.iter_mut() {
         let Some(d) = definitions.get(p.definition as usize) else {
