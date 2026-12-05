@@ -32,19 +32,19 @@ Sampler `s<n>` is texture fetch constant `tf<n>`; a pixel shader's bool `b<n>` a
 
 ## The stored material
 
-A level `rmsh` the native family covers is stored under its own key of group `rmsh` (`tags::h3_shader`), a fixed 0x80-byte root naming the converted maps. Every other material stays a copy of Halo 2's `shaders\invalid` under a `shad` key, named in the import's errors with the category that refused it.
+A level `rmsh` or `rmtr` a native family covers is stored under its own key of group `rmsh` (`tags::h3_shader`), a fixed 0x120-byte root naming the converted maps: up to three layers of base, detail and bump map, and the terrain's blend map. Every other material stays a copy of Halo 2's `shaders\invalid` under a `shad` key, named in the import's errors with the category that refused it.
 
 | Offset | Field | From |
 |---|---|---|
-| `0x00` | `u16` family (1 standard) | picks (`h3convert::shader::family`) |
-| `0x02` | `u16` flags; bit 0 bump map drawn | `bump_mapping=standard` |
+| `0x00` | `u16` family (1 standard, 2 terrain) | group and picks (`h3convert::shader::family_for`) |
+| `0x02` | `u16` flags: bit `i` layer `i` draws its bump map, bit `4 + i` layer `i` present | `bump_mapping`, `material_<i>` |
 | `0x04` | `i32` lightmap page, -1 none | the key's chart |
-| `0x08` | `albedo_color`, 4 `f32` | `postprocess[0].float_constants` by the template's names |
-| `0x18`, `0x28`, `0x38` | base, detail, bump transform (scale x, y, offset x, y) | the constant each `texture_transform_constant_index` names |
-| `0x48` | `diffuse_coefficient` | as `albedo_color` |
-| `0x50`, `0x58`, `0x60` | `u64` base, detail, bump keys in the texture pack, 0 none: FNV-1a 64 of the lower-cased bitmap path (`tags::h3_shader::map_key`) | `postprocess[0].textures` |
+| `0x08` | `albedo_color` (terrain: `global_albedo_tint`), 4 `f32` | `postprocess[0].float_constants` by the template's names |
+| `0x18` | blend map transform (scale x, y, offset x, y) | `blend_map`'s transform constant |
+| `0x28` | `u64` blend map key, 0 none | `blend_map` |
+| `0x30 + 0x50 i` | layer `i`: base, detail, bump transforms (3 x 16 bytes); base, detail, bump keys (3 x `u64`); `diffuse_coefficient` | standard: `base_map`, `detail_map`, `bump_map`; terrain: `base_map_m_<i>`, `detail_map_m_<i>`, `bump_map_m_<i>`, `diffuse_coefficient_m_<i>` |
 
-The key is the material path plus `@page<p>` or `@vertex` (`h3convert::shader::Chart`): one slot per chart ([lighting.md](lighting.md), "Draw to chart"). The level step (`halo3_shader`) reads the `rmsh` by name and writes the root. A built map carries no Halo 3 bitmap.
+A key is FNV-1a 64 of the lower-cased bitmap path (`tags::h3_shader::map_key`), from `postprocess[0].textures`. A material's key is its path plus `@page<p>` or `@vertex` (`h3convert::shader::Chart`): one slot per chart ([lighting.md](lighting.md), "Draw to chart"). The level step (`halo3_shader`) finds the `rmsh` or `rmtr` by name (`h3convert::shader::find`) and writes the root. A built map carries no Halo 3 bitmap.
 
 ## The texture pack
 
@@ -53,7 +53,7 @@ The maps sit outside the built map, one pack per BSP (`content::texture_pack`), 
 | Piece | Rule |
 |---|---|
 | Path | `<data>/materials/<map>-bsp<N>/textures.h2tp` (`texture_pack::path_for`) |
-| Written by | `h2 import halo3`, `lightmaps` step: `h3convert::textures::pack` over the maps of every `rmsh` the family draws |
+| Written by | `h2 import halo3`, `lightmaps` step: `h3convert::textures::pack` over the maps of every material a family draws |
 | Found by | `halo3_textures` in the game glue: first pack under `materials/*-bsp<N>/` with the BSP's structure checksum |
 | Keys | `map_key` of the bitmap path |
 | Formats | `dxt1`, `dxt3`, `dxt5`, `dxn` keep blocks as BC1, BC2, BC3, BC5; others decode to RGBA8 |
@@ -90,7 +90,9 @@ bump.xy = tfetch(bump_map, uv * bump_map_xform)               used as fetched: n
 n = normalize(x T + y B + sqrt(1 - min(x^2 + y^2, 1)) N), oC1 = n * 0.5 + 0.5
 ```
 
-The shader applies no gamma: the texture fetch does, by each image's curve. The bump map is used as fetched, so the fetch returns it signed; the family maps the stored bytes with `* 2 - 1`.
+The shader applies no gamma: the texture fetch does, by each image's curve. The bump map is used as fetched, so the fetch returns it signed; the family maps the stored bytes with `* 2 - 1`. Guardian's bump maps are biased: their mean stored texel is about 0.5 (`diagnostics.txt`), which `* 2 - 1` maps to a flat normal.
+
+A surface can draw near black in this family and be right: `guardian_outside_panel_b` has `albedo_color` (0.031, 0.047, 0.027), so its diffuse is dark, and its retail look is its specular and environment map, both left out.
 
 | What the family leaves out | Drawn instead |
 |---|---|
@@ -102,11 +104,33 @@ The shader applies no gamma: the texture fetch does, by each image's curve. The 
 
 Culling is off, depth writes `LessEqual`, as Halo 1's world families.
 
+## The terrain family
+
+Picks drawn (`h3convert::shader::TERRAIN`): `material_0` to `material_2` each `diffuse_only`, `diffuse_plus_specular` or `off`, not all off; `material_3=off`. `blending` and `environment_map` take any option. Each layer that is not off reads `base_map_m_<i>`, `detail_map_m_<i>`, `bump_map_m_<i>` and `diffuse_coefficient_m_<i>`; an off layer between drawn ones keeps its place with no maps and coefficient 0.
+
+The same pass and WGSL as the standard family, per layer, mixed (**S**, from the option names until the `rmtr` disassembly is read):
+
+```text
+w             = blend.rgb over the layers present, normalized; layer 0 whole where they sum to 0
+albedo        = sum(w_i * base_i * detail_i * 4.59479 * diffuse_coefficient_i) * global_albedo_tint
+n             = T/B/N * normalize(sum(w_i * tangent normal_i))
+out           = as the standard family
+```
+
+| What the family leaves out | Drawn instead |
+|---|---|
+| A `diffuse_plus_specular` layer's specular | nothing |
+| `environment_map` (any but none) | nothing |
+| `detail_bump_m_<i>` | the layer's `bump_map_m_<i>` alone |
+| A fourth material (`material_3`) | the material is refused |
+
+`disc_the_level_rmtr_pixel_shaders_disassemble` (`h3map`) writes each level `rmtr` option set's albedo and static_per_pixel shaders to `$H3_RMTR_UCODE_OUT`, the spec to check the mix against.
+
 ## In the world pass
 
-`Drawn::Halo3` (`tags::material`) picks a shader of group `rmsh` before any Halo 2 rule. The glue (`native_world_glue.rs`) takes each cluster part with positions and texture coordinates and installs it with `ProgramSet::install_h3`, maps from the pack by key (`halo3_map`). Placed instances of a Halo 3 material are refused, named. Lighting is the BSP's bundle by structure checksum (`halo3_bundle`); with none the family draws in white light and logs it.
+`Drawn::Halo3` (`tags::material`) picks a shader of group `rmsh` (both families) before any Halo 2 rule. The glue (`native_world_glue.rs`) takes each cluster part with positions and texture coordinates and installs it with `ProgramSet::install_h3`, maps from the pack by key (`halo3_map`). Placed instances of a Halo 3 material are refused, named. Lighting is the BSP's bundle by structure checksum (`halo3_bundle`); with none the family draws in white light and logs it.
 
-`H3World` (`native_render::h3::world`) shares Halo 1's view block, frame uniform and direct pass (`ProgramSet::family_batch`, `family_pipelines`, [h1-shaders.md](../../rewrites/native-render/h1-shaders.md)). A batch binds a uniform block (with the maps' curves), three maps (white, grey 128, flat when absent) and the page's four SH layers, or a 1 x 1 mean lit texel for a part with no page.
+`H3World` (`native_render::h3::world`) shares Halo 1's view block, frame uniform and world-pass hooks (`ProgramSet::family_batch`, `family_described`, `family_pipelines`, [h1-shaders.md](../../rewrites/native-render/h1-shaders.md)). A batch binds a uniform block (the maps' curves, each layer's transforms, coefficient and bump flag), nine maps (three per layer: white, grey 128, flat when absent), the blend map (white when absent) and the page's four SH layers, or a 1 x 1 mean lit texel for a part with no page. One WGSL (`standard.wgsl`) draws both families: the uniform's terrain flag turns the blend on.
 
 ## What the ports need
 
@@ -136,7 +160,7 @@ Rolled up in [import.md](import.md), "What's left".
 - Which decal materials the level places (`decs` is not typed).
 - The two interpolators the lighting pass multiplies and adds are read as fog from their use, not from the vertex shader.
 - The fetch's gamma (**S**): that it follows each image's `curve`, the gamma-2 curve as `c * c` (Xenos fetches a piecewise-linear gamma), and `unknown` read as gamma 2.
-- The bump map's sign (**S**): the shader uses the fetch as signed; the pack's BC5 is read unsigned and mapped with `* 2 - 1`, right for a biased fetch, not for a two's-complement one. `diagnostics.txt` prints each bump map's mean stored texel (about 0.5 for a biased map).
+- The terrain's layer mix (**S**): the blend map's channels as normalized weights, until the `rmtr` disassembly is read.
 - Exposure (**S**): retail's `g_exposure` comes from the camera's auto exposure, whose settings are not read; `auto_exposure` stands for it with one value a level. The output's `sqrt` follows `ldr_gamma2` into Halo 2's frame.
-- `disc_guardian_renders_through_the_standard_family` writes `diagnostics.txt` beside its pictures: each native material's `albedo_color`, `diffuse_coefficient` and transforms, each map's curve and mean texel before and after it, the bundle's mean light, the exposure, the pack's size and the coverage by triangle area per option set.
+- `disc_guardian_renders_through_the_standard_family` writes `diagnostics.txt` beside its pictures: each native material's family, `albedo_color`, blend map and layers (coefficient, bump, transforms), each map's curve and mean texel before and after it, the bundle's mean light, the exposure, the pack's size and the coverage by triangle area per option set.
 - Culling: Halo 3's cull mode per material is not read.

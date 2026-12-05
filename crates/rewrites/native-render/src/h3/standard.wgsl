@@ -1,37 +1,50 @@
-// Halo 3's `shader` (rmsh) standard family: Halo 3's albedo pass and the
-// diffuse arm of its static_per_pixel lighting pass fused into one forward
-// pass (docs/tools/h3/materials.md, "The standard family"). Preceded by
-// h1/common.wgsl, h1/view.wgsl (the view block and epilogue) and the
-// lightmap evaluator (`shaders::psh::LIGHTMAP_WGSL`). The CPU reference is
-// `h3::reference::shade`.
+// Halo 3's level families, standard (`rmsh`) and terrain (`rmtr`): the
+// albedo pass and the diffuse arm of static_per_pixel fused into one
+// forward pass (docs/tools/h3/materials.md, "The standard family" and
+// "The terrain family"). A material is up to three layers of base, detail
+// and bump; the standard family has one, the terrain mixes its layers by
+// the blend map. Preceded by h1/common.wgsl, h1/view.wgsl (the view block
+// and epilogue) and the lightmap evaluator (`shaders::psh::LIGHTMAP_WGSL`).
+// The CPU reference is `h3::reference::shade`.
 
 struct Batch {
     albedo_color: vec4<f32>,
-    // Scale x, y, offset x, y of the base, detail and bump maps.
-    base_xform: vec4<f32>,
-    detail_xform: vec4<f32>,
-    bump_xform: vec4<f32>,
-    // x: diffuse_coefficient; y: exposure; z: 1 when the bump map is
-    // drawn; w: 1 when the batch reads its lightmap page (else the
-    // fallback texel at the page's centre).
+    // x: exposure; y: 1 when the batch reads its lightmap page (else the
+    // fallback texel at the page's centre); z: 1 for the terrain's blend;
+    // w: unused.
     params: vec4<f32>,
-    // x, y: the base and detail maps' curves (0 linear, 1 gamma 2,
-    // 2 sRGB); z, w unused.
-    curves: vec4<f32>,
+    // Scale x, y, offset x, y of the blend map, then of layer l's map k
+    // at 3 l + k (base, detail, bump).
+    blend_xform: vec4<f32>,
+    xforms: array<vec4<f32>, 9>,
+    // Per layer (x, y, z): diffuse_coefficient (0 for no layer), the bump
+    // map drawn, the base map's curve, the detail map's curve (0 linear,
+    // 1 gamma 2, 2 sRGB).
+    diffuse: vec4<f32>,
+    bump: vec4<f32>,
+    base_curve: vec4<f32>,
+    detail_curve: vec4<f32>,
 };
 
 @group(1) @binding(0) var<uniform> batch: Batch;
-@group(1) @binding(1) var base_map: texture_2d<f32>;
-@group(1) @binding(2) var detail_map: texture_2d<f32>;
-@group(1) @binding(3) var bump_map: texture_2d<f32>;
-@group(1) @binding(4) var sh0: texture_2d<f32>;
-@group(1) @binding(5) var sh1: texture_2d<f32>;
-@group(1) @binding(6) var sh2: texture_2d<f32>;
-@group(1) @binding(7) var sh3: texture_2d<f32>;
-@group(1) @binding(8) var wrap: sampler;
-@group(1) @binding(9) var clamped: sampler;
+@group(1) @binding(1) var base_0: texture_2d<f32>;
+@group(1) @binding(2) var detail_0: texture_2d<f32>;
+@group(1) @binding(3) var bump_0: texture_2d<f32>;
+@group(1) @binding(4) var base_1: texture_2d<f32>;
+@group(1) @binding(5) var detail_1: texture_2d<f32>;
+@group(1) @binding(6) var bump_1: texture_2d<f32>;
+@group(1) @binding(7) var base_2: texture_2d<f32>;
+@group(1) @binding(8) var detail_2: texture_2d<f32>;
+@group(1) @binding(9) var bump_2: texture_2d<f32>;
+@group(1) @binding(10) var blend_map: texture_2d<f32>;
+@group(1) @binding(11) var sh0: texture_2d<f32>;
+@group(1) @binding(12) var sh1: texture_2d<f32>;
+@group(1) @binding(13) var sh2: texture_2d<f32>;
+@group(1) @binding(14) var sh3: texture_2d<f32>;
+@group(1) @binding(15) var wrap: sampler;
+@group(1) @binding(16) var clamped: sampler;
 
-// The detail map's neutral grey after the degamma: 0.5 stored is 1
+// The albedo entry point's `c255.z`: the detail map's multiplier
 // (`h3::reference::DETAIL_MULTIPLIER`).
 const H3_DETAIL_MULTIPLIER: f32 = 4.59479;
 
@@ -86,20 +99,61 @@ fn h3_degamma(c: vec3<f32>, curve: f32) -> vec3<f32> {
     return c;
 }
 
+struct H3Layer {
+    albedo: vec3<f32>,
+    // Tangent space: x along the tangent, y the binormal, z the normal.
+    normal: vec3<f32>,
+};
+
+// One layer's albedo (base times detail times the multiplier times its
+// diffuse_coefficient) and tangent-space normal. Every layer is sampled
+// whatever its weight: a sample in non-uniform control flow has no
+// derivatives.
+fn h3_layer(uv: vec2<f32>, l: u32, base: vec4<f32>, detail: vec4<f32>, bump: vec4<f32>) -> H3Layer {
+    var out: H3Layer;
+    out.albedo = h3_degamma(base.rgb, batch.base_curve[l]) * h3_degamma(detail.rgb, batch.detail_curve[l])
+        * H3_DETAIL_MULTIPLIER * batch.diffuse[l];
+    out.normal = vec3<f32>(0.0, 0.0, 1.0);
+    if (batch.bump[l] > 0.5) {
+        let t = bump.xy * 2.0 - vec2<f32>(1.0);
+        out.normal = vec3<f32>(t, sqrt(clamp(1.0 - dot(t, t), 0.0, 1.0)));
+    }
+    return out;
+}
+
+// The layers' weights: the standard family's one layer whole; the
+// terrain's from its blend map's red, green and blue over their sum, the
+// first layer whole where they are all 0.
+fn h3_weights(uv: vec2<f32>) -> vec3<f32> {
+    let b = textureSample(blend_map, wrap, h3_xform(uv, batch.blend_xform)).rgb;
+    let present = vec3<f32>(batch.diffuse.xyz != vec3<f32>(0.0));
+    let w = b * present;
+    let sum = w.x + w.y + w.z;
+    let blended = select(vec3<f32>(1.0, 0.0, 0.0), w / max(sum, 1e-6), sum > 1e-6);
+    return select(vec3<f32>(1.0, 0.0, 0.0), blended, batch.params.z > 0.5);
+}
+
 @fragment
 fn fs_main(v: V) -> Out {
     let depth = h1_w_depth(v.position);
-    let base = textureSample(base_map, wrap, h3_xform(v.uv, batch.base_xform));
-    let detail = textureSample(detail_map, wrap, h3_xform(v.uv, batch.detail_xform));
-    let albedo = h3_degamma(base.rgb, batch.curves.x) * h3_degamma(detail.rgb, batch.curves.y) * H3_DETAIL_MULTIPLIER * batch.albedo_color.rgb;
-    var n = normalize(v.normal);
-    let bump = textureSample(bump_map, wrap, h3_xform(v.uv, batch.bump_xform));
-    if (batch.params.z > 0.5) {
-        let t = bump.xy * 2.0 - vec2<f32>(1.0);
-        let z = sqrt(clamp(1.0 - dot(t, t), 0.0, 1.0));
-        n = normalize(t.x * v.tangent + t.y * v.binormal + z * v.normal);
-    }
-    let at = select(vec2<f32>(0.5), v.lightmap_uv, batch.params.w > 0.5);
+    let uv = v.uv;
+    let l0 = h3_layer(uv, 0u,
+        textureSample(base_0, wrap, h3_xform(uv, batch.xforms[0])),
+        textureSample(detail_0, wrap, h3_xform(uv, batch.xforms[1])),
+        textureSample(bump_0, wrap, h3_xform(uv, batch.xforms[2])));
+    let l1 = h3_layer(uv, 1u,
+        textureSample(base_1, wrap, h3_xform(uv, batch.xforms[3])),
+        textureSample(detail_1, wrap, h3_xform(uv, batch.xforms[4])),
+        textureSample(bump_1, wrap, h3_xform(uv, batch.xforms[5])));
+    let l2 = h3_layer(uv, 2u,
+        textureSample(base_2, wrap, h3_xform(uv, batch.xforms[6])),
+        textureSample(detail_2, wrap, h3_xform(uv, batch.xforms[7])),
+        textureSample(bump_2, wrap, h3_xform(uv, batch.xforms[8])));
+    let w = h3_weights(uv);
+    let albedo = (l0.albedo * w.x + l1.albedo * w.y + l2.albedo * w.z) * batch.albedo_color.rgb;
+    let t = l0.normal * w.x + l1.normal * w.y + l2.normal * w.z;
+    let n = normalize(t.x * v.tangent + t.y * v.binormal + t.z * normalize(v.normal));
+    let at = select(vec2<f32>(0.5), v.lightmap_uv, batch.params.y > 0.5);
     let e = xps_lightmap_halo3(
         textureSample(sh0, clamped, at),
         textureSample(sh1, clamped, at),
@@ -107,7 +161,7 @@ fn fs_main(v: V) -> Out {
         textureSample(sh3, clamped, at),
         n,
     );
-    let diffuse = albedo * (e / 3.14159265) * batch.params.x;
-    let colour = sqrt(max(diffuse * batch.params.y, vec3<f32>(0.0)));
+    let diffuse = albedo * (e / 3.14159265);
+    let colour = sqrt(max(diffuse * batch.params.x, vec3<f32>(0.0)));
     return Out(vec4<f32>(colour, 1.0), depth);
 }

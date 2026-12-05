@@ -826,14 +826,9 @@ pub fn halo3_shader<R: Read + Seek>(m: &mut h3map::H3Map<R>, k: &TagKey) -> Resu
     let prefix = Game::Halo3.prefix();
     let (base, chart) = Chart::split(&k.path).ok_or_else(|| format!("{k}: no chart in the key"))?;
     let path = base.strip_prefix(prefix).unwrap_or(base);
-    let rmsh = h3map::FourCc::new(sh::RMSH).expect("fourcc");
-    let id = m
-        .tags_of_group(rmsh)
-        .into_iter()
-        .find(|&id| m.tag_name(id).is_some_and(|n| n.eq_ignore_ascii_case(path)))
-        .ok_or_else(|| format!("{k}: no rmsh {path} in the map"))?;
+    let id = sh::find(m, path).ok_or_else(|| format!("{k}: no rmsh or rmtr {path} in the map"))?;
+    let family = sh::family_of(m, id).map_err(|why| format!("{k}: no native family ({why})"))?;
     let rm = sh::read(m, id).map_err(|e| format!("{k}: {e}"))?;
-    let family = sh::family(&rm.picks).map_err(|why| format!("{k}: no native family ({why})"))?;
     let stored = sh::stored(family, &rm.picks, &rm.params, chart);
     let root = Block::new(stored.shader.to_bytes());
     let lost = sh::approximations(&rm.picks).into_iter().map(str::to_owned).collect();

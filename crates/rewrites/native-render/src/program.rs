@@ -3002,6 +3002,9 @@ pub(crate) const WORLD_CLUSTER_PROGRAM: gfx::pipeline::ShaderId =
     gfx::pipeline::ShaderId(u32::MAX - 1);
 pub(crate) const WORLD_RIGID_PROGRAM: gfx::pipeline::ShaderId =
     gfx::pipeline::ShaderId(u32::MAX - 2);
+/// A Halo 1 or Halo 3 family batch's packets ([`ProgramSet::family_described`]).
+pub(crate) const WORLD_FAMILY_PROGRAM: gfx::pipeline::ShaderId =
+    gfx::pipeline::ShaderId(u32::MAX - 9);
 
 /// The state a pipeline reports in a packet: primitive, depth
 /// and stencil, and colour target (its write mask splits merged passes).
@@ -3547,6 +3550,23 @@ impl ProgramSet {
             return h.batch(index, material, color, depth, stencil);
         }
         self.h1.as_ref()?.batch(index, material, color, depth, stencil)
+    }
+
+    /// What a world packet drawing family batch `index` reports to the
+    /// pass it joins: the state [`ProgramSet::family_batch`]'s pipeline was
+    /// made with.
+    pub(crate) fn family_described(
+        &self,
+        index: usize,
+        material: u16,
+        color: wgpu::TextureFormat,
+        depth: wgpu::TextureFormat,
+        stencil: &wgpu::StencilState,
+    ) -> Option<gfx::pipeline::PipelineKey> {
+        if let Some(h) = self.h3.as_ref().filter(|h| h.has_batch(index)) {
+            return h.described(material, color, depth, stencil);
+        }
+        self.h1.as_ref().filter(|h| h.has_batch(index))?.described(material, color, depth, stencil)
     }
 
     /// Makes the Halo 1 and Halo 3 pipelines for these formats and stencil

@@ -56,11 +56,11 @@ flowchart LR
 | 8 | Sky, scenery, devices, crates; decals | partial: static or visible-only, decals left out | [objects.md](objects.md) | Skyline under Halo 2 fog, a lift ride, a decal |
 | 9 | Ambient sound: palette loops through `snd!`, `ugh!`, pages; per cluster | partial: converted and named per cluster, not heard | [sound.md](sound.md) | Heard in game: loop seam, indoor change |
 | 10 | Correctness: bounded spans, interleaved bitmaps, mip tails, per-vertex SH, blended `rmsh` parts | partial: rigid vertices decode unsigned, spans bounded | [bitmaps.md](bitmaps.md), [lighting.md](lighting.md), [geometry.md](geometry.md) | Out-of-span reads fail; faces and mips match retail |
-| 11 | Material families: `shader`, `terrain`, `decal`, `halogram` | partial: `rmsh` standard drawn, surfaces too dark; rest placeholder | [materials.md](materials.md) | Matched-exposure renders against retail |
+| 11 | Material families: `shader`, `terrain`, `decal`, `halogram` | partial: `rmsh` standard and `rmtr` terrain drawn, textured and lit; rest placeholder | [materials.md](materials.md) | Matched-exposure renders against retail |
 | 12 | Performance baseline (laptop, `h2 lab`): triangles, draws, CPU and GPU time | not started | this page | Numbers in `notes/` |
 | 13 | Halo 3 sandbox: weapons, vehicles, bipeds, `jmad` | not started | this page | |
 
-Slice 11 has the standard family drawing Guardian untextured, albedo-only and lit, its maps from the texture pack outside the map ([materials.md](materials.md), "The texture pack").
+Slice 11 has the standard and terrain families drawing Guardian textured and lit by its SH lightmaps, the maps from the texture pack outside the map ([materials.md](materials.md), "The texture pack", "The terrain family").
 
 ## What's left
 

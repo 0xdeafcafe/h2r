@@ -127,42 +127,41 @@ fn disc_guardian_renders_through_the_standard_family() {
     let (mut native, mut placeholder) = (Vec::new(), Vec::new());
     let mut printed = std::collections::HashSet::new();
     for (i, m) in c.materials.iter().enumerate() {
-        let rm = h3map::FourCc::new(shader::RMSH)
-            .and_then(|g| set.main.find_tag(&m.path, g))
-            .and_then(|id| shader::read(&mut set.main, id).ok());
+        let rm = shader::find(&set.main, &m.path).and_then(|id| shader::read(&mut set.main, id).ok());
         picks_of.push(match &rm {
-            Some(rm) => rm
-                .picks
-                .iter()
-                .filter(|(c, _)| c != "misc")
-                .map(|(c, o)| format!("{c}={o}"))
-                .collect::<Vec<_>>()
-                .join(" "),
-            None => format!("{:?} (not rmsh)", m.group),
+            Some(rm) => format!(
+                "{:?} {}",
+                rm.group,
+                rm.picks.iter().filter(|(c, _)| c != "misc").map(|(c, o)| format!("{c}={o}")).collect::<Vec<_>>().join(" ")
+            ),
+            None => format!("{:?} (not rmsh or rmtr)", m.group),
         });
         let shader = match (&m.native, &rm) {
             (Ok(family), Some(rm)) => {
                 let s = shader::stored(*family, &rm.picks, &rm.params, m.chart);
                 native.push(format!("{} {:?}", m.path, m.chart));
                 if printed.insert(m.path.clone()) {
-                    let maps: Vec<String> = s
-                        .shader
-                        .maps
-                        .iter()
-                        .zip(&s.bitmaps)
-                        .map(|(k, p)| match (k.and_then(|k| mean(pack, k)), p) {
-                            (Some((st, lin)), Some(p)) => {
-                                let curve = pack.get(k.unwrap()).map(|t| t.curve);
-                                format!("{p} {curve:?} mean stored {st:.3?} linear {lin:.3?}")
+                    let by_key: HashMap<u64, &String> = s.shader.map_keys().zip(&s.bitmaps).collect();
+                    let describe = |k: Option<u64>| match k {
+                        None => "-".to_owned(),
+                        Some(k) => {
+                            let p = by_key.get(&k).map_or("?", |p| p.as_str());
+                            match mean(pack, k) {
+                                Some((st, lin)) => format!("{p} {:?} mean stored {st:.3?} linear {lin:.3?}", pack.get(k).map(|t| t.curve)),
+                                None => format!("{p}: not in the pack"),
                             }
-                            (None, Some(p)) => format!("{p}: not in the pack"),
-                            _ => "-".into(),
-                        })
-                        .collect();
-                    say!(
-                        "material {}: albedo_color {:?} diffuse_coefficient {} transforms {:?}\n    base {}\n    detail {}\n    bump {}",
-                        m.path, s.shader.albedo_color, s.shader.diffuse_coefficient, s.shader.transforms, maps[0], maps[1], maps[2]
-                    );
+                        }
+                    };
+                    say!("material {} ({}): albedo_color {:?}", m.path, s.shader.family.name(), s.shader.albedo_color);
+                    if s.shader.blend.is_some() {
+                        say!("    blend {} transform {:?}", describe(s.shader.blend), s.shader.blend_transform);
+                    }
+                    for (l, layer) in s.shader.layers.iter().enumerate() {
+                        say!("    layer {l}: diffuse_coefficient {} bump {} transforms {:?}", layer.diffuse_coefficient, layer.bump, layer.transforms);
+                        for (name, k) in ["base", "detail", "bump"].iter().zip(layer.maps) {
+                            say!("      {name} {}", describe(k));
+                        }
+                    }
                 }
                 s.shader
             }
@@ -170,7 +169,7 @@ fn disc_guardian_renders_through_the_standard_family() {
                 placeholder.push(format!("{}: {why}", m.path));
                 Halo3Shader { albedo_color: [1.0, 0.0, 1.0, 1.0], ..Default::default() }
             }
-            (Ok(_), None) => panic!("{}: a native material whose rmsh does not read", m.path),
+            (Ok(_), None) => panic!("{}: a native material whose render method does not read", m.path),
         };
         looks.insert(i as u16, H3Look { tag: TagId(i as u32), shader });
     }

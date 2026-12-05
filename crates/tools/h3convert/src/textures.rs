@@ -59,7 +59,7 @@ pub fn map_paths<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize) -> Result<BTre
         let Ok(family) = shader::family_of(&mut set.main, id) else { continue };
         let rm = shader::read(&mut set.main, id)?;
         let s = shader::stored(family, &rm.picks, &rm.params, Chart::None);
-        for p in s.bitmaps.into_iter().flatten() {
+        for p in s.bitmaps {
             let users = by_path.entry(p).or_default();
             if !users.contains(&name) {
                 users.push(name.clone());
