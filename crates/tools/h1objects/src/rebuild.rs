@@ -902,9 +902,48 @@ pub const FRICTION_REGION_INDEX: &str = "region_index";
 /// back ones `0x32`: the front pair alone has bit 2, the back pair alone
 /// bit 4 (a hand-brake wheel's). Taken as one majority over all four, as
 /// through converter version 75, every converted wheel held the back
-/// pair's word and none steered.
+/// pair's word and none steered. A point takes its counterpart's word by
+/// index, so the points are put in the counterpart's order first
+/// ([`friction_order`]).
 pub const FRICTION_FLAGS: &str = "flags";
 pub const FRICTION_STEERS: u32 = 1 << 2;
+
+/// Halo 1's friction points in the order Halo 2's engine reads them:
+/// left (`+y`) and right points alternating, each side front (`+x`) to
+/// back, the left first: `L0, R0, L1, R1, ...`, then whatever one side
+/// has over the other.
+///
+/// E, the wheel update `0xf1f80` (jeep, type 1): each point steers by its
+/// own flags (bit 2 at `0xf2111` turns it by the steering angle, bit 3 at
+/// `0xf2178` by its negative), and a point takes its flags from the
+/// counterpart's point of the same index ([`copy_point_tuning`]). The
+/// retail warthog lists `left_front_tire`, `right_front_tire`,
+/// `left_back_tire`, `right_back_tire` (V, coagulation), the front pair
+/// with bit 2; Halo 1 lists the back tires first, so in Halo 1's order
+/// the back tires steered and the front ones held the hand brake.
+///
+/// E, the tread update `0xf1cd0` (tank, type 0): the loop at
+/// `0xf1e70..0xf1e8b` gives each point its tread's speed by the parity
+/// of its index (`test al, 1`), even points one tread and odd points the
+/// other. The retail scorpion's twelve alternate `lb_`, `rb_`, ... (V),
+/// left at the even indices. Halo 1 lists the scorpion's four left tread
+/// points, then its four right ones, so each tread drove two points of
+/// each side and the turn cancelled: the converted scorpion drove
+/// straight and never turned.
+pub fn friction_order(points: &[Point]) -> Vec<Point> {
+    let side = |left: bool| {
+        let mut s: Vec<&Point> = points.iter().filter(|p| (p.sphere[1] > 0.0) == left).collect();
+        s.sort_by(|a, b| b.sphere[0].total_cmp(&a.sphere[0]));
+        s
+    };
+    let (left, right) = (side(true), side(false));
+    let mut out = Vec::with_capacity(points.len());
+    for k in 0..left.len().max(right.len()) {
+        out.extend(left.get(k).copied().cloned());
+        out.extend(right.get(k).copied().cloned());
+    }
+    out
+}
 
 /// A Halo 1 powered mass point as a Halo 2 point: the marker the converted
 /// model gains for it and the region it belongs to (empty for none).
@@ -1226,6 +1265,85 @@ mod phantom_tests {
         assert!(write_vehicle_phantom(&mut r, &points).is_err());
         assert_eq!(r, before);
     }
+
+    fn at(name: &str, x: f32, y: f32) -> Point {
+        Point {
+            sphere: [x, y, 0.2, 0.3],
+            hover: false,
+            marker: name.into(),
+            region: String::new(),
+            region_index: -1,
+        }
+    }
+
+    fn names(points: &[Point]) -> Vec<&str> {
+        points.iter().map(|p| p.marker.as_str()).collect()
+    }
+
+    /// Halo 1's warthog lists its back tires first (Blood Gulch, centres
+    /// from the converted phantom); the retail warthog lists
+    /// `left_front_tire`, `right_front_tire`, `left_back_tire`,
+    /// `right_back_tire`, and its front pair alone steers (`0x26`). In the
+    /// engine's order the front tires take the counterpart's first two
+    /// points' flags, and steer.
+    #[test]
+    fn the_warthog_s_front_tires_come_first_and_take_the_steering_pair() {
+        let h1 = [
+            at("tire_back_left", -0.63, 0.38),
+            at("tire_back_right", -0.63, -0.38),
+            at("tire_front_left", 0.67, 0.38),
+            at("tire_front_right", 0.67, -0.38),
+        ];
+        let got = friction_order(&h1);
+        assert_eq!(
+            names(&got),
+            ["tire_front_left", "tire_front_right", "tire_back_left", "tire_back_right"]
+        );
+        // The spheres are the points' own: the order moves, nothing else.
+        for p in &got {
+            assert_eq!(Some(p), h1.iter().find(|q| q.marker == p.marker));
+        }
+    }
+
+    /// The tank's tread update (`0xf1cd0`) drives even points with one
+    /// tread and odd points with the other. Halo 1's scorpion lists its
+    /// four left points, then its four right ones; in the engine's order
+    /// every even point is on the left (`+y`), as on the retail scorpion
+    /// (`lb_`, `rb_`, ...), and every odd one on the right.
+    #[test]
+    fn the_scorpion_s_treads_alternate_left_and_right() {
+        let h1 = [
+            at("tread_front_left_front", 1.2, 0.78),
+            at("tread_front_left_back", 0.32, 0.78),
+            at("tread_back_left_front", -0.53, 0.87),
+            at("tread_back_left_back", -1.159, 0.87),
+            at("tread_back_right_back", -1.159, -0.87),
+            at("tread_back_right_front", -0.53, -0.87),
+            at("tread_front_right_back", 0.32, -0.78),
+            at("tread_front_right_front", 1.2, -0.78),
+        ];
+        let got = friction_order(&h1);
+        assert_eq!(got.len(), h1.len());
+        for (i, p) in got.iter().enumerate() {
+            assert_eq!(p.sphere[1] > 0.0, i % 2 == 0, "{i}: {}", p.marker);
+        }
+        assert_eq!(
+            names(&got),
+            [
+                "tread_front_left_front",
+                "tread_front_right_front",
+                "tread_front_left_back",
+                "tread_front_right_back",
+                "tread_back_left_front",
+                "tread_back_right_front",
+                "tread_back_left_back",
+                "tread_back_right_back",
+            ]
+        );
+        // In Halo 1's order the two treads held two points of each side.
+        let left_even = h1.iter().step_by(2).filter(|p| p.sphere[1] > 0.0).count();
+        assert_eq!(left_even, 2);
+    }
 }
 
 /// Builds the vehicle from Halo 1's model, seats and powered mass points,
@@ -1254,14 +1372,17 @@ pub(crate) fn vehicle_with_tuning(
             "powered points mix friction and antigravity laws".into(),
         ));
     }
+    // Friction points in the engine's order ([`friction_order`]); the
+    // phantom's spheres follow them, pairing by index.
+    let points = if friction { friction_order(v.points) } else { v.points.to_vec() };
     let mut phantom = defs::default_record(d.child(VEHI_PHYSICS).expect("vehicle phantom"));
-    if drive.is_some() && friction && !v.points.is_empty() {
-        if v.points.len() > 16 {
+    if drive.is_some() && friction && !points.is_empty() {
+        if points.len() > 16 {
             return Err(Error::Invalid(
                 "vehicle exceeds the 16 friction contacts at 0x20678d".into(),
             ));
         }
-        write_vehicle_phantom(&mut phantom, v.points)?;
+        write_vehicle_phantom(&mut phantom, &points)?;
     } else {
         role(
             &mut phantom,
@@ -1410,15 +1531,15 @@ pub(crate) fn vehicle_with_tuning(
             Some(Val::Block(points)) => points.as_slice(),
             _ => &[],
         };
-        if !v.points.is_empty() && !from.is_empty() {
+        if !points.is_empty() && !from.is_empty() {
             let e = d.child(block).expect("vehicle points");
             let mut out = Vec::new();
-            for (i, p) in v.points.iter().enumerate() {
+            for (i, p) in points.iter().enumerate() {
                 let mut x = defs::default_record(e);
                 set(&mut x, marker, Val::text(&p.marker))?;
                 set(&mut x, region, Val::text(&p.region))?;
                 set(&mut x, "radius", Val::Float(p.sphere[3]))?;
-                copy_point_tuning(&mut x, from, i, v.points.len(), friction)?;
+                copy_point_tuning(&mut x, from, i, points.len(), friction)?;
                 if friction {
                     // The word holds the index and the two bytes after it.
                     let index: u32 = if p.region_index >= 0 {
@@ -1442,8 +1563,7 @@ pub(crate) fn vehicle_with_tuning(
                     other => Err(Error::Invalid(format!("vehi {name} is {other:?}"))),
                 };
                 let bank_lift = float(drive, "anti_gravity_bank_lift")?;
-                let reaches = v
-                    .points
+                let reaches = points
                     .iter()
                     .zip(&out)
                     .map(|(p, x)| {
