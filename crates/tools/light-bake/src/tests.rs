@@ -390,7 +390,8 @@ fn a_flagged_texel_is_left_out_of_the_fit_and_the_error() {
     let unflagged = fit::fit(&world, &t, &sources, &targets, &one_gain_linear()).report;
     assert_eq!(unflagged.flagged, 0);
     assert!(unflagged.held_out.samples > r.held_out.samples);
-    assert!(unflagged.held_out.p90 > 1.0, "{:?}", unflagged.held_out);
+    // A target ten times the model is off by 0.9 of itself.
+    assert!(unflagged.held_out.p90 > 0.8, "{:?}", unflagged.held_out);
 }
 
 #[test]
