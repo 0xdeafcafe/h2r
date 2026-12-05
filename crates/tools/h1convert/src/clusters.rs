@@ -319,6 +319,11 @@ pub struct Portal {
     /// Centre (`+0x08`) and bounding radius (`+0x14`).
     pub centroid: [f32; 3],
     pub radius: f32,
+    /// Flags (`+0x18`): bit 1 closes it to a camera behind its plane
+    /// (`0x2`) and bit 4 to one in front (`0x10`), as the flood reads them
+    /// (`scene_extract::visibility::graph::portal_flags`); bit 3 would start it
+    /// closed (E `0x00210e43`). Halo 1's are written 0, every portal open.
+    pub flags: u32,
     /// Its polygon (`+0x1c` block, 12 bytes each).
     pub vertices: Vec<[f32; 3]>,
 }
@@ -337,8 +342,7 @@ pub struct Visibility {
 }
 
 impl Visibility {
-    /// The `sbsp +0x5c` elements: flags (`+0x18`) zero, every portal open
-    /// (bit 3 would start it closed, E `0x00210e43`).
+    /// The `sbsp +0x5c` elements, each portal's flags at `+0x18`.
     pub fn portal_bytes(&self) -> Vec<u8> {
         let mut out = vec![0u8; PORTAL * self.portals.len()];
         for (p, b) in self.portals.iter().zip(out.as_chunks_mut::<PORTAL>().0) {
@@ -348,6 +352,7 @@ impl Visibility {
             for (k, v) in p.centroid.iter().chain([&p.radius]).enumerate() {
                 b[8 + 4 * k..12 + 4 * k].copy_from_slice(&v.to_le_bytes());
             }
+            b[0x18..0x1c].copy_from_slice(&p.flags.to_le_bytes());
         }
         out
     }
@@ -387,6 +392,7 @@ pub fn portals(bsp: &StructureBsp, clusters: usize, planes: usize) -> Result<Vis
             plane,
             centroid: [f32_at(e, 8), f32_at(e, 12), f32_at(e, 16)],
             radius: f32_at(e, 20),
+            flags: 0,
             vertices,
         });
     }

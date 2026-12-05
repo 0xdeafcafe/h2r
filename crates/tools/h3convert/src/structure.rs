@@ -16,6 +16,7 @@
 //! | `materials` (render methods) | materials, each a reference to `<prefix><render method path>` (`shad`), a placeholder the material slice resolves |
 //! | `collision_materials` | collision materials, the same references; the global material is the Halo 2 index of the Halo 3 material's namesake ([`crate::materials`]) |
 //! | lightmap texture coordinates | stream `0x1f` of every section; no lightmap pages (the `ltmp` has every cluster unlit) |
+//! | `cluster_portals`, each cluster's `portals` | portals (`+0x5c`) and cluster portal lists (`+0x8c`), with six link portals from a full cluster to each extra cluster ([`crate::visibility`]) |
 //!
 //! The writer is Halo 1's ([`h1convert::structure::Structure`]); a tag's
 //! store key is `<prefix><path>`. The bridge is told the game
@@ -289,6 +290,15 @@ pub struct Converted {
     /// Definitions added as scaled copies for the collidable placements
     /// whose scale is not 1 ([`Definition::scaled`]).
     pub scaled_definitions: usize,
+    /// Halo 3's portals and cluster portal lists, with the link portals to
+    /// the extra clusters ([`crate::visibility::build`]); the link planes
+    /// are the last of [`Self::collision`]'s planes.
+    pub visibility: Visibility,
+    /// Per extra cluster, the Halo 3 cluster it takes its overflow from.
+    pub spill_parents: Vec<u16>,
+    /// Halo 3 portals turned to wind counter-clockwise seen from their
+    /// plane's front.
+    pub rewound_portals: usize,
 }
 
 pub(crate) fn int(s: &Struct, name: &str) -> Result<i64> {
@@ -301,7 +311,7 @@ pub(crate) fn block<'a>(s: &'a Struct, name: &str) -> Result<&'a [Struct]> {
         .ok_or_else(|| invalid(format!("{} has no block {name}", s.def.name)))
 }
 
-fn floats<const N: usize>(s: &Struct, name: &str) -> Result<[f32; N]> {
+pub(crate) fn floats<const N: usize>(s: &Struct, name: &str) -> Result<[f32; N]> {
     s.floats(name)
         .and_then(|f| f.try_into().ok())
         .ok_or_else(|| invalid(format!("{} has no {name}", s.def.name)))
@@ -687,9 +697,10 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
             .collect();
         let mut packed = h1s::pack_order(&meshes_out, &material_of, mine).into_iter();
         sections.push(packed.next().unwrap_or_default());
-        spill.extend(packed);
+        spill.extend(packed.map(|s| (c as u16, s)));
     }
-    sections.extend(spill);
+    let spill_parents: Vec<u16> = spill.iter().map(|&(c, _)| c).collect();
+    sections.extend(spill.into_iter().map(|(_, s)| s));
 
     // A collidable placement with a scale other than 1 takes a copy of its
     // definition scaled to match, one per distinct (definition, scale),
@@ -753,6 +764,12 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         }
     }
     let mopp = mopp::build_structure(&collision);
+    // The portals: Halo 3's, and links from each full cluster to its extra
+    // clusters, whose planes join the collision planes after the MOPP is
+    // built (no surface names them).
+    let mut collision = collision;
+    let (portals, lists) = crate::visibility::read(&sbsp.root, n_clusters, collision.planes.len())?;
+    let vis = crate::visibility::build(portals, lists, &spill_parents, &mut collision, bounds)?;
     Ok(Converted {
         sbsp: key(prefix, FourCC(*b"sbsp"), &sbsp_name),
         ltmp: key(prefix, FourCC(*b"ltmp"), &sbsp_name),
@@ -773,6 +790,9 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         flipped,
         losses,
         scaled_definitions,
+        visibility: vis.visibility,
+        spill_parents,
+        rewound_portals: vis.rewound,
     })
 }
 
@@ -926,7 +946,7 @@ impl Converted {
             leaves: self.leaf_clusters.clone(),
             ..Sound::default()
         };
-        let visibility = Visibility::default();
+        let visibility = self.visibility.clone();
         // Every cluster takes its fog from the scenario's atmosphere element
         // 0, the level's authored fog (`crate::scenario`, cluster +0x6f).
         let atmosphere = vec![ATMOSPHERE_ELEMENT; self.sections.len()];

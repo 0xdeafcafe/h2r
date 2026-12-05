@@ -434,6 +434,29 @@ impl<T> Pool<T> {
         })
     }
 
+    /// Moves into this pool, made [`in place`](Self::in_place) from the source again, the records
+    /// `held` (the same array read before) had loaded for the slots `keep` vouches for: a live
+    /// slot here whose salt is `held`'s and whose record `keep` says the source still holds as
+    /// `held` loaded it (docs/rewrites/sim-ai/ai-boundary.md, "Two copies, one state"). The other
+    /// slots load from the source when first touched, as before. Marks nothing changed. The
+    /// records kept.
+    pub fn keep_loaded(&mut self, held: &mut Self, keep: impl Fn(u16) -> bool) -> usize {
+        let mut kept = 0;
+        for (i, (now, was)) in self.slots.iter_mut().zip(held.slots.iter_mut()).enumerate() {
+            if now.salt == 0 || now.salt != was.salt || now.value.get().is_some() || was.value.get().is_none() {
+                continue;
+            }
+            if keep(i as u16) {
+                now.value = std::mem::take(&mut was.value);
+                kept += 1;
+            }
+        }
+        if kept != 0 {
+            held.touched();
+        }
+        kept
+    }
+
     /// Put slot `index` as the guest's array holds it, for a pool read again
     /// in place (`ObjectTable::resync_in_place`): `salt` 0 frees it, any
     /// other salt makes it live with `value`. Slots below `index` that the
@@ -672,6 +695,34 @@ mod tests {
         let (lazy, _) = lazy();
         let held = Pool::from_parts(8, 0x8001, 1, vec![(0x8000, Some(V(0))), (0, None), (0x8002, Some(V(20)))]).unwrap();
         assert_eq!(lazy.encode(), held.encode());
+    }
+
+    /// The same array read again keeps the records the old pool loaded where `keep` vouches for
+    /// them and the salt is the same: a slot with another salt, one `keep` refuses and one never
+    /// loaded load from the source when touched; nothing is marked changed.
+    #[test]
+    fn keep_loaded_moves_the_vouched_records_alone() {
+        let src = Arc::new(Counted(AtomicUsize::new(0)));
+        let mut held = Pool::in_place(8, 0x8004, 0, vec![0x8000, 0x8001, 0x8002, 0x8003], src.clone()).expect("a pool");
+        for slot in 0..3 {
+            let h = held.handle_at(slot).unwrap();
+            held.get(h).unwrap();
+        }
+        // Slot 0's record was changed by the Rust side and scattered: the held copy is what stays.
+        held.get_mut(held.handle_at(0).unwrap()).unwrap().0 = 99;
+        held.clear_dirty();
+        assert_eq!(loads(&src), 3);
+        // Read again: slot 1 got another salt, slot 2 is refused, slot 3 was never loaded.
+        let mut now = Pool::in_place(8, 0x8005, 0, vec![0x8000, 0x8004, 0x8002, 0x8003], src.clone()).expect("a pool");
+        assert_eq!(now.keep_loaded(&mut held, |slot| slot != 2), 1);
+        assert!(!now.is_dirty());
+        assert_eq!(now.get(now.handle_at(0).unwrap()), Some(&V(99)), "kept, not loaded again");
+        assert_eq!(loads(&src), 3);
+        assert_eq!(now.get_loaded(now.handle_at(1).unwrap()), None);
+        assert_eq!(now.get_loaded(now.handle_at(2).unwrap()), None);
+        assert_eq!(now.get(now.handle_at(2).unwrap()), Some(&V(20)));
+        assert_eq!(now.get(now.handle_at(3).unwrap()), Some(&V(30)));
+        assert_eq!(loads(&src), 5);
     }
 
     #[test]

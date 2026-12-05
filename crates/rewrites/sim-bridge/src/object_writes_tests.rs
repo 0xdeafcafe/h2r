@@ -412,3 +412,34 @@ fn a_current_table_is_not_read_and_a_store_is() {
     assert_eq!(e.skipped(), 2, "and the next entry finds it current again");
     e.put(t);
 }
+
+/// A store to a page inside the watched span but in none of the table's parts (another array
+/// between the headers and the bodies) leaves the table current: the next entry reads nothing.
+#[test]
+fn a_store_between_the_tables_parts_leaves_it_current() {
+    let (mut g, p) = guest();
+    let mut e = EntryObjects::default();
+    let mut t = e.take(&mut g);
+    let h = t.handle_at(4).unwrap();
+    t.get_mut(h).unwrap().set_field(Object::HEALTH, 0.5);
+    t.scatter_dirty_at(&mut g as &mut dyn GuestMemory, "test").unwrap();
+    e.put(t);
+    let t = e.take(&mut g);
+    e.put(t);
+    let t = e.take(&mut g);
+    e.put(t);
+    let skipped = e.skipped();
+    assert!(skipped > 0);
+    let between = 0x0050_5000;
+    assert!(synth::DATA + u32::from(synth::CAPACITY) * 12 <= between && between + 0x1000 <= synth::BODIES);
+    GuestMemory::write(&mut g, between, &[1, 2, 3, 4]).unwrap();
+    let t = e.take(&mut g);
+    assert_eq!(e.skipped(), skipped + 1, "the store is in the watched span, not in the table");
+    assert_eq!(t.encode(), import(&g).encode());
+    e.put(t);
+    store_health(&mut g, &p, 4, 0.25);
+    let t = e.take(&mut g);
+    assert_eq!(e.skipped(), skipped + 1, "a body store is read");
+    assert_eq!(t.get(t.handle_at(4).unwrap()).unwrap().field(Object::HEALTH), 0.25);
+}
+

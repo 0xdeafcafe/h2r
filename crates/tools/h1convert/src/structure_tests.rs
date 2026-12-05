@@ -881,6 +881,7 @@ fn portals_and_each_cluster_s_list_are_written_where_the_flood_reads_them() {
             plane: 2,
             centroid: [0.5, 0.5, 0.5],
             radius: 0.75,
+            flags: 0,
             vertices: vec![[0.0, 0.0, 0.5], [1.0, 0.0, 0.5], [1.0, 1.0, 0.5]],
         }],
         clusters: vec![vec![0], vec![0]],
@@ -932,6 +933,7 @@ fn a_cluster_without_a_sky_shows_its_nearest_neighbour_s_or_none() {
         plane: 0,
         centroid: [0.0; 3],
         radius: 1.0,
+        flags: 0,
         vertices: Vec::new(),
     };
     // 0 (sky 1) - 1 (none) - 2 (none) - 3 (sky 0); 4 sealed off, so no

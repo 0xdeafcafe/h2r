@@ -11,6 +11,8 @@
 //! - [`materials`]: Halo 3 collision materials as Halo 2 global materials.
 //! - [`structure`]: a level's structure BSP (`sbsp`, with its lighting
 //!   tag's geometry) as a Halo 2 `sbsp` and `ltmp` for the store.
+//! - [`visibility`]: the structure's portals as Halo 2's, with link
+//!   portals to the extra clusters a full cluster spills into.
 //! - [`scenario`]: a multiplayer scenario's BSPs, starts, netgame flags and
 //!   items as a Halo 2 `scnr` (docs/tools/h3/scenario.md).
 //!
@@ -24,9 +26,12 @@ pub mod lighting;
 pub mod materials;
 pub mod scenario;
 pub mod structure;
+pub mod visibility;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod visibility_tests;
 
 /// Why a conversion failed.
 #[derive(Debug, thiserror::Error)]

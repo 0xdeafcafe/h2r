@@ -1,7 +1,7 @@
 # Halo 3 structure geometry and collision into a Halo 2 `sbsp`
 
 Status: Built for slice 4 of [import.md](import.md); the disc tests pass (`cargo xtask test --disc -p h3convert`). The lighting (slice 5) is a lightmap bundle of its own ([lighting.md](lighting.md)); material families (slice 11) are not in it.
-Code: `crates/tools/h3convert/src` (`structure::convert`, `Converted::to_store`; `geometry`, `collision`), with `h3map::resource::MapSet::read_resource`. Tests: `crates/tools/h3convert/src/tests.rs`, `crates/tools/h3map/src/tests.rs`.
+Code: `crates/tools/h3convert/src` (`structure::convert`, `Converted::to_store`; `geometry`, `collision`, `visibility`), with `h3map::resource::MapSet::read_resource`. Tests: `crates/tools/h3convert/src/tests.rs`, `crates/tools/h3convert/src/visibility_tests.rs`, `crates/tools/h3map/src/tests.rs`.
 Switch: none. The disc tests are the disc tier (`cargo xtask test --disc -p h3convert`).
 
 `h3convert` reads a level's structure BSP from a Halo 3 map and writes it as a Halo 2 `sbsp` and `ltmp` for the tag store, through the structure writer the Halo 1 levels use ([asset-store-levels.md](../h1/asset-store-levels.md)). Render geometry comes from the lighting tag, collision from the structure BSP's own resource; the MOPP code is built afresh. Material references are placeholder keys under the prefix the caller passes (`halo3\`).
@@ -18,7 +18,8 @@ flowchart LR
   meshes --> sections[Halo 2 sections, instances baked in]
   coll --> mopp[mopp::build_structure]
   defs --> inst[Halo 2 definitions, placements, cluster instance MOPPs]
-  sections & coll & mopp & inst --> out[sbsp + ltmp as h1store::Built]
+  sbsp -->|cluster_portals| vis[portals + links to extra clusters]
+  sections & coll & mopp & inst & vis --> out[sbsp + ltmp as h1store::Built]
 ```
 
 ## Resources
@@ -56,7 +57,7 @@ The structure BSP's own render geometry resource is an empty zone slot; the leve
 |---|---|
 | cluster `c`'s mesh (world) | section of cluster `c` |
 | each placement's definition mesh (rigid) | moved by the placement (`position + scale (x forward + y left + z up)`, frames turned and renormalised) and baked into the section of the cluster whose box holds the placement's sphere centre, else the nearest (`structure::cluster_of`) |
-| a cluster's triangles past one section (65,535 vertices) | extra clusters after Halo 3's, drawn by the all-visible rows, no collision leaves |
+| a cluster's triangles past one section (65,535 vertices) | extra clusters after Halo 3's, no collision leaves, reached through link portals from the cluster they spill from ([Visibility](#visibility)) |
 | part materials | one Halo 1 writer mesh per piece and material; `fix_winding` turns all triangles if most disagree with their normals |
 | lightmap coordinates (the mesh's, or the placement's own buffer through `per_instance_lightmap_texcoords`) | stream `0x1f` of each section; `Piece::lightmap_texture` keeps the Halo 3 lightmap texture each piece addresses, for slice 5 |
 
@@ -110,11 +111,38 @@ The engine reaches an instance's Havok shape through the definition: the query's
 | surface flag `slip` (`0x40`), structure and definitions separately | Halo 2's surface has no such flag | `losses.structure.slip`, `losses.definitions.slip` |
 | surface flag `plane negated` (`0x80`) | Halo 2 keeps the sign in the plane word | `plane_negated`, same places |
 
+## Visibility
+
+Halo 2's main view draws the clusters its portal flood reaches from the camera's cluster (mode 0, [native-visibility.md](../../rewrites/native-render/world/native-visibility.md)); it does not read the potentially visible set. A structure with no portals draws only the camera's cluster, so `visibility::build` writes Halo 3's portals and links each extra cluster to its parent.
+
+| Halo 3 `sbsp` | Halo 2 `sbsp` |
+|---|---|
+| `cluster_portals` (`+0x6c`, `0x28`): back and front cluster, plane index, centroid, radius, flags, vertices | `+0x5c` portals (`0x24`): the same fields; the plane indexes the structure collision BSP's planes in both |
+| a cluster's `portals` (`+0x3c`, `i16` each) | cluster `+0x8c` portal list |
+| flags (bits: AI can't hear, one way, door, no way, one way reversed, no one can hear) | the same bits; the flood reads `0x2` and `0x10` as closed from the back and from the front (`scene_extract::visibility::graph::portal_flags`) |
+| no visible-set rows | every row all visible (`h1convert::structure::Structure::visibility`), for mode 2 |
+
+| Rule | Why |
+|---|---|
+| every vertex within `PLANE_FIT` (0.01) of its collision plane, else an error naming the portal | the flood faces a portal by its plane and clips its polygon |
+| a polygon winding clockwise seen from its plane's front is reversed (`Converted::rewound_portals`) | the flood clips a portal seen from the front in its stored order, one seen from the back reversed; both must wind counter-clockwise on screen |
+| at most 512 portals | `h1convert::clusters::MAX_PORTALS`, the flood's crossed set |
+
+An extra cluster has no collision leaf, so the camera is never in it, and no Halo 3 portal names it. It gets six link portals from its parent cluster (`Converted::spill_parents`): the faces of the world bounds grown by `LINK_MARGIN` (16 units), each facing out, its parent first.
+
+The six planes are appended to the structure collision BSP's planes after the MOPP is built; no node or surface names them. A camera inside the box is behind every face, so a face it sees is a `Back` portal crossed from the parent, and wherever the flood reaches the parent it reaches the extra cluster through the faces in that window. The extra cluster's own list is empty, so the flood goes no further from it.
+
+| Guardian | Count |
+|---|---|
+| Halo 3 clusters, portals | 26, 51 (all flags 0) |
+| cluster 1 (the outdoor cluster, the respawn points' cluster) | about 130,000 vertices with its baked instances: the extra clusters' parent |
+
 ## Interfaces
 
 | Call | Gives |
 |---|---|
-| `structure::convert(set, bsp, prefix)` | `Converted`: sections, pieces, collision, MOPP, definitions, placements, materials, source counts |
+| `structure::convert(set, bsp, prefix)` | `Converted`: sections, pieces, collision, MOPP, definitions, placements, materials, portals and links (`visibility`, `spill_parents`), source counts |
+| `visibility::read(root, clusters, planes)`, `visibility::build(..)` | Halo 3's portals and cluster lists, checked; the Halo 2 `Visibility` with the links, and the rewound and link counts |
 | `Converted::to_store(halo2_globals)` | `[sbsp, ltmp]` as `h1store::Built`, both in the BSP region; every material a `Ref` to `<prefix><render method path>` (`shad`); every collision material's Halo 2 global material index from `halo2_globals`; every cluster's atmosphere (`+0x6f`) element 0, the level's authored fog ([scenario.md](scenario.md)) |
 | `Converted::written(halo2_globals)` | the `sbsp` root and `ltmp` payload before layout (what the written-sbsp tests read back) |
 | `geometry::read_buffers`, `decode_mesh` | a resource's buffers, a mesh's vertices and parts |
@@ -126,7 +154,8 @@ The engine reaches an instance's Havok shape through the definition: the query's
 
 - One structure collision BSP per resource; more is `Error::Unsupported`.
 - Halo 3 part types are not mapped; a part's Halo 2 kind comes from its render method's group (`rmd ` decal, `rmhg` transparent, others opaque).
-- No portals or visibility: every cluster sees every cluster. No sound clusters or palettes beyond the writer's defaults. No decorators, water or per-vertex lighting.
+- The sphere flood (mode 1, lights and small views) crosses a portal only when the sphere straddles its plane, so it does not reach an extra cluster through the link faces.
+- No sound clusters or palettes beyond the writer's defaults. No decorators, water or per-vertex lighting.
 - The `ltmp` has every cluster unlit; slice 5 writes the SH data.
 
 ## Evidence
@@ -143,9 +172,13 @@ The engine reaches an instance's Havok shape through the definition: the query's
 | An instance resolves through the written placement, cluster MOPP, definition BSP and BSP physics slot | Test | `a_query_resolves_an_instance_through_the_written_sbsp`, `disc_guardian_resolves_instances_through_the_written_sbsp` |
 | Collision materials index Halo 2's globals; unmapped names are errors | Test | `global_materials_map_by_an_explicit_table_and_unmapped_ones_are_named_errors`, `a_collision_material_is_written_with_its_halo_2_global_material`, `disc_guardian_collision_materials_map_to_halo_2_global_materials` |
 | Buffers, meshes, strips, BSP layouts and store tags on invented data | Test | `crates/tools/h3convert/src/tests.rs` |
+| Portal layout: `cluster_portals` and each cluster's `portals`; Guardian's 51 portals name 26 clusters, plane indices 0 to 39, all flags 0; polygons wind counter-clockwise seen from the front cluster's side (42 of 51 by cluster box centres) | V (script) | `disc_guardian_s_portals_reach_every_cluster` |
+| Link portals: the written structure links an extra cluster from its parent; every link plane faces out of the world; Halo 3 polygons wind to their plane; one off its plane is an error | Test | `an_extra_cluster_is_linked_from_its_parent_by_the_link_box_s_faces`, `a_halo_3_portal_keeps_its_clusters_and_winds_to_its_plane` |
 
 ## Not verified
 
+- That Halo 3's portal plane index names the structure collision BSP's planes and that its back cluster is behind the plane: the conversion refuses a polygon off its plane, and `disc_guardian_s_portals_reach_every_cluster` checks the winding; not yet seen drawn on a running game.
+- That no view culls a link face by distance: the flood culls a portal whose nearest corner is past the frustum's `+0x88` distance when its `+0x84` byte is set, and a link face's corners are the grown world box's.
 - That the engine traces instances through the cluster instance MOPPs built here, and that Havok collides with them (bipeds and vehicles on instance floors) through the definition's slot: the slot's place (`+0xb0`) is read from the engine's `[definition + 0xb4]` collection and its `+0x40` tree, not from a retail `sbsp` dump. `sbsp+0x140` bytes `+0x38`, `+0x4c` to `+0x58` and a definition's `+0x68` and `+0xb8` on are left zero. The slot test reads the written blocks back with `mopp::query_aabb` and `h1convert::query` (the models the engine's own tests use); the engine's query is guest ABI over a guest image.
 - Halo 3's `slip` and `plane negated` flag meanings (Assembly's names).
 - The Halo 3 to Halo 2 material table: its Halo 3 names are not read from Guardian yet; the disc test prints them and names any the table lacks.
