@@ -22,7 +22,9 @@
 //! map and its table together across boots, keyed by [`SOURCE_HASH`], the
 //! disc's mainmenu and the cards. The free slots' bitmaps are left alone.
 //! Each card's datum goes into a table the level lists read
-//! (`campaigns::extend`). The rebuilt map's checksum is the builder's; the
+//! (`campaigns::extend`). Each card is also kept at 4x (880x828, the frame
+//! upscaled to match) in [`crate::hires`] under that datum, for the native
+//! menu overlay to draw ([`register_large`]). The rebuilt map's checksum is the builder's; the
 //! cache copy's compare at `0x214616` (the header checksum's one reader,
 //! `0x214618`) passes.
 
@@ -37,6 +39,8 @@ use map::{FourCC, Map, TagId};
 use tags::rgba_bitmap::{self, Template};
 
 pub mod picker;
+
+use crate::hires;
 
 /// FNV-1a over this module, the map writer and the tag encoders it calls
 /// (`build.rs`): a cached mainmenu with the cards is built again whenever
@@ -240,6 +244,64 @@ pub fn add_cards(mainmenu: &[u8], cards: &[Card]) -> Result<Added> {
         table,
         framed: frame.is_some(),
     })
+}
+
+/// `rgba` (`w` x `h`) with every pixel repeated `k` x `k` times.
+pub fn upscale(rgba: &[u8], w: u32, h: u32, k: u32) -> Vec<u8> {
+    let (w, h, k) = (w as usize, h as usize, k as usize);
+    let mut out = Vec::with_capacity(w * h * k * k * 4);
+    for y in 0..h * k {
+        for x in 0..w * k {
+            let at = ((y / k) * w + x / k) * 4;
+            out.extend_from_slice(&rgba[at..at + 4]);
+        }
+    }
+    out
+}
+
+/// Each card of `cards` the table has a datum for, at [`hires::SCALE`]
+/// times the template's size, registered as the datum's substitute
+/// ([`hires`]; the overlay draws it in place of the 220x207): covered to
+/// 4x, in the template's frame upscaled by pixel repetition, so the cut
+/// and the border line up with the 1x frame at every fourth pixel.
+/// `mainmenu` is the served map (the original or the rewritten: the
+/// template is the same in both); `table` is [`Added::table`] or its
+/// cached copy. Returns how many it registered.
+pub fn register_large(
+    mainmenu: &[u8],
+    cards: &[Card],
+    table: &BTreeMap<String, u32>,
+) -> Result<usize> {
+    let mut map = Map::from_reader(Cursor::new(mainmenu))?;
+    let template_id = map
+        .tags()
+        .iter()
+        .find(|t| t.group == FourCC(*b"bitm") && t.name.as_deref() == Some(TEMPLATE))
+        .map(|t| t.id)
+        .with_context(|| format!("no {TEMPLATE}"))?;
+    let template = Template::read(&mut map, template_id)?;
+    let (w, h) = template.size();
+    let (w, h) = (u32::from(w), u32::from(h));
+    let frame = template
+        .rgba(&mut map)
+        .ok()
+        .filter(|px| px.len() == (w * h * 4) as usize && has_frame(px))
+        .map(|px| upscale(&px, w, h, hires::SCALE));
+    let (lw, lh) = (w * hires::SCALE, h * hires::SCALE);
+    let mut n = 0;
+    for c in cards {
+        let Some(&datum) = table.get(&c.map) else { continue };
+        let mut rgba = cover(c.width, c.height, &c.rgba, lw, lh);
+        if let Some(f) = &frame {
+            rgba = framed(&rgba, f);
+        }
+        hires::register(
+            datum,
+            hires::Picture { width: lw, height: lh, rgba: rgba.into() },
+        );
+        n += 1;
+    }
+    Ok(n)
 }
 
 #[cfg(test)]

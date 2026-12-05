@@ -1,0 +1,7 @@
+# carousel's menu picture camera (docs/tools/h1/level-cards.md).
+# Made by `h2 h1 cards --init` from the level's player spawns and BSP
+# bounds; edit freely.
+level: carousel
+eye: [-1.97, 15.42, -0.36]
+look_at: [-0.45, -0.33, -1.98]
+fov: 60

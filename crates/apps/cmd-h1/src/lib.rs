@@ -11,6 +11,8 @@ use cli_common::*;
 use cmd::*;
 
 #[cfg(feature = "desktop")]
+pub mod h1_cards;
+#[cfg(feature = "desktop")]
 pub mod h1_cmd;
 #[cfg(feature = "desktop")]
 pub mod h1_import;

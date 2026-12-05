@@ -1,0 +1,7 @@
+# timberland's menu picture camera (docs/tools/h1/level-cards.md).
+# Made by `h2 h1 cards --init` from the level's player spawns and BSP
+# bounds; edit freely.
+level: timberland
+eye: [18.23, -63.12, -13.13]
+look_at: [0.14, 1.64, -16.8]
+fov: 60

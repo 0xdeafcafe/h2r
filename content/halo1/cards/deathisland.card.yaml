@@ -1,0 +1,7 @@
+# deathisland's menu picture camera (docs/tools/h1/level-cards.md).
+# Made by `h2 h1 cards --init` from the level's player spawns and BSP
+# bounds; edit freely.
+level: deathisland
+eye: [-77.39, 28.14, 6.39]
+look_at: [-3.85, 5.88, 7.5]
+fov: 60

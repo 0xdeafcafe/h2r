@@ -885,10 +885,8 @@ impl DiscConverter {
             }
             Job::Campaign(level) => {
                 let done = self.campaign(level, h1campaign::h2assets::Assets::Halo1)?;
-                // Its picture for the level select (boot::campaign_cards).
-                let card = self
-                    .card_ui()
-                    .and_then(|ui| h1convert::ui::campaign_card(ui, level).ok().flatten());
+                // Its picture for the level select is rendered from the
+                // level (`h2 h1 cards`, docs/tools/h1/level-cards.md).
                 let dir = campaign_dir(&self.data);
                 let _w = self.lock_write();
                 h1map::phase::time("write", || -> Result<()> {
@@ -899,13 +897,6 @@ impl DiscConverter {
                         &done.report.scenario.hud_swaps,
                         done.report.scenario.hud_sensor,
                     )?;
-                    if let Some(c) = card {
-                        let mut png = Vec::new();
-                        assets::png::write_rgba(&mut png, c.width, c.height, &c.rgba)?;
-                        let name = format!("{}.png", level.to_ascii_lowercase());
-                        self.out(dir.clone())?
-                            .write(&[content::names::CARDS_DIR.to_owned(), name], &png)?;
-                    }
                     self.store(job, &done.bytes)
                 })?;
             }

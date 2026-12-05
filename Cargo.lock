@@ -1463,6 +1463,7 @@ dependencies = [
 name = "cmd-h1"
 version = "0.1.0"
 dependencies = [
+ "agent-proto",
  "anyhow",
  "assets",
  "boot",
@@ -1478,7 +1479,9 @@ dependencies = [
  "hs",
  "libc",
  "map",
+ "serde_json",
  "sha2 0.10.9",
+ "studio-proto",
  "tags",
  "tempfile",
  "timeline",

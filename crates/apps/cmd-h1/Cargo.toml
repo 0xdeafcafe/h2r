@@ -31,6 +31,10 @@ h1store = { path = "../../tools/h1store", optional = true }
 tags = { workspace = true, optional = true }
 h1objects = { path = "../../tools/h1objects", optional = true }
 anyhow.workspace = true
+# `h2 h1 cards`: Studio's `card.render` over its socket (h1_cards.rs).
+studio-proto = { path = "../studio-proto", optional = true }
+agent-proto = { path = "../../extensions/agent-proto", optional = true }
+serde_json = { workspace = true, optional = true }
 sha2 = { workspace = true, optional = true }
 # `h2 package prepare`: the convert items of the game's packages, run with
 # the Halo 1 and Map Pack converters (docs/apps/studio/studio-redesign.md).
@@ -52,7 +56,7 @@ sha2 = { workspace = true, features = ["asm"], optional = true }
 [features]
 # The windowed client's commands, as the `h2` bin's `desktop` feature has them.
 default = ["desktop"]
-desktop = ["dep:h1store", "dep:tags", "dep:hs", "dep:assets", "dep:map", "dep:xiso", "dep:h1map", "dep:h1convert", "dep:h1campaign", "dep:h1-assets", "dep:h1objects", "dep:sha2", "dep:sha2", "dep:cli-common", "cmd/desktop"]
+desktop = ["dep:studio-proto", "dep:agent-proto", "dep:serde_json", "dep:h1store", "dep:tags", "dep:hs", "dep:assets", "dep:map", "dep:xiso", "dep:h1map", "dep:h1convert", "dep:h1campaign", "dep:h1-assets", "dep:h1objects", "dep:sha2", "dep:sha2", "dep:cli-common", "cmd/desktop"]
 
 [dev-dependencies]
 tempfile = "3"

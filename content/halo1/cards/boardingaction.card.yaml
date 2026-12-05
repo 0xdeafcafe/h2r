@@ -1,0 +1,7 @@
+# boardingaction's menu picture camera (docs/tools/h1/level-cards.md).
+# Made by `h2 h1 cards --init` from the level's player spawns and BSP
+# bounds; edit freely.
+level: boardingaction
+eye: [-0.08, -20.8, 1.71]
+look_at: [9.87, -0.68, 1.15]
+fov: 60

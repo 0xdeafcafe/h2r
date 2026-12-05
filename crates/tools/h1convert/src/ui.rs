@@ -1,16 +1,17 @@
-//! A Halo 1 map's own card in the map list: its name, description and
-//! picture, as Halo 1's menu shows them, read from the disc's `ui.map`.
+//! A Halo 1 map's own card in the map list: its name and description, as
+//! Halo 1's menu shows them, read from the disc's `ui.map`. The picture is
+//! rendered from the level (`h2 h1 cards`, docs/tools/h1/level-cards.md),
+//! not taken from Halo 1's menu art.
 //!
-//! D (`ui.map` on the Xbox disc): the multiplayer map select draws
-//! `ui\shell\bitmaps\mp_map_grafix` (14 images, 256x128), names from
-//! `ui\shell\main_menu\mp_map_list` (`ustr`, 15 strings) and descriptions
-//! from `ui\shell\main_menu\multiplayer_type_select\mp_map_select\map_data`
-//! (13 strings), all three in the list order [`MP_ORDER`] (image 9 is
-//! Blood Gulch, image 0 Battle Creek). The campaign's are
-//! `ui\shell\bitmaps\sp_levels` (11 images), `ui\shell\main_menu\map_list`
-//! and `ui\shell\main_menu\solo_level_select\map_data`, in play order
-//! [`CAMPAIGN_ORDER`]. Every picture fills only the top-left
-//! [`PICTURE`] of its image (the rest is black on all 25).
+//! D (`ui.map` on the Xbox disc): the multiplayer map select's names are
+//! `ui\shell\main_menu\mp_map_list` (`ustr`, 15 strings) and its
+//! descriptions
+//! `ui\shell\main_menu\multiplayer_type_select\mp_map_select\map_data`
+//! (13 strings), both in the list order [`MP_ORDER`] (string 9 is Blood
+//! Gulch, string 0 Battle Creek). The campaign's are
+//! `ui\shell\main_menu\map_list` and
+//! `ui\shell\main_menu\solo_level_select\map_data`, in play order
+//! [`CAMPAIGN_ORDER`].
 
 use h1map::{Group, H1Map};
 
@@ -37,13 +38,8 @@ pub const MP_ORDER: [&str; 13] = [
 /// reads it).
 pub use h1_contract::campaign::CAMPAIGN_ORDER;
 
-/// The picture's part of each list image: width, height.
-pub const PICTURE: (u32, u32) = (139, 113);
-
-const MP_PICTURES: &str = "ui\\shell\\bitmaps\\mp_map_grafix";
 const MP_NAMES: &str = "ui\\shell\\main_menu\\mp_map_list";
 const MP_TEXT: &str = "ui\\shell\\main_menu\\multiplayer_type_select\\mp_map_select\\map_data";
-const SP_PICTURES: &str = "ui\\shell\\bitmaps\\sp_levels";
 const SP_NAMES: &str = "ui\\shell\\main_menu\\map_list";
 const SP_TEXT: &str = "ui\\shell\\main_menu\\solo_level_select\\map_data";
 
@@ -52,16 +48,12 @@ const SP_TEXT: &str = "ui\\shell\\main_menu\\solo_level_select\\map_data";
 pub struct Card {
     pub name: String,
     pub description: String,
-    /// [`PICTURE`]-sized RGBA.
-    pub rgba: Vec<u8>,
-    pub width: u32,
-    pub height: u32,
 }
 
 /// The multiplayer map `map`'s card, or `None` for a map the list hasn't.
 pub fn mp_card(ui: &H1Map, map: &str) -> Result<Option<Card>> {
     match MP_ORDER.iter().position(|m| *m == map) {
-        Some(i) => card(ui, i, MP_PICTURES, MP_NAMES, MP_TEXT).map(Some),
+        Some(i) => card(ui, i, MP_NAMES, MP_TEXT).map(Some),
         None => Ok(None),
     }
 }
@@ -69,12 +61,12 @@ pub fn mp_card(ui: &H1Map, map: &str) -> Result<Option<Card>> {
 /// The campaign level `level`'s card, or `None` for one the list hasn't.
 pub fn campaign_card(ui: &H1Map, level: &str) -> Result<Option<Card>> {
     match CAMPAIGN_ORDER.iter().position(|m| *m == level) {
-        Some(i) => card(ui, i, SP_PICTURES, SP_NAMES, SP_TEXT).map(Some),
+        Some(i) => card(ui, i, SP_NAMES, SP_TEXT).map(Some),
         None => Ok(None),
     }
 }
 
-fn card(ui: &H1Map, i: usize, pictures: &str, names: &str, text: &str) -> Result<Card> {
+fn card(ui: &H1Map, i: usize, names: &str, text: &str) -> Result<Card> {
     let find = |name: &str, group: &[u8; 4]| {
         ui.tags()
             .iter()
@@ -92,32 +84,7 @@ fn card(ui: &H1Map, i: usize, pictures: &str, names: &str, text: &str) -> Result
         .map(|s| tidy(s))
         .ok_or_else(|| Error::Ui(format!("{names} has no string {i}")))?;
     let description = strings(text)?.get(i).map(|s| tidy(s)).unwrap_or_default();
-    let t = find(pictures, b"bitm")?;
-    let bm =
-        h1map::bitmap::Bitmap::read(ui, t).map_err(|e| Error::Ui(format!("{pictures}: {e}")))?;
-    let image = bm
-        .images
-        .get(i)
-        .ok_or_else(|| Error::Ui(format!("{pictures} has no image {i}")))?;
-    let px = bm
-        .pixels(ui, i)
-        .map_err(|e| Error::Ui(format!("{pictures} [{i}]: {e}")))?;
-    let levels = h1_assets::bitmaps::decode::decode_image(image, px)
-        .map_err(|e| Error::Ui(format!("{pictures} [{i}]: {e}")))?;
-    let top = levels.first().ok_or(Error::Ui("no level".into()))?;
-    let (w, h) = (PICTURE.0.min(top.width), PICTURE.1.min(top.height));
-    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
-    for y in 0..h {
-        let at = (y * top.width * 4) as usize;
-        rgba.extend_from_slice(&top.rgba[at..at + (w * 4) as usize]);
-    }
-    Ok(Card {
-        name,
-        description,
-        rgba,
-        width: w,
-        height: h,
-    })
+    Ok(Card { name, description })
 }
 
 /// One line of a menu string: its lines joined (a word broken with a

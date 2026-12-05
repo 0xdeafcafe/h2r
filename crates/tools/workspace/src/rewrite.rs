@@ -343,6 +343,7 @@ impl PackageRewrite {
                 "campaigns: mainmenu holds its {} level pictures already",
                 table.len()
             );
+            cards.register_large(original, &table);
             cards.fill(table);
             return None;
         }
@@ -355,10 +356,12 @@ impl PackageRewrite {
                 "campaigns: {} level pictures from the packages cache",
                 receipt.table.len()
             );
+            cards.register_large(original, &receipt.table);
             cards.fill(receipt.table);
             return Some(overlay.materialise(original.to_vec()));
         }
         let added = kits::add_cards(original, &cards.cards)?;
+        cards.register_large(original, &added.table);
         let receipt = Receipt {
             key,
             map: Sha256::of(&[]),

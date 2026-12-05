@@ -174,6 +174,10 @@ pub enum Kind {
     /// paths that fill them (docs/tools/h1/asset-store.md, "The sandbox
     /// table"). Changes no map; the level build reads the set's tables.
     Sandbox,
+    /// A level's menu picture camera: a `card` YAML, one level per item
+    /// (docs/tools/h1/level-cards.md). Changes no map; `h2 h1 cards`
+    /// renders the level from it.
+    Card,
 }
 
 /// Who needs an item: the builder's choice, not the author's.
@@ -195,7 +199,7 @@ impl Kind {
         match self {
             Tag | Edits | Model | Animation | Rules | Variant | MapVariant | Map | MapPatch
             | Convert | TagDelta | Sandbox => ItemScope::Sim,
-            Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives | VrGrip | VrTuning | SkyClouds => ItemScope::Client,
+            Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives | VrGrip | VrTuning | SkyClouds | Card => ItemScope::Client,
             Playlist => ItemScope::Live,
             Data | Kit => ItemScope::PerFeature,
         }

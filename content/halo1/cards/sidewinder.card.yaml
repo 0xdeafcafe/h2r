@@ -1,0 +1,7 @@
+# sidewinder's menu picture camera (docs/tools/h1/level-cards.md).
+# Made by `h2 h1 cards --init` from the level's player spawns and BSP
+# bounds; edit freely.
+level: sidewinder
+eye: [43.02, 40.96, 4.78]
+look_at: [-0.05, -29.64, -2.77]
+fov: 60

@@ -1,0 +1,8 @@
+# a10's menu picture camera (docs/tools/h1/level-cards.md).
+# Made by `h2 h1 cards --init` from the level's player spawns and BSP
+# bounds; edit freely.
+level: a10
+eye: [-55.43, 0.8, 0.92]
+yaw: 0.43
+pitch: -5
+fov: 60

@@ -1,0 +1,7 @@
+# hangemhigh's menu picture camera (docs/tools/h1/level-cards.md).
+# Made by `h2 h1 cards --init` from the level's player spawns and BSP
+# bounds; edit freely.
+level: hangemhigh
+eye: [6.89, 15.08, -2.27]
+look_at: [21.52, -3.5, -4.73]
+fov: 60

@@ -1,0 +1,7 @@
+# infinity's menu picture camera (docs/tools/h1/level-cards.md).
+# Made by `h2 h1 cards --init` from the level's player spawns and BSP
+# bounds; edit freely.
+level: infinity
+eye: [-1.83, 52.42, 14.68]
+look_at: [0.79, -80.14, 13.41]
+fov: 60

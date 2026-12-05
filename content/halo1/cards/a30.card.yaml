@@ -1,0 +1,8 @@
+# a30's menu picture camera (docs/tools/h1/level-cards.md).
+# Made by `h2 h1 cards --init` from the level's player spawns and BSP
+# bounds; edit freely.
+level: a30
+eye: [31.65, -103.46, 59.63]
+yaw: 94.8
+pitch: -5
+fov: 60

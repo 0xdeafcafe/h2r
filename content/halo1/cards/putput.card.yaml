@@ -1,0 +1,7 @@
+# putput's menu picture camera (docs/tools/h1/level-cards.md).
+# Made by `h2 h1 cards --init` from the level's player spawns and BSP
+# bounds; edit freely.
+level: putput
+eye: [35.18, -28.19, 4.55]
+look_at: [7.09, -22.48, 1.79]
+fov: 60

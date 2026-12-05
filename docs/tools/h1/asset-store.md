@@ -308,7 +308,8 @@ things a sandbox changes beside its tags.
 ## Import CLI
 
 ```sh
-h2 import halo1 [iso] [--ce DIR]... [--data DIR] [--disc H2ISO] [--force] [--only <level>]... [--dry-run] [--no-halo2-check]
+h2 import halo1 [iso] [--ce DIR]... [--data DIR] [--disc H2ISO] [--force] [--only <level>]... [--dry-run] [--no-halo2-check] [--no-cards]
+h2 h1 cards [--only <level>]... [--data DIR]    # each level's menu picture (level-cards.md)
 h2 import halo1 --maps [iso] ...     # the per-map import slice 7 deletes
 h2 h1 store status [--data DIR]      # sources, levels, keys per group, variant files, errors
 h2 h1 store errors [--data DIR]      # errors.txt, by level
@@ -324,6 +325,7 @@ h2 tags build <store> <scenario> --sandbox <id> [--sandboxes DIR] --out <map>   
 | rerun | a source whose SHA-256 is in `sources.txt` under the current converters' version (`halo1/converter`, recorded by a run without `--only`) is skipped; `--force` converts all |
 | output | per source: keys new, reused, variant, skipped for the disc's; the conversion error count; whether the level is listed, then its errors |
 | weapon glyphs | every source opened (skipped or not) has its weapons drawn into `<data>/h1/weapon-glyphs.h1wg` when the set lacks them (`h1_assets::glyphs`; [button-icons.md](../../platform/input/button-icons.md), "Halo 1 weapon glyphs"); `--force` draws them all again; a weapon that cannot be drawn is named in the output |
+| cards | after the import, each listed level's menu picture is rendered from its card camera (`h2 h1 cards`, [level-cards.md](level-cards.md)); a run with no GPU adapter fails naming it. `--no-cards` skips it |
 | exit | non-zero when any level is not listed |
 
 `h2 import halo1` runs the three steps of [asset-store-levels.md](asset-store-levels.md)

@@ -512,14 +512,16 @@ fn real_import_is_found_by_the_game() {
                 "{m} not in the map list: {listed:?}"
             );
         }
-        // Each card is Halo 1's own: its name, description and picture.
+        // Each card's name and description are Halo 1's own; its picture
+        // is rendered from the level (`h2 h1 cards`), named once it is.
         for m in &mp {
             let dir = metadata.join(m);
             let text = std::fs::read_to_string(dir.join(content::manifest::MANIFEST_FILE)).unwrap();
             let man = content::Manifest::from_toml(&text).unwrap();
+            let rendered = dir.join(h1_cmd::PREVIEW_FILE).is_file();
             assert_eq!(
                 man.package.image.as_deref(),
-                Some(h1_cmd::PREVIEW_FILE),
+                rendered.then_some(h1_cmd::PREVIEW_FILE),
                 "{m}"
             );
             assert!(
@@ -529,8 +531,10 @@ fn real_import_is_found_by_the_game() {
                     .is_some_and(|d| !d.is_empty()),
                 "{m}"
             );
-            let png = std::fs::read(dir.join(h1_cmd::PREVIEW_FILE)).unwrap();
-            assert_eq!(content::manifest::image_signature(&png), Some("png"), "{m}");
+            if rendered {
+                let png = std::fs::read(dir.join(h1_cmd::PREVIEW_FILE)).unwrap();
+                assert_eq!(content::manifest::image_signature(&png), Some("png"), "{m}");
+            }
             eprintln!(
                 "  {m}: {:?}, {:?}",
                 man.package.name, man.package.description
