@@ -352,6 +352,10 @@ fn a_level_whose_closure_reaches_an_errored_key_is_listed_and_others_import() {
     s.add_level(entry("a30", &scnr_b)).unwrap();
     assert!(s.level("a10").is_none());
     assert!(s.level("a30").is_some());
+    // The game lists the entries without opening the store.
+    let listed = LevelEntry::list(s.root());
+    assert_eq!(listed.iter().map(|e| e.stem.as_str()).collect::<Vec<_>>(), ["a30"]);
+    assert_eq!(listed[0].scenario, scnr_b);
     assert!(s.is_errored(&sk));
     let text = std::fs::read_to_string(s.root().join("halo1/errors.txt")).unwrap();
     assert!(text.contains("error\ta10\tbitm\thalo1\\levels\\a10\\weird"), "{text}");

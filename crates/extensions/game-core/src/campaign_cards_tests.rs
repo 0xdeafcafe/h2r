@@ -249,7 +249,7 @@ fn native_bitmap_reads_mainmenu_resources_with_the_cards() {
         let table = Table::default();
         let rewrite = Cards(vec![picture.clone()], table.clone());
         let config = vfs::Config::new(data.clone(), 0x4D530064);
-        let mut vfs = crate::map_override::mount(config, &disc, Some(rewrite), None, &[]).unwrap();
+        let mut vfs = crate::map_override::mount(config, &disc, Some(rewrite), None).unwrap();
         let source = vfs.file_source(r"\Device\CdRom0\maps\mainmenu.map");
         assert!(matches!(source, Some(vfs::FileSource::Memory(_))));
         let vfs = Mutex::new(vfs);

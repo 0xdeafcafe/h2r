@@ -644,8 +644,6 @@ fn run_configured(
             })
             .unwrap_or_default();
     }
-    // Converted Halo 1 maps follow the sandbox chosen per game (h1_variants).
-    cfg.variants = h1_variants::mp_variants();
     cfg.content_maps = new_maps::mounted_packages();
     let uploading_sim = upload.is_some();
     let film_only_sim = upload.as_ref().filter(|config| config.film_only_host()).cloned();
@@ -707,17 +705,17 @@ fn run_configured(
     // The map select by category (docs/extensions/game/map-select.md), from the list
     // the main menu will build: the disc's maps and those packages.
     let _ = map_select::prepare_at_boot(&opts.data_root, &opts.disc, mods_not_shown);
-    // The Halo 1 maps' sandbox and the campaign's assets start as the
-    // settings say; the pregame screen changes them per game, and the VFS
-    // and the health model follow (h1_variants, docs/tools/h1/multiplayer/multiplayer.md).
-    h1_variants::init_from_store(&setting_defs::load(&opts.data_root, &[]).0);
+    // The sandbox levels load in starts as the settings say; the "Sandbox"
+    // row and `--set game.sandbox=` change it (`sandbox::install`, at
+    // registration), and the VFS's level backend reads it at each open
+    // (docs/tools/h1/asset-store.md, "Settings").
+    sandbox::set(setting_defs::game_sandbox(&setting_defs::load(&opts.data_root, &[]).0));
     // A second campaign (docs/extensions/h1-runtime/campaign-picker.md): read before the
-    // VFS mounts, which serves its converted maps.
+    // VFS mounts, which builds its levels from the store.
     let campaigns = campaigns::boot_state(&opts.data_root, &opts.disc);
-    let campaign_maps = campaigns
+    let store_campaign = campaigns
         .as_ref()
-        .map(|s| campaigns::host_maps(&opts.data_root, s))
-        .unwrap_or_default();
+        .is_some_and(|s| s.built.iter().any(|b| b.key == campaigns::HALO1_KEY));
     // The discoverable socket can adopt this boot's DVD on a file reload.
     let agent_socket = agent_glue::socket_from_env().or_else(|| {
         host.discoverable_agent.then(agent_glue::discoverable_socket).flatten()
@@ -746,9 +744,14 @@ fn run_configured(
     };
     let maps = map_override::dir();
     campaign_cache::configure(
-        &mut features, &loaded.runtime, &mut cfg, &campaign_maps, maps.as_deref(),
+        &mut features, &loaded.runtime, &mut cfg, store_campaign, maps.as_deref(),
     )?;
-    let packages = workspace::converted::halo1_metadata(&store_status::root(&opts.data_root));
+    // The packages folder the precision and HUD swaps read their manifests from.
+    let packages = map_override::packages_dir(&opts.data_root);
+    // The store's levels: built on open for the sandbox in force, on the
+    // disc's map paths and the data partition's level paths
+    // (docs/tools/h1/asset-store.md, "Build on load").
+    cfg.levels = store_status::level_serve(&opts.data_root, &content_set.loaded);
     // Our campaigns' level pictures, added to mainmenu as the VFS serves it
     // (docs/extensions/h1-runtime/campaign-picker.md, "Pictures").
     let cards = campaigns.as_ref().and_then(|s| {
@@ -798,7 +801,6 @@ fn run_configured(
         &opts.disc,
         rewrites,
         maps.as_deref(),
-        &campaign_maps,
         reload_mount.is_ok()
             && features.switches().feature("agent", true)
             && features.switches().feature(agent::sim::calls::FEATURE, true),
@@ -842,14 +844,13 @@ fn run_configured(
     if let (Some(vfs), Some(gate)) = (k.vfs(), &map_gate) {
         let disc = opts.disc.clone();
         let maps = new_maps::mounted_packages();
-        let variants = h1_variants::mp_variants();
         // A member builds a map variant from its own disc, the AI ground
         // with it (docs/extensions/forge/forge-firefight.md, "Playing it").
         gate.on_build(Box::new(game::map_variant::build_document));
         gate.on_prepare(Box::new(move |id| {
             // The package this game loads, for a replica's Firefight genesis.
             game::map_variant::set_loaded(Some(id));
-            if maps.has_id(id) || variants.has_id(id) {
+            if maps.has_id(id) {
                 Ok(())
             } else {
                 Err(format!("map {id} has no playable slot on this console"))

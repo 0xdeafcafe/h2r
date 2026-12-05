@@ -4,7 +4,6 @@
 #![deny(unsafe_code)]
 
 mod backend;
-mod campaign_maps;
 mod clone;
 mod content_maps;
 mod dir_disc;
@@ -29,12 +28,11 @@ mod stream;
 pub mod level_map;
 pub mod store_map;
 mod types;
-mod variants;
+mod package_files;
 mod write_behind;
 pub use write_behind::write_failures;
 
 pub use backend::Backend;
-pub use campaign_maps::CampaignMapsBackend;
 pub use clone::clone_or_copy;
 pub use content_maps::{ContentMap, ContentMaps};
 pub use dir_disc::{AnyDisc, DirDiscBackend, open_disc, open_disc_with_mapping};
@@ -54,11 +52,9 @@ pub use path::{Namespace, validate_fatx_name, validate_fatx_path, wildcard_match
 pub use state::{MAX_CARRIED_BYTES, SavedFile, StateError, VfsState};
 pub use status::{Error, Result};
 pub use stream::{ReadAt, StreamFile, StreamReader};
-mod map_source;
-pub use map_source::MapSource;
 pub use store_map::StoreMapBackend;
 pub use types::*;
-pub use variants::{ContentVariants, SandboxChoice, VariantFile, VariantFiles, VariantPair};
+pub use package_files::PackageFiles;
 
 use std::{
     collections::{BTreeMap, HashSet},
@@ -92,9 +88,11 @@ pub struct Config {
     pub utility_partition: u8,
     /// Additional logical space per cache partition for native campaign slots.
     pub extra_cache_bytes: u32,
-    /// Converted maps on the data partition served by a sandbox choice
-    /// ([`VariantFiles`]); empty unless the boot registers some.
-    pub variants: ContentVariants,
+    /// The tag store's levels, served by (level, sandbox)
+    /// ([`level_map::LevelMapBackend`], docs/tools/h1/asset-store.md "Build
+    /// on load"): on the data partition at the paths its table names here;
+    /// the boot lays the DVD's over the disc. `None` serves no store level.
+    pub levels: Option<level_map::LevelServe>,
     /// Independent paths for installed multiplayer packages.
     pub content_maps: ContentMaps,
     /// Map packages (normally `<data>/maps`) served over the Multiplayer
@@ -140,7 +138,7 @@ impl Config {
             title_id,
             utility_partition: 5,
             extra_cache_bytes: 0,
-            variants: ContentVariants::default(),
+            levels: None,
             content_maps: ContentMaps::default(),
             map_packages: None,
             mmap_disc: false,
@@ -343,17 +341,41 @@ impl Vfs {
             }
             let device = format!("\\Device\\Harddisk0\\{name}");
             if partition == 1 {
-                let variants = config.variants.clone();
+                // The store's multiplayer levels sit over the packages, at
+                // the content paths their table names.
+                fn with_levels(
+                    vfs: &mut Vfs,
+                    device: &str,
+                    levels: Option<&level_map::LevelServe>,
+                    b: impl Backend + 'static,
+                ) -> Result<()> {
+                    match levels {
+                        Some(l) => vfs.mount(
+                            device,
+                            level_map::LevelMapBackend::on_paths(
+                                b,
+                                l.root.clone(),
+                                l.builds.clone(),
+                                l.active.clone(),
+                                l.paths.clone(),
+                            ),
+                        ),
+                        None => vfs.mount(device, b),
+                    }
+                }
+                let levels = config.levels.as_ref();
                 match &config.map_packages {
                     Some(root) => {
                         let library = content::Library::open(root);
                         let packages =
                             PackageBackend::over_map_pack(backend, library, config.title_id);
-                        vfs.mount(&device, VariantFiles::new(packages, variants))?
+                        with_levels(&mut vfs, &device, levels, packages)?
                     }
-                    None => vfs.mount(
+                    None => with_levels(
+                        &mut vfs,
                         &device,
-                        VariantFiles::new(backend, variants).with_packages(
+                        levels,
+                        PackageFiles::new(backend).with_packages(
                             config.content_maps.clone(),
                             &config.data_root.join("maps"),
                             config.server_maps.clone(),

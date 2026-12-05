@@ -1083,13 +1083,12 @@ mod tests {
         assert_eq!(drawn(&m, DISPLAY_LIST, -1), None);
     }
 
-    /// The Halo 1 choices are made per game on the Halo 1 options screens
+    /// The sandbox is chosen per game on the pregame screens
     /// (`crate::h1_options`), not in Settings.
     #[test]
-    fn the_halo1_choices_are_not_on_the_video_screen() {
-        use crate::setting_defs::{HALO1_ASSETS, HALO1_HUD, HALO1_SANDBOX};
+    fn the_sandbox_is_not_on_the_video_screen() {
         let m = all();
-        for key in [HALO1_SANDBOX.key, HALO1_ASSETS.key, HALO1_HUD.key] {
+        for key in [crate::setting_defs::GAME_SANDBOX.key] {
             assert!(
                 !m.rows(DISPLAY_LIST).iter().any(|r| r.kind == RowKind::Setting(key)),
                 "{key}"

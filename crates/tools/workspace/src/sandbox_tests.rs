@@ -393,3 +393,17 @@ fn sandbox_shipped_package_items_check() {
         assert!((builder(Kind::Sandbox).unwrap().check)(&wrong).is_err());
     }
 }
+
+#[test]
+fn sandbox_the_boot_reads_the_sets_sandbox_items() {
+    let content = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content");
+    let loaded: Vec<crate::Loaded> = ["core", "halo1"]
+        .iter()
+        .map(|p| crate::Loaded::from_dir(&content.join(p)).unwrap())
+        .collect();
+    let (set, lines) = crate::sandbox::of_set(&loaded);
+    assert!(lines.is_empty(), "{lines:?}");
+    let ids: Vec<&str> = set.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(ids, ["halo2", "halo1"]);
+    assert!(crate::sandbox::of_set(&[]).0.is_empty());
+}

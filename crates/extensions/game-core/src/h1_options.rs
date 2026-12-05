@@ -1,62 +1,55 @@
-//! The Halo 1 / Halo 2 options a game on a Halo 1 map is played with, as
-//! rows on a pre-game screen (docs/tools/h1/multiplayer/multiplayer.md "Halo 1
-//! options", docs/tools/h1/campaign/campaign.md §5).
+//! The sandbox a level is played in, as one "Sandbox" row on the pregame
+//! screens (docs/tools/h1/asset-store.md, "Settings").
 //!
 //! - **Campaign:** on the Skulls page between the difficulty and a Halo 1
 //!   level (`crate::skulls_screen`), under Start Level and above the
-//!   skulls: [`CAMPAIGN`]. A on one opens the value picker.
-//! - **Multiplayer:** a "Halo 1 Options..." row on a custom game's Game
-//!   Setup dialog, next to the map and game type, while the chosen map is
-//!   a converted Halo 1 map (`crate::h1_options_row`), opens the Halo 1
-//!   Options page ([`page`]): the shared settings dialog
-//!   (`crate::ui_kit::settings`) its doc declares,
-//!   `content/ui/screens/h1-options.yaml`, with a row per [`MULTIPLAYER`]
-//!   option, each its name and its choice ("Sandbox  Halo 1"). Its header
-//!   (icon, name and what the window is for) stays whatever has the
-//!   focus; the focused row's help is under the rows, and the value picker
-//!   A opens says what the option does and what each choice means
-//!   (docs/extensions/game/ui-builder.md "The settings dialog").
+//!   skulls: [`CAMPAIGN`]. A on it opens the value picker.
+//! - **Multiplayer:** a "Sandbox..." row on a custom game's Game Setup
+//!   dialog, next to the map and game type, for every map
+//!   (`crate::h1_options_row`), opens the Sandbox page ([`page`]): the
+//!   shared settings dialog (`crate::ui_kit::settings`) its doc declares,
+//!   `content/ui/screens/h1-options.yaml`, with the [`MULTIPLAYER`] row, its
+//!   name and its choice ("Sandbox  Halo 1"). The focused row's help is
+//!   under the rows, and the value picker A opens says what the option does
+//!   and what each choice means (docs/extensions/game/ui-builder.md "The
+//!   settings dialog").
 //!
-//! Each row is one setting of the store with two choices, Halo 1's and
-//! Halo 2's ([`OptionRow`]). A opens the value picker on either page. Left
-//! or right changes the choice directly. The store saves it, and
-//! ([`install_switches`]) moves the run's switch at once:
-//!
-//! | Setting | Switch | Takes effect |
-//! |---|---|---|
-//! | `multiplayer.halo1_sandbox` | `crate::h1_variants::set_mp_sandbox` | the map's next load |
-//! | `campaign.halo1_assets` | `crate::h1_variants::set_campaign_assets` | the level's next load |
-//! | `halo1.hud` | `crate::hud::set_choice` | the next game start |
-//!
-//! None of these is in Settings any more: the Video screen's "Halo 1 Maps"
-//! row is gone, since the choice is made per game here.
+//! The row is the `game.sandbox` setting ([`OptionRow`]): the level's own
+//! game ("Native"), or a sandbox of the set. A opens the value picker on
+//! either page; left or right steps to the next choice. The store saves it
+//! and ([`install_switches`]) `crate::sandbox::set` puts it in force at
+//! once: the vfs level backend reads it at the level's next open. The
+//! health model and the HUD follow the image that open serves, not this
+//! row.
 
 use std::sync::Arc;
 
-use settings::{Def, Store, Value};
+use settings::{Choice, Def, Kind, Store, Value};
 
-use crate::setting_defs::{self, HALO1_ASSETS, HALO1_HUD, HALO1_SANDBOX};
+use crate::setting_defs::GAME_SANDBOX;
 use crate::ui_kit::ids::{self, Family};
 use crate::ui_kit::screen::KitScreen;
 use crate::ui_kit::settings::Bindings;
 
-/// The Skulls page's option rows' string ids: per row its two labels and
-/// its description.
+/// The Skulls page's option rows' string ids: per row a label per choice
+/// and its description.
 pub const IDS: Family = ids::family("h1 options");
 /// The multiplayer page's string ids ([`page`]).
 pub const PAGE_IDS: Family = ids::family("h1-options");
 /// Rows' strings start here, [`PER_ROW`] ids each.
 const ROW_IDS: u32 = 4;
-const PER_ROW: u32 = 3;
+/// Most choices a row has.
+const MAX_CHOICES: u32 = 3;
+const PER_ROW: u32 = MAX_CHOICES + 1;
 
-/// One option: a setting of two choices, Halo 1's then Halo 2's.
+/// One option: a setting of a few choices.
 pub struct OptionRow {
     pub def: &'static Def,
     /// The row's name, before its value ("Sandbox: Halo 1").
     pub label: &'static str,
-    /// What each choice means, Halo 1's then Halo 2's, read after "Halo 1:" and
-    /// "Halo 2:"; short, for the five lines of the description pane.
-    pub means: [&'static str; 2],
+    /// What each choice means, in the setting's order, read after the
+    /// choice's name; short, for the five lines of the description pane.
+    pub means: &'static [&'static str],
     /// What the value picker A opens says: what the option does, what
     /// each choice means and when it takes effect, in a few short
     /// sentences (`crate::ui_kit::settings::EXPLAIN_UNITS` at most). The
@@ -78,51 +71,23 @@ impl std::fmt::Debug for OptionRow {
 }
 
 pub static SANDBOX: OptionRow = OptionRow {
-    def: &HALO1_SANDBOX,
+    def: &GAME_SANDBOX,
     label: "Sandbox",
-    means: [
-        "its weapons, vehicles and health packs.",
-        "Halo 2's nearest ones, and its health. From the next game.",
-    ],
-    explain: "Which weapons, vehicles and health this map plays with. \
-              Halo 1 keeps its own, health packs included. Halo 2 swaps in \
-              Halo 2's nearest weapons and vehicles, and its health. \
-              From the next game.",
-};
-
-pub static ASSETS: OptionRow = OptionRow {
-    def: &HALO1_ASSETS,
-    label: "Assets",
-    means: [
-        "its characters, weapons and vehicles.",
-        "Halo 2's; cutscenes stay Halo 1's. From the next level.",
-    ],
-    explain: "Which characters, weapons and vehicles this level uses. \
-              Halo 1 keeps its own. Halo 2 swaps in Halo 2's; the \
-              cutscenes stay Halo 1's. Changes from the next level.",
-};
-
-pub static HUD: OptionRow = OptionRow {
-    def: &HALO1_HUD,
-    label: "HUD",
-    means: [
-        "its shield and health meters, motion tracker and ammo counter.",
-        "Halo 2's. From the next game.",
-    ],
-    explain: "Which HUD you play with. Halo 1 shows its own shield and \
-              health meters, motion tracker and ammo counter. Halo 2 \
-              shows Halo 2's. Changes from the next game.",
+    means: &["its own game's.", "Halo 1's.", "Halo 2's."],
+    explain: "Which game's weapons, vehicles, characters and health this \
+              level plays with. Native keeps the level's own game's. Halo 1 \
+              or Halo 2 swaps in that game's. From the next load.",
 };
 
 /// The campaign's options, above the skulls on the Skulls page.
-pub static CAMPAIGN: &[&OptionRow] = &[&ASSETS, &HUD];
-/// A multiplayer game's options, on the Halo 1 Options page: its doc's
-/// rows, in order.
-pub static MULTIPLAYER: &[&OptionRow] = &[&SANDBOX, &HUD];
+pub static CAMPAIGN: &[&OptionRow] = &[&SANDBOX];
+/// A multiplayer game's options, on the Sandbox page: its doc's rows, in
+/// order.
+pub static MULTIPLAYER: &[&OptionRow] = &[&SANDBOX];
 /// Every row, each once: the order its strings are numbered in.
-pub static ALL: &[&OptionRow] = &[&SANDBOX, &ASSETS, &HUD];
+pub static ALL: &[&OptionRow] = &[&SANDBOX];
 
-const _: () = assert!(ROW_IDS + PER_ROW * 3 <= IDS.len);
+const _: () = assert!(ROW_IDS + PER_ROW * 1 <= IDS.len);
 
 fn index(row: &OptionRow) -> u32 {
     ALL.iter()
@@ -130,36 +95,45 @@ fn index(row: &OptionRow) -> u32 {
         .expect("every option is in ALL") as u32
 }
 
-/// The label id of `row` showing its choice (`halo1` or not).
-pub fn label_id(row: &OptionRow, halo1: bool) -> u32 {
-    IDS.base + ROW_IDS + PER_ROW * index(row) + u32::from(!halo1)
+/// `row`'s choices, in order.
+pub fn choices(row: &OptionRow) -> &'static [Choice] {
+    match row.def.kind {
+        Kind::Choice(c) => c,
+        _ => panic!("{}: an option row is a choice", row.def.key),
+    }
+}
+
+/// The label id of `row` showing its choice `i`.
+pub fn label_id(row: &OptionRow, i: usize) -> u32 {
+    IDS.base + ROW_IDS + PER_ROW * index(row) + (i as u32).min(MAX_CHOICES - 1)
 }
 
 /// The description id of `row`.
 pub fn description_id(row: &OptionRow) -> u32 {
-    IDS.base + ROW_IDS + PER_ROW * index(row) + 2
+    IDS.base + ROW_IDS + PER_ROW * index(row) + MAX_CHOICES
 }
 
-/// A choice's name.
-pub fn choice(halo1: bool) -> &'static str {
-    if halo1 { "Halo 1" } else { "Halo 2" }
+/// `row`'s label showing choice `i`: "Sandbox: Halo 1".
+pub fn label(row: &OptionRow, i: usize) -> String {
+    format!("{}: {}", row.label, choices(row)[i].label)
 }
 
-/// `row`'s label showing a choice: "Assets: Halo 1".
-pub fn label(row: &OptionRow, halo1: bool) -> String {
-    format!("{}: {}", row.label, choice(halo1))
-}
-
-/// `row`'s description: both choices, said plainly.
+/// `row`'s description: every choice, said plainly.
 pub fn description(row: &OptionRow) -> String {
-    format!("Halo 1: {} Halo 2: {}", row.means[0], row.means[1])
+    choices(row)
+        .iter()
+        .zip(row.means)
+        .map(|(c, m)| format!("{}: {m}", c.label))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 static STRINGS: std::sync::LazyLock<Vec<(u32, String)>> = std::sync::LazyLock::new(|| {
     let mut v = Vec::new();
     for r in ALL {
-        v.push((label_id(r, true), label(r, true)));
-        v.push((label_id(r, false), label(r, false)));
+        for i in 0..choices(r).len() {
+            v.push((label_id(r, i), label(r, i)));
+        }
         v.push((description_id(r), description(r)));
     }
     v
@@ -170,84 +144,64 @@ pub fn strings() -> Vec<(u32, &'static str)> {
     STRINGS.iter().map(|(i, t)| (*i, t.as_str())).collect()
 }
 
-/// Whether `row` is on Halo 1's choice in `store`.
-pub fn is_halo1(store: &Store, row: &OptionRow) -> bool {
-    setting_defs::is_halo1(store, row.def)
+/// The index of `row`'s choice in `store`.
+pub fn current(store: &Store, row: &OptionRow) -> usize {
+    let v = match store.get(row.def.key) {
+        Some(Value::Int(v)) => v,
+        _ => match row.def.default {
+            Value::Int(v) => v,
+            _ => 0,
+        },
+    };
+    choices(row).iter().position(|c| c.value == v).unwrap_or(0)
 }
 
-/// Steps `row` to its other choice (either direction: two choices), saved
-/// at once; what to log.
-pub fn step(store: &Store, row: &OptionRow) -> String {
-    let to = if is_halo1(store, row) {
-        setting_defs::HALO2
-    } else {
-        setting_defs::HALO1
-    };
-    let name = if to == setting_defs::HALO1 {
-        "Halo 1"
-    } else {
-        "Halo 2"
-    };
-    match store.set(row.def.key, Value::Int(to)) {
+/// The name of `row`'s choice in `store` ("Halo 1").
+pub fn current_label(store: &Store, row: &OptionRow) -> &'static str {
+    choices(row)[current(store, row)].label
+}
+
+/// Sets `row` to its choice `i`, saved at once; what to log.
+pub fn choose(store: &Store, row: &OptionRow, i: usize) -> String {
+    let c = &choices(row)[i.min(choices(row).len() - 1)];
+    match store.set(row.def.key, Value::Int(c.value)) {
         Ok(o) if !o.changed => format!(
-            "h1 options: {} stays {} (locked by its variable)",
+            "h1 options: {} stays {}",
             row.def.key,
-            if is_halo1(store, row) {
-                "Halo 1"
-            } else {
-                "Halo 2"
-            }
+            current_label(store, row)
         ),
         Ok(o) => match o.not_saved {
-            None => format!("h1 options: {} -> {name}", row.def.key),
-            Some(why) => format!("h1 options: {} -> {name}; not saved: {why}", row.def.key),
+            None => format!("h1 options: {} -> {}", row.def.key, c.label),
+            Some(why) => format!("h1 options: {} -> {}; not saved: {why}", row.def.key, c.label),
         },
         Err(e) => format!("h1 options: {}: {e}", row.def.key),
     }
 }
 
-/// The value picker's pick for `row`: Halo 1 then Halo 2, the one held
-/// focused, both choices' meanings on the right.
+/// Steps `row` to its next choice, wrapping, saved at once; what to log.
+pub fn step(store: &Store, row: &OptionRow) -> String {
+    choose(store, row, (current(store, row) + 1) % choices(row).len())
+}
+
+/// The value picker's pick for `row`: its choices in order, the one held
+/// focused, what they mean on the right.
 pub fn pick(store: &Arc<Store>, row: &'static OptionRow) -> crate::ui_kit::picker::Pick {
     let held = Arc::clone(store);
-    let set = Arc::new(move |i: usize| {
-        if (i == 0) == is_halo1(&held, row) {
-            format!("h1 options: {} stays {}", row.def.key, choice(i == 0))
-        } else {
-            step(&held, row)
-        }
-    });
+    let set = Arc::new(move |i: usize| choose(&held, row, i));
     crate::ui_kit::picker::Pick::new(
         row.label,
-        vec![choice(true).to_string(), choice(false).to_string()],
-        usize::from(!is_halo1(store, row)),
+        choices(row).iter().map(|c| c.label.to_string()).collect(),
+        current(store, row),
         row.explain,
         set,
     )
     .over(crate::ui_kit::view::Opener::GAME_SETUP)
 }
 
-/// Moves the run's switch for `def` to `halo1`.
-fn switch(def: &Def, halo1: bool) {
-    if def.key == HALO1_SANDBOX.key {
-        crate::h1_variants::set_mp_sandbox(halo1);
-    } else if def.key == HALO1_ASSETS.key {
-        crate::h1_variants::set_campaign_assets(halo1);
-    } else if def.key == HALO1_HUD.key {
-        crate::hud::set_choice(halo1);
-    }
-}
-
-/// Sets every switch from `store` now, and again each time a choice
-/// changes. Once, at boot.
+/// Puts `game.sandbox` in force from `store` now, and again each time it
+/// changes (`crate::sandbox::install`). Once, at boot.
 pub fn install_switches(store: &Store) {
-    for r in ALL {
-        let def = r.def;
-        switch(def, is_halo1(store, r));
-        store.on_change(def.key, move |v| {
-            switch(def, !matches!(v, Value::Int(setting_defs::HALO2)));
-        });
-    }
+    crate::sandbox::install(store);
 }
 
 /// The rows' part of a screen that shows `rows` first: row `row`'s option.
@@ -258,11 +212,11 @@ pub fn option_at(rows: &[&'static OptionRow], row: i16) -> Option<&'static Optio
 /// The multiplayer screen's id for `Open` rows and the loader registry.
 pub const SCREEN: &str = "h1-options";
 
-/// The Halo 1 Options page over `store`: the shared settings dialog
+/// The Sandbox page over `store`: the shared settings dialog
 /// (`crate::ui_kit::settings`) its doc declares,
-/// `content/ui/screens/h1-options.yaml`: its header, a row per
-/// [`MULTIPLAYER`] option ("Halo 1" or "Halo 2" in its value column), and
-/// the Game Setup row's text and help (`settings.caller`). Its class is
+/// `content/ui/screens/h1-options.yaml`: its header, the [`MULTIPLAYER`]
+/// row (the choice's name in its value column), and the Game Setup row's
+/// text and help (`settings.caller`). Its class is
 /// `features.h1-options-screen` (`crate::h1_options_row::SCREEN_FEATURE`).
 pub fn page(store: Arc<Store>) -> KitScreen {
     crate::ui_kit::settings::screen(
@@ -298,17 +252,18 @@ mod tests {
     }
 
     #[test]
-    fn each_screen_lists_its_options_halo1_first_by_default() {
+    fn each_screen_lists_the_sandbox_row_native_by_default() {
         let s = Store::defaults(DEFS);
-        let names: Vec<&str> = MULTIPLAYER.iter().map(|r| r.label).collect();
-        assert_eq!(names, ["Sandbox", "HUD"]);
-        let names: Vec<&str> = CAMPAIGN.iter().map(|r| r.label).collect();
-        assert_eq!(names, ["Assets", "HUD"]);
-        for r in ALL {
-            assert!(is_halo1(&s, r), "{}", r.label);
+        for rows in [MULTIPLAYER, CAMPAIGN] {
+            let names: Vec<&str> = rows.iter().map(|r| r.label).collect();
+            assert_eq!(names, ["Sandbox"]);
         }
-        assert_eq!(label(&SANDBOX, true), "Sandbox: Halo 1");
-        assert_eq!(label(&HUD, false), "HUD: Halo 2");
+        assert_eq!(current(&s, &SANDBOX), 0);
+        assert_eq!(current_label(&s, &SANDBOX), "Native");
+        assert_eq!(label(&SANDBOX, 1), "Sandbox: Halo 1");
+        assert_eq!(label(&SANDBOX, 2), "Sandbox: Halo 2");
+        let names: Vec<&str> = choices(&SANDBOX).iter().map(|c| c.name).collect();
+        assert_eq!(names, ["native", "halo1", "halo2"], "the sandbox ids");
     }
 
     #[test]
@@ -320,8 +275,7 @@ mod tests {
         assert_eq!(ids.len(), v.len());
         assert!(ids.iter().all(|i| IDS.owns(*i)));
         assert!(ids.iter().all(|i| crate::layout_glue::is_ours(*i)));
-        assert_ne!(label_id(&SANDBOX, true), label_id(&SANDBOX, false));
-        assert_ne!(label_id(&SANDBOX, false), label_id(&ASSETS, true));
+        assert_ne!(label_id(&SANDBOX, 0), label_id(&SANDBOX, 1));
         // A description fits the pane's five lines (the kit's disc check
         // measures it; a skull's, at most 140, does).
         for r in ALL {
@@ -329,19 +283,18 @@ mod tests {
             assert!(d.encode_utf16().count() <= 120, "{d}");
         }
         assert_eq!(
-            description(&HUD),
-            "Halo 1: its shield and health meters, motion tracker and ammo counter. \
-             Halo 2: Halo 2's. From the next game."
+            description(&SANDBOX),
+            "Native: its own game's. Halo 1: Halo 1's. Halo 2: Halo 2's."
         );
     }
 
-    /// The multiplayer page is the shared settings dialog: its rows are
-    /// [`MULTIPLAYER`]'s, each its name and its choice alone in Quick
-    /// Options' two columns, its header the same whatever has the focus,
-    /// and the focused row's help under the rows.
+    /// The multiplayer page is the shared settings dialog: its row is
+    /// [`MULTIPLAYER`]'s, its name and its choice alone in Quick Options'
+    /// two columns, its header the same whatever has the focus, and the
+    /// focused row's help under the rows.
     #[test]
     fn the_multiplayer_page_is_the_shared_settings_dialog() {
-        use crate::ui_kit::dialog::{DialogBase, SETTINGS_HELP_TEXT, icon, quick_icon};
+        use crate::ui_kit::dialog::{DialogBase, SETTINGS_HELP_TEXT};
         use crate::ui_kit::spec::{Describe, ScreenSpec, ValueStyle};
         let d = doc();
         let keys: Vec<&str> = d.rows.values().filter_map(|r| r.setting.as_deref()).collect();
@@ -360,28 +313,19 @@ mod tests {
         assert_eq!(dialog.rows, s.rows);
         assert_eq!(s.description.map(|b| b.rect), Some(SETTINGS_HELP_TEXT.rect));
         let (label, value) = s.rows[0].cells(s.style);
-        assert_eq!((label.as_str(), value.as_deref()), ("Sandbox", Some("Halo 1")));
+        assert_eq!((label.as_str(), value.as_deref()), ("Sandbox", Some("Native")));
         assert_eq!(s.help, None, "no page line in place of the rows'");
-        assert_eq!(s.art, [quick_icon(icon::named("halo1").unwrap())]);
-        assert_eq!(Rows::picture_image(&p), Some(icon::named("halo1").unwrap()));
-        let texts: Vec<&str> = s.texts.iter().map(|t| t.text.as_str()).collect();
-        // The about line is the Game Setup row's help: the two always agree.
         let caller = d.settings.clone().and_then(|s| s.caller).expect("a caller");
-        assert_eq!(texts, ["This Halo 1 map", caller.help.as_str()]);
-        assert_eq!(
-            caller.help,
-            "Play this Halo 1 map with Halo 1's weapons and HUD, or Halo 2's."
-        );
+        assert_eq!(caller.label, "Sandbox...");
         for (row, r) in d.rows.values().enumerate() {
             let focused = ScreenSpec {
                 focus: row,
                 ..s.clone()
             };
             assert_eq!(focused.description_text(), r.help.clone());
-            assert_eq!((focused.art.clone(), focused.texts.clone()), (s.art.clone(), s.texts.clone()));
             assert!(Rows::description(&p, row as i16).is_some_and(|id| PAGE_IDS.owns(id)));
         }
-        assert_eq!(Rows::description(&p, 2), None);
+        assert_eq!(Rows::description(&p, 1), None);
         // The Game Setup row's text and help are the page's own slots.
         assert_ne!(p.row_label_id(), p.title());
         assert!(p.row_help_id().is_some_and(|id| PAGE_IDS.owns(id)));
@@ -408,8 +352,8 @@ mod tests {
         }
     }
 
-    /// Left and right each step to the other choice, A opens the value
-    /// picker whose choice is saved too; a store loaded again has it.
+    /// Left and right step through the choices, A opens the value picker
+    /// whose choice is saved too; a store loaded again has it.
     #[test]
     fn stepping_saves_and_a_new_run_reads_it() {
         use crate::ui_kit::spec::Describe;
@@ -420,61 +364,37 @@ mod tests {
             let spec = p.spec();
             spec.rows[row].cells(spec.style).1.unwrap_or_default()
         };
-        assert_eq!(value(0), "Halo 1");
+        assert_eq!(value(0), "Native");
         let line = p.sideways(0, true).unwrap();
-        assert!(line.contains("multiplayer.halo1_sandbox ->"), "{line}");
-        assert_eq!(value(0), "Halo 2");
-        // A opens the value picker on HUD: Halo 1 then Halo 2, Halo 1
-        // held, its explanation on the right; choosing Halo 2 there saves
-        // it.
-        assert_eq!(p.press(1), Chosen::Open(crate::ui_kit::picker::NAME));
-        let pick = crate::ui_kit::picker::current().expect("the picker's pick");
-        assert_eq!(pick.title, "HUD");
-        assert_eq!(pick.values, ["Halo 1", "Halo 2"]);
-        assert_eq!(pick.current, 0);
-        assert_eq!(pick.description, HUD.explain);
-        assert!((pick.set)(1).contains("halo1.hud ->"));
-        let again = store_at(&dir);
-        assert_eq!(setting_defs::halo1_sandbox(&again), "h2");
-        assert!(!is_halo1(&again, &HUD));
-        p.sideways(0, false).unwrap();
+        assert!(line.contains("game.sandbox"), "{line}");
         assert_eq!(value(0), "Halo 1");
-        assert_eq!(p.press(2), Chosen::Nothing, "no such row");
+        assert_eq!(p.press(0), Chosen::Open(crate::ui_kit::picker::NAME));
+        let pick = crate::ui_kit::picker::current().expect("the picker's pick");
+        assert_eq!(pick.title, "SANDBOX");
+        assert_eq!(pick.values, ["Native", "Halo 1", "Halo 2"]);
+        assert_eq!(pick.current, 1);
+        assert_eq!(pick.description, SANDBOX.explain);
+        assert!((pick.set)(2).contains("game.sandbox -> Halo 2"));
+        let again = store_at(&dir);
+        assert_eq!(crate::setting_defs::game_sandbox(&again), "halo2");
+        assert_eq!(p.press(1), Chosen::Nothing, "no such row");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// The switches follow the store at boot and on every change.
+    /// The sandbox in force follows the store at boot and on every change.
     #[test]
-    fn the_switches_follow_each_choice() {
-        let _g = crate::hud::TEST_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+    fn the_sandbox_follows_each_choice() {
+        let _g = crate::sandbox::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = scratch("switch");
         let s = store_at(&dir);
         install_switches(&s);
-        assert!(crate::hud::halo1_chosen());
-        assert!(crate::h1_variants::mp_sandbox_halo1());
-        step(&s, &HUD);
-        assert!(!crate::hud::halo1_chosen());
+        assert_eq!(crate::sandbox::get(), "native");
         step(&s, &SANDBOX);
-        assert!(!crate::h1_variants::mp_sandbox_halo1());
-        step(&s, &ASSETS);
-        assert!(!crate::h1_variants::campaign_assets_halo1());
-        for r in ALL {
-            step(&s, r);
-        }
-        assert!(crate::hud::halo1_chosen());
-        assert!(crate::h1_variants::mp_sandbox_halo1());
-        assert!(crate::h1_variants::campaign_assets_halo1());
+        assert_eq!(crate::sandbox::get(), "halo1");
+        step(&s, &SANDBOX);
+        assert_eq!(crate::sandbox::get(), "halo2");
+        step(&s, &SANDBOX);
+        assert_eq!(crate::sandbox::get(), "native", "wraps");
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn a_variable_locks_a_choice_and_the_row_says_so() {
-        let env = |k: &str| (k == "H2_HALO1_HUD").then(|| "halo2".to_string());
-        let s = Store::load(DEFS, None, &env, &[]).0;
-        assert!(!is_halo1(&s, &HUD));
-        let line = step(&s, &HUD);
-        assert!(line.contains("stays Halo 2"), "{line}");
     }
 }

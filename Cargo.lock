@@ -1405,6 +1405,7 @@ dependencies = [
  "h1convert",
  "h1map",
  "h1objects",
+ "h1store",
  "host-dirs",
  "image",
  "libc",
@@ -1425,6 +1426,7 @@ dependencies = [
  "time",
  "toml 0.9.12+spec-1.1.0",
  "vfs",
+ "workspace",
  "xiso",
 ]
 
@@ -3258,6 +3260,7 @@ dependencies = [
  "gfx",
  "guest-layout",
  "h1-contract",
+ "h1store",
  "hooks",
  "hot-render",
  "hot-tags",

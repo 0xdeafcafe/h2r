@@ -14,6 +14,51 @@ pub use content::store::tags_root as root;
 /// main menu (the cache slots 0 to 2, docs/runtime/cache-slots.md).
 pub const FIRST_MAPS: [&str; 3] = ["shared", "single_player_shared", "mainmenu"];
 
+/// The store's levels as the VFS's level backend serves them
+/// (docs/tools/h1/asset-store.md, "Build on load"): built for the sandbox
+/// in force under the set's sandboxes (`packages`' `sandbox` items), with
+/// each served image's entry recorded for the health model and the HUD
+/// (`game::sandbox::record`). `None` when the data root has no store
+/// or its sandboxes do not resolve, which the log names.
+pub fn level_serve(
+    data_root: &Path,
+    packages: &[workspace::Loaded],
+) -> Option<vfs::level_map::LevelServe> {
+    let store = root(data_root);
+    if !store.is_dir() {
+        return None;
+    }
+    let images = workspace::level::images_dir(data_root);
+    let (levels, lines) =
+        match workspace::level_sandbox::SandboxLevels::for_set(store.clone(), images, packages.to_vec()) {
+            Ok(v) => v,
+            Err(e) => {
+                logging::warn!(target: "sandbox", "store levels not served: {e}");
+                return None;
+            }
+        };
+    for l in lines {
+        logging::warn!(target: "sandbox", "{l}");
+    }
+    let levels = levels.on_served(std::sync::Arc::new(|name, entry| {
+        let built = entry.map(|e| game::sandbox::Built {
+            sandbox: e.sandbox.clone(),
+            halo1_health: e.health == "halo1",
+            halo1_hud: e.hud == "halo1",
+        });
+        if let Some(e) = entry {
+            game::sandbox::record(&e.level, built.clone());
+        }
+        game::sandbox::record(name, built);
+    }));
+    Some(vfs::level_map::LevelServe {
+        root: store,
+        builds: levels.shared(),
+        active: game::sandbox::active(),
+        paths: game::sandbox::level_paths(),
+    })
+}
+
 /// Whether the disc at `disc` has map files of its own. An image is taken
 /// to (its entries are read when it is mounted); a directory has them when
 /// `maps/` holds a `.map` file. The copy of the disc's other files that an

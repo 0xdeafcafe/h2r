@@ -218,8 +218,9 @@ impl Library {
 
     /// [`Self::open`], loading `sandbox`'s variant (`h1` or `h2`) of each
     /// package that has variants ([`Manifest::select_variant`]; the
-    /// default's when it has none of that sandbox). `boot::new_maps` passes
-    /// the `multiplayer.halo1_sandbox` setting (docs/tools/h1/multiplayer/multiplayer.md).
+    /// default's when it has none of that sandbox). The game opens with
+    /// [`Self::open`]: a store level is built for the sandbox in force
+    /// instead (docs/tools/h1/asset-store.md, "Build on load").
     pub fn open_with_sandbox(root: impl AsRef<Path>, sandbox: Option<&str>) -> Self {
         let root = root.as_ref();
         let mut lib = Self {

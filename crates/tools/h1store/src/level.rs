@@ -82,6 +82,25 @@ impl LevelEntry {
         }
     }
 
+    /// Every level entry of the store at `root` that reads, by stem, with
+    /// nothing opened or created: what the game lists as levels. An entry
+    /// that does not read is left out.
+    pub fn list(root: &std::path::Path) -> Vec<Self> {
+        let Ok(dir) = std::fs::read_dir(root.join("halo1").join("levels")) else {
+            return Vec::new();
+        };
+        let mut out: Vec<Self> = dir
+            .flatten()
+            .filter_map(|e| {
+                let name = e.file_name().into_string().ok()?;
+                let stem = name.strip_suffix(".toml")?;
+                Self::read(root, stem).ok().flatten()
+            })
+            .collect();
+        out.sort_by(|a, b| a.stem.cmp(&b.stem));
+        out
+    }
+
     pub(crate) fn to_toml(&self) -> String {
         let f = File {
             stem: self.stem.clone(),

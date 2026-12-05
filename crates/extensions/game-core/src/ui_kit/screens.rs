@@ -111,8 +111,10 @@ impl Describe for SkullsScreen {
                         .press(Press::Act)
                         .describe(skulls_menu::START_DESCRIPTION),
                     Some(PageRow::Option(o)) => {
-                        let halo1 = crate::h1_options::is_halo1(&self.store(), o);
-                        kit_row::pick(o.label, &["Halo 1", "Halo 2"], usize::from(!halo1))
+                        let names: Vec<&str> =
+                            crate::h1_options::choices(o).iter().map(|c| c.label).collect();
+                        let at = crate::h1_options::current(&self.store(), o);
+                        kit_row::pick(o.label, &names, at)
                             .describe(&crate::h1_options::description(o))
                     }
                     Some(PageRow::Skull(i)) => {
