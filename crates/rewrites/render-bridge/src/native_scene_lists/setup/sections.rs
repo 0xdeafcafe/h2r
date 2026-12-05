@@ -58,6 +58,19 @@ pub(super) fn prepare(
     handle: u32,
     state: ObjectState,
 ) -> Result<Prepared> {
+    prepare_with_own_body(m, scene, handle, state, None)
+}
+
+/// [`prepare`] for a first-person walk whose row `own_body` the VR own
+/// body wrote (`viewmodels::own_body`): that row draws the regions the
+/// object's permutations name, as its third-person object does.
+pub(super) fn prepare_with_own_body(
+    m: &mut Staged<'_>,
+    scene: Scene<'_, '_, '_>,
+    handle: u32,
+    state: ObjectState,
+    own_body: Option<u32>,
+) -> Result<Prepared> {
     if suppressed(m, scene.objects, handle)? {
         return Ok(Prepared::default());
     }
@@ -199,12 +212,11 @@ pub(super) fn prepare(
         };
         let owner_body = scene.objects.body(m, owner)?;
         let definition = tag(m, scene.tags, m.u32(owner_body)?)?;
-        // A first-person row of the owner's own render model, moved with
-        // no gun, is the VR own body (`viewmodels::own_body`): it draws the
-        // regions the object's permutations name, as its third-person
-        // object does. Retail's rows (arms, weapons, `fp_body`) are other
-        // models and take permutation 0 of every region.
-        let object_regions = first_person && owner == handle && model_datum == datum && slot_flags == 0;
+        // The VR own body's row (`viewmodels::own_body`, the owner's own
+        // render model) draws the regions the object's permutations name,
+        // as its third-person object does. Retail's rows (arms, weapons,
+        // `fp_body`) take permutation 0 of every region.
+        let object_regions = first_person && own_body == Some(i);
         if let Some(mut selected) = prepare_model(
             m,
             scene,
@@ -919,6 +931,7 @@ fn attributes(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use guest_layout::testing::FakeGuest;
 
     /// A model of two regions, the first with two permutations (sections
     /// 0 and 1 at every tier), the second one (section 2), and an object
@@ -927,7 +940,6 @@ mod tests {
     /// takes the object's, as its third-person object draws.
     #[test]
     fn the_own_body_row_draws_the_objects_permutations_and_retails_rows_permutation_zero() {
-        use guest_layout::testing::FakeGuest;
         const MODEL: u32 = 0x1000;
         const REGIONS: u32 = 0x1100;
         const PERMUTATIONS: u32 = 0x1200;
@@ -972,7 +984,6 @@ mod tests {
     /// the render's limit; without one the limit is the cap.
     #[test]
     fn resident_extra_resource_caps_the_tier_at_four() {
-        use guest_layout::testing::FakeGuest;
         const BODY: u32 = 0x1000;
         const HLMT: u32 = 0x2000;
         let mut mem = FakeGuest::new();

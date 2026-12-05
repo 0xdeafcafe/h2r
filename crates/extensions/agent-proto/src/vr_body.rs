@@ -97,6 +97,9 @@ pub struct VrBodyReply {
     pub neck_target: Option<[f32; 3]>,
     pub drop: Option<f32>,
     pub nearest: Option<f32>,
+    /// The nearest vertex to the eye of the parts drawn (not folded away),
+    /// world units (0.039 is 0.12 m).
+    pub nearest_drawn: Option<f32>,
     /// The move from the unit's pose to the drawn body.
     pub moved: Option<VrFrame>,
     pub nodes: Vec<VrBodyNode>,

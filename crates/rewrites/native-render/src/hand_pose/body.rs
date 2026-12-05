@@ -93,6 +93,11 @@ pub struct BodyRig {
     /// whether it is folded away ([`BodyRig::folded_parts`]) and where it
     /// lies from the eye (`vr.body`).
     pub parts: Vec<RigPart>,
+    /// Where the head and neck fold to ([`BodyRig::collar_of`]): a torso
+    /// node and a point in its rest frame, the middle of the seam where
+    /// the neck's skin meets the torso's. `None` with no such seam: they
+    /// fold onto the neck joint.
+    pub collar: Option<(u16, V)>,
 }
 
 /// One part of a section of the rig: the vertices its indices name.
@@ -146,7 +151,7 @@ impl BodyRig {
         let n = names.len();
         let parent = |i: usize| parents.get(i).and_then(|&p| usize::try_from(p).ok()).filter(|&p| p < n && p != i);
         let own: Vec<Option<BodyPart>> = names.iter().map(|name| name.map(BodyPart::from_node_name)).collect();
-        let nodes = (0..n)
+        let nodes: Vec<BodyNode> = (0..n)
             .map(|i| {
                 // A head at or above the node, else the nearest arm or leg
                 // at or above it; the walk stops at a cycle in a broken tag.
@@ -173,7 +178,40 @@ impl BodyRig {
             let step = skin.len().div_ceil(SKIN_LIMIT);
             skin = skin.into_iter().step_by(step).collect();
         }
-        Self { nodes, skin, sections: Vec::new(), parts: Vec::new() }
+        let collar = Self::collar_of(&nodes, &skin);
+        Self { nodes, skin, sections: Vec::new(), parts: Vec::new(), collar }
+    }
+
+    /// The collar: of the skin vertices the head or neck share with a
+    /// torso or leg node, each by its heaviest such node, the node most
+    /// of them hang on and the mean of their places in its rest frame.
+    /// Folding the head and the neck there, rather than onto the neck
+    /// joint, lays the neck's skin across the collar's opening as a cap,
+    /// so looking down shows no hole into the torso.
+    pub fn collar_of(nodes: &[BodyNode], skin: &[SkinVertex]) -> Option<(u16, V)> {
+        let part = |n: u16| nodes.get(usize::from(n)).and_then(|n| n.part);
+        let head = |n: u16| matches!(part(n), Some(BodyPart::Head | BodyPart::Neck));
+        let torso = |n: u16| usize::from(n) < nodes.len() && !head(n) && !matches!(part(n), Some(BodyPart::Arm { .. }));
+        let mut seams: Vec<(u16, V, usize)> = Vec::new();
+        for v in skin {
+            let influences = &v.influences[..usize::from(v.count)];
+            if !influences.iter().any(|i| head(i.0)) {
+                continue;
+            }
+            let Some(&(node, _, local)) = influences.iter().filter(|i| torso(i.0)).max_by(|a, b| a.1.total_cmp(&b.1)) else { continue };
+            match seams.iter_mut().find(|s| s.0 == node) {
+                Some(s) => {
+                    for k in 0..3 {
+                        s.1[k] += local[k];
+                    }
+                    s.2 += 1;
+                }
+                None => seams.push((node, local, 1)),
+            }
+        }
+        let (node, sum, n) = seams.into_iter().max_by_key(|s| s.2)?;
+        let mean = sum.map(|c| c / n as f32);
+        mean.iter().all(|c| c.is_finite()).then_some((node, mean))
     }
 
     /// Adds part `part` of section `section`, whose vertices are
@@ -332,9 +370,11 @@ pub struct Posed {
 ///
 /// 1. each moved by [`place`] (`facing` the unit's forward);
 /// 2. its head and neck, and the arms of the sides in `hide_arms` (right,
-///    left), folded ([`folded`]) onto the joint where they hang from the
-///    drawn body (the neck, a shoulder), so the skin they share with it
-///    tapers to that joint instead of reaching for a far point;
+///    left), folded ([`folded`]) where they meet the drawn body: the head
+///    and neck onto the collar ([`BodyRig::collar_of`]; the neck joint
+///    with none), each arm onto its shoulder joint, so the skin they share
+///    with it tapers there instead of reaching for a far point, and the
+///    neck's skin closes over the collar's opening;
 /// 3. the whole body lowered the least that keeps every vertex of its
 ///    skin at least `near_eye` from the eye ([`clearance`]), at most
 ///    `max_drop`.
@@ -352,6 +392,10 @@ pub fn pose(nodes: &mut [NodeMatrix], rig: &BodyRig, facing: V, anchor: &BodyAnc
         _ => false,
     };
     let moved: Vec<NodeMatrix> = nodes.iter().map(|n| m.compose(n)).collect();
+    let collar = rig
+        .collar
+        .filter(|&(node, _)| usize::from(node) < moved.len() && !hidden(usize::from(node)))
+        .map(|(node, local)| moved[usize::from(node)].point(local));
     let mut posed = moved.clone();
     for (i, node) in posed.iter_mut().enumerate() {
         if !hidden(i) {
@@ -365,7 +409,12 @@ pub fn pose(nodes: &mut [NodeMatrix], rig: &BodyRig, facing: V, anchor: &BodyAnc
                 None => break,
             }
         }
-        *node = folded(moved[root].position);
+        // The head and neck on the collar, an arm on its shoulder.
+        let at = match rig.nodes[root].part {
+            Some(BodyPart::Head | BodyPart::Neck) => collar.unwrap_or(moved[root].position),
+            _ => moved[root].position,
+        };
+        *node = folded(at);
     }
     let eye = anchor.head.position;
     let relative = |posed: &[NodeMatrix]| -> Vec<V> {
@@ -454,6 +503,9 @@ pub struct Report {
     pub neck_target: Option<V>,
     pub drop: Option<f32>,
     pub nearest: Option<f32>,
+    /// The nearest vertex to the eye of the parts the walk draws (those
+    /// not folded away), world units; `None` with no part read.
+    pub nearest_drawn: Option<f32>,
     /// The move from the unit's pose to the drawn body.
     pub moved: Option<NodeMatrix>,
     /// Each node: its part, whether it is folded, and its world position
@@ -620,6 +672,7 @@ pub fn describe(report: &mut Report, rig: &BodyRig, unit: &[NodeMatrix], drawn: 
         if n > 0.0 { [a[0] / n, a[1] / n, a[2] / n] } else { a }
     };
     let axes = [unit_axis(head.forward), unit_axis(head.left), unit_axis(head.up)];
+    let mut nearest_drawn: Option<f32> = None;
     report.parts = rig
         .parts
         .iter()
@@ -629,6 +682,13 @@ pub fn describe(report: &mut Report, rig: &BodyRig, unit: &[NodeMatrix], drawn: 
             let mut name = || names.next().filter(|n| !n.is_empty()).unwrap_or("-").to_owned();
             let (region, permutation) = (name(), name());
             let points = skin_points(&p.skin, drawn);
+            let folded = folded.contains(&(p.section, p.part));
+            if !folded {
+                for q in &points {
+                    let d = length(sub(*q, eye));
+                    nearest_drawn = Some(nearest_drawn.map_or(d, |n| n.min(d)));
+                }
+            }
             let range = bounds(points.iter().map(|q| {
                 let d = sub(*q, eye);
                 [dot(d, axes[0]), dot(d, axes[1]), dot(d, axes[2])]
@@ -638,7 +698,7 @@ pub fn describe(report: &mut Report, rig: &BodyRig, unit: &[NodeMatrix], drawn: 
                 part: p.part,
                 region,
                 permutation,
-                folded: folded.contains(&(p.section, p.part)),
+                folded,
                 drawn: false,
                 eye_min: range.map(|r| r.0),
                 eye_max: range.map(|r| r.1),
@@ -646,6 +706,7 @@ pub fn describe(report: &mut Report, rig: &BodyRig, unit: &[NodeMatrix], drawn: 
             }
         })
         .collect();
+    report.nearest_drawn = nearest_drawn;
 }
 
 /// The least and the greatest of `points` on each axis; `None` for none.

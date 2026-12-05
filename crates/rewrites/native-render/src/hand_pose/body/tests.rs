@@ -160,21 +160,50 @@ fn the_body_hangs_below_and_behind_the_eye_facing_the_heading() {
     }
 }
 
+/// The collar of [`skin`]: the vertices the chest shares with the neck
+/// and the head, where they meet, in the unit's pose.
+fn collar_point() -> V {
+    let v = skin();
+    let shared = SKELETON.len();
+    let (a, b) = (v[shared].0, v[shared + 2].0);
+    [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, (a[2] + b[2]) / 2.0]
+}
+
 #[test]
-fn the_head_and_the_ik_arms_fold_onto_the_joint_they_hang_from() {
+fn the_collar_is_the_middle_of_the_seam_the_neck_shares_with_the_chest() {
+    let rig = rig();
+    let (node, local) = rig.collar.unwrap();
+    assert_eq!(usize::from(node), SPINE1, "the seam hangs on the chest");
+    let spine1 = SKELETON[SPINE1].2;
+    let c = collar_point();
+    assert!(near(local, [c[0] - spine1[0], c[1] - spine1[1], c[2] - spine1[2]], 1e-6), "in the chest's rest frame: {local:?}");
+    // No vertex shared by the neck and the torso: no collar.
+    let lone = rig_with(vec![(SKELETON[HEAD].2, [HEAD as u16, 0, 0, 0], [1.0, 0.0, 0.0, 0.0])]);
+    assert_eq!(lone.collar, None);
+}
+
+#[test]
+fn the_head_folds_onto_the_collar_and_the_ik_arms_onto_their_shoulders() {
     let rig = rig();
     let mut nodes = pose_nodes();
     let before = nodes.clone();
     let m = pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, true], &OwnBody::default()).unwrap().moved;
-    let folded = |i: usize, onto: usize| {
+    let on = |i: usize, at: V, what: &str| {
         let n = nodes[i];
         assert_eq!((n.scale, n.forward, n.left, n.up), (0.0, [0.0; 3], [0.0; 3], [0.0; 3]), "node {i} has no axes");
-        assert!(near(n.position, m.point(before[onto].position), 1e-5), "node {i} on node {onto}");
+        assert!(near(n.position, at, 1e-5), "node {i} on {what}: {:?}", n.position);
     };
-    // The head, its mandible and the neck: on the neck.
+    let folded = |i: usize, onto: usize| on(i, m.point(before[onto].position), "its joint");
+    // The head, its mandible and the neck: on the collar, so the neck's
+    // skin closes over the opening.
     for i in [NECK, HEAD, MANDIBLE] {
-        folded(i, NECK);
+        on(i, m.point(collar_point()), "the collar");
     }
+    // A rig with no collar folds them onto the neck joint.
+    let bare = rig_with(SKELETON.iter().enumerate().map(|(i, (_, _, p))| (*p, [i as u16, 0, 0, 0], [1.0, 0.0, 0.0, 0.0])).collect());
+    let mut bare_nodes = pose_nodes();
+    let bm = pose(&mut bare_nodes, &bare, [1.0, 0.0, 0.0], &anchor(), [true, true], &OwnBody::default()).unwrap().moved;
+    assert!(near(bare_nodes[HEAD].position, bm.point(before[NECK].position), 1e-5));
     // Each arm, fingers and unnamed nodes too: on its shoulder.
     for i in [R_UPPERARM, R_UPPERARM + 1, R_FINGER] {
         folded(i, R_UPPERARM);
@@ -193,9 +222,10 @@ fn skin_shared_with_a_folded_node_tapers_to_its_joint_with_no_spike() {
     let now = drawn(&rig, &nodes);
     // The three half-and-half vertices follow the skin list's per-node ones.
     let shared = SKELETON.len();
-    for (k, joint) in [(0, NECK), (1, R_UPPERARM), (2, NECK)] {
+    for (k, joint) in [(0, None), (1, Some(R_UPPERARM)), (2, None)] {
         let rigid = m.point(rest[shared + k]);
-        let joint = m.point(SKELETON[joint].2);
+        // The neck's and the head's fold point is the collar.
+        let joint = m.point(joint.map_or(collar_point(), |j| SKELETON[j].2));
         let moved = length(sub(now[shared + k], rigid));
         assert!(moved <= length(sub(rigid, joint)) * 0.5 + 1e-5, "vertex {k} moved {moved}, past halfway to its joint");
     }
@@ -211,10 +241,11 @@ fn an_arm_the_ik_does_not_draw_is_the_bodys() {
 
 #[test]
 fn the_body_is_lowered_until_none_of_its_skin_is_near_the_eye() {
-    let t = OwnBody::default();
+    let t = OwnBody { neck_below_eye: 0.065, neck_behind_eye: 0.03, ..OwnBody::default() };
     let rig = rig();
     let eye = anchor().head.position;
-    // Placed with no drop, the body's neck would sit at the eye.
+    // Placed with no drop, the collar would hang within near_eye; the
+    // second puts the body's neck at the eye.
     for t in [t, OwnBody { neck_below_eye: 0.0, neck_behind_eye: 0.0, max_drop: 0.2, ..t }] {
         let mut nodes = pose_nodes();
         let posed = pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, true], &t).unwrap();

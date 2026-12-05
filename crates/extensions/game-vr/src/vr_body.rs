@@ -38,6 +38,7 @@ pub fn from_report(r: native_render::hand_pose::body::Report) -> VrBodyReply {
         neck_target: r.neck_target,
         drop: r.drop,
         nearest: r.nearest,
+        nearest_drawn: r.nearest_drawn,
         moved: r.moved.as_ref().map(crate::vr_rig::wire_frame),
         nodes: r
             .nodes

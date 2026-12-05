@@ -171,7 +171,10 @@ fn the_retail_look_down_bodies_fold_their_head_and_arms_and_clear_the_eye() {
 /// the legs, each below the eye; each part's
 /// region, permutation and bounds in eye space are printed, as `vr.body`
 /// reports them; no vertex comes within `near_eye` of the eye and the feet
-/// reach at least 0.4 world units below it.
+/// reach at least 0.4 world units below it. Looking 60 and 80 degrees
+/// down, the nearest drawn vertex is more than 0.12 m from the eye and
+/// every drawn part lies ahead of the eye along its view; the head's skin
+/// closes over the collar.
 #[test]
 #[ignore = "needs the disc (H2_DISC)"]
 fn the_third_person_bipeds_draw_their_torso_belt_and_legs_and_fold_their_head_and_arms() {
@@ -245,6 +248,31 @@ fn the_third_person_bipeds_draw_their_torso_belt_and_legs_and_fold_their_head_an
             }
         }
         println!("  drawn by heaviest node: {seen:?}");
+        // Looking 60 and 80 degrees down, the nearest drawn vertex is more
+        // than 0.12 m (0.039 world units) from the eye, and the drawn parts
+        // lie ahead of the eye along its view.
+        for pitch in [60.0f32, 80.0] {
+            let (s, c) = pitch.to_radians().sin_cos();
+            let look = NodeMatrix { forward: [0.0, c, -s], left: [-1.0, 0.0, 0.0], up: [0.0, s, c], ..head };
+            let mut seen = body::Report::default();
+            body::describe(&mut seen, &rig, &rest, &nodes, &look);
+            let nearest = seen.nearest_drawn.unwrap_or_else(|| panic!("{tag}: no drawn part"));
+            println!("  {pitch} degrees down: nearest drawn vertex {nearest:.4} ({:.3} m)", nearest * 3.048);
+            assert!(nearest > 0.12 / 3.048, "{tag}: at {pitch} degrees a drawn vertex {nearest} from the eye");
+            for part in seen.parts.iter().filter(|p| !p.folded && p.vertices > 0) {
+                assert!(part.eye_max.unwrap()[0] > 0.0, "{tag}: part {}/{} wholly behind the view at {pitch}", part.section, part.part);
+            }
+        }
+        // The head's and neck's skin closes over the collar: every vertex
+        // wholly on them sits on the collar point.
+        let collar = rig.collar.map(|(node, local)| nodes[usize::from(node)].point(local)).expect("a collar");
+        let skinned = drawn(&rig, &nodes);
+        let head_only = rig.skin.iter().zip(&skinned).filter(|(v, _)| {
+            v.influences[..usize::from(v.count)].iter().all(|&(n, _, _)| matches!(rig.nodes[usize::from(n)].part, Some(BodyPart::Head | BodyPart::Neck)))
+        });
+        for (_, p) in head_only {
+            assert!(distance(*p, collar) < 1e-4, "{tag}: a head vertex off the collar");
+        }
         assert!(seen.contains("Torso") && seen.contains("Leg"), "{tag}: the torso and belt and the legs draw");
         assert!(lowest < -0.4, "{tag}: the feet {lowest} below the eye");
         let points = drawn(&rig, &nodes);

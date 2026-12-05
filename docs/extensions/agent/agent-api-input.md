@@ -769,7 +769,7 @@ units.
 | `row`, `row_index` | where `own_body::write_row` put the body's row this frame: `replaced` (over the look-down row retail's pose gather wrote) or `own` (after the rows), and its index |
 | `model`, `model_nodes`, `rig_nodes`, `unit_nodes`, `unit_flags` | the row's model datum (the unit's own render model, its `hlmt +4`), its node count (`mode +0x48`), the loaded rig's node count, how many matrices the unit's pose block holds (`body +0x114 / 0x34`), and the unit's body flags (`+4`; bit 30 set with bit 29 clear: its pose waits to be evaluated, so the block may be stale) |
 | `facing`, `eye`, `heading`, `neck_target` | the unit's forward (`body +0x70`), the headset's eye, the body heading, and the neck's target before the drop |
-| `drop`, `nearest` | how far the body was lowered to clear the eye, and the nearest skinned vertex to the eye after it |
+| `drop`, `nearest`, `nearest_drawn` | how far the body was lowered to clear the eye, the nearest skinned vertex to the eye after it, and the nearest vertex of the parts drawn (not folded away; 0.039 is 0.12 m) |
 | `moved {forward, left, up, position}` | the rigid move from the unit's pose to the drawn body |
 | `nodes [{index, part, parent, folded, unit, unit_scale, drawn}]` | each node of the model: its part (`head`, `neck`, `left_arm`, `right_arm`, `leg`, `torso`, null), parent, whether it is folded away, its world position and scale in the unit's pose (the row as read), and its position as drawn |
 | `skin_min`, `skin_max`, `skin_count` | the skinned vertices as drawn, relative to the eye: least and greatest on each axis, and how many |

@@ -14,6 +14,8 @@ use native_render::hand_pose::body::{BodyPart, Report};
 /// unit's pose under the headset.
 pub(super) struct Drawn {
     pub model: u32,
+    /// Its first-person row.
+    pub index: u32,
     pub moved: frame_scene::NodeMatrix,
     /// The posed nodes, as written to the private pose.
     pub nodes: Vec<frame_scene::NodeMatrix>,
@@ -268,7 +270,7 @@ fn pose_body(
     report.outcome = "drawn";
     DRAWN.store(model, Ordering::Relaxed);
     let folded_parts = rig.folded_parts(&nodes);
-    Ok(Some(Drawn { model, moved: posed.moved, nodes, folded_parts }))
+    Ok(Some(Drawn { model, index, moved: posed.moved, nodes, folded_parts }))
 }
 
 #[cfg(test)]

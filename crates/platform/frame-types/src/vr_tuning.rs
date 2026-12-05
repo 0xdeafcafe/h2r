@@ -566,7 +566,7 @@ pub struct OwnBody {
 
 impl Default for OwnBody {
     fn default() -> Self {
-        Self { enabled: false, neck_below_eye: 0.065, neck_behind_eye: 0.03, follow_height: 1.0, near_eye: 0.066, max_drop: 0.05 }
+        Self { enabled: false, neck_below_eye: 0.07, neck_behind_eye: 0.05, follow_height: 1.0, near_eye: 0.066, max_drop: 0.05 }
     }
 }
 

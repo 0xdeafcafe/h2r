@@ -284,7 +284,7 @@ fn extract(
         Kind::Body => None,
         _ => gun.as_ref(),
     };
-    let prepared = sections::prepare(&mut scratch, scene, owner, state)?;
+    let prepared = sections::prepare_with_own_body(&mut scratch, scene, owner, state, own_body.as_ref().map(|b| b.index))?;
     scratch.set_u32(records::COUNT, 0)?;
     scratch.set_u32(records::ATTACHMENT_COUNT, 0)?;
     scratch.set_u32(records::CURRENT_VIS, MAIN_VIS)?;
