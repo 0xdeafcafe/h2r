@@ -51,9 +51,29 @@ pub async fn fbadc0(cx: &mut AiCx<'_>, object: Handle, mask: impl Word) -> bool 
     call(cx, 0xbadc0, &[(Reg::Eax, object.raw())], &[mask.word()]).await.eax != 0
 }
 
+/// The little-endian bytes of `words`.
+pub(crate) fn words_to_bytes(words: &[u32]) -> Vec<u8> {
+    words.iter().flat_map(|w| w.to_le_bytes()).collect()
+}
+
+/// `bytes` as words, into `words`.
+pub(crate) fn bytes_to_words(bytes: &[u8], words: &mut [u32]) {
+    for (w, c) in words.iter_mut().zip(bytes.chunks_exact(4)) {
+        *w = u32::from_le_bytes([c[0], c[1], c[2], c[3]]);
+    }
+}
+
 /// `b8d30` (`ebx` a pointer to the `27`-word result, written; `cl` zero; stack: a unit, `0x40000bd`, 1): the
-/// unit's marker, `eax` the count it found. Words `24` to `26` of the result are its position.
+/// unit's marker, `eax` the count it found. Words `24` to `26` of the result are its position. The host answers it
+/// over the AI's own objects when it can ([`Host::marker_lookup`](super::Host::marker_lookup)); else it is a guest
+/// call.
 pub async fn fb8d30(cx: &mut AiCx<'_>, unit: u32, flags: u32) -> ([u32; 27], i16) {
+    let mut bytes = [0u8; 0x70];
+    if let Some(eax) = cx.host.marker_lookup(&*cx.objects, unit, flags, 1, None, &mut bytes) {
+        let mut out = [0u32; 27];
+        bytes_to_words(&bytes, &mut out);
+        return (out, eax as i16);
+    }
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Ebx), &[0; 27]))];
     let ret = call_mem(cx, 0xb8d30, &[(Reg::Ecx, 0)], &[unit, flags, 1], &mut mem).await;
     let mut out = [0u32; 27];
@@ -62,8 +82,22 @@ pub async fn fb8d30(cx: &mut AiCx<'_>, unit: u32, flags: u32) -> ([u32; 27], i16
 }
 
 /// `b8d30` with room for `count` results (`ebx` a guest pointer to `count` records of `0x70` bytes, written; `cl` zero;
-/// stack: a unit, the flags, the count): the markers of the unit the flags name, `eax` how many it found.
+/// stack: a unit, the flags, the count): the markers of the unit the flags name, `eax` how many it found. The records
+/// the host's lookup writes go to the guest's buffer as the changed span of what it held.
 pub async fn fb8d30_into(cx: &mut AiCx<'_>, unit: u32, flags: u32, count: u32, buffer: u32) -> i16 {
+    let room = usize::try_from(count as i16).unwrap_or(0);
+    if (1..=0x400).contains(&room) {
+        let mut held = vec![0u8; room * 0x70];
+        cx.mem_read(buffer, &mut held);
+        let mut bytes = held.clone();
+        if let Some(eax) = cx.host.marker_lookup(&*cx.objects, unit, flags, count, Some(buffer), &mut bytes) {
+            if let Some(first) = bytes.iter().zip(&held).position(|(a, b)| a != b) {
+                let last = bytes.iter().zip(&held).rposition(|(a, b)| a != b).expect("a first difference has a last");
+                cx.mem_write(buffer.wrapping_add(first as u32), &bytes[first..=last]);
+            }
+            return eax as i16;
+        }
+    }
     call(cx, 0xb8d30, &[(Reg::Ecx, 0), (Reg::Ebx, buffer)], &[unit, flags, count]).await.eax as i16
 }
 
@@ -260,10 +294,20 @@ pub type Marker = [u32; 28];
 /// `b8d30` (`ebx` a pointer to the records out, `cl` zero; stack: an object, the marker group's name, the
 /// capacity; `ret 12`): the object's markers of that name, in 0x70-byte records (`ax` their count).
 pub async fn fb8d30_list(cx: &mut AiCx<'_>, object: u32, name: u32, capacity: u32) -> Vec<Marker> {
-    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Ebx), &vec![0; capacity as usize * 28]))];
-    let ret = call_mem(cx, 0xb8d30, &[(Reg::Ecx, 0)], &[object, name, capacity], &mut mem).await;
-    let count = (ret.eax as i16).clamp(0, capacity as i16) as usize;
-    let words = &mem[0].as_ref().expect("the records come back").words;
+    let mut bytes = vec![0u8; capacity as usize * 0x70];
+    let (eax, words) = match cx.host.marker_lookup(&*cx.objects, object, name, capacity, None, &mut bytes) {
+        Some(eax) => {
+            let mut words = vec![0u32; capacity as usize * 28];
+            bytes_to_words(&bytes, &mut words);
+            (eax, words)
+        }
+        None => {
+            let mut mem = [Some(Mem::new(Slot::Reg(Reg::Ebx), &vec![0; capacity as usize * 28]))];
+            let ret = call_mem(cx, 0xb8d30, &[(Reg::Ecx, 0)], &[object, name, capacity], &mut mem).await;
+            (ret.eax, mem[0].take().expect("the records come back").words)
+        }
+    };
+    let count = (eax as i16).clamp(0, capacity as i16) as usize;
     (0..count)
         .map(|i| {
             let mut m = [0u32; 28];

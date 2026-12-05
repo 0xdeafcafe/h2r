@@ -218,6 +218,29 @@ pub fn transforms(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     root(c, g, sp)
 }
 
+/// `b8d30(ebx: out, cl 0; object, name, capacity)` for a Rust caller that holds the memory the
+/// call reads and writes (the AI's marker lookups, docs/rewrites/engine/markers.md): the port
+/// [`transforms`] itself, entered with the registers and the three stack words of a call whose
+/// frame is at `stack` (the return address, then the arguments; at least 32 bytes below it and
+/// 16 above it are written), so the records written at `out`, the answer and every decline are
+/// the guest call's. `mxcsr` is the MXCSR the call runs under. The answer is `eax` whole.
+pub fn lookup(
+    g: &mut impl Memory,
+    mxcsr: u32,
+    stack: u32,
+    object: u32,
+    name: u32,
+    capacity: u32,
+    out: u32,
+) -> std::result::Result<u32, GuestFault> {
+    let mut c = CpuAbi { esp: stack, ebx: out, ecx: 0, mxcsr, ..CpuAbi::default() };
+    for (i, word) in [0, object, name, capacity].into_iter().enumerate() {
+        g.set_u32(at(stack, 4 * i as u32), word)?;
+    }
+    transforms(&mut c, g)?;
+    Ok(c.eax)
+}
+
 /// `b8d30(object, name, capacity 1)` with `cl` clear, for a Rust caller:
 /// the world position (three binary32 bit patterns, the record's
 /// `+0x60`) of the first marker `name` of `object`, or of its root frame

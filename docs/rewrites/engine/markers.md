@@ -101,6 +101,26 @@ with each `s`-product and each sum one rounded binary32 operation.
   clear; the record is returned, not written). The script eye test
   `0xcc2b0` is one (`hs_runtime/host/eye.rs`, tested against the lifted
   guest in `tests/eye_differential.rs`).
+- The AI's marker lookups (`sim_ai::x::obj::fb8d30`, `fb8d30_into`,
+  `fb8d30_list`, `x::path_build::fb8d30_records`) make no guest call and
+  have no seam around them. The row's host
+  (`ai_update::row::RowHost::marker_lookup`) runs the port itself,
+  `sim_native::marker::lookup` (the registers and the three stack words of
+  a `cl`-clear call, then `transforms`), over
+  `ai_update::marker_lookup::View`: the AI's own object table as guest
+  memory (`sim_objects::PoolMem`: the header words, the slot headers and the
+  live bodies as the table holds them now), the guest for everything else
+  (the tags, the model's groups, the image's constants), and two buffers
+  for the call's frame and its records. The records, the root frame, the
+  count and every decline are the port's, since it is the same function;
+  the objects need no scatter before and no import after, since the call
+  reads the table and writes nothing of it. A read half in a body or a
+  buffer, a write past the records' buffer, an object the table does not
+  hold or a faulting guest read gives no answer, and the caller makes the
+  guest call, which answers it as before. A host without the method (the
+  differential tests' lifted callee) always makes the guest call. The
+  lookup runs under MXCSR `0x1f80` and writes none back; the sticky flags
+  it would raise are read by nothing.
 - A parent chain deeper than 4096 panics `anim marker: parent chain
   deeper than 4096`; retail loops forever on a cycle.
 - Writes nothing outside the marker records and `eax`; the dead stack

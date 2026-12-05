@@ -63,6 +63,23 @@ pub trait Host: Send {
         panic!("sim-ai: guest write at {addr:#x} reached with no host memory")
     }
 
+    /// `b8d30` (a marker lookup, `cl` zero) over `objects`, the AI's own table, with no guest call: `object` and
+    /// `name` the first two stack arguments, `capacity` the third, `out_at` the guest address the records are written
+    /// to (`None` for a block the host places) and `out` the bytes held there now. The call writes its records, or
+    /// the object's root frame, into `out` and answers `eax` whole. `None` when the host does not answer it (the
+    /// default: the caller makes the guest call), with `out` unchanged.
+    fn marker_lookup(
+        &mut self,
+        _objects: &crate::cx::Objects,
+        _object: u32,
+        _name: u32,
+        _capacity: u32,
+        _out_at: Option<u32>,
+        _out: &mut [u8],
+    ) -> Option<u32> {
+        None
+    }
+
     /// The `after` hooks of `265d30` (`AI_TARGET_SCORE`) a Rust caller of the port skips: given the
     /// actor, the prop reference and the score the port returned, the score the guest's callers see.
     /// A host with no such hooks returns the score unchanged.

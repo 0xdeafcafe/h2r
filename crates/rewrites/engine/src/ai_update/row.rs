@@ -168,6 +168,25 @@ impl Host for RowHost<'_, '_, '_> {
         })
     }
 
+    /// `b8d30` over the row's own objects: no guest call, no seam ([`super::marker_lookup`]). The
+    /// call's frame and records sit in the guest's stack scratch, as the callout's blocks do.
+    #[cfg(feature = "runtime-glue")]
+    fn marker_lookup(
+        &mut self,
+        objects: &ObjectTable,
+        object: u32,
+        name: u32,
+        capacity: u32,
+        out_at: Option<u32>,
+        out: &mut [u8],
+    ) -> Option<u32> {
+        let counter = crate::store_stats::callout("obj_b8d30");
+        let _t = counter.time();
+        let out_at = out_at.unwrap_or_else(|| self.c.scratch(out.len() as u32 + 0x100));
+        let frame_at = self.c.scratch(out.len() as u32 + 0x2000);
+        self.c.read(|m| super::marker_lookup::lookup(m, objects, object, name, capacity, frame_at, out_at, out))
+    }
+
     fn read_mem(&mut self, addr: u32, out: &mut [u8]) {
         self.c.read(|m| m.read(addr, out)).unwrap_or_else(|e| panic!("sim-ai: guest read at {addr:#x}: {e:?}"));
     }
