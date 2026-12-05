@@ -6,8 +6,9 @@
 //! next one (docs/tools/workspace/tag-workspace.md, "Build speed").
 //!
 //! Its sharing keys are salted with the tag's key where a block must not
-//! be shared with another tag's ([`super::build::IN_PLACE`] groups, BSP
-//! descriptors), never with the tag's place in the set.
+//! be shared with another tag's ([`super::build::IN_PLACE`] and
+//! [`super::build::OWN_BLOCKS`] groups, BSP descriptors), never with the
+//! tag's place in the set.
 //!
 //! The file form ([`Laid::encode`]): `LAID`, [`LAID_VERSION`] (u32), then
 //! the root block. A block is its bytes (u32 length, bytes), its
@@ -19,13 +20,13 @@ use std::hash::{Hash, Hasher};
 
 use map::FourCC;
 
-use super::build::IN_PLACE;
+use super::build::{IN_PLACE, OWN_BLOCKS};
 use super::format::{file_code, file_of};
 use super::{Error, Origin, RawRes, Result, TagKey, Tree, Value};
 
 /// Raised when a laid tree of the same tag would differ, or its file form
 /// changes.
-pub const LAID_VERSION: u32 = 1;
+pub const LAID_VERSION: u32 = 2;
 const MAGIC: &[u8; 4] = b"LAID";
 
 /// One block of a laid tree.
@@ -121,6 +122,10 @@ impl<'a> Layer<'a> {
         if IN_PLACE.contains(&&self.key.group.0) {
             let mut h = std::collections::hash_map::DefaultHasher::new();
             (share, b"rewritten at load", self.key).hash(&mut h);
+            share = h.finish();
+        } else if OWN_BLOCKS.contains(&&self.key.group.0) {
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            (share, b"inside its own tag", self.key).hash(&mut h);
             share = h.finish();
         }
         let size = node.size.max(1);

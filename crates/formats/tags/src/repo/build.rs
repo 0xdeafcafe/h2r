@@ -26,6 +26,16 @@ pub const RAW_ALIGN: u32 = 0x200;
 /// `cryotube` vehicle and machine had equal `list_children`).
 pub const IN_PLACE: [&[u8; 4]; 1] = [b"phmo"];
 
+/// Groups whose blocks all lie inside the tag's own bytes, as in every
+/// retail map, so no block is shared with another tag: equal blocks are
+/// placed once per tag. Every retail `bitm` reads back through
+/// `tags::DecodedTag`, which takes no block from outside the tag's
+/// payload (all 806 of Zanzibar's, all 1,126 of Old Mombasa's). Shared by
+/// content, the equal sequence block of Halo 1's single-image bitmaps
+/// (one sequence over image 0) would sit in the first one's bytes and no
+/// other would decode (docs/tools/h1/asset-store.md, "Build on load").
+pub const OWN_BLOCKS: [&[u8; 4]; 1] = [b"bitm"];
+
 /// What a map built from loose tags needs besides its tags.
 #[derive(Clone, Debug)]
 pub struct BuildOptions {
