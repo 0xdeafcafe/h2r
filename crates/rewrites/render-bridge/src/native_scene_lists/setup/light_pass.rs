@@ -10,6 +10,7 @@
 use super::*;
 use engine::light_constants::{Error, Fpu};
 use engine::render::object_lighting;
+use frame_scene::{LightPass, PassStop};
 use std::sync::Mutex;
 
 const LIGHTING_CACHE: u32 = 0x0050_9434;
@@ -26,10 +27,12 @@ const LOD_ABSENT: u8 = u8::MAX;
 const LAST_USED: u32 = 0xc;
 
 /// The frame's pass: which roots `0x0003dfe0` refreshed on `frame`, and
-/// why it stopped for the others.
+/// why it stopped for the others. The game thread's own setup call reads
+/// it here; the frame path reads each root's answer from its published
+/// record (`ObjectRecord::pass`, [`published`]).
 struct Pass {
     frame: u32,
-    roots: Vec<(u32, std::result::Result<(), SampleCause>)>,
+    roots: Vec<(u32, LightPass)>,
 }
 
 static PASS: Mutex<Pass> = Mutex::new(Pass {
@@ -37,7 +40,7 @@ static PASS: Mutex<Pass> = Mutex::new(Pass {
     roots: Vec::new(),
 });
 
-pub(super) fn pass_result(frame: u32, handle: u32) -> Option<std::result::Result<(), SampleCause>> {
+pub(super) fn pass_result(frame: u32, handle: u32) -> Option<LightPass> {
     let pass = PASS.lock().unwrap_or_else(|e| e.into_inner());
     if pass.frame != frame {
         return None;
@@ -49,7 +52,26 @@ pub(super) fn pass_result(frame: u32, handle: u32) -> Option<std::result::Result
         .map(|(_, r)| *r)
 }
 
-pub(super) fn record_pass(frame: u32, handle: u32, result: std::result::Result<(), SampleCause>) {
+/// What the pass did with `handle` on `frame`, as the sim publishes it
+/// with the root's record: [`LightPass::NotRun`] when it did not reach it.
+pub(super) fn published(frame: u32, handle: u32) -> LightPass {
+    pass_result(frame, handle).unwrap_or(LightPass::NotRun)
+}
+
+/// The port's stop as the record publishes it.
+pub(super) fn stop_of(e: Error) -> PassStop {
+    match e {
+        Error::Memory(fault) => PassStop::Memory { addr: fault.addr },
+        Error::Simd => PassStop::Simd,
+        Error::X87(code) => PassStop::X87(code),
+        Error::Divide => PassStop::Divide,
+        Error::Unbounded => PassStop::Unbounded,
+        Error::Data => PassStop::Data,
+        Error::BoundTexture => PassStop::BoundTexture,
+    }
+}
+
+pub(super) fn record_pass(frame: u32, handle: u32, result: LightPass) {
     let mut pass = PASS.lock().unwrap_or_else(|e| e.into_inner());
     if pass.frame != frame {
         pass.frame = frame;
@@ -123,18 +145,18 @@ fn run_samples(
             .and_then(|own| own.map_or(Ok(false), |entry| palette_reused(&*g, entry, frame, view)))
             .map_err(|why| format!("{why:?}"))?;
         if reused {
-            record_pass(frame, handle, Ok(()));
+            record_pass(frame, handle, LightPass::Refreshed);
             continue;
         }
         let Some(store) = store.as_ref() else {
-            record_pass(frame, handle, Err(SampleCause::Store));
+            record_pass(frame, handle, LightPass::NoStore);
             continue;
         };
         let record = match object_lighting::record(&mut *g, handle, fpu) {
             Ok(NONE) => continue,
             Ok(record) => record,
             Err(e) => {
-                record_pass(frame, handle, Err(SampleCause::Port(e)));
+                record_pass(frame, handle, LightPass::Stopped(stop_of(e)));
                 continue;
             }
         };
@@ -151,7 +173,11 @@ fn run_samples(
                 })
             })
             .and_then(|()| refresh::refresh(&mut r, esp, args, pixels.to_bits()));
-        record_pass(frame, handle, done.map(|_| ()).map_err(SampleCause::Port));
+        let pass = match done {
+            Ok(_) => LightPass::Refreshed,
+            Err(e) => LightPass::Stopped(stop_of(e)),
+        };
+        record_pass(frame, handle, pass);
     }
     Ok(())
 }

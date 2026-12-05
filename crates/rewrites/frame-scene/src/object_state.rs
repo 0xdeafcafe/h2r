@@ -60,6 +60,21 @@ pub struct ItemView {
     /// (`0x00485618`, `0x00485624`).
     pub position: [f32; 3],
     pub forward: [f32; 3],
+    /// The camouflage handler's state, which a camouflage group's items
+    /// take their second layer mask from.
+    pub camo: CamoState,
+}
+
+/// The camouflage handler's state (`0x00041cc0`..`0x00041d02`): whether
+/// the second camouflage layer lifts in for a camouflage group's items.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct CamoState {
+    /// The sample index (`0x004b9f5c`), `u32::MAX` for none.
+    pub index: u32,
+    /// The off byte (`0x004b9f88`).
+    pub off: u8,
+    /// The two strengths (`0x004b9f78`, `0x004b9f7c`).
+    pub strengths: [f32; 2],
 }
 
 /// One view's globals as object extraction reads them, taken after the
@@ -112,6 +127,114 @@ pub enum LightClass {
     Own,
     /// An attachment: its root's sample and light.
     Child { root: u32 },
+}
+
+/// What the view's lighting step (`0x0003dfe0` over a root's record) did
+/// with a root lit by its own record this frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum LightPass {
+    /// Refreshed, or its palette reused this frame so the step skipped it
+    /// as retail's setup does.
+    Refreshed,
+    /// The step did not reach it.
+    NotRun,
+    /// The lightmap store did not load.
+    NoStore,
+    /// The port stopped.
+    Stopped(PassStop),
+}
+
+/// Why the lighting step's port stopped on a root.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum PassStop {
+    /// A memory fault at `addr`.
+    Memory { addr: u32 },
+    /// An unmasked SSE exception.
+    Simd,
+    /// An unmasked x87 exception or an operation the x87 model stops on.
+    X87(u32),
+    /// An integer division by zero.
+    Divide,
+    /// A loop past the port's budget.
+    Unbounded,
+    /// Tag data the port cannot read.
+    Data,
+    /// A typed shadow would unbind a live texture.
+    BoundTexture,
+}
+
+/// Bytes of the light the refresh copies into a record (`+0x54`).
+pub const LIGHT_BYTES: usize = 0x54;
+
+/// The light the setup's refresh (`0x0003db00`) copies into the record of
+/// an object of class [`LightClass::Scene`] or [`LightClass::Structure`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SourceLight {
+    /// The light's bytes: the scene lighting's `+0x1c` or the active
+    /// structure's light `+8`.
+    Light([u8; LIGHT_BYTES]),
+    /// The structure light index is not below the structure's light count
+    /// (`+0x22c`).
+    OutOfRange { index: u16, count: u32 },
+}
+
+impl SourceLight {
+    /// The light's bytes; `None` for an index out of range.
+    pub fn bytes(&self) -> Option<&[u8; LIGHT_BYTES]> {
+        match self {
+            Self::Light(bytes) => Some(bytes),
+            Self::OutOfRange { .. } => None,
+        }
+    }
+}
+
+/// One lightmap placement row (`0x0002d000`'s placed arm), as the record
+/// writer's light class reads it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Placement {
+    /// The placement (body `+0x134`, `& 0x7ff`).
+    pub index: u16,
+    /// The tag identity the row lights (row `+8`); `None` when the row
+    /// does not read.
+    pub identity: Option<u32>,
+    /// Whether the block it maps to is resident (`0x0012de70(block + 0xc,
+    /// 3)` without a queue entry); `None` when the block does not read.
+    pub resident: Option<bool>,
+}
+
+/// The active structure's lightmap group as the record writer's light
+/// class (`0x0002d000`) reads it: whether its placed arm runs and the rows
+/// of the placements the published objects name.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct StructureLightmap {
+    /// The lightmap (`[0x004e0344]`) has a group (`+0x80` above 0), there
+    /// is an active structure (`[0x004e0348]`), and the group is that
+    /// structure's (`+4` is structure `+8`) with a set `+0x1c`.
+    pub active: bool,
+    placements: Vec<Placement>,
+}
+
+impl StructureLightmap {
+    /// The group; a placement given twice keeps its first row.
+    pub fn new(active: bool, mut placements: Vec<Placement>) -> Self {
+        placements.sort_by_key(|p| p.index);
+        placements.dedup_by_key(|p| p.index);
+        Self { active, placements }
+    }
+
+    /// `index`'s row, when it was published.
+    pub fn get(&self, index: u16) -> Option<&Placement> {
+        let at = self.placements.binary_search_by_key(&index, |p| p.index).ok()?;
+        self.placements.get(at)
+    }
+
+    pub fn len(&self) -> usize {
+        self.placements.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.placements.is_empty()
+    }
 }
 
 /// Bytes of the lighting record's sample (`+0x1c`).
@@ -187,6 +310,14 @@ pub struct ObjectRecord {
     /// (the record's effect bit 6, which caps the tier at 4), `Some(false)`
     /// none or not resident, `None` when the lookup does not read.
     pub extra_resident: Option<bool>,
+    /// For a root of class [`LightClass::Own`], what the view's lighting
+    /// step did with its record; `None` for any other class.
+    pub pass: Option<LightPass>,
+    /// For class [`LightClass::Scene`] or [`LightClass::Structure`], the
+    /// light the refresh copies; `None` for any other class or when the
+    /// source does not read.
+    #[serde(skip)]
+    pub light: Option<SourceLight>,
 }
 
 /// A view's records: its globals and each visible object's and
@@ -194,6 +325,8 @@ pub struct ObjectRecord {
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct ObjectRecords {
     pub view: ViewRecord,
+    /// The active structure's lightmap group.
+    pub lightmap: StructureLightmap,
     objects: Vec<ObjectRecord>,
 }
 
@@ -202,7 +335,13 @@ impl ObjectRecords {
     pub fn new(view: ViewRecord, mut objects: Vec<ObjectRecord>) -> Self {
         objects.sort_by_key(|o| o.handle);
         objects.dedup_by_key(|o| o.handle);
-        Self { view, objects }
+        Self { view, lightmap: StructureLightmap::default(), objects }
+    }
+
+    /// The records with the active structure's lightmap group.
+    pub fn with_lightmap(mut self, lightmap: StructureLightmap) -> Self {
+        self.lightmap = lightmap;
+        self
     }
 
     /// `handle`'s record, when it was published.
@@ -229,7 +368,15 @@ mod tests {
     use super::*;
 
     fn record(handle: u32, class: LightClass) -> ObjectRecord {
-        ObjectRecord { handle, parent: u32::MAX, class, cache: None, extra_resident: Some(false) }
+        ObjectRecord {
+            handle,
+            parent: u32::MAX,
+            class,
+            cache: None,
+            extra_resident: Some(false),
+            pass: None,
+            light: None,
+        }
     }
 
     #[test]
@@ -275,5 +422,26 @@ mod tests {
         assert_eq!(cache.lod_of(3), Some(5));
         assert_eq!(cache.lod_of(4), None);
         assert_eq!(cache.lod_of(-1), None);
+    }
+
+    #[test]
+    fn a_lightmap_answers_each_placement_and_keeps_the_first_of_a_repeat() {
+        let row = |index, identity| Placement { index, identity: Some(identity), resident: Some(true) };
+        let lightmap = StructureLightmap::new(true, vec![row(9, 0xe0), row(2, 0xe1), row(9, 0xe2)]);
+        assert_eq!(lightmap.len(), 2);
+        assert_eq!(lightmap.get(9).and_then(|p| p.identity), Some(0xe0));
+        assert_eq!(lightmap.get(2).and_then(|p| p.identity), Some(0xe1));
+        assert!(lightmap.get(3).is_none());
+        let records = ObjectRecords::new(ViewRecord::default(), Vec::new()).with_lightmap(lightmap.clone());
+        assert_eq!(records.lightmap, lightmap);
+        assert!(!ObjectRecords::new(ViewRecord::default(), Vec::new()).lightmap.active);
+    }
+
+    #[test]
+    fn a_source_light_gives_its_bytes_and_none_out_of_range() {
+        let mut bytes = [0u8; LIGHT_BYTES];
+        bytes[LIGHT_BYTES - 1] = 7;
+        assert_eq!(SourceLight::Light(bytes).bytes().map(|b| b[LIGHT_BYTES - 1]), Some(7));
+        assert_eq!(SourceLight::OutOfRange { index: 4, count: 4 }.bytes(), None);
     }
 }

@@ -283,6 +283,10 @@ enum LightingRefusal {
     /// publish (`publish_records`): its lighting record and geometry
     /// answer are not there to read.
     Unpublished { object: u32 },
+    /// The frame path's record writer reached lightmap placement
+    /// `placement`, whose row the sim did not publish
+    /// (`ObjectRecords::lightmap`).
+    Placement { placement: u32 },
 }
 
 /// Why the frame's `0x0003dfe0` pass left a root's record due.
@@ -295,7 +299,19 @@ enum SampleCause {
     Store,
     /// The port stopped: a memory fault, or a float exception or operation
     /// the x87 and SSE models stop on.
-    Port(engine::light_constants::Error),
+    Port(frame_scene::PassStop),
+}
+
+impl SampleCause {
+    /// Why the pass left the root due; `None` when it refreshed it.
+    fn of(pass: frame_scene::LightPass) -> Option<Self> {
+        match pass {
+            frame_scene::LightPass::Refreshed => None,
+            frame_scene::LightPass::NotRun => Some(Self::NotRun),
+            frame_scene::LightPass::NoStore => Some(Self::Store),
+            frame_scene::LightPass::Stopped(stop) => Some(Self::Port(stop)),
+        }
+    }
 }
 
 impl std::fmt::Display for SampleCause {
@@ -390,6 +406,9 @@ impl std::fmt::Debug for LightingRefusal {
             }
             Self::Unpublished { object } => {
                 write!(f, "unpublished: the sim published no record for object {object:#010x}")
+            }
+            Self::Placement { placement } => {
+                write!(f, "unpublished: the sim published no lightmap row for placement {placement:#x}")
             }
         }
     }

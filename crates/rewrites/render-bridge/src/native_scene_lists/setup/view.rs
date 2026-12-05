@@ -15,12 +15,22 @@
 
 use super::*;
 use frame_scene::object_state::{
-    CacheRecord, LightClass, ObjectRecord as PublishedObject, ObjectRecords, RECORD_LIGHTING_BYTES, SAMPLE_BYTES,
-    ViewProjection, ViewRecord,
+    CacheRecord, LIGHT_BYTES, LightClass, ObjectRecord as PublishedObject, ObjectRecords, RECORD_LIGHTING_BYTES,
+    SAMPLE_BYTES, SourceLight, ViewProjection, ViewRecord,
 };
 
 const VIEW_INDEX: u32 = 0x004b_a050;
 const LIGHTING_CACHE: u32 = 0x0050_9434;
+/// The scene lighting block (`[0x004de2f4]`, its light at `+0x1c`) and the
+/// active structure (`[0x004e0348]`: light count `+0x22c`, lights `+0x230`,
+/// `0x5c` a light, its light at `+8`), the refresh's sources (`0x0003db00`).
+const SCENE_LIGHTING: u32 = 0x004d_e2f4;
+const ACTIVE_STRUCTURE: u32 = 0x004e_0348;
+/// The lightmap placement of an object of type slot byte `+3` 6 (body
+/// `+0x134`), the record writer's selector (`sections::prepare`).
+const PLACEMENT: u32 = 0x134;
+const PLACED_TYPE: u8 = 6;
+
 /// The render's tier limit (`0x0002c490` writes it: 4 for the default
 /// detail, 3 and 2 for the lower ones).
 pub(super) const LOD_LIMIT: u32 = 0x004b_a01c;
@@ -88,6 +98,11 @@ impl<'a> SceneView<'a> {
                 screen_scale: view.items.screen_scale,
                 position: view.items.position,
                 forward: view.items.forward,
+                camo: engine::render::light_gather::first_person_items::Camo {
+                    index: view.items.camo.index,
+                    off: view.items.camo.off,
+                    strengths: view.items.camo.strengths,
+                },
             }),
         }
     }
@@ -225,18 +240,27 @@ pub(in crate::native_scene_lists) fn rect_camera(m: &dyn GuestMemory) -> Result<
 
 /// The item build's view where the guest keeps it.
 fn item_view(m: &dyn GuestMemory) -> Result<frame_scene::ItemView> {
-    use engine::render::light_gather::first_person_items::{SCREEN_SCALE, VIEW_FORWARD, VIEW_POSITION};
+    use engine::render::light_gather::first_person_items::{
+        CAMO_INDEX, CAMO_OFF, CAMO_STRENGTHS, SCREEN_SCALE, VIEW_FORWARD, VIEW_POSITION,
+    };
     Ok(frame_scene::ItemView {
         screen_scale: m.f32(SCREEN_SCALE)?,
         position: m.vec3(VIEW_POSITION)?,
         forward: m.vec3(VIEW_FORWARD)?,
+        camo: frame_scene::CamoState {
+            index: m.u32(CAMO_INDEX)?,
+            off: m.u8(CAMO_OFF)?,
+            strengths: [m.f32(CAMO_STRENGTHS[0])?, m.f32(CAMO_STRENGTHS[1])?],
+        },
     })
 }
 
 /// `handle`'s record: its parent, its light class as the refresh picks it
-/// (`lighting::refresh`) and the cache record its body names when that
+/// (`lighting::refresh`), the light the refresh copies for a scene- or
+/// structure-lit object, the lighting step's answer on `frame` for a root
+/// lit by its own record, and the cache record its body names when that
 /// record names it back (none is made here).
-fn object_record(m: &dyn GuestMemory, objects: Pool, handle: u32) -> Result<PublishedObject> {
+fn object_record(m: &dyn GuestMemory, objects: Pool, handle: u32, pass: &PassOf<'_>, frame: u32) -> Result<PublishedObject> {
     let body = objects.body(m, handle)?;
     let parent = m.u32(at(body, 0x14)?)?;
     let structure = m.u16(at(body, 0xd0)?)?;
@@ -258,7 +282,116 @@ fn object_record(m: &dyn GuestMemory, objects: Pool, handle: u32) -> Result<Publ
         let entry = at(pool.data, (named & 0xffff) * pool.stride)?;
         if m.u32(at(entry, 4)?)? == handle { Some(cache_record(m, named, entry)?) } else { None }
     };
-    Ok(PublishedObject { handle, parent, class, cache, extra_resident: extra_resident(m, body) })
+    let pass = (class == LightClass::Own).then(|| pass(frame, handle));
+    Ok(PublishedObject {
+        handle,
+        parent,
+        class,
+        cache,
+        extra_resident: extra_resident(m, body),
+        pass,
+        light: source_light(m, class),
+    })
+}
+
+/// The light the refresh copies into the record of a scene- or
+/// structure-lit object (`0x0003db00`): the scene lighting's `+0x1c`, or
+/// the active structure's light at the index, `0x54` bytes. `None` for
+/// any other class, or when the source does not read.
+fn source_light(m: &dyn GuestMemory, class: LightClass) -> Option<SourceLight> {
+    let read = |at_: u32| -> Result<SourceLight> {
+        let mut light = [0u8; LIGHT_BYTES];
+        m.read(at_, &mut light)?;
+        Ok(SourceLight::Light(light))
+    };
+    let light = || -> Result<SourceLight> {
+        match class {
+            LightClass::Scene => read(at(ptr(m, SCENE_LIGHTING)?, 0x1c)?),
+            LightClass::Structure(index) => {
+                let block = ptr(m, ACTIVE_STRUCTURE)?;
+                let count = m.u32(at(block, 0x22c)?)?;
+                if u32::from(index) >= count {
+                    return Ok(SourceLight::OutOfRange { index, count });
+                }
+                read(at(ptr(m, at(block, 0x230)?)?, u32::from(index) * 0x5c + 8)?)
+            }
+            LightClass::Own | LightClass::Child { .. } => Err(Refusal::Layout),
+        }
+    };
+    match class {
+        LightClass::Scene | LightClass::Structure(_) => light().ok(),
+        LightClass::Own | LightClass::Child { .. } => None,
+    }
+}
+
+/// The lightmap (`[0x004e0344]`).
+const LIGHTMAP: u32 = 0x004e_0344;
+
+/// The active structure's lightmap group where the guest keeps it, when it
+/// lights the active structure (`0x0002d000`'s test: the lightmap has a
+/// group, `+0x80` above 0, there is an active structure, and the group's
+/// `+0x1c` is set and its `+4` is the structure's `+8`).
+pub(in crate::native_scene_lists) fn active_group(m: &dyn GuestMemory) -> Result<Option<u32>> {
+    let lightmap = m.u32(LIGHTMAP)?;
+    if lightmap == 0 || m.i32(at(lightmap, 0x80)?)? <= 0 {
+        return Ok(None);
+    }
+    let bsp = m.u32(ACTIVE_STRUCTURE)?;
+    if bsp == 0 {
+        return Ok(None);
+    }
+    let group = ptr(m, at(lightmap, 0x84)?)?;
+    Ok((m.u32(at(group, 0x1c)?)? != NONE && m.u32(at(group, 4)?)? == m.u32(at(bsp, 8)?)?).then_some(group))
+}
+
+/// The view's lightmap group as the frame path's light class reads it
+/// (`records::light_class`): whether it lights the active structure and,
+/// for each of `placements` (`0x7ff` none), its row's identity and whether
+/// its block is resident, as the mounted lookup answers it (a block whose
+/// lookup needs the guest's queue is not resident), on a staged overlay
+/// that is dropped.
+pub(in crate::native_scene_lists) fn published_lightmap(
+    m: &dyn GuestMemory, placements: &[u16],
+) -> Result<frame_scene::StructureLightmap> {
+    use records::{BLOCK_SIZE, GROUP_BLOCK_MAP, GROUP_BLOCKS, GROUP_PLACEMENTS, PLACEMENT_ROW};
+    let Some(group) = active_group(m)? else {
+        return Ok(frame_scene::StructureLightmap::default());
+    };
+    let rows = placements
+        .iter()
+        .filter(|&&index| u32::from(index) != 0x7ff)
+        .map(|&index| {
+            let placement = u32::from(index);
+            let identity = (|| -> Result<u32> {
+                let row = at(ptr(m, at(group, GROUP_PLACEMENTS)?)?, placement * PLACEMENT_ROW)?;
+                Ok(m.u32(at(row, 8)?)?)
+            })()
+            .ok();
+            let resident = (|| -> Result<bool> {
+                let map = at(ptr(m, at(group, GROUP_BLOCK_MAP)?)?, placement * PLACEMENT_ROW)?;
+                let block = u32::from(m.u16(at(map, 2)?)?);
+                let block = at(ptr(m, at(group, GROUP_BLOCKS)?)?, block * BLOCK_SIZE + 0xc)?;
+                match super::touch_resource(m, block) {
+                    Ok((resident, _)) => Ok(resident),
+                    Err(Refusal::Residency) => Ok(false),
+                    Err(e) => Err(e),
+                }
+            })()
+            .ok();
+            frame_scene::Placement { index, identity, resident }
+        })
+        .collect();
+    Ok(frame_scene::StructureLightmap::new(true, rows))
+}
+
+/// The lightmap placement the record writer takes for `handle`'s records
+/// (`sections::prepare`'s selector, `& 0x7ff`): body `+0x134` for an
+/// object whose type slot byte `+3` is 6, else none (`0x7ff`).
+fn placement(m: &dyn GuestMemory, objects: Pool, handle: u32) -> Result<u16> {
+    if m.u8(at(objects.slot(m, handle)?, 3)?)? != PLACED_TYPE {
+        return Ok(0x7ff);
+    }
+    Ok(m.u16(at(objects.body(m, handle)?, PLACEMENT)?)? & 0x7ff)
 }
 
 /// `sections::prepare`'s lookup of the object's render model's extra
@@ -323,10 +456,19 @@ pub fn publish(m: &dyn GuestMemory, handles: &[u32]) -> std::result::Result<Obje
     publish_records(m, handles).map_err(|why| format!("{why:?}"))
 }
 
+/// What the view's lighting step did with a root on a frame.
+type PassOf<'a> = dyn Fn(u32, u32) -> frame_scene::LightPass + 'a;
+
 fn publish_records(m: &dyn GuestMemory, handles: &[u32]) -> Result<ObjectRecords> {
+    publish_with(m, handles, &super::light_pass::published)
+}
+
+/// [`publish_records`] with the lighting step's answers from `pass`.
+fn publish_with(m: &dyn GuestMemory, handles: &[u32], pass: &PassOf<'_>) -> Result<ObjectRecords> {
     let view = read_view(m)?;
     let objects = Pool::read(m, ptr(m, OBJECTS)?, 12)?;
     let mut out: Vec<PublishedObject> = Vec::new();
+    let mut placements = Vec::new();
     let mut seen = std::collections::HashSet::new();
     let mut pending: Vec<u32> = handles.iter().rev().copied().collect();
     while let Some(handle) = pending.pop() {
@@ -336,7 +478,8 @@ fn publish_records(m: &dyn GuestMemory, handles: &[u32]) -> Result<ObjectRecords
         if out.len() > objects.end as usize {
             return Err(Refusal::Layout);
         }
-        let record = object_record(m, objects, handle)?;
+        let record = object_record(m, objects, handle, pass, view.frame)?;
+        placements.push(placement(m, objects, handle)?);
         // An attachment's refresh copies its root's sample and light: the
         // root's record goes with it, visible or not.
         if let LightClass::Child { root } = record.class {
@@ -357,7 +500,8 @@ fn publish_records(m: &dyn GuestMemory, handles: &[u32]) -> Result<ObjectRecords
         }
         pending.extend(children.into_iter().rev());
     }
-    Ok(ObjectRecords::new(view, out))
+    let lightmap = published_lightmap(m, &placements)?;
+    Ok(ObjectRecords::new(view, out).with_lightmap(lightmap))
 }
 
 #[cfg(test)]
@@ -381,6 +525,7 @@ mod tests {
         m.map(0x004b_9000, 0x2000)
             .map(0x004c_1000, 0x1000)
             .map(0x0046_7000, 0x1000)
+            .map(0x004e_0000, 0x1000)
             .put_u32(LOD_LIMIT, 4)
             .put_f32(0x004b_9e14 + 0x78, 320.0)
             .put_u16(CAMERA + 0x36, 640)
@@ -555,5 +700,106 @@ mod tests {
         // The child names itself as its next sibling.
         m.put_u32(0x13000 + 0xc, CHILD);
         assert!(publish(&m, &[ROOT]).is_err());
+    }
+
+    #[test]
+    fn the_item_view_holds_the_camouflage_handlers_state() {
+        let mut m = guest();
+        m.put_u32(0x004b_9f5c, 2).put_u8(0x004b_9f88, 1).put_f32(0x004b_9f78, 0.5).put_f32(0x004b_9f7c, 0.75);
+        let camo = view_record(&m).unwrap().items.camo;
+        assert_eq!(camo, frame_scene::CamoState { index: 2, off: 1, strengths: [0.5, 0.75] });
+        let items = SceneView::Record(&view_record(&m).unwrap()).items().unwrap();
+        assert_eq!((items.camo.index, items.camo.off, items.camo.strengths), (2, 1, [0.5, 0.75]));
+    }
+
+    /// A scene-lit object takes the scene lighting's `+0x1c`, a
+    /// structure-lit one its structure light's `+8`, and an index past the
+    /// structure's count is published as out of range. Neither an own-lit
+    /// root nor an attachment has a light.
+    #[test]
+    fn publish_takes_the_light_the_refresh_copies() {
+        const SCENE: u32 = 0x18000;
+        const STRUCTURE: u32 = 0x18200;
+        const LIGHTS: u32 = 0x18400;
+        let mut m = guest();
+        m.put_u32(SCENE_LIGHTING, SCENE)
+            .put_u8(SCENE + 0x1c, 0x51)
+            .put_u8(SCENE + 0x1c + 0x53, 0x52)
+            .put_u32(ACTIVE_STRUCTURE, STRUCTURE)
+            .put_u32(STRUCTURE + 0x22c, 5)
+            .put_u32(STRUCTURE + 0x230, LIGHTS)
+            .put_u8(LIGHTS + 4 * 0x5c + 8, 0x61)
+            .put_u8(LIGHTS + 4 * 0x5c + 8 + 0x53, 0x62);
+        let records = publish(&m, &[ROOT, LAMP]).unwrap();
+        let lamp = records.get(LAMP).unwrap().light.unwrap();
+        let bytes = lamp.bytes().unwrap();
+        assert_eq!((bytes[0], bytes[0x53]), (0x61, 0x62));
+        assert_eq!(records.get(ROOT).unwrap().light, None);
+        assert_eq!(records.get(CHILD).unwrap().light, None);
+        // The lamp scene-lit (body +7 bit 0) takes the scene's light.
+        m.put_u8(0x12000 + 0x2000 + 7, 1);
+        let records = publish(&m, &[LAMP]).unwrap();
+        assert_eq!(records.get(LAMP).unwrap().class, LightClass::Scene);
+        let bytes = *records.get(LAMP).unwrap().light.unwrap().bytes().unwrap();
+        assert_eq!((bytes[0], bytes[0x53]), (0x51, 0x52));
+        // Past the structure's count.
+        m.put_u8(0x12000 + 0x2000 + 7, 0).put_u32(STRUCTURE + 0x22c, 4);
+        let records = publish(&m, &[LAMP]).unwrap();
+        assert_eq!(records.get(LAMP).unwrap().light, Some(SourceLight::OutOfRange { index: 4, count: 4 }));
+    }
+
+    /// A root lit by its own record carries what the lighting step did
+    /// with it on the view's frame. Other classes carry none.
+    #[test]
+    fn publish_takes_the_lighting_steps_answer_for_an_own_lit_root() {
+        use frame_scene::{LightPass, PassStop};
+        let m = guest();
+        let stopped = LightPass::Stopped(PassStop::X87(3));
+        let pass = |frame: u32, handle: u32| {
+            assert_eq!((frame, handle), (23, ROOT), "asked of the own-lit root on the view's frame");
+            stopped
+        };
+        let records = publish_with(&m, &[ROOT, LAMP], &pass).unwrap();
+        assert_eq!(records.get(ROOT).unwrap().pass, Some(stopped));
+        assert_eq!(records.get(CHILD).unwrap().pass, None);
+        assert_eq!(records.get(LAMP).unwrap().pass, None);
+    }
+
+    /// The step's process-wide answer for a root it did not reach on the
+    /// frame is `NotRun`.
+    #[test]
+    fn the_published_pass_of_a_root_the_step_did_not_reach_is_not_run() {
+        assert_eq!(super::super::light_pass::published(0xdead_0001, ROOT), frame_scene::LightPass::NotRun);
+    }
+
+    /// The lightmap group goes with the records: inactive without a
+    /// lightmap, and with one that lights the active structure, the row of
+    /// each placement a placed object (type slot byte 6) names.
+    #[test]
+    fn publish_takes_the_lightmap_rows_the_placed_objects_name() {
+        let m = guest();
+        assert!(!publish(&m, &[ROOT]).unwrap().lightmap.active);
+        const LIGHTMAP_AT: u32 = 0x18000;
+        const GROUP: u32 = 0x18100;
+        const BSP: u32 = 0x18200;
+        const ROWS: u32 = 0x18300;
+        let mut m = guest();
+        m.put_u32(0x004e_0344, LIGHTMAP_AT)
+            .put_u32(LIGHTMAP_AT + 0x80, 1)
+            .put_u32(LIGHTMAP_AT + 0x84, GROUP)
+            .put_u32(ACTIVE_STRUCTURE, BSP)
+            .put_u32(BSP + 8, 7)
+            .put_u32(GROUP + 4, 7)
+            .put_u32(GROUP + 0x5c, ROWS)
+            .put_u32(ROWS + 9 * 12 + 8, 0xabcd)
+            // The lamp is placed, at placement 9 (high bits dropped).
+            .put_u8(SLOTS + 12 * 2 + 3, PLACED_TYPE)
+            .put_u16(0x12000 + 0x2000 + PLACEMENT, 0x0809);
+        let records = publish(&m, &[ROOT, LAMP]).unwrap();
+        assert!(records.lightmap.active);
+        assert_eq!(records.lightmap.len(), 1);
+        let row = records.lightmap.get(9).unwrap();
+        // The block map does not read here: the row's residency is unknown.
+        assert_eq!((row.identity, row.resident), (Some(0xabcd), None));
     }
 }
