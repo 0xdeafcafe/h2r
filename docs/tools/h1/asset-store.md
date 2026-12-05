@@ -258,6 +258,13 @@ the stored payloads: the `ugh!` gestalt over the reached sounds, the locale
 rows (a second build patches the `matg` descriptor) and each sky's model
 scale from its nearest payload and the level's size.
 
+A bitmap's blocks are
+placed inside the bitmap's own tag, as in a retail map
+(`tags::repo::build::OWN_BLOCKS`): Halo 1's single-image bitmaps all hold
+the same sequence block, and shared between tags it would sit in the
+first bitmap's bytes, outside every other's, where `tags::DecodedTag`
+refuses it.
+
 | In the key (`content::LevelInputs`) | Changes when |
 |---|---|
 | scenario key | another level |
@@ -481,6 +488,7 @@ a multiplayer map is a variant by the dedup rules.
 | key scheme, source order, dedup rows, inputs hash | `crates/tools/h1store/tests/` | invented maps |
 | sandbox parse, resolve, each "Placed object" row, both shipped files parse | `crates/tools/workspace/src/sandbox_tests.rs` | invented store |
 | build for (level, sandbox): closure holds no key outside what the scenario and globals reach; the key moves with each input in "Build on load" | `crates/tools/workspace/src/level_sandbox.rs` | invented store |
+| converted bitmaps with equal sequence blocks, built into one map, each decode through `tags::DecodedTag` | `bitmaps_with_equal_sequences_each_decode_from_the_built_map` (`crates/tools/h1-assets/src/bitmaps/store.rs`) | invented bitmaps |
 | a retail level with the native sandbox is still the disc's bytes | the existing `level` tests | invented store |
 | a level's closure from its scenario holds no key outside `halo1\` and the listed Halo 2 templates; a BSP is a region tag; a script word is a `Ref`; an unknown datum is a named error | `crates/tools/h1convert/src/level_tests.rs` | invented set |
 | the import: a level that cannot convert is listed with its error, a rerun skips the source, `--force` converts again, Halo 2 missing stops the import, `status` and `errors` text | `crates/apps/cmd-h1/src/h1_store_import_tests.rs` | invented maps |

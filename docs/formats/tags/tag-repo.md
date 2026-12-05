@@ -402,7 +402,11 @@ variants, closes over references from the globals and the scenario, and
   interned as met;
 - every tree becomes a `Built` block tree. Each node gets a sharing key from
   its content, so identical arrays are placed once, also between tags, as
-  the retail compiler does;
+  the retail compiler does. Two kinds of group share only inside the tag:
+  `IN_PLACE` (`phmo`, whose blocks the loader rewrites) and `OWN_BLOCKS`
+  (`bitm`, whose blocks retail keeps inside the tag and
+  `tags::DecodedTag` reads only from the tag's own bytes), both in
+  `crates/formats/tags/src/repo/build.rs`;
 - local raw resources are copied in, once per hash, at `0x200`. Pointers
   into the shared caches stay pointers;
 - each scenario BSP descriptor names an `sbsp` and `ltmp`: that pair becomes
