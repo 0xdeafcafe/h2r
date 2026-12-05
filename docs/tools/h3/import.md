@@ -12,6 +12,8 @@ A Halo 3 (Xbox 360) multiplayer map, read from the owner's `halo3.iso`, has its 
 | Materials | Hand-ported to Rust + WGSL, one family at a time, like Halo 1's nine families |
 | Static lighting | Halo 3's SH data goes into Halo 2's renderer, through the lightmap bundle of [gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md) |
 | Fog | Halo 2's, authored per level |
+| Material passes | Halo 3's albedo pass and lighting pass fused into one forward WGSL pass per material; same maths, Halo 2's frame ([materials.md](materials.md)) |
+| HDR | Halo 3 surfaces apply Halo 3's own exposure, then write into Halo 2's LDR frame. An HDR frame with tone mapping for Halo 2 maps is a debug-menu row ([debug-menu.md](../../extensions/debug-menu/debug-menu.md)), off by default |
 | Sound | Our own XMA2 decoder in Rust; no external tool |
 | Milestone 1 | Guardian playable with the Halo 1 and Halo 2 sandboxes, with its ambient sound |
 
