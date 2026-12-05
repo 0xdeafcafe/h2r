@@ -117,6 +117,23 @@ six-float torque curves; contact points come in Halo 1 mass-point order with
 the counterpart point's tuning ([Drive counterparts](role-audit.md#native-engine-fields)).
 Rows and addresses: [reference](notes/2026-12-05-rebuild-vehicles-reference.md#control-gears-contacts).
 
+### Powered seats (`unit +0x1b8`)
+
+A vehicle takes its counterpart's powered seats (`rebuild::UNIT_POWERED_SEATS`,
+copied by `copy_drive`). The unit update raises the driver's power (object
+`+0x25c`) toward 1 over the seat's rise time while the vehicle has a
+driver, and lowers it over the fall time when it has none.
+
+```
+powered seat ─▶ driver power +0x25c ─┬▶ hover thrust   (0xf3010)
+                                     ├▶ hover lift     (point scale, 0x206559)
+                                     └▶ banshee flight (0xf4800)
+```
+
+With no element the power stays 0: a hover vehicle neither lifts nor
+thrusts, whoever drives it. Every retail counterpart holds one element.
+Addresses: [reference](notes/2026-12-05-rebuild-vehicles-reference.md#powered-seats-unit-0x1b8).
+
 ### Camera tracks (seat `+0x74`, `rebuild::SEAT_CAMERA_TRACKS`)
 
 Each seat's first Halo 1 camera track (seat `+0xd0`, `0x1c` each; the
@@ -200,7 +217,9 @@ marine's shield shader and damage sections.
 | Large vehicle islands fall back with "LIFO block does not fit" | open, see [rebuild.md](rebuild.md#whats-left) | `crates/rewrites/sim-havok/src/island_solve.rs` |
 | Seat bit 15 (open/close animation state) never set | not built; no Halo 1 source | `rebuild::SEAT_OPENS` |
 | Camera tracks | built, not checked by eye | `rebuild::camera_track` |
-| Ghost hovering and driving on the hover phantom | built, not yet seen in a game run (re-import, then board and drive) | `rebuild::write_hover_phantom` |
+| Ghost hovering and driving on the hover phantom and the driver's power | built, not yet seen in a game run (re-import, then board and drive) | `rebuild::write_hover_phantom`, `rebuild::UNIT_POWERED_SEATS` |
+| Halo 1's own powered seats | not read; the counterpart's are written | `rebuild::copy_drive` |
+| The ghost's `specific_type` (`+0x218`) and `vehicle_flags` bit 20 | the converted ghost holds 0 and Halo 1's low half; the retail ghost holds 1 and bit 20. `0xf1320` gates a type 4 with `specific_type` 1 when the object's `+0x10a` bit 2 is set; bit 20 is read at `0x115676` | `rebuild::vehicle` |
 | Converted hover box against retail's | a rule (D) where retail's boxes are hand-set; the converted ghost's box is not measured against the retail ghost's | `rebuild::hover_reach` |
 | Engine loops and attachments scaled by Halo 2 functions the rebuilt vehicles lack | may play at a fixed level | [rebuild-effects.md](rebuild-effects.md) |
 | Seat HUD, unit HUD, damage | null: no converted Halo 1 tag | `rebuild::vehicle` |

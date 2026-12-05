@@ -864,6 +864,18 @@ pub const VEHI_HOVER: &str = "anti_gravity_points";
 /// `vehi +0x268`, the engine gears (V: four on the warthog, two on the
 /// scorpion; none on hover vehicles, fliers or turrets).
 pub const VEHI_GEARS: &str = "gears";
+/// `unit +0x1b8`, the powered seats: each element's rise and fall times
+/// for one seat's power, kept at the object's `+0x25c` (the driver's)
+/// and `+0x260`. E: the unit update raises the driver's power toward 1
+/// while the vehicle has a driver (`0xc5f85..0xc6026`, `[esi+ecx*4+25Ch]`)
+/// and leaves it at 0 when the block has no element; the hover physics
+/// (`0xf3010`, the jump table's type 4) reads it at `0xf3055` and scales
+/// its thrust by it (`0xf401e`) and writes it as every hover point's lift
+/// scale (`0xf40ea`, buffer `+0x12c`), which the lift loop multiplies in
+/// (`0x206559`, `[edi+4Ch]`). The banshee's physics (`0xf4800`) reads it
+/// too (`0xf51cf`, `0xf5a91`). V: the retail ghost, warthog, scorpion and
+/// banshee each hold one element (coagulation, `h2 object`).
+pub const UNIT_POWERED_SEATS: &str = "unit.powered_seats";
 /// A point's marker (`+0`, both point blocks) and the region whose
 /// destruction removes it (friction `+0x44`, hover `+0x34`). V: the
 /// warthog's `left_front_tire` with region `lf_wheel`, the ghost's
@@ -1580,9 +1592,11 @@ pub const DRIVE_SPANS: &[(&str, &str)] = &[
     ("vehicle_physics_flags", "vehicle_physics_radius"),
 ];
 
-/// Writes `from`'s drive fields ([`DRIVE_SPANS`], the gears) into `r`.
-/// Both are records of the `vehi` definition, so fields line up by
-/// position. A counterpart of another vehicle type is an error.
+/// Writes `from`'s drive fields ([`DRIVE_SPANS`], the gears, the powered
+/// seats) into `r`. Both are records of the `vehi` definition, so fields
+/// line up by position. A counterpart of another vehicle type is an
+/// error. Without the powered seats ([`UNIT_POWERED_SEATS`]) the driver's
+/// power stays 0, and a hover vehicle neither lifts nor thrusts.
 fn copy_drive(r: &mut Record, from: &Record, vehicle_type: u16) -> Result<()> {
     if from.at("vehicle_type") != Some(&Val::Enum(vehicle_type.into())) {
         return Err(Error::Invalid(format!(
@@ -1610,7 +1624,11 @@ fn copy_drive(r: &mut Record, from: &Record, vehicle_type: u16) -> Result<()> {
     let gears = from
         .at(VEHI_GEARS)
         .ok_or_else(|| Error::Invalid("counterpart has no gears".into()))?;
-    set(r, VEHI_GEARS, gears.clone())
+    set(r, VEHI_GEARS, gears.clone())?;
+    let powered = from
+        .at(UNIT_POWERED_SEATS)
+        .ok_or_else(|| Error::Invalid("counterpart has no powered seats".into()))?;
+    set(r, UNIT_POWERED_SEATS, powered.clone())
 }
 
 /// Gives point `i` of `n` Halo 1 points (`x`, which holds Halo 1's marker,
