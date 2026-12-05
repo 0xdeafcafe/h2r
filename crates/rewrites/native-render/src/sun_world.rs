@@ -414,6 +414,23 @@ impl SunShared {
     }
 }
 
+static CASCADES_LIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Records whether the last Dynamic world stage drew the sun's cascades:
+/// false for a level with no sun bake, whose Dynamic row draws retail's
+/// lightmaps (`native_world_glue`), and on a map retire.
+pub fn set_cascades_live(on: bool) {
+    CASCADES_LIVE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the cascades shadow the objects, as of the last world stage
+/// ([`set_cascades_live`]): the object-shadow tiles stand down only then
+/// (`frame_graph::shadows::plan`), so an unbaked level under Dynamic keeps
+/// its object shadows.
+pub fn cascades_live() -> bool {
+    CASCADES_LIVE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 static RECEIVE_LIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Records whether the frame being built has Lighting Dynamic

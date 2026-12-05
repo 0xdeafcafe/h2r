@@ -334,7 +334,7 @@ fn graph_stages(
         add(contact::plan(ops, cameras, scene, contact_pipes, crate::glamour::contact_strength(glamour)));
     }
     add(reflections::plan(ops, cameras, *options, reflections::march()));
-    add(shadows::plan(ops, cameras, scene, options.shadows, options.lighting, glamour));
+    add(shadows::plan(ops, cameras, scene, options.shadows, options.lighting, crate::sun_world::cascades_live(), glamour));
     add(particles::plan(frame, cameras));
     add(ribbons::plan(ops, cameras, scene));
     add(bodies::plan(ops, cameras));

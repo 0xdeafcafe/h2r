@@ -179,7 +179,6 @@ Tests: [objects-tests.md](objects-tests.md#tests).
 
 | Item | State | Where |
 |---|---|---|
-| Ghost seat has no entry marker | entry is the vehicle origin with H2's 60 degree / 1.25 m limits; H1 boards from the side | `rebuild::TURRET_SEAT_ROLE`, `SEAT_ENTRY_FIELDS`; [objects-build.md](objects-build.md#building-halo-2-tags-design) |
 | Weapons lie detached in the world while their unit is seated | open (2026-12-05 play test) | seated unit's weapon attach; [rebuild-vehicles.md](rebuild-vehicles.md) |
 | Vitality and damage modifiers | no Halo 2 home: `coll` body and shield vitality stay out; the template's damage info stays (`hlmt` damage layout not reviewed) | `coll +08`, `+cc` |
 | Unit and vehicle tuning | vehicles use H1 seat data and mass points on the counterpart's drive ([role-audit.md](role-audit.md#native-engine-fields)); `bipd` tuning not read | `rebuild::DRIVE_COUNTERPARTS` |

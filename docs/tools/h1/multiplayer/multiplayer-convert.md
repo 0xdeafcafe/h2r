@@ -134,4 +134,4 @@ scenario's basename; a map name the disc or the Map Pack has is skipped.
 | Prune keep list | Conservative guess; no engine-walked group confirmed in the XBE | `fresh::KEEP_GROUPS` |
 | Host's sandbox choice | Not carried to guests; each guest builds its own setting's sandbox | `game_core::sandbox` |
 | Live and telemetry map probe | Sends no `MapId` for a store level | `d:\maps\<map>.map` probe |
-| Ghost/Scorpion view-angle draw, Ghost boarding, island solve, detached weapons | Live gaps, see [multiplayer-vehicles.md](multiplayer-vehicles.md) | |
+| Ghost/Scorpion view-angle draw, island solve, detached weapons | Live gaps, see [multiplayer-vehicles.md](multiplayer-vehicles.md) | |
