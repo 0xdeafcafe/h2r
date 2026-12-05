@@ -48,7 +48,9 @@ jobs:
   macos:
     name: macos-latest
     runs-on: macos-latest
-    timeout-minutes: 90
+    # A cold cache builds everything, then clippy and some 26,000 tests:
+    # past 90 minutes (warm runs take 60 to 80).
+    timeout-minutes: 150
     env:
       CC: clang
       CXX: clang++
