@@ -1,0 +1,60 @@
+# Halo 3's sandbox rows: each Halo 3 weapon and equipment tag by its full
+# path under halo3\ (the path Halo 3's own map gives it), with the role it
+# fills. Every path is a palette entry of retail Guardian
+# (`scnr.weapon_palette`, `scnr.equipment_palette`; docs/tools/h3/scenario.md).
+#
+# `h2 import halo3` reads this file to place a Halo 3 level's items: a
+# palette entry's role is looked up here, then the level's native sandbox
+# (halo2.sandbox.yaml) gives the tag it places and the Halo 1 sandbox the
+# tag a halo1 build swaps in. A Halo 3 tag with no row here, or a role the
+# Halo 2 file has no row, alias or `none` for, is a named error of the
+# level's import.
+#
+# The store holds no Halo 3 weapon, equipment or biped yet (slice 13), so no
+# package offers this sandbox (it is in no package.toml): the player rows
+# name the one biped Guardian holds, for slice 13 to bring.
+sandbox: halo3
+name: Halo 3
+prefix: 'halo3\'
+health: halo2                 # Halo 3's own health model: slice 13
+hud: halo2                    # Halo 3's own HUD: slice 13
+player:
+  multiplayer: { group: bipd, path: 'halo3\objects\characters\masterchief\mp_masterchief\mp_masterchief' }
+  campaign:    { group: bipd, path: 'halo3\objects\characters\masterchief\mp_masterchief\mp_masterchief' }
+roles:
+  # Roles Halo 1 and Halo 2 share.
+  weapon.rifle.automatic:  { group: weap, path: 'halo3\objects\weapons\rifle\assault_rifle\assault_rifle', also: ['halo3\objects\weapons\rifle\smg\smg'] }
+  weapon.rifle.battle:     { group: weap, path: 'halo3\objects\weapons\rifle\battle_rifle\battle_rifle' }
+  weapon.carbine:          { group: weap, path: 'halo3\objects\weapons\rifle\covenant_carbine\covenant_carbine' }
+  weapon.pistol:           { group: weap, path: 'halo3\objects\weapons\pistol\magnum\magnum' }
+  weapon.plasma.pistol:    { group: weap, path: 'halo3\objects\weapons\pistol\plasma_pistol\plasma_pistol' }
+  weapon.plasma.rifle:     { group: weap, path: 'halo3\objects\weapons\rifle\plasma_rifle\plasma_rifle' }
+  weapon.needler:          { group: weap, path: 'halo3\objects\weapons\pistol\needler\needler' }
+  weapon.sniper:           { group: weap, path: 'halo3\objects\weapons\rifle\sniper_rifle\sniper_rifle' }
+  weapon.rocket.launcher:  { group: weap, path: 'halo3\objects\weapons\support_high\rocket_launcher\rocket_launcher' }
+  weapon.shotgun:          { group: weap, path: 'halo3\objects\weapons\rifle\shotgun\shotgun' }
+  weapon.flamethrower:     { group: weap, path: 'halo3\objects\weapons\turret\flamethrower\flamethrower' }
+  weapon.energy.sword:     { group: weap, path: 'halo3\objects\weapons\melee\energy_blade\energy_blade' }
+  weapon.brute.shot:       { group: weap, path: 'halo3\objects\weapons\support_low\brute_shot\brute_shot' }
+  equipment.grenade.frag:    { group: eqip, path: 'halo3\objects\weapons\grenade\frag_grenade\frag_grenade' }
+  equipment.grenade.plasma:  { group: eqip, path: 'halo3\objects\weapons\grenade\plasma_grenade\plasma_grenade' }
+  # Halo 3's powerups by colour: red is the overshield, blue active
+  # camouflage, yellow the game variant's custom powerup.
+  equipment.over.shield:     { group: eqip, path: 'halo3\objects\multi\powerups\powerup_red\powerup_red' }
+  equipment.camouflage:      { group: eqip, path: 'halo3\objects\multi\powerups\powerup_blue\powerup_blue' }
+  # Halo 3 items neither other game has. With no row, alias or `none` for
+  # them in halo2.sandbox.yaml, their placements are named errors of the
+  # import and are not placed.
+  weapon.mauler:             { group: weap, path: 'halo3\objects\weapons\pistol\excavator\excavator' }
+  weapon.spiker:             { group: weap, path: 'halo3\objects\weapons\rifle\spike_rifle\spike_rifle' }
+  weapon.gravity.hammer:     { group: weap, path: 'halo3\objects\weapons\melee\gravity_hammer\gravity_hammer' }
+  weapon.spartan.laser:      { group: weap, path: 'halo3\objects\weapons\support_high\spartan_laser\spartan_laser' }
+  equipment.grenade.spike:   { group: eqip, path: 'halo3\objects\weapons\grenade\claymore_grenade\claymore_grenade' }
+  equipment.grenade.firebomb: { group: eqip, path: 'halo3\objects\weapons\grenade\firebomb_grenade\firebomb_grenade' }
+  equipment.custom.powerup:  { group: eqip, path: 'halo3\objects\multi\powerups\powerup_yellow\powerup_yellow' }
+  equipment.bubble.shield:   { group: eqip, path: 'halo3\objects\equipment\bubbleshield_equipment\bubbleshield_equipment' }
+  equipment.trip.mine:       { group: eqip, path: 'halo3\objects\equipment\tripmine_equipment\tripmine_equipment' }
+  equipment.power.drain:     { group: eqip, path: 'halo3\objects\equipment\powerdrain_equipment\powerdrain_equipment' }
+  equipment.instant.cover:   { group: eqip, path: 'halo3\objects\equipment\instantcover_equipment\instantcover_equipment' }
+  equipment.grav.lift:       { group: eqip, path: 'halo3\objects\equipment\gravlift_equipment\gravlift_equipment' }
+  equipment.flare:           { group: eqip, path: 'halo3\objects\equipment\superflare_equipment\superflare_equipment' }

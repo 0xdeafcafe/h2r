@@ -275,6 +275,11 @@ pub fn key(prefix: &str, group: FourCC, path: &str) -> TagKey {
     TagKey::new(group, format!("{prefix}{}", path.to_ascii_lowercase()))
 }
 
+/// The scenario atmosphere element every converted cluster names (cluster
+/// `+0x6f`): the level's authored fog, the one element
+/// [`crate::scenario::convert`] writes.
+pub const ATMOSPHERE_ELEMENT: u8 = 0;
+
 /// The names of the structure BSP tags of `set`'s scenario, in order: what
 /// [`convert`] names its tags after, `bsp` indexing this list.
 pub fn bsp_names<R: Read + Seek>(set: &mut MapSet<R>) -> Result<Vec<String>> {
@@ -747,6 +752,9 @@ impl Converted {
             ..Sound::default()
         };
         let visibility = Visibility::default();
+        // Every cluster takes its fog from the scenario's atmosphere element
+        // 0, the level's authored fog (`crate::scenario`, cluster +0x6f).
+        let atmosphere = vec![ATMOSPHERE_ELEMENT; self.sections.len()];
         let s = Structure {
             collision: &self.collision,
             collision_materials: self.collision_materials.len(),
@@ -759,7 +767,7 @@ impl Converted {
             lightmap_bitmap: TagId::NULL,
             sound: &sound,
             visibility: &visibility,
-            atmosphere: &[],
+            atmosphere: &atmosphere,
         };
         s.write(&mut set, sbsp, ltmp)?;
         let mut root = match set

@@ -1,0 +1,894 @@
+//! A Halo 3 multiplayer scenario as a Halo 2 `scnr` for the tag store
+//! (docs/tools/h3/scenario.md).
+//!
+//! [`read`] takes what the conversion needs out of the typed Halo 3 `scnr`
+//! ([`Source`]): its one player starting location and every object
+//! placement with its palette entry's tag and its multiplayer fields.
+//! [`convert`] writes a Halo 2 scenario from nothing (every root field
+//! empty, as `h1campaign::scenario::fresh_root` starts) with these fields:
+//!
+//! | Halo 2 field | Stride | From |
+//! |---|---|---|
+//! | `+0x10` scenario type | | 1, multiplayer |
+//! | `+0x100` player starting locations | `0x34` | the starting location, every `respawn_point` and `respawn_point_invisible` scenery placement, every `<mode>_initial_spawn_point` |
+//! | `+0x118` netgame flags | `0x20` | the CTF flag spawns and return areas, assault bomb spawns and goals, oddball spawns, territories and King of the Hill hills (crates) |
+//! | `+0x120` netgame equipment | `0x90` | every weapon, equipment and vehicle placement, its tag the one [`Level::items`] names |
+//! | `+0x210` BSP descriptors | `0x44` | one per structure BSP: its region, `sbsp` and `ltmp` |
+//! | `+0x290` cluster data, `+0x388` BSP points | `0x34`, `0x10` | one element per BSP, as the Halo 1 campaign writes them |
+//! | `+0x340` atmosphere | `0xf4` | one element: the level's authored fog ([`Level::fog`]) |
+//!
+//! A start, flag or item element is a copy of the retail base's first
+//! ([`Bases`]) with the fields above written over it. Anything the
+//! conversion does not write is in [`Report::unmapped`], named with the
+//! Halo 3 tag it came from: a placement left out (a respawn zone, a
+//! Juggernaut or VIP goal, scenery and props of slice 8, an item whose
+//! role Halo 2 lacks) and a field a written placement loses.
+
+use std::collections::BTreeMap;
+use std::io::{Read, Seek};
+
+use h1_assets::sky::h1::Fog;
+use h1store::key::Game;
+use h1store::{Built, Refs};
+use h3map::H3Map;
+use h3map::tag::Struct;
+use map::FourCC;
+use map::build::{Block, BspField, FixupKind};
+use map::scenario_layout::{BlockKind, block as layout_of, game_types};
+use tags::repo::TagKey;
+
+use crate::{Result, invalid};
+
+/// `scnr` root size (`tags/src/defs/scnr.txt`).
+pub const ROOT: usize = 0x3e0;
+/// `scenario_type` (`u16`): 1 is a multiplayer scenario.
+pub const SCENARIO_TYPE: usize = 0x10;
+/// BSP descriptors.
+pub const BSPS: u32 = 0x210;
+pub const BSP: usize = 0x44;
+/// Cluster data, one element per BSP (`h1campaign::scenario::CLUSTER_DATA`).
+pub const CLUSTER_DATA: u32 = 0x290;
+pub const CLUSTER_DATUM: usize = 0x34;
+/// Per-BSP points, one element per BSP.
+pub const BSP_POINTS: u32 = 0x388;
+pub const BSP_POINT: usize = 0x10;
+/// The atmosphere block (`h1_assets::sky::atmosphere`).
+pub const ATMOSPHERE: u32 = h1_assets::sky::atmosphere::SCENARIO_FIELD;
+
+/// Null tag references a fresh scenario root holds, as retail writes them
+/// (`h1campaign::scenario::FRESH_NULL_REFS`, V on 05a, 03a, Coagulation).
+pub const FRESH_NULL_REFS: [(u32, [u8; 4]); 4] = [
+    (0x000, *b"sbsp"),
+    (0x1f8, *b"unic"),
+    (0x208, *b"hmt "),
+    (0x320, *b"sfx+"),
+];
+
+/// Starting location fields of the public layout (`tags/src/defs/scnr.txt`,
+/// C): no engine reader of them was found, so they say what the start is
+/// for, not what the game does with it.
+mod start {
+    pub const TEAM: usize = 0x10;
+    pub const BSP: usize = 0x12;
+    pub const GAME_TYPES: usize = 0x14;
+    pub const SPAWN_TYPES: usize = 0x1c;
+    /// `type_n` enum value: every game.
+    pub const ALL_GAMES: u16 = 12;
+    /// `spawn_type_n`: the round's first spawn only.
+    pub const INITIAL_ONLY: u16 = 1;
+}
+
+/// Netgame flag fields (`map::scenario_layout`).
+mod flag {
+    pub const FACING: usize = 0x0c;
+    pub const TYPE: usize = 0x10;
+    pub const TEAM: usize = 0x12;
+    pub const IDENTIFIER: usize = 0x14;
+}
+
+/// Netgame equipment fields written over the base (`map::scenario_layout`).
+pub mod item {
+    pub const SLOTS: usize = 0x04;
+    pub const RESPAWN: usize = 0x0e;
+    pub const ABANDON: usize = 0x10;
+    pub const POSITION: usize = 0x40;
+    pub const ORIENTATION: usize = 0x4c;
+    pub const ITEM: u32 = 0x58;
+}
+
+/// Halo 2 netgame flag types (`starter_map::FlagKind`, V on the disc).
+pub mod flag_type {
+    pub const CTF_FLAG_SPAWN: u16 = 0;
+    pub const CTF_FLAG_RETURN: u16 = 1;
+    pub const ASSAULT_BOMB_SPAWN: u16 = 2;
+    pub const ASSAULT_BOMB_RETURN: u16 = 3;
+    pub const ODDBALL_SPAWN: u16 = 4;
+    pub const TERRITORY: u16 = 10;
+    /// Hill `n`'s corners are type `HILL + n`, `n` 0 to 7.
+    pub const HILL: u16 = 11;
+}
+
+/// Neutral, in both games' team enums.
+pub const NEUTRAL: u16 = 8;
+
+// ---- the source ----------------------------------------------------------
+
+/// A palette entry's tag: its group (four characters) and its path.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Object {
+    pub group: String,
+    pub path: String,
+}
+
+impl Object {
+    /// The last part of the path, lower case.
+    pub fn name(&self) -> String {
+        self.path.rsplit('\\').next().unwrap_or(&self.path).to_ascii_lowercase()
+    }
+
+    /// The key it would have under `prefix`.
+    pub fn key(&self, prefix: &str) -> TagKey {
+        let mut g = [b' '; 4];
+        for (d, s) in g.iter_mut().zip(self.group.bytes()) {
+            *d = s;
+        }
+        TagKey::new(FourCC(g), format!("{prefix}{}", self.path.to_ascii_lowercase()))
+    }
+}
+
+/// A placement's multiplayer fields (`scnr.txt`: `symmetric_placement` to
+/// the boundary heights).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Mp {
+    pub symmetric: u32,
+    /// `game_engine_flags`: bit 0 CTF, 1 Slayer, 2 Oddball, 3 King of the
+    /// Hill, 4 Juggernaut, 5 Territories, 6 Assault, 7 VIP, 8 Infection, 9
+    /// target training; 0 is every mode.
+    pub modes: u16,
+    /// 0 red, 1 blue, 2 green, 3 orange, 4 purple, 5 yellow, 6 brown, 7
+    /// pink, 8 neutral.
+    pub team: u16,
+    /// `spawn_order`: the hill's or territory's number.
+    pub order: i8,
+    /// Bit 0 unique spawn, bit 1 not initially placed.
+    pub spawn_flags: u8,
+    /// Seconds.
+    pub spawn_time: i16,
+    pub abandon_time: i16,
+    pub remap: u8,
+    /// 0 none, 1 sphere, 2 cylinder, 3 box.
+    pub shape: u8,
+    pub teleporter: i8,
+    /// Width or radius, box length, height up, height down.
+    pub bounds: [f32; 4],
+}
+
+/// One object placement of the Halo 3 scenario.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Placement {
+    /// The placement block (`scenery`, `weapons`, `crates`, ...).
+    pub block: &'static str,
+    /// Its index in the block.
+    pub index: usize,
+    /// Its palette entry's tag; `None` for a palette index of -1 or a null
+    /// entry.
+    pub object: Option<Object>,
+    pub position: [f32; 3],
+    /// Yaw, pitch, roll, radians.
+    pub rotation: [f32; 3],
+    /// `origin_bsp_index`.
+    pub bsp: i16,
+    /// `None` for a block with no multiplayer fields (bipeds, machines).
+    pub mp: Option<Mp>,
+}
+
+/// One `player_starting_locations` element.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Start {
+    pub position: [f32; 3],
+    /// Yaw, radians.
+    pub facing: f32,
+    pub bsp: i16,
+}
+
+/// What the conversion reads of a Halo 3 scenario.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Source {
+    /// The scenario tag's path.
+    pub path: String,
+    pub starts: Vec<Start>,
+    pub placements: Vec<Placement>,
+}
+
+/// The placement blocks read: block, palette, the palette entry's
+/// reference field.
+pub const BLOCKS: &[(&str, &str, &str)] = &[
+    ("scenery", "scenery_palette", "scenery"),
+    ("bipeds", "biped_palette", "biped"),
+    ("vehicles", "vehicle_palette", "vehicle"),
+    ("equipment", "equipment_palette", "equipment"),
+    ("weapons", "weapon_palette", "weapon"),
+    ("machines", "machine_palette", "machine"),
+    ("controls", "control_palette", "control"),
+    ("sound_scenery", "sound_scenery_palette", "sound_scenery"),
+    ("giants", "giant_palette", "giant"),
+    ("effect_scenery", "effect_scenery_palette", "effect_scenery"),
+    ("crates", "crates_palette", "crate"),
+];
+
+fn floats<const N: usize>(s: &Struct, name: &str) -> Result<[f32; N]> {
+    s.floats(name)
+        .and_then(|f| f.get(..N))
+        .and_then(|f| f.try_into().ok())
+        .ok_or_else(|| invalid(format!("{} has no {name}", s.def.name)))
+}
+
+fn int(s: &Struct, name: &str) -> Result<i64> {
+    s.int(name)
+        .ok_or_else(|| invalid(format!("{} has no {name}", s.def.name)))
+}
+
+/// A float field whose name starts with `prefix` (the fourth boundary
+/// value's name carries its offset).
+fn float_named(s: &Struct, prefix: &str) -> Result<f32> {
+    s.def
+        .fields
+        .iter()
+        .find(|f| f.name.starts_with(prefix))
+        .and_then(|f| s.float(&f.name))
+        .ok_or_else(|| invalid(format!("{} has no {prefix}*", s.def.name)))
+}
+
+fn mp_of(s: &Struct) -> Result<Option<Mp>> {
+    if s.get("game_engine_flags").is_none() {
+        return Ok(None);
+    }
+    Ok(Some(Mp {
+        symmetric: int(s, "symmetric_placement")? as u32,
+        modes: int(s, "game_engine_flags")? as u16,
+        team: int(s, "team")? as u16,
+        order: int(s, "spawn_order")? as i8,
+        spawn_flags: int(s, "spawn_flags")? as u8,
+        spawn_time: int(s, "spawn_time")? as i16,
+        abandon_time: int(s, "abandonment_time")? as i16,
+        remap: int(s, "remapping_policy")? as u8,
+        shape: int(s, "boundary_shape")? as u8,
+        teleporter: int(s, "teleporter_channel")? as i8,
+        bounds: [
+            float_named(s, "boundary_shape_width_radius")?,
+            float_named(s, "boundary_shape_box_length")?,
+            s.float("boundary_shape_height")
+                .ok_or_else(|| invalid(format!("{} has no boundary_shape_height", s.def.name)))?,
+            float_named(s, "boundary_shape_height_")?,
+        ],
+    }))
+}
+
+/// Reads the conversion's source out of `scnr`, the typed scenario of
+/// `map`.
+pub fn read<R: Read + Seek>(map: &H3Map<R>, scnr: &Struct, path: &str) -> Result<Source> {
+    let mut out = Source {
+        path: path.to_owned(),
+        ..Source::default()
+    };
+    for s in scnr.block("player_starting_locations").unwrap_or_default() {
+        let facing: [f32; 2] = floats(s, "facing")?;
+        out.starts.push(Start {
+            position: floats(s, "position")?,
+            facing: facing[0],
+            bsp: int(s, "bsp_index")? as i16,
+        });
+    }
+    for &(block, palette, field) in BLOCKS {
+        let entries = scnr.block(palette).unwrap_or_default();
+        let objects: Vec<Option<Object>> = entries
+            .iter()
+            .map(|e| {
+                let r = e.tag_ref(field)?;
+                if r.datum.is_none() {
+                    return None;
+                }
+                Some(Object {
+                    group: map.tag_group(r.datum).ok()?.to_string(),
+                    path: map.tag_name(r.datum)?.to_owned(),
+                })
+            })
+            .collect();
+        for (index, p) in scnr.block(block).unwrap_or_default().iter().enumerate() {
+            let pi = int(p, "palette_index")?;
+            let object = usize::try_from(pi).ok().and_then(|i| objects.get(i).cloned().flatten());
+            out.placements.push(Placement {
+                block,
+                index,
+                object,
+                position: floats(p, "position")?,
+                rotation: floats(p, "rotation")?,
+                bsp: p.int("origin_bsp_index").unwrap_or(0) as i16,
+                mp: mp_of(p)?,
+            });
+        }
+    }
+    Ok(out)
+}
+
+// ---- the conversion ------------------------------------------------------
+
+/// The retail elements every converted start, flag and item is written
+/// over: each the first of its block in a retail Halo 2 multiplayer
+/// scenario (the Halo 1 import's precedent), with the string IDs it names
+/// as fixups. A base names no tag and no block: what the importer reads
+/// refuses one that does.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bases {
+    /// A starting location, `0x34` bytes.
+    pub start: Block,
+    /// A netgame flag, `0x20` bytes.
+    pub flag: Block,
+    /// A netgame equipment entry, `0x90` bytes.
+    pub item: Block,
+}
+
+impl Bases {
+    fn check(&self) -> Result<()> {
+        for (what, b, kind) in [
+            ("start", &self.start, BlockKind::StartingLocations),
+            ("flag", &self.flag, BlockKind::NetgameFlags),
+            ("item", &self.item, BlockKind::NetgameEquipment),
+        ] {
+            let want = layout_of(kind).stride as usize;
+            if b.bytes.len() != want {
+                return Err(invalid(format!("the base {what} is {} bytes, not {want:#x}", b.bytes.len())));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A converted structure BSP as the scenario names it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BspRef {
+    pub sbsp: TagKey,
+    pub ltmp: TagKey,
+    /// `sbsp+0x08`.
+    pub checksum: u32,
+    /// One per Halo 2 cluster.
+    pub centroids: Vec<[f32; 3]>,
+}
+
+/// The Halo 2 tag an item placement places, or why it has none.
+pub type Items<'a> = &'a dyn Fn(&Object) -> std::result::Result<TagKey, String>;
+
+/// What the conversion is given besides the source.
+pub struct Level<'a> {
+    /// The scenario's key (`halo3\<scenario path>`).
+    pub key: TagKey,
+    /// The structure BSPs, in the scenario's order.
+    pub bsps: &'a [BspRef],
+    /// The level's authored fog: atmosphere element 0, which every cluster
+    /// names.
+    pub fog: Fog,
+    pub bases: &'a Bases,
+    /// The Halo 2 tag of an item: the sandbox rows' lookup.
+    pub items: Items<'a>,
+}
+
+/// One thing the conversion did not write, by the Halo 3 tag it came from.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Unmapped {
+    /// The Halo 3 tag's key (`halo3\<path>.<group>`); for a placement with
+    /// no tag, `scnr` `<scenario path>\<block>`.
+    pub key: TagKey,
+    /// Why, naming what was lost.
+    pub why: String,
+    /// Whether the placement was left out (else it is written without the
+    /// named field).
+    pub dropped: bool,
+    /// Placements it stands for.
+    pub count: usize,
+}
+
+/// What a conversion wrote and left out.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Report {
+    /// Player starting locations written.
+    pub starts: usize,
+    /// Netgame flags written, by Halo 2 type.
+    pub flags: BTreeMap<u16, usize>,
+    /// Netgame equipment entries written.
+    pub items: usize,
+    /// Each thing not written, sorted, one entry per (tag, reason).
+    pub unmapped: Vec<Unmapped>,
+}
+
+impl Report {
+    /// Netgame flags written, every type.
+    pub fn flag_count(&self) -> usize {
+        self.flags.values().sum()
+    }
+
+    /// Placements left out.
+    pub fn dropped(&self) -> usize {
+        self.unmapped.iter().filter(|u| u.dropped).map(|u| u.count).sum()
+    }
+
+    /// One line per unmapped entry.
+    pub fn lines(&self) -> Vec<String> {
+        self.unmapped
+            .iter()
+            .map(|u| {
+                let n = if u.count == 1 { String::new() } else { format!(" (x{})", u.count) };
+                let what = if u.dropped { "not placed" } else { "placed without" };
+                format!("{}{n}: {what}: {}", u.key, u.why)
+            })
+            .collect()
+    }
+}
+
+/// A converted scenario.
+#[derive(Debug, Clone)]
+pub struct Converted {
+    pub key: TagKey,
+    pub root: Block,
+    pub refs: Refs,
+    pub report: Report,
+}
+
+impl Converted {
+    /// The scenario as a store tag: the BSPs a `Ref` to their `halo3\`
+    /// keys, each item a `Ref` to its Halo 2 key (a template).
+    pub fn to_store(&self) -> Result<Built> {
+        Ok(Built::new_in(Game::Halo3, self.key.clone(), &self.root, &[], None, &self.refs, None)?)
+    }
+}
+
+/// What a placement becomes.
+#[derive(Debug, Clone, PartialEq)]
+enum Becomes {
+    /// A starting location; `Some(mode)` for a mode's initial spawn point
+    /// (the `type_n` enum value).
+    Start(Option<u16>),
+    Flag(u16),
+    Territory,
+    Hill,
+    Item,
+    Dropped(String),
+}
+
+/// A Halo 3 mode word in a path (`ctf`, `koth`) as the starting location's
+/// `type_n` value (the public layout's enum, C).
+fn start_mode(word: &str) -> Option<u16> {
+    Some(match word {
+        "ctf" => 1,
+        "slayer" => 2,
+        "oddball" => 3,
+        "koth" => 4,
+        "juggernaut" => 7,
+        "territories" => 8,
+        "assault" => 9,
+        "vip" => 16,
+        "infection" => 17,
+        _ => return None,
+    })
+}
+
+fn becomes(p: &Placement) -> Becomes {
+    let Some(o) = &p.object else {
+        return Becomes::Dropped("the placement names no tag".into());
+    };
+    let name = o.name();
+    let lower = o.path.to_ascii_lowercase();
+    match p.block {
+        "weapons" | "equipment" | "vehicles" => Becomes::Item,
+        "scenery" if lower.starts_with("objects\\multi\\") => {
+            if name == "respawn_point" || name == "respawn_point_invisible" {
+                return Becomes::Start(None);
+            }
+            if let Some(mode) = name.strip_suffix("_initial_spawn_point") {
+                return match start_mode(mode) {
+                    Some(m) => Becomes::Start(Some(m)),
+                    None => Becomes::Dropped(format!("an initial spawn point of mode {mode:?}, which has no Halo 2 game type")),
+                };
+            }
+            if name.ends_with("_respawn_zone") {
+                return Becomes::Dropped(
+                    "a respawn zone (a spawn influence volume): Halo 2's spawn chooser weighs starting locations by position and has no zones".into(),
+                );
+            }
+            Becomes::Dropped("a multiplayer scenery object with no Halo 2 counterpart".into())
+        }
+        "crates" if lower.starts_with("objects\\multi\\") => match name.as_str() {
+            "ctf_flag_spawn_point" => Becomes::Flag(flag_type::CTF_FLAG_SPAWN),
+            "ctf_flag_return_area" => Becomes::Flag(flag_type::CTF_FLAG_RETURN),
+            "assault_bomb_spawn_point" => Becomes::Flag(flag_type::ASSAULT_BOMB_SPAWN),
+            "assault_bomb_goal_area" => Becomes::Flag(flag_type::ASSAULT_BOMB_RETURN),
+            "oddball_ball_spawn_point" => Becomes::Flag(flag_type::ODDBALL_SPAWN),
+            "territory_static" => Becomes::Territory,
+            "koth_hill_static" => Becomes::Hill,
+            "juggernaut_destination_static" => {
+                Becomes::Dropped("a Juggernaut destination: Halo 2's Juggernaut has none, and no netgame flag".into())
+            }
+            "vip_destination_static" => {
+                Becomes::Dropped("a VIP destination: Halo 2 has no VIP mode".into())
+            }
+            "infection_haven_static" => {
+                Becomes::Dropped("an Infection haven: Halo 2 has no Infection mode".into())
+            }
+            _ => Becomes::Dropped("a multiplayer object with no Halo 2 netgame flag".into()),
+        },
+        "scenery" | "crates" | "machines" | "controls" | "sound_scenery" | "giants"
+        | "effect_scenery" | "bipeds" => Becomes::Dropped(format!(
+            "{} placement: scenery, devices and props are slice 8",
+            p.block
+        )),
+        other => Becomes::Dropped(format!("{other} placement: no conversion")),
+    }
+}
+
+/// Halo 2's team for a Halo 3 one: red, blue and neutral are the same
+/// number in both enums; the others are named errors.
+fn h2_team(t: u16) -> std::result::Result<u16, String> {
+    match t {
+        0 | 1 | NEUTRAL => Ok(t),
+        n => Err(format!("team {n} (Halo 3's enum: green, orange, purple, yellow, brown or pink) has no checked Halo 2 value")),
+    }
+}
+
+/// The netgame equipment game-type slots for Halo 3 mode bits: every
+/// engine (12) when the bits are 0 or name all seven Halo 2 modes, else
+/// the engines' codes (`map::scenario_layout::game_types`), the last
+/// repeated into the free slots. `Err` when the item is in no Halo 2 mode
+/// or needs more than four slots.
+pub fn item_slots(modes: u16) -> std::result::Result<[i16; 4], String> {
+    // Halo 3 bit -> Halo 2 engine code: CTF 1, Slayer 2, Oddball 3, King of
+    // the Hill 0, Juggernaut 7, Territories 8, Assault 9.
+    const CODES: [(u16, i16); 7] = [(0, 1), (1, 2), (2, 3), (3, 0), (4, 7), (5, 8), (6, 9)];
+    let codes: Vec<i16> = CODES
+        .iter()
+        .filter(|(bit, _)| modes & (1 << bit) != 0)
+        .map(|&(_, c)| c)
+        .collect();
+    if modes == 0 || codes.len() == CODES.len() {
+        return Ok([game_types::ALL; 4]);
+    }
+    if codes.is_empty() {
+        return Err(format!("modes {modes:#x}: only in modes Halo 2 lacks (VIP, Infection, target training)"));
+    }
+    if codes.len() > 4 {
+        return Err(format!("modes {modes:#x}: {} Halo 2 modes, past the four game-type slots", codes.len()));
+    }
+    let mut out = [*codes.last().expect("one"); 4];
+    out[..codes.len()].copy_from_slice(&codes);
+    Ok(out)
+}
+
+/// A hill's corners: a box's four, else eight on its radius, at the hill's
+/// height. `None` for a hill with no size.
+pub fn hill_corners(p: &Placement, mp: &Mp) -> Option<Vec<[f32; 3]>> {
+    let [w, l, ..] = mp.bounds;
+    let (s, c) = p.rotation[0].sin_cos();
+    let at = |x: f32, y: f32| [p.position[0] + x * c - y * s, p.position[1] + x * s + y * c, p.position[2]];
+    if mp.shape == 3 {
+        if w <= 0.0 || l <= 0.0 {
+            return None;
+        }
+        let (hw, hl) = (w / 2.0, l / 2.0);
+        return Some(vec![at(-hw, -hl), at(hw, -hl), at(hw, hl), at(-hw, hl)]);
+    }
+    if w <= 0.0 {
+        return None;
+    }
+    Some(
+        (0..8)
+            .map(|k| {
+                let a = k as f32 * std::f32::consts::TAU / 8.0;
+                at(w * a.cos(), w * a.sin())
+            })
+            .collect(),
+    )
+}
+
+fn put3(b: &mut Block, at: usize, v: [f32; 3]) {
+    for (k, x) in v.iter().enumerate() {
+        b.put_f32(at + 4 * k, *x);
+    }
+}
+
+fn array(elements: Vec<Block>, stride: usize) -> Block {
+    let mut out = Block::zeroed(elements.len() * stride);
+    for (i, e) in elements.into_iter().enumerate() {
+        out.bytes[i * stride..(i + 1) * stride].copy_from_slice(&e.bytes);
+        for mut f in e.fixups {
+            f.offset += (i * stride) as u32;
+            out.fixups.push(f);
+        }
+    }
+    out
+}
+
+fn put_block(root: &mut Block, at: u32, stride: usize, elements: Vec<Block>) {
+    if !elements.is_empty() {
+        let n = elements.len() as u32;
+        root.block(at, n, array(elements, stride));
+    }
+}
+
+/// The scenario root a fresh level starts from: every field empty, the
+/// null references of [`FRESH_NULL_REFS`], every other root tag reference
+/// null.
+pub fn fresh_root() -> Block {
+    let mut root = Block::zeroed(ROOT);
+    let schema = tags::schema::Schema::builtin();
+    if let Some(s) = schema.groups.get(&FourCC(*b"scnr")) {
+        for (&at, f) in &s.fields {
+            if matches!(f, tags::schema::Field::TagRef) {
+                root.put_u32(at as usize, u32::MAX).put_u32(at as usize + 4, u32::MAX);
+            }
+        }
+    }
+    for (at, g) in FRESH_NULL_REFS {
+        root.put_u32(at as usize, u32::from_be_bytes(g))
+            .put_u32(at as usize + 4, u32::MAX);
+    }
+    root
+}
+
+/// The `+0x290` element of a BSP: no background sound or sound
+/// environment in any cluster, each cluster's centroid, the checksum.
+fn cluster_datum(b: &BspRef) -> Block {
+    let n = b.centroids.len();
+    let none = || {
+        let mut c = Block::zeroed(4 * n);
+        for k in 0..n {
+            c.put_u16(4 * k, 0xffff).put_u16(4 * k + 2, 0xffff);
+        }
+        c
+    };
+    let mut e = Block::zeroed(CLUSTER_DATUM);
+    e.put_u32(0, u32::from_be_bytes(*b"sbsp")).put_u32(4, u32::MAX);
+    let mut centroids = Block::zeroed(0xc * n);
+    for (k, p) in b.centroids.iter().enumerate() {
+        put3(&mut centroids, 0xc * k, *p);
+    }
+    e.block(0x08, n as u32, none())
+        .block(0x10, n as u32, none())
+        .put_u32(0x18, b.checksum)
+        .block(0x1c, n as u32, centroids)
+        .block(0x24, n as u32, none())
+        .block(0x2c, n as u32, none());
+    e
+}
+
+/// Collects unmapped entries, one per (key, why, dropped).
+#[derive(Default)]
+struct Misses(BTreeMap<(TagKey, String, bool), usize>);
+
+impl Misses {
+    fn add(&mut self, key: TagKey, why: impl Into<String>, dropped: bool) {
+        *self.0.entry((key, why.into(), dropped)).or_default() += 1;
+    }
+
+    fn into_vec(self) -> Vec<Unmapped> {
+        self.0
+            .into_iter()
+            .map(|((key, why, dropped), count)| Unmapped { key, why, dropped, count })
+            .collect()
+    }
+}
+
+/// The fields of `mp` a written placement loses, each named.
+fn lost_fields(mp: &Mp, flag: bool) -> Vec<String> {
+    let mut out = Vec::new();
+    if mp.symmetric != 0 {
+        let s = if mp.symmetric == 1 { "symmetric" } else { "asymmetric" };
+        out.push(format!("symmetric_placement {s}: Halo 2 has no such field"));
+    }
+    if mp.spawn_flags & 1 != 0 {
+        out.push("spawn_flags unique_spawn: Halo 2 has no such flag".into());
+    }
+    if mp.spawn_flags & 2 != 0 {
+        out.push("spawn_flags not_initially_placed: Halo 2 has no checked flag for it".into());
+    }
+    if mp.remap != 0 {
+        out.push(format!("remapping_policy {}: Halo 2 has no such field", mp.remap));
+    }
+    if mp.teleporter != 0 {
+        out.push(format!("teleporter_channel {}: not a teleporter here", mp.teleporter));
+    }
+    if flag && mp.modes != 0 && mp.modes & 0x7f != 0x7f {
+        out.push(format!("game_engine_flags {:#x}: a netgame flag is in every mode its type serves", mp.modes));
+    }
+    out
+}
+
+/// Converts `src` into a Halo 2 multiplayer scenario (module docs).
+pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
+    level.bases.check()?;
+    let prefix = Game::Halo3.prefix();
+    let mut refs = Refs::new();
+    let mut misses = Misses::default();
+    let mut report = Report::default();
+    let none_key = |block: &str| {
+        TagKey::new(FourCC(*b"scnr"), format!("{prefix}{}\\{block}", src.path.to_ascii_lowercase()))
+    };
+
+    let start_of = |position: [f32; 3], facing: f32, team: u16, bsp: i16, mode: Option<u16>| {
+        let mut b = level.bases.start.clone();
+        put3(&mut b, 0, position);
+        b.put_f32(0x0c, facing)
+            .put_u16(start::TEAM, team)
+            .put_u16(start::BSP, bsp.max(0) as u16);
+        for k in 0..4 {
+            b.put_u16(start::GAME_TYPES + 2 * k, mode.unwrap_or(start::ALL_GAMES));
+            b.put_u16(start::SPAWN_TYPES + 2 * k, if mode.is_some() { start::INITIAL_ONLY } else { 0 });
+        }
+        b
+    };
+    let flag_of = |position: [f32; 3], facing: f32, ty: u16, team: u16, identifier: i16| {
+        let mut b = level.bases.flag.clone();
+        put3(&mut b, 0, position);
+        b.put_f32(flag::FACING, facing)
+            .put_u16(flag::TYPE, ty)
+            .put_u16(flag::TEAM, team)
+            .put_u16(flag::IDENTIFIER, identifier as u16);
+        b
+    };
+
+    let mut starts: Vec<Block> = src
+        .starts
+        .iter()
+        .map(|s| start_of(s.position, s.facing, NEUTRAL, s.bsp, None))
+        .collect();
+    let mut flags: Vec<Block> = Vec::new();
+    let mut items: Vec<Block> = Vec::new();
+
+    for p in &src.placements {
+        let key = p.object.as_ref().map_or_else(|| none_key(p.block), |o| o.key(prefix));
+        let how = becomes(p);
+        if let Becomes::Dropped(why) = how {
+            misses.add(key, why, true);
+            continue;
+        }
+        let Some(mp) = &p.mp else {
+            misses.add(key, format!("{} placement with no multiplayer fields", p.block), true);
+            continue;
+        };
+        let team = match h2_team(mp.team) {
+            Ok(t) => t,
+            Err(why) => {
+                misses.add(key, why, true);
+                continue;
+            }
+        };
+        let facing = p.rotation[0];
+        match how {
+            Becomes::Start(mode) => {
+                starts.push(start_of(p.position, facing, team, p.bsp, mode));
+                for why in lost_fields(mp, false) {
+                    misses.add(key.clone(), why, false);
+                }
+            }
+            Becomes::Flag(ty) => {
+                flags.push(flag_of(p.position, facing, ty, team, 0));
+                *report.flags.entry(ty).or_default() += 1;
+                for why in lost_fields(mp, true) {
+                    misses.add(key.clone(), why, false);
+                }
+            }
+            Becomes::Territory => {
+                flags.push(flag_of(p.position, facing, flag_type::TERRITORY, team, i16::from(mp.order)));
+                *report.flags.entry(flag_type::TERRITORY).or_default() += 1;
+                for why in lost_fields(mp, true) {
+                    misses.add(key.clone(), why, false);
+                }
+            }
+            Becomes::Hill => {
+                let hill = mp.order;
+                if !(0..=7).contains(&hill) {
+                    misses.add(key, format!("hill {hill}: Halo 2 has hills 0 to 7"), true);
+                    continue;
+                }
+                let Some(corners) = hill_corners(p, mp) else {
+                    misses.add(key, format!("hill {hill} has no boundary size (shape {})", mp.shape), true);
+                    continue;
+                };
+                let ty = flag_type::HILL + hill as u16;
+                for c in corners {
+                    flags.push(flag_of(c, facing, ty, team, 0));
+                    *report.flags.entry(ty).or_default() += 1;
+                }
+                for why in lost_fields(mp, true) {
+                    misses.add(key.clone(), why, false);
+                }
+            }
+            Becomes::Item => {
+                let object = p.object.as_ref().expect("an item has a tag");
+                let to = match (level.items)(object) {
+                    Ok(k) => k,
+                    Err(why) => {
+                        misses.add(key, why, true);
+                        continue;
+                    }
+                };
+                let slots = match item_slots(mp.modes) {
+                    Ok(s) => s,
+                    Err(why) => {
+                        misses.add(key, why, true);
+                        continue;
+                    }
+                };
+                let mut b = level.bases.item.clone();
+                for (k, s) in slots.iter().enumerate() {
+                    b.put_u16(item::SLOTS + 2 * k, *s as u16);
+                }
+                b.put_u16(item::RESPAWN, mp.spawn_time as u16)
+                    .put_u16(item::ABANDON, mp.abandon_time as u16);
+                put3(&mut b, item::POSITION, p.position);
+                put3(&mut b, item::ORIENTATION, p.rotation);
+                b.tag_ref(item::ITEM, refs.id(&to));
+                items.push(b);
+                if mp.shape != 0 {
+                    misses.add(key.clone(), format!("boundary_shape {}: an item has none in Halo 2", mp.shape), false);
+                }
+                for why in lost_fields(mp, false) {
+                    misses.add(key.clone(), why, false);
+                }
+            }
+            Becomes::Dropped(_) => unreachable!("handled above"),
+        }
+    }
+
+    let mut root = fresh_root();
+    root.put_u16(SCENARIO_TYPE, 1);
+    report.starts = starts.len();
+    report.items = items.len();
+    for (kind, list) in [
+        (BlockKind::StartingLocations, starts),
+        (BlockKind::NetgameFlags, flags),
+        (BlockKind::NetgameEquipment, items),
+    ] {
+        let l = layout_of(kind);
+        put_block(&mut root, l.offset, l.stride as usize, list);
+    }
+
+    if level.bsps.is_empty() {
+        return Err(invalid(format!("{}: the scenario names no structure BSP", src.path)));
+    }
+    let mut desc = Vec::new();
+    for (k, b) in level.bsps.iter().enumerate() {
+        let mut e = Block::zeroed(BSP);
+        for (at, field) in [(0, BspField::FileOffset), (4, BspField::Size), (8, BspField::Address)] {
+            e.fixup(at, FixupKind::Bsp { section: k, field });
+        }
+        e.tag_ref(0x10, refs.id(&b.sbsp)).tag_ref(0x18, refs.id(&b.ltmp));
+        desc.push(e);
+    }
+    put_block(&mut root, BSPS, BSP, desc);
+    put_block(&mut root, CLUSTER_DATA, CLUSTER_DATUM, level.bsps.iter().map(cluster_datum).collect());
+    let points = level
+        .bsps
+        .iter()
+        .map(|_| {
+            let mut e = Block::zeroed(BSP_POINT);
+            e.put_u32(0, u32::from_be_bytes(*b"sbsp")).put_u32(4, u32::MAX);
+            e
+        })
+        .collect();
+    put_block(&mut root, BSP_POINTS, BSP_POINT, points);
+
+    let stem = src.path.rsplit('\\').next().unwrap_or(&src.path).to_ascii_lowercase();
+    let mut fog = Block::new(h1_assets::sky::atmosphere::element(&level.fog));
+    fog.string_id(h1_assets::sky::atmosphere::layout::NAME as u32, &format!("{stem}_authored_fog"));
+    put_block(&mut root, ATMOSPHERE, h1_assets::sky::atmosphere::LEN, vec![fog]);
+
+    report.unmapped = misses.into_vec();
+    Ok(Converted {
+        key: level.key.clone(),
+        root,
+        refs,
+        report,
+    })
+}
+
+#[cfg(test)]
+#[path = "scenario_tests.rs"]
+mod tests;

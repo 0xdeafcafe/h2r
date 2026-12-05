@@ -1,7 +1,7 @@
 # Halo 3 in the tag store: one map, Halo 2 engine
 
-Status: Partly built. Slices 0 to 5 are built and pass their tests ([map-format.md](map-format.md), [tags.md](tags.md), [bitmaps.md](bitmaps.md), [geometry.md](geometry.md), [lighting.md](lighting.md)), with the gaps slice 10 lists; the XMA2 decoder for slice 9 is built ([xma.md](../../formats/xma/xma.md)); slices 6 to 12 are not.
-Code: `crates/tools/h3map` (reader, typed definitions: [tags.md](tags.md)), `crates/tools/h3convert` (structure BSP: [geometry.md](geometry.md)); planned, `crates/formats/xma` (XMA2 decoder), a `halo3\` importer beside `crates/tools/h1store`.
+Status: Partly built. Slices 0 to 5 are built and pass their tests ([map-format.md](map-format.md), [tags.md](tags.md), [bitmaps.md](bitmaps.md), [geometry.md](geometry.md), [lighting.md](lighting.md)), with the gaps slice 10 lists; slice 6's scenario, level entry, discovery and fog are built, its round in each sandbox not yet played ([scenario.md](scenario.md)); the XMA2 decoder for slice 9 is built ([xma.md](../../formats/xma/xma.md)); slices 7 to 12 are not.
+Code: `crates/tools/h3map` (reader, typed definitions: [tags.md](tags.md)), `crates/tools/h3convert` (structure BSP: [geometry.md](geometry.md); scenario: [scenario.md](scenario.md)), `crates/apps/cmd-h1/src/h3_store_import.rs` and `h3_store_level.rs` (`h2 import halo3`), `crates/formats/xma` (XMA2 decoder).
 Switch: none. The level takes the `game.sandbox` setting like a Halo 1 level ([asset-store.md](../h1/asset-store.md)).
 
 A Halo 3 (Xbox 360) multiplayer map, read from the owner's `halo3.iso`, has its visible assets imported once into the tag store under `halo3\`, beside Halo 2's and Halo 1's. The level then builds on load like a Halo 1 level. It is drawn with Halo 3's own materials ported natively and lit by Halo 3's own SH lighting through Halo 2's renderer, under Halo 2 fog, with a Halo 1, Halo 2 or (later) Halo 3 sandbox. The Halo 3 executable is not recompiled or decompiled: it is the spec for the native ports, read in Ghidra.
@@ -102,13 +102,13 @@ h2 import halo3 [iso] [--map NAME]... [--data DIR] [--force] [--dry-run]
 |---|---|
 | `[iso]` | default `disc/halo3.iso` |
 | `--map NAME` | a map of the disc, repeatable; default `guardian`. The import opens it and the shared maps its `play` tag names (`h3map::disc::open_set`) |
-| steps | per map: every `bitm` through `h3_assets::store::to_store`, then every structure BSP through `h3convert::structure::convert` and `to_store` (an `sbsp` and an `ltmp`); each is put under `halo3\` into the Halo 3 store (`Store::open_game(Game::Halo3, <data>/tags)`) |
-| errors | a tag that does not convert (an interleaved bitmap, an image with no pixels in the file, a BSP the writer refuses) is a named error recorded under its key and the map's stem in `<store>/halo3/errors.txt`; the import goes on. The exit is non-zero only when the disc or a map cannot be read |
+| steps | per map: every `bitm` through `h3_assets::store::to_store`, then every structure BSP through `h3convert::structure::convert` and `to_store` (an `sbsp` and an `ltmp`), then the level: placeholder shaders, the scenario through `h3convert::scenario::convert`, the entry `halo3/levels/<map>.toml` ([scenario.md](scenario.md), "The import's level step"); each is put under `halo3\` into the Halo 3 store (`Store::open_game(Game::Halo3, <data>/tags)`) |
+| needs | Halo 2 extracted into the store (`h2 tags extract`): the level is written over `beavercreek`'s elements and names Halo 2's items; without it the level is refused, named. The level's content (`content/halo3/levels/<map>.toml`) and the sandbox rows are read from the checkout |
+| errors | a tag that does not convert (an interleaved bitmap, an image with no pixels in the file, a BSP the writer refuses), and each placement or field the scenario conversion leaves out, is a named error recorded under its key and the map's stem in `<store>/halo3/errors.txt`; the import goes on. The exit is non-zero only when the disc or a map cannot be read |
 | rerun | a map whose SHA-256 is in `halo3/sources.txt` under the current converter (`halo3/converter`, `h3.<n>`) is skipped; `--force` converts again and every unchanged key is reused |
-| no level | no level entry, scenario or sandbox row is written: slice 6 |
-| output | per map: bitmaps and structure tags new and reused, the error count, then each error |
+| output | per map: bitmaps and structure tags new and reused, the error count, the level's starts, flags, items and placeholder shaders, then each error, each item's `row` (role, Halo 2 tag, Halo 1 tag) and each unmapped entry |
 
-The command is `crates/apps/cmd-h1/src/h3_store_import.rs`, in the crate of `h2 import halo1`: the two commands share the store, the disc helpers and the `import` dispatch (`h1_cmd::run_import`), and a separate crate would only repeat those. The disc-tier test (`h3_store_import_tests.rs`, `$H3_ISO`) imports Guardian into a temporary store.
+The command is `crates/apps/cmd-h1/src/h3_store_import.rs`, in the crate of `h2 import halo1`: the two commands share the store, the disc helpers and the `import` dispatch (`h1_cmd::run_import`), and a separate crate would only repeat those. The disc-tier tests (`h3_store_import_tests.rs`, `$H3_ISO`) import Guardian into a temporary store, empty (the level refused) and over an extracted Halo 2 (`$H2_TAGS`; entered and built on load under both sandboxes).
 
 ## Not verified
 

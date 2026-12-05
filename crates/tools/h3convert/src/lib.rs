@@ -10,6 +10,8 @@
 //!   (docs/tools/h3/lighting.md).
 //! - [`structure`]: a level's structure BSP (`sbsp`, with its lighting
 //!   tag's geometry) as a Halo 2 `sbsp` and `ltmp` for the store.
+//! - [`scenario`]: a multiplayer scenario's BSPs, starts, netgame flags and
+//!   items as a Halo 2 `scnr` (docs/tools/h3/scenario.md).
 //!
 //! No game data is in this crate or its tests: the unit tests build invented
 //! buffers and BSPs, and the disc tests (the disc tier) read `$H3_ISO`.
@@ -18,6 +20,7 @@
 pub mod collision;
 pub mod geometry;
 pub mod lighting;
+pub mod scenario;
 pub mod structure;
 
 #[cfg(test)]

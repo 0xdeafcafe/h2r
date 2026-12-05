@@ -87,11 +87,11 @@ Instance collision cannot join the structure BSP: Halo 2's surface and edge indi
 | Call | Gives |
 |---|---|
 | `structure::convert(set, bsp, prefix)` | `Converted`: sections, pieces, collision, MOPP, definitions, placements, materials, source counts |
-| `Converted::to_store()` | `[sbsp, ltmp]` as `h1store::Built`, both in the BSP region; every material a `Ref` to `<prefix><render method path>` (`shad`) |
+| `Converted::to_store()` | `[sbsp, ltmp]` as `h1store::Built`, both in the BSP region; every material a `Ref` to `<prefix><render method path>` (`shad`); every cluster's atmosphere (`+0x6f`) element 0, the level's authored fog ([scenario.md](scenario.md)) |
 | `geometry::read_buffers`, `decode_mesh` | a resource's buffers, a mesh's vertices and parts |
 | `collision::read_blocks`, `decode`, `worst_plane_fit` | a BSP in Halo 2's layout; the largest ring-vertex distance from its surface's plane |
 
-`to_store` builds the pair with `Built::new_in(Game::Halo3, ..)`: the `halo3\` keys (the pair's own and the material keys) are references to tags of the store, so `templates` is empty. Collision materials write Halo 2 global material 0 and keep Halo 3's index in `CollisionMaterial::global_material` for the sandbox slice.
+`to_store` builds the pair with `Built::new_in(Game::Halo3, ..)`: the `halo3\` keys (the pair's own and the material keys) are references to tags of the store, so `templates` is empty. Until the material families of slice 11, `h2 import halo3` puts a copy of Halo 2's `shaders\invalid` under each material key ([scenario.md](scenario.md), "The import's level step"). Collision materials write Halo 2 global material 0 and keep Halo 3's index in `CollisionMaterial::global_material` for the sandbox slice.
 
 ## Rules and limits
 

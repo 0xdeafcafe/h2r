@@ -1,0 +1,162 @@
+use super::*;
+use map::build::FixupKind;
+use tags::repo::{Body, Node, Region, Tree};
+
+fn content() -> std::path::PathBuf {
+    crate::repo_root().join("content")
+}
+
+fn weap(path: &str) -> Object {
+    Object { group: "weap".into(), path: path.into() }
+}
+
+fn key(group: &[u8; 4], path: &str) -> TagKey {
+    TagKey::new(FourCC(*group), path)
+}
+
+#[test]
+fn guardian_s_content_is_beavercreek_and_an_authored_fog() {
+    let c = content_of(&content(), "guardian").unwrap();
+    assert_eq!(c.base, "beavercreek");
+    assert!(c.fog.max_density > 0.0 && c.fog.start_distance < c.fog.opaque_distance);
+    let e = content_of(&content(), "nothere").unwrap_err();
+    assert!(e.contains("nothere.toml"), "{e}");
+}
+
+#[test]
+fn level_content_reads_a_base_and_a_fog_and_refuses_the_rest() {
+    let good = "base = 'Lockout'\n[fog]\ncolor = [0.5, 0.5, 1]\ndensity = 0.4\nstart = 2\nopaque = 50.0\n";
+    let c = parse_content(good).unwrap();
+    assert_eq!(c.base, "lockout");
+    assert_eq!(c.fog.color, [0.5, 0.5, 1.0]);
+    assert_eq!((c.fog.max_density, c.fog.start_distance, c.fog.opaque_distance), (0.4, 2.0, 50.0));
+    for (bad, says) in [
+        ("[fog]\ncolor = [0,0,0]\ndensity = 0.4\nstart = 2\nopaque = 50\n", "no base"),
+        ("base = 'x'\n", "no [fog]"),
+        ("base = 'x'\nsky = 1\n[fog]\n", "unknown key sky"),
+        ("base = 'x'\n[fog]\ncolor = [0,0]\ndensity = 0.4\nstart = 2\nopaque = 50\n", "three numbers"),
+        ("base = 'x'\n[fog]\ncolor = [0,0,2]\ndensity = 0.4\nstart = 2\nopaque = 50\n", "channel"),
+        ("base = 'x'\n[fog]\ncolor = [0,0,0]\ndensity = 0\nstart = 2\nopaque = 50\n", "density"),
+        ("base = 'x'\n[fog]\ncolor = [0,0,0]\ndensity = 0.4\nstart = 60\nopaque = 50\n", "not below"),
+        ("base = 'x'\n[fog]\ncolor = [0,0,0]\ndensity = 0.4\nstart = 2\n", "opaque"),
+        ("base = 'x'\n[fog]\ncolor = [0,0,0]\ndensity = 0.4\nstart = 2\nopaque = 50\nfar = 1\n", "unknown key far"),
+    ] {
+        let e = parse_content(bad).unwrap_err();
+        assert!(e.contains(says), "{bad:?}: {e}");
+    }
+}
+
+#[test]
+fn the_rows_give_each_halo3_item_its_halo2_and_halo1_tags() {
+    let rows = Rows::read(&content()).unwrap();
+    // Every Halo 3 row is a full path under halo3\.
+    for (_, row) in &rows.halo3.roles {
+        if let Row::Tag(p) = row {
+            assert!(Game::Halo3.owns(&p.key), "{}", p.key);
+        }
+    }
+    let ar = weap("objects\\weapons\\rifle\\assault_rifle\\assault_rifle");
+    let smg = weap("objects\\weapons\\rifle\\smg\\smg");
+    let h2_smg = key(b"weap", "objects\\weapons\\rifle\\smg\\smg");
+    let h1_ar = key(b"weap", "halo1\\weapons\\assault rifle\\assault rifle");
+    assert_eq!(rows.role(&ar.key("halo3\\")), Some("weapon.rifle.automatic"));
+    assert_eq!(rows.halo2(&ar).unwrap(), h2_smg);
+    assert_eq!(rows.halo2(&smg).unwrap(), h2_smg, "the SMG is an `also` of the automatic rifle");
+    assert_eq!(rows.halo1(&ar).unwrap(), h1_ar);
+    // Halo 1 has no battle rifle: its alias sends it to the assault rifle.
+    let br = weap("objects\\weapons\\rifle\\battle_rifle\\battle_rifle");
+    assert_eq!(rows.halo1(&br).unwrap(), h1_ar);
+    // The flamethrower is Halo 2's shotgun, so a halo1 build places Halo 1's
+    // shotgun: the role the build reads off the Halo 2 tag.
+    let flame = weap("objects\\weapons\\turret\\flamethrower\\flamethrower");
+    assert_eq!(rows.halo2(&flame).unwrap(), key(b"weap", "objects\\weapons\\rifle\\shotgun\\shotgun"));
+    assert_eq!(rows.halo1(&flame).unwrap(), key(b"weap", "halo1\\weapons\\shotgun\\shotgun"));
+    // A Halo 3 role Halo 2 lacks, and a tag no row names, are named.
+    let hammer = weap("objects\\weapons\\melee\\gravity_hammer\\gravity_hammer");
+    let e = rows.halo2(&hammer).unwrap_err();
+    assert!(e.contains("weapon.gravity.hammer") && e.contains("halo2.sandbox.yaml"), "{e}");
+    let e = rows.halo2(&weap("objects\\weapons\\x\\x")).unwrap_err();
+    assert!(e.contains("halo3.sandbox.yaml"), "{e}");
+}
+
+#[test]
+fn item_rows_print_both_sandboxes_and_name_no_halo1_row() {
+    let mut rows = Rows::read(&content()).unwrap();
+    let place = |object: Object| scenario::Placement {
+        block: "weapons",
+        index: 0,
+        object: Some(object),
+        position: [0.0; 3],
+        rotation: [0.0; 3],
+        bsp: 0,
+        mp: None,
+    };
+    let ar = weap("objects\\weapons\\rifle\\assault_rifle\\assault_rifle");
+    let src = scenario::Source {
+        path: "levels\\multi\\test\\test".into(),
+        starts: Vec::new(),
+        placements: vec![place(ar.clone()), place(ar.clone())],
+    };
+    let (lines, misses) = item_rows(&rows, &src);
+    assert_eq!(lines.len(), 1, "one line per tag: {lines:?}");
+    assert!(lines[0].contains("weapon.rifle.automatic") && lines[0].contains("halo1\\weapons\\assault rifle"), "{lines:?}");
+    assert!(misses.is_empty());
+    rows.halo1.roles.insert("weapon.rifle.automatic".into(), Row::None);
+    let (_, misses) = item_rows(&rows, &src);
+    assert_eq!(misses.len(), 1);
+    assert!(misses[0].1.contains("halo1 sandbox"), "{misses:?}");
+}
+
+fn node(size: u32, count: u32, fields: Vec<(u32, Value)>) -> Node {
+    Node { bytes: vec![0x11; (size * count) as usize], count, size, align: 4, fields }
+}
+
+fn scenario_tag(start: Node, flag: Node, item: Node) -> LooseTag {
+    let mut root = node(0x3e0, 1, vec![(0x100, Value::Block(1)), (0x118, Value::Block(2)), (0x120, Value::Block(3))]);
+    root.bytes = vec![0; 0x3e0];
+    LooseTag {
+        key: key(b"scnr", "scenarios\\multi\\x\\x"),
+        body: Body::Tree(Tree {
+            region: Region::Metadata,
+            nodes: vec![root, start, flag, item],
+            raws: Vec::new(),
+            losses: Vec::new(),
+        }),
+    }
+}
+
+#[test]
+fn the_bases_are_the_first_elements_with_their_string_ids() {
+    let tag = scenario_tag(
+        node(0x34, 2, Vec::new()),
+        node(0x20, 3, vec![(0x18, Value::String("flag_name".into())), (0x38, Value::String("second".into()))]),
+        node(0x90, 1, vec![(0x5c, Value::Ref(key(b"itmc", "x")))]),
+    );
+    let b = bases_of(&tag).unwrap();
+    assert_eq!(b.start.bytes, vec![0x11; 0x34]);
+    assert_eq!(b.flag.bytes.len(), 0x20);
+    assert_eq!(b.item.bytes.len(), 0x90);
+    assert_eq!(b.flag.fixups.len(), 1, "the first element's only");
+    assert!(matches!(&b.flag.fixups[0].kind, FixupKind::StringId(s) if s == "flag_name"));
+    assert_eq!(b.flag.fixups[0].offset, 0x18);
+    assert!(b.item.fixups.is_empty(), "the item reference is the conversion's to write");
+
+    // A base that names a tag elsewhere, or has no element, is refused.
+    let e = bases_of(&scenario_tag(
+        node(0x34, 1, vec![(0x20, Value::Ref(key(b"weap", "w")))]),
+        node(0x20, 1, Vec::new()),
+        node(0x90, 1, Vec::new()),
+    ))
+    .unwrap_err();
+    assert!(e.contains("starting location") && e.contains("+0x20"), "{e}");
+    let e = bases_of(&scenario_tag(node(0x34, 1, Vec::new()), node(0x20, 0, Vec::new()), node(0x90, 1, Vec::new())))
+        .unwrap_err();
+    assert!(e.contains("netgame flag"), "{e}");
+}
+
+#[test]
+fn a_missing_base_level_names_the_extract() {
+    let dir = tempfile::tempdir().unwrap();
+    let e = read_bases(dir.path(), "beavercreek").unwrap_err();
+    assert!(e.contains("beavercreek") && e.contains("h2 tags extract"), "{e}");
+}

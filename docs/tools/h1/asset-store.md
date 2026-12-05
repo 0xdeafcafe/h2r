@@ -60,9 +60,14 @@ same rules. `h1store::key::Game` names them; `Store::open` is Halo 1's,
 
 The two games share one tag repository (`<store>/tags`), so a Halo 2 tag both
 read is stored once; their index, errors and revision are apart.
-`LevelEntry::read_in` and `list_in` take the game; the level sandbox's
-`Game` enum (`crates/tools/workspace/src/sandbox.rs`) has `Halo3` for the
-health model and HUD of a later Halo 3 level.
+`LevelEntry::read_in` and `list_in` take the game; `LevelEntry::find`,
+`read` and `list` look in every game's `levels/` (`Game::ALL`, Halo 1
+first), so level discovery, the map list and the build on load find a
+Halo 3 level ([scenario.md](../h3/scenario.md)) as they find a Halo 1 one.
+The image of a Halo 3 level records the Halo 3 store's revision
+(`workspace::level_sandbox::revision_of`). The level sandbox's `Game` enum
+(`crates/tools/workspace/src/sandbox.rs`) has `Halo3` for the health model
+and HUD of a later Halo 3 level.
 
 ## Per asset, per level, per build
 
@@ -411,7 +416,7 @@ Each job of a per-map conversion has one home in the store path:
 | the weapon and vehicle table, precision swaps | the two sandbox files, `when: precision` rows |
 | a map file per (level, sandbox) | the vfs level backend keyed by (level, sandbox) |
 | the per-game sandbox and assets choices | `game.sandbox` (`game_core::sandbox`) |
-| the list of Halo 1 levels | `<store>/halo1/levels/` |
+| the list of imported levels | `<store>/halo1/levels/`, `<store>/halo3/levels/` |
 | what an import skips | the per-source import and `sources.txt` |
 | a list entry per map and sandbox | one list entry per multiplayer level (`game_core::new_maps`) |
 

@@ -1,4 +1,6 @@
-//! A level's entry, `<store>/halo1/levels/<stem>.toml`.
+//! A level's entry, `<store>/<game>/levels/<stem>.toml`: `halo1` for a
+//! Halo 1 level (`h2 import halo1`), `halo3` for a Halo 3 one
+//! (`h2 import halo3`).
 
 use std::collections::BTreeMap;
 
@@ -69,10 +71,21 @@ pub(crate) fn parse_key(s: &str) -> Option<TagKey> {
 }
 
 impl LevelEntry {
-    /// The entry of level `stem` in the store at `root`, read with nothing
-    /// opened or created; `None` when the store has no such level.
+    /// The entry of level `stem` in the store at `root`, in any game's
+    /// folder ([`Game::ALL`] order), read with nothing opened or created;
+    /// `None` when the store has no such level.
     pub fn read(root: &std::path::Path, stem: &str) -> Result<Option<Self>> {
-        Self::read_in(Game::Halo1, root, stem)
+        Ok(Self::find(root, stem)?.map(|(_, e)| e))
+    }
+
+    /// [`LevelEntry::read`] with the game whose folder holds the entry.
+    pub fn find(root: &std::path::Path, stem: &str) -> Result<Option<(Game, Self)>> {
+        for game in Game::ALL {
+            if let Some(e) = Self::read_in(game, root, stem)? {
+                return Ok(Some((game, e)));
+            }
+        }
+        Ok(None)
     }
 
     /// [`LevelEntry::read`] of `game`'s store folder.
@@ -88,11 +101,21 @@ impl LevelEntry {
         }
     }
 
-    /// Every level entry of the store at `root` that reads, by stem, with
-    /// nothing opened or created: what the game lists as levels. An entry
-    /// that does not read is left out.
+    /// Every level entry of the store at `root` that reads, in every game's
+    /// folder, by stem, with nothing opened or created: what the game lists
+    /// as levels. An entry that does not read is left out, and a stem two
+    /// games hold is the first's ([`Game::ALL`]).
     pub fn list(root: &std::path::Path) -> Vec<Self> {
-        Self::list_in(Game::Halo1, root)
+        let mut out: Vec<Self> = Vec::new();
+        for game in Game::ALL {
+            for e in Self::list_in(game, root) {
+                if !out.iter().any(|o| o.stem == e.stem) {
+                    out.push(e);
+                }
+            }
+        }
+        out.sort_by(|a, b| a.stem.cmp(&b.stem));
+        out
     }
 
     /// [`LevelEntry::list`] of `game`'s store folder.

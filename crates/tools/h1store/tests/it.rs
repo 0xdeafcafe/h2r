@@ -552,3 +552,29 @@ fn a_halo3_store_is_apart_from_the_halo1_one_in_the_same_root() {
     assert!(d.path().join("halo3").join("index").is_file());
     assert!(LevelEntry::list_in(Game::Halo3, d.path()).is_empty());
 }
+
+#[test]
+fn level_entries_of_every_game_are_read_and_listed() {
+    use h1store::key::Game;
+    let d = tempfile::tempdir().unwrap();
+    let mut s1 = Store::open(d.path()).unwrap();
+    let a = src(SourceKind::Disc, "a30");
+    let (scnr_a, ..) = level(&mut s1, "a30", &a, 2);
+    s1.add_level(entry("a30", &scnr_a)).unwrap();
+    let mut s3 = Store::open_game(Game::Halo3, d.path()).unwrap();
+    let g3 = src(SourceKind::Disc, "guardian");
+    let scnr_g = TagKey::new(g(b"scnr"), "halo3\\levels\\multi\\guardian\\guardian");
+    s3.put(&g3, 1, &tag(&scnr_g, 1, &[]), h(3)).unwrap();
+    let mut e = entry("guardian", &scnr_g);
+    e.sandbox = "halo2".into();
+    s3.add_level(e).unwrap();
+    assert!(d.path().join("halo3/levels/guardian.toml").is_file());
+    let listed = LevelEntry::list(d.path());
+    let stems: Vec<&str> = listed.iter().map(|e| e.stem.as_str()).collect();
+    assert_eq!(stems, ["a30", "guardian"]);
+    let (game, found) = LevelEntry::find(d.path(), "guardian").unwrap().unwrap();
+    assert_eq!((game, &found.scenario, found.sandbox.as_str()), (Game::Halo3, &scnr_g, "halo2"));
+    assert_eq!(LevelEntry::find(d.path(), "a30").unwrap().unwrap().0, Game::Halo1);
+    assert!(LevelEntry::read(d.path(), "guardian").unwrap().is_some());
+    assert!(LevelEntry::read(d.path(), "nowhere").unwrap().is_none());
+}

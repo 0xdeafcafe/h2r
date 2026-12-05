@@ -4153,6 +4153,7 @@ name = "h3convert"
 version = "0.1.0"
 dependencies = [
  "content",
+ "h1-assets",
  "h1convert",
  "h1store",
  "h3map",
