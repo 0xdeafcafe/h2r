@@ -60,10 +60,16 @@ pub mod addr {
     pub const TOTAL: u32 = 0x0055_bcfc;
     /// The running checksum, compared at the end with the header's (`0x55b7c0`).
     pub const CHECKSUM: u32 = 0x0055_c02c;
-    /// The map type being copied, which picks the chunk size.
+    /// The copy's priority, which picks the chunk size: the request's
+    /// (`0x213d20`'s stack argument), raised in place when a caller asks
+    /// again for the map being copied (`0x213db6`).
     pub const TYPE: u32 = 0x0055_bf24;
-    /// Chunk sizes by map type.
+    /// Chunk sizes by priority, [`TYPES`] of them: 256 KiB for 0, 1 MiB for
+    /// 1 to 6.
     pub const CHUNKS: u32 = 0x0044_8ff0;
+    /// The priorities `0x2141f0` indexes its tables with (`0x448fd4` and
+    /// [`CHUNKS`], seven entries each).
+    pub const TYPES: u32 = 7;
     /// The job serial, incremented by every job submitted (`0x1a1277`).
     pub const JOB_SERIAL: u32 = 0x004e_28f0;
     /// The slot records: the slot file's handle at `+0`.
@@ -139,12 +145,23 @@ fn gave_up() -> std::sync::MutexGuard<'static, Option<(u32, u32, u32)>> {
     GAVE_UP.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// A payload at its start ([`payload_start`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Start {
+    /// The destination slot (0 to 5).
+    pub slot: u32,
+    /// The slot file's and the source's guest handles.
+    pub slot_file: u32,
+    pub source: u32,
+    /// The payload's end (the map's length).
+    pub total: u32,
+}
+
 /// The payload starting: at its first chunk (state 11, offset 0x800,
-/// nothing moved yet), the slot file's and the source's handles and the
-/// payload's end. The slot's header is already zeroed on disk (state 8),
-/// so a copy that does not finish leaves a slot the game will not use.
-pub fn payload_start(m: &dyn GuestMemory) -> Option<(u32, u32, u32)> {
-    let read = || -> Result<Option<(u32, u32, u32)>, guest_layout::memory::MemFault> {
+/// nothing moved yet). The slot's header is already zeroed on disk (state
+/// 8), so a copy that does not finish leaves a slot the game will not use.
+pub fn payload_start(m: &dyn GuestMemory) -> Option<Start> {
+    let read = || -> Result<Option<Start>, guest_layout::memory::MemFault> {
         if m.u32(addr::STATE)? != PAYLOAD || m.u32(addr::OFFSET)? != 0x800 || m.u32(addr::MOVED)? != 0 {
             return Ok(None);
         }
@@ -152,23 +169,108 @@ pub fn payload_start(m: &dyn GuestMemory) -> Option<(u32, u32, u32)> {
         if slot > 5 {
             return Ok(None);
         }
-        Ok(Some((m.u32(addr::RECORDS + slot * addr::STRIDE)?, m.u32(addr::SOURCE)?, m.u32(addr::TOTAL)?)))
+        Ok(Some(Start {
+            slot,
+            slot_file: m.u32(addr::RECORDS + slot * addr::STRIDE)?,
+            source: m.u32(addr::SOURCE)?,
+            total: m.u32(addr::TOTAL)?,
+        }))
     };
     read().ok().flatten()
 }
 
-/// The payload the last [`note_start`] recorded.
-static NOTED: Mutex<Option<(u32, u32, u32)>> = Mutex::new(None);
+/// The payload the last [`note_start`] recorded, until the machine idles.
+static NOTED: Mutex<Option<Start>> = Mutex::new(None);
+
+/// A payload being copied, from its start to the machine's next idle call
+/// or the next payload: what its log line reports ([`idle`]).
+struct Running {
+    start: Start,
+    began: Instant,
+    /// The payload bytes the host copied ([`advance`]).
+    host: u64,
+}
+
+static RUNNING: Mutex<Option<Running>> = Mutex::new(None);
+
+fn running() -> std::sync::MutexGuard<'static, Option<Running>> {
+    RUNNING.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// Records the slot's source once a payload ([`payload_start`],
 /// [`PayloadFiles::note_source`]), whichever caller steps the machine, so
-/// every copy the game makes is recorded. Call with guest memory not held.
-pub fn note_start(start: (u32, u32, u32), files: &dyn PayloadFiles) {
+/// every copy the game makes is recorded, and starts its log line. Call
+/// with guest memory not held.
+pub fn note_start(start: Start, files: &dyn PayloadFiles) {
     let mut noted = NOTED.lock().unwrap_or_else(|e| e.into_inner());
-    if *noted != Some(start) {
-        *noted = Some(start);
-        drop(noted);
-        files.note_source(start.0, start.1);
+    if *noted == Some(start) {
+        return;
+    }
+    *noted = Some(start);
+    drop(noted);
+    let previous = running().replace(Running { start, began: Instant::now(), host: 0 });
+    if let Some(p) = previous {
+        report(&p);
+    }
+    files.note_source(start.slot_file, start.source);
+}
+
+/// The machine is idle (state 0): the payload copied since [`note_start`]
+/// has ended, and its line is logged.
+pub fn idle() {
+    let ended = running().take();
+    if let Some(r) = ended {
+        report(&r);
+        *NOTED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+
+fn mb(bytes: u64) -> f64 {
+    bytes as f64 / 1e6
+}
+
+/// One line a slot copy: `direct` when the host copied its payload's
+/// chunks, `in-frame` when the game's own jobs copied all of it.
+fn report(r: &Running) {
+    let payload = u64::from(r.start.total.saturating_sub(0x800));
+    let mode = if r.host > 0 { "direct" } else { "in-frame" };
+    logging::info!(
+        target: "map_copy",
+        "slot {}: {mode}, {:.1} MB in {} ms ({:.1} MB by the host, {:.1} MB in the game's frames)",
+        r.start.slot,
+        mb(payload),
+        r.began.elapsed().as_millis(),
+        mb(r.host),
+        mb(payload.saturating_sub(r.host)),
+    );
+}
+
+static CENSUS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Once, at the machine's first call (after the boot's slot pass
+/// `0x213970`, which loads each valid slot's header into its record): one
+/// line a slot, `kept` with the map the boot found in it (no copy), or
+/// empty.
+pub fn census(m: &dyn GuestMemory) {
+    if CENSUS.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    use crate::map_slots::{HEADER, PATH, PATH_LEN};
+    for slot in 0..6u32 {
+        let header = addr::RECORDS + slot * addr::STRIDE + HEADER;
+        let path = m.cstr(header + PATH, PATH_LEN - 1).unwrap_or_default();
+        if path.is_empty() {
+            logging::info!(target: "map_copy", "slot {slot}: empty at boot");
+            continue;
+        }
+        // The map's length is the header's word at +8.
+        let len = m.u32(header + 8).unwrap_or(0);
+        logging::info!(
+            target: "map_copy",
+            "slot {slot}: kept, {} ({:.1} MB) ready at boot, no copy",
+            String::from_utf8_lossy(&path),
+            mb(u64::from(len)),
+        );
     }
 }
 
@@ -196,7 +298,7 @@ fn payload(m: &dyn GuestMemory) -> Result<Option<Payload>, EntryError> {
         return Ok(None);
     }
     let kind = m.u32(addr::TYPE)?;
-    if kind > 4 {
+    if kind >= addr::TYPES {
         return Ok(None);
     }
     let chunk = m.u32(addr::BUFFER_LEN)?;
@@ -223,6 +325,11 @@ pub fn advance(cx: &Cx, files: &dyn PayloadFiles, until: Option<Instant>) -> Res
     let Some(mut p) = cx.read(payload)? else {
         return Ok(0);
     };
+    // A payload that began inside a boosted call reaches its first chunk
+    // here before any hooked call of the machine sees it: record it now.
+    if let Some(start) = cx.read(|m| Ok::<_, EntryError>(payload_start(m)))? {
+        note_start(start, files);
+    }
     let key = (p.source, p.slot_file, p.total);
     if *gave_up() == Some(key) {
         return Ok(0);
@@ -263,6 +370,11 @@ pub fn advance(cx: &Cx, files: &dyn PayloadFiles, until: Option<Instant>) -> Res
             m.write(p.buffer, &buf)?;
             Ok(())
         })?;
+        if let Some(r) = running().as_mut() {
+            if (r.start.source, r.start.slot_file, r.start.total) == key {
+                r.host += u64::from(chunks) * u64::from(p.chunk);
+            }
+        }
     }
     Ok(chunks)
 }
@@ -533,6 +645,25 @@ mod tests {
         // host read tried and refused.
         assert_eq!(direct.trace.len(), 14);
         assert_eq!(direct.disk.0.lock().unwrap().host_reads, 5);
+    }
+
+    /// Every priority the machine's tables hold (0 to 6) gets the host
+    /// copy; one past them does not. Lab job 0073's main menu and shared
+    /// map copies, which the host left to the game, ran above 4.
+    #[test]
+    fn the_host_copies_at_every_priority() {
+        for kind in 0..=addr::TYPES {
+            let (m, mut g) = Machine::new(3 * MIB as usize + 0x800 + 5);
+            g.put_u32(addr::TYPE, kind).put_u32(addr::CHUNKS + 4 * kind, MIB);
+            let files = m.disk.clone();
+            let body = move |cx: Cx| -> EntryFuture {
+                let files = files.clone();
+                Box::pin(async move { advance(&cx, &files, None).map(|n| Ret::new(n, 0)) })
+            };
+            let run = testing::run(&body, g, Regs::default(), |_, _| panic!("no guest call"));
+            let want = if kind < addr::TYPES { 3 } else { 0 };
+            assert_eq!(run.result, Ok(Ret::new(want, 0)), "priority {kind}");
+        }
     }
 
     /// Outside the payload, cancelled, or with the buffer not yet at the
