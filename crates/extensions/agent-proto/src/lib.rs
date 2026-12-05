@@ -278,6 +278,12 @@ pub mod method {
     pub const GAME_MENU: &str = "game.menu";
     /// Queue an installed multiplayer package by its complete MapId.
     pub const MAPS_LOAD: &str = "maps.load";
+    /// The multiplayer map list by category as the next Select Map shows
+    /// it, Custom Maps included (docs/extensions/game/map-select.md).
+    pub const MAPS_LIST: &str = "maps.list";
+    /// Read `<data>/maps` again now: the offers installed again, the list
+    /// refreshed, the VFS's map packages reloaded; answers as `maps.list`.
+    pub const MAPS_RESCAN: &str = "maps.rescan";
     /// The game's content packages in load order, on or off and why, and
     /// what each map read got from them (docs/apps/studio/studio-redesign.md,
     /// "How the game consumes packages"; `boot::packages`).

@@ -8,6 +8,7 @@ fn map(id: u32, name: &str, sort: i32, path: &str) -> Map {
         name: name.into(),
         sort,
         path: path.into(),
+        custom: false,
     }
 }
 
@@ -108,6 +109,40 @@ fn the_map_pack_keeps_its_sort_and_mods_go_by_name_then_id() {
     let ids = |c| cat.maps(c).iter().map(|m| m.id).collect::<Vec<_>>();
     assert_eq!(ids(Category::MapPack), [0x3e8, 0x3f2]);
     assert_eq!(ids(Category::Mods), [0x2_0001, 0x2_0003, 0x2_0002]);
+}
+
+#[test]
+fn studio_maps_are_custom_maps_beside_the_mods() {
+    let custom = |id, name: &str, file: &str| Map {
+        custom: true,
+        ..map(id, name, 1000, &new_map_path(id, file))
+    };
+    let cat = Catalogue::new([
+        map(0x0a, "Lockout", 10, "scenarios\\multi\\lockout\\lockout"),
+        map(0x2_0001, "Coldsnap", 1000, &new_map_path(0x2_0001, "coldsnap")),
+        custom(0x2_0003, "yard", "yard"),
+        custom(0x2_0002, "Arena", "arena"),
+        // The marker never makes a disc, Map Pack or Halo 1 map custom.
+        Map { custom: true, ..map(0x14, "Ascension", 20, "scenarios\\multi\\ascension\\ascension") },
+        Map { custom: true, ..map(0x2_0004, "Blood Gulch", 1000, &new_map_path(0x2_0004, "h1_bloodgulch")) },
+    ]);
+    assert_eq!(
+        cat.categories(),
+        [Category::Halo2, Category::Custom, Category::Mods, Category::Halo1],
+        "Custom Maps sits before Mods"
+    );
+    let names = |c| cat.maps(c).iter().map(|m| m.name.as_str()).collect::<Vec<_>>();
+    assert_eq!(names(Category::Custom), ["Arena", "yard"], "by name, any case");
+    assert_eq!(names(Category::Mods), ["Coldsnap"]);
+    assert_eq!(names(Category::Halo2), ["Lockout", "Ascension"]);
+    assert_eq!(Category::Custom.label(), "Custom Maps");
+    assert!(!Category::Custom.game_order());
+    // Its label has a string id like every category's.
+    let strings = cat.strings();
+    assert!(strings.iter().any(|(_, s)| s == "Custom Maps"));
+    // The pause menu's list of a category walks the same maps.
+    let ids: Vec<u32> = cat.playable_maps(Category::Custom).iter().map(|m| m.id).collect();
+    assert_eq!(ids, [0x2_0002, 0x2_0003]);
 }
 
 #[test]
@@ -707,6 +742,35 @@ fn a_package_installed_while_the_game_runs_is_listed_without_a_restart() {
     assert!(sel.take_content_changed());
     assert!(!sel.take_content_changed());
     assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), 1);
+    std::fs::remove_dir_all(&root).ok();
+}
+
+#[test]
+fn a_map_written_under_maps_is_seen_and_a_refresh_marks_it_read() {
+    let root = std::env::temp_dir().join(format!("h2-map-select-watch-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let sources = Sources::new(&root, || Ok(vec![disc_slot(0x0a, "lockout", "Lockout")]));
+    let sel = Selection::new(sources.read(0).unwrap());
+    sources.mark_installed();
+    let poll = |s: &Sources| lock(&s.watch).poll(watch::Fingerprint::read(&s.maps_dir()));
+    assert!(!poll(&sources));
+    assert!(!poll(&sources), "nothing written");
+    // Studio writes a map package.
+    let yard = sources.maps_dir().join("yard");
+    std::fs::create_dir_all(&yard).unwrap();
+    std::fs::write(yard.join(content::manifest::MANIFEST_FILE), "[package]").unwrap();
+    assert!(!poll(&sources), "first sight waits a poll");
+    assert!(poll(&sources), "held still: refresh");
+    let g0 = sel.generation();
+    refresh(&sel, &sources, || 0);
+    assert!(sel.generation() > g0);
+    assert!(!poll(&sources));
+    assert!(!poll(&sources), "the refresh read it");
+    // Saved again (a new manifest): seen again.
+    std::fs::write(yard.join(content::manifest::MANIFEST_FILE), "[package]\nname = 'x'").unwrap();
+    assert!(!poll(&sources));
+    assert!(poll(&sources));
     std::fs::remove_dir_all(&root).ok();
 }
 

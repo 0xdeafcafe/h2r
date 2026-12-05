@@ -570,6 +570,9 @@ pub fn write(built: &Built, data_root: &Path, replace: bool) -> Result<Written> 
         name: req.title.clone(),
         description: built.description.clone(),
         dir: req.name.clone(),
+        // A map made here is the user's own: the game lists it under
+        // Custom Maps (docs/extensions/game/map-select.md).
+        tool: Some(content::manifest::STUDIO_TOOL.to_owned()),
         ..PackageForm::default()
     };
     let s = &built.session;
