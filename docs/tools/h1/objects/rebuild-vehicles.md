@@ -19,7 +19,7 @@ Evidence labels: **E** engine code, **V** checked on the disc, **D** a choice.
 | Header, physics | object header (type, bounds, model chain, predicted resources); physics model from Halo 1's collision ([rebuild.md](rebuild.md#physics-models-from-halo-1-h1objectsphysics-rebuildphysics_model)); camera field of view |
 | Type, flags | vehicle type (Halo 1 `vehi +0x2f4`, `u16`); flags' low half (Halo 1 `+0x2f0`) |
 | Drive | seats, unit weapons, powered mass points, speeds and accelerations (cache values per tick times 30 and 900 into seconds, `rebuild::vehicle_with_tuning`), ground contact, gravity and slope words of Halo 1's `phys` |
-| References | unit weapons are the converted Halo 1 weapons; attachments and creation effect are Halo 1's ([objects.md](objects.md#object-attachments)); HUD (`unhi`) and damage stay null (no converted Halo 1 tag) |
+| References | unit weapons are the converted Halo 1 weapons, whose barrels spend no rounds ([objects-build-weapons.md](objects-build-weapons.md#vehicle-weapons-built)); attachments and creation effect are Halo 1's ([objects.md](objects.md#object-attachments)); HUD (`unhi`) and damage stay null (no converted Halo 1 tag) |
 
 ### Seats
 
@@ -88,12 +88,36 @@ space. V: Halo 1's mass point positions are in object space.
 
 Powered mass points become markers of the converted model (`Converter::powered_points`)
 and friction or hover points. Every point rides node 0 at its Halo 1 position
-with no rotation; a gripping point takes the root node's collision region;
-Halo 1's first powered group steers. A wheeled vehicle's body holds its wheel
+with no rotation; a gripping point takes the root node's collision region.
+Friction points are written in the engine's order (`rebuild::friction_order`):
+left and right alternating, front to back, left first, and each takes the
+counterpart point of its index's tuning.
+
+| Engine (E) | Reads the order as | Halo 1's own order gave |
+|---|---|---|
+| wheel update `0xf1f80` (warthog) | each point's flags: bit 2 steers it, bit 3 counter-steers; the retail front pair holds bit 2 | the back tires (listed first) the steering pair's flags, the front ones the hand brake's |
+| tread update `0xf1cd0` (scorpion) | index parity: even points one tread, odd the other; retail even points are left | two points of each side on each tread: no turn |
+
+A wheeled vehicle's body holds its wheel
 nodes above the hull's lowest point (`convert::held_wheels`), the converted
 scorpion holds its treads and the converted warthog leaves its tires out, as
 retail. Rules, retail measurements and the proof tests:
 [reference](notes/2026-12-05-rebuild-vehicles-reference.md#friction-and-hover-points-0x2f0-0x2e8).
+
+#### The physics element's phantom (`+0x2f8`)
+
+The engine builds a vehicle's phantom only when the physics element's flags
+(`+0x3c`) have bit 0, and a hover point lifts only through that phantom: its
+ray is cast down from the point and clipped to the phantom's box (`+0x48`).
+
+| Vehicle | Phantom the converter writes |
+|---|---|
+| Friction points | bits 0 and 1 (`0x3`, as the retail warthog and scorpion); one sphere per point in Halo 1's order, the box around them (`write_vehicle_phantom`) |
+| Hover points | the counterpart's flags with bit 0; no spheres; the box holds every point's cube of half side its longest ray, `(1 + bank_lift) * (height + radius)` (`rebuild::hover_reach`, `write_hover_phantom`), so the ray stays inside however the vehicle leans |
+| Neither (a flier, a turret) | none: flags 0, shape indices -1 (`TURRET_PHYSICS_ROLE`) |
+
+Engine addresses and retail boxes:
+[reference](notes/2026-12-05-rebuild-vehicles-reference.md#the-physics-elements-phantom-0x2f8).
 
 ### Control, gears, contacts
 
@@ -101,6 +125,23 @@ Control mode 2 selects Halo 2's differential controller; engine gears are two
 six-float torque curves; contact points come in Halo 1 mass-point order with
 the counterpart point's tuning ([Drive counterparts](role-audit.md#native-engine-fields)).
 Rows and addresses: [reference](notes/2026-12-05-rebuild-vehicles-reference.md#control-gears-contacts).
+
+### Powered seats (`unit +0x1b8`)
+
+A vehicle takes its counterpart's powered seats (`rebuild::UNIT_POWERED_SEATS`,
+copied by `copy_drive`). The unit update raises the driver's power (object
+`+0x25c`) toward 1 over the seat's rise time while the vehicle has a
+driver, and lowers it over the fall time when it has none.
+
+```
+powered seat ─▶ driver power +0x25c ─┬▶ hover thrust   (0xf3010)
+                                     ├▶ hover lift     (point scale, 0x206559)
+                                     └▶ banshee flight (0xf4800)
+```
+
+With no element the power stays 0: a hover vehicle neither lifts nor
+thrusts, whoever drives it. Every retail counterpart holds one element.
+Addresses: [reference](notes/2026-12-05-rebuild-vehicles-reference.md#powered-seats-unit-0x1b8).
 
 ### Camera tracks (seat `+0x74`, `rebuild::SEAT_CAMERA_TRACKS`)
 
@@ -185,6 +226,13 @@ marine's shield shader and damage sections.
 | Large vehicle islands fall back with "LIFO block does not fit" | open, see [rebuild.md](rebuild.md#whats-left) | `crates/rewrites/sim-havok/src/island_solve.rs` |
 | Seat bit 15 (open/close animation state) never set | not built; no Halo 1 source | `rebuild::SEAT_OPENS` |
 | Camera tracks | built, not checked by eye | `rebuild::camera_track` |
+| Ghost hovering and driving on the hover phantom and the driver's power | built, not yet seen in a game run (re-import, then board and drive) | `rebuild::write_hover_phantom`, `rebuild::UNIT_POWERED_SEATS` |
+| Halo 1's own powered seats | not read; the counterpart's are written | `rebuild::copy_drive` |
+| Warthog and scorpion steering in a game run | built (`friction_order`), not yet seen in a game run (re-import, then drive and turn both) | `rebuild::friction_order` |
+| `vehicle_flags` high half | Halo 1's low half only: the retail warthog adds bits 17 and 20, the scorpion 19 and 20. Bit 17 lets the hand-brake state (`+0x348` bit 5, `0xef4f0`) set, which the friction points' hand-brake bit (bit 4) needs (`0x205be0`) | `rebuild::vehicle` |
+| AI riders' grenade throw | the marine, elite and grunt graphs still bind `throw_grenade` in their seat modes; the player's cyborg does not | `h1_assets::models::jmad` |
+| The ghost's `specific_type` (`+0x218`) and `vehicle_flags` bit 20 | the converted ghost holds 0 and Halo 1's low half; the retail ghost holds 1 and bit 20. `0xf1320` gates a type 4 with `specific_type` 1 when the object's `+0x10a` bit 2 is set; bit 20 is read at `0x115676` | `rebuild::vehicle` |
+| Converted hover box against retail's | a rule (D) where retail's boxes are hand-set; the converted ghost's box is not measured against the retail ghost's | `rebuild::hover_reach` |
 | Engine loops and attachments scaled by Halo 2 functions the rebuilt vehicles lack | may play at a fixed level | [rebuild-effects.md](rebuild-effects.md) |
 | Seat HUD, unit HUD, damage | null: no converted Halo 1 tag | `rebuild::vehicle` |
 | Biped `unhi` HUDs, `actv` | not carried | `rebuild::biped` |

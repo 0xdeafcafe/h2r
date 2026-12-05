@@ -51,6 +51,16 @@ Unit graphs:
   fire and the reload and melee replacements. The grenade throw is a
   base action. The unit dispatch tries the overlay and then the action
   (`0x113f6f..0x113fff`). Both games' grenade release is frame 8.
+- **No throw from a seat.** A throw starts only when the unit's
+  animation state finds `throw_grenade` (E `0xe8220` calls `0x113e90`,
+  and a miss jumps past the throw at `0xe825c`). V: the retail Chief
+  (coagulation's `masterchief` graph) holds no `throw_grenade` under any
+  seat mode. The cyborg's seat classes fill their throw slot; carried
+  over, every seat mode of the converted Blood Gulch cyborg held
+  `throw_grenade`, and a converted driver threw grenades from the seat.
+  Only `stand` and `crouch` bind the throw slot (`jmad::player::ON_FOOT`;
+  `a_seat_class_takes_no_grenade_throw`). The AI graphs (marine, elite,
+  grunt) still bind it in their seat modes.
 - Look and aim carry the source yaw and pitch grids and use aligned codec
   8 frames. Classes carry their source hand/grip marker pairs. The node
   flags and graph masks at `+0x5c/+0x7c` select the left arm and remaining

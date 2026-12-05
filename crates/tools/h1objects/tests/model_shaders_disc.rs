@@ -117,12 +117,13 @@ fn a10_cryo_tube_glass_is_alpha_blended_with_its_own_maps() {
 }
 
 /// The converted base `name` (in `tree`) is DXT5 of the sniper rifle's
-/// base map's size and chain, its colours the base map's and its alpha the
-/// multipurpose map's red: Halo 1 masks the reflection with that red, and
-/// `tex_bump_env` with the colour pass's alpha (`h1_assets::bitmaps::mask`). DXT5's
-/// alpha is within half a step of its block's 8-value mode (a range of
-/// 255 over 14: 19); the colours are re-encoded from Halo 1's DXT1 blocks,
-/// exact but where a block used DXT1's three-colour mode.
+/// base map's size and chain, its colours the base map's and its alpha
+/// half the multipurpose map's red: Halo 1 masks the reflection with that
+/// red, and `tex_bump_env` with the colour pass's alpha doubled
+/// (`h1_assets::bitmaps::mask::halo2_reflection_mask`). DXT5's alpha is
+/// within half a step of its block's 8-value mode (a range of 128 over
+/// 14: 10); the colours are re-encoded from Halo 1's DXT1 blocks, exact
+/// but where a block used DXT1's three-colour mode.
 fn sniper_base_alpha_is_its_multipurpose_red(h1: &H1Map, tree: &h1objects::convert::Tree, name: &str) {
     use h1_assets::bitmaps::BitmapExt;
     let (_, conv) = tree.tags.iter().find(|(n, _)| n == name).expect("the masked base");
@@ -158,7 +159,7 @@ fn sniper_base_alpha_is_its_multipurpose_red(h1: &H1Map, tree: &h1objects::conve
     let n = (top.width * top.height) as usize;
     let (mut alpha_off, mut colour_off, mut worst) = (0u64, 0u64, 0u8);
     for t in 0..n {
-        let d = top.rgba[t * 4 + 3].abs_diff(red.rgba[t * 4]);
+        let d = top.rgba[t * 4 + 3].abs_diff(h1_assets::bitmaps::mask::halo2_reflection_mask(red.rgba[t * 4]));
         worst = worst.max(d);
         alpha_off += u64::from(d);
         for c in 0..3 {
@@ -169,8 +170,8 @@ fn sniper_base_alpha_is_its_multipurpose_red(h1: &H1Map, tree: &h1objects::conve
     eprintln!(
         "{name}: alpha off its red by {alpha_mean:.2} on average, {worst} at most; colour by {colour_mean:.2}"
     );
-    assert!(worst <= 19, "alpha within half a DXT5 step of the red");
-    assert!(alpha_mean < 3.0);
+    assert!(worst <= 10, "alpha within half a DXT5 step of half the red");
+    assert!(alpha_mean < 2.0);
     assert!(colour_mean < 1.0, "the base's colours");
 }
 
@@ -227,8 +228,7 @@ fn bloodgulch_sniper_metal_reflects_its_cube_map() {
     let names: Vec<&str> = metal.iter().filter_map(|&id| named(id)).collect();
     eprintln!("sniper rifle metal: tree's references {names:?}");
     assert!(metal.contains(&env), "drawn with tex_bump_env");
-    // Its base map, with the multipurpose map's red as its alpha
-    // (converter version 80).
+    // Its base map, with half the multipurpose map's red as its alpha.
     let masked = "weapons\\sniper rifle\\bitmaps\\sniper rifle_reflection_sniper rifle multipurpose";
     assert!(names.contains(&masked), "its base map, masked");
     sniper_base_alpha_is_its_multipurpose_red(&h1, tree, masked);

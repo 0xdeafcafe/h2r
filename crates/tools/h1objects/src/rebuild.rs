@@ -570,6 +570,21 @@ pub const PHANTOM_SPHERES: u32 = 0x70;
 /// The most spheres one multisphere holds (V: the scorpion's twelve are
 /// eight and a second shape's four).
 pub const PHANTOM_MAX_SPHERES: u32 = 8;
+/// The physics element's flags (`+0x3c`) and box (`+0x48`: x, y, z
+/// minimum and maximum pairs in the vehicle's space). E: with bit 0 set,
+/// `0x205510` hands the box to `0x1d5837`, which builds the vehicle's
+/// phantom (`0x30b480`) at physics record `+0x9c`; without it there is
+/// none. The hover loop (`0x206154`) skips a point's lift when `+0x9c` is
+/// null (`0x2063e6`), and casts each point's ray (`0x182800`) clipped to
+/// the phantom's box. V: every retail hover vehicle sets bit 0 with a box
+/// and no spheres (coagulation: the ghost `0x1`, x -1.51..1.79, y
+/// +-1.51, z -1.14..1.34; the wraith and spectre `0x3`); the warthog and
+/// scorpion `0x3` around their spheres; the banshee 0.
+pub const PHANTOM_FLAGS: u32 = 0x3c;
+/// [`PHANTOM_FLAGS`] bit 0: the vehicle has a phantom over the box.
+pub const PHANTOM_HAS_BOX: u32 = 1;
+/// See [`PHANTOM_FLAGS`].
+pub const PHANTOM_BOX: u32 = 0x48;
 
 fn role(r: &mut Record, scope: &str, table: &[(&str, u32)]) -> Result<()> {
     crate::provenance::note_words(scope, table);
@@ -849,6 +864,18 @@ pub const VEHI_HOVER: &str = "anti_gravity_points";
 /// `vehi +0x268`, the engine gears (V: four on the warthog, two on the
 /// scorpion; none on hover vehicles, fliers or turrets).
 pub const VEHI_GEARS: &str = "gears";
+/// `unit +0x1b8`, the powered seats: each element's rise and fall times
+/// for one seat's power, kept at the object's `+0x25c` (the driver's)
+/// and `+0x260`. E: the unit update raises the driver's power toward 1
+/// while the vehicle has a driver (`0xc5f85..0xc6026`, `[esi+ecx*4+25Ch]`)
+/// and leaves it at 0 when the block has no element; the hover physics
+/// (`0xf3010`, the jump table's type 4) reads it at `0xf3055` and scales
+/// its thrust by it (`0xf401e`) and writes it as every hover point's lift
+/// scale (`0xf40ea`, buffer `+0x12c`), which the lift loop multiplies in
+/// (`0x206559`, `[edi+4Ch]`). The banshee's physics (`0xf4800`) reads it
+/// too (`0xf51cf`, `0xf5a91`). V: the retail ghost, warthog, scorpion and
+/// banshee each hold one element (coagulation, `h2 object`).
+pub const UNIT_POWERED_SEATS: &str = "unit.powered_seats";
 /// A point's marker (`+0`, both point blocks) and the region whose
 /// destruction removes it (friction `+0x44`, hover `+0x34`). V: the
 /// warthog's `left_front_tire` with region `lf_wheel`, the ghost's
@@ -875,9 +902,48 @@ pub const FRICTION_REGION_INDEX: &str = "region_index";
 /// back ones `0x32`: the front pair alone has bit 2, the back pair alone
 /// bit 4 (a hand-brake wheel's). Taken as one majority over all four, as
 /// through converter version 75, every converted wheel held the back
-/// pair's word and none steered.
+/// pair's word and none steered. A point takes its counterpart's word by
+/// index, so the points are put in the counterpart's order first
+/// ([`friction_order`]).
 pub const FRICTION_FLAGS: &str = "flags";
 pub const FRICTION_STEERS: u32 = 1 << 2;
+
+/// Halo 1's friction points in the order Halo 2's engine reads them:
+/// left (`+y`) and right points alternating, each side front (`+x`) to
+/// back, the left first: `L0, R0, L1, R1, ...`, then whatever one side
+/// has over the other.
+///
+/// E, the wheel update `0xf1f80` (jeep, type 1): each point steers by its
+/// own flags (bit 2 at `0xf2111` turns it by the steering angle, bit 3 at
+/// `0xf2178` by its negative), and a point takes its flags from the
+/// counterpart's point of the same index ([`copy_point_tuning`]). The
+/// retail warthog lists `left_front_tire`, `right_front_tire`,
+/// `left_back_tire`, `right_back_tire` (V, coagulation), the front pair
+/// with bit 2; Halo 1 lists the back tires first, so in Halo 1's order
+/// the back tires steered and the front ones held the hand brake.
+///
+/// E, the tread update `0xf1cd0` (tank, type 0): the loop at
+/// `0xf1e70..0xf1e8b` gives each point its tread's speed by the parity
+/// of its index (`test al, 1`), even points one tread and odd points the
+/// other. The retail scorpion's twelve alternate `lb_`, `rb_`, ... (V),
+/// left at the even indices. Halo 1 lists the scorpion's four left tread
+/// points, then its four right ones, so each tread drove two points of
+/// each side and the turn cancelled: the converted scorpion drove
+/// straight and never turned.
+pub fn friction_order(points: &[Point]) -> Vec<Point> {
+    let side = |left: bool| {
+        let mut s: Vec<&Point> = points.iter().filter(|p| (p.sphere[1] > 0.0) == left).collect();
+        s.sort_by(|a, b| b.sphere[0].total_cmp(&a.sphere[0]));
+        s
+    };
+    let (left, right) = (side(true), side(false));
+    let mut out = Vec::with_capacity(points.len());
+    for k in 0..left.len().max(right.len()) {
+        out.extend(left.get(k).copied().cloned());
+        out.extend(right.get(k).copied().cloned());
+    }
+    out
+}
 
 /// A Halo 1 powered mass point as a Halo 2 point: the marker the converted
 /// model gains for it and the region it belongs to (empty for none).
@@ -1138,6 +1204,39 @@ fn write_vehicle_phantom(record: &mut Record, points: &[Point]) -> Result<()> {
     Ok(())
 }
 
+/// The longest ray a hover point casts: `(1 + bank_lift) * (height +
+/// radius)`. E: the hover loop casts straight down (`0x4687bc`, (0, 0,
+/// -1)) from the point, `factor * radius + factor * height` long
+/// (`0x20631d..0x20634c`), the factor `1 + bank_lift * c` with `c`
+/// clamped to -1..1 (`0x45dbcc`, `0x45dbc0`), `bank_lift` the vehicle's
+/// `anti_gravity_bank_lift` (`+0x2d8`), height and radius the point's
+/// (`+0x10`, `+0x20`).
+pub fn hover_reach(bank_lift: f32, height: f32, radius: f32) -> f32 {
+    (1.0 + bank_lift.abs()) * (height + radius)
+}
+
+/// A hover vehicle's phantom: `flags` with [`PHANTOM_HAS_BOX`], and the
+/// box holding every hover point's cube of half side its reach
+/// ([`hover_reach`]), so the ray stays inside whichever way the vehicle
+/// leans (the box turns with it, the ray points down). No spheres: the
+/// retail ghost, wraith and spectre hold none.
+fn write_hover_phantom(record: &mut Record, flags: u32, points: &[([f32; 3], f32)]) -> Result<()> {
+    let mut write = |at: u32, bits: u32| set(record, &format!("@{at:#x}"), Val::Bytes(bits.to_le_bytes().to_vec()));
+    write(PHANTOM_FLAGS, flags | PHANTOM_HAS_BOX)?;
+    let mut bounds = [[f32::INFINITY, f32::NEG_INFINITY]; 3];
+    for (centre, reach) in points {
+        for (axis, pos) in centre.iter().enumerate() {
+            bounds[axis][0] = bounds[axis][0].min(pos - reach);
+            bounds[axis][1] = bounds[axis][1].max(pos + reach);
+        }
+    }
+    for (axis, [lo, hi]) in bounds.into_iter().enumerate() {
+        write(PHANTOM_BOX + axis as u32 * 8, lo.to_bits())?;
+        write(PHANTOM_BOX + 4 + axis as u32 * 8, hi.to_bits())?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod phantom_tests {
     use super::*;
@@ -1165,6 +1264,85 @@ mod phantom_tests {
         points.resize(33, points[0].clone());
         assert!(write_vehicle_phantom(&mut r, &points).is_err());
         assert_eq!(r, before);
+    }
+
+    fn at(name: &str, x: f32, y: f32) -> Point {
+        Point {
+            sphere: [x, y, 0.2, 0.3],
+            hover: false,
+            marker: name.into(),
+            region: String::new(),
+            region_index: -1,
+        }
+    }
+
+    fn names(points: &[Point]) -> Vec<&str> {
+        points.iter().map(|p| p.marker.as_str()).collect()
+    }
+
+    /// Halo 1's warthog lists its back tires first (Blood Gulch, centres
+    /// from the converted phantom); the retail warthog lists
+    /// `left_front_tire`, `right_front_tire`, `left_back_tire`,
+    /// `right_back_tire`, and its front pair alone steers (`0x26`). In the
+    /// engine's order the front tires take the counterpart's first two
+    /// points' flags, and steer.
+    #[test]
+    fn the_warthog_s_front_tires_come_first_and_take_the_steering_pair() {
+        let h1 = [
+            at("tire_back_left", -0.63, 0.38),
+            at("tire_back_right", -0.63, -0.38),
+            at("tire_front_left", 0.67, 0.38),
+            at("tire_front_right", 0.67, -0.38),
+        ];
+        let got = friction_order(&h1);
+        assert_eq!(
+            names(&got),
+            ["tire_front_left", "tire_front_right", "tire_back_left", "tire_back_right"]
+        );
+        // The spheres are the points' own: the order moves, nothing else.
+        for p in &got {
+            assert_eq!(Some(p), h1.iter().find(|q| q.marker == p.marker));
+        }
+    }
+
+    /// The tank's tread update (`0xf1cd0`) drives even points with one
+    /// tread and odd points with the other. Halo 1's scorpion lists its
+    /// four left points, then its four right ones; in the engine's order
+    /// every even point is on the left (`+y`), as on the retail scorpion
+    /// (`lb_`, `rb_`, ...), and every odd one on the right.
+    #[test]
+    fn the_scorpion_s_treads_alternate_left_and_right() {
+        let h1 = [
+            at("tread_front_left_front", 1.2, 0.78),
+            at("tread_front_left_back", 0.32, 0.78),
+            at("tread_back_left_front", -0.53, 0.87),
+            at("tread_back_left_back", -1.159, 0.87),
+            at("tread_back_right_back", -1.159, -0.87),
+            at("tread_back_right_front", -0.53, -0.87),
+            at("tread_front_right_back", 0.32, -0.78),
+            at("tread_front_right_front", 1.2, -0.78),
+        ];
+        let got = friction_order(&h1);
+        assert_eq!(got.len(), h1.len());
+        for (i, p) in got.iter().enumerate() {
+            assert_eq!(p.sphere[1] > 0.0, i % 2 == 0, "{i}: {}", p.marker);
+        }
+        assert_eq!(
+            names(&got),
+            [
+                "tread_front_left_front",
+                "tread_front_right_front",
+                "tread_front_left_back",
+                "tread_front_right_back",
+                "tread_back_left_front",
+                "tread_back_right_front",
+                "tread_back_left_back",
+                "tread_back_right_back",
+            ]
+        );
+        // In Halo 1's order the two treads held two points of each side.
+        let left_even = h1.iter().step_by(2).filter(|p| p.sphere[1] > 0.0).count();
+        assert_eq!(left_even, 2);
     }
 }
 
@@ -1194,14 +1372,17 @@ pub(crate) fn vehicle_with_tuning(
             "powered points mix friction and antigravity laws".into(),
         ));
     }
+    // Friction points in the engine's order ([`friction_order`]); the
+    // phantom's spheres follow them, pairing by index.
+    let points = if friction { friction_order(v.points) } else { v.points.to_vec() };
     let mut phantom = defs::default_record(d.child(VEHI_PHYSICS).expect("vehicle phantom"));
-    if drive.is_some() && friction && !v.points.is_empty() {
-        if v.points.len() > 16 {
+    if drive.is_some() && friction && !points.is_empty() {
+        if points.len() > 16 {
             return Err(Error::Invalid(
                 "vehicle exceeds the 16 friction contacts at 0x20678d".into(),
             ));
         }
-        write_vehicle_phantom(&mut phantom, v.points)?;
+        write_vehicle_phantom(&mut phantom, &points)?;
     } else {
         role(
             &mut phantom,
@@ -1350,15 +1531,15 @@ pub(crate) fn vehicle_with_tuning(
             Some(Val::Block(points)) => points.as_slice(),
             _ => &[],
         };
-        if !v.points.is_empty() && !from.is_empty() {
+        if !points.is_empty() && !from.is_empty() {
             let e = d.child(block).expect("vehicle points");
             let mut out = Vec::new();
-            for (i, p) in v.points.iter().enumerate() {
+            for (i, p) in points.iter().enumerate() {
                 let mut x = defs::default_record(e);
                 set(&mut x, marker, Val::text(&p.marker))?;
                 set(&mut x, region, Val::text(&p.region))?;
                 set(&mut x, "radius", Val::Float(p.sphere[3]))?;
-                copy_point_tuning(&mut x, from, i, v.points.len(), friction)?;
+                copy_point_tuning(&mut x, from, i, points.len(), friction)?;
                 if friction {
                     // The word holds the index and the two bytes after it.
                     let index: u32 = if p.region_index >= 0 {
@@ -1373,6 +1554,36 @@ pub(crate) fn vehicle_with_tuning(
                     )?;
                 }
                 out.push(x);
+            }
+            if !friction {
+                // Hover points lift only through the phantom over their
+                // reach ([`PHANTOM_FLAGS`]), with the counterpart's flags.
+                let float = |x: &Record, name: &str| match x.at(name) {
+                    Some(Val::Float(f)) => Ok(*f),
+                    other => Err(Error::Invalid(format!("vehi {name} is {other:?}"))),
+                };
+                let bank_lift = float(drive, "anti_gravity_bank_lift")?;
+                let reaches = points
+                    .iter()
+                    .zip(&out)
+                    .map(|(p, x)| {
+                        let [cx, cy, cz, radius] = p.sphere;
+                        Ok(([cx, cy, cz], hover_reach(bank_lift, float(x, "antigrav_height")?, radius)))
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                let flags = match drive.at(VEHI_PHYSICS) {
+                    Some(Val::Block(b)) => b
+                        .first()
+                        .and_then(|p| p.bytes(&format!("@{PHANTOM_FLAGS:#x}"), 4))
+                        .map_or(0, |w| u32::from_le_bytes(w[..4].try_into().expect("four bytes"))),
+                    _ => 0,
+                };
+                let mut phantom = match r.at(VEHI_PHYSICS) {
+                    Some(Val::Block(b)) if b.len() == 1 => b[0].clone(),
+                    _ => return Err(Error::Invalid("vehicle phantom element".into())),
+                };
+                write_hover_phantom(&mut phantom, flags, &reaches)?;
+                set(&mut r, VEHI_PHYSICS, Val::Block(vec![phantom]))?;
             }
             set(&mut r, block, Val::Block(out))?;
         }
@@ -1501,9 +1712,11 @@ pub const DRIVE_SPANS: &[(&str, &str)] = &[
     ("vehicle_physics_flags", "vehicle_physics_radius"),
 ];
 
-/// Writes `from`'s drive fields ([`DRIVE_SPANS`], the gears) into `r`.
-/// Both are records of the `vehi` definition, so fields line up by
-/// position. A counterpart of another vehicle type is an error.
+/// Writes `from`'s drive fields ([`DRIVE_SPANS`], the gears, the powered
+/// seats) into `r`. Both are records of the `vehi` definition, so fields
+/// line up by position. A counterpart of another vehicle type is an
+/// error. Without the powered seats ([`UNIT_POWERED_SEATS`]) the driver's
+/// power stays 0, and a hover vehicle neither lifts nor thrusts.
 fn copy_drive(r: &mut Record, from: &Record, vehicle_type: u16) -> Result<()> {
     if from.at("vehicle_type") != Some(&Val::Enum(vehicle_type.into())) {
         return Err(Error::Invalid(format!(
@@ -1531,7 +1744,11 @@ fn copy_drive(r: &mut Record, from: &Record, vehicle_type: u16) -> Result<()> {
     let gears = from
         .at(VEHI_GEARS)
         .ok_or_else(|| Error::Invalid("counterpart has no gears".into()))?;
-    set(r, VEHI_GEARS, gears.clone())
+    set(r, VEHI_GEARS, gears.clone())?;
+    let powered = from
+        .at(UNIT_POWERED_SEATS)
+        .ok_or_else(|| Error::Invalid("counterpart has no powered seats".into()))?;
+    set(r, UNIT_POWERED_SEATS, powered.clone())
 }
 
 /// Gives point `i` of `n` Halo 1 points (`x`, which holds Halo 1's marker,

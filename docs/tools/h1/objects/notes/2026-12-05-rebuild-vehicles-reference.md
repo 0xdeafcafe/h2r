@@ -48,8 +48,10 @@ length) on the vehicle and its attached objects. No other read of bit 15
 was found (every `vehi +0x1cc` load followed by a bit 15 test, over the
 whole `.text`). The retail ghost driver holds it (`0x801c`); Halo 1 has no
 such flag and its graphs no such state, so a rebuilt seat never takes it.
-It is not a grenade switch: the converted ghost driver throwing grenades is
-unexplained.
+
+Bit 15 is not a grenade switch: a rider throws when its seat mode holds
+`throw_grenade` ([models-animation reference](2026-12-05-models-animation-reference.md#unit-graphs),
+"No throw from a seat").
 
 ### Boarding
 
@@ -108,8 +110,8 @@ Test: `a_seat_with_no_enter_marker_gets_halo_1s_entry_point`,
 | Region | a gripping point's is the root node's collision region, any other's its own node's. One marker instance per permutation of the model's first region (D) |
 | Rotation | none. V: the retail warthog's tire markers are on node 0, 0.23 below it (wheel centres, 0.19 above the origin, where Halo 1's tire points are), facing out along their axles; the scorpion's tread markers are on node 0, unrotated. The axle rotation is not taken: one rule would give the scorpion's gripping treads it too, and no run has shown it helping |
 | Halo 2 point | names the marker (`+0`) and the collision region of the collision node named as the model node (friction `+0x44`, hover `+0x34`: the warthog's `tire`; the ghost's collision has one region, `__unnamed`). Friction material (`+0x3c`) stays null |
-| Steering | friction flags `+4` bit 2 (V: retail warthog front pair `0x26`, back pair `0x32`): Halo 1's first powered group steers, the second takes bit 3 on a jeep |
-| Order | points are written in Halo 1's mass-point order, and the phantom's spheres (the physics element's first multisphere, count at `+0x6c`, centres from `+0x70`, `0x10` each) in the same order (`write_vehicle_phantom`). E: friction point `i`'s suspension compression comes from phantom sphere `i` (loop at `0x2067dd`; `0x207ab0` writes the radius less the sphere's ground distance, clamped to the radius), so they pair by index |
+| Steering | friction flags `+4`, the counterpart point's of the same index (V: retail warthog front pair `0x26`, back pair `0x32`; every scorpion point `0x2`). E: the wheel update `0xf1f80` turns a point with bit 2 by the steering angle (object `+0x35c`, halved into a quaternion about z at `0xf1faf`; `0xf2111`) and one with bit 3 by its negative (`0xf2178`) |
+| Order | points are written left and right alternating, front to back, left first (`rebuild::friction_order`), and the phantom's spheres (the physics element's first multisphere, count at `+0x6c`, centres from `+0x70`, `0x10` each) in the same order (`write_vehicle_phantom`). E: friction point `i`'s suspension compression comes from phantom sphere `i` (loop at `0x2067dd`; `0x207ab0` writes the radius less the sphere's ground distance, clamped to the radius), so they pair by index. E: the tread update `0xf1cd0` gives each point its tread speed by index parity (`0xf1e70..0xf1e8b`, `test al, 1`, into the point's `+0x8c`) |
 | Region index `+0x48` | the region's own index among the `hlmt` regions, -1 for none (V: the retail warthog's 4, 7, 3, 6, its four wheel regions; the scorpion's -1). E: `0x205fd1` turns a point off once that region's damage state reaches `+0x42` |
 
 **Wheels and treads** (`convert::wheel_nodes`: the gripping points' nodes
@@ -146,6 +148,80 @@ Tires whole in the body would sink into the ground at spawn and
 depenetration would throw the warthog about (same note). Proof
 (`tests/vehicle_rebuild_disc.rs`): `wheels_and_treads_are_solid_above_the_hull`
 and `held_wheels_keep_what_is_above_the_floor`.
+
+### The physics element's phantom (`+0x2f8`)
+
+E, the XBE (`h2 disasm`):
+
+| Address | What it does |
+|---|---|
+| `0x1d5837` | at physics creation: with a phantom element whose flags (`+0x3c`) have bit 1, or else when `0xf1320` is false (it is true for a type 5 vehicle, or type 4 with `specific_type` 1, of an object with `+0x10a` bit 2), it calls `0x205510` |
+| `0x205510` | returns false unless the element count (`+0x2f8`) is non-zero and flags bit 0 is set; then it copies the box (`+0x48..+0x5c`: x, y, z minimum and maximum) |
+| `0x1d58ff` | builds the phantom (`0x30b480`, `0x90` bytes) over the box and stores it at physics record `+0x9c` |
+| `0x206029` | the vehicle action's set-up (`0x205be0`) moves the phantom to the box, turned by the object's transform (`0x1cfb90`) |
+| `0x2063e6` | in the hover loop (`0x206154`, `vehi +0x2e8` points): a null `+0x9c` skips the point's lift (`0x20665f`) |
+| `0x20631d..0x20634c` | the ray: straight down (`[0x4687bc]` is (0, 0, -1)), length `f * height + f * radius` (point `+0x10`, `+0x20`), `f = 1 + anti_gravity_bank_lift * c` with `c` clamped to -1..1 (`0x45dbcc` -1.0, `0x45dbc0` 1.0) |
+| `0x182800` | casts the ray against the phantom, clipping its ends to the phantom's world box (`+0x60`, `+0x70`) |
+
+V, coagulation, read live (`h2 agent edit.get`, `phantom_shapes[0]`):
+
+| Vehicle | Flags | Spheres | Box x, y, z |
+|---|---|---|---|
+| ghost (hover, 3 points) | `0x1` | 0 | -1.51..1.79, -1.51..1.51, -1.14..1.34 |
+| wraith (hover, 6) | `0x3` | 0 | -2.09..1.42, -1.89..1.89, -0.70..1.20 |
+| spectre (hover, 4) | `0x3` | 0 | -2.29..1.03, -1.80..1.80, -1.00..1.50 |
+| warthog (4 friction) | `0x3` | 4 | -0.99..1.03, -0.75..0.75, -0.17..0.55 |
+| scorpion (12 friction) | `0x3` | 8 + 4 | -1.90..2.03, -1.42..1.42, -0.31..0.79 |
+| banshee (flier) | 0 | 0 | none |
+
+The retail boxes are hand-set; the converted box is a rule (D): every hover
+point's cube of half side `(1 + bank_lift) * (height + radius)`, which holds
+the whole ray in any lean. The retail ghost's back point (height 0.5, radius
+0.2, bank lift 0.7) reaches 1.19, close to its box's 1.14 below the origin.
+
+Game run, converted Blood Gulch, converter version 4 (`71253b83d1`): the
+converted ghost's element had flags 0 and a zero box (`TURRET_PHYSICS_ROLE`,
+written to every vehicle without friction points), so it
+had no phantom. Boarded and driven with the stick forward 120 ticks, it lay
+on its hull at z 0.34 and did not move, while the warthog drove at 3 to 5.
+Fixed in converter version 5 (`write_hover_phantom`). Tests:
+`ghost_drive_is_the_counterparts_and_the_rest_halo_1s` (bit 0, no spheres,
+the box exactly the points' cubes), `banshee_drive_is_the_counterparts_and_the_rest_halo_1s`
+(no phantom), and on the discs `powered_mass_points_become_friction_and_hover_points`
+(the b30 ghost's box holds each Halo 1 mass point's ray).
+
+### Powered seats (`unit +0x1b8`)
+
+E, the XBE (`h2 disasm`):
+
+| Address | What it does |
+|---|---|
+| `0xc5f47..0xc608a` | the unit update's powered seats (`c5eb0`): for each element of `+0x1b8` (8 bytes: rise time, fall time), seat 0 is powered while the object has a driver (`+0x248`) or `+0x134` bit 1, seat 1 while it has a gunner (`+0x24c`); the power at object `+0x25c + 4n` moves toward 1 or 0 by one tick over the time, or jumps when the time is not above 0. Object `+0x10a` bit 2 powers it down |
+| `0xf0078` | the vehicle update's type physics by `vehicle_type`: 0 `0xf1cd0`, 1 `0xf1f80`, 3 `0xf2360`, 4 `0xf3010`, 5 `0xf4800`, 6 the solver alone |
+| `0xf3055` | `0xf3010` (type 4, hover) reads the driver's power |
+| `0xf401e` | scales the thrust and steering vectors by it |
+| `0xf40ea` | writes it as each hover point's lift scale (gather buffer `+0x12c + 0xa8 i`); `0xf4116` writes the point's lift error from its damage region's state (`+0x32`, `+0x38 + 4 * state`) |
+| `0x206559` | the hover lift loop multiplies the point's lift by that scale (`[edi+4Ch]`) |
+| `0xf51cf`, `0xf5a91` | `0xf4800` (type 5, flier) multiplies by it too |
+
+No reader in `0xf1cd0` or `0xf1f80`: the warthog and the scorpion drive
+without power.
+
+V: the retail ghost, warthog, scorpion and banshee each hold one element
+(`h2 object coagulation <tag> vehi`, `0x1b8`).
+
+Game run, converted Blood Gulch, converter version 5 (`daf3b797c8`), read
+with `h2 agent edit.get`: the converted ghost (`0xe683050f`) held
+`powered_seats` count 0 and the retail ghost (`0xe2ae013a`) count 1. Every
+other drive field, the three hover points' tuning and the phantom (flags
+bit 0, a box near retail's) matched; the hover markers are on node 0.
+Boarded and driven with the stick forward 150 ticks, it stayed at z 0.34
+at about 0.01 a second; its body read `inactive` in `havok.bodies`.
+
+Fixed in converter version 6 (`copy_drive` writes the counterpart's powered
+seats). Tests: the drive tests (`ghost_drive_is_the_counterparts_and_the_rest_halo_1s`
+and the scorpion's, banshee's, warthog's and rocket warthog's) check the
+block is the counterpart's.
 
 ### Control, gears, contacts
 

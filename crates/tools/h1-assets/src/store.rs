@@ -19,7 +19,7 @@ use crate::models::Converted;
 
 /// Version of the converters' output; part of every inputs hash. Raised
 /// when a `to_store` entry's output changes for the same source.
-pub const CONVERTER: u32 = 4;
+pub const CONVERTER: u32 = 6;
 
 /// Why a tag did not go into the store.
 #[derive(Debug, thiserror::Error)]

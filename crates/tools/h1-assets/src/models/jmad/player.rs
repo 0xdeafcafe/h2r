@@ -47,6 +47,21 @@ const CLASS: &[(usize, &[&str])] = &[
     (37, &["stunned_left"]),
     (38, &["stunned_right"]),
 ];
+/// The [`CLASS`] slot of the grenade throw.
+const THROW_SLOT: usize = 20;
+/// The cyborg's units a player stands in; every other unit is a seat
+/// (`W-driver`, `W-passenger`, ...; `alert` is bound apart).
+///
+/// A seat's classes take no `throw_grenade`. E: Halo 2 starts a throw only
+/// when the unit's animation state finds `throw_grenade` (`0xe8220` asks
+/// `0x113e90`, and a miss skips the throw at `0xe825c`), so a seat without
+/// the action never throws. V: the retail masterchief graph holds no
+/// `throw_grenade` under any seat mode (`warthog_d`, `warthog_p`,
+/// `ghost_d`, ...). Halo 1's seat classes fill their throw slot, and
+/// carried over (every seat mode of the converted Blood Gulch cyborg held
+/// `throw_grenade`), a converted driver or passenger threw grenades from
+/// the seat, which neither game allows.
+const ON_FOOT: &[&str] = &["stand", "crouch"];
 const WEAPON: &[(usize, &[&str])] = &[
     (0, &["reload_1"]),
     (1, &["reload_2"]),
@@ -198,9 +213,14 @@ pub(super) fn bindings(
         let mode_name = crate::models::names::mode_name(&unit.label);
         let mode = mode_name.as_str();
         bind.slots([mode, "any", "any"], &unit.slots, UNIT, Some(&unit.screen))?;
+        let seated = !ON_FOOT.iter().any(|s| unit.label.eq_ignore_ascii_case(s));
         for class in &unit.classes {
             let c = class.label.as_str();
-            bind.slots([mode, c, "any"], &class.slots, CLASS, Some(&class.screen))?;
+            let mut slots = class.slots.clone();
+            if seated && let Some(throw) = slots.get_mut(THROW_SLOT) {
+                *throw = -1;
+            }
+            bind.slots([mode, c, "any"], &slots, CLASS, Some(&class.screen))?;
             if !class.ik.is_empty() {
                 data.ik
                     .entry((mode.into(), c.into()))

@@ -21,7 +21,7 @@ flagged; channels the node does not animate sit in constant default data.
 
 | Graph | How it converts |
 |---|---|
-| Unit (cyborg, bipeds) | slots by unit position, class and weapon type become `mode:class:type:action` keys; aim, fire, reload and melee replacements are overlays, the grenade throw an action; the 176-entry damage table becomes `s_ping`, `h_ping`, `s_kill`, `h_kill`; loop starts are used as stored |
+| Unit (cyborg, bipeds) | slots by unit position, class and weapon type become `mode:class:type:action` keys; aim, fire, reload and melee replacements are overlays, the grenade throw an action, on foot only: the cyborg's seat classes take no `throw_grenade`, as the retail Chief's seat modes hold none, so no rider throws (`jmad::player::ON_FOOT`, E `0xe8220`); the 176-entry damage table becomes `s_ping`, `h_ping`, `s_kill`, `h_kill`; loop starts are used as stored |
 | First-person weapon | each filled slot names its action for the animation it holds (`jmad::first_person_slots`), overriding the clip label; overlays go to the overlays block; one pair (`any`, `any`) |
 | Vehicle (`jmad::vehicle_plan`) | vehicle slots become overlays of `any:any:any`; blend screens, suspension and object overlays, `aim_still_up` names; codec 8 streams 16-byte aligned |
 | No node block (warthog, ghost, scorpion, beavercreek scenery) | the nodes come from the model |

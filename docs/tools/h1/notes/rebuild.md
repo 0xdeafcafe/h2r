@@ -53,6 +53,18 @@ pitched onto its nose at spawn (forward z -0.93). Paired by position both
 Blood Gulch warthogs stood level (forward z 0.08 and 0.14 on the slopes)
 and slept within 70 ticks.
 
+2026-12-05, object converter version 7 (`7cf3691465`), read from the
+imported store's tags (`<data>/tags/tags/halo1/vehicles/...` against
+`objects\vehicles\...`): the points kept Halo 1's order while each took
+the counterpart point of its index's tuning. The converted warthog's back
+tires held `0x26` (the retail front pair's steering flags) and its front
+tires `0x32`; the converted scorpion listed its four left tread points,
+then its four right ones, where the tread update drives even and odd
+indices apart (`0xf1cd0`), so each tread held two points of each side.
+The owner drove both forward (warthog 3 to 5, scorpion about 1.9) and
+neither turned. Version 8 writes the points left and right alternating,
+front to back (`rebuild::friction_order`); not yet driven.
+
 ### Control field
 
 Version 75. Written 0 (the role took 4-byte spans only), the converted

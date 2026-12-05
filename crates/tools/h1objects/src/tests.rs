@@ -2725,6 +2725,79 @@ fn shotgun_and_automatic_have_distinct_inputs_on_the_same_barrel() {
     }
 }
 
+/// A vehicle's weapon spends no rounds, as every retail vehicle weapon:
+/// each barrel names no magazine and keeps the rounds a shot takes. The
+/// scorpion cannon's shape (Blood Gulch: trigger 0 once per press, 1 of 1
+/// loaded round, reload 0, chamber 4; trigger 1 the machine gun, no
+/// magazine) waits its magazine's cycle between shells; a magazine of many
+/// shots (the ghost gun's 50) adds no wait. Off a vehicle the barrels keep
+/// Halo 1's magazine.
+#[test]
+fn a_vehicle_weapon_spends_no_rounds_and_waits_its_magazine_cycle() {
+    use crate::arsenal::{WeaponParts, vehicle_shot_cycle, weapon};
+    use crate::h1::{Magazine, TRIGGER_SIZE, Trigger, WEAP_SIZE, Weapon};
+    use tags::defs::{self, Defs, Val};
+
+    let mut source = vec![0; WEAP_SIZE + 2 * TRIGGER_SIZE];
+    let cannon = WEAP_SIZE;
+    source[cannon..cannon + 4].copy_from_slice(&0x28u32.to_le_bytes());
+    source[cannon + 0x20..cannon + 0x22].copy_from_slice(&0i16.to_le_bytes());
+    source[cannon + 0x22..cannon + 0x24].copy_from_slice(&1i16.to_le_bytes());
+    let gun = WEAP_SIZE + TRIGGER_SIZE;
+    source[gun..gun + 4].copy_from_slice(&0x20u32.to_le_bytes());
+    source[gun + 4..gun + 8].copy_from_slice(&15.0f32.to_le_bytes());
+    source[gun + 8..gun + 12].copy_from_slice(&15.0f32.to_le_bytes());
+    source[gun + 0x20..gun + 0x22].copy_from_slice(&(-1i16).to_le_bytes());
+    source[gun + 0x22..gun + 0x24].copy_from_slice(&1i16.to_le_bytes());
+    let mut w = Weapon {
+        magazines: vec![Magazine {
+            flags: 2,
+            rounds_total_initial: 9999,
+            rounds_total_maximum: 9999,
+            rounds_loaded_maximum: 1,
+            reload_time: 0.0,
+            rounds_reloaded: 1,
+            chamber_time: 4.0,
+            ..Default::default()
+        }],
+        triggers: vec![
+            Trigger { flags: 0x28, magazine: 0, rounds_per_shot: 1, ..Default::default() },
+            Trigger { flags: 0x20, magazine: -1, rounds_per_shot: 1, ..Default::default() },
+        ],
+        ..Default::default()
+    };
+    assert_eq!(vehicle_shot_cycle(&w, 0), Some(4.0));
+    assert_eq!(vehicle_shot_cycle(&w, 1), None);
+    assert_eq!(vehicle_shot_cycle(&w, 2), None);
+
+    let d = Defs::builtin().group(FourCC(*b"weap")).unwrap();
+    let barrels = |w: &Weapon, vehicle: bool| -> Vec<Vec<u8>> {
+        let parts = WeaponParts { vehicle, ..Default::default() };
+        let r = defs::from_built(d, &weapon(w, &source, &parts).unwrap()).unwrap();
+        let Some(Val::Block(barrels)) = r.at("barrels") else {
+            panic!("barrels")
+        };
+        barrels
+            .iter()
+            .map(|b| defs::to_built(d.child("barrels").unwrap(), b, &mut |_| None).unwrap().bytes)
+            .collect()
+    };
+    let short = |b: &[u8], at: usize| i16::from_le_bytes([b[at], b[at + 1]]);
+    let float = |b: &[u8], at: usize| f32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+    let on = barrels(&w, true);
+    // Magazine -1, one round a shot, a shell every 4 s; the gun no wait.
+    assert_eq!((short(&on[0], 0x28), short(&on[0], 0x2a), float(&on[0], 0x20)), (-1, 1, 4.0));
+    assert_eq!((short(&on[1], 0x28), short(&on[1], 0x2a), float(&on[1], 0x20)), (-1, 1, 0.0));
+    let off = barrels(&w, false);
+    assert_eq!((short(&off[0], 0x28), float(&off[0], 0x20)), (0, 0.0));
+    assert_eq!(short(&off[1], 0x28), -1);
+    // The ghost gun's shape: 50 loaded, a reload of 2 s; no wait added.
+    w.magazines[0].rounds_loaded_maximum = 50;
+    w.magazines[0].reload_time = 2.0;
+    assert_eq!(vehicle_shot_cycle(&w, 0), None);
+    assert_eq!((short(&barrels(&w, true)[0], 0x28), float(&barrels(&w, true)[0], 0x20)), (-1, 0.0));
+}
+
 /// A charging trigger carries Halo 1's charge after its charging time:
 /// charged time, overcharged action, charged illumination and spew time
 /// (Halo 1 `+0x4c..+0x5c`, Halo 2 `+0x20..+0x30`), as Blood Gulch's
@@ -3129,7 +3202,8 @@ fn drive_vehicle_keeps_halo1_and_takes_the_counterpart_drive(
     theirs: usize,
 ) {
     use crate::rebuild::{
-        DRIVE_SPANS, Point, VEHI_FRICTION, VEHI_GEARS, VEHI_HOVER, VEHI_SEATS, VehicleSpec,
+        DRIVE_SPANS, Point, UNIT_POWERED_SEATS, VEHI_FRICTION, VEHI_GEARS, VEHI_HOVER, VEHI_SEATS,
+        VehicleSpec,
     };
     use tags::defs::{self, Defs, Val};
     let def = Defs::builtin().group(map::FourCC(*b"vehi")).unwrap();
@@ -3162,6 +3236,12 @@ fn drive_vehicle_keeps_halo1_and_takes_the_counterpart_drive(
         })
         .collect();
     drive.set(VEHI_GEARS, Val::Block(gears)).unwrap();
+    // One powered seat, as every retail counterpart holds.
+    let powered = def.child(UNIT_POWERED_SEATS).unwrap();
+    let mut seat_power = defs::default_record(powered);
+    seat_power.set("driver_power_rise_time", Val::Float(0.75)).unwrap();
+    seat_power.set("driver_power_fall_time", Val::Float(1.25)).unwrap();
+    drive.set(UNIT_POWERED_SEATS, Val::Block(vec![seat_power])).unwrap();
     let block = if friction { VEHI_FRICTION } else { VEHI_HOVER };
     let point = def.child(block).unwrap();
     let their_points = (0..theirs)
@@ -3173,11 +3253,13 @@ fn drive_vehicle_keeps_halo1_and_takes_the_counterpart_drive(
                 p.set("flags", Val::Flags(0x26 + i as u32)).unwrap();
             } else {
                 p.set("antigrav_strength", Val::Float(2.0 + i as f32)).unwrap();
+                p.set("antigrav_height", Val::Float(0.5 - 0.05 * i as f32)).unwrap();
             }
             p
         })
         .collect();
     drive.set(block, Val::Block(their_points)).unwrap();
+    drive.set("anti_gravity_bank_lift", Val::Float(0.7)).unwrap();
     let seat_def = def.child(VEHI_SEATS).unwrap();
     let mut their_seat = defs::default_record(seat_def);
     their_seat.set("flags", Val::Flags(crate::rebuild::SEAT_DRIVER)).unwrap();
@@ -3211,9 +3293,15 @@ fn drive_vehicle_keeps_halo1_and_takes_the_counterpart_drive(
     };
     let markers = vec!["driver".to_string(), "camera".to_string()];
     let seats = [crate::rebuild::seat_names(&seat, &markers)];
+    // Friction points already in the engine's order (left and right
+    // alternating, front to back: `friction_order` keeps it).
     let points: Vec<_> = (0..ours)
         .map(|i| Point {
-            sphere: [i as f32, 1.0, -2.0, 0.25 + i as f32],
+            sphere: if friction {
+                [-((i / 2) as f32), if i % 2 == 0 { 1.0 } else { -1.0 }, -2.0, 0.25 + i as f32]
+            } else {
+                [i as f32, 1.0, -2.0, 0.25 + i as f32]
+            },
             hover: !friction,
             marker: format!("h1 {path} {i}"),
             region: format!("h1 region {i}"),
@@ -3253,6 +3341,10 @@ fn drive_vehicle_keeps_halo1_and_takes_the_counterpart_drive(
         }
     }
     assert_eq!(got.at(VEHI_GEARS), drive.at(VEHI_GEARS), "{path}: gears");
+    // The driver's power rises by the counterpart's powered seat: with
+    // none it stays 0, and a hover vehicle neither lifts nor thrusts.
+    assert_eq!(got.at(UNIT_POWERED_SEATS), drive.at(UNIT_POWERED_SEATS), "{path}: powered seats");
+    assert!(matches!(got.at(UNIT_POWERED_SEATS), Some(Val::Block(b)) if b.len() == 1), "{path}");
     assert_eq!(got.at("vehicle_type"), Some(&Val::Enum(kind.into())));
 
     // The model, bounds, seats and points are Halo 1's.
@@ -3293,6 +3385,32 @@ fn drive_vehicle_keeps_halo1_and_takes_the_counterpart_drive(
             let strength = 2.0 + source as f32;
             assert_eq!(got.at(&format!("{block}[{i}].antigrav_strength")), Some(&Val::Float(strength)));
         }
+    }
+    // Hover points lift only through the phantom (bit 0) whose box holds
+    // each point's longest ray in any lean: the point, (1 + bank lift) *
+    // (height + radius) every way. A flier's, with no hover points, has none.
+    let word = |at: u32| {
+        let b = got.bytes(&format!("phantom_shapes[0].@{at:#x}"), 4).unwrap();
+        u32::from_le_bytes(b[..4].try_into().unwrap())
+    };
+    let flags = word(crate::rebuild::PHANTOM_FLAGS);
+    if !friction && theirs != 0 {
+        assert_eq!(flags & crate::rebuild::PHANTOM_HAS_BOX, 1, "{path}: phantom");
+        let bound = |axis: u32, hi: u32| f32::from_bits(word(crate::rebuild::PHANTOM_BOX + axis * 8 + hi * 4));
+        let tightest = |axis: usize, hi: bool| {
+            points.iter().enumerate().map(|(i, p)| {
+                let source = if ours == theirs { i } else { i * theirs / ours };
+                let reach = 1.7 * (0.5 - 0.05 * source as f32 + p.sphere[3]);
+                if hi { p.sphere[axis] + reach } else { p.sphere[axis] - reach }
+            }).fold(if hi { f32::NEG_INFINITY } else { f32::INFINITY }, |a, b| if hi { a.max(b) } else { a.min(b) })
+        };
+        for axis in 0..3u32 {
+            assert!((bound(axis, 0) - tightest(axis as usize, false)).abs() < 1e-5, "{path}: box min {axis}");
+            assert!((bound(axis, 1) - tightest(axis as usize, true)).abs() < 1e-5, "{path}: box max {axis}");
+        }
+        assert_eq!(word(crate::rebuild::PHANTOM_SPHERE_COUNT), 0, "{path}: no spheres");
+    } else if !friction {
+        assert_eq!(flags & crate::rebuild::PHANTOM_HAS_BOX, 0, "{path}: a flier has no phantom");
     }
     // Nothing of the Halo 1 drive is left: no source gravity or contact
     // data in the phantom, no direct-drive engine word.
