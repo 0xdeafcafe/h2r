@@ -10,7 +10,7 @@ package as usable only with flags bit 0 (installed) set. The disc's files
 are unsigned with the flag clear, so the disc's installer signs each one
 for the console it installs on. `kernel::content::sign` does the same for
 `h2 import-mappack` and the automatic install, with the console key
-`kernel::crypto::XBOX_HD_KEY` (all zero: there is no EEPROM, and no real
+`kernel::crypto::XBOX_HD_KEY` (all zero: no real
 console's key is in the repo) that the kernel also writes into the
 `XboxHDKey` export, so the guest and the importer use one key. The
 details below were read from Halo 2 1.0's XAPI and XONLINE code with
