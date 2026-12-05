@@ -50,16 +50,18 @@ and the trim fields, so a caller can line up a container's sample counts.
 ## Halo 3 sounds
 
 Where a sound's XMA2 bytes sit in a Halo 3 map, as `tests/common/mod.rs`
-reads them (offsets from Assembly's Halo 3 layouts):
+and `h3map::sound` read them (offsets from Assembly's Halo 3 layouts, its
+u16 chunk size and u16 pitch range halves corrected). The import that
+decodes and stores them is [sound.md](../../tools/h3/sound.md).
 
 | Step | Fields |
 |---|---|
 | `snd!` | codec index (byte), pitch range index (i16) |
 | `ugh!` codec (3 bytes) | sample rate index, channel layout (0 mono, 1 stereo, 2 four channels, 3 5.1), compression |
-| `ugh!` pitch range | u32: first permutation (bits 0-19), count (bits 20-25) |
+| `ugh!` pitch range | u32: first permutation (bits 0-19), count (bits 20-25), required count (bits 26-31) |
 | `ugh!` permutation | sample size, first chunk, chunk count |
-| `ugh!` chunk | offset and size (low 24 bits) in the sound's resource, XMA buffer start and end (samples) |
-| resource | segment, then raw pages (Deflate or stored) in the map or a shared map |
+| `ugh!` chunk | offset and size (low 24 bits; the top byte is flags, 0x20 first and 0x40 last seen) in the sound's resource, XMA buffer start and end (samples) |
+| resource | segment: its primary part then its secondary part, each in a page (Deflate or stored) of the map or a shared map, each as long as the `play` sizes table entry its size index names (`MapSet::segment_bytes`) |
 
 A permutation's chunks joined are one XMA2 stream.
 

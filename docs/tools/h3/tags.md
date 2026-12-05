@@ -1,6 +1,6 @@
 # Halo 3 tag definitions: typed groups read from a map
 
-Status: Built for slice 2 of [import.md](import.md), for 18 groups. The round trip is proved on Guardian by the disc tier (`cargo xtask test --disc -p h3map`).
+Status: Built for slice 2 of [import.md](import.md), for 18 groups, and slice 9's four sound groups ([sound.md](sound.md)). The round trip is proved on Guardian by the disc tier (`cargo xtask test --disc -p h3map`).
 Code: `crates/tools/h3map/src/def.rs` (definitions), `crates/tools/h3map/src/tag.rs` (read and write), definition files in `crates/tools/h3map/src/defs/`. Tests: `crates/tools/h3map/src/tag_tests.rs`.
 Switch: none. The disc tests are the disc tier (`cargo xtask test --disc -p h3map`).
 
@@ -89,6 +89,7 @@ Tag memory is not one blob per tag. A block's elements may lie anywhere in the t
 | `coll` | collision_model | 0x44 | 18 | 114 | 12 |
 | `phmo` | physics_model | 0x198 | 38 | 496 | 172 |
 | `scen` | scenery | 0x100 | 11 | 93 | 8 |
+| `lsnd` `snd!` `ugh!` `snde` | looping sound, sound, sound gestalt, sound environment ([sound.md](sound.md)) | 0x40 / 0x20 / 0xb8 / 0x48 | | | |
 
 Names the import slices use:
 
@@ -101,6 +102,7 @@ Names the import slices use:
 | Render geometry and its resource info | `sbsp.render_geometry_meshes`, `render_geometry_compression_info`, `render_geometry_per_mesh_*`, and the resource words `raw_resources_block*`, `zone_tag_resources_asset_datum`, `use_resource_items` |
 | Clusters, materials, instances | `sbsp.clusters`, `sbsp.materials`, `sbsp.instanced_geometry_instances` |
 | Static lighting | `sLdT` (lightmap BSP data; fields as the file; [lighting.md](lighting.md) reads `lightmap_bsp_s`) |
+| Ambient sound | `sbsp.acoustics_palette`, `sbsp.clusters.acoustics_index`; a sound's `ugh!` rows through `snd!` `codec_index`, `playback_index`, `scale_index`, `first_pitch_range`, `zone_asset_datum` |
 
 The scenario definition has no netgame flag or netgame equipment block: the plugin names none, and the placements (`weapons`, `vehicles`, `equipment`, `scenery`) carry no multiplayer sub-block. The player spawns are `player_starting_locations`. Whether Guardian's gametype placements sit in bytes left as `raw_` spans in `scnr` (868 bytes) is open.
 
