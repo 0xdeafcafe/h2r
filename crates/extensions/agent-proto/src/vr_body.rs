@@ -44,6 +44,10 @@ pub struct VrBodyPart {
     pub vertices: usize,
     /// Its triangles the near clip cut.
     pub clipped: usize,
+    /// Why it did not draw: folded, the reason the first-person walk left
+    /// it or its record out, or its section with no record. Null when
+    /// drawn.
+    pub why: Option<String>,
 }
 
 /// The first-person loader's state for the body's model.

@@ -81,6 +81,7 @@ pub fn from_report(r: native_render::hand_pose::body::Report) -> VrBodyReply {
                 eye_max: p.eye_max,
                 vertices: p.vertices,
                 clipped: p.clipped,
+                why: p.why,
             })
             .collect(),
         load: r.load.map(|l| VrBodyLoad {
@@ -144,6 +145,7 @@ mod tests {
                 eye_max: Some([0.3, 0.2, -0.2]),
                 vertices: 672,
                 clipped: 4,
+                why: Some("folded".into()),
             }],
             load: Some(ModelLoad {
                 asked: true,
@@ -178,6 +180,7 @@ mod tests {
                 eye_max: Some([0.3, 0.2, -0.2]),
                 vertices: 672,
                 clipped: 4,
+                why: Some("folded".into()),
             }]
         );
         let json = serde_json::to_value(&r).unwrap();

@@ -119,6 +119,10 @@ struct Candidate {
 /// its weapon, whose bodies the guest never points at this private record, so
 /// the guest's live check (`objects::record_owner`) refuses it; the record's
 /// lighting word is not asked to name its owner back.
+/// A record's bit 6: its subpart mask (`+0x14`) chooses the subparts
+/// its parts draw, and a part with none chosen is not walked.
+const OWN_BODY_MASKED: u32 = 0x40;
+
 fn private_owner(written: &[WrittenRecord], record: u16) -> Option<(u32, u32)> {
     written.iter().find(|w| w.record == record).map(|w| (w.owner, w.lighting))
 }
@@ -303,10 +307,27 @@ fn extract(
     }
     walk.emit(&mut scratch, &prepared, state, true)?;
     let written = walk.records.take();
-    let count = scratch.u32(records::COUNT)?.min(32);
+    let written_count = scratch.u32(records::COUNT)?;
+    let count = written_count.min(32);
     scratch.set_u32(items::RECORD_COUNT, count)?;
     for i in 0..count {
         scratch.set_u16(items::RECORDS + 2 * i, i as u16)?;
+    }
+    // The own body's records draw every part: the subpart mask a record
+    // with bit 6 carries is the guest's choice for the unit's own pose
+    // and camera, not for the body hung under the headset, and a part
+    // with no subpart in it is never walked. The near clip chooses the
+    // own body's triangles instead.
+    if let Some(own) = own_body.as_ref() {
+        for i in 0..count {
+            let address = skip::RENDER_RECORDS + i * skip::RENDER_RECORD_SIZE;
+            if scratch.u32(address + object_nodes::RECORD_MODEL)? == own.model {
+                let flags = scratch.u32(address)?;
+                if flags & OWN_BODY_MASKED != 0 {
+                    scratch.set_u32(address, flags & !OWN_BODY_MASKED)?;
+                }
+            }
+        }
     }
     let selected = items::mounted_records(&scratch, 0, parts)
         .map_err(|_| Refusal::ObjectModel(ObjectModelRefusal::FirstPersonItems))?;
@@ -327,6 +348,29 @@ fn extract(
     // What the walk drew of the own body (`vr.body`).
     let mut body_parts: Vec<(u16, u8)> = Vec::new();
     let mut body_instance_posed = None;
+    // Why each of its parts did not draw: its records' sections and what
+    // the item walk left out of them.
+    let mut body_why = hand_pose::body::DrawWhy { records: (written_count, count), ..Default::default() };
+    if let Some(own) = own_body.as_ref() {
+        let record_at = |record: u32| -> Option<(u32, u16)> {
+            let address = skip::RENDER_RECORDS + record * skip::RENDER_RECORD_SIZE;
+            let model = mem.read_u32(address + object_nodes::RECORD_MODEL)?;
+            let key = mem.read_u32(address + object_nodes::RECORD_KEY)?;
+            Some((model, ((key >> 9) & 0x1ff) as u16))
+        };
+        for record in 0..count {
+            if let Some((_, section)) = record_at(record).filter(|(model, _)| *model == own.model) {
+                let left = selected.skipped.iter().find(|k| u32::from(k.record) == record && k.part.is_none()).map(|k| k.why.clone());
+                body_why.sections.push((section, left));
+            }
+        }
+        for k in &selected.skipped {
+            let (Some(part), Some((model, section))) = (k.part, record_at(u32::from(k.record))) else { continue };
+            if model == own.model && let Ok(part) = u8::try_from(part) {
+                body_why.parts.push(((section, part), k.why.clone()));
+            }
+        }
+    }
     // The shaders each object's parts draw with: the names their animated
     // properties read are the object's function values
     // (`functions::give`).
@@ -340,6 +384,14 @@ fn extract(
         // A shield overlay's part draws in layer 15 alone.
         let drawn = FIRST_PERSON_ITEM_LAYERS.iter().any(|&l| part.layers & (1 << l) != 0);
         if part.layers & (1 << 3) == 0 && !drawn {
+            if let Some(own) = own_body.as_ref() {
+                let address = skip::RENDER_RECORDS + u32::from(part.record) * skip::RENDER_RECORD_SIZE;
+                if mem.read_u32(address + object_nodes::RECORD_MODEL) == Some(own.model)
+                    && let (Some(key), Ok(p)) = (mem.read_u32(address + object_nodes::RECORD_KEY), u8::try_from(part.part))
+                {
+                    body_why.parts.push(((((key >> 9) & 0x1ff) as u16, p), format!("its shader {:#x} compiled no layer-3 or item pass (layers {:#x})", part.shader, part.layers)));
+                }
+            }
             crate::gap::once(format_args!(
                 "first-person: shader {:#x} layers {:#x} has no layer-3 or item layer pass; the part draws nothing",
                 part.shader, part.layers
@@ -504,7 +556,7 @@ fn extract(
         native_render::rig_probe::fill(probe);
     }
     if own_body.is_some() {
-        hand_pose::body::publish_draw(body_parts, body_instance_posed);
+        hand_pose::body::publish_draw(body_parts, body_instance_posed, &body_why);
     }
     let inputs = crate::native_layers::layer_inputs(m);
     for layer in FIRST_PERSON_ITEM_LAYERS {

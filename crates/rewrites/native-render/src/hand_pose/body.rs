@@ -789,6 +789,47 @@ pub struct ReportPart {
     pub vertices: usize,
     /// Its triangles the near clip cut.
     pub clipped: usize,
+    /// Why it was not drawn ([`part_why`]); `None` when drawn.
+    pub why: Option<String>,
+}
+
+/// What the first-person walk made of the own body's records, for each
+/// part's `why` ([`part_why`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DrawWhy {
+    /// The sections with a record this extract, each with the reason the
+    /// item walk left the whole record out (`None`: it walked it).
+    pub sections: Vec<(u16, Option<String>)>,
+    /// The parts the item walk or the draw left out, with the reason.
+    pub parts: Vec<((u16, u8), String)>,
+    /// The records the walk wrote, and how many of them were read (at
+    /// most 32).
+    pub records: (u32, u32),
+}
+
+/// Why part `part` of section `section` did not draw: `None` when
+/// `drawn`; folded away; the reason the walk gave it or its record; or
+/// its section with no record (the region drew another permutation or
+/// level of detail, or the record was past the 32 read).
+pub fn part_why(section: u16, part: u8, drawn: bool, folded: bool, why: &DrawWhy) -> Option<String> {
+    if drawn {
+        return None;
+    }
+    if folded {
+        return Some("folded: most of its skin hangs on folded nodes".into());
+    }
+    if let Some((_, w)) = why.parts.iter().find(|(k, _)| *k == (section, part)) {
+        return Some(w.clone());
+    }
+    match why.sections.iter().find(|(s, _)| *s == section) {
+        Some((_, Some(w))) => Some(format!("its record was left out: {w}")),
+        Some((_, None)) => Some("its record was walked and made no item of it".into()),
+        None if why.records.0 > why.records.1 => Some(format!(
+            "its section has no record read: the walk wrote {} records and {} are read; or its region drew another permutation or level of detail",
+            why.records.0, why.records.1
+        )),
+        None => Some("its section has no record: its region drew another permutation or level of detail".into()),
+    }
 }
 
 /// One node of [`Report`].
@@ -834,10 +875,11 @@ pub fn publish_load(load: Option<ModelLoad>) {
 
 /// Adds what the walk drew of the body to the newest report, marking
 /// each drawn part of [`Report::parts`].
-pub fn publish_draw(parts: Vec<(u16, u8)>, instance_posed: Option<bool>) {
+pub fn publish_draw(parts: Vec<(u16, u8)>, instance_posed: Option<bool>, why: &DrawWhy) {
     if let Some(r) = report_lock().as_mut() {
         for p in &mut r.parts {
             p.drawn = parts.contains(&(p.section, p.part));
+            p.why = part_why(p.section, p.part, p.drawn, p.folded, why);
         }
         r.drawn_parts = parts;
         r.instance_posed = instance_posed;
@@ -922,6 +964,7 @@ pub fn describe(report: &mut Report, rig: &BodyRig, unit: &[NodeMatrix], drawn: 
                 eye_max: range.map(|r| r.1),
                 vertices: points.len(),
                 clipped,
+                why: None,
             }
         })
         .collect();

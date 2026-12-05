@@ -563,15 +563,16 @@ pub struct OwnBody {
     /// where the neck pivot hangs it.
     pub near_eye: f32,
     /// How far behind the neck pivot along the body's yaw the whole body
-    /// hangs (0.0328 is 10 cm): the eye ahead of the chest's front.
+    /// hangs (0.10 is 30 cm): the eye ahead of the chest's front, so
+    /// looking 60 and 80 degrees down the near clip cuts nothing.
     pub torso_back: f32,
-    /// And how far below it.
+    /// And how far below it (0.03 is 9 cm).
     pub torso_down: f32,
 }
 
 impl Default for OwnBody {
     fn default() -> Self {
-        Self { enabled: false, eye_forward: 0.0295, eye_above: 0.0361, follow_height: 1.0, near_eye: 0.066, torso_back: 0.0, torso_down: 0.0 }
+        Self { enabled: false, eye_forward: 0.0295, eye_above: 0.0361, follow_height: 1.0, near_eye: 0.066, torso_back: 0.10, torso_down: 0.03 }
     }
 }
 
@@ -1133,7 +1134,7 @@ mod tests {
         let b = t.own_body;
         assert!(!b.enabled);
         assert_eq!((b.eye_forward, b.eye_above, b.follow_height, b.near_eye), (0.0295, 0.0361, 1.0, 0.066));
-        assert_eq!((b.torso_back, b.torso_down), (0.0, 0.0));
+        assert_eq!((b.torso_back, b.torso_down), (0.10, 0.03));
         let g = t.grunt_throw;
         assert_eq!((g.cap_mps, g.gain, g.spin_gain, g.spin_cap), (10.0, 1.0, 1.0, 14.0));
         assert_eq!((g.assist_cone_deg, g.assist_strength, g.assist_max_deg, g.assist_range_m), (12.0, 0.5, 6.0, 25.0));

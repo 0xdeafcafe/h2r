@@ -42,6 +42,12 @@ const L_UPPERARM: usize = 11;
 const L_UNNAMED: usize = 12;
 const L_ANKLE: usize = 15;
 
+/// The tuning with the body hung on the pivot, no `torso_back` or
+/// `torso_down`.
+fn still() -> OwnBody {
+    OwnBody { torso_back: 0.0, torso_down: 0.0, ..OwnBody::default() }
+}
+
 fn pose_nodes() -> Vec<NodeMatrix> {
     SKELETON.iter().map(|(_, _, p)| at(*p)).collect()
 }
@@ -140,7 +146,7 @@ fn the_skin_is_kept_in_each_nodes_rest_frame_and_renormalised() {
 
 #[test]
 fn the_body_hangs_below_and_behind_the_eye_facing_the_heading() {
-    let t = OwnBody::default();
+    let t = still();
     let rig = rig();
     let mut nodes = pose_nodes();
     let before = nodes.clone();
@@ -187,7 +193,7 @@ fn the_head_folds_onto_the_collar_and_the_ik_arms_onto_their_shoulders() {
     let rig = rig();
     let mut nodes = pose_nodes();
     let before = nodes.clone();
-    let m = pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, true], &OwnBody::default()).unwrap().moved;
+    let m = pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, true], &still()).unwrap().moved;
     let on = |i: usize, at: V, what: &str| {
         let n = nodes[i];
         assert_eq!((n.scale, n.forward, n.left, n.up), (0.0, [0.0; 3], [0.0; 3], [0.0; 3]), "node {i} has no axes");
@@ -202,7 +208,7 @@ fn the_head_folds_onto_the_collar_and_the_ik_arms_onto_their_shoulders() {
     // A rig with no collar folds them onto the neck joint.
     let bare = rig_with(SKELETON.iter().enumerate().map(|(i, (_, _, p))| (*p, [i as u16, 0, 0, 0], [1.0, 0.0, 0.0, 0.0])).collect());
     let mut bare_nodes = pose_nodes();
-    let bm = pose(&mut bare_nodes, &bare, [1.0, 0.0, 0.0], &anchor(), [true, true], &OwnBody::default()).unwrap().moved;
+    let bm = pose(&mut bare_nodes, &bare, [1.0, 0.0, 0.0], &anchor(), [true, true], &still()).unwrap().moved;
     assert!(near(bare_nodes[HEAD].position, bm.point(before[NECK].position), 1e-5));
     // Each arm, fingers and unnamed nodes too: on its shoulder.
     for i in [R_UPPERARM, R_UPPERARM + 1, R_FINGER] {
@@ -218,7 +224,7 @@ fn skin_shared_with_a_folded_node_tapers_to_its_joint_with_no_spike() {
     let rig = rig();
     let mut nodes = pose_nodes();
     let rest = drawn(&rig, &pose_nodes());
-    let m = pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, true], &OwnBody::default()).unwrap().moved;
+    let m = pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, true], &still()).unwrap().moved;
     let now = drawn(&rig, &nodes);
     // The three half-and-half vertices follow the skin list's per-node ones.
     let shared = SKELETON.len();
@@ -235,7 +241,7 @@ fn skin_shared_with_a_folded_node_tapers_to_its_joint_with_no_spike() {
 fn an_arm_the_ik_does_not_draw_is_the_bodys() {
     let rig = rig();
     let mut nodes = pose_nodes();
-    pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, false], &OwnBody::default()).unwrap();
+    pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, false], &still()).unwrap();
     assert_eq!((nodes[R_UPPERARM].scale, nodes[L_UPPERARM].scale, nodes[L_UNNAMED].scale), (0.0, 1.0, 1.0), "right folded, left drawn");
 }
 
@@ -247,7 +253,7 @@ fn an_arm_the_ik_does_not_draw_is_the_bodys() {
 #[test]
 fn the_near_clip_cuts_the_triangles_that_reach_the_eye_and_moves_nothing() {
     // The neck on the eye: the clavicles' vertices are 3 cm from it.
-    let t = OwnBody { eye_above: 0.0, eye_forward: 0.0, ..OwnBody::default() };
+    let t = OwnBody { eye_above: 0.0, eye_forward: 0.0, ..still() };
     let mut rig = rig_with_parts();
     let inverse: Vec<NodeMatrix> = SKELETON.iter().map(|(_, _, p)| at([-p[0], -p[1], -p[2]])).collect();
     let one = |i: usize| -> (V, [u16; 4], [f32; 4]) {
@@ -315,7 +321,7 @@ fn torso_back_and_down_hang_the_body_behind_and_below_the_pivot() {
     let a = anchor();
     let neck = SKELETON[NECK].2;
     for (back, down) in [(0.0, 0.0), (0.03, 0.0), (0.0, 0.02), (0.04, -0.01)] {
-        let t = OwnBody { torso_back: back, torso_down: down, ..OwnBody::default() };
+        let t = OwnBody { torso_back: back, torso_down: down, ..still() };
         let mut nodes = pose_nodes();
         let posed = pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &a, [true, true], &t).unwrap();
         // The heading is +y.
@@ -325,11 +331,30 @@ fn torso_back_and_down_hang_the_body_behind_and_below_the_pivot() {
     }
 }
 
+/// Each part's `why`: none drawn, folded, the walk's own reason for the
+/// part or its record, a record walked with no item, or no record.
+#[test]
+fn a_part_not_drawn_says_why() {
+    let why = DrawWhy {
+        sections: vec![(17, None), (19, Some("record fade byte is 0".into()))],
+        parts: vec![((17, 2), "the part's kind is 0 or 5".into())],
+        records: (12, 12),
+    };
+    assert_eq!(part_why(17, 0, true, false, &why), None);
+    assert!(part_why(17, 1, false, true, &why).unwrap().starts_with("folded"));
+    assert_eq!(part_why(17, 2, false, false, &why).as_deref(), Some("the part's kind is 0 or 5"));
+    assert_eq!(part_why(17, 3, false, false, &why).as_deref(), Some("its record was walked and made no item of it"));
+    assert!(part_why(19, 0, false, false, &why).unwrap().contains("record fade byte is 0"));
+    assert!(part_why(4, 0, false, false, &why).unwrap().starts_with("its section has no record"));
+    let capped = DrawWhy { records: (40, 32), ..why };
+    assert!(part_why(4, 0, false, false, &capped).unwrap().contains("wrote 40 records and 32 are read"));
+}
+
 #[test]
 fn follow_height_zero_keeps_the_body_on_the_sims_feet() {
     // A body with no skin near the eye: only the ankle's vertex.
     let rig = rig_with(vec![(SKELETON[L_ANKLE].2, [L_ANKLE as u16, 0, 0, 0], [1.0, 0.0, 0.0, 0.0])]);
-    let t = OwnBody { follow_height: 0.0, ..OwnBody::default() };
+    let t = OwnBody { follow_height: 0.0, ..still() };
     let mut nodes = pose_nodes();
     let before = nodes.clone();
     let posed = pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, true], &t).unwrap();
@@ -341,10 +366,10 @@ fn a_body_with_no_neck_or_head_or_another_node_count_is_left_alone() {
     let mut nodes = vec![at([0.0; 3]); 2];
     let before = nodes.clone();
     let rig = BodyRig::new(&[Some("pelvis"), Some("l_thigh")], &[-1, 0], &[NodeMatrix::IDENTITY; 2], []);
-    assert_eq!(pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, true], &OwnBody::default()), Err(NotPosed::NoNeck));
+    assert_eq!(pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, true], &still()), Err(NotPosed::NoNeck));
     assert_eq!(nodes, before);
     let mut nodes = vec![at([0.0; 3]); 3];
-    assert_eq!(pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, true], &OwnBody::default()), Err(NotPosed::NoNeck));
+    assert_eq!(pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, true], &still()), Err(NotPosed::NoNeck));
 }
 
 #[test]
@@ -353,9 +378,9 @@ fn the_report_names_each_nodes_part_fold_and_positions_and_bounds_the_skin() {
     let unit = pose_nodes();
     let mut nodes = unit.clone();
     let a = anchor();
-    pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &a, [true, true], &OwnBody::default()).unwrap();
+    pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &a, [true, true], &still()).unwrap();
     let mut r = Report { outcome: "drawn", ..Report::default() };
-    describe(&mut r, &rig, &unit, &nodes, &a.head, a.heading, OwnBody::default().near_eye, &[]);
+    describe(&mut r, &rig, &unit, &nodes, &a.head, a.heading, still().near_eye, &[]);
     assert_eq!(r.nodes.len(), SKELETON.len());
     assert_eq!((r.nodes[HEAD].part, r.nodes[HEAD].folded), (Some(BodyPart::Head), true));
     assert_eq!((r.nodes[PELVIS].part, r.nodes[PELVIS].folded, r.nodes[PELVIS].parent), (Some(BodyPart::Torso), false, None));
@@ -368,7 +393,7 @@ fn the_report_names_each_nodes_part_fold_and_positions_and_bounds_the_skin() {
     assert!((lo[2] - low).abs() < 1e-6);
     // Published, then the walk's draw added, read back whole.
     publish(r.clone());
-    publish_draw(vec![(3, 1)], Some(true));
+    publish_draw(vec![(3, 1)], Some(true), &DrawWhy::default());
     let back = report().unwrap();
     assert_eq!((back.drawn_parts, back.instance_posed, back.nodes), (vec![(3, 1)], Some(true), r.nodes.clone()));
     // The loader's state rides on the report, and the next extract for the
@@ -405,11 +430,11 @@ fn rig_with_parts() -> BodyRig {
 fn the_parts_wholly_on_folded_nodes_are_the_helmet_and_the_arms_the_ik_draws() {
     let rig = rig_with_parts();
     let mut nodes = pose_nodes();
-    pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, true], &OwnBody::default()).unwrap();
+    pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, true], &still()).unwrap();
     assert_eq!(rig.folded_parts(&nodes), vec![(1, 0), (0, 1)], "the helmet and the right arm");
     // With the right arm not drawn by the IK, only the helmet folds.
     let mut nodes = pose_nodes();
-    pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [false, true], &OwnBody::default()).unwrap();
+    pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [false, true], &still()).unwrap();
     assert_eq!(rig.folded_parts(&nodes), vec![(1, 0)]);
     // A part with no skin read is never folded.
     let mut empty = rig.clone();
@@ -425,7 +450,7 @@ fn the_parts_wholly_on_folded_nodes_are_the_helmet_and_the_arms_the_ik_draws() {
     mixed.add_part(&inverse, 3, 0, [v(SPINE1, SPINE1, 1.0), v(SPINE1, SPINE1, 1.0), v(PELVIS, PELVIS, 1.0), v(R_UPPERARM, R_UPPERARM, 1.0)]);
     mixed.add_part(&inverse, 3, 1, [v(R_UPPERARM, SPINE1, 0.8), v(R_UPPERARM, SPINE1, 0.6)]);
     let mut nodes = pose_nodes();
-    pose(&mut nodes, &mixed, [1.0, 0.0, 0.0], &anchor(), [true, true], &OwnBody::default()).unwrap();
+    pose(&mut nodes, &mixed, [1.0, 0.0, 0.0], &anchor(), [true, true], &still()).unwrap();
     let folded = mixed.folded_parts(&nodes);
     assert!(!folded.contains(&(3, 0)) && folded.contains(&(3, 1)), "{folded:?}");
 }
@@ -451,9 +476,9 @@ fn the_report_names_each_parts_region_and_bounds_it_in_eye_space() {
     let unit = pose_nodes();
     let mut nodes = unit.clone();
     let a = anchor();
-    pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &a, [true, true], &OwnBody::default()).unwrap();
+    pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &a, [true, true], &still()).unwrap();
     let mut r = Report { outcome: "drawn", ..Report::default() };
-    describe(&mut r, &rig, &unit, &nodes, &a.head, a.heading, OwnBody::default().near_eye, &[]);
+    describe(&mut r, &rig, &unit, &nodes, &a.head, a.heading, still().near_eye, &[]);
     let legs = &r.parts[0];
     assert_eq!((legs.region.as_str(), legs.permutation.as_str(), legs.folded, legs.drawn, legs.vertices), ("body", "base", false, false, 5));
     let (lo, hi) = (legs.eye_min.unwrap(), legs.eye_max.unwrap());
@@ -472,7 +497,7 @@ fn the_report_names_each_parts_region_and_bounds_it_in_eye_space() {
     assert!(r.parts[2].folded, "the right arm");
     // The walk's draw marks the parts it drew.
     publish(r);
-    publish_draw(vec![(0, 0)], Some(true));
+    publish_draw(vec![(0, 0)], Some(true), &DrawWhy::default());
     let back = report().unwrap();
     assert_eq!(back.parts.iter().map(|p| p.drawn).collect::<Vec<_>>(), vec![true, false, false]);
 }
@@ -537,7 +562,7 @@ fn the_skin_of_folded_nodes_is_not_the_nearest_drawn() {
     let one = |i: usize| -> (V, [u16; 4], [f32; 4]) { (SKELETON[i].2, [i as u16, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]) };
     let rig = rig_with(vec![one(PELVIS), one(L_ANKLE), one(HEAD)]);
     assert_eq!(rig.collar, None);
-    let t = OwnBody { eye_above: 0.03, eye_forward: 0.0, ..OwnBody::default() };
+    let t = OwnBody { eye_above: 0.03, eye_forward: 0.0, ..still() };
     let mut nodes = pose_nodes();
     let posed = pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, true], &t).unwrap();
     assert!(posed.nearest > t.near_eye);
@@ -569,7 +594,7 @@ fn looking_down(down: f32) -> BodyAnchor {
 fn the_body_hangs_upright_from_the_neck_the_head_pivots_on() {
     // A skin far below the eye.
     let rig = rig_with(vec![(SKELETON[L_ANKLE].2, [L_ANKLE as u16, 0, 0, 0], [1.0, 0.0, 0.0, 0.0])]);
-    let t = OwnBody::default().with_eye([0.03, 0.036]);
+    let t = still().with_eye([0.03, 0.036]);
     let mut previous: Option<V> = None;
     for down in [0.0f32, 60.0, 80.0] {
         let a = looking_down(down);
@@ -603,7 +628,7 @@ fn the_body_hangs_upright_from_the_neck_the_head_pivots_on() {
 fn the_eye_sits_at_the_units_camera_height_over_the_neck() {
     let rig = rig();
     assert!(near(rig.neck_rest.unwrap(), SKELETON[NECK].2, 1e-6));
-    let t = OwnBody::default();
+    let t = still();
     let [forward, up] = eye_from_neck(&rig, Some(0.64), &t);
     assert!(forward == 0.0 && (up - 0.09).abs() < 1e-5, "{forward} {up}");
     assert_eq!(eye_from_neck(&rig, Some(0.5), &t), [t.eye_forward, t.eye_above]);
@@ -630,7 +655,7 @@ fn the_report_gives_the_pivot_and_the_sternum_in_eye_space() {
     let belly = ([neck[0] + 0.06, neck[1], SKELETON[PELVIS].2[2]], [PELVIS as u16, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]);
     let vertices = vec![one_of(PELVIS), one_of(L_ANKLE), chest, belly, one_of(SPINE1)];
     let mut rig = rig_with(vertices.clone());
-    let t = OwnBody::default().with_eye([0.03, 0.036]);
+    let t = still().with_eye([0.03, 0.036]);
     let inverse: Vec<NodeMatrix> = SKELETON.iter().map(|(_, _, p)| at([-p[0], -p[1], -p[2]])).collect();
     rig.add_part(&inverse, 0, 0, vertices);
     rig.sections = vec!["body/base/4".into()];
@@ -639,7 +664,7 @@ fn the_report_gives_the_pivot_and_the_sternum_in_eye_space() {
         let mut nodes = pose_nodes();
         let posed = pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &a, [true, true], &t).unwrap();
         let mut r = Report { neck_pivot: Some(posed.pivot), ..Report::default() };
-        describe(&mut r, &rig, &pose_nodes(), &nodes, &a.head, a.heading, OwnBody::default().near_eye, &[]);
+        describe(&mut r, &rig, &pose_nodes(), &nodes, &a.head, a.heading, still().near_eye, &[]);
         let p = r.neck_pivot_eye.unwrap();
         assert!(near(p, [-0.03, 0.0, -0.036], 1e-5), "{down}: the pivot in eye space {p:?}");
         // The chest vertex, 4 cm ahead of the neck, not the belly's 6 cm
