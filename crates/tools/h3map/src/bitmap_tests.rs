@@ -128,6 +128,31 @@ fn an_uncompressed_image_reads_big_endian_texels() {
 }
 
 /// A cube map's faces follow each other, one padded surface apiece.
+/// A face smaller than one 32-block tile (32 x 32 texels of DXT5 is 8 x 8
+/// blocks of 16 bytes) is still one padded tiled surface per face.
+#[test]
+fn a_cube_face_smaller_than_a_tile_untiles() {
+    let img = image(Kind::Cube, Format::Dxt5, 32, 32, 0);
+    let shape = img.format.shape();
+    let plan = xenos::plan_levels(shape, 32, 32, 0, 0)[0];
+    assert_eq!(plan.pitch, 32);
+    let stride = xenos::surface_bytes(plan.pitch, 8, shape.bytes);
+    let mut bytes = vec![0u8; stride * 6];
+    let mut want = Vec::new();
+    for face in 0..6 {
+        let rows = blocks(8 * 8 * 16, face);
+        let mut stored = rows.clone();
+        native_order(Format::Dxt5, &mut stored);
+        xenos::tile(&mut bytes, stride * face, (0, 0), 8, plan.pitch, 16, &stored);
+        want.push(rows);
+    }
+    let levels = img.levels(Some(&bytes), None).unwrap();
+    assert_eq!(levels.len(), 6);
+    for (i, l) in levels.iter().enumerate() {
+        assert_eq!(l.data, want[i], "face {i}");
+    }
+}
+
 #[test]
 fn a_cube_gives_six_faces_of_its_base_level() {
     let img = image(Kind::Cube, Format::Dxt1, 64, 64, 6);

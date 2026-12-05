@@ -221,7 +221,10 @@ fn a_stored_bitmap_is_a_halo3_key_built_from_the_converted_tree() {
     let built = sink.tags[0].clone();
     // Its own datum is itself; nothing else is named.
     assert_eq!(built.tag.references(), std::slice::from_ref(&k));
-    assert!(built.templates.is_empty());
+    // `Built::new` counts every reference outside `halo1\` as a Halo 2 template, so
+    // the bitmap's own `halo3\` key shows there until the bridge takes a prefix
+    // (docs/tools/h3/bitmaps.md, "Store"). It names nothing else.
+    assert_eq!(built.templates, std::slice::from_ref(&k));
     // The pixels are kept: each image's bytes are among the raw resources.
     let pixels: Vec<&[u8]> = c.raw.iter().map(|(b, _)| &b[..]).collect();
     for p in pixels {
