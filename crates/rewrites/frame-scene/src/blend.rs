@@ -228,8 +228,12 @@ impl Affine {
         }
     }
 
-    /// `None` when the scales differ: a node matrix has one.
+    /// `None` when the scales differ: a node matrix has one. A folded
+    /// transform ([`Affine::folded`]) is a folded node: no axes, scale 0.
     fn to_node(self) -> Option<NodeMatrix> {
+        if self.folded() {
+            return Some(NodeMatrix { scale: 0.0, forward: [0.0; 3], left: [0.0; 3], up: [0.0; 3], position: self.t });
+        }
         let s = self.columns.map(len);
         let mean = (s[0] + s[1] + s[2]) / 3.0;
         if s.iter().any(|v| (v - mean).abs() > mean * 1e-3) {
@@ -266,6 +270,14 @@ impl Affine {
         let inv = Affine { columns, t: [0.0; 3] };
         let t = inv.apply([-self.t[0], -self.t[1], -self.t[2]]);
         Affine { columns, t }
+    }
+
+    /// Folded away: no axes (every column zero) at a finite place, as the
+    /// VR own body folds its head, neck and IK-drawn arms
+    /// (`native_render::hand_pose::body`). Its palette rows are the same:
+    /// a zero 3x3 with the place as translation.
+    fn folded(&self) -> bool {
+        self.columns.iter().all(|c| len(*c) < 1e-6) && self.t.iter().all(|v| v.is_finite())
     }
 
     /// `None` when the columns are not a rotation times a positive
@@ -458,7 +470,10 @@ fn frame_of(space: Option<&Space>, flags: PartFlags) -> Option<&Space> {
 
 /// Blends `a` to `b` in `space`: both into its frame, blended, back out
 /// by the blended frame. `None` when either does not decompose or the
-/// motion is a jump.
+/// motion is a jump. A transform folded at both ends
+/// ([`Affine::folded`]) blends its place and stays folded; one that folds
+/// or unfolds between the two is `b`, so neither snaps the palette or
+/// instance it is one row of.
 fn blend_affine(a: &Affine, b: &Affine, t: f32, space: Option<&Space>) -> Option<Affine> {
     let (la, lb) = match space {
         Some(s) => (s.a.rigid_inverse().compose(a), s.b.rigid_inverse().compose(b)),
@@ -467,7 +482,11 @@ fn blend_affine(a: &Affine, b: &Affine, t: f32, space: Option<&Space>) -> Option
     if dist(la.t, lb.t) > MAX_MOVE {
         return None;
     }
-    let l = la.blend(&lb, t)?;
+    let l = match (la.folded(), lb.folded()) {
+        (false, false) => la.blend(&lb, t)?,
+        (true, true) => Affine { columns: lb.columns, t: lerp3(la.t, lb.t, t) },
+        _ => return Some(*b),
+    };
     Some(match space {
         Some(s) => s.blended.compose(&l),
         None => l,
@@ -550,7 +569,12 @@ fn blend_instances(a: &FrameScene, b: &FrameScene, va: &View, vb: &View, camera:
 /// as its layer-3 parts do, with the same-keyed item of the same layer
 /// (owner, key, pass and level) under the same snap rules: layer 3's
 /// `Equal` passes test the depth layer 1 wrote, so both must draw the
-/// same pose at every display time. Counted with the parts.
+/// same pose at every display time. An item blends when the instance its
+/// part blends with does: `B`'s first instance under its owner with the
+/// item's model, matched in `A` as [`blend_instances`] matches it, so
+/// the depth and the colour of the first person's look-down body (an
+/// instance of the owner after the arms') take the same pose. Counted
+/// with the parts.
 fn blend_layer_items(a: &FrameScene, b: &FrameScene, va: &View, vb: &View, camera: &Camera, out: &mut Blended) {
     use std::collections::HashMap;
     let space = space(va, vb, camera);
@@ -579,12 +603,8 @@ fn blend_layer_items(a: &FrameScene, b: &FrameScene, va: &View, vb: &View, camer
             }
             let key = (pass.layer, owner, item.key, item.pass, item.level, item.model);
             let nth = *seen.entry(key).and_modify(|n| *n += 1).or_insert(0);
-            let moved = |ib: &Instance| {
-                a.instance(va, owner).is_some_and(|ia| !ib.teleported && ia.model == ib.model)
-            };
-            let rows = b
-                .instance(vb, owner)
-                .filter(|ib| moved(ib))
+            let rows = item_instance(b, vb, owner, item.model)
+                .filter(|ib| matching(a, va, ib, 0).is_some_and(|ia| !ib.teleported && ia.model == ib.model))
                 .and_then(|_| earlier.get(&key).and_then(|v| v.get(nth)))
                 .and_then(|ra| blend_rows(ra, b.rows_of_item(item), t, frame_of(space.as_ref(), item.flags)));
             match rows {
@@ -597,6 +617,12 @@ fn blend_layer_items(a: &FrameScene, b: &FrameScene, va: &View, vb: &View, camer
             }
         }
     }
+}
+
+/// The instance of `owner` a layer item of `model` belongs to: the first
+/// of that model under the owner, else the owner's first.
+fn item_instance<'a>(b: &'a FrameScene, vb: &View, owner: InstanceKey, model: u32) -> Option<&'a Instance> {
+    b.instances_of(vb).iter().find(|i| i.key == owner && i.model == model).or_else(|| b.instance(vb, owner))
 }
 
 fn blend_rows(a: &[Row], b: &[Row], t: f32, space: Option<&Space>) -> Option<Vec<Row>> {
