@@ -206,10 +206,15 @@ fn a_host_write_lands_where_the_readers_read() {
 
 /// An energy weapon holds no rounds: its one magazine is empty in the tag,
 /// so `loaded` and `reserve` read 0 while it fires. The view adds its
-/// `battery` (1 - age) and its first barrel's `heat`.
+/// `battery` (1 - age) and the weapon's `heat` (body `+0x180`), there
+/// when any barrel's shot heats it. Halo 1's plasma pistol heats on both
+/// barrels; every converted barrel's rates (`+0xd4`) are 1000 whether or
+/// not it heats, and the first barrel state's `+0x10` is not the heat.
 #[test]
 fn the_view_reports_an_energy_weapons_battery_and_heat() {
-    use super::state::{BARREL_HEAT, BARREL_HEAT_RATE, BARREL_USAGE, WEAP_BARRELS, WEAP_MAGAZINES};
+    use super::state::{
+        BARREL_HEAT_PER_ROUND, BARREL_STRIDE, BARREL_USAGE, WEAPON_HEAT, WEAP_BARRELS, WEAP_MAGAZINES,
+    };
     const TAG_INDEX: u32 = 0x8140_0000;
     const TAG_ENTRIES: u32 = 0x8141_0000;
     const WEAP: u32 = 0x8142_0000;
@@ -227,30 +232,33 @@ fn the_view_reports_an_energy_weapons_battery_and_heat() {
     g.put_u32(TAG_ENTRIES, u32::from_be_bytes(*b"weap"))
         .put_u32(TAG_ENTRIES + 4, PP)
         .put_u32(TAG_ENTRIES + 8, WEAP);
-    g.map(WEAP, 0x400);
-    // One empty magazine, as the plasma rifle's; one barrel using battery
-    // per shot and heating as it fires.
+    g.map(WEAP, 0x800);
+    // One empty magazine, as the plasma pistol's; two barrels, the first
+    // using battery per shot, the second (the charged shot) heating.
     let barrel = WEAP + 0x300;
+    let charged = barrel + BARREL_STRIDE;
     g.put_u32(WEAP + WEAP_MAGAZINES, 1)
         .put_u32(WEAP + WEAP_MAGAZINES + 4, WEAP + 0x200)
-        .put_u32(WEAP + WEAP_BARRELS, 1)
+        .put_u32(WEAP + WEAP_BARRELS, 2)
         .put_u32(WEAP + WEAP_BARRELS + 4, barrel)
         .put_f32(barrel + BARREL_USAGE, 0.002)
-        .put_f32(barrel + BARREL_HEAT_RATE, 1.25);
+        .put_f32(barrel + 0xd4, 1000.0)
+        .put_f32(charged + BARREL_HEAT_PER_ROUND, 1.0);
     g.put_u32(WEAPON_BODY, PP)
         .put_f32(WEAPON_BODY + 0x184, 0.25)
-        .put_f32(WEAPON_BODY + BARREL_HEAT, 0.5);
+        .put_f32(WEAPON_BODY + WEAPON_HEAT, 0.5)
+        .put_f32(WEAPON_BODY + 0x1a4 + 0x10, 0.9);
     let v = h.ok(&mut game, method::VIEW, json!({"roots": ["player"]}));
     assert_eq!(
         v["player"]["0"]["ammo"],
         json!({"loaded": 0, "reserve": 0, "battery": 0.75, "heat": 0.5})
     );
-    // A gun with rounds and a barrel that neither ages nor heats: no
-    // battery, no heat.
+    // A gun with rounds and barrels that neither age nor heat (the rocket
+    // launcher's rates are 1000 too): no battery, no heat.
     game.g
         .put_u16(WEAP + 0x200 + 0x8, 60)
         .put_f32(barrel + BARREL_USAGE, 0.0)
-        .put_f32(barrel + BARREL_HEAT_RATE, 0.0);
+        .put_f32(charged + BARREL_HEAT_PER_ROUND, 0.0);
     let v = h.ok(&mut game, method::VIEW, json!({"roots": ["player"]}));
     assert_eq!(v["player"]["0"]["ammo"], json!({"loaded": 0, "reserve": 0}));
 }

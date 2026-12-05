@@ -588,8 +588,9 @@ empty in the tag (the plasma rifle's, Halo 1's plasma pistol's), so both
 read 0 while it fires. `battery` (1 - age, weapon `+0x184`, 0 to 1) is
 there for a weapon with no magazine or a barrel that uses battery per
 shot (barrel `+0xa8` above 0), the test `0x101a10` makes; `heat` (the
-first barrel state's heat, weapon `+0x1b4`, 0 to 1) for a first barrel
-that heats (barrel `+0xd4` above 0). Both are left out when the weapon's
+weapon's heat, weapon `+0x180`, 0 to 1: a shot adds its barrel's `+0xa4`
+and clamps it, `0x103675..0x1036b4`) for a weapon with any barrel whose
+`+0xa4` is above 0. Both are left out when the weapon's
 definition is not a loaded tag (`sim::state::energy`).
 
 `lives` is the player record's lives remaining (`+0x1ac`, an `i16` the
