@@ -568,6 +568,7 @@ pub(crate) fn invented(place: Placement) -> structure::Converted {
         visibility: Default::default(),
         spill_parents: Vec::new(),
         rewound_portals: 0,
+        acoustics: Default::default(),
     }
 }
 

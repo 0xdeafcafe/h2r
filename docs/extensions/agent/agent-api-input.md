@@ -703,9 +703,23 @@ after a second and the pad adjust after 250 ms, so a bench re-posts before each
 the path (default `frames/vr-<pid>-<n>.png` in the agent cache). The reply is
 `{path, size, view, present, epoch, pose_id}`: the present the eyes were read
 from and the pose that draw used. It is `UNAVAILABLE` with no pose held, and
-after 15 s with no eye draw. Unlike `render.capture` it is not the window: the
-two eyes are not squeezed into halves. The read is a third asker of the frame's
-eye read (`frame_writer::readback_for`, `vr_capture`).
+after 15 s (`vr_capture::WAIT`) with no eye frame read. Unlike `render.capture`
+it is not the window: the two eyes are not squeezed into halves. The read is a
+third asker of the frame's eye read (`frame_writer::readback_for`,
+`vr_capture`).
+
+| A frame's read answers | The capture |
+|---|---|
+| the rows | writes the PNG and replies |
+| a full ring of reads in flight, or a draw that was not the immersive one | waits for a later frame, until its 15 s are up; then `UNAVAILABLE` with that reason |
+| overtaken by a newer picture | waits for a later frame, at most `MAX_TRIES` (8) times |
+| anything else | `UNAVAILABLE` with the reason |
+
+The reply comes by 15 s whatever became of the ask (`vr_capture::poll`): an
+ask still armed, put back, or in a read that never answers (an eye stream that
+reconnected while it was read) is forgotten then, and an ask past its 15 s is
+answered by the next frame that meets it rather than read. Neither keeps a
+later capture out.
 
 `vr.rig {bones?}` (read) answers what hand aim decided on its newest tick and
 how the frame was drawn. World units unless named `_m`.
@@ -742,16 +756,16 @@ h2 agent vr.capture '{"view":"left","out":"/tmp/left.png"}'
 
 #### `vr.body`: the own body as the extract posed it
 
-`vr.body` (read, no params) answers how the newest first-person extract with
-the gun at the hand posed and drew the VR own body
+`vr.body` (read, no params) answers how the newest first-person extract
+posed and drew the VR own body
 ([The own body](../game/vr-head-look.md#the-own-body)). The extract keeps the
 record (`native_render::hand_pose::body::report`); the method reads it. World
 units.
 
 | Field | Meaning |
 |---|---|
-| `seen` | false before any extract with the gun at the hand (the rest is empty) |
-| `outcome`, `detail` | `drawn`, or why no body drew: `off` (`own_body.enabled` false), `no_anchor` (no headset heading), `no_row` (retail would write none), `unloaded` (the model is being loaded; `load` says how far), `no_rig` (the model has no head or neck node), `refused` (it failed a view this load), `node_count`, `not_posed` (`detail` says why, e.g. `TooNear`), `no_row_left`, `error` (a guest read failed; `detail` names it) |
+| `seen` | false before any first-person extract (the rest is empty) |
+| `outcome`, `detail` | `drawn`, or why no body drew: `off` (`own_body.enabled` false), `no_row` (retail would write none), `no_set` (no first-person set loaded yet), `unloaded` (the model is being loaded; `load` says how far), `no_rig` (the model has no head or neck node), `refused` (it failed a view this load), `no_hand` (the gun is not at the hand: retail's viewmodel draws, the model loaded and reported), `no_anchor` (no headset heading), `node_count`, `not_posed` (`detail` says why, e.g. `TooNear`), `no_row_left`, `error` (a guest read failed; `detail` names it) |
 | `row`, `row_index` | who wrote the body's row this frame: `retail` (the guest's pose gather) or `own` (`own_body::write_row`), and its index |
 | `model`, `model_nodes`, `rig_nodes`, `unit_nodes`, `unit_flags` | the row's model datum, its node count (`mode +0x48`), the loaded rig's node count, how many matrices the unit's pose block holds (`body +0x114 / 0x34`), and the unit's body flags (`+4`; bit 30 set with bit 29 clear: its pose waits to be evaluated, so the block may be stale) |
 | `facing`, `eye`, `heading`, `neck_target` | the unit's forward (`body +0x70`), the headset's eye, the body heading, and the neck's target before the drop |

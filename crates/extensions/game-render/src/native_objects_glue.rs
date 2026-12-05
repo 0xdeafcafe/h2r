@@ -1808,10 +1808,16 @@ fn load_objects(
     let mut refused = 0;
     let mut casters = CasterSet::default();
     let mut marker_variants = HashMap::new();
-    for definition in definitions {
+    // The models of the next definitions are read ahead of their upload,
+    // and their program sources parsed on the prewarm's workers meanwhile
+    // (docs/rewrites/native-render/objects/native-objects.md, "Shared
+    // program resources"). Uploads keep the definitions' order.
+    let mut ahead = LoadAhead::new(&device);
+    for (n, &definition) in definitions.iter().enumerate() {
         if !state.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(owns) {
             return;
         }
+        ahead.read_to(&mut opened, &definitions, n + LOAD_AHEAD, &coverage);
         let result = (|| -> Result<Option<(TagId, Arc<palette::GpuAssets>, bool)>, String> {
             let Some(model) = opened.ctx.resolve_object(definition).map_err(|e| e.to_string())?.model else {
                 return Ok(None);
@@ -1824,7 +1830,7 @@ fn load_objects(
             // The geometry read for the first definition of a render model.
             let mut fresh = None;
             let cover = coverage.entry(mode).or_insert_with(|| {
-                let (cover, geo) = preload_model(&mut opened, (&mut lit, &mut h1), &device, &queue, mode)?;
+                let (cover, geo) = preload_model(&mut opened, (&mut lit, &mut h1), &device, &queue, mode, ahead.take(mode))?;
                 fresh = Some(geo);
                 Ok(cover)
             }).as_ref().map_err(Clone::clone)?;
@@ -1849,7 +1855,7 @@ fn load_objects(
                     .filter(|twin| *twin != mode);
                 if let Some(twin) = twin {
                     let result = coverage.entry(twin).or_insert_with(|| {
-                        preload_model(&mut opened, (&mut lit, &mut h1), &device, &queue, twin)
+                        preload_model(&mut opened, (&mut lit, &mut h1), &device, &queue, twin, ahead.take(twin))
                             .map(|(cover, _)| cover)
                     });
                     if result.is_ok() {
@@ -1866,6 +1872,9 @@ fn load_objects(
             }
         }
     }
+    // Every source read ahead has been asked for; what a refused model
+    // left queued is not needed.
+    drop(ahead);
     let skies = sky_models.into_iter().map(|mode| {
         (mode, sky::load(&mut opened, mode, &device, &queue, &mut lit))
     }).collect();
@@ -2158,14 +2167,94 @@ fn needs_object_program(part: &tags::geometry::Part) -> bool {
     part.is_drawn() && part.kind != load::PART_TRANSPARENT
 }
 
+/// How many definitions past the one uploading the object load reads its
+/// models ahead ([`LoadAhead`]): enough queued sources to keep the
+/// prewarm's workers busy while the upload waits on the oldest, few
+/// enough that the models held (geometry; the images are shared) stay
+/// small.
+const LOAD_AHEAD: usize = 32;
+
+/// A model read by [`load_model`], or why not.
+type ReadModel = Result<(CpuModel, ModelCoverage, RenderModelGeometry), String>;
+
+/// The object load's read-ahead: the models of the next definitions, read
+/// in the definitions' order, whose program sources are queued on a
+/// shader prewarm (`native_render::shader_cache::Prewarm`) as each is
+/// read. The upload takes each model in order and finds its modules made
+/// or being made; it then makes the same uploads, in the same order, as
+/// reading each model at its upload would.
+struct LoadAhead {
+    device: wgpu::Device,
+    prewarm: native_render::shader_cache::Prewarm,
+    /// Definitions read so far, from the first.
+    next: usize,
+    models: HashMap<TagId, ReadModel>,
+}
+
+impl LoadAhead {
+    fn new(device: &wgpu::Device) -> Self {
+        let threads = native_render::shader_cache::threads();
+        Self {
+            device: device.clone(),
+            prewarm: native_render::shader_cache::Prewarm::start(device, "native object program", threads),
+            next: 0,
+            models: HashMap::new(),
+        }
+    }
+
+    /// Reads the models of `definitions` up to `end` (exclusive) not read
+    /// or uploaded yet. Without workers nothing is read ahead.
+    fn read_to(
+        &mut self, opened: &mut Opened, definitions: &[TagId], end: usize,
+        uploaded: &HashMap<TagId, Result<ModelCoverage, String>>,
+    ) {
+        if self.prewarm.workers() == 0 {
+            return;
+        }
+        let end = end.min(definitions.len());
+        while self.next < end {
+            let definition = definitions[self.next];
+            self.next += 1;
+            // As the upload resolves it; one it refuses or skips is not read.
+            let Ok(Some(model)) = opened.ctx.resolve_object(definition).map(|o| o.model) else { continue };
+            if model.tag.layers.first().and_then(|r| r.tag_ref("render_model"))
+                .is_some_and(|reference| reference.id == TagId::NULL) {
+                continue;
+            }
+            let Some(mode) = model.render_model.as_ref().map(|r| r.id) else { continue };
+            if uploaded.contains_key(&mode) || self.models.contains_key(&mode) {
+                continue;
+            }
+            let read = load_model(opened, mode).map_err(|error| error.to_string());
+            if let Ok((cpu, _, _)) = &read {
+                for source in cpu.lit.program_sources(&self.device) {
+                    self.prewarm.submit(source);
+                }
+            }
+            self.models.insert(mode, read);
+        }
+    }
+
+    /// `mode`'s model when it was read ahead.
+    fn take(&mut self, mode: TagId) -> Option<ReadModel> {
+        self.models.remove(&mode)
+    }
+}
+
+/// Uploads `mode`'s model: `read` when it was read ahead ([`LoadAhead`]),
+/// else read here.
 fn preload_model(
     opened: &mut Opened,
     (lit, h1): (&mut Option<LitObjects>, &mut Option<H1Objects>),
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     mode: TagId,
+    read: Option<ReadModel>,
 ) -> Result<(ModelCoverage, RenderModelGeometry), String> {
-    let (cpu, cover, geometry) = load_model(opened, mode).map_err(|error| error.to_string())?;
+    let (cpu, cover, geometry) = match read {
+        Some(read) => read?,
+        None => load_model(opened, mode).map_err(|error| error.to_string())?,
+    };
     let lit = lit.get_or_insert_with(|| LitObjects::new(device));
     if let Some(texture) = &cpu.normalization {
         lit.set_normalization(device, queue, texture);

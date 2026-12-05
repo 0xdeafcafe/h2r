@@ -1,6 +1,6 @@
 [package]
 name = "h3-assets"
-description = "Halo 3 assets as Halo 2 tags: bitmaps read from Xbox 360 cache files (docs/tools/h3/bitmaps.md)"
+description = "Halo 3 assets as Halo 2 tags: bitmaps and sounds read from Xbox 360 cache files (docs/tools/h3/bitmaps.md, docs/tools/h3/sound.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -14,6 +14,10 @@ gfx = { path = "../../platform/gfx" }
 tags.workspace = true
 map.workspace = true
 thiserror.workspace = true
+# The XMA2 decoder (LGPL-2.1-or-later, used through its API only).
+xma.workspace = true
+# Xbox ADPCM encoding and resampling of decoded sounds.
+audio = { path = "../../platform/audio", default-features = false }
 
 [lints]
 workspace = true

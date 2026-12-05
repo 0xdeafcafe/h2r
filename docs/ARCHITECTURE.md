@@ -290,7 +290,7 @@ the workspace checks are in
 | `h1map` | tools | Halo 1 Xbox cache (v5) reader ([map-format.md](tools/h1/assets/map-format.md)) † | [map-format.md](tools/h1/assets/map-format.md) | done |
 | `h1objects` | tools | Halo 1 sandbox objects converted to Halo 2 tags |  |  |
 | `h1store` | tools | *(no description)* † |  |  |
-| `h3-assets` | tools | Halo 3 assets as Halo 2 tags: bitmaps read from Xbox 360 cache files (docs/tools/h3/bitmaps.md) | [bitmaps.md](tools/h3/bitmaps.md) |  |
+| `h3-assets` | tools | Halo 3 assets as Halo 2 tags: bitmaps and sounds read from Xbox 360 cache files (docs/tools/h3/bitmaps.md, docs/tools/h3/sound.md) | [bitmaps.md](tools/h3/bitmaps.md), [sound.md](tools/h3/sound.md) |  |
 | `h3convert` | tools | Halo 3 (Xbox 360) tags converted to Halo 2 tags for the tag store: the structure BSP's render geometry and collision, its lighting as a lightmap bundle, and the multiplayer scenario |  |  |
 | `h3map` | tools | *(no description)* † |  |  |
 | `hopper-edit` | tools | The playlist (multiplayer_hopper.dat) editor's UI-free logic: the working copy, validation, presets, the variant picker's sources, undo and file handling | [editor.md](apps/studio/editor.md) | in progress |

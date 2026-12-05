@@ -30,10 +30,12 @@ const RESOURCE_LEN: usize = 0x40;
 const PLAY_MIN: usize = 0x38;
 const PLAY_EXTERNALS: (usize, usize) = (0xc, 0x10);
 const PLAY_PAGES: (usize, usize) = (0x18, 0x1c);
+const PLAY_SIZES: (usize, usize) = (0x24, 0x28);
 const PLAY_SEGMENTS: (usize, usize) = (0x30, 0x34);
 const EXTERNAL_LEN: usize = 0x108;
 const PAGE_LEN: usize = 0x58;
 const SEGMENT_LEN: usize = 0x10;
+const SIZE_LEN: usize = 0x10;
 
 /// The group code of the resource table tag.
 pub fn zone_group() -> FourCc {
@@ -157,7 +159,8 @@ pub struct Segment {
     pub primary_offset: i32,
     /// `+8`: offset in the secondary page.
     pub secondary_offset: i32,
-    /// `+0xc`, `+0xe`: size indices (meaning not settled; -1 on geometry).
+    /// `+0xc`, `+0xe`: the primary and secondary part's index into
+    /// [`Play::sizes`], negative for none (-1 on geometry).
     pub size_indices: [i16; 2],
 }
 
@@ -314,6 +317,10 @@ pub struct Play {
     pub pages: Vec<Page>,
     /// Segments.
     pub segments: Vec<Segment>,
+    /// The size table (`play +0x24`, `0x10` each): each element's overall
+    /// size (`+0`), the bytes a segment part spans when its size index
+    /// names it ([`Segment::size_indices`]).
+    pub sizes: Vec<u32>,
 }
 
 impl Play {
@@ -425,7 +432,9 @@ impl<R: Read + Seek> H3Map<R> {
             .chunks_exact(SEGMENT_LEN)
             .map(|c| Segment::parse(c.try_into().unwrap()))
             .collect();
-        Ok(Play { externals, pages, segments })
+        let zb = self.table(be32(&t, PLAY_SIZES.1), be32(&t, PLAY_SIZES.0), SIZE_LEN, "play sizes")?;
+        let sizes = zb.chunks_exact(SIZE_LEN).map(|c| be32(c, 0)).collect();
+        Ok(Play { externals, pages, segments, sizes })
     }
 
     /// Reads one page from this map's own resource section: stored bytes as
@@ -503,6 +512,44 @@ impl<R: Read + Seek> MapSet<R> {
         let bytes = Arc::new(self.read_page(play, &page)?);
         self.cache.insert(index, bytes.clone());
         Ok(bytes)
+    }
+
+    /// The bytes of segment `segment`, bounded: the primary part (its page
+    /// from its offset, [`Play::sizes`] of its size index long), then the
+    /// secondary part the same way when the segment has one. A part with
+    /// no size index, or a span past its page, is an error: the bytes of a
+    /// neighbouring resource are never read.
+    pub fn segment_bytes(&mut self, play: &Play, segment: usize) -> Result<Vec<u8>> {
+        let seg = *play.segments.get(segment).ok_or_else(|| Error::Invalid(format!("no segment {segment}")))?;
+        let mut out = Vec::new();
+        for (part, (page, offset, size)) in [
+            (seg.primary_page, seg.primary_offset, seg.size_indices[0]),
+            (seg.secondary_page, seg.secondary_offset, seg.size_indices[1]),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if page < 0 {
+                if part == 0 {
+                    return Err(Error::Invalid(format!("segment {segment} has no primary page")));
+                }
+                continue;
+            }
+            let len = usize::try_from(size)
+                .ok()
+                .and_then(|i| play.sizes.get(i))
+                .ok_or_else(|| Error::Invalid(format!("segment {segment} part {part}: size index {size}")))?;
+            let bytes = self.cached_page(play, page as usize)?;
+            let at = usize::try_from(offset).map_err(|_| Error::Invalid(format!("segment {segment}: offset {offset}")))?;
+            let span = bytes.get(at..at + *len as usize).ok_or(Error::Bounds {
+                what: "segment part",
+                offset: at as u64,
+                size: u64::from(*len),
+                limit: bytes.len() as u64,
+            })?;
+            out.extend_from_slice(span);
+        }
+        Ok(out)
     }
 
     /// Reads resource `index` of `zone`: its definition bytes from the zone's

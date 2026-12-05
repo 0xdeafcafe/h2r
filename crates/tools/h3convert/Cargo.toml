@@ -21,6 +21,8 @@ thiserror.workspace = true
 content.workspace = true
 # The scenario's atmosphere element and its fog (scenario.rs).
 h1-assets = { path = "../h1-assets" }
+# The Halo 1 model types the Halo 2 model writer takes (model.rs).
+h1map = { path = "../h1map" }
 
 [dev-dependencies]
 # The false-colour page of the lighting disc test.

@@ -147,9 +147,18 @@ fn write_row(scratch: &mut Staged<'_>, row: &Row, owner: u32, index: u32) -> Res
 /// the whole lowered clear of the eye (`hand_pose::body::pose`), in the
 /// private pose. Nothing is written until the pose is made, so a body
 /// that does not pose leaves the scratch as it was. `None` draws no body:
-/// the tuning turns it off, no extract posed a heading, the model is not
-/// loaded yet (it is asked for, [`wanted`]), is no body, failed a view
-/// ([`refuse_drawn`]) or does not pose (a gap, logged once).
+/// the tuning turns it off, the model is not loaded yet (it is asked for,
+/// [`wanted`]), is no body, failed a view ([`refuse_drawn`]), the gun is
+/// not at the hand (`placement` `None`), no extract posed a heading or the
+/// body does not pose (a gap, logged once).
+///
+/// Every first-person extract runs it and publishes its report
+/// (`vr.body`), the gun at the hand or not: with the hand away it still
+/// reads the row, reports the model and asks the loader for it, so the
+/// model is loaded before the hand comes up. A guest read that fails with
+/// the hand away is reported and leaves the view as it was; with the gun
+/// at the hand it fails the view.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn prepare(
     m: &dyn GuestMemory,
     scratch: &mut Staged<'_>,
@@ -157,21 +166,26 @@ pub(super) fn prepare(
     owner: u32,
     unit_body: u32,
     roots: &[ModelRoot],
-    set: &NativeSet,
-    placement: &hand_pose::Placement,
+    set: Option<&NativeSet>,
+    placement: Option<&hand_pose::Placement>,
 ) -> Result<Option<Drawn>> {
     DRAWN.store(NONE, Ordering::Relaxed);
     let mut report = Report::default();
-    let drawn = pose_body(m, scratch, tags, owner, unit_body, roots, set, placement, &mut report);
+    let t = frame_types::vr_tuning::get().own_body;
+    let drawn = pose_body(m, scratch, tags, owner, unit_body, roots, set, placement, &t, &mut report);
     if let Err(why) = &drawn {
         report.outcome = "error";
         report.detail = Some(format!("{why:?}"));
     }
     hand_pose::body::publish(report);
-    drawn
+    match drawn {
+        Err(_) if placement.is_none() => Ok(None),
+        drawn => drawn,
+    }
 }
 
-/// [`prepare`], telling `report` what it read and did (`vr.body`).
+/// [`prepare`] with the tuning `t`, telling `report` what it read and did
+/// (`vr.body`).
 #[allow(clippy::too_many_arguments)]
 fn pose_body(
     m: &dyn GuestMemory,
@@ -180,19 +194,15 @@ fn pose_body(
     owner: u32,
     unit_body: u32,
     roots: &[ModelRoot],
-    set: &NativeSet,
-    placement: &hand_pose::Placement,
+    set: Option<&NativeSet>,
+    placement: Option<&hand_pose::Placement>,
+    t: &frame_types::vr_tuning::OwnBody,
     report: &mut Report,
 ) -> Result<Option<Drawn>> {
-    let t = frame_types::vr_tuning::get().own_body;
     report.outcome = "off";
     if !t.enabled {
         return Ok(None);
     }
-    report.outcome = "no_anchor";
-    let Some(anchor) = hand_pose::body_anchor() else { return Ok(None) };
-    report.eye = Some(anchor.head.position);
-    report.heading = Some(anchor.heading);
     report.unit_nodes = Some(u32::from(m.u16(at(unit_body, 0x114)?)?) / 0x34);
     report.unit_flags = Some(m.u32(at(unit_body, 4)?)?);
     report.facing = Some(m.vec3(at(unit_body, 0x70)?)?);
@@ -210,6 +220,8 @@ fn pose_body(
     report.row_index = Some(index);
     report.model = Some(model);
     report.model_nodes = tag(m, tags, model).and_then(|t| Ok(m.u32(at(t, 0x48)?)?)).ok();
+    report.outcome = "no_set";
+    let Some(set) = set else { return Ok(None) };
     report.outcome = "refused";
     if refused(set.generation, model) {
         return Ok(None);
@@ -226,6 +238,12 @@ fn pose_body(
     };
     let count = rig.nodes.len();
     report.rig_nodes = count;
+    report.outcome = "no_hand";
+    let Some(placement) = placement else { return Ok(None) };
+    report.outcome = "no_anchor";
+    let Some(anchor) = hand_pose::body_anchor() else { return Ok(None) };
+    report.eye = Some(anchor.head.position);
+    report.heading = Some(anchor.heading);
     let mut nodes = match &new_row {
         Some(row) => row
             .bytes
@@ -253,8 +271,8 @@ fn pose_body(
     let hide_arms = [placement.arm_drawn(false), placement.arm_drawn(true)];
     let neck = rig.nodes.iter().position(|n| n.part == Some(BodyPart::Neck))
         .or_else(|| rig.nodes.iter().position(|n| n.part == Some(BodyPart::Head)));
-    report.neck_target = neck.map(|neck| hand_pose::body::neck_target(nodes[neck].position, &anchor, &t));
-    let posed = match hand_pose::body::pose(&mut nodes, rig, facing, &anchor, hide_arms, &t) {
+    report.neck_target = neck.map(|neck| hand_pose::body::neck_target(nodes[neck].position, &anchor, t));
+    let posed = match hand_pose::body::pose(&mut nodes, rig, facing, &anchor, hide_arms, t) {
         Ok(posed) => posed,
         Err(why) => {
             report.outcome = "not_posed";
@@ -369,6 +387,40 @@ mod tests {
         let mut scratch = Staged::new(&m);
         assert!(!write_row(&mut scratch, &row, OWNER, sections::MODEL_LIMIT).unwrap());
         assert_eq!(scratch.u16(sections::FIRST_PERSON_COUNT).unwrap(), 1);
+    }
+
+    /// With the gun away from the hand (no placement) the step still runs:
+    /// it reports the model and why no body drew, asks the loader for an
+    /// unloaded model, and writes nothing to the scratch.
+    #[test]
+    fn the_body_is_reported_and_asked_for_with_the_gun_away_from_the_hand() {
+        let m = guest();
+        let on = frame_types::vr_tuning::OwnBody { enabled: true, ..Default::default() };
+        let run = |set: Option<&NativeSet>, t: &frame_types::vr_tuning::OwnBody| {
+            let mut scratch = Staged::new(&m);
+            let mut report = Report::default();
+            let drawn = pose_body(&m, &mut scratch, TAGS, OWNER, UNIT, &[], set, None, t, &mut report).unwrap();
+            assert!(drawn.is_none());
+            assert_eq!(scratch.u16(sections::FIRST_PERSON_COUNT).unwrap(), 1, "no row written");
+            report
+        };
+        let off = run(None, &frame_types::vr_tuning::OwnBody::default());
+        assert_eq!((off.outcome, off.model), ("off", None));
+        // No set yet: the model is known.
+        let r = run(None, &on);
+        assert_eq!((r.outcome, r.row, r.model, r.model_nodes), ("no_set", Some("own"), Some(BODY_MODEL), Some(33)));
+        assert_eq!(r.unit_nodes, Some(2));
+        // Not loaded: asked for, so `frame_draw` hands it to the loader.
+        let _ = wanted();
+        let r = run(Some(&NativeSet::default()), &on);
+        assert_eq!((r.outcome, r.model), ("unloaded", Some(BODY_MODEL)));
+        assert_eq!(wanted(), Some(BODY_MODEL));
+        // Loaded: the gun is not at the hand, so nothing is posed.
+        let mut set = NativeSet::default();
+        set.body_rigs.insert(BODY_MODEL, std::sync::Arc::new(native_render::hand_pose::body::BodyRig::default()));
+        let r = run(Some(&set), &on);
+        assert_eq!((r.outcome, r.model, r.eye), ("no_hand", Some(BODY_MODEL), None));
+        assert_eq!(wanted(), None, "a loaded model is not asked for");
     }
 
     #[test]

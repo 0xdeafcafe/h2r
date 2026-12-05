@@ -238,13 +238,16 @@ impl Headless {
     }
 
     /// Run `frames` frames (layout settles over the first few) and return
-    /// the last as tightly packed RGBA8 rows.
+    /// the last as tightly packed RGBA8 rows. With `H2_STUDIO_SHOT_DIR`
+    /// set, the frame is also written there as a PNG ([`keep_shot`]).
     pub fn capture(&mut self, app: &mut App, frames: usize) -> Result<(Vec<u8>, [u32; 2])> {
         for _ in 0..frames.max(1) {
             self.frame(app, 1.0 / 60.0)?;
         }
         let size = Self::pixels(self.size, self.scale);
-        Ok((self.read(&self.target)?, size))
+        let rgba = self.read(&self.target)?;
+        keep_shot(&rgba, size);
+        Ok((rgba, size))
     }
 
     /// A 2D RGBA8 texture's texels as tightly packed rows (the texture
@@ -589,6 +592,33 @@ mod gate;
 
 #[cfg(all(test, unix))]
 mod frame_shots;
+
+/// Writes a captured frame to `$H2_STUDIO_SHOT_DIR` when it is set, as
+/// `<test>-<n>.png` (the thread's name, which is the test's under a test
+/// runner): a record of what each headless test drew, kept without
+/// changing the test. A failure to write is logged and the test goes on.
+fn keep_shot(rgba: &[u8], [w, h]: [u32; 2]) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static SEQ: AtomicUsize = AtomicUsize::new(0);
+    let Some(dir) = std::env::var_os("H2_STUDIO_SHOT_DIR") else { return };
+    let dir = std::path::PathBuf::from(dir);
+    let thread = std::thread::current();
+    let who: String = thread
+        .name()
+        .unwrap_or("studio")
+        .replace("::", ".")
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') { c } else { '_' })
+        .collect();
+    let path = dir.join(format!("{who}-{}.png", SEQ.fetch_add(1, Ordering::Relaxed)));
+    let written = std::fs::create_dir_all(&dir)
+        .map_err(|e| e.to_string())
+        .and_then(|()| bitmap_edit::encode_png(w, h, rgba).map_err(|e| e.to_string()))
+        .and_then(|png| std::fs::write(&path, png).map_err(|e| e.to_string()));
+    if let Err(why) = written {
+        eprintln!("H2_STUDIO_SHOT_DIR: {}: {why}", path.display());
+    }
+}
 
 #[cfg(test)]
 mod tests {

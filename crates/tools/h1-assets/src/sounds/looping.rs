@@ -27,7 +27,8 @@
 //! eleven): flags `+0x00`, two distances `+0x0c`/`+0x10` (retail 0.9..15
 //! and 5..60; written 1 and Halo 1's maximum distance), `cdmg` `+0x14`
 //! (8 bytes), tracks `+0x1c` (`0x58` each), detail sounds `+0x24` (`0x34`
-//! each). A track: name `+0x00` (string ID), flags `+0x04`, gain `+0x08`
+//! each). A Halo 3 import ([`Looping`] built by `h3_assets::sounds`) gives
+//! its own first distance and each track's output effect. A track: name `+0x00` (string ID), flags `+0x04`, gain `+0x08`
 //! (dB), fade in `+0x0c`, fade out `+0x10`, `snd!` in `+0x14`, loop
 //! `+0x1c`, out `+0x24`, alternate loop `+0x2c`, alternate out `+0x34`,
 //! output effect `+0x3c` (retail 1 front and 2 rear speakers), alternate
@@ -86,6 +87,9 @@ pub struct Track {
     pub fade_in: f32,
     pub fade_out: f32,
     pub sounds: [Option<String>; 5],
+    /// Halo 2's output effect (`+0x3c`): 0 none, 1 front speakers, 2
+    /// rear speakers. Halo 1 has none.
+    pub output_effect: u32,
 }
 
 /// One detail sound, played at random.
@@ -106,6 +110,8 @@ pub struct Looping {
     /// The Halo 1 tag path (the new tag's name).
     pub name: String,
     pub flags: u32,
+    /// Halo 2's first distance (`+0x0c`); Halo 1 has none and writes 1.
+    pub min_distance: f32,
     pub max_distance: f32,
     pub tracks: Vec<Track>,
     pub details: Vec<Detail>,
@@ -189,6 +195,7 @@ pub fn read_definition(h1: &H1Map, tag: &Tag) -> Result<Looping> {
                     sound_at(e, 0x80)?,
                     sound_at(e, 0x90)?,
                 ],
+                output_effect: 0,
             })
         })
         .collect::<Result<Vec<_>>>()?;
@@ -210,6 +217,7 @@ pub fn read_definition(h1: &H1Map, tag: &Tag) -> Result<Looping> {
     Ok(Looping {
         name: tag.name.clone(),
         flags: u32_at(b, 0) & SHARED_FLAGS,
+        min_distance: 1.0,
         max_distance: f32_at(b, 0x20),
         tracks,
         details,
@@ -251,7 +259,7 @@ impl Looping {
         };
         root.set("flags", Val::Int(self.flags.into()))
             .expect("lsnd flags");
-        root.set("distance_c", Val::Float(1.0))
+        root.set("distance_c", Val::Float(self.min_distance))
             .expect("lsnd distance");
         root.set("distance_10", Val::Float(self.max_distance))
             .expect("lsnd distance");
@@ -272,6 +280,7 @@ impl Looping {
                 ("gain", Val::Float(t.gain_db)),
                 ("fade_in", Val::Float(t.fade_in)),
                 ("fade_out", Val::Float(t.fade_out)),
+                ("output_effect", Val::Int(t.output_effect.into())),
             ] {
                 r.set(key, value).expect("lsnd track field");
             }
@@ -536,6 +545,7 @@ mod tests {
         let l = Looping {
             name: "sound\\a\\loop".into(),
             flags: 2,
+            min_distance: 1.0,
             max_distance: 3.0,
             tracks: vec![Track {
                 flags: 3,
@@ -543,6 +553,7 @@ mod tests {
                 fade_in: 0.5,
                 fade_out: 0.25,
                 sounds: [Some("in".into()), Some("loop".into()), None, None, None],
+                output_effect: 0,
             }],
             details: vec![Detail {
                 sound: Some("bird".into()),

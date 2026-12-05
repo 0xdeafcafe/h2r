@@ -1,0 +1,17 @@
+# sound: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
+# Every index names an element of the map's one ugh! (sound_cache_file_gestalt).
+group snd! 0x20 sound
+  0x0 flags16 flags 0=fit_to_adpcm_blocksize 1=always_spatialize 2=never_obstruct 3=internal_dont_touch 4=facial_animation_data_stripped 5=use_huge_sound_transmission 6=link_count_to_owner_unit 7=pitch_range_is_language 8=dont_use_sound_class_speaker_flag 9=dont_use_lipsync_data 10=instant_sound_propagation 11=fake_spatialization_with_distance 12=play_permutations_in_order
+  0x2 u8 sound_class
+  0x3 u8 pitch_range_count
+  0x4 i16 codec_index
+  0x6 i16 first_pitch_range_index
+  0x8 i16 first_language_duration_pitch_range_index
+  0xa i16 sub_priority
+  0xc i16 playback_index
+  0xe i16 scale_index
+  0x10 i8 promotion_index
+  0x11 i8 custom_playback_index
+  0x12 i16 extra_info_index
+  0x14 i32 maximum_play_time
+  0x18 datum zone_asset_datum

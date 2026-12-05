@@ -165,7 +165,7 @@ The six planes are appended to the structure collision BSP's planes after the MO
 - One structure collision BSP per resource; more is `Error::Unsupported`.
 - Halo 3 part types are not mapped; a part's Halo 2 kind comes from its render method's group (`rmd ` decal, `rmhg` transparent, others opaque).
 - The sphere flood (mode 1, lights and small views) crosses a portal only when the sphere straddles its plane, so it does not reach an extra cluster through the link faces.
-- No sound clusters or palettes beyond the writer's defaults. No decorators, water or per-vertex lighting.
+- The background sound and sound environment palettes and each cluster's entries are the BSP's acoustics ([sound.md](sound.md)); the ambience and reverb sound clusters are the writer's one each. No decorators, water or per-vertex lighting.
 - The `ltmp` has every cluster unlit; slice 5 writes the SH data.
 
 ## Evidence

@@ -1,11 +1,15 @@
 //! Object lighting cache lookup and the render setup's lighting copies.
 //! The view's light samples before the setup are the game thread's
-//! (`light_pass`).
+//! (`light_pass`). The frame path's refresh reads what the sim published
+//! with each object (`ObjectRecord::class`, `light`, `pass`): the scene
+//! lighting, the active structure's lights and the pass's answer are not
+//! read from the arena.
 
 use super::staged::Staged;
 use super::*;
 use engine::light_constants::{Error, Fpu};
 use engine::render::object_lighting;
+use frame_scene::{LightClass, LightPass, SourceLight};
 
 const LIGHTING_CACHE: u32 = 0x0050_9434;
 const DEFAULT_LIGHTING: u32 = 0x004d_e2f4;
@@ -82,6 +86,37 @@ pub(super) fn refresh(
     if m.u8(at(definition, 0x1c)?)? & 1 != 0 {
         object_lighting::colours_at(m, body, entry, SETUP_FPU).map_err(refused)?;
     }
+    // The frame path: the class, the light and the pass's answer the sim
+    // published with the object.
+    let published = match m.records() {
+        Some(records) => Some(
+            *records
+                .published()
+                .get(handle)
+                .ok_or(Refusal::Lighting(LightingRefusal::Unpublished { object: handle }))?,
+        ),
+        None => None,
+    };
+    if let Some(record) = published {
+        let source = match record.class {
+            LightClass::Scene | LightClass::Structure(_) => {
+                return match record.light {
+                    Some(SourceLight::Light(light)) => Ok(m.write(at(entry, 0x54)?, &light)?),
+                    Some(SourceLight::OutOfRange { index, count }) => {
+                        Err(Refusal::Lighting(LightingRefusal::BspLight { object: handle, index, count }))
+                    }
+                    None => Err(Refusal::Memory),
+                };
+            }
+            LightClass::Own => {
+                return own_sample(m, handle, body, entry, frame, pixels, record.pass.unwrap_or(LightPass::NotRun));
+            }
+            LightClass::Child { root } => child_sample(m, handle, entry, root)?,
+        };
+        let light = m.bytes(source, 0x54)?;
+        m.write(at(entry, 0x54)?, &light)?;
+        return Ok(());
+    }
     let source = if m.u8(at(body, 7)?)? & 1 != 0 {
         at(ptr(m, DEFAULT_LIGHTING)?, 0x1c)?
     } else {
@@ -100,44 +135,64 @@ pub(super) fn refresh(
         } else {
             let root = lights::root_owner(m, handle)?;
             if root == handle {
-                let cause = match super::light_pass::pass_result(frame, handle) {
-                    Some(Ok(())) => return Ok(()),
-                    Some(Err(cause)) => cause,
-                    None => SampleCause::NotRun,
-                };
-                return match light_sample(m, entry, body, frame, pixels)? {
-                    Sample::Kept => Ok(()),
-                    Sample::Due { period } => Err(Refusal::Lighting(LightingRefusal::SampleDue {
-                        object: handle,
-                        record: entry,
-                        last: m.u32(at(entry, 8)?)?,
-                        frame,
-                        sampled: m.u8(at(entry, 2)?)?,
-                        lit: m.u8(at(entry, 3)?)?,
-                        period,
-                        pixels: pixels.to_bits(),
-                        cause,
-                    })),
-                };
+                let pass = super::light_pass::published(frame, handle);
+                return own_sample(m, handle, body, entry, frame, pixels, pass);
             }
-            Pool::read(m, ptr(m, OBJECTS)?, 12)?.body(m, root)?;
-            let root_entry = cache(m, root)?;
-            let owner = m.u32(at(entry, 4)?)?;
-            if owner != handle {
-                return Err(Refusal::Lighting(LightingRefusal::ChildOwner {
-                    object: handle,
-                    owner,
-                }));
-            }
-            let sample = m.bytes(at(root_entry, 0x1c)?, 0x14)?;
-            m.write(at(entry, 0x30)?, &sample)?;
-            m.write(at(entry, 0x1c)?, &sample)?;
-            at(root_entry, 0x54)?
+            child_sample(m, handle, entry, root)?
         }
     };
     let light = m.bytes(source, 0x54)?;
     m.write(at(entry, 0x54)?, &light)?;
     Ok(())
+}
+
+/// A root lit by its own record: what the view's lighting step (`pass`)
+/// left it. A root the step did not refresh whose sample is due is a
+/// refusal naming why.
+fn own_sample(
+    m: &mut Staged<'_>,
+    handle: u32,
+    body: u32,
+    entry: u32,
+    frame: u32,
+    pixels: f32,
+    pass: LightPass,
+) -> Result<()> {
+    let Some(cause) = SampleCause::of(pass) else {
+        return Ok(());
+    };
+    match light_sample(m, entry, body, frame, pixels)? {
+        Sample::Kept => Ok(()),
+        Sample::Due { period } => Err(Refusal::Lighting(LightingRefusal::SampleDue {
+            object: handle,
+            record: entry,
+            last: m.u32(at(entry, 8)?)?,
+            frame,
+            sampled: m.u8(at(entry, 2)?)?,
+            lit: m.u8(at(entry, 3)?)?,
+            period,
+            pixels: pixels.to_bits(),
+            cause,
+        })),
+    }
+}
+
+/// An attachment: its root's sample into its record (`+0x30`, `+0x1c`);
+/// the address of the root's light it copies.
+fn child_sample(m: &mut Staged<'_>, handle: u32, entry: u32, root: u32) -> Result<u32> {
+    Pool::read(m, ptr(m, OBJECTS)?, 12)?.body(m, root)?;
+    let root_entry = cache(m, root)?;
+    let owner = m.u32(at(entry, 4)?)?;
+    if owner != handle {
+        return Err(Refusal::Lighting(LightingRefusal::ChildOwner {
+            object: handle,
+            owner,
+        }));
+    }
+    let sample = m.bytes(at(root_entry, 0x1c)?, 0x14)?;
+    m.write(at(entry, 0x30)?, &sample)?;
+    m.write(at(entry, 0x1c)?, &sample)?;
+    at(root_entry, 0x54)
 }
 
 /// What `0x0003dfe0` does with a root's record this frame, as far as the
@@ -357,5 +412,91 @@ mod tests {
         assert_eq!(input(17), [84.0, 88.0, 92.0], "secondary colour, scene +0x54");
         assert_eq!(input(16), [96.0, 100.0, 104.0], "secondary direction, scene +0x60");
         assert_eq!(lighting.vector(0x10).map(f32::from_bits), [28.0, 32.0, 36.0], "ambient, scene +0x1c");
+    }
+
+    /// The published records of one object of `class`, holding `light`
+    /// and `pass`.
+    fn published(class: LightClass, light: Option<SourceLight>, pass: Option<LightPass>) -> frame_scene::ObjectRecords {
+        frame_scene::ObjectRecords::new(
+            frame_scene::ViewRecord::default(),
+            vec![frame_scene::ObjectRecord {
+                handle: HANDLE,
+                parent: NONE,
+                class,
+                cache: None,
+                extra_resident: Some(false),
+                pass,
+                light,
+            }],
+        )
+    }
+
+    /// The record and the definition only: no scene lighting, structure or
+    /// body flags in the arena.
+    fn record_only() -> FakeGuest {
+        let mut m = FakeGuest::new();
+        m.map(ENTRY, 0x100).map(BODY, 0x200);
+        m
+    }
+
+    /// The frame path copies the light the sim published with a scene- or
+    /// structure-lit object into the record's `+0x54`, and reads neither
+    /// the scene lighting nor the active structure.
+    #[test]
+    fn the_frame_paths_refresh_copies_the_published_light() {
+        let m = record_only();
+        let mut light = [0u8; frame_scene::LIGHT_BYTES];
+        for (i, b) in light.iter_mut().enumerate() {
+            *b = i as u8 + 1;
+        }
+        for class in [LightClass::Scene, LightClass::Structure(2)] {
+            let records = published(class, Some(SourceLight::Light(light)), None);
+            let mut staged = Staged::new(&m).holding(super::super::cache_store::Records::new(&records));
+            refresh(&mut staged, HANDLE, BODY, BODY + 0x100, ENTRY, 5, 1.0).unwrap();
+            assert_eq!(staged.bytes(ENTRY + 0x54, 0x54).unwrap(), light.to_vec(), "{class:?}");
+        }
+    }
+
+    #[test]
+    fn the_frame_paths_refresh_names_a_published_light_out_of_range() {
+        let m = record_only();
+        let records = published(LightClass::Structure(4), Some(SourceLight::OutOfRange { index: 4, count: 4 }), None);
+        let mut staged = Staged::new(&m).holding(super::super::cache_store::Records::new(&records));
+        assert_eq!(
+            refresh(&mut staged, HANDLE, BODY, BODY + 0x100, ENTRY, 5, 1.0),
+            Err(Refusal::Lighting(LightingRefusal::BspLight { object: HANDLE, index: 4, count: 4 }))
+        );
+    }
+
+    /// A root the lighting step refreshed, by its published answer, takes
+    /// nothing more; one it did not reach is due by its record's stamps,
+    /// with the published cause. No process-wide pass is read.
+    #[test]
+    fn the_frame_paths_refresh_takes_the_published_pass() {
+        let m = fixture(NONE, 0, 0, 0);
+        let records = published(LightClass::Own, None, Some(LightPass::Refreshed));
+        let mut staged = Staged::new(&m).holding(super::super::cache_store::Records::new(&records));
+        assert_eq!(refresh(&mut staged, HANDLE, BODY, BODY + 0x100, ENTRY, 40, 200.0), Ok(()));
+        let records = published(LightClass::Own, None, Some(LightPass::NoStore));
+        let mut staged = Staged::new(&m).holding(super::super::cache_store::Records::new(&records));
+        let Err(Refusal::Lighting(LightingRefusal::SampleDue { cause, period, .. })) =
+            refresh(&mut staged, HANDLE, BODY, BODY + 0x100, ENTRY, 40, 200.0)
+        else {
+            panic!("a root the step did not refresh is due");
+        };
+        assert!(cause == SampleCause::Store && period == 3);
+    }
+
+    #[test]
+    fn the_frame_paths_refresh_refuses_an_unpublished_object() {
+        let m = record_only();
+        let records = published(LightClass::Scene, None, None);
+        let mut staged = Staged::new(&m).holding(super::super::cache_store::Records::new(&records));
+        assert_eq!(
+            refresh(&mut staged, HANDLE + 1, BODY, BODY + 0x100, ENTRY, 5, 1.0),
+            Err(Refusal::Lighting(LightingRefusal::Unpublished { object: HANDLE + 1 }))
+        );
+        // Published without its light (the source did not read).
+        assert_eq!(refresh(&mut staged, HANDLE, BODY, BODY + 0x100, ENTRY, 5, 1.0), Err(Refusal::Memory));
     }
 }

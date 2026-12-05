@@ -520,7 +520,15 @@ cargo run --release -p studio -- --disc <iso> --pick <map> --screenshot out.png 
 ```
 
 renders six frames of the real UI offscreen (no window) and writes the
-last. The flags that set the scene up:
+last. With `H2_STUDIO_SHOT_DIR=<dir>` set, every frame a headless test
+captures (`Headless::capture`, `crates/apps/studio/src/headless.rs`) is also
+written there as `<test>-<n>.png`, named by the test's thread:
+
+```sh
+H2_STUDIO_SHOT_DIR=shots cargo xtask test -p studio -E 'test(/headless/)'
+```
+
+The flags that set the scene up:
 
 | Flag | Effect |
 | --- | --- |

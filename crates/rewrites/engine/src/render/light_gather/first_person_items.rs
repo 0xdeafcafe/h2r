@@ -65,8 +65,9 @@ pub use super::items::SCREEN_SCALE;
 
 /// The view globals the item build reads: the screen scale a part's pixel
 /// size takes ([`SCREEN_SCALE`]) and the position and forward vector the
-/// sorted depth is taken along ([`VIEW_POSITION`], [`VIEW_FORWARD`]). The
-/// world objects' walk takes them from the view's published record
+/// sorted depth is taken along ([`VIEW_POSITION`], [`VIEW_FORWARD`]), and
+/// the camouflage handler's state ([`Camo`]). The world objects' walk
+/// takes them from the view's published record
 /// (`frame_scene::ViewRecord::items`); every other walk reads them where
 /// the guest keeps them.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -74,7 +75,19 @@ pub struct ItemView {
     pub screen_scale: f32,
     pub position: [f32; 3],
     pub forward: [f32; 3],
+    pub camo: Camo,
 }
+
+/// The camouflage handler's state (`0x00041cc0`..`0x00041d02`): the sample
+/// index ([`CAMO_INDEX`], `-1` none), its off byte ([`CAMO_OFF`]) and two
+/// strengths ([`CAMO_STRENGTHS`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Camo {
+    pub index: u32,
+    pub off: u8,
+    pub strengths: [f32; 2],
+}
+
 /// The node matrices a record's `+8` offsets into (`0x0001d6b0`).
 pub const NODE_MATRICES: u32 = 0x0048_7b1c;
 /// The scale of a record's depth bias (`0x00045efc`).
@@ -437,9 +450,9 @@ const MAIN_GROUP: u32 = 0x1f;
 /// The camouflage handler's state (`0x00041cc0`..`0x00041d02`): the
 /// sample index (`-1` none), its off byte, two strengths and the
 /// threshold that lifts the second camouflage layer in.
-const CAMO_INDEX: u32 = 0x004b_9f5c;
-const CAMO_OFF: u32 = 0x004b_9f88;
-const CAMO_STRENGTHS: [u32; 2] = [0x004b_9f78, 0x004b_9f7c];
+pub const CAMO_INDEX: u32 = 0x004b_9f5c;
+pub const CAMO_OFF: u32 = 0x004b_9f88;
+pub const CAMO_STRENGTHS: [u32; 2] = [0x004b_9f78, 0x004b_9f7c];
 const CAMO_THRESHOLD: u32 = 0x0045_dbd8;
 /// The layer masks `0x00041cc0` hands `0x00044c90` per camouflage group:
 /// the part's layers keep `and` and gain `or` (`0x0003b9d0`), by whether the
@@ -602,12 +615,22 @@ pub fn hologram_entries(m: &dyn GuestMemory) -> Result<Vec<Option<SortedKey>>> {
     Ok(keys)
 }
 
-/// The second layer mask a camouflage group's items gain (`0x00041cc0`).
-fn camo_or(m: &dyn GuestMemory) -> Result<u32> {
-    if m.u32(CAMO_INDEX)? == NONE || m.u8(CAMO_OFF)? != 0 {
+/// The second layer mask a camouflage group's items gain (`0x00041cc0`),
+/// from the handler's state `camo` (`None`: where the guest keeps it) and
+/// the threshold, an XBE constant.
+fn camo_or(m: &dyn GuestMemory, camo: Option<Camo>) -> Result<u32> {
+    let camo = match camo {
+        Some(camo) => camo,
+        None => Camo {
+            index: m.u32(CAMO_INDEX)?,
+            off: m.u8(CAMO_OFF)?,
+            strengths: [m.f32(CAMO_STRENGTHS[0])?, m.f32(CAMO_STRENGTHS[1])?],
+        },
+    };
+    if camo.index == NONE || camo.off != 0 {
         return Ok(CAMO_OR_ONE);
     }
-    let (a, b) = (m.f32(CAMO_STRENGTHS[0])?, m.f32(CAMO_STRENGTHS[1])?);
+    let [a, b] = camo.strengths;
     let strongest = if a > b { a } else { b };
     Ok(if strongest > m.f32(CAMO_THRESHOLD)? { CAMO_OR_BOTH } else { CAMO_OR_ONE })
 }
@@ -635,12 +658,14 @@ fn record_loop(
     let filter = filter(mode);
     let mut sorted = sorted_count;
     let sorted_at = m.u32(SORTED_ENTRIES)?;
-    let ItemView { screen_scale: screen, position: view, forward } = match item_view {
+    let camo = item_view.map(|v| v.camo);
+    let ItemView { screen_scale: screen, position: view, forward, .. } = match item_view {
         Some(item_view) => item_view,
         None => ItemView {
             screen_scale: m.f32(SCREEN_SCALE)?,
             position: [m.f32(VIEW_POSITION)?, m.f32(VIEW_POSITION + 4)?, m.f32(VIEW_POSITION + 8)?],
             forward: [m.f32(VIEW_FORWARD)?, m.f32(VIEW_FORWARD + 4)?, m.f32(VIEW_FORWARD + 8)?],
+            camo: Camo::default(),
         },
     };
     let alpha = m.f32(ALPHA_SCALE)?;
@@ -765,7 +790,7 @@ fn record_loop(
                 // its item's layers are masked and joined (`0x0003ba79`).
                 let (keep, join) = match m.u8(m.u32(record + 0x10)?.wrapping_add(0x76))? {
                     0xff => CAMO_LAYERS_UNSET,
-                    _ => (CAMO_AND, camo_or(m)?),
+                    _ => (CAMO_AND, camo_or(m, camo)?),
                 };
                 out.made.push(Made {
                     record: index,
@@ -977,6 +1002,26 @@ mod tests {
         let m = world_record(2, 2, 0xff, 0x8008);
         let skipped = mounted_records_by(&m, 0, &of, None).unwrap();
         assert!(skipped.made.is_empty() && skipped.skipped[0].why.contains("cookie 0x2"));
+    }
+
+    /// The world objects' walk takes the camouflage handler's state from
+    /// the view it is given (the view's published record), not the arena.
+    #[test]
+    fn a_camouflage_groups_second_layer_follows_the_given_views_state() {
+        let sections = part();
+        let of = |_: u32| Some(sections.as_slice());
+        // The arena's state: off. The view's: on and past the threshold.
+        let mut m = world_record(2, 1, 0x40, 0x8008);
+        m.put_f32(CAMO_THRESHOLD, 1.0);
+        let lifted = Camo { index: 0, off: 0, strengths: [0.5, 2.0] };
+        let view = |camo| Some(ItemView { screen_scale: 1.0, position: [0.0; 3], forward: [0.0; 3], camo });
+        assert_eq!(mounted_records_by(&m, 0, &of, view(lifted)).unwrap().made[0].layers, 0xc_8008);
+        // Switched off in the view, though the arena's strengths pass.
+        m.put_u32(CAMO_INDEX, 0).put_f32(CAMO_STRENGTHS[0], 2.0);
+        let off = Camo { off: 1, ..lifted };
+        assert_eq!(mounted_records_by(&m, 0, &of, view(off)).unwrap().made[0].layers, 0x4_8008);
+        let none = Camo { index: NONE, ..lifted };
+        assert_eq!(mounted_records_by(&m, 0, &of, view(none)).unwrap().made[0].layers, 0x4_8008);
     }
 
     /// Groups of cookie 1 whose rectangles do not overlap share one entry

@@ -53,6 +53,7 @@ fn looping_named(name: &str) -> h1_assets::sounds::looping::Looping {
     h1_assets::sounds::looping::Looping {
         name: name.into(),
         flags: 0,
+        min_distance: 1.0,
         max_distance: 0.0,
         tracks: Vec::new(),
         details: Vec::new(),

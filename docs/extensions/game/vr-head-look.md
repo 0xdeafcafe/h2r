@@ -1450,7 +1450,7 @@ unit's world nodes (row +0xc)
 | Draw | Its rows are the world's: the gun's `X` does not move them (`placement_of`), and it blends in world space as the retail body does. |
 | Failure | A body that does not pose writes nothing. A first-person extract that fails with a body drawn and no model missing refuses that body for the load (`own_body::refuse_drawn`, a gap): the next frames draw the arms and gun without it. |
 | Off | `own_body.enabled: false`: hidden during placement. A Halo 1 player has no first-person body, so none draws. |
-| Seen | Each extract records what it read, posed and drew (`body::Report`): [`vr.body`](../agent/agent-api-input.md#vrbody-the-own-body-as-the-extract-posed-it) answers it. |
+| Seen | Each first-person extract runs the step and records what it read, posed and drew (`body::Report`), the gun at the hand or not: with the hand away it reads the row, reports the model and asks the loader for it (outcome `no_hand`), writes nothing, and a guest read that fails then does not fail the view. [`vr.body`](../agent/agent-api-input.md#vrbody-the-own-body-as-the-extract-posed-it) answers it. |
 
 The look-down body is the source rather than the third-person biped: retail
 already poses it with the unit's own node matrices, so its legs are the
@@ -1467,7 +1467,8 @@ tapering with no spike, the drop that clears the eye and its `max_drop`,
 `clearance`, `follow_height`, a body with no neck),
 `viewmodels::own_body::tests` (the row read and written as retail writes
 it, in the scratch alone; no row where retail writes none; a refused body
-stays refused for its load) and, with the disc,
+stays refused for its load; with the gun away from the hand the model is
+reported and asked for and nothing is written) and, with the disc,
 `native_first_person_load::body_tests` (the Chief's and the Arbiter's
 `fp_body` node names, parents and parts printed; each has a neck, legs, a
 torso, both arms and a skin; stood in its rest pose it clears the eye,

@@ -120,11 +120,21 @@ fn disc_guardian_imports_into_a_temp_store() {
     // The refusals are named errors, each under a halo3 key.
     assert!(m.errors.iter().all(|(k, why)| Game::Halo3.owns(k) && !why.is_empty()));
     eprintln!(
-        "guardian: {} bitmaps, {} structure tags, {} errors",
+        "guardian: {} bitmaps, {} structure tags, {} errors; {}",
         m.bitmaps.new,
         m.bsps.new,
-        m.errors.len()
+        m.errors.len(),
+        m.sounds.line()
     );
+    // The acoustics palette's two background sounds and two environments,
+    // and the sounds they name.
+    let sounds = &m.sounds;
+    assert_eq!((sounds.looping.new, sounds.environments.new), (2, 2), "{:?}", m.errors);
+    assert!(sounds.sounds.new >= 4, "the two tracks of each background sound");
+    for want in ["gaurdian\\gaurdian\\gaurdian", "gaurdian_half_inside\\gaurdian_half_inside", "jay_hallway"] {
+        assert!(sounds.stored.iter().any(|k| k.path.ends_with(want)), "{want}");
+    }
+    let puts = m.bitmaps.new + m.bsps.new + sounds.looping.new + sounds.sounds.new + sounds.environments.new;
     // No Halo 2 in the store: the level is refused under its scenario's key.
     assert!(!m.level.entered);
     assert!(m.level.refused.iter().any(|w| w.contains("beavercreek") && w.contains("h2 tags extract")), "{:?}", m.level.refused);
@@ -135,7 +145,10 @@ fn disc_guardian_imports_into_a_temp_store() {
     let store = Store::open_game(Game::Halo3, &root).unwrap();
     let keys = store.keys().count();
     // Names that fold to one key are one key: never more keys than puts.
-    assert!(keys > 0 && keys <= m.bitmaps.new + m.bsps.new);
+    assert!(keys > 0 && keys <= puts);
+    for k in &m.sounds.stored {
+        assert!(store.keys().any(|s| s == k), "{k} in the store");
+    }
     assert!(store.keys().all(|k| Game::Halo3.owns(k)));
     assert_eq!(error_count(&store), m.errors.len() + 1, "the conversion errors and the level's");
     assert_eq!(store.level_names().len(), 0, "no level is entered without Halo 2");
@@ -148,7 +161,7 @@ fn disc_guardian_imports_into_a_temp_store() {
     assert!(again.maps[0].skipped);
     let forced = import(&Request { force: true, ..req }, &mut |_| {}).unwrap();
     let f = &forced.maps[0];
-    assert_eq!((f.bitmaps.new, f.bsps.new), (0, 0));
+    assert_eq!((f.bitmaps.new, f.bsps.new, f.sounds.looping.new, f.sounds.sounds.new), (0, 0, 0, 0));
     assert!(f.bitmaps.reused >= m.bitmaps.new && f.bsps.reused >= m.bsps.new);
     assert_eq!(f.errors.len(), m.errors.len());
     let store = Store::open_game(Game::Halo3, &root).unwrap();
@@ -235,11 +248,31 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
     assert_eq!(objectives, 19, "{:?}", r.flags);
     assert!(r.flag_count() >= 19 + 4 * 4, "{:?}", r.flags);
     assert!(r.items > 0 && r.items <= 32, "{}", r.items);
-    let named = |part: &str| l.unmapped.iter().any(|(k, _)| k.path.contains(part));
+    // The sky and the placed scenery and devices.
+    eprintln!(
+        "scenery {} ({} objects), machines {} ({} objects), skies {}; {} objects or skies converted, {} not; {} object tags",
+        r.scenery,
+        r.scenery_palette,
+        r.machines,
+        r.machine_palette,
+        r.skies,
+        l.objects_converted,
+        l.objects_failed,
+        l.objects.new + l.objects.reused + l.objects.variant
+    );
+    assert_eq!(r.skies, 1, "{:?}", l.unmapped);
+    assert!(r.scenery > 0 && l.objects_converted > 0, "{:?}", l.unmapped);
+    // A tag the level reaches carries no error: its losses are under the
+    // scenario's objects key.
+    let losses = h3_store_level::losses_key("levels\\multi\\guardian\\guardian");
+    assert!(l.unmapped.iter().any(|(k, _)| *k == losses), "the objects' losses are named");
+    let named = |part: &str| l.unmapped.iter().any(|(k, w)| k.path.contains(part) || w.contains(part));
     for part in ["respawn_zone", "juggernaut", "gravity_hammer", "excavator"] {
         assert!(named(part), "{part} is not named: {:?}", l.unmapped);
     }
     let store = Store::open_game(Game::Halo3, &root).unwrap();
+    let sky = store.keys().filter(|k| k.group == map::FourCC(*b"sky ")).count();
+    assert_eq!(sky, 1, "Guardian's sky");
     let entry = store.level("guardian").expect("the entry");
     assert_eq!(entry.sandbox, "halo2");
     assert_eq!(Some(&entry.scenario), l.scenario.as_ref());

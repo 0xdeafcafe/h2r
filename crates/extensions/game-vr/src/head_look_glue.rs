@@ -425,24 +425,15 @@ fn vr_capture_arm(params: VrCaptureParams, ctx: &mut agent::GameCtx<'_>) -> Resu
                 .join(format!("vr-{}-{}.png", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed) + 1)),
         };
         let slot = crate::vr_capture::arm(view, path).map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
-        let waiting = std::sync::Arc::clone(&slot);
         let started = std::time::Instant::now();
-        ctx.defer_host_wall(std::time::Duration::from_secs(20), move || {
-            let done = slot.lock().unwrap_or_else(|e| e.into_inner()).take();
-            match done {
-                Some(Ok(reply)) => {
-                    Some(serde_json::to_value(reply).map_err(|e| RpcError::new(code::UNAVAILABLE, e.to_string())))
-                }
-                Some(Err(why)) => Some(Err(RpcError::new(code::UNAVAILABLE, why))),
-                None if started.elapsed() > std::time::Duration::from_secs(15) => {
-                    crate::vr_capture::cancel(&waiting);
-                    Some(Err(RpcError::new(
-                        code::UNAVAILABLE,
-                        "no frame was drawn with the eyes in 15 s (is the game drawing, with a pose held?)",
-                    )))
-                }
-                None => None,
-            }
+        // The answer comes from the slot (a frame's, or the ask's own
+        // timeout once `WAIT` is up wherever the ask is), else from here at
+        // `WAIT`: the reply never waits past it for a frame.
+        ctx.defer_host_wall(crate::vr_capture::WAIT + std::time::Duration::from_secs(5), move || {
+            crate::vr_capture::poll(&slot, started.elapsed()).map(|done| match done {
+                Ok(reply) => serde_json::to_value(reply).map_err(|e| RpcError::new(code::UNAVAILABLE, e.to_string())),
+                Err(why) => Err(RpcError::new(code::UNAVAILABLE, why)),
+            })
         });
         Ok(serde_json::Value::Null)
     }

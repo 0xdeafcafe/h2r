@@ -161,6 +161,21 @@ Because the load walks every object tag, a multiplayer map uploads a few thousan
 
 Below the sets, `native_render::shader_cache::module` keeps one `wgpu::ShaderModule` per process, device and 128-bit source key, so a source naga has parsed is not parsed again by another set, layout, world program or decal program; threads asking for the same source at once share one parse. `render.scene` lists `native_shader_module_parsed`, `_reused` (parses avoided) and `_refused`. The module is cached, not the naga IR: wgpu has no on-disk shader cache on Metal, and the pipeline archive (`pipelines.rs`) already persists the compiled variants.
 
+The object load parses its sources side by side. Each parse is a few tenths of a second of naga on one core, and a map has a few hundred distinct sources, so one thread making them as its models upload is most of the load's time. `load_objects` reads the models of the next 32 definitions ahead of their upload (`native_objects_glue::LoadAhead`) and hands each model's distinct sources (`LitModelInput::program_sources`) to a `shader_cache::Prewarm`. Its workers make the modules into the same cache, so the upload, which keeps the definitions' order, finds each module made or being made:
+
+```
+loader:   read d0..d32 ─ upload d0 ─ read d33 ─ upload d1 ─ read d34 ─ …
+                │ sources               │                   │
+workers:  [parse][parse][parse]…  (H2_SHADER_THREADS, default cores − 2, at most 8)
+```
+
+- Each source is still parsed once: a worker skips a slot that is made, and an upload that reaches a source first parses it itself.
+- The first ask of a source a worker made counts as neither parsed nor reused, so the counters read as they do with no workers.
+- Each worker allocates under a heap tag of its own (`render.shader_module.<n>`), so the workers do not share one tag's counters on naga's many small allocations.
+- `H2_SHADER_THREADS=0` turns the read-ahead off: each model is read and uploaded in turn and its asker parses each source.
+
+The measurement is in [notes/2026-12-05-parallel-shader-modules.md](../notes/2026-12-05-parallel-shader-modules.md).
+
 The compile before the upload is shared the same way: `object_program::object_pass_with` keeps each result (a refusal too) by its inputs (pass tag, resolved implementation, animated properties, vertex program words, supplied registers, fetch modes, lightmap and blend flags) in a `PassMemo` for the length of the object load (`load_objects` empties it at its start and end). The models of a map repeat the same implementations over the same vertex programs, and each camouflage and hologram shader compiles over every model, so without it each was translated again per model. `render.scene` lists `native_object_pass_compiled` and `native_object_pass_reused`. A taken material's refused implementation logs once per implementation and reason, not once per model.
 
 Each program keeps only its own bind group. A stage whose image is missing gets a black texel that is never shared.
@@ -223,6 +238,8 @@ A call the setup cannot build (a refusal of `Refusal`: memory, layout, x87 or MX
 | a render record's owner that does not read as a frame object | `OwnerRead` | |
 
 A record's lighting class (`0x0002d000`, `records::light_class`) is 2 for the structure's lightmap instance or an object with the default lighting, and 3 otherwise. An object with a lightmap placement (body `+0x134` for slot type 6, below `0x7ff`) in a map whose lightmap group matches the active structure is class 1 when the group's row for the placement names the model (`+8` of the tag data) and the block the placement maps to (`group +0x44`, `+0x64`, `+0x5c`) is resident (`0x0012de70(block + 0xc, 3)`, `setup::touch_resource`; its cache stamp joins the record's writes). A model the row does not name, or a block that is not resident, is class 3. With mounted geometry (`frame_models`) nothing services the guest's resource queue, so a lookup that would need a queue entry, a priority raise or a stall (`Refusal::Residency`) leaves the block not resident: class 3, and the same for the model's extra resource (a resident extra resource sets effect bit 6 and caps the model tier at 4: `0x0004bda5`..`0x0004bdb4`, `0x0004be5f`). A mounted section is resident by its node map (`sections::pick`); the guest's cache is not consulted for it.
+
+The frame path takes the group's test and each placement's row and residency from the view's published lightmap (`ObjectRecords::lightmap`, [frame-scene.md](../../frame-scene/frame-scene.md), "6.1 Object planning on the render thread"), answered by the same mounted lookup when the sim publishes; a placement it did not publish is a named refusal (`LightingRefusal::Placement`).
 
 #### Cinematic lighting
 

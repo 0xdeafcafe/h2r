@@ -328,7 +328,7 @@ fn located() -> (Bitmap, Zone, Play, TagId) {
         raw[12..].copy_from_slice(&[0xff; 4]);
         Segment::parse(raw)
     };
-    let play = Play { externals: Vec::new(), pages: Vec::<Page>::new(), segments: vec![seg((2, 0x1000), (5, 0x300)), seg((3, 0), (-1, -1))] };
+    let play = Play { externals: Vec::new(), pages: Vec::<Page>::new(), segments: vec![seg((2, 0x1000), (5, 0x300)), seg((3, 0), (-1, -1))], sizes: Vec::new() };
     (bm, zone, play, tag)
 }
 
