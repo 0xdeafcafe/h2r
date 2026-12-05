@@ -55,12 +55,13 @@ seats take the last of their kind, a missing kind takes the first seat
 
 | From the counterpart | From Halo 1 |
 |---|---|
-| entry prompt, HUD interface, AI role, built-in gunner (`SEAT_PROMPT_FIELDS`); entry radius, facing angle, relative-velocity limit (`SEAT_ENTRY_FIELDS`) | turn rates, as the upper bounds of `yaw_rate_bounds` and `pitch_rate_bounds` (`h1::Seat::rates`, `+0x7c`, `+0x80`, inferred from the camera marker at `+0x84`) |
+| entry prompt, HUD interface, AI role, built-in gunner (`SEAT_PROMPT_FIELDS`); relative-velocity limit (`SEAT_ENTRY_FIELDS`) | turn rates, as the upper bounds of `yaw_rate_bounds` and `pitch_rate_bounds` (`h1::Seat::rates`, `+0x7c`, `+0x80`, inferred from the camera marker at `+0x84`) |
 
-The entry cone stays pi on every seat (`SEAT_ENTRY_FACING`, `ANY_FACING`).
-Only a turret, a vehicle with no counterpart, holds `TURRET_SEAT_ROLE`;
-every seat holds no hidden region. A seat with no Halo 1 entry marker has
-nothing to enter from except the vehicle origin (see "What's left").
+Every seat boards as Halo 1's do: reach 1.0, no facing or look test, and
+an entry marker at Halo 1's entry point where the model has none
+([rebuild-vehicles.md](rebuild-vehicles.md#boarding-0xc-0x980xa4)). Only a
+turret, a vehicle with no counterpart, takes its relative speed from
+`TURRET_SEAT_ROLE`; every seat holds no hidden region.
 
 Ground contact (bounding sphere, entry facing, spawn height), the Blood Gulch ghost's model and hover facts and the a30 lifepod engine audio: [reference](notes/2026-12-05-objects-build-reference.md#vehicles).
 
@@ -177,7 +178,6 @@ and checks Coagulation's trigger and barrel layouts.
 
 | Item | State | Where |
 |---|---|---|
-| Ghost seat has no entry marker | entry is the vehicle origin with H2's 60 degree / 1.25 m limits; H1 boards from the side | `rebuild::counterpart_seat`, `SEAT_ENTRY_FIELDS` |
 | Weapon source 9 (overheated) | no proven H2 import name, stays an error | `functions::input_import` |
 | Wave functions beyond two steps, scaled periods, wobble, invert, map-to, threshold | named refusals | `functions::two_steps`, `functions::periodic` |
 | H1's wave table equal to H2's, per-object phase | unverified | `halo1_wave_table_is_halo2s` |

@@ -346,8 +346,11 @@ pub const VEHICLE_TYPE: u32 = 1;
 /// fighterbomber and Halo ring are props the scripts seat units in.
 pub const ROLE_VEHICLE_TYPE: u32 = 6;
 
-/// Seat access parameters for H1 seats which have no authored entry
-/// constraints. The checks at 0xc9040 reject zero entry reach and angles.
+/// The retail turret seat's entry words, which a seat with no counterpart
+/// (a turret) starts from. The checks at 0xc9040 reject zero entry reach
+/// and angles. Its reach and angles are then Halo 1's
+/// ([`H1_ENTRY_RADIUS`], [`ANY_FACING`]); its relative speed and hidden
+/// region stay.
 pub const TURRET_SEAT_ROLE: &[(&str, u32)] = &[
     ("entry_radius", 0x3f80_0000),
     ("entry_marker_cone_angle", 0x4049_0fdb),
@@ -366,11 +369,118 @@ pub const SEAT_NO_REGION: &[(&str, u32)] = &[("invisible_seat_region_index", 0xf
 pub const SEAT_PROMPT_FIELDS: &[&str] =
     &["enter_seat_string", "unit_hud_interface", "ai_seat_role", "built_in_gunner"];
 
-/// The entry tests a rebuilt seat takes from its counterpart's paired
-/// seat: the reach, the facing angle and the relative speed. Not
-/// [`SEAT_ENTRY_FACING`], which holds [`ANY_FACING`] on every seat.
-pub const SEAT_ENTRY_FIELDS: &[&str] =
-    &["entry_radius", "entry_marker_facing_angle", "maximum_relative_velocity"];
+/// The entry test a rebuilt seat takes from its counterpart's paired
+/// seat: the relative speed. The reach is Halo 1's ([`H1_ENTRY_RADIUS`]),
+/// and neither angle tests anything ([`SEAT_ENTRY_FACING`],
+/// [`SEAT_ENTRY_LOOK`]).
+pub const SEAT_ENTRY_FIELDS: &[&str] = &["maximum_relative_velocity"];
+
+/// A seat's reach, `+0x98`: the distance from the rider's eye to the entry
+/// marker under which `0x000c9040` admits it.
+pub const SEAT_ENTRY_RADIUS: &str = "entry_radius";
+
+/// Halo 1's seat reach, world units, which every rebuilt seat holds
+/// ([`SEAT_ENTRY_RADIUS`]). E (Halo 1 XBE): the player's action test
+/// (`0x000f5520`) runs the seat search `0x0003f490`, which for each seat
+/// takes two points from `0x0003ea70` (the seat marker, and the rider's
+/// root at the first frame of its `enter` animation placed on that marker,
+/// [`entry_markers`]), measures the nearer from the rider's bounding
+/// centre (object `+0x50`), and drops the seat at 1.0 or more (`fcomp
+/// [0x1f0a78]` at `0x0003f5e2`, 1.0). It tests neither where the rider
+/// looks nor how any marker faces, and names no `enter` marker (the only
+/// marker name it builds is `<marker> enter-hint`, for a caller that is
+/// not the player's).
+pub const H1_ENTRY_RADIUS: f32 = 1.0;
+
+/// A seat's look test, `+0xa0` (radians): `0x000c9040` admits a rider only
+/// when the angle between its aim and the way to the entry marker is
+/// within this. Halo 1 has no such test ([`H1_ENTRY_RADIUS`]), so every
+/// rebuilt seat holds pi, which admits any aim.
+pub const SEAT_ENTRY_LOOK: &str = "entry_marker_facing_angle";
+
+/// The index of `enter` in a Halo 1 unit mode's animation slots (the
+/// graph's units `+0x40`). E: `0x0003ea70` takes slot 7 (`[+0x44] + 0xe`,
+/// after a count over 7 at `0x0003eb4e`); Halo 1's unit slot names run
+/// `airborne-dead`, `landing-dead`, `acc-front-back`, `acc-left-right`,
+/// `acc-up-down`, `push`, `twist`, `enter` (XBE strings from `0x002051a0`).
+pub const UNIT_ENTER_SLOT: usize = 7;
+
+/// Where Halo 1's rider of the mode `label` starts its `enter` animation,
+/// relative to the seat marker: the root node's translation at its first
+/// frame (E: `0x0003ea70` poses the rider's model at the animation's first
+/// frame, `0x000a4ce0`, and places its root on the seat marker,
+/// `0x000b5b40`). `None` when `graph` has no such mode or no `enter`.
+/// V, the cyborg: `G-driver enter` starts 0.32 to the ghost's right,
+/// `W-driver enter` 0.38 to the warthog's left.
+pub fn enter_root(graph: &h1_assets::models::h1::Graph, label: &str) -> Option<[f32; 3]> {
+    let unit = graph.units.iter().find(|u| u.label.eq_ignore_ascii_case(label))?;
+    let index = *unit.slots.get(UNIT_ENTER_SLOT)?;
+    let anim = graph.animations.get(usize::try_from(index).ok()?)?;
+    Some(anim.frames.first()?.first()?.translation)
+}
+
+/// The entry markers Halo 1's seats imply that `model` lacks: for each seat
+/// whose marker the model has, and no `<marker> enter` of its own, a marker
+/// `<marker> enter` at Halo 1's entry point (the seat marker's instances,
+/// each moved by the marker's rotation of [`enter_root`] of the player's
+/// `graph`; one for every region when they differ in nothing else), which
+/// [`seat_names`] then names. A Halo 2 seat checks one entry
+/// point, so the rebuilt seat checks this one: the point a rider comes
+/// from, where the seat marker is inside the hull. V: the ghost's driver
+/// (no `driver enter`) gets one 0.32 to its right; the warthog's, the
+/// scorpion's and the banshee's seats have theirs.
+pub fn entry_markers(
+    model: &h1_assets::models::h1::Model,
+    seats: &[h1::Seat],
+    graph: &h1_assets::models::h1::Graph,
+) -> Vec<h1_assets::models::h1::Marker> {
+    let mut out: Vec<h1_assets::models::h1::Marker> = Vec::new();
+    for s in seats {
+        let Some(marker) = model.markers.iter().find(|m| m.name.eq_ignore_ascii_case(&s.marker)) else {
+            continue;
+        };
+        let name = format!("{} enter", marker.name);
+        let have = |n: &str| n.eq_ignore_ascii_case(&name);
+        if model.markers.iter().any(|m| have(&m.name)) || out.iter().any(|m| have(&m.name)) {
+            continue;
+        }
+        let Some(root) = enter_root(graph, &s.label) else {
+            continue;
+        };
+        let mut instances: Vec<_> = marker
+            .instances
+            .iter()
+            .map(|i| {
+                let r = h1_assets::models::mode::quat_matrix(i.rotation);
+                let turned: [f32; 3] =
+                    std::array::from_fn(|k| (0..3).map(|j| r[k][j] * root[j]).sum());
+                h1_assets::models::h1::MarkerInstance {
+                    translation: std::array::from_fn(|k| i.translation[k] + turned[k]),
+                    ..*i
+                }
+            })
+            .collect();
+        // Instances that differ only by region and permutation (the
+        // ghost's `driver`, once per permutation) become one for every
+        // region and permutation (both -1): the entry point is the same
+        // whichever the vehicle shows, and the bots' and
+        // `sim.interaction`'s entry reader (`bots::vehicle::read`) takes
+        // a marker of several instances only when each is of this kind.
+        if let Some(first) = instances.first().copied()
+            && instances.iter().all(|i| {
+                (i.node, i.translation, i.rotation) == (first.node, first.translation, first.rotation)
+            })
+        {
+            instances = vec![h1_assets::models::h1::MarkerInstance {
+                region: -1,
+                permutation: -1,
+                ..first
+            }];
+        }
+        out.push(h1_assets::models::h1::Marker { name, instances });
+    }
+    out
+}
 
 /// A seat's part in its vehicle, which pairs a Halo 1 seat with a
 /// counterpart seat.
@@ -1194,13 +1304,17 @@ pub(crate) fn vehicle_with_tuning(
             set(&mut e, path, Val::floats(&[0.0, f32::from_bits(bits)]))?;
         }
         set(&mut e, SEAT_FLAGS, Val::Bytes(seat_flags(s.flags, 0).to_le_bytes().to_vec()))?;
-        // Halo 1's entry markers face the vehicle's forward, not the way a
-        // rider comes from, so no facing test applies to them.
-        set(
-            &mut e,
-            SEAT_ENTRY_FACING,
-            Val::Bytes(ANY_FACING.to_bits().to_le_bytes().to_vec()),
-        )?;
+        // Halo 1 admits a rider within 1.0 of the entry point, whatever it
+        // looks at and however the marker faces (H1_ENTRY_RADIUS). Its
+        // entry markers face the vehicle's forward, not the way a rider
+        // comes from.
+        for (path, value) in [
+            (SEAT_ENTRY_RADIUS, H1_ENTRY_RADIUS),
+            (SEAT_ENTRY_FACING, ANY_FACING),
+            (SEAT_ENTRY_LOOK, ANY_FACING),
+        ] {
+            set(&mut e, path, Val::Bytes(value.to_bits().to_le_bytes().to_vec()))?;
+        }
         for (path, bits) in ["pitch_auto_level", "pitch_range", "pitch_range+0x4", "yaw", "yaw+0x4"]
             .into_iter().zip(s.camera_angles) {
             set(&mut e, path, Val::Bytes(bits.to_le_bytes().to_vec()))?;

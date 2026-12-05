@@ -166,7 +166,6 @@ weather, not Halo 1's. The structure side is also the render lane's
 
 | Item | State | Where |
 |---|---|---|
-| Ghost entry | The Ghost seat has no entry marker, so entry is the vehicle origin with Halo 2's 60 degree / 1.25 m limits; Halo 1 boards from the side | `h1objects` vehicle seats |
 | Scorpion and Ghost draw | Partly depends on view angle; a fix is in progress | native render |
 | Island solve | "LIFO block does not fit" gap | sim-havok |
 | Weapons while seated | Weapons lie detached in the world while their unit is seated | sim, unit weapons |
