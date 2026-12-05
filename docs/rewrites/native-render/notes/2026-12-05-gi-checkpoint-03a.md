@@ -26,3 +26,35 @@ The disc's sources explain most of the light; the per-texel fit does not
 meet its bar. Leads, unmeasured: the back-facing share (each triangle's
 winding normal, no smoothed normals), the refused lamps, and the halved
 pages.
+
+## Run 3: solid fallback for undecodable casters, frustum and custom lamps
+
+Commit `25566ea3c4`, same command. P8 and P8Bump alpha casters cast solid (`scene/mask.rs`, `settle`); frustum and custom-shape placements bake (`solver/lamp.rs`).
+
+| | run 2 | run 3 |
+|---|---:|---:|
+| explained share (fill off) | 62.0% | 74.2% |
+| held-out median / p90 | 41.5% / 139.3% | 33.1% / 92.3% |
+| rays lost | 19,790 | 0 |
+| receivers' back-facing rays | 11.27 M | 5.84 M |
+| sky scale (g) | 43.6 | 6.5 |
+| glow `light_long` (g) | 0 | 346.9 |
+| light definitions baked | 0 | 3 |
+
+Still refused (log lines, 73 in all): textured gels (`ec_streetlamp` 10, `flickering_flourescent` 6, `ec_frustum_dim_yellow` 6, `ec_frustum_square_dim_blue` 2, …) and `alphamoon_fire` 6, authored dynamic-only. Bars not met.
+
+## Run 4: gelled lamps, the over-cost by held-out median, noisy and low-link texels left out
+
+Same command, on the fit and gel lanes (gel brightness only, its tint not carried).
+
+| | run 3 | run 4 |
+|---|---:|---:|
+| explained share (fill off) | 74.2% | 85.8% |
+| held-out median / p90 | 33.1% / 92.3% | 28.2% / 94.2% |
+| with fill, median / p90 | 0.3% / 96.0% | 9.5% / 121.4% |
+| light definitions baked | 3 | 6 |
+| over-cost picked | 4 (fixed) | 1 |
+| left out of fit and error | none | 74,143: 63,633 noisy halved, 15,805 low-link |
+| gain picked | 1.15 | 1.15, the top of the grid |
+
+Still refused: `flickering_flourescent` 6 and `alphamoon_fire` 6, both authored dynamic-only. The gain sits at the grid's top value both runs, so the grid may be too short. Median bar (25%) not met.

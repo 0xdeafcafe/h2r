@@ -406,7 +406,6 @@ impl Studio {
         states::begin(self.fonts);
         // What the frame before held back behind its notice.
         self.run_held(app);
-        app.poll_convert();
         app.poll_new_map();
         app.poll_cards();
         app.poll_voice_batch();
@@ -2062,17 +2061,12 @@ impl Studio {
         ui: &Ui,
         app: &App,
         view: &editor_core::halo1::H1View,
-        actions: &mut Vec<Action>,
     ) {
         ui.text_colored(
             theme::WARN,
             format!("{} Halo 1 map {}: read only", icon::EYE, view.name),
         );
-        ui.text_wrapped(
-            "Halo 1 maps are shown as they are on the disc. Edit a converted copy \
-             instead.",
-        );
-        convert_controls(ui, app, view, actions);
+        ui.text_wrapped("Halo 1 maps are shown as they are on the disc.");
         for n in &view.notes {
             states::failed(ui, "Part of this Halo 1 map did not read", n);
         }
@@ -2097,59 +2091,3 @@ impl Studio {
     }
 }
 
-/// "Convert to Halo 2" for the Halo 1 map on show: the sandbox, the
-/// button (a whole new map, built from scratch), and the running
-/// conversion or why the last one wrote nothing.
-fn convert_controls(
-    ui: &Ui,
-    app: &App,
-    view: &editor_core::halo1::H1View,
-    actions: &mut Vec<Action>,
-) {
-    use crate::app::ConvertSandbox;
-    ui.separator_with_text("Convert to Halo 2");
-    ui.text_disabled("Sandbox");
-    for (s, label) in [
-        (
-            ConvertSandbox::Halo2,
-            "Halo 2 (nearest weapons and vehicles)",
-        ),
-        (
-            ConvertSandbox::Halo1,
-            "Halo 1 (its own weapons and vehicles)",
-        ),
-    ] {
-        if ui.radio_button_bool(label, app.convert_sandbox == s) && app.convert_sandbox != s {
-            actions.push(Action::SetConvertSandbox(s));
-        }
-    }
-    let name = view.name.to_ascii_lowercase();
-    ui.text_disabled(format!("Builds a new map, h1_{name}"));
-    let running = app.converting();
-    let refusal = app.convert_refusal();
-    let d = ui.begin_disabled_with_cond(running.is_some() || refusal.is_some());
-    if ui.button(format!("{} Convert to Halo 2", icon::PACKAGE)) {
-        actions.push(Action::ConvertHalo1(app.convert_sandbox));
-    }
-    d.end();
-    match refusal {
-        Some(why) => {
-            ui.set_item_tooltip(why);
-            ui.text_wrapped(why);
-        }
-        None => ui.set_item_tooltip(format!("Build h1_{name} as a new map and open it")),
-    }
-    if let Some(r) = running {
-        states::loading_step(
-            ui,
-            &format!(
-                "Building h1_{} with the {} sandbox, {:.0} s so far",
-                r.h1_map,
-                r.sandbox.name(),
-                r.started.elapsed().as_secs_f32()
-            ),
-        );
-    } else if let Some(e) = app.convert_error() {
-        states::failed(ui, "The map was not converted", e);
-    }
-}

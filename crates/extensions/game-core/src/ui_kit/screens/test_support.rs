@@ -30,9 +30,13 @@ pub fn assert_quick_options_inside(from: &crate::ui_kit::preview::From<'_>, name
         if !same {
             continue;
         }
-        let ours = v
-            .widget(&w.id)
-            .unwrap_or_else(|| panic!("{name}: no {}", w.id));
+        // A one-row dialog (Sandbox) has no second row to compare.
+        let Some(ours) = v.widget(&w.id) else {
+            if w.id.starts_with("row.1.") && v.widget("row.1").is_none() {
+                continue;
+            }
+            panic!("{name}: no {}", w.id)
+        };
         assert_eq!(ours.rect, w.rect, "{name}: {}", w.id);
         assert_eq!(ours.layer, w.layer, "{name}: {}", w.id);
         match (&ours.kind, &w.kind) {

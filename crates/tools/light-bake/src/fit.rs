@@ -3,7 +3,7 @@
 //! a third of the charts held out for the reported error, the fill that
 //! closes what the fitted sources leave under retail, and the report.
 use super::solve::{self, Direct, Solved};
-use super::transport::{At, Transport};
+use super::transport::{At, Transport, weight};
 use super::{Group, Sources, V3, World, add, luminance, mul, scale, sub};
 use std::collections::{BTreeMap, HashMap};
 
@@ -24,8 +24,9 @@ impl Transfer {
     }
 }
 
-/// Light over retail's costs this many times light under it.
-const OVER_COST: f32 = 4.0;
+/// A receiver whose link weights sum under this has little model behind it
+/// (a texel under geometry, the model near 0): left out of fit and error.
+const MIN_LINK_WEIGHT: f32 = 0.5;
 const IRLS_PASSES: usize = 8;
 const FILL_PASSES: usize = 4;
 /// Every third chart is held out of the fit.
@@ -36,6 +37,13 @@ pub fn held_out(chart: u32) -> bool {
 pub struct Config {
     pub gains: Vec<f32>,
     pub transfers: Vec<Transfer>,
+    /// Light over retail's costs this many times light under it; the
+    /// held-out median picks one.
+    pub over_costs: Vec<f32>,
+    /// Per receiver: retail's value there is unreliable (a halved texel
+    /// whose 2 by 2 taps disagree). Left out of fit and error, still
+    /// filled. Empty: none.
+    pub flagged: Vec<bool>,
 }
 
 impl Default for Config {
@@ -43,6 +51,8 @@ impl Default for Config {
         Self {
             gains: vec![0.5, 0.7, 0.85, 1.0, 1.15],
             transfers: vec![Transfer::Linear, Transfer::Gamma22],
+            over_costs: vec![1.0, 2.0, 4.0],
+            flagged: Vec::new(),
         }
     }
 }
@@ -69,6 +79,14 @@ pub struct ClusterRow {
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Report {
     pub gain: f32,
+    /// The picked over-cost.
+    pub over_cost: f32,
+    /// Receivers with a target left out of fit and error: flagged, and
+    /// with link weights under [`MIN_LINK_WEIGHT`] (the two may overlap;
+    /// `left_out` is the union).
+    pub flagged: usize,
+    pub low_link: usize,
+    pub left_out: usize,
     pub transfer: Transfer,
     pub scales: Vec<(Group, V3)>,
     /// Held-out charts, fill off.
@@ -98,9 +116,29 @@ struct Candidate {
     median: f32,
     p90: f32,
     gain: f32,
+    over_cost: f32,
     transfer: Transfer,
     scales: Vec<V3>,
     bases: Vec<Solved>,
+}
+
+/// Keeps `c` when its held-out median is lowest (the p90 breaks a tie).
+fn keep_best(best: &mut Option<Candidate>, c: Candidate) {
+    if best
+        .as_ref()
+        .is_none_or(|b| c.median < b.median || (c.median == b.median && c.p90 < b.p90))
+    {
+        *best = Some(c);
+    }
+}
+
+/// Per receiver: its link weights sum under [`MIN_LINK_WEIGHT`].
+fn low_link(t: &Transport) -> Vec<bool> {
+    (0..t.receivers.len())
+        .map(|i| {
+            t.receiver_links.of(i).iter().map(|&l| weight(l)).sum::<f32>() < MIN_LINK_WEIGHT
+        })
+        .collect()
 }
 
 /// Fits every source group of `sources` to `targets` (the retail value
@@ -119,6 +157,18 @@ pub fn fit(
         .map(|&g| Direct::of(world, t, sources, g))
         .collect();
     let interior = interior(t);
+    let flagged = |i: usize| config.flagged.get(i).copied().unwrap_or(false);
+    let low = low_link(t);
+    let counted: Vec<usize> = (0..t.receivers.len())
+        .filter(|&i| targets[i].is_some())
+        .collect();
+    let n_flagged = counted.iter().filter(|&&i| flagged(i)).count();
+    let n_low = counted.iter().filter(|&&i| low[i]).count();
+    let n_left_out = counted.iter().filter(|&&i| flagged(i) || low[i]).count();
+    // Fit and error read these receivers only.
+    let used: Vec<bool> = (0..t.receivers.len())
+        .map(|i| !flagged(i) && !low[i])
+        .collect();
     let mut best: Option<Candidate> = None;
     for &gain in &config.gains {
         let rho = solve::reflectance(t, gain);
@@ -129,41 +179,52 @@ pub fn fit(
                 .map(|x| x.map(|v| transfer.linear(v)))
                 .collect();
             let fit_rows: Vec<usize> = (0..t.receivers.len())
-                .filter(|&i| target[i].is_some() && interior[i] && !held_out(t.receivers[i].chart))
+                .filter(|&i| {
+                    target[i].is_some()
+                        && interior[i]
+                        && used[i]
+                        && !held_out(t.receivers[i].chart)
+                })
                 .collect();
-            let scales = scales(&bases, &target, &fit_rows);
-            let model = model(&bases, &scales, t.receivers.len());
-            let e = errors(&model, &target, |i| held_out(t.receivers[i].chart));
-            if best
-                .as_ref()
-                .is_none_or(|b| e.median < b.median || (e.median == b.median && e.p90 < b.p90))
-            {
-                best = Some(Candidate {
-                    median: e.median,
-                    p90: e.p90,
-                    gain,
-                    transfer,
-                    scales,
-                    bases: bases.clone(),
+            for &over_cost in &config.over_costs {
+                let scales = scales(&bases, &target, &fit_rows, over_cost);
+                let model = model(&bases, &scales, t.receivers.len());
+                let e = errors(&model, &target, |i| {
+                    used[i] && held_out(t.receivers[i].chart)
                 });
+                keep_best(
+                    &mut best,
+                    Candidate {
+                        median: e.median,
+                        p90: e.p90,
+                        gain,
+                        over_cost,
+                        transfer,
+                        scales,
+                        bases: bases.clone(),
+                    },
+                );
             }
         }
     }
     let Candidate {
         gain,
+        over_cost,
         transfer,
         scales,
         bases,
         ..
-    } = best.expect("at least one gain and transfer");
+    } = best.expect("at least one gain, transfer and over-cost");
     let rho = solve::reflectance(t, gain);
     let target: Vec<Option<V3>> = targets
         .iter()
         .map(|x| x.map(|v| transfer.linear(v)))
         .collect();
     let model = model(&bases, &scales, t.receivers.len());
-    let mut held = errors(&model, &target, |i| held_out(t.receivers[i].chart));
-    held.explained = explained(&model, &target, |_| true);
+    let mut held = errors(&model, &target, |i| {
+        used[i] && held_out(t.receivers[i].chart)
+    });
+    held.explained = explained(&model, &target, |i| used[i]);
 
     // The fill: a static direct term whose light and bounce close the gap.
     let gap: Vec<V3> = (0..model.len())
@@ -175,7 +236,7 @@ pub fn fit(
         .zip(&fill.receivers)
         .map(|(m, f)| add(*m, *f))
         .collect();
-    let mut with_fill = errors(&lit, &target, |_| true);
+    let mut with_fill = errors(&lit, &target, |i| used[i]);
     with_fill.explained = held.explained;
 
     let mut clusters: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
@@ -225,6 +286,10 @@ pub fn fit(
     Fitted {
         report: Report {
             gain,
+            over_cost,
+            flagged: n_flagged,
+            low_link: n_low,
+            left_out: n_left_out,
             transfer,
             scales: groups.into_iter().zip(scales.iter().copied()).collect(),
             held_out: held,
@@ -284,9 +349,9 @@ fn interior(t: &Transport) -> Vec<bool> {
 }
 
 /// Per channel: non-negative least squares by iteratively reweighted
-/// passes, light over the target costing [`OVER_COST`] times light under
+/// passes, light over the target costing `over_cost` times light under
 /// it and large residuals down-weighted (Huber).
-fn scales(bases: &[Solved], target: &[Option<V3>], rows: &[usize]) -> Vec<V3> {
+fn scales(bases: &[Solved], target: &[Option<V3>], rows: &[usize], over_cost: f32) -> Vec<V3> {
     let k = bases.len();
     let mut out = vec![[0.0f32; 3]; k];
     for c in 0..3 {
@@ -319,7 +384,7 @@ fn scales(bases: &[Solved], target: &[Option<V3>], rows: &[usize]) -> Vec<V3> {
             let mad = abs.get(abs.len() / 2).copied().unwrap_or(0.0);
             let delta = (1.345 * 1.4826 * mad).max(1.0);
             for (wn, r) in w.iter_mut().zip(&residual) {
-                let asym = if *r > 0.0 { f64::from(OVER_COST) } else { 1.0 };
+                let asym = if *r > 0.0 { f64::from(over_cost) } else { 1.0 };
                 *wn = asym * (delta / r.abs().max(delta));
             }
         }
@@ -491,4 +556,39 @@ fn low_pass(t: &Transport, index: &HashMap<super::transport::Cell, u32>, v: &[V3
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn candidate(over_cost: f32, median: f32, p90: f32) -> Candidate {
+        Candidate {
+            median,
+            p90,
+            gain: 1.0,
+            over_cost,
+            transfer: Transfer::Linear,
+            scales: Vec::new(),
+            bases: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_pick_takes_the_lowest_held_out_median() {
+        let mut best = None;
+        for c in [
+            candidate(1.0, 0.40, 0.9),
+            candidate(2.0, 0.31, 0.8),
+            candidate(4.0, 0.35, 0.5),
+        ] {
+            keep_best(&mut best, c);
+        }
+        assert_eq!(best.as_ref().map(|b| b.over_cost), Some(2.0));
+        // A tie in the median goes to the lower p90; a later equal one does not displace.
+        keep_best(&mut best, candidate(8.0, 0.31, 0.7));
+        assert_eq!(best.as_ref().map(|b| b.over_cost), Some(8.0));
+        keep_best(&mut best, candidate(16.0, 0.31, 0.7));
+        assert_eq!(best.as_ref().map(|b| b.over_cost), Some(8.0));
+    }
 }

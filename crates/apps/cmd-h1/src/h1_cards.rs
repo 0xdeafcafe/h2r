@@ -33,9 +33,8 @@ Renders each Halo 1 level's menu picture from its card camera
 Studio builds the level from the tag store (<data>/tags) under its native
 sandbox and draws the camera at 880x828, the level alone. The picture goes
 to <data>/campaigns/halo1/cards/<level>.png for a campaign level, and for
-a multiplayer map to preview.png in its package (<data>/tags/halo1-mp/h1_<map>/,
-and <data>/maps/h1_<map>/ when Studio converted it), which the package's
-manifest then names. A level the store lacks is skipped and said.
+a multiplayer map to preview.png in its store level's folder
+(<data>/tags/halo1/levels/<map>/), which the map list shows. A level the store lacks is skipped and said.
 
 Studio runs headless (h2-editor --serve, beside this h2 or on PATH) unless
 --socket names a running one. With no GPU adapter the run fails naming it:

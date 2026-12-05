@@ -1,12 +1,9 @@
-//! AI characters use the retail weapon their firing profiles and animations support.
+//! The weapons the AI characters carry, in the scenario's weapon palette.
 
-use crate::ai::h1::H1Ai;
-use h1map::H1Map;
 use map::TagId;
-use map::build::{Block, TagSet};
+use map::build::Block;
 
-use super::{BaseScenario, PALETTE, put_block, u32_at};
-use crate::h2assets::StandIn;
+use super::{PALETTE, put_block};
 use crate::{Result, invalid};
 
 fn field() -> u32 {
@@ -14,65 +11,6 @@ fn field() -> u32 {
         .placement
         .expect("weapon palette");
     u32::from(at)
-}
-
-pub(super) fn base_palette(base: &BaseScenario) -> Result<Vec<TagId>> {
-    base.elements(field(), PALETTE)?
-        .into_iter()
-        .map(|entry| u32_at(entry, 4).map(TagId))
-        .collect()
-}
-
-/// The retail tag an AI weapon's stand-in places: `Ok(None)` for one the swap
-/// keeps (Halo 1's own, converted with the roster as placements are),
-/// `Err(why)` for one it drops.
-fn retail_choice(stand: StandIn) -> std::result::Result<Option<TagId>, String> {
-    match stand {
-        StandIn::Retail(id) => Ok(Some(id)),
-        StandIn::Own => Ok(None),
-        StandIn::Dropped(why) => Err(why),
-    }
-}
-
-/// Look up retail tags before placing converted objects with similar
-/// names. Also collects each resolved tag's authored Halo 1 report
-/// loudness (`weap +0x270`), keyed by the tag path the perception
-/// table's weapon rows reference.
-pub(super) fn retail_tags(
-    h1: &H1Map,
-    ai: &H1Ai,
-    set: &TagSet,
-) -> Result<(Vec<Option<TagId>>, Vec<(String, f32)>)> {
-    let mut tags = Vec::with_capacity(ai.actor_palette.len());
-    let mut loudness = Vec::new();
-    for variant in &ai.actor_palette {
-        let weapon = variant
-            .as_ref()
-            .map(|v| v.weapon.id)
-            .filter(|id| !id.is_none());
-        let Some(id) = weapon else {
-            tags.push(None);
-            continue;
-        };
-        let tag = h1.tag(id)?;
-        let loud =
-            crate::ai::h1::weapon_loudness(h1, tag).map_err(|e| invalid(format!("ai weapon {}: {e}", tag.name)))?;
-        // A weapon the swap leaves out, or one with no retail counterpart
-        // in the map, has no AI weapon here: a named error, not an
-        // unarmed variant. One the swap keeps is Halo 1's own, converted
-        // with the roster (`roster::prepare`), as placements do.
-        let named = |why: String| h1convert::Error::no_rebuild(&h1.header().name, &tag.name, format!("ai weapon: {why}"));
-        let stand = crate::h2assets::stand_in(set, tag).map_err(named)?;
-        let Some(retail) = retail_choice(stand).map_err(named)? else {
-            tags.push(None);
-            continue;
-        };
-        if let Some(name) = set.slots[retail.index()].name.clone() {
-            loudness.push((name, loud));
-        }
-        tags.push(Some(retail));
-    }
-    Ok((tags, loudness))
 }
 
 /// Keep placement indices stable. Multiple variants may share a weapon.
@@ -114,13 +52,6 @@ pub(super) fn install(
 mod tests {
     use super::*;
     use map::build::FixupKind;
-
-    #[test]
-    fn a_kept_ai_weapon_converts_halo1s_own() {
-        assert_eq!(retail_choice(StandIn::Own), Ok(None));
-        assert_eq!(retail_choice(StandIn::Retail(TagId(5))), Ok(Some(TagId(5))));
-        assert_eq!(retail_choice(StandIn::Dropped("gone".into())), Err("gone".into()));
-    }
 
     #[test]
     fn keeps_placed_weapons_and_shares_new_actor_weapons() {

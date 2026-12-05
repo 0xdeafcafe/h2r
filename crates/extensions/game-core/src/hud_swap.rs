@@ -31,7 +31,7 @@
 //! Halo 1 widgets use one offset for all; every other activation puts
 //! back what the table held before the first write ([`Sensor`]).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, RwLock};
 
@@ -69,10 +69,6 @@ pub type SensorTable = [[i16; 2]; SENSOR_MODES];
 /// One converted map's HUD swaps.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MapHud {
-    /// Whether they hold only while converted multiplayer maps are in the
-    /// Halo 1 sandbox (a package's Halo 1 variant; a campaign level's
-    /// always do).
-    pub sandboxed: bool,
     pub swaps: Vec<content::HudSwap>,
     /// Where Halo 1's HUD centres the motion sensor (`hud_sensor`).
     pub sensor: Option<[i16; 2]>,
@@ -225,7 +221,6 @@ pub fn read_table(packages: &Path) -> Table {
                 out.insert(
                     m.base.map.to_ascii_lowercase(),
                     MapHud {
-                        sandboxed: true,
                         swaps: v.hud.clone(),
                         sensor: v.hud_sensor,
                     },
@@ -261,7 +256,6 @@ pub fn read_campaign_table(data_root: &Path) -> Table {
                 out.insert(
                     level.to_owned(),
                     MapHud {
-                        sandboxed: false,
                         swaps: h.hud,
                         sensor: h.sensor,
                     },
@@ -275,15 +269,6 @@ pub fn read_campaign_table(data_root: &Path) -> Table {
 struct HudSwap {
     table: Arc<RwLock<Table>>,
     sensor: Arc<std::sync::Mutex<Sensor>>,
-    /// Campaign levels with a Halo 2-assets map ([`campaign_halo2_levels`]):
-    /// their pairs are the Halo 1 map's datums, so they hold only while
-    /// the campaign's assets are Halo 1's.
-    halo2_levels: Arc<HashSet<String>>,
-}
-
-/// Levels whose stored Halo 2-assets variant uses different HUD datums.
-pub fn campaign_halo2_levels(data_root: &Path) -> HashSet<String> {
-    crate::campaigns::halo2_maps(data_root).into_keys().collect()
 }
 
 fn locked(s: &std::sync::Mutex<Sensor>) -> std::sync::MutexGuard<'_, Sensor> {
@@ -300,7 +285,6 @@ impl hooks::Feature for HudSwap {
         use hooks::points::GAME_ACTIVATE;
         let table = Arc::clone(&self.table);
         let sensor = Arc::clone(&self.sensor);
-        let halo2_levels = Arc::clone(&self.halo2_levels);
         b.raw()
             .before(&GAME_ACTIVATE, "HUD swap", move |c| {
                 let rt = Arc::clone(c.ctx.runtime());
@@ -311,16 +295,11 @@ impl hooks::Feature for HudSwap {
                 let table = table.read().unwrap_or_else(|e| e.into_inner());
                 let key = name.trim().to_ascii_lowercase();
                 let hud = table
-                    .get(&key)
-                    .filter(|h| !h.sandboxed || crate::health::halo1_sandbox())
-                    // The Halo 2-assets map of a campaign level is served.
-                    .filter(|_| {
-                        crate::h1_variants::campaign_assets_halo1() || !halo2_levels.contains(&key)
-                    });
-                // From the map and the choice directly, not `hud::style()`,
+                    .get(&key);
+                // From the map directly, not `hud::style()`,
                 // so the order against the style's game-start observer does
                 // not matter.
-                let style = crate::hud::style_for_map(&name, crate::hud::halo1_chosen());
+                let style = crate::hud::style_for_map(&name);
                 if let Some(h) = hud {
                     match apply(&mut *mem, &h.swaps, style) {
                         Ok(n) if n > 0 => {
@@ -375,7 +354,6 @@ pub fn install(
         .add(&HudSwap {
             table: Arc::new(RwLock::new(table)),
             sensor: Arc::default(),
-            halo2_levels: Arc::new(campaign_halo2_levels(data_root)),
         })
         .map_err(|e| anyhow::anyhow!("hud: {e}"))
 }

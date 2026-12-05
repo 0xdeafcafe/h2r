@@ -68,8 +68,8 @@ pub struct Info {
     pub levels: Option<usize>,
     /// Ours only: Halo 2's progress lives in the profile.
     pub progress: Option<Reached>,
-    /// Halo 1's options as `(label, on Halo 1's choice)`.
-    pub options: Vec<(&'static str, bool)>,
+    /// Halo 1's options as `(label, the choice's name)`.
+    pub options: Vec<(&'static str, &'static str)>,
 }
 
 impl Info {
@@ -87,7 +87,7 @@ impl Info {
 
     /// One of ours: `progress` is the signed-in players' best, merged
     /// per difficulty; `options` are given for Halo 1 only.
-    pub fn ours(b: &Built, progress: &[CampaignProgress], options: Vec<(&'static str, bool)>) -> Self {
+    pub fn ours(b: &Built, progress: &[CampaignProgress], options: Vec<(&'static str, &'static str)>) -> Self {
         let mut finished = [-1i64; 4];
         for p in progress {
             for d in 0..4 {
@@ -131,7 +131,7 @@ impl Info {
         sentences.extend(
             self.options
                 .iter()
-                .map(|(label, h1)| format!("{label}: {}", if *h1 { "Halo 1" } else { "Halo 2" })),
+                .map(|(label, choice)| format!("{label}: {choice}")),
         );
         join_sentences(sentences)
     }
@@ -145,7 +145,7 @@ pub fn infos(
     rows: &[(u32, String)],
     progress: &Progress,
     profiles: &[String],
-    options: &dyn Fn() -> Vec<(&'static str, bool)>,
+    options: &dyn Fn() -> Vec<(&'static str, &'static str)>,
 ) -> Vec<Info> {
     rows.iter()
         .map(|(id, _)| {
@@ -165,10 +165,10 @@ pub fn infos(
 }
 
 /// The Halo 1 options the campaign starts with, from `store`.
-pub fn halo1_options(store: &settings::Store) -> Vec<(&'static str, bool)> {
+pub fn halo1_options(store: &settings::Store) -> Vec<(&'static str, &'static str)> {
     crate::h1_options::CAMPAIGN
         .iter()
-        .map(|o| (o.label, crate::h1_options::is_halo1(store, o)))
+        .map(|o| (o.label, crate::h1_options::current_label(store, o)))
         .collect()
 }
 
@@ -207,11 +207,11 @@ mod tests {
     #[test]
     fn the_pane_says_the_line_the_facts_the_progress_and_the_options() {
         let b = built();
-        let fresh = Info::ours(&b[0], &[], vec![("Assets", true), ("HUD", false)]);
+        let fresh = Info::ours(&b[0], &[], vec![("Sandbox", "Native")]);
         assert_eq!(
             fresh.text(),
             "An ancient ring, and the secret it was built to keep. 2001, Bungie. \
-             10 levels. Reached 1 of 10. Assets: Halo 1. HUD: Halo 2."
+             10 levels. Reached 1 of 10. Sandbox: Native."
         );
         // Two players: the best of each difficulty.
         let a = CampaignProgress {
@@ -232,7 +232,7 @@ mod tests {
              10 levels. Reached 10 of 10, beaten on Heroic."
         );
         // The test campaign: no facts, no options even when given.
-        let t = Info::ours(&b[1], &[], vec![("Assets", true)]);
+        let t = Info::ours(&b[1], &[], vec![("Sandbox", "Halo 2")]);
         assert_eq!(t.facts, None);
         assert!(t.options.is_empty());
         assert_eq!(
@@ -262,7 +262,7 @@ mod tests {
         let progress = Progress::memory();
         progress.finished("Chief", "halo1", 1, 0x1002);
         progress.finished("Arbiter", "halo1", 3, 0x1004);
-        let opts = || vec![("Assets", false), ("HUD", true)];
+        let opts = || vec![("Sandbox", "Halo 2")];
         let infos = infos(&b, &picker.rows, &progress, &["Chief".into()], &opts);
         let names: Vec<&str> = infos.iter().map(|i| i.name.as_str()).collect();
         assert_eq!(names, ["Halo: Combat Evolved", "Halo 2", "Second Campaign (test)"]);

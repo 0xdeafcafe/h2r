@@ -9,14 +9,8 @@
 
 #[path = "bloodgulch_ramp.rs"]
 mod bloodgulch_ramp;
-#[path = "bloodgulch_ring.rs"]
-mod bloodgulch_ring;
 #[path = "collision_engine.rs"]
 mod collision_engine;
-#[path = "disc_maps.rs"]
-mod disc_maps;
-#[path = "fresh.rs"]
-mod fresh;
 #[path = "h1_clusters.rs"]
 mod h1_clusters;
 #[path = "h1_shaders.rs"]
@@ -43,5 +37,7 @@ mod shad_rebuild;
 mod sky_pictures_disc;
 #[path = "store.rs"]
 mod store;
+#[path = "ui_cards_disc.rs"]
+mod ui_cards_disc;
 
 include!("../../../../scripts/it_guard.rs");

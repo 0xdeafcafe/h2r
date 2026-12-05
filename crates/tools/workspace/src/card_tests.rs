@@ -132,17 +132,7 @@ fn card_pictures_go_to_the_campaign_cards_and_the_packages() {
     );
     assert_eq!(
         destinations(&t, "bloodgulch", LevelKind::Multiplayer),
-        vec![t.join("tags/halo1-mp/h1_bloodgulch/preview.png")]
-    );
-    // Studio's conversion's package too, once it has one.
-    std::fs::create_dir_all(t.join("maps/h1_bloodgulch")).unwrap();
-    std::fs::write(t.join("maps/h1_bloodgulch/manifest.toml"), "").unwrap();
-    assert_eq!(
-        destinations(&t, "bloodgulch", LevelKind::Multiplayer),
-        vec![
-            t.join("tags/halo1-mp/h1_bloodgulch/preview.png"),
-            t.join("maps/h1_bloodgulch/preview.png"),
-        ]
+        vec![t.join("tags/halo1/levels/bloodgulch/preview.png")]
     );
     let _ = std::fs::remove_dir_all(&t);
     assert_eq!(CARD_SIZE, [4 * 220, 4 * 207]);

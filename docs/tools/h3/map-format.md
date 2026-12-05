@@ -1,10 +1,10 @@
 # Halo 3 cache maps: container, tags and resource pages
 
-Status: Built for slice 1 of [import.md](import.md) (container, tag index, names, zone and play, pages). Tag contents are not typed yet.
+Status: Built for slice 1 of [import.md](import.md) (container, tag index, names, zone and play, pages). Tag contents are typed in [tags.md](tags.md).
 Code: `crates/tools/h3map/src` (`H3Map::open`, `disc::open_map`, `resource::MapSet`), with `crates/formats/xiso` (`FileSlice`). Tests: `crates/tools/h3map/src/tests.rs`.
 Switch: none. The disc tests are the disc tier (`cargo xtask test --disc -p h3map`); they read `H3_ISO`, or `disc/halo3.iso` in the main checkout, and skip without it.
 
-`h3map` reads Halo 3 Xbox 360 retail cache maps (cache version 11, big-endian) straight from `halo3.iso`: header, four sections, tag index, tag names, and the resource pages `zone` and `play` describe. It stops at bytes: what a tag's fields mean is slice 2.
+`h3map` reads Halo 3 Xbox 360 retail cache maps (cache version 11, big-endian) straight from `halo3.iso`: header, four sections, tag index, tag names, and the resource pages `zone` and `play` describe. It stops at bytes: what a tag's fields mean is [tags.md](tags.md).
 
 ```
 halo3.iso (XGD2) --xiso partition--> maps/<name>.map
@@ -59,7 +59,7 @@ A level's `play` names the shared maps its pages use; `disc::open_set` opens tho
 | stored | the page | stored size and recorded size agree |
 | Deflate | one raw Deflate stream (`flate2`, no zlib header) | inflated length equals the recorded size, one byte more or less is an error |
 
-`zone` lists resources (owner tag, type, a segment index); `play` lists externals, pages and segments. `ResourceEntry::parent` is a tag datum, salt high and index low, and resolves in the owning map's tag table. A segment's fields and the resource entry's three words are kept raw: slices 3 and 8 settle them.
+`zone` lists resources (owner tag, type, a segment index); `play` lists externals, pages and segments. `ResourceEntry::parent` is a tag datum, salt high and index low, and resolves in the owning map's tag table. A segment is 16 bytes: a required page and offset, and an optional page and offset (`Segment::required`, `Segment::optional`; [bitmaps.md](bitmaps.md) uses both). The resource entry's three words are kept raw: slice 8 settles them.
 
 ## Interfaces
 
@@ -91,7 +91,7 @@ Field layouts were re-derived from the retail files. Assembly's retail Halo 3 pl
 
 ## Not verified
 
-- The meaning of the page flags, the segment fields, the resource entry's flags and three words, and the page salt.
+- The meaning of the page flags, the segment's last four bytes, the resource entry's flags and three words, and the page salt.
 - That a tag's extent is its size: it includes padding to the next tag.
 - Locale section contents, string ids, and the zone sets (which resources a level loads together).
 - Campaign levels: the container is the same by the shared maps' headers, but no campaign level has been opened.

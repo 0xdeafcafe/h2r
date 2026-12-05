@@ -693,12 +693,12 @@ pub mod tests {
         let halo1 = crate::campaign_info::Info::ours(
             &st.built[0],
             &[],
-            vec![("Assets", true), ("HUD", true)],
+            vec![("Sandbox", "Halo 1")],
         );
         assert_eq!(
             served(&halo1.text()).as_slice(),
             b"An ancient ring, and the secret it was built to keep. 2001, Bungie. \
-              10 levels. Reached 1 of 10. Assets: Halo 1. HUD: Halo 1.\0"
+              10 levels. Reached 1 of 10. Sandbox: Halo 1.\0"
         );
         let rows = PickerRows::new(Arc::new(st), None);
         for info in rows.infos() {

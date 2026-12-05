@@ -1405,6 +1405,7 @@ dependencies = [
  "h1convert",
  "h1map",
  "h1objects",
+ "h1store",
  "host-dirs",
  "image",
  "libc",
@@ -1425,6 +1426,7 @@ dependencies = [
  "time",
  "toml 0.9.12+spec-1.1.0",
  "vfs",
+ "workspace",
  "xiso",
 ]
 
@@ -3261,6 +3263,7 @@ dependencies = [
  "gfx",
  "guest-layout",
  "h1-contract",
+ "h1store",
  "hooks",
  "hot-render",
  "hot-tags",
@@ -4126,6 +4129,20 @@ dependencies = [
  "timeline",
  "vfs",
  "xiso",
+]
+
+[[package]]
+name = "h3-assets"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "gfx",
+ "h1-assets",
+ "h1store",
+ "h3map",
+ "map",
+ "tags",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -11328,6 +11345,15 @@ name = "xkeysym"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b9cc00251562a284751c9973bace760d86c0276c471b4be569fe6b068ee97a56"
+
+[[package]]
+name = "xma"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "thiserror 2.0.21",
+ "xiso",
+]
 
 [[package]]
 name = "xml-rs"

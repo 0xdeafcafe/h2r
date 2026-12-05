@@ -568,85 +568,60 @@ fn real_disc_base_entry_and_record() {
     }
 }
 
-fn converted_gulch(data: &Path) {
-    let root = data.join("tags");
-    let d = tags::repo::converted::halo1_metadata(&root).join("h1_gulch");
+/// Writes the store's entry of level `stem` (docs/tools/h1/asset-store.md,
+/// "The level entry").
+pub fn store_level(data: &Path, stem: &str, kind: &str, scenario: &str) {
+    let d = content::store::tags_root(data).join("halo1").join("levels");
     std::fs::create_dir_all(&d).unwrap();
-    for (sandbox, seed) in [("h1", 7), ("h2", 9)] {
-        crate::campaigns::store_fixture(
-            &root,
-            &tags::repo::converted::halo1_mp_stem("h1_gulch", sandbox),
-            &body(seed),
-        );
+    let mut entry = toml::Table::new();
+    for (k, v) in [
+        ("stem", stem.to_owned()),
+        ("kind", kind.to_owned()),
+        ("source", "disc".into()),
+        ("sandbox", "halo1".into()),
+        ("scenario", format!("scnr:{scenario}")),
+    ] {
+        entry.insert(k.into(), v.into());
     }
-    let variant = |s: &str, seed: u8| {
-        format!(
-            "[[variant]]\nfile = \"{s}/h1_gulch.map\"\nsha256 = \"{}\"\n\
-             origin = {{ game = \"halo1\", map = \"gulch\", sandbox = \"{s}\", source_sha256 = \"{}\" }}\n",
-            Sha256::of(&body(seed)),
-            Sha256([7; 32])
-        )
-    };
-    std::fs::write(
-        d.join("manifest.toml"),
-        format!(
-            "[package]\nformat = 1\nname = \"Gulch\"\n[base]\nmap = \"h1_gulch\"\nderived = true\n{}{}",
-            variant("h1", 7),
-            variant("h2", 9)
-        ),
-    )
-    .unwrap();
+    std::fs::write(d.join(format!("{stem}.toml")), entry.to_string()).unwrap();
 }
 
 #[test]
-fn a_converted_map_is_served_in_the_sandbox_chosen_per_game() {
-    let t = Temp::new("per-game");
+fn a_store_multiplayer_level_is_one_map_in_the_list() {
+    let t = Temp::new("store-level");
     let data = &t.0;
-    converted_gulch(data);
+    store_level(data, "bloodgulch", "multiplayer", r"levels\test\bloodgulch\bloodgulch");
+    store_level(data, "a10", "campaign", r"levels\a10\a10");
     let r = install(data, &mut disc()).unwrap();
-    let offer = r.installed[0].1;
-    assert_eq!(r.variants.len(), 1, "{r:?}");
-    let (path, pair) = &r.variants[0];
-    assert_eq!(path, &content_path(offer, "h1_gulch"));
-    assert!(path.starts_with("TDATA\\4D530064\\$c\\"), "{path}");
-    assert_ne!(pair.h1.id, pair.h2.id);
-    // The path names the file the install wrote.
+    assert_eq!(r.installed.len(), 1, "{r:?}");
+    let (map, offer, _) = &r.installed[0];
+    assert_eq!(map, "bloodgulch", "named by its scenario");
+    let path = content_path(*offer, "bloodgulch");
+    assert_eq!(r.levels, [(path.clone(), "bloodgulch".to_owned())]);
+    assert!(r.mounts.is_empty(), "the level backend serves it, not a package");
+    // The path names the placeholder the install wrote.
     let host = data.join("disk").join("Partition1").join(path.replace('\\', "/"));
     assert!(host.is_file(), "{}", host.display());
-
-    let cfg = vfs::Config::new(data, HALO2_TITLE);
-    for (p, pair) in &r.variants {
-        cfg.variants.register(p, pair.clone());
-    }
-    let choice = cfg.variants.choice().clone();
-    let mut v = vfs::Vfs::with_storage(cfg).unwrap();
-    let name = format!("{}\\{path}", vfs::DATA_DEVICE);
-    assert_eq!(read(&mut v, &name), body(7));
-    assert!(v.host_file(&name).is_none());
-    choice.set_halo1(false);
-    assert_eq!(read(&mut v, &name), body(9));
-    assert_eq!(v.map_id(&name), pair.h2.id);
+    // Again: the same offer, nothing removed.
+    let again = install(data, &mut disc()).unwrap();
+    assert_eq!(again.installed[0].1, *offer);
+    assert!(again.removed.is_empty());
 }
 
 #[test]
-fn a_reset_removes_the_offer_and_a_missing_sandbox_does_not_use_the_other() {
-    let t = Temp::new("store-reset");
+fn a_store_level_named_as_a_disc_map_is_left_out_and_a_removed_one_goes() {
+    let t = Temp::new("store-clash");
     let data = &t.0;
-    converted_gulch(data);
-    let root = data.join("tags");
-    let marker = tags::repo::converted::marker_path(&root, "h1_gulch_h1");
-    std::fs::remove_file(marker).unwrap();
+    store_level(data, "alpha_h1", "multiplayer", r"levels\test\alpha\alpha");
+    store_level(data, "gulch", "multiplayer", r"levels\test\gulch\gulch");
     let r = install(data, &mut disc()).unwrap();
-    let path = device_path(r.installed[0].1, "h1_gulch");
-    let cfg = vfs::Config::new(data, HALO2_TITLE);
-    cfg.variants.replace(r.variants);
-    let choice = cfg.variants.choice().clone();
-    let mut v = vfs::Vfs::with_storage(cfg).unwrap();
-    assert!(v.open(&path, vfs::OpenOptions::default()).is_err());
-    choice.set_halo1(false);
-    assert_eq!(read(&mut v, &path), body(9));
-    std::fs::remove_dir_all(root.join("maps")).unwrap();
-    assert!(install(data, &mut disc()).unwrap().installed.is_empty());
+    assert_eq!(r.installed.len(), 1, "{r:?}");
+    assert!(r.skipped.iter().any(|s| s.starts_with("alpha:")), "{:?}", r.skipped);
+    let levels = content::store::tags_root(data).join("halo1").join("levels");
+    std::fs::remove_file(levels.join("gulch.toml")).unwrap();
+    let r = install(data, &mut disc()).unwrap();
+    assert!(r.installed.is_empty() && r.levels.is_empty(), "{r:?}");
+    assert_eq!(r.removed.len(), 1);
 }
 
 fn retail_package(data: &Path, dir: &str, name: &str, map: &str, base: &[u8], value: u8) -> MapId {
@@ -758,7 +733,6 @@ fn legacy_choices_migrate_to_independent_disc_and_map_pack_mods() {
         &iso,
         None::<crate::map_override::tests::Upper>,
         None,
-        &[],
     )
     .unwrap();
     let disc_path = format!("{}\\maps\\level.map", vfs::CDROM_DEVICE);

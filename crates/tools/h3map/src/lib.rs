@@ -7,16 +7,27 @@
 //! from `shared.map`, `mainmenu.map` or `campaign.map`. [`disc`] opens a map
 //! on the Xbox 360 disc image.
 //!
+//! [`def`] holds the typed tag definitions (text files in `src/defs/`) and
+//! [`tag`] reads a tag through one into a tree of named values and writes it
+//! back to the bytes it came from; `docs/tools/h3/tags.md` has the details.
+//!
 //! No game data is in this crate or its tests: the tests build invented maps in
 //! memory, and the tests on the owner's disc skip without it. See
 //! `docs/tools/h3/map-format.md` for the format.
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod bitmap;
+pub mod def;
 pub mod disc;
 mod header;
 mod map;
 pub mod resource;
+pub mod tag;
+mod texel;
+pub mod xenos;
+#[cfg(test)]
+mod tag_tests;
 #[cfg(test)]
 mod testing;
 #[cfg(test)]
@@ -24,6 +35,7 @@ mod tests;
 
 pub use header::{Header, MapType, Section, SectionKind};
 pub use map::{FourCc, Group, H3Map, TagEntry, TagId};
+pub use tag::{Tag, Value};
 
 /// A malformed, unsupported or unreadable Halo 3 cache file.
 #[derive(Debug, thiserror::Error)]
@@ -37,6 +49,10 @@ pub enum Error {
     /// The cache version is not the retail Xbox 360 one this reader knows.
     #[error("unsupported cache: {0}")]
     Unsupported(String),
+    /// The image has no pixels in the file (an empty resource slot: the
+    /// engine's built-in default bitmaps).
+    #[error("no pixel data: {0}")]
+    NoData(String),
     /// An address or range falls outside the region it must be in.
     #[error("{what} range {offset:#x}+{size:#x} exceeds {limit:#x}")]
     Bounds {

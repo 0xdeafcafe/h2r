@@ -1,0 +1,15 @@
+[package]
+name = "xma"
+version.workspace = true
+edition.workspace = true
+license = "LGPL-2.1-or-later"
+
+[dependencies]
+thiserror.workspace = true
+
+[dev-dependencies]
+xiso.workspace = true
+flate2 = "1"
+
+[lints]
+workspace = true

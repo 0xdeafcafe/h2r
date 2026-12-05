@@ -410,9 +410,9 @@ fn installed_lists_campaigns_with_maps_and_says_why_not() {
     assert!(!has_installed_halo1(&dir), "a manifest alone is not a campaign");
     std::fs::write(root.join("halo1/a10.map"), b"x").unwrap();
     assert!(!has_installed_halo1(&dir), "a loose map is ignored");
-    store_fixture(&dir.join("tags"), "halo1_campaign_a10_h1", b"x");
+    crate::new_maps::tests::store_level(&dir, "a10", "campaign", r"levels\a10\a10");
     assert!(has_installed_halo1(&dir));
-    store_fixture(&dir.join("tags"), "halo1_campaign_a30_h1", b"x");
+    crate::new_maps::tests::store_level(&dir, "a30", "campaign", r"levels\a30\a30");
     std::fs::write(
         root.join("halo1/import.stamp"),
         concat!(
@@ -600,12 +600,11 @@ fn map_file_of(scenario: &str) -> String {
 /// list holds the ten levels in play order with their names; each level's
 /// start record (`0x19c270` by the campaign and map id the menu selects)
 /// names a scenario path that `0x214db0` turns into `d:\maps\<level>.map`;
-/// and `vfs::CampaignMapsBackend`, given [`host_maps`], serves exactly the
-/// converted file there. The import's stamp and `source/` folder beside the
-/// maps change nothing.
+/// and the store's level entry names that scenario, which the VFS's level
+/// backend builds on open (`vfs::level_map`). The import's stamp and
+/// `source/` folder beside the levels change nothing.
 #[test]
 fn a_halo1_import_is_picked_started_and_served() {
-    use vfs::Backend;
     let dir = std::env::temp_dir().join(format!("h2-campaigns-h1chain-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     // The disc: retail maps only.
@@ -631,7 +630,7 @@ fn a_halo1_import_is_picked_started_and_served() {
         ("d40", "The Maw"),
     ];
     for (l, _) in levels {
-        store_fixture(&data.join("tags"), &format!("halo1_campaign_{l}_h1"), format!("converted {l}").as_bytes());
+        crate::new_maps::tests::store_level(&data, l, "campaign", &format!(r"levels\{l}\{l}"));
     }
     std::fs::write(h1.join("import.stamp"), "converter=1\n").unwrap();
     std::fs::write(h1.join("source/manifest.txt"), "x").unwrap();
@@ -666,33 +665,17 @@ fn a_halo1_import_is_picked_started_and_served() {
         b.levels.iter().map(|l| l.map_id).collect::<Vec<_>>()
     );
 
-    // The VFS as boot builds it: our maps over the disc.
-    let state = State {
-        built: built.clone(),
-        selection: Selection::default(),
-        progress: Progress::memory(),
-        cards: Default::default(),
-    };
-    let maps = host_maps(&data, &state);
-    assert_eq!(maps.len(), 10);
-    let mut fs = vfs::CampaignMapsBackend::new(vfs::DirDiscBackend::open(&disc).unwrap(), maps);
+    // Each level starts at the store's scenario, the file the game opens
+    // being the level the store holds.
+    let stored = crate::sandbox::store_levels(&data);
     for l in &b.levels {
         // The menu's start: the selected map id, the campaign fixed to it.
         let scenario = lookup(&start, b.campaign_id, l.map_id).expect("a start record");
+        assert_eq!(scenario, format!("levels\\{0}\\{0}", l.map));
         let file = map_file_of(scenario);
         assert_eq!(file, format!("d:\\maps\\{}.map", l.map));
-        let path = file.strip_prefix("d:\\").unwrap();
-        let want = format!("converted {}", l.map);
-        let meta = fs.stat(path).unwrap_or_else(|e| panic!("{path}: {e:?}"));
-        assert_eq!(meta.end_of_file, want.len() as u64, "{path}");
-        let mut buf = vec![0u8; want.len()];
-        assert_eq!(fs.read_at(path, 0, &mut buf).unwrap(), want.len());
-        assert_eq!(buf, want.as_bytes(), "{path}");
+        assert!(stored.iter().any(|s| s.map() == l.map && s.scenario == scenario), "{file}");
     }
-    // The disc's own maps are still the disc's.
-    let mut buf = [0u8; 15];
-    fs.read_at("maps\\mainmenu.map", 0, &mut buf).unwrap();
-    assert_eq!(&buf, b"retail mainmenu");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

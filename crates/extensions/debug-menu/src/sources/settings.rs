@@ -29,9 +29,9 @@ const GROUPS: [(&str, &str, &[&str]); 8] = [
     ("theater", "Theater", &["theater."]),
     ("superbounce", "Superbounce", &["superbounce."]),
     (
-        "halo1",
-        "Halo 1",
-        &["halo1.", "campaign.halo1", "multiplayer.halo1"],
+        "sandbox",
+        "Sandbox",
+        &["game.sandbox", "halo1."],
     ),
     (
         "modes",
@@ -206,7 +206,7 @@ mod tests {
         let labels: Vec<_> = rows.iter().map(|r| r.label.as_str()).collect();
         assert_eq!(
             labels,
-            ["Video", "Controls", "Co-op", "Skulls", "Superbounce", "Halo 1", "Other"]
+            ["Video", "Controls", "Co-op", "Skulls", "Superbounce", "Sandbox", "Other"]
         );
         assert_eq!(row(&rows, "Video").edit, Edit::Open("settings/video".into()));
         assert_eq!(row(&rows, "Video").about, "2 settings");
@@ -250,8 +250,8 @@ mod tests {
         let rows = page(&mut g, "settings/other");
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].label, "Brand new");
-        assert_eq!(group_of("halo1.hud"), 6);
-        assert_eq!(group_of("campaign.halo1_assets"), 6);
+        assert_eq!(group_of("halo1.anything"), 6);
+        assert_eq!(group_of("game.sandbox"), 6);
         assert_eq!(group_of("campaign.other"), 7);
         assert_eq!(group_of("zzz.q"), 8);
     }

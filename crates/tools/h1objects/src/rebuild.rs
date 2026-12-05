@@ -1325,10 +1325,8 @@ fn drive_from_halo_1(r: &mut Record, v: &VehicleSpec, flight: Option<[f32; 11]>)
 /// base holds. The Halo 1 vehicle keeps its model, collision, seats and
 /// markers; the counterpart supplies the gears, engine, steering, ground
 /// and hover laws and the friction and hover points' tuning
-/// ([`copy_drive`], [`copy_point_tuning`]). The same pairs as
-/// `h1campaign::h2assets::SWAPS`, which swaps the whole vehicle in the
-/// Halo 2 variant. A vehicle no row names has none
-/// ([`drive_counterpart`]).
+/// ([`copy_drive`], [`copy_point_tuning`]). A vehicle no row names has
+/// none ([`drive_counterpart`]).
 pub const DRIVE_COUNTERPARTS: &[(&[&str], &[&str])] = &[
     (&["rwarthog"], &["objects\\vehicles\\warthog\\warthog"]),
     (&["rocket warthog"], &["objects\\vehicles\\warthog\\warthog"]),

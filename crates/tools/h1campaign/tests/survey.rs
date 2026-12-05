@@ -16,8 +16,6 @@
 //!   count retail `ai_place` calls pass (docs/tools/h1/ai/ai.md, Spawning);
 //! - `per_bsp_scenario_blocks`, `per_bsp_blocks_on_05a`: the scenario
 //!   blocks retail keeps one element per BSP of, and their contents;
-//! - `donor_survey`: which retail map holds each character and object 05a
-//!   lacks, and whether `tags::schema` copies its tree;
 //! - `h1_bsp_switch_volumes`, `h2_bsp_switch_volumes`: where each game
 //!   keeps its BSP switch trigger volumes;
 //! - `lifepod_use`: how Halo 1's scripts and placements use the lifepods
@@ -709,118 +707,6 @@ fn per_bsp_blocks_on_05a() {
                     }
                     o += 4;
                 }
-            }
-        }
-    }
-}
-
-/// Per retail map, which of the characters and objects 05a lacks it holds,
-/// whether `tags::schema::transplant` takes its tree onto 05a, and how
-/// many tags, `snd!` tags and bytes the tree adds (the donor choice for
-/// `h1campaign::donor`).
-#[test]
-#[ignore = "reads the Halo 2 disc"]
-fn donor_survey() {
-    let wanted: &[(&[u8; 4], &str)] = &[
-        (b"char", "objects\\characters\\hunter\\ai\\hunter"),
-        (
-            b"char",
-            "objects\\characters\\floodcombat_human\\ai\\flood_combat_human",
-        ),
-        (
-            b"char",
-            "objects\\characters\\floodcombat_elite\\ai\\floodcombat_elite",
-        ),
-        (
-            b"char",
-            "objects\\characters\\flood_infection\\ai\\flood_infection",
-        ),
-        (
-            b"char",
-            "objects\\characters\\floodcarrier\\ai\\flood_carrier",
-        ),
-        (b"char", "objects\\characters\\monitor\\ai\\monitor"),
-        (
-            b"char",
-            "objects\\characters\\sentinel_aggressor\\ai\\sentinel_aggressor_halo1",
-        ),
-        (b"vehi", "objects\\vehicles\\insertion_pod\\insertion_pod"),
-    ];
-    let path = disc("H2_DISC", "halo2.iso");
-    let mut iso = xiso::Xiso::open(BufReader::new(File::open(&path).unwrap())).unwrap();
-    let entries: Vec<_> = iso
-        .entries()
-        .unwrap()
-        .into_iter()
-        .filter(|e| !e.is_dir && e.path.ends_with(".map"))
-        .collect();
-    let base_e = entries
-        .iter()
-        .find(|e| e.path.ends_with("/05a_deltaapproach.map"))
-        .unwrap()
-        .clone();
-    let base_bytes = iso.read(&base_e).unwrap();
-    let schema = tags::schema::Schema::builtin();
-    for e in &entries {
-        let f = e.path.rsplit('/').next().unwrap().to_string();
-        if !f.as_bytes()[0].is_ascii_digit() {
-            continue;
-        }
-        let bytes = iso.read(e).unwrap();
-        let mut m = map::Map::from_reader(Cursor::new(bytes.as_slice())).unwrap();
-        // Any sentinel character too: the Halo 1 one does not copy.
-        let sentinels: Vec<String> = m
-            .tags()
-            .iter()
-            .filter(|t| t.group == map::FourCC(*b"char"))
-            .filter_map(|t| t.name.clone())
-            .filter(|n| n.contains("sentinel") && !wanted.iter().any(|w| w.1 == n))
-            .collect();
-        let sentinels: Vec<(&[u8; 4], &str)> =
-            sentinels.iter().map(|n| (b"char", n.as_str())).collect();
-        for (g, name) in wanted.iter().chain(&sentinels) {
-            let Some(t) = m
-                .tags()
-                .iter()
-                .find(|t| t.group == map::FourCC(**g) && t.name.as_deref() == Some(name))
-                .cloned()
-            else {
-                continue;
-            };
-            let mut base = map::Map::from_reader(Cursor::new(base_bytes.as_slice())).unwrap();
-            let mut set = map::build::TagSet::from_map(&mut base).unwrap();
-            let before = set.slots.len();
-            match tags::schema::transplant::transplant(schema, &mut m, t.id, &mut set).unwrap() {
-                Ok(done) => {
-                    let sounds = set.slots[before..]
-                        .iter()
-                        .filter(|s| {
-                            s.tag
-                                .as_ref()
-                                .is_some_and(|t| t.group == map::FourCC(*b"snd!"))
-                        })
-                        .count();
-                    let bytes: u64 = set.slots[before..]
-                        .iter()
-                        .filter_map(|s| match &s.tag.as_ref()?.payload {
-                            map::build::TagPayload::Built(b) => Some(b.tree_len()),
-                            _ => None,
-                        })
-                        .sum();
-                    println!(
-                        "{f}: {name}: {} tags added ({sounds} snd!), {bytes:#x} metadata bytes, raw {:?}, {} dropped",
-                        done.added.len(),
-                        done.raw,
-                        done.dropped.len()
-                    );
-                }
-                Err(r) => println!(
-                    "{f}: {name}: refused: {:?}",
-                    r.iter()
-                        .take(3)
-                        .map(|r| format!("{} {} {:?}", r.group, r.name, r.detail))
-                        .collect::<Vec<_>>()
-                ),
             }
         }
     }

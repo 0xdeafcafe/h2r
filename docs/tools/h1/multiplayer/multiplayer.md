@@ -2,12 +2,14 @@
 
 Status: **Partly built.** Converted maps are confirmed in the game by the
 owner. Each section says what is **Built** (with its proof) and what is
-design only. This applies the rules
-of [campaign.md](../campaign/campaign.md) to multiplayer: Halo 2's engine runs
+design only. The maps reach the game through the tag store: `h2 import
+halo1` converts each map's assets and level into it, and the game builds
+the level for the sandbox in force when it loads
+([asset-store.md](../asset-store.md)). This applies the rules of
+[campaign.md](../campaign/campaign.md) to multiplayer: Halo 2's engine runs
 everything (physics, AI, rendering, game types); Halo 1's health bar and
-shield model are kept in the Halo 1 setting. Both settings retain Halo 1's
-health packs, overshields and active camouflage. Halo 1's assets are the
-default, with a setting to use Halo 2's.
+shield model come with Halo 1's sandbox. Both sandboxes keep Halo 1's
+health packs, overshields and active camouflage.
 
 Like every import, this reads the user's own disc (`disc/halo1.iso`). No
 map bytes, tag dumps or extracted assets are in the repository. Tests use
@@ -18,17 +20,16 @@ invented data, or read real maps at run time in `#[ignore]` tests
 
 - Halo 1's multiplayer maps appear in Halo 2's multiplayer map list and
   play with Halo 2's game types.
-- **Setting, Halo 1 maps sandbox: Halo 1 (default) / Halo 2.**
+- **Setting `game.sandbox`: Native (the map's own, Halo 1) / Halo 1 /
+  Halo 2** ([asset-store.md](../asset-store.md), "Settings").
   - **Halo 2:** Halo 2's weapons, vehicles, bipeds, health and shields.
-    Halo 1's weapon and vehicle spawns become their nearest Halo 2
-    equivalents (table below).
+    Halo 1's weapon and vehicle spawns take their roles' Halo 2 rows
+    (`content/core/sandboxes/halo2.sandbox.yaml`).
   - **Halo 1:** Halo 1's weapons, vehicles and biped, converted to Halo 2
     tags and running on Halo 2's physics, with a health bar and health
     packs from the health subsystem ([campaign.md](../campaign/campaign.md) §6).
-- The import writes both variants of every map. The setting picks which one
-  is served. It is chosen per game, on the pregame screen next to the map
-  and game type options, and applies at the map's next load with no
-  restart ("Serving the chosen sandbox" below).
+- It is chosen per game, on the pregame screen next to the map and game
+  type options, and applies at the map's next load with no restart.
 
 ## Pipeline
 
@@ -37,28 +38,13 @@ disc/halo1.iso ─▶ <mp map>.map (cache v5, zlib)
                     │  h1map: header, index, scenario MP parts, sbsp
                     ▼
             Halo 1 data (in memory)
-                    │  h1convert: per part, Halo 1 → Halo 2
+                    │  h1convert, h1objects, h1-assets: per part, Halo 1 → Halo 2 tags
                     ▼
-   retail Halo 2 MP map (the base) + converted sbsp/ltmp, sky, placements
-                    │  map::build (TagSet from the base)
+   tag store: halo1\ assets + the level's scenario and BSPs, <store>/halo1/levels/<map>.toml
+                    │  on load: closure through the sandbox table, build (level_sandbox)
                     ▼
-   tag store levels h1_<map>_h1 and h1_<map>_h2 ─▶ guest content offer
+   image for (level, sandbox) ─▶ the vfs level backend ─▶ guest content offer
 ```
-
-**The base.** Each converted map starts from a retail Halo 2 multiplayer
-map, which supplies the globals, the Halo 2 sandbox (weapons, vehicles,
-bipeds, item and vehicle collections), the UI and everything else a
-multiplayer level needs. The converter replaces its structure BSP,
-lightmap and sky, and rewrites its scenario's multiplayer placements.
-
-**Pinned base, either load-test outcome.** `TagSet::from_map` pins every
-base tag at its address and keeps the index tail. The converter never adds
-a tag slot: it gives the base's existing `sbsp` and `ltmp` slots new
-`Built` payloads in a new BSP section, and grows only blocks (spawn points,
-flags, equipment) through fixups or the scenario editor's metadata append.
-So it works whether or not `h2 map testbuild`'s `fresh` variant loads.
-The Halo 1 sandbox adds tags: `TagSet::add_tag` grows a pinned set's
-index and keeps its tail (below, "Halo 1 sandbox").
 
 ## Halo 1 data read (**Built**)
 
@@ -175,10 +161,10 @@ piece by piece, grows by each piece's own blocks once, six gate planes a
 piece, six gate nodes a level leaf it is put in and the references its
 copied leaves carry, and by nothing else).
 
-## Halo 2 sandbox table (**Built** as `h1convert::sandbox`)
+## Halo 2 sandbox rows (`content/core/sandboxes/halo2.sandbox.yaml`)
 
-Halo 1 items are recognised by plain words in their tag path; the Halo 2
-item is found in the base map by the words in its tag name.
+A Halo 1 placement takes its role's row in the Halo 2 sandbox file
+([asset-store.md](../asset-store.md), "The sandbox table"):
 
 | Halo 1 | Halo 2 | Why |
 |---|---|---|
@@ -193,53 +179,26 @@ item is found in the base map by the words in its tag name.
 | Shotgun | Shotgun | |
 | Flamethrower | Shotgun | Close-range role; Halo 2 has none |
 | Frag grenade, plasma grenade | Same | |
-| Overshield, active camouflage | **Built** from Halo 1 | Native Halo 2 powerup types and rebuilt item collections |
-| Warthog, Ghost, Scorpion, Banshee | Same | A collection is built when the base lacks one ([Vehicles](#vehicles)) |
+| Overshield, active camouflage | Halo 1's, converted | Native Halo 2 powerup types |
+| Warthog, Ghost, Scorpion, Banshee | Same | ([Vehicles](#vehicles)) |
 | Rocket warthog | Gauss warthog | The user's decision |
-| Health pack | **Built** from Halo 1 | The engine has a native health pickup (type 5) |
+| Health pack | Halo 1's, converted | The engine has a native health pickup (type 5) |
 | Ammo pickups | Dropped | Halo 2 has no ammo pickups |
 | Double speed, full-spectrum vision | Dropped | Unused on Xbox maps |
 
-**Precision variants (the user's rule, data in `sandbox::PRECISION`).** A
-Halo 1 assault rifle spawn is the SMG by default and the battle rifle when
-the game variant is a precision one: its primary starting weapon is the
-battle rifle, carbine or sniper rifle (`PRECISION_STARTING_WEAPONS`).
-`h2_equivalent_precision` gives the precision item. See "Precision
-variants (**Built**)" below for how the choice is made at game start.
+**Precision variants (the user's rule).** A Halo 1 assault rifle spawn is
+the SMG by default and the battle rifle when the game variant is a
+precision one: its primary starting weapon is the battle rifle, carbine or
+sniper rifle. The sandbox file holds it as a `when: precision` row.
 
-### Precision variants (**Built**: `apply::precision_swaps`, `boot::precision`)
-
-- **The converter** places the default (the SMG) and records each swap
-  in the package manifest, on the Halo 2 sandbox variant:
-  `precision = [{ from = <SMG itmc datum>, to = <BR itmc datum> }]`. A
-  row is recorded only when its default item comes from that row alone
-  (`sandbox::default_sources`), so every netgame item naming `from` came
-  from an assault rifle. The fresh build's prune keeps each `to`
-  collection even when nothing places it. The swaps are not part of the
-  `MapId`.
-- **The hook** runs before the game activates (`0x18f000`, options in
-  `eax`). The map's tags are loaded by then: `aim_assist` writes weapon
-  tags at the same point. No item has spawned yet, because the netgame
-  equipment spawner `0x15aad0` has one caller, the per-tick update
-  `0x15ae70`. That is called only from `0x15c189` in `0x15c150`, which
-  the game tick calls at `0x13803c`.
-- **What the hook reads:**
-  - the options' game type (`+0`, 2 multiplayer);
-  - the starting weapon, byte `+0x134+0xd6` (battle rifle 3, sniper
-    rifle 10, carbine 13);
-  - the loaded map's name (`0x547898`);
-  - the scenario (`0x4e0350`), whose netgame equipment is at `+0x120`
-    (count, address; `0x90` an element). Each element's item reference
-    is at `+0x58`: the group, then the datum at `+0x5c`.
-- **What the hook writes:**
-  - in a precision variant, every item naming `from` names `to`;
-  - in any other variant, `to` goes back to `from`, because the scenario
-    stays in memory between games on the same map;
-  - the write happens in guest memory only, and only when the target is
-    a loaded tag of the item's group (`tag_get_checked`).
-- **The swap table** is read at boot from `<data>/tags/halo1-mp/*/manifest.toml`
-  (the `h2` variant of each package), keyed by `base.map`. The hook is
-  idle in the Halo 1 sandbox, which places Halo 1's assault rifle.
+`boot::precision` swaps the items at game start (before `0x18f000`, the
+game's activation; no item has spawned then, since the netgame equipment
+spawner `0x15aad0` runs only from the per-tick update): in a precision
+variant every netgame item naming `from` names `to`, in any other `to`
+goes back to `from`, in guest memory only. Its table is read from the
+package manifests under `<data>/maps` (`precision = [{ from, to }]`); a
+level built from the store does not fill it yet
+([asset-store.md](../asset-store.md), slice 7, "Not in it").
 
 ## Bot shotgun range (Built)
 
@@ -413,7 +372,7 @@ Moved to [Halo 1 multiplayer: converting a map](multiplayer-convert.md#convertin
 
 ## Halo 1 options (**Built**, tests only: `boot::h1_options`, `boot::h1_options_row`)
 
-Moved to [Halo 1 multiplayer: converting a map](multiplayer-convert.md#halo-1-options-built-tests-only-booth1_options-booth1_options_row).
+The "Sandbox" row and `game.sandbox`: [asset-store.md](../asset-store.md), "Settings".
 
 ## Vehicles
 
@@ -451,27 +410,21 @@ Moved to [Halo 1 multiplayer: vehicles and what is not placed](multiplayer-vehic
   prefetches the template's model; the cost is a possible first-frame
   hitch, not a missing model.
 
-## Importing (**Built**: `cli::h1_import`)
+## Importing (**Built**: `h2 import halo1`)
 
-Every Halo 1 multiplayer map on the disc, in both sandboxes, is converted
-by `h2 import halo1`, and by `h2 play` itself when the disc is there:
+Every Halo 1 multiplayer map on the disc goes into the tag store through
+`h2 import halo1`, and through `h2 play` itself when the disc is there
+([asset-store.md](../asset-store.md), "Import CLI"):
 
 1. Put your Halo: Combat Evolved disc image next to the Halo 2 one as
    `halo1.iso` (`disc/halo1.iso` beside `disc/halo2.iso`).
-2. `cargo h2 play disc/halo2.iso`. The first start converts the disc's
-   maps (and the campaign), a line each: `halo1: [n/N] multiplayer
-   bloodgulch (Halo 1 sandbox): done (<seconds> s)`.
-3. The maps are `h1_<map>` in the multiplayer map list, under Halo 1's
-   names (Blood Gulch, Hang 'Em High, ...). The
-   `multiplayer.halo1_sandbox` setting picks which variant plays (Halo 1's
-   objects by default); the pregame screen changes it per game, from the
-   map's next load.
+2. `cargo h2 play disc/halo2.iso`. The first start imports the disc:
+   assets once, then each level's entry under `<data>/tags/halo1/levels/`.
+3. Each multiplayer level is one map in the list, named by its scenario
+   (`bloodgulch`). `game.sandbox` picks the sandbox it is built for; the
+   pregame screen changes it per game, from the map's next load.
 
-The importer stores each variant as `h1_<map>_h1` or `h1_<map>_h2`.
-The store writes a `<stem>.converted` marker for each completed variant.
-The import stamp, converter version, and `--no-halo1` and `H2_HALO1=0`
-controls are in [campaign.md](../campaign/campaign.md) §10. `h2 h1 convert` exports
-one map to the directory chosen with `--out`.
+`--no-halo1` and `H2_HALO1=0` skip the import before boot.
 
 ## On the stats site and in the viewers (**Built**: `cli::live_halo1`)
 
@@ -486,23 +439,23 @@ changed.
 
 ## The setting and the map list (**Built**)
 
-- **Row:** `multiplayer.halo1_sandbox`, a choice `halo1` (default) /
-  `halo2`, one `settings::Def` in `boot::setting_defs`, on the Halo 1
-  options screen from the Game Setup dialog ("Halo 1 options" above).
-- **Packaging:** `boot::new_maps` checks the store marker against the
-  variant hash and registers one content offer per map with a
-  `patch.lvl` record for 1.0.
-- **Where the choice happens:** the setting selects a sandbox at boot.
-  The pregame screen can change it, and the VFS applies the choice on
+- **Row:** `game.sandbox` (`native` / `halo1` / `halo2`), one
+  `settings::Def` in `game_core::setting_defs`, on the "Sandbox" page the
+  Game Setup dialog opens ([asset-store.md](../asset-store.md), "Settings").
+- **Packaging:** `game_core::new_maps` registers one content offer per
+  multiplayer level of the store with a `patch.lvl` record for 1.0, and
+  its path with the vfs level backend (`sandbox::level_paths`).
+- **Where the choice happens:** the setting selects the sandbox at boot;
+  the pregame screen can change it, and the level backend builds for it on
   the map's next open.
-- **Names (decided):** converted maps are `h1_<map>` (`h1_beavercreek`:
-  Halo 2 has its own `beavercreek`), with Halo 1's display name in the
-  list.
-- **In the map select (built):** a new map whose name starts `h1_` is
-  listed under **Halo: CE** ([map-select.md](../../../extensions/game/map-select.md)).
-- **Identity (built):** one list ID per Halo 1 map, whichever
-  variant (`Package::list_key`, above); the `MapId` (content hash)
-  differs per variant; online, the host's variant is used.
+- **Names:** a level's map is its scenario's basename (`bloodgulch`), listed
+  under that name. A name a disc map has (Halo 1's
+  `beavercreek`, Halo 2's Beaver Creek) stays the disc's: that level is
+  left out of the list.
+- **In the map select:** a store level's offer is listed under **Halo: CE**
+  ([map-select.md](../../../extensions/game/map-select.md)).
+- **Identity:** one list ID per level, from its stem; the image's
+  `LevelId` differs per sandbox.
 
 ## Halo 1 sandbox (**Built**: `convert::halo1`, `h1objects::sandbox`)
 

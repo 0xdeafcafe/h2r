@@ -29,9 +29,7 @@ use settings::{Choice, Kind, Store};
 
 use crate::clankers::{self, Want};
 use crate::h1_options;
-use crate::h1_options_row::LOBBY_MAP;
 use crate::layout_glue::ReadGm;
-use crate::map_select::{self, Category};
 use crate::skulls_mp::{self, Role};
 use crate::ui_kit::ids;
 
@@ -91,7 +89,7 @@ pub fn strings() -> Vec<(u32, String)> {
             ));
         }
     }
-    strings.push((HALO1_ID, "Halo 1 Options: On".into()));
+    strings.push((HALO1_ID, "Sandbox: Other Game".into()));
     for count in 1..=MAX_SKULLS {
         strings.push((HALO1_ID + count as u32, format!("Skulls: {count}")));
     }
@@ -170,11 +168,12 @@ fn plan(retail: [bool; PANEL_ROWS], quick: Option<&[u32]>, extra: &[u32]) -> [Sl
     slots
 }
 
-fn halo1_active(map: Option<Category>, store: &Store) -> bool {
-    map == Some(Category::Halo1)
-        && h1_options::MULTIPLAYER
-            .iter()
-            .any(|row| h1_options::is_halo1(store, row))
+/// Whether the lobby's game is in another game's sandbox than its map's
+/// own (`game.sandbox` is not `native`), whatever the map.
+fn halo1_active(store: &Store) -> bool {
+    h1_options::MULTIPLAYER
+        .iter()
+        .any(|row| h1_options::current(store, row) != 0)
 }
 
 fn visible(m: &dyn GuestMemory, widget: u32) -> bool {
@@ -271,9 +270,8 @@ impl LobbyOptions {
 
     fn extra_options(&self, cx: &Cx) -> Vec<u32> {
         let mp = skulls_mp::shared();
-        let (map, role, own_skulls) = cx.read(|m| {
+        let (role, own_skulls) = cx.read(|m| {
             let mem = ReadGm(m);
-            let map = m.u32(LOBBY_MAP).ok();
             let role = skulls_mp::role_in(&mem);
             let own_skulls = mp
                 .filter(|_| !matches!(role, Role::Guest { .. }))
@@ -281,14 +279,14 @@ impl LobbyOptions {
                     let (profiles, _) = crate::skulls::profiles_or_default(&mem);
                     mp.chosen_for(&profiles).len()
                 });
-            (map, role, own_skulls)
+            (role, own_skulls)
         });
         let bots = if self.bots && !matches!(role, Role::Guest { .. }) {
             Want::read(&self.store)
         } else {
             Want::OFF
         };
-        let halo1 = halo1_active(map.and_then(map_select::selected_category), &self.store);
+        let halo1 = halo1_active(&self.store);
         let skulls = if mp.is_some() && matches!(role, Role::Guest { class: 2 }) {
             self.live
                 .as_ref()
@@ -454,11 +452,11 @@ mod tests {
         };
         assert!(option_ids(Want::OFF, false, 0).is_empty());
         assert_eq!(texts(&option_ids(bots, false, 0)), ["Clankers: 4, Normal"]);
-        assert_eq!(texts(&option_ids(Want::OFF, true, 0)), ["Halo 1 Options: On"]);
+        assert_eq!(texts(&option_ids(Want::OFF, true, 0)), ["Sandbox: Other Game"]);
         assert_eq!(texts(&option_ids(Want::OFF, false, 1)), ["Skulls: 1"]);
         assert_eq!(
             texts(&option_ids(bots, true, MAX_SKULLS)),
-            ["Clankers: 4, Normal", "Halo 1 Options: On", "Skulls: 3"]
+            ["Clankers: 4, Normal", "Sandbox: Other Game", "Skulls: 3"]
         );
         assert_eq!(
             texts(&option_ids(
@@ -475,24 +473,19 @@ mod tests {
     }
 
     #[test]
-    fn halo1_summary_uses_either_multiplayer_choice_on_a_converted_map() {
-        use crate::setting_defs::{HALO1, HALO2};
+    fn the_sandbox_line_shows_while_another_games_sandbox_is_chosen() {
+        use crate::setting_defs::{SANDBOX_HALO1, SANDBOX_HALO2, SANDBOX_NATIVE};
         use settings::Value;
 
-        let defs = [h1_options::SANDBOX.def, h1_options::HUD.def];
-        let store = Store::defaults(&defs);
-        assert!(!halo1_active(Some(Category::Halo2), &store));
-        assert!(!halo1_active(None, &store));
-
-        for def in defs {
-            store.set(def.key, Value::Int(HALO2)).unwrap();
+        let def = h1_options::SANDBOX.def;
+        let store = Store::defaults(&[def]);
+        assert!(!halo1_active(&store), "native");
+        for v in [SANDBOX_HALO1, SANDBOX_HALO2] {
+            store.set(def.key, Value::Int(v)).unwrap();
+            assert!(halo1_active(&store), "{v}");
         }
-        assert!(!halo1_active(Some(Category::Halo1), &store));
-        for def in defs {
-            store.set(def.key, Value::Int(HALO1)).unwrap();
-            assert!(halo1_active(Some(Category::Halo1), &store), "{}", def.key);
-            store.set(def.key, Value::Int(HALO2)).unwrap();
-        }
+        store.set(def.key, Value::Int(SANDBOX_NATIVE)).unwrap();
+        assert!(!halo1_active(&store));
     }
 
     /// The lobby mode's lines come first and, with the options' lines, never

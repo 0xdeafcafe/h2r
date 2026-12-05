@@ -1144,8 +1144,8 @@ So such a map takes edits at the source, not as patches (**Design**):
   whose source hash differs is a named error, never applied or dropped
   silently.
 - In the editor a converted map opens like any map; saving a mesh edit
-  writes the overlay and runs the conversion again
-  (`crates/apps/studio/src/app/convert.rs`), so no write class or growth
+  writes the overlay and the level is imported again
+  (`h2 import halo1 --only`), so no write class or growth
   limit applies and the structure's collision can be rebuilt
   (modeling-targets.md, "Structure collision", step 3) with every dependent table regenerated.
 - Lightmaps follow the same three policies; a Halo 1 page is R5G6B5,

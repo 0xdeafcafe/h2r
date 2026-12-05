@@ -150,19 +150,9 @@ fn campaign_levels_read_their_hud_files() {
     assert_eq!(
         t["a10"],
         MapHud {
-            sandboxed: false,
             swaps: swaps(),
             sensor: Some([45, -43])
         }
-    );
-    // A Halo 2-assets map beside it (written by the import) is not read as
-    // a level of its own, and marks the level as having one.
-    assert!(campaign_halo2_levels(&dir).is_empty());
-    crate::campaigns::store_fixture(&dir.join("tags"), "halo1_campaign_a10_h2", b"map");
-    assert_eq!(read_campaign_table(&dir).len(), 1);
-    assert_eq!(
-        campaign_halo2_levels(&dir),
-        std::collections::HashSet::from(["a10".to_owned()])
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -234,7 +224,6 @@ fn the_swap_plans_after_the_live_options() {
     r.add(&HudSwap {
         table: Arc::default(),
         sensor: Arc::new(std::sync::Mutex::new(Sensor { retail: None })),
-        halo2_levels: Arc::default(),
     })
     .unwrap();
     let text = r.build(&hooks::Base).unwrap().text();

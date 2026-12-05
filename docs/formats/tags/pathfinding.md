@@ -4,7 +4,7 @@ Status: Built. Code: `crates/formats/tags/src/pathfinding.rs` (layout), `crates/
 
 Halo 2's AI walks on *sectors*: convex polygons joined by *links*. A
 structure BSP carries them. Halo 1 maps don't, so a Halo 1 converter has to
-generate them from collision. `h2 h1 convert` writes generated
+generate them from collision. `h2 import halo1` writes generated
 pathfinding into each converted campaign BSP (`crates/tools/h1campaign`,
 [campaign.md](../../tools/h1/campaign/campaign.md) §9); multiplayer maps still leave
 `sbsp+0xc4` empty ([multiplayer.md](../../tools/h1/multiplayer/multiplayer.md)). This page is the layout as retail levels

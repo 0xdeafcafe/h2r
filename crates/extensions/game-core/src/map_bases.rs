@@ -620,7 +620,6 @@ mod tests {
             &iso,
             None,
             Some(&over),
-            &[],
         )
         .unwrap();
         assert!(crate::map_override::map_id(&mut v, "level").is_some());

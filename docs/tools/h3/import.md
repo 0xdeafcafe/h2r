@@ -1,7 +1,7 @@
 # Halo 3 in the tag store: one map, Halo 2 engine
 
-Status: Design. Nothing is built; "Slices" is the build order.
-Code: none yet. Planned: `crates/tools/h3map` (reader), `crates/formats/xma` (XMA2 decoder), a `halo3\` importer beside `crates/tools/h1store`.
+Status: Design; slices 1 and 2 are built ([map-format.md](map-format.md), [tags.md](tags.md)). "Slices" is the build order.
+Code: `crates/tools/h3map` (reader, typed definitions: [tags.md](tags.md)); planned, `crates/formats/xma` (XMA2 decoder), a `halo3\` importer beside `crates/tools/h1store`.
 Switch: none. The level takes the `game.sandbox` setting like a Halo 1 level ([asset-store.md](../h1/asset-store.md)).
 
 A Halo 3 (Xbox 360) multiplayer map, read from the owner's `halo3.iso`, has its visible assets imported once into the tag store under `halo3\`, beside Halo 2's and Halo 1's. The level then builds on load like a Halo 1 level. It is drawn with Halo 3's own materials ported natively and lit by Halo 3's own SH lighting through Halo 2's renderer, under Halo 2 fog, with a Halo 1, Halo 2 or (later) Halo 3 sandbox. The Halo 3 executable is not recompiled or decompiled: it is the spec for the native ports, read in Ghidra.
@@ -76,7 +76,7 @@ Not used: projects derived from leaked builds, a decompilation of retail `defaul
 | 0 | `default.xex` in a Ghidra project (XEXLoaderWV built for our pinned Ghidra), functions exported | Function count and the render entry points named |
 | 1 | `h3map`: disc partition, header, sections, tag index, names, zone/play pages, shared maps | Every page of Guardian decompresses to its recorded size |
 | 2 | Typed definitions: `scnr`, `sbsp`, `sLdT`, `mode`, `bitm`, `rm*`, `rmt2`, `rmdf`, `rmop`, `skya`, `coll`, `phmo`, `scen` | Byte-identical round trip per tag |
-| 3 | Bitmaps: untiling and formats into `bitm` | Studio render of Guardian's bitmaps |
+| 3 | Bitmaps: untiling and formats into `bitm` ([bitmaps.md](bitmaps.md); partly built) | Studio render of Guardian's bitmaps |
 | 4 | Geometry and collision into `sbsp`, MOPP regenerated | Walk the BSP headless |
 | 5 | SH into the lightmap bundle (with the lighting work) | Studio render against a Halo 3 capture |
 | 6 | Material families: `shader`, `terrain`, `decal`, `halogram` | Per-family render checks |
@@ -89,6 +89,6 @@ The store's `halo1` prefix, folder names and `Game` enum are parameterised befor
 ## Not verified
 
 - The codec table in `ugh!` and that every Guardian sound is XMA2.
-- The Deflate wrapper on every page kind and the mip-tail packing of tiled bitmaps.
+- The Deflate wrapper on every page kind, and the layout of interleaved bitmaps ([bitmaps.md](bitmaps.md), "Not verified").
 - The SH order and space of `sLdT` data, read from the tags rather than from names.
 - Stringid decoding; tag names come from the file-name table.
