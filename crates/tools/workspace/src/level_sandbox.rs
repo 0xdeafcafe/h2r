@@ -61,7 +61,7 @@ pub use vfs::level_map::NATIVE;
 
 /// The version of this build's own steps (the swaps, the per-build parts):
 /// part of every built image's id.
-pub const SANDBOX_BUILD_VERSION: u32 = 1;
+pub const SANDBOX_BUILD_VERSION: u32 = 2;
 /// Extension of an image's entry.
 pub const ENTRY_EXT: &str = "entry";
 
@@ -353,6 +353,12 @@ impl TagSource for Dyn<'_> {
     }
     fn groups(&self) -> Vec<map::TagGroup> {
         self.0.groups()
+    }
+    fn low_detail_region(
+        &mut self,
+        key: &TagKey,
+    ) -> tags::repo::Result<Option<tags::repo::LowDetail>> {
+        self.0.low_detail_region(key)
     }
 }
 

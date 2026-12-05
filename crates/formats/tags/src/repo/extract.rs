@@ -210,6 +210,9 @@ pub struct MapSource<'s, R> {
     /// Arrays an edit replaced in the bytes of a tag it grew, as (address,
     /// byte length) ([`MapSource::add_replaced`]).
     replaced: Vec<(u32, u32)>,
+    /// The map's low-detail region, read on first use (`Some(None)`: the
+    /// map has none).
+    low_detail_region: Option<Option<super::LowDetail>>,
 }
 
 impl<'s, R: Read + Seek> MapSource<'s, R> {
@@ -247,6 +250,7 @@ impl<'s, R: Read + Seek> MapSource<'s, R> {
             groups,
             raws: HashMap::new(),
             bsp_memory: HashMap::new(),
+            low_detail_region: None,
             keep_raw: false,
             own_file,
             kept: Vec::new(),
@@ -960,6 +964,18 @@ impl<R: Read + Seek> TagSource for MapSource<'_, R> {
 
     fn groups(&self) -> Vec<map::TagGroup> {
         self.groups.clone()
+    }
+
+    /// Every tag of a map indexes the map's own region.
+    fn low_detail_region(&mut self, key: &TagKey) -> Result<Option<super::LowDetail>> {
+        if !self.by_key.contains_key(key) {
+            return Ok(None);
+        }
+        if self.low_detail_region.is_none() {
+            let bytes = self.low_detail()?;
+            self.low_detail_region = Some((!bytes.is_empty()).then(|| super::LowDetail::new(bytes)));
+        }
+        Ok(self.low_detail_region.clone().flatten())
     }
 }
 

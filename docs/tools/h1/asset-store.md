@@ -265,6 +265,14 @@ the same sequence block, and shared between tags it would sit in the
 first bitmap's bytes, outside every other's, where `tags::DecodedTag`
 refuses it.
 
+A Halo 1 level has no low-detail region of its own, and each retail Halo 2
+bitmap it reaches indexes the region of the map its copy came from (a
+bitmap common to many maps has a copy per map). `h1store::View` reports
+each copy's region (`TagRepo::low_detail_of`), and the build cuts the
+pictures out and lays the level's own region
+([low-detail-region.md](../../formats/tags/low-detail-region.md)); a
+picture no region holds fails the build, naming the bitmap.
+
 | In the key (`content::LevelInputs`) | Changes when |
 |---|---|
 | scenario key | another level |
