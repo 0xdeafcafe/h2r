@@ -352,6 +352,44 @@ fn the_ground_far_behind_a_high_caster_is_lit() {
     assert_eq!(px(&pixels, 7, 28), GREY, "ground far behind the caster");
 }
 
+/// A tile's depth covers its sphere alone, and a caster is drawn whole: a
+/// triangle outside that depth range is held at its end, not clipped. A
+/// slab hung 0.6 to 1 unit above the sphere's centre is wholly nearer the
+/// light than the sphere's light-facing side; clipped away, it shaded
+/// nothing, and the plate under it stayed lit.
+#[test]
+fn a_caster_outside_the_tiles_depth_range_is_clamped_not_clipped() {
+    let Some(ctx) = test_gpu() else { return };
+    let mut plate = Geometry::default();
+    plate.quad([[-3.0, -3.0, 2.0], [3.0, -3.0, 2.0], [3.0, 3.0, 2.0], [-3.0, 3.0, 2.0]], [0.0, 0.0, 1.0]);
+    let mut slab = Geometry::default();
+    slab.cuboid([-0.4, -0.4, 2.6], [0.4, 0.4, 3.0]);
+    let (plate_mesh, slab_mesh) = (plate.mesh(&ctx), slab.mesh(&ctx));
+    let (centre, radius) = ([0.0, 0.0, 2.0], 0.5);
+    let caster = SunCaster {
+        id: 1,
+        centre,
+        radius,
+        screen_diameter: screen_diameter(&TOP_DOWN, SIZE, centre, radius),
+        towards_light: [0.0, 0.0, 1.0],
+        strength: 1.0,
+        rows: 1,
+    };
+    let mut shadows = SunShadows::new(&ctx.device, ATLAS);
+    let (pixels, work) = render(
+        &ctx,
+        &mut shadows,
+        &[caster],
+        &[(1, &slab_mesh)],
+        &[receiver(&plate, &plate_mesh)],
+        GREY,
+    );
+    assert_eq!(work.receiver_draws, 1);
+    // Pixel (32, 32) is (0.06, -0.06): under the slab, at full gate and strength.
+    assert!(px(&pixels, 32, 32)[0] <= 3, "the plate under the slab is shaded: {:?}", px(&pixels, 32, 32));
+    assert_eq!(px(&pixels, 48, 32), GREY, "the plate beside it is lit");
+}
+
 /// A structure part as a receiver: its mesh from the loaded world, with
 /// the sphere around its bounds.
 fn world_receiver<'a>(

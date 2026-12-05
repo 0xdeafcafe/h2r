@@ -325,7 +325,7 @@ The tests (`setup::overlay`) work the facial, channel and transition overlays an
 |---|---|---|
 | `CacheFull` | `lighting::cache`: `0x0003ddd0` gives -1 | the object |
 | `BspLight` | `lighting::refresh`: body `+0xd0` past the structure's `+0x22c` | object, index, count |
-| `SampleDue` | `lighting::refresh`: the light sample pass did not refresh a root whose record is due a `0x0003dfe0` sample, or a sampled record (`+2`) that is not both lit (`+3`) and held (body `+0xc1` bit 0), so retail rebuilds its `+0x54` | object, record, last sample frame `+8`, frame, `+2`, `+3`, period, pixels, and the cause: the pass did not run (`NotRun`), no lightmap store (`Store`), or the port stopped (`Port`, its `light_constants::Error`) |
+| `SampleDue` | `lighting::refresh`: the light sample pass did not refresh a root whose record is due a `0x0003dfe0` sample, or a sampled record (`+2`) that is not both lit (`+3`) and held (body `+0xc1` bit 0), so retail rebuilds its `+0x54`. The frame path (records held) keeps a record sampled before: it draws with its last valid lighting while the sample retries, and only a record never sampled is refused | object, record, last sample frame `+8`, frame, `+2`, `+3`, period, pixels, and the cause: the pass did not run (`NotRun`), no lightmap store (`Store`), or the port stopped (`Port`, its `light_constants::Error`) |
 | `ChildOwner` | `lighting::refresh`: a child's record is not its own when it copies its root's | object, owner |
 | `RecordOwner` | `sections::prepare_model`: the record's `+4` after the copies | object, owner |
 | `History` | `sections::pick`: a third-person model in a view outside 0 to 3 | body |
@@ -342,7 +342,7 @@ The pass takes each visible handle that is drawn (not suppressed, opacity above 
 
 A root whose saved palette the setup reuses this frame is not refreshed, as retail's setup does not call `0x0003db00` for it (`0x0004b7ae`): its record names the object, has a palette (`+0x4c`), its view's LOD byte (`+0xbc`) is set and its token (`+0x50`) is this frame's and view's (`palette_reused`). The pass records it as done.
 
-The pass and `frame_models` take an object's fade at the same distance, so a root the frame path draws past retail's disappear distance is sampled there too. A drawn root the pass skipped would keep an old sample, which its refresh finds due (`SampleDue`), and draw nothing.
+The pass and `frame_models` take an object's fade at the same distance, so a root the frame path draws past retail's disappear distance is sampled there too. A drawn root the pass skipped keeps its old sample, which its refresh finds due (`SampleDue`): the frame path draws it with that sample while it retries, and refuses only a root never sampled.
 
 The pass ends as retail's setup does for each object it draws, with `0x0004bac2`: the record that names the object gets the frame as its last-used frame (`+0xc`, `stamp_used`). The staged setup's own writes are not kept, so the pass makes the stamp. The next frame's `0x0003dfe0` then finds the record used the frame before (`+0xc` at most 1 behind), and a lit record blends rather than copies.
 

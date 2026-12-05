@@ -771,6 +771,19 @@ impl GpuWorld {
         self.programs.as_mut().is_some_and(ProgramSet::discard_sun)
     }
 
+    /// Notes the world's sun for the walk (`glamour::note_sun`, which the
+    /// Sun Glare and the clouds read) under every Lighting value: the sky
+    /// tag's direction through the live override (`sun_live`, a render-only
+    /// override of the direction and strength, the tag's own when none is
+    /// set). `None`, and none noted, when the world has no sun bake.
+    pub fn note_sun(&self) -> Option<[f32; 3]> {
+        let tag = self.sun.as_ref().and(self.programs.as_ref()).and_then(ProgramSet::sun_direction);
+        if let Some(tag) = tag {
+            crate::sun_live::note_tag(tag);
+        }
+        crate::glamour::note_world_sun(tag, crate::sun_live::direction)
+    }
+
     /// One view's sun: the cascades fitted to `camera` (the lens the view
     /// shows, [`crate::camera::display_camera`]) and the block the
     /// programs read for `view`, with `casters` (the scene's objects,
@@ -786,19 +799,8 @@ impl GpuWorld {
         &self, view: &ViewInputs, camera: &RenderCamera, casters: &[crate::sun_tiles_gpu::SunMesh],
         lights: &[crate::local_shadows::Candidate],
     ) -> Option<SunFrame> {
-        let sun = match self.sun.as_ref() {
-            Some(sun) => sun,
-            None => {
-                crate::glamour::note_sun(None);
-                return None;
-            }
-        };
-        let tag_to_sun = self.programs.as_ref()?.sun_direction()?;
-        // The live sun (`sun_live`): a render-only override of the direction
-        // and strength, the tag's own when none is set.
-        crate::sun_live::note_tag(tag_to_sun);
-        let to_sun = crate::sun_live::direction(tag_to_sun);
-        crate::glamour::note_sun(Some(to_sun));
+        let sun = self.sun.as_ref()?;
+        let to_sun = self.note_sun()?;
         let camera = &crate::immersive::walk_cover_or(*camera);
         let cascades_drawn = {
             let draw = crate::immersive::walk_eyes().map(|w| w.draw);

@@ -3,17 +3,21 @@
 //! (`FrameScene::nearby_casters`, from `scene_extract::layout::
 //! nearby_casters` over the sim's objects): the roots in its frustum and
 //! those outside it whose shadow reaches it. A view with a caster above
-//! retail's draw threshold gets one stage after its last opaque stage.
+//! retail's draw threshold gets one stage before its first layer-7 stage
+//! (`contact::anchors`, where retail draws its object shadows; the view's
+//! last opaque stage when it has no base layer).
 //!
 //! The stage is the sun tiles' pass (`sun_tiles_gpu::SunShadows`, the
 //! design in docs/rewrites/native-render/lighting/vibey-lighting-sun.md): each caster's skinned
 //! mesh is drawn into its tile of one depth atlas along its lighting
 //! sample's direction, and its receivers multiply the scene's colour
-//! against the tile at the guest's W-buffer depth. The frame's first
-//! stage plans every view's tiles and draws the changed ones; each stage
-//! then draws its own view's receivers: the structure parts of the
-//! view's clusters (`sun_casters::WorldReceivers::shadow_parts`), and
-//! nothing else. Retail projects an object's shadow on the environment
+//! against the tile at the guest's W-buffer depth. The tile is fitted to
+//! the skinned mesh's own sphere ([`sun_casters::tight_sphere`]). The
+//! frame's first stage plans every view's tiles, then skins and uploads
+//! only the casters whose tiles the plan draws again; each stage then
+//! draws its own view's receivers: the structure parts of the view's
+//! clusters and placements (`sun_casters::WorldReceivers::shadow_parts`),
+//! and nothing else. Retail projects an object's shadow on the environment
 //! and never on objects, the caster's own body included; a body re-skinned
 //! as a receiver also differs from the body the frame drew (another
 //! variant, LOD and pose source), so its depth test drew dark streaks and
@@ -22,7 +26,8 @@
 //! A scene with no caster models or no world receivers for its map
 //! (`sun_casters::models_for`, `world_for`) draws no object shadow: the
 //! map's objects or BSP have not loaded for it. Shadows Off
-//! (`options::Shadows::Off`, Settings graphics.shadows) plans no stage.
+//! (`options::Shadows::Off`, Settings graphics.shadows) plans no stage, and
+//! neither does the Dynamic lighting, whose cascades carry the casters.
 //! Glamour on (Settings graphics.glamour) deepens each caster's strength
 //! (`glamour::shadow_strength`; docs/rewrites/native-render/post/glamour.md,
 //! "Depth and contact"); off, the strength is retail's.
@@ -30,15 +35,17 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use frame_scene::{D24_SCALE, FrameScene, NodeMatrix, RenderCamera, ViewKind};
+use frame_scene::{D24_SCALE, FrameScene, LayerOwner, NodeMatrix, RenderCamera, View, ViewKind};
 use frame_types::{Slot, SlotAt};
 use gfx::external::{ExternalAttachments, ExternalEncoded};
 
 use super::{Cameras, GUEST, guest_rect, last_stages, nothing, texel_viewport};
 use crate::program::ViewInputs;
 use crate::stage::{FrameOp, Stage, StageWork};
+use crate::lighting::Lighting;
+use crate::model::Model;
 use crate::options::Shadows;
-use crate::sun_casters::{self, CasterMesh, DRAW_THRESHOLD, ReceiverMesh, SharedModels, SharedWorld, WorldReceivers};
+use crate::sun_casters::{self, CasterMesh, DRAW_THRESHOLD, ReceiverMesh, SharedModels, SharedWorld, Skinned, WorldReceivers};
 use crate::sun_tap;
 use crate::sun_tiles::{ATLAS_EDGE, SunCaster, SunPlan, SunWork, floats_hash};
 use crate::sun_tiles_gpu::{ReceiverPass, SunFrame, SunMesh, SunReceiver, SunShadows, TilePass};
@@ -49,24 +56,32 @@ use crate::sun_tiles_gpu::{ReceiverPass, SunFrame, SunMesh, SunReceiver, SunShad
 pub const RECEIVER_DEPTH_BIAS: f32 = 0.005;
 
 /// The object-shadow stage of each game view with casters, by the index
-/// of its last opaque op. Empty when Shadows is Off, the scene has no
-/// caster, or no caster models or world receivers are offered for its map.
+/// of the op it follows ([`super::contact::anchors`]). Empty when Shadows
+/// is Off, the scene has no caster, or no caster models or world receivers are offered for its map.
+/// The Dynamic `lighting` shadows objects in its cascades, which would
+/// darken the same ground twice with these tiles: it plans none.
 /// `glamour`: the Glamour row is on, and the shadows are deepened.
 pub(crate) fn plan(
     ops: &[FrameOp],
     cameras: &Cameras,
     scene: &Arc<FrameScene>,
     shadows: Shadows,
+    lighting: Lighting,
     glamour: bool,
 ) -> Vec<(usize, SlotAt, Box<dyn Stage>)> {
-    if shadows == Shadows::Off || !scene.nearby_casters.iter().any(|(_, c)| casts(c.strength)) {
+    if shadows == Shadows::Off
+        || lighting == Lighting::Dynamic
+        || !scene.nearby_casters.iter().any(|(_, c)| casts(c.strength)) {
         return Vec::new();
     }
     let epoch = scene.id.map_epoch;
     let (Some(models), Some(world)) = (sun_casters::models_for(epoch), sun_casters::world_for(epoch)) else {
         return Vec::new();
     };
-    let anchors = last_stages(ops, |s| matches!(s, Slot::Opaque));
+    // Before the view's first layer-7 stage, where retail draws its object
+    // shadows; a view with no base layer takes its last opaque stage.
+    let before_seven = super::contact::anchors(ops);
+    let last = last_stages(ops, |s| matches!(s, Slot::Opaque));
     let mut views = Vec::new();
     for (index, v) in scene.views.iter().enumerate() {
         if v.key.kind != ViewKind::Game
@@ -74,7 +89,9 @@ pub(crate) fn plan(
         {
             continue;
         }
-        let Some(&(at, _)) = anchors.iter().find(|(_, view)| *view == v.key.view) else { continue };
+        let Some(&(at, _)) = [&before_seven, &last].into_iter().find_map(|a| a.iter().find(|(_, view)| *view == v.key.view)) else {
+            continue;
+        };
         let Some(camera) = cameras.get(v.key.view) else { continue };
         let Some(rect) = guest_rect(&camera) else { continue };
         views.push((at, ShadowView { index: index as u32, key: v.key.view, camera, rect }));
@@ -161,13 +178,21 @@ fn shared_prepared(draw: Option<u64>, scene: &Arc<FrameScene>) -> SharedPrepared
     slot
 }
 
-/// `c`'s tile caster in scene view `index`, sized for the largest view of
-/// it among `sights` ([`sun_casters::sight_diameter`]) on a view `height`
-/// pixels tall, its strength deepened when `glamour` is on.
-fn sun_caster(index: u32, c: &frame_scene::NearbyCaster, sights: &[RenderCamera], height: u32, glamour: bool) -> SunCaster {
-    let (centre, radius) = c.sphere;
+/// `c`'s tile caster in scene view `index`, fitted to `sphere` (the
+/// skinned mesh's, [`sun_casters::tight_sphere`]) and sized for the largest
+/// view of it among `sights` ([`sun_casters::sight_diameter`]) on a view
+/// `height` pixels tall, its strength deepened when `glamour` is on.
+fn sun_caster(
+    index: u32,
+    c: &frame_scene::NearbyCaster,
+    sphere: ([f32; 3], f32),
+    sights: &[RenderCamera],
+    height: u32,
+    glamour: bool,
+) -> SunCaster {
+    let (centre, radius) = sphere;
     SunCaster {
-        id: (u64::from(index) << 32) | u64::from(c.handle),
+        id: caster_id(index, c),
         centre,
         radius,
         screen_diameter: sun_casters::sight_diameter(sights, height, centre, radius),
@@ -253,36 +278,72 @@ fn posed(nodes: &[NodeMatrix]) -> bool {
 }
 
 impl FrameShadows {
-    /// Plans every view's tiles on `device` for targets of `size`, uploads
-    /// the casters and receivers, and prepares the tiles' pass.
+    /// Plans every view's tiles on `device` for targets of `size`, then
+    /// skins and uploads the casters whose tiles it draws again, and
+    /// prepares the tiles' pass. A caster whose pose, sphere and model are
+    /// as they were keeps its tile's sphere without being skinned
+    /// ([`Fit`]).
     fn prepare(&self, device: &wgpu::Device, size: (u32, u32)) -> Prepared {
         let scene = &*self.scene;
         let models = &*self.models;
-        let mut casters = Vec::new();
-        let mut meshes = Vec::new();
-        // Each caster's skinned mesh, kept to measure for `render.sun_tiles`.
-        let mut shapes: Vec<Shape> = Vec::new();
-        for (n, view) in self.views.iter().enumerate() {
-            let height = view.rect.3 * size.1 / GUEST.1;
-            for (_, c) in scene.nearby_casters.iter().filter(|(i, c)| *i == view.index && casts(c.strength)) {
-                let Some(model) = models.model(c.definition) else { continue };
-                if !posed(&c.nodes) {
-                    continue;
+        let mut cands: Vec<Cand<'_>> = Vec::new();
+        {
+            let mut fits = FITS.lock().unwrap_or_else(|e| e.into_inner());
+            let mut seen = Vec::new();
+            for (n, view) in self.views.iter().enumerate() {
+                let height = view.rect.3 * size.1 / GUEST.1;
+                for (_, c) in scene.nearby_casters.iter().filter(|(i, c)| *i == view.index && casts(c.strength)) {
+                    let Some(model) = models.model(c.definition) else { continue };
+                    if !posed(&c.nodes) {
+                        continue;
+                    }
+                    let id = caster_id(view.index, c);
+                    let key = fit_key(c, scene.id.map_epoch);
+                    seen.push(id);
+                    let kept = fits.get(&id).filter(|fit| fit.key == key).map(|fit| fit.sphere);
+                    let (sphere, skinned) = match kept {
+                        Some(sphere) => (sphere, None),
+                        None => {
+                            // Triangles reaching past the sphere the object has are left out.
+                            let skinned = sun_casters::skin_within(model, &c.nodes, Some(c.sphere));
+                            sun_casters::report_skin(c.definition, &skinned);
+                            let sphere = sun_casters::tight_sphere(&skinned.mesh);
+                            fits.insert(id, Fit { key, sphere });
+                            (sphere, Some(skinned))
+                        }
+                    };
+                    let Some(sphere) = sphere else { continue };
+                    let caster = sun_caster(view.index, c, sphere, &self.sights[n], height, self.glamour);
+                    cands.push(Cand { n, c, model, caster, skinned });
                 }
-                // Triangles reaching past the sphere the tile is fitted to are left out.
-                let skinned = sun_casters::skin_within(model, &c.nodes, Some(c.sphere));
-                sun_casters::report_skin(c.definition, &skinned);
-                let Some(mesh) = upload(device, &skinned.mesh) else { continue };
-                let caster = sun_caster(view.index, c, &self.sights[n], height, self.glamour);
-                shapes.push(Shape { id: caster.id, handle: c.handle, definition: c.definition, sphere: c.sphere, dropped: skinned.far, mesh: skinned.mesh });
-                meshes.push((caster.id, mesh));
-                casters.push((n, caster));
             }
+            fits.retain(|id, _| seen.contains(id));
         }
         let shadows = shadows_for(device);
         let mut held = shadows.lock().unwrap_or_else(|e| e.into_inner());
-        let list: Vec<SunCaster> = casters.iter().map(|(_, c)| *c).collect();
+        let list: Vec<SunCaster> = cands.iter().map(|k| k.caster).collect();
         let mut plan = held.plan(&list);
+        // Only a tile the plan draws again needs its mesh, unless
+        // `render.sun_tiles` has asked for the meshes' measures.
+        let measure = sun_tap::asked();
+        let mut meshes: Vec<(u64, SunMesh)> = Vec::new();
+        let mut shapes: Vec<Shape> = Vec::new();
+        for tile in &plan.tiles {
+            let Some(k) = cands.iter_mut().find(|k| k.caster.id == tile.id) else { continue };
+            let mut facts = None;
+            if tile.redraw || measure {
+                let skinned = k.skinned.take().unwrap_or_else(|| sun_casters::skin_within(k.model, &k.c.nodes, Some(k.c.sphere)));
+                if tile.redraw
+                    && let Some(mesh) = upload(device, &skinned.mesh)
+                {
+                    meshes.push((tile.id, mesh));
+                }
+                if measure {
+                    facts = Some((skinned.mesh, skinned.far));
+                }
+            }
+            shapes.push(Shape { id: tile.id, handle: k.c.handle, definition: k.c.definition, sphere: k.c.sphere, facts });
+        }
         let refs: Vec<(u64, &SunMesh)> = meshes.iter().map(|(id, m)| (*id, m)).collect();
         let tiles = held.prepare_tiles(device, &mut plan, &refs).unwrap_or_else(|why| {
             logging::error_once!(target: "native_render", "frame graph: object shadow tiles {why:?}; the tiles are not drawn");
@@ -292,11 +353,13 @@ impl FrameShadows {
         drop(held);
         sun_tap::publish(snapshot(scene.id.frame, atlas_edge, &plan, &shapes));
         let mut receivers = vec![Vec::new(); self.views.len()];
-        for (n, caster) in &casters {
+        for k in &cands {
+            let caster = &k.caster;
             if !plan.tiles.iter().any(|t| t.id == caster.id) {
                 continue;
             }
-            let v = &scene.views[self.views[*n].index as usize];
+            let n = k.n;
+            let v = &scene.views[self.views[n].index as usize];
             let mut on = Vec::new();
             for part in receiver_parts(&*self.world, scene, v, caster) {
                 if let Some(mesh) = world_mesh(device, &part.mesh) {
@@ -304,11 +367,50 @@ impl FrameShadows {
                 }
             }
             if !on.is_empty() {
-                receivers[*n].push((caster.id, offscreen(&self.sights[*n], caster.centre, caster.radius), on));
+                receivers[n].push((caster.id, offscreen(&self.sights[n], caster.centre, caster.radius), on));
             }
         }
         Prepared { shadows, plan, tiles, receivers }
     }
+}
+
+/// The key a caster's tile is planned under: the scene view in the high
+/// 32 bits, the object's handle in the low.
+fn caster_id(index: u32, c: &frame_scene::NearbyCaster) -> u64 {
+    (u64::from(index) << 32) | u64::from(c.handle)
+}
+
+/// What a caster's [`Fit`] was made from: its nodes, its sim sphere, its
+/// definition and the map.
+fn fit_key(c: &frame_scene::NearbyCaster, map_epoch: u64) -> u64 {
+    let nodes = floats_hash(bytemuck::cast_slice(&c.nodes));
+    let [x, y, z] = c.sphere.0;
+    let own = [x.to_bits(), y.to_bits(), z.to_bits(), c.sphere.1.to_bits(), c.definition];
+    nodes ^ floats_hash(bytemuck::cast_slice(&own)).rotate_left(17) ^ map_epoch.rotate_left(41)
+}
+
+/// A caster's tile sphere, kept while what it was made from is. It is the
+/// sphere of the skinned mesh, so keeping it saves skinning a caster the
+/// planner will not draw again.
+#[derive(Clone, Copy)]
+struct Fit {
+    key: u64,
+    /// `None`: the mesh has no triangle, and the caster has no tile.
+    sphere: Option<([f32; 3], f32)>,
+}
+
+/// Each tiled caster's [`Fit`], by its planner id, across frames.
+static FITS: std::sync::LazyLock<Mutex<HashMap<u64, Fit>>> = std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// One caster of the frame: its scene caster, its model, its tile caster
+/// and the mesh skinned while fitting it, when it was fitted this frame.
+struct Cand<'a> {
+    /// Into the frame's `views`.
+    n: usize,
+    c: &'a frame_scene::NearbyCaster,
+    model: &'a Model,
+    caster: SunCaster,
+    skinned: Option<Skinned>,
 }
 
 /// A caster's skinned mesh and what it came from.
@@ -316,10 +418,11 @@ struct Shape {
     id: u64,
     handle: u32,
     definition: u32,
+    /// The object's own sphere, which the skin's guard measures against.
     sphere: ([f32; 3], f32),
-    /// Triangles the skin's guard left out.
-    dropped: u32,
-    mesh: CasterMesh,
+    /// The skinned mesh and the triangles the guard left out, measured
+    /// only while `render.sun_tiles` asks ([`sun_tap::asked`]).
+    facts: Option<(CasterMesh, u32)>,
 }
 
 /// `plan`'s tiles as `render.sun_tiles` reports them.
@@ -338,7 +441,7 @@ fn snapshot(frame: u64, atlas_edge: u32, plan: &SunPlan, shapes: &[Shape]) -> su
                 towards_light: t.towards_light,
                 strength: t.strength,
                 redrawn: t.redraw,
-                mesh: shape.map(|s| sun_tap::mesh_facts(&s.mesh, &t.rows, s.sphere, s.dropped)),
+                mesh: shape.and_then(|s| s.facts.as_ref().map(|(mesh, dropped)| sun_tap::mesh_facts(mesh, &t.rows, s.sphere, *dropped))),
             }
         })
         .collect();
@@ -356,8 +459,25 @@ pub(crate) fn atlas_for(device: &wgpu::Device) -> Option<wgpu::Texture> {
 /// What `caster`'s tile is multiplied onto in view `v`: the structure
 /// parts of the view's clusters. No object receives, the caster included:
 /// retail projects object shadows on the environment only.
-fn receiver_parts(world: &dyn WorldReceivers, scene: &FrameScene, v: &frame_scene::View, caster: &SunCaster) -> Vec<ReceiverMesh> {
-    world.shadow_parts(scene.clusters_of(v), caster)
+fn receiver_parts(world: &dyn WorldReceivers, scene: &FrameScene, v: &View, caster: &SunCaster) -> Vec<ReceiverMesh> {
+    world.shadow_parts(scene.clusters_of(v), &view_placements(scene, v), caster)
+}
+
+/// The instanced placements `v` draws layer items for, ascending: the
+/// scene's own list of them.
+fn view_placements(scene: &FrameScene, v: &View) -> Vec<u16> {
+    let mut placements: Vec<u16> = scene
+        .layers_of(v)
+        .iter()
+        .flat_map(|pass| scene.items_of(pass))
+        .filter_map(|item| match item.owner {
+            LayerOwner::Placement(p) => Some(p),
+            _ => None,
+        })
+        .collect();
+    placements.sort_unstable();
+    placements.dedup();
+    placements
 }
 
 /// One view's object shadows; the frame's first also draws the tiles.
@@ -473,6 +593,20 @@ mod tests {
         }
     }
 
+    /// A stage of one guest layer.
+    struct Layered(u8);
+    impl Stage for Layered {
+        fn name(&self) -> &'static str {
+            "layered"
+        }
+        fn layer(&self) -> Option<u8> {
+            Some(self.0)
+        }
+        fn record(&mut self, _: &ExternalAttachments, _: &ViewInputs) -> StageWork {
+            unimplemented!("test: record")
+        }
+    }
+
     struct Models;
     impl CasterModels for Models {
         fn model(&self, _: u32) -> Option<&Model> {
@@ -482,7 +616,7 @@ mod tests {
 
     struct World;
     impl WorldReceivers for World {
-        fn shadow_parts(&self, _: &[u16], _: &SunCaster) -> Vec<ReceiverMesh> {
+        fn shadow_parts(&self, _: &[u16], _: &[u16], _: &SunCaster) -> Vec<ReceiverMesh> {
             Vec::new()
         }
         fn part(&self, _: Owner, _: u8) -> Option<WorldPart> {
@@ -528,7 +662,7 @@ mod tests {
     /// The ground: one structure part under every caster.
     struct Ground;
     impl WorldReceivers for Ground {
-        fn shadow_parts(&self, _: &[u16], _: &SunCaster) -> Vec<ReceiverMesh> {
+        fn shadow_parts(&self, _: &[u16], _: &[u16], _: &SunCaster) -> Vec<ReceiverMesh> {
             let mesh = Arc::new(CasterMesh { positions: vec![[0.0; 3]; 3], normals: vec![[0.0, 0.0, 1.0]; 3], indices: vec![0, 1, 2] });
             vec![ReceiverMesh { key: ReceiverKey::World(Owner::Cluster(0), 0), mesh, centre: [4.0, 0.0, -1.0], radius: 3.0 }]
         }
@@ -603,7 +737,7 @@ mod tests {
         assert!(!offscreen(&[left, right], centre, radius), "so the eyes' union does");
         let height = 640;
         let edge = |sights: &[RenderCamera]| {
-            let plan = SunTilePlanner::new(ATLAS_EDGE).plan(&[sun_caster(0, &c, sights, height, false)]);
+            let plan = SunTilePlanner::new(ATLAS_EDGE).plan(&[sun_caster(0, &c, c.sphere, sights, height, false)]);
             assert_eq!(plan.tiles.len(), 1, "it gets a tile");
             plan.tiles[0].edge
         };
@@ -619,7 +753,7 @@ mod tests {
     fn glamour_deepens_a_casters_strength_and_off_keeps_retails() {
         let ([left, right], _) = turned_eyes();
         let sights = [left, right];
-        let strength = |s: f32, on: bool| sun_caster(0, &NearbyCaster { sphere: ([5.0, -5.0, 0.0], 1.0), ..caster(s) }, &sights, 640, on).strength;
+        let strength = |s: f32, on: bool| sun_caster(0, &NearbyCaster { sphere: ([5.0, -5.0, 0.0], 1.0), ..caster(s) }, ([5.0, -5.0, 0.0], 1.0), &sights, 640, on).strength;
         assert_eq!(strength(0.4, false), 0.4, "off: retail's");
         let on = strength(0.4, true);
         assert!(on > 0.55 && on <= crate::glamour::Look::GLAMOUR.shadow_cap, "on: deeper, capped: {on}");
@@ -662,13 +796,13 @@ mod tests {
         let epoch = 0x5ad0_0001;
         let with = scene(epoch, &[(0, 0.5), (1, 0.05)]);
         let cameras = Cameras::of(&with, None);
-        assert!(plan(&ops, &cameras, &with, Shadows::Retail, false).is_empty(), "no models or world offered for the map");
+        assert!(plan(&ops, &cameras, &with, Shadows::Retail, Lighting::Retail, false).is_empty(), "no models or world offered for the map");
 
         let models: SharedModels = Arc::new(Models);
         let world: SharedWorld = Arc::new(World);
         sun_casters::set_models(epoch, Some(&models));
         sun_casters::set_world(epoch, Some(&world));
-        let planned = plan(&ops, &cameras, &with, Shadows::Retail, false);
+        let planned = plan(&ops, &cameras, &with, Shadows::Retail, Lighting::Retail, false);
         let at: Vec<_> = planned.iter().map(|(i, slot, s)| (*i, *slot, s.name())).collect();
         assert_eq!(
             at,
@@ -677,14 +811,24 @@ mod tests {
         );
 
         for on in [Shadows::Retail, Shadows::High, Shadows::Ultra] {
-            assert_eq!(plan(&ops, &cameras, &with, on, false).len(), 1, "{on:?} draws object shadows");
+            assert_eq!(plan(&ops, &cameras, &with, on, Lighting::Vibey, false).len(), 1, "{on:?} draws object shadows");
         }
-        assert!(plan(&ops, &cameras, &with, Shadows::Off, false).is_empty(), "Shadows Off: no object shadows");
+        assert!(plan(&ops, &cameras, &with, Shadows::Off, Lighting::Retail, false).is_empty(), "Shadows Off: no object shadows");
+        assert!(
+            plan(&ops, &cameras, &with, Shadows::Retail, Lighting::Dynamic, false).is_empty(),
+            "Dynamic lighting: its cascades shadow the objects, so no tile stage doubles them"
+        );
+
+        // Where retail draws them: after the base layers, before layer 7.
+        let layered = |layer| FrameOp::Stage { slot: SlotAt { slot: Slot::Opaque, view: 0 }, stage: Box::new(Layered(layer)) };
+        let ops_by_layer = vec![layered(3), layered(5), layered(7), layered(8), stage(Slot::Opaque, 0)];
+        let planned = plan(&ops_by_layer, &cameras, &with, Shadows::Retail, Lighting::Retail, false);
+        assert_eq!(planned.iter().map(|(i, _, _)| *i).collect::<Vec<_>>(), [1], "after layer 5, before layers 7 and 8");
 
         let without = scene(epoch, &[]);
-        assert!(plan(&ops, &Cameras::of(&without, None), &without, Shadows::Retail, false).is_empty(), "no caster, no stage");
+        assert!(plan(&ops, &Cameras::of(&without, None), &without, Shadows::Retail, Lighting::Retail, false).is_empty(), "no caster, no stage");
         let other = scene(epoch + 1, &[(0, 0.5)]);
-        assert!(plan(&ops, &Cameras::of(&other, None), &other, Shadows::Retail, false).is_empty(), "another map's models are not read");
+        assert!(plan(&ops, &Cameras::of(&other, None), &other, Shadows::Retail, Lighting::Retail, false).is_empty(), "another map's models are not read");
         sun_casters::set_models(epoch, None);
         sun_casters::set_world(epoch, None);
     }

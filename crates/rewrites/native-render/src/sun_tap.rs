@@ -10,7 +10,7 @@
 //! atlas back, and [`tile_pixels`] cuts each tile's region out of it.
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use crate::sun_casters::{CasterMesh, FAR_RADII};
 
@@ -57,6 +57,26 @@ pub struct Snapshot {
 }
 
 static LAST: Mutex<Option<Snapshot>> = Mutex::new(None);
+
+/// The plans a request keeps the meshes' measures coming for.
+pub const ASK_PLANS: u32 = 240;
+
+static ASKED: AtomicU32 = AtomicU32::new(0);
+
+/// `render.sun_tiles` asked: the stage skins and measures every tile's
+/// caster mesh ([`mesh_facts`]) for the next [`ASK_PLANS`] plans. Without
+/// a recent request it skins only the tiles it draws again and measures
+/// none, so a tile's [`TileFacts::mesh`] is `None` until the plan after
+/// the first request.
+pub fn ask() {
+    ASKED.store(ASK_PLANS, Ordering::Relaxed);
+}
+
+/// Whether this plan measures the casters' meshes; counts one plan off a
+/// request's [`ASK_PLANS`].
+pub fn asked() -> bool {
+    ASKED.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1)).is_ok()
+}
 
 /// The stage planned `snapshot`.
 pub fn publish(snapshot: Snapshot) {
@@ -257,6 +277,15 @@ mod tests {
         assert_eq!(got[0].gray, vec![128; 8], "depth 0.5");
         assert_eq!(got[1].gray, vec![255; 4], "the cleared far plane");
         assert!(tile_pixels(&atlas[..16], 8, &[tile(4, [0, 0, 4, 4])]).is_empty(), "a short read is not a picture");
+    }
+
+    #[test]
+    fn a_request_keeps_the_meshes_measured_for_a_while_then_stops() {
+        ask();
+        for _ in 0..ASK_PLANS {
+            assert!(asked());
+        }
+        assert!(!asked(), "the request has run out");
     }
 
     #[test]

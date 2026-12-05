@@ -651,10 +651,33 @@ fn blend_lights(a: &FrameScene, b: &FrameScene, va: &View, vb: &View, out: &mut 
     }
 }
 
+impl FrameScene {
+    /// A shadow caster that is also an instance of its view takes that
+    /// instance's nodes, so its shadow follows the blended body it falls
+    /// from. `ticks` is the scene the caster's own nodes were read for;
+    /// only a caster whose nodes are the instance's tick nodes (world
+    /// space, not the first person's camera-space rows) changes, and one
+    /// whose node count differs keeps the tick pose.
+    fn pose_casters_like_instances(&mut self, ticks: &FrameScene) {
+        let mut posed = Vec::new();
+        for (at, (view, caster)) in self.nearby_casters.iter().enumerate() {
+            let Some(view) = self.views.get(*view as usize) else { continue };
+            let Some(instance) = self.instance(view, crate::InstanceKey(caster.handle)) else { continue };
+            if ticks.nodes_of(instance) != caster.nodes.as_slice() {
+                continue;
+            }
+            posed.push((at, self.nodes_of(instance).to_vec()));
+        }
+        for (at, nodes) in posed {
+            self.nearby_casters[at].1.nodes = nodes;
+        }
+    }
+}
+
 impl Blended {
     /// `b` as the display frame draws it: its views' cameras, node
-    /// matrices, palette rows and light candidates replaced by the blended
-    /// ones. Everything else (lists, materials, effects, the overlay) is
+    /// matrices, palette rows, light candidates and shadow casters' poses
+    /// replaced by the blended ones. Everything else (lists, materials, effects, the overlay) is
     /// `b`'s, so every stage that reads the scene draws the blended pose
     /// without knowing about display frames.
     pub fn apply(&self, b: &FrameScene) -> FrameScene {
@@ -668,6 +691,7 @@ impl Blended {
         if self.rows.len() == s.rows.len() {
             s.rows.clone_from(&self.rows);
         }
+        s.pose_casters_like_instances(b);
         for (light, blended) in s.lights.iter_mut().zip(&self.lights) {
             if let Some(c) = blended {
                 light.candidate = Some(c.clone());

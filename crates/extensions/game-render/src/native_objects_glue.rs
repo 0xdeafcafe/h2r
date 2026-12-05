@@ -1921,8 +1921,9 @@ fn load_objects(
 /// model with its default variant (`model_load::default_model`), the CPU
 /// mesh the sun's casters are skinned from. Definitions of one render
 /// model that choose the same regions share one model. A definition whose
-/// model is refused has none, and its shadow keeps retail's mask
-/// (`CasterRefusal::NoModel`).
+/// model is refused has none, and its objects cast no object shadow: the
+/// frame graph's shadow stage and the Dynamic cascades leave them out
+/// (`native_render::sun_casters::models_for`).
 #[derive(Default)]
 struct CasterSet {
     by_definition: HashMap<u32, Arc<native_render::model::Model>>,

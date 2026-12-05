@@ -235,9 +235,11 @@ pub const SUN_RECEIVE_BINDINGS: [u32; 3] = [0, 1, 2];
 /// [`SUN_WGSL`]'s lookup with its three resources in
 /// [`SUN_RECEIVE_GROUP`] ([`SUN_RECEIVE_BINDINGS`]), and
 /// `xps_sun_receive`: the factor an object's vertex-lit diffuse is scaled
-/// by at the fragment `p` (`@builtin(position)`), `1 - share * (1 - lit)`
-/// for `share` the part of the object's lighting record that is direct
-/// light (`0..1`) and `lit` the cascades' lit fraction there. The
+/// by at the fragment `p` (`@builtin(position)`), `(1 - share) + share *
+/// lit * strength` for `share` the part of the object's lighting record
+/// that is direct light (`0..1`), `lit` the cascades' lit fraction there
+/// and `strength` the live sun's scale with the Glamour boost (1 is
+/// retail's `1 - share * (1 - lit)`). The
 /// derivatives are taken before the early return, so the call may sit in
 /// uniform control flow whatever `share` is.
 pub fn sun_receive_wgsl() -> String {
@@ -255,8 +257,12 @@ fn xps_sun_receive(p: vec4f, share: f32) -> f32 {
     }
     let lit = xps_sun_lit(p, n);
     let s = clamp(share, 0.0, 1.0);
-    let strength = (1.0 + xps_sun.light.w) * (1.0 + xps_sun.split.w) - 1.0;
-    return (1.0 - s * (1.0 - lit)) * (1.0 + strength * s * lit);
+    // The world's `I + D * S`: the indirect share stays, the direct share
+    // is the lit fraction at the sun's strength (the Glamour boost and the
+    // live scale), so a strength of 0 leaves no direct light in the sun or
+    // half in shadow.
+    let strength = (1.0 + xps_sun.light.w) * (1.0 + xps_sun.split.w);
+    return (1.0 - s) + s * lit * strength;
 }
 "#,
     );
@@ -1289,9 +1295,26 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                         } else {
                             "cross(dpdx(wpos), dpdy(wpos))"
                         };
+                        // The selected filter reads both pages: the row's
+                        // bicubic (a uniform branch, as the plain stage's)
+                        // smooths the indirect page and the direct page alike.
+                        let smooth = bicubic & (1 << i) != 0 && sign == 0 && axes == 0;
+                        let (indirect, direct) = if smooth {
+                            (
+                                format!(
+                                    "var indirect: vec4f;\n        var direct_page: vec4f;\n        if xps.alpha_ref.y > 0.5 {{\n            indirect = xps_bicubic(xps_tex{i}, xps_samp{i}, suv);\n            direct_page = xps_bicubic(xps_sun_d, xps_samp{i}, suv);\n        }} else {{\n            indirect = {};\n            direct_page = {func}(xps_sun_d, xps_samp{i}, suv{lod});\n        }}",
+                                    sample2(&format!("{tc}.xy / {tc}.w"))
+                                ),
+                                "xps_sun_boost(direct_page)".to_string(),
+                            )
+                        } else {
+                            (
+                                format!("let indirect = {};", sample2(&format!("{tc}.xy / {tc}.w"))),
+                                format!("xps_sun_boost({func}(xps_sun_d, xps_samp{i}, suv{lod}))"),
+                            )
+                        };
                         format!(
-                            "{{\n        let suv = ({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy;\n        let indirect = {};\n        let direct = xps_sun_boost({func}(xps_sun_d, xps_samp{i}, suv{lod}));\n        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let lit = xps_sun_lit(xps_frag, {normal});\n        t{i} = vec4f(indirect.rgb + direct.rgb * lit, indirect.a);\n    }}",
-                            sample2(&format!("{tc}.xy / {tc}.w"))
+                            "{{\n        let suv = ({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy;\n        {indirect}\n        let direct = {direct};\n        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let lit = xps_sun_lit(xps_frag, {normal});\n        t{i} = vec4f(indirect.rgb + direct.rgb * lit, indirect.a);\n    }}"
                         )
                     }
                     // The lightmap, smoothed where the row says so

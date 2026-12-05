@@ -264,12 +264,32 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
     );
     assert_eq!(r.skies, 1, "{:?}", l.unmapped);
     assert!(r.scenery > 0 && l.objects_converted > 0, "{:?}", l.unmapped);
-    // Guardian's props (the man cannons, the lift, the holy light, the
-    // battery, the power core, the hologram) are crates, placed static on a
-    // physics model built from their collision. Before, none was placed.
-    assert!(r.crate_palette >= 7 && r.crates >= r.crate_palette, "{} crates of {} objects: {:?}", r.crates, r.crate_palette, l.unmapped);
-    let crate_lines = l.unmapped.iter().filter(|(_, w)| w.contains("not placed: a crate")).count();
-    assert_eq!(crate_lines, 0, "no crate is left out for its physics model: {:?}", l.unmapped);
+    // Guardian's crates: the battery and the power core have a collision
+    // model and are placed as static crates on a physics model built from
+    // it; the man cannons, the lift, the holy light and the holograms have
+    // their shape only in their Halo 3 physics model and are placed as
+    // scenery, seen and not touched, each named. Before, none was placed.
+    assert_eq!(r.crate_palette, 2, "the battery and the power core: {:?}", l.unmapped);
+    assert!(r.crates >= 2, "{}", r.crates);
+    let crate_lines = l.unmapped.iter().filter(|(_, w)| w.contains("not placed: a crate") || w.contains("a crate with no collision model")).count();
+    assert_eq!(crate_lines, 0, "no crate is left out: {:?}", l.unmapped);
+    for name in [
+        "man_cannon_guardian_ii",
+        "man_cannon_guardian_iii",
+        "minilift",
+        "holy_light_guardian",
+        "jittery_holo_01",
+        "jittery_holo_02",
+        "jittery_holo_04",
+        "jittery_holo_05",
+    ] {
+        let named = l.unmapped.iter().any(|(k, w)| {
+            [h3convert::objects::CRATE_NO_COLLISION, h3convert::objects::CRATE_COLLISION_LEFT_OUT].iter().any(|loss| {
+                (k.path.ends_with(name) && w.contains(loss)) || w.contains(&format!("{name}.bloc: {loss}"))
+            })
+        });
+        assert!(named, "{name} is placed as scenery with its loss named: {:?}", l.unmapped);
+    }
     // A tag the level reaches carries no error: its losses are under the
     // scenario's objects key.
     let losses = h3_store_level::losses_key("levels\\multi\\guardian\\guardian");
@@ -289,6 +309,12 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
     let group = |g: &[u8; 4]| store.keys().filter(|k| k.group == map::FourCC(*g)).count();
     eprintln!("{} bloc, {} phmo", group(b"bloc"), group(b"phmo"));
     assert_eq!(group(b"bloc"), r.crate_palette, "one bloc per crate placed");
+    for name in ["man_cannon_guardian_ii", "minilift", "holy_light_guardian", "jittery_holo_01"] {
+        assert!(
+            store.keys().any(|k| k.group == map::FourCC(*b"scen") && k.path.ends_with(name)),
+            "{name} is stored as scenery"
+        );
+    }
     assert!(group(b"phmo") >= 1 && group(b"phmo") <= group(b"bloc"), "a physics model per crate's collision");
     let entry = store.level("guardian").expect("the entry");
     assert_eq!(entry.sandbox, "halo2");

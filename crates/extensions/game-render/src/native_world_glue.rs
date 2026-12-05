@@ -414,6 +414,48 @@ impl Host for Glue {
         self.refresh_edits();
     }
 
+    /// The ocean's mirror of `view`: the resident world's parts chosen by
+    /// the mirrored camera's own frustum and the water plane, not the
+    /// view's selection (looking down drops the walls above the screen
+    /// from the view's, which the reflection shows). Every section is a
+    /// candidate: the portal flood is the view's, and the depth buffer
+    /// settles what the mirror's walls hide.
+    fn mirror_scene(&self, mem: &dyn GuestMemory, scene: &frame_scene::FrameScene,
+        view: &frame_scene::View, words: &[u32; 48], height: f32) {
+        let ready = {
+            let state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(ready) = ready_or_pending(&state, mem, "world mirror") else { return };
+            ready
+        };
+        let frustum = native_render::frame_graph::mirror::frustum(words, height);
+        let bounds = ready.part_bounds.read().unwrap_or_else(|e| e.into_inner());
+        let mut parts = display_section_parts(ready.section_parts.keys().copied(), &ready.section_parts, &bounds, &frustum);
+        drop(bounds);
+        native_render::structure_toggles::retain_drawn(3, &mut parts);
+        let token = view_token(scene.id.frame, view.key.view.into());
+        if parts.is_empty() {
+            store_mirror_selection(token, None);
+            return;
+        }
+        let stencil = (gfx::state::StencilState::default(), Vec::new());
+        let (_, _, depth) = pipeline_target();
+        let selection = {
+            let mut guard = ready.gpu();
+            let Some(gpu) = guard.as_mut() else { return };
+            configure_world(gpu, depth, Some(layer_3_cull()), &stencil);
+            let Some(mut selection) = gpu.select_unculled(&parts) else {
+                logging::gap!((), "world mirror: a part chosen for the mirror has no resident draw; the reflection has no world");
+                return;
+            };
+            let size = native_render::frame_graph::targets::game(1).expect("world mirror: accumulation target").size;
+            gpu.select_accumulation_size(&mut selection, Some(size));
+            gpu.animate_selection(&mut selection, native_render::layer_pass::render_time(&ReadMemory(mem)))
+                .expect("world mirror: BSP material animation");
+            Arc::new(selection)
+        };
+        store_mirror_selection(token, Some(selection));
+    }
+
     fn draw_scene(&self, mem: &dyn GuestMemory, scene: &frame_scene::FrameScene,
         view: &frame_scene::View, placements: &[u16], select: Option<RenderCamera>) {
         let ready = {
@@ -935,6 +977,30 @@ fn display_section_parts(
     selected
 }
 
+/// The mirror's selections, by [`view_token`]: made at the mirror's
+/// sim-side call (`Host::mirror_scene`), read by the stage that draws it
+/// (any number of times: a frame may be drawn again). `None` is a mirror
+/// that sees no part. A frame's entries are dropped when a frame some
+/// frames later files its own.
+static MIRROR_SELECTIONS: Mutex<Vec<(u64, Option<Arc<WorldSelection>>)>> = Mutex::new(Vec::new());
+
+/// How many frames apart two tokens may be and keep each other's entry.
+const MIRROR_KEEP_FRAMES: u64 = 16;
+
+fn store_mirror_selection(token: u64, selection: Option<Arc<WorldSelection>>) {
+    let mut held = MIRROR_SELECTIONS.lock().unwrap_or_else(|e| e.into_inner());
+    held.retain(|(t, _)| *t != token && (*t >> 32).abs_diff(token >> 32) < MIRROR_KEEP_FRAMES);
+    held.push((token, selection));
+}
+
+/// The mirror's selection for `token`: `None` when none was filed (the
+/// mirror's sim-side call did not run for this view's frame), `Some(None)`
+/// when the mirror sees no part.
+fn mirror_selection(token: u64) -> Option<Option<Arc<WorldSelection>>> {
+    let held = MIRROR_SELECTIONS.lock().unwrap_or_else(|e| e.into_inner());
+    held.iter().find(|(t, _)| *t == token).map(|(_, s)| s.clone())
+}
+
 /// One view's world pass.
 struct WorldPass {
     selection: Arc<WorldSelection>,
@@ -1041,6 +1107,20 @@ pub(crate) fn stage_viewport(view: &native_render::program::ViewInputs, texels: 
 
 impl native_render::stage::Stage for WorldPass {
     fn name(&self) -> &'static str { "world" }
+
+    /// The view's casters as the frame draws them: a display frame's
+    /// blended nodes, and none under Shadows Off.
+    fn set_casters(&mut self, scene: &frame_scene::FrameScene, shadows: native_render::options::Shadows) {
+        self.casters = if shadows == native_render::options::Shadows::Off {
+            Vec::new()
+        } else {
+            scene.nearby_casters.iter()
+                .filter(|(i, _)| scene.views.get(*i as usize)
+                    .is_some_and(|v| v.key.kind == frame_scene::ViewKind::Game && v.key.view == self.view))
+                .map(|(_, c)| c.clone())
+                .collect()
+        };
+    }
 
     fn layer(&self) -> Option<u8> { Some(3) }
 
@@ -1166,13 +1246,17 @@ impl native_render::stage::Stage for WorldPass {
 
 impl WorldPass {
     /// The Lighting row's Dynamic value: this view's cascades and block,
-    /// from the lens the view shows. A level with no sun bake draws
+    /// from the lens the view shows; under any other value only the world's
+    /// sun direction is noted. A level with no sun bake draws
     /// retail's lightmaps, said once. In a stereo run
     /// ([`Self::record_stereo`]) the block holds both eyes' rows.
     fn sun_frame(
         &self, gpu: &GpuWorld, t: &gfx::external::ExternalAttachments, view: &ViewInputs,
     ) -> Option<native_render::gpu::SunFrame> {
+        // The sun's direction is the world's under every value (the Sun Glare
+        // and the clouds read it); only Dynamic casts its shadows.
         if t.lighting != gfx::external::Lighting::Dynamic {
+            gpu.note_sun();
             return None;
         }
         let casters = native_render::sun_world::caster_meshes(&t.device, self.map_epoch, &self.casters);
@@ -1203,9 +1287,18 @@ impl WorldPass {
         let mut guard = self.ready.gpu();
         let Some(gpu) = guard.as_mut() else { unimplemented!("world mirror: geometry not uploaded at the stage") };
         if !gpu.has_programs() { unimplemented!("world mirror: fixed stage with no material programs") }
+        // The mirror's own parts (`Host::mirror_scene`), not the view's.
+        let Some(selection) = mirror_selection(self.token) else {
+            unimplemented!("world mirror: no mirror selection was made for this view's frame");
+        };
+        let Some(selection) = selection else {
+            return native_render::stage::StageWork::Draws(gfx::external::ExternalDraws {
+                ranges: 0, packets: Vec::new(), discards: false, writes: Vec::new(),
+            });
+        };
+        let selection = &selection;
         let turned = self.cull.map(|(face, winding)| (face, native_render::frame_graph::mirror::flip_winding(winding)));
         configure_world(gpu, t.depth_format, turned, &self.stencil);
-        let selection = &self.selection;
         if !gpu.prepare_selection(&t.device, t.color_format, t.depth_format, selection) {
             unimplemented!("world mirror: part or program binding unavailable");
         }

@@ -109,7 +109,7 @@ impl Renderer {
     /// launch's options (the variables `RenderOptions::from_env` reads);
     /// the host sets the live ones each frame ([`Self::set_options`]).
     pub fn new(ctx: gfx::GfxContext, output: (u32, u32)) -> Self {
-        let options = RenderOptions::from_env().unwrap_or_else(|e| panic!("renderer: {e}"));
+        let options = RenderOptions::from_env();
         Self::with_options(ctx, output, options)
     }
 

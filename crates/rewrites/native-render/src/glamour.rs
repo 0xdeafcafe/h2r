@@ -97,7 +97,7 @@ impl Look {
         crease: 0.45,
         ridge: 0.12,
         cavity_radius: 0.12,
-        cavity_reach: 3.0,
+        cavity_reach: 1.5,
         shadow: 0.8,
         shadow_cap: 0.85,
         contact: 1.5,
@@ -162,6 +162,30 @@ pub const CAVITY_MIN_PIXELS: f32 = 1.5;
 pub const CAVITY_MAX_PIXELS: f32 = 64.0;
 /// A pair's gap, in tap radii, that counts as flat.
 pub const CAVITY_DEAD: f32 = 0.05;
+/// How far apart, in tap radii, a pair's own two taps may be in depth: a
+/// plane at 45 degrees steps two, and more is a break between them
+/// (`glamour.wgsl` `PAIR_STEP`).
+pub const CAVITY_PAIR_STEP: f32 = 2.0;
+/// How far, relative to the centre's stored depth, a neighbour's may differ
+/// and still be blurred or upsampled with it (`glamour.wgsl`
+/// `EDGE_TOLERANCE`).
+pub const EDGE_TOLERANCE: f32 = 0.03;
+
+/// The weight of a neighbour at stored depth `other` for a centre at
+/// `centre` in the cavity's blur and upsample: 1 at the same depth, falling
+/// to 0 at [`EDGE_TOLERANCE`] of the centre's, so the cavity does not run
+/// across a depth break. `glamour.wgsl` `depth_weight` is the same.
+pub fn depth_weight(centre: f32, other: f32) -> f32 {
+    (1.0 - (other - centre).abs() / (centre.max(1e-4) * EDGE_TOLERANCE)).max(0.0)
+}
+
+/// The sharpened luma: `luma` plus its detail (less its neighbours' mean,
+/// clamped to 0.12) times `strength`, held within the neighbourhood's own
+/// `[lo, hi]` so an edge pixel is never pushed past its neighbours.
+/// `glamour.wgsl`'s composite is the same.
+pub fn sharpen_luma(luma: f32, around: f32, strength: f32, lo: f32, hi: f32) -> f32 {
+    (luma + (luma - around).clamp(-0.12, 0.12) * strength).clamp(lo, hi)
+}
 
 /// The tap's length in target pixels for a surface at view depth `w`, and
 /// how much of the term shows there (0 where the tap is under
@@ -182,11 +206,12 @@ pub fn cavity_tap(look: &Look, lens: &Lens, w: f32) -> (f32, f32) {
 /// ridge), farther is concave (a crease, a foot on the floor, a body
 /// against a wall). A pair that steps more than `reach` world units in
 /// depth crosses a silhouette and is dropped, so nothing darkens around
-/// an object standing far in front of what is behind it.
+/// an object standing far in front of what is behind it; so is a pair
+/// whose own taps differ by more than [`CAVITY_PAIR_STEP`] radii.
 pub fn cavity(w: f32, pairs: &[(f32, f32)], world: f32, reach: f32) -> (f32, f32) {
     let (mut concave, mut convex, mut kept) = (0.0, 0.0, 0.0);
     for &(a, b) in pairs {
-        if !((a - w).abs() <= reach && (b - w).abs() <= reach && a > 0.0 && b > 0.0) {
+        if !((a - w).abs() <= reach && (b - w).abs() <= reach && (a - b).abs() <= CAVITY_PAIR_STEP * world && a > 0.0 && b > 0.0) {
             continue;
         }
         let plane = 2.0 / (1.0 / a + 1.0 / b);
@@ -293,6 +318,16 @@ static SUN: std::sync::Mutex<Option<[f32; 3]>> = std::sync::Mutex::new(None);
 /// Records the sun the frame drawing now has.
 pub fn note_sun(to_sun: Option<[f32; 3]>) {
     *SUN.lock().unwrap_or_else(|e| e.into_inner()) = to_sun;
+}
+
+/// Notes the sun of the world being drawn, whatever the Lighting row
+/// holds: the sky tag's direction `tag_to_sun` (`None` for a world with no
+/// sun bake) through the live override `live` (`sun_live::direction`).
+/// Returns what it noted.
+pub fn note_world_sun(tag_to_sun: Option<[f32; 3]>, live: impl FnOnce([f32; 3]) -> [f32; 3]) -> Option<[f32; 3]> {
+    let to_sun = tag_to_sun.map(live);
+    note_sun(to_sun);
+    to_sun
 }
 
 /// The sun noted for the frame drawing now.
@@ -646,10 +681,34 @@ mod tests {
         assert_eq!(cavity(10.0, &[(30.0, 10.0)], 0.2, 0.6), (0.0, 0.0));
         // The kept pairs are averaged; the dropped ones do not dilute them.
         assert_eq!(cavity(10.0, &[(9.8, 10.0), (30.0, 10.0)], 0.2, 0.6), crease);
+        // Taps either side of a break, each within reach: no plane.
+        assert_eq!(cavity(10.0, &[(10.6, 9.4)], 0.2, 6.0), (0.0, 0.0));
+        assert_ne!(cavity(10.0, &[(10.0, 9.7)], 0.2, 6.0), (0.0, 0.0), "a slope's pair under the step stays");
         // A bend under the dead band is flat.
         assert_eq!(cavity(10.0, &[(9.999, 10.0)], 0.2, 0.6), (0.0, 0.0));
         assert_eq!(cavity_shade(&l, (0.0, 0.0), 1.0), 1.0);
         assert_eq!(cavity_shade(&l, crease, 0.0), 1.0, "nothing where the tap is too short to see");
+    }
+
+    #[test]
+    fn the_cavity_smooths_only_across_one_surface() {
+        assert_eq!(depth_weight(0.5, 0.5), 1.0);
+        assert!(depth_weight(0.5, 0.505) > 0.6, "a slope's neighbour counts");
+        assert_eq!(depth_weight(0.5, 0.6), 0.0, "a rock against what is behind it does not");
+        assert_eq!(depth_weight(0.5, 1.0), 0.0, "nor the sky");
+        assert_eq!(depth_weight(0.0, 0.0), 1.0, "a zero depth does not divide by zero");
+    }
+
+    #[test]
+    fn sharpen_never_pushes_an_edge_pixel_past_its_neighbours() {
+        // The darkest pixel of a rim: its neighbours are brighter, so the
+        // unbounded sharpen would go darker still.
+        let dark = sharpen_luma(0.1, 0.4, 2.0, 0.1, 0.8);
+        assert_eq!(dark, 0.1, "held at the neighbourhood's minimum");
+        assert_eq!(sharpen_luma(0.8, 0.4, 2.0, 0.1, 0.8), 0.8, "and its maximum");
+        // Mid-ramp detail still sharpens.
+        assert!(sharpen_luma(0.5, 0.45, 1.0, 0.1, 0.8) > 0.5);
+        assert_eq!(sharpen_luma(0.5, 0.5, 1.0, 0.1, 0.8), 0.5, "flat is flat");
     }
 
     #[test]
@@ -767,6 +826,16 @@ mod tests {
         assert_eq!(level_size((1920, 1080), 1), (120, 68));
         assert_eq!(level_size((3, 1), 0), (1, 1));
         assert_eq!(level_size((0, 0), 1), (1, 1));
+    }
+
+    /// A world's sun is its sky tag's through the live override; a world
+    /// with none notes none (it is not the clouds' fallback).
+    #[test]
+    fn a_worlds_sun_is_the_tags_through_the_live_override() {
+        let tag = [1.0, 0.0, 0.0];
+        assert_eq!(note_world_sun(Some(tag), |t| t), Some(tag));
+        assert_eq!(note_world_sun(Some(tag), |_| [0.0, 0.0, 1.0]), Some([0.0, 0.0, 1.0]));
+        assert_eq!(note_world_sun(None, |_| unreachable!("no tag, no override")), None);
     }
 
     #[test]

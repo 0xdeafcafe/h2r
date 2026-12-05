@@ -86,6 +86,13 @@ pub trait Host: Send + Sync {
         _view: &View, _placements: &[u16], _select: Option<frame_scene::RenderCamera>) {
         unimplemented!("one_frame: world host has no scene producer")
     }
+
+    /// Choose the world's parts for the ocean's mirror of the open view:
+    /// by the mirrored view `words` (`c[0..12]`) and the water at
+    /// `height`, not by the view's own selection. Called with the mirror's
+    /// op ([`frame_mirror`]); the world stage's mirrored draw reads it.
+    fn mirror_scene(&self, _mem: &dyn GuestMemory, _scene: &frame_scene::FrameScene,
+        _view: &View, _words: &[u32; 48], _height: f32) {}
 }
 
 static HOST: Mutex<Option<Arc<dyn Host>>> = Mutex::new(None);
@@ -108,6 +115,19 @@ pub(crate) fn draw_scene(mem: &dyn GuestMemory, scene: &frame_scene::FrameScene,
     let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone();
     if let Some(host) = host {
         host.draw_scene(mem, scene, view, placements, select);
+    }
+}
+
+/// The world's parts for the ocean's mirror of the open view
+/// ([`Host::mirror_scene`]). No host has none to choose.
+pub(crate) fn frame_mirror(mem: &dyn GuestMemory, words: &[u32; 48], height: f32) {
+    let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(host) = host {
+        crate::scene_step::with_builder(|builder| {
+            if let Some((scene, view)) = builder.open() {
+                host.mirror_scene(mem, scene, view, words, height);
+            }
+        });
     }
 }
 

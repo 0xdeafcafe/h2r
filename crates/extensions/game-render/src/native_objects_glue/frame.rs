@@ -818,10 +818,10 @@ pub(crate) fn sorted_draws(
 
 /// Notes an armed object's draws in `set` as dropped before the encode
 /// (`render.object`'s `gpu` stage, [`native_render::object_tap`]).
-pub(super) fn tap_held(set: &[(u32, PlannedDraw)], view: u8, why: &str) {
+pub(super) fn tap_held<'a>(set: impl IntoIterator<Item = &'a (u32, PlannedDraw)>, view: u8, why: &str) {
     let Some(armed) = native_render::object_tap::armed() else { return };
     let label = format!("objects:view{view}:held");
-    for (_, d) in set.iter().filter(|(_, d)| d.instance.0 == armed) {
+    for (_, d) in set.into_iter().filter(|(_, d)| d.instance.0 == armed) {
         let mut tap = d.tapped(&label, (0, 0), None);
         tap.reason = Some(why.to_owned());
         native_render::object_tap::note(tap);

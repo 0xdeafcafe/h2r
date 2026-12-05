@@ -101,6 +101,16 @@ fn a_receiving_pass_scales_the_diffuse_by_the_shadow_in_group_three() {
     assert!(psh::sun_receive_wgsl().contains("fn xps_sun_receive("));
 }
 
+/// An object's receive is the world's `I + D * S`: the direct share is
+/// scaled by the lit fraction and the sun's strength together, so a
+/// strength of 0 leaves only the indirect share however much is lit.
+#[test]
+fn the_receive_scales_the_direct_share_by_the_lit_fraction_and_strength() {
+    let text = psh::sun_receive_wgsl();
+    assert!(text.contains("return (1.0 - s) + s * lit * strength;"), "{text}");
+    assert!(!text.contains("1.0 - s * (1.0 - lit)"), "the strength must not ride beside the shadow factor");
+}
+
 #[test]
 fn a_pass_that_does_not_receive_is_retails_program_byte_for_byte() {
     let plain = PixelOptions { texture_dims: [Some(TextureDim::D2), None, None, None], ..Default::default() };
@@ -166,4 +176,21 @@ fn a_local_receiver_takes_the_local_lookup_in_place_of_the_map_compare() {
     assert!(!retail.body.contains("xps_local"));
     assert!(!serde_json::to_string(&off).unwrap().contains("local_shadow"));
     assert!(serde_json::to_string(&local_receiving()).unwrap().contains("local_shadow"));
+}
+
+/// With the lightmap filter bicubic, the split pages are both smoothed: the
+/// indirect page and the direct page read through `xps_bicubic` under the
+/// row's branch, and the plain fetch otherwise.
+#[test]
+fn a_bicubic_sun_stage_smooths_both_pages() {
+    let smooth = PixelOptions { bicubic: 1, ..options(Some(0)) };
+    let ps = psh::translate(&def(), &smooth);
+    assert!(ps.warnings.is_empty(), "{:?}", ps.warnings);
+    common::check(&ps.module());
+    assert!(ps.body.contains("indirect = xps_bicubic(xps_tex0, xps_samp0, suv);"));
+    assert!(ps.body.contains("direct_page = xps_bicubic(xps_sun_d, xps_samp0, suv);"));
+    assert!(ps.body.contains("xps_sun_boost(direct_page)"));
+    assert!(ps.body.contains("indirect.rgb + direct.rgb * lit"));
+    let plain = psh::translate(&def(), &options(Some(0)));
+    assert!(!plain.body.contains("xps_bicubic(xps_sun_d"), "no bicubic row: the plain fetch");
 }
