@@ -1,13 +1,6 @@
 # Halo 1 multiplayer: sandbox and converted structure
 
-The Halo 1 sandbox and the converted structure BSP of the multiplayer maps, split from [multiplayer.md](multiplayer.md).
-
-| Section |
-|---|
-| [The converted structure BSP (**Built** as `h1convert::structure`)](#the-converted-structure-bsp-built-as-h1convertstructure) |
-| [Halo 1 sandbox (**Built**: `convert::halo1`, `h1objects::sandbox`)](#halo-1-sandbox-built-converthalo1-h1objectssandbox) |
-
-Part of [multiplayer.md](multiplayer.md).
+The Halo 1 sandbox of the multiplayer maps. Part of [multiplayer.md](multiplayer.md).
 
 ## The converted structure BSP (**Built** as `h1convert::structure`)
 
@@ -521,3 +514,13 @@ HUD strings. In both sandboxes, automatic Halo 1 power-up pickups show
 their source pickup notification. The scenario's `hmt ` ties the
 rebuilt items to the existing HUD lookup. See [the disc and XBE
 evidence](text.md#multiplayer-pickup-text).
+
+## What's left
+
+| Item | State | Where |
+|---|---|---|
+| Ghost boarding | Ghost seat has no entry marker: entry is the vehicle origin with Halo 2's 60 degree / 1.25 m limits; Halo 1 boards from the side | vehicle seats in `h1objects` |
+| Detached weapons | Weapons lie in the world while their unit is seated | sim unit weapons |
+| Scorpion/Ghost draw | Partly view-angle dependent; fix in progress | native render |
+| Island solve | "LIFO block does not fit" | sim-havok |
+| First-person body | Stays Halo 2's; binds to no Halo 1 graph node | `globals::set_player_hands` |

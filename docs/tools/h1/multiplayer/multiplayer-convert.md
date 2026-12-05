@@ -1,13 +1,6 @@
 # Halo 1 multiplayer: converting a map
 
-The conversion of one map and the Halo 1 options, split from [multiplayer.md](multiplayer.md).
-
-| Section |
-|---|
-| [Converting a map (**Built**: `h1convert::convert`, `h2 h1 convert`)](#converting-a-map-built-h1convertconvert-h2-h1-convert) |
-| [Halo 1 options (**Built**, tests only: `boot::h1_options`, `boot::h1_options_row`)](#halo-1-options-built-tests-only-booth1_options-booth1_options_row) |
-
-Part of [multiplayer.md](multiplayer.md).
+The conversion of one map and the Halo 1 options. Part of [multiplayer.md](multiplayer.md).
 
 ## Converting a map (**Built**: `h1convert::convert`, `h2 h1 convert`)
 
@@ -27,165 +20,34 @@ and low-detail bitmaps are copied, so nothing depends on the base's file
 layout. The scenario is built from its blocks. See
 [tag-schema.md](../../../formats/tags/tag-schema.md), "Fresh maps".
 
-**Pinned maps drop what nothing reaches** (`h1convert::fresh::prune_pinned`,
-in `Prepared::assemble`, so the fresh build's intermediate). A pinned map keeps the base's metadata where it is and puts
-every built tag after it, so it holds all of Coagulation's retail tags
-(546 effects, 708 bitmaps) beside the conversion's; Blood Gulch's Halo 1
-sandbox with Halo 1's effects and sounds would be 0x634000 of the
-multiplayer 0x62c000 (`map::Error::TagMemory` names the groups). The fresh build's roots and edits are applied to the
-pinned set: base entries of the scenery, sound scenery, light fixture and
-crate palettes nulled in the pinned scenario's bytes, and in every object
-palette (`tags::object::OBJECT_TYPES`) each base entry no placement names
-(a placement's `+0` short is its palette index; `fresh::null_unplaced`):
-in the Halo 1 sandbox the base's vehicles, bipeds and weapons stay in
-their palettes with nothing placing them, and keep everything they name),
-the scenario's tag list (`+0x3d8`) keeping a base tag only when something
-else reaches it, then every pinned base tag not reached from the scenario, the globals,
-`fresh::KEEP_GROUPS`, `fresh::KEEP_PREFIXES`, the precision collections
-and the Halo 2 HUDs is dropped, its slot left empty and its bytes free
-for built tags (`TagSet::reuse_free_space`). What a pinned map holds
-and less (`fresh::pinned_reach`): a pinned tag the schema describes is
-walked from its root through its blocks and names every word of the
-arrays it holds (as the fresh build reads a built tree), so stale words
-no array covers (an emptied block's old elements, a removed
-placement's) keep nothing. Retail shares block data between tags: an
-array it points to can sit in another tag's bytes (V, Coagulation: the
-`c_turret_ap` model's block at `0x804f4164` lies inside the wraith
-model; the compiler shares identical function data, a `jpt!`'s
-`[0x6c, 0x44]`). Such an array keeps the datums in it (its count times
-the element size of the block field pointing at it, and each block
-below it the same way), which the walk has read, and the tag it falls
-in stays whole as its holder (`fresh::Reach::Holds`,
-`Pruned::holders`) without being reached: each word of the holder
-naming a dropped tag is nulled, so its own references keep nothing. A
-holder's blocks in a third tag make that one a holder too; one whose
-root doesn't read by the schema is reached whole. The holder must stay
-a tag: the schema moves a block outside its tag only when it sits
-inside another tag (`tags::schema::walk`). Kept as metadata no tag owns
-instead, the bytes break the fresh build (1288 references out of bounds
-on every map), and keeping the whole tag and every reference in it would
-keep the wraith with its model.
-A size-0 tag (an alias) reads its root in another tag's bytes, so a
-reached alias makes that tag its holder the same way; otherwise the
-pinned map's alias points at freed bytes.
-Every word of a kept pinned tag that names a dropped tag is nulled
-(`Pruned::nulled_words`): stale words no walked array covers keep
-nothing (the pinned Blood Gulch scenario otherwise names the base's
-dropped powerups, vehicles, ambience, reverbs and decorators through
-them).
-An array below the root that doesn't read (outside the
-metadata, implausibly long) is skipped, and the tag's own words then
-name tags as datums only (`Pruned::partly_walked`). Only a field the
-schema says is a block gives an address. A tag the schema doesn't
-describe (or whose root doesn't read) is read word by word, every word a
-datum and an address: metadata no tag owns that it points into is read
-the same way, and a base tag it points into is kept. A gap nothing
-points into keeps nothing. A built tag names its fixups and words as
-datums only, not as addresses: the sound gestalt, rebuilt with Halo 1's
-sounds, holds raw offsets that fall inside Coagulation's wraith and
-warthog models and collision, and read as addresses they would keep
-every retail vehicle (`Pruned::why` names the edge). The scenario's own edits (trigger
-volumes parked, Halo 1's skies and ambience, the base's light fixtures
-and decorators emptied) are made before this, so the base's sky,
-ambience and decorators they replace go too. On the fresh map Blood Gulch drops
-510 of Coagulation's tags (0x74698 bytes, most of it three `jmad`s and
-retail shaders and bitmaps); `sandbox_disc::pinned_bloodgulch_fits_its_tag_memory`
-prints the pinned map's tag memory, the largest base tags kept in the
-metadata with what names each, and checks no kept tag names a dropped
-one. The largest tag under a base name is no base tag: the structure BSP
-is Halo 1's, written into Coagulation's `sbsp` slot (and so under its
-path), and lives in the BSP region, not the metadata.
+**Pinned maps drop what nothing reaches** (`fresh::prune_pinned`, in `Prepared::assemble`; campaign levels use `fresh::prune_with`, `fresh::Keep`, [campaign.md](../campaign/campaign.md) §9). A pinned map keeps the base's metadata in place and puts built tags after it, so it would hold all of Coagulation's retail tags (546 effects, 708 bitmaps) beside the conversion's: Blood Gulch's Halo 1 sandbox would need 0x634000 of 0x62c000 tag memory (`map::Error::TagMemory` names the groups). The prune:
 
-**The multiplayer globals' vehicle list** (`mulg` universal `+0x70`,
-8-byte tag references like the weapon list at `+0x68`;
-`h1convert::globals::UNIVERSAL_VEHICLES`). V, Coagulation: 11 entries,
-the warthog, ghost, scorpion, wraith, banshee, spectre, none,
-`h_turret_ap`, none, none, `c_turret_ap`. It is the only place that
-names every retail vehicle (S: the swaps a variant's vehicle options
-make take their vehicle from it, by its shape; the reader is not
-traced), and the `mulg` is kept whole, so it kept
-every retail vehicle and all each names (models, collision, physics,
-animations, the warthog's and scorpion's turrets) in a pinned Halo 1
-sandbox map: the chain each kept tag was reached by is
-`fresh::Pruned::why` (`Prepared::build_pruned`), and the pinned test
-prints it for the vehicles. In the Halo 1 sandbox each entry whose
-vehicle the spawns place a Halo 1 vehicle of the same role for
-(`convert::halo1::halo1_vehicle_for`: the warthog's entry the plain
-warthog, not the rocket warthog; a role Halo 1 has no vehicle of takes
-the placed one of its netgame type, so the wraith's entry names the
-scorpion, the other heavy vehicle) names that vehicle
-(`plan_vehicle_list`, written with `globals::set_universal_list` when the
-map is built, as the weapon list is), so a variant's swap gives a
-Halo 1 vehicle and the retail ones the spawns stand in for are dropped.
-The others keep the base's and are reported: on Blood Gulch the banshee,
-spectre and both turrets. The wraith goes too: its minigun turret
-names `ai\generic_turret`, which names `ai\generic`, which names every
-retail vehicle (V, Coagulation; read off the disc), so a kept wraith keeps
-the warthog, ghost and scorpion the list no longer names. A pinned map
-that is over its tag memory still shows what it keeps and why:
-`Prepared::pinned_set` gives the pruned set before the build, with each
-kept tag's first edge (`Pruned::why`) and the pinned tags read word by
-word (`Pruned::word_read`).
+1. Applies the fresh build's roots and edits to the pinned set: base entries of the scenery, sound scenery, light fixture and crate palettes nulled, and in every object palette (`tags::object::OBJECT_TYPES`) each base entry no placement names (`fresh::null_unplaced`; a placement's `+0` short is its palette index). The scenario's own edits (trigger volumes parked, Halo 1's skies and ambience, light fixtures and decorators emptied) come first, so what they replace goes too.
+2. Keeps a base tag in the scenario's tag list (`+0x3d8`) only when something else reaches it. Roots kept whatever references them: `fresh::KEEP_GROUPS` (`matg`, `scnr`, `ugh!`, `unic`, `mulg`, `stem`, `spas`, `vrtx`, `pmov`, `sncl`, `snmx`), `fresh::KEEP_PREFIXES` (`shaders\`, `rasterizer\`: a `stem` names `spas` passes by a word the tree doesn't hold as a reference), the precision collections and the Halo 2 HUDs. No group the engine walks on its own is confirmed in the XBE; the list is a conservative guess a game run tests.
+3. Drops every other pinned base tag not reached: its slot stays empty (indices don't move) and its bytes are free for built tags (`TagSet::reuse_free_space`). The raw data stays in the file, unused.
 
-**Ambient sound (Built, `h1convert::ambience`, `h1sounds::looping`).**
-Halo 1 keeps a level's background sounds and sound environments in the
-structure (`sbsp +0x1fc`, `0x74` each, and `+0x208`, `0x50` each; a name
-and the `lsnd` or `snde` at `+0x20`); Halo 2 in the scenario
-(`scnr +0x250`, `0x64` each, and `+0x258`, `0x48` each). Each Halo 1
-looping sound converts with every `snd!` it plays
-(`h1sounds::looping::read_looping`, then `install_looping`, which adds
-the sounds to the `ugh!` in one pass and reuses any tag already of that
-path); each sound environment converts with its four intensities from
-linear to decibels (`read_environment`). The base scenario is pinned, so
-the entries are written into the base's own palette storage, as many as
-it holds (Coagulation 3 and 4, Beaver Creek 2 and 3; every Halo 1
-multiplayer level has 1 and 1), and the count shrinks to that. Halo 1 has
-no cutoff distance or interpolation speed; the values written are ones
-retail uses. Blood Gulch gets `sound\sfx\ambience\multiplayer\bloodgultch`
-(its one track plays `countryday2`) and `mountains`. Each cluster names
-its sound (`clusters::sound_zones`). Halo 1's cluster keeps its
-background sound and sound environment at `+0x04` and `+0x06` (`i16`
-indices into the structure's palettes, -1 none; clusters at
-`sbsp +0x134`, `0x68` each), and each structure leaf (`+0xe0`, `0x10`
-each, one per collision leaf) its cluster at `+0x08`
-(`h1convert/tests/h1_clusters.rs` checks both on every level). Halo 2
-reads the listener's cluster (its collision leaf's) and that cluster's
-`+0x72` and `+0x74`, indices into the structure's own copies of the
-palettes (`sbsp +0xd4` and `+0xdc`, which equal the scenario's on all
-160 retail structures; [structure-bsp.md](../../../formats/tags/structure-bsp.md)).
-The converter maps each Halo 1 pair through the written palettes
-(`Ambience::index`; anything not written, or past the engine's 64, is
--1); each converted cluster is its Halo 1 cluster and plays its pair,
-and each collision leaf names its Halo 1 cluster
-(`clusters::sound_zones`). `check_sound_clusters` checks the ranges on
-every converted map. A gestalt that gains sounds is built, not pinned, and a fresh
-build copies its base chunks from the pinned file too
-(`fresh::sound_gestalt`). `h1sounds/tests/looping_disc.rs`: all 734
-looping sounds (829 tracks, 52 detail sounds, 1261 sounds) and 63 sound
-environments on the disc convert.
+How reach is computed (`fresh::pinned_reach`):
 
-**The base's unreachable tags are dropped (`fresh::prune`).** After the
-fresh tree is built, the base's palette entries at `scnr+0xe0` (scenery),
-`+0xf0` (lights) and `+0x330` (sound scenery) are nulled, and the
-scenario's tag list at `+0x3d8` (4-byte datums) keeps only base tags
-still reachable. Then every base tag nothing reaches from `scnr`, `matg`
-or the kept roots loses its slot (the slot stays, empty, so indices
-don't move). Roots kept whatever references them (`fresh::KEEP_GROUPS`):
-`matg`, `scnr`, `ugh!`, `unic`, `mulg`, `stem`, `spas`, `vrtx`, `pmov`,
-`sncl`, `snmx`, and every tag named under `shaders\` or `rasterizer\`
-(`KEEP_PREFIXES`: a `stem` names `spas` passes by a word the tree doesn't
-hold as a reference). No group the engine walks on its own is confirmed
-in the XBE yet; the list is the conservative guess a game run tests.
-Campaign levels use the same machinery with their own scenario
-(`fresh::prune_with`, `fresh::Keep`; docs/tools/h1/campaign/campaign.md §9).
-Blood Gulch on Coagulation drops 253 tags (85 `bitm`, 50 `shad`, 15
-`snd!`, 14 `mode`, 13 `hlmt`, 12 `scen`, 11 `lsnd`, ...), 25 palette
-entries and 21 tag list entries; all 21471 references in the kept tags
-still resolve (`tests/fresh.rs`). The scenery palette at `+0x58` is
-pruned like the others: its elements are `0x28`
-bytes, a reference at `+0`, which the XBE settles
-(`docs/formats/tags/tag-schema.md`, "Engine strides"). The dropped tags' raw
-data stays in the file, unused.
+| Case | Rule |
+|---|---|
+| Tag the schema describes | Walked from its root through its blocks; names every word of the arrays it holds, so stale words no array covers (an emptied block's old elements) keep nothing |
+| Array shared between tags | Retail shares identical block data (V, Coagulation: `c_turret_ap`'s model block at `0x804f4164` lies inside the wraith model). The datums in it are kept, and the tag it falls in stays whole as its holder (`fresh::Reach::Holds`, `Pruned::holders`) without being reached; each holder word naming a dropped tag is nulled. A holder's blocks in a third tag make that one a holder too. The holder must stay a tag (`tags::schema::walk`): kept as unowned metadata the bytes break the fresh build (1288 out-of-bounds references on every map) |
+| Size-0 tag (alias) | Reads its root in another tag's bytes; a reached alias makes that tag its holder |
+| Unreadable array (outside the metadata, implausibly long) | Skipped; the tag's words then name tags as datums only (`Pruned::partly_walked`). Only a schema block field gives an address |
+| Tag the schema doesn't describe, or root unreadable | Read word by word, every word a datum and an address; metadata no tag owns that it points into is read the same way, and a base tag it points into is kept. A gap nothing points into keeps nothing |
+| Built tag | Names fixups and words as datums only. The sound gestalt holds raw offsets inside Coagulation's wraith and warthog models; read as addresses they would keep every retail vehicle (`Pruned::why` names the edge) |
+| Every kept tag | Each word naming a dropped tag is nulled (`Pruned::nulled_words`) |
+
+Blood Gulch on Coagulation drops 253 tags (85 `bitm`, 50 `shad`, 15 `snd!`, 14 `mode`, 13 `hlmt`, 12 `scen`, 11 `lsnd`, ...), 25 palette entries and 21 tag list entries; all 21,471 references in the kept tags still resolve (`tests/fresh.rs`). On the fresh map it drops 510 of Coagulation's tags (0x74698 bytes, mostly three `jmad`s and retail shaders and bitmaps). The scenery palette at `+0x58` has `0x28`-byte elements with the reference at `+0` (`docs/formats/tags/tag-schema.md`, "Engine strides"). `sandbox_disc::pinned_bloodgulch_fits_its_tag_memory` prints the pinned tag memory, the largest kept base tags with what names each, and checks no kept tag names a dropped one. `Prepared::pinned_set` gives the pruned set before the build, with each kept tag's first edge (`Pruned::why`) and the word-read tags (`Pruned::word_read`). The largest tag under a base name is Halo 1's structure BSP, written into Coagulation's `sbsp` slot; it lives in the BSP region, not the metadata.
+
+**The multiplayer globals' vehicle list** (`mulg` universal `+0x70`, 8-byte tag references like the weapon list at `+0x68`; `h1convert::globals::UNIVERSAL_VEHICLES`). V, Coagulation: 11 entries: warthog, ghost, scorpion, wraith, banshee, spectre, none, `h_turret_ap`, none, none, `c_turret_ap`. It is the only place naming every retail vehicle (**S**: a variant's vehicle-option swaps take their vehicle from it by shape; the reader is not traced), and the `mulg` is kept whole, so it keeps every retail vehicle and all each names. In the Halo 1 sandbox each entry whose vehicle the spawns place a Halo 1 vehicle of the same role for names that vehicle (`convert::halo1::halo1_vehicle_for`, `plan_vehicle_list`, written with `globals::set_universal_list` at build, as the weapon list is): the warthog's entry the plain warthog, not the rocket warthog; a role Halo 1 lacks takes the placed vehicle of its netgame type, so the wraith's entry names the scorpion. The others keep the base's and are reported (Blood Gulch: banshee, spectre, both turrets). The wraith goes too: its minigun turret names `ai\generic_turret`, which names `ai\generic`, which names every retail vehicle (V).
+
+**Ambient sound** (`h1convert::ambience`, `h1sounds::looping`). Halo 1 keeps background sounds and sound environments in the structure (`sbsp +0x1fc`, `0x74` each; `+0x208`, `0x50` each; name and the `lsnd`/`snde` at `+0x20`); Halo 2 in the scenario (`scnr +0x250`, `0x64` each; `+0x258`, `0x48` each).
+
+- Each looping sound converts with every `snd!` it plays (`read_looping`, then `install_looping`, which adds the sounds to the `ugh!` in one pass and reuses tags already of that path). Each environment converts with its four intensities from linear to decibels (`read_environment`). Halo 1 has no cutoff distance or interpolation speed; the values written are ones retail uses.
+- The base scenario is pinned, so entries go into the base's own palette storage, as many as it holds (Coagulation 3 and 4, Beaver Creek 2 and 3; every Halo 1 multiplayer level has 1 and 1), and the count shrinks to that. Blood Gulch gets `sound\sfx\ambience\multiplayer\bloodgultch` (its one track plays `countryday2`) and `mountains`.
+- Halo 1's cluster keeps its sound and environment at `+0x04`/`+0x06` (`i16` palette indices, -1 none; clusters at `sbsp +0x134`, `0x68` each); each structure leaf (`+0xe0`, `0x10` each, one per collision leaf) names its cluster at `+0x08` (`h1convert/tests/h1_clusters.rs`). Halo 2 reads the listener's cluster (its collision leaf's) and that cluster's `+0x72`/`+0x74`, indices into the structure's own palette copies (`sbsp +0xd4`/`+0xdc`, equal to the scenario's on all 160 retail structures; [structure-bsp.md](../../../formats/tags/structure-bsp.md)). `Ambience::index` maps each Halo 1 pair through the written palettes (not written, or past the engine's 64, is -1); `clusters::sound_zones` sets each converted cluster's pair and each collision leaf's cluster; `check_sound_clusters` checks the ranges on every map.
+- A gestalt that gains sounds is built, not pinned; a fresh build copies its base chunks from the pinned file (`fresh::sound_gestalt`). `h1sounds/tests/looping_disc.rs`: all 734 looping sounds (829 tracks, 52 detail sounds, 1261 sounds) and 63 environments on the disc convert.
 
 **Then built from scratch (`h1convert::scratch`).**
 The pruned set is a step, not the output: `fresh::from_scratch` reads
@@ -264,3 +126,12 @@ game's cached copy of a level whose sandbox changed is dropped
 **One list entry per level.** `game_core::new_maps` offers one content
 entry per multiplayer level of the store (`Report::levels`), under the
 scenario's basename; a map name the disc or the Map Pack has is skipped.
+
+## What's left
+
+| Item | State | Where |
+|---|---|---|
+| Prune keep list | Conservative guess; no engine-walked group confirmed in the XBE | `fresh::KEEP_GROUPS` |
+| Host's sandbox choice | Not carried to guests; each guest builds its own setting's sandbox | `game_core::sandbox` |
+| Live and telemetry map probe | Sends no `MapId` for a store level | `d:\maps\<map>.map` probe |
+| Ghost/Scorpion view-angle draw, Ghost boarding, island solve, detached weapons | Live gaps, see [multiplayer-vehicles.md](multiplayer-vehicles.md) | |

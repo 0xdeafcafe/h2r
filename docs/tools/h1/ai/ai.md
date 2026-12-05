@@ -1,33 +1,16 @@
 # Halo 1 AI data, and Halo 2's
 
-`crates/tools/h1campaign` is step 5 of the campaigns work ([campaign.md](../campaign/campaign.md)):
-it reads Halo 1's AI data out of an Xbox cache file (through `h1map`),
-decodes Halo 2's scenario AI blocks and `char` tags out of a v8 map, and
-converts the first into the second as `map::build` blocks. Halo 2's AI then
-runs Halo 1's encounters (decision 1: where the engines differ, Halo 2 wins).
-
-The readers have been checked on every campaign map of both discs. The a30
-ground placement and loadout checks below use the source maps and generated
-scenario. Soldier movement and combat still need a live a30 observation.
+`crates/tools/h1campaign` reads Halo 1's AI data from an Xbox cache file (through `h1map`), decodes Halo 2's scenario AI blocks and `char` tags from a v8 map, and converts the first into the second as `map::build` blocks ([conversion](ai-conversion.md), [campaign.md](../campaign/campaign.md) step 5). Where the engines differ, Halo 2 wins.
 
 Evidence labels, as in [map-format.md](../assets/map-format.md):
 
-- **V (verified on disc):** checked by the `#[ignore]` tests in
-  `crates/tools/h1campaign/tests/ai/disc.rs` on the owner's discs. Strides were read off
-  the spacing of consecutive blocks (count × stride = gap to the next block)
-  and then checked by decoding every element with range checks.
-- **S (unverified):** a field name or enum order that our disc checks and
-  engine reads do not establish. Offsets were read off the maps.
-- **R (read on disc, meaning unproven):** the value is there and in range,
-  but nothing has shown what the engine does with it.
+| Label | Meaning |
+|---|---|
+| V | checked by the `#[ignore]` tests in `crates/tools/h1campaign/tests/ai/disc.rs` on the owner's discs: strides from block spacing, then every element decoded with range checks |
+| S | a field name or enum order the disc checks do not establish |
+| R | value is there and in range; what the engine does with it is unproven |
 
-No game data is in the crate, its tests or this page. The unit tests build
-invented data; the disc tests read the discs at run time.
-
-Tests: unit tests on invented data run with `cargo xtask test -p h1campaign`;
-the disc tests are the ignored ones in `crates/tools/h1campaign/tests/`
-(`ai/disc.rs`, `ai/convert.rs`, `scripts/`), run with `H1_ISO=disc/halo1.iso`
-and `H2_DISC=disc/halo2.iso` set.
+No game data is in the crate, tests or this page. Unit tests use invented data and run with `cargo xtask test -p h1campaign`. The disc tests run with `H1_ISO=disc/halo1.iso H2_DISC=disc/halo2.iso` (`ai/disc.rs`, `ai/convert.rs`, `scripts/`).
 
 ## Halo 1: the scenario's AI blocks
 
@@ -93,7 +76,7 @@ that atom and can still run the next one.
 
 ### Spawn and control indices
 
-**Built.** The converter preserves the effective actor, starting weapon and
+The converter preserves the effective actor, starting weapon and
 command list of each authored location. The retail Xbox executables show
 which absent indices actually suppress an action.
 
@@ -182,15 +165,7 @@ conversations.
 | d20 | 64 | 12 | 62 | 172 | 868 | 13 | 36 | 1554 | 33 | 102 | 43 | 0 |
 | d40 | 35 | 10 | 56 | 192 | 1142 | 2 | 31 | 1758 | 69 | 237 | 145 | 0 |
 
-Sanity checks on every level: every index above in range (bar the stale
-ones listed), every position finite and inside a structure BSP's world
-bounds, except firing positions of flying actors (a30's banshees: 34 up to
-90 m out over the sea) and a few starts and points just over an edge (a50:
-15 firing positions, 6 starts and 1 point within 13 m; b40: 1 point;
-c10: 8 starts within 16 m); facings within
-±7 rad; counts non-negative. Actor types across all palettes: combat form
-129, elite 55, grunt 42, marine 27, jackal 13, crew 8, hunter 8, infection
-form 8, sentinel 8, carrier form 6, monitor 4, engineer 1.
+Every index is in range (bar the stale ones above), positions are finite and inside a structure BSP's bounds, facings within ±7 rad, counts non-negative. Exceptions: flying actors' firing positions (a30 banshees up to 90 m out over the sea) and a few points just over an edge (a50: 15 firing positions, 6 starts, 1 point within 13 m; b40: 1 point; c10: 8 starts within 16 m). Actor types across all palettes: combat form 129, elite 55, grunt 42, marine 27, jackal 13, crew 8, hunter 8, infection form 8, sentinel 8, carrier form 6, monitor 4, engineer 1.
 
 ## Halo 2: the scenario's AI blocks and `char`
 
@@ -294,27 +269,23 @@ firing positions, areas, orders, point sets, palette characters.
 Area set types: 0 on 7865 entries, 1 on 2457, 2 on 1280. Order styles: `-1`
 175, 0 828, and 1..8 the rest. 07a's palette has one null entry.
 
-## The conversion
-
-Moved to [Halo 1 AI: the conversion](ai-conversion.md#the-conversion).
-
 ## Involuntary speech and body damage
 
-**Built.** Halo 1's active Flood revival passes involuntary speech type 5 at
+Halo 1's active Flood revival passes involuntary speech type 5 at
 `0x4508c` after the revival timer expires with positive body vitality.
 That type selects `udlg+0xb80` at `0x46c84`. Halo 2's reanimation
 path checks for a depleted parent at `0x28fedc` and calls `0xcaf00`
 through `0x1e0dc0` to clear depletion and restore the unit. Converted
 units with that authored slot queue it on this transition.
 
-**Built.** The Xbox retail dialogue scheduler never selects slots `0xa90` (partial
+The Xbox retail dialogue scheduler never selects slots `0xa90` (partial
 sighting), `0xaa0` (nothing there), or `0xb60` (uncover exclamation).
 They appear in neither the primary or reply tables nor the hard-coded
 involuntary selectors, and no entry in the fallback table selects them.
 The converted bank preserves the original sounds and indices for explicit
 source-slot lookup.
 
-**Built.** The airborne scream at `udlg+0xb0` is separate from damage
+The airborne scream at `udlg+0xb0` is separate from damage
 on landing. The Halo 1 biped update at `0x49280` checks more than one
 second airborne, then checks for ground within six units and estimates
 vertical speed on impact. The vehicle rider branch at `0x4b580`
@@ -340,7 +311,7 @@ or the no-event sentinel to that field. The aftermath switch feeding
 dispatching an event. Explicit source-slot requests still resolve
 `0xb0` through the unit's converted voice bank.
 
-**Built.** Halo 1's collision damage accumulates applied body damage in
+Halo 1's collision damage accumulates applied body damage in
 a byte for each collision region at `0x9512f`. It destroys that region
 after crossing the source `coll +0x28` threshold. The live unit
 notification at `0x3dd10` selects `0xd0` or `0xe0` by collision
@@ -369,34 +340,21 @@ their bytes: Halo 1 encounters repeat firing positions (b40's 20,789 hold
 arrays once. On b40 the scenario's tree is `0x14838f` bytes and lays
 out in `0xfe618`.
 
-## What only a game run can prove
+## What's left
 
-- That Halo 2 places each wave, moves actors between its firing positions,
-  takes cover, targets the player and uses the selected weapons and grenades.
-  The agent method `world.ai` reports squad, cached sector, behaviour, focus
-  object and combat status. Match its unit ID to positions across ticks in
-  `world.object`. [Agent API](../../../extensions/agent/agent-api-world.md#worldai)
-- That the chosen characters, pulled into a Halo 1 level from other maps,
-  load with their units, weapons and animations.
-- How squads behave under orders with no endings, and how closely the generated command scripts reproduce H1 movement and timing.
-- Halo 1 behaviour carried by the dropped data: move positions,
-  respawning and maneuvers into the empty squads.
-- Conversation audibility, speaker positioning and transitions in play.
-
-## Open questions
-
-- The firing position flag bits (`0x1`, `0x2`, `0x4`, `0x8`, `0x40`, ...)
-  and area set types 0..2: values from the census, meanings unknown.
-- What contributes additional clusters to retail area masks. In 05a the masks
-  include all 666 distinct area/position-cluster pairs and 1,528 additional
-  bits. The conversion writes only the clusters evidenced by its positions.
-- The two trailing `i16` fields that are `-1` on retail (squad `70`
-  and starting location `60`). The order fields were identified by
-  disassembly in [ai-control.md](../../../extensions/h1-runtime/ai-control.md).
-- Halo 1 squads' other six group masks (defending, guarding, pursuing):
-  Halo 2 expresses them as order endings and secondary area sets. The
-  scripted defend order uses the defending mask. The search, guard and
-  pursue masks remain unused.
-- Vehicle actor variants (`warthog gunner`, `banshee` pilots) become plain
-  characters; Halo 2 puts them in vehicles through the starting location's
-  vehicle and seat fields, which need the vehicle palette.
+| Item | State | Where |
+|---|---|---|
+| Waves placed, firing-position movement, cover, targeting, weapon and grenade use | needs a live run; `world.ai` reports squad, sector, behaviour, focus and combat status ([agent API](../../../extensions/agent/agent-api-world.md#worldai)) | a30 soldier movement and combat |
+| Chosen characters pulled in from other maps load with units, weapons, animations | unverified in play | [ai-conversion.md](ai-conversion.md#character-selection) |
+| Orders with no endings; command-script movement and timing vs H1 | unverified in play | `h1campaign::scripts` |
+| Move positions, respawning, maneuvers into empty squads | dropped data | `h1campaign::ai::convert` |
+| Conversation audibility, speaker placement, transitions | unverified in play | `h1_conversation.rs` |
+| Firing position flag bits (`0x1 0x2 0x4 0x8 0x40`), area set types 0..2 | meaning unknown | census |
+| Extra cluster bits in retail area masks (05a: 666 area/cluster pairs, 1,528 extra bits) | converter writes only evidenced clusters | `h1campaign::ai::convert` |
+| Trailing `i16`s that are `-1` on retail (squad `70`, start `60`) | order fields found in [ai-control.md](../../../extensions/h1-runtime/ai-control.md) | |
+| Search, guard, pursue group masks | unused; the scripted defend order uses the defending mask | `h1campaign::ai::convert` |
+| Vehicle actor variants (warthog gunner, banshee pilot) | plain characters; H2 seats need the vehicle palette | `h1campaign::ai::convert` |
+| Ghost seat has no entry marker | entry is the vehicle origin with H2's 60 deg / 1.25 m limits; H1 boards from the side | vehicle seats |
+| Scorpion/Ghost draw partly depends on view angle | being fixed | renderer |
+| Island solve "LIFO block does not fit" | open gap | sim-havok |
+| Weapons lie detached in the world while their unit is seated | open gap | Blood Gulch play test |
