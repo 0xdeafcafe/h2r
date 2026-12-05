@@ -2260,3 +2260,25 @@ fn realtime_output_mixes_without_the_guest_lock() {
     assert!(probes.load(Ordering::SeqCst) > 0, "no block was mixed deferred");
     assert_eq!(stuck.load(Ordering::SeqCst), 0, "a lock was held while mixing");
 }
+
+/// The mixer half of a leased render (`prepare_leased_job`) needs the
+/// DirectSound lock but never the guest memory lock: it completes while
+/// another thread holds the guest memory, so the game thread's memory
+/// accesses block only for the completion half.
+#[test]
+fn the_mixer_half_of_a_render_runs_without_the_guest_lock() {
+    let (mut w, _status_of, _seen) = status_world();
+    let stream = stream_of(&mut w, 8);
+    let _ = tone_packet(&mut w, stream, 1024, 4096, 0xb1);
+    let lease = w.hle.direct_sound().lease_consumer(dsound::Consumer::Output).unwrap();
+    let guard = w.runtime.memory();
+    let hle = Arc::clone(&w.hle);
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let job = hle.direct_sound().prepare_leased_job(256, false, &lease);
+        let _ = tx.send(job.map(|j| j.is_some()).map_err(|_| ()));
+    });
+    let done = rx.recv_timeout(Duration::from_secs(5));
+    drop(guard);
+    assert_eq!(done, Ok(Ok(true)), "the mixer half waited on the guest memory lock");
+}

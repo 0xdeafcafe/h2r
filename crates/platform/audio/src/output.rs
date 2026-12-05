@@ -117,8 +117,8 @@ struct Meter {
 ///
 /// The same poll also compares the default device's nominal sample rate with
 /// the one the stream was opened at, so changing the rate in Audio MIDI Setup
-/// on the same device reopens it too. This is a poll (worst case ~0.5 s of
-/// stale rate), not a CoreAudio property listener
+/// on the same device reopens it too. This is a poll on a short-lived thread (worst case ~0.5 s of
+/// stale rate, read by the next `maintain`), not a CoreAudio property listener
 /// (`kAudioDevicePropertyNominalSampleRate`); a listener would react at once
 /// but needs a callback thread and extra FFI. What cannot be tested without
 /// hardware: that CoreAudio really reports the new rate through cpal's
@@ -138,6 +138,11 @@ pub struct DeviceSink {
     reopens: u32,
     open: OpenFn,
     probe: ProbeFn,
+    /// The probe in flight on its own thread, and its answer when it lands
+    /// (`maintain` never waits on device enumeration).
+    pending_probe: Option<std::sync::mpsc::Receiver<Option<(String, u32)>>>,
+    /// Probes run on the calling thread (tests, whose fakes are thread-local).
+    inline_probe: bool,
     /// A device-name pattern ([`crate::devices::pick_controller`]), or
     /// `None` to follow the system default output.
     target: Option<String>,
@@ -190,6 +195,8 @@ impl DeviceSink {
             reopens: 0,
             open,
             probe,
+            pending_probe: None,
+            inline_probe: cfg!(test),
             target,
         })
     }
@@ -221,6 +228,8 @@ impl DeviceSink {
     }
 
     fn reopen(&mut self) {
+        // An answer in flight describes the old stream.
+        self.pending_probe = None;
         // Stop the old stream first so its callback can no longer touch the
         // ring, then fold its counters into the baseline exactly once and
         // swap in a fresh (zeroed) ring. If the open below fails, `stats()`
@@ -308,11 +317,40 @@ impl AudioSink for DeviceSink {
             }
             return;
         }
+        if let Some(rx) = &self.pending_probe {
+            match rx.try_recv() {
+                Ok(current) => {
+                    self.pending_probe = None;
+                    if device_changed(current.as_ref(), &self.device_id, self.rate) {
+                        self.reopen();
+                    }
+                    return;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => return,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.pending_probe = None,
+            }
+        }
         if now.duration_since(self.last_check) >= Duration::from_millis(500) {
             self.last_check = now;
-            let current = (self.probe)(self.target.as_deref());
-            if device_changed(current.as_ref(), &self.device_id, self.rate) {
-                self.reopen();
+            if self.inline_probe {
+                let current = (self.probe)(self.target.as_deref());
+                if device_changed(current.as_ref(), &self.device_id, self.rate) {
+                    self.reopen();
+                }
+                return;
+            }
+            // Enumerating devices (a named target walks every CoreAudio
+            // device) costs milliseconds: off this thread; the answer is
+            // read by a later `maintain`.
+            let (tx, rx) = std::sync::mpsc::channel();
+            let (probe, target) = (self.probe, self.target.clone());
+            let spawned = std::thread::Builder::new()
+                .name("audio-probe".into())
+                .spawn(move || {
+                    let _ = tx.send(probe(target.as_deref()));
+                });
+            if spawned.is_ok() {
+                self.pending_probe = Some(rx);
             }
         }
     }
@@ -608,6 +646,31 @@ mod tests {
     }
     fn due(sink: &mut DeviceSink) {
         sink.last_check = Instant::now().checked_sub(Duration::from_secs(1)).unwrap();
+    }
+
+    fn slow_probe(_: Option<&str>) -> Option<(String, u32)> {
+        std::thread::sleep(Duration::from_millis(300));
+        Some(("dev-b".into(), 44_100))
+    }
+
+    /// The device poll never blocks `maintain`: the probe runs on its own
+    /// thread and a later `maintain` acts on its answer.
+    #[test]
+    fn maintain_does_not_wait_for_the_probe() {
+        let mut sink = setup(true, Some(("dev-a", 48_000)));
+        sink.probe = slow_probe;
+        sink.inline_probe = false;
+        due(&mut sink);
+        let t = Instant::now();
+        sink.maintain();
+        assert!(t.elapsed() < Duration::from_millis(100), "maintain waited on the probe");
+        assert_eq!(sink.reopen_count(), 0);
+        let end = Instant::now() + Duration::from_secs(5);
+        while sink.reopen_count() == 0 && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+            sink.maintain();
+        }
+        assert_eq!((sink.reopen_count(), sink.device_id(), sink.sample_rate()), (1, "dev-b", 44_100));
     }
 
     #[test]

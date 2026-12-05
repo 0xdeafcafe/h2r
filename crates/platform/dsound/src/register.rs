@@ -391,9 +391,14 @@ impl Hle {
         side: bool,
         lease: &Lease,
     ) -> Result<Option<audio::MixJob>, Stop> {
-        self.host_call(runtime, |ds, bridge| {
-            ds.render_leased_job(bridge, frames, side, lease)
-        })
+        // The mixer half takes the DirectSound lock alone (it reads no guest
+        // memory); the guest memory lock is held only for the completions.
+        // The guest takes memory, then DirectSound, so this order is safe.
+        let job = lock(&self.ds).prepare_leased_job(frames, side, lease)?;
+        if job.is_some() {
+            self.host_call(runtime, |ds, bridge| ds.service_leased_job(bridge))?;
+        }
+        Ok(job)
     }
 
     fn host_call<T>(
