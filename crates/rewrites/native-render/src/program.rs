@@ -435,6 +435,9 @@ fn compile_with_sun(
     // A water pass that reads the planar mirror falls back to it where the
     // march misses ([`planar_scope`]).
     let _planar = planar_scope(planar_stages(&look.textures));
+    // A water pass's reflection image read through the bump may fall back
+    // to the view's lake mirror ([`lake_scope`], [`pool_stages`]).
+    let _pool = pool_scope(pool_stages(&look.textures));
     let t = translate_program(&parts, psh::translate, Unsupplied::UnusedDiffuse)?;
     if sun_stage.is_some() && !t.wgsl.contains("xps_sun_lit(xps_frag") {
         return Err("the lightmap stage is not a plain projective fetch, which the live sun replaces".into());
@@ -1224,14 +1227,55 @@ impl Drop for LakeScope {
     }
 }
 
-/// Until the result is dropped, the passes this thread compiles in the
-/// marched layer ([`march_scope`]) are a lake's
+/// Until the result is dropped, the passes this thread compiles are a
+/// mirrored water surface's (any layer): in the marched layer
+/// ([`march_scope`]) a lake's
 /// (`shaders::psh::PixelOptions::ssr_mirror`, `crate::frame_graph::lake`):
 /// where the march misses, the view's lake mirror answers, and the cube
-/// where the view has none. Like the march's bit, it is made whatever the
+/// where the view has none; in every layer its reflection image read
+/// through the bump does the same ([`pool_scope`]). Like the march's bit, it is made whatever the
 /// Reflections row is: with no mirror drawn the program is the cube's.
 pub(crate) fn lake_scope(water: bool) -> LakeScope {
     LakeScope(LAKE.replace(water))
+}
+
+thread_local! {
+    /// The stages of the passes this thread now compiles that may be a
+    /// water surface's reflection image ([`pool_scope`]).
+    static POOL: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+}
+
+/// Holds [`pool_scope`]'s value until it is dropped.
+pub(crate) struct PoolScope(u8);
+
+impl Drop for PoolScope {
+    fn drop(&mut self) {
+        POOL.set(self.0);
+    }
+}
+
+/// Until the result is dropped, the passes this thread compiles under
+/// [`lake_scope`] take the first stage in `mask` that reads its image
+/// through the bump as the water's reflection
+/// (`shaders::psh::PixelOptions::ssr_pool`): the march, then the view's
+/// lake mirror, then the image.
+pub(crate) fn pool_scope(mask: u8) -> PoolScope {
+    PoolScope(POOL.replace(mask))
+}
+
+/// The stages of `textures` that may hold a water surface's reflection:
+/// after the first (the bump map), an image of the tag's (a pool's
+/// `water_reflection`) or the planar target [`PLANAR_TARGET`] (the sea's,
+/// engine texture 19). The refraction (engine texture 20) is neither.
+pub(crate) fn pool_stages(textures: &[Stage; 4]) -> u8 {
+    use crate::screen_look::{Bound, EngineWords, bound};
+    (1..4)
+        .filter(|&n| match textures[n] {
+            Stage::Bitmap { .. } => true,
+            Stage::Engine(id) => bound(id, &EngineWords::LAYER) == Bound::Target(PLANAR_TARGET),
+            _ => false,
+        })
+        .fold(0, |m, n| m | (1 << n))
 }
 
 /// The game target the ocean's reflection is drawn into (`0x15`,
@@ -1448,6 +1492,10 @@ fn translate_program(
         // A water pass the frame graph mirrors ([`lake_scope`]) falls back
         // to the view's lake mirror.
         ssr_mirror: MARCH.get() && LAKE.get(),
+        // A water pass the frame graph mirrors, in any layer: its
+        // reflection image read through the bump takes the march and the
+        // lake mirror first.
+        ssr_pool: if LAKE.get() { psh::ssr::pool_stage(&def, p.dims, POOL.get()) } else { 0 },
         layered: (0..4).filter(|&n| p.dims[n] == Some(psh::TextureDim::D2)).fold(0, |m, n| m | (LAYERED.get() & (1 << n))),
         bicubic: (0..4).filter(|&n| p.dims[n] == Some(psh::TextureDim::D2)).fold(0, |m, n| m | (LIGHTMAP.get() & (1 << n))),
         ..Default::default()
@@ -4625,6 +4673,19 @@ mod tests {
         // Compiled outside the marched layer the bit is not carried.
         let _scope = planar_scope(0b1000);
         assert_eq!(PLANAR.get(), 0b1000);
+    }
+
+    /// A pool's pass (`water_pool`: the bump map, the reflection image,
+    /// the refraction, the Fresnel image) and the sea's (`water_static`:
+    /// the bump map, target `0x15`, the refraction): the stages after the
+    /// bump map that read an image or the planar target may be the
+    /// reflection; the refraction never is.
+    #[test]
+    fn a_waters_reflection_candidates_skip_the_bump_map_and_the_refraction() {
+        let image = Stage::Bitmap { bitmap: map::TagId(1), image: 0 };
+        assert_eq!(pool_stages(&[image, image, Stage::Engine(20), image]), 0b1010);
+        assert_eq!(pool_stages(&[image, Stage::Engine(19), Stage::Engine(20), image]), 0b1010);
+        assert_eq!(pool_stages(&[image, Stage::Engine(20), Stage::Empty, Stage::Empty]), 0);
     }
 
     #[test]

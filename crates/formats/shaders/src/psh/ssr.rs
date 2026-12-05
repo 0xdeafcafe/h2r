@@ -17,7 +17,7 @@
 //! | [`COLOUR_BINDING`] | `texture_2d<f32>`, the view's colour before the pass |
 //! | [`DEPTH_BINDING`] | `texture_depth_2d`, the view's depth before the pass (the W-buffer: a texel times [`View::depth_scale`] is the view-space depth) |
 //! | [`VIEW_BINDING`] | uniform, [`View`] |
-//! | [`LAKE_BINDINGS`] | two `texture_2d<f32>`, the view's lake mirrors, read only by a program with [`super::PixelOptions::ssr_mirror`] |
+//! | [`LAKE_BINDINGS`] | two `texture_2d<f32>`, the view's lake mirrors, read only by a program with [`super::PixelOptions::ssr_mirror`] or [`super::PixelOptions::ssr_pool`] |
 //!
 //! `R` is the direction the cube is addressed with. [`View::basis`] takes
 //! it to the view's space (x right, y up, z forward); the host fills it
@@ -166,6 +166,22 @@ pub(crate) fn is_reflection(mode: super::TexMode, dim: Option<super::TextureDim>
 pub fn reflection_stages(def: &super::PixelShaderDef, dims: [Option<super::TextureDim>; 4]) -> u8 {
     let c = def.decode();
     (0..4).filter(|&i| is_reflection(c.texture_modes[i], dims[i])).fold(0, |mask, i| mask | 1 << i)
+}
+
+/// Of the stages in `candidates` (bit `i` for stage `i`), the first that
+/// reads its image through the bump (`BUMPENVMAP`, `BUMPENVMAP_LUM`, a 2D
+/// image bound), as the mask [`super::PixelOptions::ssr_pool`] takes; 0
+/// where none does.
+pub fn pool_stage(def: &super::PixelShaderDef, dims: [Option<super::TextureDim>; 4], candidates: u8) -> u8 {
+    use super::TexMode::{BumpEnvMap, BumpEnvMapLum};
+    let c = def.decode();
+    (0..4)
+        .find(|&i| {
+            candidates & (1 << i) != 0
+                && matches!(c.texture_modes[i], BumpEnvMap | BumpEnvMapLum)
+                && dims[i] == Some(super::TextureDim::D2)
+        })
+        .map_or(0, |i| 1 << i)
 }
 
 /// The size of [`VIEW_BINDING`]'s uniform, in bytes: nine rows. [`WGSL`]'s
@@ -382,5 +398,47 @@ fn xps_ssr_fetch_lake(cube: vec4f, r: vec3f) -> vec4f {
     var c = mix(select(cube.rgb, mirror.rgb, lake.z > 0.5), h.rgb, h.a);
     if (xps_ssr.reach.z > 0.0) { c = c * (1.0 + xps_ssr.reach.z * xps_ssr_fresnel(r)); }
     return vec4f(c, cube.a);
+}
+"#;
+
+/// The fetch of a water surface's reflection image read through the bump
+/// (`PixelOptions::ssr_pool`: a pool's `water_reflection` image, the sea's
+/// planar target), after [`wgsl_lake`]'s declarations: the march along the
+/// flat water's reflection of the view ray first; where it misses, the
+/// view's lake mirror at the fragment's pixel moved by the bump's offset
+/// (`bump`, in the image's coordinates, times `lake.w` viewports); where
+/// the view has no mirror (`lake.z` 0), the image itself, as retail reads
+/// it. The image's alpha stays.
+///
+/// The stage has no reflection vector of its own: the flat water's is the
+/// view ray with its world z turned, taken back to world space by the
+/// transposed basis (its rows are orthonormal). The mirror is the one
+/// whose height is nearest the fragment's world z, as
+/// [`WGSL_LAKE`]'s.
+pub(crate) const WGSL_POOL: &str = r#"
+fn xps_ssr_fetch_pool(image: vec4f, bump: vec2f) -> vec4f {
+    let rect = xps_ssr.rect;
+    let lake = xps_ssr.lake;
+    let ndc = vec2f((xps_frag.x - rect.x) / rect.z * 2.0 - 1.0, 1.0 - (xps_frag.y - rect.y) / rect.w * 2.0);
+    let k = ndc + xps_ssr.centre.xy;
+    let w0 = xps_ssr_frag_depth();
+    let p = vec3f(k.x * xps_ssr.proj.x * w0, k.y * xps_ssr.proj.y * w0, w0);
+    let up = vec3f(xps_ssr.basis[0].z, xps_ssr.basis[1].z, xps_ssr.basis[2].z);
+    let z = xps_ssr.centre.z + dot(up, p);
+    let second = lake.z > 1.5 && abs(z - lake.y) < abs(z - lake.x);
+    let i = normalize(vec3f(k.x * xps_ssr.proj.x, k.y * xps_ssr.proj.y, 1.0));
+    let flat_v = i - 2.0 * dot(i, up) * up;
+    let r = flat_v.x * xps_ssr.basis[0].xyz + flat_v.y * xps_ssr.basis[1].xyz + flat_v.z * xps_ssr.basis[2].xyz;
+    let h = xps_ssr_trace(r);
+    let s = xps_frag.xy + bump * lake.w * rect.zw;
+    let lo = vec2i(rect.xy);
+    let hi = max(lo, vec2i(rect.xy + rect.zw) - 1);
+    let at = clamp(vec2i(floor(s)), lo, hi);
+    let m0 = textureLoad(xps_ssr_lake0, clamp(at, vec2i(0), vec2i(textureDimensions(xps_ssr_lake0, 0)) - 1), 0);
+    let m1 = textureLoad(xps_ssr_lake1, clamp(at, vec2i(0), vec2i(textureDimensions(xps_ssr_lake1, 0)) - 1), 0);
+    let mirror = select(m0, m1, second);
+    var c = mix(select(image.rgb, mirror.rgb, lake.z > 0.5), h.rgb, h.a);
+    if (xps_ssr.reach.z > 0.0) { c = c * (1.0 + xps_ssr.reach.z * xps_ssr_fresnel(r)); }
+    return vec4f(c, image.a);
 }
 "#;

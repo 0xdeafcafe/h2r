@@ -909,7 +909,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             // uniform without copies.
             (self.options.glamour == Glamour::On || self.lakes).then(|| self.targets.glass_view(self.gpu.device))
         };
-        // The lake mirrors the frame drew, which the layer-8 water reads.
+        // The lake mirrors the frame drew, which the water passes read.
         if self.lakes
             && let Some(copies) = reflections.as_mut()
             && let Some(mirrors) = self.targets.lake_views()

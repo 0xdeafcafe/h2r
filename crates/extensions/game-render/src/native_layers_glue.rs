@@ -336,6 +336,14 @@ impl LayerViewPass {
         self.world_runs().next().is_some() && self.camera.is_some()
     }
 
+    /// Whether the load found flat water among the layer's parts
+    /// (`LayerData::water`): its water passes read the march's group.
+    fn has_water(&self) -> bool {
+        self.ready.as_ref().and_then(|r| r.layers.get()).is_some_and(|(layers, _)| {
+            layers.layers.get(&self.layer).is_some_and(|d| !d.water.is_empty())
+        })
+    }
+
     fn world_runs(&self) -> impl Iterator<Item = &[(Owner, u8)]> {
         self.runs.iter().filter_map(|r| match r {
             LayerRun::World(parts) => Some(parts.as_slice()),
@@ -406,13 +414,11 @@ impl Stage for LayerViewPass {
         self.layer == native_render::frame_graph::reflections::LAYER
     }
 
-    /// Layer 8's lakes: the planes of the structure parts this view draws
-    /// that the load found to be flat water (`LayerData::water`), which
-    /// the frame graph mirrors (`native_render::frame_graph::lake`).
+    /// The layer's lakes and pools (layer 8's, layer 15's): the planes of
+    /// the structure parts this view draws that the load found to be flat
+    /// water (`LayerData::water`), which the frame graph mirrors
+    /// (`native_render::frame_graph::lake`).
     fn water_planes(&self) -> Vec<native_render::world::WaterPlane> {
-        if self.layer != native_render::frame_graph::reflections::LAYER {
-            return Vec::new();
-        }
         let Some((layers, _)) = self.ready.as_ref().and_then(|r| r.layers.get()) else { return Vec::new() };
         let Some(data) = layers.layers.get(&self.layer).filter(|d| !d.water.is_empty()) else { return Vec::new() };
         self.world_runs().flatten().filter_map(|part| data.water.get(part).copied()).collect()
@@ -524,8 +530,10 @@ impl Stage for LayerViewPass {
                 return nothing();
             }
         }
-        // The draws made here march the frame's copies (Reflections: Full).
-        let _march = (self.layer == native_render::frame_graph::reflections::LAYER)
+        // The draws made here march the frame's copies (Reflections: Full)
+        // and read the view's lake mirrors: layer 8's, and the water passes
+        // of any layer (a pool's in layer 15).
+        let _march = (self.layer == native_render::frame_graph::reflections::LAYER || self.has_water())
             .then(|| native_render::frame_graph::reflections::bind(t));
         if self.world_runs().next().is_some() {
             if let Err(why) = self.parts_bind() {

@@ -398,10 +398,10 @@ pub trait Stage: Send {
     /// from `scene`, the scene as drawn.
     fn set_bounds(&mut self, _scene: &FrameScene) {}
 
-    /// The water planes this stage draws this frame: a layer-8 stage's
-    /// lakes ([`crate::world::WaterPlane`]), which the frame graph gives a
-    /// planar mirror each (`crate::frame_graph::lake`). None for any other
-    /// stage.
+    /// The water planes this stage draws this frame: a structure layer's
+    /// lakes and pools ([`crate::world::WaterPlane`]: layer 8's, layer
+    /// 15's), which the frame graph gives a planar mirror each
+    /// (`crate::frame_graph::lake`). None for any other stage.
     fn water_planes(&self) -> Vec<crate::world::WaterPlane> {
         Vec::new()
     }

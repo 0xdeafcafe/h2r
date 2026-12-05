@@ -1397,6 +1397,12 @@ mod lakes {
 
     /// The camera 10 units above a lake at z 0, looking down at it.
     fn lake_frame(seen: &Arc<Mutex<Vec<Seen>>>) -> Frame {
+        water_frame(seen, "layer 8", 8)
+    }
+
+    /// [`lake_frame`] with the water drawn by the stage `name` of `layer`
+    /// (a pool's layer 15) and no other stage of that layer.
+    fn water_frame(seen: &Arc<Mutex<Vec<Seen>>>, name: &'static str, water_layer: u8) -> Frame {
         let camera = RenderCamera {
             position: [0.0, 0.0, 10.0],
             forward: [1.0, 0.0, -1.0],
@@ -1423,7 +1429,7 @@ mod lakes {
                 clear([0.0, 0.0, 0.0, 1.0]),
                 stage(Slot::Opaque, "world", true, false, Some(3), Vec::new()),
                 stage(Slot::Opaque, "layer 7", false, false, Some(7), Vec::new()),
-                stage(Slot::Opaque, "layer 8", false, false, Some(8), vec![water]),
+                stage(Slot::Opaque, name, false, false, Some(water_layer), vec![water]),
                 stage(Slot::AfterLights, "sky", true, true, None, Vec::new()),
             ],
             present: Present::Guest { image: None, reference: false },
@@ -1435,9 +1441,14 @@ mod lakes {
     }
 
     fn drawn(ctx: &GfxContext, reflections: Reflections) -> Vec<Seen> {
+        drawn_with(ctx, reflections, "layer 8", 8)
+    }
+
+    fn drawn_with(ctx: &GfxContext, reflections: Reflections, name: &'static str, water_layer: u8) -> Vec<Seen> {
         let mut renderer = Renderer::new(ctx.clone(), (640, 480));
         let seen = Arc::new(Mutex::new(Vec::new()));
-        renderer.capture_frame_with(&mut lake_frame(&seen), (640, 480), RenderOptions { reflections, ..Default::default() });
+        let mut frame = water_frame(&seen, name, water_layer);
+        renderer.capture_frame_with(&mut frame, (640, 480), RenderOptions { reflections, ..Default::default() });
         seen.lock().unwrap().clone()
     }
 
@@ -1501,6 +1512,29 @@ mod lakes {
             if reflections == Reflections::Planar {
                 assert_eq!(u[20], 0.0, "Planar marches no steps");
             }
+        }
+    }
+
+    /// A pool in layer 15 with no layer 8 in the view: under Planar and
+    /// Full its mirror (the world and the sky under the reflected view) is
+    /// drawn before the pool's stage, which binds it with the view's lake
+    /// row; Retail draws none and binds no group.
+    #[test]
+    fn a_pool_in_layer_15_is_mirrored_before_it() {
+        let Ok(ctx) = GfxContext::headless() else { return };
+        let retail = drawn_with(&ctx, Reflections::Retail, "pool", 15);
+        assert_eq!(names(&retail), [("world", false), ("layer 7", false), ("pool", false), ("sky", false)]);
+        assert!(retail[2].copies.is_none());
+        for reflections in [Reflections::Planar, Reflections::Full] {
+            let seen = drawn_with(&ctx, reflections, "pool", 15);
+            assert_eq!(
+                names(&seen),
+                [("world", false), ("layer 7", false), ("world", true), ("sky", true), ("pool", false), ("sky", false)],
+                "{reflections:?}"
+            );
+            let copies = seen[4].copies.clone().expect("the pool reads the march's group");
+            let u = uniform(&ctx, &copies);
+            assert_eq!((u[30], u[32], u[34]), (10.0, 0.0, 1.0), "{reflections:?}: the camera's height, the water's, one mirror");
         }
     }
 }

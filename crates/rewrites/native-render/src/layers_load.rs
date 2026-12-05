@@ -104,11 +104,11 @@ pub struct LayerData {
     /// Each refused material's cause, for a host that names it when a
     /// part of it is to be drawn.
     pub material_refused: HashMap<u16, String>,
-    /// In the marched layer (8), each drawn part of a water template's
-    /// material that is one horizontal plane ([`WaterPlane::of`]): the
-    /// lakes the frame graph mirrors (`frame_graph::lake`), whose passes
-    /// compile with the lake's fallback (`program::lake_scope`). Empty in
-    /// every other layer.
+    /// Each drawn part of the layer (its transparents in layer 15) of a
+    /// water template's material ([`crate::world::is_water_template`])
+    /// that is one horizontal plane ([`WaterPlane::of`]): the lakes and
+    /// pools the frame graph mirrors (`frame_graph::lake`), whose passes
+    /// compile with the mirror's fallback (`program::lake_scope`).
     pub water: HashMap<(Owner, u8), WaterPlane>,
 }
 
@@ -255,7 +255,7 @@ pub fn load_with<R: std::io::Read + std::io::Seek>(
     let default_texture = lib.rasterizer_datum(tags::material::RASTERIZER_DEFAULT);
     out.default_texture = default_texture;
     let mut resolved: HashMap<u16, Arc<Material>> = HashMap::new();
-    // The materials of water templates, whose flat layer-8 parts are lakes.
+    // The materials of water templates, whose flat parts are mirrored.
     let mut water: HashSet<u16> = HashSet::new();
     for &m in &materials {
         let Some(&shader) = shaders.get(usize::from(m)) else {
@@ -321,9 +321,9 @@ pub fn load_with<R: std::io::Read + std::io::Seek>(
                 continue; // the layer draws nothing of it
             }
             let properties = out.instances.get(&material.shader.0).map_or(&[][..], |i| i.properties.as_slice());
-            // A water template's marched passes fall back to the view's lake
-            // mirror where the march misses.
-            let _lake = program::lake_scope(layer == crate::frame_graph::reflections::LAYER && water.contains(&m));
+            // A water template's reflections fall back to the view's lake
+            // mirror where the march misses, in any layer.
+            let _lake = program::lake_scope(water.contains(&m));
             match compile(map, files, &lib, images, &mut out.layered, decoder, material, layer, selection, given, properties) {
                 Ok(p) => {
                     data.words
@@ -378,9 +378,7 @@ pub fn load_with<R: std::io::Read + std::io::Seek>(
             .iter()
             .filter_map(|&(k, (_, _, _, m))| Some((k, (m, shaders.get(usize::from(m))?.0))))
             .collect();
-        if layer == crate::frame_graph::reflections::LAYER {
-            data.water = water_planes(world, &data.part_set, &water);
-        }
+        data.water = water_planes(world, &data.part_set, &water);
         if !data.programs.is_empty() || !refused.is_empty() {
             eprintln!(
                 "native-layers: layer {layer}: {} materials translate, {} parts native; on the D3D path: {refused:?}",
@@ -405,11 +403,12 @@ pub fn water_planes(
     if water.is_empty() {
         return HashMap::new();
     }
-    world
-        .draws
-        .iter()
-        .filter(|d| water.contains(&d.material) && parts.contains_key(&(d.owner, d.part)))
-        .filter_map(|d| Some(((d.owner, d.part), WaterPlane::of(&d.bounds)?)))
+    let opaque = world.draws.iter().map(|d| (d.owner, d.part, d.material, d.bounds));
+    let transparent = world.transparents.iter().map(|d| (d.owner, d.part, d.material, d.bounds));
+    opaque
+        .chain(transparent)
+        .filter(|(owner, part, material, _)| water.contains(material) && parts.contains_key(&(*owner, *part)))
+        .filter_map(|(owner, part, _, bounds)| Some(((owner, part), WaterPlane::of(&bounds)?)))
         .collect()
 }
 

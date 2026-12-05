@@ -1,8 +1,10 @@
 //! The lake mirrors (docs/rewrites/native-render/post/graphics-options.md,
 //! "Reflections"): with Reflections at Planar or Full, each game view that
-//! draws water in layer 8 other than the ocean (a water template's flat
-//! part, [`crate::world::WaterPlane`]: Delta Halo's lake) gets a planar
-//! mirror of its largest water planes on screen, at most [`PER_VIEW`].
+//! draws structure water other than the ocean (a water template's flat
+//! part in any layer, [`crate::world::WaterPlane`]: Delta Halo's lake in
+//! layer 8, Ivory Tower's and the Delta temple's pools in layer 15) gets a
+//! planar mirror of its largest water planes on screen, at most
+//! [`PER_VIEW`].
 //!
 //! A mirror is the view's opaque world and objects and its sky drawn again
 //! ([`super::Walk::lake_mirror`]) under the view's camera as drawn (a
@@ -10,10 +12,13 @@
 //! (`mirror::reflected`), with the oblique clip at the water
 //! (`mirror::inputs`), into a target of the scene's size
 //! (`Targets::lake`), at the view's own pixels. It is drawn after the op
-//! before the view's first layer-8 stage, where Full's copy is taken
-//! (`reflections::plan`), and the layer-8 water passes read it: the march
-//! first, then the mirror at the fragment's pixel moved by the bump's
-//! distortion, then the cube (`shaders::psh::ssr::WGSL_LAKE`).
+//! before the view's first stage that is layer 8 or draws water
+//! ([`anchor`]), where the copy is taken (`reflections::plan`), and the
+//! water passes read it: the march first, then the mirror at the
+//! fragment's pixel moved by the bump's distortion, then the cube
+//! (`shaders::psh::ssr::WGSL_LAKE`) or, for a pass that reads a reflection
+//! image through the bump (a pool's), the image
+//! (`shaders::psh::ssr::WGSL_POOL`).
 //!
 //! The mirror's cost is one replay of the view's opaque stages and sky per
 //! plane: the world selected against the mirror's own volume
@@ -44,42 +49,51 @@ pub struct LakeMirror {
     pub height: f32,
 }
 
-/// The frame's lake mirrors: for each game view that draws layer 8 with an
-/// op before it, the heights [`choose`] picks from the water planes of the
-/// view's layer-8 stages, at the op before its first. None for Retail.
+/// The frame's lake mirrors: for each game view with water planes and an
+/// op before its [`anchor`], the heights [`choose`] picks from the planes
+/// of all its stages, at the op before the anchor. None for Retail.
 pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, options: RenderOptions) -> Vec<LakeMirror> {
     if options.reflections == Reflections::Retail {
         return Vec::new();
     }
-    let mut seen: Vec<u8> = Vec::new();
-    let mut out = Vec::new();
+    // Each game view's water planes and its anchor, in op order.
+    let mut views: Vec<(u8, Option<usize>, Vec<WaterPlane>)> = Vec::new();
     for (i, op) in ops.iter().enumerate() {
         let FrameOp::Stage { slot, stage } = op else { continue };
-        if stage.layer() != Some(super::reflections::LAYER) || !slot.slot.in_game_view() || seen.contains(&slot.view) {
+        if !slot.slot.in_game_view() {
             continue;
         }
-        seen.push(slot.view);
-        let Some(at) = i.checked_sub(1) else { continue };
-        let Some(camera) = cameras.get(slot.view) else { continue };
-        let planes = view_planes(ops, slot.view);
+        let planes = stage.water_planes();
+        let anchors = stage.layer() == Some(super::reflections::LAYER) || !planes.is_empty();
+        let n = match views.iter().position(|(v, _, _)| *v == slot.view) {
+            Some(n) => n,
+            None => {
+                views.push((slot.view, None, Vec::new()));
+                views.len() - 1
+            }
+        };
+        let (_, anchor, all) = &mut views[n];
+        if anchors && anchor.is_none() {
+            *anchor = Some(i);
+        }
+        all.extend(planes);
+    }
+    let mut out = Vec::new();
+    for (view, anchor, planes) in views {
+        let Some(at) = anchor.and_then(|i| i.checked_sub(1)) else { continue };
+        let Some(camera) = cameras.get(view) else { continue };
         for (n, height) in choose(&camera, &planes).into_iter().enumerate() {
-            out.push(LakeMirror { at, view: slot.view, slot: n, height });
+            out.push(LakeMirror { at, view, slot: n, height });
         }
     }
     out
 }
 
-/// Every water plane game view `view`'s layer-8 stages draw.
-fn view_planes(ops: &[FrameOp], view: u8) -> Vec<WaterPlane> {
-    ops.iter()
-        .filter_map(|op| match op {
-            FrameOp::Stage { slot, stage } if slot.view == view && slot.slot.in_game_view() && stage.layer() == Some(super::reflections::LAYER) => {
-                Some(stage.water_planes())
-            }
-            _ => None,
-        })
-        .flatten()
-        .collect()
+/// Whether op `i` of `ops` is where game view `view`'s mirrors and copy go
+/// before: the view's first stage that is layer 8 or draws water
+/// ([`crate::stage::Stage::water_planes`]), as [`plan`] anchors them.
+pub(crate) fn anchor(lakes: &[LakeMirror], view: u8, i: usize) -> bool {
+    lakes.iter().any(|m| m.view == view && m.at + 1 == i)
 }
 
 /// The heights of the largest [`PER_VIEW`] water planes on `camera`'s
@@ -256,6 +270,11 @@ mod tests {
         assert_eq!(WaterPlane::of(&Aabb::EMPTY), None);
         assert!(crate::world::is_water_template("shaders\\shader_templates\\water\\water_lake"));
         assert!(!crate::world::is_water_template("shaders\\shader_templates\\opaque\\tex_bump_env"));
+        // The pools', the sea's and the shore's families.
+        for t in ["water\\water_pool", "water\\water_pool_static", "water\\water_static", "transparent\\waves"] {
+            assert!(crate::world::is_water_template(&format!("shaders\\shader_templates\\{t}")), "{t}");
+        }
+        assert!(!crate::world::is_water_template("shaders\\shader_templates\\transparent\\one_add"));
     }
 
     struct Probe(Option<u8>, Vec<WaterPlane>);
@@ -313,5 +332,22 @@ mod tests {
         assert!(plan(&ops[1..], &cameras(), RenderOptions { reflections: Reflections::Planar, ..Default::default() })
             .iter()
             .all(|m| m.view != 0), "no op before the view's layer 8");
+    }
+
+    /// A pool in layer 15 is mirrored like a lake: in a view with layer 8
+    /// before the layer-8 stage, in a view with none before the pool's own
+    /// stage; a layer 15 with no flat water anchors nothing.
+    #[test]
+    fn a_pool_in_layer_15_is_mirrored_before_the_first_water_or_layer_8() {
+        let pool = lake([0.0, 60.0], [-40.0, 40.0], 0.0);
+        let planar = RenderOptions { reflections: Reflections::Planar, ..Default::default() };
+        let with_layer_8 = vec![stage(0, Some(7), Vec::new()), stage(0, Some(8), Vec::new()), stage(0, Some(15), vec![pool])];
+        assert_eq!(plan(&with_layer_8, &cameras(), planar), [LakeMirror { at: 0, view: 0, slot: 0, height: 0.0 }]);
+        let without = vec![stage(0, Some(7), Vec::new()), stage(0, Some(15), vec![pool])];
+        let planned = plan(&without, &cameras(), planar);
+        assert_eq!(planned, [LakeMirror { at: 0, view: 0, slot: 0, height: 0.0 }]);
+        assert!(anchor(&planned, 0, 1) && !anchor(&planned, 0, 0) && !anchor(&planned, 1, 1));
+        let dry = vec![stage(0, Some(7), Vec::new()), stage(0, Some(15), Vec::new())];
+        assert!(plan(&dry, &cameras(), planar).is_empty());
     }
 }

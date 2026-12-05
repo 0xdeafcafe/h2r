@@ -380,6 +380,22 @@ fn draw_mirror(
     lakes: Option<[&wgpu::TextureView; 2]>,
     at: (u32, u32),
 ) -> [u8; 4] {
+    draw_mirror_with(gpu, scene, ps, ray, view_bytes, lakes, None, at)
+}
+
+/// [`draw_mirror`] with stages 0 and 1 bound to the 2D `images` (a pool's
+/// bump map and reflection image) in place of the blue cube at stage 0.
+#[allow(clippy::too_many_arguments)]
+fn draw_mirror_with(
+    gpu: &common::Gpu,
+    scene: &Scene,
+    ps: &psh::PixelShader,
+    ray: [f32; 3],
+    view_bytes: &[u8],
+    lakes: Option<[&wgpu::TextureView; 2]>,
+    images: Option<[&wgpu::TextureView; 2]>,
+    at: (u32, u32),
+) -> [u8; 4] {
     let d = &gpu.device;
     let src = mirror_source(&ps.module(), ps.ssr, ray);
     common::check(&src);
@@ -426,14 +442,26 @@ fn draw_mirror(
         min_filter: wgpu::FilterMode::Linear,
         ..Default::default()
     });
-    let group1 = d.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: None,
-        layout: &pipeline.get_bind_group_layout(1),
-        entries: &[
-            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&cube) },
-            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
-        ],
-    });
+    let group1 = match images {
+        None => d.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &pipeline.get_bind_group_layout(1),
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&cube) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
+            ],
+        }),
+        Some([bump, image]) => d.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &pipeline.get_bind_group_layout(1),
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(bump) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(image) },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&sampler) },
+            ],
+        }),
+    };
     let view_buffer = d.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: None,
         contents: view_bytes,
@@ -687,4 +715,85 @@ fn a_lakes_far_side_shows_the_box_above_the_screen_and_retail_the_cube() {
 /// [`flat_view`] over the GPU run's target, with `scale` its depth scale.
 fn flat_view_at(scale: f32) -> View {
     View { depth_scale: scale, rect: [0.0, 0.0, SIZE as f32, SIZE as f32], ..flat_view() }
+}
+
+// --- The pools (`PixelOptions::ssr_pool`) ---
+
+/// A pool's pass as `water_pool` has it: stage 0 the bump map, stage 1 the
+/// reflection image read through the bump, the output stage 1.
+fn pool_def() -> PixelShaderDef {
+    PixelShaderDef {
+        texture_modes: texture_modes([TEX_PROJECT2D, TEX_BUMPENVMAP, TEX_NONE, TEX_NONE]),
+        final_inputs_abcd: inputs(0, 0, 0, REG_T1),
+        final_inputs_efg: final_efg(0, 0, REG_T1 | CHAN_ALPHA, 0),
+        ..Default::default()
+    }
+}
+
+fn pool_options(ssr_pool: u8) -> PixelOptions {
+    PixelOptions { texture_dims: [Some(TextureDim::D2), Some(TextureDim::D2), None, None], ssr_pool, ..Default::default() }
+}
+
+/// Without the bit a pool's program is the one it always was; with it the
+/// bump-mapped image takes the march and the lake mirror first, and the
+/// module reads the march's group with the mirrors. The bit on a stage
+/// that is not bump-mapped (the bump map's own) is no bit.
+#[test]
+fn a_pools_reflection_image_falls_back_from_the_views_mirror() {
+    let plain = psh::translate(&pool_def(), &pool_options(0));
+    assert!(!plain.ssr);
+    assert!(!plain.module().contains("xps_ssr"), "{}", plain.module());
+    assert_eq!(psh::translate(&pool_def(), &pool_options(0b01)).module(), plain.module(), "stage 0 is not bump-mapped");
+    assert!(!serde_json::to_string(&pool_options(0)).unwrap().contains("ssr_pool"));
+    golden("ssr_pool.wgsl", &{
+        let ps = psh::translate(&pool_def(), &pool_options(0b10));
+        assert!(ps.warnings.is_empty(), "{:?}", ps.warnings);
+        common::check(&ps.module());
+        ps.module()
+    });
+    let ps = psh::translate(&pool_def(), &pool_options(0b10));
+    assert!(ps.ssr, "the module reads group 2");
+    let m = ps.module();
+    assert!(m.contains("@group(2) @binding(3) var xps_ssr_lake0: texture_2d<f32>;"), "{m}");
+    assert!(m.contains("t1 = xps_ssr_fetch_pool(textureSampleBias(xps_tex1, xps_samp1, (uv)"), "{m}");
+    assert!(m.contains("xps_frag = v.position;"), "{m}");
+    assert_eq!(ssr::pool_stage(&pool_def(), [Some(TextureDim::D2); 4], 0b1110), 0b10, "the first bump-mapped candidate");
+    assert_eq!(ssr::pool_stage(&pool_def(), [Some(TextureDim::D2); 4], 0b0001), 0);
+}
+
+/// A pixel of the far side of a layer-15 pool seen from above, as the lake
+/// test has it: a box above and behind the top of the screen is in the
+/// view's lake mirror only. Planar (no march steps) and Full (a march that
+/// misses) take the box's colour; Retail (no mirror) the pool's own
+/// reflection image.
+#[test]
+fn a_pools_far_side_shows_the_box_above_the_screen_and_retail_its_image() {
+    let Some(gpu) = common::gpu() else {
+        eprintln!("no GPU adapter; skipping");
+        return;
+    };
+    const IMAGE: [u8; 4] = [255, 128, 0, 255];
+    const BOX: [u8; 4] = [255, 255, 0, 255];
+    const WATER: [u8; 4] = [40, 40, 40, 255];
+    const FAR: (u32, u32) = (41, 6);
+    let texels: Vec<[u8; 4]> = (0..SIZE * SIZE).map(|n| if n / SIZE < 20 { BOX } else { WATER }).collect();
+    let mirror = gpu.texture(wgpu::TextureViewDimension::D2, [SIZE, SIZE, 1], &texels);
+    let other = gpu.texture(wgpu::TextureViewDimension::D2, [1, 1, 1], &[WATER]);
+    let bump = gpu.texture(wgpu::TextureViewDimension::D2, [1, 1, 1], &[[0, 0, 0, 255]]);
+    let image = gpu.texture(wgpu::TextureViewDimension::D2, [1, 1, 1], &[IMAGE]);
+    let pool = psh::translate(&pool_def(), &pool_options(0b10));
+    let scene = draw_scene(&gpu, [1.2, 1.4, -0.2, 0.2]);
+    let view = |march: March, count: u32| {
+        let lakes = ssr::Lakes { heights: [MIRROR_W, 1000.0], count, eye_z: 0.0, distortion: ssr::LAKE_DISTORTION };
+        View { march, ..flat_view_at(SCALE) }.to_bytes_with(&lakes)
+    };
+    let planar = view(March { steps: 0, ..March::default() }, 1);
+    let full = view(March::default(), 1);
+    let retail = view(March { steps: 0, ..March::default() }, 0);
+    let images = Some([&bump, &image]);
+    let lakes = Some([&mirror, &other]);
+    let z = [0.0; 3];
+    assert_eq!(draw_mirror_with(&gpu, &scene, &pool, z, &planar, lakes, images, FAR), BOX, "Planar: the box");
+    assert_eq!(draw_mirror_with(&gpu, &scene, &pool, z, &full, lakes, images, FAR), BOX, "Full: the march misses, the box");
+    assert_eq!(draw_mirror_with(&gpu, &scene, &pool, z, &retail, lakes, images, FAR), IMAGE, "Retail: the image");
 }

@@ -171,6 +171,17 @@ pub struct PixelOptions {
     /// keys.
     #[serde(default, skip_serializing_if = "is_false")]
     pub ssr_mirror: bool,
+    /// Stages (bit `i` for stage `i`) that may be a water surface's
+    /// reflection image read through the bump (a pool's `water_reflection`
+    /// image, the sea's planar target): the first that is a bump-mapped
+    /// 2D fetch (`BUMPENVMAP`, `BUMPENVMAP_LUM`) takes the march, then the
+    /// view's lake mirror at the fragment's pixel moved by the bump, then
+    /// its own image ([`super::ssr::WGSL_POOL`]). The module then reads
+    /// [`super::ssr::GROUP`] with the mirrors. Zero (the default) is the
+    /// program without it, byte for byte, and is left out of persisted
+    /// keys.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub ssr_pool: u8,
     /// The stage that fetches the world's lightmap, when the pass draws
     /// the live sun (docs/rewrites/native-render/lighting/dynamic-lighting.md, "The frame"). Its
     /// plain 2D fetch is the indirect page `I`; the program also reads
@@ -840,7 +851,8 @@ pub struct PixelShader {
     /// `discard` at all.
     pub discards: bool,
     /// Whether the module reads the screen-space reflection resources in
-    /// [`super::ssr::GROUP`] ([`PixelOptions::ssr`] marked a cube fetch).
+    /// [`super::ssr::GROUP`] ([`PixelOptions::ssr`] marked a cube fetch,
+    /// or [`PixelOptions::ssr_pool`] a bump-mapped reflection image).
     pub ssr: bool,
     /// Things that were approximated or dropped (unsupported modes, invalid
     /// registers). Empty for a faithful translation.
@@ -1225,8 +1237,17 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
     // A water pass the frame graph mirrors falls back to the view's lake
     // mirror; the ocean's planar stage, where there is one, keeps its own.
     let ssr_lake = ssr_used && ssr_planar.is_none() && options.ssr_mirror;
-    if ssr_used {
-        if ssr_lake {
+    // A water surface's reflection image read through the bump: the first
+    // marked stage that is a bump-mapped 2D fetch.
+    let pool = (0..4).find(|&i| {
+        options.ssr_pool & (1 << i) != 0
+            && matches!(c.texture_modes[i], TexMode::BumpEnvMap | TexMode::BumpEnvMapLum)
+            && textures[i] == Some(TextureDim::D2)
+    });
+    // The module reads the march's group: a marked cube or a pool stage.
+    let ssr_group = ssr_used || pool.is_some();
+    if ssr_group {
+        if ssr_lake || pool.is_some() {
             s.push_str(&super::ssr::wgsl_lake());
         } else {
             s.push_str(super::ssr::WGSL);
@@ -1234,9 +1255,12 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
         if ssr_planar.is_some() {
             s.push_str(super::ssr::WGSL_PLANAR);
         }
+        if pool.is_some() {
+            s.push_str(super::ssr::WGSL_POOL);
+        }
     }
     // The fragment's position, which the sun lookup and the march both read.
-    if ssr_used || sun_frag {
+    if ssr_group || sun_frag {
         s.push_str("var<private> xps_frag: vec4f;\n");
     }
 
@@ -1521,6 +1545,22 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                 }
                 l
             }
+            TexMode::BumpEnvMap | TexMode::BumpEnvMapLum if pool == Some(i) => {
+                // The water's reflection: the march, the lake mirror, then
+                // the image at the bumped coordinates.
+                let mut l = format!(
+                    "{{\n        let m = xps.bump_mat[{i}];\n        let d = {src}.rg;\n        let bump = vec2f(m.x * d.x + m.z * d.y, m.y * d.x + m.w * d.y);\n        let uv = {tc}.xy + bump;\n        t{i} = xps_ssr_fetch_pool({}, bump);",
+                    sample2("uv")
+                );
+                if mode == TexMode::BumpEnvMapLum {
+                    let _ = write!(
+                        l,
+                        "\n        t{i} = t{i} * clamp(xps.bump_lum[{i}].x * {src}.b + xps.bump_lum[{i}].y, 0.0, 1.0);"
+                    );
+                }
+                l.push_str("\n    }");
+                l
+            }
             TexMode::BumpEnvMap | TexMode::BumpEnvMapLum => {
                 let mut l = format!(
                     "{{\n        let m = xps.bump_mat[{i}];\n        let d = {src}.rg;\n        let uv = {tc}.xy + vec2f(m.x * d.x + m.z * d.y, m.y * d.x + m.w * d.y);\n        t{i} = {};",
@@ -1779,7 +1819,7 @@ fn fs_main(v: XboxVaryings, @builtin(front_facing) front: bool) -> XpsOut {
     let depth = xps_w_depth(v.position);
 "#,
         );
-        if ssr_used {
+        if ssr_group {
             s.push_str("    xps_frag = v.position;\n");
         }
         s.push_str(
@@ -1794,7 +1834,7 @@ fn fs_main(v: XboxVaryings, @builtin(front_facing) front: bool) -> XpsOut {
 fn fs_main(v: XboxVaryings, @builtin(front_facing) front: bool) -> @location(0) vec4f {
 "#,
         );
-        if ssr_used {
+        if ssr_group {
             s.push_str("    xps_frag = v.position;\n");
         }
         s.push_str(
@@ -1833,14 +1873,14 @@ fn fs_main(v: XboxVaryings, @builtin(front_facing) front: bool) -> @location(0) 
     // The fragment's position, for the sun lookup.
     let body = s.replace(
         "    SUN_FRAG\n",
-        if sun_frag && !ssr_used { "    xps_frag = v.position;\n" } else { "" },
+        if sun_frag && !ssr_group { "    xps_frag = v.position;\n" } else { "" },
     );
     PixelShader {
         body,
         textures,
         flat_shading: options.flat_shading,
         discards: kills || options.stipple,
-        ssr: ssr_used,
+        ssr: ssr_group,
         warnings,
     }
 }

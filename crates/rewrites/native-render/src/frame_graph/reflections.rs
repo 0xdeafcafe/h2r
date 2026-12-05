@@ -18,7 +18,8 @@
 //!
 //! The lake mirrors ([`super::lake`]) ride the same uniform: with the row
 //! at Planar or Full, a frame that draws one plans the stage for every
-//! game view that draws layer 8, so each view's lake row (its mirrors'
+//! game view that draws layer 8, and for a view whose water comes first
+//! (a pool's layer 15 with no layer 8) before that, so each view's lake row (its mirrors'
 //! heights and count, `shaders::psh::ssr::Lakes`) is its own, and the
 //! group binds the mirrors' colours ([`super::Targets::lake_views`]).
 //! Below Full the stage copies nothing and writes no march steps.
@@ -51,8 +52,9 @@ pub fn march() -> March {
     March::default()
 }
 
-/// The copy stage of each game view that draws layer 8, by the index of the
-/// op it follows (the one before the view's first layer-8 stage). Empty
+/// The copy stage of each game view that draws layer 8 or a mirrored
+/// water plane, by the index of the op it follows (the one before the
+/// view's first layer-8 stage, or its mirrors' anchor, `lake::anchor`). Empty
 /// unless Reflections is Full, Glamour is On or the frame draws `lakes`
 /// (then, below Full, the stage only writes the view: [`glass_march`]).
 pub(crate) fn plan(
@@ -71,7 +73,11 @@ pub(crate) fn plan(
     let mut out = Vec::new();
     for (i, op) in ops.iter().enumerate() {
         let FrameOp::Stage { slot, stage } = op else { continue };
-        if stage.layer() != Some(LAYER) || !slot.slot.in_game_view() || seen.contains(&slot.view) {
+        // Before the view's first layer-8 stage, or before its mirrors'
+        // anchor where that is earlier (a pool's layer 15 in a view with
+        // no layer 8).
+        let anchors = stage.layer() == Some(LAYER) || super::lake::anchor(lakes, slot.view, i);
+        if !anchors || !slot.slot.in_game_view() || seen.contains(&slot.view) {
             continue;
         }
         seen.push(slot.view);
@@ -114,9 +120,10 @@ pub(crate) fn glass_march(march: March) -> March {
 }
 
 /// Whether `program` reads the march's resources (group 2): its cube
-/// reflections are marked ([`crate::program::march_scope`]).
+/// reflections are marked ([`crate::program::march_scope`]), or its water
+/// reflection image ([`crate::program::pool_scope`]).
 pub(crate) fn marches(program: &crate::program::MaterialProgram) -> bool {
-    program.pixel_options.ssr != 0
+    program.pixel_options.ssr != 0 || program.pixel_options.ssr_pool != 0
 }
 
 /// The march's bind group layout, one per device: what a marching
@@ -449,6 +456,19 @@ mod tests {
         let row = lakes_of(&lakes, 0, &c);
         assert_eq!((row.heights, row.count, row.eye_z), ([2.0, -1.0], 2, c.position[2]));
         assert_eq!(lakes_of(&lakes, 1, &c).count, 0, "view 1 has none");
+    }
+
+    /// A view whose pool (layer 15) is mirrored and that draws no layer 8
+    /// gets its stage before the pool's, where its mirror is drawn.
+    #[test]
+    fn a_pool_with_no_layer_8_plans_the_stage_before_the_pool() {
+        use super::super::lake::LakeMirror;
+        let ops = vec![stage(Slot::Opaque, 0, Some(7)), stage(Slot::Opaque, 0, Some(15))];
+        let lakes = [LakeMirror { at: 0, view: 0, slot: 0, height: 2.0 }];
+        let planar = RenderOptions { reflections: Reflections::Planar, ..Default::default() };
+        let planned = plan(&ops, &cameras(), planar, March::default(), &lakes);
+        assert_eq!(planned.iter().map(|(at, slot, _)| (*at, slot.view)).collect::<Vec<_>>(), [(0, 0)]);
+        assert!(plan(&ops, &cameras(), planar, March::default(), &[]).is_empty(), "no mirror, no stage");
     }
 
     /// With Glamour On and Reflections below Full the stage is planned to

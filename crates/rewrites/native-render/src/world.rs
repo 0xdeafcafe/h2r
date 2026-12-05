@@ -124,10 +124,14 @@ impl WaterPlane {
 }
 
 /// Whether a shader template is a water one: a template in a `water`
-/// folder (`shaders\shader_templates\water\...`), the family the ocean,
-/// pool and lake templates are in.
+/// folder (`shaders\shader_templates\water\...`: the ocean's
+/// `water_static`, the pools' `water_pool` and `water_pool_static`, the
+/// lakes'), or the shore's `transparent\waves`. Only a flat part of one is
+/// a plane ([`WaterPlane::of`]).
 pub fn is_water_template(name: &str) -> bool {
-    name.split(['\\', '/']).any(|part| part.eq_ignore_ascii_case("water"))
+    let parts: Vec<&str> = name.split(['\\', '/']).collect();
+    parts.iter().any(|part| part.eq_ignore_ascii_case("water"))
+        || parts.windows(2).any(|w| w[0].eq_ignore_ascii_case("transparent") && w[1].eq_ignore_ascii_case("waves"))
 }
 
 /// What a draw belongs to in the BSP (the scene's type).
