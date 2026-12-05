@@ -1,0 +1,43 @@
+#!/bin/sh
+# Keeps the generated crate files with the manifests they come from
+# (docs/dev/crate-structure.md, "Gates"). Runs only when the commit stages a
+# Cargo.toml, Cargo.lock or a game crate's lib.rs:
+#
+#   - regenerates the crate table (docs/ARCHITECTURE.md) and the Buck rules
+#     (BUCK files, build-support/buck, third-party/rust) and stages them;
+#   - checks the domain layers and the game split, which need a hand edit
+#     (an exception in scripts/crate-domains.toml, a module in the split
+#     table of scripts/crate-graph.py), and refuses the commit on a finding.
+#
+# Installed per clone with scripts/git-hooks/install.
+set -eu
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+
+staged=$(git diff --cached --name-only --diff-filter=ACMRD)
+echo "$staged" | grep -Eq '(^|/)Cargo\.(toml|lock)$|^crates/extensions/game[^/]*/src/lib\.rs$' || exit 0
+
+# Quiet unless a generator fails (Reindeer warns about every fixup it lacks).
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+run() { "$@" >"$log" 2>&1 || { cat "$log" >&2; echo "pre-commit: $* failed" >&2; exit 1; }; }
+run python3 scripts/crate-table.py
+if command -v reindeer >/dev/null 2>&1; then
+	run python3 scripts/update-buck.py
+else
+	echo "pre-commit: reindeer not on PATH; first-party Buck rules only" >&2
+	run python3 scripts/update-buck.py --first-party
+fi
+git add -A -- docs/ARCHITECTURE.md ':(glob)**/BUCK' build-support/buck third-party/rust
+
+fail=0
+python3 scripts/crate-graph.py layers --check >/dev/null 2>&1 || {
+	python3 scripts/crate-graph.py layers --check 2>&1 | grep -vE '^(excused|formats|recompiler|runtime|platform|hooking|rewrites|live|extensions|tools|apps) ' >&2
+	fail=1
+}
+python3 scripts/crate-graph.py game-split --check >/dev/null 2>&1 || {
+	python3 scripts/crate-graph.py game-split --check 2>&1 | grep -E 'unexplained|outside|is in|->|gone' >&2
+	fail=1
+}
+[ "$fail" = 0 ] || echo "pre-commit: fix the findings above (docs/dev/crate-structure.md), then commit again" >&2
+exit "$fail"

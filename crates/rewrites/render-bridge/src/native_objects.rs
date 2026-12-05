@@ -142,6 +142,16 @@ pub trait Host: Send + Sync {
         panic!("one_frame: selected sky has no model producer");
     }
 
+    /// Whether the sky of render model `model` is one the atmosphere's
+    /// fog leaves alone, so the view draws it after the fog's screen pass
+    /// rather than before: a Halo 1 sky, which Halo 1 never fogs
+    /// (docs/graphics/retire-d3d-r5.md, "The sky and the fog"). Halo 2's
+    /// own skies draw before it and take the fog, as `0x0002c0d1` orders
+    /// them.
+    fn sky_draws_after_fog(&self, _mem: &dyn GuestMemory, _model: u32) -> bool {
+        false
+    }
+
     /// The ocean's mirror in the open view (`words` the mirrored view's
     /// `c[0..12]`, `height` the water's): the op that draws the view's
     /// opaque stages again under it when Reflections is Planar.
@@ -180,6 +190,20 @@ fn host() -> Option<Arc<dyn Host>> {
 
 pub(crate) fn frame_sky(mem: &mut dyn GuestMemory) -> Result<(), guest_layout::memory::MemFault> {
     sky_in(mem, None)
+}
+
+/// Whether the selected sky draws after the atmosphere's fog
+/// ([`Host::sky_draws_after_fog`]). False with no sky selected or no
+/// host.
+pub(crate) fn sky_after_fog(mem: &mut dyn GuestMemory) -> Result<bool, guest_layout::memory::MemFault> {
+    use scene_extract::layout::sky_rows::sky_and_model;
+    if mem.u8(0x004b_9ee9)? == 0 || mem.u32(0x004b_9eec)? == u32::MAX {
+        return Ok(false);
+    }
+    let Some(host) = host() else { return Ok(false) };
+    let Ok((sky, _)) = sky_and_model(&crate::native_world::Mem(&mut *mem)) else { return Ok(false) };
+    let mode = mem.u32(sky + 4)?;
+    Ok(host.sky_draws_after_fog(mem, mode))
 }
 
 /// The sky the ocean's reflection draws on its bound target (`0x0003bd00`

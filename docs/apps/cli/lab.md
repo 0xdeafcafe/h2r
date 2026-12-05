@@ -446,13 +446,18 @@ The host's command line is `<image h2> bots test --disc D --count N --map M --ro
 
 `h2 lab sim` runs [`h2 sim`](../../live/sim-bench/sim.md) on the lab host and keeps its reports, so a headless bot match's speed is measured on the quiet second Mac rather than on the driving Mac. Detail: [The lab: driving runs, hosts, benchmarks and recordings](lab-runs.md).
 
+## Build-time benchmarks
+
+`h2 lab buildtime` times Rust edit-loop builds of `cli` per revision on the lab host: a no-op build and one-line edits at named anchors, each timed after an untimed settle, with a TSV and Cargo timing reports kept in `runs/<id>`. Detail: [The lab: driving runs, hosts, benchmarks and recordings](lab-runs.md#build-time-benchmarks).
+
 ## Not verified
 
 The test suite exercises the Unix socket and paired TLS on loopback,
 job lifecycle, the image cache, Git bundle sync, artifact transfers, and
 `lab agent`, `bench` and `sim` against a fake game and a fake `h2 sim`
 that hands out staged reports. No test runs the real `h2 sim` through the
-lab. Unit tests cover pairing
+lab, or a real `h2 lab buildtime` build loop on a host: its arguments,
+edit, result rows, request checks and Cargo command are unit tested. Unit tests cover pairing
 expiry, single use, rejected keys and replays, and LaunchAgent generation
 and lifecycle commands through a fake controller. Synthetic log feed tests
 cover job transitions, overlapping jobs, log growth and rotation, and

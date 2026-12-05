@@ -2,6 +2,7 @@
 //! time (a build, or a run that may build first), each in `runs/<id>/` with
 //! its log and metadata; later jobs wait in a FIFO. See docs/apps/cli/lab.md.
 
+mod buildtime;
 mod dedicated;
 mod memory;
 mod player;
@@ -24,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use super::proto::{self, BuildSpec, INPUT_FILE, Manifest, Request, RunReq, SimArm, SimReq};
+use super::proto::{self, BuildSpec, BuildtimeReq, INPUT_FILE, Manifest, Request, RunReq, SimArm, SimReq};
 use super::forensics::Summary;
 use super::transfer::{Artifacts, Transfers};
 use super::{build_cache, discovery, lan, service, simbench, takeover, transfer, watch};
@@ -790,6 +791,7 @@ fn handle(sh: &Arc<Shared>, r: Request, requester: &str) -> Result<Value> {
         | Request::Update => unreachable!(),
         Request::Run(run) => start(sh, Job::Run(run), requester),
         Request::Sim(sim) => start(sh, Job::Sim(sim), requester),
+        Request::Buildtime(b) => start(sh, Job::Buildtime(b), requester),
         Request::Build(b) => start(sh, Job::Build(b), requester),
         Request::Wait { id, timeout } => wait(sh, &id, timeout.map(Duration::from_secs_f64)),
         Request::Stop { id } => stop(sh, &id),
@@ -878,21 +880,40 @@ enum Job {
     Run(RunReq),
     /// `h2 lab sim`: headless matches on the image, no game window.
     Sim(SimReq),
+    /// `h2 lab buildtime`: timed Cargo builds in the lab's checkout; no
+    /// game image.
+    Buildtime(BuildtimeReq),
     Build(BuildSpec),
 }
+
+/// What a job that builds no image builds: nothing, the host's own `h2`.
+static NO_BUILD: BuildSpec = BuildSpec {
+    rev: None,
+    branch: None,
+    features: Vec::new(),
+    env: BTreeMap::new(),
+};
 
 impl Job {
     fn spec(&self) -> &BuildSpec {
         match self {
             Job::Run(r) => &r.build,
             Job::Sim(s) => &s.build,
+            Job::Buildtime(_) => &NO_BUILD,
             Job::Build(b) => b,
         }
     }
 }
 
-fn start(sh: &Arc<Shared>, job: Job, requester: &str) -> Result<Value> {
+fn start(sh: &Arc<Shared>, mut job: Job, requester: &str) -> Result<Value> {
     let cfg = &sh.cfg;
+    // A build-time job's revisions become commits now, so a branch that
+    // moves while it queues doesn't change what it times.
+    if let Job::Buildtime(b) = &mut job {
+        for arm in &mut b.arms {
+            arm.rev = resolve_rev(&cfg.repo, &arm.rev)?;
+        }
+    }
     // Everything that can be refused is refused before a job exists.
     let commit = match &job.spec().rev {
         Some(rev) => Some(resolve_rev(&cfg.repo, rev)?),
@@ -971,6 +992,7 @@ fn start(sh: &Arc<Shared>, job: Job, requester: &str) -> Result<Value> {
             request["files"] = json!(s.files.keys().collect::<Vec<_>>());
             ("sim", Some(s.name.clone()), request)
         }
+        Job::Buildtime(b) => ("buildtime", Some(b.name.clone()), serde_json::to_value(b)?),
         Job::Build(b) => ("build", None, serde_json::to_value(b)?),
     };
     let m = Meta {
@@ -1215,7 +1237,12 @@ fn execute(sh: &Arc<Shared>, pending: Pending) {
         Err(e) => ("failed", Some(format!("{e:#}"))),
     };
     let run_dir = sh.cfg.dir("runs").join(id);
-    let summary = if matches!(job, Job::Sim(_)) {
+    let summary = if matches!(job, Job::Buildtime(_)) {
+        // The table without its crates column.
+        fs::read_to_string(run_dir.join(super::buildtime::TSV))
+            .map(|t| super::buildtime::summary_lines(&t))
+            .unwrap_or_default()
+    } else if matches!(job, Job::Sim(_)) {
         // The benchmark's table and hash verdict, not frame stats.
         fs::read_to_string(run_dir.join(simbench::SUMMARY_TEXT))
             .map(|t| t.lines().map(str::to_owned).collect())
@@ -1316,6 +1343,8 @@ fn takeover_request(
         Job::Build(_) => (Operation::Build, build_seconds),
         // A sim has no frame limit to estimate from.
         Job::Sim(_) => (Operation::Sim, 0),
+        // Revisions times cases of builds: no estimate.
+        Job::Buildtime(_) => (Operation::Build, 0),
         Job::Run(run) => {
             let frames = run
                 .env
@@ -1341,6 +1370,7 @@ fn takeover_request(
     let name = match job {
         Job::Run(run) => run.name.clone(),
         Job::Sim(sim) => sim.name.clone(),
+        Job::Buildtime(b) => b.name.clone(),
         Job::Build(_) => "Image build".into(),
     };
     let spec = job.spec();
@@ -1385,7 +1415,7 @@ fn takeover_request(
 /// profiled run) may not.
 fn offers_alongside(job: &Job) -> bool {
     match job {
-        Job::Sim(_) => false,
+        Job::Sim(_) | Job::Buildtime(_) => false,
         Job::Run(run) => !(run.bench || run.perf),
         Job::Build(_) => true,
     }
@@ -1497,6 +1527,7 @@ fn run_job(
     let run = match job {
         Job::Run(run) => run,
         Job::Sim(sim) => return run_sim(sh, id, sim, &image, started),
+        Job::Buildtime(b) => return buildtime::run(sh, id, b, started),
         Job::Build(_) => unreachable!("builds returned above"),
     };
     if let Some(d) = &run.dedicated {

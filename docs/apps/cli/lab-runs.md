@@ -412,6 +412,72 @@ job is `done`. For the component-level difference, fetch the run and use
 Numbers from the lab host are the ones to quote. A run on the driving Mac,
 with its builds and editors, is only a smoke check.
 
+## Build-time benchmarks
+
+`h2 lab buildtime` times Rust edit-loop builds of `cli` on the lab host, so
+build-speed numbers come from the quiet second Mac. It builds no game image
+and starts no game. Code: `crates/apps/cmd-dev/src/lab/buildtime.rs`
+(arguments, cases, the edit, result rows), `crates/apps/cmd-dev/src/lab/host/buildtime.rs`
+(the measurement loop), `timed_cargo_command` in
+`crates/apps/cmd-dev/src/lab/build_cache.rs`, and the `Buildtime` request in
+`crates/apps/cmd-dev/src/lab/proto.rs`.
+
+```sh
+h2 lab buildtime --host laptop --name "split edit loop" --wait \
+    --branch master --branch split-game --profile play \
+    --case 'xr:crates/extensions/game/src/xr_projection.rs;crates/extensions/game-vr/src/xr_projection.rs:fn module_dir() -> Option<&'"'"'static Path> {'
+```
+
+| Flag | Becomes |
+|---|---|
+| `--branch NAME`, `--rev REV` | one revision each, repeatable, up to 8, timed in the order given. A branch is synced first (`--no-sync` uses `lab/NAME` as last synced); a rev must be on the host. The host resolves each to a commit when it accepts the job. The label is the branch or rev with anything but letters, digits, `.` and `_` turned into `-` |
+| `--profile P` | the Cargo profile of every build (default `play`) |
+| `--case NAME:FILE[;FILE]...:ANCHOR` | one edit. `NAME` is a plain path component (not `noop` or `settle`). The first `FILE` that exists at a revision is edited, so a case can follow a file a split moved. `ANCHOR` is the rest of the argument, so it may hold `:`. Up to 16 cases |
+| `--name TEXT`, `--note TEXT` | label and note, as for a run |
+| `--wait [--to DIR]` | wait, fetch the run, print the table |
+
+Per revision, in order, on the host's `src/current` checkout and Cargo
+target (the ones [image jobs and updates](lab.md#builds-go-by-branch) build):
+
+1. Switch to the commit, `git checkout --detach --force`.
+2. Settle: an untimed build, so the timed ones start from a warm tree.
+3. Time a build with nothing changed (case `noop`).
+4. For each case: put `std::hint::black_box(<N>u64);` on the line after the
+   first line holding `ANCHOR` in `FILE` (`N` is new every time, and
+   `ANCHOR` is a fixed string, not a pattern), time a build, restore the
+   file, settle.
+
+Every build is `cargo build -p cli --bin h2 --features perf --profile P
+--timings` at nice +15 with the lab's worker budget, into the lab's
+target. The lab sets no `CARGO_INCREMENTAL`: the profile decides. Cargo's
+own configuration applies, so a `rustc-wrapper` such as kache is in play as
+it is for every lab build. After the last revision the checkout must have
+no tracked changes; the job fails if it has. It stays on the last
+revision's commit, detached, as after any lab build.
+
+The job takes the host's activity lock, queue place and [player
+consent](lab-consent.md#player-consent-before-a-job) like a build, and
+never offers to run next to the player's game, since a game on the machine
+spoils the numbers. Before each untimed build the host prunes under the
+[free-disk floor](lab.md#the-free-disk-floor-and-h2-lab-clean) as a build
+does; a timed build under the floor fails the job rather than pruning in
+the middle of a measurement. A failed settle build fails the job. A failed
+timed build is a row with its exit code, and the job ends `failed` after
+the remaining builds. A case whose files are all missing at a revision
+fails the job. A stop restores the file in flight.
+
+`runs/<id>/` gets, with `h2 lab fetch`:
+
+| File | Holds |
+|---|---|
+| `buildtime.tsv` | one row per timed build: `label`, `case`, `profile`, `seconds` (wall, one decimal), `exit` (a signal is 128 + N), `load1` (the machine's one-minute load average just before the build), `crates` (the crates Cargo compiled, comma-separated) |
+| `<label>-<case>-<profile>.html` | that build's Cargo timing report, only when Cargo wrote one for it |
+| `<label>-<case>-<profile>.log`, `<label>-settle-<case or start>-<profile>.log` | the builds' output |
+| `<label>-env.txt` | the commit, `rustc -V`, free disk in GiB and the time |
+
+`h2 lab runs` and `wait` show the table's first six columns as the job's
+summary.
+
 ## Theater runs
 
 `--film NAME` makes a run record a film. `NAME` is a file stem of 1 to 64

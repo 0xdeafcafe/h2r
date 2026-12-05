@@ -21,12 +21,20 @@ pub(super) fn draw(
         assert_eq!(view.key, key, "one_frame: late view key");
         scene.clusters_of(view).to_vec()
     });
-    if mem.u16(0x0048_5602)? != 2 && mem.u8(0x0048_575c)? != 0 {
+    let sky = mem.u16(0x0048_5602)? != 2 && mem.u8(0x0048_575c)? != 0;
+    let order = SkyOrder::of(sky, sky && crate::native_objects::sky_after_fog(mem)?);
+    if order == SkyOrder::BeforeFog {
         crate::native_objects::frame_sky(mem)?;
     }
     // The planar fog's screen quad (`0x00025d50`), between the sky and
     // layer 16 (`0x0002c0d1`): the atmosphere's haze over the world.
     crate::native_fog_quad::draw_view(mem, fp.mxcsr, fp.x87_control);
+    // A Halo 1 sky draws over the haze: Halo 1 fogs its level's surfaces
+    // and never its sky (docs/graphics/retire-d3d-r5.md, "The sky and
+    // the fog").
+    if order == SkyOrder::AfterFog {
+        crate::native_objects::frame_sky(mem)?;
+    }
     if !clusters.is_empty() || !placements.is_empty() {
         if native_render::fog::layer_draws(&Mem(mem)).expect("one_frame: fog gate") {
             crate::native_fog::draw_view(mem, key, &clusters, placements);
@@ -162,4 +170,42 @@ pub(super) fn draw(
         native_post::depth_of_field(mem, fp);
     }
     Ok(late)
+}
+
+/// Where the view's sky draws against the atmosphere's fog screen pass.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SkyOrder {
+    /// No sky this view (the primary view's gate at `0x0048575c`).
+    None,
+    /// Before the fog, which then hazes it: Halo 2's order
+    /// (`0x0002c0d1` follows the sky).
+    BeforeFog,
+    /// After the fog, unhazed: a Halo 1 sky
+    /// ([`crate::native_objects::sky_after_fog`]).
+    AfterFog,
+}
+
+impl SkyOrder {
+    fn of(drawn: bool, after_fog: bool) -> Self {
+        match (drawn, after_fog) {
+            (false, _) => SkyOrder::None,
+            (true, false) => SkyOrder::BeforeFog,
+            (true, true) => SkyOrder::AfterFog,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SkyOrder;
+
+    /// A Halo 2 sky draws before the fog's screen pass and takes its
+    /// haze; a Halo 1 sky draws after it; no sky draws at neither.
+    #[test]
+    fn a_halo1_sky_draws_after_the_fog_and_a_halo2_sky_before() {
+        assert_eq!(SkyOrder::of(true, false), SkyOrder::BeforeFog);
+        assert_eq!(SkyOrder::of(true, true), SkyOrder::AfterFog);
+        assert_eq!(SkyOrder::of(false, false), SkyOrder::None);
+        assert_eq!(SkyOrder::of(false, true), SkyOrder::None);
+    }
 }
