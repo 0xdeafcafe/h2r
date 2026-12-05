@@ -112,7 +112,8 @@ fn sh_texture(device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u3
 /// 2); `bumps[l]` whether its bump map is bound. A standard material's
 /// self-illumination maps take layer 1's base and detail slots (the
 /// family draws one layer): their transforms at 3 and 4, their curves in
-/// `curves[1]`.
+/// `curves[1]`. Its second albedo map and alpha test map take layer 2's
+/// base and detail slots: transforms at 6 and 7, curves in `curves[2]`.
 pub fn batch_uniform(shader: &Halo3Shader, lit: bool, exposure: f32, curves: [[Curve; 2]; LAYERS], bumps: [bool; LAYERS]) -> [f32; BATCH_FLOATS] {
     let mut u = [0.0f32; BATCH_FLOATS];
     u[0..4].copy_from_slice(&shader.albedo_color);
@@ -143,11 +144,22 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, exposure: f32, curves: [[C
         u[70] = 1.0;
         u[71] = crate::h3::reference::ALT_EXPOSURE;
     }
+    if shader.family == Family::Standard {
+        u[36..40].copy_from_slice(&shader.second_transform);
+        u[40..44].copy_from_slice(&shader.alpha_test_transform);
+        u[58] = f32::from(curves[2][0] as u8);
+        u[62] = f32::from(curves[2][1] as u8);
+        for (k, c) in shader.mask_colors.iter().enumerate() {
+            u[72 + 4 * k..76 + 4 * k].copy_from_slice(c);
+        }
+        u[84] = f32::from(shader.albedo as u8);
+        u[85] = f32::from(u8::from(shader.alpha_test.is_some()));
+    }
     u
 }
 
 /// The floats of the per-batch uniform block.
-pub const BATCH_FLOATS: usize = 72;
+pub const BATCH_FLOATS: usize = 88;
 
 /// The two bind group layouts: group 0 the view block, group 1 the batch.
 pub struct Layouts {
@@ -401,6 +413,13 @@ impl H3World {
                     Some(i) => (
                         view(i.maps[0], &white).unwrap_or_else(|d| d),
                         if i.detail { view(i.maps[1], &grey).unwrap_or_else(|d| d) } else { (white.clone(), Curve::Linear) },
+                    ),
+                    // The second albedo map (grey where missing, as a
+                    // detail map reads) and the alpha test map (white:
+                    // drawn where missing).
+                    None if l == 2 && s.family == Family::Standard => (
+                        view(s.second, &grey).unwrap_or_else(|d| d),
+                        view(s.alpha_test.flatten(), &white).unwrap_or_else(|d| d),
                     ),
                     None => (view(key(Map::Base), &white).unwrap_or_else(|d| d), view(key(Map::Detail), &grey).unwrap_or_else(|d| d)),
                 };

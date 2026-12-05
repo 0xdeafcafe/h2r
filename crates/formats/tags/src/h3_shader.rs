@@ -25,6 +25,7 @@
 //! | `0x28` | `u64` key of the blend map, 0 for none |
 //! | `0x30 + 0x50 i` | layer `i`: the base, detail and bump transforms (3 x 16 bytes), the base, detail and bump keys (3 x `u64`, [`map_key`], 0 for none), `diffuse_coefficient` (`f32`), 4 zero bytes |
 //! | `0x120` | self-illumination (flag bit 8; bit 9 `illum_detail`): `self_illum_color` (4 `f32`), the map's and the detail map's transforms, their keys (2 x `u64`), `self_illum_intensity` (`f32`), 12 zero bytes |
+//! | `0x170` | the standard family's albedo ([`Albedo`] in flag bits 10 and 11; bit 12 alpha tested): `albedo_color2`, `albedo_color3`, `neutral_gray` (3 x 4 `f32`), the second map's (`detail_map2` or `color_mask_map`) and the alpha test map's transforms, their keys (2 x `u64`) |
 //!
 //! Everything little-endian.
 
@@ -33,12 +34,13 @@ use map::FourCC;
 /// The group of a stored Halo 3 shader.
 pub const GROUP: FourCC = FourCC(*b"rmsh");
 /// The root's size.
-pub const ROOT: usize = 0x170;
+pub const ROOT: usize = 0x1d0;
 /// The most layers a material has.
 pub const LAYERS: usize = 3;
 const LAYER: usize = 0x30;
 const LAYER_SIZE: usize = 0x50;
 const SELF_ILLUM: usize = 0x120;
+const ALBEDO: usize = 0x170;
 
 /// The key of the Halo 3 bitmap at `path` (its Halo 3 tag path, no
 /// `halo3\` prefix): FNV-1a, 64 bits, over the lower-cased path; never 0.
@@ -131,6 +133,22 @@ impl Default for SelfIllum {
     }
 }
 
+/// The standard family's `albedo` option.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Albedo {
+    /// Base times detail times the detail multiplier times `albedo_color`.
+    #[default]
+    Default = 0,
+    /// `albedo_color` alone.
+    ConstantColor = 1,
+    /// Base times detail times `detail_map2` times the multiplier squared.
+    TwoDetail = 2,
+    /// Base times detail times the multiplier, tinted per channel of
+    /// `color_mask_map` by `albedo_color`, `albedo_color2`, `albedo_color3`
+    /// over `neutral_gray`.
+    ColorMask = 3,
+}
+
 /// A stored Halo 3 shader's fields.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Halo3Shader {
@@ -147,6 +165,19 @@ pub struct Halo3Shader {
     pub blend_transform: [f32; 4],
     /// The standard family's self-illumination.
     pub self_illum: Option<SelfIllum>,
+    /// The standard family's albedo option.
+    pub albedo: Albedo,
+    /// [`Albedo::TwoDetail`]'s `detail_map2` or [`Albedo::ColorMask`]'s
+    /// `color_mask_map`, and its transform.
+    pub second: Option<u64>,
+    pub second_transform: [f32; 4],
+    /// [`Albedo::ColorMask`]'s `albedo_color2`, `albedo_color3` and
+    /// `neutral_gray`.
+    pub mask_colors: [[f32; 4]; 3],
+    /// `alpha_test=simple`: the alpha test map's key (`None` for a test
+    /// with no map) and transform.
+    pub alpha_test: Option<Option<u64>>,
+    pub alpha_test_transform: [f32; 4],
 }
 
 impl Default for Halo3Shader {
@@ -159,6 +190,12 @@ impl Default for Halo3Shader {
             blend: None,
             blend_transform: [1.0, 1.0, 0.0, 0.0],
             self_illum: None,
+            albedo: Albedo::Default,
+            second: None,
+            second_transform: [1.0, 1.0, 0.0, 0.0],
+            mask_colors: [[1.0; 4]; 3],
+            alpha_test: None,
+            alpha_test_transform: [1.0, 1.0, 0.0, 0.0],
         }
     }
 }
@@ -216,6 +253,17 @@ impl Halo3Shader {
                 maps: [key_at(b, SELF_ILLUM + 0x30), key_at(b, SELF_ILLUM + 0x38)],
                 intensity: f32_at(b, SELF_ILLUM + 0x40),
             }),
+            albedo: match (flags >> 10) & 3 {
+                1 => Albedo::ConstantColor,
+                2 => Albedo::TwoDetail,
+                3 => Albedo::ColorMask,
+                _ => Albedo::Default,
+            },
+            mask_colors: [vec4_at(b, ALBEDO), vec4_at(b, ALBEDO + 0x10), vec4_at(b, ALBEDO + 0x20)],
+            second_transform: vec4_at(b, ALBEDO + 0x30),
+            alpha_test_transform: vec4_at(b, ALBEDO + 0x40),
+            second: key_at(b, ALBEDO + 0x50),
+            alpha_test: (flags & 1 << 12 != 0).then(|| key_at(b, ALBEDO + 0x58)),
         })
     }
 
@@ -237,6 +285,10 @@ impl Halo3Shader {
             if s.detail {
                 flags |= 1 << 9;
             }
+        }
+        flags |= (self.albedo as u16) << 10;
+        if self.alpha_test.is_some() {
+            flags |= 1 << 12;
         }
         b[2..4].copy_from_slice(&flags.to_le_bytes());
         let page = self.page.map_or(-1, |p| p as i32);
@@ -268,16 +320,25 @@ impl Halo3Shader {
             }
             b[SELF_ILLUM + 0x40..SELF_ILLUM + 0x44].copy_from_slice(&s.intensity.to_le_bytes());
         }
+        for (k, c) in self.mask_colors.iter().enumerate() {
+            put(&mut b, ALBEDO + 0x10 * k, *c);
+        }
+        put(&mut b, ALBEDO + 0x30, self.second_transform);
+        put(&mut b, ALBEDO + 0x40, self.alpha_test_transform);
+        b[ALBEDO + 0x50..ALBEDO + 0x58].copy_from_slice(&self.second.unwrap_or(0).to_le_bytes());
+        b[ALBEDO + 0x58..ALBEDO + 0x60].copy_from_slice(&self.alpha_test.flatten().unwrap_or(0).to_le_bytes());
         b
     }
 
-    /// Every map key the material names: the blend map, each layer's, then
-    /// the self-illumination's.
+    /// Every map key the material names: the blend map, each layer's, the
+    /// self-illumination's, the second albedo map, the alpha test map.
     pub fn map_keys(&self) -> impl Iterator<Item = u64> + '_ {
         self.blend
             .into_iter()
             .chain(self.layers.iter().flat_map(|l| l.maps.into_iter().flatten()))
             .chain(self.self_illum.iter().flat_map(|s| s.maps.into_iter().flatten()))
+            .chain(self.second)
+            .chain(self.alpha_test.flatten())
     }
 }
 
@@ -355,6 +416,27 @@ mod tests {
             assert_eq!(back.map_keys().collect::<Vec<_>>(), if detail { vec![40, 41] } else { vec![40] });
         }
         assert_eq!(Halo3Shader::parse(&Halo3Shader::default().to_bytes()).unwrap().self_illum, None);
+    }
+
+    #[test]
+    fn the_albedo_options_and_the_alpha_test_read_back() {
+        for albedo in [Albedo::Default, Albedo::ConstantColor, Albedo::TwoDetail, Albedo::ColorMask] {
+            let s = Halo3Shader {
+                albedo,
+                second: Some(50),
+                second_transform: [4.0, 4.0, 0.5, 0.0],
+                mask_colors: [[0.5; 4], [0.25; 4], [0.75, 0.5, 0.5, 1.0]],
+                alpha_test: Some(Some(51)),
+                alpha_test_transform: [2.0, 1.0, 0.0, 0.0],
+                ..Default::default()
+            };
+            let back = Halo3Shader::parse(&s.to_bytes()).unwrap();
+            assert_eq!(back, s);
+            assert_eq!(back.map_keys().collect::<Vec<_>>(), [50, 51]);
+        }
+        let no_map = Halo3Shader { alpha_test: Some(None), ..Default::default() };
+        assert_eq!(Halo3Shader::parse(&no_map.to_bytes()).unwrap().alpha_test, Some(None));
+        assert_eq!(Halo3Shader::parse(&Halo3Shader::default().to_bytes()).unwrap().alpha_test, None);
     }
 
     #[test]

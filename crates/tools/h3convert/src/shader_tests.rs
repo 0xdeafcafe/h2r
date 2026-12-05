@@ -41,8 +41,7 @@ fn the_standard_family_covers_the_commonest_level_set_and_names_what_it_refuses(
         assert_eq!(approximations(&picks(&[(c, o)])).len(), 1, "{c}={o}");
     }
     for (c, o) in [
-        ("albedo", "two_detail"),
-        ("alpha_test", "simple"),
+        ("albedo", "two_change_color"),
         ("self_illumination", "multilayer_additive"),
         ("blend_mode", "alpha_blend"),
     ] {
@@ -137,6 +136,43 @@ fn a_stored_self_illumination_names_its_maps_and_values() {
     let keys: Vec<u64> = detail.shader.map_keys().collect();
     assert_eq!(keys, detail.bitmaps.iter().map(|p| tags::h3_shader::map_key(p)).collect::<Vec<_>>());
     assert_eq!(stored(Family::Standard, &picks(&[]), &params, Chart::None).shader.self_illum, None);
+}
+
+#[test]
+fn a_stored_albedo_option_names_its_second_map_and_colours() {
+    use tags::h3_shader::Albedo;
+    let params = Params {
+        floats: vec![
+            ("albedo_color".into(), [0.9, 0.8, 0.7, 1.0]),
+            ("albedo_color2".into(), [0.1, 0.2, 0.3, 1.0]),
+            ("albedo_color3".into(), [0.4, 0.5, 0.6, 1.0]),
+            ("neutral_gray".into(), [0.5, 0.5, 0.5, 1.0]),
+            ("color_mask_map_xform".into(), [3.0, 3.0, 0.0, 0.0]),
+        ],
+        textures: vec![
+            ("base_map".into(), Some("a\\base".into()), None),
+            ("color_mask_map".into(), Some("a\\mask".into()), Some(4)),
+            ("detail_map2".into(), Some("a\\detail2".into()), None),
+            ("alpha_test_map".into(), Some("a\\cut".into()), None),
+        ],
+    };
+    let of = |over: &[(&str, &str)]| stored(Family::Standard, &picks(over), &params, Chart::None);
+    let mask = of(&[("albedo", "color_mask")]);
+    assert_eq!(mask.shader.albedo, Albedo::ColorMask);
+    assert_eq!(mask.shader.second, Some(tags::h3_shader::map_key("a\\mask")));
+    assert_eq!(mask.shader.second_transform, [3.0, 3.0, 0.0, 0.0]);
+    assert_eq!(mask.shader.mask_colors, [[0.1, 0.2, 0.3, 1.0], [0.4, 0.5, 0.6, 1.0], [0.5, 0.5, 0.5, 1.0]]);
+    assert_eq!(mask.shader.albedo_color, [0.9, 0.8, 0.7, 1.0], "albedo_color is the first mask colour");
+    let two = of(&[("albedo", "two_detail")]);
+    assert_eq!((two.shader.albedo, two.shader.second), (Albedo::TwoDetail, Some(tags::h3_shader::map_key("a\\detail2"))));
+    let constant = of(&[("albedo", "constant_color"), ("alpha_test", "simple")]);
+    assert_eq!((constant.shader.albedo, constant.shader.second), (Albedo::ConstantColor, None));
+    assert_eq!(constant.shader.alpha_test, Some(Some(tags::h3_shader::map_key("a\\cut"))));
+    assert_eq!(of(&[]).shader.alpha_test, None);
+    for s in [&mask, &two, &constant] {
+        let keys: Vec<u64> = s.shader.map_keys().collect();
+        assert_eq!(keys, s.bitmaps.iter().map(|p| tags::h3_shader::map_key(p)).collect::<Vec<_>>(), "bitmaps in map_keys order");
+    }
 }
 
 fn terrain_picks(materials: [&str; 4]) -> Picks {
