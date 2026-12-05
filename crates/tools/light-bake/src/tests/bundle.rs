@@ -7,6 +7,7 @@ use crate::mask::Masks;
 use crate::paths::{self, Lights, Look, Plan, Scene, Tail};
 use crate::receivers::{Mesh, MeshTri, Page, Texel, Vertex};
 use crate::{Material, Sources, Tri, V3, World, rooms};
+use content::Sha256;
 use content::lightmap_bundle::{self, Bundle, Manifest, Sun, rgb9e5_unpack};
 
 struct Const(V3);
@@ -253,19 +254,6 @@ fn suns() -> Vec<SunBake> {
 }
 
 #[test]
-fn the_state_hash_follows_what_changes_the_bake() {
-    let h = |tier, scale, suns: &[SunBake], version| bsp::state_hash(7, 9, tier, scale, suns, version);
-    let base = h(Tier::Draft, 1, &suns(), 1);
-    assert_eq!(base, h(Tier::Draft, 1, &suns(), 1));
-    assert_ne!(base, h(Tier::Final, 1, &suns(), 1));
-    assert_ne!(base, h(Tier::Draft, 2, &suns(), 1));
-    assert_ne!(base, h(Tier::Draft, 1, &[], 1));
-    assert_ne!(base, h(Tier::Draft, 1, &suns(), 2));
-    assert_ne!(base, bsp::state_hash(8, 9, Tier::Draft, 1, &suns(), 1));
-    assert_ne!(base, bsp::state_hash(7, 10, Tier::Draft, 1, &suns(), 1));
-}
-
-#[test]
 fn a_bundle_round_trips_through_the_file() {
     let (page, baked, sun) = fill_page();
     let page = finish::finish(&page, &baked, &sun, Options::default());
@@ -274,7 +262,7 @@ fn a_bundle_round_trips_through_the_file() {
         7,
         9,
         0,
-        bsp::state_hash(7, 9, Tier::Draft, 1, &suns(), 1),
+        Sha256::of(b"invented state"),
         "draft",
         1,
         vec![Sun {
@@ -349,6 +337,8 @@ fn a_closed_box_bakes_a_bundle_on_the_gpu() {
         map_checksum: 7,
         structure_checksum: 9,
         bsp: 0,
+        recipe: &content::lightmap_recipe::Recipe::default(),
+        state_hash: content::Sha256::of(b"invented state"),
         world: &world,
         masks: &masks,
         mesh: &mesh,
@@ -364,6 +354,7 @@ fn a_closed_box_bakes_a_bundle_on_the_gpu() {
     let m = &baked.bundle.manifest;
     assert_eq!((m.tier.as_str(), m.scale, m.suns.len()), ("draft", 1, 1));
     assert_eq!((m.map_checksum, m.structure_checksum), (7, 9));
+    assert_eq!(m.state_hash, Sha256::of(b"invented state"), "named by the state it was given");
     let page = &baked.bundle.pages[0];
     assert_eq!(page.mips.len(), 3);
     let want = std::f32::consts::PI * RHO * RHO * RADIANCE;

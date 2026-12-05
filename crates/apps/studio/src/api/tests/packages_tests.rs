@@ -602,6 +602,45 @@ fn package_export_writes_only_the_manifest_lock_and_named_sources() {
     assert!(out.join("note.txt").is_file());
 }
 
+/// A `lightmap` item's recipe travels in a `.h2pkg`; a baked bundle or a
+/// transport cache in the folder refuses the export by name
+/// (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "Install").
+#[test]
+fn an_archive_carries_the_lightmap_recipe_and_refuses_a_bundle() {
+    let (t, mut a, mut api) = setup("pkg-h2pkg-lightmap");
+    new_package(&mut api, &mut a, "relit");
+    let dir = t.path("data/packages/relit");
+    std::fs::create_dir_all(dir.join("lightmaps")).unwrap();
+    std::fs::write(dir.join("lightmaps/lockout.lightmap.yaml"), "density: 4\n").unwrap();
+    call(
+        &mut api,
+        &mut a,
+        m::PACKAGE_ITEM_ADD,
+        json!({"id": "relit", "item": {"kind": "lightmap", "source": "lightmaps/lockout.lightmap.yaml", "maps": ["lockout"]}}),
+    );
+    let file = t.path("out/relit.h2pkg");
+    call(&mut api, &mut a, m::PACKAGE_EXPORT, json!({"id": "relit", "out": file}));
+    let mut b = App::new();
+    b.set_data_root(t.path("other"));
+    let checked = call(&mut api, &mut b, m::PACKAGE_IMPORT_CHECK, json!({"path": file}));
+    assert_eq!(checked["package"]["id"], "relit");
+    call(&mut api, &mut b, m::PACKAGE_IMPORT, json!({}));
+    assert_eq!(
+        std::fs::read_to_string(t.path("other/packages/relit/lightmaps/lockout.lightmap.yaml")).unwrap(),
+        "density: 4\n"
+    );
+    // A bundle baked beside the recipe: the export is refused, by name.
+    for (name, what) in [("lightmaps/lockout-bsp0.h2lm", "a lightmap bundle"), ("transport.h2gi", "a light transport cache")] {
+        std::fs::write(dir.join(name), b"baked").unwrap();
+        let again = t.path("out/relit-again.h2pkg");
+        let (c, why) = message(api.call(&mut a, m::PACKAGE_EXPORT, json!({"id": "relit", "out": again})));
+        assert_eq!(c, code::REFUSED);
+        assert!(why.contains(name) && why.contains(what), "{why}");
+        assert!(!again.exists());
+        std::fs::remove_file(dir.join(name)).unwrap();
+    }
+}
+
 #[test]
 fn an_archive_goes_between_two_data_roots_by_the_api() {
     let (t, mut a, mut api) = setup("pkg-h2pkg-a");

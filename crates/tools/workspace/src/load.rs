@@ -302,6 +302,8 @@ pub fn forbidden_files(dir: &Path) -> Vec<String> {
                     "h2tag" => Some("a .h2tag bundle"),
                     "xbe" | "iso" | "xiso" => Some("disc files"),
                     "safetensors" | "ckpt" | "pt" | "pth" => Some("model weights"),
+                    "h2lm" => Some("a lightmap bundle (each machine bakes its own from the recipe)"),
+                    "h2gi" => Some("a light transport cache (each machine bakes its own)"),
                     _ => None,
                 },
                 None => None,

@@ -17,6 +17,8 @@
 //!   take as their base.
 //! - [`lightmap_bundle`]: the `.h2lm` file of our own lighting bake
 //!   (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "The layout").
+//! - [`lightmap_recipe`]: a `lightmap` item's recipe, resolved over the
+//!   package stack, and the state hash a bundle is named by ("Install").
 //! - [`patch_lvl`] and [`map_list`]: 1.0's multiplayer map list entries,
 //!   read from the Map Pack and built for new maps.
 //!
@@ -29,6 +31,7 @@ pub mod forge;
 mod hash;
 mod id;
 pub mod lightmap_bundle;
+pub mod lightmap_recipe;
 pub mod manifest;
 pub mod map_list;
 pub mod map_pack;

@@ -1,0 +1,20 @@
+[package]
+format = 1
+id = "lighting"
+name = "Lighting"
+description = "The recipe our own lightmap bake runs on every map's BSPs, drawn when the Graphics row Lightmaps is Rebaked."
+
+[credit]
+authors = ["Alexander Forbes-Reed"]
+notes = "The default recipe (docs/rewrites/native-render/lighting/gpu-lightmaps.md, \"Install\")."
+
+# A map's recipe is every `lightmap` item whose `maps` take it, laid over
+# the defaults in load order: a later item changes only the fields it names.
+# Each file is a recipe (content::lightmap_recipe::RecipeDoc). The bundles a
+# recipe bakes stay on the machine that baked them.
+
+# Every map: 2x at Final, fitted to retail with the fill.
+[[item]]
+kind = "lightmap"
+source = "lightmaps/default.lightmap.yaml"
+maps = "all"
