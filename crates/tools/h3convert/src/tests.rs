@@ -746,13 +746,15 @@ fn placement_at(places: &Block, k: usize) -> Placement {
 /// The engine's query code is guest ABI over a guest image, so the kernels
 /// are the same models its tests use (`mopp::query_aabb`,
 /// `h1convert::query`). `(first hit fraction, the Havok MOPP's keys in a box
-/// round the hit point, the placement hit)`.
+/// round the hit point, the placement hit, the surfaces whose polygon box
+/// holds the hit point)`. A BSP hit on a sheet's plane beyond its polygon
+/// (the tree's solid is a half space there) holds no surface and keys none.
 fn trace_written(
     c: &structure::Converted,
     w: &structure::Written,
     a: [f32; 3],
     b: [f32; 3],
-) -> Option<(f64, Vec<u32>, usize)> {
+) -> Option<(f64, Vec<u32>, usize, Vec<u32>)> {
     use h1convert::query::{first_hit, leaf_at};
     let leaves = child(&w.root, 0x2c);
     let clusters = child(&w.root, 0x9c);
@@ -769,7 +771,7 @@ fn trace_written(
             }
         }
     }
-    let mut best: Option<(f64, Vec<u32>, usize)> = None;
+    let mut best: Option<(f64, Vec<u32>, usize, Vec<u32>)> = None;
     for cl in seen {
         let Some(code) = child_opt(clusters, h1convert::structure::CLUSTER * cl + structure::CLUSTER_INSTANCE_MOPP)
         else {
@@ -799,8 +801,22 @@ fn trace_written(
                 max: hit.map(|v| v + 0.01),
             };
             let keys = mopp::query_aabb(&code, &local).unwrap();
-            if best.as_ref().is_none_or(|(g, _, _)| f < *g) {
-                best = Some((f, keys, key as usize));
+            // The surfaces the hit point is on, by their polygons' boxes.
+            let want: Vec<u32> = (0..bsp.surfaces.len())
+                .filter(|&i| {
+                    let ring: Vec<[f32; 3]> =
+                        bsp.surface_ring(i).into_iter().map(|v| bsp.vertices[v].point).collect();
+                    !ring.is_empty()
+                        && (0..3).all(|a| {
+                            let lo = ring.iter().map(|p| p[a]).fold(f32::INFINITY, f32::min);
+                            let hi = ring.iter().map(|p| p[a]).fold(f32::NEG_INFINITY, f32::max);
+                            hit[a] >= lo - 0.01 && hit[a] <= hi + 0.01
+                        })
+                })
+                .map(|i| i as u32)
+                .collect();
+            if best.as_ref().is_none_or(|(g, _, _, _)| f < *g) {
+                best = Some((f, keys, key as usize, want));
             }
         }
     }
@@ -851,7 +867,7 @@ fn a_query_resolves_an_instance_through_the_written_sbsp() {
     assert_eq!((read.scale, read.basis, read.position), (1.0, place.basis, place.position));
     assert_eq!(read.sphere, place.sphere);
     // Down through the moved floor: at its middle, half way.
-    let (f, keys, _) = trace_written(&c, &w, [9.5, 20.5, 3.0], [9.5, 20.5, 1.0]).expect("hit");
+    let (f, keys, _, _) = trace_written(&c, &w, [9.5, 20.5, 3.0], [9.5, 20.5, 1.0]).expect("hit");
     assert!((f - 0.5).abs() < 1e-5, "{f}");
     assert_eq!(keys, [0], "the Havok MOPP keys surface 0");
     // The same drop over the definition's own space misses: only the
@@ -1175,7 +1191,8 @@ fn disc_guardian_resolves_instances_through_the_written_sbsp() {
         assert_eq!(keys, want, "definition {i}");
     }
     assert_eq!(slots, c.definitions.len());
-    let (mut tried, mut hit, mut physics, mut buried) = (0, 0, 0, 0);
+    let (mut tried, mut hit, mut physics, mut buried, mut off_polygon, mut unkeyed) =
+        (0, 0, 0, 0, 0, 0);
     for (i, p) in c.placements.iter().enumerate().filter(|(_, p)| p.collidable()).step_by(11) {
         let d = &c.definitions[p.definition as usize];
         for s in floors(&d.collision).into_iter().take(1) {
@@ -1195,11 +1212,22 @@ fn disc_guardian_resolves_instances_through_the_written_sbsp() {
                 continue;
             };
             tried += 1;
-            if let Some((_, keys, placed)) = trace_written(&c, &w, a, b) {
+            if let Some((_, keys, placed, want)) = trace_written(&c, &w, a, b) {
                 hit += 1;
-                physics += usize::from(!keys.is_empty());
-                if keys.is_empty() {
-                    eprintln!("no Havok key: placement {i}, hit placement {placed} (definition {})", c.placements[placed].definition);
+                if want.is_empty() {
+                    // The hit is on a sheet's plane beyond its polygons.
+                    off_polygon += 1;
+                } else {
+                    physics += 1;
+                    let missing: Vec<u32> =
+                        want.iter().copied().filter(|k| !keys.contains(k)).collect();
+                    if !missing.is_empty() {
+                        eprintln!(
+                            "Havok MOPP lacks {missing:?}: placement {i}, hit placement {placed} (definition {}), keys {keys:?}",
+                            c.placements[placed].definition
+                        );
+                        unkeyed += 1;
+                    }
                 }
             } else {
                 // Why: no leaf at the segment (solid in the structure BSP),
@@ -1214,7 +1242,8 @@ fn disc_guardian_resolves_instances_through_the_written_sbsp() {
             }
         }
     }
-    eprintln!("instance floors through the written sbsp: {hit} of {tried} ({buried} buried in solid structure); Havok keys on {physics}");
+    eprintln!("instance floors through the written sbsp: {hit} of {tried} ({buried} buried in solid structure); {off_polygon} hits beyond any polygon; Havok MOPP keyed the hit surface on {physics} with {unkeyed} missing");
     assert!(tried >= 5 && hit * 10 >= tried * 9, "{hit} of {tried}");
-    assert_eq!(physics, hit);
+    assert_eq!(unkeyed, 0, "the Havok MOPP lacks a surface at a hit");
+    assert_eq!(physics + off_polygon, hit);
 }
