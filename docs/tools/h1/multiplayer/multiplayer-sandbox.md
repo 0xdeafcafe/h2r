@@ -418,14 +418,78 @@ its choices the map has:
 
 **Byte 0, the map's default** (64 of the 78 starting weapon bytes of
 mainmenu's built-in variants, Slayer among them): `0x0019ef40` reads the
-scenario's starting equipment (`scnr +0x128`, `0x9c` each; entries whose
-game type `0x0015a090` accepts) and rolls its five `itmc` references
-(`+0x3c`, 8 apart; `0x0019efef` -> `0x0019f1a0`) for the default (E). The
-Halo 1 sandbox reads the original scenario's starting equipment at
-`+0x390`, including the flags, four game-type selectors, collection order
-and permutation weights. Blood Gulch has an assault rifle and pistol in
-its CTF row and a plasma pistol in its other row. Both H2 bases have a
-single SMG collection, which does not supply H1 starting weapons.
+scenario's starting equipment (`scnr +0x128`, `0x9c` each), takes the
+**first** row whose game type `0x0015a090` accepts and rolls its five
+`itmc` references (`+0x3c`, 8 apart; `0x0019efef` -> `0x0019f1a0`) for
+the default (E). With no matching row the player spawns unarmed. Row
+flag bit 0 zeroes both grenade counts and bit 1 moves the frags to plasma
+(`0x0019f0ef`..`0x0019f11a`). Otherwise the spawn `0x0015e970` gives 2
+frags (1 when the game's flag 8 is set) and no plasma grenades.
+
+**How Halo 1 arms a player** (H1 XBE, E):
+
+```
+spawn 0x000f6b20 -> unit created -> 0x000449e0 gives the biped's own
+                    weapons (unit +0x2d8, 0x24 each; cyborg_mp: assault
+                    rifle, pistol)
+      0x00107b90 -> variant flags [0x002f90c8] (variant +0x20) bit 0x20?
+                    set   (generic): keep the biped's weapons
+                    clear (custom):  0x001078e0, the first scenario row
+                    (scnr +0x390, 0xcc each) whose game type 0x001023b0
+                    accepts replaces them (first weapon added with mode 2,
+                    0x0003f7ad: drop the rest); no row, keep them
+```
+
+Bit `0x20` is the variant's "starting equipment" option: the editor's
+spinner handler sets it for one choice and clears it for the other
+(`0x000cb7ca`, `0x000cb7d3`). The bit is "generic" (set: the map's rows
+are skipped). The other bits read nearby agree with the gametype layout:
+bit 2 is infinite grenades (a throw does not decrement, `0x000448de`),
+bit 4 invisible players (`0x00107d28`). The built-in variants are built
+by the 26 functions of the table at `0x001f65e8` (called by
+`0x0002fd58`, named from the `ustr` list in order):
+
+| Starting equipment | Built-in variants (flags word) |
+|---|---|
+| custom (bit clear) | Slayer `0x3`, Elimination, Phantoms `0x12`, Endurance, Oddball, Reverse Tag, Accumulate, Juggernaut, Stalker, King, Crazy King, Race, Rally, CTF, Invasion, Iron CTF, Team Race, Team Rally, Team King, Team Slayer |
+| generic (bit set) | Slayer Pro `0x23`, Rockets `0x22`, Snipers `0x22`, King Pro `0x23`, CTF Pro `0x23`, Team Ball `0x23` |
+
+So retail Halo 1's own Slayer on Blood Gulch spawns with the plasma
+pistol and no grenades (its row: flags 1, all games but CTF). Grenades
+otherwise are `0x00107b90`'s: the frag count is the globals' frag
+maximum (4) with fewer than 5 players, 2 with 5 to 8, 1 with 9 or more
+(`0x001028fd`..`0x00102911` set the game's flags 4 and 8), and no plasma
+grenades.
+
+**The conversion.** Halo 2's "map default" is Halo 1's custom starting
+equipment: the Halo 1 sandbox copies each original row (`+0x390`) with
+its flags, four game-type selectors (both matchers read 12 as all
+games and 13 as all but CTF; Halo 2's also leaves Assault out of 13 and
+14), collection order and permutation weights.
+
+After them it adds one **generic row**: flags 0, game type 12 (all
+games), and the multiplayer biped's own weapons in order, each in a
+one-weapon collection
+`item collections\generic starting equipment\<weapon path>`
+(`convert::halo1::plan_generic_equipment`). Halo 2 stops at the first
+matching row, so the generic row arms the player only where Halo 1
+would keep the biped's weapons: a game type none of the map's rows names
+(Rat Race has no rows; Wizard's name no Juggernaut or Territories).
+
+Halo 2 variants have no generic option. A Halo 1 generic variant (Slayer
+Pro) is a Halo 2 variant whose starting weapons are the assault rifle
+and pistol bytes. The grenade counts are Halo 2's (2 frags), not Halo
+1's 4 in a game of fewer than 5 players.
+
+| Map | Rows (flags; game types; weapons) |
+|---|---|
+| Blood Gulch | 0; CTF; assault rifle, pistol · 1; all but CTF; plasma pistol |
+| Rat Race | none: generic row only |
+
+Both H2 bases have a single SMG collection, which does not supply H1
+starting weapons. V: `convert::halo1` tests
+`the_maps_rows_come_first_then_the_bipeds_weapons_for_every_game_type`
+and `a_map_without_rows_still_spawns_the_bipeds_weapons`.
 
 A weapon the map lacks falls to the next choice (the needler to the
 plasma pistol, the plasma rifle, then the assault rifle, which every Halo 1
