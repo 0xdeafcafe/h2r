@@ -153,28 +153,27 @@ fn a_cube_face_smaller_than_a_tile_untiles() {
     }
 }
 
-/// A strip under 32 rows high and 32 or more wide is plain rows in a resource
-/// of exactly its size, not a tiled surface (a 256 x 1 strip tiled would need
-/// 28 KB).
+/// An image without the tiled flag is plain rows in a resource of exactly its
+/// size, whatever its size or format (a 256 x 1 strip tiled would need 28 KB).
 #[test]
-fn a_thin_uncompressed_strip_is_plain_rows() {
-    for (w, h) in [(256u32, 1u32), (256, 4), (32, 31)] {
-        let img = image(Kind::D2, Format::A8R8G8B8, w, h, 0);
-        assert!(img.is_thin_linear());
-        let bytes = blocks(w as usize * h as usize * 4, 3);
+fn an_image_without_the_tiled_flag_is_plain_rows() {
+    for (format, w, h) in [(Format::A8R8G8B8, 256u32, 1u32), (Format::A8R8G8B8, 32, 31), (Format::Dxt1, 256, 1), (Format::Dxt5, 64, 32), (Format::Dxt5, 148, 20)] {
+        let mut img = image(Kind::D2, format, w, h, 0);
+        img.more_flags &= !MORE_TILED;
+        assert!(!img.is_tiled());
+        let s = format.shape();
+        let len = (w.div_ceil(s.block) * h.div_ceil(s.block)) as usize * s.bytes;
+        let bytes = blocks(len, 3);
         let levels = img.levels(Some(&bytes), None).unwrap();
         assert_eq!(levels.len(), 1);
         let mut want = bytes.clone();
-        native_order(Format::A8R8G8B8, &mut want);
-        assert_eq!(levels[0].data, want, "{w}x{h}");
+        native_order(format, &mut want);
+        assert_eq!(levels[0].data, want, "{} {w}x{h}", format.name());
         // One byte short is a bounds error, not a zero fill.
-        assert!(matches!(img.levels(Some(&bytes[..bytes.len() - 1]), None), Err(Error::Bounds { .. })));
+        assert!(matches!(img.levels(Some(&bytes[..len - 1]), None), Err(Error::Bounds { .. })));
     }
-    // Not thin: a full tile of rows, a narrow image, mips, a block format.
-    assert!(!image(Kind::D2, Format::A8R8G8B8, 256, 32, 0).is_thin_linear());
-    assert!(!image(Kind::D2, Format::A8R8G8B8, 18, 10, 0).is_thin_linear());
-    assert!(!image(Kind::D2, Format::A8R8G8B8, 256, 4, 2).is_thin_linear());
-    assert!(!image(Kind::D2, Format::Dxt1, 256, 4, 0).is_thin_linear());
+    // With the flag, the same small size is a tiled surface.
+    assert!(image(Kind::D2, Format::Dxt5, 64, 32, 0).is_tiled());
 }
 
 #[test]
@@ -338,8 +337,9 @@ fn locate_follows_the_datum_to_the_segment() {
     let (bm, zone, play, tag) = located();
     assert_eq!(
         bm.locate(&zone, &play, tag, 0).unwrap(),
-        Location { low: Some(Span { page: 2, offset: 0x1040 }), high: Some(Span { page: 5, offset: 0x320 }) }
+        Location { low: Some(Span { page: 2, offset: 0x1000 }), high: Some(Span { page: 5, offset: 0x300 }) }
     );
+    // The image's own offsets (0x40, 0x20) are its place before the split: not added.
     // No high resolution pixels: the optional data is not looked at.
     assert_eq!(bm.locate(&zone, &play, tag, 1).unwrap(), Location { low: Some(Span { page: 3, offset: 0 }), high: None });
     // An interleaved image is refused by name.

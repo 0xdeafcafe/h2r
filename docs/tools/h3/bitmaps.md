@@ -23,13 +23,13 @@ flowchart LR
 | Datum | image `i` takes `hardware_textures[i]`, one datum per image | `Bitmap::resource_datum` |
 | Resource | the `zone` row the datum's index names; its parent must be this tag, else the image is refused | `Bitmap::locate` |
 | Segment | the row's segment index points into `play`'s segments | `Segment::required`, `Segment::optional` |
-| Plain images | the whole chain is at the segment's required page and offset, plus the image's `low_offset` | `Image::levels` |
-| High resolution images | `high_size > 0`: level 0 is at the optional page and offset plus `high_offset`; levels 1 and up are at the required data as above | `Image::levels` |
+| Plain images | the whole chain is at the segment's required page and offset | `Image::levels` |
+| High resolution images | `high_size > 0`: level 0 is at the optional page and offset; levels 1 and up are at the required data | `Image::levels` |
 | Cube map, array | the base level only: one padded surface per face or slice, back to back | `Image::levels` |
 | Empty row | a resource row with no segment is `Error::NoData`: the image has no pixels in the file | `Bitmap::locate` |
 | Interleaved (`more_flags & 0x40`) | `Error::Unsupported("interleaved texture")` | `Bitmap::resource_datum` |
 
-An image's own `low_size` is not trusted: some are negative and many images with pixels record 0.
+Each image has a resource of its own, so `low_offset` (the running sum of the earlier images' sizes, from before the bitmap was split into one resource per image) is not added; `high_offset` is 0 on every Guardian image. An image's own `low_size` is not trusted: some are negative and many images with pixels record 0. Interleaved textures share resources, so their offsets may still apply (unverified).
 
 ## Untiling
 
@@ -44,9 +44,9 @@ Level `n` of an image is its own tiled surface. The maths is in `xenos.rs`.
 | Mip count 0 | one plain surface |
 | Thin images with mips | the base level is in the tail |
 
-### Thin images
+### Tiled and plain images
 
-An uncompressed 2D image at least 32 texels wide and under 32 high, with no mips, is plain rows, not a tiled surface (`Image::is_thin_linear`): its resource is exactly `width * height * bytes` long, where a tiled 256 x 1 surface would need 28 KB. The Guardian examples are gradient strips (256 x 1 and 256 x 4); the 8 x 8 and 18 x 10 images are tiled. **S**: rows of a width that is not a multiple of 32, thin block-compressed images and narrow tall images are not seen; verify with the disc tests, which list every failure.
+`more_flags` bit 3 (`xbox360_tiled_texture`, `Image::is_tiled`) says whether the pixels are a tiled surface. An image without it is plain rows, `ceil(width / block) * ceil(height / block) * bytes` long, in a resource of exactly that size: a tiled 256 x 1 surface would need 28 KB. In Guardian all 126 such images are 2D with no mips and no high resolution pixels. An image with the flag is tiled whatever its size, down to 16 x 8 blocks: tiled small DXT images render correctly and the same bytes read as rows do not.
 
 Byte order is fixed after untiling (`native_order`): DXT, BC4, BC5 and CTX1 blocks swap each 16-bit word; 2- and 4-byte texels reverse; half floats swap per component. A `Level` holds the bytes a PC file holds.
 

@@ -24,6 +24,9 @@ use crate::{Error, Result, TagId};
 /// `more_flags` bit: the image's pixels are one of an interleaved texture's.
 pub const MORE_INTERLEAVED: u8 = 0x40;
 
+/// `more_flags` bit: the pixels are a tiled surface.
+pub const MORE_TILED: u8 = 0x08;
+
 /// Halo 3's pixel formats (the `bitm` image `format` enum).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Format {
@@ -274,12 +277,14 @@ pub struct Image {
     pub flags: u16,
     /// Mip levels below the base.
     pub mip_count: u32,
-    /// Offset of the low resolution pixels in the segment's required data.
+    /// The image's place in the bitmap's data before it was split into one
+    /// resource per image: running sum of earlier images' sizes. Not an offset
+    /// into the image's own resource.
     pub low_offset: u32,
     /// Size of the low resolution pixels (not trusted: some are negative, and
     /// many images with pixels record 0).
     pub low_size: i32,
-    /// Offset of the high resolution pixels in the segment's optional data.
+    /// The same for the high resolution pixels (0 on every Guardian image).
     pub high_offset: u32,
     /// Size of the high resolution pixels; 0 when there are none.
     pub high_size: u32,
@@ -449,13 +454,17 @@ impl Bitmap {
         }
         let segment = usize::try_from(entry.segment).map_err(|_| invalid("resource has no segment"))?;
         let segment = play.segments.get(segment).ok_or_else(|| invalid(format!("segment {segment} of {}", play.segments.len())))?;
+        // The image's own resource starts at its segment: `low_offset` is the
+        // image's place in the bitmap's whole data before it was split into
+        // one resource per image (docs/tools/h3/bitmaps.md, "Where the pixels
+        // are"), so it is not added.
         let img = &self.images[index];
         let low = segment
             .required()
-            .map(|(page, offset)| Span { page, offset: offset + img.low_offset as usize });
+            .map(|(page, offset)| Span { page, offset });
         let high = if img.high_size > 0 {
             let (page, offset) = segment.optional().ok_or_else(|| invalid("high resolution pixels, and no optional data in the segment"))?;
-            Some(Span { page, offset: offset + img.high_offset as usize })
+            Some(Span { page, offset })
         } else {
             None
         };
@@ -540,13 +549,12 @@ fn span_slice(page: &[u8], at: usize) -> Result<&[u8]> {
 }
 
 impl Image {
-    /// Whether the pixels are plain rows, not tiled: an uncompressed 2D image
-    /// at least 32 texels wide and under 32 high, with no mips. Its resource
-    /// holds exactly the rows (a tile of 32 rows would be mostly padding).
-    /// Seen on Guardian's gradient strips (`docs/tools/h3/bitmaps.md`, "Thin
-    /// images").
-    pub fn is_thin_linear(&self) -> bool {
-        self.kind == Kind::D2 && self.format.shape().block == 1 && self.mip_count == 0 && self.width >= 32 && self.height < 32
+    /// Whether the pixels are a tiled surface: `more_flags` bit 3
+    /// (`xbox360_tiled_texture`). An image without it is plain rows in a
+    /// resource of exactly its size (`docs/tools/h3/bitmaps.md`, "Tiled and
+    /// plain images").
+    pub fn is_tiled(&self) -> bool {
+        self.more_flags & MORE_TILED != 0
     }
 
     /// The levels of this image's pixels. `low` and `high` start at the image's
@@ -574,9 +582,10 @@ impl Image {
         };
         match self.kind {
             Kind::D3 => Err(Error::Unsupported("volume bitmap".into())),
-            Kind::D2 if self.is_thin_linear() => {
+            Kind::D2 if !self.is_tiled() => {
                 let chain = high.or(low).ok_or_else(|| invalid("no pixel data"))?;
-                let size = self.width as usize * self.height as usize * bytes;
+                let blocks = self.width.div_ceil(shape.block) as usize * self.height.div_ceil(shape.block) as usize;
+                let size = blocks * bytes;
                 let mut data = chain.get(..size).ok_or(Error::Bounds { what: "bitmap level", offset: 0, size: size as u64, limit: chain.len() as u64 })?.to_vec();
                 native_order(self.format, &mut data);
                 Ok(vec![Level { level: 0, face: 0, width: self.width, height: self.height, format: self.format, data }])
