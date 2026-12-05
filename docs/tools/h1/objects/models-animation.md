@@ -1,13 +1,13 @@
 # Halo 1 models: animation graphs and Halo 2 output
 
-The Halo 1 `antr` graph and what it becomes in Halo 2, split from [models.md](models.md).
+The Halo 1 `antr` graph and what it becomes in Halo 2, split from
+[models.md](models.md) (which defines the evidence labels V1-V5, X, E, S).
 
-| Section |
-|---|
-| [Halo 1 Xbox `antr` (animation graph)](#halo-1-xbox-antr-animation-graph) |
-| [Halo 2 output](#halo-2-output) |
-
-Part of [models.md](models.md).
+| Section | Holds |
+|---|---|
+| [Halo 1 Xbox `antr`](#halo-1-xbox-antr-animation-graph) | header, first-person and vehicle graphs, animation record, compressed data |
+| [Halo 2 output](#halo-2-output) | `mode`, emblem, marker names, `jmad`, inheritance |
+| [What's left](#whats-left) | open gaps |
 
 ## Halo 1 Xbox `antr` (animation graph)
 
@@ -27,52 +27,26 @@ Part of [models.md](models.md).
 | `68` | nodes, stride `0x40` | V1 |
 | `74` | animations, stride `0xb4` | V1 |
 
-**First-person slots.** Halo 1 plays a weapon's
-first-person animations through the `48` table, by slot, and a slot may
-hold an animation labelled for another: the assault rifle's
-`reload-empty` slot holds its `reload-full` (it has no `reload-empty`),
-the shotgun's and flamethrower's `reload-full` their `reload-empty`, the
-assault rifle's `light-on` its `light-off`. Halo 2 asks a first-person
-graph for actions by name, so the converted tree also names each filled
-slot's action for the animation it holds (`jmad::first_person_slots`),
-overriding the clip label. An empty source slot leaves its key empty.
-The Halo 1 XBE's slot label table confirms the names of light-on (6)
-and misfire-2 (19), even though Blood Gulch has no clips with those labels.
+**First-person slots.** H1 plays a weapon's first-person animations through the
+`48` table by slot, and a slot may hold an animation labelled for another: the
+assault rifle's `reload-empty` slot holds its `reload-full`, the shotgun's and
+flamethrower's `reload-full` their `reload-empty`, the assault rifle's `light-on`
+its `light-off`. H2 asks a first-person graph for actions by name, so the
+converted tree names each filled slot's action for the animation it holds
+(`jmad::first_person_slots`), overriding the clip label; an empty slot leaves
+its key empty. The XBE's slot label table confirms light-on (6) and misfire-2
+(19) though Blood Gulch has no clips with those labels.
 
-**First-person fire and per-shell reloads.** Blood Gulch's assault
-rifle has a 21-frame clip named `first-person firing` and an empty firing
-slot (2). The Halo 1 XBE selects slot 2 at `0xd70d8`. At
-`0xd757b..0xd75c5` it reads the weapon graph's slot and returns on −1,
-before the clip and frame writes at `0xd7609..0xd7611`. The converted
-AR therefore leaves the current first-person animation playing when it
-fires. Its third-person firing overlay comes from its populated weapon
-slot 4. For per-shell reloads Halo 2 asks for `reload_enter`,
-`reload_continue_empty`, `reload_continue_full` and `reload_exit`
-(`0x166620..0x166637`). The shotgun supplies slots 23, 7, 8 and 25. Both
-continuation slots point to its shell insertion. Halo 1 has separate dry
-and loaded exits. Halo 2's single post-insertion exit uses the loaded
-clip. Both source exits retain their own names. Halo 1 changes a ready
-request on an overheated weapon to state 2 at `0xd7448..0xd7463`, selecting
-slot 22 at `0xd712c`. Both plasma weapons thus bind `ready_overheated`
-(`0x16664a`) to their `overheating-again` clip. Halo 1's melee slot 13
-supplies both the generic and strike requests (`0x166638`, `0x16667a`).
+| Case | Rule |
+|---|---|
+| AR first-person fire | Blood Gulch's AR has a 21-frame clip `first-person firing` and an empty firing slot (2). The XBE selects slot 2 at `0xd70d8`, reads the weapon graph's slot at `0xd757b..0xd75c5` and returns on -1 before the clip and frame writes (`0xd7609..0xd7611`), so the converted AR leaves the current first-person animation playing when it fires. Its third-person firing overlay comes from weapon slot 4. |
+| Per-shell reloads | H2 asks for `reload_enter`, `reload_continue_empty`, `reload_continue_full`, `reload_exit` (`0x166620..0x166637`). The shotgun supplies slots 23, 7, 8, 25; both continuation slots point to its shell insertion. H1 has separate dry and loaded exits; H2's single exit uses the loaded clip, and both source exits keep their names. |
+| Overheated ready | H1 turns a ready request on an overheated weapon into state 2 (`0xd7448..0xd7463`), selecting slot 22 (`0xd712c`): both plasma weapons bind `ready_overheated` (`0x16664a`) to their `overheating-again` clip. |
+| Melee | H1 slot 13 supplies both the generic and strike requests (`0x166638`, `0x16667a`). |
+| Overlays | H1 first-person overlay animations (type 1: every graph's `moving` and `overlays`, the needler's `ammunition`, the plasma pistol's `overcharged-jitter`) go to their type's overlays block (`+0xc`, 8 bytes: string ID, graph index -1, animation index), not its actions (`jmad::first_person_overlays`). E: the lookup `0x001dbc80` searches the type's `+0xc` with stride 8 via `0x001dd560` (`0x001dbd01..0x001dbd12`); setup asks it for `overcharged_jitter`, `overlays`, `ammunition`, `pitch_and_turn` (`0x0016821f..0x00168282`, via `0x001cb520`, `0x001cb9d0`) and `moving` (`0x001672d6`). V: every retail first-person graph on Coagulation keeps `moving`, `overlays`, `pitch_and_turn` (needler also `ammunition`, some `sprint`) there and none among its actions. |
+| Frame minimum | H1 needs at least nine frames for slot 4 (`0xd8284..0xd82aa`); H2 makes the same check on `overlays` (`0x1679a4..0x1679ae`) and samples `pitch_and_turn` independently (`0x16791b..0x16796b`). |
 
-**First-person overlays.** Halo 1's first-person
-overlay animations (type 1: every graph's `moving` and `overlays`, the
-needler's `ammunition`, the plasma pistol's `overcharged-jitter`) go to
-their type's overlays block (`+0xc`, 8 bytes each: string ID, graph index
--1, animation index), not its actions (`jmad::first_person_overlays`). E:
-the overlay lookup `0x001dbc80` searches the type's `+0xc` with stride 8
-through `0x001dd560` (`0x001dbd01..0x001dbd12`), and the first-person
-setup asks it for `overcharged_jitter`, `overlays`, `ammunition` and
-`pitch_and_turn` (`0x0016821f..0x00168282`, through `0x001cb520` and
-`0x001cb9d0`) and for `moving` (`0x001672d6`). V: every retail first-person
-graph on Coagulation keeps `moving`, `overlays` and `pitch_and_turn` (the
-needler also `ammunition`, some `sprint`) there and none of them among its
-actions: the engine never looks for an overlay among the actions. Halo 1 requires at least nine frames for slot 4
-(`0xd8284..0xd82aa`). Halo 2 makes the same check on `overlays`
-(`0x1679a4..0x1679ae`) and samples its additional `pitch_and_turn` slot
-independently (`0x16791b..0x16796b`).
+Unit graphs:
 
 - Standing, crouching and seated units bind by slot position in the unit
   (`+0x40`), class (`+0x98`) and weapon type (`+0x30`). For example,
@@ -102,11 +76,9 @@ independently (`0x16791b..0x16796b`).
   record `+0x2e` directly (`0x1c6810..0x1c6835`). Standing rifle
   airborne repeats from frame 40. The plasma pistol's nine-frame
   overheated clip specifies frame 34, so its effective loop starts at 8.
-- The Halo 2 sandbox selects Coagulation's Chief and Elite. The disc
-  cases in `sandbox_disc/player_animations.rs` check both representation
-  paths, and compare Halo 1 slot indices and Halo 2 retail bindings in
-  their respective sandboxes. `bloodgulch_player_frame_data` compares
-  pose channels and root displacement with the Halo 1 disc.
+- The Halo 2 sandbox selects Coagulation's Chief and Elite.
+  `bloodgulch_player_frame_data` (`crates/tools/h1-assets/src/models/tests.rs`)
+  compares pose channels and root displacement with the Halo 1 disc.
 
 **Some graphs have no node block** (the warthog, ghost,
 scorpion and the scenery on beavercreek): they animate their model's
@@ -371,20 +343,14 @@ section:
 | Header `44` | 0, as on every retail `mode` (a Halo 1 node list checksum here that fell in the map's address range would read as a stray pointer, and a fresh level refused the tag) | V |
 | Section groups (`34`, `0xc`) | one: detail levels `0x3f` (all six) at `00`, compound nodes (`04` block) empty; the LOD bytes at `3c`..`41` stay 0, naming it | V: all 181 of 05a's `mode`s have exactly this. E: `0x00137650` reads `groups[byte[3c + lod]]`'s `+4` (compound node count) with no count check and adds the node count; an empty block faulted at `0x0013767a` (a30's second crash) |
 
-Header flags (`04`): left 0. Retail sets `0x8` on all and `0x4` on 167
-of 181 (on Coagulation: `0x4` on 103 of 121 `mode`s, 17 of the 22
-first-person ones; `0x8` on all 121); with `0x4` set, `0x00137650`
-skips the section group and counts one. Its callers are the object draw
-`0x0004b5d0` (`0x0004b854`) and `0x0003e393`, which size a per-draw
-record from the count. Without the bit the count is the section group's
-compound nodes plus the node count, which every converted model has (one
-group, no compound nodes), so the general path is taken and holds (every
-converted model draws). No reader of `0x8` was found. Left 0: setting
-`0x4` only changes the count, and nothing drawn is known to need it.
+- Header flags (`04`) stay 0.
+- Retail sets `0x8` on all and `0x4` on 167 of 181 (Coagulation: `0x4` on 103 of 121, 17 of the 22 first-person ones).
+- With `0x4` set, `0x00137650` skips the section group and counts one; its callers are the object draw (`0x0004b5d0`, `0x0004b854`) and `0x0003e393`, which size a per-draw record from the count.
+- Without it the count is the section group's compound nodes plus the node count, which every converted model has (one group, no compound nodes), so the general path holds and every converted model draws.
+- No reader of `0x8` was found.
 
-Left empty: the node
-map block at `50`, errors, PRT info and render leaves, and the section
-blocks the decoder does not interpret (`10`, `28`, `30`, `44`, `54`, `5c`).
+Left empty: the node map block at `50`, errors, PRT info, render leaves and the
+section blocks the decoder does not interpret (`10`, `28`, `30`, `44`, `54`, `5c`).
 
 ### The emblem (**Built**)
 
@@ -426,22 +392,19 @@ biped's model (`h1_assets::models::emblem`, called from `Converter::model` for a
   animations bind the foreground toggle and active flag. The build
   requires those draw dependencies by their full paths.
 
-Default placement (`LEFT_SHOULDER`, a choice to confirm): the outside of
-the left shoulder plate. The anchor is `bip01 l upperarm`, the direction
-model +y (Halo 1 models face +x with z up, so +y is the biped's left),
-up +z, a square of 0.07 (about 21 cm) and a reach of 0.3. On Blood
-Gulch's cyborg the joint is at (-0.008, 0.09, 0.569) and the arm's x axis
-is (0.01, 0.19, -0.98). The right shoulder or the chest is a change of
-the placement's constants. The model is converted once per `mode` tag,
-so every object drawing the cyborg model wears the emblem; on
-multiplayer maps that is the player bipeds alone. Proof: the unit tests
-in `crates/tools/h1-assets/src/models/emblem.rs` (an invented arm) and
-`crates/tools/h1objects/tests/model_shaders_disc.rs`
-`bloodgulch_cyborg_wears_the_chiefs_emblem_on_its_left_shoulder` hides the
-base's `mc_emblem` instance and checks that the cyborg binds the rebuilt
-material. `rebuilt_emblem_binds_the_player_inputs_at_the_native_pass`
-checks the animation bindings and the foreground frame function
-(`crates/tools/h1convert/src/shad.rs`).
+- Default placement (`LEFT_SHOULDER`, a choice to confirm): the outside of the left shoulder plate.
+- Anchor `bip01 l upperarm`, direction model +y (H1 models face +x with z up, so +y is the biped's left), up +z, a square of 0.07 (about 21 cm), reach 0.3.
+- On Blood Gulch's cyborg the joint is at (-0.008, 0.09, 0.569) and the arm's x axis is (0.01, 0.19, -0.98).
+- The right shoulder or the chest is a change of the placement's constants.
+- The model is converted once per `mode` tag, so every object drawing the cyborg model wears the emblem; on multiplayer maps that is the player bipeds alone.
+
+Tests: the unit tests in `crates/tools/h1-assets/src/models/emblem.rs` (an
+invented arm); `bloodgulch_cyborg_wears_the_chiefs_emblem_on_its_left_shoulder`
+(`crates/tools/h1objects/tests/model_shaders_disc.rs`) hides the base's
+`mc_emblem` instance and checks the cyborg binds the rebuilt material;
+`rebuilt_emblem_binds_the_player_inputs_at_the_native_pass`
+(`crates/tools/h1convert/src/shad.rs`) checks the animation bindings and the
+foreground frame function.
 
 ### Marker names
 
@@ -472,10 +435,9 @@ A converted model carries each engine name it has a Halo 1 marker for in
 Halo 2's form (lower case, `_` for spaces and `-`) as an extra group with
 the same instances (`mode::marker_aliases`); Halo 1's names stay, so the
 seat, attachment and unit fields the converter writes still resolve. The
-disc test `every_engine_marker_resolves_on_the_converted_objects` checks
-both on every converted biped, weapon, vehicle and equipment of every
-multiplayer map. Before this the cyborg had no `left_hand`, so its
-grenades left from its origin (inferred: the lookup's fallback).
+unit test `a_converted_model_carries_the_engine_s_marker_names` checks both.
+Without the alias the cyborg has no `left_hand` and its grenades leave from
+its origin (inferred: the lookup's fallback).
 
 ### `jmad`
 
@@ -484,39 +446,34 @@ grenades left from its origin (inferred: the lookup's fallback).
 | Nodes (`0x20`) | name, next sibling, first child, parent, joint flags, base vector, vector range from the graph (or the model, for graphs without nodes) |
 | Animations (`0x6c`) | name (below), node list checksum, type, node count, frame count, flag `0x10` (in a resource), resource 0, data offset, static pose -1, source frame info type and biped permutation links and weights |
 | Data | one raw resource for the whole graph (`0x200`-aligned and padded), each animation's blob at a 16-byte aligned offset. Base animations: static stream, codec 1, holding every channel Halo 1 keeps in default data (padded to 16 bytes before a codec 8 stream). Every animation: animated stream, codec 3, holding the channels Halo 1 animates (i16 rotations, which is Halo 1's own form; float translations and scales), or codec 8 (float rotations) on steering, look and aim screens. Then both flag sets (each 3 arrays), set sizes `3 x ((n + 31) >> 3 & !3)`. `tags::anim::AnimationGraph::engine_problems` checks each animation against the engine's reader |
-| Modes tree | mode -> class -> type -> actions from the mapped names; action graph index -1. **Every level in ascending string-ID order**, laid out so when the map is built (`map::build::Block::sorted_by_string_id`): the engine finds a mode, class, type and action by binary search over signed string IDs (E `0x001dd560`, from the graph lookup `0x001db170`; every retail graph on Coagulation is so ordered, V). Levels in name order would hide names from the search: the cyborg's graph would find `combat:<class>:<type>:idle` for none of the Halo 1 weapons, so the player could neither start with nor pick up any of them ([objects.md](objects.md), "Holding is finding"). The cyborg's bindings come directly from the source slot tables (Multiplayer cyborg, above). Campaign bipeds bind their resting poses, locomotion and talk overlays by slot. |
+| Modes tree | mode -> class -> type -> actions from the mapped names; action graph index -1. **Every level in ascending string-ID order**, laid out so when the map is built (`map::build::Block::sorted_by_string_id`): the engine finds a mode, class, type and action by binary search over signed string IDs (E `0x001dd560`, from the graph lookup `0x001db170`; every retail graph on Coagulation is so ordered, V). Levels in name order would hide names from the search: the cyborg's graph would find `combat:<class>:<type>:idle` for none of the Halo 1 weapons, so the player could neither start with nor pick up any of them ([objects-build-weapons.md](objects-build-weapons.md), "Holding is finding"). The cyborg's bindings come directly from the source slot tables ("Header (`0x80`)" above). Campaign bipeds bind their resting poses, locomotion and talk overlays by slot. |
 | Resource (`0x14`) | the tag's datum, size, local raw pointer, `ffffffff`, 0 |
 
-**Inheritance (cinematic graphs).** A cinematic graph
-(`cinematics\animations\<character>\...`, one per scene and character)
-holds only its scene's clips. `custom_animation` binds it to the unit
-(E `0x0011b520`, `0x001101e0`: the graph goes to the manager's `+0x68`,
-and the character's own graph is never restored), and the engine looks
-actions and overlays up on the bound graph only (E `0x001cb520`,
-`0x001dbc80`, `0x001db170`; the inheritance loops preload resources, they
-do not search). A cinematic graph with no idle or talk action left a
-talking character in the T-pose of the model: the idle and the `talk`
-overlay (the lip-sync aperture) were in a graph that was no longer bound.
-Retail cinematic graphs name the character's graph as a parent
-(`jmad +0x4c`; V on 01b, 03a and 07a: 15, 3 and 13 graphs, each holding
-every action of the parent as an entry of graph index 0, the parent's
-place in the list). `h1_assets::models::graph_parent` finds the parent of a
-cinematic graph: the `antr` `characters\<character>\<character>` of the
-same node list checksum and node count, with nodes of its own. The
-converter writes one element per parent (`+0` the parent's `jmad`, `+8`
-an identity `i16` node map, `+0x10` one all-set `u32` flag word per 32
-nodes, `+0x18` 1.0, `+0x1c` 0) and adds every action and overlay of the
-parent's tree that the child does not hold under that name, as an entry
-with graph index 0 and the parent's animation index; the child's own
-entries win (`jmad::inherit`). A graph with no such parent inherits
-nothing. Tests: `a_graph_inherits_its_parents_actions_that_it_lacks`
-(layout and precedence) and
-`a10_cutscene_animation_calls_resolve_in_the_converted_graphs` (disc: every
-clip a10's scripts name resolves by the engine's lookup, has Halo 1's
-frames, and the cinematic graph reaches its parent's `idle` and `talk`).
+**Inheritance (cinematic graphs).**
+
+- A cinematic graph (`cinematics\animations\<character>\...`, one per scene and character) holds only its scene's clips.
+- `custom_animation` binds it to the unit (E `0x0011b520`, `0x001101e0`: the graph goes to the manager's `+0x68`, and the character's own graph is never restored), and the engine looks actions and overlays up on the bound graph only (E `0x001cb520`, `0x001dbc80`, `0x001db170`; the inheritance loops preload resources, they do not search).
+- Without inheritance a talking character stays in the model's T-pose: the idle and the `talk` overlay (lip-sync aperture) are in a graph that is no longer bound.
+- Retail cinematic graphs name the character's graph as a parent (`jmad +0x4c`; V on 01b, 03a and 07a: 15, 3 and 13 graphs, each holding every action of the parent as an entry of graph index 0, the parent's place in the list).
+- `h1_assets::models::graph_parent` finds the parent of a cinematic graph: the `antr` `characters\<character>\<character>` of the same node list checksum and node count, with nodes of its own.
+- The converter writes one element per parent (`+0` the parent's `jmad`, `+8` an identity `i16` node map, `+0x10` one all-set `u32` flag word per 32 nodes, `+0x18` 1.0, `+0x1c` 0) and adds every action and overlay of the parent's tree that the child does not hold under that name, as an entry with graph index 0 and the parent's animation index; the child's own entries win (`jmad::inherit`).
+- A graph with no such parent inherits nothing.
+- Tests: `a_graph_inherits_its_parents_actions_that_it_lacks` (layout and precedence) and `a10_cutscene_animation_calls_resolve_in_the_converted_graphs` (disc: every clip a10's scripts name resolves by the engine's lookup, has Halo 1's frames, and the cinematic graph reaches its parent's `idle` and `talk`).
 
 Animation sounds (first-person graphs): see
 "Animation sounds" below. Left empty: effect references and events,
 static poses and the header word at `+8`. Cyborg and vehicle
 graphs carry their blend screens and weapon pairs. First-person graphs
 carry the single pair (`any`, `any`).
+
+## What's left
+
+| Item | State | Where |
+|---|---|---|
+| Weapons lie detached in the world while their unit is seated | open (2026-12-05 Blood Gulch play test); cause not yet traced | seated unit graphs ([Vehicle graphs](#halo-1-xbox-antr-animation-graph)), weapon attachment markers ([Marker names](#marker-names)) |
+| Ghost `suspension` overlay, `stand fixed c ghost gun fire-1`, scorpion `tread pitch ...` overlays | not converted; they stay overlays under their names, and the Halo 2 lookup the ghost overlay matches is not established | `jmad.rs` |
+| Type 2 (replacement) animations in vehicle graphs | engine behaviour not established; no H1 vehicle graph has one (86 graphs on the disc hold types 0 and 1 only), so there is no rule | `jmad::vehicle_plan` |
+| Effect references and events, static poses, header word `+8` of the `jmad` | left empty | [`jmad`](#jmad) |
+| Header flags `0x4`/`0x8` of the converted `mode` | left 0; no reader of `0x8` found, and nothing drawn is known to need `0x4` | [`mode`](#mode) |
+| Marker field `+0x20` | written 0; retail has it nonzero on 80 of 922 lockout markers (likely a scale) | [`mode`](#mode) |
+| Section blocks the decoder skips (node map `50`, errors, PRT, render leaves) | left empty | [`mode`](#mode) |
