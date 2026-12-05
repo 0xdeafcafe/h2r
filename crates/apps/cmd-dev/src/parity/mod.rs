@@ -47,10 +47,8 @@ struct Case {
     h2: map::Map<tags::repo::StoreFile>,
     h1: H1Map,
     rules: Rules,
-    h2_sandbox: bool,
     mp: bool,
     table: Table,
-    rifle_projectile: Option<u32>,
 }
 impl Case {
     fn call(&mut self, method: &str, params: Value) -> Result<Value> {
@@ -78,31 +76,6 @@ impl Case {
             .context("player.0 missing")?;
         ensure!(p["unit"].is_string(), "player.0 has no live unit");
         Ok(p.clone())
-    }
-
-    fn weapon_name(&self, path: &str) -> Result<String> {
-        if !self.h2_sandbox {
-            return Ok(path.to_owned());
-        }
-        use h1convert::sandbox::{H2Item, h2_equivalent};
-        let Some(H2Item::Weapon(role)) = h2_equivalent(path) else {
-            bail!("{path}: no Halo 2 sandbox weapon role")
-        };
-        let mut candidates = self
-            .h2
-            .tags()
-            .iter()
-            .filter(|t| t.group == map::FourCC(*b"weap"))
-            .filter_map(|t| t.name.as_deref())
-            .filter(|n| n.rsplit('\\').next() == Some(role));
-        let name = candidates
-            .next()
-            .with_context(|| format!("no weap for sandbox role {role}"))?;
-        ensure!(
-            candidates.next().is_none(),
-            "ambiguous weap for role {role}"
-        );
-        Ok(name.to_owned())
     }
 
     fn round(&mut self) -> Result<()> {
@@ -191,7 +164,6 @@ fn stem(case: &str) -> String {
     use tags::repo::converted::{halo1_campaign_stem, halo1_mp_stem};
     match case {
         "bloodgulch-h1" => halo1_mp_stem("h1_bloodgulch", "h1"),
-        "bloodgulch-h2" => halo1_mp_stem("h1_bloodgulch", "h2"),
         "a30" => halo1_campaign_stem("a30", "h1"),
         _ => unimplemented!("parity: no stored level for case {case}"),
     }
@@ -222,13 +194,12 @@ pub fn run(args: Vec<String>) -> Result<()> {
     };
     let [iso_path, data, case, socket] = args else {
         bail!(
-            "usage: h2 parity <halo1.iso> <data root> <bloodgulch-h1|bloodgulch-h2|a30> <serve socket> [--round-only|--objects-only]"
+            "usage: h2 parity <halo1.iso> <data root> <bloodgulch-h1|a30> <serve socket> [--round-only|--objects-only]"
         )
     };
-    let (mp, h2_sandbox, name) = match case.as_str() {
-        "bloodgulch-h1" => (true, false, "bloodgulch"),
-        "bloodgulch-h2" => (true, true, "bloodgulch"),
-        "a30" => (false, false, "a30"),
+    let (mp, name) = match case.as_str() {
+        "bloodgulch-h1" => (true, "bloodgulch"),
+        "a30" => (false, "a30"),
         _ => bail!("unknown parity case {case}"),
     };
     let h2 = open_level(Path::new(data), &stem(case))?;
@@ -269,9 +240,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
         h1,
         h2,
         rules,
-        h2_sandbox,
         mp,
-        rifle_projectile: None,
         table: Table { rows: 0, failed: 0 },
     };
     c.call(agent_proto::method::CLAIM, json!({}))?;
@@ -327,7 +296,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
             .as_str()
             .context("local biped name is missing")?;
         ensure!(
-            (name == r"characters\cyborg_mp\cyborg_mp") != h2_sandbox,
+            name != r"characters\cyborg_mp\cyborg_mp",
             "unexpected player biped {name} for {case}"
         );
     }
@@ -388,7 +357,6 @@ mod tests {
     #[test]
     fn the_cases_name_the_stems_the_import_writes() {
         assert_eq!(stem("bloodgulch-h1"), "h1_bloodgulch_h1");
-        assert_eq!(stem("bloodgulch-h2"), "h1_bloodgulch_h2");
         assert_eq!(stem("a30"), "halo1_campaign_a30_h1");
     }
 
