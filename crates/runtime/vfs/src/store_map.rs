@@ -84,6 +84,28 @@ use crate::{
     map_override::{is_map_path, resize},
 };
 
+/// A map served from the store as a [`crate::FileSource`] for readers
+/// outside the VFS (the native renderer opens the loaded map this way,
+/// `game_core::native_map`): a stream over a second reader of `f`.
+pub(crate) fn stream_of(f: &StoreFile) -> crate::FileSource {
+    struct Shared(std::sync::Mutex<StoreFile>);
+    impl crate::ReadAt for Shared {
+        fn size(&self) -> u64 {
+            self.0.lock().unwrap_or_else(|e| e.into_inner()).len()
+        }
+        fn read_at(&self, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
+            self.0
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .read_at(offset, buf)
+                .map_err(|e| std::io::Error::other(e.to_string()))
+        }
+    }
+    crate::FileSource::Stream(crate::StreamFile::whole(std::sync::Arc::new(Shared(
+        std::sync::Mutex::new(f.reader()),
+    ))))
+}
+
 enum Loaded {
     File(Box<StoreFile>),
     /// The store has no such map: why, in words.
@@ -438,10 +460,15 @@ impl<B: Backend> Backend for StoreMapBackend<B> {
         }
         self.inner.host_file(path)
     }
-    /// A file other than a map is the inner backend's, whatever its source.
+    /// A store-served map: a stream over its bytes ([`stream_of`]); one
+    /// the store cannot serve has none. A file other than a map is the
+    /// inner backend's, whatever its source.
     fn file_source(&mut self, path: &str) -> Option<crate::FileSource> {
-        if is_map_path(path).is_some() {
-            return None;
+        if let Some(key) = self.ensure(path) {
+            return match &self.held[&key].loaded {
+                Loaded::File(f) => Some(stream_of(f)),
+                Loaded::Missing(_) | Loaded::Broken(_) => None,
+            };
         }
         self.inner.file_source(path)
     }

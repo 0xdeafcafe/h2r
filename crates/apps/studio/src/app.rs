@@ -18,7 +18,6 @@ pub mod disc;
 pub mod disc_search;
 pub mod disc_values;
 mod favourites;
-pub(crate) mod convert;
 pub(crate) mod new_map;
 pub mod history;
 mod restore;
@@ -96,11 +95,6 @@ pub mod world;
 pub mod workspace;
 pub use commands::{PlaylistEdit, Refused};
 pub use edit_target::{EditChoice, EditState, Picker};
-pub use convert::{
-    Built, Converter, Input as ConvertInput, Running, Written, explain, from_scratch,
-    retail_sources,
-};
-pub use h1convert::convert::Sandbox as ConvertSandbox;
 pub use library::{Compare, block_of, kind_of, markers as library_markers, tris as library_tris};
 pub use hud::HudTool;
 pub use cinematics::{CinematicAction, CinematicsTool};
@@ -239,16 +233,12 @@ pub enum Action {
     BlockoutGrid(u16),
     /// The viewport's Lighting mode (docs/apps/studio/editor.md).
     SetLighting(scenario_edit::native_view::Lighting),
-    /// Convert the Halo 1 map on show to Halo 2, in the background.
-    ConvertHalo1(ConvertSandbox),
     /// File > New map: build a starter map of the kind, called `title`,
     /// in the background, and open it (docs/apps/studio/editor.md, "New maps").
     NewMap {
         title: String,
         kind: starter_map::Kind,
     },
-    /// The sandbox "Convert to Halo 2" uses.
-    SetConvertSandbox(ConvertSandbox),
     Undo,
     Redo,
     /// Undo or redo in a given tool, whichever is shown (the agent API's
@@ -779,16 +769,9 @@ pub struct App {
     /// selection.
     pub highlighted: BTreeSet<(BlockKind, usize)>,
     overlay_rev: u64,
-    /// The conversion running, why the last one wrote nothing, and what
-    /// runs it.
-    convert: Option<Running>,
-    convert_error: Option<String>,
     new_map: Option<new_map::Running>,
     new_map_error: Option<String>,
     new_map_written: Option<new_map::Written>,
-    converter: Converter,
-    /// The sandbox "Convert to Halo 2" uses.
-    pub convert_sandbox: ConvertSandbox,
     /// The UI Screens tool.
     pub ui_screens: UiScreens,
     /// The HUD tool.
@@ -958,13 +941,9 @@ impl App {
             lighting: Default::default(),
             highlighted: BTreeSet::new(),
             overlay_rev: 0,
-            convert: None,
-            convert_error: None,
             new_map: None,
             new_map_error: None,
             new_map_written: None,
-            converter: from_scratch,
-            convert_sandbox: ConvertSandbox::Halo2,
             ui_screens: UiScreens::default(),
             hud: HudTool::default(),
             scripts: ScriptsTool::default(),
@@ -1416,16 +1395,11 @@ impl App {
             Action::SetLayers(layers) => self.layers = layers,
             Action::BlockoutGrid(grid) => self.blockout_set_grid(grid),
             Action::SetLighting(lighting) => self.lighting = lighting,
-            Action::ConvertHalo1(sandbox) => self.start_convert(sandbox),
             Action::NewMap { title, kind } => {
                 if let Err(e) = self.start_new_map(&title, kind, false) {
                     self.error(format!("new map: {e}"));
                     self.new_map_error = Some(e);
                 }
-            }
-            Action::SetConvertSandbox(sandbox) => {
-                self.convert_sandbox = sandbox;
-                self.convert_error = None;
             }
             Action::OpenPackage(dir) => {
                 let r = self.session.open_package(&dir);

@@ -654,6 +654,74 @@ fn read(job: &Job<'_>) -> Result<Sandbox, Failure> {
     Ok(s)
 }
 
+/// The checkout's sandbox folders (`content/core/sandboxes`, then
+/// `content/halo1/sandboxes`), from the first ancestor of `from` that has
+/// them.
+pub fn checkout_dirs(from: &std::path::Path) -> Option<Vec<std::path::PathBuf>> {
+    let root = from
+        .ancestors()
+        .find(|d| d.join("content/core/sandboxes").is_dir())?;
+    Some(vec![
+        root.join("content/core/sandboxes"),
+        root.join("content/halo1/sandboxes"),
+    ])
+}
+
+/// Every `*.sandbox.yaml` of `dirs`, by file name.
+pub fn read_dirs(dirs: &[std::path::PathBuf]) -> Result<Vec<Sandbox>, String> {
+    let mut files = Vec::new();
+    for d in dirs {
+        for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.ends_with(SUFFIX) {
+                files.push((name, e.path()));
+            }
+        }
+    }
+    files.sort();
+    files
+        .iter()
+        .map(|(name, path)| {
+            let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            Sandbox::parse(name, &text).map_err(|e| e.to_string())
+        })
+        .collect()
+}
+
+/// [`resolve`] against the tag store at `store`, its keys scanned.
+pub fn resolve_in(set: Vec<Sandbox>, store: &std::path::Path) -> Result<Resolved, String> {
+    let keys: BTreeSet<TagKey> = tags::repo::TagRepo::open(store)
+        .and_then(|r| r.scan())
+        .map_err(|e| format!("{}: {e}", store.display()))?
+        .into_iter()
+        .collect();
+    resolve(set, &keys).map_err(|e| e.to_string())
+}
+
+/// The sandboxes of the set `packages`: every `sandbox` item that reads, in
+/// package order, with a line for each that does not.
+pub fn of_set(packages: &[crate::Loaded]) -> (Vec<Sandbox>, Vec<String>) {
+    let (mut out, mut lines) = (Vec::new(), Vec::new());
+    for p in packages {
+        for item in &p.package.manifest.items {
+            if item.kind != content::package::Kind::Sandbox {
+                continue;
+            }
+            let source = item.source.as_deref().unwrap_or("");
+            let Some(bytes) = p.files.get(source) else {
+                lines.push(format!("{source}: the sandbox file is not in its package"));
+                continue;
+            };
+            let files = Default::default();
+            match read(&Job { item, source: bytes, files: &files }) {
+                Ok(s) => out.push(s),
+                Err(f) => lines.push(format!("{source}: {}", f.why)),
+            }
+        }
+    }
+    (out, lines)
+}
+
 pub fn check(job: &Job<'_>) -> Result<(), Failure> {
     read(job).map(drop)
 }

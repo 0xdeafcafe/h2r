@@ -654,7 +654,7 @@ fn prepare_map(
     let source = vfs::FilmMap::open(vfs, &path, recorded.map(|r| r.ranges.as_deref()))
         .with_context(|| format!("opening mounted map {name}"))?;
     let ranges = source.ranges().map(Vec::from);
-    let origin = if crate::h1_options_row::is_halo1_map(name)
+    let origin = if crate::sandbox::loaded(name).is_some()
         || crate::health::HALO1_LEVELS.contains(&name)
     {
         "converted_halo1"
@@ -807,7 +807,6 @@ mod tests {
                 &iso,
                 None::<crate::map_override::tests::Upper>,
                 None,
-                &[],
             )
             .unwrap(),
         ));
@@ -828,7 +827,7 @@ mod tests {
         let mut config = vfs::Config::new(dir.join("sparse"), 0x4d53_0064);
         config.sim_store = Some(store);
         let updated = Arc::new(Mutex::new(crate::map_override::mount(
-            config, &iso, None::<crate::map_override::tests::Upper>, None, &[],
+            config, &iso, None::<crate::map_override::tests::Upper>, None,
         ).unwrap()));
         assert!(verify_map(&updated, &sparse_id).is_err());
         drop(updated);

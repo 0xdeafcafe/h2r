@@ -585,6 +585,22 @@ impl StoreFile {
         })
     }
 
+    /// A second reader over the same file, with its own raw-file handle
+    /// and position: for a reader outside the one that opened it (the
+    /// native renderer's map open, `vfs::store_map::stream_of`).
+    pub fn reader(&self) -> StoreFile {
+        StoreFile {
+            map: self.map.clone(),
+            len: self.len,
+            file: self.file.clone(),
+            skeleton: self.skeleton.clone(),
+            pieces: self.pieces.clone(),
+            raw_root: self.raw_root.clone(),
+            open: None,
+            pos: 0,
+        }
+    }
+
     /// The map file's length.
     pub fn len(&self) -> u64 {
         self.len

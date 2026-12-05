@@ -4,7 +4,7 @@ Status: Built for extraction, the file format, closure, building a map
 from scratch and the asset catalogue. Proven offline on the owner's disc
 (below; the catalogue on invented stores only); the Halo 1
 converter assembles its levels from the repository
-(`crates/tools/h1campaign/src/scratch.rs`), and the builder's open points are in
+(`crates/tools/h1convert/src/scratch.rs`), and the builder's open points are in
 [map-builder.md](../map/map-builder.md), "Not verified".
 Code: `crates/formats/tags/src/repo.rs`, `crates/formats/tags/src/repo/skeleton.rs` (skeletons and extent tables), `crates/formats/tags/src/repo/normal.rs` (normal forms), `crates/formats/tags/src/repo/catalogue.rs` (the asset catalogue), `crates/formats/tags/src/schema/hash.rs` (layout hashes). Switch: none.
 Evidence labels are those of

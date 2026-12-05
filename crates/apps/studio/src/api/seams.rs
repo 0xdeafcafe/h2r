@@ -180,6 +180,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::scripts::Scripts));
     // game.*, the link half: the one session's find, connect, play, edit and control (play::session).
     api.register(Box::new(super::game_link::GameLink));
+    // vr.bench.*: the Game panel's VR bench (play::vr_bench).
+    api.register(Box::new(super::vr_bench::VrBench));
     api.register(Box::new(super::mirror::Mirror));
     // game.*: the Game panel's picture of the paired game (play::picture).
     api.register(Box::new(super::game::Game));

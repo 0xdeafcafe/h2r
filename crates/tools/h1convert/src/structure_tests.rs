@@ -9,7 +9,7 @@ use map::{CacheType, FourCC, Map, RawPointer, TagId};
 use tags::geometry::RawSource;
 use tags::structure::{Lightmap, StructureRender};
 
-use crate::convert::{Sandbox, known, map_name, scenario_path, structure_mopp};
+use crate::convert::{known, map_name, scenario_path, structure_mopp};
 use crate::structure::*;
 use crate::tests::room;
 
@@ -507,7 +507,6 @@ fn names_and_known_maps() {
     assert_eq!(known("icefields").map(|k| k.1), Some("coagulation"));
     assert_eq!(known("bloodgulch").map(|k| k.1), Some("coagulation"));
     assert_eq!(known("nowhere"), None);
-    assert_eq!(Sandbox::Halo2.name(), "h2");
 }
 
 #[test]

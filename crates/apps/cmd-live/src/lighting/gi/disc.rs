@@ -99,6 +99,9 @@ pub(super) struct Level {
     pub sources: Sources,
     pub receivers: Vec<Receiver>,
     pub targets: Vec<Option<V3>>,
+    /// Per receiver: its retail value is unreliable (`GiReceiver::noisy`);
+    /// the fit and its error leave it out.
+    pub flagged: Vec<bool>,
     pub lookup: ClusterLookup,
     pub warnings: Vec<String>,
     /// Glow groups' shader names, light definitions' names.
@@ -227,7 +230,8 @@ pub(super) fn load(
             });
         }
     }
-    let (_, lamps, refused) = solver::lamp::baked(map, bsp_index)?;
+    let (_, lamps, refused, notes) = solver::lamp::baked(map, files, bsp_index)?;
+    warnings.extend(notes.into_iter().map(|n| format!("gel: {n}")));
     warnings.extend(
         refused
             .into_iter()
@@ -247,7 +251,7 @@ pub(super) fn load(
                 position: l.position,
                 radius: l.radius,
                 definition,
-                cone: l.cone,
+                cone: l.cone.clone(),
             }
         })
         .collect();
@@ -265,6 +269,7 @@ pub(super) fn load(
     warnings.extend(read.warnings);
     let mut receivers = Vec::new();
     let mut targets = Vec::new();
+    let mut flagged = Vec::new();
     let mut outside = 0;
     for r in read.receivers {
         // The shading normal comes from the vertex normals; the cluster
@@ -289,6 +294,7 @@ pub(super) fn load(
             at,
         });
         targets.push(Some(r.retail));
+        flagged.push(r.noisy);
     }
     if outside > 0 {
         warnings.push(format!("{outside} receivers lie in no cluster; left out"));
@@ -300,6 +306,7 @@ pub(super) fn load(
         sources,
         receivers,
         targets,
+        flagged,
         lookup,
         warnings,
         glow_names,

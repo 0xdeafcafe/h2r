@@ -1,6 +1,5 @@
-//! The Halo 1 sandbox variant of a multiplayer map: the same structure and
-//! spawns as the Halo 2 one, but every item and vehicle spawn places a
-//! Halo 1 object converted to a Halo 2 tag (docs/tools/h1/multiplayer/multiplayer.md,
+//! A multiplayer map's objects: every item and vehicle spawn places a Halo 1
+//! object converted to a Halo 2 tag (docs/tools/h1/multiplayer/multiplayer.md,
 //! "Halo 1 sandbox").
 //!
 //! The objects come from outside through [`Halo1Objects`]: `h1objects`
@@ -8,7 +7,7 @@
 //! here). The converted tags are **added** to the map (a pinned base's tag
 //! index can grow), first, right after the base's own slots, so their
 //! datums are known when the placements are written: slot `n` gets salt
-//! `0xe174 + n` (`TagSet::from_map`); [`super::Prepared::build`] checks.
+//! `0xe174 + n` (`TagSet::from_map`); [`install`] checks.
 //!
 //! Each spawn names a **collection** (`itmc` for items, `vehc` for
 //! vehicles) built here from Halo 1's: the netgame equipment spawner
@@ -28,7 +27,6 @@
 //! returned as is), and the vehicle and powerup types keep the item when
 //! the variant leaves the map's default (E `0x0015a4d0`, `0x0015a5b0`).
 
-use std::collections::HashSet;
 use std::io::{Cursor, Read, Seek};
 
 use h1map::H1Map;
@@ -36,10 +34,9 @@ use map::build::{Block, TagPayload, TagSet};
 use map::{FourCC, Map, TagId};
 use scenario_edit::{BlockKind, Scenario, Value};
 
-use super::{Prepared, Sandbox, prepare_plan};
+use super::{Prepared, prepare_plan};
 use crate::apply::NETGAME_ITEM;
-use crate::placements::{placement_entry, plan_map_except, spawn_points_and_flags, vehicle_tag};
-use crate::sandbox::{H2Item, h2_equivalent, netgame_type};
+use crate::placements::{placement_entry, spawn_points_and_flags, vehicle_tag};
 use crate::{Error, Result};
 
 /// What converts Halo 1 objects into Halo 2 tags for the Halo 1 sandbox
@@ -335,15 +332,24 @@ impl Halo1Collection {
     }
 }
 
-/// The netgame equipment type for a Halo 1 object: its Halo 2
-/// equivalent's ([`netgame_type`]); equipment with none (the health pack)
-/// is a powerup, 9.
+/// The netgame equipment type (`+0x14`) of an item spawn whose first item
+/// is the Halo 1 object `name` of `group`, by the words of its path. V, on
+/// every retail multiplayer map: weapons 0, grenades 8, powerups 9;
+/// vehicles 1 (warthogs), 2 (ghost), 3 (scorpion), 4 (banshee). The
+/// engine's spawner switches on it (E `0x0015b0ef`): 0 and 8..9 go
+/// through the game variant's weapon and powerup settings, 1..7 through
+/// its vehicle settings. Equipment that is neither a grenade nor a
+/// weapon (the health pack, ammunition) is a powerup.
 pub fn halo1_netgame_type(group: [u8; 4], name: &str) -> u8 {
-    match h2_equivalent(name) {
-        Some(H2Item::Dropped) | None if &group == b"eqip" => 9,
-        Some(H2Item::Dropped) | None if &group == b"vehi" => 1,
-        Some(item) => netgame_type(item),
-        None => 0,
+    let path = name.to_ascii_lowercase();
+    match &group {
+        b"eqip" if !path.contains("ammo") && path.contains("grenade") => 8,
+        b"eqip" => 9,
+        b"vehi" if path.contains("ghost") => 2,
+        b"vehi" if path.contains("scorpion") => 3,
+        b"vehi" if path.contains("banshee") => 4,
+        b"vehi" => 1,
+        _ => 0,
     }
 }
 
@@ -351,7 +357,6 @@ fn collect_spawns(
     map: &str,
     source: Vec<Halo1Spawn>,
     mut object: impl FnMut([u8; 4], &str) -> std::result::Result<usize, String>,
-    placed_vehicles: &mut Vec<String>,
 ) -> Result<(Vec<Halo1Collection>, Vec<(Halo1Spawn, usize, u8)>)> {
     // Each Halo 1 collection some spawn uses, built once, and the spawns
     // naming it (collection index, netgame type).
@@ -383,9 +388,6 @@ fn collect_spawns(
                 for it in &sp.items {
                     let k = object(it.group, &it.name)
                         .map_err(|why| Error::no_rebuild(map, &it.name, why))?;
-                    if &it.group == b"vehi" && !placed_vehicles.contains(&it.name) {
-                        placed_vehicles.push(it.name.clone());
-                    }
                     entries.push((k, it.weight));
                 }
                 collections.push(Halo1Collection {
@@ -435,9 +437,10 @@ fn write_spawn(
     Ok(())
 }
 
-/// [`super::prepare`] for the Halo 1 sandbox: the Halo 2 preparation (structure,
-/// spawns, flags), then every item and vehicle spawn replaced by its Halo
-/// 1 object from `objects`. A failed object conversion names its source tag and map.
+/// A Halo 1 multiplayer map's conversion short of writing a map: the
+/// structure, spawns and flags ([`super::prepare_plan`]), then every item
+/// and vehicle spawn placing its Halo 1 object from `objects`. A failed
+/// object conversion names its source tag and map.
 pub fn prepare_halo1<R: Read + Seek>(
     h1: &H1Map,
     source_sha256: content::Sha256,
@@ -451,12 +454,10 @@ pub fn prepare_halo1<R: Read + Seek>(
         .new_entry(BlockKind::NetgameEquipment, None, None)?;
     let mut applied = std::mem::take(&mut p.applied);
     let first = base.index_slots() as usize;
-    let mut placed_vehicles = Vec::new();
     let (mut collections, spawns) = collect_spawns(
         &h1.header().name,
         plan_objects(h1)?,
         |group, name| objects.object(group, name),
-        &mut placed_vehicles,
     )?;
     // The player: Halo 1's multiplayer biped, converted like the objects.
     let player = player_biped_name(h1);
@@ -509,13 +510,6 @@ pub fn prepare_halo1<R: Read + Seek>(
             projectile: one(g.projectile, *b"proj")?,
         });
     }
-    let weapon_list = plan_weapon_list(h1, base, objects, first)?;
-    let vehicle_list = plan_vehicle_list(
-        &h1.header().name, base,
-        objects,
-        first,
-        &placed_vehicles,
-    )?;
     let starting = plan_starting_equipment(h1, objects, &mut collections)?;
     let objects_out = objects.take();
     // The collections follow the objects.
@@ -555,15 +549,12 @@ pub fn prepare_halo1<R: Read + Seek>(
     }
     let tags_out = with_collections(objects_out, first, collections);
     p.applied = applied;
-    p.sandbox = Sandbox::Halo1;
     p.objects = Some(tags_out);
     p.objects_first = first;
     p.player_biped = player_biped;
     p.scenery = Some(scenery);
     p.player_hands = player_hands;
     p.grenades = grenades;
-    p.weapon_list = weapon_list;
-    p.vehicle_list = vehicle_list;
     p.read_pickup_text(h1)?;
     Ok(p)
 }
@@ -638,170 +629,6 @@ fn plan_starting_equipment(
         rows.push(row);
     }
     Ok(rows)
-}
-
-fn halo1_weapon(h1: &H1Map, h2_name: &str) -> Option<String> {
-    let last = |p: &str| p.rsplit(['\\', '/']).next().unwrap_or("").to_ascii_lowercase();
-    let choices = crate::sandbox::halo1_weapon_for(h2_name)?;
-    choices.iter().find_map(|c| {
-        h1.tags()
-            .iter()
-            .filter(|t| t.group == h1map::Group::new(b"weap"))
-            .find(|t| last(&t.name) == *c)
-            .map(|t| t.name.clone())
-    })
-}
-
-/// The Halo 1 sandbox's weapon list: each entry of the base's `mulg`
-/// weapon list that names a Halo 2 weapon gets the Halo 1 weapon
-/// [`crate::sandbox::halo1_weapon_for`] picks, the first of its choices
-/// the map has, converted like the objects (datums from slot `first`).
-/// Entries naming none stay none; an entry no Halo 1 weapon fits is
-/// unassigned. The game variant's starting weapon is a list entry
-/// (`crate::globals::STARTING_WEAPON_ENTRY`), and the Halo 1 cyborg can
-/// hold only Halo 1 weapons.
-fn plan_weapon_list<R: Read + Seek>(
-    h1: &H1Map,
-    base: &mut Map<R>,
-    objects: &mut dyn Halo1Objects,
-    first: usize,
-) -> Result<Vec<(usize, TagId)>> {
-    let mut out = Vec::new();
-    for (i, name) in base_list(base, crate::globals::List::Weapons)? {
-        let name = name.as_str();
-        let Some(h1_name) = halo1_weapon(h1, name) else {
-            out.push((i, TagId::NULL));
-            continue;
-        };
-        match objects.object(*b"weap", &h1_name) {
-            Ok(k) => out.push((i, added_datum(first + k))),
-            Err(w) => return Err(Error::no_rebuild(&h1.header().name, &h1_name, w)),
-        }
-    }
-    Ok(out)
-}
-
-/// The base `mulg`'s universal `list` (`crate::globals::List`): each
-/// entry that names a tag, with the tag's name ("?" for none). Empty when
-/// the base has no globals or multiplayer globals.
-fn base_list<R: Read + Seek>(
-    base: &mut Map<R>,
-    list: crate::globals::List,
-) -> Result<Vec<(usize, String)>> {
-    let find = |base: &Map<R>, group: &[u8; 4]| {
-        base.tags()
-            .iter()
-            .find(|t| t.group == FourCC(*group))
-            .map(|t| t.id)
-    };
-    let Some(matg) = find(base, b"matg") else {
-        return Ok(Vec::new());
-    };
-    let g = base.read_tag_bytes(matg)?;
-    let at = crate::globals::MULTIPLAYER_GLOBALS + 4;
-    let mulg = TagId(u32::from_le_bytes(
-        g.get(at..at + 4)
-            .ok_or(Error::Invalid("the globals are too short"))?
-            .try_into()
-            .unwrap(),
-    ));
-    let Some(address) = base
-        .tags()
-        .iter()
-        .find(|t| t.id == mulg)
-        .and_then(|t| t.location)
-        .map(|l| l.address)
-    else {
-        return Ok(Vec::new());
-    };
-    let bytes = base.read_tag_bytes(mulg)?;
-    let entries = crate::globals::universal_list(&bytes, address, list)?;
-    Ok(entries
-        .iter()
-        .enumerate()
-        .filter_map(|(i, id)| {
-            let id = (*id)?;
-            let name = base
-                .tags()
-                .iter()
-                .find(|t| t.id == id)
-                .and_then(|t| t.name.clone())
-                .unwrap_or_else(|| "?".into());
-            Some((i, name))
-        })
-        .collect())
-}
-
-/// The Halo 1 vehicle of `placed` (the Halo 1 vehicles the spawns place)
-/// that stands for the Halo 2 vehicle `h2_name`: one whose Halo 2
-/// equivalent ([`crate::sandbox::h2_equivalent`]) is the role named as
-/// the vehicle (`warthog` for `objects\vehicles\warthog\warthog`, not
-/// the rocket warthog's `warthog_gauss`); else, for a role Halo 1 has no
-/// vehicle of, one of the same netgame type
-/// ([`crate::sandbox::VehicleClass::netgame_type`]: the wraith takes the
-/// scorpion, the other heavy vehicle the variant's heavy chooser picks
-/// between). `None` when the spawns place neither, or the vehicle has no
-/// class (the spectre, the turrets).
-pub fn halo1_vehicle_for<'a>(h2_name: &str, placed: &'a [String]) -> Option<&'a str> {
-    let last = h2_name
-        .rsplit(['\\', '/'])
-        .next()
-        .unwrap_or(h2_name)
-        .to_ascii_lowercase();
-    let class = crate::sandbox::vehicle_class(&last)?;
-    let role = |n: &str| match h2_equivalent(n) {
-        Some(H2Item::Vehicle(r)) => Some(r),
-        _ => None,
-    };
-    placed
-        .iter()
-        .find(|n| role(n) == Some(last.as_str()))
-        .or_else(|| {
-            // Only a role no Halo 1 vehicle stands for falls back.
-            if crate::sandbox::TABLE
-                .iter()
-                .any(|(_, i)| *i == H2Item::Vehicle(class.role))
-            {
-                return None;
-            }
-            placed.iter().find(|n| {
-                role(n)
-                    .and_then(crate::sandbox::vehicle_class)
-                    .is_some_and(|c| c.netgame_type == class.netgame_type)
-            })
-        })
-        .map(String::as_str)
-}
-
-/// The Halo 1 sandbox's vehicle list: each entry of the base's `mulg`
-/// vehicle list ([`crate::globals::UNIVERSAL_VEHICLES`]) whose vehicle
-/// the spawns place a Halo 1 vehicle for ([`halo1_vehicle_for`]) gets
-/// that vehicle, so a game variant's vehicle option that swaps a vehicle
-/// for another of its class gives a Halo 1 one. The other entries (the
-/// spectre and the turrets, which have no class; a vehicle the map
-/// places none of, as Blood Gulch's banshee) are unassigned. As the list names the base's
-/// vehicles, a pinned map kept every retail vehicle and all it names
-/// (`fresh::prune_pinned`): pointed at the Halo 1 vehicles, those the
-/// map's spawns stand in for are dropped.
-fn plan_vehicle_list<R: Read + Seek>(
-    map: &str,
-    base: &mut Map<R>,
-    objects: &mut dyn Halo1Objects,
-    first: usize,
-    placed: &[String],
-) -> Result<Vec<(usize, TagId)>> {
-    let mut out = Vec::new();
-    for (i, name) in base_list(base, crate::globals::List::Vehicles)? {
-        let Some(h1_name) = halo1_vehicle_for(&name, placed) else {
-            out.push((i, TagId::NULL));
-            continue;
-        };
-        match objects.object(*b"vehi", h1_name) {
-            Ok(k) => out.push((i, added_datum(first + k))),
-            Err(w) => return Err(Error::no_rebuild(map, h1_name, w)),
-        }
-    }
-    Ok(out)
 }
 
 /// `objects` followed by `collections`, whose entries name the objects
@@ -1187,83 +1014,10 @@ pub fn merge_scenery_collision(
     Ok(())
 }
 
-/// Prepares the Halo 2 sandbox, retaining Halo 1's scenery and native
-/// pickups and vehicles without a native counterpart. A retained pickup
-/// collection keeps its original weighted choices, placement and respawn,
-/// even if the base has a similar collection of its own.
-pub fn prepare_halo2<R: Read + Seek>(
-    h1: &H1Map,
-    source_sha256: content::Sha256,
-    base: &mut Map<R>,
-    objects: &mut dyn Halo1Objects,
-) -> Result<Prepared> {
-    let mut retained_spawns = Vec::new();
-    let mut retained = HashSet::new();
-    let mut checked = HashSet::new();
-    for e in &h1.multiplayer()?.equipment {
-        if checked.insert(e.item.id) {
-            for item in h1.item_collection(e.item.id)?.permutations {
-                let t = h1.tag(item.item.id)?;
-                if t.group == h1map::Group::new(b"eqip") {
-                    let b = h1.tag_data(t)?;
-                    if b.get(0x308..0x30a).is_some_and(|b| {
-                        crate::sandbox::native_powerup(i16::from_le_bytes([b[0], b[1]]))
-                    }) {
-                        retained.insert(e.item.id);
-                        break;
-                    }
-                }
-            }
-        }
-        if retained.contains(&e.item.id) {
-            retained_spawns.push(item_spawn(h1, e)?);
-        }
-    }
-    let mut plan = plan_map_except(h1, &retained)?;
-    retained_spawns.append(&mut plan.source_vehicles);
-    let mut p = prepare_plan(h1, source_sha256, base, plan)?;
-    let first = base.index_slots() as usize + p.applied.collections.len();
-    let mut scenery = plan_scenery(h1, objects, first, &mut p.applied.unresolved)?;
-    p.fixtures = plan_fixtures(h1, objects, first, scenery.placements.len() as u32)?;
-    let mut unresolved = std::mem::take(&mut p.applied.unresolved);
-    merge_scenery_collision(objects, &mut p, &mut scenery, &mut unresolved)?;
-    p.applied.unresolved = unresolved;
-    let (collections, spawns) = collect_spawns(
-        &h1.header().name,
-        retained_spawns,
-        |group, name| objects.object(group, name),
-        &mut Vec::new(),
-    )?;
-    let converted = objects.take();
-    let after = first + converted.count;
-    for (sp, c, kind) in spawns {
-        // Retained equipment uses powerup settings, as on Beaver Creek
-        // and Zanzibar. Vehicles use the vehicle settings for their class.
-        let entry = p
-            .scenario
-            .new_entry(BlockKind::NetgameEquipment, None, None)?;
-        write_spawn(
-            &mut p.scenario,
-            entry,
-            &sp,
-            collections[c].group,
-            added_datum(after + c),
-            if sp.is_vehicle() { kind } else { 9 },
-        )?;
-        p.applied.counts[2] += 1;
-        p.applied.vehicles += usize::from(sp.is_vehicle());
-    }
-    p.objects = Some(with_collections(converted, first, collections));
-    p.objects_first = first;
-    p.scenery = Some(scenery);
-    p.read_pickup_text(h1)?;
-    Ok(p)
-}
-
 impl Prepared {
     fn read_pickup_text(&mut self, map: &H1Map) -> Result<()> {
         self.pickup_text = Some(
-            h1_assets::text::multiplayer::PickupText::read(map, self.sandbox == Sandbox::Halo1)
+            h1_assets::text::multiplayer::PickupText::read(map, true)
                 .map_err(|e| Error::Objects(format!("{} pickup text: {e}", self.h1_name)))?,
         );
         Ok(())
@@ -1279,18 +1033,6 @@ pub fn player_biped_name(h1: &H1Map) -> Option<String> {
         .find(|t| last(&t.name) == "cyborg_mp")
         .or_else(|| bipeds().find(|t| last(&t.name).contains("cyborg")))
         .map(|t| t.name.clone())
-}
-
-/// [`super::convert`] for the Halo 1 sandbox.
-pub fn convert_halo1<R: Read + Seek>(
-    h1: &H1Map,
-    source_sha256: content::Sha256,
-    base: &mut Map<R>,
-    objects: &mut dyn Halo1Objects,
-) -> Result<super::Converted> {
-    let p = prepare_halo1(h1, source_sha256, base, objects)?;
-    let mopp = super::structure_mopp(&p.collision)?;
-    p.build(base, &mopp)
 }
 
 /// Adds `objects` to `set` and checks they landed where the placements
@@ -1398,19 +1140,14 @@ mod tests {
             put(&mut built.file, at + 0x14, (0.25 * row as f32).to_bits());
         }
         let map = H1Map::from_decompressed(built.file).unwrap();
-        let plan = crate::placements::plan_map(&map).unwrap();
-        assert!(plan.dropped.is_empty());
-        assert!(plan.items.is_empty());
-        assert_eq!(plan.source_vehicles, plan_objects(&map).unwrap());
         let mut calls = Vec::new();
         let (collections, spawns) = collect_spawns(
             "tiny",
-            plan.source_vehicles,
+            plan_objects(&map).unwrap(),
             |group, path| {
                 calls.push((group, path.to_owned()));
                 Ok(5)
             },
-            &mut Vec::new(),
         )
         .unwrap();
         assert_eq!(calls, [(*b"vehi", NAME.to_owned())]);
@@ -1471,46 +1208,8 @@ mod tests {
         assert_eq!(sc.placements_block().bytes.len(), 2 * SCENERY_PLACEMENT);
     }
 
-    /// Each Coagulation vehicle list entry and the Blood Gulch vehicle
-    /// that stands for it: the warthog's is the plain warthog, not the
-    /// rocket warthog; the wraith's the scorpion (Halo 1 has no wraith;
-    /// both are heavy vehicles); the spectre and turrets have none, nor
-    /// has the banshee when the spawns place none.
     #[test]
-    fn a_vehicle_list_entry_takes_the_placed_halo1_vehicle_of_its_role() {
-        let placed: Vec<String> = [
-            "vehicles\\rwarthog\\rwarthog",
-            "vehicles\\warthog\\mp_warthog",
-            "vehicles\\ghost\\ghost_mp",
-            "vehicles\\scorpion\\scorpion_mp",
-        ]
-        .map(String::from)
-        .to_vec();
-        let v = |n: &str| halo1_vehicle_for(n, &placed);
-        assert_eq!(
-            v("objects\\vehicles\\warthog\\warthog"),
-            Some("vehicles\\warthog\\mp_warthog")
-        );
-        assert_eq!(
-            v("objects\\vehicles\\ghost\\ghost"),
-            Some("vehicles\\ghost\\ghost_mp")
-        );
-        assert_eq!(
-            v("objects\\vehicles\\scorpion\\scorpion"),
-            Some("vehicles\\scorpion\\scorpion_mp")
-        );
-        assert_eq!(v("objects\\vehicles\\banshee\\banshee"), None);
-        // Halo 1 has no wraith: the other heavy vehicle stands for it.
-        assert_eq!(
-            v("objects\\vehicles\\wraith\\wraith"),
-            Some("vehicles\\scorpion\\scorpion_mp")
-        );
-        assert_eq!(v("objects\\vehicles\\spectre\\spectre"), None);
-        assert_eq!(v("objects\\vehicles\\c_turret_ap\\c_turret_ap"), None);
-    }
-
-    #[test]
-    fn halo1_objects_take_their_halo2_equivalents_netgame_type() {
+    fn a_halo1_object_takes_the_netgame_type_of_its_kind() {
         let t = |g: &[u8; 4], n: &str| halo1_netgame_type(*g, n);
         assert_eq!(t(b"weap", "weapons\\assault rifle\\assault rifle"), 0);
         assert_eq!(t(b"weap", "weapons\\pistol\\pistol"), 0);
@@ -1521,5 +1220,8 @@ mod tests {
         assert_eq!(t(b"eqip", "powerups\\health pack"), 9);
         assert_eq!(t(b"eqip", "powerups\\over shield"), 9);
         assert_eq!(t(b"eqip", "powerups\\active camouflage"), 9);
+        assert_eq!(t(b"eqip", "powerups\\frag grenade ammo"), 9);
+        assert_eq!(t(b"vehi", "vehicles\\banshee\\banshee_mp"), 4);
+        assert_eq!(t(b"vehi", "vehicles\\rwarthog\\rwarthog"), 1);
     }
 }

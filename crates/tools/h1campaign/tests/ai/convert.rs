@@ -315,14 +315,11 @@ fn variant_loadouts_and_compiled_bsp_survive_serialization() {
     encounter.firing_positions[0].cluster = 39;
     encounter.firing_positions[2].surface = u32::MAX;
     encounter.firing_positions[2].cluster = -1;
-    // Two variants use the same character with different starting weapons.
+    // Two variants, each its own character, with different starting weapons.
     encounter.squads[0].starting_locations[1].actor = 2;
     let plan = h1campaign::ai::convert::convert_for_map(
         &src,
-        &Options {
-            halo2_assets: true,
-            ..Default::default()
-        },
+        &Options::default(),
         &[mesh(0), mesh(1)],
         Some(&[Some(4), None, Some(9)]),
     )
@@ -332,7 +329,7 @@ fn variant_loadouts_and_compiled_bsp_survive_serialization() {
     assert_eq!(squad.initial_weapon, -1);
     assert_eq!(squad.starting_locations[0].initial_weapon, 4);
     assert_eq!(squad.starting_locations[2].initial_weapon, -1);
-    assert_eq!(squad.starting_locations[1].character, squad.character);
+    assert_ne!(squad.starting_locations[1].character, squad.character);
     assert_eq!(squad.starting_locations[1].initial_weapon, 9);
     assert_eq!(squad.starting_locations[1].grenade_type, grenade::COVENANT);
     assert_eq!(squad.starting_locations[2].grenade_type, grenade::HUMAN);
@@ -395,8 +392,11 @@ fn variants_with_different_uncover_rules_keep_separate_palette_entries() {
     actor.uncover = [0.5, 0.1];
     let other_actor = TagId(3);
     src.actors.push((other_actor, actor));
-    src.actor_palette[2].as_mut().unwrap().actor.id = other_actor;
-    let plan = convert(&src, &Options { halo2_assets: true, ..Default::default() }).unwrap();
+    // The same variant name, so the same character, under another actor.
+    let v = src.actor_palette[2].as_mut().unwrap();
+    v.actor.id = other_actor;
+    v.name = "characters\\elite\\elite major".into();
+    let plan = convert(&src, &Options::default()).unwrap();
     assert_eq!(plan.characters[0].h2_character, plan.characters[2].h2_character);
     assert_eq!(plan.characters[0].uncover, [0.0; 2]);
     assert_eq!(plan.characters[2].uncover, [0.5, 0.1]);

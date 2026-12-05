@@ -15,8 +15,7 @@ Moved to [Halo 1 multiplayer: the converted structure BSP](multiplayer-structure
 
 ## Halo 1 sandbox (**Built**: `convert::halo1`, `h1objects::sandbox`)
 
-`h2 h1 convert --sandbox h1` builds the same structure, spawns and flags
-as the Halo 2 variant, and places every Halo 1 item and vehicle spawn as
+`h2 import halo1` converts the structure, spawns and flags, and places every Halo 1 item and vehicle spawn as
 the Halo 1 object itself: `h1objects` converts each `weap`, `eqip` and
 `vehi` (and what they reference: `proj`, models, collision, animations)
 onto a Halo 2 template ([objects.md](../objects/objects.md)), and
@@ -117,12 +116,11 @@ weapons would have no marker to attach to. The disc test checks the cyborg's thr
 markers of its render model.
 
 **The health model per variant (Built, `boot::health`).** At each game
-start the loaded map's name (`0x547898`) picks the model
-(`health::model_for_map`): `h1_<map>` is Halo 1's when the Halo 1
-sandbox is chosen for the game (`boot::h1_variants::set_mp_sandbox`
-keeps `health::set_halo1_sandbox` in step), Halo 2's in the
-Halo 2 sandbox; Halo 1's campaign level names (`a10` to `d40`) are Halo
-1's. `H2_HEALTH_MODEL` overrides. The HUD meter is in the converted HUD
+start the model follows the entry of the image the loaded level was
+served from (`health::model_for_map`, `game_core::sandbox::loaded`): the
+sandbox's `health` field, Halo 1's in the Halo 1 sandbox and Halo 2's in
+the Halo 2 one; a level served from its own file keeps Halo 2's, except
+Halo 1's campaign level names (`a10` to `d40`). `H2_HEALTH_MODEL` overrides. The HUD meter is in the converted HUD
 ([health.md](../../../extensions/h1-runtime/health.md), "The health meter in the HUD").
 
 **Halo 1's scenery, in both sandboxes (Built:

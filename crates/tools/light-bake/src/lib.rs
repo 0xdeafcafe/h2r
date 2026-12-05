@@ -116,7 +116,7 @@ pub struct SunLight {
 /// radial falloff, or a frustum ([`Cone`]), both the split's hypotheses
 /// (`solver::lamp`), grouped by their definition. A cone's `radius` is its
 /// cutoff and only bounds the search; [`Cone::profile`] decides the share.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct PointLight {
     pub position: V3,
     pub radius: f32,
@@ -131,7 +131,7 @@ pub struct PointLight {
 /// light is full to `falloff` and fades linearly to zero at `cutoff`; that
 /// fade is the hypothesis (retail draws it from an attenuation volume),
 /// the fit tests it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Cone {
     /// Unit vectors: where the light faces, and across it.
     pub axis: V3,
@@ -143,13 +143,77 @@ pub struct Cone {
     pub near_extent: [f32; 2],
     pub falloff: f32,
     pub cutoff: f32,
+    /// The light's gel, multiplied in where the receiver projects onto it
+    /// ([`Cone::gel_uv`]); `None` lights flat.
+    pub gel: Option<std::sync::Arc<Gel>>,
+}
+
+/// A frustum light's gel as the bake reads it: image 0 of the light's
+/// bitmap, level 0, as colours in `[0, 1]` (not gamma-converted: retail
+/// multiplies the stored values, `lightaccum_frustum_*_gel_tex`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Gel {
+    pub width: usize,
+    pub height: usize,
+    /// Row-major, `width * height` texels.
+    pub rgb: Vec<V3>,
+}
+
+impl Gel {
+    /// `None` for an empty image or one whose size and texels disagree.
+    pub fn new(width: usize, height: usize, rgb: Vec<V3>) -> Option<Self> {
+        (width > 0 && height > 0 && rgb.len() == width * height).then_some(Self { width, height, rgb })
+    }
+
+    /// Bilinear fetch, clamped at the edges, `u` and `v` in `[0, 1]` across
+    /// the image (`v` down).
+    pub fn sample(&self, u: f32, v: f32) -> V3 {
+        let x = (u * self.width as f32 - 0.5).clamp(0.0, (self.width - 1) as f32);
+        let y = (v * self.height as f32 - 0.5).clamp(0.0, (self.height - 1) as f32);
+        let (x0, y0) = (x.floor() as usize, y.floor() as usize);
+        let (x1, y1) = ((x0 + 1).min(self.width - 1), (y0 + 1).min(self.height - 1));
+        let (fx, fy) = (x - x0 as f32, y - y0 as f32);
+        let at = |x: usize, y: usize| self.rgb[y * self.width + x];
+        let top = add(scale(at(x0, y0), 1.0 - fx), scale(at(x1, y0), fx));
+        let bottom = add(scale(at(x0, y1), 1.0 - fx), scale(at(x1, y1), fx));
+        add(scale(top, 1.0 - fy), scale(bottom, fy))
+    }
 }
 
 impl Cone {
+    /// Where `offset` (the receiver less the light) lands on the gel: the
+    /// frustum's cross-section at its depth mapped to `[0, 1]` each way,
+    /// `u` along `right`, `v` against `up`. Retail's frame block
+    /// (`0x000497a0`) holds each projection row as `(axis cross / extent +
+    /// forward) * half` over `forward` (`q`), which is `0.5 + 0.5 * x /
+    /// extent`; the signs of the two axes are not traced (**S**).
+    pub fn gel_uv(&self, offset: V3) -> [f32; 2] {
+        let z = dot(offset, self.axis);
+        let across = |v: V3, i: usize| {
+            let extent = self.slopes[i] * z + self.near_extent[i];
+            if extent > 0.0 { (dot(offset, v) / extent).clamp(-1.0, 1.0) } else { 0.0 }
+        };
+        [0.5 + 0.5 * across(self.right, 0), 0.5 - 0.5 * across(self.up, 1)]
+    }
+
     /// The share of unit strength at `offset`, the receiver's position less
     /// the light's: `None` behind the light, past the cutoff or outside the
-    /// frustum's sides.
+    /// frustum's sides. With a gel, times its luminance where `offset`
+    /// projects onto it (a group is one scale per channel, so the tint is
+    /// not carried).
     pub fn profile(&self, offset: V3) -> Option<f32> {
+        let fade = self.fade(offset)?;
+        Some(match &self.gel {
+            Some(gel) => {
+                let [u, v] = self.gel_uv(offset);
+                fade * luminance(gel.sample(u, v))
+            }
+            None => fade,
+        })
+    }
+
+    /// [`Cone::profile`] without the gel.
+    fn fade(&self, offset: V3) -> Option<f32> {
         let z = dot(offset, self.axis);
         if !(z > 0.0 && z < self.cutoff) {
             return None;

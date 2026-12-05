@@ -10,19 +10,18 @@ Part of [campaign.md](campaign.md).
 
 ## 9. The ten levels on a pinned base (**Built**, tests only)
 
-`crates/tools/h1campaign`; `h2 h1 convert disc/halo1.iso <level> --out DIR
-[--disc disc/halo2.iso] [--base MAP] [--dry-run] [--force]` writes
-`DIR/<level>.map` and `DIR/campaign.toml` (Halo 1's manifest,
-`content::campaign_list::HALO1`, unless one is there already). With
-`DIR = <data>/campaigns/halo1` the campaign picker's Halo 1 entry lists
-the level and `vfs::CampaignMapsBackend` serves it as `maps\<level>.map`;
-the map's header name is the level's and its scenario path
-`scenarios\solo\<level>\<level>`, the path its start record names.
+`crates/tools/h1campaign`; `h2 import halo1` converts each level
+(`h1campaign::convert_set`, then `h1convert::level::to_loose`) into the tag
+store as loose tags and a level entry
+(`<data>/tags/halo1/levels/<stem>.toml`, [asset-store-levels.md](../asset-store-levels.md)).
+The game opens the level as `maps\<stem>.map`, the scenario's basename;
+the vfs level backend builds the map when it opens. The scenario path is
+`scenarios\solo\<level>\<level>`, the path its start record names. The
+campaign picker's Halo 1 entry lists a level when the store has it
+(`game_core::campaigns::installed`).
 
-**Fresh by default; `--pinned` keeps the pinned base.** A level is first
-built on the pinned base (the intermediate), then written
-fresh (`h1campaign::convert`, `fresh`; `Options::pinned` and `h2 h1
-convert --pinned` skip it):
+**Built from scratch.** A level is written fresh, with nothing of the base's
+scenario copied:
 
 1. **Its own scenario.** `scenario::fresh_root` starts from an empty
    `0x3e0` root; nothing of 05a's scenario is copied. Every root field
@@ -35,7 +34,7 @@ convert --pinned` skip it):
    |---|---|---|
    | `+0x00`, `+0x1f8`, `+0x208`, `+0x320` null references (`sbsp`, `unic`, `hmt `, `sfx+`) | group, -1 | the same (`FRESH_NULL_REFS`) |
    | `+0xe8`/`+0xf0` light volumes and palette (28, 2) | its own | empty |
-   | `+0xf8` player starting profiles (2) | Halo 2's weapons | Halo 1's (`h1campaign::profiles`; the pinned build writes them too) |
+   | `+0xf8` player starting profiles (2) | Halo 2's weapons | Halo 1's (`h1campaign::profiles`) |
    | `+0x100` starting locations | template element | Halo 1's, on a zeroed element (05a's bytes past the position and facing are zero) |
    | `+0x108` trigger volumes | 121, parked | Halo 1's only (no parked base volumes; hooks index from 0) |
    | `+0x138`/`+0x140` decals and palette | its own | empty |
@@ -56,8 +55,7 @@ convert --pinned` skip it):
 2. **Built from scratch** (`h1campaign::scratch`, on `tags::repo`). The
    map is assembled from an empty set by tag path, not from 05a:
    `LevelSource` is one `TagSource` over two maps, the intermediate for
-   every tag the conversion built or changed (built, aliased, or pinned
-   with bytes unlike 05a's) and retail 05a for the rest. The roots are
+   every tag the conversion built or changed and retail 05a for the rest. The roots are
    `matg`, the keep list below and every datum the written scenario and
    BSPs name; `tags::repo::closure` follows references from there and
    `to_tag_set` lays the tags out with a dense index (no slot of 05a's,
@@ -86,20 +84,18 @@ or a target fixed. Tests: `a_reference_no_source_holds_fails_the_build_naming_th
    to the base's `MapSource::data_words`).
 3. **No fallback.** A level that cannot be built from scratch fails with
    the reason (`h1campaign::Error::Scratch`, naming the level and the tags
-   not taken exactly); nothing pruned or pinned is written in its place.
+   not taken exactly); nothing pruned is written in its place.
    Over the tag memory or the native campaign slot it fails the same way
    (`Error::TagMemory`, `Error::FileSize`). The grown globals keep the
 damage-table arrays that the Halo 1 cyborg scales replace
 (`h1objects::player_damage`) in their bytes with nothing pointing at them;
 `map::build::GrownTag::replaced` names them and `MapSource::add_replaced`
 counts them as described, so the extractor takes the tag whole.
-`every_level_builds_in_both_assets` requires a build from scratch on all
-20 campaign variants, and the multiplayer from-scratch tests on all 26. A
-from-scratch d40 is 258,213,376 bytes ([notes](../notes/campaign.md)), under
+`every_level_converts_fresh` requires a build from scratch on all ten
+levels. A from-scratch d40 is 258,213,376 bytes ([notes](../notes/campaign.md)), under
 the native campaign slot's `0x20800000`
 (`map::writer::NATIVE_CAMPAIGN_FILE_LIMIT`, the v8 header validator's
 ceiling at `0x12289b`; `game::campaign_cache` grows the slots to it).
-Test: `every_job_builds_from_scratch` (cli, `#[ignore]`, all 46 jobs).
 
 **Locale raw extents.** The generic raw sizing walk can treat a locale's
 file offsets as the start of a resource stretching to the next pointer it
@@ -123,10 +119,8 @@ with one index slot per tag, and: no tag from
 `scenarios\solo\05a_deltaapproach\` or `scenarios\multi\`, every script
 atom naming an object definition, sound, effect, damage effect or
 animation graph resolves to a tag of that group with data, and the
-scripts' reference block reads back (`hs::Scenario::read`). The reference
-sweep counts only problems the pinned map of the same level does not have
-(none on any level). A fresh map over the file bound is an error
-(`Error::FileSize`); the pinned map is never written in its place.
+scripts' reference block reads back (`hs::Scenario::read`). A map over the file bound is an error
+(`Error::FileSize`); nothing smaller is written in its place.
 
 **Player starting profiles** (`h1campaign::profiles`). Halo 1's block
 `scnr +0x348` (`0x68` each; S, checked on all
@@ -134,8 +128,7 @@ ten levels by `h1_starting_profiles_read`: every weapon is a `weap` or
 none, a30's first is the assault rifle 60/120 and the pistol 12/64) is
 written as Halo 2's `+0xf8` (`0x44` each, V on 05a and 03a): the name,
 the health and shield modifiers, each weapon as its converted tag (the
-same `h1objects` converter as the weapon palette, a donor's retail
-weapon when only a donor has the template) with its rounds loaded and
+same `h1objects` converter as the weapon palette) with its rounds loaded and
 total, and the fragmentation and plasma grenade counts.
 `every_level_converts_fresh` checks every level's profiles: one per Halo
 1 profile, each weapon Halo 1 names a `weap` of the map with data.
@@ -161,7 +154,7 @@ taking its entries across (`h1_assets::sounds::merge::merge_sound`). The merge
 carries native promotion rules and timers with their rebuilt pitch ranges.
 Raw that no kept chunk names is emptied (a30's counts are in
 [notes/campaign.md](../notes/campaign.md)); on every level each kept sound names the same entries, import
-names and chunk bytes as in the pinned map (`compact::map_entries`,
+names and chunk bytes as in the source map (`compact::map_entries`,
 `every_level_converts_fresh`). A gestalt the cut cannot read stays whole
 (`ScratchReport::gestalt_whole`).
 
@@ -175,8 +168,8 @@ Why (surveys `base_memory_and_vehicles`, `survey_bases`):
   the ones with more room, lack the warthog, ghost and scorpion.
 - It has Halo 2's marine, elite, grunt, jackal, drone and Chief bipeds and
   the retail AI characters used on a30. Halo 1 supplies the crew. The
-  hunter, flood and monitor it lacks come from donors
-  (below).
+  hunter, flood and monitor it lacks are `characters` rows of the sandbox
+  table (below).
 - It is big enough once the conversion stops wasting it: every level fits
   (§9, the notes); b40 exactly (`0xc24000`, nothing to spare).
 
@@ -218,10 +211,10 @@ What each layer writes, from the base map up:
 | Sky | Halo 1's skies (`h1_assets::sky`), scaled to stay behind the level (sky.md, "The model scale"), every cluster on the first; the model's materials name copies of the base's sky shaders with Halo 1's bitmaps and map scale (sky.md, "The model's shaders"), else the base sky's shader, never NONE (`0x1bbf0` draws NONE, a null read in `0x16b90`; multiplayer.md) | |
 | Scenario | The base `scnr` relocated as a block tree, replaced fields emptied. One BSP descriptor per Halo 1 BSP (`FixupKind::Bsp`, its `sbsp` and `ltmp`), so `switch_bsp`, zone and placement BSP indices keep Halo 1's meaning. The two root blocks every retail map holds one element per BSP of (survey `per_bsp_scenario_blocks`): cluster data `+0x290` (per cluster its background sound and sound environment, as the structure's cluster `+0x72`/`+0x74` names them, and the cluster's centroid, and the BSP's checksum `sbsp+0x08`) and `+0x388` (no points). BSP switch trigger volumes `+0x130`: Halo 1's (`scnr+0x39c`, 8 bytes, survey `h1_bsp_switch_volumes`) on its converted volumes | The base's own BSP switch volumes |
 | Player | The level's starting locations, each on the base's first element. The cyborg is converted and set as the campaign players' unit (`matg +0x138` elements 0 and 1, `h1convert::globals::set_player_unit`); Halo 1 health follows from the map name (`game::health`) | |
-| Objects | Every base placement removed. Weapons, equipment, vehicles, scenery, placed bipeds and devices from the level's palettes through `h1objects` (palettes keep Halo 1's order, a null entry for one that doesn't convert; templates in objects.md), placements with unique IDs `0x4831xxxx`, origin BSP -1, source 1. Object names are Halo 1's, each pointing at its converted placement or -1. A palette entry whose template only a donor brought places the retail object itself. Halo 1's "not placed automatically" (bit 0 of the `u16` at `+4`) is written as Halo 2's "not at start" (bit 0 of the `u32` at `+4`), so cutscene casts and props wait for the scripts that create them (a10: 67 of 107 bipeds, 51 of 56 vehicles, 92 of 274 scenery) | **Built.** Overshield and camouflage as native `eqip`, b30's falling box as a dynamic `bloc`, and a10's Halo ring as `scen`. The cryotube and chairs retain the stationary seats used by a10's scripts, with collision bodies on the model nodes. The fighter-bomber and lifepods use their respective source vehicle types and physics. The entry pod carries Halo 1’s reentry fire on its `burn` marker. Details and disc evidence are in [objects.md](../objects/objects-build.md#native-pickups-and-scripted-props). Machines, controls and light fixtures (as machines) are placed with their power and position device groups and flags; a device with solid collision has a physics model built from it, a body per moving node, so a closed door blocks the player; fixtures carry their Halo 1 lights on the original markers |
+| Objects | Every base placement removed. Weapons, equipment, vehicles, scenery, placed bipeds and devices from the level's palettes through `h1objects` (palettes keep Halo 1's order, a null entry for one that doesn't convert; templates in objects.md), placements with unique IDs `0x4831xxxx`, origin BSP -1, source 1. Object names are Halo 1's, each pointing at its converted placement or -1. Halo 1's "not placed automatically" (bit 0 of the `u16` at `+4`) is written as Halo 2's "not at start" (bit 0 of the `u32` at `+4`), so cutscene casts and props wait for the scripts that create them (a10: 67 of 107 bipeds, 51 of 56 vehicles, 92 of 274 scenery) | **Built.** Overshield and camouflage as native `eqip`, b30's falling box as a dynamic `bloc`, and a10's Halo ring as `scen`. The cryotube and chairs retain the stationary seats used by a10's scripts, with collision bodies on the model nodes. The fighter-bomber and lifepods use their respective source vehicle types and physics. The entry pod carries Halo 1’s reentry fire on its `burn` marker. Details and disc evidence are in [objects.md](../objects/objects-build.md#native-pickups-and-scripted-props). Machines, controls and light fixtures (as machines) are placed with their power and position device groups and flags; a device with solid collision has a physics model built from it, a body per moving node, so a closed door blocks the player; fixtures carry their Halo 1 lights on the original markers |
 | Trigger volumes | The base's parked (`h1convert::convert::PARKED`, object name -1); the level's appended after them | |
-| Donors | `h1campaign::donor`: each character `h1campaign::ai`'s table names, copied whole from the first donor that has it (`03a_oldmombasa`, `04b_floodlab`, `06a_sentinelwalls`, `08a_deltacliffs`) by `h1_assets::sounds::transplant`: the tag tree, its raw, and its sounds' gestalt entries | Crew and Sentinels use the source level's units and animation graphs |
-| AI | `h1campaign::ai`: squad groups, squads, zones, orders, character palette. Characters the base lacks and no donor brought fall back to the marine (marine kinds) or the folder's first | **Built** crew and Sentinel variants, ground and airborne firing positions, scripted spawns and migration targets (ai.md) |
+| Characters | Each character `h1campaign::ai`'s table names is a `characters` row of the sandbox table; the build puts the `char` the level's actors become with the level (`level_made`) | Crew and Sentinels use the source level's units and animation graphs |
+| AI | `h1campaign::ai`: squad groups, squads, zones, orders, character palette. Characters with no row fall back to the marine (marine kinds) or the folder's first | **Built** crew and Sentinel variants, ground and airborne firing positions, scripted spawns and migration targets (ai.md) |
 | Scripts | `h1campaign::scripts` with `Missing::Stub` and each level's cutscene policy (below); `ai_place` with one argument. A startup script `h1_initial_encounters` places the encounters Halo 1 creates at load. Hooks: object, unit and vehicle names, `short`, team and difficulty as `0xffff0000 \| index`; trigger volumes as the index; AI squads as the index and squad groups as `0x40000000 \| index`; string IDs interned; sounds as the converted tag's datum (encodings V: every such atom in 05a's and 03a's retail scripts). Halo 1's cutscene flags, camera points, titles and device groups written to Halo 2's blocks in Halo 1's order (`h1campaign::scripts::level`), their atoms the index (a device group's runtime datum); the seat-mapping table `+0x228` built from the vehicles' seat labels (`h1campaign::scripts::seats`); navpoints `default`; looping sounds, effects, damage and animation graphs by tag name among the converted tags. Script-named squads retain their own indices, including migration destinations. Script references resolved by tag name ([scripts.md](scripts.md), "Level data the scripts name") | Effects, damage effects, animation graphs and object definitions with no converted tag of that name: `none` |
 | Sounds | **Built.** Every source looping sound, its tracks and details, and each distinct referenced sound rebuilt in the level's gestalt. All loops survive the fresh-map and pruning passes. Script sounds, object attachments, BSP background palettes and environments resolve by tag. The a30 entry pod plays its Halo 1 lifeboat track. Source inventory and cache evidence are in [sounds.md](../assets/sounds.md#campaign-loops-and-cache-slots-built). | End-to-end disc audit and playback pending |
 | Text | The base's English table stays first; the level's string lists, HUD messages and object prompts are added after it (`h1_assets::text::scenario::LevelText::install` into `Locales::from_map(base)`, [text.md](text.md)) | |
@@ -436,9 +429,8 @@ from b30 points `+0xb0` at the change-colour array at `obje +0xac`, which
 the relocation schema covers for `ctrl` and `mach` through the shared
 object definition. Every campaign level's controls, machines and
 light fixtures (built as machines) use the same device builder and layout.
-`every_level_builds_in_both_assets` exercises all ten levels in both
-asset settings. Both a30 maps are checked for the holo control's palette
-reference and all four colour slots.
+`every_level_converts_fresh` exercises all ten levels. a30 is checked for
+the holo control's palette reference and all four colour slots.
 
 **Proof.** `H1_ISO=disc/halo1.iso H2_DISC=disc/halo2.iso cargo test
 --release -p h1campaign --test disc -- --ignored --nocapture`.
@@ -478,7 +470,7 @@ always fills is empty. Surveys behind the choices are in
 Per-level counts (tags added, tag memory, BSPs and switch volumes, placed
 objects of each kind, squads, scripts and the hooks left `none`) are in
 [notes/campaign.md](../notes/campaign.md). The sweep is clean and every BSP
-is checked on every level. Characters copied from donors: the hunter on
+is checked on every level. The hunter is used on
 a50, b30, b40, c40, d20, d40; flood combat forms, carrier, infection and
 the monitor on c10, c20, c40, d20, d40 (by what each level's AI uses). The
 bound is `0xc24000`; the base alone is `0xaed000`.
@@ -529,17 +521,6 @@ bound is `0xc24000`; the base alone is `0xaed000`.
   `a10_cryotubes_are_placed_and_built_from_their_definition` checks the
   cryotubes' placements and tag; `a10_scripted_vehicles_can_be_created`
   checks every vehicle palette entry's model has one.
-- **Pinned b40.** The pinned conversion reaches the tag memory bound. A level over
-  it is converted again leaner (`h1campaign::convert`, `Lean`), dropping
-  the seat table (`SeatTable`), then cutscene graphs (`CutsceneData`), then
-  level data (`LevelData`). Object materials and gameplay recordings stay installed. A level
-  still over the tag memory bound places fewer devices
-  (`Options::devices`): no light fixtures (lamp models that give no
-  light in Halo 2), then none. Pinned b40 converts
-  only without its level data: its 74 calls naming a flag, camera point,
-  title or device group are stubbed (the insertion's teleports and camera
-  moves among them), and it omits its music. The from-scratch build keeps
-  all of it.
 - **Music, ambience and the map file. Built.** All 548 source loop
   definitions across the ten levels have explicit roots. Local raw chunks
   hold their samples. Native campaign slots 4 and 5 grow for installed

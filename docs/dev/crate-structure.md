@@ -205,8 +205,11 @@ shared ledger. CI jobs are defined in
 [.github/workflows/ci.yml](../../.github/workflows/ci.yml): the `repo checks`
 job runs `crate-graph.py layers --check`, `crate-table.py --check` and
 `docs-check.py` with python3 alone, and the macOS job runs clippy with
-`-D warnings` and the workspace's tests on the pinned compiler from
-`rust-toolchain.toml` (`scripts/ci/install-rust.sh`);
+`-D warnings` and the workspace's tests (`cargo xtask test --all
+--no-ledger`, over nextest as agents run them) on the pinned compiler from
+`rust-toolchain.toml` (`scripts/ci/install-rust.sh`). On master a run
+finishes and the newest push waits behind it; on a branch a push cancels
+the run before it;
 [linux.yml](../../.github/workflows/linux.yml) runs `cargo check --tests`
 on Linux.
 

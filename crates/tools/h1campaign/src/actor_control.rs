@@ -1,21 +1,18 @@
 //! Rebuild the character parameters of script-attached Halo 1 actors.
 //! These characters attach to an already placed unit through the AI VM.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
-use crate::ai::{
-    convert::character_for,
-    h1::{self, ActorType},
-};
+use crate::ai::h1::{self, ActorType};
 use h1map::{Group, H1Map};
-use crate::scripts::{Catalog, Tables, compile::Hook};
+use crate::scripts::compile::Hook;
 use map::{
     FourCC, TagId,
     build::{Block, TagPayload, TagSet},
 };
 use tags::defs::{self, Defs, Record, Val};
 
-use crate::{Result, h2assets::Aliases, invalid};
+use crate::{Result, invalid};
 
 const CHAR: FourCC = FourCC(*b"char");
 
@@ -33,38 +30,9 @@ fn variant<'a>(
     Ok((actor, variant, kind))
 }
 
-fn parent(kind: ActorType, variant: &str) -> &'static str {
-    // Crew and captain animation map onto the marine behavior family.
-    if kind.0 == 8 {
-        r"objects\characters\marine\ai\marine"
-    } else {
-        character_for(kind, variant).0
-    }
-}
-
-pub(crate) fn wanted(map: &H1Map, catalog: &Catalog) -> Result<Vec<(FourCC, String)>> {
-    let Some(actor_variant) = catalog.types().iter().position(|ty| ty == "actor_variant") else {
-        return Ok(Vec::new());
-    };
-    let tables = Tables::read(map).map_err(|e| invalid(format!("scripts: {e}")))?;
-    let mut names = BTreeSet::new();
-    for name in tables.atom_tokens(actor_variant as u16) {
-        if name != "none" {
-            let (_, v, kind) = variant(map, &name)?;
-            names.insert(parent(kind, &v.name));
-        }
-    }
-    Ok(names
-        .into_iter()
-        .map(|name| (CHAR, name.to_owned()))
-        .collect())
-}
-
 pub(crate) fn install(
     map: &H1Map,
     set: &mut TagSet,
-    aliases: &Aliases,
-    assets: crate::h2assets::Assets,
     hooks: &[Hook],
 ) -> Result<HashMap<String, TagId>> {
     let mut result = HashMap::new();
@@ -91,7 +59,6 @@ pub(crate) fn install(
             let group = FourCC(tag.group.0.to_be_bytes());
             Some(
                 set.converted(group, &tag.name)
-                    .or_else(|| aliases.get(group, &tag.name))
                     .ok_or_else(|| {
                         h1convert::Error::no_rebuild(
                             &map.header().name,
@@ -101,11 +68,7 @@ pub(crate) fn install(
                     })?,
             )
         };
-        let parent_name = if assets == crate::h2assets::Assets::Halo2 {
-            parent(kind, &v.name)
-        } else {
-            r"ai\generic"
-        };
+        let parent_name = r"ai\generic";
         let inherited = Some(set.find(CHAR, parent_name).ok_or_else(|| {
             h1convert::Error::no_rebuild(
                 &map.header().name,

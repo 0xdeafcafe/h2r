@@ -467,41 +467,14 @@ fn build_sandbox(
     force: bool,
 ) -> Result<()> {
     use workspace::level_sandbox::{NATIVE, build_file, level_ref, level_ref_of, target_of};
-    use workspace::sandbox::{SUFFIX, Sandbox, resolve};
+    use workspace::sandbox::{checkout_dirs, read_dirs, resolve_in};
     let dirs: Vec<PathBuf> = match dir {
         Some(d) => vec![d.to_owned()],
-        None => {
-            let cwd = std::env::current_dir()?;
-            let root = cwd
-                .ancestors()
-                .find(|d| d.join("content/core/sandboxes").is_dir())
-                .context("no content/core/sandboxes above here; pass --sandboxes DIR")?;
-            vec![
-                root.join("content/core/sandboxes"),
-                root.join("content/halo1/sandboxes"),
-            ]
-        }
+        None => checkout_dirs(&std::env::current_dir()?)
+            .context("no content/core/sandboxes above here; pass --sandboxes DIR")?,
     };
-    let mut files = Vec::new();
-    for d in &dirs {
-        for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
-            let name = e.file_name().to_string_lossy().into_owned();
-            if name.ends_with(SUFFIX) {
-                files.push((name, e.path()));
-            }
-        }
-    }
-    files.sort();
-    let mut parsed = Vec::new();
-    for (name, path) in &files {
-        let text = std::fs::read_to_string(path).with_context(|| path.display().to_string())?;
-        parsed.push(Sandbox::parse(name, &text).map_err(|e| anyhow::anyhow!("{e}"))?);
-    }
-    let keys: std::collections::BTreeSet<_> = tags::repo::TagRepo::open(repo_dir)?
-        .scan()?
-        .into_iter()
-        .collect();
-    let set = resolve(parsed, &keys).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let parsed = read_dirs(&dirs).map_err(anyhow::Error::msg)?;
+    let set = resolve_in(parsed, repo_dir).map_err(anyhow::Error::msg)?;
     for (file, row, key) in &set.unavailable {
         eprintln!("{file}: {row}: {key} is not in the store; the row is dropped");
     }

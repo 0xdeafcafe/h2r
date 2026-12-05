@@ -24,6 +24,10 @@ pub(in crate::lighting) struct GiReceiver {
     pub place: Place,
     /// The retail value in stored units.
     pub retail: [f32; 3],
+    /// A halved texel whose 2 by 2 taps spread by more than half their mean
+    /// luminance (`halve`): its retail value is not one light, so the fit
+    /// and the error leave it out.
+    pub noisy: bool,
 }
 
 pub(in crate::lighting) struct GiReceivers {
@@ -60,18 +64,18 @@ pub(in crate::lighting) fn gi_receivers<R: Read + Seek>(
             // A page with no mip at `level` takes its base halved
             // `level` times, each texel the mean of the 2 by 2 under it.
             let halved;
-            let mip = match page.mips.iter().find(|m| m.level == level) {
-                Some(m) => m,
+            let (mip, noisy) = match page.mips.iter().find(|m| m.level == level) {
+                Some(m) => (m, None),
                 None => {
                     let Some(base) = page.mips.iter().find(|m| m.level == 0) else {
                         continue;
                     };
-                    halved = (0..level).fold(None::<input::Mip>, |m, _| {
-                        Some(halve(m.as_ref().unwrap_or(base)))
+                    halved = (0..level).fold(None::<(input::Mip, Vec<bool>)>, |m, _| {
+                        Some(halve(m.as_ref().map_or(base, |(m, _)| m)))
                     });
                     match &halved {
-                        Some(m) => m,
-                        None => base,
+                        Some((m, noisy)) => (m, Some(noisy)),
+                        None => (base, None),
                     }
                 }
             };
@@ -160,6 +164,7 @@ pub(in crate::lighting) fn gi_receivers<R: Read + Seek>(
                                         y: y as u16,
                                     },
                                     retail: rgb.map(f32::from),
+                                    noisy: noisy.is_some_and(|n| n[y * w + x]),
                                 });
                                 break;
                             }
@@ -188,6 +193,7 @@ pub(in crate::lighting) fn gi_receivers<R: Read + Seek>(
                         index: index as u32,
                     },
                     retail: v.retail.map(f32::from),
+                    noisy: false,
                 });
             }
             next_chart += vertices.vertices.len() as u32 / 16 + 1;
@@ -224,13 +230,19 @@ fn interpolate(vn: [[f32; 3]; 3], geometric: [f32; 3], b: f32, c: f32) -> Option
     (dot(n, geometric) > 0.0).then_some(n)
 }
 
+/// A texel whose 2 by 2 taps spread (brightest less dimmest luminance) by
+/// more than this share of their mean is flagged.
+const NOISY_SPREAD: f32 = 0.5;
+
 /// `mip` at half its size, each texel the mean of the 2 by 2 under it
-/// (an odd last row or column is its own pair).
-fn halve(mip: &input::Mip) -> input::Mip {
+/// (an odd last row or column is its own pair), and per texel whether its
+/// taps spread by more than [`NOISY_SPREAD`] of their mean luminance.
+fn halve(mip: &input::Mip) -> (input::Mip, Vec<bool>) {
     let (w, h) = (mip.width as usize, mip.height as usize);
     let (hw, hh) = (w.div_ceil(2).max(1), h.div_ceil(2).max(1));
     let mut retail = Vec::with_capacity(hw * hh);
     let mut alpha = Vec::with_capacity(hw * hh);
+    let mut noisy = Vec::with_capacity(hw * hh);
     for y in 0..hh {
         for x in 0..hw {
             let taps = [(0, 0), (1, 0), (0, 1), (1, 1)]
@@ -240,9 +252,18 @@ fn halve(mip: &input::Mip) -> input::Mip {
                 (taps.iter().map(|&i| u32::from(mip.retail[i][c])).sum::<u32>() / 4) as u8
             }));
             alpha.push((taps.iter().map(|&i| u32::from(mip.alpha[i])).sum::<u32>() / 4) as u8);
+            let lum = taps.map(|i| {
+                let [r, g, b] = mip.retail[i].map(f32::from);
+                0.2126 * r + 0.7152 * g + 0.0722 * b
+            });
+            let mean = lum.iter().sum::<f32>() / 4.0;
+            let spread = lum.iter().copied().fold(f32::MIN, f32::max)
+                - lum.iter().copied().fold(f32::MAX, f32::min);
+            noisy.push(mean > 0.0 && spread > NOISY_SPREAD * mean);
         }
     }
-    input::Mip { level: mip.level + 1, width: hw as u32, height: hh as u32, retail, alpha }
+    let half = input::Mip { level: mip.level + 1, width: hw as u32, height: hh as u32, retail, alpha };
+    (half, noisy)
 }
 
 fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
@@ -371,9 +392,44 @@ mod tests {
             retail: vec![[0, 0, 0], [4, 8, 12], [100, 0, 0], [8, 0, 4], [0, 4, 0], [200, 0, 0]],
             alpha: vec![0, 4, 255, 8, 0, 255],
         };
-        let half = halve(&mip);
+        let (half, _) = halve(&mip);
         assert_eq!((half.level, half.width, half.height), (1, 2, 1));
         assert_eq!(half.retail, vec![[3, 3, 4], [150, 0, 0]]);
         assert_eq!(half.alpha, vec![3, 255]);
+    }
+
+    #[test]
+    fn a_halved_texel_whose_taps_disagree_is_flagged() {
+        // 4 by 2: the left 2 by 2 holds one bright tap among dim ones (the
+        // spread 80 against a mean of 30), the right is even.
+        let grey = |v: u8| [v, v, v];
+        let mip = input::Mip {
+            level: 0,
+            width: 4,
+            height: 2,
+            retail: vec![
+                grey(10),
+                grey(10),
+                grey(50),
+                grey(52),
+                grey(90),
+                grey(10),
+                grey(48),
+                grey(50),
+            ],
+            alpha: vec![255; 8],
+        };
+        let (half, noisy) = halve(&mip);
+        assert_eq!((half.width, half.height), (2, 1));
+        assert_eq!(noisy, vec![true, false]);
+        // A black block has no mean to spread over: not flagged.
+        let black = input::Mip {
+            retail: vec![[0; 3]; 4],
+            alpha: vec![255; 4],
+            width: 2,
+            height: 2,
+            ..mip
+        };
+        assert_eq!(halve(&black).1, vec![false]);
     }
 }

@@ -6,7 +6,6 @@ use h1map::testing::collision_room;
 
 use crate::collision::convert;
 use crate::query::{first_hit, leaf_at};
-use crate::sandbox::{H2Item, h2_equivalent, h2_name_matches};
 use crate::*;
 
 pub(crate) fn room() -> CollisionBsp {
@@ -91,38 +90,6 @@ fn flags_move_from_bit_31_to_bit_15() {
     assert_eq!(h2.surfaces[0].plane, 0x8004);
 }
 
-#[test]
-fn halo_1_items_map_to_their_nearest_halo_2_items() {
-    let w = |p| h2_equivalent(p);
-    assert_eq!(
-        w("weapons\\assault rifle\\assault rifle"),
-        Some(H2Item::Weapon("smg"))
-    );
-    assert_eq!(w("weapons\\pistol\\pistol"), Some(H2Item::Weapon("magnum")));
-    assert_eq!(
-        w("weapons\\plasma pistol\\plasma pistol"),
-        Some(H2Item::Weapon("plasma_pistol"))
-    );
-    assert_eq!(
-        w("powerups\\pistol ammo\\pistol ammo"),
-        Some(H2Item::Dropped)
-    );
-    assert_eq!(w("powerups\\health pack"), Some(H2Item::Dropped));
-    assert_eq!(
-        w("vehicles\\ghost\\ghost_mp"),
-        Some(H2Item::Vehicle("ghost"))
-    );
-    assert_eq!(w("something\\unknown"), None);
-    assert!(h2_name_matches(
-        "objects\\weapons\\rifle\\plasma_rifle\\plasma_rifle",
-        "plasma_rifle"
-    ));
-    assert!(!h2_name_matches(
-        "objects\\weapons\\rifle\\smg\\smg",
-        "plasma_rifle"
-    ));
-}
-
 fn mp() -> h1map::scenario::Multiplayer {
     use h1map::scenario::*;
     use h1map::{Group, TagId, TagRef};
@@ -169,13 +136,9 @@ fn mp() -> h1map::scenario::Multiplayer {
 }
 
 #[test]
-fn the_halo_2_sandbox_plan_maps_flags_and_items_and_says_what_it_drops() {
+fn the_spawn_points_and_flags_map_and_say_what_they_drop() {
     use crate::placements::*;
-    let names = [
-        vec!["weapons\\assault rifle\\assault rifle".to_string()],
-        vec!["powerups\\health pack".to_string()],
-    ];
-    let p = plan(&mp(), |i| names[i].clone());
+    let p = spawn_points_and_flags(&mp());
     assert_eq!(
         p.spawns,
         vec![Spawn {
@@ -193,55 +156,12 @@ fn the_halo_2_sandbox_plan_maps_flags_and_items_and_says_what_it_drops() {
             (H2Flag::TeleporterSource, 3)
         ]
     );
-    assert_eq!(p.items.len(), 1);
-    assert_eq!(p.items[0].item, H2Item::Weapon("smg"));
-    assert_eq!(p.items[0].respawn, 30);
-    assert_eq!(p.dropped.len(), 2, "{:?}", p.dropped);
+    assert_eq!(p.dropped.len(), 1, "{:?}", p.dropped);
     assert!(p.dropped[0].contains("RaceTrack"));
-    assert!(p.dropped[1].contains("health pack"));
 }
 
 #[test]
-fn roles_resolve_to_the_base_maps_collections() {
-    use crate::placements::resolve;
-    let tags: Vec<(String, String)> = [
-        ("weap", "objects\\weapons\\rifle\\smg\\smg"),
-        ("itmc", "multiplayer\\single_weapons\\plasma_rifle"),
-        ("itmc", "multiplayer\\single_weapons\\smg"),
-        ("vehc", "multiplayer\\vehicles\\warthog"),
-    ]
-    .iter()
-    .map(|(g, n)| (g.to_string(), n.to_string()))
-    .collect();
-    assert_eq!(
-        resolve(H2Item::Weapon("smg"), &tags),
-        Some("multiplayer\\single_weapons\\smg")
-    );
-    assert_eq!(
-        resolve(H2Item::Vehicle("warthog"), &tags),
-        Some("multiplayer\\vehicles\\warthog")
-    );
-    assert_eq!(resolve(H2Item::Weapon("needler"), &tags), None);
-    assert_eq!(resolve(H2Item::Dropped, &tags), None);
-}
-
-#[test]
-fn the_assault_rifle_becomes_the_battle_rifle_in_precision_variants() {
-    use crate::sandbox::h2_equivalent_precision;
-    let ar = "weapons\\assault rifle\\assault rifle";
-    assert_eq!(h2_equivalent(ar), Some(H2Item::Weapon("smg")));
-    assert_eq!(
-        h2_equivalent_precision(ar),
-        Some(H2Item::Weapon("battle_rifle"))
-    );
-    assert_eq!(
-        h2_equivalent_precision("weapons\\pistol\\pistol"),
-        Some(H2Item::Weapon("magnum"))
-    );
-}
-
-#[test]
-fn a_plan_replaces_the_base_scenarios_spawns_flags_and_items() {
+fn a_plan_replaces_the_base_scenarios_spawns_and_flags_and_empties_its_items() {
     use crate::apply::apply;
     use crate::placements::*;
     use scenario_edit::{BlockKind, Scenario, Value};
@@ -249,11 +169,6 @@ fn a_plan_replaces_the_base_scenarios_spawns_flags_and_items() {
     let mut base =
         map::Map::from_reader(Cursor::new(scenario_edit::fixture::fixture_at_end())).unwrap();
     let mut s = Scenario::read(&mut base).unwrap();
-    let tags: Vec<_> = base
-        .tags()
-        .iter()
-        .map(|t| (t.group, t.id, t.name.clone().unwrap_or_default()))
-        .collect();
     let plan = Plan {
         spawns: (0..5)
             .map(|i| Spawn {
@@ -268,25 +183,11 @@ fn a_plan_replaces_the_base_scenarios_spawns_flags_and_items() {
             kind: H2Flag::TeleporterSource,
             team: 3,
         }],
-        items: vec![
-            ItemSpawn {
-                position: [4.0, 4.0, 4.0],
-                facing: 0.25,
-                item: H2Item::Weapon("kit"),
-                respawn: 15,
-            },
-            ItemSpawn {
-                position: [0.0; 3],
-                facing: 0.0,
-                item: H2Item::Weapon("missing"),
-                respawn: 0,
-            },
-        ],
         ..Default::default()
     };
-    let done = apply(&mut s, &plan, &tags, &mut vec![]).unwrap();
-    assert_eq!(done.counts, [5, 1, 1]);
-    assert_eq!(done.unresolved.len(), 1);
+    let done = apply(&mut s, &plan).unwrap();
+    assert_eq!(done.counts, [5, 1, 0]);
+    assert!(done.unresolved.is_empty());
     assert_eq!(done.removed, 3, "two weapons and a scenery");
     // Saved through the editor's writer, read back from the bytes.
     let mut out = Cursor::new(Vec::new());
@@ -309,163 +210,7 @@ fn a_plan_replaces_the_base_scenarios_spawns_flags_and_items() {
         "the channel Halo 2 pairs by"
     );
     let e = BlockKind::NetgameEquipment;
-    assert_eq!(back.block(e).len(), 1);
+    assert!(back.block(e).is_empty());
     assert!(back.block(BlockKind::Weapons).is_empty());
-    assert_eq!(back.get(e, 0, "respawn time").unwrap(), Value::Int(15));
-    assert_eq!(back.get(e, 0, "position").unwrap(), Value::Vec3([4.0; 3]));
 }
 
-#[test]
-fn the_rocket_warthog_becomes_the_gauss_warthog() {
-    use crate::sandbox::{netgame_type, vehicle_class};
-    assert_eq!(
-        h2_equivalent("vehicles\\rwarthog\\rwarthog"),
-        Some(H2Item::Vehicle("warthog_gauss"))
-    );
-    assert_eq!(
-        h2_equivalent("vehicles\\warthog\\mp_warthog"),
-        Some(H2Item::Vehicle("warthog"))
-    );
-    let gauss = vehicle_class("warthog_gauss").unwrap();
-    assert_eq!((gauss.vehicle, gauss.variant), ("warthog", Some("gauss")));
-    // Netgame types as retail maps hold them.
-    assert_eq!(netgame_type(H2Item::Weapon("smg")), 0);
-    assert_eq!(netgame_type(H2Item::Equipment("frag_grenade")), 8);
-    assert_eq!(netgame_type(H2Item::Equipment("super_shield")), 9);
-    assert_eq!(netgame_type(H2Item::Vehicle("warthog")), 1);
-    assert_eq!(netgame_type(H2Item::Vehicle("warthog_gauss")), 1);
-    assert_eq!(netgame_type(H2Item::Vehicle("ghost")), 2);
-    assert_eq!(netgame_type(H2Item::Vehicle("banshee")), 4);
-    assert_eq!(netgame_type(H2Item::Vehicle("scorpion")), 3);
-}
-
-#[test]
-fn vehicles_without_a_collection_name_a_new_one_for_the_bases_vehicle() {
-    use crate::apply::{NewCollection, apply};
-    use crate::placements::*;
-    use map::{FourCC, TagId};
-    use scenario_edit::{BlockKind, Scenario, TagRef, Value};
-    use std::io::Cursor;
-    let mut base =
-        map::Map::from_reader(Cursor::new(scenario_edit::fixture::fixture_at_end())).unwrap();
-    let mut s = Scenario::read(&mut base).unwrap();
-    let mut tags: Vec<_> = base
-        .tags()
-        .iter()
-        .map(|t| (t.group, t.id, t.name.clone().unwrap_or_default()))
-        .collect();
-    // Vehicle tags but no collections, as Beaver Creek or (for the
-    // scorpion) Coagulation.
-    let scorpion = TagId(0xabcd_0101);
-    let warthog = TagId(0xabcd_0102);
-    tags.push((
-        FourCC(*b"vehi"),
-        scorpion,
-        "objects\\vehicles\\scorpion\\scorpion".into(),
-    ));
-    tags.push((
-        FourCC(*b"vehi"),
-        warthog,
-        "objects\\vehicles\\warthog\\warthog".into(),
-    ));
-    let at = |x: f32, item| ItemSpawn {
-        position: [x, 0.0, 0.0],
-        facing: 0.0,
-        item,
-        respawn: 0,
-    };
-    let plan = Plan {
-        spawns: vec![],
-        flags: vec![],
-        items: vec![
-            at(1.0, H2Item::Vehicle("scorpion")),
-            at(2.0, H2Item::Vehicle("warthog_gauss")),
-            at(3.0, H2Item::Vehicle("scorpion")),
-            at(4.0, H2Item::Vehicle("ghost")),
-        ],
-        ..Default::default()
-    };
-    // Two slots of tags the conversion frees; one is left over.
-    let (a, b) = (TagId(0xe000_0011), TagId(0xe001_0012));
-    let mut spare = vec![a, b, TagId(0xe002_0013)];
-    let done = apply(&mut s, &plan, &tags, &mut spare).unwrap();
-    assert_eq!(spare, [TagId(0xe002_0013)]);
-    assert_eq!(done.counts[2], 3);
-    assert_eq!(done.vehicles, 3);
-    assert_eq!(done.unresolved.len(), 1, "no ghost vehicle tag");
-    assert_eq!(
-        done.collections,
-        [
-            NewCollection {
-                name: "multiplayer\\single_vehicles\\scorpion".into(),
-                id: a,
-                vehicle: scorpion,
-                variant: Some("multiplayer"),
-                replaces: String::new(),
-            },
-            NewCollection {
-                name: "multiplayer\\single_vehicles\\warthog_gauss".into(),
-                id: b,
-                vehicle: warthog,
-                variant: Some("gauss"),
-                replaces: String::new(),
-            },
-        ]
-    );
-    let mut out = Cursor::new(Vec::new());
-    scenario_edit::save::write_patched(&mut base, &s, &mut out).unwrap();
-    let mut m = map::Map::from_reader(Cursor::new(out.into_inner())).unwrap();
-    let back = Scenario::read(&mut m).unwrap();
-    let e = BlockKind::NetgameEquipment;
-    let items: Vec<_> = (0..3)
-        .map(|i| {
-            (
-                back.get(e, i, "item").unwrap(),
-                back.get(e, i, "type").unwrap(),
-            )
-        })
-        .collect();
-    let vehc = |id| {
-        Value::Tag(TagRef {
-            group: FourCC(*b"vehc"),
-            id,
-        })
-    };
-    assert_eq!(
-        items,
-        [
-            (vehc(a), Value::Int(3)),
-            (vehc(b), Value::Int(1)),
-            (vehc(a), Value::Int(3)),
-        ]
-    );
-}
-
-#[test]
-fn halo_2_sandbox_vehicles_rise_by_their_depth_and_items_stay() {
-    use crate::placements::*;
-    let spawn = |item| ItemSpawn {
-        position: [1.0, 2.0, 3.0],
-        facing: 0.0,
-        item,
-        respawn: 0,
-    };
-    let mut p = Plan {
-        items: vec![
-            spawn(H2Item::Vehicle("ghost")),
-            spawn(H2Item::Weapon("smg")),
-            spawn(H2Item::Vehicle("wraith")),
-            spawn(H2Item::Vehicle("banshee")),
-        ],
-        ..Default::default()
-    };
-    // The ghost reaches 0.15 below its origin; the wraith's model is all
-    // above it (no lift); the banshee's model can't be read.
-    lift_vehicles(&mut p, |role| match role {
-        "ghost" => Some(0.15),
-        "wraith" => Some(-0.03),
-        _ => None,
-    });
-    let z: Vec<f32> = p.items.iter().map(|i| i.position[2]).collect();
-    assert_eq!(z, [3.15, 3.0, 3.0, 3.0]);
-}

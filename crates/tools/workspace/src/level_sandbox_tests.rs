@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 use std::io::Cursor;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use map::build::Block;
 use map::{FourCC, Map};
@@ -689,4 +690,101 @@ fn level_sandbox_the_vfs_builds_give_the_ids_they_build() {
     let other = levels.id("a10", "bb").unwrap().unwrap();
     assert_ne!(other, id);
     assert!(levels.image("bad", "bb").is_err());
+}
+
+/// What the game opens by file name: a level the store lacks, and a
+/// retail level in its own game, are the inner backend's; a Halo 1 level
+/// is found by its scenario's basename when its stem is another; each load
+/// is told with the entry it serves.
+#[test]
+fn level_sandbox_the_vfs_builds_serve_store_levels_by_file_name() {
+    use vfs::level_map::LevelBuilds as _;
+    let fx = fixture("vfs-names");
+    // A level whose stem is not its scenario's basename (a Custom Edition
+    // map's file name).
+    {
+        let mut store = h1store::Store::open(&fx.root).unwrap();
+        let a10 = tags::repo::TagSource::read(store.repo(), &k("scnr", A10)).unwrap().unwrap();
+        let key = k("scnr", "halo1\\levels\\ce\\island");
+        store
+            .repo()
+            .put(&LooseTag { key: key.clone(), body: a10.body })
+            .unwrap();
+        store
+            .add_level(h1store::LevelEntry {
+                stem: "island_v2".into(),
+                kind: h1store::LevelKind::Multiplayer,
+                source: h1store::SourceKind::CustomEdition,
+                sandbox: "bb".into(),
+                scenario: key,
+                variants: Default::default(),
+            })
+            .unwrap();
+    }
+    let seen: Arc<std::sync::Mutex<Vec<(String, Option<String>)>>> = Arc::default();
+    let log = Arc::clone(&seen);
+    let mut levels = SandboxLevels::new(
+        fx.root.clone(),
+        fx.images.clone(),
+        fx.set.clone(),
+        Vec::<crate::Loaded>::new(),
+    )
+    .on_served(Arc::new(move |name, entry| {
+        log.lock()
+            .unwrap()
+            .push((name.to_owned(), entry.map(|e| e.sandbox.clone())));
+    }));
+    // Not a level of the store: the disc's file.
+    assert_eq!(levels.id("mainmenu", "bb").unwrap(), None);
+    assert!(levels.image("mainmenu", "bb").unwrap().is_none());
+    // By its scenario's basename.
+    assert_eq!(levels.built_stem("island", NATIVE).unwrap().as_deref(), Some("island_v2"));
+    assert_eq!(levels.built_stem("ISLAND_V2", "aa").unwrap().as_deref(), Some("island_v2"));
+    let img = levels.image("island", NATIVE).unwrap().expect("built");
+    assert_eq!(Some(img.id), levels.id("island", NATIVE).unwrap());
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [
+            ("mainmenu".to_owned(), None),
+            ("island".to_owned(), Some("bb".to_owned())),
+        ]
+    );
+}
+
+#[test]
+fn level_sandbox_a_retail_level_in_its_own_game_is_not_built_by_the_vfs() {
+    use vfs::level_map::LevelBuilds as _;
+    let s = crate::level_tests::store("retail-vfs");
+    let own = Sandbox::parse(
+        "own.sandbox.yaml",
+        &AA.replace("sandbox: aa", "sandbox: own")
+            .replace("a\\", "invented\\")
+            .replace("name: A", "name: Own"),
+    )
+    .unwrap();
+    let mut store = tags::repo::TagRepo::create(&s.tags).unwrap();
+    for (_, key) in own.named() {
+        store.put(&plain(&key, &[])).unwrap();
+    }
+    let set = resolve(vec![own], &keys(&s.tags)).unwrap();
+    let mut levels = SandboxLevels::new(
+        s.tags.clone(),
+        s.images.clone(),
+        set,
+        Vec::<crate::Loaded>::new(),
+    );
+    for sandbox in [NATIVE, "own"] {
+        assert_eq!(levels.id("tiny", sandbox).unwrap(), None, "{sandbox}");
+        assert!(levels.image("Tiny", sandbox).unwrap().is_none(), "{sandbox}");
+    }
+    // A Halo 1 level of the same stem does not take the retail map's name.
+    let entries = s.tags.join("halo1").join("levels");
+    std::fs::create_dir_all(&entries).unwrap();
+    std::fs::write(
+        entries.join("tiny.toml"),
+        "stem = \"tiny\"\nkind = \"multiplayer\"\nsource = \"disc\"\nsandbox = \"own\"\nscenario = \"scnr:halo1\\\\tiny\"\n",
+    )
+    .unwrap();
+    assert!(h1store::LevelEntry::read(&s.tags, "tiny").unwrap().is_some());
+    assert_eq!(levels.built_stem("tiny", NATIVE).unwrap(), None);
 }

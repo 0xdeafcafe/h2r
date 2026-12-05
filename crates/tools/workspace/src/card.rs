@@ -302,10 +302,10 @@ pub fn default_camera(
 }
 
 /// Where a level's picture goes under `data_root`. A campaign level: its
-/// card, `campaigns/halo1/cards/<level>.png`. A multiplayer map: its
-/// package's `preview.png` in the import's metadata
-/// (`tags/halo1-mp/h1_<map>/`), and in `maps/h1_<map>/` when Studio's
-/// conversion made a package there.
+/// card, `campaigns/halo1/cards/<level>.png`. A multiplayer map:
+/// `preview.png` in its store level's folder
+/// (`tags/halo1/levels/<level>/`), which the map list reads as the
+/// level's package (`game_core::new_maps`).
 pub fn destinations(data_root: &Path, level: &str, kind: LevelKind) -> Vec<PathBuf> {
     let level = level.to_ascii_lowercase();
     match kind {
@@ -316,16 +316,13 @@ pub fn destinations(data_root: &Path, level: &str, kind: LevelKind) -> Vec<PathB
                 .join(content::names::CARDS_DIR)
                 .join(format!("{level}.png")),
         ],
-        LevelKind::Multiplayer => {
-            let package = format!("h1_{level}");
-            let store = content::store::tags_root(data_root);
-            let mut out = vec![tags::repo::converted::halo1_metadata(&store).join(&package).join(PREVIEW_FILE)];
-            let studio = data_root.join("maps").join(&package);
-            if studio.join(content::manifest::MANIFEST_FILE).is_file() {
-                out.push(studio.join(PREVIEW_FILE));
-            }
-            out
-        }
+        LevelKind::Multiplayer => vec![
+            content::store::tags_root(data_root)
+                .join("halo1")
+                .join("levels")
+                .join(&level)
+                .join(PREVIEW_FILE),
+        ],
     }
 }
 
@@ -401,7 +398,7 @@ pub fn build_native(
     let sandboxes = resolved_sandboxes(store, set)?;
     let l = level_ref(store, level)?;
     let target = target_of(NATIVE, &l, &sandboxes)?;
-    let kind = l.halo1.is_some().then(|| match l.cache_type {
+    let kind = l.halo1.is_some().then_some(match l.cache_type {
         map::CacheType::Campaign => LevelKind::Campaign,
         _ => LevelKind::Multiplayer,
     });

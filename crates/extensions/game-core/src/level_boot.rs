@@ -487,6 +487,9 @@ pub fn resolve_in(disc: &Path, data_root: Option<&Path>, name: &str, difficulty:
             if let Some(r) = data_root.and_then(|d| installed_request(d, disc, name, difficulty)) {
                 return Ok(r);
             }
+            if let Some(r) = data_root.and_then(|d| store_request(d, name, difficulty)) {
+                return Ok(r);
+            }
             // A level of the tags: a play copy in the map override folder
             // (Studio's open map, edits included) or a map of the tag store.
             let local = std::env::var_os("H2_MAP_DIR").map(std::path::PathBuf::from);
@@ -521,8 +524,8 @@ pub fn resolve_in(disc: &Path, data_root: Option<&Path>, name: &str, difficulty:
 /// A level of an installed campaign, called by its map name (`a30`) or
 /// scenario path: the start record's campaign id, map id and scenario path
 /// as [`crate::campaigns`] builds them, so the game opens
-/// `d:\maps\<map>.map`, which `vfs::CampaignMapsBackend` serves from the
-/// tag store for Halo 1 levels.
+/// `d:\maps\<map>.map`, which the VFS's level backend builds from the
+/// store for Halo 1 levels (`vfs::level_map`).
 pub fn campaign_request(built: &[cl::Built], name: &str, difficulty: Difficulty) -> Option<Request> {
     let n = name.trim().trim_end_matches(".map");
     built.iter().find_map(|b| {
@@ -550,6 +553,31 @@ fn installed_request(data_root: &Path, disc: &Path, name: &str, difficulty: Diff
     let (ms, _) = crate::campaigns::installed(data_root, &|m| names.iter().any(|n| n == m));
     let built = cl::build(&ms, &campaigns, &maps).ok()?;
     campaign_request(&built, name, difficulty)
+}
+
+/// A level of the store (`<data>/tags/halo1/levels/<stem>.toml`), called
+/// by its stem or its map's name: the game opens `d:\maps\<map>.map` (the
+/// scenario's basename), which the VFS's level backend builds for the
+/// sandbox in force (docs/tools/h1/asset-store.md, "Build on load"). The
+/// campaign and map ids are the options' default, `u32::MAX`.
+pub fn store_request(data_root: &Path, name: &str, difficulty: Difficulty) -> Option<Request> {
+    let n = name.trim().trim_end_matches(".map");
+    let level = crate::sandbox::store_levels(data_root)
+        .into_iter()
+        .find(|l| l.stem.eq_ignore_ascii_case(n) || l.map().eq_ignore_ascii_case(n))?;
+    if level.scenario.len() >= OPT_PATH_LEN as usize {
+        return None;
+    }
+    Some(Request {
+        name: level.map().to_owned(),
+        scenario: level.scenario.clone(),
+        campaign: u32::MAX,
+        map: u32::MAX,
+        difficulty,
+        kind: level.kind,
+        variant: None,
+        options: None,
+    })
 }
 
 fn kind_of(cache: map::CacheType) -> Option<Kind> {
@@ -1645,6 +1673,23 @@ mod tests {
         assert_eq!(none("gapeland"), None);
         assert_eq!(none(""), None);
         assert_eq!(none(r"..\gapeland"), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_store_level_boots_by_its_stem_or_its_map_name() {
+        let dir = std::env::temp_dir().join(format!("h2-store-request-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        crate::new_maps::tests::store_level(&dir, "island_ce", "multiplayer", r"levels\ce\island");
+        crate::new_maps::tests::store_level(&dir, "a30", "campaign", r"levels\a30\a30");
+        let get = |name| store_request(&dir, name, Difficulty::Heroic);
+        let island = get("island_ce").expect("by stem");
+        assert_eq!(get("ISLAND.map"), Some(island.clone()), "by its map's name");
+        assert_eq!((island.name.as_str(), island.scenario.as_str()), ("island", r"levels\ce\island"));
+        assert_eq!((island.kind, island.campaign, island.map), (Kind::Multiplayer, u32::MAX, u32::MAX));
+        let a30 = get("a30").unwrap();
+        assert_eq!((a30.kind, a30.difficulty), (Kind::Campaign, Difficulty::Heroic));
+        assert_eq!(get("b30"), None);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

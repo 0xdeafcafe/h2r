@@ -2,7 +2,7 @@
 
 Status: Design. Nothing here is built; the measurements behind it are in [notes/shared-map.md](notes/shared-map.md).
 Code: none. It changes `crates/tools/h1objects`, `crates/tools/h1convert`, `crates/formats/content`, `crates/runtime/vfs` and `crates/extensions/game`; each slice below names its files and tests.
-Switch: none new. The choice stays the setting `multiplayer.halo1_sandbox` ([multiplayer.md](../../tools/h1/multiplayer/multiplayer.md), "Halo 1 options").
+Switch: none new. The choice stays the setting `game.sandbox` ([asset-store.md](../../tools/h1/asset-store.md), "Settings").
 
 The question: should Halo 1's assets live in one shared map, so that the
 Halo 1 sandbox works on every map without building every map twice? The
@@ -161,8 +161,8 @@ into its Halo 2 view; its Halo 1 view takes its item plan from the
 Halo 1 scenario, as today. A retail Halo 2 map's Halo 1 view takes its
 plan from the reverse sandbox table (below). The VFS serves the base or
 the base with its layer by the game's choice, as
-`vfs::ContentVariants` does for the two files today
-(`crates/runtime/vfs/src/variants.rs`).
+`vfs::LevelMapBackend` does for (level, sandbox) today
+(`crates/runtime/vfs/src/level_map.rs`).
 
 **The appendix.** The pack's raw is written once to
 `<data>/halo1/halo1_shared.raw`, and the pack's tags point at it with
@@ -199,15 +199,14 @@ raised.
 - **The player.** Both multiplayer representations become the cyborg,
   with Halo 1's arms, so the Elite choice draws the cyborg.
 - **Health, precision and the HUD follow the sandbox, not the map
-  name.** `health::model_for_map` and `hud::style_for_map` key on the
-  `h1_` prefix today (`crates/extensions/game-core/src/health.rs`,
-  `crates/extensions/game-core/src/hud.rs`); they take the served view. The
+  name.** `health::model_for_map` and `hud::style_for_map` read the entry of
+  the image the level was served from (`crates/extensions/game-core/src/health.rs`,
+  `crates/extensions/game-core/src/hud.rs`, `game_core::sandbox::record`). The
   HUD pairs `hud_swap` reads come from the layer's manifest entry. The
   health model, Halo 2's physics and the health pack's powerup type are
   as decided in [health.md](health.md) and campaign.md §6.
-- **The options row.** "Halo 1 Options" shows on every multiplayer map
-  that has a Halo 1 view, not only on converted maps
-  (`crates/extensions/game-core/src/h1_options_row.rs`).
+- **The options row.** The "Sandbox..." row shows on every custom game
+  map (`crates/extensions/game-core/src/h1_options_row.rs`).
 - **The session.** The host's view is the map the session advertises;
   a guest resolves the same `MapId`, builds the layer if it has the
   pack, and otherwise is refused with the reason.
@@ -231,7 +230,7 @@ In order. Slices 3 and 4 are independent of each other; both need 2.
 | 4 | **Halo 2 and Map Pack maps.** The reverse table; layers made at import for every multiplayer map on the disc and in the Map Pack; health, precision, HUD and the options row keyed on the view. | Disc: every such map's Halo 1 view is under the tag memory bound of slice 0, every item and vehicle spawn names a pack collection or is in the printed left-out list, and every built-in variant's starting weapons are held by the cyborg's graph (`every_starting_weapon_is_held_by_the_halo1_player_graph`, over these maps). The unlayered map is byte-identical to the disc's. `game` tests: the row shows on a retail map with a view; `model_for_map` follows the view. |
 | 5 | **The session.** The view in the advertised `MapId`; a guest builds or is refused; the host bundle. | `live-hle` and `content` synthetic: a guest with the pack resolves the host's view; one without is refused by name. `host-data` tests: the bundle lists the appendix and layers. |
 | 6 | **Editor.** Open and save a Halo 1 view; palettes; shared references counted into the appendix. | `editor-core` and `studio` tests on synthetic maps with appendix pointers. |
-| 7 | **Campaign.** The Halo 2 assets level as a layer over the Halo 1 level, from one conversion; campaign raw repeated across levels moved to the appendix where it fits. | Disc: `crates/tools/h1campaign/tests/assets.rs` passes on the layered twins; the import runs 10 level conversions, not 20; a note entry with the installed size before and after. |
+| 7 | **Campaign.** The Halo 2 sandbox of a campaign level as a layer over the Halo 1 level, from one conversion; campaign raw repeated across levels moved to the appendix where it fits. | Disc: the import runs 10 level conversions; a note entry with the installed size before and after. |
 
 ## Interfaces
 

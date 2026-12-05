@@ -11,46 +11,24 @@ Part of [multiplayer.md](multiplayer.md).
 
 ## Converting a map (**Built**: `h1convert::convert`, `h2 h1 convert`)
 
-The library entry point, for the CLI and the editor:
-
-```rust
-let p = h1convert::convert::prepare(&h1, source_sha256, &mut base, Sandbox::Halo2)?;
-// p: placements, structure counts, what wasn't placed (a dry run's report)
-let done = h1convert::convert::convert(&h1, source_sha256, &mut base, Sandbox::Halo2)?;
-// done.name ("h1_beavercreek"), done.bytes (the map), done.manifest
-```
-
-`convert(h1, source_sha256, base, sandbox)` takes the Halo 1 map's file
-hash as well as the map (the `[origin]` below needs it, and `H1Map` holds
-the inflated bytes, not the file). It is `prepare`, then the MOPP code
-from `convert::structure_mopp`, then `Prepared::build`.
-`structure_mopp` calls `mopp::build_structure(&bsp)`
-([mopp.md](../../../formats/mopp/mopp.md)). `prepare` and `convert` with
-`Sandbox::Halo1` return `Error::Halo1Sandbox`: the Halo 1 sandbox is
-`convert::halo1::{prepare_halo1, convert_halo1}`, which take the objects'
-converter (`h1objects::sandbox::Objects::new(&h1, &Base::read(&mut base)?)`;
-below, "Halo 1 sandbox"). `h2 h1 convert` and the editor call it.
-
-```sh
-cargo h2 h1 convert disc/halo1.iso beavercreek --out ~/h2-h1maps [--sandbox h2] [--base beavercreek] [--disc disc/halo2.iso] [--force]
-cargo h2 h1 convert path/to/beavercreek.map --dry-run
-```
-
-Multiplayer maps are written **fresh** by default (`--pinned` writes a
-pinned map), and so does `h2 import halo1`: the same map with **nothing
-pinned**: every tag is rebuilt as a tree, and the base's raw resources, sound
-chunks and low-detail bitmaps are copied, so nothing depends on the base's
-file layout. The scenario is built from its blocks. See
-[tag-schema.md](../../../formats/tags/tag-schema.md), "Fresh maps". The output path
-and manifest are the same as without it:
-
-```sh
-cargo h2 h1 convert disc/halo1.iso bloodgulch --out ~/h2-h1maps [--pinned]
-```
+A multiplayer map is converted once, by `h2 import halo1`, into the tag
+store as assets, a scenario and its BSPs, and a level entry
+(`<data>/tags/halo1/levels/<stem>.toml`;
+[asset-store.md](../asset-store.md), [asset-store-levels.md](../asset-store-levels.md)).
+No map file is written at import: the game builds the map when the level
+opens, for the sandbox in force. `h1convert::convert::Prepared::level_set`
+is the conversion's entry for a level (its MOPP code from
+`convert::structure_mopp`, `mopp::build_structure`,
+[mopp.md](../../../formats/mopp/mopp.md)); `convert::halo1::prepare_halo1`
+takes the objects' converter
+(`h1objects::sandbox::Objects::new`). A level's tags are written **fresh**:
+every tag is rebuilt as a tree, and the base's raw resources, sound chunks
+and low-detail bitmaps are copied, so nothing depends on the base's file
+layout. The scenario is built from its blocks. See
+[tag-schema.md](../../../formats/tags/tag-schema.md), "Fresh maps".
 
 **Pinned maps drop what nothing reaches** (`h1convert::fresh::prune_pinned`,
-in `Prepared::assemble`, so both the `--pinned` map and the fresh build's
-intermediate). A pinned map keeps the base's metadata where it is and puts
+in `Prepared::assemble`, so the fresh build's intermediate). A pinned map keeps the base's metadata where it is and puts
 every built tag after it, so it holds all of Coagulation's retail tags
 (546 effects, 708 bitmaps) beside the conversion's; Blood Gulch's Halo 1
 sandbox with Halo 1's effects and sounds would be 0x634000 of the
@@ -246,154 +224,43 @@ rendered from the level** (`h2 h1 cards`,
 [level-cards.md](../level-cards.md)): `preview.png` in the package at
 880x828, which the manifest's `image` names once it is there.
 
-The Halo 1 map is a `.map` file or a disc and a map name; the base comes
-from the Halo 2 disc (`--disc`, else `$H2_DISC`, else `disc/halo2.iso`).
-It prints the structure (clusters, vertices, triangles, materials), the
-placements and what wasn't placed, then writes the package
-`DIR/h1_<map>/`: `manifest.toml` and the variant's map at
-`<sandbox>/h1_<map>.map` (`h2/h1_beavercreek.map`). A second run with the
-other sandbox adds its variant to the same manifest. `--dry-run` does
-everything but write and prints what it would write.
-
-**Manifest.** The standalone export uses one `[[variant]]` per sandbox
-with a relative file name, hash and origin. The automatic import keeps
-that metadata under `<data>/tags/halo1-mp/h1_<map>/` and stores each
-sandbox's map as a separate level. The file names shown here describe
-the standalone export.
-
-```toml
-[package]
-format = 1
-name = "Battle Creek"
-
-[base]
-map = "h1_beavercreek"
-derived = true
-
-[list]
-base = "beavercreek"
-
-[[variant]]
-file = "h2/h1_beavercreek.map"
-sha256 = "<the map's SHA-256>"
-origin = { game = "halo1", map = "beavercreek", sandbox = "h2", source_sha256 = "<the Halo 1 map file's SHA-256>" }
-
-[[variant]]
-file = "h1/h1_beavercreek.map"
-sha256 = "..."
-origin = { game = "halo1", map = "beavercreek", sandbox = "h1", source_sha256 = "..." }
-```
-
-`content::Manifest` holds them (`variants`, `content::Variant`,
-`content::Origin`; `sha256` is ours beyond the editor's form, which
-ignores it). A variant package is derived and has no `[[patch]]`;
-sandboxes are `h1` or `h2`, one variant each. `Manifest::select_variant`
-gives the plain derived manifest of one variant (its file as the one
-layer), so each variant has its own `MapId` from its bytes, and `origin`
-is in no `MapId`. The resolver (`content::Library`) loads the default
-variant: `h1` if the package has it, else the first. Retail-style and
-other manifests parse and resolve unchanged (the existing content
-tests).
-
-**The setting (Built):** `multiplayer.halo1_sandbox` in
-`boot::setting_defs` (`HALO1_SANDBOX`: `h1` default or `h2`, `Live`,
-`H2_HALO1_SANDBOX`). `boot::new_maps::install` reads it at boot and
-writes that variant of each converted map into its content directory
-(`new_maps::tests::a_converted_map_installs_the_sandbox_the_setting_names`);
-a change after boot reaches `boot::h1_variants` through the setting's
-change callback (`h1_options::install_switches`) and counts from the
-map's next load (below). It is not on the Settings or Video screens: it
-is chosen on the Halo 1 options screen ("Halo 1 options" below).
-`h2 settings set multiplayer.halo1_sandbox h2` and `settings.toml` set it
-too.
-
 ## Halo 1 options (**Built**, tests only: `boot::h1_options`, `boot::h1_options_row`)
 
-The per-game Halo 1 or Halo 2 choices (`h1_options::OptionRow`: a
-two-choice setting, its label and what each choice means). On the
-multiplayer page the rows are `setting:` rows of its doc,
-`content/ui/screens/h1-options.yaml`; on the campaign's Skulls page they
-are the skulls page's rows. Adding an option is a setting in
-`setting_defs` (choices 1 Halo 1, 2 Halo 2), an `OptionRow`, a row of
-the doc for a multiplayer option, and a switch in `h1_options::switch`.
+The one per-game choice is the sandbox: `game.sandbox` (`native` default,
+`halo1`, `halo2`), a "Sandbox" row on the pregame pages. The settings, the
+build on load and the data table are in
+[asset-store.md](../asset-store.md) ("Settings", "The sandbox table").
 
-| Row | Setting | Where | Switch |
-|---|---|---|---|
-| Sandbox | `multiplayer.halo1_sandbox` (`H2_HALO1_SANDBOX`) | multiplayer | `h1_variants::set_mp_sandbox` |
-| Assets | `campaign.halo1_assets` (`H2_HALO1_ASSETS`) | campaign | `h1_variants::set_campaign_assets` |
-| HUD | `halo1.hud` (`H2_HALO1_HUD`) | both | `hud::set_choice` |
+| Where | What |
+|---|---|
+| `game_core::h1_options`, `content/ui/screens/h1-options.yaml` | the options screen (`h1-options`, the shared settings dialog, `h1_options::page`): the lobby's Quick Options look, header, one "Sandbox" row; left or right changes it, A opens the value picker that explains the choices, B backs out |
+| `game_core::h1_options_row` | the Game Setup dialog's "Sandbox..." row (squad settings, screen 23; list ctor `0x2bb4d2`, row text `0x2bb74f`, row chosen `0x2bb801`), under Quick Options, above the "Switch To:" rows; shown for every custom game map. Only custom lobbies have Change Map (action 0), so only they get the row |
+| the campaign's Skulls page | a "Sandbox" row under Start Level, above the skulls; it opens even with no skull collected. A opens the same value picker |
 
-- **Multiplayer:** the pregame Game Setup dialog (squad settings, screen
-  23; list ctor `0x2bb4d2`, row text `0x2bb74f`, row chosen `0x2bb801`)
-  gets a "Halo 1 Options" row under Quick Options, above the "Switch
-  To:" rows (Change Map 0, Change Rules 1, Quick Options 4, Switch To 6
-  to 8, from the row text table `0x2bb74f`), when the lobby's map
-  (`0x51098c`, set by `0x19a6f2`) is a converted map: its content
-  package's `h2recomp-map.toml` names an `h1_` map
-  (`h1_options_row::converted_map_name`). Only custom lobbies have Change
-  Map (action 0), so only they get the row. Choosing it opens the
-  options screen (`h1-options`, the shared settings dialog,
-  `h1_options::page`) on the dialog's own window and slot, the way the
-  skulls row opened its page. The screen is the lobby's Quick Options
-  inside and out (docs/extensions/game/ui-builder.md "The settings dialog"): its
-  panel, its header ("HALO 1 OPTIONS"), its `setting_lists` list with
-  each row's name left and its choice alone in the value column
-  ("Sandbox  Halo 1"), and the legend in its footer. Its top is the same
-  at every focus: the helmet in Quick Options' game type picture, "This
-  Halo 1 map", and the Game Setup row's help ("Play this Halo 1
-  map with Halo 1's weapons and HUD, or Halo 2's."). The
-  focused row's help is under the rows. Left or right changes a row; A
-  opens the value picker, which explains the option and both choices
-  (the row's `explain`); B backs out.
-- **Campaign:** a Halo 1 level's Skulls page (after the difficulty,
-  docs/extensions/game/skulls.md "The page") lists Assets and HUD under Start
-  Level, above the skulls, and opens even with no skull collected.
-  A opens the same value picker for either option; left and right do
-  nothing there.
-- Each choice is saved to `settings.toml` at once and applies from the
-  next game or level load; an environment variable locks it ("locked").
-- **HUD:** `boot::hud` is the switch only: each game start picks
-  `HudStyle::Halo1` on a Halo 1 map (an `h1_` map or a Halo 1 campaign
-  level) with Halo 1's chosen, else Halo 2's, and logs
-  `hud: <map>: Halo 1 HUD`. `boot::hud_swap` draws it: at game
-  activation it points the converted owners' HUD references at Halo 1's
-  or Halo 2's `nhdt` by the same rule (docs/extensions/h1-runtime/hud.md).
+The choice is saved to `settings.toml` at once and applies from the
+level's next load; `--set game.sandbox=<id>` sets it for one run of
+`h2 play` or `serve`.
 
-**Serving the chosen sandbox (Built, tests only).** The choice is
-`boot::h1_variants` (`set_mp_sandbox`, set from the setting at boot and
-by the pregame screen's row). 1.0 opens a new map from its content
-package, `T:\$c\<offer>\h1_<map>.map` (map-pack.md "Loading"), which
-`boot::new_maps` registers that path and both store entries in
-`vfs::ContentVariants`. `vfs::VariantFiles` serves the selected sandbox
-from the store when the file opens. A missing sandbox produces an error
-that names its level.
+**Serving the chosen sandbox.** 1.0 opens a new map from its content
+package, `T:\$c\<offer>\<map>.map` ([map-pack.md](../../../formats/content/map-pack.md),
+"Loading"); the vfs level backend (`vfs::LevelMapBackend`,
+`crates/runtime/vfs/src/level_map.rs`) answers that path and
+`d:\maps\<map>.map` for a store level, building the image for (level,
+sandbox) on open. Over the data partition, `boot::map_slots` reads content
+package slots (`t:\$c\<offer>\<map>.map`, `map_slots::slot_file`); the
+game's cached copy of a level whose sandbox changed is dropped
+(`Backend::map_changed`) and the next load copies the new image.
 
-- A file open keeps its variant until its last handle closes
-  (`opened`, `closed`).
-- `map_changed` is true for a closed map last opened in the other
-  variant. `boot::map_slots` reads content package slots too
-  (`t:\$c\<offer>\<map>.map`, `map_slots::slot_file`), so the game's
-  cached copy of the old variant (slot 3) is dropped once that slot isn't
-  the current map's, and the next load copies the chosen one.
-- `health::set_halo1_sandbox` follows the switch, so the health model and
-  the precision hook (`boot::precision`) are the chosen sandbox's at the
-  next game start.
-- `map_id` of the path is the served variant's `MapId`. The map probe the
-  Live advertisement and telemetry use asks for `d:\maps\<map>.map`, which
-  a new map has none of, so they send no `MapId` for a converted map.
-  A guest loads its own setting's
-  variant: the host's choice is not carried to guests (not solved).
-- The other variant's file is served as the package has it; its hash is
-  checked at import, not again when the choice switches to it.
+- Health and the HUD follow the entry of the image the level was served
+  from (`game_core::sandbox::record`, `loaded`;
+  [health.md](../../../extensions/h1-runtime/health.md),
+  [hud.md](../../../extensions/h1-runtime/hud.md)). The precision hook
+  (`boot::precision`) is the chosen sandbox's.
+- The map probe the Live advertisement and telemetry use asks for
+  `d:\maps\<map>.map`; a store level has no retail `MapId`, so they send
+  none for it. A guest builds its own setting's sandbox: the host's choice
+  is not carried to guests (not solved).
 
-Tests: `vfs` `variants::tests::the_served_variant_follows_the_choice_at_the_next_open`,
-`boot` `new_maps::tests::a_converted_map_is_served_in_the_sandbox_chosen_per_game`
-(the install's table through a whole `Vfs`),
-`map_slots::tests::a_content_package_slot_names_its_file_on_the_data_partition`,
-`h1_variants::tests`.
-
-**One list ID per map (Built).** `content::Package::list_key` is
-`Manifest::variants_key` for a package with variants (from its origin's
-game and map), else its `MapId`; `boot::new_maps` derives list IDs from
-it, so a converted map keeps its list ID and content folder whichever
-sandbox is installed (`new_maps::tests::a_converted_map_installs_the_sandbox_the_setting_names`).
+**One list entry per level.** `game_core::new_maps` offers one content
+entry per multiplayer level of the store (`Report::levels`), under the
+scenario's basename; a map name the disc or the Map Pack has is skipped.

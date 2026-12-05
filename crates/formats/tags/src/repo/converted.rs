@@ -85,16 +85,3 @@ pub fn verified(store: &Path, mark: &Marked, converter: &str) -> Option<Sha256> 
     let hash = mark.file.parse().ok()?;
     (mark.converter == converter && is_stored(store, &mark.stem, &hash)).then_some(hash)
 }
-
-/// Metadata for the Halo 1 multiplayer map list, indexed by the guest map name.
-pub fn halo1_metadata(store: &Path) -> PathBuf {
-    store.join("halo1-mp")
-}
-
-pub fn halo1_mp_stem(map: &str, sandbox: &str) -> String {
-    format!("{map}_{sandbox}")
-}
-
-pub fn halo1_campaign_stem(map: &str, sandbox: &str) -> String {
-    format!("halo1_campaign_{map}_{sandbox}")
-}

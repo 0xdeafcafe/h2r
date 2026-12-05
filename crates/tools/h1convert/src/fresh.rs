@@ -1,9 +1,9 @@
-//! A converted multiplayer map with **nothing pinned** (`h1 convert
-//! --fresh`).
+//! A converted multiplayer map's tags with **nothing pinned**, for the tag
+//! store ([`Prepared::level_set`], [`crate::level`]).
 //!
-//! The pinned conversion ([`Prepared::build`]) keeps the base map's file
-//! and metadata image and changes tags inside it. A fresh map starts from
-//! an empty [`TagSet`] (no [`map::build::PinnedImage`]) that takes the
+//! The pinned conversion ([`Prepared::pinned_set`]) keeps the base map's
+//! file and metadata image and changes tags inside it. A fresh set starts
+//! from an empty [`TagSet`] (no [`map::build::PinnedImage`]) that takes the
 //! pinned set's index as it is (same slots, names, datums and string
 //! table), so no reference needs rewriting, and gives every tag a payload
 //! the builder lays out itself:
@@ -16,11 +16,9 @@
 //! | `ugh!` | [`h1_assets::sounds::gestalt::SoundGestalt`], chunks' local raw copied |
 //! | converted tags (structure, lightmap, collections, objects) | as the conversion built them |
 //!
-//! That set, pruned to what the scenario reaches ([`prune`]), gives the
-//! scenario and BSP to the map written: built from scratch
-//! ([`crate::scratch`]), the base's tags read by path, only what is
-//! reached. A map that cannot be built from scratch is an error; the
-//! pruned set is never written.
+//! That set, pruned to what the scenario reaches ([`prune`]), is the
+//! level's set: [`crate::level::to_loose`] takes its scenario, BSP and the
+//! tags only the level has into the store. It is never built as a map.
 
 use std::io::{Cursor, Read, Seek};
 
@@ -30,14 +28,14 @@ use map::{FourCC, Map, TagId};
 use tags::schema::transplant::Unpinner;
 use tags::schema::{Field, Relocator, Schema};
 
-use crate::convert::{Prepared, map_name};
+use crate::convert::Prepared;
 use crate::{Error, Result};
 
 /// `scnr` BSP descriptors: block field and element size.
 const BSPS: u32 = 0x210;
 const BSP: u32 = 0x44;
 
-/// What [`Prepared::build_fresh`] did.
+/// What [`Prepared::level_set`]'s unpinning did.
 #[derive(Debug, Clone, Default)]
 pub struct FreshReport {
     /// Tags turned from pinned bytes into built trees.
@@ -77,47 +75,22 @@ pub struct FreshReport {
     /// Tags the schema cannot move, left without data, and why
     /// ([`check_refused`]).
     pub refused: Vec<(TagId, String)>,
-    /// The map from scratch ([`crate::scratch`]): always there after
-    /// [`Prepared::build_fresh`], which fails when the map cannot be built
-    /// so.
-    pub scratch: Option<crate::scratch::ScratchReport>,
     /// The base's tags the pinned map it is read from dropped
     /// ([`prune_pinned`]), before [`Self::pruned`].
     pub pinned_pruned: Pruned,
 }
 
-/// A fresh map.
-#[derive(Debug, Clone)]
-pub struct Fresh {
-    /// `h1_<map>`.
-    pub name: String,
-    /// The map file.
-    pub bytes: Vec<u8>,
-    /// What was done.
-    pub report: FreshReport,
-    /// The precision swaps' collections, as this map's datums (for
-    /// [`Prepared::manifest_with`]).
-    pub precision: Vec<(TagId, TagId)>,
-    /// The HUD pairs (owner, Halo 1 HUD, Halo 2 HUD), as this map's datums.
-    pub hud: Vec<[TagId; 3]>,
-}
-
-/// The conversion before any map is written: the pinned set and its map's
-/// bytes, and the fresh set pruned to what the scenario reaches.
+/// The conversion before any map is written: the pinned set, and the
+/// fresh set pruned to what the scenario reaches.
 struct Parts {
     pinned: TagSet,
-    bytes: Vec<u8>,
     fresh: TagSet,
-    report: FreshReport,
-    keep: Vec<TagId>,
-    huds: Vec<[TagId; 3]>,
 }
 
 impl Prepared {
     /// The level's own tags as a set, for the tag store
-    /// ([`crate::level::to_loose`]): what [`Prepared::build_fresh`] gives
-    /// its from-scratch build, without building any map. `scenario` is the
-    /// Halo 1 scenario's path.
+    /// ([`crate::level::to_loose`]), without building any map. `scenario`
+    /// is the Halo 1 scenario's path.
     pub fn level_set<R: Read + Seek>(
         &self,
         base: &mut Map<R>,
@@ -131,25 +104,6 @@ impl Prepared {
             from_level,
             scenario: scenario.to_owned(),
         })
-    }
-
-    /// The converted map with nothing pinned (see the module docs).
-    pub fn build_fresh<R: Read + Seek>(&self, base: &mut Map<R>, mopp: &[u8]) -> Result<Fresh> {
-        let Parts {
-            pinned,
-            bytes,
-            fresh,
-            report,
-            keep,
-            huds,
-        } = self.parts(base, mopp)?;
-        // Then from scratch: the base's tags by path, only what is reached,
-        // on a dense index. The pruned set gives the scenario and BSP; it is
-        // never written, so a map that cannot be built from scratch fails.
-        let (set, r) = from_scratch(base, &pinned, &bytes, &fresh, &keep).map_err(|e| {
-            Error::Fresh(format!("{}: not built from scratch: {e}", self.h1_name))
-        })?;
-        self.finish_fresh(set, r, &fresh, huds, report)
     }
 
     fn parts<R: Read + Seek>(&self, base: &mut Map<R>, mopp: &[u8]) -> Result<Parts> {
@@ -175,103 +129,14 @@ impl Prepared {
         if !self.fixtures.placements.is_empty() {
             put_fixtures(&mut fresh, &self.fixtures)?;
         }
-        // The precision swaps' collections are named by no placement: kept
-        // for `boot::precision` to swap in at game start.
-        // So is each owner's Halo 2 HUD, for `boot::hud_swap` (docs/extensions/h1-runtime/hud.md).
-        let huds = self.hud_swaps();
-        let mut keep: Vec<TagId> = self.applied.precision.iter().map(|p| p.1).collect();
-        keep.extend(huds.iter().map(|h| h[2]));
+        // Each owner's Halo 2 HUD is named by no placement: kept for
+        // `boot::hud_swap` (docs/extensions/h1-runtime/hud.md).
+        let keep: Vec<TagId> = self.hud_swaps().iter().map(|h| h[2]).collect();
         report.pruned = prune(&mut fresh, base.index_slots() as usize, &keep);
         check_refused(&mut fresh, &report)?;
         drop(src);
-        Ok(Parts {
-            pinned,
-            bytes,
-            fresh,
-            report,
-            keep,
-            huds,
-        })
+        Ok(Parts { pinned, fresh })
     }
-
-    fn finish_fresh(
-        &self,
-        set: TagSet,
-        r: crate::scratch::ScratchReport,
-        fresh: &TagSet,
-        huds: Vec<[TagId; 3]>,
-        mut report: FreshReport,
-    ) -> Result<Fresh> {
-        // The swaps' datums, in the new index (the manifest's).
-        let key = |s: &TagSet, d: TagId| {
-            let slot = s.slots.get(d.index())?;
-            let t = slot.tag.as_ref().filter(|t| t.id == d)?;
-            Some((t.group, slot.name.clone()))
-        };
-        let by_key: std::collections::HashMap<_, TagId> = set
-            .slots
-            .iter()
-            .filter_map(|s| s.tag.as_ref().map(|t| ((t.group, s.name.clone()), t.id)))
-            .collect();
-        let new = |d: TagId| key(fresh, d).and_then(|k| by_key.get(&k).copied());
-        let precision = self
-            .applied
-            .precision
-            .iter()
-            .map(|&(a, b)| Some((new(a)?, new(b)?)))
-            .collect::<Option<Vec<_>>>()
-            .ok_or_else(|| Error::Fresh("a precision swap's tag left out".into()))?;
-        let hud = huds
-            .iter()
-            .map(|h| Some([new(h[0])?, new(h[1])?, new(h[2])?]))
-            .collect::<Option<Vec<_>>>()
-            .ok_or_else(|| Error::Fresh("a HUD pair's tag left out".into()))?;
-        report.scratch = Some(r);
-        let (bytes, _) = set.build()?;
-        Ok(Fresh {
-            name: map_name(&self.h1_name),
-            bytes,
-            report,
-            precision,
-            hud,
-        })
-    }
-}
-
-/// The map from scratch ([`crate::scratch`]): `base`'s tags (the retail
-/// map) and the conversion's (`pinned`, built as `bytes`) read by path,
-/// with `fresh`'s scenario and BSP.
-fn from_scratch<R: Read + Seek>(
-    base: &mut Map<R>,
-    pinned: &TagSet,
-    bytes: &[u8],
-    fresh: &TagSet,
-    extra: &[TagId],
-) -> Result<(TagSet, crate::scratch::ScratchReport)> {
-    use crate::scratch::{LevelSource, build, changed, file_bytes, low_detail};
-    use tags::repo::{MapSource, SharedFiles};
-    let repo = |e: tags::repo::Error| Error::Fresh(format!("from scratch: {e}"));
-    let schema = Schema::builtin();
-    let from_level = changed(base, pinned);
-    let low = low_detail(base)?;
-    let file = file_bytes(base)?;
-    let mut shared_base = SharedFiles::default();
-    shared_base.unread_ok = true;
-    let mut shared_level = SharedFiles::default();
-    shared_level.unread_ok = true;
-    let base_map = Map::from_reader(Cursor::new(&file[..]))?;
-    let level_map = Map::from_reader(Cursor::new(bytes))?;
-    let mut level = MapSource::new(schema, level_map, &mut shared_level).map_err(repo)?;
-    let grown = grown(pinned);
-    level.add_regions(grown.arrays);
-    level.add_replaced(grown.replaced);
-    let mut src = LevelSource {
-        base: MapSource::new(schema, base_map, &mut shared_base).map_err(repo)?,
-        level,
-        from_level,
-    };
-    let from_level = src.from_level.clone();
-    build(&mut src, fresh, &MULTIPLAYER, extra, &from_level, low)
 }
 
 /// The pinned tags of a set an edit grew past their own bytes, from
@@ -310,6 +175,7 @@ pub fn grown(pinned: &TagSet) -> Grown {
             .collect(),
     }
 }
+
 
 /// `src`'s string-ID table as `fresh`'s. The trees [`unpin_all`] reads
 /// from `src` keep its string-ID words, and its table is the set's with

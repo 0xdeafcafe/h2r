@@ -641,7 +641,8 @@ pub(crate) fn matching_server_copy(
 }
 
 /// The `MapId` of a whole-file override of map `map`.
-pub(crate) fn override_id(map: &str, file: &Path) -> std::io::Result<content::MapId> {
+#[cfg(test)]
+fn override_id(map: &str, file: &Path) -> std::io::Result<content::MapId> {
     let mut f = File::open(file)?;
     let len = f.metadata()?.len();
     opened_override_id(map, &mut f, len)

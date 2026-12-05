@@ -1,11 +1,10 @@
-//! The Halo 1 sandbox of a converted multiplayer map: the objects a map's
-//! spawns name, converted with [`Converter`], for
-//! `h1convert::convert::halo1::prepare_halo1`.
+//! The objects a converted multiplayer map's spawns name, converted with
+//! [`Converter`], for `h1convert::convert::halo1::prepare_halo1`.
 //!
 //! ```ignore
 //! let base = Base::read(&mut base_map)?;
 //! let mut objects = Objects::new(&h1, &base);
-//! let done = h1convert::convert::halo1::convert_halo1(&h1, sha, &mut base_map, &mut objects)?;
+//! let p = h1convert::convert::halo1::prepare_halo1(&h1, sha, &mut base_map, &mut objects)?;
 //! ```
 
 use h1convert::convert::halo1::{Halo1Objects, HudTag, ObjectTags};

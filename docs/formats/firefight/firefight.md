@@ -851,8 +851,8 @@ default, `firefight_kit::Config::dropship`):
   (`transplant::add`, a `vehi` root; the command adds Outskirts,
   `03a_oldmombasa`, as a donor when the disc has it and no class named it).
   A map built from Halo 1's campaign already holds Halo 1's Covenant
-  dropship (the Spirit, `vehicles\c_dropship\c_dropship`; `h1campaign::h2assets`
-  keeps it as a set piece) and uses it with no donor. `auto` takes the
+  dropship (the Spirit, `vehicles\c_dropship\c_dropship`, a set piece the
+  sandbox leaves the level's own) and uses it with no donor. `auto` takes the
   Spirit, then a Phantom the map holds, then a donor's; with none to be had it
   builds the kit as before and says why. `phantom` and `spirit`
   fail when their ship cannot be had; `none` writes nothing.
