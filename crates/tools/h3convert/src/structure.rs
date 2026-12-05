@@ -336,6 +336,15 @@ pub(crate) fn resource_of(zone: &Zone, owner: H3Id, datum: u32, what: &str) -> R
     Ok(index)
 }
 
+/// A structure mesh carries no side stream: the structure step has no
+/// place to name one, so one is unsupported.
+fn structure_streams(m: &geometry::Mesh) -> Result<()> {
+    match m.left_out.first() {
+        Some(w) => Err(Error::Unsupported(format!("a structure mesh with {w}"))),
+        None => Ok(()),
+    }
+}
+
 /// The Halo 2 part kind of a Halo 3 render method group.
 pub fn part_kind(group: FourCc) -> u16 {
     match &group.0.to_be_bytes() {
@@ -653,6 +662,7 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
             continue;
         }
         let m = geometry::decode_mesh(&buffers, mesh(mi)?, None, None)?;
+        structure_streams(&m)?;
         let tex = lit_clusters.get(c).copied().filter(|&t| t >= 0);
         add(Source::Cluster(c), c as u16, m, None, tex, &mut pieces)?;
     }
@@ -683,6 +693,7 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
             None
         };
         let m = geometry::decode_mesh(&buffers, mesh(d.mesh)?, Some(k), uv)?;
+        structure_streams(&m)?;
         let cluster = cluster_of(&cluster_boxes, p.sphere.0);
         let tex = lit_instances.get(i).copied().filter(|&t| t >= 0);
         add(Source::Instance(i), cluster, m, Some(p), tex, &mut pieces)?;
