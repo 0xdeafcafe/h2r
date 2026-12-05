@@ -707,14 +707,43 @@ pub fn eye_camera_at_scale(base: &RenderCamera, eye: EyePose, metres_per_unit: f
     let (Some((r, u, f)), Some(xy)) = (basis(base), lens(eye.2)) else { return *base };
     let map = |v: [f32; 3]| axpy(-v[2], f, axpy(v[1], u, [r[0] * v[0], r[1] * v[0], r[2] * v[0]]));
     let (q, p, fov) = (eye.0, eye.1, eye.2);
+    let (forward, up) = limit_pitch(map(rotate(q, [0.0, 0.0, -1.0])), map(rotate(q, [0.0, 1.0, 0.0])));
     RenderCamera {
         position: axpy(1.0 / metres_per_unit, map(p), base.position),
-        forward: map(rotate(q, [0.0, 0.0, -1.0])),
-        up: map(rotate(q, [0.0, 1.0, 0.0])),
+        forward,
+        up,
         fov: fov[2] - fov[3],
         projection_xy: Some(xy),
         ..*base
     }
+}
+
+/// The most an eye's forward may point up or down of level, radians (89
+/// degrees): the composed view never flips over the vertical.
+pub const EYE_PITCH_LIMIT: f32 = 89.0 * std::f32::consts::PI / 180.0;
+
+/// `forward` and `up` turned about the camera's right axis until `forward`
+/// is within [`EYE_PITCH_LIMIT`] of level; unchanged when it already is.
+fn limit_pitch(forward: [f32; 3], up: [f32; 3]) -> ([f32; 3], [f32; 3]) {
+    let Some(f) = norm(forward) else { return (forward, up) };
+    let pitch = f[2].clamp(-1.0, 1.0).asin();
+    if pitch.abs() <= EYE_PITCH_LIMIT {
+        return (forward, up);
+    }
+    // The camera's right: horizontal, unless it looks straight up or down,
+    // where its own up gives it.
+    let right = if f[0].hypot(f[1]) > 1e-3 { cross(f, [0.0, 0.0, 1.0]) } else { cross(f, up) };
+    let Some(axis) = norm(right) else { return (forward, up) };
+    // Rotating by `delta` about `axis` (= right, for a camera upright
+    // enough) moves the pitch by `delta`; Rodrigues for `forward` and `up`.
+    let delta = pitch.signum() * EYE_PITCH_LIMIT - pitch;
+    let (sn, cs) = delta.sin_cos();
+    let spin = |v: [f32; 3]| {
+        let k = cross(axis, v);
+        let d = axis[0] * v[0] + axis[1] * v[1] + axis[2] * v[2];
+        [0, 1, 2].map(|i| v[i] * cs + k[i] * sn + axis[i] * d * (1.0 - cs))
+    };
+    (spin(forward), spin(up))
 }
 
 /// Both eyes of `pose` on `base`.
@@ -904,8 +933,10 @@ pub fn base_camera_in(retail: &RenderCamera, director: bool, chase: bool, rig: O
     match rig {
         _ if director => *retail,
         Some(rig) if !chase => rig_base(retail, rig),
-        _ if chase => chase_base(retail),
-        _ => *retail,
+        // No rig and no chase: the retail camera's heading, still level.
+        // Its pitch is the unit's aim, and the eyes' pitch is the head's
+        // alone; carrying both turns the view past vertical.
+        _ => chase_base(retail),
     }
 }
 
@@ -926,7 +957,7 @@ pub fn drawn_eyes(base: &RenderCamera, pose: &ImmersivePose) -> [RenderCamera; 2
 /// chase camera, where the levelled [`chase_base`] stands in.
 pub fn sight_camera(retail: &RenderCamera) -> RenderCamera {
     let s = lock();
-    if s.drawn_main_menu || (s.rig.is_some() && !s.chase && !s.drawn_cinematic) {
+    if s.drawn_main_menu || (!s.chase && !s.drawn_cinematic) {
         *retail
     } else {
         base_camera_in(retail, s.drawn_cinematic, s.chase, None)
@@ -1782,8 +1813,53 @@ mod tests {
         set_cinematic(false);
         set_rig(Some(f32::NAN));
         assert_eq!(rig(), None, "a heading that is not a number is no rig");
-        assert_eq!(base_camera(&tilted), tilted);
+        let b = base_camera(&tilted);
+        assert!(b.forward[2] == 0.0 && b.up == [0.0, 0.0, 1.0], "no rig: still level, {b:?}");
         set_rig(None);
+    }
+
+    /// The eye at head pitch `deg` (up positive) on `base`, XR-style.
+    fn eye_at_pitch(base: &RenderCamera, deg: f32) -> RenderCamera {
+        let h = deg.to_radians() / 2.0;
+        eye_camera(base, ([h.sin(), 0.0, 0.0, h.cos()], [0.0; 3], [-0.8, 0.8, 0.8, -0.8]))
+    }
+
+    fn assert_view_sane(eye: &RenderCamera, heading: [f32; 3], what: &str) {
+        let f = eye.forward;
+        let len = (f[0] * f[0] + f[1] * f[1] + f[2] * f[2]).sqrt();
+        let pitch = (f[2] / len).asin().to_degrees();
+        assert!(pitch.abs() <= 89.01, "{what}: pitch {pitch}");
+        assert!(f[0] * heading[0] + f[1] * heading[1] > 0.0, "{what}: points behind the heading, {f:?}");
+        assert!(eye.up[2] > 0.0, "{what}: flipped, up {:?}", eye.up);
+    }
+
+    #[test]
+    fn head_pitch_over_a_pitched_unit_never_passes_vertical() {
+        // The unit aims 60 degrees down, the head looks 80 up (and the
+        // mirror): the base is level, so the eye's pitch is the head's.
+        for (unit, head) in [(-60.0_f32, 80.0_f32), (60.0, -80.0)] {
+            let u = unit.to_radians();
+            let aimed = RenderCamera { forward: [u.cos(), 0.0, u.sin()], ..retail() };
+            let base = base_camera_in(&aimed, false, false, None);
+            let eye = eye_at_pitch(&base, head);
+            let pitch = eye.forward[2].asin().to_degrees();
+            assert!((pitch - head).abs() < 0.01, "unit {unit}, head {head}: eye pitch {pitch}");
+            assert_view_sane(&eye, [1.0, 0.0, 0.0], "unit and head");
+            let eye = eye_at_pitch(&base_camera_in(&aimed, false, false, Some(0.0)), head);
+            assert_view_sane(&eye, [1.0, 0.0, 0.0], "rig");
+        }
+    }
+
+    #[test]
+    fn a_composed_pitch_is_held_to_89_degrees() {
+        for head in [89.5_f32, 90.0, -89.5, -90.0] {
+            let eye = eye_at_pitch(&retail(), head);
+            assert_view_sane(&eye, [1.0, 0.0, 0.0], &format!("head {head}"));
+            let pitch = eye.forward[2].asin().to_degrees();
+            assert!((pitch.abs() - 89.0).abs() < 0.01, "head {head}: {pitch}");
+        }
+        let eye = eye_at_pitch(&retail(), 80.0);
+        assert!((eye.forward[2].asin().to_degrees() - 80.0).abs() < 0.01);
     }
 
     #[cfg(feature = "gpu")]
