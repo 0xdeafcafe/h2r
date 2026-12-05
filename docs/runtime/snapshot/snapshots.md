@@ -185,9 +185,11 @@ otherwise), **Ignore** (diagnostics). Sources are **Code** unless marked.
 | Ready queue, wait order, yielder | `Core::ready`, `wait_order`, `yielder`, `yielded` | Save | Scheduler order decides determinism. |
 | Machine's thread table, schedule, DPC stack | `Machine::threads`, `schedule`, `dpc_stack_top`, `drained`, `preemptions` | Save | Plus the CPUs above. `pacer` is Rebuild (wall clock). |
 | Handles and objects | `Core::handles`, `objects`, `owned_objects`, `references`, `guest_references`, `mutant_owners`, `critical`, `links`, `sections` | Save | Plain maps. Handle values are monotonic (`handles.rs`) and must continue. |
+| Handle counts per object | `HandleTable::counts`, `handles.rs` | Rebuild | Derived from the saved entries on load. |
+| New-thread flag | `Core::unstarted`, `threads.rs` | Rebuild | Set on every load, so the next slice looks for records still holding an initial CPU. |
 | Logical clock | `Core::clock: Clock`, `clock.rs` | Save | Already restorable: `Clock::resume(epoch, advances, charging)`. `work_carry` too. |
 | Timers and DPC queue | `Core::timers`, `dpcs` | Save | Records keyed by guest address. |
-| Periodic sources | `Core::periodic: Periodic`, `periodic.rs` | Save + Check | Schedule fields (`origin`, `next`, `owed`, `missed`, `queued`) are data; `handler` is a Rust closure registered at boot, matched by id and name. |
+| Periodic sources | `Core::periodic: Periodic`, `periodic.rs` | Save + Check | Schedule fields (`origin`, `next`, `owed`, `missed`, `queued`) are data; `handler` is a Rust closure registered at boot, matched by id and name. The kept next deadline (`due`) is rebuilt from `origin` and `next` on load. |
 | Files | `Core::files`, `file_handles`, `files.rs` | Save | Each kernel file handle maps to a `vfs::Handle`; re-opened through VFS on load (below). |
 | Raw disk device | `rawdisk::RawDisk`, a VFS backend holding up to 2 MiB of written sectors (the cache database) in host memory | Save | Shared with `Core::raw_disk` (`RawSectors`) since the VFS owns the backend. |
 | Kernel memory allocator | `Core::memory: memory::Memory`, `memory.rs` | Save | Allocator bookkeeping over guest pages. |

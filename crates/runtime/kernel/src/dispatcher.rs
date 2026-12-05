@@ -136,7 +136,9 @@ impl Kernel {
         let runtime = self.runtime()?;
         let mut core = self.lock();
         let mut memory = runtime.memory();
-        Ok(self.drain_locked(&mut core, &mut memory))
+        let mut applied = Vec::new();
+        self.drain_locked(&mut core, &mut memory, |_, signal| applied.push(signal));
+        Ok(applied)
     }
     /// Number of signals queued and not yet applied.
     pub fn pending_deferred_signals(&self) -> usize {
@@ -156,7 +158,7 @@ impl Kernel {
         core: &mut crate::Core,
         memory: &mut runtime::Guest,
     ) {
-        for signal in self.drain_locked(core, memory) {
+        self.drain_locked(core, memory, |core, signal| {
             if signal.result.is_err() {
                 crate::push_bounded(
                     &mut core.deferred_failures,
@@ -165,23 +167,30 @@ impl Kernel {
                     signal,
                 );
             }
-        }
+        });
     }
+    /// Apply the queued signals in queue order, handing each result to
+    /// `each`. An empty queue (the usual slice) returns after the leaf
+    /// lock, allocating nothing.
     fn drain_locked(
         &self,
         core: &mut crate::Core,
         memory: &mut runtime::Guest,
-    ) -> Vec<DeferredSignal> {
+        mut each: impl FnMut(&mut crate::Core, DeferredSignal),
+    ) {
         // Leaf lock: taken and released without acquiring anything else.
-        let queued = std::mem::take(&mut *self.deferred_queue());
-        queued
-            .into_iter()
-            .map(|address| {
-                let result = Self::signal_locked(core, memory, address);
-                core.release_reference(address);
-                DeferredSignal { address, result }
-            })
-            .collect()
+        let queued = {
+            let mut queue = self.deferred_queue();
+            if queue.is_empty() {
+                return;
+            }
+            std::mem::take(&mut *queue)
+        };
+        for address in queued {
+            let result = Self::signal_locked(core, memory, address);
+            core.release_reference(address);
+            each(core, DeferredSignal { address, result });
+        }
     }
     fn deferred_queue(&self) -> MutexGuard<'_, Vec<u32>> {
         self.deferred.lock().unwrap_or_else(|e| e.into_inner())

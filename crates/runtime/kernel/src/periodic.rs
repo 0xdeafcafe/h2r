@@ -116,6 +116,10 @@ pub(crate) struct Periodic {
     origin: u64,
     /// Index of the next period not yet due (the first is 1).
     next: u64,
+    /// Clock ticks of the end of period `next`: `origin + rate.ticks(next)`,
+    /// kept so the wake pass's test is a compare, not a 128-bit division.
+    /// Derived; not saved.
+    due: u64,
     /// Due periods waiting for delivery.
     pub owed: u64,
     /// Dropped periods not yet reported to a delivery.
@@ -140,6 +144,7 @@ impl Periodic {
             rate: source.rate,
             origin: now,
             next: 1,
+            due: 0,
             owed: 0,
             missed: 0,
             queued: false,
@@ -151,21 +156,26 @@ impl Periodic {
             handler: Some(source.handler),
             stats: Stats::default(),
         };
-        p.stats.next_deadline = p.deadline();
+        p.due = p.compute_deadline();
+        p.stats.next_deadline = p.due;
         Some(p)
+    }
+    fn compute_deadline(&self) -> u64 {
+        self.origin.saturating_add(self.rate.ticks(self.next))
     }
     /// Clock ticks of the next deadline not yet due.
     pub(crate) fn deadline(&self) -> u64 {
-        self.origin.saturating_add(self.rate.ticks(self.next))
+        self.due
     }
     /// Account for every period due by `now`. Returns true if any came due.
     pub(crate) fn fire(&mut self, now: u64) -> bool {
-        if self.deadline() > now {
+        if self.due > now {
             return false;
         }
         let due = self.rate.periods(now - self.origin);
         let new = due + 1 - self.next;
         self.next = due + 1;
+        self.due = self.compute_deadline();
         self.owed = self.owed.saturating_add(new);
         if self.owed > self.max_owed {
             let dropped = self.owed - self.max_owed;
@@ -174,7 +184,7 @@ impl Periodic {
             self.owed = self.max_owed;
         }
         self.stats.owed = self.owed;
-        self.stats.next_deadline = self.deadline();
+        self.stats.next_deadline = self.due;
         true
     }
 }
@@ -222,6 +232,7 @@ impl Periodic {
             rate,
             origin,
             next,
+            due: _,
             owed,
             missed,
             queued,
@@ -254,5 +265,49 @@ impl Periodic {
         self.max_catch_up = s.max_catch_up;
         self.max_owed = s.max_owed;
         self.stats = s.stats;
+        self.due = self.compute_deadline();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn source(rate: Rate) -> Source {
+        Source {
+            name: "test",
+            rate,
+            max_catch_up: 1,
+            handler: Box::new(|_, _, _| Ok(None)),
+        }
+    }
+
+    /// The kept deadline is always the one the rate gives: after every
+    /// fire, early or late, across NTSC's uneven periods and a restore.
+    #[test]
+    fn kept_deadline_matches_the_rate() {
+        for rate in [Rate::HZ_60, Rate::NTSC, Rate::PAL] {
+            let mut p = Periodic::new(source(rate), 12_345).unwrap();
+            assert_eq!(p.deadline(), p.compute_deadline());
+            let mut now = 12_345;
+            for step in [1, 166_666, 166_667, 2, 500_000, 3_000_001, 7] {
+                now += step;
+                let before = p.deadline();
+                let fired = p.fire(now);
+                assert_eq!(fired, before <= now);
+                assert_eq!(p.deadline(), p.compute_deadline());
+                assert!(p.deadline() > now);
+                assert_eq!(p.stats.next_deadline, p.deadline());
+            }
+            let mut w = snapshot::codec::Writer::new();
+            p.save(&mut w);
+            let bytes = w.into_bytes();
+            let mut r = snapshot::codec::Reader::new(&bytes, "periodic");
+            let schedule = <Schedule as crate::snapshot::Persist>::get(&mut r).unwrap();
+            let mut q = Periodic::new(source(rate), 0).unwrap();
+            q.restore(schedule);
+            assert_eq!(q.deadline(), p.deadline());
+            assert_eq!(q.deadline(), q.compute_deadline());
+        }
     }
 }
