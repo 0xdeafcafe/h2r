@@ -294,6 +294,7 @@ fn the_fit_recovers_known_scales_gain_and_transfer() {
     let config = Config {
         gains: vec![0.7, 1.0],
         transfers: vec![Transfer::Linear, Transfer::Gamma22],
+        ..Config::default()
     };
     let fitted = fit::fit(&world, &t, &sources, &targets, &config);
     let r = &fitted.report;
