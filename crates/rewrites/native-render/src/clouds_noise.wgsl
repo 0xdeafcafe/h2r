@@ -133,12 +133,12 @@ fn detail_texel(p: vec3f) -> vec4f {
     return vec4f(worley_fbm(p, 2u, 50u), worley_fbm(p, 4u, 60u), worley_fbm(p, 8u, 70u), 1.0);
 }
 
-// A texel of the weather map at `uv`: coverage in r (Worley cells for
+// A texel of the weather map at `uv`: coverage in r (Worley cells from 12 for
 // distinct clouds over gradient noise for regions of more and fewer,
 // stretched to fill 0..1), cloud type in g and cloud height in b.
 fn weather_texel(uv: vec2f) -> vec4f {
     let p = vec3f(uv, 0.0);
-    let raw = perlin_fbm(p, 4u, 3u, 80u) * 0.35 + worley_fbm(p, 8u, 90u) * 0.65;
+    let raw = perlin_fbm(p, 4u, 3u, 80u) * 0.35 + worley_fbm(p, 12u, 90u) * 0.65;
     let cover = clamp(remap(raw, 0.3, 0.62, 0.0, 1.0), 0.0, 1.0);
     let kind = clamp(remap(perlin_fbm(p, 2u, 2u, 100u), 0.35, 0.65, 0.0, 1.0), 0.0, 1.0);
     let height = clamp(remap(perlin_fbm(p, 8u, 2u, 110u), 0.35, 0.65, 0.0, 1.0), 0.0, 1.0);

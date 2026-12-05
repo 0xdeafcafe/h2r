@@ -4,7 +4,7 @@ Status: Partly built. The passes, the noise, the content item and the Graphics r
 Code: `crates/rewrites/native-render/src/clouds.rs` (`Clouds::apply`, `Clouds::make_noise`, `Params`, `clock`, `noise`, `light`), `clouds_noise.wgsl`, `clouds_make.wgsl`, `clouds.wgsl`, `frame_graph.rs` (`walk_with`, `Walk::clouds`), `frame_graph/targets.rs` (`Targets::clouds`), `options.rs` (`Clouds`); `crates/platform/frame-types/src/sky_clouds.rs` (`SkyClouds`, `get`, `set`); `crates/extensions/game-render/src/sky_clouds_package.rs` (`install`), `native_first_person_glue.rs` (the call at a map's first frame); `crates/tools/workspace/src/sky_clouds.rs` (the builder); `crates/extensions/game-core/src/graphics_options.rs` (`CLOUDS`), `content/ui/settings/graphics.yaml`; `content/sky/`. Tests: `clouds::tests`, `crates/rewrites/native-render/tests/clouds_gpu.rs`, `sky_clouds::tests`, `sky_clouds_package::tests`, `options::tests`, `graphics_options::tests`.
 Switch: `H2_CLOUDS` (`off`), listed in [switches.md](../../../runtime/switches.md).
 
-Clouds draws a layer of raymarched cloud over the scene's colour, in the style Horizon Zero Dawn and Frostbite describe: separate cumulus with flat bases and rounded, billowing tops, high above the terrain with clear sky between them. A weather map places the clouds and sets each one's type and height, shape and detail noise volumes build them, Beer-Powder light from the sun with a silver lining lights them, a quarter of the pixels marched and blended with last frame's result, and the scene's depth so terrain and towers stand in front of it.
+Clouds draws a layer of raymarched cloud over the scene's colour, in the style Horizon Zero Dawn and Frostbite describe, high above the terrain with clear sky between the clouds. Each map's item picks a style to match its retail sky: cumulus (flat bases, rounded billowing tops, near-white where the sun lights them) or wispy (thin, see-through strands frayed and drawn out along the wind), or a blend. A weather map places the clouds and sets each one's type and height, shape and detail noise volumes build them, Beer-Powder light from the sun with a silver lining lights them, a quarter of the pixels marched and blended with last frame's result, and the scene's depth so terrain and towers stand in front of it.
 
 It is an experiment: the Graphics row Clouds (`graphics.clouds`, Off or On) defaults to Off and both presets write Off. A map draws clouds only when its content names a `sky-clouds` item for it. The rule: a cloud reads the same in both eyes of a headset.
 
@@ -32,7 +32,7 @@ After each game view's last op and its graph stages (`walk_with`, `cloud_views`)
 |---|---|---|
 | Shape | r: Perlin-Worley (four octaves of gradient noise from 4 cells, remapped by Worley octaves from 4 cells); g, b, a: three-octave Worley from 4, 8 and 16 cells | `shape_size` world units |
 | Detail | r, g, b: three-octave Worley from 2, 4 and 8 cells | `detail_size` |
-| Weather | r: coverage (Worley cells from 8 for distinct clouds, over gradient noise from 4 for regions of more and fewer, stretched to fill 0 to 1); g: cloud type; b: cloud height | `weather_size` |
+| Weather | r: coverage (Worley cells from 12 for distinct clouds, over gradient noise from 4 for regions of more and fewer, stretched to fill 0 to 1); g: cloud type; b: cloud height | `weather_size` |
 
 Every function tiles (lattice cells wrap), so a repeat sampler shows no seam. `clouds_noise.wgsl` holds them once for both modules; `clouds::noise` is its CPU twin, function for function, and `the_gpu_noise_is_the_cpu_noise` holds the GPU's texels to it within 1.5/255.
 
@@ -43,24 +43,25 @@ At a world point, with `h` its height in the layer (0 base, 1 top; outside the l
 | Step | Formula | Code |
 |---|---|---|
 | Coverage | `smoothstep(lo, lo + 0.3, weather.r)`, `lo = 1 - 1.15 · coverage`: 0 below the threshold, so the sky between clouds is clear and about `coverage` of it is cloud | `light::coverage` |
-| Type and top | type `cloud_type + (weather.g - 0.5) / 2`; the cloud's top `mix(0.4, 1, type) · mix(0.6, 1, weather.b)` of the layer; `hn = h / top` | `light::cloud_kind`, `light::cloud_top` |
-| Profile | full within 4% of the layer above the base (a flat base), then `sqrt(1 - hn²)`: a dome narrowing to nothing at the top | `light::height_gradient` |
-| Shape | the shape's r remapped by its Worley octaves, then cut: `remap(base, 1 - k, 1, 0, 1) · k` with `k` the coverage times the profile, so the cut rises towards the top and only the cores reach it (rounded tops) | `light::base_shape`, `light::shape_cloud` |
-| Erosion (fine steps only) | the detail's octaves, wispy at the base and billowy above, eat `detail · (1 - c)` off the cloud `c`: the edges go, a dense core keeps its shape | `light::erode` |
+| Wind frame | weather, shape and detail are sampled in the wind's frame (along, across), squeezed along the wind by `stretch` (the detail by its square root), so clouds are drawn out along it | `along_wind`, `light::along_wind` |
+| Type and top | type `cloud_type + (weather.g - 0.5) / 2`; the cloud's top `mix(0.5, 1, type) · mix(0.7, 1, weather.b)` of the layer; `hn = h / top` | `light::cloud_kind`, `light::cloud_top` |
+| Profile | full within 4% of the layer above the base (a flat base), then `1 - hn²`, narrowing to nothing at the top | `light::height_gradient` |
+| Shape | the shape's r remapped by its Worley octaves and stretched from 0.65..0.95 to 0..1, so the Worley billows stand out; then cut: `remap(base, 1 - k, 1, 0, 1) · k` with `k` the coverage times the profile, so the cut rises towards the top and only the billows reach it | `light::base_shape`, `light::shape_cloud` |
+| Erosion (fine steps only) | the detail's octaves, sampled `curl` round the shape's Worley octaves, eat `m · detail · mix(1 - c, 1, style)` off the cloud `c`: cumulus (`style` 0) loses its edges only, wispy at the base and billowy above (`m` the octaves or their inverse by `hn`); wispy (1) frays through, thin parts first | `light::erode` |
 | Extinction | the cloud times `density` per world unit | `march` |
 
-`light::cloud` is the CPU twin of `cloud_at`, and `light::column_peak` the densest cloud in a column. At Delta Halo's item about a quarter of the sky is cloud: `deltas_layer_leaves_clear_sky_between_its_clouds` (the CPU's noise) and `deltas_layer_leaves_clear_sky_and_nothing_below_its_base` (the GPU's textures) hold over 30% of the columns of a weather tile clear and none below the base.
+`light::cloud` is the CPU twin of `cloud_at`, and `light::column` gives a column's densest cloud and optical depth. Both styles' items (Delta Halo's wispy, the multiplayer maps' cumulus) leave over 30% of the columns of a weather tile clear and have no cloud below the base: `both_styles_leave_clear_sky_and_wisps_are_thinner` (the CPU's noise, which also holds the wispy style's mean optical depth under the cumulus one's at one coverage) and `both_styles_leave_clear_sky_and_nothing_below_the_base` (the GPU's textures).
 
-The shape tiles every `shape_size` (about four billows a tile); the weather map, a tile of `weather_size` ten times wider, places the clouds across it, so the repeat does not show. The weather map and the shape drift with `wind`; the detail drifts half as fast again.
+The shape tiles every `shape_size` (about four billows a tile); the weather map, a tile of `weather_size` over ten times wider, places the clouds across it, so the repeat does not show. The weather map and the shape drift with `wind`; the detail drifts half as fast again.
 
 ### The light
 
 | Term | Formula | Code |
 |---|---|---|
-| Sun through the cloud | `max(e^-d, 0.7 e^-d/4)`: Beer's law with a floor for multiple scattering | `light::beer_powder` |
-| Powder | `1 - e^-2d`, faded out as the view turns to the sun, so thin edges darken only with the sun behind the eye | `light::beer_powder` |
-| In-scatter | `(0.05 + c^p) · rise`, `p` from 0.5 low in the cloud to 2 high, `rise` 0.1 at the base to 1 by `hn` 0.14; the sun's light times `mix(0.3, 1, in_scatter)`: a thick cloud's base and thin outer parts are dark, its tops bright | `light::in_scatter` |
-| Phase | `4π · mix(HG(0.7), HG(-0.25), 0.5)`: a narrow forward lobe (the silver lining round a cloud in front of the sun) and a broad back one, over isotropic | `light::phase` |
+| Sun through the cloud | `max(e^-d, 0.7 e^-d/4)`: Beer's law with a floor for multiple scattering; `d` is the light march's optical depth, 5 samples over 0.6 of the layer's thickness at 0.35 of the extinction (light scattered forward keeps going), so a sunlit side stays near white | `light::beer_powder`, `light_depth` |
+| Powder | `1 - e^-2d`, taking at most 35% off and only with the sun behind the eye | `light::beer_powder` |
+| In-scatter | `(0.05 + c^p) · rise`, `p` from 0.5 low in the cloud to 2 high, `rise` 0.1 at the base to 1 by `hn` 0.14; the sun's light times `mix(0.75, 1, in_scatter)`, eased to 1 as the view turns to the sun: a thick cloud's base is darker, and a thin edge in front of the sun keeps its glow | `light::in_scatter` |
+| Phase | `4π · mix(HG(0.75), HG(-0.3), 0.6)`: a narrow forward lobe (the silver lining and the glow into the sun) and a broad back one that lights the sunlit side, over isotropic | `light::phase` |
 | Ambient | the item's `ambient` at a cloud's top, `ambient_bottom` of it at its base, graded by `hn` | `march` |
 | Step | `light += T · S · (1 - e^-σ·dt)`, `T *= e^-σ·dt`: energy-conserving, albedo 1 | `light::step_scatter` |
 
@@ -104,12 +105,15 @@ A `sky-clouds` item is one YAML document of `frame_types::sky_clouds::SkyClouds`
 | Field | Default | Unit |
 |---|---|---|
 | `coverage` | 0.35 | the share of the sky that is cloud, 0 clear to 1 overcast |
-| `altitude`, `thickness` | 600, 300 | world units (z up, about 3 m each): the base well above terrain and towers |
-| `density` | 0.06 | extinction per world unit |
+| `altitude`, `thickness` | 600, 450 | world units (z up, about 3 m each): the base well above terrain and towers |
+| `density` | 0.1 | extinction per world unit |
 | `wind` | [2.0, 0.6] | world units a second |
-| `detail` | 0.4 | edge erosion, 0 to 1 |
-| `cloud_type` | 0.5 | 0 stratus, 0.5 cumulus, 1 cumulonimbus; the weather map varies it 0.25 either way |
-| `shape_size`, `detail_size`, `weather_size` | 1200, 100, 12000 | world units a tile |
+| `detail` | 0.5 | erosion, 0 to 1 |
+| `cloud_type` | 0.6 | 0 stratus, 0.5 cumulus, 1 cumulonimbus; the weather map varies it 0.25 either way |
+| `style` | 0 | 0 cumulus to 1 wispy, or a blend |
+| `stretch` | 1 | how many times longer along the wind than across, 1 to 16 |
+| `curl` | 0 | how far the detail curls round the shape, 0 to 1 |
+| `shape_size`, `detail_size`, `weather_size` | 700, 70, 12000 | world units a tile |
 | `sun_tint`, `sun_strength`, `ambient` | warm white, 1, pale blue | linear colour |
 | `ambient_bottom` | 0.4 | the share of `ambient` at a cloud's base, 0 to 1 |
 | `sun_azimuth_deg`, `sun_elevation_deg` | 45, 40 | degrees, used when the frame has no sun |
@@ -119,12 +123,12 @@ A `sky-clouds` item is one YAML document of `frame_types::sky_clouds::SkyClouds`
 
 ## Levels
 
-| Level | Map | Item | Why |
-|---|---|---|---|
-| Ascension | `ascension` | `ascension.clouds.yaml` | the spire stands in the sky: cumulus tops below it (base -220, top -20), coverage 0.5, the best test of depth and parallax |
-| Delta Halo, Uprising | `05a_deltaapproach`, `08a_deltacliffs` | `delta.clouds.yaml` | separate billowing cumulus high over the lake, towers and cliffs: base 650, 350 deep, coverage 0.3 |
-| Coagulation, Burial Mounds, Zanzibar | `coagulation`, `burial_mounds`, `zanzibar` | `multiplayer.clouds.yaml` | fair-weather cumulus over open terrain: base 600, 300 deep, coverage 0.35 |
-| Outskirts | `03a_oldmombasa` | `earth.clouds.yaml` | flatter cumulus over the city in a warm late sun: base 550, 220 deep, type 0.4 |
+| Level | Map | Item | Style | Why |
+|---|---|---|---|---|
+| Ascension | `ascension` | `ascension.clouds.yaml` | cumulus | the spire stands above a sea of cloud: billowing tops below it (base -220, top -20), coverage 0.5, the best test of depth and parallax |
+| Delta Halo, Uprising | `05a_deltaapproach`, `08a_deltacliffs` | `delta.clouds.yaml` | wispy | thin strands high over the lake, towers and cliffs: base 650, 140 deep, coverage 0.3, stretch 3.5 |
+| Coagulation, Burial Mounds, Zanzibar | `coagulation`, `burial_mounds`, `zanzibar` | `multiplayer.clouds.yaml` | cumulus | fair-weather cumulus over open terrain: base 600, 450 deep, coverage 0.35 |
+| Outskirts | `03a_oldmombasa` | `earth.clouds.yaml` | mostly wispy (0.8) | hazy streaks over the city in a warm late sun: base 550, 150 deep, stretch 3 |
 
 Also covered: Headlong, Beaver Creek, Relic, Sanctuary, Containment, Terminal, Metropolis, Regret, Quarantine Zone and The Great Journey. Interiors (Lockout, Midship, Cairo Station) have no item.
 
@@ -153,6 +157,7 @@ A whole view of overcast with a low sun takes every ray's 128 samples fine and n
 
 - What the sky model writes into depth on the disc's maps. `sky_depth` (0.999) assumes the sky leaves depth at the clear; a sky drawn nearer would cut the march short.
 - The look on any real map, the per-level numbers in `content/sky/` (each map's terrain and tower heights against its `altitude`), and the cost: no game run and no `profile.gpu` yet.
+- Each item's style against its retail sky: the styles are judged from the level descriptions above and the owner's word for Delta Halo (wispy), not from the sky tags' bitmaps.
 - That the Dynamic lighting's sun and the item's fallback sun agree with each map's sky light.
 
 ## Related
