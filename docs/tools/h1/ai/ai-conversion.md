@@ -554,4 +554,3 @@ weapons against the characters' inherited firing profiles.
 | a30 soldier movement and combat | needs a live observation; the disc tests cover sector readback, scripted squad references and the a10/c40 animation chain, not gameplay or map size | `a30_converts_onto_its_base_and_reads_back` |
 | Move positions, respawn | not converted | `h1campaign::ai::convert` |
 | Placement of squads with no start (b40 `a2_top_cov/grunt_sniper`) | spawns nothing, by the native selector | Halo 2 `0x002039d0` |
-| Scorpion/Ghost view-angle draw, Ghost entry, island solve, detached weapons | see [ai.md](ai.md#whats-left) | |

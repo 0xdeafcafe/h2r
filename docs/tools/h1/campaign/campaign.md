@@ -275,8 +275,4 @@ by its XBE, never the game disc or `mappack.iso`) and `h1_store_import_tests`;
 | a30 AI behaviour and script flow in play | converted and read back offline, not played | [campaign-levels.md](campaign-levels.md) "Needs a game run" |
 | Model `soso` reflections (`+0x164`) | not converted | `h1convert::shad` |
 | Cutscene casts on Halo 2 characters | need animation retargeting | §5 |
-| Scorpion/Ghost draw partly depends on view angle | being fixed (2026-12-05 Blood Gulch play test) | [objects/](../objects/) |
-| Ghost seat has no entry marker: entry is the vehicle origin with H2's 60 degree / 1.25 m limits (Halo 1 boards from the side) | open | [multiplayer-vehicles.md](../multiplayer/multiplayer-vehicles.md) |
-| Island solve "LIFO block does not fit" | open gap in sim-havok | `crates/rewrites/sim-havok` |
-| Weapons lie detached in the world while their unit is seated | open | [multiplayer-vehicles.md](../multiplayer/multiplayer-vehicles.md) |
 | Race flags | not planned (no Halo 2 race type) | |

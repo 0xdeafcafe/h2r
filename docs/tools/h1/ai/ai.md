@@ -354,7 +354,3 @@ out in `0xfe618`.
 | Trailing `i16`s that are `-1` on retail (squad `70`, start `60`) | order fields found in [ai-control.md](../../../extensions/h1-runtime/ai-control.md) | |
 | Search, guard, pursue group masks | unused; the scripted defend order uses the defending mask | `h1campaign::ai::convert` |
 | Vehicle actor variants (warthog gunner, banshee pilot) | plain characters; H2 seats need the vehicle palette | `h1campaign::ai::convert` |
-| Ghost seat has no entry marker | entry is the vehicle origin with H2's 60 deg / 1.25 m limits; H1 boards from the side | vehicle seats |
-| Scorpion/Ghost draw partly depends on view angle | being fixed | renderer |
-| Island solve "LIFO block does not fit" | open gap | sim-havok |
-| Weapons lie detached in the world while their unit is seated | open gap | Blood Gulch play test |

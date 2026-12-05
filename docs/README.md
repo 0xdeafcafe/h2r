@@ -508,7 +508,7 @@ Reading and converting Halo 1 data:
 - [objects.md](tools/h1/objects/objects.md): Halo 1 sandbox objects (`weap`, `proj`, `eqip`, `bipd`, `vehi`, `coll`, `phys`) read from Halo 1 and built as Halo 2 tags on retail templates, with the tuning carried over (`crates/tools/h1objects`) Also [objects-tests.md](tools/h1/objects/objects-tests.md), [objects-build-weapons.md](tools/h1/objects/objects-build-weapons.md), [objects-build.md](tools/h1/objects/objects-build.md).
 - [role-audit.md](tools/h1/objects/role-audit.md): Halo 2 values left in converted tags (role words, counterpart references), each allowed or a bug
 - [ai.md](tools/h1/ai/ai.md): Halo 1 AI data (actors, encounters, command lists) read, Halo 2's scenario AI blocks and `char` decoded, and the conversion between them (`crates/tools/h1campaign`) Also [ai-conversion.md](tools/h1/ai/ai-conversion.md).
-- [ai-control.md](extensions/h1-runtime/ai-control.md): Halo 1 encounter script controls bound to Halo 2 evaluators (`h1scripts::aicontrol`, `h1ai::control`)
+- [ai-control.md](extensions/h1-runtime/ai-control.md): Halo 1 encounter script controls bound to Halo 2 evaluators (`h1campaign::scripts::aicontrol`, `game-h1`)
 - [scripts.md](tools/h1/campaign/scripts.md): Halo 1 campaign scripts decoded, decompiled, translated to Halo 2 builtins and compiled to Halo 2 nodes (`crates/tools/h1campaign`) Also [scripts-levels.md](tools/h1/campaign/scripts-levels.md).
 - [sky.md](tools/h1/assets/sky.md): Halo 1 and Halo 2 `sky ` tags: layouts, the disc census, and conversion (`crates/tools/h1-assets`)
 - [text.md](tools/h1/campaign/text.md): Halo 1 `ustr` and `hmt ` text: reading UTF-16 lists and HUD messages, converting them to Halo 2 `unic` locale rows (`crates/tools/h1-assets`)

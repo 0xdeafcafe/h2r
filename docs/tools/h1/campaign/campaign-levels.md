@@ -333,7 +333,3 @@ infection and monitor on c10, c20, c40, d20, d40.
 | Halo 2 decoders playing Halo 1 version-4 event streams; `custom_animation` binding a converted graph (node counts must match, E `0x001cb0d0`; [models-animation.md](../objects/models-animation.md), "Inheritance"); identified builtins' behaviour; dialogue sleeps lining up | unproven | cutscene disc tests |
 | End-to-end sound disc audit and playback | pending | [sounds.md](../assets/sounds.md) |
 | Waits left on stubs (tutorials, two branch conditions) | open | "Waits on stubs" |
-| Scorpion/Ghost draw partly depends on view angle | being fixed (2026-12-05 play test) | [objects/](../objects/) |
-| Ghost seat has no entry marker, so entry is the vehicle origin under Halo 2's 60 degree / 1.25 m limits (Halo 1 boards from the side) | open | [multiplayer-vehicles.md](../multiplayer/multiplayer-vehicles.md) |
-| Island solve "LIFO block does not fit" | open | `crates/rewrites/sim-havok` |
-| Weapons lie detached in the world while their unit is seated | open | [multiplayer-vehicles.md](../multiplayer/multiplayer-vehicles.md) |
