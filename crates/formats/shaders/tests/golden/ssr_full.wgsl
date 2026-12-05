@@ -131,12 +131,23 @@ fn xps_ssr_scene(s: vec2f) -> f32 {
     return textureLoad(xps_ssr_depth, at, 0) * xps_ssr.proj.z;
 }
 
+// The fragment's view-space depth, in the units of the depth copy's
+// texels times `proj.z`. The clip w of a W-buffered pass is the depth in
+// W-buffer units (depth * zs / far, `zs` the depth full scale
+// `xps.depth.x`), `@builtin(position).w` its reciprocal; the copy holds
+// w / zs, so the depth is w / zs * far, as `xps_ssr_scene` reads it.
+fn xps_ssr_frag_depth() -> f32 {
+    let w = 1.0 / xps_frag.w;
+    let zs = xps.depth.x;
+    return select(w, w / zs * xps_ssr.proj.z, zs > 0.0);
+}
+
 // The ray `r` marched through the copies: rgb the colour where it meets a
 // surface, a the weight of the hit (0 on a miss).
 fn xps_ssr_trace(r: vec3f) -> vec4f {
     if (xps_ssr.march.x < 1.0) { return vec4f(0.0); }
     let rect = xps_ssr.rect;
-    let w0 = 1.0 / xps_frag.w;
+    let w0 = xps_ssr_frag_depth();
     let ndc = vec2f((xps_frag.x - rect.x) / rect.z * 2.0 - 1.0, 1.0 - (xps_frag.y - rect.y) / rect.w * 2.0);
     let c = ndc + xps_ssr.centre.xy;
     let p0 = vec3f(c.x * xps_ssr.proj.x * w0, c.y * xps_ssr.proj.y * w0, w0);
@@ -397,12 +408,23 @@ fn xps_ssr_scene(s: vec2f) -> f32 {
     return textureLoad(xps_ssr_depth, at, 0) * xps_ssr.proj.z;
 }
 
+// The fragment's view-space depth, in the units of the depth copy's
+// texels times `proj.z`. The clip w of a W-buffered pass is the depth in
+// W-buffer units (depth * zs / far, `zs` the depth full scale
+// `xps.depth.x`), `@builtin(position).w` its reciprocal; the copy holds
+// w / zs, so the depth is w / zs * far, as `xps_ssr_scene` reads it.
+fn xps_ssr_frag_depth() -> f32 {
+    let w = 1.0 / xps_frag.w;
+    let zs = xps.depth.x;
+    return select(w, w / zs * xps_ssr.proj.z, zs > 0.0);
+}
+
 // The ray `r` marched through the copies: rgb the colour where it meets a
 // surface, a the weight of the hit (0 on a miss).
 fn xps_ssr_trace(r: vec3f) -> vec4f {
     if (xps_ssr.march.x < 1.0) { return vec4f(0.0); }
     let rect = xps_ssr.rect;
-    let w0 = 1.0 / xps_frag.w;
+    let w0 = xps_ssr_frag_depth();
     let ndc = vec2f((xps_frag.x - rect.x) / rect.z * 2.0 - 1.0, 1.0 - (xps_frag.y - rect.y) / rect.w * 2.0);
     let c = ndc + xps_ssr.centre.xy;
     let p0 = vec3f(c.x * xps_ssr.proj.x * w0, c.y * xps_ssr.proj.y * w0, w0);
