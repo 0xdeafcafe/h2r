@@ -293,3 +293,8 @@ until = "the VR grip document (agent_proto::VrGripDoc) moves to a format crate; 
 from = "workspace"
 to = "forge"
 until = "forge's packaged variants (forge::files::variants) move to a format crate; serve.rs installs the packages' variants"
+
+[[exception]]
+from = "game-core"
+to = "h1store"
+until = "the store's level index (h1store::LevelEntry, LevelKind) moves to a format crate; sandbox.rs lists the store's levels for game.sandbox"

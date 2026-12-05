@@ -120,6 +120,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [2026-12-01-browser-title-profile.md](rewrites/notes/2026-12-01-browser-title-profile.md): browser title screen: where the game thread goes
 - [parity-scoreboard.md](rewrites/notes/parity-scoreboard.md): parity scoreboard
 - [2026-12-01-menu-trips.md](runtime/notes/2026-12-01-menu-trips.md): the runner's trips on the main menu
+- [2026-12-05-load-cpu-waits.md](runtime/notes/2026-12-05-load-cpu-waits.md): 05a menu to gameplay, launch to menu and the gameplay frame wait, ranked
 - [2026-12-01-runner-trips.md](runtime/notes/2026-12-01-runner-trips.md): the runner's trips: the retail image's sites and the wasm boot
 - [debug-menu.md](extensions/debug-menu/debug-menu.md): our in-game debug menu: an overlay over the game image, in the 8x8 font, over the same registries as `h2 agent` (built and unit tested, not yet seen in the game)
 - [contract-thin-transfers-flat-ram.md](runtime/contract-thin-transfers-flat-ram.md): spec for the first recompiler-contract change: calls and host calls that stay off the runner, and one-instruction guest memory with a fixup table and card marking; why the opt-in flat RAM is slower; slices, gates and measurements (design only)
