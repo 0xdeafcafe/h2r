@@ -20,6 +20,10 @@ fn the_arguments_are_a_disc_maps_a_data_root_and_two_switches() {
     assert_eq!(a.maps, s(&["guardian", "riverworld"]));
     assert_eq!(a.data, Some("d".into()));
     assert!(a.force && a.dry_run);
+    assert_eq!(a.disc, None);
+    let with = parse(&s(&["--disc", "h2.iso"])).unwrap();
+    assert_eq!(with.disc, Some("h2.iso".into()));
+    assert!(parse(&s(&["--disc"])).is_err());
     let none = parse(&[]).unwrap();
     assert_eq!((none.iso, none.maps.is_empty(), none.force), (None, true, false));
     assert!(parse(&s(&["--map"])).is_err());
@@ -81,7 +85,21 @@ fn disc_guardian_imports_into_a_temp_store() {
     }
     let data = tempfile::tempdir().unwrap();
     let maps = s(&["guardian"]);
-    let req = Request { iso: &iso, data: data.path(), maps: &maps, force: false, dry_run: false };
+    let h2 = std::env::var_os("H2_DISC")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| crate::repo_root().join("disc").join("halo2.iso"));
+    if !h2.is_file() {
+        eprintln!("skipped: no Halo 2 disc (set H2_DISC)");
+        return;
+    }
+    let req = Request {
+        iso: &iso,
+        data: data.path(),
+        h2_disc: &h2,
+        maps: &maps,
+        force: false,
+        dry_run: false,
+    };
     let sum = import(&req, &mut |l| eprintln!("{l}")).unwrap();
     let m = &sum.maps[0];
     assert!(!m.skipped);

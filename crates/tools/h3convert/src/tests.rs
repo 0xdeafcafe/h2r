@@ -6,7 +6,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use h3map::resource::{ResourceData, Target};
-use tags::collision::{Child, Child2d};
+use map::build::{Block, FixupKind};
+use tags::collision::{BSP_BLOCKS_SIZE, Child, Child2d};
 
 use crate::collision::{self, STRIDES};
 use crate::geometry::*;
@@ -445,11 +446,34 @@ fn render_method_groups_pick_the_part_kind() {
     assert_eq!(structure::part_kind(g("rmhg")), PART_KIND_TRANSPARENT);
 }
 
+/// Halo 2's global materials as a base map lists them, for the tests: the
+/// names the table maps to, in an arbitrary order.
+fn halo2_globals() -> Vec<String> {
+    let mut v = vec![crate::materials::DEFAULT.to_owned()];
+    for (_, to) in crate::materials::TABLE {
+        if !v.iter().any(|n| n == to) {
+            v.push((*to).to_owned());
+        }
+    }
+    v
+}
+
+/// The default placement of the invented floor: two above the origin.
+fn above_origin() -> Placement {
+    Placement {
+        scale: 1.0,
+        basis: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        position: [0.0, 0.0, 2.0],
+        definition: 0,
+        flags: structure::COLLIDABLE,
+        sphere: ([0.5, 0.5, 2.0], 1.0),
+        lightmap_texcoords: -1,
+    }
+}
+
 /// A converted structure of one cluster, the floor, and one placement of
-/// the floor as an instance: the store tags name their placeholder
-/// materials by key and carry the instance block.
-#[test]
-fn an_invented_structure_goes_to_store_tags() {
+/// the floor as an instance.
+fn invented(place: Placement) -> structure::Converted {
     use h1convert::structure::{Mesh, Vertex, pack};
     use structure::*;
     let floor = collision::decode(&floor_blocks(0), |m| Ok(m.max(0) as u16)).unwrap();
@@ -473,16 +497,7 @@ fn an_invented_structure_goes_to_store_tags() {
     };
     let sections = pack(&[mesh], &[0]);
     let shader = structure::key("halo3\\", SHADER, "invented\\Floor");
-    let place = Placement {
-        scale: 1.0,
-        basis: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
-        position: [0.0, 0.0, 2.0],
-        definition: 0,
-        flags: COLLIDABLE,
-        sphere: ([0.5, 0.5, 2.0], 1.0),
-        lightmap_texcoords: -1,
-    };
-    let c = Converted {
+    Converted {
         sbsp: structure::key("halo3\\", map::FourCC(*b"sbsp"), "invented\\level"),
         ltmp: structure::key("halo3\\", map::FourCC(*b"ltmp"), "invented\\level"),
         pieces: Vec::new(),
@@ -509,6 +524,7 @@ fn an_invented_structure_goes_to_store_tags() {
         collision_materials: vec![CollisionMaterial {
             key: Some(shader.clone()),
             global_material: 4,
+            global_name: "stone".into(),
         }],
         bounds: [0.0, 1.0, 0.0, 1.0, -1.0, 3.0],
         checksum: 0x1234,
@@ -517,9 +533,18 @@ fn an_invented_structure_goes_to_store_tags() {
             triangles: 2,
         },
         flipped: false,
-    };
+        losses: Losses::default(),
+    }
+}
+
+/// An invented structure goes to store tags: the tags name their
+/// placeholder materials by key and carry the instance block.
+#[test]
+fn an_invented_structure_goes_to_store_tags() {
+    let shader = structure::key("halo3\\", structure::SHADER, "invented\\Floor");
+    let c = invented(above_origin());
     assert_eq!(c.triangles(), 2);
-    let [sbsp, ltmp] = c.to_store().unwrap();
+    let [sbsp, ltmp] = c.to_store(&halo2_globals()).unwrap();
     assert_eq!(sbsp.tag.key.path, "halo3\\invented\\level");
     assert_eq!(ltmp.tag.key.group, map::FourCC(*b"ltmp"));
     // The material key is a store key of the game, not a Halo 2 template, and it is lower case.
@@ -532,6 +557,266 @@ fn an_invented_structure_goes_to_store_tags() {
         panic!("a tree")
     };
     assert_eq!(tree.region, tags::repo::Region::Bsp);
+}
+
+// ---------------------------------------------------------------------------
+// Collision materials and dropped flags.
+
+#[test]
+fn global_materials_map_by_an_explicit_table_and_unmapped_ones_are_named_errors() {
+    use crate::materials::{DEFAULT, halo2_name, indices};
+    let globals = halo2_globals();
+    assert_eq!(halo2_name("Stone", &globals), Some("hard_terrain_stone"));
+    assert_eq!(halo2_name("", &globals), Some(DEFAULT));
+    // A name Halo 2 has too maps to itself; one it lacks does not.
+    let mut with = globals.clone();
+    with.push("soft_terrain_grass".into());
+    assert_eq!(halo2_name("soft_terrain_grass", &with), Some("soft_terrain_grass"));
+    assert_eq!(halo2_name("soft_terrain_grass", &globals), None);
+    // Indices are positions in Halo 2's list, never 0 by default.
+    let at = |n: &str| globals.iter().position(|g| g == n).unwrap() as i16;
+    assert_eq!(
+        indices(&["stone", "", "water"], &globals).unwrap(),
+        [at("hard_terrain_stone"), at(DEFAULT), at("liquid_thin_water")]
+    );
+    // Every unmapped name is in one error, once.
+    let e = indices(&["stone", "mystery", "other", "mystery"], &globals)
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("\"mystery\"") && e.contains("\"other\""), "{e}");
+    assert_eq!(e.matches("mystery").count(), 1, "{e}");
+    // A table target the globals lack is named too.
+    let e = indices(&["stone"], &["default_material".to_owned()])
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("hard_terrain_stone"), "{e}");
+    // The table maps onto distinct names the Halo 1 conversion also uses.
+    for (_, to) in crate::materials::TABLE {
+        assert!(
+            *to == DEFAULT || h1convert::materials::MATERIALS.iter().any(|(_, h2)| h2 == to),
+            "{to}"
+        );
+    }
+}
+
+#[test]
+fn surface_flag_bits_halo_2_has_no_field_for_are_counted() {
+    let mut d = collision::Dropped::default();
+    // The floor's flags are two-sided | slip.
+    let bsp = collision::decode_counted(&floor_blocks(0), |m| Ok(m as u16), &mut d).unwrap();
+    assert_eq!(bsp.surfaces[0].flags, 0x01);
+    assert_eq!(d, collision::Dropped { slip: 1, plane_negated: 0 });
+    let mut b = floor_blocks(0);
+    b[5][10] = 0xc1;
+    collision::decode_counted(&b, |m| Ok(m as u16), &mut d).unwrap();
+    assert_eq!(d, collision::Dropped { slip: 2, plane_negated: 1 });
+    b[5][10] = 0x3f;
+    let mut none = collision::Dropped::default();
+    let bsp = collision::decode_counted(&b, |m| Ok(m as u16), &mut none).unwrap();
+    assert_eq!((bsp.surfaces[0].flags, none), (0x3f, collision::Dropped::default()));
+}
+
+#[test]
+fn a_collision_material_is_written_with_its_halo_2_global_material() {
+    let c = invented(above_origin());
+    let globals = halo2_globals();
+    let w = c.written(&globals).unwrap();
+    let row = &child(&w.root, 0x0c).bytes;
+    let want = globals.iter().position(|g| g == "hard_terrain_stone").unwrap() as u16;
+    assert_ne!(want, 0);
+    assert_eq!(u16::from_le_bytes([row[8], row[9]]), want);
+    // A Halo 3 name Halo 2 has no material for is a named error, not 0.
+    let mut bad = c.clone();
+    bad.collision_materials[0].global_name = "bogus".into();
+    let e = bad.to_store(&globals).unwrap_err().to_string();
+    assert!(e.contains("\"bogus\""), "{e}");
+    // The material added for surfaces with none takes the default.
+    let mut none = c;
+    none.collision_materials[0].global_name = String::new();
+    let w = none.written(&globals).unwrap();
+    let row = &child(&w.root, 0x0c).bytes;
+    assert_eq!(u16::from_le_bytes([row[8], row[9]]), 0);
+    assert_eq!(globals[0], crate::materials::DEFAULT);
+}
+
+// ---------------------------------------------------------------------------
+// The written sbsp, read back the way the engine reads it.
+
+/// The child block of `b` at field `offset`.
+fn child(b: &Block, offset: usize) -> &Block {
+    b.fixups
+        .iter()
+        .find_map(|f| match &f.kind {
+            FixupKind::Block { child, .. } if f.offset as usize == offset => Some(child),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no block at {offset:#x}"))
+}
+
+/// The child block at `offset`, if any.
+fn child_opt(b: &Block, offset: usize) -> Option<&Block> {
+    b.fixups.iter().find_map(|f| match &f.kind {
+        FixupKind::Block { child, .. } if f.offset as usize == offset => Some(child),
+        _ => None,
+    })
+}
+
+/// The collision BSP whose eight block fields are at `at` in `el`.
+fn bsp_from(el: &Block, at: usize) -> tags::collision::Bsp {
+    let mut out = vec![0u8; BSP_BLOCKS_SIZE];
+    let mut data: Vec<u8> = Vec::new();
+    for i in 0..8 {
+        let Some(c) = child_opt(el, at + 8 * i) else {
+            continue;
+        };
+        let count = (c.bytes.len() / tags::collision::BSP_STRIDES[i]) as u32;
+        out[8 * i..8 * i + 4].copy_from_slice(&count.to_le_bytes());
+        let address = (BSP_BLOCKS_SIZE + data.len()) as u32;
+        out[8 * i + 4..8 * i + 8].copy_from_slice(&address.to_le_bytes());
+        data.extend(&c.bytes);
+    }
+    out.extend(data);
+    tags::collision::Bsp::decode_blocks(&out, 0, 0).unwrap()
+}
+
+fn f32_at(b: &[u8], o: usize) -> f32 {
+    f32::from_le_bytes(b[o..o + 4].try_into().unwrap())
+}
+
+/// Placement `k` of the written block, as the engine reads it
+/// (`sbsp+0x140`, `0x58` each).
+fn placement_at(places: &Block, k: usize) -> Placement {
+    let b = &places.bytes[structure::PLACEMENT * k..structure::PLACEMENT * (k + 1)];
+    let v3 = |o: usize| [f32_at(b, o), f32_at(b, o + 4), f32_at(b, o + 8)];
+    Placement {
+        scale: f32_at(b, 0),
+        basis: [v3(4), v3(0x10), v3(0x1c)],
+        position: v3(0x28),
+        definition: i16::from_le_bytes([b[0x34], b[0x35]]),
+        flags: structure::COLLIDABLE,
+        sphere: (v3(0x3c), f32_at(b, 0x48)),
+        lightmap_texcoords: -1,
+    }
+}
+
+/// What a query along the world segment `a` to `b` meets, resolved through
+/// the written `sbsp` as the engine's instance trace does
+/// (docs/rewrites/sim-collision/collision-queries-entries.md, entry E): the
+/// leaves the segment passes give its clusters; each cluster's instance MOPP
+/// (`+0xa8`, as written) gives the placement keys the segment's box reaches;
+/// each placement (`sbsp+0x140`, as written) takes the segment into its
+/// definition (`sbsp+0x138`, as written), whose BSP answers. The Havok side
+/// is the definition's BSP physics slot: its MOPP, over the same local box.
+/// The engine's query code is guest ABI over a guest image, so the kernels
+/// are the same models its tests use (`mopp::query_aabb`,
+/// `h1convert::query`). `(first hit fraction, physics keys)`.
+fn trace_written(
+    c: &structure::Converted,
+    w: &structure::Written,
+    a: [f32; 3],
+    b: [f32; 3],
+) -> Option<(f64, Vec<u32>)> {
+    use h1convert::query::{first_hit, leaf_at};
+    let leaves = child(&w.root, 0x2c);
+    let clusters = child(&w.root, 0x9c);
+    let defs = child(&w.root, 0x138);
+    let places = child(&w.root, 0x140);
+    let mut seen: Vec<usize> = Vec::new();
+    for k in 0..=64 {
+        let t = k as f32 / 64.0;
+        let p: [f32; 3] = std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t);
+        if let Some(leaf) = leaf_at(&c.collision, p) {
+            let cl = usize::from(u16::from_le_bytes([leaves.bytes[8 * leaf], leaves.bytes[8 * leaf + 1]]));
+            if !seen.contains(&cl) {
+                seen.push(cl);
+            }
+        }
+    }
+    let mut best: Option<(f64, Vec<u32>)> = None;
+    for cl in seen {
+        let Some(code) = child_opt(clusters, h1convert::structure::CLUSTER * cl + structure::CLUSTER_INSTANCE_MOPP)
+        else {
+            continue;
+        };
+        let code = mopp::Code::parse(&code.bytes).unwrap();
+        let aabb = mopp::Aabb {
+            min: std::array::from_fn(|i| a[i].min(b[i])),
+            max: std::array::from_fn(|i| a[i].max(b[i])),
+        };
+        for key in mopp::query_aabb(&code, &aabb).unwrap() {
+            let pl = placement_at(places, key as usize);
+            let at = structure::DEFINITION * pl.definition as usize;
+            let bsp = bsp_from(defs, at + structure::DEFINITION_COLLISION);
+            let (la, lb) = (pl.inverse(a), pl.inverse(b));
+            let Some(f) = first_hit(&bsp, la, lb) else {
+                continue;
+            };
+            // The Havok shape of the same definition: its MOPP over the
+            // segment's box in definition space.
+            let slot = child(defs, at + structure::DEFINITION_PHYSICS);
+            let code = mopp::Code::parse(&child(slot, 0x64).bytes).unwrap();
+            let local = mopp::Aabb {
+                min: std::array::from_fn(|i| la[i].min(lb[i])),
+                max: std::array::from_fn(|i| la[i].max(lb[i])),
+            };
+            let keys = mopp::query_aabb(&code, &local).unwrap();
+            if best.as_ref().is_none_or(|(g, _)| f < *g) {
+                best = Some((f, keys));
+            }
+        }
+    }
+    best
+}
+
+/// The floor placed rotated a quarter turn and moved: a segment over the
+/// moved floor hits it, one over the floor's own definition space does not,
+/// and the Havok shape's MOPP keys the floor's surface.
+#[test]
+fn a_query_resolves_an_instance_through_the_written_sbsp() {
+    let place = Placement {
+        scale: 1.0,
+        basis: [[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]],
+        position: [10.0, 20.0, 2.0],
+        definition: 0,
+        flags: structure::COLLIDABLE,
+        sphere: ([9.5, 20.5, 2.0], 1.0),
+        lightmap_texcoords: -1,
+    };
+    let c = invented(place);
+    let w = c.written(&halo2_globals()).unwrap();
+    // The placement as written is the placement given.
+    let read = placement_at(child(&w.root, 0x140), 0);
+    assert_eq!((read.scale, read.basis, read.position), (1.0, place.basis, place.position));
+    assert_eq!(read.sphere, place.sphere);
+    // Down through the moved floor: at its middle, half way.
+    let (f, keys) = trace_written(&c, &w, [9.5, 20.5, 3.0], [9.5, 20.5, 1.0]).expect("hit");
+    assert!((f - 0.5).abs() < 1e-5, "{f}");
+    assert_eq!(keys, [0], "the Havok MOPP keys surface 0");
+    // The same drop over the definition's own space misses: only the
+    // placement's transform puts the floor here.
+    assert!(trace_written(&c, &w, [0.5, 0.5, 3.0], [0.5, 0.5, 1.0]).is_none());
+    // Above the moved floor, a segment that stops short of it misses.
+    assert!(trace_written(&c, &w, [9.5, 20.5, 3.0], [9.5, 20.5, 2.5]).is_none());
+    // The definition's BSP physics slot: a Havok shape over its BSP, its
+    // box the BSP's, its datum the sbsp's own.
+    let defs = child(&w.root, 0x138);
+    let slot = child(defs, structure::DEFINITION_PHYSICS);
+    assert_eq!(slot.bytes.len(), tags::collision::BSP_PHYSICS_SIZE);
+    assert_eq!(u16::from_le_bytes([slot.bytes[6], slot.bytes[7]]), 0x81);
+    assert_eq!((f32_at(&slot.bytes, 0x10), f32_at(&slot.bytes, 0x20)), (0.5, 0.5));
+    assert!(slot.fixups.iter().any(|f| f.offset == 0x30 && f.kind == FixupKind::TagId(w.sbsp)));
+    let count = defs.fixups.iter().find_map(|f| match &f.kind {
+        FixupKind::Block { count, .. } if f.offset as usize == structure::DEFINITION_PHYSICS => Some(*count),
+        _ => None,
+    });
+    assert_eq!(count, Some(1));
+    // Its code keys every surface of the BSP once.
+    let code = mopp::Code::parse(&child(slot, 0x64).bytes).unwrap();
+    let all = mopp::Aabb { min: [-1.0; 3], max: [2.0; 3] };
+    let mut keys = mopp::query_aabb(&code, &all).unwrap();
+    keys.sort_unstable();
+    keys.dedup();
+    assert_eq!(keys, [0]);
 }
 
 // ---------------------------------------------------------------------------
@@ -660,7 +945,11 @@ fn disc_guardian_converts_with_the_source_s_triangles_and_vertices() {
             .all(|v| v.lightmap.iter().all(|x| (0.0..=1.0).contains(x)))
     );
     // The store tags lay out.
-    let [sbsp, ltmp] = c.to_store().unwrap();
+    // Every Guardian material name stands for itself here: the table is
+    // the next test's.
+    let mut globals = halo2_globals();
+    globals.extend(c.collision_materials.iter().map(|m| m.global_name.clone()));
+    let [sbsp, ltmp] = c.to_store(&globals).unwrap();
     assert_eq!(
         sbsp.tag.key.path,
         "halo3\\levels\\multi\\guardian\\guardian"
@@ -695,30 +984,6 @@ fn disc_guardian_every_collision_surface_fits_its_plane() {
 fn disc_guardian_answers_downward_queries_above_the_floor() {
     use h1convert::query::first_hit;
     let Some(c) = guardian() else { return };
-    let centroid = |b: &tags::collision::Bsp, s: usize| {
-        let ring = b.surface_ring(s);
-        let n = ring.len() as f32;
-        let mut m = [0.0f32; 3];
-        for v in ring {
-            for a in 0..3 {
-                m[a] += b.vertices[v].point[a] / n;
-            }
-        }
-        m
-    };
-    let floors = |b: &tags::collision::Bsp| -> Vec<usize> {
-        (0..b.surfaces.len())
-            .filter(|&s| {
-                let p = b.planes[usize::from(b.surfaces[s].plane & 0x7fff)].0;
-                let up = if b.surfaces[s].plane & 0x8000 != 0 {
-                    -p[2]
-                } else {
-                    p[2]
-                };
-                up > 0.95 && b.surfaces[s].flags & 1 == 0
-            })
-            .collect()
-    };
     let (mut tried, mut hit) = (0, 0);
     for s in floors(&c.collision).into_iter().step_by(7) {
         let m = centroid(&c.collision, s);
@@ -736,8 +1001,9 @@ fn disc_guardian_answers_downward_queries_above_the_floor() {
     eprintln!("structure floors: {hit} of {tried}");
     assert!(tried >= 5 && hit * 10 >= tried * 9, "{hit} of {tried}");
 
-    // Through a placement: a world segment crossing an instance's floor
-    // along its moved normal, taken back into the definition's space.
+    // Through a placement, in memory: the definition's BSP under the
+    // in-memory placement. That bypasses what is serialized; the next test
+    // resolves through the written sbsp.
     let (mut tried, mut hit) = (0, 0);
     for p in c.placements.iter().filter(|p| p.collidable()).step_by(11) {
         let d = &c.definitions[p.definition as usize];
@@ -755,4 +1021,110 @@ fn disc_guardian_answers_downward_queries_above_the_floor() {
     }
     eprintln!("instance floors: {hit} of {tried}");
     assert!(tried >= 5 && hit * 10 >= tried * 9, "{hit} of {tried}");
+}
+
+fn centroid(b: &tags::collision::Bsp, s: usize) -> [f32; 3] {
+    let ring = b.surface_ring(s);
+    let n = ring.len() as f32;
+    let mut m = [0.0f32; 3];
+    for v in ring {
+        for a in 0..3 {
+            m[a] += b.vertices[v].point[a] / n;
+        }
+    }
+    m
+}
+
+/// The upward-facing one-sided surfaces of `b`.
+fn floors(b: &tags::collision::Bsp) -> Vec<usize> {
+    (0..b.surfaces.len())
+        .filter(|&s| {
+            let p = b.planes[usize::from(b.surfaces[s].plane & 0x7fff)].0;
+            let up = if b.surfaces[s].plane & 0x8000 != 0 {
+                -p[2]
+            } else {
+                p[2]
+            };
+            up > 0.95 && b.surfaces[s].flags & 1 == 0
+        })
+        .collect()
+}
+
+/// Guardian's collision materials: every Halo 3 global material name maps
+/// through the table (or is Halo 2's own name) to a Halo 2 global material,
+/// and the names are printed. A name the table lacks fails here, named.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_guardian_collision_materials_map_to_halo_2_global_materials() {
+    let Some(c) = guardian() else { return };
+    let mut names: Vec<&str> = c
+        .collision_materials
+        .iter()
+        .map(|m| m.global_name.as_str())
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    eprintln!("guardian's global material names: {names:?}");
+    let globals = halo2_globals();
+    let got = crate::materials::indices(&names, &globals);
+    assert!(got.is_ok(), "{}", got.unwrap_err());
+}
+
+/// Guardian's instances carry what Halo 2's engine and Havok need, read back
+/// from the written sbsp: a BSP physics slot per definition whose MOPP keys
+/// each surface once, and a floor sample of the collidable placements that
+/// resolves through placement, cluster MOPP and the definition's BSP. The
+/// named losses are printed.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_guardian_resolves_instances_through_the_written_sbsp() {
+    let Some(c) = guardian() else { return };
+    eprintln!("losses: {:?}", c.losses);
+    let mut globals = halo2_globals();
+    globals.extend(c.collision_materials.iter().map(|m| m.global_name.clone()));
+    let w = c.written(&globals).unwrap();
+    let defs = child(&w.root, 0x138);
+    let mut slots = 0;
+    for (i, d) in c.definitions.iter().enumerate() {
+        let slot = child(defs, structure::DEFINITION * i + structure::DEFINITION_PHYSICS);
+        assert_eq!(slot.bytes.len(), tags::collision::BSP_PHYSICS_SIZE);
+        slots += 1;
+        if d.collision.surfaces.is_empty() {
+            continue;
+        }
+        let code = mopp::Code::parse(&child(slot, 0x64).bytes).unwrap();
+        let mut lo = [f32::INFINITY; 3];
+        let mut hi = [f32::NEG_INFINITY; 3];
+        for v in &d.collision.vertices {
+            for a in 0..3 {
+                lo[a] = lo[a].min(v.point[a] - 1.0);
+                hi[a] = hi[a].max(v.point[a] + 1.0);
+            }
+        }
+        let mut keys = mopp::query_aabb(&code, &mopp::Aabb { min: lo, max: hi }).unwrap();
+        keys.sort_unstable();
+        keys.dedup();
+        let want: Vec<u32> = (0..d.collision.surfaces.len() as u32).collect();
+        assert_eq!(keys, want, "definition {i}");
+    }
+    assert_eq!(slots, c.definitions.len());
+    let (mut tried, mut hit, mut physics) = (0, 0, 0);
+    for p in c.placements.iter().filter(|p| p.collidable()).step_by(11) {
+        let d = &c.definitions[p.definition as usize];
+        for s in floors(&d.collision).into_iter().take(1) {
+            let m = p.point(centroid(&d.collision, s));
+            let n = p.direction([0.0, 0.0, 1.0]);
+            let off = p.scale * 0.05;
+            let a: [f32; 3] = std::array::from_fn(|k| m[k] + n[k] * off);
+            let b: [f32; 3] = std::array::from_fn(|k| m[k] - n[k] * off);
+            tried += 1;
+            if let Some((_, keys)) = trace_written(&c, &w, a, b) {
+                hit += 1;
+                physics += usize::from(!keys.is_empty());
+            }
+        }
+    }
+    eprintln!("instance floors through the written sbsp: {hit} of {tried}; Havok keys on {physics}");
+    assert!(tried >= 5 && hit * 10 >= tried * 9, "{hit} of {tried}");
+    assert_eq!(physics, hit);
 }

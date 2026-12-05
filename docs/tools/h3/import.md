@@ -95,12 +95,13 @@ The store's prefix, folder names and `Game` enum are parameters: `h1store::key::
 ## Import CLI
 
 ```sh
-h2 import halo3 [iso] [--map NAME]... [--data DIR] [--force] [--dry-run]
+h2 import halo3 [iso] [--map NAME]... [--data DIR] [--disc halo2.iso] [--force] [--dry-run]
 ```
 
 | Part | Behaviour |
 |---|---|
 | `[iso]` | default `disc/halo3.iso` |
+| `--disc` | the Halo 2 disc, whose global materials the collision materials index: `$H2_DISC`, else `halo2.iso` beside the Halo 3 disc, else `disc/halo2.iso` |
 | `--map NAME` | a map of the disc, repeatable; default `guardian`. The import opens it and the shared maps its `play` tag names (`h3map::disc::open_set`) |
 | steps | per map: every `bitm` through `h3_assets::store::to_store`, then every structure BSP through `h3convert::structure::convert` and `to_store` (an `sbsp` and an `ltmp`); each is put under `halo3\` into the Halo 3 store (`Store::open_game(Game::Halo3, <data>/tags)`) |
 | errors | a tag that does not convert (an interleaved bitmap, an image with no pixels in the file, a BSP the writer refuses) is a named error recorded under its key and the map's stem in `<store>/halo3/errors.txt`; the import goes on. The exit is non-zero only when the disc or a map cannot be read |

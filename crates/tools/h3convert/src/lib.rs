@@ -8,6 +8,7 @@
 //!   layout.
 //! - [`lighting`]: a BSP's static lighting as a Halo 3 lightmap bundle
 //!   (docs/tools/h3/lighting.md).
+//! - [`materials`]: Halo 3 collision materials as Halo 2 global materials.
 //! - [`structure`]: a level's structure BSP (`sbsp`, with its lighting
 //!   tag's geometry) as a Halo 2 `sbsp` and `ltmp` for the store.
 //!
@@ -18,6 +19,7 @@
 pub mod collision;
 pub mod geometry;
 pub mod lighting;
+pub mod materials;
 pub mod structure;
 
 #[cfg(test)]
