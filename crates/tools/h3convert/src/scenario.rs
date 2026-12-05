@@ -111,6 +111,9 @@ pub mod flag_type {
 /// Neutral, in both games' team enums.
 pub const NEUTRAL: u16 = 8;
 
+/// `symmetric_placement` 2: placed in asymmetric games only.
+pub const ASYMMETRIC_ONLY: u32 = 2;
+
 // ---- the source ----------------------------------------------------------
 
 /// A palette entry's tag: its group (four characters) and its path.
@@ -759,6 +762,18 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
                 continue;
             }
         };
+        // Halo 3 keeps a second objective set for asymmetric games (one
+        // attacker, one defender); Halo 2's modes read one set, the
+        // symmetric one, so the asymmetric-only placements are left out.
+        let objective = matches!(how, Becomes::Flag(_) | Becomes::Territory | Becomes::Hill);
+        if objective && mp.symmetric == ASYMMETRIC_ONLY {
+            misses.add(
+                key,
+                "symmetric_placement asymmetric: an objective of asymmetric games only; Halo 2's modes read one set, the symmetric one",
+                true,
+            );
+            continue;
+        }
         let facing = p.rotation[0];
         match how {
             Becomes::Start(mode) => {

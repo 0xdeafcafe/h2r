@@ -197,6 +197,36 @@ fn objectives_become_netgame_flags() {
 }
 
 #[test]
+fn an_asymmetric_only_objective_is_left_out_and_named() {
+    // Guardian has two territory sets, orders 0 to 4 each: symmetric (1)
+    // and asymmetric (2). Halo 2 reads one.
+    let terr = |sym: u32, order: i8| {
+        let mut m = mp(NEUTRAL);
+        m.symmetric = sym;
+        m.order = order;
+        place("crates", obj("bloc", "objects\\multi\\territories\\territory_static"), [0.0, 0.0, 0.0], Some(m))
+    };
+    let src = Source {
+        path: "levels\\multi\\test\\test".into(),
+        starts: Vec::new(),
+        placements: vec![terr(1, 0), terr(1, 1), terr(2, 0), terr(2, 1), terr(0, 2)],
+    };
+    let b = bases();
+    let bsps = [bsp()];
+    let level = Level {
+        key: TagKey::new(FourCC(*b"scnr"), "halo3\\x"),
+        bsps: &bsps,
+        fog: fog(),
+        bases: &b,
+        items: &items,
+    };
+    let c = convert(&src, &level).unwrap();
+    assert_eq!(c.report.flags[&flag_type::TERRITORY], 3);
+    assert_eq!(c.report.dropped(), 2);
+    assert!(c.report.lines().iter().any(|l| l.contains("asymmetric games only")), "{:?}", c.report.lines());
+}
+
+#[test]
 fn items_name_their_sandbox_tag_with_their_timing() {
     let c = convert_test();
     assert_eq!(c.report.items, 1);

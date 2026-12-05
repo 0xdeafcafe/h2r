@@ -69,6 +69,7 @@ Their placements are not placed and each is named.
 |---|---|
 | `*_respawn_zone` scenery | Halo 2 weighs starting locations by position and has no spawn zones |
 | Juggernaut, VIP and Infection goals | no Halo 2 netgame flag or mode |
+| an objective of asymmetric games only (`symmetric_placement` 2; Guardian has a second set of five territories) | Halo 2's modes read one objective set; the symmetric one is written |
 | other scenery, devices, props, bipeds | slice 8 |
 | an item whose role Halo 2 lacks | no row, or `none`, in `halo2.sandbox.yaml` |
 | an item in no Halo 2 mode, or in more than four | the four game-type slots |

@@ -228,8 +228,8 @@ pub fn item_rows(rows: &Rows, src: &scenario::Source) -> (Vec<String>, Vec<(TagK
 /// The base elements: the first start, netgame flag and netgame equipment
 /// entry of `base`'s scenario in the store at `root`.
 pub fn read_bases(root: &Path, base: &str) -> Result<Bases, String> {
-    let open = TagRepo::open(root).map_err(|e| format!("{}: {e}", root.display()))?;
-    if !open.has_manifest(base) {
+    let extracted = TagRepo::open(root).is_ok_and(|r| r.has_manifest(base));
+    if !extracted {
         return Err(format!(
             "the store has no {base}, the level's base (content: base): run h2 tags extract"
         ));
