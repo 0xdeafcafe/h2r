@@ -79,6 +79,17 @@ fn stall_segment(d: Duration, a: Option<&Totals>, b: Option<&Totals>) -> LoadSeg
     s
 }
 
+/// The steps that began before the first tick, in the order they began.
+fn launch_steps(ticks: Duration, steps: &[timeline::launch::Step]) -> Vec<agent_proto::LaunchStep> {
+    let mut out: Vec<_> = steps
+        .iter()
+        .filter(|s| s.at <= ticks)
+        .map(|s| agent_proto::LaunchStep { name: s.name.into(), at_ms: ms(s.at), ms: ms(s.took) })
+        .collect();
+    out.sort_by(|a, b| a.at_ms.total_cmp(&b.at_ms));
+    out
+}
+
 fn segment(name: &str, d: Duration, a: Option<&Totals>, b: Option<&Totals>) -> LoadSegment {
     let mut s = LoadSegment {
         name: name.into(),
@@ -177,7 +188,7 @@ impl LoadTracker {
                 self.finish(s, from, before.as_ref(), false);
             }
             let stall = now.saturating_duration_since(from);
-            let rec = LoadRecord {
+            let mut rec = LoadRecord {
                 kind: kind.into(),
                 from_map,
                 map: map.clone(),
@@ -188,6 +199,12 @@ impl LoadTracker {
                 segments: vec![stall_segment(stall, before.as_ref(), totals.as_ref())],
                 ..Default::default()
             };
+            if kind == "boot" {
+                // The whole launch, from `main`: says the `launch:` line once.
+                let (ticks, steps) = timeline::launch::report();
+                rec.launch_ms = Some(ms(ticks));
+                rec.launch_steps = launch_steps(ticks, &steps);
+            }
             self.settling = Some(Settling {
                 rec,
                 from: now,

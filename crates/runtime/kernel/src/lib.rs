@@ -522,6 +522,32 @@ impl Kernel {
             other => other,
         }
     }
+    /// One positioned write through a guest file handle: the VFS write
+    /// `NtWriteFile` makes, for the host's copy of a map's payload into
+    /// its cache slot (`game_core::map_copy_direct`). The guest handle
+    /// needs write access. Returns the bytes written.
+    pub fn write_at(&self, guest_handle: u32, offset: u64, data: &[u8]) -> Result<usize, vfs::Error> {
+        let (storage, handle) = {
+            let core = self.lock();
+            (core.storage.clone().ok_or(vfs::Error::InvalidHandle)?, core.file_handle(guest_handle)?)
+        };
+        let mut storage = storage.lock().unwrap_or_else(|e| e.into_inner());
+        storage.write(handle, vfs::Offset::Absolute(offset), data)
+    }
+    /// Records that the cache slot file open as guest handle `slot` is
+    /// being filled from the file open as `source` (`vfs::Vfs::note_slot_source`).
+    pub fn note_slot_source(&self, slot: u32, source: u32) {
+        let (storage, slot, source) = {
+            let core = self.lock();
+            let (Some(storage), Ok(slot), Ok(source)) =
+                (core.storage.clone(), core.file_handle(slot), core.file_handle(source))
+            else {
+                return;
+            };
+            (storage, slot, source)
+        };
+        storage.lock().unwrap_or_else(|e| e.into_inner()).note_slot_source(slot, source);
+    }
     /// The raw disk's written sectors, when the kernel mounted the device.
     pub fn raw_disk(&self) -> Option<rawdisk::RawSectors> {
         self.lock().raw_disk.clone()

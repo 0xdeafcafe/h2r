@@ -193,6 +193,9 @@ struct InnerFile<'a, B> {
     path: &'a str,
     len: u64,
     failed: Option<Error>,
+    /// The inner file's host bytes' name ([`Source::identity`]), when it is
+    /// one region of a host file.
+    identity: Option<String>,
 }
 
 impl<B: Backend> Source for InnerFile<'_, B> {
@@ -209,6 +212,16 @@ impl<B: Backend> Source for InnerFile<'_, B> {
             io::Error::other(format!("{e:?}"))
         })
     }
+    fn identity(&self) -> Option<String> {
+        self.identity.clone()
+    }
+}
+
+/// The identity of the inner file at `path`, `len` bytes long, when the
+/// inner backend serves it as that many bytes of one host file.
+fn inner_identity<B: Backend>(inner: &mut B, path: &str, len: u64) -> Option<String> {
+    let file = inner.host_file(path)?;
+    (file.len == len).then(|| content::patch::host_identity(&file.path, file.offset, file.len))?
 }
 
 fn io_error(e: io::Error) -> Error {
@@ -324,11 +337,13 @@ impl<B: Backend, R: Rewrite> RewriteBackend<B, R> {
             let new = if meta.is_directory() {
                 None
             } else {
+                let identity = inner_identity(&mut self.inner, path, meta.end_of_file);
                 let mut source = InnerFile {
                     inner: &mut self.inner,
                     path,
                     len: meta.end_of_file,
                     failed: None,
+                    identity,
                 };
                 let done = self.rewrite.rewrite_streamed(path, &mut source);
                 if let Some(e) = source.failed {
@@ -529,6 +544,7 @@ impl<B: Backend, R: Rewrite> Backend for RewriteBackend<B, R> {
                     path,
                     len: base_len,
                     failed: None,
+                    identity: None,
                 };
                 let done = overlay.read_at(&mut source, offset, buffer);
                 if let Some(e) = source.failed {
@@ -540,6 +556,19 @@ impl<B: Backend, R: Rewrite> Backend for RewriteBackend<B, R> {
     }
     fn volume_info(&mut self) -> Result<VolumeInfo> {
         self.inner.volume_info()
+    }
+    /// The inner file's identity and what this rewrite made of it: the
+    /// overlay's id, or the hash of whole new bytes.
+    fn identity(&mut self, path: &str) -> Option<String> {
+        if !self.rewrite.wants(path) {
+            return self.inner.identity(path);
+        }
+        let inner = self.inner.identity(path);
+        match self.rewritten(path).ok()? {
+            None => inner.map(|i| format!("{i} unchanged")),
+            Some(Served::Over { id, .. }) => Some(format!("{} over {id}", inner?)),
+            Some(Served::Bytes(bytes)) => Some(format!("bytes {}", content::Sha256::of(&bytes))),
+        }
     }
     /// The inner file's host bytes, unless this file may be rewritten.
     fn host_file(&mut self, path: &str) -> Option<HostFile> {

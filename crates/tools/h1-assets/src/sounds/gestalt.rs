@@ -123,18 +123,6 @@ pub struct SoundGestalt {
     pub nested: [Vec<Nested>; 11],
 }
 
-/// The resource pointer word a map holds for `offset` in `file`: the
-/// file's selector in the top two bits.
-fn stored_word(file: map::ResourceFile, offset: u32) -> u32 {
-    let selector: u32 = match file {
-        map::ResourceFile::Local => 0,
-        map::ResourceFile::MainMenu => 1,
-        map::ResourceFile::Shared => 2,
-        map::ResourceFile::SinglePlayerShared => 3,
-    };
-    selector << 30 | offset
-}
-
 fn is_nested(i: usize) -> bool {
     !child_blocks(i).is_empty()
 }
@@ -379,7 +367,7 @@ impl SoundGestalt {
                             // A retail chunk read back from the store: the
                             // word the map holds (selector in the top two bits).
                             FixupKind::Raw(RawRef::External { file, offset }) if offset < 1 << 30 => {
-                                ChunkPointer::Stored(stored_word(file, offset))
+                                ChunkPointer::Stored(external_word(file, offset))
                             }
                             ref k => return Err(bad(&format!("a chunk pointer is {k:?}"))),
                         },
@@ -406,12 +394,13 @@ impl SoundGestalt {
                                 g.extra_raws.insert(k, r);
                             }
                             // A retail extra info read back from the store
-                            // (a multiplayer map's, in a shared cache): the
-                            // word the map holds, as `decode` keeps it.
+                            // (a shared map's): the word the map holds, as a
+                            // chunk pointer's.
                             FixupKind::Raw(RawRef::External { file, offset }) if offset < 1 << 30 => {
-                                e.bytes[8..12].copy_from_slice(&stored_word(file, offset).to_le_bytes());
+                                let word = external_word(file, offset);
+                                e.bytes[8..12].copy_from_slice(&word.to_le_bytes());
                             }
-                            _ => return Err(bad("an extra-info resource pointer")),
+                            ref k => return Err(bad(&format!("an extra-info resource pointer is {k:?}"))),
                         }
                     }
                     for &(off, _) in child_blocks(i) {
@@ -447,4 +436,16 @@ impl SoundGestalt {
             TagPayload::Built(self.block_with_owner(Some(id)));
         Ok(id)
     }
+}
+
+/// The word a map holds for a resource in `file` at `offset`: the
+/// selector in the top two bits.
+fn external_word(file: map::ResourceFile, offset: u32) -> u32 {
+    let selector: u32 = match file {
+        map::ResourceFile::Local => 0,
+        map::ResourceFile::MainMenu => 1,
+        map::ResourceFile::Shared => 2,
+        map::ResourceFile::SinglePlayerShared => 3,
+    };
+    selector << 30 | offset
 }

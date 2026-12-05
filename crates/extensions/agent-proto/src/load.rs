@@ -59,6 +59,23 @@ pub struct LoadRecord {
     /// `stall`, then `settle` (the first ticks after it), each with what
     /// the frames in it counted.
     pub segments: Vec<LoadSegment>,
+    /// `boot` only: ms from the process's start (`main`) to the first
+    /// tick, the whole launch (`stall_ms` starts when the agent does).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch_ms: Option<f64>,
+    /// `boot` only: the launch's timed steps before the first tick
+    /// (`timeline::launch`), in the order they began.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub launch_steps: Vec<LaunchStep>,
+}
+
+/// One launch step: when it began after the process's start, and how long
+/// it took (0 for an instant).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct LaunchStep {
+    pub name: String,
+    pub at_ms: f64,
+    pub ms: f64,
 }
 
 impl LoadRecord {

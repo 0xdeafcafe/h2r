@@ -457,3 +457,34 @@ fn a_package_of_huds_leaves_every_map_alone() {
     assert!(rw.is_empty());
     assert!(rw.rebuild("tiny", &original).unwrap().is_none());
 }
+
+/// A base whose source names its bytes is hashed once: the next rewrite
+/// (the next boot) with the same identity reads the kept hash, not the map;
+/// another identity, or no cache, hashes again.
+#[test]
+fn a_named_base_is_hashed_once_across_rewrites() {
+    use crate::base::Base;
+    let data = temp("base-ids");
+    let (a, b) = (vec![1u8; 4096], vec![2u8; 4096]);
+    let (sha_a, sha_b) = (content::Sha256::of(&a), content::Sha256::of(&b));
+    let first = PackageRewrite::new(vec![adds_c("c")]).with_cache(&data);
+    assert_eq!(first.base_id("tiny", Base::from(&a), Some("disc 1")), Ok(sha_a));
+    let next = PackageRewrite::new(vec![adds_c("c")]).with_cache(&data);
+    // The kept hash is the answer: these bytes are not read.
+    assert_eq!(next.base_id("tiny", Base::from(&b), Some("disc 1")), Ok(sha_a));
+    assert_eq!(next.base_id("tiny", Base::from(&b), Some("disc 2")), Ok(sha_b));
+    assert_eq!(next.base_id("tiny", Base::from(&b), None), Ok(sha_b));
+    // A damaged record is hashed again and kept anew.
+    let kept = data
+        .join("packages")
+        .join("cache")
+        .join("base-ids")
+        .join(content::Sha256::of(b"disc 1").to_string());
+    std::fs::write(&kept, "disc 1\nnot a hash\n").unwrap();
+    assert_eq!(next.base_id("tiny", Base::from(&b), Some("disc 1")), Ok(sha_b));
+    assert_eq!(first.base_id("tiny", Base::from(&a), Some("disc 1")), Ok(sha_b));
+    // Without a cache (the browser) the name is the map's name and length.
+    let bare = PackageRewrite::new(vec![adds_c("c")]);
+    assert_ne!(bare.base_id("tiny", Base::from(&a), Some("disc 1")), Ok(sha_a));
+    let _ = std::fs::remove_dir_all(&data);
+}

@@ -193,6 +193,22 @@ fn sandbox_a_shipped_path_absent_from_the_store_drops_its_row() {
 }
 
 #[test]
+fn sandbox_a_list_entry_of_a_dropped_row_leaves_the_list_and_a_placement_still_fails() {
+    // Halo 2's multiplayer globals list the Wraith; a store whose Halo 1
+    // Wraith did not convert drops halo1's row. The globals' list entry
+    // leaves the list; a placed Wraith is still the build error.
+    let mut store = full_store();
+    let gone = k("vehi", r"halo1\vehicles\wraith\wraith");
+    assert!(store.remove(&gone));
+    let r = resolve(shipped(), &store).unwrap();
+    let h2_wraith = k("vehi", r"objects\vehicles\wraith\wraith");
+    assert_eq!(r.list_entry("halo1", &h2_wraith).unwrap(), Swap::Drop);
+    assert!(matches!(r.object("halo1", &h2_wraith, false), Err(Error::NoRow { .. })));
+    let h2_ghost = k("vehi", r"objects\vehicles\ghost\ghost");
+    assert_eq!(r.list_entry("halo1", &h2_ghost).unwrap(), r.object("halo1", &h2_ghost, false).unwrap());
+}
+
+#[test]
 fn sandbox_a_missing_player_unit_refuses_the_set() {
     let mut store = full_store();
     let gone = k("bipd", r"halo1\characters\cyborg_mp\cyborg_mp");

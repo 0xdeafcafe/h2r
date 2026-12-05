@@ -8,7 +8,7 @@
 //! |---|---|
 //! | the scenario (`scnr`) | each placed object and each character palette entry swapped by role ([`Resolved::object`], [`Resolved::character`]); netgame item spawns the same |
 //! | an item or vehicle collection (`itmc`, `vehc`) | each entry's object swapped by role; an entry whose role is `none` is removed |
-//! | the globals (`matg`) | the player units of the level's mode (`player_representations`), when the unit is not the target sandbox's own |
+//! | the globals (`matg`) | the player units of the level's mode (`player_representations`), when the unit is not the target sandbox's own; a mode with no unit is an error |
 //! | the multiplayer globals (`mulg`) | each weapon and vehicle list entry swapped by role |
 //!
 //! A swap that has a target tag points the palette entry (or a new one) at
@@ -60,7 +60,8 @@ pub struct Applied {
     pub kept: usize,
     /// Character palette entries moved to the target's `char`.
     pub characters: usize,
-    /// Player units (globals) set.
+    /// Player units of the level's mode (globals), each the target's: set
+    /// by the swap or already its own.
     pub players: usize,
     /// Weapon and vehicle list entries (multiplayer globals) swapped.
     pub list_entries: usize,
@@ -479,24 +480,40 @@ impl<S: TagSource> SandboxSource<S> {
             _ => return Ok(tag),
         };
         let mut rec = self.rec_of(&tag)?;
-        let Some(Val::Block(mut reps)) = rec.get("player_representations").cloned() else {
-            return Ok(tag);
+        let mut reps = match rec.get("player_representations") {
+            Some(Val::Block(r)) => r.clone(),
+            _ => Vec::new(),
         };
-        let mut set = 0;
+        // The player units the mode spawns as: each the target's, set or
+        // already its own. A globals with none for the mode (Halo 2's main
+        // menu globals) spawns no player: an error, never a build.
+        let (mut set, mut units) = (0, 0);
         for i in elements {
             let Some(e) = reps.get_mut(i) else { continue };
             let Some(Val::Ref { target: Target::Key(old), .. }) = e.get("unit").cloned() else {
                 continue;
             };
+            units += 1;
             if self.owner(&old) != Some(self.target.as_str()) {
                 set_ref(e, "unit", &unit);
                 set += 1;
             }
         }
+        if units == 0 {
+            return Err(self.fail(
+                &key,
+                format!(
+                    "the globals have no player unit for the scenario's mode (player \
+                     representations {}, elements {elements:?} name none): the level would \
+                     spawn no player",
+                    reps.len()
+                ),
+            ));
+        }
+        self.applied.players += units;
         if set == 0 {
             return Ok(tag);
         }
-        self.applied.players += set;
         rec.set("player_representations", Val::Block(reps))
             .map_err(|e| self.fail(&key, e))?;
         self.tag_of(&key, &tag, &rec)
@@ -557,7 +574,9 @@ impl<S: TagSource> SandboxSource<S> {
     }
 
     fn object_in(&self, key: &TagKey) -> Result<Swap> {
-        self.object(key)
+        self.resolved
+            .list_entry(&self.target, key)
+            .map_err(|e| invalid(format!("sandbox {}: {e}", self.target)))
     }
 }
 

@@ -124,12 +124,21 @@ pub struct Config {
     /// out as [`HostBackend`] stores them). Straight after the boot formats
     /// N:, their files are cloned in. Empty seeds nothing.
     pub cache_seed: Vec<PathBuf>,
+    /// Keep N:'s slot files across its format at boot when the source each
+    /// was copied from still has the identity it had
+    /// ([`Vfs::format_cache_device`], docs/runtime/cache-slots-host-copy.md, "N: kept
+    /// across launches"). Off formats N: as retail does.
+    pub keep_cache_slots: bool,
 }
 
 /// The environment variable `h2 sim batch` names its runs' N: seed
 /// directories in ([`Config::cache_seed`]), joined as `PATH` is
 /// (docs/runtime/cache-slots.md, "Sim batches: a warm N:").
 pub const CACHE_SEED_ENV: &str = "H2_SIM_CACHE_SEED";
+
+/// Under `<data>/metadata`: one record per slot file of the source it was
+/// last filled from ([`Vfs::note_slot_source`]).
+pub const SLOT_SOURCES: &str = "slot-sources";
 
 impl Config {
     pub fn new(data_root: impl Into<PathBuf>, title_id: u32) -> Self {
@@ -148,6 +157,7 @@ impl Config {
             store_maps: None,
             store_levels: None,
             cache_seed: Vec::new(),
+            keep_cache_slots: false,
         }
     }
     /// Host directory behind `T:`: `<data_root>/disk/Partition1/TDATA/<TITLE>`.
@@ -232,6 +242,11 @@ pub struct Vfs {
     change_observer: Option<ChangeObserver>,
     /// [`Config::cache_seed`].
     cache_seed: Vec<PathBuf>,
+    /// Where each slot file's source is recorded
+    /// (`<data>/metadata/slot-sources`), and whether a cache format keeps
+    /// the slots whose source is unchanged ([`Config::keep_cache_slots`]).
+    slot_sources: Option<PathBuf>,
+    keep_cache_slots: bool,
     /// The raw overlay reads serve through ([`RawOverlay::global`] unless
     /// [`Vfs::set_raw_overlay`] gave another).
     raw_overlay: Option<RawOverlay>,
@@ -312,6 +327,8 @@ impl Vfs {
         vfs.extra_cache_bytes = config.extra_cache_bytes;
         vfs.content_maps = config.content_maps.clone();
         vfs.cache_seed = config.cache_seed.clone();
+        vfs.slot_sources = Some(config.data_root.join("metadata").join(SLOT_SOURCES));
+        vfs.keep_cache_slots = config.keep_cache_slots;
         for partition in 1..=5 {
             let name = format!("Partition{partition}");
             let mut backend = HostBackend::new(
@@ -477,7 +494,9 @@ impl Vfs {
             return Err(Error::SharingViolation);
         }
         self.journals.forget_mount(index);
-        self.mounts[index].backend.format()
+        self.mounts[index].backend.format()?;
+        self.forget_slot_sources(index, &[]);
+        Ok(())
     }
     /// Guards every mounted volume's writes: each writable volume reads and
     /// writes a private copy of itself under `scratch` until
@@ -502,6 +521,111 @@ impl Vfs {
     pub fn end_guard(&mut self) {
         for m in &mut self.mounts {
             m.backend.end_guard();
+        }
+    }
+    /// What names the bytes of the file open as `handle` across processes
+    /// ([`Backend::identity`]), with its volume and path. `None` when the
+    /// backend cannot name them or the raw overlay edits the file.
+    pub fn identity(&mut self, handle: Handle) -> Option<String> {
+        let f = self.object(handle).ok()?;
+        let (mount, path) = (f.mount, f.path.clone());
+        self.identity_at(mount, &path)
+    }
+    fn identity_at(&mut self, mount: usize, path: &str) -> Option<String> {
+        if self.overlaid(mount, path).is_some() {
+            return None;
+        }
+        self.mounts[mount].backend.identity(path)
+    }
+    /// The record of slot file `path` on `mount`.
+    fn slot_source_path(&self, mount: usize, path: &str) -> Option<PathBuf> {
+        let volume = self.mounts[mount].device.rsplit('\\').next()?.to_ascii_lowercase();
+        Some(self.slot_sources.as_ref()?.join(volume).join(path.to_ascii_lowercase().replace('\\', "_")))
+    }
+    /// Records that the cache slot file open as `slot` is being filled from
+    /// the file open as `source`: its volume, path and identity. A source
+    /// with no identity removes the record, so the slot is never kept. The
+    /// copy machine's hook calls it as the payload starts
+    /// (`game_core::map_copy`), after the slot's header was zeroed.
+    pub fn note_slot_source(&mut self, slot: Handle, source: Handle) {
+        let Ok(f) = self.object(slot) else { return };
+        let (mount, path) = (f.mount, f.path.clone());
+        let Some(record) = self.slot_source_path(mount, &path) else { return };
+        let text = self.object(source).ok().map(|s| (s.mount, s.path.clone())).and_then(|(m, p)| {
+            let id = self.identity_at(m, &p)?;
+            Some(format!("{}\n{p}\n{id}\n", self.mounts[m].device))
+        });
+        let done = match text {
+            Some(text) => record
+                .parent()
+                .map_or(Ok(()), std::fs::create_dir_all)
+                .and_then(|()| content::store::write_atomic(&record, text.as_bytes())),
+            None => match std::fs::remove_file(&record) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            },
+        };
+        if let Err(e) = done {
+            eprintln!("vfs: the source of {path} is not recorded ({e}); it is copied again next boot");
+            let _ = std::fs::remove_file(&record);
+        }
+    }
+    /// The root files of `mount` whose recorded source has the identity
+    /// it was copied with.
+    fn unchanged_slots(&mut self, mount: usize) -> Vec<String> {
+        let Some(dir) = self.slot_source_path(mount, "x").and_then(|p| p.parent().map(PathBuf::from)) else {
+            return Vec::new();
+        };
+        let Ok(entries) = std::fs::read_dir(&dir) else { return Vec::new() };
+        let mut keep = Vec::new();
+        for entry in entries.flatten() {
+            let Some(name) = entry.file_name().to_str().map(str::to_owned) else { continue };
+            let Ok(text) = std::fs::read_to_string(entry.path()) else { continue };
+            let mut lines = text.lines();
+            let (Some(device), Some(path), Some(id)) = (lines.next(), lines.next(), lines.next()) else { continue };
+            let Some(source) = self.mounts.iter().position(|m| m.device.eq_ignore_ascii_case(device)) else { continue };
+            if !name.contains('_') && self.identity_at(source, path).as_deref() == Some(id) {
+                keep.push(name);
+            }
+        }
+        keep.sort();
+        keep
+    }
+    /// [`Vfs::format_device`] for the cache volume N: at boot. With
+    /// [`Config::keep_cache_slots`], the slot files whose recorded source
+    /// ([`Vfs::note_slot_source`]) still has the same identity stay, with
+    /// their records; everything else goes, as the format would make it.
+    /// The game then reads their headers at boot as it reads Z:'s, and a
+    /// map it copied last time is not copied again. Returns the files kept.
+    /// Without the switch, or on failure, nothing is kept and the records
+    /// go with the files.
+    pub fn format_cache_device(&mut self, device: &str) -> Result<Vec<String>> {
+        let device = path::object_name(device)?;
+        let index = self
+            .mounts
+            .iter()
+            .position(|m| m.device.eq_ignore_ascii_case(&device))
+            .ok_or(Error::ObjectPathNotFound)?;
+        if self.objects.values().any(|f| f.mount == index)
+            || self.pending.iter().any(|(m, _)| *m == index)
+        {
+            return Err(Error::SharingViolation);
+        }
+        let keep = if self.keep_cache_slots { self.unchanged_slots(index) } else { Vec::new() };
+        self.journals.forget_mount(index);
+        let result = self.mounts[index].backend.format_keeping(&keep);
+        let kept = result.as_ref().map(Vec::as_slice).unwrap_or(&[]);
+        self.forget_slot_sources(index, kept);
+        result
+    }
+    /// Removes `mount`'s slot records but those of `kept`.
+    fn forget_slot_sources(&self, mount: usize, kept: &[String]) {
+        let Some(dir) = self.slot_source_path(mount, "x").and_then(|p| p.parent().map(PathBuf::from)) else { return };
+        let Ok(entries) = std::fs::read_dir(&dir) else { return };
+        for entry in entries.flatten() {
+            if !entry.file_name().to_str().is_some_and(|n| kept.iter().any(|k| k == n)) {
+                let _ = std::fs::remove_file(entry.path());
+            }
         }
     }
     /// Replaces the seed directories [`Config::cache_seed`] gave (for a VFS

@@ -579,6 +579,26 @@ impl Resolved {
         }
     }
 
+    /// What an entry of the globals' universal weapon or vehicle lists
+    /// becomes in sandbox `target`: as [`Self::object`], except that a role
+    /// whose row the target dropped for want of its tag (in
+    /// [`Self::unavailable`], already reported) leaves the list. A list
+    /// names what the game may spawn, not what the level places, so a
+    /// vehicle the store lacks is one the level cannot offer.
+    pub fn list_entry(&self, target: &str, key: &TagKey) -> Result<Swap, Error> {
+        match self.object(target, key, false) {
+            Err(Error::NoRow { role, file }) => {
+                let row = format!("roles.{role}");
+                if self.unavailable.iter().any(|(f, r, _)| *f == file && *r == row) {
+                    Ok(Swap::Drop)
+                } else {
+                    Err(Error::NoRow { role, file })
+                }
+            }
+            other => other,
+        }
+    }
+
     /// What a placed biped or character `key` becomes in sandbox `target`.
     pub fn character(&self, target: &str, key: &TagKey) -> Result<CharSwap, Error> {
         let target = self.target(target)?;

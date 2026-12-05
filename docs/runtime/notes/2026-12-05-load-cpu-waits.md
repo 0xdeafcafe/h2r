@@ -107,13 +107,15 @@ the bench's artifacts.
 
 ## Ranked
 
+Round 1's ranking; round 2's is under [Round 2](#round-2-launch-to-menu-and-the-copy-at-disk-speed).
+
 | # | Cost | Size (05a, lab-mac) | State |
 |---|---|---|---|
-| 1 | The menu's copy at 1 MiB every two frames | 31.5 s of 36 s menu to gameplay | Fixed: `map-copy.menu` |
-| 2 | Opening the widget rewrites and hashes all 25 maps | 2.0 to 2.3 s, once a process | Open: measure on a host whose packages build; identify a base map without hashing it on each process |
+| 1 | The menu's copy at 1 MiB every two frames | 31.5 s of 36 s menu to gameplay | `map-copy.menu`: 36.6 s to 22.7 s, the copy still 17.8 s; round 2: `map-copy.direct`, `map-copy.keep` |
+| 2 | Opening the widget rewrites and hashes all 25 maps | 2.0 to 2.3 s, once a process | Round 2: base hashes kept by identity |
 | 3 | Activation waits for the objects set, loaded serially | 2.2 to 2.5 s (objects 1.8 s) | Open: load definitions on several workers |
 | 4 | Gameplay frame wait: 9 to 10 ms a frame of other threads' slices and yields | up to a third of the 29 ms sim frame | Open: `host.metrics` CPU % and a `profile.sample` of the wait, to tell needed guest work from polling |
-| 5 | Launch to menu | 3.7 s after the frame clock starts, plus module load (1.9 s registration) | Open: time from process start (`load.timeline`'s `boot` load) |
+| 5 | Launch to menu | 3.7 s after the frame clock starts, plus module load (1.9 s registration) | Round 2: timed from `main` (`launch:`); N: kept |
 | 6 | Lockout and a Halo 1 level | not measured | Open: runs below |
 
 ## The fix: the menu's copy
@@ -133,15 +135,21 @@ not hold: a boosted frame copies about 1.5 MB, not three chunks, and
 takes 22 ms, so the copy is held by the per-frame budget and the frame
 it runs in, not by the bytes.
 
+Measured by the coordinator's lab runs after `419166feb4`: menu to
+gameplay 36.6 s to 22.7 s. The copy still took 17.8 s, at 22 ms and
+about 1.5 MB a frame: the 16 ms limit holds one or two chunks, each
+waiting on the guest's job worker, which moves its chunk a piece a
+worker slice. The frames and the worker hold the copy, not the bytes.
+
 | Arm | Menu to gameplay | Copy | Copy frames | Copy pace |
 |---|---|---|---|---|
 | before (`H2_FEATURES=-map-copy.menu`, 0068) | 36.56 s | 31.53 s | 1889 | 10.7 ms/frame (2 frames a step) |
 | after (0069) | 22.70 s | 17.78 s | 552 | 22.0 ms/frame |
 
 ```sh
-h2 lab bench --name "load: menu copy off" --host lab-mac --branch <branch> \
+h2 lab bench --name "load: menu copy off" --host lab-mac --branch master \
   --level 05a_deltaapproach --build-env H2_OPT=2 --env H2_FEATURES=-map-copy.menu --to "$out"
-h2 lab bench --name "load: menu copy on" --host lab-mac --branch <branch> \
+h2 lab bench --name "load: menu copy on" --host lab-mac --branch master \
   --level 05a_deltaapproach --build-env H2_OPT=2 --to "$out"
 python3 scripts/load-phases.py "$out"/<id>...
 ```
@@ -150,3 +158,72 @@ Lockout: the same two `bench` lines with `--level lockout`. A Halo 1
 level needs its conversion on the host first: job 0059 stopped at
 `no level "h1_bloodgulch"` with 55 maps not converted (`h2 package
 prepare` on lab-mac), then `--level h1_bloodgulch`.
+
+## Round 2: launch to menu, and the copy at disk speed
+
+Targets: 05a menu to gameplay in 5 s (22.7 s after round 1), and a
+launch that goes straight to the menu with no loading % screen.
+
+What the launch's loading screen waits on: N: (Partition4, cache slots 2
+to 5) is formatted on every boot by `XMountCacheDrive`
+(`VfsStorage::mount_cache`), so the main menu's map, which the game
+keeps in slot 2, copies in again on every launch through the
+loading-screen loop. Z: (slots 0 and 1) persists and its copies already
+count as done.
+
+| Change | Code | What it buys toward 5 s |
+|---|---|---|
+| The host copies a slot's payload (`map-copy.direct`) | `game-core/src/map_copy_direct.rs` | The copy machine's state-11 payload (every chunk but the last) moves at disk speed in the first call; the game then runs the last chunk's job, check and finish itself, so it sees the same calls, order, checksum and results. 814 MB at about 1 GB/s: 17.8 s to under 1 s on a first play |
+| N: kept across launches (`map-copy.keep`) | `vfs` `format_cache_device`, `HostBackend::format_keeping`, kernel `note_slot_source` | A slot whose source file is unchanged (same identity: path, size, mtime, inode) is kept through the format, so boot finds it already copied: no launch loading screen, and a level played before has no copy at all |
+| Base hashes kept by identity | `workspace/src/rewrite.rs` `base_id`, `<cache>/base-ids` | The widget's first frame no longer reads and hashes 25 maps: 2.0 s to the rewrite's own work |
+| Launch timed from `main` | `timeline/src/launch.rs`, `load.timeline`'s `boot` load (`launch_ms`, `launch_steps`) | Measures what is left; the `launch:` log line and `load-phases.py` name each step |
+| Rebuild reasons logged | `firefight_kits.rs`, `maps.rs` `why_built` | Tells why kits or the map stage rebuild on a launch, the next item to cache |
+
+Expected 05a menu to gameplay after these: open about 0.3 s, copy about
+0.8 s on a first play and none after, activation 2.3 s. That is about
+3.5 s on a first play and about 2.5 s on a second, before the objects
+set loads in parallel (item 1 below, about 1.2 s more).
+
+`copy_mb` in `load-phases.py` counts the game's frame reads only; the
+host copy's reads are not in `frames.csv`, so with `map-copy.direct` on
+it reads near 0 MB.
+
+| Arm | Launch to first tick | Open | Copy | Activate | Menu to gameplay |
+|---|---|---|---|---|---|
+| off (`H2_FEATURES=-map-copy.direct,-map-copy.keep`, 0072) | 11.55 s | 2.19 s | 23.71 s (814 MB, 526 frames) | 2.23 s | 28.14 s |
+| on, first launch (0073) | 4.98 s | 0.41 s | 13.24 s (202 MB, 572 frames) | 2.03 s | 15.69 s |
+| on, second launch (0074) | 4.58 s | 0.41 s | 13.97 s (199 MB, 561 frames) | 2.02 s | 16.40 s |
+
+Measured on lab-mac at 5ebd8b6f74 (05a, `H2_OPT=2`). Launch to first
+tick fell by 7 s (module registration 1.91 s to 0.01 s, map stage
+1.19 s to 0.03 s, store levels 0.95 s to 0.18 s). The copy did not
+fall as expected: with `map-copy.direct` on, about 200 MB still moves
+through the game's frames at 16 to 17.5 ms a frame, and the second
+launch copies as much as the first, so `map-copy.keep` kept nothing
+05a needs. The 5 s target is not met.
+
+The runs:
+
+```sh
+out=$TMPDIR/load-r2
+h2 lab bench --name "load r2: off" --host lab-mac --branch master \
+  --level 05a_deltaapproach --build-env H2_OPT=2 \
+  --env H2_FEATURES=-map-copy.direct,-map-copy.keep --to "$out"
+h2 lab bench --name "load r2: on, first" --host lab-mac --branch master \
+  --level 05a_deltaapproach --build-env H2_OPT=2 --to "$out"
+h2 lab bench --name "load r2: on, second" --host lab-mac --branch master \
+  --level 05a_deltaapproach --build-env H2_OPT=2 --to "$out"
+python3 scripts/load-phases.py "$out"/<id>...
+```
+
+### Remaining, ranked
+
+| # | Cost | Next step |
+|---|---|---|
+| 1 | Activation's objects set, one definition at a time (1.8 s) | Load definitions on several workers; `preload_model` shares `&mut Opened`, the lit set and the H1 state, so split the read and decode from the shared insert |
+| 2 | Module registration (1.9 to 3.7 s) | dlopen, two ABI probe passes an entry, the pcmap scans and the host-fault fixup sort; keep the probe results by module identity |
+| 3 | The map stage reads and hashes the Lockout base before its held check | Check the receipt first |
+| 4 | Firefight kits rebuilding on launch | Read the logged reason; the stamps look stable, so a changed data dir or `--fresh-data` is likely |
+| 5 | The map list install has no receipt | Add one keyed by the package set's identity |
+| 6 | Campaign cards reparse mainmenu and encode a PNG every launch | Keep the PNG by the map's identity |
+| 7 | The game variants store opens twice; the memory recorder recovers a stream after an unclean exit | Share one open; off the critical path |
