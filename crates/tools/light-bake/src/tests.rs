@@ -3,7 +3,7 @@
 //! recovering known scales and the fill closing a hidden emitter.
 use super::fit::{self, Config, Transfer};
 use super::solve::{self, Direct};
-use super::transport::{self, At, Inputs, Receiver, Transport, sender, weight};
+use super::transport::{self, At, Inputs, Links, Receiver, Transport, sender, weight};
 use super::*;
 
 const GREY: Material = Material {
@@ -323,6 +323,148 @@ fn the_fit_recovers_known_scales_gain_and_transfer() {
             fitted.baseline_receivers[i]
         );
     }
+}
+
+/// The courtyard's sun and sky solves, the known scales and the exact
+/// targets they make.
+fn courtyard_targets(
+    world: &World,
+    t: &Transport,
+    sources: &Sources,
+) -> (Vec<Option<V3>>, V3, V3) {
+    let (sun, sky) = (
+        solved(world, t, sources, Group::Sun(0), 1.0),
+        solved(world, t, sources, Group::Sky(0), 1.0),
+    );
+    let (ks, kk) = ([120.0, 100.0, 80.0], [40.0, 50.0, 70.0]);
+    let targets = (0..t.receivers.len())
+        .map(|i| Some(add(mul(sun.receiver(i), ks), mul(sky.receiver(i), kk))))
+        .collect();
+    (targets, ks, kk)
+}
+
+fn one_gain_linear() -> Config {
+    Config {
+        gains: vec![1.0],
+        transfers: vec![Transfer::Linear],
+        ..Config::default()
+    }
+}
+
+fn links_sum(t: &Transport, i: usize) -> f32 {
+    t.receiver_links.of(i).iter().map(|&l| weight(l)).sum()
+}
+
+#[test]
+fn a_flagged_texel_is_left_out_of_the_fit_and_the_error() {
+    let (world, sources, t) = courtyard();
+    let (mut targets, ks, kk) = courtyard_targets(&world, &t, &sources);
+    let flagged: Vec<bool> = (0..t.receivers.len()).map(|i| i % 5 == 0).collect();
+    // Retail disagrees with itself there: wild values the fit must not see.
+    for (i, f) in flagged.iter().enumerate() {
+        if *f {
+            targets[i] = targets[i].map(|v| scale(v, 10.0));
+        }
+    }
+    let config = Config {
+        flagged: flagged.clone(),
+        ..one_gain_linear()
+    };
+    let r = fit::fit(&world, &t, &sources, &targets, &config).report;
+    let close = |a: V3, b: V3| (0..3).all(|c| (a[c] - b[c]).abs() <= 0.02 * b[c] + 0.5);
+    assert!(
+        close(r.scales[0].1, ks) && close(r.scales[1].1, kk),
+        "{:?}",
+        r.scales
+    );
+    assert_eq!(r.flagged, flagged.iter().filter(|f| **f).count());
+    let held = (0..t.receivers.len())
+        .filter(|&i| {
+            !flagged[i] && links_sum(&t, i) >= 0.5 && fit::held_out(t.receivers[i].chart)
+        })
+        .count();
+    assert_eq!(r.held_out.samples, held, "the flagged are not in the error");
+    assert!(r.held_out.median < 0.01, "{:?}", r.held_out);
+    // Unflagged, the same targets are in the error.
+    let unflagged = fit::fit(&world, &t, &sources, &targets, &one_gain_linear()).report;
+    assert_eq!(unflagged.flagged, 0);
+    assert!(unflagged.held_out.samples > r.held_out.samples);
+    assert!(unflagged.held_out.p90 > 1.0, "{:?}", unflagged.held_out);
+}
+
+#[test]
+fn a_receiver_with_little_link_weight_is_left_out_of_the_fit_and_the_error() {
+    let (world, sources, mut t) = courtyard();
+    let (mut targets, ks, kk) = courtyard_targets(&world, &t, &sources);
+    // Every fourth receiver loses its links (a texel under geometry).
+    let n = t.receivers.len();
+    let starved: Vec<bool> = (0..n).map(|i| i % 4 == 1).collect();
+    let (mut offsets, mut packed) = (vec![0u32], Vec::new());
+    for i in 0..n {
+        if !starved[i] {
+            packed.extend_from_slice(t.receiver_links.of(i));
+        }
+        offsets.push(packed.len() as u32);
+    }
+    t.receiver_links = Links { offsets, packed };
+    for i in 0..n {
+        if starved[i] {
+            targets[i] = targets[i].map(|v| scale(v, 10.0));
+        }
+    }
+    assert!((0..n).all(|i| !starved[i] || links_sum(&t, i) == 0.0));
+    let r = fit::fit(&world, &t, &sources, &targets, &one_gain_linear()).report;
+    let close = |a: V3, b: V3| (0..3).all(|c| (a[c] - b[c]).abs() <= 0.02 * b[c] + 0.5);
+    assert!(
+        close(r.scales[0].1, ks) && close(r.scales[1].1, kk),
+        "{:?}",
+        r.scales
+    );
+    let low = (0..n).filter(|&i| links_sum(&t, i) < 0.5).count();
+    assert!(low >= starved.iter().filter(|s| **s).count());
+    assert_eq!(r.low_link, low);
+    let held = (0..n)
+        .filter(|&i| links_sum(&t, i) >= 0.5 && fit::held_out(t.receivers[i].chart))
+        .count();
+    assert_eq!(r.held_out.samples, held, "the starved are not in the error");
+    assert!(r.held_out.median < 0.01, "{:?}", r.held_out);
+}
+
+#[test]
+fn the_over_cost_is_the_one_with_the_lowest_held_out_median() {
+    let (world, sources, t) = courtyard();
+    let (mut targets, _, _) = courtyard_targets(&world, &t, &sources);
+    // Retail runs over the model at every seventh texel and under it at
+    // every eleventh, so the costs' asymmetry shifts the fit.
+    for (i, x) in targets.iter_mut().enumerate() {
+        let k = if i % 7 == 0 {
+            2.0
+        } else if i % 11 == 0 {
+            0.4
+        } else {
+            1.0
+        };
+        *x = x.map(|v| scale(v, k));
+    }
+    let by = |costs: Vec<f32>| {
+        let config = Config {
+            over_costs: costs,
+            ..one_gain_linear()
+        };
+        fit::fit(&world, &t, &sources, &targets, &config).report
+    };
+    let singles: Vec<_> = [1.0, 2.0, 4.0].map(|c| (c, by(vec![c]))).into();
+    let all = by(vec![1.0, 2.0, 4.0]);
+    let lowest = singles
+        .iter()
+        .map(|(_, r)| r.held_out.median)
+        .fold(f32::MAX, f32::min);
+    assert_eq!(all.held_out.median, lowest);
+    let picked = singles
+        .iter()
+        .find(|(c, _)| *c == all.over_cost)
+        .expect("one of the costs");
+    assert_eq!(picked.1.held_out.median, lowest);
 }
 
 #[test]

@@ -149,8 +149,8 @@ does not do yet:
 | Sky senders | 32 per sky at unit radiance; the fit gives each sky one colour | the sky model's map |
 | Sun at points | a shadow ray per surfel and receiver, standing in for the level sun map | |
 | Probes | 1 unit grid of cell centres in each cluster's bounds, kept where the collision BSP names that cluster and under half the rays meet a back face; the grid widens until under 8,000 | |
-| Receivers | every covered texel of each bound page's level 0, and every vertex lit per vertex, each in the cluster the collision BSP names a hundredth of a unit off its surface | page level 1 when over the cap, made by halving level 0 (a 2 by 2 mean) where the map holds none (`gi_inputs.rs`, `halve`) |
-| Fit | per channel, projected coordinate descent on the normal equations inside 8 reweighted passes; gains 0.5, 0.7, 0.85, 1.0 and 1.15; the held-out median picks gain and transfer; texels with a neighbour of another chart are left out | the split's `k` in the report |
+| Receivers | every covered texel of each bound page's level 0, and every vertex lit per vertex, each in the cluster the collision BSP names a hundredth of a unit off its surface | page level 1 when over the cap, made by halving level 0 (a 2 by 2 mean) where the map holds none, flagging the texels whose taps disagree (`gi_inputs.rs`, `halve`) |
+| Fit | per channel, projected coordinate descent on the normal equations inside 8 reweighted passes; gains 0.5, 0.7, 0.85, 1.0 and 1.15 and over-costs 1, 2 and 4; the held-out median picks gain, over-cost and transfer; texels with a neighbour of another chart, flagged halved texels (taps spread over half their mean luminance) and receivers with link weights under 0.5 are left out (`fit.rs`; the report counts them) | the split's `k` in the report |
 | Fill | the gap less the fill's own bounce at receivers, the mean of a surfel's receivers emitted by it, low-passed over its 26 neighbour cells; 4 passes | the sun's edge bands |
 | Baseline | per receiver the fitted light less the sun's direct term, plus the fill; surfels and probes the same | |
 | Gates, footprints | gates are written as 0; a footprint per baked placed light, sphere or frustum (`solver::lamp::baked`, shapes in "Light sources") | doors (G7) |
@@ -260,10 +260,15 @@ times two, no gamma step; dynamic-lighting.md, "The split"):
 
 1. **Fit.** Non-negative least squares per colour channel over texels
    away from chart edges, with outlier-resistant weights and with light over
-   retail's costing four times light under it (**Design**). Two more
-   parameters by search: one gain on every albedo, and the transfer
-   between the solve's linear light and the lightmap's stored value
-   (linear or a 2.2 power; whichever fits, **S**).
+   retail's costing 1, 2 or 4 times light under it (**Design**). Three
+   more parameters by search: one gain on every albedo, that over-cost,
+   and the transfer between the solve's linear light and the lightmap's
+   stored value (linear or a 2.2 power; whichever fits, **S**). Left out
+   of the fit and of every reported error: halved texels whose 2 by 2
+   taps spread by more than half their mean luminance (retail's value
+   there is not one light), and receivers whose link weights sum under
+   0.5 (texels under geometry, where the model is near 0). The fill still
+   covers both.
 2. **Hold out.** A third of the charts take no part in the fit and give
    the reported error.
 3. **Fill.** Where the fitted solve is under retail, the bake finds the
