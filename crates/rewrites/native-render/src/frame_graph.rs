@@ -543,6 +543,8 @@ impl<'a, 'g> Walk<'a, 'g> {
                     }
                 }
             }
+            // Planned before every walk (`Frame::plan`): never met here.
+            FrameOp::Plan(plan) => crate::stage::unplanned(plan.name()),
         }
     }
 
@@ -1408,6 +1410,7 @@ fn walk_with(
     contact_pipes: Option<&std::sync::Arc<crate::contact_ao::Pipes>>,
     reported: bool,
 ) -> (FrameReport, Option<gfx::timing::ActiveFrame>) {
+    frame.plan();
     let mut walk = Stepped::begin(gpu, targets, frame, cameras, options, source, contact_pipes, reported);
     let all = 0..frame.ops.len();
     walk.ops(frame, cameras, all);

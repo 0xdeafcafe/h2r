@@ -13,6 +13,11 @@
 //! tables through [`with_objects_of`] and [`with_players_of`], which
 //! reuse the view the memory already shows, so a reader never takes a
 //! table's lock twice (the lock is not reentrant).
+//!
+//! Every read the tables do not answer falls back to guest memory, and
+//! is counted by `engine::read_census` under the frame-ledger step open
+//! at the read (`render.census`; docs/rewrites/sim-bridge/sim-render-split.md,
+//! "The read census").
 
 use guest_layout::Mem;
 use guest_layout::global::{FIRST_PERSON, OBJECTS, PLAYERS, PLAYER_GLOBALS};
@@ -31,13 +36,15 @@ pub struct SimOwned<'a> {
     guest: &'a dyn GuestMemory,
     objects: &'a dyn Mem,
     players: &'a dyn Mem,
+    /// The game-state arena's base word, read once for the census.
+    arena: std::cell::OnceCell<Option<u32>>,
 }
 
 impl<'a> SimOwned<'a> {
     /// `guest` under the views `objects` (`sim_objects::PoolMem`) and
     /// `players` (`sim_players::PlayersMem`).
     pub fn over(guest: &'a dyn GuestMemory, objects: &'a dyn Mem, players: &'a dyn Mem) -> Self {
-        Self { guest, objects, players }
+        Self { guest, objects, players, arena: std::cell::OnceCell::new() }
     }
 }
 
@@ -55,6 +62,9 @@ impl GuestMemory for SimOwned<'_> {
         if self.objects.read_bytes(addr, buf).is_ok() {
             return Ok(());
         }
+        // Not the frame's snapshot: a live guest read, counted.
+        let arena = *self.arena.get_or_init(|| self.guest.u32(engine::read_census::ARENA_POINTER).ok());
+        engine::read_census::note(addr, buf.len(), arena);
         self.guest.read(addr, buf)
     }
 
@@ -216,6 +226,34 @@ mod tests {
         assert_eq!(sim.u32(0x4000).unwrap(), 7, "the guest's word");
         let mut sim = sim;
         assert!(sim.set_u32(0x4000, 1).is_err(), "read only");
+    }
+
+    #[test]
+    fn a_read_the_tables_do_not_answer_is_counted_by_step_and_region() {
+        use engine::frame_ledger::{Step, time};
+        use engine::read_census::{Region, snapshot};
+        let (table, _) = one_object(0x1234);
+        let state = one_player(|_| {});
+        let (pool, seats) = (PoolMem::new(&table), PlayersMem::new(&state));
+        let mut guest = FakeGuest::new();
+        guest.put(0x1234, &[1, 1]).put_u32(0x0040_0000, 7);
+        let sim = SimOwned::over(&guest, &pool, &seats);
+        // The census is the process's: read this test's step by difference.
+        let reads = || {
+            snapshot(0)
+                .rows
+                .iter()
+                .find(|r| r.step == "attachments" && r.region == Region::Image)
+                .map_or(0, |r| r.reads)
+        };
+        let before = reads();
+        {
+            let _t = time(Step::Attachments);
+            assert_eq!(sim.u8(0x1234).unwrap(), 9, "the sim's body: no guest read");
+            assert_eq!(reads(), before);
+            assert_eq!(sim.u32(0x0040_0000).unwrap(), 7);
+        }
+        assert_eq!(reads(), before + 1, "one fallback read, in the image, under the open step");
     }
 
     use sim_bridge::frame_world::put_live_for_test as put_live;

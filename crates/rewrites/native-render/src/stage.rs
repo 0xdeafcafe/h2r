@@ -69,6 +69,46 @@ impl Frame {
     pub fn is_read_back(&self) -> bool {
         self.readback.is_some()
     }
+
+    /// Plans the frame's [`FrameOp::Plan`]s from its sealed scene, each
+    /// replaced in place by the ops it plans, in order. The render thread
+    /// calls it as it takes the frame (`frame_owner`), and every draw and
+    /// capture calls it first; a frame with nothing left to plan is
+    /// untouched (docs/rewrites/frame-scene/frame-scene.md, "6.1 Object
+    /// planning on the render thread").
+    pub fn plan(&mut self) {
+        if !self.ops.iter().any(|op| matches!(op, FrameOp::Plan(_))) {
+            return;
+        }
+        let ops = std::mem::take(&mut self.ops);
+        let mut planned = Vec::with_capacity(ops.len());
+        for op in ops {
+            match op {
+                FrameOp::Plan(plan) => planned.extend(plan.plan(&self.scene)),
+                op => planned.push(op),
+            }
+        }
+        self.ops = planned;
+    }
+}
+
+/// A [`FrameOp::Plan`] a walk met unplanned: logged once, drawn as
+/// nothing (render gaps never panic).
+pub(crate) fn unplanned(name: &str) {
+    static LOGGED: std::sync::Once = std::sync::Once::new();
+    LOGGED.call_once(|| eprintln!("native-render: plan {name} reached a walk unplanned: drawn as nothing"));
+}
+
+/// Work the frame step hands the render thread to plan from the sealed
+/// scene ([`FrameOp::Plan`]): it holds only what the scene does not, by
+/// value, and names no guest memory.
+pub trait Plan: Send {
+    /// Its name, for the frame report and `render.scene`'s stages.
+    fn name(&self) -> &'static str;
+
+    /// The ops it stands for, planned from `scene`; none when it draws
+    /// nothing this frame.
+    fn plan(self: Box<Self>, scene: &FrameScene) -> Vec<FrameOp>;
 }
 
 /// What a [`Readback`] is answered with: the presented frame's size and
@@ -234,6 +274,9 @@ pub enum FrameOp {
     /// A chosen cone's outcome, counted in the report's Vibey section when the
     /// renderer shadows cones (`cones_drawn`, `cones_kept`).
     Cone(ConeMark),
+    /// Ops the render thread plans from the sealed scene ([`Frame::plan`]):
+    /// none is left when a walk starts.
+    Plan(Box<dyn Plan>),
 }
 
 /// What became of a cone the renderer chose to shadow
@@ -270,6 +313,7 @@ impl std::fmt::Debug for FrameOp {
             Self::Mirror { view, height, .. } => f.debug_struct("Mirror").field("view", view).field("height", height).finish(),
             Self::OnCones(op) => f.debug_tuple("OnCones").field(op).finish(),
             Self::Cone(mark) => f.debug_tuple("Cone").field(mark).finish(),
+            Self::Plan(plan) => f.debug_tuple("Plan").field(&plan.name()).finish(),
         }
     }
 }
@@ -493,6 +537,47 @@ mod tests {
             assert_eq!(drawing_projection_factor(), Some(0.75));
         }
         assert_eq!(drawing_projection_factor(), None);
+    }
+
+    /// Plans into a stage named by its count, or into nothing.
+    struct Twice(usize);
+    impl Plan for Twice {
+        fn name(&self) -> &'static str {
+            "twice"
+        }
+        fn plan(self: Box<Self>, scene: &FrameScene) -> Vec<FrameOp> {
+            assert_eq!(scene.id.frame, 9, "planned from the frame's own scene");
+            (0..self.0).map(|_| FrameOp::Stage { slot: SlotAt::default(), stage: Box::new(Named) }).collect()
+        }
+    }
+
+    #[test]
+    fn a_frame_plans_each_plan_in_place_once() {
+        let mut scene = FrameScene::default();
+        scene.id.frame = 9;
+        let mut frame = Frame {
+            scene: Arc::new(scene),
+            ops: vec![
+                FrameOp::Bind { colour: TargetRef::SceneColour, depth: TargetRef::SceneDepth },
+                FrameOp::Plan(Box::new(Twice(2))),
+                FrameOp::Copy { from: TargetRef::SceneColour, to: TargetRef::SceneDepth },
+                FrameOp::Plan(Box::new(Twice(0))),
+            ],
+            present: Present::Guest { image: None, reference: false },
+            readback: None,
+            observe: None,
+            projection_factor: None,
+            particles: None,
+        };
+        frame.plan();
+        let names: Vec<_> = frame.ops.iter().map(|op| format!("{op:?}")).collect();
+        assert_eq!(frame.ops.len(), 4, "{names:?}");
+        assert!(matches!(frame.ops[0], FrameOp::Bind { .. }));
+        assert!(matches!(&frame.ops[1], FrameOp::Stage { stage, .. } if stage.name() == "named"));
+        assert!(matches!(&frame.ops[2], FrameOp::Stage { .. }));
+        assert!(matches!(frame.ops[3], FrameOp::Copy { .. }));
+        frame.plan();
+        assert_eq!(frame.ops.len(), 4, "nothing left to plan");
     }
 
     #[test]

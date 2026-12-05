@@ -1186,6 +1186,40 @@ impl FrameCapture {
     }
 }
 
+/// `render.census`' answer from the census (`engine::read_census`) and
+/// the frame world's live reads.
+pub fn census_reply(c: &engine::read_census::Census, live_reads: u64) -> agent_proto::RenderCensus {
+    let per = |n: u64| if c.frames == 0 { 0.0 } else { n as f64 / c.frames as f64 };
+    agent_proto::RenderCensus {
+        frames: c.frames,
+        reads: c.reads(),
+        per_frame: per(c.reads()),
+        off_thread: c.off_thread,
+        live_reads,
+        rows: c
+            .rows
+            .iter()
+            .map(|r| agent_proto::RenderCensusRow {
+                step: r.step.to_owned(),
+                region: r.region.name().to_owned(),
+                reads: r.reads,
+                bytes: r.bytes,
+                per_frame: per(r.reads),
+            })
+            .collect(),
+        pages_armed: c.pages_armed,
+        pages: c
+            .pages
+            .iter()
+            .map(|&(page, reads)| agent_proto::RenderCensusPage {
+                page: format!("{page:#010x}"),
+                region: engine::read_census::region_of(page, None).name().to_owned(),
+                reads,
+            })
+            .collect(),
+    }
+}
+
 /// Adds `render.compare`, `render.capture` (over `capture`), and
 /// `render.scene` and `render.parity` (over `hosted`).
 pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: &'static Hosted) {
@@ -1221,6 +1255,22 @@ pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: 
             serde_json::from_value(v).map_err(invalid)?
         };
         reply(serde_json::to_value(hosted.scene(p.dump)?))
+    });
+    agent.add_method(method::RENDER_CENSUS, Access::Read, move |v| {
+        let p: agent_proto::RenderCensusParams = if v.is_null() {
+            Default::default()
+        } else {
+            serde_json::from_value(v).map_err(invalid)?
+        };
+        if let Some(on) = p.pages {
+            engine::read_census::arm_pages(on);
+        }
+        let census = engine::read_census::snapshot(p.top.unwrap_or(16) as usize);
+        let answer = census_reply(&census, sim_bridge::frame_world::live_reads());
+        if p.reset {
+            engine::read_census::reset();
+        }
+        reply(serde_json::to_value(answer))
     });
     agent.add_game_method(method::RENDER_OBJECT, Access::Read, move |v, ctx| {
         let p: RenderObjectParams = serde_json::from_value(v).map_err(invalid)?;
@@ -2023,6 +2073,37 @@ mod frame_scene_tests {
             let e = ask(bad.clone());
             assert_eq!(e["error"]["code"], code::INVALID_PARAMS, "{bad}: {e}");
         }
+    }
+
+    #[test]
+    fn the_census_answers_reads_per_frame_by_step_and_region() {
+        use engine::read_census::{Census, Region, Row};
+        let c = Census {
+            frames: 4,
+            rows: vec![
+                Row { step: "draw_view", region: Region::Image, reads: 8, bytes: 32 },
+                Row { step: "none", region: Region::Physical, reads: 2, bytes: 2 },
+            ],
+            off_thread: 0,
+            pages: vec![(0x004b_9000, 6)],
+            pages_armed: true,
+        };
+        let a = census_reply(&c, 3);
+        assert_eq!((a.frames, a.reads, a.per_frame, a.live_reads), (4, 10, 2.5, 3));
+        assert_eq!((a.rows[0].step.as_str(), a.rows[0].region.as_str(), a.rows[0].per_frame), ("draw_view", "image", 2.0));
+        assert_eq!(a.pages[0].page, "0x004b9000");
+        assert_eq!(a.pages[0].region, "image");
+        assert_eq!(census_reply(&Census::default(), 0).per_frame, 0.0, "no frames: no division");
+    }
+
+    #[test]
+    fn render_census_answers_without_a_game_and_refuses_unknown_fields() {
+        let r = Rig::new();
+        let c = r.call(method::RENDER_CENSUS, Value::Null, 1);
+        assert!(c["result"]["rows"].is_array(), "{c}");
+        assert!(c["result"]["off_thread"].is_u64(), "{c}");
+        let e = r.call(method::RENDER_CENSUS, json!({"bogus": 1}), 2);
+        assert_eq!(e["error"]["code"], code::INVALID_PARAMS, "{e}");
     }
 
     #[test]

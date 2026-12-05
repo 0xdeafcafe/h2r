@@ -1,5 +1,5 @@
 //! The AI's marker lookups (`b8d30`) answered in Rust, with no guest call and so no seam around it
-//! (docs/rewrites/engine/markers.md, "Callers in Rust"). The lookup is the port
+//! (docs/rewrites/engine/markers.md, "Interfaces"). The lookup is the port
 //! [`crate::sim_native::marker::lookup`] run over a [`View`]: the objects as the AI's store holds
 //! them now ([`PoolMem`], the table seen as guest memory), the guest's memory for everything else
 //! (the tags, the model's marker groups, the image's constants), and two buffers the call writes

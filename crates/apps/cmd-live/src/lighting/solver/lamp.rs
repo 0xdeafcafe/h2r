@@ -1,6 +1,7 @@
 //! Scenario light placements for the offline comparison. The sphere's fitted
 //! coefficient includes the source colour and intensity in lightmap units.
 use anyhow::{Context, Result, bail, ensure};
+use light_bake::{Cone, cross, dot, unit};
 use map::{FourCC, Map, TagId};
 use std::io::{Read, Seek};
 use tags::effects::{
@@ -12,8 +13,11 @@ use tags::effects::{
 pub(super) struct PlacedLamp {
     pub name: String,
     pub position: [f32; 3],
-    /// Reach in world units. The emitting point itself has zero area.
+    /// Reach in world units: a sphere's radius, a frustum's cutoff. The
+    /// emitting point itself has zero area.
     pub radius: f32,
+    /// A frustum's volume; `None` for a sphere.
+    pub cone: Option<Cone>,
 }
 
 impl PlacedLamp {
@@ -27,21 +31,21 @@ impl PlacedLamp {
     }
 
     /// Receiver-to-lamp unit vector, exclusive ray distance, and strength at
-    /// that distance. Linear attenuation is the reconstruction hypothesis.
-    /// The fit decides whether a level has evidence for it. At the emitter
-    /// itself the direction is undefined and the sample contributes zero.
+    /// that distance. A sphere's linear attenuation and a frustum's fade
+    /// ([`Cone::profile`]) are reconstruction hypotheses; the fit decides
+    /// whether a level has evidence for them. At the emitter itself the
+    /// direction is undefined and the sample contributes zero.
     pub fn sample(&self, receiver: [f32; 3]) -> Option<([f32; 3], f32, f32)> {
         let delta: [f32; 3] = std::array::from_fn(|i| self.position[i] - receiver[i]);
         let distance = delta[0].hypot(delta[1]).hypot(delta[2]);
-        if distance > 0.0 && distance < self.radius {
-            Some((
-                delta.map(|d| d / distance),
-                distance,
-                1.0 - distance / self.radius,
-            ))
-        } else {
-            None
+        if !(distance > 0.0) {
+            return None;
         }
+        let gain = match &self.cone {
+            None => (distance < self.radius).then(|| 1.0 - distance / self.radius)?,
+            Some(cone) => cone.profile(delta.map(|d| -d))?,
+        };
+        Some((delta.map(|d| d / distance), distance, gain))
     }
 }
 
@@ -60,7 +64,8 @@ pub(in crate::lighting) fn list<R: Read + Seek>(map: &mut Map<R>, bsp: usize) ->
             .and_then(|p| p.resolve(map));
         match result {
             Ok(lamp) => {
-                println!("placed:{index}  position {:?}  radius {:.3}  {}", lamp.position, lamp.radius, lamp.name);
+                let shape = if lamp.cone.is_some() { "frustum cutoff" } else { "radius" };
+                println!("placed:{index}  position {:?}  {shape} {:.3}  {}", lamp.position, lamp.radius, lamp.name);
                 eligible += 1;
             }
             Err(why) => println!("refused placed:{index}  {why:#}"),
@@ -76,6 +81,7 @@ pub(in crate::lighting) struct BakedLamp {
     pub name: String,
     pub position: [f32; 3],
     pub radius: f32,
+    pub cone: Option<Cone>,
 }
 
 /// The scenario's light placements in BSP `bsp`: how many there are, the
@@ -102,6 +108,7 @@ pub(in crate::lighting) fn baked<R: Read + Seek>(map: &mut Map<R>, bsp: usize) -
                 name: lamp.name,
                 position: lamp.position,
                 radius: lamp.radius,
+                cone: lamp.cone,
             }),
             Err(why) => refused.push(format!("placed:{index}: {why:#}")),
         }
@@ -115,13 +122,27 @@ struct Placement {
     scale: f32,
     custom_geometry: bool,
     lightmap_mode: u16,
+    /// Yaw, pitch and roll in radians (`+0x14`).
+    rotation: [f32; 3],
+    /// The placement's own shape type (`+0x3c`), used when `custom_geometry`.
+    kind: u16,
+    /// Target point (`+0x4c`); zero when unset.
+    target: [f32; 3],
+    /// Near width, height stretch, field of view, falloff and cutoff
+    /// (`+0x58..+0x6c`), used when `custom_geometry`; a sphere's radius is
+    /// the last.
+    shape: [f32; 5],
 }
 
 impl Placement {
     // The Xbox placement and palette strides are recorded in
     // docs/formats/tags/effects.md. The Gen2 ScenarioLightBlock's common object
     // header and trailing light fields follow the TagTool Gen2 Scenario
-    // schema. Its geometry flags and lightmap mode start at +3e and +40.
+    // schema. Its shape type, geometry flags and lightmap mode start at +3c,
+    // +3e and +40. Retail reads the shape type from +3c and the shape fields
+    // from +58..+6c when flag bit 0 is set (`engine::render::light_gather::
+    // volume::pose`, `0x000c19f0`); the rotation at +14 is the object
+    // common header's.
     fn read(ctx: &mut Ctx<'_>, address: u32, index: usize, bsp: usize) -> Result<Self> {
         let header = ctx.mem.read(address, 0xf8)?;
         let rows = ctx.block(Rec(&header).block(0xe8), 0x6c)?;
@@ -151,6 +172,10 @@ impl Placement {
             scale: row.f32(0x20),
             custom_geometry: row.u16(0x3e) & 1 != 0,
             lightmap_mode: row.u16(0x40),
+            rotation: [row.f32(0x14), row.f32(0x18), row.f32(0x1c)],
+            kind: row.u16(0x3c),
+            target: [row.f32(0x4c), row.f32(0x50), row.f32(0x54)],
+            shape: std::array::from_fn(|i| row.f32(0x58 + 4 * i)),
         })
     }
 
@@ -163,11 +188,13 @@ impl Placement {
     }
 
     fn lamp(&self, name: String, light: &Light) -> Result<PlacedLamp> {
-        ensure!(!self.custom_geometry, "{name} has a custom placement shape");
+        // Flag bit 0 takes the shape type and fields from the placement
+        // (`0x000c19f0`); otherwise they are the definition's.
+        let kind = if self.custom_geometry { LightKind::from_raw(self.kind) } else { light.kind };
         ensure!(
-            light.kind == LightKind::Sphere,
-            "{name} is a {} light; the local split requires a sphere",
-            light.kind.name()
+            matches!(kind, LightKind::Sphere | LightKind::Frustum),
+            "{name} is a {} light; the bake models spheres and frustums",
+            kind.name()
         );
         ensure!(light.bitmap.is_null(), "{name} has a textured light gel");
 
@@ -193,15 +220,67 @@ impl Placement {
             self.scale
         );
         let scale = if self.scale == 0.0 { 1.0 } else { self.scale };
-        let radius = light.radius * scale;
+        if kind == LightKind::Frustum {
+            let [width, stretch, angle, falloff, cutoff] = if self.custom_geometry {
+                self.shape
+            } else {
+                [
+                    light.near_width,
+                    light.height_stretch,
+                    light.field_of_view,
+                    light.falloff_distance,
+                    light.cutoff_distance,
+                ]
+            };
+            let cone = self
+                .cone(width, stretch, angle, falloff * scale, cutoff * scale)
+                .with_context(|| format!("{name} has an invalid frustum"))?;
+            return Ok(PlacedLamp { name, position: self.position, radius: cone.cutoff, cone: Some(cone) });
+        }
+        // A custom sphere's radius is the placement's last shape field
+        // (`0x000c19f0` reads `+0x68` as the near radius).
+        let radius = if self.custom_geometry { self.shape[4] } else { light.radius } * scale;
         ensure!(
             radius.is_finite() && radius > 0.0,
             "{name} has invalid sphere range {radius}"
         );
-        Ok(PlacedLamp {
-            name,
-            position: self.position,
-            radius,
+        Ok(PlacedLamp { name, position: self.position, radius, cone: None })
+    }
+
+    /// The frustum retail poses (`0x000c1a80`): half angle `tan(angle / 2)`
+    /// across `right` and that times the height stretch across `up`, a half
+    /// extent of the near width (times the stretch for `up`) at the light,
+    /// out to `cutoff`. `falloff` and `cutoff` are already scaled. The
+    /// facing is the placement's forward (`geometry::rotation`), or the
+    /// target point's direction when it lies ahead (`0x000c1a80`: the record's
+    /// target, assumed to be this placement's, S).
+    fn cone(&self, width: f32, stretch: f32, angle: f32, falloff: f32, cutoff: f32) -> Result<Cone> {
+        let finite = [width, stretch, angle, falloff, cutoff].iter().all(|x| x.is_finite())
+            && self.rotation.iter().chain(&self.target).all(|x| x.is_finite());
+        ensure!(finite, "a non-finite field");
+        ensure!(width >= 0.0 && stretch > 0.0, "width {width}, stretch {stretch}");
+        ensure!(angle > 0.0 && angle < std::f32::consts::PI, "field of view {angle} radians");
+        ensure!(cutoff > 0.0, "cutoff {cutoff}");
+        let [forward, _, up] = scenario_edit::geometry::rotation(self.rotation);
+        let ahead: [f32; 3] = std::array::from_fn(|i| self.target[i] - self.position[i]);
+        let axis = if self.target != [0.0; 3] && dot(ahead, forward) > 1e-6 { ahead } else { forward };
+        let axis = unit(axis).context("no facing")?;
+        let hint: [f32; 3] = std::array::from_fn(|i| up[i] - axis[i] * dot(up, axis));
+        let up = unit(hint)
+            .or_else(|| {
+                let other = if axis[2].abs() < 0.9 { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] };
+                unit(std::array::from_fn(|i| other[i] - axis[i] * dot(other, axis)))
+            })
+            .context("no up")?;
+        let slope = (angle * 0.5).tan();
+        Ok(Cone {
+            axis,
+            right: cross(axis, up),
+            up,
+            slopes: [slope, slope * stretch],
+            near_extent: [width, width * stretch],
+            falloff: falloff.clamp(0.0, cutoff),
+            cutoff,
         })
     }
 }
@@ -266,6 +345,7 @@ mod tests {
             name: "fixture".into(),
             position: [0.0, 3.0, 4.0],
             radius: 10.0,
+            cone: None,
         };
         let (direction, distance, gain) = lamp.sample([0.0; 3]).unwrap();
         assert_eq!(direction, [0.0, 0.6, 0.8]);
@@ -285,6 +365,7 @@ mod tests {
             name: "red ceiling lamp".into(),
             position: [0.0, 0.0, 3.0],
             radius: 6.0,
+            cone: None,
         };
         let floor = |x, retail| Vertex {
             position: [x, 0.0, 0.0],
@@ -324,5 +405,97 @@ mod tests {
         for (sample, vertex) in rgb.iter().zip(receivers) {
             assert_eq!(sample.lamp_on, vertex.retail);
         }
+    }
+
+    fn placement() -> Placement {
+        Placement {
+            definition: TagId(1),
+            position: [0.0, 0.0, 4.0],
+            scale: 0.0,
+            custom_geometry: false,
+            lightmap_mode: 3,
+            // Pitched straight down: forward is -z.
+            rotation: [0.0, -std::f32::consts::FRAC_PI_2, 0.0],
+            kind: 0,
+            target: [0.0; 3],
+            shape: [0.0; 5],
+        }
+    }
+
+    /// A frustum definition: 90 degrees (radians in the cache), full to
+    /// depth 2 and out to depth 6.
+    fn spot_definition() -> Light {
+        let mut def = light(0.0, 3);
+        def.kind = LightKind::Frustum;
+        def.near_width = 0.0;
+        def.height_stretch = 1.0;
+        def.field_of_view = std::f32::consts::FRAC_PI_2;
+        def.falloff_distance = 2.0;
+        def.cutoff_distance = 6.0;
+        def
+    }
+
+    #[test]
+    fn a_spot_lights_a_texel_inside_its_cone_and_not_outside() {
+        let lamp = placement().lamp("spot".into(), &spot_definition()).unwrap();
+        assert!(lamp.cone.is_some());
+        assert_eq!(lamp.radius, 6.0);
+        // Straight below at depth 4: half way through the fade, ray to the lamp.
+        let (direction, distance, gain) = lamp.sample([0.0, 0.0, 0.0]).unwrap();
+        assert!((direction[2] - 1.0).abs() < 1e-5 && (distance, gain) == (4.0, 0.5));
+        // 45 degrees is the cone's edge: 3.5 across at depth 4 is in, 4.5 out.
+        assert!(lamp.sample([3.5, 0.0, 0.0]).is_some());
+        assert!(lamp.sample([0.0, 3.5, 0.0]).is_some());
+        assert!(lamp.sample([4.5, 0.0, 0.0]).is_none());
+        assert!(lamp.sample([0.0, 4.5, 0.0]).is_none());
+        // Behind the lamp and past its cutoff get nothing.
+        assert!(lamp.sample([0.0, 0.0, 8.0]).is_none());
+        assert!(lamp.sample([0.0, 0.0, -3.0]).is_none());
+        // The placement's scale reaches the cutoff.
+        let mut big = placement();
+        big.scale = 2.0;
+        let lamp = big.lamp("spot".into(), &spot_definition()).unwrap();
+        assert_eq!(lamp.radius, 12.0);
+        assert!(lamp.sample([0.0, 0.0, -3.0]).is_some());
+    }
+
+    #[test]
+    fn a_target_point_ahead_turns_the_cone_and_one_behind_is_ignored() {
+        let mut aimed = placement();
+        aimed.rotation = [0.0; 3]; // forward is +x
+        // The turned cone reaches (1, 5); the forward one would not.
+        aimed.target = [10.0, 10.0, 4.0];
+        let lamp = aimed.lamp("spot".into(), &spot_definition()).unwrap();
+        assert!(lamp.sample([1.0, 5.0, 4.0]).is_some());
+        aimed.target = [-10.0, 10.0, 4.0];
+        let lamp = aimed.lamp("spot".into(), &spot_definition()).unwrap();
+        assert!(lamp.sample([1.0, 5.0, 4.0]).is_none());
+        assert!(lamp.sample([4.0, 0.0, 4.0]).is_some());
+    }
+
+    #[test]
+    fn a_custom_placement_shape_replaces_the_definitions() {
+        // A sphere definition made a 90 degree frustum by the placement.
+        let mut custom = placement();
+        custom.custom_geometry = true;
+        custom.kind = 2;
+        custom.shape = [0.0, 1.0, std::f32::consts::FRAC_PI_2, 2.0, 6.0];
+        let lamp = custom.lamp("spot".into(), &light(5.0, 3)).unwrap();
+        assert_eq!(lamp.radius, 6.0);
+        assert!(lamp.sample([3.5, 0.0, 0.0]).is_some());
+        assert!(lamp.sample([4.5, 0.0, 0.0]).is_none());
+        // A frustum definition made a sphere: the last shape field is the radius.
+        custom.kind = 0;
+        custom.shape = [0.0, 0.0, 0.0, 0.0, 3.0];
+        let lamp = custom.lamp("ball".into(), &spot_definition()).unwrap();
+        assert!(lamp.cone.is_none() && lamp.radius == 3.0);
+        assert!((lamp.sample([0.0, 0.0, 2.0]).unwrap().2 - 1.0 / 3.0).abs() < 1e-6);
+        // A shape the bake does not model is refused by name, and a bad frustum too.
+        custom.kind = 1;
+        let why = custom.lamp("shaft".into(), &light(5.0, 3)).unwrap_err().to_string();
+        assert!(why.contains("shaft") && why.contains("orthogonal"), "{why}");
+        custom.kind = 2;
+        custom.shape = [0.0, 1.0, 0.0, 2.0, 6.0];
+        assert!(custom.lamp("spot".into(), &light(5.0, 3)).is_err());
     }
 }

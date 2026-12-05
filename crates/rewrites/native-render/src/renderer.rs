@@ -230,6 +230,7 @@ impl Renderer {
     /// from `from`'s scene by its fraction when given. Returns the cameras
     /// it drew with.
     pub fn draw(&mut self, f: &mut Frame, from: Option<(&FrameScene, f32)>) -> (FrameReport, Cameras) {
+        f.plan();
         // A frame drawn and never presented resolves its timestamps alone.
         self.resolve_timing(None);
         self.targets.begin_scene(&f.scene);
@@ -553,6 +554,7 @@ impl Renderer {
     /// [`Self::capture_frame`] drawn with `options` in place of the live
     /// ones (`render.capture {options}`).
     pub fn capture_frame_with(&mut self, f: &mut Frame, size: (u32, u32), options: RenderOptions) -> CapturedFrame {
+        f.plan();
         let gpu = Gpu { ctx: &self.ctx, device: &self.ctx.device, queue: &self.ctx.queue, uploads: &self.uploads, timer: &self.timer };
         let targets = self.targets.capture_targets(&f.scene, scale_for(size));
         frame_graph::capture(&gpu, &self.ctx, f, targets, options)

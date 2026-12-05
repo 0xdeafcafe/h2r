@@ -247,6 +247,7 @@ pub(super) fn load(
                 position: l.position,
                 radius: l.radius,
                 definition,
+                cone: l.cone,
             }
         })
         .collect();
