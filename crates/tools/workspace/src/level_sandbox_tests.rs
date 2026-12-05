@@ -274,8 +274,8 @@ fn fixture(name: &str) -> Fx {
     let mut menu = default_record(def);
     menu.set("multiplayer_globals", as_ref(&mulg)).unwrap();
     repo.put(&tag_of(&matg, &menu)).unwrap();
-    let variant = |s: tags::repo::Stored| match s {
-        tags::repo::Stored::Variant(v) => v,
+    let variant = |s: tags::repo::store::Stored| match s {
+        tags::repo::store::Stored::Variant(v) => v,
         other => panic!("not a variant: {other:?}"),
     };
     let mulg_v = variant(repo.put(&LooseTag {
@@ -320,7 +320,7 @@ fn fixture(name: &str) -> Fx {
     rec.set("multiplayer_globals", as_ref(&mulg)).unwrap();
     let matg_v = variant(repo.put(&tag_of(&matg, &rec)).unwrap());
     repo.put_manifest(
-        &tags::repo::Manifest {
+        &tags::repo::store::Manifest {
             map: "shared".into(),
             cache_type: 3,
             name: "shared".into(),
