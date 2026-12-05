@@ -1464,6 +1464,8 @@ impl<'a, 'g> Stepped<'a, 'g> {
         let floor = crate::lighting::shadow_scale(1, options.shadows);
         targets.set_shadow_floor(if options.cones_shadowed() { floor.max(crate::cone_shadows::FLASHLIGHT_FACTOR) } else { floor });
         crate::sun_world::set_receive_live(options.lighting == crate::lighting::Lighting::Dynamic);
+        // The live sun's sweeps run on this tick (`sun_live`), not the wall clock.
+        crate::sun_live::note_tick(frame.scene.id.tick);
         let observer = frame.observe.take().map(|make| make(frame.scene.id, options));
         let extra = graph_stages(frame, cameras, &options, contact_pipes);
         let Frame { scene, ops, .. } = frame;
