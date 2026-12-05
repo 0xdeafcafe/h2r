@@ -26,3 +26,19 @@ The disc's sources explain most of the light; the per-texel fit does not
 meet its bar. Leads, unmeasured: the back-facing share (each triangle's
 winding normal, no smoothed normals), the refused lamps, and the halved
 pages.
+
+## Run 3: solid fallback for undecodable casters, frustum and custom lamps
+
+Commit `25566ea3c4`, same command. P8 and P8Bump alpha casters cast solid (`scene/mask.rs`, `settle`); frustum and custom-shape placements bake (`solver/lamp.rs`).
+
+| | run 2 | run 3 |
+|---|---:|---:|
+| explained share (fill off) | 62.0% | 74.2% |
+| held-out median / p90 | 41.5% / 139.3% | 33.1% / 92.3% |
+| rays lost | 19,790 | 0 |
+| receivers' back-facing rays | 11.27 M | 5.84 M |
+| sky scale (g) | 43.6 | 6.5 |
+| glow `light_long` (g) | 0 | 346.9 |
+| light definitions baked | 0 | 3 |
+
+Still refused (log lines, 73 in all): textured gels (`ec_streetlamp` 10, `flickering_flourescent` 6, `ec_frustum_dim_yellow` 6, `ec_frustum_square_dim_blue` 2, …) and `alphamoon_fire` 6, authored dynamic-only. Bars not met.
