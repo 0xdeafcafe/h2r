@@ -448,7 +448,7 @@ fn render_method_groups_pick_the_part_kind() {
 
 /// Halo 2's global materials as a base map lists them, for the tests: the
 /// names the table maps to, in an arbitrary order.
-fn halo2_globals() -> Vec<String> {
+pub(crate) fn halo2_globals() -> Vec<String> {
     let mut v = vec![crate::materials::DEFAULT.to_owned()];
     for (_, to) in crate::materials::TABLE {
         if !v.iter().any(|n| n == to) {
@@ -460,7 +460,7 @@ fn halo2_globals() -> Vec<String> {
 
 /// Halo 2's global material names, from the Halo 2 disc's `beavercreek.map`
 /// (`$H2_DISC`, else `disc/halo2.iso`), for the disc tier.
-fn disc_halo2_globals() -> Vec<String> {
+pub(crate) fn disc_halo2_globals() -> Vec<String> {
     use std::io::{BufReader, Cursor};
     let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let disc = std::env::var_os("H2_DISC").map(std::path::PathBuf::from).unwrap_or_else(|| {
@@ -490,7 +490,7 @@ fn disc_halo2_globals() -> Vec<String> {
 }
 
 /// The default placement of the invented floor: two above the origin.
-fn above_origin() -> Placement {
+pub(crate) fn above_origin() -> Placement {
     Placement {
         scale: 1.0,
         basis: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
@@ -504,7 +504,7 @@ fn above_origin() -> Placement {
 
 /// A converted structure of one cluster, the floor, and one placement of
 /// the floor as an instance.
-fn invented(place: Placement) -> structure::Converted {
+pub(crate) fn invented(place: Placement) -> structure::Converted {
     use h1convert::structure::{Mesh, Vertex, pack};
     use structure::*;
     let floor = collision::decode(&floor_blocks(0), |m| Ok(m.max(0) as u16)).unwrap();
@@ -566,6 +566,9 @@ fn invented(place: Placement) -> structure::Converted {
         flipped: false,
         losses: Losses::default(),
         scaled_definitions: 0,
+        visibility: Default::default(),
+        spill_parents: Vec::new(),
+        rewound_portals: 0,
     }
 }
 
@@ -675,7 +678,7 @@ fn a_collision_material_is_written_with_its_halo_2_global_material() {
 // The written sbsp, read back the way the engine reads it.
 
 /// The child block of `b` at field `offset`.
-fn child(b: &Block, offset: usize) -> &Block {
+pub(crate) fn child(b: &Block, offset: usize) -> &Block {
     b.fixups
         .iter()
         .find_map(|f| match &f.kind {
@@ -686,7 +689,7 @@ fn child(b: &Block, offset: usize) -> &Block {
 }
 
 /// The child block at `offset`, if any.
-fn child_opt(b: &Block, offset: usize) -> Option<&Block> {
+pub(crate) fn child_opt(b: &Block, offset: usize) -> Option<&Block> {
     b.fixups.iter().find_map(|f| match &f.kind {
         FixupKind::Block { child, .. } if f.offset as usize == offset => Some(child),
         _ => None,
@@ -698,7 +701,7 @@ fn child_opt(b: &Block, offset: usize) -> Option<&Block> {
 const BASE: u32 = 0x1000;
 
 /// The collision BSP whose eight block fields are at `at` in `el`.
-fn bsp_from(el: &Block, at: usize) -> tags::collision::Bsp {
+pub(crate) fn bsp_from(el: &Block, at: usize) -> tags::collision::Bsp {
     let mut out = vec![0u8; BSP_BLOCKS_SIZE];
     let mut data: Vec<u8> = Vec::new();
     for i in 0..8 {
@@ -715,7 +718,7 @@ fn bsp_from(el: &Block, at: usize) -> tags::collision::Bsp {
     tags::collision::Bsp::decode_blocks(&out, BASE, 0).unwrap()
 }
 
-fn f32_at(b: &[u8], o: usize) -> f32 {
+pub(crate) fn f32_at(b: &[u8], o: usize) -> f32 {
     f32::from_le_bytes(b[o..o + 4].try_into().unwrap())
 }
 
