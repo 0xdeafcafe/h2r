@@ -4,7 +4,6 @@
 
 use std::collections::HashMap;
 
-use crate::ai::convert::rebuilds_character;
 use crate::ai::h1::{H1Ai, actor, actor_variant};
 use h1map::{Group, H1Map};
 use h1objects::convert::{Converter, local_index};
@@ -30,35 +29,21 @@ pub(crate) struct Variant {
 }
 
 /// Include major variants even when the scenario never names them directly.
-/// `retail` is the set of the Halo 2-assets variant (`crate::h2assets`): a
-/// variant's weapon is then its retail counterpart, as every placed weapon
-/// is, and a counterpart missing from the set is an error. Otherwise, or
-/// when the mapping keeps the weapon Halo 1's, it is Halo 1's own,
-/// converted.
+/// Each variant's weapon is Halo 1's own, converted.
 pub(crate) fn prepare(
     h1: &H1Map,
     ai: &H1Ai,
     conv: &mut Converter<'_>,
-    assets: crate::h2assets::Assets,
-    retail: Option<&TagSet>,
     scripts: Option<&crate::scripts::Tables>,
 ) -> Result<Vec<Variant>> {
     let mut todo = Vec::new();
-    for (i, entry) in ai.actor_palette.iter().enumerate() {
-        if entry.is_some()
-            && (assets == crate::h2assets::Assets::Halo1
-                || ai.actor_of(i).is_some_and(|a| rebuilds_character(a.kind)))
-        {
-            let v = entry.as_ref().expect("actor of variant");
-            let t = h1
-                .find(Group::new(b"actv"), &v.name)
-                .ok_or_else(|| invalid(format!("AI actor variant {}", v.name)))?;
-            todo.push(t.id);
-        }
+    for v in ai.actor_palette.iter().flatten() {
+        let t = h1
+            .find(Group::new(b"actv"), &v.name)
+            .ok_or_else(|| invalid(format!("AI actor variant {}", v.name)))?;
+        todo.push(t.id);
     }
-    if assets == crate::h2assets::Assets::Halo1
-        && let Some(scripts) = scripts
-    {
+    if let Some(scripts) = scripts {
         todo.extend(
             scripts
                 .references
@@ -104,28 +89,10 @@ pub(crate) fn prepare(
             None
         } else {
             let source = h1.tag(variant.weapon.id)?;
-            let stand_in = match retail {
-                Some(set) => match crate::h2assets::stand_in(set, source).map_err(|why| {
-                    invalid(format!("AI weapon {} of {}: {why}", source.name, tag.name))
-                })? {
-                    crate::h2assets::StandIn::Retail(id) => Some(id),
-                    crate::h2assets::StandIn::Own => None,
-                    crate::h2assets::StandIn::Dropped(why) => {
-                        return Err(invalid(format!(
-                            "AI weapon {} of {}: {why}",
-                            source.name, tag.name
-                        )));
-                    }
-                },
-                None => None,
-            };
-            match stand_in {
-                Some(id) => Some(id),
-                None => Some(
-                    conv.object(source)
-                        .map_err(|e| invalid(format!("AI weapon {}: {e}", tag.name)))?,
-                ),
-            }
+            Some(
+                conv.object(source)
+                    .map_err(|e| invalid(format!("AI weapon {}: {e}", tag.name)))?,
+            )
         };
         let major = if variant.major_variant.id.is_none() {
             None
@@ -239,8 +206,7 @@ pub(crate) fn install(set: &mut TagSet, ids: &[TagId], variants: Vec<Variant>) -
             .find(FourCC(*b"char"), parent)
             .ok_or_else(|| invalid(format!("char {} needs parent {parent}", v.name)))?;
         let real = |id| ids[local_index(id).expect("converted object")];
-        // A retail weapon is a set tag already, not one of the tree's.
-        let weapon = v.weapon.map(|id| local_index(id).map_or(id, |k| ids[k]));
+        let weapon = v.weapon.map(real);
         let major = v.major.as_ref().map(|n| by_name[n]);
         let style = if v.kind == 13 {
             Some(set.find(FourCC(*b"styl"), SENTINEL_STYLE).ok_or_else(|| {
