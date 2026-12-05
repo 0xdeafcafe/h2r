@@ -403,6 +403,59 @@ impl Compiler {
     }
 }
 
+/// Builds that must not run side by side when they share a key: the second
+/// waits for the first to end, then runs. Keys with no build running are
+/// not kept.
+///
+/// Metal builds a pipeline's library from its module's source on
+/// `newRenderPipelineState`. Two threads asking it for one library at once
+/// (two pipelines of one module that differ only in state) meet in Metal's
+/// own wait for the first build, which can wedge for good on the compiler
+/// service's reply, and then both compile workers stop
+/// (docs/platform/gfx/graphics.md, "Pipeline compiles").
+/// [`crate::churn::create_render_pipeline`] runs each build under its
+/// vertex module here.
+pub struct Exclusive<K> {
+    held: Mutex<Option<std::collections::HashMap<K, Arc<Mutex<()>>>>>,
+}
+
+impl<K: Eq + std::hash::Hash + Clone> Exclusive<K> {
+    pub const fn new() -> Self {
+        Self { held: Mutex::new(None) }
+    }
+
+    /// Runs `build`, after any build of `key` already running here ends.
+    pub fn run<T>(&self, key: K, build: impl FnOnce() -> T) -> T {
+        let gate = {
+            let mut held = self.held.lock().unwrap_or_else(|e| e.into_inner());
+            Arc::clone(held.get_or_insert_with(Default::default).entry(key.clone()).or_default())
+        };
+        let result = {
+            let _turn = gate.lock().unwrap_or_else(|e| e.into_inner());
+            build()
+        };
+        let mut held = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        // Only the map and this call hold it: no build of the key waits.
+        if let Some(map) = held.as_mut()
+            && map.get(&key).is_some_and(|g| Arc::strong_count(g) == 2)
+        {
+            map.remove(&key);
+        }
+        result
+    }
+
+    /// Keys with a build running or waiting.
+    pub fn keys(&self) -> usize {
+        self.held.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map_or(0, |m| m.len())
+    }
+}
+
+impl<K: Eq + std::hash::Hash + Clone> Default for Exclusive<K> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -592,5 +645,41 @@ mod tests {
             compiler.submit(&Pending::new(|| ()), Priority::Draw);
         }
         assert_eq!(compiler.queued(), 1, "only the newest slot survived pruning");
+    }
+
+    /// Two jobs for one key (a draw's and a prewarm's) on a 2-worker
+    /// compiler: each build runs once, never beside the other, and both
+    /// values are built. A job of another key runs beside them.
+    #[test]
+    fn two_builds_of_one_key_take_turns_on_two_workers() {
+        static GATE: Exclusive<u32> = Exclusive::new();
+        let c = Compiler::new(2);
+        let inside = Arc::new(AtomicUsize::new(0));
+        let overlap = Arc::new(AtomicUsize::new(0));
+        let runs = Arc::new(AtomicUsize::new(0));
+        let job = |key: u32, value: u32| {
+            let (inside, overlap, runs) = (inside.clone(), overlap.clone(), runs.clone());
+            Pending::new(move || {
+                GATE.run(key, || {
+                    runs.fetch_add(1, Ordering::SeqCst);
+                    if key == 1 && inside.fetch_add(1, Ordering::SeqCst) != 0 {
+                        overlap.fetch_add(1, Ordering::SeqCst);
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    if key == 1 {
+                        inside.fetch_sub(1, Ordering::SeqCst);
+                    }
+                    value
+                })
+            })
+        };
+        let (draw, prewarm, other) = (job(1, 10), job(1, 20), job(2, 30));
+        c.submit(&prewarm, Priority::Background);
+        c.submit(&draw, Priority::Draw);
+        c.submit(&other, Priority::Draw);
+        assert_eq!((*draw.get(), *prewarm.get(), *other.get()), (10, 20, 30));
+        assert_eq!(runs.load(Ordering::SeqCst), 3, "each build ran once");
+        assert_eq!(overlap.load(Ordering::SeqCst), 0, "one key's builds never overlapped");
+        assert_eq!(GATE.keys(), 0, "a key is let go once its builds end");
     }
 }

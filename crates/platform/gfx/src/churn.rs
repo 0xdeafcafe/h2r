@@ -127,9 +127,13 @@ pub fn create_bind_group(device: &wgpu::Device, desc: &wgpu::BindGroupDescriptor
     device.create_bind_group(desc)
 }
 
+/// Builds of one vertex module run one at a time
+/// ([`crate::compile::Exclusive`]): the compile workers never ask Metal for
+/// one library at once.
 pub fn create_render_pipeline(device: &wgpu::Device, desc: &wgpu::RenderPipelineDescriptor<'_>) -> wgpu::RenderPipeline {
+    static BUILDS: crate::compile::Exclusive<wgpu::ShaderModule> = crate::compile::Exclusive::new();
     timeline::native::resource(timeline::native::Metric::PipelineMisses, 1);
-    device.create_render_pipeline(desc)
+    BUILDS.run(desc.vertex.module.clone(), || device.create_render_pipeline(desc))
 }
 
 pub fn upload_bytes(n: usize) {
