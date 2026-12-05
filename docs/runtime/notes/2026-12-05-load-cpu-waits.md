@@ -285,7 +285,7 @@ python3 scripts/load-phases.py "$out"/<id>...
 
 | # | Cost | Next step |
 |---|---|---|
-| 0a | The widget's music fade, about 8.5 s from the map ready | Retail's pacing; a shorter widget is a departure from retail for the owner to decide |
+| 0a | The widget's music fade, about 8.5 s from the map ready | Owner chose a short fade (1a): `load.fast-fade`, [Round 5](#round-5-the-menu-music-fade) |
 | 0b | Slots 0 to 2 copied again each launch (mainmenu 1.7 s at launch, `shared` in the menu) | Read the next run's `slot N: ... at boot` and `vfs: the title deleted` lines |
 | 1 | Activation's objects set, one definition at a time (1.8 s) | Load definitions on several workers; `preload_model` shares `&mut Opened`, the lit set and the H1 state, so split the read and decode from the shared insert |
 | 2 | Module registration (1.9 to 3.7 s) | dlopen, two ABI probe passes an entry, the pcmap scans and the host-fault fixup sort; keep the probe results by module identity |
@@ -377,7 +377,7 @@ at least one chunk) a frame (`map_copy::paced_direct`); the steps stay one
 a frame. Test:
 `map_copy_direct::tests::a_games_paced_copy_gets_the_host_chunks_and_ends_as_retail`.
 
-The menu music fade's pacing is unchanged (a decision is with the owner).
+The menu music fade's pacing is unchanged here; [Round 5](#round-5-the-menu-music-fade) shortens it.
 
 Measured on lab-mac at f814f98936 (05a, `H2_OPT=2`, the same data
 directory, jobs 0079 to 0081; `scripts/load-phases.py`):
@@ -404,4 +404,71 @@ for n in first second third; do
     --level 05a_deltaapproach --build-env H2_OPT=2 --to "$out"
 done
 python3 scripts/load-phases.py "$out"/*
+```
+
+## Round 5: the menu music fade
+
+Owner decision (1a): the level starts as soon as it is loaded, and the
+menu music fades out fast rather than pacing the widget. Target: 05a menu
+to gameplay about 2.5 to 3 s.
+
+**What paces it.** One length, `wigl +0x1c0` (`0x235ca9`), 5,500 ms in
+`mainmenu.map`'s `ui\ui_shared_globals`. Four readers pace the widget: the
+progress step limit (`0x2c530c`), the music's 30% share (`0x235ce6`, from
+`0x2c53e1`), the copy-time fade start (`0x235c8e`) and the fade-complete
+check the campaign start waits on (`0x235cbf` through `0x14a217`, from
+`0x2c54f8`).
+
+The audio is separate: the controller's stop (`0x235b82`,
+`0x18a5e0`) reaches `0x21a250` as a mode-2 call with fade 0 (`0x18aa0a`'s
+`push 0`), so the loop plays its track's fade-out, 5 s for
+`sound\ui\main_menu_music\main_menu_music` (track `+0x10`). Retail's
+5.5 s wait covers that 5 s fade; a shorter wait alone would cut the music
+at the map switch. The table is in
+[the menu music fade](../../rewrites/native-render/ui/native-menus-overlay.md#the-menu-music-fade).
+
+**Change.** `load.fast-fade`, on by default: those four readers take the
+shorter of the scenario's length and 500 ms (`loading_progress::paced`),
+the fade-complete check runs in Rust at that length, and the music loop's
+stop fades over 500 ms (`Table::hasten_stop`, armed each widget frame the
+callback asks for the stop). The attract lead (`0x2239e9`) and the
+controller's 6 s change guard (`0x235b9c`) stay retail's.
+`H2_FEATURES=-load.fast-fade` is retail's pacing.
+
+Tests: render-bridge `loading_progress::tests`
+(`with_fast_fade_a_loaded_level_starts_half_a_second_after_the_stop`: 528 ms
+on, 5,511 ms off, at 33 ms ticks; `fast_fade_limits_the_step_and_weighs_the_music_by_the_short_fade`;
+`fade_complete_is_0x235cbf_at_the_paced_length`;
+`the_hastened_stop_is_the_wigl_music_loop_and_only_when_shortened`;
+`fast_fade_shortens_only_a_longer_fade`); sim-bridge `sim_sound::entries`
+`a_hastened_stop_fades_the_loop_over_the_hosts_length_once`,
+`a_stale_hastened_stop_leaves_the_stop_retails`.
+
+**Expected.** run.log has once a load:
+
+```text
+INFO loading: load.fast-fade: the widget paces by a 500 ms menu music fade, not the scenario's 5500 ms; the level starts once loaded
+```
+
+and `sound.loop_stops_hastened` (`sim.ledger`) is 1 when the menu music
+was playing at the open, 0 when the bench opened the widget before it
+started. With slots kept (the second and third runs), `copy_s`
+falls from 5.85 to 6.04 s to about 1.0 s (the 0.5 s fade and the 0.35 to
+0.5 s round 4 shows beyond its 5.5 s fade), and menu to gameplay from
+8.4 s to about 3.4 s (open 0.4 s, widget 1.0 s, activation 2.0 s). The
+off arm matches round 4. If the widget still runs past 1 s, the
+remainder is the part of round 4's window outside the fade: read
+`frames.csv` between the open and the campaign start.
+
+```sh
+out=$TMPDIR/load-r5
+h2 lab bench --name "load r5: off" --host lab-mac --branch master \
+  --level 05a_deltaapproach --build-env H2_OPT=2 \
+  --env H2_FEATURES=-load.fast-fade --to "$out"
+for n in first second; do
+  h2 lab bench --name "load r5: on, $n" --host lab-mac --branch master \
+    --level 05a_deltaapproach --build-env H2_OPT=2 --to "$out"
+done
+python3 scripts/load-phases.py "$out"/*
+grep -h "load.fast-fade" "$out"/*/run.log
 ```

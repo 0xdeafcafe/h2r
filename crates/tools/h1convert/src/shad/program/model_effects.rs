@@ -112,7 +112,7 @@ pub struct Plasma {
 }
 
 /// An object-function source slot: 0 none, 1 to 4 the A to D outputs.
-fn source(data: &[u8], at: usize, what: &'static str) -> Result<Option<&'static str>> {
+pub(super) fn source(data: &[u8], at: usize, what: &'static str) -> Result<Option<&'static str>> {
     match word(data, at)? {
         0 => Ok(None),
         n @ 1..=4 => Ok(Some(["a_out", "b_out", "c_out", "d_out"][usize::from(n - 1)])),

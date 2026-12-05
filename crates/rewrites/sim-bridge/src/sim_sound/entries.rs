@@ -260,10 +260,13 @@ pub struct SoundLedger {
     /// started (`sound.loop_starts`), the loops the stale test freed
     /// because no owner reached them (`sound.loops_freed_stale`) and the
     /// loops a map's dispose deleted (`sound.loops_deleted`).
+    /// The loop stops `load.fast-fade` shortened ([`Table::hasten_stop`],
+    /// `sound.loop_stops_hastened`).
     pub loop_calls: u64,
     pub loop_starts: u64,
     pub loops_freed_stale: u64,
     pub loops_deleted: u64,
+    pub loop_stops_hastened: u64,
     /// Mouth calls made (`0x18c6a0`), one a tick per running owned sound.
     pub mouth_calls: u64,
     /// Events handed to the host by the service.
@@ -394,7 +397,23 @@ pub struct Table {
     /// until boot gives it the mixer ([`set_host`]).
     host: Box<dyn TableHost>,
     host_connected: bool,
+    /// A stop the host shortens ([`Table::hasten_stop`]).
+    hastened: Option<Hastened>,
 }
+
+/// The next stop of `tag`'s loop with no fade of its own fades over
+/// `fade_ticks` instead of its tracks' fade-outs, if it comes within
+/// [`HASTEN_TICKS`] of `armed`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Hastened {
+    tag: TagIndex,
+    fade_ticks: u32,
+    armed: u32,
+}
+
+/// How long a hastened stop stays armed past the call that armed it,
+/// ticks; the loading widget arms it again every frame it waits.
+const HASTEN_TICKS: u32 = 15;
 
 pub type Shared = Arc<Mutex<Table>>;
 
@@ -416,7 +435,21 @@ impl Table {
             placed: BTreeMap::new(),
             host: Box::new(NullTableHost),
             host_connected: false,
+            hastened: None,
         }
+    }
+
+    /// Arm the next stop of `tag`'s playing loop with no fade of its own
+    /// (`0x21a250` mode 2, fade 0) to fade every sound of the loop over
+    /// `fade_ticks` ([`Sounds::loop_fade_out`]) instead of playing its
+    /// tracks' outs and fade-outs ([`Sounds::loop_stop`]), if it comes
+    /// within [`HASTEN_TICKS`] of `tick`. `load.fast-fade`'s menu music
+    /// stop. Armed only while a loop of the tag plays and is not stopping;
+    /// false, and disarmed, otherwise.
+    pub fn hasten_stop(&mut self, tag: TagIndex, fade_ticks: u32, tick: u32) -> bool {
+        let playing = self.sounds.loops().iter().any(|(_, l)| l.tag == tag && !l.stopping);
+        self.hastened = playing.then_some(Hastened { tag, fade_ticks, armed: tick });
+        playing
     }
 
     /// The host that hears the table: the mixer feed at boot.
@@ -608,6 +641,7 @@ impl Table {
             ("sound.loop_starts", l.loop_starts),
             ("sound.loops_freed_stale", l.loops_freed_stale),
             ("sound.loops_deleted", l.loops_deleted),
+            ("sound.loop_stops_hastened", l.loop_stops_hastened),
             ("sound.level_faults", l.level_faults),
             ("sound.service_events", l.service_events),
             ("sound.playback_faults", l.playback_faults),
@@ -644,6 +678,15 @@ pub fn lock(t: &Mutex<Table>) -> MutexGuard<'_, Table> {
 /// is up.
 pub fn set_host(host: Box<dyn TableHost>) {
     lock(&SHARED).set_host(host);
+}
+
+/// [`Table::hasten_stop`] on the process's table at the current sound
+/// tick: the next stop of the loop of `tag` (a datum) fades over
+/// `fade_ms`. False when no loop of the tag is playing or the tick is
+/// unreadable.
+pub fn hasten_loop_stop(m: &dyn GuestMemory, tag: u32, fade_ms: u32) -> bool {
+    let Ok(tick) = tick_of(m) else { return false };
+    lock(&SHARED).hasten_stop(TagIndex(tag), duration_ticks(fade_ms), tick)
 }
 
 /// The table's sounds the mixer plays, for
@@ -1088,6 +1131,15 @@ impl Table {
             (2, Some(h)) => {
                 if self.sounds.loop_free_silent(h) {
                     return 1;
+                }
+                let hastened = self.hastened.filter(|s| s.tag == call.tag && call.fade == 0.0);
+                if let Some(stop) = hastened {
+                    self.hastened = None;
+                    if tick.wrapping_sub(stop.armed) <= HASTEN_TICKS {
+                        self.ledger.loop_stops_hastened += 1;
+                        self.sounds.loop_fade_out(h, tick, stop.fade_ticks, owners);
+                        return 0;
+                    }
                 }
                 if call.fade == 0.0 {
                     self.sounds.loop_stop(rng, tags, levels, h, tick, owners);

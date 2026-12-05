@@ -78,14 +78,16 @@ async fn selected_cache(cx: &Cx) -> Result<(u32, u32), EntryError> {
 
 // 0x235c4a, selected by the menu music controller for screen 0xd1.
 async fn update_music(cx: Cx) -> EntryResult {
+    use super::super::loading_progress::{fade_estimate, fast_fade, hastened_stop};
+
     let flag = cx.entry().edi.wrapping_add(8);
+    let fast = fast_fade();
     let (path, state) = selected_cache(&cx).await?;
     let (eax, value) = match state {
         0 | 3 => (0, Some(1)),
         2 => (0, Some(0)),
         1 => {
-            let (remaining, duration) =
-                cx.read(|m| super::super::loading_progress::fade_estimate(m, path))?;
+            let (remaining, duration) = cx.read(|m| fade_estimate(m, path, fast))?;
             (remaining as u32, (remaining <= duration).then_some(0))
         }
         _ => (state.wrapping_sub(3), None),
@@ -93,7 +95,29 @@ async fn update_music(cx: Cx) -> EntryResult {
     if let Some(value) = value {
         cx.write(|m| m.set_u32(flag, value))?;
     }
+    if fast && value == Some(0) {
+        // `load.fast-fade`: the controller's stop of the menu music
+        // (0x235b82, 0x18a5e0) fades over the paced length, not the
+        // track's own fade-out (5 s on the main menu's).
+        cx.write(|m| -> Result<(), MemFault> {
+            if let Some((tag, ms)) = hastened_stop(m, true)? {
+                sim_bridge::sim_sound::entries::hasten_loop_stop(m, tag, ms);
+            }
+            Ok(())
+        })?;
+    }
     Ok(Ret::new(eax, 0))
+}
+
+/// 0x14a217 (0x235cbf on the controller at 0x54e7e0) as retail calls it,
+/// or with `load.fast-fade` its body at the short fade length.
+async fn music_fade_complete(cx: &Cx) -> Result<bool, EntryError> {
+    use super::super::loading_progress::{fade_complete, fast_fade};
+
+    if fast_fade() {
+        return Ok(cx.read(|m| fade_complete(m, true))?);
+    }
+    Ok(cx.call(GuestCall::new(MUSIC_FADE_COMPLETE)).await?.eax as u8 != 0)
 }
 
 async fn update(cx: Cx) -> EntryResult {
@@ -119,7 +143,7 @@ async fn update(cx: Cx) -> EntryResult {
     let (path, state) = selected_cache(&cx).await?;
     match state {
         2 => {
-            if cx.call(GuestCall::new(MUSIC_FADE_COMPLETE)).await?.eax as u8 != 0 {
+            if music_fade_complete(&cx).await? {
                 let finished = cx.read(|m| -> Result<bool, MemFault> {
                     let distance =
                         (f64::from(m.f32(PROGRESS)?) - f64::from(m.f32(0x0045_dbc0)?)).abs();
@@ -154,7 +178,10 @@ async fn update(cx: Cx) -> EntryResult {
     }
     if path != 0 {
         // Our own Rust (0x2c52e7); the XMM0 return is unused here.
-        cx.write(|m| super::super::loading_progress::advance(m, path))?;
+        cx.write(|m| {
+            let fast = super::super::loading_progress::fast_fade();
+            super::super::loading_progress::advance(m, path, fast)
+        })?;
     }
     let width = cx.read(|m| -> Result<i16, MemFault> {
         Ok(m.u16(screen + 0x26)?.wrapping_sub(m.u16(screen + 0x22)?) as i16)

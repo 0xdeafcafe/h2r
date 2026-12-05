@@ -1220,3 +1220,40 @@ fn a_mouths_seconds_follow_the_game_tick_length() {
     assert_eq!(line_seconds(1.0 / 30.0, 30), 30.0 * (1.0f32 / 30.0));
     assert!(tick_length(&FakeGuest::new()).is_err());
 }
+
+/// `load.fast-fade`'s menu music stop.
+#[test]
+fn a_hastened_stop_fades_the_loop_over_the_hosts_length_once() {
+    use sim_sound::owners::Phase;
+    let t = loop_table();
+    assert!(!lock(&t).hasten_stop(LOOP_TAG, 15, 0), "no loop of the tag plays");
+    assert_eq!(loop_update(&t, loop_call(0, LOOP_TAG, 0x55, 0, 0, 0.0, 0)), Ret::new(0, 32));
+    let h = lock(&t).sounds.loop_find(LOOP_TAG, 0x55).unwrap();
+    let primary = lock(&t).sounds.loops().get(h).unwrap().tracks[0].primary.unwrap();
+    assert!(lock(&t).hasten_stop(LOOP_TAG, 15, 1));
+    // Another tag's stop leaves it armed.
+    assert_eq!(loop_update(&t, loop_call(2, TagIndex(0xe200_0003), 0x55, 2, 0, 0.0, 0)), Ret::new(1, 32));
+    // The stop with no fade of its own: 15 ticks, not the track's 0.1 s.
+    assert_eq!(loop_update(&t, loop_call(2, LOOP_TAG, 0x55, 2, 0, 0.0, 0)), Ret::new(0, 32));
+    assert!(lock(&t).sounds.loops().get(h).unwrap().stopping);
+    assert!(matches!(lock(&t).sounds.get(primary).unwrap().phase, Phase::Fading { since: 2, until: 17 }));
+    assert_eq!(lock(&t).counters()["sound.loop_stops_hastened"], 1);
+    // Spent: a stopping loop cannot be armed again.
+    assert!(!lock(&t).hasten_stop(LOOP_TAG, 15, 3));
+}
+
+/// An arm older than `HASTEN_TICKS` leaves the stop to the tracks.
+#[test]
+fn a_stale_hastened_stop_leaves_the_stop_retails() {
+    use sim_sound::owners::Phase;
+    let t = loop_table();
+    assert_eq!(loop_update(&t, loop_call(0, LOOP_TAG, 0x55, 0, 0, 0.0, 0)), Ret::new(0, 32));
+    let h = lock(&t).sounds.loop_find(LOOP_TAG, 0x55).unwrap();
+    let primary = lock(&t).sounds.loops().get(h).unwrap().tracks[0].primary.unwrap();
+    assert!(lock(&t).hasten_stop(LOOP_TAG, 15, 1));
+    assert_eq!(loop_update(&t, loop_call(17, LOOP_TAG, 0x55, 2, 0, 0.0, 0)), Ret::new(0, 32));
+    assert!(lock(&t).sounds.loops().get(h).unwrap().stopping);
+    let phase = lock(&t).sounds.get(primary).map(|s| s.phase);
+    assert!(!matches!(phase, Some(Phase::Fading { until: 32, .. })), "{phase:?}");
+    assert_eq!(lock(&t).counters()["sound.loop_stops_hastened"], 0);
+}
