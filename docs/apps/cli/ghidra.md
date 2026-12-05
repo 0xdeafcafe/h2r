@@ -66,6 +66,16 @@ Owners come from the three boot profiles (window, playback, host) with default s
 
 It writes `key=value` counts (functions created, names set, signatures, comments, bookmarks, skipped rows) to the file `build` names, and `build` prints them.
 
+## Halo 3 executable
+
+The Xbox 360 `default.xex` of Halo 3 is a second program in the same Ghidra install, with its own project `h3` in `disc/ghidra/h3`. `scripts/setup-ghidra.sh` builds the XEXLoaderWV extension for the pinned Ghidra 12.1.4 and installs it beside the XBE loader. It has no release for 12.1.4, so the script builds the source of its 12.1.3 release (a pinned commit, checked by sha256) with Ghidra's own gradle wrapper (`-PGHIDRA_INSTALL_DIR`).
+
+| Command | Does |
+|---|---|
+| `scripts/ghidra-h3.sh [--project-dir DIR] [--out FILE] [--no-analysis] [--export-only] XEX` | imports `XEX` into the project `h3` (default `disc/ghidra/h3`), runs auto-analysis, then `ExportFunctions.java` writes the functions TSV (default `disc/ghidra/halo3-functions.tsv`). `--no-analysis` imports only. `--export-only` reopens the existing program with `-noanalysis` and writes the TSV again. |
+
+The loader gets no PDB or MAP; names in the TSV are the loader's `Function_XXXXXXXX` and Ghidra's own. An import without analysis already defines the 15831 functions the XEX header lists. The script runs `analyzeHeadless` with `GHIDRA_HEADLESS_MAXMEM` (default 8G) and a JDK 21 or later; stop a resident `scripts/ghidra` first, since two processes cannot open one project.
+
 ## Rules and limits
 
 - A missing XbSymbolDatabase (`scripts/setup-xbsymboldb.sh`) is a warning and a `notes` row, not a failure; library names are then absent.

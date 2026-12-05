@@ -34,7 +34,7 @@ workspace_library(
     name = "hs",
     crate = "hs",
     crate_root = "crates/formats/hs/src/lib.rs",
-    description = "",
+    description = "HaloScript scenario tables, builtin catalogue, typed expression API, and a native VM",
     features = [
         "fixture",
     ],
@@ -56,7 +56,7 @@ workspace_test(
     name = "unit-tests",
     crate = "hs",
     crate_root = "crates/formats/hs/src/lib.rs",
-    description = "",
+    description = "HaloScript scenario tables, builtin catalogue, typed expression API, and a native VM",
     features = [
         "fixture",
     ],
@@ -79,7 +79,7 @@ workspace_test(
     name = "casts_disc",
     crate = "casts_disc",
     crate_root = "crates/formats/hs/tests/casts_disc.rs",
-    description = "",
+    description = "HaloScript scenario tables, builtin catalogue, typed expression API, and a native VM",
     features = [
         "fixture",
     ],
@@ -103,7 +103,7 @@ workspace_test(
     name = "compile_disc",
     crate = "compile_disc",
     crate_root = "crates/formats/hs/tests/compile_disc.rs",
-    description = "",
+    description = "HaloScript scenario tables, builtin catalogue, typed expression API, and a native VM",
     features = [
         "fixture",
     ],
@@ -127,7 +127,7 @@ workspace_test(
     name = "vm_disc",
     crate = "vm_disc",
     crate_root = "crates/formats/hs/tests/vm_disc.rs",
-    description = "",
+    description = "HaloScript scenario tables, builtin catalogue, typed expression API, and a native VM",
     features = [
         "fixture",
     ],
