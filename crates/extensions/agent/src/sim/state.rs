@@ -199,11 +199,16 @@ pub const BARREL_STRIDE: u32 = 0xec;
 /// Barrel `+0xa8`: the battery a shot uses (the plasma pistol's and
 /// plasma rifle's are above 0).
 pub const BARREL_USAGE: u32 = 0xa8;
-/// Barrel `+0xd4`: the heat a firing barrel gains per second.
-pub const BARREL_HEAT_RATE: u32 = 0xd4;
-/// The weapon body's first barrel state (`+0x1a4`, `0x34` each), its heat
-/// at `+0x10`, 0 to 1 (`sim_objects::weapon::barrels`).
-pub const BARREL_HEAT: u32 = 0x1a4 + 0x10;
+/// Barrel `+0xa4`: the heat a shot adds to the weapon
+/// (`heat_generated_per_round`; Halo 1's plasma pistol 0.16 on its tap
+/// barrel, 1.0 on its charged one). Barrel `+0xcc..+0xe0` are cached
+/// rates, not heat (docs/tools/h1/objects/objects-build-weapons.md).
+pub const BARREL_HEAT_PER_ROUND: u32 = 0xa4;
+/// The weapon body's heat, 0 to 1: a shot adds its barrel's
+/// [`BARREL_HEAT_PER_ROUND`] here and clamps it (`0x103675..0x1036b4`),
+/// and the weapon's illumination reads it times `weap +0x164`
+/// (`0xff785`).
+pub const WEAPON_HEAT: u32 = 0x180;
 
 /// An energy weapon's state, beside the rounds: an energy weapon holds
 /// none (its one magazine is empty in the tag, as the plasma rifle's is),
@@ -214,7 +219,8 @@ pub struct Energy {
     /// with no magazine or a barrel that uses battery per shot: the test
     /// `0x101a10` makes, which the Unlimited Ammo skull holds full.
     pub battery: Option<f32>,
-    /// The first barrel's heat, 0 to 1, for a barrel that heats.
+    /// The weapon's heat, 0 to 1, for a weapon with a barrel whose shot
+    /// heats it.
     pub heat: Option<f32>,
 }
 
@@ -234,17 +240,16 @@ pub fn energy(m: &dyn GuestMemory, body: Body) -> Result<Option<Energy>, guest_l
     let magazines = m.i32(weap + WEAP_MAGAZINES)?;
     let barrels = m.i32(weap + WEAP_BARRELS)?.max(0) as u32;
     let first = if barrels > 0 { m.u32(weap + WEAP_BARRELS + 4)? } else { 0 };
-    let mut uses_battery = magazines <= 0;
+    let (mut uses_battery, mut heats) = (magazines <= 0, false);
     for i in 0..barrels.min(8) {
-        if m.f32(first + i * BARREL_STRIDE + BARREL_USAGE)? > 0.0 {
-            uses_battery = true;
-        }
+        let barrel = first + i * BARREL_STRIDE;
+        uses_battery |= m.f32(barrel + BARREL_USAGE)? > 0.0;
+        heats |= m.f32(barrel + BARREL_HEAT_PER_ROUND)? > 0.0;
     }
     let age = Weapon::at(body.addr).age(m)?;
-    let heats = barrels > 0 && m.f32(first + BARREL_HEAT_RATE)? > 0.0;
     Ok(Some(Energy {
         battery: uses_battery.then(|| (1.0 - age).clamp(0.0, 1.0)),
-        heat: heats.then(|| m.f32(body.addr + BARREL_HEAT)).transpose()?,
+        heat: heats.then(|| m.f32(body.addr + WEAPON_HEAT)).transpose()?,
     }))
 }
 
