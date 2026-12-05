@@ -249,7 +249,36 @@ fn fixture(name: &str) -> Fx {
     weapons[..4].copy_from_slice(&word(smg.group));
     let mut vehicles = vec![0u8; 8];
     vehicles[..4].copy_from_slice(&word(car.group));
+    // The main files are the main menu's, as extraction leaves them (the
+    // first map to hold a key): multiplayer globals with no lists, globals
+    // with no player units. Halo 2's multiplayer levels read the variants
+    // `shared` lists.
     repo.put(&LooseTag {
+        key: mulg.clone(),
+        body: Body::Tree(Tree {
+            region: Region::Metadata,
+            nodes: vec![Node {
+                bytes: vec![0u8; 0x10],
+                count: 1,
+                size: 0x10,
+                align: 4,
+                fields: Vec::new(),
+            }],
+            raws: Vec::new(),
+            losses: Vec::new(),
+        }),
+    })
+    .unwrap();
+    let matg = k("matg", "globals\\globals");
+    let def = def_of(matg.group).unwrap();
+    let mut menu = default_record(def);
+    menu.set("multiplayer_globals", as_ref(&mulg)).unwrap();
+    repo.put(&tag_of(&matg, &menu)).unwrap();
+    let variant = |s: tags::repo::Stored| match s {
+        tags::repo::Stored::Variant(v) => v,
+        other => panic!("not a variant: {other:?}"),
+    };
+    let mulg_v = variant(repo.put(&LooseTag {
         key: mulg.clone(),
         body: Body::Tree(Tree {
             region: Region::Metadata,
@@ -275,10 +304,8 @@ fn fixture(name: &str) -> Fx {
             losses: Vec::new(),
         }),
     })
-    .unwrap();
+    .unwrap());
     // Halo 2's globals: the units of the campaign (0, 1) and multiplayer (2, 3).
-    let matg = k("matg", "globals\\globals");
-    let def = def_of(matg.group).unwrap();
     let mut rec = default_record(def);
     let units = [None, None, Some(k("bipd", "a\\mpa")), Some(k("bipd", "a\\mpb"))];
     rec.set(
@@ -291,7 +318,19 @@ fn fixture(name: &str) -> Fx {
     )
     .unwrap();
     rec.set("multiplayer_globals", as_ref(&mulg)).unwrap();
-    repo.put(&tag_of(&matg, &rec)).unwrap();
+    let matg_v = variant(repo.put(&tag_of(&matg, &rec)).unwrap());
+    repo.put_manifest(
+        &tags::repo::Manifest {
+            map: "shared".into(),
+            cache_type: 3,
+            name: "shared".into(),
+            globals: Some(matg.clone()),
+            tags: vec![(matg.clone(), Some(matg_v)), (mulg.clone(), Some(mulg_v))],
+            ..Default::default()
+        },
+        &[],
+    )
+    .unwrap();
     // The scenarios.
     let scnr_def = def_of(FourCC(*b"scnr")).unwrap();
     let scenario = |path: &str, weapons: &[&str], extra: &dyn Fn(&mut Record)| {
@@ -487,7 +526,7 @@ fn level_sandbox_halo2_swaps_replace_drop_and_keep_scripted() {
     assert_eq!(a.applied.dropped, 1);
     assert_eq!(a.applied.kept, 1);
     assert_eq!(a.applied.characters, 0, "a\\ai\\elite is aa's own");
-    assert_eq!(a.applied.players, 0, "the units are aa's already");
+    assert_eq!(a.applied.players, 2, "the units are aa's already: a\\mpa, a\\mpb");
     let m = fx.map(&a);
     let n = names(&m);
     for want in ["a\\smg", "a\\car", "a\\elite", "b\\ar"] {
@@ -495,6 +534,61 @@ fn level_sandbox_halo2_swaps_replace_drop_and_keep_scripted() {
     }
     for gone in ["b\\health", "b\\hog", "b\\elite"] {
         assert!(!n.contains(gone), "{gone} still in {n:?}");
+    }
+}
+
+/// A Halo 1 level reads Halo 2's tags as Halo 2's shared map of its kind
+/// has them, not as the main files (the main menu's): its globals have the
+/// player units and its multiplayer globals the weapon and vehicle lists.
+#[test]
+fn level_sandbox_a_halo1_level_takes_the_shared_maps_globals() {
+    let fx = fixture("shared-globals");
+    let l = level_ref(&fx.root, "a10").unwrap();
+    let shared = tags::repo::TagRepo::open(&fx.root)
+        .unwrap()
+        .manifest("shared")
+        .unwrap();
+    for (key, v) in &shared.tags {
+        assert_eq!(l.variants.get(key), v.as_ref(), "{key}");
+    }
+    // (sandbox, its multiplayer unit, the other's, its list rifle, lists swapped)
+    for (sandbox, unit, gone, rifle, lists) in [
+        ("bb", "b\\mp", "a\\mpa", "b\\ar", 2),
+        ("aa", "a\\mpa", "b\\mp", "a\\smg", 0),
+    ] {
+        let built = build_file(&fx.root, &fx.set, &l, sandbox).unwrap();
+        assert_eq!(built.applied.players, 2, "{sandbox}: the multiplayer units");
+        assert_eq!(built.applied.list_entries, lists, "{sandbox}");
+        let n = names(&Map::from_reader(Cursor::new(built.bytes)).unwrap());
+        assert!(n.contains(unit) && !n.contains(gone), "{sandbox}: {n:?}");
+        assert!(n.contains(rifle), "{sandbox}: {n:?}");
+    }
+}
+
+/// No quiet fallback: without the shared map a Halo 1 level is not built,
+/// and globals with no player unit for the mode (the main menu's) are an
+/// error naming them.
+#[test]
+fn level_sandbox_no_player_unit_is_a_named_error() {
+    let fx = fixture("no-unit");
+    let repo = tags::repo::TagRepo::open(&fx.root).unwrap();
+    let mut shared = repo.manifest("shared").unwrap();
+    std::fs::remove_file(fx.root.join("maps").join("shared.txt")).unwrap();
+    let why = level_ref(&fx.root, "a10").unwrap_err();
+    assert!(why.contains("shared") && why.contains("a10"), "{why}");
+    // The shared map with the main files: the main menu's globals.
+    for (_, v) in &mut shared.tags {
+        *v = None;
+    }
+    repo.write_manifest(&shared).unwrap();
+    let l = level_ref(&fx.root, "a10").unwrap();
+    assert!(l.variants.is_empty(), "{:?}", l.variants);
+    for sandbox in ["bb", "aa"] {
+        let why = build_file(&fx.root, &fx.set, &l, sandbox).unwrap_err();
+        assert!(
+            why.contains("no player unit") && why.contains("globals\\globals"),
+            "{why}"
+        );
     }
 }
 
