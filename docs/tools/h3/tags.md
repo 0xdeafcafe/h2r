@@ -1,6 +1,6 @@
 # Halo 3 tag definitions: typed groups read from a map
 
-Status: Built for slice 2 of [import.md](import.md), for 18 groups. The round trip is proved on Guardian by the disc tier; the tests in this lane were written and compiled (`cargo check -p h3map --tests`) but not yet run.
+Status: Built for slice 2 of [import.md](import.md), for 18 groups. The round trip is proved on Guardian by the disc tier (`cargo xtask test --disc -p h3map`).
 Code: `crates/tools/h3map/src/def.rs` (definitions), `crates/tools/h3map/src/tag.rs` (read and write), definition files in `crates/tools/h3map/src/defs/`. Tests: `crates/tools/h3map/src/tag_tests.rs`.
 Switch: none. The disc tests are the disc tier (`cargo xtask test --disc -p h3map`).
 
@@ -20,7 +20,7 @@ tag bytes (big-endian) --def: group, offsets, types, names--> Tag { root: Struct
 | `h1map` / `h1convert` | Halo 1 reads fixed offsets by hand in each converter (`SCNR_STRUCTURE_BSPS`); no shared definition, so nothing to extend to ~2,000 structs |
 | A definition text format read at run time (this page) | Same idea as the Halo 2 files (one line per field: offset, type, name), parsed by `def::parse`, no code generation |
 
-The text format is ours; the field names and layouts come from Assembly's retail Halo 3 plugins, used as our own names and re-derived against Guardian's data (see "Evidence"). Descriptions are not carried over.
+The text format is ours; the field names and layouts come from Assembly's retail Halo 3 plugins, used as our own with the owner's permission, each layout proven against Guardian's data by the round trip (see "Evidence"). Descriptions are not carried over.
 
 ## The definition files
 
@@ -79,7 +79,7 @@ Tag memory is not one blob per tag. A block's elements may lie anywhere in the t
 |---|---|---|---|---|---|
 | `bitm` | bitmap | 0xa4 | 9 | 77 | 56 |
 | `sbsp` | scenario_structure_bsp | 0x388 | 117 | 662 | 144 |
-| `sLdT` | structure_lighting | 0x58 | 30 | 331 | 28 |
+| `sLdT` | structure_lighting | 0x58 | 30 | 318 | 224 |
 | `scnr` | scenario | 0x7b8 | 241 | 1616 | 868 |
 | `mode` | render_model | 0x1cc | 31 | 315 | 0 |
 | `rmsh` `rmtr` `rmd ` `rmhg` | the four material families | 0x44 / 0x5c / 0x40 / 0x44 | 12 each | about 70 | 4 each |
@@ -100,7 +100,7 @@ Names the import slices use:
 | Trigger volumes, zone sets, decals | `scnr.trigger_volumes`, `scnr.zone_sets`, `scnr.decals`, `scnr.decal_palette` |
 | Render geometry and its resource info | `sbsp.render_geometry_meshes`, `render_geometry_compression_info`, `render_geometry_per_mesh_*`, and the resource words `raw_resources_block*`, `zone_tag_resources_asset_datum`, `use_resource_items` |
 | Clusters, materials, instances | `sbsp.clusters`, `sbsp.materials`, `sbsp.instanced_geometry_instances` |
-| Static lighting | `sLdT` (lightmap BSP data; fields as the file) |
+| Static lighting | `sLdT` (lightmap BSP data; fields as the file; [lighting.md](lighting.md) reads `lightmap_bsp_s`) |
 
 The scenario definition has no netgame flag or netgame equipment block: the plugin names none, and the placements (`weapons`, `vehicles`, `equipment`, `scenery`) carry no multiplayer sub-block. The player spawns are `player_starting_locations`. Whether Guardian's gametype placements sit in bytes left as `raw_` spans in `scnr` (868 bytes) is open.
 

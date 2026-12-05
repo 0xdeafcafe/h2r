@@ -537,6 +537,7 @@ mod tests {
             name: name.into(),
             sort: 0,
             path: path.into(),
+            custom: false,
         }
     }
 

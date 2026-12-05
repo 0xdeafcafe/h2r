@@ -99,13 +99,14 @@ pub fn run(args: Vec<String>) -> Result<()> {
     }
 }
 
-/// `h2 import <what>`: only `halo1` so far.
+/// `h2 import <what>`: `halo1` or `halo3`.
 pub fn run_import(args: Vec<String>) -> Result<()> {
     match args.split_first() {
         Some((what, rest)) if what == "halo1" => import(rest),
+        Some((what, rest)) if what == "halo3" => crate::h3_store_import::run(rest),
         Some((what, _)) if what != "-h" && what != "--help" => {
             bail!(
-                "unknown import {what}: `h2 import halo1`, or `h2 import-mappack` for the map pack"
+                "unknown import {what}: `h2 import halo1`, `h2 import halo3`, or `h2 import-mappack` for the map pack"
             )
         }
         _ => {

@@ -1,0 +1,676 @@
+use super::*;
+use crate::testutil::Rng;
+
+fn tmp(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("h2lm-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&d);
+    fs::create_dir_all(&d).unwrap();
+    d
+}
+
+#[test]
+fn rgb9e5_round_trips_within_precision() {
+    assert_eq!(rgb9e5_unpack(rgb9e5_pack([0.0; 3])), [0.0; 3]);
+    let mut rng = Rng::new(7);
+    for _ in 0..2000 {
+        let scale = 2f32.powi(rng.below(30) as i32 - 14);
+        let v = [0, 1, 2].map(|_| (rng.next() >> 40) as f32 / (1u64 << 24) as f32 * scale);
+        let max = v[0].max(v[1]).max(v[2]);
+        let back = rgb9e5_unpack(rgb9e5_pack(v));
+        for i in 0..3 {
+            // half a step of the shared exponent: 2^-9 of the largest
+            let tol = max * 2f32.powi(-8) + 2f32.powi(-25);
+            assert!((back[i] - v[i]).abs() <= tol, "{v:?} {back:?}");
+        }
+    }
+}
+
+#[test]
+fn rgb9e5_edges() {
+    // below the smallest step goes to 0; the step itself holds
+    assert_eq!(rgb9e5_unpack(rgb9e5_pack([1e-9; 3])), [0.0; 3]);
+    let step = 2f32.powi(-24);
+    assert_eq!(
+        rgb9e5_unpack(rgb9e5_pack([step, 0.0, 0.0])),
+        [step, 0.0, 0.0]
+    );
+    // powers of two are exact across the range
+    for e in -14..=15 {
+        let v = 2f32.powi(e);
+        assert_eq!(rgb9e5_unpack(rgb9e5_pack([v, v, v])), [v; 3], "2^{e}");
+    }
+    // large values clamp, as do infinity, negatives and NaN
+    assert_eq!(
+        rgb9e5_unpack(rgb9e5_pack([1e9, f32::INFINITY, 65408.0])),
+        [RGB9E5_MAX; 3]
+    );
+    assert_eq!(
+        rgb9e5_unpack(rgb9e5_pack([-1.0, f32::NAN, 1.0])),
+        [0.0, 0.0, 1.0]
+    );
+    // a mantissa that rounds up carries into the exponent
+    let near = 2.0 - 2f32.powi(-12);
+    assert_eq!(rgb9e5_unpack(rgb9e5_pack([near, 0.0, 0.0]))[0], 2.0);
+}
+
+#[test]
+fn snorm8_round_trips() {
+    for b in -127..=127i8 {
+        assert_eq!(snorm8_pack(snorm8_unpack(b)), b);
+    }
+    assert_eq!(snorm8_unpack(-128), -1.0);
+    assert_eq!(snorm8_pack(2.0), 127);
+    assert_eq!(snorm8_pack(-2.0), -127);
+    assert_eq!(snorm8_pack(f32::NAN), 0);
+    assert_eq!(snorm8_pack(0.0), 0);
+    let mut rng = Rng::new(3);
+    for _ in 0..1000 {
+        let v = (rng.below(2001) as f32 - 1000.0) / 1000.0;
+        assert!((snorm8_unpack(snorm8_pack(v)) - v).abs() <= 0.5 / 127.0 + 1e-6);
+    }
+}
+
+#[test]
+fn f16_round_trips_every_finite_half() {
+    for h in 0..=u16::MAX {
+        let v = f16_unpack(h);
+        if v.is_finite() {
+            // -0 packs to -0, so every finite pattern comes back
+            assert_eq!(f16_pack(v), h, "{h:#06x} = {v}");
+        }
+    }
+}
+
+#[test]
+fn f16_edges() {
+    assert_eq!(f16_pack(0.0), 0);
+    assert_eq!(f16_pack(1.0), 0x3c00);
+    assert_eq!(f16_pack(-2.0), 0xc000);
+    assert_eq!(f16_pack(65504.0), 0x7bff);
+    assert_eq!(f16_pack(1e9), 0x7bff);
+    assert_eq!(f16_pack(f32::NEG_INFINITY), 0xfbff);
+    assert_eq!(f16_pack(f32::NAN), 0);
+    // the smallest subnormal, and half of it rounds to even (zero)
+    assert_eq!(f16_pack(2f32.powi(-24)), 1);
+    assert_eq!(f16_pack(2f32.powi(-25)), 0);
+    // the largest subnormal rounding up reaches the smallest normal
+    assert_eq!(f16_pack(2f32.powi(-14) - 2f32.powi(-26)), 0x0400);
+    // ties go to even: 1 + 2^-11 lies between 0x3c00 and 0x3c01
+    assert_eq!(f16_pack(1.0 + 2f32.powi(-11)), 0x3c00);
+    assert_eq!(f16_pack(1.0 + 3.0 * 2f32.powi(-11)), 0x3c02);
+    // a mantissa carry steps the exponent
+    assert_eq!(f16_pack(2.0 - 2f32.powi(-12)), 0x4000);
+    assert_eq!(f16_unpack(0x7c00), f32::INFINITY);
+    assert!(f16_unpack(0x7e00).is_nan());
+    let mut rng = Rng::new(5);
+    for _ in 0..2000 {
+        let v = ((rng.next() >> 40) as f32 / (1u64 << 24) as f32 - 0.5)
+            * 2f32.powi(rng.below(28) as i32 - 12);
+        let back = f16_unpack(f16_pack(v));
+        // half a step: 2^-11 relative, or half the subnormal step
+        assert!(
+            (back - v).abs() <= v.abs() * 2f32.powi(-11) + 2f32.powi(-25),
+            "{v} {back}"
+        );
+    }
+}
+
+fn halo2_sample() -> Bundle {
+    let mut rng = Rng::new(11);
+    let suns = vec![
+        Sun {
+            sky: 0,
+            light: 0,
+            direction: [0.0, 0.6, 0.8],
+        },
+        Sun {
+            sky: 0,
+            light: 1,
+            direction: [1.0, 0.0, 0.0],
+        },
+    ];
+    let manifest = Manifest::new(
+        "bloodgulch",
+        0xdead_beef,
+        0x1234_5678,
+        1,
+        Sha256::of(b"state"),
+        "high",
+        2,
+        suns,
+    );
+    let mut pages = Vec::new();
+    for (index, w, h) in [(0u32, 4u32, 2u32), (3, 3, 3)] {
+        let mut mips = Vec::new();
+        for m in 0..2 {
+            let n = (mip_dim(w, m) * mip_dim(h, m)) as usize;
+            mips.push(halo2_level(&mut rng, n, 2));
+        }
+        pages.push(Page {
+            index,
+            width: w,
+            height: h,
+            mips,
+        });
+    }
+    Bundle::halo2(manifest, pages)
+}
+
+fn halo2_level(rng: &mut Rng, n: usize, suns: usize) -> Level {
+    let tex = |rng: &mut Rng| -> Vec<[i8; 4]> {
+        (0..n)
+            .map(|_| [0, 1, 2, 3].map(|_| rng.next() as i8))
+            .collect()
+    };
+    Level {
+        ambient: (0..n)
+            .map(|_| rgb9e5_pack([rng.below(100) as f32 / 7.0; 3]))
+            .collect(),
+        sh: [tex(rng), tex(rng), tex(rng)],
+        suns: (0..suns).map(|_| tex(rng)).collect(),
+    }
+}
+
+fn halo3_level(rng: &mut Rng, n: usize) -> ShLevel {
+    ShLevel {
+        sh: std::array::from_fn(|_| {
+            (0..n)
+                .map(|_| [0, 1, 2, 3].map(|_| f16_pack((rng.below(4001) as f32 - 2000.0) / 37.0)))
+                .collect()
+        }),
+    }
+}
+
+fn halo3_sample() -> Bundle {
+    let mut rng = Rng::new(13);
+    let mut manifest = Manifest::new(
+        "guardian",
+        0x0bad_f00d,
+        0x120c_1512,
+        0,
+        Sha256::of(b"import"),
+        "import",
+        1,
+        Vec::new(),
+    );
+    manifest.basis = Basis::Halo3;
+    manifest.charts = vec![
+        Chart {
+            owner: Owner::Cluster,
+            index: 0,
+            page: Some(0),
+            stream: None,
+        },
+        Chart {
+            owner: Owner::Instance,
+            index: 7,
+            page: None,
+            stream: Some(2),
+        },
+    ];
+    let sh_pages = vec![ShPage {
+        index: 0,
+        width: 8,
+        height: 4,
+        mips: vec![halo3_level(&mut rng, 32)],
+    }];
+    let streams = vec![Stream {
+        index: 2,
+        data: StreamData::Halo3(halo3_level(&mut rng, 5)),
+    }];
+    Bundle {
+        manifest,
+        pages: Vec::new(),
+        sh_pages,
+        streams,
+    }
+}
+
+#[test]
+fn bundle_round_trips_through_a_file() {
+    let dir = tmp("round");
+    let b = halo2_sample();
+    let path = path_for(&dir, "blood gulch", 1, &b.manifest.state_hash);
+    assert!(path.ends_with(format!(
+        "lightmaps/blood_gulch-bsp1/{}.h2lm",
+        b.manifest.state_hash
+    )));
+    b.write(&path).unwrap();
+    let back = Bundle::read(&path).unwrap();
+    assert_eq!(back.pages, b.pages);
+    assert_eq!(back.manifest.basis, Basis::Halo2);
+    assert_eq!(back.manifest.suns, b.manifest.suns);
+    assert_eq!(back.manifest.state_hash, b.manifest.state_hash);
+    assert_eq!(back.manifest.layers.len(), 2 * 2 * (4 + 2));
+    assert_eq!(back.manifest.pages.len(), 2);
+    assert!(back.sh_pages.is_empty() && back.streams.is_empty());
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn halo2_layer_names_are_unchanged() {
+    let b = Bundle::from_bytes(&halo2_sample().to_bytes().unwrap()).unwrap();
+    let names: Vec<&str> = b.manifest.layers[..6]
+        .iter()
+        .map(|l| l.name.as_str())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "p0.m0.ambient",
+            "p0.m0.red",
+            "p0.m0.green",
+            "p0.m0.blue",
+            "p0.m0.sun0",
+            "p0.m0.sun1"
+        ]
+    );
+}
+
+#[test]
+fn halo3_bundle_round_trips_with_charts_and_a_stream() {
+    let dir = tmp("halo3");
+    let b = halo3_sample();
+    let path = path_for(&dir, "guardian", 0, &b.manifest.state_hash);
+    b.write(&path).unwrap();
+    let back = Bundle::read(&path).unwrap();
+    assert_eq!(back.manifest.basis, Basis::Halo3);
+    assert_eq!(back.sh_pages, b.sh_pages);
+    assert_eq!(back.streams, b.streams);
+    assert_eq!(back.manifest.charts, b.manifest.charts);
+    assert_eq!(
+        back.manifest.streams,
+        [StreamShape {
+            index: 2,
+            vertices: 5
+        }]
+    );
+    let names: Vec<&str> = back
+        .manifest
+        .layers
+        .iter()
+        .map(|l| l.name.as_str())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "p0.m0.sh0",
+            "p0.m0.sh1",
+            "p0.m0.sh2",
+            "p0.m0.sh3",
+            "v2.sh0",
+            "v2.sh1",
+            "v2.sh2",
+            "v2.sh3"
+        ]
+    );
+    assert_eq!(back.manifest.layers[0].bytes, 8 * 32);
+    assert_eq!(back.manifest.layers[4].bytes, 8 * 5);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn halo2_bundle_round_trips_a_vertex_stream() {
+    let mut b = halo2_sample();
+    let mut rng = Rng::new(17);
+    b.streams.push(Stream {
+        index: 4,
+        data: StreamData::Halo2(halo2_level(&mut rng, 6, 2)),
+    });
+    b.manifest.charts.push(Chart {
+        owner: Owner::Instance,
+        index: 1,
+        page: None,
+        stream: Some(4),
+    });
+    let back = Bundle::from_bytes(&b.to_bytes().unwrap()).unwrap();
+    assert_eq!(back.streams, b.streams);
+    assert_eq!(back.pages, b.pages);
+    assert_eq!(back.manifest.layers.len(), 2 * 2 * 6 + 6);
+}
+
+#[test]
+fn the_wrong_basis_and_bad_charts_are_refused() {
+    // a Halo 3 bundle lists no suns
+    let mut b = halo3_sample();
+    b.manifest.suns.push(Sun {
+        sky: 0,
+        light: 0,
+        direction: [0.0, 0.0, 1.0],
+    });
+    assert!(matches!(b.to_bytes(), Err(BundleError::BadManifest(_))));
+    // pages of the other basis
+    let mut b = halo3_sample();
+    b.pages = halo2_sample().pages;
+    assert!(matches!(b.to_bytes(), Err(BundleError::BadManifest(_))));
+    let mut b = halo2_sample();
+    b.sh_pages = halo3_sample().sh_pages;
+    assert!(matches!(b.to_bytes(), Err(BundleError::BadManifest(_))));
+    // a stream of the other basis
+    let mut b = halo2_sample();
+    b.streams = halo3_sample().streams;
+    assert!(matches!(b.to_bytes(), Err(BundleError::BadManifest(_))));
+    // a chart naming a page the bundle has not, or both a page and a stream
+    let mut b = halo3_sample();
+    b.manifest.charts[0].page = Some(9);
+    assert!(matches!(b.to_bytes(), Err(BundleError::BadManifest(_))));
+    let mut b = halo3_sample();
+    b.manifest.charts[0].stream = Some(2);
+    assert!(matches!(b.to_bytes(), Err(BundleError::BadManifest(_))));
+    // a short layer
+    let mut b = halo3_sample();
+    b.sh_pages[0].mips[0].sh[2].pop();
+    assert!(matches!(b.to_bytes(), Err(BundleError::BadSize(_))));
+}
+
+#[test]
+fn a_flipped_byte_is_refused_by_its_digest() {
+    let bytes = halo2_sample().to_bytes().unwrap();
+    let mlen = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
+    let mut bad = bytes.clone();
+    bad[HEADER + mlen + 5] ^= 1;
+    assert!(matches!(
+        Bundle::from_bytes(&bad),
+        Err(BundleError::BadDigest { layer }) if layer == "p0.m0.ambient"
+    ));
+    // a flip in the last layer is caught too
+    let mut bad = bytes;
+    *bad.last_mut().unwrap() ^= 0x80;
+    assert!(matches!(
+        Bundle::from_bytes(&bad),
+        Err(BundleError::BadDigest { .. })
+    ));
+    let mut bad = halo3_sample().to_bytes().unwrap();
+    *bad.last_mut().unwrap() ^= 1;
+    assert!(matches!(
+        Bundle::from_bytes(&bad),
+        Err(BundleError::BadDigest { layer }) if layer == "v2.sh3"
+    ));
+}
+
+#[test]
+fn wrong_magic_version_and_size_are_named() {
+    let bytes = halo2_sample().to_bytes().unwrap();
+    let mut bad = bytes.clone();
+    bad[0] = b'X';
+    assert!(matches!(
+        Bundle::from_bytes(&bad),
+        Err(BundleError::BadMagic)
+    ));
+    let mut bad = bytes.clone();
+    bad[4..8].copy_from_slice(&(VERSION + 1).to_le_bytes());
+    assert!(matches!(
+        Bundle::from_bytes(&bad),
+        Err(BundleError::BadVersion { found }) if found == VERSION + 1
+    ));
+    // the first layout's files are refused by their version
+    let mut bad = bytes.clone();
+    bad[4..8].copy_from_slice(&1u32.to_le_bytes());
+    assert!(matches!(
+        Bundle::from_bytes(&bad),
+        Err(BundleError::BadVersion { found: 1 })
+    ));
+    assert!(matches!(
+        Bundle::from_bytes(&bytes[..bytes.len() - 1]),
+        Err(BundleError::BadSize(_))
+    ));
+    let mut long = bytes;
+    long.push(0);
+    assert!(matches!(
+        Bundle::from_bytes(&long),
+        Err(BundleError::BadSize(_))
+    ));
+    let mut b = halo2_sample();
+    b.pages[0].mips[0].ambient.pop();
+    assert!(matches!(b.to_bytes(), Err(BundleError::BadSize(_))));
+    let mut b = halo2_sample();
+    b.manifest.scale = 3;
+    assert!(matches!(b.to_bytes(), Err(BundleError::BadSize(_))));
+}
+
+// ---------------------------------------------------------------------------
+// The evaluator, against the formulas worked by hand.
+
+fn close(a: [f32; 3], b: [f32; 3], tol: f32) -> bool {
+    (0..3).all(|i| (a[i] - b[i]).abs() <= tol * (1.0 + b[i].abs()))
+}
+
+/// A one-texel Halo 2 bundle with exact layer values.
+fn halo2_texel(ambient: [f32; 3], vectors: [[f32; 3]; 3], sun: [f32; 4]) -> Bundle {
+    let s = |v: [f32; 3], w: f32| [v[0], v[1], v[2], w].map(snorm8_pack);
+    let manifest = Manifest::new(
+        "m",
+        0,
+        0,
+        0,
+        Sha256::of(b""),
+        "t",
+        1,
+        vec![Sun {
+            sky: 0,
+            light: 0,
+            direction: [0.0, 0.0, 1.0],
+        }],
+    );
+    Bundle::halo2(
+        manifest,
+        vec![Page {
+            index: 5,
+            width: 1,
+            height: 1,
+            mips: vec![Level {
+                ambient: vec![rgb9e5_pack(ambient)],
+                sh: vectors.map(|v| vec![s(v, 0.0)]),
+                suns: vec![vec![s([sun[0], sun[1], sun[2]], sun[3])]],
+            }],
+        }],
+    )
+}
+
+const AT5: Texel = Texel {
+    page: 5,
+    mip: 0,
+    x: 0,
+    y: 0,
+};
+
+#[test]
+fn halo2_texel_on_its_flat_normal_is_its_ambient_plus_the_sun() {
+    // ambient (1, 2, 4), vectors anything, the sun straight up with V 1,
+    // colour (0.5, 0.25, 0): on the flat normal the vector term is zero
+    let b = halo2_texel(
+        [1.0, 2.0, 4.0],
+        [[0.5, 0.0, 0.0], [0.0, -0.5, 0.0], [0.25, 0.25, 0.0]],
+        [0.0, 0.0, 1.0, 1.0],
+    );
+    let e = irradiance(&b, AT5, [0.0, 0.0, 1.0], &[[0.5, 0.25, 0.0]]).unwrap();
+    assert!(close(e, [1.5, 2.25, 4.0], 1e-6), "{e:?}");
+    // with no sun colour the sun adds nothing
+    let e = irradiance(&b, AT5, [0.0, 0.0, 1.0], &[]).unwrap();
+    assert!(close(e, [1.0, 2.0, 4.0], 1e-6), "{e:?}");
+}
+
+#[test]
+fn halo2_texel_tilted_follows_its_vectors() {
+    // n = (0.6, 0, 0.8): n - z = (0.6, 0, -0.2). Stored red vector
+    // (127/127 = 1, 0, 0) gives 1 + 4 * 0.6 = 3.4 times ambient; green
+    // (0, 0, 0.5 -> 64/127) gives 1 + 4 * (-0.2 * 64/127); blue zero is 1.
+    // The sun at (0, 0, 1), V = 0.5 (64/127), colour 1: cos 0.8.
+    let b = halo2_texel(
+        [1.0, 1.0, 1.0],
+        [[1.0, 0.0, 0.0], [0.0, 0.0, 0.5], [0.0; 3]],
+        [0.0, 0.0, 1.0, 0.5],
+    );
+    let v = 64.0 / 127.0;
+    let want = [
+        3.4 + 0.8 * v,
+        1.0 + 4.0 * (-0.2 * v) + 0.8 * v,
+        1.0 + 0.8 * v,
+    ];
+    let e = irradiance(&b, AT5, [0.6, 0.0, 0.8], &[[1.0; 3]]).unwrap();
+    assert!(close(e, want, 1e-5), "{e:?} {want:?}");
+    // facing away from the sun drops its term
+    let e = irradiance(&b, AT5, [0.0, 0.0, -1.0], &[[1.0; 3]]).unwrap();
+    assert!(
+        close(e, [1.0 - 8.0 * 0.0, 1.0 - 8.0 * v, 1.0], 1e-5),
+        "{e:?}"
+    );
+}
+
+fn halo3_texel(sh: [[f32; 3]; 4], dominant: [f32; 3]) -> Bundle {
+    let mut b = halo3_sample();
+    b.streams.clear();
+    b.manifest.charts.truncate(1);
+    let w = [dominant[0], dominant[1], dominant[2], 0.0];
+    b.sh_pages = vec![ShPage {
+        index: 0,
+        width: 1,
+        height: 1,
+        mips: vec![ShLevel {
+            sh: std::array::from_fn(|k| vec![[sh[k][0], sh[k][1], sh[k][2], w[k]].map(f16_pack)]),
+        }],
+    }];
+    b
+}
+
+const AT0: Texel = Texel {
+    page: 0,
+    mip: 0,
+    x: 0,
+    y: 0,
+};
+
+#[test]
+fn halo3_band_zero_alone_is_flat() {
+    // L00 = 1 a channel, no linear part, no dominant light:
+    // E = pi Y00 L00 = 0.886227 whatever the normal
+    let b = halo3_texel([[1.0, 2.0, 0.5], [0.0; 3], [0.0; 3], [0.0; 3]], [0.0; 3]);
+    for n in [[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, -1.0, 0.0]] {
+        let e = irradiance(&b, AT0, n, &[]).unwrap();
+        assert!(
+            close(e, [0.886227, 1.772454, 0.4431135], 1e-6),
+            "{n:?} {e:?}"
+        );
+    }
+}
+
+#[test]
+fn halo3_a_projected_light_leaves_only_its_cosine() {
+    // A white light of intensity 1 straight down onto the floor, projected
+    // into linear SH: L00 = Y00, L10 = Y1 (z up), the others zero. The
+    // dominant direction is (0, 0, 1); taking the projection out leaves
+    // nothing, so E = pi * 0.281 * max(0, n.z).
+    let y0 = 0.2820948;
+    let y1 = 0.4886025;
+    let b = halo3_texel([[y0; 3], [0.0; 3], [y1; 3], [0.0; 3]], [1.0, 1.0, 1.0]);
+    let k = std::f32::consts::PI * 0.281;
+    let e = irradiance(&b, AT0, [0.0, 0.0, 1.0], &[]).unwrap();
+    // f16 holds Y00 and Y1 to 2^-11 relative
+    assert!(close(e, [k; 3], 2e-3), "{e:?}");
+    let e = irradiance(&b, AT0, [0.6, 0.0, 0.8], &[]).unwrap();
+    assert!(close(e, [k * 0.8; 3], 2e-3), "{e:?}");
+    let e = irradiance(&b, AT0, [0.0, 0.0, -1.0], &[]).unwrap();
+    assert!(e.iter().all(|v| v.abs() < 2e-3), "{e:?}");
+}
+
+#[test]
+fn halo3_signs_follow_the_real_sh_basis() {
+    // Only L11 (pair 3) for red, luminance weight 0.212656: the dominant
+    // direction is (-L11, -L1-1, L10) = -x. With no dominant intensity,
+    // E_red(n) = 0.886227 * 0 - 1.023328 * n.x * L11.
+    let b = halo3_texel([[0.0; 3], [0.0; 3], [0.0; 3], [1.0, 0.0, 0.0]], [0.0; 3]);
+    let e = irradiance(&b, AT0, [-1.0, 0.0, 0.0], &[]).unwrap();
+    assert!(close(e, [1.023328, 0.0, 0.0], 1e-6), "{e:?}");
+    match b.sample(AT0).unwrap() {
+        Sample::Halo3 { sh, .. } => {
+            assert_eq!(irradiance::dominant_direction(&sh), Some([-1.0, 0.0, 0.0]))
+        }
+        s => panic!("{s:?}"),
+    }
+    // L1-1 (pair 1) points along -y; L10 (pair 2) along +z
+    let b = halo3_texel([[0.0; 3], [0.0, 0.5, 0.0], [0.0; 3], [0.0; 3]], [0.0; 3]);
+    let e = irradiance(&b, AT0, [0.0, -1.0, 0.0], &[]).unwrap();
+    assert!(close(e, [0.0, 1.023328 * 0.5, 0.0], 1e-6), "{e:?}");
+    let b = halo3_texel([[0.0; 3], [0.0; 3], [0.0, 0.0, 2.0], [0.0; 3]], [0.0; 3]);
+    let e = irradiance(&b, AT0, [0.0, 0.0, 1.0], &[]).unwrap();
+    assert!(close(e, [0.0, 0.0, 2.046656], 1e-6), "{e:?}");
+}
+
+#[test]
+fn halo3_mixed_texel_matches_the_shader_by_hand() {
+    // L00 = (2, 2, 2), L1-1 = 0, L10 = (1, 1, 1), L11 = 0, dominant
+    // (0.5, 0.5, 0.5): direction +z. Projection out: L00' = 2 - 0.5 Y00,
+    // L10' = 1 - 0.5 Y1. On n = +z:
+    // E = 0.886227 L00' + 1.023328 L10' + pi 0.281 * 0.5.
+    let b = halo3_texel([[2.0; 3], [0.0; 3], [1.0; 3], [0.0; 3]], [0.5; 3]);
+    let want = 0.886227 * (2.0 - 0.5 * 0.2820948)
+        + 1.023328 * (1.0 - 0.5 * 0.4886025)
+        + std::f32::consts::PI * 0.281 * 0.5;
+    let e = irradiance(&b, AT0, [0.0, 0.0, 1.0], &[]).unwrap();
+    assert!(close(e, [want; 3], 1e-5), "{e:?} {want}");
+    // sideways the cosine and band 1 vanish
+    let want = 0.886227 * (2.0 - 0.5 * 0.2820948);
+    let e = irradiance(&b, AT0, [1.0, 0.0, 0.0], &[]).unwrap();
+    assert!(close(e, [want; 3], 1e-5), "{e:?} {want}");
+}
+
+#[test]
+fn a_texel_the_bundle_has_not_is_none() {
+    let b = halo3_sample();
+    assert!(
+        b.sample(Texel {
+            page: 0,
+            mip: 0,
+            x: 8,
+            y: 0
+        })
+        .is_none()
+    );
+    assert!(
+        b.sample(Texel {
+            page: 0,
+            mip: 1,
+            x: 0,
+            y: 0
+        })
+        .is_none()
+    );
+    assert!(
+        b.sample(Texel {
+            page: 1,
+            mip: 0,
+            x: 0,
+            y: 0
+        })
+        .is_none()
+    );
+    assert!(
+        b.sample(Texel {
+            page: 0,
+            mip: 0,
+            x: 7,
+            y: 3
+        })
+        .is_some()
+    );
+    let b = halo2_sample();
+    // page 3 mip 1 is 1 x 1
+    assert!(
+        b.sample(Texel {
+            page: 3,
+            mip: 1,
+            x: 0,
+            y: 0
+        })
+        .is_some()
+    );
+    assert!(
+        b.sample(Texel {
+            page: 3,
+            mip: 1,
+            x: 1,
+            y: 0
+        })
+        .is_none()
+    );
+}

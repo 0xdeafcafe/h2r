@@ -1,6 +1,6 @@
 # Halo 3 structure geometry and collision into a Halo 2 `sbsp`
 
-Status: Built for slice 4 of [import.md](import.md); the disc tests are written and compiled, not yet run. Lightmap pages (slice 5) and material families (slice 6) are not in it.
+Status: Built for slice 4 of [import.md](import.md); the disc tests pass (`cargo xtask test --disc -p h3convert`). The lighting (slice 5) is a lightmap bundle of its own ([lighting.md](lighting.md)); material families (slice 11) are not in it.
 Code: `crates/tools/h3convert/src` (`structure::convert`, `Converted::to_store`; `geometry`, `collision`), with `h3map::resource::MapSet::read_resource`. Tests: `crates/tools/h3convert/src/tests.rs`, `crates/tools/h3map/src/tests.rs`.
 Switch: none. The disc tests are the disc tier (`cargo xtask test --disc -p h3convert`).
 
@@ -91,7 +91,7 @@ Instance collision cannot join the structure BSP: Halo 2's surface and edge indi
 | `geometry::read_buffers`, `decode_mesh` | a resource's buffers, a mesh's vertices and parts |
 | `collision::read_blocks`, `decode`, `worst_plane_fit` | a BSP in Halo 2's layout; the largest ring-vertex distance from its surface's plane |
 
-What the import still needs before a Halo 3 level is a store level: `h1store::key` builds only `halo1\` keys and `h1store::bridge::Built::new` sorts every key not under `halo1\` into `templates`; both take the prefix as a parameter at slice 7. Until then `to_store` drops the pair's own keys from `templates`, leaving the material keys. Collision materials write Halo 2 global material 0 and keep Halo 3's index in `CollisionMaterial::global_material` for the sandbox slice.
+`to_store` builds the pair with `Built::new_in(Game::Halo3, ..)`: the `halo3\` keys (the pair's own and the material keys) are references to tags of the store, so `templates` is empty. Collision materials write Halo 2 global material 0 and keep Halo 3's index in `CollisionMaterial::global_material` for the sandbox slice.
 
 ## Rules and limits
 
@@ -115,7 +115,6 @@ What the import still needs before a Halo 3 level is a store level: `h1store::ke
 
 ## Not verified
 
-- The disc tests have not run as Rust tests: `cargo xtask test --disc -p h3convert`.
 - That the engine traces instances through the cluster instance MOPPs built here, and that Havok collides with them (bipeds and vehicles on instance floors); `sbsp+0x140` bytes `+0x38`, `+0x4c` to `+0x58` and a definition's `+0x68` and `+0xb0` on are left zero.
 - The lightmap coordinate format (unsigned against signed normalised) and what each coordinate addresses; slice 5 checks them against the lighting data.
 - The sbsp's `render_geometry_zone_asset_datum_2` names the slot after an empty one; it is not used.

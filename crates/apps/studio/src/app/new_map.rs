@@ -202,6 +202,7 @@ impl App {
                     .unwrap_or_else(|| w.name.clone());
                 self.dispatch(Action::OpenPackageEntry(key));
                 self.new_map_written = Some(w);
+                self.game_maps_stale = true;
             }
             Err(msg) => {
                 self.error(format!("{}: {msg}", r.title));

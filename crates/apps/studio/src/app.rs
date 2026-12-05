@@ -772,6 +772,11 @@ pub struct App {
     new_map: Option<new_map::Running>,
     new_map_error: Option<String>,
     new_map_written: Option<new_map::Written>,
+    /// A map package was written under `<data>/maps` (File > New map, a
+    /// block-out build, a package saved again): the paired game reads its
+    /// map list again (`maps.rescan`, `play::send_maps_rescan`), so the
+    /// map is in Custom Maps at once.
+    pub(crate) game_maps_stale: bool,
     /// The UI Screens tool.
     pub ui_screens: UiScreens,
     /// The HUD tool.
@@ -944,6 +949,7 @@ impl App {
             new_map: None,
             new_map_error: None,
             new_map_written: None,
+            game_maps_stale: false,
             ui_screens: UiScreens::default(),
             hud: HudTool::default(),
             scripts: ScriptsTool::default(),
@@ -2369,6 +2375,7 @@ impl App {
                 let r = self.session.rewrite_package();
                 if self.session_result(r).is_some() {
                     self.package_saved();
+                    self.game_maps_stale = true;
                 }
             }
             SaveTarget::EditTarget(Some(id)) => {

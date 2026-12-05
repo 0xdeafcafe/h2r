@@ -37,12 +37,32 @@ globals reach and nothing else.
 
 The path is Halo 1's own, read from the source map at import. `h1store::key` lower-cases
 it (Halo 1 paths are case-insensitive); the map's spelling stays with the importer.
-No tag is in this repository; the sandbox files name tags by path. A later game takes its own prefix
-(`halo3\`) by the same rule. A reference inside a converted tag is a
+No tag is in this repository; the sandbox files name tags by path. A reference inside a converted tag is a
 `Ref(key)` to another `halo1\` key, or to a Halo 2 key where the engine
 needs a Halo 2 tag (a shader template, a HUD definition): written by the
 converter on purpose, never as a substitute for a Halo 1 tag it could not
 convert.
+
+## One store, several games
+
+A game takes its own key prefix and its own folder of the store's files by the
+same rules. `h1store::key::Game` names them; `Store::open` is Halo 1's,
+`Store::open_game(game, root)` another game's.
+
+| | Halo 1 | Halo 3 |
+|---|---|---|
+| key prefix | `halo1\` | `halo3\` |
+| files | `<store>/halo1/` (index, levels, `sources.txt`, `errors.txt`, `revision`, `converter`) | `<store>/halo3/`, the same files |
+| tags | `tags/halo1/...` | `tags/halo3/...` |
+| `Store::put` and `put_built` | refuse a key not under the prefix (`Error::NotOwn`) | the same |
+| `Built::new` / `Built::new_in(game, ..)` | `new` is Halo 1's: every reference outside `halo1\` is a Halo 2 template | the references under `halo3\` are the game's own, the rest are templates |
+| import | `h2 import halo1` | `h2 import halo3` ([Halo 3 import](../h3/import.md), "Import CLI") |
+
+The two games share one tag repository (`<store>/tags`), so a Halo 2 tag both
+read is stored once; their index, errors and revision are apart.
+`LevelEntry::read_in` and `list_in` take the game; the level sandbox's
+`Game` enum (`crates/tools/workspace/src/sandbox.rs`) has `Halo3` for the
+health model and HUD of a later Halo 3 level.
 
 ## Per asset, per level, per build
 
@@ -257,6 +277,21 @@ sandbox file. After the closure the build makes the per-build parts from
 the stored payloads: the `ugh!` gestalt over the reached sounds, the locale
 rows (a second build patches the `matg` descriptor) and each sky's model
 scale from its nearest payload and the level's size.
+
+A bitmap's blocks are
+placed inside the bitmap's own tag, as in a retail map
+(`tags::repo::build::OWN_BLOCKS`): Halo 1's single-image bitmaps all hold
+the same sequence block, and shared between tags it would sit in the
+first bitmap's bytes, outside every other's, where `tags::DecodedTag`
+refuses it.
+
+A Halo 1 level has no low-detail region of its own, and each retail Halo 2
+bitmap it reaches indexes the region of the map its copy came from (a
+bitmap common to many maps has a copy per map). `h1store::View` reports
+each copy's region (`TagRepo::low_detail_of`), and the build cuts the
+pictures out and lays the level's own region
+([low-detail-region.md](../../formats/tags/low-detail-region.md)); a
+picture no region holds fails the build, naming the bitmap.
 
 | In the key (`content::LevelInputs`) | Changes when |
 |---|---|
@@ -481,6 +516,7 @@ a multiplayer map is a variant by the dedup rules.
 | key scheme, source order, dedup rows, inputs hash | `crates/tools/h1store/tests/` | invented maps |
 | sandbox parse, resolve, each "Placed object" row, both shipped files parse | `crates/tools/workspace/src/sandbox_tests.rs` | invented store |
 | build for (level, sandbox): closure holds no key outside what the scenario and globals reach; the key moves with each input in "Build on load" | `crates/tools/workspace/src/level_sandbox.rs` | invented store |
+| converted bitmaps with equal sequence blocks, built into one map, each decode through `tags::DecodedTag` | `bitmaps_with_equal_sequences_each_decode_from_the_built_map` (`crates/tools/h1-assets/src/bitmaps/store.rs`) | invented bitmaps |
 | a retail level with the native sandbox is still the disc's bytes | the existing `level` tests | invented store |
 | a level's closure from its scenario holds no key outside `halo1\` and the listed Halo 2 templates; a BSP is a region tag; a script word is a `Ref`; an unknown datum is a named error | `crates/tools/h1convert/src/level_tests.rs` | invented set |
 | the import: a level that cannot convert is listed with its error, a rerun skips the source, `--force` converts again, Halo 2 missing stops the import, `status` and `errors` text | `crates/apps/cmd-h1/src/h1_store_import_tests.rs` | invented maps |

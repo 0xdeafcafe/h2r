@@ -47,6 +47,7 @@ name = "Lockout Snipers"
 author = "…"                 # Live account id when published
 description = "…"
 image = "preview.png"        # optional, PNG/JPEG ≤ 512 KB
+tool = "studio"              # optional: Studio made it on this machine
 
 [base]                       # always present when derived from retail
 map = "lockout"
@@ -108,7 +109,7 @@ The hashed identity (`content::MapId`) is
 ```
 
 canonicalised by RFC 8785: the package's display fields (name, author,
-description, image) are dropped, and so are the layer file names and
+description, image, tool) are dropped, and so are the layer file names and
 `[result]`, since neither changes the bytes served. The map name is
 lowercased, hex is lowercase, `sha256` is omitted for a derived map
 without one, and layers keep manifest order. `MapId::retail(name,
@@ -253,8 +254,10 @@ imported against the same retail base. [Patch formats][formats] ·
 ## 3. Realtime
 
 Live downloads and removals rebuild the generated offers and publish
-their paths to the VFS. The game refreshes its content slots on the
-next main-menu tick. Packages added by hand are scanned again at boot.
+their paths to the VFS. So does a package written under `<data>/maps`
+while the game runs: a watcher polls the folder's manifests and
+`maps.rescan` reads it at once ([map-select.md, Custom Maps](../../extensions/game/map-select.md#custom-maps)).
+The game refreshes its content slots on the next main-menu tick.
 Open files retain their resolution until their last handle closes.
 
 The game's cache matches the copied map's path. A mod's own content

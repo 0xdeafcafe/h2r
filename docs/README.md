@@ -249,6 +249,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [tag-schema.md](formats/tags/tag-schema.md): tag layouts inferred from every retail map; relocating any retail tag (`tags::schema`), shuffle proof, coverage
 - [tag-definitions.md](formats/tags/tag-definitions.md): typed tag definitions (`tags::defs`): every field named or an explicit unknown span; decode, encode, defaults, diff; disc round trip and coverage per group; scenery rebuilt with no template bytes
 - [tag-repo.md](formats/tags/tag-repo.md): the loose tag repository: one position-independent file per tag (`tags::repo`), `h2 tags extract` / `h2 tags build`, variants, rebuild proof
+- [low-detail-region.md](formats/tags/low-detail-region.md): the low-detail region a build from loose tags lays: each bitmap copy's pictures cut from its own map's region, a picture no region holds a named error
 - [animation.md](formats/tags/animation.md): animation graphs (`jmad`) and frame decompression (`h2 anim`)
 - [bitmaps.md](platform/assets/bitmaps.md): bitmap tags to textures and PNG (`crates/platform/assets`, `h2 bitmap`)
 - [collision.md](formats/tags/collision.md): collision and physics model tags (`h2 collision`)
@@ -460,6 +461,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [tags.md](tools/h3/tags.md): typed tag definitions for 18 groups (`bitm`, `sbsp`, `sLdT`, `scnr`, `mode`, `rm*`, `pixl`, `vtsh`, `skya`, `coll`, `phmo`, `scen`) as text files, read into named values and written back to the same bytes (built; disc tier not yet run)
 - [materials.md](tools/h3/materials.md): Guardian's four material families (`rmsh`, `rmtr`, `rmd `, `rmhg`): option census, templates, entry points, what the commonest shader computes and what the WGSL ports need; `pixl`/`vtsh` compiled shaders and string ids (tooling built, ports not)
 - [bitmaps.md](tools/h3/bitmaps.md): `h3map` reads a `bitm` image's pixels (datum, resource, segment, page), untiles them (Xenos 2D tiling, mip tail, word swap), and `h3-assets` converts them to Halo 2 `bitm` under `halo3\` (partly built: interleaved, array and volume images refused by name)
+- [lighting.md](tools/h3/lighting.md): Halo 3's SH lightmap (linear SH a channel in world space, a dominant light, 8 + 2 DXT5 slices decoded as pair sums times the BSP's scales), read from `static_per_pixel`, and `h3convert::lighting` writing it into a lightmap bundle (per-pixel part built; disc tier not yet run)
 - [geometry.md](tools/h3/geometry.md): `h3convert`, a Halo 3 structure BSP into a Halo 2 `sbsp`: render geometry from the lighting tag's resource with instances baked into clusters, collision in Halo 2's layout, a fresh MOPP, instanced collision as definitions and placements (built; disc tier not yet run)
 
 ## Halo 1 (`halo1/`)

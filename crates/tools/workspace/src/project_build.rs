@@ -357,6 +357,17 @@ impl TagSource for Only<'_> {
     fn groups(&self) -> Vec<map::TagGroup> {
         self.src.groups()
     }
+
+    fn low_detail_region(
+        &mut self,
+        key: &TagKey,
+    ) -> tags::repo::Result<Option<tags::repo::LowDetail>> {
+        if self.keys.contains(key) {
+            self.src.low_detail_region(key)
+        } else {
+            Ok(None)
+        }
+    }
 }
 
 /// The disc map `base`, reassembled from the tree's skeleton.

@@ -98,4 +98,14 @@ impl TagSource for Layered {
         }
         out
     }
+
+    /// The region of the layer that gives `key`.
+    fn low_detail_region(&mut self, key: &TagKey) -> Result<Option<tags::repo::LowDetail>> {
+        for layer in &mut self.layers {
+            if layer.read(key)?.is_some() {
+                return layer.low_detail_region(key);
+            }
+        }
+        Ok(None)
+    }
 }
