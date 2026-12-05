@@ -535,7 +535,6 @@ pub(crate) fn invented(place: Placement) -> structure::Converted {
         sections,
         source_clusters: 1,
         leaf_clusters: vec![0],
-        mopp: mopp::build_structure(&floor),
         collision: floor.clone(),
         definitions: vec![Definition {
             checksum: 7,
@@ -849,6 +848,43 @@ fn a_scaled_definition_collides_at_its_scale() {
     assert!((hit.unwrap() - 0.5).abs() < 1e-6, "the plane at z = 1");
 }
 
+/// The keys the written level MOPP (`sbsp+0x1e0`) gives a box from `min`
+/// to `max`, sorted.
+fn level_keys(w: &structure::Written, min: [f32; 3], max: [f32; 3]) -> Vec<u32> {
+    let code = mopp::Code::parse(&child(&w.root, 0x1e0).bytes).unwrap();
+    let mut keys = mopp::query_aabb(&code, &mopp::Aabb { min, max }).unwrap();
+    keys.sort_unstable();
+    keys.dedup();
+    keys
+}
+
+/// Havok reaches an instance only through the level's MOPP: a body's box
+/// query on the structure shape (`0x001eea50`) takes each type 2 key to the
+/// placement's definition surfaces. A box at the placed floor gets the
+/// placement's key; one at the structure's own floor gets its surface and
+/// not the placement; a placement that does not collide has no key.
+#[test]
+fn the_level_mopp_keys_each_collidable_placement() {
+    let place = Placement {
+        position: [10.0, 20.0, 2.0],
+        sphere: ([10.5, 20.5, 2.0], 1.0),
+        ..above_origin()
+    };
+    let instance = mopp::geom::instance_key(0);
+    assert_eq!(instance >> 29, 2);
+    let c = invented(place);
+    let w = c.written(&halo2_globals()).unwrap();
+    let on_instance = level_keys(&w, [10.4, 20.4, 1.9], [10.6, 20.6, 2.1]);
+    assert_eq!(on_instance, [instance], "a body on the placed floor");
+    let on_structure = level_keys(&w, [0.4, 0.4, -0.1], [0.6, 0.6, 0.1]);
+    assert_eq!(on_structure, [mopp::geom::structure_key(0)], "a body on the structure floor");
+    assert_eq!(c.level_mopp().unwrap(), child(&w.root, 0x1e0).bytes);
+
+    let c = invented(Placement { flags: 0, ..place });
+    let w = c.written(&halo2_globals()).unwrap();
+    assert!(level_keys(&w, [10.4, 20.4, 1.9], [10.6, 20.6, 2.1]).is_empty());
+}
+
 /// The floor placed rotated a quarter turn and moved: a segment over the
 /// moved floor hits it, one over the floor's own definition space does not,
 /// and the Havok shape's MOPP keys the floor's surface.
@@ -1048,7 +1084,7 @@ fn disc_guardian_every_collision_surface_fits_its_plane() {
         assert!(w < 0.01, "definition {i}: {w}");
     }
     // The regenerated MOPP code keys every structure surface.
-    let code = mopp::Code::parse(&c.mopp).unwrap();
+    let code = mopp::Code::parse(&c.level_mopp().unwrap()).unwrap();
     assert!(!code.bytecode.is_empty());
 }
 
@@ -1196,6 +1232,7 @@ fn disc_guardian_resolves_instances_through_the_written_sbsp() {
     assert_eq!(slots, c.definitions.len());
     let (mut tried, mut hit, mut physics, mut buried, mut off_polygon, mut unkeyed) =
         (0, 0, 0, 0, 0, 0);
+    let mut unlisted = 0;
     for (i, p) in c.placements.iter().enumerate().filter(|(_, p)| p.collidable()).step_by(11) {
         let d = &c.definitions[p.definition as usize];
         for s in floors(&d.collision).into_iter().take(1) {
@@ -1215,8 +1252,15 @@ fn disc_guardian_resolves_instances_through_the_written_sbsp() {
                 continue;
             };
             tried += 1;
-            if let Some((_, keys, placed, want)) = trace_written(&c, &w, a, b) {
+            if let Some((f, keys, placed, want)) = trace_written(&c, &w, a, b) {
                 hit += 1;
+                // Havok's way in: the level MOPP keys the placement at the hit.
+                let at: [f32; 3] = std::array::from_fn(|k| a[k] + (b[k] - a[k]) * f as f32);
+                let level = level_keys(&w, at.map(|v| v - 0.01), at.map(|v| v + 0.01));
+                if !level.contains(&mopp::geom::instance_key(placed)) {
+                    eprintln!("level MOPP lacks placement {placed} at {at:?}");
+                    unlisted += 1;
+                }
                 if want.is_empty() {
                     // The hit is on a sheet's plane beyond its polygons.
                     off_polygon += 1;
@@ -1248,5 +1292,6 @@ fn disc_guardian_resolves_instances_through_the_written_sbsp() {
     eprintln!("instance floors through the written sbsp: {hit} of {tried} ({buried} buried in solid structure); {off_polygon} hits beyond any polygon; Havok MOPP keyed the hit surface on {physics} with {unkeyed} missing");
     assert!(tried >= 5 && hit * 10 >= tried * 9, "{hit} of {tried}");
     assert_eq!(unkeyed, 0, "the Havok MOPP lacks a surface at a hit");
+    assert_eq!(unlisted, 0, "the level MOPP lacks a placement at a hit");
     assert_eq!(physics + off_polygon, hit);
 }

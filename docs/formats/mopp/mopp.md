@@ -110,9 +110,21 @@ tol]`).
 A key's type is `key >> 29`; `0x001ef3e0` dispatches on it (E). Type 1
 is a structure collision surface, index `key & 0xffff` (E `0x001ef451`:
 the 8-byte surface record of the collision BSP's `+0x28` block). Retail
-programs also emit types 2, 3 and 4 (V; type 2 carries a 13-bit field at
-`key >> 16`, plausibly instanced geometry, Guess). Every structure surface
-is keyed exactly once on every retail BSP (V).
+programs also emit types 2, 3 and 4 (V).
+
+Type 2 is an instanced geometry
+placement, index `key & 0xffff` into `sbsp+0x140` (E): the structure
+shape's box query `0x001eea50` replaces it, when the placement's
+definition has fewer than `0x2000` surfaces, with type 5 keys
+(`surface << 16 | index`) for that definition's surfaces under the
+placement, and `0x001ef950` otherwise gives it the definition's whole
+shape under the placement's transform. Havok finds instances only this
+way, so a level whose program lacks a placement's type 2 key has no
+contacts with it (`mopp::geom::instance_key`; `h3convert`'s
+`Converted::level_mopp`, docs/tools/h3/geometry.md). Retail type 2 keys
+also carry a 13-bit field at `key >> 16` that nothing on that path reads.
+
+Every structure surface is keyed exactly once on every retail BSP (V).
 
 ### Diagonals and frame floors (V)
 
@@ -279,8 +291,9 @@ polygons, for callers that need more.
 
 - `+0x10` (always `0xff`): Havok's meaning is not established; nothing
   in the three interpreters reads it.
-- Key types 2, 3, 4 (beyond the `0x001ef3e0` filter) are not decoded
-  here; a converted level only needs type 1.
+- Key types 3 and 4 (beyond the `0x001ef3e0` filter) are not decoded
+  here; a converted level needs types 1 and 2. The meaning of type 2's
+  field at `key >> 16` is not established.
 - The second program at `sbsp+0x204`.
 - Whether the engine's x+y+z sphere radius (`4r`) can fall short of the
   one-unit diagonal floor allowance for radius-0 queries is untested; our
