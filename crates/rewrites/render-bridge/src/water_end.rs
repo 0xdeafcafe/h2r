@@ -187,8 +187,9 @@ impl ocean::Device for Live {
         crate::native_objects::frame_mirrored_sky(mem, constants).map_err(|_| "unread")
     }
 
-    fn mirror(&mut self, mem: &mut dyn GuestMemory, constants: &[u32; 48], height: f32) -> Result<(), ocean::Cause> {
-        crate::native_world::frame_mirror(&*mem, constants, height);
+    fn mirror(&mut self, _mem: &mut dyn GuestMemory, constants: &[u32; 48], height: f32) -> Result<(), ocean::Cause> {
+        // The mirror's world and objects are chosen where it is drawn, by
+        // its own volume (`native_render::frame_graph::mirror::frustum_of`).
         crate::native_objects::frame_mirror(constants, height);
         Ok(())
     }
