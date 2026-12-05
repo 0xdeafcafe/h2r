@@ -147,9 +147,9 @@ worker slice. The frames and the worker hold the copy, not the bytes.
 | after (0069) | 22.70 s | 17.78 s | 552 | 22.0 ms/frame |
 
 ```sh
-h2 lab bench --name "load: menu copy off" --host lab-mac --branch <branch> \
+h2 lab bench --name "load: menu copy off" --host lab-mac --branch master \
   --level 05a_deltaapproach --build-env H2_OPT=2 --env H2_FEATURES=-map-copy.menu --to "$out"
-h2 lab bench --name "load: menu copy on" --host lab-mac --branch <branch> \
+h2 lab bench --name "load: menu copy on" --host lab-mac --branch master \
   --level 05a_deltaapproach --build-env H2_OPT=2 --to "$out"
 python3 scripts/load-phases.py "$out"/<id>...
 ```
@@ -190,20 +190,28 @@ it reads near 0 MB.
 
 | Arm | Launch to first tick | Open | Copy | Activate | Menu to gameplay |
 |---|---|---|---|---|---|
-| off (`H2_FEATURES=-map-copy.direct,-map-copy.keep`) | | | | | |
-| on, first launch | | | | | |
-| on, second launch (the same command again) | | | | | |
+| off (`H2_FEATURES=-map-copy.direct,-map-copy.keep`, 0072) | 11.55 s | 2.19 s | 23.71 s (814 MB, 526 frames) | 2.23 s | 28.14 s |
+| on, first launch (0073) | 4.98 s | 0.41 s | 13.24 s (202 MB, 572 frames) | 2.03 s | 15.69 s |
+| on, second launch (0074) | 4.58 s | 0.41 s | 13.97 s (199 MB, 561 frames) | 2.02 s | 16.40 s |
 
-Not measured yet: this lane could not run lab jobs. The runs:
+Measured on lab-mac at 5ebd8b6f74 (05a, `H2_OPT=2`). Launch to first
+tick fell by 7 s (module registration 1.91 s to 0.01 s, map stage
+1.19 s to 0.03 s, store levels 0.95 s to 0.18 s). The copy did not
+fall as expected: with `map-copy.direct` on, about 200 MB still moves
+through the game's frames at 16 to 17.5 ms a frame, and the second
+launch copies as much as the first, so `map-copy.keep` kept nothing
+05a needs. The 5 s target is not met.
+
+The runs:
 
 ```sh
 out=$TMPDIR/load-r2
-h2 lab bench --name "load r2: off" --host lab-mac --branch <branch> \
+h2 lab bench --name "load r2: off" --host lab-mac --branch master \
   --level 05a_deltaapproach --build-env H2_OPT=2 \
   --env H2_FEATURES=-map-copy.direct,-map-copy.keep --to "$out"
-h2 lab bench --name "load r2: on, first" --host lab-mac --branch <branch> \
+h2 lab bench --name "load r2: on, first" --host lab-mac --branch master \
   --level 05a_deltaapproach --build-env H2_OPT=2 --to "$out"
-h2 lab bench --name "load r2: on, second" --host lab-mac --branch <branch> \
+h2 lab bench --name "load r2: on, second" --host lab-mac --branch master \
   --level 05a_deltaapproach --build-env H2_OPT=2 --to "$out"
 python3 scripts/load-phases.py "$out"/<id>...
 ```
