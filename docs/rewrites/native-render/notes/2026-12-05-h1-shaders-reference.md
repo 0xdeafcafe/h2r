@@ -175,6 +175,14 @@ multipurpose texel in Xbox order, `light` the vertex-lit diffuse, `tint` and
 | 6 | plain fog `mix(out, fog_colour, f)`; planar fog `mix(out * c.a, c.rgb, f) + sat(c1 - f * c0)` |
 | alpha | `base.a`, alpha test unless the tag says not |
 
+No step scales its output: stage 0 `r1 = t2 · c0` with `c0` `0x00ff0000`
+(`M.r`), stage 2 alpha `r1.a = M.r * v1.a` (output word `0xcd`), stage 4
+`t3 = cube * v1.rgb`, and the stage that adds it, 6 or 7 by the flag,
+writes `r0 = base * light + t3 * r1.a` (output `0xc00`). So the
+reflection is `cube * tint * M.r * k` once. The converted object stems
+(`tex_bump_env`) double the alpha that carries the mask, so their base
+takes half the red (`h1_assets::bitmaps::mask::halo2_reflection_mask`).
+
 A second path, `0x7d490` (case 4 of the transparent switch, vertex programs
 `0x0d`, `0x40`), draws a model queued as a transparent: a plain pass, the
 model draw, then a reflection pass over a dot-product chain. **S** which

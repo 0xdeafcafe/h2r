@@ -143,7 +143,8 @@ writes each image, cube face and volume slice as PNG.
 image what was cut (`ConvertedImage`); `Converted::install(&mut set, name)` adds it to a
 `TagSet`. `store::to_store` puts it in the tag store ([asset-store.md](../asset-store.md)).
 Other entry points: `convert_bitmap_opaque` (alpha forced opaque), `bitmaps::mask`
-(a model shader's reflection mask baked into the base map's alpha as DXT5),
+(a model shader's reflection mask baked into the base map's alpha as DXT5,
+at half, as Halo 2's lighting pass doubles that alpha),
 `bitmaps::atlas::compose` (per-cluster lightmap pages).
 
 | Halo 2 | From Halo 1 |
