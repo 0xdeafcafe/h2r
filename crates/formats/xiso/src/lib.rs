@@ -100,6 +100,18 @@ impl<R: Read + Seek> Xiso<R> {
         Ok(std::io::copy(&mut (&mut self.reader).take(entry.size as u64), out)?)
     }
 
+    /// Gives the image reader back, so a file can be read through a
+    /// [`FileSlice`] without holding the whole file in memory.
+    pub fn into_inner(self) -> R {
+        self.reader
+    }
+
+    /// Absolute byte range of a file in the image: where its data starts and
+    /// how long it is.
+    pub fn file_range(&self, entry: &Entry) -> (u64, u64) {
+        (self.offset(entry.sector), entry.size as u64)
+    }
+
     fn offset(&self, sector: u32) -> u64 {
         self.partition + sector as u64 * SECTOR
     }
@@ -172,6 +184,61 @@ impl<R: Read + Seek> Xiso<R> {
     }
 }
 
+
+/// A window onto one file of an image: a `Read + Seek` over `len` bytes that
+/// start `start` bytes into the underlying reader. Seeking is relative to the
+/// window, so a map reader sees the file as if it were a file of its own.
+pub struct FileSlice<R> {
+    reader: R,
+    start: u64,
+    len: u64,
+    pos: u64,
+}
+
+impl<R: Read + Seek> FileSlice<R> {
+    /// A window of `len` bytes at absolute offset `start` of `reader`.
+    pub fn new(reader: R, start: u64, len: u64) -> Self {
+        Self { reader, start, len, pos: 0 }
+    }
+
+    /// The window over `entry`, taking the image's reader.
+    pub fn of(iso: Xiso<R>, entry: &Entry) -> Self {
+        let (start, len) = iso.file_range(entry);
+        Self::new(iso.into_inner(), start, len)
+    }
+}
+
+impl<R: Read + Seek> Read for FileSlice<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let left = self.len.saturating_sub(self.pos);
+        let n = (buf.len() as u64).min(left) as usize;
+        if n == 0 {
+            return Ok(0);
+        }
+        self.reader.seek(SeekFrom::Start(self.start + self.pos))?;
+        let n = self.reader.read(&mut buf[..n])?;
+        self.pos += n as u64;
+        Ok(n)
+    }
+}
+
+impl<R: Read + Seek> Seek for FileSlice<R> {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        let target = match to {
+            SeekFrom::Start(p) => Some(p),
+            SeekFrom::End(d) => self.len.checked_add_signed(d),
+            SeekFrom::Current(d) => self.pos.checked_add_signed(d),
+        };
+        let Some(p) = target else {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "seek before the start of the file",
+            ));
+        };
+        self.pos = p;
+        Ok(p)
+    }
+}
 
 /// Whether `path` (an [`Entry::path`], `/`-separated from the root) is
 /// picked by `patterns`: a pattern names a file (`maps/shared.map`) or,
@@ -294,6 +361,31 @@ mod tests {
         assert_eq!(x.partition_offset(), pad);
         let e = x.find("/b").unwrap();
         assert_eq!(x.read(&e).unwrap(), b"bb");
+    }
+
+    /// The Xbox 360 (XGD2) game partition is found at its fixed offset.
+    #[test]
+    fn finds_xgd2_partition() {
+        let pad = PARTITION_OFFSETS[2];
+        let mut x = Xiso::open(Padded { pad, inner: Cursor::new(image()), pos: 0 }).unwrap();
+        assert_eq!(x.partition_offset(), pad);
+        let e = x.find("/c/d").unwrap();
+        assert_eq!(x.read(&e).unwrap(), b"d");
+    }
+
+    #[test]
+    fn file_slice_is_a_window_on_one_file() {
+        let mut x = Xiso::open(Cursor::new(image())).unwrap();
+        let e = x.find("/a").unwrap();
+        let mut s = FileSlice::of(x, &e);
+        let mut all = Vec::new();
+        s.read_to_end(&mut all).unwrap();
+        assert_eq!(all, b"aaa");
+        assert_eq!(s.seek(SeekFrom::End(-1)).unwrap(), 2);
+        let mut one = [0u8; 4];
+        assert_eq!(s.read(&mut one).unwrap(), 1);
+        assert_eq!(one[0], b'a');
+        assert!(s.seek(SeekFrom::Current(-9)).is_err());
     }
 
     /// extract-xiso writes an empty directory as a zero-filled sector. Its
