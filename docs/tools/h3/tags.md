@@ -1,10 +1,8 @@
 # Halo 3 tag definitions: typed groups read from a map
 
-Status: Built (slice 2 of [import.md](import.md)): 18 groups, plus the four sound groups of [sound.md](sound.md). The round trip is proved on Guardian by the disc tier (`cargo xtask test --disc -p h3map`).
-Code: `crates/tools/h3map/src/def.rs` (definitions), `crates/tools/h3map/src/tag.rs` (read and write), definition files in `crates/tools/h3map/src/defs/`. Tests: `crates/tools/h3map/src/tag_tests.rs`.
-Switch: none.
-
-`h3map` turns a tag's bytes into a tree of named values and back. A definition file names every field of a group's root struct and of each block's element, with its offset and type; `H3Map::read_typed` follows every block and data pointer and decodes each struct by its definition. The tree writes back to the byte ranges it was read from.
+Status: Built (slice 2 of [import.md](import.md)): 18 groups plus the four sound groups of [sound.md](sound.md). `h3map` turns a tag's bytes into a tree of named values and back, byte for byte; the round trip is proved on Guardian.
+Code: `crates/tools/h3map/src/def.rs` (definitions), `tag.rs` (read, write), `defs/` (one file per group). Tests: `tag_tests.rs`; disc tier `cargo xtask test --disc -p h3map`.
+Switch: none. Evidence and rationale (why a text format of our own, group sizes): [notes/2026-12-05-tags-evidence.md](notes/2026-12-05-tags-evidence.md).
 
 ```
 tag bytes (big-endian) --def: group, offsets, types, names--> Tag { root: Struct }
@@ -12,20 +10,19 @@ tag bytes (big-endian) --def: group, offsets, types, names--> Tag { root: Struct
    Tag::segments --> [(address, bytes)] == the bytes read, address for address
 ```
 
-The definitions are a text format of our own, parsed by `def::parse` with no code generation: the Halo 2 definitions are little-endian with another block layout, and Halo 1 reads fixed offsets by hand. Rationale: [notes/2026-12-05-tags-evidence.md](notes/2026-12-05-tags-evidence.md). Names and layouts come from Assembly's retail Halo 3 plugins, each proven against Guardian by the round trip; descriptions are not carried over.
+Names and layouts come from Assembly's retail Halo 3 plugins, each proven on Guardian by the round trip; descriptions are not carried over.
 
 ## The definition files
 
-One file per group in `src/defs/`, named by the group (`rmd_.txt` for `rmd `). Indentation (two spaces) nests a block's element fields under the block.
+One file per group, named by the group (`rmd_.txt` for `rmd `); two-space indent nests a block's element fields.
 
 | Line | Meaning |
 |---|---|
-| `# text` | comment |
-| `group rmd_ 0x40 name` | the group FourCC (`_` stands for a space), the root struct's size, our name for it |
-| `0x24 i16 name` | a field: offset, type, name |
-| `0x10 block name 0x28` | a block field; its element size follows, its element fields are the lines below, indented |
-| `0x4 enum16 name 0=a 1=b` | an enum or flags field, then `value=name` pairs (a flag's value is its bit index) |
-| `0x8 ascii name 0x20` | `ascii` and `hexstring` take a width in bytes |
+| `group rmd_ 0x40 name` | FourCC (`_` is a space), root size, our name |
+| `0x24 i16 name` | offset, type, name |
+| `0x10 block name 0x28` | block field, element size; element fields follow, indented |
+| `0x4 enum16 name 0=a 1=b` | enum or flags; `value=name` (a flag's value is its bit index) |
+| `0x8 ascii name 0x20` | `ascii`, `hexstring` take a byte width |
 
 | Type | Width | Value |
 |---|---|---|
@@ -35,74 +32,69 @@ One file per group in `src/defs/`, named by the group (`rmd_.txt` for `rmd `). I
 | `point3 vector3 degree3 colorf plane2` | 12 | `Floats(3)` |
 | `vector4 plane3` | 16 | `Floats(4)` |
 | `rect16 quat16`, `range16 point16` | 8, 4 | `Ints(4)`, `Ints(2)` |
-| `enum8 enum16 enum32`, `flags8 flags16 flags32` | 1, 2, 4 | `Enum`, `Flags` |
+| `enum8/16/32`, `flags8/16/32` | 1, 2, 4 | `Enum`, `Flags` |
 | `stringid`, `datum` | 4 | `StringId`, `Datum` |
 | `color32`, `hexstring`, `ascii` | 4, n, n | `Bytes` |
-| `tagref` | 16 | `TagRef`: group, two zero words, datum |
-| `dataref` | 20 | `DataRef`: size, two zero words, address, one zero word; the bytes are read |
-| `block` | 12 | `Block`: count, address, one zero word; the elements are read |
+| `tagref` | 16 | group, two zero words, datum |
+| `dataref` | 20 | size, two zero words, address, a zero word; bytes read |
+| `block` | 12 | count, address, a zero word; elements read |
 
-`def::parse` refuses a field outside its struct, an overlap, a duplicate name, an unknown type and an odd indent. Bytes no field names become `raw_<offset>` spans of type `raw`, read and written as bytes, so every struct is tiled exactly and nothing is dropped.
+`def::parse` refuses a field outside its struct, an overlap, a duplicate name, an unknown type and an odd indent. Bytes no field names become `raw_<offset>` spans (type `raw`), so every struct is tiled and nothing is dropped.
 
 ## Reading and writing
 
 | Step | Code | Rule |
 |---|---|---|
-| Find the definition | `def::group` | by the tag's group; no definition is `Error::Unsupported` |
+| Find the definition | `def::group` | by group; none is `Error::Unsupported` |
 | Read the root | `tag::read_root` | `root.size` bytes at the tag's address |
-| Follow a block | `tag::decode_field` | `count * element size` bytes at the block's address, in one read; a count with no address, or a range outside the tag image, is an error |
-| Follow data | `tag::decode_field` | `size` bytes at the address; a size with no address is an error |
-| Write back | `Tag::segments` | the root, each block's elements and each data run, at the addresses read, sorted; a field whose value does not fit its type is `Error::Invalid` |
+| Follow a block | `tag::decode_field` | `count * element size` in one read; no address or out of image is an error |
+| Follow data | `tag::decode_field` | `size` bytes; a size with no address is an error |
+| Write back | `Tag::segments` | root, block elements and data runs at their read addresses, sorted; a value that does not fit is `Error::Invalid` |
 
-Tag memory is not one blob per tag. A block's elements may lie anywhere in the tag image, before or after the root, and two blocks may name the same bytes (`ambience_sound_clusters` and `reverb_sound_clusters` do). The tree keeps each block's address and writes it back where it was found; it does not lay a tag out afresh. Moving a tag to a new address, or growing a block, is the importer's job, not the reader's.
-
-### Reading values
+A block's elements may lie anywhere in the tag image, and two blocks may name the same bytes (`ambience_sound_clusters`, `reverb_sound_clusters`). The tree writes each back where it was found; moving a tag or growing a block is the importer's job.
 
 | Call | Gives |
 |---|---|
-| `Struct::get(name)`, `int`, `float`, `floats`, `bytes`, `text` | one field's value |
+| `Struct::get`, `int`, `float`, `floats`, `bytes`, `text` | one field's value |
 | `Struct::block(name)` | a block's elements |
-| `Struct::tag_ref(name)`, `data(name)` | a tag reference (its datum resolves with `H3Map::tag`), a data reference and its bytes |
-| `Struct::enum_name(name)`, `flag_names(name)` | the definition's names for an enum value or the set bits |
+| `Struct::tag_ref(name)`, `data(name)` | a reference (datum resolves with `H3Map::tag`); a data reference and its bytes |
+| `Struct::enum_name`, `flag_names` | the definition's names for an enum value or set bits |
 
 ## Groups
 
-## Groups
-
-Sizes and field counts of each group: [notes/2026-12-05-tags-evidence.md](notes/2026-12-05-tags-evidence.md). Groups: `bitm`, `sbsp`, `sLdT`, `scnr`, `mode`, `rmsh` `rmtr` `rmd ` `rmhg`, `rmt2` `rmdf` `rmop`, `pixl` `vtsh`, `skya`, `coll`, `phmo`, `scen`, and the sound groups `lsnd` `snd!` `ugh!` `snde` ([sound.md](sound.md)).
-
-Names the import slices use:
+`bitm`, `sbsp`, `sLdT`, `scnr`, `mode`, `rmsh` `rmtr` `rmd ` `rmhg`, `rmt2` `rmdf` `rmop`, `pixl` `vtsh`, `skya`, `coll`, `phmo`, `scen`, and `lsnd` `snd!` `ugh!` `snde` ([sound.md](sound.md)).
 
 | Need | Where |
 |---|---|
-| The level's BSPs and skies | `scnr.structure_bsps` (`structure_bsp`, a `sbsp` reference), `scnr.skies` |
+| BSPs, skies | `scnr.structure_bsps` (`structure_bsp`, a `sbsp` reference), `scnr.skies` |
 | Spawns | `scnr.player_starting_locations`, `scnr.player_starting_profile` |
-| Scenery placements and palette | `scnr.scenery`, `scnr.scenery_palette` (and the same pair for `weapons`, `vehicles`, `equipment`, `crates`, `machines`, `controls`, `sound_scenery`, `light_volumes`) |
-| Trigger volumes, zone sets, decals | `scnr.trigger_volumes`, `scnr.zone_sets`, `scnr.decals`, `scnr.decal_palette` |
-| Render geometry and its resource info | `sbsp.render_geometry_meshes`, `render_geometry_compression_info`, `render_geometry_per_mesh_*`, and the resource words `raw_resources_block*`, `zone_tag_resources_asset_datum`, `use_resource_items` |
+| Placements, palettes | `scnr.scenery`, `scenery_palette`; the pair for `weapons`, `vehicles`, `equipment`, `crates`, `machines`, `controls`, `sound_scenery`, `light_volumes` |
+| Volumes, zone sets, decals | `scnr.trigger_volumes`, `zone_sets`, `decals`, `decal_palette` |
+| Render geometry | `sbsp.render_geometry_meshes`, `render_geometry_compression_info`, `render_geometry_per_mesh_*`, `raw_resources_block*`, `zone_tag_resources_asset_datum`, `use_resource_items` |
 | Clusters, materials, instances | `sbsp.clusters`, `sbsp.materials`, `sbsp.instanced_geometry_instances` |
-| Static lighting | `sLdT` (lightmap BSP data; fields as the file; [lighting.md](lighting.md) reads `lightmap_bsp_s`) |
-| Ambient sound | `sbsp.acoustics_palette`, `sbsp.clusters.acoustics_index`; a sound's `ugh!` rows through `snd!` `codec_index`, `playback_index`, `scale_index`, `first_pitch_range`, `zone_asset_datum` |
+| Static lighting | `sLdT` ([lighting.md](lighting.md) reads `lightmap_bsp_s`) |
+| Ambient sound | `sbsp.acoustics_palette`, `sbsp.clusters.acoustics_index`; `snd!` `codec_index`, `playback_index`, `scale_index`, `first_pitch_range`, `zone_asset_datum` |
 
-The scenario definition has no netgame flag or netgame equipment block: the plugin names none, and the placements (`weapons`, `vehicles`, `equipment`, `scenery`) carry no multiplayer sub-block. The player spawns are `player_starting_locations`. Whether Guardian's gametype placements sit in bytes left as `raw_` spans in `scnr` (868 bytes) is open.
+`scnr` has no netgame flag or netgame equipment block, and its placements carry no multiplayer sub-block; spawns are `player_starting_locations`.
 
 ## Rules and limits
 
-- No game data is in the crate or the tests: the hermetic tests use invented tag memory (`tag_tests.rs`) and the disc tests skip without `$H3_ISO`.
-- A block with a zero element size (`scen.predicted_resources`) reads only when empty; it is empty in every Guardian `scen`.
-- Fields the Assembly plugin lists twice over the same bytes (its "[Readable]" views of `scnr` node orientations) are one field here, the first. Where the plugin gives a `tagref` only four bytes before the next field (`sbsp` and `coll` BSP physics `runtime_model_tag`, `scnr` `unit_seats_mapping` and `simulation_definition_table`), the field is a `u32`.
-- Enum and flag names are carried for reading; an unnamed value or bit is kept as the number.
+- No game data in the crate or tests: invented tag memory (`tag_tests.rs`); disc tests skip without `$H3_ISO`.
+- A zero-element-size block (`scen.predicted_resources`) reads only when empty (empty in every Guardian `scen`).
+- A field the plugin lists twice over the same bytes (`scnr` node orientation "[Readable]" views) is one field, the first.
+- A `tagref` the plugin places four bytes before the next field is a `u32` (`sbsp` and `coll` BSP physics `runtime_model_tag`, `scnr` `unit_seats_mapping`, `simulation_definition_table`).
+- Unnamed enum values and flag bits stay numbers.
 
 ## Evidence
 
-Each claim with its label (V verified against the file, E engine code, S suspected, Test) and the test that checks it: [notes/2026-12-05-tags-evidence.md](notes/2026-12-05-tags-evidence.md).
+[notes/2026-12-05-tags-evidence.md](notes/2026-12-05-tags-evidence.md): each claim with its label and test.
 
 ## Not verified
 
 Rolled up in [import.md](import.md), "What's left".
 
-- The disc tier ran only as a script against the file (the checks above), not as the Rust tests.
-- `pixl` and `vtsh` are in the round-trip test but not in the script check of the 16 groups above; their blocks were read by script for every Guardian shader ([materials.md](materials.md)). Run `cargo xtask test --disc -p h3map` first.
-- Layouts are checked for pointer sanity, not field by field. A wrong type for a field the data never exercises (a field that is zero in Guardian) is not caught; the `raw_` spans and `u32` stand-ins are where the plugin and the data disagreed or were silent.
-- Two pairs of blocks name the same address at different element sizes in Guardian: `rmtr.options` (2-byte elements) with `scnr.ai_user_hint_data.flood_hints` (12 bytes), and `scnr.zone_set_audibility.game_portal_to_door_occluder_mapping` (8 bytes) with `sbsp.per_mesh_mopp.mopp_reorder_table` (2 bytes). One side of each is probably a wrong count or element size; the round trip is unaffected because both read the same memory.
-- Geometry vertex and index data, bitmap pixels, sound and collision payloads are resources named by `zone` and `play` ([map-format.md](map-format.md)); they are not tag memory and are not read here.
+- The disc tier ran as a script against the file, not as the Rust tests; `pixl` and `vtsh` were scripted for every Guardian shader ([materials.md](materials.md)).
+- Layouts are checked for pointer sanity, not field by field: a wrong type on a field zero in Guardian is not caught.
+- Two block pairs name one address at different element sizes (`rmtr.options` with `scnr.ai_user_hint_data.flood_hints`; `scnr.zone_set_audibility.game_portal_to_door_occluder_mapping` with `sbsp.per_mesh_mopp.mopp_reorder_table`); one side of each is probably a wrong size.
+- Whether Guardian's gametype placements sit in `scnr`'s `raw_` spans (868 bytes).
+- Geometry, bitmap, sound and collision payloads are resources, not tag memory ([map-format.md](map-format.md)).

@@ -25,12 +25,12 @@ The text format is ours; the field names and layouts come from Assembly's retail
 | `mode` | render_model | 0x1cc | 31 | 315 | 0 |
 | `rmsh` `rmtr` `rmd ` `rmhg` | the four material families | 0x44 / 0x5c / 0x40 / 0x44 | 12 each | about 70 | 4 each |
 | `rmt2` `rmdf` `rmop` | template, definition, option | 0x84 / 0x5c / 0xc | 16 / 9 / 2 | 63 / 28 / 14 | 0 |
-| `pixl` `vtsh` | pixel and vertex shader ([materials.md](materials.md)) | 0x20 each | 5 / 6 | 22 / 23 | 6 each |
+| `pixl` `vtsh` | pixel and vertex shader ([materials.md](../materials.md)) | 0x20 each | 5 / 6 | 22 / 23 | 6 each |
 | `skya` | sky_atmosphere | 0x4c | 3 | 45 | 0 |
 | `coll` | collision_model | 0x44 | 18 | 114 | 12 |
 | `phmo` | physics_model | 0x198 | 38 | 496 | 172 |
 | `scen` | scenery | 0x100 | 11 | 93 | 8 |
-| `lsnd` `snd!` `ugh!` `snde` | looping sound, sound, sound gestalt, sound environment ([sound.md](sound.md)) | 0x40 / 0x20 / 0xb8 / 0x48 | | | |
+| `lsnd` `snd!` `ugh!` `snde` | looping sound, sound, sound gestalt, sound environment ([sound.md](../sound.md)) | 0x40 / 0x20 / 0xb8 / 0x48 | | | |
 
 ### Evidence
 

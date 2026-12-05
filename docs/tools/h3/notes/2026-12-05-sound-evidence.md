@@ -29,3 +29,12 @@ At 72 bytes per stereo 64-frame block, a loop sound stores about 1.7 MB (`gaurdi
 | Halo 3's `snde` is Halo 2's `0x48` layout | S | the same plugins |
 | Guardian's cluster assignment and palette fields | V | read from guardian.map by script; `disc_guardian_s_clusters_are_outdoor_or_inside` |
 | Conversion on invented sounds | Test | `sounds_tests.rs`, `acoustics_tests.rs`, `scenario_tests.rs` |
+
+### Guardian's palette entries
+
+| Entry | Name | Background `lsnd` | Environment | Clusters |
+|---|---|---|---|---|
+| 0 | `gaurdian` | `sound\levels\gaurdian\gaurdian\gaurdian` | `cpaul_jungle4` | 11 (0-5, 7-9, 21, 25) |
+| 1 | `gaurdian_inside` | `sound\levels\gaurdian\gaurdian_half_inside\gaurdian_half_inside` | `jay_hallway` | 15 (6, 10-20, 22-24) |
+
+Both entries: environment cutoff 1.0, interpolation speed 0.2; background cutoff 3.0, interpolation time 0.5 s (speed 2.0), no scale flags. Both looping sounds have tracks at -18 dB (outdoor) and -6 dB (inside), on the front and rear speakers.

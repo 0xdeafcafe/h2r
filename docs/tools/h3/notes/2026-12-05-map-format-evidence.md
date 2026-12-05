@@ -14,7 +14,7 @@ Method: reads of `guardian.map` on the owner's `halo3.iso`, by script and by the
 | `shared.map`, `campaign.map` have no tags, `mainmenu.map` does | V | `disc_resource_only_maps_open` |
 | Every page of a multiplayer map inflates to its recorded size, from itself and both shared maps | V | `disc_every_guardian_page_decompresses_to_its_recorded_size` |
 | Resource owners resolve by index and salt | V | `disc_guardian_opens` |
-| Fixup spaces, segment fields, definition data | V (script); Test | [geometry.md](geometry.md); `resource_data_follows_blocks_into_definition_and_page` |
+| Fixup spaces, segment fields, definition data | V (script); Test | [geometry.md](../geometry.md); `resource_data_follows_blocks_into_definition_and_page` |
 | Layout of the synthetic container, page checks, bounds | Test | `crates/tools/h3map/src/tests.rs` |
 | XGD2 partition offset | Test, V | `xiso::tests::finds_xgd2_partition`, `disc_lists_the_maps` |
 

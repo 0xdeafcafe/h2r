@@ -1,13 +1,10 @@
 # XMA2 decoding
 
-Status: Partly built. Decodes mono, stereo and interleaved multi-stream audio; 5.1 is not checked on real data. Open items are in [import.md](../../tools/h3/import.md), "What's left".
-Code: `crates/formats/xma/src/lib.rs` (`decode`, `Decoder`). Tests: `crates/formats/xma/src` unit tests, `crates/formats/xma/tests/disc.rs`, `crates/formats/xma/tests/ffmpeg_oracle.rs`.
-Switch: none.
+Status: Partly built. `xma` turns XMA2, the Xbox 360's audio format, into interleaved PCM in [-1, 1]; decodes mono, stereo and interleaved multi-stream audio. 5.1 is not checked on real data. Halo 3 stores its sounds this way ([sound.md](../../tools/h3/sound.md)); open items are in [import.md](../../tools/h3/import.md), "What's left".
+Code: `crates/formats/xma/src/lib.rs` (`decode`, `Decoder`). Tests: `crates/formats/xma/src` unit tests, `tests/disc.rs`, `tests/ffmpeg_oracle.rs`.
+Switch: none. Evidence: [notes/2026-12-05-xma-evidence.md](notes/2026-12-05-xma-evidence.md).
 
-`xma` turns XMA2, the Xbox 360's audio format, into interleaved PCM in
-[-1, 1]. Halo 3 stores its sounds this way in the maps' resource pages.
-The caller supplies what the container knows (channels, sample rate); the
-packets carry the rest.
+The caller supplies what the container knows (channels, sample rate); the packets carry the rest.
 
 ```mermaid
 flowchart LR
@@ -16,24 +13,19 @@ flowchart LR
   F --> T[trims] --> I[interleave streams] --> PCM[Pcm f32]
 ```
 
-## How it works
-
 | Stage | Code | What it does |
 |---|---|---|
-| Packet | `packet::PacketHeader`, `packet::FrameSplitter` | 32-bit header: frame count (6), first frame bit offset (15), metadata (3), skip count (8). Frames run on into the stream's next packet; the offset must agree with the frame lengths. |
-| Streams | `Decoder::push_packet` | A stream takes a packet, then skips `skip` packets of other streams. Streams are stereo pairs, the last one mono when the channel count is odd. A packet no skip count reaches is block padding and must carry no frames. |
-| Frame | `frame::FrameDecoder::decode` | 15-bit length, tiling, post-process matrix and gain bits (skipped), trim fields, then subframes until every channel has 512 samples. The frame ends with one spare bit and a "more frames" bit. |
-| Tiling | `FrameDecoder::read_tiling` | Subframes of 512, 256 or 128 samples per channel, shared or per channel. |
-| Subframe | `FrameDecoder::decode_subframe` | Fill bits, channel groups (mid/side per band), quantiser step and per-channel modifiers, scale factors, coefficients. |
-| Scale factors | `read_scale_factors` | First subframe of a frame: start value plus coded differences. Later: the last factors mapped to the new band layout, plus run-level corrections. |
-| Coefficients | `read_coefficients` | Magnitudes four, two or one at a time with signs, then run-level pairs once zero runs grow. |
-| Transform | `transform::HalfImdct`, `overlap` | Band gain `10^((step - (max - sf) * sf_step) / 20)`, DCT-IV through an N/2 complex FFT, sine-window overlap over the shorter of two neighbouring blocks. |
-| Trim | `Decoder::push_packet` | The first frame's start trim (512) and the last frame's end trim are cut from the output. |
+| Packet | `packet::PacketHeader`, `FrameSplitter` | 32-bit header: frame count (6), first frame bit offset (15), metadata (3), skip count (8); frames run into the next packet; offset must match frame lengths |
+| Streams | `Decoder::push_packet` | A stream takes a packet, then skips `skip` packets of others; stereo pairs, the last mono if odd; an unreached packet is padding and must carry no frames |
+| Frame | `frame::FrameDecoder::decode` | 15-bit length, tiling, post-process matrix and gain bits (skipped), trims, subframes until 512 samples a channel; ends with a spare bit and a "more frames" bit |
+| Tiling | `FrameDecoder::read_tiling` | Subframes of 512, 256 or 128 samples, shared or per channel |
+| Subframe | `FrameDecoder::decode_subframe` | Fill bits, channel groups (mid/side per band), quantiser step, per-channel modifiers, scale factors, coefficients |
+| Scale factors | `read_scale_factors` | First subframe: start value plus differences; later: last factors mapped to the new bands plus run-level corrections |
+| Coefficients | `read_coefficients` | Magnitudes four, two or one at a time with signs, then run-level pairs |
+| Transform | `transform::HalfImdct`, `overlap` | Band gain `10^((step - (max - sf) * sf_step) / 20)`, DCT-IV by N/2 complex FFT, sine-window overlap over the shorter neighbour |
+| Trim | `Decoder::push_packet` | First frame's start trim (512) and last frame's end trim cut |
 
-Band edges come from 28 fixed frequencies and a nominal rate: the next of
-24, 32, 44.1 or 48 kHz at or above the stream's rate.
-
-## Interfaces
+Band edges come from 28 fixed frequencies and the next nominal rate (24, 32, 44.1 or 48 kHz) at or above the stream's.
 
 ```rust
 let pcm = xma::decode(&bytes, &xma::Format { channels: 2, sample_rate: 44_100 })?;
@@ -44,60 +36,43 @@ d.push_packet(&packet)?;                    // 2048 bytes
 let samples = d.take_samples();
 ```
 
-`Decoder::frames_decoded` and `Decoder::trims` give the raw frame count
-and the trim fields, so a caller can line up a container's sample counts.
+`Decoder::frames_decoded` and `Decoder::trims` give the raw frame count and trim fields to line up a container's sample counts.
 
 ## Halo 3 sounds
 
-Where a sound's XMA2 bytes sit in a Halo 3 map, as `tests/common/mod.rs`
-and `h3map::sound` read them (offsets from Assembly's Halo 3 layouts, its
-u16 chunk size and u16 pitch range halves corrected). The import that
-decodes and stores them is [sound.md](../../tools/h3/sound.md).
+Where a sound's XMA2 bytes sit, as `tests/common/mod.rs` and `h3map::sound` read them (Assembly's layouts, u16 chunk size and u16 pitch range halves corrected). The import is [sound.md](../../tools/h3/sound.md).
 
 | Step | Fields |
 |---|---|
 | `snd!` | codec index (byte), pitch range index (i16) |
-| `ugh!` codec (3 bytes) | sample rate index, channel layout (0 mono, 1 stereo, 2 four channels, 3 5.1), compression |
-| `ugh!` pitch range | u32: first permutation (bits 0-19), count (bits 20-25), required count (bits 26-31) |
+| `ugh!` codec (3 bytes) | sample rate index, channel layout (0 mono, 1 stereo, 2 four, 3 5.1), compression |
+| `ugh!` pitch range | u32: first permutation (bits 0-19), count (20-25), required (26-31) |
 | `ugh!` permutation | sample size, first chunk, chunk count |
-| `ugh!` chunk | offset and size (low 24 bits; the top byte is flags, 0x20 first and 0x40 last seen) in the sound's resource, XMA buffer start and end (samples) |
-| resource | segment: its primary part then its secondary part, each in a page (Deflate or stored) of the map or a shared map, each as long as the `play` sizes table entry its size index names (`MapSet::segment_bytes`) |
+| `ugh!` chunk | offset and size (low 24 bits; top byte flags, 0x20 first, 0x40 last seen) in the resource; XMA buffer start and end (samples) |
+| resource | segment: primary then secondary part, each in a page of the map or a shared map, as long as the `play` sizes entry (`MapSet::segment_bytes`) |
 
 A permutation's chunks joined are one XMA2 stream.
 
 ## Rules and limits
 
-- Input is a whole number of 2048-byte packets; anything else is
-  `Error::Length` or `Error::PacketSize`.
-- A frame whose bits do not add up (length field, frame end, packet
-  offsets) is an error, not skipped.
-- The channel-transform bit, the "reserved" subframe bit and the unknown
-  stereo transform type are `Error::Unsupported`; XMA streams have not
-  been seen to set them.
+- Input is whole 2048-byte packets, else `Error::Length` or `Error::PacketSize`.
+- A frame whose bits do not add up is an error, not skipped.
+- The channel-transform bit, the "reserved" subframe bit and the unknown stereo transform type are `Error::Unsupported` (not seen set).
 - No seeking: a stream decodes from its first packet.
 
 ## Provenance
 
-The bitstream layout was learnt from reading FFmpeg's `wmaprodec.c`
-(LGPL); this crate is our own code, not a translation. The code tables in
-`crates/formats/xma/src/tables.rs` (band frequencies, prefix-code lengths
-and symbols, run and level values) are format constants taken as data
-from FFmpeg's `wmaprodata.h`, each book checked to be a complete prefix
-code. So the crate is LGPL-2.1-or-later (`crates/formats/xma/COPYING.LGPL`,
-credited in `THIRD_PARTIES.md`); nothing else in the repository is. No leaked-build-derived source was used.
+The bitstream layout was learnt by reading FFmpeg's `wmaprodec.c` (LGPL); the crate is our own code. The tables in `crates/formats/xma/src/tables.rs` (band frequencies, prefix-code lengths and symbols, run and level values) are format constants taken as data from FFmpeg's `wmaprodata.h`, each book checked complete. The crate is LGPL-2.1-or-later (`crates/formats/xma/COPYING.LGPL`, `THIRD_PARTIES.md`); nothing else in the repository is. No leaked-build-derived source was used.
 
 ## Evidence
 
-Each claim with its label and test: [notes/2026-12-05-xma-evidence.md](notes/2026-12-05-xma-evidence.md).
+[notes/2026-12-05-xma-evidence.md](notes/2026-12-05-xma-evidence.md): each claim with its label and test.
 
 ## Not verified
 
-- Where playback starts. The bitstream trims 512 samples, FFmpeg drops
-  576, and the game's chunk "buffer start" is a third, smaller value.
-- 5.1 sound (three streams); four-channel sounds show the skip-count
-  order and the empty padding packets between a stream's packets.
-- Sounds stored in shared.map and mainmenu.map, and campaign maps.
-- Sample rates other than 44.1 kHz.
+- Where playback starts: the bitstream trims 512 samples, FFmpeg drops 576, the game's chunk "buffer start" is a smaller third value.
+- 5.1 (three streams); four-channel skip-count order and padding packets.
+- Sounds in `shared.map`, `mainmenu.map`, campaign maps; sample rates other than 44.1 kHz.
 
 ## Related
 

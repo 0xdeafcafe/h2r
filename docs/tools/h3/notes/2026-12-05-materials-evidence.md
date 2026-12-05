@@ -56,7 +56,7 @@ Its pixel shaders, disassembled by `disc_the_common_rmsh_static_pixel_shaders_di
 | static_per_pixel | the albedo and normal targets at the pixel's screen position (point, unnormalised); `lightprobe_texture_array` (8 slices) and `dominant_light_intensity_map` (2 slices) at the lightmap UV | SH lightmap decoded by `p_lightmap_compress_constant_0/1`; diffuse irradiance from the SH at the normal; a dominant direction from the SH's luminance; two-lobe Phong (normal/glancing power and tint blended by a Fresnel curve) for analytical and area specular; `analytical_anti_shadow_control`; up to `simple_light_count_int` simple lights (5 registers each) unless `no_dynamic_lights`; reflection into two dynamic cube maps blended by `dynamic_environment_blend`, LOD from `env_roughness_scale` | albedo × diffuse × `diffuse_coefficient` + specular × `specular_coefficient` × mask, then × and + two interpolators (fog), × `g_exposure`: oC0 and oC1 (HDR), each optionally square-rooted (`ldr_gamma2`, `hdr_gamma2`) |
 | static_sh | the same targets | as static_per_pixel, with the SH from ten constants (`p_lighting_constant_0..9`) and `k_ps_dominant_light_direction`/`_intensity`, no lightmap textures | the same |
 
-The native `shader` family fuses the two into one forward pass per option set (the owner's pick, [import.md](import.md)): the albedo arm's colour and normal feed the lighting arm directly, with no intermediate targets. Halo 3's exposure applies, and the result goes to Halo 2's LDR frame.
+The native `shader` family fuses the two into one forward pass per option set (the owner's pick, [import.md](../import.md)): the albedo arm's colour and normal feed the lighting arm directly, with no intermediate targets. Halo 3's exposure applies, and the result goes to Halo 2's LDR frame.
 
 ### Evidence
 
@@ -66,7 +66,7 @@ The native `shader` family fuses the two into one forward pass per option set (t
 | String ids resolve with the set table: category, option, parameter and constant names read as words | V (script) | `string_ids_map_set_and_index_to_the_global_table` (rule), the census test (names) |
 | `pixl`/`vtsh` layouts, the object sizes 0x28 and 0x368 and the container right after the object, for all 2,122 shaders | V (script) | `disc_every_guardian_shader_disassembles_with_no_unknown_opcodes` |
 | What the commonest `rmsh` computes | V (read from its disassembly) | `disc_the_common_rmsh_static_pixel_shaders_disassemble` |
-| The family's diffuse arm: SH at the normal, `/ pi`, `diffuse_coefficient` | V (the lighting disassembly, [lighting.md](lighting.md)) | the same test |
+| The family's diffuse arm: SH at the normal, `/ pi`, `diffuse_coefficient` | V (the lighting disassembly, [lighting.md](../lighting.md)) | the same test |
 | The GPU pass matches the CPU reference (flat and bumped, lit and mean-lit) | Test | `h3_world_a_lit_part_draws_the_reference`, `h3_world_a_part_with_no_chart_reads_the_mean_light` |
 | The stored root, its keys and the template-named postprocess values | Test | `a_stored_halo3_shader_reads_back`, `a_stored_material_takes_the_postprocess_values_by_name`, `a_chart_key_names_its_page_and_splits_back` |
 | Guardian drawn untextured, albedo only (`sqrt(albedo)`) and lit, from a view inside the most-covered cluster, its maps from the texture pack; the coverage by triangle area per option set | Test (disc), pictures | `disc_guardian_renders_through_the_standard_family` writes `guardian-<dir>-{untextured,albedo,lit}.png` to `$H3_RENDER_OUT` (default `$TMPDIR/h3-guardian-render`) |

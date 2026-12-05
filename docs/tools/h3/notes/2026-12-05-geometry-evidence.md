@@ -19,7 +19,7 @@ Collision is an independent copy of each shape: an instance definition's collisi
 | The written sections | each cluster section read back through `tags::geometry` (`readback::cluster_section`) draws the converted section's triangles in order, every part a list |
 | By eye | `cargo run --release -p h3convert --example h3_geometry_view -- <dir> [cluster] [placement]` draws a cluster's collision, Halo 3 render mesh with its baked placements and written section, and one placement's collision and render mesh, top-down and from the side |
 
-Numbers: [notes/2026-12-05-rigid-vertex-encoding.md](notes/2026-12-05-rigid-vertex-encoding.md).
+Numbers: [notes/2026-12-05-rigid-vertex-encoding.md](2026-12-05-rigid-vertex-encoding.md).
 
 | Guardian | Count |
 |---|---|
@@ -48,7 +48,7 @@ Numbers: [notes/2026-12-05-rigid-vertex-encoding.md](notes/2026-12-05-rigid-vert
 
 ### Resources
 
-A resource is an entry of `zone`; its structs are in the zone's definition data, its bulk bytes in a page ([map-format.md](map-format.md)).
+A resource is an entry of `zone`; its structs are in the zone's definition data, its bulk bytes in a page ([map-format.md](../map-format.md)).
 
 | Piece | Where | Rule |
 |---|---|---|
@@ -60,4 +60,11 @@ A resource is an entry of `zone`; its structs are in the zone's definition data,
 
 #### Instance physics
 
-The engine reaches an instance's Havok shape through the definition: the query's key filter hands the transform shape the collection at `[definition + 0xb4]` with its tree at `+0x40` ([collision-queries-entries.md](../../rewrites/sim-collision/collision-queries-entries.md), entry J's collection table). That is a block at `definition+0xb0` of one `0x70` slot, the same slot a `coll` permutation carries per BSP ([collision.md](../../formats/tags/collision.md), "BSP physics"): a Havok shape over the definition's BSP (box at `+0x10` and `+0x20`, the MOPP wrapper at `+0x40`, the code at `+0x64` keying each surface by index, the tag's own datum at `+0x30`). `write_instances` writes one per definition with `h1convert::bsp_physics::slot` (shared with `h1objects::coll`), so the Halo 2 sim collides with an instance as it does with retail instanced geometry: the cluster's instance MOPP names the placement, the placement's transform takes the ray into the definition, the definition's BSP and slot answer. The Havok instance transform has no scale (entry J), so a collidable placement whose scale is not 1 (141 of Guardian's 479) takes a copy of its definition scaled to match (`Definition::scaled`: vertices and plane and 2D-node distances times the scale; the MOPP and slot are built from the copy), one per distinct (definition, scale), and is written with scale 1. The render geometry is baked at the placement's scale and is not touched. `Converted::scaled_definitions` counts the copies.
+The engine reaches an instance's Havok shape through the definition: the query's key filter hands the transform shape the collection at `[definition + 0xb4]` with its tree at `+0x40` ([collision-queries-entries.md](../../../rewrites/sim-collision/collision-queries-entries.md), entry J's collection table). That is a block at `definition+0xb0` of one `0x70` slot, the same slot a `coll` permutation carries per BSP ([collision.md](../../../formats/tags/collision.md), "BSP physics"): a Havok shape over the definition's BSP (box at `+0x10` and `+0x20`, the MOPP wrapper at `+0x40`, the code at `+0x64` keying each surface by index, the tag's own datum at `+0x30`). `write_instances` writes one per definition with `h1convert::bsp_physics::slot` (shared with `h1objects::coll`), so the Halo 2 sim collides with an instance as it does with retail instanced geometry: the cluster's instance MOPP names the placement, the placement's transform takes the ray into the definition, the definition's BSP and slot answer. The Havok instance transform has no scale (entry J), so a collidable placement whose scale is not 1 (141 of Guardian's 479) takes a copy of its definition scaled to match (`Definition::scaled`: vertices and plane and 2D-node distances times the scale; the MOPP and slot are built from the copy), one per distinct (definition, scale), and is written with scale 1. The render geometry is baked at the placement's scale and is not touched. `Converted::scaled_definitions` counts the copies.
+
+### Instance floors: what is read and what is left zero
+
+- The type 2 key path (`0x001eea50`, `0x001ef3e0`, `0x001ef950`) is read from the lifted code; the slot's place (`+0xb0`) from the engine's `[definition + 0xb4]` collection and its `+0x40` tree, not from a retail `sbsp` dump.
+- The 13-bit field retail type 2 keys carry at `key >> 16` ([mopp.md](../../../formats/mopp/mopp.md), "Keys") is written zero; nothing on that path reads it.
+- `sbsp+0x140` bytes `+0x38` and `+0x4c` to `+0x58`, and a definition's `+0x68` and `+0xb8` on, are written zero.
+- The slot test reads the written blocks back with `mopp::query_aabb` and `h1convert::query` (the models the engine's own tests use); the engine's own query is guest ABI over a guest image.
