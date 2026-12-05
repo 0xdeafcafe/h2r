@@ -42,7 +42,7 @@ pub(super) fn model_ids(opened: &Opened) -> HashSet<TagId> {
 
 /// Each `sky ` tag of the map with the render model it names.
 fn sky_models(opened: &Opened) -> impl Iterator<Item = (&map::Tag, TagId)> {
-    opened.map.tags().iter().filter(|tag| tag.group == map::FourCC(*b"sky ")).filter_map(|tag| {
+    opened.map.tags().iter().filter(|tag| tag.group == map::FourCC(*b"sky ")).filter_map(move |tag| {
         let root = tag.location?.address;
         let bytes = opened.ctx.meta.slice(root + 4, 4).expect("sky: render model reference");
         let mode = TagId(u32::from_le_bytes(bytes.try_into().expect("sky: render model datum")));
