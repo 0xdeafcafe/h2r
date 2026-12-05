@@ -7,15 +7,18 @@
 //! | the level's content: `base`, `[fog]` | `content/halo3/levels/<stem>.toml` ([`content_of`]) |
 //! | the item rows | `content/halo3/sandboxes/halo3.sandbox.yaml`, `content/core/sandboxes/halo2.sandbox.yaml`, `content/halo1/sandboxes/halo1.sandbox.yaml` ([`Rows`]) |
 //! | the base elements | the first start, netgame flag and netgame equipment entry of the base level's scenario in the store, `h2 tags extract` ([`read_bases`]) |
+//! | the collections each item names | the store's `itmc` and `vehc` under `multiplayer\` ([`Collections`]) |
+//! | the base map's copies of the shared Halo 2 tags | the base level's manifest ([`entry_variants`]) |
 //! | the structure BSPs and their material keys | the import's structure step |
 //!
 //! It puts the placeholder shaders (a copy of [`PLACEHOLDER`] under each
 //! material key the structure BSPs name, until the material families of
 //! slice 11) and the scenario, records each unmapped entry of the
 //! conversion as a named error under its Halo 3 tag's key, and enters the
-//! level with the native sandbox [`NATIVE`]. A step that cannot run (no
-//! level content, no base, a structure BSP that did not convert) refuses the
-//! level with a named error under the scenario's key.
+//! level with the native sandbox [`NATIVE`], reading the base map's copies.
+//! A step that cannot run (no level content, no base, a structure BSP that
+//! did not convert) refuses the level with a named error under the
+//! scenario's key.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek};
@@ -225,6 +228,75 @@ pub fn item_rows(rows: &Rows, src: &scenario::Source) -> (Vec<String>, Vec<(TagK
     (lines, misses)
 }
 
+/// The folder of the retail Halo 2 multiplayer collections
+/// (`multiplayer\single_weapons\smg`, `multiplayer\powerups\...`).
+pub const COLLECTIONS: &str = "multiplayer\\";
+
+/// The retail Halo 2 collections (`itmc`, `vehc`) under [`COLLECTIONS`]
+/// that hold one entry, by the tag of that entry. A Halo 3 item names the
+/// collection of its Halo 2 tag: the netgame equipment spawner and the
+/// starting equipment place nothing from a bare `weap` or `eqip`
+/// (docs/tools/h3/scenario.md, "Items: the sandbox rows").
+#[derive(Clone, Debug, Default)]
+pub struct Collections(BTreeMap<TagKey, Vec<TagKey>>);
+
+impl Collections {
+    /// The collections of `src`'s keys.
+    pub fn read(src: &mut dyn TagSource) -> Result<Self, String> {
+        let mut by: BTreeMap<TagKey, Vec<TagKey>> = BTreeMap::new();
+        let mut keys: Vec<TagKey> = src
+            .keys()
+            .into_iter()
+            .filter(|k| matches!(&k.group.0, b"itmc" | b"vehc") && k.path.starts_with(COLLECTIONS))
+            .collect();
+        keys.sort();
+        for key in keys {
+            let tag = src
+                .read(&key)
+                .map_err(|e| format!("{key}: {e}"))?
+                .ok_or_else(|| format!("the store has no {key}"))?;
+            if let Some(item) = Self::only_entry(&tag) {
+                by.entry(item).or_default().push(key);
+            }
+        }
+        Ok(Self(by))
+    }
+
+    /// The tag a collection's one entry names; `None` for another count.
+    fn only_entry(tag: &LooseTag) -> Option<TagKey> {
+        let tree = tag.tree()?;
+        let root = tree.nodes.first()?;
+        let child = root.fields.iter().find_map(|(at, v)| match v {
+            Value::Block(i) if *at == 0 => Some(*i as usize),
+            _ => None,
+        })?;
+        let entries = tree.nodes.get(child)?;
+        if entries.count != 1 {
+            return None;
+        }
+        let mut refs = entries.fields.iter().filter_map(|(_, v)| match v {
+            Value::Ref(k) => Some(k.clone()),
+            _ => None,
+        });
+        let item = refs.next()?;
+        refs.next().is_none().then_some(item)
+    }
+
+    /// The collection holding `item` alone; none, or more than one, is an
+    /// error naming them.
+    pub fn of(&self, item: &TagKey) -> Result<TagKey, String> {
+        match self.0.get(item).map(Vec::as_slice) {
+            Some([one]) => Ok(one.clone()),
+            Some(many) => Err(format!(
+                "{item}: {} collections hold it alone ({})",
+                many.len(),
+                many.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")
+            )),
+            None => Err(format!("{item}: no collection under {COLLECTIONS} holds it alone")),
+        }
+    }
+}
+
 /// The base elements: the first start, netgame flag and netgame equipment
 /// entry of `base`'s scenario in the store at `root`.
 pub fn read_bases(root: &Path, base: &str) -> Result<Bases, String> {
@@ -326,10 +398,11 @@ impl LevelStep {
         };
         let state = if self.entered { "entered" } else { "refused" };
         format!(
-            "level {state}: {} starts, {} netgame flags, {} items; {} placements not placed, {} unmapped tag(s); {} placeholder shaders",
+            "level {state}: {} starts, {} netgame flags, {} items, {} starting equipment; {} placements not placed, {} unmapped tag(s); {} placeholder shaders",
             r.starts,
             r.flag_count(),
             r.items,
+            r.starting,
             r.dropped(),
             self.unmapped.len(),
             self.shaders.new + self.shaders.reused + self.shaders.variant
@@ -357,6 +430,29 @@ fn note_variant(variants: &mut BTreeMap<TagKey, String>, k: &TagKey, out: &Outco
         }
         _ => {}
     }
+}
+
+/// The variants a level entry names: every key the base map `base` holds
+/// as a variant (its manifest), then the import's own (`own`), which win.
+///
+/// The build on load reads the main file of any key the entry does not
+/// name, and a key's main file is the first map's copy in extraction order:
+/// `mainmenu`'s for the keys the menu shares. Its globals, multiplayer
+/// globals (no runtime lists) and player HUD are the menu's stubs, and no
+/// multiplayer game starts on them. The base, a retail multiplayer map,
+/// holds the copies a multiplayer level reads.
+pub fn entry_variants(
+    root: &Path,
+    base: &str,
+    own: &BTreeMap<TagKey, String>,
+) -> Result<BTreeMap<TagKey, String>, String> {
+    let repo = TagRepo::open(root).map_err(|e| format!("{base}: {e}"))?;
+    let m = repo
+        .manifest(base)
+        .map_err(|e| format!("{base}, the level's base: its manifest: {e}"))?;
+    let mut out: BTreeMap<TagKey, String> = m.tags.into_iter().filter_map(|(k, v)| Some((k, v?))).collect();
+    out.extend(own.iter().map(|(k, v)| (k.clone(), v.clone())));
+    Ok(out)
 }
 
 /// The level step for the map of `set`. `variants` holds the keys the
@@ -443,7 +539,8 @@ fn convert_and_enter<R: Read + Seek>(
         note_variant(variants, k, &out);
     }
 
-    let items = |o: &Object| rows.halo2(o);
+    let collections = Collections::read(store.repo())?;
+    let items = |o: &Object| collections.of(&rows.halo2(o)?);
     let level = Level { key: key.clone(), bsps: &bsps, fog: content.fog, bases: &bases, items: &items };
     let c = scenario::convert(&src, &level).map_err(|e| e.to_string())?;
     let built = c.to_store().map_err(|e| e.to_string())?;
@@ -479,7 +576,7 @@ fn convert_and_enter<R: Read + Seek>(
         source: source.kind,
         sandbox: NATIVE.into(),
         scenario: key.clone(),
-        variants: variants.clone(),
+        variants: entry_variants(inputs.root, &content.base, variants)?,
     };
     match store.add_level(entry) {
         Ok(()) => {
