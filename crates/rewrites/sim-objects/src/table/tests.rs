@@ -699,6 +699,35 @@ fn a_listed_read_sees_a_header_the_guest_put_back_after_a_scatter() {
     assert_eq!(t.encode(), ObjectTable::import(&p.ram).unwrap().unwrap().encode());
 }
 
+/// The Rust side scatters a header change, then the guest stores the old value back, in one step:
+/// the header page's bytes end as they began, but both stores wrote it, so a watch lists it and
+/// the listed read finds the guest's value. A listing of the pages whose bytes changed over the
+/// step would leave the page out and the table stale: the seeded run below lists each store's
+/// pages for that reason.
+#[test]
+fn a_scatter_and_a_guest_put_back_in_one_step_list_the_page() {
+    let mut p = counted();
+    let mut t = ObjectTable::import(&p.ram).unwrap().unwrap();
+    let start = p.ram.clone();
+    let h = t.handle_at(1).unwrap();
+    let old = t.get(h).unwrap().cluster;
+    let before = p.ram.clone();
+    t.get_mut(h).unwrap().cluster = old + 2;
+    t.scatter_slots_at(&mut p.ram, &t.dirty_slots(), "test").unwrap();
+    t.clear_dirty();
+    let mut written = changed_pages(&before, &p.ram);
+    let before = p.ram.clone();
+    p.header(1).set(&mut p.ram, ObjectHeader::CLUSTER, old).unwrap();
+    written.extend(changed_pages(&before, &p.ram));
+    written.sort_unstable();
+    written.dedup();
+    assert!(!changed_pages(&start, &p.ram).contains(&(synth::DATA >> 12)), "the page's bytes end as they began");
+    assert!(written.contains(&(synth::DATA >> 12)));
+    assert!(t.resync_with(&p.ram, &crate::ListedPages { span: LISTED_SPAN, pages: written }).unwrap());
+    assert_eq!(t.get(h).unwrap().cluster, old);
+    assert_eq!(t.encode(), ObjectTable::import(&p.ram).unwrap().unwrap().encode());
+}
+
 /// A seeded run of Rust header writes (scattered, the table then clean),
 /// guest header stores (often putting back a value the table read) and body
 /// stores, each step followed by a listed read with the pages changed since
@@ -718,8 +747,12 @@ fn listed_reads_over_the_headers_shadow_equal_imports() {
     };
     let live = [0u16, 1, 3, 4];
     for step in 0..200 {
-        let before = p.ram.clone();
+        // The pages written this step, as a write watch lists them: each store's pages, not the
+        // pages whose bytes differ at the end (a header the Rust side scattered and the guest put
+        // back is on a written page whose bytes end as they began).
+        let mut written = Vec::new();
         for _ in 0..1 + next(3) {
+            let before = p.ram.clone();
             let slot = live[next(live.len() as u64) as usize];
             let h = p.header(slot);
             match next(4) {
@@ -740,8 +773,11 @@ fn listed_reads_over_the_headers_shadow_equal_imports() {
                 // A body word.
                 _ => p.body(slot).set(&mut p.ram, Object::HEALTH, next(4) as f32 / 4.0).unwrap(),
             }
+            written.extend(changed_pages(&before, &p.ram));
         }
-        let listed = crate::ListedPages { span: LISTED_SPAN, pages: changed_pages(&before, &p.ram) };
+        written.sort_unstable();
+        written.dedup();
+        let listed = crate::ListedPages { span: LISTED_SPAN, pages: written };
         assert!(t.resync_with(&p.ram, &listed).unwrap(), "step {step}");
         let full = ObjectTable::import(&p.ram).unwrap().unwrap();
         assert_eq!(t.differences(&full), Vec::<String>::new(), "step {step}");
