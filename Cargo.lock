@@ -8318,6 +8318,7 @@ dependencies = [
  "sim-core",
  "sim-havok",
  "simd",
+ "smallvec",
  "x87",
 ]
 

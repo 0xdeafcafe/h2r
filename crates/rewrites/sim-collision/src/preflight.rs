@@ -64,16 +64,16 @@ pub trait CollisionMemory: Memory {
     /// the loader and the kernel map page by page onto unrelated storage, so
     /// a range that crosses a page need not be contiguous. Providers whose
     /// ranges are contiguous by construction keep this default.
-    fn spans(&self, addr: u32, len: u32) -> Option<Vec<(u64, u64)>> {
+    fn spans(&self, addr: u32, len: u32) -> Option<crate::preflight::Spans> {
         let p = u64::from(self.physical_range(addr, len)?);
-        Some(vec![(p, p + u64::from(len))])
+        Some(crate::preflight::Spans::from_slice(&[(p, p + u64::from(len))]))
     }
     /// Every byte in this range can be written during this call.
     fn writable(&self, addr: u32, len: u32) -> bool;
 }
 
 impl CollisionMemory for Guest {
-    fn spans(&self, addr: u32, len: u32) -> Option<Vec<(u64, u64)>> {
+    fn spans(&self, addr: u32, len: u32) -> Option<crate::preflight::Spans> {
         self.check(addr, len.max(1) as usize, Access::Read, 1).ok()?;
         crate::glue::physical_spans(self, addr, len as usize)
     }
@@ -134,11 +134,14 @@ pub(crate) fn spans_overlap(a: &[(u64, u64)], b: &[(u64, u64)]) -> bool {
     a.iter().any(|&(lo, hi)| b.iter().any(|&(l, h)| lo < h && l < hi))
 }
 
+/// The physical pieces of one range: a few at most, so no allocation.
+pub type Spans = smallvec::SmallVec<[(u64, u64); 4]>;
+
 /// The physical frame below ESP and every other physical output span.
 /// The gathered return target lies outside all of them.
 pub(super) struct Outputs<const N: usize> {
-    frame: Vec<(u64, u64)>,
-    ranges: [Vec<(u64, u64)>; N],
+    frame: Spans,
+    ranges: [Spans; N],
     pub(super) target: u32,
 }
 
@@ -157,7 +160,7 @@ impl<const N: usize> Outputs<N> {
         };
         let mut writes = Self {
             frame: writable(sp.checked_sub(depth).ok_or(Bail::Fault)?, depth)?,
-            ranges: std::array::from_fn(|_| Vec::new()),
+            ranges: std::array::from_fn(|_| Spans::new()),
             target: g.u32(sp).map_err(|_| Bail::Fault)?,
         };
         for (i, (addr, len)) in ranges.into_iter().enumerate() {

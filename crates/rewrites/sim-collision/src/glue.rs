@@ -151,9 +151,9 @@ const PAGE: u32 = 0x1000;
 /// the loader and the kernel map page by page onto unrelated storage, so
 /// a range that crosses a page need not be contiguous. Contiguous pieces
 /// merge.
-pub fn physical_spans(g: &Guest, addr: u32, len: usize) -> Option<Vec<(u64, u64)>> {
+pub fn physical_spans(g: &Guest, addr: u32, len: usize) -> Option<crate::preflight::Spans> {
     let end = u64::from(addr).checked_add(len as u64).filter(|&e| e <= 1 << 32)?;
-    let mut spans: Vec<(u64, u64)> = Vec::new();
+    let mut spans = crate::preflight::Spans::new();
     let mut at = u64::from(addr);
     while at < end {
         let next = ((at | u64::from(PAGE - 1)) + 1).min(end);
