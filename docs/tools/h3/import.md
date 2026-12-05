@@ -95,12 +95,13 @@ The store's prefix, folder names and `Game` enum are parameters: `h1store::key::
 ## Import CLI
 
 ```sh
-h2 import halo3 [iso] [--map NAME]... [--data DIR] [--force] [--dry-run]
+h2 import halo3 [iso] [--map NAME]... [--data DIR] [--disc halo2.iso] [--force] [--dry-run]
 ```
 
 | Part | Behaviour |
 |---|---|
 | `[iso]` | default `disc/halo3.iso` |
+| `--disc` | the Halo 2 disc, whose global materials the collision materials index: `$H2_DISC`, else `halo2.iso` beside the Halo 3 disc, else `disc/halo2.iso` |
 | `--map NAME` | a map of the disc, repeatable; default `guardian`. The import opens it and the shared maps its `play` tag names (`h3map::disc::open_set`) |
 | steps | per map: every `bitm` through `h3_assets::store::to_store`, then every structure BSP through `h3convert::structure::convert` and `to_store` (an `sbsp` and an `ltmp`), then the level: placeholder shaders, the scenario through `h3convert::scenario::convert`, the entry `halo3/levels/<map>.toml` ([scenario.md](scenario.md), "The import's level step"); each is put under `halo3\` into the Halo 3 store (`Store::open_game(Game::Halo3, <data>/tags)`) |
 | needs | Halo 2 extracted into the store (`h2 tags extract`): the level is written over `beavercreek`'s elements and names Halo 2's items; without it the level is refused, named. The level's content (`content/halo3/levels/<map>.toml`) and the sandbox rows are read from the checkout |

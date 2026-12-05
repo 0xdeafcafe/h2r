@@ -27,9 +27,34 @@ pub const STRIDES: [usize; 8] = [8, 16, 8, 4, 16, 12, 12, 16];
 pub const BLOCKS: u32 = 8 * 12;
 
 /// Surface flag bits Halo 2 has (two-sided, invisible, climbable,
-/// breakable, invalid, conveyor); Halo 3's bit 6 and above have no Halo 2
-/// field and are dropped.
+/// breakable, invalid, conveyor).
 pub const SURFACE_FLAGS: u8 = 0x3f;
+/// Halo 3's surface flag bit 6, `slip` (Assembly's `sbsp` plugin; the
+/// surface cannot be stood on). Halo 2's surface has no such flag, so the
+/// bit is a named loss ([`Dropped::slip`]).
+pub const SURFACE_SLIP: u8 = 0x40;
+/// Halo 3's surface flag bit 7, `plane negated`. Halo 2 keeps the sign in
+/// the surface's plane word, so the bit is a named loss
+/// ([`Dropped::plane_negated`]).
+pub const SURFACE_PLANE_NEGATED: u8 = 0x80;
+
+/// The surface flag bits [`decode_counted`] could not carry, counted: each
+/// is a Halo 3 behaviour Halo 2's surface has no field for.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Dropped {
+    /// Surfaces with [`SURFACE_SLIP`].
+    pub slip: usize,
+    /// Surfaces with [`SURFACE_PLANE_NEGATED`].
+    pub plane_negated: usize,
+}
+
+impl Dropped {
+    /// Adds `other`'s counts.
+    pub fn add(&mut self, other: Dropped) {
+        self.slip += other.slip;
+        self.plane_negated += other.plane_negated;
+    }
+}
 
 fn be16(b: &[u8], o: usize) -> u16 {
     u16::from_be_bytes([b[o], b[o + 1]])
@@ -71,7 +96,17 @@ fn narrow<T: TryFrom<u32>>(what: &str, v: u32) -> Result<T> {
 
 /// The BSP of `blocks` ([`read_blocks`]) in Halo 2's layout. `material`
 /// maps a surface's Halo 3 material (-1 for none) to the Halo 2 one.
-pub fn decode(blocks: &[Vec<u8>; 8], mut material: impl FnMut(i16) -> Result<u16>) -> Result<Bsp> {
+pub fn decode(blocks: &[Vec<u8>; 8], material: impl FnMut(i16) -> Result<u16>) -> Result<Bsp> {
+    decode_counted(blocks, material, &mut Dropped::default())
+}
+
+/// [`decode`], counting into `dropped` the flag bits Halo 2 has no field
+/// for.
+pub fn decode_counted(
+    blocks: &[Vec<u8>; 8],
+    mut material: impl FnMut(i16) -> Result<u16>,
+    dropped: &mut Dropped,
+) -> Result<Bsp> {
     let el = |i: usize| blocks[i].chunks_exact(STRIDES[i]);
     let nodes = el(0)
         .map(|c| {
@@ -134,6 +169,8 @@ pub fn decode(blocks: &[Vec<u8>; 8], mut material: impl FnMut(i16) -> Result<u16
     let surfaces = el(5)
         .map(|c| {
             let breakable = be16(c, 8) as i16;
+            dropped.slip += usize::from(c[10] & SURFACE_SLIP != 0);
+            dropped.plane_negated += usize::from(c[10] & SURFACE_PLANE_NEGATED != 0);
             Ok(Surface {
                 plane: be16(c, 0),
                 first_edge: be16(c, 2),

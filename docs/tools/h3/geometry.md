@@ -70,28 +70,57 @@ The structure BSP's own render geometry resource is an empty zone slot; the leve
 | leaf, 8 → 4 | flags `u8`, a zero byte, reference count `u16`, first reference `u32` | flags `u8`, count `u8`, first `u16`; an empty leaf's -1 becomes `0xffff` |
 | surface, 12 → 8 | plane, first edge, material `i16`, breakable set `i16`, breakable surface `i16`, flags `u8`, a byte not read | plane, first edge, flags, breakable surface `u8`, material `u16` |
 
-Planes, 2D references, 2D nodes, edges and vertices keep their fields. A count or index Halo 2's narrower field cannot hold is an error. Surface flag bits 0-5 carry over; bit 6 and above have no Halo 2 field. A surface with material -1 gets one extra collision material with no shader.
+Planes, 2D references, 2D nodes, edges and vertices keep their fields. A count or index Halo 2's narrower field cannot hold is an error.
+
+Surface flag bits 0-5 carry over. Bit 6 is Halo 3's `slip` and bit 7 its `plane negated` (Assembly's `sbsp` plugin; not proven against the engine); Halo 2's surface has no field for either, so [`Losses`](#losses) counts them (`collision::decode_counted`).
+
+A surface with material -1 gets one extra collision material with no shader.
+
+### Collision materials
+
+| Step | Rule |
+|---|---|
+| Halo 3 name | the render method's `global_material_name`; a terrain's four names are told apart by the collision material's own `global_material_index`, which equals one of `global_material_index_0..3`; no render method or an empty name is `default_material` |
+| Halo 2 field | `sbsp+0x0c` collision materials (`0x14` each), `i16` at `+0x08`: an index into Halo 2's globals' material names (`h1convert::materials::global_materials`) |
+| Mapping | `materials::TABLE` pairs the Halo 3 names with the Halo 2 substance (the pairs the Halo 1 conversion makes: `h1convert::materials::MATERIALS`); a name Halo 2's globals also have stands for itself |
+| Unmapped | one error from `to_store` naming every such name; never index 0 by default |
+| Source of the names | `to_store` takes Halo 2's global material names; `h2 import halo3` reads them from `beavercreek.map` on the Halo 2 disc (`--disc`, `$H2_DISC`, `halo2.iso` beside the Halo 3 disc, `disc/halo2.iso`) |
 
 | Halo 3 | Halo 2 |
 |---|---|
 | structure resource root `+0x00`, the structure BSP (exactly one) | `sbsp+0x14`; `sbsp+0x1e0` is `mopp::build_structure` over it |
 | `leaves` (cluster per collision leaf) | `sbsp+0x2c`, each leaf's cluster |
-| root `+0x0c`, definitions (`0xb8`: checksum `+0`, sphere `+4`, BSP `+0x14`, mesh `+0xb0`, compression `+0xb2`) | `sbsp+0x138` definitions (`0xc8`): no render geometry (subpart count 0, so the renderer skips them), checksum `+0x54`, sphere `+0x58`, the BSP at `+0x70` |
+| root `+0x0c`, definitions (`0xb8`: checksum `+0`, sphere `+4`, BSP `+0x14`, mesh `+0xb0`, compression `+0xb2`) | `sbsp+0x138` definitions (`0xc8`): no render geometry (subpart count 0, so the renderer skips them), checksum `+0x54`, sphere `+0x58`, the BSP at `+0x70`, the BSP physics block at `+0xb0` |
+| `instanced_geometry_instances` BSP physics rows (`+0x60`, `0x70` each; 454 of Guardian's 479) | one BSP physics slot per definition ([Instance physics](#instance-physics)) |
 | `instanced_geometry_instances` | `sbsp+0x140` placements (`0x58`): the first `0x34` bytes' fields, sphere `+0x3c` |
 | placement flag bit 3 (collidable) | the placement is a key (its index) of the instance MOPP (`+0xa8`) of each Halo 3 cluster whose box its sphere's box reaches |
 
 Instance collision cannot join the structure BSP: Halo 2's surface and edge indices are 15 and 16 bits, and the instances hold more surfaces and edges than the structure.
+
+### Instance physics
+
+The engine reaches an instance's Havok shape through the definition: the query's key filter hands the transform shape the collection at `[definition + 0xb4]` with its tree at `+0x40` ([collision-queries-entries.md](../../rewrites/sim-collision/collision-queries-entries.md), entry J's collection table). That is a block at `definition+0xb0` of one `0x70` slot, the same slot a `coll` permutation carries per BSP ([collision.md](../../formats/tags/collision.md), "BSP physics"): a Havok shape over the definition's BSP (box at `+0x10` and `+0x20`, the MOPP wrapper at `+0x40`, the code at `+0x64` keying each surface by index, the tag's own datum at `+0x30`). `write_instances` writes one per definition with `h1convert::bsp_physics::slot` (shared with `h1objects::coll`), so the Halo 2 sim collides with an instance as it does with retail instanced geometry: the cluster's instance MOPP names the placement, the placement's transform takes the ray into the definition, the definition's BSP and slot answer. The Havok instance transform has no scale (entry J), so a collidable placement whose scale is not 1 (141 of Guardian's 479) takes a copy of its definition scaled to match (`Definition::scaled`: vertices and plane and 2D-node distances times the scale; the MOPP and slot are built from the copy), one per distinct (definition, scale), and is written with scale 1. The render geometry is baked at the placement's scale and is not touched. `Converted::scaled_definitions` counts the copies.
+
+### Losses
+
+`Converted::losses` counts what the collision could not carry; none is silent.
+
+| Loss | Why | Count |
+|---|---|---|
+| surface flag `slip` (`0x40`), structure and definitions separately | Halo 2's surface has no such flag | `losses.structure.slip`, `losses.definitions.slip` |
+| surface flag `plane negated` (`0x80`) | Halo 2 keeps the sign in the plane word | `plane_negated`, same places |
 
 ## Interfaces
 
 | Call | Gives |
 |---|---|
 | `structure::convert(set, bsp, prefix)` | `Converted`: sections, pieces, collision, MOPP, definitions, placements, materials, source counts |
-| `Converted::to_store()` | `[sbsp, ltmp]` as `h1store::Built`, both in the BSP region; every material a `Ref` to `<prefix><render method path>` (`shad`); every cluster's atmosphere (`+0x6f`) element 0, the level's authored fog ([scenario.md](scenario.md)) |
+| `Converted::to_store(halo2_globals)` | `[sbsp, ltmp]` as `h1store::Built`, both in the BSP region; every material a `Ref` to `<prefix><render method path>` (`shad`); every collision material's Halo 2 global material index from `halo2_globals`; every cluster's atmosphere (`+0x6f`) element 0, the level's authored fog ([scenario.md](scenario.md)) |
+| `Converted::written(halo2_globals)` | the `sbsp` root and `ltmp` payload before layout (what the written-sbsp tests read back) |
 | `geometry::read_buffers`, `decode_mesh` | a resource's buffers, a mesh's vertices and parts |
-| `collision::read_blocks`, `decode`, `worst_plane_fit` | a BSP in Halo 2's layout; the largest ring-vertex distance from its surface's plane |
+| `collision::read_blocks`, `decode`, `decode_counted`, `worst_plane_fit` | a BSP in Halo 2's layout; the largest ring-vertex distance from its surface's plane |
 
-`to_store` builds the pair with `Built::new_in(Game::Halo3, ..)`: the `halo3\` keys (the pair's own and the material keys) are references to tags of the store, so `templates` is empty. Until the material families of slice 11, `h2 import halo3` puts a copy of Halo 2's `shaders\invalid` under each material key ([scenario.md](scenario.md), "The import's level step"). Collision materials write Halo 2 global material 0 and keep Halo 3's index in `CollisionMaterial::global_material` for the sandbox slice.
+`to_store` builds the pair with `Built::new_in(Game::Halo3, ..)`: the `halo3\` keys (the pair's own and the material keys) are references to tags of the store, so `templates` is empty. Until the material families of slice 11, `h2 import halo3` puts a copy of Halo 2's `shaders\invalid` under each material key ([scenario.md](scenario.md), "The import's level step"). `CollisionMaterial` keeps Halo 3's index and name beside the Halo 2 index the writer computes.
 
 ## Rules and limits
 
@@ -111,14 +140,18 @@ Instance collision cannot join the structure BSP: Halo 2's surface and edge indi
 | Node child order: the spawn is in an open leaf, a point far below is solid | V (script) | `disc_guardian_answers_downward_queries_above_the_floor` |
 | Placement transform: every definition collision vertex, moved, lies in the placement's world sphere | V (script) | `a_placement_moves_points_and_turns_directions` |
 | Leaf flags in the first byte, the second zero | V (script) | `a_leaf_halo_2_cannot_hold_is_an_error` |
+| An instance resolves through the written placement, cluster MOPP, definition BSP and BSP physics slot | Test | `a_query_resolves_an_instance_through_the_written_sbsp`, `disc_guardian_resolves_instances_through_the_written_sbsp` |
+| Collision materials index Halo 2's globals; unmapped names are errors | Test | `global_materials_map_by_an_explicit_table_and_unmapped_ones_are_named_errors`, `a_collision_material_is_written_with_its_halo_2_global_material`, `disc_guardian_collision_materials_map_to_halo_2_global_materials` |
 | Buffers, meshes, strips, BSP layouts and store tags on invented data | Test | `crates/tools/h3convert/src/tests.rs` |
 
 ## Not verified
 
-- That the engine traces instances through the cluster instance MOPPs built here, and that Havok collides with them (bipeds and vehicles on instance floors); `sbsp+0x140` bytes `+0x38`, `+0x4c` to `+0x58` and a definition's `+0x68` and `+0xb0` on are left zero.
+- That the engine traces instances through the cluster instance MOPPs built here, and that Havok collides with them (bipeds and vehicles on instance floors) through the definition's slot: the slot's place (`+0xb0`) is read from the engine's `[definition + 0xb4]` collection and its `+0x40` tree, not from a retail `sbsp` dump. `sbsp+0x140` bytes `+0x38`, `+0x4c` to `+0x58` and a definition's `+0x68` and `+0xb8` on are left zero. The slot test reads the written blocks back with `mopp::query_aabb` and `h1convert::query` (the models the engine's own tests use); the engine's query is guest ABI over a guest image.
+- Halo 3's `slip` and `plane negated` flag meanings (Assembly's names).
+- The Halo 3 to Halo 2 material table: its Halo 3 names are not read from Guardian yet; the disc test prints them and names any the table lacks.
 - The lightmap coordinate format (unsigned against signed normalised) and what each coordinate addresses; slice 5 checks them against the lighting data.
 - The sbsp's `render_geometry_zone_asset_datum_2` names the slot after an empty one; it is not used.
-- Surface flag bit 6 and the surface's last byte; the leaf's second byte.
+- The surface's last byte; the leaf's second byte.
 - Halo 3 part types and transparent sorting.
 
 ## Related

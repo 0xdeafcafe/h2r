@@ -20,6 +20,10 @@ fn the_arguments_are_a_disc_maps_a_data_root_and_two_switches() {
     assert_eq!(a.maps, s(&["guardian", "riverworld"]));
     assert_eq!(a.data, Some("d".into()));
     assert!(a.force && a.dry_run);
+    assert_eq!(a.disc, None);
+    let with = parse(&s(&["--disc", "h2.iso"])).unwrap();
+    assert_eq!(with.disc, Some("h2.iso".into()));
+    assert!(parse(&s(&["--disc"])).is_err());
     let none = parse(&[]).unwrap();
     assert_eq!((none.iso, none.maps.is_empty(), none.force), (None, true, false));
     assert!(parse(&s(&["--map"])).is_err());
@@ -73,12 +77,20 @@ fn iso() -> Option<PathBuf> {
     iso.is_file().then_some(iso)
 }
 
+/// The Halo 2 disc whose global materials the collision materials index.
+fn h2_disc() -> Option<PathBuf> {
+    let h2 = std::env::var_os("H2_DISC")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| crate::repo_root().join("disc").join("halo2.iso"));
+    h2.is_file().then_some(h2)
+}
+
 /// The disc tier: Guardian into an empty store. Every bitmap and the
 /// structure BSP convert or are named errors, a second import reuses every
 /// key, and with no Halo 2 extracted the level is refused, naming the
 /// extract.
 #[test]
-#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+#[ignore = "reads the Halo 3 disc ($H3_ISO) and the Halo 2 disc ($H2_DISC)"]
 fn disc_guardian_imports_into_a_temp_store() {
     let Some(iso) = iso() else {
         eprintln!("skipped: no Halo 3 disc (set H3_ISO)");
@@ -86,8 +98,20 @@ fn disc_guardian_imports_into_a_temp_store() {
     };
     let data = tempfile::tempdir().unwrap();
     let maps = s(&["guardian"]);
+    let Some(h2) = h2_disc() else {
+        eprintln!("skipped: no Halo 2 disc (set H2_DISC)");
+        return;
+    };
     let content = crate::repo_root().join("content");
-    let req = Request { iso: &iso, data: data.path(), maps: &maps, content: &content, force: false, dry_run: false };
+    let req = Request {
+        iso: &iso,
+        data: data.path(),
+        h2_disc: &h2,
+        maps: &maps,
+        content: &content,
+        force: false,
+        dry_run: false,
+    };
     let sum = import(&req, &mut |l| eprintln!("{l}")).unwrap();
     let m = &sum.maps[0];
     assert!(!m.skipped);
@@ -166,7 +190,7 @@ fn linked_store(from: &Path, to: &Path) {
 /// sandboxes with each sandbox's items.
 #[test]
 #[cfg(unix)]
-#[ignore = "reads the Halo 3 disc ($H3_ISO) and a store with Halo 2 extracted and Halo 1 imported ($H2_TAGS)"]
+#[ignore = "reads the Halo 3 and Halo 2 discs ($H3_ISO, $H2_DISC) and a store with Halo 2 extracted and Halo 1 imported ($H2_TAGS)"]
 fn disc_guardian_enters_and_builds_under_both_sandboxes() {
     use workspace::level_sandbox::{build_file, level_ref};
     use workspace::sandbox::{checkout_dirs, read_dirs, resolve_in};
@@ -186,7 +210,19 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
     linked_store(&extracted, &root);
     let maps = s(&["guardian"]);
     let content = crate::repo_root().join("content");
-    let req = Request { iso: &iso, data: data.path(), maps: &maps, content: &content, force: false, dry_run: false };
+    let Some(h2) = h2_disc() else {
+        eprintln!("skipped: no Halo 2 disc (set H2_DISC)");
+        return;
+    };
+    let req = Request {
+        iso: &iso,
+        data: data.path(),
+        h2_disc: &h2,
+        maps: &maps,
+        content: &content,
+        force: false,
+        dry_run: false,
+    };
     let sum = import(&req, &mut |l| eprintln!("{l}")).unwrap();
     let l = &sum.maps[0].level;
     assert!(l.entered, "{:?}", l.refused);

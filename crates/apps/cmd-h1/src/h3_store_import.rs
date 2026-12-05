@@ -42,13 +42,13 @@ use crate::h3_store_level::{self, LevelInputs, LevelStep};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 2;
+pub const CONVERTER: u32 = 3;
 
 /// The maps imported when none is asked for.
 pub const DEFAULT_MAPS: &[&str] = &["guardian"];
 
-const USAGE: &str = "usage: h2 import halo3 [halo3.iso] [--map NAME]... [--data DIR] [--force]
-                        [--dry-run]
+const USAGE: &str = "usage: h2 import halo3 [halo3.iso] [--map NAME]... [--data DIR] [--disc halo2.iso]
+                        [--force] [--dry-run]
 
 Imports a Halo 3 level into the tag store (<data>/tags) under halo3\\,
 converted to Halo 2 tags. Per map (default guardian; --map may be given more
@@ -63,7 +63,9 @@ convert, and each placement or field the scenario conversion leaves out, is
 a named error, listed by `h2 h1 store errors`; the others import. A map
 whose SHA-256 is recorded under this converter is skipped; --force converts
 it again. The disc defaults to disc/halo3.iso. --data is the data root, as
-for `h2 play`.";
+for `h2 play`. --disc is the Halo 2 disc whose global materials the
+collision materials index: $H2_DISC, else halo2.iso beside the Halo 3 disc,
+else disc/halo2.iso.";
 
 /// What an import is asked to do.
 pub struct Request<'a> {
@@ -71,6 +73,9 @@ pub struct Request<'a> {
     pub iso: &'a Path,
     /// The data root; the store is `<data>/tags`.
     pub data: &'a Path,
+    /// The Halo 2 disc: its globals' material names are the indices the
+    /// collision materials are written with (`h3convert::materials`).
+    pub h2_disc: &'a Path,
     /// The maps (stems) to import.
     pub maps: &'a [String],
     /// The checkout's `content` folder: the level content and sandbox rows
@@ -185,6 +190,9 @@ pub struct Args {
     pub iso: Option<PathBuf>,
     /// The data root.
     pub data: Option<PathBuf>,
+    /// The Halo 2 disc (`--disc`; `None`: `$H2_DISC`, `halo2.iso` beside
+    /// the Halo 3 disc, else `disc/halo2.iso`).
+    pub disc: Option<PathBuf>,
     /// The maps (`--map`); none is [`DEFAULT_MAPS`].
     pub maps: Vec<String>,
     /// `--force`.
@@ -195,7 +203,8 @@ pub struct Args {
 
 /// Parses the arguments after `h2 import halo3`.
 pub fn parse(args: &[String]) -> Result<Args, String> {
-    let mut a = Args { iso: None, data: None, maps: Vec::new(), force: false, dry_run: false };
+    let mut a =
+        Args { iso: None, data: None, disc: None, maps: Vec::new(), force: false, dry_run: false };
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
@@ -203,6 +212,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             "--dry-run" => a.dry_run = true,
             "--map" => a.maps.push(it.next().ok_or("--map needs a map name")?.to_ascii_lowercase()),
             "--data" => a.data = Some(it.next().ok_or("--data needs a folder")?.into()),
+            "--disc" => a.disc = Some(it.next().ok_or("--disc needs a Halo 2 disc")?.into()),
             s if s.starts_with("--") => return Err(format!("unknown option {s}")),
             _ if a.iso.is_none() => a.iso = Some(arg.into()),
             _ => return Err(format!("unexpected argument {arg}")),
@@ -226,10 +236,18 @@ pub fn run(args: &[String]) -> Result<()> {
         a.maps
     };
     let content_dir = crate::repo_root().join("content");
+    let h2_disc = a
+        .disc
+        .or_else(|| std::env::var_os("H2_DISC").map(PathBuf::from))
+        .unwrap_or_else(|| {
+            let beside = iso.with_file_name("halo2.iso");
+            if beside.is_file() { beside } else { crate::repo_root().join("disc").join("halo2.iso") }
+        });
     let sum = import(
         &Request {
             iso: &iso,
             data: &data,
+            h2_disc: &h2_disc,
             maps: &maps,
             content: &content_dir,
             force: a.force,
@@ -261,6 +279,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         }
         return Ok(Summary::default());
     }
+    let globals = halo2_globals(r.h2_disc)?;
     let mut store =
         Store::open_game(Game::Halo3, &root).map_err(|e| anyhow!("{}: {e}", root.display()))?;
     let version = converter_version();
@@ -285,7 +304,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         let mut report = MapReport { stem: source.stem.clone(), ..MapReport::default() };
         bitmaps(&mut store, &source, &mut set, &mut report)?;
         let mut variants = BTreeMap::new();
-        let (bsps, materials) = structures(&mut store, &source, &mut set, &mut report, &mut variants);
+        let (bsps, materials) = structures(&mut store, &source, &mut set, &globals, &mut report, &mut variants);
         for (key, why) in &report.errors {
             store.record_error(&source.stem, key, why).map_err(|e| anyhow!("{e}"))?;
         }
@@ -344,6 +363,22 @@ fn bitmap_key(name: &str) -> TagKey {
         .unwrap_or_else(|_| TagKey::new(FourCC(*b"bitm"), format!("{}{name}", Game::Halo3.prefix())))
 }
 
+/// The names of Halo 2's global materials, in order, from the Halo 2 disc's
+/// `beavercreek.map` (every base map has the same globals; the Halo 1
+/// import's default base is this one).
+fn halo2_globals(disc: &Path) -> Result<Vec<String>> {
+    let bytes = crate::h1_cmd::read_h2_map(disc, "beavercreek")?;
+    let mut map = map::Map::from_reader(std::io::Cursor::new(bytes))
+        .map_err(|e| anyhow!("{}: beavercreek.map: {e}", disc.display()))?;
+    let meta = tags::object::Metadata::read(&mut map)
+        .map_err(|e| anyhow!("{}: beavercreek.map: {e}", disc.display()))?;
+    let names = h1convert::materials::global_materials(&mut map, &meta).map_err(|e| anyhow!("{e}"))?;
+    if names.is_empty() {
+        return Err(anyhow!("{}: beavercreek.map has no global materials", disc.display()));
+    }
+    Ok(names)
+}
+
 /// Every structure BSP of the map: the `sbsp` and its `ltmp`. Returns each
 /// BSP as the scenario names it, in the scenario's order (`None` for one
 /// that did not convert or put), and the material keys they name.
@@ -351,6 +386,7 @@ fn structures<R: std::io::Read + std::io::Seek>(
     store: &mut Store,
     source: &Source,
     set: &mut h3map::resource::MapSet<R>,
+    globals: &[String],
     report: &mut MapReport,
     variants: &mut BTreeMap<TagKey, String>,
 ) -> (Vec<Option<BspRef>>, BTreeSet<TagKey>) {
@@ -369,7 +405,7 @@ fn structures<R: std::io::Read + std::io::Seek>(
         let key = structure::key(prefix, FourCC(*b"sbsp"), name);
         let built = catch_unwind(AssertUnwindSafe(|| {
             let c = structure::convert(set, n, prefix)?;
-            let pair = c.to_store()?;
+            let pair = c.to_store(globals)?;
             Ok::<_, h3convert::Error>((c, pair))
         }));
         let (c, pair) = match built {

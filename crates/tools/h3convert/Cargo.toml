@@ -25,6 +25,8 @@ h1-assets = { path = "../h1-assets" }
 [dev-dependencies]
 # The false-colour page of the lighting disc test.
 png.workspace = true
+# Halo 2's global material names, read from the Halo 2 disc by the disc tier.
+xiso.workspace = true
 
 [lints]
 workspace = true

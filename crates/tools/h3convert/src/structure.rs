@@ -12,9 +12,9 @@
 //! | cluster `c`'s mesh | cluster `c`'s section |
 //! | each instance's mesh, moved by its placement | baked into the section of the cluster holding its centre; a cluster past 65,535 vertices spills into extra render-only clusters at the end |
 //! | the structure collision BSP | `sbsp+0x14`; the MOPP code (`+0x1e0`) is built from it, not copied |
-//! | instanced geometry definitions' collision BSPs | definitions (`+0x138`, `0xc8` each, the BSP at `+0x70`, no render geometry) and placements (`+0x140`, `0x58`); each cluster's instance MOPP (`+0xa8`) over the collidable placements whose spheres reach its box |
+//! | instanced geometry definitions' collision BSPs | definitions (`+0x138`, `0xc8` each, the BSP at `+0x70`, its BSP physics slot at `+0xb0`, no render geometry) and placements (`+0x140`, `0x58`); each cluster's instance MOPP (`+0xa8`) over the collidable placements whose spheres reach its box |
 //! | `materials` (render methods) | materials, each a reference to `<prefix><render method path>` (`shad`), a placeholder the material slice resolves |
-//! | `collision_materials` | collision materials, the same references; the Halo 3 global material is kept in [`CollisionMaterial`], the Halo 2 field is 0 |
+//! | `collision_materials` | collision materials, the same references; the global material is the Halo 2 index of the Halo 3 material's namesake ([`crate::materials`]) |
 //! | lightmap texture coordinates | stream `0x1f` of every section; no lightmap pages (the `ltmp` has every cluster unlit) |
 //!
 //! The writer is Halo 1's ([`h1convert::structure::Structure`]); a tag's
@@ -50,6 +50,11 @@ pub const SHADER: FourCC = FourCC(*b"shad");
 pub const DEFINITION: usize = 0xc8;
 /// Offset of a definition's collision BSP.
 pub const DEFINITION_COLLISION: usize = 0x70;
+/// Offset of a definition's BSP physics block: one `0x70` slot
+/// (`tags::collision::BSP_PHYSICS_SIZE`), the engine's instance shape
+/// (`[definition + 0xb4]`, docs/rewrites/sim-collision/collision-queries-entries.md,
+/// entry J).
+pub const DEFINITION_PHYSICS: usize = 0xb0;
 /// Halo 2 placement size (`sbsp+0x140`).
 pub const PLACEMENT: usize = 0x58;
 /// Cluster field: the instance MOPP code block.
@@ -103,9 +108,22 @@ pub struct CollisionMaterial {
     /// The render method's placeholder key; `None` for no render method,
     /// and for the material added for surfaces with none (-1).
     pub key: Option<TagKey>,
-    /// Halo 3's global material index; Halo 2's field is written 0 until
-    /// the sandbox slice maps materials.
+    /// Halo 3's global material index (kept for the sandbox slice).
     pub global_material: i16,
+    /// Halo 3's global material name, from the render method (empty: none);
+    /// [`crate::materials`] maps it to the Halo 2 index [`Converted::to_store`]
+    /// writes.
+    pub global_name: String,
+}
+
+/// What the conversion could not carry across, counted: each is a named
+/// loss, not a silent one (docs/tools/h3/geometry.md, "Losses").
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Losses {
+    /// Surface flag bits of the structure collision BSP.
+    pub structure: collision::Dropped,
+    /// Surface flag bits of the instanced geometry definitions' BSPs.
+    pub definitions: collision::Dropped,
 }
 
 /// An instanced geometry definition: its collision and where it sits.
@@ -142,6 +160,30 @@ pub struct Placement {
     pub sphere: ([f32; 3], f32),
     /// Index into the lighting tag's `per_instance_lightmap_texcoords`, -1 none.
     pub lightmap_texcoords: i16,
+}
+
+impl Definition {
+    /// The definition with its collision and sphere scaled by `s` about
+    /// the origin: Halo 2's Havok instance transform has no scale, so a
+    /// scaled placement points at a scaled copy with scale 1.
+    pub fn scaled(&self, s: f32) -> Definition {
+        let mut d = self.clone();
+        d.centre = d.centre.map(|v| v * s);
+        d.radius *= s;
+        for v in &mut d.collision.vertices {
+            v.point = v.point.map(|x| x * s);
+        }
+        // A plane's normal is unchanged; its distance scales.
+        for p in &mut d.collision.planes {
+            p.0[3] *= s;
+        }
+        // A 2D node's line `a*x + b*y - d` is in the surface plane's
+        // projection; its distance scales likewise.
+        for n in &mut d.collision.nodes_2d {
+            n.plane[2] *= s;
+        }
+        d
+    }
 }
 
 impl Placement {
@@ -188,6 +230,22 @@ pub struct Counts {
     pub triangles: usize,
 }
 
+/// The `sbsp` and `ltmp` as the writer left them ([`Converted::written`]).
+pub struct Written {
+    /// The tag set the pair was written into (its raw resources).
+    pub set: TagSet,
+    /// The `sbsp`'s datum in the set.
+    pub sbsp: TagId,
+    /// The `ltmp`'s datum.
+    pub ltmp: TagId,
+    /// The material references.
+    pub refs: Refs,
+    /// The `sbsp` root, with its instance blocks.
+    pub root: Block,
+    /// The `ltmp` payload.
+    pub light: Block,
+}
+
 /// A converted structure BSP.
 #[derive(Debug, Clone)]
 pub struct Converted {
@@ -226,6 +284,11 @@ pub struct Converted {
     pub source: Counts,
     /// Whether the triangles were turned to Halo 2's winding.
     pub flipped: bool,
+    /// What the collision could not carry.
+    pub losses: Losses,
+    /// Definitions added as scaled copies for the collidable placements
+    /// whose scale is not 1 ([`Definition::scaled`]).
+    pub scaled_definitions: usize,
 }
 
 pub(crate) fn int(s: &Struct, name: &str) -> Result<i64> {
@@ -399,9 +462,16 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         let r = m
             .tag_ref("render_method")
             .ok_or_else(|| invalid("collision material has no render_method"))?;
+        let global_material = int(m, "global_material_index")? as i16;
+        let global_name = if r.datum.is_none() {
+            String::new()
+        } else {
+            render_method_material(set, r, global_material)?
+        };
         collision_materials.push(CollisionMaterial {
             key: names(set, r)?.map(|(n, _)| key(prefix, SHADER, &n)),
-            global_material: int(m, "global_material_index")? as i16,
+            global_material,
+            global_name,
         });
     }
     let n_coll = collision_materials.len();
@@ -426,7 +496,12 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         )));
     }
     let bsps_at = ResourceData::definition_offset(bsps_at.expect("non-empty"))?;
-    let collision = collision::decode(&collision::read_blocks(&res, bsps_at)?, &mut map_material)?;
+    let mut losses = Losses::default();
+    let collision = collision::decode_counted(
+        &collision::read_blocks(&res, bsps_at)?,
+        &mut map_material,
+        &mut losses.structure,
+    )?;
     let mut definitions = Vec::new();
     let (n_defs, defs_at) = res.block(res.root + 12)?;
     if let Some(t) = defs_at {
@@ -439,7 +514,11 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
                 checksum: res.word(at)?,
                 centre: [f(4)?, f(8)?, f(0xc)?],
                 radius: f(0x10)?,
-                collision: collision::decode(&blocks, &mut map_material)?,
+                collision: collision::decode_counted(
+                    &blocks,
+                    &mut map_material,
+                    &mut losses.definitions,
+                )?,
                 mesh: res.half(at + 0xb0)? as i16,
                 compression: res.half(at + 0xb2)? as i16,
             });
@@ -450,6 +529,7 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         collision_materials.push(CollisionMaterial {
             key: None,
             global_material: -1,
+            global_name: String::new(),
         });
     }
 
@@ -611,6 +691,36 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
     }
     sections.extend(spill);
 
+    // A collidable placement with a scale other than 1 takes a copy of its
+    // definition scaled to match, one per distinct (definition, scale),
+    // and scale 1: the Havok instance transform has no scale. The render
+    // geometry is already baked at the placement's scale.
+    let mut definitions = definitions;
+    let mut placements = placements;
+    let mut copies: BTreeMap<(i16, u32), i16> = BTreeMap::new();
+    for p in placements.iter_mut() {
+        let Some(d) = definitions.get(p.definition as usize) else {
+            continue;
+        };
+        if !p.collidable() || d.collision.surfaces.is_empty() || (p.scale - 1.0).abs() <= 1e-4 {
+            continue;
+        }
+        let at = match copies.get(&(p.definition, p.scale.to_bits())) {
+            Some(&at) => at,
+            None => {
+                let at = i16::try_from(definitions.len())
+                    .map_err(|_| invalid("over 32767 instanced geometry definitions"))?;
+                let copy = d.scaled(p.scale);
+                definitions.push(copy);
+                copies.insert((p.definition, p.scale.to_bits()), at);
+                at
+            }
+        };
+        p.definition = at;
+        p.scale = 1.0;
+    }
+    let scaled_definitions = copies.len();
+
     // Each cluster's instance MOPP keys the collidable placements whose
     // sphere box reaches its box.
     let mut cluster_placements = vec![Vec::new(); sections.len()];
@@ -663,7 +773,48 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         checksum,
         source,
         flipped,
+        losses,
+        scaled_definitions,
     })
+}
+
+/// The global material name of the render method `r`, for the collision
+/// material whose own global material index is `index`: the method's
+/// `global_material_name`, or for a terrain (four names) the one whose
+/// `global_material_index_<k>` is `index`.
+fn render_method_material<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    r: &h3map::tag::TagRef,
+    index: i16,
+) -> Result<String> {
+    let tag = set.main.read_typed(r.datum)?;
+    let root = &tag.root;
+    let id = if root.get("global_material_name").is_some() {
+        int(root, "global_material_name")?
+    } else if root.get("global_material_name_0").is_some() {
+        let k = (0..4)
+            .find(|k| root.int(&format!("global_material_index_{k}")) == Some(i64::from(index)))
+            .ok_or_else(|| {
+                invalid(format!(
+                    "terrain render method {:?}: no global material has index {index}",
+                    r.datum
+                ))
+            })?;
+        int(root, &format!("global_material_name_{k}"))?
+    } else {
+        return Err(invalid(format!(
+            "render method {:?} ({}) has no global material name",
+            r.datum,
+            tag.root.def.name
+        )));
+    };
+    if id as u32 == 0 || id as u32 == u32::MAX {
+        return Ok(String::new());
+    }
+    set.main
+        .string_id(id as u32)
+        .map(str::to_owned)
+        .ok_or_else(|| invalid(format!("global material string {id:#x} does not resolve")))
 }
 
 /// The cluster whose box holds `p`, else the one whose box is nearest.
@@ -715,8 +866,27 @@ impl Converted {
     }
 
     /// The `sbsp` and `ltmp` as store tags. Every material reference is a
-    /// `Ref` to its placeholder key.
-    pub fn to_store(&self) -> Result<[Built; 2]> {
+    /// `Ref` to its placeholder key. `halo2_globals` are the names of Halo
+    /// 2's global materials in order
+    /// ([`h1convert::materials::global_materials`]): each collision
+    /// material's Halo 3 global material becomes the index of its Halo 2
+    /// namesake ([`crate::materials`]).
+    pub fn to_store(&self, halo2_globals: &[String]) -> Result<[Built; 2]> {
+        let Written { set, sbsp, ltmp, refs, root, light } = self.written(halo2_globals)?;
+        let raws: Vec<(Vec<u8>, u32)> =
+            set.raw.iter().map(|b| (b.bytes.clone(), b.align)).collect();
+        let sbsp_tag =
+            Built::new_in(Game::Halo3, self.sbsp.clone(), &root, &raws, Some(sbsp), &refs, None)?
+                .in_bsp_region();
+        let ltmp_tag =
+            Built::new_in(Game::Halo3, self.ltmp.clone(), &light, &[], Some(ltmp), &refs, None)?
+                .in_bsp_region();
+        Ok([sbsp_tag, ltmp_tag])
+    }
+
+    /// The `sbsp` root and `ltmp` payload as written, before they are laid
+    /// out as store tags.
+    pub fn written(&self, halo2_globals: &[String]) -> Result<Written> {
         let mut refs = Refs::new();
         let mut set = TagSet::new(CacheType::Multiplayer, "halo3", &self.sbsp.path);
         for g in [b"sbsp", b"ltmp"] {
@@ -738,8 +908,15 @@ impl Converted {
             t.material_heads.push(head);
             t.part_kinds.push(m.part_kind);
         }
-        for m in &self.collision_materials {
+        let names: Vec<&str> = self
+            .collision_materials
+            .iter()
+            .map(|m| m.global_name.as_str())
+            .collect();
+        let globals = crate::materials::indices(&names, halo2_globals)?;
+        for (m, global) in self.collision_materials.iter().zip(globals) {
             let mut row = [0u8; COLLISION_MATERIAL];
+            row[8..10].copy_from_slice(&global.to_le_bytes());
             row[10..12].copy_from_slice(&(-1i16).to_le_bytes());
             let id = m.key.as_ref().map_or(TagId::NULL, |k| refs.id(k));
             row[12..16].copy_from_slice(&SHADER.as_u32().to_le_bytes());
@@ -777,25 +954,18 @@ impl Converted {
             Some(TagPayload::Built(b)) => b,
             _ => return Err(invalid("the structure writer left no sbsp")),
         };
-        self.write_instances(&mut root)?;
+        self.write_instances(&mut root, sbsp)?;
         let light = match set.tag(ltmp).map(|t| &t.payload) {
             Some(TagPayload::Built(b)) => b.clone(),
             _ => return Err(invalid("the structure writer left no ltmp")),
         };
-        let raws: Vec<(Vec<u8>, u32)> =
-            set.raw.iter().map(|b| (b.bytes.clone(), b.align)).collect();
-        let sbsp_tag =
-            Built::new_in(Game::Halo3, self.sbsp.clone(), &root, &raws, Some(sbsp), &refs, None)?
-                .in_bsp_region();
-        let ltmp_tag =
-            Built::new_in(Game::Halo3, self.ltmp.clone(), &light, &[], Some(ltmp), &refs, None)?
-                .in_bsp_region();
-        Ok([sbsp_tag, ltmp_tag])
+        Ok(Written { set, sbsp, ltmp, refs, root, light })
     }
 
-    /// Adds the instanced geometry definitions, placements and each
-    /// cluster's instance MOPP to the written `sbsp` root.
-    pub fn write_instances(&self, root: &mut Block) -> Result<()> {
+    /// Adds the instanced geometry definitions (each with its BSP physics
+    /// slot), placements and each cluster's instance MOPP to the written
+    /// `sbsp` root; `own` is the `sbsp`'s own tag datum.
+    pub fn write_instances(&self, root: &mut Block, own: TagId) -> Result<()> {
         if self.placements.is_empty() {
             return Ok(());
         }
@@ -808,6 +978,11 @@ impl Converted {
                 .put_u32(at + 0x40, u32::MAX)
                 .put_u32(at + 0x48, u32::MAX);
             defs.put_u32(at + 0x54, d.checksum);
+            // The BSP physics slot, one per definition as a `coll`
+            // permutation has one per BSP: the engine's instance shape is
+            // the slot (`[definition + 0xb4]`, its MOPP wrapper at `+0x40`).
+            let (slot, _) = h1convert::bsp_physics::slot(&d.collision, own);
+            defs.block((at + DEFINITION_PHYSICS) as u32, 1, slot.aligned(16));
             for (a, v) in d.centre.iter().enumerate() {
                 defs.put_f32(at + 0x58 + 4 * a, *v);
             }
