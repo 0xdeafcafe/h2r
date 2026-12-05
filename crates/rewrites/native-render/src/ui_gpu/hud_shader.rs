@@ -102,6 +102,8 @@ pub fn glyph_colour(words: &[u32; 60]) -> Option<[f32; 4]> {
     (out[3] > 0.0).then_some(out)
 }
 
+use super::reuse::Bound;
+
 impl HudPipeline {
     pub(super) fn new(
         device: &wgpu::Device,
@@ -207,15 +209,8 @@ impl HudPipeline {
         pixel: &PixelUniforms,
     ) -> Option<(wgpu::BindGroup, wgpu::BindGroup)> {
         let buffer = reuse.buffer(device, "HUD constants", &pixel.to_bytes(), wgpu::BufferUsages::UNIFORM);
-        let constants = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("HUD constants"),
-            layout: &self.uniforms,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 1,
-                resource: buffer.as_entire_binding(),
-            }],
-        });
-        let mut entries = Vec::new();
+        let constants = reuse.group(device, "HUD constants", &self.uniforms, vec![(1, Bound::Buffer(buffer))]);
+        let mut binds = Vec::new();
         for (n, sampled) in self.sampled.into_iter().enumerate() {
             if !sampled {
                 continue;
@@ -230,20 +225,10 @@ impl HudPipeline {
             let sampler = textures
                 .stage_sampler(n, texture)
                 .unwrap_or(fallback_sampler);
-            entries.push(wgpu::BindGroupEntry {
-                binding: 2 * n as u32,
-                resource: wgpu::BindingResource::TextureView(view),
-            });
-            entries.push(wgpu::BindGroupEntry {
-                binding: 2 * n as u32 + 1,
-                resource: wgpu::BindingResource::Sampler(sampler),
-            });
+            binds.push((2 * n as u32, Bound::View(view.clone())));
+            binds.push((2 * n as u32 + 1, Bound::Sampler(sampler.clone())));
         }
-        let stages = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("HUD sprite"),
-            layout: &self.stages,
-            entries: &entries,
-        });
+        let stages = reuse.group(device, "HUD sprite", &self.stages, binds);
         Some((constants, stages))
     }
 }

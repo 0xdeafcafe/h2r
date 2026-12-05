@@ -26,7 +26,6 @@ const BUDGET: u64 = 64 << 20;
 
 /// One resource a group binds.
 #[derive(Clone, PartialEq, Eq, Hash)]
-#[allow(dead_code)]
 pub(super) enum Bound {
     View(wgpu::TextureView),
     Sampler(wgpu::Sampler),
@@ -88,8 +87,7 @@ impl Reuse {
 
     /// The group of `layout` over `binds` (binding, resource), made the
     /// first time.
-    #[allow(dead_code)]
-    pub(super) fn group(&mut self, device: &wgpu::Device, label: &str, layout: &wgpu::BindGroupLayout, binds: Vec<(u32, Bound)>) -> wgpu::BindGroup {
+        pub(super) fn group(&mut self, device: &wgpu::Device, label: &str, layout: &wgpu::BindGroupLayout, binds: Vec<(u32, Bound)>) -> wgpu::BindGroup {
         let frame = self.frame;
         let created = &mut self.created.1;
         let (group, used) = self.groups.entry(GroupKey { layout: layout.clone(), binds }).or_insert_with_key(|key| {

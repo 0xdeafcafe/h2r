@@ -5,6 +5,7 @@
 //! combiners and the blur, over no guest state at all.
 mod hud_shader;
 mod reuse;
+use reuse::Bound;
 pub use hud_shader::{glyph_colour, hud_shader_supported};
 use hud_shader::{HudPipeline, HudPipelineKey};
 
@@ -792,15 +793,16 @@ impl OverlayGpu {
                     bytemuck::cast_slice(&[offset[0], offset[1], blur.pick, 0.0f32]),
                     wgpu::BufferUsages::UNIFORM,
                 );
-                let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("native overlay blur step"),
-                    layout: &self.blur_group_layout,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&views[source]) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&taps) },
-                        wgpu::BindGroupEntry { binding: 2, resource: uniform.as_entire_binding() },
+                let group = self.reuse.group(
+                    device,
+                    "native overlay blur step",
+                    &self.blur_group_layout,
+                    vec![
+                        (0, Bound::View(views[source].clone())),
+                        (1, Bound::Sampler(taps.clone())),
+                        (2, Bound::Buffer(uniform)),
                     ],
-                });
+                );
                 steps.push(BlurStep { dest: 1 - source, group });
                 source = 1 - source;
             }
@@ -903,14 +905,12 @@ impl OverlayGpu {
                     } else {
                         self.white.clone()
                     };
-                    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                        label: Some("native overlay stage"),
-                        layout: &self.group_layout,
-                        entries: &[
-                            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
-                            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
-                        ],
-                    });
+                    let group = self.reuse.group(
+                        device,
+                        "native overlay stage",
+                        &self.group_layout,
+                        vec![(0, Bound::View(view)), (1, Bound::Sampler(sampler.clone()))],
+                    );
                     let key = OverlayPipelineKey { combiner, coverage, color_write, blend: batch.material.blend, format };
                     (self.pipeline(device, key, blend), group, None)
                 }
