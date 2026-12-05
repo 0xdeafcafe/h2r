@@ -59,7 +59,9 @@ const H3_ALPHA_REFERENCE: f32 = 0.5;
 @group(1) @binding(12) var sh1: texture_2d<f32>;
 @group(1) @binding(13) var sh2: texture_2d<f32>;
 @group(1) @binding(14) var sh3: texture_2d<f32>;
-@group(1) @binding(15) var wrap: sampler;
+// The maps' sampler, in the view group: its anisotropy follows the
+// Texture Filtering row (`h3::world::wrap_sampler`).
+@group(0) @binding(1) var wrap: sampler;
 @group(1) @binding(16) var clamped: sampler;
 
 // The albedo entry point's `c255.z`: the detail map's multiplier

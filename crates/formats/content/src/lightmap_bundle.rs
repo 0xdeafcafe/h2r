@@ -186,6 +186,26 @@ pub struct Manifest {
     #[serde(default)]
     pub charts: Vec<Chart>,
     pub layers: Vec<LayerDigest>,
+    /// A [`Basis::Halo3`] level's camera exposure, which the lighting is
+    /// drawn under; `None` for Halo 2's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exposure: Option<Exposure>,
+}
+
+/// A Halo 3 level's camera exposure: the exposure fields of the
+/// scenario's `camera_effects` (`cfxs`), in stops (docs/tools/h3/materials.md,
+/// "Exposure"). Retail draws with `g_exposure.x = 0.66943 * 2^stops`,
+/// `stops` the target clamped to `[minimum, maximum]`: `exposure` when
+/// `auto` is off, else the one its luminance feedback settles on, which
+/// aims the frame's measured log2 luminance at `auto_target`.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Exposure {
+    pub auto: bool,
+    pub exposure: f32,
+    pub minimum: f32,
+    pub maximum: f32,
+    pub auto_target: f32,
 }
 
 impl Manifest {
@@ -216,6 +236,7 @@ impl Manifest {
             streams: Vec::new(),
             charts: Vec::new(),
             layers: Vec::new(),
+            exposure: None,
         }
     }
 }

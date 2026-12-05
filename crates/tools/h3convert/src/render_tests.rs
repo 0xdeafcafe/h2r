@@ -191,8 +191,12 @@ fn disc_guardian_renders_through_the_standard_family() {
         dominant: [m[0][3], m[1][3], m[2][3]],
     }
     .irradiance([0.0, 0.0, 1.0], &[]));
-    let exposure_lit = native_render::h3::world::auto_exposure(Some(&lighting.bundle));
-    say!("exposure (lit): {exposure_lit}, from the bundle's mean light (h3::world::auto_exposure)");
+    let exposure_lit = native_render::h3::world::exposure(Some(&lighting.bundle));
+    say!(
+        "exposure (lit): {exposure_lit}, the camera's {:?}, the mean light's stops {} (h3::world::exposure)",
+        lighting.bundle.manifest.exposure,
+        native_render::h3::world::mean_light_stops(&lighting.bundle)
+    );
     assert!(!native.is_empty(), "a level material the standard family draws");
 
     // The geometry, one batch per material slot; the area of each.

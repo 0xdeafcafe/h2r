@@ -7,6 +7,7 @@
 //! | `lightmap_compress_scale_0..3`, `_dominant` | multiplied in: the bundle holds the SH itself |
 //! | a cluster or instance's `lightprobe_texture_array_index` | a [`Chart`] naming that page |
 //! | an instance's `pervertex_block_index` | [`Lighting::per_vertex`]; no stream yet (the per-vertex decode is not verified) |
+//! | the scenario's `camera_effects` (`cfxs`): its exposure fields | the manifest's [`Exposure`] ([`exposure`]) |
 //!
 //! Each coefficient is the sum of a slice pair, the pair's alphas a scale:
 //! `L_k = scale_k * a.w * b.w * (2 (a.rgb + b.rgb) - 2)` for slices
@@ -15,7 +16,7 @@
 
 use std::io::{Read, Seek};
 
-use content::lightmap_bundle::{Basis, Bundle, Chart, Manifest, Owner, ShLevel, ShPage, f16_pack};
+use content::lightmap_bundle::{Basis, Bundle, Chart, Exposure, Manifest, Owner, ShLevel, ShPage, f16_pack};
 use content::{Hasher, Sha256};
 use h3map::bitmap::{Bitmap, Format, Kind, Pages, read_levels};
 use h3map::resource::MapSet;
@@ -62,6 +63,27 @@ pub struct Lighting {
 fn float(s: &Struct, name: &str) -> Result<f32> {
     s.float(name)
         .ok_or_else(|| invalid(format!("{} has no {name}", s.def.name)))
+}
+
+/// The exposure fields of a `cfxs` (`camera_fx_settings`) tag, as
+/// default.xex applies them (0x8216ae48): bit 0 of `exposure_flags`
+/// passes the settings on to the next tag of the chain, bit 2 turns the
+/// luminance feedback on. `None` for settings that pass on: the next tag
+/// of retail's chain is the globals', which is not read.
+pub fn exposure(cfxs: &Struct) -> Result<Option<Exposure>> {
+    let flags = cfxs
+        .flag_names("exposure_flags")
+        .ok_or_else(|| invalid(format!("{} has no exposure_flags", cfxs.def.name)))?;
+    if flags.contains(&"inherit") {
+        return Ok(None);
+    }
+    Ok(Some(Exposure {
+        auto: flags.contains(&"auto_exposure"),
+        exposure: float(cfxs, "exposure")?,
+        minimum: float(cfxs, "exposure_minimum")?,
+        maximum: float(cfxs, "exposure_maximum")?,
+        auto_target: float(cfxs, "auto_exposure_target")?,
+    }))
 }
 
 /// One texture array's slices of image `i` as RGBA8, checked to be
@@ -256,6 +278,17 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, map: &str) -> Re
         }
     }
 
+    let camera = scnr.root.tag_ref("camera_effects").map(|r| r.datum).filter(|d| !d.is_none());
+    let exposure = match camera {
+        Some(id) => exposure(&set.main.read_typed(id)?.root)?,
+        None => None,
+    };
+    if let Some(e) = &exposure {
+        for v in [f32::from(u8::from(e.auto)), e.exposure, e.minimum, e.maximum, e.auto_target] {
+            hash.update(&v.to_le_bytes());
+        }
+    }
+
     let structure_checksum = int(lit, "checksum_from_structure_bsp")? as u32;
     hash.update(&structure_checksum.to_le_bytes());
     let state_hash: Sha256 = hash.finish();
@@ -271,6 +304,7 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, map: &str) -> Re
     );
     manifest.basis = Basis::Halo3;
     manifest.charts = charts;
+    manifest.exposure = exposure;
     Ok(Lighting {
         bundle: Bundle {
             manifest,

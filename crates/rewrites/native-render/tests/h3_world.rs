@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 
 use content::Sha256;
-use content::lightmap_bundle::{Basis, Bundle, Manifest, Sample, ShLevel, ShPage, f16_pack, f16_unpack};
+use content::lightmap_bundle::{Basis, Bundle, Exposure, Manifest, Sample, ShLevel, ShPage, f16_pack, f16_unpack};
 use content::texture_pack::Curve;
 use map::TagId;
 use native_render::gpu::Image;
@@ -75,6 +75,11 @@ fn standard(bump: bool, diffuse_coefficient: f32, maps: [Option<u64>; 3]) -> Lay
 /// A triangle covering an 8 x 8 target drawn by one look of the family,
 /// its normal up the view's z, its maps from `maps`; the centre pixel.
 fn draw(shader: Halo3Shader, bundle: Option<&Bundle>, maps: &Maps) -> Option<[u8; 4]> {
+    draw_at(shader, bundle, maps, 1.0)
+}
+
+/// [`draw`] at the exposure `exposure` (`g_exposure.x`).
+fn draw_at(shader: Halo3Shader, bundle: Option<&Bundle>, maps: &Maps, exposure: f32) -> Option<[u8; 4]> {
     use native_render::program::{VIEW_CONSTANTS, ViewInputs};
     use native_render::world::{Batch, World, WorldVertex};
     let Ok(ctx) = gfx::GfxContext::headless() else {
@@ -94,7 +99,7 @@ fn draw(shader: Halo3Shader, bundle: Option<&Bundle>, maps: &Maps) -> Option<[u8
     let world = World { batches: vec![Batch { material: 3, lightmap: None, first_draw: 0, draw_count: 1 }], ..Default::default() };
     let looks = HashMap::from([(3, H3Look { tag: TagId(1), shader })]);
     let mut images = |key: u64| maps.get(&key).map(|&(c, curve)| (Image::solid(c), curve));
-    let mut h3 = H3World::new(&ctx.device, &ctx.queue, &world, looks, &mut images, bundle, 1.0).expect("a batch of the look");
+    let mut h3 = H3World::new(&ctx.device, &ctx.queue, &world, looks, &mut images, bundle, exposure).expect("a batch of the look");
     let (color_format, depth_format) = (wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureFormat::Depth32Float);
     assert!(h3.pipelines(&ctx.device, color_format, depth_format, &wgpu::StencilState::default()));
     let half = SIZE as f32 / 2.0;
@@ -437,20 +442,75 @@ fn h3_world_the_uniform_block_carries_the_material() {
     assert_eq!((u[84], u[85]), (0.0, 0.0));
 }
 
+/// Guardian's camera exposure (its `cfxs`): the luminance feedback on,
+/// held between 1.25 and 2.5 stops.
+const GUARDIAN: Exposure = Exposure { auto: true, exposure: 0.0, minimum: 1.25, maximum: 2.5, auto_target: -4.4739 };
+
+fn lit(texels: &[[[f32; 4]; 4]], exposure: Option<Exposure>) -> Bundle {
+    let mut b = bundle(texels, 1);
+    b.manifest.exposure = exposure;
+    b
+}
+
 #[test]
-fn h3_world_the_level_exposure_draws_an_albedo_under_the_mean_light_at_itself() {
-    use native_render::h3::world::{EXPOSURE, auto_exposure};
+fn h3_world_the_level_exposure_is_retails_clamped_stops() {
+    use native_render::h3::world::{EXPOSURE, EXPOSURE_SCALE, exposure, mean_light_stops};
+    // default.xex 0x82000c3c.
+    assert!((EXPOSURE_SCALE - 0.669_43).abs() < 1e-5, "{EXPOSURE_SCALE}");
     // L00 alone at 1 / 0.886227: irradiance 1 on every normal.
     let white = [[1.0 / 0.886_227, 1.0 / 0.886_227, 1.0 / 0.886_227, 0.0], [0.0; 4], [0.0; 4], [0.0; 4]];
-    let e = auto_exposure(Some(&bundle(&[white], 1)));
-    assert!((e - std::f32::consts::PI).abs() < 0.01, "{e}");
+    let fixed = Exposure { auto: false, exposure: 2.0, minimum: 1.0, maximum: 3.0, auto_target: 0.0 };
+    let near = |got: f32, want: f32| assert!((got - want).abs() < 1e-3 * want, "{got} against {want}");
+    // The feedback off: the settings' exposure, clamped.
+    near(exposure(Some(&lit(&[white], Some(fixed)))), 0.669_43 * 4.0);
+    near(exposure(Some(&lit(&[white], Some(Exposure { exposure: 5.0, ..fixed })))), 0.669_43 * 8.0);
+    near(exposure(Some(&lit(&[white], Some(Exposure { exposure: -1.0, ..fixed })))), 0.669_43 * 2.0);
+    // A minimum past the maximum takes the maximum, as 0x8216b4b8 does.
+    near(exposure(Some(&lit(&[white], Some(Exposure { minimum: 4.0, ..fixed })))), 0.669_43 * 8.0);
+    // The feedback on: the mean light's stops, log2(pi / 0.66943) in
+    // white light, inside Guardian's bounds; twice the light is a stop
+    // less, under its minimum.
+    let w = lit(&[white], Some(GUARDIAN));
+    near(mean_light_stops(&w), (std::f32::consts::PI / 0.669_43).log2());
+    near(exposure(Some(&w)), std::f32::consts::PI);
     let twice = white.map(|v| v.map(|x| x * 2.0));
-    let e2 = auto_exposure(Some(&bundle(&[twice], 1)));
-    assert!((e2 - std::f32::consts::FRAC_PI_2).abs() < 0.01, "{e2}");
-    assert_eq!(auto_exposure(None), EXPOSURE);
-    // No lit texel: the white-light stand-in's exposure.
-    let dark = auto_exposure(Some(&bundle(&[[[0.0; 4]; 4]], 1)));
-    assert!((dark - std::f32::consts::PI).abs() < 0.01, "{dark}");
+    near(exposure(Some(&lit(&[twice], Some(GUARDIAN)))), 0.669_43 * 1.25f32.exp2());
+    let dim = white.map(|v| v.map(|x| x * 0.25));
+    near(exposure(Some(&lit(&[dim], Some(GUARDIAN)))), 0.669_43 * 2.5f32.exp2());
+    // No camera exposure, no bundle.
+    assert_eq!(exposure(Some(&lit(&[white], None))), EXPOSURE);
+    assert_eq!(exposure(None), EXPOSURE);
+}
+
+/// A texel drawn at Guardian's exposure is retail's static_per_pixel at
+/// that `g_exposure.x`: `sqrt(albedo * E / pi * diffuse_coefficient *
+/// 0.66943 * 2^stops)`, here at the 2.5-stop maximum.
+#[test]
+fn h3_world_a_texel_at_guardians_exposure_is_retails() {
+    use native_render::h3::world::exposure;
+    let dim = SH.map(|v| v.map(|x| x * 0.5));
+    let b = lit(&[dim], Some(GUARDIAN));
+    let x = exposure(Some(&b));
+    assert!((x - 0.669_43 * 2.5f32.exp2()).abs() < 1e-4, "{x}");
+    let m = maps([Curve::Gamma2; 2]);
+    let shader = Halo3Shader {
+        page: Some(0),
+        albedo_color: [0.9, 1.0, 0.8, 1.0],
+        layers: vec![standard(false, 0.85, KEYS.map(Some))],
+        ..Default::default()
+    };
+    let Some(got) = draw_at(shader, Some(&b), &m, x) else { return };
+    // Retail's maths by hand: gamma-2 fetches, the albedo entry point's
+    // 4.59479, the SH at the flat normal, then the exposure and the sqrt.
+    let e = sample(&dim).irradiance([0.0, 0.0, 1.0], &[]);
+    let g2 = |c: u8| (f32::from(c) / 255.0).powi(2);
+    let want: [u8; 3] = std::array::from_fn(|c| {
+        let albedo = g2(BASE[c]) * g2(DETAIL[c]) * 4.594_79 * [0.9, 1.0, 0.8][c];
+        let out = (albedo * e[c] / std::f32::consts::PI * 0.85 * x).max(0.0).sqrt();
+        assert!(out < 1.0, "channel {c} clips: {out}");
+        (out * 255.0).round() as u8
+    });
+    close(got, want, "guardian's exposure");
 }
 
 /// A game view's world stage culls its selection on the GPU
@@ -555,4 +615,28 @@ fn h3_world_a_culled_game_view_draws_the_halo3_batch() {
     let at = ((SIZE / 2 * SIZE + SIZE / 2) * 4) as usize;
     let got: [u8; 4] = pixels[at..at + 4].try_into().unwrap();
     close(got, [want[0], want[1], want[2]], "culled packets");
+}
+
+/// The family's maps read through a sampler whose anisotropy follows the
+/// Texture Filtering row, as Halo 2's plain world fetches do: 1 at
+/// Retail, the row's clamp (16 at the Enhanced preset's 16x) otherwise,
+/// so a map at a grazing angle keeps its detail.
+#[test]
+fn h3_world_the_maps_sampler_follows_the_texture_filtering_row() {
+    use native_render::h3::world::{WRAP_CLAMPS, wrap_index, wrap_sampler};
+    use native_render::options::{RenderOptions, TextureFiltering as T, set_texture_filtering};
+    for row in [T::Retail, T::X4, T::X8, T::X16] {
+        let d = wrap_sampler(row.clamp());
+        assert_eq!(d.anisotropy_clamp, row.clamp().unwrap_or(1), "{row:?}");
+        assert!(WRAP_CLAMPS.contains(&row.clamp()), "{row:?} has a view group");
+        // Anisotropy needs every filter linear; the maps repeat.
+        assert_eq!((d.mag_filter, d.min_filter), (wgpu::FilterMode::Linear, wgpu::FilterMode::Linear));
+        assert_eq!(d.mipmap_filter, wgpu::MipmapFilterMode::Linear);
+        assert_eq!((d.address_mode_u, d.address_mode_v), (wgpu::AddressMode::Repeat, wgpu::AddressMode::Repeat));
+    }
+    assert_eq!(RenderOptions::ENHANCED.texture_filtering, T::X16);
+    set_texture_filtering(T::X16);
+    assert_eq!(WRAP_CLAMPS[wrap_index()], Some(16));
+    set_texture_filtering(T::Retail);
+    assert_eq!(WRAP_CLAMPS[wrap_index()], None);
 }
