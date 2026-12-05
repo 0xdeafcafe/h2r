@@ -1177,6 +1177,15 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
             TexMode::Project2d | TexMode::Project3d | TexMode::Cubemap => {
                 options.texture_dims[i].unwrap_or(default)
             }
+            // A water pool's reflection cube on its bump stage (Delta's
+            // `temple_pool_water`): the pool arm reads it along the
+            // water's reflection, so the cube is bound as it is.
+            TexMode::BumpEnvMap | TexMode::BumpEnvMapLum
+                if options.ssr_pool & (1 << i) != 0
+                    && options.texture_dims[i] == Some(TextureDim::Cube) =>
+            {
+                TextureDim::Cube
+            }
             _ => {
                 if let Some(d) = options.texture_dims[i].filter(|d| *d != default) {
                     g.warnings.push(format!(
