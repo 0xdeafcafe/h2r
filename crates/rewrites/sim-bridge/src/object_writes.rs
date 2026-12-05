@@ -351,6 +351,11 @@ impl ObjectWrites {
         None
     }
 
+    /// The number of this reader's last drain in the process-wide sequence, `None` before one.
+    pub(crate) fn last_drain(&self) -> Option<u64> {
+        self.last
+    }
+
     /// Pages the last drain found written, anywhere the watch covers.
     pub(crate) fn pages_written(&self) -> u64 {
         self.ranges.iter().map(|r| u64::from(r.len >> PAGE_SHIFT)).sum()

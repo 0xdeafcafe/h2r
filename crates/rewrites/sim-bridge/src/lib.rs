@@ -19,6 +19,7 @@ mod sim_ai_entries;
 pub mod object_writes;
 pub mod effect_writes;
 pub mod light_writes;
+pub mod envelope_watch;
 pub mod player_reads;
 pub mod ai_reads;
 pub mod sim_frame;

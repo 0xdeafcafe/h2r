@@ -37,6 +37,32 @@ pub struct Seam {
     /// A callout's slowest call since the last [`Seam::take_slowest`].
     max_ns: AtomicU64,
     slowest: Mutex<Option<Slowest>>,
+    /// Crossings made while a callout was in flight, which [`Seam::time`] times one in
+    /// [`SAMPLE`] of.
+    sampled: AtomicU64,
+}
+
+/// Callouts in flight ([`enter_callout`]).
+static IN_CALLOUT: AtomicU64 = AtomicU64::new(0);
+
+/// One crossing in this many is timed while a callout is in flight; its time is counted
+/// this many times over.
+pub const SAMPLE: u64 = 16;
+
+/// A callout in flight: the seams crossed meanwhile are sampled ([`Seam::time`]), since the
+/// callout's own counter ([`Seam::record`]) holds the whole of their time.
+pub struct CalloutScope(());
+
+/// Marks a callout in flight until the guard drops.
+pub fn enter_callout() -> CalloutScope {
+    IN_CALLOUT.fetch_add(1, Relaxed);
+    CalloutScope(())
+}
+
+impl Drop for CalloutScope {
+    fn drop(&mut self) {
+        IN_CALLOUT.fetch_sub(1, Relaxed);
+    }
 }
 
 /// A callout's slowest call in a window: its time and what it was called
@@ -78,9 +104,22 @@ impl Counts {
 }
 
 impl Seam {
-    /// Times one crossing until the guard drops.
+    /// Times one crossing until the guard drops. The call is always counted; while a callout is
+    /// in flight ([`enter_callout`]) one crossing in [`SAMPLE`] is timed, and its time counted
+    /// [`SAMPLE`] times, so a callout's seams cost no clock reads of their own.
     pub fn time(&'static self) -> Crossing {
-        Crossing { seam: self, start: Instant::now() }
+        if IN_CALLOUT.load(Relaxed) != 0 {
+            let timed = self.sampled.fetch_add(1, Relaxed) % SAMPLE == 0;
+            return Crossing { seam: self, start: timed.then(Instant::now), weight: SAMPLE };
+        }
+        Crossing { seam: self, start: Some(Instant::now()), weight: 1 }
+    }
+
+    /// One crossing of `ns` the caller timed itself (a callout's, from the clock reads it
+    /// makes anyway for [`Seam::is_slowest`]).
+    pub fn record(&self, ns: u64) {
+        self.calls.fetch_add(1, Relaxed);
+        self.ns.fetch_add(ns, Relaxed);
     }
 
     /// A watched reader's crossing: whether the watch vouched for it, and
@@ -129,14 +168,19 @@ impl Seam {
 /// One crossing being timed; adds its call and time when dropped.
 pub struct Crossing {
     seam: &'static Seam,
-    start: Instant,
+    /// When it began, `None` for a sampled crossing that is not timed.
+    start: Option<Instant>,
+    /// How many crossings its time stands for.
+    weight: u64,
 }
 
 impl Drop for Crossing {
     fn drop(&mut self) {
-        let ns = u64::try_from(Instant::now().duration_since(self.start).as_nanos()).unwrap_or(u64::MAX);
         self.seam.calls.fetch_add(1, Relaxed);
-        self.seam.ns.fetch_add(ns, Relaxed);
+        if let Some(start) = self.start {
+            let ns = u64::try_from(Instant::now().duration_since(start).as_nanos()).unwrap_or(u64::MAX);
+            self.seam.ns.fetch_add(ns.saturating_mul(self.weight), Relaxed);
+        }
     }
 }
 
@@ -186,6 +230,21 @@ pub fn callout(name: &'static str) -> &'static Seam {
     }
     let s: &'static Seam = Box::leak(Box::new(Seam { name, dir: "callout", unit: "", ..Seam::default() }));
     all.push(s);
+    s
+}
+
+/// [`callout`] for a name the caller holds a `&'static str` of, found without the lock after
+/// the thread's first use: a callout made thousands of times a tick looks its counter up here.
+pub fn callout_cached(name: &'static str) -> &'static Seam {
+    thread_local! {
+        static FOUND: std::cell::RefCell<std::collections::HashMap<(usize, usize), &'static Seam>> = std::cell::RefCell::new(std::collections::HashMap::new());
+    }
+    let key = (name.as_ptr() as usize, name.len());
+    if let Some(s) = FOUND.with(|f| f.borrow().get(&key).copied()) {
+        return s;
+    }
+    let s = callout(name);
+    FOUND.with(|f| f.borrow_mut().insert(key, s));
     s
 }
 
@@ -277,6 +336,33 @@ mod tests {
         assert_eq!(w, &Slowest { ns: 9, args: vec![("eax", 2)] });
         assert!(!callout_take_slowest().iter().any(|(n, _)| *n == "test slowest callee"), "the take starts a new window");
         assert!(c.is_slowest(1), "and the next call is the window's slowest");
+    }
+
+    /// While a callout is in flight a seam counts every crossing and times one in `SAMPLE`,
+    /// counting that one `SAMPLE` times; outside one every crossing is timed. A callout's own
+    /// call is recorded with the time its caller measured, and found again without the lock.
+    #[test]
+    fn a_callouts_seams_are_sampled_and_its_own_call_is_recorded() {
+        let s = seam("test sampled seam", "write", "");
+        let scope = enter_callout();
+        for _ in 0..2 * SAMPLE {
+            drop(s.time());
+        }
+        let c = s.counts();
+        assert_eq!(c.calls, 2 * SAMPLE, "every crossing is counted");
+        assert_eq!(c.ns % SAMPLE, 0, "two timed crossings are counted {SAMPLE} times each: {}", c.ns);
+        drop(scope);
+        let quiet = seam("test unsampled seam", "write", "");
+        for _ in 0..3 {
+            drop(quiet.time());
+        }
+        assert_eq!(quiet.counts().calls, 3);
+        let name = "test recorded callee";
+        let r = callout_cached(name);
+        assert!(std::ptr::eq(r, callout(name)) && std::ptr::eq(r, callout_cached(name)));
+        r.record(40);
+        r.record(2);
+        assert_eq!((r.counts().calls, r.counts().ns), (2, 42));
     }
 
     #[test]

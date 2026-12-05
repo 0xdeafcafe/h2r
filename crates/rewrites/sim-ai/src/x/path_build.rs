@@ -30,6 +30,11 @@ pub async fn ffa1a0(cx: &mut AiCx<'_>, from: [f32; 3], to: [f32; 3], limit: f32)
 /// of 28 words (0x70 bytes) the unit's model markers of that kind make, from the first of `dest`. The answer is `eax` whole
 /// (the count in `ax`).
 pub async fn fb8d30_records(cx: &mut AiCx<'_>, unit: u32, marker: u32, count: u32, dest: &mut [u32]) -> u32 {
+    let mut bytes = super::obj::words_to_bytes(dest);
+    if let Some(eax) = cx.host.marker_lookup(&*cx.objects, unit, marker, count, None, &mut bytes) {
+        super::obj::bytes_to_words(&bytes, dest);
+        return eax;
+    }
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Ebx), dest))];
     let ret = call_mem(cx, 0xb8d30, &[(Reg::Ecx, 0)], &[unit, marker, count], &mut mem).await;
     dest.copy_from_slice(&mem[0].as_ref().expect("the block comes back").words);

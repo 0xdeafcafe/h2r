@@ -400,6 +400,9 @@ pub struct Watched {
     places: [PoolPlace; POOLS],
     /// Each block's address and the bytes the guest held there at the last read or scatter.
     blocks: [BlockImage; BLOCKS],
+    /// The swarm spawners' address and the records the guest held there at the last read or
+    /// scatter: a scatter of records equal to them touches neither the guest nor an encoding.
+    spawners: Option<(u32, Vec<SwarmSpawner>)>,
 }
 
 /// The blocks a crossing reads and scatters: the globals, player slots, dialogue, path references
@@ -420,6 +423,8 @@ pub static BLOCKS_READ: std::sync::atomic::AtomicU64 = std::sync::atomic::Atomic
 /// Blocks a scatter found equal to the guest's bytes without reading them, and blocks it compared
 /// with the guest's.
 pub static BLOCKS_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Spawner scatters that found the records unchanged since the last read or scatter.
+pub static SPAWNERS_SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub static BLOCKS_COMPARED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// The pools a crossing reads.
@@ -855,6 +860,9 @@ impl Ai {
             for (s, record) in self.swarm_spawners.iter_mut().zip(bytes.chunks(SwarmSpawner::SIZE)) {
                 *s = SwarmSpawner::from_retail(record);
             }
+            self.watched.spawners = Some((spawners, self.swarm_spawners.clone()));
+        } else {
+            self.watched.spawners = None;
         }
         let mut words = [0u8; 16];
         for (i, a) in at::CS_CONTEXT.iter().enumerate() {
@@ -926,17 +934,31 @@ impl Ai {
         let spawners = global(&*m, at::SWARM_SPAWNERS)?;
         if spawners != 0 {
             // Adjacent records: one store when the memory allows it, else a store each.
-            // Stored only when the guest's differ, as a block is ([`scatter_block`]).
-            let image: Vec<u8> = self.swarm_spawners.iter().flat_map(|s| s.to_retail()).collect();
-            let fields: Vec<(u32, u32)> = (0..self.swarm_spawners.len())
-                .map(|i| ((i * SwarmSpawner::SIZE) as u32, SwarmSpawner::SIZE as u32))
-                .collect();
-            let mut held = take_buf(image.len());
-            m.read_fields(spawners, &mut held, &fields)?;
-            if held != image {
-                m.write_fields(spawners, &image, &fields)?;
+            // Stored only when the guest's differ, as a block is ([`scatter_block`]). Records
+            // equal to what the last read or scatter found the guest holding are not encoded,
+            // read or compared at all.
+            let unchanged = matches!(&self.watched.spawners, Some((at, held)) if *at == spawners && *held == self.swarm_spawners);
+            if unchanged {
+                SPAWNERS_SKIPPED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if cfg!(debug_assertions) {
+                    let image: Vec<u8> = self.swarm_spawners.iter().flat_map(|s| s.to_retail()).collect();
+                    let mut now = vec![0u8; image.len()];
+                    m.read_bytes(spawners, &mut now)?;
+                    assert_eq!(now, image, "the swarm spawners changed in the guest since the store last read them");
+                }
+            } else {
+                let image: Vec<u8> = self.swarm_spawners.iter().flat_map(|s| s.to_retail()).collect();
+                let fields: Vec<(u32, u32)> = (0..self.swarm_spawners.len())
+                    .map(|i| ((i * SwarmSpawner::SIZE) as u32, SwarmSpawner::SIZE as u32))
+                    .collect();
+                let mut held = take_buf(image.len());
+                m.read_fields(spawners, &mut held, &fields)?;
+                if held != image {
+                    m.write_fields(spawners, &image, &fields)?;
+                }
+                give_buf(held);
+                self.watched.spawners = Some((spawners, self.swarm_spawners.clone()));
             }
-            give_buf(held);
         }
         // The four words in two adjacent pairs, each pair one store when the memory allows it.
         let words = self.cs_context.to_retail();
@@ -1257,6 +1279,50 @@ mod tests {
         let writes: Vec<u32> = logged.log.borrow().iter().filter(|a| a.write).map(|a| a.addr).collect();
         assert!(writes.is_empty(), "stores: {writes:x?}");
         assert_eq!(logged.inner.bytes(), mem.lock().unwrap().bytes());
+    }
+
+    /// The spawners scatter touches the guest only when the records differ from what the last
+    /// read or scatter found there: an untouched store reads nothing of them; a changed record is
+    /// stored, and the next scatter skips again; a spawner the guest changed and a refresh read
+    /// is not scattered back over.
+    #[test]
+    fn a_scatter_of_unchanged_spawners_does_not_touch_the_guest() {
+        use std::sync::atomic::Ordering::Relaxed;
+        let mem = laid();
+        let mut word = [0u8; 4];
+        mem.lock().unwrap().read_bytes(at::SWARM_SPAWNERS, &mut word).expect("laid out");
+        let spawners = u32::from_le_bytes(word);
+        let mut ai = Ai::new();
+        ai.refresh(&*mem.lock().unwrap()).expect("refresh");
+        let skipped = SPAWNERS_SKIPPED.load(Relaxed);
+        let mut logged = guest_layout::testing::Logged::new(mem.lock().unwrap().clone(), true);
+        ai.scatter(&mut logged).expect("scatter");
+        let span = spawners..spawners + (ai.swarm_spawners.len() * SwarmSpawner::SIZE) as u32;
+        let touched = |logged: &guest_layout::testing::Logged<FlatRam>| logged.log.borrow().iter().any(|a| span.contains(&a.addr));
+        assert!(!touched(&logged), "the spawners were neither read nor written");
+        assert_eq!(SPAWNERS_SKIPPED.load(Relaxed) - skipped, 1);
+        // A changed record is stored, once.
+        ai.swarm_spawners[3].set_first(0x1234_5678);
+        ai.scatter(&mut *mem.lock().unwrap()).expect("scatter");
+        let mut back = Ai::new();
+        back.import(&*mem.lock().unwrap()).expect("import");
+        assert_eq!(back.swarm_spawners[3].first(), 0x1234_5678);
+        let skipped = SPAWNERS_SKIPPED.load(Relaxed);
+        ai.scatter(&mut *mem.lock().unwrap()).expect("scatter");
+        assert_eq!(SPAWNERS_SKIPPED.load(Relaxed) - skipped, 1);
+        // The guest changes a record and the store reads it: the old value put back is stored.
+        let was = ai.swarm_spawners[3].first();
+        let mut guest_side = Ai::new();
+        guest_side.refresh(&*mem.lock().unwrap()).expect("refresh");
+        guest_side.swarm_spawners[3].set_first(7);
+        guest_side.scatter(&mut *mem.lock().unwrap()).expect("scatter");
+        ai.refresh(&*mem.lock().unwrap()).expect("refresh");
+        assert_eq!(ai.swarm_spawners[3].first(), 7);
+        ai.swarm_spawners[3].set_first(was);
+        ai.scatter(&mut *mem.lock().unwrap()).expect("scatter");
+        let mut back = Ai::new();
+        back.import(&*mem.lock().unwrap()).expect("import");
+        assert_eq!(back.swarm_spawners[3].first(), was);
     }
 
     #[test]
