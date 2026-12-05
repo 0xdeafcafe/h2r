@@ -191,7 +191,7 @@ fn fourcc_forms() {
 // ---------------------------------------------------------------------------
 // The owner's disc.
 
-fn iso_path() -> Option<std::path::PathBuf> {
+pub(crate) fn iso_path() -> Option<std::path::PathBuf> {
     if let Ok(p) = std::env::var("H3_ISO") {
         return Some(p.into());
     }
@@ -203,7 +203,7 @@ fn iso_path() -> Option<std::path::PathBuf> {
         .find(|p| p.exists())
 }
 
-fn image() -> Option<std::io::BufReader<std::fs::File>> {
+pub(crate) fn image() -> Option<std::io::BufReader<std::fs::File>> {
     let Some(path) = iso_path() else {
         eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
         return None;

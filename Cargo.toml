@@ -32,6 +32,7 @@ sound-edit = { path = "crates/tools/sound-edit" }
 map = { path = "crates/formats/map" }
 assets = { path = "crates/platform/assets" }
 xiso = { path = "crates/formats/xiso" }
+xma = { path = "crates/formats/xma" }
 movies = { path = "crates/formats/movies" }
 xbe = { path = "crates/formats/xbe" }
 h1-contract = { path = "crates/formats/h1-contract" }

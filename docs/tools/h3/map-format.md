@@ -1,10 +1,10 @@
 # Halo 3 cache maps: container, tags and resource pages
 
-Status: Built for slice 1 of [import.md](import.md) (container, tag index, names, zone and play, pages). Tag contents are not typed yet.
+Status: Built for slice 1 of [import.md](import.md) (container, tag index, names, zone and play, pages). Tag contents are typed in [tags.md](tags.md).
 Code: `crates/tools/h3map/src` (`H3Map::open`, `disc::open_map`, `resource::MapSet`), with `crates/formats/xiso` (`FileSlice`). Tests: `crates/tools/h3map/src/tests.rs`.
 Switch: none. The disc tests are the disc tier (`cargo xtask test --disc -p h3map`); they read `H3_ISO`, or `disc/halo3.iso` in the main checkout, and skip without it.
 
-`h3map` reads Halo 3 Xbox 360 retail cache maps (cache version 11, big-endian) straight from `halo3.iso`: header, four sections, tag index, tag names, and the resource pages `zone` and `play` describe. It stops at bytes: what a tag's fields mean is slice 2.
+`h3map` reads Halo 3 Xbox 360 retail cache maps (cache version 11, big-endian) straight from `halo3.iso`: header, four sections, tag index, tag names, and the resource pages `zone` and `play` describe. It stops at bytes: what a tag's fields mean is [tags.md](tags.md).
 
 ```
 halo3.iso (XGD2) --xiso partition--> maps/<name>.map

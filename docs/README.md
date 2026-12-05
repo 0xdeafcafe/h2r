@@ -260,6 +260,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [pathfinding.md](formats/tags/pathfinding.md): AI pathfinding data in structure BSPs, and generating it from collision (`crates/formats/pathfind`)
 - [shader-instances.md](formats/tags/shader-instances.md): shader instance, template and pass tags (`shad`, `stem`, `spas`)
 - [sound.md](formats/tags/sound.md): sound tags (`snd!`, `ugh!`) and `h2 sound`
+- [xma.md](formats/xma/xma.md): the pure-Rust XMA2 decoder (`crates/formats/xma`) and where Halo 3 keeps its sounds
 - [structure-bsp.md](formats/tags/structure-bsp.md): render model and structure BSP geometry, lightmaps, and the viewer
 - [ui.md](formats/tags/ui.md): user-interface tags (`wgit`, `wgtz`, `wigl`, `skin`) Also [ui-validation.md](formats/tags/ui-validation.md), [ui-classes.md](formats/tags/ui-classes.md).
 - Notes: [2026-11-24-facial-sequences.md](formats/tags/notes/2026-11-24-facial-sequences.md) (the engine read of a sound's facial sequence), [asset-variants.md](formats/tags/notes/asset-variants.md) (a store's variants by group as files and as assets), [2026-11-29-mcc-tag-names.md](formats/tags/notes/2026-11-29-mcc-tag-names.md) (MCC tag names adopted into the definitions)
@@ -453,6 +454,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 
 - [import.md](tools/h3/import.md): design: one Halo 3 (Xbox 360) map, Guardian first, imported into the tag store under `halo3\`, drawn with natively ported Halo 3 materials, lit by its SH lighting through the lightmap bundle, with Halo 2 fog and an XMA2 decoder of our own; the slices
 - [map-format.md](tools/h3/map-format.md): `h3map`, the cache map reader: disc partition, header, sections, tag index and names, `zone` resources and `play` pages from a map or its shared maps (built)
+- [tags.md](tools/h3/tags.md): typed tag definitions for 16 groups (`bitm`, `sbsp`, `sLdT`, `scnr`, `mode`, `rm*`, `skya`, `coll`, `phmo`, `scen`) as text files, read into named values and written back to the same bytes (built; disc tier not yet run)
 
 ## Halo 1 (`halo1/`)
 
