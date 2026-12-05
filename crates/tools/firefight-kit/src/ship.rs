@@ -158,8 +158,8 @@ pub const PELICAN: &str = r"objects\vehicles\pelican\pelican";
 /// campaign maps that carry it (docs/formats/firefight/notes/2026-11-26-firefight-class-census.md).
 pub const PHANTOM: &str = r"objects\vehicles\phantom\phantom";
 /// Halo 1's Covenant dropship (the Spirit) as a map built from the
-/// campaign keeps it ("a scripted set piece", `h1campaign::h2assets`),
-/// with and without the `objects` prefix.
+/// campaign keeps it (a scripted set piece), with and without the
+/// `objects` prefix.
 pub const SPIRIT: [&str; 2] = [
     r"vehicles\c_dropship\c_dropship",
     r"objects\vehicles\c_dropship\c_dropship",

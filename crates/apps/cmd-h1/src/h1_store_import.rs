@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow, bail};
-use h1convert::convert::{Sandbox, known, structure_mopp};
+use h1convert::convert::{known, structure_mopp};
 use h1convert::shad::StoreTemplates;
 use h1convert::store::{Env, h2_group};
 use h1map::disc::Disc;
@@ -52,7 +52,7 @@ pub fn converter_version() -> String {
 }
 
 /// Raised when the level step's output changes for the same source.
-pub const LEVEL_CONVERTER: u32 = 1;
+pub const LEVEL_CONVERTER: u32 = 2;
 
 /// The sandbox a level is native to.
 const NATIVE: &str = "halo1";
@@ -354,7 +354,6 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         ..Summary::default()
     };
     let mut scripting: Option<Result<Option<h1campaign::Scripting>, String>> = None;
-    let mut donors: Option<Result<h1campaign::donor::Donors, String>> = None;
     let mut glyphs = WeaponGlyphs::start(r.data, r.force);
     for s in wanted {
         let opened = match open_source(disc.as_mut(), s, &ce_dirs) {
@@ -397,7 +396,6 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
             h1_path: h1_path.as_deref(),
             h2_disc: r.h2_disc,
             scripting: &mut scripting,
-            donors: &mut donors,
             say,
         };
         let report = cx.source();
@@ -486,7 +484,6 @@ struct Cx<'a> {
     h1_path: Option<&'a Path>,
     h2_disc: &'a Path,
     scripting: &'a mut Option<Result<Option<h1campaign::Scripting>, String>>,
-    donors: &'a mut Option<Result<h1campaign::donor::Donors, String>>,
     say: &'a mut dyn FnMut(String),
 }
 
@@ -749,7 +746,7 @@ impl Cx<'_> {
             LevelKind::Multiplayer => {
                 let mut base = self.bases.map(&base_name)?;
                 let sha = content::Sha256::of(&self.opened.bytes);
-                let p = h1_cmd::prepare_mp_with(h1, sha, &mut base, &base_name, Sandbox::Halo1)?;
+                let p = h1_cmd::prepare_mp(h1, sha, &mut base, &base_name)?;
                 let mopp = structure_mopp(&p.collision)?;
                 Ok(p.level_set(&mut base, &mopp, scenario)?)
             }
@@ -768,13 +765,8 @@ impl Cx<'_> {
                     })
                     .as_ref()
                     .map_err(|e| anyhow!("the scripts' tables: {e}"))?;
-                let donors = self
-                    .donors
-                    .get_or_insert_with(|| h1_cmd::campaign_donors(h2).map_err(|e| format!("{e:#}")))
-                    .as_ref()
-                    .map_err(|e| anyhow!("{e}"))?;
                 let mut base = self.bases.map(&base_name)?;
-                let opts = h1_cmd::campaign_options(scripting.as_ref(), Some(donors));
+                let opts = h1_cmd::campaign_options(scripting.as_ref());
                 Ok(h1campaign::convert_set(h1, &mut base, &opts)?)
             }
         }
