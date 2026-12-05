@@ -804,7 +804,7 @@ mod tests {
     }
 
     #[test]
-    fn a_views_offer_is_taken_once_and_replaced_by_the_next() {
+    fn a_views_offer_lasts_until_the_next_replaces_it() {
         let one = Candidate::of(&light(1, [0.0; 3], 3.0, 1.0)).unwrap();
         let two = Candidate::of(&light(2, [0.0; 3], 3.0, 1.0)).unwrap();
         assert!(take_offer(201).is_empty(), "nothing offered");
@@ -812,7 +812,7 @@ mod tests {
         offer(201, vec![two]);
         offer(202, vec![one]);
         assert_eq!(take_offer(201), [two], "the newer offer replaces the older");
-        assert!(take_offer(201).is_empty(), "an offer is used by one world stage");
+        assert_eq!(take_offer(201), [two], "every display frame before the next tick reads it");
         assert_eq!(take_offer(202), [one], "the other view's is its own");
     }
 }
