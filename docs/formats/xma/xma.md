@@ -1,6 +1,6 @@
 # XMA2 decoding
 
-Status: Partly built. Decodes mono and stereo streams; several interleaved streams (more than two channels) are written but not checked on real data.
+Status: Partly built. Decodes mono, stereo and interleaved multi-stream audio; 5.1 is not checked on real data.
 Code: `crates/formats/xma/src/lib.rs` (`decode`, `Decoder`). Tests: `crates/formats/xma/src` unit tests, `crates/formats/xma/tests/disc.rs`, `crates/formats/xma/tests/ffmpeg_oracle.rs`.
 Switch: none.
 
@@ -55,7 +55,7 @@ reads them (offsets from Assembly's Halo 3 layouts):
 | Step | Fields |
 |---|---|
 | `snd!` | codec index (byte), pitch range index (i16) |
-| `ugh!` codec (3 bytes) | sample rate index, channel layout (0 mono, 1 stereo), compression |
+| `ugh!` codec (3 bytes) | sample rate index, channel layout (0 mono, 1 stereo, 2 four channels, 3 5.1), compression |
 | `ugh!` pitch range | u32: first permutation (bits 0-19), count (bits 20-25) |
 | `ugh!` permutation | sample size, first chunk, chunk count |
 | `ugh!` chunk | offset and size (low 24 bits) in the sound's resource, XMA buffer start and end (samples) |
@@ -91,7 +91,7 @@ code. No leaked-build-derived source was used.
 | Every local guardian.map permutation decodes; frames, trims and chunk sample counts agree | S | `tests/disc.rs` checks it |
 | Chunk buffer ends sum to the decoded samples less the end trim; sample size is that less the first chunk's buffer start | S | `tests/disc.rs` checks it |
 | Sample rate index 1 is 44.1 kHz | S | the band layout parses only at the 44.1 and 48 kHz nominal rates; a game run would settle it |
-| Channel layout byte: 0 mono, 1 stereo | S | `tests/disc.rs` decodes both |
+| Channel layout byte: 0 mono, 1 stereo, 2 four channels as two stereo streams | S | `tests/disc.rs` decodes all three; 3 as 5.1 is supposed |
 | DCT-IV, half IMDCT and overlap | Test | `transform::tests` |
 | Prefix codes, bit reader, packet header, frame splitting | Test | `huffman::tests`, `bits::tests`, `packet::tests` |
 
@@ -99,8 +99,8 @@ code. No leaked-build-derived source was used.
 
 - Where playback starts. The bitstream trims 512 samples, FFmpeg drops
   576, and the game's chunk "buffer start" is a third, smaller value.
-- Several interleaved streams (5.1 sound): the skip-count order is
-  written from the format, not checked.
+- 5.1 sound (three streams); four-channel sounds show the skip-count
+  order and the empty padding packets between a stream's packets.
 - Sounds stored in shared.map and mainmenu.map, and campaign maps.
 - Sample rates other than 44.1 kHz.
 

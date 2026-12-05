@@ -202,7 +202,14 @@ pub fn local_permutations(d: &[u8]) -> Vec<Permutation> {
             out.push(Permutation {
                 resource: r,
                 index: k,
-                channels: u16::from(d[codec + 1]) + 1,
+                // Layout: 0 mono, 1 stereo, 2 four channels, 3 5.1; each
+                // stereo pair is its own XMA stream.
+                channels: match d[codec + 1] {
+                    0 => 1,
+                    1 => 2,
+                    2 => 4,
+                    _ => 6,
+                },
                 rate_index: d[codec],
                 data,
                 buffer_end,

@@ -761,10 +761,23 @@ mod tests {
 
     #[test]
     fn large_values() {
-        // 0 + 8 bits; 1,0 + 16 bits.
-        let data = [0b0101_0101, 0b1_0_000000, 0b0000_0001, 0b0000_0000];
-        let mut r = BitReader::new(&data, 32);
-        assert_eq!(read_large(&mut r).unwrap(), 0b1010_1010);
-        assert_eq!(read_large(&mut r).unwrap(), 0b0000_0000_0000_0010);
+        use crate::bits::BitWriter;
+        let mut w = BitWriter::default();
+        w.push_value(0, 1);
+        w.push_value(0xAA, 8);
+        w.push_value(0b10, 2);
+        w.push_value(0x0002, 16);
+        w.push_value(0b110, 3);
+        w.push_value(0x12_3456, 24);
+        w.push_value(0b111, 3);
+        w.push_value(0x7F, 7);
+        w.push_value(0xFF_FFFF, 24);
+        let (data, bits) = w.into_parts();
+        let mut r = BitReader::new(&data, bits);
+        assert_eq!(read_large(&mut r).unwrap(), 0xAA);
+        assert_eq!(read_large(&mut r).unwrap(), 0x0002);
+        assert_eq!(read_large(&mut r).unwrap(), 0x12_3456);
+        assert_eq!(read_large(&mut r).unwrap(), 0x7FFF_FFFF);
+        assert_eq!(r.remaining(), 0);
     }
 }
