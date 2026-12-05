@@ -75,8 +75,14 @@ impl Source {
 
     /// The source of `light`'s effective volume: a frustum as Vibey lighting
     /// fits it, a sphere as its centre and radius. `None` for a light with
-    /// no volume, a shape that is neither or a volume that is not finite.
+    /// no volume, a shape that is neither, a volume that is not finite, or
+    /// a definition that forbids shadows ([`crate::cone_shadows::NO_SHADOW`]):
+    /// retail draws such a light, the Chief's flashlight among them, with
+    /// its unshadowed passes only (layers 12 and 13).
     pub fn of(light: &Light) -> Option<Self> {
+        if light.definition_flags & crate::cone_shadows::NO_SHADOW != 0 {
+            return None;
+        }
         let c = light.candidate.as_ref()?;
         match c.volume.as_ref()? {
             &LightVolume::Sphere { origin, radius } => {
@@ -345,8 +351,9 @@ pub fn offer(view: u8, candidates: Vec<Candidate>) {
 /// ([`crate::immersive::WalkEyes::draw`]).
 static DRAW_OFFERS: Mutex<Vec<(u64, u8, Vec<Candidate>)>> = Mutex::new(Vec::new());
 
-/// Takes what was [`offer`]ed for game view `view`: nothing when its light
-/// stages offered nothing since the last take. Within a two-eye draw
+/// Takes what was [`offer`]ed for game view `view`: the light stages'
+/// latest offer, which every display frame up to the next tick's offer
+/// shares, so a shadow holds between ticks. Within a two-eye draw
 /// ([`crate::immersive::walk_eyes`]) the offer is taken once and every
 /// walk of the draw (each eye, a scope ring) gets the same lights, so the
 /// plan and its faces are the draw's, drawn once
@@ -356,7 +363,7 @@ pub fn take_offer(view: u8) -> Vec<Candidate> {
 }
 
 /// [`take_offer`] in the two-eye draw numbered `draw` (`None`: a flat
-/// draw, whose take empties the offer).
+/// draw).
 fn take_offer_in(view: u8, draw: Option<u64>) -> Vec<Candidate> {
     let mut kept = DRAW_OFFERS.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(draw) = draw
@@ -367,6 +374,9 @@ fn take_offer_in(view: u8, draw: Option<u64>) -> Vec<Candidate> {
     let taken = {
         let mut all = OFFERS.lock().unwrap_or_else(|e| e.into_inner());
         match all.iter().position(|(v, _)| *v == view) {
+            // A flat draw leaves the offer for the display frames that
+            // follow before the next tick; a two-eye draw keeps its own copy.
+            Some(i) if draw.is_none() => all[i].1.clone(),
             Some(i) => all.swap_remove(i).1,
             None => Vec::new(),
         }
@@ -617,7 +627,20 @@ mod tests {
         assert_eq!(take_offer_in(VIEW, Some(u64::MAX)), Vec::new(), "the next draw: nothing offered since");
         offer(VIEW, lit.clone());
         assert_eq!(take_offer_in(VIEW, None), lit);
-        assert_eq!(take_offer_in(VIEW, None), Vec::new(), "a flat draw's take empties the offer");
+        assert_eq!(take_offer_in(VIEW, None), lit, "every display frame before the next tick keeps the tick's lights");
+        offer(VIEW, Vec::new());
+        assert_eq!(take_offer_in(VIEW, None), Vec::new(), "the next tick's offer replaces it");
+    }
+
+    /// The Chief's flashlight (`flashlight_1p`) is a frustum with no
+    /// shadow; retail never shadows it, so Dynamic does not either.
+    #[test]
+    fn a_light_whose_definition_forbids_shadows_has_no_source() {
+        let mut l = light(9, [0.0; 3], 6.0, 1.0);
+        assert!(Source::of(&l).is_some());
+        l.definition_flags |= crate::cone_shadows::NO_SHADOW;
+        assert_eq!(Source::of(&l), None);
+        assert_eq!(Candidate::of(&l), None, "nor is it offered for a shadow");
     }
 
     fn at(rows: [[f32; 4]; 4], p: [f32; 3]) -> [f32; 4] {
