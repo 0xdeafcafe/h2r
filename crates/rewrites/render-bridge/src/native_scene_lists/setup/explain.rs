@@ -132,12 +132,13 @@ pub fn object_facts(m: &dyn GuestMemory, handle: u32) -> std::result::Result<Obj
 }
 
 /// Which check [`model_records`] stopped at for an object whose records came
-/// back empty ([`frame_models`] returned `Ok` with none).
-pub fn why_no_records(m: &dyn GuestMemory, handle: u32, lod: LodDetail) -> NoRecords {
-    try_why(m, handle, lod).unwrap_or_else(|why| NoRecords::Unread(format!("{why:?}")))
+/// back empty ([`frame_models`] returned `Ok` with none), with the view's
+/// globals from `view`, the record [`frame_models`] read.
+pub fn why_no_records(m: &dyn GuestMemory, view: &frame_scene::ViewRecord, handle: u32, lod: LodDetail) -> NoRecords {
+    try_why(m, SceneView::Record(view), handle, lod).unwrap_or_else(|why| NoRecords::Unread(format!("{why:?}")))
 }
 
-fn try_why(m: &dyn GuestMemory, handle: u32, lod: LodDetail) -> Result<NoRecords> {
+fn try_why(m: &dyn GuestMemory, view: SceneView<'_>, handle: u32, lod: LodDetail) -> Result<NoRecords> {
     let objects = Pool::read(m, ptr(m, OBJECTS)?, 12)?;
     let mut at_handle = handle;
     for _ in 0..objects.end {
@@ -159,9 +160,9 @@ fn try_why(m: &dyn GuestMemory, handle: u32, lod: LodDetail) -> Result<NoRecords
     if m.u32(at(tag(m, tags, definition)?, 0x38)?)? == NONE {
         return Ok(NoRecords::NoModel { definition });
     }
-    let (_, radius, pixels, distance) = projected(m, body)?;
+    let (_, radius, pixels, distance) = projected(m, view, body)?;
     let _ = lod;
-    let (opacity, _) = lod_bytes(m, tags, handle, body, distance, radius)?;
+    let (opacity, _) = lod_bytes(m, view, tags, handle, body, distance, radius)?;
     Ok(if opacity == 0 {
         NoRecords::Faded { pixels, distance, radius }
     } else {

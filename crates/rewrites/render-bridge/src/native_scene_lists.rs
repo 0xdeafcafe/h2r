@@ -15,7 +15,7 @@ pub(crate) use setup::append_viewmodels;
 pub use setup::{
     DisplayGeometry, DisplayPart, DisplaySection, MountedSections, SAMPLE_FRAME_DEPTH, display_model, display_model_why, frame_models,
     section_parts, FrameModelsError, NoRecords, ObjectFacts, SCENE_LIGHT_WORDS, object_facts, scene_lights, why_no_records,
-    sample_first_person, sample_roots,
+    sample_first_person, sample_roots, publish_records, view_record,
 };
 mod transparents;
 pub(crate) mod visibility_setup;

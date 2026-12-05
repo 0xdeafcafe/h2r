@@ -74,7 +74,10 @@ const PLANNERS: &[&str] = &[
 /// each name guest memory or the readers over it ([`GUEST_NAMES`]). The
 /// extraction leaves the game thread as these reach zero: a line gone
 /// lowers its count here, a new line is a failure, and a file at zero
-/// leaves the list for [`PLANNERS`].
+/// leaves the list for [`PLANNERS`]. The records the extraction reads in
+/// place of the arena are published on the game thread after the lighting
+/// step (`native_scene_lists/setup/view.rs`, `publish`), which stays there
+/// by design and is not listed.
 const EXTRACTION: &[(&str, usize)] = &[
     ("rewrites/render-bridge/src/native_scene_lists.rs", 18),
     ("rewrites/render-bridge/src/native_scene_lists/setup.rs", 15),
@@ -92,7 +95,7 @@ const EXTRACTION: &[(&str, usize)] = &[
     ("rewrites/render-bridge/src/native_scene_lists/object_lod.rs", 1),
     ("rewrites/engine/src/render/light_gather/items.rs", 16),
     ("rewrites/engine/src/render/light_gather/first_person_items.rs", 23),
-    ("extensions/game-render/src/native_objects_glue/frame.rs", 9),
+    ("extensions/game-render/src/native_objects_glue/frame.rs", 6),
 ];
 
 /// What a planner may not name: guest memory, the readers over it, and

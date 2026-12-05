@@ -22,6 +22,7 @@ pub mod light_group;
 pub mod mailbox;
 pub mod node;
 pub mod object;
+pub mod object_state;
 pub mod pace;
 pub mod overlay;
 pub mod scene;
@@ -63,6 +64,9 @@ pub use node::{NODE_MATRIX_SIZE, NodeMatrix};
 pub use object::{
     Defaults, FUNCTION_NAMES, FunctionValues, ItemKey, LIGHTING_BYTES, LIGHTING_WORDS, Lighting, ObjectFrame,
     ObjectPlanInputs, Owner, SectionFade, StreamBytes, StructureLitSection, StructureStream, StructureStreams,
+};
+pub use object_state::{
+    CacheRecord, LightClass, ObjectRecord, ObjectRecords, ViewProjection, ViewRecord,
 };
 pub use overlay::{
     ClipRect, Combiner, Overlay, OverlayBlend, OverlayBlur, OverlayCamera, OverlayCounts,
