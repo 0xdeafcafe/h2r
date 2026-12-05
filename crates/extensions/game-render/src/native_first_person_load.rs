@@ -563,7 +563,21 @@ pub(crate) fn body_rig(geometry: &RenderModelGeometry) -> Option<native_render::
             (position, indices.map(map), weights)
         })
     });
-    Some(BodyRig::new(&names, &parents, &inverse_rest, vertices))
+    let mut rig = BodyRig::new(&names, &parents, &inverse_rest, vertices);
+    // Each section's region, permutation and level, for `vr.body`.
+    rig.sections = vec![String::new(); geometry.sections.len()];
+    for region in &geometry.regions {
+        for permutation in &region.permutations {
+            for (lod, section) in permutation.lod_sections.iter().enumerate() {
+                let Some(label) = section.and_then(|s| rig.sections.get_mut(s)) else { continue };
+                if !label.is_empty() {
+                    label.push(';');
+                }
+                label.push_str(&format!("{}/{}/{lod}", region.name.as_deref().unwrap_or("-"), permutation.name.as_deref().unwrap_or("-")));
+            }
+        }
+    }
+    Some(rig)
 }
 
 /// A layer-3 refusal names one material. Other layers of that material

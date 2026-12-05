@@ -58,6 +58,7 @@ pub mod rules;
 pub mod raw;
 mod render;
 mod vr;
+mod vr_body;
 mod render_effects;
 mod render_flares;
 pub mod sim_arms;
@@ -87,6 +88,7 @@ pub use vr::{
     VrStreamMetricsParams, VrStreamMetricsReply, VrStreamMetricsWindow, VrStreamSizes, VrStreamStartParams, VrStreamStatus,
     VrStageMs, VrStreamTiming,
 };
+pub use vr_body::{VrBodyNode, VrBodyReply};
 pub use vr_grip::{VrGripDoc, VrGripReply, VrGripResetParams, VrGripSetParams, VrGripState};
 pub use render_effects::{RenderEffect, RenderEffects, RenderEffectsParams};
 pub use render_flares::{FlareEntry, FlarePass, FlarePassEntry, FlareReflection, FlareSlot, RenderFlares, RenderFlaresParams};
@@ -444,6 +446,9 @@ pub mod method {
     /// What hand aim decided and how the eyes and gun were drawn
     /// ([`crate::VrRigParams`], [`crate::VrRigReply`]).
     pub const VR_RIG: &str = "vr.rig";
+    /// The VR own body as the newest first-person extract posed and drew
+    /// it ([`crate::VrBodyReply`]).
+    pub const VR_BODY: &str = "vr.body";
     /// The ring of recent two-eye draws: pose, eyes, cull camera and counts
     /// ([`crate::VrCullSnapshotParams`], [`crate::VrCullSnapshotReply`]).
     pub const VR_CULL_SNAPSHOT: &str = "vr.cull_snapshot";

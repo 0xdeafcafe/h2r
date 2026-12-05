@@ -325,6 +325,9 @@ fn extract(
     let probing = native_render::rig_probe::armed();
     let mut probe = Vec::new();
     let mut candidates = Vec::new();
+    // What the walk drew of the own body (`vr.body`).
+    let mut body_parts: Vec<(u16, u8)> = Vec::new();
+    let mut body_instance_posed = None;
     // The shaders each object's parts draw with: the names their animated
     // properties read are the object's function values
     // (`functions::give`).
@@ -374,6 +377,9 @@ fn extract(
                 );
                 if let (Some(lighting), Some(of)) = (object.lighting.as_mut(), shaders.get(&handle)) {
                     super::functions::give(m, scene.tags, of, lighting);
+                }
+                if let Some(own) = own {
+                    body_instance_posed = Some(own.nodes.len() == object.nodes.len());
                 }
                 if let Some(own) = own.filter(|own| own.nodes.len() == object.nodes.len()) {
                     object.nodes = own.nodes.clone();
@@ -427,6 +433,9 @@ fn extract(
         let key = ItemKey { record: part.record, shader: part.shader,
             section: ((mem.read_u32(address + object_nodes::RECORD_KEY).ok_or(Refusal::Layout)? >> 9) & 0x1ff) as u16,
             part: u8::try_from(part.part).map_err(|_| Refusal::Layout)?, implementation: object_nodes::record_implementation(flags) };
+        if own.is_some() {
+            body_parts.push((key.section, key.part));
+        }
         let section = parts.get(&model).and_then(|sections| sections.get(usize::from(key.section)))
             .ok_or(Refusal::ObjectModel(ObjectModelRefusal::FirstPersonItems))?;
         let mut rows = object_nodes::node_rows(&mem, address)
@@ -478,6 +487,9 @@ fn extract(
     }
     if probing {
         native_render::rig_probe::fill(probe);
+    }
+    if own_body.is_some() {
+        hand_pose::body::publish_draw(body_parts, body_instance_posed);
     }
     let inputs = crate::native_layers::layer_inputs(m);
     for layer in FIRST_PERSON_ITEM_LAYERS {

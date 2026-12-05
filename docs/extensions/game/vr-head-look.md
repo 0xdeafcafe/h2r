@@ -1450,6 +1450,7 @@ unit's world nodes (row +0xc)
 | Draw | Its rows are the world's: the gun's `X` does not move them (`placement_of`), and it blends in world space as the retail body does. |
 | Failure | A body that does not pose writes nothing. A first-person extract that fails with a body drawn and no model missing refuses that body for the load (`own_body::refuse_drawn`, a gap): the next frames draw the arms and gun without it. |
 | Off | `own_body.enabled: false`: hidden during placement. A Halo 1 player has no first-person body, so none draws. |
+| Seen | Each extract records what it read, posed and drew (`body::Report`): [`vr.body`](../agent/agent-api-input.md#vrbody-the-own-body-as-the-extract-posed-it) answers it. |
 
 The look-down body is the source rather than the third-person biped: retail
 already poses it with the unit's own node matrices, so its legs are the

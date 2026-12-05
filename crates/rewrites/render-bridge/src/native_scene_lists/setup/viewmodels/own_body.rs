@@ -7,6 +7,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::*;
+use native_render::hand_pose::body::{BodyPart, Report};
 
 /// The view's user (`[0x004b9ed8]`), as the pose gather reads it.
 const USER: u32 = 0x004b_9ed8;
@@ -148,10 +149,44 @@ pub(super) fn prepare(
     placement: &hand_pose::Placement,
 ) -> Result<Option<Drawn>> {
     DRAWN.store(NONE, Ordering::Relaxed);
+    let mut report = Report::default();
+    let drawn = pose_body(m, scratch, tags, owner, unit_body, roots, set, placement, &mut report);
+    if let Err(why) = &drawn {
+        report.outcome = "error";
+        report.detail = Some(format!("{why:?}"));
+    }
+    hand_pose::body::publish(report);
+    drawn
+}
+
+/// [`prepare`], telling `report` what it read and did (`vr.body`).
+#[allow(clippy::too_many_arguments)]
+fn pose_body(
+    m: &dyn GuestMemory,
+    scratch: &mut Staged<'_>,
+    tags: u32,
+    owner: u32,
+    unit_body: u32,
+    roots: &[ModelRoot],
+    set: &NativeSet,
+    placement: &hand_pose::Placement,
+    report: &mut Report,
+) -> Result<Option<Drawn>> {
     let t = frame_types::vr_tuning::get().own_body;
-    let Some(anchor) = hand_pose::body_anchor().filter(|_| t.enabled) else { return Ok(None) };
+    report.outcome = "off";
+    if !t.enabled {
+        return Ok(None);
+    }
+    report.outcome = "no_anchor";
+    let Some(anchor) = hand_pose::body_anchor() else { return Ok(None) };
+    report.eye = Some(anchor.head.position);
+    report.heading = Some(anchor.heading);
+    report.unit_nodes = Some(u32::from(m.u16(at(unit_body, 0x114)?)?) / 0x34);
+    report.unit_flags = Some(m.u32(at(unit_body, 4)?)?);
+    report.facing = Some(m.vec3(at(unit_body, 0x70)?)?);
     const MATRIX_SIZE: u32 = frame_scene::NODE_MATRIX_SIZE as u32;
     // Retail's own row, else one read as retail writes it.
+    report.outcome = "no_row";
     let (index, model, new_row) = match roots.iter().position(|r| !r.moved && r.owner == owner) {
         Some(i) => (i as u32, roots[i].model, None),
         None => match read_row(m, tags, unit_body)? {
@@ -159,18 +194,26 @@ pub(super) fn prepare(
             None => return Ok(None),
         },
     };
+    report.row = Some(if new_row.is_some() { "own" } else { "retail" });
+    report.row_index = Some(index);
+    report.model = Some(model);
+    report.model_nodes = tag(m, tags, model).and_then(|t| Ok(m.u32(at(t, 0x48)?)?)).ok();
+    report.outcome = "refused";
     if refused(set.generation, model) {
         return Ok(None);
     }
     let Some(rig) = set.body_rigs.get(&model) else {
         if set.definitions.contains_key(&(model as u16)) {
+            report.outcome = "no_rig";
             crate::gap::once(format_args!("own body: model {model:#x} has no head or neck node; no body drawn"));
         } else {
+            report.outcome = "unloaded";
             WANTED.store(model, Ordering::Relaxed);
         }
         return Ok(None);
     };
     let count = rig.nodes.len();
+    report.rig_nodes = count;
     let mut nodes = match &new_row {
         Some(row) => row
             .bytes
@@ -187,28 +230,43 @@ pub(super) fn prepare(
             (0..count.min(64) as u32).map(|i| palette::matrix(mem, at(pose, i * MATRIX_SIZE)?, i, false)).collect::<Result<Vec<_>>>()?
         }
     };
+    let unit = nodes.clone();
     if nodes.len() != count || nodes.iter().any(|n| !n.is_finite()) {
+        report.outcome = "node_count";
+        report.detail = Some(format!("the rig has {count} nodes, the unit's pose {} finite ones", nodes.len()));
         crate::gap::once(format_args!("own body: model {model:#x} has {count} nodes, the unit's pose {} finite ones; no body drawn", nodes.len()));
         return Ok(None);
     }
     let facing = m.vec3(at(unit_body, 0x70)?)?;
     let hide_arms = [placement.arm_drawn(false), placement.arm_drawn(true)];
+    let neck = rig.nodes.iter().position(|n| n.part == Some(BodyPart::Neck))
+        .or_else(|| rig.nodes.iter().position(|n| n.part == Some(BodyPart::Head)));
+    report.neck_target = neck.map(|neck| hand_pose::body::neck_target(nodes[neck].position, &anchor, &t));
     let posed = match hand_pose::body::pose(&mut nodes, rig, facing, &anchor, hide_arms, &t) {
         Ok(posed) => posed,
         Err(why) => {
+            report.outcome = "not_posed";
+            report.detail = Some(format!("{why:?}"));
+            hand_pose::body::describe(report, rig, &unit, &unit, anchor.head.position);
             crate::gap::once(format_args!("own body: model {model:#x} not posed: {why:?}"));
             return Ok(None);
         }
     };
+    report.drop = Some(posed.drop);
+    report.nearest = Some(posed.nearest);
+    report.moved = Some(posed.moved);
+    hand_pose::body::describe(report, rig, &unit, &nodes, anchor.head.position);
     if let Some(row) = &new_row
         && !write_row(scratch, row, owner, index)?
     {
+        report.outcome = "no_row_left";
         return Ok(None);
     }
     let pose = at(at(sections::FIRST_PERSON_MODELS, index * sections::FIRST_PERSON_STRIDE)?, 0xc)?;
     for (i, node) in nodes.iter().enumerate() {
         write_node(scratch, at(pose, i as u32 * MATRIX_SIZE)?, node)?;
     }
+    report.outcome = "drawn";
     DRAWN.store(model, Ordering::Relaxed);
     Ok(Some(Drawn { model, moved: posed.moved, nodes }))
 }

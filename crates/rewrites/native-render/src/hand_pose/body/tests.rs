@@ -273,3 +273,29 @@ fn a_body_with_no_neck_or_head_or_another_node_count_is_left_alone() {
     let mut nodes = vec![at([0.0; 3]); 3];
     assert_eq!(pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &anchor(), [true, true], &OwnBody::default()), Err(NotPosed::NoNeck));
 }
+
+#[test]
+fn the_report_names_each_nodes_part_fold_and_positions_and_bounds_the_skin() {
+    let rig = rig();
+    let unit = pose_nodes();
+    let mut nodes = unit.clone();
+    let a = anchor();
+    pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &a, [true, true], &OwnBody::default()).unwrap();
+    let mut r = Report { outcome: "drawn", ..Report::default() };
+    describe(&mut r, &rig, &unit, &nodes, a.head.position);
+    assert_eq!(r.nodes.len(), SKELETON.len());
+    assert_eq!((r.nodes[HEAD].part, r.nodes[HEAD].folded), (Some(BodyPart::Head), true));
+    assert_eq!((r.nodes[PELVIS].part, r.nodes[PELVIS].folded, r.nodes[PELVIS].parent), (Some(BodyPart::Torso), false, None));
+    assert_eq!((r.nodes[L_ANKLE].unit, r.nodes[L_ANKLE].drawn), (unit[L_ANKLE].position, nodes[L_ANKLE].position));
+    let (lo, hi) = (r.skin_min.unwrap(), r.skin_max.unwrap());
+    assert_eq!(r.skin_count, rig.skin.len());
+    // The skin hangs below the eye, the ankle's vertex lowest.
+    assert!(hi[2] < 0.0 && lo[2] < -0.5, "{lo:?} {hi:?}");
+    let low = drawn(&rig, &nodes).iter().map(|p| p[2] - a.head.position[2]).fold(f32::INFINITY, f32::min);
+    assert!((lo[2] - low).abs() < 1e-6);
+    // Published, then the walk's draw added, read back whole.
+    publish(r.clone());
+    publish_draw(vec![(3, 1)], Some(true));
+    let back = report().unwrap();
+    assert_eq!((back.drawn_parts, back.instance_posed, back.nodes), (vec![(3, 1)], Some(true), r.nodes));
+}
