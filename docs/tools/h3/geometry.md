@@ -99,7 +99,7 @@ Instance collision cannot join the structure BSP: Halo 2's surface and edge indi
 
 ### Instance physics
 
-The engine reaches an instance's Havok shape through the definition: the query's key filter hands the transform shape the collection at `[definition + 0xb4]` with its tree at `+0x40` ([collision-queries-entries.md](../../rewrites/sim-collision/collision-queries-entries.md), entry J's collection table). That is a block at `definition+0xb0` of one `0x70` slot, the same slot a `coll` permutation carries per BSP ([collision.md](../../formats/tags/collision.md), "BSP physics"): a Havok shape over the definition's BSP (box at `+0x10` and `+0x20`, the MOPP wrapper at `+0x40`, the code at `+0x64` keying each surface by index, the tag's own datum at `+0x30`). `write_instances` writes one per definition with `h1convert::bsp_physics::slot` (shared with `h1objects::coll`), so the Halo 2 sim collides with an instance as it does with retail instanced geometry: the cluster's instance MOPP names the placement, the placement's transform takes the ray into the definition, the definition's BSP and slot answer. The slot's transform has no scale ([`Losses::scaled_placements`](#losses)).
+The engine reaches an instance's Havok shape through the definition: the query's key filter hands the transform shape the collection at `[definition + 0xb4]` with its tree at `+0x40` ([collision-queries-entries.md](../../rewrites/sim-collision/collision-queries-entries.md), entry J's collection table). That is a block at `definition+0xb0` of one `0x70` slot, the same slot a `coll` permutation carries per BSP ([collision.md](../../formats/tags/collision.md), "BSP physics"): a Havok shape over the definition's BSP (box at `+0x10` and `+0x20`, the MOPP wrapper at `+0x40`, the code at `+0x64` keying each surface by index, the tag's own datum at `+0x30`). `write_instances` writes one per definition with `h1convert::bsp_physics::slot` (shared with `h1objects::coll`), so the Halo 2 sim collides with an instance as it does with retail instanced geometry: the cluster's instance MOPP names the placement, the placement's transform takes the ray into the definition, the definition's BSP and slot answer. The Havok instance transform has no scale (entry J), so a collidable placement whose scale is not 1 (141 of Guardian's 479) takes a copy of its definition scaled to match (`Definition::scaled`: vertices and plane and 2D-node distances times the scale; the MOPP and slot are built from the copy), one per distinct (definition, scale), and is written with scale 1. The render geometry is baked at the placement's scale and is not touched. `Converted::scaled_definitions` counts the copies.
 
 ### Losses
 
@@ -109,7 +109,6 @@ The engine reaches an instance's Havok shape through the definition: the query's
 |---|---|---|
 | surface flag `slip` (`0x40`), structure and definitions separately | Halo 2's surface has no such flag | `losses.structure.slip`, `losses.definitions.slip` |
 | surface flag `plane negated` (`0x80`) | Halo 2 keeps the sign in the plane word | `plane_negated`, same places |
-| collidable placements with scale other than 1 | the Havok instance transform has no scale (entry J) | `losses.scaled_placements` |
 
 ## Interfaces
 

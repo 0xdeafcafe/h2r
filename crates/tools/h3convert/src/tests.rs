@@ -458,6 +458,37 @@ fn halo2_globals() -> Vec<String> {
     v
 }
 
+/// Halo 2's global material names, from the Halo 2 disc's `beavercreek.map`
+/// (`$H2_DISC`, else `disc/halo2.iso`), for the disc tier.
+fn disc_halo2_globals() -> Vec<String> {
+    use std::io::{BufReader, Cursor};
+    let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let disc = std::env::var_os("H2_DISC").map(std::path::PathBuf::from).unwrap_or_else(|| {
+        [here.join("../../../disc/halo2.iso"), here.join("../../../../../../disc/halo2.iso")]
+            .into_iter()
+            .find(|p| p.exists())
+            .expect("the Halo 2 disc: set H2_DISC")
+    });
+    let mut iso = xiso::Xiso::open(BufReader::new(std::fs::File::open(&disc).unwrap())).unwrap();
+    let e = iso
+        .entries()
+        .unwrap()
+        .into_iter()
+        .find(|e| {
+            e.path
+                .rsplit(['/', '\\'])
+                .next()
+                .is_some_and(|f| f.eq_ignore_ascii_case("beavercreek.map"))
+        })
+        .expect("beavercreek.map on the Halo 2 disc");
+    let bytes = iso.read(&e).unwrap();
+    let mut map = map::Map::from_reader(Cursor::new(bytes)).unwrap();
+    let meta = tags::object::Metadata::read(&mut map).unwrap();
+    let names = h1convert::materials::global_materials(&mut map, &meta).unwrap();
+    assert!(names.len() > 100, "{} global materials", names.len());
+    names
+}
+
 /// The default placement of the invented floor: two above the origin.
 fn above_origin() -> Placement {
     Placement {
@@ -534,6 +565,7 @@ fn invented(place: Placement) -> structure::Converted {
         },
         flipped: false,
         losses: Losses::default(),
+        scaled_definitions: 0,
     }
 }
 
@@ -772,6 +804,29 @@ fn trace_written(
     best
 }
 
+/// A scaled placement takes a scaled copy of its definition: the copy's
+/// BSP, with the placement at scale 1, answers where the scaled floor is.
+#[test]
+fn a_scaled_definition_collides_at_its_scale() {
+    let c = invented(above_origin());
+    let big = c.definitions[0].scaled(3.0);
+    assert!(close(big.radius, 3.0) && close3(big.centre, [1.5, 1.5, 0.0]));
+    let hit = h1convert::query::first_hit(&big.collision, [2.5, 2.5, 1.0], [2.5, 2.5, -1.0]);
+    assert!((hit.unwrap() - 0.5).abs() < 1e-6);
+    assert!(collision::worst_plane_fit(&big.collision).unwrap() < 1e-6);
+    // A floor at z = 0.5 doubled is at z = 1.
+    let mut tall = c.definitions[0].clone();
+    for p in &mut tall.collision.planes {
+        p.0[3] = 0.5;
+    }
+    for v in &mut tall.collision.vertices {
+        v.point[2] = 0.5;
+    }
+    let up = tall.scaled(2.0);
+    let hit = h1convert::query::first_hit(&up.collision, [0.5, 0.5, 2.0], [0.5, 0.5, 0.0]);
+    assert!((hit.unwrap() - 0.5).abs() < 1e-6, "the plane at z = 1");
+}
+
 /// The floor placed rotated a quarter turn and moved: a segment over the
 /// moved floor hits it, one over the floor's own definition space does not,
 /// and the Havok shape's MOPP keys the floor's surface.
@@ -949,11 +1004,7 @@ fn disc_guardian_converts_with_the_source_s_triangles_and_vertices() {
             .all(|v| v.lightmap.iter().all(|x| (0.0..=1.0).contains(x)))
     );
     // The store tags lay out.
-    // Every Guardian material name stands for itself here: the table is
-    // the next test's.
-    let mut globals = halo2_globals();
-    globals.extend(c.collision_materials.iter().map(|m| m.global_name.clone()));
-    let [sbsp, ltmp] = c.to_store(&globals).unwrap();
+    let [sbsp, ltmp] = c.to_store(&disc_halo2_globals()).unwrap();
     assert_eq!(
         sbsp.tag.key.path,
         "halo3\\levels\\multi\\guardian\\guardian"
@@ -1069,9 +1120,16 @@ fn disc_guardian_collision_materials_map_to_halo_2_global_materials() {
     names.sort_unstable();
     names.dedup();
     eprintln!("guardian's global material names: {names:?}");
-    let globals = halo2_globals();
+    let globals = disc_halo2_globals();
+    // Every table target is a global material of the Halo 2 disc.
+    for (_, to) in crate::materials::TABLE {
+        assert!(globals.iter().any(|g| g == to), "{to} is not a Halo 2 global material");
+    }
     let got = crate::materials::indices(&names, &globals);
     assert!(got.is_ok(), "{}", got.unwrap_err());
+    for n in &names {
+        eprintln!("  {n:?} -> {:?}", crate::materials::halo2_name(n, &globals));
+    }
 }
 
 /// Guardian's instances carry what Halo 2's engine and Havok need, read back
@@ -1083,10 +1141,12 @@ fn disc_guardian_collision_materials_map_to_halo_2_global_materials() {
 #[ignore = "reads the Halo 3 disc ($H3_ISO)"]
 fn disc_guardian_resolves_instances_through_the_written_sbsp() {
     let Some(c) = guardian() else { return };
-    eprintln!("losses: {:?}", c.losses);
-    let mut globals = halo2_globals();
-    globals.extend(c.collision_materials.iter().map(|m| m.global_name.clone()));
-    let w = c.written(&globals).unwrap();
+    eprintln!("losses: {:?}; scaled copies: {}", c.losses, c.scaled_definitions);
+    assert!(
+        c.placements.iter().all(|p| !p.collidable() || (p.scale - 1.0).abs() <= 1e-4),
+        "a collidable placement keeps a scale"
+    );
+    let w = c.written(&disc_halo2_globals()).unwrap();
     let defs = child(&w.root, 0x138);
     let mut slots = 0;
     for (i, d) in c.definitions.iter().enumerate() {
@@ -1113,7 +1173,7 @@ fn disc_guardian_resolves_instances_through_the_written_sbsp() {
     }
     assert_eq!(slots, c.definitions.len());
     let (mut tried, mut hit, mut physics) = (0, 0, 0);
-    for p in c.placements.iter().filter(|p| p.collidable()).step_by(11) {
+    for (i, p) in c.placements.iter().enumerate().filter(|(_, p)| p.collidable()).step_by(11) {
         let d = &c.definitions[p.definition as usize];
         for s in floors(&d.collision).into_iter().take(1) {
             let m = p.point(centroid(&d.collision, s));
@@ -1125,6 +1185,16 @@ fn disc_guardian_resolves_instances_through_the_written_sbsp() {
             if let Some((_, keys)) = trace_written(&c, &w, a, b) {
                 hit += 1;
                 physics += usize::from(!keys.is_empty());
+            } else {
+                // Why: no leaf at the segment (solid in the structure BSP),
+                // the placement in no cluster's list, or the BSP missed.
+                eprintln!(
+                    "miss: placement {i} definition {} leaf {} listed {} in-memory hit {}",
+                    p.definition,
+                    h1convert::query::leaf_at(&c.collision, a).is_some(),
+                    c.cluster_placements.iter().any(|l| l.contains(&(i as u16))),
+                    h1convert::query::first_hit(&d.collision, p.inverse(a), p.inverse(b)).is_some(),
+                );
             }
         }
     }

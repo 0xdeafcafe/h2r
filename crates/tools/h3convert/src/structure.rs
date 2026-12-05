@@ -124,9 +124,6 @@ pub struct Losses {
     pub structure: collision::Dropped,
     /// Surface flag bits of the instanced geometry definitions' BSPs.
     pub definitions: collision::Dropped,
-    /// Collidable placements whose scale is not 1: Halo 2's Havok instance
-    /// transform has no scale.
-    pub scaled_placements: usize,
 }
 
 /// An instanced geometry definition: its collision and where it sits.
@@ -163,6 +160,30 @@ pub struct Placement {
     pub sphere: ([f32; 3], f32),
     /// Index into the lighting tag's `per_instance_lightmap_texcoords`, -1 none.
     pub lightmap_texcoords: i16,
+}
+
+impl Definition {
+    /// The definition with its collision and sphere scaled by `s` about
+    /// the origin: Halo 2's Havok instance transform has no scale, so a
+    /// scaled placement points at a scaled copy with scale 1.
+    pub fn scaled(&self, s: f32) -> Definition {
+        let mut d = self.clone();
+        d.centre = d.centre.map(|v| v * s);
+        d.radius *= s;
+        for v in &mut d.collision.vertices {
+            v.point = v.point.map(|x| x * s);
+        }
+        // A plane's normal is unchanged; its distance scales.
+        for p in &mut d.collision.planes {
+            p.0[3] *= s;
+        }
+        // A 2D node's line `a*x + b*y - d` is in the surface plane's
+        // projection; its distance scales likewise.
+        for n in &mut d.collision.nodes_2d {
+            n.plane[2] *= s;
+        }
+        d
+    }
 }
 
 impl Placement {
@@ -265,6 +286,9 @@ pub struct Converted {
     pub flipped: bool,
     /// What the collision could not carry.
     pub losses: Losses,
+    /// Definitions added as scaled copies for the collidable placements
+    /// whose scale is not 1 ([`Definition::scaled`]).
+    pub scaled_definitions: usize,
 }
 
 pub(crate) fn int(s: &Struct, name: &str) -> Result<i64> {
@@ -662,6 +686,36 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
     }
     sections.extend(spill);
 
+    // A collidable placement with a scale other than 1 takes a copy of its
+    // definition scaled to match, one per distinct (definition, scale),
+    // and scale 1: the Havok instance transform has no scale. The render
+    // geometry is already baked at the placement's scale.
+    let mut definitions = definitions;
+    let mut placements = placements;
+    let mut copies: BTreeMap<(i16, u32), i16> = BTreeMap::new();
+    for p in placements.iter_mut() {
+        let Some(d) = definitions.get(p.definition as usize) else {
+            continue;
+        };
+        if !p.collidable() || d.collision.surfaces.is_empty() || (p.scale - 1.0).abs() <= 1e-4 {
+            continue;
+        }
+        let at = match copies.get(&(p.definition, p.scale.to_bits())) {
+            Some(&at) => at,
+            None => {
+                let at = i16::try_from(definitions.len())
+                    .map_err(|_| invalid("over 32767 instanced geometry definitions"))?;
+                let copy = d.scaled(p.scale);
+                definitions.push(copy);
+                copies.insert((p.definition, p.scale.to_bits()), at);
+                at
+            }
+        };
+        p.definition = at;
+        p.scale = 1.0;
+    }
+    let scaled_definitions = copies.len();
+
     // Each cluster's instance MOPP keys the collidable placements whose
     // sphere box reaches its box.
     let mut cluster_placements = vec![Vec::new(); sections.len()];
@@ -673,7 +727,6 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         if !collides {
             continue;
         }
-        losses.scaled_placements += usize::from((p.scale - 1.0).abs() > 1e-4);
         let (c, r) = p.sphere;
         for (k, b) in cluster_boxes.iter().enumerate() {
             if (0..3).all(|a| c[a] + r >= b[2 * a] && c[a] - r <= b[2 * a + 1]) {
@@ -716,6 +769,7 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         source,
         flipped,
         losses,
+        scaled_definitions,
     })
 }
 
