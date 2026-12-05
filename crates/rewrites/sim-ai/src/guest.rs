@@ -249,11 +249,21 @@ impl<T: RecordImage> sim_world::Source<T> for InPlace<T> {
             .unwrap_or_else(|e| e.into_inner())
             .clone()
             .unwrap_or_else(|| panic!("sim-ai: {} slot {index} is in place and no guest reader is set", self.array));
-        let mut bytes = vec![0u8; T::SIZE];
+        // The bytes go through one buffer the thread keeps, not one allocated a load.
+        let mut bytes = LOAD_BUF.with(|b| b.take());
+        bytes.clear();
+        bytes.resize(T::SIZE, 0);
         let at = self.data.wrapping_add(u32::from(index) * T::SIZE as u32);
         reader(at, &mut bytes).unwrap_or_else(|f| panic!("sim-ai: {} slot {index}: {f:?}", self.array));
-        T::from_retail(&bytes)
+        let record = T::from_retail(&bytes);
+        LOAD_BUF.with(|b| b.set(bytes));
+        record
     }
+}
+
+thread_local! {
+    /// The buffer an in-place slot is loaded through ([`InPlace`]), kept between loads.
+    static LOAD_BUF: std::cell::Cell<Vec<u8>> = const { std::cell::Cell::new(Vec::new()) };
 }
 
 /// How a pool takes the guest's records.
@@ -403,6 +413,8 @@ pub struct Watched {
     /// The swarm spawners' address and the records the guest held there at the last read or
     /// scatter: a scatter of records equal to them touches neither the guest nor an encoding.
     spawners: Option<(u32, Vec<SwarmSpawner>)>,
+    /// The flock tables' bytes the store's tables were decoded from; empty before a read.
+    flock_tables: Vec<u8>,
 }
 
 /// The blocks a crossing reads and scatters: the globals, player slots, dialogue, path references
@@ -495,8 +507,79 @@ fn read_salts<M: Mem + ?Sized>(
     Ok(salts)
 }
 
+/// Records a watched crossing carried over from the pool it read again, for the tests and the
+/// profiles ([`retain_records`]).
+pub static RECORDS_KEPT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Moves the records `held` had loaded into `pool`, the same array read again, for the slots whose
+/// element `unwritten` vouches for (docs/rewrites/sim-ai/ai-boundary.md, "Two copies, one
+/// state"): the guest holds those elements as `held` loaded them, so the record stays loaded and
+/// is not read and decoded again when a port next touches it. Nothing is kept when the array moved
+/// (another data address, capacity or stride). A debug build checks each kept record against the
+/// guest's element.
+fn retain_records<T: RecordImage + 'static, M: Mem + ?Sized>(
+    m: &M,
+    pool: &mut Pool<T>,
+    mut held: Pool<T>,
+    was: PoolPlace,
+    now: PoolPlace,
+    unwritten: &dyn sim_objects::Unwritten,
+) {
+    if was.data != now.data || was.capacity != now.capacity || was.stride != now.stride || now.data == 0 {
+        return;
+    }
+    let stride = now.stride;
+    let kept = pool.keep_loaded(&mut held, |slot| unwritten.unwritten(now.data.wrapping_add(u32::from(slot) * stride), stride));
+    RECORDS_KEPT.fetch_add(kept as u64, std::sync::atomic::Ordering::Relaxed);
+    if cfg!(debug_assertions) && kept != 0 {
+        for slot in 0..pool.high_water() as u16 {
+            let Some(record) = pool.handle_at(slot).and_then(|h| pool.get_loaded(h)) else { continue };
+            let mut guest = vec![0u8; stride as usize];
+            if m.read_bytes(now.data.wrapping_add(u32::from(slot) * stride), &mut guest).is_ok() {
+                let skip = T::SALT_BYTES;
+                assert!(record.to_retail()[skip..] == guest[skip..], "a kept {} record differs from the guest's slot {slot}", T::NAME);
+            }
+        }
+    }
+}
+
+/// `bytes` into the guest at `at` where they differ from what it holds there, one store per run
+/// of differing bytes (runs closer than [`RUN_GAP`] joined): the arena ends as a whole store
+/// leaves it, and a record the port borrowed and left as it was writes nothing, so its pages stay
+/// unwritten for the next watched crossing ([`Ai::refresh_with`]).
+fn store_runs<M: MemMut + ?Sized>(m: &mut M, at: u32, bytes: &[u8]) -> Result<(), Fault> {
+    let mut held = take_buf(bytes.len());
+    m.read_bytes(at, &mut held)?;
+    let mut i = 0;
+    let r = loop {
+        let Some(start) = (i..bytes.len()).find(|&j| held[j] != bytes[j]) else { break Ok(()) };
+        let mut end = start + 1;
+        let mut same = 0;
+        let mut j = end;
+        while j < bytes.len() && same < RUN_GAP {
+            if held[j] != bytes[j] {
+                end = j + 1;
+                same = 0;
+            } else {
+                same += 1;
+            }
+            j += 1;
+        }
+        if let Err(f) = m.write_bytes(at.wrapping_add(start as u32), &bytes[start..end]) {
+            break Err(f);
+        }
+        i = end;
+    };
+    give_buf(held);
+    r
+}
+
+/// Equal bytes between two changed ones that [`store_runs`] still stores in one run.
+const RUN_GAP: usize = 16;
+
 /// The dirty slots of `pool` into the guest's array at `at`, then the header words; the pool is
-/// clean after. A pool whose array the guest has not made is left as it is.
+/// clean after. A pool whose array the guest has not made is left as it is. Each element, bitmap
+/// word and header word is stored only where it differs from the guest's ([`store_runs`]).
 fn scatter_pool<T: RecordImage + Record, M: MemMut + ?Sized>(m: &mut M, at: u32, pool: &Pool<T>) -> Result<(), Fault> {
     let dirty = pool.dirty_slots();
     let addr = global(&*m, at)?;
@@ -522,7 +605,8 @@ fn scatter_pool<T: RecordImage + Record, M: MemMut + ?Sized>(m: &mut M, at: u32,
         let slot = u32::from(slot);
         let element = data.wrapping_add(slot * stride);
         let word_at = bitmap.wrapping_add((slot >> 5) * 4);
-        let mut word = Off::<u32>::new(0).read(&*m, word_at)?;
+        let held_word = Off::<u32>::new(0).read(&*m, word_at)?;
+        let mut word = held_word;
         let live = pool.handle_at(slot as u16);
         if live.is_some_and(|h| pool.get_loaded(h).is_none()) {
             // A live slot never loaded is the guest's record already.
@@ -532,23 +616,31 @@ fn scatter_pool<T: RecordImage + Record, M: MemMut + ?Sized>(m: &mut M, at: u32,
             Some((h, record)) => {
                 let mut bytes = record.to_retail();
                 bytes[..2].copy_from_slice(&h.salt().to_le_bytes());
-                m.write_bytes(element, &bytes)?;
+                store_runs(m, element, &bytes)?;
                 word |= 1 << (slot & 31);
             }
             None => {
-                m.write_bytes(element, &[0, 0])?;
+                store_runs(m, element, &[0, 0])?;
                 word &= !(1 << (slot & 31));
             }
         }
-        m.write_bytes(word_at, &word.to_le_bytes())?;
+        if word != held_word {
+            m.write_bytes(word_at, &word.to_le_bytes())?;
+        }
     }
-    // The allocation state's four fields are adjacent: one store when the memory allows it.
+    // The allocation state's four fields are adjacent: one store when the memory allows it, and
+    // none when the guest holds them already.
+    const STATE: [(u32, u32); 4] = [(0x34, 4), (0x38, 4), (0x3c, 4), (0x40, 2)];
     let mut head = [0u8; 0x42];
     head[0x34..0x38].copy_from_slice(&(pool.free_scan_start() as i32).to_le_bytes());
     head[0x38..0x3c].copy_from_slice(&(pool.high_water() as i32).to_le_bytes());
     head[0x3c..0x40].copy_from_slice(&(pool.len() as i32).to_le_bytes());
     head[0x40..0x42].copy_from_slice(&pool.next_salt().to_le_bytes());
-    m.write_fields(addr, &head, &[(0x34, 4), (0x38, 4), (0x3c, 4), (0x40, 2)])?;
+    let mut held = [0u8; 0x42];
+    m.read_fields(addr, &mut held, &STATE)?;
+    if held[0x34..0x42] != head[0x34..0x42] {
+        m.write_fields(addr, &head, &STATE)?;
+    }
     pool.clear_dirty();
     Ok(())
 }
@@ -755,6 +847,7 @@ impl Ai {
             .filter(|p| p.addr != 0)
             .flat_map(|p| p.ranges())
             .chain(self.watched.blocks.iter().filter(|b| b.addr != 0).map(|b| (b.addr, b.image.len() as u32)))
+            .chain(self.watched.spawners.iter().map(|(at, records)| (*at, (records.len() * SwarmSpawner::SIZE) as u32)))
             .filter(|&(_, len)| len != 0)
             .map(|(a, len)| (a, a.saturating_add(len)))
             .reduce(|(a, b), (c, d)| (a.min(c), b.max(d)))
@@ -784,10 +877,18 @@ impl Ai {
                     POOLS_KEPT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 } else {
                     POOLS_READ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    (self.$field, self.watched.places[i]) = match import_pool(&g, $name, $at, take)? {
-                        Some((p, place)) => (p, place),
+                    // The records the store had loaded stay loaded for the slots whose element no
+                    // store reached: a write to one actor does not cost the others their loads.
+                    let retain = keep.filter(|_| place.addr != 0 && !self.$field.is_dirty());
+                    let (pool, now) = match import_pool(&g, $name, $at, take)? {
+                        Some((p, now)) => (p, now),
                         None => (Pool::new(self.$field.capacity(), $seed), PoolPlace::default()),
                     };
+                    let held = std::mem::replace(&mut self.$field, pool);
+                    if let Some(u) = retain {
+                        retain_records(m, &mut self.$field, held, place, now, u);
+                    }
+                    self.watched.places[i] = now;
                 }
             };
         }
@@ -851,7 +952,16 @@ impl Ai {
         // The spawners: five records in one block, read as one span when the memory allows it,
         // else a record at a time.
         let spawners = g.pointer(at::SWARM_SPAWNERS)?;
-        if spawners != 0 {
+        // Records the guest left alone since the store last read or scattered them are kept, as a
+        // block is.
+        let spawners_kept = keep.is_some_and(|u| {
+            matches!(&self.watched.spawners, Some((held, records)) if *held == spawners && spawners != 0
+                && *records == self.swarm_spawners
+                && u.unwritten(spawners, (records.len() * SwarmSpawner::SIZE) as u32))
+        });
+        if spawners_kept {
+            BLOCKS_KEPT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        } else if spawners != 0 {
             let n = self.swarm_spawners.len();
             let mut bytes = vec![0u8; n * SwarmSpawner::SIZE];
             let fields: Vec<(u32, u32)> =
@@ -874,9 +984,15 @@ impl Ai {
         self.word_4686c4 = g.get::<i16>(at::WORD_4686C4)?;
         self.current_actor = g.pointer(at::CURRENT_ACTOR)?;
         self.word_4f5768 = g.get::<i16>(at::WORD_4F5768)?;
-        let mut tables = vec![0u8; FLOCK_TABLE_BYTES];
-        m.read_bytes(at::FLOCK_TABLES, &mut tables)?;
-        self.flock_tables = tables_from(&tables);
+        // The tables the guest's init built: decoded again only when their bytes changed.
+        let mut tables = take_buf(FLOCK_TABLE_BYTES);
+        let read = m.read_bytes(at::FLOCK_TABLES, &mut tables);
+        if read.is_ok() && tables != self.watched.flock_tables {
+            self.flock_tables = tables_from(&tables);
+            self.watched.flock_tables.clone_from(&tables);
+        }
+        give_buf(tables);
+        read?;
         self.limits_from_pools();
         debug_assert_eq!(index, POOLS);
         Ok(())
@@ -1195,17 +1311,24 @@ mod tests {
 
     use super::*;
 
-    /// Guest memory with an `Ai` of three clumps (the middle one freed) laid out and scattered,
-    /// and the process's reader over it.
-    fn laid() -> Arc<Mutex<FlatRam>> {
-        let mut ai = Ai::new();
-        let mut handles = Vec::new();
-        for first in [7u32, 8, 9] {
-            let mut c = Clump::default();
-            c.set_first_actor(first);
-            handles.push(ai.clumps.alloc(c).expect("room"));
+    /// Guest memory with a laid-out `Ai`, and the process's reader over it for the test's length:
+    /// the reader is the process's, so the tests that set it run one at a time.
+    struct Laid {
+        mem: Arc<Mutex<FlatRam>>,
+        _serial: MutexGuard<'static, ()>,
+    }
+
+    impl std::ops::Deref for Laid {
+        type Target = Mutex<FlatRam>;
+        fn deref(&self) -> &Mutex<FlatRam> {
+            &self.mem
         }
-        ai.clumps.free(handles[1]).expect("live");
+    }
+
+    /// `ai` laid out and scattered, and the process's reader over it.
+    fn lay(mut ai: Ai) -> Laid {
+        static SERIAL: Mutex<()> = Mutex::new(());
+        let serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let mut ram = FlatRam::new(0x0040_0000, 0x0040_0000);
         let mut heap = 0x0060_0000;
         ai.lay_out(&mut ram, &mut heap).expect("lay out");
@@ -1214,7 +1337,106 @@ mod tests {
         let mem = Arc::new(Mutex::new(ram));
         let read = Arc::clone(&mem);
         set_reader(Arc::new(move |addr, buf| read.lock().unwrap().read_bytes(addr, buf)));
-        mem
+        Laid { mem, _serial: serial }
+    }
+
+    /// Guest memory with an `Ai` of three clumps (the middle one freed) laid out and scattered,
+    /// and the process's reader over it.
+    fn laid() -> Laid {
+        let mut ai = Ai::new();
+        let mut handles = Vec::new();
+        for first in [7u32, 8, 9] {
+            let mut c = Clump::default();
+            c.set_first_actor(first);
+            handles.push(ai.clumps.alloc(c).expect("room"));
+        }
+        ai.clumps.free(handles[1]).expect("live");
+        lay(ai)
+    }
+
+    /// Four actors (units 10 to 13) laid out and scattered: each `0x888` bytes, so slots 0 and 3
+    /// share no page.
+    fn laid_actors() -> Laid {
+        let mut ai = Ai::new();
+        for unit in [10u32, 11, 12, 13] {
+            let mut a = Actor::from_retail(&vec![0u8; Actor::SIZE]);
+            a.set_unit(unit);
+            ai.actors.alloc(a).expect("room");
+        }
+        lay(ai)
+    }
+
+    /// Where actor slot `slot`'s element lies in `mem`.
+    fn actor_at(mem: &FlatRam, slot: u16) -> u32 {
+        let header = global(mem, at::ACTORS).expect("laid out");
+        DatumArray::at(header).data(mem).expect("laid out") + u32::from(slot) * Actor::SIZE as u32
+    }
+
+    /// A pool the guest wrote one element of is read again, and the records the store had loaded
+    /// on pages no store reached stay loaded: not read or decoded again, and equal to the guest's.
+    /// The written slot's record is the guest's when next touched.
+    #[test]
+    fn a_watched_refresh_keeps_the_records_on_pages_the_guest_left_alone() {
+        use std::sync::atomic::Ordering::Relaxed;
+        let mem = laid_actors();
+        let span = (0x0040_0000, 0x0080_0000);
+        let listed = |pages: Vec<u32>| sim_objects::ListedPages { span, pages };
+        let mut ai = Ai::new();
+        ai.refresh_with(&*mem.lock().unwrap(), &sim_objects::AnyWritten).expect("refresh");
+        let (first, last) = (ai.actors.handle_at(0).expect("live"), ai.actors.handle_at(3).expect("live"));
+        assert_eq!(ai.actors.get(first).expect("live").unit(), 10);
+        assert_eq!(ai.actors.get(last).expect("live").unit(), 13);
+        assert_eq!(ai.actors.loaded_count(), 2);
+        let before = mem.lock().unwrap().clone();
+        let at = actor_at(&mem.lock().unwrap(), 3) + 0x18;
+        mem.lock().unwrap().write_bytes(at, &77u32.to_le_bytes()).expect("store");
+        let pages = changed_pages(&before, &mem.lock().unwrap());
+        let (read, kept) = (POOLS_READ.load(Relaxed), RECORDS_KEPT.load(Relaxed));
+        ai.refresh_with(&*mem.lock().unwrap(), &listed(pages)).expect("refresh");
+        assert!(POOLS_READ.load(Relaxed) > read, "the actors were read again");
+        assert!(RECORDS_KEPT.load(Relaxed) > kept);
+        assert!(ai.actors.get_loaded(first).is_some(), "slot 0 lies on pages no store reached");
+        assert!(ai.actors.get_loaded(last).is_none(), "slot 3 was written");
+        assert_eq!(ai.actors.get(last).expect("live").unit(), 77);
+        let mut whole = Ai::new();
+        whole.import(&*mem.lock().unwrap()).expect("import");
+        assert_eq!(ai.encode(), whole.encode());
+        // A pool with a write of its own keeps nothing: the guest's copy replaces it.
+        ai.actors.get_mut(first).expect("live").set_unit(5);
+        let before = mem.lock().unwrap().clone();
+        mem.lock().unwrap().write_bytes(at, &78u32.to_le_bytes()).expect("store");
+        let pages = changed_pages(&before, &mem.lock().unwrap());
+        ai.refresh_with(&*mem.lock().unwrap(), &listed(pages)).expect("refresh");
+        assert!(ai.actors.get_loaded(first).is_none());
+        assert_eq!(ai.actors.get(first).expect("live").unit(), 10);
+    }
+
+    /// A scatter stores only the bytes of a record that differ from the guest's: a record the port
+    /// borrowed and left as it was stores nothing, and a changed field stores that field's run
+    /// alone. The guest's bytes end as a whole store leaves them.
+    #[test]
+    fn a_scatter_stores_the_changed_bytes_of_a_record_alone() {
+        let mem = laid_actors();
+        let mut ai = Ai::new();
+        ai.refresh(&*mem.lock().unwrap()).expect("refresh");
+        let h = ai.actors.handle_at(2).expect("live");
+        ai.actors.get_mut(h).expect("live");
+        let mut logged = guest_layout::testing::Logged::new(mem.lock().unwrap().clone(), true);
+        ai.scatter(&mut logged).expect("scatter");
+        let writes: Vec<u32> = logged.log.borrow().iter().filter(|a| a.write).map(|a| a.addr).collect();
+        assert!(writes.is_empty(), "an unchanged record stored: {writes:x?}");
+        ai.actors.get_mut(h).expect("live").set_unit(99);
+        let element = actor_at(&mem.lock().unwrap(), 2);
+        let mut logged = guest_layout::testing::Logged::new(mem.lock().unwrap().clone(), true);
+        ai.scatter(&mut logged).expect("scatter");
+        let writes: Vec<u32> = logged.log.borrow().iter().filter(|a| a.write).map(|a| a.addr).collect();
+        assert!(!writes.is_empty() && writes.iter().all(|&a| (element + 0x18..element + 0x1c).contains(&a)), "stores: {writes:x?}");
+        // The arena is what the whole store gives.
+        let mut whole = mem.lock().unwrap().clone();
+        let mut bytes = ai.actors.get(h).expect("live").to_retail();
+        bytes[..2].copy_from_slice(&h.salt().to_le_bytes());
+        whole.write_bytes(element, &bytes).expect("store");
+        assert_eq!(logged.inner.bytes(), whole.bytes());
     }
 
     /// The pages whose bytes differ between two copies of the same memory.

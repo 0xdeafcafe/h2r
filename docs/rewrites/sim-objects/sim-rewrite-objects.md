@@ -596,6 +596,18 @@ A seam that hands the guest the objects and takes them back reads the
 table it holds again in place, not a fresh import. A crossing pays for
 what the guest wrote since the last read.
 
+The seams' upkeep is the larger part of the Rust side's time on the
+guest thread: on Delta 05a the AI entries' object reads after each
+callout took 3.0% of the guest thread (`ObjectReads::sync`) and 1.1%
+(`take`), and the AI's record imports, scatters and allocations most of
+its 9 to 11%, against under 2% for the AI's own work
+([2026-12-05-guest-tick-ranking.md](../sim-bridge/notes/2026-12-05-guest-tick-ranking.md),
+macOS `sample` of the `guest` thread). The design below reads again the
+rows a callee changed (the headers' shadow, the parts `is_current`
+asks of), and the AI's side keeps its loaded records across crossings
+and stores only the bytes a port changed
+([ai-boundary.md](../sim-ai/ai-boundary.md), "Two copies, one state").
+
 | Piece | Where | What it reads |
 |---|---|---|
 | `ObjectTable::resync_with` | `sim-objects/src/table.rs` | the array header (one read when the memory allows a plain span, [guest-layout.md](../../hooking/guest-layout/guest-layout.md), "Span accesses"), then one of two ways. Listed (`read_listed`), when the source lists the pages written (`Unwritten::written_pages`), the array is the one the last read indexed (data, bitmap and high water), and the headers, the bitmap and every body lie in the listed span: only the slots whose header, bitmap bit or body lies on a listed page are visited, through the page-to-slots index the last read built (`BodyIndex`). Otherwise all headers and the bitmap in two bulk reads, and every slot. A visited slot's body is read unless the source vouches for it; the allocation state and every slot the guest made, freed or gave another salt are taken in place (`Pool::sync_slot`, `Pool::sync_state`). `false` only for another array or a corrupt one: then a whole `import` |
@@ -603,7 +615,8 @@ what the guest wrote since the last read.
 | `BlockPool::resync` | `sim-objects/src/heap.rs` | the pool header in one read; with the pages listed and the blocks in the listed span, only the block headers on a listed page (`check_listed`), else each block header the source cannot vouch for, each in one 16-byte read, checked against the held list; the list walked again only when its shape changed |
 | `Unwritten`, `AnyWritten`, `WrittenPages` | `sim-objects/src/unwritten.rs` | the vouch: `true` only for a range the guest certainly did not write; `AnyWritten` vouches for nothing. A source may also list the virtual pages of a span the guest may have written (`written_pages`): every other byte of the span is unwritten |
 | `ObjectReads` | `sim-bridge/src/object_writes.rs` | a reader over one runtime write watch (`Guest::subscribe_writes`) on the span the headers, the bitmap, the bodies and the block headers sit on (`ObjectTable::read_span`, the pool's region): it drains the watch, reads a table again with the drain's pages as its `Unwritten`, and stamps the table with the drain's number in the process-wide sequence (`ObjectTable::read_at`) |
-| `ObjectTable::is_current` | `sim-objects/src/table.rs` | the read that is not made: the table has no write of its own, the array is the one it read (data address, capacity), its allocation state and the pool's are the table's (`agrees_with`), and the source vouches for the whole read span, the pool's region and its blocks. `ObjectReads` asks it only when the drain found no page written and vouches for the table; when it holds, no slot, bitmap word or block is read and the crossing counts `skipped` |
+| `ObjectTable::is_current` | `sim-objects/src/table.rs` | the read that is not made: the table has no write of its own, the array is the one it read (data address, capacity), its allocation state and the pool's are the table's (`agrees_with`), and the source vouches for each of the table's parts on its own: the headers, the bitmap, the bodies' extent, the pool's region and its blocks (from the list of pages written when the source lists them). A write to a page between the parts (another array in the watched span) is no write to the table. `ObjectReads` asks it whenever the watch vouches for the table; when it holds, no slot, bitmap word or block is read and the crossing counts `skipped` |
+| `HeaderShadow` | same | the guest's headers and bitmap words as the table last agreed with them: set by a whole read, kept by a listed read for the slots it visits and by `scatter_slots_at` for the slots it puts (a whole scatter or a failed read drops it). A listed read compares each listed page's headers and bitmap words with it in one read a page and visits only the slots whose header or bit changed, those whose body lies on a listed page, and live slots with no body read yet; without a shadow of the array, every slot on the page |
 | `EntryObjects` | same | the tables the AI's entries hold between calls (`run_entry`), and the entries' `ObjectReads`, which their callouts' reads share (`take_stores`, `object_writes::sync`) |
 | `import_object_table_watched` | `sim-bridge/src/world.rs` | the world table after a callout (`import_callout`, under `Callouts::call` and `call_shared`), over the world's own `ObjectReads` |
 | `ObjectTable::scatter_dirty_at` | `sim-objects/src/table.rs` | the write side: the dirty slots and block headers only (`scatter_slots_at`): the allocation state in one store, each live slot's guest header in one read, a block header in one store and the pool header in two, where the memory allows plain spans. A header or bitmap word already in the arena, and a body the merge would leave as the guest has it, is not stored (see below). Every seam scatter of a shared table goes through it (`store::scatter_objects_at`, `world::scatter_object_table`, the players seam) |
@@ -639,8 +652,21 @@ goes the other way: each drained physical range is taken back through the
 mappings the span lies in, so it costs the ranges written, not the span's
 pages, and a listed read costs the slots on those pages, not the array.
 
+A row of the object headers is 12 bytes, so a header page holds 341
+slots. A callee that wakes one object (`header |= 02`) or makes one
+writes a header page, and the listed read visits the slots whose
+header bytes differ from the shadow's, not the page's 341: a crossing
+reads again the rows the guest changed. Rows are found by comparing
+bytes, not by a list of what each lifted callee can write, so a callee
+no list covers is still read right.
+
+```
+drain lists page P ──► P holds headers? ──► read P's headers, compare with the shadow ──► visit the changed slots
+                  └──► P holds bodies?  ──► the slots the body index puts on P      ──┘
+```
+
 An entry's crossing in is then one drain, a few header reads and nothing
-else when the guest wrote no page of the watch since the table was read:
+else when the guest wrote no page of the table since it was read:
 the AI's behaviours that retail runs between two entries write the objects
 they move, so a crossing after one lists the slots on the pages written,
 and a crossing after an entry that changed no object finds the table

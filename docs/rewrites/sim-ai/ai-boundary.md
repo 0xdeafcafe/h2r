@@ -152,9 +152,11 @@ them in place (**Built**). A crossing moves no whole array:
 | `reading` | same | a crossing in (`Callouts::memory` in the row, the entry's `Cx` in `run_entry`) installs the reader over its `Cx` and holds the returned `Reading`; on the process's memory (`Cx::process_memory`, the runtime's) the reader stays after the crossing for a load outside one (a world save), on memory the entry owns (a harness's) the drop puts the previous reader back, so no entry handle outlives its entry |
 | `set_reader` | same | a harness's reader, over memory it keeps |
 | `Ai::import` | same | every record now (`Take::Whole`): the harnesses' read, whose memory is gone after it |
-| `Ai::refresh_with` | same | a watched crossing: a pool whose global names the array the last crossing read (`PoolPlace`), which holds no write of its own and whose header, elements and bitmap the `Unwritten` source vouches for, is kept as held, loaded records and all, and so is a block whose bytes the source vouches for (`Watched::blocks`); every other pool and block, and every word, as `Ai::refresh` reads it |
+| `Ai::refresh_with` | same | a watched crossing: a pool whose global names the array the last crossing read (`PoolPlace`), which holds no write of its own and whose header, elements and bitmap the `Unwritten` source vouches for, is kept as held, loaded records and all, and so is a block whose bytes the source vouches for (`Watched::blocks`) and the spawners (`Watched::spawners`); every other pool and block, and every word, as `Ai::refresh` reads it. The flock tables are read and decoded again only when their bytes changed (`Watched::flock_tables`) |
+| `retain_records`, `Pool::keep_loaded` | `sim-ai/src/guest.rs`, `sim-world/src/pool.rs` | a pool the watched crossing reads again (a page of its array was written) keeps the records the held pool had loaded for each slot whose salt is the same and whose element the source vouches for, when the array did not move and the pool holds no write of its own: one actor written does not cost the others their loads (`RECORDS_KEPT`). Debug builds check each kept record against the guest's element |
+| `scatter_pool`, `store_runs` | `sim-ai/src/guest.rs` | a dirty slot's element, its bitmap word and the allocation state are stored only where they differ from the guest's bytes, one store per run of changed bytes: the arena ends as a whole store leaves it, and a record a port borrowed (`get_mut`) and left as it was stores nothing, so its pages stay unwritten for the next watched crossing |
 | `Watched::blocks`, `scatter_block` | `sim-ai/src/guest.rs` | the seven blocks (the globals, player slots, dialogue, path references and the swarm, flock and script globals) with the bytes the guest held at the last read or scatter: a watched crossing keeps a block whose address is the held one and whose bytes `Unwritten` vouches for (`BLOCKS_KEPT`; they are part of `Ai::read_span`), and a scatter of a block that encodes to the held bytes stores nothing and reads nothing (`BLOCKS_SKIPPED`), else it compares with the guest's bytes and stores when they differ (`BLOCKS_COMPARED`). Debug builds check each kept or skipped block against the guest. A store's blocks equal its held bytes from each crossing in to the port's first write, and a port's change is scattered before any guest code runs (`GuestHost` scatters before each callout and reads back after), so the held bytes are the guest's at every scatter |
-| `Watched::spawners` | `sim-ai/src/guest.rs` | the five swarm spawners' address and records as the guest held them at the last read or scatter: a scatter of records equal to them neither encodes, reads nor stores (`SPAWNERS_SKIPPED`; debug builds check them against the guest), else it compares with the guest's bytes and stores when they differ. Every read of the store sets them, so a guest write the store has read is never skipped over |
+| `Watched::spawners` | `sim-ai/src/guest.rs` | the five swarm spawners' address and records as the guest held them at the last read or scatter: a watched crossing keeps them when the address and records are the held ones and the source vouches for their bytes (they are part of `Ai::read_span`); a scatter of records equal to them neither encodes, reads nor stores (`SPAWNERS_SKIPPED`; debug builds check them against the guest), else it compares with the guest's bytes and stores when they differ. Every read of the store sets them, so a guest write the store has read is never skipped over |
 | `AiReads` | `sim-bridge/src/ai_reads.rs` | the watched crossings in, one reader each for `run_entry` and a callout's seam (`import_ai_watched`): a write watch over every pool's array and every block (`Ai::read_span`), drained at each crossing; it vouches for a store any reader read at or after this reader's previous drain (`Watched::read_at`, a drain in the process-wide sequence of `sim-bridge/src/object_writes.rs`; a store read before a nested crossing's drain is read whole) |
 
 The crossings in are `enter` and `body` in `engine/src/ai_update/row.rs`,
@@ -165,11 +167,22 @@ seam and a callout's),
 a refresh drops what the pool held and loses nothing. `run_entry`'s
 crossing in, a row's callout and a port's callout (`take_stores`, over
 the entries' reader) keep the pools the guest left alone since
-that reader's last crossing (`AiReads`), loaded records and all, so a
-port that calls out between two actors does not read them again: the scatter stores a pool's
-valid byte, a block and the spawners only when the guest's bytes differ,
-so a crossing that wrote nothing to a pool leaves its pages unwritten. A slot never loaded
-is the guest's record already: the scatter skips it even when it is dirty.
+that reader's last crossing (`AiReads`), loaded records and all, and in a
+pool the guest wrote they keep each loaded record whose element's pages
+no store reached, so a port that calls out between two actors does not
+read them again: the scatter stores a record's changed bytes, a pool's
+valid byte and allocation state, a block and the spawners only when the
+guest's bytes differ, so a crossing that wrote nothing to a pool leaves
+its pages unwritten. A slot never loaded is the guest's record already:
+the scatter skips it even when it is dirty.
+
+```
+ crossing out                       guest code                 crossing in (watched)
+ store_runs: changed bytes only ──▶ stores land in the watch ──▶ pool untouched: kept whole
+                                                                 pool written: header, bitmap,
+                                                                 salts read; loaded records on
+                                                                 unwritten pages kept
+```
 
 A port's callout to a callee that reads and writes no store moves none:
 `x::call_level` sets `Args::storeless`, and `GuestHost::callout` then

@@ -188,10 +188,11 @@ impl ObjectReads {
         let g = m.machine_mut().expect("a memory with a machine lends it");
         let since = self.writes.drain(g);
         let vouched = vouches(since, table.read_at());
-        // No page of the watch was written since the table agreed with the guest: when the
-        // array and the allocation state are the table's too, there is nothing to read, and
-        // the walk over the slots, the bitmap and the pool is not made.
-        let current = vouched && self.writes.clean && {
+        // No page of the table's headers, bitmap, bodies or pool was written since the table
+        // agreed with the guest (a write elsewhere in the watched span, another array between
+        // them, is none): when the array and the allocation state are the table's too, there
+        // is nothing to read, and the walk over the slots, the bitmap and the pool is not made.
+        let current = vouched && {
             let guest: &Guest = g;
             let pages = Pages { writes: &self.writes, guest };
             table.is_current(guest as &dyn GuestMemory, &pages).unwrap_or(false)
