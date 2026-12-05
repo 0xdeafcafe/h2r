@@ -48,6 +48,7 @@ workspace_library(
     deps = [
         "//crates/extensions/agent-proto:agent-proto",
         "//crates/formats/font:font",
+        "//crates/formats/h1-contract:h1-contract",
         "//crates/formats/map:map",
         "//crates/formats/shaders:shaders",
         "//crates/formats/tags:tags",
@@ -86,6 +87,7 @@ workspace_test(
     deps = [
         "//crates/extensions/agent-proto:agent-proto",
         "//crates/formats/font:font",
+        "//crates/formats/h1-contract:h1-contract",
         "//crates/formats/map:map",
         "//crates/formats/shaders:shaders",
         "//crates/formats/tags:tags",
@@ -131,6 +133,7 @@ workspace_test(
     deps = [
         "//crates/extensions/agent-proto:agent-proto",
         "//crates/formats/font:font",
+        "//crates/formats/h1-contract:h1-contract",
         "//crates/formats/map:map",
         "//crates/formats/shaders:shaders",
         "//crates/formats/tags:tags",
