@@ -4129,6 +4129,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "h3-assets"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "gfx",
+ "h1-assets",
+ "h1store",
+ "h3map",
+ "map",
+ "tags",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "h3map"
 version = "0.1.0"
 dependencies = [

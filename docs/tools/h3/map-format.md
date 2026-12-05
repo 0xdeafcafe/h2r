@@ -59,7 +59,7 @@ A level's `play` names the shared maps its pages use; `disc::open_set` opens tho
 | stored | the page | stored size and recorded size agree |
 | Deflate | one raw Deflate stream (`flate2`, no zlib header) | inflated length equals the recorded size, one byte more or less is an error |
 
-`zone` lists resources (owner tag, type, a segment index); `play` lists externals, pages and segments. `ResourceEntry::parent` is a tag datum, salt high and index low, and resolves in the owning map's tag table. A segment's fields and the resource entry's three words are kept raw: slices 3 and 8 settle them.
+`zone` lists resources (owner tag, type, a segment index); `play` lists externals, pages and segments. `ResourceEntry::parent` is a tag datum, salt high and index low, and resolves in the owning map's tag table. A segment is 16 bytes: a required page and offset, and an optional page and offset (`Segment::required`, `Segment::optional`; [bitmaps.md](bitmaps.md) uses both). The resource entry's three words are kept raw: slice 8 settles them.
 
 ## Interfaces
 
@@ -91,7 +91,7 @@ Field layouts were re-derived from the retail files. Assembly's retail Halo 3 pl
 
 ## Not verified
 
-- The meaning of the page flags, the segment fields, the resource entry's flags and three words, and the page salt.
+- The meaning of the page flags, the segment's last four bytes, the resource entry's flags and three words, and the page salt.
 - That a tag's extent is its size: it includes padding to the next tag.
 - Locale section contents, string ids, and the zone sets (which resources a level loads together).
 - Campaign levels: the container is the same by the shared maps' headers, but no campaign level has been opened.

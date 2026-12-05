@@ -17,12 +17,15 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod bitmap;
 pub mod def;
 pub mod disc;
 mod header;
 mod map;
 pub mod resource;
 pub mod tag;
+mod texel;
+pub mod xenos;
 #[cfg(test)]
 mod tag_tests;
 #[cfg(test)]
@@ -46,6 +49,10 @@ pub enum Error {
     /// The cache version is not the retail Xbox 360 one this reader knows.
     #[error("unsupported cache: {0}")]
     Unsupported(String),
+    /// The image has no pixels in the file (an empty resource slot: the
+    /// engine's built-in default bitmaps).
+    #[error("no pixel data: {0}")]
+    NoData(String),
     /// An address or range falls outside the region it must be in.
     #[error("{what} range {offset:#x}+{size:#x} exceeds {limit:#x}")]
     Bounds {
