@@ -40,15 +40,23 @@ use map::ResourceFile;
 /// Finds a map's host file by its active slot's VFS device path.
 pub type MapLocator = Box<dyn Fn(&runtime::Guest) -> Option<vfs::HostFile> + Send + Sync>;
 
+/// Finds the loaded map's bytes as the VFS serves them
+/// (`map_override::active_map_bytes`): a host region, or the bytes of a
+/// rewrite or a store level's image, which have no host file. Tag names
+/// are read from these.
+pub type MapSourceLocator = Box<dyn Fn(&runtime::Guest) -> Option<vfs::FileSource> + Send + Sync>;
+
 /// Adds the hot methods to `agent` and, with `watch`, loads and watches
 /// the override directory. Without (the debug menu's local agent, no
 /// `H2_AGENT`) the directory is only named: nothing loads until
 /// `render.reload` (the menu's Reload row) asks. Returns the edit arena's
 /// link for `world.placement.edit` (`agent::sim::calls::Queue::set_arena`).
+/// `edit.*` names tags from `sources`.
 pub fn install(
     agent: &agent::Agent,
     rt: &Arc<runtime::Runtime>,
     maps: Option<MapLocator>,
+    sources: Option<MapSourceLocator>,
     vfs: Option<Arc<Mutex<vfs::Vfs>>>,
     watch: bool,
     replaying: bool,
@@ -57,7 +65,7 @@ pub fn install(
     install_overrides(agent, watch);
     #[cfg(not(feature = "gpu"))]
     let _ = watch;
-    install_edits(agent, rt, maps, vfs, replaying)
+    install_edits(agent, rt, maps, sources, vfs, replaying)
 }
 
 #[cfg(feature = "gpu")]
@@ -214,13 +222,14 @@ fn install_edits(
     agent: &agent::Agent,
     rt: &Arc<runtime::Runtime>,
     maps: Option<MapLocator>,
+    sources: Option<MapSourceLocator>,
     vfs: Option<Arc<Mutex<vfs::Vfs>>>,
     replaying: bool,
 ) -> hot_tags::arena::Link {
     let arena = hot_tags::arena::shared();
     let mut editor = hot_tags::Editor::new().with_arena(arena.clone());
     let maps = maps.map(Arc::new);
-    if let Some(locate) = maps.clone() {
+    if let Some(locate) = sources {
         editor = editor.with_names(Box::new(move |g| names(g, &locate)));
     }
     let vfs_for_meta = vfs.clone();
@@ -278,13 +287,14 @@ pub fn install_collision_activation(agent: &agent::Agent, calls: agent::sim::cal
 }
 
 /// Tag lookup for `sim.give` and `sim.spawn`: the loaded map's tags by
-/// datum or by name (names from the map's file), as `edit.*` finds them.
+/// datum or by name (names from the map's bytes, a store level's image
+/// included), as `edit.*` finds them.
 pub fn map_tags(
     rt: &Arc<runtime::Runtime>,
-    maps: Option<MapLocator>,
+    sources: Option<MapSourceLocator>,
 ) -> agent::sim::calls::MapTags {
     let mut editor = hot_tags::Editor::new();
-    if let Some(locate) = maps {
+    if let Some(locate) = sources {
         editor = editor.with_names(Box::new(move |g| names(g, &locate)));
     }
     let rt = Arc::clone(rt);
@@ -294,12 +304,11 @@ pub fn map_tags(
     }
 }
 
-/// The names of the map loaded in `g`, from its file.
-fn names(g: &runtime::Guest, locate: &MapLocator) -> Option<hot_tags::Names> {
-    let file = locate(g)?;
-    let reader = std::fs::File::open(&file.path).ok()?;
-    let map = map::Map::from_region(std::io::BufReader::new(reader), file.offset, file.len).ok()?;
-    hot_tags::Names::from_map(&map)
+/// The names of the map loaded in `g`, from its bytes as the VFS serves
+/// them. A store level's image has no host file; its name table holds
+/// every tag's store path (docs/tools/h1/asset-store.md, "Build on load").
+fn names(g: &runtime::Guest, locate: &MapSourceLocator) -> Option<hot_tags::Names> {
+    hot_tags::Names::from_map(&crate::map_override::open_source(locate(g)?)?)
 }
 
 /// Each tag's metadata region in a map's file, by tag index slot: the
