@@ -13,6 +13,9 @@ pub fn install() {
 }
 
 fn tiles() -> Result<RenderSunTiles, String> {
+    // The stage measures the casters' meshes only for a while after a
+    // request: this one's answer has them from the next plan on.
+    sun_tap::ask();
     let last = sun_tap::last().ok_or("no object shadow has been planned yet: no caster has a tile in any frame so far")?;
     Ok(answer(&last))
 }

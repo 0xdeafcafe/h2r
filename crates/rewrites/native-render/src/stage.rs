@@ -379,6 +379,12 @@ pub trait Stage: Send {
     /// row ranges when the display loop substitutes an interpolated pose.
     fn set_model_rows(&mut self, _rows: &[frame_scene::Row]) {}
 
+    /// Set the object shadow casters for this draw: the stage that holds a
+    /// view's casters (the Dynamic lighting's cascades) takes them again
+    /// from `scene`, the scene as drawn (a display frame's blended pose),
+    /// and none when `shadows` is Off.
+    fn set_casters(&mut self, _scene: &FrameScene, _shadows: crate::options::Shadows) {}
+
     /// Set the auxiliary rows for this draw: `swaps` pairs each view's
     /// rows as the scene was sealed with them (what a draw toggling the
     /// auxiliary state copied at its plan) with the rows the display frame

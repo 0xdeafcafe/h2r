@@ -334,7 +334,7 @@ fn graph_stages(
         add(contact::plan(ops, cameras, scene, contact_pipes, crate::glamour::contact_strength(glamour)));
     }
     add(reflections::plan(ops, cameras, *options, reflections::march()));
-    add(shadows::plan(ops, cameras, scene, options.shadows, glamour));
+    add(shadows::plan(ops, cameras, scene, options.shadows, options.lighting, glamour));
     add(particles::plan(frame, cameras));
     add(ribbons::plan(ops, cameras, scene));
     add(bodies::plan(ops, cameras));
@@ -1541,6 +1541,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
             } else {
                 if let FrameOp::Stage { stage, .. } = &mut ops[i] {
                     stage.set_model_rows(&scene.rows);
+                    stage.set_casters(&**scene, self.walk.options.shadows);
                     stage.set_aux_depth(cameras.aux_swaps());
                 }
                 self.walk.op(&mut ops[i], &view);

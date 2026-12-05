@@ -232,6 +232,31 @@ fn nodes_and_rows_blend_translation_linear_and_rotation_by_slerp() {
     assert_eq!((out.counts.instances_blended, out.counts.parts_blended), (1, 1));
 }
 
+fn caster_of(handle: u32, nodes: Vec<NodeMatrix>) -> crate::NearbyCaster {
+    crate::NearbyCaster {
+        handle,
+        definition: 1,
+        nodes,
+        sphere: ([0.0; 3], 1.0),
+        towards_light: [0.0, 0.0, 1.0],
+        strength: 0.8,
+    }
+}
+
+#[test]
+fn a_shadow_caster_that_is_an_instance_takes_the_blended_nodes() {
+    let (a, mut b) = world(node([0.0; 3], 0.0), node([2.0, 2.0, 0.0], 0.0));
+    // The instance's object (key 7), one off-screen object (key 9) and a
+    // caster whose nodes are not its instance's (camera-space rows).
+    b.nearby_casters.push((0, caster_of(7, vec![node([2.0, 2.0, 0.0], 0.0)])));
+    b.nearby_casters.push((0, caster_of(9, vec![node([5.0, 5.0, 0.0], 0.0)])));
+    b.nearby_casters.push((0, caster_of(7, vec![node([8.0, 8.0, 0.0], 0.0)])));
+    let shown = blend(&a, &b, 0.5).apply(&b);
+    assert!(close(shown.nearby_casters[0].1.nodes[0].position, [1.0, 1.0, 0.0]), "the blended pose");
+    assert!(close(shown.nearby_casters[1].1.nodes[0].position, [5.0, 5.0, 0.0]), "no instance: the tick pose");
+    assert!(close(shown.nearby_casters[2].1.nodes[0].position, [8.0, 8.0, 0.0]), "another frame: the tick pose");
+}
+
 #[test]
 fn scale_blends_linearly() {
     let mut big = node([0.0; 3], 0.0);
