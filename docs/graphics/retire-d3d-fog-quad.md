@@ -5,7 +5,7 @@ Code: `crates/rewrites/render-bridge/src/native_fog_quad.rs` (`draw_view`), `cra
 
 `one_frame` draws the planar fog in two parts: the screen quad of `0x00025d50` and the layer-16 materials ([native-water-fog.md](../rewrites/native-render/world/native-water-fog.md)). The quad is the atmosphere's haze: the view's fog block colour (`[0x004857a8]`) at its density (`[0x004857b4]`) blended over the finished world, so far geometry fades into it. A view without the quad draws crisp, dark distance.
 
-`one_frame::late::draw` calls `native_fog_quad::draw_view` after the sky and before the layer-16 stage, as `render_scene_passes` calls `0x00025d50` (`0x0002c0d1`). It follows the guest's branches (`engine::planar_fog::setup`):
+`one_frame::late::draw` calls `native_fog_quad::draw_view` after the sky and before the layer-16 stage, as `render_scene_passes` calls `0x00025d50` (`0x0002c0d1`). A Halo 1 sky draws after it instead, unfogged ([retire-d3d-r5.md](retire-d3d-r5.md#the-sky-and-the-fog)). It follows the guest's branches (`engine::planar_fog::setup`):
 
 | Fog byte `[0x00485a75]`, mode `[0x0048574c]` | Draws |
 |---|---|

@@ -37,12 +37,37 @@ pub(super) struct Section {
 }
 
 pub(super) fn model_ids(opened: &Opened) -> HashSet<TagId> {
+    sky_models(opened).map(|(_, mode)| mode).collect()
+}
+
+/// Each `sky ` tag of the map with the render model it names.
+fn sky_models(opened: &Opened) -> impl Iterator<Item = (&map::Tag, TagId)> {
     opened.map.tags().iter().filter(|tag| tag.group == map::FourCC(*b"sky ")).filter_map(|tag| {
         let root = tag.location?.address;
         let bytes = opened.ctx.meta.slice(root + 4, 4).expect("sky: render model reference");
         let mode = TagId(u32::from_le_bytes(bytes.try_into().expect("sky: render model datum")));
-        (mode != TagId::NULL).then_some(mode)
-    }).collect()
+        (mode != TagId::NULL).then_some((tag, mode))
+    })
+}
+
+/// The render models of the map's Halo 1 skies: the atmosphere's fog
+/// leaves them alone, so the view draws them after its fog's screen pass
+/// (`render_bridge::native_objects::Host::sky_draws_after_fog`).
+pub(super) fn unfogged_model_ids(opened: &Opened) -> HashSet<TagId> {
+    sky_models(opened).filter(|(tag, _)| halo1_sky(tag.name.as_deref())).map(|(_, mode)| mode).collect()
+}
+
+/// The prefix of every tag imported from Halo 1 (`h1store::key::PREFIX`).
+const HALO1_PREFIX: &str = "halo1\\";
+
+/// Whether the `sky ` tag named `name` is a Halo 1 sky: imported under
+/// `halo1\` (docs/graphics/retire-d3d-r5.md, "The sky and the fog").
+/// Halo 1 draws its outdoor fog on the level's surfaces only, never over
+/// the sky (Blood Gulch's blue dome under its 0.4 peach fog stays blue);
+/// Halo 2's fog screen pass fogs every pixel at the clear depth, the sky
+/// included, at the fog's maximum density.
+fn halo1_sky(name: Option<&str>) -> bool {
+    name.and_then(|n| n.get(..HALO1_PREFIX.len())).is_some_and(|p| p.eq_ignore_ascii_case(HALO1_PREFIX))
 }
 
 /// The one part kind `0x0004c690` draws: transparent. It skips kinds 0, 5
@@ -301,6 +326,19 @@ mod tests {
         assert!(draw.w_clamp);
         let opaque = native_render::object_state::resolve(&[], &opaque_states(), None).unwrap();
         assert!(!opaque.w_clamp, "the opaque pass clips");
+    }
+
+    /// A sky imported from Halo 1 (`halo1\`, any case) draws after the
+    /// atmosphere's fog; Halo 2's skies, Halo 3's imports and a stripped
+    /// name keep Halo 2's order under it.
+    #[test]
+    fn only_a_halo1_sky_is_left_unfogged() {
+        assert!(halo1_sky(Some(r"halo1\levels\test\bloodgulch\bloodgulch")));
+        assert!(halo1_sky(Some(r"Halo1\levels\a30\a30")));
+        assert!(!halo1_sky(Some(r"scenarios\skies\multi\halo\coagulation\coagulation")));
+        assert!(!halo1_sky(Some(r"halo3\levels\guardian\guardian")));
+        assert!(!halo1_sky(Some("halo1")));
+        assert!(!halo1_sky(None));
     }
 
     /// `0x0004c690` draws a sky's transparent parts alone: kinds 0, 1 and

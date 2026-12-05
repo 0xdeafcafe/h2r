@@ -123,6 +123,29 @@ view's clip range instead of clipping it, so a sky past the far plane
 fills the background (and what an alpha-tested surface such as
 mainmenu's water leaves uncovered) rather than leaving the clear colour.
 
+## The sky and the fog
+
+Halo 2 draws the sky, then the atmosphere's fog screen pass over the
+whole view (`0x0002c0d1`, `one_frame::late::draw`). The sky writes no
+depth, so the fog reads its pixels at the clear depth and covers them at
+the fog's maximum density. Halo 1 fogs its level's surfaces and never
+its sky.
+
+| Sky | Tag path | Order in the view |
+|---|---|---|
+| Halo 2's own | anything else | sky, then fog: the sky is hazed |
+| imported from Halo 1 | `halo1\...` (`h1store::key::PREFIX`) | fog, then sky: the sky is unfogged |
+
+The loader marks a map's Halo 1 sky models
+(`native_objects_glue::sky::unfogged_model_ids`); `late::draw` asks the
+host (`native_objects::sky_after_fog`, `Host::sky_draws_after_fog`) and
+draws such a sky after `native_fog_quad::draw_view`. The fog has already
+covered the clear behind it, and the dome's opaque picture replaces it.
+
+Blood Gulch's fog is peach (`1, 0.9, 0.77`), density 0.4, 3 to 100
+units. Under it the dome's blue `(70, 92, 185)` drew as lavender
+`(144, 147, 189)`. Drawn after the fog, it stays blue.
+
 ## The sky's steps
 
 `render.scene` counts where the sky's frame stops and what it issues

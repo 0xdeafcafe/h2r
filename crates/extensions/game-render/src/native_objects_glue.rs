@@ -200,6 +200,9 @@ struct Models {
     marker_variants: HashMap<u32, Vec<tags::object::RegionChoice>>,
     tinted: Mutex<Tinted>,
     skies: HashMap<TagId, Result<Vec<sky::Section>, String>>,
+    /// The render models of the Halo 1 skies, drawn after the
+    /// atmosphere's fog ([`sky::unfogged_model_ids`]).
+    unfogged_skies: HashSet<TagId>,
     retire: Option<native_map::RetireQueue>,
     sun_models: Option<native_render::sun_casters::SharedModels>,
     lit: Mutex<Option<LitObjects>>,
@@ -881,6 +884,10 @@ impl Host for Glue {
 
     fn frame_sky(&self, mem: &dyn GuestMemory, model: u32, inputs: frame_scene::LayerInputs, mirror: Option<&[u32; 48]>, scene: &mut frame_scene::SceneBuilder) {
         sky::draw(self, mem, TagId(model), inputs, mirror, scene);
+    }
+
+    fn sky_draws_after_fog(&self, mem: &dyn GuestMemory, model: u32) -> bool {
+        self.load(mem).is_some_and(|(models, _)| models.unfogged_skies.contains(&TagId(model)))
     }
 
     fn frame_mirror(&self, words: &[u32; 48], height: f32, scene: &mut frame_scene::SceneBuilder) {
@@ -1778,6 +1785,7 @@ fn load_objects(
         .map(|tag| tag.id));
     let owns = |s: &MapState| s.owns(job, native_map_work::generation());
     let sky_models = sky::model_ids(&opened);
+    let unfogged_skies = sky::unfogged_model_ids(&opened);
     if definitions.is_empty() && sky_models.is_empty() {
         let current = state.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(owns);
         if current {
@@ -1869,6 +1877,7 @@ fn load_objects(
     let models = Arc::new(Models {
         marker_variants,
         skies,
+        unfogged_skies,
         retire: Some(retire),
         lit: Mutex::new(lit),
         h1: Arc::new(Mutex::new(h1)),
