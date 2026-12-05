@@ -282,6 +282,12 @@ dynamic-lighting.md or retail.
   draw each chart with the material's own layer-3 pass under a constant
   lightmap and average that.
 - **Alpha-tested materials** let rays through where the map says so.
+  A P8 or P8Bump alpha bitmap has no palette in the tag (the palette is
+  device state), so its cutout cannot be read offline. A material whose
+  coverage cannot be decoded casts as solid on an opaque pass (never
+  empty, so rays do not escape through ground and walls) and as nothing
+  on a transparent one; the bake logs the material, its tag id and the
+  reason once (`scene/mask.rs`, `settle`).
 - **Normals.** A receiver's shading normal is the structure's vertex
   normal (the tangent-frame stream the renderer draws with, decoded by
   `tags::geometry`) interpolated at the texel and normalised; it sets the
