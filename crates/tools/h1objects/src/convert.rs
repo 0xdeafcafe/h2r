@@ -1193,8 +1193,8 @@ impl<'a> Converter<'a> {
         Ok(voices)
     }
 
-    /// A Halo 1 `foot` as a Halo 2 one ([`crate::rebuild::foot`]): its
-    /// first [`crate::rebuild::FOOT_KINDS`] kinds at the same index, each
+    /// A Halo 1 `foot` as a Halo 2 one ([`crate::rebuild::foot`]): each
+    /// kind at the Halo 2 kind [`crate::rebuild::FOOT_KINDS`] gives it, each
     /// material's effect and sound under the Halo 2 global material
     /// [`crate::arsenal::MATERIALS`] names for it (the first Halo 1
     /// material wins where two share one). Converted once.
@@ -1203,9 +1203,21 @@ impl<'a> Converter<'a> {
             return Ok(*id);
         }
         let f = h1::Foot::read(self.h1, tag)?;
-        let mut kinds = Vec::new();
-        for k in f.kinds.iter().take(crate::rebuild::FOOT_KINDS) {
-            let mut out = crate::rebuild::FootKind::default();
+        let mut kinds: Vec<crate::rebuild::FootKind> = Vec::new();
+        for (i, k) in f.kinds.iter().enumerate() {
+            let Some(at) = crate::rebuild::foot_kind(i) else {
+                if k.iter().any(|m| m.effect.is_some() || m.sound.is_some()) {
+                    rep.no_home.push(format!(
+                        "foot {}: kind {i} has sounds or effects and no Halo 2 kind",
+                        tag.name
+                    ));
+                }
+                continue;
+            };
+            if kinds.len() <= at {
+                kinds.resize_with(at + 1, Default::default);
+            }
+            let out = &mut kinds[at];
             for (m, (_, name)) in k.iter().zip(crate::arsenal::MATERIALS.iter()) {
                 let Some(index) = self.base.materials.iter().position(|x| x == name) else {
                     if m.effect.is_some() || m.sound.is_some() {
@@ -1234,7 +1246,6 @@ impl<'a> Converter<'a> {
                     out.effects.push(line(self.effect(self.h1_tag(e)?)?));
                 }
             }
-            kinds.push(out);
         }
         rep.no_home.push(format!(
             "foot {}: {} kinds, {} sounds and {} effects by Halo 2 material",

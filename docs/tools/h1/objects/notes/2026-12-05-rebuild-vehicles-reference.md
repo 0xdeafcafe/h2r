@@ -102,6 +102,74 @@ Halo 1 disc, disassembled at the addresses above; the roots from
 Test: `a_seat_with_no_enter_marker_gets_halo_1s_entry_point`,
 `each_seat_gets_its_own_entry_role` (`h1objects/src/tests.rs`).
 
+### Look rates
+
+2026-12-06, master 3fdbecc45f, `to_store::CONVERTER` 9, asset converter 6.
+
+**Seen.** Agent API on converted Blood Gulch: on foot, right stick
+`[1, 0]` for 20 ticks turned the player's yaw 200.1 to 72.6. In the
+warthog's driver seat, left `[0, 1]` and right `[1, 0]` for 60 ticks: yaw
+313.1 throughout, the warthog drove straight (heading -46.9 to -50.2).
+The same in the scorpion.
+
+**Halo 2 (E, `h2 disasm 185c6c 140`).** The bound controller's read
+`0x00185be0` loads the port's yaw and pitch rates (`0x51ea18 + port *
+0x1c`) times `0x45dc54` (`0x3c8efa35`, pi/180). For a unit in a seat
+(`+0x1fc` not -1) it takes the parent's definition's seats (`+0x1cc`,
+`0xb0` each) and:
+
+| Address | Step |
+|---|---|
+| `0x00185d77`..`0x00185d89` | span = `+0x58` - `+0x54`; not above 0 jumps to `0x00185f3a`, `t` = 0 |
+| `0x00185dad`..`0x00185dd0` | else `t` = (speed of `+0x88` - lo) / span, clamped to 0..1 (`0x00185f23`) |
+| `0x00185de2`..`0x00185e07` | `+0x5c` not 0: `t = pow(t, +0x5c)` |
+| `0x00185e11`..`0x00185e40` | `+0x44` or `+0x48` above 0: yaw rate = (`+0x44` + (`+0x48` - `+0x44`) * `t`) * pi/180 |
+| `0x00185e46`..`0x00185e75` | the same for pitch from `+0x4c`, `+0x50` |
+
+The native port is `engine::sim_seats::device::vehicle`. The rebuilt
+seats held speed range 0 to 0, exponent 0 and the pair `(0, rate)`, so
+`t` = 0 and the rate 0 + rate * 0 = 0: the look never turned, and with it
+the look-to-steer vehicles. Halo 1's pitch 0 (scorpion, ghost, warthog
+gunner) gave `(0, 0)`, which keeps the player's rate.
+
+**Halo 1 (E, `h2 disasm disc/halo1.iso f987f 120`).** The player's look
+update loads the player's rates (`0x2e4684`, `0x2e4694`) times
+`0x1f0b40` (`0x3c8efa35`, pi/180) and `0x1f0aac` (`0x3d088889`, 1/30).
+For a unit with a parent (`+0xcc`) and a seat (`+0x2a0` not -1) it reads
+the parent's seat (`+0x2e8`, `0x11c` each): `+0x7c` at `0x000f99bc` and
+`+0x80` at `0x000f99e2`, each compared with `0x1f0a68` (0.0) and, above
+it, scaled the same way in place of the player's rate. The units are
+degrees a second in both games; Halo 1 has no speed term.
+
+**Every seat field, driver seats** (stored tags read from
+`<data>/tags/tags`: the converted `halo1\vehicles\warthog\warthog.vehi~575065fe15ca`,
+`scorpion\scorpion_mp.vehi~b993c6a75822`, `ghost\ghost_mp.vehi~1ac1fbafc389`,
+the newest of each; retail `objects\vehicles\...`):
+
+| Field | warthog converted | warthog retail | scorpion converted | scorpion retail | ghost converted | ghost retail |
+|---|---|---|---|---|---|---|
+| flags | `0x14` | `0x48014` | `0x1c` | `0x8801c` | `0x1c` | `0x801c` |
+| turnover time | 0 | 0.65 | 0 | 1.0 | 0 | 0.5 |
+| acceleration range | 0, 0, 0 | 0.05, 0.05, 0.0357 | 0, 0, 0 | 0.111, 0.111, 0.0556 | 0, 0, 0 | 0.0667, 0.0667, 0.05 |
+| action, attachment accel. scale | 0, 0 | 1, 0 | 0, 0 | 0, 0 | 0, 0 | 1, 0 |
+| listener blend | 0 | 0.6 | 0 | 0.5 | 0 | 0.05 |
+| yaw rate pair | **(0, 60)** | (60, 20) | **(0, 50)** | (40, 40) | **(0, 80)** | (60, 5) |
+| pitch rate pair | **(0, 30)** | (30, 30) | (0, 0) | (36, 36) | (0, 0) | (30, 30) |
+| speed range, exponent | 0, 0, 0 | 5.5, 9, 1.6 | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 | 4.5, 8.5, 1.6 |
+| pitch auto-level, range (rad) | -0.31, -0.52..0.26 | 0, -0.79..0.79 | -0.31, -0.52..0.61 | 0, -0.26..1.31 | -0.09, -0.52..0.52 | 0, -0.79..0.79 |
+| yaw range | 0, 0 | 0, 0 | 0, 0 | 0, 0 | 0, 0 | 0, 0 |
+| camera tracks, HUD | 1, 1 | 1, 1 | 1, 0 | 1, 0 | 1, 0 | 1, 0 |
+
+Bold: the pairs that froze the look. The flags differ in bits 15 and 18
+and above, which the rebuilt seat leaves out on purpose
+([Seats](#seats)); the speed-free retail scorpion (40, 40) is the shape the
+rebuilt pairs take. The yaw range (0, 0) is retail's on every driver seat.
+Reproduce: a reader of the loose tag format
+(`tags::repo::format`) printing seat element `+0x0..+0xb0`.
+
+Test: `seats_have_prompts_and_turn_rates`,
+`a_seated_player_turns_at_halo_1s_seat_rate` (`h1objects/src/tests.rs`).
+
 ### Friction and hover points (`+0x2f0`, `+0x2e8`)
 
 | Rule | Detail |

@@ -106,15 +106,16 @@ remaining automatic events: [AI dialogue](../ai/ai.md).
 
 Halo 2's `foot` kinds and Halo 1's `foot` layout: [reference](notes/2026-12-05-rebuild-effects-reference.md#material-effects-foot).
 
-`Converter::foot` and `rebuild::foot` write each kind at its index, each
-material's sound (`h1_assets::sounds`) and effect (`rebuild::effect`) under
+`Converter::foot` and `rebuild::foot` write each kind at the Halo 2 kind
+`rebuild::FOOT_KINDS` gives it, each material's sound (`h1_assets::sounds`) and effect (`rebuild::effect`) under
 the Halo 2 name `arsenal::MATERIALS` gives it, the first Halo 1 material
 winning where two share a name, with the base's index of that name. Halo 1
 has no `default_material` or coarse classes (`soft`, `tough`, `hard`), so
 none is written. Every rebuilt biped and vehicle naming a Halo 1 `foot`
 names the converted one (`obje +0x54`, `FOOT_FIELD`). V (`every_foot_converts`):
-137 Halo 1 feet, 3,898 sound and 306 effect elements, every index naming its
-string on the base, 183 rebuilt units pointing at theirs. The engine picks an
+137 Halo 1 feet, every index naming its string on the base, 183 rebuilt
+units pointing at theirs (its element counts are to be read again with kinds
+8 to 10 kept). The engine picks an
 element by the surface's global material and the converted BSPs' surfaces
 may name materials outside these 32 (h1convert does not use this table),
 which then find nothing; only a run shows whether steps play.

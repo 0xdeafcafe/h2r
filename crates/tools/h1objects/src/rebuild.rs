@@ -392,6 +392,31 @@ pub const SEAT_ENTRY_RADIUS: &str = "entry_radius";
 /// not the player's).
 pub const H1_ENTRY_RADIUS: f32 = 1.0;
 
+/// A seat's look rate pair (`yaw_rate_bounds` `+0x44` or
+/// `pitch_rate_bounds` `+0x4c`, degrees a second) for Halo 1's seat rate
+/// `rate` (`h1::Seat::rates`, degrees a second): both ends the rate.
+///
+/// E (Halo 1 XBE): the player's look update reads the seat's yaw rate
+/// (`fld [ecx+edx+7Ch]` at `0x000f99bc`) and pitch rate (`+0x80`,
+/// `0x000f99e2`) and, when one is above zero (`fcomp [0x1f0a68]`, 0.0),
+/// turns at it (times `0x1f0b40`, pi/180, and `0x1f0aac`, 1/30) in place
+/// of the player's own rate; zero leaves the player's.
+///
+/// E (Halo 2 XBE): the bound controller's read (`0x00185d77`..`0x00185e75`)
+/// takes `t = clamp((|v| - lo) / (hi - lo), 0, 1)` of the vehicle's speed
+/// against the seat's `+0x54`, `+0x58` (0 when `hi - lo` is not above
+/// zero, `0x00185d89`), raises it to `+0x5c` (unless 0), and for a pair
+/// with either end above zero turns at `(a + (b - a) * t)` times
+/// `0x45dc54` (pi/180) in place of the player's rate. The rebuilt seat's
+/// speed range is 0 to 0, so `t` is 0 and the rate is the low end. Through
+/// `to_store::CONVERTER` 9 the pair was `(0, rate)`: the warthog's and
+/// scorpion's drivers and the ghost's turned their look at 0 and the
+/// look-to-steer vehicles never turned. `(rate, rate)` turns at Halo 1's
+/// rate at any speed; `(0, 0)` keeps the player's, as Halo 1 does.
+pub fn seat_rate_bounds(rate: f32) -> [f32; 2] {
+    [rate, rate]
+}
+
 /// A seat's look test, `+0xa0` (radians): `0x000c9040` admits a rider only
 /// when the angle between its aim and the way to the entry marker is
 /// within this. Halo 1 has no such test ([`H1_ENTRY_RADIUS`]), so every
@@ -747,8 +772,8 @@ pub struct SeatNames {
     /// sits far above the hull.
     pub camera_track: Option<TagId>,
     pub camera_angles: [u32; 5],
-    /// `yaw_rate_bounds` and `pitch_rate_bounds`' upper bounds: Halo 1's
-    /// seat rates (`h1::Seat::rates`), raw float words.
+    /// Halo 1's seat yaw and pitch rates (`h1::Seat::rates`), raw float
+    /// words; each is both ends of its rate pair ([`seat_rate_bounds`]).
     pub rates: [u32; 2],
     /// Halo 1's seat flags ([`seat_flags`]).
     pub flags: u32,
@@ -1480,9 +1505,9 @@ pub(crate) fn vehicle_with_tuning(
                 }
             }
         }
-        // Halo 1 turns the seat at its own rates.
+        // Halo 1 turns the rider's look at the seat's own rates.
         for (path, bits) in [("yaw_rate_bounds", s.rates[0]), ("pitch_rate_bounds", s.rates[1])] {
-            set(&mut e, path, Val::floats(&[0.0, f32::from_bits(bits)]))?;
+            set(&mut e, path, Val::floats(&seat_rate_bounds(f32::from_bits(bits))))?;
         }
         set(&mut e, SEAT_FLAGS, Val::Bytes(seat_flags(s.flags, 0).to_le_bytes().to_vec()))?;
         // Halo 1 admits a rider within 1.0 of the entry point, whatever it
@@ -3551,11 +3576,44 @@ pub(crate) fn model_dialogue(r: &mut Record, voices: &[(i16, TagId)]) -> Result<
     set(r, "variants", Val::Block(variants))
 }
 
-/// Halo 1's foot kinds Halo 2 has at the same index (V: on every Halo 2
-/// character's `foot` kinds 0, 1, 3 and 4 play walk, run, shuffle and
-/// jump sounds and kind 2 none, as Halo 1's; `halo2_foot_survey`); kind 5
-/// (Halo 1's landing) is kept at 5 (D).
-pub const FOOT_KINDS: usize = 6;
+/// Halo 1's foot kinds by index, each with the Halo 2 kind it is written
+/// at, `None` for a kind with no known Halo 2 home.
+///
+/// - 0 to 5 keep their index (V: on every Halo 2 character's `foot` kinds
+///   0, 1, 3 and 4 play walk, run, shuffle and jump sounds and kind 2
+///   none, as Halo 1's; `halo2_foot_survey`); kind 5 (Halo 1's landing)
+///   is kept at 5 (D).
+/// - 8, an object's impact, is Halo 2's 10 (V: Halo 1's weapon and shell
+///   casing feet fill only kind 8, with impact sounds by material, and
+///   every Halo 2 weapon and casing foot fills kind 10, the casings' only
+///   that one; Blood Gulch on both discs).
+/// - 9 and 10, a vehicle's tire slip and chassis impact, are Halo 2's 11
+///   and 12 (V: Halo 1's `vehicles\vehicle` fills 9 with skids and 10 with
+///   skids and `vehicle_impact`; Halo 2's vehicle feet fill 11 and 12,
+///   `vehicle` 11 with skids and 12 with impacts).
+/// - 6, 7, 11 and 12 hold nothing on Blood Gulch's feet; one that holds a
+///   sound or effect is reported, not written.
+pub const FOOT_KINDS: [Option<usize>; 13] = [
+    Some(0),
+    Some(1),
+    Some(2),
+    Some(3),
+    Some(4),
+    Some(5),
+    None,
+    None,
+    Some(10),
+    Some(11),
+    Some(12),
+    None,
+    None,
+];
+
+/// The Halo 2 kind Halo 1's foot kind `kind` is written at
+/// ([`FOOT_KINDS`]).
+pub fn foot_kind(kind: usize) -> Option<usize> {
+    FOOT_KINDS.get(kind).copied().flatten()
+}
 
 /// One `foot` element: the tag, its global material name and index.
 #[derive(Clone, Copy, Debug, PartialEq)]
