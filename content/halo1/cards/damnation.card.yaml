@@ -1,0 +1,7 @@
+# damnation's menu picture camera (docs/tools/h1/level-cards.md).
+# Made by `h2 h1 cards --init` from the level's player spawns and BSP
+# bounds; edit freely.
+level: damnation
+eye: [-10.87, 13.42, 2.83]
+look_at: [-0.77, -0.77, 3.54]
+fov: 60

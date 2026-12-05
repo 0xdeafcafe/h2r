@@ -1,0 +1,8 @@
+# c40's menu picture camera (docs/tools/h1/level-cards.md).
+# Made by `h2 h1 cards --init` from the level's player spawns and BSP
+# bounds; edit freely.
+level: c40
+eye: [362.69, -712.74, 74.74]
+yaw: 0.0
+pitch: -5
+fov: 60

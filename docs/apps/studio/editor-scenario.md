@@ -124,8 +124,9 @@ with the reason. A thread reads those bytes, builds the map, and writes
 it as `h2 h1 convert` does: `<data>/maps/h1_<map>/<sandbox>/h1_<map>.map`
 and the `Converted` manifest, keeping the other sandbox's `[[variant]]`
 from a manifest already there. When the Halo 1 source has its `ui` map,
-the map's card (its picture, name and description, `h1convert::ui`)
-goes in as `preview.png` and the package's name, description and image;
+the map's card (its name and description, `h1convert::ui`) goes in as
+the package's name and description, and its `image` names `preview.png`
+once `h2 h1 cards` has rendered it ([level-cards.md](../../tools/h1/level-cards.md));
 the converter's notes (a structure that fell back) are logged. Each
 frame `poll_convert`
 picks up the result: the Maps list is re-read and the new variant opened
@@ -176,8 +177,8 @@ in the repository, all are read from the user's files):
 |---|---|---|
 | Halo 2 (the open disc or folder) | `mainmenu.map`'s level lists in the globals tag (`tags::ui_levels`): the multiplayer list Select Map shows (`matg +0x178` element 0, block `+0x10`, `0xc64`-byte slots: name `+0xc`, description `+0x24c`) and the campaign levels Select Level shows (the start list `matg +0x170` joined with the level select's entries, block `+0x8`, `0xb50` bytes: name `+0x10`, description `+0x250`); keyed by the stem of each entry's scenario path, English | the bitmap tag each entry references (multiplayer `+0x4`, campaign `+0x8`), its first image decoded with `assets::decode_image` from `mainmenu.map` and `shared.map`, else read as a linear `ARGB8888` image (`rgba_bitmap::Template::rgba`) |
 | Map Pack | the installed `patch.lvl` records (below) | the record's preview |
-| Packages and converted Halo 1 maps | the package's name; `[package] description` | `[package] image`, a PNG or JPEG inside the package (`content::manifest::relative`); a conversion writes Halo 1's card there (`preview.png`) |
-| Halo 1 (an open Halo 1 disc or folder) | `ui.map`'s map and level lists (`h1convert::ui::mp_card`, `campaign_card`) | the same lists' bitmaps, the picture's corner of each |
+| Packages and converted Halo 1 maps | the package's name; `[package] description` | `[package] image`, a PNG or JPEG inside the package (`content::manifest::relative`); `h2 h1 cards` renders a Halo 1 map's there (`preview.png`) |
+| Halo 1 (an open Halo 1 disc or folder) | `ui.map`'s map and level lists (`h1convert::ui::mp_card`, `campaign_card`) | the level's rendered card under the data root (`workspace::card::destinations`), once `h2 h1 cards` has made it |
 
 `tags::ui_levels` is the one reader of the main menu's lists: the boot's
 map select (`map_select::map_of_slot`) and the Live catalogue

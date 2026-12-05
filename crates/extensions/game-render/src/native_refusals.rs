@@ -30,11 +30,6 @@ impl Counts {
         Some(format!("refused {total} ({counts})"))
     }
 
-    pub(crate) fn report(&self, label: &str) {
-        if let Some(summary) = self.take_summary() {
-            eprintln!("{label}: {summary}; D3D retained");
-        }
-    }
 }
 
 #[cfg(test)]

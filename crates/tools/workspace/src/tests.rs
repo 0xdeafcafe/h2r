@@ -507,6 +507,7 @@ fn a_kind_with_no_builder_stops_by_name() {
             Kind::VrTuning,
             Kind::SkyClouds,
             Kind::Sandbox,
+            Kind::Card,
         ]
     );
 }

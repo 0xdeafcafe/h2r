@@ -1,0 +1,8 @@
+# b30's menu picture camera (docs/tools/h1/level-cards.md).
+# Made by `h2 h1 cards --init` from the level's player spawns and BSP
+# bounds; edit freely.
+level: b30
+eye: [-66.71, 17.96, 1.94]
+yaw: -67.72
+pitch: -5
+fov: 60

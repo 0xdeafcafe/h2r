@@ -1,7 +1,7 @@
 # Native depth of field
 
-Status: Partly built. The state, the blur steps and the weights are retail's; the split by depth is a depth test on the scene, not retail's two renders. Not yet seen on a running game.
-Code: `crates/rewrites/engine/src/depth_of_field.rs`, `glow.rs` (`depth_of_field_combiner`); `crates/rewrites/render-bridge/src/native_post.rs` (`depth_of_field`), `one_frame/late.rs`; `crates/extensions/game-render/src/native_post_glue.rs` (`depth_plan`); `crates/rewrites/native-render/src/glow.rs` (`Draw::lerp`, `Draw::depth`). Tests: `engine::depth_of_field::tests`, `native_post_glue::tests::the_relax_shot_draws_a_far_blur_over_the_view_beyond_the_focus`, `native_post_glue::tests::each_side_blurs_only_its_own_half_of_the_depth`.
+Status: Partly built. The state, the blur steps, the weights and the blur's targets (5 and 6) are retail's; the split by depth is a depth test on the scene, not retail's two renders. Not yet seen on a running game.
+Code: `crates/rewrites/engine/src/depth_of_field.rs`, `glow.rs` (`depth_of_field_combiner`); `crates/rewrites/render-bridge/src/native_post.rs` (`depth_of_field`), `one_frame/late.rs`; `crates/extensions/game-render/src/native_post_glue.rs` (`depth_plan`); `crates/rewrites/native-render/src/glow.rs` (`Draw::lerp`, `Draw::depth`). Tests: `engine::depth_of_field::tests`, `native_post_glue::tests::the_blur_is_in_the_texels_of_targets_five_and_six`, `native_post_glue::tests::the_relax_shot_draws_a_far_blur_over_the_view_beyond_the_focus`, `native_post_glue::tests::each_side_blurs_only_its_own_half_of_the_depth`.
 Switch: `impl.render.native` (on), listed in [switches.md](../../../runtime/switches.md).
 
 A cutscene script's `cinematic_screen_effect_set_depth_of_field` blurs what is nearer or farther than a focus distance. The native post draws it after the view's scene, with the glow's blur.
@@ -21,17 +21,17 @@ flowchart LR
 | Set | `0x0001fc30` (XMM0 the focus, six stack words) | `+0xd8` the focus (floored at 0). Per side, when its duration (the third word) is not negative: blur from and to (`+0xdc`/`+0xe0` near, `+0xec`/`+0xf0` far), start (the clock `[0x004858a0]`) and end (start plus the duration) |
 | Update | `0x0001fd20`, every frame (`render_bridge::fade_record`) | each side's blend `(clock - start) / (end - start)` clamped to 0..1; `+0x3c` set when either blur is above 0, `+0x40` the focus, `+0x44` the near blur, `+0x48` the far blur |
 | Scene wrapper | `0x00013680` | with `+0x3c` set, the focus above 0, no view kind 5..7 (`0x00016ac0`) and a full-screen single view (`0x00022710`): `render_scene_passes` twice (the depth clip at the focus over the far plane times `[0x0045dd40]`, set by `0x00013450`: the far half into the view, the near half into target `0x12`), then `0x00021a80(near, far, focus)` |
-| Draw | `0x00021a80` | for each side with a blur above 0 (near first): a one-tap down-sample into a target of its own, `0x000211a0` on it (the blur as the step count, scale 1.0, growth 0, the screen effect's blur combiner), and the result blended over the view by the constant alpha `pow(min(blur, 1), 0.33)` (`[0x0045e500]`) |
+| Draw | `0x00021a80` | for each side with a blur above 0 (near first): a one-tap down-sample into target 5 (`0x00021c02`), `0x000211a0` on it (EAX 5, the other buffer 6, `0x00021c22`) (the blur as the step count, scale 1.0, growth 0, the screen effect's blur combiner), and the result blended over the view by the constant alpha `pow(min(blur, 1), 0.33)` (`[0x0045e500]`) |
 
 ## What the native post does
 
 `engine::depth_of_field::plan` reads `+0x3c..0x48` ([`State`]), applies the wrapper's gates and gives each side's blur arguments, its weight and the split `focus / far * [0x0045dd40]` ([`focus_depth`]). `one_frame/late.rs` calls it after the flare pass, where the wrapper's `0x00021a80` ran, for the primary full-screen view.
 
-The glue (`depth_plan`) turns it into `glow::Draw`s on the glow's targets 7 and 8, in the glow's pass (`GlowPass`):
+The glue (`depth_plan`) turns it into `glow::Draw`s on the guest's targets 5 and 6 (`DOF_TARGETS`, 320 by 240 `LIN_A8R8G8B8`; the glow's 7 and 8 are 160 by 120), in the glow's pass (`GlowPass`). The plan's `down` and `other` sizes are 5's and 6's, so the blur's spread (`fraction * scale` of a target's texels) and the down-sample's and composite's scales (view over target) are retail's. The test `the_blur_is_in_the_texels_of_targets_five_and_six` pins the kernel:
 
 | Draw | Is |
 |---|---|
-| down-sample | view to target 7, one tap, the one-stage combiner (`glow::depth_of_field_combiner`: `[0x0048503c]` `0x11001`, `[0x00484f88]` 8, `[0x00484f8c]` `0x1800`) |
+| down-sample | view to target 5, one tap, the one-stage combiner (`glow::depth_of_field_combiner`: `[0x0048503c]` `0x11001`, `[0x00484f88]` 8, `[0x00484f8c]` `0x1800`) |
 | blur steps | `glow::blur` with `BlurArgs { steps: blur, scale: 1.0, growth: 0 }`, the blur combiner at strength 0, `y` 0 |
 | composite | the result to the view through the one-stage combiner, `Draw::lerp` the weight (constant colour over its inverse), `Draw::depth` the split: the near side where the stored depth is at most it (`DrawDepth::at_or_nearer`, `GreaterEqual`), the far side where it is at least it (`DrawDepth::at_or_beyond`, `LessEqual`) |
 
@@ -51,8 +51,7 @@ A side the host cannot draw is a gap, `post: depth of field: <cause>`, logged on
 
 ## Not verified
 
-- A frame from 01b's "Relax, would ya?" with the effect on and off, and the stored depth's convention at the split (`agent api render.frame`).
-- The blur's size against retail's: the guest's targets 5 and 6 are not target 7 and 8's size.
+- A frame from 01b's "Relax, would ya?" and 05a_deltaapproach's intro with the effect on and off, and the stored depth's convention at the split (`agent api render.frame`).
 
 ## Related
 

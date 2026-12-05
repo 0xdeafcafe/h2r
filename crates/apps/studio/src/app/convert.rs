@@ -30,8 +30,8 @@ pub struct Input {
     /// retail tags it names by path.
     pub retail: Vec<u8>,
     pub sandbox: Sandbox,
-    /// Halo 1's `ui.map`, for the map's own card (picture, name,
-    /// description), when the Halo 1 source has one.
+    /// Halo 1's `ui.map`, for the map's own name and description, when
+    /// the Halo 1 source has one.
     pub ui: Option<Vec<u8>>,
 }
 
@@ -138,8 +138,10 @@ pub fn thousands(n: usize) -> String {
     out
 }
 
-/// The card's picture in the package (as `h2 h1 convert` names it).
-pub const PREVIEW_FILE: &str = "preview.png";
+/// The card's picture in the package (as `h2 h1 convert` names it),
+/// rendered from the level by `h2 h1 cards`
+/// (docs/tools/h1/level-cards.md).
+pub const PREVIEW_FILE: &str = workspace::card::PREVIEW_FILE;
 
 /// Write a conversion into `maps` (`<data>/maps`) the way `h2 h1 convert`
 /// does: the variant's map at `h1_<map>/<sandbox>/h1_<map>.map`, the card's
@@ -179,11 +181,10 @@ pub fn write(maps: &Path, built: &Built) -> std::io::Result<Written> {
     }
     content::store::write_atomic(&map_file, &done.bytes)?;
     if let Some(c) = &built.card {
-        let mut png = Vec::new();
-        assets::png::write_rgba(&mut png, c.width, c.height, &c.rgba)?;
-        content::store::write_atomic(&dir.join(PREVIEW_FILE), &png)?;
         manifest.package.name = c.name.clone();
         manifest.package.description = Some(c.description.clone());
+    }
+    if dir.join(PREVIEW_FILE).is_file() {
         manifest.package.image = Some(PREVIEW_FILE.to_owned());
     }
     content::store::write_atomic(&manifest_path, manifest.to_toml().as_bytes())?;

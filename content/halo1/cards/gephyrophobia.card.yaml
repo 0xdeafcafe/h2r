@@ -1,0 +1,7 @@
+# gephyrophobia's menu picture camera (docs/tools/h1/level-cards.md).
+# Made by `h2 h1 cards --init` from the level's player spawns and BSP
+# bounds; edit freely.
+level: gephyrophobia
+eye: [28.52, -1.73, -13.11]
+look_at: [26.81, -72.99, -15.69]
+fov: 60

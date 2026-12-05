@@ -1,0 +1,7 @@
+# ratrace's menu picture camera (docs/tools/h1/level-cards.md).
+# Made by `h2 h1 cards --init` from the level's player spawns and BSP
+# bounds; edit freely.
+level: ratrace
+eye: [21.5, 0.64, 1.18]
+look_at: [9.28, -12.46, -1.81]
+fov: 60

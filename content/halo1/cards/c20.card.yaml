@@ -1,0 +1,8 @@
+# c20's menu picture camera (docs/tools/h1/level-cards.md).
+# Made by `h2 h1 cards --init` from the level's player spawns and BSP
+# bounds; edit freely.
+level: c20
+eye: [-26.65, 15.71, -3.68]
+yaw: -22.77
+pitch: -5
+fov: 60

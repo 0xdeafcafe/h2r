@@ -635,6 +635,40 @@ fn install_pad(rt: &Runtime, pad: &Arc<Mutex<PadState>>) {
     });
 }
 
+/// The saved game's allocation table as pins for this build's plan, or a
+/// refusal for a snapshot that recorded none.
+fn pins_of(allocs: &Option<Vec<snapshot::features::AllocRecord>>, path: &Path) -> Result<Vec<hooks::arena::Pin>, RigError> {
+    let Some(allocs) = allocs else {
+        return Err(RigError::PlanMismatch(format!(
+            "{}: the fixture records no allocation table: it was saved by an older build; save it again",
+            path.display()
+        )));
+    };
+    allocs
+        .iter()
+        .map(|a| {
+            let perms = Permissions::from_bits(a.perms)
+                .ok_or_else(|| RigError::PlanMismatch(format!("feature {}: allocation #{} has protection bits {:#x}", a.feature, a.ordinal, a.perms)))?;
+            Ok(hooks::arena::Pin {
+                feature: a.feature.clone(),
+                presentation_only: a.presentation_only,
+                ordinal: a.ordinal,
+                addr: a.addr,
+                len: a.len,
+                perms,
+            })
+        })
+        .collect()
+}
+
+/// What differs between the saved game's allocations and the plan built
+/// over them, each difference naming its feature (`hooks::arena::pin_differences`);
+/// `None` when the plan has exactly the game's allocations.
+fn layout_problems(pins: &[hooks::arena::Pin], ours: &[hooks::Alloc]) -> Option<String> {
+    let diff = hooks::arena::pin_differences(pins, ours);
+    (!diff.is_empty()).then(|| diff.join("; "))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -698,38 +732,4 @@ mod tests {
         let extra = [same[0], same[1], alloc("b", 0xa0cc_1000, 8)];
         assert!(layout_problems(&pins, &extra).unwrap().contains("feature b has an allocation (0x8 bytes"));
     }
-}
-
-/// The saved game's allocation table as pins for this build's plan, or a
-/// refusal for a snapshot that recorded none.
-fn pins_of(allocs: &Option<Vec<snapshot::features::AllocRecord>>, path: &Path) -> Result<Vec<hooks::arena::Pin>, RigError> {
-    let Some(allocs) = allocs else {
-        return Err(RigError::PlanMismatch(format!(
-            "{}: the fixture records no allocation table: it was saved by an older build; save it again",
-            path.display()
-        )));
-    };
-    allocs
-        .iter()
-        .map(|a| {
-            let perms = Permissions::from_bits(a.perms)
-                .ok_or_else(|| RigError::PlanMismatch(format!("feature {}: allocation #{} has protection bits {:#x}", a.feature, a.ordinal, a.perms)))?;
-            Ok(hooks::arena::Pin {
-                feature: a.feature.clone(),
-                presentation_only: a.presentation_only,
-                ordinal: a.ordinal,
-                addr: a.addr,
-                len: a.len,
-                perms,
-            })
-        })
-        .collect()
-}
-
-/// What differs between the saved game's allocations and the plan built
-/// over them, each difference naming its feature (`hooks::arena::pin_differences`);
-/// `None` when the plan has exactly the game's allocations.
-fn layout_problems(pins: &[hooks::arena::Pin], ours: &[hooks::Alloc]) -> Option<String> {
-    let diff = hooks::arena::pin_differences(pins, ours);
-    (!diff.is_empty()).then(|| diff.join("; "))
 }

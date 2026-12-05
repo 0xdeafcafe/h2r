@@ -79,6 +79,7 @@ mod bitmap;
 mod bitmap_images;
 mod build;
 mod builders;
+pub mod card;
 pub mod cache;
 mod convert;
 pub mod converted;
@@ -164,6 +165,8 @@ mod project_tests;
 mod recipe_tests;
 #[cfg(test)]
 mod sandbox_tests;
+#[cfg(test)]
+mod card_tests;
 #[cfg(test)]
 mod level_sandbox_tests;
 #[cfg(test)]

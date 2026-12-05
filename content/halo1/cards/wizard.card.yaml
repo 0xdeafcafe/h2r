@@ -1,0 +1,7 @@
+# wizard's menu picture camera (docs/tools/h1/level-cards.md).
+# Made by `h2 h1 cards --init` from the level's player spawns and BSP
+# bounds; edit freely.
+level: wizard
+eye: [-11.3, 7.51, -0.1]
+look_at: [-0.02, -0.01, -3.0]
+fov: 60

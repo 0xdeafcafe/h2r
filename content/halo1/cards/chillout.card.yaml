@@ -1,0 +1,7 @@
+# chillout's menu picture camera (docs/tools/h1/level-cards.md).
+# Made by `h2 h1 cards --init` from the level's player spawns and BSP
+# bounds; edit freely.
+level: chillout
+eye: [10.87, -4.46, 4.78]
+look_at: [1.97, 3.39, 1.88]
+fov: 60

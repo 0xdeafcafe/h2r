@@ -965,9 +965,6 @@ fn stub_checks_input(input: &ConvertInput) -> Result<Built, h1convert::Error> {
     b.card = Some(h1convert::ui::Card {
         name: "Blood Gulch".into(),
         description: "Box canyon".into(),
-        rgba: vec![200; 2 * 2 * 4],
-        width: 2,
-        height: 2,
     });
     b.notes.push("a note".into());
     Ok(b)
@@ -1124,13 +1121,26 @@ fn a_new_map_gets_the_halo1_card_and_the_converters_notes_are_logged() {
     app.wait_convert();
     assert_eq!(app.convert_error(), None);
     let dir = t.0.join("data/maps/h1_bloodgulch");
-    let png = std::fs::read(dir.join(convert::PREVIEW_FILE)).unwrap();
-    assert!(png.starts_with(b"\x89PNG"));
+    // Halo 1's name and description; no picture until `h2 h1 cards`
+    // renders one (docs/tools/h1/level-cards.md).
+    assert!(!dir.join(convert::PREVIEW_FILE).exists());
     let m =
         content::Manifest::from_toml(&std::fs::read_to_string(dir.join("manifest.toml")).unwrap())
             .unwrap();
     assert_eq!(m.package.name, "Blood Gulch");
     assert_eq!(m.package.description.as_deref(), Some("Box canyon"));
+    assert_eq!(m.package.image, None);
+    // A rendered picture is named by the next conversion.
+    std::fs::write(dir.join(convert::PREVIEW_FILE), b"\x89PNG").unwrap();
+    // The first conversion opened the new map; show the sources again.
+    app.dispatch(Action::OpenSource(t.0.join("h2maps")));
+    app.dispatch(Action::SelectHalo1Map("bloodgulch".into()));
+    app.dispatch(Action::ConvertHalo1(ConvertSandbox::Halo2));
+    app.wait_convert();
+    assert_eq!(app.convert_error(), None);
+    let m =
+        content::Manifest::from_toml(&std::fs::read_to_string(dir.join("manifest.toml")).unwrap())
+            .unwrap();
     assert_eq!(m.package.image.as_deref(), Some("preview.png"));
     let log: Vec<&str> = app.log().iter().map(|l| l.status.text()).collect();
     assert!(log.iter().any(|l| l.ends_with("a note")), "{log:?}");

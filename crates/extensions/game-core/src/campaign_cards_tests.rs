@@ -115,6 +115,46 @@ fn a_card_covers_the_picture_cropping_the_overflow() {
 }
 
 #[test]
+fn the_4x_frame_lines_up_with_the_1x_frame_at_every_fourth_pixel() {
+    let template = framed_template();
+    let (w, h, k) = (8u32, 6u32, hires::SCALE);
+    let small = framed(&cover(3, 2, &card("a10", 3, 2).rgba, w, h), &template);
+    let big = framed(
+        &cover(3, 2, &card("a10", 3, 2).rgba, w * k, h * k),
+        &upscale(&template, w, h, k),
+    );
+    let (bw, k) = ((w * k) as usize, k as usize);
+    for y in 0..h as usize {
+        for x in 0..w as usize {
+            let one = &small[(y * w as usize + x) * 4..][..4];
+            // Every pixel of the 4x block shares the 1x pixel's alpha; the
+            // opaque border and the cut corner share its colour too.
+            for (dy, dx) in [(0, 0), (0, k - 1), (k - 1, 0), (k - 1, k - 1)] {
+                let many = &big[((y * k + dy) * bw + x * k + dx) * 4..][..4];
+                assert_eq!(many[3], one[3], "{x},{y}+{dx},{dy}: alpha");
+                if one[3] != 191 {
+                    assert_eq!(many, one, "{x},{y}+{dx},{dy}: border and cut");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn large_cards_register_under_the_datum_at_4x_in_the_frame() {
+    let original = mainmenu();
+    let table = BTreeMap::from([("a10".to_string(), 0x7a10_0001u32)]);
+    let n = register_large(&original, &[card("a10", 3, 2), card("b30", 5, 5)], &table).unwrap();
+    assert_eq!(n, 1, "a card without a datum is skipped");
+    let p = hires::lookup(hires::MAP, 0x7a10_0001, 0).unwrap();
+    assert_eq!((p.width, p.height), (32, 24));
+    assert_eq!(p.rgba.len(), 32 * 24 * 4);
+    assert_eq!(p.rgba[3], 255, "the frame's border");
+    assert_eq!(p.rgba[(23 * 32 + 31) * 4 + 3], 0, "the cut corner");
+    assert!(hires::lookup(hires::MAP, 0x7a10_0002, 0).is_none());
+}
+
+#[test]
 fn cards_go_into_mainmenu_as_new_bitmaps_and_retail_s_stay() {
     let original = mainmenu();
     let mut before = Map::from_reader(Cursor::new(original.clone())).unwrap();
@@ -317,8 +357,7 @@ fn the_disc_s_mainmenu_takes_ten_cards() {
     .collect();
     let started = timeline::host_clock::Instant::now();
     let added = add_cards(&original, &cards).unwrap();
-    assert!(added.framed, "campaign0 carries the frame");
-    let (bytes, table) = (added.map, added.table);
+    assert!(added.framed, "campaign0 carries the frame");    let (bytes, table) = (added.map, added.table);
     println!(
         "mainmenu {} -> {} bytes, {} ms",
         original.len(),

@@ -169,10 +169,10 @@ The level select's pictures are mainmenu's
 (rows padded to 896 bytes, LOD `0x2d480`). The last five belong to the
 free slots, so they are not reused.
 
-- **At import**, `h2 import halo1` writes each level's Halo 1 picture as
-  `<data>/campaigns/halo1/cards/<level>.png`. The picture is the top-left
-  139x113 of its `ui\shell\bitmaps\sp_levels` image
-  (`h1convert::ui::campaign_card`).
+- **At import**, `h2 import halo1` renders each level's picture from the
+  level and its card camera at 880x828 (`h2 h1 cards`,
+  [level-cards.md](../../tools/h1/level-cards.md)) and writes it as
+  `<data>/campaigns/halo1/cards/<level>.png`.
 - **At boot**, `campaign_cards::read_cards` reads the cards of the
   levels listed, and the boot hands them to the rewrite
   (`workspace::kits::Cards`).
@@ -244,6 +244,23 @@ the next level, and so on.
   rewrite fails, mainmenu is served as it is and levels keep the pictures
   they had.
 
+**Draw size and the 4x substitute.** The level select draws the picture
+widget at 220x207 on a 640x480 canvas scaled by `min(w/640, h/480)`: about
+660x621 px at 1440p. The guest side stays 220x207 (the tag, the draw
+coordinates, which are normalised over the guest header's size).
+
+- Each card is also kept at 880x828 (`campaign_cards::register_large`:
+  covered to 4x, the template's frame repeated 4x4 so the cut and border
+  line up with the 1x frame at every fourth pixel) in `game::hires`, keyed
+  by the card's datum in mainmenu (image 0).
+- The native overlay takes the substitute instead of the decode for that
+  datum (`game_render::hud_overlay::pick`, only for the loaded map
+  `mainmenu`); the same rectangle samples the larger texture.
+- The rewrite calls `register_large` (`kits::Cards::register_large`) with
+  the disc's mainmenu, whose template frames the cards, and the datum
+  table, whether the map was built, read from the cache or held the cards
+  already.
+
 ### Hooks (`campaign_menu::Campaigns`, feature `campaigns`)
 
 | Point | Kind | What |
@@ -308,8 +325,8 @@ box and description text: `skulls_menu::LIST_LAYOUT`, `FRAME`,
 
 - Each campaign gets one picture in the 220×207 frame. Halo 1 uses the
   earliest available card in mission order
-  (`h1_contract::campaign::CAMPAIGN_ORDER`). The import crops each
-  `ui\shell\bitmaps\sp_levels` image to its 139×113 picture. Halo 2
+  (`h1_contract::campaign::CAMPAIGN_ORDER`). Each is the level's rendered
+  card (`h2 h1 cards`). Halo 2
   uses Cairo Station from `ui\code_global_bitmaps\campaign2` in
   `maps/mainmenu.map`. The picker trims the baked frame and cut corner
   before resizing. Each picture scales uniformly and crops to the
