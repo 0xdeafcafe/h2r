@@ -1336,7 +1336,7 @@ The transform moves the skinned palette before layer 1 and layer 3 copy it.
 | Body parts | `base` is always collapsed. An arm the IK poses draws whole, shoulder to fingers; the `*_upperarm` of an arm it does not pose (`Side::is_body`, IK off, no three named bones, an untracked off hand on a one-handed gun) is collapsed, and that forearm ends a little short at the elbow. A fp arms model whose nodes are not named `base`, `l_/r_` `upperarm`, `forearm`, `hand` is not posed. |
 | Arm override | `Hide` and `HideUntracked` collapse the selected arm nodes to one point. The left set is `l_*` (graph flag `0x20`). The Chief’s left region also contains right fingers. The private pose feeds the inverse bind, blends and section remaps. |
 | Dual wield | Each gun follows its controller by weapon identity, so crossing hands preserves ownership. The left gun uses its own mirrored grip. Its transform moves the authored left-arm nodes before inverse bind and blending. With left tracking lost or `LeftGun::WithRight` set, the left gun and arms use the right placement. The local player's left shot and reticle take their direction from the admitted left controller ([Dual wield](#dual-wield)). |
-| Look-down body | Hidden during placement. Releasing the right hand restores the retail body and rows together. |
+| Look-down body | Drawn as the player's own body under the headset ([The own body](#the-own-body)); hidden with `own_body.enabled: false`. Releasing the right hand restores the retail body and rows together. |
 | Muzzle flash | `particle_set::first_person_camera` moves births through the inverse of the extract’s transform. Tracers start at the simulated muzzle. |
 | Hand samples | The tick enables hand aim. The draw samples both hands and the head together (`hand_aim_glue::draw_hand`: `right` and `left` each `None` unless both pose bits are valid; `head` the headset in the same frame, for the arms' shoulders). A sample with an unusable right hand releases placement. An absent left hand beside a tracked right one is `ok` 0 in the sample and leaves the right gun alone. |
 
@@ -1363,7 +1363,7 @@ render only, in the first-person extract
 
 ```text
 head (DrawHands::head, else the retail camera)
-  -> levelled body (yaw only)  -> shoulders (arm_ik.shoulder_in_head),
+  -> body heading (arms::Torso) -> shoulders (arm_ik.shoulder_in_head),
                                   kept arm_ik.shoulder_behind_eye behind the eye plane
 hand target (below)            -> two-bone solve: bone lengths from the posed nodes,
                                   elbow on the pole's side
@@ -1373,10 +1373,14 @@ space, so the placement's X still takes them to the hand
 
 | Piece | Rule |
 |---|---|
-| Shoulders | `arm_ik.shoulder_in_head` (forward, out, up) in the head's levelled frame, then pushed back along the head's forward until `shoulder_behind_eye` behind the eye plane: at any pitch a shoulder is behind both eyes, never in view (`arms::shoulder`). |
+| Body heading | `arms::Torso::step`, once an extract in `hand_pose::current_grip`: the head's yaw, leaned `hand_lean` of the way toward the tracked hands' midpoint (not past square, none within `hand_lean_min` across the floor). The heading holds while that aim is within `heading_dead_deg`, then turns at `heading_rate_dps` to the dead zone's edge, and is never more than `heading_max_lag_deg` behind the head. The first extract of a hold takes the aim at once. Render-side state, one per hold (`Layers::torso`). |
+| Shoulders | `arm_ik.shoulder_in_head` (forward, out, up) in the heading's frame at the eye, then pushed back along the head's forward until `shoulder_behind_eye` behind the eye plane: at any pitch a shoulder is behind both eyes, never in view (`arms::shoulder`). |
+| Reach shift | Past `reach_shift_from` of the arm's reach the shoulder moves toward the hand, up to `reach_forward` toward it and `reach_raise` up at full reach, still behind the eye plane (`arms::reach_shoulder`). |
 | Bone lengths | The posed distances shoulder to elbow and elbow to wrist of the arms model's own nodes this frame. |
 | Solve | `arms::solve_two_bone`: a target past `max_reach` of the arm's length stretches the bones by up to `stretch_max`; past that the free wrist stops on the shoulder-target line. On an authored supported gun, a pinned wrist translates the solved arm by the remaining distance so fingers keep contact. The same rule applies inside the shortest fold. |
-| Pole | `elbow_pole` (forward, out, up) in the body frame, turned by `pole_bias` toward the hand's own down: down, out and a little back, and a rolled wrist turns the elbow with it. |
+| Pole | `elbow_pole` (forward, out, up) in the body frame, plus `pole_raised`, `pole_across` and `pole_behind` by how far the hand is above its shoulder, across the midline and behind the shoulder, in arm lengths; then turned by `pole_bias` toward the hand's own down, so a rolled wrist turns the elbow with it (`arms::pole`). The drawn pole follows the wanted one over `pole_smooth_s` and never turns faster than `pole_max_dps`, so the elbow never flips in a frame (`Torso::follow_pole`). |
+| Forearm twist | The hand's twist about the forearm, against the retail hand's turn on its forearm, goes `forearm_twist` onto the forearm (`arms::twist_about_forward`); the rest stays at the wrist. |
+| Confidence | The least of: the stretch (fading from `fade_stretch_from` of the stretch range, 0 when clamped), the hand behind the shoulder's plane (0 at `fade_behind`), and the wanted pole's turn rate (from `fade_pole_from_dps` to `fade_pole_to_dps`); falling over `fade_out_s`, rising over `fade_in_s` (`arms::confidence`, `Torso::follow_confidence`). The upper arm is drawn shrunk toward the elbow by it and collapses onto the elbow below `collapse_below`; the forearm and hand always draw (`Posed::confidence`). |
 | Gun hand | The right hand, and a dual-wielded left hand, stay where the retail animation holds them on their gun, which the placement puts at the controller. Each arm follows its own gun. |
 | Off hand, two-handed | An authored support palm qualifies at any wrist span. The left wrist and fingers snap to their retail animated grip when support aim engages, when the wrist comes within `fore_grip_reach`, or when the free left hand is untracked. A rifle grip edit offsets the animated wrist. For a shoulder weapon the target is the authored contact minus the actual skeleton’s wrist-to-palm vector, measured from its left finger roots. This seats a hanging Elite hand on the same launcher contact as the Chief’s. The wrist follows its controller after release. Guns without a support palm keep the close-wrist presentation snap within `two_hand_span`. |
 | Off hand, free | At the left controller: the wrist `wrist_from_grip` from the grip, the retail hand's turn in the camera carried by the controller (`arms::free_hand`). An untracked off hand on a one-handed gun is not posed. |
@@ -1395,9 +1399,41 @@ motion is weighted and capped at `layer_max` of travel.
 
 Reload, pump and fore-grip motions need no layer: the hands ride the gun.
 `arm_ik.enabled: false` turns the IK and the layers off. The tests are
-`hand_pose::arms::tests` (reach, the over-reach clamp, the pole, the
-shoulders, the fore-grip, dual wield, the layers) and
+`hand_pose::arms::tests` (reach, the over-reach clamp, the pole and its
+hand-place terms, the smoothed pole, the heading's dead zone, rate, lag and
+lean, the reach shift, the forearm twist, the confidence and the collapsed
+upper arm, the shoulders, the fore-grip, dual wield, the layers) and
 `hand_pose::tests::an_arm_the_ik_poses_draws_its_upper_arm_and_the_base_stays_hidden`.
+
+### The own body
+
+While the gun is at the hand the player sees their own body looking down:
+retail's look-down body, moved under the headset
+(`render-bridge` `native_scene_lists/setup/viewmodels/own_body.rs`,
+`native_render::hand_pose::body`). Render only: the row and the pose live
+in the extract's private scratch, and nothing reaches the sim.
+
+| Piece | Rule |
+|---|---|
+| Model | The user's player representation's first-person body (`matg +0x138/+0x13c`, element `+0xc`; the Chief's is `objects\characters\masterchief\fp_body\fp_body`). |
+| Row | Retail's own row when the guest wrote one; otherwise `own_body::write_row` writes it as `0x00166198`..`0x0016621f` does (the unit as owner, flag 0, the unit's world node matrices from body `+0x116`, `+0x114 / 0x34` of them), with the same node count (`mode +0x48`) and checksum (`+0x44`) test, but without the pitch test: retail draws the body only when the render camera's forward z (`0x004b9db4`) is below the body's `mode +0x70`, and in VR that camera is the gun's aim, not the head's. |
+| Pose | The sim's unit nodes: the legs walk and crouch with the unit's own locomotion and crouch animation. |
+| Place | One rigid move (`body::place`): the neck node to `neck_below_eye` below and `neck_behind_eye` behind the eye along the arms' body heading ([`hand_pose::body_anchor`](#arms-from-the-hands)), its height taken `follow_height` of the way from the unit's own neck; turned about the vertical from the unit's forward (body `+0x70`) to the heading. |
+| Hidden | Collapsed onto the placed neck (kept `near_eye` from the eye): the head and neck nodes; each `l_`/`r_` arm node (upper arm to fingertips) on a side the first-person arms draw (`Placement::arm_drawn`); any node within `near_eye` plus `node_reach` of the eye (`body::pose`). Node parts come from their names (`BodyPart::from_node_name`, `NativeSet::body_parts`). |
+| Draw | Its rows are the world's: the gun's `X` does not move them (`placement_of`), and it blends in world space as the retail body does. |
+| Off | `own_body.enabled: false`: hidden during placement. A Halo 1 player has no first-person body, so none draws. |
+
+The look-down body is the source rather than the third-person biped: retail
+already poses it with the unit's own node matrices, so its legs are the
+sim's animation with nothing extra; it is drawn through the first-person
+pass, whose private records, lighting and section remaps it shares with the
+arms; and it is the model authored to be seen from the eye. The biped's own
+object is suppressed from its owner's view (`sections::suppressed`) and
+would need its helmet and arms hidden through the third-person draw.
+
+The tests are `hand_pose::body::tests` (the node names, the placement under
+and behind the eye facing the heading, the hidden head, neck and IK arms,
+the near-eye radius, `follow_height`, a body with no neck).
 
 ### Editing the grip live
 
@@ -1460,7 +1496,8 @@ runs unchanged.
 | `eye_height` | how far the eye may go under and over the unit's camera, metres (`below_m`, `above_m`) | `game_vr::head_pose_server::eye_lift_for` |
 | `cull` | the reprojection latency and the floor and ceiling of the cull margin | `native_render::immersive` (`reprojection_margin`) |
 | `hand_pose` | the grip's place with no weapon root, the fist of a weapon with no grip | `native_render::hand_pose` |
-| `arm_ik` | the arms' IK: the shoulders, the elbow pole and its bias, reach and stretch, the two-handed span and fore-grip reach, the free wrist, the retail layers' weights, settle time and travel ([Arms from the hands](#arms-from-the-hands)) | `native_render::hand_pose::arms` |
+| `arm_ik` | the arms' IK: the shoulders, the body heading's dead zone, rate, lag and lean, the elbow pole, its hand-place terms, bias and smoothing, reach and stretch, the shoulder's reach shift, the forearm twist, the upper arm's fade, the two-handed span and fore-grip reach, the free wrist, the retail layers' weights, settle time and travel ([Arms from the hands](#arms-from-the-hands)) | `native_render::hand_pose::arms` |
+| `own_body` | the own body: on or off, the neck under and behind the eye, how much height it follows, the near-eye radius and a node's reach ([The own body](#the-own-body)) | `native_render::hand_pose::body` |
 | `menu` | the menu panel's distance, width, drop, the laser's hand, thickness and dot, the trigger's click levels, whether the main menu is a panel, how a panel follows the gaze, a cutscene's screen | `game_vr::menu_panel`, `native_render::immersive::latch_for_draw` ([vr-menu-panel.md](vr-menu-panel.md#tuning)) |
 | `stream` | `render_scale`: the eye's drawn size over its encoded size ("Frame budget") | `game_vr::head_pose_server::draw_sample` |
 | `grunt_throw` | a thrown Grunt's speed cap and gain, its spin, the throw assist's cone, share, maximum and range, the hand's pulses | `game::grunt_carry_glue` ([vr-grunt-carry.md](vr-grunt-carry.md#throw)) |
@@ -2061,6 +2098,11 @@ Whether the gather margin keeps the edges of the turned view filled at
 the clamps (±45° yaw, ±30° pitch) over a long play, the reticle's
 reprojected place in one, and the stereo pair's parallax and halves in
 a run.
+
+The own body has not been seen in a headset: the first-person body's node
+names (taken to be the Chief biped's `head`, `neck`, `l_`/`r_` arms and
+legs), whether its mesh holds a helmet, and how the shipped neck offsets
+and near-eye radius look are unchecked.
 
 ## Related
 

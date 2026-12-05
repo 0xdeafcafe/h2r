@@ -99,15 +99,173 @@ pub fn solve_two_bone(shoulder: V, target: V, upper: f32, fore: f32, pole: V, ma
 /// The body under `head`: the head's yaw only (world +z up), at the head.
 /// Looking straight up or down, the head's up gives the heading.
 pub fn body_frame(head: &NodeMatrix) -> Option<NodeMatrix> {
+    frame(head_heading(head), [0.0, 0.0, 1.0], head.position)
+}
+
+/// The head's heading across the floor (not unit).
+fn head_heading(head: &NodeMatrix) -> V {
     let flat = |v: V| [v[0], v[1], 0.0];
-    let heading = if head.forward[2].abs() < 0.99 {
+    if head.forward[2].abs() < 0.99 {
         flat(head.forward)
     } else if head.forward[2] < 0.0 {
         flat(head.up)
     } else {
         flat(scale(head.up, -1.0))
-    };
-    frame(heading, [0.0, 0.0, 1.0], head.position)
+    }
+}
+
+/// The yaw of `v` across the floor (radians about +z, from +x toward +y),
+/// `None` for a vertical or zero `v`.
+fn yaw_of(v: V) -> Option<f32> {
+    (v[0].hypot(v[1]) > 1e-6).then(|| v[1].atan2(v[0]))
+}
+
+/// `a` in (-pi, pi].
+fn wrap(a: f32) -> f32 {
+    use std::f32::consts::{PI, TAU};
+    let a = a.rem_euclid(TAU);
+    if a > PI { a - TAU } else { a }
+}
+
+fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
+    if to <= from {
+        return if x >= to { 1.0 } else { 0.0 };
+    }
+    let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The angle between unit vectors `a` and `b`.
+fn angle(a: V, b: V) -> f32 {
+    dot(a, b).clamp(-1.0, 1.0).acos()
+}
+
+/// Unit `a` turned toward unit `b` by `by` radians (at most onto `b`).
+fn turn_toward(a: V, b: V, by: f32) -> V {
+    let whole = angle(a, b);
+    if whole <= by || whole < 1e-6 {
+        return b;
+    }
+    let axis = norm(cross(a, b)).unwrap_or_else(|| across([0.0, 0.0, 1.0], a));
+    let (sin, cos) = by.sin_cos();
+    norm(add(scale(a, cos), scale(cross(axis, a), sin))).unwrap_or(b)
+}
+
+/// One arm's state between extracts.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct ArmState {
+    /// The pole drawn last (unit, world).
+    pole: Option<V>,
+    /// The pole wanted last, before smoothing (unit, world).
+    wanted: Option<V>,
+    /// The upper arm's confidence last drawn, 0 to 1.
+    confidence: Option<f32>,
+}
+
+/// The render-side body the arms hang from: a heading that lags the head's
+/// yaw (a dead zone, then a rate) and leans toward the tracked hands, and
+/// each arm's smoothed elbow pole and confidence. One per hold
+/// (docs/extensions/game/vr-head-look.md, "Arms from the hands").
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Torso {
+    /// The heading's yaw, radians about +z from +x.
+    yaw: Option<f32>,
+    /// Right, then left.
+    arms: [ArmState; 2],
+}
+
+impl Torso {
+    /// Steps the heading `dt` seconds for the head `head` and the tracked
+    /// hands `hands` (right, left; world), and returns the body frame at
+    /// the head. The first step takes the aim at once.
+    pub fn step(&mut self, head: &NodeMatrix, hands: [Option<V>; 2], dt: f32, t: &ArmIk) -> Option<NodeMatrix> {
+        let head_yaw = yaw_of(head_heading(head))?;
+        let tracked: Vec<V> = hands.into_iter().flatten().filter(|h| finite(*h)).collect();
+        let lean = if tracked.is_empty() {
+            None
+        } else {
+            let mid = scale(tracked.iter().fold([0.0; 3], |a, h| add(a, *h)), 1.0 / tracked.len() as f32);
+            let d = sub(mid, head.position);
+            let flat = [d[0], d[1], 0.0];
+            if length(flat) >= t.hand_lean_min { yaw_of(flat) } else { None }
+        };
+        // Hands behind the head lean no further than square to it.
+        let quarter = std::f32::consts::FRAC_PI_2;
+        let aim = match lean {
+            Some(hands) => head_yaw + wrap(hands - head_yaw).clamp(-quarter, quarter) * t.hand_lean,
+            None => head_yaw,
+        };
+        let yaw = match self.yaw {
+            None => aim,
+            Some(mut yaw) => {
+                let off = wrap(aim - yaw);
+                let dead = t.heading_dead_deg.to_radians();
+                if off.abs() > dead {
+                    yaw += off.signum() * (off.abs() - dead).min(t.heading_rate_dps.to_radians() * dt.max(0.0));
+                }
+                let lag = wrap(head_yaw - yaw);
+                let most = t.heading_max_lag_deg.to_radians();
+                if lag.abs() > most {
+                    yaw = head_yaw - lag.signum() * most;
+                }
+                wrap(yaw)
+            }
+        };
+        self.yaw = Some(yaw);
+        self.body(head)
+    }
+
+    /// The body frame at `head`: the heading's yaw, else the head's own.
+    pub fn body(&self, head: &NodeMatrix) -> Option<NodeMatrix> {
+        match self.yaw {
+            Some(yaw) => frame([yaw.cos(), yaw.sin(), 0.0], [0.0, 0.0, 1.0], head.position),
+            None => body_frame(head),
+        }
+    }
+
+    /// The heading across the floor (unit), once stepped.
+    pub fn heading(&self) -> Option<V> {
+        self.yaw.map(|yaw| [yaw.cos(), yaw.sin(), 0.0])
+    }
+
+    /// The drawn pole for arm `i` (0 right, 1 left) following `wanted` over
+    /// `dt`: smoothed over `pole_smooth_s`, never faster than
+    /// `pole_max_dps`. Returns it and how fast the wanted pole turned
+    /// (degrees a second).
+    fn follow_pole(&mut self, i: usize, wanted: V, dt: f32, t: &ArmIk) -> (V, f32) {
+        let arm = &mut self.arms[i];
+        let rate = match arm.wanted {
+            Some(last) if dt > 1e-4 => angle(last, wanted).to_degrees() / dt,
+            _ => 0.0,
+        };
+        arm.wanted = Some(wanted);
+        let pole = match arm.pole {
+            None => wanted,
+            Some(last) => {
+                let gap = angle(last, wanted);
+                let share = 1.0 - (-dt.clamp(0.0, 0.25) / t.pole_smooth_s).exp();
+                turn_toward(last, wanted, (gap * share).min(t.pole_max_dps.to_radians() * dt.max(0.0)))
+            }
+        };
+        arm.pole = Some(pole);
+        (pole, rate)
+    }
+
+    /// Arm `i`'s confidence following `wanted` over `dt`: down over
+    /// `fade_out_s`, up over `fade_in_s`; the first takes it at once.
+    fn follow_confidence(&mut self, i: usize, wanted: f32, dt: f32, t: &ArmIk) -> f32 {
+        let arm = &mut self.arms[i];
+        let c = match arm.confidence {
+            None => wanted,
+            Some(last) => {
+                let tau = if wanted < last { t.fade_out_s } else { t.fade_in_s };
+                last + (wanted - last) * (1.0 - (-dt.clamp(0.0, 0.25) / tau).exp())
+            }
+        };
+        let c = c.clamp(0.0, 1.0);
+        arm.confidence = Some(c);
+        c
+    }
 }
 
 /// `[forward, out, up]` of side `left` in a frame whose second axis is left.
@@ -115,25 +273,78 @@ fn sided(v: V, left: bool) -> V {
     [v[0], if left { v[1] } else { -v[1] }, v[2]]
 }
 
-/// The shoulder of side `left`: `shoulder_in_head` in the levelled body,
-/// then pushed back along the head's forward until it stands
+/// `at` pushed back along the head's forward until it stands
 /// `shoulder_behind_eye` behind the eye plane, so it is never in view.
-pub fn shoulder(head: &NodeMatrix, left: bool, t: &ArmIk) -> Option<V> {
-    let body = body_frame(head)?;
+fn behind_eye(head: &NodeMatrix, at: V, t: &ArmIk) -> Option<V> {
     let forward = norm(head.forward)?;
-    let at = body.point(sided(t.shoulder_in_head, left));
     let ahead = dot(sub(at, head.position), forward);
     Some(if ahead > -t.shoulder_behind_eye { sub(at, scale(forward, ahead + t.shoulder_behind_eye)) } else { at })
 }
 
-/// The elbow's pole for side `left`: `elbow_pole` in the body frame, turned
-/// by `pole_bias` toward the hand's down (`hand_up` negated).
-pub fn pole(body: &NodeMatrix, left: bool, hand_up: Option<V>, t: &ArmIk) -> V {
-    let base = norm(body.vector(sided(t.elbow_pole, left))).unwrap_or([0.0, 0.0, -1.0]);
+/// The shoulder of side `left`: `shoulder_in_head` in the body frame `body`
+/// (the heading at the head), then pushed back behind the eye plane.
+pub fn shoulder(head: &NodeMatrix, body: &NodeMatrix, left: bool, t: &ArmIk) -> Option<V> {
+    behind_eye(head, body.point(sided(t.shoulder_in_head, left)), t)
+}
+
+/// `shoulder` moved toward `target` as the reach nears the arm's full
+/// length `full`: from `reach_shift_from` of it, by up to `reach_forward`
+/// toward the hand and `reach_raise` up, still behind the eye plane.
+pub fn reach_shoulder(head: &NodeMatrix, shoulder: V, target: V, full: f32, t: &ArmIk) -> V {
+    let d = sub(target, shoulder);
+    let (Some(dir), true) = (norm(d), full > 1e-6) else { return shoulder };
+    let k = smoothstep(t.reach_shift_from, 1.0, length(d) / full);
+    if k <= 0.0 {
+        return shoulder;
+    }
+    let moved = add(shoulder, add(scale(dir, t.reach_forward * k), [0.0, 0.0, t.reach_raise * k]));
+    behind_eye(head, moved, t).unwrap_or(shoulder)
+}
+
+/// The elbow's pole for side `left`: `elbow_pole` in the body frame, plus
+/// `pole_raised`, `pole_across` and `pole_behind` by how far the hand is
+/// raised above its shoulder, across the midline and behind the shoulder
+/// (`reach`: the hand from the shoulder in the body frame, forward, left,
+/// up, in arm lengths), then turned by `pole_bias` toward the hand's down
+/// (`hand_up` negated).
+pub fn pole(body: &NodeMatrix, left: bool, reach: Option<V>, hand_up: Option<V>, t: &ArmIk) -> V {
+    let mut p = norm(t.elbow_pole).unwrap_or([0.0, 0.0, -1.0]);
+    if let Some(r) = reach.filter(|r| finite(*r)) {
+        let r = sided(r, left);
+        let (raised, across, behind) = (r[2].clamp(0.0, 1.0), (-r[1]).clamp(0.0, 1.0), (-r[0]).clamp(0.0, 1.0));
+        p = add(p, add(scale(t.pole_raised, raised), add(scale(t.pole_across, across), scale(t.pole_behind, behind))));
+    }
+    let base = norm(body.vector(sided(p, left)))
+        .or_else(|| norm(body.vector(sided(t.elbow_pole, left))))
+        .unwrap_or([0.0, 0.0, -1.0]);
     match hand_up.and_then(norm) {
         Some(up) => norm(add(scale(base, 1.0 - t.pole_bias), scale(up, -t.pole_bias))).unwrap_or(base),
         None => base,
     }
+}
+
+/// How sure an arm's pose is, 0 to 1: the least of its stretch (`stretch`,
+/// the share of the stretch range used; a clamp is 0), the hand `behind`
+/// the shoulder's plane, and the wanted pole's turn rate `pole_dps`.
+pub fn confidence(stretch: f32, clamped: bool, behind: f32, pole_dps: f32, t: &ArmIk) -> f32 {
+    let reach = if clamped { 0.0 } else { 1.0 - smoothstep(t.fade_stretch_from, 1.0, stretch) };
+    let back = 1.0 - smoothstep(0.0, t.fade_behind, behind);
+    let turn = 1.0 - smoothstep(t.fade_pole_from_dps, t.fade_pole_to_dps, pole_dps);
+    reach.min(back).min(turn)
+}
+
+/// The twist of `m`'s turn about its forward axis (radians), from its
+/// swing-twist split.
+fn twist_about_forward(m: &NodeMatrix) -> f32 {
+    let q = quat(m);
+    let q = if q[3] < 0.0 { q.map(|v| -v) } else { q };
+    wrap(2.0 * q[0].atan2(q[3]))
+}
+
+/// A turn by `a` radians about the forward axis.
+fn about_forward(a: f32) -> NodeMatrix {
+    let (s, c) = a.sin_cos();
+    NodeMatrix { scale: 1.0, forward: [1.0, 0.0, 0.0], left: [0.0, c, s], up: [0.0, -s, c], position: [0.0; 3] }
 }
 
 /// The unit quaternion `[x, y, z, w]` of `m`'s axes.
@@ -300,6 +511,10 @@ pub struct Posed {
     pub left_hold: Hold,
     /// A solved arm could not reach its hand, which stopped short.
     pub clamped: bool,
+    /// Each posed arm's upper-arm confidence (right, left; 0 to 1): the
+    /// upper arm is drawn shrunk toward the elbow by it, gone below
+    /// `collapse_below`.
+    pub confidence: [f32; 2],
 }
 
 /// An arm's bones, by node index.
@@ -364,13 +579,15 @@ fn left_hold(scene: &Scene, t: &ArmIk, on_gun: &NodeMatrix, right_hand: Option<V
 /// already at its gun) so each drawn arm reaches its hand from its
 /// shoulder; the nodes stay in retail space, so the placement's `x` still
 /// takes them to the hand. A side without the three named bones, or not
-/// drawn, keeps its pose.
-pub fn pose_with(scene: &Scene, t: &ArmIk, nodes: &mut [NodeMatrix], sides: &[Option<Side>]) -> Posed {
+/// drawn, keeps its pose. `torso` holds the body heading (stepped by the
+/// caller; unstepped, the head's yaw) and each arm's pole and confidence,
+/// which follow over `dt` seconds.
+pub fn pose_with(scene: &Scene, t: &ArmIk, torso: &mut Torso, dt: f32, nodes: &mut [NodeMatrix], sides: &[Option<Side>]) -> Posed {
     let mut posed = Posed::default();
     if !t.enabled || !scene.x.is_finite() {
         return posed;
     }
-    let Some(body) = body_frame(&scene.head) else { return posed };
+    let Some(body) = torso.body(&scene.head) else { return posed };
     let back = inverse(&scene.x);
     let world = |n: &NodeMatrix| scene.x.compose(n);
     let right_chain = chain(sides, false);
@@ -393,9 +610,20 @@ pub fn pose_with(scene: &Scene, t: &ArmIk, nodes: &mut [NodeMatrix], sides: &[Op
             posed.left_hold = hold;
         }
         let Some(target) = target.filter(NodeMatrix::is_finite) else { continue };
-        let Some(s) = shoulder(&scene.head, left, t) else { continue };
+        let Some(rest) = shoulder(&scene.head, &body, left, t) else { continue };
         let (s0, e0, w0) = (upper.position, fore.position, hand.position);
-        let Some(arm) = solve_two_bone(s, target.position, length(sub(e0, s0)), length(sub(w0, e0)), pole(&body, left, up, t), t.max_reach, t.stretch_max) else { continue };
+        let (upper_len, fore_len) = (length(sub(e0, s0)), length(sub(w0, e0)));
+        let full = (upper_len + fore_len) * t.max_reach;
+        let s = reach_shoulder(&scene.head, rest, target.position, full, t);
+        let i = usize::from(left);
+        let reach = (upper_len + fore_len > 1e-6).then(|| inverse(&body).vector(scale(sub(target.position, s), 1.0 / (upper_len + fore_len))));
+        let (smoothed, pole_dps) = torso.follow_pole(i, pole(&body, left, reach, up, t), dt, t);
+        let Some(arm) = solve_two_bone(s, target.position, upper_len, fore_len, smoothed, t.max_reach, t.stretch_max) else { continue };
+        let stretch = if full > 1e-6 { (length(sub(target.position, s)) / full - 1.0).max(0.0) / (t.stretch_max - 1.0).max(1e-3) } else { 0.0 };
+        let behind = -dot(sub(target.position, s), body.forward);
+        let sure = torso.follow_confidence(i, confidence(stretch, arm.clamped, behind, pole_dps, t), dt, t);
+        let sure = if sure < t.collapse_below { 0.0 } else { sure };
+        posed.confidence[i] = sure;
         // A locked gun contact owns the wrist. If the stock puts that
         // contact beyond the arm's stretch, let the shoulder reach forward
         // by the residual, keeping the solved bones and fingers together.
@@ -409,8 +637,16 @@ pub fn pose_with(scene: &Scene, t: &ArmIk, nodes: &mut [NodeMatrix], sides: &[Op
         );
         let ((Some((u0, u1)), Some((f0, f1))), true) = (frames, hand.is_finite()) else { continue };
         let hand_to = NodeMatrix { position: wrist, ..rigid(&target) };
+        // The forearm takes `forearm_twist` of the hand's twist about it,
+        // measured against the retail hand's turn on its forearm.
+        let on_old = inverse(&f0).compose(&rigid(&hand));
+        let on_new = inverse(&f1).compose(&hand_to);
+        let twist = twist_about_forward(&on_new.compose(&inverse(&on_old)));
+        let f1 = f1.compose(&about_forward(twist * t.forearm_twist));
+        // A poor pose shrinks the upper arm toward the elbow.
+        let shrink = NodeMatrix { scale: sure, position: scale(elbow, 1.0 - sure), ..NodeMatrix::IDENTITY };
         let moves = [
-            u1.compose(&inverse(&u0)),
+            shrink.compose(&u1.compose(&inverse(&u0))),
             f1.compose(&inverse(&f0)),
             hand_to.compose(&inverse(&rigid(&hand))),
         ];
@@ -449,6 +685,204 @@ mod tests {
 
     fn t() -> ArmIk {
         ArmIk::default()
+    }
+
+    /// One extract from a fresh hold: the heading is the head's yaw.
+    fn pose(scene: &Scene, t: &ArmIk, nodes: &mut [NodeMatrix], sides: &[Option<Side>]) -> Posed {
+        pose_with(scene, t, &mut Torso::default(), 0.0, nodes, sides)
+    }
+
+    /// The head at the origin looking along yaw `deg` (degrees), level.
+    fn head_at(deg: f32) -> NodeMatrix {
+        let a = deg.to_radians();
+        frame([a.cos(), a.sin(), 0.0], [0.0, 0.0, 1.0], [0.0; 3]).unwrap()
+    }
+
+    fn heading_deg(torso: &Torso) -> f32 {
+        let h = torso.heading().unwrap();
+        h[1].atan2(h[0]).to_degrees()
+    }
+
+    #[test]
+    fn the_heading_holds_inside_its_dead_zone_then_follows_at_its_rate_and_never_lags_too_far() {
+        let t = t();
+        let mut torso = Torso::default();
+        assert_eq!(torso.body(&head_at(30.0)), body_frame(&head_at(30.0)), "unstepped, the head's own yaw");
+        torso.step(&head_at(0.0), [None, None], 0.0, &t).unwrap();
+        assert!(heading_deg(&torso).abs() < 1e-4);
+        // A glance inside the dead zone leaves the shoulders square.
+        torso.step(&head_at(15.0), [None, None], 0.011, &t);
+        assert!(heading_deg(&torso).abs() < 1e-4, "{}", heading_deg(&torso));
+        // Past it, the heading turns at the rate, not at once.
+        torso.step(&head_at(40.0), [None, None], 0.011, &t);
+        assert!((heading_deg(&torso) - t.heading_rate_dps * 0.011).abs() < 1e-3, "{}", heading_deg(&torso));
+        // Held, it comes to rest the dead zone behind the head.
+        for _ in 0..200 {
+            torso.step(&head_at(40.0), [None, None], 0.011, &t);
+        }
+        assert!((heading_deg(&torso) - (40.0 - t.heading_dead_deg)).abs() < 1e-3);
+        // A snap turn of the head carries it along at once.
+        torso.step(&head_at(150.0), [None, None], 0.011, &t);
+        assert!((heading_deg(&torso) - (150.0 - t.heading_max_lag_deg)).abs() < 1e-3, "{}", heading_deg(&torso));
+        // Across the back of the circle the heading takes the short way.
+        let mut torso = Torso::default();
+        torso.step(&head_at(170.0), [None, None], 0.0, &t);
+        torso.step(&head_at(-160.0), [None, None], 0.011, &t);
+        let h = heading_deg(&torso);
+        assert!(h > 170.0 || h < -170.0, "{h}");
+    }
+
+    #[test]
+    fn the_heading_leans_toward_the_hands() {
+        let t = t();
+        let mut torso = Torso::default();
+        // Both hands ahead and 45 degrees left: the heading leans hand_lean of that.
+        let hand = [0.2, 0.2, -0.1];
+        torso.step(&head_at(0.0), [Some(hand), Some(hand)], 0.0, &t);
+        assert!((heading_deg(&torso) - 45.0 * t.hand_lean).abs() < 1e-3, "{}", heading_deg(&torso));
+        // Hands at the chest (inside hand_lean_min across the floor) give no lean.
+        let mut torso = Torso::default();
+        torso.step(&head_at(0.0), [Some([0.01, 0.01, -0.2]), None], 0.0, &t);
+        assert!(heading_deg(&torso).abs() < 1e-4);
+        // Hands behind lean no further than square.
+        let mut torso = Torso::default();
+        torso.step(&head_at(0.0), [Some([-0.2, 0.01, -0.1]), None], 0.0, &t);
+        assert!((heading_deg(&torso) - 90.0 * t.hand_lean).abs() < 0.5, "{}", heading_deg(&torso));
+    }
+
+    #[test]
+    fn the_pole_follows_a_raised_a_crossing_and_a_reaching_back_hand() {
+        let body = body_frame(&head_at(0.0)).unwrap();
+        let t = t();
+        let base = pole(&body, false, Some([1.0, 0.0, 0.0]), None, &t);
+        // Raised: the right elbow goes more out (-y) and less down.
+        let raised = pole(&body, false, Some([0.3, -0.2, 0.8]), None, &t);
+        assert!(raised[2] > base[2] + 0.2 && raised[1] < base[1], "{raised:?} vs {base:?}");
+        // Across the body (the right hand left of the midline): more forward.
+        let across = pole(&body, false, Some([0.5, 0.6, 0.0]), None, &t);
+        assert!(across[0] > base[0] + 0.2, "{across:?}");
+        // Behind the shoulder: back.
+        let behind = pole(&body, false, Some([-0.5, -0.3, 0.0]), None, &t);
+        assert!(behind[0] < base[0] - 0.2, "{behind:?}");
+        // The left side mirrors the right.
+        let left = pole(&body, true, Some([0.3, 0.2, 0.8]), None, &t);
+        assert!(near(left, [raised[0], -raised[1], raised[2]], 1e-5));
+    }
+
+    #[test]
+    fn the_drawn_pole_never_flips_between_frames() {
+        let t = t();
+        let mut torso = Torso::default();
+        let (first, rate) = torso.follow_pole(0, [0.0, -1.0, 0.0], 0.0, &t);
+        assert_eq!((first, rate), ([0.0, -1.0, 0.0], 0.0), "the first is taken at once");
+        // The wanted pole flips to the other side in one frame.
+        let dt = 0.011;
+        let (drawn, rate) = torso.follow_pole(0, [0.0, 1.0, 0.0], dt, &t);
+        assert!(angle(drawn, [0.0, -1.0, 0.0]).to_degrees() <= t.pole_max_dps * dt + 1e-3, "{drawn:?}");
+        assert!((rate - 180.0 / dt).abs() < 1.0, "the wanted pole's rate: {rate}");
+        // Held, it gets there.
+        let mut drawn = drawn;
+        for _ in 0..200 {
+            drawn = torso.follow_pole(0, [0.0, 1.0, 0.0], dt, &t).0;
+        }
+        assert!(near(drawn, [0.0, 1.0, 0.0], 1e-4), "{drawn:?}");
+    }
+
+    #[test]
+    fn the_shoulder_moves_toward_the_hand_only_near_full_reach() {
+        let t = t();
+        let head = head_at(0.0);
+        let s = shoulder(&head, &body_frame(&head).unwrap(), false, &t).unwrap();
+        let full = 0.2;
+        let near_target = add(s, [0.1, 0.0, 0.0]);
+        assert_eq!(reach_shoulder(&head, s, near_target, full, &t), s, "half reach: still");
+        // At full reach: toward the hand and up, by the tuned amounts. The
+        // hand is out to the side, so the eye plane does not push it back.
+        let far = add(s, [0.0, -full, 0.0]);
+        let moved = reach_shoulder(&head, s, far, full, &t);
+        assert!(near(moved, add(s, [0.0, -t.reach_forward, t.reach_raise]), 1e-6), "{moved:?}");
+        // Straight ahead it moves up but stays behind the eye plane.
+        let ahead = reach_shoulder(&head, s, add(s, [full, 0.0, 0.0]), full, &t);
+        assert!(ahead[0] <= -t.shoulder_behind_eye + 1e-6 && ahead[2] > s[2]);
+    }
+
+    #[test]
+    fn confidence_falls_for_a_stretch_a_hand_behind_and_a_spinning_pole() {
+        let t = t();
+        assert_eq!(confidence(0.0, false, -0.1, 0.0, &t), 1.0);
+        assert_eq!(confidence(0.0, true, -0.1, 0.0, &t), 0.0, "a clamped arm");
+        assert_eq!(confidence(1.0, false, -0.1, 0.0, &t), 0.0, "fully stretched");
+        assert!(confidence(0.75, false, -0.1, 0.0, &t) < 1.0);
+        assert_eq!(confidence(0.0, false, t.fade_behind, 0.0, &t), 0.0, "behind the shoulder");
+        assert_eq!(confidence(0.0, false, 0.0, t.fade_pole_to_dps, &t), 0.0, "a spinning pole");
+        assert_eq!(confidence(0.0, false, 0.0, t.fade_pole_from_dps, &t), 1.0);
+        // It fades out quickly and comes back slowly.
+        let mut torso = Torso::default();
+        assert_eq!(torso.follow_confidence(0, 1.0, 0.0, &t), 1.0);
+        let down = torso.follow_confidence(0, 0.0, 0.011, &t);
+        let mut other = Torso::default();
+        other.follow_confidence(0, 0.0, 0.0, &t);
+        let up = other.follow_confidence(0, 1.0, 0.011, &t);
+        assert!(1.0 - down > up, "out {down}, in {up}");
+    }
+
+    #[test]
+    fn a_hand_behind_the_shoulder_collapses_the_upper_arm_and_keeps_the_forearm_and_hand() {
+        let x = x();
+        let (mut nodes, sides) = arms(&x);
+        // The right hand reaches back past the shoulder (as to a hip holster).
+        let behind = NodeMatrix { position: [-0.15, -0.1, -0.12], ..NodeMatrix::IDENTITY };
+        nodes[3] = inverse(&x).compose(&behind);
+        nodes[4] = inverse(&x).compose(&NodeMatrix { position: [-0.13, -0.1, -0.12], ..NodeMatrix::IDENTITY });
+        let posed = pose(&scene(x), &t(), &mut nodes, &sides);
+        assert!(posed.right && posed.confidence[0] == 0.0, "{posed:?}");
+        let w = |i: usize| x.compose(&nodes[i]);
+        assert!(w(1).scale.abs() < 1e-6, "the upper arm is collapsed");
+        assert!(near(w(1).position, w(2).position, 1e-5), "onto the elbow");
+        assert!(near(w(3).position, behind.position, 1e-5), "the hand stays");
+        assert!(w(2).scale > 0.5, "the forearm stays");
+        // A good pose draws the upper arm whole.
+        let (mut nodes, _) = arms(&x);
+        let posed = pose(&scene(x), &t(), &mut nodes, &sides);
+        assert_eq!(posed.confidence[0], 1.0);
+        assert!((x.compose(&nodes[1]).scale - x.compose(&arms(&x).0[1]).scale).abs() < 1e-6);
+    }
+
+    /// The signed turn from `a`'s axes to `b`'s about the unit `axis`, degrees.
+    fn turn_about(a: &NodeMatrix, b: &NodeMatrix, axis: V) -> f32 {
+        let q = quat(&rigid(b).compose(&inverse(&rigid(a))));
+        let q = if q[3] < 0.0 { q.map(|v| -v) } else { q };
+        (2.0 * dot([q[0], q[1], q[2]], axis).atan2(q[3])).to_degrees()
+    }
+
+    #[test]
+    fn the_forearm_takes_its_share_of_the_wrist_twist() {
+        let x = x();
+        let (base, sides) = arms(&x);
+        let w = |n: &[NodeMatrix], i: usize| x.compose(&n[i]);
+        let forearm = |n: &[NodeMatrix], share: f32| {
+            let mut n = n.to_vec();
+            pose(&scene(x), &ArmIk { forearm_twist: share, ..t() }, &mut n, &sides);
+            (w(&n, 2), w(&n, 3))
+        };
+        // The hand turned 60 degrees about the posed forearm (the solve
+        // does not depend on the hand's turn).
+        let (e, h) = forearm(&base, 0.0);
+        let along = norm(sub(h.position, e.position)).unwrap();
+        let about = frame(along, [0.0, 0.0, 1.0], h.position).unwrap();
+        let turn = about.compose(&about_forward(60f32.to_radians())).compose(&inverse(&about));
+        let mut twisted = base.clone();
+        for i in [3, 4] {
+            twisted[i] = inverse(&x).compose(&turn.compose(&w(&base, i)));
+        }
+        let ((f0, h0), (f_half, h_half), (f1, _)) = (forearm(&twisted, 0.0), forearm(&twisted, 0.5), forearm(&twisted, 1.0));
+        assert!(near(h0.position, h_half.position, 1e-6) && near(h0.forward, h_half.forward, 1e-6), "the hand does not move");
+        let bone = norm(sub(h0.position, f0.position)).unwrap();
+        let (half, whole) = (turn_about(&f0, &f_half, bone), turn_about(&f0, &f1, bone));
+        assert!((half - whole / 2.0).abs() < 0.05, "half {half}, whole {whole}");
+        // Against the untwisted hand, the whole share adds the 60 degrees.
+        let ((g0, _), (g1, _)) = (forearm(&base, 0.0), forearm(&base, 1.0));
+        assert!(((whole - turn_about(&g0, &g1, bone)) - 60.0).abs() < 0.5, "{whole}");
     }
 
     #[test]
@@ -500,13 +934,13 @@ mod tests {
     fn the_natural_pole_points_down_and_out_on_each_side() {
         let head = frame([1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0; 3]).unwrap();
         let body = body_frame(&head).unwrap();
-        let right = pole(&body, false, None, &t());
-        let left = pole(&body, true, None, &t());
+        let right = pole(&body, false, None, None, &t());
+        let left = pole(&body, true, None, None, &t());
         assert!(right[2] < -0.5 && left[2] < -0.5, "down");
         assert!(right[1] < 0.0 && left[1] > 0.0, "out on each side (+y is left)");
         assert!(right[0] < 0.0, "a little back");
         // The bias turns it toward the hand's down: a hand rolled onto its side.
-        let rolled = pole(&body, false, Some([0.0, 1.0, 0.0]), &ArmIk { pole_bias: 1.0, ..t() });
+        let rolled = pole(&body, false, None, Some([0.0, 1.0, 0.0]), &ArmIk { pole_bias: 1.0, ..t() });
         assert!(near(rolled, [0.0, -1.0, 0.0], 1e-5));
     }
 
@@ -516,14 +950,14 @@ mod tests {
             let up_hint = if forward[2] < -0.9 { [1.0, 0.0, 0.0] } else { [0.0, 0.0, 1.0] };
             let head = frame(forward, up_hint, [1.0, 2.0, 0.6]).unwrap();
             for left in [false, true] {
-                let s = shoulder(&head, left, &t()).unwrap();
+                let s = shoulder(&head, &body_frame(&head).unwrap(), left, &t()).unwrap();
                 let ahead = dot(sub(s, head.position), head.forward);
                 assert!(ahead <= -t().shoulder_behind_eye + 1e-6, "{forward:?} {left}: {ahead}");
             }
         }
         // Level, the shoulders sit below, apart and a little back.
         let head = frame([1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0; 3]).unwrap();
-        let (r, l) = (shoulder(&head, false, &t()).unwrap(), shoulder(&head, true, &t()).unwrap());
+        let (r, l) = (shoulder(&head, &body_frame(&head).unwrap(), false, &t()).unwrap(), shoulder(&head, &body_frame(&head).unwrap(), true, &t()).unwrap());
         assert!(near(r, [-0.03, -0.065, -0.085], 1e-6) && near(l, [-0.03, 0.065, -0.085], 1e-6));
     }
 
@@ -576,7 +1010,7 @@ mod tests {
         let x = x();
         let (mut nodes, sides) = arms(&x);
         let before = nodes.clone();
-        let posed = pose_with(&scene(x), &t(), &mut nodes, &sides);
+        let posed = pose(&scene(x), &t(), &mut nodes, &sides);
         assert!(posed.right && posed.left && !posed.clamped);
         let w = |i: usize| x.compose(&nodes[i]);
         // The hand and its finger did not move: the gun holds them.
@@ -584,7 +1018,7 @@ mod tests {
         assert!(near(w(4).position, x.compose(&before[4]).position, 1e-5));
         // The upper arm starts at the head's shoulder; the bones keep their lengths.
         let head = scene(x).head;
-        assert!(near(w(1).position, shoulder(&head, false, &t()).unwrap(), 1e-5));
+        assert!(near(w(1).position, shoulder(&head, &body_frame(&head).unwrap(), false, &t()).unwrap(), 1e-5));
         let old = |i: usize| x.compose(&before[i]).position;
         assert!((length(sub(w(2).position, w(1).position)) - length(sub(old(2), old(1)))).abs() < 1e-5);
         assert!((length(sub(w(3).position, w(2).position)) - length(sub(old(3), old(2)))).abs() < 1e-5);
@@ -603,7 +1037,7 @@ mod tests {
         let (mut nodes, sides) = arms(&x);
         let on_gun = x.compose(&nodes[7]);
         // Untracked: the retail hand on the gun is the fore-grip.
-        let posed = pose_with(&scene(x), &t(), &mut nodes, &sides);
+        let posed = pose(&scene(x), &t(), &mut nodes, &sides);
         assert_eq!(posed.left_hold, Hold::ForeGrip);
         assert!(near(x.compose(&nodes[7]).position, on_gun.position, 1e-5));
         assert!(near(x.compose(&nodes[7]).forward, on_gun.forward, 1e-5));
@@ -612,13 +1046,13 @@ mod tests {
         let wrist_back = sided(t().wrist_from_grip, true);
         let near_grip = NodeMatrix { position: sub(add(on_gun.position, [0.0, 0.02, 0.0]), wrist_back), ..NodeMatrix::IDENTITY };
         let s = Scene { left_controller: Some(near_grip), ..scene(x) };
-        assert_eq!(pose_with(&s, &t(), &mut nodes, &sides).left_hold, Hold::ForeGrip);
+        assert_eq!(pose(&s, &t(), &mut nodes, &sides).left_hold, Hold::ForeGrip);
         assert!(near(x.compose(&nodes[7]).position, on_gun.position, 1e-5));
         // Taken away from the gun, it follows the controller.
         let (mut nodes, _) = arms(&x);
         let away = NodeMatrix { position: [0.1, 0.15, -0.1], ..NodeMatrix::IDENTITY };
         let s = Scene { left_controller: Some(away), ..scene(x) };
-        assert_eq!(pose_with(&s, &t(), &mut nodes, &sides).left_hold, Hold::Free);
+        assert_eq!(pose(&s, &t(), &mut nodes, &sides).left_hold, Hold::Free);
         assert!(near(x.compose(&nodes[7]).position, away.point(wrist_back), 1e-5));
         assert!(near(x.compose(&nodes[8]).position, add(away.point(wrist_back), [0.02, 0.0, 0.0]), 1e-5), "the finger rides the hand");
     }
@@ -646,7 +1080,7 @@ mod tests {
         let dangling = palm_centre(&nodes, &sides, &x).unwrap();
         let grip = add(dangling, [0.0, -0.10, 0.18]);
         let s = Scene { support_offset: Some(sub(grip, dangling)), ..scene(x) };
-        let posed = pose_with(&s, &t(), &mut nodes, &sides);
+        let posed = pose(&s, &t(), &mut nodes, &sides);
         assert_eq!(posed.left_hold, Hold::ForeGrip);
         assert!(near(x.compose(&nodes[finger_index]).position, grip, 1e-5));
     }
@@ -658,7 +1092,7 @@ mod tests {
         let before = nodes.clone();
         let delta = [0.2, 0.0, 0.0];
         let s = Scene { support_offset: Some(delta), ..scene(x) };
-        let posed = pose_with(&s, &t(), &mut nodes, &sides);
+        let posed = pose(&s, &t(), &mut nodes, &sides);
         assert!(posed.clamped && posed.left_hold == Hold::ForeGrip);
         for i in [7, 8] {
             assert!(near(x.compose(&nodes[i]).position, add(x.compose(&before[i]).position, delta), 1e-5));
@@ -672,7 +1106,7 @@ mod tests {
         // The retail left hand far from the right: a one-handed hold.
         nodes[7] = inverse(&x).compose(&NodeMatrix { position: [0.05, 0.25, -0.2], ..NodeMatrix::IDENTITY });
         let before = nodes.clone();
-        let posed = pose_with(&scene(x), &t(), &mut nodes, &sides);
+        let posed = pose(&scene(x), &t(), &mut nodes, &sides);
         assert_eq!((posed.left, posed.left_hold), (false, Hold::Retail));
         assert_eq!(&nodes[5..], &before[5..]);
     }
@@ -685,10 +1119,10 @@ mod tests {
         let left_gun_hand = NodeMatrix { position: [0.12, 0.08, -0.06], ..NodeMatrix::IDENTITY };
         nodes[7] = inverse(&x).compose(&left_gun_hand);
         let s = Scene { dual: true, left_controller: Some(left_gun_hand), ..scene(x) };
-        let posed = pose_with(&s, &t(), &mut nodes, &sides);
+        let posed = pose(&s, &t(), &mut nodes, &sides);
         assert!(posed.left && posed.right && posed.left_hold == Hold::Gun);
         assert!(near(x.compose(&nodes[7]).position, left_gun_hand.position, 1e-5));
-        assert!(near(x.compose(&nodes[5]).position, shoulder(&s.head, true, &t()).unwrap(), 1e-5));
+        assert!(near(x.compose(&nodes[5]).position, shoulder(&s.head, &body_frame(&s.head).unwrap(), true, &t()).unwrap(), 1e-5));
     }
 
     #[test]
@@ -696,9 +1130,9 @@ mod tests {
         let x = x();
         let (mut nodes, sides) = arms(&x);
         let before = nodes.clone();
-        assert_eq!(pose_with(&scene(x), &ArmIk { enabled: false, ..t() }, &mut nodes, &sides), Posed::default());
+        assert_eq!(pose(&scene(x), &ArmIk { enabled: false, ..t() }, &mut nodes, &sides), Posed::default());
         let s = Scene { right_drawn: false, left_drawn: false, ..scene(x) };
-        assert!(!pose_with(&s, &t(), &mut nodes, &sides).right);
+        assert!(!pose(&s, &t(), &mut nodes, &sides).right);
         assert_eq!(nodes, before);
     }
 

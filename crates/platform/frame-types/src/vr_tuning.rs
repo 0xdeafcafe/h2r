@@ -42,6 +42,7 @@ pub struct VrTuning {
     pub eye_height: EyeHeight,
     pub hand_pose: HandPose,
     pub arm_ik: ArmIk,
+    pub own_body: OwnBody,
     pub cull: Cull,
     pub grunt_throw: GruntThrow,
     pub menu: Menu,
@@ -65,6 +66,7 @@ impl Default for VrTuning {
             eye_height: EyeHeight::default(),
             hand_pose: HandPose::default(),
             arm_ik: ArmIk::default(),
+            own_body: OwnBody::default(),
             cull: Cull::default(),
             grunt_throw: GruntThrow::default(),
             menu: Menu::default(),
@@ -240,7 +242,8 @@ impl VrTuning {
                 self.stream.render_scale
             ));
         }
-        self.arm_ik.check()
+        self.arm_ik.check()?;
+        self.own_body.check()
     }
 }
 
@@ -378,6 +381,55 @@ pub struct ArmIk {
     pub layer_settle_s: f32,
     /// The farthest a layer moves the hand or gun from the tracked pose.
     pub layer_max: f32,
+    /// The body heading the shoulders and the elbow pole hang from: it
+    /// stays while the head turns less than this either side of it.
+    pub heading_dead_deg: f32,
+    /// How fast the heading turns after a head that left the dead zone.
+    pub heading_rate_dps: f32,
+    /// The farthest the heading lags the head: past it the heading is
+    /// carried along at once.
+    pub heading_max_lag_deg: f32,
+    /// The share of the turn from the head's yaw toward the tracked hands'
+    /// midpoint the heading aims at (0: the head alone).
+    pub hand_lean: f32,
+    /// The hands' midpoint nearer the head than this, across the floor,
+    /// gives no lean.
+    pub hand_lean_min: f32,
+    /// What the elbow pole adds (forward, out, up, in the body frame) for a
+    /// hand raised above its shoulder by the arm's length.
+    pub pole_raised: [f32; 3],
+    /// And for a hand an arm's length across the body's midline.
+    pub pole_across: [f32; 3],
+    /// And for a hand an arm's length behind the shoulder.
+    pub pole_behind: [f32; 3],
+    /// Seconds the drawn pole takes to follow the wanted one.
+    pub pole_smooth_s: f32,
+    /// The fastest the drawn pole turns, so the elbow never flips in a frame.
+    pub pole_max_dps: f32,
+    /// The share of the arm's reach past which the shoulder starts to move
+    /// toward the hand.
+    pub reach_shift_from: f32,
+    /// How far the shoulder moves toward the hand at full reach.
+    pub reach_forward: f32,
+    /// And how far it rises.
+    pub reach_raise: f32,
+    /// The share of the hand's twist about the forearm the forearm takes.
+    pub forearm_twist: f32,
+    /// The share of the stretch range (1 to `stretch_max`) past which the
+    /// upper arm starts to fade.
+    pub fade_stretch_from: f32,
+    /// How far behind the shoulder's plane the hand fades the upper arm out.
+    pub fade_behind: f32,
+    /// The wanted pole turning faster than this starts to fade the upper arm.
+    pub fade_pole_from_dps: f32,
+    /// And at this it is gone.
+    pub fade_pole_to_dps: f32,
+    /// Seconds a faded upper arm takes to come back.
+    pub fade_in_s: f32,
+    /// Seconds a poor pose takes to fade it.
+    pub fade_out_s: f32,
+    /// A confidence below this collapses the upper arm outright.
+    pub collapse_below: f32,
 }
 
 impl Default for ArmIk {
@@ -397,13 +449,43 @@ impl Default for ArmIk {
             hand_layer: 1.0,
             layer_settle_s: 0.6,
             layer_max: 0.08,
+            heading_dead_deg: 20.0,
+            heading_rate_dps: 240.0,
+            heading_max_lag_deg: 50.0,
+            hand_lean: 0.3,
+            hand_lean_min: 0.05,
+            pole_raised: [0.2, 0.8, 0.4],
+            pole_across: [0.5, 0.0, -0.2],
+            pole_behind: [-0.6, 0.5, 0.2],
+            pole_smooth_s: 0.06,
+            pole_max_dps: 540.0,
+            reach_shift_from: 0.85,
+            reach_forward: 0.015,
+            reach_raise: 0.008,
+            forearm_twist: 0.5,
+            fade_stretch_from: 0.5,
+            fade_behind: 0.03,
+            fade_pole_from_dps: 360.0,
+            fade_pole_to_dps: 900.0,
+            fade_in_s: 0.25,
+            fade_out_s: 0.05,
+            collapse_below: 0.1,
         }
     }
 }
 
 impl ArmIk {
     fn check(&self) -> Result<(), String> {
-        let unit = [("arm_ik.pole_bias", self.pole_bias), ("arm_ik.gun_layer", self.gun_layer), ("arm_ik.hand_layer", self.hand_layer)];
+        let unit = [
+            ("arm_ik.pole_bias", self.pole_bias),
+            ("arm_ik.gun_layer", self.gun_layer),
+            ("arm_ik.hand_layer", self.hand_layer),
+            ("arm_ik.hand_lean", self.hand_lean),
+            ("arm_ik.reach_shift_from", self.reach_shift_from),
+            ("arm_ik.forearm_twist", self.forearm_twist),
+            ("arm_ik.fade_stretch_from", self.fade_stretch_from),
+            ("arm_ik.collapse_below", self.collapse_below),
+        ];
         for (name, v) in unit {
             if !(0.0..=1.0).contains(&v) {
                 return Err(format!("{name} must be in 0..1, not {v}"));
@@ -418,9 +500,91 @@ impl ArmIk {
         if !(self.shoulder_behind_eye >= 0.0 && self.fore_grip_reach >= 0.0) {
             return Err("arm_ik.shoulder_behind_eye and fore_grip_reach must be 0 or more".into());
         }
-        let vectors = [self.shoulder_in_head, self.elbow_pole, self.wrist_from_grip];
+        let vectors = [self.shoulder_in_head, self.elbow_pole, self.wrist_from_grip, self.pole_raised, self.pole_across, self.pole_behind];
         if !vectors.iter().flatten().all(|v| v.is_finite()) {
             return Err("arm_ik's points must be numbers".into());
+        }
+        let positive = [
+            ("arm_ik.heading_rate_dps", self.heading_rate_dps),
+            ("arm_ik.pole_smooth_s", self.pole_smooth_s),
+            ("arm_ik.pole_max_dps", self.pole_max_dps),
+            ("arm_ik.fade_behind", self.fade_behind),
+            ("arm_ik.fade_in_s", self.fade_in_s),
+            ("arm_ik.fade_out_s", self.fade_out_s),
+        ];
+        for (name, v) in positive {
+            if !(v.is_finite() && v > 0.0) {
+                return Err(format!("{name} must be a number above 0, not {v}"));
+            }
+        }
+        let non_negative = [
+            ("arm_ik.heading_dead_deg", self.heading_dead_deg),
+            ("arm_ik.hand_lean_min", self.hand_lean_min),
+            ("arm_ik.reach_forward", self.reach_forward),
+            ("arm_ik.reach_raise", self.reach_raise),
+        ];
+        for (name, v) in non_negative {
+            if !(v.is_finite() && v >= 0.0) {
+                return Err(format!("{name} must be 0 or more, not {v}"));
+            }
+        }
+        if !(self.heading_max_lag_deg.is_finite() && self.heading_max_lag_deg >= self.heading_dead_deg && self.heading_max_lag_deg < 180.0) {
+            return Err("arm_ik.heading_max_lag_deg must be at least heading_dead_deg and under 180".into());
+        }
+        if !(self.fade_pole_from_dps.is_finite() && self.fade_pole_from_dps > 0.0 && self.fade_pole_to_dps > self.fade_pole_from_dps && self.fade_pole_to_dps.is_finite()) {
+            return Err("arm_ik.fade_pole_from_dps must be above 0 and below fade_pole_to_dps".into());
+        }
+        Ok(())
+    }
+}
+
+/// The player's own body seen when looking down in VR
+/// (`native_render::hand_pose::body`): retail's look-down body, posed by
+/// the sim's unit, moved under the headset and turned to the arms' body
+/// heading. World units (10 ft) unless named; render only.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct OwnBody {
+    /// Draw the body while the gun is at the hand. Off: hidden, as
+    /// retail's look-down body is during placement.
+    pub enabled: bool,
+    /// How far below the eye the body's neck sits.
+    pub neck_below_eye: f32,
+    /// And how far behind it, along the body heading.
+    pub neck_behind_eye: f32,
+    /// The share of the height between the unit's neck and the headset's
+    /// the body follows (0: the body stays on the sim's feet, 1: the neck
+    /// keeps `neck_below_eye` under the eye).
+    pub follow_height: f32,
+    /// Nothing of the body is drawn nearer the eye than this (0.066 is
+    /// 0.2 m).
+    pub near_eye: f32,
+    /// How far a node's skin reaches around it: a node nearer the eye than
+    /// `near_eye` plus this is collapsed.
+    pub node_reach: f32,
+}
+
+impl Default for OwnBody {
+    fn default() -> Self {
+        Self { enabled: true, neck_below_eye: 0.065, neck_behind_eye: 0.03, follow_height: 1.0, near_eye: 0.066, node_reach: 0.03 }
+    }
+}
+
+impl OwnBody {
+    fn check(&self) -> Result<(), String> {
+        let non_negative = [
+            ("own_body.neck_below_eye", self.neck_below_eye),
+            ("own_body.neck_behind_eye", self.neck_behind_eye),
+            ("own_body.near_eye", self.near_eye),
+            ("own_body.node_reach", self.node_reach),
+        ];
+        for (name, v) in non_negative {
+            if !(v.is_finite() && v >= 0.0) {
+                return Err(format!("{name} must be 0 or more, not {v}"));
+            }
+        }
+        if !(0.0..=1.0).contains(&self.follow_height) {
+            return Err(format!("own_body.follow_height must be in 0..1, not {}", self.follow_height));
         }
         Ok(())
     }
@@ -947,6 +1111,14 @@ mod tests {
         assert_eq!((k.pole_bias, k.max_reach, k.stretch_max), (0.3, 0.995, 1.1));
         assert_eq!((k.two_hand_span, k.fore_grip_reach, k.wrist_from_grip), (0.18, 0.06, [-0.025, 0.0, 0.0]));
         assert_eq!((k.gun_layer, k.hand_layer, k.layer_settle_s, k.layer_max), (0.6, 1.0, 0.6, 0.08));
+        assert_eq!((k.heading_dead_deg, k.heading_rate_dps, k.heading_max_lag_deg, k.hand_lean, k.hand_lean_min), (20.0, 240.0, 50.0, 0.3, 0.05));
+        assert_eq!((k.pole_raised, k.pole_across, k.pole_behind), ([0.2, 0.8, 0.4], [0.5, 0.0, -0.2], [-0.6, 0.5, 0.2]));
+        assert_eq!((k.pole_smooth_s, k.pole_max_dps, k.reach_shift_from, k.reach_forward, k.reach_raise), (0.06, 540.0, 0.85, 0.015, 0.008));
+        assert_eq!((k.forearm_twist, k.fade_stretch_from, k.fade_behind, k.fade_pole_from_dps, k.fade_pole_to_dps), (0.5, 0.5, 0.03, 360.0, 900.0));
+        assert_eq!((k.fade_in_s, k.fade_out_s, k.collapse_below), (0.25, 0.05, 0.1));
+        let b = t.own_body;
+        assert!(b.enabled);
+        assert_eq!((b.neck_below_eye, b.neck_behind_eye, b.follow_height, b.near_eye, b.node_reach), (0.065, 0.03, 1.0, 0.066, 0.03));
         let g = t.grunt_throw;
         assert_eq!((g.cap_mps, g.gain, g.spin_gain, g.spin_cap), (10.0, 1.0, 1.0, 14.0));
         assert_eq!((g.assist_cone_deg, g.assist_strength, g.assist_max_deg, g.assist_range_m), (12.0, 0.5, 6.0, 25.0));
@@ -984,6 +1156,12 @@ mod tests {
         assert!(VrTuning::parse("arm_ik:\n  max_reach: 1.2\n").unwrap_err().contains("arm_ik.max_reach"));
         assert!(VrTuning::parse("arm_ik:\n  stretch_max: 0.9\n").is_err());
         assert!(VrTuning::parse("arm_ik:\n  gun_layer: 2\n").is_err());
+        assert!(VrTuning::parse("arm_ik:\n  heading_max_lag_deg: 10\n").unwrap_err().contains("heading_max_lag_deg"));
+        assert!(VrTuning::parse("arm_ik:\n  fade_pole_to_dps: 100\n").is_err());
+        assert!(VrTuning::parse("arm_ik:\n  pole_smooth_s: 0\n").unwrap_err().contains("arm_ik.pole_smooth_s"));
+        assert!(VrTuning::parse("arm_ik:\n  forearm_twist: 1.5\n").is_err());
+        assert!(VrTuning::parse("own_body:\n  near_eye: -1\n").unwrap_err().contains("own_body.near_eye"));
+        assert!(VrTuning::parse("own_body:\n  follow_height: 2\n").is_err());
         assert!(VrTuning::parse("sight:\n  align_full_deg: 30.0\n").is_err());
         assert!(VrTuning::parse("sight:\n  lens_scale: 1.5\n").is_err());
         assert!(VrTuning::parse("grunt_throw:\n  cap_mps: 0\n").unwrap_err().contains("grunt_throw.cap_mps"));

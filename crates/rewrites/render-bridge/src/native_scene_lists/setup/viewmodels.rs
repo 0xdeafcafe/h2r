@@ -7,6 +7,8 @@ use scene_extract::GuestRead;
 use native_render::hand_pose::{self, Kind};
 use crate::native_objects::NativeSet;
 
+mod own_body;
+
 /// The first person's layers besides 3 whose object items its view draws,
 /// in the order their stages are pushed: 1 before layer 3 (it writes the
 /// depth layer 3's `Equal` tests and the accumulation target it samples),
@@ -270,8 +272,16 @@ fn extract(
             }
         }
     }
+    // The VR own body (`own_body::prepare`): with the gun at the hand,
+    // retail's look-down body stands under the headset, posed by the sim.
+    let own_body = match (gun.as_ref(), set) {
+        (Some(placement), Some(set)) => own_body::prepare(m, &mut scratch, scene.tags, owner, body, &roots, set, placement)?,
+        _ => None,
+    };
+    // The body is never moved with the gun: its rows are the world's.
     let placement_of = |kind: Kind| match kind {
         Kind::LeftWeapon => left_gun.as_ref().or(gun.as_ref()),
+        Kind::Body => None,
         _ => gun.as_ref(),
     };
     let prepared = sections::prepare(&mut scratch, scene, owner, state)?;
@@ -342,7 +352,8 @@ fn extract(
         };
         let flags = mem.read_u32(address).ok_or(Refusal::Layout)?;
         let kind = Kind::from_owner(flags & MOVED_WITH_GUN != 0, handle, owner, right);
-        if !kind.drawn(gun.as_ref()) {
+        let own = own_body.as_ref().filter(|b| kind == Kind::Body && b.model == model);
+        if !kind.drawn(gun.as_ref()) && own.is_none() {
             continue;
         }
         let sides = set.and_then(|s| s.arm_sides.get(&model)).map_or(&[][..], Vec::as_slice);
@@ -362,6 +373,10 @@ fn extract(
                 );
                 if let (Some(lighting), Some(of)) = (object.lighting.as_mut(), shaders.get(&handle)) {
                     super::functions::give(m, scene.tags, of, lighting);
+                }
+                if let Some(own) = own.filter(|own| own.nodes.len() == object.nodes.len()) {
+                    object.nodes = own.nodes.clone();
+                    object.sphere.0 = own.moved.point(object.sphere.0);
                 }
                 if let Some(placement) = placement_of(kind) {
                     if let Some(row) = roots.iter().find(|r| r.owner == handle && r.model == model && r.moved)

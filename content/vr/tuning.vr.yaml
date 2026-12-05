@@ -150,6 +150,53 @@ arm_ik:
   hand_layer: 1.0
   layer_settle_s: 0.6
   layer_max: 0.08
+  # The body heading the shoulders hang from: it holds while the head turns
+  # within heading_dead_deg, then follows at heading_rate_dps, never more
+  # than heading_max_lag_deg behind, leaning hand_lean of the way toward the
+  # hands' midpoint (none within hand_lean_min of the head).
+  heading_dead_deg: 20.0
+  heading_rate_dps: 240.0
+  heading_max_lag_deg: 50.0
+  hand_lean: 0.3
+  hand_lean_min: 0.05
+  # The elbow pole's additions (forward, out, up) for a hand raised, across
+  # the body or behind the shoulder by an arm's length; the drawn pole
+  # follows over pole_smooth_s, never faster than pole_max_dps.
+  pole_raised: [0.2, 0.8, 0.4]
+  pole_across: [0.5, 0.0, -0.2]
+  pole_behind: [-0.6, 0.5, 0.2]
+  pole_smooth_s: 0.06
+  pole_max_dps: 540.0
+  # Past reach_shift_from of the arm's reach the shoulder moves toward the
+  # hand, reach_forward and reach_raise at full reach.
+  reach_shift_from: 0.85
+  reach_forward: 0.015
+  reach_raise: 0.008
+  # The share of the wrist's twist the forearm takes.
+  forearm_twist: 0.5
+  # A poor pose fades the upper arm toward the elbow: a stretch past
+  # fade_stretch_from of the stretch range, a hand fade_behind behind the
+  # shoulder, a pole turning between the fade_pole speeds; it fades out over
+  # fade_out_s, back over fade_in_s, and collapses below collapse_below.
+  fade_stretch_from: 0.5
+  fade_behind: 0.03
+  fade_pole_from_dps: 360.0
+  fade_pole_to_dps: 900.0
+  fade_in_s: 0.25
+  fade_out_s: 0.05
+  collapse_below: 0.1
+
+# The player's own body while the gun is at the hand: retail's look-down
+# body posed by the sim, its neck neck_below_eye below and neck_behind_eye
+# behind the eye (follow_height of the height difference taken), nothing
+# drawn within near_eye (0.066 is 0.2 m) plus a node's node_reach of the eye.
+own_body:
+  enabled: true
+  neck_below_eye: 0.065
+  neck_behind_eye: 0.03
+  follow_height: 1.0
+  near_eye: 0.066
+  node_reach: 0.03
 # Throwing a carried Grunt. Unlike the rest of this item these change the
 # simulation (where the body goes), so peers in one match share one package.
 # cap_mps: the fastest a throw leaves the hand; gain and spin_gain scale the
