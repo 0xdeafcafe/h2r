@@ -47,7 +47,7 @@ use crate::h3_store_level::{self, LevelInputs, LevelStep};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 9;
+pub const CONVERTER: u32 = 10;
 
 /// The maps imported when none is asked for.
 pub const DEFAULT_MAPS: &[&str] = &["guardian"];

@@ -14,6 +14,9 @@
 //!   (docs/tools/h3/sound.md).
 //! - [`structure`]: a level's structure BSP (`sbsp`, with its lighting
 //!   tag's geometry) as a Halo 2 `sbsp` and `ltmp` for the store.
+//! - [`readback`]: a written `sbsp`'s sections read back through the
+//!   game's section reader, and collision surfaces as triangles, for the
+//!   render geometry checks.
 //! - [`visibility`]: the structure's portals as Halo 2's, with link
 //!   portals to the extra clusters a full cluster spills into.
 //! - [`model`]: a render model (`mode`) as a Halo 2 `mode`.
@@ -33,10 +36,13 @@ pub mod lighting;
 pub mod materials;
 pub mod model;
 pub mod objects;
+pub mod readback;
 pub mod scenario;
 pub mod structure;
 pub mod visibility;
 
+#[cfg(test)]
+mod render_geometry_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
