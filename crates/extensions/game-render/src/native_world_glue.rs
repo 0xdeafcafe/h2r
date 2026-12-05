@@ -1166,13 +1166,17 @@ impl native_render::stage::Stage for WorldPass {
 
 impl WorldPass {
     /// The Lighting row's Dynamic value: this view's cascades and block,
-    /// from the lens the view shows. A level with no sun bake draws
+    /// from the lens the view shows; under any other value only the world's
+    /// sun direction is noted. A level with no sun bake draws
     /// retail's lightmaps, said once. In a stereo run
     /// ([`Self::record_stereo`]) the block holds both eyes' rows.
     fn sun_frame(
         &self, gpu: &GpuWorld, t: &gfx::external::ExternalAttachments, view: &ViewInputs,
     ) -> Option<native_render::gpu::SunFrame> {
+        // The sun's direction is the world's under every value (the Sun Glare
+        // and the clouds read it); only Dynamic casts its shadows.
         if t.lighting != gfx::external::Lighting::Dynamic {
+            gpu.note_sun();
             return None;
         }
         let casters = native_render::sun_world::caster_meshes(&t.device, self.map_epoch, &self.casters);

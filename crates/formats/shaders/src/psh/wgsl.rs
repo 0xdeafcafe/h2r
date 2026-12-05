@@ -235,9 +235,11 @@ pub const SUN_RECEIVE_BINDINGS: [u32; 3] = [0, 1, 2];
 /// [`SUN_WGSL`]'s lookup with its three resources in
 /// [`SUN_RECEIVE_GROUP`] ([`SUN_RECEIVE_BINDINGS`]), and
 /// `xps_sun_receive`: the factor an object's vertex-lit diffuse is scaled
-/// by at the fragment `p` (`@builtin(position)`), `1 - share * (1 - lit)`
-/// for `share` the part of the object's lighting record that is direct
-/// light (`0..1`) and `lit` the cascades' lit fraction there. The
+/// by at the fragment `p` (`@builtin(position)`), `(1 - share) + share *
+/// lit * strength` for `share` the part of the object's lighting record
+/// that is direct light (`0..1`), `lit` the cascades' lit fraction there
+/// and `strength` the live sun's scale with the Glamour boost (1 is
+/// retail's `1 - share * (1 - lit)`). The
 /// derivatives are taken before the early return, so the call may sit in
 /// uniform control flow whatever `share` is.
 pub fn sun_receive_wgsl() -> String {
@@ -255,8 +257,12 @@ fn xps_sun_receive(p: vec4f, share: f32) -> f32 {
     }
     let lit = xps_sun_lit(p, n);
     let s = clamp(share, 0.0, 1.0);
-    let strength = (1.0 + xps_sun.light.w) * (1.0 + xps_sun.split.w) - 1.0;
-    return (1.0 - s * (1.0 - lit)) * (1.0 + strength * s * lit);
+    // The world's `I + D * S`: the indirect share stays, the direct share
+    // is the lit fraction at the sun's strength (the Glamour boost and the
+    // live scale), so a strength of 0 leaves no direct light in the sun or
+    // half in shadow.
+    let strength = (1.0 + xps_sun.light.w) * (1.0 + xps_sun.split.w);
+    return (1.0 - s) + s * lit * strength;
 }
 "#,
     );

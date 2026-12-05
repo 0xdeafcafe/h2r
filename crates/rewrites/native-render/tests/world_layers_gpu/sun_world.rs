@@ -154,27 +154,29 @@ fn fs(v: V) -> @location(0) vec4f {
 
 /// [`render`] for a world pass: the lit fraction of the sun.
 fn lit_fraction(ctx: &GfxContext, ground: &Geometry, world: &Geometry, casters: &[SunMesh], live: bool) -> Vec<u8> {
-    render(ctx, ground, world, casters, live, None)
+    render(ctx, ground, world, casters, live, None, 1.0)
 }
 
 /// [`render`] for an object pass of direct share `share`: the factor its
 /// vertex-lit diffuse is scaled by.
 fn received(ctx: &GfxContext, ground: &Geometry, world: &Geometry, casters: &[SunMesh], live: bool, share: f32) -> Vec<u8> {
-    render(ctx, ground, world, casters, live, Some(share))
+    render(ctx, ground, world, casters, live, Some(share), 1.0)
 }
 
 /// Renders the ground `ground` seen from [`camera`], lit by the sun the
 /// cascades hold for `world` and `casters`, and reads the lit fraction
-/// back as one byte a pixel. `live` is the block's sun-term flag. With a
+/// back as one byte a pixel, the sun at strength `scale`. `live` is the block's sun-term flag. With a
 /// `share`, the fragment is an object's: it takes `xps_sun_receive`
 /// through group 3 instead of the world's lookup through group 1.
-fn render(ctx: &GfxContext, ground: &Geometry, world: &Geometry, casters: &[SunMesh], live: bool, share: Option<f32>) -> Vec<u8> {
+fn render(
+    ctx: &GfxContext, ground: &Geometry, world: &Geometry, casters: &[SunMesh], live: bool, share: Option<f32>, scale: f32,
+) -> Vec<u8> {
     let cam = camera();
     let view = ViewInputs::from_camera(&cam, (SIZE, SIZE));
     let shared = SunShared::new(&ctx.device, &ctx.queue);
     let depth = SunDepth::new(&ctx.device);
     let cascades = sun_world::fit(&cam, SUN, 100.0);
-    let block = if live { SunBlock::new(&view, &cam, &cascades, SUN).unwrap() } else { SunBlock::off() };
+    let block = if live { SunBlock::new(&view, &cam, &cascades, SUN).unwrap().scaled(scale) } else { SunBlock::off() };
     ctx.queue.write_buffer(&shared.block, 0, bytemuck::bytes_of(&block));
     for (buffer, offset, bytes) in depth.writes(&cascades) {
         ctx.queue.write_buffer(&buffer, offset, &bytes);
@@ -434,6 +436,24 @@ fn an_object_fragment_in_shadow_keeps_only_its_ambient_share() {
     assert!(shadowed(at(&full, -3.0, 0.0)), "{}", at(&full, -3.0, 0.0));
     let none = received(&ctx, &ground, &world, &[], true, 0.0);
     assert!(none.iter().all(|&v| lit(v)), "a record with no direct light is never shadowed: {:?}", none.iter().min());
+}
+
+/// A sun of strength 0 leaves an object only its indirect share, in the
+/// sun, in shadow and where a wall half covers it: `(1 - share) + share *
+/// lit * 0`.
+#[test]
+fn an_object_takes_no_direct_light_from_a_sun_of_strength_zero() {
+    let Some(ctx) = test_gpu() else { return };
+    let mut world = Geometry::ground();
+    let wall = Geometry::wall();
+    world.p.extend(wall.p.iter().copied());
+    world.n.extend(wall.n.iter().copied());
+    world.i.extend(wall.i.iter().map(|i| i + 4));
+    let ground = Geometry::ground();
+    let frame = render(&ctx, &ground, &world, &[], true, Some(0.6), 0.0);
+    for (x, y) in [(-3.0, 0.0), (-4.5, 1.0), (-6.5, 0.0), (-3.0, 3.5), (4.0, 0.0)] {
+        assert!(at(&frame, x, y).abs_diff(102) <= 3, "({x}, {y}): 1 - 0.6 of 255, got {}", at(&frame, x, y));
+    }
 }
 
 /// A view with the sun's block off (the Lighting row not Dynamic, the

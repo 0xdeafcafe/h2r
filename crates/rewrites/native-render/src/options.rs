@@ -243,12 +243,18 @@ impl RenderOptions {
         Ok(())
     }
 
-    /// The options a variable lookup gives: a value unset or empty is the
-    /// row's default; a bad one is refused naming its variable.
-    pub fn from_vars(var: &dyn Fn(&str) -> Option<String>) -> Result<Self, String> {
+    /// The options a variable lookup gives, and what each bad variable
+    /// said: a value unset or empty is the row's default, and so is a bad
+    /// one (named in the second list by its variable), so one typo never
+    /// stops the others or the launch.
+    pub fn from_vars_lenient(var: &dyn Fn(&str) -> Option<String>) -> (Self, Vec<String>) {
         let var = |name: &str| var(name).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
         let mut o = Self::default();
-        o.lighting = lighting_from(var(LIGHTING_VAR).as_deref())?;
+        let mut bad = Vec::new();
+        match lighting_from(var(LIGHTING_VAR).as_deref()) {
+            Ok(lighting) => o.lighting = lighting,
+            Err(e) => bad.push(e),
+        }
         let rows: [(&str, &str); 10] = [
             (Shadows::VAR, "shadows"),
             (Reflections::VAR, "reflections"),
@@ -263,15 +269,35 @@ impl RenderOptions {
         ];
         for (name, field) in rows {
             if let Some(text) = var(name) {
-                o.apply(field, &text).map_err(|e| format!("{name}: {e}"))?;
+                if let Err(e) = o.apply(field, &text) {
+                    bad.push(format!("{name}: {e}"));
+                }
             }
         }
-        Ok(o)
+        (o, bad)
     }
 
-    /// [`Self::from_vars`] of the process environment.
-    pub fn from_env() -> Result<Self, String> {
-        Self::from_vars(&|name| std::env::var(name).ok())
+    /// [`Self::from_vars_lenient`], refused naming the first bad variable.
+    pub fn from_vars(var: &dyn Fn(&str) -> Option<String>) -> Result<Self, String> {
+        match Self::from_vars_lenient(var) {
+            (o, bad) if bad.is_empty() => Ok(o),
+            (_, mut bad) => Err(bad.swap_remove(0)),
+        }
+    }
+
+    /// The process environment's options, read once (a later call is the
+    /// same value): each bad variable is logged once and its row runs its
+    /// default (docs/rewrites/native-render/post/graphics-options.md,
+    /// "Known values").
+    pub fn from_env() -> Self {
+        static LAUNCH: std::sync::OnceLock<RenderOptions> = std::sync::OnceLock::new();
+        *LAUNCH.get_or_init(|| {
+            let (o, bad) = Self::from_vars_lenient(&|name| std::env::var(name).ok());
+            for why in bad {
+                logging::error_once!(target: "graphics", "render options: {why}; the row runs its default");
+            }
+            o
+        })
     }
 
     /// The name of the row `field` now holds (the inverse of [`Self::apply`]).
@@ -409,6 +435,20 @@ mod tests {
         }
         let e = RenderOptions::from_vars(&vars(&[("H2_ANISO", "2x")])).unwrap_err();
         assert!(e.contains("expected retail, 4x, 8x or 16x"), "{e}");
+    }
+
+    /// A bad variable runs its own row at the default and is named; the
+    /// other rows keep what they were given.
+    #[test]
+    fn a_bad_variable_runs_its_row_at_the_default_and_the_rest_hold() {
+        let (o, bad) = RenderOptions::from_vars_lenient(&vars(&[
+            ("H2_SHADOWS", "typo"),
+            ("H2_LIGHTING", "bright"),
+            ("H2_AA", "edge"),
+        ]));
+        assert_eq!(o, RenderOptions { anti_aliasing: AntiAliasing::Edge, ..RenderOptions::default() });
+        assert_eq!(bad.len(), 2, "{bad:?}");
+        assert!(bad.iter().any(|b| b.contains("H2_SHADOWS")) && bad.iter().any(|b| b.contains("H2_LIGHTING")), "{bad:?}");
     }
 
     #[test]

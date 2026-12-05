@@ -210,7 +210,7 @@ pub static GRAPHICS_HELP: [(&str, &str); 13] = [
     ),
     (
         "graphics.lighting",
-        "Retail is the game's own. Vibey is retail plus a live sun and its shadows, like the 2003 E3 demo.",
+        "Retail is the game's own. Vibey picks the 16 best lights a pixel. Dynamic lights the sun live.",
     ),
     (
         "graphics.shadows",

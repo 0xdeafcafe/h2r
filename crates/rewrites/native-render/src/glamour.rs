@@ -295,6 +295,16 @@ pub fn note_sun(to_sun: Option<[f32; 3]>) {
     *SUN.lock().unwrap_or_else(|e| e.into_inner()) = to_sun;
 }
 
+/// Notes the sun of the world being drawn, whatever the Lighting row
+/// holds: the sky tag's direction `tag_to_sun` (`None` for a world with no
+/// sun bake) through the live override `live` (`sun_live::direction`).
+/// Returns what it noted.
+pub fn note_world_sun(tag_to_sun: Option<[f32; 3]>, live: impl FnOnce([f32; 3]) -> [f32; 3]) -> Option<[f32; 3]> {
+    let to_sun = tag_to_sun.map(live);
+    note_sun(to_sun);
+    to_sun
+}
+
 /// The sun noted for the frame drawing now.
 pub fn sun() -> Option<[f32; 3]> {
     *SUN.lock().unwrap_or_else(|e| e.into_inner())
@@ -767,6 +777,16 @@ mod tests {
         assert_eq!(level_size((1920, 1080), 1), (120, 68));
         assert_eq!(level_size((3, 1), 0), (1, 1));
         assert_eq!(level_size((0, 0), 1), (1, 1));
+    }
+
+    /// A world's sun is its sky tag's through the live override; a world
+    /// with none notes none (it is not the clouds' fallback).
+    #[test]
+    fn a_worlds_sun_is_the_tags_through_the_live_override() {
+        let tag = [1.0, 0.0, 0.0];
+        assert_eq!(note_world_sun(Some(tag), |t| t), Some(tag));
+        assert_eq!(note_world_sun(Some(tag), |_| [0.0, 0.0, 1.0]), Some([0.0, 0.0, 1.0]));
+        assert_eq!(note_world_sun(None, |_| unreachable!("no tag, no override")), None);
     }
 
     #[test]
