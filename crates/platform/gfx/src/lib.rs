@@ -21,7 +21,8 @@
 //!    targets and the window-agnostic presenter), [`renderer`] (draw packets
 //!    and their encoder), [`ring`] (upload rings), [`churn`] (resource and
 //!    pass counters), [`blit`], [`readback`], [`depth_bits`], [`raster`]
-//!    (render scale), [`timing`] (GPU time per stage), [`present_camera`] and [`world_lines`] (the editor's
+//!    (render scale), [`timing`] (GPU time per stage), [`turn`] (the
+//!    render thread's submits and the window's present, one at a time), [`present_camera`] and [`world_lines`] (the editor's
 //!    line overlay), [`options`] (compile workers and the pipeline cache,
 //!    from the environment or the caller).
 //!
@@ -76,6 +77,8 @@ pub mod texture;
 pub mod timing;
 #[cfg(feature = "gpu")]
 pub mod translate;
+#[cfg(feature = "gpu")]
+pub mod turn;
 pub mod vertex;
 pub mod world_lines;
 pub mod xdk;
