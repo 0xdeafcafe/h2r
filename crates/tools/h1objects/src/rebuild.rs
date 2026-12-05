@@ -570,6 +570,21 @@ pub const PHANTOM_SPHERES: u32 = 0x70;
 /// The most spheres one multisphere holds (V: the scorpion's twelve are
 /// eight and a second shape's four).
 pub const PHANTOM_MAX_SPHERES: u32 = 8;
+/// The physics element's flags (`+0x3c`) and box (`+0x48`: x, y, z
+/// minimum and maximum pairs in the vehicle's space). E: with bit 0 set,
+/// `0x205510` hands the box to `0x1d5837`, which builds the vehicle's
+/// phantom (`0x30b480`) at physics record `+0x9c`; without it there is
+/// none. The hover loop (`0x206154`) skips a point's lift when `+0x9c` is
+/// null (`0x2063e6`), and casts each point's ray (`0x182800`) clipped to
+/// the phantom's box. V: every retail hover vehicle sets bit 0 with a box
+/// and no spheres (coagulation: the ghost `0x1`, x -1.51..1.79, y
+/// +-1.51, z -1.14..1.34; the wraith and spectre `0x3`); the warthog and
+/// scorpion `0x3` around their spheres; the banshee 0.
+pub const PHANTOM_FLAGS: u32 = 0x3c;
+/// [`PHANTOM_FLAGS`] bit 0: the vehicle has a phantom over the box.
+pub const PHANTOM_HAS_BOX: u32 = 1;
+/// See [`PHANTOM_FLAGS`].
+pub const PHANTOM_BOX: u32 = 0x48;
 
 fn role(r: &mut Record, scope: &str, table: &[(&str, u32)]) -> Result<()> {
     crate::provenance::note_words(scope, table);
@@ -1138,6 +1153,39 @@ fn write_vehicle_phantom(record: &mut Record, points: &[Point]) -> Result<()> {
     Ok(())
 }
 
+/// The longest ray a hover point casts: `(1 + bank_lift) * (height +
+/// radius)`. E: the hover loop casts straight down (`0x4687bc`, (0, 0,
+/// -1)) from the point, `factor * radius + factor * height` long
+/// (`0x20631d..0x20634c`), the factor `1 + bank_lift * c` with `c`
+/// clamped to -1..1 (`0x45dbcc`, `0x45dbc0`), `bank_lift` the vehicle's
+/// `anti_gravity_bank_lift` (`+0x2d8`), height and radius the point's
+/// (`+0x10`, `+0x20`).
+pub fn hover_reach(bank_lift: f32, height: f32, radius: f32) -> f32 {
+    (1.0 + bank_lift.abs()) * (height + radius)
+}
+
+/// A hover vehicle's phantom: `flags` with [`PHANTOM_HAS_BOX`], and the
+/// box holding every hover point's cube of half side its reach
+/// ([`hover_reach`]), so the ray stays inside whichever way the vehicle
+/// leans (the box turns with it, the ray points down). No spheres: the
+/// retail ghost, wraith and spectre hold none.
+fn write_hover_phantom(record: &mut Record, flags: u32, points: &[([f32; 3], f32)]) -> Result<()> {
+    let mut write = |at: u32, bits: u32| set(record, &format!("@{at:#x}"), Val::Bytes(bits.to_le_bytes().to_vec()));
+    write(PHANTOM_FLAGS, flags | PHANTOM_HAS_BOX)?;
+    let mut bounds = [[f32::INFINITY, f32::NEG_INFINITY]; 3];
+    for (centre, reach) in points {
+        for (axis, pos) in centre.iter().enumerate() {
+            bounds[axis][0] = bounds[axis][0].min(pos - reach);
+            bounds[axis][1] = bounds[axis][1].max(pos + reach);
+        }
+    }
+    for (axis, [lo, hi]) in bounds.into_iter().enumerate() {
+        write(PHANTOM_BOX + axis as u32 * 8, lo.to_bits())?;
+        write(PHANTOM_BOX + 4 + axis as u32 * 8, hi.to_bits())?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod phantom_tests {
     use super::*;
@@ -1373,6 +1421,37 @@ pub(crate) fn vehicle_with_tuning(
                     )?;
                 }
                 out.push(x);
+            }
+            if !friction {
+                // Hover points lift only through the phantom over their
+                // reach ([`PHANTOM_FLAGS`]), with the counterpart's flags.
+                let float = |x: &Record, name: &str| match x.at(name) {
+                    Some(Val::Float(f)) => Ok(*f),
+                    other => Err(Error::Invalid(format!("vehi {name} is {other:?}"))),
+                };
+                let bank_lift = float(drive, "anti_gravity_bank_lift")?;
+                let reaches = v
+                    .points
+                    .iter()
+                    .zip(&out)
+                    .map(|(p, x)| {
+                        let [cx, cy, cz, radius] = p.sphere;
+                        Ok(([cx, cy, cz], hover_reach(bank_lift, float(x, "antigrav_height")?, radius)))
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                let flags = match drive.at(VEHI_PHYSICS) {
+                    Some(Val::Block(b)) => b
+                        .first()
+                        .and_then(|p| p.bytes(&format!("@{PHANTOM_FLAGS:#x}"), 4))
+                        .map_or(0, |w| u32::from_le_bytes(w[..4].try_into().expect("four bytes"))),
+                    _ => 0,
+                };
+                let mut phantom = match r.at(VEHI_PHYSICS) {
+                    Some(Val::Block(b)) if b.len() == 1 => b[0].clone(),
+                    _ => return Err(Error::Invalid("vehicle phantom element".into())),
+                };
+                write_hover_phantom(&mut phantom, flags, &reaches)?;
+                set(&mut r, VEHI_PHYSICS, Val::Block(vec![phantom]))?;
             }
             set(&mut r, block, Val::Block(out))?;
         }
