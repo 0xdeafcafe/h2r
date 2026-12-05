@@ -23,7 +23,7 @@ fn mesh(n: usize, shared: bool) -> ModelMesh {
         vertices.extend([vertex([x, 0.0, 0.0]), vertex([x + 1.0, 0.0, 0.0]), vertex([x, 1.0, 0.0])]);
         triangles.push([at, at + 1, at + 2]);
     }
-    ModelMesh { mesh: Mesh { vertices, parts: vec![Part { material: 0, kind: 0, triangles }] }, node: 0 }
+    ModelMesh { mesh: Mesh { vertices, parts: vec![Part { material: 0, kind: 0, triangles }], left_out: Vec::new() }, node: 0 }
 }
 
 fn material(group: &str) -> Material {
@@ -150,4 +150,50 @@ fn the_materials_name_their_placeholder_shaders() {
         .expect("the materials block");
     assert_eq!(child.0, 1);
     assert!(child.1.fixups.iter().any(|f| matches!(f.kind, FixupKind::TagRef(id) if id == shader)));
+}
+
+// ---------------------------------------------------------------------------
+// The owner's disc.
+
+/// Every render model of Guardian through [`read`]: the sky's vertex colour
+/// and the halogram's ambient PRT are read, checked against their vertex
+/// counts and named; a model that fails names a mesh kind this module does
+/// not read (skinned, decorator), never a side stream.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_guardian_s_render_models_read_with_their_side_streams() {
+    let Some(path) = crate::tests::iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    let mut set =
+        h3map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "guardian").unwrap();
+    let modes = set.main.tags_of_group(FourCc::new("mode").unwrap());
+    let (mut read_ok, mut failed) = (0, Vec::new());
+    for id in modes {
+        let name = set.main.tag_name(id).unwrap_or("?").to_owned();
+        match read(&mut set, id, "halo3\\") {
+            Ok(m) => {
+                read_ok += 1;
+                for l in &m.losses {
+                    eprintln!("{name}: {l}");
+                }
+                if name.ends_with("sky\\sky") {
+                    assert!(m.losses.iter().any(|l| l.contains("per-vertex colour")), "{:?}", m.losses);
+                }
+                if name.ends_with("guardian_halogram") {
+                    assert!(m.losses.iter().any(|l| l.contains("ambient PRT")), "{:?}", m.losses);
+                }
+            }
+            Err(e) => {
+                eprintln!("{name}: {e}");
+                failed.push((name, e.to_string()));
+            }
+        }
+    }
+    eprintln!("{read_ok} render models read, {} not", failed.len());
+    assert!(failed.iter().all(|(_, e)| !e.contains("declaration")), "{failed:?}");
+    for want in ["sky\\sky", "guardian_halogram"] {
+        assert!(!failed.iter().any(|(n, _)| n.ends_with(want)), "{want}: {failed:?}");
+    }
 }
