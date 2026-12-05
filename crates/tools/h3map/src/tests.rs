@@ -212,6 +212,7 @@ fn image() -> Option<std::io::BufReader<std::fs::File>> {
 }
 
 #[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
 fn disc_lists_the_maps() {
     let Some(img) = image() else { return };
     let maps = disc::list_maps(img).unwrap();
@@ -221,6 +222,7 @@ fn disc_lists_the_maps() {
 }
 
 #[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
 fn disc_guardian_opens() {
     let Some(img) = image() else { return };
     let mut m = disc::open_map(img, "maps/guardian.map").unwrap();
@@ -246,6 +248,7 @@ fn disc_guardian_opens() {
 }
 
 #[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
 fn disc_resource_only_maps_open() {
     let Some(img) = image() else { return };
     let m = disc::open_map(img, "maps/shared.map").unwrap();
@@ -258,6 +261,7 @@ fn disc_resource_only_maps_open() {
 }
 
 #[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
 fn disc_every_guardian_page_decompresses_to_its_recorded_size() {
     let Some(path) = iso_path() else {
         eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
