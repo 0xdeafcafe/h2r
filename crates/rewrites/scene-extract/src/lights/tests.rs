@@ -14,6 +14,7 @@ const VIEW: u32 = 0x0059_3000;
 const TAIL: u32 = 0x0059_4000;
 const LIST: u32 = 0x0059_5000;
 const HANDLES: u32 = 0x0059_6000;
+const DEFAULT_COLOUR: u32 = 0x0059_7000;
 const CONE_TAG: u32 = 0x7777_0000;
 const SPHERE_TAG: u32 = 0x7777_0001;
 const DRAWN: [u32; 5] = [handle(7), handle(4), handle(12), handle(2), handle(19)];
@@ -65,6 +66,9 @@ fn guest() -> FlatMemory {
         (LIST, 32),
         (LIST + HANDLE_COLUMN, HANDLES),
         (lp::global::SCENE_FLAGS, 1 << 10),
+        // Engine vector 3 of a light pass: the colour the guest keeps for a
+        // draw with no current lighting, which the constants carry.
+        (crate::layout::object_lighting::DEFAULT_COLOUR, DEFAULT_COLOUR),
     ] {
         m.set_u32(addr, value).unwrap();
     }
@@ -82,6 +86,7 @@ fn guest() -> FlatMemory {
     floats(&mut m, CONE + 0x20, &[0.5, 0.75, 0.7, 1.0, 10.0]);
     floats(&mut m, SPHERE + 0x18, &[2.0, 3.0]);
     floats(&mut m, TAIL, &[1.0, 2.0, 3.0]);
+    floats(&mut m, DEFAULT_COLOUR, &[0.5, 0.5, 0.5]);
 
     for i in 0..20 {
         let at = RECORDS + i * light::RECORD_SIZE as u32;
