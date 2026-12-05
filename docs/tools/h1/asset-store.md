@@ -243,7 +243,7 @@ Each Halo 1 group has one entry point (`bitm`, `snd!`, `lsnd`/`snde`, `mode`, `a
 | Xbox disc import on real data | written, not run end to end | `h1_import_tests.rs` (`#[ignore]`) |
 | Tags of one key differing between Xbox maps (variant count) | S: check `h2 h1 store status` after the first disc import | `h1store` dedup |
 | A disc tag serving a CE level that names the same key | S: load the six CE maps, run the parity cases | `h1_store_import.rs` |
-| Stored `snd!`, `unic`, `sky ` carrying what the per-build gestalt, locale table and model scale need | payload round trips tested; a built map's sound and text not read back | `level_sandbox.rs`, `h1_assets::*::store` |
+| Stored `snd!`, `unic`, `sky ` carrying what the per-build gestalt, locale table and model scale need | payload round trips tested; Blood Gulch's built sounds read back offline ([census](assets/notes/2026-12-06-bloodgulch-store-sounds.md)); text not read back | `level_sandbox.rs`, `h1_assets::*::store` |
 | Build time on a miss behind the loading screen | not timed on the largest campaign level | `level_sandbox::warm` |
 | Package set laid over a built level | in the key, not applied | `level_sandbox.rs` |
 | `none` character-palette row | an error (squads cannot be dropped) | `sandbox.rs` |

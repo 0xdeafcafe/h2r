@@ -3576,11 +3576,44 @@ pub(crate) fn model_dialogue(r: &mut Record, voices: &[(i16, TagId)]) -> Result<
     set(r, "variants", Val::Block(variants))
 }
 
-/// Halo 1's foot kinds Halo 2 has at the same index (V: on every Halo 2
-/// character's `foot` kinds 0, 1, 3 and 4 play walk, run, shuffle and
-/// jump sounds and kind 2 none, as Halo 1's; `halo2_foot_survey`); kind 5
-/// (Halo 1's landing) is kept at 5 (D).
-pub const FOOT_KINDS: usize = 6;
+/// Halo 1's foot kinds by index, each with the Halo 2 kind it is written
+/// at, `None` for a kind with no known Halo 2 home.
+///
+/// - 0 to 5 keep their index (V: on every Halo 2 character's `foot` kinds
+///   0, 1, 3 and 4 play walk, run, shuffle and jump sounds and kind 2
+///   none, as Halo 1's; `halo2_foot_survey`); kind 5 (Halo 1's landing)
+///   is kept at 5 (D).
+/// - 8, an object's impact, is Halo 2's 10 (V: Halo 1's weapon and shell
+///   casing feet fill only kind 8, with impact sounds by material, and
+///   every Halo 2 weapon and casing foot fills kind 10, the casings' only
+///   that one; Blood Gulch on both discs).
+/// - 9 and 10, a vehicle's tire slip and chassis impact, are Halo 2's 11
+///   and 12 (V: Halo 1's `vehicles\vehicle` fills 9 with skids and 10 with
+///   skids and `vehicle_impact`; Halo 2's vehicle feet fill 11 and 12,
+///   `vehicle` 11 with skids and 12 with impacts).
+/// - 6, 7, 11 and 12 hold nothing on Blood Gulch's feet; one that holds a
+///   sound or effect is reported, not written.
+pub const FOOT_KINDS: [Option<usize>; 13] = [
+    Some(0),
+    Some(1),
+    Some(2),
+    Some(3),
+    Some(4),
+    Some(5),
+    None,
+    None,
+    Some(10),
+    Some(11),
+    Some(12),
+    None,
+    None,
+];
+
+/// The Halo 2 kind Halo 1's foot kind `kind` is written at
+/// ([`FOOT_KINDS`]).
+pub fn foot_kind(kind: usize) -> Option<usize> {
+    FOOT_KINDS.get(kind).copied().flatten()
+}
 
 /// One `foot` element: the tag, its global material name and index.
 #[derive(Clone, Copy, Debug, PartialEq)]
