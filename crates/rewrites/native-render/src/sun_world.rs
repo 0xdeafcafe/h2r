@@ -156,7 +156,9 @@ pub struct SunBlock {
     pub offset: [f32; 4],
     /// Clip x, y over w from the host's pixels: `position.xy * pix.xy + pix.zw`.
     pub pixel: [f32; 4],
-    /// The clip w (the W-buffer's scale) at which each cascade ends.
+    /// The clip w (the W-buffer's scale) at which each cascade ends; `w` is
+    /// the live sun's strength less 1 (0 is retail's block), its own scalar
+    /// apart from the Glamour boost in `light.w`.
     pub split: [f32; 4],
     /// The unit vector towards the sun.
     pub light: [f32; 4],
@@ -222,12 +224,13 @@ impl SunBlock {
     }
 
     /// The block with the live sun's strength `scale`
-    /// ([`crate::sun_live::scale`]) on the direct light: the programs'
-    /// factor `1 + light.w` times `scale`. 1 is the block itself, bit for
-    /// bit; below 1 the factor may fall to 0 but never below.
+    /// ([`crate::sun_live::scale`]) in its own word (`split.w`, the scale
+    /// less 1): the programs multiply the direct light by it and leave the
+    /// Glamour boost's strength and warmth (`light.w`) alone. 1 is the block
+    /// itself, bit for bit; 0 is no direct light.
     pub fn scaled(mut self, scale: f32) -> Self {
         if scale != 1.0 && scale.is_finite() {
-            self.light[3] = ((1.0 + self.light[3]) * scale.max(0.0) - 1.0).max(-1.0);
+            self.split[3] = scale.max(0.0) - 1.0;
         }
         self
     }
@@ -764,13 +767,17 @@ mod tests {
     }
 
     #[test]
-    fn the_live_scale_multiplies_the_direct_factor_and_one_is_the_block() {
+    fn the_live_scale_has_its_own_word_and_leaves_the_glamour_boost_alone() {
         let b = SunBlock { light: [0.0, 0.0, 1.0, 0.0], ..Default::default() }.boosted(0.35);
         assert_eq!(b.scaled(1.0), b);
-        let twice = b.scaled(2.0).light[3];
-        assert!((1.0 + twice - 2.0 * 1.35).abs() < 1e-5);
-        assert_eq!(b.scaled(0.0).light[3], -1.0, "a factor of 0 is no direct light");
+        let twice = b.scaled(2.0);
+        assert_eq!(twice.split[3], 1.0, "the word is the scale less 1");
+        assert_eq!(twice.light, b.light, "the boost (strength and warmth) is the same");
+        assert_eq!(b.scaled(0.0).split[3], -1.0, "a factor of 0 is no direct light");
+        assert_eq!(b.scaled(0.0).light, b.light);
         assert_eq!(b.scaled(f32::NAN), b);
+        // The scale does not move the boost the other way round either.
+        assert_eq!(SunBlock::default().boosted(0.5).split[3], 0.0);
     }
 
     #[test]

@@ -352,7 +352,7 @@ builtin table with them.
 | Call | Parameters (degrees, seconds) | Effect on the render-only live sun |
 |---|---|---|
 | `(sun_set <yaw> <pitch>)` | real, real | points the sun (`sun_live::set`); stops a sweep |
-| `(sun_sweep <from_yaw> <to_yaw> <seconds>)` | real, real, real | sweeps the yaw from now (`sun_live::sweep`) |
+| `(sun_sweep <from_yaw> <to_yaw> <seconds>)` | real, real, real | sweeps the yaw over `seconds` of game time (30 ticks a second) from the current tick (`sun_live::sweep`); a pause stops it |
 | `(sun_strength <scale>)` | real | multiplies the sun's strength; 1 is the tag's (`sun_live::set_scale`) |
 | `(sun_reset)` | none | gives back the tag's sun at full strength (`sun_live::reset`) |
 

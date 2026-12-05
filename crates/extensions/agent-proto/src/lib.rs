@@ -100,6 +100,7 @@ pub use render::{
     ParityReply, PassRecord, RenderStats, SceneCarried, SceneCarriedCensus, SceneCensusActivation,
     SceneCensusCheckpoint, SceneEntries, SceneEntryRecord, SceneLateRecord, SceneOpCounts,
     RenderParticleSystem, RenderParticles, RenderParticlesParams, ParticleRange,
+    RenderSunTile, RenderSunTiles, RenderSunTilesParams, SunTileMesh,
     RenderCensus, RenderCensusPage, RenderCensusParams, RenderCensusRow,
     RenderObject, RenderObjectGpu, RenderObjectGpuDraw, RenderObjectParams, RenderObjectStage, PickHit, PickLight, PickPart, RenderLightsMaskParams, RenderLightsMaskReply, RenderPick, RenderPickParams, RenderTargetParams, RenderTargetReply, pick_kind, SceneParams, object_stage, SceneAtmosphere, ScenePostFunction, ScenePostRecord, SceneReadUse, SceneReply, SceneSideTarget, SceneTargetUse,
     SceneUses, SceneViewRecord, SnapRecord, SpawnViewParams, TargetKindStats, UiStats, UploadStats, ViewParams, VrCullStats, ViewRequest, WaterStats,
@@ -496,6 +497,10 @@ pub mod method {
     /// The particle systems the native renderer holds in the last published
     /// frame ([`crate::RenderParticlesParams`], [`crate::RenderParticles`]).
     pub const RENDER_PARTICLES: &str = "render.particles";
+    /// The object-shadow tiles of the last frame: each tile's atlas rect,
+    /// caster, light and mesh bounds, optionally as PNGs
+    /// ([`crate::RenderSunTilesParams`], [`crate::RenderSunTiles`]).
+    pub const RENDER_SUN_TILES: &str = "render.sun_tiles";
     /// What is under one point of the main view: structure and objects
     /// along the camera's ray, nearest first ([`crate::RenderPickParams`],
     /// [`crate::RenderPick`]).

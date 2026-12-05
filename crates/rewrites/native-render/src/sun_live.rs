@@ -11,21 +11,24 @@
 //! (`scenario-edit`'s `scene::sun_direction`) and [`yaw_pitch`] its inverse.
 
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use serde_json::{Value, json};
 
+/// The game tick rate the sweeps count in (`SceneId::tick`).
+pub const TICKS_PER_SECOND: f32 = 30.0;
+
 /// The direction toward a sun from its yaw and pitch (radians): z up, yaw
-/// about z from +x. A vector below the horizon is turned above it.
+/// about z from +x. The pitch is held to the horizon and the zenith
+/// (0 to pi/2): a sun below the horizon sits on it, so a pitch that crosses
+/// 0 stops there rather than jumping to the far side of the sky.
 pub fn sun_direction(yaw: f32, pitch: f32) -> [f32; 3] {
-    let mut d = [
+    let pitch = pitch.clamp(0.0, std::f32::consts::FRAC_PI_2);
+    let d = [
         pitch.cos() * yaw.cos(),
         pitch.cos() * yaw.sin(),
         pitch.sin(),
     ];
-    if d[2] < 0.0 {
-        d = d.map(|c| -c);
-    }
     let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
     if len > 1e-6 {
         d.map(|c| c / len)
@@ -35,7 +38,8 @@ pub fn sun_direction(yaw: f32, pitch: f32) -> [f32; 3] {
 }
 
 /// The yaw and pitch (radians) of a direction toward the sun: the inverse
-/// of [`sun_direction`] for a direction above the horizon.
+/// of [`sun_direction`] for a direction above the horizon; a direction below
+/// it reads as pitch 0, the nearest sun [`sun_direction`] makes.
 pub fn yaw_pitch(to_sun: [f32; 3]) -> (f32, f32) {
     let len = (to_sun[0] * to_sun[0] + to_sun[1] * to_sun[1] + to_sun[2] * to_sun[2]).sqrt();
     if len < 1e-6 {
@@ -43,34 +47,36 @@ pub fn yaw_pitch(to_sun: [f32; 3]) -> (f32, f32) {
     }
     (
         to_sun[1].atan2(to_sun[0]),
-        (to_sun[2] / len).clamp(-1.0, 1.0).asin(),
+        (to_sun[2] / len).clamp(0.0, 1.0).asin(),
     )
 }
 
-/// A yaw sweep: linear from `from` to `to` over `seconds`, then held at `to`.
+/// A yaw sweep: linear from `from` to `to` over `ticks` game ticks, then held
+/// at `to`. It counts game ticks, not wall time, so a pause stops it and a
+/// replay or lockstep run sweeps the same.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sweep {
     pub from: f32,
     pub to: f32,
-    pub seconds: f32,
-    pub start: Instant,
+    pub ticks: u32,
+    pub start: u32,
 }
 
 impl Sweep {
-    /// The yaw at `now`.
-    pub fn yaw_at(&self, now: Instant) -> f32 {
-        let t = now.saturating_duration_since(self.start).as_secs_f32();
-        let k = if self.seconds > 0.0 {
-            (t / self.seconds).clamp(0.0, 1.0)
+    /// The yaw at game tick `now`.
+    pub fn yaw_at(&self, now: u32) -> f32 {
+        let t = now.saturating_sub(self.start);
+        let k = if self.ticks > 0 {
+            (t as f32 / self.ticks as f32).clamp(0.0, 1.0)
         } else {
             1.0
         };
         self.from + (self.to - self.from) * k
     }
 
-    /// Whether the sweep has not reached its end at `now`.
-    pub fn running_at(&self, now: Instant) -> bool {
-        now.saturating_duration_since(self.start) < Duration::from_secs_f32(self.seconds.max(0.0))
+    /// Whether the sweep has not reached its end at tick `now`.
+    pub fn running_at(&self, now: u32) -> bool {
+        now.saturating_sub(self.start) < self.ticks
     }
 }
 
@@ -133,12 +139,13 @@ impl Live {
         };
     }
 
-    /// Starts a yaw sweep at `now`.
-    pub fn sweep_at(&mut self, from: f32, to: f32, seconds: f32, now: Instant) {
+    /// Starts a yaw sweep of `seconds` of game time at tick `now`.
+    pub fn sweep_at(&mut self, from: f32, to: f32, seconds: f32, now: u32) {
+        let ticks = (seconds.max(0.0) * TICKS_PER_SECOND).round().min(u32::MAX as f32) as u32;
         self.sweep = Some(Sweep {
             from,
             to,
-            seconds,
+            ticks,
             start: now,
         });
     }
@@ -151,13 +158,13 @@ impl Live {
         };
     }
 
-    fn yaw_now(&self, now: Instant) -> Option<f32> {
+    fn yaw_now(&self, now: u32) -> Option<f32> {
         self.sweep.map(|s| s.yaw_at(now)).or(self.yaw)
     }
 
-    /// The direction toward the sun at `now` for the tag's `tag_to_sun`: the
+    /// The direction toward the sun at game tick `now` for the tag's `tag_to_sun`: the
     /// tag's own unless the yaw or pitch is overridden or a sweep runs.
-    pub fn direction_at(&self, tag_to_sun: [f32; 3], now: Instant) -> [f32; 3] {
+    pub fn direction_at(&self, tag_to_sun: [f32; 3], now: u32) -> [f32; 3] {
         let yaw = self.yaw_now(now);
         if yaw.is_none() && self.pitch.is_none() {
             return tag_to_sun;
@@ -166,7 +173,7 @@ impl Live {
         sun_direction(yaw.unwrap_or(tag_yaw), self.pitch.unwrap_or(tag_pitch))
     }
 
-    pub fn snapshot_at(&self, now: Instant) -> Snapshot {
+    pub fn snapshot_at(&self, now: u32) -> Snapshot {
         let live = match self.tag {
             Some(tag) => Some(yaw_pitch(self.direction_at(tag, now))),
             None => match (self.yaw_now(now), self.pitch) {
@@ -183,7 +190,7 @@ impl Live {
     }
 
     /// `render.sun`'s work at `now` (see [`call`]); the answer is the state after.
-    pub fn apply(&mut self, params: &Value, now: Instant) -> Result<Value, String> {
+    pub fn apply(&mut self, params: &Value, now: u32) -> Result<Value, String> {
         let number = |name: &str| -> Result<Option<Option<f32>>, String> {
             match params.get(name) {
                 None => Ok(None),
@@ -286,9 +293,31 @@ pub fn set_scale(scale: f32) {
     live().set_scale(scale);
 }
 
-/// Sweeps the yaw from `from` to `to` (radians) over `seconds`, from now.
+/// Sweeps the yaw from `from` to `to` (radians) over `seconds` of game time,
+/// from the current tick.
 pub fn sweep(from: f32, to: f32, seconds: f32) {
-    live().sweep_at(from, to, seconds, Instant::now());
+    live().sweep_at(from, to, seconds, tick());
+}
+
+/// The game tick the sweeps run on (`SceneId::tick`): the last one a frame
+/// noted. A paused game's does not advance, so its sweeps stand still.
+static TICK: AtomicU32 = AtomicU32::new(0);
+
+/// Notes the game tick of the frame about to draw (`frame_graph`).
+pub fn note_tick(tick: u32) {
+    TICK.store(tick, Ordering::Relaxed);
+}
+
+fn tick() -> u32 {
+    TICK.load(Ordering::Relaxed)
+}
+
+/// A map change: the override, the sweep, the strength and the noted tag's
+/// sun all go, so the next level starts from its own sky
+/// (`native_lights_glue`'s `retire_map`). The tick count stays: it is the
+/// game's, not the sun's.
+pub fn retire() {
+    *live() = Live::new();
 }
 
 /// Gives back the tag's sun at full strength.
@@ -303,7 +332,7 @@ pub fn note_tag(to_sun: [f32; 3]) {
 
 /// The direction toward the sun to draw for the tag's `tag_to_sun`.
 pub fn direction(tag_to_sun: [f32; 3]) -> [f32; 3] {
-    live().direction_at(tag_to_sun, Instant::now())
+    live().direction_at(tag_to_sun, tick())
 }
 
 /// The strength multiplier (1: the tag's).
@@ -313,14 +342,14 @@ pub fn scale() -> f32 {
 
 /// The state now, for the API.
 pub fn snapshot() -> Snapshot {
-    live().snapshot_at(Instant::now())
+    live().snapshot_at(tick())
 }
 
 /// `render.sun`: optional `{yaw, pitch}` (degrees; null: the tag's),
 /// `scale`, `sweep: {from, to, seconds}` (degrees) and `reset`; answers
 /// [`answer`].
 pub fn call(params: &Value) -> Result<Value, String> {
-    live().apply(params, Instant::now())
+    live().apply(params, tick())
 }
 
 #[cfg(test)]
@@ -343,9 +372,10 @@ mod tests {
             [0.0, 0.0, 1.0]
         ));
         assert!(
-            sun_direction(0.0, -0.5)[2] > 0.0,
-            "a sun below the horizon is turned above it"
+            near(sun_direction(0.0, -0.5), [1.0, 0.0, 0.0]),
+            "a sun below the horizon sits on it"
         );
+        assert!(near(sun_direction(0.0, 3.0), [0.0, 0.0, 1.0]), "past the zenith holds there");
     }
 
     #[test]
@@ -361,9 +391,25 @@ mod tests {
     }
 
     #[test]
+    fn a_pitch_sweep_through_the_horizon_does_not_jump() {
+        let mut last = sun_direction(0.4, 0.2);
+        let mut p = 0.2f32;
+        while p > -0.2 {
+            p -= 0.01;
+            let d = sun_direction(0.4, p);
+            let step: f32 = (0..3).map(|i| (d[i] - last[i]).powi(2)).sum::<f32>().sqrt();
+            assert!(step < 0.02, "pitch {p}: a step of {step}");
+            assert!(d[2] >= 0.0);
+            last = d;
+        }
+        let (y, pitch) = yaw_pitch(sun_direction(0.4, -0.2));
+        assert!((y - 0.4).abs() < 1e-4 && pitch.abs() < 1e-4, "{y} {pitch}");
+    }
+
+    #[test]
     fn no_override_is_the_tags_own_direction_bit_for_bit() {
         let tag = sun_direction(0.7, 0.8);
-        assert_eq!(Live::new().direction_at(tag, Instant::now()), tag);
+        assert_eq!(Live::new().direction_at(tag, 0), tag);
     }
 
     #[test]
@@ -371,35 +417,52 @@ mod tests {
         let tag = sun_direction(0.7, 0.8);
         let mut l = Live::new();
         l.set_yaw(Some(1.5));
-        let (y, p) = yaw_pitch(l.direction_at(tag, Instant::now()));
+        let (y, p) = yaw_pitch(l.direction_at(tag, 0));
         assert!((y - 1.5).abs() < 1e-4 && (p - 0.8).abs() < 1e-4);
         l.set_yaw(None);
         l.set_pitch(Some(0.3));
-        let (y, p) = yaw_pitch(l.direction_at(tag, Instant::now()));
+        let (y, p) = yaw_pitch(l.direction_at(tag, 0));
         assert!((y - 0.7).abs() < 1e-4 && (p - 0.3).abs() < 1e-4);
     }
 
     #[test]
-    fn a_sweep_interpolates_then_holds_and_keeps_the_pitch() {
-        let t0 = Instant::now();
+    fn a_sweep_counts_game_ticks_so_a_pause_holds_it() {
         let tag = sun_direction(0.0, 0.6);
         let mut l = Live::new();
-        l.sweep_at(0.0, 2.0, 4.0, t0);
-        for (secs, want) in [(0.0, 0.0), (1.0, 0.5), (2.0, 1.0), (4.0, 2.0), (9.0, 2.0)] {
-            let now = t0 + Duration::from_secs_f32(secs);
-            let (y, p) = yaw_pitch(l.direction_at(tag, now));
+        // Four seconds at 30 ticks a second, started at tick 100.
+        l.sweep_at(0.0, 2.0, 4.0, 100);
+        for (tick, want) in [(100, 0.0), (130, 0.5), (160, 1.0), (220, 2.0), (900, 2.0), (50, 0.0)] {
+            let (y, p) = yaw_pitch(l.direction_at(tag, tick));
             assert!(
                 (y - want).abs() < 1e-4 && (p - 0.6).abs() < 1e-4,
-                "at {secs}: {y} {p}"
+                "at tick {tick}: {y} {p}"
             );
         }
-        assert!(l.snapshot_at(t0 + Duration::from_secs(1)).sweeping);
-        assert!(!l.snapshot_at(t0 + Duration::from_secs(5)).sweeping);
+        // A paused game's tick does not move, so neither does the sun,
+        // however long the wall clock runs.
+        let held = l.direction_at(tag, 145);
+        assert_eq!(l.direction_at(tag, 145), held);
+        assert!(l.snapshot_at(130).sweeping);
+        assert!(!l.snapshot_at(221).sweeping);
         l.set_yaw(Some(0.1));
-        assert!(
-            !l.snapshot_at(t0 + Duration::from_secs(1)).sweeping,
-            "setting the yaw stops it"
-        );
+        assert!(!l.snapshot_at(130).sweeping, "setting the yaw stops it");
+    }
+
+    #[test]
+    fn the_global_sweep_runs_on_the_noted_tick_and_retire_clears_everything() {
+        // The process-wide state: this is the one test that touches it.
+        retire();
+        note_tick(1000);
+        set_scale(2.0);
+        note_tag(sun_direction(0.0, 0.5));
+        sweep(0.0, 3.0, 2.0);
+        note_tick(1030);
+        let (y, _) = snapshot().live.unwrap();
+        assert!((y - 1.5).abs() < 1e-4, "{y}");
+        assert!(snapshot().sweeping, "half way is still running");
+        retire();
+        let s = snapshot();
+        assert_eq!((s.tag, s.live, s.scale, s.sweeping), (None, None, 1.0, false));
     }
 
     #[test]
@@ -410,9 +473,9 @@ mod tests {
         l.set_yaw(Some(2.0));
         l.set_pitch(Some(0.2));
         l.set_scale(3.0);
-        l.sweep_at(0.0, 1.0, 1.0, Instant::now());
+        l.sweep_at(0.0, 1.0, 1.0, 0);
         l.reset();
-        assert_eq!(l.direction_at(tag, Instant::now()), tag);
+        assert_eq!(l.direction_at(tag, 0), tag);
         assert_eq!(l.scale, 1.0);
         assert_eq!(l.tag, Some(tag));
     }
@@ -430,7 +493,7 @@ mod tests {
 
     #[test]
     fn render_sun_sets_sweeps_resets_and_refuses() {
-        let t0 = Instant::now();
+        let t0 = 0;
         let mut l = Live::new();
         l.tag = Some(sun_direction(0.5, 0.9));
         let a = l.apply(&json!({"yaw": 90.0, "scale": 2.0}), t0).unwrap();
