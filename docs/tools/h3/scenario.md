@@ -18,7 +18,7 @@ flowchart LR
   colls --> convert
   bases[beavercreek's first start, flag, item] --> convert
   fog[content/halo3/levels/stem.toml fog] --> convert
-  objects[object step: scenery, devices, sky] --> convert
+  objects[object step: scenery, devices, crates, sky] --> convert
   bsps[structure step: sbsp, ltmp, centroids] --> convert
   convert --> put[halo3\ scnr in the store]
   convert --> errors[unmapped: named errors]
@@ -40,7 +40,7 @@ flowchart LR
 | crate `territory_static` | flag type 10 | identifier = spawn order |
 | crate `koth_hill_static` | flag type 11 + hill (0 to 7), one per corner | a box's 4 corners, a round hill's 8 on its radius |
 | weapon, equipment, vehicle | netgame equipment `+0x120` | game-type slots from the mode bits (`item_slots`), respawn and abandon time, position, orientation, the collection of the item the rows name |
-| scenery outside `objects\multi\`, machines, controls | scenery `+0x50`, machines `+0xa8`, with their palettes | the converted object ([objects.md](objects.md), "Placements") |
+| scenery outside `objects\multi\`, machines, controls, crates outside `objects\multi\` | scenery `+0x50`, machines `+0xa8`, crates `+0x328`, with their palettes | the converted object ([objects.md](objects.md), "Placements") |
 | `skies` | skies `+0x08` | the converted `sky ` ([objects.md](objects.md), "The sky") |
 | the first `player_starting_profile` | starting equipment `+0x128`, one entry | game-type slots all 12 (every engine), the primary weapon's collection at `+0x3c`, the secondary's at `+0x44`, the other three slots a null `itmc` (`scenario::starting`); no entry when neither weapon has a collection |
 
@@ -88,7 +88,7 @@ Their placements are not placed and each is named.
 | `*_respawn_zone` scenery | Halo 2 weighs starting locations by position and has no spawn zones |
 | Juggernaut, VIP and Infection goals | no Halo 2 netgame flag or mode |
 | an objective of asymmetric games only (`symmetric_placement` 2; Guardian has a second set of five territories) | Halo 2's modes read one objective set; the symmetric one is written |
-| crates (props), sound scenery, giants and bipeds, effect scenery | each named with its reason; bipeds are slice 13, sound slice 9 |
+| sound scenery, giants and bipeds, effect scenery | each named with its reason; bipeds are slice 13, sound slice 9 |
 | an item whose role Halo 2 lacks | no row, or `none`, in `halo2.sandbox.yaml` |
 | an item whose Halo 2 tag no multiplayer collection holds alone, or several do | the spawner places only from a collection |
 | a starting weapon with no collection | its slot is left empty |

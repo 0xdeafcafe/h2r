@@ -195,8 +195,9 @@ fn the_hlmt_names_the_models_and_one_material_per_collision_material() {
     let coll = refs.id(&TagKey::new(FourCC(*b"coll"), "halo3\\objects\\test\\test"));
     let c = collision();
     let globals = vec![("hard_metal_thin".to_string(), 7i16), ("default_material".to_string(), 0)];
-    let root = hlmt_root(&h1, mode, Some((coll, &c, &globals))).unwrap();
+    let root = hlmt_root(&h1, mode, Some((coll, &c, &globals)), None).unwrap();
     assert_eq!(tag_ref_at(&root, 0), Some(mode), "render model at +0");
+    assert_eq!(tag_ref_at(&root, 0x20), None, "no physics model");
     assert!(root.fixups.iter().any(|f| matches!(f.kind, FixupKind::TagRef(id) if id == coll)));
     let (n, m) = child(&root, HLMT_MATERIALS).expect("the materials");
     assert_eq!((n, m.bytes.len()), (2, 2 * HLMT_MATERIAL));
@@ -205,8 +206,19 @@ fn the_hlmt_names_the_models_and_one_material_per_collision_material() {
     assert_eq!((u32_at(&m.bytes, 4), u32_at(&m.bytes, 8), u16_at(&m.bytes, 0x10)), (0xffff_0000, 0xffff_0000, 7));
     assert_eq!(u32_at(&m.bytes, HLMT_MATERIAL + 8), 0xffff_0001);
     // With no collision model, no materials.
-    let root = hlmt_root(&h1, mode, None).unwrap();
+    let root = hlmt_root(&h1, mode, None, None).unwrap();
     assert!(child(&root, HLMT_MATERIALS).is_none());
+}
+
+#[test]
+fn a_crate_s_hlmt_names_its_physics_model() {
+    // Before, every converted hlmt named no physics model.
+    let h1 = model::to_halo1(&render_model(), false).unwrap();
+    let mut refs = Refs::new();
+    let mode = refs.id(&TagKey::new(FourCC(*b"mode"), "halo3\\objects\\test\\test"));
+    let phmo = refs.id(&TagKey::new(FourCC(*b"phmo"), "halo3\\objects\\test\\test"));
+    let root = hlmt_root(&h1, mode, None, Some(phmo)).unwrap();
+    assert_eq!(tag_ref_at(&root, 0x20), Some(phmo), "physics model at +0x20 (hlmt.txt)");
 }
 
 #[test]
@@ -215,7 +227,7 @@ fn an_object_root_is_its_halo2_type_with_the_model_as_its_predicted_resource() {
     let hlmt = refs.id(&TagKey::new(FourCC(*b"hlmt"), "halo3\\objects\\test\\test"));
     let mode = refs.id(&TagKey::new(FourCC(*b"mode"), "halo3\\objects\\test\\test"));
     let h = Header { object_type: 6, bounding_radius: 2.5, bounding_offset: [1.0, 2.0, 3.0], model: None };
-    for (group, ty) in [(b"scen", SCENERY_TYPE), (b"mach", MACHINE_TYPE)] {
+    for (group, ty) in [(b"scen", SCENERY_TYPE), (b"mach", MACHINE_TYPE), (b"bloc", CRATE_TYPE)] {
         let root = object_root(group, &h, hlmt, mode).unwrap();
         assert_eq!(u16_at(&root.bytes, 0), ty as u16, "{}", FourCC(*group));
         assert_eq!(f32_at(&root.bytes, 4), 2.5);
@@ -231,7 +243,87 @@ fn an_object_root_is_its_halo2_type_with_the_model_as_its_predicted_resource() {
             assert_eq!(u16_at(&root.bytes, 0x11c), PLATFORM as u16, "machine type platform");
         }
     }
-    assert!(object_root(b"bloc", &h, hlmt, mode).is_err());
+    assert!(object_root(b"weap", &h, hlmt, mode).is_err());
+    // A crate is the object header and its own tail (bloc.txt, 0xc0).
+    assert_eq!(object_root(b"bloc", &h, hlmt, mode).unwrap().bytes.len(), 0xc0);
+}
+
+/// A box from `lo` to `hi` as a collision BSP, solid inside: six outward
+/// planes (`n . p - d`), a node chain whose fronts are open and whose last
+/// back is solid, and the eight corners (what bounds the cells).
+fn box_bsp(lo: [f32; 3], hi: [f32; 3]) -> Bsp {
+    use tags::collision::{Child, Node3d, Plane, Vertex};
+    let mut planes = Vec::new();
+    for a in 0..3 {
+        let mut n = [0.0f32; 3];
+        n[a] = 1.0;
+        planes.push(Plane([n[0], n[1], n[2], hi[a]]));
+        n[a] = -1.0;
+        planes.push(Plane([n[0], n[1], n[2], -lo[a]]));
+    }
+    Bsp {
+        nodes: (0..6u32)
+            .map(|i| Node3d { plane: i as u16, front: Child::Leaf(0), back: if i == 5 { Child::None } else { Child::Node(i + 1) } })
+            .collect(),
+        planes,
+        vertices: (0..8)
+            .map(|i: usize| Vertex { point: std::array::from_fn(|a| if i >> a & 1 == 1 { hi[a] } else { lo[a] }), edge: 0 })
+            .collect(),
+        ..Bsp::default()
+    }
+}
+
+fn crate_collision(bsp: Bsp) -> Collision {
+    Collision {
+        materials: names(&["metal_thin"]),
+        regions: vec![CollRegion {
+            name: "default".into(),
+            permutations: vec![("default".into(), vec![(0, bsp)]), ("damaged".into(), vec![(0, Bsp::default())])],
+        }],
+        nodes: vec![("root".into(), 0, -1, -1, -1)],
+        spheres: Vec::new(),
+        dropped: Default::default(),
+    }
+}
+
+/// The first rigid body of a built `phmo` (`+0x38`, `0x90` each).
+fn first_body(root: &Block) -> Vec<u8> {
+    let (n, rbs) = child(root, 0x38).expect("rigid bodies");
+    assert_eq!((n, rbs.bytes.len()), (1, 0x90), "one rigid body");
+    rbs.bytes.clone()
+}
+
+#[test]
+fn a_crate_stands_on_one_fixed_body_cut_from_its_collision() {
+    // Before, a crate's physics model was not converted and the crate not
+    // placed.
+    let mut m = render_model();
+    m.nodes[0].translation = [0.0, 0.0, 5.0];
+    let h1 = model::to_halo1(&m, false).unwrap();
+    let c = crate_collision(box_bsp([0.0, 0.0, 0.0], [1.0, 2.0, 3.0]));
+    let (root, note) = crate_physics(&c, &h1).unwrap();
+    assert!(note.is_none());
+    let rb = first_body(&root);
+    assert_eq!(u16_at(&rb, 0), u16::MAX, "on the object, node -1");
+    // The box, carried by its node's default pose: centre (0.5, 1, 6.5).
+    let centre = [8, 0xc, 0x10].map(|at| f32_at(&rb, at));
+    assert!((centre[0] - 0.5).abs() < 1e-4 && (centre[1] - 1.0).abs() < 1e-4 && (centre[2] - 6.5).abs() < 1e-4, "{centre:?}");
+    let radius = f32_at(&rb, 0x14);
+    assert!((radius - 14f32.sqrt() / 2.0).abs() < 1e-4, "{radius}");
+    // No flag, motion 5 (Havok's fixed), the size class of its radius.
+    assert_eq!((u16_at(&rb, 0x18), u16_at(&rb, 0x1a), u16_at(&rb, 0x1e)), (0, 5, h1objects::rebuild::size_class(radius)));
+    assert_eq!(f32_at(&rb, 0x3c), CRATE_MASS);
+    // One cell: one polyhedron (shape type 4) of eight corners.
+    assert_eq!((u16_at(&rb, 0x38), u16_at(&rb, 0x3a)), (4, 0));
+    let (n, _) = child(&root, 0x70).expect("polyhedra");
+    assert_eq!(n, 1);
+}
+
+#[test]
+fn a_crate_with_no_solid_cell_is_refused() {
+    let h1 = model::to_halo1(&render_model(), false).unwrap();
+    let e = crate_physics(&crate_collision(Bsp::default()), &h1).unwrap_err().to_string();
+    assert!(e.contains("no solid cell"), "{e}");
 }
 
 #[test]
@@ -245,4 +337,108 @@ fn the_sky_stays_where_it_was_built() {
     // camera); 0 keeps Halo 3's sky object where it stands.
     assert_eq!(f32_at(&root.bytes, 0x18), 0.0);
     assert_eq!([0x34, 0x38, 0x3c].map(|at| f32_at(&root.bytes, at)), [0.25, 0.5, 0.75]);
+}
+
+// ---------------------------------------------------------------------------
+// The Halo 2 disc.
+
+/// Every crate placed on a retail Halo 2 map, read as the conversion writes
+/// one: the crates block (`scnr +0x328`, `0x4c` each) and its palette
+/// (`+0x330`, `0x28` each, the `bloc` at `+0`), the placement's object type
+/// byte (`+0x2e`, 11), the `bloc`'s object type (`+0`, 11) and its `hlmt`
+/// (`+0x34`), the `hlmt`'s physics model (`+0x20`), and a crate with a
+/// physics model having no BSP physics slots in its `coll`
+/// (docs/formats/tags/collision.md). Prints each map's count and the
+/// physics models' rigid-body words.
+///
+/// ```sh
+/// H2_DISC=... cargo xtask test -p h3convert --disc
+/// ```
+#[test]
+#[ignore = "reads the Halo 2 disc ($H2_DISC)"]
+fn disc_retail_crates_are_laid_out_as_the_conversion_writes_them() {
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::io::BufReader;
+    use h1objects::base::Base;
+    let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let Some(disc) = std::env::var_os("H2_DISC").map(std::path::PathBuf::from).or_else(|| {
+        [here.join("../../../disc/halo2.iso"), here.join("../../../../../../disc/halo2.iso")].into_iter().find(|p| p.exists())
+    }) else {
+        eprintln!("skipped: no Halo 2 disc (set H2_DISC)");
+        return;
+    };
+    let open = || BufReader::new(std::fs::File::open(&disc).unwrap());
+    let mut iso = xiso::Xiso::open(open()).unwrap();
+    let l = map::scenario_layout::block(map::scenario_layout::BlockKind::Crates);
+    let pal = l.palette.as_ref().unwrap();
+    let u16_le = |b: &[u8], at: usize| u16::from_le_bytes([b[at], b[at + 1]]);
+    let (mut placed, mut maps, mut with_physics) = (0usize, 0usize, 0usize);
+    let mut words: BTreeMap<[u16; 3], usize> = BTreeMap::new();
+    let mut seen = BTreeSet::new();
+    for e in iso.entries().unwrap() {
+        let file = e.path.rsplit(['/', '\\']).next().unwrap_or("").to_ascii_lowercase();
+        if !file.ends_with(".map") || ["shared.map", "single_player_shared.map", "mainmenu.map"].contains(&file.as_str()) {
+            continue;
+        }
+        let at = iso.partition_offset() + u64::from(e.sector) * xiso::SECTOR;
+        let mut m = map::Map::from_region(open(), at, e.size.into()).unwrap();
+        let base = match Base::read(&mut m) {
+            Ok(b) => b,
+            Err(err) => {
+                eprintln!("{file}: not read: {err}");
+                continue;
+            }
+        };
+        let scnr = base.tags.iter().find(|t| t.1 == FourCC(*b"scnr")).map(|t| t.0).expect("a scenario");
+        let root = base.head(scnr, tags::defs::Defs::builtin().group(FourCC(*b"scnr")).unwrap().size.into()).unwrap();
+        let n = u32_at(&root, l.offset as usize) as usize;
+        maps += 1;
+        eprintln!("{file}: {n} crates");
+        for i in 0..n {
+            let p = base.element(&root, l.offset as usize, l.stride as usize, i).unwrap().unwrap();
+            assert_eq!(p[crate::scenario::placement::TYPE], crate::scenario::object_type::CRATE, "{file} crate {i}: object type at +0x2e");
+            let slot = u16_le(&p, crate::scenario::placement::PALETTE) as i16;
+            if slot < 0 {
+                continue;
+            }
+            let entry = base.element(&root, pal.offset as usize, pal.stride as usize, slot as usize).unwrap().unwrap();
+            let Some(bloc) = base.reference(&entry, 0) else { continue };
+            let (group, name) = base.name(bloc).unwrap();
+            assert_eq!(group, FourCC(*b"bloc"), "{file} crate {i}: the palette's +0");
+            placed += 1;
+            if !seen.insert(name.to_owned()) {
+                continue;
+            }
+            let b = base.head(bloc, 0xc0).unwrap();
+            assert_eq!(u32::from(u16_le(&b, 0)), CRATE_TYPE, "{name}: object type");
+            let hlmt = base.reference(&b, 0x34).unwrap_or_else(|| panic!("{name}: no hlmt at +0x34"));
+            assert_eq!(base.name(hlmt).unwrap().0, FourCC(*b"hlmt"));
+            let h = base.head(hlmt, 0xfc).unwrap();
+            let Some(phmo) = base.reference(&h, 0x20) else { continue };
+            assert_eq!(base.name(phmo).unwrap().0, FourCC(*b"phmo"), "{name}: hlmt +0x20");
+            with_physics += 1;
+            let p = base.record(Defs::builtin().group(FourCC(*b"phmo")).unwrap(), phmo).unwrap();
+            if let Some(Val::Block(rbs)) = p.at("rigid_bodies") {
+                for rb in rbs {
+                    let (x, y) = (rb.bytes("unknown_18", 4).unwrap(), rb.bytes("unknown_1c", 4).unwrap());
+                    *words.entry([u16_le(&x, 0), u16_le(&x, 2), u16_le(&y, 2)]).or_default() += 1;
+                }
+            }
+            // A crate with a physics model has no BSP physics slots.
+            if let Some(coll) = base.reference(&h, 0x8) {
+                let c = base.head(coll, 0x34).unwrap();
+                for g in 0..u32_at(&c, 0x1c) as usize {
+                    let region = base.element(&c, 0x1c, 12, g).unwrap().unwrap();
+                    for k in 0..u32_at(&region, 4) as usize {
+                        let perm = base.element(&region, 4, 0x14, k).unwrap().unwrap();
+                        assert_eq!(u32_at(&perm, 0xc), 0, "{name}: region {g} permutation {k} has BSP physics slots");
+                    }
+                }
+            }
+        }
+    }
+    eprintln!("{maps} maps, {placed} crates placed, {} crates, {with_physics} with a physics model", seen.len());
+    eprintln!("rigid body words (+0x18 flags, +0x1a motion, +0x1e size class): {words:?}");
+    assert!(placed > 0, "no retail map places a crate");
+    assert!(with_physics > 0, "no retail crate names a physics model");
 }
