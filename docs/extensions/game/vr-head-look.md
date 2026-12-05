@@ -1433,7 +1433,9 @@ would need its helmet and arms hidden through the third-person draw.
 
 The tests are `hand_pose::body::tests` (the node names, the placement under
 and behind the eye facing the heading, the hidden head, neck and IK arms,
-the near-eye radius, `follow_height`, a body with no neck).
+the near-eye radius, `follow_height`, a body with no neck) and
+`viewmodels::own_body::tests` (the row written as retail writes it, in the
+scratch alone; no row where retail writes none).
 
 ### Editing the grip live
 

@@ -119,3 +119,87 @@ pub(super) fn prepare(
     }
     Ok(Some(Drawn { model, moved, nodes }))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use guest_layout::testing::FakeGuest;
+
+    const TAGS: u32 = 0x0100_0000;
+    const OWNER: u32 = 0xe001_0001;
+    const UNIT: u32 = 0x0130_0000;
+    const BODY_MODEL: u32 = 0xe000_0002;
+    const UNIT_DEFINITION: u32 = 0xe000_0003;
+    const HLMT: u32 = 0xe000_0004;
+    const UNIT_MODEL: u32 = 0xe000_0005;
+
+    fn put_tag(m: &mut FakeGuest, datum: u32, address: u32) {
+        let entry = TAGS + (datum & 0xffff) * 16;
+        m.put_u32(entry + 4, datum).put_u32(entry + 8, address).map(address, 0x100);
+    }
+
+    /// User 0 on representation 0, whose body model matches the unit's
+    /// (33 nodes, one checksum), the unit posed with two nodes, and retail's
+    /// rows holding the arms alone.
+    fn guest() -> FakeGuest {
+        let mut m = FakeGuest::new();
+        m.put_u32(USER, 0)
+            .put_u32(BLOCKS, 0x0120_0000)
+            .put_u32(0x0120_0000 + 8, 0)
+            .put_u32(GLOBALS, 0x0121_0000)
+            .put_u32(0x0121_0000 + 0x138, 1)
+            .put_u32(0x0121_0000 + 0x13c, 0x0122_0000)
+            .put_u32(0x0122_0000 + 0xc, BODY_MODEL)
+            .put_u32(UNIT, UNIT_DEFINITION)
+            .put_u16(UNIT + 0x114, 2 * 0x34)
+            .put_u16(UNIT + 0x116, 0x200)
+            .map(sections::FIRST_PERSON_OWNER, 8 + sections::MODEL_LIMIT * sections::FIRST_PERSON_STRIDE)
+            .put_u16(sections::FIRST_PERSON_COUNT, 1);
+        let nodes: Vec<u8> = (0..26u32).flat_map(|i| (i as f32).to_le_bytes()).collect();
+        m.put(UNIT + 0x200, &nodes);
+        put_tag(&mut m, UNIT_DEFINITION, 0x0140_0000);
+        m.put_u32(0x0140_0000 + 0x38, HLMT);
+        put_tag(&mut m, HLMT, 0x0141_0000);
+        m.put_u32(0x0141_0000 + 4, UNIT_MODEL);
+        for (datum, address) in [(UNIT_MODEL, 0x0142_0000), (BODY_MODEL, 0x0143_0000)] {
+            put_tag(&mut m, datum, address);
+            m.put_u32(address + 0x48, 33).put_u32(address + 0x44, 0x1234);
+        }
+        m
+    }
+
+    #[test]
+    fn the_body_row_is_written_as_retail_writes_it_in_the_scratch_alone() {
+        let m = guest();
+        let mut scratch = Staged::new(&m);
+        assert_eq!(write_row(&m, &mut scratch, TAGS, OWNER, UNIT, 1).unwrap(), Some(BODY_MODEL));
+        let row = sections::FIRST_PERSON_MODELS + sections::FIRST_PERSON_STRIDE;
+        assert_eq!((scratch.u32(row).unwrap(), scratch.u32(row + 4).unwrap(), scratch.u32(row + 8).unwrap()), (BODY_MODEL, OWNER, 0));
+        let mut written = vec![0; 2 * 0x34];
+        scratch.read(row + 0xc, &mut written).unwrap();
+        let mut unit = vec![0; 2 * 0x34];
+        m.read(UNIT + 0x200, &mut unit).unwrap();
+        assert_eq!(written, unit, "the unit's world nodes");
+        assert_eq!(scratch.u16(sections::FIRST_PERSON_COUNT).unwrap(), 2);
+        assert_eq!(m.u16(sections::FIRST_PERSON_COUNT).unwrap(), 1, "the game's rows are untouched");
+    }
+
+    #[test]
+    fn no_row_where_retail_would_write_none() {
+        // The body's checksum differs from the unit's model.
+        let mut m = guest();
+        m.put_u32(0x0143_0000 + 0x44, 0x9999);
+        assert_eq!(write_row(&m, &mut Staged::new(&m), TAGS, OWNER, UNIT, 1).unwrap(), None);
+        // No representation body.
+        let mut m = guest();
+        m.put_u32(0x0122_0000 + 0xc, NONE);
+        assert_eq!(write_row(&m, &mut Staged::new(&m), TAGS, OWNER, UNIT, 1).unwrap(), None);
+        // A representation index out of range.
+        let mut m = guest();
+        m.put_u32(0x0120_0000 + 8, 1);
+        assert_eq!(write_row(&m, &mut Staged::new(&m), TAGS, OWNER, UNIT, 1).unwrap(), None);
+        // No row left.
+        let m = guest();
+        assert_eq!(write_row(&m, &mut Staged::new(&m), TAGS, OWNER, UNIT, sections::MODEL_LIMIT).unwrap(), None);
+    }
+}
