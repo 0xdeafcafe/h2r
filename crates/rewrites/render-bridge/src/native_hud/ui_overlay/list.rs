@@ -97,16 +97,6 @@ impl Reader<'_> {
         }
     }
 
-    /// Runtime classes can override screen-tag lookup and arrow placement.
-    /// Those classes use vtables allocated outside the image's UI tables.
-    fn retail_table(&self, widget: u32) -> Read<u32> {
-        let table = self.word(widget, 0)?;
-        if !(0x0045_8700..0x0047_0000).contains(&table) {
-            return Err(Gap::class("draw_runtime_class"));
-        }
-        Ok(table)
-    }
-
     /// `0x0022f871`: the screen widget's `wgit` by its id (`+0x70`),
     /// through `0x001480ff` (the collection's screens searched by
     /// `0x00148098`). `Err(id)`: no screen has the id, and the lookup

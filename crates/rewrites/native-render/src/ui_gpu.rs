@@ -4,6 +4,8 @@
 //! planned by [`crate::overlay`]) with named programs for the fixed
 //! combiners and the blur, over no guest state at all.
 mod hud_shader;
+mod reuse;
+use reuse::Bound;
 pub use hud_shader::{glyph_colour, hud_shader_supported};
 use hud_shader::{HudPipeline, HudPipelineKey};
 
@@ -353,6 +355,8 @@ pub struct OverlayGpu {
     /// size and format.
     offscreens: OffscreenTargets,
     replay_targets: OffscreenTargets,
+    /// The buffers and groups kept between frames ([`reuse`]).
+    reuse: reuse::Reuse,
 }
 
 type OffscreenKey = (u32, [u32; 2], wgpu::TextureFormat);
@@ -584,6 +588,7 @@ impl OverlayGpu {
             depth: Vec::new(),
             offscreens: HashMap::new(),
             replay_targets: HashMap::new(),
+            reuse: reuse::Reuse::default(),
         }
     }
 
@@ -614,7 +619,6 @@ impl OverlayGpu {
         mut history: Option<&mut OverlayHistory>,
         stats: &mut crate::overlay::OverlayStats,
     ) -> Vec<PreparedOffscreen> {
-        use wgpu::util::DeviceExt;
         let mut prepared = Vec::with_capacity(plan.offscreens.len());
         let mut frame_targets = OffscreenTargets::new();
         for off in &plan.offscreens {
@@ -657,13 +661,8 @@ impl OverlayGpu {
             stats.refused_texture += own.refused_texture;
             stats.refused_movie += own.refused_movie;
             stats.batches += own.batches;
-            let buffer = |label, contents: &[u8], usage| {
-                // An empty list still binds a buffer: one word.
-                let contents = if contents.is_empty() { &[0u8; 4][..] } else { contents };
-                device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents, usage })
-            };
-            let vertices = buffer("native overlay offscreen vertices", bytemuck::cast_slice(&off.plan.vertices), wgpu::BufferUsages::VERTEX);
-            let indices = buffer("native overlay offscreen indices", bytemuck::cast_slice(&off.plan.indices), wgpu::BufferUsages::INDEX);
+            let vertices = self.reuse.buffer(device, "native overlay offscreen vertices", bytemuck::cast_slice(&off.plan.vertices), wgpu::BufferUsages::VERTEX);
+            let indices = self.reuse.buffer(device, "native overlay offscreen indices", bytemuck::cast_slice(&off.plan.indices), wgpu::BufferUsages::INDEX);
             textures.offscreen.insert(off.target, view.clone());
             prepared.push(PreparedOffscreen {
                 copy,
@@ -747,7 +746,6 @@ impl OverlayGpu {
         target: &wgpu::TextureView,
         plan: &crate::overlay::OverlayPlan,
     ) -> Option<([wgpu::TextureView; 2], Vec<PreparedBlur>)> {
-        use wgpu::util::DeviceExt;
         let texture = target.texture();
         let format = texture.format();
         if !texture.usage().contains(wgpu::TextureUsages::COPY_SRC)
@@ -789,20 +787,22 @@ impl OverlayGpu {
             let mut steps = Vec::with_capacity(blur.offsets.len());
             let mut source = 0;
             for offset in &blur.offsets {
-                let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("native overlay blur step"),
-                    contents: bytemuck::cast_slice(&[offset[0], offset[1], blur.pick, 0.0f32]),
-                    usage: wgpu::BufferUsages::UNIFORM,
-                });
-                let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("native overlay blur step"),
-                    layout: &self.blur_group_layout,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&views[source]) },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&taps) },
-                        wgpu::BindGroupEntry { binding: 2, resource: uniform.as_entire_binding() },
+                let uniform = self.reuse.buffer(
+                    device,
+                    "native overlay blur step",
+                    bytemuck::cast_slice(&[offset[0], offset[1], blur.pick, 0.0f32]),
+                    wgpu::BufferUsages::UNIFORM,
+                );
+                let group = self.reuse.group(
+                    device,
+                    "native overlay blur step",
+                    &self.blur_group_layout,
+                    vec![
+                        (0, Bound::View(views[source].clone())),
+                        (1, Bound::Sampler(taps.clone())),
+                        (2, Bound::Buffer(uniform)),
                     ],
-                });
+                );
                 steps.push(BlurStep { dest: 1 - source, group });
                 source = 1 - source;
             }
@@ -905,14 +905,12 @@ impl OverlayGpu {
                     } else {
                         self.white.clone()
                     };
-                    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                        label: Some("native overlay stage"),
-                        layout: &self.group_layout,
-                        entries: &[
-                            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
-                            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&sampler) },
-                        ],
-                    });
+                    let group = self.reuse.group(
+                        device,
+                        "native overlay stage",
+                        &self.group_layout,
+                        vec![(0, Bound::View(view)), (1, Bound::Sampler(sampler.clone()))],
+                    );
                     let key = OverlayPipelineKey { combiner, coverage, color_write, blend: batch.material.blend, format };
                     (self.pipeline(device, key, blend), group, None)
                 }
@@ -945,7 +943,7 @@ impl OverlayGpu {
                     if let Some((_, reference)) = batch.alpha_test {
                         pixel.alpha_ref[0] = f32::from(reference);
                     }
-                    let Some((group, stages)) = program.bind(device, textures, batch, &sampler, &pixel) else {
+                    let Some((group, stages)) = program.bind(device, &mut self.reuse, textures, batch, &sampler, &pixel) else {
                         stats.refused_texture += batch.items;
                         continue;
                     };
@@ -1000,6 +998,7 @@ impl OverlayGpu {
         if !plan.model_views.is_empty() {
             return Err("overlay model view needs the overlay's depth pass");
         }
+        self.reuse.next_frame();
         let mut stats = plan.stats;
         let draws = self.batch_draws(device, format, plan, textures, &mut stats, self.coverage);
         if draws.is_empty() {
@@ -1088,6 +1087,7 @@ impl OverlayGpu {
         if [size.width, size.height] != plan.target {
             return Err("overlay target size changed");
         }
+        self.reuse.next_frame();
         let format = target.texture().format();
         let mut stats = plan.stats;
         let mut textures = Holding::new(textures, plan, size, format);
@@ -1180,17 +1180,8 @@ impl OverlayGpu {
             };
             (self.pipeline(device, key, None), self.blur_pipeline(device, format))
         });
-        use wgpu::util::DeviceExt;
-        let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("native overlay vertices"),
-            contents: bytemuck::cast_slice(&plan_vertices),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-        let indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("native overlay indices"),
-            contents: bytemuck::cast_slice(&plan_indices),
-            usage: wgpu::BufferUsages::INDEX,
-        });
+        let vertices = self.reuse.buffer(device, "native overlay vertices", bytemuck::cast_slice(&plan_vertices), wgpu::BufferUsages::VERTEX);
+        let indices = self.reuse.buffer(device, "native overlay indices", bytemuck::cast_slice(&plan_indices), wgpu::BufferUsages::INDEX);
         let target = target.clone();
         let (width, height) = (size.width as f32, size.height as f32);
         let steps: usize = blurs.iter().map(|b| b.steps.len()).sum();

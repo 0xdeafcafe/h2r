@@ -328,7 +328,7 @@ pub(super) fn extract_sessions(archive: &Path, to: &Path) -> Result<Vec<PathBuf>
             io::copy(&mut File::open(stage.join(&file))?, &mut out.file)?;
             fs::rename(&out.path, path)?;
         }
-        sessions.sort_by(|a, b| b.0.cmp(&a.0));
+        sessions.sort_by_key(|s| std::cmp::Reverse(s.0));
         Ok(sessions.into_iter().map(|(_, name)| to.join(name)).collect())
     })();
     let _ = fs::remove_dir_all(&stage);

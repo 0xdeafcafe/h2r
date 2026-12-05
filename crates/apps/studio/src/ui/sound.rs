@@ -454,7 +454,7 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
         drop(off);
     }
     if let Some(p) = &st.problem {
-        crate::ui::states::failed(ui, "The sound was not changed", p.to_string());
+        crate::ui::states::failed(ui, "The sound was not changed", p);
     }
     let ms = if here { state.position_ms } else { 0 };
     face(ui, app, gpu, st, id, face_key, ms);

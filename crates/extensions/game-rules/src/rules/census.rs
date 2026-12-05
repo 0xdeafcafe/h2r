@@ -20,6 +20,8 @@
 //! and the VM's object registers hold only values below `2^31`, which no
 //! salted datum is (salts have bit 15 set, docs/hooking/guest-layout/datum_new.md).
 
+#[cfg(test)]
+use crate::rules_gate::retain_present;
 use ::rules::ir::Ir;
 use ::rules::labels::{self, Census, Class};
 use ::rules::vm::Placed;
@@ -28,7 +30,6 @@ use engine::objectives::{self as objs, check_span};
 use guest_layout::{GuestMemory, MemFault, points};
 // Moved down to `crate::rules_gate`; the path stays for the rules modules.
 pub use game_core::rules_gate::{layout_doc, layout_script};
-use crate::rules_gate::retain_present;
 use forge_doc::{BlockKind, CENSUS_ENTRY_LIMIT, CENSUS_FLAG_LIMIT, FlagRow, LabelledThing, MapRows};
 
 /// The bit every labelled thing's handle carries.

@@ -2390,7 +2390,7 @@ fn h2x_set_names_orders_and_round_trips() {
     assert_eq!(MapSet::parse("h2x"), Some(MapSet::H2x));
     assert_eq!(MapSet::parse("h2x2"), None);
     // Disc, then the Map Pack, then h2x, whatever the names sort as.
-    let mut keys = vec![
+    let mut keys = [
         extraction_key(MapSet::H2x, "aaa"),
         extraction_key(MapSet::MapPack, "zzz"),
         extraction_key(MapSet::Disc, "mmm"),

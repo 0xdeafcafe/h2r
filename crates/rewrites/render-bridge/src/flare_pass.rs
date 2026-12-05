@@ -434,7 +434,7 @@ fn made_by(m: &Rd, env: &Env, entry: &Entry, made: &mut EntryWalk, out: &mut Wal
     if m.u32(tag.wrapping_add(0x4c))? as i32 > 0 {
         let r = m.u32(tag.wrapping_add(0x50))?;
         let v = property_at(m.0, env.fp.mxcsr, env.fp.x87_control, r, t).map_err(|_| "function")?;
-        bright = v * bright;
+        bright *= v;
     }
     made.brightness = bright;
 
@@ -453,7 +453,7 @@ fn made_by(m: &Rd, env: &Env, entry: &Entry, made: &mut EntryWalk, out: &mut Wal
         if m.u32(tag.wrapping_add(0x5c))? as i32 > 0 {
             let r = m.u32(tag.wrapping_add(0x60))?;
             let v = property_at(m.0, env.fp.mxcsr, env.fp.x87_control, r, t).map_err(|_| "function")?;
-            spin_angle = v * env.pi + spin_angle;
+            spin_angle += v * env.pi;
         }
 
         let list = m.u32(tag.wrapping_add(0x44))?;
@@ -483,7 +483,7 @@ fn made_by(m: &Rd, env: &Env, entry: &Entry, made: &mut EntryWalk, out: &mut Wal
             }
             let mut radius = size;
             if flags & 4 != 0 {
-                radius = clamp01((visibility + env.one) * env.half) * radius;
+                radius *= clamp01((visibility + env.one) * env.half);
             }
             if flags & 2 != 0 {
                 radius *= dot;

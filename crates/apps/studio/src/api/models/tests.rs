@@ -371,7 +371,6 @@ fn the_vr_grip_draft_draws_the_weapon_model_and_an_edit_changes_it() {
 
     grip.grip.p[0] += 0.03;
     // `draw` holds the app and the api: the edit goes between two draws.
-    drop(draw);
     app.vr_grip_mut(doc).unwrap().edit(grip.clone(), false);
     let out = d.path("after.png");
     let r = call(

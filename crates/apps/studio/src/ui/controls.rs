@@ -402,7 +402,7 @@ pub fn menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> Option<PopupTo
     // popped right after it, inside the same frame.
     unsafe {
         dear_imgui_rs::sys::igPushStyleVar_Vec2(
-            dear_imgui_rs::sys::ImGuiStyleVar_WindowPadding as i32,
+            dear_imgui_rs::sys::ImGuiStyleVar_WindowPadding,
             dear_imgui_rs::sys::ImVec2_c { x, y },
         );
     }

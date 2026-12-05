@@ -103,6 +103,7 @@ pub fn rows(m: &Model) -> Vec<Row> {
     out
 }
 
+#[cfg(test)]
 pub fn grade(m: &Model, limit: usize) -> Report {
     grade_with(m, limit, None)
 }

@@ -65,7 +65,7 @@ fn live(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
         actions.push(Action::Forge(ForgeAction::Play));
     }
     if let Some(e) = &state.error {
-        crate::ui::states::failed(ui, "The game's Forge session did not take that", e.to_string());
+        crate::ui::states::failed(ui, "The game's Forge session did not take that", e);
     }
 }
 
@@ -121,7 +121,7 @@ pub fn window(ui: &Ui, app: &App, st: &mut ForgeVariantUi, actions: &mut Vec<Act
                 if open.dirty() { "  (unsaved edits)" } else { "" }
             ));
             if let Some(e) = &st.error {
-                crate::ui::states::failed(ui, "The variant was not changed", e.to_string());
+                crate::ui::states::failed(ui, "The variant was not changed", e);
             }
             live(ui, app, actions);
             ui.separator();

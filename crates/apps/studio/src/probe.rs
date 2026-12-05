@@ -219,9 +219,9 @@ pub fn windows() -> Vec<Window> {
                 rect: [p.x, p.y, p.x + s.x, p.y + s.y],
                 inner: [inner.Min.x, inner.Min.y, inner.Max.x, inner.Max.y],
                 scroll_max: [scroll.x, scroll.y],
-                no_scroll: (*w).Flags & no_scroll as i32 == no_scroll as i32,
+                no_scroll: (*w).Flags & no_scroll == no_scroll,
                 docked: !(*w).DockNode.is_null(),
-                transient: (*w).Flags & transient as i32 != 0,
+                transient: (*w).Flags & transient != 0,
             });
         }
     }

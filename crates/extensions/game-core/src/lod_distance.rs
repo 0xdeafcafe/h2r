@@ -11,7 +11,9 @@
 use std::sync::{Arc, OnceLock};
 
 use crate::setting_defs::{GUEST_FRAME, LOD_DISTANCE, LOD_HIGHEST, lod_pixel_multiplier};
-use frame_types::draw_reach::{self, Reach};
+use frame_types::draw_reach;
+#[cfg(test)]
+use frame_types::draw_reach::Reach;
 use hooks::{BuildError, Builder, Feature, Flow, Manifest, SnapshotPolicy, points};
 use render_bridge::native_scene_lists::{LodDetail, ViewLodScale};
 use runtime::{Guest, GuestFault, guest::Permissions};
@@ -82,6 +84,7 @@ impl LodDistance {
     /// The distance limits the chosen level widens, one factor each: 1
     /// at Retail (`frame_types::draw_reach`). Not resolution-adjusted, as
     /// a distance does not depend on the raster.
+    #[cfg(test)]
     fn reach(&self) -> Reach {
         Reach::for_level(self.level())
     }

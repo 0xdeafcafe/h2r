@@ -256,6 +256,8 @@ impl Parked {
     /// Parks `incoming` (a `review.wait` request with an id) when it has
     /// to wait; else gives it back with its answer: a verdict already
     /// given, a `timeout_ms` of 0, or params that do not check.
+    // The Err hands back the whole request with its reply; boxing it would only add a hop on a cold path.
+    #[allow(clippy::result_large_err)]
     pub(super) fn take(app: &mut App, incoming: Incoming) -> Result<Parked, (Incoming, Reply)> {
         let params = match &incoming.request.params {
             Value::Null => json!({}),

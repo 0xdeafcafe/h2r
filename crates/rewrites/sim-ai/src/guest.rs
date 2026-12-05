@@ -293,19 +293,55 @@ fn import_pool<T: RecordImage + 'static, M: Mem + ?Sized>(
     }
     let (data, bitmap) = (word(DatumArray::DATA.offset), word(DatumArray::BITMAP.offset));
     let valid = head[VALID as usize] != 0;
-    let mut words = vec![0u8; (high.div_ceil(32) * 4) as usize];
+    // The crossing's buffers live on the thread and are refilled, not allocated, per pool.
+    let mut scratch = IMPORT_SCRATCH.with(|s| s.take());
+    let r = import_pool_in(g, array_name, take, &mut scratch, (addr, data, bitmap), (capacity, high, scan, next_salt, stride), valid);
+    IMPORT_SCRATCH.with(|s| s.set(scratch));
+    r
+}
+
+/// The buffers a pool's import reads into, kept between imports.
+#[derive(Default)]
+struct ImportScratch {
+    words: Vec<u8>,
+    elements: Vec<u8>,
+    window: Vec<u8>,
+    group: Vec<u32>,
+}
+
+thread_local! {
+    static IMPORT_SCRATCH: std::cell::Cell<ImportScratch> = std::cell::Cell::new(ImportScratch::default());
+}
+
+/// [`import_pool`] after the header: the bitmap, then the records or salts, into `scratch`.
+fn import_pool_in<T: RecordImage + 'static, M: Mem + ?Sized>(
+    g: &Globals<'_, M>,
+    array_name: &'static str,
+    take: Take,
+    scratch: &mut ImportScratch,
+    (addr, data, bitmap): (u32, u32, u32),
+    (capacity, high, scan, next_salt, stride): (u32, u32, u32, u16, u32),
+    valid: bool,
+) -> Result<Option<(Pool<T>, PoolPlace)>, ImportError> {
+    let m = g.m;
+    let corrupt = |what| ImportError::Corrupt { array: array_name, what };
+    scratch.words.clear();
+    scratch.words.resize((high.div_ceil(32) * 4) as usize, 0);
     if high > 0 {
-        m.read_bytes(bitmap, &mut words)?;
+        m.read_bytes(bitmap, &mut scratch.words)?;
     }
+    scratch.elements.clear();
+    let ImportScratch { words, elements, window, group } = scratch;
+    let words = &*words;
     let bit = |slot: u32| {
         let word = u32::from_le_bytes(words[(slot >> 5) as usize * 4..][..4].try_into().expect("four bytes"));
         word & (1 << (slot & 31)) != 0
     };
     let mut pool = match take {
         Take::Whole => {
-            let mut elements = vec![0u8; (high * stride) as usize];
+            elements.resize((high * stride) as usize, 0);
             if high > 0 {
-                m.read_bytes(data, &mut elements)?;
+                m.read_bytes(data, elements)?;
             }
             let mut parts = Vec::with_capacity(high as usize);
             for slot in 0..high {
@@ -322,7 +358,7 @@ fn import_pool<T: RecordImage + 'static, M: Mem + ?Sized>(
         Take::InPlace => {
             // A slot is live when its bit is set and its salt is not 0, as the whole read has it;
             // only a set bit's salt is read ([`read_salts`]).
-            let salts = read_salts(m, data, stride, high, bit)?;
+            let salts = read_salts(m, data, stride, high, bit, window, group)?;
             let source = Arc::new(InPlace::<T> { array: array_name, data, _record: std::marker::PhantomData });
             Pool::in_place(capacity, next_salt, scan, salts, source).map_err(corrupt)?
         }
@@ -405,9 +441,18 @@ const SALT_WINDOW: u32 = 0x1000;
 /// of its page are read in one plain read of the span from that salt to the last one's end, when
 /// the memory allows it and there are two or more; otherwise each salt is its own two-byte read,
 /// in slot order, the first fault returned, as reading them one by one does.
-fn read_salts<M: Mem + ?Sized>(m: &M, data: u32, stride: u32, high: u32, bit: impl Fn(u32) -> bool) -> Result<Vec<u16>, Fault> {
+fn read_salts<M: Mem + ?Sized>(
+    m: &M,
+    data: u32,
+    stride: u32,
+    high: u32,
+    bit: impl Fn(u32) -> bool,
+    window: &mut Vec<u8>,
+    group: &mut Vec<u32>,
+) -> Result<Vec<u16>, Fault> {
     let mut salts = vec![0u16; high as usize];
-    let mut window = vec![0u8; SALT_WINDOW as usize];
+    window.clear();
+    window.resize(SALT_WINDOW as usize, 0);
     let mut slot = 0;
     while slot < high {
         if !bit(slot) {
@@ -419,7 +464,8 @@ fn read_salts<M: Mem + ?Sized>(m: &M, data: u32, stride: u32, high: u32, bit: im
         // The set slots whose two salt bytes end inside the window from `start` to the end of
         // its page.
         let limit = SALT_WINDOW - (data.wrapping_add(start) & (SALT_WINDOW - 1));
-        let mut group = vec![first];
+        group.clear();
+        group.push(first);
         let mut next = first + 1;
         while next < high && (next * stride).checked_add(2).is_some_and(|end| end - start <= limit) {
             if bit(next) {
@@ -430,12 +476,12 @@ fn read_salts<M: Mem + ?Sized>(m: &M, data: u32, stride: u32, high: u32, bit: im
         let last = *group.last().expect("one slot");
         let len = (last * stride + 2 - start) as usize;
         if group.len() > 1 && m.read_plain(data.wrapping_add(start), &mut window[..len]) {
-            for &s in &group {
-                let at = (s * stride - start) as usize;
+            for &s in group.iter() {
+                let at =(s * stride - start) as usize;
                 salts[s as usize] = u16::from_le_bytes([window[at], window[at + 1]]);
             }
         } else {
-            for &s in &group {
+            for &s in group.iter() {
                 salts[s as usize] = Off::<u16>::new(0).read(m, data.wrapping_add(s * stride))?;
             }
         }
@@ -535,22 +581,41 @@ fn scatter_block<T: RecordImage, M: MemMut + ?Sized>(m: &mut M, at: u32, block: 
         return Ok(());
     }
     BLOCKS_COMPARED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let mut now = vec![0u8; image.len()];
+    let mut now = take_buf(image.len());
     m.read_bytes(addr, &mut now)?;
     if now != image {
         m.write_bytes(addr, &image)?;
     }
+    give_buf(now);
     *held = BlockImage { addr, image };
     Ok(())
 }
 
+thread_local! {
+    /// The buffer a scatter reads the guest's bytes into to compare them, kept between stores.
+    static COMPARE_BUF: std::cell::Cell<Vec<u8>> = const { std::cell::Cell::new(Vec::new()) };
+}
+
+/// The kept compare buffer, zeroed to `len` bytes; hand it back with [`give_buf`].
+fn take_buf(len: usize) -> Vec<u8> {
+    let mut buf = COMPARE_BUF.with(|b| b.take());
+    buf.clear();
+    buf.resize(len, 0);
+    buf
+}
+
+fn give_buf(buf: Vec<u8>) {
+    COMPARE_BUF.with(|b| b.set(buf));
+}
+
 /// `bytes` stored at `at` when the guest's differ, as a block is ([`scatter_block`]).
 fn store_changed<M: MemMut + ?Sized>(m: &mut M, at: u32, bytes: &[u8]) -> Result<(), Fault> {
-    let mut held = vec![0u8; bytes.len()];
+    let mut held = take_buf(bytes.len());
     m.read_bytes(at, &mut held)?;
     if held != bytes {
         m.write_bytes(at, bytes)?;
     }
+    give_buf(held);
     Ok(())
 }
 
@@ -866,11 +931,12 @@ impl Ai {
             let fields: Vec<(u32, u32)> = (0..self.swarm_spawners.len())
                 .map(|i| ((i * SwarmSpawner::SIZE) as u32, SwarmSpawner::SIZE as u32))
                 .collect();
-            let mut held = vec![0u8; image.len()];
+            let mut held = take_buf(image.len());
             m.read_fields(spawners, &mut held, &fields)?;
             if held != image {
                 m.write_fields(spawners, &image, &fields)?;
             }
+            give_buf(held);
         }
         // The four words in two adjacent pairs, each pair one store when the memory allows it.
         let words = self.cs_context.to_retail();

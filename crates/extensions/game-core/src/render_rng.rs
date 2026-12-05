@@ -18,7 +18,7 @@
 
 use std::sync::{Arc, Mutex, OnceLock};
 
-use guest_layout::{GuestMemory, points};
+use guest_layout::GuestMemory;
 use hooks::render_rows::At;
 use hooks::{Builder, Feature, Manifest};
 

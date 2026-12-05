@@ -430,7 +430,7 @@ fn open(app: &mut App, p: &P) -> Reply {
             format!("{} did not open: {}", doc_name(doc), log.join("; ")),
         ));
     }
-    let mut out = json!({ "doc": doc_name(doc), "name": name_of(app, doc), "log": log });
+    let out = json!({ "doc": doc_name(doc), "name": name_of(app, doc), "log": log });
     Ok(out)
 }
 

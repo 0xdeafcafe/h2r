@@ -113,7 +113,7 @@ fn menu_not_settled(waited: u32, menu: Menu) -> bool {
     waited < MENU_WAIT_UPDATES && menu.settled < MENU_SETTLE_UPDATES
 }
 
-pub fn share_url(
+pub(super) fn share_url(
     archive: &live_hle::films::Archive,
     location: &Location,
     game: &str,

@@ -23,8 +23,6 @@ pub struct DrawContext {
     pub geometry: Option<Geometry>,
     /// The indexed light handler's (pass selector, vertex class).
     pub light_selection: Option<(u8, u16)>,
-    bsp: Option<u32>,
-    pub(crate) generation: u64,
     pub index_count: Option<u32>,
     /// The call's index pointer, as the guest passed it.
     pub index_address: Option<u32>,
@@ -128,8 +126,6 @@ pub fn install(rt: &runtime::Runtime) {
                     Some(DrawContext {
                         layer,
                         frame,
-                        bsp: mem.read_u32(render_bridge::native_world::ACTIVE_BSP),
-                        generation: render_bridge::native_map_work::bsp_generation(),
                         geometry,
                         light_selection: if matches!(layer.number, 12 | 13) {
                             geometry.and_then(|g| g.light_selection(&mem, cpu.esp))
@@ -170,9 +166,6 @@ pub fn enter_opaque_range(
     };
     Restore(DRAW.replace(Some(DrawContext {
         layer, frame, geometry: Some(geometry), light_selection: None, index_count: Some(count), index_address: None,
-        // The sorted range has no guest memory to read the BSP from here;
-        // without it the section cache is bypassed for this range.
-        bsp: None, generation: render_bridge::native_map_work::bsp_generation(),
     })))
 }
 

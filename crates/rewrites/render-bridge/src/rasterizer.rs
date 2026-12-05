@@ -396,7 +396,7 @@ pub fn face_offset(mem: &dyn GuestMemory, header: u32, face: u32) -> Result<u32,
     let (mut w, mut h) = (format >> 20 & 0xf, format >> 24 & 0xf);
     let mut chain = 0u32;
     for _ in 0..format >> 16 & 0xf {
-        chain += (1u32 << (w.max(min) + h.max(min))) * bits >> 3;
+        chain += ((1u32 << (w.max(min) + h.max(min))) * bits) >> 3;
         w = w.saturating_sub(1);
         h = h.saturating_sub(1);
     }

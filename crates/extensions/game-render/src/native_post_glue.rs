@@ -1266,7 +1266,7 @@ impl Host for Glue {
         let blurs = [blur(dof.near)?, blur(dof.far)?];
         let scale = mem.f32(engine::depth_of_field::DEPTH_SCALE).map_err(|_| "the depth scale")?;
         let plan = depth_plan(frame, dof, view_target, [blurs[0].as_ref(), blurs[1].as_ref()], &blur_combiner, depth_reference(dof.split, scale))?;
-        let opaque = reads_opaque(&*mem, view)?;
+        let opaque = reads_opaque(mem, view)?;
         let entry = plan.draws.first().ok_or("the depth of field has no down-sample")?;
         let opaque_entry = std::array::from_fn(|n| opaque && entry.stages[n] == Some(Surface::View));
         let pass = GlowPass {
@@ -1277,7 +1277,7 @@ impl Host for Glue {
             gpu: Arc::clone(&self.gpu),
             entry: Arc::clone(&self.entry),
         };
-        crate::native_targets_glue::push(&*mem, Slot::Transparents, pass);
+        crate::native_targets_glue::push(mem, Slot::Transparents, pass);
         Ok(())
     }
 

@@ -1,6 +1,6 @@
 //! Tests that moved out of `game-core` because they need the leaves.
 //! The leaves register their screens and mode hooks in this crate's test
-//! binary (`register_leaf_screens`, `INSTALL_LEAVES_FOR_TESTS`); `game-core`'s has none.
+//! binary (`install_leaf_screens`, `INSTALL_LEAVES_FOR_TESTS`); `game-core`'s has none.
 
 #[cfg(feature = "rules")]
 mod coop_roster;

@@ -7,7 +7,7 @@
 //! invented game (`play::testing::StageGame`). The API half is
 //! `api/stage_act.rs`.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use agent_proto::{CaptureLighting, FrameCaptureParams, ViewParams, method};
 use content_kit::stage::Layout;

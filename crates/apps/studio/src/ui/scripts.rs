@@ -302,7 +302,7 @@ fn eval_row(ui: &Ui, app: &App, st: &mut ScriptsUi, actions: &mut Vec<Action>) {
     match &app.scripts.evaluated {
         Some((expression, Ok(value))) => ui.text_wrapped(format!("{expression}  ->  {value}")),
         Some((expression, Err(why))) => {
-            states::failed(ui, &format!("The game did not evaluate {expression}"), why.to_string());
+            states::failed(ui, &format!("The game did not evaluate {expression}"), why);
         }
         None => {}
     }

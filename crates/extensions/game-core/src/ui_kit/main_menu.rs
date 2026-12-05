@@ -62,6 +62,10 @@ impl Rows {
         self.theater
     }
 
+    pub fn is_empty(self) -> bool {
+        !self.theater
+    }
+
     /// Whether menu row `row` is Theater.
     pub fn is_theater(self, row: i16) -> bool {
         self.theater && row == ROW

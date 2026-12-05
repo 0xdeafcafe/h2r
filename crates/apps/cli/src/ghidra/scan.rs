@@ -390,6 +390,7 @@ fn structs_of(rel: &str, text: &str, local: &BTreeMap<String, u32>, global: &Glo
 
 /// The structs one source text declares, with offsets that are literals or
 /// constants the text defines.
+#[cfg(test)]
 pub fn structs_in(rel: &str, text: &str) -> Vec<StructRow> {
     let local = consts_of(&blank_comments(text));
     structs_of(rel, text, &local, &Global::new())

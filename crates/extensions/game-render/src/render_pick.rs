@@ -65,7 +65,7 @@ fn source(m: &mut dyn GuestMemory, p: &RenderPickParams) -> Result<RenderPick, S
             window,
             origin,
             dir,
-            camera: camera,
+            camera,
         },
         structure,
         &objects,

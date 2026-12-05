@@ -2434,6 +2434,12 @@ pub(crate) fn trim(v: Value, fields: Option<&[String]>) -> Value {
     Value::Object(m)
 }
 
+/// `0xe3d00161`: a bare object handle.
+fn bare_handle(id: &str) -> Option<u32> {
+    let hex = id.strip_prefix("0x")?;
+    (hex.len() == 8).then(|| u32::from_str_radix(hex, 16).ok()).flatten()
+}
+
 #[cfg(test)]
 mod tests;
 
@@ -2474,10 +2480,4 @@ mod tick_count_tests {
         let rest: f64 = c.iter().filter(|(k, _)| *k != "sim_frame_ns").map(|(_, v)| v).sum();
         assert_eq!(rest, c["sim_frame_ns"]);
     }
-}
-
-/// `0xe3d00161`: a bare object handle.
-fn bare_handle(id: &str) -> Option<u32> {
-    let hex = id.strip_prefix("0x")?;
-    (hex.len() == 8).then(|| u32::from_str_radix(hex, 16).ok()).flatten()
 }

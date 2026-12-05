@@ -1520,9 +1520,9 @@ impl Play {
             (Purpose::Subject(ticket), result) => self.subject_answer(app, ticket, result),
             (Purpose::Grip(id), result) => self.grip_answer(app, id, result),
             (Purpose::Vr(what), result) => self.vr_answer(app, what, result),
-            (Purpose::RenderPasses, result) => self.render_passes_answer(app, &method, result),
-            (Purpose::Engine, result) => self.engine_answer(app, &method, result),
-            (Purpose::Inspect, result) => self.inspect_answer(app, &method, result),
+            (Purpose::RenderPasses, result) => self.render_passes_answer(app, method, result),
+            (Purpose::Engine, result) => self.engine_answer(app, method, result),
+            (Purpose::Inspect, result) => self.inspect_answer(app, method, result),
             (Purpose::Forge, result) => self.forge_propose_answer(app, result),
             (Purpose::ForgeThings, result) => self.forge_things_answer(app, result),
             (Purpose::Other, _) if method == agent_proto::editor::method::MARKS => {}

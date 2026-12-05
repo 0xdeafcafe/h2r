@@ -197,27 +197,6 @@ fn frame(m: &dyn GuestMemory) -> Option<()> {
     Some(())
 }
 
-/// At the build's entry from the handler: `Some(al)` when the slot is
-/// made here and the build returns instead (`ret 28`); `None` runs the
-/// guest's build, kept by name.
-pub(crate) fn build(m: &mut dyn GuestMemory, esp: u32) -> Option<bool> {
-    let a = args(&*m, esp)?;
-    frame(&*m)?;
-    let built = match predict(&*m, &a) {
-        Ok(built) => built,
-        Err(why) => {
-            crate::native_layers::count_kept_as("", 15, "geometry", why.name(), 1);
-            return None;
-        }
-    };
-    if m.write(a.slot, &built.slot).is_err() {
-        count("answer_fault", 1);
-        return None;
-    }
-    count("answer_geometry", 1);
-    Some(built.al)
-}
-
 pub use frame_scene::transparent::Source as Owner;
 
 /// One sorted part and the pass count selected by its shader template.
@@ -295,6 +274,28 @@ pub(crate) fn answer_handler(m: &mut dyn GuestMemory, esp: u32) -> Result<(), &'
 
 /// A snapshot load: the arm holds nothing across frames.
 pub(super) fn forget() {}
+
+/// At the build's entry from the handler: `Some(al)` when the slot is
+/// made here and the build returns instead (`ret 28`); `None` runs the
+/// guest's build, kept by name.
+#[cfg(test)]
+pub(crate) fn build(m: &mut dyn GuestMemory, esp: u32) -> Option<bool> {
+    let a = args(&*m, esp)?;
+    frame(&*m)?;
+    let built = match predict(&*m, &a) {
+        Ok(built) => built,
+        Err(why) => {
+            crate::native_layers::count_kept_as("", 15, "geometry", why.name(), 1);
+            return None;
+        }
+    };
+    if m.write(a.slot, &built.slot).is_err() {
+        count("answer_fault", 1);
+        return None;
+    }
+    count("answer_geometry", 1);
+    Some(built.al)
+}
 
 #[cfg(test)]
 mod tests;

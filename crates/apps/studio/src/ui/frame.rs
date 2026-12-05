@@ -245,18 +245,6 @@ fn place_facts(reach: &str, origin: &str) -> Vec<String> {
     facts
 }
 
-#[cfg(test)]
-mod place_tests {
-    use super::place_facts;
-
-    #[test]
-    fn a_level_local_node_says_its_level_once() {
-        assert_eq!(place_facts("this level", "level"), vec!["this level"]);
-        assert_eq!(place_facts("3 maps", "disc"), vec!["3 maps", "disc"]);
-        assert!(place_facts("not in the tree", "unknown").is_empty());
-    }
-}
-
 /// The level's lenses at Here.
 const LEVEL_LENSES: [&str; 4] = ["Playtest", "Cinematics", "Scripts", "Live"];
 
@@ -1042,5 +1030,17 @@ impl Studio {
             Some(editor_core::Status::Info(m)) => m.clone(),
             None => self.hint.clone().unwrap_or_default(),
         }
+    }
+}
+
+#[cfg(test)]
+mod place_tests {
+    use super::place_facts;
+
+    #[test]
+    fn a_level_local_node_says_its_level_once() {
+        assert_eq!(place_facts("this level", "level"), vec!["this level"]);
+        assert_eq!(place_facts("3 maps", "disc"), vec!["3 maps", "disc"]);
+        assert!(place_facts("not in the tree", "unknown").is_empty());
     }
 }

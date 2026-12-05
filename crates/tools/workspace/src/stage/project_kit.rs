@@ -10,7 +10,7 @@
 use crate::pogo_kit::PogoKit;
 use crate::project_build::{Installed, Keep, Kit, KitStep};
 
-use content_kit::stage::map::{Base, Project, build};
+use content_kit::stage::map::{Base, build};
 
 /// A fresh closure's roots besides the globals and the scenario: the tags
 /// the engine finds by name (`h1convert::fresh`).

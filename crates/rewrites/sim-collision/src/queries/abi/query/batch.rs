@@ -123,7 +123,7 @@ impl<M: CollisionMemory> CollisionMemory for QueryMemory<'_, M> {
         self.base.physical_range(addr, len)
     }
 
-    fn spans(&self, addr: u32, len: u32) -> Option<Vec<(u64, u64)>> {
+    fn spans(&self, addr: u32, len: u32) -> Option<crate::preflight::Spans> {
         self.base.spans(addr, len)
     }
 

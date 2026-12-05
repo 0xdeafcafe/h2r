@@ -22,13 +22,6 @@ fn counter(name: &str) -> u64 {
     super::super::tested(name)
 }
 
-fn kept(name: &str) -> u64 {
-    crate::native_layers::counters()
-        .into_iter()
-        .find(|(k, _)| *k == name)
-        .map_or(0, |(_, v)| v)
-}
-
 /// A BSP part drawn by a shader whose template has two layer-15 passes.
 fn world() -> FlatMemory {
     let mut m = FlatMemory::new(BASE, 0x0074_0000);

@@ -1,7 +1,7 @@
 //! The map's object palette is the priority prefix of the existing loader
 //! walk. A definition becomes resident only after its GPU upload and its
 //! material/geometry coverage are both known.
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, Weak};
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -69,6 +69,7 @@ pub(super) enum Definition {
     Model { gpu: Arc<GpuAssets>, all_parts: bool },
 }
 
+#[cfg(test)]
 #[derive(Default)]
 struct Counts {
     pending: u64,
@@ -78,6 +79,7 @@ struct Counts {
     no_model: u64,
 }
 
+#[cfg(test)]
 impl Counts {
     fn of(defs: &HashMap<TagId, Definition>) -> Self {
         let mut out = Self::default();
@@ -142,6 +144,7 @@ impl Palette {
         self.status.store(if all_ready { RESIDENT } else { PENDING }, Ordering::Release);
     }
 
+    #[cfg(test)]
     fn ready(&self) -> Option<bool> {
         match self.status.load(Ordering::Acquire) {
             RESIDENT => Some(true),
@@ -159,31 +162,6 @@ pub(super) fn clear() {
 
 pub(super) fn activate(generation: u64, palette: &Arc<Palette>) {
     *ACTIVE.lock().unwrap_or_else(|e| e.into_inner()) = Some((generation, Arc::downgrade(palette)));
-}
-
-fn active() -> Option<Arc<Palette>> {
-    let guard = ACTIVE.lock().unwrap_or_else(|e| e.into_inner());
-    let (generation, palette) = guard.as_ref()?;
-    (*generation == render_bridge::native_map_work::generation()).then(|| palette.upgrade()).flatten()
-}
-
-pub(crate) fn palette_ready() -> Option<bool> { active()?.ready() }
-
-pub(crate) fn palette_counters() -> BTreeMap<String, u64> {
-    let mut out = BTreeMap::new();
-    if let Some(palette) = active() {
-        let defs = palette.defs.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(defs) = defs.as_ref() {
-            let c = Counts::of(defs);
-            for (name, n) in [
-                ("definitions", defs.len() as u64), ("pending", c.pending), ("resident", c.resident),
-                ("partial", c.partial), ("failed", c.failed), ("no_model", c.no_model),
-            ] {
-                out.insert(format!("scene_palette_{name}"), n);
-            }
-        }
-    }
-    out
 }
 
 #[cfg(test)]

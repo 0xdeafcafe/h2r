@@ -90,6 +90,7 @@ fn fonts() -> Option<Fonts> {
 
 /// A tooltip's text: one line, no full stop, with the shortcut after it
 /// in brackets (`Preview in game (Cmd+Enter)`).
+#[cfg(test)]
 pub fn tooltip(text: &str, shortcut: Option<&str>) -> String {
     let text = line(text);
     // Sentence case: a refusal from another crate starts lower case.
@@ -102,16 +103,6 @@ pub fn tooltip(text: &str, shortcut: Option<&str>) -> String {
         Some(keys) => format!("{text} ({keys})"),
         None => text,
     }
-}
-
-/// The last item's tooltip: [`tooltip`]'s one line.
-pub fn tip(ui: &Ui, text: &str) {
-    ui.set_item_tooltip(tooltip(text, None));
-}
-
-/// The last item's tooltip with its shortcut.
-pub fn tip_key(ui: &Ui, text: &str, shortcut: &str) {
-    ui.set_item_tooltip(tooltip(text, Some(shortcut)));
 }
 
 /// How wide a **?** popover's text runs before it wraps.

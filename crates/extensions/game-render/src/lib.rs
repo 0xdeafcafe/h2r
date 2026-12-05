@@ -78,6 +78,7 @@ pub mod native_post_glue;
 #[cfg(feature = "gpu")]
 pub mod native_post_load;
 #[cfg(feature = "gpu")]
+#[cfg(test)]
 mod native_refusals;
 #[cfg(feature = "gpu")]
 pub mod native_targets_glue;

@@ -107,7 +107,7 @@ pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
         let (id, menu, label, _) = item.info();
         let target = if app.window_menus.enabled.contains(&item) {
             BarTarget::Method {
-                name: m::SHELL_MENU.into(),
+                name: m::SHELL_MENU,
                 params: json!({"item":id}),
             }
         } else {

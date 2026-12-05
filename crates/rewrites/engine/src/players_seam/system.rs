@@ -30,6 +30,15 @@ pub const AFTER_ENTRY: u32 = 0x0014_d8b0;
 /// or the global unreadable, leaves an empty table; an array that disagrees
 /// with itself is a bug in the writer that left it so.
 fn import_objects(world: &World, m: &(impl Mem + ?Sized)) {
+    // The table the world holds is read in place (bulk header reads, allocations and frees
+    // followed, no change to a slot that agrees), and replaced by a whole import only for
+    // another array or none yet, as `sim_bridge::world::import_object_table` does.
+    {
+        let mut held = lock_objects(&world.get::<ObjectStore>().0);
+        if matches!(held.resync_with(m, &sim_objects::AnyWritten), Ok(true)) {
+            return;
+        }
+    }
     let table = match ObjectTable::import(m) {
         Ok(Some(t)) => t,
         Ok(None) | Err(ImportError::Fault(_)) => ObjectTable::default(),
@@ -142,6 +151,15 @@ mod tests {
     #[test]
     fn enter_without_a_game_leaves_the_stores_empty() {
         let (mut w, mut g) = (world(), guest());
+        enter(&mut w, &mut g, false).unwrap();
+        assert!(lock_objects(&w.get::<ObjectStore>().0).iter().next().is_none());
+    }
+
+    /// A second row over the same (absent) game resyncs or reimports to the same empty table.
+    #[test]
+    fn enter_twice_keeps_the_objects_empty() {
+        let (mut w, mut g) = (world(), guest());
+        enter(&mut w, &mut g, false).unwrap();
         enter(&mut w, &mut g, false).unwrap();
         assert!(lock_objects(&w.get::<ObjectStore>().0).iter().next().is_none());
     }

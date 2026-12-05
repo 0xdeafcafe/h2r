@@ -599,7 +599,7 @@ fn fault(e: MemFault) -> GuestFault {
 /// `v` pushed on the x87 stack as a callee leaves its `st(0)` result.
 fn push_st0(cpu: &mut CpuAbi, v: f32) {
     let value = f80_from_f32(v);
-    let top = (u32::from(cpu.x87.status >> 11) & 7 + 7) & 7;
+    let top = (u32::from(cpu.x87.status >> 11) & (7 + 7)) & 7;
     cpu.x87.status = (cpu.x87.status & !0x3800) | ((top as u16) << 11);
     cpu.x87.st[top as usize] = value;
     cpu.x87.tag = (cpu.x87.tag & !(3 << (2 * top))) | (entry::x87_tag(value) << (2 * top));

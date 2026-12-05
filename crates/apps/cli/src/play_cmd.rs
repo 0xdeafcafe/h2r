@@ -405,7 +405,7 @@ fn hosted(
         unpaced_display: host.pace_policy() == app::PacePolicy::Unpaced,
         game_speed: match host.pace_policy().speed() {
             None => boot::run_opts::GameSpeed::Unpaced,
-            Some(x) if x == 1.0 => boot::run_opts::GameSpeed::RealTime,
+            Some(1.0) => boot::run_opts::GameSpeed::RealTime,
             Some(x) => boot::run_opts::GameSpeed::Scaled(x),
         },
         audio_sink: Some(audio_sink(audio, boot::audio_spatial_wanted())),

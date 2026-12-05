@@ -212,6 +212,7 @@ fn aggregate(adj: &Wadj, comm: &[usize], count: usize) -> Wadj {
 /// `edges`: the community of each node, numbered from 0 by first appearance.
 /// Deterministic: nodes are visited in index order and ties keep the node
 /// where it is.
+#[cfg(test)]
 pub fn louvain(n: usize, edges: &[(usize, usize, f64)]) -> Vec<usize> {
     louvain_at(n, edges, 1.0)
 }
@@ -243,6 +244,7 @@ pub fn louvain_at(n: usize, edges: &[(usize, usize, f64)], gamma: f64) -> Vec<us
 }
 
 /// The modularity of `member` over `edges`.
+#[cfg(test)]
 pub fn modularity(n: usize, edges: &[(usize, usize, f64)], member: &[usize]) -> f64 {
     let adj = wadj(n, edges);
     let k: Vec<f64> = (0..n).map(|i| degree(&adj, i)).collect();
@@ -789,8 +791,8 @@ pub fn cluster_id(s: &str) -> Option<u32> {
 /// [`parse_set`] takes (`@owned`, a file, names and addresses).
 pub fn parse_cut_set(m: &Model, spec: &str) -> Result<BTreeSet<u32>> {
     let items: Vec<&str> = spec.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
-    if !items.is_empty() && items.iter().all(|s| cluster_id(*s).is_some()) {
-        let ids: BTreeSet<u32> = items.iter().filter_map(|s| cluster_id(*s)).collect();
+    if !items.is_empty() && items.iter().all(|s| cluster_id(s).is_some()) {
+        let ids: BTreeSet<u32> = items.iter().filter_map(|s| cluster_id(s)).collect();
         let set: BTreeSet<u32> = m.analysis.iter().filter(|(a, x)| ids.contains(&x.cluster) && m.funcs.contains_key(a)).map(|(&a, _)| a).collect();
         if set.is_empty() {
             bail!("no function is in cluster {} (run h2 graph clusters)", items.join(","));

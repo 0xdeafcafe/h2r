@@ -173,7 +173,7 @@ impl EliteRows {
             let stride = def.child(name).expect("character property").size as usize;
             let row = chain
                 .iter()
-                .find_map(|tree| first_row(tree, field.offset as u32, stride))
+                .find_map(|tree| first_row(tree, field.offset, stride))
                 .ok_or_else(|| {
                     format!(
                         "the campaign Elite {path} in {label} has no {name} row, which Firefight's Elite takes (walked {})",

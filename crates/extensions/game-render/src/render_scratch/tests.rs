@@ -237,3 +237,22 @@ fn the_frame_private_stores_ride_the_frame_steps_rows_not_its_chain() {
     assert!(chain.is_none_or(|c| c.hooks().next().is_none()), "no store hooks RENDER_FRAME");
     assert!(chain.is_none_or(|c| c.render_thread().is_ok()));
 }
+
+/// The store's buffers are kept: a second and third frame over the same fields lay the copies
+/// out in the arena's existing room, and the copies carry from frame to frame.
+#[test]
+fn frames_reuse_the_arenas() {
+    let mut m = guest();
+    let mut store = Store::default();
+    store.enter(&mut m);
+    render(&mut m, 1);
+    store.leave(&mut m);
+    let (len, copies) = (store.arena.len(), store.len());
+    for n in 2..5 {
+        store.enter(&mut m);
+        assert_eq!(m.u8(LIGHT_DATA + 0xf8).unwrap(), n - 1);
+        render(&mut m, n);
+        store.leave(&mut m);
+        assert_eq!((store.arena.len(), store.len()), (len, copies));
+    }
+}

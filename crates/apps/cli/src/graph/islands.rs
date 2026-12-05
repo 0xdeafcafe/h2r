@@ -34,6 +34,7 @@ pub struct Doms {
     order: Vec<usize>,
     tin: Vec<usize>,
     tout: Vec<usize>,
+    #[cfg(test)]
     idom: Vec<usize>,
     from_tick: Vec<bool>,
 }
@@ -176,7 +177,7 @@ impl Doms {
                 st.pop();
             }
         }
-        Doms { addrs, index, root, succ, pred, order, tin, tout, idom, from_tick }
+        Doms { addrs, index, root, succ, pred, order, tin, tout, #[cfg(test)] idom, from_tick }
     }
 
     /// The function and everything it dominates, or `None` when no root
@@ -188,6 +189,7 @@ impl Doms {
 
     /// The function's immediate dominator; `None` under the virtual root
     /// (a root, or no root reaches it).
+    #[cfg(test)]
     pub fn idom(&self, addr: u32) -> Option<u32> {
         let v = *self.index.get(&addr)?;
         let d = self.idom[v];
@@ -284,7 +286,7 @@ pub fn regions(m: &Model, d: &Doms) -> Vec<Island> {
             tick: d.from_tick[v],
         });
     }
-    out.sort_by(|a, b| (b.bytes, b.functions, b.entry).cmp(&(a.bytes, a.functions, a.entry)));
+    out.sort_by_key(|r| std::cmp::Reverse((r.bytes, r.functions, r.entry)));
     out
 }
 
@@ -304,6 +306,7 @@ pub fn listing(m: &Model, d: &Doms, limit: usize) -> Vec<Island> {
     shown
 }
 
+#[cfg(test)]
 pub fn islands(m: &Model, limit: usize) -> Report {
     islands_with(m, limit, None)
 }

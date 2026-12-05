@@ -18,8 +18,6 @@ use crate::app::bsp_areas::{AreaAction, AreaMode};
 #[derive(Default)]
 pub struct Areas;
 
-const STATE: &str = r#"{"mode":"objects|geometry","selected":"string|null","hover":"string|null"}"#;
-
 impl Provider for Areas {
     fn methods(&self) -> Vec<MethodDef> {
         let def = |name: &'static str,

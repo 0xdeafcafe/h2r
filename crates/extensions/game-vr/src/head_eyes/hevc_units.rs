@@ -80,17 +80,20 @@ pub fn properties(mbps: u32) -> Vec<(Key, Value, bool)> {
 /// 30 ms at the stream's size, then bounds the rate by half, not whole);
 /// more would only queue frames the inbox's newest-wins slot would
 /// otherwise have replaced.
+#[cfg(test)]
 pub const MAX_IN_FLIGHT: u32 = 2;
 
 /// How long [`InFlight::begin`] waits for a frame to leave before it
 /// takes the encoder to have lost one (a frame the encoder dropped
 /// still calls the output callback, so this is a safety net only).
+#[cfg(test)]
 pub const STALL: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// The frames submitted to the session and not yet answered by its
 /// output callback. The encoder thread [`begin`](Self::begin)s a frame
 /// before submitting it, which blocks while [`MAX_IN_FLIGHT`] are inside;
 /// the callback [`end`](Self::end)s each, a dropped one too.
+#[cfg(test)]
 pub struct InFlight {
     max: u32,
     inside: std::sync::Mutex<u32>,
@@ -98,6 +101,7 @@ pub struct InFlight {
     stalls: std::sync::atomic::AtomicU64,
 }
 
+#[cfg(test)]
 impl InFlight {
     pub fn new(max: u32) -> Self {
         Self { max: max.max(1), inside: std::sync::Mutex::new(0), left: std::sync::Condvar::new(), stalls: 0.into() }

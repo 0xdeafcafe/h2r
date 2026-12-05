@@ -18,11 +18,14 @@ pub use lighting::{SAMPLE_FRAME_DEPTH, sample_first_person, sample_roots};
 use frame_types::draw_reach;
 use records::ObjectRecord;
 use sections::Prepared;
-pub(super) use sections::{HIGHEST_LOD, LOD_FRACTION_MAX};
 use staged::Staged;
 
 use super::lights::{MIN_DEPTH, PIXEL_SCALE, PROJECTION_DEPTH, SIZE_FACTOR};
-use super::objects::{LIGHT_VIS, List, MAIN_VIS, VIEW_KIND, VIS_FLAGS};
+use super::objects::{List, MAIN_VIS, VIEW_KIND, VIS_FLAGS};
+#[cfg(test)]
+use super::objects::LIGHT_VIS;
+#[cfg(test)]
+use sections::LOD_FRACTION_MAX;
 use super::*;
 
 const CAMERA: u32 = 0x004b_9da0;

@@ -243,7 +243,7 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
     for (_, d) in &draws {
         let s = &d.state;
         render_bridge::native_sky::step(render_bridge::native_sky::draw_shape(
-            s.depth_compare, s.depth_write, s.blend.is_some(), u32::from(s.color_writes.bits()), s.w_clamp));
+            s.depth_compare, s.depth_write, s.blend.is_some(), s.color_writes.bits(), s.w_clamp));
     }
     let pass = ObjectsPass { slot: ViewSlot::Late, view: 0, models, draws, texaccum: None };
     match mirror {

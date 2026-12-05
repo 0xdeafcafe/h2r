@@ -6,6 +6,7 @@ license.workspace = true
 description = "The native collision world: BSPs decoded once, queries as single Rust calls (docs/rewrites/sim-collision/sim-rewrite-collision.md)"
 
 [dependencies]
+smallvec = "1"
 bytemuck = { version = "1", features = ["derive"] }
 host-dirs.workspace = true
 memmap2 = "0.9"

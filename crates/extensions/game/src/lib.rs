@@ -33,12 +33,12 @@ pub mod registration;
 /// (`ui_kit::screen_registry`) and the modes' hooks (`mode_hooks`, `forge_view`): the root names
 /// the façade's registration, so no core module does.
 #[cfg(test)]
-pub(crate) fn register_leaf_screens() {
+pub(crate) fn install_leaf_screens() {
     registration::register_screens();
     registration::register_mode_hooks();
 }
 
-/// Hands [`register_leaf_screens`] to `game-core` (`game_core::LEAF_INSTALL`)
+/// Hands [`install_leaf_screens`] to `game-core` (`game_core::LEAF_INSTALL`)
 /// when this crate's test binary starts, before any test: core's lazy test
 /// installs then register the leaves as boot does. A start-up entry, as
 /// the `ctor` crate makes, without the dependency.
@@ -48,7 +48,7 @@ pub(crate) fn register_leaf_screens() {
 #[cfg_attr(target_os = "linux", unsafe(link_section = ".init_array"))]
 static INSTALL_LEAVES_FOR_TESTS: extern "C" fn() = {
     extern "C" fn install() {
-        let _ = game_core::LEAF_INSTALL.set(register_leaf_screens);
+        let _ = game_core::LEAF_INSTALL.set(install_leaf_screens);
     }
     install
 };

@@ -252,7 +252,7 @@ fn the_kits_elite_rows_are_the_campaign_elites_but_the_authored_fields() {
     let base = fixture();
     let donor = ai::character::invented_rows();
     let built = build(&base, "court", Mode::Kit, &Config::default()).unwrap();
-    let mut kit = Map::from_reader(Cursor::new(&built.bytes[..])).unwrap();
+    let kit = Map::from_reader(Cursor::new(&built.bytes[..])).unwrap();
     let weapon = kit
         .tag(map::TagQuery::NameInGroup(testkit::SHARED_WEAPON, map::FourCC(*b"weap")))
         .unwrap()

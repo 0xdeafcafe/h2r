@@ -13,7 +13,7 @@ use super::scenario::refused;
 use super::{P, Reply, err};
 use crate::App;
 use crate::app::commands::{self, Kind};
-use crate::app::{Action, Pick, ToolKind, UiScreens};
+use crate::app::{Action, Pick, ToolKind};
 
 pub(super) fn pick_json(p: Option<&Pick>) -> Value {
     match p {
