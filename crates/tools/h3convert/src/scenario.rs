@@ -14,6 +14,7 @@
 //! | `+0x10` scenario type | | 1, multiplayer |
 //! | `+0x50` scenery, `+0x58` its palette | `0x5c`, `0x28` | every scenery placement outside `objects\multi\`, on the object [`Level::objects`] names ([`object_placement`]) |
 //! | `+0xa8` machines, `+0xb0` their palette | `0x48`, `0x28` | every machine and control placement, the same way |
+//! | `+0x328` crates, `+0x330` their palette | `0x4c`, `0x28` | every crate placement outside `objects\multi\`, the same way: a static crate |
 //! | `+0x100` player starting locations | `0x34` | the starting location, every `respawn_point` and `respawn_point_invisible` scenery placement, every `<mode>_initial_spawn_point` |
 //! | `+0x118` netgame flags | `0x20` | the CTF flag spawns and return areas, assault bomb spawns and goals, oddball spawns, territories and King of the Hill hills (crates) |
 //! | `+0x120` netgame equipment | `0x90` | every weapon, equipment and vehicle placement, its tag the one [`Level::items`] names |
@@ -25,7 +26,7 @@
 //! ([`Bases`]) with the fields above written over it. Anything the
 //! conversion does not write is in [`Report::unmapped`], named with the
 //! Halo 3 tag it came from: a placement left out (a respawn zone, a
-//! Juggernaut or VIP goal, a crate, an object that did not convert, a
+//! Juggernaut or VIP goal, an object that did not convert, a
 //! decal ([`DECALS_LEFT_OUT`]), an item whose role Halo 2 lacks) and a
 //! field a written placement loses (a device's groups).
 
@@ -395,6 +396,8 @@ pub const SKY: usize = 8;
 pub const SCENERY_PLACEMENT: usize = 0x5c;
 /// A machine placement's bytes (`+0xa8`).
 pub const MACHINE_PLACEMENT: usize = 0x48;
+/// A crate placement's bytes (`+0x328`).
+pub const CRATE_PLACEMENT: usize = 0x4c;
 /// The high word of a converted placement's unique ID (`+0x28`): `H3`.
 pub const UNIQUE_ID_HIGH: u32 = 0x4833;
 
@@ -402,6 +405,7 @@ pub const UNIQUE_ID_HIGH: u32 = 0x4833;
 pub mod object_type {
     pub const SCENERY: u8 = 6;
     pub const MACHINE: u8 = 7;
+    pub const CRATE: u8 = 11;
 }
 
 /// Object placement fields (`map::scenario_layout`, the common head; the
@@ -545,8 +549,8 @@ pub struct BspRef {
 /// `0x0015ab46`: any other group leaves the definition -1).
 pub type Items<'a> = &'a dyn Fn(&Object) -> std::result::Result<TagKey, String>;
 
-/// The converted Halo 2 object (`scen`, `mach`) a scenery, machine or
-/// control placement names, or why there is none: the import's object step
+/// The converted Halo 2 object (`scen`, `mach`, `bloc`) a scenery,
+/// machine, control or crate placement names, or why there is none: the import's object step
 /// ([`crate::objects::convert_object`]). The same for a sky object and its
 /// Halo 2 `sky ` ([`crate::objects::convert_sky`]).
 pub type Objects<'a> = &'a dyn Fn(&Object) -> std::result::Result<TagKey, String>;
@@ -564,7 +568,7 @@ pub struct Level<'a> {
     /// The Halo 2 collection of an item: the sandbox rows' Halo 2 tag, then
     /// the retail collection holding it alone.
     pub items: Items<'a>,
-    /// The object a scenery, machine or control placement names.
+    /// The object a scenery, machine, control or crate placement names.
     pub objects: Objects<'a>,
     /// The `sky ` a skies element names.
     pub skies: Objects<'a>,
@@ -603,6 +607,9 @@ pub struct Report {
     /// palette's size.
     pub machines: usize,
     pub machine_palette: usize,
+    /// Crate placements written (`+0x328`), and their palette's size.
+    pub crates: usize,
+    pub crate_palette: usize,
     /// Skies written (`+0x08`).
     pub skies: usize,
     /// Each thing not written, sorted, one entry per (tag, reason).
@@ -660,7 +667,7 @@ enum Becomes {
     Territory,
     Hill,
     Item,
-    /// A scenery object or device, placed as a Halo 2 object.
+    /// A scenery object, device or crate, placed as a Halo 2 object.
     Object,
     Dropped(String),
 }
@@ -726,10 +733,7 @@ fn becomes(p: &Placement) -> Becomes {
             }
             _ => Becomes::Dropped("a multiplayer object with no Halo 2 netgame flag".into()),
         },
-        "scenery" | "machines" | "controls" => Becomes::Object,
-        "crates" => Becomes::Dropped(
-            "a crate (a physics prop, Halo 2 `bloc`): its physics model is not converted".into(),
-        ),
+        "scenery" | "machines" | "controls" | "crates" => Becomes::Object,
         "sound_scenery" => Becomes::Dropped("a sound scenery placement: the level's sound is slice 9".into()),
         "giants" | "bipeds" => Becomes::Dropped(format!("a {} placement: Halo 3's units are slice 13", p.block)),
         "effect_scenery" => Becomes::Dropped("an effect scenery placement: Halo 3's effects are not converted".into()),
@@ -738,7 +742,8 @@ fn becomes(p: &Placement) -> Becomes {
 }
 
 /// Whether `p` is placed as a Halo 2 object (scenery, a machine, a
-/// control): what the import's object step converts first.
+/// control, a crate outside `objects\multi\`): what the import's object
+/// step converts first.
 pub fn is_object(p: &Placement) -> bool {
     becomes(p) == Becomes::Object
 }
@@ -1033,6 +1038,7 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
     let mut items: Vec<Block> = Vec::new();
     let mut scenery = Placed::default();
     let mut machines = Placed::default();
+    let mut crates = Placed::default();
 
     for p in &src.placements {
         let key = p.object.as_ref().map_or_else(|| none_key(p.block), |o| o.key(prefix));
@@ -1050,11 +1056,11 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
                     continue;
                 }
             };
-            let unique = (scenery.placements.len() + machines.placements.len()) as u32;
-            let (placed, ty, len) = if p.block == "scenery" {
-                (&mut scenery, object_type::SCENERY, SCENERY_PLACEMENT)
-            } else {
-                (&mut machines, object_type::MACHINE, MACHINE_PLACEMENT)
+            let unique = (scenery.placements.len() + machines.placements.len() + crates.placements.len()) as u32;
+            let (placed, ty, len) = match p.block {
+                "scenery" => (&mut scenery, object_type::SCENERY, SCENERY_PLACEMENT),
+                "crates" => (&mut crates, object_type::CRATE, CRATE_PLACEMENT),
+                _ => (&mut machines, object_type::MACHINE, MACHINE_PLACEMENT),
             };
             let slot = placed.slot(refs.id(&to));
             placed.placements.push(object_placement(p, slot, unique, ty, len));
@@ -1197,9 +1203,11 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
     report.scenery_palette = scenery.palette.len();
     report.machines = machines.placements.len();
     report.machine_palette = machines.palette.len();
+    report.crates = crates.placements.len();
+    report.crate_palette = crates.palette.len();
     report.skies = skies.len();
     put_block(&mut root, SKIES, SKY, skies);
-    for (placed, kind) in [(scenery, BlockKind::Scenery), (machines, BlockKind::Machines)] {
+    for (placed, kind) in [(scenery, BlockKind::Scenery), (machines, BlockKind::Machines), (crates, BlockKind::Crates)] {
         let l = layout_of(kind);
         let pal = l.palette.as_ref().expect("an object block has a palette");
         let palette = placed

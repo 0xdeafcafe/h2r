@@ -403,7 +403,7 @@ pub struct LevelStep {
     pub rows: Vec<String>,
     /// The placeholder shaders put.
     pub shaders: Counts,
-    /// The object and sky tags put (`scen`, `mach`, `hlmt`, `mode`, `coll`, `sky `).
+    /// The object and sky tags put (`scen`, `mach`, `bloc`, `hlmt`, `mode`, `coll`, `phmo`, `sky `).
     pub objects: Counts,
     /// Objects and skies converted, and those that did not convert.
     pub objects_converted: usize,
@@ -426,7 +426,7 @@ impl LevelStep {
         };
         let state = if self.entered { "entered" } else { "refused" };
         format!(
-            "level {state}: {} starts, {} netgame flags, {} items, {} starting equipment; {} scenery ({} objects), {} machines ({} objects), {} skies; {} objects or skies converted, {} not; {} object tags; {} placements not placed, {} unmapped tag(s); {} placeholder shaders",
+            "level {state}: {} starts, {} netgame flags, {} items, {} starting equipment; {} scenery ({} objects), {} machines ({} objects), {} crates ({} objects), {} skies; {} objects or skies converted, {} not; {} object tags; {} placements not placed, {} unmapped tag(s); {} placeholder shaders",
             r.starts,
             r.flag_count(),
             r.items,
@@ -435,6 +435,8 @@ impl LevelStep {
             r.scenery_palette,
             r.machines,
             r.machine_palette,
+            r.crates,
+            r.crate_palette,
             r.skies,
             self.objects_converted,
             self.objects_failed,
@@ -695,7 +697,7 @@ pub struct Objects {
     pub losses: Vec<(TagKey, String)>,
 }
 
-/// Converts every object a scenery, machine or control placement names, and
+/// Converts every object a scenery, machine, control or crate placement names, and
 /// every sky, and puts their tags ([`h3convert::objects`]). A tag key two
 /// objects share is put once; a second, different conversion of it is a
 /// named loss and the first stays.

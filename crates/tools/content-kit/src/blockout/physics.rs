@@ -13,22 +13,10 @@ use h1objects::physics;
 use h1objects::rebuild::{self, Body, BodyWords};
 use map::build::Block;
 
-
-/// The size class (`+0x1e`) of a body whose bounding sphere has `radius`
-/// world units, by the retail bands (V, every rigid body on coagulation,
-/// beavercreek and 05a_deltaapproach: 3 from 0.30 to 0.70, 4 from 0.73 to
-/// 1.23, 5 from 1.39 to 1.96, 6 from 2.13), each band reaching to the next.
-pub fn size_class(radius: f32) -> u16 {
-    if radius < 0.72 {
-        3
-    } else if radius < 1.3 {
-        4
-    } else if radius < 2.0 {
-        5
-    } else {
-        6
-    }
-}
+/// The size class (`+0x1e`) of a body by its bounding sphere's radius:
+/// the retail bands (V, every rigid body on coagulation, beavercreek and
+/// 05a_deltaapproach), shared with the Halo 3 import's static crates.
+pub use h1objects::rebuild::size_class;
 
 /// The body words of a piece whose bounding sphere has `radius`.
 pub fn piece_body(radius: f32) -> BodyWords {
@@ -124,16 +112,7 @@ pub fn piece(hull: &Hull) -> Result<physics::Hull> {
 
 /// The radius of the sphere about the corners' box centre holding every
 /// corner, as `physics_model` writes the body's bounding sphere.
-pub fn bounding_radius(pieces: &[physics::Hull]) -> f32 {
-    let all: Vec<[f32; 3]> = pieces.iter().flat_map(|p| p.vertices.iter().copied()).collect();
-    let (centre, _) = physics::aabb(&all);
-    all.iter()
-        .map(|v| {
-            ((v[0] - centre[0]).powi(2) + (v[1] - centre[1]).powi(2) + (v[2] - centre[2]).powi(2))
-                .sqrt()
-        })
-        .fold(0.0f32, f32::max)
-}
+pub use h1objects::physics::bounding_radius;
 
 /// The `phmo` of `hulls`: one body on no node, fixed.
 pub fn phmo(hulls: &[Hull]) -> Result<Block> {

@@ -248,13 +248,15 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
     assert_eq!(objectives, 19, "{:?}", r.flags);
     assert!(r.flag_count() >= 19 + 4 * 4, "{:?}", r.flags);
     assert!(r.items > 0 && r.items <= 32, "{}", r.items);
-    // The sky and the placed scenery and devices.
+    // The sky and the placed scenery, devices and crates.
     eprintln!(
-        "scenery {} ({} objects), machines {} ({} objects), skies {}; {} objects or skies converted, {} not; {} object tags",
+        "scenery {} ({} objects), machines {} ({} objects), crates {} ({} objects), skies {}; {} objects or skies converted, {} not; {} object tags",
         r.scenery,
         r.scenery_palette,
         r.machines,
         r.machine_palette,
+        r.crates,
+        r.crate_palette,
         r.skies,
         l.objects_converted,
         l.objects_failed,
@@ -262,10 +264,21 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
     );
     assert_eq!(r.skies, 1, "{:?}", l.unmapped);
     assert!(r.scenery > 0 && l.objects_converted > 0, "{:?}", l.unmapped);
+    // Guardian's props (the man cannons, the lift, the holy light, the
+    // battery, the power core, the hologram) are crates, placed static on a
+    // physics model built from their collision. Before, none was placed.
+    assert!(r.crate_palette >= 7 && r.crates >= r.crate_palette, "{} crates of {} objects: {:?}", r.crates, r.crate_palette, l.unmapped);
+    let crate_lines = l.unmapped.iter().filter(|(_, w)| w.contains("not placed: a crate")).count();
+    assert_eq!(crate_lines, 0, "no crate is left out for its physics model: {:?}", l.unmapped);
     // A tag the level reaches carries no error: its losses are under the
     // scenario's objects key.
     let losses = h3_store_level::losses_key("levels\\multi\\guardian\\guardian");
     assert!(l.unmapped.iter().any(|(k, _)| *k == losses), "the objects' losses are named");
+    assert!(
+        l.unmapped.iter().any(|(k, w)| *k == losses && w.contains(h3convert::objects::CRATE_STATIC)),
+        "each crate's static loss is named: {:?}",
+        l.unmapped
+    );
     let named = |part: &str| l.unmapped.iter().any(|(k, w)| k.path.contains(part) || w.contains(part));
     for part in ["respawn_zone", "juggernaut", "gravity_hammer", "excavator"] {
         assert!(named(part), "{part} is not named: {:?}", l.unmapped);
@@ -273,6 +286,10 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
     let store = Store::open_game(Game::Halo3, &root).unwrap();
     let sky = store.keys().filter(|k| k.group == map::FourCC(*b"sky ")).count();
     assert_eq!(sky, 1, "Guardian's sky");
+    let group = |g: &[u8; 4]| store.keys().filter(|k| k.group == map::FourCC(*g)).count();
+    eprintln!("{} bloc, {} phmo", group(b"bloc"), group(b"phmo"));
+    assert_eq!(group(b"bloc"), r.crate_palette, "one bloc per crate placed");
+    assert!(group(b"phmo") >= 1 && group(b"phmo") <= group(b"bloc"), "a physics model per crate's collision");
     let entry = store.level("guardian").expect("the entry");
     assert_eq!(entry.sandbox, "halo2");
     assert_eq!(Some(&entry.scenario), l.scenario.as_ref());

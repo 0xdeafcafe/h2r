@@ -76,10 +76,10 @@ fn items(o: &Object) -> std::result::Result<TagKey, String> {
 const THING: &str = "objects\\halograms\\thing\\thing";
 
 /// The Halo 2 object a converted Halo 3 object is: the halogram, a man
-/// cannon and a lift convert (a control as a machine), every other object
-/// does not.
+/// cannon, a lift and the battery crate convert (a control as a machine),
+/// every other object does not.
 fn objects(o: &Object) -> std::result::Result<TagKey, String> {
-    if o.path == THING || o.path.contains("man_cannon") || o.path.contains("lift") {
+    if o.path == THING || o.path.contains("man_cannon") || o.path.contains("lift") || o.path == BATTERY {
         let group = if o.group == "ctrl" { "mach" } else { o.group.as_str() };
         Ok(Object { group: group.into(), path: o.path.clone() }.key("halo3\\"))
     } else {
@@ -445,6 +445,7 @@ fn ref_at(c: &Converted, block: &Block, k: usize, stride: usize, at: usize) -> O
 }
 
 const CANNON: &str = "objects\\levels\\multi\\guardian\\man_cannon\\man_cannon";
+const BATTERY: &str = "objects\\levels\\multi\\guardian\\battery\\battery";
 const LIFT: &str = "objects\\levels\\multi\\guardian\\lift\\lift_control";
 const SKY_PATH: &str = "levels\\multi\\guardian\\sky\\sky";
 
@@ -463,6 +464,7 @@ fn object_source() -> Source {
             place("controls", obj("ctrl", LIFT), [0.0, 0.0, 0.0], None),
             place("scenery", obj("scen", "objects\\levels\\rock\\rock"), [0.0, 0.0, 0.0], None),
             place("crates", obj("bloc", "objects\\levels\\crate\\crate"), [0.0, 0.0, 0.0], None),
+            place("crates", obj("bloc", BATTERY), [3.0, 2.0, 1.0], Some(mp(NEUTRAL))),
             place("sound_scenery", obj("ssce", "sound\\wind\\wind"), [0.0, 0.0, 0.0], None),
         ],
         skies: vec![obj("scen", SKY_PATH), None],
@@ -549,6 +551,34 @@ fn machines_and_controls_are_placed_as_static_machines() {
 }
 
 #[test]
+fn crates_are_placed_on_their_converted_crate() {
+    // Before, every crate outside objects\multi was left out ("a crate: its
+    // physics model is not converted") and the crates block was empty.
+    let c = convert_objects();
+    assert_eq!((c.report.crates, c.report.crate_palette), (1, 1));
+    let l = layout_of(BlockKind::Crates);
+    assert_eq!((l.offset, l.stride as usize), (0x328, CRATE_PLACEMENT));
+    let pal = l.palette.as_ref().unwrap();
+    assert_eq!((pal.offset, pal.stride), (0x330, 0x28));
+    let (n, palette) = child(&c.root, pal.offset);
+    assert_eq!(n, 1);
+    let battery = Object { group: "bloc".into(), path: BATTERY.into() }.key("halo3\\");
+    assert_eq!(ref_at(&c, palette, 0, pal.stride as usize, 0), Some(battery));
+    let (n, placed) = child(&c.root, l.offset);
+    assert_eq!((n, placed.bytes.len()), (1, CRATE_PLACEMENT));
+    let e = &placed.bytes[..];
+    assert_eq!(u16_at(e, placement::PALETTE), 0);
+    assert_eq!(e[placement::TYPE], object_type::CRATE, "object type 11");
+    assert_eq!(e[placement::SOURCE], 1);
+    assert_eq!((f32_at(e, 8), f32_at(e, 0x0c), f32_at(e, 0x10)), (3.0, 2.0, 1.0));
+    assert_eq!(f32_at(e, placement::SCALE), 1.0);
+    // Unique IDs run on from the scenery's and the machines'.
+    assert_eq!(u32::from_le_bytes(e[placement::UNIQUE_ID..placement::UNIQUE_ID + 4].try_into().unwrap()), 0x4833_0004);
+    // No device fields: a crate's tail stays zero.
+    assert!(e[placement::POWER_GROUP..].iter().all(|&b| b == 0));
+}
+
+#[test]
 fn the_skies_block_names_each_converted_sky() {
     // Before, the scenario's skies block was empty: the level drew no sky.
     let c = convert_objects();
@@ -566,7 +596,7 @@ fn what_does_not_become_an_object_is_named() {
     let lines = c.report.lines().join("\n");
     for want in [
         "rock.scen: not placed: rock: not converted in this test",
-        "crate.bloc: not placed: a crate",
+        "crate.bloc: not placed: crate: not converted in this test",
         "wind.ssce: not placed: a sound scenery placement",
         "scorch.decs (x2): not placed: a decal",
     ] {
@@ -617,8 +647,24 @@ fn disc_guardian_s_scenario_converts_with_its_starts_flags_and_items() {
     // The objects the object step converts, the skies and the decals.
     let as_objects: Vec<&Placement> = src.placements.iter().filter(|p| is_object(p)).collect();
     let unique: std::collections::BTreeSet<&Object> = as_objects.iter().filter_map(|p| p.object.as_ref()).collect();
-    for b in ["scenery", "machines", "controls"] {
+    for b in ["scenery", "machines", "controls", "crates"] {
         eprintln!("{b}: {} placed as objects", as_objects.iter().filter(|p| p.block == b).count());
+    }
+    // Guardian's props are crates: the man cannons, the lift, the holy
+    // light, the battery, the power core and the hologram, each placed as
+    // a static crate.
+    let crates: std::collections::BTreeSet<String> =
+        as_objects.iter().filter(|p| p.block == "crates").filter_map(|p| p.object.as_ref()).map(|o| o.name()).collect();
+    for want in [
+        "man_cannon_guardian_ii",
+        "man_cannon_guardian_iii",
+        "minilift",
+        "holy_light_guardian",
+        "battery",
+        "power_core_for_stable",
+        "jittery_holo_01",
+    ] {
+        assert!(crates.contains(want), "{want} among the crates placed as objects: {crates:?}");
     }
     eprintln!("{} objects: {:?}", unique.len(), unique.iter().map(|o| o.key("halo3\\").to_string()).collect::<Vec<_>>());
     eprintln!("skies {:?}", src.skies);
