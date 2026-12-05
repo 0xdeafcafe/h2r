@@ -65,9 +65,20 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, options: RenderOptions, m
         let Some(before) = i.checked_sub(1) else { continue };
         let Some(camera) = cameras.get(slot.view) else { continue };
         let Some(rect) = guest_rect(&camera) else { continue };
-        out.push((before, *slot, Box::new(CopyStage { camera, rect, march, copy }) as Box<dyn Stage>));
+        // The planar mirror answers a miss only with this view's own mirror
+        // drawn before the pass: the target holds another view's, or the
+        // last frame's, otherwise.
+        let planar = copy && mirrored_before(ops, i, slot.view);
+        out.push((before, *slot, Box::new(CopyStage { camera, rect, march, copy, planar }) as Box<dyn Stage>));
     }
     out
+}
+
+/// Whether the ocean's mirror of game view `view` is among the ops before
+/// op `at`: its pass draws the planar target the view's marched passes
+/// would fall back to.
+pub(crate) fn mirrored_before(ops: &[FrameOp], at: usize, view: u8) -> bool {
+    ops[..at.min(ops.len())].iter().any(|op| matches!(op, FrameOp::Mirror { view: v, .. } if *v == view))
 }
 
 /// `march` with no steps: the view a frame without copies writes, whose
@@ -243,6 +254,9 @@ struct CopyStage {
     march: March,
     /// Whether the scene is copied (Reflections: Full) or only the view written.
     copy: bool,
+    /// Whether the planar mirror answers where the march misses
+    /// ([`March::planar`]): Full, with this view's mirror drawn first.
+    planar: bool,
 }
 
 impl Stage for CopyStage {
@@ -273,7 +287,7 @@ impl CopyStage {
         }
         let copy = self.copy;
         let rect = texel_viewport(self.rect, t.size);
-        let bytes = view_of(&self.camera, rect, self.march).to_bytes();
+        let bytes = view_of(&self.camera, rect, March { planar: self.planar, ..self.march }).to_bytes();
         let staging = t.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("reflection view staging"),
             contents: &bytes,
@@ -369,6 +383,21 @@ mod tests {
         assert!(plan(&[stage(Slot::Opaque, 0, Some(7))], &cameras(), full(), March::default()).is_empty());
         assert!(plan(&[stage(Slot::Opaque, 0, Some(8))], &cameras(), full(), March::default()).is_empty(), "no op before it");
         assert!(plan(&ops, &Cameras { eye_view: false, views: Vec::new(), sealed: Vec::new(), fog: Vec::new(), aux: Vec::new(), counts: Default::default() }, full(), March::default()).is_empty());
+    }
+
+    /// The mirror a view's marched passes fall back to is its own and
+    /// before them: another view's, or one after the pass, is not.
+    #[test]
+    fn the_planar_mirror_is_this_views_and_before_the_pass() {
+        let mirror = |view| FrameOp::Mirror { view, words: Box::new([0; 48]), height: 1.0 };
+        let ops = vec![stage(Slot::Opaque, 0, Some(7)), mirror(0), stage(Slot::Opaque, 0, Some(8)), mirror(1)];
+        assert!(mirrored_before(&ops, 2, 0), "view 0's mirror precedes its layer 8");
+        assert!(!mirrored_before(&ops, 2, 1), "view 1's mirror is another view's");
+        assert!(!mirrored_before(&ops, 1, 0), "a mirror at the op is not before it");
+        assert!(!mirrored_before(&ops, 3, 1), "view 1's mirror is after the pass");
+        assert!(mirrored_before(&ops, 99, 1), "ops past the end are all the ops");
+        // The plan still copies the view once, with or without the mirror.
+        assert_eq!(plan(&ops, &cameras(), full(), March::default()).len(), 1);
     }
 
     /// With Glamour On and Reflections below Full the stage is planned to

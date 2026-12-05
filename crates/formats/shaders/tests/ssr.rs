@@ -82,10 +82,27 @@ fn a_cube_fetch_with_the_bit_marches_the_screen_first() {
         assert!(m.contains("t0 = xps_ssr_fetch(textureSampleBias(xps_tex0, xps_samp0, i.t0.xyz"), "{m}");
         // The cube is still sampled in uniform control flow, before the march.
         assert!(m.contains("fn xps_ssr_fetch(cube: vec4f, r: vec3f)"), "{m}");
+        // The ray starts at the fragment's depth in the copy's units: the
+        // clip w is depth * zs / far, not the depth.
+        assert!(m.contains("let w0 = xps_ssr_frag_depth();"), "{m}");
+        assert!(m.contains("w / zs * xps_ssr.proj.z"), "{m}");
+        assert!(!m.contains("let w0 = 1.0 / xps_frag.w;"), "{m}");
     }
     // The bit on stage 1 of a program whose cube is stage 0 marks nothing.
     let other = psh::translate(&def(TEX_CUBEMAP), &options(0b10, TextureDim::Cube));
     assert!(!other.ssr);
+}
+
+fn flat_view() -> View {
+    View {
+        basis: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        tangent: [1.0, 1.0],
+        centre: [0.0, 0.0],
+        depth_scale: 16.0,
+        rect: [0.0, 0.0, 64.0, 64.0],
+        near: 0.05,
+        march: March::default(),
+    }
 }
 
 /// A water pass: stage 0 the planar mirror (a plain projective 2D fetch of
@@ -122,7 +139,12 @@ fn a_water_pass_falls_back_to_the_planar_mirror_and_another_to_the_cube() {
     // The mirror is stage 0's own fetch, at stage 0's coordinates.
     assert!(m.contains("textureSampleBias(xps_tex0, xps_samp0, (i.t0.xy / i.t0.w) * xps.tex_scale[0].xy"), "{m}");
     // The march still runs first and a hit still wins.
-    assert!(m.contains("let h = xps_ssr_trace(r);\n    var c = mix(planar.rgb, h.rgb, h.a);"), "{m}");
+    assert!(m.contains("let h = xps_ssr_trace(r);\n    var c = mix(select(cube.rgb, planar.rgb, xps_ssr.reach.w > 0.5), h.rgb, h.a);"), "{m}");
+    // The mirror answers only where the view says it has one (`reach.w`).
+    let on = View { march: March { planar: true, ..March::default() }, ..flat_view() }.to_bytes();
+    let off = View { march: March::default(), ..flat_view() }.to_bytes();
+    let w = |b: &[u8]| f32::from_le_bytes(b[108..112].try_into().unwrap());
+    assert_eq!((w(&on), w(&off)), (1.0, 0.0), "reach.w is the planar gate, off by default");
 
     let other = psh::translate(&water_def(), &water_options(0));
     let m = other.module();
@@ -187,6 +209,14 @@ const SIZE: u32 = 64;
 const SCALE: f32 = 16.0;
 /// The mirror's own view-space depth.
 const MIRROR_W: f32 = 4.0;
+/// The depth full scale the pass's uniform holds (`PixelUniforms`'s
+/// default `depth.x`, D24's).
+const ZS: f32 = 16_777_215.0;
+/// The mirror's clip w, as the vertex stage makes it: the view-space
+/// depth in W-buffer units (`depth * zs / far`, `ViewInputs::from_camera`),
+/// which the fragment's `position.w` is the reciprocal of and the depth
+/// copy's texel is `w / zs` of.
+const MIRROR_CLIP_W: f32 = MIRROR_W * ZS / SCALE;
 
 const FULLSCREEN: &str = r#"
 fn xt_corner(n: u32) -> vec2f {
@@ -222,7 +252,7 @@ fn mirror_source(module: &str, marks: bool, ray: [f32; 3]) -> String {
     format!(
         r#"{module}{FULLSCREEN}
 @vertex fn mirror_vs(@builtin(vertex_index) n: u32) -> @builtin(position) vec4f {{
-    return vec4f(xt_corner(n) * {MIRROR_W:?}, 0.5, {MIRROR_W:?});
+    return vec4f(xt_corner(n) * {MIRROR_CLIP_W:?}, 0.5, {MIRROR_CLIP_W:?});
 }}
 @fragment fn mirror_fs(@builtin(position) p: vec4f) -> @location(0) vec4f {{
     {store}

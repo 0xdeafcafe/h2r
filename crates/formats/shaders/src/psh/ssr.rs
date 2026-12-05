@@ -58,11 +58,17 @@ pub struct March {
     /// by `1 + glass * F`, `F` Schlick's Fresnel term of the surface's
     /// angle to the eye ([`WGSL`]'s `xps_ssr_fresnel`). 0 is retail's.
     pub glass: f32,
+    /// Whether a program's planar mirror ([`super::PixelOptions::ssr_planar`])
+    /// answers where the march finds nothing (`reach.w`): true only where
+    /// the view has a mirror drawn for it this frame before the pass
+    /// (Reflections Full). False keeps the cube the material authored,
+    /// whatever the march does.
+    pub planar: bool,
 }
 
 impl Default for March {
     fn default() -> Self {
-        Self { steps: 32, refine: 4, stride: 2.0, thickness: 1.0, distance: 64.0, edge_fade: 16.0, glass: 0.0 }
+        Self { steps: 32, refine: 4, stride: 2.0, thickness: 1.0, distance: 64.0, edge_fade: 16.0, glass: 0.0, planar: false }
     }
 }
 
@@ -96,7 +102,7 @@ impl View {
             [self.tangent[0], self.tangent[1], self.depth_scale, self.near],
             self.rect,
             [m.steps as f32, m.refine as f32, m.stride.max(1.0), m.thickness],
-            [m.distance, m.edge_fade, m.glass, 0.0],
+            [m.distance, m.edge_fade, m.glass, if m.planar { 1.0 } else { 0.0 }],
             [self.centre[0], self.centre[1], 0.0, 0.0],
         ];
         let mut out = [0u8; UNIFORM_SIZE];
@@ -129,7 +135,9 @@ pub const UNIFORM_SIZE: usize = 128;
 /// The declarations and the march, once per module that has a marked cube
 /// stage. `xps_frag` is the fragment's `@builtin(position)`, which
 /// `fs_main` stores before `xps_program` runs: `xy` the target pixel, `w`
-/// the reciprocal of the view-space depth.
+/// the reciprocal of the clip w, which is the view-space depth in W-buffer
+/// units (`xps.depth.x / `[`View::depth_scale`] a unit of depth;
+/// `xps_ssr_frag_depth` converts).
 pub(crate) const WGSL: &str = r#"
 struct XpsSsr {
     basis: array<vec4f, 3>,
@@ -157,12 +165,23 @@ fn xps_ssr_scene(s: vec2f) -> f32 {
     return textureLoad(xps_ssr_depth, at, 0) * xps_ssr.proj.z;
 }
 
+// The fragment's view-space depth, in the units of the depth copy's
+// texels times `proj.z`. The clip w of a W-buffered pass is the depth in
+// W-buffer units (depth * zs / far, `zs` the depth full scale
+// `xps.depth.x`), `@builtin(position).w` its reciprocal; the copy holds
+// w / zs, so the depth is w / zs * far, as `xps_ssr_scene` reads it.
+fn xps_ssr_frag_depth() -> f32 {
+    let w = 1.0 / xps_frag.w;
+    let zs = xps.depth.x;
+    return select(w, w / zs * xps_ssr.proj.z, zs > 0.0);
+}
+
 // The ray `r` marched through the copies: rgb the colour where it meets a
 // surface, a the weight of the hit (0 on a miss).
 fn xps_ssr_trace(r: vec3f) -> vec4f {
     if (xps_ssr.march.x < 1.0) { return vec4f(0.0); }
     let rect = xps_ssr.rect;
-    let w0 = 1.0 / xps_frag.w;
+    let w0 = xps_ssr_frag_depth();
     let ndc = vec2f((xps_frag.x - rect.x) / rect.z * 2.0 - 1.0, 1.0 - (xps_frag.y - rect.y) / rect.w * 2.0);
     let c = ndc + xps_ssr.centre.xy;
     let p0 = vec3f(c.x * xps_ssr.proj.x * w0, c.y * xps_ssr.proj.y * w0, w0);
@@ -252,13 +271,14 @@ fn xps_ssr_fetch(cube: vec4f, r: vec3f) -> vec4f {
 
 /// [`WGSL`]'s fetch for a program that also fetches the ocean's planar
 /// mirror (`PixelOptions::ssr_planar`): where the march finds nothing (off
-/// screen, a miss, a ray at the camera) the answer is the mirror's colour;
-/// the cube's alpha stays. The caller samples both textures in uniform
-/// control flow, and a hit is [`WGSL`]'s.
+/// screen, a miss, a ray at the camera) the answer is the mirror's colour
+/// when the view has one ([`March::planar`], `reach.w`), else the
+/// material's own cube; the cube's alpha stays. The caller samples both
+/// textures in uniform control flow, and a hit is [`WGSL`]'s.
 pub(crate) const WGSL_PLANAR: &str = r#"
 fn xps_ssr_fetch_planar(cube: vec4f, planar: vec4f, r: vec3f) -> vec4f {
     let h = xps_ssr_trace(r);
-    var c = mix(planar.rgb, h.rgb, h.a);
+    var c = mix(select(cube.rgb, planar.rgb, xps_ssr.reach.w > 0.5), h.rgb, h.a);
     if (xps_ssr.reach.z > 0.0) { c = c * (1.0 + xps_ssr.reach.z * xps_ssr_fresnel(r)); }
     return vec4f(c, cube.a);
 }
