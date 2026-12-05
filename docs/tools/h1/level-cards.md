@@ -93,7 +93,7 @@ picture widget is 220x207 canvas units, so 660x621 pixels at 1440p and
 880x828 at a 1920-pixel-tall window. The guest's bitmap stays 220x207 (the
 tag, the `patch.lvl` record, `coordinates()`), and the native menu overlay
 draws a 4x substitute kept from the 880x828 source in its place
-(`game::hires`; [campaign-picker.md](../../extensions/h1-runtime/campaign-picker.md#pictures-campaign_cards), "Draw size and the 4x substitute",
+(`game::hires`; [campaign-picker reference](../../extensions/h1-runtime/notes/2026-12-05-campaign-picker-reference.md#pictures-campaign_cards), "Draw size and the 4x substitute",
 [maps-new-maps.md](../../formats/content/maps-new-maps.md)).
 
 ## Interfaces
