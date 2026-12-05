@@ -23,6 +23,9 @@ content.workspace = true
 h1-assets = { path = "../h1-assets" }
 # The Halo 1 model types the Halo 2 model writer takes (model.rs).
 h1map = { path = "../h1map" }
+# A crate's physics model from its collision: the solid cells as convex
+# pieces and one fixed body (objects.rs, as the Halo 1 import builds them).
+h1objects = { path = "../h1objects" }
 
 [dev-dependencies]
 # The false-colour page of the lighting disc test.
