@@ -504,7 +504,8 @@ fn publish_with(m: &dyn GuestMemory, handles: &[u32], pass: &PassOf<'_>) -> Resu
     // What the walk would ask the function evaluator and the arena's
     // animation state, answered here on the game thread from the memory
     // the rest of the records are read from.
-    let (functions, poses) = publish_answers(m, &out)?;
+    let walked = walked(m, objects, handles, view.first_person_owner)?;
+    let (functions, poses) = publish_answers(m, &out, &walked)?;
     Ok(ObjectRecords::new(view, out).with_lightmap(lightmap).with_functions(functions).with_poses(poses))
 }
 
@@ -512,16 +513,47 @@ fn publish_with(m: &dyn GuestMemory, handles: &[u32], pass: &PassOf<'_>) -> Resu
 /// (`publish_answers`).
 type Answers = (Vec<(u32, frame_scene::ObjectFunctions)>, Vec<(u32, frame_scene::DrawnPose)>);
 
+/// The objects the frame's walk draws from `handles`: each handle but the
+/// first person's `owner` (the objects stage leaves it to the first
+/// person's own walk, `viewmodels`, which evaluates its arms' and
+/// weapon's values and poses itself), and each of their attachments. A
+/// root published only for its attachment's light is not walked.
+fn walked(m: &dyn GuestMemory, objects: Pool, handles: &[u32], owner: u32) -> Result<std::collections::HashSet<u32>> {
+    let mut walked = std::collections::HashSet::new();
+    let mut pending: Vec<u32> = handles.iter().copied().filter(|&h| h != owner).collect();
+    while let Some(handle) = pending.pop() {
+        if !walked.insert(handle) {
+            continue;
+        }
+        if walked.len() > objects.end as usize {
+            return Err(Refusal::Layout);
+        }
+        let mut child = m.u32(at(objects.body(m, handle)?, 0x10)?)?;
+        for _ in 0..objects.end {
+            if child == NONE {
+                break;
+            }
+            pending.push(child);
+            child = m.u32(at(objects.body(m, child)?, 0xc)?)?;
+        }
+    }
+    Ok(walked)
+}
+
 /// Tags that do not read publish no answers: the walk then names each
-/// value it wanted as unpublished, and draws no drawn pose.
-fn publish_answers(m: &dyn GuestMemory, out: &[PublishedObject]) -> Result<Answers> {
+/// value it wanted as unpublished, and draws no drawn pose. Only the
+/// objects the walk draws (`walked`) take answers: the evaluator and the
+/// pose build cost the game thread per object.
+fn publish_answers(
+    m: &dyn GuestMemory, out: &[PublishedObject], walked: &std::collections::HashSet<u32>,
+) -> Result<Answers> {
     let Ok(tags) = ptr(m, TAGS) else {
         return Ok((Vec::new(), Vec::new()));
     };
     let objects = Pool::read(m, ptr(m, OBJECTS)?, 12)?;
     let mut functions = Vec::with_capacity(out.len());
     let mut poses = Vec::new();
-    for record in out {
+    for record in out.iter().filter(|r| walked.contains(&r.handle)) {
         let body = objects.body(m, record.handle)?;
         functions.push((record.handle, super::publish_answers::functions(m, tags, record.handle, body)));
         if let Some(pose) = super::publish_answers::pose(m, tags, objects, record.handle) {
@@ -684,6 +716,27 @@ mod tests {
         for handle in [ROOT, CHILD, LAMP] {
             let functions = records.functions(handle).unwrap_or_else(|| panic!("{handle:#x} published"));
             assert!(functions.get(0).is_some(), "the zero name of {handle:#x}");
+        }
+    }
+
+    /// Answers cost the game thread per object, so only the objects the
+    /// frame's walk draws take them: not a root published only for its
+    /// attachment's light, and not the first person's owner, whose arms
+    /// and weapon the first person's own walk evaluates (`viewmodels`).
+    #[test]
+    fn publish_answers_only_the_objects_the_walk_draws() {
+        let mut m = guest();
+        m.put_u32(TAGS, 0x0002_0000).map(0x0002_0000, 0x100);
+        let records = publish(&m, &[CHILD]).unwrap();
+        assert!(records.get(ROOT).is_some(), "the root's record goes with its attachment");
+        assert!(records.functions(ROOT).is_none(), "the root is not walked");
+        assert!(records.functions(CHILD).is_some());
+        m.put_u32(sections::FIRST_PERSON_OWNER, LAMP);
+        let records = publish(&m, &[ROOT, LAMP]).unwrap();
+        assert!(records.get(LAMP).is_some(), "the owner's record is still published");
+        assert!(records.functions(LAMP).is_none(), "the first person's owner");
+        for handle in [ROOT, CHILD] {
+            assert!(records.functions(handle).is_some(), "{handle:#x} is walked");
         }
     }
 

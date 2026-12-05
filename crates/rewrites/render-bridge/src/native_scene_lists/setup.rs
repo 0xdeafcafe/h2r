@@ -2321,6 +2321,57 @@ mod setup_tests {
         );
     }
 
+    /// The first person's arms and weapon are drawn by their own walk
+    /// (`viewmodels::extract`, run with no published records), never by
+    /// the frame path's: the objects stage leaves the owner out, the frame
+    /// path's records answer none of its rows, and a view whose sim
+    /// published records for its world objects still draws the arms.
+    #[test]
+    fn the_first_persons_arms_draw_by_their_own_walk_beside_the_published_world() {
+        use engine::render::light_gather::first_person_items::{ModelPart, MountedParts, SectionParts};
+        use frame_scene::{Camera, SceneBuilder, SceneId, ViewKey, ViewKind};
+        let (mut mem, _) = fixture();
+        let model = 0x4141_0003;
+        let row = sections::FIRST_PERSON_MODELS;
+        let pose = mem.bytes(ROOT + 0x200, 0x34).unwrap();
+        mem.put_u32(sections::FIRST_PERSON_OWNER, ROOT_HANDLE)
+            .put_u32(sections::FIRST_PERSON_COUNT, 1)
+            .put_u32(row, model)
+            .put_u32(row + 4, ROOT_HANDLE)
+            .put_u32(row + 8, 0)
+            .put(row + 0xc, &pose)
+            .put_u32(0x004b_9ed8, NONE)
+            .put_u32(TAG_TABLE + 0x40, u32::from_be_bytes(*b"shad"))
+            .put_f32(MIN_DEPTH, 0.125)
+            .put_u32(SECTIONS + 0x34, 0);
+        // The frame path draws no first person, whatever was published.
+        let records = view::publish(&mem, &[ROOT_HANDLE]).unwrap();
+        assert_eq!(records.view.first_person_owner, ROOT_HANDLE);
+        assert!(frame_models(&mem, &records, ROOT_HANDLE, LodDetail::Retail, TEST_MOUNTED, &test_parts).is_err());
+        let part = ModelPart {
+            kind: 0, flags: 0, material: 0, first_subpart: 0, subpart_count: 0, size: 1f32.to_bits(), native: false,
+        };
+        let parts = MountedParts::from([(model, vec![SectionParts {
+            parts: vec![part, ModelPart { kind: 1, flags: 8, ..part }],
+            has_subparts: false,
+            subparts: Vec::new(),
+        }])]);
+        let camera = Camera {
+            position: [-1., 0., 1.], forward: [1., 0., 0.], up: [0., 0., 1.],
+            fov: 1., projection_xy: None, viewport: [0, 0, 480, 640], near: 0.125, far: 512.,
+        };
+        let mut builder = SceneBuilder::default();
+        builder.begin(SceneId::default());
+        builder.open_view(ViewKey { player: 0, view: 0, kind: ViewKind::FirstPerson }, camera).unwrap();
+        append_viewmodels(&mem, camera, TEST_MOUNTED, &parts, None, &|_, _, _, _, _, _| None, &mut builder)
+            .expect("the first person's walk refuses nothing");
+        let (scene, view) = builder.open().unwrap();
+        let instances = scene.instances_of(view);
+        assert_eq!(instances.len(), 1);
+        assert_eq!(instances[0].model, model);
+        assert_eq!(scene.parts_of(&instances[0]).len(), 1);
+    }
+
     /// The look-down body row at 0x16621f has the unit as its owner and
     /// flag 0. Its geometry lives in the native mount, including the
     /// part numbering, the material, and the strip/list bit.
