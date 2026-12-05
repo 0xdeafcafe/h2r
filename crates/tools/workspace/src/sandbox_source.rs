@@ -682,4 +682,10 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
     fn groups(&self) -> Vec<map::TagGroup> {
         self.inner.groups()
     }
+
+    /// A swapped tag (scenario, globals, lists) is no bitmap: its region is
+    /// the inner source's.
+    fn low_detail_region(&mut self, key: &TagKey) -> Result<Option<tags::repo::LowDetail>> {
+        self.inner.low_detail_region(key)
+    }
 }

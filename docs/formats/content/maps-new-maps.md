@@ -163,5 +163,8 @@ list path reads only `ContentMeta.xbx` and `patch.lvl`.
 ### The map select by category
 
 With more than one kind of map installed, Change Map opens the categories
-first (Halo 2, Map Pack, Mods, Halo: CE). A map's category is read from
-its list path: [map-select.md](../../extensions/game/map-select.md).
+first (Halo 2, Map Pack, Custom Maps, Mods, Halo: CE). A map's category is read from
+its list path, and a package Studio made (`[package] tool = "studio"`) is
+Custom Maps: the install copies the flag into the offer's marker
+(`h2recomp-map.toml`, `custom = true`). See
+[map-select.md](../../extensions/game/map-select.md#custom-maps).

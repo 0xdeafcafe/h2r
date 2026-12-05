@@ -10,6 +10,7 @@ fn map(id: u32, name: &str, path: &str) -> Map {
         name: name.into(),
         sort: 0,
         path: path.into(),
+        custom: false,
     }
 }
 

@@ -368,6 +368,7 @@ fn clearing_the_pick_refuses_the_start_again() {
         name: "Fixture".into(),
         sort: 0,
         path: r"d:\maps\fixture".into(),
+        custom: false,
     }]);
     let (dir, file) = ground_store("Basin");
     let maps = library(installed());

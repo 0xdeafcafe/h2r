@@ -148,6 +148,7 @@ connection to hold `session.claim`.
 | `guest.watch`, `guest.watch.read`, `guest.watch.stop` | act, read, act | [Guest call watch](agent-api-checks.md#guest-call-watch) |
 | `map.reload` | act | [Test maps](agent-api-checks.md#test-maps) |
 | `maps.load`, `maps.test.list`, `create`, `load`, `remove` | act, read, act, act, act | [Test maps](agent-api-checks.md#test-maps) |
+| `maps.list`, `maps.rescan` | read, act | [The map list](../game/map-select.md#the-map-list-over-the-agent-api) |
 | `packages.list` | read | [Content packages](agent-api-checks.md#content-packages) |
 | `store.status` | read | [The tag store](agent-api-checks.md#the-tag-store) |
 

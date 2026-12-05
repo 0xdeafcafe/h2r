@@ -8,7 +8,7 @@
 //! `sbsp` and `ltmp`: that pair becomes a built BSP region, and the
 //! descriptor's words its [`FixupKind::Bsp`] fixups.
 use super::laid::{Laid, LaidField, lay};
-use super::{Body, Error, LooseTag, Origin, RawRes, Region, Result, TagKey, TagSource};
+use super::{Body, Error, LooseTag, LowDetail, Origin, RawRes, Region, Result, TagKey, TagSource};
 use map::build::{Block, BspField, FixupKind, RawId, RawRef, TagPayload, TagSet};
 use map::{CacheType, FourCC, TagId};
 use std::collections::HashMap;
@@ -26,6 +26,27 @@ pub const RAW_ALIGN: u32 = 0x200;
 /// `cryotube` vehicle and machine had equal `list_children`).
 pub const IN_PLACE: [&[u8; 4]; 1] = [b"phmo"];
 
+/// Groups whose blocks all lie inside the tag's own bytes, as in every
+/// retail map, so no block is shared with another tag: equal blocks are
+/// placed once per tag. Every retail `bitm` reads back through
+/// `tags::DecodedTag`, which takes no block from outside the tag's
+/// payload (all 806 of Zanzibar's, all 1,126 of Old Mombasa's). Shared by
+/// content, the equal sequence block of Halo 1's single-image bitmaps
+/// (one sequence over image 0) would sit in the first one's bytes and no
+/// other would decode (docs/tools/h1/asset-store.md, "Build on load").
+pub const OWN_BLOCKS: [&[u8; 4]; 1] = [b"bitm"];
+
+/// Alignment of a low-detail picture in a region, as in every retail
+/// region (each picture's offset a multiple of `0x80`).
+pub const LOW_DETAIL_ALIGN: usize = 0x80;
+
+// `bitm` (defs/bitm.txt): the images block, and in each image the
+// low-detail picture's offset into the region, then its size.
+const BITMAP_HEADER: usize = 0x4c;
+const BITMAP_IMAGES: u32 = 0x44;
+const IMAGE_SIZE: usize = 0x74;
+const IMAGE_LOW_DETAIL: usize = 0x60;
+
 /// What a map built from loose tags needs besides its tags.
 #[derive(Clone, Debug)]
 pub struct BuildOptions {
@@ -41,7 +62,11 @@ pub struct BuildOptions {
     pub strings: Vec<Option<String>>,
     /// A 0x800-byte header for the fields the builder does not own.
     pub header_template: Option<Vec<u8>>,
-    /// The low-detail bitmap region.
+    /// The low-detail bitmap region the build starts from. A picture in
+    /// this region (the source reports it as the copy's region, or
+    /// reports none) keeps its offset, so a retail map rebuilt with its
+    /// own region keeps its bytes. The pictures of other regions are laid
+    /// after it ([`LOW_DETAIL_ALIGN`]).
     pub low_detail: Option<Vec<u8>>,
     /// Index header word `+0x14`.
     pub index_word_14: u32,
@@ -68,6 +93,19 @@ pub struct BuildReport {
     pub laid_out: usize,
     /// Trees taken laid out from the caller ([`to_tag_set_reusing`]).
     pub laid_reused: usize,
+    /// Low-detail pictures cut out of another map's region into the
+    /// build's, and their bytes (each content placed once).
+    pub low_detail_moved: (usize, u64),
+}
+
+/// The build's low-detail region: the caller's, then each picture of
+/// another region, once.
+struct LowDetailBuild {
+    /// [`BuildOptions::low_detail`].
+    base: Option<LowDetail>,
+    bytes: Vec<u8>,
+    /// Pictures laid after the base, by content: their offset.
+    placed: HashMap<[u8; 32], u32>,
 }
 
 struct Ctx<'a> {
@@ -80,6 +118,10 @@ struct Ctx<'a> {
     /// Local resources already in a pinned file prefix, by hash: pointed
     /// at there instead of copied.
     in_prefix: HashMap<[u8; 32], u32>,
+    /// The region a fresh build lays; `None` onto a retail file
+    /// ([`add_closure`], [`onto_retail_adding`]), whose region is pinned:
+    /// pictures stay as the source has them.
+    low_detail: Option<LowDetailBuild>,
 }
 
 /// Turn `tags` (a closure: every reference should be among them) into a set.
@@ -143,6 +185,7 @@ pub fn to_tag_set_reusing(
     if let Some(ld) = &opts.low_detail {
         set.low_detail = Some(set.add_raw(ld.clone(), RAW_ALIGN));
     }
+    let base = opts.low_detail.clone().map(LowDetail::new);
     let mut cx = Ctx {
         ids: &ids,
         set: &mut set,
@@ -151,6 +194,11 @@ pub fn to_tag_set_reusing(
         sections: HashMap::new(),
         report: BuildReport::default(),
         in_prefix: HashMap::new(),
+        low_detail: Some(LowDetailBuild {
+            bytes: opts.low_detail.clone().unwrap_or_default(),
+            base,
+            placed: HashMap::new(),
+        }),
     };
     let mut payloads = Vec::new();
     let mut fresh = Vec::new();
@@ -204,6 +252,13 @@ pub fn to_tag_set_reusing(
     }
     let sections = cx.sections.clone();
     let mut report = cx.report;
+    if let Some(ld) = cx.low_detail.as_mut().filter(|ld| !ld.placed.is_empty()) {
+        let bytes = std::mem::take(&mut ld.bytes);
+        match set.low_detail {
+            Some(id) => set.raw[id.0].bytes = bytes,
+            None => set.low_detail = Some(set.add_raw(bytes, RAW_ALIGN)),
+        }
+    }
     for (id, payload) in payloads {
         set.tag_mut(id).expect("added").payload = payload;
     }
@@ -279,7 +334,102 @@ impl Ctx<'_> {
     fn root(&mut self, key: &TagKey, laid: &Laid) -> Result<Block> {
         let mut root = self.resolve(key, laid)?;
         root.share = None;
+        if key.group.0 == *b"bitm" {
+            self.place_low_detail(key, &mut root)?;
+        }
         Ok(root)
+    }
+
+    /// Point each image of bitmap `key` at its low-detail picture in the
+    /// build's region. A picture of the base region keeps its offset; one
+    /// of another map's region (the one
+    /// [`TagSource::low_detail_region`] reports for this copy) is cut out
+    /// of it and laid after the base, once per content. A picture no
+    /// region holds, or one past its region's end, fails naming the tag.
+    fn place_low_detail(&mut self, key: &TagKey, root: &mut Block) -> Result<()> {
+        if root.bytes.len() != BITMAP_HEADER || self.low_detail.is_none() {
+            return Ok(());
+        }
+        let Some((count, images)) = root.fixups.iter_mut().find_map(|f| match &mut f.kind {
+            FixupKind::Block { count, child } if f.offset == BITMAP_IMAGES => {
+                Some((*count as usize, child))
+            }
+            _ => None,
+        }) else {
+            return Ok(());
+        };
+        if images.bytes.len() != count * IMAGE_SIZE {
+            return Ok(());
+        }
+        let word = |b: &[u8], o: usize| u32::from_le_bytes(b[o..o + 4].try_into().expect("4"));
+        let mut region: Option<Option<LowDetail>> = None;
+        for i in 0..count {
+            let at = i * IMAGE_SIZE + IMAGE_LOW_DETAIL;
+            let (offset, size) = (word(&images.bytes, at), word(&images.bytes, at + 4));
+            if size == 0 {
+                continue;
+            }
+            if region.is_none() {
+                region = Some(self.src.low_detail_region(key)?);
+            }
+            let picture =
+                format!("{key}: image {i}'s low-detail picture ({size:#x} bytes at {offset:#x})");
+            let fits = |r: &[u8]| {
+                (offset as usize)
+                    .checked_add(size as usize)
+                    .is_some_and(|end| end <= r.len())
+            };
+            let ld = self.low_detail.as_mut().expect("checked");
+            let from = match region.as_ref().expect("read") {
+                Some(r) if ld.base.as_ref().is_some_and(|b| b.hash == r.hash) => None,
+                Some(r) => Some(r),
+                None if ld.base.is_some() => None,
+                None => {
+                    return Err(Error::Invalid(format!(
+                        "{picture}: no region holds it (the source names no map region for this copy, and the build starts from none)"
+                    )));
+                }
+            };
+            let Some(r) = from else {
+                let base = ld.base.as_ref().expect("checked");
+                if !fits(&base.bytes) {
+                    return Err(Error::Invalid(format!(
+                        "{picture} lies outside the build's region ({:#x} bytes)",
+                        base.bytes.len()
+                    )));
+                }
+                continue;
+            };
+            if !fits(&r.bytes) {
+                return Err(Error::Invalid(format!(
+                    "{picture} lies outside its map's region {} ({:#x} bytes)",
+                    super::hex(&r.hash),
+                    r.bytes.len()
+                )));
+            }
+            let bytes = &r.bytes[offset as usize..(offset + size) as usize];
+            let hash = super::sha256(bytes);
+            let placed = match ld.placed.get(&hash) {
+                Some(&at) => at,
+                None => {
+                    let at = u32::try_from(ld.bytes.len().next_multiple_of(LOW_DETAIL_ALIGN))
+                        .map_err(|_| {
+                            Error::Invalid(format!("{picture}: the build's region is over 4 GiB"))
+                        })?;
+                    ld.bytes.resize(at as usize, 0);
+                    ld.bytes.extend_from_slice(bytes);
+                    ld.placed.insert(hash, at);
+                    self.report.low_detail_moved.0 += 1;
+                    self.report.low_detail_moved.1 += u64::from(size);
+                    at
+                }
+            };
+            if placed != offset {
+                images.bytes[at..at + 4].copy_from_slice(&placed.to_le_bytes());
+                images.share = None;
+            }
+        }
+        Ok(())
     }
 
     fn resolve(&mut self, key: &TagKey, l: &Laid) -> Result<Block> {
@@ -548,6 +698,7 @@ pub fn add_closure(
             sections: HashMap::new(),
             report: BuildReport::default(),
             in_prefix: HashMap::new(),
+            low_detail: None,
         };
         for t in &found {
             let Body::Tree(tree) = &t.body else {
@@ -749,6 +900,7 @@ pub fn onto_retail_adding<R: std::io::Read + std::io::Seek>(
         sections: HashMap::new(),
         report: BuildReport::default(),
         in_prefix,
+        low_detail: None,
     };
     let mut payloads = Vec::new();
     for (id, tag) in &chosen {

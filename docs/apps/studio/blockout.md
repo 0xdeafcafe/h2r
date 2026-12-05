@@ -574,7 +574,7 @@ A new map is a package, and the package is all that is shared.
 | `sources/<map>/plan.yaml`, `sketch.png` | the plan and the owner's own drawing | yes |
 | `sources/<map>/*.png` | textures painted or generated for this map | yes |
 | `patches.yaml` | `new` for the map's `scnr`, `sbsp` and `ltmp`, each naming its source; `block` ops for placements moved by hand after generation | yes |
-| `<data>/maps/<name>/` | the derived map, its receipt and `report.json` | never; each machine builds its own from its disc |
+| `<data>/maps/<name>/` | the derived map (`[package] tool = "studio"`: the game's Custom Maps, re-listed after each `blockout.build`, [map-select.md](../../extensions/game/map-select.md#custom-maps)), its receipt and `report.json` | never; each machine builds its own from its disc |
 
 | Rule | Because |
 |---|---|

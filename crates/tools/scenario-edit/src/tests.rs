@@ -1995,6 +1995,7 @@ mod packages {
             image: None,
             dir: dir.into(),
             activate: false,
+            tool: None,
         }
     }
 

@@ -35,6 +35,9 @@ pub struct PackageForm {
     pub dir: String,
     /// Make it the package that serves its map (`active.toml`).
     pub activate: bool,
+    /// `[package] tool`: the tool writing it
+    /// (`content::manifest::STUDIO_TOOL` from Studio). None for others.
+    pub tool: Option<String>,
 }
 
 impl PackageForm {
@@ -185,6 +188,7 @@ fn write(
     manifest.package.author = opt(&form.author);
     manifest.package.description = opt(&form.description);
     manifest.package.image = image.as_ref().map(|i| i.0.clone());
+    manifest.package.tool = form.tool.clone();
     manifest.patches = vec![Layer {
         file: file.clone(),
         sha256: sha,

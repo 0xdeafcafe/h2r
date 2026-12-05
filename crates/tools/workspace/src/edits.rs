@@ -671,4 +671,12 @@ impl<S: TagSource> TagSource for Edited<S> {
     fn groups(&self) -> Vec<map::TagGroup> {
         self.below.groups()
     }
+
+    /// An edit keeps a bitmap's pictures where the copy below has them.
+    fn low_detail_region(
+        &mut self,
+        key: &TagKey,
+    ) -> tags::repo::Result<Option<tags::repo::LowDetail>> {
+        self.below.low_detail_region(key)
+    }
 }

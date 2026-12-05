@@ -369,6 +369,9 @@ pub mod method {
     pub const GROUND_SAVE: &str = "ground.save";
     pub const SIEGE_LAYOUT: &str = "siege.layout";
     pub const MAP_NEW: &str = "map.new";
+    /// The data directory's Custom Maps: the map packages Studio made
+    /// (`[package] tool = "studio"`), as the game's `maps.list` lists them.
+    pub const MAPS_CUSTOM: &str = "maps.custom";
     pub const HISTORY_NEW: &str = "history.new";
     pub const HISTORY_START: &str = "history.start";
     pub const HISTORY_OPEN: &str = "history.open";

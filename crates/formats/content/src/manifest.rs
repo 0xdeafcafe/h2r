@@ -8,6 +8,7 @@
 //! author = "..."             # optional
 //! description = "..."        # optional
 //! image = "preview.png"      # optional, PNG/JPEG <= 512 KB
+//! tool = "studio"            # optional: the tool that made it
 //!
 //! [base]
 //! map = "lockout"
@@ -218,6 +219,22 @@ pub struct Package {
     /// A PNG or JPEG in the package directory.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
+    /// The tool that made the package on this machine: [`STUDIO_TOOL`] for
+    /// a map Studio made or saved. The game lists a Studio map under
+    /// Custom Maps (docs/formats/content/maps.md §1). Not part of the
+    /// `MapId`; a downloaded package drops it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+}
+
+/// `[package] tool` of a package Studio wrote.
+pub const STUDIO_TOOL: &str = "studio";
+
+impl Package {
+    /// Whether Studio made the package ([`STUDIO_TOOL`]).
+    pub fn studio_made(&self) -> bool {
+        self.tool.as_deref() == Some(STUDIO_TOOL)
+    }
 }
 
 /// `[base]`: the map this package serves as, and the bytes it starts from.
@@ -310,6 +327,7 @@ impl Manifest {
                 author: None,
                 description: None,
                 image: None,
+                tool: None,
             },
             base: Base {
                 map: map.to_owned(),
@@ -607,6 +625,20 @@ geometry = "{H2}"
         assert!(!text.contains("derived"), "{text}");
         let bare = Manifest::retail("lockout", H1.parse().unwrap());
         assert_eq!(Manifest::from_toml(&bare.to_toml()).unwrap(), bare);
+    }
+
+    #[test]
+    fn the_studio_tool_round_trips_and_leaves_the_identity_alone() {
+        let plain = Manifest::from_toml(&sample()).unwrap();
+        assert!(!plain.package.studio_made());
+        assert!(!plain.to_toml().contains("tool"));
+        let text = sample().replace("image = \"preview.png\"", "image = \"preview.png\"\ntool = \"studio\"");
+        let made = Manifest::from_toml(&text).unwrap();
+        assert!(made.package.studio_made());
+        assert_eq!(Manifest::from_toml(&made.to_toml()).unwrap(), made);
+        assert_eq!(made.map_id(), plain.map_id(), "display data, not identity");
+        let other = text.replace("\"studio\"", "\"forge\"");
+        assert!(!Manifest::from_toml(&other).unwrap().package.studio_made());
     }
 
     fn converted() -> String {

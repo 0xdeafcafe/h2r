@@ -1,6 +1,6 @@
 //! The multiplayer map select by category (docs/extensions/game/map-select.md): Game
-//! Setup's Change Map opens a list of categories (Halo 2, Map Pack, Mods,
-//! Halo: CE; an empty one is left out), and a category opens its maps,
+//! Setup's Change Map opens a list of categories (Halo 2, Map Pack, Custom
+//! Maps, Mods, Halo: CE; an empty one is left out), and a category opens its maps,
 //! sorted. A on a map makes it the lobby's map and goes back to Game Setup;
 //! B on the maps comes back to the categories, B there to Game Setup.
 //!
@@ -27,10 +27,17 @@
 //! list from the disc, then each content package's `patch.lvl`, as 1.0
 //! fills the list itself (`0x19c120`, docs/formats/content/map-pack.md 8.1). It is
 //! read again when a package is installed while the game runs
-//! ([`packages_changed`]), and the game refreshes its content slots.
+//! ([`packages_changed`]), and the game refreshes its content slots. A
+//! watcher ([`watch_packages`]) and `maps.rescan` ([`install_agent`]) do
+//! that for a package written under `<data>/maps` while the game runs, as
+//! Studio writes the user's own maps (Custom Maps).
 
+mod agent_api;
 pub mod packs;
+pub mod watch;
+pub use agent_api::{install_agent, listing};
 pub use packs::remember_packs;
+pub use watch::watch_packages;
 use packs::{InstalledPack, PackIndex};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -86,8 +93,12 @@ pub enum Category {
     Halo2,
     /// The Multiplayer Map Pack (`h2 import-mappack`).
     MapPack,
-    /// Maps of the community: new map packages (docs/formats/content/maps.md §4) and
-    /// any other content package.
+    /// The user's own maps: new map packages Studio made or saved on this
+    /// machine (`[package] tool = "studio"`, kept in the offer's marker,
+    /// [`crate::new_maps::is_custom`]).
+    Custom,
+    /// Maps of the community: new map packages (docs/formats/content/maps.md §4),
+    /// downloads and imports, and any other content package.
     Mods,
     /// Converted Halo 1 maps (`h2 import halo1`, `h1_<map>`).
     Halo1,
@@ -95,9 +106,10 @@ pub enum Category {
 
 impl Category {
     /// The categories' order on the screen.
-    pub const ALL: [Category; 4] = [
+    pub const ALL: [Category; 5] = [
         Category::Halo2,
         Category::MapPack,
+        Category::Custom,
         Category::Mods,
         Category::Halo1,
     ];
@@ -106,6 +118,7 @@ impl Category {
         match self {
             Category::Halo2 => "Halo 2",
             Category::MapPack => "Map Pack",
+            Category::Custom => "Custom Maps",
             Category::Mods => "Mods",
             Category::Halo1 => "Halo: CE",
         }
@@ -138,6 +151,9 @@ pub const HALO1_PREFIX: &str = "h1_";
 ///   store level's (`crate::sandbox::level_paths`, docs/tools/h1/asset-store.md)
 ///   or whose map is `h1_<map>`: Halo 1;
 /// - any other content: Mods.
+///
+/// The path alone never says Custom Maps: that is the offer's marker
+/// ([`Map::custom`], [`Map::category`]).
 pub fn category_of(path: &str) -> Category {
     let lower = path.to_ascii_lowercase();
     let Some(rest) = lower.strip_prefix("t:\\$c\\") else {
@@ -177,13 +193,19 @@ pub struct Map {
     pub sort: i32,
     /// Where the game loads it from (slot `+0xb4c`).
     pub path: String,
+    /// A Studio map of this machine's ([`crate::new_maps::is_custom`]).
+    pub custom: bool,
 }
 
 impl Map {
-    /// Its category, by its path ([`category_of`]). A kit package
-    /// (`Firefight – <map>`) is in its path's category like any other map.
+    /// Its category, by its path ([`category_of`]); a content map that is
+    /// [`Map::custom`] is Custom Maps. A kit package (`Firefight – <map>`)
+    /// is in its path's category like any other map.
     pub fn category(&self) -> Category {
-        category_of(&self.path)
+        match category_of(&self.path) {
+            Category::Mods if self.custom => Category::Custom,
+            c => c,
+        }
     }
 
     fn slot_path(&self) -> Option<String> {
@@ -442,12 +464,14 @@ pub fn map_of_slot(slot: &[u8]) -> Option<Map> {
         name: l.name,
         sort: l.sort,
         path: l.path,
+        custom: false,
     })
 }
 
 /// The map package `dir` (a `$c\<offer ID>` directory) adds to the list:
 /// its `patch.lvl` record, at the path 1.0 gives it
-/// (`t:\$C\<offer ID>\<basename of the record's scenario>`).
+/// (`t:\$C\<offer ID>\<basename of the record's scenario>`), custom when
+/// its marker says Studio made it.
 pub fn map_of_package(dir: &Path) -> Option<Map> {
     let offer = dir.file_name()?.to_str()?;
     let bytes = std::fs::read(dir.join("patch.lvl")).ok()?;
@@ -462,6 +486,7 @@ pub fn map_of_package(dir: &Path) -> Option<Map> {
         id: e.map_id,
         name: e.names[0].clone(),
         sort: e.sort,
+        custom: crate::new_maps::is_custom(dir),
         path: format!("t:\\$C\\{offer}\\{base}"),
     })
 }
@@ -1872,6 +1897,8 @@ pub struct Sources {
     pub data_root: std::path::PathBuf,
     pub disc_slots: Box<dyn Fn() -> anyhow::Result<Vec<Vec<u8>>> + Send + Sync>,
     slots: Mutex<Option<Vec<Vec<u8>>>>,
+    /// `<data>/maps` as the list was last read from it ([`watch`]).
+    watch: Mutex<watch::Watch>,
 }
 
 impl Sources {
@@ -1883,7 +1910,19 @@ impl Sources {
             data_root: data_root.to_path_buf(),
             disc_slots: Box::new(disc_slots),
             slots: Mutex::new(None),
+            watch: Mutex::new(watch::Watch::default()),
         }
+    }
+
+    /// The map packages' folder, `<data>/maps`.
+    pub fn maps_dir(&self) -> std::path::PathBuf {
+        crate::map_override::packages_dir(&self.data_root)
+    }
+
+    /// The list is about to be read from `<data>/maps` as it is now.
+    fn mark_installed(&self) {
+        let seen = watch::Fingerprint::read(&self.maps_dir());
+        lock(&self.watch).installed(seen);
     }
 
     fn content_root(&self) -> std::path::PathBuf {
@@ -1932,6 +1971,7 @@ pub fn prepare_at_boot(data_root: &Path, disc: &Path, overflow: usize) -> Option
         0 => logging::info!(target: "map_select", "no installed maps"),
         _ => logging::info!(target: "map_select", "by category ({})", summary(&cat)),
     }
+    sources.mark_installed();
     let index = PackIndex::read(data_root);
     let mut cat = cat;
     cat.packs = index.installed(&cat);
@@ -1986,6 +2026,9 @@ pub fn publish_packages(disc: &Path) {
 
 /// Install and publish the updated set on the caller's thread.
 pub fn refresh(sel: &Selection, sources: &Sources, install: impl FnOnce() -> usize) {
+    // Before the install reads the folder: a write landing during it is
+    // seen by the watcher's next poll.
+    sources.mark_installed();
     let overflow = install();
     match sources.read(overflow) {
         Ok(cat) => {
@@ -2005,6 +2048,7 @@ pub fn sample() -> Catalogue {
         id,
         name: name.into(),
         sort,
+        custom: false,
         path: format!(
             "scenarios\\multi\\{}\\{}",
             name.to_lowercase(),
@@ -2015,6 +2059,7 @@ pub fn sample() -> Catalogue {
         id,
         name: name.into(),
         sort,
+        custom: false,
         path: format!("t:\\$C\\4d530064{offer:08x}\\{map}"),
     };
     let new_map = |id: u32, name: &str, map: &str| {
@@ -2082,6 +2127,7 @@ fn slug(c: Category) -> &'static str {
     match c {
         Category::Halo2 => "halo2",
         Category::MapPack => "mappack",
+        Category::Custom => "custom",
         Category::Mods => "mods",
         Category::Halo1 => "halo1",
     }

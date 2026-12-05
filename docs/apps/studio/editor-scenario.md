@@ -290,6 +290,12 @@ boots and plays at once: a derived package (`[base] derived = true`) in
 `starter_map` crate. The window runs it on a thread
 (`app/new_map.rs`) and opens the map when it is done.
 
+The package says Studio made it (`[package] tool = "studio"`), so the game
+lists it under **Custom Maps** in Select Map, apart from the Mods. A
+running game lists it without a restart: Studio calls `maps.rescan` on the
+paired game after the write, and any game sees it with its watcher
+([map-select.md](../../extensions/game/map-select.md#custom-maps)).
+
 The template is data, not code: `content/new-map/courtyard.yaml` (and `empty.yaml`, a floor plate alone, and `range.yaml`, below). Its `structure` is a block-out document ([blockout.md](blockout.md)); its `pieces` are crates.
 
 | Template | Is |
