@@ -4,6 +4,13 @@
 //! view. The root, sphere and lighting sample reads follow the mask draw
 //! (0x32350) and 0x3dc90. The frame graph's object-shadow stage draws them
 //! (`native_render::frame_graph`, docs/rewrites/native-render/native-renderer.md).
+//!
+//! At most [`LIMIT`] are kept, the ones with the largest projected radius
+//! (retail's row priority, `0x00033400`'s `+0x10`), not the first in pool
+//! order. Retail's per-object fades (`0x0003d7f0`'s eligibility fade, the
+//! ranked history's fade, the dead biped's) are not applied: a caster's
+//! strength is its lighting sample's own
+//! (docs/rewrites/native-render/lighting/native-shadows.md, "Object chain").
 use super::{object_nodes::TAG_INSTANCES, objects};
 use crate::GuestRead;
 use frame_scene::{Camera, NearbyCaster};
@@ -140,22 +147,37 @@ fn candidate(
     })
 }
 
+/// A caster's projected radius under `camera`: its sphere's radius over
+/// its distance along the view, however far behind the eye (the nearest
+/// the near plane), the order retail ranks its object shadows by.
+fn projected_radius(camera: &Camera, caster: &NearbyCaster) -> f32 {
+    let (centre, radius) = caster.sphere;
+    radius / camera.depth_of(centre).abs().max(camera.near.max(1e-3))
+}
+
 pub fn extract(m: &dyn GuestRead, camera: &Camera) -> Vec<NearbyCaster> {
+    extract_up_to(m, camera, LIMIT)
+}
+
+/// [`extract`], keeping `limit` casters.
+fn extract_up_to(m: &dyn GuestRead, camera: &Camera, limit: usize) -> Vec<NearbyCaster> {
     let planes = planes(camera);
     crate::guest::with_objects(m, |pool| {
         let Ok(objects) = sim_state::objects(pool) else { return vec![] };
-        let mut out = vec![];
+        let mut found: Vec<(f32, NearbyCaster)> = vec![];
         for view in objects {
             let Ok(view) = view else { continue };
             if u32::from(view.id().index()) >= objects::MAX_SLOTS {
                 break;
             }
-            out.extend(candidate(m, pool, view, &planes));
-            if out.len() == LIMIT {
-                break;
+            if let Some(caster) = candidate(m, pool, view, &planes) {
+                found.push((projected_radius(camera, &caster), caster));
             }
         }
-        out
+        // Largest first; pool order among equals.
+        found.sort_by(|a, b| b.0.total_cmp(&a.0));
+        found.truncate(limit);
+        found.into_iter().map(|(_, caster)| caster).collect()
     })
 }
 
@@ -226,6 +248,42 @@ mod tests {
         m.w(HEADERS, h >> 16);
         m.f(BODIES + 0x200, f32::NAN);
         assert!(extract(&m, &cam).is_empty());
+    }
+
+    /// More casters than the limit keep the ones that project largest, not
+    /// the first in pool order.
+    #[test]
+    fn the_largest_projected_casters_are_kept_not_the_first_in_the_pool() {
+        let mut m = Mem::default();
+        camera_record(&mut m, 0x1000);
+        let cam = camera::read(&m, 0x1000).unwrap();
+        m.w(TAG_INSTANCES, 0x2000);
+        m.w(0x2008, 0x3000);
+        m.w(0x3018, 2);
+        m.w(DEFAULT_LIGHTING, 0x4000);
+        let sample = 0x401c;
+        for (offset, value) in [(0xc, -1.0), (0x10, 0.0), (0x14, 0.0), (0x1c, 0.75)] {
+            m.f(sample + offset, value);
+        }
+        // The pool lists the farthest first: slot k is (total - k) units
+        // beyond two units ahead of the eye. Slots stay under 16, where the
+        // test memory's render-state cache begins.
+        let (total, limit) = (6u32, 3usize);
+        let mut handles = vec![];
+        for slot in 0..total {
+            let h = object(&mut m, slot, 0, 1);
+            let body = BODIES + 0x1000 * slot;
+            m.w(body + 4, 1 << 24);
+            m.w(body + 0x14, u32::MAX);
+            m.w(body + 0xa8, 0);
+            m.f(body + 0x30, cam.position[0] + 2.0 + (total - slot) as f32);
+            m.f(body + 0x34, cam.position[1]);
+            m.f(body + 0x38, cam.position[2]);
+            handles.push(h);
+        }
+        let got: Vec<u32> = extract_up_to(&m, &cam, limit).iter().map(|c| c.handle).collect();
+        assert_eq!(got, [handles[5], handles[4], handles[3]], "the three nearest, nearest first");
+        assert_eq!(extract(&m, &cam).len(), total as usize, "under the limit all are kept");
     }
 
     /// A caster far to the side of the retail frustum, inside a wider
