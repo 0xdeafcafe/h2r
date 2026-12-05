@@ -99,10 +99,14 @@ pub struct BodyRig {
     /// the neck's skin meets the torso's. `None` with no such seam: they
     /// fold onto the neck joint.
     pub collar: Option<(u16, V)>,
-    /// Where the eyes sit from the neck node in the head's frame, world
-    /// units: `[forward, up]` ([`BodyRig::eye_of`]). `None` with too little
-    /// head skin: the tuning's `eye_forward` and `eye_above` stand in.
-    pub eye_from_neck: Option<[f32; 2]>,
+    /// The neck node's place in the rest pose (model space: the unit's
+    /// origin, `+x` forward, `+z` up), for the eye's offset from it
+    /// ([`BodyRig::eye_from_camera`]).
+    pub neck_rest: Option<V>,
+    /// The head node's height in the rest pose, the skull's base: skin
+    /// standing above it beside the folded head ([`BodyRig::rises`]) is
+    /// dropped with it. `None` with no head node.
+    pub ceiling: Option<f32>,
     /// Each section's vertices by index, as the near clip skins them;
     /// `None` for one naming no node.
     pub section_skin: Vec<Vec<Option<SkinVertex>>>,
@@ -193,8 +197,9 @@ impl BodyRig {
                 BodyNode { part, parent: parent(i) }
             })
             .collect();
-        let vertices: Vec<(V, [u16; 4], [f32; 4])> = vertices.into_iter().collect();
-        let eye_from_neck = Self::eye_of(&nodes, inverse_rest, &vertices);
+        let find = |want: BodyPart| nodes.iter().position(|n| n.part == Some(want));
+        let neck_rest = find(BodyPart::Neck).or_else(|| find(BodyPart::Head)).and_then(|i| rest_position(inverse_rest.get(i)?));
+        let ceiling = find(BodyPart::Head).and_then(|i| rest_position(inverse_rest.get(i)?)).map(|p| p[2]);
         let mut skin: Vec<SkinVertex> = vertices
             .into_iter()
             .filter_map(|(position, indices, weights)| skin_vertex(inverse_rest, position, indices, weights))
@@ -204,44 +209,22 @@ impl BodyRig {
             skin = skin.into_iter().step_by(step).collect();
         }
         let collar = Self::collar_of(&nodes, &skin);
-        Self { nodes, skin, sections: Vec::new(), parts: Vec::new(), collar, eye_from_neck, section_skin: Vec::new() }
+        Self { nodes, skin, sections: Vec::new(), parts: Vec::new(), collar, neck_rest, ceiling, section_skin: Vec::new() }
     }
 
-    /// Where the eyes sit from the neck node, `[forward, up]` in the rest
-    /// pose (the model faces `+x`, `+z` up), read from the head's own
-    /// skin (the vertices more than half on the head, the helmet among
-    /// them): up, the mean height of that skin over the neck node, about
-    /// the eyes' level; forward, three quarters of the way to its front.
-    /// The head pivots on the neck node with the headset, so these are
-    /// the eye's offset from the pivot in the head's frame. `None` with
-    /// fewer than 8 such vertices, no neck or head node, or an offset
-    /// that is not forward and up.
-    pub fn eye_of(nodes: &[BodyNode], inverse_rest: &[NodeMatrix], vertices: &[(V, [u16; 4], [f32; 4])]) -> Option<[f32; 2]> {
-        let find = |want: BodyPart| nodes.iter().position(|n| n.part == Some(want));
-        let neck = find(BodyPart::Neck).or_else(|| find(BodyPart::Head))?;
-        let pivot = rest_position(inverse_rest.get(neck)?)?;
-        let head: Vec<V> = vertices
-            .iter()
-            .filter(|(_, indices, weights)| {
-                let (mut total, mut on) = (0.0f32, 0.0f32);
-                for (&n, &w) in indices.iter().zip(weights) {
-                    let Some(node) = nodes.get(usize::from(n)).filter(|_| w > 0.0) else { continue };
-                    total += w;
-                    if node.part == Some(BodyPart::Head) {
-                        on += w;
-                    }
-                }
-                on > 0.5 * total
-            })
-            .map(|v| v.0)
-            .collect();
-        if head.len() < 8 {
-            return None;
-        }
-        let front = head.iter().map(|p| p[0] - pivot[0]).fold(f32::NEG_INFINITY, f32::max);
-        let up = head.iter().map(|p| p[2] - pivot[2]).sum::<f32>() / head.len() as f32;
-        let eye = [0.75 * front, up];
-        (eye.iter().all(|c| c.is_finite() && *c > 0.0)).then_some(eye)
+    /// The eye's offset from the neck node, `[forward, up]`, with the
+    /// unit's first-person camera `camera_height` over its origin (the
+    /// biped's standing camera height, `bipd +0x218`, where retail puts
+    /// the first-person camera on the unit's vertical axis): up, that
+    /// height over the neck node; forward, the axis ahead of the neck
+    /// node, none when the node is ahead of it. The head pivots on the
+    /// neck node with the headset, so these are the eye's offset from the
+    /// pivot in the head's frame. `None` with no neck or head node, or a
+    /// camera not above the neck.
+    pub fn eye_from_camera(&self, camera_height: f32) -> Option<[f32; 2]> {
+        let neck = self.neck_rest?;
+        let eye = [(-neck[0]).max(0.0), camera_height - neck[2]];
+        (eye.iter().all(|c| c.is_finite()) && eye[1] > 0.0).then_some(eye)
     }
 
     /// The collar from shared skin: of the skin vertices the head or neck
@@ -310,6 +293,14 @@ impl BodyRig {
         total > 0.0 && hidden > 0.5 * total
     }
 
+    /// Whether a vertex at model-space rest `position` stands above the
+    /// head node ([`BodyRig::ceiling`]): outside the arms' parts the own
+    /// body drops it with the head and the neck. An Elite's armour
+    /// rising beside its head would stand above the eye.
+    pub fn rises(&self, position: V) -> bool {
+        self.ceiling.is_some_and(|c| position[2] > c)
+    }
+
     /// Adds the next section's vertices by index, as [`BodyRig::new`]
     /// takes them, for the near clip.
     pub fn add_section_skin(&mut self, inverse_rest: &[NodeMatrix], vertices: impl IntoIterator<Item = (V, [u16; 4], [f32; 4])>) {
@@ -319,10 +310,25 @@ impl BodyRig {
 
     /// Gives part `part` of section `section` its triangles, the near
     /// clip's cells.
+    /// Its skin becomes the vertices those triangles name (with the
+    /// section's skin known and any named), so its fold and its bounds
+    /// (`vr.body`) are those of what it draws.
     pub fn set_cells(&mut self, section: u16, part: u8, cells: Vec<[u16; 3]>) {
-        if let Some(p) = self.parts.iter_mut().find(|p| p.section == section && p.part == part) {
-            p.cells = cells;
+        let Some(p) = self.parts.iter_mut().find(|p| p.section == section && p.part == part) else { return };
+        if let Some(by_index) = self.section_skin.get(usize::from(section)) {
+            let mut used: Vec<u16> = cells.iter().flatten().copied().collect();
+            used.sort_unstable();
+            used.dedup();
+            let mut skin: Vec<SkinVertex> = used.into_iter().filter_map(|i| by_index.get(usize::from(i)).copied().flatten()).collect();
+            if skin.len() > SKIN_LIMIT {
+                let step = skin.len().div_ceil(SKIN_LIMIT);
+                skin = skin.into_iter().step_by(step).collect();
+            }
+            if !skin.is_empty() {
+                p.skin = skin;
+            }
         }
+        p.cells = cells;
     }
 
     /// The near clip: of each drawn part (not folded away) with cells,
@@ -480,9 +486,12 @@ fn yaw_of(v: V) -> Option<f32> {
 }
 
 /// The eye's offset from the neck pivot, `[forward, up]` in the head's
-/// frame: the rig's own ([`BodyRig::eye_of`]), else the tuning's.
-pub fn eye_from_neck(rig: &BodyRig, t: &OwnBody) -> [f32; 2] {
-    rig.eye_from_neck.unwrap_or([t.eye_forward, t.eye_above])
+/// frame: from the unit's first-person camera height
+/// ([`BodyRig::eye_from_camera`]), else the tuning's. [`pose`] takes it
+/// from the tuning it is given: the caller puts it there
+/// ([`OwnBody::with_eye`]).
+pub fn eye_from_neck(rig: &BodyRig, camera_height: Option<f32>, t: &OwnBody) -> [f32; 2] {
+    camera_height.and_then(|h| rig.eye_from_camera(h)).unwrap_or([t.eye_forward, t.eye_above])
 }
 
 /// The neck pivot under a headset `head` (the eye, its forward and up):
@@ -547,7 +556,8 @@ pub struct Posed {
 /// for the headset:
 ///
 /// 1. each moved by [`place`] (`facing` the unit's forward) to hang from
-///    the neck pivot ([`neck_pivot`], the eye's offset [`eye_from_neck`]);
+///    the neck pivot ([`neck_pivot`], the eye `t.eye_forward` and
+///    `t.eye_above` from it: [`eye_from_neck`]);
 /// 2. its head and neck, and the arms of the sides in `hide_arms` (right,
 ///    left), folded ([`folded`]) where they meet the drawn body: the head
 ///    and neck onto the collar ([`BodyRig::collar_of`]; the neck joint
@@ -563,7 +573,7 @@ pub fn pose(nodes: &mut [NodeMatrix], rig: &BodyRig, facing: V, anchor: &BodyAnc
         return Err(NotPosed::NoNeck);
     }
     let neck = rig.neck().ok_or(NotPosed::NoNeck)?;
-    let pivot = neck_pivot(&anchor.head, eye_from_neck(rig, t));
+    let pivot = neck_pivot(&anchor.head, [t.eye_forward, t.eye_above]);
     let m = place(nodes[neck].position, facing, anchor, pivot, t).ok_or(NotPosed::NoHeading)?;
     let hidden = |i: usize| match rig.nodes[i].part {
         Some(BodyPart::Head | BodyPart::Neck) => true,
@@ -676,8 +686,10 @@ pub struct Report {
     pub heading: Option<V>,
     pub neck_pivot: Option<V>,
     /// The eye's offset from the pivot, `[forward, up]` in the head's
-    /// frame ([`eye_from_neck`]).
+    /// frame ([`eye_from_neck`]), and the unit's first-person camera
+    /// height it came from (`bipd +0x218`; `None`: the tuning's).
     pub eye_from_neck: Option<[f32; 2]>,
+    pub camera_height: Option<f32>,
     /// The neck pivot in eye space (forward, left, up of the head).
     pub neck_pivot_eye: Option<V>,
     /// The sternum: of the drawn vertices whose heaviest node is the

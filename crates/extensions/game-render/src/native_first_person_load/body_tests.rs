@@ -199,6 +199,26 @@ fn the_third_person_bipeds_draw_their_torso_belt_and_legs_and_fold_their_head_an
         let mut rig = body_rig(&geometry).unwrap_or_else(|| panic!("{tag}: no head or neck node"));
         BodyDrops::new(&rig, &geometry).set_cells(&mut rig, &geometry);
         println!("{name} {tag}: {} nodes, {} sections, {} parts", rig.nodes.len(), geometry.sections.len(), rig.parts.len());
+        // The eye from the biped's first-person camera: its standing
+        // camera height (`bipd +0x218`) over the unit's origin.
+        let biped = map
+            .tags()
+            .iter()
+            .filter(|t| t.group.0 == *b"bipd" && t.location.is_some())
+            .find(|t| t.name.as_deref() == Some(tag))
+            .or_else(|| map.tags().iter().find(|t| t.group.0 == *b"bipd" && t.location.is_some() && t.name.as_deref().is_some_and(|n| n.starts_with(tag))))
+            .map(|t| (t.id, t.name.clone().unwrap_or_default()));
+        let camera = biped.as_ref().and_then(|(id, _)| {
+            let bytes = map.read_tag_bytes(*id).ok()?;
+            Some(f32::from_le_bytes(bytes.get(0x218..0x21c)?.try_into().ok()?))
+        });
+        let eye_from_neck = body::eye_from_neck(&rig, camera, &t);
+        println!(
+            "  biped {:?} standing camera {camera:?}, neck {:?}, head node at {:?}, eye from the neck {eye_from_neck:?} (tuning {:?})",
+            biped.as_ref().map(|b| &b.1), rig.neck_rest, rig.ceiling, [t.eye_forward, t.eye_above]
+        );
+        assert!(camera.is_some(), "{tag}: no biped camera height");
+        let t = t.with_eye(eye_from_neck);
         // The sections its third-person object draws.
         let mut drawn_sections = Vec::new();
         for region in &geometry.regions {
@@ -253,6 +273,23 @@ fn the_third_person_bipeds_draw_their_torso_belt_and_legs_and_fold_their_head_an
                 }
                 seen.extend(by.keys().cloned());
                 lowest = lowest.min(part.eye_min.map_or(f32::INFINITY, |m| m[2]));
+                // What rises above the eye: the vertices by their heaviest
+                // node, in eye space (forward, left, up).
+                let mut above: Vec<(f32, String, [f32; 3])> = Vec::new();
+                for v in &rig_part.skin {
+                    let q = drawn(&BodyRig { skin: vec![*v], ..BodyRig::default() }, &nodes)[0];
+                    let e = sub3(q, head.position);
+                    let in_eye = [e[1], -e[0], e[2]];
+                    if in_eye[2] >= 0.0 {
+                        let k = (0..usize::from(v.count)).max_by(|&a, &b| v.influences[a].1.total_cmp(&v.influences[b].1)).unwrap();
+                        let node = usize::from(v.influences[k].0);
+                        above.push((in_eye[2], geometry.nodes[node].name.clone().unwrap_or_else(|| format!("#{node}")), in_eye));
+                    }
+                }
+                above.sort_by(|a, b| b.0.total_cmp(&a.0));
+                for (_, node, e) in above.iter().take(8) {
+                    println!("    above the eye: node {node} region {}/{} eye {e:?}", part.region, part.permutation);
+                }
                 assert!(part.eye_max.is_some_and(|m| m[2] < 0.0), "{tag}: a drawn part reaches above the eye: {:?}", part.eye_max);
             }
         }
@@ -300,7 +337,6 @@ fn the_third_person_bipeds_draw_their_torso_belt_and_legs_and_fold_their_head_an
         // and looking down, the nearest drawn torso vertex is the chest's
         // front, ahead of the pivot along the heading and below it, not the
         // neck's opening or a shoulder's top.
-        println!("  eye from the neck {:?} (tuning {:?})", rig.eye_from_neck, [t.eye_forward, t.eye_above]);
         let heading = [0.0, 1.0, 0.0];
         for pitch in [0.0f32, 60.0, 80.0] {
             let (s, c) = pitch.to_radians().sin_cos();
@@ -343,6 +379,10 @@ fn the_third_person_bipeds_draw_their_torso_belt_and_legs_and_fold_their_head_an
             println!("    {} vertices within near_eye", close.len());
             assert!(pivot[0] < 0.0, "{tag}: at {pitch} the pivot {pivot:?} is not behind the eye");
             assert!(nearest > 0.15 / 3.048, "{tag}: at {pitch} degrees a drawn vertex {nearest} from the eye");
+            if pitch >= 60.0 {
+                assert!(seen.clipped < 20, "{tag}: at {pitch} the near clip cuts {} triangles", seen.clipped);
+                assert!(seen.sternum_angle.is_some_and(|a| a < 90.0), "{tag}: at {pitch} the sternum at {:?} degrees", seen.sternum_angle);
+            }
             if pitch < 60.0 {
                 continue;
             }

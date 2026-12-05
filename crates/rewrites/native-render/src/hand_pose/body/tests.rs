@@ -278,6 +278,34 @@ fn the_near_clip_cuts_the_triangles_that_reach_the_eye_and_moves_nothing() {
     assert!(r.nearest_drawn.is_some_and(|n| n >= t.near_eye), "{:?}", r.nearest_drawn);
 }
 
+/// Skin standing above the head node in the rest pose rises beside the
+/// head, above the eye: the loader drops it with the head. A part's
+/// skin is what its triangles draw once its cells are set.
+#[test]
+fn skin_above_the_head_node_rises_and_a_parts_skin_is_what_it_draws() {
+    let mut rig = rig_with_parts();
+    assert_eq!(rig.ceiling, Some(SKELETON[HEAD].2[2]));
+    assert!(rig.rises([5.0, 5.1, 0.59]));
+    assert!(!rig.rises([5.0, 5.1, 0.57]));
+    assert!(!BodyRig::default().rises([0.0, 0.0, 9.0]), "no head node, no ceiling");
+    let inverse: Vec<NodeMatrix> = SKELETON.iter().map(|(_, _, p)| at([-p[0], -p[1], -p[2]])).collect();
+    let one = |i: usize| -> (V, [u16; 4], [f32; 4]) {
+        let p = SKELETON[i].2;
+        ([p[0] + 0.01, p[1], p[2]], [i as u16, u16::MAX, u16::MAX, u16::MAX], [1.0, 0.0, 0.0, 0.0])
+    };
+    rig.add_section_skin(&inverse, (0..SKELETON.len()).map(one));
+    // The torso and leg part draws only the pelvis, thigh and calf.
+    rig.set_cells(0, 0, vec![[PELVIS as u16, 13, 14]]);
+    let part = &rig.parts[0];
+    assert_eq!(part.skin.len(), 3);
+    for (v, node) in part.skin.iter().zip([PELVIS, 13, 14]) {
+        assert_eq!(v.influences[0].0, node as u16);
+    }
+    // Cells naming no skin leave the part's own.
+    rig.set_cells(0, 1, Vec::new());
+    assert_eq!(rig.parts[2].skin.len(), 3);
+}
+
 #[test]
 fn follow_height_zero_keeps_the_body_on_the_sims_feet() {
     // A body with no skin near the eye: only the ankle's vertex.
@@ -521,10 +549,8 @@ fn looking_down(down: f32) -> BodyAnchor {
 #[test]
 fn the_body_hangs_upright_from_the_neck_the_head_pivots_on() {
     // A skin far below the eye.
-    let mut rig = rig_with(vec![(SKELETON[L_ANKLE].2, [L_ANKLE as u16, 0, 0, 0], [1.0, 0.0, 0.0, 0.0])]);
-    rig.eye_from_neck = Some([0.03, 0.036]);
-    let t = OwnBody::default();
-    assert_eq!(eye_from_neck(&rig, &t), [0.03, 0.036]);
+    let rig = rig_with(vec![(SKELETON[L_ANKLE].2, [L_ANKLE as u16, 0, 0, 0], [1.0, 0.0, 0.0, 0.0])]);
+    let t = OwnBody::default().with_eye([0.03, 0.036]);
     let mut previous: Option<V> = None;
     for down in [0.0f32, 60.0, 80.0] {
         let a = looking_down(down);
@@ -547,30 +573,27 @@ fn the_body_hangs_upright_from_the_neck_the_head_pivots_on() {
         }
         previous = Some(back);
     }
-    // With no offset of its own, the rig takes the tuning's.
-    let bare = rig_with(Vec::new());
-    assert_eq!(bare.eye_from_neck, None);
-    assert_eq!(eye_from_neck(&bare, &t), [t.eye_forward, t.eye_above]);
 }
 
-/// The eye's offset from the neck node comes from the head's own skin in
-/// the rest pose: up, the mean height of the vertices more than half on
-/// the head over the neck node; forward, three quarters of the way to
-/// their front. Fewer than 8 such vertices give none.
+/// The eye's offset from the neck node comes from the unit's first-person
+/// camera, its standing camera height over the origin on the vertical
+/// axis: up, that height over the neck node; forward, the axis ahead of
+/// the neck node (none here: the skeleton stands at +x 5). A camera not
+/// above the neck, or none, gives the tuning's.
 #[test]
-fn the_eye_sits_forward_of_and_above_the_neck_by_the_heads_skin() {
-    let neck = SKELETON[NECK].2;
-    let head_vertex = |dx: f32, dz: f32| ([neck[0] + dx, neck[1], neck[2] + dz], [HEAD as u16, SPINE1 as u16, 0, 0], [0.8, 0.2, 0.0, 0.0]);
-    let mut skin: Vec<(V, [u16; 4], [f32; 4])> = (0..8).map(|k| head_vertex(0.01 * k as f32, 0.02 + 0.01 * k as f32)).collect();
-    // Half on the head is not the head's; nor is a chest vertex.
-    skin.push(([neck[0] + 1.0, neck[1], neck[2] + 1.0], [HEAD as u16, SPINE1 as u16, 0, 0], [0.5, 0.5, 0.0, 0.0]));
-    skin.push(one_of(SPINE1));
-    let rig = rig_with(skin.clone());
-    let [forward, up] = rig.eye_from_neck.unwrap();
-    assert!((forward - 0.75 * 0.07).abs() < 1e-5, "{forward}");
-    assert!((up - (0.02 + 0.035)).abs() < 1e-5, "{up}");
-    let few = rig_with(skin[1..].iter().take(6).copied().collect());
-    assert_eq!(few.eye_from_neck, None);
+fn the_eye_sits_at_the_units_camera_height_over_the_neck() {
+    let rig = rig();
+    assert!(near(rig.neck_rest.unwrap(), SKELETON[NECK].2, 1e-6));
+    let t = OwnBody::default();
+    let [forward, up] = eye_from_neck(&rig, Some(0.64), &t);
+    assert!(forward == 0.0 && (up - 0.09).abs() < 1e-5, "{forward} {up}");
+    assert_eq!(eye_from_neck(&rig, Some(0.5), &t), [t.eye_forward, t.eye_above]);
+    assert_eq!(eye_from_neck(&rig, None, &t), [t.eye_forward, t.eye_above]);
+    // A neck behind the origin's axis puts the eye ahead of it.
+    let mut behind = rig.clone();
+    behind.neck_rest = Some([-0.02, 0.0, 0.55]);
+    let [forward, _] = behind.eye_from_camera(0.64).unwrap();
+    assert!((forward - 0.02).abs() < 1e-6);
 }
 
 fn one_of(i: usize) -> (V, [u16; 4], [f32; 4]) {
@@ -588,14 +611,14 @@ fn the_report_gives_the_pivot_and_the_sternum_in_eye_space() {
     let belly = ([neck[0] + 0.06, neck[1], SKELETON[PELVIS].2[2]], [PELVIS as u16, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]);
     let vertices = vec![one_of(PELVIS), one_of(L_ANKLE), chest, belly, one_of(SPINE1)];
     let mut rig = rig_with(vertices.clone());
-    rig.eye_from_neck = Some([0.03, 0.036]);
+    let t = OwnBody::default().with_eye([0.03, 0.036]);
     let inverse: Vec<NodeMatrix> = SKELETON.iter().map(|(_, _, p)| at([-p[0], -p[1], -p[2]])).collect();
     rig.add_part(&inverse, 0, 0, vertices);
     rig.sections = vec!["body/base/4".into()];
     for down in [0.0f32, 80.0] {
         let a = looking_down(down);
         let mut nodes = pose_nodes();
-        let posed = pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &a, [true, true], &OwnBody::default()).unwrap();
+        let posed = pose(&mut nodes, &rig, [1.0, 0.0, 0.0], &a, [true, true], &t).unwrap();
         let mut r = Report { neck_pivot: Some(posed.pivot), ..Report::default() };
         describe(&mut r, &rig, &pose_nodes(), &nodes, &a.head, a.heading, OwnBody::default().near_eye, &[]);
         let p = r.neck_pivot_eye.unwrap();

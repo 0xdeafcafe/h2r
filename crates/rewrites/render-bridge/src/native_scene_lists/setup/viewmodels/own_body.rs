@@ -10,6 +10,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use super::*;
 use native_render::hand_pose::body::Report;
 
+/// A biped's standing camera height (`bipd +0x218`): the first-person
+/// camera's height over the unit's origin.
+const STANDING_CAMERA_HEIGHT: u32 = 0x218;
+
 /// The own body drawn this extract: its model and the move that took the
 /// unit's pose under the headset.
 pub(super) struct Drawn {
@@ -246,7 +250,16 @@ fn pose_body(
     }
     let facing = m.vec3(at(unit_body, 0x70)?)?;
     let hide_arms = [placement.arm_drawn(false), placement.arm_drawn(true)];
-    let eye = hand_pose::body::eye_from_neck(rig, t);
+    // The eye's offset from the neck: from the biped's standing camera
+    // height (`bipd +0x218`), retail's first-person camera over the
+    // unit's origin, else the tuning's.
+    let camera = tag(m, tags, m.u32(unit_body)?)
+        .and_then(|d| Ok(m.f32(at(d, STANDING_CAMERA_HEIGHT)?)?))
+        .ok()
+        .filter(|h| h.is_finite() && *h > 0.0 && *h < 4.0);
+    let eye = hand_pose::body::eye_from_neck(rig, camera, t);
+    let t = &t.with_eye(eye);
+    report.camera_height = camera;
     report.eye_from_neck = Some(eye);
     report.neck_pivot = Some(hand_pose::body::neck_pivot(&anchor.head, eye));
     let posed = match hand_pose::body::pose(&mut nodes, rig, facing, &anchor, hide_arms, t) {

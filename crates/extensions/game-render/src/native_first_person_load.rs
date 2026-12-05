@@ -715,7 +715,10 @@ fn section_skin(section: &tags::model::Section) -> impl Iterator<Item = ([f32; 3
 /// The triangles a body model (one with a [`body_rig`]) does not draw:
 /// each with a vertex [`BodyRig::drops`](native_render::hand_pose::body::BodyRig::drops)
 /// names, mostly on the head and neck (and, outside the arms' parts, the
-/// arms), which the own body folds to points with no axes. The first
+/// arms), which the own body folds to points with no axes, or, outside
+/// the arms' parts, standing above the head node in the rest pose
+/// ([`BodyRig::rises`](native_render::hand_pose::body::BodyRig::rises)):
+/// an Elite's armour beside its head, above the eye. The first
 /// person set loads a body model only as the VR own body, so its head
 /// draws in no other view.
 pub(crate) struct BodyDrops {
@@ -729,7 +732,7 @@ impl BodyDrops {
         let sections = geometry
             .sections
             .iter()
-            .map(|section| section_skin(section).map(|(_, n, w)| (rig.drops(n, w, true), rig.drops(n, w, false))).collect())
+            .map(|section| section_skin(section).map(|(at, n, w)| (rig.drops(n, w, true), rig.rises(at) || rig.drops(n, w, false))).collect())
             .collect();
         let arm_parts = rig.parts.iter().filter(|p| rig.arm_part(p.section, p.part)).map(|p| (p.section, p.part)).collect();
         BodyDrops { sections, arm_parts }

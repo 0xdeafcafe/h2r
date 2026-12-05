@@ -549,8 +549,8 @@ pub struct OwnBody {
     /// retail's look-down body is during placement.
     pub enabled: bool,
     /// How far forward of the neck pivot the eyes sit in the head's frame
-    /// (0.0295 is 9 cm), for a model whose head skin does not give it
-    /// (`BodyRig::eye_of`).
+    /// (0.0295 is 9 cm), for a unit whose first-person camera height does
+    /// not give it (`BodyRig::eye_from_camera`).
     pub eye_forward: f32,
     /// And how far above it (0.0361 is 11 cm).
     pub eye_above: f32,
@@ -571,6 +571,11 @@ impl Default for OwnBody {
 }
 
 impl OwnBody {
+    /// This tuning with the eye `[forward, up]` from the neck pivot.
+    pub fn with_eye(&self, eye: [f32; 2]) -> Self {
+        Self { eye_forward: eye[0], eye_above: eye[1], ..*self }
+    }
+
     fn check(&self) -> Result<(), String> {
         let non_negative = [
             ("own_body.eye_forward", self.eye_forward),

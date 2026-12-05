@@ -101,6 +101,9 @@ pub struct VrBodyReply {
     /// The eye's offset from the neck pivot, `[forward, up]` in the
     /// head's frame, world units.
     pub eye_from_neck: Option<[f32; 2]>,
+    /// The biped's standing camera height (`bipd +0x218`) the offset came
+    /// from; null: the tuning's.
+    pub camera_height: Option<f32>,
     /// The neck pivot in eye space (forward, left, up of the head).
     pub neck_pivot_eye: Option<[f32; 3]>,
     /// The sternum (the drawn torso vertex farthest along the heading
