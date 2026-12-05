@@ -113,13 +113,57 @@ pub struct SunLight {
 }
 
 /// A placed light that may have been in the bake: a sphere with linear
-/// radial falloff (the split's hypothesis, `solver::lamp`), grouped by its
-/// definition.
+/// radial falloff, or a frustum ([`Cone`]), both the split's hypotheses
+/// (`solver::lamp`), grouped by their definition. A cone's `radius` is its
+/// cutoff and only bounds the search; [`Cone::profile`] decides the share.
 #[derive(Clone, Copy, Debug)]
 pub struct PointLight {
     pub position: V3,
     pub radius: f32,
     pub definition: u32,
+    pub cone: Option<Cone>,
+}
+
+/// A frustum light's volume, posed as retail poses it
+/// (`engine::render::light_gather::volume`, `0x000c1a80`): from the light's
+/// position along `axis`, out to `cutoff` depth, with a half extent at depth
+/// `z` of `slopes * z + near_extent` along `right` and `up`. Inside it the
+/// light is full to `falloff` and fades linearly to zero at `cutoff`; that
+/// fade is the hypothesis (retail draws it from an attenuation volume),
+/// the fit tests it.
+#[derive(Clone, Copy, Debug)]
+pub struct Cone {
+    /// Unit vectors: where the light faces, and across it.
+    pub axis: V3,
+    pub right: V3,
+    pub up: V3,
+    /// Half extent per unit depth, along `right` and `up`.
+    pub slopes: [f32; 2],
+    /// Half extent at the light, along `right` and `up`.
+    pub near_extent: [f32; 2],
+    pub falloff: f32,
+    pub cutoff: f32,
+}
+
+impl Cone {
+    /// The share of unit strength at `offset`, the receiver's position less
+    /// the light's: `None` behind the light, past the cutoff or outside the
+    /// frustum's sides.
+    pub fn profile(&self, offset: V3) -> Option<f32> {
+        let z = dot(offset, self.axis);
+        if !(z > 0.0 && z < self.cutoff) {
+            return None;
+        }
+        let side = |v: V3, i: usize| dot(offset, v).abs() <= self.slopes[i] * z + self.near_extent[i];
+        if !(side(self.right, 0) && side(self.up, 1)) {
+            return None;
+        }
+        Some(if z <= self.falloff {
+            1.0
+        } else {
+            (self.cutoff - z) / (self.cutoff - self.falloff)
+        })
+    }
 }
 
 /// What the level is lit by, before the fit gives each group a strength.

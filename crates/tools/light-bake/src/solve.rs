@@ -8,7 +8,7 @@
 //! radiance out (cosine-weighted rays carry the 1/pi). A receiver's value
 //! is its direct light plus the same gather.
 use super::transport::{Transport, sender, weight};
-use super::transport::{oct_decode, par_map, point_share, sun_share};
+use super::transport::{light_share, oct_decode, par_map, sun_share};
 use super::{Group, Sources, V3, World, add, mul, scale};
 
 /// Convergence: the largest change in a pass under this share of the
@@ -90,7 +90,7 @@ impl Direct {
                     lights
                         .iter()
                         .filter_map(|l| {
-                            point_share(world, l.position, l.radius, r.position, r.normal)
+                            light_share(world, l, r.position, r.normal)
                         })
                         .sum()
                 });
