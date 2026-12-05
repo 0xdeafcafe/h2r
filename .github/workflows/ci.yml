@@ -70,10 +70,17 @@ jobs:
           -A clippy::needless_range_loop -A clippy::identity_op
           -A clippy::chunks_exact_to_as_chunks -A clippy::manual_is_multiple_of
           -A clippy::large_enum_variant -A clippy::collapsible_if
+      # The tests run as agents run them: `cargo xtask test` over nextest, a
+      # process per test and named gaps panicking (H2_GAPS=panic). One
+      # process per binary, as plain `cargo test` runs them, lets tests that
+      # hold global state (Dear ImGui's context, the hook tables) trip each other.
+      - name: Install nextest
+        if: ${{ !cancelled() }}
+        run: curl -LsSf https://get.nexte.st/0.9/mac | tar zxf - -C "${CARGO_HOME:-$HOME/.cargo}/bin"
       # Runs after a clippy failure too, so one push reports both.
       - name: Test
         if: ${{ !cancelled() }}
-        run: cargo test --locked --workspace --no-fail-fast
+        run: cargo xtask test --all --no-ledger
 
   # The browser builds compile for wasm32 (docs/runtime/web-runtime/wasm32-port.md,
   # docs/apps/studio-web/web-editor.md): the game crates the site runs, the site's

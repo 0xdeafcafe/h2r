@@ -692,7 +692,7 @@ pub fn light_share(world: &World, light: &PointLight, p: V3, n: V3) -> Option<f3
     let profile = cone.profile(scale(d, -1.0))?;
     let l = scale(d, 1.0 / distance);
     let facing = dot(n, l);
-    (facing > 0.0 && !world.blocked(o, l, distance)).then(|| facing * profile)
+    (facing > 0.0 && !world.blocked(o, l, distance)).then_some(facing * profile)
 }
 
 /// A point light's unit-strength share at a surface point: linear radial
