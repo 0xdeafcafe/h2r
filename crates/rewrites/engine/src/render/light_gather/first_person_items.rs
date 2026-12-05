@@ -411,20 +411,34 @@ pub fn make(m: &dyn GuestMemory, mode: u32) -> Result<Items> {
     let writes = prologue(m)?;
     let mut list = List::read(m, 0)?;
     list.layers = 0;
-    record_loop(m, mode, writes, list, m.u32(SORTED_COUNT)?, None, None)
+    let lists = Lists::Guest { list, sorted_at: m.u32(SORTED_ENTRIES)? };
+    record_loop(m, mode, writes, lists, m.u32(SORTED_COUNT)?, None, None)
 }
+
+/// Where the record loop appends its items and sorted entries.
+enum Lists {
+    /// The guest's scene list 0 ([`LIST`]) as it stands and the sorted
+    /// list's entries ([`SORTED_ENTRIES`]): the appends are writes there.
+    Guest { list: List, sorted_at: u32 },
+    /// The world objects' walk's own: no scene list and no sorted list in
+    /// guest memory. A part's draw is its [`Made`] (no list item, its
+    /// sorted entry counted from 0 and keyed, never written), and the
+    /// loop's layers are those of the parts a list would take.
+    Own,
+}
+
 
 /// The record loop's writes and appends (`0x0003fe48`..`0x0003ff93`),
 /// after the prologue's writes and the first-person effects
 /// (`super::first_person_effects`) are in memory: list 0 and the sorted
 /// list as they left them.
 pub fn records(m: &dyn GuestMemory, mode: u32) -> Result<Items> {
-    record_loop(m, mode, Writes::new(), List::read(m, 0)?, m.u32(SORTED_COUNT)?, None, None)
+    record_loop(m, mode, Writes::new(), Lists::Guest { list: List::read(m, 0)?, sorted_at: m.u32(SORTED_ENTRIES)? }, m.u32(SORTED_COUNT)?, None, None)
 }
 
 /// The same item walk using the native renderer's mounted section parts.
 pub fn mounted_records(m: &dyn GuestMemory, mode: u32, mounted: &MountedParts) -> Result<Items> {
-    record_loop(m, mode, Writes::new(), List::read(m, 0)?, m.u32(SORTED_COUNT)?, Some(Mounted::Map(mounted)), None)
+    record_loop(m, mode, Writes::new(), Lists::Guest { list: List::read(m, 0)?, sorted_at: m.u32(SORTED_ENTRIES)? }, m.u32(SORTED_COUNT)?, Some(Mounted::Map(mounted)), None)
 }
 
 /// [`mounted_records`] with each model's sections from `of` (by model
@@ -432,13 +446,20 @@ pub fn mounted_records(m: &dyn GuestMemory, mode: u32, mounted: &MountedParts) -
 /// whose models one_frame mounts and never makes resident in the guest's
 /// geometry cache. A model `of` does not hold makes no items. `view`: the
 /// view's globals as the walk publishes them; `None` reads the guest's.
+///
+/// The walk keeps its own lists ([`Lists::Own`]): it never reads or
+/// writes scene list 0 (`0x004c1a48`), the sorted list's count
+/// (`0x004b6280`) or its entries (`[0x004b6288]`). What the guest left in
+/// them changes no part, layer or key the walk answers: a list item's
+/// index and the entries' addresses are the guest's draw's alone, and
+/// the walk's draws are its parts.
 pub fn mounted_records_by<'a>(
     m: &dyn GuestMemory,
     mode: u32,
     of: &(dyn Fn(u32) -> Option<&'a [SectionParts]> + 'a),
     view: Option<ItemView>,
 ) -> Result<Items> {
-    record_loop(m, mode, Writes::new(), List::read(m, 0)?, m.u32(SORTED_COUNT)?, Some(Mounted::By(of)), view)
+    record_loop(m, mode, Writes::new(), Lists::Own, 0, Some(Mounted::By(of)), view)
 }
 
 /// The group data of the record writer (`0x004c152c`, `0x24` a group): its
@@ -649,7 +670,7 @@ fn record_loop(
     m: &dyn GuestMemory,
     mode: u32,
     writes: Writes,
-    mut list: List,
+    mut lists: Lists,
     sorted_count: u32,
     mounted: Option<Mounted<'_, '_>>,
     item_view: Option<ItemView>,
@@ -657,7 +678,8 @@ fn record_loop(
     let mut out = Items { writes, ..Items::default() };
     let filter = filter(mode);
     let mut sorted = sorted_count;
-    let sorted_at = m.u32(SORTED_ENTRIES)?;
+    // The layers of the parts the walk's own list would take.
+    let mut own_layers = 0;
     let camo = item_view.map(|v| v.camo);
     let ItemView { screen_scale: screen, position: view, forward, .. } = match item_view {
         Some(item_view) => item_view,
@@ -833,17 +855,24 @@ fn record_loop(
                 layers,
                 key: None,
             };
-            if layers & 0xffff_7fff != 0 && list.count < list.capacity {
-                made.item = Some(list.count as u32);
-                // 0x0003b9d0 with the and-mask -1 and the or-mask 0.
-                list.append(&mut out.writes, shader, level, layers, argument);
+            match &mut lists {
+                Lists::Guest { list, .. } => {
+                    if layers & 0xffff_7fff != 0 && list.count < list.capacity {
+                        made.item = Some(list.count as u32);
+                        // 0x0003b9d0 with the and-mask -1 and the or-mask 0.
+                        list.append(&mut out.writes, shader, level, layers, argument);
+                    }
+                }
+                Lists::Own => {
+                    if layers & 0xffff_7fff != 0 {
+                        own_layers |= layers;
+                    }
+                }
             }
             if layers & 0x8000 != 0 && sorted < SORTED_CAPACITY {
                 // 0x0001e2d0, then the fill.
-                let entry = sorted_at.wrapping_add(sorted * SORTED_ENTRY);
                 made.sorted = Some(sorted);
                 sorted += 1;
-                out.writes.word(SORTED_COUNT, sorted);
                 let flags = m.u8(tag_data(m, shader)?.wrapping_add(0x16))?;
                 let d = [
                     scratch.centre[0] - view[0],
@@ -857,6 +886,12 @@ fn record_loop(
                     depth,
                     centre: scratch.centre,
                 });
+                let &Lists::Guest { sorted_at, .. } = &lists else {
+                    out.made.push(made);
+                    continue;
+                };
+                let entry = sorted_at.wrapping_add(made.sorted.unwrap_or_default() * SORTED_ENTRY);
+                out.writes.word(SORTED_COUNT, sorted);
                 out.writes.word(entry + 0x24, shader);
                 out.writes.word(entry + 0x28, argument);
                 out.writes.word(entry, sorted_class(flags));
@@ -871,7 +906,10 @@ fn record_loop(
             out.made.push(made);
         }
     }
-    out.layers = list.layers;
+    out.layers = match lists {
+        Lists::Guest { list, .. } => list.layers,
+        Lists::Own => own_layers,
+    };
     Ok(out)
 }
 
@@ -1022,6 +1060,27 @@ mod tests {
         assert_eq!(mounted_records_by(&m, 0, &of, view(off)).unwrap().made[0].layers, 0x4_8008);
         let none = Camo { index: NONE, ..lifted };
         assert_eq!(mounted_records_by(&m, 0, &of, view(none)).unwrap().made[0].layers, 0x4_8008);
+    }
+
+    /// The world objects' walk keeps its own lists: what the guest left in
+    /// scene list 0 (`0x004c1a48`: room for items here) and the sorted
+    /// list (`0x004b6280`: five entries taken) changes nothing. It writes
+    /// nothing, takes no list item, and still gives each part its layers
+    /// and a layer-15 part its sorted index, counted from 0, and its key.
+    #[test]
+    fn the_world_walk_reads_no_guest_list() {
+        let sections = part();
+        let of = |_: u32| Some(sections.as_slice());
+        let mut m = world_record(MAIN_GROUP, 0, 0xff, 0x8008);
+        m.put_u32(LIST, 0x100).put_u32(LIST + 0x14, 0x0100_b000).map(0x0100_b000, 0x100);
+        m.put_u32(SORTED_COUNT, 5);
+        let items = mounted_records_by(&m, 0, &of, None).unwrap();
+        assert!(items.writes.is_empty(), "no list or sorted write");
+        assert_eq!(items.made.len(), 1);
+        let made = items.made[0];
+        assert_eq!((made.layers, made.item, made.sorted), (0x8008, None, Some(0)));
+        assert!(made.key.is_some_and(|k| k.class == sorted_class(0)));
+        assert_eq!(items.layers, 0x8008, "the layers a list would take");
     }
 
     /// Groups of cookie 1 whose rectangles do not overlap share one entry

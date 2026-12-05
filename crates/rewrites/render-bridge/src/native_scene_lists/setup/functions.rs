@@ -9,10 +9,18 @@
 //! answers false. The draw has no guest memory, so the setup evaluates
 //! the names the object's parts' shaders carry and the lighting copy
 //! holds the values ([`frame_scene::Lighting::functions`]).
+//!
+//! The frame path's walk evaluates nothing: the evaluator reads the
+//! game's state (game time, globals, script values, device groups), so
+//! the sim evaluates each published object's names at publish
+//! (`publish_answers::functions`) and the walk takes the names its parts'
+//! shaders read from those answers ([`fill`] with the records). The names
+//! published are a superset of the walk's: every shader the object's
+//! records can draw with (`publish_answers::object_shaders`).
 
 use ::sim_objects::functions::evaluator::{Env, Memory};
 use engine::sim_objects::functions::arm::function_answer;
-use frame_scene::FunctionValues;
+use frame_scene::{FunctionAnswer, FunctionValues, ObjectRecords};
 
 use super::*;
 
@@ -32,10 +40,10 @@ const PROPERTY_STRIDE: u32 = 0x14;
 /// has no reader, and every value is the one it computes at `0x1f80`.
 /// At `0x1f80` itself the evaluator declines every call as a float
 /// state, and no object's function values were given.
-const ENV: Env = Env { mxcsr: 0x1fa0, x87_control: 0x027f, x87_ready: true };
+pub(super) const ENV: Env = Env { mxcsr: 0x1fa0, x87_control: 0x027f, x87_ready: true };
 
 /// Guest memory as the evaluator reads it.
-struct Read<'a>(&'a dyn GuestMemory);
+pub(super) struct Read<'a>(pub &'a dyn GuestMemory);
 
 impl Memory for Read<'_> {
     fn u32(&self, at: u32) -> Option<u32> {
@@ -52,7 +60,7 @@ impl Memory for Read<'_> {
 /// The non-zero function inputs of the properties of `shader` (a tag
 /// datum): the names `0x0001b230` asks the callback. A shader whose
 /// blocks do not read names none.
-fn names(m: &dyn GuestMemory, tags: u32, shader: u32, out: &mut Vec<u32>) {
+pub(super) fn names(m: &dyn GuestMemory, tags: u32, shader: u32, out: &mut Vec<u32>) {
     let mut walk = || -> Result<()> {
         let root = tag(m, tags, shader)?;
         let (count, block) = (m.u32(at(root, POSTPROCESS)?)?, m.u32(at(root, POSTPROCESS + 4)?)?);
@@ -81,11 +89,70 @@ fn names(m: &dyn GuestMemory, tags: u32, shader: u32, out: &mut Vec<u32>) {
 /// lighting whose callback is not `0x000be8b0`, the table stays empty and
 /// the draws read game-time properties only. A name the evaluator
 /// declines is left out, and its draw is refused by name.
-pub(super) fn fill(m: &dyn GuestMemory, tags: u32, models: &mut [ModelSections]) {
+///
+/// `published`: the frame path's records. The values are then the
+/// answers the sim published for the lighting's object
+/// (`publish_answers::functions`), never the evaluator's, and `m` gives the
+/// shaders' tags only; a name the sim declined or did not publish is left
+/// out (logged once).
+pub(super) fn fill(m: &dyn GuestMemory, tags: u32, published: Option<&ObjectRecords>, models: &mut [ModelSections]) {
     for (frame, _, sections) in models {
         let Some(lighting) = frame.lighting.as_mut() else { continue };
         let shaders: Vec<u32> = sections.iter().flat_map(|s| &s.parts).map(|part| part.shader).collect();
-        give(m, tags, &shaders, lighting);
+        let Some(records) = published else {
+            give(m, tags, &shaders, lighting);
+            continue;
+        };
+        if lighting.word(4) != CALLBACK {
+            continue;
+        }
+        let mut wanted = Vec::new();
+        for &shader in &shaders {
+            names(m, tags, shader, &mut wanted);
+        }
+        if wanted.is_empty() {
+            continue;
+        }
+        let object = lighting.word(0);
+        lighting.functions = take(records, object, &wanted);
+    }
+}
+
+/// `names`' values for `object` from what the sim published, and the zero
+/// name, as [`evaluate`] gives them.
+fn take(records: &ObjectRecords, object: u32, names: &[u32]) -> FunctionValues {
+    let mut values = FunctionValues::default();
+    let published = records.functions(object);
+    for &name in std::iter::once(&0).chain(names) {
+        match published.and_then(|f| f.get(name)) {
+            Some(FunctionAnswer::Value(value)) => {
+                values.insert(name, value);
+            }
+            Some(FunctionAnswer::Declined(why)) => {
+                if logging::once::first(format_args!("object function declined\0{name:#x}\0{why}")) {
+                    logging::warn!(target: "object_functions", "name {name:#010x} declined: {why}");
+                }
+            }
+            None => {
+                if logging::once::first(format_args!("object function unpublished\0{name:#x}")) {
+                    logging::warn!(
+                        target: "object_functions",
+                        "name {name:#010x} of {object:#010x}: not published with the object (a shader the publish did not name)"
+                    );
+                }
+            }
+        }
+    }
+    values
+}
+
+/// The function overlay's value of `name` on the frame path: the answer
+/// the sim published for `object`. `Err` names why there is none.
+pub(super) fn published_value(records: &ObjectRecords, object: u32, name: u32) -> std::result::Result<f32, &'static str> {
+    match records.functions(object).and_then(|f| f.get(name)) {
+        Some(FunctionAnswer::Value(value)) => Ok(value),
+        Some(FunctionAnswer::Declined(why)) => Err(why),
+        None => Err("not published"),
     }
 }
 
@@ -200,5 +267,43 @@ mod tests {
         names(&memory(), 0x1000, 0x8000_0001, &mut out);
         names(&Words(Vec::new()), 0x1000, 0x8000_0000, &mut out);
         assert!(out.is_empty());
+    }
+
+    const OBJECT: u32 = 0x7100_0004;
+
+    fn published() -> ObjectRecords {
+        let answers = frame_scene::ObjectFunctions::new(vec![
+            (0, FunctionAnswer::Value(1.0)),
+            (7, FunctionAnswer::Value(0.5)),
+            (9, FunctionAnswer::Declined("script")),
+            (11, FunctionAnswer::Value(0.75)),
+        ]);
+        ObjectRecords::new(frame_scene::ViewRecord::default(), Vec::new()).with_functions(vec![(OBJECT, answers)])
+    }
+
+    /// The frame path's walk takes each name its parts' shaders read, and
+    /// the zero name, from what the sim published: a value as published,
+    /// a declined name left out, a name the sim did not publish left out,
+    /// and a published name no shader reads not given.
+    #[test]
+    fn the_frame_paths_values_are_the_published_answers_not_the_evaluators() {
+        let mut wanted = Vec::new();
+        names(&memory(), 0x1000, 0x8000_0000, &mut wanted);
+        wanted.push(13);
+        let values = take(&published(), OBJECT, &wanted);
+        assert_eq!(values.get(0), Some(1.0));
+        assert_eq!(values.get(7), Some(0.5));
+        assert_eq!(values.get(9), None, "declined at publish");
+        assert_eq!(values.get(13), None, "not published");
+        assert_eq!(values.get(11), None, "published, but no part's shader reads it");
+        assert!(take(&published(), OBJECT + 1, &wanted).is_empty(), "an object published without answers");
+    }
+
+    #[test]
+    fn the_function_overlays_value_on_the_frame_path_is_the_published_answer() {
+        assert_eq!(published_value(&published(), OBJECT, 7), Ok(0.5));
+        assert_eq!(published_value(&published(), OBJECT, 9), Err("script"));
+        assert_eq!(published_value(&published(), OBJECT, 13), Err("not published"));
+        assert_eq!(published_value(&published(), OBJECT + 1, 7), Err("not published"));
     }
 }

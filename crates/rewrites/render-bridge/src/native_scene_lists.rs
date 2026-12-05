@@ -470,6 +470,10 @@ enum PaletteRefusal {
     /// `setup::adjust`) raised an unmasked SSE exception, or the marker's
     /// group holds more groups or instances than the lookup gathers.
     UnitNodeAdjustments,
+    /// The drawn pose the sim published for `object` (a speaking copy or
+    /// the look adjust's, `frame_scene::DrawnPose::Refused`) did not
+    /// build; the publish's reason is logged once.
+    PublishedPose { object: u32 },
     /// A unit's state block offset at body `+field` is negative.
     StateOffset { field: u16, offset: i16 },
     /// The body's node matrix block (`+0x116` offset, `+0x114` bytes) does
@@ -565,6 +569,7 @@ impl std::fmt::Debug for PaletteRefusal {
                 "overlay rebuild (0xbd897): a parent outside the records or an unmasked exception"
             ),
             Self::UnitNodeAdjustments => write!(f, "unit node adjustments (0x1132f0)"),
+            Self::PublishedPose { object } => write!(f, "{object:#010x}: the published drawn pose did not build"),
             Self::StateOffset { field, offset } => write!(f, "body +{field:#x}: offset {offset}"),
             Self::PoseBlock {
                 position,

@@ -10,6 +10,7 @@ mod lighting;
 mod lod_carry;
 mod overlay;
 mod palette;
+mod publish_answers;
 mod residency;
 mod sections;
 mod staged;
@@ -77,6 +78,35 @@ struct Scene<'a, 'v, 'c> {
     /// answers for each object ([`cache_store`], the geometry answer);
     /// `None` where the setup reads the guest's.
     published: Option<&'v frame_scene::ObjectRecords>,
+}
+
+impl<'v> Scene<'_, 'v, '_> {
+    /// The record writer's published state on the frame path: the view's
+    /// camera and lightmap group; `None` where the setup reads the guest's.
+    fn frame_path(&self) -> Option<records::FramePath<'v>> {
+        let camera = self.view.rect()?;
+        let lightmap = &self.published?.lightmap;
+        Some(records::FramePath { camera, lightmap })
+    }
+}
+
+/// The record writer's counts and group rows as the main view's reset
+/// `0x0002cb30` leaves them before the setup writes a record: the record
+/// counts `0x004c0b78` and `0x004c0b7c`, the attachment count
+/// `0x004c1528` and the group count `0x004c19ac` at 0, and each of the 32
+/// group rows at `0x004c152c` zeroed (`0x0002cb45`..`0x0002cb9d`). The
+/// frame path's walk starts from it on its overlay, so the writer's
+/// `max` on the group count and the item build's group scans
+/// (`first_person_items::camouflage_entries`, `hologram_entries`) read
+/// the walk's own groups, never rows the guest's setup left.
+fn reset_records(m: &mut Staged<'_>) -> Result<()> {
+    for count in [records::COUNT, records::MAIN_COUNT, records::ATTACHMENT_COUNT, records::GROUP_COUNT] {
+        m.set_u32(count, 0)?;
+    }
+    for word in 0..records::GROUPS * records::GROUP_ROW / 4 {
+        m.set_u32(records::GROUP_DATA + word * 4, 0)?;
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy)]
@@ -459,8 +489,9 @@ const RECORD_TABLE: u32 = 32;
 /// group 31, the and-mask -1, the or-mask 0; `0x00044bb0`..`0x00044c5c`),
 /// the same calls as the first person's record loop
 /// (`first_person_items::records`, `0x0003fe60`..`0x0003ff93`), which is
-/// handed the records [`RECORD_TABLE`] at a time with an empty sorted
-/// list. A part that loop skips (kind 0 or 5, no shader, no visible
+/// handed the records [`RECORD_TABLE`] at a time and keeps its own lists
+/// (`first_person_items::mounted_records_by`: no read of scene list 0 or
+/// the sorted list, whose sorted index starts at 0 each pass). A part that loop skips (kind 0 or 5, no shader, no visible
 /// subpart, the bit-21 skip) draws nothing, as in the game.
 ///
 /// The parts are the mounted models' (`parts`): one_frame never fills
@@ -477,7 +508,6 @@ fn record_parts(
     for first in (0..count).step_by(RECORD_TABLE as usize) {
         let n = (count - first).min(RECORD_TABLE);
         m.set_u32(items::RECORD_COUNT, n)?;
-        m.set_u32(items::SORTED_COUNT, 0)?;
         for i in 0..n {
             m.set_u16(items::RECORDS + 2 * i, (first + i) as u16)?;
         }
@@ -737,12 +767,12 @@ fn model_records<'v>(
             variants: prepared.variant_overlays.iter().any(Option::is_some),
         }));
     }
-    // These scratch records are private; a full guest list cannot stop a
-    // fresh display record. The palette still respects the live model cache.
-    // An overlay record's shader takes a fresh slot of the override table
-    // too, or a full guest table would draw it with the base material.
-    overlay.set_u32(records::COUNT, 0)?;
-    overlay.set_u32(records::ATTACHMENT_COUNT, 0)?;
+    // These scratch records are private and start where the main view's
+    // reset leaves them ([`reset_records`]); a full guest list cannot stop
+    // a fresh display record. The palette still respects the live model
+    // cache. An overlay record's shader takes a fresh slot of the override
+    // table too, or a full guest table would draw it with the base material.
+    reset_records(&mut overlay)?;
     overlay.set_u32(records::CURRENT_VIS, MAIN_VIS)?;
     let mut walk = Walk { scene, ancestors: Vec::new(), private_groups: 0, records: Default::default(), overlaid: Default::default() };
     if attachments {
@@ -828,7 +858,7 @@ fn model_records<'v>(
             native: native.get_mut(i as usize).map(std::mem::take).unwrap_or_default(),
         });
     }
-    functions::fill(&overlay, tags, &mut models);
+    functions::fill(&overlay, tags, published, &mut models);
     Ok(models)
 }
 
@@ -1053,8 +1083,7 @@ impl Walk<'_, '_, '_> {
                     m,
                     self.scene.lod.pixel_multiplier(),
                     self.scene.geometry.is_some(),
-                    self.scene.view.rect(),
-                    self.scene.published.map(|p| &p.lightmap),
+                    self.scene.frame_path(),
                 )?;
                 let before = m.u32(records::COUNT)?;
                 m.apply(writes)?;
@@ -2093,14 +2122,76 @@ mod setup_tests {
             submitted.bytes(overlay::MATRICES, 2 * 0x34).unwrap()
         };
         assert_eq!(drawn(&m), pose);
+        // The sim publishes the same copy for the frame path's walk.
+        let objects = Pool::read(&m, OBJECT_POOL, 12).unwrap();
+        let published = |m: &FakeGuest| publish_answers::pose(m, TAG_TABLE, objects, ROOT_HANDLE);
+        assert_eq!(published(&m), Some(frame_scene::DrawnPose::Matrices(pose.clone())));
         // Faded out and not in a phase 1 to 6: the pose itself is drawn.
         m.put_f32(actor + 0x40, 0.0);
         assert_eq!(drawn(&m), vec![0; 2 * 0x34]);
+        assert_eq!(published(&m), None, "the sim's pose: nothing published");
         // `0x10edd0`: a clip at `+0x5c` with one of its 13 channels on.
         m.put_u16(actor + 0x36, u16::MAX).put_u16(actor + 0x5e, 7);
         assert_eq!(drawn(&m), vec![0; 2 * 0x34], "every channel off");
         m.put_u8(actor + 0x6e + 12, 1);
         assert_eq!(drawn(&m), pose);
+        assert_eq!(published(&m), Some(frame_scene::DrawnPose::Matrices(pose.clone())));
+    }
+
+    /// The walk's records start as the main view's reset `0x0002cb30`
+    /// leaves them, whatever the guest's setup left: the counts and the
+    /// group count at 0, every group row zeroed.
+    #[test]
+    fn the_walks_records_start_from_the_main_views_reset_not_the_guests_rows() {
+        let mut m = FakeGuest::new();
+        for count in [records::COUNT, records::MAIN_COUNT, records::ATTACHMENT_COUNT, records::GROUP_COUNT] {
+            m.put_u32(count, 9);
+        }
+        for word in 0..records::GROUPS * records::GROUP_ROW / 4 {
+            m.put_u32(records::GROUP_DATA + word * 4, 0x0300_0000 | word);
+        }
+        let mut staged = Staged::new(&m);
+        reset_records(&mut staged).unwrap();
+        for count in [records::COUNT, records::MAIN_COUNT, records::ATTACHMENT_COUNT, records::GROUP_COUNT] {
+            assert_eq!(staged.u32(count).unwrap(), 0, "{count:#x}");
+        }
+        for word in 0..records::GROUPS * records::GROUP_ROW / 4 {
+            assert_eq!(staged.u32(records::GROUP_DATA + word * 4).unwrap(), 0);
+        }
+        assert_eq!(m.u32(records::GROUP_COUNT).unwrap(), 9, "the guest's own are not written");
+    }
+
+    /// The frame path's walk draws the pose the sim published (a speaking
+    /// copy or the look adjust's), staged where retail draws the copy, and
+    /// makes none itself: the arena's animation state is not read. A
+    /// refused one is a named refusal; none published is the sim's pose.
+    #[test]
+    fn the_frame_paths_pose_is_the_published_drawn_copy() {
+        let (mut m, _) = fixture();
+        m.put_u32(MODEL + 0x48, 2).put_u16(ROOT + 0x114, 2 * 0x34).put_u16(ROOT + 0x116, 0x200);
+        m.put_u16(ROOT + 0x112, u16::MAX).map(overlay::MATRICES, 0x100);
+        let objects = Pool::read(&m, OBJECT_POOL, 12).unwrap();
+        let slot = objects.slot(&m, ROOT_HANDLE).unwrap();
+        let records = |pose: Option<frame_scene::DrawnPose>| {
+            frame_scene::ObjectRecords::new(frame_scene::ViewRecord::default(), Vec::new())
+                .with_poses(pose.map(|p| (ROOT_HANDLE, p)).into_iter().collect())
+        };
+        let pose_of = |records: &frame_scene::ObjectRecords| {
+            let mut staged = Staged::new(&m);
+            let at_ = palette::object_pose(
+                &mut staged, TAG_TABLE, objects, ROOT_HANDLE, MODEL, ROOT, slot, DEFINITION, HLMT, &[], Some(records),
+            )?;
+            Ok::<_, Refusal>((at_, staged.bytes(overlay::MATRICES, 2 * 0x34).unwrap()))
+        };
+        let copy = vec![7u8; 2 * 0x34];
+        let drawn = records(Some(frame_scene::DrawnPose::Matrices(copy.clone())));
+        assert_eq!(pose_of(&drawn), Ok((overlay::MATRICES, copy)));
+        assert_eq!(pose_of(&records(None)).map(|p| p.0), Ok(ROOT + 0x200));
+        let refused = records(Some(frame_scene::DrawnPose::Refused("clip".to_owned())));
+        assert_eq!(
+            pose_of(&refused),
+            Err(Refusal::Palette(PaletteRefusal::PublishedPose { object: ROOT_HANDLE }))
+        );
     }
 
     #[test]

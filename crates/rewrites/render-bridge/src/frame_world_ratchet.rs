@@ -76,8 +76,10 @@ const PLANNERS: &[&str] = &[
 /// lowers its count here, a new line is a failure, and a file at zero
 /// leaves the list for [`PLANNERS`]. The records the extraction reads in
 /// place of the arena are published on the game thread after the lighting
-/// step (`native_scene_lists/setup/view.rs`, `publish`; the step itself is
-/// `setup/light_pass.rs`), which stay there by design and are not listed.
+/// step (`native_scene_lists/setup/view.rs`, `publish`, with the function
+/// values and drawn poses of `setup/publish_answers.rs`; the step itself
+/// is `setup/light_pass.rs`), which stay there by design and are not
+/// listed.
 const EXTRACTION: &[(&str, usize)] = &[
     ("rewrites/render-bridge/src/native_scene_lists.rs", 18),
     ("rewrites/render-bridge/src/native_scene_lists/setup.rs", 15),
@@ -92,7 +94,7 @@ const EXTRACTION: &[(&str, usize)] = &[
     ("rewrites/render-bridge/src/native_scene_lists/setup/residency.rs", 3),
     ("rewrites/render-bridge/src/native_scene_lists/setup/sections.rs", 9),
     ("rewrites/render-bridge/src/native_scene_lists/setup/staged.rs", 4),
-    ("rewrites/render-bridge/src/native_scene_lists/records.rs", 9),
+    ("rewrites/render-bridge/src/native_scene_lists/records.rs", 8),
     ("rewrites/render-bridge/src/native_scene_lists/objects.rs", 17),
     ("rewrites/render-bridge/src/native_scene_lists/object_lod.rs", 1),
     ("rewrites/engine/src/render/light_gather/items.rs", 16),

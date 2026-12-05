@@ -501,7 +501,34 @@ fn publish_with(m: &dyn GuestMemory, handles: &[u32], pass: &PassOf<'_>) -> Resu
         pending.extend(children.into_iter().rev());
     }
     let lightmap = published_lightmap(m, &placements)?;
-    Ok(ObjectRecords::new(view, out).with_lightmap(lightmap))
+    // What the walk would ask the function evaluator and the arena's
+    // animation state, answered here on the game thread from the memory
+    // the rest of the records are read from.
+    let (functions, poses) = publish_answers(m, &out)?;
+    Ok(ObjectRecords::new(view, out).with_lightmap(lightmap).with_functions(functions).with_poses(poses))
+}
+
+/// Each published object's function values and each drawn pose
+/// (`publish_answers`).
+type Answers = (Vec<(u32, frame_scene::ObjectFunctions)>, Vec<(u32, frame_scene::DrawnPose)>);
+
+/// Tags that do not read publish no answers: the walk then names each
+/// value it wanted as unpublished, and draws no drawn pose.
+fn publish_answers(m: &dyn GuestMemory, out: &[PublishedObject]) -> Result<Answers> {
+    let Ok(tags) = ptr(m, TAGS) else {
+        return Ok((Vec::new(), Vec::new()));
+    };
+    let objects = Pool::read(m, ptr(m, OBJECTS)?, 12)?;
+    let mut functions = Vec::with_capacity(out.len());
+    let mut poses = Vec::new();
+    for record in out {
+        let body = objects.body(m, record.handle)?;
+        functions.push((record.handle, super::publish_answers::functions(m, tags, record.handle, body)));
+        if let Some(pose) = super::publish_answers::pose(m, tags, objects, record.handle) {
+            poses.push((record.handle, pose));
+        }
+    }
+    Ok((functions, poses))
 }
 
 #[cfg(test)]
@@ -643,6 +670,21 @@ mod tests {
         // The record is the main view's: another view's globals are not in it.
         assert!(record.vis_flags(&empty, MAIN_VIS + 0x4000).is_err());
         assert!(record.eye_forward(&empty, MAIN_VIS + 0x4000).is_err());
+    }
+
+    /// Each published object goes with its function values: at least the
+    /// zero name every property without a range input asks
+    /// (`publish_answers::functions`). Tags that do not read publish none.
+    #[test]
+    fn publish_takes_each_objects_function_values() {
+        let mut m = guest();
+        assert!(publish(&m, &[ROOT, LAMP]).unwrap().functions(ROOT).is_none(), "no tags, no answers");
+        m.put_u32(TAGS, 0x0002_0000).map(0x0002_0000, 0x100);
+        let records = publish(&m, &[ROOT, LAMP]).unwrap();
+        for handle in [ROOT, CHILD, LAMP] {
+            let functions = records.functions(handle).unwrap_or_else(|| panic!("{handle:#x} published"));
+            assert!(functions.get(0).is_some(), "the zero name of {handle:#x}");
+        }
     }
 
     #[test]

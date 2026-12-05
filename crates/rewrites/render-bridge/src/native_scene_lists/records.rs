@@ -6,14 +6,17 @@ use super::*;
 use native_render::skip::{RENDER_RECORD_SIZE, RENDER_RECORDS};
 
 pub(super) const COUNT: u32 = 0x004c_0b78;
-const MAIN_COUNT: u32 = 0x004c_0b7c;
+pub(super) const MAIN_COUNT: u32 = 0x004c_0b7c;
 pub(super) const CURRENT_VIS: u32 = 0x004c_0b80;
 const PIXEL_SIZES: u32 = 0x004c_0b84;
 const ATTACHMENTS: u32 = 0x004c_0ed6;
 const ATTACHMENT_DATA: u32 = 0x004c_1228;
 pub(super) const ATTACHMENT_COUNT: u32 = 0x004c_1528;
-const GROUP_DATA: u32 = 0x004c_152c;
-const GROUP_COUNT: u32 = 0x004c_19ac;
+pub(super) const GROUP_DATA: u32 = 0x004c_152c;
+pub(super) const GROUP_COUNT: u32 = 0x004c_19ac;
+/// One group's row in [`GROUP_DATA`], and how many rows there are.
+pub(super) const GROUP_ROW: u32 = 0x24;
+pub(super) const GROUPS: u32 = 32;
 pub(super) const FULL_RECT: u32 = 0x0050_9410;
 pub(super) const EMPTY_RECT: u32 = 0x0050_9411;
 const RECT_MIN: u32 = 0x0044_09d4;
@@ -37,7 +40,6 @@ fn append(m: &dyn GuestMemory, cpu: &CpuAbi, scale: f32) -> Result<Output> {
         |offset| stack(m, cpu, offset),
         None,
         false,
-        None,
         None,
     )?;
     out.pop = 0x54;
@@ -72,15 +74,32 @@ pub(super) struct ObjectRecord {
     pub sphere: ([f32; 3], f32),
 }
 
+/// What the frame path's record writer takes in place of the guest's
+/// state (docs/rewrites/frame-scene/frame-scene.md, "6.1 Object planning on
+/// the render thread"): the view's published camera (`ViewRecord::rect`),
+/// which its records project with, and the view's published lightmap
+/// group (`ObjectRecords::lightmap`), which its light class reads.
+///
+/// Its rows are its own. Retail's rows (`0x004ba138`, past the raw end of
+/// `.data`, so zero at boot) are written only by the writer `0x0002cbf0`,
+/// which keeps the old byte `+0x1b`'s high nibble (`0x0002cc9d`..
+/// `0x0002ccb6`) and writes `+0x14` only under flag `0x40` (`0x0002cf76`).
+/// No other code writes `+0x1b`, so its high nibble is always 0, and the
+/// one reader of `+0x14`, `0x000460d0`, reads it only under flag `0x40`
+/// (`0x000460de`). The frame path's row therefore starts zeroed and is
+/// never read from the guest. Its view is the main view (`CURRENT_VIS`
+/// staged to `MAIN_VIS`), whose kind is 0.
+#[derive(Clone, Copy)]
+pub(super) struct FramePath<'a> {
+    pub camera: &'a frame_scene::RectCamera,
+    pub lightmap: &'a frame_scene::StructureLightmap,
+}
+
 impl ObjectRecord {
-    /// `camera`: the view's published camera (`ViewRecord::rect`), which
-    /// the frame path's records project with; `None` reads the guest's.
-    /// `lightmap`: the view's published lightmap group
-    /// (`ObjectRecords::lightmap`), which the frame path's light class
-    /// reads; `None` reads the guest's.
+    /// `frame`: the frame path's published state ([`FramePath`]); `None`
+    /// reads the guest's.
     pub(super) fn plan(
-        &self, m: &dyn GuestMemory, scale: f32, mounted: bool, camera: Option<&frame_scene::RectCamera>,
-        lightmap: Option<&frame_scene::StructureLightmap>,
+        &self, m: &dyn GuestMemory, scale: f32, mounted: bool, frame: Option<FramePath<'_>>,
     ) -> Result<Output> {
         let words = [
             self.flags,
@@ -117,8 +136,7 @@ impl ObjectRecord {
             },
             Some(self.sphere),
             mounted,
-            camera,
-            lightmap,
+            frame,
         )
     }
 }
@@ -132,9 +150,10 @@ fn plan_append(
     args: impl Fn(u32) -> Result<u32>,
     sphere: Option<([f32; 3], f32)>,
     mounted: bool,
-    camera: Option<&frame_scene::RectCamera>,
-    lightmap: Option<&frame_scene::StructureLightmap>,
+    frame: Option<FramePath<'_>>,
 ) -> Result<Output> {
+    let camera = frame.map(|f| f.camera);
+    let lightmap = frame.map(|f| f.lightmap);
     let count = m.i32(COUNT)?;
     let count = u32::try_from(count).map_err(|_| Refusal::Layout)?;
     let mut out = Output::default();
@@ -167,12 +186,18 @@ fn plan_append(
     let vis = ptr(m, CURRENT_VIS)?;
     // The writer tests the kind against 0 only (`0x0002cf64`): the main
     // count advances for the main view, and a light's or a menu model
-    // view's records are the cursor's alone.
-    let kind = m.u32(at(vis, VIEW_KIND)?)?;
+    // view's records are the cursor's alone. The frame path writes the
+    // main view's records.
+    let kind = match frame {
+        Some(_) => 0,
+        None => m.u32(at(vis, VIEW_KIND)?)?,
+    };
 
     let address = at(RENDER_RECORDS, count * RENDER_RECORD_SIZE)?;
     let mut row = [0u8; 0x20];
-    m.read(address, &mut row)?;
+    if frame.is_none() {
+        m.read(address, &mut row)?;
+    }
     let mut flags = (args(0)? & 0x1f_ffff) | ((lod & 0xff) << 21) | (light_class << 29);
     let group = args(0x28)? & 0x1f;
     let packed = (args(0xc)? & 0xf)
@@ -211,6 +236,14 @@ fn plan_append(
         out.byte(at(lighting, at_byte)?, quantize(value, f32::trunc)?);
     }
 
+    // The subpart mask comes from the view's pool (`0x001332b0`). The
+    // frame path's records never take one: its walk's modes are
+    // `1 | 0x208`, a child's clears `0x40`, and no section or draw flag
+    // sets it (`setup::model_records`). One that did would read the main
+    // view's pool, so it is a named refusal, never a guest read.
+    if flags & 0x40 != 0 && frame.is_some() {
+        return Err(Refusal::Unsupported(UnsupportedRefusal::SubpartMask { flags }));
+    }
     let eax_high = if flags & 0x40 != 0 {
         let words = u32::from(m.u16(at(section, 0x28)?)?).div_ceil(32);
         let mut mask = 0;
@@ -512,12 +545,12 @@ mod tests {
         );
     }
     use super::super::objects::ACTIVE_BSP;
+    use guest_layout::testing::FakeGuest;
     const LIGHTMAP: u32 = 0x004e_0344;
 
     /// A lightmap group at `GROUP` that matches the active structure, one
     /// placed model (`PLACEMENT`, tag `MODEL`) and a resident block.
-    fn placed() -> guest_layout::testing::FakeGuest {
-        use guest_layout::testing::FakeGuest;
+    fn placed() -> FakeGuest {
         const TABLE: u32 = 0x10000;
         const DATA: u32 = 0x10800;
         const LIGHTMAP_AT: u32 = 0x11000;
@@ -681,5 +714,77 @@ mod tests {
             light_class(&placed(), &mut out, PLACED_MODEL, 5, 0, true, Some(&published)),
             Err(Refusal::Lighting(LightingRefusal::Placement { placement: 5 }))
         );
+    }
+
+    const WRITER_MODEL: u32 = 0x0031_0031;
+
+    /// A model of one section and the writer's counts at 0; the current
+    /// view names an unmapped struct, and the guest left a row at index 0
+    /// with `+0x14` and the high nibble of `+0x1b` set.
+    fn writer() -> FakeGuest {
+        const TABLE: u32 = 0x10000;
+        const DATA: u32 = 0x10800;
+        const SECTIONS: u32 = 0x10900;
+        let mut mem = FakeGuest::new();
+        mem.put_u32(TAGS, TABLE)
+            .put_u32(TABLE + 0x31 * 16 + 4, WRITER_MODEL)
+            .put_u32(TABLE + 0x31 * 16 + 8, DATA)
+            .put_u32(DATA + 0x24, 1)
+            .put_u32(DATA + 0x28, SECTIONS)
+            .put_u16(SECTIONS + 0x18, 0)
+            .put_u32(COUNT, 0)
+            .put_u32(MAIN_COUNT, 0)
+            .put_u32(ATTACHMENT_COUNT, 0)
+            .put_u32(CURRENT_VIS, 0x0f00_0000)
+            .put_f32(PIXEL_QUANTIZE, 1.0)
+            .put_u32(RENDER_RECORDS + 0x14, 0xdead_beef)
+            .put_u8(RENDER_RECORDS + 0x1b, 0xa0);
+        mem
+    }
+
+    fn record(flags: u32) -> ObjectRecord {
+        ObjectRecord {
+            section: 0, selector: 0x7ff, node_count: 1, flags, model: WRITER_MODEL, palette: 0, region: 0,
+            lighting: 0, clip_mask: u16::MAX, opacity: 0xff, attachment: NONE, pixels: 4.0, group: 31,
+            group_cookie: NONE, clip_flags: 0, full_rect: false, empty_rect: false, mirror_mode: false,
+            mirror_alpha: 0.0, effect_alpha: 0.0, group_depth: 0.0, sphere: ([0.0; 3], 1.0),
+        }
+    }
+
+    /// The frame path writes its row from zero, as retail's rows hold
+    /// (`0x004ba138` lies past `.data`'s raw end; the writer keeps `+0x1b`'s
+    /// high nibble and leaves `+0x14` without flag `0x40`, and nothing else
+    /// writes them): the guest's row and the current view's kind are not
+    /// read. The view is the main view, so the main count advances.
+    #[test]
+    fn the_frame_paths_record_starts_from_a_zeroed_row_of_the_main_view() {
+        let camera = frame_scene::RectCamera::default();
+        let lightmap = frame_scene::StructureLightmap::default();
+        let frame = FramePath { camera: &camera, lightmap: &lightmap };
+        let out = record(0x209).plan(&writer(), 1.0, true, Some(frame)).unwrap_or_else(|_| panic!("the record plans"));
+        let row = out
+            .writes
+            .iter()
+            .find(|w| w.addr == RENDER_RECORDS)
+            .map(|w| w.bytes.slice().to_vec())
+            .expect("the row is written");
+        assert_eq!(row[0x14..0x18], [0; 4], "+0x14 is not the guest's");
+        assert_eq!(row[0x1b] & 0xf0, 0, "+0x1b's high nibble is not the guest's");
+        let main = out.writes.iter().find(|w| w.addr == MAIN_COUNT).map(|w| w.bytes.slice().to_vec());
+        assert_eq!(main, Some(1u32.to_le_bytes().to_vec()));
+        // The guest's arm reads the guest's state (the lightmap group, the
+        // current view's kind), which this memory does not hold.
+        assert!(record(0x209).plan(&writer(), 1.0, true, None).is_err());
+    }
+
+    /// A frame path record that asks for a subpart mask (flag `0x40`) is a
+    /// named refusal, never a read of the view's mask pool.
+    #[test]
+    fn a_frame_path_record_asking_for_a_subpart_mask_is_a_named_refusal() {
+        let camera = frame_scene::RectCamera::default();
+        let lightmap = frame_scene::StructureLightmap::default();
+        let frame = FramePath { camera: &camera, lightmap: &lightmap };
+        let planned = record(0x249).plan(&writer(), 1.0, true, Some(frame));
+        assert!(matches!(planned, Err(Refusal::Unsupported(UnsupportedRefusal::SubpartMask { flags })) if flags & 0x40 != 0));
     }
 }
