@@ -78,6 +78,22 @@ The disc regression renames the Blood Gulch Ghost in memory to check the
 unmatched path through fresh-map assembly and read the resulting vehicle
 and its placements back.
 
+**Game-type slots.** The netgame equipment tick `0x15ae70` spawns an
+entry only when one of its four game-type slots (`+0x04`) matches the
+running engine's code (`0x15a090`, `map::scenario_layout::game_types`);
+a rules game passes Slayer's, 2. Every spawn the Halo 1 sandbox writes
+gets its slots (`convert::halo1::item_slots`, `vehicle_slots`); a blank
+entry's zeros match King of the Hill alone.
+
+| Halo 1 | Slots |
+|---|---|
+| netgame equipment, game types 1, 2, 3, 4, 12, 13, 14 | 1, 2, 3, 0 (Halo 2's King of the Hill), 12, 13, 14; each once, the last repeated into the free slots |
+| netgame equipment, only 0, 5 (race) or past 5 | not written; the import reports it |
+| vehicle, Xbox map | 12 in all four: the disc's placements have their spawn flags (`+0x5a`) zero and the Xbox places them in every game type |
+| vehicle, Custom Edition map | the codes of its default bits (`+0x5a` bits 0 to 3: Slayer 2, CTF 1, King of the Hill 0, Oddball 3); none set (custom sets only): not written, reported |
+
+Blood Gulch's 35 netgame equipment entries are all `(12, 0, 0, 0)`.
+
 **Added tags.** A built vehicle collection is added after the base's
 tags (`TagSet::add_tag`, which keeps the pinned index's tail); its datum
 is known when the placements are written (slot `n`, salt `0xe174 + n`,
