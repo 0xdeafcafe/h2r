@@ -852,6 +852,7 @@ pub static ALL: &[&Def] = &[
     &crate::graphics_options::CLOUDS,
     &crate::graphics_options::SUN_GLARE,
     &crate::graphics_options::LIGHTMAP_FILTERING,
+    &crate::graphics_options::LIGHTMAPS,
     &crate::graphics_options::SHARPEN,
     &crate::graphics_options::VR_RESOLUTION,
     &PAD_SPEAKER,
@@ -1042,12 +1043,12 @@ mod tests {
             let start = if d.key == g::TEXTURE_FILTERING.key {
                 3
             } else {
-                i64::from([g::GLAMOUR.key, g::ANTI_ALIASING.key, g::SUN_GLARE.key, g::LIGHTMAP_FILTERING.key, g::SHARPEN.key].contains(&d.key))
+                i64::from([g::GLAMOUR.key, g::ANTI_ALIASING.key, g::SUN_GLARE.key, g::LIGHTMAP_FILTERING.key, g::LIGHTMAPS.key, g::SHARPEN.key].contains(&d.key))
             };
             assert_eq!(d.default, Value::Int(start), "{}", d.key);
             let shown = if d.key == PRESET.key { 2 } else { start };
             assert_eq!(store.get(d.key), Some(Value::Int(shown)), "{}", d.key);
-            assert!(matches!(choice_name(d, start), Some("retail" | "off" | "on" | "16x" | "bicubic" | "edge")), "{}", d.key);
+            assert!(matches!(choice_name(d, start), Some("retail" | "off" | "on" | "16x" | "bicubic" | "edge" | "rebaked")), "{}", d.key);
         }
         assert_eq!(store.get(PRESET.key), Some(Value::Int(2)));
     }
