@@ -12,7 +12,7 @@ settings:
   name: "This map"
   caller:
     label: "Sandbox..."
-    help: "Play this map with its own game's weapons, vehicles and health, or another game's."
+    help: "Its own game's weapons, vehicles and health, or another game's."
 widgets:
   title:
     component: title

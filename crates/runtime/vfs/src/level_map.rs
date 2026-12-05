@@ -31,7 +31,7 @@ use std::{
 
 use tags::repo::StoreFile;
 
-use crate::store_map::{LevelImage, open_image};
+use crate::store_map::{LevelImage, open_image, stream_of};
 use crate::{
     ATTR_READONLY, Backend, BasicInfo, DirectoryEntry, Error, HostFile, Metadata, Result,
     VolumeInfo,
@@ -436,11 +436,16 @@ impl<B: Backend> Backend for LevelMapBackend<B> {
         }
         self.inner.host_file(path)
     }
+    /// A level served from its image: a stream over the image's bytes
+    /// ([`stream_of`]), what the native renderer opens; a refused level
+    /// has none; a native one is the inner backend's.
     fn file_source(&mut self, path: &str) -> Option<crate::FileSource> {
-        if let Some(key) = self.ensure(path)
-            && !self.is_native(&key)
-        {
-            return None;
+        if let Some(key) = self.ensure(path) {
+            match &self.held[&key].loaded {
+                Loaded::Native => {}
+                Loaded::Image(f) => return Some(stream_of(f)),
+                Loaded::Failed(_) => return None,
+            }
         }
         self.inner.file_source(path)
     }

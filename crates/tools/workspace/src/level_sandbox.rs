@@ -593,17 +593,13 @@ fn settle<S: TagSource>(
 
 // ---- assembling ----
 
-/// Whether `level` is a retail Halo 2 map of the store (a skeleton, no
-/// Halo 1 entry) asked for in its own game: [`NATIVE`], or the sandbox with
+/// Whether `level` is a retail Halo 2 map of the store (a skeleton; a
+/// Halo 1 level of the same stem does not change it) asked for in its own game: [`NATIVE`], or the sandbox with
 /// no prefix.
 fn retail_native(store: &Path, set: &Resolved, level: &str, sandbox: &str) -> Result<bool, String> {
+    // A retail level of the name wins over a Halo 1 level of the same stem
+    // (Halo 2's `beavercreek`): the map the game names is the retail one.
     let stem = level.to_ascii_lowercase();
-    if h1store::LevelEntry::read(store, &stem)
-        .map_err(|e| err(&stem, e))?
-        .is_some()
-    {
-        return Ok(false);
-    }
     if crate::level::find_stem(store, &stem).is_none() {
         return Ok(false);
     }

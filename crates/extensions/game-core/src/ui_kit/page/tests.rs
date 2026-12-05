@@ -410,8 +410,8 @@ fn game_options_page() {
     assert_eq!(s, Focus(last));
 }
 
-/// The Halo 1 campaign's page: its Assets and HUD rows open the value
-/// picker on A and take no left or right; its locked skulls do nothing.
+/// The Halo 1 campaign's page: its Sandbox row opens the value picker on
+/// A and takes no left or right; its locked skulls do nothing.
 #[test]
 fn halo1_game_options_rows() {
     use ListEffect as E;
@@ -420,21 +420,20 @@ fn halo1_game_options_rows() {
         vec![
             list_case(
                 "focus-0",
-                &[Down, Down, Left, Right, A],
+                &[Down, Left, Right, A],
                 vec![
                     E::Focus(1),
-                    E::Focus(2),
                     E::None,
                     E::None,
                     E::Open(crate::ui_kit::picker::NAME),
                 ],
-                "focus 2 HUD = Halo 1",
+                "focus 1 Sandbox = Native",
             ),
             list_case(
                 "focus-0",
-                &[Down, Down, Down, Down, A],
-                vec![E::Focus(1), E::Focus(2), E::Focus(3), E::Focus(4), E::None],
-                "focus 4 Thunderstorm",
+                &[Down, Down, Down, Down, Down, A],
+                vec![E::Focus(1), E::Focus(2), E::Focus(3), E::Focus(4), E::Focus(5), E::None],
+                "focus 5 Blind",
             ),
         ],
     );

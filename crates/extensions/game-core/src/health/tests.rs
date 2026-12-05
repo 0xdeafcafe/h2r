@@ -430,8 +430,18 @@ fn a_loaded_snapshot_picks_the_model_from_the_loaded_map() {
     set_mode(HealthModel::Halo2);
     let mut g = FakeGuest::new();
     g.map(CACHE_MAP_NAME, 0x20);
+    // The VFS recorded a30's image as built with Halo 1 health.
+    crate::sandbox::record(
+        "a30",
+        Some(crate::sandbox::Built {
+            sandbox: "native".into(),
+            halo1_health: true,
+            halo1_hud: true,
+        }),
+    );
     g.put(CACHE_MAP_NAME, b"a30\0");
     reload_mode(&g).unwrap();
+    crate::sandbox::record("a30", None);
     assert_eq!(mode(), HealthModel::Halo1, "a Halo 1 level was loaded");
     g.put(CACHE_MAP_NAME, b"03a_oldmombasa\0");
     reload_mode(&g).unwrap();
