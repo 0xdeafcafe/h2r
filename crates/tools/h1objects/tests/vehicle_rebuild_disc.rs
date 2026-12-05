@@ -21,7 +21,9 @@
 //!   warthog's four tires become friction points and the ghost's three
 //!   powered points hover points, each naming a marker of the converted
 //!   model (on a node in range) and a region of Halo 1's collision; Halo
-//!   1's mass point positions are in object space; the warthog has gears.
+//!   1's mass point positions are in object space; the warthog has gears;
+//!   the ghost's phantom has its box (bit 0, no spheres) holding each
+//!   hover point's longest ray (`rebuild::hover_reach`).
 //! - `control_follows_vehicle_type`: on the three bases
 //!   (05a_deltaapproach, coagulation, beavercreek) `vehi +0x1f2`
 //!   ([`VEHI_CONTROL`]) is 2 on every type 0 vehicle (the scorpion, the
@@ -63,7 +65,7 @@ use h1objects::base::Base;
 use h1objects::convert::{Converter, Tree, template_candidates};
 use h1objects::rebuild::{
     H1_SEAT_FLAGS, H1_VEHICLE_FLAGS, H1_VEHICLE_TYPE, SEAT_BOARDING, SEAT_DRIVER, SEAT_FLAGS, SEAT_GUNNER,
-    FRICTION_REGION_INDEX, PHANTOM_MAX_SPHERES, PHANTOM_SPHERE_COUNT, PHANTOM_SPHERES, SEAT_NEEDS_DRIVER, SEAT_NOT_NON_PLAYER, SEAT_NOT_PLAYER, VEHI_CONTROL, VEHI_FRICTION, VEHI_GEARS, VEHI_HOVER, VEHI_PHYSICS, VEHI_SEATS,
+    FRICTION_REGION_INDEX, PHANTOM_BOX, PHANTOM_FLAGS, PHANTOM_HAS_BOX, PHANTOM_MAX_SPHERES, PHANTOM_SPHERE_COUNT, PHANTOM_SPHERES, hover_reach, SEAT_NEEDS_DRIVER, SEAT_NOT_NON_PLAYER, SEAT_NOT_PLAYER, VEHI_CONTROL, VEHI_FRICTION, VEHI_GEARS, VEHI_HOVER, VEHI_PHYSICS, VEHI_SEATS,
 };
 use h1objects::{Converted, h1};
 use map::{FourCC, Map, TagId};
@@ -594,6 +596,35 @@ fn powered_mass_points_become_friction_and_hover_points() {
                 let nearest = (0..n).min_by(|x, y| d(&spheres[*x]).total_cmp(&d(&spheres[*y]))).unwrap();
                 assert_eq!(at, spheres[k], "{name}: source mass point");
                 assert_eq!(nearest, k, "{name}: {marker} at {at:?} rides sphere {k} of {spheres:?}");
+            }
+        }
+        if *block == VEHI_HOVER {
+            // The hover points lift through the phantom: bit 0 set, no
+            // spheres, and a box holding each point (its Halo 1 mass point)
+            // and the end of its longest ray.
+            let Some(Val::Block(ph)) = r.at(VEHI_PHYSICS) else { panic!() };
+            assert_eq!(word(&ph[0], &format!("@{PHANTOM_FLAGS:#x}")) & PHANTOM_HAS_BOX, 1, "{name}: phantom");
+            assert_eq!(word(&ph[0], &format!("@{PHANTOM_SPHERE_COUNT:#x}")), 0, "{name}: no spheres");
+            let bound = |at: u32| f32::from_bits(word(&ph[0], &format!("@{at:#x}")));
+            let Some(Val::Float(bank)) = r.at("anti_gravity_bank_lift") else { panic!() };
+            for p in points {
+                let Some(Val::String(Str::Text(marker))) = p.get("marker_name") else { panic!() };
+                let at = powered
+                    .iter()
+                    .find(|m| h1objects::coll::sid_name(&m.name) == *marker)
+                    .unwrap_or_else(|| panic!("{name}: no mass point for {marker}"))
+                    .position;
+                let (Some(Val::Float(height)), Some(Val::Float(radius))) = (p.get("antigrav_height"), p.get("radius")) else {
+                    panic!()
+                };
+                let reach = hover_reach(*bank, *height, *radius);
+                assert!(reach > 0.0, "{name}: {marker} reach");
+                for a in 0..3u32 {
+                    let (lo, hi) = (bound(PHANTOM_BOX + 8 * a), bound(PHANTOM_BOX + 4 + 8 * a));
+                    let c = at[a as usize];
+                    assert!(lo <= c - reach + 1e-4 && hi >= c + reach - 1e-4, "{name}: {marker} axis {a} in {lo}..{hi}");
+                }
+                println!("{name}: {marker} at {at:?} reaches {reach}");
             }
         }
         let Some(Val::Block(gears)) = r.at(VEHI_GEARS) else { panic!() };
