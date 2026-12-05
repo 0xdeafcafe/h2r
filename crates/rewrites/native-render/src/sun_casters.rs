@@ -1,21 +1,21 @@
 //! Vibey sun tiles' casters from a sealed scene
 //! (docs/rewrites/native-render/lighting/vibey-lighting.md, "Sun shadows from objects").
 //!
-//! Each object shadow the guest drew in a view (`FrameScene::object_shadows`,
-//! the calls to `0x00032350`) is a candidate. A candidate becomes a
-//! [`SunCaster`] and a world-space mesh when its caster is an instance of
-//! the view with a loaded model and node matrices, it takes the mask
-//! branch (not a creature's ground shadow), and its layers left a light
-//! direction and a weight above retail's draw threshold. Every other
-//! candidate is refused by name and keeps retail's mask.
+//! The object shadows' casters and receivers as the frame graph draws them
+//! (`frame_graph::shadows`): each caster is a root object of the scene
+//! (`FrameScene::nearby_casters`, from `scene_extract::layout::
+//! nearby_casters`) whose model is loaded and whose nodes are written.
+//! [`skin_within`] skins it on the CPU with those nodes: every opaque part
+//! of the model as built (one permutation per region, the loader's LOD),
+//! positions and normals in world space, and [`tight_sphere`] bounds the
+//! mesh the tile is fitted to. A caster with no model, no usable nodes or
+//! no triangle has no shadow.
 //!
-//! The mesh is the instance's model skinned on the CPU with its node
-//! matrices: every opaque part of the model as built (one permutation per
-//! region, the loader's LOD), positions and normals in world space.
-//!
-//! A shadow's receivers are what its layer 11 draws on: objects, skinned
-//! the same way, and the structure's cluster and placement parts, from
-//! the world the loader offers for the scene's BSP ([`SunWorld`]).
+//! A shadow's receivers are the structure's parts the tile reaches: the
+//! visible clusters' and the view's placements', from the world the loader
+//! offers for the scene's BSP ([`SunWorld`]). [`gather`] and [`receivers`]
+//! read the guest's per-shadow lists (`FrameScene::object_shadows`) the
+//! same way for the tests that compare against them.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -82,8 +82,9 @@ pub trait WorldReceivers {
         true
     }
 
-    /// Opaque parts of visible clusters whose bounds meet the shadow projection.
-    fn shadow_parts(&self, _clusters: &[u16], _caster: &SunCaster) -> Vec<ReceiverMesh> {
+    /// Opaque parts of the visible `clusters` and of the view's instanced
+    /// `placements` whose bounds meet the shadow projection.
+    fn shadow_parts(&self, _clusters: &[u16], _placements: &[u16], _caster: &SunCaster) -> Vec<ReceiverMesh> {
         Vec::new()
     }
 
@@ -207,15 +208,14 @@ impl SunWorld {
         self
     }
 
-    /// The parts of `clusters` whose bounding sphere `meets` accepts.
+    /// The parts of `owners` whose bounding sphere `meets` accepts.
     fn parts_meeting(
         &self,
-        clusters: &[u16],
+        owners: impl IntoIterator<Item = Owner>,
         meets: impl Fn([f32; 3], f32) -> bool,
     ) -> Vec<ReceiverMesh> {
         let mut receivers = Vec::new();
-        for &cluster in clusters {
-            let owner = Owner::Cluster(u32::from(cluster));
+        for owner in owners {
             let first = self.parts.partition_point(|p| p.owner < owner);
             for p in self.parts[first..].iter().take_while(|p| p.owner == owner) {
                 let (centre, radius) = box_sphere(&p.bounds);
@@ -260,15 +260,22 @@ impl WorldReceivers for SunWorld {
         self.current.as_ref().is_none_or(|f| f())
     }
 
-    fn shadow_parts(&self, clusters: &[u16], caster: &SunCaster) -> Vec<ReceiverMesh> {
+    fn shadow_parts(&self, clusters: &[u16], placements: &[u16], caster: &SunCaster) -> Vec<ReceiverMesh> {
         let rows = crate::sun_tiles::tile_rows(caster.centre, caster.radius, caster.towards_light);
-        self.parts_meeting(clusters, |centre, radius| {
+        let owners = clusters
+            .iter()
+            .map(|&c| Owner::Cluster(u32::from(c)))
+            .chain(placements.iter().map(|&p| Owner::Instance(u32::from(p))));
+        self.parts_meeting(owners, |centre, radius| {
             crate::sun_tiles::meets(&rows, caster.radius, centre, radius)
         })
     }
 
     fn cone_parts(&self, clusters: &[u16], cone: &crate::cone_shadows::Cone) -> Vec<ReceiverMesh> {
-        self.parts_meeting(clusters, |centre, radius| cone.meets(centre, radius))
+        self.parts_meeting(
+            clusters.iter().map(|&c| Owner::Cluster(u32::from(c))),
+            |centre, radius| cone.meets(centre, radius),
+        )
     }
 
     fn part(&self, owner: Owner, part: u8) -> Option<WorldPart> {
@@ -600,6 +607,34 @@ pub fn skin_within(source: &Model, nodes: &[NodeMatrix], sphere: Option<([f32; 3
         }
     }
     out
+}
+
+/// The sphere a caster's tile is fitted to: the centre of `mesh`'s box
+/// and the distance to its farthest vertex, padded a little so the
+/// farthest vertex is not on the tile's edge; `None` for a mesh with no
+/// vertex or a non-finite one. The sim's sphere is the object's own and
+/// can be smaller than a posed body's reach or far larger than what is
+/// drawn, so the tile is fitted to the triangles it holds: none is cut off
+/// the tile, and none of its texels are wasted on empty space.
+pub fn tight_sphere(mesh: &CasterMesh) -> Option<([f32; 3], f32)> {
+    let mut lo = [f32::INFINITY; 3];
+    let mut hi = [f32::NEG_INFINITY; 3];
+    for p in &mesh.positions {
+        for k in 0..3 {
+            lo[k] = lo[k].min(p[k]);
+            hi[k] = hi[k].max(p[k]);
+        }
+    }
+    if mesh.positions.is_empty() || !lo.iter().chain(&hi).all(|v| v.is_finite()) {
+        return None;
+    }
+    let centre = [0, 1, 2].map(|k| 0.5 * (lo[k] + hi[k]));
+    let farthest = mesh
+        .positions
+        .iter()
+        .map(|p| (0..3).map(|k| (p[k] - centre[k]).powi(2)).sum::<f32>())
+        .fold(0.0f32, f32::max);
+    Some((centre, farthest.sqrt() * 1.01 + 1e-3))
 }
 
 /// Models whose far triangles have been reported, by definition datum.
@@ -1152,6 +1187,52 @@ mod tests {
             receivers(&s, 0, &models, None),
             Err(CasterRefusal::WorldReceiver)
         );
+    }
+
+    /// A tile reaches the view's placements as well as its clusters'
+    /// parts: a caster over placement 2 shadows it only when the view's
+    /// placements are asked for.
+    #[test]
+    fn a_shadow_falls_on_the_views_placements_as_well_as_its_clusters() {
+        let world = SunWorld::new(&two_section_world());
+        let caster = |x: f32| SunCaster {
+            id: 1,
+            centre: [x, 0.5, 2.0],
+            radius: 1.0,
+            screen_diameter: 100.0,
+            towards_light: [0.0, 0.0, 1.0],
+            strength: 0.5,
+            rows: 0,
+        };
+        let keys = |parts: Vec<ReceiverMesh>| parts.into_iter().map(|r| r.key).collect::<Vec<_>>();
+        assert_eq!(keys(world.shadow_parts(&[4], &[2], &caster(0.5))), [ReceiverKey::World(Owner::Cluster(4), 1)]);
+        assert!(world.shadow_parts(&[4], &[], &caster(4.5)).is_empty(), "no placement is asked for");
+        assert_eq!(
+            keys(world.shadow_parts(&[4], &[2], &caster(4.5))),
+            [ReceiverKey::World(Owner::Instance(2), 0)]
+        );
+        assert!(world.shadow_parts(&[4], &[3], &caster(4.5)).is_empty(), "a placement the world does not hold");
+    }
+
+    /// The tile's sphere holds every vertex of the mesh, however far from
+    /// the object's own sphere it reaches, and is empty for no mesh.
+    #[test]
+    fn the_tight_sphere_holds_every_vertex_of_the_mesh() {
+        let mesh = CasterMesh {
+            positions: vec![[0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [0.0, 2.0, 0.0], [1.0, 1.0, 3.0]],
+            normals: vec![[0.0, 0.0, 1.0]; 4],
+            indices: vec![0, 1, 2, 1, 2, 3],
+        };
+        let (centre, radius) = tight_sphere(&mesh).expect("a sphere");
+        assert_eq!(centre, [2.0, 1.0, 1.5], "the box's centre");
+        for p in &mesh.positions {
+            let d = (0..3).map(|k| (p[k] - centre[k]).powi(2)).sum::<f32>().sqrt();
+            assert!(d < radius, "{p:?} is inside by a margin: {d} < {radius}");
+        }
+        assert!(radius < 4.0, "and no wider than the reach: {radius}");
+        assert_eq!(tight_sphere(&CasterMesh::default()), None);
+        let nan = CasterMesh { positions: vec![[f32::NAN, 0.0, 0.0]], ..Default::default() };
+        assert_eq!(tight_sphere(&nan), None);
     }
 
     /// A cone over a cluster's opaque part gathers it, as caster and

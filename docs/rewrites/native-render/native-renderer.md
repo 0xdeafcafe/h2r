@@ -521,7 +521,7 @@ the GPU sample counter inside the guest's query.
 
 **Alternate scene.** The layer planner draws admitted structure and object items in layers 1, 5 and 2. Layer 3 uses the BSP mask reservation and the sorted object walk with an alternate view key and the current render camera. First-person calls use the render camera and their own models. View setup, target selection, composition and finish still run in guest order.
 
-**Object shadows.** The one frame draws them from Rust data. Each game view's casters (`scene_extract::layout::nearby_casters` over the sim's objects, added at `scene_step::game_record`) go into the scene, and the frame graph's object-shadow stage (`native_render::frame_graph::shadows`) runs after the view's last opaque stage on the sun tiles' pass (`sun_tiles_gpu::SunShadows`). See [native-shadows.md](lighting/native-shadows.md), "The object shadows in the one frame".
+**Object shadows.** The one frame draws them from Rust data. Each game view's casters (`scene_extract::layout::nearby_casters` over the sim's objects, added at `scene_step::game_record`) go into the scene, and the frame graph's object-shadow stage (`native_render::frame_graph::shadows`) runs before the view's first layer-7 stage on the sun tiles' pass (`sun_tiles_gpu::SunShadows`). See [native-shadows.md](lighting/native-shadows.md), "The object shadows in the one frame".
 
 **Residual geometry.** Layer 2's items at the main scene, the alternate
 view and the first person draw from the scene's plan as layers 1, 5, 7, 8

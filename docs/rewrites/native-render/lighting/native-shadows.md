@@ -106,25 +106,27 @@ Each object and each additional-caster suffix at `0x00030ed0` starts a new gener
 ```mermaid
 flowchart LR
   E["game_record: nearby_casters::extract"] --> S["FrameScene::nearby_casters"]
-  S --> P["frame_graph::shadows::plan: a stage after the view's last opaque stage"]
+  S --> P["frame_graph::shadows::plan: a stage before the view's first layer-7 stage"]
   P --> T["caster meshes into the depth atlas (SunShadows)"]
   T --> R["receivers multiply the scene colour"]
 ```
 
 | Part | What it does | Code |
 |---|---|---|
-| Casters | At a game view's open, every eligible root (`GuestRead::with_sim_objects`) whose sphere meets the frustum, or lies outside it with a shadow that reaches it; up to 32, creatures excluded | `scene_extract::layout::nearby_casters`, `render_bridge::scene_step::game_record` |
-| Stage | One per game view with a caster above retail's draw threshold, after its last opaque stage; none when the map's caster models or world receivers are not offered (`sun_casters::models_for`, `world_for`) | `native_render::frame_graph::shadows` |
-| Tiles | Each caster skinned on the CPU and drawn into its tile of one depth atlas along its lighting sample's direction; the frame's first stage plans every view's tiles and redraws the changed ones | `sun_tiles`, `sun_tiles_gpu::SunShadows` |
-| Receivers | The structure parts of the view's clusters that the tile reaches, at the scene's W-buffer depth; no object receives, the caster included | `frame_graph::shadows::receiver_parts`, `sun_casters::WorldReceivers::shadow_parts`, `SunShadows::prepare_receivers` |
+| Casters | At a game view's open, every eligible root (`GuestRead::with_sim_objects`) whose sphere meets the frustum, or lies outside it with a shadow that reaches it, creatures excluded; the 32 with the largest projected radius (retail's row priority), at the lighting sample's own strength. A display frame poses a caster that is an instance of its view with the instance's blended nodes (`frame_scene::Blended::apply`) | `scene_extract::layout::nearby_casters`, `render_bridge::scene_step::game_record` |
+| Stage | One per game view with a caster above retail's draw threshold, after the view's last layer-3 to 5 stage and before its first of layer 7 or above, where retail draws its object shadows (`frame_graph::contact::anchors`; the view's last opaque stage when it has no base layer); none when the map's caster models or world receivers are not offered (`sun_casters::models_for`, `world_for`), under Shadows Off, and under the Dynamic lighting, whose cascades carry the casters (`sun_world::caster_meshes`; two shadows on one ground would double it) | `native_render::frame_graph::shadows` |
+| Tiles | Each caster skinned on the CPU and drawn into its tile of one depth atlas along its lighting sample's direction; the frame's first stage plans every view's tiles, then skins and uploads only the casters whose tiles it redraws | `sun_tiles`, `sun_tiles_gpu::SunShadows`, `frame_graph::shadows` |
+| Receivers | The structure parts of the view's clusters and of the placements its layer items name that the tile reaches, at the scene's W-buffer depth; no object receives, the caster included | `frame_graph::shadows::receiver_parts`, `sun_casters::WorldReceivers::shadow_parts`, `SunShadows::prepare_receivers` |
 
 Retail projects an object's shadow on the environment, never on a character's body. Objects are not receivers here either: a receiver body is re-skinned on the CPU from the default variant and LOD, not from the sections the frame drew, so its depth missed the drawn body's and the multiply laid dark streaks and whole near-black bodies over characters and cutscene actors (`render.toggle pass.shadows` A/B, 2026-11-30). Test: `only_the_structure_receives_an_object_shadow`.
 
-Casters are skinned on the CPU (`sun_casters::skin`) from the scene's node matrices (`FrameScene::nodes_of`). A triangle with a vertex weighted on a node the scene does not hold, or on a matrix no build wrote (all three axes zero), is left out and logged once: skinned, it would reach to the world origin as a long dark streak. Test: `a_triangle_on_an_unwritten_or_missing_node_is_left_out_of_the_mesh`.
+Casters are skinned on the CPU (`sun_casters::skin_within`) from the caster's node matrices, which a blended display frame replaces with its instance's blended nodes (`FrameScene::nearby_casters`, `Blended::apply`; test `a_shadow_caster_that_is_an_instance_takes_the_blended_nodes`). The Dynamic cascades take the same nodes (`Stage::set_casters`). A triangle with a vertex weighted on a node the scene does not hold, or on a matrix no build wrote (all three axes zero), is left out and logged once: skinned, it would reach to the world origin as a long dark streak. Test: `a_triangle_on_an_unwritten_or_missing_node_is_left_out_of_the_mesh`.
 
-A tile's depth covers the caster's sphere alone, so a triangle with a vertex beyond 1.5 radii of that sphere (`sun_casters::FAR_RADII`) is left out as well (`sun_casters::skin_within`): a stretched or wrongly weighted triangle drew a straight stripe of coverage across the tile, which the receivers read as a long dark band. The count is reported once per model as a gap naming its definition (`sun_casters::report_skin`). Tests: `a_triangle_beyond_one_and_a_half_radii_of_the_sphere_is_dropped_and_counted`, `far_triangles_are_reported_once_per_model`.
+The tile is fitted to the sphere of the skinned mesh (`sun_casters::tight_sphere`: its box's centre and farthest vertex), not the sim's sphere, so no triangle of the mesh falls outside the tile; a caster whose pose, sim sphere and model are unchanged keeps its sphere without being skinned again (`frame_graph::shadows::Fit`). The tile pass holds a vertex outside the depth range at its end rather than clipping it (`vs_tile`; test `a_caster_outside_the_tiles_depth_range_is_clamped_not_clipped`).
 
-`render.sun_tiles` ([agent-api-render-checks.md](../../../extensions/agent/agent-api-render-checks.md)) reports each tile's atlas rectangle, caster, light and mesh bounds, longest edge and far vertices, and with `png` its atlas region (`native_render::sun_tap`).
+The mesh is still bounded: a triangle with a vertex beyond 1.5 radii of the sim's sphere (`sun_casters::FAR_RADII`) is left out (`sun_casters::skin_within`), because a stretched or wrongly weighted triangle drew a straight stripe of coverage across the tile, which the receivers read as a long dark band. The count is reported once per model as a gap naming its definition (`sun_casters::report_skin`). Tests: `a_triangle_beyond_one_and_a_half_radii_of_the_sphere_is_dropped_and_counted`, `far_triangles_are_reported_once_per_model`.
+
+`render.sun_tiles` ([agent-api-render-checks.md](../../../extensions/agent/agent-api-render-checks.md)) reports each tile's atlas rectangle, caster, light and mesh bounds, longest edge and far vertices, and with `png` its atlas region (`native_render::sun_tap`). The meshes are measured only for the plans after a request (`sun_tap::ask`); otherwise the stage skins just the tiles it redraws.
 
 ### Distance fade
 
@@ -134,7 +136,7 @@ With `A` the sphere's radius, that is the tile's depth `z` (0 at the sphere's li
 
 The caster walk includes the local biped independently of its first-person colour draw. The sphere sweeps along the lighting sample’s forward vector. The tile and its receiver use the opposite direction, towards the light, as in retail’s `c[41]` at `0x00048f85`.
 
-The design of the tiles is [vibey-lighting-sun.md](vibey-lighting-sun.md). The mask chain above (layers 10 and 11 with the filter) is not drawn by the one frame. Limits: the shadows draw after the opaque block, so layer 7 is shadowed too (retail draws its shadows before layer 7); retail's four-caster ranking is not applied; creatures' ground shadows are not drawn. Tests: `a_view_with_casters_gets_the_shadow_stage_after_its_last_opaque_stage` (`frame_graph/shadows.rs`), `the_shadow_stage_runs_for_a_view_with_casters` (`tests/world_layers_gpu/frame_graph.rs`).
+The design of the tiles is [vibey-lighting-sun.md](vibey-lighting-sun.md). The mask chain above (layers 10 and 11 with the filter) is not drawn by the one frame. Limits: retail's fades are not applied (the eligibility fade of `0x0003d7f0`, the ranked history's fade and the dead biped's), so a caster draws at its lighting sample's strength; the history's four-caster target is not applied either, only the cap of 32 by projected radius; creatures' ground shadows are not drawn. Tests: `a_view_with_casters_gets_the_shadow_stage_after_its_last_opaque_stage` (`frame_graph/shadows.rs`), `the_largest_projected_casters_are_kept_not_the_first_in_the_pool` (`nearby_casters.rs`), `a_shadow_falls_on_the_views_placements_as_well_as_its_clusters` (`sun_casters.rs`), `the_shadow_stage_runs_for_a_view_with_casters` (`tests/world_layers_gpu/frame_graph.rs`).
 
 ### Shadow entries
 

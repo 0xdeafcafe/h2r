@@ -81,6 +81,18 @@ fn vs_depth(@location(0) p: vec3f) -> @builtin(position) @invariant vec4f {
     return apply(d.clip, p);
 }
 
+// The tile's depth pass: the same transform, with a vertex past the tile's
+// depth range (0 at the sphere's light-facing side, 1 at its far side)
+// held at the range's end, not clipped. A part of the mesh outside the
+// range is then at the nearest or farthest depth, not cut away into
+// stripes of the tile.
+@vertex
+fn vs_tile(@location(0) p: vec3f) -> @builtin(position) vec4f {
+    var q = apply(d.clip, p);
+    q.z = clamp(q.z, 0.0, 1.0);
+    return q;
+}
+
 // A triangle over the whole viewport at the far plane: clears one tile.
 @vertex
 fn vs_clear(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
@@ -275,6 +287,8 @@ pub struct SunShadows {
     receive_layout: wgpu::PipelineLayout,
     atlas_group: wgpu::BindGroup,
     clear: wgpu::RenderPipeline,
+    /// The tiles' own depth pipeline (`vs_tile`), made at the first tile.
+    tile: Option<wgpu::RenderPipeline>,
     depth: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
     receive: HashMap<(wgpu::TextureFormat, wgpu::TextureFormat), wgpu::RenderPipeline>,
 }
@@ -412,6 +426,7 @@ impl SunShadows {
             receive_layout,
             atlas_group,
             clear,
+            tile: None,
             depth: HashMap::new(),
             receive: HashMap::new(),
         }
@@ -454,6 +469,35 @@ impl SunShadows {
                         ..Default::default()
                     },
                     depth_stencil: Some(depth_state(format, true, wgpu::CompareFunction::Less)),
+                    multisample: wgpu::MultisampleState::default(),
+                    fragment: None,
+                    multiview_mask: None,
+                    cache: None,
+                })
+            })
+            .clone()
+    }
+
+    /// The pipeline that draws a caster into its tile: depth only into the
+    /// atlas, a vertex outside the tile's depth range clamped.
+    fn tile_pipeline(&mut self, device: &wgpu::Device) -> wgpu::RenderPipeline {
+        let (module, layout) = (&self.module, &self.plain_layout);
+        self.tile
+            .get_or_insert_with(|| {
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("sun tile depth"),
+                    layout: Some(layout),
+                    vertex: wgpu::VertexState {
+                        module,
+                        entry_point: Some("vs_tile"),
+                        compilation_options: Default::default(),
+                        buffers: &[Some(VERTEX_LAYOUT)],
+                    },
+                    primitive: wgpu::PrimitiveState {
+                        cull_mode: None,
+                        ..Default::default()
+                    },
+                    depth_stencil: Some(depth_state(ATLAS_FORMAT, true, wgpu::CompareFunction::Less)),
                     multisample: wgpu::MultisampleState::default(),
                     fragment: None,
                     multiview_mask: None,
@@ -596,7 +640,7 @@ impl SunShadows {
             .map(|t| DrawBlock::plain(t.rows))
             .collect();
         let (group, stride) = self.uniforms(device, &blocks);
-        let depth = self.depth_pipeline(device, ATLAS_FORMAT);
+        let depth = self.tile_pipeline(device);
         let pass = TilePass {
             atlas: self.atlas_view.clone(),
             clear_atlas: self.fresh,

@@ -1042,6 +1042,20 @@ pub(crate) fn stage_viewport(view: &native_render::program::ViewInputs, texels: 
 impl native_render::stage::Stage for WorldPass {
     fn name(&self) -> &'static str { "world" }
 
+    /// The view's casters as the frame draws them: a display frame's
+    /// blended nodes, and none under Shadows Off.
+    fn set_casters(&mut self, scene: &frame_scene::FrameScene, shadows: native_render::options::Shadows) {
+        self.casters = if shadows == native_render::options::Shadows::Off {
+            Vec::new()
+        } else {
+            scene.nearby_casters.iter()
+                .filter(|(i, _)| scene.views.get(*i as usize)
+                    .is_some_and(|v| v.key.kind == frame_scene::ViewKind::Game && v.key.view == self.view))
+                .map(|(_, c)| c.clone())
+                .collect()
+        };
+    }
+
     fn layer(&self) -> Option<u8> { Some(3) }
 
     fn mirrors(&self) -> bool { true }

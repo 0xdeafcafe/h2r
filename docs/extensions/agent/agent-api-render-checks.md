@@ -349,7 +349,11 @@ h2 agent render.parity '{"arm": true}'
   (`agent::render::set_sun_tiles_source`), types in
   `crates/extensions/agent-proto/src/render.rs` (`RenderSunTilesParams`,
   `RenderSunTiles`, `RenderSunTile`, `SunTileMesh`). It answers an error
-  until a frame has planned a tile (Shadows Off or no caster plans none).
+  until a frame has planned a tile (Shadows Off, the Dynamic lighting or no
+  caster plans none). `sphere` is the skinned mesh's, which the tile is
+  fitted to. Each request keeps the stage measuring the casters' meshes for
+  its next 240 plans, so `mesh` is absent on the first answer and present on
+  the next, for the tiles of those plans.
 
   | Field | Meaning |
   |---|---|

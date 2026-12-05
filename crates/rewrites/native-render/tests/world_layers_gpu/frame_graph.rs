@@ -383,7 +383,7 @@ mod object_shadows {
     /// The ground under the caster, a structure part of every cluster.
     struct Ground(Arc<CasterMesh>);
     impl WorldReceivers for Ground {
-        fn shadow_parts(&self, _: &[u16], _: &SunCaster) -> Vec<ReceiverMesh> {
+        fn shadow_parts(&self, _: &[u16], _: &[u16], _: &SunCaster) -> Vec<ReceiverMesh> {
             vec![ReceiverMesh { key: ReceiverKey::World(Owner::Cluster(0), 0), mesh: Arc::clone(&self.0), centre: [4.0, 0.0, -1.0], radius: 3.0 }]
         }
         fn part(&self, _: Owner, _: u8) -> Option<WorldPart> {
