@@ -7,12 +7,15 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 use tags::{lighting::bsp_lightmaps, structure::StructureRender};
 
-const USAGE: &str = "usage: h2 lighting bake <map> [--bsp N] [--disc ISO] --out DIR
+const USAGE: &str = "usage: h2 lighting bake <map> [--bsp N] [--disc ISO] [--from DIR] [--gains A,B,..] --out DIR
 Traces live GI's transport for one BSP (surfels, receivers, probes, links,
 light footprints), solves every source group, fits their strengths to the
 retail lightmap with a third of the charts held out, adds the fill and
 writes transport.h2gi, fit.json and report.md to DIR, which must be new or
-empty and outside Git. Nothing is installed.";
+empty and outside Git. Nothing is installed.
+--from DIR takes the trace from an earlier run's transport.h2gi instead of
+tracing again: the fit alone runs. It is refused when the map, BSP,
+structure or cache version differ. --gains sets the fit's gain grid.";
 
 /// The checkpoint's bars (live-gi.md, "The checkpoint"), fill off.
 const EXPLAINED_BAR: f32 = 0.6;
@@ -20,6 +23,7 @@ const MEDIAN_BAR: f32 = 0.25;
 
 pub(in crate::lighting) fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     let (mut name, mut disc, mut bsp, mut out) = (None, None, None, None);
+    let (mut from, mut gains) = (None::<PathBuf>, None::<Vec<f32>>);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--help" | "-h" => {
@@ -31,6 +35,17 @@ pub(in crate::lighting) fn run(mut args: impl Iterator<Item = String>) -> Result
             }
             "--out" if out.is_none() => {
                 out = Some(PathBuf::from(args.next().context("--out needs DIR")?))
+            }
+            "--from" if from.is_none() => {
+                from = Some(PathBuf::from(args.next().context("--from needs DIR")?))
+            }
+            "--gains" if gains.is_none() => {
+                let list = args.next().context("--gains needs A,B,..")?;
+                gains = Some(
+                    list.split(',')
+                        .map(|g| g.trim().parse::<f32>().with_context(|| format!("--gains: {g}")))
+                        .collect::<Result<_>>()?,
+                );
             }
             "--disc" if disc.is_none() => {
                 disc = Some(PathBuf::from(args.next().context("--disc needs ISO")?))
@@ -68,25 +83,32 @@ pub(in crate::lighting) fn run(mut args: impl Iterator<Item = String>) -> Result
     } = level;
     let world = World::new(tris, materials, &geometry);
     let cluster_of = |p: super::V3| lookup.cluster(p).map(|c| c as u32);
-    let t = transport::build(transport::Inputs {
-        world: &world,
-        sources: &sources,
-        receivers,
-        cluster_of: Some(&cluster_of),
-    })?;
-    let traced = started.elapsed();
-    let config = fit::Config {
-        flagged,
-        ..fit::Config::default()
-    };
-    let fitted = fit::fit(&world, &t, &sources, &targets, &config);
-    let solved = started.elapsed();
     let key = cache::Key {
         map: map.header().name.clone(),
         map_checksum: map.header().checksum,
         bsp: u32::try_from(bsp_index)?,
         structure_checksum: bsp.checksum,
     };
+    let t = match &from {
+        Some(dir) => reuse(dir, &key, receivers.len())?,
+        None => transport::build(transport::Inputs {
+            world: &world,
+            sources: &sources,
+            receivers,
+            cluster_of: Some(&cluster_of),
+        })?,
+    };
+    let traced = started.elapsed();
+    let mut config = fit::Config {
+        flagged,
+        ..fit::Config::default()
+    };
+    if let Some(gains) = gains {
+        ensure!(!gains.is_empty(), "--gains needs at least one value");
+        config.gains = gains;
+    }
+    let fitted = fit::fit(&world, &t, &sources, &targets, &config);
+    let solved = started.elapsed();
     let baseline = cache::Baseline {
         transfer_gamma: fitted.report.transfer == fit::Transfer::Gamma22,
         surfels: fitted.baseline_surfels.clone(),
@@ -134,13 +156,17 @@ pub(in crate::lighting) fn run(mut args: impl Iterator<Item = String>) -> Result
         (
             "time",
             format!(
-                "load {:.1} s, trace {:.1} s, solve and fit {:.1} s",
+                "load {:.1} s, {} {:.1} s, solve and fit {:.1} s",
                 loaded.as_secs_f64(),
+                if from.is_some() { "trace read from --from" } else { "trace" },
                 (traced - loaded).as_secs_f64(),
                 (solved - traced).as_secs_f64()
             ),
         ),
-        ("gain, transfer", format!("{} {:?}", r.gain, r.transfer)),
+        (
+            "gain, transfer",
+            format!("{} {:?} (of {:?})", r.gain, r.transfer, config.gains),
+        ),
         ("over-cost (held-out pick of 1, 2, 4)", r.over_cost.to_string()),
         (
             "left out of fit and error",
@@ -237,4 +263,26 @@ pub(in crate::lighting) fn run(mut args: impl Iterator<Item = String>) -> Result
         "the BSP gave no surfels or receivers"
     );
     Ok(())
+}
+
+/// The trace of an earlier run in `dir` (`--from`), refused unless it is
+/// this BSP's at this cache version with the same receivers.
+fn reuse(dir: &std::path::Path, key: &cache::Key, receivers: usize) -> Result<transport::Transport> {
+    let path = dir.join(cache::FILE);
+    let bytes = std::fs::read(&path).with_context(|| format!("--from: {}", path.display()))?;
+    let (theirs, t, _) = cache::read(&bytes).with_context(|| format!("--from: {}", path.display()))?;
+    ensure!(
+        &theirs == key,
+        "--from: {} is {:?}, this bake is {:?}",
+        path.display(),
+        theirs,
+        key
+    );
+    ensure!(
+        t.receivers.len() == receivers,
+        "--from: {} has {} receivers, this BSP loads {receivers}",
+        path.display(),
+        t.receivers.len()
+    );
+    Ok(t)
 }
