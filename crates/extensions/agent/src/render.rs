@@ -25,6 +25,8 @@
 //!   [`ObjectSource`] ([`set_object_source`]) over the guest's memory.
 //! - `render.particles`: the particle systems of the last published set, the
 //!   host's [`ParticlesSource`] ([`set_particles_source`]); CPU only.
+//! - `render.sun_tiles`: the object-shadow tiles of the last frame, the host's
+//!   [`SunTilesSource`] ([`set_sun_tiles_source`]); `png` reads the atlas back.
 //! - `render.pick`: what is under a point of the main view, the host's
 //!   [`PickSource`] ([`set_pick_source`]) over the guest's memory.
 //! - `render.effects`: the last sealed frame's contrail ribbons, effect
@@ -542,6 +544,49 @@ fn write_mask(
     })
 }
 
+/// One tile's atlas region as grey pixels, 255 the cleared far plane.
+pub struct SunTilePng {
+    /// The tile's key ([`agent_proto::RenderSunTile::id`]).
+    pub id: u64,
+    pub size: (u32, u32),
+    pub gray: Vec<u8>,
+}
+
+/// Fills `render.sun_tiles`: the last frame's tiles, and for `png` the
+/// atlas read back by the next walking frame (the arming's number, then
+/// the regions when that frame has walked; `None` until then).
+#[derive(Clone, Copy)]
+pub struct SunTilesSource {
+    pub tiles: fn() -> Result<agent_proto::RenderSunTiles, String>,
+    pub arm_png: fn() -> Result<u64, String>,
+    pub take_png: fn(u64) -> Option<Result<Vec<SunTilePng>, String>>,
+}
+
+/// Registers `render.sun_tiles`' source (the game's renderer glue).
+pub fn set_sun_tiles_source(f: SunTilesSource) {
+    HOSTED.set_sun_tiles_source(f);
+}
+
+/// Writes each tile's region as `sun-tile-<pid>-<seq>-<id>.png` under `dir`
+/// and names it in the tile's `path`.
+fn write_sun_tiles(
+    dir: &Path,
+    seq: u64,
+    pngs: Vec<SunTilePng>,
+    answer: &mut agent_proto::RenderSunTiles,
+) -> Result<(), RpcError> {
+    for png in pngs {
+        let Some(tile) = answer.tiles.iter_mut().find(|t| t.id == png.id) else { continue };
+        let path = dir.join(format!("sun-tile-{}-{seq}-{:x}.png", std::process::id(), png.id));
+        let (width, height) = png.size;
+        let pixels: Vec<u8> = png.gray.iter().flat_map(|&g| [g, g, g, 255]).collect();
+        crate::compare::write_png(&path, &crate::compare::Rgba { width, height, pixels })
+            .map_err(|e| RpcError::new(code::UNAVAILABLE, e.to_string()))?;
+        tile.path = Some(path.display().to_string());
+    }
+    Ok(())
+}
+
 /// The host's scene and parity sources, and the last tick that ended.
 pub struct Hosted {
     scene: Mutex<Option<SceneSource>>,
@@ -550,6 +595,7 @@ pub struct Hosted {
     flares: Mutex<Option<FlaresSource>>,
     effects: Mutex<Option<EffectsSource>>,
     particles: Mutex<Option<ParticlesSource>>,
+    sun_tiles: Mutex<Option<SunTilesSource>>,
     target: Mutex<Option<TargetSource>>,
     parity: Mutex<Option<ParitySource>>,
     lights: Mutex<Option<LightsSource>>,
@@ -575,6 +621,7 @@ impl Hosted {
             flares: Mutex::new(None),
             effects: Mutex::new(None),
             particles: Mutex::new(None),
+            sun_tiles: Mutex::new(None),
             target: Mutex::new(None),
             parity: Mutex::new(None),
             lights: Mutex::new(None),
@@ -600,6 +647,14 @@ impl Hosted {
 
     fn particles_source(&self) -> Option<ParticlesSource> {
         *self.particles.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn set_sun_tiles_source(&self, f: SunTilesSource) {
+        *self.sun_tiles.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+
+    fn sun_tiles_source(&self) -> Option<SunTilesSource> {
+        *self.sun_tiles.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn set_pick_source(&self, f: PickSource) {
@@ -1302,6 +1357,37 @@ pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: 
         let r = source(&p).map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
         reply(serde_json::to_value(r))
     });
+    agent.add_game_method(method::RENDER_SUN_TILES, Access::Read, move |v, ctx| {
+        let p: agent_proto::RenderSunTilesParams = if v.is_null() {
+            Default::default()
+        } else {
+            serde_json::from_value(v).map_err(invalid)?
+        };
+        let source = hosted.sun_tiles_source().ok_or_else(|| {
+            RpcError::new(code::UNAVAILABLE, "render.sun_tiles reads the native renderer's object shadows, and nothing registered a source")
+        })?;
+        let unavailable = |e: String| RpcError::new(code::UNAVAILABLE, e);
+        if !p.png {
+            return reply(serde_json::to_value((source.tiles)().map_err(unavailable)?));
+        }
+        let seq = (source.arm_png)().map_err(unavailable)?;
+        // Wall time, as render.target: the atlas is read by the render thread's frame.
+        ctx.defer_host_wall(std::time::Duration::from_secs(30), move || {
+            let taken = (source.take_png)(seq)?;
+            let dir = agent_proto::cache_dir().join("frames");
+            Some(
+                taken
+                    .map_err(unavailable)
+                    .and_then(|pngs| {
+                        let mut answer = (source.tiles)().map_err(unavailable)?;
+                        write_sun_tiles(&dir, seq, pngs, &mut answer)?;
+                        Ok(answer)
+                    })
+                    .and_then(|a| serde_json::to_value(a).map_err(invalid)),
+            )
+        });
+        Ok(Value::Null)
+    });
     agent.add_method(method::RENDER_EFFECTS, Access::Read, move |v| {
         let p: agent_proto::RenderEffectsParams = if v.is_null() {
             Default::default()
@@ -1978,6 +2064,56 @@ mod frame_scene_tests {
         assert_eq!(b["result"]["total"], 2);
         assert_eq!(ask(json!({"limit": 1}))["result"]["systems"].as_array().unwrap().len(), 1);
         assert_eq!(ask(json!({"limit": 0}))["error"]["code"], code::INVALID_PARAMS);
+    }
+
+    fn one_sun_tile() -> Result<agent_proto::RenderSunTiles, String> {
+        Ok(agent_proto::RenderSunTiles {
+            frame: 3,
+            atlas_edge: 4096,
+            tiles: vec![agent_proto::RenderSunTile {
+                id: 7,
+                handle: "0xe3d00161".into(),
+                rect: [0, 0, 128, 128],
+                redrawn: true,
+                ..Default::default()
+            }],
+        })
+    }
+
+    static SUN_READY: AtomicBool = AtomicBool::new(false);
+
+    fn arm_sun_png() -> Result<u64, String> {
+        Ok(5)
+    }
+
+    fn take_sun_png(_: u64) -> Option<Result<Vec<SunTilePng>, String>> {
+        SUN_READY
+            .load(Ordering::Relaxed)
+            .then(|| Ok(vec![SunTilePng { id: 7, size: (2, 1), gray: vec![0, 255] }, SunTilePng { id: 99, size: (1, 1), gray: vec![9] }]))
+    }
+
+    #[test]
+    fn render_sun_tiles_needs_a_source_answers_the_tiles_and_with_png_waits_for_the_atlas() {
+        let r = Rig::new();
+        let e = r.call(method::RENDER_SUN_TILES, Value::Null, 1);
+        assert_eq!(e["error"]["code"], code::UNAVAILABLE, "{e}");
+        r.hosted.set_sun_tiles_source(SunTilesSource { tiles: one_sun_tile, arm_png: arm_sun_png, take_png: take_sun_png });
+        let plain = r.call(method::RENDER_SUN_TILES, json!({}), 2);
+        assert_eq!(plain["result"]["atlas_edge"], 4096, "{plain}");
+        assert_eq!(plain["result"]["tiles"][0]["handle"], "0xe3d00161");
+        assert!(plain["result"]["tiles"][0].get("path").is_none(), "no png asked: {plain}");
+        let e = r.call(method::RENDER_SUN_TILES, json!({"bogus": 1}), 3);
+        assert_eq!(e["error"]["code"], code::INVALID_PARAMS, "{e}");
+
+        SUN_READY.store(false, Ordering::Relaxed);
+        r.send(method::RENDER_SUN_TILES, json!({"png": true}));
+        assert_eq!(r.tick(4), None, "waits for the frame that reads the atlas");
+        SUN_READY.store(true, Ordering::Relaxed);
+        let done = r.tick(5).expect("the frame walked");
+        let path = done["result"]["tiles"][0]["path"].as_str().unwrap_or_else(|| panic!("{done}")).to_owned();
+        assert!(path.contains("sun-tile-"), "{path}");
+        assert!(std::fs::read(&path).unwrap().starts_with(b"\x89PNG"), "a PNG at {path}");
+        let _ = std::fs::remove_file(&path);
     }
 
     fn picked(_: &mut dyn guest_layout::GuestMemory, p: &RenderPickParams) -> Result<agent_proto::RenderPick, String> {

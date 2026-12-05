@@ -58,7 +58,9 @@ struct Draw {
     rect: vec4f,
     // xyz: unit vector towards the light; w: strength.
     light: vec4f,
-    // x: normal offset in world units; y: depth bias.
+    // x: normal offset in world units; y: depth bias; z: the tile depth
+    // where retail's distance fade starts, w: 1 / its depth. w = 0: none
+    // (`sun_tiles::depth_fade_range`).
     bias: vec4f,
     // The guest's W-buffer: x its full scale, y 1 / far, z a floor flag,
     // w the bias towards the eye in view depth. x = 0: the rasterized
@@ -143,7 +145,12 @@ fn fs_receive(i: Recv) -> Term {
     }
     let width = max(length(vec2f(dpdxFine(coverage), dpdyFine(coverage))), 1e-6);
     let lit = select(1.0, clamp(0.5 + (coverage - 0.5) / width, 0.0, 1.0), inside);
-    let term = 1.0 - i.gate * d.light.w * (1.0 - lit);
+    // Retail fades an object shadow with distance behind its caster
+    // (`sun_tiles::depth_fade`): the raw tile depth, not the clamped one
+    // the lookup uses, so a receiver beyond the ramp's end is lit whatever
+    // the atlas holds there.
+    let fade = select(1.0, 1.0 - clamp((i.tile.z - d.bias.z) * d.bias.w, 0.0, 1.0), d.bias.w > 0.0);
+    let term = 1.0 - i.gate * d.light.w * fade * (1.0 - lit);
     return Term(vec4f(term, term, term, 1.0), receiver_depth(i.pos));
 }
 "#;
@@ -258,6 +265,7 @@ impl DrawBlock {
 /// The persistent atlas, its planner and the three programs.
 pub struct SunShadows {
     planner: SunTilePlanner,
+    atlas: wgpu::Texture,
     atlas_view: wgpu::TextureView,
     /// The atlas has never been written.
     fresh: bool,
@@ -319,7 +327,9 @@ impl SunShadows {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: ATLAS_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let atlas_view = atlas.create_view(&Default::default());
@@ -393,6 +403,7 @@ impl SunShadows {
         });
         Self {
             planner: SunTilePlanner::new(atlas_edge),
+            atlas,
             atlas_view,
             fresh: true,
             module,
@@ -408,6 +419,11 @@ impl SunShadows {
 
     pub fn atlas_edge(&self) -> u32 {
         self.planner.atlas_edge()
+    }
+
+    /// The atlas, readable (`render.sun_tiles` with `png`).
+    pub fn atlas(&self) -> &wgpu::Texture {
+        &self.atlas
     }
 
     /// Plans this frame's tiles against the atlas's contents.
@@ -699,6 +715,7 @@ impl SunShadows {
             for tile in tiles().filter(|t| t.meets(r.centre, r.radius)) {
                 let [x, y, w, h] = tile.rect;
                 let l = tile.towards_light;
+                let fade = crate::sun_tiles::depth_fade_range(l, tile.radius);
                 draws.push(r.mesh.clone());
                 blocks.push(DrawBlock {
                     clip: frame.clip,
@@ -708,8 +725,8 @@ impl SunShadows {
                     bias: [
                         NORMAL_OFFSET_TEXELS * tile.texel(),
                         DEPTH_BIAS_TEXELS / tile.edge as f32,
-                        0.0,
-                        0.0,
+                        fade[0],
+                        fade[1],
                     ],
                     depth: frame.depth,
                 });

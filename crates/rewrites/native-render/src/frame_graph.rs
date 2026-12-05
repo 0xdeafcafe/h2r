@@ -479,6 +479,9 @@ impl<'a, 'g> Walk<'a, 'g> {
             self.tap(None);
         }
         crate::target_tap::walked();
+        if crate::sun_tap::armed_png().is_some() {
+            self.sun_png();
+        }
         crate::light_probe::frame_done();
         let mut timing = self.timing.take();
         if self.source == gfx::timing::Source::Private {
@@ -762,6 +765,23 @@ impl<'a, 'g> Walk<'a, 'g> {
             },
         };
         crate::target_tap::answer(seq, result);
+    }
+
+    /// Answers `render.sun_tiles` with `png` ([`crate::sun_tap`]): reads
+    /// the object-shadow atlas once everything is submitted, and cuts each
+    /// of the last plan's tiles out of it.
+    fn sun_png(&mut self) {
+        let Some(seq) = crate::sun_tap::armed_png() else { return };
+        self.submit();
+        let ctx = self.gpu.ctx;
+        let result = (|| -> Result<_, String> {
+            let plan = crate::sun_tap::last().ok_or("no object shadow has been planned yet")?;
+            let atlas = shadows::atlas_for(&ctx.device).ok_or("this device has no object shadow atlas")?;
+            let edge = plan.atlas_edge;
+            let bytes = gfx::readback::try_read_texture(ctx, &atlas, wgpu::TextureAspect::DepthOnly, 4, (edge, edge))?;
+            Ok(crate::sun_tap::tile_pixels(&bytes, edge, &plan.tiles))
+        })();
+        crate::sun_tap::answer_png(seq, result);
     }
 
     /// Whether `stage` in `slot` draws: the live toggle and the overrides
