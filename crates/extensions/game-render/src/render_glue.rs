@@ -199,6 +199,8 @@ fn sealed(_: u64, scene: Arc<frame_scene::FrameScene>, particles: Vec<render_bri
         frame.scene.id,
         frame.ops.iter().filter_map(|op| match op {
             native_render::stage::FrameOp::Stage { stage, .. } => Some(stage.name()),
+            // Planned on the render thread: named by what it plans.
+            native_render::stage::FrameOp::Plan(plan) => Some(plan.name()),
             _ => None,
         }),
     );

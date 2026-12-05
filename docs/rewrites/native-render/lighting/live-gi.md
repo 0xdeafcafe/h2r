@@ -153,7 +153,7 @@ does not do yet:
 | Fit | per channel, projected coordinate descent on the normal equations inside 8 reweighted passes; gains 0.5, 0.7, 0.85, 1.0 and 1.15; the held-out median picks gain and transfer; texels with a neighbour of another chart are left out | the split's `k` in the report |
 | Fill | the gap less the fill's own bounce at receivers, the mean of a surfel's receivers emitted by it, low-passed over its 26 neighbour cells; 4 passes | the sun's edge bands |
 | Baseline | per receiver the fitted light less the sun's direct term, plus the fill; surfels and probes the same | |
-| Gates, footprints | gates are written as 0; a footprint per baked placed sphere (`solver::lamp::baked`) | doors (G7) |
+| Gates, footprints | gates are written as 0; a footprint per baked placed light, sphere or frustum (`solver::lamp::baked`, shapes in "Light sources") | doors (G7) |
 
 ### The solve, once per scene
 
@@ -218,6 +218,23 @@ camera cut costs only the receivers that come into sight.
    ("Dynamic objects"). Lights, self-illumination, environment maps, sky,
    transparents, fog and post are retail's.
 
+### Placed light shapes
+
+`solver::lamp::baked` turns each placement into a sphere or a frustum, or
+refuses it by name and reason in the bake's warnings (`not a bake source`).
+
+| Part | Rule | Source |
+|---|---|---|
+| Shape | Placement flag bit 0 (`+0x3e`) takes the type (`+0x3c`) and the shape fields (`+0x58` to `+0x68`) from the placement; otherwise the definition's (`ligh +4`, `+0x18`, `+0x20` to `+0x30`) | **E** `light_gather::volume::pose` (`0x000c19f0`) |
+| Sphere | Radius times the placement scale. A custom sphere's radius is the placement's `+0x68`. Strength is `1 - d / radius` | radius **E**; the linear fall is **S** |
+| Frustum | Half extent across a unit of depth `z` from the light is `tan(fov / 2) * z + near_width` across, times the height stretch up; lit from the light out to the cutoff times scale | **E** `pose` (`0x000c1a80`) |
+| Frustum strength | Facing times 1 to the falloff distance, then a linear fade to zero at the cutoff. Retail draws it from an attenuation volume, so the fade is the hypothesis the fit tests | **S** |
+| Facing | The placement's forward from its yaw, pitch and roll (`+0x14`, `geometry::rotation`); the target point (`+0x4c`) when set and ahead of forward | rotation **V** (placements); target as this placement's **S** |
+| Refused, logged | Orthogonal and pyramid shapes, a gel (`ligh +0x78`), a dynamic-only light, and a frustum with a non-finite or empty field | |
+
+The transport cache (`VERSION` 5) holds the footprints, so a cache from
+spheres only is rebaked.
+
 ### Light sources
 
 | Source | From | In the solve | Lost or unknown |
@@ -225,7 +242,7 @@ camera cut costs only the receivers that come into sight.
 | Sun | The sky light's yaw and pitch (**E**), colour and power (**V**, `crates/formats/tags/src/defs/sky_.txt`). Each cluster names its sky ([structure-bsp.md](../../../formats/tags/structure-bsp.md), cluster `6c` and `6e`), and a surfel takes its cluster's | Direct onto surfels through a level sun map: one depth map of the whole BSP's static geometry along each sky light, drawn when that light moves. Onto pixels through the cascades | How the bake scaled colour and power; the four flag values (**S**: where the light applies in the bake). 22 of 91 skies have no light (**V**) |
 | Sky | The sky's model drawn once into a small map and averaged per sender direction; `sky +34`'s fallback colour where there is no model | The 32 sky senders | The bake shot sky photons from sky quads in the level (**P**, c20 materials). Those faces are not in the render geometry (**S**), so a ray that leaves is taken as sky |
 | Glowing materials | The `shad +0x0c` block's self-illumination map and colour, on 239 of 2,288 tags (**V**, `crates/formats/tags/src/defs/shad.txt`) | Emission per surfel: colour times the map's mean over the surfel | That the block is the bake's input is **S**. The tools' per-material power, half-life and diffuse scale (**P**, c20) are not known to be on the disc |
-| Placed lights | `ligh` and the scenario's 428 placements (**V**, [effects.md](../../../formats/tags/effects.md)), as the scene's live lights | Onto surfels through the traced footprint, at the live colour and intensity. Their direct light on pixels stays retail's own per-light passes | Whether the bake counted them (**S**; the fit tests it) |
+| Placed lights | `ligh` and the scenario's 428 placements (**V**, [effects.md](../../../formats/tags/effects.md)), as the scene's live lights | Onto surfels through the traced footprint, at the live colour and intensity. Their direct light on pixels stays retail's own per-light passes. Shapes: see "Placed light shapes" | Whether the bake counted them (**S**; the fit tests it) |
 | Attached and timed lights | Flashlights, headlights, projectiles, muzzle flashes, explosions: the live light array, 350 records ([vibey-lighting.md](vibey-lighting.md), "The light record") | The four strongest by retail's weight get a cube of 128-texel depth faces of the static world; the rest reach only surfels in clusters their own cluster can see, facing them, inside their radius | Lights past the four can light a floor behind a wall inside their radius |
 | Bake-only emitters | The tools' "lightmap only" material emits in the lightmapper and is otherwise absent (**P**, c20) | Not sources. Their light is the fill | Gone from the disc |
 
@@ -282,6 +299,12 @@ dynamic-lighting.md or retail.
   draw each chart with the material's own layer-3 pass under a constant
   lightmap and average that.
 - **Alpha-tested materials** let rays through where the map says so.
+  A P8 or P8Bump alpha bitmap has no palette in the tag (the palette is
+  device state), so its cutout cannot be read offline. A material whose
+  coverage cannot be decoded casts as solid on an opaque pass (never
+  empty, so rays do not escape through ground and walls) and as nothing
+  on a transparent one; the bake logs the material, its tag id and the
+  reason once (`scene/mask.rs`, `settle`).
 - **Normals.** A receiver's shading normal is the structure's vertex
   normal (the tangent-frame stream the renderer draws with, decoded by
   `tags::geometry`) interpolated at the texel and normalised; it sets the

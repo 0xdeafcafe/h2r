@@ -202,9 +202,23 @@ The sim owns the object pool and the players in Rust. The frame step reads them 
 | Read | `render_bridge::sim_view` (`with_sim_owned`, `with_objects_of`, `with_players_of`) and `one_frame::sim_locals` read through `frame_world::{with_tables, with_objects, with_players}` |
 | Outside a frame step (a menu frame, a test) | no world is installed, and the same calls read the sim's tables under their locks; `frame_world::live_reads` counts them |
 
-The fill's import and pose build still write the sim's tables, on the game thread at the frame's entry, as the serial frame always did; they move into the frame's own table when the frame step leaves the game thread. Lights and effect parts have no frame reader that names them yet, so `FrameWorld` holds neither.
+The fill's import and pose build still write the sim's tables, on the game thread at the frame's entry, as the serial frame always did; they move into the frame's own table when the frame step leaves the game thread. The installed world (`frame_world::installed`) travels with what the frame hands the render thread to plan, so those tables live as long as the plan ([frame-scene.md](../frame-scene/frame-scene.md), "6.1 Object planning on the render thread"). Lights and effect parts have no frame reader that names them yet, so `FrameWorld` holds neither.
 
-Proof: `frame_world_ratchet::the_frame_names_no_table_the_tick_writes` (`render-bridge`) fails when a file in `render-bridge`, `scene-extract`, `native-render` or the game crate names `sim_bridge::world::{objects, lights, effects, WORLD, with_players, lock*}` and so on, beyond the two allowed non-frame files it lists, whose counts only fall; `sim_view::tests::the_frame_reads_its_own_tables_while_the_ticks_change` changes the sim's tables under an installed world and reads the entry's.
+Proof: `frame_world_ratchet::the_render_threads_planner_names_no_guest_memory` fails when a render-thread planner file names guest memory or a sim table at all; `frame_world_ratchet::the_frame_names_no_table_the_tick_writes` (`render-bridge`) fails when a file in `render-bridge`, `scene-extract`, `native-render` or the game crate names `sim_bridge::world::{objects, lights, effects, WORLD, with_players, lock*}` and so on, beyond the two allowed non-frame files it lists, whose counts only fall; `sim_view::tests::the_frame_reads_its_own_tables_while_the_ticks_change` changes the sim's tables under an installed world and reads the entry's.
+
+## The read census
+
+A reader that runs over `render_bridge::sim_view::SimOwned` reads the sim's objects and players from the frame's tables and falls back to guest memory for every other address. Those fallbacks are what tie a reader to the game thread, so each one is counted (`engine::read_census`, `render.census` in [agent-api-render-checks.md](../../extensions/agent/agent-api-render-checks.md)):
+
+| Key | From |
+|---|---|
+| step | the frame-ledger step open on the reading thread (`engine::frame_ledger::current_step`, set by `frame_ledger::time`), `none` outside every step |
+| region | `image` below `0x00600000`, `arena` (`0x3fe000` bytes behind `0x004e6080`, read once per `SimOwned`), `physical` at `0x80000000` and up, `other` |
+| thread | a read on a thread other than the one `render_frame` marks at the frame's start (`read_census::mark_frame_thread`) is also counted `off_thread` |
+
+The frame count is the ledger's (`frame_ledger::begin_frame`), so a row over `frames` is that step's reads in a frame. A reader that moves to the render thread takes what it read by value in the sealed scene instead ([frame-scene.md](../frame-scene/frame-scene.md), "6.1 Object planning on the render thread"), and its `off_thread` reads stay zero.
+
+Proof: `read_census::tests` (regions, a read charged to the open step, a read off the frame thread), `frame_ledger::tests::the_open_step_is_the_threads_until_its_timer_drops`, `sim_view::tests::a_read_the_tables_do_not_answer_is_counted_by_step_and_region`, and `agent`'s `the_census_answers_reads_per_frame_by_step_and_region` and `render_census_answers_without_a_game_and_refuses_unknown_fields`.
 
 ## The scene thread
 

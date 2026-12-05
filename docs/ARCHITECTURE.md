@@ -288,6 +288,7 @@ the workspace checks are in
 | `h1map` | tools | Halo 1 Xbox cache (v5) reader ([map-format.md](tools/h1/assets/map-format.md)) † | [map-format.md](tools/h1/assets/map-format.md) | done |
 | `h1objects` | tools | Halo 1 sandbox objects converted to Halo 2 tags |  |  |
 | `h1store` | tools | *(no description)* † |  |  |
+| `h3map` | tools | *(no description)* † |  |  |
 | `hopper-edit` | tools | The playlist (multiplayer_hopper.dat) editor's UI-free logic: the working copy, validation, presets, the variant picker's sources, undo and file handling | [editor.md](apps/studio/editor.md) | in progress |
 | `hud-edit` | tools | The HUD editor's UI-free logic: a map's nhdt HUDs and their widgets, the engine's placement, a preview canvas, layout checks, edits with undo and the patched-map save (docs/tools/hud-edit/hud-editor.md) | [hud-editor.md](tools/hud-edit/hud-editor.md) |  |
 | `hud-kit` | tools | HUD elements of ours drawn by Halo 2's own HUD: the element model, the compiler to nhdt widget records, the offline preview over the retail player HUD and its checks (docs/tools/hud-kit/hud-kit.md) | [hud-kit.md](tools/hud-kit/hud-kit.md) | in progress |

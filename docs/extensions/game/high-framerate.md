@@ -212,7 +212,9 @@ device sees every one.
    address alone identifies the object and node.
 3. **First-person weapon and hands** (built). They are drawn with their own
    projection. Interpolate their nodes in camera space, so
-   they stay locked to the in-between camera instead of swimming.
+   they stay locked to the in-between camera instead of swimming. The
+   look-down body is not: its rows come from the unit's world-space nodes,
+   so it blends in world space.
 4. **Shadows** (design). Shadow-map passes are render-to-texture passes
    with the light's matrices. Replay them into private copies with the
    objects' interpolated worlds. Until then, shadows of moving objects step
@@ -548,7 +550,7 @@ The opaque object, first-person and model light passes take their model palette 
 | View cameras | position and fov lerp, orientation slerp (shortest path) | the view is cut or has no view of the same key in the older scene |
 | Object nodes (root and every node of the pose) | translation and scale lerp, rotation slerp | the object is new (no same-keyed instance in the older scene), `teleported`, another model or node count, a node moved more than `MAX_MOVE` (5 world units) in the tick, or a node is not a rotation times a scale |
 | Parts' palette rows, and an object's layer items' rows | as nodes, row by row; a layer item pairs with the older scene's item of the same layer, owner, key, pass, level and record model, equal keys in order (the first person's arms and body share keys) | the part has no same-keyed part, another row count, a row moved too far or is sheared or mirrored |
-| First-person viewmodel nodes and rows | blended in the blended camera's space, so the weapon stays locked to the view | as above, measured in camera space |
+| First-person viewmodel nodes and rows | arms and weapon (parts and items with `PartFlags::AUX_DEPTH`, record bit 11; an instance's nodes follow its parts) blend in the blended camera's space, so the weapon stays locked to the view; the look-down body (no bit 11, world-space rows) blends in world space; a VR `at_hand` view blends all in world space (`blend::space`, `blend::frame_of`) | as above, measured in the frame it blends in |
 | A view's auxiliary rows (`View::aux_depth`: `B`'s view-projection, which the first person's parts draw through in place of the view's) | re-based onto the blended camera (`blend::rebase_aux`), so the weapon placed by the blended camera projects where `B` draws it; a draw that copied `B`'s rows at its plan takes them on each walk (`Stage::set_aux_depth`, `Cameras::aux_swaps`); widened by the projection factor sealed with the frame ([high-resolution.md](../../rewrites/native-render/post/high-resolution.md#window-shapes)) | the view's camera snaps |
 | Lights | position, colour and intensity lerp, direction nlerp, matched by datum and definition | no matching light |
 

@@ -297,7 +297,12 @@ table needed no read). It adds `vouched`, the crossings the watch
   Nested seams count in both (a scatter inside a row's seam is its own
   seam). The guest callouts of the tick's rows are timed the same way but
   listed only in a capture's spikes (`sim.callouts`, above). The counters
-  are always on: two clock reads and a few relaxed adds per crossing.
+  are always on: two clock reads and a few relaxed adds per crossing. A
+  callout makes one pair of clock reads for its own counter and its
+  slowest-call check; the seams crossed while one is in flight
+  (`engine::store_stats::enter_callout`) count every crossing but time one
+  in 16 and count that one 16 times (`Seam::time`), so their `ms` there is
+  an estimate.
 - **Sampling.** `sample: true` also runs the in-process sampler
   (`profile.sample.*`, `boot::sampling`) over the window, and `sampling` is
   what `profile.sample.stop` answers: the module-relative dump

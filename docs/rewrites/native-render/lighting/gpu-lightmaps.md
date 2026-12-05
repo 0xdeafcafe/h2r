@@ -486,6 +486,8 @@ Risks, largest first:
 | A player's first bake | Standard in the load (about 2 s), Final from the queue; Final before play | Standard, then Final |
 | Per-vertex geometry | stays per vertex; new charts for it | stays, with new charts an open follow-up |
 | Final after an idle edit | off; on after 30 s | off |
+| Objects | one sample under them, as retail; SH probes, turned back into retail's ambient and two stand-in lights | the sample; probes after the bake meets the retail bar |
+| Quest | SH at retail page size (scale 1); retail pages | SH at scale 1 |
 
 ## Not verified
 

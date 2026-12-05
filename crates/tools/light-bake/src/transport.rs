@@ -2,7 +2,7 @@
 //! surfels, receivers, probes, their links, the sky senders and the light
 //! footprints. Traced once per BSP with no random number: ray sets are
 //! low-discrepancy sequences turned by a hash of the point's index.
-use super::{Sources, Tri, V3, World, add, dot, length, scale, sub, unit};
+use super::{PointLight, Sources, Tri, V3, World, add, dot, length, scale, sub, unit};
 use anyhow::{Result, ensure};
 use std::collections::{BTreeMap, HashMap};
 
@@ -668,12 +668,31 @@ fn footprints(world: &World, sources: &Sources, surfels: &[Surfel]) -> Vec<Footp
                 .iter()
                 .enumerate()
                 .filter_map(|(i, s)| {
-                    point_share(world, light.position, light.radius, s.position, s.normal)
+                    light_share(world, light, s.position, s.normal)
                         .map(|v| (i as u32, v))
                 })
                 .collect(),
         })
         .collect()
+}
+
+/// A placed light's unit-strength share at a surface point: a sphere's
+/// [`point_share`], or a frustum's facing times its [`Cone::profile`], zero
+/// where the level is in the way.
+pub fn light_share(world: &World, light: &PointLight, p: V3, n: V3) -> Option<f32> {
+    let Some(cone) = &light.cone else {
+        return point_share(world, light.position, light.radius, p, n);
+    };
+    let o = add(p, scale(n, LIFT));
+    let d = sub(light.position, o);
+    let distance = length(d);
+    if !(distance > 0.0) {
+        return None;
+    }
+    let profile = cone.profile(scale(d, -1.0))?;
+    let l = scale(d, 1.0 / distance);
+    let facing = dot(n, l);
+    (facing > 0.0 && !world.blocked(o, l, distance)).then(|| facing * profile)
 }
 
 /// A point light's unit-strength share at a surface point: linear radial

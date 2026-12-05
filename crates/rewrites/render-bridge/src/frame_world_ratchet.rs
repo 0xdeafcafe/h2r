@@ -7,6 +7,11 @@
 //! run on a thread of its own. This test finds the names in the frame's
 //! crates and the game crate; [`ALLOWED`] is the whole of what may stay, and
 //! it only shrinks.
+//!
+//! What the render thread plans from the sealed scene ([`PLANNERS`]) reads
+//! no guest memory and no sim table at all: everything it needs is in the
+//! scene by value (docs/rewrites/frame-scene/frame-scene.md, "6.1 Object
+//! planning on the render thread").
 
 use std::path::{Path, PathBuf};
 
@@ -53,6 +58,33 @@ const ROOTS: &[&str] = &[
     "extensions/game-theater/src",
     "extensions/game-render/src",
 ];
+
+/// The files that plan on the render thread (paths from `crates/`).
+const PLANNERS: &[&str] = &["extensions/game-render/src/native_objects_glue/plan.rs"];
+
+/// What a planner may not name: guest memory, the readers over it, and
+/// the sim's tables.
+const GUEST_NAMES: &[&str] = &[
+    "GuestMemory",
+    "GuestRead",
+    "guest_layout",
+    "ReadMemory",
+    "sim_view",
+    "with_sim_owned",
+    "with_tables",
+    "with_objects",
+    "with_players",
+    "sim_bridge::world",
+];
+
+/// The lines of `text` naming one of `names`, outside comments.
+fn naming(text: &str, names: &[&str]) -> Vec<(usize, String)> {
+    text.lines()
+        .enumerate()
+        .filter(|(_, line)| !line.trim_start().starts_with("//"))
+        .filter_map(|(n, line)| names.iter().find(|name| line.contains(*name)).map(|name| (n + 1, (*name).to_owned())))
+        .collect()
+}
 
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())) {
@@ -156,4 +188,27 @@ fn the_frame_names_no_table_the_tick_writes() {
 fn the_scan_finds_a_name_and_skips_a_comment() {
     let text = "let t = sim_bridge::world::objects();\n// sim_bridge::world::WORLD\nsim_bridge::world::SimWorld::process()\nuse sim_bridge::world::{a, b};";
     assert_eq!(offending(text), vec![1, 4]);
+}
+
+#[test]
+fn the_render_threads_planner_names_no_guest_memory() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut problems = Vec::new();
+    for file in PLANNERS {
+        let text = std::fs::read_to_string(crates.join(file)).unwrap_or_else(|e| panic!("{file}: {e}"));
+        for (line, name) in naming(&text, GUEST_NAMES) {
+            problems.push(format!("{file}:{line} names {name}"));
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "the render thread's planner reads only the sealed scene:\n{}",
+        problems.join("\n")
+    );
+}
+
+#[test]
+fn the_planner_scan_finds_a_guest_read_and_skips_a_comment() {
+    let text = "// GuestMemory is not read here\nfn f(m: &dyn GuestMemory) {}\nlet r = ReadMemory(m);";
+    assert_eq!(naming(text, GUEST_NAMES), vec![(2, "GuestMemory".to_owned()), (3, "ReadMemory".to_owned())]);
 }

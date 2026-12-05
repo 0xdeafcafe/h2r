@@ -9,7 +9,7 @@ use anyhow::{Context, Result, bail, ensure};
 pub const MAGIC: &[u8; 4] = b"H2GI";
 /// Bumped whenever the trace or the layout changes; a cache of another
 /// version is refused by name and baked again.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 5;
 pub const FILE: &str = "transport.h2gi";
 
 #[derive(Clone, Debug, PartialEq)]

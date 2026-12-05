@@ -519,11 +519,13 @@ pub struct ReadTimes {
 static READ_TIMES: Mutex<std::collections::VecDeque<(u64, ReadTimes)>> = Mutex::new(std::collections::VecDeque::new());
 
 /// Reads whose times are kept until taken.
-#[cfg(feature = "gpu")]
+// The eye reader (and its stages) is native only.
+#[cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
 const READ_TIMES_KEPT: usize = 16;
 
 /// Notes one stage of the eye read for `pose_id` ([`take_read_times`]).
-#[cfg(feature = "gpu")]
+// The eye reader (and its stages) is native only.
+#[cfg(all(feature = "gpu", not(target_arch = "wasm32")))]
 pub(crate) fn note_read_stage(stage: gfx::readback::ReadStage, pose_id: u64, at: std::time::Instant) {
     use gfx::readback::ReadStage;
     let mut times = READ_TIMES.lock().unwrap_or_else(|e| e.into_inner());

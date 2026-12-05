@@ -375,6 +375,12 @@ pub(crate) struct Label {
 }
 
 impl Label {
+    /// What tunes the caption, shown beside it on hover.
+    #[cfg(test)]
+    pub(crate) fn detail(&self) -> &str {
+        &self.detail
+    }
+
     fn new(position: Vec3, text: String, color: Color) -> Self {
         Self {
             position,

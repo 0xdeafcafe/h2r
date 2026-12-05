@@ -87,7 +87,8 @@ fn scene(kind: ViewKind, cam: Camera, n: NodeMatrix, tick: u32) -> FrameScene {
         layer: 3,
         instance: 0,
         rows: 0..3,
-        flags: PartFlags::NONE,
+        // The first person's arms and weapon draw through the view's rows.
+        flags: if kind == ViewKind::FirstPerson { PartFlags::AUX_DEPTH } else { PartFlags::NONE },
         subparts: None,
         emissions: None,
         level: 0,
@@ -336,6 +337,32 @@ fn the_first_person_stays_locked_to_the_blended_camera() {
     assert!((len(out.nodes[0].position) - 0.5f32.sqrt()).abs() < 1e-4);
 }
 
+#[test]
+fn the_first_person_body_blends_in_world_space() {
+    // A still look-down body (world-space rows, no auxiliary-row bit) under
+    // a camera yawing 60 degrees a tick stays put at the midpoint; the arms
+    // (AUX_DEPTH) in the same view follow the camera.
+    let yaw = std::f32::consts::FRAC_PI_3;
+    let body = node([2.0, 0.0, 0.0], 0.0);
+    let mut a = scene(ViewKind::FirstPerson, looking(0.0, [0.0; 3]), body, 1);
+    let mut b = scene(ViewKind::FirstPerson, looking(yaw, [0.0; 3]), body, 2);
+    for s in [&mut a, &mut b] {
+        s.parts[0].flags = PartFlags::NONE;
+    }
+    let out = blend(&a, &b, 0.5);
+    assert!(close(out.nodes[0].position, body.position), "{:?}", out.nodes[0].position);
+    let r = Affine::from_rows(&out.rows[0..3]).unwrap();
+    assert!(close(r.t, body.position), "the rows stay too");
+    assert_eq!(out.counts.instances_snapped, 0);
+
+    // The arms, one unit ahead of the eye, stay one ahead of the blended camera.
+    let ahead = |yaw: f32| node([yaw.cos(), yaw.sin(), 0.0], yaw);
+    let a = scene(ViewKind::FirstPerson, looking(0.0, [0.0; 3]), ahead(0.0), 1);
+    let b = scene(ViewKind::FirstPerson, looking(yaw, [0.0; 3]), ahead(yaw), 2);
+    let out = blend(&a, &b, 0.5);
+    assert!(close(out.nodes[0].position, out.cameras[0].forward));
+}
+
 /// A view-projection's rows for `c`: camera-space forward, left and up,
 /// then w as the depth along forward, as `AuxDepth::rows` hold `B`'s.
 fn aux_rows(c: &Camera) -> [Row; 4] {
@@ -426,7 +453,7 @@ fn with_layer_item(mut s: FrameScene) -> FrameScene {
         model: 2,
         rows: r..r + 3,
         lighting: None,
-        flags: PartFlags::NONE,
+        flags: s.parts[0].flags,
         subparts: None,
         refusal: None,
         prt: None,
@@ -460,9 +487,9 @@ fn a_layer_item_blends_to_the_same_rows_as_its_part() {
 
 /// The first person's owner draws its arms (model 2) and its look-down
 /// body (model 3) as two instances under one key. Each blends with its
-/// own model's instance in A, so the body stays locked to the blended
-/// camera like the arms, rather than matching the arms, failing the model
-/// test and snapping to B's world pose while the camera is between.
+/// own model's instance in A, so the body blends in world space and the
+/// arms in camera space, rather than the body matching the arms, failing
+/// the model test and snapping to B's pose while the camera is between.
 #[test]
 fn two_models_under_one_key_each_blend_with_their_own() {
     let ahead = |yaw: f32, d: f32| node([d * yaw.cos(), d * yaw.sin(), 0.0], yaw);
@@ -473,7 +500,7 @@ fn two_models_under_one_key_each_blend_with_their_own() {
         s.nodes.push(body);
         s.rows.extend(rows_of(&body));
         s.instances.push(Instance { model: 3, nodes: 1..2, parts: 1..2, ..s.instances[0].clone() });
-        s.parts.push(PartDraw { instance: 1, rows: 3..6, ..s.parts[0].clone() });
+        s.parts.push(PartDraw { instance: 1, rows: 3..6, flags: PartFlags::NONE, ..s.parts[0].clone() });
         s.views[0].instances = 0..2;
         s
     };
@@ -482,8 +509,9 @@ fn two_models_under_one_key_each_blend_with_their_own() {
     let cam = out.cameras[0];
     assert_eq!((out.counts.instances_blended, out.counts.instances_snapped), (2, 0));
     assert_eq!((out.counts.parts_blended, out.counts.parts_snapped), (2, 0));
-    let twice = cam.forward.map(|v| 2.0 * v);
-    assert!(close(out.nodes[1].position, twice), "the body ahead of the blended camera: {:?}", out.nodes[1].position);
+    // The body (no auxiliary-row bit) blends in world space.
+    let twice = [1.0, 1.0, 0.0];
+    assert!(close(out.nodes[1].position, twice), "the body in world space: {:?}", out.nodes[1].position);
     assert!(close(Affine::from_rows(&out.rows[3..6]).unwrap().t, twice), "its rows too");
     assert!(close(out.nodes[0].position, cam.forward), "the arms as before");
 
@@ -511,7 +539,7 @@ fn layer_items_of_two_models_under_one_key_blend_with_their_own() {
         s.nodes.push(body);
         s.rows.extend(rows_of(&body));
         s.instances.push(Instance { model: 3, nodes: 1..2, parts: 1..2, ..s.instances[0].clone() });
-        s.parts.push(PartDraw { instance: 1, rows: 3..6, ..s.parts[0].clone() });
+        s.parts.push(PartDraw { instance: 1, rows: 3..6, flags: PartFlags::NONE, ..s.parts[0].clone() });
         s.views[0].instances = 0..2;
         s.layer_passes.push(LayerPass {
             layer: 1, stencil_off: true, texaccum: true, items: 0..2, remainder: 0, inputs: LayerInputs::default(),
@@ -530,7 +558,7 @@ fn layer_items_of_two_models_under_one_key_blend_with_their_own() {
                 model,
                 rows: r..r + 3,
                 lighting: None,
-                flags: PartFlags::NONE,
+                flags: if model == 2 { PartFlags::AUX_DEPTH } else { PartFlags::NONE },
                 subparts: None,
                 refusal: None,
                 prt: None,

@@ -40,6 +40,7 @@ mod hologram;
 mod hologram_material;
 mod sky;
 mod frame;
+mod plan;
 pub(crate) use frame::opaque_states;
 pub(crate) mod model_view;
 mod palette;
@@ -984,9 +985,14 @@ impl Glue {
 }
 
 /// Pushes an objects stage in view `view`'s opaque slot.
-fn push_objects(view: u32, mut pass: ObjectsPass) {
+fn push_objects(view: u32, pass: ObjectsPass) {
+    native_render::stage::frame_builder().push(objects_op(view, pass));
+}
+
+/// An objects stage in view `view`'s opaque slot.
+fn objects_op(view: u32, mut pass: ObjectsPass) -> native_render::stage::FrameOp {
     pass.view = view;
-    native_render::stage::frame_builder().push(native_render::stage::FrameOp::Stage {
+    native_render::stage::FrameOp::Stage {
         slot: frame_types::SlotAt {
             slot: match pass.slot {
                 ViewSlot::OpaqueBase => frame_types::Slot::Opaque,
@@ -996,7 +1002,7 @@ fn push_objects(view: u32, mut pass: ObjectsPass) {
             view: view as u8,
         },
         stage: Box::new(pass),
-    });
+    }
 }
 
 /// A refused reservation of the objects walk: the cause is counted under
