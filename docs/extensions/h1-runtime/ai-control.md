@@ -1,251 +1,182 @@
 # Halo 1 encounter script controls
 
-`h1campaign::scripts::aicontrol` binds native Halo 2 evaluators by opcode,
-signature and XBE address. `h1campaign::ai::control` plans orders and migration
-destinations from the original Halo 1 references before the campaign
-converter strips empty squads. The compiled map uses Halo 2's
-interpreter, squads, orders and seat mapping table.
+Status: Built. Static disc analysis and synthetic guest tests cover it; behaviour in a game run is not verified.
+Code: `crates/tools/h1campaign/src/scripts/aicontrol.rs` (bindings by opcode, signature and XBE address), `crates/tools/h1campaign/src/ai/control.rs` (orders and migration destinations), `crates/extensions/game-h1/src/h1_ai_control.rs` and `h1_ai_control/` (runtime), `crates/formats/hs/src/h1_ai_slots.rs` (slot claims). Tests: see "Tests".
+Switch: none.
 
-Addresses below are from the owner's retail Xbox executables. The
-survey reads the maps to learn builtin names and the arguments used
-by the campaign. The tests at the end cover the wire layouts
-and translation. Runtime behaviour is not verified in a game run.
+```text
+ Halo 1 scenario + scripts              converter (h1campaign)                   Halo 2 runtime (game-h1)
+ ─────────────────────────              ──────────────────────                   ────────────────────────
+ encounters, platoons, squads ───────►  ai::control: orders, destinations  ───►  squads, orders, seat map
+ ai_* script calls ──────────────────►  scripts::aicontrol: opcode binds  ────►  Halo 2 interpreter evaluators
+                                        (slot 300 marker, slot 241 mark)         + h1_ai_control hooks
+```
 
-## Built
+The converter plans orders and migration destinations from the original
+Halo 1 references before it strips empty squads. The compiled map runs on
+Halo 2's interpreter, squads, orders and seat mapping table. Addresses are
+from the owner's retail Xbox executables; Halo 1 addresses are labelled, bare
+ones are Halo 2.
 
-| Halo 1 control | Implementation and evidence |
+## Controls
+
+| Halo 1 control | Binding and evidence |
 |---|---|
-| `ai_magically_see_encounter` | Existing mapping to Halo 2's `ai_magically_see` (304). The evaluator at `0x002a5360` calls `0x00273ac0`, which iterates actors and updates their matching perception records. |
-| `ai_magically_see_unit` | Maps to `ai_magically_see_object` (305). Halo 2's callee `0x00273d30` accepts a bare squad index. `game::h1_ai_control` enumerates member squads for a converted encounter and calls that routine for each. |
-| `ai_magically_see_players` | Halo 1 `0x00141f10` walks the player records and reads each unit at `+0x34`. Converted scripts use descriptor 300, a discarded `(ai) -> void` entry unused in the Halo 2 map survey. On a Halo 1 campaign map the hook evaluates the argument through `0x00209d50`, walks Halo 2's occupied player records and sends live player units to the same native awareness routine as 305. Halo 2 updates its existing perception records. |
-| `ai_attack`, `ai_defend` | Halo 1 `0x0013eee0` resolves an encounter to all its platoons and a squad to its own platoon. The compiler selects each member's attacking or defending order with `ai_set_orders` (333). The orders use the firing position groups at Halo 1 squad `+0x54` and `+0x60`. Halo 2 `0x00275cb0` dispatches the order to the given squad. |
-| `ai_retreat`, `ai_maneuver`, `ai_maneuver_enable` | The two explicit requests share Halo 1 callee `0x001404e0` and arm the same persistent latch as the tag trigger. The enable switch gates movement independently of the latch (`0x00140460`). The converter retains destinations at squad `+0x4e` before other empty squads and snapshots actors before moving them. |
-| Automatic platoon triggers | Read the two source conditions at platoon `+0x30` and `+0x3c`. The continuous script uses native squad counts and vitality, the nine thresholds from Halo 1 `0x0013af30`, and the specified platoon or whole encounter. At `0x0013b080` the maneuver latches before the combat-state check. Native order dispatch applies the opposite of the initial combat order, and native actor migration and dialogue handle triggered maneuvers. |
-| `ai_follow_target_players`, `ai_follow_target_ai`, `ai_follow_target_unit`, `ai_follow_target_disable` | The converted registry stores the target separately from combat orders, as the encounter setters at Halo 1 `0x000efd90`–`0x000eff19` do. It resolves a live target each tick, including targets outside the encounter, and refreshes Halo 2's native area set at `0x00204450`. The collector uses squad `+0x80` as the target object. The area iterator at `0x00205039` reads that field while retaining the current combat order. Retained empty squads also get a starting order wherever the source gives them firing-position areas. |
-| `ai_follow_distance` | The VM evaluates the radius each time the script sets it. The value applies to the next area calculation and to automatic migration. Halo 1 uses 2 m if the assigned distance is nonpositive (`0x0013cf2a`–`0x0013cf45`). |
-| `ai_automatic_migration_target` | Preserves Halo 1 squad flag `0x20` and the separately enabled destination bit (setter `0x00140014`). The follow tick scores the original firing coordinates and the union of the three masks for the current platoon posture, following `0x0013caa0` and `0x0013cd80`. It uses the farthest occupied destination for hysteresis (`0x0013cf45`) and moves participants through Halo 2 `0x001e3400`. Halo 1 scores across BSPs, so an empty native area set no longer prevents destination selection. An encounter with no matching authored firing positions has no automatic destination. Disabling a destination still lets its current actors move elsewhere. |
-| `ai_migrate` | Halo 2's 308 accepts encounter sources and bare squad destinations. It rejects group destinations at `0x002a54cc`. The converter resolves literal Halo 1 encounter and platoon destinations per source squad, preferring compatible variants and character types as in the selector at `0x001402a0`. Literal platoon sources expand to their member squads. |
-| `ai_migrate_and_speak` | Moves the selected actors and requests the native combat vocalisation at `0x0020ba60` for each changed actor. Halo 1 chooses advance or retreat in `0x00141fc0` and speaks after moving at `0x00141d0c`. Halo 2's `adlg` events 111 and 114 resolve through the index at `+0x1c` to patterns 138 (`newordr_advance`) and 144 (`newordr_retreat`). The native system selects an available voice line and applies its dialogue gate. |
-| `ai_migrate_by_unit` | Evaluates the HaloScript object list, collects the actors of its units and vehicles’ riders, and migrates each with Halo 2 `0x001e3400`. Group destinations prefer a squad of the same actor type. |
-| `ai_free`, `ai_free_units` | Call Halo 2's actor migration routine `0x001e3400` with no destination. It unlinks the old squad at `0x00203ed0` and puts the actor on the free-actor list at `0x00203f60`. A unit-list argument is evaluated by the VM and traversed through the native list pool. |
-| `ai_attach_free` | Compiles the actor-variant token to a rebuilt `char` at the original tag path. Source `actr` perception and `actv` vitality and weapon tuning populate the Halo 2 character records. The hook uses Halo 2 `0x001e0160` with no squad to attach that character to the supplied unit. The routine replaces any previous actor at `0x001e0d98` and puts the new actor on the free list. Halo 1's allocator and free-list insertion are `0x0014b810` and `0x0013bdd0`. |
-| `ai_teleport_to_starting_location` and its unsupported-only form | **Built.** Halo 1 `0x00141510` skips seated actors in the conditional form and casts a two-metre downward ray from 0.4 m above the unit. Halo 2 `0x001697c0` tests front-facing BSP geometry, `0x000b7430` sets the selected transform, and `0x000b7360` wakes physics. Authored required starts are consumed first. The ordinary pool resets only on exhaustion, following Halo 1 `0x0013b270` and `0x0013b500`. The Halo 2 spawn selector at `0x002039d0` shares these guest-backed reservations and honors the native wave's exclusions. Explicit starts consume the same bits at `0x00203780`. New maps encode both teleport forms in slot 300 with markers 38 and 39. |
-| `ai_grenades` | Binds native 280. Halo 2 `0x002a4da1` writes the boolean at AI globals `+0x340`, read by grenade logic at `0x001ae48b` and `0x001e2d69`. Halo 1 `0x000f086d` writes its AI grenade gate. |
-| `ai` | **Built.** Binds Halo 2's unnamed 278 (`0x002a4d00`, `(boolean) -> void`), which no retail Halo 2 script calls. Halo 1's `ai` (283, `0x000f08c0`, "turns all AI on or off.") stores the boolean at its AI globals `[0x002fa248]+0` (`0x000f08ed`). Halo 2's 278 stores it at `[0x004f55d0]+0` (`0x002a4d31`), and the next descriptor, 279 (`0x002a4d40`, `() -> boolean`), reads it back. Both `ai_update` loops (Halo 1 `0x0014a162`, Halo 2 `0x001c83c0`) check `+1`, then run actor work only while `+0` is set. On the first tick after it clears they run a teardown once (`0x0014bfc0`, `0x001e3240`) and clear `+2`. a30 and b30 call it. `ai_binds_halo2_s_global_ai_switch` (`h1campaign` disc test) checks the bytes, the binding and the compiled calls. |
-| `ai_spawn_actor` | Calls the two-argument overload of `ai_place` (291, `0x002a5010`) with count 1. For a literal platoon, the first member is selected as in Halo 1 `0x001422c0`. Ordinary `ai_place` uses the one-argument overload (290). |
-| `ai_go_to_vehicle`, `ai_go_to_vehicle_override` | Both use Halo 2's native pathing and seat assignment at `0x00274a50`. Normal entry excludes actors already queued to board, matching Halo 1 `0x00141819`. Override uses retail 343, which writes the new transport command into slot 1 via `0x001a80e0` and invalidates the commands it replaces. The scenario seat mapping preserves labels such as the transport seat `p_riderlm`. |
-| `ai_vehicle_encounter`, `ai_vehicle_enterable_*`, `ai_going_to_vehicle` | Use salted vehicle handles and persistent HaloScript globals for the registry. Halo 1 `0x00140e70` assigns the vehicle and moves its occupants. Halo 1 `0x0013f2d0` defaults boarding distance to 8 m and the setters add team, actor-type or squad criteria. The continuous control uses Halo 2 `0x00274a50` to pick seats and request native boarding. It moves riders to the assigned squad with `0x001e3400`. The count reads queued type `0x4c` commands and their vehicle dwords as written at `0x00274d47` and copied to the actor queue at `0x001a81de`. The converted registry holds 96 simultaneous vehicle records on maps using the setters. |
-| `ai_link_activation` | Links the encounter groups by direction. A continuous HaloScript call reads each native squad's active bit (`0x00203ca4`), follows links starting from active encounters and calls the native activator `0x00203bf0` for linked squads. The Halo 1 setter `0x0013a680` permits three links per source. |
-| `ai_try_to_fight`, `ai_try_to_fight_player`, `ai_try_to_fight_nothing` | A salted actor handle owns the saved preference, following Halo 1 `0x0013f710`–`0x0013f7c9`. It adds the stock 10-point preferred-target bonus to eligible candidates in Halo 2's scorer `0x00265d30`. Clearing the preference returns the actor to ordinary target selection. |
-| `ai_playfight` | The encounter switch applies Halo 1's 0.3 outgoing damage multiplier (`0x001475f5`, called for the damage owner at `0x0009575c`) in the corresponding Halo 2 actor damage modifier at `0x001c8440`. The burst setup at Halo 2 `0x001fe620` applies Halo 1's 0.6 duration multiplier and doubles angular spread plus one degree (`0x00162436`, `0x00162492`). The pause at `0x001fed70` uses Halo 1's 1.7 multiplier from `0x001616ea`. The game retains its native firing and hit processing. |
-| `ai_timer_expire` | **Built.** Compiles literal platoons to their members and accepts computed AI selections. Halo 1 `0x0013bcfa` truncates delays to 30 Hz ticks. The encounter's index selects its phase every 15 ticks (`0x0013eae0`). The first update with an alerted actor above its baseline latches the countdown (`0x0013db0c`). Later updates subtract 15 ticks. Bit 3 holds the timer until explicit expiry or an actor in the squad reaches combat level 5 (`0x00167bff`). Bit 4 reveals players on expiry (`0x0013e200`). Rebuilt maps use the Halo 1 awareness table on the focused prop, with the encounter's alert reports spread and heard shots forcing the release level (below). The hold zeroes the throttle at `0x001e4403` and skips the actor's behaviour update at `0x001a7cc0`. |
-| `ai_status` | Preserves the combat-status ladder and comparison lowering in `h1campaign::scripts::compile`. The translation survey counts it as an adapter. The mapping of Halo 1 status 6 to Halo 2 visible status is described in [scripts.md](../../tools/h1/campaign/scripts.md). |
-| `ai_living_fraction` | Binds Halo 2's 327. `0x002a59a0` divides living actors by spawned actors, using the counted result of `0x00273f30`. |
-| `ai_detach`, `ai_braindead_by_unit` | Binds native 288 (`0x002a4f20`), which detaches the unit's actor, and 312 (`0x002a55f0`), which calls `0x00274f30` for the object list and its attached units. |
-| `ai_force_active`, `ai_force_active_by_unit`, `ai_allow_dormant` | Binds 317 and 318. Their callees at `0x00275a50` and `0x00275ad0` set the squad and actor activation overrides. Halo 1's `ai_allow_dormant` callee `0x0013ff90` writes the inverse to the squad override, so the adapter calls 317 with `not allow`. |
-| `ai_allegiance_remove`, `ai_allegiance_broken`, `ai_set_team` | Binds Halo 2's 310 (`0x002a5540`, allegiance removal), 332 (`0x002a5b70`, allegiance broken predicate) and 322 (`0x002a5850`, writes the actor team). |
-| `ai_dialogue_triggers` | Calls `ai_dialogue_enable` (281), which writes Halo 2's AI dialogue gate at `0x002a4df1`. Halo 1 writes its dialogue gate at `0x000f08ad`. |
-| `ai_reconnect` | The retail Halo 1 evaluator at `0x000ed620` returns void immediately. The compiler preserves that retail behaviour for this editor operation. |
+| `ai_magically_see_encounter` | Halo 2 `ai_magically_see` (304). Evaluator `0x002a5360` calls `0x00273ac0`, which updates the matching perception records. |
+| `ai_magically_see_unit` | `ai_magically_see_object` (305). Callee `0x00273d30` takes a bare squad index; `h1_ai_control` enumerates member squads of a converted encounter and calls it for each. |
+| `ai_magically_see_players` | Halo 1 `0x00141f10` reads each player unit at `+0x34`. Converted scripts use descriptor 300 (a discarded `(ai) -> void` entry unused in the Halo 2 map survey). The hook evaluates the argument through `0x00209d50`, walks occupied player records and sends live player units to the routine behind 305. |
+| `ai_attack`, `ai_defend` | Halo 1 `0x0013eee0` resolves an encounter to its platoons and a squad to its own. The compiler picks each member's attacking or defending order with `ai_set_orders` (333) from the firing position groups at Halo 1 squad `+0x54` and `+0x60`. Halo 2 `0x00275cb0` dispatches the order. |
+| `ai_retreat`, `ai_maneuver`, `ai_maneuver_enable` | The explicit requests share Halo 1 callee `0x001404e0` and arm the same persistent latch as the tag trigger. The enable switch gates movement independently (`0x00140460`). The converter keeps destinations at squad `+0x4e` ahead of other empty squads and snapshots actors before moving them. |
+| Automatic platoon triggers | Source conditions at platoon `+0x30` and `+0x3c`. A continuous script reads native squad counts and vitality against the nine thresholds of Halo 1 `0x0013af30`, per platoon or whole encounter. The maneuver latches before the combat-state check (`0x0013b080`). Native order dispatch applies the opposite of the initial combat order. |
+| `ai_follow_target_players`, `_ai`, `_unit`, `_disable` | The registry stores the target apart from combat orders, as Halo 1 `0x000efd90`-`0x000eff19` do. It resolves a live target each tick (also outside the encounter) and refreshes Halo 2's area set (`0x00204450`). The collector uses squad `+0x80` as the target object; the area iterator at `0x00205039` reads it and keeps the current combat order. Retained empty squads get a starting order wherever the source gives them firing-position areas. |
+| `ai_follow_distance` | Evaluated by the VM on each set; applies to the next area calculation and to automatic migration. Halo 1 uses 2 m when the distance is nonpositive (`0x0013cf2a`-`0x0013cf45`). |
+| `ai_automatic_migration_target` | Keeps Halo 1 squad flag `0x20` and the separately enabled destination bit (setter `0x00140014`). The follow tick scores the original firing coordinates and the union of the three masks for the platoon's posture (`0x0013caa0`, `0x0013cd80`), uses the farthest occupied destination for hysteresis (`0x0013cf45`) and moves participants through `0x001e3400`. Scoring runs across BSPs, so an empty native area set does not block selection. An encounter with no authored firing positions has no automatic destination. Disabling a destination lets its actors move elsewhere. |
+| `ai_migrate` | Halo 2 308 takes encounter sources and bare squad destinations and rejects group destinations (`0x002a54cc`). The converter resolves literal encounter and platoon destinations per source squad, preferring compatible variants and character types as Halo 1 `0x001402a0` does; platoon sources expand to member squads. |
+| `ai_migrate_and_speak` | Moves the actors and requests the combat vocalisation `0x0020ba60` per changed actor. Halo 1 picks advance or retreat in `0x00141fc0` and speaks after moving (`0x00141d0c`). Halo 2 `adlg` events 111 and 114 resolve through the index at `+0x1c` to patterns 138 (`newordr_advance`) and 144 (`newordr_retreat`); the native system picks a voice line and applies its gate. |
+| `ai_migrate_by_unit` | Evaluates the object list, collects actors of its units and vehicle riders, migrates each with `0x001e3400`. Group destinations prefer a squad of the same actor type. |
+| `ai_free`, `ai_free_units` | `0x001e3400` with no destination: unlinks the squad (`0x00203ed0`), puts the actor on the free list (`0x00203f60`). A unit-list argument is traversed through the native list pool. |
+| `ai_attach_free` | Compiles the variant token to a rebuilt `char` at the original tag path (source `actr` perception, `actv` vitality and weapon tuning fill the Halo 2 character). Hook: `0x001e0160` with no squad; `0x001e0d98` replaces a previous actor. Halo 1 allocator and free-list: `0x0014b810`, `0x0013bdd0`. |
+| `ai_teleport_to_starting_location` and its unsupported-only form | Halo 1 `0x00141510` skips seated actors in the conditional form and casts a 2 m ray down from 0.4 m above the unit. Halo 2 `0x001697c0` tests front-facing BSP geometry, `0x000b7430` sets the transform, `0x000b7360` wakes physics. Authored required starts go first; the ordinary pool resets only on exhaustion (`0x0013b270`, `0x0013b500`). The spawn selector `0x002039d0` shares these reservations and honours the wave's exclusions; explicit starts consume the same bits (`0x00203780`). Both forms use slot 300 markers 38 and 39. |
+| `ai_grenades` | Native 280. Halo 2 `0x002a4da1` writes AI globals `+0x340`, read at `0x001ae48b` and `0x001e2d69`. Halo 1 `0x000f086d`. |
+| `ai` | Halo 2's unnamed 278 (`0x002a4d00`, `(boolean) -> void`, unused by retail scripts). Halo 1 283 (`0x000f08c0`) stores the boolean at `[0x002fa248]+0` (`0x000f08ed`); 278 stores it at `[0x004f55d0]+0` (`0x002a4d31`) and 279 (`0x002a4d40`) reads it back. Both `ai_update` loops (Halo 1 `0x0014a162`, Halo 2 `0x001c83c0`) check `+1`, then run actors only while `+0` is set; the first tick after it clears runs a teardown once (`0x0014bfc0`, `0x001e3240`) and clears `+2`. a30 and b30 call it. Test: `ai_binds_halo2_s_global_ai_switch`. |
+| `ai_spawn_actor` | Two-argument `ai_place` (291, `0x002a5010`) with count 1; a literal platoon's first member is chosen as Halo 1 `0x001422c0` does. Plain `ai_place` is 290. |
+| `ai_go_to_vehicle`, `_override` | Halo 2 pathing and seat assignment `0x00274a50`. Normal entry skips actors already queued to board (Halo 1 `0x00141819`). Override uses 343, which writes the transport command into slot 1 via `0x001a80e0` and invalidates the commands it replaces. The seat mapping keeps labels such as `p_riderlm`. |
+| `ai_vehicle_encounter`, `ai_vehicle_enterable_*`, `ai_going_to_vehicle` | Salted vehicle handles and persistent script globals hold the registry (96 vehicle records on maps using the setters). Halo 1 `0x00140e70` assigns the vehicle and moves occupants; `0x0013f2d0` defaults boarding distance to 8 m, and the setters add team, actor-type or squad criteria. Seats come from `0x00274a50`, riders move with `0x001e3400`. The count reads queued type `0x4c` commands and their vehicle dwords (`0x00274d47`, copied to the actor queue at `0x001a81de`). |
+| `ai_link_activation` | A continuous call reads each squad's active bit (`0x00203ca4`), follows links from active encounters and calls the activator `0x00203bf0` for linked squads. Halo 1 setter `0x0013a680` allows three links per source. |
+| `ai_try_to_fight`, `_player`, `_nothing` | A salted actor handle owns the preference (Halo 1 `0x0013f710`-`0x0013f7c9`). It adds the stock 10-point preferred-target bonus in the scorer `0x00265d30`; clearing it restores ordinary selection. |
+| `ai_playfight` | Halo 1's 0.3 outgoing damage multiplier (`0x001475f5`, applied for the damage owner at `0x0009575c`) lives in the actor damage modifier `0x001c8440`. Burst setup `0x001fe620` applies the 0.6 duration multiplier and doubles angular spread plus one degree (`0x00162436`, `0x00162492`); the pause `0x001fed70` uses 1.7 (`0x001616ea`). Native firing and hit processing stay. |
+| `ai_timer_expire` | Literal platoons compile to members; computed selections are accepted. Halo 1 `0x0013bcfa` truncates delays to 30 Hz ticks; the encounter index picks its phase every 15 ticks (`0x0013eae0`); the first update with an alerted actor above baseline latches the countdown (`0x0013db0c`), later updates subtract 15. Bit 3 holds the timer until explicit expiry or combat level 5 (`0x00167bff`); bit 4 reveals players on expiry (`0x0013e200`). Rebuilt maps use the Halo 1 awareness table on the focused prop, with alert reports and heard shots forcing the release level (below). The hold zeroes the throttle (`0x001e4403`) and skips the behaviour update (`0x001a7cc0`). |
+| `ai_status` | The combat-status ladder and comparison lowering stay in `h1campaign::scripts::compile`. Status 6 maps to Halo 2 visible status ([scripts.md](../../tools/h1/campaign/scripts.md)). |
+| `ai_living_fraction` | Halo 2 327: `0x002a59a0` divides living by spawned actors from `0x00273f30`. |
+| `ai_detach`, `ai_braindead_by_unit` | Native 288 (`0x002a4f20`) detaches the unit's actor; 312 (`0x002a55f0`) calls `0x00274f30` for the object list and its attached units. |
+| `ai_force_active`, `_by_unit`, `ai_allow_dormant` | 317 and 318 (callees `0x00275a50`, `0x00275ad0`) set the activation overrides. Halo 1 `0x0013ff90` writes the inverse to the squad override, so the adapter calls 317 with `not allow`. |
+| `ai_allegiance_remove`, `_broken`, `ai_set_team` | 310 (`0x002a5540`), 332 (`0x002a5b70`), 322 (`0x002a5850`, writes the actor team). |
+| `ai_dialogue_triggers` | `ai_dialogue_enable` (281) writes the Halo 2 gate at `0x002a4df1`; Halo 1's gate is `0x000f08ad`. |
+| `ai_reconnect` | Halo 1 `0x000ed620` returns void immediately; the compiler keeps that. |
 
-The scenario order fields `+0x4c` and `+0x4e` are distinct. Halo 2
-`0x00202abe` uses `+0x4c` to index the static script block.
-`0x00204f11` uses `+0x4e` to index the runtime squad table.
-`h1campaign::ai::h2::Order` exposes both fields, and the converter writes
-them at those offsets.
+The scenario order fields `+0x4c` and `+0x4e` are distinct: `0x00202abe`
+indexes the static script block by `+0x4c` and `0x00204f11` indexes the
+runtime squad table by `+0x4e`. `h1campaign::ai::h2::Order` exposes both and
+the converter writes them at those offsets.
 
 ## Builtin slot claims
 
-The named `hs::h1_ai_slots::CLAIMS` table contains every slot this lane
-hooks. All other builtin bindings use their retail evaluator directly.
+`hs::h1_ai_slots::CLAIMS` lists every slot this lane hooks; all other
+builtins use their retail evaluator. The hook keeps pending arguments and
+results on the retail interpreter's frame, and the other opcodes sharing
+`0x002ab6c0` run their retail evaluator.
 
 | Slot | Retail descriptor | Use in converted maps |
 |---|---|---|
-| 241 | `(unit) -> short`, evaluator `0x002a4310` | A marked `ai_going_to_vehicle` call counts pending boarders. Unmarked calls still count the unit’s grenades. |
-| 300 | `(ai) -> void`, discard evaluator `0x002ab6c0` | A function-head data word starting with `0x4831` selects the converted operation and argument types. An unmarked call gives player awareness. |
-| 305 | `(ai, object) -> void`, evaluator `0x002a53b0` | Group-aware object awareness. |
+| 241 | `(unit) -> short`, `0x002a4310` | A marked `ai_going_to_vehicle` call counts pending boarders; unmarked calls count the unit's grenades. |
+| 300 | `(ai) -> void`, discard evaluator `0x002ab6c0` | A function-head data word starting `0x4831` selects the operation and argument types; an unmarked call gives player awareness. |
+| 305 | `(ai, object) -> void`, `0x002a53b0` | Group-aware object awareness. |
 
-The hook keeps pending arguments and results on the retail interpreter's
-frame. The other opcodes sharing `0x002ab6c0` use their retail evaluator.
-Static disc analysis and the synthetic guest tests need no running game
-or Agent API method.
+## Playfight and uncover
 
-## Playfight and maneuver posture
+| Part | Behaviour |
+|---|---|
+| Playfight | Halo 1 `0x00163c8c` skips the actor definition's time and vitality tests, then checks restrictions. Presearch `0x001b44d0` skips its character prerequisite during playfight and keeps the live-target and safety checks. Halo 2's rank `0x001b84a0` has no matching time or vitality test. |
+| Platoon flag `0x1` | Requests uncover once per actor migration (Halo 1 queues at `0x0014ff6d`, consumes at `0x001673d0`). Halo 2 behaviour 35 uses installer `0x001a80e0` and the record at `0x0047e908`. Halo 1 passes target `NONE` to its point selector (`0x0016e070`), so the marked record uses the non-targeted planner `0x001b1f70`: it searches the active squad areas (`0x002605d0`), installs the path (`0x002626b0`) and continues through `0x001b8c60`. The native point picker and pathfinder stay. |
+| Ordinary uncover | Time and recent body damage come from source `actr` `+0x2d8` and `+0x324`. Condition `0x00163c50` ignores a nonpositive requirement; a positive time requirement blocks at combat level 7, else needs a full interval since the last recognition. Damage must meet the authored fraction. Palette characters with different requirements get distinct guest tag IDs over the same retail payload; the aliases keep the unit reads at `0x00200d11` and inherited properties, and scenario script references carry the IDs through relocation. |
+| Callbacks | Rank `0x001b84a0`, presearch `0x001b44d0` and entry `0x001b8540` apply the requirements; forced maneuvers and playfights keep the Halo 1 threshold exception. The damage packet stores applied normalised damage at `0x000d8e5e`; the accumulator caps at 1 and decays by 1/60 from age 60 source ticks (Halo 1 `0x000951cb`, `0x000966e6`). The recognition timestamp `0x00265006` stands in for Halo 1 `0x0015582e`; the focus hook `0x00266640` keeps it across lost sight and clears it on a target change (`0x00152e76`). |
+| Rebuilt timers | Use the source focused-prop awareness decision (`0x0015080c`, combat table `0x001f025c`) with the interest from `0x00267798`: raw relation, recognition, visibility probe, recent threat, memory and target vitality, authored guard baselines and an actor-local alert latch. A map without the `h1_ai_perception_state` marker (`hs::h1_ai_slots::PERCEPTION_STATE`) keeps plain timer logic. |
 
-**Built.** Halo 1 `0x00163c8c` skips the actor definition's time and
-vitality tests when playfighting, then checks actor restrictions. Halo 2
-presearch at `0x001b44d0` uses a character search block and a tracked
-target. During playfight it skips that character prerequisite while
-preserving the live target and behaviour safety checks. Halo 2's usual
-uncover rank at `0x001b84a0` has no matching character time or vitality
-tests.
+## Alert reports and forced combat levels
 
-**Built.** Platoon flag `0x1` requests uncover once per actor migration.
-Halo 1 queues it at `0x0014ff6d` and consumes it at `0x001673d0`.
-Halo 2 behaviour 35 uses native installer `0x001a80e0` and the uncover
-record at `0x0047e908`. Halo 1 passes target `NONE` to its point
-selector at `0x0016e070`. The marked Halo 2 uncover record therefore
-uses the non-targeted firing-position planner at `0x001b1f70`. That
-planner searches the active squad areas at `0x002605d0` and installs
-the path at `0x002626b0`. The action follows that path until completion
-and uses the stock uncover continuation at `0x001b8c60`.
-This keeps the native Halo 2 point picker and pathfinder. Halo 1's exact
-firing-position ranking and retry sequence have yet to be compared in play.
+Halo 1 keeps both on the unit. The alert-report copy (Halo 1 `0x0014e200`,
+Halo 2 `0x0014e8a0`) moves the alert bits at unit `+0xc0` and the sighting
+timestamps at `+0xb8`, `+0x3e4`, `+0x3e8` between linked units of an
+encounter. The event-report path (Halo 1 `0x001505f0`, run from the queue
+`0x0014d3a0`; Halo 2 `0x001506e7`) sets or clears forced-combat bit 30 of
+unit `+0x134`. Halo 2 selects no interest for such an actor, so
+`h1_ai_control::reports` rebuilds both:
 
-**Built.** Ordinary uncover takes its time and recent body damage requirements
-from the source `actr` at `+0x2d8` and `+0x324`. The condition at
-`0x00163c50` ignores a nonpositive requirement. A positive time requirement
-blocks at combat level 7 and otherwise requires a full interval since the
-last recorded recognition, when one exists. Damage must meet or exceed the
-authored fraction. The retail a50 actor tags include the 0.5 s and 0.1
-stealth elite pair and the 0 s and 0.1 sword elite pair. Character palette
-entries with different requirements get distinct guest tag IDs even if
-they share the same retail character payload. The aliases preserve direct
-unit reads at `0x00200d11` as well as inherited properties. Scenario script
-references carry the character IDs through fresh-map relocation.
+| Event | Native replacement |
+|---|---|
+| Alert copy | The timer tick spreads the strongest alarmed contact of an encounter to its members (level, alert latch, sighting sample). |
+| Shot report | A muzzle report at the native weapon-fire point forces the release level for 3 s. The converted `firing_noise` decides whether a shot reports (the silent end of Halo 1's trigger `+0x2e` enum); each hearing actor's reach is 3 times the weapon's authored loudness plus the hearing unit's radius (Halo 1 `0x0014e379`). The perception table's weapon rows carry the loudness from `weap +0x270`; a missing row contributes zero. |
 
-The native rank, presearch and entry callbacks at `0x001b84a0`,
-`0x001b44d0` and `0x001b8540` apply these requirements. Forced maneuvers
-and playfights retain the Halo 1 threshold exception. The body damage
-packet stores its applied normalized damage at `0x000d8e5e`. The
-compatibility accumulator caps at one and begins decaying by 1/60 at
-age 60 source ticks, following Halo 1 `0x000951cb` and `0x000966e6`.
-The native recognition timestamp at `0x00265006` feeds the time check
-in place of the same sample recorded at Halo 1 `0x0015582e`. The
-focus hook at `0x00266640` preserves the timestamp across lost sight
-and clears it on a change of target, following `0x00152e76`.
+Both feed the timer tick and the movement hold. Script references resolve
+by group and name (`h1campaign::scenario::reference_group`: Halo 1 `antr`,
+`mod2` and shader groups are Halo 2 `jmad`, `mode` and `shad`). A converted
+weapon shares its path with its model and animation graph, so the weapon
+rows sit at the end of the references and an unresolved weapon row is a
+conversion error ("script AI weapon reference", `scenario.rs`): dropping it
+would shift every row after it. References added after the script compile
+(c10's video bitmaps, `cutscenes::install_video`) go in front of the
+perception rows.
 
-**Built.** Rebuilt timers use the source focused-prop awareness decision
-from `0x0015080c` and its combat table at `0x001f025c`. Halo 2
-`0x00267798` supplies the selected interest. The bridge reads the raw
-relation, recognition, visibility probe, recent threat, memory and target
-vitality, with authored guard baselines and an actor-local alert latch.
-This preserves different treatment for neutral props, heard reports,
-remembered targets, and live sight. A map without the
-`h1_ai_perception_state` marker (`hs::h1_ai_slots::PERCEPTION_STATE`)
-keeps the plain timer logic.
-
-## Roster dependency and remaining parity work
-
-**Built.** The converter uses `h1campaign::squad_roster::prepare`
-for script-created starts. The campaign storage hook
-uses the retail game-state allocator at `0x00200930`. Its squad array
-has room for 386 `0x98`-byte records and a bitmap. On a50, 384 squads
-have authored starts or direct script references. The maneuver destinations
-`grav_mus_hall_covenant/grav_mus_manuever` and `control_covenant/squad_all`
-require two more records. The extra records and bitmap word add 308 bytes
-to the reservation. The group array keeps its 100 retail records and stays
-at its startup address. Before
-`0x00200b30` the hook sets the squad header capacity for the loaded
-scenario, with 335 as the retail minimum. The added allocation is part
-of guest game state. A further 7 KiB after the group array holds the
-salted actor alert, recognition, injury and report state, with one
-record for each of the 256 native actor slots (`0x001dfae0`). The added
-storage is part of the native checkpoint layout.
-
-All named b40 destinations have independent native squad indices,
-including the 16 vehicle assignments and two infantry destinations beyond
-a 344-slot partition. Source ordinals remain distinct when Halo 2
-truncates names. Live squads, maneuver destinations and explicit
-migration targets get native records in that priority. Remaining
-unnamed automatic destinations use reusable squad orders and keep their
-source order and masks. Slot 300 marker 40 passes the offset of this data
-in the scenario script section.
-
-**Built - alert reports and forced combat levels.** Halo 1 keeps both
-kinds of state on the unit object: the alert-report copy at `0x0014e8a0`
-(Halo 1 `0x0014e200`) moves the alert bits at unit `+0xc0` and the
-sighting timestamps at `+0xb8`, `+0x3e4` and `+0x3e8` from one linked
-unit of an encounter to another, and the event-report path at
-`0x001506e7` (Halo 1 `0x001505f0`, run from the queue `0x0014d3a0`
-walks for actors with no selected prop) sets or clears the forced-combat
-bit 30 of unit `+0x134` from the report's own flag. Halo 2 selects no
-interest for such an actor, so `h1_ai_control::reports` rebuilds the
-events: the timer tick spreads the strongest alarmed contact of an
-encounter to its members (level, alert latch and sighting sample, the
-fields the copy moves), and a muzzle report at the native weapon-fire
-point forces the release level for three seconds - the weapon's
-converted `firing_noise` decides whether the shot reports at all (the
-silent end of Halo 1's trigger `+0x2e` enum) and each hearing actor's
-reach is three times the firing weapon's authored loudness plus the
-hearing unit's radius (Halo 1 `0x0014e379`). The perception table's
-weapon rows carry the loudness from `weap +0x270`. A missing row
-contributes zero loudness. Both feed the timer
-tick and the movement hold.
-Built: script references resolve by group and name
-(`h1campaign::scenario::reference_group`: Halo 1 `antr`, `mod2` and shader
-groups are Halo 2 `jmad`, `mode` and `shad`). A converted weapon shares its
-path with its model and animation graph, so by name alone a10's weapon
-rows would name the graph. The rows sit at the end of the references, so a
-weapon row that does not resolve is a conversion error ("missing AI
-weapon reference"). Dropping it would shift every row after it.
-Built: references added after the script compile go in front of the
-perception rows. c10's video mask and noise bitmaps
-(`cutscenes::install_video`) would otherwise land after them and move two
-character rows into the weapon section. The disc check
-`every_level_s_scripts_run_on_the_retail_interpreter` reads each
-weapon row's reference group.
-
-**Built - the hold at behaviour sites.** Halo 1 checks the combat-timer
-hold at the individual behaviour call sites, so a held actor does not
-advance its behaviours while its squad counts down. The throttle that
-`AI_SUBMIT_UNIT_CONTROL` writes is gated too. The `AI_UPDATE_BEHAVIORS`
-point (Halo 2 `0x001a7cc0`, the per-actor walk over the 0x40-stride
-behaviour records at actor `+0x90` dispatched through the `0x46eeb8`
-table) returns early for an actor whose squad timer is active and
-unreleased, and the throttle hold uses the same predicate
+**The hold at behaviour sites.** Halo 1 checks the combat-timer hold at each
+behaviour call site, so a held actor does not advance while its squad counts
+down. `AI_UPDATE_BEHAVIORS` (`0x001a7cc0`, the walk over the 0x40-stride
+records at actor `+0x90` dispatched through `0x46eeb8`) returns early for an
+actor whose squad timer is active and unreleased, and the throttle written
+by `AI_SUBMIT_UNIT_CONTROL` uses the same predicate
 (`h1_ai_control::timers::held`).
 
-**Built - substitute major upgrades.** A substitute character promotes
-through its `char` tag's `+0x24` major reference; when the major is a
-Halo 2-only tag no Halo 1 variant names, the promoted actor would find no
-row in the perception table and uncover without its authored
-requirements. `h1campaign::ai_control_characters::inherit_majors` copies
-each registered character's thresholds onto its major tag (built fixup,
-pinned bytes and alias payloads alike), keeping a major's own rule when
-a source variant supplies one. The disc check reads
-each converted character's major and requires its rule.
-Built: one major cannot carry two authored sets, since the runtime finds
-a promoted actor's row by its character. b30 and c40 place elite
-variants with different thresholds that both promote to `elite_major`.
-A palette character whose thresholds differ from those its major
-already carries is rebuilt from the `char` definition as
-`h1_ai\promoted_N`, a child of it, and promotes to
-`h1_ai\promoted_N_major`, a child of the major. Both carry the
-variant's thresholds, and the variant's palette entries name the child.
-A child inherits its parent's property blocks and carries its flags,
-unit, creature and style (squad setup reads the unit at `0x00200d11`).
-A conflicting character no palette entry names stays a conversion error.
-Test: `a_conflicting_promotion_gets_its_own_rebuilt_major`.
-Built: a character transplanted from a donor map holds its references
-as remapped datums in its bytes, with no fixups
-(`tags::schema::transplant`). The major reader takes a built
-tag's reference from its fixup, or else from the datum in its bytes when
-it names a tag in the set; otherwise c10's flood combat elite (from
-`04b_floodlab`) would find no major and `floodcombat_elite_shielded`
-would have no row. The same reader gives a rebuilt child its parent's unit, creature
-and style. Test: `a_transplanted_characters_major_is_read_from_its_bytes`.
+**Substitute major upgrades.** A substitute character promotes through its
+`char` tag's major reference (`+0x24`). A Halo 2-only major no Halo 1 variant
+names would have no perception row, so
+`h1campaign::ai_control_characters::inherit_majors` copies each registered
+character's thresholds onto its major (built fixups, pinned bytes and alias
+payloads alike), keeping a major's own rule when a variant supplies one.
+
+- One major cannot carry two authored sets, because the runtime finds a
+  promoted actor's row by character (b30 and c40 promote differently tuned
+  elites to `elite_major`).
+- A palette character whose thresholds differ from its major's is rebuilt as
+  `h1_ai\promoted_N`, which promotes to `h1_ai\promoted_N_major`, a child of
+  the major. Both carry the variant's thresholds and the palette entry names
+  the child.
+- A child inherits its parent's property blocks and carries its flags, unit,
+  creature and style (squad setup reads the unit at `0x00200d11`).
+- A conflicting character no palette entry names is a conversion error.
+- A donor-map character holds its references as remapped datums in its bytes
+  with no fixups (`tags::schema::transplant`); the major reader takes a
+  fixup, else the datum when it names a tag in the set.
+
+Tests: `a_conflicting_promotion_gets_its_own_rebuilt_major`,
+`a_transplanted_characters_major_is_read_from_its_bytes`.
+
+## Roster and storage
+
+`h1campaign::squad_roster::prepare` builds the roster for script-created
+starts; the campaign storage hook (`h1_squad_storage.rs`) uses the retail
+game-state allocator `0x00200930`.
+
+| Part | Value |
+|---|---|
+| Squad array | 386 records of `0x98` bytes plus a bitmap (`engine::campaign_squad_pool::LIMIT`, `SQUAD_SIZE`). On a50, 384 squads have authored starts or direct references; the maneuver destinations `grav_mus_hall_covenant/grav_mus_manuever` and `control_covenant/squad_all` need two more. The extra records and bitmap word add 308 bytes. |
+| Group array | 100 retail records, at its startup address. |
+| Squad header capacity | Set for the loaded scenario before `0x00200b30`; 335 is the retail minimum. |
+| Alert state | 7 KiB after the group array: salted alert, recognition, injury and report state for each of the 256 native actor slots (`0x001dfae0`). Part of the native checkpoint layout. |
+| Destinations | b40's named destinations get independent squad indices (16 vehicle assignments and two infantry beyond a 344-slot partition); ordinals stay distinct when Halo 2 truncates names. Priority: live squads, maneuver destinations, explicit migration targets; the rest use reusable squad orders with their source order and masks. Slot 300 marker 40 passes the data's offset in the scenario script section. |
 
 Conversations and command lists are in [ai.md](../../tools/h1/ai/ai.md).
 
 ## Tests
 
-Unit tests (run with `cargo xtask test -p <crate>`): `hs`
-`h1_ai_slots`; `h1campaign` `tests/ai/convert.rs`, `actor_control`,
-`squad_roster` and `ai_control_characters`; `game` `h1_ai_control` and
-`h1_squad_storage`; `engine` `campaign_squad_pool` and `points`; the
-`h1campaign::scripts` `ai_control` tests.
+Run with `cargo xtask test -p <crate>`: `hs` (`h1_ai_slots`); `h1campaign`
+(`tests/ai/convert.rs`, `actor_control`, `squad_roster`,
+`ai_control_characters`, the `scripts::aicontrol` tests); `game-h1`
+(`h1_ai_control`, `h1_squad_storage`); `engine` (`campaign_squad_pool`,
+`points`).
 
-Ignored disc tests, with `H1_ISO=disc/halo1.iso` and
-`H2_DISC=disc/halo2.iso` set:
+Ignored disc tests need `H1_ISO=disc/halo1.iso` and `H2_DISC=disc/halo2.iso`:
 
-- `firing_noise_census_pins_the_audibility_classes`
-  (`h1objects`, `tests/weapon_rebuild_disc.rs`);
-- `encounter_controls_emit_live_evaluators_and_native_orders`
-  (`h1campaign`, `tests/scripts/disc.rs`);
-- `every_level_s_scripts_run_on_the_retail_interpreter`,
-  `migration_speech_events_use_retail_order_patterns`,
-  `retail_ai_control_hooks_match_spawn_follow_and_uncover_paths`,
-  `retail_uncover_and_combat_timer_contact_rules` (`h1campaign`,
-  `tests/disc.rs`);
-- `campaign_scripts_keep_their_squad_targets_and_fit_the_pools`
-  (`h1campaign`, `squad_roster.rs`).
+| Test | Crate, file |
+|---|---|
+| `firing_noise_census_pins_the_audibility_classes` | `h1objects`, `tests/weapon_rebuild_disc.rs` |
+| `encounter_controls_emit_live_evaluators_and_native_orders`, `ai_binds_halo2_s_global_ai_switch` | `h1campaign`, `tests/scripts/disc.rs` |
+| `migration_speech_events_use_retail_order_patterns`, `retail_ai_control_hooks_match_spawn_follow_and_uncover_paths`, `retail_uncover_and_combat_timer_contact_rules` | `h1campaign`, `tests/disc.rs` |
+| `campaign_scripts_keep_their_squad_targets_and_fit_the_pools` | `h1campaign`, `squad_roster.rs` |
+
+## What's left
+
+| Item | State | Where |
+|---|---|---|
+| Behaviour in a game run | unverified; only static disc analysis and synthetic guest tests exist | all of the above |
+| Halo 1's exact firing-position ranking and retry sequence against the native Halo 2 point picker | not compared in play | "Playfight and uncover", `0x001b1f70` |
+| A disc check that reads each weapon row's reference group | none; the conversion error is the only guard | `crates/tools/h1campaign/src/scenario.rs` |
+| Squad pool is a fixed 386 records | a map with more squads needs `LIMIT` raised | `crates/rewrites/engine/src/campaign_squad_pool.rs` |
