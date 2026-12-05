@@ -5,7 +5,7 @@
 #![cfg(feature = "gpu")]
 use frame_types::RenderCamera;
 use frame_types::sky_clouds::SkyClouds;
-use native_render::clouds::{Clock, Clouds, DETAIL_SIZE, SHAPE_SIZE, WEATHER_SIZE, noise};
+use native_render::clouds::{Clock, Clouds, DETAIL_SIZE, SHAPE_SIZE, WEATHER_SIZE, light, noise};
 use native_render::frame_graph::targets::COLOUR_FORMAT;
 
 const W: u32 = 64;
@@ -81,6 +81,58 @@ fn the_gpu_noise_is_the_cpu_noise() {
     }
 }
 
+/// The texel of an `n`-a-side texture's bytes nearest tile position `p`.
+fn nearest(bytes: &[u8], n: u32, p: &[f32]) -> [f32; 4] {
+    let index = p.iter().rev().fold(0usize, |at, v| at * n as usize + ((v * n as f32) as usize).min(n as usize - 1));
+    std::array::from_fn(|k| f32::from(bytes[index * 4 + k]) / 255.0)
+}
+
+/// Delta Halo's item on the noise the GPU makes: the coverage remap leaves
+/// clear sky between the clouds (well over 30% of the columns over a
+/// weather tile have no cloud) and some cloud, and below the base and
+/// above the top there is none.
+#[test]
+fn deltas_layer_leaves_clear_sky_and_nothing_below_its_base() {
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("no wgpu adapter; skipping");
+        return;
+    };
+    let look = SkyClouds::parse(include_str!("../../../../content/sky/delta.clouds.yaml")).unwrap();
+    let mut clouds = Clouds::new(&ctx.device);
+    let mut enc = ctx.device.create_command_encoder(&Default::default());
+    clouds.make_noise(&mut enc, &ctx.device);
+    ctx.queue.submit([enc.finish()]);
+    let [shape, detail, weather] = clouds.noise();
+    let (shape, detail, weather) = (read(&ctx, shape), read(&ctx, detail), read(&ctx, weather));
+    let weather_at = |p: [f32; 2]| nearest(&weather, WEATHER_SIZE, &p);
+    let shape_at = |p: [f32; 3]| nearest(&shape, SHAPE_SIZE, &p);
+    let detail_at = |p: [f32; 3]| nearest(&detail, DETAIL_SIZE, &p);
+    let n = 48;
+    let (mut clear, mut cloud) = (0, 0);
+    for j in 0..n {
+        for i in 0..n {
+            let xy = [noise::centre(i, n) * look.weather_size, noise::centre(j, n) * look.weather_size];
+            let peak = light::column_peak(&look, xy, 12, weather_at, shape_at, detail_at);
+            if peak < 0.01 {
+                clear += 1;
+            } else if peak > 0.1 {
+                cloud += 1;
+            }
+        }
+    }
+    let all = (n * n) as f32;
+    assert!(clear as f32 / all > 0.3, "clear share {}", clear as f32 / all);
+    assert!(cloud as f32 / all > 0.05, "cloud share {}", cloud as f32 / all);
+    // Below the base (and above the top) a column's densest weather, shape
+    // and detail make no cloud.
+    let layer = [look.coverage, look.cloud_type, look.detail];
+    let (w, s, d) = ([1.0, 1.0, 1.0, 1.0], [1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]);
+    assert!(light::cloud(w, s, Some(d), layer, 0.2).0 > 0.5, "inside the layer it is dense");
+    for h in [-2.0, -0.01, 0.0, 1.0, 1.3] {
+        assert_eq!(light::cloud(w, s, Some(d), layer, h).0, 0.0, "{h}");
+    }
+}
+
 /// Looking up at 40 degrees from the origin, the layer 60 to 140 units up.
 fn camera(offset: f32) -> RenderCamera {
     RenderCamera {
@@ -96,7 +148,16 @@ fn camera(offset: f32) -> RenderCamera {
 }
 
 fn look() -> SkyClouds {
-    SkyClouds { coverage: 0.95, altitude: 60.0, thickness: 80.0, density: 0.5, ..Default::default() }
+    SkyClouds {
+        coverage: 0.95,
+        altitude: 60.0,
+        thickness: 80.0,
+        density: 0.5,
+        shape_size: 160.0,
+        detail_size: 28.0,
+        weather_size: 2400.0,
+        ..Default::default()
+    }
 }
 
 /// The scene's colour after one cloud frame over a sky-blue scene whose

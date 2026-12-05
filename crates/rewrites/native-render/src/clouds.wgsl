@@ -30,9 +30,9 @@ struct Params {
     layer: vec4f,     // base z, top z, coverage, extinction per unit
     scale: vec4f,     // 1 / shape size, 1 / detail size, 1 / weather size, detail
     wind: vec4f,      // wind offset x, y; history weight, history valid
-    sun: vec4f,       // to-sun unit vector, unused
-    sun_light: vec4f, // the sun's light on the clouds, unused
-    ambient: vec4f,   // the sky's light on the clouds, unused
+    sun: vec4f,       // to-sun unit vector; sine of the horizon fade's elevation
+    sun_light: vec4f, // the sun's light on the clouds; the layer's cloud type
+    ambient: vec4f,   // the sky's light on the clouds; its share at a cloud's base
     prev: mat4x4f,    // last frame's world-to-clip for this eye
 };
 
@@ -48,7 +48,13 @@ struct Params {
 @group(1) @binding(1) var tex_b: texture_2d<f32>;
 @group(1) @binding(2) var dist_tex: texture_2d<f32>;
 
-const STEPS: i32 = 48;
+// Fine steps across the march's span; an empty-space step is COARSE of
+// them; at most MAX_STEPS samples a ray; EMPTY_RUN fine steps without
+// cloud go back to coarse ones.
+const STEPS: i32 = 64;
+const COARSE: f32 = 3.0;
+const MAX_STEPS: i32 = 128;
+const EMPTY_RUN: i32 = 6;
 const LIGHT_STEPS: i32 = 5;
 const PI: f32 = 3.14159265;
 const FAR: f32 = 1e30;
@@ -83,64 +89,105 @@ fn henyey_greenstein(c: f32, g: f32) -> f32 {
     return (1.0 - g2) / (4.0 * PI * pow(max(1.0 + g2 - 2.0 * g * c, 1e-6), 1.5));
 }
 
-// Two lobes, forward and back, over the isotropic phase (1 everywhere for
-// isotropic scattering).
+// Two lobes over the isotropic phase (1 everywhere for isotropic
+// scattering): a narrow forward one, the silver lining round a cloud in
+// front of the sun, and a broad back one.
 fn phase(c: f32) -> f32 {
-    return 4.0 * PI * mix(henyey_greenstein(c, 0.6), henyey_greenstein(c, -0.3), 0.3);
+    return 4.0 * PI * mix(henyey_greenstein(c, 0.7), henyey_greenstein(c, -0.25), 0.5);
 }
 
-// How dense the layer is at height `h` (0 base, 1 top) for cloud type
-// `kind`: 0 stratus, 0.5 cumulus, 1 cumulonimbus.
-fn height_gradient(h: f32, kind: f32) -> f32 {
-    let stratus = smoothstep(0.0, 0.1, h) * (1.0 - smoothstep(0.2, 0.35, h));
-    let cumulus = smoothstep(0.0, 0.2, h) * (1.0 - smoothstep(0.45, 0.8, h));
-    let nimbus = smoothstep(0.0, 0.1, h) * (1.0 - smoothstep(0.7, 1.0, h));
-    let a = mix(stratus, cumulus, clamp(kind * 2.0, 0.0, 1.0));
-    return mix(a, nimbus, clamp(kind * 2.0 - 1.0, 0.0, 1.0));
+// How much of the sun's light reaching a point it scatters on to the eye,
+// 0 to 1: low in a cloud's thin outer parts and at its base, so a thick
+// cumulus has a dark, flat underside and bright rounded tops (Horizon Zero
+// Dawn's depth and height probabilities). `c` is the cloud, `hn` the
+// point's height in its own cloud (0 base, 1 top).
+fn in_scatter(c: f32, hn: f32) -> f32 {
+    let depth = 0.05 + pow(max(c, 1e-4), clamp(remap(hn, 0.3, 0.85, 0.5, 2.0), 0.5, 2.0));
+    let rise = pow(clamp(remap(hn, 0.07, 0.14, 0.1, 1.0), 0.1, 1.0), 0.8);
+    return clamp(depth * rise, 0.0, 1.0);
 }
 
-// The cloud at a point from its noise: the shape's Perlin-Worley shaped by
-// its own Worley octaves, the height gradient, then the coverage.
-fn shape_cloud(s: vec4f, cover: f32, kind: f32, h: f32) -> f32 {
+// The top of a cloud as a share of the layer's thickness, from its type
+// `kind` (0 stratus, 0.5 cumulus, 1 cumulonimbus) and the weather map's
+// height `height`.
+fn cloud_top(kind: f32, height: f32) -> f32 {
+    return clamp(mix(0.4, 1.0, kind) * mix(0.6, 1.0, height), 0.1, 1.0);
+}
+
+// The cloud type at a point: the layer's, varied by the weather map's.
+fn cloud_kind(layer: f32, weather: f32) -> f32 {
+    return clamp(layer + (weather - 0.5) * 0.5, 0.0, 1.0);
+}
+
+// The cumulus profile at layer height `h` (0 base, 1 top) under a cloud
+// whose top is `top`: full within 4% of the layer above the base (a flat
+// base), then a dome narrowing to nothing at the top.
+fn height_gradient(h: f32, top: f32) -> f32 {
+    let hn = h / max(top, 1e-3);
+    return smoothstep(0.0, 0.04, h) * sqrt(clamp(1.0 - hn * hn, 0.0, 1.0));
+}
+
+// The shape's low-frequency Perlin-Worley remapped by its Worley octaves.
+fn base_shape(s: vec4f) -> f32 {
     let low = s.g * 0.625 + s.b * 0.25 + s.a * 0.125;
-    let base = clamp(remap(s.r, low - 1.0, 1.0, 0.0, 1.0), 0.0, 1.0) * height_gradient(h, kind);
-    return clamp(remap(base, 1.0 - cover, 1.0, 0.0, 1.0), 0.0, 1.0) * cover;
+    return clamp(remap(s.r, low - 1.0, 1.0, 0.0, 1.0), 0.0, 1.0);
 }
 
-// The detail noise eroding a cloud's edge: wispy at the base, billowy above.
-fn erode(c: f32, d: vec4f, h: f32, strength: f32) -> f32 {
+// The cloud at a point from its shape texel: the coverage times the
+// profile is the share of the shape kept, so the cut rises towards the top
+// and only a cloud's cores reach it (rounded tops), and where the coverage
+// is 0 there is none.
+fn shape_cloud(s: vec4f, cover: f32, top: f32, h: f32) -> f32 {
+    let kept = cover * height_gradient(h, top);
+    return clamp(remap(base_shape(s), 1.0 - kept, 1.0, 0.0, 1.0), 0.0, 1.0) * kept;
+}
+
+// The detail noise eroding a cloud `c` at its edge: by `strength` times
+// (1 - c), so a cloud's dense core keeps its shape; wispy at the base,
+// billowy above (`hn`, the height in its own cloud).
+fn erode(c: f32, d: vec4f, hn: f32, strength: f32) -> f32 {
     let f = d.r * 0.625 + d.g * 0.25 + d.b * 0.125;
-    let m = mix(f, 1.0 - f, clamp(h * 10.0, 0.0, 1.0));
-    return clamp(remap(c, m * strength, 1.0, 0.0, 1.0), 0.0, 1.0);
+    let m = mix(f, 1.0 - f, clamp(hn * 4.0, 0.0, 1.0));
+    return clamp(remap(c, m * strength * (1.0 - c), 1.0, 0.0, 1.0), 0.0, 1.0);
 }
 
-// The coverage at a point: the layer's, varied by the weather map.
+// The coverage at a point, 0 to 1: the weather map's coverage above a
+// threshold the layer's `coverage` sets, so the sky between clouds is
+// clear (0) and about that share of it is cloud.
 fn coverage(layer: f32, weather: f32) -> f32 {
-    return clamp(layer * (0.6 + 0.8 * weather), 0.0, 1.0);
+    let lo = 1.0 - layer * 1.15;
+    return smoothstep(lo, lo + 0.3, weather);
 }
 
 // ---------------------------------------------------------------- march
 
 fn height_of(z: f32) -> f32 {
-    return clamp((z - cp.layer.x) / max(cp.layer.y - cp.layer.x, 1e-3), 0.0, 1.0);
+    return (z - cp.layer.x) / max(cp.layer.y - cp.layer.x, 1e-3);
 }
 
-// The cloud at world point `w`; `fine` adds the detail erosion.
-fn cloud_at(w: vec3f, fine: bool) -> f32 {
+// The cloud at world point `w` (x) and the point's height in its own cloud
+// (y, 0 base, 1 top); `fine` adds the detail erosion. Zero outside the
+// layer and in clear sky.
+fn cloud_at(w: vec3f, fine: bool) -> vec2f {
     let h = height_of(w.z);
+    if h <= 0.0 || h >= 1.0 {
+        return vec2f(0.0);
+    }
     let drift = vec3f(cp.wind.xy, 0.0);
     let weather = textureSampleLevel(weather_tex, tile_smp, (w.xy + cp.wind.xy) * cp.scale.z, 0.0);
     let cover = coverage(cp.layer.z, weather.r);
-    if cover <= 0.0 {
-        return 0.0;
+    let top = cloud_top(cloud_kind(cp.sun_light.w, weather.g), weather.b);
+    if cover <= 0.0 || h >= top {
+        return vec2f(0.0);
     }
+    let hn = h / top;
     let s = textureSampleLevel(shape_tex, tile_smp, (w + drift) * cp.scale.x, 0.0);
-    var c = shape_cloud(s, cover, weather.g, h);
+    var c = shape_cloud(s, cover, top, h);
     if fine && c > 0.0 {
         let d = textureSampleLevel(detail_tex, tile_smp, (w + drift * 1.5) * cp.scale.y, 0.0);
-        c = erode(c, d, h, cp.scale.w);
+        c = erode(c, d, hn, cp.scale.w);
     }
-    return c;
+    return vec2f(c, hn);
 }
 
 // The optical depth from `w` towards the sun: LIGHT_STEPS coarse samples,
@@ -152,7 +199,7 @@ fn light_depth(w: vec3f) -> f32 {
     for (var i = 0; i < LIGHT_STEPS; i++) {
         let len = stride * (1.0 + f32(i) * 0.5);
         at += len;
-        od += cloud_at(w + cp.sun.xyz * (at - 0.5 * len), false) * cp.layer.w * len;
+        od += cloud_at(w + cp.sun.xyz * (at - 0.5 * len), false).x * cp.layer.w * len;
     }
     return od;
 }
@@ -210,41 +257,70 @@ fn march(px: vec2f, stored: f32) -> Marched {
     if r.x >= r.y {
         return nothing();
     }
+    // Fine steps where there is cloud, COARSE times longer in clear sky:
+    // a coarse step that lands in cloud backs up one and goes on fine, and
+    // EMPTY_RUN fine steps without cloud go back to coarse.
     let dt = (r.y - r.x) / f32(STEPS);
+    let big = dt * COARSE;
     let step_len = dt * len;
     let cos_sun = dot(dir, cp.sun.xyz);
     let ph = phase(cos_sun);
-    var t = r.x + dt * dither(dir);
+    var t = r.x + big * dither(dir);
+    var coarse = true;
+    var empty = 0;
     var trans = 1.0;
     var light = vec3f(0.0);
     var front = 0.0;
-    for (var i = 0; i < STEPS; i++) {
-        if trans < 0.01 {
+    for (var i = 0; i < MAX_STEPS; i++) {
+        if trans < 0.01 || t >= r.y {
             break;
         }
         let w = cp.eye.xyz + d * t;
+        if coarse {
+            if cloud_at(w, false).x > 0.0 {
+                coarse = false;
+                empty = 0;
+                t = max(t - big, r.x);
+            } else {
+                t += big;
+            }
+            continue;
+        }
         let c = cloud_at(w, true);
-        if c > 0.0 {
-            let sigma = c * cp.layer.w;
-            let energy = beer_powder(light_depth(w), cos_sun);
-            let ambient = cp.ambient.rgb * mix(0.5, 1.0, height_of(w.z));
-            let s = cp.sun_light.rgb * (energy * ph) + ambient;
+        if c.x > 0.0 {
+            empty = 0;
+            let sigma = c.x * cp.layer.w;
+            let sun = beer_powder(light_depth(w), cos_sun) * mix(0.3, 1.0, in_scatter(c.x, c.y));
+            // The sky's light, darker towards a cloud's base.
+            let ambient = cp.ambient.rgb * mix(cp.ambient.w, 1.0, c.y);
+            let s = cp.sun_light.rgb * (sun * ph) + ambient;
             let tr = exp(-sigma * step_len);
             // Energy-conserving: what one step scatters, as the step's
             // own extinction lets it (albedo 1).
             light += trans * s * (1.0 - tr);
             front += t * trans * (1.0 - tr);
             trans *= tr;
+        } else {
+            empty += 1;
+            if empty >= EMPTY_RUN {
+                coarse = true;
+            }
         }
         t += dt;
     }
-    // The layer fades over the last third of the march's reach.
-    let fade = 1.0 - smoothstep(0.66 * cp.depth.z, cp.depth.z, r.x * len);
+    if trans >= 1.0 {
+        return nothing();
+    }
+    let front_t = front / max(1.0 - trans, 1e-4);
+    // Into the sky behind: the cloud fades over the far half of the
+    // march's reach, and near the horizon, below the fade's elevation.
+    let far = 1.0 - smoothstep(0.5 * cp.depth.z, cp.depth.z, front_t * len);
+    let fade = far * smoothstep(0.0, max(cp.sun.w, 1e-3), abs(dir.z));
     let alpha = (1.0 - trans) * fade;
     if alpha <= 1e-4 {
         return nothing();
     }
-    return Marched(vec4f(light * fade, 1.0 - alpha), front / max(1.0 - trans, 1e-4));
+    return Marched(vec4f(light * fade, 1.0 - alpha), front_t);
 }
 
 @fragment

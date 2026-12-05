@@ -24,7 +24,8 @@ pub const FORMAT: u32 = 1;
 pub struct SkyClouds {
     /// [`FORMAT`].
     pub format: u32,
-    /// How much of the sky the layer covers, 0 (clear) to 1 (overcast).
+    /// How much of the sky the layer covers, 0 (clear) to 1 (overcast):
+    /// about that share of the sky is cloud, the rest clear.
     pub coverage: f32,
     /// The world z of the layer's base.
     pub altitude: f32,
@@ -36,6 +37,10 @@ pub struct SkyClouds {
     pub wind: [f32; 2],
     /// How much the detail noise erodes the shapes' edges, 0 to 1.
     pub detail: f32,
+    /// The layer's cloud type, 0 (stratus, low and flat) through 0.5
+    /// (cumulus) to 1 (cumulonimbus, the full thickness); the weather map
+    /// varies it a quarter either way.
+    pub cloud_type: f32,
     /// The world units one tile of the shape noise, the detail noise and the
     /// weather map spans.
     pub shape_size: f32,
@@ -44,15 +49,20 @@ pub struct SkyClouds {
     /// The sun's light on the clouds: a tint and a strength.
     pub sun_tint: [f32; 3],
     pub sun_strength: f32,
-    /// The sky's light on the clouds, the bottom's share of it, and the top's.
+    /// The sky's light on the clouds (at a cloud's top), and the share of it
+    /// left at a cloud's base, 0 to 1.
     pub ambient: [f32; 3],
+    pub ambient_bottom: f32,
     /// Where the sun is when the frame has none of its own (the Dynamic
     /// lighting's sun is used when it runs): azimuth from +x towards +y and
     /// elevation above the horizon, degrees.
     pub sun_azimuth_deg: f32,
     pub sun_elevation_deg: f32,
-    /// How far the march goes; the layer fades out over its last third.
+    /// How far the march goes; the layer fades out over its far half.
     pub max_distance: f32,
+    /// The elevation, degrees (0 to 90), below which the layer fades into
+    /// the sky towards the horizon.
+    pub horizon_fade_deg: f32,
     /// The stored depth at and above which a pixel is sky (no surface stops
     /// the march).
     pub sky_depth: f32,
@@ -62,21 +72,24 @@ impl Default for SkyClouds {
     fn default() -> Self {
         Self {
             format: FORMAT,
-            coverage: 0.45,
-            altitude: 120.0,
-            thickness: 60.0,
-            density: 0.12,
+            coverage: 0.35,
+            altitude: 600.0,
+            thickness: 300.0,
+            density: 0.06,
             wind: [2.0, 0.6],
-            detail: 0.35,
-            shape_size: 160.0,
-            detail_size: 28.0,
-            weather_size: 2400.0,
+            detail: 0.4,
+            cloud_type: 0.5,
+            shape_size: 1200.0,
+            detail_size: 100.0,
+            weather_size: 12000.0,
             sun_tint: [1.0, 0.96, 0.9],
             sun_strength: 1.0,
             ambient: [0.5, 0.56, 0.66],
+            ambient_bottom: 0.4,
             sun_azimuth_deg: 45.0,
             sun_elevation_deg: 40.0,
-            max_distance: 3000.0,
+            max_distance: 8000.0,
+            horizon_fade_deg: 5.0,
             sky_depth: 0.999,
         }
     }
@@ -110,7 +123,13 @@ impl SkyClouds {
                 return Err(format!("{name} must be a number above 0, not {v}"));
             }
         }
-        let unit = [("coverage", self.coverage), ("detail", self.detail), ("sky_depth", self.sky_depth)];
+        let unit = [
+            ("coverage", self.coverage),
+            ("detail", self.detail),
+            ("cloud_type", self.cloud_type),
+            ("ambient_bottom", self.ambient_bottom),
+            ("sky_depth", self.sky_depth),
+        ];
         for (name, v) in unit {
             if !(0.0..=1.0).contains(&v) {
                 return Err(format!("{name} must be in 0..=1, not {v}"));
@@ -119,6 +138,9 @@ impl SkyClouds {
         let finite = [self.altitude, self.wind[0], self.wind[1], self.sun_azimuth_deg];
         if finite.iter().any(|v| !v.is_finite()) {
             return Err("altitude, wind and sun_azimuth_deg must be finite".into());
+        }
+        if !(0.0..=90.0).contains(&self.horizon_fade_deg) {
+            return Err(format!("horizon_fade_deg must be in 0..=90, not {}", self.horizon_fade_deg));
         }
         if !(-90.0..=90.0).contains(&self.sun_elevation_deg) {
             return Err(format!("sun_elevation_deg must be in -90..=90, not {}", self.sun_elevation_deg));
@@ -172,6 +194,9 @@ mod tests {
         assert!(SkyClouds::parse("thickness: 0\n").unwrap_err().contains("thickness"));
         assert!(SkyClouds::parse("format: 2\n").unwrap_err().contains("format"));
         assert!(SkyClouds::parse("sun_elevation_deg: 120\n").unwrap_err().contains("sun_elevation_deg"));
+        assert!(SkyClouds::parse("cloud_type: 1.2\n").unwrap_err().contains("cloud_type"));
+        assert!(SkyClouds::parse("ambient_bottom: -0.1\n").unwrap_err().contains("ambient_bottom"));
+        assert!(SkyClouds::parse("horizon_fade_deg: 95\n").unwrap_err().contains("horizon_fade_deg"));
         assert!(SkyClouds::parse("ambient: [0.5, -1, 0.5]\n").unwrap_err().contains("ambient"));
     }
 
