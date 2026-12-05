@@ -661,6 +661,10 @@ fn child_opt(b: &Block, offset: usize) -> Option<&Block> {
     })
 }
 
+/// Load address of the rebuilt BSP payload (`decode_blocks` reads a payload
+/// at offset 0 through a base four lower, so 0 would underflow).
+const BASE: u32 = 0x1000;
+
 /// The collision BSP whose eight block fields are at `at` in `el`.
 fn bsp_from(el: &Block, at: usize) -> tags::collision::Bsp {
     let mut out = vec![0u8; BSP_BLOCKS_SIZE];
@@ -671,12 +675,12 @@ fn bsp_from(el: &Block, at: usize) -> tags::collision::Bsp {
         };
         let count = (c.bytes.len() / tags::collision::BSP_STRIDES[i]) as u32;
         out[8 * i..8 * i + 4].copy_from_slice(&count.to_le_bytes());
-        let address = (BSP_BLOCKS_SIZE + data.len()) as u32;
+        let address = BASE + (BSP_BLOCKS_SIZE + data.len()) as u32;
         out[8 * i + 4..8 * i + 8].copy_from_slice(&address.to_le_bytes());
         data.extend(&c.bytes);
     }
     out.extend(data);
-    tags::collision::Bsp::decode_blocks(&out, 0, 0).unwrap()
+    tags::collision::Bsp::decode_blocks(&out, BASE, 0).unwrap()
 }
 
 fn f32_at(b: &[u8], o: usize) -> f32 {

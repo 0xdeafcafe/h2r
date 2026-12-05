@@ -35,6 +35,21 @@ pub const TABLE: &[(&str, &str)] = &[
     ("water", "liquid_thin_water"),
     ("leaves", "soft_organic_plant_leafy"),
     ("force_field", "energy_shield_thick_for"),
+    // Halo 3 variants with no Halo 2 namesake: the same family and
+    // faction, the nearest thickness Halo 2 has. `hard_metal_*_cov_hunter`
+    // and `_for_*` are character-specific in Halo 2, so a bare faction
+    // variant takes the generic thin/thick metal.
+    // Electric glass (energy-lit panes): Halo 2's glass is the nearest
+    // brittle surface; it has no electric variant.
+    ("brittle_elec_cov", "brittle_glass"),
+    ("brittle_elec_for", "brittle_glass"),
+    // An unbreakable pane is still glass for sound and impact.
+    ("brittle_glass_for_unbreakable", "brittle_glass"),
+    // Thick glass: Halo 2 has one glass material.
+    ("brittle_glass_thick", "brittle_glass"),
+    // Solid Forerunner metal: heavier than thin, so thick.
+    ("hard_metal_solid_for", "hard_metal_thick"),
+    ("hard_metal_thick_for", "hard_metal_thick"),
 ];
 
 /// The Halo 2 global material name for a Halo 3 one: the table's, else
