@@ -14,6 +14,7 @@ Engine addresses, retail layouts and counts: [reference](notes/2026-12-05-object
 | [Weapon zoom](#weapon-zoom) | magnification count and range |
 | [Ammunition counter](#ammunition-counter-built) | the assault rifle's two digits |
 | [Tuning carried over](#tuning-carried-over) | every field written from Halo 1 |
+| [Vehicle weapons](#vehicle-weapons-built) | a vehicle's gun spends no rounds |
 | [Blood Gulch hit registration](#blood-gulch-hit-registration-built) | aim assist, headshots, travel, damage |
 
 ### Weapon class and type (`weap +0x288`, `+0x28c`, **Built**)
@@ -130,6 +131,33 @@ rate of fire, and every bullet's speed (H1's are slower than the templates').
 
 The barrel's cached rates are inverse seconds of Halo 1's trigger times (`arsenal::barrel_rates`), not heat. Offsets and the heat fields: [reference](notes/2026-12-05-objects-build-weapons-reference.md#tuning-carried-over).
 
+### Vehicle weapons (**Built**)
+
+A weapon a Halo 1 vehicle names in its unit weapons (`unit +0x2d8`;
+`Converter::is_vehicle_weapon`) gets barrels that spend no rounds
+(`arsenal::vehicle_barrel`):
+
+| Barrel field | Written |
+|---|---|
+| magazine `+0x28` | -1; the rounds a shot takes (`+0x2a`) stay Halo 1's |
+| fire recovery `+0x20` | the magazine's reload plus chamber time when each shot empties it (`arsenal::vehicle_shot_cycle`), if longer than the once-per-press recovery |
+
+E: the barrel start `0x102540` reads `+0x28`; at -1 it skips the
+magazine's rounds and reload state, else a shot needs the slot's rounds
+and no reload under way (`sim_objects::weapon_fire::start`). V: no retail
+vehicle weapon on Coagulation spends a round (13 weapons, 17 barrels: 15
+name no magazine, the wraith minigun's and spectre turret's a magazine of
+0 rounds at 0 a shot); the retail scorpion cannon recovers 2.85 s between
+shells. D: the cycle as reload plus chamber.
+
+| Blood Gulch weapon | Halo 1 magazine | Converted barrels |
+|---|---|---|
+| scorpion cannon | 1 of 9999 loaded, reload 0, chamber 4 | cannon: no magazine, a shell every 4 s; machine gun (left trigger): no magazine, 15 a second |
+| ghost gun | 50 of 300, reload 2 | no magazine, no reload pause |
+| warthog gun | 0 rounds, 0 a shot | no magazine (it already took none) |
+
+Proof: `a_vehicle_weapon_spends_no_rounds_and_waits_its_magazine_cycle`.
+
 ### Blood Gulch hit registration (**Built**)
 
 Aim assist, headshots, projectile travel and damage, with addresses: [reference](notes/2026-12-05-objects-build-weapons-reference.md#blood-gulch-hit-registration-built).
@@ -143,6 +171,10 @@ The Halo 2 sandbox uses its native player models and weapons.
 | Item | State | Where |
 |---|---|---|
 | Weapons lie detached in the world while their unit is seated | open (2026-12-05 Blood Gulch play test) | seated-unit weapon attach |
+| Converted scorpion: shell explosion, vehicle reticle and ammo HUD, left-trigger machine gun | not seen in the 2026-12-05 run (one shell, then nothing); the cannon now never empties, the rest needs a game run with `sim.objects` and `render.scene` while firing | `rebuild::vehicle`, the weapon's `nhdt` |
+| Halo 1's cannon cycle (reload plus chamber) | D, not read in Halo 1's code | `arsenal::vehicle_shot_cycle` |
+| Ghost gun's 50-round reload pause | dropped with the magazine | `arsenal::vehicle_barrel` |
+| Warthog gun bullet's range | Halo 1's maximum range is 0; Halo 2 ends a projectile with no range at its air damage range (100) | `arsenal::projectile` |
 | Alpha-tested `senv` shader on the cut-out stem | still binds its own P8 bump or the default, whether or not the bump's alpha cuts | `h1convert::shad` |
 | Change-colour stem for cut-out shaders | none in the base, leaves stay without | `h1_assets::bitmaps::mask` |
 | Rifle `compass` (D out) | draws its first image | `Converter::counter_shader` |

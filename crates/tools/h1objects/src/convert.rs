@@ -1054,6 +1054,9 @@ pub struct Converter<'a> {
     /// Per Halo 1 weapon label, the weapon class the map's graphs hold it
     /// under ([`Self::weapon_class`]), computed once.
     weapon_classes: Option<HashMap<String, String>>,
+    /// The Halo 1 weapons a vehicle of the map carries
+    /// ([`Self::is_vehicle_weapon`]), found once.
+    vehicle_weapons: Option<std::collections::HashSet<u32>>,
 }
 
 impl<'a> Converter<'a> {
@@ -1095,6 +1098,7 @@ impl<'a> Converter<'a> {
             attached_particles: HashMap::new(),
             dialogue_bytes: 0,
             weapon_classes: None,
+            vehicle_weapons: None,
         }
     }
 
@@ -1827,6 +1831,28 @@ impl<'a> Converter<'a> {
             .weapon_classes
             .as_ref()
             .and_then(|m| m.get(label).cloned()))
+    }
+
+    /// Whether a Halo 1 vehicle of the map names the weapon `id` in its
+    /// unit weapons (`unit +0x2d8`, `0x24` each, the `weap` reference at
+    /// `+0`; V: the scorpion cannon, warthog gun and ghost gun on Blood
+    /// Gulch). Such a weapon's barrels spend no rounds
+    /// ([`crate::arsenal::vehicle_barrel`]).
+    pub fn is_vehicle_weapon(&mut self, id: h1map::TagId) -> Result<bool> {
+        if self.vehicle_weapons.is_none() {
+            let vehi = h1map::Group::new(b"vehi");
+            let mut set = std::collections::HashSet::new();
+            for t in self.h1.tags().iter().filter(|t| t.group == vehi) {
+                let b = self.h1.tag_data(t)?;
+                for entry in h1::elements(self.h1, b, 0x2d8, 0x24)? {
+                    if let Some(w) = h1::reference(self.h1, entry, 0) {
+                        set.insert(w.0);
+                    }
+                }
+            }
+            self.vehicle_weapons = Some(set);
+        }
+        Ok(self.vehicle_weapons.as_ref().is_some_and(|s| s.contains(&id.0)))
     }
 
     /// The converted `coll` for Halo 1's `t`, with or without BSP physics
