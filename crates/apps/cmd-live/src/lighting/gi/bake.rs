@@ -82,23 +82,16 @@ pub(in crate::lighting) fn run(mut args: impl Iterator<Item = String>) -> Result
         pages,
     } = level;
     let world = World::new(tris, materials, &geometry);
-    let cluster_of = |p: super::V3| lookup.cluster(p).map(|c| c as u32);
     let key = cache::Key {
         map: map.header().name.clone(),
         map_checksum: map.header().checksum,
         bsp: u32::try_from(bsp_index)?,
         structure_checksum: bsp.checksum,
     };
-    let t = match &from {
-        Some(dir) => reuse(dir, &key, receivers.len())?,
-        None => transport::build(transport::Inputs {
-            world: &world,
-            sources: &sources,
-            receivers,
-            cluster_of: Some(&cluster_of),
-        })?,
+    let prior = match &from {
+        Some(dir) => Some(reuse(dir, &key, receivers.len())?),
+        None => None,
     };
-    let traced = started.elapsed();
     let mut config = fit::Config {
         flagged,
         ..fit::Config::default()
@@ -107,14 +100,13 @@ pub(in crate::lighting) fn run(mut args: impl Iterator<Item = String>) -> Result
         ensure!(!gains.is_empty(), "--gains needs at least one value");
         config.gains = gains;
     }
-    let fitted = fit::fit(&world, &t, &sources, &targets, &config);
-    let solved = started.elapsed();
-    let baseline = cache::Baseline {
-        transfer_gamma: fitted.report.transfer == fit::Transfer::Gamma22,
-        surfels: fitted.baseline_surfels.clone(),
-        receivers: fitted.baseline_receivers.clone(),
-        probes: fitted.baseline_probes.clone(),
-    };
+    let Traced {
+        transport: t,
+        fitted,
+        baseline,
+        trace,
+        fit: fit_time,
+    } = trace_and_fit(&world, &sources, receivers, &lookup, &targets, &config, prior)?;
     let bytes = cache::write(&key, &t, &baseline);
     let r = &fitted.report;
     let links =
@@ -159,8 +151,8 @@ pub(in crate::lighting) fn run(mut args: impl Iterator<Item = String>) -> Result
                 "load {:.1} s, {} {:.1} s, solve and fit {:.1} s",
                 loaded.as_secs_f64(),
                 if from.is_some() { "trace read from --from" } else { "trace" },
-                (traced - loaded).as_secs_f64(),
-                (solved - traced).as_secs_f64()
+                trace.as_secs_f64(),
+                fit_time.as_secs_f64()
             ),
         ),
         (
@@ -263,6 +255,56 @@ pub(in crate::lighting) fn run(mut args: impl Iterator<Item = String>) -> Result
         "the BSP gave no surfels or receivers"
     );
     Ok(())
+}
+
+/// A BSP's transport traced (or taken from `prior`), solved and fitted to
+/// the retail lightmap, with the baseline the cache keeps.
+pub(super) struct Traced {
+    pub transport: transport::Transport,
+    pub fitted: fit::Fitted,
+    pub baseline: cache::Baseline,
+    pub trace: std::time::Duration,
+    pub fit: std::time::Duration,
+}
+
+/// The transport and the fit that `h2 lighting bake` and `h2 lighting
+/// lightmaps` share.
+pub(super) fn trace_and_fit(
+    world: &World,
+    sources: &super::Sources,
+    receivers: Vec<transport::Receiver>,
+    lookup: &crate::lighting::solver::ClusterLookup,
+    targets: &[Option<super::V3>],
+    config: &fit::Config,
+    prior: Option<transport::Transport>,
+) -> Result<Traced> {
+    let started = std::time::Instant::now();
+    let cluster_of = |p: super::V3| lookup.cluster(p).map(|c| c as u32);
+    let t = match prior {
+        Some(t) => t,
+        None => transport::build(transport::Inputs {
+            world,
+            sources,
+            receivers,
+            cluster_of: Some(&cluster_of),
+        })?,
+    };
+    let trace = started.elapsed();
+    let fitted = fit::fit(world, &t, sources, targets, config);
+    let baseline = cache::Baseline {
+        transfer_gamma: fitted.report.transfer == fit::Transfer::Gamma22,
+        surfels: fitted.baseline_surfels.clone(),
+        receivers: fitted.baseline_receivers.clone(),
+        probes: fitted.baseline_probes.clone(),
+        sky: fitted.baseline_sky.clone(),
+    };
+    Ok(Traced {
+        transport: t,
+        fitted,
+        baseline,
+        trace,
+        fit: started.elapsed() - trace,
+    })
 }
 
 /// The trace of an earlier run in `dir` (`--from`), refused unless it is

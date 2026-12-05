@@ -1,7 +1,7 @@
 //! `h2 lighting lightmaps`: the GPU lightmap bake of a disc BSP into its
 //! `.h2lm` bundle (gpu-lightmaps.md, "The bake" and "Install"), or with
 //! `--census` the bake's inputs counted and nothing written.
-use super::disc;
+use super::{bake, disc, fit};
 use super::receivers_mesh::{self, PageInfo, ReceiversInput};
 use anyhow::{Context, Result, bail, ensure};
 use light_bake::cache;
@@ -20,8 +20,9 @@ the time, covered texels, path samples, bytes and path. --all bakes every
 BSP of the map, or of every map on the disc when no map is named. The tier
 sets the page density (1x, 1x, 2x), the sun's rays a texel and the path
 samples; the default is standard. The paths end in the solve of the BSP's
-transport.h2gi in the same directory (h2 lighting bake) when it has one and
-dark when it has none; the sky is dark either way until its ambient is read.
+transport.h2gi beside the bundle, which the verb traces, fits and writes
+there when it has none; an escaping ray takes the fitted radiance of its
+sky's nearest bin.
 --census reads the BSP into the bake's inputs, prints a census and bakes
 nothing.";
 
@@ -131,6 +132,11 @@ fn bake_map(
             tris,
             materials,
             geometry,
+            sources,
+            receivers,
+            targets,
+            flagged,
+            lookup,
             ..
         } = level;
         let map_name = map.header().name.clone();
@@ -143,19 +149,6 @@ fn bake_map(
         let pages: Vec<PageSpec> = input.pages.iter().map(page_spec).collect();
         let suns = suns(&input);
         let bsp_u16 = u16::try_from(bsp_index).context("BSP index past u16")?;
-        let sky = |_: light_bake::V3| [0.0f32; 3];
-        let bake_input = BspInput {
-            map: &map_name,
-            map_checksum,
-            structure_checksum,
-            bsp: bsp_u16,
-            world: &world,
-            masks: &masks,
-            mesh: &input.mesh,
-            pages: &pages,
-            suns: &suns,
-            sky: &sky,
-        };
         // The cache sits beside the bundle: any state hash gives its directory.
         let dir = content::lightmap_bundle::path_for(
             root,
@@ -172,7 +165,51 @@ fn bake_map(
             bsp: u32::from(bsp_u16),
             structure_checksum,
         };
-        let transport = load_cache(&dir, &key, name, bsp_index);
+        // The transport and the fit of the first open, once, cached.
+        let (transport, baseline) = match load_cache(&dir, &key, name, bsp_index) {
+            Some(hit) => hit,
+            None => {
+                let config = fit::Config {
+                    flagged,
+                    ..fit::Config::default()
+                };
+                let t = bake::trace_and_fit(&world, &sources, receivers, &lookup, &targets, &config, None)
+                    .with_context(|| format!("{name} BSP {bsp_index}: transport and fit"))?;
+                write_cache(&dir, &key, &t.transport, &t.baseline)?;
+                println!(
+                    "{name} BSP {bsp_index}: transport {:.1} s, fit {:.1} s, cached in {}",
+                    t.trace.as_secs_f64(),
+                    t.fit.as_secs_f64(),
+                    dir.display()
+                );
+                (t.transport, t.baseline)
+            }
+        };
+        let solved = Solved {
+            surfel: baseline.surfels.clone(),
+            ..Solved::default()
+        };
+        // A path's escaping ray takes the fitted radiance of the nearest bin
+        // of the sky of the cluster it left from.
+        let sky = |origin: light_bake::V3, dir: light_bake::V3| {
+            lookup
+                .cluster(origin)
+                .and_then(|c| sources.cluster_sky.get(c).copied().flatten())
+                .map_or([0.0; 3], |k| cache::sky_radiance(&transport.sky_dirs, &baseline.sky, k, dir))
+        };
+        let sky_fitted = baseline.sky.iter().any(|v| v.iter().any(|&c| c > 0.0));
+        let bake_input = BspInput {
+            map: &map_name,
+            map_checksum,
+            structure_checksum,
+            bsp: bsp_u16,
+            world: &world,
+            masks: &masks,
+            mesh: &input.mesh,
+            pages: &pages,
+            suns: &suns,
+            sky: &sky,
+        };
         if gpu.is_none() {
             *gpu = Some(gfx::GfxContext::headless().context("no GPU device for the bake")?);
         }
@@ -182,7 +219,7 @@ fn bake_map(
             o.tier,
             &ctx.device,
             &ctx.queue,
-            transport.as_ref().map(|(t, s)| (t, s)),
+            Some((&transport, &solved)),
         )
         .with_context(|| format!("{name} BSP {bsp_index}"))?;
         let path = content::lightmap_bundle::path_for(root, &map_name, bsp_u16, &baked.state_hash);
@@ -193,7 +230,7 @@ fn bake_map(
             .with_context(|| format!("write {}", path.display()))?;
         let bytes = std::fs::metadata(&path)?.len();
         println!(
-            "{name} BSP {bsp_index}: {} {:.1} s ({:.1} s with the read), {} pages, {} texels, {} samples, {bytes} bytes, paths {}, sky dark\n  {}",
+            "{name} BSP {bsp_index}: {} {:.1} s ({:.1} s with the read), {} pages, {} texels, {} samples, {bytes} bytes, paths {}, sky {}\n  {}",
             o.tier.name(),
             baked.seconds,
             started.elapsed().as_secs_f64(),
@@ -201,6 +238,7 @@ fn bake_map(
             baked.texels,
             baked.samples,
             baked.tail,
+            if sky_fitted { "fitted" } else { "dark (no fitted radiance)" },
             path.display()
         );
     }
@@ -230,7 +268,7 @@ fn suns(input: &ReceiversInput) -> Vec<SunBake> {
 /// The BSP's transport and the surfels' fitted radiance, from the
 /// `transport.h2gi` in `dir`: `None` when there is none, or when it is not
 /// this BSP's (with the reason on stderr).
-fn load_cache(dir: &Path, key: &cache::Key, name: &str, bsp: usize) -> Option<(Transport, Solved)> {
+fn load_cache(dir: &Path, key: &cache::Key, name: &str, bsp: usize) -> Option<(Transport, cache::Baseline)> {
     let path = dir.join(cache::FILE);
     let bytes = match std::fs::read(&path) {
         Ok(b) => b,
@@ -266,11 +304,14 @@ fn load_cache(dir: &Path, key: &cache::Key, name: &str, bsp: usize) -> Option<(T
         );
         return None;
     }
-    Some((
-        transport,
-        Solved {
-            surfel: baseline.surfels,
-            ..Solved::default()
-        },
-    ))
+    Some((transport, baseline))
+}
+
+/// Writes the cache beside the bundle, staged and renamed.
+fn write_cache(dir: &Path, key: &cache::Key, t: &Transport, b: &cache::Baseline) -> Result<()> {
+    std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
+    let path = dir.join(cache::FILE);
+    let tmp = path.with_extension("h2gi.tmp");
+    std::fs::write(&tmp, cache::write(key, t, b)).with_context(|| format!("write {}", tmp.display()))?;
+    std::fs::rename(&tmp, &path).with_context(|| format!("publish {}", path.display()))
 }

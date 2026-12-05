@@ -16,7 +16,7 @@ impl Tail for Const {
     }
 }
 
-fn dark_sky(_: V3) -> V3 {
+fn dark_sky(_: V3, _: V3) -> V3 {
     [0.0; 3]
 }
 
@@ -369,4 +369,56 @@ fn a_closed_box_bakes_a_bundle_on_the_gpu() {
     assert!((got - want).abs() < 0.01 * want, "{got} against {want}");
     // The writer accepts these pages and suns.
     baked.bundle.to_bytes().unwrap();
+}
+
+#[test]
+fn a_box_open_at_the_top_under_a_constant_sky_gets_the_openings_solid_angle() {
+    // Black walls and floor: the floor's centre sees the sky through the
+    // opening alone, so its irradiance is pi times the sky's radiance times
+    // the opening's form factor (four corner rectangles of half-sides 2 at
+    // height 3).
+    let level = rooms::level([1, 1], 2, 5);
+    let masks = Masks::new(&level.coverage);
+    let tris: Vec<Tri> = shell(&level)
+        .into_iter()
+        .filter(|t| !t.p.iter().all(|p| (p[2] - 3.0).abs() < 1e-4))
+        .collect();
+    let world = World::new(tris, vec![Material::default(); level.coverage.len()], &masks);
+    let looks = vec![Look::default(); level.coverage.len()];
+    let (sources, lights) = (Sources::default(), Lights::default());
+    let sky = |_: V3, _: V3| [0.5f32; 3];
+    let scene = Scene {
+        world: &world,
+        sources: &sources,
+        lights: &lights,
+        looks: &looks,
+        tail: &crate::paths::Dark,
+        sky: &sky,
+    };
+    let (mesh, page) = one_texel([2.0, 2.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let plan = Plan {
+        passes: 40_000,
+        bar: -1.0,
+        min: 0,
+        relative: false,
+    };
+    let baked = paths::bake_page(&scene, &mesh, &page, plan, None);
+    let k = 2.0f32 / 3.0;
+    let a = k / (1.0 + k * k).sqrt();
+    let f = 4.0 * (2.0 * a * (k / (1.0 + k * k).sqrt()).atan()) / std::f32::consts::TAU;
+    let want = std::f32::consts::PI * 0.5 * f;
+    let got = baked.ambient[0][0];
+    assert!((got - want).abs() < 0.02 * want, "{got} against the closed form {want}");
+}
+
+#[test]
+fn an_escaping_ray_takes_the_nearest_bin_of_its_sky() {
+    use crate::cache::sky_radiance;
+    let dirs = [[0.0, 0.0, 1.0], [0.0, 0.0, -1.0]];
+    // Two skies, two bins each.
+    let fitted = [[1.0; 3], [2.0; 3], [3.0; 3], [4.0; 3]];
+    assert_eq!(sky_radiance(&dirs, &fitted, 0, [0.0, 0.1, 0.9]), [1.0; 3]);
+    assert_eq!(sky_radiance(&dirs, &fitted, 0, [0.0, 0.1, -0.9]), [2.0; 3]);
+    assert_eq!(sky_radiance(&dirs, &fitted, 1, [0.0, 0.1, 0.9]), [3.0; 3]);
+    assert_eq!(sky_radiance(&dirs, &fitted, 2, [0.0, 0.0, 1.0]), [0.0; 3]);
 }

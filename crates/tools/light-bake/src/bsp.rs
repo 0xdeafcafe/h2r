@@ -129,8 +129,9 @@ pub struct BspInput<'a> {
     pub mesh: &'a Mesh,
     pub pages: &'a [PageSpec],
     pub suns: &'a [SunBake],
-    /// Radiance of the sky along a direction that leaves the level.
-    pub sky: &'a (dyn Fn(V3) -> V3 + Sync),
+    /// Radiance of the sky along a direction that leaves the level from
+    /// `origin`: `sky(origin, direction)`.
+    pub sky: &'a (dyn Fn(V3, V3) -> V3 + Sync),
 }
 
 /// What a bake made and what it took.

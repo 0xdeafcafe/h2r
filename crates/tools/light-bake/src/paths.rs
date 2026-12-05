@@ -106,7 +106,7 @@ pub struct Scene<'a, 'w> {
     pub looks: &'a [Look],
     pub tail: &'a dyn Tail,
     /// Radiance of the sky along a direction that leaves the level.
-    pub sky: &'a (dyn Fn(V3) -> V3 + Sync),
+    pub sky: &'a (dyn Fn(V3, V3) -> V3 + Sync),
 }
 
 /// One path's result: its direction in the texel's tangent frame (`z` is
@@ -229,7 +229,7 @@ fn path(scene: &Scene, mut o: V3, mut d: V3, s: &mut Stream, buried: &mut bool) 
     let mut sum = [0.0f32; 3];
     for depth in 0..3 {
         let Some(hit) = world.closest(o, d, f32::INFINITY) else {
-            gain(&mut sum, through, (scene.sky)(d));
+            gain(&mut sum, through, (scene.sky)(o, d));
             return sum;
         };
         let tri = &world.tris[hit.tri as usize];
@@ -376,7 +376,7 @@ mod tests {
         }
     }
 
-    fn dark_sky(_: V3) -> V3 {
+    fn dark_sky(_: V3, _: V3) -> V3 {
         [0.0; 3]
     }
 
