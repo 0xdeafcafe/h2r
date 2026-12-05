@@ -27,10 +27,46 @@ One per Halo 1 seat (`rebuild::seat_names`). The label is the rider's
 animation mode, Halo 1's label as the converted biped graphs name it
 (`h1_assets::models::names::mode_name`: `W-driver` is `warthog_d`,
 `GT-gunner` `guntower_d`, an unlisted label lower case with `-` as `_`).
-The marker (`+8`), entry marker (`+0xc`, `<marker> enter` when the model has
-one) and camera marker (`+0x60`) are the converted `mode`'s marker names
-(Halo 1's, spaces included). Scripts keep Halo 1's text:
-`h1campaign::scripts::seats` matches a label equal to the text's mode.
+The marker (`+8`), entry marker (`+0xc`, `<marker> enter`) and camera
+marker (`+0x60`) are the converted `mode`'s marker names (Halo 1's, spaces
+included). Scripts keep Halo 1's text: `h1campaign::scripts::seats` matches
+a label equal to the text's mode.
+
+#### Boarding (`+0xc`, `+0x98..+0xa4`)
+
+Halo 1 boards a seat when the rider's centre is under 1.0 from either of
+two points: the seat marker, or where the rider's root sits at the first
+frame of its `<label>` `enter` animation, placed on that marker. It checks
+no aim and no marker facing. A Halo 2 seat checks one entry point, so the
+rebuilt seat checks the second, the one outside the hull:
+
+| Field | Rebuilt seat |
+|---|---|
+| entry marker `+0xc` | the model's `<marker> enter`; a model without one gets it (`rebuild::entry_markers`): the seat marker's instances moved by the player graph's (`characters\cyborg\cyborg`) `enter` root (`rebuild::enter_root`), one instance for every region (-1) where they differ only by region and permutation |
+| reach `+0x98` | 1.0 (`rebuild::H1_ENTRY_RADIUS`) |
+| facing `+0x9c`, look `+0xa0` | pi: no test |
+| relative speed `+0xa4` | the counterpart seat's, or the retail turret seat's (`SEAT_ENTRY_FIELDS`, `TURRET_SEAT_ROLE`) |
+
+Both the asset stage and the object converter add the markers
+(`convert::vehicle_model_markers`, `Converter::entry_markers`).
+
+Every vehicle seat of Blood Gulch and the a10, a50, b30, c10, c20, d20 and
+d40 levels:
+
+| Vehicle (Halo 1) | Seat | Entry marker |
+|---|---|---|
+| ghost, ghost_mp | `G-driver` | added: 0.32 to the right of `driver` |
+| c gun turret | `GT-gunner` | added from `gunner` |
+| pelican (all three) | `P-riderLF`, `P-riderRF` | added |
+| warthog | driver, passenger, gunner | the model's `driver enter`, `passenger enter`, `gunner enter` |
+| scorpion (all three) | driver, four passengers | the model's |
+| banshee (all three) | `B-driver` | the model's `driver enter` |
+| wraith, lifepod, pelican | driver | the model's |
+| ghost | `G-driver elite` | none: the player has no such mode, so Halo 1 seats no player there |
+| pelican, dropship, a10 chairs and cryotube | the other seats | none, for the same reason, or no seat marker on the model |
+
+The Halo 1 seat-entry code and the numbers:
+[reference](notes/2026-12-05-rebuild-vehicles-reference.md#boarding).
 
 A seat's flags are Halo 1's bits 0..10 (`rebuild::seat_flags`) and nothing
 else: no boarding bit and no bit 15 to 18. A marker the model lacks is written
@@ -146,7 +182,6 @@ marine's shield shader and damage sections.
 | Item | State | Where |
 |---|---|---|
 | Scorpion and Ghost draw partly depending on view angle | open, being fixed in the renderer | native render; vehicle `mode` and markers here |
-| Ghost seat has no entry marker, so its entry is the vehicle origin with H2's 60 degree and 1.25 m limits (H1 boards from the side) | open | `rebuild::seat_flags`, `TURRET_SEAT_ROLE`; seat entry `+0xc`, limits `+0x98..+0xa4` |
 | Large vehicle islands fall back with "LIFO block does not fit" | open, see [rebuild.md](rebuild.md#whats-left) | `crates/rewrites/sim-havok/src/island_solve.rs` |
 | Seat bit 15 (open/close animation state) never set | not built; no Halo 1 source | `rebuild::SEAT_OPENS` |
 | Camera tracks | built, not checked by eye | `rebuild::camera_track` |

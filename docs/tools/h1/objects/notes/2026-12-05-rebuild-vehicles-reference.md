@@ -51,6 +51,55 @@ such flag and its graphs no such state, so a rebuilt seat never takes it.
 It is not a grenade switch: the converted ghost driver throwing grenades is
 unexplained.
 
+### Boarding
+
+Read from the Halo 1 disc's `default.xbe` (addresses are its virtual
+addresses; `.text` at `0x11000`) and Blood Gulch's tags, worktree commit
+after f933e887eb.
+
+**Halo 1's seat search** (E):
+
+| Step | Halo 1 code |
+|---|---|
+| The player's action test for a vehicle (`0x000f5520`): the vehicle upright (up z against `cos(pi/2 - x)`), the rider's speed squared under 0.01 (0.1 a tick, 3 a second), the vehicle's object `+0x3c` vector (D: its spin) squared under 0.01, then the seat search | `0x000f5560..0x000f5619` |
+| Per seat, `0x0003ea70`: the rider's graph has the seat's label as a unit mode with slot 7 (`enter`) set, else the seat is skipped | `0x0003eb06..0x0003eb5e` (`0x0001ce81` compares the label) |
+| Point B: the seat marker's world position (`0x0008d650` on seat `+0x24`; a missing marker is the object's origin) | `0x0003eb83`, out at `[esp+0xd8]` |
+| Point A: the rider's model posed at the `enter` animation's first frame (`0x000a4ce0`), its root's rotation and translation (`0x000b5f60`) put on the seat marker's world matrix (`0x000b5b40`) | `0x0003eb94..0x0003ebdc`, out at `[esp+0x6c]` |
+| `<marker> enter-hint` (string at `0x001f75f8`) for a fifth output the player's search passes null | `0x0003ebfa..0x0003ec3b` |
+| The search (`0x0003f490`): the smaller of the distances from the rider's bounding centre (object `+0x50`) to A and to B, under 1.0 (`[0x1f0a78]`) | `0x0003f561..0x0003f5ed` |
+| Seat bit 9 and no driver: skipped; an empty label: skipped | `0x0003f5f3..0x0003f613` |
+| Nearest wins; a non-driver seat's distance counts 1.5 times against a driver seat already found | `0x0003f690..0x0003f6e4` (`[0x1f0bd8]` 1.5) |
+
+No look or facing test anywhere in it, and no read of a `<marker> enter`
+marker: the XBE holds no ` enter` string apart from ` enter-hint`.
+
+**Halo 2's test** (`0x000c9040`) takes one entry point per seat: the eye to
+the marker under `+0x98`, the aim within `+0xa0`, the marker's facing
+within `+0x9c`, the relative speed within `+0xa4`. The rebuilt seat holds
+A as its entry marker, 1.0, pi and pi, and the counterpart's `+0xa4`.
+Halo 1 measures from the rider's bounding centre (the cyborg's bounding
+offset is zero, so its origin) and Halo 2 from its eye, which stands higher.
+
+**The cyborg's `enter` roots** (frame 0, node 0; V, Blood Gulch and b30):
+
+| Mode | Root translation | Seat marker | A on the model | Model's `<marker> enter` |
+|---|---|---|---|---|
+| `G-driver` | (-0.008, -0.317, -0.003) | `driver`, node 4, (-0.259, 0, 0.014), no rotation | node 4 (-0.267, -0.317, 0.011) | none |
+| `W-driver` | (0.017, 0.382, 0.001) | `driver`, node 0, (-0.024, 0.166, -0.029), half a turn about y | (-0.041, 0.548, -0.030) | (-0.025, 0.600, -0.420) |
+| `scorpion-driver` | (-0.077, 0.860, -0.157) | `driver`, (0.121, 0.189, 0.054) | (0.044, 1.049, -0.103) | (0.161, 1.174, -0.387) |
+| `B-driver` | (-0.434, 0, -0.310) | `driver`, (-0.071, 0, 0.376) | (-0.505, 0, 0.066) | (-1.066, 0, -0.044) |
+
+Where a model has its own `<marker> enter` it lies under A (warthog,
+scorpion: within 0.06 to 0.17 across, on the ground) or behind it
+(banshee, 0.56); the rebuilt seat keeps the model's. The ghost's added
+marker sits 0.32 to its right at seat height. Ghost node rotations are
+taken as at rest. Reproduce: `default.xbe` and `bloodgulch.map` off the
+Halo 1 disc, disassembled at the addresses above; the roots from
+`h1_assets::models::h1::Graph::read` of `characters\cyborg\cyborg`.
+
+Test: `a_seat_with_no_enter_marker_gets_halo_1s_entry_point`,
+`each_seat_gets_its_own_entry_role` (`h1objects/src/tests.rs`).
+
 ### Friction and hover points (`+0x2f0`, `+0x2e8`)
 
 | Rule | Detail |
