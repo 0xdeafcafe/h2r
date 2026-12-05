@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use super::proto::{self, BuildSpec, RunReq, SimReq};
 use super::transfer::Artifacts;
-use super::{USAGE, default_socket, discovery, forensics, lan, simbench, transfer, watch};
+use super::{USAGE, buildtime, default_socket, discovery, forensics, lan, simbench, transfer, watch};
 
 enum Remote {
     Local(PathBuf),
@@ -170,6 +170,7 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
         "player-data" => player_data_cmd(&r, args),
         "bench" => bench_cmd(&r, args),
         "sim" => sim_cmd(&r, args),
+        "buildtime" => buildtime_cmd(&r, args),
         "build" => build_cmd(&r, args),
         "wait" => {
             let (id, timeout) = id_and_timeout(&args)?;
@@ -563,6 +564,61 @@ fn sim_cmd(r: &Remote, args: Vec<String>) -> Result<()> {
     match std::fs::read_to_string(dest.join(simbench::SUMMARY_TEXT)) {
         Ok(text) => print!("{text}"),
         Err(e) => eprintln!("lab: no {} in {}: {e}", simbench::SUMMARY_TEXT, dest.display()),
+    }
+    println!("{}", dest.display());
+    finished_ok(&v)
+}
+
+/// `h2 lab buildtime`: times Rust edit-loop builds of each named revision on
+/// the host. Branches are synced first (unless `--no-sync`); a `--rev` must
+/// be on the host already. With `--wait`, fetches the run and prints its
+/// table.
+fn buildtime_cmd(r: &Remote, args: Vec<String>) -> Result<()> {
+    let buildtime::Parsed { mut req, revs, no_sync, wait, to } = buildtime::parse_args(args)?;
+    // Refuse what the host would before syncing anything.
+    for arm in &mut req.arms {
+        arm.rev = "x".into();
+    }
+    proto::validate_buildtime(&req)?;
+    let branches: Vec<String> = revs
+        .iter()
+        .filter_map(|rev| match rev {
+            buildtime::RevArg::Branch(b) => Some(b.clone()),
+            buildtime::RevArg::Rev(_) => None,
+        })
+        .collect();
+    let synced = if no_sync || branches.is_empty() {
+        Vec::new()
+    } else {
+        sync(r, &branches)?
+    };
+    for (arm, rev) in req.arms.iter_mut().zip(&revs) {
+        arm.rev = match rev {
+            buildtime::RevArg::Rev(rev) => rev.clone(),
+            buildtime::RevArg::Branch(b) if no_sync => format!("lab/{b}"),
+            buildtime::RevArg::Branch(b) => synced
+                .iter()
+                .find(|(branch, _)| branch == b)
+                .map(|(_, commit)| commit.clone())
+                .with_context(|| format!("branch {b} was not synced"))?,
+        };
+    }
+    proto::validate_buildtime(&req)?;
+    let mut c = r.connect()?;
+    let mut body = serde_json::to_value(&req)?;
+    body["cmd"] = "buildtime".into();
+    let v = c.call(body)?;
+    let id = v["id"].as_str().context("no id in the answer")?.to_string();
+    if !wait {
+        return print(&v);
+    }
+    eprintln!("lab: buildtime job {id} started");
+    let v = c.call(json!({"cmd": "wait", "id": id}))?;
+    let dest = fetch(r, &id, to)?;
+    print(&v)?;
+    match std::fs::read_to_string(dest.join(buildtime::TSV)) {
+        Ok(text) => print!("{text}"),
+        Err(e) => eprintln!("lab: no {} in {}: {e}", buildtime::TSV, dest.display()),
     }
     println!("{}", dest.display());
     finished_ok(&v)

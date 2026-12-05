@@ -6,6 +6,7 @@
 //! on the LAN or a private Unix socket on the host itself.
 
 mod build_cache;
+mod buildtime;
 mod client;
 mod discovery;
 mod forensics;
@@ -94,6 +95,15 @@ const USAGE: &str = "usage:
                           (interleaved, one at a time), reports and logs stay in runs/<id>;
                           --wait fetches them and prints per-arm median/min/max speed-up and
                           ms per tick, and whether every run's state hashes agree
+    buildtime --name TEXT (--branch NAME | --rev REV)... [--profile play] [--no-sync]
+        [--case NAME:FILE[;FILE]...:ANCHOR]... [--note TEXT] [--wait [--to DIR]]
+                          time Rust edit-loop builds on the host, one arm per revision, in
+                          order: switch to the commit, settle build (untimed), a timed no-op
+                          build, then per case a one-line edit after ANCHOR in FILE (the first
+                          FILE that exists), a timed build, restore, settle. Each build is
+                          `cargo build -p cli --bin h2 --features perf --profile P --timings`
+                          at nice +15; runs/<id> gets buildtime.tsv (label, case, profile,
+                          seconds, exit, load1, crates compiled) and each cargo-timing HTML
     build [--branch NAME | --rev REV] [--feature F]... [--build-env KEY=VALUE]... [--wait]
     wait <id> [--timeout SECONDS]
     stop <id>             SIGTERM, then SIGKILL after 5 s

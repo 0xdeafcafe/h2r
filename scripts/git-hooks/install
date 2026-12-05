@@ -1,0 +1,16 @@
+#!/bin/sh
+# Installs scripts/git-hooks/pre-commit for this clone and all its worktrees.
+# It goes in the common hooks directory beside the hooks already there (Git
+# LFS, the worktree target hooks); core.hooksPath would replace them.
+set -eu
+hooks="$(git rev-parse --git-common-dir)/hooks"
+cat >"$hooks/pre-commit" <<'HOOK'
+#!/bin/sh
+# Runs the repository's pre-commit (scripts/git-hooks/pre-commit) from the
+# worktree being committed; a checkout without it commits as before.
+hook="$(git rev-parse --show-toplevel)/scripts/git-hooks/pre-commit"
+[ -x "$hook" ] || exit 0
+exec "$hook" "$@"
+HOOK
+chmod +x "$hooks/pre-commit"
+echo "installed $hooks/pre-commit"

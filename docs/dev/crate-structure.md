@@ -213,6 +213,19 @@ the run before it;
 [linux.yml](../../.github/workflows/linux.yml) runs `cargo check --tests`
 on Linux.
 
+The pre-commit hook keeps the generated files with the manifests:
+
+| Commit stages | The hook |
+|---|---|
+| a `Cargo.toml`, `Cargo.lock` or a `game*` crate's `src/lib.rs` | regenerates and stages the crate table and the Buck rules, then runs `layers --check` and `game-split --check`; a finding refuses the commit |
+| anything else | nothing |
+
+A finding needs a hand edit: an exception in `scripts/crate-domains.toml`
+or the module in `game-split`'s table. The hook is
+[scripts/git-hooks/pre-commit](../../scripts/git-hooks/pre-commit); a clone
+turns it on once with `scripts/git-hooks/install`, which adds it beside the
+hooks already in `.git/hooks` (`core.hooksPath` would replace them).
+
 ## The crate table
 
 `scripts/crate-table.py` renders the table in

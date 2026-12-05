@@ -346,9 +346,29 @@ fn model_geometry_records() -> Vec<Record> {
                 f("compression_infos", 0x14, Block(0x38)).elements("ModeCompression"),
                 f("regions", 0x1c, Block(0x10)).elements("ModeRegion"),
                 f("sections", 0x24, Block(0x5c)).elements("ModeSection"),
+                // E (the palette fill, render-bridge `setup/palette.rs`):
+                // the blend groups (0xc each); `+0x3c..+0x42` is one group
+                // index per detail level (read from the root bytes).
+                f("blend_groups", 0x34, Block(0xc)).elements("ModeBlendGroup"),
                 f("nodes", 0x48, Block(0x60)).elements("ModeNode"),
                 f("materials", 0x60, Block(0x20)).elements("ModeMaterial"),
             ],
+        ),
+        // E (the palette fill): a group's blend rows (count at +4, entries
+        // at +8). A blend row follows the node rows in a section's node
+        // map space.
+        record(
+            "ModeBlendGroup",
+            0xc,
+            vec![f("blends", 4, Block(0x10)).elements("ModeBlend")],
+        ),
+        // E (the palette fill): up to four row indices (0xff ends the
+        // list) and the first three weights as f32; the fourth is one less
+        // their sum.
+        record(
+            "ModeBlend",
+            0x10,
+            vec![f("indices", 0, U32), f("weights", 4, F32s(3))],
         ),
         // R (the bounds compressed positions and texcoords decode into:
         // min/max per axis, u, v, u2, v2) + D (exactly one per model;
@@ -419,6 +439,9 @@ fn model_geometry_records() -> Vec<Record> {
                 // D: bits 0/1 match s16 position/texcoord buffers.
                 f("compression_flags", 0x1a, Flags16)
                     .choices(&[(1, "compressed_positions"), (2, "compressed_texcoords")]),
+                // E (the palette fill, `section +0x2c`): the model node a
+                // section without vertex nodes is rigid on; -1 for none.
+                f("rigid_node", 0x2c, I16),
                 f("runtime_section_count", 0x30, U32),
                 f("runtime_section_data", 0x34, U32),
             ],

@@ -564,36 +564,29 @@ pub fn skin(source: &Model, nodes: &[NodeMatrix]) -> CasterMesh {
 /// node, even one scaled to nothing, keeps unit axes), sends the
 /// vertex's share to the world origin ([`Model::skin`]).
 fn placed(source: &Model, v: &crate::model::ModelVertex, nodes: &[NodeMatrix]) -> bool {
-    (0..4).all(|k| {
-        if v.weights[k] <= 0.0 {
-            return true;
-        }
-        let i = usize::from(v.nodes[k]);
-        source.inverse_binds.get(i).is_some()
+    let mut all = true;
+    source.influences(v, |i, _| {
+        all &= source.inverse_binds.get(i).is_some()
             && nodes
                 .get(i)
-                .is_some_and(|n| [n.forward, n.left, n.up].iter().any(|axis| axis.iter().any(|&c| c != 0.0)))
-    })
+                .is_some_and(|n| [n.forward, n.left, n.up].iter().any(|axis| axis.iter().any(|&c| c != 0.0)));
+    });
+    all
 }
 
 /// A vertex normal through its nodes' rotations, as [`Model::skin`] does
 /// a position.
 fn skin_normal(source: &Model, v: &crate::model::ModelVertex, nodes: &[NodeMatrix]) -> [f32; 3] {
     let mut out = [0.0; 3];
-    for k in 0..4 {
-        let w = v.weights[k];
-        if w <= 0.0 {
-            continue;
-        }
-        let i = usize::from(v.nodes[k]);
+    source.influences(v, |i, w| {
         let (Some(n), Some(inv)) = (nodes.get(i), source.inverse_binds.get(i)) else {
-            continue;
+            return;
         };
         let r = n.vector(inv.vector(v.normal));
         for c in 0..3 {
             out[c] += w * r[c];
         }
-    }
+    });
     out
 }
 

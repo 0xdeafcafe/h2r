@@ -18,7 +18,7 @@ use tags::model::RenderModelGeometry;
 use tags::object::{Context, ResolvedModel};
 
 use crate::load::{Error, PART_TRANSPARENT};
-use crate::model::{Model, ModelInput, ModelPartInput, ModelSectionInput, NodeMatrix};
+use crate::model::{BlendInput, Model, ModelInput, ModelPartInput, ModelSectionInput, NodeMatrix, SkinInput};
 
 /// A model ready to upload, with its materials' shaders.
 pub struct LoadedModel {
@@ -112,6 +112,14 @@ pub fn pick_permutations<'r>(regions: &'r [RegionSections<'_>], variant: &[Varia
     Ok(out)
 }
 
+/// The detail level a caster of `permutations` is drawn at: the highest
+/// level any of them has a section at. The record's own level is not known
+/// where the caster's model is built, so its blend group is the highest
+/// level's (`mode +0x3c + lod`), as the colour pass's is for a near object.
+pub fn drawn_lod(permutations: &[&[Option<usize>; 6]]) -> Option<u8> {
+    permutations.iter().filter_map(|lods| lods.iter().rposition(Option::is_some)).max().map(|l| l as u8)
+}
+
 /// The inverse rest frame of a mode node: the 13 words from node `+0x28`.
 pub fn inverse_bind(words: &[f32]) -> Option<NodeMatrix> {
     let w: &[f32; 13] = words.get(..13)?.try_into().ok()?;
@@ -191,6 +199,7 @@ pub fn variant_model(geo: &RenderModelGeometry, variant: &[VariantRegion<'_>]) -
         .collect();
     let sections = pick_sections(&regions, variant)?;
     let lod_sections = pick_lod_sections(&regions, variant)?;
+    let lod = drawn_lod(&pick_permutations(&regions, variant)?);
     let inverse_binds = geo
         .nodes
         .iter()
@@ -201,9 +210,20 @@ pub fn variant_model(geo: &RenderModelGeometry, variant: &[VariantRegion<'_>]) -
         inverse_binds,
         sections: Vec::new(),
     };
+    let mut skin = SkinInput {
+        name: geo.name.clone().unwrap_or_else(|| format!("{:?}", geo.id)),
+        blends: lod
+            .and_then(|lod| geo.blend_group(lod))
+            .unwrap_or_default()
+            .iter()
+            .map(|b| BlendInput { indices: b.indices, weights: b.weights })
+            .collect(),
+        rigid_nodes: Vec::new(),
+    };
     for &si in &sections {
         let Some(s) = geo.sections.get(si) else { continue };
         let v = &s.vertices;
+        skin.rigid_nodes.push(u8::try_from(s.wire.rigid_node).ok());
         input.sections.push(ModelSectionInput {
             positions: v.positions.clone(),
             uvs: v.texcoords.clone(),
@@ -224,7 +244,7 @@ pub fn variant_model(geo: &RenderModelGeometry, variant: &[VariantRegion<'_>]) -
                 .collect(),
         });
     }
-    let model = Model::build(&input);
+    let model = Model::build_skinned(&input, &skin);
     if model.draws.is_empty() {
         return Err("nothing opaque to draw".into());
     }

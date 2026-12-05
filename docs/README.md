@@ -72,6 +72,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [level-boot.md](apps/app/level-boot.md): `h2 play --level` / `H2_LEVEL`: start a campaign level or a local multiplayer game directly
 - [kernel-imports.md](runtime/kernel/kernel-imports.md): work list of every kernel import Halo 2 uses, with signatures
 - [scheduler.md](runtime/kernel/scheduler.md): kernel: the slice loop, the wake pass and its fixed wake order
+- [2026-12-05-kernel-overhead-profile.md](runtime/kernel/notes/2026-12-05-kernel-overhead-profile.md): kernel scheduler overhead, from lab profile 0078
 - [xapi.md](platform/xapi/xapi.md): which XAPI services are replaced (`crates/platform/xapi`) and which stay generated, native saves included
 - [xapi-saves.md](platform/xapi/xapi-saves.md): XAPI: generated and native saves, the N: volume
 - [xapi-inventory.md](platform/xapi/xapi-inventory.md): XAPI: runtime registration and the inventory of matched and inferred entries

@@ -381,7 +381,8 @@ impl GpuModels {
                 usage,
             })
         };
-        let mut verts = std::mem::take(&mut model.vertices);
+        let mut verts = model.palette_vertices();
+        model.vertices = Vec::new();
         if verts.is_empty() {
             verts.push(ModelVertex::default());
         }

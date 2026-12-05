@@ -211,6 +211,28 @@ h2 lab run --name "bots 7" --host "$lab_host" --branch my-work --bots 7 --map lo
   --frames 6000 --stats-from 1500 --build-env H2_OPT=2 --wait
 ```
 
+## Time Rust build speed
+
+`h2 lab buildtime` times edit-loop builds on the quiet host, one arm per
+revision: a settle build, a no-op build, then per case a one-line edit
+after an anchor line, a timed build, restore and settle. Use it, not the
+driving Mac, for build-speed numbers. `--case NAME:FILE[;FILE]...:ANCHOR`
+takes alternative files for a file a revision moved; the anchor is a
+fixed string. The profile defaults to `play`. It waits for player consent
+like a build, and the player's game is never left open beside it. See
+[Build-time benchmarks](../../../docs/apps/cli/lab-runs.md#build-time-benchmarks).
+
+```sh
+h2 lab buildtime --host "$lab_host" --name "split edit loop" --branch master --branch my-work \
+  --case 'perf:crates/tools/perf/src/boot.rs:pub fn boot_driver_available() -> bool {' \
+  --wait --to "$lab_results"
+```
+
+The fetched `buildtime.tsv` has one row per timed build (`label`, `case`,
+`profile`, `seconds`, `exit`, `load1`, `crates`), and each build's Cargo
+timing report is `<label>-<case>-<profile>.html`. Quote rows with a high
+`load1` with care, and report the job ID and the revisions.
+
 ## Read the results
 
 ```sh
