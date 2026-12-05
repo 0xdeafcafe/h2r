@@ -521,39 +521,6 @@ Saving never changes the Map Pack's files:
 
 The editor can show Halo 1 maps too.
 
-**Converted maps.** Once you have imported Halo 1 multiplayer maps
-([multiplayer.md](../../../tools/h1/multiplayer/multiplayer.md)), look under **Halo 1 sandbox
-variants**. Each map's H1 sandbox comes first, followed by its H2
-sandbox. Both show the picture and description from Halo 1's menu.
-Click a variant to edit it in the map editor. Its edits go to the edit
-target, a package listed under **Packages**; the imported map is left as
-it was.
-
-![Blood Gulch converted with the Halo 2 sandbox, open in the Scenario tool: the canyon drawn with Halo 2 stand-in textures, its spawn points and item spawns, a spawn point selected and Converted from Halo 1's bloodgulch, H2 sandbox in the inspector](../../../images/editor/halo1-converted.jpg)
-
-*Blood Gulch converted to Halo 2. Its surfaces wear Halo 2 stand-in
-textures from your Halo 2 disc and have no lightmaps yet, so they are lit
-by a plain sun.*
-
-**Comparing with the original.** If the editor can find the Halo 1 map a
-converted map was made from (on the Halo 1 disc or folder you opened, or
-in `H1_MAP_DIR`), the inspector says `Converted from Halo 1's <map>`,
-and **View > Halo 1 overlay** (also under **Show** above the viewport) draws
-the original level and its spawns in orange over the converted one, so
-you can check that everything lines up. Click it again to hide it. The
-editor checks that the file is the very one the map was converted from;
-if it isn't, the inspector says `No Halo 1 overlay` (hover for why).
-
-![The converted Blood Gulch with View > Halo 1 overlay on: the original Halo 1 level drawn in orange over the converted one, lining up with it](../../../images/editor/halo1-overlay.jpg)
-
-*The same view with the Halo 1 overlay on: the original level in orange
-over the converted one.*
-
-
-![The top of the Inspector for a converted map: Converted from Halo 1's bloodgulch, H2 sandbox, and Halo 1 overlay: View > Halo 1 overlay](../../../images/editor/halo1-compare.png)
-
-*A converted map's inspector says where it came from and how to show the original.*
-
 **Looking at Halo 1 maps.** Open your Halo 1 disc image or a folder of
 Halo 1 maps with **Open...** (or start with `--halo1`), and its maps are
 listed under **Halo 1**, by the names Halo 1's own menus give them
@@ -570,40 +537,11 @@ read only`): nothing can be moved or saved.
 
 *A Halo 1 map's outliner: read only, grouped by kind.*
 
-**Converting a Halo 1 map.** With a Halo 1 map on show and your Halo 2
-disc open, the inspector's **Convert to Halo 2** section builds a new
-Halo 2 map from it:
-
-1. Pick the **Sandbox**: **Halo 2** (Halo 2's nearest weapons and
-   vehicles) or **Halo 1** (its own; not built yet, so it says so).
-2. The line under it names the new map (`Builds a new map,
-   h1_bloodgulch`). It is built from scratch out of the Halo 1 level;
-   the shaders, weapons and vehicles it needs come from your Halo 2
-   disc, which must be open (the button says so when it isn't).
-3. Click **Convert to Halo 2**. It runs in the background
-   (`Building h1_bloodgulch (h2 sandbox)...` with the seconds so far)
-   and writes the new map into the data folder, as the importer does,
-   with the map's picture and description from your Halo 1 disc when
-   it has them. When it is done, the map appears under **Halo 1 sandbox
-   variants** in **Maps** (for example **Blood Gulch (H2 sandbox)**)
-   and opens for editing.
-
-
-![The Inspector for Halo 1's bloodgulch: the read-only banner, then Convert to Halo 2 with the Sandbox choice (Halo 2 selected), Builds a new map, h1_bloodgulch, and the Convert to Halo 2 button](../../../images/editor/convert-controls.png)
-
-*The **Convert to Halo 2** section, before converting.*
-
-![The same section while converting: Building h1_bloodgulch (h2 sandbox)... 0 s under the greyed-out button](../../../images/editor/convert-running.png)
-
-*While it converts, the button is greyed out and the line under it counts the seconds.*
-
-If it can't convert, the inspector says `The map was not converted` and why, and the
-log says the same: for example `This level has 70,000 surfaces; Halo 2
-holds at most 65,536, so it can't be converted.`
-
-![The Convert to Halo 2 section with the Halo 1 sandbox picked, and under the button: Not converted. The Halo 1 sandbox isn't built yet: convert with the Halo 2 sandbox.](../../../images/editor/convert-error.png)
-
-*Picking the **Halo 1** sandbox, which isn't built yet, ends in `The map was not converted` and the reason.*
+**Playing a Halo 1 map.** The editor does not convert Halo 1 maps. Run
+`h2 import halo1` (or start the game with the Halo 1 disc beside the Halo 2
+one) and the game lists each level and builds it when it opens; pick the
+Halo 1 or Halo 2 weapons and vehicles with the **Sandbox** row on the
+game's pregame page ([asset-store.md](../../../tools/h1/asset-store.md)).
 
 ![Halo 1's Blood Gulch, read only: the textured, lit canyon with its spawn points, flags and item spawns, a spawn point selected and the read-only banner in the inspector](../../../images/editor/halo1-map.jpg)
 

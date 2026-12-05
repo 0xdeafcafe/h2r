@@ -111,31 +111,9 @@ for either yet, so the gradient stands in), detail and bump maps, and
 `senv`'s blended types (the base map's alpha blends two detail maps,
 which shows as dark patches on Sidewinder's snow, for example).
 
-**Convert to Halo 2** (`app/convert.rs`). The inspector of a Halo 1 map
-offers the sandbox (Halo 2, or Halo 1, whose `Error::Halo1Sandbox` is
-shown as it comes) and a button that builds a new map, `h1_<map>`, from
-scratch (`convert::from_scratch`: `prepare_halo2` or `prepare_halo1`,
-`structure_mopp`, then `build_fresh`). The new map still takes Halo 2's
-shaders, objects and globals from a retail multiplayer map, read
-silently from the open Halo 2 source (`retail_sources`: `known`'s
-default for the map, else any multiplayer map the source has); the user
-never picks one, and without a Halo 2 source the button is disabled
-with the reason. A thread reads those bytes, builds the map, and writes
-it as `h2 h1 convert` does: `<data>/maps/h1_<map>/<sandbox>/h1_<map>.map`
-and the `Converted` manifest, keeping the other sandbox's `[[variant]]`
-from a manifest already there. When the Halo 1 source has its `ui` map,
-the map's card (its picture, name and description, `h1convert::ui`)
-goes in as `preview.png` and the package's name, description and image;
-the converter's notes (a structure that fell back) are logged. Each
-frame `poll_convert`
-picks up the result: the Maps list is re-read and the new variant opened
-(`OpenPackageEntry`, guarded as usual), or the error is logged and shown
-under the button in plain words (`explain`: `TooManySurfaces(n)` is
-"This level has n surfaces; Halo 2 holds at most 65,536", any other error
-its own text). The converter is a function pointer
-(`App::set_converter`) so the tests run the whole flow with a stub;
-`disc_maps_convert_open_and_find_their_source` (ignored) runs the real
-one on the owner's discs, end to end.
+The editor does not convert Halo 1 maps: `h2 import halo1` puts the levels
+in the tag store and the game builds each one's map on load
+([asset-store.md](../../tools/h1/asset-store.md)).
 
 **The Halo 1 overlay.** Opening a converted variant looks for its
 `[origin] map` in the open Halo 1 source, then `$H1_MAP_DIR`, and checks

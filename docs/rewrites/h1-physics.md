@@ -35,7 +35,7 @@ any sandbox ([asset-store.md](../tools/h1/asset-store.md), "The sandbox table").
 
 The mark is data in the definition, not the map or a setting. A Halo 1
 vehicle placed on a Halo 2 map, or spawned by a Halo 2 sandbox role, runs
-the Halo 1 step. `H2_HALO1_SANDBOX` and `model_for_map`
+the Halo 1 step. The `game.sandbox` setting and `model_for_map`
 (`crates/extensions/game-core/src/health.rs`) are not read.
 
 ## Data kept from Halo 1

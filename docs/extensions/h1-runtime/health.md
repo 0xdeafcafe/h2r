@@ -3,13 +3,13 @@
 Status: **Built.** The hooks and the switch are confirmed in a game run by
 the owner. The health meter is part of Halo 2's HUD (below, "The health
 meter in the HUD"); its placement is not confirmed in a game run. The
-game start picks the model from the loaded map's name
-(`health::model_for_map`): converted Halo 1 multiplayer maps (`h1_<map>`)
-in the Halo 1 sandbox and Halo 1's campaign levels get Halo 1's; the
+game start picks the model of the sandbox the loaded level was built for
+(`health::model_for_map`, the `health` of the image's entry;
+[asset-store.md](../../tools/h1/asset-store.md), "Settings"): a level built for Halo 1's sandbox gets Halo 1's; the
 debug override `H2_HEALTH_MODEL` beats it ([multiplayer.md](../../tools/h1/multiplayer/multiplayer.md),
 "Halo 1 sandbox"). The converted player shows Halo 1's own HUD by default
 ([hud.md](hud.md)); the HUD with the health strip below is the Halo 2
-alternative the player's HUD choice selects.
+HUD a sandbox with `health: halo1` and `hud: halo2` draws.
 
 Halo 1 has a shield that recharges over a health bar that doesn't, and
 health packs that refill it. Halo 2 has a shield over hidden body health
@@ -190,7 +190,7 @@ cinematics, Blind, death) hides it; it scales and moves with split
 screen and the safe area as the shield meter does. No hook is involved.
 
 **Where it exists.** Halo 1's model runs on converted Halo 1 maps in the
-Halo 1 sandbox and on Halo 1's campaign levels (`model_for_map`), and
+Halo 1 sandbox (`model_for_map`), and
 those are exactly the maps whose player is the converted cyborg. The
 Halo 2 sandbox keeps Halo 2's player and HUD (and Halo 2's model). A
 retail map under the debug override `H2_HEALTH_MODEL=halo1` has no meter.
@@ -202,7 +202,7 @@ says `HUD: no health meter: ...`.
 
 ### The switch
 
-At every game start the feature sets the model from the loaded map's name
+At every game start the feature sets the model of the loaded level's image
 (`model_for_map`); `set_mode` stays until set again. It is read on the
 next object update. `mode()` is the model in force.
 

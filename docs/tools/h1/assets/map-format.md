@@ -405,19 +405,11 @@ maps.
   of every tag (or one group's).
 - `h2 h1 bitmap <iso|map> [map] <tag> --out DIR [--mips]`: one bitmap's
   images as PNGs ([bitmaps.md](bitmaps.md)).
-- `h2 h1 convert <iso|map> [map] --out DIR [--sandbox h2|h1] [--base MAP]
-  [--disc halo2.iso] [--dry-run] [--force]`: converts a multiplayer map onto
-  a Halo 2 base map (`crates/tools/h1convert`;
-  [multiplayer.md](../multiplayer/multiplayer.md)).
 - `h2 import halo1 [iso] [--ce DIR]... [--data DIR] [--disc H2ISO] [--force]
   [--only LEVEL]...`: imports the disc's maps and the Custom Edition maps in
   `--ce` into the tag store, assets first, then objects, then each level
   ([asset-store.md](../asset-store.md), "Import CLI"). `h2 h1 store
-  status|errors` reads what it wrote. With `--maps` and
-  `--copy-source` it checks the title and every campaign map's header, then
-  copies the maps as stored (still compressed) into
-  `<data>/campaigns/halo1/source/` and writes `manifest.txt` there:
-  `<sha256>  <size>  <name>` per file. `--data` defaults to
+  status|errors` reads what it wrote. `--data` defaults to
   `~/Library/Application Support/h2recomp/data` and the disc to `disc/halo1.iso`.
 
 ## Verifying on the disc

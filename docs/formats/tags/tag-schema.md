@@ -391,10 +391,10 @@ caller must then merge its gestalt entries with
 `h1sounds::merge_sound` (see [sounds.md](../../tools/h1/assets/sounds.md), "Merging a
 moved sound"); `transplant` does not call it yet.
 
-## Fresh maps (`h1convert::fresh`, `h2 h1 convert --fresh`)
+## Fresh maps (`h1convert::fresh`)
 
 A fresh map has nothing pinned: no file prefix, no fixed metadata base,
-every tag a built tree. `Prepared::build_fresh` makes one from the pinned
+every tag a built tree. `h1convert::fresh` makes one from the pinned
 conversion:
 
 1. Run the pinned pipeline (`Prepared::assemble`): the base map with the
@@ -490,7 +490,7 @@ above has not been run).
 ## Open
 
 - Generic schema transplantation needs a caller to merge sound gestalts.
-  The Halo 1 campaign's donor path uses `h1sounds::transplant` for
+  The Halo 1 conversions use `h1_assets::sounds::transplant` for
   this, including native promotion rules.
 - The remaining layouts include `scnr` blocks grown outside every tag
   that hold pointers, the last 0.2% of `coll`, `prt3`, `spas`, `stem` and

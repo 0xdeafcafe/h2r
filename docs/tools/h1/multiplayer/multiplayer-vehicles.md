@@ -89,8 +89,9 @@ otherwise stay in the map unused.
 
 ## What isn't placed, and why
 
-`h2 h1 convert` reports race flags and the Halo 2 sandbox's omitted ammo
-pickups with their positions.
+The import (`h2 import halo1`) reports race flags with their positions; a
+role the target sandbox maps to `none` (an ammo pickup, in Halo 2's) drops
+its spawns at build time.
 
 **Built in both sandboxes.** Halo 1's overshield, camouflage and health
 pack collections are rebuilt from `itmc`. The spawn points, facing,
