@@ -278,10 +278,23 @@ fn disc_every_guardian_bitmap_converts() {
     let mut refused: std::collections::BTreeMap<String, usize> = Default::default();
     let mut sink = MemorySink::default();
     let mut converted = 0usize;
+    let mut failures: Vec<String> = Vec::new();
     for id in ids {
         let name = set.main.tag_name(id).unwrap_or("?").to_owned();
-        let tag = set.main.read_typed(id).unwrap_or_else(|e| panic!("{name}: {e}"));
-        let bm = Bitmap::read(&tag).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let tag = match set.main.read_typed(id) {
+            Ok(t) => t,
+            Err(e) => {
+                failures.push(format!("{name}: {e}"));
+                continue;
+            }
+        };
+        let bm = match Bitmap::read(&tag) {
+            Ok(b) => b,
+            Err(e) => {
+                failures.push(format!("{name}: {e}"));
+                continue;
+            }
+        };
         for (i, img) in bm.images.iter().enumerate() {
             let levels = match read_levels(&mut set, &play, &zone, &mut pages, &bm, id, i) {
                 Ok(l) => l,
@@ -293,23 +306,30 @@ fn disc_every_guardian_bitmap_converts() {
                     *refused.entry(w).or_default() += 1;
                     continue;
                 }
-                Err(e) => panic!("{name} image {i}: {e}"),
+                Err(e) => {
+                    failures.push(format!("{name} image {i} ({:?} {} {}x{} mips {}): {e}", img.kind, img.format.name(), img.width, img.height, img.mip_count));
+                    continue;
+                }
             };
             match convert_image(img, &levels) {
                 Ok((bytes, r)) => {
-                    assert_eq!(bytes.len() % 128, 0, "{name} image {i}");
-                    assert_eq!(r.lod_size as usize, bytes.len());
+                    if bytes.len() % 128 != 0 || r.lod_size as usize != bytes.len() {
+                        failures.push(format!("{name} image {i}: LOD size {} is not the layout's", bytes.len()));
+                        continue;
+                    }
                     *census.entry(format!("{} -> {} {:?}", img.format.name(), r.h2, r.how)).or_default() += 1;
                     converted += 1;
                 }
                 Err(Error::Unsupported(w)) => *refused.entry(w).or_default() += 1,
-                Err(e) => panic!("{name} image {i} ({:?} {}): {e}", img.kind, img.format.name()),
+                Err(e) => failures.push(format!("{name} image {i} ({:?} {} {}x{}): {e}", img.kind, img.format.name(), img.width, img.height)),
             }
         }
         // The whole tag, through the store path, when every image reads.
         let key = key(FourCC(*b"bitm"), &name).unwrap();
         if let Ok((c, _)) = convert_with(&bm, |i| Ok(read_levels(&mut set, &play, &zone, &mut pages, &bm, id, i)?)) {
-            put_converted(&mut sink, key, &c).unwrap_or_else(|e| panic!("{name}: {e}"));
+            if let Err(e) = put_converted(&mut sink, key, &c) {
+                failures.push(format!("{name}: {e}"));
+            }
         }
     }
     for (what, n) in &census {
@@ -319,7 +339,12 @@ fn disc_every_guardian_bitmap_converts() {
         eprintln!("{n:5} refused: {what}");
     }
     eprintln!("{converted} images converted, {} tags stored", sink.tags.len());
+    for (what, n) in refused.iter().filter(|(w, _)| !(*w == "no pixels in the file" || w.contains("interleaved") || w.contains("array bitmap"))) {
+        failures.push(format!("{n} images refused: {what}"));
+    }
+    for f in &failures {
+        eprintln!("FAIL {f}");
+    }
+    assert!(failures.is_empty(), "{} failures (listed above)", failures.len());
     assert!(converted > 1000);
-    let nothing_else = refused.keys().all(|w| w == "no pixels in the file" || w.contains("interleaved") || w.contains("array bitmap"));
-    assert!(nothing_else, "{refused:?}");
 }
