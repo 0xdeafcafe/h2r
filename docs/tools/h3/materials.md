@@ -1,6 +1,6 @@
 # Halo 3 materials: Guardian's four families, and what a port needs
 
-Status: Partly built. The spec tooling is built: shader tags read, microcode disassembled ([xenos-ucode.md](../../formats/xenos-ucode/xenos-ucode.md)), family census. The WGSL ports (slice 6 of [import.md](import.md)) are not.
+Status: Partly built. The spec tooling is built: shader tags read, microcode disassembled ([xenos-ucode.md](../../formats/xenos-ucode/xenos-ucode.md)), family census. The WGSL ports (slice 11 of [import.md](import.md)) are not.
 Code: `crates/tools/h3map/src/material.rs` (`census`), `crates/tools/h3map/src/shader.rs` (`H3Map::compiled_shaders`, `Compiled::text`), `crates/tools/h3map/src/defs/{pixl,vtsh}.txt`, `H3Map::string_id`. Tests: `crates/tools/h3map/src/shader_tests.rs`.
 Switch: none. The disc tests are the disc tier (`cargo xtask test --disc -p h3map`).
 

@@ -16,7 +16,7 @@
 //! A tag that does not convert (an interleaved bitmap, an image with no pixels
 //! in the file, a BSP the writer refuses) is a named error recorded under its
 //! key and the map's stem, as for Halo 1 (`h2 h1 store errors` reads them);
-//! the other tags import. No level entry is written: that is slice 7.
+//! the other tags import. No level entry is written: that is slice 6.
 
 use std::fs::File;
 use std::io::BufReader;

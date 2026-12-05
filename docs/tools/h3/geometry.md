@@ -1,6 +1,6 @@
 # Halo 3 structure geometry and collision into a Halo 2 `sbsp`
 
-Status: Built for slice 4 of [import.md](import.md); the disc tests pass (`cargo xtask test --disc -p h3convert`). The lighting (slice 5) is a lightmap bundle of its own ([lighting.md](lighting.md)); material families (slice 6) are not in it.
+Status: Built for slice 4 of [import.md](import.md); the disc tests pass (`cargo xtask test --disc -p h3convert`). The lighting (slice 5) is a lightmap bundle of its own ([lighting.md](lighting.md)); material families (slice 11) are not in it.
 Code: `crates/tools/h3convert/src` (`structure::convert`, `Converted::to_store`; `geometry`, `collision`), with `h3map::resource::MapSet::read_resource`. Tests: `crates/tools/h3convert/src/tests.rs`, `crates/tools/h3map/src/tests.rs`.
 Switch: none. The disc tests are the disc tier (`cargo xtask test --disc -p h3convert`).
 
