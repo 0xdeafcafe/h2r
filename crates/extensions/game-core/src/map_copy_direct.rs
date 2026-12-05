@@ -589,6 +589,18 @@ mod tests {
     /// Loading frames until the payload ends: each steps the machine through
     /// the boosted body (the host copying when `direct`), then yields.
     fn load(len: usize, direct: bool, short_from: Option<u64>) -> (Machine, FakeGuest, u32) {
+        frames_of(len, direct, short_from, STEPS, None)
+    }
+
+    /// [`load`] with the body's steps and time limit: a game's paced main
+    /// loop is one step a frame (`map_copy::paced_direct`).
+    fn frames_of(
+        len: usize,
+        direct: bool,
+        short_from: Option<u64>,
+        steps: u32,
+        limit: Option<std::time::Duration>,
+    ) -> (Machine, FakeGuest, u32) {
         let (mut m, mut g) = Machine::new(len);
         m.disk.0.lock().unwrap().short_from = short_from;
         let files: Option<Arc<dyn PayloadFiles>> = direct.then(|| Arc::new(m.disk.clone()) as Arc<dyn PayloadFiles>);
@@ -598,7 +610,7 @@ mod tests {
             assert!(frames < 10_000, "the copy never finished");
             if g.u8(JOB_DONE).unwrap() != 0 {
                 let files = files.clone();
-                let body = move |cx| -> EntryFuture { Box::pin(steps_within(cx, STEPS, YIELDS, None, files.clone())) };
+                let body = move |cx| -> EntryFuture { Box::pin(steps_within(cx, steps, YIELDS, limit, files.clone())) };
                 let run = testing::run(&body, g, Regs::default(), |c, mem| m.callee(c, mem));
                 assert_eq!(run.result, Ok(Ret::new(1, 0)));
                 g = run.guest;
@@ -628,6 +640,55 @@ mod tests {
         assert_eq!(direct.trace, [11, 12]);
         assert_eq!(d.host_reads, 40);
         assert_eq!(direct_frames, 1, "{direct_frames} vs {plain_frames}");
+    }
+
+    /// The next level's copy behind a game (05b's slot 5 during 05a, lab
+    /// job 0075: 213.9 MB in 54.7 s, all in the game's frames): the main
+    /// loop keeps its one step a frame, and the host copies chunks before
+    /// it within `GAME_FRAME_LIMIT`. Same slot bytes, globals and compare as
+    /// the game's own copy, in fewer frames.
+    #[test]
+    fn a_games_paced_copy_gets_the_host_chunks_and_ends_as_retail() {
+        use crate::map_copy::GAME_FRAME_LIMIT;
+        let len = 20 * MIB as usize + 0x800 + 999;
+        let (plain, plain_g, plain_frames) = frames_of(len, false, None, 1, Some(GAME_FRAME_LIMIT));
+        let (direct, direct_g, direct_frames) = frames_of(len, true, None, 1, Some(GAME_FRAME_LIMIT));
+        assert_eq!(direct.disk.0.lock().unwrap().slot, plain.disk.0.lock().unwrap().slot);
+        assert_eq!(globals(&direct_g), globals(&plain_g));
+        assert_eq!((direct.result, plain.result), (Some(true), Some(true)));
+        // Retail: 21 chunks, a step a frame. The game still takes the last
+        // chunk itself, in its own two steps.
+        assert_eq!(plain_frames, 42);
+        assert!(direct.trace.ends_with(&[11, 12]), "{:?}", direct.trace);
+        assert!(direct_frames < plain_frames, "{direct_frames} vs {plain_frames}");
+    }
+
+    /// The log line's time is the payload's: from its first chunk to the
+    /// first call that finds the machine past it, not the idle call after
+    /// (lab job 0075's main menu copy read 1858 ms, its idle call coming
+    /// after the menu's 1.3 s load).
+    #[test]
+    fn a_copys_time_ends_at_the_first_call_past_its_payload() {
+        use std::time::Duration;
+        let began = Instant::now();
+        let start = Start { slot: 2, slot_file: SLOT_FILE, source: SOURCE, total: 0x800 + 3_000_000 };
+        let mut r = Running { start, began, ended: Some(began + Duration::from_millis(130)), host: 2_000_000 };
+        let idle = began + Duration::from_millis(1858);
+        assert_eq!(
+            line(&r, idle),
+            "slot 2: direct, 3.0 MB in 130 ms (2.0 MB by the host, 1.0 MB in the game's frames)"
+        );
+        // Not yet seen past it: up to now.
+        r.ended = None;
+        r.host = 0;
+        assert_eq!(
+            line(&r, idle),
+            "slot 2: in-frame, 3.0 MB in 1858 ms (0.0 MB by the host, 3.0 MB in the game's frames)"
+        );
+        assert!(in_payload(11) && in_payload(12));
+        for state in [0, 8, 10, 13] {
+            assert!(!in_payload(state), "{state}");
+        }
     }
 
     /// A source read that comes up short stops the host at that chunk with
