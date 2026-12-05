@@ -64,7 +64,7 @@ One WGSL lighting arm reads both Halo 2 bakes and Halo 3 imports. The lighting w
 | Source | Use |
 |---|---|
 | Our `halo3.iso` and `default.xex` (in Ghidra) | Proof of layout and behaviour |
-| Assembly's retail Halo 3 plugins and Blamite | Names used as our own; code re-derived, never copied (GPL-3) |
+| Assembly's retail Halo 3 plugins and Blamite | Plugin names and layouts used as our own (the owner's permission), each layout proven on retail data by the tag round trip; code re-derived, never copied (GPL-3). Values outside the plugins (string-ID set bases, fixture offsets) come from retail data |
 | blam-tags `halo3_mcc` definitions | Hints only: PC layouts, checked against 360 data |
 | XEXLoaderWV | Ghidra loader for the XEX; no PDB or MAP input |
 | FFmpeg's XMA2 decoder and `wmaprodata.h` | The decoder is our own code; its code tables are FFmpeg's data, so the `xma` crate is LGPL-2.1-or-later (`THIRD_PARTIES.md`) |

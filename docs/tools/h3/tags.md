@@ -20,7 +20,7 @@ tag bytes (big-endian) --def: group, offsets, types, names--> Tag { root: Struct
 | `h1map` / `h1convert` | Halo 1 reads fixed offsets by hand in each converter (`SCNR_STRUCTURE_BSPS`); no shared definition, so nothing to extend to ~2,000 structs |
 | A definition text format read at run time (this page) | Same idea as the Halo 2 files (one line per field: offset, type, name), parsed by `def::parse`, no code generation |
 
-The text format is ours; the field names and layouts come from Assembly's retail Halo 3 plugins, used as our own names and re-derived against Guardian's data (see "Evidence"). Descriptions are not carried over.
+The text format is ours; the field names and layouts come from Assembly's retail Halo 3 plugins, used as our own with the owner's permission, each layout proven against Guardian's data by the round trip (see "Evidence"). Descriptions are not carried over.
 
 ## The definition files
 
