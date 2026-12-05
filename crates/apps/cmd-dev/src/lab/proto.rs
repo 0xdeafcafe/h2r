@@ -332,6 +332,49 @@ pub struct SimReq {
     pub note: Option<String>,
 }
 
+/// One revision of a build-time job (`h2 lab buildtime`): `label` names its
+/// files in the run directory, `rev` is a commit or branch of the host's
+/// checkout (the host resolves it to a commit when the job is accepted).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct BtArm {
+    pub label: String,
+    pub rev: String,
+}
+
+/// One edit a build-time job times: the line `black_box(<n>u64);` goes in
+/// after the first line holding `anchor` in the first of `files` (paths
+/// from the checkout's root) that exists at the revision.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct BtCase {
+    pub name: String,
+    pub files: Vec<String>,
+    pub anchor: String,
+}
+
+/// A build-time job (`h2 lab buildtime`, docs/apps/cli/lab.md, "Build-time
+/// benchmarks"): Rust edit-loop builds of `cli` timed per revision on the
+/// host's checkout and target.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct BuildtimeReq {
+    /// Human-readable job label. Never used as a path.
+    pub name: String,
+    /// The Cargo profile every build uses.
+    pub profile: String,
+    pub arms: Vec<BtArm>,
+    pub cases: Vec<BtCase>,
+    pub note: Option<String>,
+}
+
+/// Most revisions, cases and alternative files of a build-time job.
+pub const BT_ARMS_MAX: usize = 8;
+pub const BT_CASES_MAX: usize = 16;
+pub const BT_FILES_MAX: usize = 8;
+/// Most bytes of a case's anchor.
+pub const BT_ANCHOR_MAX: usize = 500;
+
 /// Most arms a sim benchmark compares.
 pub const SIM_ARMS_MAX: usize = 8;
 /// Most repeats of each arm.
@@ -417,6 +460,8 @@ pub enum Request {
     Run(RunReq),
     /// A sim benchmark (`h2 sim` per arm and repeat, on the lab's image).
     Sim(SimReq),
+    /// Timed Rust edit-loop builds per revision (`h2 lab buildtime`).
+    Buildtime(BuildtimeReq),
     Build(BuildSpec),
     Wait {
         id: String,
@@ -529,6 +574,9 @@ pub fn parse(line: &str) -> Result<Request> {
     if let Request::Sim(sim) = &mut r {
         sim.name = job_name(&sim.name)?.into();
     }
+    if let Request::Buildtime(b) = &mut r {
+        b.name = job_name(&b.name)?.into();
+    }
     validate(&r)?;
     Ok(r)
 }
@@ -564,6 +612,7 @@ pub fn validate(r: &Request) -> Result<()> {
         }
         Request::Run(run) => validate_run(run),
         Request::Sim(sim) => validate_sim(sim),
+        Request::Buildtime(b) => validate_buildtime(b),
         Request::Build(b) => validate_build(b),
         Request::Wait { id, timeout } => {
             check_name("id", id)?;
@@ -1014,6 +1063,70 @@ pub fn validate_sim(s: &SimReq) -> Result<()> {
         ensure!(n.len() <= 1024, "note over 1024 bytes");
     }
     validate_build(&s.build)
+}
+
+/// A path a case edits: relative, plain components, at most 200 bytes.
+fn check_case_file(file: &str) -> Result<()> {
+    ensure!(
+        !file.is_empty() && file.len() <= 200,
+        "case file {file:?} must be a relative path of at most 200 bytes"
+    );
+    for part in file.split('/') {
+        check_name("case file path component", part)?;
+    }
+    Ok(())
+}
+
+pub fn validate_buildtime(b: &BuildtimeReq) -> Result<()> {
+    job_name(&b.name)?;
+    check_name("profile", &b.profile)?;
+    ensure!(
+        (1..=BT_ARMS_MAX).contains(&b.arms.len()),
+        "a build-time job has 1 to {BT_ARMS_MAX} revisions"
+    );
+    let mut seen = std::collections::BTreeSet::new();
+    for arm in &b.arms {
+        check_name("revision label", &arm.label)?;
+        ensure!(
+            seen.insert(arm.label.as_str()),
+            "revision label {:?} is used twice",
+            arm.label
+        );
+        check_rev(&arm.rev)?;
+    }
+    ensure!(
+        b.cases.len() <= BT_CASES_MAX,
+        "a build-time job has at most {BT_CASES_MAX} cases"
+    );
+    let mut seen = std::collections::BTreeSet::new();
+    for case in &b.cases {
+        check_name("case", &case.name)?;
+        ensure!(
+            case.name != "noop" && case.name != "settle",
+            "case name {:?} is taken by the job",
+            case.name
+        );
+        ensure!(seen.insert(case.name.as_str()), "case {:?} is named twice", case.name);
+        ensure!(
+            (1..=BT_FILES_MAX).contains(&case.files.len()),
+            "case {:?} names 1 to {BT_FILES_MAX} files",
+            case.name
+        );
+        for f in &case.files {
+            check_case_file(f)?;
+        }
+        ensure!(
+            !case.anchor.is_empty()
+                && case.anchor.len() <= BT_ANCHOR_MAX
+                && !case.anchor.contains(['\n', '\r', '\0']),
+            "case {:?}: the anchor is one line of 1 to {BT_ANCHOR_MAX} bytes",
+            case.name
+        );
+    }
+    if let Some(n) = &b.note {
+        ensure!(n.len() <= 1024, "note over 1024 bytes");
+    }
+    Ok(())
 }
 
 pub fn validate_build(b: &BuildSpec) -> Result<()> {
@@ -1696,6 +1809,44 @@ mod tests {
         // An ordinary request omits the field for an older host.
         let v = serde_json::to_value(RunReq::default()).unwrap();
         assert!(v.get("bots").is_none());
+    }
+
+    fn buildtime_value() -> serde_json::Value {
+        serde_json::json!({
+            "cmd": "buildtime", "name": " edit loop ", "profile": "play",
+            "arms": [
+                {"label": "master", "rev": "master"},
+                {"label": "split", "rev": "0123abc"},
+            ],
+            "cases": [
+                {"name": "xr", "files": ["crates/a/x.rs", "crates/b/x.rs"], "anchor": "fn f() -> u8 {"},
+            ],
+        })
+    }
+
+    fn buildtime_error(edit: impl FnOnce(&mut serde_json::Value)) -> String {
+        let mut v = buildtime_value();
+        edit(&mut v);
+        parse(&v.to_string()).unwrap_err().to_string()
+    }
+
+    #[test]
+    fn a_buildtime_request_parses_and_checks_what_becomes_a_path_or_an_edit() {
+        let Request::Buildtime(b) = parse(&buildtime_value().to_string()).unwrap() else { panic!() };
+        assert_eq!(b.name, "edit loop");
+        assert_eq!(b.arms.len(), 2);
+        assert_eq!(b.cases[0].files.len(), 2);
+        assert!(buildtime_error(|v| v["profile"] = "../x".into()).contains("profile"));
+        assert!(buildtime_error(|v| v["arms"] = serde_json::json!([])).contains("1 to"));
+        assert!(buildtime_error(|v| v["arms"][1]["label"] = "master".into()).contains("twice"));
+        assert!(buildtime_error(|v| v["arms"][0]["rev"] = "--all".into()).contains("rev"));
+        assert!(buildtime_error(|v| v["cases"][0]["files"] = serde_json::json!(["../etc/passwd"])).contains("case file"));
+        assert!(buildtime_error(|v| v["cases"][0]["files"] = serde_json::json!(["/abs.rs"])).contains("case file"));
+        assert!(buildtime_error(|v| v["cases"][0]["files"] = serde_json::json!([])).contains("names 1 to"));
+        assert!(buildtime_error(|v| v["cases"][0]["anchor"] = "a\nb".into()).contains("anchor"));
+        assert!(buildtime_error(|v| v["cases"][0]["anchor"] = "".into()).contains("anchor"));
+        assert!(buildtime_error(|v| v["cases"][0]["name"] = "noop".into()).contains("taken"));
+        assert!(buildtime_error(|v| v["extra"] = 1.into()).contains("unknown field"));
     }
 
     fn sim_value() -> serde_json::Value {

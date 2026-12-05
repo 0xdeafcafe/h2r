@@ -84,6 +84,21 @@ pub(super) fn cargo_command(cfg: &HostConfig, src: &Path, features: &[String]) -
     if !features.is_empty() {
         cargo.arg("--features").arg(features.join(","));
     }
+    cargo_env(cfg, src, cargo)
+}
+
+/// The build a `buildtime` job times: `cli`'s `h2` with `perf` in
+/// `profile`, with Cargo's timing report. The profile alone says whether it
+/// is incremental. Same target, workers and environment as
+/// [`cargo_command`], so a settled tree is what a job's builds start from.
+pub(super) fn timed_cargo_command(cfg: &HostConfig, src: &Path, profile: &str) -> Command {
+    let mut cargo = crate::follow::niced(&cfg.cargo);
+    cargo.args(["build", "-p", "cli", "--bin", "h2", "--features", "perf"]);
+    cargo.args(["--profile", profile, "--timings"]);
+    cargo_env(cfg, src, cargo)
+}
+
+fn cargo_env(cfg: &HostConfig, src: &Path, mut cargo: Command) -> Command {
     for (k, _) in std::env::vars_os() {
         if k.to_str().is_some_and(|k| k.starts_with("H2_")) {
             cargo.env_remove(k);
@@ -825,6 +840,27 @@ mod tests {
             assert!(!key.starts_with("H2_"), "{key}");
             assert!(key != "RUSTC_WRAPPER" && key != "SCCACHE_DIR", "{key}");
         }
+    }
+
+    #[test]
+    fn a_timed_build_is_the_profile_with_timings_in_the_shared_target() {
+        let cfg = config(Path::new("/lab"));
+        let cmd = timed_cargo_command(&cfg, Path::new("/lab/src/current"), "play");
+        let args: Vec<String> =
+            cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        let want = [
+            "build", "-p", "cli", "--bin", "h2", "--features", "perf", "--profile", "play",
+            "--timings",
+        ];
+        assert!(args.ends_with(&want.map(String::from)), "{args:?}");
+        assert!(!args.iter().any(|a| a == "--release"), "{args:?}");
+        assert_eq!(cmd.get_program(), "nice");
+        assert_eq!(cmd.get_current_dir(), Some(Path::new("/lab/src/current")));
+        let keys: Vec<String> =
+            cmd.get_envs().map(|(k, _)| k.to_string_lossy().into_owned()).collect();
+        assert!(keys.contains(&"CARGO_TARGET_DIR".to_owned()), "{keys:?}");
+        // The profile owns incrementality.
+        assert!(!keys.contains(&"CARGO_INCREMENTAL".to_owned()), "{keys:?}");
     }
 
     #[test]
