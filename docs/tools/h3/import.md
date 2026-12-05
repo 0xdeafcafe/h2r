@@ -92,3 +92,4 @@ The store's `halo1` prefix, folder names and `Game` enum are parameterised befor
 - The Deflate wrapper on every page kind, and the layout of interleaved bitmaps ([bitmaps.md](bitmaps.md), "Not verified").
 - The SH order and space of `sLdT` data, read from the tags rather than from names.
 - Stringid decoding; tag names come from the file-name table.
+- Whether the engine draws Halo 3 polygon and object counts at frame rate. Halo 3 levels and models carry several times Halo 2's triangles; a performance pass (measured on the laptop through `h2 lab`) follows the first playable Guardian.
