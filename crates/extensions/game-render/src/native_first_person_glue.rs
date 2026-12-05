@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 use guest_layout::memory::GuestMemory;
-use native_render::object_program_gpu::PlannedDraw;
+use native_render::object_program_gpu::{PipelineState, PlannedDraw};
 use native_render::object_state::EntryStates;
 use native_render::object_streams::StreamFormats;
 use native_render::program::ViewInputs;
@@ -109,6 +109,8 @@ pub struct Glue {
     /// A live edit's image refresh is running ([`Glue::refresh_edits`]);
     /// edits wait in the queue until it ends, so they apply in order.
     refreshing: Arc<std::sync::atomic::AtomicBool>,
+    /// How long the view's draws have waited on a compiling variant.
+    warm: Mutex<WarmGate>,
 }
 
 impl Host for Glue {
@@ -332,6 +334,9 @@ impl Host for Glue {
         // with its items' draws. Layers 1 and 17 bind the material bank's
         // c[18] row, as the scene's objects' do.
         let mut layered: Vec<(u8, Vec<(u32, PlannedDraw)>)> = Vec::new();
+        // Each draw's model, part and shader, in draw order over `draws`
+        // then `layered`, for a gap that names one.
+        let mut names: Vec<DrawName> = Vec::new();
         let mut layer_entry = native_render::object_program_gpu::ObjectLayerEntry {
             states: crate::native_objects_glue::opaque_states(),
             c18: crate::native_objects_glue::entry_states(mem).0.c18,
@@ -363,15 +368,20 @@ impl Host for Glue {
                     // toggle `0x00012d50` as the view's layers do.
                     draw.aux_depth = aux_for(part.flags, view);
                     draws.push((instance.model, draw));
+                    names.push(DrawName { model: instance.model, key: part.key, layer: 3, pass: 0 });
                 }
             }
             let lit = lit.as_mut().expect("one_frame: first-person geometry unavailable");
+            let mut layer_names = Vec::new();
             for pass in scene.layers_of(view) {
                 let mut planned = Vec::new();
                 for item in scene.items_of(pass) {
                     match lit.plan_layer_item(item.model, pass.layer, scene, pass, item, &layer_entry) {
                         Ok(made) => {
                             layer_entry.c18 = lit.c18_after(item.model, layer_entry.c18, &made);
+                            layer_names.extend(std::iter::repeat_n(
+                                DrawName { model: item.model, key: item.key, layer: pass.layer, pass: item.pass }, made.len(),
+                            ));
                             planned.extend(made.into_iter().map(|draw| (item.model, draw)));
                         }
                         // A render gap: logged once, the item drawn as nothing.
@@ -385,18 +395,43 @@ impl Host for Glue {
                 }
                 layered.push((pass.layer, planned));
             }
+            names.extend(layer_names);
+            // Every set's variants are asked for before any holds the
+            // frame, so they compile together: one set at a time put each
+            // later layer a whole queue round behind the one before.
             let (gpu, colour, depth) = crate::native_world_glue::pipeline_target();
-            for set in std::iter::once(&draws).chain(layered.iter().map(|(_, planned)| planned)) {
-                if !set.is_empty()
-                    && !lit.frame_pipelines_ready(&gpu, colour, depth, set)
-                        .unwrap_or_else(|why| panic!("one_frame: first-person pipeline: {why}"))
-                {
-                    // A variant still compiling: no part of the view draws
-                    // this frame, so the frame is held, as the objects
-                    // stage's is, rather than shown without the arms.
+            let states: Vec<PipelineState> = std::iter::once(&draws)
+                .chain(layered.iter().map(|(_, planned)| planned))
+                .flat_map(|set| lit.frame_pipeline_states(&gpu, colour, depth, set))
+                .collect();
+            let admit = self.warm.lock().unwrap_or_else(|e| e.into_inner()).admit(timeline::frames(), &states);
+            let keep = match admit {
+                // A variant still compiling: no part of the view draws
+                // this frame, so the frame is held, as the objects
+                // stage's is, rather than shown without the arms.
+                Admit::Hold => {
                     skipped(Skipped::PipelinesWarming);
                     return;
                 }
+                Admit::Draw(keep) => keep,
+            };
+            for (name, state) in names.iter().zip(&states) {
+                match state {
+                    PipelineState::Ready => {}
+                    PipelineState::Warming => {
+                        render_bridge::gap::once(format_args!(
+                            "one_frame: first-person {name}: its pipeline is still compiling after {WARM_FRAMES} held frames, so the view draws without it until it is ready"
+                        ));
+                    }
+                    PipelineState::Failed(why) => {
+                        render_bridge::gap::once(format_args!("one_frame: first-person {name}: {why}"));
+                    }
+                }
+            }
+            let mut keep = keep.into_iter();
+            draws.retain(|_| keep.next().unwrap_or(false));
+            for (_, planned) in &mut layered {
+                planned.retain(|_| keep.next().unwrap_or(false));
             }
         }
         // Layer 1 before layer 3: it writes the depth layer 3's `Equal`
@@ -455,10 +490,110 @@ impl Host for Glue {
     }
 }
 
+/// Frames (`timeline::frames`) the view is held on a variant still
+/// compiling before it draws without it: a compile that never ends must
+/// not hide the arms and weapon for good.
+const WARM_FRAMES: u64 = 600;
+
+/// A first-person draw as a gap names it: its model, part, shader and layer.
+#[derive(Clone, Copy, Debug)]
+struct DrawName {
+    model: u32,
+    key: frame_scene::ItemKey,
+    layer: u8,
+    pass: u8,
+}
+
+impl std::fmt::Display for DrawName {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f, "model {:#x} section {} part {} shader {:#x} layer {}",
+            self.model, self.key.section, self.key.part, self.key.shader, self.layer
+        )?;
+        if self.layer != 3 {
+            write!(f, " pass {}", self.pass)?;
+        }
+        Ok(())
+    }
+}
+
+/// What the view does with its draws' pipelines this frame ([`WarmGate::admit`]).
+#[derive(Debug, PartialEq, Eq)]
+enum Admit {
+    /// Hold the frame: a variant is still compiling.
+    Hold,
+    /// Draw the draws marked `true`, each one whose pipeline is ready.
+    Draw(Vec<bool>),
+}
+
+/// How long the view's draws have waited on a compiling variant.
+#[derive(Debug, Default)]
+struct WarmGate {
+    /// The frame the current wait began.
+    since: Option<u64>,
+}
+
+impl WarmGate {
+    /// The view's decision at `frame` over its draws' `states`: held while
+    /// a variant compiles, for at most [`WARM_FRAMES`] frames in a row;
+    /// past that, and always for a failed variant, the view draws the
+    /// ready draws without the rest.
+    fn admit(&mut self, frame: u64, states: &[PipelineState]) -> Admit {
+        let ready = || states.iter().map(|s| *s == PipelineState::Ready).collect();
+        if !states.contains(&PipelineState::Warming) {
+            self.since = None;
+            return Admit::Draw(ready());
+        }
+        let since = *self.since.get_or_insert(frame);
+        if frame.saturating_sub(since) < WARM_FRAMES {
+            return Admit::Hold;
+        }
+        Admit::Draw(ready())
+    }
+}
+
 /// What a first-person part with `flags` draws under: the view's auxiliary
 /// state (`0x00012d50` on) when its record has bit 11, else the device's.
 fn aux_for(flags: frame_scene::PartFlags, view: &frame_scene::View) -> Option<frame_scene::AuxDepth> {
     view.aux_depth.filter(|_| flags.contains(frame_scene::PartFlags::AUX_DEPTH))
+}
+
+#[cfg(test)]
+mod warm_tests {
+    use super::*;
+    use PipelineState::{Failed, Ready, Warming};
+
+    #[test]
+    fn a_compiling_variant_holds_the_view_until_the_budget_then_draws_without_it() {
+        let mut gate = WarmGate::default();
+        let states = [Ready, Warming, Ready];
+        // Held from the first frame a variant compiles, to the budget.
+        assert_eq!(gate.admit(100, &states), Admit::Hold);
+        assert_eq!(gate.admit(100 + WARM_FRAMES - 1, &states), Admit::Hold);
+        // Past it the ready draws draw: the arms are not hidden for good.
+        assert_eq!(gate.admit(100 + WARM_FRAMES, &states), Admit::Draw(vec![true, false, true]));
+        // Once it compiles the whole view draws, and a later wait starts
+        // its own budget.
+        assert_eq!(gate.admit(100 + WARM_FRAMES + 1, &[Ready; 3]), Admit::Draw(vec![true; 3]));
+        assert_eq!(gate.admit(5000, &states), Admit::Hold);
+    }
+
+    #[test]
+    fn a_failed_variant_never_holds_the_view() {
+        let mut gate = WarmGate::default();
+        let failed = Failed("shader variant compilation failed");
+        assert_eq!(gate.admit(7, &[failed, Ready]), Admit::Draw(vec![false, true]));
+        assert_eq!(gate.admit(7, &[]), Admit::Draw(Vec::new()));
+    }
+
+    #[test]
+    fn a_gap_names_the_model_part_shader_and_layer() {
+        let key = frame_scene::ItemKey { record: 0, shader: 0xe1a0_0123, section: 2, part: 1, implementation: 0 };
+        let base = DrawName { model: 0xe0f0_0042, key, layer: 3, pass: 0 };
+        assert_eq!(base.to_string(), "model 0xe0f00042 section 2 part 1 shader 0xe1a00123 layer 3");
+        let item = DrawName { layer: 8, pass: 1, ..base };
+        assert_eq!(item.to_string(), "model 0xe0f00042 section 2 part 1 shader 0xe1a00123 layer 8 pass 1");
+    }
 }
 
 #[cfg(test)]
@@ -636,6 +771,7 @@ pub fn install() {
         generation: Mutex::new(0),
         entry: Mutex::new(None),
         refreshing: Arc::default(),
+        warm: Mutex::default(),
     }));
 }
 

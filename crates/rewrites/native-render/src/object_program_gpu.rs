@@ -599,6 +599,19 @@ pub struct LitLayerPart {
     pub passes: Vec<LitLayerPass>,
 }
 
+/// What a planned draw's pipeline is at the start of this frame
+/// ([`LitObjects::frame_pipeline_states`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PipelineState {
+    /// Compiled before this frame: the draw can be issued.
+    Ready,
+    /// Requested and still compiling (or compiled during this frame).
+    Warming,
+    /// Its compile failed, or its model or variant is not there: it never
+    /// becomes ready.
+    Failed(&'static str),
+}
+
 /// Why an object item of a world layer keeps its D3D draw at the plan
 /// ([`LitObjects::plan_layer_item`], [`plan_layer_part`]): a named cause,
 /// counted `layer_plan_<layer>_refused_<name>`, with what it says.
@@ -2454,16 +2467,32 @@ impl LitObjects {
         draws: &[(u32, PlannedDraw)],
     ) -> Result<bool, &'static str> {
         let mut ready = true;
-        for (model, draw) in draws {
-            let (pipeline, _) = self.request_draw(device, color, depth, *model, draw)
-                .ok_or("model or shader variant unavailable")?;
-            match pipeline.previous_frame() {
-                None => ready = false,
-                Some(None) => return Err("shader variant compilation failed"),
-                Some(Some(_)) => {}
+        for state in self.frame_pipeline_states(device, color, depth, draws) {
+            match state {
+                PipelineState::Ready => {}
+                PipelineState::Warming => ready = false,
+                PipelineState::Failed(why) => return Err(why),
             }
         }
         Ok(ready)
+    }
+
+    /// Each of `draws`' pipeline at the start of this frame, in order, every
+    /// variant requested (queued once) whatever the others are: a caller
+    /// holding a frame on one set asks for all its sets' variants at once,
+    /// so they compile together rather than one set per queue round.
+    pub fn frame_pipeline_states(
+        &mut self, device: &wgpu::Device, color: wgpu::TextureFormat, depth: wgpu::TextureFormat,
+        draws: &[(u32, PlannedDraw)],
+    ) -> Vec<PipelineState> {
+        draws.iter().map(|(model, draw)| match self.request_draw(device, color, depth, *model, draw) {
+            None => PipelineState::Failed("model or shader variant unavailable"),
+            Some((pipeline, _)) => match pipeline.previous_frame() {
+                None => PipelineState::Warming,
+                Some(None) => PipelineState::Failed("shader variant compilation failed"),
+                Some(Some(_)) => PipelineState::Ready,
+            },
+        }).collect()
     }
 
     fn request_draw(

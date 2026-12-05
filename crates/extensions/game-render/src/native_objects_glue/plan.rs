@@ -331,11 +331,16 @@ pub(super) fn layered(
         layered.push((layer, planned, from));
     }
     let (gpu, colour, depth) = crate::native_world_glue::pipeline_target();
-    for set in layered.iter().map(|(_, planned, _)| planned) {
+    // Every layer's variants are asked for before one holds the pass, so
+    // they compile together rather than a queue round per layer.
+    let ready: Vec<_> = layered.iter().map(|(_, planned, _)| planned)
+        .map(|set| lit.frame_pipelines_ready(&gpu, colour, depth, set))
+        .collect();
+    for (set, ready) in layered.iter().map(|(_, planned, _)| planned).zip(ready) {
         if set.is_empty() {
             continue;
         }
-        match lit.frame_pipelines_ready(&gpu, colour, depth, set) {
+        match ready {
             Ok(true) => {}
             Ok(false) => {
                 tap_held(set, view, "an object pipeline is not resident yet: the whole objects pass is held for the frame");

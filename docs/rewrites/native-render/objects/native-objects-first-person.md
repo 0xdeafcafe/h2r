@@ -17,7 +17,7 @@ Switch: `impl.render.native` (on), listed in [switches.md](../../../runtime/swit
 | Call 0 | layers 1, 3, 8, 20 and 7, then layer 2 when `0x00044370` says so (`0x00040284`) |
 | Call 1 | layer 16 only (`0x0003ffbf` sets it, `0x00040010` jumps to the same draw at `0x00040284`); `native_first_person::LATE_LAYER` is 16 |
 
-Viewmodel requests draw once the map worker publishes their definition and the pipeline is ready on a following frame. A failed model reports its datum and load error. A stopped worker and a refused pipeline each report their own error.
+Viewmodel requests draw once the map worker publishes their definition and the pipeline is ready on a following frame. A failed model reports its datum and load error, and a stopped worker its own. A refused pipeline is a gap ([Pipelines](#pipelines)).
 
 ## Third person and first person
 
@@ -118,7 +118,7 @@ A frame that posed a first person but drew none of it counts
 
 | `<cause>` | Meaning |
 |---|---|
-| `pipelines_warming` | a variant of the view's draws is still compiling; no part draws and the frame is held (`frame_wait::hold("first_person")`), as the objects stage's is |
+| `pipelines_warming` | a variant of the view's draws is still compiling; no part draws and the frame is held (`frame_wait::hold("first_person")`), as the objects stage's is, for at most `WARM_FRAMES` frames in a row ([Pipelines](#pipelines)) |
 | `sections` | the view's sections did not read (a gap, logged once) |
 | `unresident` | a model the view draws is not resident yet (asked for) |
 | `stale_set` | the model set is not the current map's |
@@ -155,6 +155,19 @@ order:
 | 1 | layer 1 (`native_layers_glue::push_object_layer_at`), into Game(1) and the scene depth | writes the depth that layer-3 passes testing `Equal` without writes need (`fp_arms`, part of each weapon), and the accumulation layer 3 samples |
 | 2 | layer 3, `FirstPersonPass` | the base parts |
 | 3 | layers 8, 20, 7 | as the scene's objects |
+
+### Pipelines
+
+`Host::draw_frame` asks for the pipeline of every draw of the view, layer 3's
+and each layer's, in one pass (`LitObjects::frame_pipeline_states`), so
+all the view's variants compile together. `WarmGate::admit` then decides:
+
+| Pipelines | The view |
+|---|---|
+| all ready | draws |
+| one compiling, under `WARM_FRAMES` (600) frames since the wait began | draws nothing; the frame is held (`pipelines_warming`) |
+| one compiling past that | draws its ready draws; a gap names each one left out (model, section, part, shader, layer, pass) until it is ready |
+| one failed, or its model or variant gone | draws the rest; a gap names it |
 
 The layer items compile as the scene's objects' do, so they share its
 gaps. `fp_arms`' layer-8 pass (`default_environment_map_tangent_space`)
@@ -235,6 +248,7 @@ picks another one panics with the part and the implementation
 | `an_unreadable_part_is_a_named_drop` | the drop name |
 | `the_first_persons_view_takes_the_render_camera_the_game_view_drew_with` | the camera |
 | `a_committed_pass_draws_every_planned_part_and_names_each_drop` (`native_first_person_glue`) | the host's pass |
+| `a_compiling_variant_holds_the_view_until_the_budget_then_draws_without_it`, `a_failed_variant_never_holds_the_view`, `a_gap_names_the_model_part_shader_and_layer` (`native_first_person_glue`) | the pipeline gate and its gap's name |
 | `first_person_items_match_the_lifted_original` (`engine/tests/light_gather_differential.rs`) | runs `0x0003fdf0` lifted to the end of its record loop against the item build, byte for byte |
 
 The tests down to `the_first_persons_view_takes_the_render_camera_the_game_view_drew_with`, and the cut row's, are in `render-bridge/tests/native_first_person.rs`. The unit tests of `first_person_effects` drive the walk with `entry::testing::run` (index order, an update that retires a later system, a third-person camera, a particle model's guest definition). The first-person lights are the lights stage's ([native-lights.md](../lighting/native-lights.md)).
