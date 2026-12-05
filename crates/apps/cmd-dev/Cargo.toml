@@ -33,6 +33,9 @@ h1convert = { path = "../../tools/h1convert", optional = true }
 h1-assets = { path = "../../tools/h1-assets", optional = true }
 # Halo 1 objects for the Halo 1 sandbox (`h2 h1 convert --sandbox h1`).
 h1objects = { path = "../../tools/h1objects", optional = true }
+# The parity runner builds its level as the game does (`parity`).
+workspace = { path = "../../tools/workspace", optional = true }
+h1store = { path = "../../tools/h1store", optional = true }
 movies = { workspace = true, optional = true }
 emit = { workspace = true, optional = true }
 anyhow.workspace = true
@@ -70,7 +73,7 @@ sha2 = { workspace = true, features = ["asm"], optional = true }
 [features]
 # The windowed client's commands, as the `h2` bin's `desktop` feature has them.
 default = ["desktop"]
-desktop = ["dep:tags", "dep:map", "dep:xiso", "dep:h1map", "dep:h1convert", "dep:h1-assets", "dep:h1objects", "dep:movies", "dep:emit", "dep:sha2", "dep:app", "dep:lockstep", "dep:live-hle", "dep:image", "dep:ring", "dep:rustls", "dep:subtle", "dep:sha2", "dep:cli-common", "cmd/desktop", "cmd-h1/desktop", "cmd-live/desktop", "cmd-drive/desktop"]
+desktop = ["dep:tags", "dep:map", "dep:xiso", "dep:h1map", "dep:h1convert", "dep:h1-assets", "dep:h1objects", "dep:workspace", "dep:h1store", "dep:movies", "dep:emit", "dep:sha2", "dep:app", "dep:lockstep", "dep:live-hle", "dep:image", "dep:ring", "dep:rustls", "dep:subtle", "dep:sha2", "dep:cli-common", "cmd/desktop", "cmd-h1/desktop", "cmd-live/desktop", "cmd-drive/desktop"]
 
 [dev-dependencies]
 time = "0.3"
