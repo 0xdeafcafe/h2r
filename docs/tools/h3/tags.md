@@ -1,6 +1,6 @@
 # Halo 3 tag definitions: typed groups read from a map
 
-Status: Built for slice 2 of [import.md](import.md), for 18 groups. The round trip is proved on Guardian by the disc tier; the tests in this lane were written and compiled (`cargo check -p h3map --tests`) but not yet run.
+Status: Built for slice 2 of [import.md](import.md), for 18 groups. The round trip is proved on Guardian by the disc tier (`cargo xtask test --disc -p h3map`).
 Code: `crates/tools/h3map/src/def.rs` (definitions), `crates/tools/h3map/src/tag.rs` (read and write), definition files in `crates/tools/h3map/src/defs/`. Tests: `crates/tools/h3map/src/tag_tests.rs`.
 Switch: none. The disc tests are the disc tier (`cargo xtask test --disc -p h3map`).
 

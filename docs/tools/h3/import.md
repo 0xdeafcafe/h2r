@@ -1,6 +1,6 @@
 # Halo 3 in the tag store: one map, Halo 2 engine
 
-Status: Design; slices 1 and 2 are built ([map-format.md](map-format.md), [tags.md](tags.md)), slice 4 is built with its disc tests not yet run ([geometry.md](geometry.md)). "Slices" is the build order.
+Status: Partly built. Slices 0 to 4 are built and pass their disc tests ([map-format.md](map-format.md), [tags.md](tags.md), [bitmaps.md](bitmaps.md), [geometry.md](geometry.md)); the XMA2 decoder of slice 8 is built ([xma.md](../../formats/xma/xma.md)); slices 5 to 7 are not. "Slices" is the build order.
 Code: `crates/tools/h3map` (reader, typed definitions: [tags.md](tags.md)), `crates/tools/h3convert` (structure BSP: [geometry.md](geometry.md)); planned, `crates/formats/xma` (XMA2 decoder), a `halo3\` importer beside `crates/tools/h1store`.
 Switch: none. The level takes the `game.sandbox` setting like a Halo 1 level ([asset-store.md](../h1/asset-store.md)).
 
@@ -67,7 +67,7 @@ One WGSL lighting arm reads both Halo 2 bakes and Halo 3 imports. The lighting w
 | Assembly's retail Halo 3 plugins and Blamite | Names used as our own; code re-derived, never copied (GPL-3) |
 | blam-tags `halo3_mcc` definitions | Hints only: PC layouts, checked against 360 data |
 | XEXLoaderWV | Ghidra loader for the XEX; no PDB or MAP input |
-| FFmpeg's XMA2 decoder | Reading only (LGPL); our decoder is written from the format |
+| FFmpeg's XMA2 decoder and `wmaprodata.h` | The decoder is our own code; its code tables are FFmpeg's data, so the `xma` crate is LGPL-2.1-or-later (`THIRD_PARTIES.md`) |
 
 Not used: projects derived from leaked builds, a decompilation of retail `default.xex` with Bungie symbol names, and blam-tags' Xbox 360 cache code (written against a development build).
 

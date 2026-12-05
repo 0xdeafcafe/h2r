@@ -80,7 +80,7 @@ Its pixel shaders, disassembled by `disc_the_common_rmsh_static_pixel_shaders_di
 | static_per_pixel | the albedo and normal targets at the pixel's screen position (point, unnormalised); `lightprobe_texture_array` (8 slices) and `dominant_light_intensity_map` (2 slices) at the lightmap UV | SH lightmap decoded by `p_lightmap_compress_constant_0/1`; diffuse irradiance from the SH at the normal; a dominant direction from the SH's luminance; two-lobe Phong (normal/glancing power and tint blended by a Fresnel curve) for analytical and area specular; `analytical_anti_shadow_control`; up to `simple_light_count_int` simple lights (5 registers each) unless `no_dynamic_lights`; reflection into two dynamic cube maps blended by `dynamic_environment_blend`, LOD from `env_roughness_scale` | albedo × diffuse × `diffuse_coefficient` + specular × `specular_coefficient` × mask, then × and + two interpolators (fog), × `g_exposure`: oC0 and oC1 (HDR), each optionally square-rooted (`ldr_gamma2`, `hdr_gamma2`) |
 | static_sh | the same targets | as static_per_pixel, with the SH from ten constants (`p_lighting_constant_0..9`) and `k_ps_dominant_light_direction`/`_intensity`, no lightmap textures | the same |
 
-So the native `shader` family splits like Halo 3: an albedo pass per option set into two targets, then a lighting pass shared by every option set that differs only in its material-model and environment arms.
+The native `shader` family fuses the two into one forward pass per option set (the owner's pick, [import.md](import.md)): the albedo arm's colour and normal feed the lighting arm directly, with no intermediate targets. Halo 3's exposure applies, and the result goes to Halo 2's LDR frame.
 
 ## What the ports need
 
