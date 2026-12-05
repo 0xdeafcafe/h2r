@@ -234,8 +234,14 @@ impl Converter<'_> {
             hlmt,
             predicted,
             animation: self.weapon_class(&w.label)?.map(|c| (c, w.label.clone())),
+            vehicle: self.is_vehicle_weapon(tag.id)?,
             ..Default::default()
         };
+        if parts.vehicle {
+            rep.no_home.push(
+                "weap: a vehicle's weapon: barrels name no magazine (arsenal::vehicle_barrel)".into(),
+            );
+        }
         if parts.animation.is_none() {
             rep.no_home.push(format!(
                 "weapon label {:?}: no graph on the map holds it under a weapon class; class and type left null (no unit can hold it)",

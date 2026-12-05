@@ -2725,6 +2725,79 @@ fn shotgun_and_automatic_have_distinct_inputs_on_the_same_barrel() {
     }
 }
 
+/// A vehicle's weapon spends no rounds, as every retail vehicle weapon:
+/// each barrel names no magazine and keeps the rounds a shot takes. The
+/// scorpion cannon's shape (Blood Gulch: trigger 0 once per press, 1 of 1
+/// loaded round, reload 0, chamber 4; trigger 1 the machine gun, no
+/// magazine) waits its magazine's cycle between shells; a magazine of many
+/// shots (the ghost gun's 50) adds no wait. Off a vehicle the barrels keep
+/// Halo 1's magazine.
+#[test]
+fn a_vehicle_weapon_spends_no_rounds_and_waits_its_magazine_cycle() {
+    use crate::arsenal::{WeaponParts, vehicle_shot_cycle, weapon};
+    use crate::h1::{Magazine, TRIGGER_SIZE, Trigger, WEAP_SIZE, Weapon};
+    use tags::defs::{self, Defs, Val};
+
+    let mut source = vec![0; WEAP_SIZE + 2 * TRIGGER_SIZE];
+    let cannon = WEAP_SIZE;
+    source[cannon..cannon + 4].copy_from_slice(&0x28u32.to_le_bytes());
+    source[cannon + 0x20..cannon + 0x22].copy_from_slice(&0i16.to_le_bytes());
+    source[cannon + 0x22..cannon + 0x24].copy_from_slice(&1i16.to_le_bytes());
+    let gun = WEAP_SIZE + TRIGGER_SIZE;
+    source[gun..gun + 4].copy_from_slice(&0x20u32.to_le_bytes());
+    source[gun + 4..gun + 8].copy_from_slice(&15.0f32.to_le_bytes());
+    source[gun + 8..gun + 12].copy_from_slice(&15.0f32.to_le_bytes());
+    source[gun + 0x20..gun + 0x22].copy_from_slice(&(-1i16).to_le_bytes());
+    source[gun + 0x22..gun + 0x24].copy_from_slice(&1i16.to_le_bytes());
+    let mut w = Weapon {
+        magazines: vec![Magazine {
+            flags: 2,
+            rounds_total_initial: 9999,
+            rounds_total_maximum: 9999,
+            rounds_loaded_maximum: 1,
+            reload_time: 0.0,
+            rounds_reloaded: 1,
+            chamber_time: 4.0,
+            ..Default::default()
+        }],
+        triggers: vec![
+            Trigger { flags: 0x28, magazine: 0, rounds_per_shot: 1, ..Default::default() },
+            Trigger { flags: 0x20, magazine: -1, rounds_per_shot: 1, ..Default::default() },
+        ],
+        ..Default::default()
+    };
+    assert_eq!(vehicle_shot_cycle(&w, 0), Some(4.0));
+    assert_eq!(vehicle_shot_cycle(&w, 1), None);
+    assert_eq!(vehicle_shot_cycle(&w, 2), None);
+
+    let d = Defs::builtin().group(FourCC(*b"weap")).unwrap();
+    let barrels = |w: &Weapon, vehicle: bool| -> Vec<Vec<u8>> {
+        let parts = WeaponParts { vehicle, ..Default::default() };
+        let r = defs::from_built(d, &weapon(w, &source, &parts).unwrap()).unwrap();
+        let Some(Val::Block(barrels)) = r.at("barrels") else {
+            panic!("barrels")
+        };
+        barrels
+            .iter()
+            .map(|b| defs::to_built(d.child("barrels").unwrap(), b, &mut |_| None).unwrap().bytes)
+            .collect()
+    };
+    let short = |b: &[u8], at: usize| i16::from_le_bytes([b[at], b[at + 1]]);
+    let float = |b: &[u8], at: usize| f32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+    let on = barrels(&w, true);
+    // Magazine -1, one round a shot, a shell every 4 s; the gun no wait.
+    assert_eq!((short(&on[0], 0x28), short(&on[0], 0x2a), float(&on[0], 0x20)), (-1, 1, 4.0));
+    assert_eq!((short(&on[1], 0x28), short(&on[1], 0x2a), float(&on[1], 0x20)), (-1, 1, 0.0));
+    let off = barrels(&w, false);
+    assert_eq!((short(&off[0], 0x28), float(&off[0], 0x20)), (0, 0.0));
+    assert_eq!(short(&off[1], 0x28), -1);
+    // The ghost gun's shape: 50 loaded, a reload of 2 s; no wait added.
+    w.magazines[0].rounds_loaded_maximum = 50;
+    w.magazines[0].reload_time = 2.0;
+    assert_eq!(vehicle_shot_cycle(&w, 0), None);
+    assert_eq!((short(&barrels(&w, true)[0], 0x28), float(&barrels(&w, true)[0], 0x20)), (-1, 0.0));
+}
+
 /// A charging trigger carries Halo 1's charge after its charging time:
 /// charged time, overcharged action, charged illumination and spew time
 /// (Halo 1 `+0x4c..+0x5c`, Halo 2 `+0x20..+0x30`), as Blood Gulch's
