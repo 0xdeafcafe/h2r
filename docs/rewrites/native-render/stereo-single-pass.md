@@ -98,6 +98,8 @@ No run means the per-eye walk, the fallback on every device without the feature.
  right eye ── ops after ───▶ finish (its report counts the runs)
 ```
 
+Each `submit` in the diagram is an ordering barrier, not a flush for its own sake. Stages write their per-eye inputs with `queue.write_buffer` (about two dozen stage files) and the eye and sun blocks are rewritten between walks (`write_eyes`, `write_right_sun`, `write_both_sun`); a queue write lands before the next submit, so work recorded but not submitted would read the later eye's bytes. A frame with one run submits four times (left before, right before plus the run, left after, right after) plus the present's blit, and three more for each later run. Fewer submits need each eye's inputs in buffers of its own (or one write-ordered upload path for every stage), not a change in the walk; `Walk::submit` also runs where a readback or `render.target` tap needs the work done and where a stage writes a range with other bytes than this submission already holds.
+
 The left eye's scene targets hold the runs' two layers (`Targets::stereo_layers`). Every stage between and after the runs reads its eye's own colour and depth as before, so the stages that stay per eye need no layer views. A run ends at the first op the graph's own work follows (contact shadows, the reflections' copy, the edge pass).
 
 ## Computed once per two-eye draw
