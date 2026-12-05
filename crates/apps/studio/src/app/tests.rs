@@ -1132,8 +1132,12 @@ fn a_new_map_gets_the_halo1_card_and_the_converters_notes_are_logged() {
     assert_eq!(m.package.image, None);
     // A rendered picture is named by the next conversion.
     std::fs::write(dir.join(convert::PREVIEW_FILE), b"\x89PNG").unwrap();
+    // The first conversion opened the new map; show the sources again.
+    app.dispatch(Action::OpenSource(t.0.join("h2maps")));
+    app.dispatch(Action::SelectHalo1Map("bloodgulch".into()));
     app.dispatch(Action::ConvertHalo1(ConvertSandbox::Halo2));
     app.wait_convert();
+    assert_eq!(app.convert_error(), None);
     let m =
         content::Manifest::from_toml(&std::fs::read_to_string(dir.join("manifest.toml")).unwrap())
             .unwrap();

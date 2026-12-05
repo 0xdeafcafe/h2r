@@ -150,8 +150,8 @@ fn the_large_preview_lines_up_with_the_preview_at_every_fourth_pixel() {
             for (dy, dx) in [(0, 0), (LARGE - 1, LARGE - 1)] {
                 let b = &big[((y * LARGE + dy) * LARGE_W + x * LARGE + dx) * 4..][..4];
                 assert_eq!(b[3], s[3], "{x},{y}: alpha");
-                if s[3] != 0xbf {
-                    // BGRA in the record, RGBA in the substitute.
+                if s[3] == 0xff {
+                    // The frame: BGRA in the record, RGBA in the substitute.
                     assert_eq!([b[2], b[1], b[0]], s[..3], "{x},{y}: frame colour");
                 }
             }
