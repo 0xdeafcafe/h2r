@@ -190,12 +190,20 @@ fn bake_map(
             ..Solved::default()
         };
         // A path's escaping ray takes the fitted radiance of the nearest bin
-        // of the sky of the cluster it left from.
+        // of the sky of the cluster it left from. A ray whose origin is in
+        // no cluster, or in one with no sky, is counted and reported.
+        let sky_misses = std::sync::atomic::AtomicU64::new(0);
         let sky = |origin: light_bake::V3, dir: light_bake::V3| {
-            lookup
+            match lookup
                 .cluster(origin)
                 .and_then(|c| sources.cluster_sky.get(c).copied().flatten())
-                .map_or([0.0; 3], |k| cache::sky_radiance(&transport.sky_dirs, &baseline.sky, k, dir))
+            {
+                Some(k) => cache::sky_radiance(&transport.sky_dirs, &baseline.sky, k, dir),
+                None => {
+                    sky_misses.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    [0.0; 3]
+                }
+            }
         };
         let sky_fitted = baseline.sky.iter().any(|v| v.iter().any(|&c| c > 0.0));
         let bake_input = BspInput {
@@ -241,6 +249,10 @@ fn bake_map(
             if sky_fitted { "fitted" } else { "dark (no fitted radiance)" },
             path.display()
         );
+        let misses = sky_misses.load(std::sync::atomic::Ordering::Relaxed);
+        if misses > 0 {
+            println!("  {misses} sky rays left from no cluster with a sky and took no sky light");
+        }
     }
     Ok(())
 }
