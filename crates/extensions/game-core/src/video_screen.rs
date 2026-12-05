@@ -1088,12 +1088,11 @@ mod tests {
     #[test]
     fn the_sandbox_is_not_on_the_video_screen() {
         let m = all();
-        for key in [crate::setting_defs::GAME_SANDBOX.key] {
-            assert!(
-                !m.rows(DISPLAY_LIST).iter().any(|r| r.kind == RowKind::Setting(key)),
-                "{key}"
-            );
-        }
+        let key = crate::setting_defs::GAME_SANDBOX.key;
+        assert!(
+            !m.rows(DISPLAY_LIST).iter().any(|r| r.kind == RowKind::Setting(key)),
+            "{key}"
+        );
     }
 
     #[test]
