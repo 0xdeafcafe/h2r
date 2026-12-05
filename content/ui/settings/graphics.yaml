@@ -113,6 +113,15 @@ settings:
     options:
       - { value: 0, label: "Retail" }
       - { value: 1, label: "Bicubic" }  # four bilinear taps; +0.2 ms
+  - key: lightmaps
+    number: 4621
+    feed: store.graphics.lightmaps
+    title: Lightmaps
+    help: Retail is the game's own lightmaps. Rebaked lights a level from our own bake where one is installed, its sun lit live under Dynamic, about 0.1 ms more.
+    default: 1
+    options:
+      - { value: 0, label: "Retail" }
+      - { value: 1, label: "Rebaked" }  # our .h2lm bundle where a BSP has one; retail pages elsewhere
   - key: sharpen
     number: 4620
     feed: store.graphics.sharpen

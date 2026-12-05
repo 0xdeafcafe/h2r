@@ -243,6 +243,8 @@ pub mod sun_tiles_gpu;
 pub mod local_shadows;
 #[cfg(feature = "gpu")]
 pub mod sun_world;
+#[cfg(feature = "gpu")]
+pub mod bundle_world;
 pub mod text;
 #[cfg(feature = "gpu")]
 pub mod texture_groups;

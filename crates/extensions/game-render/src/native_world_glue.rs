@@ -1569,7 +1569,23 @@ fn load_ready(
     // The sky light's split for the Lighting row's Dynamic value
     // (docs/rewrites/native-render/lighting/dynamic-lighting.md): installed for this map and BSP
     // or not. A bake that is installed and refused says why, once.
-    let sun_bake = {
+    // Our own lightmap bundle (docs/rewrites/native-render/lighting/gpu-lightmaps.md,
+    // "What layer 3 draws") comes first: a BSP with one never reads a split.
+    // A bundle that is there and refused says why, once, and the BSP draws
+    // retail's lightmaps.
+    let bundle = {
+        let header = map.header();
+        match crate::relight::load_bundle(&header.name, key.index, checksum, header.checksum) {
+            Ok(bundle) => bundle,
+            Err(why) => {
+                logging::info!(target: "native_world", "{} BSP {}: no lightmap bundle, the Lightmaps row draws retail's ({why})", key.map, key.index);
+                None
+            }
+        }
+    };
+    let sun_bake = if bundle.is_some() {
+        None
+    } else {
         let header = map.header();
         match crate::relight::load_sun(&header.name, key.index, checksum, header.checksum, &lightmaps) {
             Ok(bake) => bake,
@@ -1584,8 +1600,12 @@ fn load_ready(
             refused: BTreeMap::from([(format!("lightmap group does not decode ({reason})"), world.materials())]),
             ..Default::default()
         },
-        None => material_programs(&mut map, &mut files, &layer3, &world, &page_ready, &mut decoder,
-            &mut layered_images, key, None, sun_bake.is_some()),
+        None => {
+            // A bundle's lit passes put its light at their lightmap stage.
+            let _bundle = bundle.is_some().then(native_render::program::bundle_scope);
+            material_programs(&mut map, &mut files, &layer3, &world, &page_ready, &mut decoder,
+                &mut layered_images, key, None, sun_bake.is_some() || bundle.is_some())
+        }
     };
     if !key.current() { return Ok(()); }
     let native: HashSet<u16> = out.programs.keys().copied().collect();
@@ -1632,7 +1652,7 @@ fn load_ready(
         }
     }
     if !key.current() { return Ok(()); }
-    let missed_lit_parts = if relight_requested || sun_bake.is_some() {
+    let missed_lit_parts = if relight_requested || sun_bake.is_some() || bundle.is_some() {
         world.draws.iter().filter(|d| d.lightmap.is_some() && !accepts(d)).count()
     } else { 0 };
     let mut missing_opaque = HashMap::<Owner, Vec<u8>>::new();
@@ -1687,6 +1707,21 @@ fn load_ready(
             match installed {
                 Ok(()) => logging::info!(target: "native_world", "{} BSP {}: sun bake ready for the Dynamic lighting row", key.map, key.index),
                 Err(why) => logging::info!(target: "native_world", "{} BSP {}: using retail lightmaps for Dynamic ({why})", key.map, key.index),
+            }
+        }
+        if let Some(bundle) = &bundle {
+            // The sun's gate: every lit part draws natively, so no part
+            // keeps the retail page beside the bundle's light.
+            let sun = bundle.manifest.suns.first();
+            let installed = if failed_sections != 0 || missed_lit_parts != 0 || !rejected_pages.is_empty() {
+                Err(format!("{failed_sections} unread sections, {missed_lit_parts} unowned page-lit parts, {} unread pages", rejected_pages.len()))
+            } else {
+                set.install_bundle(&device, &queue, &world, bundle, sun.map_or([0.0; 3], |s| s.colour), sun.map(|s| s.direction))
+                    .map_err(str::to_owned)
+            };
+            match installed {
+                Ok(()) => logging::info!(target: "native_world", "{} BSP {}: lightmap bundle {} ready for the Lightmaps row", key.map, key.index, bundle.manifest.state_hash),
+                Err(why) => logging::info!(target: "native_world", "{} BSP {}: using retail lightmaps, the bundle is refused ({why})", key.map, key.index),
             }
         }
         let rejections = top_rejections(&refused);
