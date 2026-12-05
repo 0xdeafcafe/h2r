@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use h1convert::shad::program::force_field::{self, ForceField};
+use h1convert::shad::program::meter::{self, Meter};
 use h1convert::shad::program::model_effects::{self, Plasma};
 use h1convert::shad::{Bound, Library, ONE_ADD_ILLUM, Role, h1_lod_offset, h1_texture_kind};
 use h1map::{Group, Tag, bitmap::ImageKind};
@@ -63,6 +64,21 @@ impl Converter<'_> {
             let pass = model_effects::plasma_pass(vertex)?;
             let stem = model_effects::plasma_stem(pass_id)?;
             let root = source.instance(stem_id, bitmaps)?;
+            self.install_model_program(tag, pass, stem);
+            root
+        } else if tag.group == Group::new(b"smet") {
+            // A meter's own pass, stem and instance (`program::meter`).
+            let source = Meter::read(self.h1.tag_data(tag)?)?;
+            let vertex = self
+                .base
+                .find(b"vrtx", meter::METER_VERTEX)
+                .ok_or_else(|| Error::NoTemplate(meter::METER_VERTEX.into()))?;
+            let map = bound(self, source.map)?;
+            let pass_id = local(self.tree.tags.len());
+            let stem_id = local(self.tree.tags.len() + 1);
+            let pass = source.pass(vertex)?;
+            let stem = meter::meter_stem(pass_id)?;
+            let root = source.instance(stem_id, map)?;
             self.install_model_program(tag, pass, stem);
             root
         } else {

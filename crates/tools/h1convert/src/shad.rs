@@ -2008,7 +2008,9 @@ pub const SENV_MICRO: usize = environment::MICRO;
 /// - `swat` with a ripple map: [`WATER_POOL`] (`swat_water`), falling
 ///   back to [`ONE_ALPHA_ENV`] with the base map, as without one.
 /// - `sgla`: [`ONE_ALPHA_ENV`] with the base map.
-/// - `smet`: [`ILLUM`] with its map.
+/// - `smet`: none here. A meter draws through a pass of its own
+///   ([`program::meter`]: [`to_store`], and `h1objects` for a model), not
+///   a retail stem.
 /// - `schi`, `scex` additive with maps multiplied together
 ///   ([`multiply_chain`]): [`TWO_ADD_CLOUDS`] (two maps, one scrolling,
 ///   the rest folded into the tint), falling back to [`ONE_ADD_ILLUM`].
@@ -2043,6 +2045,9 @@ pub fn read_h1(h1: &h1map::H1Map, tag: &h1map::Tag) -> Option<H1Shader> {
 /// draw is read from the engine.
 pub fn unsupported_definition(h1: &h1map::H1Map, tag: &h1map::Tag) -> String {
     let what = format!("unsupported shader definition (group {})", tag.group);
+    if tag.group == h1map::Group::new(b"smet") {
+        return format!("{what}: a meter draws through its own pass on a model, not on a structure");
+    }
     if tag.group != h1map::Group::new(b"soso") {
         return what;
     }
@@ -2317,7 +2322,6 @@ fn read_h1_maps(h1: &h1map::H1Map, tag: &h1map::Tag) -> Option<H1Shader> {
             })
         }
         "sgla" => one(&ONE_ALPHA_ENV, crate::textures::h1_maps_of(h1, tag)?.base),
-        "smet" => one(&ILLUM, crate::textures::h1_maps_of(h1, tag)?.base),
         "schi" | "scex" | "sotr" => {
             let s = crate::sky_shaders::read_h1(h1, tag.id)?;
             let k = match crate::sky_shaders::recipe(&s)? {
@@ -3406,6 +3410,9 @@ pub fn to_store(
         // that use it (`textures::drop_no_draw_meshes`).
         return Ok(Vec::new());
     }
+    if tag.group == h1map::Group::new(b"smet") {
+        return meter_to_store(ctx, tag, key);
+    }
     let s = read_h1(ctx.map, tag)
         .ok_or_else(|| ctx.fail(tag, unsupported_definition(ctx.map, tag)))?;
     if s.layout.stem == program::glass::CLEAR.stem || uses_detail_program(s.layout, &s.extras) {
@@ -3430,6 +3437,52 @@ pub fn to_store(
         raw: Vec::new(),
     };
     out.push(ctx.put_converted(tag, key, &c, &refs, None)?);
+    Ok(out)
+}
+
+/// An `smet` into the store ([`program::meter`]): its pass and stem, put
+/// as `halo1\<path>.spas` and `halo1\<path>.stem` beside the shader, and
+/// the `shad` naming them and the meter's map.
+fn meter_to_store(
+    ctx: &mut h1_assets::store::Ctx<'_>,
+    tag: &h1map::Tag,
+    key: tags::repo::TagKey,
+) -> h1_assets::store::Result<Vec<h1_assets::store::Stored>> {
+    use program::meter::{self, Meter};
+    use tags::repo::TagKey;
+
+    let data = ctx.map.tag_data(tag).map_err(|e| ctx.fail(tag, e))?;
+    let source = Meter::read(data).map_err(|e| ctx.fail(tag, e))?;
+    let bitmap = ctx.map.tag(source.map).map_err(|e| ctx.fail(tag, e))?;
+    let map_key = ctx.key(bitmap, b"bitm")?;
+    let pass_key = ctx.key(tag, b"spas")?;
+    let stem_key = ctx.key(tag, b"stem")?;
+    let converted = |group: &[u8; 4], root| h1_assets::models::Converted {
+        group: FourCC(*group),
+        root,
+        raw: Vec::new(),
+    };
+    let mut out = Vec::new();
+
+    let mut refs = h1store::Refs::new();
+    let vertex = refs.id(&TagKey::new(FourCC(*b"vrtx"), meter::METER_VERTEX));
+    let pass = source.pass(vertex).map_err(|e| ctx.fail(tag, e))?;
+    out.push(ctx.put_converted(tag, pass_key.clone(), &converted(b"spas", pass), &refs, None)?);
+
+    let mut refs = h1store::Refs::new();
+    let stem = meter::meter_stem(refs.id(&pass_key)).map_err(|e| ctx.fail(tag, e))?;
+    out.push(ctx.put_converted(tag, stem_key.clone(), &converted(b"stem", stem), &refs, None)?);
+
+    let mut refs = h1store::Refs::new();
+    let map = Bound {
+        id: refs.id(&map_key),
+        scale: [1.0, 1.0],
+        lod_offset: h1_lod_offset(ctx.map, source.map),
+    };
+    let root = source
+        .instance(refs.id(&stem_key), map)
+        .map_err(|e| ctx.fail(tag, e))?;
+    out.push(ctx.put_converted(tag, key, &converted(b"shad", root), &refs, None)?);
     Ok(out)
 }
 

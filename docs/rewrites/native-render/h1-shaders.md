@@ -588,14 +588,25 @@ names them from the API stub order and the pass table.
 ### `smet`, meter
 
 **E** case 9: `0x68e88` to `0x693de`, vertex program `0x16`, one program
-set at `0x693ba`.
+set at `0x693ba`, the map on stage 0 with alpha kill on (`0x6929c`).
+Until slice 11 a meter converts to a `shad` on a pass, stem and instance
+of its own, written from this draw (`h1convert::shad::program::meter`;
+the store's `halo1\<path>.spas`, `.stem` and `.shad`, `shad::to_store`;
+a model's, `h1objects` `model_effect_shader`). No retail stem draws it.
 
-| Part | Rule (**S**, public tag definition) |
+| Part | Rule (**E**) |
 |---|---|
-| Value | the meter map's alpha is a threshold field: a texel shows where its alpha is under the value |
-| Colour | a gradient from the minimum to the maximum colour across the shown part, the background colour elsewhere, the flash colour over the flash extension past the value |
-| Sources | value, gradient and flash each from an object function |
-| Flags | decal, two-sided, flash colour is negative, tint mode 2, unfiltered |
+| Map | blue is the threshold, alpha the shape (**V** the disc's `heat gauge`, `pp display`, `meter speedometer`: grey ramps in RGB, alpha 0 or 1) |
+| Value | a texel shows the meter where its blue is under the value (`t.b + ½ − value`, muxed at stage 3) |
+| Colour | `lerp(min, max, t.b × 8 / max(8 × gradient, 1))` (`0x68f8e`, `[0x1f0ab0]` = 8); the flash colour added (subtracted when negative) where blue is within an eighth under the flash extension (stage 0 `4 (extension − t)`, stage 1 `1 − 2 r0.b`); the background colour elsewhere; all times the map's alpha |
+| Blend | `src × meter brightness + dst × tint` (`CONSTANTALPHA`, `CONSTANTCOLOR`, `0x6919a`..`0x691f0`); tint mode 2: `src × tint × brightness + dst × src alpha`, alpha the meter's or the background's transparency. RGB writes, no depth writes |
+| Sources | meter brightness, flash brightness, value, gradient, flash extension, each the object's A to D output; none reads 1 |
+| Flags | two-sided (cull), flash negative, tint mode 2, unfiltered (point sampling); the decal bit is not read by the draw |
+
+The conversion animates the value and the flash extension (`a_out` to
+`d_out`, the converted object's outputs) and refuses a meter brightness,
+flash brightness or gradient source by name: none of the disc's meters
+sets one.
 
 ## PC and Xbox differences
 
@@ -883,7 +894,7 @@ code and its row of losses in the Halo 1 docs, and attaches Studio renders.
 ### 11. `smet`
 
 - **Files:** `h1/meter.wgsl`, `h1/meter.rs`, `h1/reference/meter.rs`,
-  `tests/h1_meter.rs`; deletes the `smet` arm.
+  `tests/h1_meter.rs`; deletes `h1convert::shad::program::meter`.
 - **Accept:** threshold, gradient, flash and each flag have reference
   tests; `model.render` of a first-person weapon with a gauge at three
   values.
