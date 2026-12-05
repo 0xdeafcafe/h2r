@@ -95,6 +95,21 @@ scorpion holds its treads and the converted warthog leaves its tires out, as
 retail. Rules, retail measurements and the proof tests:
 [reference](notes/2026-12-05-rebuild-vehicles-reference.md#friction-and-hover-points-0x2f0-0x2e8).
 
+#### The physics element's phantom (`+0x2f8`)
+
+The engine builds a vehicle's phantom only when the physics element's flags
+(`+0x3c`) have bit 0, and a hover point lifts only through that phantom: its
+ray is cast down from the point and clipped to the phantom's box (`+0x48`).
+
+| Vehicle | Phantom the converter writes |
+|---|---|
+| Friction points | bits 0 and 1 (`0x3`, as the retail warthog and scorpion); one sphere per point in Halo 1's order, the box around them (`write_vehicle_phantom`) |
+| Hover points | the counterpart's flags with bit 0; no spheres; the box holds every point's cube of half side its longest ray, `(1 + bank_lift) * (height + radius)` (`rebuild::hover_reach`, `write_hover_phantom`), so the ray stays inside however the vehicle leans |
+| Neither (a flier, a turret) | none: flags 0, shape indices -1 (`TURRET_PHYSICS_ROLE`) |
+
+Engine addresses and retail boxes:
+[reference](notes/2026-12-05-rebuild-vehicles-reference.md#the-physics-elements-phantom-0x2f8).
+
 ### Control, gears, contacts
 
 Control mode 2 selects Halo 2's differential controller; engine gears are two
@@ -185,6 +200,8 @@ marine's shield shader and damage sections.
 | Large vehicle islands fall back with "LIFO block does not fit" | open, see [rebuild.md](rebuild.md#whats-left) | `crates/rewrites/sim-havok/src/island_solve.rs` |
 | Seat bit 15 (open/close animation state) never set | not built; no Halo 1 source | `rebuild::SEAT_OPENS` |
 | Camera tracks | built, not checked by eye | `rebuild::camera_track` |
+| Ghost hovering and driving on the hover phantom | built, not yet seen in a game run (re-import, then board and drive) | `rebuild::write_hover_phantom` |
+| Converted hover box against retail's | a rule (D) where retail's boxes are hand-set; the converted ghost's box is not measured against the retail ghost's | `rebuild::hover_reach` |
 | Engine loops and attachments scaled by Halo 2 functions the rebuilt vehicles lack | may play at a fixed level | [rebuild-effects.md](rebuild-effects.md) |
 | Seat HUD, unit HUD, damage | null: no converted Halo 1 tag | `rebuild::vehicle` |
 | Biped `unhi` HUDs, `actv` | not carried | `rebuild::biped` |

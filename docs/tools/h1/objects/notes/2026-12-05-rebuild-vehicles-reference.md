@@ -147,6 +147,47 @@ depenetration would throw the warthog about (same note). Proof
 (`tests/vehicle_rebuild_disc.rs`): `wheels_and_treads_are_solid_above_the_hull`
 and `held_wheels_keep_what_is_above_the_floor`.
 
+### The physics element's phantom (`+0x2f8`)
+
+E, the XBE (`h2 disasm`):
+
+| Address | What it does |
+|---|---|
+| `0x1d5837` | at physics creation: with a phantom element whose flags (`+0x3c`) have bit 1, or else when `0xf1320` is false (it is true for a type 5 vehicle, or type 4 with `specific_type` 1, of an object with `+0x10a` bit 2), it calls `0x205510` |
+| `0x205510` | returns false unless the element count (`+0x2f8`) is non-zero and flags bit 0 is set; then it copies the box (`+0x48..+0x5c`: x, y, z minimum and maximum) |
+| `0x1d58ff` | builds the phantom (`0x30b480`, `0x90` bytes) over the box and stores it at physics record `+0x9c` |
+| `0x206029` | the vehicle action's set-up (`0x205be0`) moves the phantom to the box, turned by the object's transform (`0x1cfb90`) |
+| `0x2063e6` | in the hover loop (`0x206154`, `vehi +0x2e8` points): a null `+0x9c` skips the point's lift (`0x20665f`) |
+| `0x20631d..0x20634c` | the ray: straight down (`[0x4687bc]` is (0, 0, -1)), length `f * height + f * radius` (point `+0x10`, `+0x20`), `f = 1 + anti_gravity_bank_lift * c` with `c` clamped to -1..1 (`0x45dbcc` -1.0, `0x45dbc0` 1.0) |
+| `0x182800` | casts the ray against the phantom, clipping its ends to the phantom's world box (`+0x60`, `+0x70`) |
+
+V, coagulation, read live (`h2 agent edit.get`, `phantom_shapes[0]`):
+
+| Vehicle | Flags | Spheres | Box x, y, z |
+|---|---|---|---|
+| ghost (hover, 3 points) | `0x1` | 0 | -1.51..1.79, -1.51..1.51, -1.14..1.34 |
+| wraith (hover, 6) | `0x3` | 0 | -2.09..1.42, -1.89..1.89, -0.70..1.20 |
+| spectre (hover, 4) | `0x3` | 0 | -2.29..1.03, -1.80..1.80, -1.00..1.50 |
+| warthog (4 friction) | `0x3` | 4 | -0.99..1.03, -0.75..0.75, -0.17..0.55 |
+| scorpion (12 friction) | `0x3` | 8 + 4 | -1.90..2.03, -1.42..1.42, -0.31..0.79 |
+| banshee (flier) | 0 | 0 | none |
+
+The retail boxes are hand-set; the converted box is a rule (D): every hover
+point's cube of half side `(1 + bank_lift) * (height + radius)`, which holds
+the whole ray in any lean. The retail ghost's back point (height 0.5, radius
+0.2, bank lift 0.7) reaches 1.19, close to its box's 1.14 below the origin.
+
+Game run, converted Blood Gulch, converter version 4 (`71253b83d1`): the
+converted ghost's element had flags 0 and a zero box (`TURRET_PHYSICS_ROLE`,
+written to every vehicle without friction points), so it
+had no phantom. Boarded and driven with the stick forward 120 ticks, it lay
+on its hull at z 0.34 and did not move, while the warthog drove at 3 to 5.
+Fixed in converter version 5 (`write_hover_phantom`). Tests:
+`ghost_drive_is_the_counterparts_and_the_rest_halo_1s` (bit 0, no spheres,
+the box exactly the points' cubes), `banshee_drive_is_the_counterparts_and_the_rest_halo_1s`
+(no phantom), and on the discs `powered_mass_points_become_friction_and_hover_points`
+(the b30 ghost's box holds each Halo 1 mass point's ray).
+
 ### Control, gears, contacts
 
 | Item | Rule |

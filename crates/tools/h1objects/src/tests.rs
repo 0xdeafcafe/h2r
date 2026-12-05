@@ -3173,11 +3173,13 @@ fn drive_vehicle_keeps_halo1_and_takes_the_counterpart_drive(
                 p.set("flags", Val::Flags(0x26 + i as u32)).unwrap();
             } else {
                 p.set("antigrav_strength", Val::Float(2.0 + i as f32)).unwrap();
+                p.set("antigrav_height", Val::Float(0.5 - 0.05 * i as f32)).unwrap();
             }
             p
         })
         .collect();
     drive.set(block, Val::Block(their_points)).unwrap();
+    drive.set("anti_gravity_bank_lift", Val::Float(0.7)).unwrap();
     let seat_def = def.child(VEHI_SEATS).unwrap();
     let mut their_seat = defs::default_record(seat_def);
     their_seat.set("flags", Val::Flags(crate::rebuild::SEAT_DRIVER)).unwrap();
@@ -3293,6 +3295,32 @@ fn drive_vehicle_keeps_halo1_and_takes_the_counterpart_drive(
             let strength = 2.0 + source as f32;
             assert_eq!(got.at(&format!("{block}[{i}].antigrav_strength")), Some(&Val::Float(strength)));
         }
+    }
+    // Hover points lift only through the phantom (bit 0) whose box holds
+    // each point's longest ray in any lean: the point, (1 + bank lift) *
+    // (height + radius) every way. A flier's, with no hover points, has none.
+    let word = |at: u32| {
+        let b = got.bytes(&format!("phantom_shapes[0].@{at:#x}"), 4).unwrap();
+        u32::from_le_bytes(b[..4].try_into().unwrap())
+    };
+    let flags = word(crate::rebuild::PHANTOM_FLAGS);
+    if !friction && theirs != 0 {
+        assert_eq!(flags & crate::rebuild::PHANTOM_HAS_BOX, 1, "{path}: phantom");
+        let bound = |axis: u32, hi: u32| f32::from_bits(word(crate::rebuild::PHANTOM_BOX + axis * 8 + hi * 4));
+        let tightest = |axis: usize, hi: bool| {
+            points.iter().enumerate().map(|(i, p)| {
+                let source = if ours == theirs { i } else { i * theirs / ours };
+                let reach = 1.7 * (0.5 - 0.05 * source as f32 + p.sphere[3]);
+                if hi { p.sphere[axis] + reach } else { p.sphere[axis] - reach }
+            }).fold(if hi { f32::NEG_INFINITY } else { f32::INFINITY }, |a, b| if hi { a.max(b) } else { a.min(b) })
+        };
+        for axis in 0..3u32 {
+            assert!((bound(axis, 0) - tightest(axis as usize, false)).abs() < 1e-5, "{path}: box min {axis}");
+            assert!((bound(axis, 1) - tightest(axis as usize, true)).abs() < 1e-5, "{path}: box max {axis}");
+        }
+        assert_eq!(word(crate::rebuild::PHANTOM_SPHERE_COUNT), 0, "{path}: no spheres");
+    } else if !friction {
+        assert_eq!(flags & crate::rebuild::PHANTOM_HAS_BOX, 0, "{path}: a flier has no phantom");
     }
     // Nothing of the Halo 1 drive is left: no source gravity or contact
     // data in the phantom, no direct-drive engine word.
