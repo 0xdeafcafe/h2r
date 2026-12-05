@@ -101,6 +101,20 @@ follow: the cameras the frame drew with carry the turn to
 head turned itself. `render.stats`' `display_rate.head_moved` counts the
 views so turned.
 
+### The display rate
+
+VR play draws each sealed frame once: the VR data directory's Frame Rate
+row is 30, so the display-rate loop is off (`render.stats`'
+`display_rate.rate_hz` 0, `frame_scene::pace::Rate::Off`), and the headset
+gets a picture per tick. The loop stays off in VR:
+
+| Reason | Where |
+|---|---|
+| Scenes further apart than 45 ms are not blended, so below about 22 fps the loop draws nothing between them | `frame_scene::blend::MAX_GAP`, `plan_for` |
+| The eye stream's readback rides on a sealed frame; a display frame goes to the window only | `FrameOwner::swap`, `frame_writer::readback` |
+| A stereo draw takes 32 to 44 ms of the render thread, over a 72 Hz slot, and a display frame in progress delays the next sealed frame's draw | [the render-thread note](notes/2026-12-05-vr-render-thread.md) |
+| The headset reprojects the last picture to the display's pose, inside the overscan margin, and a blended frame shows the world a tick late | "The HUD layer (Mac side)", "Live projection" |
+
 ### The window's edge
 
 What a producer asks past the window turns into the player's own facing:
@@ -1968,6 +1982,15 @@ alone is about 17 ms) and about 1.1 at 100. A raised scale buys centre
 sharpness (10.7 pixels a degree at 1.4 against 7.6 at 1) at the square of the
 scale in GPU time. The expected times at 72 Hz are in
 [the frame budget note](notes/2026-12-04-vr-frame-budget.md).
+
+The render thread's own time per stereo draw (about 44 ms with a pose,
+32 ms without, in the player's session) is ranked in
+[the render-thread note](notes/2026-12-05-vr-render-thread.md): wgpu's
+encode at each submit, then stage recording, then waits on the device's
+locks against the window's present, which `gfx::turn` keeps out of the
+encode ([graphics.md](../../platform/gfx/graphics.md), "The device's
+turn"). In that session the guest thread, not the render thread, set the
+frame rate.
 
 ## Sound
 
