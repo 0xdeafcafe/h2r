@@ -352,7 +352,7 @@ fn the_sky_stays_where_it_was_built() {
 /// physics models' rigid-body words.
 ///
 /// ```sh
-/// H2_DISC=... cargo xtask test -p h3convert --disc -- disc_retail_crates
+/// H2_DISC=... cargo xtask test -p h3convert --disc
 /// ```
 #[test]
 #[ignore = "reads the Halo 2 disc ($H2_DISC)"]
