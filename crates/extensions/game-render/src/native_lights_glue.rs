@@ -362,6 +362,7 @@ impl Host for Glue {
         // A map load or a checkpoint revert (`native_map_work::reset`): the
         // live sun's override belongs to the level it was set on.
         native_render::sun_live::retire();
+        native_render::sun_world::set_cascades_live(false);
     }
 }
 

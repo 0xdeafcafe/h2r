@@ -73,7 +73,7 @@ The lookup is offset 1.5 texels along the normal with one texel of depth bias, s
 
 ### The frame graph's stage
 
-`frame_graph::shadows::plan` gives each game view with a caster above retail's 0.09 one object-shadow stage before its first layer-7 stage, in the Retail and Vibey lightings (the Dynamic lighting's cascades carry its casters); Shadows Off plans none.
+`frame_graph::shadows::plan` gives each game view with a caster above retail's 0.09 one object-shadow stage before its first layer-7 stage, in the Retail and Vibey lightings, and under Dynamic on a level with no sun bake (`sun_world::cascades_live` is false, so retail's lightmaps and these tiles draw); while the Dynamic cascades draw they carry the casters. Shadows Off plans none.
 
 - The view's first stage to record prepares the frame: fits each caster with a loaded model and posed nodes to its skinned mesh's sphere, sizes and places its tile, then skins and uploads only the meshes of the tiles that changed and draws them. Each view's stage then multiplies the scene's colour by its receivers against their tiles.
 - Receivers write the guest's W-buffer depth for their view depth (full scale, `1 / far`, floored), less `RECEIVER_DEPTH_BIAS` (0.005 world units) towards the eye, and test it `LessEqual` against the guest's depth, under the walk's own view-projection.
