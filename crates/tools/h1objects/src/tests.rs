@@ -3293,9 +3293,15 @@ fn drive_vehicle_keeps_halo1_and_takes_the_counterpart_drive(
     };
     let markers = vec!["driver".to_string(), "camera".to_string()];
     let seats = [crate::rebuild::seat_names(&seat, &markers)];
+    // Friction points already in the engine's order (left and right
+    // alternating, front to back: `friction_order` keeps it).
     let points: Vec<_> = (0..ours)
         .map(|i| Point {
-            sphere: [i as f32, 1.0, -2.0, 0.25 + i as f32],
+            sphere: if friction {
+                [-((i / 2) as f32), if i % 2 == 0 { 1.0 } else { -1.0 }, -2.0, 0.25 + i as f32]
+            } else {
+                [i as f32, 1.0, -2.0, 0.25 + i as f32]
+            },
             hover: !friction,
             marker: format!("h1 {path} {i}"),
             region: format!("h1 region {i}"),
