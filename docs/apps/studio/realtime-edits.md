@@ -304,8 +304,8 @@ Two readers see a commit at different times. The lifted BSP walks (ray
 and sweep tests, point location) follow the pairs on every query, so they
 answer from the new blocks on the next tick. Havok's structure shape is
 built at a BSP activation over the collision BSP and the MOPP code (**E**,
-[multiplayer.md](../../tools/h1/multiplayer/multiplayer.md), "Blocker: the structure's Havok
-MOPP (`sbsp+0x1e0`)"), so Havok bodies collide with the old shape until
+[multiplayer reference](../../tools/h1/multiplayer/notes/2026-12-05-multiplayer-reference.md#blocker-the-structures-havok-mopp-sbsp0x1e0),
+"Blocker: the structure's Havok MOPP (`sbsp+0x1e0`)"), so Havok bodies collide with the old shape until
 the next activation, and the old extents stay allocated until then.
 
 | Mode | When | Activation | Shows |
