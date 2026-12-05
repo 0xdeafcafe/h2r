@@ -112,9 +112,43 @@ pub fn hold(stage: &'static str) {
     }
 }
 
-/// The first stage held back since the game views' frame started.
+/// What the render thread's planning held back in the newest frame it
+/// planned (docs/rewrites/frame-scene/frame-scene.md, "6.1 Object planning
+/// on the render thread"): that frame's number and the first stage held.
+static PLANNED: std::sync::Mutex<Planned> = std::sync::Mutex::new(Planned { frame: 0, held: None });
+
+/// The newest planned frame and the first stage held in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Planned {
+    frame: u64,
+    held: Option<&'static str>,
+}
+
+impl Planned {
+    /// A newer frame replaces what an older one held; within a frame the
+    /// first stage held is kept; an older frame changes nothing.
+    fn note(&mut self, frame: u64, stage: &'static str, held: bool) {
+        if frame > self.frame {
+            *self = Planned { frame, held: None };
+        }
+        if frame == self.frame && held && self.held.is_none() {
+            self.held = Some(stage);
+        }
+    }
+}
+
+/// The render thread planned frame `frame`'s `stage`: `held` when it drew
+/// none of its work while resources load.
+pub fn planned(frame: u64, stage: &'static str, held: bool) {
+    PLANNED.lock().unwrap_or_else(|e| e.into_inner()).note(frame, stage, held);
+}
+
+/// The first stage held back since the game views' frame started, else
+/// the first the render thread held back in the newest frame it planned
+/// ([`planned`]).
 pub fn held() -> Option<&'static str> {
-    *HELD.lock().unwrap_or_else(|e| e.into_inner())
+    let own = *HELD.lock().unwrap_or_else(|e| e.into_inner());
+    own.or_else(|| PLANNED.lock().unwrap_or_else(|e| e.into_inner()).held)
 }
 
 /// The periodic-source handler (`kernel::periodic::Handler`, boxed by the
@@ -305,5 +339,21 @@ mod tests {
         assert_eq!(held(), Some("objects"));
         begin_views();
         assert_eq!(held(), None);
+    }
+
+    /// The render thread's hold lasts until it plans a newer frame without
+    /// one; an older frame's plan, arriving late, changes nothing.
+    #[test]
+    fn a_planned_hold_lasts_until_a_newer_frame_plans_clean() {
+        let mut p = Planned { frame: 0, held: None };
+        p.note(5, "objects", false);
+        assert_eq!(p, Planned { frame: 5, held: None });
+        p.note(5, "objects", true);
+        p.note(5, "sky", true);
+        assert_eq!(p.held, Some("objects"), "the first held in the frame");
+        p.note(4, "objects", false);
+        assert_eq!(p.held, Some("objects"), "an older frame changes nothing");
+        p.note(6, "objects", false);
+        assert_eq!(p, Planned { frame: 6, held: None });
     }
 }

@@ -44,6 +44,8 @@ workspace_library(
     deps = [
         "//crates/apps/cli-common:cli-common",
         "//crates/apps/cmd:cmd",
+        "//crates/apps/studio-proto:studio-proto",
+        "//crates/extensions/agent-proto:agent-proto",
         "//crates/formats/content:content",
         "//crates/formats/hs:hs",
         "//crates/formats/map:map",
@@ -60,6 +62,7 @@ workspace_library(
         "//crates/tools/h1store:h1store",
         "//crates/tools/workspace:workspace",
         "//third-party/rust:anyhow",
+        "//third-party/rust:serde_json",
         "//third-party/rust:sha2-0_10",
         "//third-party/rust:toml",
     ] + select({
@@ -93,6 +96,8 @@ workspace_test(
         "//crates/apps/boot:boot",
         "//crates/apps/cli-common:cli-common",
         "//crates/apps/cmd:cmd",
+        "//crates/apps/studio-proto:studio-proto",
+        "//crates/extensions/agent-proto:agent-proto",
         "//crates/formats/content:content",
         "//crates/formats/hs:hs",
         "//crates/formats/map:map",
@@ -109,6 +114,7 @@ workspace_test(
         "//crates/tools/h1store:h1store",
         "//crates/tools/workspace:workspace",
         "//third-party/rust:anyhow",
+        "//third-party/rust:serde_json",
         "//third-party/rust:sha2-0_10",
         "//third-party/rust:tempfile",
         "//third-party/rust:toml",

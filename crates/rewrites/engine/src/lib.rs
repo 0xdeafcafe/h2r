@@ -43,6 +43,7 @@ pub mod camera_mode;
 pub mod colour_pass;
 pub mod contrail_ribbon;
 pub mod frame_ledger;
+pub mod read_census;
 pub mod depth_of_field;
 pub mod campaign_squad_pool;
 pub mod filter_step;

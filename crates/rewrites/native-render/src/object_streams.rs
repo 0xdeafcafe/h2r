@@ -179,6 +179,12 @@ impl StreamFormats {
         }
     }
 
+    /// The table's bytes, as [`Self::from_bytes`] takes them: what a frame
+    /// step hands the render thread by value.
+    pub fn bytes(&self) -> Vec<u8> {
+        self.records.concat()
+    }
+
     /// The format of stream type `kind`; an error for a type past the
     /// table, a record of another type, or an unknown format code.
     pub fn elements(&self, kind: u8) -> Result<Vec<StreamElement>, String> {
@@ -399,6 +405,14 @@ mod tests {
     /// 2-normshort coordinate (semantic 3); type 2 two padding bytes, a
     /// packed normal (semantic 2) and a colour (semantic 5); type 3 an
     /// unknown code.
+    #[test]
+    fn a_table_round_trips_through_its_bytes() {
+        let t = table();
+        let formats = StreamFormats::from_bytes(&t);
+        assert_eq!(formats.bytes(), t);
+        assert_eq!(StreamFormats::from_bytes(&formats.bytes()), formats);
+    }
+
     fn table() -> Vec<u8> {
         let mut t = vec![0u8; 4 * STREAM_FORMAT_SIZE];
         let mut put = |kind: usize, pairs: &[u8]| {

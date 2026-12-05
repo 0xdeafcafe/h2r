@@ -103,6 +103,15 @@ fn current() -> Option<Arc<FrameWorld>> {
     CURRENT.with(|c| c.borrow().clone())
 }
 
+/// The world installed on this thread, if any: a frame step hands it to
+/// the render thread with the sealed scene, so what the render thread
+/// plans reads the same tables the frame step read
+/// (docs/rewrites/frame-scene/frame-scene.md, "6.1 Object planning on the
+/// render thread").
+pub fn installed() -> Option<Arc<FrameWorld>> {
+    current()
+}
+
 fn live_read() {
     LIVE_READS.fetch_add(1, Ordering::Relaxed);
 }
@@ -186,7 +195,9 @@ mod tests {
         let reads = live_reads();
         assert_eq!(with_objects(|t| t.len()), before);
         assert_eq!(live_reads(), reads, "an installed world is not a live read");
+        assert!(installed().is_some_and(|w| Arc::ptr_eq(&w, &world)), "the installed world is handed on");
         drop(guard);
+        assert!(installed().is_none());
         with_objects(|_| ());
         assert_eq!(
             live_reads(),
