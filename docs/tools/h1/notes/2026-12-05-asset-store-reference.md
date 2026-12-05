@@ -216,8 +216,17 @@ not convert is an import error naming it.
 Halo 2 templates are the only Halo 2 keys a stored tag names: a shader's
 `stem` (at the retail path of its layout), its default `bitm`s and the glass
 `vrtx`. `Built::templates` lists them. A bitmap a shader derives is a part of
-the source bitmap (`halo1\<path>\brightness_<gain>.bitm`,
-`halo1\<path>\opaque.bitm`), put by the shader that needs it.
+the source bitmap, put by the shader that needs it. Which role takes which is
+`h1convert::shad::bindings`, the rule the object converter follows too; the
+part names are `h1convert::textures::derived_part`:
+
+| Derived bitmap | Key |
+|---|---|
+| a `soso` base on a reflection stem, half its multipurpose map's red as alpha | `halo1\<base>\reflection_<multipurpose leaf>.bitm` |
+| a `soso`'s change-colour map, the multipurpose map's blue in the slot's channel | `halo1\<multipurpose>\change_color_<slot>.bitm` |
+| a cut-out `soso`'s bump, flat and cut where the base's alpha is under a half | `halo1\<base>\alpha_test_bump.bitm` |
+| a plasma's picture with its brightness as alpha | `halo1\<picture>\brightness_<gain × 1000>.bitm` |
+| a sky picture forced opaque | `halo1\<picture>\opaque.bitm` |
 
 **Per-map coupling.** What the per-map path built from the whole map is one
 of these per asset:

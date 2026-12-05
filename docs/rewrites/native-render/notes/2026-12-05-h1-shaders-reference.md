@@ -291,6 +291,13 @@ background tint (multiply), reflection (add; the `senv` maths masked by bump
 or vertex alpha), diffuse (alpha blend, `sat(2 * diffuse * detail) * (lightmap + light)`),
 specular (add, by view angle).
 
+The slots (`h1_contract::shaders::glass`): background tint map `+0x64`,
+reflection map `+0xac` (a cube on the disc's glass), bump `+0xc0`, diffuse
+`+0x158` (its scale the `f32` before it) and its detail `+0x16c`, specular
+`+0x1a0` and its detail `+0x1b4`. **V** Blood Gulch: the Warthog's
+windshield and the powerups' glass name a cube at `+0xac` and their 2D
+picture at `+0x158`.
+
 ### `senv`, environment
 
 **E** the routines that set a pixel program: `0x75780`, `0x75c10`,
