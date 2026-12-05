@@ -84,7 +84,25 @@ Not used: projects derived from leaked builds, a decompilation of retail `defaul
 | 8 | XMA2 decoder; ambient sounds into `snd!` | Decoded samples against the page sizes; heard in game |
 | 9 | Later: the Halo 3 sandbox (weapons, vehicles, bipeds, `jmad`) | |
 
-The store's `halo1` prefix, folder names and `Game` enum are parameterised before slice 7 (`crates/tools/h1store/src/key.rs`, `crates/tools/workspace/src/{level_sandbox,sandbox}.rs`), and `h1store::bridge`, which sorts every key outside `halo1\` into its templates.
+The store's prefix, folder names and `Game` enum are parameters: `h1store::key::Game` (`crates/tools/h1store/src/key.rs`), `Built::new_in` in `h1store::bridge` (the game's own keys are not templates), `Store::open_game`, and `Game::Halo3` in `crates/tools/workspace/src/sandbox.rs`. See [asset-store.md](../h1/asset-store.md), "One store, several games".
+
+## Import CLI
+
+```sh
+h2 import halo3 [iso] [--map NAME]... [--data DIR] [--force] [--dry-run]
+```
+
+| Part | Behaviour |
+|---|---|
+| `[iso]` | default `disc/halo3.iso` |
+| `--map NAME` | a map of the disc, repeatable; default `guardian`. The import opens it and the shared maps its `play` tag names (`h3map::disc::open_set`) |
+| steps | per map: every `bitm` through `h3_assets::store::to_store`, then every structure BSP through `h3convert::structure::convert` and `to_store` (an `sbsp` and an `ltmp`); each is put under `halo3\` into the Halo 3 store (`Store::open_game(Game::Halo3, <data>/tags)`) |
+| errors | a tag that does not convert (an interleaved bitmap, an image with no pixels in the file, a BSP the writer refuses) is a named error recorded under its key and the map's stem in `<store>/halo3/errors.txt`; the import goes on. The exit is non-zero only when the disc or a map cannot be read |
+| rerun | a map whose SHA-256 is in `halo3/sources.txt` under the current converter (`halo3/converter`, `h3.<n>`) is skipped; `--force` converts again and every unchanged key is reused |
+| no level | no level entry, scenario or sandbox row is written: slice 7 |
+| output | per map: bitmaps and structure tags new and reused, the error count, then each error |
+
+The command is `crates/apps/cmd-h1/src/h3_store_import.rs`, in the crate of `h2 import halo1`: the two commands share the store, the disc helpers and the `import` dispatch (`h1_cmd::run_import`), and a separate crate would only repeat those. The disc-tier test (`h3_store_import_tests.rs`, `$H3_ISO`) imports Guardian into a temporary store.
 
 ## Not verified
 

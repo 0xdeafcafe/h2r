@@ -23,7 +23,7 @@ use tags::repo::store::Stored;
 use tags::repo::{LooseTag, RawRes, TagKey, TagRepo, TagSource, closure};
 
 use crate::inputs::InputsHash;
-use crate::key::is_halo1;
+use crate::key::Game;
 use crate::level::{LevelEntry, group_text, parse_group};
 use crate::sources::{Source, SourceKind};
 use crate::{Error, Result};
@@ -104,8 +104,10 @@ struct SourceLine {
     levels: Vec<String>,
 }
 
-/// The Halo 1 store under a store root.
+/// A game's tag store under a store root: Halo 1's by default
+/// ([`Store::open`]), Halo 3's by [`Store::open_game`].
 pub struct Store {
+    game: Game,
     root: PathBuf,
     repo: TagRepo,
     index: BTreeMap<TagKey, Vec<IndexEntry>>,
@@ -145,9 +147,16 @@ impl Store {
     /// Opens the store at `root`, creating it (and the tag repository) when
     /// new.
     pub fn open(root: impl AsRef<Path>) -> Result<Self> {
+        Self::open_game(Game::Halo1, root)
+    }
+
+    /// [`Store::open`] for `game`: its keys carry the game's prefix and its
+    /// files are in `<root>/<game dir>/`.
+    pub fn open_game(game: Game, root: impl AsRef<Path>) -> Result<Self> {
         let root = root.as_ref().to_path_buf();
         let repo = TagRepo::create(&root)?;
         let mut s = Store {
+            game,
             root,
             repo,
             index: BTreeMap::new(),
@@ -163,13 +172,27 @@ impl Store {
     }
 
     fn dir(&self) -> PathBuf {
-        self.root.join("halo1")
+        self.root.join(self.game.dir())
+    }
+
+    /// The game the store holds.
+    pub fn game(&self) -> Game {
+        self.game
+    }
+
+    fn file_name(&self, name: &str) -> String {
+        format!("{}/{name}", self.game.dir())
     }
 
     fn load(&mut self) -> Result<()> {
+        let (f_index, f_errors, f_sources) = (
+            self.file_name("index"),
+            self.file_name("errors.txt"),
+            self.file_name("sources.txt"),
+        );
         if let Some(text) = read_opt(&self.dir().join("index"))? {
             for (n, line) in text.lines().enumerate() {
-                let bad = |w: &str| corrupt("halo1/index", format!("line {}: {w}", n + 1));
+                let bad = |w: &str| corrupt(&f_index, format!("line {}: {w}", n + 1));
                 let f: Vec<&str> = line.split('\t').collect();
                 let [g, path, inputs, source, map, conv, var] = f[..] else {
                     return Err(bad("want 7 fields"));
@@ -191,14 +214,14 @@ impl Store {
                 if p.extension().and_then(|e| e.to_str()) != Some("toml") {
                     continue;
                 }
-                let file = format!("halo1/levels/{}", p.file_name().unwrap().to_string_lossy());
+                let file = format!("{}/levels/{}", self.game.dir(), p.file_name().unwrap().to_string_lossy());
                 let e = LevelEntry::from_toml(&file, &std::fs::read_to_string(&p)?)?;
                 self.levels.insert(e.stem.clone(), e);
             }
         }
         if let Some(text) = read_opt(&self.dir().join("errors.txt"))? {
             for (n, line) in text.lines().enumerate() {
-                let bad = |w: &str| corrupt("halo1/errors.txt", format!("line {}: {w}", n + 1));
+                let bad = |w: &str| corrupt(&f_errors, format!("line {}: {w}", n + 1));
                 let f: Vec<&str> = line.splitn(5, '\t').collect();
                 let key = |g: &str, p: &str| Some(TagKey::new(parse_group(g)?, p));
                 match f[..] {
@@ -217,7 +240,7 @@ impl Store {
         }
         if let Some(text) = read_opt(&self.dir().join("sources.txt"))? {
             for (n, line) in text.lines().enumerate() {
-                let bad = |w: &str| corrupt("halo1/sources.txt", format!("line {}: {w}", n + 1));
+                let bad = |w: &str| corrupt(&f_sources, format!("line {}: {w}", n + 1));
                 let f: Vec<&str> = line.split('\t').collect();
                 let [kind, sha, name, levels] = f[..] else {
                     return Err(bad("want 4 fields"));
@@ -377,7 +400,12 @@ impl Store {
     /// with nothing opened or created; `None` when the store has none (no
     /// Halo 1 import).
     pub fn read_revision(root: &Path) -> Option<String> {
-        std::fs::read_to_string(root.join("halo1").join("revision"))
+        Self::read_revision_of(Game::Halo1, root)
+    }
+
+    /// [`Store::read_revision`] of `game`'s files.
+    pub fn read_revision_of(game: Game, root: &Path) -> Option<String> {
+        std::fs::read_to_string(root.join(game.dir()).join("revision"))
             .ok()
             .map(|t| t.trim().to_owned())
             .filter(|t| !t.is_empty())
@@ -510,8 +538,8 @@ impl Store {
     /// disc holds, met in a Custom Edition map, is counted
     /// ([`Store::disc_wins`]).
     pub fn decide(&mut self, key: &TagKey, source: &Source, inputs: InputsHash) -> Result<Action> {
-        if !is_halo1(key) {
-            return Err(Error::NotHalo1(key.clone()));
+        if !self.game.owns(key) {
+            return Err(Error::NotOwn { game: self.game, key: key.clone() });
         }
         let a = self.classify(key, source, inputs)?;
         if a == Action::DiscWins {

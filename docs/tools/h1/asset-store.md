@@ -37,12 +37,32 @@ globals reach and nothing else.
 
 The path is Halo 1's own, read from the source map at import. `h1store::key` lower-cases
 it (Halo 1 paths are case-insensitive); the map's spelling stays with the importer.
-No tag is in this repository; the sandbox files name tags by path. A later game takes its own prefix
-(`halo3\`) by the same rule. A reference inside a converted tag is a
+No tag is in this repository; the sandbox files name tags by path. A reference inside a converted tag is a
 `Ref(key)` to another `halo1\` key, or to a Halo 2 key where the engine
 needs a Halo 2 tag (a shader template, a HUD definition): written by the
 converter on purpose, never as a substitute for a Halo 1 tag it could not
 convert.
+
+## One store, several games
+
+A game takes its own key prefix and its own folder of the store's files by the
+same rules. `h1store::key::Game` names them; `Store::open` is Halo 1's,
+`Store::open_game(game, root)` another game's.
+
+| | Halo 1 | Halo 3 |
+|---|---|---|
+| key prefix | `halo1\` | `halo3\` |
+| files | `<store>/halo1/` (index, levels, `sources.txt`, `errors.txt`, `revision`, `converter`) | `<store>/halo3/`, the same files |
+| tags | `tags/halo1/...` | `tags/halo3/...` |
+| `Store::put` and `put_built` | refuse a key not under the prefix (`Error::NotOwn`) | the same |
+| `Built::new` / `Built::new_in(game, ..)` | `new` is Halo 1's: every reference outside `halo1\` is a Halo 2 template | the references under `halo3\` are the game's own, the rest are templates |
+| import | `h2 import halo1` | `h2 import halo3` ([Halo 3 import](../h3/import.md), "Import CLI") |
+
+The two games share one tag repository (`<store>/tags`), so a Halo 2 tag both
+read is stored once; their index, errors and revision are apart.
+`LevelEntry::read_in` and `list_in` take the game; the level sandbox's
+`Game` enum (`crates/tools/workspace/src/sandbox.rs`) has `Halo3` for the
+health model and HUD of a later Halo 3 level.
 
 ## Per asset, per level, per build
 

@@ -34,7 +34,7 @@ use map::TagId;
 use map::build::{Block, BspField, FixupKind, RawRef};
 use tags::repo::{Body, LooseTag, Node, Origin, RawRes, TagKey, Tree, Value, sha256};
 
-use crate::key::is_halo1;
+use crate::key::Game;
 use crate::sources::Source;
 use crate::store::{Action, Outcome};
 use crate::{Error, Inputs, Result, Store};
@@ -83,7 +83,8 @@ pub struct Built {
     /// Bytes of each of the tree's raw resources, in order.
     pub raws: Vec<Vec<u8>>,
     /// The Halo 2 keys the tag names (shader stems, default bitmaps): every
-    /// reference that is not under `halo1\`.
+    /// reference that is not under the game's own prefix (`halo1\` for
+    /// [`Built::new`]).
     pub templates: Vec<TagKey>,
 }
 
@@ -285,6 +286,20 @@ impl Built {
         refs: &Refs,
         payload: Option<&[u8]>,
     ) -> Result<Self> {
+        Self::new_in(Game::Halo1, key, root, raw, own, refs, payload)
+    }
+
+    /// [`Built::new`] for a tag of `game`: the references under that game's
+    /// prefix are its own, every other one is a Halo 2 template.
+    pub fn new_in(
+        game: Game,
+        key: TagKey,
+        root: &Block,
+        raw: &[(Vec<u8>, u32)],
+        own: Option<TagId>,
+        refs: &Refs,
+        payload: Option<&[u8]>,
+    ) -> Result<Self> {
         let mut lay = Lay {
             key: &key,
             own,
@@ -314,7 +329,7 @@ impl Built {
         for n in &tree.nodes {
             for (_, v) in &n.fields {
                 if let Value::Ref(k) = v
-                    && !is_halo1(k)
+                    && !game.owns(k)
                     && !templates.contains(k)
                 {
                     templates.push(k.clone());

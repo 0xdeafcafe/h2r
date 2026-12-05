@@ -91,7 +91,7 @@ Instance collision cannot join the structure BSP: Halo 2's surface and edge indi
 | `geometry::read_buffers`, `decode_mesh` | a resource's buffers, a mesh's vertices and parts |
 | `collision::read_blocks`, `decode`, `worst_plane_fit` | a BSP in Halo 2's layout; the largest ring-vertex distance from its surface's plane |
 
-What the import still needs before a Halo 3 level is a store level: `h1store::key` builds only `halo1\` keys and `h1store::bridge::Built::new` sorts every key not under `halo1\` into `templates`; both take the prefix as a parameter at slice 7. Until then `to_store` drops the pair's own keys from `templates`, leaving the material keys. Collision materials write Halo 2 global material 0 and keep Halo 3's index in `CollisionMaterial::global_material` for the sandbox slice.
+`to_store` builds the pair with `Built::new_in(Game::Halo3, ..)`: the `halo3\` keys (the pair's own and the material keys) are references to tags of the store, so `templates` is empty. Collision materials write Halo 2 global material 0 and keep Halo 3's index in `CollisionMaterial::global_material` for the sandbox slice.
 
 ## Rules and limits
 
