@@ -379,26 +379,29 @@ a frame. Test:
 
 The menu music fade's pacing is unchanged (a decision is with the owner).
 
-Expected next, the same data directory:
+Measured on lab-mac at f814f98936 (05a, `H2_OPT=2`, the same data
+directory, jobs 0079 to 0081; `scripts/load-phases.py`):
 
-- **First launch after the fix.** The file on disk carries the old
-  signature, so this boot still deletes the six slots and copies them, and
-  saves the file with the stable signature. `slot 2: direct, 59.7 MB in`
-  about 100 to 200 ms; `slot 5: direct, 213.9 MB in` a few seconds, about
-  210 MB by the host.
-- **Every launch after.** No `vfs: the title deleted` line;
-  `map_copy: slot 0: kept, ...shared.map`, `slot 1: kept,
-  ...single_player_shared.map`, `slot 2: kept, ...mainmenu.map`, `slot 3:
-  empty at boot`, `slot 4: kept, ...05a_deltaapproach.map`, `slot 5: kept,
-  ...05b_deltatowers.map`, each `ready at boot, no copy`; no `map_copy:
-  slot N: direct` line before gameplay; `copy_mb` near 0; menu to gameplay
-  about 11 s (open 0.4 s, the music fade about 8.5 s, activation 2.1 s).
+| Run | Launch to first tick | First present | Copy window (frame reads) | Activate | Menu to gameplay |
+|---|---|---|---|---|---|
+| first after the fix (0079) | 6.95 s | 1.11 s | 12.66 s (22.3 MB) | 2.07 s | 15.16 s |
+| second (0080) | 3.32 s | 2.08 s, the menu | 5.85 s (6.6 MB) | 2.12 s | 8.45 s |
+| third (0081) | 2.36 s | 1.34 s, the menu | 6.04 s (6.6 MB) | 2.01 s | 8.43 s |
+
+0079 still deletes the six slots (the old signature) and copies them, each
+by the host: `slot 2` 96 ms, `slot 0` 53 ms, `slot 1` 89 ms, `slot 4`
+101 ms, `slot 5` (05b, behind gameplay) 2656 ms. From 0080 on there is no
+`vfs: the title deleted` line, slots 0, 1, 2, 4 and 5 are `kept ... ready
+at boot, no copy`, and the first present is the menu itself
+(`first_present_s` equals `menu_end_s`): no launch loading screen. The
+copy window that remains (about 6 s) is the widget's music-fade pacing,
+with no copy in it.
 
 ```sh
 out=$TMPDIR/load-r4
-h2 lab bench --name "load r4: first" --host lab-mac --branch master \
-  --level 05a_deltaapproach --build-env H2_OPT=2 --to "$out"
-h2 lab bench --name "load r4: second" --host lab-mac --branch master \
-  --level 05a_deltaapproach --build-env H2_OPT=2 --to "$out"
-python3 scripts/load-phases.py "$out"/<id>...
+for n in first second third; do
+  h2 lab bench --name "load r4: $n" --host lab-mac --branch master \
+    --level 05a_deltaapproach --build-env H2_OPT=2 --to "$out"
+done
+python3 scripts/load-phases.py "$out"/*
 ```
