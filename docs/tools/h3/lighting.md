@@ -1,10 +1,10 @@
 # Halo 3 static lighting: the SH lightmap, and the bundle it becomes
 
-Status: Partly built. Per-pixel lighting (clusters and instances with a page) converts into a Halo 3 lightmap bundle, which the import writes and the native `rmsh` family draws through its parts' charts. The per-vertex data's decode and the probe constants are not read: those parts draw the bundle's mean light. The disc tests are written and compiled, not yet run.
+Status: Partly built (slice 5 of [import.md](import.md)). Per-pixel lighting (clusters and instances with a page) converts into a lightmap bundle that the native `rmsh` family draws through its parts' charts. Per-vertex SH and the probe constants are not decoded: those parts draw the bundle's mean light. The disc tests compile and have not run.
 Code: `crates/tools/h3convert/src/lighting.rs` (`convert`, `decode_pair`), `crates/formats/content/src/lightmap_bundle.rs` (`Basis::Halo3`, `ShPage`, `Chart`), `crates/formats/content/src/lightmap_bundle/irradiance.rs` (`Sample::irradiance`). Tests: `crates/tools/h3convert/src/lighting_tests.rs`, `crates/formats/content/src/lightmap_bundle/tests.rs`.
 Switch: none. The disc tests are the disc tier (`cargo xtask test --disc -p h3convert`).
 
-Halo 3 stores incident light per lightmap texel as linear SH a colour channel in world space, with the strongest light (the dominant light) stored as an intensity beside it. `static_per_pixel` reads it from two DXT5 texture arrays and the BSP's compression scales; `h3convert::lighting` decodes the same texels into a lightmap bundle ([gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md)), and one evaluator draws it. Slice 5 of [import.md](import.md).
+Halo 3 stores incident light per lightmap texel as linear SH a colour channel in world space, with the strongest light (the dominant light) stored as an intensity beside it. `static_per_pixel` reads it from two DXT5 texture arrays and the BSP's compression scales; `h3convert::lighting` decodes the same texels into a lightmap bundle ([gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md)), and one evaluator draws it.
 
 ```mermaid
 flowchart LR
@@ -93,6 +93,8 @@ Each slot is its own material in the `sbsp`, so a section that mixes charts need
 | The per-pixel, per-vertex and unlit counts above | **V** (script) | the same test |
 
 ## Not verified
+
+Rolled up in [import.md](import.md), "What's left".
 
 - The disc tests have not run; the decode's plausibility (band 0 positive, the dominant light non-negative) is what `disc_guardian_lighting_bundle_writes_and_reads_back` prints.
 - Which constant takes which tag scale, beyond the dominant's being the largest.

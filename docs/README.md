@@ -459,17 +459,17 @@ follow [meta/docs-style.md](meta/docs-style.md).
 
 ## Halo 3 (`tools/h3/`)
 
-- [import.md](tools/h3/import.md): design: one Halo 3 (Xbox 360) map, Guardian first, imported into the tag store under `halo3\`, drawn with natively ported Halo 3 materials, lit by its SH lighting through the lightmap bundle, with Halo 2 fog and an XMA2 decoder of our own; the slices
-- [map-format.md](tools/h3/map-format.md): `h3map`, the cache map reader: disc partition, header, sections, tag index and names, `zone` resources and `play` pages from a map or its shared maps (built)
-- [tags.md](tools/h3/tags.md): typed tag definitions for 22 groups (`bitm`, `sbsp`, `sLdT`, `scnr`, `mode`, `rm*`, `pixl`, `vtsh`, `skya`, `coll`, `phmo`, `scen`, `lsnd`, `snd!`, `ugh!`, `snde`) as text files, read into named values and written back to the same bytes (built; disc tier not yet run)
-- [materials.md](tools/h3/materials.md): Guardian's four material families (`rmsh`, `rmtr`, `rmd `, `rmhg`): option census, templates, entry points, what the commonest shader computes and what the WGSL ports need; `pixl`/`vtsh` compiled shaders and string ids (tooling built, ports not)
-- [bitmaps.md](tools/h3/bitmaps.md): `h3map` reads a `bitm` image's pixels (datum, resource, segment, page), untiles them (Xenos 2D tiling, mip tail, word swap), and `h3-assets` converts them to Halo 2 `bitm` under `halo3\` (partly built: interleaved, array and volume images refused by name)
-- [lighting.md](tools/h3/lighting.md): Halo 3's SH lightmap (linear SH a channel in world space, a dominant light, 8 + 2 DXT5 slices decoded as pair sums times the BSP's scales), read from `static_per_pixel`, and `h3convert::lighting` writing it into a lightmap bundle (per-pixel part built; disc tier not yet run)
-- [scenario.md](tools/h3/scenario.md): a Halo 3 scenario as a Halo 2 one: starts, netgame flags, items through Halo 2's multiplayer collections and the starting equipment from the multiplayer placements through the sandbox rows, every unmapped placement or field a named error, the authored fog, the level entry under `halo3/levels/` reading its base map's copies of the shared tags, and its discovery (partly built; disc tier not yet run)
-- [objects.md](tools/h3/objects.md): Halo 3 scenery, machines, controls and the sky as Halo 2 `scen`, `mach`, `hlmt`, `coll`, `mode` and `sky ` tags placed by the scenario, static, every loss and the decals named (partly built; disc tier not yet run)
-- Notes: [2026-12-05-guardian-game-start.md](tools/h3/notes/2026-12-05-guardian-game-start.md) (headless boots of Guardian on the menu's and the base map's copies, items as collections), [2026-12-05-model-vertex-streams.md](tools/h3/notes/2026-12-05-model-vertex-streams.md) (the vertex buffer declarations of every Guardian render model, by slot)
-- [sound.md](tools/h3/sound.md): ambient sound: the acoustics palette's background sounds and environments, each `snd!` read through `ugh!`, decoded from XMA2 and stored as Xbox ADPCM, and each cluster naming its entry, outdoor or inside (partly built; not yet heard)
-- [geometry.md](tools/h3/geometry.md): `h3convert`, a Halo 3 structure BSP into a Halo 2 `sbsp`: render geometry from the lighting tag's resource with instances baked into clusters, collision in Halo 2's layout, a fresh MOPP, instanced collision as definitions and placements (built; disc tier not yet run)
+- [import.md](tools/h3/import.md): hub: one Halo 3 map (Guardian) into the tag store under `halo3\`; pipeline, slice status, the import CLI and the one "What's left" table (partly built)
+- [map-format.md](tools/h3/map-format.md): `h3map`, the cache map reader: partition, header, sections, tag index and names, `zone` resources and `play` pages (built)
+- [tags.md](tools/h3/tags.md): typed definitions for 22 groups as text files, read into named values and written back to the same bytes (built)
+- [bitmaps.md](tools/h3/bitmaps.md): `bitm` pixels untiled and converted to Halo 2 `bitm` (partly built: interleaved, array and volume images refused)
+- [geometry.md](tools/h3/geometry.md): `h3convert`: a structure BSP as a Halo 2 `sbsp`: render geometry, collision, fresh MOPP, instances, portals (built)
+- [lighting.md](tools/h3/lighting.md): the SH lightmap read from `static_per_pixel` and written into a lightmap bundle (per-pixel built, per-vertex not decoded)
+- [materials.md](tools/h3/materials.md): Guardian's four material families, compiled shaders, the stored material, the texture pack and the native standard `rmsh` pass (partly built)
+- [scenario.md](tools/h3/scenario.md): a scenario as a Halo 2 level: starts, flags, items through the sandbox rows, fog, level entry and discovery (built; Guardian plays)
+- [objects.md](tools/h3/objects.md): scenery, machines, controls, crates and the sky as Halo 2 objects, static, every loss named (partly built)
+- [sound.md](tools/h3/sound.md): ambient sound: palette loops and environments from XMA2 to Xbox ADPCM, named per cluster (partly built; not yet heard)
+- Notes: [2026-12-05-guardian-game-start.md](tools/h3/notes/2026-12-05-guardian-game-start.md) (headless boots of Guardian), [2026-12-05-model-vertex-streams.md](tools/h3/notes/2026-12-05-model-vertex-streams.md) (vertex buffer declarations by slot), [2026-12-05-rigid-vertex-encoding.md](tools/h3/notes/2026-12-05-rigid-vertex-encoding.md) (rigid vertices are unsigned)
 
 ## Halo 1 (`halo1/`)
 

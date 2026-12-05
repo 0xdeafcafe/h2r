@@ -1,6 +1,6 @@
 # Halo 3 bitmaps: pixels read from a map, converted to Halo 2 `bitm`
 
-Status: Partly built, slice 3 of [import.md](import.md). Plain 2D images and cube maps are read and converted; interleaved textures, arrays and volumes are refused by name. The tests were written and compiled (`cargo check -p h3map --tests`, `cargo check -p h3-assets --tests`) but not yet run.
+Status: Partly built (slice 3 of [import.md](import.md)). Plain 2D images and cube maps convert; interleaved textures, arrays and volumes are refused by name. The tests compile (`cargo check -p h3map --tests`, `cargo check -p h3-assets --tests`) and have not run.
 Code: `crates/tools/h3map/src/{bitmap,xenos,texel}.rs` (reader), `crates/tools/h3-assets/src/{bitmaps,store}.rs` (converter and store entry). Tests: `crates/tools/h3map/src/{bitmap_tests,xenos}.rs`, `crates/tools/h3-assets/src/tests.rs`.
 Switch: none. The disc tier is `cargo xtask test --disc -p h3map -p h3-assets`.
 
@@ -116,6 +116,8 @@ Halo 2 has no DXN or CTX1, so a normal map becomes A8R8G8B8 with x in red, y in 
 The maths is written from the layout and checked against Guardian's data. Blamite was read for names only; no code is copied.
 
 ## Not verified
+
+Rolled up in [import.md](import.md), "What's left".
 
 - The layout of interleaved textures (52 Guardian images, 2D and cube): offsets through the interleaved resource's required segment, with or without the image's `low_offset` and tile alternation by texture index, all decoded as noise.
 - Cube maps' smaller mip levels, and 2D mip tail levels from the fourth on: neither is read.

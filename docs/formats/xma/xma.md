@@ -1,6 +1,6 @@
 # XMA2 decoding
 
-Status: Partly built. Decodes mono, stereo and interleaved multi-stream audio; 5.1 is not checked on real data.
+Status: Partly built. Decodes mono, stereo and interleaved multi-stream audio; 5.1 is not checked on real data. Open items are in [import.md](../../tools/h3/import.md), "What's left".
 Code: `crates/formats/xma/src/lib.rs` (`decode`, `Decoder`). Tests: `crates/formats/xma/src` unit tests, `crates/formats/xma/tests/disc.rs`, `crates/formats/xma/tests/ffmpeg_oracle.rs`.
 Switch: none.
 

@@ -1,6 +1,6 @@
 # Halo 3 scenery, devices and sky as Halo 2 objects
 
-Status: Partly built. Scenery, machines, controls (as machines), crates (static) and the sky convert and are placed; decals, animation, device behaviour and crate physics are left out by name, and the disc tier has not been run.
+Status: Partly built (slice 8 of [import.md](import.md)). Scenery, machines, controls (as machines), crates and the sky convert and are placed, static or visible-only; Guardian plays with them. Man cannons and lifts do not push. Decals, animation, device behaviour and Halo 3 crate physics are left out by name. The disc tier has not been run in full.
 Code: `crates/tools/h3convert/src/objects.rs` (`convert_object`, `crate_physics`, `convert_sky`), `crates/tools/h3convert/src/model.rs` (`read`, `to_halo1`, `convert`), `crates/apps/cmd-h1/src/h3_store_level.rs` (`object_step`). Tests: `crates/tools/h3convert/src/objects_tests.rs`, `crates/tools/h3convert/src/model_tests.rs`, `crates/tools/h3convert/src/scenario_tests.rs`, `crates/apps/cmd-h1/src/h3_store_level_tests.rs`, `crates/apps/cmd-h1/src/h3_store_import_tests.rs`.
 Switch: none.
 
@@ -48,7 +48,7 @@ Each tag goes under `halo3\<Halo 3 path>` in its Halo 2 group. Two objects shari
 | A `rmhg`, `rmd `, `rmfl` or `rmw ` method is a transparent shader slot, the rest opaque | `model::transparent` |
 | Material `k` names `halo3\<render method path>.shad`, the placeholder copy of `shaders\invalid` the level step puts | `model::convert` |
 
-A skinned mesh, more than one compression record per mesh, and a part naming a material the model lacks are errors. Instanced meshes (`instance_placements`) are a named loss, and so is each mesh's vertex colour (the sky's) and PRT stream (the halogram's ambient occlusion): their shapes are checked ([geometry.md](geometry.md), "Render geometry"), their values not carried.
+A skinned mesh (Guardian's vine), more than one compression record per mesh, and a part naming a material the model lacks are errors. Instanced meshes (`instance_placements`) are a named loss, and so is each mesh's vertex colour (the sky's) and PRT stream (the halogram's ambient occlusion): their shapes are checked ([geometry.md](geometry.md), "Render geometry"), their values not carried.
 
 ### Crates
 
@@ -107,6 +107,8 @@ The losses of a tag the level reaches (a placed object, its model) would refuse 
 | Retail crate placements, palettes, `bloc`, `hlmt +0x20` and BSP physics slots | V, `objects_tests::disc_retail_crates_are_laid_out_as_the_conversion_writes_them` (`$H2_DISC`) |
 
 ## Not verified
+
+Rolled up in [import.md](import.md), "What's left".
 
 - The disc tier: Guardian's object, machine, crate and sky counts, and that every object converts.
 - That a biped stands on a converted crate's fixed body.

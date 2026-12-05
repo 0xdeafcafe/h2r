@@ -1,6 +1,6 @@
 # Halo 3 scenario as a Halo 2 level
 
-Status: Partly built. The scenario, the level entry, discovery, the authored fog, and the placed scenery, devices and sky ([objects.md](objects.md)) are built; the disc tier has not been run, and decals, instance physics and materials are later slices ([import.md](import.md), "Slices").
+Status: Built (slice 6 of [import.md](import.md)). Guardian enters, builds and plays under the `halo1` and `halo2` sandboxes: spawns, Slayer, items, HUD. Scoring an objective and a respawn are not recorded as checked. The disc tier has not been run in full.
 Code: `crates/tools/h3convert/src/scenario.rs` (`read`, `convert`), `crates/apps/cmd-h1/src/h3_store_level.rs` (`level`). Tests: `crates/tools/h3convert/src/scenario_tests.rs`, `crates/apps/cmd-h1/src/h3_store_level_tests.rs`, `crates/apps/cmd-h1/src/h3_store_import_tests.rs`.
 Switch: none. The level takes the `game.sandbox` setting like a Halo 1 level ([asset-store.md](../h1/asset-store.md)).
 
@@ -147,10 +147,13 @@ A step that cannot run refuses the level with a named error under the scenario's
 
 ## Not verified
 
-- A round on Guardian in each sandbox: spawn, pick up a mapped weapon, score an objective, respawn. A headless boot of a hand-made equivalent of the entry and items (`beavercreek`'s variants but its sounds, items naming the collections) reaches gameplay with the biped spawned, the HUD joined (142 widgets, 2 HUDs), the rules running and 13 weapons and 10 equipment placed ([notes/2026-12-05-guardian-game-start.md](notes/2026-12-05-guardian-game-start.md)).
+Rolled up in [import.md](import.md), "What's left".
+
+- A full round on Guardian in each sandbox: spawn, pick up a mapped weapon, score an objective, respawn. A headless boot of a hand-made equivalent of the entry and items (`beavercreek`'s variants but its sounds, items naming the collections) reaches gameplay with the biped spawned, the HUD joined (142 widgets, 2 HUDs), the rules running and 13 weapons and 10 equipment placed ([notes/2026-12-05-guardian-game-start.md](notes/2026-12-05-guardian-game-start.md)).
 - A build on `beavercreek`'s sound gestalt and sounds.
 - What Guardian's `player_starting_profile` holds, so whether it writes a starting equipment entry; with none, a player starts with no weapon on a variant that leaves the map's default.
 - Whether `beavercreek`'s first elements carry values Guardian should not have.
+- An unmapped guest read at pc `0x00318c10` (and `0x001ee43d` under `halo1`) reading `0xd3`; its cause is not known.
 
 ## Related
 

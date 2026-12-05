@@ -1,6 +1,6 @@
 # Xenos shader microcode
 
-Status: Built. Decodes and prints every instruction kind; the literal-constant table is read only in its one-entry form.
+Status: Built. Decodes and prints every instruction kind; the literal-constant table is read only in its one-entry form. Open items are in [import.md](../../tools/h3/import.md), "What's left".
 Code: `crates/formats/xenos-ucode/src/lib.rs` (`Program::decode`, `Program`'s `Display`), `container.rs` (`Container`). Tests: `crates/formats/xenos-ucode/src/tests.rs`; disc tier in `crates/tools/h3map/src/shader_tests.rs`.
 Switch: none.
 

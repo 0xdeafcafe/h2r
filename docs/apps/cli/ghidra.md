@@ -68,7 +68,7 @@ It writes `key=value` counts (functions created, names set, signatures, comments
 
 ## Halo 3 executable
 
-The Xbox 360 `default.xex` of Halo 3 is a second program in the same Ghidra install, with its own project `h3` in `disc/ghidra/h3`. `scripts/setup-ghidra.sh` builds the XEXLoaderWV extension for the pinned Ghidra 12.1.4 and installs it beside the XBE loader. It has no release for 12.1.4, so the script builds the source of its 12.1.3 release (a pinned commit, checked by sha256) with Ghidra's own gradle wrapper (`-PGHIDRA_INSTALL_DIR`).
+The Xbox 360 `default.xex` of Halo 3 is the spec for the native ports ([import.md](../../tools/h3/import.md)). It is a second program in the same Ghidra install, with its own project `h3` in `disc/ghidra/h3`. `scripts/setup-ghidra.sh` builds the XEXLoaderWV extension for the pinned Ghidra 12.1.4 and installs it beside the XBE loader. It has no release for 12.1.4, so the script builds the source of its 12.1.3 release (a pinned commit, checked by sha256) with Ghidra's own gradle wrapper (`-PGHIDRA_INSTALL_DIR`).
 
 | Command | Does |
 |---|---|

@@ -1,6 +1,6 @@
 # Halo 3 cache maps: container, tags and resource pages
 
-Status: Built for slice 1 of [import.md](import.md) (container, tag index, names, zone and play, pages). Tag contents are typed in [tags.md](tags.md).
+Status: Built (slice 1 of [import.md](import.md)): container, tag index, names, zone and play, pages. Tag contents are [tags.md](tags.md).
 Code: `crates/tools/h3map/src` (`H3Map::open`, `disc::open_map`, `resource::MapSet`), with `crates/formats/xiso` (`FileSlice`). Tests: `crates/tools/h3map/src/tests.rs`.
 Switch: none. The disc tests are the disc tier (`cargo xtask test --disc -p h3map`); they read `H3_ISO`, or `disc/halo3.iso` in the main checkout, and skip without it.
 
@@ -94,6 +94,8 @@ A level's `play` names the shared maps its pages use; `disc::open_set` opens tho
 Field layouts were re-derived from the retail files. Assembly's retail Halo 3 plugins and Blamite were read for names only; no code is copied. Leaked-build sources and blam-tags' Xbox 360 cache code are not used.
 
 ## Not verified
+
+Rolled up in [import.md](import.md), "What's left".
 
 - The meaning of the page flags, the segment's last four bytes, the resource entry's flags, three words and the definition fixups (`+0x34`), and the page salt.
 - That a tag's extent is its size: it includes padding to the next tag.

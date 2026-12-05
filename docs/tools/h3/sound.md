@@ -1,6 +1,6 @@
 # Halo 3 ambient sound in the Halo 2 engine
 
-Status: Partly built. Slice 9 of [import.md](import.md): Guardian's acoustics palette converts (two background loops, their sounds, two sound environments) and each cluster names its entry; not yet heard in game.
+Status: Partly built (slice 9 of [import.md](import.md)). Guardian's acoustics palette converts (two background loops, their sounds, two sound environments) and each cluster names its entry. Not yet heard in game.
 Code: `crates/tools/h3map/src/sound.rs` (`snd!` through `ugh!`), `crates/tools/h3-assets/src/sounds.rs` (decode, encode, store), `crates/tools/h3convert/src/acoustics.rs` (palettes and clusters), `sounds()` in `crates/apps/cmd-h1/src/h3_store_import.rs`. Tests: `crates/tools/h3map/src/sound_tests.rs`, `crates/tools/h3-assets/src/sounds_tests.rs`, `crates/tools/h3convert/src/acoustics_tests.rs`, `scenario_tests.rs`.
 Switch: none.
 
@@ -112,6 +112,8 @@ At 72 bytes per stereo 64-frame block, a loop sound stores about 1.7 MB (`gaurdi
 | Conversion on invented sounds | Test | `sounds_tests.rs`, `acoustics_tests.rs`, `scenario_tests.rs` |
 
 ## Not verified
+
+Rolled up in [import.md](import.md), "What's left".
 
 - Heard in game: the loop seam and the indoor change.
 - Where XMA playback starts (the decoded length against the sample size; [xma.md](../../formats/xma/xma.md), "Not verified").

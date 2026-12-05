@@ -1,8 +1,8 @@
 # Halo 3 tag definitions: typed groups read from a map
 
-Status: Built for slice 2 of [import.md](import.md), for 18 groups, and slice 9's four sound groups ([sound.md](sound.md)). The round trip is proved on Guardian by the disc tier (`cargo xtask test --disc -p h3map`).
+Status: Built (slice 2 of [import.md](import.md)): 18 groups, plus the four sound groups of [sound.md](sound.md). The round trip is proved on Guardian by the disc tier (`cargo xtask test --disc -p h3map`).
 Code: `crates/tools/h3map/src/def.rs` (definitions), `crates/tools/h3map/src/tag.rs` (read and write), definition files in `crates/tools/h3map/src/defs/`. Tests: `crates/tools/h3map/src/tag_tests.rs`.
-Switch: none. The disc tests are the disc tier (`cargo xtask test --disc -p h3map`).
+Switch: none.
 
 `h3map` turns a tag's bytes into a tree of named values and back. A definition file names every field of a group's root struct and of each block's element, with its offset and type; `H3Map::read_typed` follows every block and data pointer and decodes each struct by its definition. The tree writes back to the byte ranges it was read from.
 
@@ -125,6 +125,8 @@ The scenario definition has no netgame flag or netgame equipment block: the plug
 | Definitions tile, parse errors, reading and writing on invented memory | Test | `crates/tools/h3map/src/tag_tests.rs` |
 
 ## Not verified
+
+Rolled up in [import.md](import.md), "What's left".
 
 - The disc tier ran only as a script against the file (the checks above), not as the Rust tests.
 - `pixl` and `vtsh` are in the round-trip test but not in the script check of the 16 groups above; their blocks were read by script for every Guardian shader ([materials.md](materials.md)). Run `cargo xtask test --disc -p h3map` first.

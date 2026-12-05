@@ -1,6 +1,6 @@
 # Halo 3 structure geometry and collision into a Halo 2 `sbsp`
 
-Status: Built for slice 4 of [import.md](import.md); the disc tests pass (`cargo xtask test --disc -p h3convert`). The lighting (slice 5) is a lightmap bundle of its own ([lighting.md](lighting.md)); material families (slice 11) are not in it.
+Status: Built (slices 4 and 7 of [import.md](import.md)); the disc tests pass (`cargo xtask test --disc -p h3convert`). Lighting is a bundle of its own ([lighting.md](lighting.md)); materials are [materials.md](materials.md).
 Code: `crates/tools/h3convert/src` (`structure::convert`, `Converted::to_store`; `geometry`, `collision`, `visibility`, `readback`), with `h3map::resource::MapSet::read_resource`; the offline view `crates/tools/h3convert/examples/h3_geometry_view.rs`. Tests: `crates/tools/h3convert/src/tests.rs`, `crates/tools/h3convert/src/render_geometry_tests.rs`, `crates/tools/h3convert/src/visibility_tests.rs`, `crates/tools/h3map/src/tests.rs`.
 Switch: none. The disc tests are the disc tier (`cargo xtask test --disc -p h3convert`).
 
@@ -181,7 +181,7 @@ The six planes are appended to the structure collision BSP's planes after the MO
 | `readback::collision_triangles`, `point_triangle` | a collision BSP's surfaces fanned into triangles; a point's distance from a triangle |
 | `collision::read_blocks`, `decode`, `decode_counted`, `worst_plane_fit` | a BSP in Halo 2's layout; the largest ring-vertex distance from its surface's plane |
 
-`to_store` builds the pair with `Built::new_in(Game::Halo3, ..)`: the `halo3\` keys (the pair's own and the material keys) are references to tags of the store, so `templates` is empty. Until the material families of slice 11, `h2 import halo3` puts a copy of Halo 2's `shaders\invalid` under each material key ([scenario.md](scenario.md), "The import's level step"). `CollisionMaterial` keeps Halo 3's index and name beside the Halo 2 index the writer computes.
+`to_store` builds the pair with `Built::new_in(Game::Halo3, ..)`: the `halo3\` keys (the pair's own and the material keys) are references to tags of the store, so `templates` is empty. A material no native family covers gets a copy of Halo 2's `shaders\invalid` under its key ([scenario.md](scenario.md), "The import's level step"; [materials.md](materials.md)). `CollisionMaterial` keeps Halo 3's index and name beside the Halo 2 index the writer computes.
 
 ## Rules and limits
 
@@ -189,7 +189,7 @@ The six planes are appended to the structure collision BSP's planes after the MO
 - Halo 3 part types are not mapped; a part's Halo 2 kind comes from its render method's group (`rmd ` decal, `rmhg` transparent, others opaque).
 - The sphere flood (mode 1, lights and small views) crosses a portal only when the sphere straddles its plane, so it does not reach an extra cluster through the link faces.
 - The background sound and sound environment palettes and each cluster's entries are the BSP's acoustics ([sound.md](sound.md)); the ambience and reverb sound clusters are the writer's one each. No decorators, water or per-vertex lighting.
-- The `ltmp` has every cluster unlit; slice 5 writes the SH data.
+- The `ltmp` has every cluster unlit; the SH data is the lightmap bundle ([lighting.md](lighting.md)).
 
 ## Evidence
 
@@ -213,12 +213,14 @@ The six planes are appended to the structure collision BSP's planes after the MO
 
 ## Not verified
 
-- That Halo 3's portal plane index names the structure collision BSP's planes and that its back cluster is behind the plane: the conversion refuses a polygon off its plane, and `disc_guardian_s_portals_reach_every_cluster` checks the winding; not yet seen drawn on a running game.
+Rolled up in [import.md](import.md), "What's left".
+
+- That Halo 3's portal plane index names the structure collision BSP's planes and that its back cluster is behind the plane: the conversion refuses a polygon off its plane, and `disc_guardian_s_portals_reach_every_cluster` checks the winding. Guardian plays with its portals drawn.
 - That no view culls a link face by distance: the flood culls a portal whose nearest corner is past the frustum's `+0x88` distance when its `+0x84` byte is set, and a link face's corners are the grown world box's.
-- That bipeds and vehicles stand on instance floors in the game: the type 2 key's path (`0x001eea50`, `0x001ef3e0`, `0x001ef950`) is read from the lifted code, and the slot's place (`+0xb0`) from the engine's `[definition + 0xb4]` collection and its `+0x40` tree, not from a retail `sbsp` dump. The 13-bit field retail type 2 keys carry at `key >> 16` ([mopp.md](../../formats/mopp/mopp.md), "Keys") is written zero; nothing on that path reads it. `sbsp+0x140` bytes `+0x38`, `+0x4c` to `+0x58` and a definition's `+0x68` and `+0xb8` on are left zero. The slot test reads the written blocks back with `mopp::query_aabb` and `h1convert::query` (the models the engine's own tests use); the engine's query is guest ABI over a guest image.
+- Vehicles on instance floors (a biped stands on them in game): the type 2 key's path (`0x001eea50`, `0x001ef3e0`, `0x001ef950`) is read from the lifted code, and the slot's place (`+0xb0`) from the engine's `[definition + 0xb4]` collection and its `+0x40` tree, not from a retail `sbsp` dump. The 13-bit field retail type 2 keys carry at `key >> 16` ([mopp.md](../../formats/mopp/mopp.md), "Keys") is written zero; nothing on that path reads it. `sbsp+0x140` bytes `+0x38`, `+0x4c` to `+0x58` and a definition's `+0x68` and `+0xb8` on are left zero. The slot test reads the written blocks back with `mopp::query_aabb` and `h1convert::query` (the models the engine's own tests use); the engine's query is guest ABI over a guest image.
 - Halo 3's `slip` and `plane negated` flag meanings (Assembly's names).
 - The Halo 3 to Halo 2 material table: its Halo 3 names are not read from Guardian yet; the disc test prints them and names any the table lacks.
-- The lightmap coordinate format (unsigned against signed normalised) and what each coordinate addresses; slice 5 checks them against the lighting data.
+- The lightmap coordinate format (unsigned against signed normalised) and what each coordinate addresses; [lighting.md](lighting.md) reads them against the lighting data.
 - The sbsp's `render_geometry_zone_asset_datum_2` names the slot after an empty one; it is not used.
 - The surface's last byte; the leaf's second byte.
 - Halo 3 part types and transparent sorting.

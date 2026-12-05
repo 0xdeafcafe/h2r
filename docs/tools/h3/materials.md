@@ -1,6 +1,6 @@
 # Halo 3 materials: Guardian's four families, and what a port needs
 
-Status: Partly built. The spec tooling is built: shader tags read, microcode disassembled ([xenos-ucode.md](../../formats/xenos-ucode/xenos-ucode.md)), family census. One native family is built, `rmsh` standard (albedo and SH diffuse, no specular or reflections); the other option sets and families (slice 11 of [import.md](import.md)) draw the placeholder. Not yet seen in the game or against a retail capture.
+Status: Partly built (slice 11 of [import.md](import.md)). Spec tooling is built: shader tags read, microcode disassembled ([xenos-ucode.md](../../formats/xenos-ucode/xenos-ucode.md)), family census. One native family draws, `rmsh` standard (albedo and SH diffuse; no specular, environment maps or dynamic lights). Its surfaces render too dark against retail (open). Every other option set and family, and most materials, draw the placeholder. Not matched against a retail capture.
 Code: `crates/tools/h3map/src/material.rs` (`census`), `crates/tools/h3map/src/shader.rs` (`H3Map::compiled_shaders`, `Compiled::text`), `crates/tools/h3map/src/defs/{pixl,vtsh}.txt`, `H3Map::string_id`; `crates/tools/h3convert/src/shader.rs` (`family`, `stored`, `Chart`), `crates/formats/tags/src/h3_shader.rs` (`Halo3Shader`), `crates/apps/cmd-h1/src/h3_store_level.rs` (`halo3_shader`), `crates/rewrites/native-render/src/h3/` (`standard.wgsl`, `world.rs`, `reference.rs`), `crates/extensions/game-render/src/native_world_glue.rs` (`Drawn::Halo3`, `halo3_bundle`). Tests: `crates/tools/h3map/src/shader_tests.rs`, `crates/tools/h3convert/src/{shader_tests,render_tests}.rs`, `crates/formats/tags/src/shader_tests.rs` (`h3_shader_group_switch`), `crates/rewrites/native-render/tests/h3_world.rs`.
 Switch: none. The disc tests are the disc tier (`cargo xtask test --disc -p h3map -p h3convert`).
 
@@ -179,12 +179,14 @@ Culling is off and depth writes `LessEqual`, as Halo 1's world families.
 
 ## Not verified
 
+Rolled up in [import.md](import.md), "What's left".
+
 - The disc tests have run only as a Python mirror of the code against the file, not as the Rust tests.
 - The string-id set table is from Assembly's retail description; only Guardian's names were checked.
 - Which decal materials the level places (`decs` is not typed).
 - The two interpolators the lighting pass multiplies and adds are read as fog from their use, not from the vertex shader.
 - The standard family's albedo arm (**S**): the detail multiplier 4.59479 and the order of base, detail and `albedo_color`. `disc_the_common_rmsh_static_pixel_shaders_disassemble` prints the albedo entry point to check them.
 - The curve of an image whose `curve` is `unknown` (read as gamma 2), and that the fetch's gamma follows the image's curve.
-- Guardian draws darker than a retail capture: `disc_guardian_renders_through_the_standard_family` prints each native material's `albedo_color`, its maps' mean texels before and after their curve, and the bundle's mean light, which locate the loss.
+- Open: Guardian draws darker than a retail capture: `disc_guardian_renders_through_the_standard_family` prints each native material's `albedo_color`, its maps' mean texels before and after their curve, and the bundle's mean light, which locate the loss.
 - Exposure (**S**): `h3::world::EXPOSURE` is 1, not the camera's `g_exposure`; the output's `sqrt` follows `ldr_gamma2` into Halo 2's frame.
 - Culling: Halo 3's cull mode per material is not read.
