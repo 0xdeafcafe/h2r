@@ -133,11 +133,11 @@ fn field_problem(ui: &Ui, issue: &Issue, resolution: &mut Option<Apply>) {
     ui.text_wrapped(&issue.text);
     if issue.kind == Kind::Mismatch && let Some(at) = issue.at {
         let _id = ui.push_id(at as usize);
-        if controls::ghost(ui, "Take the game's value", "Take the game's value") {
+        if controls::ghost(ui, "Take the game's value", "take") {
             *resolution = Some(Apply::Take(at));
         }
         ui.same_line();
-        if controls::ghost(ui, "Overwrite", "Overwrite") {
+        if controls::ghost(ui, "Overwrite", "overwrite") {
             *resolution = Some(Apply::Overwrite(at));
         }
     }
@@ -1550,7 +1550,7 @@ mod tests {
                 .size([580.0, 780.0], dear_imgui_rs::Condition::Always)
                 .build(|| draw(ui, &fonts, &mut app, &mut state));
             let items = crate::probe::items();
-            for label in ["Take the game's value", "Overwrite"] {
+            for label in ["Take the game's value###take", "Overwrite###overwrite"] {
                 assert_eq!(
                     items.iter().any(|item| item.label == label),
                     marked,

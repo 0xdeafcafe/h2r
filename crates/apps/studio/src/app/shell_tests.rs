@@ -575,6 +575,12 @@ fn every_undo_button_runs_undo_doc() {
             if label.ends_with("##px-undo") || label.ends_with("##px-redo") {
                 continue;
             }
+            // The script editor's AI Undo puts back the draft's text from
+            // before the AI's change; the draft is not compiled into the
+            // map yet, so no document's undo stack holds it.
+            if label.ends_with("##script-ai-undo") {
+                continue;
+            }
             *buttons += 1;
             // What the `if` that draws it does, to the line that closes it.
             let line = source[..at].rfind('\n').map_or(0, |n| n + 1);

@@ -1387,6 +1387,12 @@ impl Studio {
                 let viewport = &mut self.viewport;
                 let play = &mut self.play;
                 let map_visible = map_is_visible(app);
+                // The picture's newest frame is taken here: the canvas
+                // shows the game only once it has one, and nothing else
+                // reads the ring before the Game panel draws.
+                if let Some(picture) = app.pairing.picture.as_mut() {
+                    picture.poll(std::time::Instant::now());
+                }
                 let engine_picture = play.show_engine_picture(app);
                 if map_visible {
                     let can_edit = game_view::editable(

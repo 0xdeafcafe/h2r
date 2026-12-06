@@ -43,7 +43,7 @@ pub(super) fn bsp_picker(ui: &Ui, app: &mut App, viewport: &mut ViewportView, ac
                     viewport.arm_volume();
                     ui.close_current_popup();
                 }
-                ui.set_item_tooltip("Draw the trigger volume, then choose Link BSPs in its Inspector.");
+                ui.set_item_tooltip("Draw the trigger volume, then choose Link BSPs in its Inspector");
             }
             ui.separator();
         }
