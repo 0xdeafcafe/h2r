@@ -1049,9 +1049,9 @@ mod tests {
     /// The weight the lab's lake view (job 0029: 05a, eye
     /// `[-289.7, -345, 62]` over the water at height 0, yaw 4.71, pitch
     /// -0.4) gives the water: the ray through the screen's centre meets it
-    /// at about 67 degrees, where Schlick's term is about 0.1, and the
-    /// water just below the camera is at F0. Only a ray within about 15
-    /// degrees of the horizon (75 degrees to the normal) reaches 0.24.
+    /// at about 67 degrees, where the boosted curve is about 0.4, and the
+    /// water just below the camera is near F0. A ray 15 degrees above the
+    /// horizon (75 degrees to the normal) reaches about 0.57.
     #[test]
     fn the_lab_lake_view_meets_the_water_at_its_weights() {
         let (yaw, pitch) = (4.71f32, -0.4f32);
@@ -1085,10 +1085,10 @@ mod tests {
         // The screen's centre: 62 / tan(0.4) ahead.
         let centre = at(62.0 / 0.4f32.tan());
         assert!((centre - schlick(90.0 - 0.4f32.to_degrees())).abs() < 2e-3, "{centre}");
-        assert!((0.08..0.13).contains(&centre), "{centre}");
-        assert!(at(60.0) < 0.03, "steep, near the camera: {}", at(60.0));
+        assert!((0.35..0.5).contains(&centre), "{centre}");
+        assert!(at(60.0) < 0.15, "steep, near the camera: {}", at(60.0));
         // 15 degrees above the water: 62 / tan(15 degrees) ahead.
         let far = at(62.0 / 15f32.to_radians().tan());
-        assert!((0.2..0.3).contains(&far), "{far}");
+        assert!((0.5..0.65).contains(&far), "{far}");
     }
 }

@@ -10,7 +10,7 @@ format: 1
 # layer and a low density make clouds volumes with soft rims, not cards.
 coverage: 0.35
 altitude: 600.0
-thickness: 900.0
+thickness: 1000.0
 density: 0.04
 
 # Drift across the weather map (world units a second, x and y), how much the
@@ -19,25 +19,25 @@ density: 0.04
 # sets `stretch` along the wind and `curl`).
 wind: [3.5, 1.1]
 detail: 0.6
-cloud_type: 0.6
+cloud_type: 0.7
 style: 0.0
 curl: 0.4
 
 # The world units one tile of each noise spans: the shape sets a cloud's
 # billows, the detail its torn rims, the weather map where the clouds are.
 shape_size: 1300.0
-detail_size: 170.0
+detail_size: 220.0
 weather_size: 24000.0
 
 # The sun on the clouds and the sky's fill (and its share at a cloud's base).
-# The map's sky cube gives the sky's fill, the sun's colour and (without the
-# Dynamic lighting's sun) its direction: the tint, the fill and this azimuth
-# and elevation (degrees) hold where it is not drawn. The strength always
-# scales the sun.
+# The map's sky cube gives the sky's fill (`ambient` holds where it is not
+# drawn); the sun is this tint, strength, azimuth and elevation (degrees)
+# unless the Dynamic lighting's sun runs. `render.clouds` reports the sky
+# cube's brightest patch (`sky.cube.lobe`) to aim the azimuth by.
 sun_tint: [1.0, 0.95, 0.88]
 sun_strength: 1.0
 ambient: [0.4, 0.45, 0.55]
-ambient_bottom: 0.7
+ambient_bottom: 0.5
 sun_azimuth_deg: 40.0
 sun_elevation_deg: 45.0
 

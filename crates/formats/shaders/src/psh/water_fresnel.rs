@@ -9,7 +9,7 @@
 //! over the pass's own colour by Schlick's Fresnel term:
 //!
 //! ```text
-//! colour.rgb = mix(retail.rgb, mirror.rgb, F)    F = F0 + (1 - F0) (1 - cos)^5
+//! colour.rgb = mix(retail.rgb, mirror.rgb, F)    F = F0 + (1 - F0) (1 - cos)^k
 //! ```
 //!
 //! `cos` is the angle between the eye ray through the fragment and the
@@ -27,19 +27,25 @@
 /// and a stereo program's eye rows (`vsh::EYE_VIEWS_BINDING`).
 pub const BINDING: u32 = 3;
 
-/// Water's reflectance seen straight on: about 2 percent.
-pub const WATER_F0: f32 = 0.02;
+/// The reflectance seen straight on, art-directed (physical water is 0.02).
+pub const WATER_F0: f32 = 0.04;
+
+/// The exponent of the curve (physical Schlick's is 5). With
+/// [`WATER_F0`] it gives about 0.06 at 30 degrees, 0.36 at 65, 0.50 at
+/// 72, 0.84 at 85: a player above a lake sees the cliffs. The WGSL's
+/// `XPS_MIRROR_K` is this value (`the_wgsl_takes_the_curves_exponent`).
+pub const WATER_K: f32 = 2.0;
 
 /// How far the bump's texel tilts the normal: its signed `rg` times this
 /// are the normal's world x and y over z 1.
 pub const TILT: f32 = 0.5;
 
-/// Schlick's Fresnel term for reflectance `f0` at the cosine `cos` of the
-/// angle to the normal (clamped to 0..1).
+/// The Fresnel term, Schlick's form with the exponent [`WATER_K`]:
+/// `f0 + (1 - f0) (1 - cos)^k`, for the cosine `cos` of the angle to the
+/// normal (clamped to 0..1).
 pub fn schlick(f0: f32, cos: f32) -> f32 {
     let m = 1.0 - cos.clamp(0.0, 1.0);
-    let m2 = m * m;
-    f0 + (1.0 - f0) * m2 * m2 * m
+    f0 + (1.0 - f0) * m.powf(WATER_K)
 }
 
 /// [`BINDING`]'s bytes: three rows, each a row of the pixel-to-eye-ray
@@ -130,6 +136,8 @@ pub fn eye_rows(x: [f32; 4], y: [f32; 4], w: [f32; 4], c10: [f32; 4], c11: [f32;
 /// the fragment's pixel; the module sets `xps_mirror_refl` and
 /// `xps_mirror_bump` at the marked stage.
 pub const WGSL: &str = r#"
+const XPS_MIRROR_K: f32 = 2.0;
+
 struct XpsMirror {
     // xyz: the rows taking (pixel.x, pixel.y, 1) to the eye ray's world
     // direction. w: F0, 1 where the weight applies, the bump's tilt.
@@ -147,9 +155,8 @@ fn xps_mirror_weight(p: vec2f, bump: vec2f) -> f32 {
     let n = normalize(vec3f(bump * xps_mirror.k2.w, 1.0));
     let c = clamp(abs(dot(d, n)) / max(length(d), 1e-20), 0.0, 1.0);
     let m = 1.0 - c;
-    let m2 = m * m;
     let f0 = xps_mirror.k0.w;
-    return f0 + (1.0 - f0) * m2 * m2 * m;
+    return f0 + (1.0 - f0) * pow(m, XPS_MIRROR_K);
 }
 
 fn xps_mirror_blend(color: vec4f, p: vec2f) -> vec4f {
@@ -172,21 +179,31 @@ mod tests {
         assert!((schlick(WATER_F0, 1.0) - WATER_F0).abs() < 1e-7);
         assert!((schlick(WATER_F0, 0.0) - 1.0).abs() < 1e-6);
         let at = |deg: f32| schlick(WATER_F0, deg.to_radians().cos());
-        let curve: Vec<f32> = [0.0, 30.0, 45.0, 60.0, 75.0, 85.0, 89.0].iter().map(|&d| at(d)).collect();
+        let curve: Vec<f32> = [0.0, 30.0, 45.0, 60.0, 65.0, 72.0, 75.0, 85.0, 89.0].iter().map(|&d| at(d)).collect();
         assert!(curve.windows(2).all(|w| w[0] < w[1]), "rises with the angle: {curve:?}");
-        assert!(at(45.0) < 0.05, "a steep view stays near retail: {}", at(45.0));
-        assert!(at(85.0) > 0.6, "a grazing view nearly mirrors: {}", at(85.0));
+        // The art-directed targets: dark when steep, the cliffs from a
+        // shore's height, nearly a mirror at grazing.
+        assert!((0.04..0.07).contains(&at(30.0)), "{}", at(30.0));
+        assert!((0.33..0.40).contains(&at(65.0)), "{}", at(65.0));
+        assert!((0.47..0.58).contains(&at(72.0)), "{}", at(72.0));
+        assert!((0.80..0.90).contains(&at(85.0)), "{}", at(85.0));
         // Out of range cosines clamp.
         assert_eq!(schlick(WATER_F0, 2.0), schlick(WATER_F0, 1.0));
         assert_eq!(schlick(WATER_F0, -1.0), schlick(WATER_F0, 0.0));
     }
 
+    /// The shader's exponent is the CPU's.
+    #[test]
+    fn the_wgsl_takes_the_curves_exponent() {
+        assert!(WGSL.contains(&format!("const XPS_MIRROR_K: f32 = {WATER_K:?};")));
+    }
+
     #[test]
     fn the_block_lays_its_rows_and_scalars_out_as_the_shader_reads_them() {
-        let b = Block { eye: [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]], f0: 0.02, on: true, tilt: 0.5 };
+        let b = Block { eye: [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]], f0: 0.04, on: true, tilt: 0.5 };
         let bytes = b.to_bytes();
         let f = |i: usize| f32::from_le_bytes(bytes[4 * i..4 * i + 4].try_into().unwrap());
-        assert_eq!((0..12).map(f).collect::<Vec<_>>(), [1.0, 2.0, 3.0, 0.02, 4.0, 5.0, 6.0, 1.0, 7.0, 8.0, 9.0, 0.5]);
+        assert_eq!((0..12).map(f).collect::<Vec<_>>(), [1.0, 2.0, 3.0, 0.04, 4.0, 5.0, 6.0, 1.0, 7.0, 8.0, 9.0, 0.5]);
         assert_eq!(f(7), 1.0);
         assert_eq!(Block::water(None).to_bytes()[28..32], 0f32.to_le_bytes(), "no rows: off");
     }
