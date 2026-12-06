@@ -41,7 +41,7 @@ A level `rmsh`, `rmtr` or `rmhg` a native family covers is stored under its own 
 | Offset | Field | From |
 |---|---|---|
 | `0x00` | `u16` family (1 standard, 2 terrain, 3 halogram) | group and picks (`h3convert::shader::family_for`) |
-| `0x02` | `u16` flags: bit `i` layer `i` draws its bump map, bit `4 + i` layer `i` drawn, `i` 0 to 3 (the layers run to the last drawn), bit 8 self-illuminated, bit 9 `illum_detail`, bit 12 alpha tested, bit 13 lit per vertex, bit 14 glass's alpha, bit 15 the edge fade | `bump_mapping`, `material_<i>`, `self_illumination`, `albedo`, `alpha_test`, the chart, `material_model=glass`, `edge_fade=simple` |
+| `0x02` | `u16` flags: bit `i` layer `i` draws its bump map, bit `4 + i` layer `i` drawn, `i` 0 to 3 (the layers run to the last drawn), bit 8 self-illuminated, bit 9 `illum_detail`, bit 10 `self_illum_times_diffuse`, bit 12 alpha tested, bit 13 lit per vertex, bit 14 glass's alpha, bit 15 the edge fade | `bump_mapping`, `material_<i>`, `self_illumination`, `albedo`, `alpha_test`, the chart, `material_model=glass`, `edge_fade=simple` |
 | `0x04` | `i32` lightmap page, -1 none | the key's chart |
 | `0x08` | `albedo_color` (terrain: `global_albedo_tint.x` in red, green, blue; 1 in alpha), 4 `f32` | `postprocess[0].float_constants` by the template's names |
 | `0x18` | blend map transform (scale x, y, offset x, y) | `blend_map`'s transform constant |
@@ -49,10 +49,11 @@ A level `rmsh`, `rmtr` or `rmhg` a native family covers is stored under its own 
 | `0x30 + 0x50 i` (`i` 0 to 2), `0x200` (layer 3) | layer `i`: base, detail, bump transforms (3 x 16 bytes); base, detail, bump keys (3 x `u64`); `diffuse_coefficient` | standard: `base_map`, `detail_map`, `bump_map`; terrain: `base_map_m_<i>`, `detail_map_m_<i>`, `bump_map_m_<i>`, `diffuse_coefficient_m_<i>` |
 | `0x120` | self-illumination: colour (4 `f32`), map and detail map transforms, their keys (2 x `u64`), intensity | `self_illum_color`, `self_illum_map`, `self_illum_detail_map`, `self_illum_intensity` |
 | `0x164` | `u32` blend mode ("Blend modes") | `postprocess[0].blend_mode` (+0x68) |
-| `0x168` | `u32` the albedo option (`tags::h3_shader::Albedo`: 0 default, 1 `constant_color`, 2 `two_detail`, 3 `color_mask`, 4 `two_change_color`) | `albedo` |
+| `0x168` | `u32` the albedo option (`tags::h3_shader::Albedo`: 0 default, 1 `constant_color`, 2 `two_detail`, 3 `color_mask`, 4 `two_change_color`, 5 to 8 the detail-mixing options, 9 `four_change_color`) | `albedo` |
 | `0x170` | albedo option: `albedo_color2`, `albedo_color3`, `neutral_gray`; second map and alpha test map transforms, their keys | `color_mask_map`, `detail_map2` or `change_color_map`, `alpha_test_map` |
 | `0x1d0` | glass: Fresnel coefficient, curve steepness, curve bias (3 `f32`) | `fresnel_coefficient`, `fresnel_curve_steepness`, `fresnel_curve_bias` |
 | `0x1dc` | the halogram's edge fade: edge tint, centre tint (2 x 3 `f32`), power | `edge_fade_edge_tint`, `edge_fade_center_tint`, `edge_fade_power` |
+| `0x1f8` | `self_illum_times_diffuse`'s blend (`f32`, flag bit 10) | `primary_change_color_blend` |
 
 A key is FNV-1a 64 of the lower-cased bitmap path (`tags::h3_shader::map_key`), from `postprocess[0].textures`. A material's key is its path plus `@page<p>` or `@vertex` (`h3convert::shader::Chart`): one slot per chart ([lighting.md](lighting.md), "Draw to chart"). The level step (`halo3_shader`) finds the `rmsh`, `rmtr` or `rmhg` by name (`h3convert::shader::find`) and writes the root. A built map carries no Halo 3 bitmap.
 
@@ -70,7 +71,9 @@ An object model's material (`h3convert::model::read`: placed scenery, weapons an
 | Maps | the level's texture pack, installed with the bundle (`h3::objects::install_level`); a material's group is made at its first draw in a level |
 | Pass | `H3Objects` in the objects' opaque slot (`ObjectStage`, `Pass::Objects`); the first person's after its layer 3 in the transparents slot (`Pass::FirstPerson`) |
 | Fragment | `standard.wgsl`'s, the batch's `params.y` 3: albedo and the probe's irradiance, then the world's exposure and tone curve |
-| Not drawn | `rmtr` and other families on objects; alpha-blended options (the family draws opaque); a multiview pass (logged once) |
+| Change colours | the object's four, as Halo 2 gives its own objects' shaders ("Change colours"); a material that reads them has a material group per colour set |
+| Blended | a material whose blend mode blends draws after the stage's opaque parts, with its blend and no depth write, in the order given (not in the sorted transparent list) |
+| Not drawn | `rmtr` and other families on objects; a multiview pass (logged once) |
 
 ## Object lighting
 
@@ -101,7 +104,7 @@ A map the pack cannot read (cube, array, interleaved, no pixels) is named in the
 
 ## The standard family
 
-Picks drawn (`h3convert::shader::STANDARD`): `albedo=default`, `constant_color`, `two_detail`, `color_mask`, `two_change_color`, `detail_blend`, `two_detail_overlay`, `two_detail_black_point` or `three_detail_blend`, `bump_mapping=standard`, `off` or `detail`, `alpha_test=none` or `simple`, `self_illumination=off`, `simple` or `illum_detail`, `blend_mode=opaque`, `additive`, `multiply`, `alpha_blend`, `double_multiply` or `pre_multiplied_alpha` ("Blend modes"), `parallax=off`, `simple` or `interpolated`; any `specular_mask`, `material_model`, `environment_mapping`. `bump_mapping=detail` draws its `bump_map` alone, parallax draws flat and `two_change_color` draws white change colours (`APPROXIMATED`, named in the import's losses). It covers the commonest set (27 level materials) and the other level sets with these picks.
+Picks drawn (`h3convert::shader::STANDARD`): `albedo=default`, `constant_color`, `two_detail`, `color_mask`, `two_change_color`, `four_change_color`, `detail_blend`, `two_detail_overlay`, `two_detail_black_point` or `three_detail_blend`, `bump_mapping=standard`, `off` or `detail`, `alpha_test=none` or `simple`, `self_illumination=off`, `simple`, `illum_detail` or `self_illum_times_diffuse`, `blend_mode=opaque`, `additive`, `multiply`, `alpha_blend`, `double_multiply` or `pre_multiplied_alpha` ("Blend modes"), `parallax=off`, `simple` or `interpolated`; any `specular_mask`, `material_model`, `environment_mapping`. `bump_mapping=detail` draws its `bump_map` alone and parallax draws flat (`APPROXIMATED`, named in the import's losses). It covers the commonest set (27 level materials), the other level sets with these picks, and every Spartan and Elite material on Riverworld. An object material no family covers is named in the import's errors with the pick that refuses it (`h3convert::model::read`).
 
 One forward pass a material (`native_render::h3::STANDARD`, CPU reference `h3::reference::shade`):
 
@@ -153,6 +156,19 @@ out   = sqrt(tone(clamp((diffuse + glow) * exposure, 0, 1)))
 
 The standard family draws one layer, so the glow's two maps take layer 1's base and detail slots of the batch (`h3::world::batch_uniform`); CPU reference `h3::reference::self_illumination`. `g_alt_exposure.x` is the camera's ("Exposure"), in the view group's camera block (`h3_camera.y`).
 
+`self_illum_times_diffuse` (`mp_masterchief`, the Spartan's `lights`) multiplies the glow by the albedo where the map's green is under 0.9, and mixes its colour toward the object's primary change colour ("Change colours"). The `lights` set's static_sh, slots 77 to 88 ([notes/2026-12-06-character-materials-evidence.md](notes/2026-12-06-character-materials-evidence.md)):
+
+```text
+si    = tfetch(self_illum_map, uv * self_illum_map_xform)                       77 (tf3)
+t     = max(si.g * 10 - 9, 0)                                                   79, 82 (c254.z 10, c253.x -9)
+tint  = self_illum_color * (1 - primary_change_color_blend)
+        + primary_change_color_blend * primary_change_color                     78, 80, 81
+glow  = ((1 - t) * albedo + t) * tint * self_illum_intensity * si.rgb           83 to 87
+out  += glow * g_alt_exposure.x                                                 88
+```
+
+`albedo` is the albedo entry point's, change colours and all. The batch says it with `illum.z` 2 and the blend in `illum.w`.
+
 ### Albedo options and alpha test
 
 Each option's albedo entry point (sets 113 `constant_color`, 125 `two_detail`, 126 `color_mask` in the variant dump), with `bd` = base times detail, linear:
@@ -164,8 +180,21 @@ Each option's albedo entry point (sets 113 `constant_color`, 125 `two_detail`, 1
 | `two_detail` | `bd * detail_map2 * 21.112095` (4.59479 squared), no `albedo_color` | `mul r8, r0, c255.xxxy`, `mul oC0, r7, r6` |
 | `color_mask` | `bd * 4.59479 * product over k (mask_k * color_k / neutral_gray + 1 - mask_k)`; `color_k` `albedo_color`, `albedo_color2`, `albedo_color3`, `mask` the `color_mask_map` texel | `mul r8, r7.x, c98`, `rcp c102`, `mad r8, r8, 1/gray, 1 - mask.x` |
 | `two_change_color` | `bd * 4.59479 * (cc.r * primary + 1 - cc.r) * (cc.g * secondary + 1 - cc.g)`, `cc` the `change_color_map` texel, no `albedo_color`; alpha `base.a * detail.a` | `mad r6.xyz, r4.x, c235, 1 - r4.x` (`primary_change_color`), `mul r4.yzw, r4.y, c100` and `add r4, 1 - r4.y, r4` (`secondary_change_color`) |
+| `four_change_color` | `bd * 4.59479 * product over k of (cc_k * color_k + 1 - cc_k)`, `cc` the map's red, green, blue (through its curve) and alpha (linear), `color_k` primary, secondary, tertiary, quaternary; no `albedo_color`; alpha `base.a * detail.a` | `add r9, -r10.zyxw, 1`, `mad r10.xyz, r10.x, c235, r9.z` (primary), `mad r9.xyz, r10.w, c100, r9.w` (secondary), `mad r8.xyz, r10.y, c101, r9.y` (tertiary), `mad r6.xyz, r10.z, c102, r9.x` (quaternary), the product at 26, 29, 30, 31 |
 
-`two_change_color` is the Spartan's armour and the first-person arms' metal (`efp_mp_arms_metal`; [notes/2026-12-06-riverworld-materials-evidence.md](notes/2026-12-06-riverworld-materials-evidence.md)). Its two colours are the object's change colours, set at run time, not tag values. They are not read: the family draws them white (`h3::reference::UNREAD_CHANGE_COLOURS`, logged once), which leaves `bd * 4.59479` untinted. They take `albedo_color2`'s and `albedo_color3`'s slots of the batch.
+`two_change_color` is the Spartan's armour and the first-person arms' metal (`efp_mp_arms_metal`; [notes/2026-12-06-riverworld-materials-evidence.md](notes/2026-12-06-riverworld-materials-evidence.md)); `four_change_color` the `mp_cobra` and `mp_intruder` armour ([notes/2026-12-06-character-materials-evidence.md](notes/2026-12-06-character-materials-evidence.md)). Their colours are the object's change colours, set at run time, not tag values ("Change colours"). The map is the second map (layer 2's base slot); the colours are the batch's `change_colors`.
+
+### Change colours
+
+A Halo 3 material on an object reads the object's change colours where Halo 2's own shaders do: the object's render-state record (`object_lighting::colours_at`, `0x0003dd10`) packs the body's change colours (the second half of the 12-byte colours at `body + body[+0x126]`, `body[+0x124]` bytes, `0x000bad50`) into colour slots 0 to 3 at the lighting's `+0x64`, its count at `+0x74`; vector inputs 42 to 45 unpack them, the default colour past the count (`scene_extract::layout::object_lighting::change_colours`). Slot 0 is the primary, 1 the secondary, 2 the tertiary, 3 the quaternary.
+
+| Draw | Colours from |
+|---|---|
+| A third-person object (`native_objects_glue/frame.rs`, `H3Draws::add`) | its published lighting copy and the inputs' defaults |
+| The first person (`FirstPersonNative::change_colours`) | the private record's lighting the first-person walk refreshed for the record's owner: the record's owner (the unit for the arms), as Halo 2's first-person shaders read them |
+| The sky, a structure part | white (`h3::reference::WHITE_CHANGE_COLOURS`); a structure material that reads them is logged once |
+
+The object pass puts them in the batch's `change_colors` (`h3::world::put_change_colours`), one material group per material and colour set (`h3::objects::GroupKey`) for a material that reads them (`h3::world::reads_change_colours`).
 
 The options that mix their detail maps by the base map's alpha (Valhalla's sky; templates `_1_`, `_6_`, `_9_`, `_5_` of `shaders\shader`), with `b` the base map, `d1` `detail_map`, `d2` `detail_map2`, `d3` the third map, colours linear; none reads `albedo_color` (`h3::reference::detail_albedo`):
 
@@ -336,7 +365,7 @@ Where every weight is 0 the family draws black and lights the interpolated norma
 | `environment_map` (any but none) | nothing |
 | `detail_bump_m_<i>` (three-material sets; the four-material sets sample none) | the layer's `bump_map_m_<i>` alone |
 
-`disc_the_level_rmtr_pixel_shaders_disassemble` (`h3map`) writes each level `rmtr` option set's albedo and static_per_pixel shaders to `$H3_RMTR_UCODE_OUT`. `disc_the_level_rmsh_variants_and_rmhg_pixel_shaders_disassemble` writes every other level `rmsh` option set's and the `rmhg` sets' to `$H3_VARIANTS_UCODE_OUT`: the spec for the variants still drawn as placeholders.
+`disc_the_level_rmtr_pixel_shaders_disassemble` (`h3map`) writes each level `rmtr` option set's albedo and static_per_pixel shaders to `$H3_RMTR_UCODE_OUT`. `disc_the_level_rmsh_variants_and_rmhg_pixel_shaders_disassemble` writes every other level `rmsh` option set's and the `rmhg` sets' to `$H3_VARIANTS_UCODE_OUT`: the spec for the variants still drawn as placeholders. `disc_the_character_materials_list_their_refusals_and_disassemble` (`h3convert`) lists every `objects\characters\` render method of `$H3_UCODE_MAP` (default `riverworld`) with its family or refusal, and writes the refused and `four_change_color` sets' albedo, static_per_pixel and static_sh shaders to `$H3_CHARACTER_UCODE_OUT`.
 
 ## In the world pass
 

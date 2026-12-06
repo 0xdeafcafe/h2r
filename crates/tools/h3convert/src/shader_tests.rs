@@ -36,12 +36,16 @@ fn the_standard_family_covers_the_commonest_level_set_and_names_what_it_refuses(
     );
     // Detail bump and parallax draw as plain bump and flat, named.
     assert!(approximations(&picks(&[])).is_empty());
-    for (c, o) in [("bump_mapping", "detail"), ("parallax", "simple"), ("parallax", "interpolated"), ("albedo", "two_change_color")] {
+    for (c, o) in [("bump_mapping", "detail"), ("parallax", "simple"), ("parallax", "interpolated")] {
         assert_eq!(family(&picks(&[(c, o)])), Ok(Family::Standard), "{c}={o}");
         assert_eq!(approximations(&picks(&[(c, o)])).len(), 1, "{c}={o}");
     }
+    // The change colours are the object's, read at its draw: drawn whole.
+    for (c, o) in [("albedo", "two_change_color"), ("albedo", "four_change_color"), ("self_illumination", "self_illum_times_diffuse")] {
+        assert_eq!(family(&picks(&[(c, o)])), Ok(Family::Standard), "{c}={o}");
+        assert!(approximations(&picks(&[(c, o)])).is_empty(), "{c}={o}");
+    }
     for (c, o) in [
-        ("albedo", "four_change_color"),
         ("self_illumination", "multilayer_additive"),
         ("parallax", "simple_detail"),
     ] {
@@ -140,6 +144,36 @@ fn a_stored_self_illumination_names_its_maps_and_values() {
     let keys: Vec<u64> = detail.shader.map_keys().collect();
     assert_eq!(keys, detail.bitmaps.iter().map(|p| tags::h3_shader::map_key(p)).collect::<Vec<_>>());
     assert_eq!(stored(Family::Standard, &picks(&[]), &params, Chart::None).shader.self_illum, None);
+    assert_eq!(s.times_diffuse, None, "simple is not times diffuse");
+}
+
+/// self_illum_times_diffuse (mp_masterchief's, the Spartan's lights): the
+/// map, colour and intensity as `simple`'s, and its
+/// primary_change_color_blend (0 where the template names none).
+#[test]
+fn a_stored_self_illumination_times_diffuse_keeps_its_blend() {
+    let mut params = Params {
+        floats: vec![
+            ("self_illum_color".into(), [1.0, 1.0, 1.0, 1.0]),
+            ("self_illum_intensity".into(), [2.5, 2.5, 2.5, 2.5]),
+            ("primary_change_color_blend".into(), [0.25, 0.25, 0.25, 0.25]),
+        ],
+        textures: vec![
+            ("base_map".into(), Some("a\\base".into()), None),
+            ("change_color_map".into(), Some("a\\cc".into()), None),
+            ("self_illum_map".into(), Some("a\\illum".into()), None),
+        ],
+        ..Default::default()
+    };
+    let over = picks(&[("albedo", "two_change_color"), ("self_illumination", "self_illum_times_diffuse")]);
+    assert_eq!(family(&over), Ok(Family::Standard));
+    let s = stored(Family::Standard, &over, &params, Chart::None).shader;
+    let glow = s.self_illum.clone().expect("self-illuminated");
+    assert_eq!((glow.detail, glow.intensity, glow.times_diffuse), (false, 2.5, Some(0.25)));
+    assert_eq!(glow.maps, [Some(tags::h3_shader::map_key("a\\illum")), None]);
+    assert_eq!(s.albedo, tags::h3_shader::Albedo::TwoChangeColor);
+    params.floats.retain(|(n, _)| n != "primary_change_color_blend");
+    assert_eq!(stored(Family::Standard, &over, &params, Chart::None).shader.self_illum.unwrap().times_diffuse, Some(0.0));
 }
 
 #[test]
@@ -180,7 +214,11 @@ fn a_stored_albedo_option_names_its_second_map_and_colours() {
     let cc = of(&[("albedo", "two_change_color")]);
     assert_eq!((cc.shader.albedo, cc.shader.second), (Albedo::TwoChangeColor, Some(tags::h3_shader::map_key("a\\cc"))));
     assert_eq!(family(&picks(&[("albedo", "two_change_color"), ("bump_mapping", "detail")])), Ok(Family::Standard));
-    for s in [&mask, &two, &constant, &cc] {
+    // four_change_color (mp_cobra, mp_intruder): the same map, its four
+    // channels the four colours.
+    let four = of(&[("albedo", "four_change_color")]);
+    assert_eq!((four.shader.albedo, four.shader.second), (Albedo::FourChangeColor, Some(tags::h3_shader::map_key("a\\cc"))));
+    for s in [&mask, &two, &constant, &cc, &four] {
         let keys: Vec<u64> = s.shader.map_keys().collect();
         assert_eq!(keys, s.bitmaps.iter().map(|p| tags::h3_shader::map_key(p)).collect::<Vec<_>>(), "bitmaps in map_keys order");
     }

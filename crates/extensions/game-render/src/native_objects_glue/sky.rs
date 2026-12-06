@@ -343,7 +343,13 @@ fn draw_h3(models: &Models, mem: &dyn GuestMemory, mode: TagId, sections: &[Sect
         };
         let probe = native_render::h3::objects::probe_at(origin);
         for &part in &section.h3 {
-            draws.push(native_render::h3::objects::Draw { key: (mode.0, section.index, part), palette: rows.clone(), probe });
+            // The sky is no object: its change colours are white.
+            draws.push(native_render::h3::objects::Draw {
+                key: (mode.0, section.index, part),
+                palette: rows.clone(),
+                probe,
+                change_colours: native_render::h3::reference::WHITE_CHANGE_COLOURS,
+            });
         }
     }
     if draws.is_empty() {

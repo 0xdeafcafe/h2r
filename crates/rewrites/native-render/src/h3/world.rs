@@ -212,7 +212,7 @@ pub fn atlas_texels(bundle: &Bundle) -> Option<(u32, u32, ShLevel)> {
     Some((width, height, level))
 }
 
-/// The per-batch uniform block (`standard.wgsl`'s `Batch`): 28 vectors.
+/// The per-batch uniform block (`standard.wgsl`'s `Batch`): 32 vectors.
 /// `curves[l]` are layer `l`'s base and detail maps' ([`Curve`] as 0, 1,
 /// 2); `bumps[l]` whether its bump map is bound. A standard material's
 /// self-illumination maps take layer 1's base and detail slots (the
@@ -255,7 +255,9 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
         u[64..68].copy_from_slice(&s.color);
         u[68] = s.intensity;
         u[69] = if s.detail { crate::h3::reference::DETAIL_MULTIPLIER } else { 1.0 };
-        u[70] = 1.0;
+        // 2: self_illum_times_diffuse, its primary_change_color_blend in w.
+        u[70] = if s.times_diffuse.is_some() { 2.0 } else { 1.0 };
+        u[71] = s.times_diffuse.unwrap_or(0.0);
     }
     if one_layer {
         u[32..36].copy_from_slice(&shader.third_transform);
@@ -265,14 +267,6 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
         u[62] = f32::from(curves[2][1] as u8);
         for (k, c) in shader.mask_colors.iter().enumerate() {
             u[72 + 4 * k..76 + 4 * k].copy_from_slice(c);
-        }
-        // two_change_color reads the object's primary and secondary
-        // change colours in albedo_color2's and albedo_color3's slots.
-        if shader.albedo == tags::h3_shader::Albedo::TwoChangeColor {
-            for (k, c) in crate::h3::reference::UNREAD_CHANGE_COLOURS.iter().enumerate() {
-                u[72 + 4 * k..75 + 4 * k].copy_from_slice(c);
-                u[75 + 4 * k] = 1.0;
-            }
         }
         u[84] = f32::from(shader.albedo as u8);
         u[85] = f32::from(u8::from(shader.alpha_test.is_some()));
@@ -292,7 +286,29 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
         u[96..99].copy_from_slice(&e.center_tint);
         u[99] = 1.0;
     }
+    // The change colours: white, a part with no object's
+    // ([`put_change_colours`] gives an object's).
+    put_change_colours(&mut u, &crate::h3::reference::WHITE_CHANGE_COLOURS);
     u
+}
+
+/// Puts an object's change colours in the batch block's `change_colors`
+/// (floats 112 to 127), which two_change_color, four_change_color and
+/// self_illum_times_diffuse read (docs/tools/h3/materials.md, "Change
+/// colours").
+pub fn put_change_colours(u: &mut [f32; BATCH_FLOATS], colours: &crate::h3::reference::ChangeColours) {
+    for (k, c) in colours.iter().enumerate() {
+        u[CHANGE_COLOURS + 4 * k..CHANGE_COLOURS + 4 * k + 3].copy_from_slice(c);
+        u[CHANGE_COLOURS + 4 * k + 3] = 1.0;
+    }
+}
+
+/// Whether `shader` reads its object's change colours: its albedo option
+/// tints by them or its self-illumination mixes toward the primary.
+pub fn reads_change_colours(shader: &Halo3Shader) -> bool {
+    use tags::h3_shader::Albedo;
+    matches!(shader.albedo, Albedo::TwoChangeColor | Albedo::FourChangeColor)
+        || shader.self_illum.as_ref().is_some_and(|s| s.times_diffuse.is_some())
 }
 
 /// The maps every family batch falls back on, and the SH layers' sampler.
@@ -362,9 +378,6 @@ pub(crate) fn batch_group(
     // reads layer 1's base and detail slots (`batch_uniform`): white where
     // it names no map, and no detail for `simple`.
     let one_layer = s.family != Family::Terrain;
-    if s.albedo == tags::h3_shader::Albedo::TwoChangeColor {
-        logging::warn_once!(target: "native_render", "halo 3 two_change_color materials draw with white change colours: the object's are not read yet");
-    }
     let illum = s.self_illum.as_ref().filter(|_| one_layer);
     for l in 0..LAYERS {
         let layer = s.layers.get(l);
@@ -420,7 +433,10 @@ pub(crate) fn batch_group(
 }
 
 /// The floats of the per-batch uniform block.
-pub const BATCH_FLOATS: usize = 112;
+pub const BATCH_FLOATS: usize = 128;
+
+/// Where the block's `change_colors` start: four colours, alpha 1.
+pub const CHANGE_COLOURS: usize = 112;
 
 /// The batch group's binding of the SH layers' array texture
 /// ([`sh_texture`]), after the four layers' maps and the blend map.
@@ -774,6 +790,9 @@ impl H3World {
             }) };
             let lit = page.is_some();
             let page = page.unwrap_or_else(|| mean.clone());
+            if reads_change_colours(s) {
+                logging::warn_once!(target: "native_render", "halo 3 structure materials that read change colours draw them white: a structure part has no object");
+            }
             let group = batch_group(device, queue, &layouts, &defaults, s, &page.layers, &mut maps, map_image, |curves, bumps| batch_uniform(s, lit, curves, bumps));
             material_groups.insert(m, group);
         }

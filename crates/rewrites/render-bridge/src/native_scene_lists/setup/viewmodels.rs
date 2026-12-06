@@ -103,8 +103,10 @@ pub(crate) fn append(
 /// A first-person part whose material is a native family's
 /// (`first_person_items::Native`), as the extract leaves it for the
 /// family's pass: its model, section and part, its record's palette rows
-/// (moved with the gun as the items' are), and the owner's centre, where
-/// the family lights it from.
+/// (moved with the gun as the items' are), the owner's centre, where
+/// the family lights it from, and the change colours of the record's
+/// lighting owner (the unit for the arms, as Halo 2's own first-person
+/// shaders read them; docs/tools/h3/materials.md, "Change colours").
 #[derive(Clone, Debug, PartialEq)]
 pub struct FirstPersonNative {
     pub model: u32,
@@ -112,6 +114,7 @@ pub struct FirstPersonNative {
     pub part: u8,
     pub rows: Vec<frame_scene::Row>,
     pub centre: [f32; 3],
+    pub change_colours: [[f32; 3]; 4],
 }
 
 thread_local! {
@@ -375,7 +378,7 @@ fn extract(
             let model = mem.read_u32(address + object_nodes::RECORD_MODEL)?;
             let section = ((mem.read_u32(address + object_nodes::RECORD_KEY)? >> 9) & 0x1ff) as u16;
             let flags = mem.read_u32(address)?;
-            let (handle, _) = private_owner(&written, part.record)?;
+            let (handle, record_lighting) = private_owner(&written, part.record)?;
             let kind = Kind::from_owner(flags & MOVED_WITH_GUN != 0, handle, owner, right);
             if !kind.drawn(gun.as_ref()) {
                 return Some(None);
@@ -384,7 +387,14 @@ fn extract(
             if let Some(placement) = placement_of(kind) {
                 hand_pose::apply_rows(&placement.x, &mut rows);
             }
-            Some(Some(FirstPersonNative { model, section, part: u8::try_from(part.part).ok()?, rows, centre }))
+            // The private record's lighting (its colour slots are the
+            // owner's change colours, `colours_at`), as the items' draw
+            // reads it.
+            use scene_extract::layout::object_lighting::{self as lit, DefaultsRead, LightingRead};
+            let lighting = <frame_scene::Lighting as LightingRead>::read(&mem, record_lighting);
+            let defaults = <frame_scene::Defaults as DefaultsRead>::read(&mem)?;
+            let change_colours = lit::change_colours(lighting.as_ref(), &defaults);
+            Some(Some(FirstPersonNative { model, section, part: u8::try_from(part.part).ok()?, rows, centre, change_colours }))
         };
         match read() {
             Some(Some(n)) => natives.push(n),
