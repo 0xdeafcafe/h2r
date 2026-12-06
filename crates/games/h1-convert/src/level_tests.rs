@@ -208,7 +208,7 @@ fn a_levels_own_text_list_carries_its_payload() {
         .iter()
         .find(|t| t.tag.key.to_string() == "halo1\\h1\\levels\\m\\custom_object_names.unic")
         .expect("the level puts its text list");
-    let payload = h1store::payload_of(&t.tag).expect("a payload");
+    let payload = h1_store::payload_of(&t.tag).expect("a payload");
     let at = read(t).raws.iter().position(|r| r == payload).unwrap();
     assert_eq!(t.raws[at], rows);
 }

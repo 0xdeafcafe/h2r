@@ -207,7 +207,7 @@ struct Assembled {
     set: TagSet,
     report: Report,
     /// The rows of each `unic` the level's text made, by its key in `set`:
-    /// its payload in the store ([`h1convert::level::LevelSet::payloads`]).
+    /// its payload in the store ([`h1_convert::level::LevelSet::payloads`]).
     payloads: HashMap<TagKey, Vec<u8>>,
 }
 

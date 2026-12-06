@@ -22,7 +22,7 @@
 //! The scenario's words are read untyped, as [`crate::scratch`] reads them:
 //! its script nodes hold datums in plain words. A datum the set does not hold
 //! is an error naming the tag and the field, never a null reference. A Halo 1
-//! tag of a group the build reads a payload from ([`h1store::PAYLOAD_GROUPS`])
+//! tag of a group the build reads a payload from ([`h1_store::PAYLOAD_GROUPS`])
 //! put without one is an error at the import, not at the build.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -156,7 +156,7 @@ pub fn to_loose(level: &LevelSet, extra: &dyn Fn(&TagKey) -> bool) -> Result<Lev
         // put without it would load nowhere.
         if payload.is_none()
             && key::is_halo1(&me)
-            && h1store::PAYLOAD_GROUPS.contains(&me.group)
+            && h1_store::PAYLOAD_GROUPS.contains(&me.group)
         {
             return Err(invalid(format!(
                 "{me}: the level built it without the payload a build reads"
