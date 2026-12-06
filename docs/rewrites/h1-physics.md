@@ -1,7 +1,7 @@
 # Halo 1 physics
 
-Status: Design, with slices 1 to 3 built: the oracle rig and its cases, the disc census, the `h1-contract` readers and the `h1mv` entry beside every converted unit Halo 1's step can run. The step is not built, and the converter still writes the donor drive (`crates/tools/h1objects/src/rebuild.rs`). The slices at the end are the build order.
-Code: `crates/rewrites/sim-h1/` (the system; today `tests/oracle/` and its cases), `crates/formats/h1-contract/src/physics/` (the parts and the `h1mv` entry), `crates/tools/h1objects/src/convert.rs` (`Converter::movement_entry`) and `to_store.rs` (the store entry). Tests: `crates/rewrites/sim-h1/tests/`, `crates/formats/h1-contract/src/physics/tests.rs`, `crates/formats/h1-contract/tests/physics_disc.rs`, `crates/tools/h1objects/tests/to_store_disc.rs`.
+Status: Design, with slices 1 to 4 built: the oracle rig and its cases, the disc census, the `h1-contract` readers, the `h1mv` entry beside every converted unit Halo 1's step can run, and the `sim-h1` shell (lookup, state, store, `World` trait, the branches in `sim-objects`). The steps are empty and no live host holds the `H1` store, so a marked object logs a named gap and runs Halo 2's update; the converter still writes the donor drive (`crates/tools/h1objects/src/rebuild.rs`). The slices at the end are the build order.
+Code: `crates/rewrites/sim-h1/` (the system: `lookup.rs`, `state.rs`, `store.rs`, `world.rs`, the empty `vehicle.rs` and `biped.rs`; `tests/oracle/` and its cases), `crates/rewrites/sim-objects/src/h1.rs` and the tops of `vehicle::update` and `biped::update::update` (the branches), `crates/formats/h1-contract/src/physics/` (the parts and the `h1mv` entry), `crates/tools/h1objects/src/convert.rs` (`Converter::movement_entry`) and `to_store.rs` (the store entry). Tests: `crates/rewrites/sim-h1/tests/`, `crates/rewrites/sim-h1/src/tests.rs`, the `h1` cases in `crates/rewrites/sim-objects/src/vehicle/tests.rs` and `biped/update.rs`, `crates/formats/h1-contract/src/physics/tests.rs`, `crates/formats/h1-contract/tests/physics_disc.rs`, `crates/tools/h1objects/tests/to_store_disc.rs`.
 Switch: none. An object runs this physics when its definition carries Halo 1 movement data.
 
 ```text
@@ -286,7 +286,7 @@ oracle level or test named, plus `cargo xtask test -p <crates>`.
 | 1 | Oracle rig | `tests/oracle/`, the turret drop twice bit-identical | - | built |
 | 2 | Oracle cases and census | scripted control per type and biped entry; a census of every disc `vehi` (type, radius sign, point counts) and `bipd` flags; a dated note confirming each **S** role | 1 | built: census and one control case per vehicle type (`tests/h1_census.rs`, `tests/h1_oracle_control.rs`), type names confirmed ([census](notes/2026-12-06-h1-physics-census.md)); the biped cases and the stage roles are open |
 | 3 | Layouts and store entry | `h1-contract` readers; the `h1mv` entry beside the converted vehicle or biped (`to_store.rs`); round trip keeps every byte, a positive radius and an unknown type are named errors | - | built |
-| 4 | System shell and state | `h1mv` lookup at creation, per-object state, `Store`, `World` trait, two branches calling an empty step; save round trip byte-equal, Halo 2 objects unchanged | - | open |
+| 4 | System shell and state | `h1mv` lookup at creation, per-object state, `Store`, `World` trait, two branches calling an empty step; save round trip byte-equal, Halo 2 objects unchanged | - | built: `H1Store` (section kind `H1`), the lookup and the branches; the live hosts attach the store in slice 8 |
 | 5 | Collision adapter | `queries/{features,liquid}.rs`, the game `World`, the Halo 2 material table; agrees with `trace` on sampled disc points | 4 | open |
 | 6 | Mass point forces | `0x81900`, `0x83970`, `0x82380`; oracle level 1 on three disc vehicles | 1, 3, 4 | open |
 | 7 | Integrate, move and collide | `0x81b90`, `0x84c00`, `0x81160`, `0x846e0` (structure side), queued force cells; oracle level 2 | 5, 6 | open |
@@ -305,13 +305,16 @@ oracle level or test named, plus `cargo xtask test -p <crates>`.
 
 ## What's left
 
-The system is unbuilt, so Halo 1 vehicles and bipeds run the Halo 2 update
-with the converter's donor drive. The live faults below come from the
+The steps are empty, so Halo 1 vehicles and bipeds run the Halo 2 update
+with the converter's donor drive, each marked one after a named gap. The live faults below come from the
 Blood Gulch play test and sit on that route.
 
 | Item | State | Where |
 |---|---|---|
-| Slices 4 to 19 | open | "Slices" |
+| Slices 5 to 19 | open | "Slices" |
+| No live host holds the `H1` store or calls `H1Store::create`: `h1_step`'s default answers "no store" and Halo 2's update runs; object creation (`engine::sim_objects::object_new`, a register-level port) has no native seam to call the lookup from yet | open: slice 8 | `VehicleHost::h1_step`, `BipedHost::h1_step` in `crates/rewrites/sim-objects/`; `crates/rewrites/sim-bridge/src/sim_vehicle.rs` |
+| What Halo 1's two updates return: a step that runs answers `true` (vehicle `1`) for the Halo 2 caller | unverified | `crates/rewrites/sim-objects/src/h1.rs`, slices 8 and 13 |
+| "A save without it starts Halo 1 objects at rest": `World::restore_into` refuses a save that lacks a held store's section (`MissingSection`), so a world holding `H1Store` takes no older save | open | `crates/rewrites/sim-world/src/lib.rs`, `crates/rewrites/sim-h1/src/store.rs` |
 | Seven vehicles have a positive `phys` radius (every type 3: pelican, c_dropship, fighterbomber; lifepod, lifepod_entry, banshee_oldplayback): they get no `h1mv` entry until `0x824b0` (and `0x37ab0`, the fighter's branch on the same word) is ported | open: needs a slice | [census](notes/2026-12-06-h1-physics-census.md), `PositiveRadius` in `crates/formats/h1-contract/src/physics/mod.rs` |
 | The mark's pair at `obje +0xa4`: no Halo 2 reader of it is known (the block is empty on every disc object), but none is ruled out by the executable either | unverified | `crates/formats/h1-contract/src/physics/entry.rs`; a boot of a converted level with marked units |
 | The `materials` terrain words are zero on 31 of the 32 rows (ice holds 0.125): what `0x83970` makes of a zero | unverified | slice 6 |

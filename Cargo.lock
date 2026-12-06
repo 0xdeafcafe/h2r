@@ -8469,10 +8469,13 @@ name = "sim-h1"
 version = "0.1.0"
 dependencies = [
  "analyze",
+ "h1-contract",
  "h1map",
  "ir",
  "lift",
  "lifted",
+ "sim-tags",
+ "sim-world",
  "xbe",
  "xiso",
 ]
@@ -8498,6 +8501,7 @@ dependencies = [
  "guest-layout",
  "logging",
  "sim-core",
+ "sim-h1",
  "sim-tags",
  "sim-world",
  "x87",
