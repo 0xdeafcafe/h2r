@@ -259,6 +259,20 @@ pub fn vector_input(input: u32, lighting: Option<&Lighting>, defaults: &Defaults
     })
 }
 
+/// The object's four change colours (primary, secondary, tertiary,
+/// quaternary) as its shaders read them: vector inputs 42 to 45, colour
+/// slots 0 to 3 of `lighting` (the packed words at `+0x64`, each over 255,
+/// that `0x0003dd10` writes from the body's change colours), the default
+/// colour past the record's count or with no lighting. A Halo 3 material
+/// on a Halo 2 object reads these (docs/tools/h3/materials.md, "Change
+/// colours").
+pub fn change_colours(lighting: Option<&Lighting>, defaults: &Defaults) -> [[f32; 3]; 4] {
+    std::array::from_fn(|k| {
+        let bits = vector_input(42 + k as u32, lighting, defaults, ShaderValues::default()).unwrap_or(defaults.colour);
+        floats(bits)
+    })
+}
+
 /// Scalar input `input` as `0x000336f0` computes it from the lighting, as
 /// raw float bits; `None` for one that does not read the lighting or that
 /// the port cannot give (37 without a lighting or its [`Lighting::root`];
@@ -353,6 +367,22 @@ mod tests {
         assert_eq!(v(vector_input(23, Some(&l), &d, negative)), [0.0, 0.0, 0.0]);
         let nan = ShaderValues { scalar_21: f32::NAN.to_bits(), ..s };
         assert!(v(vector_input(23, Some(&l), &d, nan)).iter().all(|c| c.is_nan()));
+    }
+
+    /// The four change colours are colour slots 0 to 3: the record's
+    /// packed words below its count, the default colour past it and with
+    /// no lighting.
+    #[test]
+    fn change_colours_are_the_four_colour_slots() {
+        let mut m = Mem::default();
+        let l = lighting(&mut m);
+        let d = defaults();
+        let c = change_colours(Some(&l), &d);
+        assert!(c[0].iter().zip([1.0, 128.0 / 255.0, 0.0]).all(|(a, b)| (a - b).abs() < 1e-6), "slot 0, 0x00ff8000: {:?}", c[0]);
+        assert_eq!(c[1], [0.0, 0.0, 1.0], "slot 1, 0x000000ff");
+        assert_eq!(c[2], [0.1, 0.2, 0.3], "past the count: the default");
+        assert_eq!(c[3], [0.1, 0.2, 0.3]);
+        assert_eq!(change_colours(None, &d), [[0.1, 0.2, 0.3]; 4]);
     }
 
     #[test]

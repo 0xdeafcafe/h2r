@@ -1696,3 +1696,118 @@ fn disc_the_first_person_arms_metal_draws_in_the_standard_family() {
         crate::textures::texture(&mut set, &mut pages, p).unwrap_or_else(|e| panic!("{p} does not pack: {e}"));
     }
 }
+
+/// The Spartan's armour the family refused before: `mp_masterchief` and
+/// `lights` (`self_illum_times_diffuse`), `mp_cobra` and `mp_intruder`
+/// (`four_change_color`) draw in the standard family with their change
+/// colour map, and every Spartan and Elite material on Riverworld has a
+/// family (docs/tools/h3/notes/2026-12-06-character-materials-evidence.md).
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_spartan_s_refused_armour_draws_in_the_standard_family() {
+    use tags::h3_shader::{Albedo, Family};
+
+    use crate::shader::{self, Chart};
+    let Some(path) = iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    let mut set = h3map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "riverworld").unwrap();
+    let of = |set: &mut h3map::resource::MapSet<_>, name: &str| {
+        let id = shader::find(&set.main, &format!("objects\\characters\\masterchief\\shaders\\{name}")).unwrap_or_else(|| panic!("{name}"));
+        assert_eq!(shader::family_of(&mut set.main, id), Ok(Family::Standard), "{name}");
+        let rm = shader::read(&mut set.main, id).unwrap();
+        shader::stored(Family::Standard, &rm.picks, &rm.params, Chart::None).shader
+    };
+    let chief = of(&mut set, "mp_masterchief");
+    assert_eq!(chief.albedo, Albedo::TwoChangeColor);
+    let glow = chief.self_illum.expect("self-illuminated");
+    assert_eq!((glow.times_diffuse, glow.intensity), (Some(0.0), 2.5));
+    assert_eq!(glow.maps[0], Some(tags::h3_shader::map_key("objects\\characters\\masterchief\\bitmaps\\masterchief_illum")));
+    let lights = of(&mut set, "lights");
+    assert_eq!((lights.self_illum.and_then(|s| s.times_diffuse), lights.blend_mode), (Some(0.0), tags::h3_shader::BlendMode::ADDITIVE));
+    for name in ["mp_cobra", "mp_intruder"] {
+        let s = of(&mut set, name);
+        assert_eq!(s.albedo, Albedo::FourChangeColor, "{name}");
+        assert!(s.second.is_some(), "{name}: its change colour map");
+    }
+    let m = &mut set.main;
+    let rmsh = h3map::FourCc::new("rmsh").unwrap();
+    let ids: Vec<_> = m.tags_of_group(rmsh).into_iter()
+        .filter(|&id| m.tag_name(id).is_some_and(|n| n.starts_with("objects\\characters\\masterchief\\") || n.starts_with("objects\\characters\\elite\\")))
+        .collect();
+    assert!(ids.len() > 20, "the Spartan's and the Elite's materials");
+    for id in ids {
+        let name = m.tag_name(id).unwrap_or("?").to_owned();
+        assert!(shader::family_of(m, id).is_ok(), "{name}: {:?}", shader::family_of(m, id));
+    }
+}
+
+/// The Spartan's and the Elite's materials on `$H3_UCODE_MAP` (a stem,
+/// default `riverworld`): each `objects\characters\` render method with
+/// its family or the category that refuses it, then, for each option set
+/// refused or picking `four_change_color`, its template's `albedo`,
+/// `static_per_pixel` and `static_sh` pixel shaders as text
+/// (docs/tools/h3/notes/2026-12-06-character-materials-evidence.md).
+/// Written to `$H3_CHARACTER_UCODE_OUT` if it is set.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_character_materials_list_their_refusals_and_disassemble() {
+    use crate::shader;
+    let Some(path) = iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    let stem = std::env::var("H3_UCODE_MAP").unwrap_or_else(|_| "riverworld".into());
+    let mut set = h3map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), &stem).unwrap();
+    let m = &mut set.main;
+    let rmsh = h3map::FourCc::new("rmsh").unwrap();
+    let mut out = String::new();
+    // Option set (as its picks) to the materials picking it and its pixl.
+    let mut dumped: Vec<(String, Vec<String>, Option<h3map::TagId>)> = Vec::new();
+    let mut ids: Vec<_> = m.tags_of_group(rmsh).into_iter().filter(|&id| m.tag_name(id).is_some_and(|n| n.starts_with("objects\\characters\\"))).collect();
+    ids.sort_by_key(|&id| m.tag_name(id).unwrap_or("").to_owned());
+    for id in ids {
+        let name = m.tag_name(id).unwrap_or("?").to_owned();
+        let rm = shader::read(m, id).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let family = shader::family_of(m, id);
+        let picks: Vec<String> = rm.picks.iter().map(|(c, o)| format!("{c}={o}")).collect();
+        out += &format!("; {name}: {family:?}: {}\n", picks.join(" "));
+        let four = rm.picks.iter().any(|(c, o)| c == "albedo" && o == "four_change_color");
+        if family.is_ok() && !four {
+            continue;
+        }
+        let key = picks.join(" ");
+        if let Some(d) = dumped.iter_mut().find(|d| d.0 == key) {
+            d.1.push(name);
+            continue;
+        }
+        let t = m.read_typed(id).unwrap();
+        let template = t.root.block("postprocess").and_then(|p| p.first()).and_then(|p| p.tag_ref("shader_template")).map(|r| r.datum);
+        let pixl = template.and_then(|t| m.read_typed(t).ok()).and_then(|t| t.root.tag_ref("pixel_shader").map(|r| r.datum)).filter(|d| !d.is_none());
+        dumped.push((key, vec![name], pixl));
+    }
+    for (key, names, pixl) in &dumped {
+        out += &format!("\n; ===== {key}\n; materials: {}\n", names.join(", "));
+        let Some(pixl) = *pixl else {
+            out += "; no pixel shader\n";
+            continue;
+        };
+        let (tag, compiled) = m.compiled_shaders(pixl).unwrap();
+        for (e, ep) in h3map::material::ENTRY_POINTS.iter().enumerate() {
+            if !["albedo", "static_per_pixel", "static_sh"].contains(ep) {
+                continue;
+            }
+            for i in h3map::shader::pixel_entry_point(&tag, e) {
+                let Some(s) = compiled[i].as_ref() else { continue };
+                out += &format!("\n; ----- entry point {ep}: compiled shader {i} -----\n");
+                out += &s.text(|x| m.string_id(x).map(str::to_owned)).unwrap();
+            }
+        }
+    }
+    assert!(out.contains("mp_masterchief"), "the Spartan's materials are listed");
+    match std::env::var("H3_CHARACTER_UCODE_OUT") {
+        Ok(p) => std::fs::write(p, &out).unwrap(),
+        Err(_) => eprintln!("{out}"),
+    }
+}
