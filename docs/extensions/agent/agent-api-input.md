@@ -741,7 +741,9 @@ the path (default `frames/vr-<pid>-<n>.png` in the agent cache). The reply is
 `{path, size, view, present, epoch, pose_id}`: the present the eyes were read
 from and the pose that draw used. It is `UNAVAILABLE` with no pose held, and
 after 15 s (`vr_capture::WAIT`) with no eye frame read. Unlike `render.capture`
-it is not the window: the two eyes are not squeezed into halves. The read is a
+it is not the window: the two eyes are not squeezed into halves. A frame the
+GPU's cap of eye frames in flight skipped leaves the capture armed for the next
+drawn frame, and only the 15 s timeout fails it, naming the skip. The read is a
 third asker of the frame's eye read (`frame_writer::readback_for`,
 `vr_capture`).
 

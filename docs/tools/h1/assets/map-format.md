@@ -44,7 +44,7 @@ Each BSP is a file region outside the tag data, loaded at the end of tag space w
 | Part | Where | Reader |
 |---|---|---|
 | `sbsp` root, `0x288` bytes | block offsets for collision, nodes, leaves, surfaces, lightmaps, clusters | `bsp.rs` |
-| Render geometry | materials (`0x100`) with packed 32-byte vertices and 8-byte lightmap vertices | `StructureBsp::lightmaps`, `render_surfaces` |
+| Render geometry | materials (`0x100`): Xbox, packed 32-byte vertices and 8-byte lightmap vertices (data reference `ec`); Halo PC and CE, 56-byte and 20-byte float vertices (data reference `d8`), packed to the Xbox form as read | `StructureBsp::lightmaps`, `render_surfaces` |
 | Collision BSP, `0x60` | eight blocks (3D nodes, planes, leaves, 2D references and nodes, surfaces, edges, vertices): Halo 2's layout with every index widened to i32 | `CollisionBsp::validate` |
 
 The converted collision answers as Halo 1's: all 81 collision BSPs of the 19 multiplayer maps and 10 campaign levels, converted (`h1convert::collision`), match Halo 1's own BSP on 1,620,000 point lookups and 3,710,774 rays (`crates/tools/h1convert/tests/collision_engine.rs`).
@@ -82,6 +82,8 @@ Per-part layout, resource map format and counts: [reference](notes/2026-12-05-ma
 ### Halo PC maps
 
 The six Halo PC levels (`dangercanyon`, `deathisland`, `gephyrophobia`, `icefields`, `infinity`, `timberland`) read here are Custom Edition's `0x261` builds of them (build `01.00.00.0609`), like the owner's `disc/h1pc`. Their resource references are the Custom Edition ones above: 461 `bitm` (dangercanyon) in `bitmaps.map`, 340 `snd!` in `sounds.map`, 104 `font`/`ustr`/`hmt ` in `loc.map`. Their text is not inline; 101 of those 104 paths are inline in the same folder's `ui.map`, including `ui\hud\hud messages`, `hud_item_messages` and `hud_icon_messages`. A community map's indices fit this `bitmaps.map` too (all 434 of Yoyorast Island V2's).
+
+A PC structure BSP's lightmap materials keep their vertices uncompressed and inline in the BSP region: the data reference at material `d8` (size, flags, file offset, address at `e4`) holds `b4` 56-byte rendered vertices then `c8` (0 or the vertex count) 20-byte lightmap vertices; the compressed reference at `ec` is empty. All 1,348 materials of the six levels fit that size exactly. `StructureBsp::lightmaps` packs their vectors 11:11:10 so the converter sees the Xbox's vertices ([reference](notes/2026-12-05-map-format-reference.md#render-geometry)). A PC `mod2`'s vertices and strips are in the map's model data region instead (`H1Map::pc_model_data`, [models.md](../objects/models.md)).
 
 Retail Halo PC (2004) maps, cache version 7 (`PC_RETAIL_VERSION`), are refused by name: none is at hand to check a reader against.
 

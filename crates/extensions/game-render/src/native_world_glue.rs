@@ -946,6 +946,12 @@ fn display_section_parts(
 }
 
 /// One view's world pass.
+/// Set once a mirror's (or probe face's) selection of the world sampled the
+/// texture accumulation target: from then on the world stage asks the frame
+/// for it ([`WorldPass::samples`]), so the mirror finds it bound. The frame
+/// that finds it missing draws its reflection without the world.
+static MIRROR_TEXACCUM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 struct WorldPass {
     selection: Arc<WorldSelection>,
     ready: Arc<Ready>,
@@ -1087,8 +1093,12 @@ impl native_render::stage::Stage for WorldPass {
         self.mirrored_draws(t, request)
     }
 
+    /// The accumulation target when the view's selection samples it, or a
+    /// mirror of this world has ([`MIRROR_TEXACCUM`]): a mirror draws the
+    /// unculled parts, which may sample it where the view's do not.
     fn samples(&self) -> Vec<frame_types::TargetRef> {
-        self.selection.texaccum.map(|_| frame_types::TargetRef::Game(1)).into_iter().collect()
+        let mirror = MIRROR_TEXACCUM.load(Ordering::Relaxed);
+        (self.selection.texaccum.is_some() || mirror).then_some(frame_types::TargetRef::Game(1)).into_iter().collect()
     }
 
     /// The material programs' parts as commands for the frame's encoder:
@@ -1282,6 +1292,13 @@ impl WorldPass {
             None => None,
             Some(_) => match t.sampled.first().and_then(Option::as_ref) {
                 Some(level) => Some((&t.device, &level.view)),
+                // The first frame to need it: asked for from the next one.
+                None if !MIRROR_TEXACCUM.swap(true, Ordering::Relaxed) => {
+                    configure_world(gpu, t.depth_format, self.cull, &self.stencil);
+                    return native_render::stage::StageWork::Draws(gfx::external::ExternalDraws {
+                        ranges: 0, packets: Vec::new(), discards: false, writes: Vec::new(),
+                    });
+                }
                 None => return none(gpu, "the accumulation target is unbound"),
             },
         };
