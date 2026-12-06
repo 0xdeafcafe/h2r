@@ -218,7 +218,8 @@ pub fn run(args: Vec<String>) -> Result<()> {
     let rules = Rules::read(&iso.read(&entry)?)?;
     let h1 = H1Map::from_reader(Cursor::new(
         iso.read(disc.map(name).context("source map absent")?)?,
-    ))?;
+    ))?
+    .with_bump_palette(disc.bump_palette.clone().ok());
     ensure!(
         h2.header().cache_type
             == if mp {

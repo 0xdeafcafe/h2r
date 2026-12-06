@@ -187,7 +187,7 @@ Three functions (double biased multiply `2 * x * d`, multiply, double biased add
 
 ### `sgla`, glass and `senv`, environment
 
-**E** `sgla` case 8 (`0x68274` to `0x68e88`, vertex programs `0x2e`, `0x2b`, `0x19`); `senv` sets its pixel programs in `0x75780` to `0x78770` (which routine is which pass is **S**). Pass and term formulas: [reference](notes/2026-12-05-h1-shaders-reference.md#sgla-glass), [senv](notes/2026-12-05-h1-shaders-reference.md#senv-environment).
+**E** `sgla` case 8 (`0x68274` to `0x68e88`, vertex programs `0x2e`, `0x2b`, `0x19`); `senv` sets its pixel programs in `0x75780` to `0x78770`. `0x77480` is the diffuse pass: base, primary, secondary and micro detail on stages 0 to 3; a blended type shows the primary where the base alpha is 1 and the secondary where it is 0 (which routine is each other pass is **S**). Pass and term formulas: [reference](notes/2026-12-05-h1-shaders-reference.md#sgla-glass), [senv](notes/2026-12-05-h1-shaders-reference.md#senv-environment).
 
 ### `smet`, meter
 
@@ -279,7 +279,10 @@ also need 3.
 | Families `schi`, `scex`, `sotr`, `swat`, `soso`, `sgla`, `senv`, `smet` | placeholder; slices 4 to 6, 8 to 11 | `h1/look.rs` `Family::Placeholder` |
 | Spec tool and combiner oracle | not built (slice 3) | `h2 h1 xbe-shaders` |
 | Every **S** row | unread in the executable | per-family tables above |
-| Which environment routine is which pass | unread | `senv` routines `0x75780` to `0x78770` |
+| Which environment routine is which pass | `0x77480` read (diffuse); the others unread | `senv` routines `0x75780` to `0x78770` |
+| A normal `senv`'s secondary detail (`mix(secondary, primary, secondary.a)`) | the converted stem blends by the base alpha only, so a normal shader draws its primary alone | `h1convert::shad::senv_blend` |
+| A reflective `senv` with a primary and a micro detail | the reflection stem has one detail slot: the primary; the micro detail is not drawn | `h1convert::shad::read_h1_maps` |
+| `senv` "rescale detail maps" (diffuse flag bit 0, `0x77647`) | not applied; one disc `senv` seen with it (Beaver Creek's boulder) | `h1convert::shad` |
 | First person's Halo 1 parts | refused, named as a gap in the walk | `first_person_items.rs` |
 | A plasma's object functions and change colours | draws as a model with none, logged once | `h1/objects.rs` |
 | Studio `model.render` of a Halo 1 part | no family pass | `crates/apps/studio` |

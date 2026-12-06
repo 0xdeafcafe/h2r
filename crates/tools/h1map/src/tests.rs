@@ -361,6 +361,7 @@ fn copies_with_a_hash_and_writes_the_manifest() {
         title_name: String::new(),
         version: 0x101,
         maps: Vec::new(),
+        bump_palette: Err("invented".into()),
     };
     let text = disc::manifest(
         &d,
