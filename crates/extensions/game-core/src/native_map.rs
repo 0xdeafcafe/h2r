@@ -292,15 +292,51 @@ fn mounted(sources: &Weak<MountedVfs>) -> Result<Arc<MountedVfs>, Error> {
 
 pub fn open(name: &str) -> Result<(NativeMap, ResourceFiles), Error> {
     let sources = mounted(&SOURCES.lock().unwrap_or_else(|e| e.into_inner()))?;
-    let active = sources.rebind.as_ref().filter(|r| r.has_ever_bound()).and_then(|_| {
-        sources.active.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
-            .filter(|a| a.name.eq_ignore_ascii_case(name))
-            .cloned()
-    });
-    // The running map is read from the file the game loaded it from.
-    let slot = sources.loaded.lock().unwrap_or_else(|e| e.into_inner()).clone()
-        .filter(|s| s.name.eq_ignore_ascii_case(name));
-    open_resolved(&sources.vfs, name, slot.as_ref().map(|s| s.path.as_str()), active, true)
+    let (slot, active) = sources.sources_of(name);
+    open_resolved(&sources.vfs, name, slot.as_deref(), active, true)
+}
+
+/// Writes map `name` to `out` byte for byte as [`open`] reads it: the
+/// file its slot was loaded from (else the one the VFS serves by its
+/// name), with the disc's rewrites applied (the package set's items laid
+/// over a level, a store level's image included) and the live tag writes
+/// over it. The game's lightmap bake reads this copy, so a bundle records
+/// the loaded map's checksums and light state
+/// (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "Install").
+/// How many bytes it wrote.
+pub fn write_served(name: &str, out: &mut dyn std::io::Write) -> Result<u64, Error> {
+    let sources = mounted(&SOURCES.lock().unwrap_or_else(|e| e.into_inner()))?;
+    let (slot, active) = sources.sources_of(name);
+    write_resolved(&sources.vfs, name, slot.as_deref(), active, out)
+}
+
+/// [`write_served`] over `vfs`.
+fn write_resolved(
+    vfs: &Mutex<Vfs>,
+    name: &str,
+    slot_source: Option<&str>,
+    active: Option<ActiveSource>,
+    out: &mut dyn std::io::Write,
+) -> Result<u64, Error> {
+    let (local, _) = resolve(vfs, name, slot_source, active, true)?;
+    Ok(copy_source(&local, name, true, out)?)
+}
+
+impl MountedVfs {
+    /// The file the game loaded `name` from (its slot's path), and the
+    /// editor's activated source of it, when they are `name`'s.
+    fn sources_of(&self, name: &str) -> (Option<String>, Option<ActiveSource>) {
+        let active = self.rebind.as_ref().filter(|r| r.has_ever_bound()).and_then(|_| {
+            self.active.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
+                .filter(|a| a.name.eq_ignore_ascii_case(name))
+                .cloned()
+        });
+        // The running map is read from the file the game loaded it from.
+        let slot = self.loaded.lock().unwrap_or_else(|e| e.into_inner()).clone()
+            .filter(|s| s.name.eq_ignore_ascii_case(name))
+            .map(|s| s.path);
+        (slot, active)
+    }
 }
 
 pub fn open_from_vfs(
@@ -326,6 +362,76 @@ fn open_resolved(
     live: bool,
 ) -> Result<(NativeMap, ResourceFiles), Error> {
     let _scope = mem_watch::scope("assets.tag_load");
+    let (local, shared) = resolve(vfs, name, slot_source, active, live)?;
+    let map = match &local {
+        FileSource::Host(file) => {
+            let reader: Box<dyn MapReader> = Box::new(BufReader::new(File::open(&file.path)?));
+            Map::from_region(served(reader, name, file.offset, live)?, file.offset, file.len)?
+        }
+        FileSource::Memory(bytes) => {
+            let reader: Box<dyn MapReader> = Box::new(Cursor::new(Arc::clone(bytes)));
+            Map::from_reader(served(reader, name, 0, live)?)?
+        }
+        FileSource::Spliced(file) => {
+            let reader: Box<dyn MapReader> = Box::new(BufReader::new(file.reader()?));
+            Map::from_reader(served(reader, name, 0, live)?)?
+        }
+        FileSource::Stream(file) => {
+            let reader: Box<dyn MapReader> = Box::new(BufReader::new(file.reader()));
+            Map::from_reader(served(reader, name, 0, live)?)?
+        }
+    };
+    let mut files = ResourceFiles::new();
+    register(&mut files, ResourceFile::Local, local)?;
+    for (file, source) in shared {
+        if let Some(source) = source {
+            register(&mut files, file, source)?;
+        }
+    }
+    if live {
+        overlay(&mut files, name, vfs::RawOverlay::global());
+    }
+    Ok((map, files))
+}
+
+/// A live open's metadata is the file's with the live tag writes over it:
+/// `reader`, whose map starts at `base`, through the raw overlay.
+fn served(reader: Box<dyn MapReader>, name: &str, base: u64, live: bool) -> std::io::Result<Box<dyn MapReader>> {
+    if !live {
+        return Ok(reader);
+    }
+    let name = crate::hot_glue::overlay_name(ResourceFile::Local, name);
+    Ok(Box::new(vfs::OverlaidReader::new(reader, vfs::RawOverlay::global().clone(), &name, base)?))
+}
+
+/// `local`'s bytes as [`open_resolved`] reads them, from the map's start
+/// to its end, into `out`.
+fn copy_source(local: &FileSource, name: &str, live: bool, out: &mut dyn std::io::Write) -> std::io::Result<u64> {
+    let (reader, base, len): (Box<dyn MapReader>, u64, Option<u64>) = match local {
+        FileSource::Host(file) => (Box::new(BufReader::new(File::open(&file.path)?)), file.offset, Some(file.len)),
+        FileSource::Memory(bytes) => (Box::new(Cursor::new(Arc::clone(bytes))), 0, None),
+        FileSource::Spliced(file) => (Box::new(BufReader::new(file.reader()?)), 0, None),
+        FileSource::Stream(file) => (Box::new(BufReader::new(file.reader())), 0, None),
+    };
+    let mut reader = served(reader, name, base, live)?;
+    reader.seek(SeekFrom::Start(base))?;
+    match len {
+        Some(len) => std::io::copy(&mut reader.take(len), out),
+        None => std::io::copy(&mut reader, out),
+    }
+}
+
+/// The file [`open_resolved`] reads `name` from, and the shared maps'
+/// ([`SHARED_MAPS`]).
+type Resolved = (FileSource, [(ResourceFile, Option<FileSource>); SHARED_MAPS.len()]);
+
+fn resolve(
+    vfs: &Mutex<Vfs>,
+    name: &str,
+    slot_source: Option<&str>,
+    active: Option<ActiveSource>,
+    live: bool,
+) -> Result<Resolved, Error> {
     let activated = active.as_ref().and_then(|a| a.generation.as_ref())
         .and_then(|file| file.generation.clone());
     let (local, candidates, shared) = {
@@ -383,43 +489,7 @@ fn open_resolved(
         // stops drawing. Its native jobs may use only the activated source.
         return Err("the editor map is waiting for guest activation".into());
     }
-    // A live open's metadata is the file's with the live tag writes over it.
-    let served = |reader: Box<dyn MapReader>, base: u64| -> std::io::Result<Box<dyn MapReader>> {
-        if !live {
-            return Ok(reader);
-        }
-        let name = crate::hot_glue::overlay_name(ResourceFile::Local, name);
-        Ok(Box::new(vfs::OverlaidReader::new(reader, vfs::RawOverlay::global().clone(), &name, base)?))
-    };
-    let map = match &local {
-        FileSource::Host(file) => {
-            let reader: Box<dyn MapReader> = Box::new(BufReader::new(File::open(&file.path)?));
-            Map::from_region(served(reader, file.offset)?, file.offset, file.len)?
-        }
-        FileSource::Memory(bytes) => {
-            let reader: Box<dyn MapReader> = Box::new(Cursor::new(Arc::clone(bytes)));
-            Map::from_reader(served(reader, 0)?)?
-        }
-        FileSource::Spliced(file) => {
-            let reader: Box<dyn MapReader> = Box::new(BufReader::new(file.reader()?));
-            Map::from_reader(served(reader, 0)?)?
-        }
-        FileSource::Stream(file) => {
-            let reader: Box<dyn MapReader> = Box::new(BufReader::new(file.reader()));
-            Map::from_reader(served(reader, 0)?)?
-        }
-    };
-    let mut files = ResourceFiles::new();
-    register(&mut files, ResourceFile::Local, local)?;
-    for (file, source) in shared {
-        if let Some(source) = source {
-            register(&mut files, file, source)?;
-        }
-    }
-    if live {
-        overlay(&mut files, name, vfs::RawOverlay::global());
-    }
-    Ok((map, files))
+    Ok((local, shared))
 }
 
 /// One file's view of the raw overlay, for `assets::ResourceFiles`.
@@ -535,6 +605,63 @@ mod tests {
         drop(mount);
         let ended = mounted(&weak).err().expect("the boot dropped its mount");
         assert!(ended.to_string().contains("the game ended"), "{ended}");
+    }
+
+    /// The game's lightmap bake reads the map the native open reads: a
+    /// level the package set's rewrite lays its items over (a converted
+    /// Halo 1 level's image) has a new header checksum, and the copy the
+    /// bake reads carries it, byte for byte as the open serves it, so the
+    /// bundle's checksums are the ones the loader matches against.
+    #[test]
+    fn the_bake_copy_is_the_map_the_open_reads_with_its_rewrite() {
+        const CHECKSUM: u64 = 0x2d0;
+        struct Restamp;
+        impl vfs::Rewrite for Restamp {
+            fn wants(&self, path: &str) -> bool {
+                path.to_ascii_lowercase().starts_with("maps\\")
+            }
+            fn rewrite(&mut self, _: &str, _: &[u8]) -> Option<Vec<u8>> {
+                unreachable!("the VFS asks for the streamed rewrite")
+            }
+            fn rewrite_streamed(
+                &mut self,
+                _: &str,
+                source: &mut dyn content::patch::Source,
+            ) -> std::io::Result<Option<vfs::Rewritten>> {
+                let mut o = content::patch::Overlay::new(source.size());
+                o.write(CHECKSUM, &0x5eed_c0de_u32.to_le_bytes());
+                Ok(Some(vfs::Rewritten::Over(o)))
+            }
+        }
+        let t = Temp::new();
+        let disc_bytes = named_map("bakecopy");
+        std::fs::write(t.0.join("maps/bakecopy.map"), &disc_bytes).unwrap();
+        let mut v = Vfs::new();
+        let disc = vfs::DirDiscBackend::open(&t.0).unwrap();
+        v.mount(vfs::CDROM_DEVICE, vfs::RewriteBackend::new(disc, Restamp)).unwrap();
+        let v = Mutex::new(v);
+        let slot = format!("{}\\maps\\bakecopy.map", vfs::CDROM_DEVICE);
+
+        let mut copy = Vec::new();
+        let n = write_resolved(&v, "bakecopy", Some(&slot), None, &mut copy).unwrap();
+        assert_eq!(n, copy.len() as u64);
+        assert_eq!(copy.len(), disc_bytes.len(), "the rewrite keeps the map's length");
+        let at = CHECKSUM as usize;
+        assert_eq!(copy[at..at + 4], 0x5eed_c0de_u32.to_le_bytes(), "the copy is the rewritten map");
+        assert_eq!(copy[..at], disc_bytes[..at]);
+        assert_eq!(copy[at + 4..], disc_bytes[at + 4..]);
+
+        let (opened, _) = open_resolved(&v, "bakecopy", Some(&slot), None, true).unwrap();
+        let baked = Map::from_reader(Cursor::new(copy)).unwrap();
+        assert_eq!(baked.header().checksum, opened.header().checksum, "the bake's checksum is the loader's");
+        assert_eq!(baked.header().name, opened.header().name);
+        let disc = Map::from_reader(Cursor::new(disc_bytes)).unwrap();
+        assert_ne!(disc.header().checksum, opened.header().checksum, "the disc's file is another revision");
+
+        // With no slot the VFS's file by the map's name, the same bytes.
+        let mut by_name = Vec::new();
+        write_resolved(&v, "bakecopy", None, None, &mut by_name).unwrap();
+        assert_eq!(Map::from_reader(Cursor::new(by_name)).unwrap().header().checksum, 0x5eed_c0de);
     }
 
     fn mount_into(vfs: Arc<Mutex<Vfs>>) -> Arc<MountedVfs> {

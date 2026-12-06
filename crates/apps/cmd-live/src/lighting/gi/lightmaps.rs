@@ -371,10 +371,10 @@ fn bake_one(
 
 /// The game's bake (gpu-lightmaps.md, "Install"): BSP `bsp` of the map
 /// `map` at `tier`, on the game's own device, into the bundle under
-/// `root`. The map is read from `file` when given (a store level the game
-/// serves from its image, written out whole), else from the disc, so its
-/// lights are the file's or the disc's; the game's loader matches the
-/// bundle when the loaded map's are the same.
+/// `root`. The map is read from `file` when given (the map as the game's
+/// VFS serves it, written out whole), else from the disc, so its
+/// checksums and lights are the file's or the disc's; the game's loader
+/// matches the bundle when the loaded map's are the same.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::lighting) fn bake_for_game(
     map: &str,

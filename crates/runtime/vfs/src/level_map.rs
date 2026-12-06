@@ -25,7 +25,7 @@
 //! level's path is not written.
 use std::{
     collections::{BTreeMap, HashMap},
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{Arc, Mutex},
 };
 
@@ -123,36 +123,6 @@ pub fn pinned_level(file: &str) -> Option<String> {
         .unwrap_or_else(|e| e.into_inner())
         .get(&file.to_ascii_lowercase())
         .cloned()
-}
-
-/// The image each level was last served from, by its key (the map file's
-/// stem, lower case), with the raw root its extents read: what the game's
-/// lightmap bake reads a store level from, since the disc has no file of
-/// that name (docs/rewrites/native-render/lighting/gpu-lightmaps.md,
-/// "Install").
-static SERVED: std::sync::LazyLock<Mutex<HashMap<String, (LevelImage, PathBuf)>>> =
-    std::sync::LazyLock::new(Default::default);
-
-/// Notes that `level` is served from `image` over the raw files in `raw`.
-pub fn note_served(level: &str, image: &LevelImage, raw: &Path) {
-    SERVED
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(level.to_ascii_lowercase(), (image.clone(), raw.to_path_buf()));
-}
-
-/// The file `level` (a map's internal name, any case) was last served from
-/// as a store level's image, opened again for a reader outside the VFS:
-/// `None` when no image of that name was served (a disc map, or a level
-/// served native), `Err` when the image no longer reads.
-pub fn served_file(level: &str) -> Option<std::result::Result<StoreFile, String>> {
-    let key = level.trim().to_ascii_lowercase();
-    let (image, raw) = SERVED
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(&key)
-        .cloned()?;
-    Some(open_image(&key, &image, raw))
 }
 
 /// What the game's VFS needs to serve store levels: the store's root, the
@@ -292,7 +262,6 @@ impl<B: Backend> LevelMapBackend<B> {
                         f.skeleton_bytes(),
                         f.extent_count()
                     );
-                    note_served(level, &img, &self.root.join("raw"));
                     (Loaded::Image(Box::new(f)), Some(img.id))
                 }
                 Err(e) => (
