@@ -150,6 +150,8 @@ tag path of the store (`crates/tools/workspace/src/sandbox.rs`).
 
 A sandbox row names a role (`weapon.rifle.automatic`, `vehicle.warthog`) and the tag that fills it; `characters`, `aliases`, `starting` and `keep` complete the table, and `workspace::sandbox::resolve` drops rows whose tag the store lacks. The `globals` and `player.alarms` rows name the sheets that give a build Halo 1's global sounds, grenade rows, falling damage, announcer and HUD alarms ([global-sounds.md](assets/global-sounds.md)). A placed object takes the target's row for its role, is dropped on `none`, and is a build error with no row, alias or `none`. File fields, the example YAML and the resolution rules: [reference](notes/2026-12-05-asset-store-reference.md#the-sandbox-table).
 
+The `scoreboard` row names the multiplayer scoreboard HUD a build puts in the multiplayer globals ([h3/hud.md](../h3/hud.md#the-scoreboard)).
+
 ## Build on load
 
 ```mermaid

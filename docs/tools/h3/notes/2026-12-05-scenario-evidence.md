@@ -32,7 +32,7 @@ Method: reads of `guardian.map` on the owner's `halo3.iso`, by script and by the
 | `*_respawn_zone` scenery | Halo 2 weighs starting locations by position and has no spawn zones |
 | Juggernaut, VIP and Infection goals | no Halo 2 netgame flag or mode |
 | an objective of asymmetric games only (`symmetric_placement` 2; Guardian has a second set of five territories) | Halo 2's modes read one objective set; the symmetric one is written |
-| sound scenery, giants and bipeds, effect scenery | each named with its reason; bipeds are slice 13, sound slice 9 |
+| giants and bipeds, effect scenery | each named with its reason; bipeds are slice 13 |
 | an item whose role Halo 2 lacks | no row, or `none`, in `halo2.sandbox.yaml` |
 | an item whose Halo 2 tag no multiplayer collection holds alone, or several do | the spawner places only from a collection |
 | a starting weapon with no collection | its slot is left empty |

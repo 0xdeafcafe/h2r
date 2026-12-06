@@ -36,6 +36,19 @@ pub fn meter_ramp_masked(width: u32, height: u32, mask: &[u8]) -> Result<Convert
     Ok(convert_with(&bitmap(width, height), |_| Ok(vec![level(width, height, Some(mask))]))?.0)
 }
 
+/// A `width` by `height` sprite of RGBA8 texels (rows top down) as a
+/// Halo 2 `bitm` of one A8R8G8B8 image: a HUD sprite baked in its Halo 3
+/// colours (`h3convert::hud::tinted`, docs/tools/h3/hud.md "Colours").
+pub fn baked(width: u32, height: u32, rgba: &[u8]) -> Result<Converted> {
+    if width == 0 || height == 0 || width > 4096 || height > 4096 || rgba.len() != width as usize * height as usize * 4 {
+        return Err(Error::Invalid(format!("a {width}x{height} sprite of {} bytes", rgba.len())));
+    }
+    // A8R8G8B8 is stored B, G, R, A (`h3map::texel`).
+    let data = rgba.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], p[3]]).collect();
+    let level = Level { level: 0, face: 0, width, height, format: Format::A8R8G8B8, data };
+    Ok(convert_with(&bitmap(width, height), |_| Ok(vec![level.clone()]))?.0)
+}
+
 /// The shape of meter art from its RGBA8 texels: the alpha, or, when the
 /// alpha is the same everywhere (an opaque sprite whose shape is in its
 /// colour), the brightest colour channel.
@@ -131,6 +144,16 @@ mod tests {
         assert_eq!(l.data[5 * 4], 255);
         assert!(meter_ramp_masked(6, 2, &mask).is_ok());
         assert!(meter_ramp_masked(6, 2, &mask[1..]).is_err(), "a mask of the wrong size");
+    }
+
+    #[test]
+    fn a_baked_sprite_is_its_texels_stored_b_g_r_a() {
+        let c = baked(1, 1, &[10, 20, 30, 40]).unwrap();
+        assert_eq!(&c.group.0, b"bitm");
+        assert_eq!(c.raw.len(), 1, "one image");
+        assert_eq!(&c.raw[0].0[..4], &[30, 20, 10, 40]);
+        assert!(baked(2, 1, &[0; 4]).is_err(), "texels of the wrong size");
+        assert!(baked(0, 1, &[]).is_err());
     }
 
     #[test]
