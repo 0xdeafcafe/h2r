@@ -115,6 +115,7 @@ where it is unless your change rewrites it anyway; the cleanup moves it.
 | `formats/font/src/h1_weapons` | rule 2 |
 | `scenario-edit/src/native_view/h1_look.rs`, `studio`, `editor-core`, `cmd-live` | rule 2 |
 | The modules in the seam table above | rule 2 |
+| `native-render/src/h3/{standard.wgsl, world.rs, reference.rs}`: the Halo 3 self-illumination (`plasma`, `3_channel_self_illum`, `multilayer_additive`) and `rmcs` multiply-map maths | rule 2: `crates/games/h3-render` does not exist, so they extend the Halo 3 family path in `native-render` |
 
 ## Not verified
 
