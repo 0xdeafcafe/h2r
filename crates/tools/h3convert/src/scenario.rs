@@ -27,9 +27,10 @@
 //! ([`Bases`]) with the fields above written over it. Anything the
 //! conversion does not write is in [`Report::unmapped`], named with the
 //! Halo 3 tag it came from: a placement left out (a respawn zone, a
-//! Juggernaut or VIP goal, an object that did not convert, a
-//! decal ([`DECALS_LEFT_OUT`]), an item whose role Halo 2 lacks) and a
-//! field a written placement loses (a device's groups).
+//! Juggernaut or VIP goal, an object that did not convert, an item whose
+//! role Halo 2 lacks) and a field a written placement loses (a device's
+//! groups). The decals are not the scenario's to write: the structure
+//! step projects them into each BSP ([`crate::decals`]).
 
 use std::collections::BTreeMap;
 use std::io::{Read, Seek};
@@ -482,9 +483,6 @@ pub mod placement {
     pub const POWER_GROUP: usize = 0x34;
     pub const POSITION_GROUP: usize = 0x36;
 }
-
-/// Why a Halo 3 decal is not placed.
-pub const DECALS_LEFT_OUT: &str = "a decal (decs, drawn with an rmd material): Halo 2's scenario decals name a deca with its own bitmap and blend, and the rmd decal family is slice 11; not placed";
 
 /// One object block in the making: its palette (the converted objects'
 /// stand-in datums) and placements.
@@ -1329,12 +1327,6 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
                 skies.push(e);
             }
             Err(why) => misses.add(o.key(prefix), format!("the sky: {why}"), true),
-        }
-    }
-    for (decal, n) in &src.decals {
-        let key = decal.as_ref().map_or_else(|| none_key("decal_palette"), |o| o.key(prefix));
-        for _ in 0..*n {
-            misses.add(key.clone(), DECALS_LEFT_OUT, true);
         }
     }
 

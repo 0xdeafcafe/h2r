@@ -298,8 +298,19 @@ fn unsupported_formats_and_bad_lengths_are_errors() {
     assert!(level(Format::Dxt1, 4, 4, &[0; 7]).to_rgba8().is_err());
 }
 
+/// An interleaved image: texture `texture` of interleaved texture `pair`.
+fn interleaved(format: Format, size: u32, mips: u32, pair: i8, texture: i8) -> Image {
+    let mut i = image(Kind::D2, format, size, size, mips);
+    i.more_flags |= MORE_INTERLEAVED;
+    i.interleaved = (pair, texture);
+    i
+}
+
 /// A bitmap of two images, one with high resolution data, in one resource
-/// segment; an interleaved one in another.
+/// segment; a pair of interleaved images in another, as the battle rifle's
+/// `numbers_plate` (its tag names 8 KiB of high resolution pixels the
+/// segment does not have); and a pair with high resolution pixels, as the
+/// HUD's 128 x 128 compass, sharing the first segment.
 fn located() -> (Bitmap, Zone, Play, TagId) {
     let tag = TagId::new(7, 0xe100);
     let mut high = image(Kind::D2, Format::Dxt1, 64, 64, 3);
@@ -307,19 +318,18 @@ fn located() -> (Bitmap, Zone, Play, TagId) {
     high.high_offset = 0x20;
     high.high_size = 0x2000;
     let plain = image(Kind::D2, Format::A8, 8, 8, 0);
-    let mut inter = image(Kind::D2, Format::Dxn, 8, 8, 0);
-    inter.more_flags |= MORE_INTERLEAVED;
-    inter.interleaved = (0, 1);
+    let mut digit = interleaved(Format::Dxt1, 32, 5, 0, 1);
+    digit.high_size = 0x2000;
     let bm = Bitmap {
         usage: 0,
         flags: 0,
         sequences: Vec::new(),
-        images: vec![high, plain, inter],
-        hardware: vec![0xe1630000, 0xe1630001, 0xe1630001],
-        interleaved: vec![0xe1630002],
+        images: vec![high, plain, digit, interleaved(Format::Dxt1, 32, 5, 0, 0), interleaved(Format::Dxt1, 128, 5, 1, 0), interleaved(Format::Dxt1, 128, 5, 1, 1)],
+        hardware: vec![0xe1630000, 0xe1630001, 0xe1630001, 0xe1630001, 0xe1630001, 0xe1630001],
+        interleaved: vec![0xe1630002, 0xe1630004],
     };
     let entry = |parent: TagId, segment: i16| ResourceEntry { parent, type_index: 0, flags: 2, words: [0; 3], bits: 0, segment, root: 0, fixups: (0, 0), definition_fixups: (0, 0) };
-    let zone = Zone { types: Vec::new(), resources: vec![entry(tag, 0), entry(tag, 1), entry(tag, 1), entry(TagId::new(9, 1), 0)], definitions: None };
+    let zone = Zone { types: Vec::new(), resources: vec![entry(tag, 0), entry(tag, 1), entry(tag, 1), entry(TagId::new(9, 1), 0), entry(tag, 0)], definitions: None };
     let seg = |req: (i16, i32), opt: (i16, i32)| {
         let mut raw = [0u8; 16];
         raw[0..2].copy_from_slice(&req.0.to_be_bytes());
@@ -343,7 +353,51 @@ fn locate_follows_the_datum_to_the_segment() {
     // The image's own offsets (0x40, 0x20) are its place before the split: not added.
     // No high resolution pixels: the optional data is not looked at.
     assert_eq!(bm.locate(&zone, &play, tag, 1).unwrap(), Location { low: Some(Span { page: 3, offset: 0 }), high: None });
-    // An interleaved image is refused by name.
+}
+
+#[test]
+fn locate_places_interleaved_texture_1_half_tiles_past_texture_0() {
+    let (bm, zone, play, tag) = located();
+    // The digits pair: texture 0 at the start, texture 1 half a 32 x 32 DXT1
+    // tile (4 KiB) on. No optional data, so no high resolution pixels,
+    // whatever the tag's size says.
+    assert_eq!(bm.locate(&zone, &play, tag, 3).unwrap(), Location { low: Some(Span { page: 3, offset: 0 }), high: None });
+    assert_eq!(bm.locate(&zone, &play, tag, 2).unwrap(), Location { low: Some(Span { page: 3, offset: 0x1000 }), high: None });
+    // The compass pair: the optional data is the base levels, a whole tile
+    // each, so texture 1's is a whole tile (two halves) on; its mips half one.
+    assert_eq!(bm.locate(&zone, &play, tag, 4).unwrap(), Location { low: Some(Span { page: 2, offset: 0x1000 }), high: Some(Span { page: 5, offset: 0x300 }) });
+    assert_eq!(bm.locate(&zone, &play, tag, 5).unwrap(), Location { low: Some(Span { page: 2, offset: 0x2000 }), high: Some(Span { page: 5, offset: 0x2300 }) });
+}
+
+#[test]
+fn interleave_shift_is_the_first_half_tile_clear_of_texture_0() {
+    // The shifts the disc's pairs decode at (docs/tools/h3/bitmaps.md,
+    // "Interleaved textures").
+    let shift = |format: Format, size: u32, mips: u32, first: u32| {
+        let p = xenos::plan_levels(format.shape(), size, size, mips, first);
+        interleave_shift(format.shape(), &p, &p).unwrap()
+    };
+    assert_eq!(shift(Format::Dxt1, 32, 5, 0), 4096, "numbers_plate");
+    assert_eq!(shift(Format::Dxt1, 128, 5, 1), 4096, "compass, mips");
+    assert_eq!(shift(Format::Dxt1, 128, 0, 0), 8192, "compass, base");
+    assert_eq!(shift(Format::Dxt5, 32, 5, 0), 8192, "glowbug");
+    assert_eq!(shift(Format::DxnMonoAlpha, 64, 6, 0), 8192, "scorpion icon");
+}
+
+#[test]
+fn interleaved_images_that_do_not_add_up_are_refused() {
+    let (mut bm, zone, play, tag) = located();
+    // Texture 1 with no texture 0.
+    bm.images[3].interleaved = (0, 1);
+    assert!(bm.locate(&zone, &play, tag, 2).is_err());
+    // A third texture, a pair past the table, a cube map.
+    let (mut bm, zone, play, tag) = located();
+    bm.images[2].interleaved = (0, 2);
+    assert!(bm.locate(&zone, &play, tag, 2).is_err());
+    bm.images[2].interleaved = (7, 0);
+    assert!(bm.locate(&zone, &play, tag, 2).is_err());
+    bm.images[2].interleaved = (0, 1);
+    bm.images[2].kind = Kind::Cube;
     assert!(matches!(bm.locate(&zone, &play, tag, 2), Err(Error::Unsupported(_))));
 }
 
@@ -387,7 +441,7 @@ fn disc_every_guardian_bitmap_decodes() {
     let ids = set.main.tags_of_group(group);
     assert!(ids.len() > 1000, "{} bitmaps", ids.len());
     let mut census: std::collections::BTreeMap<(&str, u16), usize> = Default::default();
-    let (mut images, mut levels_n, mut interleaved) = (0usize, 0usize, 0usize);
+    let (mut images, mut levels_n, mut interleaved, mut interleaved_refused) = (0usize, 0usize, 0usize, 0usize);
     let mut no_data: Vec<String> = Vec::new();
     let mut failures: Vec<String> = Vec::new();
     for id in ids {
@@ -413,8 +467,9 @@ fn disc_every_guardian_bitmap_decodes() {
                     no_data.push(format!("{name} image {i}"));
                     continue;
                 }
-                Err(Error::Unsupported(what)) if what == "interleaved texture" => {
-                    interleaved += 1;
+                // An interleaved cube map is refused by name.
+                Err(Error::Unsupported(what)) if what.starts_with("interleaved") && img.kind != Kind::D2 => {
+                    interleaved_refused += 1;
                     continue;
                 }
                 Err(e) => {
@@ -435,15 +490,51 @@ fn disc_every_guardian_bitmap_decodes() {
             }
             *census.entry((img.format.name(), img.kind.raw())).or_default() += 1;
             images += 1;
+            interleaved += usize::from(img.is_interleaved());
         }
     }
     for ((format, kind), n) in &census {
         eprintln!("{n:5} {format} type {kind}");
     }
-    eprintln!("{images} images, {levels_n} levels, {interleaved} interleaved (unsupported), {} without pixels: {no_data:?}", no_data.len());
+    eprintln!(
+        "{images} images ({interleaved} interleaved), {levels_n} levels, {interleaved_refused} interleaved cube maps (unsupported), {} without pixels: {no_data:?}",
+        no_data.len()
+    );
+    assert!(interleaved > 0, "no interleaved image decoded");
     for f in &failures {
         eprintln!("FAIL {f}");
     }
     assert!(failures.is_empty(), "{} of {} images failed (listed above)", failures.len(), images + failures.len());
     assert!(images > 1000);
+}
+
+/// The ammunition counter's digits: Valhalla's `numbers_plate`, ten 32 x 32
+/// DXT1 images in five interleaved pairs, each decodes to its own digit, and
+/// none reads the 0xcd padding between a pair's two textures.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_numbers_plate_digits_decode_from_their_pairs() {
+    let Some(path) = iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    let mut set = crate::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "riverworld").unwrap();
+    let (play, zone) = (set.main.play().unwrap(), set.main.zone().unwrap());
+    let id = set.main.find_tag(r"objects\weapons\rifle\battle_rifle\bitmaps\numbers_plate", crate::FourCc::new("bitm").unwrap()).unwrap();
+    let bm = Bitmap::read(&set.main.read_typed(id).unwrap()).unwrap();
+    assert_eq!(bm.images.len(), 10);
+    assert_eq!(bm.interleaved.len(), 5);
+    let mut pages = Pages::default();
+    let mut bases: Vec<Vec<u8>> = Vec::new();
+    for (i, img) in bm.images.iter().enumerate() {
+        assert!(img.is_interleaved());
+        assert_eq!((img.interleaved.0 as usize, img.interleaved.1 as usize), (i / 2, i % 2), "image {i}");
+        let levels = read_levels(&mut set, &play, &zone, &mut pages, &bm, id, i).unwrap();
+        assert_eq!((levels[0].level, levels[0].width, levels[0].height), (0, 32, 32));
+        for l in &levels {
+            assert!(l.data.chunks_exact(8).all(|b| b != [0xcd; 8]), "image {i} level {} reads padding", l.level);
+        }
+        assert!(!bases.contains(&levels[0].data), "image {i} repeats an earlier digit");
+        bases.push(levels[0].data.clone());
+    }
 }
