@@ -13,10 +13,20 @@
 //! | Choose, Keep | The owner's picks: one key, and which paintings to keep | nothing |
 //! | Accept | Rechecks every cached input's digest and the destination, then writes the set's files into the package as one step of the block-out's undo (`Blockout::commit_files`) | `sources/<map>/concepts/...`, `.gitattributes` |
 //!
-//! The source is Codex (the user's ChatGPT allowance) whatever the
+//! The default source is Codex (the user's ChatGPT allowance) whatever the
 //! Keychain holds: an OpenAI key changes nothing here, and no USD is
 //! estimated or entered in the ledger. `H2_IMAGEGEN=fake` swaps in the fake
 //! source to try the flow.
+//!
+//! `source: "openai"` is the one paid source, only when asked for by name
+//! (nothing falls back to it). Its estimate prices the calls it would make
+//! (`ai::budget::PRICES` for the pinned model and quality, plus the clay
+//! input) and refuses an unpriced model. Generate refuses an estimate whose
+//! quote moved, holds each call's quote against the month's cap
+//! (`budget::reserve_many`), charges the ledger once per finished image, and
+//! releases a hold when nothing was billed (a cancel, a quota, a cache hit).
+//! A call that may have been billed but gave no picture keeps its hold
+//! (unknown) until the owner reconciles it, and its request ID is refused.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -29,6 +39,7 @@ use studio_proto::code;
 
 use super::App;
 use super::blockout::{FileChange, put_file};
+use crate::ai::budget;
 use crate::api::err;
 use crate::concepts::adherence::{self, Score};
 use crate::concepts::passes::{self, Eye};
@@ -82,6 +93,41 @@ pub struct Ask {
     pub briefing: Briefing,
     pub steering: Steering,
     pub confirm: bool,
+    /// `low`, `medium` or `high`: required for `openai`, refused for `codex`.
+    pub quality: Option<String>,
+}
+
+/// What a paid (`openai`) estimate pinned: the effective configuration and
+/// its quote.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Paid {
+    pub model: String,
+    pub quality: String,
+    /// USD per image from the price table, and per call for the clay input.
+    pub per_image: f64,
+    pub input: f64,
+}
+
+impl Paid {
+    pub fn per_call(&self) -> f64 {
+        self.per_image + self.input
+    }
+
+    /// The quote for `calls` calls.
+    pub fn quote(&self, calls: usize) -> f64 {
+        self.per_call() * calls as f64
+    }
+
+    /// The prices now, for the same configuration; `None` when it has
+    /// become unpriced.
+    fn priced(model: &str, quality: &str) -> Option<Paid> {
+        Some(Paid {
+            model: model.to_owned(),
+            quality: quality.to_owned(),
+            per_image: budget::price(c::OPENAI, model, quality)?,
+            input: budget::input_price(c::OPENAI, model)?,
+        })
+    }
 }
 
 /// A frozen request: what `concept.generate` sends, by its digest.
@@ -108,6 +154,10 @@ pub struct Estimate {
     pub generator: &'static str,
     /// Each sample's cache identity, in sample order.
     pub keys: Vec<String>,
+    /// Set for `openai`: the pinned configuration and its prices.
+    pub paid: Option<Paid>,
+    /// Cache hits when the estimate was made (its quote counts the rest).
+    pub hits_at: usize,
 }
 
 impl Estimate {
@@ -115,7 +165,13 @@ impl Estimate {
         c::samples(self.candidates)
     }
 
+    /// How this set is accounted: the ChatGPT allowance or the API's USD.
+    pub fn accounting(&self) -> &'static str {
+        if self.paid.is_some() { c::OPENAI_ACCOUNTING } else { c::CODEX_ACCOUNTING }
+    }
+
     pub fn json(&self, hits: usize) -> Value {
+        let calls = self.candidates - hits;
         json!({
             "estimate": self.digest,
             "map": self.map,
@@ -133,11 +189,11 @@ impl Estimate {
             },
             "source": self.source,
             "generator": self.generator,
-            "accounting": c::CODEX_ACCOUNTING,
-            "usd": Value::Null,
+            "accounting": self.accounting(),
+            "usd": self.paid.as_ref().map(|p| p.quote(calls)),
             "images": self.candidates,
             "hits": hits,
-            "calls": self.candidates - hits,
+            "calls": calls,
             "brief": self.briefing.json(),
             "unbriefed": self.briefing.unbriefed(),
             "steering": self.steering.json(),
@@ -202,6 +258,11 @@ pub struct Cell {
     /// Sent to the source (accounted for even when cancelled after).
     pub sent: bool,
     pub kept: bool,
+    /// A paid cell's money: `charged`, `released` or `unknown`.
+    pub billing: Option<&'static str>,
+    /// USD charged (the quote; the provider does not bill per call on
+    /// the response).
+    pub usd: Option<f64>,
 }
 
 enum Event {
@@ -209,6 +270,7 @@ enum Event {
     Done(usize, Result<Made, GenError>, bool),
     NotSent(usize, String, &'static str),
     Cancelled(usize),
+    Billing(usize, &'static str, Option<f64>),
 }
 
 /// One `concept.generate`.
@@ -275,6 +337,16 @@ impl Set {
         }
     }
 
+    /// USD charged so far (a paid set's ledger lines).
+    pub fn charged(&self) -> f64 {
+        self.cells.iter().filter(|c| c.billing == Some("charged")).filter_map(|c| c.usd).sum()
+    }
+
+    /// The reservation and ledger ID of one cell's call.
+    pub fn dispatch_id(&self, sample: &str) -> String {
+        format!("{}/{sample}", self.id)
+    }
+
     pub fn cell(&self, sample: &str) -> Option<&Cell> {
         self.cells.iter().find(|c| c.sample == sample)
     }
@@ -290,7 +362,8 @@ impl Set {
             "estimate": e.digest,
             "source": e.source,
             "generator": e.generator,
-            "accounting": c::CODEX_ACCOUNTING,
+            "accounting": e.accounting(),
+            "usd_charged": self.charged(),
             "brief": e.briefing.json(),
             "unbriefed": e.briefing.unbriefed(),
             "view": {"name": c::VIEW, "camera": e.eye.json(), "renderer": passes::RECIPE},
@@ -312,6 +385,10 @@ impl Set {
                 }
                 if let Some(k) = cell.error {
                     v["error"] = json!(k);
+                }
+                if let Some(b) = cell.billing {
+                    v["billing"] = json!(b);
+                    v["usd"] = json!(cell.usd);
                 }
                 if let Some(m) = &cell.made {
                     v["painting"] = json!(m.painting.display().to_string());
@@ -359,6 +436,12 @@ fn apply(cells: &mut [Cell], ev: Event) {
                 cell.reason = Some(why);
             }
         }
+        Event::Billing(i, how, usd) => {
+            if let Some(cell) = cells.get_mut(i) {
+                cell.billing = Some(how);
+                cell.usd = usd;
+            }
+        }
         Event::Cancelled(i) => {
             if let Some(cell) = cells.get_mut(i).filter(|c| c.state == CellState::Queued) {
                 cell.state = CellState::Cancelled;
@@ -376,6 +459,9 @@ pub struct Concepts {
     /// The Codex slot's source; `None` is the Codex CLI (`fake` with
     /// `H2_IMAGEGEN=fake`).
     source: Option<Arc<dyn ImageSource>>,
+    /// The paid slot's source and model; `None` is the OpenAI API with the
+    /// configured model (tests).
+    paid: Option<(Arc<dyn ImageSource>, String)>,
     estimates: Vec<Estimate>,
     pub sets: Vec<Set>,
 }
@@ -386,8 +472,29 @@ impl Concepts {
         self.source = Some(source);
     }
 
+    /// Replaces the source that runs `openai` requests, and the model it is
+    /// priced as (tests).
+    pub fn set_paid_source(&mut self, source: Arc<dyn ImageSource>, model: &str) {
+        self.paid = Some((source, model.to_owned()));
+    }
+
     pub fn set_root(&mut self, root: PathBuf) {
         self.root = Some(root);
+    }
+
+    /// The model an `openai` run is priced and sent as.
+    fn paid_model(&self) -> String {
+        match &self.paid {
+            Some((_, m)) => m.clone(),
+            None => crate::imagegen::openai::default_model(),
+        }
+    }
+
+    fn paid_source(&self, model: &str, quality: &str) -> Arc<dyn ImageSource> {
+        match &self.paid {
+            Some((s, _)) => Arc::clone(s),
+            None => Arc::new(crate::imagegen::openai::OpenAi::with(model, quality)),
+        }
     }
 
     pub fn root(&self) -> PathBuf {
@@ -469,42 +576,107 @@ struct Job {
     index: usize,
     dir: PathBuf,
     req: GenRequest,
+    /// The call's reservation and ledger ID (paid sets).
+    id: String,
+}
+
+/// What a paid set's thread settles against.
+struct Spend {
+    root: PathBuf,
+    day: String,
+    /// USD one call is quoted at.
+    per_call: f64,
+}
+
+/// A paid cell's money after its call: a picture or an error. A picture is
+/// charged (once, whatever happens to its file after). A quota, sign-in or
+/// missing generator was never billed, so the hold ends. Anything else may
+/// have been billed: the hold stays, unknown.
+fn settle(spend: &Spend, id: &str, r: &Result<crate::imagegen::Generated, GenError>) -> (&'static str, Option<f64>) {
+    match r {
+        Ok(_) => {
+            // A ledger that cannot be written still leaves the hold.
+            if budget::charge(&spend.root, id, c::OPENAI, spend.per_call, &spend.day).is_ok() {
+                ("charged", Some(spend.per_call))
+            } else {
+                ("unknown", None)
+            }
+        }
+        Err(GenError::Quota(_) | GenError::Unauthenticated(_) | GenError::Missing(_)) => {
+            let _ = budget::release(&spend.root, id);
+            ("released", None)
+        }
+        Err(_) => {
+            let _ = budget::mark_unknown(&spend.root, id);
+            ("unknown", None)
+        }
+    }
 }
 
 /// The set's thread: each cell in order, from the cache or the source.
-fn dispatch(source: Arc<dyn ImageSource>, jobs: Vec<Job>, clay: Clay, cancel: Arc<AtomicBool>, tx: mpsc::Sender<Event>) {
+fn dispatch(
+    source: Arc<dyn ImageSource>,
+    jobs: Vec<Job>,
+    clay: Clay,
+    spend: Option<Spend>,
+    cancel: Arc<AtomicBool>,
+    tx: mpsc::Sender<Event>,
+) {
     let mut stopped: Option<(String, &'static str)> = None;
+    let release = |job: &Job| {
+        if let Some(sp) = &spend {
+            let _ = budget::release(&sp.root, &job.id);
+        }
+    };
     for job in jobs {
         let i = job.index;
         if cancel.load(Ordering::SeqCst) {
+            release(&job);
             let _ = tx.send(Event::Cancelled(i));
             continue;
         }
         if let Some((why, kind)) = &stopped {
+            release(&job);
             let _ = tx.send(Event::NotSent(i, why.clone(), *kind));
             continue;
         }
         if let Some((bytes, meta)) = cached(&job.dir) {
+            // Another set made it since this one reserved: no call, no charge.
+            release(&job);
             let _ = tx.send(Event::Done(i, made_of(&job.dir, &bytes, &meta, &clay), true));
             continue;
         }
         let _ = tx.send(Event::Running(i));
-        let r = std::fs::create_dir_all(&job.req.work_dir)
-            .map_err(|e| GenError::Failed(format!("{}: {e}", job.req.work_dir.display())))
-            .and_then(|()| source.generate(&job.req))
-            .and_then(|g| {
-                let bytes = std::fs::read(&g.png).map_err(|e| GenError::NoImage(format!("{}: {e}", g.png.display())))?;
-                let meta = json!({
-                    "generator": g.generator,
-                    "revised_prompt": g.revised_prompt,
-                    "sha256": c::sha256_hex(&bytes),
-                });
-                let made = made_of(&job.dir, &bytes, &meta, &clay)?;
-                let keep = |p: PathBuf, b: &[u8]| std::fs::write(&p, b).map_err(|e| GenError::Failed(format!("{}: {e}", p.display())));
-                keep(job.dir.join("painting.png"), &bytes)?;
-                keep(job.dir.join("sample.json"), c::yaml_text(&meta).as_bytes())?;
-                Ok(made)
+        let sent = match std::fs::create_dir_all(&job.req.work_dir) {
+            Ok(()) => source.generate(&job.req),
+            Err(e) => {
+                // Nothing was sent.
+                release(&job);
+                let err = GenError::Failed(format!("{}: {e}", job.req.work_dir.display()));
+                let _ = tx.send(Event::Done(i, Err(err), false));
+                continue;
+            }
+        };
+        if let Some(sp) = &spend {
+            let (how, usd) = settle(sp, &job.id, &sent);
+            let _ = tx.send(Event::Billing(i, how, usd));
+            if how == "unknown" {
+                stopped = Some(("not sent: an earlier cell's billing is unknown".into(), "billing_unknown"));
+            }
+        }
+        let r = sent.and_then(|g| {
+            let bytes = std::fs::read(&g.png).map_err(|e| GenError::NoImage(format!("{}: {e}", g.png.display())))?;
+            let meta = json!({
+                "generator": g.generator,
+                "revised_prompt": g.revised_prompt,
+                "sha256": c::sha256_hex(&bytes),
             });
+            let made = made_of(&job.dir, &bytes, &meta, &clay)?;
+            let keep = |p: PathBuf, b: &[u8]| std::fs::write(&p, b).map_err(|e| GenError::Failed(format!("{}: {e}", p.display())));
+            keep(job.dir.join("painting.png"), &bytes)?;
+            keep(job.dir.join("sample.json"), c::yaml_text(&meta).as_bytes())?;
+            Ok(made)
+        });
         if let Err(e) = &r
             && matches!(e, GenError::Quota(_) | GenError::Unauthenticated(_) | GenError::Missing(_))
         {
@@ -547,15 +719,33 @@ impl App {
 
     /// `concept.estimate`: the passes drawn and staged, the request frozen.
     pub fn concept_estimate(&mut self, ask: Ask) -> Result<Value, RpcError> {
-        match ask.source.as_str() {
-            "codex" => {}
+        let paid = match ask.source.as_str() {
+            "codex" => {
+                if ask.quality.is_some() {
+                    return Err(err(code::INVALID_PARAMS, "quality is for source openai: codex has no quality or price"));
+                }
+                None
+            }
             "openai" => {
-                return Err(refused(
-                    "source openai: an OpenAI run needs the spend estimate and the monthly ledger, which are not built; concepts run on codex",
-                ));
+                let quality = ask
+                    .quality
+                    .as_deref()
+                    .ok_or_else(|| err(code::INVALID_PARAMS, "source openai needs quality: low, medium or high"))?;
+                if !c::QUALITIES.contains(&quality) {
+                    return Err(err(code::INVALID_PARAMS, format!("quality: low, medium or high, not {quality:?}")));
+                }
+                let model = self.concepts.paid_model();
+                Some(Paid::priced(&model, quality).ok_or_else(|| {
+                    let mut e = refused(format!(
+                        "openai {model} at {quality} has no price in the table (dated {}): it is not run unpriced",
+                        budget::PRICES_DATED
+                    ));
+                    e.data = Some(json!({"error": "concept.unpriced", "model": model, "quality": quality}));
+                    e
+                })?)
             }
             other => return Err(err(code::INVALID_PARAMS, format!("source: codex or openai, not {other:?}"))),
-        }
+        };
         ask.steering.check().map_err(|e| err(code::INVALID_PARAMS, e))?;
         match c::count_check(ask.candidates, ask.confirm) {
             Ok(()) => {}
@@ -606,11 +796,19 @@ impl App {
         let legend = Staged::write(stage.join("legend.json"), legend.as_bytes()).map_err(failed)?;
         let prompt = c::prompt(&ask.briefing, &ask.steering);
         let size = c::generator_size(eye.width, eye.height);
-        let source = self.concepts.source();
+        let source_name = match &paid {
+            Some(p) => self.concepts.paid_source(&p.model, &p.quality).name(),
+            None => self.concepts.source().name(),
+        };
+        // A paid painting is reusable only for the same model and quality.
+        let cache_source = match &paid {
+            Some(p) => format!("openai/{}/{}", p.model, p.quality),
+            None => "codex".to_owned(),
+        };
         let brief = ask.briefing.stamp().map(|s| s.sha256.clone());
         let keys: Vec<String> = c::samples(ask.candidates)
             .iter()
-            .map(|s| c::sample_key("codex", &prompt, &clay.sha256, &mask.sha256, size, brief.as_deref(), s))
+            .map(|s| c::sample_key(&cache_source, &prompt, &clay.sha256, &mask.sha256, size, brief.as_deref(), s))
             .collect();
         let revision = plan_gen::revision(&doc);
         let frozen = json!({
@@ -622,14 +820,16 @@ impl App {
             "id": ids.sha256,
             "mask": mask.sha256,
             "candidates": ask.candidates,
-            "source": "codex",
+            "source": cache_source,
             "size": [size.0, size.1],
             "brief": brief,
             "unbriefed": ask.briefing.unbriefed(),
             "steering": ask.steering.json(),
             "prompt": prompt,
+            "price": paid.as_ref().map(|p| json!([p.per_image, p.input])),
+            "confirm": paid.is_some().then_some(ask.confirm),
         });
-        let estimate = Estimate {
+        let mut estimate = Estimate {
             digest: c::sha256_hex(frozen.to_string().as_bytes()),
             map,
             revision,
@@ -644,12 +844,48 @@ impl App {
             steering: ask.steering,
             prompt,
             size,
-            source: "codex",
-            generator: source.name(),
+            source: if paid.is_some() { c::OPENAI } else { "codex" },
+            generator: source_name,
             keys,
+            paid,
+            hits_at: 0,
         };
         let hits = self.concepts.hits(&estimate.keys);
-        let out = estimate.json(hits);
+        estimate.hits_at = hits;
+        let mut out = estimate.json(hits);
+        if let Some(p) = &estimate.paid {
+            let root = self.ai.root();
+            let day = budget::today();
+            let quote = p.quote(estimate.candidates - hits);
+            let exceeded = budget::exceeded(&root, c::OPENAI, quote, &day);
+            if !exceeded.is_empty() && !estimate.confirm {
+                let mut e = refused(format!(
+                    "this set's estimate ${quote:.2} needs confirm true: {}",
+                    exceeded.join("; ")
+                ));
+                e.data = Some(json!({"error": "concept.spend_confirm", "usd": quote, "exceeded": exceeded}));
+                return Err(e);
+            }
+            let month = &day[..7];
+            out["spend"] = json!({
+                "estimate": true,
+                "note": "an estimate from the dated price table, not a bill",
+                "prices_dated": budget::PRICES_DATED,
+                "model": p.model,
+                "quality": p.quality,
+                "per_image_usd": p.per_image,
+                "input_usd_per_call": p.input,
+                "quote_usd": quote,
+                "month": {
+                    "cap_usd": budget::cap(&root, c::OPENAI),
+                    "spent_usd": budget::spent(&root, Some(c::OPENAI), month),
+                    "held_usd": budget::held(&root, c::OPENAI, month),
+                },
+                "exceeded": exceeded,
+                "confirmed": estimate.confirm,
+                "pending_reconciliation": budget::pending(&root).len(),
+            });
+        }
         self.concepts.estimates.retain(|e| e.digest != estimate.digest);
         self.concepts.estimates.push(estimate);
         if self.concepts.estimates.len() > KEEP {
@@ -693,6 +929,40 @@ impl App {
         let clay = Clay { rgba, ids: passes::ids_of_rgba(&id_rgba), width, height };
         let id = format!("{}-{request_id}", &digest[..8]);
         let samples = estimate.samples();
+        // A paid set: the quote must still be the estimate's, then each call
+        // is held against the month's cap before anything is sent.
+        let spend = match &estimate.paid {
+            None => None,
+            Some(quoted) => {
+                let now = Paid::priced(&quoted.model, &quoted.quality).ok_or_else(|| {
+                    refused(format!("openai {} at {} is no longer priced: run concept.estimate again", quoted.model, quoted.quality))
+                })?;
+                let calls = estimate.candidates - self.concepts.hits(&estimate.keys);
+                let was = quoted.quote(estimate.candidates - estimate.hits_at);
+                let quote = now.quote(calls);
+                if (quote - was).abs() > 1e-9 {
+                    let mut e = refused(format!(
+                        "the quote changed since the estimate (${was:.4} then, ${quote:.4} now): run concept.estimate again"
+                    ));
+                    e.data = Some(json!({"error": "concept.quote_changed", "was": was, "now": quote}));
+                    return Err(e);
+                }
+                let root = self.ai.root();
+                let day = budget::today();
+                let items: Vec<(String, f64)> = samples
+                    .iter()
+                    .zip(&estimate.keys)
+                    .filter(|(_, key)| self.concepts.hits(std::slice::from_ref(*key)) == 0)
+                    .map(|(sample, _)| (format!("{id}/{sample}"), now.per_call()))
+                    .collect();
+                budget::reserve_many(&root, c::OPENAI, &items, estimate.confirm, &day).map_err(|e| {
+                    let mut r = refused(e.message());
+                    r.data = Some(json!({"error": format!("concept.{}", e.code().trim_start_matches("ai."))}));
+                    r
+                })?;
+                Some(Spend { root, day, per_call: now.per_call() })
+            }
+        };
         let jobs: Vec<Job> = samples
             .iter()
             .zip(&estimate.keys)
@@ -706,7 +976,7 @@ impl App {
                     size: Some(estimate.size),
                     work_dir: dir.join("work"),
                 };
-                Job { index, dir, req }
+                Job { index, dir, req, id: format!("{id}/{}", samples[index]) }
             })
             .collect();
         let cells: Vec<Cell> = samples
@@ -722,16 +992,30 @@ impl App {
                 hit: false,
                 sent: false,
                 kept: false,
+                billing: None,
+                usd: None,
             })
             .collect();
         let cancel = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::channel();
-        let source = self.concepts.source();
+        let source = match &estimate.paid {
+            Some(p) => self.concepts.paid_source(&p.model, &p.quality),
+            None => self.concepts.source(),
+        };
         let flag = Arc::clone(&cancel);
+        let held: Vec<(PathBuf, String)> = spend
+            .as_ref()
+            .map(|sp| jobs.iter().map(|j| (sp.root.clone(), j.id.clone())).collect())
+            .unwrap_or_default();
         std::thread::Builder::new()
             .name(format!("concepts-{id}"))
-            .spawn(move || dispatch(source, jobs, clay, flag, tx))
-            .map_err(|e| err(code::FAILED, format!("could not start the set: {e}")))?;
+            .spawn(move || dispatch(source, jobs, clay, spend, flag, tx))
+            .map_err(|e| {
+                for (root, hold) in &held {
+                    let _ = budget::release(root, hold);
+                }
+                err(code::FAILED, format!("could not start the set: {e}"))
+            })?;
         let n = estimate.candidates;
         self.concepts.sets.push(Set {
             id: id.clone(),
@@ -851,11 +1135,20 @@ impl App {
             .ok_or_else(|| err(code::INVALID_PARAMS, format!("no set {id} in this session")))?;
         set.cancel.store(true, Ordering::SeqCst);
         let mut cancelled = Vec::new();
-        for cell in &mut set.cells {
+        let paid = set.estimate.paid.is_some();
+        let ids: Vec<String> = set.cells.iter().map(|c| set.dispatch_id(&c.sample)).collect();
+        let root = self.ai.root();
+        for (cell, id) in set.cells.iter_mut().zip(ids) {
             if cell.state == CellState::Queued {
                 cell.state = CellState::Cancelled;
                 cell.reason = Some("cancelled before it was sent".into());
                 cancelled.push(cell.sample.clone());
+                if paid {
+                    // Not sent: its hold ends now, not when the thread
+                    // comes back from the call in flight.
+                    let _ = budget::release(&root, &id);
+                    cell.billing = Some("released");
+                }
             }
         }
         let sent: Vec<&str> = set.cells.iter().filter(|c| c.sent).map(|c| c.sample.as_str()).collect();
@@ -977,7 +1270,16 @@ impl App {
                 "size_asked": [e.size.0, e.size.1],
                 "brief": e.briefing.json(),
                 "unbriefed": e.briefing.unbriefed(),
-                "accounting": {"basis": c::CODEX_ACCOUNTING, "usd": Value::Null},
+                "accounting": match &e.paid {
+                    None => json!({"basis": c::CODEX_ACCOUNTING, "usd": Value::Null}),
+                    Some(p) => json!({
+                        "basis": c::OPENAI_ACCOUNTING,
+                        "usd": if cell.hit { json!(0.0) } else { json!(cell.usd) },
+                        "estimate": true,
+                        "model": p.model,
+                        "quality": p.quality,
+                    }),
+                },
                 "adherence": m.adherence.json(),
             });
             samples.push(json!({
@@ -1012,7 +1314,7 @@ impl App {
             "steering": e.steering.json(),
             "source": e.source,
             "generator": e.generator,
-            "accounting": c::CODEX_ACCOUNTING,
+            "accounting": e.accounting(),
             "prompt": e.prompt,
             "size": [e.size.0, e.size.1],
             "adherence_version": adherence::VERSION,

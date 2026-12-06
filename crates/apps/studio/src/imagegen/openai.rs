@@ -109,6 +109,19 @@ impl Default for OpenAi {
     }
 }
 
+impl OpenAi {
+    /// A source for exactly this model and quality (a priced one: the
+    /// caller quotes before it sends).
+    pub fn with(model: &str, quality: &str) -> Self {
+        Self { model: model.to_owned(), quality: quality.to_owned(), transport: Box::new(Https) }
+    }
+}
+
+/// The model an OpenAI run uses unless `H2_IMAGEGEN_MODEL` says another.
+pub fn default_model() -> String {
+    std::env::var("H2_IMAGEGEN_MODEL").unwrap_or_else(|_| "gpt-image-1".into())
+}
+
 fn image_size(size: Option<(u32, u32)>) -> &'static str {
     match size {
         Some((w, h)) if w > h => "1536x1024",
