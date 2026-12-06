@@ -228,3 +228,34 @@ mod tests {
         assert_eq!(next.rush_chat_session(), None);
     }
 }
+
+/// The variables an agent's own shell carries (`RUSH_*`, `CLAUDE*`): a
+/// Studio started from an agent passes them on, and a `rush` child that
+/// sees them takes itself for that agent's and files the chat under it.
+/// The chat is the user's own, so its `rush` children never get them.
+pub fn inherited_agent_env() -> Vec<String> {
+    std::env::vars_os()
+        .filter_map(|(k, _)| k.into_string().ok())
+        .filter(|k| agent_var(k))
+        .collect()
+}
+
+fn agent_var(name: &str) -> bool {
+    name.starts_with("RUSH_") || name.starts_with("CLAUDE")
+}
+
+#[cfg(test)]
+mod agent_env_tests {
+    #[test]
+    fn rush_chat_children_drop_an_agents_variables() {
+        for (name, dropped) in [
+            ("RUSH_SESSION", true),
+            ("CLAUDE_CONFIG_DIR", true),
+            ("CLAUDECODE", true),
+            ("H2_STUDIO", false),
+            ("PATH", false),
+        ] {
+            assert_eq!(super::agent_var(name), dropped, "{name}");
+        }
+    }
+}

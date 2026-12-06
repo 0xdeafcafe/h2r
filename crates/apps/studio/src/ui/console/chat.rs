@@ -32,7 +32,11 @@ pub(super) type Runner = Arc<dyn Fn(&Invocation) -> io::Result<(bool, String)> +
 
 fn system_runner() -> Runner {
     Arc::new(|inv: &Invocation| {
-        let out = std::process::Command::new(&inv.program)
+        let mut cmd = std::process::Command::new(&inv.program);
+        for k in rush_chat::inherited_agent_env() {
+            cmd.env_remove(k);
+        }
+        let out = cmd
             .args(&inv.args)
             .envs(inv.env.iter().map(|(k, v)| (k, v)))
             .stdin(Stdio::null())

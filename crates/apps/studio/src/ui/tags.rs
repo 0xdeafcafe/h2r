@@ -185,12 +185,18 @@ pub fn fields(
     if width >= WIDE {
         let spacing = ui.clone_style().item_spacing()[0];
         let aside_w = (width * 0.3).clamp(ASIDE.0, ASIDE.1);
-        theme::panel_pane(ui, "##tag-form", width - aside_w - spacing, WindowFlags::empty(), || {
+        // The panes take the height left exactly: a sheet that scrolled as
+        // well as its panes would put its scrollbar over the aside.
+        let height = (ui.content_region_avail()[1] - 1.0).max(ui.text_line_height_with_spacing() * 8.0);
+        let pane = |id: &str, w: f32, body: &mut dyn FnMut()| {
+            ui.child_window(id).size([w, height]).flags(WindowFlags::empty()).build(ui, body);
+        };
+        pane("##tag-form", width - aside_w - spacing, &mut || {
             let _scope = ui.begin_disabled_with_cond(editable && !scope_ready);
             tag_fields(ui, app, st, dialogs, gpu, pictures, actions);
         });
         ui.same_line();
-        theme::panel_pane(ui, "##tag-aside", 0.0, WindowFlags::empty(), || {
+        pane("##tag-aside", 0.0, &mut || {
             let edge = ui.content_region_avail()[0];
             st.visual.draw(ui, app, &key, gpu, pictures, "tag-form", edge);
             if sound {
@@ -487,16 +493,20 @@ fn tag_links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, actions
                     let name = crate::app::frame::short_name(&target);
                     let row_id = format!("{edge}-{target}");
                     let _id = ui.push_id(row_id.as_str());
-                    if ui.selectable_config(&name).build() {
+                    // Inside the indent, short of the pane's edge.
+                    let width = (ui.content_region_avail()[0] - ui.clone_style().item_spacing()[0]).max(1.0);
+                    if ui.selectable_config(&name).size([width, 0.0]).build() {
                         open = Some(target.clone());
                     }
                     ui.set_item_tooltip(target.to_string());
                     // The group after the name: a weapon's model, its
                     // collision and its physics often share one name.
                     if let Address::Tag { key, .. } = &target {
-                        let end = ui.item_rect_min()[0] + ui.calc_text_size(&name)[0] + 8.0;
+                        let [x, y] = ui.item_rect_min();
+                        let end = x + ui.calc_text_size(&name)[0] + 8.0;
+                        let y = y + (ui.item_rect_size()[1] - ui.text_line_height()) * 0.5;
                         ui.get_window_draw_list().add_text(
-                            [end, ui.item_rect_min()[1]],
+                            [end, y],
                             theme::DIM,
                             group_text(key.group),
                         );
