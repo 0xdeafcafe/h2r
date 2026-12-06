@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::settings_line::{self, Bundle};
 use debug_menu::{Call, Rpc};
 use serde_json::{Value, json};
 
@@ -26,6 +27,9 @@ const POLL: Duration = Duration::from_millis(100);
 pub struct Link {
     pub full: Arc<AtomicBool>,
     pub lines: Arc<Mutex<Vec<String>>>,
+    /// The settings line ([`crate::settings_line`]), kept current whether
+    /// or not `full` is on.
+    pub settings: Arc<Mutex<String>>,
 }
 
 /// The values the lines are made of; each is absent until its method has
@@ -162,33 +166,62 @@ impl Readout {
     }
 }
 
-/// Starts the readout thread: while `link.full` is on, asks the agent for
-/// each value every [`POLL`] and leaves the lines in `link.lines`; while it
-/// is off, asks nothing and leaves none.
-pub fn install(agent: &agent::Agent, link: Link) {
+/// The id of the `lighting.state` ask; the readout's own are `round * 4 + ask`.
+const LIGHTING_ID: u64 = 1 << 40;
+
+/// Rounds between `lighting.state` asks: about a second.
+const LIGHTING_EVERY: u64 = 10;
+
+/// Starts the readout thread. Every [`POLL`] it writes the settings line
+/// into `link.settings` from `store` and `lighting.state`. While
+/// `link.full` is on it also asks the agent for each value and leaves the
+/// lines in `link.lines`; while it is off it asks for none of those and
+/// leaves none.
+pub fn install(agent: &agent::Agent, link: Link, store: Option<Arc<settings::Store>>) {
     let mut rpc = agent::menu::MenuRpc::new(agent);
     let spawned = std::thread::Builder::new()
         .name("debug-readout".into())
         .spawn(move || {
             let mut readout = Readout::default();
             let mut round = 0u64;
+            let mut bundle = Bundle::default();
             loop {
                 std::thread::sleep(POLL);
-                if !link.full.load(Ordering::Relaxed) {
-                    if let Ok(mut l) = link.lines.lock() {
-                        l.clear();
-                    }
-                    continue;
+                if round % LIGHTING_EVERY == 0 {
+                    rpc.send(LIGHTING_ID, &Call::bare("lighting.state"));
                 }
-                // The answers to last round's asks; each id is `round * 4 + ask`.
+                let full = link.full.load(Ordering::Relaxed);
+                // The answers to earlier asks; each id is `round * 4 + ask`.
                 for (id, answer) in rpc.recv() {
                     let Ok(v) = answer else { continue };
+                    if id == LIGHTING_ID {
+                        bundle = Bundle::from_state(&v);
+                        continue;
+                    }
+                    if !full {
+                        continue;
+                    }
                     match id % 4 {
                         0 => readout.apply_view(&v),
                         1 => readout.apply_pools(&v),
                         2 => readout.apply_scene(&v),
                         _ => readout.apply_trace(&v),
                     }
+                }
+                if let Some(store) = &store
+                    && let Ok(mut l) = link.settings.lock()
+                {
+                    let line = settings_line::line(store, bundle);
+                    if *l != line {
+                        *l = line;
+                    }
+                }
+                if !full {
+                    if let Ok(mut l) = link.lines.lock() {
+                        l.clear();
+                    }
+                    round += 1;
+                    continue;
                 }
                 if let Ok(mut l) = link.lines.lock() {
                     *l = readout.lines();
