@@ -2,33 +2,33 @@
 //! docs/rewrites/sim-objects/object-update.md, "Slice 11: small types") as a typed
 //! system over [`MachineHost`].
 //!
-//! `(object: stack 0) -> al`; `ret 4`. A machine is a device whose power
+//! `(object: stack 0) -> al`; `ret 4`. A machine is a device whose position
 //! drives one of two behaviours (the definition's kind word), then
 //! answers its wake flags. In retail order:
 //!
 //! 1. Config bit 12 (the physics component follows the machine): when the
-//!    position is not near zero, or config bit 10 is set, and the body has
-//!    a component, the component is updated to the position, at least one
+//!    power is not near zero, or config bit 10 is set, and the body has
+//!    a component, the component is updated to the power, at least one
 //!    with bit 10 and zero without (`1d24a0`). The result becomes 1.
 //! 2. With an animation (`+12a` an offset, the record at `+18c` named) the
 //!    driver is the body at that offset.
-//! 3. Kind 2, a cycling machine: the power rate is `(1 - position) *
-//!    rate_zero + rate_one * position`, an x87 sum the host evaluates
+//! 3. Kind 2, a cycling machine: the position rate is `(1 - power) *
+//!    rate_zero + rate_one * power`, an x87 sum the host evaluates
 //!    ([`MachineHost::cycle_rate`]); `+144` is zeroed; when the rate is
-//!    above the threshold the power advances by rate times the tick,
+//!    above the threshold the position advances by rate times the tick,
 //!    wrapping at one (the driver is played and reset on the wrap), the
 //!    attached effect is told, the guest is notified, the driver plays the
-//!    power and the machine's device group takes it. The result becomes 1.
+//!    position and the machine's device group takes it. The result becomes 1.
 //! 4. Kind 0, a door, unless door flag bit 0: the result becomes 1; every
 //!    fourth tick (staggered by the object) outside network mode 4 a
 //!    spatial visit around the machine collects the objects near it, and
 //!    each one that blocks ([`blocks`]) sets the blocked bit; a blocked
 //!    door raises its group to one and sets its timer to -3. Then each
-//!    entry of the door's range gets its bit set or cleared by the power
-//!    state and its word set to `clamp(position) * scale`
+//!    entry of the door's range gets its bit set or cleared by the position
+//!    state (the position is not zero) and its word set to `clamp(position) * scale`
 //!    ([`MachineHost::door_entry`]); a fully open door counts its timer up
 //!    and at the definition's timeout drops its group to zero.
-//! 5. Power bit 2 (`+12c`): the object is reset (`bd020`) and the bit
+//! 5. Flag bit 2 (`+12c`): the object is reset (`bd020`) and the bit
 //!    cleared. When it was set, or an ancestor is a POST object, the
 //!    machine is woken (`115b10`, `bba20`) and the result is 1 over the
 //!    high bytes of the wake's `eax`; otherwise `115c70` answers and the
@@ -37,7 +37,7 @@
 //! The retail body also leaves the x87 stack as it found it and
 //! ends with `ebx`, `esi`, `edi` and `ebp` restored, so the typed entry
 //! tracks neither. The guest still owns what each callout does; the
-//! records are [`MachinePower`], [`MachineDoor`] and [`MachineDefinition`].
+//! records are [`MachineState`], [`MachineDoor`] and [`MachineDefinition`].
 
 use std::future::Future;
 
@@ -45,8 +45,8 @@ use crate::device::DeviceAnimation;
 
 /// Offsets from the body: the records and the animation record.
 pub mod at {
-    /// The start of [`MachinePower`](super::MachinePower).
-    pub const POWER: u32 = 0x12c;
+    /// The start of [`MachineState`](super::MachineState).
+    pub const STATE: u32 = 0x12c;
     /// The start of [`MachineDoor`](super::MachineDoor).
     pub const DOOR: u32 = 0x1cc;
     /// The animation record the driver steps (`+18c`).
@@ -55,25 +55,25 @@ pub mod at {
     pub const DEFINITION: u32 = 0xc8;
 }
 
-/// Flag bits of [`MachinePower::flags`].
+/// Flag bits of [`MachineState::flags`].
 pub mod flags {
     /// The machine is to be reset and woken.
     pub const WAKE: u32 = 0x4;
-    /// The door's group value counts as power.
-    pub const GROUP_POWER: u32 = 0x100;
+    /// The door's group value counts as open (the device flag `0x100`, moving).
+    pub const GROUP_POSITION: u32 = 0x100;
 }
 
 guest_layout::record! {
-    /// The power part of a body, from `+12c` ([`at::POWER`]) to `+144`.
-    pub struct MachinePower: 0x1c, storage = bytes {
+    /// The machine part of a body, from `+12c` ([`at::STATE`]) to `+144`.
+    pub struct MachineState: 0x1c, storage = bytes {
         /// The machine flags ([`flags`]).
         flags @ 0x00: u32,
-        position @ 0x08: f32,
+        power @ 0x08: f32,
         /// The device group datum, all ones for none.
         group @ 0x10: u32,
-        power @ 0x14: f32,
+        position @ 0x14: f32,
         /// Zeroed by the cycling machine.
-        power_rate @ 0x18: f32,
+        position_rate @ 0x18: f32,
     }
 }
 
@@ -95,9 +95,9 @@ guest_layout::record! {
 guest_layout::record! {
     /// The machine definition's fields the update reads, from `+c8`.
     pub struct MachineDefinition: 0x64, storage = bytes {
-        /// The power rate at position one (`+c8`).
+        /// The position rate at power one (`+c8`).
         rate_one @ 0x00: f32,
-        /// The power rate at position zero (`+d0`).
+        /// The position rate at power zero (`+d0`).
         rate_zero @ 0x08: f32,
         /// The spatial visit's radius (`+118`).
         radius @ 0x50: f32,
@@ -105,9 +105,9 @@ guest_layout::record! {
         kind @ 0x54: u16,
         /// Seconds an open door waits before its group drops.
         timeout @ 0x58: f32,
-        /// The word scale at power zero (`+124`).
+        /// The word scale at position zero (`+124`).
         scale_low @ 0x5c: f32,
-        /// The word scale at power one (`+128`).
+        /// The word scale at position one (`+128`).
         scale_high @ 0x60: f32,
     }
 }
@@ -165,7 +165,7 @@ pub trait MachineHost {
     fn object(&self) -> u32;
     /// The body's address.
     fn body_address(&self) -> u32;
-    fn power(&self) -> MachinePower;
+    fn state(&self) -> MachineState;
     fn door(&self) -> MachineDoor;
     fn definition(&self) -> MachineDefinition;
     /// The word at `+c0`.
@@ -184,7 +184,7 @@ pub trait MachineHost {
     fn tick(&self) -> u32;
     /// The network mode byte (`[game globals + 0xc]`).
     fn network_mode(&self) -> u8;
-    /// The threshold below which a power or rate counts as zero.
+    /// The threshold below which a position or rate counts as zero.
     fn epsilon(&self) -> f32;
     /// The scale of the words the door writes.
     fn word_scale(&self) -> f32;
@@ -197,17 +197,17 @@ pub trait MachineHost {
     fn candidate(&self, datum: u32) -> Candidate;
     /// The header's flag byte and the body's `+14` of a parent.
     fn ancestor(&self, datum: u32) -> Ancestor;
-    /// `(1 - position) * rate_zero + rate_one * position` summed in x87
+    /// `(1 - power) * rate_zero + rate_one * power` summed in x87
     /// extended precision, stored to `f32`, and whether its magnitude is
     /// above [`epsilon`](Self::epsilon).
-    fn cycle_rate(&self, position: f32, definition: &MachineDefinition) -> CycleRate;
+    fn cycle_rate(&self, power: f32, definition: &MachineDefinition) -> CycleRate;
     /// One entry of the door's range: its bit is set or cleared, and its
     /// word is `scaled` through `fistp`.
     fn door_entry(&mut self, index: i32, set: bool, scaled: f32);
 
     fn set_flags(&mut self, flags: u32);
-    fn set_power(&mut self, v: f32);
-    fn set_power_rate(&mut self, v: f32);
+    fn set_position(&mut self, v: f32);
+    fn set_position_rate(&mut self, v: f32);
     fn set_timer(&mut self, v: i32);
     fn set_group_value(&mut self, group: u32, v: f32);
 
@@ -246,16 +246,16 @@ pub async fn update<H: MachineHost>(h: &mut H) -> u32 {
     let definition = h.definition();
     let mut result = false;
 
-    // The component follows the machine's position.
+    // The component follows the machine's power.
     let config = h.config();
     let floor = config >> 10 & 1 != 0;
-    let near_zero = h.power().position().abs() < h.epsilon();
+    let near_zero = h.state().power().abs() < h.epsilon();
     if config >> 12 & 1 != 0 && (!near_zero || floor) {
         let component = h.component();
         if component != NONE {
             let base = if floor { ONE } else { 0.0 };
-            let position = h.power().position();
-            let value = if position > base { position } else { base };
+            let power = h.state().power();
+            let value = if power > base { power } else { base };
             h.component_update(component, value).await;
             result = true;
         }
@@ -272,10 +272,10 @@ pub async fn update<H: MachineHost>(h: &mut H) -> u32 {
     }
 
     // `11599b`: the wake.
-    let wake = h.power().flags() & flags::WAKE != 0;
+    let wake = h.state().flags() & flags::WAKE != 0;
     if wake {
         h.reset(object).await;
-        let now = h.power().flags();
+        let now = h.state().flags();
         h.set_flags(now & !flags::WAKE);
     }
     let mut post = wake;
@@ -305,20 +305,20 @@ async fn cycle<H: MachineHost>(
     result: &mut bool,
 ) {
     if driver.is_some() {
-        let power = h.power().power();
-        h.driver_reset(record, power).await;
+        let position = h.state().position();
+        h.driver_reset(record, position).await;
     }
-    let position = h.power().position();
-    h.set_power_rate(0.0);
-    let rate = h.cycle_rate(position, definition);
+    let power = h.state().power();
+    h.set_position_rate(0.0);
+    let rate = h.cycle_rate(power, definition);
     if !rate.above {
         return;
     }
-    let mut next = h.dt() * rate.value + h.power().power();
-    h.set_power(next);
+    let mut next = h.dt() * rate.value + h.state().position();
+    h.set_position(next);
     if next >= ONE {
         next -= ONE;
-        h.set_power(next);
+        h.set_position(next);
         if let Some(driver) = driver {
             h.driver_play(record, ONE, driver, object).await;
             h.driver_reset(record, 0.0).await;
@@ -330,12 +330,12 @@ async fn cycle<H: MachineHost>(
     }
     h.notify(object).await;
     if let Some(driver) = driver {
-        let power = h.power().power();
-        h.driver_play(record, power, driver, object).await;
+        let position = h.state().position();
+        h.driver_play(record, position, driver, object).await;
     }
-    let power = h.power();
-    if power.group() != NONE {
-        h.set_group_value(power.group(), power.power());
+    let state = h.state();
+    if state.group() != NONE {
+        h.set_group_value(state.group(), state.position());
     }
     *result = true;
 }
@@ -354,7 +354,7 @@ async fn door<H: MachineHost>(h: &mut H, definition: &MachineDefinition, object:
                 blocked |= blocks(h, object, datum, flags).await;
             }
             if blocked {
-                let group = h.power().group();
+                let group = h.state().group();
                 if group != NONE {
                     h.group_set(group, ONE).await;
                 }
@@ -364,14 +364,14 @@ async fn door<H: MachineHost>(h: &mut H, definition: &MachineDefinition, object:
     }
 
     // `1157e4`: the words.
-    let state = h.power();
+    let state = h.state();
     let group = state.group();
     let set = if group == NONE {
         false
-    } else if state.flags() & flags::GROUP_POWER != 0 && h.group_value(group) != 0.0 {
+    } else if state.flags() & flags::GROUP_POSITION != 0 && h.group_value(group) != 0.0 {
         true
     } else {
-        state.power() != 0.0
+        state.position() != 0.0
     };
     let start = i32::from(h.door().range_start());
     let end = i32::from(h.door().range_count()).wrapping_add(start);
@@ -379,7 +379,7 @@ async fn door<H: MachineHost>(h: &mut H, definition: &MachineDefinition, object:
         let (low, high) = (definition.scale_low(), definition.scale_high());
         let scale = h.word_scale();
         for index in start..end {
-            let value = (high - low) * h.power().power() + low;
+            let value = (high - low) * h.state().position() + low;
             // `clamp` keeps a NaN, as the compares do.
             let value = value.clamp(0.0, ONE);
             h.door_entry(index, set, value * scale);
@@ -387,15 +387,15 @@ async fn door<H: MachineHost>(h: &mut H, definition: &MachineDefinition, object:
     }
 
     // `11592d`: the timer.
-    let power = h.power().power();
-    if power != ONE || h.door().flags() & 2 != 0 || h.network_mode() == 4 {
+    let position = h.state().position();
+    if position != ONE || h.door().flags() & 2 != 0 || h.network_mode() == 4 {
         h.set_timer(0);
         return;
     }
     let timer = h.door().timer().wrapping_add(1);
     h.set_timer(timer);
     if timer as f32 * h.dt() > definition.timeout() {
-        let group = h.power().group();
+        let group = h.state().group();
         if group != NONE {
             h.group_set(group, 0.0).await;
         }
@@ -418,9 +418,9 @@ async fn blocks<H: MachineHost>(h: &mut H, object: u32, datum: u32, door_flags: 
     if door_flags & 4 == 0 && (door_flags & 8 == 0 || c.group == NONE) {
         return true;
     }
-    // `1156cc`: a powered door blocks without looking; a closed one blocks
+    // `1156cc`: an open door blocks without looking; a closed one blocks
     // what is behind it.
-    if h.power().power() != 0.0 {
+    if h.state().position() != 0.0 {
         return true;
     }
     let f = h.door_forward(object).await;

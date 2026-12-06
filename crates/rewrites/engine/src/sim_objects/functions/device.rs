@@ -3,7 +3,7 @@
 //!
 //! `106d70 (object, name, value out, active out) -> al` answers seven
 //! names from the device's body (`+12c` flags, `+134`..`+164`, the
-//! power group `+13c` in the array at `[4e0328]`, `+1cc` flags) and
+//! position group `+13c` in the array at `[4e0328]`, `+1cc` flags) and
 //! definition (`+c0`, `+c8`, `+10c`), some through x87 `fabs`/`fdiv`.
 //! Most values are clamped to `[0, 1]`; the value is stored and active is
 //! "value > 0"; `al` is `bl`, 1. An unknown name returns `al` 0 with

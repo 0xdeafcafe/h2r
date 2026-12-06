@@ -736,7 +736,7 @@ record ("Who reads it, and when" above).
 (`1daea0`'s answer `+14`), wakes the scenery for the post walk.
 
 **Device `106790`, machine `1152e0`, `115a40`.** The device update
-moves the power (`+140`) and position (`+134`) toward their targets or
+moves the power (`+134`) and position (`+140`) toward their targets or
 groups (`[4e0328]`, `c` bytes a group) and wakes the machine through
 `bd020` and `115b10`; the machine update runs after it for machines
 (type ancestry `obje`, `devi`, `mach`): a cycling machine's position

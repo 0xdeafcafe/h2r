@@ -2,29 +2,29 @@
 //! machines, controls and light fixtures inherit; docs/rewrites/sim-objects/object-update.md,
 //! "Slice 11: small types") as a typed system over [`DeviceHost`].
 //!
-//! `(object: stack 0) -> al`; `ret 4`. A device holds a power and a
-//! position, each a value that either moves toward a target of its own
+//! `(object: stack 0) -> al`; `ret 4`. A device holds a position and a
+//! power, each a value that either moves toward a target of its own
 //! (flag bits 3 and 4) or follows a device group's value, and each tells
 //! the guest when it changes (the notify `107520`, the triggers `107980`,
 //! the animation calls). In retail order:
 //!
 //! 1. Flag bit 8 is cleared.
-//! 2. The power half. With [`flags::POWERED`] the power steps toward its
-//!    target (`107cc0`) until [`flags::POWER_DONE`] latches, and the change
-//!    rate is the step over the tick; without it the power follows the
-//!    power group: the rate is limited by the definition's rates (mixed by
-//!    the position), the delay counter counts ticks against the
+//! 2. The position half. With [`flags::POSITIONED`] the position steps toward its
+//!    target (`107cc0`) until [`flags::POSITION_DONE`] latches, and the change
+//!    rate is the step over the tick; without it the position follows the
+//!    position group: the rate is limited by the definition's rates (mixed by
+//!    the power), the delay counter counts ticks against the
 //!    definition's delay, `11eed0` steps the value, and the triggers and
 //!    animation calls follow the changes.
-//! 3. The position half, the same shape over the position, its group and
-//!    its own animation record, with the flag bits [`flags::POSITIONED`]
-//!    and [`flags::POSITION_DONE`].
-//! 4. With [`flags::WAKE`] set and either the powered bit or a power
+//! 3. The power half, the same shape over the power, its group and
+//!    its own animation record, with the flag bits [`flags::POWERED`]
+//!    and [`flags::POWER_DONE`].
+//! 4. With [`flags::WAKE`] set and either the positioned bit or a position
 //!    group, a machine is woken (`bd020`, `115b10`) and the bit clears when
 //!    the object's sleep timer is zero.
 //!
 //! The result byte is the one retail keeps at `[esp+13]`: it first holds
-//! "the rate is positive" as the power half limits the rate, and is set
+//! "the rate is positive" as the position half limits the rate, and is set
 //! to 1 wherever the device changed. The return is that byte over the
 //! high bytes of the last `eax` retail left, so the kernel tracks them.
 //!
@@ -36,14 +36,14 @@ use std::future::Future;
 
 /// The device flag bits of [`DeviceBody::flags`].
 pub mod flags {
-    /// The power moves toward its own target (`107cc0`).
-    pub const POWERED: u32 = 0x8;
-    /// The position moves toward its own target.
-    pub const POSITIONED: u32 = 0x10;
-    /// The power's step is over (latched from `107cc0`'s result).
-    pub const POWER_DONE: u32 = 0x20;
-    /// The position's step is over.
-    pub const POSITION_DONE: u32 = 0x40;
+    /// The position moves toward its own target (`107cc0`).
+    pub const POSITIONED: u32 = 0x8;
+    /// The power moves toward its own target.
+    pub const POWERED: u32 = 0x10;
+    /// The position's step is over (latched from `107cc0`'s result).
+    pub const POSITION_DONE: u32 = 0x20;
+    /// The power's step is over.
+    pub const POWER_DONE: u32 = 0x40;
     /// The machine is to be woken.
     pub const WAKE: u32 = 0x80;
     /// Set when both limiting rates are positive; cleared at entry.
@@ -55,16 +55,16 @@ pub mod flags {
 pub mod at {
     /// The start of [`DeviceBody`](super::DeviceBody).
     pub const DEVICE: u32 = 0x12c;
-    pub const POSITION: u32 = 0x134;
-    pub const POSITION_RATE: u32 = 0x138;
-    pub const POWER: u32 = 0x140;
-    pub const POWER_RATE: u32 = 0x144;
-    pub const POWER_ANIMATION: u32 = 0x18c;
-    pub const POSITION_ANIMATION: u32 = 0x1ac;
-    /// The block `107cc0` takes beside the power's animation record.
-    pub const POWER_TARGET: u32 = 0x14c;
-    /// The position's.
-    pub const POSITION_TARGET: u32 = 0x16c;
+    pub const POWER: u32 = 0x134;
+    pub const POWER_RATE: u32 = 0x138;
+    pub const POSITION: u32 = 0x140;
+    pub const POSITION_RATE: u32 = 0x144;
+    pub const POSITION_ANIMATION: u32 = 0x18c;
+    pub const POWER_ANIMATION: u32 = 0x1ac;
+    /// The block `107cc0` takes beside the position's animation record.
+    pub const POSITION_TARGET: u32 = 0x14c;
+    /// The power's.
+    pub const POWER_TARGET: u32 = 0x16c;
 }
 
 guest_layout::record! {
@@ -73,17 +73,17 @@ guest_layout::record! {
     pub struct DeviceBody: 0x20, storage = bytes {
         /// The device flags ([`flags`]).
         flags @ 0x00: u32,
-        /// The position group datum, all ones for none.
-        position_group @ 0x04: u32,
-        position @ 0x08: f32,
-        /// The position's change per second.
-        position_rate @ 0x0c: f32,
         /// The power group datum, all ones for none.
-        power_group @ 0x10: u32,
-        power @ 0x14: f32,
+        power_group @ 0x04: u32,
+        power @ 0x08: f32,
         /// The power's change per second.
-        power_rate @ 0x18: f32,
-        /// Ticks the power has rested at the group's value.
+        power_rate @ 0x0c: f32,
+        /// The position group datum, all ones for none.
+        position_group @ 0x10: u32,
+        position @ 0x14: f32,
+        /// The position's change per second.
+        position_rate @ 0x18: f32,
+        /// Ticks the position has rested at the group's value.
         delay @ 0x1c: u16,
     }
 }
@@ -93,15 +93,15 @@ guest_layout::record! {
     pub struct DeviceDefinition: 0x5c, storage = bytes {
         /// Bit 0: the stepping function clamps (`dl` of `11eed0`).
         clamp @ 0x00: u8,
-        /// The position half's rate scale (`xmm5` of `11eed0`).
-        position_scale @ 0x04: f32,
-        /// The position half's limit argument.
-        position_limit @ 0x08: f32,
-        /// At position one: the rate limit (`+c8`), then the second limit
+        /// The power half's rate scale (`xmm5` of `11eed0`).
+        power_scale @ 0x04: f32,
+        /// The power half's limit argument.
+        power_limit @ 0x08: f32,
+        /// At power one: the rate limit (`+c8`), then the second limit
         /// the stepping function takes (`+cc`).
         rate_one @ 0x0c: f32,
         ease_one @ 0x10: f32,
-        /// The same at position zero (`+d0`, `+d4`).
+        /// The same at power zero (`+d0`, `+d4`).
         rate_zero @ 0x14: f32,
         ease_zero @ 0x18: f32,
         /// The trigger answered when the rate turns upward through zero.
@@ -112,7 +112,7 @@ guest_layout::record! {
         moved_up @ 0x34: u32,
         /// The trigger answered when the step moved and it is not.
         moved_down @ 0x3c: u32,
-        /// Seconds the power rests before the delay trigger.
+        /// Seconds the position rests before the delay trigger.
         delay @ 0x50: f32,
         /// The trigger the delay answers.
         delay_trigger @ 0x58: u32,
@@ -195,16 +195,16 @@ pub trait DeviceHost {
     fn sleep(&self) -> (u32, u8);
 
     fn set_flags(&mut self, flags: u32);
-    fn set_power(&mut self, v: f32);
-    fn set_power_rate(&mut self, v: f32);
+    fn set_position(&mut self, v: f32);
+    fn set_position_rate(&mut self, v: f32);
     fn set_delay(&mut self, v: u16);
 
     /// `107cc0(object, animation, &out; eax: body + 18c, ecx: body + 14c;
-    /// xmm0: the power) -> al`, the power's step.
-    fn step_power(&mut self, object: u32, animation: Option<u32>, power: f32) -> impl Future<Output = Step> + Send;
+    /// xmm0: the position) -> al`, the position's step.
+    fn step_position(&mut self, object: u32, animation: Option<u32>, position: f32) -> impl Future<Output = Step> + Send;
     /// `107cc0(object, animation, 0; eax: body + 1ac, ecx: body + 16c;
-    /// xmm0: 0) -> al`, the position's step.
-    fn step_position(&mut self, object: u32, animation: Option<u32>) -> impl Future<Output = bool> + Send;
+    /// xmm0: 0) -> al`, the power's step.
+    fn step_power(&mut self, object: u32, animation: Option<u32>) -> impl Future<Output = bool> + Send;
     /// `107520(object)`.
     fn notify(&mut self, object: u32) -> impl Future<Output = ()> + Send;
     /// `107980(edx: object, eax: trigger)`.
@@ -239,34 +239,34 @@ pub async fn update<H: DeviceHost>(h: &mut H) -> u32 {
     // The byte at `[esp+13]`.
     let mut result = false;
 
-    if flag & flags::POWERED != 0 {
-        if flag & flags::POWER_DONE == 0 {
-            let old = h.body().power();
-            let step = h.step_power(object, animation, old).await;
-            h.set_power(step.value);
+    if flag & flags::POSITIONED != 0 {
+        if flag & flags::POSITION_DONE == 0 {
+            let old = h.body().position();
+            let step = h.step_position(object, animation, old).await;
+            h.set_position(step.value);
             let rate = (step.value - old) / h.dt();
-            h.set_power_rate(rate);
+            h.set_position_rate(rate);
             let now = h.body().flags();
-            h.set_flags(if step.moved { now | flags::POWER_DONE } else { now & !flags::POWER_DONE });
+            h.set_flags(if step.moved { now | flags::POSITION_DONE } else { now & !flags::POSITION_DONE });
             h.notify(object).await;
             result = true;
         }
     } else {
-        let group = h.body().power_group();
+        let group = h.body().position_group();
         if group != NONE && follows(h, group, flag).await {
-            power_follow(h, object, body, animation, group, &mut result).await;
+            position_follow(h, object, body, animation, group, &mut result).await;
         }
     }
-    position(h, object, body, animation, &mut result).await;
+    power(h, object, body, animation, &mut result).await;
     finish(h, object, result).await
 }
 
-/// `1068a4`: whether the group-following power runs this tick. It does
-/// when the group's value differs from the power, or the rate is not zero,
+/// `1068a4`: whether the group-following position runs this tick. It does
+/// when the group's value differs from the position, or the rate is not zero,
 /// or the wake flag is up; otherwise the delay counter resets.
 async fn follows<H: DeviceHost>(h: &mut H, group: u32, flag: u32) -> bool {
     let value = h.group_value(group);
-    if value != h.body().power() || h.body().power_rate() != 0.0 || flag & flags::WAKE != 0 {
+    if value != h.body().position() || h.body().position_rate() != 0.0 || flag & flags::WAKE != 0 {
         return true;
     }
     h.set_delay(0);
@@ -275,7 +275,7 @@ async fn follows<H: DeviceHost>(h: &mut H, group: u32, flag: u32) -> bool {
 
 /// `10690b`: the animation, the limits, the delay, the rate clip, the
 /// step and its triggers. It always leaves `result` set.
-async fn power_follow<H: DeviceHost>(
+async fn position_follow<H: DeviceHost>(
     h: &mut H,
     object: u32,
     body: u32,
@@ -283,21 +283,21 @@ async fn power_follow<H: DeviceHost>(
     group: u32,
     result: &mut bool,
 ) {
-    if animation.is_some() && h.animation_record(at::POWER_ANIMATION).named() {
-        let power = h.body().power();
-        h.animation_set(body + at::POWER_ANIMATION, power).await;
+    if animation.is_some() && h.animation_record(at::POSITION_ANIMATION).named() {
+        let position = h.body().position();
+        h.animation_set(body + at::POSITION_ANIMATION, position).await;
     }
     let def = h.definition();
-    let position = h.body().position();
-    let inverse = ONE - position;
-    // Both limits mix the definition's two ends by the position: `rate`
+    let power = h.body().power();
+    let inverse = ONE - power;
+    // Both limits mix the definition's two ends by the power: `rate`
     // bounds the rate (and is `xmm5` of the step), `ease` is its third
     // argument.
-    let rate_limit = def.rate_one() * position + def.rate_zero() * inverse;
-    let ease = def.ease_one() * position + def.ease_zero() * inverse;
-    // `[esp+0x13]` (`1069ad` to `1069b4`): 1 when the power rate (`+0x144`) is above zero (`comiss; ja`). It is a local of
+    let rate_limit = def.rate_one() * power + def.rate_zero() * inverse;
+    let ease = def.ease_one() * power + def.ease_zero() * inverse;
+    // `[esp+0x13]` (`1069ad` to `1069b4`): 1 when the position rate (`+0x144`) is above zero (`comiss; ja`). It is a local of
     // `10690b`, read at `106a68` and `106ab0` for the direction, not the function's answer, which every path sets.
-    let up = h.body().power_rate() > 0.0;
+    let up = h.body().position_rate() > 0.0;
     let moving = ease > 0.0 && rate_limit > 0.0;
     let flag = h.body().flags();
     h.set_flags(if moving { flag | flags::MOVING } else { flag & !flags::MOVING });
@@ -306,8 +306,8 @@ async fn power_follow<H: DeviceHost>(
     let dt = h.dt();
     let rested = f32::from(delay as i16) * dt;
     let step = rested >= def.delay() || {
-        let power = h.body().power();
-        power != 0.0 || power > h.group_value(group)
+        let position = h.body().position();
+        position != 0.0 || position > h.group_value(group)
     };
     if !step {
         let next = delay.wrapping_add(1);
@@ -320,17 +320,17 @@ async fn power_follow<H: DeviceHost>(
     }
 
     // `106a46`.
-    let rate_before = h.body().power_rate();
-    let power_before = h.body().power();
+    let rate_before = h.body().position_rate();
+    let position_before = h.body().position();
     if rate_before.abs() > rate_limit {
-        h.set_power_rate(if up { rate_limit } else { 0.0 - rate_limit });
+        h.set_position_rate(if up { rate_limit } else { 0.0 - rate_limit });
     }
     let target = h.group_value(group);
     let moved = h
         .limited_step(Limited {
             clamp: def.clamp() & 1 != 0,
-            step: body + at::POWER_RATE,
-            value: body + at::POWER,
+            step: body + at::POSITION_RATE,
+            value: body + at::POSITION,
             scale: rate_limit,
             target,
             dt,
@@ -340,74 +340,74 @@ async fn power_follow<H: DeviceHost>(
     if moved {
         h.trigger(object, if up { def.moved_up() } else { def.moved_down() }).await;
     } else {
-        let rate = h.body().power_rate();
+        let rate = h.body().position_rate();
         // The rate changed sign (or stopped) as the step moved nothing.
         if rate != 0.0 && rate * rate_before <= 0.0 {
             h.trigger(object, if rate <= rate_before { def.turn_down() } else { def.turn_up() }).await;
         }
     }
-    let now = h.body().power();
-    if power_before != now || h.body().flags() & flags::WAKE != 0 {
+    let now = h.body().position();
+    if position_before != now || h.body().flags() & flags::WAKE != 0 {
         h.notify(object).await;
         if let Some(block) = animation {
-            if h.animation_record(at::POWER_ANIMATION).named() {
-                let power = h.body().power();
-                h.animation_play(body + at::POWER_ANIMATION, power, block, object).await;
+            if h.animation_record(at::POSITION_ANIMATION).named() {
+                let position = h.body().position();
+                h.animation_play(body + at::POSITION_ANIMATION, position, block, object).await;
             }
         }
     }
     *result = true;
 }
 
-/// `106b75`: the position half.
-async fn position<H: DeviceHost>(h: &mut H, object: u32, body: u32, animation: Option<u32>, result: &mut bool) {
+/// `106b75`: the power half.
+async fn power<H: DeviceHost>(h: &mut H, object: u32, body: u32, animation: Option<u32>, result: &mut bool) {
     let flag = h.body().flags();
-    if flag & flags::POSITIONED != 0 {
-        if flag & flags::POSITION_DONE == 0 {
-            let moved = h.step_position(object, animation).await;
+    if flag & flags::POWERED != 0 {
+        if flag & flags::POWER_DONE == 0 {
+            let moved = h.step_power(object, animation).await;
             let now = h.body().flags();
-            h.set_flags(if moved { now | flags::POSITION_DONE } else { now & !flags::POSITION_DONE });
+            h.set_flags(if moved { now | flags::POWER_DONE } else { now & !flags::POWER_DONE });
             h.notify(object).await;
             *result = true;
         }
         return;
     }
-    if flag & flags::POWERED != 0 {
+    if flag & flags::POSITIONED != 0 {
         return;
     }
-    let group = h.body().position_group();
+    let group = h.body().power_group();
     if group == NONE {
         return;
     }
     let value = h.group_value(group);
     let state = h.body();
-    if value == state.position() && state.position_rate() == 0.0 {
+    if value == state.power() && state.power_rate() == 0.0 {
         return;
     }
-    if animation.is_some() && h.animation_valid(body + at::POSITION_ANIMATION).await {
-        let position = h.body().position();
-        h.animation_set(body + at::POSITION_ANIMATION, position).await;
+    if animation.is_some() && h.animation_valid(body + at::POWER_ANIMATION).await {
+        let power = h.body().power();
+        h.animation_set(body + at::POWER_ANIMATION, power).await;
     }
     let def = h.definition();
-    let before = h.body().position();
+    let before = h.body().power();
     let dt = h.dt();
     let target = h.group_value(group);
     h.limited_step(Limited {
         clamp: false,
-        step: body + at::POSITION_RATE,
-        value: body + at::POSITION,
-        scale: def.position_scale(),
+        step: body + at::POWER_RATE,
+        value: body + at::POWER,
+        scale: def.power_scale(),
         target,
         dt,
-        limit: def.position_limit(),
+        limit: def.power_limit(),
     })
     .await;
-    if before != h.body().position() {
+    if before != h.body().power() {
         h.notify(object).await;
         if let Some(block) = animation {
-            if h.animation_valid(body + at::POSITION_ANIMATION).await {
-                let position = h.body().position();
-                h.animation_play(body + at::POSITION_ANIMATION, position, block, object).await;
+            if h.animation_valid(body + at::POWER_ANIMATION).await {
+                let power = h.body().power();
+                h.animation_play(body + at::POWER_ANIMATION, power, block, object).await;
             }
         }
     }
@@ -469,9 +469,9 @@ pub fn step_toward(named: bool, block: &[f32; 7], dt: f32, c: &StepConstants) ->
     let reach = delta.abs();
     let mut rate_out = None;
     let mut rate_now = rate;
-    let (position, arrived);
+    let (power, arrived);
     if c.near > reach {
-        position = target;
+        power = target;
         arrived = true;
     } else {
         let mut t = travel;
@@ -496,19 +496,19 @@ pub fn step_toward(named: bool, block: &[f32; 7], dt: f32, c: &StepConstants) ->
         let next = rate_now * dt + value;
         let after = target - next;
         if sign(after) != sign(delta) {
-            position = target;
+            power = target;
             arrived = true;
         } else {
-            position = next;
+            power = next;
             arrived = false;
         }
     }
-    let value = if 0.0 > position {
+    let value = if 0.0 > power {
         0.0
-    } else if position > c.one {
+    } else if power > c.one {
         c.one
     } else {
-        position
+        power
     };
     Some(Moved { arrived, rate: rate_out, value })
 }
@@ -542,7 +542,7 @@ async fn finish<H: DeviceHost>(h: &mut H, object: u32, result: bool) -> u32 {
     let state = h.body();
     let flag = state.flags();
     let eax = (flag & !0xff) | u32::from(result);
-    if flag & flags::POWERED == 0 && state.power_group() == NONE {
+    if flag & flags::POSITIONED == 0 && state.position_group() == NONE {
         return eax;
     }
     if flag & flags::WAKE == 0 {
