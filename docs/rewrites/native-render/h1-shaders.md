@@ -293,7 +293,7 @@ also need 3.
 | Planar mirror, relit and sun variants of a batch | not built | `h1/world.rs` |
 | Multiview pass | no H1 pipeline, logged once | `program.rs` |
 | Fog colour | black; the family does not read the fog block | `h1/world.rs` `frame_bytes` |
-| Object lighting mapping (Halo 2 record to two distant lights) | unchecked against a Halo 1 capture | `look::object_lighting_input` |
+| Object lighting on a converted level | Halo 1 lights an object from its lightmap texel alone (no sky lights); Halo 2's default arm (`0x000d4080`) builds about half the primary and less ambient than Halo 1's record (`0x91660`) halved for Halo 2's `x2` pass, so objects in sun draw about 0.65 of Halo 1's. Needs Halo 1's build on converted levels ([note](notes/2026-12-06-h1-object-lighting.md)) | `engine::render::object_lighting::light` |
 | Mirror types | drawn as flat cube maps | `sgla`, `senv` |
 | Sim reads of a material's shader as a `shad` (sound, impact effects, decals) | unknown until a level with H1 groups boots | sim crates |
 | Map build laying out a stored as-is tag (12-byte blocks, 16-byte references) | tree and closure hold them; only `spla` reaches a level | `tags::repo` |
