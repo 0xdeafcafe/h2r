@@ -514,6 +514,7 @@ pub fn bind_to_store(
                         slot,
                     ),
                     shad::Derive::CutoutBump => mask::convert_cutout_bump(ctx.map, &bitmap),
+                    shad::Derive::HalfAlpha => mask::convert_half_alpha(ctx.map, &bitmap),
                     shad::Derive::Plain => unreachable!("a plain map has no part"),
                 }
                 .map_err(|e| ctx.fail(&bitmap, e))?;
@@ -542,6 +543,7 @@ pub fn bind_to_store(
 /// | brightness | the picture | `brightness_<gain × 1000>` |
 /// | change colour | the multipurpose map | `change_color_<slot>` |
 /// | cut-out bump | the base | `alpha_test_bump` |
+/// | half alpha | an `senv` base | `reflection_half` |
 pub fn derived_part(h1: &H1Map, derive: shad::Derive) -> Option<String> {
     Some(match derive {
         shad::Derive::Plain => return None,
@@ -553,6 +555,7 @@ pub fn derived_part(h1: &H1Map, derive: shad::Derive) -> Option<String> {
         shad::Derive::Brightest(gain) => format!("brightness_{}", (gain * 1000.0).round() as u32),
         shad::Derive::ChangeColour(slot) => format!("change_color_{slot}"),
         shad::Derive::CutoutBump => "alpha_test_bump".to_owned(),
+        shad::Derive::HalfAlpha => "reflection_half".to_owned(),
     })
 }
 
