@@ -583,7 +583,7 @@ impl std::fmt::Display for DrawName {
 /// accumulation layer 3 draws over. A later layer's item (an
 /// illumination, a reflection, a Halo 1 weapon's counter digits on layer
 /// 7) is left out until it is ready, as the scene's objects leave theirs
-/// (`native_objects_glue::plan::admit`): a new variant of one must not
+/// (`native_objects_glue::plan::holds_object`): a new variant of one must not
 /// hide the arms and weapon while the level's compiles queue ahead of it.
 fn holds_view(layer: u8) -> bool {
     matches!(layer, 1 | 3)
