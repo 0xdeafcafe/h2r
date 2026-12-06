@@ -502,3 +502,69 @@ fn disc_the_pines_leaves_have_a_native_family() {
         assert_eq!(crate::shader::family_of(&mut set.main, id), Ok(tags::h3_shader::Family::Standard), "{:?}", set.main.tag_name(id));
     }
 }
+
+/// Deadlock's and Zanzibar's machines and controls (Guardian holds none)
+/// convert to Halo 2's `mach` and `ctrl` layout with the Halo 3 extension:
+/// each written byte is the typed read's value
+/// (docs/rewrites/sim-objects/devices.md, slice 1).
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_deadlock_and_zanzibar_devices_convert_to_halo_2_layout_with_the_extension() {
+    let Some(path) = crate::tests::iso_path() else { return };
+    let mut halo2: Vec<String> = h1convert::materials::MATERIALS.iter().map(|(_, h2)| (*h2).to_owned()).collect();
+    halo2.push(crate::materials::DEFAULT.to_owned());
+    let (mut machines, mut controls) = (0, 0);
+    for map in ["deadlock", "zanzibar"] {
+        let mut set = h3map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), map).unwrap();
+        for code in ["mach", "ctrl"] {
+            for id in set.main.tags_of_group(h3map::FourCc::new(code).unwrap()) {
+                let name = set.main.tag_name(id).unwrap_or("?").to_owned();
+                let typed = set.main.read_typed(id).unwrap().root;
+                let o = convert_object(&mut set, id, "halo3\\", &halo2).unwrap_or_else(|e| panic!("{map} {name}: {e}"));
+                assert_eq!(&o.key.group.0, b"mach", "{name}: a control is placed as a machine");
+                let placed = &o.tags[0];
+                assert_eq!(placed.key, o.key);
+                placed.to_store().unwrap_or_else(|e| panic!("{name}: {e}"));
+                let flags = typed.int("device_flags").unwrap() as u32;
+                if code == "mach" {
+                    machines += 1;
+                    let b = &placed.root.bytes;
+                    assert_eq!(b.len(), 0x13c, "{name}");
+                    assert_eq!(u16_at(b, 0), MACHINE_TYPE as u16);
+                    assert_eq!(u32_at(b, 0xbc), flags & 1, "{name}: device flags bit 0");
+                    assert_eq!(u32_at(b, 0x138), flags, "{name}: Halo 3's word, whole");
+                    assert_eq!(i64::from(u16_at(b, 0x11c)), typed.int("machine_type").unwrap(), "{name}: machine type");
+                    assert_eq!(i64::from(u16_at(b, 0x11e)), typed.int("machine_flags").unwrap() & 0x3f, "{name}: machine flags");
+                    assert_eq!(f32_at(b, 0x120), typed.float("door_open_time").unwrap(), "{name}: door open time");
+                    assert_eq!(f32_at(b, 0xc4), typed.float("power_acceleration_rate").unwrap(), "{name}: power acceleration");
+                    assert_eq!(f32_at(b, 0x10c), typed.float("delay_time").unwrap(), "{name}: delay time");
+                    if name.ends_with("deadlock_gate_v3") {
+                        assert_eq!(u16_at(b, 0x11e), 8, "portal blocker, Halo 3's bit 3");
+                        assert!((f32_at(b, 0x10c) - 0.2).abs() < 1e-6);
+                    }
+                    if name.ends_with("big_wheel") {
+                        assert_eq!(u16_at(b, 0x11c), 2, "a gear");
+                    }
+                } else {
+                    controls += 1;
+                    let c = o.tags.iter().find(|t| &t.key.group.0 == b"ctrl").unwrap_or_else(|| panic!("{name}: no ctrl tag"));
+                    assert_eq!(c.key.path, o.key.path);
+                    c.to_store().unwrap_or_else(|e| panic!("{name}: {e}"));
+                    let b = &c.root.bytes;
+                    assert_eq!(b.len(), 0x148, "{name}");
+                    assert_eq!(u16_at(b, 0), CONTROL_TYPE as u16);
+                    assert_eq!(i64::from(u16_at(b, 0x11c)), typed.int("control_type").unwrap(), "{name}: control type");
+                    assert_eq!(i64::from(u16_at(b, 0x11e)), typed.int("control_trigger").unwrap(), "{name}: trigger");
+                    assert_eq!(u32_at(b, 0x144), flags, "{name}: Halo 3's word, whole");
+                    assert!(
+                        c.root.fixups.iter().any(|f| f.offset == 0x124 && matches!(f.kind, FixupKind::StringId(_))),
+                        "{name}: action string"
+                    );
+                    assert_eq!(u16_at(&placed.root.bytes, 0x11c), PLATFORM as u16, "{name}: the placed stand-in is inert");
+                    assert!(o.losses.iter().any(|(_, why)| why.contains("inert machine")), "{name}: {:?}", o.losses);
+                }
+            }
+        }
+    }
+    assert!(machines >= 5 && controls >= 3, "{machines} machines, {controls} controls");
+}

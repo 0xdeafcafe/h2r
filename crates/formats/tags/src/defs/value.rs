@@ -1262,6 +1262,31 @@ pub fn to_built(
     if let Some((part, short)) = retail_cut(def, rec)? {
         return to_built(&part, &short, resolve);
     }
+    to_built_whole(def, rec, resolve)
+}
+
+/// [`to_built`] for a tag in `format`, as [`encode_as`] writes a loose one:
+/// a group with an engine extension gets the whole root, signature
+/// included, for a tag in [`EXTENSION_FORMAT`] even when the record leaves
+/// the extension at its defaults, and the retail root for any other
+/// format (a record of one that sets an extension field is an error).
+pub fn to_built_as(
+    def: &StructDef,
+    rec: &Record,
+    format: TagFormat,
+    resolve: &mut dyn FnMut(&TagKey) -> Option<TagId>,
+) -> Result<Block, DefError> {
+    if let Some((part, short)) = format_cut(def, rec, format)? {
+        return to_built_as(&part, &short, format, resolve);
+    }
+    to_built_whole(def, rec, resolve)
+}
+
+fn to_built_whole(
+    def: &StructDef,
+    rec: &Record,
+    resolve: &mut dyn FnMut(&TagKey) -> Option<TagId>,
+) -> Result<Block, DefError> {
     let mut b = Block::zeroed(def.size as usize).aligned(def.align.max(1));
     built_fields(def, rec, &mut b, 0, "", resolve)?;
     if let Some(r) = def.retail {

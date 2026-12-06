@@ -41,7 +41,8 @@ refuses one marked as another game's (`Error::Format`).
 | `h2 object --entry <id>.entry` | the label on the header line; a Halo 3 tag's engine extension |
 | `h2 h1 store status` | keys per group with the store's format (`sky ·h1`) |
 | `workspace::edits::apply`, `SandboxSource::tag_of` | an edit or a swap re-encodes a tag in its own format |
-| `sim_tags::read::extended`, `sim_bridge::sim_vehicle` | the `vehi` engine extension for a Halo 3 tag only ([tag-definitions.md](tag-definitions.md), "Engine extensions") |
+| `sim_tags::read::extended`, `sim_bridge::sim_vehicle` | the `vehi`, `bipd`, `hlmt` and `jpt!` engine extensions for a Halo 3 tag only ([tag-definitions.md](tag-definitions.md), "Engine extensions") |
+| `sim_tags::device::{Machine, Control}` | the `mach` and `ctrl` extension and Halo 3's machine flag bits for a Halo 3 tag only ([devices.md](../../rewrites/sim-objects/devices.md)) |
 
 ## Rules and limits
 

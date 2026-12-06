@@ -1,0 +1,175 @@
+# Devices: one native system for Halo 1, 2 and 3
+
+Status: Design; slice 1 (the tag side) is written and waits for its first compile and disc run. Nothing else is built: the device update and the machine update are native Rust over Halo 2's retail layout, and the rest of the Halo 2 device code still runs as lifted guest code.
+Code: `crates/rewrites/sim-objects/src/device.rs` and `machine.rs` (the system; new files beside them for the rest), `crates/formats/tags/src/defs/devi.txt` (`mach`, `ctrl` and their extension), `crates/rewrites/sim-tags/src/device.rs` (the reader), `crates/tools/h3map/src/defs/mach.txt`, `ctrl.txt`, `crates/tools/h3convert/src/devices.rs` and `objects.rs` (the converter). Tests: `crates/rewrites/sim-tags/src/device_tests.rs`, `crates/tools/h3convert/src/devices_tests.rs`, `objects_tests.rs`, `crates/formats/tags/src/defs/tests.rs`.
+Switch: none. The tag's format marker (`mach·h3`, `mach·h1`) picks the behaviour that differs.
+Research: [notes/2026-12-06-device-system-research.md](notes/2026-12-06-device-system-research.md).
+
+```text
+ halo3.iso / halo1 maps           tag store                              sim tick, 30 Hz
+ ───────────────────────          ─────────                              ───────────────
+ mach, ctrl (H3) ──┐              mach / ctrl, Halo 2's layout           sim_objects::device
+ mach, ctrl (H1) ──┼─ convert ──►   header: format marker ·h1 / ·h3  ──►   ├─ shared path (rates, groups, doors,
+ term (H3)  ───────┘              extension past the retail root          │    controls, sounds): no marker test
+ Halo 2 disc: mach, ctrl (retail) ► marker Halo 2 (none)                    ├─ ·h3 only: door obstacle test,
+                                  term: new group, new object type 13       │    pathfinding-mobile class
+                                                                            ├─ ·h1 only: per-tick values
+ hs builtins, AI, player use,                                               └─ terminal: its own object and screen
+ HUD, network, damage ───────────────────────────────────────► device API (never the body bytes)
+```
+
+One `sim_objects::device` system owns every device of every game. It reads
+one in-memory definition, the tag in Halo 2's layout, and tests the tag's
+format marker once, at object creation, to pick the few behaviours that
+differ. Everything the three games share runs one code path with no marker
+check.
+
+## Decisions
+
+The owner's choices on the open questions of
+[the research note](notes/2026-12-06-device-system-research.md#open-choices-for-the-owner):
+
+| # | Choice | Decision |
+|---|---|---|
+| 1 | Halo 3 data | **1a**: Halo 2's `mach` and `ctrl` layout, plus an end-byte extension for `·h3` tags; the converter writes Halo 3 devices in that layout |
+| 2 | Halo 3's new machine flag bits | **2b**: bits 3 to 5 ride in Halo 2's flag word (`mach +0x11e`), named `h3_*` in the definition and documented as Halo 3's |
+| 3 | Halo 3's door obstacle and mobility rules | **3a**: only on `·h3` machines; Halo 2 machines keep Halo 2's behaviour |
+| 4 | Terminals | **Native port**: a new object type, tag group and screen. Its text content is decided later: it ships neutral placeholder text, never Halo 3's terminal text |
+| 5 | Port order of the guest pieces | **5a**: by reach, the script leaves and the `0x107980` gap first |
+| 6 | Halo 1's cached per-tick values | **6a**: kept on `·h1` tags, for exact Halo 1 rounding |
+| 7 | Type numbering | **7a**: Halo 3's object types are renumbered at conversion; the terminal is a new type |
+
+## Data
+
+Every Halo 3 device field maps onto a Halo 2 byte of the same meaning and
+units ([research, section 1](notes/2026-12-06-device-system-research.md#1-halo-3-device-layer-and-groups-against-halo-2s)).
+`h3convert::devices` writes each number to its retail byte and Halo 3's
+device flags to the extension.
+
+| Halo 3 `mach` / `ctrl` | Halo 2 | Notes |
+|---|---|---|
+| `+0xf8` device flags | `devi +0xbc` bit 0; the whole word in the extension | bit 2 (allow interpolation) is Halo 3's alone, its read untraced (**S**) |
+| `+0xfc..+0x110` six rates | `devi +0xc0..+0xd4` | per second; 900 in an acceleration slot means at once |
+| `+0x114` lightmap flags | `devi +0xd8` | |
+| `+0x178` delay time, `+0x18c` activation radius | `devi +0x10c`, `+0x118` | |
+| `+0x118..+0x168` open to repowered, `+0x17c` delay effect | `devi +0xdc..+0x104`, `+0x110` | `snd!` or `effe`; named losses until slice 5 |
+| `mach +0x190` type, `+0x194` open time, `+0x198` occlusion bounds, `+0x1a0` collision response, `+0x1a2` elevator node, `+0x1a4` pathfinding policy | `mach +0x11c`, `+0x120`, `+0x124`, `+0x12c`, `+0x12e`, `+0x130` | |
+| `mach +0x192` flags, bits 0 to 5 | `mach +0x11e` | bits 0 to 2 are Halo 2's; 3 to 5 Halo 3's (below) |
+| `ctrl +0x190` type, `+0x192` trigger, `+0x194` call value, `+0x198` action string | `ctrl +0x11c`, `+0x11e`, `+0x120`, `+0x124` | the string by name |
+| `ctrl +0x19c`, `+0x1ac`, `+0x1bc` on, off, deny | `ctrl +0x128`, `+0x130`, `+0x138` | named losses until slice 5 |
+| `term` (`0x2d0`) | none | the terminal slice |
+
+| Machine flag bit | Meaning | Format | Read |
+|---|---|---|---|
+| 0 pathfinding obstacle | the pathfinding build, and Halo 3's AI obstacle pass (`0x82197140`) | both | Halo 2 at the build only; the Halo 3 test in slice 6 |
+| 1 but not when open | with bit 0 | both | as bit 0 |
+| 2 elevator | object flags `0x1000`, `0x2000` (`0x00115190`, `0x82348abc`) | both | at creation |
+| 3 `h3_portal_blocker` | consumed with the structure's portals at build or load (**S**) | `·h3` | not by the device system; carried |
+| 4 `h3_not_pathfinding_mobile` | an object is pathfinding-mobile when a crate or giant, or a machine that is not a door and lacks this bit (`0x8250c9fc`) | `·h3` | slice 6 |
+| 5 `h3_default_occlusion_bounds` | no direct read found (**S**) | `·h3` | carried |
+
+`sim_tags::device::Machine::h3_flags` returns bits 3 to 5 only for a tag in
+Halo 3's format, whatever the word holds, so no Halo 2 or Halo 1 tag can
+switch a Halo 3 rule on.
+
+## Object types
+
+`objects::halo2_object_type` maps Halo 3's list into Halo 2's (decision 7a):
+
+| Halo 3 | Halo 2 |
+|---|---|
+| 0 to 3 (biped, vehicle, weapon, equipment) | same |
+| 4 terminal | 13, the new `term` type after creature 12 |
+| 5 to 8 (projectile, scenery, machine, control) | same |
+| 9 sound scenery, 10 crate, 11 creature | 10, 11, 12 |
+| 12 giant, 13 effect scenery | none |
+
+## The extension bytes
+
+`mach` and `ctrl` end in an engine extension, the scheme `vehi` uses
+([tag-definitions.md](../../formats/tags/tag-definitions.md), "Engine
+extensions"; `retail=` on the group line, `beside=` per field). A Halo 3
+tag always has the whole root; any other tag keeps the retail root, and a
+retail device round-trips byte for byte.
+
+| Group | Retail root | Extension | Fields | Shown beside |
+|---|---|---|---|---|
+| `mach` | `0x134` | `0x134..0x13c` | `extension_signature`, `h3_device_flags` (Halo 3's `+0xf8`, whole) | `machine_flags` |
+| `ctrl` | `0x140` | `0x140..0x148` | `extension_signature`, `h3_device_flags` | `control_trigger` |
+
+Halo 1's per-tick values (decision 6a, slice 8) need `defs::EXTENSION_FORMAT`
+to become a per-group set of formats; until then the area is Halo 3's.
+
+## How it works
+
+| Step | What happens | Where |
+|---|---|---|
+| Convert | a Halo 3 `mach` is read through `h3map`'s typed layout and written as a Halo 2 `mach` in Halo 3's format; a `ctrl` is written as a `ctrl` beside an inert machine that stands in for it in the scenario | `h3convert::devices::read`, `apply`; `objects::device_root`, `convert_object` |
+| Store | `defs::to_built_as(.., Halo3)` writes the whole root and the signature; the store refuses a shorter one | `tags::defs`, `h1store::Store::marked` |
+| Load | the image's format table marks the tag; `sim_tags::device::Machine::read` and `Control::read` read the retail fields and, for a marked tag, the extension | `sim-tags/src/device.rs` |
+| Create | the device system reads the marker once and keeps what it needs in the body | slice 3 |
+| Tick | the shared update (power, position, groups, door, gear, platform); `·h3` adds the door obstacle test and mobility class; `·h1` the per-tick values | `sim_objects::device`, `machine` |
+| Callers | scripts, AI, player use, HUD, network, damage call the device API | slices 2 to 7 |
+
+A control's `ctrl` tag is written but not placed: Halo 2's control
+placement block (`scnr +0xb8`) has no checked layout, so the scenario places
+the stand-in machine until slice 5 places the `ctrl`.
+
+## What stays Halo 2's
+
+| Part | Owner |
+|---|---|
+| effects at markers, sound, animation, Havok bodies, object sleep and wake | their own systems; the device system calls them |
+| device pose and the track steps (`0x107ed0`, `0x108530`, `0x1420f0`) | animation |
+| the pathfinding object references (`0x2101d0..0x210770`) | `sim-ai/src/path/refs.rs`, done |
+
+## Tests
+
+| Test | Proves | Tier |
+|---|---|---|
+| `defs/tests.rs`: `the_device_extensions_are_past_every_retail_byte`, `a_halo3_built_root_always_has_its_extension` | extension offsets, `beside=`, retail round trip, named flag bits, `to_built_as` | unit |
+| `sim-tags/src/device_tests.rs` | both formats read; no extension and no Halo 3 bit read for another format; the offsets are the definitions' | unit |
+| `h3convert/src/devices_tests.rs` | every written byte of a machine and a control; the group check; renumbering; losses named | unit |
+| `h3map/src/tag_tests.rs`: `disc_deadlock_and_zanzibar_devices_read_and_write_back_to_their_bytes` | the typed layouts on Deadlock's and Zanzibar's devices | disc |
+| `h3convert/src/objects_tests.rs`: `disc_deadlock_and_zanzibar_devices_convert_to_halo_2_layout_with_the_extension` | conversion against the typed read, `to_store` | disc |
+| Slice tests (below) | each ported routine against its retail routine's behaviour | unit, run |
+
+Guardian holds no device tag, so the disc tests use Deadlock (two machines,
+two controls) and Zanzibar (three machines, one control).
+
+## Risks
+
+| Risk | Handling |
+|---|---|
+| A converted door now has its real type; Halo 2's machine update runs the door timer for it (it was a platform) | its placement has no power group, so it stays shut; play-check Isolation's `flood_door`, Deadlock's gate, Zanzibar's barricade and gate |
+| `defs::EXTENSION_FORMAT` is one format | slice 8 makes it a per-group set before `·h1` devices carry an extension |
+| Halo 3's obstacle test is traced to `0x82197140` but its caller, the AI's pass, is only partly read | slice 6 starts with the trace; its accept is a formula test per branch |
+| Bit 2 of Halo 3's device flags and bits 3 and 5 of the machine flags have no traced reader | carried, not acted on, until a reader is found (**S**: a data breakpoint on a running Halo 3 door) |
+| Halo 2's flag bits 0 and 1 and the collision response have no runtime read found | the shared path ignores them, as Halo 2's update does |
+| String IDs of a control's action are re-mapped by name | the Halo 2 table interns them; a missing string shows as an empty prompt |
+| Terminal text | placeholder text only; never Halo 3's strings or audio |
+
+## Slices
+
+Port order by reach (decision 5a): 14 of 15 campaign maps call
+`device_set_position`. Each slice is one lane. Sizes are Rust lines with
+tests.
+
+| # | Slice | Ports and accept | Needs | Size |
+|---|---|---|---|---|
+| 1 | Tag side | this page's code: definitions, reader, converter, tests, `CONVERTER` bump | - | ~700 |
+| 2 | Script leaves | `0x107190`, `0x107370`, `0x107430`, `0x107590`, `0x1075e0`, `0x107630`, `0x108600`, `0x108670`, and the per-device trigger `0x107980` (the logged gap in `device_group_set`); formula tests, a campaign script run | - | ~500 |
+| 3 | Type slots | device new, delete, placement (`0x106510`, `0x106680`, `0x1076e0`, `0x1070d0`), machine placement and new (`0x115020`, `0x115190`, `0x115220`), wake and sleep (`0x115b10`, `0x115c70`); the marker read at creation | 1 | ~600 |
+| 4 | Use | round reset (`0x1073c0`), control use (`0x107840`, `0x11b9d0`, `0x11ba50`), the interaction test (`0x1516c0`, `0x107870`, `0x1078f0`), notify (`0x107520`) | 3 | ~450 |
+| 5 | Placements and sounds | the Halo 3 scenario's device groups and control placements converted, `ctrl` placed, open to repowered and control sounds converted; Halo 2's control block layout checked | 1, 3 | ~600 |
+| 6 | `·h3` rules | the door obstacle test, the pathfinding-mobile class (bit 4), formula tests per branch | 3 | ~350 |
+| 7 | Network and damage | network apply (`0xa3fd0`, `0xa3eb0`, `0xa3f70`, `0xa4540`), the damage reset from a machine (`0xcfc90`); HUD prompt read (`0x11ba10`) | 4 | ~350 |
+| 8 | `·h1` values | the extension generalised per group and format; Halo 1's per-tick inverses, delay and door ticks (`+0x274..+0x28c`, `+0x320`) written by `h1objects::rebuild::device` and read by the shared update where Halo 1 rounds differently; a run against a Halo 1 door | 1, 3 | ~500 |
+| 9 | Terminals | object type 13, the `term` group and definition, the screen, the converter's layout; neutral placeholder text | 3, 5 | ~900 |
+
+## Related
+
+- [object-update.md](object-update.md) ("Slice 11: small types"), [object-update-bodies-types.md](object-update-bodies-types.md)
+- [h3-bipeds.md](../h3-bipeds.md) (the same marker route for bipeds), [h1-physics.md](../h1-physics.md)
+- [objects.md](../../tools/h3/objects.md), [rebuild.md](../../tools/h1/objects/rebuild.md), [objects.md](../../formats/tags/objects.md) ("Engine extension: mach and ctrl")
+- [source-formats.md](../../formats/tags/source-formats.md), [tag-definitions.md](../../formats/tags/tag-definitions.md)

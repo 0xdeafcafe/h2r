@@ -29,21 +29,28 @@ use std::fmt::Write as _;
 /// The groups the simulation reads through the store, in generated order.
 pub const SIM_GROUPS: &[&str] = &["bipd", "eqip", "proj", "vehi", "weap"];
 
+/// The groups the store decodes when a reader asks (`TagStore::get`), not at
+/// map load: `hlmt` and `jpt!`, whose Halo 3 extensions the Halo 3 biped
+/// step reads (docs/rewrites/h3-bipeds.md). Not in `SIM_GROUPS`, so
+/// `load_all` never decodes them.
+pub const LAZY_GROUPS: &[&str] = &["hlmt", "jpt!"];
+
 /// The shared layers every tag of those groups starts with. Each is a
 /// record of its own that any tag of a group built on it can be read as.
 pub const SIM_LAYERS: &[&str] = &["item", "obje", "unit"];
 
 /// The generated module's text: structs for `groups`, `layers` and
 /// everything they embed, the group markers, and the dispatch the store
-/// decodes through.
-pub fn generate(defs: &Defs, groups: &[&str], layers: &[&str]) -> String {
+/// decodes through. `lazy` groups are decoded on request and left out of
+/// the `SIM_GROUPS` list `load_all` takes.
+pub fn generate(defs: &Defs, groups: &[&str], lazy: &[&str], layers: &[&str]) -> String {
     let mut g = Gen {
         types: BTreeMap::new(),
         markers: BTreeSet::new(),
         layers: layers.iter().map(|l| camel(l)).collect(),
     };
     let mut roots = Vec::new();
-    for text in groups {
+    for text in groups.iter().chain(lazy) {
         let fc = parse_fourcc(text).unwrap_or_else(|| panic!("bad group {text}"));
         let def = defs
             .group(fc)
@@ -408,14 +415,14 @@ mod tests {
 
     #[test]
     fn the_sim_groups_generate() {
-        let text = generate(Defs::builtin(), SIM_GROUPS, SIM_LAYERS);
+        let text = generate(Defs::builtin(), SIM_GROUPS, LAZY_GROUPS, SIM_LAYERS);
         assert!(text.contains("pub struct Weap {"));
         assert!(text.contains("pub struct VehiSeats {"));
         assert!(text.contains("impl Record for Obje {"));
         assert!(text.contains("pub const SIM_GROUPS"));
         assert_eq!(
             text,
-            generate(Defs::builtin(), SIM_GROUPS, SIM_LAYERS),
+            generate(Defs::builtin(), SIM_GROUPS, LAZY_GROUPS, SIM_LAYERS),
             "deterministic"
         );
     }
@@ -428,7 +435,7 @@ mod tests {
             "group test 0x8\n  0x0 f32 kept\n  0x4 f32 written runtime=1\n",
         )
         .unwrap();
-        let text = generate(&defs, &["test"], &[]);
+        let text = generate(&defs, &["test"], &[], &[]);
         assert!(text.contains("pub kept: f32"));
         assert!(!text.contains("pub written"));
     }
