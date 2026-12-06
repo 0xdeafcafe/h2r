@@ -255,7 +255,6 @@ mod tests {
     #[test]
     fn a_fixture_without_a_light_has_no_light_slots() {
         let d = def(b"mach").unwrap();
-        let mach = defs::to_built(d, &defs::default_record(d), &mut |_| None).unwrap();
         let attach = |group: [u8; 4], tag: TagId| AttachmentSpec {
             group,
             tag,
@@ -265,20 +264,9 @@ mod tests {
             change_colour: -1,
         };
         let record = |specs: &[AttachmentSpec]| {
-            defs::from_built(
-                d,
-                &super::super::attachments_conv::with_attachments(
-                    *b"mach",
-                    "devi.obje",
-                    mach.clone(),
-                    specs,
-                    None,
-                    &[],
-                    &[],
-                )
-                .unwrap(),
-            )
-            .unwrap()
+            let mut r = defs::default_record(d);
+            crate::rebuild::object_effects(b"mach", &mut r, "devi.obje", specs, None).unwrap();
+            r
         };
         let effect = TagId(0xe100_000b);
         let mut dark = record(&[attach(*b"effe", effect)]);
