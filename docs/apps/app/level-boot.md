@@ -27,6 +27,33 @@ A level the disc does not list opens from its tags when `H2_MAP_DIR` holds
 `<name>.map` or the tag store (`<data>/tags`) has a manifest for it
 (`level_boot::tags_request`; ids unset, as for a level the globals do not name).
 
+### A name the disc and the store both have
+
+A store level (`<data>/tags/<game>/levels/<stem>.toml`, from `h2 import
+halo1` or `halo3`) can have the file name of a Halo 2 map: Halo 1's
+`beavercreek` and Halo 2's Battle Canyon are both `maps\beavercreek.map`.
+`level_boot::choose` resolves the name:
+
+| `--level` | Opens |
+|---|---|
+| `halo1/beavercreek`, `halo3/guardian` | the level of that game's store folder (`halo1\beavercreek` and a `.map` suffix work too) |
+| `halo2/beavercreek` | the disc's map |
+| `beavercreek`, held by the disc and the store | an error naming `--level halo2/beavercreek` and `--level halo1/beavercreek`; nothing is picked |
+| `bloodgulch`, held by one of them | that one, as before |
+
+A qualified name the source lacks stops with the names its folder has.
+
+The game opens a level by `maps\<scenario basename>.map`, so the two
+levels share a file name, a cache entry and a sandbox record. The VFS keeps
+serving the retail map under that name (`SandboxLevels::built_stem`) unless
+the boot pinned it: `resolve_in` drops every pin, then pins the file name
+to `halo1/beavercreek` when a disc map holds the name
+(`vfs::level_map::pin_level`). The level backend then builds and serves the
+store's level, under the qualified stem `halo1/beavercreek` (`level_ref`
+reads that game's entry, never a retail manifest), whose image id differs
+from the retail map's. The pin holds until the next `resolve_in`; a map
+chosen in the menu by that name in the same run is the store's level too.
+
 A multiplayer map from the disc (`--level ascension`, `H2_LEVEL=ascension`)
 starts a local game instead: one player, the game's default Slayer
 variant. `--difficulty` does not apply to it. Map-pack maps (installed into

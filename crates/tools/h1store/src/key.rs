@@ -45,10 +45,26 @@ impl Game {
         }
     }
 
+    /// The game whose store folder is `dir` (`halo1`, `halo3`), any case.
+    pub fn from_dir(dir: &str) -> Option<Game> {
+        Game::ALL.into_iter().find(|g| g.dir().eq_ignore_ascii_case(dir))
+    }
+
     /// Whether `key` is under this game's prefix.
     pub fn owns(self, key: &TagKey) -> bool {
         key.path.starts_with(self.prefix())
     }
+}
+
+/// A level stem qualified by the game whose store folder holds its entry
+/// (`halo1/beavercreek`; a backslash splits too): the game and the bare stem.
+/// `None` for a bare stem or an unknown game.
+pub fn split_qualified(stem: &str) -> Option<(Game, &str)> {
+    let (dir, bare) = stem.split_once(['/', '\\'])?;
+    if bare.is_empty() || bare.contains(['/', '\\']) {
+        return None;
+    }
+    Some((Game::from_dir(dir)?, bare))
 }
 
 /// The key of Halo 1 tag `path` converted to Halo 2 group `group`.
@@ -101,4 +117,19 @@ fn check(path: &str) -> Result<()> {
         return bad("empty or dot segment");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod qualified_tests {
+    use super::*;
+
+    #[test]
+    fn a_qualified_stem_names_its_game_folder() {
+        assert_eq!(split_qualified("halo1/beavercreek"), Some((Game::Halo1, "beavercreek")));
+        assert_eq!(split_qualified("Halo3\\guardian"), Some((Game::Halo3, "guardian")));
+        assert_eq!(split_qualified("beavercreek"), None);
+        assert_eq!(split_qualified("halo2/beavercreek"), None);
+        assert_eq!(split_qualified("halo1/"), None);
+        assert_eq!(split_qualified("halo1/a/b"), None);
+    }
 }
