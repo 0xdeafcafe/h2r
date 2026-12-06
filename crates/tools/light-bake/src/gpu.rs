@@ -30,12 +30,18 @@ pub struct Tracer {
     material_count: u32,
 }
 
-/// One dispatch's rays, hits and bindings.
-struct Batch {
+/// One dispatch's bindings: the scene's buffers, a ray buffer and a hit
+/// buffer, and the count it traces.
+pub(crate) struct Bound {
     count: u32,
     groups: [u32; 2],
-    hits: wgpu::Buffer,
     group: wgpu::BindGroup,
+}
+
+/// One dispatch's rays, hits and bindings.
+struct Batch {
+    bound: Bound,
+    hits: wgpu::Buffer,
 }
 
 impl Tracer {
@@ -128,8 +134,20 @@ impl Tracer {
         }
     }
 
-    fn batch(&self, rays: &[Ray]) -> Batch {
-        let count = u32::try_from(rays.len()).expect("a batch is under 4 G rays");
+    /// The device the tracer's buffers are on, and its queue.
+    pub(crate) fn device(&self) -> &wgpu::Device {
+        &self.device
+    }
+
+    pub(crate) fn queue(&self) -> &wgpu::Queue {
+        &self.queue
+    }
+
+    /// A dispatch over the first `count` rays of `rays` (32 B each, as
+    /// [`Ray`]) into `hits` (16 B each, as [`Record`]), buffers that stay
+    /// on the device: the path tracer's wavefront (`gpu_paths`) writes the
+    /// rays and reads the hits with no round trip.
+    pub(crate) fn bind(&self, rays: &wgpu::Buffer, hits: &wgpu::Buffer, count: u32) -> Bound {
         let groups = count.div_ceil(GROUP).max(1);
         let x = groups.min(GROUPS_X);
         let params = [count, x, self.node_count, self.material_count];
@@ -140,18 +158,6 @@ impl Tracer {
                 contents: bytemuck::cast_slice(&params),
                 usage: wgpu::BufferUsages::UNIFORM,
             });
-        let input = buffer(
-            &self.device,
-            "light bake rays",
-            bytemuck::cast_slice(rays),
-            wgpu::BufferUsages::STORAGE,
-        );
-        let hits = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("light bake hits"),
-            size: (rays.len().max(1) * std::mem::size_of::<Record>()) as u64,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-            mapped_at_creation: false,
-        });
         let resources = [
             &params,
             &self.nodes,
@@ -159,8 +165,8 @@ impl Tracer {
             &self.uvs,
             &self.materials,
             &self.words,
-            &input,
-            &hits,
+            rays,
+            hits,
         ];
         let entries: Vec<wgpu::BindGroupEntry> = resources
             .iter()
@@ -175,15 +181,35 @@ impl Tracer {
             layout: &self.layout,
             entries: &entries,
         });
-        Batch {
+        Bound {
             count,
             groups: [x, groups.div_ceil(x)],
-            hits,
             group,
         }
     }
 
-    fn record(&self, encoder: &mut wgpu::CommandEncoder, batch: &Batch) {
+    fn batch(&self, rays: &[Ray]) -> Batch {
+        let count = u32::try_from(rays.len()).expect("a batch is under 4 G rays");
+        let input = buffer(
+            &self.device,
+            "light bake rays",
+            bytemuck::cast_slice(rays),
+            wgpu::BufferUsages::STORAGE,
+        );
+        let hits = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("light bake hits"),
+            size: (rays.len().max(1) * std::mem::size_of::<Record>()) as u64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        Batch {
+            bound: self.bind(&input, &hits, count),
+            hits,
+        }
+    }
+
+    /// Records a dispatch in a compute pass of its own.
+    pub(crate) fn record(&self, encoder: &mut wgpu::CommandEncoder, batch: &Bound) {
         if batch.count == 0 {
             return;
         }
@@ -196,7 +222,7 @@ impl Tracer {
         pass.dispatch_workgroups(batch.groups[0], batch.groups[1], 1);
     }
 
-    fn wait(&self) {
+    pub(crate) fn wait(&self) {
         self.device
             .poll(wgpu::PollType::wait_indefinitely())
             .expect("wait for the light bake trace");
@@ -215,7 +241,7 @@ impl Tracer {
                 mapped_at_creation: false,
             });
             let mut encoder = self.device.create_command_encoder(&Default::default());
-            self.record(&mut encoder, &batch);
+            self.record(&mut encoder, &batch.bound);
             encoder.copy_buffer_to_buffer(&batch.hits, 0, &read, 0, size);
             self.queue.submit([encoder.finish()]);
             read.slice(..)
@@ -238,7 +264,7 @@ impl Tracer {
             let mut encoder = self.device.create_command_encoder(&Default::default());
             for _ in 0..rounds {
                 for b in &batches {
-                    self.record(&mut encoder, b);
+                    self.record(&mut encoder, &b.bound);
                 }
             }
             self.queue.submit([encoder.finish()]);
@@ -254,7 +280,7 @@ impl Tracer {
 /// A buffer holding `bytes`; an empty one holds 64 zero bytes, since a
 /// binding may not be empty and must hold one of its largest entries
 /// (a triangle is 48 bytes, a node 32).
-fn buffer(
+pub(crate) fn buffer(
     device: &wgpu::Device,
     label: &str,
     bytes: &[u8],

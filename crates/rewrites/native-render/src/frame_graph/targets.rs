@@ -270,8 +270,13 @@ pub struct Targets {
     /// made at its first use.
     reflection: Option<((u32, u32), gfx::external::ReflectionCopies)>,
     /// One-texel copies and the view uniform for a frame whose glass boost
-    /// is on without Reflections: Full ([`Self::glass_view`]).
+    /// is on, or that has lake mirrors, without Reflections: Full
+    /// ([`Self::glass_view`]).
     glass_view: Option<gfx::external::ReflectionCopies>,
+    /// The lake mirrors' two colours and their one depth at the scene's
+    /// size ([`Self::lake`], `super::lake`), made at the first use.
+    lake: Option<((u32, u32), [Target; 2], Target)>,
+    lake_used: u64,
     /// A stereo draw's two-layer scene colour and depth, kept with the
     /// left eye's targets ([`Self::stereo_layers`]).
     stereo: Option<(crate::stereo::single_pass::Layered, crate::stereo::single_pass::Layered)>,
@@ -293,7 +298,7 @@ pub const IDLE_DRAWS: u64 = 1800;
 
 impl Targets {
     pub fn new(scale: RenderScale) -> Self {
-        Self { scale, shadow_floor: 1, colour: None, previous_colour: None, scene: Default::default(), depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None, glamour: None, clouds: None, reflection: None, glass_view: None, stereo: None, stereo_peeks: Vec::new(), tick: 0, reflection_used: 0, stereo_used: 0, last_used: 0 }
+        Self { scale, shadow_floor: 1, colour: None, previous_colour: None, scene: Default::default(), depth: None, game: Default::default(), unbound_depth: Default::default(), smaa: None, glamour: None, clouds: None, reflection: None, glass_view: None, lake: None, lake_used: 0, stereo: None, stereo_peeks: Vec::new(), tick: 0, reflection_used: 0, stereo_used: 0, last_used: 0 }
     }
 
     /// The two display buffers at 0x00509354 alternate on a game present.
@@ -444,8 +449,10 @@ impl Targets {
         };
         let colour_texture = texture("reflection colour copy", COLOUR_FORMAT);
         let depth_texture = texture("reflection depth copy", DEPTH_FORMAT);
+        let colour = colour_texture.create_view(&Default::default());
         let copies = gfx::external::ReflectionCopies {
-            colour: colour_texture.create_view(&Default::default()),
+            mirrors: [colour.clone(), colour.clone()],
+            colour,
             depth: depth_texture.create_view(&wgpu::TextureViewDescriptor {
                 aspect: wgpu::TextureAspect::DepthOnly,
                 ..Default::default()
@@ -461,6 +468,32 @@ impl Targets {
         };
         self.reflection = Some((size, copies.clone()));
         copies
+    }
+
+    /// Lake mirror `slot`'s colour (of [`shaders::psh::ssr::LAKES`]) and the
+    /// mirrors' depth, at the scene's size and formats: what a lake's
+    /// mirror draws into (`super::lake`). Made at the first use and again
+    /// when the scene's size changes.
+    pub(crate) fn lake(&mut self, device: &wgpu::Device, slot: usize) -> (Target, Target) {
+        let size = self.size();
+        self.lake_used = self.tick;
+        self.last_used = self.tick;
+        let made = self.lake.as_ref().is_some_and(|(at, _, _)| *at == size);
+        if !made {
+            let colours = [0, 1].map(|n| Target::new(device, &format!("lake mirror {n}"), size, COLOUR_FORMAT, 1));
+            let depth = Target::new(device, "lake mirror depth", size, DEPTH_FORMAT, 1);
+            self.lake = Some((size, colours, depth));
+        }
+        let (_, colours, depth) = self.lake.as_ref().expect("lake mirrors made");
+        (colours[slot.min(colours.len() - 1)].clone(), depth.clone())
+    }
+
+    /// The lake mirrors' colours as the layer-8 passes read them
+    /// (`ReflectionCopies::mirrors`), when they are made at the scene's
+    /// size.
+    pub(crate) fn lake_views(&self) -> Option<[wgpu::TextureView; 2]> {
+        let size = self.size();
+        self.lake.as_ref().filter(|(at, _, _)| *at == size).map(|(_, colours, _)| [colours[0].view.clone(), colours[1].view.clone()])
     }
 
     /// What a frame with Glamour on and Reflections below Full binds in the
@@ -484,8 +517,10 @@ impl Targets {
                 };
                 let colour_texture = texture("glass view colour", COLOUR_FORMAT);
                 let depth_texture = texture("glass view depth", DEPTH_FORMAT);
+                let colour = colour_texture.create_view(&Default::default());
                 gfx::external::ReflectionCopies {
-                    colour: colour_texture.create_view(&Default::default()),
+                    mirrors: [colour.clone(), colour.clone()],
+                    colour,
                     depth: depth_texture.create_view(&wgpu::TextureViewDescriptor {
                         aspect: wgpu::TextureAspect::DepthOnly,
                         ..Default::default()
@@ -495,7 +530,7 @@ impl Targets {
                     view: device.create_buffer(&wgpu::BufferDescriptor {
                         label: Some("glass view"),
                         size: shaders::psh::ssr::UNIFORM_SIZE as u64,
-                        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
                         mapped_at_creation: false,
                     }),
                 }
@@ -585,6 +620,9 @@ impl Targets {
         self.unbound_depth.retain(|_, (_, used)| live(*used));
         if !live(self.reflection_used) {
             self.reflection = None;
+        }
+        if !live(self.lake_used) {
+            self.lake = None;
         }
         if !live(self.stereo_used) {
             self.stereo = None;

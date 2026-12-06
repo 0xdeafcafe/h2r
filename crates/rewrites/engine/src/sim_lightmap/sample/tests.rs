@@ -224,6 +224,41 @@ fn a_surface_hit_reads_the_page_through_its_palette() {
     );
 }
 
+/// A bundle light answering only at the fixture's page and coordinates, so
+/// no other test's sample sees it.
+struct Invented([f32; 3]);
+
+impl crate::sim_lightmap::bundle::PageLight for Invented {
+    fn light(&self, page: i32, u: f32, v: f32) -> Option<[f32; 3]> {
+        (page == 0 && u == 0.6 && v == 0.3).then_some(self.0)
+    }
+}
+
+/// The object lighting query under our bundle (native-objects.md, "Object
+/// lighting"): the render's sample takes the bundle's light at the page's
+/// texel and keeps the rest of retail's answer; the tick's keeps the page.
+#[test]
+fn the_renders_sample_takes_the_bundles_light_and_the_ticks_the_page() {
+    use crate::sim_lightmap::bundle;
+    let m = world();
+    let retail = run(&m, args(0)).unwrap();
+    let ours = [0.25f32, 0.5, 2.0];
+    bundle::install(Some(std::sync::Arc::new(Invented(ours))));
+    let tick = run(&m, args(0)).unwrap();
+    let rebaked = {
+        let _render = bundle::render_scope();
+        run(&m, args(0)).unwrap()
+    };
+    bundle::install(None);
+    assert_eq!(tick, retail, "outside the render's scope: the page");
+    assert_eq!(rebaked.eax, retail.eax, "the page's result stays");
+    let mut want = words(&retail.writes);
+    // Clamped to 0..1 and packed as retail's light is.
+    want[1] = (OUT + 0x10, pack3([0.25f32, 0.5, 1.0].map(f32::to_bits)).unwrap());
+    assert_eq!(words(&rebaked.writes), want);
+    assert_ne!(want[1].1, LIGHT & 0x00ff_ffff);
+}
+
 #[test]
 fn a_page_not_resident_is_black_and_returns_1() {
     let mut m = world();

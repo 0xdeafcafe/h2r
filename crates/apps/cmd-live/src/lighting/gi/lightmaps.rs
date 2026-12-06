@@ -206,6 +206,13 @@ fn bake_map(
             }
         };
         let sky_fitted = baseline.sky.iter().any(|v| v.iter().any(|&c| c > 0.0));
+        // The same sky for the GPU's paths: a texel's sky by its cluster, a
+        // hit's by its triangle's cluster (`light_bake::gpu_paths::SkyTable`).
+        let texel_sky = |p: light_bake::V3| {
+            lookup
+                .cluster(p)
+                .and_then(|c| sources.cluster_sky.get(c).copied().flatten())
+        };
         let bake_input = BspInput {
             map: &map_name,
             map_checksum,
@@ -217,6 +224,12 @@ fn bake_map(
             pages: &pages,
             suns: &suns,
             sky: &sky,
+            sky_table: Some(light_bake::gpu_paths::SkyTable {
+                dirs: &transport.sky_dirs,
+                radiance: &baseline.sky,
+                cluster_sky: &sources.cluster_sky,
+                texel_sky: &texel_sky,
+            }),
         };
         if gpu.is_none() {
             *gpu = Some(gfx::GfxContext::headless().context("no GPU device for the bake")?);
@@ -238,7 +251,7 @@ fn bake_map(
             .with_context(|| format!("write {}", path.display()))?;
         let bytes = std::fs::metadata(&path)?.len();
         println!(
-            "{name} BSP {bsp_index}: {} {:.1} s ({:.1} s with the read), {} pages, {} texels, {} samples, {bytes} bytes, paths {}, sky {}\n  {}",
+            "{name} BSP {bsp_index}: {} {:.1} s ({:.1} s with the read), {} pages, {} texels, {} samples, {bytes} bytes, paths {} ({} of {} pages on the GPU), sky {}\n  {}",
             o.tier.name(),
             baked.seconds,
             started.elapsed().as_secs_f64(),
@@ -246,6 +259,8 @@ fn bake_map(
             baked.texels,
             baked.samples,
             baked.tail,
+            baked.gpu_pages,
+            baked.pages,
             if sky_fitted { "fitted" } else { "dark (no fitted radiance)" },
             path.display()
         );
