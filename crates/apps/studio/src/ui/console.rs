@@ -193,7 +193,16 @@ impl ConsoleUi {
         if let Some(i) = controls::segmented(ui, &["Shell", "Chat"], "console-chat-tabs", at) {
             self.chat_shown = i == 1;
         }
-        ui.same_line();
+        // The tabs stay at the left; the two actions are the row's right end.
+        let style = ui.clone_style();
+        let pad = 2.0 * style.frame_padding()[0];
+        let width = ui.calc_text_size("New chat")[0]
+            + ui.calc_text_size("Close chat")[0]
+            + 2.0 * pad
+            + style.item_spacing()[0];
+        let end = ui.cursor_pos()[0] + ui.content_region_avail()[0];
+        let tabs_end = ui.item_rect_max()[0] - ui.window_pos()[0];
+        ui.same_line_with_pos((end - width).max(tabs_end + style.item_spacing()[0]));
         if controls::action(ui, "New chat", "console-chat-new") {
             self.chat.new_chat(app);
             self.chat_shown = true;

@@ -14,7 +14,7 @@ use crate::theme::{self, Fonts};
 use crate::update::Restart;
 
 /// The window's padding at its left and right edges.
-pub(super) const EDGE: f32 = 14.0;
+pub(super) const EDGE: f32 = 12.0;
 /// The picker that opens the command bar (Cmd+K).
 const GO_TO: &str = "Go to";
 
@@ -225,7 +225,9 @@ pub(super) fn chain(ui: &Ui, app: &mut App, fonts: &Fonts) {
     let _rounding = ui.push_style_var(StyleVar::WindowRounding(0.0));
     let _border = ui.push_style_var(StyleVar::WindowBorderSize(0.0));
     let _padding = ui.push_style_var(StyleVar::WindowPadding([EDGE, 0.0]));
-    let _bg = ui.push_style_color(StyleColor::WindowBg, theme::PANEL);
+    // The bar's own surface, with no rule above; the hairline at its
+    // bottom is the gap to the panes.
+    let _bg = ui.push_style_color(StyleColor::WindowBg, theme::BAR_BG);
     ui.window("##studio-chain")
         .flags(flags)
         .position([pos[0], pos[1] + ROWS], Condition::Always)
@@ -235,6 +237,10 @@ pub(super) fn chain(ui: &Ui, app: &mut App, fonts: &Fonts) {
             let row = (theme::BAR - ui.frame_height()) * 0.5;
             ui.set_cursor_pos([EDGE, row]);
             super::chain_row::draw(ui, app);
+            let y = pos[1] + ROWS + theme::BAR - 0.5;
+            ui.get_window_draw_list()
+                .add_line([pos[0], y], [pos[0] + width, y], theme::RULE)
+                .build();
         });
     super::chain_row::peek_card(ui, app);
 }

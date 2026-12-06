@@ -632,9 +632,7 @@ impl App {
                 {
                     State::Ready
                 } else {
-                    State::empty(
-                        "No patches: an edit made with a package chosen is a patch here, scoped to the maps it applies to",
-                    )
+                    State::empty("No patches yet. An edit made with a package chosen is written here.")
                 }
             }
             P::Log => {

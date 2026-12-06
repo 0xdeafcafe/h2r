@@ -624,7 +624,7 @@ pub fn edit_strip(
 }
 
 /// [`edit_strip`] once the tag has patches in the write target: the second
-/// line reads `EDITED IN`, with the maps of the patches and what they do.
+/// line reads `Edited in`, with the maps of the patches and what they do.
 pub fn edit_strip_with(
     a: &Address,
     ix: Option<&Index>,
@@ -642,17 +642,16 @@ pub fn edit_strip_with(
         Scope::Level(m) => (format!("This level: {m}"), Some(1usize), true),
         Scope::Everywhere => ("Every map that has it".to_owned(), total, false),
     };
+    let words = if level_scoped { "this level only" } else { "every map that uses it" };
     let mut text = match (applies, total) {
-        (Some(n), Some(t)) => {
-            format!("EDITS GO TO  package [{package}]  maps [{maps}]  {n} of {t}")
-        }
-        _ => format!("EDITS GO TO  package [{package}]  maps [{maps}]"),
+        (Some(n), Some(t)) => format!("Edits go to {package} \u{b7} {words} \u{b7} {n} of {t} maps"),
+        _ => format!("Edits go to {package} \u{b7} {words}"),
     };
     let live = edited.patches.iter().filter(|p| p.on && p.effect == "live").count();
     let reload = edited.patches.iter().filter(|p| p.on && p.effect == "reload").count();
     if let Some(first) = edited.patches.iter().find(|p| p.on) {
         text = format!(
-            "EDITED IN    package [{package}]  maps [{}]  {}\n             {}  {live} live, {reload} needs reload",
+            "Edited in {package} \u{b7} {} \u{b7} {}\n{} \u{b7} {live} live, {reload} needs reload",
             first.maps,
             first.summary,
             plural(edited.patches.len(), "change", "changes"),

@@ -33,18 +33,16 @@ fn short(tag: &str) -> String {
 
 pub(super) fn section(ui: &Ui, app: &mut App) {
     let view = app.patch_view();
-    ui.separator_with_text("Patches");
-    ui.text(format!("Edits go to [{}]", view.package));
+    ui.text(format!("Edits go to {}", view.package));
     if !view.receipt.is_empty() {
         ui.same_line();
-        ui.text_disabled(format!("  {}", view.receipt));
+        ui.text_disabled(format!("\u{b7} {}", view.receipt));
     }
     if let Some(e) = &view.error {
         ui.text_colored(theme::ERROR, e);
     }
-    if view.rows.is_empty() && view.error.is_none() {
-        ui.text_disabled("No patches yet: an edit made with a package chosen is written here.");
-    }
+    // No empty line here: the Patches panel says it once, from its state
+    // (`app::panel_state`).
     let mut ask: Option<Ask> = None;
     let mut open_picker: Option<String> = None;
     for r in &view.rows {

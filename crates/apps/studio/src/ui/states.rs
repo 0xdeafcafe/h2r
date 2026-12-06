@@ -7,7 +7,7 @@
 //! | State | Widget | Drawn as |
 //! | --- | --- | --- |
 //! | loading | [`loading`] | a spinner, or a bar when the share done is known, the step, **Cancel** when the work can stop |
-//! | empty | [`empty`], [`empty_action`] | one dim line saying what goes here, and the one button that fills it |
+//! | empty | [`empty`], [`empty_action`] | the title saying what goes here, centred, and the one button that fills it (`theme::empty_state`) |
 //! | error | [`error`] | a banner: what failed, why in one plain line, and the button that fixes it |
 //! | stale or offline | [`stale`] | a banner: what is out of date or away, and the button that brings it back |
 //!
@@ -22,6 +22,8 @@
 use std::cell::RefCell;
 
 use dear_imgui_rs::{StyleColor, Ui};
+
+use crate::theme::ButtonKind;
 
 use crate::app::App;
 use crate::app::panel_state::{Failure, Fix, Kind, Loading, Panel, Stale, State, line};
@@ -38,7 +40,6 @@ pub struct Shown {
 
 #[derive(Default)]
 struct Frame {
-    fonts: Option<Fonts>,
     shown: Vec<Shown>,
     pressed: Vec<Fix>,
 }
@@ -48,9 +49,11 @@ thread_local! {
 }
 
 /// Start a frame: the states drawn from here on are kept for [`end`].
+/// The states draw in the theme's fonts, so `fonts` is not kept.
 pub fn begin(fonts: Fonts) {
+    let _ = fonts;
     FRAME.with(|f| {
-        *f.borrow_mut() = Frame { fonts: Some(fonts), ..Frame::default() };
+        *f.borrow_mut() = Frame::default();
     });
 }
 
@@ -84,10 +87,6 @@ fn press(fix: Fix) {
     FRAME.with(|f| f.borrow_mut().pressed.push(fix));
 }
 
-fn fonts() -> Option<Fonts> {
-    FRAME.with(|f| f.borrow().fonts)
-}
-
 /// A tooltip's text: one line, no full stop, with the shortcut after it
 /// in brackets (`Preview in game (Cmd+Enter)`).
 #[cfg(test)]
@@ -113,7 +112,7 @@ const HELP_WIDTH: f32 = 360.0;
 pub fn help(ui: &Ui, id: &str, text: &str) {
     ui.same_line();
     let popup = format!("##help-{id}");
-    if ui.small_button(format!("?##help-button-{id}")) {
+    if theme::button(ui, &format!("?##help-button-{id}"), ButtonKind::Ghost) {
         ui.open_popup(&popup);
     }
     ui.set_item_tooltip("More about this");
@@ -169,7 +168,7 @@ pub fn loading(ui: &Ui, state: &Loading) -> bool {
         return false;
     }
     ui.same_line();
-    ui.small_button(format!("Cancel##state-cancel-{}", state.step))
+    theme::button(ui, &format!("Cancel##state-cancel-{}", state.step), ButtonKind::Ghost)
 }
 
 /// [`loading`] for a step with no bar and no cancel.
@@ -182,18 +181,20 @@ fn dim_line(ui: &Ui, text: &str) {
     ui.text_wrapped(text);
 }
 
-/// Nothing to show: one line saying what goes here.
+/// Nothing to show: what goes here, as an empty state's title centred
+/// across where the cursor is (`theme::empty_state` centres one in a pane).
 pub fn empty(ui: &Ui, what: &str) {
     let what = line(what);
     record(Kind::Empty, &what);
-    dim_line(ui, &what);
+    theme::empty_inline(ui, "", &what, "", None);
 }
 
 /// Nothing to show, and the one button that fills it. Whether it was
 /// pressed.
 pub fn empty_action(ui: &Ui, what: &str, action: &str) -> bool {
-    empty(ui, what);
-    ui.button(format!("{action}##state-{what}"))
+    let shown = line(what);
+    record(Kind::Empty, &shown);
+    theme::empty_inline(ui, "", &shown, "", Some(&format!("{action}##state-{what}")))
 }
 
 /// The width of a banner's rule, and where its text starts after it.
@@ -221,7 +222,7 @@ fn banner(
             dim_line(ui, why);
         }
         if let Some(action) = action {
-            pressed = ui.small_button(format!("{action}##state-{what}"));
+            pressed = theme::button(ui, &format!("{action}##state-{what}"), ButtonKind::Secondary);
         }
     });
     ui.unindent_by(BANNER_INDENT);
@@ -276,8 +277,8 @@ pub fn stale_line(ui: &Ui, what: &str) {
     stale(ui, &Stale { what: line(what), fix: None });
 }
 
-/// Draw `state`, with a card for an empty state when `card` is set.
-/// Nothing for [`State::Ready`].
+/// Draw `state`; an empty state centred in the room left when `card` is
+/// set (`theme::empty_state`). Nothing for [`State::Ready`].
 pub fn draw(ui: &Ui, state: &State, card: bool) {
     match state {
         State::Ready => {}
@@ -286,18 +287,20 @@ pub fn draw(ui: &Ui, state: &State, card: bool) {
         }
         State::Empty(e) => {
             let label = e.fix.map(Fix::label);
-            let pressed = match fonts().filter(|_| card) {
-                Some(fonts) => {
+            let pressed = match card {
+                true => {
                     record(Kind::Empty, &e.what);
-                    let mut pressed = false;
-                    theme::empty_card(ui, &fonts, &e.what, || {
-                        if let Some(label) = label {
-                            pressed = ui.button(format!("{label}##state-{}", e.what));
+                    match label {
+                        Some(label) => {
+                            theme::empty_state_action(ui, "", &e.what, "", &format!("{label}##state-{}", e.what))
                         }
-                    });
-                    pressed
+                        None => {
+                            theme::empty_state(ui, "", &e.what, "");
+                            false
+                        }
+                    }
                 }
-                None => match label {
+                false => match label {
                     Some(label) => empty_action(ui, &e.what, label),
                     None => {
                         empty(ui, &e.what);

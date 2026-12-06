@@ -81,13 +81,16 @@ and one meaning; nothing else on those rows is clickable.
 
 | Kind | Looks like | Means | Helper |
 |---|---|---|---|
-| Breadcrumb, tab, segmented control | text with an underline on the selected item | follow the editor path or pick a view | `breadcrumb`, `tab`, `segmented` |
-| Action | a verb on a raised surface. The scenario run action uses the accent fill | do it now | `action`, `primary_action_off` |
-| Menu, dropdown | text and **▾**. Editor values fill their field column | opens a list | `menu`, `field_menu`, `menu_pill` |
-| Picker | ends in **…** | opens a dialog; never `< x >` arrow rows | `picker` |
+| Breadcrumb, tab, segmented control | dim text; the selected item in full with a 2 pt accent bar under it. Breadcrumbs are split by a faint stroked chevron | follow the editor path or pick a view | `breadcrumb`, `crumb_separator`, `tab`, `segmented` |
+| Action | a verb on a raised, bordered button; a lesser verb is a ghost button. The scenario run action is the pane's one accent-filled button | do it now | `action`, `ghost`, `primary_action_off` |
+| Menu, dropdown | a ghost button, the text and a stroked chevron. Editor values fill their field column as a raised field button | opens a list | `menu`, `field_menu`, `menu_pill` |
+| Picker | a ghost button ending in **…** | opens a dialog; never `< x >` arrow rows | `picker` |
 | Status read-out | text, no frame; not clickable. One that opens something is a menu | says a state | `readout` |
 | Toggle | a checkbox or a switch | on or off | `toggle`, `switch` |
-| Tool | a label or icon with a tinted background while active. Icon tools also show a tooltip | select a viewport editing tool | `named_tool`, `tool` |
+| Tool | an icon or a label, dim at rest, the soft accent fill while active. Icon tools also show a tooltip; one that opens a list has a small chevron | select a viewport editing tool | `named_tool`, `tool` |
+
+A label cut to fit ends in **…** (`controls::fit_text`), with the whole
+text as its tooltip; the gate reads it as cut, not as a picker.
 
 | Rule | |
 |---|---|
@@ -162,6 +165,50 @@ Adding the link is one undo step. See
 Studio uses layered graphite surfaces and reserves the warm accent for
 the current tool, current tab, and primary run action. Green, amber, and
 red accompany text status labels.
+
+| Surface, dark to light | `theme::` | rgb | Used for |
+|---|---|---|---|
+| Clear | `BG` | 17,17,20 | swapchain clear (`theme::clear_colour`), empty dock space |
+| Well | `INPUT` | 21,22,25 | text input, number field, search, checkbox box |
+| Chrome | `CHROME` | 24,24,28 | menu bar, bar, chain row, drawer row |
+| Pane | `PANEL` | 30,31,35 | every pane |
+| Popup | `POPUP` | 36,38,43 | popup, menu list, tooltip |
+| Raised | `RAISED`, `RAISED_HOVER`, `RAISED_PRESS` | 42,44,50 / 50,52,59 / 58,60,68 | secondary button, combo, field button |
+
+Lines are `RULE` (between panes, section lines) and `RULE_STRONG` (popup
+and box borders); inputs and buttons have a 1 pt `CONTROL_BORDER`
+(white at 7 %). Text is `TEXT`, `DIM` (labels, unselected tabs) or
+`FAINT` (placeholders, counts, units). Rows lift with white overlays:
+`HOVER` 4.5 %, `SELECT` 7 %, `PRESS` 9 %; a selected list row adds a 2 pt
+accent bar. `ACCENT_SOFT` fills an active tool only.
+
+| Size | Value |
+|---|---|
+| Type | Inter 13 body and SemiBold 13, captions 11, titles 16; JetBrains Mono 12 for code and the terminal |
+| Controls and rows | 24 high (`CONTROL_H`, `ROW_H`); form rows 28 apart; bar and strips 32 (`BAR`, `STRIP_H`) |
+| Radius | controls 5, check box 4, tab 4, popup 8, pill 11, panes and children 0 |
+| Spacing | item [8, 4], window [12, 10], popup [6, 6], tooltip [8, 6], cells [6, 3] |
+
+The terminal font is JetBrains Mono, which draws box drawing, blocks,
+arrows and geometric shapes, with the Symbols Nerd Font cut merged in for
+the private-use rows (`theme::TERMINAL_SYMBOLS`).
+
+`theme.rs` holds the primitives the controls draw through; marks are
+strokes (`theme::chevron`), never filled triangles or `>` and `v` text.
+
+| Primitive | Look |
+|---|---|
+| `button` | `Primary` accent fill, `Secondary` raised and bordered, `Ghost` no fill until hovered, `Danger` a ghost in red |
+| `icon_button` | 24 by 24, dim glyph; the soft accent fill when on |
+| `combo`, `field_button` | raised and bordered, text left at 8, a chevron at the right edge less 12; no arrow square. A combo's name is its preview (`All types`) |
+| `checkbox` | a 16 pt box, the accent with a stroked check when on, the label 8 after |
+| `search` | the well with the search glyph, a ghost × while it has text |
+| `number_f32`, `number_i64`, `number_hex`, `number_row_f32` | the well, the value left at 8; drag to change, Ctrl+click to type; a vector's fields carry X/Y/Z/W stripes |
+| `tree_node`, `tree_row`, `fold`, `fold_count` | a chevron in a 16 pt gutter, the label at gutter + 4; hover and selection lifts |
+| `group_header` | SemiBold text, then a hairline to the right edge |
+| `empty_state`, `empty_state_action` | centred in the pane: a faint glyph, the title, a dim hint wrapped at 280, one secondary button; no card |
+| `kv`, `kv_link`, `key_hint`, `plate_text` | label and value rows; key caps; caption text on a scrim over the viewport |
+| `popup_style` | the popup fill, the strong border and the popup padding, pushed around a popup's Begin |
 
 Breadcrumbs and toolbar menus sit directly on their surface and gain a
 fill on hover. Property values have their own surface inside the inspector.

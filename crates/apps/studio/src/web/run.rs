@@ -153,7 +153,10 @@ impl Win {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        load: wgpu::LoadOp::Clear({
+                            let [r, g, b, a] = crate::theme::clear_colour(self.config.format.is_srgb());
+                            wgpu::Color { r, g, b, a }
+                        }),
                         store: wgpu::StoreOp::Store,
                     },
                 })],

@@ -17,7 +17,10 @@
 //! ```
 use std::cell::Cell;
 
-use dear_imgui_rs::{Condition, Key, MouseButton, StyleColor, StyleVar, Ui, Window, WindowFlags};
+use dear_imgui_rs::{
+    Condition, Key, MouseButton, StyleColor, StyleVar, TableColumnFlags, TableColumnWidth, TableFlags, Ui, Window,
+    WindowFlags,
+};
 
 use super::{Studio, controls, map_is_visible};
 use crate::app::frame::{self, Drawer, NodeType, Split};
@@ -38,8 +41,13 @@ pub(crate) const PANE: WindowFlags = WindowFlags::NO_TITLE_BAR
 pub(crate) mod brush_lens;
 pub(crate) mod stage_lens;
 
-/// The gap between two parts.
-const GAP: f32 = 6.0;
+/// The gap between two parts: the hairline the frame's rule fill shows
+/// between panes (docs/apps/studio/frame.md).
+const PANE_GAP: f32 = 1.0;
+/// The pitch of a head row, points.
+const HEAD_ROW: f32 = 28.0;
+/// The divider's hit width, centred on the gap.
+const DIVIDER_W: f32 = 7.0;
 
 /// A rectangle of the window, in screen points.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -55,19 +63,28 @@ impl Rect {
 
     /// `w` points on the left, the rest after a gap on the right.
     fn split_x(self, w: f32) -> (Rect, Rect) {
-        let w = w.clamp(1.0, (self.size[0] - GAP - 1.0).max(1.0));
+        let w = w.clamp(1.0, (self.size[0] - PANE_GAP - 1.0).max(1.0));
         (
             Rect::new(self.pos[0], self.pos[1], w, self.size[1]),
-            Rect::new(self.pos[0] + w + GAP, self.pos[1], self.size[0] - w - GAP, self.size[1]),
+            Rect::new(self.pos[0] + w + PANE_GAP, self.pos[1], self.size[0] - w - PANE_GAP, self.size[1]),
+        )
+    }
+
+    /// `h` points on top, the rest directly below with no gap.
+    fn cut_top(self, h: f32) -> (Rect, Rect) {
+        let h = h.clamp(1.0, (self.size[1] - 1.0).max(1.0));
+        (
+            Rect::new(self.pos[0], self.pos[1], self.size[0], h),
+            Rect::new(self.pos[0], self.pos[1] + h, self.size[0], self.size[1] - h),
         )
     }
 
     /// `h` points on top, the rest after a gap below.
     fn split_y(self, h: f32) -> (Rect, Rect) {
-        let h = h.clamp(1.0, (self.size[1] - GAP - 1.0).max(1.0));
+        let h = h.clamp(1.0, (self.size[1] - PANE_GAP - 1.0).max(1.0));
         (
             Rect::new(self.pos[0], self.pos[1], self.size[0], h),
-            Rect::new(self.pos[0], self.pos[1] + h + GAP, self.size[0], self.size[1] - h - GAP),
+            Rect::new(self.pos[0], self.pos[1] + h + PANE_GAP, self.size[0], self.size[1] - h - PANE_GAP),
         )
     }
 }
@@ -117,7 +134,7 @@ fn regions(ui: &Ui, app: &App, top: f32) -> Regions {
     let (pos, size) = (vp.work_pos(), vp.work_size());
     let all = Rect::new(pos[0], pos[1] + top, size[0], size[1] - top);
     let row_h = theme::BAR;
-    let (above, drawer_row) = all.split_y(all.size[1] - row_h - GAP);
+    let (above, drawer_row) = all.split_y(all.size[1] - row_h - PANE_GAP);
     let above = if app.frame.home { all } else { above };
     let (main, drawer) = match active_drawer(app) {
         Some(_) => {
@@ -132,16 +149,16 @@ fn regions(ui: &Ui, app: &App, top: f32) -> Regions {
     let here_w = if repository(app) {
         (main.size[0] * 0.28).clamp(260.0, 440.0).round()
     } else {
-        ((main.size[0] - GAP) * share).round()
+        ((main.size[0] - PANE_GAP) * share).round()
     };
     let panels = app.frame.panels[panel_index(app)];
     let (here, divider, bench) = match (panels.browser_hidden, panels.editor_hidden) {
         (true, _) => (None, None, Some(main)),
         (_, true) => (Some(main), None, None),
         _ => {
-            let left_width = if panels.browser_on_right { main.size[0] - here_w - GAP } else { here_w };
+            let left_width = if panels.browser_on_right { main.size[0] - here_w - PANE_GAP } else { here_w };
             let (left, right) = main.split_x(left_width);
-            let divider = Rect::new(left.pos[0] + left.size[0], main.pos[1], GAP, main.size[1]);
+            let divider = Rect::new(left.pos[0] + left.size[0] + PANE_GAP * 0.5 - DIVIDER_W * 0.5, main.pos[1], DIVIDER_W, main.size[1]);
             let (here, bench) = if panels.browser_on_right { (right, left) } else { (left, right) };
             (Some(here), (!repository(app)).then_some(divider), Some(bench))
         }
@@ -206,6 +223,12 @@ fn one_line_head(app: &App, link: &frame::Link) -> bool {
     tag_form(link)
         && !matches!(&link.address, Address::Tag { key, .. } if app.patch_state.bring.as_ref()
             .is_some_and(|b| b.tag == ::workspace::edits::key_text(key)))
+}
+
+/// The bring row of this link's tag is open.
+fn bring_open(app: &App, link: &frame::Link) -> bool {
+    matches!(&link.address, Address::Tag { key, .. } if app.patch_state.bring.as_ref()
+        .is_some_and(|b| b.tag == ::workspace::edits::key_text(key)))
 }
 
 /// A wide sheet has room for tabs. A narrow one uses a single view picker.
@@ -358,6 +381,18 @@ impl Studio {
         self.frame_keys(ui, app);
         let r = regions(ui, app, top);
         let _rounding = ui.push_style_var(StyleVar::WindowRounding(0.0));
+        // The panes sit PANE_GAP apart over one RULE rectangle, so every
+        // gap between two of them is one hairline.
+        let vp = ui.main_viewport();
+        let (origin, extent) = (vp.work_pos(), vp.work_size());
+        ui.get_background_draw_list()
+            .add_rect(
+                [origin[0], origin[1] + top],
+                [origin[0] + extent[0], origin[1] + extent[1]],
+                theme::RULE,
+            )
+            .filled(true)
+            .build();
         if app.frame.home || self.first_start(app) {
             let _t = crate::perf::span("ui.first_start");
             let can_resume = app.frame.repository || bench_of(app) != Bench::Empty || !app.home_front();
@@ -395,12 +430,13 @@ impl Studio {
                 let _t = crate::perf::span("ui.here");
                 self.here(ui, app, gpu, here, actions);
             }
-            if let Some(divider) = r.divider {
-                self.divider(ui, app, divider);
-            }
             if let Some(bench) = r.bench {
                 let _t = crate::perf::span("ui.bench");
                 self.bench(ui, app, gpu, bench, actions);
+            }
+            // After the panes, so its hit area is on top of both.
+            if let Some(divider) = r.divider {
+                self.divider(ui, app, divider);
             }
         }
         if !app.frame.home {
@@ -459,7 +495,7 @@ impl Studio {
         // Narrower than Dear ImGui's smallest window, which would cover
         // the Bench's left edge.
         let _min = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
-        let _bg = ui.push_style_color(StyleColor::WindowBg, theme::BG);
+        let _bg = ui.push_style_color(StyleColor::WindowBg, [0.0; 4]);
         let window = pinned(
             ui.window("##frame-divider"),
             r,
@@ -483,11 +519,14 @@ impl Studio {
                     app.frame.split.percent()
                 ));
             }
-            let x = r.pos[0] + r.size[0] * 0.5;
-            ui.get_window_draw_list()
-                .add_line([x, r.pos[1]], [x, r.pos[1] + r.size[1]], if hot { theme::ACCENT } else { theme::RULE })
-                .thickness(if hot { 2.0 } else { 1.0 })
-                .build();
+            // Nothing at rest: the gap under it is the rule.
+            if hot {
+                let x = r.pos[0] + r.size[0] * 0.5;
+                ui.get_window_draw_list()
+                    .add_line([x, r.pos[1]], [x, r.pos[1] + r.size[1]], theme::ACCENT)
+                    .thickness(2.0)
+                    .build();
+            }
         });
     }
 
@@ -508,31 +547,45 @@ impl Studio {
             return;
         }
         let head_lines = match &bench {
+            Bench::Empty => 0.0,
             Bench::Link(l) if one_line_head(app, l) => 1.0,
             Bench::Link(l) if tag_form(l) => 2.0,
-            Bench::Link(l) if matches!(l.address, Address::Tag { .. }) => 3.0,
-            Bench::Empty => 1.0,
+            Bench::Link(l) if matches!(&l.address, Address::Tag { key, .. } if key.group.0 != *b"scnr") => {
+                if bring_open(app, l) { 4.0 } else { 2.0 }
+            }
             _ => 3.0,
         };
-        let line = ui.frame_height_with_spacing();
-        let head_h = head_lines * line + 12.0;
-        let (head, body) = r.split_y(head_h);
+        if head_lines == 0.0 {
+            self.bench_body(ui, app, gpu, &bench, r, actions);
+            return;
+        }
+        let line = ui.frame_height_with_spacing().max(HEAD_ROW);
+        let head_h = head_lines * line + 8.0;
+        let (head, body) = r.cut_top(head_h);
         let window = pinned(ui.window("##bench-head"), head, WindowFlags::NO_SCROLLBAR);
-        window.build(|| self.bench_head(ui, app, &bench));
+        window.build(|| {
+            self.bench_head(ui, app, &bench);
+            // The head ends in a hairline at its bottom edge.
+            let (x, y) = (head.pos[0], head.pos[1] + head.size[1] - 1.0);
+            ui.get_window_draw_list()
+                .add_line([x, y + 0.5], [x + head.size[0], y + 0.5], theme::RULE)
+                .build();
+        });
         self.bench_body(ui, app, gpu, &bench, body, actions);
     }
 
     fn bench_head(&mut self, ui: &Ui, app: &mut App, bench: &Bench) {
         match bench {
-            Bench::Empty => {
-                ui.text_disabled("Choose a tag to see its preview and properties.");
-            }
+            Bench::Empty => {}
             Bench::Level => {
                 let map = crate::app::places::here_map(app).unwrap_or_default();
-                controls::readout(ui, &format!("LEVEL  {map}"), Some(NodeType::LEVEL.colour()));
+                {
+                    let _title = ui.push_font(self.fonts.bold);
+                    controls::readout(ui, &map, Some(theme::TEXT));
+                }
                 ui.same_line();
-                controls::readout(ui, "level-local: placements, cinematics, scripts", None);
-                scope_readout(ui, &format!("EDITS GO TO  {}", app.write_target_name()), None);
+                controls::readout(ui, "Level \u{b7} placements, cinematics, scripts", None);
+                scope_readout(ui, &format!("Edits go to {} \u{b7} this level only", app.write_target_name()), false);
                 if let Some(i) = inspector_views(ui, &LEVEL_LENSES, "level-lens", self.level_lens) {
                     self.level_lens = i;
                 }
@@ -553,37 +606,6 @@ impl Studio {
                 let c = frame::chip_with(&l.address, ix, edited.changed_by(&package));
                 let s = |k: &str| c[k].as_str().unwrap_or("").to_owned();
                 let here = app.loaded_map().map(str::to_owned);
-                if !tag_form(l) {
-                    let name = frame::display_name(&l.address, here.as_deref());
-                    let text = controls::fit_text(ui, &name, ui.content_region_avail()[0]);
-                    let _title = ui.push_font(self.fonts.bold);
-                    controls::readout(ui, &text, Some(theme::TEXT));
-                    drop(_title);
-                    let place = place_facts(&s("reach_text"), &s("origin"));
-                    if !place.is_empty() {
-                        let place = place.join(" · ");
-                        let room = ui.content_region_avail()[0] - ui.item_rect_size()[0] - 12.0;
-                        if ui.calc_text_size(&place)[0] <= room {
-                            ui.same_line();
-                            controls::readout(ui, &place, None);
-                        }
-                    }
-                    match frame::edit_strip_with(&l.address, ix, &l.scope, Some(&package), &edited) {
-                        Some(strip) => {
-                            let text = strip["text"].as_str().unwrap_or("").replace('\n', "  ");
-                            let warn = (strip["level_scoped"] == true).then_some(theme::WARN);
-                            scope_readout(ui, &text, warn);
-                        }
-                        None => match &l.scope {
-                            frame::Scope::Level(m) => scope_readout(
-                                ui,
-                                &format!("level-local: {m} only   EDITS GO TO  {package}"),
-                                Some(theme::WARN),
-                            ),
-                            frame::Scope::Everywhere => scope_readout(ui, &format!("EDITS GO TO  {package}"), None),
-                        },
-                    }
-                }
                 // New from this and Bring into are asks about a tag; a
                 // level's scenario is the level, not a tag to copy. On a
                 // tag's sheet they sit at the right of the lens tabs until
@@ -592,8 +614,55 @@ impl Studio {
                     Address::Tag { key, .. } if key.group.0 != *b"scnr" => Some(::workspace::edits::key_text(key)),
                     _ => None,
                 };
-                let one_line = one_line_head(app, l);
-                if !one_line && let Some(tag) = &bring {
+                let open = bring_open(app, l);
+                let edit_text = || -> (String, bool) {
+                    match frame::edit_strip_with(&l.address, ix, &l.scope, Some(&package), &edited) {
+                        Some(strip) => (
+                            strip["text"].as_str().unwrap_or("").replace('\n', " \u{b7} "),
+                            strip["level_scoped"] == true,
+                        ),
+                        None => match &l.scope {
+                            frame::Scope::Level(_) => (format!("Edits go to {package} \u{b7} this level only"), true),
+                            frame::Scope::Everywhere => (format!("Edits go to {package}"), false),
+                        },
+                    }
+                };
+                if !tag_form(l) {
+                    let name = frame::display_name(&l.address, here.as_deref());
+                    let room = ui.content_region_avail()[0];
+                    let text = controls::fit_text(ui, &name, room);
+                    {
+                        let _title = ui.push_font(self.fonts.bold);
+                        controls::readout(ui, &text, Some(theme::TEXT));
+                    }
+                    if text != name {
+                        ui.set_item_tooltip(&name);
+                    }
+                    let place = place_facts(&s("reach_text"), &s("origin")).join(" \u{b7} ");
+                    if bring.is_some() {
+                        // One row: the name, what edits do, the asks at the right.
+                        let (text, warn) = edit_text();
+                        let asks = if open { 0.0 } else { bring_width(ui) };
+                        ui.same_line();
+                        let room = ui.content_region_avail()[0] - asks - 8.0;
+                        scope_caption(ui, &text, warn, room);
+                        if !open && let Some(tag) = &bring {
+                            ui.same_line_with_pos(ui.cursor_pos()[0] + ui.content_region_avail()[0] - asks);
+                            super::bring::strip(ui, app, tag);
+                        }
+                    } else {
+                        if !place.is_empty() {
+                            let room = ui.content_region_avail()[0] - ui.item_rect_size()[0] - 12.0;
+                            if ui.calc_text_size(&place)[0] <= room {
+                                ui.same_line();
+                                controls::readout(ui, &place, None);
+                            }
+                        }
+                        let (text, warn) = edit_text();
+                        scope_readout(ui, &text, warn);
+                    }
+                }
+                if open && let Some(tag) = &bring {
                     super::bring::strip(ui, app, tag);
                 }
                 let cursor = app.frame.chain.cursor;
@@ -605,19 +674,6 @@ impl Studio {
                     && let Some(link) = app.frame.chain.links.get_mut(c)
                 {
                     link.lens = lenses[i].0.to_owned();
-                }
-                if one_line && let Some(tag) = &bring {
-                    let style = ui.clone_style();
-                    let width: f32 = ["New from this", "Bring into"]
-                        .iter()
-                        .map(|t| ui.calc_text_size(t)[0] + 2.0 * style.frame_padding()[0] + style.item_spacing()[0])
-                        .sum();
-                    // The row's right edge, in window coordinates.
-                    let right = ui.cursor_pos()[0] + ui.content_region_avail()[0];
-                    if ui.item_rect_max()[0] - ui.window_pos()[0] + width <= right {
-                        ui.same_line_with_pos(right - width + style.item_spacing()[0]);
-                    }
-                    super::bring::strip(ui, app, tag);
                 }
             }
             Bench::Tool => {}
@@ -638,7 +694,10 @@ impl Studio {
             Bench::Empty => {
                 let window = pinned(ui.window("##bench-empty"), r, WindowFlags::empty());
                 window.build(|| {
-                    ui.text_disabled("No tag selected.");
+                    super::states::empty(
+                        ui,
+                        "No tag open. Pick a tag in the Tag Repository to see its preview and fields.",
+                    );
                 });
             }
             // A volume, a surface or a nav pick has no chain link: the
@@ -691,6 +750,9 @@ impl Studio {
     ) {
         let t = NodeType::of(&l.address);
         let lens = l.lens.as_str();
+        // A sheet under a head that does not name it (the other lenses)
+        // names itself no more than the head did.
+        self.tags.head_shows_name = !tag_form(l);
         match (&l.address, lens) {
             (_, "live") => self.live_window(ui, app, &l.address, r),
             (Address::Tag { .. }, "patches") | (Address::Other { .. }, "patches") => {
@@ -811,9 +873,7 @@ impl Studio {
         use scenario_edit::BlockKind;
         let window = pinned(ui.window("Scenario###bench-scenario"), r, WindowFlags::empty());
         window.build(|| {
-            let map = crate::app::places::here_map(app).unwrap_or_default();
-            theme::section(ui, format!("Scenario · {map}"));
-            ui.text_wrapped("Select a placement in the viewport or open Find placements.");
+            let hint = "Select a placement in the viewport or open Find placements.";
             // Read first: the rows below write to the app.
             let Some(s) = app.session.scenario() else {
                 ui.text_disabled("The level's scenario is still reading");
@@ -864,12 +924,18 @@ impl Studio {
                 ui.table_next_row();
                 ui.table_next_column();
                 let _off = ui.begin_disabled_with_cond(!enabled);
-                let clicked = ui.selectable_config(format!("{label}###scn-{id}")).build();
+                let clicked = {
+                    let _label = ui.push_style_color(StyleColor::Text, theme::DIM);
+                    ui.selectable_config(format!("{label}###scn-{id}")).build()
+                };
                 ui.table_next_column();
-                ui.text_disabled(value);
+                ui.text_wrapped(value);
                 clicked && enabled
             };
-            if let Some(_t) = ui.begin_table("##scenario-rows", 2) {
+            if let Some(_t) = ui.begin_table_with_flags("##scenario-rows", 2, theme_table_flags()) {
+                let label_w = (ui.content_region_avail()[0] * 0.4).clamp(96.0, 160.0);
+                ui.table_setup_column("Row", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(label_w)));
+                ui.table_setup_column("Value", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.0)));
                 let none = "none placed";
                 if row(ui, "spawns", "Spawns and objectives", if spawns.is_empty() { none } else { &spawns }, first_spawn.is_some())
                     && let Some(kind) = first_spawn
@@ -897,6 +963,11 @@ impl Studio {
                         actions.push(Action::Area(crate::app::bsp_areas::AreaAction::Select(Some(t))));
                     }
                 }
+            }
+            ui.spacing();
+            {
+                let _dim = ui.push_style_color(StyleColor::Text, theme::DIM);
+                ui.text_wrapped(hint);
             }
             if let Some(lens) = open_lens
                 && let Some(c) = app.frame.chain.cursor
@@ -942,32 +1013,51 @@ impl Studio {
     fn live_window(&mut self, ui: &Ui, app: &mut App, a: &Address, r: Rect) {
         let live = crate::api::bench::live_json(app, a);
         let window = pinned(ui.window("Live###bench-live"), r, WindowFlags::empty());
-        window.build(|| {
-            ui.text_disabled("LIVE  read from the paired game's stream");
-            match live {
-                Ok(v) => {
-                    if let Some(note) = v["note"].as_str() {
-                        ui.text_wrapped(note);
+        window.build(|| match live {
+            Ok(v) if v["paired"] == false => {
+                super::states::empty(
+                    ui,
+                    "No game paired. Start a round, or pair a running game, to see this tag's live objects.",
+                );
+            }
+            Ok(v) => {
+                ui.text_disabled("Read from the paired game");
+                if let Some(note) = v["note"].as_str() {
+                    ui.text_wrapped(note);
+                }
+                if let Some(needs) = v["needs"].as_str() {
+                    ui.text_disabled(format!("Needs {needs}"));
+                }
+                if let Some(s) = v.get("summary").filter(|s| !s.is_null()) {
+                    ui.text(format!("{} players", s["players"]));
+                    ui.text_disabled(format!("{}", s["by_type"]));
+                }
+                let objects = v["objects"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+                if objects.is_empty() {
+                    ui.text_disabled("No live objects");
+                    return;
+                }
+                if let Some(_t) = ui.begin_table_with_flags("##live-objects", 3, theme_table_flags()) {
+                    for name in ["Kind", "Tag", "Position"] {
+                        ui.table_setup_column(name, TableColumnFlags::NONE, None);
                     }
-                    if let Some(needs) = v["needs"].as_str() {
-                        ui.text_disabled(format!("needs: {needs}"));
-                    }
-                    if let Some(s) = v.get("summary").filter(|s| !s.is_null()) {
-                        ui.text(format!("players {}", s["players"]));
-                        ui.text_disabled(format!("{}", s["by_type"]));
-                    }
-                    ui.text(format!("{} live objects", v["count"].as_u64().unwrap_or(0)));
-                    for o in v["objects"].as_array().into_iter().flatten().take(64) {
-                        ui.text(format!(
-                            "{}  {}  at {}",
-                            o["kind"].as_str().unwrap_or(""),
-                            o["tag"].as_str().unwrap_or(""),
-                            o["position"]
-                        ));
+                    ui.table_headers_row();
+                    for o in objects.iter().take(64) {
+                        ui.table_next_row();
+                        ui.table_next_column();
+                        ui.text(o["kind"].as_str().unwrap_or(""));
+                        ui.table_next_column();
+                        ui.text(o["tag"].as_str().unwrap_or(""));
+                        ui.table_next_column();
+                        let at: Vec<String> = o["position"]
+                            .as_array()
+                            .map(|p| p.iter().map(|n| format!("{:.1}", n.as_f64().unwrap_or(0.0))).collect())
+                            .unwrap_or_default();
+                        ui.text(at.join(", "));
                     }
                 }
-                Err(e) => ui.text_disabled(e),
             }
+            Err(e) => ui.text_disabled(e),
         });
     }
 
@@ -996,7 +1086,7 @@ impl Studio {
                 super::voices::window(ui, app, &mut self.voices, self.dialogs);
             }
             (Some(Doc::Forge), _) => {
-                let (variant, tools) = r.split_x(r.size[0] - side.size[0] - GAP);
+                let (variant, tools) = r.split_x(r.size[0] - side.size[0] - PANE_GAP);
                 next(variant);
                 super::forge_variant::window(ui, app, &mut self.forge_variant, actions);
                 next(tools);
@@ -1031,7 +1121,7 @@ impl Studio {
         body: Option<Rect>,
         actions: &mut Vec<Action>,
     ) {
-        let _pad = ui.push_style_var(StyleVar::WindowPadding([10.0, 0.0]));
+        let _pad = ui.push_style_var(StyleVar::WindowPadding([12.0, 0.0]));
         let _bg = ui.push_style_color(StyleColor::WindowBg, theme::BAR_BG);
         let window = pinned(
             ui.window("##drawer-row"),
@@ -1040,7 +1130,7 @@ impl Studio {
         );
         window.build(|| {
             let y = (theme::BAR - ui.frame_height()) * 0.5;
-            ui.set_cursor_pos([10.0, y]);
+            ui.set_cursor_pos([12.0, y]);
             let map_tags = !repository(app) && app.session.is_open();
             for (i, d) in Drawer::ALL.into_iter()
                 .filter(|&d| d != Drawer::MapTags || map_tags)
@@ -1051,8 +1141,8 @@ impl Studio {
                 }
                 let label = match d {
                     // "All": the Bench's Patches lens is one node's.
-                    Drawer::Patches => format!("All patches ({})", app.patch_view().rows.len()),
-                    Drawer::Problems => format!("Problems ({})", app.problems.rows.len()),
+                    Drawer::Patches => counted("All patches", app.patch_view().rows.len()),
+                    Drawer::Problems => counted("Problems", app.problems.rows.len()),
                     _ => d.label().to_owned(),
                 };
                 let on = app.frame.drawer == Some(d);
@@ -1060,14 +1150,29 @@ impl Studio {
                     app.frame.drawer = if on { None } else { Some(d) };
                 }
             }
-            // The status line's note, at the row's right.
-            let note = self.drawer_note(app);
-            let w = ui.calc_text_size(&note)[0];
-            let x = row.size[0] - w - 12.0;
+            // The status line's note, at the row's right, in the room the
+            // tabs leave.
+            let (alert, note) = self.drawer_note(app);
             ui.same_line();
-            if x > ui.cursor_pos()[0] + 12.0 {
-                ui.set_cursor_pos([x, y + 3.0]);
-                controls::readout(ui, &note, None);
+            let _caption = ui.push_font(self.fonts.caption);
+            let glyph = if alert { format!("{} ", theme::icon::ALERT) } else { String::new() };
+            let left = ui.cursor_pos()[0] + 12.0;
+            let room = row.size[0] - 12.0 - left;
+            let glyph_w = ui.calc_text_size(&glyph)[0];
+            if room > glyph_w + 24.0 {
+                let text = controls::fit_text(ui, &note, room - glyph_w);
+                let w = ui.calc_text_size(&text)[0] + glyph_w;
+                ui.set_cursor_pos([row.size[0] - 12.0 - w, y + 3.0]);
+                if alert {
+                    ui.text_colored(theme::ERROR, &glyph);
+                    ui.same_line_with_spacing(0.0, 0.0);
+                    ui.text(&text);
+                } else {
+                    controls::readout(ui, &text, None);
+                }
+                if text != note {
+                    ui.set_item_tooltip(&note);
+                }
             }
         });
         drop(_bg);
@@ -1113,25 +1218,61 @@ impl Studio {
         }
     }
 
-    /// The drawer row's note: the status, the hint, the extraction.
-    fn drawer_note(&self, app: &App) -> String {
+    /// The drawer row's note: whether it is an error, and the status, the
+    /// hint or the extraction.
+    fn drawer_note(&self, app: &App) -> (bool, String) {
         if let Some((frac, line)) = app.workspace.progress() {
-            return format!("{line}  {:.0} %", frac * 100.0);
+            return (false, format!("{line}  {:.0} %", frac * 100.0));
         }
         match app.status() {
-            Some(editor_core::Status::Error(m)) => format!("{} {m}", theme::icon::ALERT),
-            Some(editor_core::Status::Info(m)) => m.clone(),
-            None => self.hint.clone().unwrap_or_default(),
+            Some(editor_core::Status::Error(m)) => (true, m.clone()),
+            Some(editor_core::Status::Info(m)) => (false, m.clone()),
+            None => (false, self.hint.clone().unwrap_or_default()),
         }
     }
 }
 
-fn scope_readout(ui: &Ui, text: &str, colour: Option<[f32; 4]>) {
-    let fitted = controls::fit_text(ui, text, ui.content_region_avail()[0]);
-    controls::readout(ui, &fitted, colour);
+/// A drawer tab's label with its count, which is left off when there is none.
+fn counted(label: &str, n: usize) -> String {
+    if n == 0 { label.to_owned() } else { format!("{label} ({n})") }
+}
+
+/// What edits do, as a row of its own.
+fn scope_readout(ui: &Ui, text: &str, warn: bool) {
+    scope_caption(ui, text, warn, ui.content_region_avail()[0]);
+}
+
+/// The read-out of what edits do in `room` points: fitted, the whole text
+/// its tooltip, a `WARN` dot before it when the edit is level-scoped.
+fn scope_caption(ui: &Ui, text: &str, warn: bool, room: f32) {
+    const DOT: f32 = 12.0;
+    let room = if warn { room - DOT } else { room };
+    if warn {
+        let [x, y] = ui.cursor_screen_pos();
+        let mid = y + ui.text_line_height() * 0.5;
+        ui.get_window_draw_list().add_circle([x + 3.0, mid], 3.0, theme::WARN).filled(true).build();
+        ui.set_cursor_screen_pos([x + DOT, y]);
+    }
+    let fitted = controls::fit_text(ui, text, room.max(0.0));
+    controls::readout(ui, &fitted, None);
     if fitted != text {
         ui.set_item_tooltip(text);
     }
+}
+
+/// Rows with a hairline between them and no outer border.
+fn theme_table_flags() -> TableFlags {
+    TableFlags::ROW_BG | TableFlags::BORDERS_INNER_H | TableFlags::PAD_OUTER_X
+}
+
+/// The width of New from this and Bring into together.
+fn bring_width(ui: &Ui) -> f32 {
+    let style = ui.clone_style();
+    let buttons: Vec<f32> = ["New from this", "Bring into"]
+        .iter()
+        .map(|t| ui.calc_text_size(t)[0] + 2.0 * style.frame_padding()[0])
+        .collect();
+    buttons.iter().sum::<f32>() + style.item_spacing()[0] * (buttons.len() as f32 - 1.0)
 }
 
 pub(super) fn full_width_editor(app: &App) -> bool {
