@@ -194,17 +194,23 @@ The fetch is replaced and nothing after it, so the material's tint, mask and Fre
 Retail's ocean pass mixes in little of its mirror: with the cliffs in target `0x15` or not, the near-shore water differs by about 5/255. Under Full the ocean draws a second program, the same layer-3 pass compiled with its reflection stage (engine texture 19, target `0x15`, read through the bump) marked (`PixelOptions::water_fresnel`, `program::water_fresnel_scope`, `ocean_gpu::reflection_stages`). It keeps the stage's bumped fetch as retail makes it, and after the final combiner blends that fetch over the pass's colour:
 
 ```
-colour.rgb = mix(retail.rgb, mirror.rgb, F)      F = F0 + (1 - F0) (1 - cos)^5,  F0 = 0.02
+colour.rgb = mix(retail.rgb, mirror.rgb, F)      F = F0 + (1 - F0) (1 - cos)^k,  F0 = 0.04, k = 2
 cos = |eye ray . n|,  n = normalize(bump.rg * 0.5, 1)   (world z tilted by the bump map's texel)
 ```
 
-| Angle to the water's normal | 0 | 45 | 60 | 75 | 85 | 89 |
-|---|---|---|---|---|---|---|
-| `F` | 0.02 | 0.02 | 0.05 | 0.24 | 0.64 | 0.92 |
+| Angle to the water's normal | 0 | 30 | 45 | 60 | 65 | 72 | 75 | 85 | 89 |
+|---|---|---|---|---|---|---|---|---|---|
+| `F` | 0.04 | 0.06 | 0.12 | 0.28 | 0.36 | 0.50 | 0.57 | 0.84 | 0.97 |
+
+The curve is art-directed, not physical (Schlick's `F0` 0.02, `k` 5 gives 0.08 to 0.16 at the 65 to 72 degrees a player above the lake sees, too faint to show the cliffs). `WATER_F0` and `WATER_K` (`psh::water_fresnel`) are its two constants; the WGSL's `XPS_MIRROR_K` repeats `k` (`the_wgsl_takes_the_curves_exponent`).
 
 The alpha is retail's. The eye ray is the fragment's pixel taken back through the draw's own rows (`psh::water_fresnel::eye_rows`: the inverse of `c[0]`, `c[1]`, `c[3]` after `c[10]`, `c[11]` and the render scale are undone), so it follows the camera the ocean is drawn with; a view whose rows make no camera keeps the retail colour.
 
-The rows, `F0` (`WATER_F0`) and the tilt (`TILT`) are a block at binding 3 of group 0 (`ocean_gpu::fresnel_block`). The frame tells the stage the row through `ExternalAttachments::full_reflections`; Retail and Planar draw the retail program, which the scope does not reach (`reflections_full_compiles_the_mirror_weighed_and_retail_stays_as_it_was`, `without_the_bit_the_pass_is_retails_byte_for_byte`). The weight and blend on the GPU match the CPU's (`the_shaders_weight_and_blend_are_the_cpus`).
+The rows, `F0` and the tilt (`TILT`) are a block at binding 3 of group 0 (`ocean_gpu::fresnel_block`). The frame tells the stage the row through `ExternalAttachments::full_reflections`; Retail and Planar draw the retail program, which the scope does not reach (`reflections_full_compiles_the_mirror_weighed_and_retail_stays_as_it_was`, `without_the_bit_the_pass_is_retails_byte_for_byte`). The weight and blend on the GPU match the CPU's (`the_shaders_weight_and_blend_are_the_cpus`).
+
+Each frame the ocean draws counts the program it drew with in `render.stats`' `water.drawn` (`oceans_fresnel`, `oceans_retail`, `oceans_fresnel_no_mirror` for Full on a pass with no stage on target `0x15`; `ocean_gpu::OceanChoice`), and a change of program is logged once (`ocean program: Fresnel ocean on: ...`, target `native_ocean`).
+
+What to expect: the weight follows the angle, not the distance. From 62 units over Delta Halo's lake, pitched 0.4 down, the screen's centre meets the water at about 67 degrees, `F` about 0.4, and water 15 degrees above the horizon reaches about 0.57 (`the_lab_lake_view_meets_the_water_at_its_weights`); the lake there visibly mirrors the cliffs, and its bump contrast drops by about `F`. Measure the weight against Planar, not Retail: Retail's target `0x15` holds the sky alone, Planar's and Full's the replayed world.
 
 The lakes and pools do not share the ocean's combine: a lake's or pool's mirror replaces its pass's own reflection fetch, and the material's combiners weigh it (`r0 = t3.a * t1` in `water_pool`), so their weight is the art's at every row.
 

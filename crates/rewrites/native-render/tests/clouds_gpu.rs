@@ -468,6 +468,34 @@ fn the_sky_cubes_numbers_are_the_cpus() {
     assert_eq!(read_stats(&ctx, &mut black)[7], 0.0, "a black cube holds no sky");
 }
 
+/// `render.clouds`'s numbers: once the cube is drawn, a few polls map its
+/// numbers back and the report holds the buffer's (the lobe at the glow).
+#[test]
+fn the_report_reads_the_sky_cubes_numbers_back() {
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("no wgpu adapter; skipping");
+        return;
+    };
+    let sun = {
+        let (a, e) = (2.1f32, 12f32.to_radians());
+        [e.cos() * a.cos(), e.cos() * a.sin(), e.sin()]
+    };
+    let mut clouds = Clouds::new(&ctx.device);
+    fill_sky_cube(&ctx, &mut clouds, |d| painted_sky(d, sun));
+    let gpu = light::SkyStats::from_floats(read_stats(&ctx, &mut clouds));
+    for _ in 0..64 {
+        clouds.sky_cube(&ctx.device).poll_report(&ctx.device);
+        ctx.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        if native_render::clouds::sky_report().stats.is_some() {
+            break;
+        }
+    }
+    let got = native_render::clouds::sky_report().stats.expect("the numbers read back within 64 polls");
+    assert_eq!(got, gpu);
+    let (az, el) = got.lobe_degrees();
+    assert!((az - 2.1f32.to_degrees()).abs() < 15.0 && el > 0.0, "{az} {el}");
+}
+
 /// Where the sun lies on `camera`'s target, its uv (y down), when it is in
 /// front of the eye.
 fn sun_uv(camera: &RenderCamera, sun: [f32; 3]) -> Option<[f32; 2]> {
@@ -612,8 +640,8 @@ fn preview_frames() {
                 );
                 let mut enc = ctx.device.create_command_encoder(&Default::default());
                 let clock = Clock { seconds: shot.seconds, frame };
-                // The sun is the cube's glow's, as in a game without the
-                // Dynamic lighting.
+                // The item's sun (or the map's own), as in a game without
+                // the Dynamic lighting; the painted glow is round it.
                 clouds.apply(&ctx.device, &mut enc, &scene.view, (w, h), &depth, 0, rect, &shot.camera, &look, Sun::Fallback(sun), clock);
                 ctx.queue.submit([enc.finish()]);
                 frame += 1;

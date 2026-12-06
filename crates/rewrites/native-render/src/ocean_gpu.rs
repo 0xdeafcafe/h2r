@@ -602,7 +602,9 @@ impl OceanSet {
     /// Records the draw on `t`'s attachments: its uniforms staged in the
     /// recording's uploads, then one render pass that loads both.
     /// `t.sampled` holds the targets in [`OceanProgram::sampled`]'s order.
-    pub fn record(&mut self, t: &mut OceanTarget<'_>, draw: &OceanDraw<'_>) -> Result<(), String> {
+    /// The answer is the program it drew with ([`OceanChoice`]); a change
+    /// of program is logged once ([`OceanChoice::log_change`]).
+    pub fn record(&mut self, t: &mut OceanTarget<'_>, draw: &OceanDraw<'_>) -> Result<OceanChoice, String> {
         let sampled = self.program.sampled();
         if t.sampled.len() != sampled.len() || draw.target_sizes.len() != sampled.len() {
             return Err("target".into());
@@ -641,7 +643,8 @@ impl OceanSet {
             views.push((n, self.stage_views[n][at].clone()));
         }
         // Reflections Full: the mirror weighed by the angle it is seen at.
-        let full = draw.fresnel && self.full.is_some();
+        let choice = OceanChoice::of(draw.fresnel, self.full.is_some());
+        let full = choice == OceanChoice::Fresnel;
         let (pipeline, uniforms) = self.pipeline(t.device, full, t.color_format, t.depth_format)?;
         self.upload_grid(t.device, draw.grid);
         let mut entries = Vec::new();
@@ -690,7 +693,74 @@ impl OceanSet {
         pass.set_vertex_buffer(0, vertices.slice(..));
         pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
         pass.draw_indexed(0..*count, 0, 0..1);
-        Ok(())
+        drop(pass);
+        choice.log_change();
+        Ok(choice)
+    }
+}
+
+/// The program an ocean draw records with: `render.stats`' `water.drawn`
+/// counts each frame under [`Self::drawn_key`], and a change is logged
+/// once (docs/rewrites/native-render/post/graphics-options.md, "The
+/// ocean's Fresnel").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OceanChoice {
+    /// Retail or Planar: the retail program.
+    Retail,
+    /// Full: the mirror weighed by the angle it is seen at
+    /// ([`OceanProgram::full`]).
+    Fresnel,
+    /// Full, but the pass has no reflection stage to weigh: the retail
+    /// program.
+    FresnelWithoutMirror,
+}
+
+/// The choice last logged ([`OceanChoice::log_change`]); `u8::MAX` before
+/// the first draw.
+static LOGGED_CHOICE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(u8::MAX);
+
+impl OceanChoice {
+    /// The program a draw takes when the Reflections row is Full
+    /// (`full_reflections`) and the pass has (`has_full`) or has not a
+    /// Fresnel program.
+    pub fn of(full_reflections: bool, has_full: bool) -> Self {
+        match (full_reflections, has_full) {
+            (false, _) => Self::Retail,
+            (true, true) => Self::Fresnel,
+            (true, false) => Self::FresnelWithoutMirror,
+        }
+    }
+
+    /// Its `water.drawn` count in `render.stats`.
+    pub fn drawn_key(self) -> &'static str {
+        match self {
+            Self::Retail => "oceans_retail",
+            Self::Fresnel => "oceans_fresnel",
+            Self::FresnelWithoutMirror => "oceans_fresnel_no_mirror",
+        }
+    }
+
+    /// The log line's words.
+    pub fn note(self) -> &'static str {
+        match self {
+            Self::Retail => "Fresnel ocean off: the retail program (Reflections Retail or Planar)",
+            Self::Fresnel => "Fresnel ocean on: the mirror weighed by the angle it is seen at (Reflections Full)",
+            Self::FresnelWithoutMirror => "Fresnel ocean off: Reflections Full, but the pass has no stage on target 0x15; the retail program",
+        }
+    }
+
+    /// Whether `self` differs from the choice `last` holds, which then
+    /// holds `self`.
+    fn changed(self, last: &std::sync::atomic::AtomicU8) -> bool {
+        last.swap(self as u8, std::sync::atomic::Ordering::Relaxed) != self as u8
+    }
+
+    /// Logs the choice when it differs from the one last logged: once per
+    /// program choice, and again at each change of the row.
+    pub fn log_change(self) {
+        if self.changed(&LOGGED_CHOICE) {
+            logging::info!(target: "native_ocean", "ocean program: {}", self.note());
+        }
     }
 }
 
@@ -944,5 +1014,81 @@ mod tests {
         }
         let empty = ViewInputs { constants: [[0.0; 4]; crate::program::VIEW_CONSTANTS], ..view };
         assert!(!fresnel_block(&empty).on, "no rows: the retail colour");
+    }
+
+    /// Full with a reflection stage draws the Fresnel program; Retail and
+    /// Planar, or a pass with no stage on target `0x15`, the retail one.
+    /// Each choice has its own `water.drawn` count.
+    #[test]
+    fn the_row_and_the_pass_pick_the_ocean_program_and_its_count() {
+        assert_eq!(OceanChoice::of(true, true), OceanChoice::Fresnel);
+        assert_eq!(OceanChoice::of(false, true), OceanChoice::Retail);
+        assert_eq!(OceanChoice::of(false, false), OceanChoice::Retail);
+        assert_eq!(OceanChoice::of(true, false), OceanChoice::FresnelWithoutMirror);
+        let all = [OceanChoice::Retail, OceanChoice::Fresnel, OceanChoice::FresnelWithoutMirror];
+        let keys: std::collections::BTreeSet<_> = all.iter().map(|c| c.drawn_key()).collect();
+        assert_eq!(keys.len(), 3, "a count per choice");
+        assert!(all.iter().all(|c| c.drawn_key().starts_with("oceans_") && c.drawn_key() != "oceans"));
+        assert!(OceanChoice::Fresnel.note().starts_with("Fresnel ocean on"));
+        assert!(OceanChoice::Retail.note().starts_with("Fresnel ocean off"));
+        assert!(OceanChoice::FresnelWithoutMirror.note().starts_with("Fresnel ocean off"));
+    }
+
+    /// The log line comes once per choice: at the first draw and at each
+    /// change, not every frame.
+    #[test]
+    fn a_choice_is_logged_once_and_again_when_it_changes() {
+        let last = std::sync::atomic::AtomicU8::new(u8::MAX);
+        let seen: Vec<bool> = [OceanChoice::Retail, OceanChoice::Retail, OceanChoice::Fresnel, OceanChoice::Fresnel, OceanChoice::Retail]
+            .iter()
+            .map(|c| c.changed(&last))
+            .collect();
+        assert_eq!(seen, [true, false, true, false, true]);
+    }
+
+    /// The weight the lab's lake view (job 0029: 05a, eye
+    /// `[-289.7, -345, 62]` over the water at height 0, yaw 4.71, pitch
+    /// -0.4) gives the water: the ray through the screen's centre meets it
+    /// at about 67 degrees, where the boosted curve is about 0.4, and the
+    /// water just below the camera is near F0. A ray 15 degrees above the
+    /// horizon (75 degrees to the normal) reaches about 0.57.
+    #[test]
+    fn the_lab_lake_view_meets_the_water_at_its_weights() {
+        let (yaw, pitch) = (4.71f32, -0.4f32);
+        let eye = [-289.7f32, -345.0, 62.0];
+        let forward = [pitch.cos() * yaw.cos(), pitch.cos() * yaw.sin(), pitch.sin()];
+        let camera = crate::camera::RenderCamera {
+            position: eye,
+            forward,
+            up: [0.0, 0.0, 1.0],
+            fov: 55f32.to_radians(),
+            projection_xy: None,
+            viewport: [0, 0, 480, 640],
+            near: 0.0625,
+            far: 1024.0,
+        };
+        let mut view = ViewInputs::from_camera(&camera, (640, 480));
+        view.size = (2560, 1920);
+        let block = fresnel_block(&view);
+        let c = &view.constants;
+        let row = |r: [f32; 4], p: [f32; 3]| r[0] * p[0] + r[1] * p[1] + r[2] * p[2] + r[3];
+        // The weight at the pixel of the water point `ahead` world units
+        // in front of the eye, flat water.
+        let at = |ahead: f32| {
+            let p = [eye[0] + ahead * yaw.cos(), eye[1] + ahead * yaw.sin(), 0.0];
+            let w = row(c[3], p);
+            let ndc = [row(c[0], p) / w, row(c[1], p) / w];
+            let guest = [ndc[0] * c[10][0] + c[11][0], ndc[1] * c[10][1] + c[11][1]];
+            block.weight([guest[0] * 4.0, guest[1] * 4.0], [0.0, 0.0])
+        };
+        let schlick = |deg: f32| shaders::psh::water_fresnel::schlick(shaders::psh::water_fresnel::WATER_F0, deg.to_radians().cos());
+        // The screen's centre: 62 / tan(0.4) ahead.
+        let centre = at(62.0 / 0.4f32.tan());
+        assert!((centre - schlick(90.0 - 0.4f32.to_degrees())).abs() < 2e-3, "{centre}");
+        assert!((0.35..0.5).contains(&centre), "{centre}");
+        assert!(at(60.0) < 0.15, "steep, near the camera: {}", at(60.0));
+        // 15 degrees above the water: 62 / tan(15 degrees) ahead.
+        let far = at(62.0 / 15f32.to_radians().tan());
+        assert!((0.5..0.65).contains(&far), "{far}");
     }
 }

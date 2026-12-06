@@ -27,7 +27,7 @@ use tags::repo::{LooseTag, RawRes, TagKey, TagRepo, TagSource, closure};
 use crate::inputs::InputsHash;
 use crate::key::Game;
 use crate::level::{LevelEntry, group_text, parse_group};
-use crate::sources::{Source, SourceKind};
+use crate::sources::{LevelKind, Source, SourceKind};
 use crate::{Error, Result};
 
 /// One line of the index: a stored file of a key.
@@ -473,6 +473,34 @@ impl Store {
         self.index.get(key).map_or(&[], Vec::as_slice)
     }
 
+    /// The variant of `key` a disc level of `kind` gave, when that copy is
+    /// not the main file: the copy a Halo PC level of that kind reads in
+    /// place of the disc's main file, which is the first disc map's
+    /// (often a campaign level's: a10's ghost and cyborg graph). Reading
+    /// the main file mixed a campaign graph or model into a multiplayer
+    /// set, which drew vehicles in scattered pieces and broke walking.
+    pub fn disc_copy(&self, key: &TagKey, kind: LevelKind) -> Option<String> {
+        let entries = self.entries(key);
+        if !entries.iter().any(|e| e.source == SourceKind::Disc && e.variant.is_none()) {
+            return None;
+        }
+        // The latest converter's: the index keeps a line per converter
+        // version a key was put under, and older lines name stale files.
+        entries
+            .iter()
+            .filter(|e| e.source == SourceKind::Disc && self.levels.get(&e.map).is_some_and(|l| l.kind == kind))
+            .max_by_key(|e| e.converter)
+            .and_then(|e| e.variant.clone())
+    }
+
+    /// Every key whose disc copy for levels of `kind` is a variant
+    /// ([`Store::disc_copy`]), with that variant.
+    pub fn disc_copies(&self, kind: LevelKind) -> BTreeMap<TagKey, String> {
+        self.keys()
+            .filter_map(|k| Some((k.clone(), self.disc_copy(k, kind)?)))
+            .collect()
+    }
+
     /// Every key in the index.
     pub fn keys(&self) -> impl Iterator<Item = &TagKey> {
         self.index.keys()
@@ -653,7 +681,12 @@ impl Store {
             && !level_own(key)
         {
             match (m.source, source.kind) {
-                (SourceKind::Disc, k) if k.is_pc_file() => return Ok(Action::DiscWins),
+                (SourceKind::Disc, k) if k.is_pc_file() => {
+                    return Ok(match self.disc_copy(key, source.level) {
+                        Some(v) => Action::Reuse { variant: Some(v) },
+                        None => Action::DiscWins,
+                    });
+                }
                 // A community map's main file gives way to the disc's
                 // ([`Store::put`]); Halo PC's before the disc's is out of
                 // order.

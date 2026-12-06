@@ -7,7 +7,7 @@
 //! | Table | What | Written by |
 //! |---|---|---|
 //! | `found` | the water surfaces the loaded BSP holds: `edge_materials`, `edge_parts` (layer 6), `pool_shaders` (sorted layer 15), `oceans` (1 when the active BSP has a water definition, whatever its shader) | the world's load, replaced per BSP ([`set_found`]) |
-//! | `drawn` | `edge_views` (a view's layer-6 stage pushed), `ocean_stages` (an ocean stage pushed), `oceans` (one per frame the ocean's pass records on the GPU), `oceans_block_cold` | the draws, since the start ([`drawn`]) |
+//! | `drawn` | `edge_views` (a view's layer-6 stage pushed), `ocean_stages` (an ocean stage pushed), `oceans` (one per frame the ocean's pass records on the GPU) and the program it drew with (`oceans_fresnel`, `oceans_retail`, `oceans_fresnel_no_mirror`), `oceans_block_cold` | the draws, since the start ([`drawn`]) |
 //! | `refused` | each water draw not made, by reason: a retail gate (`ocean_still`, `ocean_occluded`, `ocean_empty_block`, `ocean_no_shader`) or a gap (`ocean_gap:<cause>`, `ocean_load`, `edge_load:<cause>`) | the draws and the load, since the start ([`refused`]) |
 
 use std::collections::BTreeMap;
