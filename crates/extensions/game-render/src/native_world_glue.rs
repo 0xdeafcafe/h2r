@@ -1048,12 +1048,23 @@ pub(crate) fn layer_3_cull() -> native_render::program::Cull {
 
 fn configure_world(
     gpu: &mut GpuWorld, depth: wgpu::TextureFormat, cull: Option<native_render::program::Cull>,
-    (state, marked): &(gfx::state::StencilState, Vec<Owner>),
+    stencil: &(gfx::state::StencilState, Vec<Owner>),
+) {
+    configure_world_turned(gpu, depth, cull, stencil, false);
+}
+
+/// [`configure_world`] for draws whose camera is mirrored (`turned`: a
+/// planar mirror's, `native_render::frame_graph::mirror::turned`): every
+/// culled pass draws with its winding turned.
+fn configure_world_turned(
+    gpu: &mut GpuWorld, depth: wgpu::TextureFormat, cull: Option<native_render::program::Cull>,
+    (state, marked): &(gfx::state::StencilState, Vec<Owner>), turned: bool,
 ) {
     gpu.set_inherited_cull(native_render::program::InheritedCull {
         device: cull,
         placements: true,
         clusters: true,
+        turned,
     });
     let mut stencil = PassStencil::from_device(state, depth);
     if stencil != PassStencil::default() {
@@ -1295,12 +1306,9 @@ impl WorldPass {
         if !gpu.has_programs() { unimplemented!("world mirror: fixed stage with no material programs") }
         // A mirror's camera is mirrored, so its winding turns; a probe
         // face's camera is an ordinary one (`mirror::turned`).
-        let turned = if native_render::frame_graph::mirror::turned(request) {
-            self.cull.map(|(face, winding)| (face, native_render::frame_graph::mirror::flip_winding(winding)))
-        } else {
-            self.cull
-        };
-        configure_world(gpu, t.depth_format, turned, &self.stencil);
+        // Every culled pass turns, the inherited cull's and a pass's own
+        // (`InheritedCull::turned`).
+        configure_world_turned(gpu, t.depth_format, self.cull, &self.stencil, native_render::frame_graph::mirror::turned(request));
         let Some(selection) = self.mirror_selection(gpu, &parts) else {
             if parts.is_empty() && native_render::frame_graph::mirror::turned(request) {
                 logging::warn_once!(
