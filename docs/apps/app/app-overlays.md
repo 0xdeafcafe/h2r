@@ -123,7 +123,8 @@ Both panels sit on the same bottom margin; the live panel grows upwards.
   every 100 ms from the readout thread, so a change shows at once. Under
   Lightmaps Rebaked the value gains `(stale)`, `(no bundle)` or
   `(N/M bundled)` when the loaded BSPs do not all draw a bundle of their
-  state (`lighting.state`); a line wider than two thirds of the image wraps between
+  state (`lighting.state`), and `(bundle refused)` when a BSP's world did
+  not bind the bundle it took (`installed`); a line wider than two thirds of the image wraps between
   items (`watermark::wrap`). It is the same font, shadow and left margin as
   the cheats panel, and takes its own rows below the banner's plate (the
   fps and frame-stats readout): `watermark::place_below` starts it at

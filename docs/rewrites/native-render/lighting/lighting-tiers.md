@@ -27,6 +27,7 @@ Each cause below is read from the code or the bake logs.
 
 | Cause | Evidence | Answered by |
 |---|---|---|
+| The world refused the bundle for parts that draw nothing, so every row drew the retail page while `lighting.state` said `bundle` | **Run**: lab job 0067, 05a BSP 0, `the bundle is refused (0 unread sections, 11 unowned page-lit parts, 0 unread pages)`; the world's pixels the same under Retail, Rebaked and Dynamic | the install refuses only an undecoded page ([gpu-lightmaps.md](gpu-lightmaps.md), "What layer 3 draws"); `lighting.state` gives `installed` and `drawn` |
 | Parts at shader level 1 or 2 draw without the lighting arms | the layer-3 lane in flight | that lane |
 | The lab's bundles are Standard: 1x density, fitted to retail | **Run**: lab job 0049, `tier standard` ([note](../notes/2026-12-06-bundle-sizes.md)); `Tier::density` gives Draft and Standard 1x | "The shade layer" |
 | The sun's baked visibility is one filtered value a texel | **Code**: `accumulate::sun_layer` writes `V` in `sun.w`; the arm reads it with the page's sampler | "The shade layer" |

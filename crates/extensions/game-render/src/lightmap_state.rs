@@ -41,6 +41,10 @@ pub(crate) struct BspLighting {
     pub path: Option<PathBuf>,
     pub bytes: u64,
     pub recipe: Option<Recipe>,
+    /// Whether the taken bundle was bound to the world's batches
+    /// (`ProgramSet::install_bundle`), or why it was refused; `None` with
+    /// no bundle taken or before the BSP's upload says.
+    pub installed: Option<Result<(), String>>,
 }
 
 impl BspLighting {
@@ -57,6 +61,8 @@ impl BspLighting {
             "path": self.path,
             "bytes": self.bytes,
             "recipe": self.recipe.as_ref().and_then(|r| serde_json::to_value(r).ok()),
+            "installed": self.installed.as_ref().map(Result::is_ok),
+            "refused": self.installed.as_ref().and_then(|r| r.as_ref().err()),
             "bake_command": (self.source != Source::Bundle).then(|| bake_command(&self.map, self.bsp)),
         })
     }
@@ -88,17 +94,33 @@ impl Ledger {
         changed
     }
 
-    /// `lighting.state`'s answer. `rebake` says whether `lighting.rebake`
-    /// can close the game, bake and come back here, and why not.
-    pub(crate) fn json(&self) -> Value {
+    /// Records whether the bundle `map`'s BSP `bsp` took was bound; false
+    /// when the BSP is not recorded.
+    pub(crate) fn installed(&mut self, map: &str, bsp: u16, result: Result<(), String>) -> bool {
+        match self.bsps.get_mut(&(map.to_owned(), bsp)) {
+            Some(entry) => {
+                entry.installed = Some(result);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// `lighting.state`'s answer, with `drawn`: the last frame walk's world
+    /// draws of lightmapped parts by the light their lightmap stage drew.
+    pub(crate) fn json_with(&self, drawn: &[(native_render::bundle_world::LightmapSource, u64)]) -> Value {
+        let drawn: serde_json::Map<String, Value> = drawn.iter().map(|(s, n)| (s.name().to_owned(), json!(n))).collect();
         let offered = agent_proto::rebake::offered();
         json!({
             "bsps": self.bsps.values().map(BspLighting::json).collect::<Vec<_>>(),
-            "rebake": {
-                "ok": offered,
-                "why": (!offered).then_some(agent_proto::rebake::NOT_OFFERED),
-            },
+            "drawn": drawn,
+            "rebake": { "ok": offered, "why": (!offered).then_some(agent_proto::rebake::NOT_OFFERED) },
         })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn json(&self) -> Value {
+        self.json_with(&[])
     }
 
     /// What `lighting.rebake` hands `h2 play`: the loaded map, and the BSPs
@@ -190,6 +212,7 @@ pub(crate) fn loaded(
         path: chosen.path.clone(),
         bytes: chosen.bytes,
         recipe,
+        installed: None,
     };
     let line = match entry.source {
         Source::Bundle => format!(
@@ -212,9 +235,18 @@ pub(crate) fn loaded(
     }
 }
 
-/// `lighting.state`: each loaded BSP's source.
+/// Records whether the bundle `map`'s BSP `bsp` took is bound to its
+/// world (`ProgramSet::install_bundle`): a refused bundle draws nothing,
+/// whatever the Lightmaps row, and `lighting.state` says why.
+pub(crate) fn installed(map: &str, bsp: u16, result: Result<(), String>) {
+    with(|l| l.installed(map, bsp, result));
+}
+
+/// `lighting.state`: each loaded BSP's source and whether its bundle is
+/// bound, and the last walk's world draws by lightmap source.
 pub fn state() -> Value {
-    with(|l| l.json())
+    let drawn = native_render::bundle_world::DRAWN.drawn();
+    with(|l| l.json_with(&drawn))
 }
 
 /// `lighting.rebake` (docs/rewrites/native-render/lighting/gpu-lightmaps.md,
@@ -263,6 +295,7 @@ mod tests {
             path: tier.map(|_| PathBuf::from("lightmaps/x.h2lm")),
             bytes: if tier.is_some() { 1234 } else { 0 },
             recipe: Some(Recipe::default()),
+            installed: None,
         }
     }
 
@@ -284,6 +317,7 @@ mod tests {
         assert_eq!(bsps[2]["bundle_hash"], Value::Null);
         assert_eq!(bsps[2]["hash"], Sha256::of(b"invented").to_string());
         assert_eq!(bsps[0]["recipe"]["density"], 2);
+        assert_eq!(bsps[0]["installed"], Value::Null, "no upload has said yet");
         // Another map's load drops the last map's BSPs.
         l.record(entry("other", 0, Source::Retail, None));
         assert_eq!(l.json()["bsps"].as_array().unwrap().len(), 1);
@@ -305,6 +339,27 @@ mod tests {
         let one = l.plan(&RebakeParams { bsp: Some(0), difficulty: Some("heroic".into()), ..RebakeParams::default() }).unwrap();
         assert_eq!((one.bsps, one.difficulty.as_deref()), (vec![0], Some("heroic")));
         assert_eq!(l.json()["rebake"]["ok"].is_boolean(), true);
+    }
+
+    /// A taken bundle the world refused to bind reads `installed: false`
+    /// with the reason; a BSP reloaded is unsaid again until its upload.
+    #[test]
+    fn the_state_says_whether_the_bundle_is_bound() {
+        use native_render::bundle_world::LightmapSource;
+        let mut l = Ledger::default();
+        l.record(entry("invented", 0, Source::Bundle, Some("standard")));
+        l.record(entry("invented", 2, Source::Bundle, Some("standard")));
+        assert!(l.installed("invented", 0, Err("a world material that samples the lightmap is not a bundle program".into())));
+        assert!(l.installed("invented", 2, Ok(())));
+        assert!(!l.installed("invented", 5, Ok(())), "an unrecorded BSP is not made up");
+        let v = l.json_with(&[(LightmapSource::Bundle, 40), (LightmapSource::Retail, 3)]);
+        let bsps = v["bsps"].as_array().unwrap();
+        assert_eq!(bsps[0]["installed"], json!(false));
+        assert_eq!(bsps[0]["refused"], json!("a world material that samples the lightmap is not a bundle program"));
+        assert_eq!((&bsps[1]["installed"], &bsps[1]["refused"]), (&json!(true), &Value::Null));
+        assert_eq!(v["drawn"], json!({"bundle": 40, "retail": 3}));
+        l.record(entry("invented", 0, Source::Bundle, Some("standard")));
+        assert_eq!(l.json()["bsps"][0]["installed"], Value::Null);
     }
 
     /// The game-side module has no queue, baker or thread: a stale or retail
