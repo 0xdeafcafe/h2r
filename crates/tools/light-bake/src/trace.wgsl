@@ -60,8 +60,9 @@ const FRONT: u32 = 0x80000000u;
 const MISS: u32 = 0xffffffffu;
 const SOLID: u32 = 0u;
 const MASK: u32 = 2u;
-// A median-split BVH of n triangles is about log2(n / 4) deep; the walk
-// holds at most one node a level and one more.
+// The build keeps every leaf within 52 levels of the root (bvh.rs,
+// MAX_DEPTH: SAH splits to 24 deep, median splits below); the walk holds
+// at most one node a level and one more.
 const STACK: u32 = 64u;
 
 // One axis of the slab test on the span (near, far); a missed box comes

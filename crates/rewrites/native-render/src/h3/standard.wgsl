@@ -4,7 +4,8 @@
 // "The terrain family"). A material is up to four layers of base, detail
 // and bump; the standard family has one, the terrain mixes its layers by
 // the blend map. Preceded by h1/common.wgsl, h1/view.wgsl (the view block
-// and epilogue) and the lightmap evaluator (`shaders::psh::LIGHTMAP_WGSL`).
+// and epilogue), the lightmap evaluator (`shaders::psh::LIGHTMAP_WGSL`)
+// and the lights (`h3::lights::wgsl`: the view group's bindings 4 to 11).
 // The CPU reference is `h3::reference::shade`; a blended material's
 // colour and alpha, `h3::reference::blended`. The same body draws the
 // halogram (`rmhg`): its glow faded at its edges.
@@ -360,15 +361,20 @@ fn fs_main(v: V) -> Out {
     let n = normalize(t.x * v.tangent + t.y * v.binormal + t.z * normalize(v.normal));
     let at = select(vec2<f32>(0.5), v.lightmap_uv, batch.params.y > 0.5);
     let per_vertex = batch.params.y > 1.5;
-    let world_e = xps_lightmap_halo3(
-        select(textureSample(sh, clamped, at, 0), v.sh0, per_vertex),
-        select(textureSample(sh, clamped, at, 1), v.sh1, per_vertex),
-        select(textureSample(sh, clamped, at, 2), v.sh2, per_vertex),
-        select(textureSample(sh, clamped, at, 3), v.sh3, per_vertex),
-        n,
-    );
+    let s0 = select(textureSample(sh, clamped, at, 0), v.sh0, per_vertex);
+    let s1 = select(textureSample(sh, clamped, at, 1), v.sh1, per_vertex);
+    let s2 = select(textureSample(sh, clamped, at, 2), v.sh2, per_vertex);
+    let s3 = select(textureSample(sh, clamped, at, 3), v.sh3, per_vertex);
+    let world_e = xps_lightmap_halo3(s0, s1, s2, s3, n);
     // An object part (params.y 3) lights its probe as static_sh does.
-    let e = select(world_e, h3_probe_irradiance(v.sh0, v.sh1, v.sh2, v.sh3, n), batch.params.y > 2.5);
+    let e_retail = select(world_e, h3_probe_irradiance(v.sh0, v.sh1, v.sh2, v.sh3, n), batch.params.y > 2.5);
+    // Lighting Dynamic: the sun's share of the dominant light, cast live
+    // (`h3_sun_live`, lights.wgsl); zero under the other values.
+    let geo = normalize(v.normal);
+    let e = max(e_retail + h3_sun_live(s0, s1, s2, s3, n, v.position, v.world, geo), vec3<f32>(0.0));
+    // The view's dynamic lights (`h3_dynamic_lights`, lights.wgsl): retail's
+    // dynamic_light, albedo times the light times the diffuse coefficient.
+    var light_add = albedo * coefficient * h3_dynamic_lights(v.world, n, geo);
     let diffuse = albedo * (e / 3.14159265) * coefficient;
     // static_per_pixel's self-illumination, added before the exposure
     // (`h3::reference::self_illumination`); layer 1's samples are its maps.
@@ -394,6 +400,7 @@ fn fs_main(v: V) -> Out {
     // (`h3::reference::vertex_colour_lit`).
     if (v.colour.a > 0.5) {
         lit = albedo * v.colour.rgb + emit;
+        light_add = vec3<f32>(0.0);
     }
     var alpha = select(1.0, albedo_alpha, mode > 0.5);
     if (batch.glass.w > 0.5) {
@@ -402,6 +409,7 @@ fn fs_main(v: V) -> Out {
         let f = batch.glass.x + (1.0 - batch.glass.x) * h3_pow(1.0 - max(dot(n, to_eye), 0.0), batch.glass.y);
         alpha = clamp(albedo_alpha + batch.glass.z + f, 0.0, 1.0);
         lit = diffuse * albedo_alpha;
+        light_add = light_add * albedo_alpha;
     }
     if (batch.albedo_option.w > 0.5) {
         // The halogram's static_per_pixel: the glow alone, times
@@ -410,10 +418,15 @@ fn fs_main(v: V) -> Out {
         let fade = mix(batch.edge_tint.rgb, batch.center_tint.rgb, h3_pow(nv, batch.edge_tint.w));
         lit = emit * select(vec3<f32>(1.0), fade, batch.center_tint.w > 0.5);
         alpha = 0.0;
+        light_add = vec3<f32>(0.0);
     }
     // The atmosphere: `lit * extinction + inscatter`, before the exposure
     // (`mad r0.xyz, r0, r6, r7`; `h3::reference::fogged`).
     lit = lit * v.extinction + v.inscatter;
+    // The lights after the atmosphere, as retail's dynamic_light pass adds
+    // them; a Halo 2 light's colour is display-referred, so it is taken
+    // over the exposure (docs/tools/h3/dynamic-lighting.md, "Units").
+    lit = lit + light_add / max(h3_camera.x, 1e-6);
     // pre_multiplied_alpha scales the colour by its alpha before the
     // exposure.
     if (mode > 4.5 && mode < 5.5) {

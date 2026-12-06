@@ -404,3 +404,32 @@ fn disc_guardian_per_vertex_sh_decodes() {
     assert!(hi[0][3] > 100.0 && hi[0][3] < 256.0, "dominant red max {}", hi[0][3]);
     assert!(hi[0][0] > 10.0 && hi[0][0] < 256.0, "L00 red max {}", hi[0][0]);
 }
+
+/// The Dynamic lighting row casts the sun a Halo 3 bundle was baked with
+/// (`native_render::h3::lights::fit_sun`, docs/tools/h3/dynamic-lighting.md,
+/// "The sun"): Guardian's and Valhalla's bundles each fit one above the
+/// horizon, and Valhalla's is the sun its atmosphere names
+/// (`haze_skydome`: pitch 45, heading 25, about (0.641, 0.299, 0.707);
+/// docs/tools/h3/notes/2026-12-06-sky-evidence.md).
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_levels_bundles_fit_the_sun_they_were_baked_with() {
+    let Some(path) = crate::tests::iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    for map in ["guardian", "riverworld"] {
+        let mut set = h3map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), map).unwrap();
+        let l = convert(&mut set, 0, map).unwrap();
+        let sun = native_render::h3::lights::fit_sun(&l.bundle);
+        eprintln!("{map}: fitted sun {sun:?}");
+        let sun = sun.unwrap_or_else(|| panic!("{map}'s bundle fits no sun"));
+        assert!(sun[2] > 0.0, "{map}: {sun:?}");
+        if map == "riverworld" {
+            let sky = [0.641f32, 0.299, 0.707];
+            let cos: f32 = sun.iter().zip(sky).map(|(a, b)| a * b).sum();
+            eprintln!("riverworld: cosine to the atmosphere's sun {cos}");
+            assert!(cos > 0.9, "riverworld's fitted sun {sun:?} is not its sky's");
+        }
+    }
+}

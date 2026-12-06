@@ -21,14 +21,21 @@
 //! | background `+0x44` cutoff distance | `cutoff_distance_3c` |
 //! | background `+0x48` scale flags | `scale_flags` (bits 0-3, the same four) |
 //! | background `+0x4c`..`+0x54` interior, portal, exterior scale | the same |
-//! | background `+0x58` interpolation speed (1/s) | 1 / `interpolation_time` (S) |
+//! | background `+0x28` `lsnd` | `inside_cluster_sound` |
+//! | background `+0x58` fade time (s) | `interpolation_time`, at least [`MIN_FADE`] |
 //! | environment `+0x00` name | the entry's name |
 //! | environment `+0x20` `snde` | `sound_environment` |
 //! | environment `+0x28` cutoff distance | `cutoff_distance` |
 //! | environment `+0x2c` interpolation speed | `interpolation_speed` |
 //!
-//! An inside cluster sound (Halo 2's background `+0x28`) is not converted
-//! and is named.
+//! Halo 2 reads the active structure's palettes and cluster indices (E
+//! `0x0018d730`, `0x0018dc90`), never the scenario's, which only mirror
+//! them as retail's do. Its background `+0x58` is a fade time: each frame
+//! steps by the frame time over it, and a value under `1e-4` is taken as 2
+//! s (E `0x0018ae80`). Its inside cluster sound (`+0x28`) is started as a
+//! loop of its own, at 0 dB, while the listener stands in a cluster of the
+//! entry (E `0x0018ae80`); an entry without a background sound keeps its
+//! inside sound in a background element of its own, so it still plays.
 
 use std::io::{Read, Seek};
 
@@ -48,6 +55,10 @@ use crate::{Result, invalid};
 /// adjacent cluster as portal scale, as exterior scale, scale with weather
 /// intensity): Halo 3's first four.
 pub const SCALE_FLAGS: u32 = 0xf;
+
+/// The least fade time written (`+0x58`): Halo 2 takes anything under
+/// `1e-4` as 2 s, so Halo 3's 0 (no fade) becomes this.
+pub const MIN_FADE: f32 = 1e-4;
 
 /// One Halo 3 acoustics palette entry, read.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -76,8 +87,11 @@ pub struct Entry {
 /// fixup) and the store key it names.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Element {
-    /// The `lsnd` or `snde` key.
-    pub key: TagKey,
+    /// The `lsnd` or `snde` key: the background sound's or the
+    /// environment's.
+    pub key: Option<TagKey>,
+    /// A background element's inside cluster sound (`+0x28`).
+    pub inside: Option<TagKey>,
     /// The element, [`BACKGROUND_SOUND`] or [`SOUND_ENVIRONMENT`] bytes.
     pub bytes: Vec<u8>,
 }
@@ -183,25 +197,24 @@ pub fn convert(
     // Per entry: its background and environment element (-1 none).
     let mut of = Vec::new();
     for e in entries {
-        let bg = match &e.background {
-            Some(p) => {
+        let bg = match (&e.background, &e.inside) {
+            (None, None) => -1,
+            (bg, inside) => {
                 let mut b = background_entry(&e.name, TagId::NULL);
                 put(&mut b, 0x44, e.cutoff);
                 b[0x48..0x4c].copy_from_slice(&(e.scale_flags & SCALE_FLAGS).to_le_bytes());
                 for (k, s) in e.scales.iter().enumerate() {
                     put(&mut b, 0x4c + 4 * k, *s);
                 }
-                // Halo 2 interpolates by a speed; Halo 3 by a time.
-                if e.interpolation_time > 0.0 {
-                    put(&mut b, 0x58, 1.0 / e.interpolation_time);
-                }
+                // Both games fade over a time, in seconds.
+                put(&mut b, 0x58, e.interpolation_time.max(MIN_FADE));
                 out.backgrounds.push(Element {
-                    key: key(prefix, FourCC(*b"lsnd"), p),
+                    key: bg.as_ref().map(|p| key(prefix, FourCC(*b"lsnd"), p)),
+                    inside: inside.as_ref().map(|p| key(prefix, FourCC(*b"lsnd"), p)),
                     bytes: b,
                 });
                 (out.backgrounds.len() - 1) as i16
             }
-            None => -1,
         };
         let env = match &e.environment {
             Some(p) => {
@@ -209,7 +222,8 @@ pub fn convert(
                 put(&mut b, 0x28, e.environment_fields[0]);
                 put(&mut b, 0x2c, e.environment_fields[1]);
                 out.environments.push(Element {
-                    key: key(prefix, FourCC(*b"snde"), p),
+                    key: Some(key(prefix, FourCC(*b"snde"), p)),
+                    inside: None,
                     bytes: b,
                 });
                 (out.environments.len() - 1) as i16
@@ -217,10 +231,6 @@ pub fn convert(
             None => -1,
         };
         of.push([bg, env]);
-        if let Some(p) = &e.inside {
-            out.lost
-                .push(format!("acoustics {}: inside cluster sound {p}", e.name));
-        }
         if e.scale_flags & !SCALE_FLAGS != 0 {
             out.lost.push(format!(
                 "acoustics {}: scale flags {:#x}",
@@ -258,7 +268,8 @@ pub fn convert(
 
 impl Acoustics {
     /// The palette `elements` as a block of `len`-byte elements, each
-    /// element's reference a fixup naming `id(key)`; `None` when empty.
+    /// element's references (`+0x20`, a background's `+0x28`) fixups
+    /// naming `id(key)`, a missing one left null; `None` when empty.
     pub fn palette(
         elements: &[Element],
         len: usize,
@@ -274,7 +285,11 @@ impl Acoustics {
                 .collect(),
         );
         for (k, e) in elements.iter().enumerate() {
-            b.tag_ref((k * len + 0x20) as u32, id(&e.key));
+            for (at, r) in [(0x20, &e.key), (0x28, &e.inside)] {
+                if let Some(r) = r {
+                    b.tag_ref((k * len + at) as u32, id(r));
+                }
+            }
         }
         Some((elements.len() as u32, b))
     }
@@ -295,9 +310,12 @@ impl Acoustics {
             let mut kept = Vec::new();
             let mut to = Vec::new();
             for e in list {
-                if keep(&e.key) {
+                let mut e = e.clone();
+                e.key = e.key.filter(|k| keep(k));
+                e.inside = e.inside.filter(|k| keep(k));
+                if e.key.is_some() || e.inside.is_some() {
                     to.push(kept.len() as i16);
-                    kept.push(e.clone());
+                    kept.push(e);
                 } else {
                     to.push(-1);
                 }
@@ -331,7 +349,7 @@ impl Acoustics {
         self.backgrounds
             .iter()
             .chain(&self.environments)
-            .map(|e| &e.key)
+            .flat_map(|e| e.key.iter().chain(&e.inside))
     }
 }
 

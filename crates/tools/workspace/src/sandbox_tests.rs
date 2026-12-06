@@ -528,3 +528,30 @@ fn sandbox_halo3_covers_the_other_games_item_roles() {
     let smg = k("weap", r"objects\weapons\rifle\smg\smg");
     assert_eq!(r.object("halo3", &smg, false).unwrap(), Swap::Replace { key: ar, variant: None });
 }
+
+/// Halo 3's sandbox names its scoreboard; Halo 2's and Halo 1's name none
+/// (the level's own stays). A scoreboard the store lacks is dropped and
+/// named, and one of another group is a row error.
+#[test]
+fn sandbox_the_scoreboard_is_halo3s_and_dropped_when_missing() {
+    let h3 = Sandbox::parse("halo3.sandbox.yaml", H3).unwrap();
+    let board = k("nhdt", r"halo3\ui\chud\scoreboard_h3_hud");
+    assert_eq!(h3.scoreboard, Some(board.clone()));
+    assert!(h3.named().iter().any(|(r, k)| r == "scoreboard" && k == &board));
+    assert!(shipped().iter().all(|s| s.scoreboard.is_none()));
+    let mut set = shipped();
+    set.push(h3);
+    let store: BTreeSet<TagKey> = set.iter().flat_map(|s| s.named()).map(|(_, k)| k).filter(|k| k != &board).collect();
+    let r = resolve(set, &store).unwrap();
+    assert_eq!(r.get("halo3").unwrap().scoreboard, None);
+    assert!(
+        r.unavailable.iter().any(|(f, row, k)| f == "halo3.sandbox.yaml" && row == "scoreboard" && k == &board),
+        "{:?}",
+        r.unavailable
+    );
+    let text = "sandbox: x\nname: X\nprefix: ''\nhealth: halo2\nhud: halo2\nplayer:\n  \
+                multiplayer: { group: bipd, path: 'a\\mp' }\n  campaign: { group: bipd, path: 'a\\camp' }\n\
+                scoreboard: { group: hudg, path: 'a\\scoreboard' }\n";
+    let e = Sandbox::parse("x.sandbox.yaml", text).unwrap_err();
+    assert!(matches!(&e, Error::Row { row, .. } if row == "scoreboard"), "{e}");
+}

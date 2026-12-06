@@ -863,6 +863,11 @@ impl GpuWorld {
         // so planning it again would only make the buffers, and every
         // local receiver's texture group, a second time.
         let local = if cascades_drawn { None } else { self.local_frame(sun, camera, lights) };
+        // A Halo 3 level's surfaces read the view's cascades and local
+        // shadows through their light list (docs/tools/h3/dynamic-lighting.md).
+        if let Some(h3) = self.programs.as_ref().and_then(ProgramSet::h3) {
+            writes.push(h3.lights_write(camera.position, crate::local_shadows::published(&sun.device).as_ref()));
+        }
         Some(SunFrame {
             writes,
             pass: SunPass {
