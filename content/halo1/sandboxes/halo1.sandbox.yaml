@@ -22,6 +22,7 @@ player:
   # node names, so Halo 1's weapon graphs drive them. Without either tag in
   # the store the Elite is dropped by name and element 3 is the cyborg.
   elite:
+    vitality:  { body: 90, shield: 60 }  # the cyborg's 150 total
     unit:      { group: bipd, path: 'objects\characters\elite\elite_mp' }
     arms:      { group: mode, path: 'halo1\characters\elite\fp\fp' }
   # The shield and health alarms of each player unit's HUD (`unhi +0x3c0`),

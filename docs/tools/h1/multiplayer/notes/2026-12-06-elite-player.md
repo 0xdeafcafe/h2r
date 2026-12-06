@@ -81,8 +81,41 @@ no `left_hand_elite`; the retail battle rifle carries `left_hand` and
 
 ## Vitality (`hlmt +0x60` element 0: body `+0x28`, shield `+0x8c`)
 
-| Biped | Body | Shield |
+| Source biped before the sandbox build | Body | Shield |
 |---|---|---|
 | `halo1\characters\cyborg_mp\cyborg_mp` | 75 | 75 |
 | `objects\characters\masterchief\masterchief_mp` | 45 | 70 |
 | `objects\characters\elite\elite_mp` | 45 | 70 |
+
+The 90 body and 60 shield in `content/halo1/sandboxes/halo1.sandbox.yaml` are
+the owner’s multiplayer balance choice, using the cyborg’s 150-point budget.
+
+The maxima live in the model referenced by `bipd +0x34`. The workspace
+build edits its loose-tag copy. The standalone converter edits its pinned
+copy. The intermediate set for store import retains the retail template.
+
+The Blood Gulch sandbox build above, with the Elite arms present in the
+store, produces 5,404 tags. In Studio, read `matg.player_representations`,
+follow each `unit` to its `model`, and read `block +0x60[0]` in that model.
+Interpret Studio’s words at `+0x28` and `+0x8c` as little-endian floats.
+
+| Built representation | Unit | Body | Shield | Total |
+|---|---|---:|---:|---:|
+| 2 | `cyborg_mp` | 75 | 75 | 150 |
+| 3 | `elite_mp` | 90 | 60 | 150 |
+
+## First-person eye height
+
+Measured on the Elite lane at `c0aad7de93`. Studio’s `tag.read` on Ascension
+and converted Blood Gulch gives these distances in world units. The same
+two floats agree in all 27 extracted `elite_mp.bipd` variants.
+
+| Source biped | Standing (`bipd +0x218`) | Crouching (`bipd +0x21c`) |
+|---|---:|---:|
+| Halo 2 `objects\characters\elite\elite_mp` | 0.62 | 0.45 |
+| Halo 1 `halo1\characters\cyborg_mp\cyborg_mp` | 0.62 | 0.35 |
+
+The first-person camera reaches `0xcafc0` through `0x23c110` and `0x23bd70`.
+On foot the eye routine reads the spawned biped’s definition, interpolates
+between these fields by the crouch fraction at object `+0x2c4`, and applies
+the object scale at `+0xa0`. Representation 3 supplies the Elite’s own definition.

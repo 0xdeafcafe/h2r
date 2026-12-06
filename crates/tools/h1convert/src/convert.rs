@@ -572,6 +572,11 @@ impl Prepared {
         }
         if let Some(biped) = self.player_biped {
             crate::globals::set_player_unit(&mut set, biped, crate::globals::Players::MultiplayerChief)?;
+            // The import's intermediate keeps retail templates. The store
+            // build applies the selected sandbox once it knows the target.
+            if !intermediate {
+                crate::vitality::apply_halo1_elite(&mut set)?;
+            }
         }
         if let Some(hands) = self.player_hands {
             crate::globals::set_player_hands(&mut set, hands, crate::globals::Players::Multiplayer)?;

@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use map::FourCC;
 use tags::repo::TagKey;
 
-use crate::sandbox::{CharSwap, Elite, Error, Resolved, Sandbox, Swap, resolve};
+use crate::sandbox::{CharSwap, Elite, Error, Resolved, Sandbox, Swap, Vitality, resolve};
 
 const H2: &str = include_str!("../../../../content/core/sandboxes/halo2.sandbox.yaml");
 const H1: &str = include_str!("../../../../content/halo1/sandboxes/halo1.sandbox.yaml");
@@ -95,7 +95,7 @@ fn sandbox_shipped_files_parse() {
     for s in &set {
         assert!(!s.roles.is_empty() && !s.characters.is_empty());
         for (row, key) in s.named() {
-            assert!(key.path.starts_with(&s.prefix), "{row}: {key}");
+            assert!(row == "player.elite.unit" || key.path.starts_with(&s.prefix), "{row}: {key}");
             assert!(!key.path.contains('/') && !key.path.ends_with(&format!(".{}", key.group)), "{row}");
         }
     }
@@ -255,7 +255,11 @@ fn sandbox_elite_is_halo2s_elite_mp_with_halo1_arms_and_dropped_whole() {
     let set = shipped();
     let unit = k("bipd", r"objects\characters\elite\elite_mp");
     let arms = k("mode", r"halo1\characters\elite\fp\fp");
-    let elite = Elite { unit: unit.clone(), arms: arms.clone() };
+    let elite = Elite {
+        unit: unit.clone(),
+        arms: arms.clone(),
+        vitality: Some(Vitality { body: 90, shield: 60 }),
+    };
     assert_eq!(set[1].player_elite, Some(elite.clone()));
     assert_eq!(set[0].player_elite, None, "Halo 2's globals keep their own elite_mp");
     let named = set[1].named();
@@ -287,8 +291,12 @@ player:
         &format!("{head}    unit: {{ group: bipd, path: 'a\\elite' }}\n    arms: {{ group: mode, path: 'x\\efp' }}\n"),
     )
     .unwrap();
-    assert_eq!(ok.player_elite, Some(Elite { unit: k("bipd", r"a\elite"), arms: k("mode", r"x\efp") }));
+    assert_eq!(ok.player_elite, Some(Elite { vitality: None, unit: k("bipd", r"a\elite"), arms: k("mode", r"x\efp") }));
     for (body, row) in [
+        (r"    unit: { group: bipd, path: 'a\elite' }
+    arms: { group: mode, path: 'x\efp' }
+    vitality: { body: 0, shield: 60 }
+", "player.elite.vitality"),
         (r"    unit: { group: vehi, path: 'a\elite' }
     arms: { group: mode, path: 'x\efp' }
 ", "player.elite.unit"),

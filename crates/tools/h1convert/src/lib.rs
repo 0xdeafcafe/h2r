@@ -52,6 +52,7 @@ pub mod structure;
 pub mod surface_query;
 pub mod textures;
 pub mod ui;
+pub mod vitality;
 
 /// Why a conversion was refused.
 #[derive(Debug, thiserror::Error)]

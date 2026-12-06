@@ -35,7 +35,13 @@ checks the datums came out so.
 - **Grips.** The Elite's rifle classes pin the left hand to the weapon's `left_hand_elite` marker (crouching: `left_hand`). Halo 1 weapons have one grip, `left hand cyborg`, so each converted model carries it under both Halo 2 names too (`h1_assets::models::mode::GRIP_MARKERS`).
 - **Scorpion riders.** Halo 1's `scorpionLF`, `RF`, `LB`, `RB` seats become `scorpion_p_lf`, `_rf`, `_lb`, `_rb` (`h1_assets::models::names::MODES`), the modes of the retail biped graphs, on the cyborg's graph and the rebuilt scorpion alike.
 
-The arms row names `halo1\characters\elite\fp\fp`. A store without the arms or the unit drops the Elite by name and element 3 is the cyborg ([asset-store reference](../notes/2026-12-05-asset-store-reference.md#the-sandbox-table)). A converter build (`convert::halo1`, no store) sets element 2 only: element 3 stays the base's `elite_mp`, drawn with the cyborg's arms, as a Halo 1 map carries no Elite arms. Lookups and figures: [note](notes/2026-12-06-elite-player.md).
+The arms row names `halo1\characters\elite\fp\fp`. A store without the arms or the unit drops the Elite by name and element 3 is the cyborg ([asset-store reference](../notes/2026-12-05-asset-store-reference.md#the-sandbox-table)).
+
+A standalone converter build (`convert::halo1`, no store) uses the cyborg in element 2 and the base map’s `elite_mp` in element 3. Both draw the cyborg’s arms because a Halo 1 map carries no Elite arms. Lookups and figures: [note](notes/2026-12-06-elite-player.md).
+
+The Halo 1 sandbox gives its multiplayer Elite **90 body and 60 shield** points in `player.elite.vitality`. This matches the cyborg’s 150 total points at 75/75. The map build follows the Elite biped’s model reference and writes the two maxima in its first damage-info record. Campaign reads the original model.
+
+The first-person eye follows the spawned biped’s standing and crouching camera heights. The retail `elite_mp` and converted `cyborg_mp` both stand at **0.62 world units**. Crouching lowers the Elite to **0.45** and the cyborg to **0.35**. [Retail fields and camera routine](notes/2026-12-06-elite-player.md#first-person-eye-height).
 
 **First-person arms.** The Halo 1 sandbox and campaign put Halo 1's arms in the player representation (`globals::set_player_hands`); the Halo 2 sandbox keeps Halo 2's, since the engine binds the arms' nodes to the weapon graph by name. A store level takes them from the sandbox's `player.arms` row, and the Elite's from `player.elite.arms`. The first-person body stays Halo 2's. `every_halo1_first_person_graph_binds_on_the_elite_arms` (`crates/tools/workspace/tests/elite_arms_store.rs`, on the store) checks every node of every Halo 1 first-person weapon graph is a node of the weapon's model or of the arms, with the cyborg's arms as the control. Evidence: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#first-person-arms).
 

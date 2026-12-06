@@ -431,3 +431,71 @@ fn a_halo1_build_reads_halo1s_announcer_and_its_units_alarms() {
     // Two cues, two responses with a Halo 1 line.
     assert_eq!(src.applied().sheet_fields, 2 + 2);
 }
+
+/// Resolve the model from the Elite biped, even when their paths differ and
+/// a caller reads the model before either the biped or globals. Only the MP
+/// build changes the two maxima in its private copy of that model.
+#[test]
+fn elite_vitality_follows_its_model_in_multiplayer_only() {
+    let elite = k(b"bipd", "elite");
+    let model = k(b"hlmt", "armoured");
+    let other = k(b"hlmt", "cyborg");
+    let mut biped = T::new(0x40);
+    biped.reference(0, 0x34, &model);
+    let mut retail = T::new(0xfc);
+    let d = retail.block(0, 0x60, 1, 0xf8, 0xac);
+    retail.put(d, 0x28, &45.0f32.to_le_bytes());
+    retail.put(d, 0x8c, &70.0f32.to_le_bytes());
+    let mut mp = retail.0.clone();
+    mp.nodes[d].bytes[0x28..0x2c].copy_from_slice(&93.0f32.to_le_bytes());
+    mp.nodes[d].bytes[0x8c..0x90].copy_from_slice(&57.0f32.to_le_bytes());
+    let arms = r"halo1\arms";
+    let row = format!(
+        r"  elite:
+    unit: {{group: bipd, path: elite}}
+    arms: {{group: mode, path: '{arms}'}}
+    vitality: {{body: 93, shield: 57}}
+  alarms:"
+    );
+    let yaml = SANDBOX.replace("  alarms:", &row);
+    for mode in [0, 1] {
+        let (mut mem, _, scnr, matg) = level();
+        let def = def_of(scnr.group).unwrap();
+        let mut rec = default_record(def);
+        rec.set("scenario_type", Val::Int(mode)).unwrap();
+        mem.0.retain(|t| t.key != scnr);
+        mem.0.extend([
+            encode(def, scnr.clone(), &rec, Region::Metadata).unwrap(),
+            LooseTag {
+                key: elite.clone(),
+                body: Body::Tree(biped.0.clone()),
+            },
+            T::new(4).loose(k(b"mode", arms)),
+            LooseTag {
+                key: model.clone(),
+                body: Body::Tree(retail.0.clone()),
+            },
+            LooseTag {
+                key: other.clone(),
+                body: Body::Tree(retail.0.clone()),
+            },
+        ]);
+        let held: BTreeSet<TagKey> = mem.keys().into_iter().collect();
+        let sandbox = Sandbox::parse("bb.sandbox.yaml", &yaml).unwrap();
+        let set = resolve(vec![sandbox], &held).unwrap();
+        let mut src = SandboxSource::new(mem, set, "bb", scnr, matg).unwrap();
+        let expected = if mode == 1 { &mp } else { &retail.0 };
+        assert_eq!(
+            src.read(&model).unwrap().unwrap().body,
+            Body::Tree(expected.clone())
+        );
+        assert_eq!(
+            src.read(&other).unwrap().unwrap().body,
+            Body::Tree(retail.0.clone())
+        );
+        assert_eq!(
+            src.inner_mut().read(&model).unwrap().unwrap().body,
+            Body::Tree(retail.0.clone())
+        );
+    }
+}
