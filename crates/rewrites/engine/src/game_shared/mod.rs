@@ -19,6 +19,7 @@
 //! | [`timers`] | the time limit `0x15be20`, `0x162470`; the replicated marks `0xa7810`, `0xa7840`; the per-player countdowns `0x162a30`, `0x161f30`, `0x15c000`, `0x15ece0` |
 //! | [`player_step`] | the per-player update `0x15bb20` with `0x162c50` and the time announcer `0x1967d0`; the team announcement `0x15ba90` |
 //! | [`update`] | `0x15c150` itself |
+//! | [`netgame`] | the netgame equipment state: the globals' allocation `0x157450`, the set-up `0x15ace0`, the round reset `0x15ad30`, the rebind `0x15adb0`, the release `0x15b220` |
 //!
 //! The virtuals of the engine object (`+0x3c`, `+0x48`, `+0x4c`, `+0x64`,
 //! `+0x8c`, `+0x90`, `+0x98`) are guest calls through the object's vtable
@@ -29,6 +30,7 @@
 use guest_layout::entry::{Cx, EntryError, GuestCall};
 use guest_layout::memory::{GuestMemory, MemFault};
 
+pub mod netgame;
 pub mod players;
 pub mod player_step;
 pub mod timers;

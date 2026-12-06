@@ -273,7 +273,8 @@ create an object for each index in `create`.
   on each use (**E**, scenario-editor.md section 6), so the record and the
   count are the whole edit and `create` is empty: a new spawn point is
   used at the next spawn, a new netgame equipment entry is spawned by the
-  engine's own per-tick spawner, within its 100 entries. Netgame flags are
+  engine's own per-tick spawner, within its 255 entries
+  ([netgame-equipment.md](../../rewrites/engine/netgame-equipment.md)). Netgame flags are
   walked too, but their results are cached per game (**E**, same
   section): **shows next game**.
 - **Not live:** trigger volumes, kill triggers, AI squads and device

@@ -4,7 +4,7 @@
 //! |---|---|---|
 //! | 1 | no engine in the table at `G+0xc14`: return | |
 //! | 2 | the time limit `0x15be20`, the announcer queue `0x23f000` | [`timers::time_limit`], [`timers::announcer`] |
-//! | 3 | the weapon and item timers `0x159ac0`, the netgame equipment `0x15ae70(G+0x7dc)` | [`PENDING_WEAPON_TIMERS`], [`PENDING_NETGAME`] |
+//! | 3 | the weapon and item timers `0x159ac0`, the netgame equipment `0x15ae70(G+0x7dc)` | [`PENDING_WEAPON_TIMERS`], [`netgame_equipment`] on [`netgame::STATE`] |
 //! | 4 | the talk counters `0x162de0`; on a host the lights `0x19cd10` | [`voice::talk_counters`], [`PENDING_PLAYER_FLAGS`] |
 //! | 5 | each player (`0x19f240`): an inactive one's unit float `+0xf0` cleared (`0x15eb20`); the trait step `0x15b270`, the per-player update `0x15bb20`, the view counter `0x161f30`, the engine's `+0x3c`, the counters `0x162a30` | [`step_player`] |
 //! | 6 | `G+0xc0c` and `G+0xc10` bit 0 follow more than eight players; with teams, each team in play (`0x161e10`) is announced (`0x15ba90`) | |
@@ -17,11 +17,11 @@ use guest_layout::entry::{Cx, EntryError};
 use guest_layout::memory::{GuestMemory, MemFault};
 
 use super::players::{self, Iter, Skip, following_user, takes_part, team_present};
-use super::{BEGAN, ENGINE, GAME, INDEX, ONE, R, Rt, SCRIPT_INDEX, STATE, TIME, USERS, fistp, player_step, timers, voice};
+use super::{BEGAN, ENGINE, GAME, INDEX, ONE, R, Rt, SCRIPT_INDEX, STATE, TIME, USERS, fistp, netgame, player_step, timers, voice};
 
 /// `0x159ac0`: the weapon and item timers.
 pub const PENDING_WEAPON_TIMERS: u32 = 0x0015_9ac0;
-/// `0x15ae70 (stack: G+0x7dc)`: the netgame equipment.
+/// `0x15ae70 (stack: the state array)`: the netgame equipment update.
 pub const PENDING_NETGAME: u32 = 0x0015_ae70;
 /// `0x19cd10`: the players' lights and flags.
 pub const PENDING_PLAYER_FLAGS: u32 = 0x0019_cd10;
@@ -61,8 +61,7 @@ pub async fn update(rt: Rt<'_>) -> R<()> {
     timers::time_limit(rt).await?;
     timers::announcer(rt).await?;
     cx.call(rt.call(PENDING_WEAPON_TIMERS)).await?;
-    let g = m.game()?;
-    cx.call(rt.call(PENDING_NETGAME).args([g.wrapping_add(0x7dc)])).await?;
+    netgame_equipment(rt).await?;
     voice::talk_counters(rt).await?;
     if m.mode()? != 4 {
         cx.call(rt.call(PENDING_PLAYER_FLAGS)).await?;
@@ -102,6 +101,29 @@ pub async fn update(rt: Rt<'_>) -> R<()> {
     cx.write(|mm| timers::player_entities(mm))?;
     cx.call(rt.call(PENDING_STATE_FLAGS)).await?;
     cx.write(|mm| fade_locals(mm))?;
+    Ok(())
+}
+
+/// `0x15c184..0x15c189`: the netgame equipment update `0x15ae70` on the
+/// state array, retail's `G+0x7dc` now [`netgame::STATE`]
+/// (docs/rewrites/engine/netgame-equipment.md). A map with more entries
+/// than [`netgame::LIMITS`] holds has no state for the rest; its update is
+/// skipped and named once, never run past the array.
+async fn netgame_equipment(rt: Rt<'_>) -> R<()> {
+    let cx = rt.cx;
+    let (state, overfull) = cx.read(|m| -> Result<_, MemFault> {
+        Ok((netgame::state_array(m)?, netgame::overfull(m, netgame::LIMITS)?))
+    })?;
+    if let Some(count) = overfull {
+        logging::error_once!(
+            target: "netgame",
+            "netgame equipment: the map has {count} entries and the engine holds {}; no item or vehicle spawns",
+            netgame::LIMITS.netgame_equipment
+        );
+        return Ok(());
+    }
+    let Some(state) = state else { return Ok(()) };
+    cx.call(rt.call(PENDING_NETGAME).args([state])).await?;
     Ok(())
 }
 

@@ -291,12 +291,16 @@ pub(super) fn trace_and_fit(
     };
     let trace = started.elapsed();
     let fitted = fit::fit(world, &t, sources, targets, config);
+    let (suns, glows) =
+        cache::Baseline::group_scales(&fitted.report.scales, sources.suns.len(), sources.glows as usize);
     let baseline = cache::Baseline {
         transfer_gamma: fitted.report.transfer == fit::Transfer::Gamma22,
         surfels: fitted.baseline_surfels.clone(),
         receivers: fitted.baseline_receivers.clone(),
         probes: fitted.baseline_probes.clone(),
         sky: fitted.baseline_sky.clone(),
+        suns,
+        glows,
     };
     Ok(Traced {
         transport: t,

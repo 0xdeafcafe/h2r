@@ -55,8 +55,9 @@ guest_layout::record! {
         scale @ 0xa0: f32,
         /// The type again, as a byte (the header's is the one the walks read).
         body_kind @ 0xaa: u8,
-        /// The netgame equipment entry that spawned the object, -1 none.
-        netgame_equipment @ 0xaf: i8,
+        /// The netgame equipment entry that spawned the object, 0xff none
+        /// (`guest_layout::object::netgame_entry`).
+        netgame_equipment @ 0xaf: u8,
         /// Ticks the object stays awake with nothing to do.
         sleep_timer @ 0xb3: u8,
         /// The physics component index, -1 none.

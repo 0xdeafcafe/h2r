@@ -21,14 +21,18 @@
 //! | the dot's value is read only as a factor of a product (`A*B`, `C*D`, `E*F`) with an identity mapping and no bias on the output | a factor of 1 then removes it exactly |
 //! | that product chain meets the lightmap's (`t<lightmap>` through products) before the colour | the bump scales the lightmap, which `light(n)` stands for |
 
-use super::{Combiners, Input, InputMap, OutMap, PixelShaderDef, Reg, TexMode};
+use super::{Combiners, Input, InputMap, OutMap, PixelShaderDef, Reg, Stage, TexMode};
 
-/// The combiner output the arm sets to 1 where the bundle draws: stage
-/// `combiner`'s RGB `A.B` (or `C.D` when `cd`).
+/// The combiner output the arm replaces where the bundle draws: stage
+/// `combiner`'s RGB `A.B` (or `C.D` when `cd`), set to 1 ([`bump_dot`]);
+/// or, with `offset`, its alpha sum `k (n.L - z.L)`, set to 0
+/// ([`bump_offset`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct ArmDot {
     pub combiner: u8,
     pub cd: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub offset: bool,
 }
 
 /// What [`bump_dot`] found: the bump stage and its dot.
@@ -122,7 +126,23 @@ impl Flow {
 /// `Err` names why the pass keeps the flat normal.
 pub fn bump_dot(def: &PixelShaderDef, lightmap: u8, vector: &[Reg], signed: u8) -> Result<BumpDot, String> {
     let c: Combiners = def.decode();
-    let mut found: Option<(BumpDot, InputMap)> = None;
+    let found = find_dot(&c, lightmap, vector, signed)?;
+    flow(&c, lightmap, found.dot.dot)?;
+    Ok(found.dot)
+}
+
+/// What [`find_dot`] found: the dot, the register it writes and how it
+/// reads the lighting vector.
+struct FoundDot {
+    dot: BumpDot,
+    dest: Reg,
+    vector: Input,
+}
+
+/// The one RGB dot of a bump map with a lighting vector register, by
+/// [`bump_dot`]'s first four rules.
+fn find_dot(c: &Combiners, lightmap: u8, vector: &[Reg], signed: u8) -> Result<FoundDot, String> {
+    let mut found: Option<(BumpDot, InputMap, Input)> = None;
     for (n, st) in c.stages.iter().enumerate() {
         let o = &st.rgb.output;
         let [a, b, cc, d] = st.rgb.inputs;
@@ -131,18 +151,18 @@ pub fn bump_dot(def: &PixelShaderDef, lightmap: u8, vector: &[Reg], signed: u8) 
                 continue;
             }
             let pick = |t: Input, v: Input| match (t.reg, vector.contains(&v.reg)) {
-                (Reg::T(s), true) if s < lightmap => Some((s, t.map)),
+                (Reg::T(s), true) if s < lightmap => Some((s, t.map, v)),
                 _ => None,
             };
-            let Some((bump, map)) = pick(x, y).or_else(|| pick(y, x)) else { continue };
+            let Some((bump, map, v)) = pick(x, y).or_else(|| pick(y, x)) else { continue };
             if found.is_some() {
                 return Err("two dots of a bump map with the lighting vector".into());
             }
-            let dot = ArmDot { combiner: n as u8, cd };
-            found = Some((BumpDot { bump, dot }, map));
+            let dot = ArmDot { combiner: n as u8, cd, offset: false };
+            found = Some((BumpDot { bump, dot }, map, v));
         }
     }
-    let Some((found, map)) = found else {
+    let Some((found, map, v)) = found else {
         return Err("no dot of a bump map with the lighting vector".into());
     };
     let b = usize::from(found.bump);
@@ -164,8 +184,171 @@ pub fn bump_dot(def: &PixelShaderDef, lightmap: u8, vector: &[Reg], signed: u8) 
     if bta {
         return Err("the dot's blue is copied to alpha".into());
     }
-    flow(&c, lightmap, found.dot)?;
-    Ok(found)
+    Ok(FoundDot { dot: found, dest, vector: v })
+}
+
+/// Whether `st` writes `reg`'s alpha: an alpha portion's output, or an RGB
+/// portion's blue copied to alpha.
+fn writes_alpha(st: &Stage, reg: Reg) -> bool {
+    let (a, o) = (&st.alpha.output, &st.rgb.output);
+    [a.ab, a.cd, a.sum].contains(&reg) || (o.ab_blue_to_alpha && o.ab == reg) || (o.cd_blue_to_alpha && o.cd == reg)
+}
+
+/// Whether `st` writes `reg`'s RGB.
+fn writes_rgb(st: &Stage, reg: Reg) -> bool {
+    let o = &st.rgb.output;
+    [o.ab, o.cd, o.sum].contains(&reg)
+}
+
+/// The constant 1 (`zero` inverted).
+fn one(i: &Input) -> bool {
+    i.reg == Reg::Zero && i.map == InputMap::UnsignedInvert
+}
+
+/// Whether the alpha of `reg` before stage `n` is `L.b * 1` ([`bump_offset`]'s
+/// `z`): the last stage before `n` to write it does so with that product
+/// alone, `vector` read as the dot reads it.
+fn flat_term(c: &Combiners, n: usize, reg: Reg, vector: Input) -> bool {
+    let Some(j) = (0..n).rev().find(|&j| writes_alpha(&c.stages[j], reg)) else { return false };
+    let st = &c.stages[j];
+    let (a, o) = (&st.alpha.output, &st.rgb.output);
+    if a.map != OutMap::Identity || a.sum == reg || (o.ab_blue_to_alpha && o.ab == reg) || (o.cd_blue_to_alpha && o.cd == reg) {
+        return false;
+    }
+    let is_l = |x: &Input| x.reg == vector.reg && !x.alpha && x.map == vector.map;
+    let [ia, ib, ic, id] = st.alpha.inputs;
+    let product = |x: Input, y: Input| (is_l(&x) && one(&y)) || (is_l(&y) && one(&x));
+    (a.ab != reg || product(ia, ib)) && (a.cd != reg || product(ic, id))
+}
+
+/// Stage `n`'s alpha sum `k * d.b - k * z.a` ([`bump_offset`]): its
+/// register, where it is one.
+fn offset_at(c: &Combiners, n: usize, dot: Reg, vector: Input) -> Option<Reg> {
+    let st = &c.stages[n];
+    let a = &st.alpha.output;
+    if a.ab != Reg::Zero || a.cd != Reg::Zero || a.sum == Reg::Zero || Flow::slot(a.sum).is_none() {
+        return None;
+    }
+    if a.mux || a.map != OutMap::Identity {
+        return None;
+    }
+    let plain = |m: InputMap| matches!(m, InputMap::UnsignedIdentity | InputMap::SignedIdentity);
+    // `k * d.b`: `k`, an alpha read as it is.
+    let dot_product = |x: Input, y: Input| {
+        let is_d = |i: &Input| i.reg == dot && !i.alpha && i.map == InputMap::SignedIdentity;
+        let is_k = |i: &Input| i.alpha && plain(i.map) && i.reg != Reg::Zero;
+        if is_d(&x) && is_k(&y) { Some(y.reg) } else if is_d(&y) && is_k(&x) { Some(x.reg) } else { None }
+    };
+    // `-k * z.a`: both signed, one negated.
+    let flat_product = |x: Input, y: Input| {
+        let signs = [x.map, y.map];
+        let negated = signs.contains(&InputMap::SignedNegate) && signs.contains(&InputMap::SignedIdentity);
+        if !negated || !x.alpha || !y.alpha {
+            return Vec::new();
+        }
+        let mut ks = Vec::new();
+        if flat_term(c, n, x.reg, vector) {
+            ks.push(y.reg);
+        }
+        if flat_term(c, n, y.reg, vector) {
+            ks.push(x.reg);
+        }
+        ks
+    };
+    let [ia, ib, ic, id] = st.alpha.inputs;
+    let matched = |p: (Input, Input), q: (Input, Input)| dot_product(p.0, p.1).is_some_and(|k| flat_product(q.0, q.1).contains(&k));
+    (matched((ia, ib), (ic, id)) || matched((ic, id), (ia, ib))).then_some(a.sum)
+}
+
+/// The retail tangent-space bump of the lit world passes (03a's
+/// `lightmap_tex_detail`, `lightmap_env` and `old_lightmap_tangentspace`,
+/// which `tex_bump`, `tex_bump_env_combined` and
+/// `tex_bump_detail_blend_detail` draw), for the layer-3 arm at stage
+/// `lightmap`. Such a pass does not scale the lightmap by the dot, which
+/// [`bump_dot`] wants: it adds the bump's offset from the flat normal,
+/// weighed per vertex,
+///
+/// ```text
+/// d.rgb = n . L                    the RGB dot of t<b> with the lighting vector
+/// z.a   = L.b * 1                  the flat normal's, z = (0, 0, 1)
+/// x.a   = k * d.b - k * z.a        k (n.L - z.L), k an interpolant's alpha
+/// r.rgb = t<lm> * 1 + t<lm> * x.a  the page times 1 + k (n.L - z.L)
+/// ```
+///
+/// The arm sets `x.a` to 0 where the bundle draws ([`ArmDot::offset`]), so
+/// `light(n)` stands for `page * (1 + k (n.L - z.L))`; the dot and `z`
+/// stay for their other reads (the specular). `vector` and `signed` are
+/// [`bump_dot`]'s. `Err` names why the pass keeps the flat normal. The
+/// rules, each refusal named:
+///
+/// | Rule | Why |
+/// |---|---|
+/// | [`bump_dot`]'s dot, written to a register, neither summed nor its blue copied to alpha | the bump term |
+/// | one later alpha sum of `k * d.b` (`d` signed) and `-k * z.a` (signed, one negated), its products discarded, no mux, scale or bias; `z.a` last written as the lighting vector's blue (read as the dot reads it) times 1 | the offset to remove |
+/// | `d` is not written between the dot and the offset | it reads the dot |
+/// | a later RGB sum of `t<lm> * 1` and `t<lm> * x.a` (`x` signed), its products discarded, no mux, scale or bias, the page unwritten before it | the page times `1 + x.a`, which `light(n)` stands for |
+/// | until `x.a` is written again it is read nowhere else, and `r0.a` is not muxed on while it is `x` | removing it changes nothing else |
+pub fn bump_offset(def: &PixelShaderDef, lightmap: u8, vector: &[Reg], signed: u8) -> Result<BumpDot, String> {
+    let c: Combiners = def.decode();
+    let found = find_dot(&c, lightmap, vector, signed)?;
+    let k = usize::from(found.dot.dot.combiner);
+    let mut offset: Option<(usize, Reg)> = None;
+    for n in k + 1..c.stages.len() {
+        let Some(x) = offset_at(&c, n, found.dest, found.vector) else { continue };
+        if offset.is_some() {
+            return Err("two offsets of the bump from the flat normal".into());
+        }
+        if (k + 1..n).any(|m| writes_rgb(&c.stages[m], found.dest)) {
+            return Err("the dot is written again before its offset".into());
+        }
+        offset = Some((n, x));
+    }
+    let Some((n, x)) = offset else {
+        return Err("no offset k (n.L - z.L) of the bump from the flat normal".into());
+    };
+    let lm = Reg::T(lightmap);
+    let page = |i: &Input| i.reg == lm && !i.alpha && i.map == InputMap::UnsignedIdentity;
+    let by_x = |i: &Input| i.reg == x && i.alpha && i.map == InputMap::SignedIdentity;
+    let times = |p: &Input, q: &Input, f: &dyn Fn(&Input) -> bool| (page(p) && f(q)) || (page(q) && f(p));
+    let reads_x = |inputs: &[Input]| inputs.iter().filter(|i| i.reg == x && i.alpha).count();
+    let mut lit = false;
+    let mut live = true;
+    for m in n + 1..c.stages.len() {
+        let st = &c.stages[m];
+        let o = &st.rgb.output;
+        let [ia, ib, ic, id] = st.rgb.inputs;
+        let is_lit = live
+            && !lit
+            && o.ab == Reg::Zero
+            && o.cd == Reg::Zero
+            && o.sum != Reg::Zero
+            && !o.mux
+            && !o.ab_dot
+            && !o.cd_dot
+            && o.map == OutMap::Identity
+            && ((times(&ia, &ib, &one) && times(&ic, &id, &by_x)) || (times(&ic, &id, &one) && times(&ia, &ib, &by_x)))
+            && (0..m).all(|e| !writes_rgb(&c.stages[e], lm));
+        if live {
+            let reads = reads_x(&st.rgb.inputs) + reads_x(&st.alpha.inputs);
+            let muxed = x == Reg::R0 && (o.mux || st.alpha.output.mux);
+            if muxed || reads > usize::from(is_lit) {
+                return Err("the offset is read elsewhere".into());
+            }
+        }
+        lit |= is_lit;
+        if writes_alpha(st, x) {
+            live = false;
+        }
+    }
+    if !lit {
+        return Err("the offset does not scale the lightmap as 1 + offset".into());
+    }
+    if live && let Some(fc) = &c.final_combiner {
+        if reads_x(&[fc.a, fc.b, fc.c, fc.d, fc.e, fc.f]) > 0 || (fc.g.reg == x && fc.g.alpha) {
+            return Err("the offset is read elsewhere".into());
+        }
+    }
+    Ok(BumpDot { bump: found.dot.bump, dot: ArmDot { combiner: n as u8, cd: false, offset: true } })
 }
 
 /// Follows the bump term from its dot to the colour ([`bump_dot`]'s last

@@ -33,7 +33,7 @@ use crate::transport::Transport;
 use crate::{Sources, SunLight, V3, World};
 use anyhow::{Result, ensure};
 use content::Sha256;
-use content::lightmap_bundle::{Bundle, Manifest, Sun};
+use content::lightmap_bundle::{Bundle, Manifest, Sun, Transfer};
 use content::lightmap_recipe::{self as recipe, Recipe};
 use std::time::Instant;
 
@@ -135,8 +135,9 @@ pub struct SunBake {
     pub light: u32,
     /// Unit, towards the sun.
     pub direction: V3,
-    /// Its colour times its power: the strength of the sun light that
-    /// arrives by a bounce.
+    /// Its strength in the bundle's units: the light on a surface facing
+    /// it, unshadowed. The paths' bounces take it and the manifest's `k`
+    /// is it (`cache::PageLight::suns` for a fitted bake).
     pub colour: V3,
 }
 
@@ -164,6 +165,9 @@ pub struct BspInput<'a> {
     pub mesh: &'a Mesh,
     pub pages: &'a [PageSpec],
     pub suns: &'a [SunBake],
+    /// The transfer the manifest names: how the light, in page units,
+    /// stands to the retail page's value (`content::lightmap_bundle::Transfer`).
+    pub transfer: Transfer,
     /// Radiance of the sky along a direction that leaves the level from
     /// `origin`: `sky(origin, direction)`.
     pub sky: &'a (dyn Fn(V3, V3) -> V3 + Sync),
@@ -330,7 +334,7 @@ fn bake(
     }
     let scale = density as u8;
     let state_hash = input.state_hash;
-    let manifest = Manifest::new(
+    let mut manifest = Manifest::new(
         input.map,
         input.map_checksum,
         input.structure_checksum,
@@ -349,6 +353,7 @@ fn bake(
             })
             .collect(),
     );
+    manifest.transfer = Some(input.transfer);
     Ok(Baked {
         pages: pages.len(),
         bundle: Bundle::halo2(manifest, pages),
