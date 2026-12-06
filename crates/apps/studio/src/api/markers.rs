@@ -19,6 +19,9 @@ use super::view::Gpu;
 use super::{MethodDef, P, Provider, Reply, err};
 use crate::App;
 
+/// The floor of a `markers.render` sheet on a bright background.
+const BRIGHT_FLOOR: [f32; 3] = [0.92, 0.92, 0.90];
+
 /// The `markers.*` provider: a GPU for the renders.
 #[derive(Default)]
 pub struct Markers {
@@ -36,9 +39,9 @@ const METHODS: &[MethodDef] = &[
     },
     MethodDef {
         name: m::MARKERS_RENDER,
-        summary: "Draw the marker shapes offscreen with the viewport's renderer to a PNG, on a floor grid at the scale of a 0.7 figure (default: the cache directory's studio/markers/; never into a Git checkout). With no `kind`, the contact sheet of every kind in red, blue and neutral (a kind with one fixed colour once); `team` (0 to 7) draws one team. `form` (edit or play) draws that form alone; with none, the sheet has a block of rows a form, edit then play (a kind with no play form is an empty cell). `use` (respawn or start) keeps one use of a spawn. Plates turn about the upright to the camera and grow with its distance. `area` ({radius, below?, above?}, {box: {half: [x,y]}, below?, above?}, {sphere: radius} or {path: [[x,y],...], below?, above?}, numbers) replaces the area of a flag return, bomb goal, hill, territory, site or siege goal. `view`: angled (default), top or front, with +x to the right. Needs no map and no disc",
-        params: r#"{"kind?":"string","team?":"integer (0 to 7)","form?":"edit|play","use?":"respawn|start","area?":"object","view?":"angled|top|front","size?":"[w,h] (default [1280,720])","out?":"string"}"#,
-        result: r#"{"path":"string","width":"integer","height":"integer","view":"string","forms":"[string]","covered":"integer (pixels off the floor's background)","kinds":"[{kind,team,form,icon,cell:[col,row],center:[x,y] (pixels),lines,triangles,bounds}]"}"#,
+        summary: "Draw the marker shapes offscreen with the viewport's renderer to a PNG, on a floor grid at the scale of a 0.7 figure (default: the cache directory's studio/markers/; never into a Git checkout). With no `kind`, the contact sheet of every kind in red, blue and neutral (a kind with one fixed colour once); `team` (0 to 7) draws one team; `teams: "all"` draws every team and neutral. The edit form carries the team pips (team n draws n + 1). `background` (dark, the default, or bright) is the floor, to check a marker reads on both. `form` (edit or play) draws that form alone; with none, the sheet has a block of rows a form, edit then play (a kind with no play form is an empty cell). `use` (respawn or start) keeps one use of a spawn. Plates turn about the upright to the camera and grow with its distance. `area` ({radius, below?, above?}, {box: {half: [x,y]}, below?, above?}, {sphere: radius} or {path: [[x,y],...], below?, above?}, numbers) replaces the area of a flag return, bomb goal, hill, territory, site or siege goal. `view`: angled (default), top or front, with +x to the right. Needs no map and no disc",
+        params: r#"{"kind?":"string","team?":"integer (0 to 7)","form?":"edit|play","use?":"respawn|start","area?":"object","view?":"angled|top|front","teams?":"all","background?":"dark|bright","size?":"[w,h] (default [1280,720])","out?":"string"}"#,
+        result: r#"{"path":"string","width":"integer","height":"integer","view":"string","background":"dark|bright","forms":"[string]","covered":"integer (pixels off the floor's background)","kinds":"[{kind,team,form,icon,cell:[col,row],center:[x,y] (pixels),lines,triangles,bounds,pixels (pixels in its projected box the marker changed)}]"}"#,
         example: r#"{"kind":"spawn","form":"edit","out":"$OUT/markers.png","size":[64,48]}"#,
         planned: None,
     },
@@ -182,7 +185,8 @@ fn list(app: &App, p: &P) -> Reply {
         ));
     }
     let placed = placed_now(app, scenario);
-    let palette = Palette::default();
+    // The map's team colours, as the viewport draws them (GO2).
+    let palette = crate::viewport::gameplay::map_palette(&app.tags);
     let mut counts = serde_json::Map::new();
     let rows: Vec<Value> = placed
         .iter()
@@ -192,7 +196,9 @@ fn list(app: &App, p: &P) -> Reply {
             let mesh = x.mesh(&palette, false);
             let n = counts.entry(x.marker.kind.name().to_owned()).or_insert(json!(0));
             *n = json!(n.as_u64().unwrap_or(0) + 1);
-            row(x, &mesh)
+            let mut r = row(x, &mesh);
+            r["colour"] = json!(x.marker.colour(&palette));
+            r
         })
         .collect();
     Ok(json!({"markers": rows, "counts": counts}))
@@ -372,6 +378,24 @@ impl Markers {
             }
             None => None,
         };
+        // `teams: "all"` draws every team and neutral (GO2's form sheets).
+        let all_teams = match p.opt_str("teams")? {
+            None => false,
+            Some("all") if team.is_none() => true,
+            Some("all") => {
+                return Err(err(code::INVALID_PARAMS, "teams: give team or teams, not both"));
+            }
+            Some(t) => return Err(err(code::INVALID_PARAMS, format!("teams: all, not {t:?}"))),
+        };
+        // The floor: dark (the default) or bright, to check a marker reads
+        // on both.
+        let bright = match p.opt_str("background")? {
+            None | Some("dark") => false,
+            Some("bright") => true,
+            Some(b) => {
+                return Err(err(code::INVALID_PARAMS, format!("background: dark or bright, not {b:?}")));
+            }
+        };
         let mut kinds = Kind::samples();
         if let Some(k) = p.opt_str("kind")? {
             kinds.retain(|s| s.name() == k);
@@ -431,6 +455,7 @@ impl Markers {
         let palette = Palette::default();
         let teams: Vec<Option<u8>> = match team {
             Some(t) => vec![t],
+            None if all_teams => (0..8).map(Some).chain([None]).collect(),
             None => vec![Some(0), Some(1), None],
         };
         let mut items: Vec<(Kind, Option<u8>)> = Vec::new();
@@ -498,14 +523,19 @@ impl Markers {
                 let marker = Marker::new(kind.clone(), *t);
                 // The plate turns about the upright to face the camera
                 // and grows with its distance.
-                let placed = marker_view::mesh_turned_always(
+                let place = Place::facing([x, y, lift], 0.0);
+                let mut placed = marker_view::mesh_turned_always(
                     kind,
                     marker.colour(&palette),
                     None,
                     form,
-                    &Place::facing([x, y, lift], 0.0),
+                    &place,
                     eye,
                 );
+                // The edit form's team pips (`Marker::pips`).
+                if form == Form::Edit {
+                    placed.extend(marker.pips(marker.colour(&palette)).placed(&place));
+                }
                 let (fa, li) = marker_view::vertices(&placed);
                 faces.extend(fa);
                 lines.extend(li);
@@ -531,7 +561,7 @@ impl Markers {
                     position,
                     center: position,
                     normal: [0.0, 0.0, 1.0],
-                    color: [0.28, 0.30, 0.34],
+                    color: if bright { [0.70, 0.72, 0.75] } else { [0.28, 0.30, 0.34] },
                 });
             }
         };
@@ -557,7 +587,22 @@ impl Markers {
         }
         let mut vp = Viewport::new(&gpu.device);
         vp.set_layers(&Layers::default());
-        vp.set_world(&gpu.device, &tris);
+        if bright {
+            let floor: Vec<render::Vertex> = tris
+                .iter()
+                .flat_map(|t| t.p)
+                .map(|position| render::Vertex {
+                    alpha: 1.0,
+                    position,
+                    center: position,
+                    normal: [0.0, 0.0, 1.0],
+                    color: BRIGHT_FLOOR,
+                })
+                .collect();
+            vp.set_world_vertices(&gpu.device, &floor);
+        } else {
+            vp.set_world(&gpu.device, &tris);
+        }
         vp.set_layer_overlay(&gpu.device, LayerId::Flags, &faces, &lines);
         vp.set_layer_overlay(&gpu.device, LayerId::Markers, &[], &grid);
         vp.render(&gpu.device, &gpu.queue, &cam, size);
@@ -574,7 +619,45 @@ impl Markers {
             .chunks_exact(4)
             .filter(|px| (0..3).any(|k| px[k].abs_diff(corner[k]) > 2))
             .count();
-        let (w, h) = (texture.width() as f32, texture.height() as f32);
+        let (tw, th) = (texture.width(), texture.height());
+        // The same view with no markers: what each cell changed.
+        vp.set_layer_overlay(&gpu.device, LayerId::Flags, &[], &[]);
+        vp.render(&gpu.device, &gpu.queue, &cam, size);
+        let bare_texture = vp
+            .color_texture()
+            .ok_or_else(|| err(code::FAILED, "the viewport drew nothing"))?;
+        let bare = crate::headless::read_texture(&gpu.device, &gpu.queue, bare_texture)
+            .map_err(|e| err(code::FAILED, format!("{e:#}")))?;
+        let (w, h) = (tw as f32, th as f32);
+        // The pixels inside the projected box of `bounds` that the marker
+        // changed by more than a step of 8 in a channel.
+        let changed = |bounds: Option<([f32; 3], [f32; 3])>| -> usize {
+            let Some((lo, hi)) = bounds else { return 0 };
+            let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+            for i in 0..8usize {
+                let p: [f32; 3] = std::array::from_fn(|k| if i & (1 << k) != 0 { hi[k] } else { lo[k] });
+                if let Some([u, v]) = cam.project(p, w / h) {
+                    (x0, y0) = (x0.min(u * w), y0.min(v * h));
+                    (x1, y1) = (x1.max(u * w), y1.max(v * h));
+                }
+            }
+            if x0 > x1 {
+                return 0;
+            }
+            let clamp = |v: f32, n: u32| (v.max(0.0) as u32).min(n);
+            let (x0, x1) = (clamp(x0.floor(), tw), clamp(x1.ceil() + 1.0, tw));
+            let (y0, y1) = (clamp(y0.floor(), th), clamp(y1.ceil() + 1.0, th));
+            let mut n = 0;
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    let i = ((y * tw + x) * 4) as usize;
+                    if (0..3).any(|k| rgba[i + k].abs_diff(bare[i + k]) > 8) {
+                        n += 1;
+                    }
+                }
+            }
+            n
+        };
         let kinds: Vec<Value> = shown
             .iter()
             .map(|(kind, t, form, col, row, centre, bounds, mesh)| {
@@ -591,14 +674,16 @@ impl Markers {
                     "lines": mesh.lines.len(),
                     "triangles": mesh.tris.len(),
                     "bounds": bounds_json(*bounds),
+                    "pixels": changed(*bounds),
                 })
             })
             .collect();
         Ok(json!({
             "path": out.display().to_string(),
-            "width": texture.width(),
-            "height": texture.height(),
+            "width": tw,
+            "height": th,
             "view": view,
+            "background": if bright { "bright" } else { "dark" },
             "forms": forms.iter().map(|f| f.name()).collect::<Vec<_>>(),
             "covered": covered,
             "kinds": kinds,

@@ -1,37 +1,175 @@
 //! Colours, straight-alpha opacities and dimensions of the Forge and Studio markers.
 //! Lengths are in world units unless expressed as a fraction of a marker.
 
-/// Stand-ins of ours for the eight teams, apart enough to tell.
-pub const TEAMS: [[f32; 3]; 8] = [
-    [0.90, 0.22, 0.20],
-    [0.22, 0.45, 0.95],
-    [0.95, 0.85, 0.20],
-    [0.25, 0.80, 0.30],
-    [0.62, 0.35, 0.90],
-    [0.98, 0.55, 0.12],
-    [0.55, 0.36, 0.22],
-    [0.98, 0.55, 0.75],
-];
-/// No team: a pale blue-white.
-pub const NEUTRAL: [f32; 3] = [0.88, 0.92, 0.96];
+/// The shared colour set of Forge and Studio (docs/apps/studio/view-gameplay-objects.md,
+/// "Colour", decision 4): the Okabe-Ito swatches (Okabe and Ito, "Color
+/// Universal Design", 2002), which stay apart for the common colour-vision
+/// deficiencies. Every colour in this file is display sRGB, 0 to 1, with
+/// straight alpha: a drawer hands it to an sRGB target as it is, or decodes
+/// it once with [`to_linear`] for a linear one.
+pub mod set {
+    pub const ORANGE: [f32; 3] = [0.902, 0.624, 0.0];
+    pub const SKY_BLUE: [f32; 3] = [0.337, 0.706, 0.914];
+    pub const BLUISH_GREEN: [f32; 3] = [0.0, 0.620, 0.451];
+    pub const YELLOW: [f32; 3] = [0.941, 0.894, 0.259];
+    pub const BLUE: [f32; 3] = [0.0, 0.447, 0.698];
+    pub const VERMILION: [f32; 3] = [0.835, 0.369, 0.0];
+    pub const REDDISH_PURPLE: [f32; 3] = [0.8, 0.475, 0.655];
+    /// The swatches, in the order above.
+    pub const ALL: [[f32; 3]; 7] = [
+        ORANGE,
+        SKY_BLUE,
+        BLUISH_GREEN,
+        YELLOW,
+        BLUE,
+        VERMILION,
+        REDDISH_PURPLE,
+    ];
+}
 
-/// A teleporter's sending end.
-pub const SENDER: [f32; 3] = [1.0, 0.62, 0.15];
-/// A teleporter's receiving end.
-pub const RECEIVER: [f32; 3] = [0.25, 0.85, 1.0];
-pub const WEAPON: [f32; 3] = [1.0, 0.6, 0.1];
-pub const VEHICLE: [f32; 3] = [0.2, 0.5, 1.0];
-pub const EQUIPMENT: [f32; 3] = [0.2, 0.9, 0.9];
-pub const TRIGGER: [f32; 3] = [0.95, 0.85, 0.2];
-pub const KILL: [f32; 3] = [1.0, 0.2, 0.2];
-/// A soft boundary: a return-to-battlefield edge.
-pub const SOFT: [f32; 3] = [1.0, 0.55, 0.15];
-pub const BSP_SWITCH: [f32; 3] = [0.4, 0.6, 1.0];
-/// Where a wave arrives.
-pub const DROP: [f32; 3] = [0.24, 0.86, 0.35];
-pub const COVER: [f32; 3] = [0.92, 0.8, 0.24];
+/// A display sRGB colour in linear light, for a drawer that blends in
+/// linear light.
+pub fn to_linear(c: [f32; 3]) -> [f32; 3] {
+    c.map(|v| {
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    })
+}
+
+/// The eight teams' stand-ins, in Halo 2's team order (red, blue, yellow,
+/// green, purple, orange, brown, pink), for a drawer with no map: the
+/// nearest swatch of [`set`] where one is near, ours for brown and pink.
+/// The map's own team colours replace them; the pips
+/// ([`crate::Marker::pips`]) tell the teams apart without hue.
+pub const TEAMS: [[f32; 3]; 8] = [
+    set::VERMILION,
+    set::BLUE,
+    set::YELLOW,
+    set::BLUISH_GREEN,
+    set::REDDISH_PURPLE,
+    set::ORANGE,
+    [0.55, 0.36, 0.22],
+    [0.98, 0.62, 0.80],
+];
+/// No team: the blue of Halo 3 Forge's spawn discs and plasma boundaries
+/// (decision 6), the sky blue of [`set`].
+pub const NEUTRAL: [f32; 3] = set::SKY_BLUE;
+/// Scenery and crates: a light grey, outside the set.
+pub const SCENERY: [f32; 3] = [0.86, 0.86, 0.86];
+
+/// A teleporter's sending end: amber.
+pub const SENDER: [f32; 3] = set::ORANGE;
+/// A teleporter's receiving end: the travel blue.
+pub const RECEIVER: [f32; 3] = set::SKY_BLUE;
+pub const WEAPON: [f32; 3] = set::ORANGE;
+pub const VEHICLE: [f32; 3] = set::BLUE;
+pub const EQUIPMENT: [f32; 3] = set::ORANGE;
+pub const TRIGGER: [f32; 3] = set::YELLOW;
+/// Danger: a kill volume, told from a trigger by its hatched top.
+pub const KILL: [f32; 3] = set::VERMILION;
+/// A soft boundary: a return-to-battlefield edge, danger too.
+pub const SOFT: [f32; 3] = set::VERMILION;
+/// A BSP switch: a trigger, told from one by the arrow on its top.
+pub const BSP_SWITCH: [f32; 3] = set::YELLOW;
+/// Where a wave arrives: travel.
+pub const DROP: [f32; 3] = set::SKY_BLUE;
+pub const COVER: [f32; 3] = set::BLUISH_GREEN;
 /// The siege labels.
-pub const SIEGE: [f32; 3] = [0.75, 0.47, 0.96];
+pub const SIEGE: [f32; 3] = set::REDDISH_PURPLE;
+/// Sound scenery and decals.
+pub const SOUND: [f32; 3] = set::REDDISH_PURPLE;
+/// Machines, doors and controls.
+pub const DEVICE: [f32; 3] = set::BLUISH_GREEN;
+
+/// The colour family of a placement (docs/apps/studio/view-gameplay-objects.md,
+/// "Colour"): what a hovered model box and a legend take.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Family {
+    /// Player starts: the team's colour, else [`NEUTRAL`].
+    Start,
+    /// Owned objectives: the team's colour, else [`NEUTRAL`].
+    Objective,
+    Item,
+    Vehicle,
+    Device,
+    /// Teleporters, lifts and drops.
+    Travel,
+    Trigger,
+    Danger,
+    Sound,
+    Scenery,
+}
+
+impl Family {
+    /// The family's own colour: [`NEUTRAL`] for the families whose colour is
+    /// their team's.
+    pub const fn colour(self) -> [f32; 3] {
+        match self {
+            Self::Start | Self::Objective => NEUTRAL,
+            Self::Item => WEAPON,
+            Self::Vehicle => VEHICLE,
+            Self::Device => DEVICE,
+            Self::Travel => RECEIVER,
+            Self::Trigger => TRIGGER,
+            Self::Danger => KILL,
+            Self::Sound => SOUND,
+            Self::Scenery => SCENERY,
+        }
+    }
+}
+
+/// The dark fringe drawn under an expanded (hovered or selected) wire, so
+/// it stands off a bright surface: this colour at [`FRINGE_ALPHA`],
+/// [`FRINGE_WIDTH`] pixels past each side of the wire.
+pub const FRINGE: [f32; 3] = [0.02, 0.02, 0.03];
+pub const FRINGE_ALPHA: f32 = 0.7;
+pub const FRINGE_WIDTH: f32 = 1.0;
+
+/// The alpha of a glyph: a filled shape that carries meaning without hue
+/// (a spawn's chevron, a pip, an item's start cone). Opaque, so a drawer
+/// keeps it solid at rest.
+pub const GLYPH_ALPHA: f32 = 1.0;
+
+/// Team pips (docs/apps/studio/view-gameplay-objects.md, "Colour"): team
+/// n draws n + 1 small diamonds in a row across the floor behind the
+/// marker, so a team reads without its hue. Half the diamond's width.
+pub const PIP: f32 = 0.035;
+/// The distance between pip centres.
+pub const PIP_STEP: f32 = 0.09;
+/// How far behind the marker's body the row of pips lies.
+pub const PIP_GAP: f32 = 0.1;
+
+/// A kill volume's hatched top: diagonal lines this alpha, their spacing a
+/// half of [`grid_step`] of the top's longer side.
+pub const HATCH_ALPHA: f32 = 0.6;
+
+/// The rings of a spawn disc inside its outer rim (Halo 3 Forge's
+/// concentric rings), and the faint disc at its centre.
+pub const SPAWN_RINGS: [f32; 2] = [0.24, 0.12];
+/// The filled chevron out of the spawn disc's front: its back corners at
+/// this distance from the centre, its notch and its tip further out.
+pub const SPAWN_CHEVRON: [f32; 3] = [0.38, 0.44, 0.58];
+/// The chevron's half width at its back corners.
+pub const SPAWN_CHEVRON_HALF: f32 = 0.16;
+/// An initial spawn's plasma rings above the disc: (height, radius).
+pub const START_RINGS: [(f32, f32); 3] = [(0.25, 0.30), (0.5, 0.27), (0.75, 0.24)];
+/// An initial spawn's light column: its radius.
+pub const START_COLUMN: f32 = 0.12;
+
+/// The small start-location cone at an item spawner's home (Halo 3
+/// Forge's "little blue cone", about a grenade): radius and height.
+pub const START_CONE: [f32; 2] = [0.05, 0.12];
+
+/// The small stake at the centre of a hill, territory or site (Halo 3
+/// Forge's ground marker): half its square foot and its height.
+pub const STAKE: [f32; 2] = [0.08, 0.4];
+
+/// The inner ring of an objective's pad (a flag stand's, a bomb's, a
+/// ball's), as a fraction of the pad: the spawn disc's language.
+pub const PAD_INNER_FRACTION: f32 = 0.6;
 
 pub const RING_SEGMENTS: usize = 32;
 pub const PAD_RADIUS: f32 = 0.30;

@@ -72,24 +72,24 @@ marker scales.
 
 | Kind | Icon | Edit form | Play form |
 |---|---|---|---|
-| `Spawn(Respawn)` | a figure inside a turning arrow | rim, player biped in Forge, facing chevrons, post and plate | none |
-| `Spawn(Start)` | a figure standing on a bar | the same, the pad a double ring | none |
-| `FlagStand` | a pennant | pad, pole and pennant, post and plate | the pad's ring and a short stub of the pole |
+| `Spawn(Respawn)` | a figure inside a turning arrow | Halo 3 Forge's disc (rim, two inner rings, faint centre), player biped in Forge, a filled facing chevron, post and plate | none |
+| `Spawn(Start)` | a figure standing on a bar | the same, with three plasma rings and a column of light above the disc | none |
+| `FlagStand` | a pennant | pad with an inner ring, pole and pennant, post and plate | the pad's ring and a short stub of the pole |
 | `FlagReturn(Area)` | a pennant over an arrow down | capture plate inside the full zone boundary, grid, post and plate | **the capture plate**: the area's ring on the floor, an inner ring at half its radius, and a rim a tenth of a unit high |
-| `BombSpawn` | a ball with a fuse | pad and diamond, post and plate | the pad's ring |
+| `BombSpawn` | a ball with a fuse | pad with an inner ring and diamond, post and plate | the pad's ring |
 | `BombGoal(Area)` | a target | plant target inside the full zone boundary, grid, post and plate | **the plant zone**: two target rings and a cross inside the area's ring, with the same low rim |
-| `BallSpawn` | a ball | pad and ball of three rings, post and plate | the pad's ring |
-| `Hill(Area)` | a crown, with the hill's number | the boundary, a centre pip, post and plate | the boundary |
-| `Territory(Area)` | a pennant, with the territory's number | the boundary, post and plate | the boundary, the post and the plate, in the holder's colour |
+| `BallSpawn` | a ball | pad with an inner ring and ball of three rings, post and plate | the pad's ring |
+| `Hill(Area)` | a crown, with the hill's number | the boundary, a centre stake, post and plate | the boundary |
+| `Territory(Area)` | a pennant, with the territory's number | the boundary, a centre stake, post and plate | the boundary, the post and the plate, in the holder's colour |
 | `TeleporterSender` | an arrow into a ring | the portal, column and arrow up, post and plate | **the portal**: a ring on the floor and an upright hoop one unit tall, amber |
-| `TeleporterReceiver` | an arrow out of a ring | the portal, column, arrow down, facing arrow, post and plate | the portal in cyan, with a short arrow on the floor the way a player leaves |
-| `Item(Weapon)`, `Item(Vehicle)`, `Item(Equipment)` | a long gun, a wedge with a cab, a diamond | pad, the item's model or its outline, facing chevrons for weapons and vehicles, post and plate | none: the item is there |
-| `Volume(..)` | none | the solid | the boundary of a soft boundary a script shows; none for a kill trigger |
+| `TeleporterReceiver` | an arrow out of a ring | the portal, column, arrow down, facing arrow, post and plate | the portal in sky blue, with a short arrow on the floor the way a player leaves |
+| `Item(Weapon)`, `Item(Vehicle)`, `Item(Equipment)` | a long gun, a wedge with a cab, a diamond | pad, the start-location cone, the item's model or its outline, facing chevrons for weapons and vehicles, post and plate | none: the item is there |
+| `Volume(..)` | none | the solid; a kill volume's top hatched, a BSP switch's with an arrow | the boundary of a soft boundary a script shows; none for a kill trigger |
 | `Drop` | an arrow down onto a bar | as it is, with post and plate | none |
 | `Base` | a house | as it is, with post and plate | none |
 | `Cover` | a shield | as it is, with post and plate | none |
-| `Site(Area)` | a pennant in a ring, with the site's number | a territory's edit form in violet | a territory's play form |
-| `Goal(Area)` | a target with a diamond | plant target and full zone boundary in violet, grid, post and plate | the plant zone's play form |
+| `Site(Area)` | a pennant in a ring, with the site's number | a territory's edit form in reddish purple | a territory's play form |
+| `Goal(Area)` | a target with a diamond | plant target and full zone boundary in reddish purple, grid, post and plate | the plant zone's play form |
 | `Line` | a banner | as it is, with post and plate | none |
 
 - **Three kinds gain an area.** A flag return, a bomb goal and a siege
@@ -107,7 +107,8 @@ marker scales.
   starting location a use.
 - **Teams.** A spawn, a flag place, a bomb place and an item spawner
   take their team's colour; a neutral one takes the palette's neutral.
-  The team is also said in the label ("Blue flag return"), never by
+  The team is also said in the label ("Blue flag return") and, in the
+  edit form, by its pips (team n draws n + 1, `Marker::pips`), never by
   colour alone.
 
 ## Boundaries

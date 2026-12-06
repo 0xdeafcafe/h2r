@@ -854,7 +854,13 @@ pub fn drawn(e: &Entry, colour: [f32; 3], eye: Option<[f32; 3]>) -> Drawn {
     }
     let mut full = kind.mesh_in(Form::Play, colour).placed(&e.place);
     let mut dim = match e.form {
-        Form::Edit => kind.edit_only(colour).placed(&e.place).faded(EDIT_ALPHA),
+        Form::Edit => {
+            // The edit form's team pips (`Marker::pips`), the team told
+            // without its hue (docs/apps/studio/view-gameplay-objects.md, "Colour").
+            let mut m = kind.edit_only(colour);
+            m.extend(e.marker.pips(colour));
+            m.placed(&e.place).faded(EDIT_ALPHA)
+        }
         Form::Play => Mesh::default(),
     };
     let plate_in_play = kind.parts(Form::Play).has(Part::Plate);

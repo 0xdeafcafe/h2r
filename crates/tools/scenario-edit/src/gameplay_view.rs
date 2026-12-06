@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use crate::BlockKind;
 use crate::geometry::{Bounds, Marker, Vec3, add, scale, sub};
 use crate::layers::{LayerId, Layers};
-use crate::marker_view::game_markers::{Form, Palette};
+use crate::marker_view::game_markers::{Form, Palette, look};
 use crate::marker_view::{self, Placed, Vertex};
 use crate::volumes::VolumeKind;
 
@@ -35,59 +35,34 @@ pub enum State {
 }
 
 /// The colour family of an annotation (docs/apps/studio/view-gameplay-objects.md,
-/// "Colour"). A hovered model's bounds take it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Family {
-    Start,
-    Objective,
-    Item,
-    Vehicle,
-    Device,
-    Trigger,
-    Danger,
-    Sound,
-    Scenery,
+/// "Colour"): the shared set's, `game_markers::look::Family`. A hovered
+/// model's bounds take its colour.
+pub use crate::marker_view::game_markers::look::Family;
+
+/// The family of a placement block.
+pub fn family_of_block(block: BlockKind) -> Family {
+    use BlockKind::*;
+    match block {
+        StartingLocations => Family::Start,
+        NetgameFlags => Family::Objective,
+        Weapons | Equipment | NetgameEquipment | StartingEquipment => Family::Item,
+        Vehicles => Family::Vehicle,
+        Machines => Family::Device,
+        SoundScenery => Family::Sound,
+        Scenery | Crates => Family::Scenery,
+    }
 }
 
-impl Family {
-    pub fn of_block(block: BlockKind) -> Self {
-        use BlockKind::*;
-        match block {
-            StartingLocations => Self::Start,
-            NetgameFlags => Self::Objective,
-            Weapons | Equipment | NetgameEquipment | StartingEquipment => Self::Item,
-            Vehicles => Self::Vehicle,
-            Machines => Self::Device,
-            SoundScenery => Self::Sound,
-            Scenery | Crates => Self::Scenery,
-        }
-    }
-
-    pub fn of_layer(layer: LayerId) -> Self {
-        match layer {
-            LayerId::SpawnPoints => Self::Start,
-            LayerId::Flags => Self::Objective,
-            LayerId::NetgameItems => Self::Item,
-            LayerId::Volume(VolumeKind::Kill) => Self::Danger,
-            LayerId::Volume(_) => Self::Trigger,
-            LayerId::Placement(block) => Self::of_block(block),
-            _ => Self::Scenery,
-        }
-    }
-
-    /// The family's display (sRGB) colour: the Okabe-Ito swatches, white
-    /// grey for the families whose colour is their team's.
-    pub fn colour(self) -> [f32; 3] {
-        const NEUTRAL: [f32; 3] = [0.86, 0.86, 0.86];
-        match self {
-            Self::Start | Self::Objective | Self::Scenery => NEUTRAL,
-            Self::Item => [0.902, 0.624, 0.0],
-            Self::Vehicle => [0.0, 0.447, 0.698],
-            Self::Device => [0.0, 0.620, 0.451],
-            Self::Trigger => [0.941, 0.894, 0.259],
-            Self::Danger => [0.835, 0.369, 0.0],
-            Self::Sound => [0.8, 0.475, 0.655],
-        }
+/// The family of the layer that shows a marker.
+pub fn family_of_layer(layer: LayerId) -> Family {
+    match layer {
+        LayerId::SpawnPoints => Family::Start,
+        LayerId::Flags => Family::Objective,
+        LayerId::NetgameItems => Family::Item,
+        LayerId::Volume(VolumeKind::Kill) => Family::Danger,
+        LayerId::Volume(_) => Family::Trigger,
+        LayerId::Placement(block) => family_of_block(block),
+        _ => Family::Scenery,
     }
 }
 
@@ -158,7 +133,7 @@ pub fn index(placed: Vec<Placed>, bounds: &[(Marker, Bounds)], layers: &Layers) 
             target,
             members: p.members.clone(),
             volume: p.volume,
-            family: Family::of_layer(p.layer),
+            family: family_of_layer(p.layer),
             shape: Shape::Marker(Box::new(p)),
         });
     }
@@ -172,7 +147,7 @@ pub fn index(placed: Vec<Placed>, bounds: &[(Marker, Bounds)], layers: &Layers) 
                 target: Target::Placement(m.block, m.index),
                 members: vec![(m.block, m.index)],
                 volume: None,
-                family: Family::of_block(m.block),
+                family: family_of_block(m.block),
                 shape: Shape::Bounds {
                     marker: *m,
                     local: *local,
@@ -269,6 +244,9 @@ pub const REST_FILL: f32 = 0.08;
 pub const HOVER_LIFT: f32 = 0.35;
 /// A triangle at or above this alpha is a glyph, else a fill.
 pub const GLYPH_ALPHA: f32 = 0.99;
+/// How far a hovered or selected wire's dark fringe reaches past each of
+/// its sides, in pixels (`game_markers::look::FRINGE_WIDTH`).
+pub const FRINGE_WIDTH: f32 = look::FRINGE_WIDTH;
 /// A resting model box: corner ticks this fraction of each edge, in a
 /// muted grey (decision 1: always drawn, muted and small).
 pub const BOUNDS_TICK: f32 = 0.2;
@@ -344,14 +322,38 @@ fn push_marker(out: &mut Batches, p: &Placed, palette: &Palette, eye: Option<Vec
             }
         }
     }
-    for l in lines.chunks_exact(2) {
+    let wires = lines.chunks_exact(2).map(|l| {
         let (color, alpha, width) = match s {
             State::Rest => (l[0].color, l[0].alpha.min(REST_LINE), REST_WIDTH),
             State::Hover => (lift(l[0].color, HOVER_LIFT), 1.0, HOVER_WIDTH),
             State::Selected => (l[0].color, 1.0, HOVER_WIDTH),
         };
-        out.wires.push(Wire::new(l[0].position, l[1].position, color, alpha, width));
+        Wire::new(l[0].position, l[1].position, color, alpha, width)
+    });
+    push_wires(out, wires.collect(), s);
+}
+
+/// The fringe under an expanded wire (`game_markers::look::FRINGE`): the
+/// same segment [`FRINGE_WIDTH`] pixels wider each side, dark, so a white
+/// or bright outline stands off a bright surface.
+pub fn fringe(w: &Wire) -> Wire {
+    let a = [w.a[0], w.a[1], w.a[2]];
+    let b = [w.b[0], w.b[1], w.b[2]];
+    Wire::new(a, b, look::FRINGE, look::FRINGE_ALPHA, w.width() + 2.0 * FRINGE_WIDTH)
+}
+
+/// Whether `w` is a fringe ([`fringe`]).
+pub fn is_fringe(w: &Wire) -> bool {
+    w.color == [look::FRINGE[0], look::FRINGE[1], look::FRINGE[2], look::FRINGE_ALPHA]
+}
+
+/// One annotation's wires: hovered or selected, all its fringes first,
+/// then the wires over them, so no fringe darkens its own outline.
+fn push_wires(out: &mut Batches, wires: Vec<Wire>, s: State) {
+    if s != State::Rest {
+        out.wires.extend(wires.iter().map(fringe));
     }
+    out.wires.extend(wires);
 }
 
 /// The eight corners of `local` under the placement: corner `i` takes
@@ -376,19 +378,21 @@ pub fn box_edges() -> impl Iterator<Item = (usize, usize)> {
 /// box in its family colour; selected, the whole box in white.
 fn push_bounds(out: &mut Batches, marker: &Marker, local: &Bounds, family: Family, s: State) {
     let c = box_corners(marker, local);
+    let mut wires = Vec::new();
     for (i, j) in box_edges() {
         let (a, b) = (c[i], c[j]);
         match s {
             State::Rest => {
                 let tick = scale(sub(b, a), BOUNDS_TICK);
                 for (from, dir) in [(a, tick), (b, scale(tick, -1.0))] {
-                    out.wires.push(Wire::new(from, add(from, dir), BOUNDS_REST, BOUNDS_REST_ALPHA, REST_WIDTH));
+                    wires.push(Wire::new(from, add(from, dir), BOUNDS_REST, BOUNDS_REST_ALPHA, REST_WIDTH));
                 }
             }
-            State::Hover => out.wires.push(Wire::new(a, b, family.colour(), 1.0, HOVER_WIDTH)),
-            State::Selected => out.wires.push(Wire::new(a, b, marker_view::SELECTED, 1.0, HOVER_WIDTH)),
+            State::Hover => wires.push(Wire::new(a, b, family.colour(), 1.0, HOVER_WIDTH)),
+            State::Selected => wires.push(Wire::new(a, b, marker_view::SELECTED, 1.0, HOVER_WIDTH)),
         }
     }
+    push_wires(out, wires, s);
 }
 
 impl crate::Session {
