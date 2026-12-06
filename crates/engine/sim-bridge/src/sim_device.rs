@@ -14,7 +14,7 @@
 //!
 //! | Callee | Registers in (all others dead) | Out |
 //! |---|---|---|
-//! | `176780` effect at the marker | `edx` object, `ebx` the marker, `xmm0` the power, stack: trigger, `+134`, 0, 0 | none |
+//! | `176780` effect at the marker | `edx` object, `ebx` the marker, `xmm0` the position (`+140`), stack: trigger, the power (`+134`), 0, 0 | none |
 //! | `189060` sound on the object | `eax`, `ecx` the globals `[4687a8]`, `[468788]`, `ebx` the trigger tag, `edx` object, stack: object, -1, `1.0` | none |
 //! | `107520` notify | stack: object | none |
 //! | `1c6620` animation set | `esi` the record, stack: the value | none |
@@ -253,27 +253,27 @@ impl DeviceHost for DeviceCalls {
         self.put(self.body + at::DEVICE, &flags.to_le_bytes());
     }
 
-    fn set_power(&mut self, v: f32) {
-        self.put(self.body + at::POWER, &v.to_bits().to_le_bytes());
+    fn set_position(&mut self, v: f32) {
+        self.put(self.body + at::POSITION, &v.to_bits().to_le_bytes());
     }
 
-    fn set_power_rate(&mut self, v: f32) {
-        self.put(self.body + at::POWER_RATE, &v.to_bits().to_le_bytes());
+    fn set_position_rate(&mut self, v: f32) {
+        self.put(self.body + at::POSITION_RATE, &v.to_bits().to_le_bytes());
     }
 
     fn set_delay(&mut self, v: u16) {
         self.put(self.body + 0x148, &v.to_le_bytes());
     }
 
-    async fn step_power(&mut self, object: u32, animation: Option<u32>, power: f32) -> Step {
+    async fn step_position(&mut self, object: u32, animation: Option<u32>, position: f32) -> Step {
         let (moved, value) = self
-            .step_toward(object, animation, self.body + at::POWER_ANIMATION, self.body + at::POWER_TARGET, power)
+            .step_toward(object, animation, self.body + at::POSITION_ANIMATION, self.body + at::POSITION_TARGET, position)
             .await;
         Step { moved, value }
     }
 
-    async fn step_position(&mut self, object: u32, animation: Option<u32>) -> bool {
-        self.step_toward(object, animation, self.body + at::POSITION_ANIMATION, self.body + at::POSITION_TARGET, 0.0)
+    async fn step_power(&mut self, object: u32, animation: Option<u32>) -> bool {
+        self.step_toward(object, animation, self.body + at::POWER_ANIMATION, self.body + at::POWER_TARGET, 0.0)
             .await
             .0
     }

@@ -31,7 +31,7 @@ DeviceDefinition = 43
 # 0x8 - 6 named (2 fields)
 DeviceAnimation = 2
 # 0x1c - 20 named (5 fields)
-MachinePower = 8
+MachineState = 8
 # 0x12 - 12 named (4 fields)
 MachineDoor = 6
 # 0x64 - 26 named (7 fields)

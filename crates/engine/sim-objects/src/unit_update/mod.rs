@@ -121,6 +121,31 @@ pub trait UnitHost {
     fn table(&self) -> &ObjectTable;
     fn table_mut(&mut self) -> &mut ObjectTable;
 
+    // The grenade seam (`crate::grenade_steps`; docs/games/h3/weapon-sim.md,
+    // "Grenade slots"). A host that answers none of it runs Halo 2's two
+    // slots.
+    /// The grenade steps games registered; the process's registry unless a
+    /// host holds its own.
+    fn grenade_steps(&self) -> std::sync::Arc<crate::grenade_steps::GrenadeSteps> {
+        crate::grenade_steps::registered()
+    }
+    /// The match's movement model, which enables a registered grenade step;
+    /// the first call of a match seals it against a rules override
+    /// ([`crate::movement`]).
+    fn grenade_model(&mut self) -> crate::movement::MovementModel {
+        crate::movement::resolve()
+    }
+    /// The format of the match's globals (`sim_tags::formats`), which a
+    /// registered grenade step claims.
+    fn grenade_format(&self) -> sim_tags::formats::TagFormat {
+        sim_tags::formats::TagFormat::Halo2
+    }
+    /// What a grenade step reaches (its store and the globals' grenade
+    /// table); `None` when the host holds none, and the step is unported.
+    fn grenade_host(&mut self) -> Option<&mut dyn crate::grenade_steps::GrenadeStepHost> {
+        None
+    }
+
     // Reads.
     /// The game time's tick length in seconds (`[[0x510c54] + 4]`).
     fn tick_seconds(&self) -> f32;

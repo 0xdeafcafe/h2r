@@ -60,6 +60,11 @@ pub(super) struct Host {
     weapon_flags_word: u32,
     pg_flag: bool,
     ramp: [f32; 4],
+    /// The grenade registry, format and model the grenade seam answers;
+    /// none is Halo 2's two slots.
+    grenade_steps: Option<std::sync::Arc<crate::grenade_steps::GrenadeSteps>>,
+    grenade_format: Option<sim_tags::formats::TagFormat>,
+    grenade_model: Option<crate::movement::MovementModel>,
 }
 
 impl UnitHost for Host {
@@ -173,6 +178,15 @@ impl UnitHost for Host {
     }
     fn game_time(&self) -> u32 {
         self.time
+    }
+    fn grenade_steps(&self) -> std::sync::Arc<crate::grenade_steps::GrenadeSteps> {
+        self.grenade_steps.clone().unwrap_or_default()
+    }
+    fn grenade_model(&mut self) -> crate::movement::MovementModel {
+        self.grenade_model.unwrap_or(crate::movement::MovementModel::Halo2)
+    }
+    fn grenade_format(&self) -> sim_tags::formats::TagFormat {
+        self.grenade_format.unwrap_or(sim_tags::formats::TagFormat::Halo2)
     }
     fn unit_def_flags(&self, _: Datum) -> u32 {
         self.def_flags
@@ -1012,6 +1026,128 @@ fn state_stamps_the_held_slot_and_sets_the_state_of_a_changed_hand() {
     assert_eq!(h.rec(u).unit_field(UnitPart::WEAPON_STAMPS), [0, 0, 99, 0]);
     // The left hand has no weapon (-1) against slot 0 last time: state 0x12.
     assert_eq!(h.log.iter().filter(|l| l.starts_with("state_set")).collect::<Vec<_>>(), ["state_set(12)"]);
+}
+
+/// A grenade step that picks slot 3 for any unit, as a game with four
+/// slots would for one that holds only a firebomb (Halo 2's walk never
+/// leaves slots 0 and 1, so the unit wants slot 1).
+struct Fourth;
+
+impl crate::grenade_steps::GrenadeStep for Fourth {
+    fn model(&self) -> crate::movement::MovementModel {
+        crate::movement::MovementModel::Halo3
+    }
+    fn claims(&self, format: sim_tags::formats::TagFormat) -> bool {
+        format == sim_tags::formats::TagFormat::Halo3
+    }
+    fn pick(
+        &self,
+        _: u32,
+        want: i16,
+        third: i16,
+        held: crate::grenade_steps::Held,
+        _: &mut dyn crate::grenade_steps::GrenadeStepHost,
+    ) -> Result<u16, crate::grenade_steps::Unported> {
+        assert_eq!((want, third, held.selected, held.low), (1, 0, -1, [0, 0]), "what the unit's bytes say");
+        Ok(3)
+    }
+    fn pickup(
+        &self,
+        _: u32,
+        _: u32,
+        _: crate::grenade_steps::Held,
+        _: &mut dyn crate::grenade_steps::GrenadeStepHost,
+    ) -> Result<Option<crate::grenade_steps::Pickup>, crate::grenade_steps::Unported> {
+        Err("unused")
+    }
+    fn start(
+        &self,
+        _: u32,
+        _: crate::grenade_steps::ThrowCtx,
+        _: crate::grenade_steps::Held,
+        _: &mut dyn crate::grenade_steps::GrenadeStepHost,
+    ) -> Result<Result<crate::grenade_steps::ThrowStart, crate::grenade_steps::Refused>, crate::grenade_steps::Unported>
+    {
+        Err("unused")
+    }
+    fn release(
+        &self,
+        _: u32,
+        _: u8,
+        _: crate::grenade_steps::ThrowCtx,
+        _: crate::grenade_steps::Held,
+        _: &mut dyn crate::grenade_steps::GrenadeStepHost,
+    ) -> Result<Option<crate::grenade_steps::Release>, crate::grenade_steps::Unported> {
+        Err("unused")
+    }
+    fn drops(
+        &self,
+        _: u32,
+        _: crate::grenade_steps::Held,
+        _: &mut dyn crate::grenade_steps::GrenadeStepHost,
+    ) -> Result<(Vec<crate::grenade_steps::Dropped>, crate::grenade_steps::Slots), crate::grenade_steps::Unported> {
+        Err("unused")
+    }
+    fn loadout(
+        &self,
+        _: u32,
+        _: crate::grenade_steps::Loadout,
+        _: crate::grenade_steps::Held,
+        _: &mut dyn crate::grenade_steps::GrenadeStepHost,
+    ) -> Result<crate::grenade_steps::Slots, crate::grenade_steps::Unported> {
+        Err("unused")
+    }
+    fn forget(&self, _: u32, _: &mut dyn crate::grenade_steps::GrenadeStepHost) {}
+}
+
+/// A unit that wants slot 1 with nothing selected and no counts in the
+/// body's two bytes, in a match with `format` globals under `model`.
+fn wanting_the_fourth(
+    format: sim_tags::formats::TagFormat,
+    model: crate::movement::MovementModel,
+) -> (Host, Datum) {
+    let mut steps = crate::grenade_steps::GrenadeSteps::default();
+    steps.register(std::sync::Arc::new(Fourth));
+    let mut h = Host {
+        grenade_steps: Some(std::sync::Arc::new(steps)),
+        grenade_format: Some(format),
+        grenade_model: Some(model),
+        ..Default::default()
+    };
+    let u = h.add(0);
+    let r = h.rec(u);
+    r.set_unit_field(UnitPart::RECORD_OFFSET, 0x300);
+    r.set_unit_field(UnitPart::GRENADE_WANT, 1);
+    r.set_unit_field(UnitPart::GRENADE_INDEX, -1);
+    (h, u)
+}
+
+#[test]
+fn state_asks_a_registered_grenade_step_for_the_slot_in_a_match_it_serves() {
+    use crate::movement::MovementModel;
+    use sim_tags::formats::TagFormat;
+    let (mut h, u) = wanting_the_fourth(TagFormat::Halo3, MovementModel::Halo3);
+    block_on(state(&mut h, u));
+    assert_eq!(h.rec(u).unit_field(UnitPart::GRENADE_INDEX), 3, "the step's slot, past Halo 2's two");
+}
+
+#[test]
+fn state_keeps_halo_2_s_two_slots_unless_the_globals_and_the_model_are_the_step_s() {
+    use crate::movement::MovementModel;
+    use sim_tags::formats::TagFormat;
+    for (format, model) in [
+        (TagFormat::Halo2, MovementModel::Halo3),
+        (TagFormat::Halo3, MovementModel::Halo2),
+        (TagFormat::Halo2, MovementModel::Halo2),
+    ] {
+        let (mut h, u) = wanting_the_fourth(format, model);
+        block_on(state(&mut h, u));
+        assert_eq!(
+            h.rec(u).unit_field(UnitPart::GRENADE_INDEX),
+            -1,
+            "{format:?} globals under {model}: Halo 2's walk finds no count and takes none"
+        );
+    }
 }
 
 #[test]

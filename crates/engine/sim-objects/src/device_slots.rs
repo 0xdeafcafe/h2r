@@ -4,10 +4,10 @@
 //! [`SlotHost`]. The machine's slots are [`crate::machine_slots`].
 //!
 //! Every address is the Halo 2 Xbox XBE. The body fields they write are
-//! named by what the placement gives them (the first group of a device
-//! placement is its power group, the second its position group); the
-//! update's records name the same bytes the other way round
-//! ([`crate::device::DeviceBody`]), which is a name, not a byte.
+//! named by what the placement gives them: the first group of a device
+//! placement is its power group, the second its position group
+//! ([`crate::device::DeviceBody`] and [`crate::machine::MachineState`] name
+//! the same bytes the same way).
 //!
 //! | Slot | Args | Does |
 //! |---|---|---|
