@@ -94,6 +94,10 @@ pub mod kind {
     /// The Halo 1 physics state of the objects whose definition names an
     /// `h1mv` entry (`sim_h1::H1Store`, docs/rewrites/h1-physics.md).
     pub const H1: u16 = 19;
+    /// The first kind a game's crate takes for its own section
+    /// (docs/dev/multi-game.md); a game's kind is an offset from here, and
+    /// kinds `20` to `63` are reserved for them.
+    pub const GAME_FIRST: u16 = 20;
     /// The test store; the one store wave 1 fills.
     pub const PROBE: u16 = 0x100;
 }

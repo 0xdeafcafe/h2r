@@ -1,0 +1,26 @@
+# Isolation's level content for Halo 2's engine, read by `h2 import halo3`
+# (docs/tools/h3/scenario.md). Every value here is authored for the level,
+# not read from the Halo 3 map.
+
+# The retail Halo 2 multiplayer level whose first starting location, netgame
+# flag and netgame equipment entry each converted one is written on, as for
+# Guardian. A dim, infested Covenant structure: Coagulation. It must be
+# extracted into the store (`h2 tags extract`).
+base = "coagulation"
+
+# Halo 2 fog, authored. Halo 3 draws Isolation's surfaces and sky under its
+# atmosphere's first setting (`skya` levels\multi\isolation\sky\isolation,
+# `flood_fog`: a dark amber colour (0.45, 0.376, 0.105), Mie multiplier 1.4,
+# bias 0.2, so a thick murk from the camera outward; all 49 clusters name it
+# through the palette entry `defaultatmosphere`; docs/tools/h3/objects.md,
+# "The sky's atmosphere"). The level geometry takes this fog instead: a
+# dense, sickly yellow-brown haze that closes in fast.
+[fog]
+color = [0.42, 0.37, 0.20]
+density = 0.45
+start = 10.0
+opaque = 90.0
+
+# The sky's fallback colour (`sky +0x34`), authored: a dim amber-grey.
+[sky]
+fallback_color = [0.40, 0.37, 0.28]

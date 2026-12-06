@@ -1,0 +1,171 @@
+//! The state a Halo 3 biped carries from tick to tick
+//! (docs/rewrites/h3-bipeds.md, "Saves, networking and determinism"), and
+//! its fixed little-endian layout in the world's `H3` section.
+
+use sim_world::{Reader, RestoreError, Writer};
+
+/// The motor's mode.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mode {
+    #[default]
+    Ground,
+    Airborne,
+    Dead,
+}
+
+impl Mode {
+    fn byte(self) -> u8 {
+        match self {
+            Mode::Ground => 0,
+            Mode::Airborne => 1,
+            Mode::Dead => 2,
+        }
+    }
+
+    fn from_byte(b: u8) -> Option<Mode> {
+        Some(match b {
+            0 => Mode::Ground,
+            1 => Mode::Airborne,
+            2 => Mode::Dead,
+            _ => return None,
+        })
+    }
+}
+
+/// The class of the landing the biped is in (the motor's halfword `+0x20`:
+/// none is `0xffff`, soft 0, hard 1; `0x82385230`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LandingKind {
+    #[default]
+    None,
+    Soft,
+    Hard,
+}
+
+impl LandingKind {
+    fn byte(self) -> u8 {
+        match self {
+            LandingKind::None => 0,
+            LandingKind::Soft => 1,
+            LandingKind::Hard => 2,
+        }
+    }
+
+    fn from_byte(b: u8) -> Option<LandingKind> {
+        Some(match b {
+            0 => LandingKind::None,
+            1 => LandingKind::Soft,
+            2 => LandingKind::Hard,
+            _ => return None,
+        })
+    }
+}
+
+/// Where the shields are in their stun and recharge.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Shields {
+    #[default]
+    Full,
+    Stunned,
+    Recharging,
+}
+
+impl Shields {
+    fn byte(self) -> u8 {
+        match self {
+            Shields::Full => 0,
+            Shields::Stunned => 1,
+            Shields::Recharging => 2,
+        }
+    }
+
+    fn from_byte(b: u8) -> Option<Shields> {
+        Some(match b {
+            0 => Shields::Full,
+            1 => Shields::Stunned,
+            2 => Shields::Recharging,
+            _ => return None,
+        })
+    }
+}
+
+/// One Halo 3 biped's state. A new biped stands on the ground with full
+/// shields ([`H3Object::standing`]); a save without the section starts
+/// every biped so.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct H3Object {
+    /// The object's salted handle.
+    pub handle: u32,
+    pub mode: Mode,
+    /// Whether the pills touch the ground.
+    pub grounded: bool,
+    pub crouching: bool,
+    pub airborne_ticks: u16,
+    pub landing_ticks: u16,
+    pub crouch_ticks: u16,
+    pub lunge_ticks: u16,
+    pub stun_ticks: u16,
+    pub recharge_ticks: u16,
+    pub shields: Shields,
+    /// The class of the landing in `landing_ticks`.
+    pub landing_kind: LandingKind,
+}
+
+impl H3Object {
+    /// A biped standing, on the ground, with full shields.
+    pub fn standing(handle: u32) -> Self {
+        H3Object { handle, grounded: true, ..Self::default() }
+    }
+
+    pub(crate) fn write(&self, w: &mut Writer) {
+        w.u32(self.handle);
+        w.u8(self.mode.byte());
+        w.u8(u8::from(self.grounded));
+        w.u8(u8::from(self.crouching));
+        w.u8(self.shields.byte());
+        for t in [
+            self.airborne_ticks,
+            self.landing_ticks,
+            self.crouch_ticks,
+            self.lunge_ticks,
+            self.stun_ticks,
+            self.recharge_ticks,
+        ] {
+            w.u16(t);
+        }
+        w.u8(self.landing_kind.byte());
+    }
+
+    pub(crate) fn read(r: &mut Reader<'_>) -> Result<Self, RestoreError> {
+        let corrupt = |what| RestoreError::Corrupt { kind: crate::store::KIND, what };
+        let handle = r.u32()?;
+        let mode = Mode::from_byte(r.u8()?).ok_or_else(|| corrupt("a mode of none"))?;
+        let flag = |b: u8| match b {
+            0 => Ok(false),
+            1 => Ok(true),
+            _ => Err(corrupt("a flag that is not 0 or 1")),
+        };
+        let grounded = flag(r.u8()?)?;
+        let crouching = flag(r.u8()?)?;
+        let shields = Shields::from_byte(r.u8()?).ok_or_else(|| corrupt("a shield state of none"))?;
+        let mut t = [0u16; 6];
+        for v in &mut t {
+            *v = r.u16()?;
+        }
+        let landing_kind = LandingKind::from_byte(r.u8()?).ok_or_else(|| corrupt("a landing kind of none"))?;
+        Ok(H3Object {
+            handle,
+            mode,
+            grounded,
+            crouching,
+            airborne_ticks: t[0],
+            landing_ticks: t[1],
+            crouch_ticks: t[2],
+            lunge_ticks: t[3],
+            stun_ticks: t[4],
+            recharge_ticks: t[5],
+            shields,
+            landing_kind,
+        })
+    }
+}

@@ -200,7 +200,7 @@ The biped's shape is the `bipd`'s `pill_shapes` (standing and crouching),
 | `+0xa0`, `+0x110` | forward, up | |
 | `+0xac` | adhesion scale | `bipd.ground_adhesion_velocity_scale` when above 0 |
 | `+0x14c` | gravity | the build's float argument (**S**: world gravity) |
-| `+0x154..+0x15c` | animation velocity | root motion of the playing animations (`0x820e1ce8` → `0x820e1da0`) × 30, × speed scale |
+| `+0x154..+0x15c` | animation velocity | root motion of the playing animations (`0x820e1ce8` → `0x822faf30` → `0x820e1da0`) × the animation's playback rate × 30, × speed scale (the ×30 is `0x822faf30`; [slice 7 note](2026-12-06-h3-bipeds-air-and-dead.md#findings-that-change-earlier-pages)) |
 | `+0x160` | ground acceleration | `4.8` (`0x82000a1c`) |
 | `+0x164` | air acceleration | 0 at the build; its later writer not traced |
 
@@ -466,7 +466,7 @@ order.
 |---|---|---|
 | `0x82022160` | `0.866` | ground contact: minimum `normal · up` |
 | `0x82000a1c` | `4.8` | ground acceleration |
-| `0x8202af7c` | `30` | root motion per frame to per second |
+| `0x8202af7c` | `30` | root motion per frame to per second (read at `0x822faf30`, times the playback rate `+0x14`) |
 | `0x82026484` | `1.5` | dash start speed cap |
 | `0x82024264` | `5` | dash end distance |
 | `0x82022518` | `0.3` | dash grace counter, seconds |
@@ -579,12 +579,14 @@ fields below, which Halo 2 has no byte for (`defs/unit.txt`, `group bipd`):
 
 | Halo 3 field | Halo 2 |
 |---|---|
-| `biped_flags_2` | `+0x264`, unnamed, the start of the character physics `0x001d6d00` reads (**S** that the bits agree) |
+| `biped_flags_2` | `+0x264`, `physics_flags` (bits 0 to 6 named as Halo 3's; bit 7 `suppress_ground_planes_on_bipeds` has no Halo 2 bit), the start of the character physics `0x001d6d00` reads (**S** that the bits agree) |
 | `climb_inflection_angle`, `airborne_reaction_time_scale`, `ground_adhesion_velocity_scale`, `gravity_scale` | none |
 | `flying_flags` | none |
 | `reanimation_morph_muffins` | none |
 | the leap block, the ground and foot fields `+0x480..+0x4dc` | none |
 
 Halo 2 keeps a model's damage information in `hlmt +0x60` (`0xf8` each,
-most fields unnamed in `defs/hlmt.txt`); the converted Halo 3 `hlmt`
+`new_damage_info` in `defs/hlmt.txt`, every typed field named); the converted Halo 3 `hlmt`
 (`h3convert::objects::hlmt_root_variants`) writes none.
+
+Slice 6 re-read the ground solve and its callees from the disassembly: [2026-12-06-h3-bipeds-ground-solve.md](2026-12-06-h3-bipeds-ground-solve.md). Where it differs from "Ground step" above, it is right.
