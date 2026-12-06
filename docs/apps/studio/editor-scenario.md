@@ -283,9 +283,12 @@ and saves one edit.
 
 ### New maps
 
-**File > New map...** asks for a name and a kind and builds a map that
-boots and plays at once: a derived package (`[base] derived = true`) in
-`<data>/maps/<name>/`. The agent API's `map.new` runs the same build
+**File > New scenario…** asks for the name, scenario kind and a starter
+template. Studio builds Halo 2 scenarios as a derived package that opens
+ready to play (`[base] derived = true`) in
+`<data>/maps/<name>/`.
+
+The agent API's `map.new` runs the same build
 ([agent-api.md](agent-api/agent-api.md), "New maps"). The build is the
 `starter_map` crate. The window runs it on a thread
 (`app/new_map.rs`) and opens the map when it is done.
@@ -558,6 +561,8 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   under the cursor; the Scene tab's Volumes group lists them and brings
   a picked one into view, and the inspector shows the box, its parent and
   what names it. A volume with a parent object is listed and not drawn.
+  **Link BSPs** adds a source-to-destination switch using the selected
+  world-space trigger. Existing switch records keep their indices.
   A selected world-space volume takes the gizmo: move, turn, and scale
   along each axis, each drag one undo step; the inspector edits its
   centre, size and (upright boxes) facing. The Volumes group's menu adds

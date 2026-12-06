@@ -1,7 +1,6 @@
-//! The look: a dark game-tool theme (neutral greys, one blue accent,
-//! small rounding, roomy spacing) and the bundled fonts, Inter for text
-//! and a Lucide subset for icons (`assets/fonts`, OFL and ISC licensed),
-//! and Dear ImGui's own ProggyVector for code.
+//! Studio uses layered graphite surfaces and a warm accent for focus.
+//! Studio bundles Inter for text, a Lucide subset for icons
+//! (`assets/fonts`, OFL and ISC licensed), and Dear ImGui's ProggyVector for code.
 //!
 //! The web build (feature `web` without `native`) takes this module with
 //! the pieces over native-only types left out, so much of it goes unused
@@ -19,7 +18,7 @@ use crate::play::LinkTone;
 /// framebuffer scale, so this stays crisp on HiDPI displays.
 pub const CAPTION_SIZE: f32 = 12.0;
 pub const FONT_SIZE: f32 = 15.0;
-pub const TITLE_SIZE: f32 = 18.0;
+pub const TITLE_SIZE: f32 = 20.0;
 
 /// The command palette's preferred width and visible result rows.
 pub const PALETTE_WIDTH: f32 = 744.0;
@@ -68,7 +67,7 @@ pub const TERMINAL_SYMBOLS: &[(u32, u32)] = &[
 
 /// The 16-bit codepoints outside [`TERMINAL_SYMBOLS`], as inclusive ranges.
 /// Every window's padding; popups take it back from a bar that pushed its own.
-pub const WINDOW_PADDING: [f32; 2] = [10.0, 8.0];
+pub const WINDOW_PADDING: [f32; 2] = [14.0, 10.0];
 
 pub fn terminal_symbol_excludes() -> Vec<(u32, u32)> {
     let mut out = Vec::new();
@@ -193,12 +192,12 @@ const fn rgba(r: u8, g: u8, b: u8, a: f32) -> [f32; 4] {
     [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, a]
 }
 
-pub const BG: [f32; 4] = rgb(24, 25, 28);
-pub const PANEL: [f32; 4] = rgb(30, 31, 35);
-pub const RAISED: [f32; 4] = rgb(42, 44, 50);
-pub const TEXT: [f32; 4] = rgb(222, 224, 228);
-pub const STATUS_BG: [f32; 4] = rgb(19, 20, 23);
-pub const RULE: [f32; 4] = rgb(48, 50, 56);
+pub const BG: [f32; 4] = rgb(20, 20, 23);
+pub const PANEL: [f32; 4] = rgb(31, 32, 36);
+pub const RAISED: [f32; 4] = rgb(44, 46, 51);
+pub const TEXT: [f32; 4] = rgb(242, 240, 235);
+pub const STATUS_BG: [f32; 4] = rgb(20, 20, 23);
+pub const RULE: [f32; 4] = rgb(61, 61, 67);
 
 /// An image drawn as it is: no tint.
 pub const IMAGE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
@@ -376,9 +375,14 @@ pub fn volume_color(kind: scenario_edit::volumes::VolumeKind) -> [f32; 3] {
 pub const VOLUME_SELECTED: [f32; 3] = [1.0, 1.0, 1.0];
 
 /// The accent (selection, active tabs, gizmo-adjacent highlights).
-pub const ACCENT: [f32; 4] = rgb(56, 132, 230);
+pub const ACCENT: [f32; 4] = rgb(249, 183, 142);
+pub const ACTIVE_CONTROL: [f32; 4] = rgb(69, 52, 48);
+pub const PRIMARY_ACTION: [f32; 4] = rgb(249, 183, 142);
+pub const PRIMARY_ACTION_HOVER: [f32; 4] = rgb(255, 203, 169);
+pub const PRIMARY_ACTION_PRESS: [f32; 4] = rgb(219, 151, 110);
+pub const PRIMARY_ACTION_TEXT: [f32; 4] = rgb(40, 27, 24);
 /// Muted text.
-pub const DIM: [f32; 4] = rgb(140, 145, 155);
+pub const DIM: [f32; 4] = rgb(174, 173, 180);
 /// Errors in the log and status bar.
 pub const ERROR: [f32; 4] = rgb(235, 96, 88);
 /// Passing checks.
@@ -387,9 +391,7 @@ pub const OK: [f32; 4] = rgb(110, 200, 125);
 pub const WARN: [f32; 4] = rgb(230, 180, 80);
 /// The bar between the menu and the frame.
 pub const BAR: f32 = 36.0;
-pub const BAR_BG: [f32; 4] = rgb(30, 31, 35);
-pub const BAR_SPACING: f32 = 8.0;
-pub const BAR_BUTTON: f32 = 30.0;
+pub const BAR_BG: [f32; 4] = rgb(25, 25, 29);
 pub const LIVE_FRAME: f32 = 2.0;
 /// The status bar height in points.
 pub const STATUS_BAR: f32 = 26.0;
@@ -414,7 +416,7 @@ pub fn link_colour(tone: LinkTone) -> [f32; 4] {
     match tone {
         LinkTone::Idle => DIM,
         LinkTone::Notice => rgb(224, 190, 116),
-        LinkTone::View => rgb(120, 175, 243),
+        LinkTone::View => ACCENT,
         LinkTone::Live => OK,
         LinkTone::Warn => WARN,
         LinkTone::Error => ERROR,
@@ -546,51 +548,6 @@ pub fn link_badge(ui: &Ui, tone: LinkTone, text: &str) {
     ui.dummy(size);
 }
 
-pub enum TransportIcon {
-    Play,
-    Stop,
-    Pause,
-    Step,
-}
-
-pub fn transport_button(ui: &Ui, icon: TransportIcon, tooltip: &str) -> bool {
-    let clicked = ui.button_with_size(format!("##{tooltip}"), [BAR_BUTTON, ui.frame_height()]);
-    let min = ui.item_rect_min();
-    let max = ui.item_rect_max();
-    let [x, y] = [(min[0] + max[0]) * 0.5, (min[1] + max[1]) * 0.5];
-    let colour = ui.style_color(StyleColor::Text);
-    let dl = ui.get_window_draw_list();
-    let rect = |x0, x1| {
-        dl.add_rect([x + x0, y - 5.0], [x + x1, y + 5.0], colour)
-            .filled(true)
-            .build();
-    };
-    let triangle = |dx| {
-        dl.add_triangle(
-            [x - 4.0 + dx, y - 5.0],
-            [x + 5.0 + dx, y],
-            [x - 4.0 + dx, y + 5.0],
-            colour,
-        )
-        .filled(true)
-        .build();
-    };
-    match icon {
-        TransportIcon::Play => triangle(0.0),
-        TransportIcon::Stop => rect(-5.0, 5.0),
-        TransportIcon::Pause => {
-            rect(-5.0, -2.0);
-            rect(2.0, 5.0);
-        }
-        TransportIcon::Step => {
-            triangle(-1.5);
-            rect(4.0, 6.0);
-        }
-    }
-    ui.set_item_tooltip(tooltip);
-    clicked
-}
-
 /// Apply the theme to a style.
 pub fn apply(style: &mut Style) {
     // Field descriptions and reference paths open on a deliberate hover.
@@ -604,8 +561,8 @@ pub fn apply(style: &mut Style) {
     // Shape and spacing.
     style.set_window_rounding(4.0);
     style.set_child_rounding(3.0);
-    style.set_frame_rounding(3.0);
-    style.set_popup_rounding(4.0);
+    style.set_frame_rounding(5.0);
+    style.set_popup_rounding(8.0);
     style.set_scrollbar_rounding(6.0);
     style.set_grab_rounding(3.0);
     style.set_tab_rounding(3.0);
@@ -615,7 +572,7 @@ pub fn apply(style: &mut Style) {
     style.set_tab_border_size(0.0);
     style.set_window_padding(WINDOW_PADDING);
     style.set_frame_padding([8.0, 5.0]);
-    style.set_item_spacing([8.0, 6.0]);
+    style.set_item_spacing([8.0, 7.0]);
     style.set_item_inner_spacing([6.0, 4.0]);
     style.set_indent_spacing(16.0);
     style.set_scrollbar_size(12.0);
@@ -623,40 +580,38 @@ pub fn apply(style: &mut Style) {
     style.set_window_title_align([0.0, 0.5]);
     style.set_docking_separator_size(3.0);
 
-    // Colours: near-black panels, slightly lighter frames, one accent.
-    let frame_hover = rgb(52, 55, 62);
-    let frame_active = rgb(62, 66, 75);
-    let accent_dim = rgba(56, 132, 230, 0.55);
-    let accent_soft = rgba(56, 132, 230, 0.30);
+    let frame_hover = rgb(53, 55, 62);
+    let accent_dim = faded(ACCENT, 0.42);
+    let accent_soft = faded(ACCENT, 0.16);
     use StyleColor as C;
     for (c, v) in [
         (C::Text, TEXT),
-        (C::TextDisabled, rgb(105, 110, 120)),
+        (C::TextDisabled, DIM),
         (C::WindowBg, PANEL),
         (C::ChildBg, rgba(0, 0, 0, 0.0)),
-        (C::PopupBg, rgb(34, 35, 40)),
+        (C::PopupBg, rgb(37, 39, 44)),
         (C::Border, RULE),
         (C::BorderShadow, rgba(0, 0, 0, 0.0)),
         (C::FrameBg, RAISED),
         (C::FrameBgHovered, frame_hover),
-        (C::FrameBgActive, frame_active),
+        (C::FrameBgActive, ACTIVE_CONTROL),
         (C::TitleBg, BG),
         (C::TitleBgActive, BG),
         (C::TitleBgCollapsed, BG),
-        (C::MenuBarBg, rgb(20, 21, 24)),
+        (C::MenuBarBg, STATUS_BG),
         (C::ScrollbarBg, rgba(0, 0, 0, 0.0)),
-        (C::ScrollbarGrab, rgb(58, 61, 68)),
-        (C::ScrollbarGrabHovered, rgb(74, 78, 88)),
-        (C::ScrollbarGrabActive, rgb(90, 95, 106)),
+        (C::ScrollbarGrab, RULE),
+        (C::ScrollbarGrabHovered, frame_hover),
+        (C::ScrollbarGrabActive, DIM),
         (C::CheckMark, ACCENT),
         (C::SliderGrab, ACCENT),
-        (C::SliderGrabActive, rgb(90, 156, 240)),
+        (C::SliderGrabActive, TEXT),
         (C::Button, RAISED),
         (C::ButtonHovered, frame_hover),
-        (C::ButtonActive, accent_dim),
+        (C::ButtonActive, ACTIVE_CONTROL),
         (C::Header, accent_soft),
-        (C::HeaderHovered, rgba(56, 132, 230, 0.40)),
-        (C::HeaderActive, accent_dim),
+        (C::HeaderHovered, faded(ACCENT, 0.22)),
+        (C::HeaderActive, faded(ACCENT, 0.28)),
         (C::Separator, RULE),
         (C::SeparatorHovered, accent_dim),
         (C::SeparatorActive, ACCENT),
@@ -674,9 +629,9 @@ pub fn apply(style: &mut Style) {
         (C::DockingEmptyBg, BG),
         (C::TableHeaderBg, RAISED),
         (C::TableBorderStrong, RULE),
-        (C::TableBorderLight, rgb(38, 40, 45)),
+        (C::TableBorderLight, rgb(46, 47, 53)),
         (C::TableRowBg, rgba(0, 0, 0, 0.0)),
-        (C::TableRowBgAlt, rgba(255, 255, 255, 0.02)),
+        (C::TableRowBgAlt, faded(TEXT, 0.025)),
         (C::TextSelectedBg, accent_soft),
         (C::NavCursor, ACCENT),
         (C::ModalWindowDimBg, rgba(0, 0, 0, 0.55)),
@@ -691,9 +646,10 @@ pub fn faded(colour: [f32; 4], alpha: f32) -> [f32; 4] {
     [r, g, b, a * alpha.clamp(0.0, 1.0)]
 }
 
-/// A labelled rule, shared by inspector and library sections.
+/// A compact heading shared by inspectors and library sections.
 pub fn section(ui: &Ui, label: impl AsRef<str>) {
-    ui.separator_with_text(label.as_ref());
+    let _bold = BOLD_FONT.with(|font| font.get()).map(|font| ui.push_font(font));
+    ui.text(label.as_ref());
 }
 
 pub fn empty_card(ui: &Ui, fonts: &Fonts, title: &str, contents: impl FnOnce()) {
@@ -746,6 +702,19 @@ pub fn panel_body_above(ui: &Ui, id: &str, reserve: f32, body: impl FnOnce()) {
     let height = (ui.content_region_avail()[1] - reserve)
         .max(ui.text_line_height_with_spacing() * 4.0);
     ui.child_window(id).size([0.0, height]).build(ui, body);
+}
+
+/// Two panes side by side that take the whole height left in the panel
+/// and scroll on their own (the tag sheet's form and its aside): `body`
+/// draws pane 0, `width` wide, then pane 1, which takes the rest. One
+/// point short of the height left, so the panel itself never scrolls and
+/// lays its scrollbar over the right pane.
+pub fn side_by_side(ui: &Ui, ids: [&str; 2], width: f32, mut body: impl FnMut(usize)) {
+    let height = (ui.content_region_avail()[1] - 1.0)
+        .max(ui.text_line_height_with_spacing() * 8.0);
+    ui.child_window(ids[0]).size([width, height]).build(ui, || body(0));
+    ui.same_line();
+    ui.child_window(ids[1]).size([0.0, height]).build(ui, || body(1));
 }
 
 /// A pane that scrolls on its own beside others in one panel (the
@@ -878,9 +847,9 @@ pub mod icon {
 // ---- Origin badges (V3) ----
 
 /// A tag's origin badge: none is the retail disc.
-pub const BADGE_DISC: [f32; 4] = rgb(140, 145, 155);
+pub const BADGE_DISC: [f32; 4] = DIM;
 /// Edited by the project.
-pub const BADGE_PROJECT: [f32; 4] = rgb(56, 132, 230);
+pub const BADGE_PROJECT: [f32; 4] = ACCENT;
 /// Added by a package.
 pub const BADGE_PACKAGE: [f32; 4] = rgb(176, 130, 230);
 

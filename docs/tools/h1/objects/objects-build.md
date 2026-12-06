@@ -91,7 +91,7 @@ turn-off by the named function's export, data an identity or linear function
 over Halo 1's bounds. Each attachment names its output's export. Tests:
 `object_functions_disc.rs`.
 
-The case table (weapon sources 6, 9, 15 and 16, object source 0, two-step waves), the periodic-function mapping and their tests: [reference](notes/2026-12-05-objects-build-reference.md#functions-and-what-they-scale).
+The case table (weapon sources 6, 9, 15 to 18, object source 0, two-step waves), the periodic-function mapping and their tests: [reference](notes/2026-12-05-objects-build-reference.md#functions-and-what-they-scale).
 
 ### Model chain
 
@@ -179,6 +179,7 @@ and checks Coagulation's trigger and barrel layouts.
 | Item | State | Where |
 |---|---|---|
 | Weapon source 9 (overheated) | no proven H2 import name, stays an error | `functions::input_import` |
+| Weapon sources 17, 18 (Halo PC's firing on) | import the rate of fire; `haloce.exe`'s gate (rounds, overheat, reload) not carried and its code not checked here | `functions::weapon_import` |
 | Wave functions beyond two steps, scaled periods, wobble, invert, map-to, threshold | named refusals | `functions::two_steps`, `functions::periodic` |
 | H1's wave table equal to H2's, per-object phase | unverified | `halo1_wave_table_is_halo2s` |
 | `coll` BSP leading word | node index, engine use unknown | `coll::convert_collision` |

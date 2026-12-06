@@ -27,7 +27,7 @@ pub struct Interact;
 
 const CLIP: &str = r#"{"kind":"placements|element|block|field|tag|text|null","summary":"string|null","text":"string|null (what the system clipboard holds)","clip":"object|null (the clip as JSON: placements carry their entries' bytes as hex)"}"#;
 const DID: &str = r#"{"did":"[string] (the status lines)","clipboard":"the clipboard.get reply"}"#;
-const SOURCE: &str = r#"{"what":"selection|placements|field|element|tag|text","placements?":"[{block,index}]","tag?":"string (a tag of the open map; for what=tag, tag:<group>:<path>)","path?":"string (a field's path, or an element's: parts[1])","text?":"string"}"#;
+const SOURCE: &str = r#"{"what":"selection|placements|field|fields|element|tag|text","placements?":"[{block,index}]","tag?":"string (a tag of the open map; for what=tag, tag:<group>:<path>)","path?":"string (a field's path, or an element's: parts[1]; for what=fields the element's, empty for the root)","names?":"[string] (what=fields: the field names to copy)","text?":"string"}"#;
 const DROP: &str = r#"{"payload":"{tag: \"tag:<group>:<path>\"} | {files: [path]} | {element: {tag,path}} | {placements: [{block,index}]}","target":"{field: {tag,path}} | {viewport: [x,y,z]} | {list: {tag,path}} | {element: {tag,path}} | {placement: {block,index}} | {layer: id} | {window: {package?}}","discard?":"boolean (a dropped map or variant may replace unsaved edits)"}"#;
 
 impl Provider for Interact {
@@ -54,7 +54,7 @@ impl Provider for Interact {
             ),
             def(
                 m::CLIPBOARD_COPY,
-                "Copy (Cmd+C): the selected placements or the ones named (they become the selection), a field's value (a list field: every element), one list element, a tag's path, or text. Nothing is edited",
+                "Copy (Cmd+C): the selected placements or the ones named (they become the selection), a field's value (a list field: every element), several fields of one element (`what: fields`: `path` is the element, `names` the fields; each keeps its relative path, label, kind and value), one list element, a tag's path, or text. Nothing is edited",
                 SOURCE,
                 DID,
                 r#"{"what":"placements","placements":[{"block":"starting_locations","index":0}]}"#,
@@ -68,8 +68,8 @@ impl Provider for Interact {
             ),
             def(
                 m::CLIPBOARD_PASTE,
-                "Paste (Cmd+V), one undo step. `to: cursor` (the default) puts placements into the level with their middle at `at` (else where the cursor last met the level, else the camera's focus), their layout kept, and selects them; a tag's path places that tag. `to: field` sets the field at `path` from a value, text or a tag's path, or appends copied elements to a list field. `to: element` inserts copied elements before `path` (parts[1]). `text` is the system clipboard's text: text this clipboard did not put there becomes the clip first. REFUSED with the reason when the clip does not fit",
-                r#"{"to?":"cursor|field|element","at?":"[x,y,z]","tag?":"string","path?":"string","text?":"string"}"#,
+                "Paste (Cmd+V), one undo step. `to: cursor` (the default) puts placements into the level with their middle at `at` (else where the cursor last met the level, else the camera's focus), their layout kept, and selects them; a tag's path places that tag. `to: field` sets the field at `path` from a value, text or a tag's path, or appends copied elements to a list field. `to: element` inserts copied elements before `path` (parts[1]). `to: fields` pastes copied fields onto the element at `path` (empty for the root), matched by name and kind, else label and kind, as one undo step; `review: true` edits nothing and returns the review (`changes` old to new, `unchanged`, `skipped` with reasons). `text` is the system clipboard's text: text this clipboard did not put there becomes the clip first. REFUSED with the reason when the clip does not fit",
+                r#"{"to?":"cursor|field|element|fields","at?":"[x,y,z]","tag?":"string","path?":"string","text?":"string","review?":"boolean (to=fields: return the review, edit nothing)"}"#,
                 DID,
                 r#"{"at":[1,2,3]}"#,
             ),
@@ -213,6 +213,15 @@ fn source(app: &mut App, p: &P) -> Result<Source, RpcError> {
             let (tag, path) = tag_path(app, p.0, "element")?;
             Source::Element { tag, path }
         }
+        "fields" => {
+            let (tag, element) = tag_path(app, p.0, "fields")?;
+            let names = p
+                .get("names")
+                .and_then(Value::as_array)
+                .and_then(|a| a.iter().map(|n| n.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>())
+                .ok_or_else(|| bad("names: expected [field name]"))?;
+            Source::Fields { tag, element, names }
+        }
         "tag" => {
             let tag = p.str("tag")?;
             Source::Tag(if tag.starts_with("tag:") {
@@ -224,7 +233,7 @@ fn source(app: &mut App, p: &P) -> Result<Source, RpcError> {
         "text" => Source::Text(p.str("text")?.to_owned()),
         other => {
             return Err(bad(format!(
-                "what: no {other:?} (selection, placements, field, element, tag, text)"
+                "what: no {other:?} (selection, placements, field, fields, element, tag, text)"
             )));
         }
     })
@@ -243,7 +252,19 @@ fn paste(app: &mut App, p: &P) -> Reply {
             let (tag, path) = tag_path(app, p.0, "element")?;
             PasteTo::Element { tag, path }
         }
-        other => return Err(bad(format!("to: no {other:?} (cursor, field, element)"))),
+        "fields" => {
+            no_target(app)?;
+            let (tag, element) = tag_path(app, p.0, "fields")?;
+            let system = p.opt_str("text")?.map(str::to_owned);
+            if p.get("review").and_then(Value::as_bool).unwrap_or(false) {
+                let plan = app
+                    .fields_review(tag, &element, system.as_deref())
+                    .map_err(|why| err(code::REFUSED, why))?;
+                return Ok(json!({"review": plan.to_json(), "clipboard": clipboard(app)}));
+            }
+            PasteTo::Fields { tag, element }
+        }
+        other => return Err(bad(format!("to: no {other:?} (cursor, field, element, fields)"))),
     };
     let system = p.opt_str("text")?.map(str::to_owned);
     clip(app, ClipAction::Paste { to, system }, true)

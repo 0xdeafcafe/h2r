@@ -1,6 +1,9 @@
 //! The bottom Console shares the PTY, job selection and form across scopes.
 //! Each scope docks its own window. See docs/apps/studio/studio-console.md.
+//! The Rush chat (`chat`) is a second PTY in the same pane, closed until
+//! View > Rush chat opens it (docs/apps/studio/studio-rush-chat.md).
 
+mod chat;
 mod completion;
 mod form;
 mod log;
@@ -36,11 +39,33 @@ pub(super) struct ConsoleUi {
     focus: u8,
     log: log::Stream,
     form: form::Form,
+    chat: chat::Chat,
+    /// With the chat open: whether its tab, not the Shell's, is shown.
+    chat_shown: bool,
 }
 
 impl ConsoleUi {
     pub fn keyboard_active(&self) -> bool {
         self.shell_focused || self.form.active()
+    }
+
+    pub fn chat_open(&self) -> bool {
+        self.chat.is_open()
+    }
+
+    /// Open the Rush chat and show its tab.
+    pub fn open_chat(&mut self) {
+        self.chat.open();
+        self.chat_shown = true;
+        self.selected = None;
+        self.reveal = None;
+        self.focus = 3;
+    }
+
+    /// Close the Rush chat's view. Its session keeps running.
+    pub fn close_chat(&mut self) {
+        self.chat.close();
+        self.chat_shown = false;
     }
 
     pub fn shortcut(&mut self, ui: &Ui) -> bool {
@@ -83,6 +108,7 @@ impl ConsoleUi {
             self.draw(ui, app, fonts);
         });
         self.terminal.end_hidden_drag(ui);
+        self.chat.end_hidden_drag(ui);
         // The modal keeps the same parent ID when an API call changes scope.
         if let Some(id) = self.form.draw(ui, app) {
             self.selected = Some(id);
@@ -141,11 +167,46 @@ impl ConsoleUi {
         theme::panel_pane(ui, "##console-view", 0.0, WindowFlags::empty(), || {
             if let Some(job) = rows.iter().find(|job| job["id"].as_u64() == self.selected) {
                 self.log.draw(ui, app, job, &mut self.reveal, fonts);
+                return;
+            }
+            // The tabs show only while the chat is open: closed, the
+            // Console is the Shell as it always was.
+            if self.chat.is_open() {
+                self.chat_tabs(ui, app);
+            }
+            if self.chat.is_open() && self.chat_shown {
+                let _font = ui.push_font(fonts.terminal);
+                self.chat.draw(ui, app);
+                self.shell_focused = self.chat.focused();
             } else {
                 let _font = ui.push_font(fonts.terminal);
                 self.terminal.draw(ui, app);
                 self.shell_focused = self.terminal.focused();
             }
         });
+    }
+
+    /// Shell | Chat, New chat and Close chat over the terminal.
+    fn chat_tabs(&mut self, ui: &Ui, app: &mut App) {
+        use super::controls;
+        let at = usize::from(self.chat_shown);
+        if let Some(i) = controls::segmented(ui, &["Shell", "Chat"], "console-chat-tabs", at) {
+            self.chat_shown = i == 1;
+        }
+        ui.same_line();
+        if controls::action(ui, "New chat", "console-chat-new") {
+            self.chat.new_chat(app);
+            self.chat_shown = true;
+        }
+        if ui.is_item_hovered() {
+            ui.tooltip_text("Start a new Rush session. The current one keeps running in Rush.");
+        }
+        ui.same_line();
+        if controls::action(ui, "Close chat", "console-chat-close") {
+            self.close_chat();
+        }
+        if ui.is_item_hovered() {
+            ui.tooltip_text("Close the chat view. The Rush session keeps running.");
+        }
     }
 }

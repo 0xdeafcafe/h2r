@@ -123,7 +123,11 @@ fn open(app: &mut App, p: &P) -> Reply {
             format!("scope: {s:?} is not level or repository"),
         ));
     }
-    let scope = frame::scope_for(&app.frame.chain, app.loaded_map(), ask);
+    let scope = frame::scope_for(
+        &app.frame.chain,
+        app.loaded_map(),
+        ask.or_else(|| app.frame.repository.then_some("repository")),
+    );
     let link = Link {
         address,
         lens: lens.to_owned(),
@@ -131,6 +135,7 @@ fn open(app: &mut App, p: &P) -> Reply {
         scope,
     };
     let hopped = app.frame.chain.hop(link);
+    app.frame.home = false;
     let i = app.frame.chain.cursor.unwrap_or(0);
     let l = &app.frame.chain.links[i];
     Ok(json!({"hopped": hopped, "cursor": i, "link": link_json(i, l, Some(&*ix))}))
@@ -179,7 +184,7 @@ fn layout(app: &mut App, p: &P) -> Reply {
             _ => Some(frame::Drawer::parse(d).ok_or_else(|| {
                 err(
                     code::INVALID_PARAMS,
-                    format!("drawer: {d:?} is not library, patches, problems, generate, console or \"\""),
+                    format!("drawer: {d:?} is not library, map-tags, patches, problems, generate, console or \"\""),
                 )
             })?),
         };

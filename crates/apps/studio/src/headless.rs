@@ -755,10 +755,7 @@ mod tests {
         assert!(h.studio.play.play.live_edits);
     }
 
-    /// docs/apps/studio/frame.md: nothing docks. A tool with an editor of
-    /// its own (variants, playlists, screens, HUD, textures) draws its three
-    /// panels in the Bench, left to right, in the same three regions
-    /// whichever tool it is.
+    /// Dedicated editor workspaces use the same three regions.
     #[test]
     fn the_default_layout_places_every_window() {
         use crate::ToolKind;
@@ -790,7 +787,35 @@ mod tests {
     }
 
     #[test]
-    fn the_toolbar_has_icon_buttons_and_snap_steps_in_one_popover() {
+    fn map_panels_dock_on_either_side_and_the_repository_keeps_the_map() {
+        let Some((_turn, mut h)) = headless() else { return };
+        let source = crate::app::map_cards_tests::Temp::new("workspace-panels");
+        let path = source.0.join("invented.map");
+        std::fs::write(&path, fixture::fixture()).unwrap();
+        let mut app = App::new();
+        app.set_data_root(source.0.join("data"));
+        app.dispatch(Action::OpenSource(path));
+        h.frames(&mut app, 4).unwrap();
+        let before = h.scene.find("win:viewport").unwrap().0;
+        app.frame.drawer = Some(crate::app::frame::Drawer::MapTags);
+        h.frames(&mut app, 2).unwrap();
+        assert!(h.studio.map_tags.shown().iter().any(|tag| tag.starts_with("tag:scnr:")));
+        app.frame.drawer = None;
+        app.frame.panels[1].browser_on_right = true;
+        h.frames(&mut app, 2).unwrap();
+        let after = h.scene.find("win:viewport").unwrap().0;
+        assert!(after[0] > before[0]);
+        app.frame.panels[1].browser_hidden = true;
+        h.frames(&mut app, 2).unwrap();
+        assert!(h.scene.find("win:viewport").is_err());
+        app.frame.repository = true;
+        h.frames(&mut app, 2).unwrap();
+        assert!(h.scene.find("win:here-library").is_ok());
+        assert_eq!(app.loaded_map(), Some("invented"));
+    }
+
+    #[test]
+    fn the_toolbar_has_labelled_tools_and_snap_steps_in_one_popover() {
         let Some((_turn, mut h)) = headless() else { return };
         let source = crate::app::map_cards_tests::Temp::new("toolbar");
         let path = source.0.join("invented.map");
@@ -799,7 +824,7 @@ mod tests {
         app.set_data_root(source.0.join("data"));
         app.dispatch(Action::OpenSource(path));
         let steps = crate::script::parse(
-            "click Rotate (E); click ##Snap; click ##Grid step; click Combo>1; click ##Angle step; click Combo>45°",
+            "click ###Rotate; click ###toolbar-more; click ##Snap; click ##Grid step; click Combo>1; click ##Angle step; click Combo>45°",
         )
         .unwrap();
         crate::probe::want(crate::script::labels(crate::script::targets(&steps)));
@@ -813,6 +838,35 @@ mod tests {
         assert_eq!((snap.grid_step, snap.angle_step), (1.0, 45.0));
     }
 
+    #[test]
+    fn the_viewport_mesh_tools_apply_an_extrude_to_the_open_bsp() {
+        use crate::app::bsp_areas::AreaAction;
+        use crate::script::{Button, Step};
+        use geometry_edit::mesh_edit::{MeshOp, SelectMode};
+
+        let Some((_turn, mut h)) = headless() else { return };
+        let source = crate::app::map_cards_tests::Temp::new("viewport-mesh-tools");
+        let path = source.0.join("invented.map");
+        std::fs::write(&path, fixture::fixture_with_textured_bsp()).unwrap();
+        let mut app = App::new();
+        app.set_data_root(source.0.join("data"));
+        app.dispatch(Action::OpenSource(path));
+        let target = app.bsp_groups()[0].clusters[0].target;
+        app.dispatch(Action::Area(AreaAction::Edit(target)));
+        let click = |label: &str| Step::Click(label.into(), Button::Left);
+        h.frames(&mut app, 4).unwrap();
+        h.step(&mut app, &click("###viewport-mesh-Face")).unwrap();
+        let mesh = app.modeling.session.mesh(target).unwrap();
+        assert_eq!(mesh.selection().mode(), SelectMode::Face);
+        let original = mesh.vert_count();
+        for action in crate::app::modeling::step(target, vec![MeshOp::SelectAll]) {
+            app.dispatch(action);
+        }
+        h.frames(&mut app, 2).unwrap();
+        h.step(&mut app, &click("###viewport-mesh-Extrude")).unwrap();
+        assert!(app.modeling.session.mesh(target).unwrap().vert_count() > original);
+    }
+
     /// The own game's start switches the viewport to the live picture.
     #[test]
     fn the_viewport_switches_to_game_when_the_own_game_starts() {
@@ -823,6 +877,7 @@ mod tests {
         let mut app = App::new();
         app.set_data_root(source.0.join("data"));
         app.dispatch(Action::OpenSource(path));
+        app.frame.world.asked = crate::app::world::Source::Draft;
         h.frames(&mut app, 12).unwrap();
         assert!(!h.studio.level_shows_game());
         app.preview.focus_game = true;
@@ -1026,7 +1081,8 @@ mod tests {
         app.dispatch(Action::OpenSource(map));
         // The ids of `theme::panel_body` and `theme::bounded_list` callers
         // (and the empty card).
-        const ALLOWED: [&str; 16] = [
+        const ALLOWED: [&str; 17] = [
+            "viewport-placement-picker",
             "##outliner-body",
             // The script editor's text scrolls on its own, as an editor does.
             "##rules-body",
@@ -1518,6 +1574,7 @@ mod tests {
         pick_disc_blaster(&mut h, &mut app, Button::Left);
         h.frames(&mut app, 2).unwrap();
         assert_eq!(app.tags.selected, Some(tag_tests::weap_id()));
+        h.step(&mut app, &click("Edit only example")).unwrap();
         h.step(&mut app, &click("Flags")).unwrap();
         h.step(&mut app, &click("Quiet##b1")).unwrap();
         h.frames(&mut app, 2).unwrap();
@@ -1603,6 +1660,7 @@ mod tests {
                 .collect()
         };
         let bytes_at = |app: &App, at: u32, n: u32| app.tags.read(weap, at, n).unwrap();
+        h.step(&mut app, &click("Edit only example")).unwrap();
 
         // An enum: its named values, one picked.
         h.step(&mut app, &click("Auto##choose")).unwrap();
@@ -1630,8 +1688,7 @@ mod tests {
         // again.
         // The header's left end: the element's title shares its row.
         h.step(&mut app, &click("Parts@8,8")).unwrap();
-        h.step(&mut app, &click("...##more")).unwrap();
-        h.step(&mut app, &click("Pick...##ref-pick")).unwrap();
+        h.step(&mut app, &click("Choose tag...##ref-pick")).unwrap();
         let item = api
             .call(&mut app, m::TAG_CHOICES, serde_json::json!({"tag": id, "path": "parts[0].item"}))
             .unwrap();
@@ -1641,8 +1698,7 @@ mod tests {
         let none = bytes_at(&app, tag_tests::PARTS, 8);
         assert_eq!(none[..4], map::FourCC(*b"itmc").as_u32().to_le_bytes(), "No tag keeps the kind");
         assert_eq!(none[4..], u32::MAX.to_le_bytes());
-        h.step(&mut app, &click("...##more")).unwrap();
-        h.step(&mut app, &click("Pick...##ref-pick")).unwrap();
+        h.step(&mut app, &click("Choose tag...##ref-pick")).unwrap();
         h.step(&mut app, &click("objects\\test\\kit##pick-t0")).unwrap();
         assert_eq!(bytes_at(&app, tag_tests::PARTS + 4, 4), fixture::id(3).0.to_le_bytes());
 
@@ -1742,6 +1798,7 @@ mod tests {
         let drawn = |h: &Headless| -> Vec<String> {
             h.studio.tags.panel.drawn.iter().map(|d| d.path.clone()).collect()
         };
+        h.step(&mut app, &click("Edit only example")).unwrap();
         // The bar opens on the list's first element, named on the
         // element drop-down.
         assert!(!drawn(&h).iter().any(|p| p.starts_with("parts[")), "folded at first");
@@ -1759,8 +1816,6 @@ mod tests {
         let open = drawn(&h);
         assert!(open.contains(&"parts[1].item".to_owned()), "{open:?}");
         assert!(!open.iter().any(|p| p.starts_with("parts[0]")), "one element shown");
-        assert!(h.scene.items.iter().any(|i| i.label == "Delete all##clear"));
-
         h.step(&mut app, &click("Open alone##alone1")).unwrap();
         assert_eq!(app.nav_location().element.as_deref(), Some("parts[1]"));
         assert_eq!(drawn(&h), ["parts[1].item", "parts[1].value"]);
@@ -1772,6 +1827,39 @@ mod tests {
         h.frames(&mut app, 3).unwrap();
         assert_eq!(drawn(&h), ["parts[1].item", "parts[1].value"], "Back restores the element");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn block_toolbar_copies_reorders_and_pastes_into_an_empty_list() {
+        use crate::app::tag_tests;
+        use crate::script::{Button, Step};
+        let Some((_turn, mut h)) = tags_headless() else { return };
+        let dir = crate::app::shell_tests::Temp::new("block-toolbar");
+        let (mut app, ..) = tag_tests::app(&dir.0);
+        h.frames(&mut app, 4).unwrap();
+        pick_disc_blaster(&mut h, &mut app, Button::Left);
+        h.frames(&mut app, 2).unwrap();
+        let click = |label: &str| Step::Click(label.into(), Button::Left);
+        for label in ["Edit only example", "Parts@8,8", "Copy / Paste##block-clipboard", "Copy block"] {
+            h.step(&mut app, &click(label)).unwrap();
+        }
+        let values = |app: &App| {
+            let tag = tag_tests::weap_id();
+            let fields = crate::app::tag_api::read_tag(&app.tags, tag).unwrap();
+            fields["fields"]["parts"].clone()
+        };
+        let original = values(&app);
+        assert!(original.is_array(), "{original:?}");
+        h.step(&mut app, &click("Move down")).unwrap();
+        assert_ne!(values(&app), original);
+        assert_eq!(app.tag_fields.form.element(tag_tests::weap_id(), "parts"), 1);
+        app.dispatch(Action::Undo);
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!(values(&app), original);
+        h.step(&mut app, &click("More##block-actions")).unwrap();
+        h.step(&mut app, &click("Delete all##clear")).unwrap();
+        h.step(&mut app, &click("Paste##paste-empty")).unwrap();
+        assert_eq!(values(&app), original);
     }
 
     /// The Tags header says how a change reaches the game in each link
@@ -2012,22 +2100,13 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(app.session.selected_volume(), Some(1));
         assert_eq!(app.session.selected(), None);
-        // The pick opens the Volumes group and scrolls its row into view.
-        let scene: Vec<&str> = h
-            .scene
-            .items
-            .iter()
-            .filter(|i| i.window.contains("###outliner"))
-            .map(|i| i.label.as_str())
-            .collect();
-        assert!(
-            scene.iter().any(|l| l.contains("Volumes  (2)")),
-            "the Scene tab lists the volumes: {scene:?}"
-        );
-        assert!(
-            scene.iter().any(|l| l.ends_with("###volume-1")),
-            "the Scene tab shows the picked volume's row: {scene:?}"
-        );
+        // Find placements opens on demand and shows the picked volume.
+        h.step(&mut app, &Step::Click("Find placements".into(), Button::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        let scene: Vec<&str> = h.scene.items.iter().map(|item| item.label.as_str()).collect();
+        assert!(scene.iter().any(|label| label.contains("Volumes  (2)")), "{scene:?}");
+        assert!(scene.iter().any(|label| label.ends_with("###volume-1")), "{scene:?}");
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
         assert!(
             h.scene
                 .items
@@ -2439,9 +2518,8 @@ mod tests {
 
     /// The tag tree holds the invented tree's tags on the Repository (one
     /// for a shared tag, one for a tag the maps hold differently), the
-    /// search narrows it and opens the folders of its hit, and a click on
-    /// the hit is a hop to it: the chain gains its link and the Bench shows
-    /// it. Skipped without a wgpu adapter.
+    /// search lists ranked hits. A click opens the result as fields, and
+    /// Reveal in tree opens the result's folders and selects it.
     #[test]
     fn the_library_lists_the_tree_and_a_click_hops_to_a_row() {
         use crate::script::{Button, Step};
@@ -2464,24 +2542,29 @@ mod tests {
                 "tag:weap:objects\\weapons\\rifle",
             ]
         );
-        // The folders start closed; the search narrows the tree and opens the
-        // folders of its hit, so the hit is a row.
+        // Type a partial name to get a result without opening folders.
         let row = "##lib-here-tag:weap:objects\\weapons\\rifle";
+        let result = "###library-result-tag:weap:objects\\weapons\\rifle";
         assert!(!h.studio.library.is_open("objects"));
         assert!(!h.scene.items.iter().any(|i| i.label.contains(row)));
         h.step(&mut app, &Step::Click("##library-text-here".into(), Button::Left)).unwrap();
-        h.step(&mut app, &Step::Type("rifle".into())).unwrap();
+        h.step(&mut app, &Step::Type("rif".into())).unwrap();
         h.frames(&mut app, 3).unwrap();
         assert_eq!(shown(&h), ["tag:weap:objects\\weapons\\rifle"]);
-        assert!(h.studio.library.is_open("objects") && h.studio.library.is_open("objects\\weapons"));
-        assert!(h.scene.items.iter().any(|i| i.label.contains(row)), "the hit's row is drawn");
-        // A click shows the tag in the columns: a hop to it from Here.
-        h.step(&mut app, &Step::Click(row.into(), Button::Left)).unwrap();
+        assert!(!h.studio.library.is_open("objects"));
+        assert!(h.scene.items.iter().any(|i| i.label.contains(result)), "the result is drawn");
+        h.step(&mut app, &Step::Click(result.into(), Button::Left)).unwrap();
         h.frames(&mut app, 2).unwrap();
         let link = app.frame.chain.current().expect("a link in front");
         assert_eq!(link.address.to_string(), "tag:weap:objects\\weapons\\rifle");
         assert_eq!(link.scope, crate::app::frame::Scope::Everywhere);
+        assert_eq!(link.lens, "fields");
+        h.step(&mut app, &Step::Click("Reveal in tree".into(), Button::Left)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        assert!(h.studio.library.is_open("objects") && h.studio.library.is_open("objects\\weapons"));
+        assert!(h.scene.items.iter().any(|i| i.label.contains(row)), "the tree row is drawn");
         h.scene.find("win:bench-head").unwrap();
+
     }
 
     /// The Problems panel lists the rows it was given, and a double-click

@@ -280,10 +280,16 @@ The filter row sits above the rows:
 [ Search fields            ] [ ] Changed only  [ ] Show unnamed fields
 ```
 
-Search matches words against the label, the name, the description, the
-type words, choice and switch names, and the names of referenced tags. It
-walks every element of every list from the element shown, to depth 12 and
-5,000 elements. Hits replace the rows as a flat list of breadcrumb and
+Search matches words against the label, the name, the path, the
+description, the type words, choice and switch names, and the value
+text: the number, the choice, the switches on, the referenced tag's name,
+a list's size. A query that starts with `=` matches the value text only
+(`=auto`, `=0.5`). The command bar searches the open tag's fields the
+same way ([studio-redesign.md](studio-redesign.md#the-shell), "Command
+bar").
+
+The search walks every element of every list from the element shown, to
+depth 12 and 5,000 elements. Hits replace the rows as a flat list of breadcrumb and
 value; choosing one opens its lists and scrolls to it
 (`tag_api::field_focus`). Reaching the budget prints `Search stopped
 after 5,000 list items. Open a list and search there.` **Changed only**
@@ -319,6 +325,39 @@ Two facts, kept apart everywhere:
 Undo and conflicts follow [live-mirror.md](../live-mirror/live-mirror.md), "Undo and
 sync". The Pending tab's headings are the effect sentences, and each row
 reads `tag · breadcrumb · reason`, without addresses.
+
+### The tag sheet
+
+The Bench's Fields lens for a tag (`ui/tags.rs` `fields`). The first
+screen says what is open, where edits go and what can be edited:
+
+```text
+Fields  VR poses  Bytes  Live  Patches            [New from this] [Bring into]
+battle_rifle   Weapon · objects\weapons\rifle
+[Choose edit scope v] Package scratch       [Open ... editor] [Tag v]
+Read-only · a map browsed in the Tags tool          (only when it is)
++---------------------------------------+------------------------+
+| [Search fields] [ ] Changed  [ ] Unnamed | preview (model, bitmap)|
+| Expand all  Collapse all              | v References  39       |
+| Object type      [ Weap         ]     |   battle_rifle  hlmt   |
+| Bounding radius  [ 0.1500       ]     |   ...                  |
+| Model   battle_rifle · hlmt [Open]... | > Where used  48 maps  |
+| ...                                   | > Details              |
++---------------------------------------+------------------------+
+```
+
+| Part | What it holds |
+|---|---|
+| Name row | The name, then the type, folder, browsed map, BSP and unsaved count on the same line when they fit. The whole path is its tooltip. |
+| Scope row | The edit scope picker and the package edits go to. At its right, the group's own editor (Open Bitmap editor, ...) and **Tag**: favourite, **Export...** with its two options, **Import over this tag...**. |
+| Status line | Only when the tag is not plainly editable: the read-only reason's first clause (the whole reason is the tooltip), or where a change goes while a game is linked. |
+| Form | The field search and the rows. It scrolls on its own. |
+| Aside | The preview when the group has one, **References** (open; each row names its group), **Where used**, and **Details** folded: size and where it is read from, the game link's lines, History, Resources, and Developer (datum, address, layout coverage). |
+
+A sheet narrower than 760 points stacks them: the preview (200 points),
+the form, then the aside's sections. `theme::side_by_side` lays out the
+two panes one point short of the height left, so the sheet itself never
+scrolls.
 
 ### The designed panel
 
@@ -369,7 +408,7 @@ This rule covers every studio panel, not only the Tags tool (**Design**):
    dialog or a popup has one: `min(rows, cap)` rows, the cap clamped to
    the viewport.
 
-`theme::panel_body` and `theme::bounded_list` (new) are the only callers
+`theme::panel_body`, `theme::bounded_list` and `theme::side_by_side` are the only callers
 of `child_window` in `ui/`. A panel whose whole content is one surface
 (the log, the map grid, a preview picture) is a body with nothing above
 it and passes rule 2.
@@ -383,7 +422,7 @@ fails on any outside `theme.rs`):
 | UI Screens outliner, `ui_screens::tree` | one filter at the top, both lists under folding headers, no child | 2, 3 |
 | HUD outliner, `hud::tree` | HUDs and Widgets as folding headers (`##hud-huds-header`, `##hud-widgets-header`) in the body | 2 |
 | Scene outliner, `Studio::outliner_window` | filter and the Duplicate and Delete row pinned over `##outliner-body` | 2, 3 |
-| Tags fields, `tags::fields` | no child; the header scrolls with the rows in the window | 1 |
+| Tags fields, `tags::fields` | the two rows of the header, then the form and the aside as `theme::side_by_side` panes; narrow, no child, the header scrolls with the rows | 1 |
 | The Bytes lens, `tags::hex` | Field details, Bytes, then Data and resources, each a folding header | 2 |
 | Pending, `PlayUi::pending_window` | Send, Reload map and Respawn now come before the pending rows | 3 |
 | Variant pages, `variants::settings` | the header and the pages are one scroll | 1, 2 |
@@ -457,7 +496,7 @@ by `session.methods` and documented in [agent-api.md](agent-api/agent-api.md).
 |---|---|---|
 | `tag.fields` (extended) | `{tag, path?, unnamed?}` (`unnamed` default true) | each row gains `label`, `named`, `type`, `unit`, `editable`, `read_only`, `edited`, `file_value`, `effect: {id, text, why}`, `live`, `path`, `choices` or `bits` or `groups`; a `List` row gains `count`, `capacity` |
 | `tag.elements` | `{tag, path, filter?, offset?, limit?}` | `{count, capacity, elements: [{index, title, path}], truncated}` |
-| `tag.find` | `{tag, query?, path?, changed?, unnamed?, limit?}` | `{hits: [{path, breadcrumbs, label, type, value, matched}], truncated, why}` |
+| `tag.find` | `{tag, query?, path?, changed?, unnamed?, ranked?, limit?}` | `{hits: [{path, breadcrumbs, label, type, value, value_text, matched, on}], truncated, why}` |
 | `tag.choices` | `{tag, path, query?, kind?, limit?}` | what the picker lists: `{values: [{value, name}]}`, `{bits: [...]}` or `{kinds, tags: [{id, group, name}], truncated}` |
 | `tag.bytes` | `{tag, path?}` (an element or a field) | `{address, size, hex, file_hex, spans: [{offset, size, name, named}]}` |
 | `tag.reset` | `{tag, path}` | `{value}`; one undo step that writes the file's bytes back |

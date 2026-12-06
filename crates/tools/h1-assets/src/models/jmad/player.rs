@@ -46,7 +46,14 @@ const CLASS: &[(usize, &[&str])] = &[
     (36, &["stunned_back"]),
     (37, &["stunned_left"]),
     (38, &["stunned_right"]),
+    // Halo PC's class `melee`: the label table's last class entry, the
+    // third-person melee of a class that has no weapon-type melee (slot 8
+    // of WEAPON, which wins where both fill one path). The Xbox cyborg
+    // never fills it; retail Halo 2 holds `combat:<class>:any:melee`.
+    (39, &["melee"]),
 ];
+/// The [`CLASS`] slot of the class melee, bound after the weapon types.
+const CLASS_MELEE_SLOT: usize = 39;
 /// The [`CLASS`] slot of the grenade throw.
 const THROW_SLOT: usize = 20;
 /// The cyborg's units a player stands in; every other unit is a seat
@@ -90,6 +97,8 @@ struct Bindings<'a> {
     tree: &'a mut Actions,
     overlays: &'a mut Overlays,
     plan: &'a mut VehiclePlan,
+    /// A key a path already holds with another animation keeps that one.
+    yield_to_existing: bool,
 }
 
 impl Bindings<'_> {
@@ -169,7 +178,7 @@ impl Bindings<'_> {
             // borrowed slots. Emit one key for each distinct binding.
             for &name in *names {
                 if let Some((_, previous)) = target.iter().find(|(key, _)| key == name) {
-                    if *previous != i {
+                    if *previous != i && !self.yield_to_existing {
                         return Err(Error::Invalid(format!(
                             "cyborg {path:?}: conflicting {name} slots"
                         )));
@@ -195,6 +204,7 @@ pub(super) fn bindings(
         tree,
         overlays,
         plan,
+        yield_to_existing: false,
     };
     for unit in &g.units {
         // Coagulation's Chief uses patrol as a locomotion override: its
@@ -217,6 +227,9 @@ pub(super) fn bindings(
         for class in &unit.classes {
             let c = class.label.as_str();
             let mut slots = class.slots.clone();
+            let melee = slots
+                .get_mut(CLASS_MELEE_SLOT)
+                .map(|m| std::mem::replace(m, -1));
             if seated && let Some(throw) = slots.get_mut(THROW_SLOT) {
                 *throw = -1;
             }
@@ -233,6 +246,16 @@ pub(super) fn bindings(
                 }
                 let ty = if ty.is_empty() { "any" } else { ty };
                 bind.slots([mode, c, ty], slots, WEAPON, None)?;
+            }
+            // Halo 1 plays a weapon type's own melee (slot 8) in preference
+            // to the class's, so the class melee fills only what is left.
+            if let Some(m) = melee.filter(|&m| m >= 0) {
+                let mut only = vec![-1; CLASS_MELEE_SLOT + 1];
+                only[CLASS_MELEE_SLOT] = m;
+                bind.yield_to_existing = true;
+                let done = bind.slots([mode, c, "any"], &only, CLASS, Some(&class.screen));
+                bind.yield_to_existing = false;
+                done?;
             }
         }
     }
@@ -398,4 +421,65 @@ pub(super) fn permutation(g: &Graph, i: usize, out: &mut Block) -> Result<()> {
     out.put_i16(0x32, a.next_permutation)
         .put_f32(0x1c, a.cumulative_weight);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Halo 1's class label table, from the XBE (`0x1fea30..0x1fec48`):
+    /// slot 39 is `melee`, after `stunned-right` (38).
+    #[test]
+    fn class_slot_39_is_melee() {
+        let (_, keys) = CLASS.iter().find(|(k, _)| *k == CLASS_MELEE_SLOT).unwrap();
+        assert_eq!(*keys, ["melee"]);
+        assert_eq!(CLASS_MELEE_SLOT, 39);
+    }
+
+    /// Every populated cyborg slot of the Halo PC maps is one the tables
+    /// name. Run with `H1_CE_DIR=disc/h1pc` and `--ignored pc_cyborg_slots`
+    /// through `cargo xtask test -p h1-assets`.
+    #[test]
+    #[ignore = "reads Custom Edition maps ($H1_CE_DIR)"]
+    fn pc_cyborg_slots_are_all_named() {
+        let dir = std::path::PathBuf::from(std::env::var("H1_CE_DIR").expect("set H1_CE_DIR"));
+        let known = |t: &[(usize, &[&str])], k: usize| t.iter().any(|(s, _)| *s == k);
+        let mut unnamed = Vec::new();
+        for stem in [
+            "dangercanyon",
+            "deathisland",
+            "gephyrophobia",
+            "icefields",
+            "infinity",
+            "timberland",
+        ] {
+            let map = h1map::H1Map::open_ce(dir.join(format!("{stem}.map")), &dir).unwrap();
+            let antr = h1map::Group::new(b"antr");
+            let mode = h1map::Group::new(b"mode");
+            let t = map
+                .tags()
+                .iter()
+                .find(|t| t.group == antr && t.name == "characters\\cyborg\\cyborg")
+                .unwrap_or_else(|| panic!("{stem}: no cyborg graph"));
+            let (g, _, _) = crate::models::graph_from_map(&map, t, map.find(mode, &t.name))
+                .unwrap_or_else(|e| panic!("{stem}: cyborg graph: {e}"));
+            let mut check = |s: &[i16], table: &[(usize, &[&str])], what: String| {
+                for (k, &v) in s.iter().enumerate() {
+                    if v >= 0 && !known(table, k) {
+                        unnamed.push(format!("{stem}: {what} slot {k}"));
+                    }
+                }
+            };
+            for u in &g.units {
+                check(&u.slots, UNIT, format!("unit {}", u.label));
+                for c in &u.classes {
+                    check(&c.slots, CLASS, format!("{} {}", u.label, c.label));
+                    for (ty, s) in &c.types {
+                        check(s, WEAPON, format!("{} {} {ty}", u.label, c.label));
+                    }
+                }
+            }
+        }
+        assert!(unnamed.is_empty(), "unnamed slots: {unnamed:#?}");
+    }
 }

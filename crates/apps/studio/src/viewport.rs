@@ -268,6 +268,7 @@ pub struct ViewportView {
     overlay_rev: Option<u64>,
     /// The block-out preview last uploaded: its revision and whether the mode shows it.
     blockout_rev: Option<(u64, bool)>,
+    blockout_grid: Option<(u64, i32)>,
     /// The block-out's textured, Quick-lit preview, made off the frame; the
     /// Draft stands until it is ready (docs/apps/studio/blockout.md, "Lighting").
     pub(crate) blockout_textured: blockout_textured::Preview,
@@ -276,9 +277,9 @@ pub struct ViewportView {
     playtest_rev: Option<(u64, bool)>,
     layers: Option<Layers>,
     labels: Vec<mirror::Label>,
-    /// What the captions were built for besides the markers: the selection
-    /// and the edited game type.
-    labels_for: Option<(Vec<(BlockKind, usize)>, Option<variants::GameType>)>,
+    /// What the captions were built for besides the markers: the selection,
+    /// the edited game type and the annotation revision.
+    labels_for: Option<(Vec<(BlockKind, usize)>, Option<variants::GameType>, u64)>,
     live_scene: mirror::SceneCache,
     pub op: GizmoOp,
     /// Gizmo axes follow the placement (local) or the world.
@@ -299,6 +300,8 @@ pub struct ViewportView {
     /// The next left click places this ground label there, facing the way
     /// the camera looks (the AI and objectives group).
     pub placing_label: Option<scenario_edit::LabelKind>,
+    /// The open world revision in which the next click places editor text.
+    placing_text: Option<u64>,
     /// The next left drag on the level draws a trigger volume
     /// ([`tools::drawn_volume`]).
     pub drawing_volume: bool,
@@ -338,6 +341,7 @@ impl ViewportView {
             linked: BTreeSet::new(),
             overlay_rev: None,
             blockout_rev: None,
+            blockout_grid: None,
             blockout_textured: Default::default(),
             playtest_rev: None,
             layers: None,
@@ -354,6 +358,7 @@ impl ViewportView {
             panning: false,
             placing: None,
             placing_label: None,
+            placing_text: None,
             drawing_volume: false,
             volume_from: None,
             hovered: false,
@@ -415,7 +420,7 @@ impl ViewportView {
         camera: &geometry::Camera,
         size_px: [u32; 2],
     ) -> Option<TextureId> {
-        let vp = self.vp.get_or_insert_with(|| Viewport::new(gpu.device));
+        let vp = self.vp.get_or_insert_with(|| Viewport::antialiased(gpu.device, gpu.queue));
         let session = &app.session;
         // The map's textured world and models when it has them (built once
         // per map and kept on the GPU until another map opens), else the
@@ -489,7 +494,7 @@ impl ViewportView {
         // it has moved half a unit, not on every frame of a drag.
         let eye = camera.eye();
         let plate_eye = eye.map(|c| (c * 2.0).round() as i32);
-        let labels_for = (session.selection(), mirror::edited_game_type(app));
+        let labels_for = (session.selection(), mirror::edited_game_type(app), app.map_text.rev);
         let labels_changed = self.labels_for.as_ref() != Some(&labels_for);
         if world_changed || models_changed || layers_changed || labels_changed
             || self.playtest_rev != Some(playtest_rev)
@@ -541,6 +546,13 @@ impl ViewportView {
             blockout::upload(vp, gpu.device, &app.blockout, false);
             self.blockout_textured.shown = Some(done.report);
         }
+        let doc = app.blockout.doc().filter(|_| app.blockout.on);
+        let grid = doc.map(|doc| (blockout_rev.0, blockout::grid_stride(doc, camera, size_px[1])));
+        if self.blockout_grid != grid {
+            let lines = doc.zip(grid).map_or_else(Vec::new, |(doc, (_, stride))| blockout::grid_lines(doc, stride));
+            vp.set_construction_grid(gpu.device, &lines);
+            self.blockout_grid = grid;
+        }
         let resized = vp.render(gpu.device, gpu.queue, camera, size_px);
         let view = vp.ui_view()?;
         match self.texture {
@@ -563,7 +575,8 @@ impl ViewportView {
 
     /// Draw the viewport into the current window's remaining space and
     /// handle its input. Returns the actions it asks for.
-    pub fn draw(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, actions: &mut Vec<Action>) {
+    pub fn draw(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, cancel: bool, actions: &mut Vec<Action>) {
+        app.sync_map_text();
         let avail = ui.content_region_avail();
         let size = [avail[0].max(64.0), avail[1].max(64.0)];
         let scale = ui.io().display_framebuffer_scale();
@@ -737,14 +750,12 @@ impl ViewportView {
                 && ui.is_mouse_clicked(MouseButton::Left),
             released: ui.is_mouse_released(MouseButton::Left),
             extend: cmd,
-            // Escape releases captured play first (docs/apps/studio/game-view.md,
-            // "Input").
-            cancel: !app.pairing.input.captured() && ui.is_key_pressed(Key::Escape),
+            cancel,
             double: false,
         };
         // Block-out mode takes the pointer: its tools place, pick and resize
         // brushes (viewport/blockout.rs).
-        if blockout::input(ui, app, &pointer, press, hovered && !over_gizmo, size) {
+        if self.placing_text.is_none() && blockout::input(ui, app, &pointer, press, hovered && !over_gizmo, size) {
             return;
         }
         let double =
@@ -792,6 +803,8 @@ impl ViewportView {
                 } else if let Some(pick) = app.session.pick_nav(&ray, &app.layers) {
                     actions.push(Action::SelectNav(Some(pick)));
                     actions.push(Action::FocusSelected);
+                } else if let Some((target, _)) = app.hover_area(ray.origin, ray.dir) {
+                    actions.push(Action::Area(crate::app::bsp_areas::AreaAction::Edit(target)));
                 } else if let Some(surface) = app.session.pick_surface(&ray, &app.layers) {
                     actions.push(Action::SelectSurface(Some(surface)));
                     actions.push(Action::FocusSelected);

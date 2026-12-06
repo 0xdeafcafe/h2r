@@ -222,12 +222,11 @@ and leaves it running beneath.
 - The sign-in prompt opens on window 0 with that request, handed to our
   loader directly. The game's "Signing into Xbox Live" dialog is on
   window 1 then, and its close closes the logon task, so the prompt must
-  not replace it. `H2_SIGNIN_WINDOW=1` or `5` opens the prompt on that
-  window instead, to compare. On 1 it replaces the progress dialog and
-  the sign-in ends. On 5 it is drawn under the progress dialog, which
-  takes the input; from the start screen the start flow also replaces
-  it. Window 0 and 1 screens close by the close message
-  (`on_dialog_window`).
+  not replace it. On window 1 it would replace the progress dialog and
+  end the sign-in; on window 5 it would be drawn under the progress
+  dialog, which takes the input, and from the start screen the start
+  flow replaces it too. Window 0 and 1 screens close by the close
+  message (`on_dialog_window`).
 
 **Serving the tag is not built.** Two things are needed.
 The sign-in class's tag function has to return the `write_tag` copy

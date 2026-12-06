@@ -224,27 +224,63 @@ have no right column and no Game):
   ([playtest.md](playtest.md#the-layers-and-the-panel)), **Cinematics**
   (`ui/cinematics.rs`, [cinematics.md](cinematics.md)) and **Pending** are
   tabs beside Game in Level.
-**Command bar.** Cmd/Ctrl+K searches destinations and commands. Cmd/Ctrl+P
-opens the same bar with destinations selected. Recent places and successful
-commands rise among fuzzy matches. A tag shows its group and path beside the
-list. An object shows its placement details in the open level.
+**Command bar.** Cmd/Ctrl+K searches the open tag's fields, commands and
+destinations (`ui/palette.rs` over `command.list` and `command.run`).
+Cmd/Ctrl+P opens the same bar with destinations selected. One input sits
+over one list of sections, each a dim header with its row count.
+
+With a tag open (the Tags tool or a tag document in front) its fields
+come first, then the other sections in the order of their best row.
+Recent places and successful commands rise among fuzzy matches. The
+query's words are drawn in the accent colour wherever they match.
 
 ```text
-+-------------------------------------------------------------------+
-| # rifle                                                           |
-+--------------------------------+----------------------------------+
-| > [#] battle_rifle       [tag] | tag                              |
-|   [#] beam_rifle         [tag] | battle_rifle                     |
-|   [#] plasma_rifle       [tag] | weap                             |
-|                                | objects/weapons/rifle/battle_rifle|
-+--------------------------------+----------------------------------+
-| Up/Down  Select       Enter  Run       Tab  Arguments   Esc  Close |
-+-------------------------------------------------------------------+
++--------------------------------------------------------------------+
+| rounds                                                             |
++--------------------------------------------------------------------+
+| Fields in weap: objects\weapons\rifle\battle_rifle               3 |
+| > Barrels > 0 > Rounds per second              9.5  Decimal number |
+|   Barrels > 0 > Rounds total initial           108  Whole number   |
+|   Barrels > 1 > Rounds per second               60  Decimal number |
+| Tags                                                             2 |
+|   battle_rifle_rounds   weap · objects\...\battle_rifle_rounds     |
+|   ...                                                              |
+| Commands                                                         7 |
+|   ...                                                              |
+|   2 more                                                           |
++--------------------------------------------------------------------+
+| Barrels 0 > Rounds per second · Decimal number · barrels[0].rounds |
+| Up/Down move · Enter go · Tab section · = values ... · Esc close   |
++--------------------------------------------------------------------+
 ```
+
+- **Field rows** (`fields::find`, the field panel's search): the element
+  crumbs and the label on the left, the current value and the field's
+  kind (dim) on the right. Words match the label, the name, the path,
+  the description, the type words, choice and switch names, and the
+  value text (a number, a choice, the switches on, a referenced tag's
+  name, a list's size). Hits are ranked: the label word for word, the
+  label, the name or path, the value, then the other text; the walk's
+  order within each. Enter runs `tag.view {tag, field}`: the Tags tool
+  shows the field from the root, opens its lists, scrolls to it and
+  clears the panel's filters. `=` searches values only (`=plasma`,
+  `=0.5`).
+- **Sections** that share the list show 8 field rows or 5 of any other
+  kind, then a `N more` row; Enter or a click on it shows the section
+  whole. A section alone is never cut. The list draws through
+  `ListClipper` and asks for at most 200 rows a kind.
+- **Keys.** Up and Down move over rows, skipping headers; Page Up and
+  Page Down move 14 rows; Home and End go to the first and last row; Tab
+  and Shift+Tab go to the next and previous section's first row. Enter
+  goes to a field or destination, runs a command, opens a method's
+  argument form, or opens a `N more` row. A click selects; a double click
+  runs. Esc leaves the form, then closes the bar. The selected row's
+  detail is one dim line under the list, the key hint under that.
 
 | Prefix | Search |
 |---|---|
-| `>` | Menu commands and actions registered with the Studio agent API. Shortcuts appear on the right. Tab or Enter opens the selected method's argument form. |
+| `=` | The open tag's fields, by value only. |
+| `>` | Menu commands and actions registered with the Studio agent API. Shortcuts appear on the right. Enter opens the selected method's argument form. |
 | `#` | Tags in mounted maps, the extracted tree and active packages. The Disc browser's `group:` and `in:` filters work here. |
 | `@` | Objects in the open level. Enter selects the placement. |
 | `:` | Home and the panels. Enter brings the destination forward. |
@@ -1485,8 +1521,17 @@ One clipboard, `interact::Clip`:
 | Element | A list's shown element (Cmd+X, Cmd+D on a list field) | A list of the same layout: before an element, or at the end | the envelope |
 | Block | A list field (Cmd+C): every element | A list of the same layout | the envelope |
 | Field | A field's value, in `tag.set`'s form | A field | The value as text |
+| Fields | Rows picked in a field panel (Cmd+C, or the row menu's **Copy N fields**) | An element of any tag, after a review (below) | the envelope: each field's relative path, label, kind and value |
 | Tag path | The Browser's selected tag (Cmd+C) | A reference field (sets it); the level (places it) | `tag:<group>:<path>` |
 | Text | Another program | A field: a number, a list or a string as the field reads it | The text |
+
+A group of fields pastes by matching each copied field to a field of the
+element it lands on (`app/field_clip.rs`): the same name and kind first,
+else the same label and kind. A field is skipped, with its reason, when
+nothing matches, the kind differs, the field is read-only (padding,
+structure) or its value is refused; a tag that may not be written refuses
+the whole paste. The window shows the review (`fields/paste.rs`) first;
+**Paste** applies every change as one undo step through the tag edit path.
 
 Text another program copies becomes the clip at the next paste: an
 envelope as what it holds, a tag's asset id as that tag's path, anything

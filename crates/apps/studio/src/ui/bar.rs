@@ -9,13 +9,12 @@ use dear_imgui_rs::{Condition, StyleColor, StyleVar, Ui, WindowFlags};
 use super::controls;
 use super::play::PlayUi;
 use crate::app::{Action, App};
-use crate::play::LinkView;
 use crate::play::pair::Request;
-use crate::theme::{self, Fonts, TransportIcon};
+use crate::theme::{self, Fonts};
 use crate::update::Restart;
 
 /// The window's padding at its left and right edges.
-pub(super) const EDGE: f32 = 10.0;
+pub(super) const EDGE: f32 = 14.0;
 /// The picker that opens the command bar (Cmd+K).
 const GO_TO: &str = "Go to";
 
@@ -25,8 +24,8 @@ pub(super) enum Command {
 }
 
 /// One row for the global bar, one for the chain.
-pub(super) const fn height() -> f32 {
-    2.0 * theme::BAR
+pub(super) const fn height(home: bool) -> f32 {
+    if home { theme::BAR } else { 2.0 * theme::BAR }
 }
 
 /// The rows of the bar's own window: the global bar. The chain row under
@@ -84,11 +83,10 @@ pub(super) fn draw(
             let style = ui.clone_style();
             let spacing = style.item_spacing()[0];
             let pad = style.frame_padding()[0] * 2.0;
-            let nav_width: f32 = ui.calc_text_size(format!("{GO_TO}{}", controls::ELLIPSIS))[0]
+            let nav_width: f32 = controls::menu_width(ui, "Workspace") + controls::menu_width(ui, "Engine") + controls::menu_width(ui, "Content") + ui.calc_text_size(format!("{GO_TO}{}", controls::ELLIPSIS))[0]
                 + pad
                 + spacing
                 + super::package_bar::width(ui, app);
-            let link_width = link_width(ui, &view, pill_width);
             // "Update ready", "Game out of date", "Restart needed": at the
             // link's left (`update::Update::bar_items`).
             let update_items = app.update.bar_items();
@@ -96,13 +94,41 @@ pub(super) fn draw(
                 .iter()
                 .map(|item| ui.calc_text_size(item.label)[0] + pad + spacing)
                 .sum();
-            let show_link = width - link_width - update_width - nav_width > 2.0 * EDGE;
-            let link_start = width - EDGE - if show_link { link_width } else { 0.0 };
+            let show_link = width - pill_width - update_width - nav_width > 2.0 * EDGE;
+            let link_start = width - EDGE - if show_link { pill_width } else { 0.0 };
             ui.set_cursor_pos([EDGE, row]);
             if controls::picker(ui, GO_TO, "bar-studio") {
                 command = Some(Command::Find);
             }
             ui.set_item_tooltip("Go to anything: levels, tags, commands (Cmd+K)");
+            ui.same_line();
+            workspace_menu(ui, app);
+            ui.same_line();
+            if let Some(_menu) = controls::menu(ui, "Content", "bar-content", "Content workspaces") {
+                if ui.menu_item("Tag Repository") {
+                    super::frame::show_repository(app);
+                }
+                if app.session.is_open() && ui.menu_item("Map tags") {
+                    app.frame.home = false;
+                    app.frame.repository = false;
+                    app.frame.drawer = Some(crate::app::frame::Drawer::MapTags);
+                }
+                if ui.menu_item("Text") {
+                    actions.push(Action::OpenText);
+                }
+            }
+            ui.same_line();
+            if let Some(_menu) = controls::menu(ui, "Engine", "bar-engine", "Engine workspaces") {
+                if ui.menu_item("VR") {
+                    actions.push(Action::OpenEngineVr);
+                }
+                if ui.menu_item("UI screens") {
+                    actions.push(Action::SetTool(crate::app::ToolKind::UiScreens));
+                }
+                if ui.menu_item("HUD") {
+                    actions.push(Action::SetTool(crate::app::ToolKind::Hud));
+                }
+            }
             super::package_bar::draw(ui, app, play, &view, dialogs, actions);
             if !show_link {
                 ui.set_item_tooltip(&view.text);
@@ -141,9 +167,45 @@ pub(super) fn draw(
                 ui.set_item_tooltip(why);
             }
             play.bar_pill(ui, app, &view, clicked);
-            link(ui, app, play, &view, row);
         });
     command
+}
+
+fn workspace_menu(ui: &Ui, app: &mut App) {
+    let Some(_menu) = controls::menu(ui, "Workspace", "bar-workspace", "Home and panel layout") else {
+        return;
+    };
+    if ui.menu_item_enabled_selected_no_shortcut("Home", app.frame.home, true) {
+        app.frame.home = !app.frame.home;
+    }
+    if app.frame.repository
+        && (crate::app::places::here_map(app).is_some() || app.loaded_halo1().is_some())
+        && ui.menu_item("Return to map")
+    {
+        app.frame.home = false;
+        app.frame.repository = false;
+        app.frame.chain.restore(app.scenario_link());
+    }
+    if app.frame.home || super::frame::full_width_editor(app) {
+        return;
+    }
+    let index = super::frame::panel_index(app);
+    let layout = &mut app.frame.panels[index];
+    let browser = if index == 0 { "Tag browser" } else { "Viewport" };
+    ui.separator();
+    if ui.menu_item_enabled_selected_no_shortcut("Lock layout", layout.locked, true) {
+        layout.locked = !layout.locked;
+    }
+    if ui.menu_item_enabled_selected_no_shortcut(browser, !layout.browser_hidden, !layout.locked && !layout.editor_hidden) {
+        layout.browser_hidden = !layout.browser_hidden;
+    }
+    if ui.menu_item_enabled_selected_no_shortcut("Inspector", !layout.editor_hidden, !layout.locked && !layout.browser_hidden) {
+        layout.editor_hidden = !layout.editor_hidden;
+    }
+    let placement = if layout.browser_on_right { "Dock on left" } else { "Dock on right" };
+    if ui.menu_item_enabled_selected_no_shortcut(format!("{placement} ({browser})"), false, !layout.locked) {
+        layout.browser_on_right = !layout.browser_on_right;
+    }
 }
 
 /// The chain row, under the bar's row (docs/apps/studio/frame.md).
@@ -163,7 +225,7 @@ pub(super) fn chain(ui: &Ui, app: &mut App, fonts: &Fonts) {
     let _rounding = ui.push_style_var(StyleVar::WindowRounding(0.0));
     let _border = ui.push_style_var(StyleVar::WindowBorderSize(0.0));
     let _padding = ui.push_style_var(StyleVar::WindowPadding([EDGE, 0.0]));
-    let _bg = ui.push_style_color(StyleColor::WindowBg, theme::BAR_BG);
+    let _bg = ui.push_style_color(StyleColor::WindowBg, theme::PANEL);
     ui.window("##studio-chain")
         .flags(flags)
         .position([pos[0], pos[1] + ROWS], Condition::Always)
@@ -175,77 +237,4 @@ pub(super) fn chain(ui: &Ui, app: &mut App, fonts: &Fonts) {
             super::chain_row::draw(ui, app);
         });
     super::chain_row::peek_card(ui, app);
-}
-
-/// The aim-select switch's text.
-const AIM: &str = "Aim";
-
-/// The width of the link pill and the controls that follow it.
-fn link_width(ui: &Ui, view: &LinkView, pill_width: f32) -> f32 {
-    let buttons = [
-        view.can_play,
-        view.can_stop,
-        view.controls.can_toggle_pause(view.paused),
-        view.paused && view.controls.step.is_none(),
-    ];
-    let mut width = pill_width
-        + (theme::BAR_BUTTON + theme::BAR_SPACING)
-            * buttons.into_iter().filter(|&on| on).count() as f32;
-    if view.paired {
-        width += controls::switch_width(ui, "Edit") + controls::switch_width(ui, AIM) + 2.0 * theme::BAR_SPACING;
-    }
-    width
-}
-
-/// The game link: the pill, then the transport buttons and the Edit
-/// switch when the link allows them.
-fn link(ui: &Ui, app: &mut App, play: &mut PlayUi, view: &LinkView, row: f32) {
-    let same_line = || {
-        ui.same_line_with_spacing(0.0, theme::BAR_SPACING);
-        ui.set_cursor_pos([ui.cursor_pos()[0], row]);
-    };
-    if view.can_play {
-        same_line();
-        if theme::transport_button(ui, TransportIcon::Play, "Play (F5)") {
-            play.play.request(Request::Play);
-        }
-    }
-    if view.can_stop {
-        same_line();
-        if theme::transport_button(ui, TransportIcon::Stop, "Stop (Shift+F5)") {
-            play.play.request(Request::Stop);
-        }
-    }
-    if view.controls.can_toggle_pause(view.paused) {
-        same_line();
-        let (icon, text, request) = if view.paused {
-            (TransportIcon::Play, "Resume", Request::Resume)
-        } else {
-            (TransportIcon::Pause, "Pause", Request::Pause)
-        };
-        if theme::transport_button(ui, icon, text) {
-            play.play.request(request);
-        }
-    }
-    if view.paused && view.controls.step.is_none() {
-        same_line();
-        if theme::transport_button(ui, TransportIcon::Step, "Step") {
-            play.step_by(app.pairing.inspect.step_ticks());
-        }
-    }
-    if view.paired {
-        same_line();
-        let enabled = app.pairing.selection.enabled;
-        let available = crate::play::Play::can_aim_select(app);
-        let disabled = ui.begin_disabled_with_cond(!available);
-        if controls::switch(ui, AIM, "aim-select", enabled)
-            && let Err(why) = crate::play::Play::set_aim_select(app, !enabled)
-        {
-            app.error(why);
-        }
-        ui.set_item_tooltip("Aim select: pick what the crosshair is on in the game");
-        drop(disabled);
-        same_line();
-        play.edit_switch(ui, view);
-    }
 }

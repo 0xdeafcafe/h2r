@@ -106,21 +106,18 @@ impl super::App {
         let paired = link.as_ref().is_some_and(|l| l.paired);
         let own = link.as_ref().is_some_and(|l| l.own.is_some());
         let ours = self.pairing.auto_live.is_some();
-        if (paired || own) && !ours {
-            return;
-        }
-        if paired && !own {
+        // An explicit test keeps its level while the editor opens other tabs.
+        if (paired && !own) || (own && (!ours || !self.pairing.held)) {
             return;
         }
         self.pairing.auto_live = Some(map);
         self.pairing.hold_next = true;
         self.pairing.start_failure = None;
-        self.pairing.requests.push(crate::play::pair::Request::StartOwn);
+        self.pairing.requests.push(crate::play::pair::Request::StartPreview);
     }
 
-    /// The World's **Full** projection runs the level: the game that booted
-    /// held (the open level drawn frozen, no scripts, AI or sim ticks) is
-    /// resumed, once (docs/apps/studio/game-view.md, "Held until Full").
+    /// Start a test in the preview that booted with simulation held.
+    /// Rendering options leave simulation in its current state.
     pub fn world_release(&mut self) {
         if std::mem::take(&mut self.pairing.held) {
             self.pairing.requests.push(crate::play::pair::Request::Resume);

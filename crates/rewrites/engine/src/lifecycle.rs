@@ -75,6 +75,9 @@ const G_LOADED: u32 = 1;
 const G_BSP: u32 = 2;
 /// The byte `dispose_map` clears first.
 const G_DISPOSING: u32 = 0x1120;
+const AI_NEW_MAP: u32 = 0x001c_79e0;
+const AI_ACTIVATE_BSP: u32 = 0x001c_7bb0;
+const AI_DEACTIVATE_BSP: u32 = 0x001c_7f60;
 /// The three `0x40`-byte tables `activate_bsp` clears.
 const G_CLEARED: [u32; 3] = [0x1138, 0x1178, 0x11b8];
 /// The dwords in each cleared table (`rep stosd` with `ecx` = 0x10).
@@ -256,7 +259,7 @@ pub const TABLE: &[Row] = &[
     row("AI row 4", g(0x001f_b330), g(0x001f_b350), N, N),
     row("row 56", N, N, N, N),
     row("row 57", g(0x000d_4e20), N, g(0x000d_4e30), N),
-    row("AI", g(0x001c_79e0), g(0x001c_7b20), g(0x001c_7bb0), g(0x001c_7f60)),
+    row("AI", g(AI_NEW_MAP), g(0x001c_7b20), g(AI_ACTIVATE_BSP), g(AI_DEACTIVATE_BSP)),
     row("physics", g(0x001c_2670), N, g(0x001c_2690), g(0x001c_27a0)),
     row("players' BSP pass", N, N, g(0x0014_b6a0), N),
     row("row 61", N, N, N, N),
@@ -486,7 +489,22 @@ fn run(cx: Cx, mut walk: Walk, pop: u16) -> EntryFuture {
                     }
                     return Ok(Ret::new(0, pop));
                 }
-                Next::Call(call) => eax = cx.call(call.guest_call()).await?.eax,
+                Next::Call(call) => {
+                    if sim_ai::lifecycle::walkthrough()
+                        && matches!(call.target, AI_NEW_MAP | AI_ACTIVATE_BSP | AI_DEACTIVATE_BSP)
+                    {
+                        // Same enabled byte the retail multiplayer branch
+                        // clears. Leave the guest's Firefight gate intact.
+                        if call.target == AI_NEW_MAP {
+                            cx.write(|m| {
+                                let globals = m.u32(crate::ai_update::GLOBALS)?;
+                                m.set_u8(globals + 1, 0)
+                            })?;
+                        }
+                    } else {
+                        eax = cx.call(call.guest_call()).await?.eax;
+                    }
+                }
                 Next::Native { row, .. } => {
                     let Slot::Native { run, .. } = TABLE[row].slot(walk.column()) else {
                         unreachable!("Walk names a native row only for a native slot")

@@ -33,6 +33,13 @@ requests as Stop and Play).
 
 ## Restarting Studio
 
+On normal launch, Studio restores the last closed workspace from its data
+directory. The snapshot holds the open source and scenario, active editor,
+navigation chain, panel layout, drawer, and whether Home or the Tag
+Repository was in front. An explicit document on the command line opens
+directly.
+
+
 `Action::RestartStudio` is `Quit` with a request to start again, so unsaved
 edits hold it behind the same save prompt. Once the window has closed,
 `main` writes the source, level (or package entry) and the chain to

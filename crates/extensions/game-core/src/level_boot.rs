@@ -808,6 +808,19 @@ pub fn set_editor(hold: bool) {
     HOLD.store(hold, Ordering::Relaxed);
 }
 
+/// Campaign walkthrough is selected before the local editor game starts.
+/// The script scheduler stays live while the engine suppresses AI and cutscene presentation.
+pub fn set_editor_walkthrough() -> Result<()> {
+    let switches = hooks::Switches::from_env().map_err(anyhow::Error::msg)?;
+    for feature in ["hs-runtime", "sim-tick"] {
+        if !switches.feature(feature, true) {
+            bail!("--editor-walkthrough needs {feature}; H2_FEATURES disables it");
+        }
+    }
+    engine::hs_runtime::set_editor_walkthrough();
+    Ok(())
+}
+
 /// Whether the level boot is for a tool (see [`set_editor`]).
 pub fn editor() -> bool {
     EDITOR.load(Ordering::Relaxed)

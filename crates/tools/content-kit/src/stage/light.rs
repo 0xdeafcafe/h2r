@@ -154,9 +154,31 @@ fn extent(size: f32, density: f32) -> u32 {
 
 /// The page for `mesh`'s faces (module docs).
 pub fn bake(layout: &Layout, mesh: &Mesh) -> Result<Baked> {
+    bake_with_sun(layout, mesh, &[layout.lights.sun.direction()])
+}
+
+/// Bake the editor preview with a small area sun. Rays share the direct
+/// light, so an occluder can cover part of the sun and cast a soft edge.
+pub fn bake_preview(layout: &Layout, mesh: &Mesh) -> Result<Baked> {
+    let sun = layout.lights.sun.direction();
+    let across = unit(cross(sun, [0.0, 0.0, 1.0]), [1.0, 0.0, 0.0]);
+    let up = cross(across, sun);
+    let rays = std::array::from_fn::<_, 7, _>(|i| {
+        if i == 0 {
+            return sun;
+        }
+        let angle = (i - 1) as f32 * std::f32::consts::TAU / 6.0;
+        let (y, x) = angle.sin_cos();
+        let offset = add(scale(across, x * 0.12), scale(up, y * 0.12));
+        unit(add(sun, offset), sun)
+    });
+    bake_with_sun(layout, mesh, &rays)
+}
+
+fn bake_with_sun(layout: &Layout, mesh: &Mesh, rays: &[V3]) -> Result<Baked> {
     let mut density = light_data().texels_per_unit;
     while density >= light_data().min_density {
-        if let Some(b) = try_bake(layout, mesh, density) {
+        if let Some(b) = try_bake(layout, mesh, density, rays) {
             return Ok(b);
         }
         density /= 2.0;
@@ -200,9 +222,9 @@ fn frame(points: &[V3], normal: V3) -> Frame {
     }
 }
 
-fn try_bake(layout: &Layout, mesh: &Mesh, density: f32) -> Option<Baked> {
+fn try_bake(layout: &Layout, mesh: &Mesh, density: f32, rays: &[V3]) -> Option<Baked> {
     let lights = &layout.lights;
-    let sun = lights.sun.direction();
+    let sun = rays[0];
 
     // What each face needs: a shared constant cell, or a cell of its own.
     enum Need {
@@ -274,12 +296,17 @@ fn try_bake(layout: &Layout, mesh: &Mesh, density: f32) -> Option<Baked> {
             }
             Need::Mapped(fr, w, h) => {
                 let c = cell(face_cell[idx]);
+                let normal = mesh.faces[idx].normal;
+                let facing: Vec<_> = rays.iter().copied().filter_map(|ray| {
+                    let weight = dot(normal, ray) / rays.len() as f32;
+                    (weight > 0.0).then_some((ray, weight))
+                }).collect();
                 for j in 0..*h {
                     for i in 0..*w {
                         let a = fr.min[0] + fr.size[0] * i as f32 / (*w - 1) as f32;
                         let b = fr.min[1] + fr.size[1] * j as f32 / (*h - 1) as f32;
                         let p = add(fr.origin, add(scale(fr.e1, a), scale(fr.e2, b)));
-                        let rgb = day_light(layout, mesh, idx, p, sun);
+                        let rgb = day_light(layout, mesh, idx, p, &facing);
                         page.set(
                             c.x + i,
                             c.y + j,
@@ -309,13 +336,15 @@ fn try_bake(layout: &Layout, mesh: &Mesh, density: f32) -> Option<Baked> {
 
 /// The day bay's light at `p` on face `idx`: the sky fill by how far the
 /// face looks up, and the sun unless something of the bay is between.
-fn day_light(layout: &Layout, mesh: &Mesh, idx: usize, p: V3, sun: V3) -> [f32; 3] {
+fn day_light(layout: &Layout, mesh: &Mesh, idx: usize, p: V3, facing: &[(V3, f32)]) -> [f32; 3] {
     let f = &mesh.faces[idx];
     let lights = &layout.lights;
     let up = 0.5 + 0.5 * f.normal[2];
-    let facing = dot(f.normal, sun).max(0.0);
-    let lit = facing > 0.0 && !mesh.occluded(f.bay, idx, add(p, scale(f.normal, light_data().bias)), sun);
-    let direct = if lit { lights.sun.power * facing } else { 0.0 };
+    let origin = add(p, scale(f.normal, light_data().bias));
+    let visible: f32 = facing.iter().filter_map(|&(ray, weight)| {
+        (!mesh.occluded(f.bay, idx, origin, ray)).then_some(weight)
+    }).sum();
+    let direct = lights.sun.power * visible;
     [0, 1, 2].map(|c| lights.fill[c] * up + lights.sun.color[c] * direct)
 }
 

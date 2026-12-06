@@ -394,7 +394,8 @@ fn other_assets(
     }
 }
 
-fn levels(app: &App, mut map: impl FnMut(String, &str, String, Action)) {
+/// The levels available to open, with the action for each source.
+pub(crate) fn levels(app: &App, mut map: impl FnMut(String, &str, String, Action)) {
     for entry in app.halo2_map_entries() {
         let action = if app.loaded_map() == Some(entry.stem) && app.opened_package().is_none() {
             Action::SetTool(ToolKind::Scenario)

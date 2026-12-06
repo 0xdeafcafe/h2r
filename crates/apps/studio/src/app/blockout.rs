@@ -132,6 +132,8 @@ pub struct Blockout {
     pub cursor: Option<Vec3>,
     /// The gauges read from the base, once they can be.
     pub gauges: Option<Gauges>,
+    /// Show the player and vehicle size guides while blocking out a level.
+    pub show_gauges: bool,
     /// Why they could not be read.
     pub gauges_error: Option<String>,
     gauges_tried: bool,
@@ -155,6 +157,7 @@ impl Default for Blockout {
             drag: None,
             cursor: None,
             gauges: None,
+            show_gauges: false,
             gauges_error: None,
             gauges_tried: false,
             preview: Preview::default(),
@@ -726,6 +729,9 @@ impl App {
             self.blockout_read_gauges();
         } else {
             self.blockout.drag = None;
+        }
+        if self.blockout.on != on {
+            self.frame.world.asked = if on { super::world::Source::Draft } else { super::world::Source::Game };
         }
         self.blockout.on = on;
         Ok(())

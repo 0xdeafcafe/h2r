@@ -143,9 +143,10 @@ fn a_community_map_borrows_the_halo_pc_folders_resource_maps() {
     let bytes = std::fs::read(&file).unwrap();
     let dirs = [pc.path().to_owned(), community.path().to_owned()];
     let none = Arc::new(Vec::new());
-    let h1 = open_pc_file(&file, &bytes, &dirs, &none).unwrap();
+    let h1 = open_pc_file(&file, &bytes, &dirs, &none, Err(NO_BUMP_PALETTE_CE.into())).unwrap();
     assert!(h1.resources().is_borrowed());
-    let own = open_pc_file(&pc.path().join("alpha.map"), &bytes, &dirs, &none).unwrap();
+    let own =
+        open_pc_file(&pc.path().join("alpha.map"), &bytes, &dirs, &none, Err(NO_BUMP_PALETTE_CE.into())).unwrap();
     assert!(!own.resources().is_borrowed());
 
     let data = tempfile::tempdir().unwrap();
@@ -166,6 +167,27 @@ fn a_community_map_borrows_the_halo_pc_folders_resource_maps() {
         "{why:?}"
     );
     assert!(why[0].contains("none has them"), "{why:?}");
+}
+
+/// Halo PC's maps take Halo 1's Xbox bump palette from the disc; with no
+/// disc a PC map opens with the reason, which its P8 bump image's
+/// conversion fails with, and a palette given clears it.
+#[test]
+fn a_halo_pc_map_without_the_disc_names_the_missing_bump_palette() {
+    let why = pc_bump_palette(None).unwrap_err();
+    assert!(why.contains("halo1.iso") && why.contains("default.xbe"), "{why}");
+    let pc = ce_folder("infinity");
+    let file = pc.path().join("infinity.map");
+    let bytes = std::fs::read(&file).unwrap();
+    let dirs = [pc.path().to_owned()];
+    let none = Arc::new(Vec::new());
+    let h1 = open_pc_file(&file, &bytes, &dirs, &none, Err(why.clone())).unwrap();
+    assert!(h1.bump_palette().is_none());
+    assert_eq!(h1.no_bump_palette(), Some(why.as_str()));
+    let palette = h1map::BumpPalette::new(std::array::from_fn(|_| 0xff80_80ff)).unwrap();
+    let h1 = open_pc_file(&file, &bytes, &dirs, &none, Ok(palette.clone())).unwrap();
+    assert_eq!(h1.bump_palette(), Some(&palette));
+    assert_eq!(h1.no_bump_palette(), None);
 }
 
 /// A Halo PC level is official (`pc`); one whose header names another

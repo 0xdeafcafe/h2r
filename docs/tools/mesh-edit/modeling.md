@@ -851,6 +851,12 @@ pages open read-only.
 
 ## The tools in the window
 
+Open an editable BSP area to show **Vertices**, **Edges**, **Faces**,
+**Loop cut**, **Extrude**, **Inset**, and **Bevel** above the viewport.
+Choose components in the scene and apply the operation with the current
+settings. The Modeling inspector holds distances, widths, cut counts, and
+the rest of the mesh tools.
+
 ### Picking an area
 
 Which cluster or instanced geometry to edit is one choice with one
@@ -860,10 +866,10 @@ the list, the hover pick and the outline are
 
 | What | How |
 |---|---|
-| Mode | The toolbar's **Objects** and **Geometry** buttons, the active one in the accent. **Objects** (default): a click picks a placement and the gizmo moves it. **Geometry**: a click picks the area under the cursor and opens it in edit mode; the placement gizmo and double-click focus stand down. `geometry.open` of a cluster or instanced definition is the geometry mode on it |
+| Mode | **Select** picks placements and shows their gizmo. Double-click a BSP surface to open its geometry. **More > Edit area geometry** uses a single click to pick an area for editing. `geometry.open` does the same for a cluster or instanced definition. |
 | Hover | Geometry mode, nothing open: the one area under the cursor (the nearest cluster triangle, either side) gets one thin outline, the convex hull of its projected vertices, and a one-line chip at the cursor: `Cluster 12 · BSP foundation_a` |
 | Selected | A solid outline, and `Selected: Cluster 12 · BSP foundation_a` along the viewport's bottom. Nothing else is boxed |
-| Picker | **BSP areas** in the Outliner and in the Inspector's Modeling section: each BSP with its faces, then its clusters and instanced geometry as `Cluster 12 · 340 faces`. A row selects the area and frames the camera on it (the centre of its bounds, the camera's yaw and pitch kept); in the geometry mode it also opens it, and the area open before leaves edit mode with its edits kept |
+| Picker | The viewport's **BSPs** menu groups clusters and instances under each BSP with face counts. **Switch BSP** frames another section. A row frames the area and a double-click opens it for editing. The Inspector's Modeling section offers the same area list. |
 | Leaving | **Objects** closes the open area (edits stay) and keeps the pick; Tab does the same in edit mode |
 
 The cluster triangles that hover picks are read once a map, the first time

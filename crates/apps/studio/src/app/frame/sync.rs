@@ -57,6 +57,7 @@ impl App {
         // or not its scenario is known yet (`Session::frame_all`: the
         // structure's bounds, else the placements').
         if level != self.frame.level_seen {
+            self.frame.peek = None;
             self.frame.level_seen = level.clone();
             self.frame.level_started = None;
             self.frame.level_framed = false;

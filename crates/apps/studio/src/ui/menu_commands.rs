@@ -98,7 +98,7 @@ impl Studio {
     pub(super) fn run_window_item(&mut self, item: WindowItem, app: &mut App, actions: &mut Vec<Action>) {
         match item {
             NewMap => {
-                self.new_map = Some((String::new(), starter_map::Kind::Multiplayer));
+                self.new_map = Some((String::new(), starter_map::Kind::Multiplayer, "courtyard"));
                 self.new_map_built = false;
             }
             OpenSource => self.open_source_dialog(actions),
@@ -125,7 +125,7 @@ impl Studio {
             Local => self.viewport.local = !self.viewport.local,
             SnapGrid => self.viewport.snap.grid = !self.viewport.snap.grid,
             SnapAngles => self.viewport.snap.angle = !self.viewport.snap.angle,
-            Play => self.play.play.request(Request::Play),
+            Play => self.play.play_shortcut(app),
             Stop => self.play.play.request(Request::Stop),
             PauseEditing => app.pairing.pause_while_editing = !app.pairing.pause_while_editing,
             AimSelect => {

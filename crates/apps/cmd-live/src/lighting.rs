@@ -175,8 +175,8 @@ impl Stats {
 /// The game's lightmap bake (docs/rewrites/native-render/lighting/gpu-lightmaps.md,
 /// "Install"): BSP `bsp` of the map `map` at `tier` on the game's
 /// device, written under the data root `root` as `h2 lighting lightmaps`
-/// writes it. The map is read from `file` when given (a store level
-/// written out of the image the game serves it from), else from the disc.
+/// writes it. The map is read from `file` when given (the map written out
+/// as the game's VFS serves it, its rewrites applied), else from the disc.
 /// `h2 play` hands it to the game's bake queue
 /// (`game::lightmap_queue::set_baker`).
 pub fn bake_for_game(

@@ -4,13 +4,13 @@
 //! builds, the picked brush with its face handles, and the pointer's tools:
 //! drag on the grid to place a box, click a brush to pick it, drag a face
 //! handle to push or pull it. The state and the edits are
-//! `app::blockout`; the Outline's kind and the brush's bench are
+//! `app::blockout`; the placement picker and the brush's bench are
 //! `ui/blockout.rs` and `ui/frame/brush_lens.rs`.
 //!
-//! The Draft preview is not painted here: [`draft_vertices`] turns what
+//! The Draft preview uses [`draft_faces`] to turn what
 //! `blockout_build::build` made of the document at the last edit into the
 //! Draft renderer's vertices, which the viewport uploads as the
-//! [`LayerId::Blockout`] overlay (`viewport.rs`), with no map load and no game.
+//! [`Blockout`](scenario_edit::layers::LayerId::Blockout) overlay (`viewport.rs`).
 
 use dear_imgui_rs::{DrawListMut, Key, MouseButton, Ui};
 use scenario_edit::geometry::{Camera, Vec3};
@@ -22,9 +22,7 @@ use crate::ui::controls;
 use crate::app::blockout::{self as bo, Drag};
 use crate::app::blockout_tools::{self as tools, Gesture};
 
-const GRID: [f32; 4] = [1.0, 1.0, 1.0, 0.07];
-const GRID_MAJOR: [f32; 4] = [1.0, 1.0, 1.0, 0.16];
-const ACCENT: [f32; 4] = [0.30, 0.62, 1.0, 1.0];
+const ACCENT: [f32; 4] = crate::theme::PRIMARY_ACTION;
 const GHOST: [f32; 4] = [1.0, 1.0, 1.0, 0.9];
 const CUT: [f32; 4] = [1.0, 0.45, 0.35, 0.95];
 const STAND: [f32; 4] = [0.55, 0.90, 0.60, 0.95];
@@ -32,8 +30,8 @@ const VEHICLE: [f32; 4] = [1.0, 0.78, 0.30, 0.95];
 const RING: [f32; 4] = [0.55, 0.90, 0.60, 0.55];
 const CHIP_TEXT: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 const CHIP_FILL: [f32; 4] = [0.05, 0.06, 0.08, 0.82];
-/// The most grid lines drawn on an axis; a finer grid is drawn every few steps.
-const MAX_LINES: i32 = 120;
+/// Maximum density along either construction-plane axis.
+const GRID_LINES: f32 = 64.0;
 /// How near a face handle the pointer is to take it, pixels.
 const HANDLE_REACH: f32 = 9.0;
 /// How far a press moves before it is a drag, pixels.
@@ -252,56 +250,80 @@ fn brush_corners(b: &blockout_build::Brush) -> [Vec3; 8] {
 /// face one flat level by its angle to it.
 const SUN: Vec3 = [-0.35, -0.25, 0.9];
 
-/// The Draft renderer's vertices for the built structure: `(faces, edges)`,
-/// each face fanned into triangles and lit by its normal, each edge a line.
-pub(crate) fn draft_vertices(built: &blockout_build::Built) -> (Vec<Vertex>, Vec<Vertex>) {
+/// The Draft renderer's faces, fanned into triangles and lit by their normals.
+fn draft_faces(built: &blockout_build::Built) -> Vec<Vertex> {
     let len = (SUN[0] * SUN[0] + SUN[1] * SUN[1] + SUN[2] * SUN[2]).sqrt();
     let light = SUN.map(|c| c / len);
-    let (mut tris, mut lines) = (Vec::new(), Vec::new());
+    let mut tris = Vec::new();
     for f in &built.brushed.mesh.faces {
         if f.points.len() < 3 {
             continue;
         }
         let n = f.normal;
         let lit = 0.42 + 0.58 * (n[0] * light[0] + n[1] * light[1] + n[2] * light[2]).max(0.0);
-        let base = if n[2] > 0.5 {
-            [0.46, 0.55, 0.43]
-        } else if n[2] < -0.5 {
-            [0.36, 0.38, 0.45]
-        } else {
-            [0.60, 0.56, 0.50]
-        };
         let vertex = |p: Vec3, color: [f32; 3]| Vertex { position: p, normal: n, color, alpha: 1.0, center: p };
-        let color = base.map(|c| c * lit);
+        let color = [0.33, 0.35, 0.38].map(|c| c * lit);
         for k in 1..f.points.len() - 1 {
             for p in [f.points[0], f.points[k], f.points[k + 1]] {
                 tris.push(vertex(p, color));
             }
         }
-        let edge = [0.05, 0.05, 0.06];
-        for k in 0..f.points.len() {
-            lines.push(vertex(f.points[k], edge));
-            lines.push(vertex(f.points[(k + 1) % f.points.len()], edge));
-        }
     }
-    (tris, lines)
+    tris
 }
 
-/// Uploads the preview as the Block-out layer: the built faces and their
-/// edges, or nothing while the mode is off or the document does not build.
-/// `faces` false leaves out the Draft's faces (the textured preview draws
-/// them), keeping the edges.
+/// Visible borders and creases of the built structure. Polygon splits on a
+/// flat surface do not need a guide. Snap the edge keys to absorb CSG roundoff.
+fn crease_lines(faces: &[content_kit::stage::mesh::Face]) -> Vec<Vertex> {
+    let key = |p: Vec3| p.map(|c| (c * 10_000.0).round() as i64);
+    let mut edges = std::collections::BTreeMap::new();
+    for face in faces.iter().filter(|face| face.points.len() >= 3) {
+        for (&a, &b) in face.points.iter().zip(face.points.iter().cycle().skip(1)) {
+            let mut endpoints = [key(a), key(b)];
+            if endpoints[0] == endpoints[1] {
+                continue;
+            }
+            endpoints.sort_unstable();
+            let entry = edges.entry(endpoints).or_insert((a, b, face.normal, 0, false));
+            let n = entry.2;
+            let dot = n[0] * face.normal[0] + n[1] * face.normal[1] + n[2] * face.normal[2];
+            entry.4 |= dot < 0.995;
+            entry.3 += 1;
+        }
+    }
+    edges.into_values().filter(|(_, _, _, count, crease)| *count == 1 || *crease)
+        .flat_map(|(a, b, normal, _, _)| [a, b].map(|p| Vertex {
+            position: p, center: p, normal, color: [0.075, 0.14, 0.15], alpha: 0.65,
+        }))
+        .collect()
+}
+
+/// Keep edge guides in both previews; the flat fill stands in until the bake is ready.
 pub(crate) fn upload(vp: &mut scenario_edit::render::Viewport, device: &wgpu::Device, b: &bo::Blockout, faces: bool) {
     let (tris, lines) = match &b.preview.built {
-        Some(built) if b.on => draft_vertices(built),
+        Some(built) if b.on => (
+            if faces { draft_faces(built) } else { Vec::new() },
+            crease_lines(&built.brushed.mesh.faces),
+        ),
         _ => (Vec::new(), Vec::new()),
     };
-    let tris = if faces { tris } else { Vec::new() };
     vp.set_layer_overlay(device, scenario_edit::layers::LayerId::Blockout, &tris, &lines);
 }
 
-/// The block-out grid on the ground under the level.
-fn paint_grid(list: &DrawListMut<'_>, s: &Screen<'_>, doc: &blockout_build::Document) {
+fn power_of_two_at_least(value: f32) -> i32 {
+    value.max(1.0).log2().ceil().clamp(0.0, 24.0).exp2() as i32
+}
+
+/// Keep about 12 pixels between adjacent lines at the camera's focus.
+/// Multiples of the snap step stay aligned as the view zooms.
+pub(crate) fn grid_stride(doc: &blockout_build::Document, camera: &Camera, height: u32) -> i32 {
+    let view_height = camera.distance * (camera.fov_y * 0.5).tan() * 2.0;
+    let step = f32::from(doc.grid.max(1)) / 100.0;
+    power_of_two_at_least(12.0 * view_height / (height.max(1) as f32 * step))
+}
+
+/// A quiet construction plane drawn in world space with the scene's depth.
+pub(crate) fn grid_lines(doc: &blockout_build::Document, stride: i32) -> Vec<Vertex> {
     let (mut lo, mut hi) = ([-5.0f32, -5.0f32], [5.0f32, 5.0f32]);
     for b in &doc.brushes {
         let bounds = b.bounds();
@@ -310,25 +332,29 @@ fn paint_grid(list: &DrawListMut<'_>, s: &Screen<'_>, doc: &blockout_build::Docu
             hi[k] = hi[k].max(bounds[k][1] + 1.0);
         }
     }
-    let step = f32::from(doc.grid) / 100.0;
-    let lines = |k: usize| ((hi[k] - lo[k]) / step).ceil() as i32;
-    let stride = lines(0).max(lines(1)) / MAX_LINES + 1;
-    let first = |k: usize| (lo[k] / step).floor() as i32 / stride * stride;
-    let last = |k: usize| (hi[k] / step).ceil() as i32;
-    let mut i = first(0);
-    while i <= last(0) {
-        let x = i as f32 * step;
-        let major = (i / stride) % 4 == 0;
-        line(list, s, [x, lo[1], 0.0], [x, hi[1], 0.0], if major { GRID_MAJOR } else { GRID }, 1.0);
-        i += stride;
+    let step = f32::from(doc.grid.max(1)) / 100.0;
+    let span = (hi[0] - lo[0]).max(hi[1] - lo[1]);
+    let stride = stride.max(power_of_two_at_least(span / (GRID_LINES * step)));
+    let interval = step * stride as f32;
+    let mut vertices = Vec::new();
+    for axis in 0..2 {
+        let first = (lo[axis] / interval).floor() as i32;
+        let last = (hi[axis] / interval).ceil() as i32;
+        for line in first..=last {
+            let (color, alpha) = match line {
+                0 if axis == 0 => ([0.23, 0.39, 0.32], 0.34),
+                0 => ([0.47, 0.28, 0.27], 0.34),
+                n if n % 4 == 0 => ([0.40, 0.45, 0.51], 0.24),
+                _ => ([0.36, 0.40, 0.45], 0.12),
+            };
+            for edge in [lo, hi] {
+                let mut position = [edge[0], edge[1], -0.01];
+                position[axis] = line as f32 * interval;
+                vertices.push(Vertex { position, center: position, normal: [0.0, 0.0, 1.0], color, alpha });
+            }
+        }
     }
-    let mut j = first(1);
-    while j <= last(1) {
-        let y = j as f32 * step;
-        let major = (j / stride) % 4 == 0;
-        line(list, s, [lo[0], y, 0.0], [hi[0], y, 0.0], if major { GRID_MAJOR } else { GRID }, 1.0);
-        j += stride;
-    }
+    vertices
 }
 
 /// Sideways room kept between two labels, points.
@@ -415,7 +441,7 @@ fn paint_gauges(ui: &Ui, list: &DrawListMut<'_>, s: &Screen<'_>, g: &blockout_bu
     }
 }
 
-/// The grid, the gauges, the Draft preview and the picked brush over the
+/// The gauges, the Draft preview and the picked brush over the
 /// picture `camera` drew, in block-out mode.
 pub(crate) fn overlay(ui: &Ui, app: &App, camera: &Camera, origin: [f32; 2], size: [f32; 2]) {
     let b = &app.blockout;
@@ -424,8 +450,7 @@ pub(crate) fn overlay(ui: &Ui, app: &App, camera: &Camera, origin: [f32; 2], siz
     let list = ui.get_window_draw_list();
     let _clip = list.push_clip_rect(origin, [origin[0] + size[0], origin[1] + size[1]], true);
 
-    paint_grid(&list, &s, doc);
-    if let Some(g) = &b.gauges {
+    if b.show_gauges && let Some(g) = &b.gauges {
         // The picked brush's handles are drawn after the gauges: the labels keep off them.
         let handles: Vec<[f32; 4]> = b
             .selected
@@ -447,7 +472,9 @@ pub(crate) fn overlay(ui: &Ui, app: &App, camera: &Camera, origin: [f32; 2], siz
     };
     let picked = dragged.or_else(|| b.selected.as_deref().and_then(|id| doc.brush(id)));
     if let Some(br) = picked {
-        wire_box(&list, &s, brush_corners(br), ACCENT, 2.0);
+        let corners = brush_corners(br);
+        wire_box(&list, &s, corners, crate::theme::BG, 4.0);
+        wire_box(&list, &s, corners, ACCENT, 2.0);
         for h in bo::handles(br) {
             if let Some(p) = s.at(h.centre) {
                 let r = handle_rect(p);
@@ -517,24 +544,37 @@ pub(crate) fn overlay(ui: &Ui, app: &App, camera: &Camera, origin: [f32; 2], siz
     if app.tool_options.readout {
         y -= 24.0;
     }
-    if let Some(e) = &b.gauges_error {
+    if b.show_gauges && let Some(e) = &b.gauges_error {
         let short: String = e.chars().take(110).collect();
         chip([origin[0] + 10.0, y], &format!("Gauges not drawn: {short}"));
         y -= 24.0;
     }
-    let text = match &b.preview.error {
-        Some(e) => format!("Draft: {}", e.chars().take(110).collect::<String>()),
-        None => format!(
-            "Block-out: the {} tool; click a brush to pick it (a group with it), drag it to move, drag a handle to push or pull a face. Grid {} u",
-            b.tool, doc.grid
-        ),
-    };
-    chip([origin[0] + 10.0, y], &text);
+    if let Some(error) = &b.preview.error {
+        chip([origin[0] + 10.0, y], &format!("Blockout: {error}"));
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn construction_lines_share_the_snap_origin_and_thin_as_the_camera_recedes() {
+        let doc = starter_map::Template::named("courtyard").unwrap().structure.unwrap();
+        let close = Camera { distance: 4.0, ..Camera::default() };
+        let far = Camera { distance: 200.0, ..close };
+        let nearest = grid_stride(&doc, &close, 720);
+        let farthest = grid_stride(&doc, &far, 720);
+        assert!(nearest < farthest);
+        let detailed = grid_lines(&doc, nearest);
+        let sparse = grid_lines(&doc, farthest);
+        assert!(detailed.len() > sparse.len());
+        for line in sparse.chunks_exact(2) {
+            let axis = usize::from(line[0].position[0] != line[1].position[0]);
+            let steps = line[0].position[axis] / (f32::from(doc.grid) / 100.0);
+            assert!((steps - steps.round()).abs() < 0.001);
+        }
+    }
 
     fn built() -> blockout_build::Built {
         let doc = starter_map::Template::named("courtyard")
@@ -573,7 +613,8 @@ mod tests {
     #[test]
     fn the_draft_gets_the_built_faces_as_triangles_and_edges() {
         let built = built();
-        let (tris, lines) = draft_vertices(&built);
+        let tris = draft_faces(&built);
+        let lines = crease_lines(&built.brushed.mesh.faces);
         assert_eq!(tris.len() % 3, 0);
         assert_eq!(tris.len() / 3, built.report.triangles, "every triangle the build counted");
         assert_eq!(lines.len() % 2, 0);
@@ -589,7 +630,23 @@ mod tests {
     fn a_degenerate_face_draws_nothing() {
         let mut built = built();
         built.brushed.mesh.faces.iter_mut().for_each(|f| f.points.truncate(2));
-        let (tris, lines) = draft_vertices(&built);
-        assert!(tris.is_empty() && lines.is_empty());
+        assert!(draft_faces(&built).is_empty());
+        assert!(crease_lines(&built.brushed.mesh.faces).is_empty());
+    }
+
+    #[test]
+    fn edge_guides_mark_a_crease_and_skip_a_coplanar_split() {
+        use content_kit::stage::mesh::{Face, Surface};
+
+        let origin = [0.0, 0.0, 0.0];
+        let right = [1.0, 0.0, 0.0];
+        let back = [0.0, 1.0, 0.0];
+        let up = [0.0, 0.0, 1.0];
+        let make = |points, normal| Face { points, normal, surface: Surface::Grid, bay: 0, uvs: Vec::new() };
+        let floor = make(vec![origin, right, back], up);
+        let continuation = make(vec![right, origin, [0.0, -1.0, 0.0]], up);
+        let wall = make(vec![right, origin, up], [0.0, 1.0, 0.0]);
+        assert_eq!(crease_lines(&[floor.clone(), continuation]).len(), 4 * 2);
+        assert_eq!(crease_lines(&[floor, wall]).len(), 5 * 2);
     }
 }

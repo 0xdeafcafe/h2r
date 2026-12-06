@@ -438,3 +438,55 @@ fn every_bsp_lightmap_page_resolves() {
         eprintln!("{n:>6}  {k}");
     }
 }
+
+/// Halo PC's one P8 bump image, `infinity_sign_bump` in its
+/// `bitmaps.map` (`$H1_CE_DIR`, the `h1pc` folder), was quantised against
+/// Halo 1's Xbox bump palette (`$H1_ISO`'s `default.xbe`), so Halo PC's
+/// maps take that table (docs/tools/h1/assets/bitmaps.md, "P8 bump on Halo PC"):
+/// its commonest index is 255, the table's alpha-0 flat entry (the sign's
+/// cut-out), then the table's flat normal; through the table neighbouring
+/// texels differ less than half as much as through the same table
+/// reversed or rotated by one entry; and every texel faces out.
+#[test]
+#[ignore = "reads the Halo 1 disc ($H1_ISO) and Halo PC's maps ($H1_CE_DIR)"]
+fn halo_pcs_p8_bump_image_indexes_halo1s_xbox_palette() {
+    let mut iso = disc();
+    let palette = h1map::disc::Disc::open(&mut iso).unwrap().bump_palette.unwrap();
+    let dir = std::path::PathBuf::from(std::env::var("H1_CE_DIR").expect("set H1_CE_DIR to h1pc"));
+    let m = H1Map::open_ce(dir.join("infinity.map"), &dir).unwrap();
+    let tag = m.find(BITM, "levels\\test\\infinity\\bitmaps\\infinity_sign_bump").unwrap();
+    let bm = Bitmap::read(&m, tag).unwrap();
+    let img = &bm.images[0];
+    assert_eq!(img.format, h1map::bitmap::PixelFormat::P8Bump);
+    // Stored linear (no swizzle flag), so row neighbours are byte neighbours.
+    assert_eq!(img.flags & h1map::bitmap::FLAG_SWIZZLED, 0);
+    let (w, h) = (usize::from(img.width), usize::from(img.height));
+    let px = &bm.pixels(&m, 0).unwrap()[..w * h];
+    let mut count = [0usize; 256];
+    for &i in px {
+        count[usize::from(i)] += 1;
+    }
+    let mut order: Vec<usize> = (0..256).collect();
+    order.sort_by_key(|&i| std::cmp::Reverse(count[i]));
+    let p = &palette.0;
+    assert_eq!(p[255], 0x0080_80ff, "the table's last entry: flat, alpha 0");
+    assert_eq!(order[0], 255);
+    assert_eq!(p[order[1]], 0xff80_80ff, "the table's flat normal");
+    let normal = |e: u32| [16, 8, 0].map(|s| f64::from((e >> s) & 0xff) / 127.5 - 1.0);
+    assert!(px.iter().all(|&i| normal(p[usize::from(i)])[2] > 0.0));
+    let rough = |t: &dyn Fn(u8) -> u32| {
+        let mut sum = 0.0;
+        for row in px.chunks_exact(w) {
+            for pair in row.windows(2) {
+                let (a, b) = (normal(t(pair[0])), normal(t(pair[1])));
+                sum += (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>();
+            }
+        }
+        sum / ((w - 1) * h) as f64
+    };
+    let own = rough(&|i| p[usize::from(i)]);
+    let reversed = rough(&|i| p[255 - usize::from(i)]);
+    let rotated = rough(&|i| p[(usize::from(i) + 1) % 256]);
+    println!("neighbour difference: Halo 1 {own:.4}, reversed {reversed:.4}, rotated {rotated:.4}");
+    assert!(own * 2.0 < reversed && own * 2.0 < rotated);
+}

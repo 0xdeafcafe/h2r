@@ -218,6 +218,7 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   `REFUSED`. Example: `{"script": "siege"}`. `game.stop` asks the same for the end of that game
   (`REFUSED` when the session is not a game this editor started). F5 and
   the Play button (`game.play`) go through the same start as `game.start`.
+  `game.start {walkthrough: true}` runs the open campaign with mission scripts active and AI and cinematic presentation suppressed. It takes no variant or Forge options. `game.status.launched.walkthrough` reports the preset.
   `game.camera {mode, eye?, yaw?, pitch?}` picks the own game's camera on
   `render.view` (`play/camera.rs`): `player` resets it, `free` places a
   private view once at the viewport's eye (or at `eye`, with `yaw` and
@@ -365,8 +366,11 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   `{"kind": "kill", "index": 0}` removes a kill trigger. A volume a kill
   trigger or BSP switch names is refused with a message naming them and
   `{named_by}`; so is a volume the map came with when it has compiled
-  scripts, which name volumes by index. BSP switches are read only. The
-  three blocks are the editor's own list (`scenario_edit::volumes::VolumeBlock`),
+  scripts, which name volumes by index. **Link BSPs**, or
+  `volume.link_bsp {volume, from, to}`, appends a transition through an
+  existing world-space trigger, returning its switch `index`. The two BSP
+  indices follow scenario order. The action is undoable and observes the
+  block growth setting. The three blocks are the editor's own list (`scenario_edit::volumes::VolumeBlock`),
   not `map::scenario_layout` blocks, so `scenario.*` does not list them.
 - **Level collision.** `collision.surfaces` lists every surface of each
   structure BSP's collision BSP (`scenario_edit::collision_view`) with
