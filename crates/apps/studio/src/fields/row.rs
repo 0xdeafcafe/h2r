@@ -577,6 +577,17 @@ pub fn section_label(doc: &TagDoc, layout: &Layout, section: &str) -> String {
             {
                 return t.clone();
             }
+            // The abstract parents a group embeds have no tags of their own.
+            let parent = match &code {
+                b"obje" => Some("Object"),
+                b"item" => Some("Item"),
+                b"unit" => Some("Unit"),
+                b"devi" => Some("Device"),
+                _ => None,
+            };
+            if let Some(parent) = parent {
+                return parent.to_owned();
+            }
             // No title: the group's kind name, not its four letters.
             if doc.registry().group(group).is_some() {
                 return tag_api::path_name("", group);
