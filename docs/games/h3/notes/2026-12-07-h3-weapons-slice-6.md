@@ -34,8 +34,9 @@ Source: the slice 1 findings ([the research note](2026-12-06-h3-weapons-research
 |---|---|
 | the switch-grenade input's own path to `+0x28a`/`+0x28b` | not found by the scans (slice 1); the cycle's `third` argument is the port's |
 | the decrement, the release spawn, the throw velocity and the projectile's start position | not found; the step names the slot's `throwing_effect` and `projectile`, and the host spawns from the release event's position and direction with the unit's `grenade_velocity` |
-| the host wiring | pickup, throw start, release, drop and loadout run in the guest's code today (`sim-bridge` `sim_units.rs` calls out to it); the step's methods wait for a host that is native for them. `UnitHost` has defaults for the seam (`grenade_steps`, `grenade_model`, `grenade_format`, `grenade_host`); the bridge answers none yet, so a `halo3` match still takes Halo 2's two slots in `registered_pick` until it supplies the store and the table |
-| the unlimited-grenades setting | `ThrowCtx.unlimited` is a flag the host sets from the match |
+| the live pick | `sim-bridge` `UnitCalls` answers the seam: `grenade_format` (the globals' format by the tag index, not walked with no step registered), `grenade_host` (the H3 store through `steps::take_stores`, given back at `finish`, and the globals' `h3_grenades` table read through `CxTags`). A `halo3` match with converted globals asks the step for `cbec0`'s slot |
+| pickup, throw start, release, drop, loadout | still the guest's code (retail's start `0xe7730(unit)`, release `0xe7900`, from [the VR hands note](../../../extensions/game/notes/2026-12-03-vr-hands-retail-facts.md)); the engine has no typed entry for them, so nothing calls the step's `pickup`, `start`, `release`, `drops` or `loadout`. Moving them is porting Halo 2's own functions first, then calling the step in them; the release's spawn (the slot's `projectile` from the table at the release event) goes with `0xe7900`. Until then slots 2 and 3 stay at 0 and the step's `forget` is not called on a unit's delete |
+| the unlimited-grenades setting | `ThrowCtx::of_match` reads `grenade_steps::unlimited()`, which `game-core` `skulls_custom` sets each tick from the variant's flag (a multiplayer match, never a guest); the engine reads no variant. Nothing builds a `ThrowCtx` live until the throw is moved |
 | HUD, projectiles | slices 7 and 8 |
 | the differential tests of events 14 and 22 | the lifted encoders send one bit; the four tests in `sim-bridge` `net_diff/events.rs` are removed and `sim-net`'s own cover the two-bit field |
 
@@ -56,4 +57,4 @@ The save-format change (version 4) appended a grenade section after the weapons;
 
 ## What to look at in a game
 
-Nothing runs live until the bridge answers the seam. When it does: a `halo3` match with converted globals, a unit with spike grenades, switch to slot 2, throw, and the count in the H3 store falling by one at the release.
+Only the pick is live: a `halo3` match with converted globals logs no grenade gap and the unit's selected byte follows `cbec0` through the step. The count in the H3 store falling at a release waits for the throw to leave the guest (above).

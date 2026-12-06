@@ -44,7 +44,7 @@ use super::state::{NO_LOCK, TriggerRec, WeaponState, bits, states};
 
 /// The step's gap for the lock-on pieces when the host does not answer the
 /// world's side of them ([`TriggerTick::lock`]).
-pub const LOCK_ON: &str = "lock-on needs the host's lock facts (the live bridge does not supply them)";
+pub const LOCK_ON: &str = "lock-on needs the host's lock facts (this host answers none)";
 
 /// `(short)(int)fmadds(rate, seconds, 0.5)`: a time in seconds as a tick
 /// countdown (`0x8234e700`, `0x8234cfa8`, `0x8234d090`).
