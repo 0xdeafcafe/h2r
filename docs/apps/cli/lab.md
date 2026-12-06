@@ -81,6 +81,12 @@ logged in and the laptop awake for remote runs. With the lid open, you
 can run `caffeinate -i` on the laptop to prevent idle sleep while that
 command runs.
 
+While a game job runs, the host wakes the display and holds
+it awake (`caffeinate -d -i -w <game pid>`, `keep_display_awake` in
+`crates/apps/cmd-dev/src/lab/host.rs`): with the display asleep the window
+gets no drawables, so every frame is dropped, `host.screenshot` repeats the
+last image and `render.capture` fails with "replaced by a newer one".
+
 `h2 lab host status` reports whether the service is installed, loaded and
 running, with its PID and build version when available. `h2 lab host
 uninstall` revokes pairing, unloads the idle job and removes the plist.

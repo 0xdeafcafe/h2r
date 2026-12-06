@@ -1549,6 +1549,7 @@ fn run_job(
     let run_log = run_dir.join("run.log");
     let mut lingered = None;
     let stepped = sh.step_with(id, cmd, &log, |child| {
+        keep_display_awake(child.id());
         let (st, outcome) = wait_game(child, &run_log, GAME_EXIT_GRACE, sh.cfg.grace)?;
         lingered = outcome;
         Ok(st)
@@ -2331,6 +2332,28 @@ fn copy_shot(path: &Path, allowed: &[PathBuf], shots: &Path) -> Option<String> {
         fs::copy(at(&rel), to).ok()?;
     }
     Some(name)
+}
+
+/// Wakes the host's display and holds it (and the Mac) awake for as long
+/// as the game `pid` runs. A sleeping display gives the game's window no
+/// drawables: every frame is dropped unpresented, so `host.screenshot`
+/// returns the last image and `render.capture` fails with "replaced by a
+/// newer one". `caffeinate -w` ends with the game, whoever stops it.
+fn keep_display_awake(pid: u32) {
+    let pid = pid.to_string();
+    for args in [&["-u", "-t", "2"][..], &["-d", "-i", "-w", &pid][..]] {
+        let spawned = Command::new("/usr/bin/caffeinate")
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+        match spawned {
+            // Reaped when it ends, so the long-lived host keeps no zombies.
+            Ok(mut c) => drop(std::thread::spawn(move || c.wait())),
+            Err(e) => eprintln!("lab: caffeinate {}: {e}", args.join(" ")),
+        }
+    }
 }
 
 /// `<h2> agent ARGS --socket <sock> --timeout SECS` and its exit code and

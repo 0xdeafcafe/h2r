@@ -99,6 +99,7 @@ impl Geometry {
             vertices: buffer("sun test vertices", bytemuck::cast_slice(&vertices), wgpu::BufferUsages::VERTEX),
             indices: buffer("sun test indices", bytemuck::cast_slice(&self.i), wgpu::BufferUsages::INDEX),
             ranges: std::sync::Arc::new(sun_world::coalesce([(0, self.i.len() as u32)])),
+            cutouts: Default::default(),
         }
     }
 }
@@ -170,6 +171,13 @@ fn received(ctx: &GfxContext, ground: &Geometry, world: &Geometry, casters: &[Su
 /// through group 3 instead of the world's lookup through group 1.
 fn render(
     ctx: &GfxContext, ground: &Geometry, world: &Geometry, casters: &[SunMesh], live: bool, share: Option<f32>, scale: f32,
+) -> Vec<u8> {
+    render_geometry(ctx, ground, &world.world(ctx), casters, live, share, scale)
+}
+
+/// [`render`] with the static world as the cascades hold it.
+fn render_geometry(
+    ctx: &GfxContext, ground: &Geometry, world: &SunGeometry, casters: &[SunMesh], live: bool, share: Option<f32>, scale: f32,
 ) -> Vec<u8> {
     let cam = camera();
     let view = ViewInputs::from_camera(&cam, (SIZE, SIZE));
@@ -282,7 +290,7 @@ fn render(
     let target_view = target.create_view(&Default::default());
 
     let mut enc = ctx.device.create_command_encoder(&Default::default());
-    depth.record(&mut enc, &shared, &world.world(ctx), casters);
+    depth.record(&mut enc, &shared, world, casters);
     {
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("sun test"),
@@ -474,4 +482,67 @@ fn an_object_takes_no_shadow_with_the_sun_off_and_the_casters_shade_it() {
     let in_world = received(&ctx, &ground, &both, &[], true, 0.6);
     let differing = cast.iter().zip(&in_world).filter(|(a, b)| a.abs_diff(**b) > 2).count();
     assert_eq!(differing, 0, "a caster and the same geometry in the world shade an object differently");
+}
+
+/// An alpha-tested part casts its material's holes into the cascades
+/// (docs/rewrites/native-render/lighting/native-shadows.md, "Cutout
+/// casters"), as an object's mesh and as a part of the static world. A
+/// plate two units up, x in `[-4, 4]`, its `u` running 0 to 1 along x
+/// over a two-texel alpha (0, then 255) tested `Greater` than 127, under
+/// the 45-degree sun: its shadow falls two units towards -x, so the ground
+/// at x = -4 is under the plate's hole (x = -2) and lit, and the ground at
+/// x = 0 under its kept half (x = 2) and shaded. Drawn solid, the plate
+/// shades both.
+#[test]
+fn a_cutout_casters_hole_lets_the_light_through_in_the_cascades() {
+    use native_render::sun_casters::{AlphaCompare, Cutout, CutoutAddress, CutoutRange};
+    use std::sync::Arc;
+    let Some(ctx) = test_gpu() else { return };
+    let ground = Geometry::ground();
+    let mut plate = Geometry::default();
+    plate.quad([[-4.0, -2.0, 2.0], [4.0, -2.0, 2.0], [4.0, 2.0, 2.0], [-4.0, 2.0, 2.0]], [0.0, 0.0, 1.0]);
+    let uvs: Vec<[f32; 2]> = plate.p.iter().map(|p| [(p[0] + 4.0) / 8.0, (p[1] + 2.0) / 4.0]).collect();
+    let cutout = Arc::new(Cutout {
+        width: 2,
+        height: 1,
+        alpha: vec![0, 255],
+        transform: [1.0, 1.0, 0.0, 0.0],
+        address: [CutoutAddress::Clamp, CutoutAddress::Clamp],
+        linear: false,
+        compare: AlphaCompare::Greater,
+        reference: 127,
+    });
+    let check = |frame: &[u8], what: &str| {
+        assert!(lit(at(frame, -4.0, 0.0)), "{what}: the ground under the hole is lit: {}", at(frame, -4.0, 0.0));
+        assert!(shadowed(at(frame, 0.0, 0.0)), "{what}: the ground under the kept half is shaded: {}", at(frame, 0.0, 0.0));
+        assert!(lit(at(frame, 4.0, 0.0)), "{what}: the ground on the sun's side is lit: {}", at(frame, 4.0, 0.0));
+    };
+
+    // As an object's mesh.
+    let runs = [CutoutRange { first: 0, count: plate.i.len() as u32, cutout: Arc::clone(&cutout) }];
+    let cut_mesh = plate.mesh(&ctx).with_cutouts(&ctx.device, &uvs, &runs).unwrap();
+    check(&lit_fraction(&ctx, &ground, &ground, &[cut_mesh], true), "a caster");
+    let solid = lit_fraction(&ctx, &ground, &ground, &[plate.mesh(&ctx)], true);
+    assert!(shadowed(at(&solid, -4.0, 0.0)), "drawn solid, the hole shades: {}", at(&solid, -4.0, 0.0));
+
+    // As a part of the static world: the ground solid, the plate after it
+    // under its cutout.
+    let mut vertices: Vec<WorldVertex> = ground.p.iter().map(|&position| WorldVertex { position, ..Default::default() }).collect();
+    vertices.extend(plate.p.iter().zip(&uvs).map(|(&position, &uv)| WorldVertex { position, uv, ..Default::default() }));
+    let mut indices = ground.i.clone();
+    let first = indices.len() as u32;
+    indices.extend(plate.i.iter().map(|i| i + ground.p.len() as u32));
+    let buffer = |label, contents: &[u8], usage| {
+        ctx.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents, usage })
+    };
+    let world = SunGeometry {
+        vertices: buffer("sun test vertices", bytemuck::cast_slice(&vertices), wgpu::BufferUsages::VERTEX),
+        indices: buffer("sun test indices", bytemuck::cast_slice(&indices), wgpu::BufferUsages::INDEX),
+        ranges: Arc::new(sun_world::coalesce([(0, first)])),
+        cutouts: Arc::new(vec![(
+            first..indices.len() as u32,
+            native_render::sun_tiles_gpu::cut_group(&ctx.device, &cutout),
+        )]),
+    };
+    check(&render_geometry(&ctx, &ground, &world, &[], true, None, 1.0), "the static world");
 }

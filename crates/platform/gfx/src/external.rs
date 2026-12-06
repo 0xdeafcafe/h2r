@@ -528,6 +528,10 @@ pub struct ReflectionCopies {
     /// each the scene's size, sampled as `texture_2d<f32>`; where the frame
     /// draws none, a colour the lake row's count of 0 never reads.
     pub mirrors: [wgpu::TextureView; 2],
+    /// The live environment probe (`shaders::psh::ssr::PROBE_BINDING`), a
+    /// cube view of its mips; where the frame draws none, a one-texel cube
+    /// the probe row's `drawn` of 0 never reads.
+    pub probe: wgpu::TextureView,
 }
 
 

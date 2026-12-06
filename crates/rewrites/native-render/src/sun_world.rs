@@ -512,11 +512,33 @@ fn vs_main(@location(0) p: vec3f) -> @builtin(position) vec4f {
 }
 "#;
 
+/// The cascades' alpha-tested vertex stage: [`DEPTH_WGSL`]'s rows, and
+/// the texture coordinate through the cutout's transform, for the shared
+/// `fs_cut` (`sun_tiles_gpu::cut_wgsl`).
+const CUT_DEPTH_WGSL: &str = r#"
+struct Rows { m: array<vec4f, 4> };
+@group(0) @binding(0) var<uniform> rows: Rows;
+
+@vertex
+fn vs_cut(@location(0) p: vec3f, @location(2) uv: vec2f) -> CutIn {
+    let q = vec4f(p, 1.0);
+    var o: CutIn;
+    o.pos = vec4f(dot(rows.m[0], q), dot(rows.m[1], q), dot(rows.m[2], q), dot(rows.m[3], q));
+    o.uv = uv * cut.transform.xy + cut.transform.zw;
+    return o;
+}
+"#;
+
 /// The cascades' depth pass: one pipeline over the world's vertices, one
-/// over a caster's mesh (positions and normals, [`SunMesh`]).
+/// over a caster's mesh (positions and normals, [`SunMesh`]), and each
+/// again for alpha-tested parts, which discard the fragments whose alpha
+/// fails the material's test (docs/rewrites/native-render/lighting/native-shadows.md,
+/// "Cutout casters").
 pub struct SunDepth {
     world: wgpu::RenderPipeline,
     mesh: wgpu::RenderPipeline,
+    world_cut: wgpu::RenderPipeline,
+    mesh_cut: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     rows: Vec<wgpu::Buffer>,
     groups: Vec<wgpu::BindGroup>,
@@ -584,6 +606,48 @@ impl SunDepth {
         };
         let world = pipeline("sun cascade world", std::mem::size_of::<WorldVertex>() as u64);
         let mesh = pipeline("sun cascade caster", 24);
+        let cut_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("sun cascade cutout"),
+            source: wgpu::ShaderSource::Wgsl(crate::sun_tiles_gpu::cut_wgsl(CUT_DEPTH_WGSL).into()),
+        });
+        let cut_layout = crate::sun_tiles_gpu::cut_layout(device);
+        let cut_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("sun cascade cutout"),
+            bind_group_layouts: &[Some(&layout), Some(&cut_layout)],
+            immediate_size: 0,
+        });
+        // The world's vertex: the position, then the base-map coordinate.
+        let world_attributes = [
+            wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 0, shader_location: 0 },
+            wgpu::VertexAttribute {
+                format: wgpu::VertexFormat::Float32x2,
+                offset: std::mem::offset_of!(WorldVertex, uv) as u64,
+                shader_location: 2,
+            },
+        ];
+        let world_cut = cut_depth_pipeline(
+            device,
+            &cut_pipeline_layout,
+            &cut_module,
+            "sun cascade world cutout",
+            &[Some(wgpu::VertexBufferLayout {
+                array_stride: std::mem::size_of::<WorldVertex>() as u64,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &world_attributes,
+            })],
+        );
+        let position = [wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: 0, shader_location: 0 }];
+        let uv = [wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x2, offset: 0, shader_location: 2 }];
+        let mesh_cut = cut_depth_pipeline(
+            device,
+            &cut_pipeline_layout,
+            &cut_module,
+            "sun cascade caster cutout",
+            &[
+                Some(wgpu::VertexBufferLayout { array_stride: 24, step_mode: wgpu::VertexStepMode::Vertex, attributes: &position }),
+                Some(wgpu::VertexBufferLayout { array_stride: 8, step_mode: wgpu::VertexStepMode::Vertex, attributes: &uv }),
+            ],
+        );
         let rows: Vec<wgpu::Buffer> = (0..CASCADES)
             .map(|_| {
                 device.create_buffer(&wgpu::BufferDescriptor {
@@ -604,7 +668,7 @@ impl SunDepth {
                 })
             })
             .collect();
-        Self { world, mesh, layout, rows, groups, faces: Default::default() }
+        Self { world, mesh, world_cut, mesh_cut, layout, rows, groups, faces: Default::default() }
     }
 
     /// The writes that put `cascades`' rows where the pass reads them, to
@@ -704,15 +768,77 @@ impl SunDepth {
                 pass.draw_indexed(range.clone(), 0, 0..1);
             }
         }
+        if !world.cutouts.is_empty() {
+            pass.set_pipeline(&self.world_cut);
+            pass.set_vertex_buffer(0, world.vertices.slice(..));
+            pass.set_index_buffer(world.indices.slice(..), wgpu::IndexFormat::Uint32);
+            for (range, group) in world.cutouts.iter() {
+                pass.set_bind_group(1, group, &[]);
+                pass.draw_indexed(range.clone(), 0, 0..1);
+            }
+        }
         if !casters.is_empty() {
             pass.set_pipeline(&self.mesh);
-            for mesh in casters {
+            for mesh in casters.iter().filter(|m| m.solid > 0) {
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..mesh.count, 0, 0..1);
+                pass.draw_indexed(0..mesh.solid, 0, 0..1);
+            }
+            let mut cut = false;
+            for mesh in casters {
+                let Some(uvs) = mesh.uvs.as_ref().filter(|_| !mesh.cut_groups.is_empty()) else { continue };
+                if !cut {
+                    pass.set_pipeline(&self.mesh_cut);
+                    cut = true;
+                }
+                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                pass.set_vertex_buffer(1, uvs.slice(..));
+                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                for (run, group) in mesh.cutouts.iter().zip(&mesh.cut_groups) {
+                    pass.set_bind_group(1, group, &[]);
+                    pass.draw_indexed(run.first..run.first + run.count, 0, 0..1);
+                }
             }
         }
     }
+}
+
+/// A cascade depth pipeline over `buffers` with `module`'s `vs_cut` and
+/// `fs_cut` ([`CUT_DEPTH_WGSL`]), under the depth pipelines' state.
+fn cut_depth_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    module: &wgpu::ShaderModule,
+    label: &str,
+    buffers: &[Option<wgpu::VertexBufferLayout>],
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module,
+            entry_point: Some("vs_cut"),
+            compilation_options: Default::default(),
+            buffers,
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: FORMAT,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Less),
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState { constant: 2, slope_scale: 2.0, clamp: 0.0 },
+        }),
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module,
+            entry_point: Some("fs_cut"),
+            compilation_options: Default::default(),
+            targets: &[],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
 }
 
 /// The scene's casters as the cascades draw them: each object of `casters`
@@ -736,23 +862,34 @@ pub fn caster_meshes<'a>(
         .filter(|c| c.strength > crate::sun_casters::DRAW_THRESHOLD)
         .filter(|c| !c.nodes.is_empty() && c.nodes.iter().all(frame_scene::NodeMatrix::is_finite))
         .filter_map(|c| {
-            // A triangle reaching past the caster's sphere is left out, as in the tiles.
-            let skinned = crate::sun_casters::skin_within(models.model(c.definition)?, &c.nodes, Some(c.sphere));
+            // A triangle reaching past the caster's sphere is left out, as
+            // in the tiles; an alpha-tested material's triangles keep its
+            // holes, as in the tiles.
+            let skinned = crate::sun_casters::skin_cut(
+                models.model(c.definition)?,
+                models.cutouts(c.definition),
+                &c.nodes,
+                Some(c.sphere),
+            );
             crate::sun_casters::report_skin(c.definition, &skinned);
             let mesh = skinned.mesh;
-            SunMesh::new(device, &mesh.positions, &mesh.normals, &mesh.indices).ok()
+            SunMesh::new(device, &mesh.positions, &mesh.normals, &mesh.indices)
+                .and_then(|m| m.with_cutouts(device, &mesh.uvs, &mesh.cutouts))
+                .ok()
         })
         .collect()
 }
 
 /// The static world as the depth pass draws it: the placed vertices, the
 /// indices and the index ranges of every opaque part, adjacent parts
-/// joined ([`coalesce`]).
+/// joined ([`coalesce`]); an alpha-tested part's range is in `cutouts`
+/// instead, with its cutout's group (`sun_tiles_gpu::cut_group`).
 #[derive(Clone)]
 pub struct SunGeometry {
     pub vertices: wgpu::Buffer,
     pub indices: wgpu::Buffer,
     pub ranges: Arc<Vec<Range<u32>>>,
+    pub cutouts: Arc<Vec<(Range<u32>, wgpu::BindGroup)>>,
 }
 
 /// `parts` (first index, count) as the fewest ranges that draw the same
@@ -777,6 +914,11 @@ pub fn coalesce(parts: impl IntoIterator<Item = (u32, u32)>) -> Vec<Range<u32>> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_cascade_cutout_program_validates() {
+        shaders::validate(&crate::sun_tiles_gpu::cut_wgsl(CUT_DEPTH_WGSL)).expect("sun cascade cutout WGSL");
+    }
 
     fn camera() -> RenderCamera {
         RenderCamera {

@@ -1234,10 +1234,12 @@ impl WorldPass {
 
 impl WorldPass {
     /// The world in a mirror (the ocean's or a lake's,
-    /// `native_render::frame_graph::mirror`): the parts the mirror's own
-    /// volume meets ([`WorldPass::mirror_selection`]), drawn with no GPU
-    /// cull (its frustum and pyramid are the view's), the inherited cull's
-    /// winding turned, then the view's cull put back for the layers after.
+    /// `native_render::frame_graph::mirror`) or a face of the live
+    /// environment probe (`native_render::frame_graph::probe`): the parts
+    /// the replay's own volume meets ([`WorldPass::mirror_selection`]),
+    /// drawn with no GPU cull (its frustum and pyramid are the view's), the
+    /// inherited cull's winding turned for a mirror, then the view's cull
+    /// put back for the layers after.
     fn mirrored_draws(
         &mut self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs,
     ) -> native_render::stage::StageWork {
@@ -1246,7 +1248,13 @@ impl WorldPass {
         let mut guard = self.ready.gpu();
         let Some(gpu) = guard.as_mut() else { unimplemented!("world mirror: geometry not uploaded at the stage") };
         if !gpu.has_programs() { unimplemented!("world mirror: fixed stage with no material programs") }
-        let turned = self.cull.map(|(face, winding)| (face, native_render::frame_graph::mirror::flip_winding(winding)));
+        // A mirror's camera is mirrored, so its winding turns; a probe
+        // face's camera is an ordinary one (`mirror::turned`).
+        let turned = if native_render::frame_graph::mirror::turned(request) {
+            self.cull.map(|(face, winding)| (face, native_render::frame_graph::mirror::flip_winding(winding)))
+        } else {
+            self.cull
+        };
         configure_world(gpu, t.depth_format, turned, &self.stencil);
         let Some(selection) = self.mirror_selection(gpu, &parts) else {
             configure_world(gpu, t.depth_format, self.cull, &self.stencil);
@@ -1602,6 +1610,14 @@ fn load_ready(
         }
     };
     if !key.current() { return Ok(()); }
+    // The alpha tests the sun's cascades draw the structure's parts with
+    // (native-shadows.md, "Cutout casters"), read only when there is a
+    // sun bake for them to shadow.
+    let sun_cutouts = if sun_bake.is_some() {
+        sun_cutouts(&mut map, &mut files, &mut decoder, &layer3.shaders, &world)
+    } else {
+        HashMap::new()
+    };
     let native: HashSet<u16> = out.programs.keys().copied().collect();
     let absent_opaque = out.absent_opaque;
     // A material whose template has no layer-3 pass draws nothing there in
@@ -1741,7 +1757,7 @@ fn load_ready(
             }
         }
         let mut gpu = GpuWorld::with_programs(&device, &queue, world, set);
-        gpu.attach_sun(&device, &queue);
+        gpu.attach_sun(&device, &queue, &sun_cutouts);
         gpu
     };
     let send = |stage| {
@@ -1946,6 +1962,43 @@ fn log_coverage<R: std::io::Read + std::io::Seek>(
             .unwrap_or_default();
         logging::info!(target: "native_world", "the guest keeps {} materials ({n} parts): {why}; e.g. {example}", ms.len());
     }
+}
+
+/// The alpha test of each drawn BSP material that has one
+/// (`native_objects_glue::pass_cutout`, the structure's implementation),
+/// by material. A material whose test cannot be read is reported once and
+/// casts solid.
+fn sun_cutouts<R: std::io::Read + std::io::Seek>(
+    map: &mut Map<R>,
+    files: &mut assets::ResourceFiles,
+    decoder: &mut StageDecoder,
+    shaders: &[TagId],
+    world: &World,
+) -> HashMap<u16, Arc<native_render::sun_casters::Cutout>> {
+    let mut out = HashMap::new();
+    let mut lib = match tags::material::ShaderLibrary::read(map) {
+        Ok(lib) => lib,
+        Err(e) => {
+            logging::gap!((), "sun cascades: the shader tags do not read ({e}); the structure casts solid");
+            return out;
+        }
+    };
+    let mut images = StageImages::new();
+    for m in world.materials() {
+        let Some(&shader) = shaders.get(usize::from(m)).filter(|_| m != u16::MAX) else { continue };
+        match crate::native_objects_glue::pass_cutout(map, files, &mut lib, decoder, &mut images, shader, false) {
+            Ok(Some(cutout)) => {
+                out.insert(m, Arc::new(cutout));
+            }
+            Ok(None) => {}
+            Err(why) => logging::gap!(
+                (),
+                "sun cascades: BSP material {m}'s alpha test ({:#010x}): {why}; it casts solid",
+                shader.0
+            ),
+        }
+    }
+    out
 }
 
 /// Layer 3 batches by the program the render record selects. BSP material
