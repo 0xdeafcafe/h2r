@@ -741,7 +741,9 @@ the path (default `frames/vr-<pid>-<n>.png` in the agent cache). The reply is
 `{path, size, view, present, epoch, pose_id}`: the present the eyes were read
 from and the pose that draw used. It is `UNAVAILABLE` with no pose held, and
 after 15 s (`vr_capture::WAIT`) with no eye frame read. Unlike `render.capture`
-it is not the window: the two eyes are not squeezed into halves. The read is a
+it is not the window: the two eyes are not squeezed into halves. A frame the
+GPU's cap of eye frames in flight skipped leaves the capture armed for the next
+drawn frame, and only the 15 s timeout fails it, naming the skip. The read is a
 third asker of the frame's eye read (`frame_writer::readback_for`,
 `vr_capture`).
 
@@ -934,7 +936,9 @@ readback copy), `readback` (to the buffer mapped), `copy` (to the rows
 handed to the encoder), `encode` (to the encoded unit out), `send` (to the
 unit on the socket) and `total`, with `frames` (the window's frames, about
 the stream's rate), `window_age_ms`, `encoder_slot_replaced` and
-`ring_skipped` (the encoder or the socket falling behind), and
+`ring_skipped` (the encoder or the socket falling behind),
+`eye_frames_skipped` (eye draws skipped with two eye frames still on the
+GPU: the GPU falling behind), and
 `client_decode_ms`/`client_display_ms`, the headset's own decode and display
 times for its newest acknowledged unit when its app puts `decode_ms` and
 `display_ms` on its `eyes_ack` (null until it does). A stage no frame had a
@@ -949,8 +953,8 @@ Types `VrStreamStartParams`, `VrStreamStatus` in
 completed pose-to-picture windows (30 by default), oldest first. Each row has
 its monotonic game-relative time, completed-frame count, newest frame and pose
 ids, and per-stage sample count plus p50/p95/latest milliseconds from pose
-receipt to `drawn`, `gpu_done` (the GPU finished the frame's stereo draw and readback copy), `mapped` (the readback buffer's map callback), `fed`, `encoded` and `sent`, plus encoder-slot replacement
-and ring-skip counts. A stage's times are null when no frame in that window
+receipt to `drawn`, `gpu_done` (the GPU finished the frame's stereo draw and readback copy), `mapped` (the readback buffer's map callback), `fed`, `encoded` and `sent`, plus encoder-slot replacement,
+ring-skip and `eye_frames_skipped` counts. A stage's times are null when no frame in that window
 has that timestamp; `count` is the number of frames that did. The
 reply's `active` says whether an `/eyes` client is attached; an empty
 `windows` array means no pose-backed access unit has completed. Increasing

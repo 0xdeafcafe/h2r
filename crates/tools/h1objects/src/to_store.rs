@@ -29,7 +29,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use h1map::{H1Map, Tag};
+use h1map::H1Map;
 use h1store::{Action, Inputs, InputsHash, Outcome, Source, Store, key};
 use map::build::{Block, FixupKind, RawRef};
 use map::{FourCC, TagId};
@@ -37,11 +37,12 @@ use tags::repo::{Body, LooseTag, Node, Origin, RawRes, TagKey, TagRepo, TagSourc
 
 use crate::base::Base;
 use crate::convert::{Converter, Tree, local_index};
+use crate::fingerprint::SourceIndex;
 use crate::{Error, Result};
 
 /// The converter version, in every inputs hash. Raise it when a conversion
 /// changes what it writes.
-pub const CONVERTER: u32 = 13;
+pub const CONVERTER: u32 = 14;
 
 /// Groups of the tree whose tags are the asset converters' (slice 3): a
 /// stored tag names them by key and does not hold them.
@@ -148,6 +149,20 @@ pub fn to_store(
     source: &Source,
     objects: &[([u8; 4], String)],
 ) -> Result<Report> {
+    to_store_in(&mut SourceIndex::new(h1), base, templates, store, source, objects)
+}
+
+/// [`to_store`] over `index`, the map's references and hashes, which a
+/// driver keeps for every object of the map.
+pub fn to_store_in(
+    index: &mut SourceIndex<'_>,
+    base: &Base,
+    templates: &mut dyn Templates,
+    store: &mut Store,
+    source: &Source,
+    objects: &[([u8; 4], String)],
+) -> Result<Report> {
+    let h1 = index.map();
     let stem = source.stem.as_str();
     let mut conv = Converter::new(h1, base);
     let mut asked = Vec::new();
@@ -175,7 +190,7 @@ pub fn to_store(
         .first()
         .and_then(|(_, at)| tree.tags.get(*at))
         .map(|t| t.0.clone());
-    put_tree(h1, base, templates, store, source, objects, &asked, root.as_deref(), tree)
+    put_tree_in(index, base, templates, store, source, objects, &asked, root.as_deref(), tree)
 }
 
 /// Puts every tag of `tree` (but the assets) into `store`. `root` is the
@@ -193,6 +208,24 @@ pub(crate) fn put_tree(
     root: Option<&str>,
     tree: Tree,
 ) -> Result<Report> {
+    let mut index = SourceIndex::new(h1);
+    put_tree_in(&mut index, base, templates, store, source, objects, asked, root, tree)
+}
+
+/// [`put_tree`] over `index`.
+#[allow(clippy::too_many_arguments)]
+fn put_tree_in(
+    index: &mut SourceIndex<'_>,
+    base: &Base,
+    templates: &mut dyn Templates,
+    store: &mut Store,
+    source: &Source,
+    objects: &[([u8; 4], String)],
+    asked: &[(String, usize)],
+    root: Option<&str>,
+    tree: Tree,
+) -> Result<Report> {
+    let h1 = index.map();
     let stem = source.stem.as_str();
     let mut report = Report::default();
     let keys = tree_keys(&tree).map_err(|e| {
@@ -210,10 +243,8 @@ pub(crate) fn put_tree(
         keys: &keys,
         base,
     };
-    let sources = Sources::new(h1);
     let tables = tables_hash(base);
     let built_on = built_on(base, &tree);
-    let mut closure_cache = HashMap::new();
     for (k, (name, conv)) in tree.tags.iter().enumerate() {
         let me = &keys[k];
         if is_asset_group(conv.group) && !object_graph(h1, conv.group, name) {
@@ -230,9 +261,7 @@ pub(crate) fn put_tree(
             Err(e) => return Err(fail(store, e.to_string())),
         };
         let inputs = match inputs_for(
-            h1,
-            &sources,
-            &mut closure_cache,
+            index,
             name,
             root,
             &refs.templates,
@@ -244,6 +273,10 @@ pub(crate) fn put_tree(
             Ok(i) => i,
             Err(e) => return Err(fail(store, e.to_string())),
         };
+        if store.tracing() {
+            let content = tags::repo::sha256(&tags::repo::format::encode(&loose));
+            store.trace_built(me, inputs, content);
+        }
         let outcome = match store.decide(me, source, inputs)? {
             Action::Convert => {
                 for r in &raw_bytes {
@@ -300,12 +333,9 @@ pub(crate) fn put_loose(
 ) -> Result<()> {
     let stem = source.stem.as_str();
     let me = &loose.key;
-    let sources = Sources::new(h1);
-    let mut cache = HashMap::new();
+    let mut index = SourceIndex::new(h1);
     let inputs = inputs_for(
-        h1,
-        &sources,
-        &mut cache,
+        &mut index,
         name,
         None,
         &BTreeSet::new(),
@@ -318,6 +348,9 @@ pub(crate) fn put_loose(
         let _ = store.record_error(stem, me, &e.to_string());
         named(stem, me, e)
     })?;
+    if store.tracing() {
+        store.trace_built(me, inputs, tags::repo::sha256(&tags::repo::format::encode(loose)));
+    }
     let outcome = match store.decide(me, source, inputs)? {
         Action::Convert => store.put(source, CONVERTER, loose, inputs)?,
         Action::Reuse { variant } => Outcome::Reused { variant },
@@ -606,69 +639,6 @@ impl Lay<'_, '_> {
     }
 }
 
-/// The Halo 1 tags by name, to find a converted key's sources.
-struct Sources<'a> {
-    by_name: HashMap<&'a str, Vec<&'a Tag>>,
-}
-
-impl<'a> Sources<'a> {
-    fn new(h1: &'a H1Map) -> Self {
-        let mut by_name: HashMap<&str, Vec<&Tag>> = HashMap::new();
-        for t in h1.tags() {
-            by_name.entry(t.name.as_str()).or_default().push(t);
-        }
-        Self { by_name }
-    }
-
-    /// The tags of the longest prefix of `name` (cut at a `\` or `_`) that
-    /// names any: a converter's variant (`<path>_meter`, `<path>\upper`)
-    /// has its source's inputs.
-    fn of(&self, name: &str) -> Vec<&'a Tag> {
-        let mut n = name;
-        loop {
-            if let Some(v) = self.by_name.get(n) {
-                return v.clone();
-            }
-            match n.rfind(['\\', '_']) {
-                Some(i) if i > 0 => n = &n[..i],
-                _ => return Vec::new(),
-            }
-        }
-    }
-}
-
-/// A hash of a tag's bytes with addresses taken out: a word inside the
-/// tag's own data becomes its offset, a reference field becomes its group
-/// and the referenced tag's path. A tag in a Custom Edition resource map
-/// is hashed as it is (its addresses are offsets already).
-fn address_free(h1: &H1Map, tag: &Tag) -> Result<[u8; 32]> {
-    let data = h1.tag_data(tag)?;
-    let mut bytes = data.to_vec();
-    let mut names: Vec<u8> = Vec::new();
-    if tag.resource.is_none() {
-        let found = crate::refs::scan(h1, data);
-        for f in &found {
-            let at = f.offset;
-            bytes[at + 4..at + 16].fill(0);
-            names.extend_from_slice(&(at as u32).to_le_bytes());
-            match f.tag.and_then(|id| h1.tag(id).ok()) {
-                Some(t) => names.extend_from_slice(t.name.as_bytes()),
-                None => names.push(0),
-            }
-            names.push(0xff);
-        }
-        let (lo, hi) = (tag.data_address, tag.data_address.wrapping_add(data.len() as u32));
-        for w in bytes.chunks_exact_mut(4) {
-            let v = u32::from_le_bytes(w.try_into().expect("four bytes"));
-            if v >= lo && v < hi {
-                w.copy_from_slice(&(v - lo).to_le_bytes());
-            }
-        }
-    }
-    bytes.extend_from_slice(&names);
-    Ok(tags::repo::sha256(&bytes))
-}
-
 /// The base's own tables the converters read by value.
 fn tables_hash(base: &Base) -> [u8; 32] {
     let mut t = String::new();
@@ -684,48 +654,9 @@ fn tables_hash(base: &Base) -> [u8; 32] {
     tags::repo::sha256(t.as_bytes())
 }
 
-/// The closure of `roots` through references: (group, name) and the
-/// address-free hash of each, sorted.
-fn closure(
-    h1: &H1Map,
-    cache: &mut HashMap<u32, [u8; 32]>,
-    roots: &[&Tag],
-) -> Result<BTreeMap<(String, String), [u8; 32]>> {
-    let mut out = BTreeMap::new();
-    let mut seen = BTreeSet::new();
-    let mut stack: Vec<&Tag> = roots.to_vec();
-    while let Some(t) = stack.pop() {
-        if !seen.insert(t.id.0) {
-            continue;
-        }
-        let h = match cache.get(&t.id.0) {
-            Some(h) => *h,
-            None => {
-                let h = address_free(h1, t)?;
-                cache.insert(t.id.0, h);
-                h
-            }
-        };
-        out.insert((t.group.to_string(), t.name.clone()), h);
-        if t.resource.is_none() {
-            let data = h1.tag_data(t)?;
-            for f in crate::refs::scan(h1, data) {
-                if let Some(id) = f.tag
-                    && let Ok(r) = h1.tag(id)
-                {
-                    stack.push(r);
-                }
-            }
-        }
-    }
-    Ok(out)
-}
-
 #[allow(clippy::too_many_arguments)]
 fn inputs_for(
-    h1: &H1Map,
-    sources: &Sources<'_>,
-    cache: &mut HashMap<u32, [u8; 32]>,
+    index: &mut SourceIndex<'_>,
     name: &str,
     fallback: Option<&str>,
     halo2: &BTreeSet<TagKey>,
@@ -734,12 +665,12 @@ fn inputs_for(
     templates: &mut dyn Templates,
     tables: [u8; 32],
 ) -> Result<InputsHash> {
-    let mut roots = sources.of(name);
+    let mut roots = index.of(name);
     if roots.is_empty() {
         // Built from no tag of this name (a converter's own product): it
         // follows the object it was built for.
         if let Some(f) = fallback {
-            roots = sources.of(f);
+            roots = index.of(f);
         }
     }
     if roots.is_empty() {
@@ -748,11 +679,11 @@ fn inputs_for(
             me
         )));
     }
-    let all = closure(h1, cache, &roots)?;
+    let all = index.closure(&roots)?;
     let mut inputs = Inputs::new(CONVERTER);
     let mut root_hashes: Vec<u8> = Vec::new();
     for t in &roots {
-        root_hashes.extend_from_slice(&cache[&t.id.0]);
+        root_hashes.extend_from_slice(&index.address_free(t)?);
     }
     inputs = inputs.source(&root_hashes);
     for ((g, n), h) in &all {

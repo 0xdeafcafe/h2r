@@ -200,8 +200,23 @@ so it needs no agent socket. Nothing recorded saves nothing and says so.
 
 A headset plugged in while `h2 play` runs offers VR with no restart
 (`crates/extensions/game-core/src/vr_headset.rs`). A windowed player game
-(not a replay, the lab takeover's `accept`) polls `adb devices` every 2 s;
-with no `adb` on the PATH the watcher ends without a word. Each headset that
+(not a replay, the lab takeover's `accept`) polls `adb devices` every 2 s.
+`adb` is the PATH's, else `platform-tools` under `ANDROID_HOME`,
+`ANDROID_SDK_ROOT` or `~/Library/Android/sdk`, else `/opt/homebrew/bin` or
+`/usr/local/bin` (`vr_headset::adb_path`): a game started from Finder, the
+Dock or a LaunchAgent has no shell PATH. The `adb` calls of the head-pose
+routes (`game-vr` `head_pose_adb.rs`) use the same lookup. The lookup runs
+every poll, so installing adb mid-run switches the watcher over. With no
+adb on a Mac the watcher reads macOS's USB registry instead
+(`/usr/sbin/ioreg -p IOUSB -l -w0`, `vr_headset::parse_ioreg`): each
+device with `"idVendor" = 10291` (0x2833, Meta) is a headset in state
+`device`, its serial the `USB Serial Number` (else `kUSBSerialNumberString`,
+else `usb-<locationID>`). Such a headset is marked `adb: false` in
+`vr.headset`'s devices; its dialog body adds "Then open h2 in the
+headset.", and its switch opens the service on every interface (as
+`vr.stream.start {"lan":true}`) with no `adb reverse` and no app launch:
+the player opens the Quest app. Off a Mac, with none found the watcher logs
+where it looked, once, and ends. Each headset that
 turns up in state `device` is an attach: plugged in, there at the first
 poll, or allowed after `unauthorized`. The `vr.on_headset` setting decides
 what it does (`vr_headset::decide`):
@@ -887,7 +902,7 @@ stream it logs once a second, from the pose-received instant of each
 frame's pose:
 
 ```
-head eyes: latency, pose received to (ms, median/p95 over N frames): drawn A/B gpu_done A/B mapped A/B fed A/B encoded A/B sent A/B; frame F (pose P): d/g/m/f/e/s; encoder slot replaced R frames, ring skipped S units
+head eyes: latency, pose received to (ms, median/p95 over N frames): drawn A/B gpu_done A/B mapped A/B fed A/B encoded A/B sent A/B; frame F (pose P): d/g/m/f/e/s; encoder slot replaced R frames, ring skipped S units, eye frames skipped E
 ```
 
 `drawn` is the renderer's latch of the frame's pose (the pose is found
@@ -922,6 +937,24 @@ presentation ([Agent API](../agent/agent-api-input.md)).
 `stream.c` logs why each `/eyes` connection ended and how long it
 lived; the game logs `head pose: /eyes ended: <reason>`. A silent
 stream is waited out (up to 45 s, `SILENCE_MAX_MS`) rather than treated as closed.
+
+### Eye frames in flight
+
+The GPU holds at most two eye frames at once (`native_render::eye_flight::CAP`).
+The render thread records an eye frame much faster than a big stereo draw
+finishes, and each queued frame holds its upload arena and command buffers.
+
+| Step | Where |
+|---|---|
+| take a place before the eye walk | `Renderer::draw`, `InFlight::try_begin` |
+| give it back when the GPU finishes the walk | `Queue::on_submitted_work_done` drops the `Ticket` |
+| both places taken: skip the eye walk, present the last eyes again | `Renderer::draw`, `eye_flight::note_skipped` |
+| the skipped frame's eye read answers an error; the stream drops it | `FrameOwner::swap` |
+
+The render thread never waits on the GPU. `E` in the line above, and
+`eye_frames_skipped` in `vr.stream.status` timing and `vr.stream.metrics`,
+count the skipped draws in the window. A steady count means the GPU is
+behind the draw rate: lower VR Resolution.
 
 ## Immersive pose
 

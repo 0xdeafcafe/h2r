@@ -292,10 +292,11 @@ pub(in crate::lighting) struct GiMeshTri {
 
 /// A lightmap page the structure draw binds, with the triangles on it.
 /// `image` and `palette` are the retail render info's indices (the
-/// page's `LightmapKey`).
+/// page's `LightmapKey`); `palette` is `None` for a colour page (palette
+/// `-1`, the converted Halo 1 pages).
 pub(in crate::lighting) struct GiMeshPage {
     pub image: u32,
-    pub palette: u32,
+    pub palette: Option<u32>,
     pub width: u32,
     pub height: u32,
     pub triangles: Vec<GiMeshTri>,
@@ -327,7 +328,7 @@ pub(in crate::lighting) fn gi_mesh_input<R: Read + Seek>(
             let mip = page.mips.iter().find(|m| m.level == 0)?;
             Some(GiMeshPage {
                 image: page.image as u32,
-                palette: page.palette as u32,
+                palette: page.palette.map(|p| p as u32),
                 width: mip.width,
                 height: mip.height,
                 triangles: page

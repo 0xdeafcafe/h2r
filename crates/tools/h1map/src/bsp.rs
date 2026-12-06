@@ -497,8 +497,30 @@ pub const RENDER_SURFACE_LEN: usize = 6;
 pub const RENDER_VERTEX_LEN: usize = 32;
 /// Bytes per compressed lightmap vertex.
 pub const LIGHTMAP_VERTEX_LEN: usize = 8;
+/// Bytes per uncompressed (Halo PC, Custom Edition) rendered vertex:
+/// position, normal, binormal and tangent (3 x f32 each), texture
+/// coordinate (2 x f32).
+pub const UNCOMPRESSED_RENDER_VERTEX_LEN: usize = 56;
+/// Bytes per uncompressed lightmap vertex: incident direction (3 x f32),
+/// lightmap texture coordinate (2 x f32).
+pub const UNCOMPRESSED_LIGHTMAP_VERTEX_LEN: usize = 20;
 /// Root offset of the render surfaces block.
 pub const RENDER_SURFACES: usize = 0xf8;
+
+/// Lightmap material offsets ([`MATERIAL_ELEM_LEN`] bytes).
+pub mod material {
+    /// u32 rendered vertex count.
+    pub const VERTEX_COUNT: usize = 0xb4;
+    /// u32 lightmap vertex count (`0`, or the vertex count when lit).
+    pub const LIGHTMAP_VERTEX_COUNT: usize = 0xc8;
+    /// Data reference to the uncompressed vertices (Halo PC, Custom
+    /// Edition): size, flags, file offset, address (`+0xc`).
+    pub const UNCOMPRESSED: usize = 0xd8;
+    /// Data reference to the compressed vertices (Xbox), laid out the same.
+    pub const COMPRESSED: usize = 0xec;
+    /// A data reference's address, from its start.
+    pub const DATA_ADDRESS: usize = 0xc;
+}
 
 /// A unit vector packed as signed 11:11:10 (x bits 0-10, y 11-21, z
 /// 22-31), each over its field's largest magnitude.
@@ -510,6 +532,17 @@ pub fn unpack_normal(v: u32) -> [f32; 3] {
         s as f32 / ((1 << (bits - 1)) - 1) as f32
     };
     [field(0, 11), field(11, 11), field(22, 10)]
+}
+
+/// Packs a vector as [`unpack_normal`] reads it: each component clamped to
+/// `[-1, 1]` (non-finite as `0`) and rounded to its field.
+pub fn pack_normal(v: [f32; 3]) -> u32 {
+    let field = |x: f32, bits: u32| {
+        let max = ((1 << (bits - 1)) - 1) as f32;
+        let x = if x.is_finite() { x.clamp(-1.0, 1.0) } else { 0.0 };
+        ((x * max).round() as i32 as u32) & ((1 << bits) - 1)
+    };
+    field(v[0], 11) | field(v[1], 11) << 11 | field(v[2], 10) << 22
 }
 
 /// A rendered vertex (32 bytes compressed).
@@ -590,12 +623,45 @@ impl<'a> StructureBsp<'a> {
     }
 
     fn material(&self, m: &[u8]) -> Result<Material> {
+        use material::*;
         let u = |at| u32_at(m, at).unwrap();
-        let count = u(0xb4) as usize;
-        // The compressed vertices: a data reference at 0xec (size, flags,
-        // file offset, address): rendered vertices, then lightmap vertices
-        // when the size has room for them.
-        let (size, address) = (u(0xec) as usize, u(0xf8));
+        let count = u(VERTEX_COUNT) as usize;
+        // Two data references hold the vertices: the Xbox fills the
+        // compressed one, Halo PC and Custom Edition the uncompressed one.
+        // Each is all rendered vertices, then all lightmap vertices when lit.
+        let compressed = u(COMPRESSED) as usize;
+        let uncompressed = u(UNCOMPRESSED) as usize;
+        let (vertices, lightmap_vertices) = if compressed != 0 {
+            self.compressed_vertices(count, compressed, u(COMPRESSED + DATA_ADDRESS))?
+        } else if uncompressed != 0 {
+            let lit = u(LIGHTMAP_VERTEX_COUNT) as usize;
+            let address = u(UNCOMPRESSED + DATA_ADDRESS);
+            self.uncompressed_vertices(count, lit, uncompressed, address)?
+        } else if count == 0 {
+            (Vec::new(), Vec::new())
+        } else {
+            return Err(Error::Invalid(format!(
+                "material vertex data is 0x0 bytes for {count} vertices (both the compressed {COMPRESSED:#x} and uncompressed {UNCOMPRESSED:#x} references are empty)"
+            )));
+        };
+        Ok(Material {
+            shader: TagRef::read(m, 0).unwrap(),
+            first_surface: u(0x14),
+            surface_count: u(0x18),
+            vertices,
+            lightmap_vertices,
+        })
+    }
+
+    /// The Xbox's compressed vertices: `count` [`RENDER_VERTEX_LEN`]-byte
+    /// vertices, then as many [`LIGHTMAP_VERTEX_LEN`]-byte lightmap
+    /// vertices when `size` has room for them.
+    fn compressed_vertices(
+        &self,
+        count: usize,
+        size: usize,
+        address: u32,
+    ) -> Result<(Vec<RenderVertex>, Vec<LightmapVertex>)> {
         let lit = count * (RENDER_VERTEX_LEN + LIGHTMAP_VERTEX_LEN);
         if size != lit && size != count * RENDER_VERTEX_LEN {
             return Err(Error::Invalid(format!(
@@ -604,11 +670,8 @@ impl<'a> StructureBsp<'a> {
         }
         let data = self.space.at(address, size)?;
         let (rendered, lightmap) = data.split_at(count * RENDER_VERTEX_LEN);
-        Ok(Material {
-            shader: TagRef::read(m, 0).unwrap(),
-            first_surface: u(0x14),
-            surface_count: u(0x18),
-            vertices: rendered
+        Ok((
+            rendered
                 .as_chunks::<RENDER_VERTEX_LEN>()
                 .0
                 .iter()
@@ -618,7 +681,7 @@ impl<'a> StructureBsp<'a> {
                     texcoord: [f32_at(c, 24), f32_at(c, 28)],
                 })
                 .collect(),
-            lightmap_vertices: lightmap
+            lightmap
                 .as_chunks::<LIGHTMAP_VERTEX_LEN>()
                 .0
                 .iter()
@@ -629,6 +692,187 @@ impl<'a> StructureBsp<'a> {
                     }),
                 })
                 .collect(),
-        })
+        ))
+    }
+
+    /// Halo PC's and Custom Edition's uncompressed vertices, inline in the
+    /// BSP region: `count` [`UNCOMPRESSED_RENDER_VERTEX_LEN`]-byte vertices,
+    /// then `lit` (`0` or `count`) [`UNCOMPRESSED_LIGHTMAP_VERTEX_LEN`]-byte
+    /// lightmap vertices. Each becomes the Xbox's form: its vectors packed
+    /// 11:11:10 ([`pack_normal`]), its texture coordinates as stored.
+    fn uncompressed_vertices(
+        &self,
+        count: usize,
+        lit: usize,
+        size: usize,
+        address: u32,
+    ) -> Result<(Vec<RenderVertex>, Vec<LightmapVertex>)> {
+        let rendered_len = count * UNCOMPRESSED_RENDER_VERTEX_LEN;
+        if (lit != 0 && lit != count) || size != rendered_len + lit * UNCOMPRESSED_LIGHTMAP_VERTEX_LEN {
+            return Err(Error::Invalid(format!(
+                "material uncompressed vertex data is {size:#x} bytes for {count} vertices and {lit} lightmap vertices"
+            )));
+        }
+        let data = self.space.at(address, size)?;
+        let (rendered, lightmap) = data.split_at(rendered_len);
+        Ok((
+            rendered
+                .as_chunks::<UNCOMPRESSED_RENDER_VERTEX_LEN>()
+                .0
+                .iter()
+                .map(|c| RenderVertex {
+                    position: vec3(c, 0),
+                    frame: std::array::from_fn(|i| pack_normal(vec3(c, 12 + 12 * i))),
+                    texcoord: [f32_at(c, 48), f32_at(c, 52)],
+                })
+                .collect(),
+            lightmap
+                .as_chunks::<UNCOMPRESSED_LIGHTMAP_VERTEX_LEN>()
+                .0
+                .iter()
+                .map(|c| LightmapVertex {
+                    normal: pack_normal(vec3(c, 0)),
+                    texcoord: [f32_at(c, 12), f32_at(c, 16)],
+                })
+                .collect(),
+        ))
+    }
+}
+
+#[cfg(test)]
+mod material_tests {
+    use super::*;
+    use crate::testing::put;
+
+    const BASE: u32 = 0x4000_0000;
+    const ROOT: usize = REGION_HEADER_LEN;
+    const LIGHTMAP: usize = ROOT + root::LEN;
+    const MATERIAL: usize = LIGHTMAP + LIGHTMAP_LEN;
+    const DATA: usize = MATERIAL + MATERIAL_ELEM_LEN;
+
+    /// A BSP region with one lightmap (`page`) of one material whose
+    /// vertices are `data`, referenced at `data_ref`.
+    fn region(page: i16, count: u32, lit: u32, data_ref: usize, data: &[u8]) -> Vec<u8> {
+        let mut r = vec![0u8; DATA];
+        put(&mut r, 0, BASE + ROOT as u32);
+        put(&mut r, 0x14, SBSP);
+        put(&mut r, ROOT + root::LIGHTMAPS, 1);
+        put(&mut r, ROOT + root::LIGHTMAPS + 4, BASE + LIGHTMAP as u32);
+        r[LIGHTMAP..LIGHTMAP + 2].copy_from_slice(&page.to_le_bytes());
+        put(&mut r, LIGHTMAP + 0x14, 1);
+        put(&mut r, LIGHTMAP + 0x18, BASE + MATERIAL as u32);
+        put(&mut r, MATERIAL + 0x18, 1);
+        put(&mut r, MATERIAL + material::VERTEX_COUNT, count);
+        put(&mut r, MATERIAL + material::LIGHTMAP_VERTEX_COUNT, lit);
+        put(&mut r, MATERIAL + data_ref, data.len() as u32);
+        put(&mut r, MATERIAL + data_ref + material::DATA_ADDRESS, BASE + DATA as u32);
+        r.extend_from_slice(data);
+        r
+    }
+
+    fn f32s(v: &[f32]) -> Vec<u8> {
+        v.iter().flat_map(|x| x.to_le_bytes()).collect()
+    }
+
+    fn lightmaps(r: &[u8]) -> Result<Vec<Lightmap>> {
+        StructureBsp::new(Space::new(r, BASE))?.lightmaps()
+    }
+
+    /// Two PC vertices and their lightmap vertices, as dangercanyon stores
+    /// them (vertex 0 of its first material, and a tilted one).
+    fn pc_data(lit: bool) -> Vec<u8> {
+        let mut d = f32s(&[
+            -2.4246, 38.9384, -6.2531, -0.4024, 0.0, 0.9155, -0.9155, 0.0, -0.4024, 0.0, -1.0, 0.0,
+            0.8059, 0.0125,
+        ]);
+        d.extend(f32s(&[
+            1.0, 2.0, 3.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, -0.5, 2.25,
+        ]));
+        if lit {
+            d.extend(f32s(&[-0.1668, -0.0194, 0.8172, 0.3963, 0.3891]));
+            d.extend(f32s(&[0.0, 0.0, -1.0, 0.0, 0.99609375]));
+        }
+        d
+    }
+
+    #[test]
+    fn pack_normal_round_trips_through_unpack() {
+        for v in [[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0], [-0.4024, 0.0, 0.9155], [0.6, -0.8, 0.0]] {
+            let back = unpack_normal(pack_normal(v));
+            for i in 0..3 {
+                assert!((back[i] - v[i]).abs() < 2e-3, "{v:?} -> {back:?}");
+            }
+        }
+        assert_eq!(unpack_normal(pack_normal([2.0, -3.0, f32::NAN])), [1.0, -1.0, 0.0]);
+        assert_eq!(pack_normal([0.0; 3]), 0);
+    }
+
+    #[test]
+    fn pc_uncompressed_vertices_read_as_the_xbox_form() {
+        let r = region(0, 2, 2, material::UNCOMPRESSED, &pc_data(true));
+        let l = lightmaps(&r).unwrap();
+        let m = &l[0].materials[0];
+        assert_eq!(m.vertices.len(), 2);
+        assert_eq!(m.vertices[0].position, [-2.4246, 38.9384, -6.2531]);
+        assert_eq!(m.vertices[0].texcoord, [0.8059, 0.0125]);
+        assert_eq!(m.vertices[0].frame[0], pack_normal([-0.4024, 0.0, 0.9155]));
+        assert_eq!(m.vertices[0].frame[1], pack_normal([-0.9155, 0.0, -0.4024]));
+        assert_eq!(m.vertices[0].frame[2], pack_normal([0.0, -1.0, 0.0]));
+        assert_eq!(m.vertices[1].frame, [pack_normal([0.0, 0.0, 1.0]), pack_normal([1.0, 0.0, 0.0]), 0]);
+        assert_eq!(m.vertices[1].texcoord, [-0.5, 2.25]);
+        assert_eq!(m.lightmap_vertices.len(), 2);
+        assert_eq!(m.lightmap_vertices[0].normal, pack_normal([-0.1668, -0.0194, 0.8172]));
+        assert_eq!(m.lightmap_vertices[0].texcoord, [0.3963, 0.3891]);
+        assert_eq!(m.lightmap_vertices[1].texcoord, [0.0, 0.99609375]);
+    }
+
+    #[test]
+    fn pc_unlit_material_has_no_lightmap_vertices() {
+        let r = region(-1, 2, 0, material::UNCOMPRESSED, &pc_data(false));
+        let m = &lightmaps(&r).unwrap()[0].materials[0];
+        assert_eq!(m.vertices.len(), 2);
+        assert!(m.lightmap_vertices.is_empty());
+    }
+
+    #[test]
+    fn pc_vertex_data_of_the_wrong_size_is_refused() {
+        // Lit count says 2 but the data has no lightmap vertices.
+        let r = region(0, 2, 2, material::UNCOMPRESSED, &pc_data(false));
+        let e = lightmaps(&r).unwrap_err().to_string();
+        assert!(e.contains("uncompressed vertex data is 0x70 bytes for 2 vertices and 2 lightmap"), "{e}");
+        // A lightmap vertex count that is neither 0 nor the vertex count.
+        let mut d = pc_data(false);
+        d.extend(f32s(&[0.0; 5]));
+        let r = region(0, 2, 1, material::UNCOMPRESSED, &d);
+        assert!(lightmaps(&r).is_err());
+    }
+
+    #[test]
+    fn xbox_compressed_vertices_read_as_stored() {
+        let mut d = f32s(&[1.0, 2.0, 3.0]);
+        for w in [0x1234_5678u32, 0x9abc_def0, 0x0fed_cba9] {
+            d.extend(w.to_le_bytes());
+        }
+        d.extend(f32s(&[0.25, 0.75]));
+        d.extend(0x0040_03ffu32.to_le_bytes());
+        d.extend(32767i16.to_le_bytes());
+        d.extend((-32767i16).to_le_bytes());
+        let r = region(0, 1, 1, material::COMPRESSED, &d);
+        let m = &lightmaps(&r).unwrap()[0].materials[0];
+        assert_eq!(m.vertices[0].position, [1.0, 2.0, 3.0]);
+        assert_eq!(m.vertices[0].frame, [0x1234_5678, 0x9abc_def0, 0x0fed_cba9]);
+        assert_eq!(m.vertices[0].texcoord, [0.25, 0.75]);
+        assert_eq!(m.lightmap_vertices[0].normal, 0x0040_03ff);
+        assert_eq!(m.lightmap_vertices[0].texcoord, [1.0, -1.0]);
+    }
+
+    #[test]
+    fn a_material_with_vertices_and_no_data_is_refused() {
+        let r = region(0, 3, 0, material::UNCOMPRESSED, &[]);
+        let e = lightmaps(&r).unwrap_err().to_string();
+        assert!(e.contains("0x0 bytes for 3 vertices"), "{e}");
+        // No vertices and no data: an empty material.
+        let r = region(0, 0, 0, material::UNCOMPRESSED, &[]);
+        assert!(lightmaps(&r).unwrap()[0].materials[0].vertices.is_empty());
     }
 }

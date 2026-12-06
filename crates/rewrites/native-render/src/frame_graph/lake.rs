@@ -1,8 +1,8 @@
 //! The lake mirrors (docs/rewrites/native-render/post/graphics-options.md,
 //! "Reflections"): with Reflections at Planar or Full, each game view that
 //! draws structure water other than the ocean (a water template's flat
-//! part in any layer, [`crate::world::WaterPlane`]: Delta Halo's lake in
-//! layer 8, Ivory Tower's and the Delta temple's pools in layer 15) gets a
+//! part in any layer, [`crate::world::WaterPlane`]: Ivory Tower's and the
+//! Delta temple's pools in layer 15; Delta Halo's lake is the ocean's) gets a
 //! planar mirror of its largest water planes on screen, at most
 //! [`PER_VIEW`].
 //!

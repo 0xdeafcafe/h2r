@@ -52,6 +52,7 @@ workspace_library(
         "//crates/tools/h1convert:h1convert",
         "//crates/tools/h1map:h1map",
         "//crates/tools/h1store:h1store",
+        "//third-party/rust:sha2-0_10",
         "//third-party/rust:thiserror",
     ],
 )
@@ -81,6 +82,7 @@ workspace_test(
         "//crates/tools/h1map:h1map",
         "//crates/tools/h1store:h1store",
         "//crates/tools/scenario-edit:scenario-edit",
+        "//third-party/rust:sha2-0_10",
         "//third-party/rust:tempfile",
         "//third-party/rust:thiserror",
     ],
@@ -111,6 +113,7 @@ workspace_test(
         "//crates/tools/h1map:h1map",
         "//crates/tools/h1store:h1store",
         "//crates/tools/scenario-edit:scenario-edit",
+        "//third-party/rust:sha2-0_10",
         "//third-party/rust:tempfile",
         "//third-party/rust:thiserror",
         ":h1objects",

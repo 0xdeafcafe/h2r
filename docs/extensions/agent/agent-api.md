@@ -73,6 +73,7 @@ connection to hold `session.claim`.
 | `render.spawn_view`, `render.view`, `render.head`, `head.testcard` | act | [FrameScene checks](agent-api-render-checks.md#framescene-checks-compare-capture-scene-parity-hashes) |
 | `render.parity` | act | [FrameScene checks](agent-api-render-checks.md#framescene-checks-compare-capture-scene-parity-hashes) |
 | `render.particles.refusals` | read | [`render.particles.refusals`](agent-api-render.md#renderparticlesrefusals) |
+| `render.clouds` | read | [`render.clouds`](agent-api-render.md#renderclouds) |
 | `render.overrides`, `render.programs` | read | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
 | `render.reload`, `render.dump`, `render.param`, `render.toggle` | act | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
 | `render.passes` | read | [Render pass tree](agent-api-render-passes.md) |
@@ -467,6 +468,10 @@ In [agent-api-render.md](agent-api-render.md#rendermarkers).
 ### `render.particles.refusals`
 
 In [agent-api-render.md](agent-api-render.md#renderparticlesrefusals).
+
+### `render.clouds`
+
+In [agent-api-render.md](agent-api-render.md#renderclouds).
 
 ### `render.coop_look`
 

@@ -4,23 +4,65 @@
 //! The map loader reads the package ([`DIR`]) from the checkout `h2 play` was
 //! built from (`game_core::native_map::checkout_path`) and
 //! puts in force the last `sky-clouds` item whose `maps` take the map loaded
-//! ([`frame_types::sky_clouds::set`]); a map no item takes has no clouds. A
-//! package that does not read leaves the map without clouds and the load logs
-//! why once. Nothing in it is read by the simulation, so the item has client
-//! scope and peers need not agree.
-use std::path::Path;
+//! ([`frame_types::sky_clouds::set`]); a map no item takes has the layer its
+//! store level was converted with, or no clouds. A package that does not
+//! read leaves the map without clouds and the load logs why once. Nothing in
+//! it is read by the simulation, so the item has client scope and peers need
+//! not agree.
+//!
+//! [`ensure`] installs the layer once per map load. The native world's BSP
+//! load calls it (`native_world_glue`'s `load_bsp`), so every map with a
+//! structure takes its layer at its first frame, whether or not a first
+//! person or anything else draws. `render.clouds` on the agent reads
+//! [`state`]: the layer in force, where it came from and what did not read.
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use content::package::{Kind, MANIFEST_FILE, Manifest, MapScope, Maps};
 use frame_types::sky_clouds::{self, SkyClouds};
+use serde_json::{Value, json};
 
 /// The package's folder, under the working directory (the checkout's top).
 pub const DIR: &str = "content/sky";
 
+/// Where a map's layer came from.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Source {
+    /// No item takes the map and its level has no layer that reads: no
+    /// clouds.
+    #[default]
+    None,
+    /// The package's `sky-clouds` item, by its file.
+    Package(PathBuf),
+    /// The level's own layer, converted at import (its `clouds.yaml`).
+    Level(PathBuf),
+}
+
+impl Source {
+    /// `package`, `level` or `none`.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Package(_) => "package",
+            Self::Level(_) => "level",
+        }
+    }
+
+    fn path(&self) -> Option<&Path> {
+        match self {
+            Self::None => None,
+            Self::Package(p) | Self::Level(p) => Some(p),
+        }
+    }
+}
+
 /// What one read of the package gave for one map.
-#[derive(Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Loaded {
     /// The map's layer, when an item takes the map and reads.
     pub clouds: Option<SkyClouds>,
+    /// The file [`Self::clouds`] was read from.
+    pub source: Source,
     /// Why the package or an item did not read.
     pub problems: Vec<String>,
 }
@@ -77,22 +119,169 @@ pub fn load_dir(dir: &Path, map: &str) -> Loaded {
             .map_err(|e| e.to_string())
             .and_then(|text| SkyClouds::parse(&text));
         match read {
-            Ok(clouds) => out.clouds = Some(clouds),
+            Ok(clouds) => {
+                out.clouds = Some(clouds);
+                out.source = Source::Package(path);
+            }
             Err(e) => out.problems.push(format!("{}: {e}", path.display())),
         }
     }
     out
 }
 
-/// Makes the package's layer for `map` the one in force (none: no clouds),
-/// and logs once what did not read.
-pub fn install(dir: &Path, map: &str) -> Loaded {
-    let loaded = load_dir(dir, map);
+/// [`load_dir`], then, when no item takes the map, the cloud layer an
+/// import converted from a store level's sky (`level`: the level's
+/// `clouds.yaml`, docs/tools/h1/assets/sky.md, "Clouds"). A package item
+/// that names the map wins over the converted layer; a level whose sky has
+/// no cloud layer has no file, and no clouds.
+pub fn load(dir: &Path, map: &str, level: Option<&Path>) -> Loaded {
+    let mut loaded = load_dir(dir, map);
+    if loaded.clouds.is_some() {
+        return loaded;
+    }
+    let Some(path) = level else {
+        return loaded;
+    };
+    match std::fs::read_to_string(path) {
+        Ok(text) => match SkyClouds::parse(&text) {
+            Ok(c) => {
+                loaded.clouds = Some(c);
+                loaded.source = Source::Level(path.to_path_buf());
+            }
+            Err(e) => loaded.problems.push(format!("{}: {e}", path.display())),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => loaded.problems.push(format!("{}: {e}", path.display())),
+    }
+    loaded
+}
+
+/// Makes the layer [`load`] gives for `map` the one in force (none: no
+/// clouds), and logs once what did not read.
+pub fn install(dir: &Path, map: &str, level: Option<&Path>) -> Loaded {
+    let loaded = load(dir, map, level);
     for problem in &loaded.problems {
         logging::gap!((), "sky clouds package: {problem}; {map} draws no clouds");
     }
     sky_clouds::set(loaded.clouds);
     loaded
+}
+
+/// Each link from a loaded map to its store level's own layer
+/// (`game_core::sandbox::level_clouds`), as the map load found it: the
+/// boot's data root, the sandbox the map's image was built for (`None`: the
+/// map is served from its own file, a disc map), and the level's file.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LevelLink {
+    pub data_root: Option<PathBuf>,
+    pub built_for: Option<String>,
+    /// `<data>/tags/<game>/levels/<stem>/clouds.yaml`; it may be absent.
+    pub file: Option<PathBuf>,
+}
+
+impl LevelLink {
+    /// The links for the loaded map `map` (the cache header's name).
+    pub fn of(map: &str) -> Self {
+        let data_root = game_core::native_map::data_root();
+        let built_for = game_core::sandbox::loaded(map).map(|b| b.sandbox);
+        let file = data_root
+            .as_deref()
+            .and_then(|root| game_core::sandbox::level_clouds(root, map));
+        Self { data_root, built_for, file }
+    }
+
+    /// Why the map has no level file to read, the first link that is
+    /// missing; `None` when it has one.
+    pub fn missing(&self) -> Option<&'static str> {
+        if self.file.is_some() {
+            None
+        } else if self.data_root.is_none() {
+            Some("no data root: the boot mounted no VFS")
+        } else if self.built_for.is_none() {
+            Some("not served from a store level's image (a disc map)")
+        } else {
+            Some("the store has no level of this name")
+        }
+    }
+
+    fn json(&self) -> Value {
+        json!({
+            "data_root": self.data_root,
+            "built_for": self.built_for,
+            "file": self.file,
+            "file_exists": self.file.as_deref().is_some_and(Path::is_file),
+            "missing": self.missing(),
+        })
+    }
+}
+
+/// One map load's install.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Installed {
+    pub map: String,
+    /// The map load (`render_bridge::native_map_work::generation`).
+    pub generation: u64,
+    /// The package's folder read.
+    pub package: PathBuf,
+    pub level: LevelLink,
+    pub loaded: Loaded,
+}
+
+static INSTALLED: Mutex<Option<Installed>> = Mutex::new(None);
+
+/// Puts the layer of map `map` at map load `generation` in force, once per
+/// load: the package's item for it, else its level's own layer, else none.
+/// A later call for the same load does nothing.
+pub fn ensure(map: &str, generation: u64) {
+    {
+        let installed = INSTALLED.lock().unwrap_or_else(|e| e.into_inner());
+        if installed.as_ref().is_some_and(|i| i.map == map && i.generation == generation) {
+            return;
+        }
+    }
+    let package = game_core::native_map::checkout_path(DIR);
+    let level = LevelLink::of(map);
+    let loaded = install(&package, map, level.file.as_deref());
+    *INSTALLED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Installed {
+        map: map.to_owned(),
+        generation,
+        package,
+        level,
+        loaded,
+    });
+}
+
+/// `render.clouds`: the layer in force now ([`sky_clouds::get`]) and the
+/// last map load's install.
+pub fn state() -> Value {
+    let installed = INSTALLED.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    report(installed.as_ref(), sky_clouds::get())
+}
+
+/// [`state`]'s reply for `installed` with `in_force` the layer in force.
+pub fn report(installed: Option<&Installed>, in_force: Option<SkyClouds>) -> Value {
+    let layer = in_force.map(|c| serde_json::to_value(c).unwrap_or(Value::Null));
+    let Some(i) = installed else {
+        return json!({
+            "map": null,
+            "in_force": layer,
+            "source": "none",
+            "path": null,
+            "problems": [],
+            "level": null,
+            "package": null,
+        });
+    };
+    json!({
+        "map": i.map,
+        "generation": i.generation,
+        "in_force": layer,
+        "source": i.loaded.source.kind(),
+        "path": i.loaded.source.path(),
+        "problems": i.loaded.problems,
+        "level": i.level.json(),
+        "package": i.package,
+    })
 }
 
 #[cfg(test)]
@@ -125,10 +314,85 @@ mod tests {
         assert!(takes(&Maps::Scope(MapScope::All), "anything"));
     }
 
+    /// A converted level's layer draws when no item names the map; an item
+    /// that names it wins; a level with no file has no clouds and no
+    /// problem; a file that does not read is named.
+    #[test]
+    fn a_converted_levels_clouds_draw_unless_an_item_names_the_map() {
+        let dir = std::env::temp_dir().join(format!("h2-sky-level-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("clouds.yaml");
+        std::fs::write(&file, "format: 1\ncoverage: 0.27\naltitude: 276.0\n").unwrap();
+        let got = load(&repo(), "bloodgulch", Some(&file));
+        assert_eq!(got.problems, Vec::<String>::new());
+        assert_eq!(got.source, Source::Level(file.clone()));
+        let c = got.clouds.expect("the level's layer");
+        assert_eq!((c.coverage, c.altitude), (0.27, 276.0));
+        let named = load(&repo(), "coagulation", Some(&file));
+        assert_eq!(named.source, Source::Package(repo().join("multiplayer.clouds.yaml")));
+        let named = named.clouds.unwrap();
+        assert_eq!(named.coverage, load_dir(&repo(), "coagulation").clouds.unwrap().coverage);
+        assert_ne!(named.altitude, 276.0, "the package's item wins");
+        let none = load(&repo(), "bloodgulch", Some(&dir.join("absent.yaml")));
+        assert_eq!((none.clouds, none.source, none.problems), (None, Source::None, Vec::new()));
+        assert_eq!(load(&repo(), "bloodgulch", None).clouds, None);
+        std::fs::write(&file, "format: 1\ncoverage: 7\n").unwrap();
+        let bad = load(&repo(), "bloodgulch", Some(&file));
+        assert_eq!((bad.clouds, bad.source), (None, Source::None));
+        assert_eq!(bad.problems.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn no_package_reads_nothing_and_names_why() {
         let loaded = load_dir(&std::env::temp_dir().join("h2-no-such-sky-package"), "ascension");
         assert_eq!(loaded.clouds, None);
         assert_eq!(loaded.problems.len(), 1);
+    }
+
+    /// The first missing link names why a map has no level layer to read.
+    #[test]
+    fn a_level_link_names_its_first_missing_link() {
+        let mut link = LevelLink::default();
+        assert_eq!(link.missing(), Some("no data root: the boot mounted no VFS"));
+        link.data_root = Some("/data".into());
+        assert_eq!(link.missing(), Some("not served from a store level's image (a disc map)"));
+        link.built_for = Some("halo1".into());
+        assert_eq!(link.missing(), Some("the store has no level of this name"));
+        link.file = Some("/data/tags/halo1/levels/bloodgulch/clouds.yaml".into());
+        assert_eq!(link.missing(), None);
+    }
+
+    /// `render.clouds` before any map load, and after a level's layer was
+    /// put in force: the layer, its source and file, and every link.
+    #[test]
+    fn the_report_names_the_layer_its_source_and_the_links() {
+        let none = report(None, None);
+        assert_eq!((none["map"].clone(), none["source"].clone(), none["in_force"].clone()), (Value::Null, json!("none"), Value::Null));
+        let file = PathBuf::from("/data/tags/halo1/levels/bloodgulch/clouds.yaml");
+        let layer = SkyClouds { coverage: 0.05, ..SkyClouds::default() };
+        let installed = Installed {
+            map: "bloodgulch".into(),
+            generation: 3,
+            package: "content/sky".into(),
+            level: LevelLink {
+                data_root: Some("/data".into()),
+                built_for: Some("halo1".into()),
+                file: Some(file.clone()),
+            },
+            loaded: Loaded { clouds: Some(layer), source: Source::Level(file.clone()), problems: Vec::new() },
+        };
+        let r = report(Some(&installed), Some(layer));
+        assert_eq!(r["map"], "bloodgulch");
+        assert_eq!(r["generation"], 3);
+        assert_eq!(r["source"], "level");
+        assert_eq!(r["path"], json!(file));
+        assert_eq!(r["in_force"]["coverage"].as_f64().map(|c| c as f32), Some(0.05));
+        assert_eq!(r["level"]["built_for"], "halo1");
+        assert_eq!(r["level"]["missing"], Value::Null);
+        assert_eq!(r["level"]["file_exists"], false);
+        // A map whose layer did not install reads none in force.
+        let r = report(Some(&installed), None);
+        assert_eq!(r["in_force"], Value::Null);
     }
 }

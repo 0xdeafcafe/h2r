@@ -54,7 +54,7 @@ Every other Halo 2 event plays nothing, as in Halo 1.
 - No quiet fallback: a sheet the store lacks is logged once (target `h1_sounds`) and the level's own fields stay; a key a sheet names that the store lacks nulls its slot, is logged once and is listed in `Applied::missing`.
 - Copies leave no unreachable node in the tree (`sandbox_globals::prune`).
 - A fall-speed recompute that has no answer leaves Halo 2's speeds and logs a note.
-- The sheets are stored by `h1objects` `CONVERTER` 13; the build is `SANDBOX_BUILD_VERSION` 5.
+- The sheets are stored by `h1objects` `CONVERTER` 14; the build is `SANDBOX_BUILD_VERSION` 5.
 
 ## Evidence
 

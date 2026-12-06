@@ -331,11 +331,18 @@ impl State {
         self.service.as_ref()
     }
     /// The prompt closed: forget a sign-in that has nothing more to ask
-    /// and that the logon has taken in (or that was cancelled).
+    /// and that its logon has taken in: the verified account, or the
+    /// cancel (the logon task ended or closed). The prompt closes on B at
+    /// once, before the logon's next poll; a cancel forgotten then would
+    /// leave the logon waiting for good.
     pub fn signin_dismiss(&mut self) {
         let done = self.signin.as_mut().is_some_and(|s| {
             let p = s.prompt();
-            p.phase.finished() && (!s.has_verified() || !self.tasks.contains_key(&s.handle))
+            p.phase.finished()
+                && match self.tasks.get(&s.handle) {
+                    Some(Task::Logon { status, .. }) => *status != 0,
+                    _ => true,
+                }
         });
         if done {
             self.signin = None;

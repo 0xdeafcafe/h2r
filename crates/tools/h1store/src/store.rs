@@ -5,9 +5,10 @@
 //! <store>/halo1/sources.txt          each source file: kind, SHA-256, the levels it gave
 //! <store>/halo1/index                per key: inputs hash, source, converter version
 //! <store>/halo1/levels/<stem>.toml   a level's entry
-//! <store>/halo1/errors.txt           per level: its named conversion errors
+//! <store>/halo1/errors.txt           per level: its named conversion errors, each with the converters' version
 //! <store>/halo1/revision             SHA-256 over the index and the level entries
 //! <store>/halo1/converter            the converters' version the sources were imported under
+//! <store>/halo1/memo                 source fingerprint -> what its conversion put (crate::memo)
 //! ```
 //!
 //! Changes are kept in memory until [`Store::commit`] (or a call that
@@ -77,8 +78,15 @@ pub enum Outcome {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum ErrLine {
-    /// A conversion error of one key, found in this level.
-    Error { level: String, key: TagKey, why: String },
+    /// A conversion error of one key, found in this level, under the
+    /// converters' version `converter` (`None`: a line written before
+    /// errors carried it, or outside an import).
+    Error {
+        level: String,
+        key: TagKey,
+        why: String,
+        converter: Option<String>,
+    },
     /// This level's closure reaches an errored key.
     Refused { level: String, key: TagKey },
 }
@@ -107,7 +115,7 @@ struct SourceLine {
 /// A game's tag store under a store root: Halo 1's by default
 /// ([`Store::open`]), Halo 3's by [`Store::open_game`].
 pub struct Store {
-    game: Game,
+    pub(crate) game: Game,
     root: PathBuf,
     repo: TagRepo,
     index: BTreeMap<TagKey, Vec<IndexEntry>>,
@@ -116,6 +124,14 @@ pub struct Store {
     sources: Vec<SourceLine>,
     disc_wins: BTreeMap<String, usize>,
     revision: String,
+    /// The converters' version of the import running ([`Store::start_import`]),
+    /// written on each error recorded.
+    pub(crate) run_converter: Option<String>,
+    /// The keys each level's closure reaches, worked out this session when
+    /// a key's main file changes hands ([`Store::put`]).
+    reached: BTreeMap<String, BTreeSet<TagKey>>,
+    /// The conversion memo ([`crate::memo`]).
+    pub(crate) memo: crate::memo::Memo,
 }
 
 fn corrupt(file: &str, why: impl Into<String>) -> Error {
@@ -125,7 +141,7 @@ fn corrupt(file: &str, why: impl Into<String>) -> Error {
     }
 }
 
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -165,13 +181,16 @@ impl Store {
             sources: Vec::new(),
             disc_wins: BTreeMap::new(),
             revision: String::new(),
+            run_converter: None,
+            reached: BTreeMap::new(),
+            memo: Default::default(),
         };
         s.load()?;
         s.revision = s.compute_revision();
         Ok(s)
     }
 
-    fn dir(&self) -> PathBuf {
+    pub(crate) fn dir(&self) -> PathBuf {
         self.root.join(self.game.dir())
     }
 
@@ -222,14 +241,19 @@ impl Store {
         if let Some(text) = read_opt(&self.dir().join("errors.txt"))? {
             for (n, line) in text.lines().enumerate() {
                 let bad = |w: &str| corrupt(&f_errors, format!("line {}: {w}", n + 1));
-                let f: Vec<&str> = line.splitn(5, '\t').collect();
+                // `error level group path why [converter]`: `why` holds no
+                // tab, so a sixth field is the converters' version.
+                let f: Vec<&str> = line.splitn(6, '\t').collect();
                 let key = |g: &str, p: &str| Some(TagKey::new(parse_group(g)?, p));
                 match f[..] {
-                    ["error", level, g, p, why] => self.errors.push(ErrLine::Error {
-                        level: level.into(),
-                        key: key(g, p).ok_or_else(|| bad("group"))?,
-                        why: why.into(),
-                    }),
+                    ["error", level, g, p, why] | ["error", level, g, p, why, _] => {
+                        self.errors.push(ErrLine::Error {
+                            level: level.into(),
+                            key: key(g, p).ok_or_else(|| bad("group"))?,
+                            why: why.into(),
+                            converter: f.get(5).map(|c| c.to_string()),
+                        })
+                    }
                     ["refused", level, g, p] => self.errors.push(ErrLine::Refused {
                         level: level.into(),
                         key: key(g, p).ok_or_else(|| bad("group"))?,
@@ -237,6 +261,9 @@ impl Store {
                     _ => return Err(bad("unknown line")),
                 }
             }
+        }
+        if let Some(text) = read_opt(&self.dir().join(crate::memo::FILE))? {
+            self.memo = crate::memo::Memo::load(&text, &self.file_name(crate::memo::FILE));
         }
         if let Some(text) = read_opt(&self.dir().join("sources.txt"))? {
             for (n, line) in text.lines().enumerate() {
@@ -291,19 +318,32 @@ impl Store {
         tags::repo::hex(&h.finalize())
     }
 
-    /// Writes the index, errors, sources and revision.
+    /// Writes the index, errors, sources and revision, and appends the
+    /// memo's new lines ([`crate::memo`]).
     pub fn commit(&mut self) -> Result<()> {
         let dir = self.dir();
         write_atomic(&dir.join("index"), self.index_text().as_bytes())?;
         let mut errors = String::new();
         for e in &self.errors {
             match e {
-                ErrLine::Error { level, key, why } => errors.push_str(&format!(
-                    "error\t{level}\t{}\t{}\t{}\n",
-                    group_text(key.group),
-                    key.path,
-                    why.replace(['\n', '\t'], " ")
-                )),
+                ErrLine::Error {
+                    level,
+                    key,
+                    why,
+                    converter,
+                } => {
+                    errors.push_str(&format!(
+                        "error\t{level}\t{}\t{}\t{}",
+                        group_text(key.group),
+                        key.path,
+                        why.replace(['\n', '\t'], " ")
+                    ));
+                    if let Some(c) = converter {
+                        errors.push('\t');
+                        errors.push_str(c);
+                    }
+                    errors.push('\n');
+                }
                 ErrLine::Refused { level, key } => errors.push_str(&format!(
                     "refused\t{level}\t{}\t{}\n",
                     group_text(key.group),
@@ -325,6 +365,7 @@ impl Store {
         write_atomic(&dir.join("sources.txt"), sources.as_bytes())?;
         self.revision = self.compute_revision();
         write_atomic(&dir.join("revision"), self.revision.as_bytes())?;
+        self.memo_commit()?;
         Ok(())
     }
 
@@ -379,7 +420,9 @@ impl Store {
         self.errors
             .iter()
             .map(|e| match e {
-                ErrLine::Error { level, key, why } => (level.as_str(), key, Some(why.as_str())),
+                ErrLine::Error { level, key, why, .. } => {
+                    (level.as_str(), key, Some(why.as_str()))
+                }
                 ErrLine::Refused { level, key } => (level.as_str(), key, None),
             })
             .collect()
@@ -437,11 +480,88 @@ impl Store {
         self.disc_wins.get(ce_stem).copied().unwrap_or(0)
     }
 
-    /// Whether a conversion error was recorded for this key.
+    /// Whether a conversion error was recorded for this key, in any level.
     pub fn is_errored(&self, key: &TagKey) -> bool {
         self.errors
             .iter()
             .any(|e| matches!(e, ErrLine::Error { key: k, .. } if k == key))
+    }
+
+    /// Whether `level` recorded a conversion error for this key. Another
+    /// level's error never stops this one converting the key itself.
+    pub fn is_errored_in(&self, level: &str, key: &TagKey) -> bool {
+        self.errors.iter().any(
+            |e| matches!(e, ErrLine::Error { level: l, key: k, .. } if l == level && k == key),
+        )
+    }
+
+    /// The converters' version an error line of `level` for `key` was
+    /// recorded under; `None` when there is no such line or it names none.
+    pub fn error_converter(&self, level: &str, key: &TagKey) -> Option<&str> {
+        self.errors.iter().find_map(|e| match e {
+            ErrLine::Error {
+                level: l,
+                key: k,
+                converter,
+                ..
+            } if l == level && k == key => converter.as_deref(),
+            _ => None,
+        })
+    }
+
+    /// Whether `level`'s source is imported again though it is done: the
+    /// level is not listed, and it is refused for nothing or for a key it
+    /// recorded no error for itself (another level's error, or one since
+    /// cleared). A level refused for its own errors under the same
+    /// converters would fail the same way, so it is not.
+    pub fn retry_level(&self, level: &str) -> bool {
+        if self.levels.contains_key(level) {
+            return false;
+        }
+        let refused: Vec<&TagKey> = self
+            .errors
+            .iter()
+            .filter_map(|e| match e {
+                ErrLine::Refused { level: l, key } if l == level => Some(key),
+                _ => None,
+            })
+            .collect();
+        refused.is_empty() || refused.iter().any(|k| !self.is_errored_in(level, k))
+    }
+
+    /// Starts an import under the converters' version `converter`: every
+    /// error recorded from here carries it. With `drop_older` (`--force`, or
+    /// a version other than the store's) the errors recorded under another
+    /// version, or none, are dropped, and with them each refusal whose key
+    /// is left with no error: what still fails is found again. Memo entries
+    /// recorded under other converters are dropped.
+    pub fn start_import(&mut self, converter: &str, drop_older: bool) {
+        self.run_converter = Some(converter.to_owned());
+        self.memo_keep_only(converter);
+        if !drop_older {
+            return;
+        }
+        self.errors.retain(|e| match e {
+            ErrLine::Error { converter: c, .. } => c.as_deref() == Some(converter),
+            ErrLine::Refused { .. } => true,
+        });
+        self.drop_unexplained_refusals();
+    }
+
+    /// Drops each refusal whose key no level has an error for.
+    fn drop_unexplained_refusals(&mut self) {
+        let errored: BTreeSet<TagKey> = self
+            .errors
+            .iter()
+            .filter_map(|e| match e {
+                ErrLine::Error { key, .. } => Some(key.clone()),
+                ErrLine::Refused { .. } => None,
+            })
+            .collect();
+        self.errors.retain(|e| match e {
+            ErrLine::Refused { key, .. } => errored.contains(key),
+            ErrLine::Error { .. } => true,
+        });
     }
 
     /// Levels listed as not entered because their closure reaches an
@@ -461,7 +581,7 @@ impl Store {
         self.errors
             .iter()
             .filter_map(|e| match e {
-                ErrLine::Error { level: l, key, why } if l == level => Some((key, why.as_str())),
+                ErrLine::Error { level: l, key, why, .. } if l == level => Some((key, why.as_str())),
                 _ => None,
             })
             .collect()
@@ -488,6 +608,7 @@ impl Store {
             level: level.into(),
             key: key.clone(),
             why: why.into(),
+            converter: self.run_converter.clone(),
         });
         self.commit()
     }
@@ -511,13 +632,16 @@ impl Store {
         self.commit()
     }
 
-    fn classify(&self, key: &TagKey, source: &Source, inputs: InputsHash) -> Result<Action> {
+    pub(crate) fn classify(&self, key: &TagKey, source: &Source, inputs: InputsHash) -> Result<Action> {
         let entries = self.entries(key);
         let main = entries.iter().find(|e| e.variant.is_none());
         if let Some(m) = main {
             match (m.source, source.kind) {
                 (SourceKind::Disc, k) if k.is_pc_file() => return Ok(Action::DiscWins),
-                (k, SourceKind::Disc) if k.is_pc_file() => {
+                // A community map's main file gives way to the disc's
+                // ([`Store::put`]); Halo PC's before the disc's is out of
+                // order.
+                (SourceKind::Pc, SourceKind::Disc) => {
                     return Err(Error::SourceOrder {
                         key: key.clone(),
                         map: source.stem.clone(),
@@ -561,10 +685,14 @@ impl Store {
     }
 
     /// A key that is in the store has no recorded error: one from an earlier
-    /// import, since fixed, no longer refuses the levels that reach it.
-    fn clear_errors(&mut self, key: &TagKey) {
-        self.errors
-            .retain(|e| !matches!(e, ErrLine::Error { key: k, .. } if k == key));
+    /// import, since fixed, no longer refuses the levels that reach it. Its
+    /// error and refusal lines go from every level ([`Store::put`] and
+    /// [`Store::decide`] call it; the import calls it for a key the disc
+    /// holds that a PC-format map does not convert again).
+    pub fn clear_errors(&mut self, key: &TagKey) {
+        self.errors.retain(|e| match e {
+            ErrLine::Error { key: k, .. } | ErrLine::Refused { key: k, .. } => k != key,
+        });
     }
 
     /// Stores a converted tag by the dedup rules ("Sources and dedup"):
@@ -575,6 +703,7 @@ impl Store {
     /// | same inputs hash | [`Outcome::Reused`] |
     /// | same kind of source, other inputs | [`Outcome::Variant`] |
     /// | the disc has the key, source is Custom Edition | [`Outcome::DiscWins`], nothing stored |
+    /// | a community map gave the main file, source is official, other inputs | [`Outcome::New`]: the official tag becomes the main file, the community's a variant its levels name |
     ///
     /// A caller that can tell from the inputs alone asks [`Store::decide`]
     /// first and does not convert for anything but [`Action::Convert`].
@@ -590,23 +719,93 @@ impl Store {
             Action::Reuse { variant } => return Ok(Outcome::Reused { variant }),
             Action::Convert => {}
         }
+        let promote = source.kind.official()
+            && self
+                .entries(&tag.key)
+                .iter()
+                .any(|e| e.variant.is_none() && e.source == SourceKind::CustomEdition);
+        if promote {
+            self.demote_main(&tag.key)?;
+        }
         let (outcome, variant) = match self.repo.put(tag)? {
             Stored::New => (Outcome::New, None),
             Stored::Same => (Outcome::Reused { variant: None }, None),
             Stored::Variant(v) => (Outcome::Variant(v.clone()), Some(v)),
         };
-        self.index
-            .entry(tag.key.clone())
-            .or_default()
-            .push(IndexEntry {
-                inputs,
-                source: source.kind,
-                map: source.stem.clone(),
-                converter,
-                variant,
-            });
+        let line = IndexEntry {
+            inputs,
+            source: source.kind,
+            map: source.stem.clone(),
+            converter,
+            variant,
+        };
+        let lines = self.index.entry(tag.key.clone()).or_default();
+        if line.variant.is_none() {
+            lines.insert(0, line);
+        } else {
+            lines.push(line);
+        }
         self.clear_errors(&tag.key);
         Ok(outcome)
+    }
+
+    /// Moves a community map's main file of `key` aside as a variant, so an
+    /// official source's tag becomes the main file (sandbox lookups read
+    /// main files only). Every listed level that read the main file names
+    /// the variant from here on.
+    fn demote_main(&mut self, key: &TagKey) -> Result<()> {
+        let main = self.repo.path_of(key, None);
+        let bytes = std::fs::read(&main)?;
+        let v = tags::repo::hex(&Sha256::digest(&bytes)[..6]);
+        let to = self.repo.path_of(key, Some(&v));
+        if !to.exists() {
+            write_atomic(&to, &bytes)?;
+        }
+        let stems: Vec<String> = self
+            .levels
+            .iter()
+            .filter(|(_, e)| !e.variants.contains_key(key))
+            .map(|(s, _)| s.clone())
+            .collect();
+        let mut readers = Vec::new();
+        for stem in stems {
+            if self.reaches(&stem)?.contains(key) {
+                readers.push(stem);
+            }
+        }
+        std::fs::remove_file(&main)?;
+        for e in self.index.get_mut(key).into_iter().flatten() {
+            if e.variant.is_none() {
+                e.variant = Some(v.clone());
+            }
+        }
+        for stem in readers {
+            let entry = self.levels.get_mut(&stem).expect("listed");
+            entry.variants.insert(key.clone(), v.clone());
+            let text = entry.to_toml();
+            write_atomic(
+                &self.dir().join("levels").join(format!("{stem}.toml")),
+                text.as_bytes(),
+            )?;
+            self.reached.remove(&stem);
+        }
+        Ok(())
+    }
+
+    /// The keys a listed level's closure reaches, worked out once a session.
+    fn reaches(&mut self, stem: &str) -> Result<&BTreeSet<TagKey>> {
+        if !self.reached.contains_key(stem) {
+            let entry = &self.levels[stem];
+            let mut view = View {
+                repo: &mut self.repo,
+                variants: &entry.variants,
+            };
+            let c = closure(&mut view, std::slice::from_ref(&entry.scenario))
+                .map_err(Error::from)?;
+            let keys = c.tags.into_iter().map(|t| t.key).collect();
+            self.reached.insert(stem.to_owned(), keys);
+        }
+        Ok(&self.reached[stem])
     }
 
     /// Lists `level` in `errors.txt` as not entered because its closure
@@ -686,8 +885,23 @@ impl Store {
             &self.dir().join("levels").join(format!("{stem}.toml")),
             entry.to_toml().as_bytes(),
         )?;
+        self.reached.remove(&stem);
         self.levels.insert(stem, entry);
         self.commit()
+    }
+
+    /// Writes the cloud layer the import converted from level `stem`'s sky
+    /// ([`crate::level::CLOUDS_FILE`] in the level's folder), or removes a
+    /// stale one when `yaml` is `None` (the sky has no cloud layer).
+    pub fn put_level_clouds(&self, stem: &str, yaml: Option<&str>) -> Result<()> {
+        let path = crate::level::level_dir(&self.dir(), stem).join(crate::level::CLOUDS_FILE);
+        match yaml {
+            Some(text) => write_atomic(&path, text.as_bytes()),
+            None => match std::fs::remove_file(&path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+                _ => Ok(()),
+            },
+        }
     }
 }
 

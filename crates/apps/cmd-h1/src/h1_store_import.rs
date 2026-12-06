@@ -22,6 +22,7 @@ use std::io::{BufReader, Cursor};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Instant;
 
 use anyhow::{Context, Result, anyhow, bail};
 use h1convert::convert::{known, structure_mopp};
@@ -29,9 +30,11 @@ use h1convert::shad::StoreTemplates;
 use h1convert::store::{Env, h2_group};
 use h1map::disc::Disc;
 use h1map::{Group, H1Map, Tag, TextDonor};
+use h1objects::fingerprint::SourceIndex;
 use h1store::sources::{ce_sources, disc_sources, plan};
 use h1store::{
-    Error as StoreError, LevelEntry, LevelKind, Outcome, Source, SourceKind, Store, key,
+    Error as StoreError, Fingerprint, LevelEntry, LevelKind, MemoOut, Outcome, Source, SourceKind,
+    Store, key,
 };
 use map::FourCC;
 use sha2::{Digest, Sha256};
@@ -52,7 +55,7 @@ pub fn converter_version() -> String {
 }
 
 /// Raised when the level step's output changes for the same source.
-pub const LEVEL_CONVERTER: u32 = 5;
+pub const LEVEL_CONVERTER: u32 = 7;
 
 /// The sandbox a level is native to.
 const NATIVE: &str = "halo1";
@@ -77,6 +80,10 @@ pub struct Request<'a> {
     pub need_halo2: bool,
     /// Say what would be imported; write nothing.
     pub dry_run: bool,
+    /// Convert each memo hit anyway and compare what it puts with what the
+    /// memo holds (`--verify-memo`; "Conversion memo"). A difference is
+    /// named in [`Summary::memo_mismatches`].
+    pub verify_memo: bool,
 }
 
 /// Counts of what the store did with converted keys.
@@ -93,6 +100,13 @@ pub struct Counts {
 }
 
 impl Counts {
+    fn plus(&mut self, o: &Counts) {
+        self.new += o.new;
+        self.reused += o.reused;
+        self.variant += o.variant;
+        self.disc_wins += o.disc_wins;
+    }
+
     fn add(&mut self, o: &Outcome) {
         match o {
             Outcome::New => self.new += 1,
@@ -129,9 +143,24 @@ pub struct SourceReport {
     pub errors: usize,
     /// The level.
     pub result: LevelResult,
+    /// Each step's time, keys and memo use.
+    pub stages: Stages,
 }
 
 impl SourceReport {
+    /// The second line the import prints: each step's time, its keys and
+    /// how the memo served it.
+    pub fn stages_line(&self) -> String {
+        let s = &self.stages;
+        format!(
+            "  {}: assets {}; objects {}; level {}",
+            self.stem,
+            s.assets.text(true),
+            s.objects.text(true),
+            s.level.text(false)
+        )
+    }
+
     /// The line the import prints.
     pub fn line(&self) -> String {
         let kind = self.kind.as_str();
@@ -152,6 +181,66 @@ impl SourceReport {
     }
 }
 
+/// How the memo served one step ("Conversion memo").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MemoCounts {
+    /// Put from the memo, not converted.
+    pub hit: usize,
+    /// Converted, and recorded in the memo.
+    pub miss: usize,
+    /// Converted with no fingerprint: a tag it reaches does not read.
+    pub off: usize,
+    /// With `--verify-memo`: hits converted anyway and compared.
+    pub checked: usize,
+    /// Of those, the ones whose conversion put something else.
+    pub mismatched: usize,
+}
+
+/// One step of a source: its time, the keys it put and its memo use.
+#[derive(Clone, Debug, Default)]
+pub struct Stage {
+    /// Wall time.
+    pub time: std::time::Duration,
+    /// Keys put.
+    pub counts: Counts,
+    /// Memo use.
+    pub memo: MemoCounts,
+}
+
+impl Stage {
+    fn text(&self, memo: bool) -> String {
+        let c = &self.counts;
+        let mut s = format!(
+            "{:.2} s (new {} reused {} variant {} disc {}",
+            self.time.as_secs_f64(),
+            c.new,
+            c.reused,
+            c.variant,
+            c.disc_wins
+        );
+        if memo {
+            let m = &self.memo;
+            s.push_str(&format!("; memo hit {} miss {} off {}", m.hit, m.miss, m.off));
+            if m.checked > 0 {
+                s.push_str(&format!(" checked {} mismatched {}", m.checked, m.mismatched));
+            }
+        }
+        s.push(')');
+        s
+    }
+}
+
+/// A source's three steps.
+#[derive(Clone, Debug, Default)]
+pub struct Stages {
+    /// `h1convert::store::to_store` over the map's tags.
+    pub assets: Stage,
+    /// `h1objects::to_store` over its objects, and the globals sheets.
+    pub objects: Stage,
+    /// The level's tags and entry.
+    pub level: Stage,
+}
+
 /// What an import did.
 #[derive(Clone, Debug, Default)]
 pub struct Summary {
@@ -159,6 +248,9 @@ pub struct Summary {
     pub sources: Vec<SourceReport>,
     /// Custom Edition maps skipped for the disc's level.
     pub skipped: Vec<h1store::Skipped>,
+    /// With `--verify-memo`, each memo hit whose conversion put other
+    /// keys, inputs or bytes than the memo holds.
+    pub memo_mismatches: Vec<String>,
 }
 
 impl Summary {
@@ -197,9 +289,20 @@ impl AsRef<[u8]> for Shared {
 struct Bases {
     disc: PathBuf,
     files: HashMap<String, Arc<Vec<u8>>>,
+    ids: HashMap<String, [u8; 32]>,
 }
 
 impl Bases {
+    /// SHA-256 of the base `name`'s bytes, read already by [`Bases::map`]:
+    /// what an object fingerprint takes of the templates and tables.
+    fn id(&mut self, name: &str) -> Option<[u8; 32]> {
+        if !self.ids.contains_key(name) {
+            let bytes = self.files.get(name)?;
+            self.ids.insert(name.to_owned(), Sha256::digest(bytes.as_slice()).into());
+        }
+        self.ids.get(name).copied()
+    }
+
     fn map(&mut self, name: &str) -> Result<map::Map<Cursor<Shared>>> {
         if !self.files.contains_key(name) {
             let bytes = h1_cmd::read_h2_map(&self.disc, name)
@@ -402,9 +505,21 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     let mut store = Store::open(&root).map_err(|e| anyhow!("{}: {e}", root.display()))?;
     let version = converter_version();
     let stale = store.converter().as_deref() != Some(version.as_str());
+    // Errors carry the converters' version; `--force` or a new version
+    // drops those of an older one, and what still fails is found again.
+    store.start_import(&version, r.force || stale);
+    // `--force` converts again: the memo starts empty, and serves a tag
+    // only once a source of this run converted it.
+    if r.force {
+        store.memo_clear();
+    }
+    for l in store.memo_bad_lines() {
+        say(l.clone());
+    }
     let mut bases = Bases {
         disc: r.h2_disc.to_owned(),
         files: HashMap::new(),
+        ids: HashMap::new(),
     };
     let mut sum = Summary {
         skipped: plan.skipped.clone(),
@@ -430,6 +545,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
                     counts: Counts::default(),
                     errors: 1,
                     result: LevelResult::Refused(vec![why]),
+                    stages: Stages::default(),
                 });
                 continue;
             }
@@ -445,7 +561,11 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         }
         // Imported already or not, the map's weapons are drawn if the set lacks them.
         glyphs.draw(&opened.h1, &s.stem, say);
-        if !r.force && !stale && store.source_done(s.kind, &opened.sha, &version) {
+        if !r.force
+            && !stale
+            && store.source_done(s.kind, &opened.sha, &version)
+            && !store.retry_level(&s.stem)
+        {
             let line = SourceReport {
                 stem: s.stem.clone(),
                 kind: s.kind,
@@ -453,6 +573,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
                 counts: Counts::default(),
                 errors: 0,
                 result: LevelResult::Skipped("imported already".into()),
+                stages: Stages::default(),
             };
             say(line.line());
             sum.sources.push(line);
@@ -468,9 +589,12 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
             h2_disc: r.h2_disc,
             scripting: &mut scripting,
             say,
+            verify_memo: r.verify_memo,
+            mismatches: &mut sum.memo_mismatches,
         };
         let report = cx.source();
         say(report.line());
+        say(report.stages_line());
         for e in match &report.result {
             LevelResult::Refused(w) => w.as_slice(),
             _ => &[],
@@ -556,27 +680,48 @@ struct Cx<'a> {
     h2_disc: &'a Path,
     scripting: &'a mut Option<Result<Option<h1campaign::Scripting>, String>>,
     say: &'a mut dyn FnMut(String),
+    /// Convert memo hits anyway and compare ([`Request::verify_memo`]).
+    verify_memo: bool,
+    /// Each memo hit whose conversion put something else, named.
+    mismatches: &'a mut Vec<String>,
 }
 
-/// Whether the disc's main file holds `k`: a Custom Edition map takes it.
-fn disc_holds(store: &Store, k: &TagKey) -> bool {
-    store
+/// Whether the disc's main file holds `k`: a Custom Edition map takes it,
+/// and an error recorded for the key goes (`Store::clear_errors`).
+fn disc_holds(store: &mut Store, k: &TagKey) -> bool {
+    let held = store
         .entries(k)
         .iter()
-        .any(|e| e.source == SourceKind::Disc && e.variant.is_none())
+        .any(|e| e.source == SourceKind::Disc && e.variant.is_none());
+    if held {
+        store.clear_errors(k);
+    }
+    held
 }
 
-impl Cx<'_> {
+impl<'a> Cx<'a> {
     fn source(&mut self) -> SourceReport {
-        let mut counts = Counts::default();
+        let mut stages = Stages::default();
         let mut variants: BTreeMap<TagKey, String> = BTreeMap::new();
         let mut errors = 0;
         // This source's errors are found again: one an earlier import
         // recorded, since fixed or no longer reached, refuses nothing.
         self.store.clear_level_errors(&self.source.stem);
-        errors += self.assets(&mut counts, &mut variants);
-        errors += self.objects(&mut counts, &mut variants);
-        let result = self.level(&mut counts, &mut variants);
+        let opened = self.opened;
+        let mut index = SourceIndex::new(&opened.h1);
+        let started = Instant::now();
+        errors += self.assets(&mut index, &mut stages.assets, &mut variants);
+        stages.assets.time = started.elapsed();
+        let started = Instant::now();
+        errors += self.objects(&mut index, &mut stages.objects, &mut variants);
+        stages.objects.time = started.elapsed();
+        let started = Instant::now();
+        let result = self.level(&mut stages.level.counts, &mut variants);
+        stages.level.time = started.elapsed();
+        let mut counts = Counts::default();
+        for s in [&stages.assets, &stages.objects, &stages.level] {
+            counts.plus(&s.counts);
+        }
         SourceReport {
             stem: self.source.stem.clone(),
             kind: self.source.kind,
@@ -584,19 +729,30 @@ impl Cx<'_> {
             counts,
             errors,
             result,
+            stages,
         }
     }
 
-    /// Each tag of a group the asset converters handle.
-    fn assets(&mut self, counts: &mut Counts, variants: &mut BTreeMap<TagKey, String>) -> usize {
+    /// Each tag of a group the asset converters handle. A shader goes
+    /// through the memo ([`memoised`]); the other groups convert every time
+    /// (docs/tools/h1/asset-store.md, "Conversion memo").
+    fn assets(
+        &mut self,
+        index: &mut SourceIndex<'a>,
+        stage: &mut Stage,
+        variants: &mut BTreeMap<TagKey, String>,
+    ) -> usize {
         use h1_assets::store::Ctx;
-        let h1 = &self.opened.h1;
-        let mut ctx = Ctx {
-            store: self.store,
-            source: self.source,
-            map: h1,
-        };
-        let mut env = match Env::new(&ctx, StoreTemplates::default()) {
+        let opened: &'a Opened = self.opened;
+        let h1 = &opened.h1;
+        let mut env = match Env::new(
+            &Ctx {
+                store: self.store,
+                source: self.source,
+                map: h1,
+            },
+            StoreTemplates::default(),
+        ) {
             Ok(e) => e,
             Err(e) => {
                 (self.say)(format!("{}: {e}", self.source.stem));
@@ -621,22 +777,39 @@ impl Cx<'_> {
             errors += 1;
             (self.say)(format!("  {e}"));
         }
+        let version = converter_version();
         for tag in h1.tags() {
             let Some(g) = h2_group(tag.group) else {
                 continue;
             };
             if self.source.kind.is_pc_file()
                 && let Ok(k) = key::key(FourCC(g), &tag.name.to_ascii_lowercase())
-                && disc_holds(ctx.store, &k)
+                && disc_holds(self.store, &k)
             {
-                counts.disc_wins += 1;
+                stage.counts.disc_wins += 1;
                 continue;
             }
-            match h1convert::store::to_store(&mut ctx, tag, &env) {
+            let fp = memo_route(tag, &env).map(|route| index.asset(tag, &route, &version));
+            let (source, verify) = (self.source, self.verify_memo);
+            let put = memoised(
+                self.store,
+                source,
+                fp,
+                verify,
+                &mut stage.memo,
+                self.mismatches,
+                &format!("{} {}", tag.group, tag.name),
+                |store| {
+                    let mut ctx = Ctx { store, source, map: h1 };
+                    h1convert::store::to_store(&mut ctx, tag, &env)
+                        .map(|v| v.into_iter().map(|s| (s.key, s.outcome)).collect())
+                },
+            );
+            match put {
                 Ok(v) => {
-                    for s in v {
-                        counts.add(&s.outcome);
-                        note_variant(variants, &s.key, &s.outcome);
+                    for (k, out) in v {
+                        stage.counts.add(&out);
+                        note_variant(variants, &k, &out);
                     }
                 }
                 Err(e) => {
@@ -648,10 +821,16 @@ impl Cx<'_> {
         errors
     }
 
-    /// Each object tag, through the object converter.
-    fn objects(&mut self, counts: &mut Counts, variants: &mut BTreeMap<TagKey, String>) -> usize {
-        let h1 = &self.opened.h1;
-        let objects: Vec<([u8; 4], String)> = h1
+    /// Each object tag, through the memo and the object converter.
+    fn objects(
+        &mut self,
+        index: &mut SourceIndex<'a>,
+        stage: &mut Stage,
+        variants: &mut BTreeMap<TagKey, String>,
+    ) -> usize {
+        let opened: &'a Opened = self.opened;
+        let h1 = &opened.h1;
+        let objects: Vec<(&Tag, ([u8; 4], String))> = h1
             .tags()
             .iter()
             .filter(|t| {
@@ -659,7 +838,7 @@ impl Cx<'_> {
                     .iter()
                     .any(|g| t.group == Group::new(g))
             })
-            .map(|t| (t.group.0.to_be_bytes(), t.name.to_ascii_lowercase()))
+            .map(|t| (t, (t.group.0.to_be_bytes(), t.name.to_ascii_lowercase())))
             .collect();
         if objects.is_empty() {
             return 0;
@@ -676,30 +855,46 @@ impl Cx<'_> {
                 return 1;
             }
         };
+        let base_id = self.bases.id(&base_name);
+        let version = converter_version();
         let mut templates = h1objects::to_store::BaseTemplates(&base);
         let mut errors = 0;
-        for o in &objects {
+        for (tag, o) in &objects {
             if self.source.kind.is_pc_file()
                 && let Ok(k) = key::key(FourCC(o.0), &o.1)
                 && disc_holds(self.store, &k)
             {
-                counts.disc_wins += 1;
+                stage.counts.disc_wins += 1;
                 continue;
             }
-            match h1objects::to_store::to_store(
-                h1,
-                &base,
-                &mut templates,
+            let fp = base_id.map(|b| index.object(tag, &b, &version));
+            let (source, verify) = (self.source, self.verify_memo);
+            let put = memoised(
                 self.store,
-                self.source,
-                std::slice::from_ref(o),
-            ) {
-                Ok(r) => {
-                    for (k, out) in &r.tags {
-                        counts.add(out);
+                source,
+                fp,
+                verify,
+                &mut stage.memo,
+                self.mismatches,
+                &format!("{} {}", tag.group, tag.name),
+                |store| {
+                    h1objects::to_store::to_store_in(
+                        index,
+                        &base,
+                        &mut templates,
+                        store,
+                        source,
+                        std::slice::from_ref(o),
+                    )
+                    .map(|r| r.tags)
+                },
+            );
+            match put {
+                Ok(tags) => {
+                    for (k, out) in &tags {
+                        stage.counts.add(out);
                         note_variant(variants, k, out);
                     }
-                    variants.extend(r.variants);
                 }
                 Err(e) => {
                     errors += 1;
@@ -713,7 +908,7 @@ impl Cx<'_> {
         match h1objects::globals_sheet::to_store(h1, &base, &mut templates, self.store, self.source) {
             Ok(r) => {
                 for (k, out) in &r.tags {
-                    counts.add(out);
+                    stage.counts.add(out);
                     note_variant(variants, k, out);
                 }
                 variants.extend(r.variants);
@@ -752,17 +947,19 @@ impl Cx<'_> {
             Ok(k) => k,
             Err(e) => return self.refuse(&stem, None, e.to_string()),
         };
-        // A closure that reaches a key that errored is not converted.
-        let blocked = errored_in_closure(h1, scnr, self.store);
+        // A closure that reaches a key this source failed to convert is
+        // not converted. Another level's error is no reason: the asset and
+        // object stages converted each such key again.
+        let blocked = errored_in_closure(h1, scnr, self.store, &stem);
         if !blocked.is_empty() {
             let named: Vec<String> = blocked
                 .iter()
                 .map(|(t, k)| {
                     let why = self
                         .store
-                        .error_lines()
+                        .errors_in(&stem)
                         .into_iter()
-                        .find_map(|(_, ek, why)| (ek == k).then_some(why).flatten())
+                        .find_map(|(ek, why)| (ek == k).then_some(why))
                         .unwrap_or("conversion error");
                     format!("{stem}: the closure reaches {} {} ({k}): {why}", t.group, t.name)
                 })
@@ -784,7 +981,7 @@ impl Cx<'_> {
             }
         };
         let store = &*self.store;
-        let held = |k: &TagKey| !store.entries(k).is_empty() || store.is_errored(k);
+        let held = |k: &TagKey| !store.entries(k).is_empty() || store.is_errored_in(&stem, k);
         let tags = match h1convert::level::to_loose(&set, &|k| level_made(k, held(k))) {
             Ok(t) => t,
             Err(e) => return self.refuse(&stem, Some(&scenario_key), e.to_string()),
@@ -805,7 +1002,7 @@ impl Cx<'_> {
         // Every Halo 1 key the level names is in the store, or named.
         let mut missing = Vec::new();
         for k in &tags.reaches {
-            if !put.contains(k) && self.store.entries(k).is_empty() && !self.store.is_errored(k) {
+            if !put.contains(k) && self.store.entries(k).is_empty() && !self.store.is_errored_in(&stem, k) {
                 let why = "no conversion put this tag (the level names it, no Halo 1 tag gave it)";
                 let _ = self.store.record_error(&stem, k, why);
                 missing.push(format!("{stem}: {k}: {why}"));
@@ -820,8 +1017,28 @@ impl Cx<'_> {
             variants: variants.clone(),
         };
         match self.store.add_level(entry) {
-            Ok(()) => LevelResult::Entered,
+            Ok(()) => {
+                // The sky's cloud layer as the volumetric clouds'
+                // (docs/tools/h1/assets/sky.md, "Clouds"). One that does
+                // not read is named; the level stands without it.
+                let clouds = h1convert::sky_clouds::document(h1, &stem).map_err(|e| e.to_string());
+                let put = clouds
+                    .and_then(|doc| self.store.put_level_clouds(&stem, doc.as_deref()).map_err(|e| e.to_string()));
+                if let Err(e) = put {
+                    eprintln!("{stem}: clouds not converted: {e}");
+                }
+                LevelResult::Entered
+            }
             Err(StoreError::Errored { keys, .. }) => {
+                // A key the store lacks that another level errored on, and
+                // this one could not make: this level's failure too, so a
+                // rerun under the same converters does not retry it.
+                for k in &keys {
+                    if !self.store.is_errored_in(&stem, k) {
+                        let text = "the store has no such tag; another level's conversion of it failed";
+                        let _ = self.store.record_error(&stem, k, text);
+                    }
+                }
                 let mut why = missing;
                 why.extend(keys.iter().map(|k| format!("{stem}: the closure reaches {k}, which errored")));
                 LevelResult::Refused(why)
@@ -923,6 +1140,92 @@ fn only_level_made(g: FourCC) -> bool {
     matches!(&g.0, b"hmt " | b"itmc" | b"vehc" | b"char")
 }
 
+/// The route bytes of an asset tag the memo serves: a shader's (its group
+/// stored as it is, or a sky's), `None` for the groups that convert every
+/// time ("Conversion memo": what they read outside their tags).
+fn memo_route(tag: &Tag, env: &Env) -> Option<[u8; 2]> {
+    let group = tag.group.to_string();
+    if !h1convert::shad::H1_GROUPS.contains(&group.as_str()) {
+        return None;
+    }
+    let native = h1convert::h1_shaders::is_native_in(&env.native, &tag.group.0.to_be_bytes());
+    Some([u8::from(native), u8::from(env.sky.shaders.contains(&tag.id))])
+}
+
+/// Puts one source tag's conversion through the memo
+/// (docs/tools/h1/asset-store.md, "Conversion memo"):
+///
+/// | `fp` | Done |
+/// |---|---|
+/// | `None` (a group the memo does not serve) | `convert` |
+/// | `Some(Err)` (a tag it reaches does not read) | `convert`, counted `off` |
+/// | known, its keys held from its inputs | the memo's keys decided again, nothing converted (`hit`) |
+/// | unknown or stale | `convert`, what it put recorded (`miss`) |
+/// | known, with `verify` | `convert`; a difference from the memo is named in `mismatches` |
+///
+/// A failed conversion records nothing.
+#[allow(clippy::too_many_arguments)]
+fn memoised<E>(
+    store: &mut Store,
+    source: &Source,
+    fp: Option<std::result::Result<Fingerprint, String>>,
+    verify: bool,
+    memo: &mut MemoCounts,
+    mismatches: &mut Vec<String>,
+    what: &str,
+    convert: impl FnOnce(&mut Store) -> std::result::Result<Vec<(TagKey, Outcome)>, E>,
+) -> std::result::Result<Vec<(TagKey, Outcome)>, E> {
+    let fp = match fp {
+        None => return convert(store),
+        Some(Err(_)) => {
+            memo.off += 1;
+            return convert(store);
+        }
+        Some(Ok(fp)) => fp,
+    };
+    if !verify && let Ok(Some(done)) = store.memo_apply(&fp, source) {
+        memo.hit += 1;
+        return Ok(done);
+    }
+    let held: Option<Vec<MemoOut>> = store.memo(&fp).map(<[MemoOut]>::to_vec);
+    store.trace_begin();
+    let put = convert(store);
+    let trace = store.trace_end();
+    let put = put?;
+    match held.filter(|_| verify) {
+        Some(held) => {
+            memo.checked += 1;
+            if let Some(why) = memo_difference(&held, &trace) {
+                memo.mismatched += 1;
+                mismatches.push(format!("{}: {what}: {why}", source.stem));
+            }
+        }
+        None => memo.miss += 1,
+    }
+    store.memo_put(fp, trace);
+    Ok(put)
+}
+
+/// The first difference between what the memo holds and what a
+/// conversion put, `None` when they are the same keys, inputs and bytes in
+/// the same order.
+fn memo_difference(held: &[MemoOut], put: &[MemoOut]) -> Option<String> {
+    for (i, (h, p)) in held.iter().zip(put).enumerate() {
+        if h.key != p.key {
+            return Some(format!("key {i} is {} in the memo, {} converted", h.key, p.key));
+        }
+        if h.content != p.content {
+            return Some(format!("{}: the stored bytes differ", h.key));
+        }
+        if h.inputs != p.inputs {
+            return Some(format!("{}: the inputs hash differs", h.key));
+        }
+    }
+    (held.len() != put.len()).then(|| {
+        format!("the memo holds {} key(s), the conversion put {}", held.len(), put.len())
+    })
+}
+
 fn note_variant(variants: &mut BTreeMap<TagKey, String>, k: &TagKey, out: &Outcome) {
     match out {
         Outcome::Variant(v) | Outcome::Reused { variant: Some(v) } => {
@@ -932,10 +1235,16 @@ fn note_variant(variants: &mut BTreeMap<TagKey, String>, k: &TagKey, out: &Outco
     }
 }
 
-/// The Halo 1 tags a scenario reaches whose store keys have a recorded
-/// error: `(tag, key)`. A tag in a Custom Edition resource map has no
-/// references to follow.
-fn errored_in_closure<'m>(h1: &'m H1Map, root: &'m Tag, store: &Store) -> Vec<(&'m Tag, TagKey)> {
+/// The Halo 1 tags a scenario reaches whose store keys have an error
+/// recorded by `level`: `(tag, key)`. Another level's error for a key is
+/// not counted: this level converted the key itself. A tag in a Custom
+/// Edition resource map has no references to follow.
+fn errored_in_closure<'m>(
+    h1: &'m H1Map,
+    root: &'m Tag,
+    store: &Store,
+    level: &str,
+) -> Vec<(&'m Tag, TagKey)> {
     let mut out = Vec::new();
     let mut seen = BTreeSet::new();
     let mut stack = vec![root];
@@ -946,7 +1255,7 @@ fn errored_in_closure<'m>(h1: &'m H1Map, root: &'m Tag, store: &Store) -> Vec<(&
         let g = h2_group(t.group).unwrap_or(t.group.0.to_be_bytes());
         if let Ok(k) = key::key(FourCC(g), &t.name.to_ascii_lowercase())
             && !only_level_made(k.group)
-            && store.is_errored(&k)
+            && store.is_errored_in(level, &k)
         {
             out.push((t, k));
         }
