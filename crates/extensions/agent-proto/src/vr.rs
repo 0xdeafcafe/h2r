@@ -256,11 +256,14 @@ pub struct VrCaptureParams {
     /// Where the PNG goes; default `frames/vr-<pid>-<seq>.png` in the
     /// agent cache.
     pub out: Option<String>,
+    /// Shrinks the PNG by a whole factor (a box filter) until its longer
+    /// side is at most this many pixels; null keeps the eyes' own size.
+    pub max_px: Option<u32>,
 }
 
 impl Default for VrCaptureParams {
     fn default() -> Self {
-        Self { view: "eyes".into(), out: None }
+        Self { view: "eyes".into(), out: None, max_px: None }
     }
 }
 

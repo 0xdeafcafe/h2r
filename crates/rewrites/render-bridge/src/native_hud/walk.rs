@@ -204,12 +204,24 @@ pub fn text(mem: &dyn GuestMemory, fp: Fp, fonts: Option<&dyn UiText>, walk: &Wa
     }
 }
 
+/// The centre anchor's y ([`hud::aim`]): retail stands the crosshair where
+/// its aim point projects, a little under the frame's centre. In the headset
+/// the crosshair is moved to the shot's world point from the frame's centre
+/// (`immersive::HudPlacement::reticle_shift`), so there the anchor keeps the
+/// centre; retail's drop would stand it under the point the shot meets.
+fn anchor_aim(mem: &dyn GuestMemory) -> Option<Option<f32>> {
+    if native_render::immersive::hud_placement().is_some() || native_render::immersive::present() {
+        return Some(None);
+    }
+    hud::aim(mem)
+}
+
 /// The screen-effect widget at `widget` worked out in Rust with `inputs`.
 /// `Ok(None)`: its mode has no effect, and nothing is called.
 fn lay_out_screen(mem: &dyn GuestMemory, player: u32, widget: u32, inputs: &[f32; 4]) -> Result<Option<ScreenDraw>, &'static str> {
     let w = mem.bytes(widget, walk::SCREEN_SIZE).map_err(|_| "read")?;
     let screen = hud::screen(mem).ok_or("read")?;
-    let aim = hud::aim(mem).ok_or("read")?;
+    let aim = anchor_aim(mem).ok_or("read")?;
     let tag = u32::from_le_bytes([w[0x24], w[0x25], w[0x26], w[0x27]]);
     let bitmap = match tag {
         u32::MAX => None,
@@ -339,7 +351,7 @@ fn lay_out(
     }
     let record = hud::record(mem, record).ok_or("read")?;
     let screen = hud::screen(mem).ok_or("read")?;
-    let aim = hud::aim(mem).ok_or("read")?;
+    let aim = anchor_aim(mem).ok_or("read")?;
     // A feature's sprite replaces the bitmap's own pick (`seam::sprite`).
     // An emblem type's player and its emblem (`0x001392c5`).
     let emblem = match walk::emblem_player(&w, &record) {
@@ -386,7 +398,7 @@ const MEASURE: [f32; 4] = [0.0, 0.0, 1000.0, 1000.0];
 fn lay_out_text(mem: &dyn GuestMemory, fp: Fp, fonts: &dyn UiText, record: u32, widget: u32, inputs: &[f32; 4], at: &At) -> Result<Option<WalkText>, &'static str> {
     let w = mem.bytes(widget, walk::TEXT_SIZE).map_err(|_| "read")?;
     let screen = hud::screen(mem).ok_or("read")?;
-    let aim = hud::aim(mem).ok_or("read")?;
+    let aim = anchor_aim(mem).ok_or("read")?;
     let run = |block: (u32, u32), inputs: &[f32; 4], basis: &mut walk::Basis| effects(mem, fp, block, inputs, basis);
     let Some(place) = walk::text_widget(&w, inputs, &screen, aim, &run).map_err(Refusal::cause)? else { return Ok(None) };
     // A feature's string and font replace the table's (`seam::string`).
