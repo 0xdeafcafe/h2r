@@ -80,7 +80,7 @@ Halo 2's meter shader fills where the texture's blue channel is below `hud_input
 
 ## The importer step
 
-`h2 import halo3` runs `h3_store_hud::hud` after the bitmaps. For each `chdt` with a shield collection (the player's) or a `weapon_stats` collection it plans, writes `<halo3 path>_h3_hud` as an `nhdt`, and puts one ramp bitmap per sprite size as `halo3\ui\chud\ramps\<w>x<h>`. Errors are named, as for every step. The report prints the counts and each widget left out.
+`h2 import halo3` runs `h3_store_hud::hud` after the bitmaps. For each `chdt` with a shield collection (the player's) or a `weapon_stats` collection it plans, writes `<halo3 path>_h3_hud` as an `nhdt`, and puts one ramp bitmap per sprite size as `halo3\ui\chud\ramps\<w>x<h>`. A meter whose sequence gives no sprite size gets no ramp and is left out by name; the rest of its HUD is written. Errors are named, as for every step. The report prints the counts and each widget left out.
 
 Each HUD's owners are recorded in `HudStep::pairs`: the map's `bipd` ending in the player's name for the unit HUD, the `weap` whose last path part is the HUD's name for a weapon's. They become `HudSwap` pairs when a level image names Halo 3 owners; no Halo 3 weapon or biped is in the store yet, so no pair reaches a manifest.
 

@@ -134,7 +134,9 @@ fn disc_guardian_imports_into_a_temp_store() {
     for want in ["gaurdian\\gaurdian\\gaurdian", "gaurdian_half_inside\\gaurdian_half_inside", "jay_hallway"] {
         assert!(sounds.stored.iter().any(|k| k.path.ends_with(want)), "{want}");
     }
-    let puts = m.bitmaps.new + m.bsps.new + sounds.looping.new + sounds.sounds.new + sounds.environments.new;
+    // The HUD step stores its `nhdt` tags and meter ramps whether or not the
+    // level is entered.
+    let puts = m.bitmaps.new + m.bsps.new + sounds.looping.new + sounds.sounds.new + sounds.environments.new + m.hud.huds.new + m.hud.ramps.new;
     // No Halo 2 in the store: the level is refused under its scenario's key.
     assert!(!m.level.entered);
     assert!(m.level.refused.iter().any(|w| w.contains("beavercreek") && w.contains("h2 tags extract")), "{:?}", m.level.refused);
@@ -323,7 +325,10 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
             "{name} is stored as scenery"
         );
     }
-    assert!(group(b"phmo") >= 1 && group(b"phmo") <= group(b"bloc"), "a physics model per crate's collision");
+    // A physics model per crate's collision; the Spartan's ragdoll is the
+    // character step's, not a crate's.
+    let crate_phmo = store.keys().filter(|k| k.group == map::FourCC(*b"phmo") && !k.path.contains("\\characters\\")).count();
+    assert!(crate_phmo >= 1 && crate_phmo <= group(b"bloc"), "a physics model per crate's collision");
     // The native materials are stored, and their maps are in the BSP's
     // texture pack beside the map, which names them by key.
     assert!(group(b"rmsh") > 0, "native Halo 3 shaders are stored");
