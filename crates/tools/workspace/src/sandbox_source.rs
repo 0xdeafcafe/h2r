@@ -2,7 +2,7 @@
 //! on load").
 //!
 //! [`SandboxSource`] reads a store's tags for one level and one target
-//! sandbox. Every tag passes through as the store has it except three:
+//! sandbox. Every tag passes through as the store has it except these:
 //!
 //! | Tag | What the build changes |
 //! |---|---|
@@ -10,6 +10,7 @@
 //! | an item or vehicle collection (`itmc`, `vehc`) | each entry's object swapped by role; an entry whose role is `none` is removed |
 //! | the globals (`matg`) | the player units of the level's mode (`player_representations`), when the unit is not the target sandbox's own, and their `first_person_hands` when the target names arms (`player.arms`); in multiplayer, element 3 (a profile that picks the Elite) takes the target's Elite unit and arms (`player.elite`) where it names them; a mode with no unit is an error |
 //! | the multiplayer globals (`mulg`) | each weapon and vehicle list entry swapped by role; with the target's globals sheet, each event response's sound Halo 1's line or none ([`crate::sandbox_globals`]); with the target's `scoreboard`, the scoreboard HUD (universal `+0x540`) |
+//! | a player unit's HUD (`nhdt`) | with the target's `health` Halo 1, Halo 1's health widget added; Halo 2 or 3, the widget removed ([`crate::sandbox_health`]) |
 //! | the HUD globals (`hudg`) the globals name | with the target's alarms for the level's mode, Halo 1's warning sounds in place of the sound cues |
 //!
 //! With the target's globals sheet (`globals`), the globals also take its
@@ -33,7 +34,8 @@ use tags::defs::{Record, Str, Target, Val, decode, encode};
 use tags::repo::{Body, Error, LooseTag, RawRes, Result, TagKey, TagSource, Value};
 
 use crate::edit::def_of;
-use crate::sandbox::{CharSwap, Resolved, Swap};
+use crate::sandbox::{CharSwap, Game, Resolved, Swap};
+use crate::sandbox_health;
 use crate::sandbox_globals::{self as sheets, Copied};
 
 /// A scenario's placeable object kinds: the object type's index
@@ -79,6 +81,8 @@ pub struct Applied {
     /// (global sounds, grenade rows, falling damage, announcer lines,
     /// HUD alarms).
     pub sheet_fields: usize,
+    /// Player HUDs (`nhdt`) that gained or lost the health widget.
+    pub health_huds: usize,
     /// Event responses left with no sound: Halo 1 has no line for them.
     pub silenced: usize,
     /// Halo 1 tags the sheets name that the store lacks: each slot is
@@ -100,6 +104,8 @@ pub struct SandboxSource<S> {
     held: Option<HashSet<TagKey>>,
     /// The HUD globals the level's globals name, once looked up.
     hud_globals: Option<Option<TagKey>>,
+    /// The HUDs (`nhdt`) of the target's player units, once looked up.
+    player_huds: Option<HashSet<TagKey>>,
 }
 
 fn invalid(why: impl Into<String>) -> Error {
@@ -137,6 +143,7 @@ impl<S: TagSource> SandboxSource<S> {
             done: HashMap::new(),
             held: None,
             hud_globals: None,
+            player_huds: None,
         })
     }
 
@@ -773,6 +780,62 @@ impl<S: TagSource> SandboxSource<S> {
         self.copy_into(tag, |t, has, out| sheets::copy_cues(t, &sheet, has, out))
     }
 
+    /// The HUDs (`nhdt`) the target's player units (multiplayer, campaign and
+    /// the Elite) name in their HUD interfaces. A unit the store lacks names
+    /// none.
+    fn player_huds(&mut self) -> Result<&HashSet<TagKey>> {
+        if self.player_huds.is_none() {
+            let target = self.resolved.get(&self.target).expect("checked in new").clone();
+            let units = [
+                Some(target.player_multiplayer),
+                Some(target.player_campaign),
+                target.player_elite.map(|e| e.unit),
+            ];
+            let mut huds = HashSet::new();
+            for unit in units.into_iter().flatten() {
+                let Some(tag) = self.inner.read(&unit)? else { continue };
+                let rec = self.rec_of(&tag)?;
+                if let Some(Val::Block(interfaces)) = rec.at("unit.hud_interfaces") {
+                    for i in interfaces {
+                        if let Some(Val::Ref { target: Target::Key(k), .. }) = i.get("hud_interface") {
+                            huds.insert(k.clone());
+                        }
+                    }
+                }
+            }
+            self.player_huds = Some(huds);
+        }
+        Ok(self.player_huds.as_ref().expect("set above"))
+    }
+
+    /// A player unit's HUD: Halo 1's health widget added when the target's
+    /// health is Halo 1's, removed otherwise.
+    fn player_hud(&mut self, tag: LooseTag) -> Result<LooseTag> {
+        let key = tag.key.clone();
+        let health = self.resolved.get(&self.target).expect("checked in new").health;
+        let mut rec = self.rec_of(&tag)?;
+        let changed = if health == Game::Halo1 {
+            let (bitmap, shader) = sandbox_health::strip();
+            if self.held.is_none() {
+                self.held = Some(self.inner.keys().into_iter().collect());
+            }
+            let held = self.held.as_ref().expect("read above");
+            for k in [&bitmap, &shader] {
+                if !held.contains(k) {
+                    return Err(self.fail(&key, format!("the health meter draws {k}, which the store lacks")));
+                }
+            }
+            sandbox_health::add_health(&mut rec, &bitmap, &shader).map_err(|e| self.fail(&key, e))?
+        } else {
+            sandbox_health::remove_health(&mut rec)
+        };
+        if !changed {
+            return Ok(tag);
+        }
+        self.applied.health_huds += 1;
+        self.tag_of(&key, &tag, &rec)
+    }
+
     /// The HUD globals the level's globals name (interface `+0x110`,
     /// element `+0x30`; `tags/src/defs/matg.txt`), read from the inner
     /// source once.
@@ -907,6 +970,8 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
             self.scoreboard(tag)?
         } else if key.group == FourCC(*b"hudg") && self.hud_globals()?.as_ref() == Some(key) {
             self.alarms(tag)?
+        } else if key.group == FourCC(*b"nhdt") && self.player_huds()?.contains(key) {
+            self.player_hud(tag)?
         } else if key.group == FourCC(*b"itmc") || key.group == FourCC(*b"vehc") {
             self.swap_collection(tag)?
         } else {
