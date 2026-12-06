@@ -102,7 +102,7 @@ Each eye of a stereo draw walks the frame on its own targets ([stereo-single-pas
 
 ## The content item
 
-A `sky-clouds` item is one YAML document of `frame_types::sky_clouds::SkyClouds`, scoped to maps by its `maps`; it adds no tag and changes no map (client scope). `content/sky/package.toml` lists the shipped ones; a map takes the last item whose `maps` name it, and a map no item takes draws no clouds. The game reads the package at a map's first frame (`native_first_person_glue`, `sky_clouds_package::install`) and the renderer reads `sky_clouds::get` every frame. Studio lists the items under **Sky**; an editor and a live edit are not built.
+A `sky-clouds` item is one YAML document of `frame_types::sky_clouds::SkyClouds`, scoped to maps by its `maps`; it adds no tag and changes no map (client scope). `content/sky/package.toml` lists the shipped ones; a map takes the last item whose `maps` name it, and a map no item takes draws no clouds. The game reads the package from the checkout `h2 play` was built from (`game_core::native_map::checkout_path`; the working directory without one) at a map's first frame (`native_first_person_glue`, `sky_clouds_package::install`) and the renderer reads `sky_clouds::get` every frame. Studio lists the items under **Sky**; an editor and a live edit are not built.
 
 | Field | Default | Unit |
 |---|---|---|

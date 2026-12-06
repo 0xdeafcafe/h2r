@@ -1550,7 +1550,8 @@ item converts to `hand_pose::measured_grip` bit for bit
 `regenerate_the_measured_items --ignored` rewrites the files). The items change
 no map.
 
-The map loader reads `content/vr` from the working directory at each load
+The map loader reads `content/vr` from the checkout `h2 play` was built from
+(`native_map::checkout_path`, so a game started from any directory finds it) at each load
 (`vr_grip_package::install`) and makes each item the stock of its weapon
 (`hand_pose::set_packaged_grips`, `hand_pose::stock_grip`), so a Studio Save is
 the stock on the next load, with no rebuild: the watcher builds nothing for
