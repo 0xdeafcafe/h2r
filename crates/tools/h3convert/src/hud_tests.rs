@@ -80,14 +80,14 @@ fn what_the_plan_cannot_place_is_named_not_dropped() {
             shield(flash),
             shield(odd),
             shield(unknown),
-            collection("frag_grenade", "grenades", None, vec![]),
+            collection("firebomb_grenade", "fire_grenade", None, vec![]),
             collection("messages", "messages", None, vec![]),
         ],
     };
     let plan = plan_unit(&c);
     assert!(plan.pieces.is_empty());
     let all = plan.losses.join("\n");
-    for want in ["overshield layer", "a flash", "shader medal", "meter input weapon_zoom", "grenades are not built"] {
+    for want in ["overshield layer", "a flash", "shader medal", "meter input weapon_zoom", "Halo 2 has no state for this grenade"] {
         assert!(all.contains(want), "{want}: {all}");
     }
     assert!(!all.contains("small"), "{all}");
@@ -108,13 +108,45 @@ fn an_ammo_meter_reads_the_rounds_and_a_count_is_a_loss() {
     );
     let plan = plan_weapon(&Chud { collections: vec![panel] });
     let roles: Vec<_> = plan.pieces.iter().map(|p| (p.name.as_str(), p.role)).collect();
-    assert_eq!(roles, [("meter", Role::Meter(input::ROUNDS)), ("divider", Role::Static)]);
+    assert_eq!(
+        roles,
+        [("meter", Role::Meter(input::ROUNDS)), ("divider", Role::Static), ("ammo_count", Role::Count(input::RESERVE_COUNT))]
+    );
+    assert_eq!(plan.pieces[2].bitmap, None);
     assert_eq!(plan.pieces[0].anchor, Anchor::TopRight);
     assert_eq!(plan.pieces[0].offset, (4, 21), "(12 - 4, -8 + 50), halved");
     assert_eq!(plan.pieces[0].registration, [1.0, 0.5]);
     assert_eq!(plan.pieces[0].state, h1hud::ACTIVE_WEAPON_STATE);
-    assert_eq!(plan.losses.len(), 1);
-    assert!(plan.losses[0].contains("count (chud_out_a)"), "{:?}", plan.losses);
+    assert!(plan.losses.is_empty(), "{:?}", plan.losses);
+}
+
+#[test]
+fn a_kudos_count_is_a_loss_and_a_grenade_count_reads_its_type() {
+    let kudos = Widget {
+        text: true,
+        bitmap: None,
+        string: Some("chud_out_a".into()),
+        ..widget("kudos", "text_simple", "impulse_value", None, &[])
+    };
+    let mut count = Widget {
+        text: true,
+        bitmap: None,
+        string: Some("chud_out_a".into()),
+        ..widget("grenade_count", "text_simple", "grenade_count", Some(place("parent", [0.0; 2], [22.0, 23.0], [1.0; 2])), &[])
+    };
+    count.layer = "inherited".into();
+    let schematic = widget("schematic", "simple", "zero", Some(place("parent", [-1.0, -1.0], [35.0, 9.0], [1.0; 2])), &[]);
+    let frag = collection("frag_grenade", "grenades", Some(place("grenade_human", [0.0; 2], [-12.0, -8.0], [1.0; 2])), vec![schematic.clone(), count.clone(), kudos.clone()]);
+    let plasma = collection("plasma_grenade", "grenades", Some(place("grenade_plasma", [0.0; 2], [-12.0, -8.0], [1.0; 2])), vec![count, kudos]);
+    let plan = plan_unit(&Chud { collections: vec![frag, plasma] });
+    let counts: Vec<_> = plan.pieces.iter().filter_map(|p| match p.role { Role::Count(i) => Some(i), _ => None }).collect();
+    assert_eq!(counts, [input::GRENADE_COUNT, input::GRENADE_COUNT + 1]);
+    assert_eq!(plan.pieces[0].role, Role::Static);
+    assert_eq!(plan.pieces[0].state, h1hud::GRENADE_STATES[0]);
+    assert_eq!(plan.pieces[2].state, h1hud::GRENADE_STATES[1]);
+    assert_eq!(plan.pieces[0].anchor, Anchor::TopLeft);
+    assert_eq!(plan.losses.len(), 2, "{:?}", plan.losses);
+    assert!(plan.losses.iter().all(|l| l.contains("impulse_value")), "{:?}", plan.losses);
 }
 
 #[test]
@@ -172,13 +204,13 @@ fn disc_guardians_player_hud_plans_a_shield_meter_and_its_frame() {
     let meter = plan.pieces.iter().find(|p| p.name == "meter").expect("the shield meter");
     assert_eq!(meter.role, Role::Meter(input::SHIELD));
     assert!(plan.pieces.len() > 3, "{} pieces", plan.pieces.len());
-    assert!(plan.losses.iter().any(|l| l.contains("grenades")), "{:?}", plan.losses);
+    assert!(plan.pieces.iter().any(|p| matches!(p.role, Role::Count(i) if i == input::GRENADE_COUNT)), "a frag count");
     // Written: every piece one widget, a meter left out without a ramp.
     let (none, skipped) = nhdt(&m, &plan, "ui\\chud\\spartan", "halo3\\", &Shaders::default(), |_, _| None).unwrap();
     let meters = plan.pieces.iter().filter(|p| matches!(p.role, Role::Meter(_))).count();
     assert_eq!(skipped.len(), meters);
     assert_eq!(none.key.path, "halo3\\ui\\chud\\spartan_h3_hud");
-    let (all, skipped) = nhdt(&m, &plan, "ui\\chud\\spartan", "halo3\\", &Shaders::default(), |k, _| Some(k.clone())).unwrap();
+    let (all, skipped) = nhdt(&m, &plan, "ui\\chud\\spartan", "halo3\\", &Shaders::default(), |_, k| Some(k.clone())).unwrap();
     assert!(skipped.is_empty());
     assert!(all.root.fixups.len() > none.root.fixups.len(), "the meters add their widgets");
 }
@@ -201,7 +233,7 @@ fn disc_every_guardian_weapon_hud_plans_and_writes() {
             assert!(p.scale.iter().all(|s| s.is_finite() && *s > 0.0), "{name}: {p:?}");
             meters += usize::from(matches!(p.role, Role::Meter(_)));
         }
-        nhdt(&m, &plan, &name, "halo3\\", &Shaders::default(), |k, _| Some(k.clone())).unwrap_or_else(|e| panic!("{name}: {e}"));
+        nhdt(&m, &plan, &name, "halo3\\", &Shaders::default(), |_, k| Some(k.clone())).unwrap_or_else(|e| panic!("{name}: {e}"));
         pieces += plan.pieces.len();
         huds += 1;
     }

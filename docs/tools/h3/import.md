@@ -59,7 +59,7 @@ flowchart LR
 | 11 | Material families: `shader`, `terrain`, `decal`, `halogram` | partial: `rmsh` standard and `rmtr` terrain drawn, textured and lit; rest placeholder | [materials.md](materials.md) | Matched-exposure renders against retail |
 | 12 | Performance baseline (laptop, `h2 lab`): triangles, draws, CPU and GPU time | not started | this page | Numbers in `notes/` |
 | 13 | Halo 3 sandbox: weapons, vehicles, bipeds, `jmad` | not started | this page | |
-| 13 (HUD) | Halo 3 HUD: `chdt`, `chgd`, the shield and weapon panels as Halo 2 `nhdt` | first step: read, planned, `hud: halo3` selectable; not stored or drawn yet | [hud.md](hud.md) | `disc_guardian_hud_tags_say_what_the_hud_is_made_of`, `hud_tests` |
+| 13 (HUD) | Halo 3 HUD: `chdt`, `chgd`, the shield and weapon panels as Halo 2 `nhdt` | read, planned, stored by `h2 import halo3`, `hud: halo3` selectable; pairs and a render not done | [hud.md](hud.md) | `disc_guardian_hud_tags_say_what_the_hud_is_made_of`, `hud_tests` |
 
 Slice 11 has the standard and terrain families drawing Guardian textured and lit by its SH lightmaps, the maps from the texture pack outside the map ([materials.md](materials.md), "The texture pack", "The terrain family").
 
@@ -100,7 +100,7 @@ One table; each row's owner page holds the detail. Size: S under a day, M a few 
 | Performance pass for Halo 3 polygon and object counts | 12 | this page | L | First drawable Guardian; measure on the laptop |
 | Halo 2 HDR frame with tone mapping, a debug-menu row | later | this page | M | Later; none named |
 | Halo 3 sandbox: weapons, vehicles, bipeds, `jmad` | 13 | this page | L | Later; none named |
-| Halo 3 HUD: the importer step (store the `nhdt`, record pairs), meter ramp bitmaps, counts, grenades, flashes, a render against a capture | 13 | [hud.md](hud.md) | L | The plan is built; the store step and ramps are not |
+| Halo 3 HUD: pairs in a level's HUD swaps, messages, flashes, a render against a capture | 13 | [hud.md](hud.md) | M | Halo 3 weapons and bipeds in the store |
 | Xenos microcode gaps: multi-entry literal tables, vertex loop operands, opcodes not in Guardian | 11 | [xenos-ucode.md](../../formats/xenos-ucode/xenos-ucode.md) | S | Only if a port needs them |
 
 ## The source data

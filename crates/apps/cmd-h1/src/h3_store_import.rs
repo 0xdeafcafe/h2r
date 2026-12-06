@@ -48,7 +48,7 @@ use crate::h3_store_level::{self, LevelInputs, LevelStep};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 17;
+pub const CONVERTER: u32 = 18;
 
 /// The maps imported when none is asked for.
 pub const DEFAULT_MAPS: &[&str] = &["guardian"];
@@ -134,6 +134,8 @@ pub struct MapReport {
     /// Each tag that did not convert: its key and the named reason. All are
     /// recorded in the store.
     pub errors: Vec<(TagKey, String)>,
+    /// The HUD step (`h3_store_hud`).
+    pub hud: crate::h3_store_hud::HudStep,
     /// The level step: the scenario, its unmapped entries, the entry.
     pub level: LevelStep,
 }
@@ -351,6 +353,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         bitmaps(&mut store, &source, &mut set, &mut report)?;
         let mut variants = BTreeMap::new();
         sounds(&mut store, &source, &mut set, &mut report);
+        crate::h3_store_hud::hud(&mut store, &source, &mut set, &mut report);
         let (bsps, materials) = structures(&mut store, &source, &mut set, &globals, &mut report, &mut variants);
         lightmaps(r.data, &source.stem, &mut set, bsps.len(), &mut report);
         for (key, why) in &report.errors {
@@ -364,6 +367,10 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         }
         for note in &report.sounds.notes {
             say(format!("  {note}"));
+        }
+        say(format!("  {}", report.hud.line()));
+        for l in &report.hud.losses {
+            say(format!("  hud {l}"));
         }
         for line in &report.lightmaps {
             say(format!("  {line}"));
