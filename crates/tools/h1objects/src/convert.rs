@@ -3306,28 +3306,28 @@ impl<'a> Converter<'a> {
                             .map_err(|e| Error::Invalid(e.to_string()))?;
                     }
                 }
-                let mut damage = defs::default_record(hd.child("block_60").expect("model damage"));
+                let mut damage = defs::default_record(hd.child("new_damage_info").expect("model damage"));
                 // Native shield shaders and NPC damage responses are part of the
                 // H2 damage system (object_new indexes +0xbc). H1 has no overshield shader slot.
                 if let Some(id) = shield {
-                    for path in ["tagref_7c", "tagref_84"] {
+                    for path in ["shield_damaged_first_person_shader", "shield_damaged_shader"] {
                         damage
                             .set(path, Val::tag(FourCC(*b"shad"), id))
                             .map_err(|e| Error::Invalid(e.to_string()))?;
                     }
                 }
-                for path in ["tagref_e8", "tagref_f0", "block_bc"] {
-                    if player && path == "block_bc" {
+                for path in ["overshield_first_person_shader", "overshield_shader", "damage_sections"] {
+                    if player && path == "damage_sections" {
                         continue;
                     }
-                    let field = format!("block_60[0].{path}");
+                    let field = format!("new_damage_info[0].{path}");
                     if let Some(v) = native.as_ref().and_then(|c| c.at(&field)) {
                         damage.set(path, v.clone()).map_err(|e| Error::Invalid(e.to_string()))?;
                         copied.push(crate::provenance::RoleField { path: field, value: v.clone() });
                     }
                 }
-                for (path, at) in [("unknown_28", 0x08), ("unknown_8c", 0xcc),
-                                   ("unknown_98", 0x10c), ("unknown_9c", 0x110)] {
+                for (path, at) in [("maximum_vitality", 0x08), ("maximum_shield_vitality", 0xcc),
+                                   ("shield_stun_time", 0x10c), ("shield_recharge_time", 0x110)] {
                     damage.set(path, Val::Bytes(src[at..at+4].to_vec()))
                         .map_err(|e| Error::Invalid(e.to_string()))?;
                 }
@@ -3346,7 +3346,7 @@ impl<'a> Converter<'a> {
                 let shield_type = (f32::from_le_bytes(src[0xcc..0xd0].try_into().unwrap()) > 0.0)
                     .then(|| half(0xd2));
                 let mut material_indices = [u16::MAX; 2];
-                for (i, (path, kind)) in [("string_90", shield_type), ("string_4", body_type)].into_iter().enumerate() {
+                for (i, (path, kind)) in [("shield_global_material_name", shield_type), ("indirect_global_material_name", body_type)].into_iter().enumerate() {
                     if let Some((_, global)) = kind.and_then(|k| crate::arsenal::MATERIALS.get(usize::from(k))) {
                         let m = crate::rebuild::model_material("", global, &self.base.materials)?;
                         damage.set(path, Val::text(&m.global)).map_err(|e| Error::Invalid(e.to_string()))?;
@@ -3354,12 +3354,12 @@ impl<'a> Converter<'a> {
                     }
                 }
                 let indices = material_indices.into_iter().flat_map(u16::to_le_bytes).collect();
-                damage.set("unknown_cc", Val::Bytes(indices)).map_err(|e| Error::Invalid(e.to_string()))?;
+                damage.set("shield_global_material_index", Val::Bytes(indices)).map_err(|e| Error::Invalid(e.to_string()))?;
                 let time = f32::from_le_bytes(src[0x110..0x114].try_into().expect("recharge time"));
                 let rate = if time > 0.0 { time.recip() } else { 1000.0 };
-                damage.set("unknown_d0", Val::Bytes(rate.to_le_bytes().to_vec()))
+                damage.set("shield_recharge_velocity", Val::Bytes(rate.to_le_bytes().to_vec()))
                     .map_err(|e| Error::Invalid(e.to_string()))?;
-                for (path, at) in [("tagref_a4", 0x188), ("tagref_ac", 0x198), ("tagref_b4", 0x1a8)] {
+                for (path, at) in [("shield_damaged_effect", 0x188), ("shield_depleted_effect", 0x198), ("shield_recharging_effect", 0x1a8)] {
                     if let Some(id) = h1::reference(self.h1, src, at) {
                         let out = self.effect(self.h1_tag(id)?)?;
                         damage.set(path, Val::tag(FourCC(*b"effe"), out)).map_err(|e| Error::Invalid(e.to_string()))?;
@@ -3368,7 +3368,7 @@ impl<'a> Converter<'a> {
                 if let Some(id) = h1::reference(self.h1, src, 0x84) {
                     blood = Some(self.effect(self.h1_tag(id)?)?);
                 }
-                r.set("block_60", Val::Block(vec![damage])).map_err(|e| Error::Invalid(e.to_string()))?;
+                r.set("new_damage_info", Val::Block(vec![damage])).map_err(|e| Error::Invalid(e.to_string()))?;
             }
             crate::rebuild::model_dialogue(&mut r, &voices)?;
             self.tree.tags[h.0 as usize & 0xffff].1.root =

@@ -91,7 +91,7 @@ h3_render::register(&mut families);
 | Engine crate | Seam | Today's code that should sit behind it |
 |---|---|---|
 | `native-render` | `ShaderFamily`, `FrameStage` | `src/h1/`, `src/h3/`, `frame_graph/h3_exposure.rs` |
-| `sim-objects` | `MovementModel` (keyed by the converter's marker), `VehicleBehaviour` | `src/h1.rs`, `vehicle_physics/h3_extension.rs` |
+| `sim-objects` | `MovementStep` and `MovementSteps` (`src/steps.rs`, built: `h3-sim` registers its step, keyed by the sandbox `MovementModel` word and claiming a definition by its format), `VehicleBehaviour` | `src/h1.rs` (Halo 1 route), `vehicle_physics/h3_extension.rs` |
 | `tags` | layouts owned by the game crate | `h3_shader.rs`, `effects/h1_*.rs` |
 | `hs` | script slots and builtins | `h1_conversation.rs`, `h1_ai_slots/` |
 | `game-core` | settings rows | `h1_options.rs`, `h1_options_row.rs` |
@@ -112,11 +112,13 @@ where it is unless your change rewrites it anyway; the cleanup moves it.
 | `h1map`, `h1convert`, `h1campaign`, `h1objects`, `h1store`, `h1-assets`, `h3map`, `h3convert`, `h3-assets` in `tools` | rule 3, names |
 | `h1-contract` in `formats`, `h1-runtime` and `game-h1` in `extensions`, `sim-h1` in `rewrites`, `cmd-h1` in `apps` | rule 3, names |
 | `h1-contract/src/physics/h2_materials` | rule 4: the host's table inside a game crate |
+| `sim-objects/src/h1.rs` and the `Route::Halo1` arms (`movement.rs`, `biped/update.rs`, `vehicle.rs`), `sim-world` `kind::H1`, `MovementModel::Halo1` | rule 2: the Halo 1 route calls `sim-h1` directly, not through `MovementSteps`; the move is `sim-h1` to `h1-sim` registering a `MovementStep` |
 | `formats/font/src/h1_weapons` | rule 2 |
 | `scenario-edit/src/native_view/h1_look.rs`, `studio`, `editor-core`, `cmd-live` | rule 2 |
 | The modules in the seam table above | rule 2 |
+| `native-render/src/h3/{standard.wgsl, world.rs, reference.rs}`: the Halo 3 self-illumination (`plasma`, `3_channel_self_illum`, `multilayer_additive`) and `rmcs` multiply-map maths | rule 2: `crates/games/h3-render` does not exist, so they extend the Halo 3 family path in `native-render` |
 
 ## Not verified
 
-- The seam traits above are a shape, not code, except `game_render::live_cubes`.
+- Only the `sim-objects` seam (`MovementStep`) and `game_render::live_cubes` exist as code; the other traits above are a shape.
 - Whether `games` crates need a guest-free tier like `rewrites` has.
