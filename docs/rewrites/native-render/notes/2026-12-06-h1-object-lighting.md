@@ -100,3 +100,33 @@ converter writes a `gldf` whose entry (`0x000d37f0`) approximates it
 keeps the arm's `(0.4 - 0.1 l)`; `gldf` is unreviewed,
 [lighting.md](../../../formats/tags/lighting.md)). Halo 1's five-point
 average is not reproduced by either.
+
+### Halo 1's arm (built)
+
+The engine way is built: `engine::render::object_lighting::light::build`
+takes `light::halo1` when `light::halo1_level` finds `h1lm` at the active
+`ltmp`'s `+0x38` (written by `h1convert::structure`, `LEVEL_CONVERTER`
+13). The default arm still runs first, so the record's other words
+(`+0xc..+0x1c`) are what it leaves; the arm then writes ambient, primary,
+the primary's direction (the sample vector negated and normalised; kept
+when the vector is zero) and the secondary with direction `(0, 0, 1)`.
+`render.object`'s lighting stage reports it as `arm` (`halo1` or
+`default`).
+
+The sample's direction length: the vector is stream `0x30`, the converted
+incident direction, decoded `(2n + 1) / (2^bits - 1)` per axis, the same
+scale as Halo 1's normpacked3, so its length is at most 1. `l ≈ 1.5`
+above was solved, not read, and cannot be a lightmap sample's; a primary
+of 0.27 needs `b` of at least 0.6 from the default arm, above the half
+page's 0.5. So the Warthog's sample likely came from somewhere other than
+the page texel (the relit bundle, `engine::sim_lightmap::bundle::light`,
+or a model hit); `ray[].light` in `render.object` shows which.
+
+Expected record on Blood Gulch's Warthog with `b` read from
+`ray[].light`: ambient `0.4 b + 0.015`, primary `b`, secondary
+`A × lum(b)`. With the solved `b ≈ (0.57, 0.53, 0.46)` and
+`A ≈ (0.6, 0.51, 0.46)`: ambient `(0.243, 0.227, 0.199)`, primary
+`(0.57, 0.53, 0.46)`, secondary `(0.32, 0.27, 0.25)`
+(`light/tests.rs`, `halo1_builds_halo_1s_record_at_half_range`). A
+half-page texel in full sun (`b = 0.5`) gives ambient 0.215 and primary
+0.5.

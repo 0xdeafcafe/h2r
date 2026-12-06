@@ -36,6 +36,9 @@ pub struct ObjectFacts {
     /// which a cinematic-lit object (body `+4` bit 24) takes as its light;
     /// `None` when the block does not read.
     pub scene_lights: Option<[u32; SCENE_LIGHT_WORDS]>,
+    /// The level is a Halo 1 conversion, so the light build takes Halo 1's
+    /// arm (`engine::render::object_lighting::light::halo1_level`).
+    pub halo1_lighting: bool,
 }
 
 /// Words of the scene block's lights (`0x54` bytes from `+0x1c`).
@@ -121,6 +124,7 @@ pub fn object_facts(m: &dyn GuestMemory, handle: u32) -> std::result::Result<Obj
             bound_radius: m.f32(at(body, 0x3c)?)?,
             placement: m.u16(at(body, 0x1a)?)? as i16,
             scene_lights: scene_lights(m),
+            halo1_lighting: engine::render::object_lighting::light::halo1_level(m),
         })
     };
     read().map_err(|why| match why {
