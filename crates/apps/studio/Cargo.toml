@@ -33,7 +33,7 @@ native = [
     "dep:boot", "dep:bots", "dep:superbounce", "dep:sim-bench", "dep:vfs", "dep:sha2", "dep:base64",
     "dep:forge-doc", "dep:forge-shapes", "dep:dev-texture", "dep:forge", "dep:firefight-kit",
     "dep:ureq", "dep:agent-proto", "dep:input", "dep:live-mirror", "dep:guest-layout", "dep:ab_glyph",
-    "dep:studio-proto", "dep:blockout-build", "dep:reference-kit",
+    "dep:studio-proto", "dep:blockout-build", "dep:reference-kit", "dep:plan-gen",
 ]
 decline = ["native", "dep:term-core", "dep:term-keys"]
 # The browser build. dear-imgui-rs imports cimgui from the `imgui-sys-v1`
@@ -150,6 +150,9 @@ forge-shapes = { path = "../../formats/forge-shapes", optional = true }
 # tags and a level's brushes built (api/blockout.rs; docs/apps/studio/blockout.md).
 blockout-build = { path = "../../tools/blockout-build", optional = true }
 reference-kit = { path = "../../tools/reference-kit", optional = true }
+# plan.*: a block-out's plan and the proposals generated from it
+# (api/plan.rs, app/blockout_plan.rs; docs/apps/studio/blockout.md).
+plan-gen = { path = "../../tools/plan-gen", optional = true }
 dev-texture = { path = "../../formats/dev-texture", optional = true }
 # The map variants on this machine a game variant may suggest
 # (`forge::files::variants::suggestable`; src/api/variants.rs).
