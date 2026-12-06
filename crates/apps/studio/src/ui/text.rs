@@ -22,6 +22,20 @@ pub(super) struct TextUi {
     result: Option<Result<Value, String>>,
 }
 
+/// The game's private-use button codes (U+E000..U+F8FF) as a named token,
+/// `‹E123›`: the table's font has no glyph for them.
+fn show_buttons(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if ('\u{e000}'..='\u{f8ff}').contains(&c) {
+            out.push_str(&format!("‹{:X}›", c as u32));
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 impl TextUi {
     pub(super) fn draw(&mut self, ui: &Ui, app: &mut App) {
         app.sync_map_text();
@@ -115,7 +129,6 @@ impl TextUi {
             ui.text_wrapped("Open a scenario or browse a map from Content to search its text.");
             return;
         };
-        ui.text_disabled(map);
         // The search row: the query, then the language at the right.
         let current = self.language.unwrap_or(Language::English);
         let combo_w = 72.0;
@@ -125,7 +138,7 @@ impl TextUi {
             "##text-query",
             "Find words or a string name",
             &mut self.input,
-            (ui.content_region_avail()[0] - combo_w - spacing).max(64.0),
+            (ui.content_region_avail()[0] - combo_w - spacing - 2.0).max(64.0),
         );
         // A query runs on Enter or when the box loses focus after an edit, and
         // when it is cleared.
@@ -149,23 +162,47 @@ impl TextUi {
                 }
             }
         }
-        if self.page > 0 && super::controls::action(ui, "Previous page", "text-prev") {
-            self.page -= 1;
-            refresh = true;
-        }
-        if self
+        // One caption row: the count and the map, the page ghosts at its right.
+        let total = self
             .result
             .as_ref()
-            .and_then(|result| result.as_ref().ok())
-            .is_some_and(|result| result["truncated"] == true)
-        {
-            if self.page > 0 {
-                ui.same_line();
-            }
-            if super::controls::action(ui, "Next page", "text-next") {
-                self.page += 1;
+            .and_then(|r| r.as_ref().ok())
+            .and_then(|r| r["total"].as_u64());
+        let truncated = self
+            .result
+            .as_ref()
+            .and_then(|r| r.as_ref().ok())
+            .is_some_and(|r| r["truncated"] == true);
+        let caption = match total {
+            Some(n) => format!("{} matches · {map}", super::library::grouped(n as usize)),
+            None => map.to_owned(),
+        };
+        ui.align_text_to_frame_padding();
+        ui.text_disabled(&caption);
+        let pad = 2.0 * ui.clone_style().frame_padding()[0];
+        let mut buttons = 0.0;
+        if self.page > 0 {
+            buttons += ui.calc_text_size("Previous page")[0] + pad + spacing;
+        }
+        if truncated {
+            buttons += ui.calc_text_size("Next page")[0] + pad + spacing;
+        }
+        if buttons > 0.0 {
+            let right = ui.cursor_pos()[0] + ui.content_region_avail()[0];
+            ui.same_line_with_pos((right - buttons + spacing).max(0.0));
+        }
+        if self.page > 0 {
+            if super::controls::ghost(ui, "Previous page", "text-prev") {
+                self.page -= 1;
                 refresh = true;
             }
+            if truncated {
+                ui.same_line();
+            }
+        }
+        if truncated && super::controls::ghost(ui, "Next page", "text-next") {
+            self.page += 1;
+            refresh = true;
         }
         if refresh || self.result.is_none() {
             let language = self.language.unwrap_or(Language::English).code();
@@ -197,8 +234,6 @@ impl TextUi {
         let Some(rows) = result["strings"].as_array() else {
             return;
         };
-        let total = result["total"].as_u64().unwrap_or(0);
-        ui.text_disabled(format!("{total} matches"));
         let lang = self.language.unwrap_or(Language::English).code();
         // A string table: Name, Text; a row is 24 pt and its text fits, whole
         // on hover.
@@ -214,19 +249,19 @@ impl TextUi {
         for i in ListClipper::new(rows.len()).begin(ui).iter() {
             let row = &rows[i];
             let text = row["texts"][lang].as_str().unwrap_or_default();
-            let first = text.lines().next().unwrap_or_default();
+            let shown_text = show_buttons(text.lines().next().unwrap_or_default());
+            let first = shown_text.as_str();
             let name = row["name"]
                 .as_str()
                 .or_else(|| row["id"].as_str())
                 .unwrap_or_default();
             let tag = row["tag_name"].as_str().unwrap_or_default();
-            ui.table_next_row();
+            ui.table_next_row_with_flags(dear_imgui_rs::TableRowFlags::NONE, 24.0);
             ui.table_next_column();
-            ui.align_text_to_frame_padding();
             ui.text_disabled(super::controls::fit_text(ui, name, name_w - 12.0));
             ui.table_next_column();
             let shown = super::controls::fit_text(ui, first, ui.content_region_avail()[0]);
-            if ui.selectable_config(format!("{shown}###string-{i}")).size([0.0, 24.0]).build() {
+            if ui.selectable_config(format!("{shown}###string-{i}")).size([0.0, 18.0]).build() {
                 super::interact::set_system_text(ui, text);
             }
             ui.set_item_tooltip(format!("{name}\n{tag}\n{text}\nClick to copy text"));

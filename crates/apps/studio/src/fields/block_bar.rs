@@ -74,7 +74,7 @@ impl<'a> Cx<'a, '_> {
                 theme::FLAT_BUTTON
             },
         );
-        let mut flags = dear_imgui_rs::TreeNodeFlags::FRAMED | dear_imgui_rs::TreeNodeFlags::ALLOW_OVERLAP;
+        let mut flags = dear_imgui_rs::TreeNodeFlags::ALLOW_OVERLAP;
         if empty {
             flags |= dear_imgui_rs::TreeNodeFlags::LEAF;
         }

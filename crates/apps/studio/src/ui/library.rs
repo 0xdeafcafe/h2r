@@ -216,6 +216,7 @@ pub fn draw(
         Some(map) => (format!("Tags in {map}"), "new-map-tag"),
         None => ("Tag Repository".to_owned(), "new-repository-tag"),
     };
+    ui.align_text_to_frame_padding();
     theme::section(ui, &title);
     let right = ui.cursor_pos()[0] + ui.content_region_avail()[0];
     let picker_w = ui.calc_text_size(format!("New tag{}", super::controls::ELLIPSIS))[0]
@@ -226,6 +227,7 @@ pub fn draw(
         let x = right - picker_w - ui.clone_style().item_spacing()[0] - w;
         if x > ui.item_rect_max()[0] - ui.window_pos()[0] + 8.0 {
             ui.same_line_with_pos(x);
+            ui.align_text_to_frame_padding();
             ui.text_disabled(&count);
         }
     }
@@ -244,9 +246,10 @@ pub fn draw(
         &format!("##library-text-{id}"),
         "Search tags",
         &mut st.text,
-        (ui.content_region_avail()[0] - combos).max(120.0),
+        (ui.content_region_avail()[0] - combos).max(160.0),
     );
-    ui.same_line();
+    // Under 160 pt of search the combos wrap to a row of their own.
+    super::controls::same_line_with_room(ui, 132.0);
     if let Some(_c) = theme::combo(ui, &format!("##library-type-{id}"), TYPES[st.ty].1, 132.0) {
         for (i, (_, label)) in TYPES.iter().enumerate() {
             if ui.selectable_config(*label).selected(st.ty == i).build() {
@@ -438,8 +441,15 @@ pub fn draw(
     if repo {
         ui.text_disabled("Click a tag to read it");
     } else {
-        ui.text_disabled("Enter open   Space peek   P place   B bring");
-        ui.set_item_tooltip("P and B come with take");
+        for (i, (key, what)) in [("Enter", "open"), ("Space", "peek"), ("P", "place"), ("B", "bring")].into_iter().enumerate() {
+            if i > 0 {
+                ui.same_line_with_spacing(0.0, 12.0);
+            }
+            theme::key_hint(ui, key, what);
+        }
+        if ui.is_item_hovered() {
+            ui.set_item_tooltip("P and B come with take");
+        }
     }
     if ui.is_window_focused() && !ui.io().want_text_input() && ui.is_key_pressed(Key::Enter) {
         open_tag = open_tag.or_else(|| st.selected.clone());
@@ -459,7 +469,7 @@ fn group_code(group: &str) -> ::map::FourCC {
 }
 
 /// `n` with a comma between thousands (`25,009`).
-fn grouped(n: usize) -> String {
+pub(super) fn grouped(n: usize) -> String {
     let digits = n.to_string();
     let mut out = String::with_capacity(digits.len() + digits.len() / 3);
     for (i, c) in digits.chars().enumerate() {

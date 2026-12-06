@@ -234,6 +234,12 @@ fn bring_open(app: &App, link: &frame::Link) -> bool {
 }
 
 /// A wide sheet has room for tabs. A narrow one uses a single view picker.
+/// The width [`inspector_views`] draws its segmented control in.
+fn views_width(ui: &Ui, labels: &[&str]) -> f32 {
+    let padding = ui.clone_style().frame_padding()[0] * 2.0;
+    labels.iter().map(|label| ui.calc_text_size(label)[0] + padding).sum::<f32>() + 2.0 * labels.len() as f32
+}
+
 fn inspector_views(ui: &Ui, labels: &[&str], id: &str, on: usize) -> Option<usize> {
     if labels.len() < 2 {
         return None;
@@ -598,9 +604,20 @@ impl Studio {
                 }
                 ui.same_line();
                 controls::readout(ui, "Level \u{b7} placements, cinematics, scripts", None);
-                scope_readout(ui, &format!("Edits go to {} \u{b7} this level only", app.write_target_name()), false);
-                if let Some(i) = inspector_views(ui, &LEVEL_LENSES, "level-lens", self.level_lens) {
-                    self.level_lens = i;
+                // The view picker sits at the right of the name row (item 16).
+                let width = views_width(ui, &LEVEL_LENSES);
+                let at = ui.content_region_avail()[0] - width;
+                if at > 8.0 {
+                    ui.same_line_with_pos(ui.cursor_pos()[0] + at);
+                    if let Some(i) = inspector_views(ui, &LEVEL_LENSES, "level-lens", self.level_lens) {
+                        self.level_lens = i;
+                    }
+                    scope_readout(ui, &format!("Edits go to {} \u{b7} this level only", app.write_target_name()), false);
+                } else {
+                    scope_readout(ui, &format!("Edits go to {} \u{b7} this level only", app.write_target_name()), false);
+                    if let Some(i) = inspector_views(ui, &LEVEL_LENSES, "level-lens", self.level_lens) {
+                        self.level_lens = i;
+                    }
                 }
             }
             Bench::Link(l) => {
@@ -654,11 +671,16 @@ impl Studio {
                     let place = place_facts(&s("reach_text"), &s("origin")).join(" \u{b7} ");
                     if bring.is_some() {
                         // One row: the name, what edits do, the asks at the right.
+                        // The body's scope row says what edits do; the head only
+                        // speaks when a level scope is chosen (item 15).
                         let (text, warn) = edit_text();
+                        let (text, warn) = if warn { (text, warn) } else { (String::new(), false) };
                         let asks = if open { 0.0 } else { bring_width(ui) };
                         ui.same_line();
                         let room = ui.content_region_avail()[0] - asks - 8.0;
-                        scope_caption(ui, &text, warn, room);
+                        if !text.is_empty() {
+                            scope_caption(ui, &text, warn, room);
+                        }
                         if !open && let Some(tag) = &bring {
                             ui.same_line_with_pos(ui.cursor_pos()[0] + ui.content_region_avail()[0] - asks);
                             super::bring::strip(ui, app, tag);

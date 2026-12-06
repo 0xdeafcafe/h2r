@@ -299,13 +299,11 @@ impl Cx<'_, '_> {
         if lists.is_empty() && chip.is_none() {
             return;
         }
-        let mut first = true;
         if let Some(chip) = chip {
             theme::link_badge(ui, LinkTone::View, chip);
             if ui.is_item_hovered() {
                 ui.set_item_tooltip(IN_PROJECT_WHY);
             }
-            first = false;
         }
         if lists.is_empty() {
             return;
@@ -315,10 +313,11 @@ impl Cx<'_, '_> {
         let (pad, gap) = (16.0, style.item_spacing()[0]);
         let total = ui.calc_text_size("Expand all")[0] + ui.calc_text_size("Collapse all")[0] + 2.0 * pad + gap;
         let room = ui.content_region_avail()[0];
+        // Always a row of their own: joining the previous row paints them
+        // over its widgets (`Changed only`, `Show unnamed fields`).
         if room > total {
-            ui.same_line_with_pos(ui.cursor_pos()[0] + room - total);
-        } else if !first {
-            ui.same_line();
+            let pos = ui.cursor_pos();
+            ui.set_cursor_pos([pos[0] + room - total, pos[1]]);
         }
         if crate::ui::controls::ghost(ui, "Expand all", "form-expand") {
             for path in &lists {
