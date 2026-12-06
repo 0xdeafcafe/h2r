@@ -14,7 +14,7 @@
 //! | sounds | `h3_assets::sounds::looping_to_store` and `environment_to_store`, each background sound and sound environment the structure BSPs' acoustics palettes name | `halo3\<path>.lsnd`, the `.snd!` it names, `halo3\<path>.snde` |
 //! | structure | `h3convert::structure::convert` and `to_store`, each structure BSP | `halo3\<bsp path>.sbsp` and `.ltmp` |
 //! | lightmaps | [`lightmaps`]: each structure BSP's lighting through `h3convert::lighting::convert`, and its native materials' maps through `h3convert::textures::pack` | `<data>/lightmaps/<stem>-bsp<N>/<state hash>.h2lm`, `<data>/materials/<stem>-bsp<N>/textures.h2tp` |
-//! | level | [`crate::h3_store_level::level`]: the native Halo 3 shaders and the placeholder shaders, `h3convert::scenario::convert`, the entry | `halo3\<rm path>.shad`, `halo3\<scenario path>.scnr`, `halo3/levels/<stem>.toml` |
+//! | level | [`crate::h3_store_level::level`]: the placed objects, the Halo 3 weapons and equipment of the `halo3` sandbox rows (`h3convert::arsenal`), the native Halo 3 shaders and the placeholder shaders, `h3convert::scenario::convert`, the entry | `halo3\<path>.weap`, `.eqip`, `.proj`, `.jpt!` and their models, `halo3\<rm path>.shad`, `halo3\<scenario path>.scnr`, `halo3/levels/<stem>.toml` |
 //!
 //! A tag that does not convert (an interleaved bitmap, an image with no pixels
 //! in the file, a BSP the writer refuses) is a named error recorded under its
@@ -48,7 +48,7 @@ use crate::h3_store_level::{self, LevelInputs, LevelStep};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 17;
+pub const CONVERTER: u32 = 18;
 
 /// The maps imported when none is asked for.
 pub const DEFAULT_MAPS: &[&str] = &["guardian"];
@@ -62,7 +62,9 @@ than once) it opens the map and the shared maps it reads, converts every
 bitmap and every structure BSP, then the scenario (its starts, netgame flags
 and items, with the level's authored fog from content/halo3/levels/<map>.toml
 and its items from the sandbox rows), and enters the level: the game lists
-it and builds it on load under the halo1 and halo2 sandboxes. Halo 2 must be
+it and builds it on load under the halo1 and halo2 sandboxes. It converts
+the Halo 3 weapons and equipment the halo3 sandbox rows name (with their
+projectiles, damage and world models) for a build under the halo3 sandbox. Halo 2 must be
 extracted into the store first (h2 tags extract): the level is written over
 a retail level's elements and names Halo 2's items. A tag that does not
 convert, and each placement or field the scenario conversion leaves out, is

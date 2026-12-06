@@ -47,7 +47,7 @@ flowchart LR
 |---|---|---|---|---|
 | 0 | `default.xex` in Ghidra (XEXLoaderWV), functions exported | built | [ghidra.md](../../apps/cli/ghidra.md) | Function count; render entry points named |
 | 1 | `h3map`: partition, header, sections, tag index, names, zone/play pages, shared maps | built | [map-format.md](map-format.md) | Every Guardian page inflates to its recorded size |
-| 2 | Typed tag definitions (22 groups) | built | [tags.md](tags.md) | Byte-identical round trip per tag |
+| 2 | Typed tag definitions (27 groups) | built | [tags.md](tags.md) | Byte-identical round trip per tag |
 | 3 | Bitmaps: untile, convert to `bitm` | partial: interleaved, array, volume refused | [bitmaps.md](bitmaps.md) | Studio render of Guardian's bitmaps |
 | 4 | Geometry and collision into `sbsp`, MOPP regenerated | built | [geometry.md](geometry.md) | Walk the BSP headless |
 | 5 | SH into the lightmap bundle | partial: per-pixel built, per-vertex not decoded | [lighting.md](lighting.md) | Studio render against a Halo 3 capture |
@@ -58,7 +58,7 @@ flowchart LR
 | 10 | Correctness: bounded spans, interleaved bitmaps, mip tails, per-vertex SH, blended `rmsh` parts | partial: rigid vertices decode unsigned, spans bounded | [bitmaps.md](bitmaps.md), [lighting.md](lighting.md), [geometry.md](geometry.md) | Out-of-span reads fail; faces and mips match retail |
 | 11 | Material families: `shader`, `terrain`, `decal`, `halogram` | partial: `rmsh` standard and `rmtr` terrain drawn, textured and lit; rest placeholder | [materials.md](materials.md) | Matched-exposure renders against retail |
 | 12 | Performance baseline (laptop, `h2 lab`): triangles, draws, CPU and GPU time | not started | this page | Numbers in `notes/` |
-| 13 | Halo 3 sandbox: weapons, vehicles, bipeds, `jmad` | not started | this page | |
+| 13 | Halo 3 sandbox: weapons, equipment, vehicles, bipeds, `jmad` | partial: weapons, grenades and powerups convert with their tuning; offered once the biped is in the store | [weapons.md](weapons.md) | A round under the `halo3` sandbox: pick up, fire, throw |
 
 Slice 11 has the standard and terrain families drawing Guardian textured and lit by its SH lightmaps, the maps from the texture pack outside the map ([materials.md](materials.md), "The texture pack", "The terrain family").
 
@@ -98,7 +98,10 @@ One table; each row's owner page holds the detail. Size: S under a day, M a few 
 | Disc tier run as Rust tests (several pages ran it only as a script mirror) | 1 to 11 | each page | S | `cargo xtask test --disc` on the owner's disc |
 | Performance pass for Halo 3 polygon and object counts | 12 | this page | L | First drawable Guardian; measure on the laptop |
 | Halo 2 HDR frame with tone mapping, a debug-menu row | later | this page | M | Later; none named |
-| Halo 3 sandbox: weapons, vehicles, bipeds, `jmad` | 13 | this page | L | Later; none named |
+| Halo 3 player biped (`mp_masterchief`), skinned models, `jmad`, first-person arms and views: the `halo3` sandbox is offered once its biped is in the store | 13 | [weapons.md](weapons.md) | L | The biped lane |
+| Halo 3 item effects and sounds (firing, detonation, impact, reload, pickup); the HUD of each weapon | 13 | [weapons.md](weapons.md) | M | `effe` and item `snd!` conversion; the HUD lane |
+| Halo 3's own grenades thrown, deployable equipment, spike and firebomb grenades, vehicles | 13 | [weapons.md](weapons.md) | L | Globals' grenades not swapped; no Halo 2 kind |
+| Guardian's mauler, spiker, gravity hammer and Spartan laser placed under `halo3` | 13 | [weapons.md](weapons.md), [scenario.md](scenario.md) | M | The level's native sandbox is `halo2`, which has no row for their roles |
 | Xenos microcode gaps: multi-entry literal tables, vertex loop operands, opcodes not in Guardian | 11 | [xenos-ucode.md](../../formats/xenos-ucode/xenos-ucode.md) | S | Only if a port needs them |
 
 ## The source data
@@ -158,7 +161,7 @@ Steps per map, each put under `halo3\` into the Halo 3 store (`Store::open_game(
 | 3 | every structure BSP: an `sbsp` and an `ltmp` | `h3convert::structure::convert`, `to_store` ([geometry.md](geometry.md)) |
 | 4 | each BSP's lightmap bundle to `<data>/lightmaps/<map>-bsp<N>/` | `h3convert::lighting::convert` ([lighting.md](lighting.md), "The bundle") |
 | 5 | the maps the native materials read to `<data>/materials/<map>-bsp<N>/textures.h2tp` | `h3convert::textures::pack` ([materials.md](materials.md), "The texture pack") |
-| 6 | the level: stored Halo 3 shaders for materials a native family covers, placeholders for the rest, the scenario, the entry `halo3/levels/<map>.toml` | `h3convert::scenario::convert` ([materials.md](materials.md), "The stored material"; [scenario.md](scenario.md), "The import's level step") |
+| 6 | the level: placed objects, the Halo 3 weapons and equipment of the `halo3` sandbox rows, stored Halo 3 shaders for materials a native family covers, placeholders for the rest, the scenario, the entry `halo3/levels/<map>.toml` | `h3convert::scenario::convert`, `h3convert::arsenal::convert_item` ([materials.md](materials.md), "The stored material"; [scenario.md](scenario.md), "The import's level step"; [weapons.md](weapons.md)) |
 
 The command lives in `crates/apps/cmd-h1/src/h3_store_import.rs`, in the crate of `h2 import halo1`: the two share the store, the disc helpers and the `import` dispatch (`h1_cmd::run_import`). The disc-tier tests (`h3_store_import_tests.rs`, `$H3_ISO`) import Guardian into a temporary store, empty (the level refused) and over an extracted Halo 2 (`$H2_TAGS`; entered and built on load under both sandboxes).
 

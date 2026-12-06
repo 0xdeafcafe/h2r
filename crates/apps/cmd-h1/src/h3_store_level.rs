@@ -10,6 +10,7 @@
 //! | the collections each item names | the store's `itmc` and `vehc` under `multiplayer\` ([`Collections`]) |
 //! | the base map's copies of the shared Halo 2 tags | the base level's manifest ([`entry_variants`]) |
 //! | the structure BSPs and their material keys | the import's structure step |
+//! | the Halo 3 items to convert | the rows of `halo3.sandbox.yaml` the map holds ([`item_step`], docs/tools/h3/weapons.md) |
 //!
 //! It puts the material keys the structure BSPs name: a stored Halo 3
 //! shader under each `rmsh` key, the materials a native family draws
@@ -28,6 +29,7 @@ use std::path::Path;
 use h1_assets::sky::h1::Fog;
 use h1store::key::Game;
 use h1store::{Built, Error as StoreError, LevelEntry, LevelKind, Outcome, Source, Store};
+use h3convert::arsenal;
 use h3convert::scenario::{self, Bases, BspRef, Level, Object, Report};
 use h3map::resource::MapSet;
 use map::FourCC;
@@ -38,8 +40,9 @@ use workspace::sandbox::{Row, Sandbox};
 
 use crate::h3_store_import::{CONVERTER, Counts};
 
-/// A Halo 3 level's native sandbox: its items are Halo 2's (the store holds
-/// no Halo 3 weapon yet, slice 13), and a `halo1` build swaps them by role.
+/// A Halo 3 level's native sandbox: its items are Halo 2's, and a `halo1`
+/// or `halo3` build swaps them by role (the level step converts Halo 3's
+/// own items for the `halo3` one, [`item_step`]).
 pub const NATIVE: &str = "halo2";
 
 /// The Halo 2 shader each placeholder material key holds.
@@ -415,6 +418,13 @@ pub struct LevelStep {
     /// Objects and skies converted, and those that did not convert.
     pub objects_converted: usize,
     pub objects_failed: usize,
+    /// The Halo 3 item tags put (`weap`, `eqip`, `proj`, `jpt!` and their
+    /// `hlmt`, `mode`, `coll`; [`item_step`]).
+    pub items: Counts,
+    /// Halo 3 sandbox rows converted, not converted, and not in the map.
+    pub items_converted: usize,
+    pub items_failed: usize,
+    pub items_absent: usize,
     /// The scenario put.
     pub tags: Counts,
     /// The unmapped entries recorded as errors, one per key, merged.
@@ -433,7 +443,7 @@ impl LevelStep {
         };
         let state = if self.entered { "entered" } else { "refused" };
         format!(
-            "level {state}: {} starts, {} netgame flags, {} items, {} starting equipment; {} scenery ({} objects), {} machines ({} objects), {} crates ({} objects), {} skies; {} objects or skies converted, {} not; {} object tags; {} placements not placed, {} unmapped tag(s); {} placeholder shaders, {} native Halo 3 shaders",
+            "level {state}: {} starts, {} netgame flags, {} items, {} starting equipment; {} scenery ({} objects), {} machines ({} objects), {} crates ({} objects), {} skies; {} objects or skies converted, {} not; {} object tags; {} Halo 3 items converted, {} not, {} not in the map; {} item tags; {} placements not placed, {} unmapped tag(s); {} placeholder shaders, {} native Halo 3 shaders",
             r.starts,
             r.flag_count(),
             r.items,
@@ -448,6 +458,10 @@ impl LevelStep {
             self.objects_converted,
             self.objects_failed,
             self.objects.new + self.objects.reused + self.objects.variant,
+            self.items_converted,
+            self.items_failed,
+            self.items_absent,
+            self.items.new + self.items.reused + self.items.variant,
             r.dropped(),
             self.unmapped.len(),
             self.shaders.new + self.shaders.reused + self.shaders.variant,
@@ -559,7 +573,10 @@ fn convert_and_enter<R: Read + Seek>(
 
     // The objects and skies, before the placeholders: their render models
     // name more material keys.
-    let objects = object_step(store, source, set, inputs, &src, content.sky_fallback, variants, step);
+    let mut objects = object_step(store, source, set, inputs, &src, content.sky_fallback, variants, step);
+    // The Halo 3 items the halo3 sandbox swaps in, after the objects: they
+    // share its written keys, and their render models name material keys.
+    let item_losses = item_step(store, source, set, inputs, &rows, &mut objects, variants, step);
     let mut material_keys = inputs.materials.clone();
     material_keys.extend(objects.materials.iter().cloned());
 
@@ -661,6 +678,18 @@ fn convert_and_enter<R: Read + Seek>(
     for (k, why) in &objects.losses {
         note(k.clone(), why.clone());
     }
+    // The items: no level reaches them but a halo3 build, so their losses
+    // go under the scenario's `items` key, each naming the tag; an item
+    // that did not convert is an error under its own key (its sandbox row
+    // is then unavailable, and named so).
+    let items = items_key(&path);
+    for (k, why) in item_losses {
+        if objects.written.contains_key(&k) {
+            merged.entry(items.clone()).or_default().push(format!("{k}: {why}"));
+        } else {
+            merged.entry(k).or_default().push(why);
+        }
+    }
     // A native shader's key is one the level reaches: its losses go under
     // the scenario's `objects` key, each naming the shader.
     for (k, why) in &step.native_losses {
@@ -707,6 +736,97 @@ fn convert_and_enter<R: Read + Seek>(
 /// scenario's path and `objects`, as a `scnr` the level never names.
 pub fn losses_key(scenario: &str) -> TagKey {
     TagKey::new(FourCC(*b"scnr"), format!("{}{}\\objects", Game::Halo3.prefix(), scenario.to_ascii_lowercase()))
+}
+
+/// The key the losses of the converted Halo 3 items are recorded under:
+/// the scenario's path and `items`, as a `scnr` the level never names.
+pub fn items_key(scenario: &str) -> TagKey {
+    TagKey::new(FourCC(*b"scnr"), format!("{}{}\\items", Game::Halo3.prefix(), scenario.to_ascii_lowercase()))
+}
+
+/// What a Halo 3 sandbox row converts as: a weapon, a grenade of Halo 2's
+/// type by its role, or a red or blue powerup; `None` for equipment Halo 2
+/// has no kind for (Halo 3's spike and firebomb grenades, the custom
+/// powerup, the deployable equipment).
+pub fn item_kind(group: FourCC, role: &str) -> Option<arsenal::ItemKind> {
+    use arsenal::{EquipmentKind, ItemKind};
+    match (&group.0, role) {
+        (b"weap", _) => Some(ItemKind::Weapon),
+        (b"eqip", "equipment.grenade.frag") => Some(ItemKind::Equipment(EquipmentKind::Grenade(0))),
+        (b"eqip", "equipment.grenade.plasma") => Some(ItemKind::Equipment(EquipmentKind::Grenade(1))),
+        (b"eqip", "equipment.over.shield" | "equipment.camouflage") => Some(ItemKind::Equipment(EquipmentKind::Powerup)),
+        _ => None,
+    }
+}
+
+/// Converts the weapon or equipment of each row of the Halo 3 sandbox file
+/// the map holds ([`h3convert::arsenal`]) and puts its tags: what a build
+/// for the `halo3` sandbox swaps in. A key the object step or an earlier
+/// item wrote is put once, as there. Returns the losses by Halo 3 key; an
+/// item that does not convert is one, under its row's key.
+#[allow(clippy::too_many_arguments)]
+fn item_step<R: Read + Seek>(
+    store: &mut Store,
+    source: &Source,
+    set: &mut MapSet<R>,
+    inputs: &LevelInputs<'_>,
+    rows: &Rows,
+    objects: &mut Objects,
+    variants: &mut BTreeMap<TagKey, String>,
+    step: &mut LevelStep,
+) -> Vec<(TagKey, String)> {
+    let prefix = Game::Halo3.prefix();
+    let mut losses = Vec::new();
+    for (role, row) in &rows.halo3.roles {
+        let Row::Tag(p) = row else { continue };
+        let key = &p.key;
+        let Some(kind) = item_kind(key.group, role) else {
+            losses.push((key.clone(), format!("role {role}: Halo 2 has no equipment of its kind; not converted")));
+            step.items_failed += 1;
+            continue;
+        };
+        let group = tags::defs::fourcc_text(key.group);
+        let path = key.path.strip_prefix(prefix).unwrap_or(&key.path);
+        let Some(id) = h3map::FourCc::new(&group).and_then(|g| set.main.find_tag(path, g)) else {
+            step.items_absent += 1;
+            continue;
+        };
+        let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            arsenal::convert_item(set, id, prefix, inputs.halo2_globals, kind)
+        }))
+        .unwrap_or_else(|_| Err(h3convert::Error::Invalid("the conversion panicked".into())))
+        .map_err(|e| e.to_string());
+        let result = done.and_then(|c| {
+            if c.key != *key {
+                return Err(format!("converted as {}, not the row's key", c.key));
+            }
+            for t in &c.tags {
+                let built = t.to_store().map_err(|e| format!("{}: {e}", t.key))?;
+                let bytes = tags::repo::format::encode(&built.tag);
+                if let Some(had) = objects.written.get(&t.key) {
+                    if *had != bytes {
+                        losses.push((t.key.clone(), "converted two ways (by two items); the first is kept".into()));
+                    }
+                    continue;
+                }
+                let put = store.put_built(source, CONVERTER, &built).map_err(|e| format!("{}: {e}", t.key))?;
+                step.items.add(&put);
+                note_variant(variants, &t.key, &put);
+                objects.written.insert(t.key.clone(), bytes);
+            }
+            objects.materials.extend(c.materials.iter().cloned());
+            losses.extend(c.losses.iter().cloned());
+            Ok(())
+        });
+        match result {
+            Ok(()) => step.items_converted += 1,
+            Err(why) => {
+                step.items_failed += 1;
+                losses.push((key.clone(), format!("role {role}: not converted: {why}")));
+            }
+        }
+    }
+    losses
 }
 
 /// What the object step made.

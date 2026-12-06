@@ -199,8 +199,9 @@ fn linked_store(from: &Path, to: &Path) {
 /// The disc tier with Halo 2: Guardian imported into a temporary store over
 /// an extracted one (`$H2_TAGS`, default `<data>/tags`, with Halo 1 imported
 /// for the halo1 sandbox) is entered with its starts, flags and items and
-/// its unmapped entries named, and builds on load under the halo2 and halo1
-/// sandboxes with each sandbox's items.
+/// its unmapped entries named, and builds on load under the halo2, halo1
+/// and halo3 sandboxes with each sandbox's items (halo1 and halo3 when the
+/// store offers them).
 #[test]
 #[cfg(unix)]
 #[ignore = "reads the Halo 3 and Halo 2 discs ($H3_ISO, $H2_DISC) and a store with Halo 2 extracted and Halo 1 imported ($H2_TAGS)"]
@@ -343,10 +344,11 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
     for (sandbox, rifle) in [
         ("halo2", "objects\\weapons\\rifle\\smg\\smg"),
         ("halo1", "halo1\\weapons\\assault rifle\\assault rifle"),
+        ("halo3", "halo3\\objects\\weapons\\rifle\\assault_rifle\\assault_rifle"),
     ] {
         if set.get(sandbox).is_none() {
-            assert_eq!(sandbox, "halo1", "the store has no {sandbox} sandbox");
-            eprintln!("skipped halo1: the store has no Halo 1 imported (h2 import halo1)");
+            assert_ne!(sandbox, "halo2", "the store has no halo2 sandbox");
+            eprintln!("skipped {sandbox}: not offered (no Halo 1 imported, or no Halo 3 player biped): {:?}", set.unavailable);
             continue;
         }
         let built = build_file(&root, &set, &level, sandbox).unwrap_or_else(|e| panic!("{sandbox}: {e}"));

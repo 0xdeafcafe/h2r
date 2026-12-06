@@ -1,0 +1,1129 @@
+//! Halo 3 weapons, equipment, projectiles and damage effects as Halo 2 tags
+//! for the store (docs/tools/h3/weapons.md).
+//!
+//! An item the sandbox rows name (`weap`, `eqip`) becomes a chain of Halo 2
+//! tags, each under `<prefix><Halo 3 path>`, written from the Halo 3 tag's
+//! typed definition (`h3map` `defs/weap.txt`, `eqip.txt`, `proj.txt`,
+//! `jpt!.txt`) into Halo 2's (`tags::defs`, `item.txt`, `proj.txt`,
+//! `jpt_.txt`), every field not named below at the definition default:
+//!
+//! | Halo 3 | Halo 2 | Written |
+//! |---|---|---|
+//! | `weap` | `weap` | object type 2, bounding sphere, `hlmt`; the item layer; the weapon's tuning ([`WEAPON_FIELDS`]), class and name, flags Halo 2 shares, melee damage; magazines, triggers, barrels ([`BARREL_FIELDS`]) with their projectile and damage |
+//! | `eqip` | `eqip` | object type 3, the same header and item layer; a grenade (powerup type 6 and its grenade type) or a red or blue powerup (over shield 2, active camouflage 3) |
+//! | `proj` | `proj` | object type 5, its model when it has one; flight ([`PROJECTILE_FIELDS`]), every damage slot, material responses |
+//! | `jpt!` | `jpt!` | radius, damage bounds, category, flags Halo 2 shares, camera impulse and shake, player responses' scalars ([`DAMAGE_FIELDS`]) |
+//! | `hlmt`, `mode`, `coll` | the same | the world model as a rigid model ([`crate::objects`], [`crate::model`]); the collision with a BSP physics slot per BSP, as an object with no `phmo` |
+//!
+//! Nothing is dropped quietly: what a chain does not carry is in
+//! [`objects::Object::losses`] under the Halo 3 tag's key: effects and
+//! sounds (no Halo 3 `effe` or item sound is converted yet), the
+//! first-person model and animations, the HUD, flag bits and enum values
+//! Halo 2 has no counterpart for, and a field that is set but has no home.
+
+use std::collections::BTreeSet;
+use std::io::{Read, Seek};
+
+use h1store::Refs;
+use h3map::resource::MapSet;
+use h3map::tag::{Struct, Value};
+use h3map::{FourCc, TagId as H3Id};
+use map::build::Block;
+use map::{FourCC, TagId};
+use tags::defs::{self, Defs, Record, StructDef, Target, Val};
+use tags::repo::TagKey;
+
+use crate::objects::{self, ModelRefs, Object, Out, h3_key};
+use crate::{Error, Result, invalid};
+
+/// Halo 2 object types (`obje +0`; docs/formats/tags/objects.md).
+pub const WEAPON_TYPE: u32 = 2;
+pub const EQUIPMENT_TYPE: u32 = 3;
+pub const PROJECTILE_TYPE: u32 = 5;
+
+/// What an `eqip` becomes in Halo 2: the sandbox role decides a grenade's
+/// type (a Halo 3 `eqip` has no grenade field: Halo 3's globals list the
+/// grenades), the tag's `multiplayer_powerup` block a powerup's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EquipmentKind {
+    /// Halo 2 grenade type 0 (fragmentation) or 1 (plasma).
+    Grenade(i16),
+    /// A red or blue powerup, read from the tag.
+    Powerup,
+}
+
+/// Halo 2 `eqip +0x12c` powerup type of a grenade (V: retail Halo 2's
+/// `frag_grenade` holds 6 and grenade type 0).
+pub const POWERUP_GRENADE: i16 = 6;
+
+/// A Halo 3 powerup's Halo 2 powerup type and time, by the flavour of its
+/// `multiplayer_powerup` block (0 red, 1 blue). Halo 3 keeps a powerup's
+/// time in the game variant, not the tag, so the time is retail Halo 2's
+/// (V: `over_shield` holds type 2 and 60 seconds, `active_camouflage` 3
+/// and 45). Yellow (2), the variant's custom powerup, has no Halo 2 type.
+pub fn powerup(flavor: i64) -> Option<(i16, f32)> {
+    match flavor {
+        0 => Some((2, 60.0)),
+        1 => Some((3, 45.0)),
+        _ => None,
+    }
+}
+
+/// `weap` root fields copied value for value: (Halo 2 path, Halo 3 name).
+/// Same meaning and unit in both games by the retail plugin names; the
+/// angles are radians in both tags.
+pub const WEAPON_FIELDS: &[(&str, &str)] = &[
+    ("item.old_message_index", "old_message_index"),
+    ("item.sort_order", "sort_order"),
+    ("maximum_alternate_shots_loaded", "maximum_alternate_shots_loaded"),
+    ("turn_on_time", "turn_on_time"),
+    ("ready_time", "ready_time"),
+    ("heat_recovery_threshold", "heat_recovery_threshold"),
+    ("overheated_threshold", "overheated_threshold"),
+    ("heat_detonation_threshold", "heat_detonation_threshold"),
+    ("heat_detonation_fraction", "heat_detonation_fraction"),
+    ("heat_loss_per_second", "heat_loss_per_second"),
+    ("heat_illumination", "heat_illumination"),
+    ("overheated_heat_loss_per_second", "overheated_heat_loss_per_second"),
+    ("magnetism_angle", "magnetism_angle"),
+    ("magnetism_range", "magnetism_range"),
+    ("damage_pyramid_angles", "damage_pyramid_angles"),
+    ("damage_pyramid_depth", "damage_pyramid_depth"),
+    ("magnification_levels", "magnification_levels"),
+    ("magnification_range", "magnification_range"),
+    ("autoaim_angle", "autoaim_angle"),
+    ("autoaim_range", "autoaim_range"),
+    ("deviation_angle", "deviation_angle"),
+    ("movement_penalized", "movement_penalized"),
+    ("forward_movement_penalty", "forward_movement_penalty"),
+    ("sideways_movement_penalty", "sideways_movement_penalty"),
+    ("ai_scariness", "ai_scariness"),
+    ("weapon_power_on_time", "weapon_power_on_time"),
+    ("weapon_power_off_time", "weapon_power_off_time"),
+    ("age_heat_recovery_penalty", "age_heat_recovery_penalty"),
+    ("age_rate_of_fire_penalty", "age_rate_of_fire_penalty"),
+    ("age_misfire_start", "age_misfire_start"),
+    ("age_misfire_chance", "age_misfire_chance"),
+    ("active_camo_ding", "active_camo_ding"),
+    ("active_camo_regrowth_rate", "active_camo_regrowth_rate"),
+    ("tracking_type", "tracking_type"),
+    ("weapon_power_on_velocity", "weapon_power_on_velocity"),
+    ("weapon_power_off_velocity", "weapon_power_off_velocity"),
+    ("maximum_movement_acceleration", "maximum_movement_acceleration"),
+    ("maximum_movement_velocity", "maximum_movement_velocity"),
+    ("maximum_turning_acceleration", "maximum_turning_acceleration"),
+    ("maximum_turning_velocity", "maximum_turning_velocity"),
+    ("first_person_weapon_offset", "first_person_weapon_offset"),
+    ("first_person_scope_size", "first_person_scope_size"),
+];
+
+/// The weapon flag bits whose names agree in both games' plugins (`weap
+/// +0x12c` and Halo 3 `+0x1ac`): 0 to 12, 14 to 17, 19, 22 to 27 (dual
+/// wield is 22 and 23, which Halo 2 reads to permit the off hand), 29. A
+/// set bit outside it is a named loss ([`flag_losses`]).
+pub const WEAPON_FLAGS_KEPT: u32 = 0x1fff | 0xf << 14 | 1 << 19 | 0x3f << 22 | 1 << 29;
+
+/// Halo 3's weapon flag names, for the losses (`defs/weap.txt`).
+const WEAPON_FLAG_FIELD: &str = "weapon_flags";
+
+/// Magazine fields copied: (Halo 2, Halo 3).
+pub const MAGAZINE_FIELDS: &[(&str, &str)] = &[
+    ("rounds_recharged", "rounds_recharged"),
+    ("rounds_total_initial", "rounds_total_initial"),
+    ("rounds_total_maximum", "rounds_total_maximum"),
+    ("rounds_loaded_maximum", "rounds_loaded_maximum"),
+    ("rounds_inventory_maximum", "rounds_inventory_maximum"),
+    ("reload_time", "reload_time"),
+    ("rounds_reloaded", "rounds_reloaded"),
+    ("chamber_time", "chamber_time"),
+];
+
+/// Trigger fields copied: (Halo 2, Halo 3). The behaviour is mapped
+/// ([`trigger_behavior`]).
+pub const TRIGGER_FIELDS: &[(&str, &str)] = &[
+    ("primary_barrel_index", "primary_barrel_index"),
+    ("secondary_barrel_index", "secondary_barrel_index"),
+    ("prediction", "prediction"),
+    ("autofire_time", "autofire_time"),
+    ("autofire_throw", "autofire_throw"),
+    ("secondary_action", "secondary_action"),
+    ("primary_action", "primary_action"),
+    ("charging_time", "charging_time"),
+    ("charged_time", "charged_time"),
+    ("overcharged_action", "overcharged_action"),
+    ("charged_illumination", "charged_illumination"),
+    ("spew_time", "spew_time"),
+];
+
+/// Barrel fields copied: (Halo 2, Halo 3). Halo 2's barrel is Halo 3's
+/// less the look-pitch error (`+0x48..+0x54`), the campaign age and the
+/// secondary and crate projectiles: the first error profile is Halo 2's
+/// `+0x38`, `+0x3c`; the second (dual wield) `+0x48`, `+0x4c`; the second
+/// minimum error and error angle `+0x70..+0x7c` (the slots the Halo 1
+/// conversion writes the same way, `h1objects::arsenal::BARREL_WORDS`).
+pub const BARREL_FIELDS: &[(&str, &str)] = &[
+    ("rounds_per_second", "rounds_per_second"),
+    ("acceleration_time", "acceleration_time"),
+    ("deceleration_time", "deceleration_time"),
+    ("barrel_spin_scale", "barrel_spin_scale"),
+    ("blurred_rate_of_fire", "blurred_rate_of_fire"),
+    ("shots_per_fire", "shots_per_fire"),
+    ("fire_recovery_time", "fire_recovery_time"),
+    ("soft_recovery_fraction", "soft_recovery_fraction"),
+    ("magazine_index", "magazine_index"),
+    ("rounds_per_shot", "rounds_per_shot"),
+    ("minimum_rounds_loaded", "minimum_rounds_loaded"),
+    ("rounds_between_tracers", "rounds_between_tracers"),
+    ("prediction_type", "prediction_type"),
+    ("firing_noise", "firing_noise"),
+    ("unknown_38", "acceleration_time_38"),
+    ("unknown_3c", "deceleration_time_3c"),
+    ("damage_error", "damage_error"),
+    ("unknown_48", "acceleration_time_54"),
+    ("unknown_4c", "deceleration_time_58"),
+    ("minimum_error", "minimum_error"),
+    ("error_angle", "error_angle"),
+    ("dual_wield_damage_scale", "dual_wield_damage_scale"),
+    ("distribution_function", "distribution_function"),
+    ("projectiles_per_shot", "projectiles_per_shot"),
+    ("distribution_angle", "distribution_angle"),
+    ("unknown_70", "minimum_error_7c"),
+    ("ejection_port_recovery_time", "ejection_port_recovery_time"),
+    ("illumination_recovery_time", "illumination_recovery_time"),
+    ("heat_generated_per_round", "heat_generated_per_round"),
+    ("age_generated_per_round", "age_generated_per_round"),
+    ("overload_time", "overload_time"),
+    ("angle_change_per_shot", "angle_change_per_shot"),
+    ("angle_change_acceleration_time", "angle_change_acceleration_time"),
+    ("angle_change_deceleration_time", "angle_change_deceleration_time"),
+    ("angle_change_function", "angle_change_function"),
+];
+
+/// Halo 2's barrel rates (the inverse of a time, cached by Halo 2's tag
+/// postprocess) from Halo 3's times: (Halo 2 rate, Halo 3 time). A zero
+/// time is 1000 per second, as the Halo 1 conversion writes it.
+pub const BARREL_RATES: &[(&str, &str)] = &[
+    ("unknown_50", "acceleration_time_54"),
+    ("unknown_54", "deceleration_time_58"),
+    ("angle_change_acceleration_rate", "angle_change_acceleration_time"),
+    ("angle_change_deceleration_rate", "angle_change_deceleration_time"),
+    ("illumination_recovery_rate", "illumination_recovery_time"),
+    ("ejection_port_recovery_rate", "ejection_port_recovery_time"),
+    ("rate_of_fire_acceleration_rate", "acceleration_time"),
+    ("rate_of_fire_deceleration_rate", "deceleration_time"),
+    ("error_acceleration_rate", "acceleration_time_38"),
+    ("error_deceleration_rate", "deceleration_time_3c"),
+];
+
+/// Barrel flag bits both games share (0 to 13, by the plugins' names).
+pub const BARREL_FLAGS_KEPT: u32 = 0x3fff;
+
+/// `proj` fields copied: (Halo 2, Halo 3). Speeds are world units per
+/// second and gravity a scale of the world's in both games.
+pub const PROJECTILE_FIELDS: &[(&str, &str)] = &[
+    ("detonation_timer_starts", "detonation_timer_starts"),
+    ("impact_noise", "impact_noise"),
+    ("collision_radius", "collision_radius"),
+    ("arming_time", "arming_time"),
+    ("danger_radius", "danger_radius"),
+    ("timer", "timer"),
+    ("minimum_velocity", "minimum_velocity"),
+    ("maximum_range", "maximum_range"),
+    ("detonation_noise", "detonation_noise"),
+    ("super_detonation_projectile_count", "super_detonation_projectile_count"),
+    ("material_effect_radius", "material_effect_radius"),
+    ("boarding_detonation_time", "boarding_detonation_time"),
+    ("air_gravity_scale", "air_gravity_scale"),
+    ("air_damage_range", "air_damage_range"),
+    ("water_gravity_scale", "water_gravity_scale"),
+    ("water_damage_range", "water_damage_range"),
+    ("initial_velocity", "initial_velocity"),
+    ("final_velocity", "final_velocity"),
+    ("guided_angular_velocity_lower", "guided_angular_velocity_lower"),
+    ("guided_angular_velocity_upper", "guided_angular_velocity_upper"),
+    ("targeted_leading_fraction", "targeted_leading_fraction"),
+];
+
+/// Projectile flag bits both games share (0 to 9).
+pub const PROJECTILE_FLAGS_KEPT: u32 = 0x3ff;
+
+/// The damage slots of a projectile: (Halo 2 path, Halo 3 name).
+pub const PROJECTILE_DAMAGE: &[(&str, &str)] = &[
+    ("detonation_damage", "detonation_damage"),
+    ("attached_detonation_damage", "attached_detonation_damage"),
+    ("super_detonation_damage", "super_detonation_damage"),
+    ("attached_super_detonation_damage", "attached_super_detonation_damage"),
+    ("impact_damage", "impact_damage"),
+    ("boarding_detonation_damage", "boarding_detonation_damage"),
+    ("boarding_attached_detonation_damage", "boarding_attached_detonation_damage"),
+];
+
+/// A weapon's melee damage slots: (Halo 2 path, Halo 3 name). Halo 2's
+/// `+0x1bc..+0x1f4` are the first, second and third hit and the lunge, as
+/// Halo 3's (the plugins' names); Halo 3's empty and clang melee have no
+/// Halo 2 slot.
+pub const MELEE_DAMAGE: &[(&str, &str)] = &[
+    ("player_melee_damage", "player_melee_damage"),
+    ("player_melee_response", "player_melee_response"),
+    ("ref_1bc", "n1st_hit_melee_damage"),
+    ("ref_1c4", "n1st_hit_melee_response"),
+    ("ref_1cc", "n2nd_hit_melee_damage"),
+    ("ref_1d4", "n2nd_hit_melee_response"),
+    ("ref_1dc", "n3rd_hit_melee_damage"),
+    ("ref_1e4", "n3rd_hit_melee_response"),
+    ("lunge_melee_damage", "lunge_melee_damage"),
+    ("lunge_melee_response", "lunge_melee_response"),
+];
+
+/// `jpt!` fields copied: (Halo 2, Halo 3). Halo 2's `+0x8c` is Halo 3's
+/// shake duration (between the jitter and the falloff function in both).
+pub const DAMAGE_FIELDS: &[(&str, &str)] = &[
+    ("radius", "radius"),
+    ("cutoff_scale", "cutoff_scale"),
+    ("side_effect", "side_effect"),
+    ("category", "category"),
+    ("area_of_effect_core_radius", "area_of_effect_core_radius"),
+    ("damage_lower_bound", "damage_lower_bound"),
+    ("damage_upper_bound", "damage_upper_bound"),
+    ("damage_inner_cone_angle", "damage_inner_cone_angle"),
+    ("damage_outer_cone_angle", "damage_outer_cone_angle"),
+    ("active_camouflage_damage", "active_camouflage_damage"),
+    ("stun_time", "stun_time"),
+    ("instantaneous_acceleration", "instantaneous_acceleration"),
+    ("rider_direct_damage_scale", "rider_direct_damage_scale"),
+    ("rider_maximum_transfer_damage_scale", "rider_maximum_transfer_damage_scale"),
+    ("rider_minimum_transfer_damage_scale", "rider_minimum_transfer_damage_scale"),
+    ("ai_stun_radius", "ai_stun_radius"),
+    ("ai_stun_bounds", "ai_stun_bounds"),
+    ("shake_radius", "shake_radius"),
+    ("emp_radius", "emp_radius"),
+    ("duration", "impulse_duration"),
+    ("fade_function", "fade_function"),
+    ("rotation", "rotation"),
+    ("pushback", "pushback"),
+    ("jitter", "jitter"),
+    ("unknown_8c", "shake_duration"),
+    ("falloff_function", "falloff_function"),
+    ("random_translation", "random_translation"),
+    ("random_rotation", "random_rotation"),
+    ("wobble_function", "wobble_function"),
+    ("wobble_function_period", "wobble_function_period"),
+    ("wobble_weight", "wobble_weight"),
+    ("forward_velocity", "forward_velocity"),
+    ("forward_radius", "forward_radius"),
+    ("forward_exponent", "forward_exponent"),
+    ("outward_velocity", "outward_velocity"),
+    ("outward_radius", "outward_radius"),
+    ("outward_exponent", "outward_exponent"),
+];
+
+/// Player response scalars copied: (Halo 2, Halo 3).
+pub const RESPONSE_FIELDS: &[(&str, &str)] = &[
+    ("response_type", "response_type"),
+    ("type", "type"),
+    ("priority", "priority"),
+    ("duration", "duration"),
+    ("fade_function", "fade_function"),
+    ("maximum_intensity", "maximum_intensity"),
+    ("color", "color"),
+    ("low_frequency_vibration_duration", "low_frequency_vibration_duration"),
+    ("high_frequency_vibration_duration", "high_frequency_vibration_duration"),
+];
+
+/// The damage flag bits (`jpt! +0x14`) both games share: 0 to 15 but 11
+/// (Halo 2's obsolete multiplayer headshot bit, Halo 3's transfer damage).
+pub const DAMAGE_FLAGS_KEPT: u32 = 0xffff & !(1 << 11);
+
+/// Material response fields copied: (Halo 2, Halo 3).
+pub const RESPONSE_ELEMENT_FIELDS: &[(&str, &str)] = &[
+    ("potential_response", "potential_response"),
+    ("chance", "chance_fraction"),
+    ("angle_bounds", "between_angle"),
+    ("velocity_bounds", "and_velocity"),
+    ("scale_effects_by", "scale_effects_by"),
+    ("angular_noise", "angular_noise"),
+    ("velocity_noise", "velocity_noise"),
+    ("initial_friction", "initial_friction"),
+    ("maximum_distance", "maximum_distance"),
+    ("parallel_friction", "parallel_friction"),
+    ("perpendicular_friction", "perpendicular_friction"),
+];
+
+/// A trigger's Halo 2 behaviour for Halo 3's: spew, latch, latch-autofire,
+/// charge, latch-zoom and latch-rocketlauncher (0 to 5) are both games';
+/// Halo 3's spew-charge (6) and sword-charge (7) are not Halo 2's: spew
+/// and latch, named.
+pub fn trigger_behavior(h3: i64) -> (i64, Option<&'static str>) {
+    match h3 {
+        0..=5 => (h3, None),
+        6 => (0, Some("trigger behaviour spew-charge has no Halo 2 value: spew")),
+        7 => (1, Some("trigger behaviour sword-charge has no Halo 2 value: latch")),
+        _ => (0, Some("an unnamed trigger behaviour: spew")),
+    }
+}
+
+/// A Halo 3 weapon type (`+0x406`) in Halo 2 (`+0x292`): undefined,
+/// shotgun, needler, plasma pistol, plasma rifle and rocket launcher (0 to
+/// 5) are both games'; the energy blade, Spartan laser, shield and Scarab
+/// gun are undefined in Halo 2, named.
+pub fn weapon_type(h3: i64) -> (i64, Option<String>) {
+    match h3 {
+        0..=5 => (h3, None),
+        _ => (0, Some(format!("weapon type {h3} has no Halo 2 value: undefined"))),
+    }
+}
+
+/// A Halo 3 multiplayer weapon type (`+0x404`) in Halo 2 (`+0x290`):
+/// none, flag, ball and juggernaut keep their values; the headhunter head
+/// (3) has none, named.
+pub fn multiplayer_weapon_type(h3: i64) -> (i64, Option<String>) {
+    match h3 {
+        0 | 1 | 2 | 4 => (h3, None),
+        _ => (0, Some(format!("multiplayer weapon type {h3} has no Halo 2 value: none"))),
+    }
+}
+
+/// A Halo 3 material response (`default_response`, `potential_response`):
+/// 0 to 6 are both games'; turn physical (7) is not Halo 2's.
+pub fn response(h3: i64) -> Option<i64> {
+    (0..=6).contains(&h3).then_some(h3)
+}
+
+/// Halo 2's rate for a time: its inverse, 1000 for none.
+pub fn rate(seconds: f32) -> f32 {
+    if seconds > 0.0 { seconds.recip() } else { 1000.0 }
+}
+
+/// Halo 2's velocity change distance and its inverse for a projectile:
+/// none and 1 when the speed does not change, else Halo 3's acceleration
+/// range and one over its length (Halo 2 scales the travelled distance
+/// past the lower bound by it, E `0x000f9527..0x000f954e`), none and 0
+/// for an empty range (the Halo 1 conversion's rule,
+/// `h1objects::arsenal`).
+pub fn velocity_change(initial: f32, final_: f32, range: [f32; 2]) -> ([f32; 2], f32) {
+    let length = range[1] - range[0];
+    if initial == final_ {
+        ([0.0, 0.0], 1.0)
+    } else if length.is_finite() && length > 0.0 {
+        (range, length.recip())
+    } else {
+        ([0.0, 0.0], 0.0)
+    }
+}
+
+// ---- reading the Halo 3 tag -------------------------------------------------
+
+/// A numeric value of either game's field.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Num {
+    Int(i64),
+    Float(f32),
+    Floats(Vec<f32>),
+    Ints(Vec<i64>),
+}
+
+/// The numeric value of Halo 3 field `name` of `s`.
+pub fn num(s: &Struct, name: &str) -> Result<Num> {
+    Ok(match s.get(name) {
+        Some(Value::Int(v)) => Num::Int(*v),
+        Some(Value::Enum(v) | Value::Flags(v) | Value::StringId(v) | Value::Datum(v)) => Num::Int(i64::from(*v)),
+        Some(Value::Float(v)) => Num::Float(*v),
+        Some(Value::Floats(v)) => Num::Floats(v.clone()),
+        Some(Value::Ints(v)) => Num::Ints(v.iter().map(|x| i64::from(*x)).collect()),
+        Some(other) => return Err(invalid(format!("{} {name}: {other:?} is not a number", s.def.name))),
+        None => return Err(invalid(format!("{} has no field {name}", s.def.name))),
+    })
+}
+
+fn int(s: &Struct, name: &str) -> Result<i64> {
+    match num(s, name)? {
+        Num::Int(v) => Ok(v),
+        other => Err(invalid(format!("{} {name}: {other:?} is not an integer", s.def.name))),
+    }
+}
+
+fn float(s: &Struct, name: &str) -> Result<f32> {
+    match num(s, name)? {
+        Num::Float(v) => Ok(v),
+        other => Err(invalid(format!("{} {name}: {other:?} is not a float", s.def.name))),
+    }
+}
+
+fn floats(s: &Struct, name: &str) -> Result<Vec<f32>> {
+    match num(s, name)? {
+        Num::Floats(v) => Ok(v),
+        other => Err(invalid(format!("{} {name}: {other:?} is not several floats", s.def.name))),
+    }
+}
+
+fn elements<'a>(s: &'a Struct, name: &str) -> Result<&'a [Struct]> {
+    s.block(name).ok_or_else(|| invalid(format!("{} has no block {name}", s.def.name)))
+}
+
+/// The tag a reference field names, `None` for none; an error when it
+/// names a group other than `group`.
+pub fn reference(s: &Struct, name: &str, group: &str) -> Result<Option<H3Id>> {
+    let r = s.tag_ref(name).ok_or_else(|| invalid(format!("{} has no reference {name}", s.def.name)))?;
+    if r.datum.is_none() {
+        return Ok(None);
+    }
+    let want = FourCc::new(group).ok_or_else(|| invalid("a group is four characters"))?;
+    if r.group != want {
+        return Err(invalid(format!("{} {name}: names group {}, not {group}", s.def.name, r.group)));
+    }
+    Ok(Some(r.datum))
+}
+
+/// Whether reference field `name` names a tag (of any group).
+fn names_tag(s: &Struct, name: &str) -> bool {
+    s.tag_ref(name).is_some_and(|r| !r.datum.is_none())
+}
+
+// ---- writing the Halo 2 tag ---------------------------------------------------
+
+fn def(group: &[u8; 4]) -> &'static StructDef {
+    Defs::builtin().group(FourCC(*group)).expect("a Halo 2 definition")
+}
+
+fn child<'a>(d: &'a StructDef, path: &str) -> &'a StructDef {
+    d.child(path).unwrap_or_else(|| panic!("Halo 2 {} has no block {path}", d.name))
+}
+
+fn set(r: &mut Record, path: &str, v: Val) -> Result<()> {
+    r.set(path, v).map_err(|e| invalid(e.to_string()))
+}
+
+fn built(d: &StructDef, r: &Record) -> Result<Block> {
+    defs::to_built(d, r, &mut |_| None).map_err(|e| invalid(e.to_string()))
+}
+
+fn le(v: &Num, width: usize) -> Option<Vec<u8>> {
+    let out: Vec<u8> = match v {
+        Num::Int(x) if width == 4 => (*x as u32).to_le_bytes().to_vec(),
+        Num::Int(x) if width == 2 => (*x as u16).to_le_bytes().to_vec(),
+        Num::Int(x) if width == 1 => vec![*x as u8],
+        Num::Float(x) if width == 4 => x.to_le_bytes().to_vec(),
+        Num::Floats(xs) if width == 4 * xs.len() => xs.iter().flat_map(|x| x.to_le_bytes()).collect(),
+        Num::Ints(xs) if width == 2 * xs.len() => xs.iter().flat_map(|x| (*x as u16).to_le_bytes()).collect(),
+        _ => return None,
+    };
+    Some(out)
+}
+
+/// Writes `v` to Halo 2 field `path` of `r` in the form the field has: an
+/// integer, enum, flag word, float, list, or the bytes of a field the
+/// definition does not name (little-endian).
+pub fn put(r: &mut Record, path: &str, v: Num) -> Result<()> {
+    let cur = r.at(path).ok_or_else(|| invalid(format!("Halo 2 has no field {path}")))?;
+    let val = match (cur, &v) {
+        (Val::Int(_), Num::Int(x)) => Val::Int(*x),
+        (Val::Enum(_), Num::Int(x)) => Val::Enum(*x as u32),
+        (Val::Flags(_), Num::Int(x)) => Val::Flags(*x as u32),
+        (Val::Word(_), Num::Int(x)) => Val::Word(*x as u32),
+        (Val::Float(_), Num::Float(x)) => Val::Float(*x),
+        (Val::List(l), Num::Floats(xs)) if l.len() == xs.len() => Val::floats(xs),
+        (Val::List(l), Num::Ints(xs)) if l.len() == xs.len() => Val::List(xs.iter().map(|x| Val::Int(*x)).collect()),
+        (Val::Bytes(b), _) => Val::Bytes(
+            le(&v, b.len()).ok_or_else(|| invalid(format!("{path}: {v:?} does not fill its {} bytes", b.len())))?,
+        ),
+        (cur, v) => return Err(invalid(format!("{path}: {v:?} where the field holds {cur:?}"))),
+    };
+    set(r, path, val)
+}
+
+/// Copies each (Halo 2, Halo 3) pair of `fields` from `s` into `r`.
+pub fn copy(r: &mut Record, s: &Struct, fields: &[(&str, &str)]) -> Result<()> {
+    for (h2, h3) in fields {
+        put(r, h2, num(s, h3)?)?;
+    }
+    Ok(())
+}
+
+/// Writes the object header under `obje` (`item.obje`, `object`): the
+/// type, the Halo 3 tag's bounding sphere, the model and, when it has one,
+/// the render model as its one predicted resource (kind 2, index -1, as
+/// [`objects::object_root`] writes it).
+fn header(r: &mut Record, d: &StructDef, obje: &str, ty: u32, s: &Struct, model: Option<(TagId, TagId)>) -> Result<()> {
+    set(r, &format!("{obje}.object_type"), Val::Enum(ty))?;
+    put(r, &format!("{obje}.bounding_radius"), Num::Float(float(s, "bounding_radius")?))?;
+    put(r, &format!("{obje}.bounding_offset"), Num::Floats(floats(s, "bounding_offset")?))?;
+    let (hlmt, mode) = model.unwrap_or((TagId::NULL, TagId::NULL));
+    set(r, &format!("{obje}.model"), Val::tag(FourCC(*b"hlmt"), hlmt))?;
+    if mode != TagId::NULL {
+        let pd = child(d, &format!("{obje}.predicted_resources"));
+        let mut p = defs::default_record(pd);
+        set(&mut p, "type", Val::Enum(2))?;
+        set(&mut p, "resource_index", Val::Int(-1))?;
+        set(&mut p, "tag", Val::Datum(Target::Id(mode)))?;
+        set(r, &format!("{obje}.predicted_resources"), Val::Block(vec![p]))?;
+    }
+    Ok(())
+}
+
+/// The item layer under `item` from a Halo 3 item: its flags Halo 2 has
+/// (bits 0 to 2), message index, sort order and ground scales (Halo 3's
+/// 0 is 1).
+fn item_layer(r: &mut Record, s: &Struct) -> Result<()> {
+    put(r, "item.flags", Num::Int(int(s, "item_flags")? & 0x7))?;
+    copy(r, s, &[("item.old_message_index", "old_message_index"), ("item.sort_order", "sort_order")])?;
+    for (h2, h3) in [
+        ("item.multiplayer_on_ground_scale", "multiplayer_ground_scale"),
+        ("item.campaign_on_ground_scale", "campaign_ground_scale"),
+    ] {
+        let v = float(s, h3)?;
+        put(r, h2, Num::Float(if v == 0.0 { 1.0 } else { v }))?;
+    }
+    Ok(())
+}
+
+/// The names of the bits of flag field `name` of `s` set outside `kept`.
+pub fn flag_losses(s: &Struct, name: &str, kept: u32) -> Result<Vec<String>> {
+    let v = int(s, name)? as u32 & !kept;
+    if v == 0 {
+        return Ok(Vec::new());
+    }
+    let i = s.def.index(name).ok_or_else(|| invalid(format!("{} has no field {name}", s.def.name)))?;
+    let bits: &[(u32, String)] = match &s.def.fields[i].kind {
+        h3map::def::Kind::Flags(_, bits) => bits,
+        _ => &[],
+    };
+    let out = (0..32)
+        .filter(|bit| v & (1 << bit) != 0)
+        .map(|bit| bits.iter().find(|(b, _)| *b == bit).map_or_else(|| format!("bit {bit}"), |(_, n)| n.clone()))
+        .collect();
+    Ok(out)
+}
+
+// ---- the conversion -----------------------------------------------------------
+
+/// The losses of a chain, by key.
+type Losses = Vec<(TagKey, String)>;
+
+struct Cx<'a, R> {
+    set: &'a mut MapSet<R>,
+    prefix: &'a str,
+    halo2: &'a [String],
+    tags: Vec<Out>,
+    done: BTreeSet<TagKey>,
+    materials: BTreeSet<TagKey>,
+    losses: Losses,
+}
+
+impl<R: Read + Seek> Cx<'_, R> {
+    fn key(&self, id: H3Id) -> Result<TagKey> {
+        h3_key(&self.set.main, id, self.prefix)
+    }
+
+    fn loss(&mut self, key: &TagKey, why: impl Into<String>) {
+        self.losses.push((key.clone(), why.into()));
+    }
+
+    /// Names each reference of `s` in `slots` that names a tag as left out:
+    /// `what` says why.
+    fn left_out(&mut self, key: &TagKey, s: &Struct, slots: &[&str], what: &str) {
+        let set: Vec<&str> = slots.iter().copied().filter(|n| names_tag(s, n)).collect();
+        if !set.is_empty() {
+            self.loss(key, format!("{what}: {}", set.join(", ")));
+        }
+    }
+
+    fn push(&mut self, out: Out) {
+        if self.done.insert(out.key.clone()) {
+            self.tags.push(out);
+        }
+    }
+
+    /// The model chain of `hlmt` (`hlmt`, `mode`, `coll`): its keys, or
+    /// `None` when the object has no model.
+    fn model(&mut self, hlmt: Option<H3Id>, what: &str) -> Result<Option<(TagKey, TagKey)>> {
+        let Some(hlmt_id) = hlmt else { return Ok(None) };
+        let hlmt_key = self.key(hlmt_id)?;
+        let refs3 = ModelRefs::read(&self.set.main.read_tag(hlmt_id)?, &hlmt_key.to_string())?;
+        if let Some(a) = refs3.animation {
+            let k = self.key(a)?;
+            self.loss(&k, format!("{what}: its animation graph is not converted (the jmad lane): the world model does not animate"));
+        }
+        if let Some(p) = refs3.physics {
+            let k = self.key(p)?;
+            self.loss(&k, format!("{what}: its physics model is not converted: Halo 2 items have none"));
+        }
+        let render = refs3.render.ok_or_else(|| invalid(format!("{hlmt_key}: no render model")))?;
+        let mut losses = Vec::new();
+        let (mode_key, m) = objects::render_model(self.set, render, self.prefix, &mut losses)?;
+        let h1 = crate::model::to_halo1(&m, false)?;
+        let mode = objects::mode_out(&m, mode_key.clone(), &h1, false)?;
+        let coll = objects::collision_of(self.set, refs3.collision, self.prefix, self.halo2, what, &mut losses)?;
+        self.losses.extend(losses);
+        let mut hlmt_refs = Refs::new();
+        let mode_id = hlmt_refs.id(&mode_key);
+        let coll_id = coll.as_ref().map(|c| hlmt_refs.id(&c.0));
+        let hlmt_root = objects::hlmt_root(
+            &h1,
+            mode_id,
+            coll.as_ref().zip(coll_id).map(|(c, id)| (id, &c.1, c.2.as_slice())),
+            None,
+        )?;
+        self.push(Out { key: hlmt_key.clone(), root: hlmt_root, raw: Vec::new(), refs: hlmt_refs });
+        if let Some((coll_key, col, _)) = &coll {
+            // An item has no `phmo`: its collision keeps a BSP physics slot
+            // per BSP, as the Halo 1 conversion's weapons
+            // (`h1objects::coll::convert_collision`).
+            self.push(Out { key: coll_key.clone(), root: objects::coll_root(col, true), raw: Vec::new(), refs: Refs::new() });
+        }
+        self.materials.extend(m.materials.iter().map(|x| x.key.clone()));
+        self.push(mode);
+        Ok(Some((hlmt_key, mode_key)))
+    }
+
+    /// The model chain as the object's two references.
+    fn model_ids(&mut self, refs: &mut Refs, s: &Struct, what: &str) -> Result<Option<(TagId, TagId)>> {
+        let hlmt = reference(s, "model", "hlmt")?;
+        Ok(self.model(hlmt, what)?.map(|(h, m)| (refs.id(&h), refs.id(&m))))
+    }
+
+    /// The damage effect `id`, converted once.
+    fn damage(&mut self, id: H3Id) -> Result<TagKey> {
+        let key = self.key(id)?;
+        if self.done.contains(&key) {
+            return Ok(key);
+        }
+        let tag = self.set.main.read_typed(id)?;
+        let s = &tag.root;
+        let what = key.to_string();
+        let d = def(b"jpt!");
+        let mut r = defs::default_record(d);
+        copy(&mut r, s, DAMAGE_FIELDS)?;
+        put(&mut r, "flags", Num::Int(int(s, "effect_flags")? & 0x3))?;
+        put(&mut r, "unknown_14", Num::Int(int(s, "flags")? & i64::from(DAMAGE_FLAGS_KEPT)))?;
+        let lost = flag_losses(s, "flags", DAMAGE_FLAGS_KEPT)?;
+        if !lost.is_empty() {
+            self.loss(&key, format!("damage flags Halo 2 has no bit for: {}", lost.join(", ")));
+        }
+        for (h2, h3) in [("general_damage", "general_damage"), ("specific_damage", "specific_damage")] {
+            let sid = int(s, h3)? as u32;
+            let text = if sid == 0 { "" } else { self.set.main.string_id(sid).unwrap_or("") };
+            set(&mut r, h2, Val::text(text))?;
+        }
+        if [float(s, "stun")?, float(s, "maximum_stun")?].iter().any(|v| *v != 0.0) {
+            self.loss(&key, "stun and maximum stun: Halo 2's offsets hold other fields; left at 0");
+        }
+        let rd = child(d, "player_responses");
+        let mut responses = Vec::new();
+        for e in elements(s, "player_responses")? {
+            let mut x = defs::default_record(rd);
+            copy(&mut x, e, RESPONSE_FIELDS)?;
+            responses.push(x);
+        }
+        if !responses.is_empty() {
+            self.loss(&key, "player responses: vibration and effect-scale functions are not converted");
+        }
+        set(&mut r, "player_responses", Val::Block(responses))?;
+        self.left_out(&key, s, &["sound"], "sound not converted (Halo 3 sounds on items: next step)");
+        self.left_out(&key, s, &["damage_response"], "Halo 3 damage response (drdf) has no Halo 2 home");
+        let root = built(d, &r)?;
+        self.push(Out { key: key.clone(), root, raw: Vec::new(), refs: Refs::new() });
+        let _ = what;
+        Ok(key)
+    }
+
+    /// The damage effect a reference names, converted; a slot whose damage
+    /// does not convert is left null, named.
+    fn damage_slot(&mut self, refs: &mut Refs, owner: &TagKey, s: &Struct, name: &str) -> Result<Val> {
+        let id = match reference(s, name, "jpt!") {
+            Ok(Some(id)) => id,
+            Ok(None) => return Ok(Val::tag(FourCC(*b"jpt!"), TagId::NULL)),
+            Err(e) => {
+                self.loss(owner, format!("{name}: not a damage effect, left null: {e}"));
+                return Ok(Val::tag(FourCC(*b"jpt!"), TagId::NULL));
+            }
+        };
+        match self.damage(id) {
+            Ok(k) => Ok(Val::tag(FourCC(*b"jpt!"), refs.id(&k))),
+            Err(e) => {
+                self.loss(owner, format!("{name}: its damage effect did not convert, left null: {e}"));
+                Ok(Val::tag(FourCC(*b"jpt!"), TagId::NULL))
+            }
+        }
+    }
+
+    /// The projectile `id`, converted once.
+    fn projectile(&mut self, id: H3Id) -> Result<TagKey> {
+        let key = self.key(id)?;
+        if self.done.contains(&key) {
+            return Ok(key);
+        }
+        let tag = self.set.main.read_typed(id)?;
+        let s = &tag.root;
+        let what = key.to_string();
+        let d = def(b"proj");
+        let mut r = defs::default_record(d);
+        let mut refs = Refs::new();
+        let model = match self.model_ids(&mut refs, s, &what) {
+            Ok(m) => m,
+            Err(e) => {
+                self.loss(&key, format!("its model did not convert: drawn as nothing: {e}"));
+                None
+            }
+        };
+        header(&mut r, d, "object", PROJECTILE_TYPE, s, model)?;
+        put(&mut r, "flags", Num::Int(int(s, "projectile_flags")? & i64::from(PROJECTILE_FLAGS_KEPT)))?;
+        let lost = flag_losses(s, "projectile_flags", PROJECTILE_FLAGS_KEPT)?;
+        if !lost.is_empty() {
+            self.loss(&key, format!("projectile flags Halo 2 has no bit for: {}", lost.join(", ")));
+        }
+        copy(&mut r, s, PROJECTILE_FIELDS)?;
+        let range = floats(s, "acceleration_range")?;
+        let (distance, inverse) = velocity_change(
+            float(s, "initial_velocity")?,
+            float(s, "final_velocity")?,
+            [range.first().copied().unwrap_or(0.0), range.get(1).copied().unwrap_or(0.0)],
+        );
+        put(&mut r, "velocity_change_distance", Num::Floats(distance.to_vec()))?;
+        put(&mut r, "inverse_velocity_change_distance", Num::Float(inverse))?;
+        for (h2, h3) in PROJECTILE_DAMAGE {
+            let v = self.damage_slot(&mut refs, &key, s, h3)?;
+            set(&mut r, h2, v)?;
+        }
+        self.left_out(
+            &key,
+            s,
+            &["detonation_started", "airborne_detonation_effect", "ground_detonation_effect", "super_detonation", "object_impact_effect", "creation_effect"],
+            "effects not converted (Halo 3 effects: next step): no detonation or impact effect",
+        );
+        self.left_out(&key, s, &["detonation_sound", "flyby_sound"], "sounds not converted (next step)");
+        self.left_out(&key, s, &["flyby_damage_response"], "Halo 3 damage response (drdf) has no Halo 2 home");
+        let mut responses = Vec::new();
+        let ed = child(d, "material_responses");
+        let mut dropped = Vec::new();
+        for e in elements(s, "material_responses")? {
+            let sid = int(e, "global_material_name")? as u32;
+            let name = if sid == 0 { "" } else { self.set.main.string_id(sid).unwrap_or("") }.to_owned();
+            let to = crate::materials::halo2_name(&name, self.halo2);
+            let at = to.and_then(|to| self.halo2.iter().position(|n| n == to).map(|i| (to.to_owned(), i)));
+            let (Some((to, index)), Some(resp)) = (at, response(int(e, "default_response")?)) else {
+                dropped.push(if name.is_empty() { "default".to_owned() } else { name });
+                continue;
+            };
+            let mut x = defs::default_record(ed);
+            put(&mut x, "flags", Num::Int(int(e, "flags")? & 0x1))?;
+            put(&mut x, "response", Num::Int(resp))?;
+            set(&mut x, "material_name", Val::text(&to))?;
+            put(&mut x, "material", Num::Int(index as i64))?;
+            copy(&mut x, e, RESPONSE_ELEMENT_FIELDS)?;
+            let potential = response(int(e, "potential_response")?).unwrap_or(resp);
+            put(&mut x, "potential_response", Num::Int(potential))?;
+            put(&mut x, "potential_flags", Num::Int(int(e, "response_flags")? & 0x3))?;
+            responses.push(x);
+        }
+        if !dropped.is_empty() {
+            self.loss(
+                &key,
+                format!("material responses with no Halo 2 global material or response, left out: {}", dropped.join(", ")),
+            );
+        }
+        set(&mut r, "material_responses", Val::Block(responses))?;
+        for block in ["brute_grenade", "fire_bomb_grenade", "conical_spread"] {
+            if !elements(s, block)?.is_empty() {
+                self.loss(&key, format!("{block}: Halo 2's projectile has no such block"));
+            }
+        }
+        let root = built(d, &r)?;
+        self.push(Out { key: key.clone(), root, raw: Vec::new(), refs });
+        Ok(key)
+    }
+
+    /// The weapon `id`.
+    fn weapon(&mut self, id: H3Id) -> Result<TagKey> {
+        let key = self.key(id)?;
+        let tag = self.set.main.read_typed(id)?;
+        let s = &tag.root;
+        let what = key.to_string();
+        let d = def(b"weap");
+        let mut r = defs::default_record(d);
+        let mut refs = Refs::new();
+        let model = self.model_ids(&mut refs, s, &what)?;
+        if model.is_none() {
+            return Err(invalid(format!("{what}: no model (hlmt): nothing to draw or pick up")));
+        }
+        header(&mut r, d, "item.obje", WEAPON_TYPE, s, model)?;
+        item_layer(&mut r, s)?;
+        copy(&mut r, s, WEAPON_FIELDS)?;
+        put(&mut r, "weapon_flags", Num::Int(int(s, "weapon_flags")? & i64::from(WEAPON_FLAGS_KEPT)))?;
+        let lost = flag_losses(s, WEAPON_FLAG_FIELD, WEAPON_FLAGS_KEPT)?;
+        if !lost.is_empty() {
+            self.loss(&key, format!("weapon flags Halo 2 has no bit for: {}", lost.join(", ")));
+        }
+        put(&mut r, "secondary_trigger_mode", num(s, "secondary_trigger_mode")?)?;
+        for (h2, h3) in [("weapon_class", "weapon_class"), ("weapon_name", "weapon_name")] {
+            let sid = int(s, h3)? as u32;
+            let text = if sid == 0 { "" } else { self.set.main.string_id(sid).unwrap_or("") };
+            set(&mut r, h2, Val::text(text))?;
+        }
+        let (t, why) = weapon_type(int(s, "weapon_type")?);
+        put(&mut r, "weapon_type", Num::Int(t))?;
+        if let Some(why) = why {
+            self.loss(&key, why);
+        }
+        let (t, why) = multiplayer_weapon_type(int(s, "multiplayer_weapon_type")?);
+        put(&mut r, "multiplayer_weapon_type", Num::Int(t))?;
+        if let Some(why) = why {
+            self.loss(&key, why);
+        }
+        for (h2, h3) in MELEE_DAMAGE {
+            let v = self.damage_slot(&mut refs, &key, s, h3)?;
+            set(&mut r, h2, v)?;
+        }
+        self.left_out(
+            &key,
+            s,
+            &["empty_melee_damage", "empty_melee_response", "clang_melee_damage", "clang_melee_response"],
+            "Halo 3 melee kinds with no Halo 2 slot",
+        );
+        self.left_out(
+            &key,
+            s,
+            &[
+                "ready_effect",
+                "overheated",
+                "detonation",
+                "clang_effect",
+                "weapon_power_on_effect",
+                "weapon_power_off_effect",
+                "age_effect",
+                "detonating_effect",
+                "detonation_effect",
+                "creation_effect",
+            ],
+            "effects not converted (Halo 3 effects: next step)",
+        );
+        self.left_out(&key, s, &["pickup_sound", "zoom_in_sound", "zoom_out_sound", "collision_sound", "melee_sound"], "sounds not converted (next step)");
+        self.left_out(
+            &key,
+            s,
+            &["ready_damage_effect", "overheated_damage_effect", "detonation_damage_effect_230", "detonation_damage_effect"],
+            "damage effects with no converted owner effect",
+        );
+        self.left_out(&key, s, &["deployed_vehicle", "tossed_weapon", "aged_weapon", "aged_material_effects", "material_effects"], "not converted");
+        if !elements(s, "first_person")?.is_empty() {
+            self.loss(
+                &key,
+                "first-person model and animations not converted (the first-person lane): the weapon is held with no first-person view, as a Halo 2 weapon with none",
+            );
+        }
+        self.left_out(&key, s, &["hud_interface"], "HUD not converted (the HUD lane): weap +0x2b0 left null");
+        // Magazines.
+        let md = child(d, "magazines");
+        let mut mags = Vec::new();
+        for (i, m) in elements(s, "magazines")?.iter().enumerate() {
+            let mut e = defs::default_record(md);
+            put(&mut e, "flags", Num::Int(int(m, "flags")? & 0x3))?;
+            copy(&mut e, m, MAGAZINE_FIELDS)?;
+            let fx: Vec<&str> = ["reloading_effect", "chambering_effect", "reloading_damage_effect", "chambering_damage_effect"]
+                .into_iter()
+                .filter(|n| names_tag(m, n))
+                .collect();
+            if !fx.is_empty() {
+                self.loss(&key, format!("magazine {i}: effects not converted: {}", fx.join(", ")));
+            }
+            if !elements(m, "magazines")?.is_empty() {
+                self.loss(&key, format!("magazine {i}: its ammunition equipment is not converted"));
+            }
+            mags.push(e);
+        }
+        set(&mut r, "magazines", Val::Block(mags))?;
+        // Triggers.
+        let td = child(d, "triggers");
+        let mut triggers = Vec::new();
+        for (i, t) in elements(s, "new_triggers")?.iter().enumerate() {
+            let mut e = defs::default_record(td);
+            put(&mut e, "flags", Num::Int(int(t, "flags")? & 0x1))?;
+            put(&mut e, "input", num(t, "input")?)?;
+            let (b, why) = trigger_behavior(int(t, "behavior")?);
+            put(&mut e, "behavior", Num::Int(b))?;
+            if let Some(why) = why {
+                self.loss(&key, format!("trigger {i}: {why}"));
+            }
+            copy(&mut e, t, TRIGGER_FIELDS)?;
+            let fx: Vec<&str> = [
+                "charging_effect",
+                "charging_damage_effect",
+                "charging_continuous_damage_response",
+                "discharge_effect",
+                "discharge_damage_effect",
+            ]
+            .into_iter()
+            .filter(|n| names_tag(t, n))
+            .collect();
+            if !fx.is_empty() {
+                self.loss(&key, format!("trigger {i}: not converted: {}", fx.join(", ")));
+            }
+            triggers.push(e);
+        }
+        set(&mut r, "triggers", Val::Block(triggers))?;
+        // Barrels.
+        let bd = child(d, "barrels");
+        let fd = child(d, "barrels.firing_effects");
+        let mut barrels = Vec::new();
+        for (i, b) in elements(s, "barrels")?.iter().enumerate() {
+            let mut e = defs::default_record(bd);
+            put(&mut e, "flags", Num::Int(int(b, "flags")? & i64::from(BARREL_FLAGS_KEPT)))?;
+            let lost = flag_losses(b, "flags", BARREL_FLAGS_KEPT)?;
+            if !lost.is_empty() {
+                self.loss(&key, format!("barrel {i}: flags Halo 2 has no bit for: {}", lost.join(", ")));
+            }
+            copy(&mut e, b, BARREL_FIELDS)?;
+            let second = floats(b, "error_angle_80")?;
+            put(&mut e, "unknown_74", Num::Float(second.first().copied().unwrap_or(0.0)))?;
+            put(&mut e, "unknown_78", Num::Float(second.get(1).copied().unwrap_or(0.0)))?;
+            for (h2, h3) in BARREL_RATES {
+                put(&mut e, h2, Num::Float(rate(float(b, h3)?)))?;
+            }
+            let sid = int(b, "optional_barrel_marker_name")? as u32;
+            let marker = if sid == 0 { "" } else { self.set.main.string_id(sid).unwrap_or("") };
+            set(&mut e, "optional_barrel_marker_name", Val::text(marker))?;
+            if let Some(first) = elements(b, "first_person_offset")?.first() {
+                put(&mut e, "first_person_offset", Num::Floats(floats(first, "first_person_offset")?))?;
+            }
+            if [float(b, "minimum_error_look_pitch_rate")?, float(b, "full_error_look_pitch_rate")?].iter().any(|v| *v != 0.0) {
+                self.loss(&key, format!("barrel {i}: look-pitch error has no Halo 2 field"));
+            }
+            if let Some(p) = reference(b, "projectile", "proj")? {
+                let pk = self.projectile(p).map_err(|e| invalid(format!("{what}: barrel {i}'s projectile: {e}")))?;
+                set(&mut e, "projectile", Val::tag(FourCC(*b"proj"), refs.id(&pk)))?;
+            }
+            let v = self.damage_slot(&mut refs, &key, b, "damage_effect")?;
+            set(&mut e, "damage_effect", v)?;
+            self.left_out(
+                &key,
+                b,
+                &["optional_secondary_projectile", "crate_projectile"],
+                &format!("barrel {i}: projectiles Halo 2's barrel has no slot for"),
+            );
+            let mut fx_lost = false;
+            let mut list = Vec::new();
+            for f in elements(b, "firing_effects")? {
+                let mut x = defs::default_record(fd);
+                put(&mut x, "shot_count_lower_bound", num(f, "shot_count_lower_bound")?)?;
+                put(&mut x, "shot_count_upper_bound", num(f, "shot_count_upper_bound")?)?;
+                for n in ["firing_damage", "misfire_damage", "empty_damage"] {
+                    let v = self.damage_slot(&mut refs, &key, f, n)?;
+                    set(&mut x, n, v)?;
+                }
+                fx_lost |= ["firing_effect", "misfire_effect", "empty_effect", "optional_secondary_firing_effect"]
+                    .iter()
+                    .any(|n| names_tag(f, n));
+                list.push(x);
+            }
+            if fx_lost {
+                self.loss(&key, format!("barrel {i}: firing effects not converted (next step): it fires with no sound or muzzle flash"));
+            }
+            set(&mut e, "firing_effects", Val::Block(list))?;
+            barrels.push(e);
+        }
+        set(&mut r, "barrels", Val::Block(barrels))?;
+        let root = built(d, &r)?;
+        self.push(Out { key: key.clone(), root, raw: Vec::new(), refs });
+        Ok(key)
+    }
+
+    /// The equipment `id` as `kind`.
+    fn equipment(&mut self, id: H3Id, kind: EquipmentKind) -> Result<TagKey> {
+        let key = self.key(id)?;
+        let tag = self.set.main.read_typed(id)?;
+        let s = &tag.root;
+        let what = key.to_string();
+        let (powerup_type, grenade_type, time) = match kind {
+            EquipmentKind::Grenade(g @ (0 | 1)) => (POWERUP_GRENADE, g, 0.0),
+            EquipmentKind::Grenade(g) => {
+                return Err(Error::Unsupported(format!("{what}: grenade type {g}: Halo 2 has fragmentation (0) and plasma (1) only")));
+            }
+            EquipmentKind::Powerup => {
+                let flavor = elements(s, "multiplayer_powerup")?
+                    .first()
+                    .map(|p| int(p, "flavor"))
+                    .transpose()?
+                    .ok_or_else(|| Error::Unsupported(format!("{what}: no multiplayer powerup block: not a powerup")))?;
+                let (t, secs) = powerup(flavor)
+                    .ok_or_else(|| Error::Unsupported(format!("{what}: powerup flavour {flavor} has no Halo 2 powerup type")))?;
+                (t, 0, secs)
+            }
+        };
+        let d = def(b"eqip");
+        let mut r = defs::default_record(d);
+        let mut refs = Refs::new();
+        let model = self.model_ids(&mut refs, s, &what)?;
+        if model.is_none() {
+            return Err(invalid(format!("{what}: no model (hlmt): nothing to draw or pick up")));
+        }
+        header(&mut r, d, "item.obje", EQUIPMENT_TYPE, s, model)?;
+        item_layer(&mut r, s)?;
+        put(&mut r, "powerup_type", Num::Int(i64::from(powerup_type)))?;
+        put(&mut r, "grenade_type", Num::Int(i64::from(grenade_type)))?;
+        put(&mut r, "powerup_time", Num::Float(time))?;
+        self.left_out(&key, s, &["pickup_sound", "collision_sound"], "sounds not converted (next step)");
+        self.left_out(&key, s, &["activation_effect", "active_effect", "deactivation_effect", "detonating_effect", "detonation_effect"], "effects not converted (next step)");
+        if let EquipmentKind::Grenade(_) = kind {
+            self.loss(
+                &key,
+                "picked up as a Halo 2 grenade of its type: the grenade thrown is the globals' (Halo 2's), not converted from Halo 3's globals",
+            );
+        }
+        let root = built(d, &r)?;
+        self.push(Out { key: key.clone(), root, raw: Vec::new(), refs });
+        Ok(key)
+    }
+}
+
+/// What an item converts as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ItemKind {
+    Weapon,
+    Equipment(EquipmentKind),
+}
+
+/// Converts the weapon or equipment `id` of `set` and the tags under it
+/// (model chain, projectiles, damage effects), every key under `prefix`;
+/// `halo2` are Halo 2's global material names. The first tag of the result
+/// is the item. An error names why the item cannot be placed: no model, a
+/// layout that does not read, a barrel's projectile that does not convert,
+/// a kind Halo 2 has no counterpart for.
+pub fn convert_item<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    id: H3Id,
+    prefix: &str,
+    halo2: &[String],
+    kind: ItemKind,
+) -> Result<Object> {
+    let group = set.main.tag_group(id)?.to_string();
+    let want = match kind {
+        ItemKind::Weapon => "weap",
+        ItemKind::Equipment(_) => "eqip",
+    };
+    if group != want {
+        return Err(Error::Unsupported(format!("a {group} tag converted as {want}")));
+    }
+    let mut cx = Cx {
+        set,
+        prefix,
+        halo2,
+        tags: Vec::new(),
+        done: BTreeSet::new(),
+        materials: BTreeSet::new(),
+        losses: Vec::new(),
+    };
+    let key = match kind {
+        ItemKind::Weapon => cx.weapon(id)?,
+        ItemKind::Equipment(k) => cx.equipment(id, k)?,
+    };
+    let mut tags = cx.tags;
+    // The item first.
+    if let Some(i) = tags.iter().position(|t| t.key == key) {
+        let item = tags.remove(i);
+        tags.insert(0, item);
+    }
+    Ok(Object { key, tags, materials: cx.materials, losses: cx.losses })
+}
+
+#[cfg(test)]
+#[path = "arsenal_tests.rs"]
+mod tests;

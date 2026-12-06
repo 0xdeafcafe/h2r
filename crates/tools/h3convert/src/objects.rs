@@ -665,7 +665,7 @@ pub fn crate_physics(c: &Collision, h1: &h1_assets::models::h1::Model) -> Result
 }
 
 /// The render model of `id`, read and wound; its losses go to `losses`.
-fn render_model<R: Read + Seek>(
+pub(crate) fn render_model<R: Read + Seek>(
     set: &mut MapSet<R>,
     id: H3Id,
     prefix: &str,
@@ -680,12 +680,59 @@ fn render_model<R: Read + Seek>(
     Ok((k, m))
 }
 
-fn mode_out(m: &RenderModel, key: TagKey, h1: &h1_assets::models::h1::Model, strips: bool) -> Result<Out> {
+pub(crate) fn mode_out(m: &RenderModel, key: TagKey, h1: &h1_assets::models::h1::Model, strips: bool) -> Result<Out> {
     let mut refs = Refs::new();
     let shaders: Vec<TagId> = m.materials.iter().map(|x| refs.id(&x.key)).collect();
     let name = key.path.rsplit('\\').next().unwrap_or(&key.path).to_owned();
     let c = model::convert(h1, &name, &shaders, strips)?;
     Ok(Out { key, root: c.root, raw: c.raw, refs })
+}
+
+/// The collision model `id` of an object named `what`, read, with the Halo 2
+/// global material of each of its materials (`halo2`). One that does not
+/// read, or names a material Halo 2's globals lack, is left out, its loss
+/// named under its key in `losses`; `None` then, and for no model.
+pub(crate) fn collision_of<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    id: Option<H3Id>,
+    prefix: &str,
+    halo2: &[String],
+    what: &str,
+    losses: &mut Vec<(TagKey, String)>,
+) -> Result<Option<(TagKey, Collision, Vec<(String, i16)>)>> {
+    Ok(match id {
+        None => None,
+        Some(c) => {
+            let coll_key = h3_key(&set.main, c, prefix)?;
+            match read_collision(&mut set.main, c) {
+                Err(e) => {
+                    losses.push((coll_key, format!("{what}: collision left out: {e}")));
+                    None
+                }
+                Ok(col) => match global_materials(&col.materials, halo2) {
+                    Err(names) => {
+                        losses.push((
+                            coll_key,
+                            format!("{what}: collision left out: collision materials with no Halo 2 global material: {names}"),
+                        ));
+                        None
+                    }
+                    Ok(globals) => {
+                        if col.dropped.slip + col.dropped.plane_negated > 0 {
+                            losses.push((
+                                coll_key.clone(),
+                                format!(
+                                    "surface flags Halo 2 has no field for: slip on {}, plane negated on {}",
+                                    col.dropped.slip, col.dropped.plane_negated
+                                ),
+                            ));
+                        }
+                        Some((coll_key, col, globals))
+                    }
+                },
+            }
+        }
+    })
 }
 
 /// Converts the object `id` of `set` (a `scen`, `mach`, `ctrl` or `bloc`)
@@ -740,39 +787,7 @@ pub fn convert_object<R: Read + Seek>(
     let mut tags = Vec::new();
     let mut hlmt_refs = Refs::new();
     let mode_id = hlmt_refs.id(&mode_key);
-    let coll = match refs3.collision {
-        None => None,
-        Some(c) => {
-            let coll_key = h3_key(&set.main, c, prefix)?;
-            match read_collision(&mut set.main, c) {
-                Err(e) => {
-                    losses.push((coll_key, format!("{what}: collision left out: {e}")));
-                    None
-                }
-                Ok(col) => match global_materials(&col.materials, halo2) {
-                    Err(names) => {
-                        losses.push((
-                            coll_key,
-                            format!("{what}: collision left out: collision materials with no Halo 2 global material: {names}"),
-                        ));
-                        None
-                    }
-                    Ok(globals) => {
-                        if col.dropped.slip + col.dropped.plane_negated > 0 {
-                            losses.push((
-                                coll_key.clone(),
-                                format!(
-                                    "surface flags Halo 2 has no field for: slip on {}, plane negated on {}",
-                                    col.dropped.slip, col.dropped.plane_negated
-                                ),
-                            ));
-                        }
-                        Some((coll_key, col, globals))
-                    }
-                },
-            }
-        }
-    };
+    let coll = collision_of(set, refs3.collision, prefix, halo2, &what, &mut losses)?;
     // A crate whose collision model did not convert (its loss is named on
     // the collision's key) has nothing to stand on: it is placed as
     // scenery, seen but not touched.

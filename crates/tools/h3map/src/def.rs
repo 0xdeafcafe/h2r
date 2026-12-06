@@ -38,6 +38,10 @@ const FILES: &[(&str, &str)] = &[
     ("ugh!", include_str!("defs/ugh!.txt")),
     ("snde", include_str!("defs/snde.txt")),
     ("cfxs", include_str!("defs/cfxs.txt")),
+    ("weap", include_str!("defs/weap.txt")),
+    ("eqip", include_str!("defs/eqip.txt")),
+    ("proj", include_str!("defs/proj.txt")),
+    ("jpt!", include_str!("defs/jpt!.txt")),
 ];
 
 /// Bytes of a block field in a struct: count, address, one more word.

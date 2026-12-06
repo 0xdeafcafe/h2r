@@ -3,21 +3,26 @@
 # fills. Every path is a palette entry of retail Guardian
 # (`scnr.weapon_palette`, `scnr.equipment_palette`; docs/tools/h3/scenario.md).
 #
-# `h2 import halo3` reads this file to place a Halo 3 level's items: a
-# palette entry's role is looked up here, then the level's native sandbox
+# `h2 import halo3` reads this file twice. To place a Halo 3 level's items:
+# a palette entry's role is looked up here, then the level's native sandbox
 # (halo2.sandbox.yaml) gives the tag it places and the Halo 1 sandbox the
 # tag a halo1 build swaps in. A Halo 3 tag with no row here, or a role the
 # Halo 2 file has no row, alias or `none` for, is a named error of the
-# level's import.
+# level's import. And to convert the items: each weapon and equipment
+# palette entry with a row here is converted into the store at its row's
+# path (docs/tools/h3/weapons.md).
 #
-# The store holds no Halo 3 weapon, equipment or biped yet (slice 13), so no
-# package offers this sandbox (it is in no package.toml): the player rows
-# name the one biped Guardian holds, for slice 13 to bring.
+# The halo3 package offers this sandbox. A build for it swaps each placed
+# item by role to the tag here; the aliases and `none` rows below cover
+# every role Halo 2 and Halo 1 have and Halo 3 does not. A row whose tag
+# the store lacks (an item that did not convert) is dropped and named, and
+# the sandbox is not offered while the store lacks the player biped
+# (`mp_masterchief`, the biped slice).
 sandbox: halo3
 name: Halo 3
 prefix: 'halo3\'
-health: halo2                 # Halo 3's own health model: slice 13
-hud: halo2                    # Halo 3's own HUD: slice 13
+health: halo2                 # Halo 3's own health model: not yet
+hud: halo2                    # Halo 3's own HUD: the HUD slice
 player:
   multiplayer: { group: bipd, path: 'halo3\objects\characters\masterchief\mp_masterchief\mp_masterchief' }
   campaign:    { group: bipd, path: 'halo3\objects\characters\masterchief\mp_masterchief\mp_masterchief' }
@@ -58,3 +63,24 @@ roles:
   equipment.instant.cover:   { group: eqip, path: 'halo3\objects\equipment\instantcover_equipment\instantcover_equipment' }
   equipment.grav.lift:       { group: eqip, path: 'halo3\objects\equipment\gravlift_equipment\gravlift_equipment' }
   equipment.flare:           { group: eqip, path: 'halo3\objects\equipment\superflare_equipment\superflare_equipment' }
+  # Roles Halo 2 and Halo 1 have and Halo 3 has no item for: dropped.
+  equipment.ammo.smg:        none
+  equipment.health:          none
+  equipment.double.speed:    none
+  equipment.vision:          none
+  # Halo 3's vehicles are not converted yet: a build for this sandbox drops
+  # every placed vehicle.
+  vehicle.warthog:           none
+  vehicle.warthog.rocket:    none
+  vehicle.ghost:             none
+  vehicle.scorpion:          none
+  vehicle.banshee:           none
+  vehicle.wraith:            none
+  vehicle.turret.shade:      none
+aliases:
+  # Halo 2's and Halo 1's weapons Halo 3 has no multiplayer counterpart for.
+  weapon.plasma.cannon:  weapon.rocket.launcher
+  weapon.fuel.rod:       weapon.rocket.launcher
+  weapon.beam.rifle:     weapon.sniper
+  weapon.brute.plasma:   weapon.plasma.rifle
+  weapon.sentinel.beam:  weapon.plasma.rifle
