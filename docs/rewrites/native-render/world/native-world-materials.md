@@ -14,6 +14,27 @@ How a world material's layer-3 pass becomes a native program, and what it refuse
 
 During the BSP upload, `WorldPipelines` opens the material's archived pipeline descriptors. The compile workers build pipelines for those descriptors and for new combinations of target formats, stencil and inherited cull requested by a live view. At guest admission, `GpuWorld::prewarm_world` checks every selected cluster and placement. D3D draws that selection until all its bindings are present and its pipeline completions have crossed a frame boundary.
 
+## Shader levels
+
+A template has up to three shader levels. Retail draws each structure part at the level `0x0001bf50` picks from the part's projected size: the first level whose threshold (row `+6`) the scaled size reaches. That level's layer mask (row `+2`) says which layers list the part, and the guest's layer-3 item holds the level (`+0x15`). For `opaque\tex_bump_three_detail_blend` (Delta Halo's grass and dirt ground):
+
+| Level | Layer 1 | Layer 3 |
+|---|---|---|
+| 0 | `three_detail_blend_texture_zwrite`: base times the blended details, x2, into the accumulation target | `old_lightmap_tangentspace`: lightmap and bump times the accumulation target, x2 |
+| 1, 2 | not drawn | `lightmap_tex`: base times lightmap |
+
+The world follows the guest's level:
+
+| Step | Where |
+|---|---|
+| Compile | `material_programs` compiles each material's layer-3 pass at level 0, then at each later level whose mask draws layer 3. A later level gets its own material slot, `world::level_material` (`0x8000 \| level << 12 \| material`). A level whose mask has no layer 3 goes in `absent_levels`. |
+| Batch | `World::add_level_batches` adds a batch per level slot over the material's batch: the same draw slots, the level's program and texture groups. The relight, the sun split and the bundle bind level batches as they bind level-0 batches, so every lighting row reaches a part whatever its level. A whole-world draw leaves level batches out. |
+| Frame | `scene_extract::extract::layer_levels` reads the base layer's structure items past level 0 into `FrameScene::structure_levels`. `native_world_glue::part_levels` puts each such part in its level batch (`GpuWorld::select_unculled_at`). A part at a level with no layer 3 is dropped, and one whose level program did not compile draws level 0's (said once). |
+
+Without this, a level-1 part would draw level 0's pass over an accumulation target layer 1 never wrote for it.
+
+`h2 shader <map> <shad>` prints each level's threshold and layer mask.
+
 ## Render states
 
 `look::selected_bsp_pass_sampled` takes the record's implementation and its own render states (`pass_state`, as transparents do): depth test and write, colour writes, alpha test and cull. The 03a world passes set `COLORWRITEENABLE` (all four channels), `ALPHABLENDENABLE` 0 and `ZWRITEENABLE` 1. Some add an alpha test (`ALPHATESTENABLE`, `ALPHAREF`, `ALPHAFUNC`), and those that sample the texaccum (the `_combined` templates) set `ZFUNC` equal without depth writes.

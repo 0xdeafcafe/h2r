@@ -128,6 +128,9 @@ pub struct Ready {
     /// through, when it has pages: what a live edit of a page decodes
     /// again ([`decode_pages`]).
     lightmaps: Option<(TagId, Vec<[u32; 256]>)>,
+    /// The (material, shader level) pairs whose level has no layer-3
+    /// pass: a part the guest puts at one draws nothing in layer 3.
+    absent_levels: HashSet<(u16, u8)>,
 }
 
 impl Drop for Ready {
@@ -476,7 +479,8 @@ impl Host for Glue {
             let mut guard = ready.gpu();
             let gpu = guard.as_mut().expect("one_frame: resident world missing GPU resources");
             configure_world(gpu, depth, Some(layer_3_cull()), &stencil);
-            let mut selection = gpu.select_unculled(&parts).expect("one_frame: BSP part selection");
+            let levels = part_levels(gpu, &ready.absent_levels, scene.structure_levels_of(view), &mut parts);
+            let mut selection = gpu.select_unculled_at(&parts, &levels).expect("one_frame: BSP part selection");
             let size = native_render::frame_graph::targets::game(1).expect("world: accumulation target").size;
             gpu.select_accumulation_size(&mut selection, Some(size));
             gpu.animate_selection(&mut selection, time)
@@ -871,6 +875,10 @@ fn refresh_shaders(key: &BspKey, ready: &Ready, tags: &[u32]) -> Result<(), Stri
         let gpu = ready.gpu();
         let Some(gpu) = gpu.as_ref() else { return Ok(()) };
         let native: HashSet<u16> = affected.iter().copied().filter(|&m| gpu.material_program(m).is_some()).collect();
+        // The refresh rebuilds level 0's programs only.
+        if native.iter().any(|&m| (1..=7).any(|level| gpu.has_level(m, level))) {
+            return Err("an edited material draws at later shader levels too, which a refresh does not rebuild".into());
+        }
         let w = gpu.world();
         let world = World {
             draws: w.draws.iter().filter(|d| native.contains(&d.material)).cloned().collect(),
@@ -945,6 +953,37 @@ pub fn install() {
     crate::native_hud_glue::install();
     #[cfg(feature = "movie-player")]
     crate::movie_display_glue::install();
+}
+
+/// Each of `parts` the guest's layer-3 list puts at a shader level past
+/// the first (`levels`, `0x0001bf50`), with that level: the world draws
+/// it with the level's layer-3 pass, as retail's sorted handler does. A
+/// part at a level with no layer-3 pass (`absent`) leaves `parts`: retail
+/// draws nothing for it in layer 3. One whose level has no native
+/// program draws level 0's, said once.
+fn part_levels(
+    gpu: &GpuWorld, absent: &HashSet<(u16, u8)>, levels: &[frame_scene::StructureLevel], parts: &mut Vec<(Owner, u8)>,
+) -> HashMap<(Owner, u8), u8> {
+    let mut out = HashMap::new();
+    if levels.is_empty() {
+        return out;
+    }
+    let mut dropped = HashSet::new();
+    for l in levels {
+        let part = (l.owner, l.part);
+        let Some(material) = gpu.part_material(part) else { continue };
+        if absent.contains(&(material, l.level)) {
+            dropped.insert(part);
+        } else if gpu.has_level(material, l.level) {
+            out.insert(part, l.level);
+        } else {
+            logging::gap!((), "one_frame: BSP material {material} has no native program at shader level {}; its parts there draw level 0's pass", l.level);
+        }
+    }
+    if !dropped.is_empty() {
+        parts.retain(|p| !dropped.contains(p));
+    }
+    out
 }
 
 /// The flood supplies newly visible clusters and fully opaque rigid placements.
@@ -1722,7 +1761,12 @@ fn load_ready(
         logging::info!(target: "native_world", "{} BSP {}: {} materials name Halo 1 shader groups: {by_group:?}", key.map, key.index, h1_looks.len());
     }
     let rigid_refused = out.rigid_refused;
-    let (programs, mut stage_images, refused) = (out.programs, out.images, out.refused);
+    let (mut programs, mut stage_images, refused) = (out.programs, out.images, out.refused);
+    let (level_programs, absent_levels) = (out.level_programs, out.absent_levels);
+    if !out.level_refused.is_empty() {
+        logging::info!(target: "native_world", "{} BSP {}: shader levels past the first that do not draw natively (their parts draw level 0's pass): {:?}",
+            key.map, key.index, top_rejections(&out.level_refused));
+    }
     let accepts = |d: &WorldDraw| prepared_parts.contains(&(d.owner, d.part));
     if hooks::native_verbose() {
         log_coverage(&mut map, &world, &layer3.shaders, &native, &refused, prepared_parts.len());
@@ -1754,7 +1798,22 @@ fn load_ready(
     for draw in world.draws.iter().filter(|d| !accepts(d) && !absent_opaque.contains(&d.material)) {
         missing_opaque.entry(draw.owner).or_default().push(draw.part);
     }
-    let world = keep_draws(world, &accepts);
+    let mut world = keep_draws(world, &accepts);
+    // Each native material's later shader levels: a batch of their own
+    // over its draws, which a game view draws the parts the guest puts at
+    // that level through (`GpuWorld::select_unculled_at`).
+    let mut levels = HashMap::<u16, Vec<u8>>::new();
+    for &slot in level_programs.keys() {
+        let Some((base, level)) = native_render::world::material_level(slot) else { continue };
+        if programs.contains_key(&base) {
+            levels.entry(base).or_default().push(level);
+        }
+    }
+    for l in levels.values_mut() { l.sort_unstable(); }
+    world.add_level_batches(&levels);
+    programs.extend(level_programs.into_iter().filter(|(slot, _)| {
+        native_render::world::material_level(*slot).is_some_and(|(base, l)| levels.get(&base).is_some_and(|v| v.contains(&l)))
+    }));
     let parts = part_set(&world, &layer3.shaders);
     let mut section_parts = HashMap::<Owner, Vec<u8>>::new();
     for &(owner, part) in parts.keys() {
@@ -1904,6 +1963,7 @@ fn load_ready(
         lights: OnceLock::new(),
         loader_ended: AtomicBool::new(false),
         lightmaps: lightmap_bitmap.map(|bitmap| (bitmap, lightmap_palettes.clone())),
+        absent_levels,
     }))) {
         return Ok(());
     }
@@ -2184,6 +2244,19 @@ struct Programs {
     /// `rmsh`) and have a part the family draws, by their look (never in
     /// `programs`).
     h3_looks: HashMap<u16, native_render::h3::world::H3Look>,
+    /// Each material's layer-3 programs at the shader levels past the
+    /// first that have a layer-3 pass, by level slot
+    /// (`native_render::world::level_material`): what a part draws with
+    /// when the guest puts it at that level (`0x0001bf50`).
+    level_programs: HashMap<u16, MaterialProgram>,
+    /// The (material, level) pairs whose level draws nothing in layer 3:
+    /// the level's layer mask has no layer 3, so retail draws no layer-3
+    /// pass for a part at it.
+    absent_levels: HashSet<(u16, u8)>,
+    /// Level programs that do not translate or fit, by reason, as level
+    /// slots: a part at that level stays at level 0 (said once a frame
+    /// view meets one).
+    level_refused: Refused,
 }
 
 /// The Halo 3 lightmap bundle of the BSP whose structure checksum is
@@ -2322,6 +2395,9 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
         palettized,
         h1_looks,
         h3_looks,
+        level_programs,
+        absent_levels,
+        level_refused,
     } = &mut out;
     let placed: HashSet<u16> = world
         .draws
@@ -2348,7 +2424,13 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
     let normalization = lib.rasterizer_datum(tags::material::RASTERIZER_NORMALIZATION);
     let default_texture = lib.rasterizer_datum(tags::material::RASTERIZER_DEFAULT);
     let mut dimensions = HashMap::new();
-    for m in materials {
+    // Each material at level 0, then at each later shader level whose
+    // layer mask draws layer 3 (queued from level 0's template read): a
+    // part draws the layer-3 pass of the level the guest puts it at
+    // (`0x0001bf50`, docs/rewrites/native-render/world/native-world-materials.md,
+    // "Shader levels").
+    let mut work: std::collections::VecDeque<(u16, u8)> = materials.into_iter().map(|m| (m, 0)).collect();
+    while let Some((m, level)) = work.pop_front() {
         if !key.current() { break; }
         let mut uses_palette = false;
         let Some(&shader) = layer3.shaders.get(usize::from(m)).filter(|_| m != u16::MAX) else {
@@ -2441,18 +2523,31 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
         }
         // An animated pass compiles at clock 0 and keeps its animation,
         // sampled at the render clock each frame (`GpuWorld::animate_selection`).
-        if let Ok(instance) = lib.shader(shader)
+        if level == 0
+            && let Ok(instance) = lib.shader(shader)
             && let Ok(template) = lib.template(instance.template.id)
             && let Ok(compiled) = template.compiled()
-            && let Some(lod) = compiled.lods.first()
-            && lod.layer_mask & (1 << look::LIGHTMAP_LAYER) == 0
         {
-            absent_opaque.insert(m);
-            continue;
+            if compiled.lods.first().is_some_and(|lod| lod.layer_mask & (1 << look::LIGHTMAP_LAYER) == 0) {
+                absent_opaque.insert(m);
+                continue;
+            }
+            for (later, draws) in later_levels(&compiled.lods) {
+                match (draws, native_render::world::level_material(m, later)) {
+                    (false, _) => { absent_levels.insert((m, later)); }
+                    (true, Some(_)) => work.push_back((m, later)),
+                    (true, None) => {
+                        level_refused.entry(format!("level {later} has no material slot")).or_default().push(m);
+                    }
+                }
+            }
         }
+        // The program's slot: the material's own at level 0, else its
+        // level slot.
+        let slot = native_render::world::level_material(m, level).unwrap_or(m);
         let properties = native_render::layer_pass::instance_properties(&lib, shader);
         let implementation = layer3.implementations[usize::from(m)];
-        let selection = tags::material::PassSelection { lod: 0, layer: look::LIGHTMAP_LAYER, pass: 0, implementation };
+        let selection = tags::material::PassSelection { lod: level.into(), layer: look::LIGHTMAP_LAYER, pass: 0, implementation };
         let pass = lib.shader(shader).map_err(|e| format!("material: {e}"))
             .and_then(|s| {
                 // The flagged draw skips the bucket bind and runs the sorted
@@ -2558,6 +2653,23 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
                 Ok(p)
             });
         match compiled {
+            Ok(p) if level != 0 => {
+                // Every part of the material must fit the level's program,
+                // as it may be put at that level.
+                let fit = world.draws.iter().filter(|d| d.material == m).try_for_each(|d| {
+                    let inputs = match d.owner {
+                        Owner::Cluster(_) => Ok(p.inputs),
+                        Owner::Instance(_) => p.rigid.as_ref().map(|r| r.inputs)
+                            .ok_or_else(|| "rigid vertex program unavailable".to_owned()),
+                    };
+                    inputs.and_then(|inputs| program::part_fit(d, inputs, &p, page_ready))
+                });
+                match fit {
+                    Ok(()) => { level_programs.insert(slot, p); }
+                    Err(why) => level_refused.entry(why).or_default().push(slot),
+                }
+            }
+            Err(why) if level != 0 => level_refused.entry(why).or_default().push(slot),
             Ok(p) => {
                 let mut any = false;
                 let mut reasons = BTreeMap::<String, usize>::new();
@@ -2594,6 +2706,16 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
     }
     palettized.sort_unstable();
     out
+}
+
+/// The shader levels past the first of a template's level table, each
+/// with whether its layer mask draws layer 3 (`0x0001666d`).
+fn later_levels(lods: &[tags::shader::TemplateLod]) -> Vec<(u8, bool)> {
+    lods.iter()
+        .enumerate()
+        .skip(1)
+        .filter_map(|(i, lod)| Some((u8::try_from(i).ok()?, lod.layer_mask & (1 << look::LIGHTMAP_LAYER) != 0)))
+        .collect()
 }
 
 /// A light stage uses normalized 2D coordinates. Decode all mip levels

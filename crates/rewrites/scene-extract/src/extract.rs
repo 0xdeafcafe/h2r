@@ -135,6 +135,37 @@ pub fn layer_clusters(mem: &dyn GuestRead, layer: u32) -> Option<Vec<u16>> {
     Some(out)
 }
 
+/// The structure parts the current list's `layer` items draw at a shader
+/// level past the first, in the list's order: the item's level byte
+/// (`+0x15`), which the part walk takes from the shader's level table by
+/// the part's projected size (`0x0001bf50`). `None` when the list does
+/// not read.
+pub fn layer_levels(mem: &dyn GuestRead, layer: u32) -> Option<Vec<frame_scene::StructureLevel>> {
+    let (items, first, end) = current_list(mem)?;
+    if layer >= 32 {
+        return None;
+    }
+    let bit = 1u32 << layer;
+    let mut out = Vec::new();
+    for i in first..end {
+        let item = items.checked_add(ITEM_SIZE.checked_mul(i)?)?;
+        if mem.read_u32(item.checked_add(0x10)?)? & bit == 0 {
+            continue;
+        }
+        if is_structure_item(mem, item) != Some(true) {
+            continue;
+        }
+        let level = mem.read_u32(item.checked_add(0x14)?)?.to_le_bytes()[1];
+        if level == 0 {
+            continue;
+        }
+        if let Some((owner, part)) = structure_part(mem, item) {
+            out.push(frame_scene::StructureLevel { owner, part, level });
+        }
+    }
+    Some(out)
+}
+
 /// The current list's items: its items' base, the first and the end.
 fn current_list(mem: &dyn GuestRead) -> Option<(u32, u32, u32)> {
     let list = mem.read_u32(CURRENT_LIST)?;
