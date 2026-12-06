@@ -609,6 +609,12 @@ fn bake_one(
         if sky_fitted { "fitted" } else { "dark (no fitted radiance)" },
         path.display()
     );
+    if baked.held_footprints > 0 {
+        line.push_str(&format!(
+            "\n  {} texels' footprints drawn in to their triangle (almost no UV area for their size)",
+            baked.held_footprints
+        ));
+    }
     let misses = sky_misses.load(std::sync::atomic::Ordering::Relaxed);
     if misses > 0 {
         line.push_str(&format!(

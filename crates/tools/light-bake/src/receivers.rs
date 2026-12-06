@@ -14,7 +14,9 @@
 //! The 16 footprint positions of a texel ([`footprint`]) are not stored:
 //! they are the triangle's plane at the 4 by 4 sub-texel centres, found
 //! from the stored triangle. A texel on a chart's edge extrapolates the
-//! plane past the triangle, so its footprint stays a full texel.
+//! plane past the triangle, so its footprint stays a full texel, but no
+//! further than [`FOOTPRINT_REACH`] of the triangle: a triangle with
+//! almost no UV area draws its texels' footprints in.
 //!
 //! The mesh is plain (positions, normals, tangents, lightmap UVs, page,
 //! chart) so a disc BSP adapter can fill it later.
@@ -172,24 +174,100 @@ pub fn reference(mesh: &Mesh, page: u32, size: [u32; 2]) -> Page {
     }
 }
 
+/// How far past its triangle a footprint may reach, in barycentric units
+/// of that triangle: every footprint point keeps each barycentric
+/// coordinate at or above `-FOOTPRINT_REACH`, so it stays within about a
+/// quarter of the triangle's own size of it.
+///
+/// Without the bound a triangle that is thin in UV and not in the world
+/// (a sliver, or a thin one whose lightmap coordinates the disc's
+/// quantisation made nearly collinear) maps one texel's cell onto metres
+/// of its plane: the footprint lands inside or behind the rock around
+/// it, its rays start in solid (buried) or shadowed, and the whole
+/// triangle bakes near black.
+pub const FOOTPRINT_REACH: f32 = 0.25;
+
+/// The share of texel `(x, y)`'s full footprint its points keep, about
+/// the texel's centre, so none leaves triangle `t` by more than
+/// [`FOOTPRINT_REACH`]: 1 for a texel whose footprint stays near its
+/// triangle (a chart's edge extrapolates by under a texel), less for a
+/// texel of a triangle with almost no UV area, 0 where even the centre's
+/// barycentrics are not finite.
+pub fn footprint_scale(t: &MeshTri, size: [u32; 2], x: u32, y: u32) -> f32 {
+    let at = |fx: f32, fy: f32| {
+        [
+            (x as f32 + fx) / size[0] as f32,
+            (y as f32 + fy) / size[1] as f32,
+        ]
+    };
+    let Some(c) = bary(t, at(0.5, 0.5)).filter(|c| c.iter().all(|v| v.is_finite())) else {
+        return 0.0;
+    };
+    // Barycentrics are affine in UV: over the 4 by 4 cell centres the
+    // least of each is at a corner cell.
+    let mut s = 1.0f32;
+    for (fx, fy) in [(0.125, 0.125), (0.875, 0.125), (0.125, 0.875), (0.875, 0.875)] {
+        let Some(w) = bary(t, at(fx, fy)) else {
+            return 0.0;
+        };
+        for j in 0..3 {
+            if !w[j].is_finite() {
+                return 0.0;
+            }
+            if w[j] < -FOOTPRINT_REACH {
+                // c + s (w - c) >= -REACH, with w - c < 0.
+                let room = (c[j] + FOOTPRINT_REACH).max(0.0);
+                let fall = c[j] - w[j];
+                s = s.min(if fall > 0.0 { room / fall } else { 0.0 });
+            }
+        }
+    }
+    s.clamp(0.0, 1.0)
+}
+
 /// Footprint position `k` (`0..16`, row order) of texel `(x, y)`: the
 /// triangle's plane at the centre of the texel's `k`-th cell of a 4 by 4
-/// grid. A triangle with no UV area gives the texel's position.
+/// grid, the grid drawn in towards the texel's centre by
+/// [`footprint_scale`] where it would leave the triangle by over
+/// [`FOOTPRINT_REACH`]. The points stay affine in the cell (the GPU's
+/// paths step from the first along x and y). A triangle with no UV area,
+/// or a footprint drawn in to nothing, gives the texel's position.
 pub fn footprint_at(mesh: &Mesh, page: &Page, x: u32, y: u32, k: usize) -> V3 {
     let texel = page.at(x, y);
     if !texel.covered() {
         return texel.position;
     }
     let t = &mesh.tris[texel.tri as usize];
+    let s = footprint_scale(t, page.size, x, y);
+    if s <= 0.0 {
+        return texel.position;
+    }
     let (kx, ky) = ((k % 4) as f32, (k / 4) as f32);
+    // A full footprint takes the cell centres as they are, so a texel the
+    // bound leaves alone keeps its points bit for bit.
+    let cell = |kk: f32| if s >= 1.0 { (kk + 0.5) / 4.0 } else { 0.5 + s * ((kk + 0.5) / 4.0 - 0.5) };
     let q = [
-        (x as f32 + (kx + 0.5) / 4.0) / page.size[0] as f32,
-        (y as f32 + (ky + 0.5) / 4.0) / page.size[1] as f32,
+        (x as f32 + cell(kx)) / page.size[0] as f32,
+        (y as f32 + cell(ky)) / page.size[1] as f32,
     ];
     match bary(t, q) {
         Some(w) => blend(w, t.v[0].position, t.v[1].position, t.v[2].position),
         None => texel.position,
     }
+}
+
+/// Covered texels of `page` whose footprint [`footprint_scale`] draws in:
+/// texels of triangles with almost no UV area for their size in the world.
+pub fn held_footprints(mesh: &Mesh, page: &Page) -> usize {
+    let w = page.size[0] as usize;
+    page.texels
+        .iter()
+        .enumerate()
+        .filter(|(i, t)| {
+            t.covered()
+                && footprint_scale(&mesh.tris[t.tri as usize], page.size, (i % w) as u32, (i / w) as u32) < 1.0
+        })
+        .count()
 }
 
 /// The 16 footprint positions of texel `(x, y)`, in row order.
@@ -482,6 +560,95 @@ impl Rasteriser {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::length;
+
+    /// Barycentrics of `p` in triangle `t`'s world positions, in the
+    /// plane `z = 0` the tests' triangles lie in.
+    fn world_bary(t: &MeshTri, p: V3) -> [f32; 3] {
+        let [a, b, c] = t.v.map(|v| v.position);
+        let det = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+        let w1 = ((p[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (p[1] - a[1])) / det;
+        let w2 = ((b[0] - a[0]) * (p[1] - a[1]) - (p[0] - a[0]) * (b[1] - a[1])) / det;
+        [1.0 - w1 - w2, w1, w2]
+    }
+
+    /// The defect class read as Uprising's black wedges: a triangle 20 units
+    /// across in the world but under a texel across in UV (its lightmap
+    /// coordinates nearly collinear) mapped a texel's cell onto tens of
+    /// units of its plane, so the footprint left the triangle by many
+    /// times its size, into the rock around it. The footprint is drawn in
+    /// to stay within [`FOOTPRINT_REACH`] of the triangle, and stays affine
+    /// in the cell (the GPU's paths step from the first point).
+    #[test]
+    fn a_sliver_in_uv_keeps_its_footprint_near_its_triangle() {
+        let v = |position: V3, uv: [f32; 2]| Vertex {
+            position,
+            normal: [0.0, 0.0, 1.0],
+            tangent: [1.0, 0.0, 0.0, 1.0],
+            uv,
+        };
+        // Row 8's centres are at v = 0.53125; the sliver spans v = 0.525
+        // to 0.5375 (a fifth of a texel), over 20 units in the world.
+        let tri = MeshTri {
+            v: [
+                v([0.0, 0.0, 0.0], [0.1, 0.525]),
+                v([10.0, 0.0, 0.0], [0.9, 0.525]),
+                v([5.0, 20.0, 0.0], [0.5, 0.5375]),
+            ],
+            page: 0,
+            chart: 0,
+        };
+        let mesh = Mesh { tris: vec![tri] };
+        let page = reference(&mesh, 0, [16, 16]);
+        let (x, y) = (8, 8);
+        assert!(page.at(x, y).covered());
+        // The full footprint's first corner is 1.4 triangles below the
+        // sliver's long edge: 27 units off the surface the texel shows.
+        let full = bary(&mesh.tris[0], [(8.0 + 0.125) / 16.0, (8.0 + 0.125) / 16.0]).unwrap();
+        assert!(full.iter().any(|&w| w < -1.0), "the unbounded corner {full:?}");
+        let s = footprint_scale(&mesh.tris[0], page.size, x, y);
+        assert!(s > 0.0 && s < 1.0, "scale {s}");
+        assert!(held_footprints(&mesh, &page) > 0);
+        let f = footprint(&mesh, &page, x, y);
+        for (k, p) in f.iter().enumerate() {
+            let w = world_bary(&mesh.tris[0], *p);
+            assert!(
+                w.iter().all(|&w| w >= -FOOTPRINT_REACH - 1e-3),
+                "point {k} at {p:?}: barycentrics {w:?}"
+            );
+        }
+        // Affine in the cell: corner plus steps along x and y.
+        let (du, dv) = (sub(f[1], f[0]), sub(f[4], f[0]));
+        for (k, p) in f.iter().enumerate() {
+            let want = add(f[0], add(scale(du, (k % 4) as f32), scale(dv, (k / 4) as f32)));
+            assert!(length(sub(*p, want)) < 1e-3, "point {k}: {p:?} against {want:?}");
+        }
+    }
+
+    /// Triangles many texels across keep every footprint whole, a chart's
+    /// edge texels included: the bound changes nothing there.
+    #[test]
+    fn a_wide_triangle_keeps_its_full_footprint() {
+        let mesh = Mesh {
+            tris: quad_pair(0, 5, 0.0),
+        };
+        let page = reference(&mesh, 0, [16, 16]);
+        assert!(page.covered() > 50);
+        assert_eq!(held_footprints(&mesh, &page), 0);
+        // Texels on the diagonal still reach past their triangle into the
+        // other, as a full footprint does.
+        let reaching = (0..16u32)
+            .flat_map(|y| (0..16u32).map(move |x| (x, y)))
+            .filter(|&(x, y)| page.at(x, y).covered())
+            .filter(|&(x, y)| {
+                let t = &mesh.tris[page.at(x, y).tri as usize];
+                footprint(&mesh, &page, x, y)
+                    .iter()
+                    .any(|p| world_bary(t, *p).iter().any(|&w| w < 0.0))
+            })
+            .count();
+        assert!(reaching > 0);
+    }
 
     /// A floor quad pair (two triangles) at `z = height`, its UVs a
     /// rectangle off the texel grid so no texel centre sits on an edge or
