@@ -39,6 +39,12 @@ pub struct ObjectFacts {
     /// The level is a Halo 1 conversion, so the light build takes Halo 1's
     /// arm (`engine::render::object_lighting::light::halo1_level`).
     pub halo1_lighting: bool,
+    /// Body `+0xd0`: the active structure's light the object takes in
+    /// place of a sample; `u16::MAX` for none.
+    pub structure_light: u16,
+    /// Body `+0xc1` bit 0: the body holds its sample, so a lit record is
+    /// not sampled again (`0x0003dfe0`'s `Held`).
+    pub holds_sample: bool,
 }
 
 /// Words of the scene block's lights (`0x54` bytes from `+0x1c`).
@@ -125,6 +131,8 @@ pub fn object_facts(m: &dyn GuestMemory, handle: u32) -> std::result::Result<Obj
             placement: m.u16(at(body, 0x1a)?)? as i16,
             scene_lights: scene_lights(m),
             halo1_lighting: engine::render::object_lighting::light::halo1_level(m),
+            structure_light: m.u16(at(body, 0xd0)?)?,
+            holds_sample: m.u8(at(body, 0xc1)?)? & 1 != 0,
         })
     };
     read().map_err(|why| match why {

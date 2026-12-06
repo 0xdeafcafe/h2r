@@ -344,6 +344,8 @@ A root whose saved palette the setup reuses this frame is not refreshed, as reta
 
 The pass and `frame_models` take an object's fade at the same distance, so a root the frame path draws past retail's disappear distance is sampled there too. A drawn root the pass skipped keeps its old sample, which its refresh finds due (`SampleDue`): the frame path draws it with that sample while it retries, and refuses only a root never sampled.
 
+A still object keeps its sample (a new one needs a move), so a sample taken under one light would stay when the light the samples read changes: our bundle installed or removed at a BSP load, or the Lightmaps row moved between Retail and Rebaked (`engine::sim_lightmap::bundle::state`). The pass watches that state (`bundle::Epoch`, `light_pass::EPOCH`) and, once it changes, forgets each record sampled before the change as it reaches it (`refresh::forget_before`: `+2` clear, `+8` -1), so `0x0003dfe0` samples it again as retail's first sample and copies it whole. Under the Retail row with no bundle the state never changes and the pass is retail's. Test: `refresh::tests::a_sample_from_before_the_epoch_is_taken_again`.
+
 The pass ends as retail's setup does for each object it draws, with `0x0004bac2`: the record that names the object gets the frame as its last-used frame (`+0xc`, `stamp_used`). The staged setup's own writes are not kept, so the pass makes the stamp. The next frame's `0x0003dfe0` then finds the record used the frame before (`+0xc` at most 1 behind), and a lit record blends rather than copies.
 
 ```text
