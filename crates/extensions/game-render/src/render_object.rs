@@ -190,7 +190,44 @@ fn part_json(p: &frame_scene::PartDraw, shaders: Shaders<'_>) -> Value {
 /// read). A cinematic-lit object (body `+4` bit 24) takes the scene block's
 /// lights instead of a sample, so the lighting's `+0x10..+0x64` must equal
 /// the block's `+0x1c..+0x70`: `scene_block_copied` says whether it does.
-fn lighting_stage(f: &ObjectFacts, lighting: Option<&frame_scene::Lighting>) -> RenderObjectStage {
+/// The object's last lighting sample, step by step
+/// (`engine::sim_lightmap::object::trace`): where its rays went and why
+/// the sample fell back, for an object lit grey by the default lighting.
+fn ray_json(t: &engine::sim_lightmap::object::trace::Trace) -> serde_json::Value {
+    let colour = |c: Option<u32>| c.map(|c| [16, 8, 0].map(|s| ((c >> s) & 0xff) as f32 / 255.0));
+    let rays: Vec<_> = t
+        .rays
+        .iter()
+        .map(|r| {
+            let queries: Vec<_> = r
+                .queries
+                .iter()
+                .map(|q| {
+                    json!({
+                        "hit": q.hit,
+                        "object": q.object.map(|o| format!("{o:#010x}")),
+                        "structure": q.structure.as_ref().map(|s| json!({
+                            "kind": s.kind, "leaf": s.leaf, "plane": s.plane, "cluster": s.cluster,
+                            "run_count": s.count, "section_resident": s.section,
+                            "plane_matches": s.plane_matches, "triangle": s.triangle,
+                        })),
+                    })
+                })
+                .collect();
+            json!({
+                "queries": queries, "resolved": r.resolved, "sampler": r.sampler,
+                "light": colour(r.light), "albedo": colour(r.albedo),
+            })
+        })
+        .collect();
+    json!({"unlit": t.unlit, "rays": rays, "sky": t.sky, "sampled": t.sampled, "reason": t.reason()})
+}
+
+fn lighting_stage(
+    f: &ObjectFacts,
+    lighting: Option<&frame_scene::Lighting>,
+    ray: Option<&engine::sim_lightmap::object::trace::Trace>,
+) -> RenderObjectStage {
     let cinematic = f.body_flags & CINEMATIC_LIGHTING != 0;
     let scene = f.scene_lights;
     let scene_json = scene.map(|w| {
@@ -249,6 +286,7 @@ fn lighting_stage(f: &ObjectFacts, lighting: Option<&frame_scene::Lighting>) -> 
             "sample": floats(&[l.word(0x1c), l.word(0x20), l.word(0x24)]),
             "colour_count": count, "implementation_byte": l.implementation_byte(), "colour_slots": slots,
             "scene_block": scene_json, "scene_block_copied": copied,
+            "ray": ray.map(ray_json),
             // A Dynamic view scales the direct part of the record by the live sun's
             // shadow (`native_render::sun_world`): an object the sun's map does not
             // light (a cinematic's) then loses that share.
@@ -517,7 +555,8 @@ fn explain_view(
 
     // lighting
     if let Some(f) = &facts {
-        stages.push(lighting_stage(f, instance.and_then(|i| i.lighting.as_ref())));
+        let ray = engine::sim_lightmap::object::trace::last(handle);
+        stages.push(lighting_stage(f, instance.and_then(|i| i.lighting.as_ref()), ray.as_ref()));
     }
 
     // outcome
@@ -720,7 +759,7 @@ mod tests {
         // The lighting's +0x10.. is the block's +0x1c..
         let words: Vec<(u32, f32)> = (0..SCENE_LIGHT_WORDS as u32).map(|i| (0x10 + 4 * i, i as f32 + 1.0)).collect();
         let l = lit(&words);
-        let s = lighting_stage(&f, Some(&l));
+        let s = lighting_stage(&f, Some(&l), None);
         assert_eq!(s.verdict, "info");
         assert_eq!(s.data["cinematic"], json!(true));
         assert_eq!(s.data["source"], json!("scene_block"));
@@ -731,12 +770,12 @@ mod tests {
         assert_eq!(s.data["sample_point"], json!([10.0, 2.0, 1.0]));
         assert!(!s.detail.contains("black") && !s.detail.contains("NOT"));
         // A lighting the scene block did not reach, all zero, is named.
-        let s = lighting_stage(&f, Some(&lit(&[])));
+        let s = lighting_stage(&f, Some(&lit(&[])), None);
         assert_eq!(s.data["scene_block_copied"], json!(false));
         assert!(s.detail.contains("NOT the scene block's lights"), "{}", s.detail);
         assert!(s.detail.contains("draws black"), "{}", s.detail);
         // No lighting on the instance is unknown, not a guess.
-        assert_eq!(lighting_stage(&f, None).verdict, "unknown");
+        assert_eq!(lighting_stage(&f, None, None).verdict, "unknown");
     }
 
     /// The parts stage names each part's shader and template and the
