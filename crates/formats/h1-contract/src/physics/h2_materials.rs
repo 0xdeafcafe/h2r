@@ -84,10 +84,19 @@ pub const H2_MATERIAL_TYPES: &[(&str, u16)] = &[
 ];
 
 /// The Halo 1 type of the Halo 2 global material `name`, `None` when no
-/// row matches.
+/// row matches. A keyword matches whole `_`-separated words of the name
+/// (`metal_thin` in `hard_metal_thin_hum`), so `thin` is not found inside
+/// `something`.
 pub fn h1_type(name: &str) -> Option<u16> {
     let name = name.to_ascii_lowercase();
-    H2_MATERIAL_TYPES.iter().find(|(key, _)| name.contains(key)).map(|&(_, t)| t)
+    let words: Vec<&str> = name.split('_').collect();
+    H2_MATERIAL_TYPES
+        .iter()
+        .find(|(key, _)| {
+            let key: Vec<&str> = key.split('_').collect();
+            words.windows(key.len()).any(|w| w == key.as_slice())
+        })
+        .map(|&(_, t)| t)
 }
 
 #[cfg(test)]
