@@ -158,7 +158,18 @@ fn disc_guardian_up_facing_texels_have_finite_non_zero_irradiance() {
     let page = &l.bundle.sh_pages[0];
     let (mut tried, mut lit) = (0, 0);
     for s in &c.sections[..c.source_clusters] {
-        for v in &s.vertices {
+        // Only the vertices of parts whose material reads the page: an
+        // instance lit per vertex is baked into its cluster's section, and
+        // its vertices' coordinates name texels of the stream atlas.
+        let mut on_page = vec![false; s.vertices.len()];
+        for p in &s.parts {
+            if matches!(c.materials[p.material as usize].chart, crate::shader::Chart::Page(_)) {
+                for &i in &s.indices[p.first as usize..(p.first + p.count) as usize] {
+                    on_page[i as usize] = true;
+                }
+            }
+        }
+        for (v, _) in s.vertices.iter().zip(&on_page).filter(|(_, page)| **page) {
             let n = unpack_normal(v.frame[0]);
             if n[2] < 0.9 || v.lightmap == [0.0, 0.0] {
                 continue;
