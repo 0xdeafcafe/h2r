@@ -51,7 +51,7 @@ fn store_of(app: &App, p: &P) -> Result<PathBuf, agent_proto::RpcError> {
 /// The level's kind in the store: `None` when the store has no Halo 1
 /// level of that stem.
 fn kind_in(store: &std::path::Path, level: &str) -> Option<LevelKind> {
-    let l = workspace::level_sandbox::level_ref(store, level).ok()?;
+    let l = workspace::level_sandbox::level_ref(store, &workspace::card::halo1_level(level)).ok()?;
     l.halo1.as_ref()?;
     Some(match l.cache_type {
         map::CacheType::Campaign => LevelKind::Campaign,

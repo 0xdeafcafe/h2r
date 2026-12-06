@@ -390,13 +390,21 @@ pub fn resolved_sandboxes(store: &Path, set: &[Loaded]) -> Result<Resolved, Stri
 
 /// What a card renders: level `level` of the store at `store` built under
 /// its native sandbox from the set's tables, and its kind.
+/// A card's level as the store's Halo 1 entry: cards are Halo 1's, and a
+/// bare stem a retail map also has (`beavercreek`) would read the retail
+/// manifest (docs/apps/app/level-boot.md, "A name the disc and the store
+/// both have").
+pub fn halo1_level(level: &str) -> String {
+    if h1store::key::split_qualified(level).is_some() { level.to_owned() } else { format!("halo1/{level}") }
+}
+
 pub fn build_native(
     store: &Path,
     set: &[Loaded],
     level: &str,
 ) -> Result<(BuiltFile, Option<LevelKind>), String> {
     let sandboxes = resolved_sandboxes(store, set)?;
-    let l = level_ref(store, level)?;
+    let l = level_ref(store, &halo1_level(level))?;
     let target = target_of(NATIVE, &l, &sandboxes)?;
     let kind = l.halo1.is_some().then_some(match l.cache_type {
         map::CacheType::Campaign => LevelKind::Campaign,
