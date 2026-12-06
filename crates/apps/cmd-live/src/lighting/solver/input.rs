@@ -1,6 +1,8 @@
 //! The pages and vertex colours the structure draw actually binds. A page
-//! is keyed by both image and palette. The BSP's first lightmap group owns
-//! those bindings (docs/rewrites/native-render/world/native-world.md, "What a world pass reads").
+//! is keyed by both image and palette: a P8 page by its palette, a colour
+//! page (render info palette `-1`, the converted Halo 1 pages) by none, as
+//! `native_render::load::decode_lightmap` reads them. The BSP's first
+//! lightmap group owns those bindings (docs/rewrites/native-render/world/native-world.md, "What a world pass reads").
 use super::{
     Raw,
     solve::{Triangle, Vertex},
@@ -37,7 +39,8 @@ pub(super) struct Inputs {
 pub(super) struct Page {
     pub group: usize,
     pub image: usize,
-    pub palette: usize,
+    /// The group's palette of a P8 page; `None` for a colour page.
+    pub palette: Option<usize>,
     pub triangles: Vec<Triangle>,
     pub mips: Vec<Mip>,
 }
@@ -136,22 +139,44 @@ impl Mesh {
     }
 }
 
-type PageKey = (usize, usize);
+/// A page's image in the group's bitmap and its palette (`None`: a colour
+/// page).
+type PageKey = (usize, Option<usize>);
 
+/// The page a render info binds: none for image `-1` (unlit), a colour page
+/// for palette `-1` (`native_render::load`'s `key`).
 fn page_key(r: &LightmapRenderInfo) -> Result<Option<PageKey>> {
     ensure!(
         r.bitmap_index >= -1 && r.palette_index >= -1,
         "bad lightmap render info {r:?}"
     );
-    Ok((r.bitmap_index >= 0 && r.palette_index >= 0)
-        .then_some((r.bitmap_index as usize, r.palette_index as usize)))
+    Ok((r.bitmap_index >= 0).then(|| {
+        (
+            r.bitmap_index as usize,
+            (r.palette_index >= 0).then_some(r.palette_index as usize),
+        )
+    }))
 }
 
-fn mips(image: &tags::Image, palette: &[u32; 256], files: &mut ResourceFiles) -> Result<Vec<Mip>> {
-    ensure!(
-        image.format == PixelFormat::P8 && image.kind == TextureKind::D2,
-        "expected a 2D P8 lightmap"
-    );
+/// A page's levels: a P8 page expanded through `palette`, a colour page
+/// (`Rgb565`, `Argb8888`, `Xrgb8888`: the converted Halo 1 pages) as it
+/// decodes. A P8 page with no palette, or a colour page with one, is
+/// refused: the render info and the bitmap disagree.
+fn mips(
+    image: &tags::Image,
+    palette: Option<&[u32; 256]>,
+    files: &mut ResourceFiles,
+) -> Result<Vec<Mip>> {
+    use PixelFormat as F;
+    ensure!(image.kind == TextureKind::D2, "expected a 2D lightmap");
+    match (image.format, palette) {
+        (F::P8, Some(_)) | (F::Rgb565 | F::Argb8888 | F::Xrgb8888, None) => {}
+        (F::P8, None) => anyhow::bail!("a P8 lightmap page with palette -1"),
+        (f @ (F::Rgb565 | F::Argb8888 | F::Xrgb8888), Some(_)) => {
+            anyhow::bail!("a {f:?} colour lightmap page with a palette")
+        }
+        (f, _) => anyhow::bail!("unsupported lightmap format {f:?}"),
+    }
     let chain = assets::decode_image(image, files)?;
     ensure!(
         chain.size_matches() && chain.lod == 0,
@@ -171,7 +196,11 @@ fn mips(image: &tags::Image, palette: &[u32; 256], files: &mut ResourceFiles) ->
                 .0
                 .iter()
                 .map(|p| {
-                    let [r, g, b, a] = palette_rgba(palette, p[0]);
+                    // P8 decodes as L8: the index in every channel.
+                    let [r, g, b, a] = match palette {
+                        Some(palette) => palette_rgba(palette, p[0]),
+                        None => *p,
+                    };
                     ([r, g, b], a)
                 })
                 .unzip();
@@ -360,18 +389,18 @@ pub(super) fn load<R: Read + Seek>(
         inputs.warnings.push(format!("{} placement receiver samples fell outside a classified collision leaf. Their contribution stays in retail.", unknown.get()));
     }
     for ((image, palette), triangles) in charts {
+        let entries = palette
+            .map(|p| group.palettes.get(p).context("lightmap palette out of range"))
+            .transpose()?;
         let levels = mips(
             bitmap
                 .images
                 .get(image)
                 .context("lightmap image out of range")?,
-            group
-                .palettes
-                .get(palette)
-                .context("lightmap palette out of range")?,
+            entries,
             files,
         )
-        .with_context(|| format!("image {image}, palette {palette}"))?;
+        .with_context(|| format!("image {image}, palette {palette:?}"))?;
         inputs.pages.push(Page {
             group: 0,
             image,
@@ -573,7 +602,7 @@ mod tests {
         let mut palette = [0; 256];
         palette[1] = 0xa1b2_c3d4;
         palette[2] = 0x1020_3040;
-        let levels = mips(&image, &palette, &mut files).unwrap();
+        let levels = mips(&image, Some(&palette), &mut files).unwrap();
         assert_eq!(levels.len(), 2);
         assert_eq!(levels[0].retail[1], [0xb2, 0xc3, 0xd4]);
         assert_eq!(levels[0].alpha[1], 0xa1);
@@ -585,8 +614,67 @@ mod tests {
         assert_eq!(levels[1].alpha, [0x10]);
         palette[2] = 0xff00_ff00;
         assert_eq!(
-            mips(&image, &palette, &mut files).unwrap()[1].retail,
+            mips(&image, Some(&palette), &mut files).unwrap()[1].retail,
             [[0, 255, 0]]
         );
+        // A P8 page bound with palette -1 disagrees with its bitmap.
+        assert!(mips(&image, None, &mut files).is_err());
+    }
+
+    /// The converted Halo 1 pages are colour pages, bound with palette -1:
+    /// each is a page of its own, keyed by its image alone. Retail's P8
+    /// pages keep their palette; image -1 is unlit.
+    #[test]
+    fn a_render_info_with_palette_minus_one_binds_a_colour_page() {
+        let info = |bitmap_index, palette_index| LightmapRenderInfo {
+            bitmap_index,
+            palette_index,
+            unknown_3: 0,
+        };
+        assert_eq!(page_key(&info(3, -1)).unwrap(), Some((3, None)));
+        assert_eq!(page_key(&info(3, 2)).unwrap(), Some((3, Some(2))));
+        assert_eq!(page_key(&info(-1, -1)).unwrap(), None);
+        assert_eq!(page_key(&info(-1, 2)).unwrap(), None);
+        assert!(page_key(&info(-2, 0)).is_err());
+    }
+
+    /// A colour page's texels are its retail light as they decode, with
+    /// no palette; given one, the page is refused.
+    #[test]
+    fn a_colour_page_reads_its_texels_direct() {
+        let mut wire = BitmapImage::decode(&[0; BitmapImage::SIZE]).unwrap();
+        wire.flags = Flags16(8);
+        let image = tags::Image {
+            wire,
+            format: PixelFormat::Argb8888,
+            kind: TextureKind::D2,
+            dimensions: [2, 2, 1],
+            mip_count: 0,
+            low_detail: None,
+            lods: [
+                Some(tags::ResourceRange {
+                    pointer: RawPointer {
+                        file: ResourceFile::Local,
+                        offset: 0,
+                    },
+                    size: 128,
+                }),
+                None,
+                None,
+            ],
+        };
+        let mut files = ResourceFiles::new();
+        // A8R8G8B8 texels are stored B, G, R, A; every texel alike, so
+        // the swizzle does not matter.
+        let mut bytes = vec![0; 128];
+        for t in bytes[..16].chunks_exact_mut(4) {
+            t.copy_from_slice(&[0x30, 0x20, 0x10, 0xff]);
+        }
+        files.set_bytes(ResourceFile::Local, bytes.into());
+        let levels = mips(&image, None, &mut files).unwrap();
+        assert_eq!((levels[0].level, levels[0].width, levels[0].height), (0, 2, 2));
+        assert_eq!(levels[0].retail, [[0x10, 0x20, 0x30]; 4]);
+        assert_eq!(levels[0].alpha, [0xff; 4]);
+        assert!(mips(&image, Some(&[0; 256]), &mut files).is_err());
     }
 }
