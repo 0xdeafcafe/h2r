@@ -46,7 +46,6 @@ pub(crate) fn install(b: &mut Builder) {
         (0x0010_5c20, "weapon-slot-clear"),
         (0x0003_0bf0, "vector-normalise"),
         (0x0016_8ae0, "collision-filter"),
-        (0x001d_de10, "collision-bsp-search"),
         (0x0024_5aa0, "collision-instance-search"),
         (0x0016_a0a0, "collision-cluster-test"),
         (0x0016_a280, "collision-object-list-test"),
@@ -70,6 +69,7 @@ pub(crate) fn install(b: &mut Builder) {
     b.calls_guest(&points::COLLISION_PLACEMENT_TEST);
     b.calls_guest(&points::COLLISION_GEOMETRY_TEST);
     b.calls_guest(&points::COLLISION_VECTOR_TEST);
+    b.calls_guest(&points::COLLISION_VOLUME_SEARCH);
     let ports: [(&'static points::Point, fn(&mut CpuAbi, &mut ExecCtx, u32) -> Result<TransferAbi, GuestFault>); 11] = [
         (&points::WEAPON_SELECTION_MAP, selection_map),
         (&points::WEAPON_SELECTION_INDEX, selection_index),

@@ -91,8 +91,8 @@ Two facts from the stacks shape the order of work:
   and weapons at once.
 
 No campaign census exists yet. `1ddea0` (BSP volume query) and `16a8e0`
-(sphere contact query) have zero samples on Waterworks and are left guest
-until the phase 0 census says otherwise (slice S9).
+(sphere contact query) have zero samples on Waterworks; both run as
+register-exact ports ([collision-queries.md](collision-queries.md)).
 
 ## 3. Crates and modules
 

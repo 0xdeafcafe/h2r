@@ -171,6 +171,46 @@ runs inline from its two callers with the return address pushed and popped.
 | `0x1deed0` | `COLLISION_LIST_PRUNE` | none | `lists::prune` |
 | `0x1defb0` | `COLLISION_LIST_COUNT` | `eax` head; `ax` | `lists::count` |
 
+### Volume search
+
+The volume query `0x16a440` (and the lifted `0xbf510`) find the structure
+BSP's leaves, surfaces and edges near a sphere with `0x1dde10`. It and its
+3D-tree walk `0x1ddea0` are register-exact bodies in
+`sim-collision/src/bsp/abi/volume_search.rs` and `volume_tree.rs`,
+installed by `sim-bridge/src/collision_lists.rs`; their cases are in
+`engine/tests/sim_collision_differential/volume_search.rs`, with the
+plane-tree walk `0x1de220` as a stand-in.
+
+| Entry | Point | ABI | Body |
+|---|---|---|---|
+| `0x1dde10` | `COLLISION_VOLUME_SEARCH` | `eax` BSP, `cx` breakable count, `edx` breakable mask, `esi` result; stack: centre, radius; `eax`, `ret 8`; calls `0x1ddea0` | `volume_search` |
+| `0x1ddea0` | `COLLISION_VOLUME_TREE` | stack: context, child word; `ret 8`; calls itself and `0x1de220` | `volume_tree` |
+
+```
+0x1dde10  context on its frame: +0 BSP, +4 count, +8 mask, +0xc centre,
+          +0x10 radius, +0x14 result, +0x18 plane count, +0x21f stop = 0
+          result counts +0, +0x404, +0x808 and +0xc0c (leaves) = 0
+  0x1ddea0(context, 0)
+    node, sphere on both sides: record plane | 0x8000, walk child +2;
+                                record plane,          walk child +5
+    node, one side:             walk that child
+    leaf: list it (+0xc10, at most 256); for each 2D reference
+          first() .. first() + count whose plane word is recorded:
+          axis, side, projected centre -> +0x21c..+0x227; 0x1de220
+  eax = any of result +0, +0x404, +0x808 > 0
+```
+
+The walk reads a leaf's first 2D reference with `bsp::Leaf::first()`:
+the `u16` at `+2` and bits 16 to 22 from the flags byte's bits 1 to 7
+([collision.md](../../formats/tags/collision.md#bsp-element-0x44-bytes), "Wide leaves"). Retail
+leaves keep those bits clear, so on retail data this is retail's `movzx
+ebx, word [edi+2]`; a converted BSP past 65,535 references (Halo 3's
+Valhalla) gets its whole reference. `bsp::abi::volume_tests` runs the
+search on a leaf whose reference is 70,000. SSE runs under the guest's
+MXCSR and the `fld`/`fabs`/`fstp`/`fcomip` axis pick on the guest's x87
+state (`replay::Fpu`); an environment off that model is a named
+`unimplemented!`.
+
 ### Entry B
 
 The guest saves EDI, then reads the `u16` at `0x4686c4` (the active structure BSP index).

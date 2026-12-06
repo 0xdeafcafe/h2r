@@ -139,3 +139,25 @@ impl Fpu {
         Self::done(fp::st_st(&mut self.0, 0, true), "fstp st(0)");
     }
 }
+
+/// The instructions of the `0x1ddea0` volume tree's leaf references.
+impl Fpu {
+    /// `fstp dword [m]` of ST(0): the bits to store; pops.
+    pub fn fstp32_store(&mut self) -> u32 {
+        let (code, store) = fp::st_f32(&self.0, 0);
+        Self::done(code, "fstp dword");
+        fp::store_commit(&mut self.0, store.status, true);
+        store.value
+    }
+
+    /// `fcomip st, st(1)`: the (ZF, PF, CF) it leaves in EFLAGS.
+    pub fn fcomip_flags(&mut self) -> (bool, bool, bool) {
+        let r = fp::cmp(&mut self.0, 0, x87::abi::src_kind::ST, 1, 1, true);
+        Self::done(r, "fcomip");
+        (
+            r & x87::abi::EFL_ZF != 0,
+            r & x87::abi::EFL_PF != 0,
+            r & x87::abi::EFL_CF != 0,
+        )
+    }
+}

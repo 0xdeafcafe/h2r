@@ -7,10 +7,17 @@
 //! the installer's panic. C and D replay scratch registers and frame bytes
 //! on selected exits; their other paths commit the kernel's writes and
 //! return values.
+//!
+//! [`volume_search`] and [`volume_tree`] are register-level ports of the
+//! volume search `0x1dde10` and its sphere walk `0x1ddea0`.
 pub mod crossing;
 mod point;
 pub mod parity;
 pub mod straight;
+pub mod volume_search;
+pub mod volume_tree;
+#[cfg(test)]
+mod volume_tests;
 
 pub use point::{location, point_to_leaf};
 

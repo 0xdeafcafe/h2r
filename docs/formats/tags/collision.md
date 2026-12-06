@@ -160,9 +160,9 @@ first = u16 at +2 | (flags >> 1) << 16      up to 2^23 - 1
 
 `tags::collision::leaf_first` and `leaf_bytes` read and write it, and
 `Leaf::first_ref` holds the whole value; `sim_collision::bsp::Leaf::first`
-reads it in the Rust queries. The lifted `0x001ddea0` (sphere and volume
-query, reached through `0x001dde10`) reads the `u16` only, so on such a
-BSP its reference runs past 65,535 are wrong.
+reads it in the Rust queries, including the sphere walk `0x001ddea0`
+of the volume search `0x001dde10`
+([collision-queries.md](../../rewrites/sim-collision/collision-queries.md#volume-search)).
 
 Names `back`/`front`, `left`/`right` and `forward`/`reverse` describe what the
 engine does with them (child chosen when the point is on the negative/positive
