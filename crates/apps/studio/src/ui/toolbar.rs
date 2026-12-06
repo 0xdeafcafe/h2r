@@ -194,6 +194,12 @@ pub(super) fn draw(
         ui.same_line();
     }
     if let Some(_popup) = super::controls::menu(ui, "More", "toolbar-more", "Additional viewport tools") {
+        if app.loaded_halo1().is_none()
+            && let Some(map) = crate::app::places::here_map(app)
+            && ui.menu_item("New map tag…###new-map-tag")
+        {
+            super::new_tag::open(app, crate::app::assets::NewTagScope::Map(map));
+        }
         for tool in Tool::ALL.into_iter().filter(|tool| !common.contains(tool) && !extra.contains(tool)) {
             draw_tool(ui, app, viewport, actions, hint, tool);
             if !matches!(tool, Tool::Place | Tool::Show | Tool::Blockout | Tool::BlockoutBrush | Tool::BlockoutCut) {

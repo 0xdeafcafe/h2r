@@ -122,21 +122,23 @@ rule:
 
 ### Colours
 
-**What the user does.** Every colour field shows a swatch and its
-stored numbers (three or four floats, or the packed word in hex), and a
-click on the swatch opens the picker dialog: a saturation and value
-square, a hue bar, an alpha bar over a checkerboard when the field has
-alpha, RGB, HSV and hex entry, the value in the file beside the new one
-(the picker's reference colour, and both as `#aarrggbb` under it), a row
-of recent colours and a saved palette (**Save colour**, **Remove from
-saved**; a click on either row applies that colour). The swatch's
-right-click menu has **Copy** and **Paste**, which carry a `#aarrggbb`
-string between any two colour fields, converting form: a form without
-alpha drops it, and an `hdr_rgb` field keeps its intensity. A drag is one
-undo step and puts the colour at the head of the recent row. The recent
-colours (12) and the saved palette (24) are `fields::Settings`, saved
-with the layout as `RecentColour=` and `SavedColour=` lines of the
-`[Studio][Tags]` ini section; the copied colour is not saved.
+Every colour field shows a swatch and its stored values. Float
+channels are labelled **R**, **G**, **B**, and **A** when present.
+Packed values are shown in hex. Click the swatch to open the picker,
+which has a saturation and value square, a hue bar, an alpha bar over
+a checkerboard when the field has alpha, RGB, HSV and hex entry, the
+original and current values as `#aarrggbb`.
+
+Click a recent or saved swatch to apply it. **Save colour** adds a
+swatch to the palette and **Remove from saved** removes it. In the
+swatch's right-click menu, **Copy** and **Paste** carry a `#aarrggbb`
+string between colour fields. A form without alpha drops that channel
+and an `hdr_rgb` field keeps its intensity.
+
+Each drag in the picker creates one undo step and adds the result to
+recent colours. The 12 recent colours and 24 saved colours in
+`fields::Settings` persist as `RecentColour=` and `SavedColour=` lines
+of the `[Studio][Tags]` layout section.
 
 The code is `fields::colour` (`crates/apps/studio/src/fields/colour.rs`):
 `form` (a field's form), `decode` and `encode` (stored bytes and the

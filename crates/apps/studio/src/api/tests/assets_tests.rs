@@ -117,6 +117,64 @@ fn paths(v: &Value) -> Vec<String> {
 }
 
 #[test]
+fn new_tag_uses_schema_defaults_and_keeps_context_through_package_choice() {
+    use crate::app::assets::{CreateAsset, NewTagScope};
+    use crate::app::{Action, Doc, EditChoice};
+    use content::package::{MapScope, Maps};
+
+    let (t, mut app, _) = setup("assets-new-tag");
+    let dir = t.path("data/packages/kit-test");
+    let requests = [
+        (NewTagScope::Repository, FourCC(*b"ligh"), "levels/test_light", Maps::default()),
+        (NewTagScope::Map("alpha".into()), FourCC(*b"ligh"), "levels/alpha/light", Maps::Names(vec!["alpha".into()])),
+        (NewTagScope::Screens, FourCC(*b"wgit"), "ui/screens/test", Maps::Scope(MapScope::Mainmenu)),
+        (NewTagScope::Hud("beta".into()), FourCC(*b"nhdt"), "ui/hud/test", Maps::Names(vec!["beta".into()])),
+    ];
+    for (scope, group, path, expected_maps) in requests {
+        assert!(scope.groups().any(|g| g == group));
+        app.dispatch(Action::CreateAsset(CreateAsset::Tag { group, path: path.into(), maps: scope.maps() }));
+        if app.edits.picker.is_some() {
+            assert!(app.front_doc().is_none());
+            app.dispatch(Action::ChooseEditTarget(EditChoice::Existing("kit-test".into())));
+        }
+        let doc = app.front_doc().unwrap();
+        assert!(matches!(doc, Doc::SourceAsset(_)));
+        let path = path.replace('/', "\\");
+        let group = ::tags::defs::fourcc_text(group);
+        assert_eq!(app.doc_asset(doc), Some(format!("tag:{group}:{path}")));
+        let loaded = ::workspace::Loaded::from_dir(&dir).unwrap();
+        let item = loaded.package.manifest.items.last().unwrap();
+        assert_eq!(item.tag.as_deref(), Some(path.as_str()));
+        assert_eq!(item.maps, expected_maps);
+        assert_eq!(loaded.files[item.source.as_ref().unwrap()].as_slice(), b"fields: {}\n");
+    }
+    let before = std::fs::read(dir.join("package.toml")).unwrap();
+    app.dispatch(Action::CreateAsset(CreateAsset::Tag {
+        group: FourCC(*b"nhdt"),
+        path: "ui/hud/test".into(),
+        maps: Maps::Names(vec!["beta".into()]),
+    }));
+    assert_eq!(std::fs::read(dir.join("package.toml")).unwrap(), before);
+}
+
+#[test]
+fn new_tag_refuses_an_existing_key_in_an_unextracted_open_map() {
+    use crate::app::assets::{CopyRefusal, CreateAsset};
+    use content::package::Maps;
+
+    let t = Temp::new("assets-new-tag-conflict");
+    let mut app = super::app(&t);
+    package(&t.path("data/packages/kit-test"));
+    app.sync_tags();
+    let group = FourCC(*b"weap");
+    let path = app.tags.tags().iter().find(|tag| tag.group == group).unwrap().name.clone();
+    let before = std::fs::read(t.path("data/packages/kit-test/package.toml")).unwrap();
+    let result = app.create_asset(CreateAsset::Tag { group, path, maps: Maps::default() }, "kit-test");
+    assert!(matches!(result, Err(CopyRefusal::Refused(why)) if why.contains("already exists in an open map")));
+    assert_eq!(std::fs::read(t.path("data/packages/kit-test/package.toml")).unwrap(), before);
+}
+
+#[test]
 fn a_shared_tag_is_one_row_and_a_differing_one_lists_its_variants() {
     let (_t, mut app, mut api) = setup("assets-variants");
     let v = call(&mut api, &mut app, m::ASSET_LIST, json!({"query": "rifle"}));

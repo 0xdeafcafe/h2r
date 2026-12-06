@@ -19,6 +19,7 @@ mod layout;
 pub mod library;
 pub mod tag_tree;
 mod source_view;
+mod new_tag;
 mod text;
 mod toolbar;
 mod blockout;
@@ -1631,6 +1632,7 @@ impl Studio {
             }
         }
 
+        new_tag::modal(ui, app, actions);
         self.new_map_modal(ui, app, actions);
 
         // Open package.

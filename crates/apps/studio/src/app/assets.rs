@@ -22,6 +22,7 @@
 //! (`app::forge_variants`). The **Forge items** kind lists the Forge
 //! palette as tags (`assets/forge.rs`).
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::UNIX_EPOCH;
@@ -758,7 +759,7 @@ pub fn copy(
     package: &str,
     to: Option<&str>,
 ) -> Result<Value, CopyRefusal> {
-    use CopyRefusal::{Failed, Params, Refused};
+    use CopyRefusal::{Params, Refused};
     let AssetId::Tag(key) = id else {
         return Err(Params("asset.copy copies a tag: tag:<group>:<path>".into()));
     };
@@ -799,57 +800,109 @@ pub fn copy(
             "{group}:{new_path} is a tag of the tree already: pass `to` for another path"
         )));
     }
+    let new_key = TagKey::new(key.group, new_path);
+    let like = format!("{group}:{}", key.path).replace('\'', "''");
+    let mut reply = write_tag_item(
+        &dir,
+        package,
+        &new_key,
+        Maps::default(),
+        format!("like: '{like}'\n").as_bytes(),
+        false,
+    )?;
+    reply["from"] = json!(tag_id(key));
+    Ok(reply)
+}
+
+fn write_tag_item(
+    dir: &Path,
+    package: &str,
+    key: &TagKey,
+    maps: Maps,
+    yaml: &[u8],
+    check_source: bool,
+) -> Result<Value, CopyRefusal> {
+    use CopyRefusal::{Failed, Refused};
     let manifest_path = dir.join(MANIFEST_FILE);
-    let text = std::fs::read_to_string(&manifest_path)
+    let lock_path = dir.join(LOCK_FILE);
+    let read = |file: &Path| {
+        std::fs::read(file).map_err(|e| Failed(format!("{}: {e}", file.display())))
+    };
+    let before = read(&manifest_path)?;
+    let old_lock = lock_path.exists().then(|| read(&lock_path)).transpose()?;
+    let text = std::str::from_utf8(&before).map_err(|e| Failed(e.to_string()))?;
+    let mut manifest = Manifest::from_toml(text)
         .map_err(|e| Failed(format!("{}: {e}", manifest_path.display())))?;
-    let mut manifest = Manifest::from_toml(&text)
-        .map_err(|e| Failed(format!("{}: {e}", manifest_path.display())))?;
-    let new_key = TagKey::new(key.group, new_path.clone());
+    let group = fourcc_text(key.group);
+    let path = &key.path;
     if manifest
         .items
         .iter()
-        .any(|i| added_tag(i).as_ref() == Some(&new_key))
+        .any(|i| added_tag(i).as_ref() == Some(key))
     {
         return Err(Refused(format!(
-            "package {package:?} adds {group}:{new_path} already"
+            "package {package:?} adds {group}:{path} already"
         )));
     }
-    let source = format!("tags/{}.{group}.yaml", new_path.replace('\\', "/"));
+    let source = format!("tags/{}.{group}.yaml", path.replace('\\', "/"));
     let file = dir.join(&source);
     if file.exists() {
         return Err(Refused(format!("{} exists", file.display())));
     }
-    if let Some(d) = file.parent() {
-        std::fs::create_dir_all(d).map_err(|e| Failed(format!("{}: {e}", d.display())))?;
-    }
-    let like = format!("{group}:{}", key.path).replace('\'', "''");
-    std::fs::write(&file, format!("like: '{like}'\n"))
-        .map_err(|e| Failed(format!("{}: {e}", file.display())))?;
-    manifest.items.push(Item {
+    let item = Item {
         kind: ItemKind::Tag,
         inputs: Vec::new(),
         source: Some(source.clone()),
-        tag: Some(new_path.clone()),
-        maps: Maps::default(),
+        tag: Some(path.clone()),
+        maps,
         replaces: None,
         was: None,
         like: None,
-    });
-    let undo = |e: String| {
-        let _ = std::fs::remove_file(&file);
-        Failed(e)
     };
-    manifest.validate().map_err(|e| undo(e.to_string()))?;
-    std::fs::write(&manifest_path, manifest.to_toml())
-        .map_err(|e| undo(format!("{}: {e}", manifest_path.display())))?;
-    // The lock follows the files, as `package.check` expects.
-    let loaded = Loaded::from_dir(&dir).map_err(|e| Failed(e.to_string()))?;
-    std::fs::write(dir.join(LOCK_FILE), loaded.package.lock.to_toml())
-        .map_err(|e| Failed(format!("{LOCK_FILE}: {e}")))?;
+    if check_source {
+        let builder = ::workspace::builder(ItemKind::Tag).expect("registered tag builder");
+        (builder.check)(&::workspace::Job {
+            item: &item,
+            source: yaml,
+            files: &BTreeMap::new(),
+        })
+        .map_err(|e| Refused(e.why))?;
+    }
+    manifest.items.push(item);
+    manifest.validate().map_err(|e| Failed(e.to_string()))?;
+    if let Some(parent) = file.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| Failed(format!("{}: {e}", parent.display())))?;
+    }
+    let mut out = std::fs::OpenOptions::new().write(true).create_new(true).open(&file)
+        .map_err(|e| Failed(format!("{}: {e}", file.display())))?;
+    let mut manifest_touched = false;
+    let mut lock_touched = false;
+    let mut write = || -> std::io::Result<()> {
+        out.write_all(yaml)?;
+        manifest_touched = true;
+        std::fs::write(&manifest_path, manifest.to_toml())?;
+        let loaded = Loaded::from_dir(dir).map_err(std::io::Error::other)?;
+        lock_touched = true;
+        std::fs::write(&lock_path, loaded.package.lock.to_toml())
+    };
+    if let Err(e) = write() {
+        drop(out);
+        if manifest_touched {
+            let _ = std::fs::write(&manifest_path, before);
+        }
+        if lock_touched {
+            if let Some(bytes) = old_lock {
+                let _ = std::fs::write(&lock_path, bytes);
+            } else {
+                let _ = std::fs::remove_file(&lock_path);
+            }
+        }
+        let _ = std::fs::remove_file(&file);
+        return Err(Failed(format!("writing {} to {package}: {e}", tag_id(key))));
+    }
     Ok(json!({
         "package": package,
-        "from": tag_id(key),
-        "tag": format!("tag:{group}:{new_path}"),
+        "tag": tag_id(key),
         "source": source,
         "item": manifest.items.len() - 1,
         "dir": dir.display().to_string(),
@@ -1124,4 +1177,4 @@ pub use forge::forge_items;
 pub use thumbs::{THUMB_EDGE, has_thumb, shrink};
 pub use browse::{Browse, BrowseMode, BrowseRow, BrowseView};
 pub use creation::CreateAsset;
-pub(crate) use creation::{SourceAsset, SourceView};
+pub(crate) use creation::{NewTagDraft, NewTagScope, SourceAsset, SourceView, new_tag_path};

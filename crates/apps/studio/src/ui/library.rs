@@ -189,6 +189,9 @@ pub fn draw(
     }
 
     theme::section(ui, "Content");
+    if (id == "here" || !repo) && super::controls::picker(ui, "New repository tag", "new-repository-tag") {
+        super::new_tag::open(app, crate::app::assets::NewTagScope::Repository);
+    }
     ui.set_next_item_width((ui.content_region_avail()[0] - 8.0).max(120.0));
     ui.input_text(format!("##library-text-{id}"), &mut st.text)
         .hint(format!("{} Search tags", theme::icon::SEARCH))

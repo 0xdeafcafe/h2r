@@ -1635,6 +1635,7 @@ mod tests {
                 .collect()
         };
         let bytes_at = |app: &App, at: u32, n: u32| app.tags.read(weap, at, n).unwrap();
+        h.step(&mut app, &click("Edit only example")).unwrap();
 
         // An enum: its named values, one picked.
         h.step(&mut app, &click("Auto##choose")).unwrap();
@@ -1662,8 +1663,7 @@ mod tests {
         // again.
         // The header's left end: the element's title shares its row.
         h.step(&mut app, &click("Parts@8,8")).unwrap();
-        h.step(&mut app, &click("...##more")).unwrap();
-        h.step(&mut app, &click("Pick...##ref-pick")).unwrap();
+        h.step(&mut app, &click("Choose tag...##ref-pick")).unwrap();
         let item = api
             .call(&mut app, m::TAG_CHOICES, serde_json::json!({"tag": id, "path": "parts[0].item"}))
             .unwrap();
@@ -1673,8 +1673,7 @@ mod tests {
         let none = bytes_at(&app, tag_tests::PARTS, 8);
         assert_eq!(none[..4], map::FourCC(*b"itmc").as_u32().to_le_bytes(), "No tag keeps the kind");
         assert_eq!(none[4..], u32::MAX.to_le_bytes());
-        h.step(&mut app, &click("...##more")).unwrap();
-        h.step(&mut app, &click("Pick...##ref-pick")).unwrap();
+        h.step(&mut app, &click("Choose tag...##ref-pick")).unwrap();
         h.step(&mut app, &click("objects\\test\\kit##pick-t0")).unwrap();
         assert_eq!(bytes_at(&app, tag_tests::PARTS + 4, 4), fixture::id(3).0.to_le_bytes());
 
@@ -1774,6 +1773,7 @@ mod tests {
         let drawn = |h: &Headless| -> Vec<String> {
             h.studio.tags.panel.drawn.iter().map(|d| d.path.clone()).collect()
         };
+        h.step(&mut app, &click("Edit only example")).unwrap();
         // The bar opens on the list's first element, named on the
         // element drop-down.
         assert!(!drawn(&h).iter().any(|p| p.starts_with("parts[")), "folded at first");
@@ -1791,8 +1791,6 @@ mod tests {
         let open = drawn(&h);
         assert!(open.contains(&"parts[1].item".to_owned()), "{open:?}");
         assert!(!open.iter().any(|p| p.starts_with("parts[0]")), "one element shown");
-        assert!(h.scene.items.iter().any(|i| i.label == "Delete all##clear"));
-
         h.step(&mut app, &click("Open alone##alone1")).unwrap();
         assert_eq!(app.nav_location().element.as_deref(), Some("parts[1]"));
         assert_eq!(drawn(&h), ["parts[1].item", "parts[1].value"]);
@@ -1804,6 +1802,39 @@ mod tests {
         h.frames(&mut app, 3).unwrap();
         assert_eq!(drawn(&h), ["parts[1].item", "parts[1].value"], "Back restores the element");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn block_toolbar_copies_reorders_and_pastes_into_an_empty_list() {
+        use crate::app::tag_tests;
+        use crate::script::{Button, Step};
+        let Some((_turn, mut h)) = tags_headless() else { return };
+        let dir = crate::app::shell_tests::Temp::new("block-toolbar");
+        let (mut app, ..) = tag_tests::app(&dir.0);
+        h.frames(&mut app, 4).unwrap();
+        pick_disc_blaster(&mut h, &mut app, Button::Left);
+        h.frames(&mut app, 2).unwrap();
+        let click = |label: &str| Step::Click(label.into(), Button::Left);
+        for label in ["Edit only example", "Parts@8,8", "Copy / Paste##block-clipboard", "Copy block"] {
+            h.step(&mut app, &click(label)).unwrap();
+        }
+        let values = |app: &App| {
+            let tag = tag_tests::weap_id();
+            let fields = crate::app::tag_api::read_tag(&app.tags, tag).unwrap();
+            fields["fields"]["parts"].clone()
+        };
+        let original = values(&app);
+        assert!(original.is_array(), "{original:?}");
+        h.step(&mut app, &click("Move down")).unwrap();
+        assert_ne!(values(&app), original);
+        assert_eq!(app.tag_fields.form.element(tag_tests::weap_id(), "parts"), 1);
+        app.dispatch(Action::Undo);
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!(values(&app), original);
+        h.step(&mut app, &click("More##block-actions")).unwrap();
+        h.step(&mut app, &click("Delete all##clear")).unwrap();
+        h.step(&mut app, &click("Paste##paste-empty")).unwrap();
+        assert_eq!(values(&app), original);
     }
 
     /// The Tags header says how a change reaches the game in each link

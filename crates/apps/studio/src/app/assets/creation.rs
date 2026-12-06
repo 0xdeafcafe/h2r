@@ -19,6 +19,68 @@ pub enum CreateAsset {
         file: PathBuf,
         tag: String,
     },
+    Tag {
+        group: map::FourCC,
+        path: String,
+        maps: Maps,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum NewTagScope {
+    Repository,
+    Map(String),
+    Screens,
+    Hud(String),
+}
+
+impl NewTagScope {
+    pub fn maps(&self) -> Maps {
+        match self {
+            Self::Repository => Maps::default(),
+            Self::Map(map) | Self::Hud(map) => Maps::Names(vec![map.clone()]),
+            Self::Screens => Maps::Scope(MapScope::Mainmenu),
+        }
+    }
+
+    pub fn groups(&self) -> impl Iterator<Item = map::FourCC> {
+        tag_groups().filter(|group| match self {
+            Self::Repository | Self::Map(_) => true,
+            Self::Screens => matches!(&group.0, b"wgit" | b"wgtz" | b"wigl"),
+            Self::Hud(_) => matches!(&group.0, b"nhdt" | b"hudg"),
+        })
+    }
+}
+
+pub(crate) struct NewTagDraft {
+    pub scope: NewTagScope,
+    pub group: map::FourCC,
+    pub path: String,
+}
+
+/// Data tags that can start as a schema-backed draft. Structural tags and
+/// tags whose primary payload is imported use their own authoring routes.
+fn tag_groups() -> impl Iterator<Item = map::FourCC> {
+    ::tags::defs::Defs::builtin().groups.keys().copied().filter(|group| {
+        !matches!(
+            &group.0,
+            b"scnr" | b"sbsp" | b"ltmp" | b"bitm" | b"snd!" | b"ugh!" | b"mode" | b"hlmt" | b"coll" | b"phmo" | b"jmad"
+        )
+    })
+}
+
+pub(crate) fn new_tag_path(path: &str) -> Result<String, String> {
+    let path = path.trim().replace('/', "\\");
+    if path.split('\\').any(|part| {
+        part.is_empty()
+            || part.starts_with('.')
+            || part.ends_with(['.', ' '])
+            || part.contains([':', '*', '?', '"', '<', '>', '|'])
+            || part.chars().any(char::is_control)
+    }) {
+        return Err("Enter a tag path such as ui\\hud\\new_hud, using folders and a name.".into());
+    }
+    Ok(path)
 }
 
 pub(crate) enum SourceView {
@@ -79,6 +141,7 @@ impl App {
                 sound_import::import_sound(&data, &file, package, &tag, class.as_deref())?
             }
             CreateAsset::Model { file, tag } => import_model(&data, &file, package, &tag)?,
+            CreateAsset::Tag { group, path, maps } => self.new_tag(package, group, &path, maps)?,
         };
         self.refresh_package_document();
         let id = format!("item:{package}:{}", reply["item"]);
@@ -89,6 +152,36 @@ impl App {
         }
         reply["doc"] = json!(id);
         Ok(reply)
+    }
+
+    fn new_tag(
+        &mut self,
+        package: &str,
+        group: map::FourCC,
+        path: &str,
+        maps: Maps,
+    ) -> Result<Value, CopyRefusal> {
+        use CopyRefusal::{Params, Refused};
+        if !tag_groups().any(|g| g == group) {
+            return Err(Refused(format!("{} has no starter tag source", fourcc_text(group))));
+        }
+        let key = TagKey::new(group, new_tag_path(path).map_err(Params)?);
+        self.sync_tags();
+        let in_map = self.tags.tags().iter().any(|tag| {
+            tag.group == key.group && tag.name.eq_ignore_ascii_case(&key.path)
+        });
+        let in_hud_map = self.hud.session.as_ref().is_some_and(|session| {
+            session.tags_of(key.group).iter().any(|(_, path)| path.eq_ignore_ascii_case(&key.path))
+        });
+        if in_map || in_hud_map {
+            return Err(Refused(format!("{} already exists in an open map", tag_id(&key))));
+        }
+        let root = self.tags_root();
+        if TagRepo::open(&root).is_ok_and(|repo| repo.path_of(&key, None).exists()) {
+            return Err(Refused(format!("{} already exists in the tag repository", tag_id(&key))));
+        }
+        let dir = sound_import::package_dir(&self.data_root(), package)?;
+        write_tag_item(&dir, package, &key, maps, b"fields: {}\n", true)
     }
 
     pub(crate) fn source_asset(&self, doc: Doc) -> Option<&SourceAsset> {

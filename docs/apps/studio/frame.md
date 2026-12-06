@@ -130,6 +130,15 @@ menu in the global bar carries pause, resume and stop controls across tabs.
 volumes over the viewport. Use **Switch BSP** in the BSP menu to frame another
 BSP. Double-click a BSP row or a surface to enter geometry editing.
 
+**New repository tag…** in Content creates a tag source scoped to all maps.
+**New map tag…** in the viewport’s **More** menu scopes it to the open Halo 2
+map. **New screen tag…** in UI Screens offers screen groups for the main menu.
+**New HUD tag…** offers HUD groups for the map open in the HUD editor. All four
+open the same type and path picker (`ui/new_tag.rs`). Studio writes a tag source
+with schema defaults into the selected package and opens its source tab.
+Choose a package when no edit target is set. Add any required references and
+assets in the package before building it into a map.
+
 The Inspector shows what is under selection. With the selection clear, the
 Scenario view shows level properties, counts, scripts and cinematics. A volume
 can link two BSPs through its **Link BSPs** menu. Choose a source and destination
