@@ -436,16 +436,17 @@ fn water_mesh(corners: &[[(u16, u16); 3]], water_vertices: u32) -> (Buffers, Mes
 }
 
 #[test]
-fn a_mesh_s_water_streams_are_checked_against_its_water_parts_and_named() {
+fn a_mesh_s_water_streams_are_checked_against_its_water_parts_and_read() {
     // Riverworld's river: declaration 26 in slot 6 failed the structure BSP.
     let good = [[(0, 0), (2, 1), (3, 2)], [(0, 0), (3, 2), (4, 3)]];
     let (b, mesh) = water_mesh(&good, 4);
     let m = decode_mesh(&b, &mesh, None, None).unwrap();
     assert_eq!((m.vertices.len(), m.triangle_count()), (5, 3), "every triangle draws, the water too");
     assert_eq!(m.parts[1].triangles, vec![[0, 2, 3], [0, 3, 4]]);
-    assert_eq!(m.left_out.len(), 2, "{:?}", m.left_out);
-    assert!(m.left_out[0].contains("water triangles (declaration 26)"), "{:?}", m.left_out);
-    assert!(m.left_out[1].contains("water vertices (declaration 27)"), "{:?}", m.left_out);
+    assert!(m.left_out.is_empty(), "the water streams are carried: {:?}", m.left_out);
+    // Water vertex k holds 9 k .. 9 k + 8; vertex 1 is on no water triangle.
+    let w = |k: u16| Some(std::array::from_fn(|i| f32::from(9 * k) + i as f32));
+    assert_eq!(m.water, vec![w(0), None, w(1), w(2), w(3)]);
     // The same corners in another order are the same triangle.
     let turned = [[(2, 1), (3, 2), (0, 0)], [(0, 0), (3, 2), (4, 3)]];
     assert!(decode_mesh(&water_mesh(&turned, 4).0, &mesh, None, None).is_ok());
@@ -620,6 +621,8 @@ fn render_method_groups_pick_the_part_kind() {
     assert_eq!(structure::part_kind(g("rmtr"), opaque), PART_KIND);
     assert_eq!(structure::part_kind(g("rmd "), opaque), PART_KIND_DECAL);
     assert_eq!(structure::part_kind(g("rmhg"), opaque), PART_KIND_TRANSPARENT);
+    // Foliage is alpha tested in the opaque pass (blend_mode 0).
+    assert_eq!(structure::part_kind(g("rmfl"), opaque), PART_KIND);
     // A blended material's parts sort with the transparents: glass
     // (alpha_blend, pre_multiplied_alpha) and any other blend.
     for mode in [BlendMode::ADDITIVE, BlendMode::ALPHA_BLEND, BlendMode::PRE_MULTIPLIED_ALPHA, BlendMode::DOUBLE_MULTIPLY] {
@@ -755,7 +758,21 @@ pub(crate) fn invented(place: Placement) -> structure::Converted {
         spill_parents: Vec::new(),
         rewound_portals: 0,
         acoustics: Default::default(),
+        decals: Default::default(),
+        water: Vec::new(),
+        fogged: true,
     }
+}
+
+/// A structure's clusters name the authored fog's element, or none on a
+/// level without one (docs/tools/h3/scenario.md, "Fog and the structure").
+#[test]
+fn the_clusters_name_the_authored_fog_or_none() {
+    let mut c = invented(above_origin());
+    assert_eq!(c.cluster_atmosphere(), structure::ATMOSPHERE_ELEMENT);
+    c.fogged = false;
+    assert_eq!(c.cluster_atmosphere(), 0xff);
+    assert!(c.to_store(&halo2_globals()).is_ok());
 }
 
 /// An invented structure goes to store tags: the tags name their
@@ -1219,7 +1236,7 @@ fn disc_guardian_converts_with_the_source_s_triangles_and_vertices() {
     // The tags' own count, apart from the decoding.
     assert_eq!(c.source.triangles, want);
     // Every source triangle is drawn once.
-    assert_eq!(c.triangles(), c.source.triangles);
+    assert_eq!(c.triangles(), c.source.triangles + c.decals.triangles);
     assert_eq!(
         c.pieces.iter().map(|p| p.triangles).sum::<usize>(),
         c.source.triangles
@@ -1265,18 +1282,21 @@ fn disc_guardian_converts_with_the_source_s_triangles_and_vertices() {
     assert!(!sbsp.raws.is_empty() && sbsp.raws.len() <= c.sections.len());
 }
 
-/// Riverworld (Valhalla): its river's cluster meshes name the water
-/// streams (declarations 26 and 27), and its instanced equipment ambient
-/// PRT; the BSP converts with every triangle drawn and those streams named
-/// as losses (docs/tools/h3/geometry.md, "Water streams").
+/// Riverworld (Valhalla): its river's cluster meshes carry water parts
+/// with their streams (declarations 26 and 27), and its instanced
+/// equipment ambient PRT; the BSP converts with every triangle drawn: the
+/// water parts leave the sections as the water pack's surfaces, each
+/// vertex with its water values (docs/tools/h3/geometry.md, "Water
+/// streams"; docs/rewrites/native-render/water.md).
 #[test]
 #[ignore = "reads the Halo 3 disc ($H3_ISO) and the Halo 2 disc ($H2_DISC)"]
-fn disc_riverworld_s_bsp_0_converts_with_its_water_streams_left_out() {
+fn disc_riverworld_s_bsp_0_converts_with_its_water_as_surfaces() {
     let Some((c, want)) = converted_with_tags("riverworld") else {
         return;
     };
+    let water: usize = c.water.iter().map(|w| w.surface.triangles.len()).sum();
     eprintln!(
-        "{} pieces, {} vertices, {} triangles, {} clusters ({} spill), {} definitions, {} placements, left out {:?}",
+        "{} pieces, {} vertices, {} triangles, {} clusters ({} spill), {} definitions, {} placements, {} water surfaces ({water} triangles), left out {:?}",
         c.pieces.len(),
         c.source.vertices,
         c.source.triangles,
@@ -1284,14 +1304,20 @@ fn disc_riverworld_s_bsp_0_converts_with_its_water_streams_left_out() {
         c.sections.len() - c.source_clusters,
         c.definitions.len(),
         c.placements.len(),
+        c.water.len(),
         c.left_out
     );
     assert_eq!(c.source.triangles, want);
-    assert_eq!(c.triangles(), c.source.triangles);
-    // Eleven cluster meshes carry the river: each names both water streams.
+    // Decals draw as their own parts, outside the sections.
+    assert_eq!(c.triangles() + water, c.source.triangles);
+    // Eleven cluster meshes carry the river, every vertex with its water
+    // values; no water stream is a loss.
+    let clusters: std::collections::BTreeSet<u32> = c.water.iter().map(|w| w.surface.cluster).collect();
+    assert_eq!(clusters.len(), 11);
+    assert!(c.water.iter().all(|w| w.method.ends_with("riverworld_water_rough")));
+    assert!(c.water.iter().all(|w| w.surface.vertices.iter().all(|v| v.water[0] > 3.0 && v.water[0] < 3.3)), "the amplitude, about 3.178");
     let count = |what: &str| c.left_out.iter().find(|(k, _)| k.contains(what)).map(|(_, &n)| n);
-    assert_eq!(count("water triangles (declaration 26)"), Some(11));
-    assert_eq!(count("water vertices (declaration 27)"), Some(11));
+    assert_eq!(count("water"), None);
     assert!(count("ambient PRT occlusion (declaration 9)").is_some_and(|n| n > 0));
     // The river's material draws its water parts as transparent.
     let water = c
@@ -1300,6 +1326,13 @@ fn disc_riverworld_s_bsp_0_converts_with_its_water_streams_left_out() {
         .find(|m| m.path.ends_with("riverworld_water_rough"))
         .expect("the river's material");
     assert_eq!(water.part_kind, h1convert::structure::PART_KIND_TRANSPARENT);
+    // The rock and grass decals land on the terrain (docs/tools/h3/decals.md):
+    // most of the listed decals draw, each family's material a decal part.
+    eprintln!("decals {:?}", c.decals);
+    assert!(c.decals.listed > 200, "{:?}", c.decals);
+    assert!(c.decals.placed * 4 >= c.decals.listed * 3, "{:?}", c.decals);
+    assert!(c.decals.triangles >= c.decals.placed);
+    assert!(c.materials.iter().any(|m| m.path.ends_with("granite") && m.part_kind == h1convert::structure::PART_KIND_DECAL));
     let [sbsp, ltmp] = c.to_store(&disc_halo2_globals()).unwrap();
     assert_eq!(sbsp.tag.key.path, "halo3\\levels\\multi\\riverworld\\riverworld");
     assert_eq!(ltmp.tag.key.path, sbsp.tag.key.path);
@@ -1809,5 +1842,40 @@ fn disc_the_character_materials_list_their_refusals_and_disassemble() {
     match std::env::var("H3_CHARACTER_UCODE_OUT") {
         Ok(p) => std::fs::write(p, &out).unwrap(),
         Err(_) => eprintln!("{out}"),
+    }
+}
+
+/// The assault rifle's counter: `ones` and `tens` store their digit's
+/// frame input, name `numbers_plate` as framed, and every one of its ten
+/// interleaved images packs under its frame key.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_assault_rifle_counter_stores_its_frame_and_packs_every_digit() {
+    use tags::h3_shader::{Family, FrameInput, frame_key, map_key};
+
+    use crate::shader::{self, Chart};
+    let Some(path) = iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    let mut set = h3map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "riverworld").unwrap();
+    let plate = "objects\\weapons\\rifle\\battle_rifle\\bitmaps\\numbers_plate";
+    for (name, input) in [("ones", FrameInput::AmmunitionOnes), ("tens", FrameInput::AmmunitionTens)] {
+        let rm_path = format!("objects\\weapons\\rifle\\assault_rifle\\shaders\\{name}");
+        let id = shader::find(&set.main, &rm_path).unwrap_or_else(|| panic!("no {rm_path}"));
+        assert_eq!(shader::family_of(&mut set.main, id), Ok(Family::Standard), "{name}");
+        let rm = shader::read(&mut set.main, id).unwrap();
+        let s = shader::stored(Family::Standard, &rm.picks, &rm.params, Chart::None);
+        let illum = s.shader.self_illum.as_ref().expect("self-illuminated");
+        assert_eq!(illum.frame, Some(input), "{name}");
+        assert_eq!(illum.maps[0], Some(map_key(plate)), "{name}");
+        assert_eq!(s.framed, [plate.to_owned()], "{name}");
+    }
+    assert_eq!(crate::textures::image_count(&mut set, plate), Ok(10));
+    let mut pages = h3map::bitmap::Pages::default();
+    for i in 0..10 {
+        let (t, ..) = crate::textures::image(&mut set, &mut pages, plate, i).unwrap_or_else(|e| panic!("digit {i} does not pack: {e}"));
+        assert_eq!(t.key, frame_key(map_key(plate), i as u32));
+        assert_eq!((t.width, t.height), (32, 32));
     }
 }

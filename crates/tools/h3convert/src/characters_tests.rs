@@ -106,3 +106,36 @@ fn disc_spartan_converts_with_its_collision_and_physics() {
     assert_eq!(s.biped.hud.as_ref().map(|k| k.path.as_str()), Some("halo3\\ui\\chud\\spartan_h3_hud"), "the player HUD");
     eprintln!("{:#?}", s.object.losses);
 }
+
+/// The multiplayer Elite converts on Guardian by the same chain as the
+/// Spartan, from its own tags: its biped, hands and body models, collision,
+/// physics and graphs; its weapons' first-person graphs are the Arbiter's
+/// (`dervish`) folder, and it names the `elite` HUD.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO) and the Halo 2 disc ($H2_DISC)"]
+fn disc_elite_converts_from_its_own_tags() {
+    let Some(path) = iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    let halo2 = disc_halo2_globals();
+    let mut set =
+        h3map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "guardian").unwrap();
+    let s = convert_player(&mut set, "halo3\\", &halo2, &ELITE).unwrap();
+    let groups: Vec<[u8; 4]> = s.object.tags.iter().map(|t| t.key.group.0).collect();
+    for g in [b"mode", b"hlmt", b"coll", b"phmo", b"jmad"] {
+        assert!(groups.contains(g), "{}: {groups:?}", FourCC(*g));
+    }
+    let modes: Vec<&str> = s.object.tags.iter().filter(|t| &t.key.group.0 == b"mode").map(|t| t.key.path.as_str()).collect();
+    for m in [ELITE.biped, ELITE.fp_hands, ELITE.fp_body] {
+        assert!(modes.contains(&format!("halo3\\{m}").as_str()), "{m}: {modes:?}");
+    }
+    let graphs: Vec<&str> = s.object.tags.iter().filter(|t| &t.key.group.0 == b"jmad").map(|t| t.key.path.as_str()).collect();
+    assert!(
+        graphs.iter().any(|p| p.starts_with(&format!("halo3\\{ELITE_FIRST_PERSON_GRAPHS}"))),
+        "no Arbiter first-person graph: {graphs:?}"
+    );
+    assert!(!graphs.iter().any(|p| p.starts_with(&format!("halo3\\{FIRST_PERSON_GRAPHS}"))), "a Spartan graph: {graphs:?}");
+    assert_eq!(s.biped.hud.as_ref().map(|k| k.path.as_str()), Some("halo3\\ui\\chud\\elite_h3_hud"), "the Elite's HUD");
+    eprintln!("{:#?}", s.object.losses);
+}
