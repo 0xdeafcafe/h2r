@@ -3741,7 +3741,6 @@ impl ::sim_objects::vehicle::VehicleHost for TypedVehicle<'_> {
                     id: self.u32(block + 0x4c * i + 0x48),
                 })
                 .collect(),
-            h1mv: None,
         }
     }
     fn clock(&self) -> ::sim_objects::vehicle::Clock {

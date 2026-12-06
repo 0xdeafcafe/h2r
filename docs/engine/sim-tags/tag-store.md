@@ -44,7 +44,7 @@ store tag (H2TG flags: format) ──build──> image + entry.formats {datum: 
                                                     ▼
                          game start ──> sim_tags::formats::install(table)
                                                     │
-        read::extended, sim_vehicle::h3_extension ──┴── formats::of(datum)
+        read::extended, sim_vehicle::game_behaviour ──┴── formats::of(datum)
 ```
 
 ## Interfaces

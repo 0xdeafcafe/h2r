@@ -280,6 +280,7 @@ fn run_configured(
     replay: Option<(theater::Replay, Instant)>,
 ) -> Result<RunReport> {
     // The games behind the engine's seams (docs/dev/multi-game.md).
+    h1_sim::register();
     h3_sim::register();
     register_image_entries();
     let boot_started = Instant::now();

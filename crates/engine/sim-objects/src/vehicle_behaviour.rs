@@ -1,0 +1,126 @@
+//! The vehicle behaviour seam (docs/dev/multi-game.md, "Seams"): a game
+//! other than Halo 2 adds behaviours on top of a vehicle type's Halo 2
+//! physics through a [`VehicleBehaviour`] it registers at startup. The
+//! ground path ([`crate::vehicle::VehicleHost::game_behaviour`]) asks the
+//! registry for a behaviour that claims the definition's format (the
+//! loaded map's table, rule 5, by content) and, for one that applies,
+//! runs it after the type's physics. A definition no behaviour claims has
+//! the retail update.
+//!
+//! The values cross as plain data ([`Motion`], [`Tick`]) and the
+//! definition's bytes as little-endian words by offset; a behaviour never
+//! sees guest memory. The host reads the root's velocities, calls
+//! [`VehicleBehaviour::step`] and writes the answer back.
+
+use std::sync::{Arc, Mutex};
+
+use sim_tags::formats::TagFormat;
+
+use crate::movement::MovementModel;
+
+/// The body's motion a behaviour reads and changes.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Motion {
+    /// World units a second.
+    pub linear: [f32; 3],
+    /// Radians a second, world axes.
+    pub angular: [f32; 3],
+    /// The body's unit forward and up.
+    pub forward: [f32; 3],
+    pub up: [f32; 3],
+}
+
+/// One tick's inputs.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Tick {
+    /// Seconds.
+    pub dt: f32,
+    /// The vehicle's power (Halo 3's `object +0x2ac`): 1 driven.
+    pub power: f32,
+    /// The boost's fraction while boosting, `None` otherwise.
+    pub boost: Option<f32>,
+}
+
+/// A game's behaviours for the vehicles whose definitions it claims.
+pub trait VehicleBehaviour: Send + Sync {
+    /// The sandbox key the game registers under ([`MovementModel::word`]);
+    /// a second behaviour for the same key replaces the first.
+    fn model(&self) -> MovementModel;
+    /// Whether a definition in `format` carries this game's data.
+    fn claims(&self, format: TagFormat) -> bool;
+    /// Whether the definition, whose little-endian words `word` reads by
+    /// offset, has a behaviour to run; false leaves the retail update
+    /// untouched (no velocity is read or written).
+    fn applies(&self, word: &dyn Fn(u32) -> u32) -> bool;
+    /// One tick: the motion after the behaviours. The host writes it back
+    /// when it differs from `m`.
+    fn step(&self, word: &dyn Fn(u32) -> u32, m: Motion, t: Tick) -> Motion;
+}
+
+/// The registered behaviours, one per model key.
+#[derive(Clone, Default)]
+pub struct VehicleBehaviours(Vec<Arc<dyn VehicleBehaviour>>);
+
+impl VehicleBehaviours {
+    /// Registers `behaviour`, replacing an earlier one for the same model.
+    pub fn register(&mut self, behaviour: Arc<dyn VehicleBehaviour>) {
+        self.0.retain(|b| b.model() != behaviour.model());
+        self.0.push(behaviour);
+    }
+
+    /// The behaviour that claims a definition in `format`, if any.
+    pub fn claiming(&self, format: TagFormat) -> Option<&dyn VehicleBehaviour> {
+        self.0.iter().find(|b| b.claims(format)).map(|b| &**b)
+    }
+}
+
+static REGISTERED: Mutex<Option<Arc<VehicleBehaviours>>> = Mutex::new(None);
+
+/// The process's registry, which the composition root fills at startup
+/// ([`register`]); the hosts' default `vehicle_behaviours`.
+pub fn registered() -> Arc<VehicleBehaviours> {
+    REGISTERED.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
+}
+
+/// Registers `behaviour` in the process's registry.
+pub fn register(behaviour: Arc<dyn VehicleBehaviour>) {
+    let mut g = REGISTERED.lock().unwrap_or_else(|e| e.into_inner());
+    let mut all = g.as_deref().cloned().unwrap_or_default();
+    all.register(behaviour);
+    *g = Some(Arc::new(all));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Fake(MovementModel, TagFormat, f32);
+
+    impl VehicleBehaviour for Fake {
+        fn model(&self) -> MovementModel {
+            self.0
+        }
+        fn claims(&self, format: TagFormat) -> bool {
+            format == self.1
+        }
+        fn applies(&self, _: &dyn Fn(u32) -> u32) -> bool {
+            true
+        }
+        fn step(&self, _: &dyn Fn(u32) -> u32, mut m: Motion, _: Tick) -> Motion {
+            m.linear[0] += self.2;
+            m
+        }
+    }
+
+    #[test]
+    fn the_registry_answers_by_format_and_a_second_behaviour_for_a_model_replaces_the_first() {
+        let mut all = VehicleBehaviours::default();
+        assert!(all.claiming(TagFormat::Halo3).is_none());
+        all.register(Arc::new(Fake(MovementModel::Halo3, TagFormat::Halo3, 1.0)));
+        all.register(Arc::new(Fake(MovementModel::Halo3, TagFormat::Halo3, 2.0)));
+        let b = all.claiming(TagFormat::Halo3).expect("claimed");
+        assert_eq!(b.step(&|_| 0, Motion::default(), Tick::default()).linear[0], 2.0);
+        assert!(all.claiming(TagFormat::Halo2).is_none());
+        assert!(all.claiming(TagFormat::Halo1).is_none());
+    }
+}
