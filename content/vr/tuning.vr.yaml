@@ -193,7 +193,7 @@ arm_ik:
 # The player's own body while the gun is at the hand: the unit's own
 # render model posed by the sim, hung upright from the neck the headset's
 # head pivots on, the eyes eye_forward (0.0295 is 9 cm) forward of it and
-# eye_above (0.0361 is 11 cm) above it in the head's frame when the biped's
+# eye_above (0.05 is 15 cm) above it in the head's frame when the biped's
 # first-person camera height does not give them (follow_height of the height difference
 # taken), the whole body torso_back behind the pivot along its yaw and
 # torso_down below it (read each frame: vr.tuning.set moves it at once),
@@ -203,13 +203,13 @@ arm_ik:
 # false never draws the third-person arm parts. only (debug) hides the
 # first-person arms and gun, so a capture shows the body alone.
 own_body:
-  enabled: false
+  enabled: true
   eye_forward: 0.0295
-  eye_above: 0.0361
+  eye_above: 0.05
   follow_height: 1.0
   near_eye: 0.066
-  torso_back: 0.10
-  torso_down: 0.03
+  torso_back: 0.06
+  torso_down: 0.05
   chest_cut: 0.0
   draw_arms_tp: true
   only: false

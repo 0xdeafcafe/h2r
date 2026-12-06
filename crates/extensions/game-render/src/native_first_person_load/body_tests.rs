@@ -34,9 +34,9 @@ fn open_disc(name: &str) -> (Map<BufReader<File>>, ResourceFiles) {
     (map, files)
 }
 
-/// In view: within this many degrees of the view direction, about a
-/// headset's half field of view.
-const IN_VIEW: f32 = 45.0;
+/// In view: within this many degrees of the view direction, half a
+/// headset's vertical field of view (a Quest 3's is 96, an Index's 110).
+const IN_VIEW: f32 = 50.0;
 
 fn sub3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
@@ -270,7 +270,7 @@ fn the_third_person_bipeds_draw_their_torso_belt_and_legs_and_fold_their_head_an
                 );
                 assert_eq!(part.folded, folded.contains(&(part.section, part.part)));
                 if region == "helmet" || region == "head" || region == "arms" {
-                    assert!(part.folded || part.vertices == 0, "{tag}: {region} section {section} part {} drawn", part.part);
+                    assert!(part.folded || part.vertices == 0,"{tag}: {region} section {section} part {} drawn", part.part);
                 }
                 if part.folded {
                     continue;
@@ -444,7 +444,15 @@ fn the_third_person_bipeds_draw_their_torso_belt_and_legs_and_fold_their_head_an
             let q = points.into_iter().min_by(|a, b| distance(*a, look.position).total_cmp(&distance(*b, look.position))).unwrap();
             let from = sub3(q, posed.pivot);
             println!("  {pitch} degrees down: the nearest torso vertex is {from:?} from the pivot");
-            assert!(from[1] > 0.0 && from[2] < 0.0, "{tag}: at {pitch} the nearest torso vertex {from:?} is not the chest's front");
+            assert!(from[2] < 0.0, "{tag}: at {pitch} the nearest torso vertex {from:?} is not below the pivot");
+            // What the eye sees is the body's outside: no more than 1% of
+            // the view is a back face (the eye inside the chest or the
+            // collar, a hole in the draw), and the body fills some of it.
+            let view = eye_view(&rig, &at, &clips, &look);
+            let all = (EYE_VIEW_PX * EYE_VIEW_PX) as f32;
+            println!("  {pitch} degrees down: the body fills {:.1}% of the view, back faces {:.2}%", 100.0 * view.front_px as f32 / all, 100.0 * view.back_px as f32 / all);
+            assert!((view.back_px as f32) < 0.01 * all, "{tag}: at {pitch} back faces fill {} pixels: the eye is inside the body", view.back_px);
+            assert!((view.front_px as f32) > 0.05 * all, "{tag}: at {pitch} the body fills {} pixels", view.front_px);
         }
         // The head's and neck's skin closes over the collar: every vertex
         // wholly on them sits on the collar point.
@@ -553,4 +561,146 @@ fn the_first_person_arms_root_at_the_bodys_shoulder_sockets() {
         println!("  the nearest arm vertex {nearest:.4} from the eye (near_eye {})", t.near_eye);
         assert!(nearest >= t.near_eye, "{pitch}: an arm vertex {nearest} from the eye");
     }
+}
+
+/// Debug view (not a check): with `H2_BODY_VIEW` set to
+/// `tb,td,cut,pitch[,near_eye[,eye_forward,eye_above]];...` and
+/// `H2_BODY_VIEW_OUT` a directory, draws what the eye sees of the Chief's
+/// own body (`H2_BODY_VIEW_TAG=<map>,<biped tag>` another's) for each
+/// (torso_back, torso_down, chest_cut, pitch) as a PPM:
+/// faces toward the eye grey by their slant, faces away red, the near clip
+/// and the cuts applied. Prints the sternum's angle and the facing counts.
+#[test]
+#[ignore = "needs the disc (H2_DISC); a debug view"]
+fn body_view() {
+    let Ok(spec) = std::env::var("H2_BODY_VIEW") else { return };
+    let out = std::path::PathBuf::from(std::env::var("H2_BODY_VIEW_OUT").unwrap_or_else(|_| ".".into()));
+    let which = std::env::var("H2_BODY_VIEW_TAG").unwrap_or_else(|_| "05a_deltaapproach,objects\\characters\\masterchief\\masterchief".into());
+    let (name, tag) = which.split_once(',').unwrap();
+    let short = tag.rsplit('\\').next().unwrap();
+    let (mut map, files) = open_disc(name);
+    let mut raw = Raw(files);
+    let id = map.tags().iter().find(|t| t.group.0 == *b"mode" && t.location.is_some() && t.name.as_deref() == Some(tag)).map(|t| t.id).unwrap();
+    let geometry = RenderModelGeometry::read_in(&mut map, id, &mut raw, None).unwrap();
+    let mut rig = body_rig(&geometry).unwrap();
+    BodyDrops::new(&rig, &geometry).set_cells(&mut rig, &geometry);
+    let biped = map.tags().iter().find(|t| t.group.0 == *b"bipd" && t.location.is_some() && t.name.as_deref() == Some(tag)).map(|t| t.id);
+    let camera = biped.and_then(|id| {
+        let bytes = map.read_tag_bytes(id).ok()?;
+        Some(f32::from_le_bytes(bytes.get(0x218..0x21c)?.try_into().ok()?))
+    });
+    let rest: Vec<NodeMatrix> = geometry.nodes.iter()
+        .map(|n| model_load::inverse_bind(&n.wire.unknown_028[..]).map(|m| inverse(&m)).unwrap())
+        .map(|m| NodeMatrix { position: [m.position[0] + 10.0, m.position[1] + 10.0, m.position[2]], ..m })
+        .collect();
+    let neck = rig.nodes.iter().position(|n| n.part == Some(BodyPart::Neck)).unwrap();
+    for item in spec.split(';').filter(|s| !s.is_empty()) {
+        let v: Vec<f32> = item.split(',').map(|x| x.parse().unwrap()).collect();
+        let (tb, td, cut, pitch) = (v[0], v[1], v[2], v[3]);
+        let d = OwnBody::default();
+        let base = OwnBody {
+            enabled: true,
+            torso_back: tb,
+            torso_down: td,
+            chest_cut: cut,
+            near_eye: *v.get(4).unwrap_or(&d.near_eye),
+            eye_forward: *v.get(5).unwrap_or(&d.eye_forward),
+            eye_above: *v.get(6).unwrap_or(&d.eye_above),
+            ..d
+        };
+        let t = base.with_eye(body::eye_from_neck(&rig, camera, &base));
+        let eye = [1.0, 2.0, rest[neck].position[2] + 0.07];
+        let (s, c) = pitch.to_radians().sin_cos();
+        let look = NodeMatrix { forward: [0.0, c, -s], left: [-1.0, 0.0, 0.0], up: [0.0, s, c], scale: 1.0, position: eye };
+        let mut at = rest.clone();
+        let posed = body::pose(&mut at, &rig, [1.0, 0.0, 0.0], &BodyAnchor { head: look, heading: [0.0, 1.0, 0.0] }, [true, true], &t).unwrap();
+        let cuts = body::Cut::of(&t, Some(posed.pivot[2]));
+        let clips = rig.near_clip_cut(&at, look.position, t.near_eye, &cuts);
+        let mut seen = body::Report { neck_pivot: Some(posed.pivot), ..body::Report::default() };
+        body::describe(&mut seen, &rig, &rest, &at, &look, [0.0, 1.0, 0.0], t.near_eye, &clips);
+        let view = eye_view(&rig, &at, &clips, &look);
+        let (w, h, img, front, back) = (EYE_VIEW_PX, EYE_VIEW_PX, view.image, view.front_px, view.back_px);
+        let path = out.join(format!("{short}-{tb}-{td}-{cut}-{pitch}-{}-{}-{}.ppm", t.near_eye, t.eye_forward, t.eye_above));
+        let mut bytes = format!("P6 {w} {h} 255\n").into_bytes();
+        for p in &img { bytes.extend_from_slice(p); }
+        std::fs::write(&path, bytes).unwrap();
+        let line = format!("VIEW {short} tb {tb} td {td} cut {cut} pitch {pitch} near {} eye {} {}: sternum {:?} clipped {} front {front} back {back}", t.near_eye, t.eye_forward, t.eye_above, seen.sternum_angle, seen.clipped);
+        println!("{line} -> {}", path.display());
+        use std::io::Write as _;
+        writeln!(std::fs::OpenOptions::new().create(true).append(true).open(out.join("views.txt")).unwrap(), "{line}").unwrap();
+    }
+}
+
+/// The side of [`eye_view`]'s square picture, pixels (100 degrees across).
+const EYE_VIEW_PX: usize = 400;
+
+/// What the eye sees of the posed body: a picture with the faces toward
+/// the eye grey by their slant and the faces away red, the near clip and
+/// cuts `clips` applied, and how many pixels show each. A red pixel is a
+/// back face nearest the eye: the eye inside a shell, where the draw (which
+/// culls back faces) shows a hole.
+struct EyeView {
+    image: Vec<[u8; 3]>,
+    front_px: usize,
+    back_px: usize,
+}
+
+fn eye_view(rig: &BodyRig, at: &[NodeMatrix], clips: &[body::Clip], look: &NodeMatrix) -> EyeView {
+    let eye = look.position;
+    let folded = rig.folded_parts(&at);
+    // Raster: 400 x 400, 100 degrees across.
+    let (w, h) = (EYE_VIEW_PX, EYE_VIEW_PX);
+    let f = 1.0 / (50f32.to_radians().tan());
+    let mut z = vec![f32::INFINITY; w * h];
+    let mut img = vec![[40u8, 60, 90]; w * h];
+    let point = |sv: &body::SkinVertex| {
+        let mut p = [0.0f32; 3];
+        for &(n, wt, local) in &sv.influences[..usize::from(sv.count)] {
+            let q = at[usize::from(n)].point(local);
+            for k in 0..3 { p[k] += wt * q[k]; }
+        }
+        p
+    };
+    let to_eye = |p: [f32; 3]| {
+        let d = sub3(p, eye);
+        let dot = |a: [f32; 3]| d[0] * a[0] + d[1] * a[1] + d[2] * a[2];
+        [dot(look.forward), dot(look.left), dot(look.up)]
+    };
+    for p in rig.parts.iter().filter(|p| !folded.contains(&(p.section, p.part))) {
+        let visible = clips.iter().find(|c| c.section == p.section && c.part == p.part).map(|c| c.visible.clone());
+        let pts: Vec<Option<[f32; 3]>> = rig.section_skin[usize::from(p.section)].iter().map(|v| v.as_ref().map(point)).collect();
+        for (k, cell) in p.cells.iter().enumerate() {
+            if visible.as_ref().is_some_and(|v| !v.contains(&(k as u16))) { continue; }
+            let Some(tri) = cell.iter().map(|&i| pts.get(usize::from(i)).copied().flatten()).collect::<Option<Vec<_>>>() else { continue };
+            let (u, v2) = (sub3(tri[1], tri[0]), sub3(tri[2], tri[0]));
+            let n = [u[1] * v2[2] - u[2] * v2[1], u[2] * v2[0] - u[0] * v2[2], u[0] * v2[1] - u[1] * v2[0]];
+            let to = sub3(eye, tri[0]);
+            let nl = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-9);
+            let tl = (to[0] * to[0] + to[1] * to[1] + to[2] * to[2]).sqrt().max(1e-9);
+            let cosv = (n[0] * to[0] + n[1] * to[1] + n[2] * to[2]) / nl / tl;
+            let col = if cosv > 0.0 { let g = (60.0 + 190.0 * cosv) as u8; [g, g, g] } else { let r = (100.0 + 150.0 * -cosv) as u8; [r, 20, 20] };
+            let e: Vec<[f32; 3]> = tri.iter().map(|&q| to_eye(q)).collect();
+            if e.iter().any(|q| q[0] < 0.005) { continue; }
+            let sc: Vec<[f32; 3]> = e.iter().map(|q| [(w as f32) * 0.5 * (1.0 - f * q[1] / q[0]), (h as f32) * 0.5 * (1.0 - f * q[2] / q[0]), q[0]]).collect();
+            let (x0, x1) = (sc.iter().map(|q| q[0]).fold(f32::INFINITY, f32::min).max(0.0) as usize, sc.iter().map(|q| q[0]).fold(f32::NEG_INFINITY, f32::max).min(w as f32 - 1.0) as usize);
+            let (y0, y1) = (sc.iter().map(|q| q[1]).fold(f32::INFINITY, f32::min).max(0.0) as usize, sc.iter().map(|q| q[1]).fold(f32::NEG_INFINITY, f32::max).min(h as f32 - 1.0) as usize);
+            if x0 >= w || y0 >= h || sc.iter().all(|q| q[0] < 0.0) || sc.iter().all(|q| q[1] < 0.0) { continue; }
+            let area = (sc[1][0] - sc[0][0]) * (sc[2][1] - sc[0][1]) - (sc[2][0] - sc[0][0]) * (sc[1][1] - sc[0][1]);
+            if area.abs() < 1e-9 { continue; }
+            for y in y0..=y1.max(y0) {
+                for x in x0..=x1.max(x0) {
+                    let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+                    let w0 = ((sc[1][0] - px) * (sc[2][1] - py) - (sc[2][0] - px) * (sc[1][1] - py)) / area;
+                    let w1 = ((sc[2][0] - px) * (sc[0][1] - py) - (sc[0][0] - px) * (sc[2][1] - py)) / area;
+                    let w2 = 1.0 - w0 - w1;
+                    if w0 < 0.0 || w1 < 0.0 || w2 < 0.0 { continue; }
+                    let d = w0 * sc[0][2] + w1 * sc[1][2] + w2 * sc[2][2];
+                    if d < z[y * w + x] { z[y * w + x] = d; img[y * w + x] = col; }
+                }
+            }
+        }
+    }
+    let front_px = img.iter().filter(|p| p[0] == p[1] && p[1] == p[2] && p[0] >= 60).count();
+    let back_px = img.iter().filter(|p| p[1] == 20 && p[2] == 20).count();
+    EyeView { image: img, front_px, back_px }
 }

@@ -471,6 +471,12 @@ fn the_parts_wholly_on_folded_nodes_are_the_helmet_and_the_arms_the_ik_draws() {
     pose(&mut nodes, &mixed, [1.0, 0.0, 0.0], &anchor(), [true, true], &still()).unwrap();
     let folded = mixed.folded_parts(&nodes);
     assert!(!folded.contains(&(3, 0)) && folded.contains(&(3, 1)), "{folded:?}");
+    // A chest-weighted part of a section only the head region uses (the
+    // Elite's collar ring) folds; one the body region shares draws.
+    mixed.sections = vec![String::new(), String::new(), String::new(), "head/base/0;helmet/base/0".into()];
+    assert!(mixed.folded_parts(&nodes).contains(&(3, 0)));
+    mixed.sections[3] = "head/base/0;body/base/0".into();
+    assert!(!mixed.folded_parts(&nodes).contains(&(3, 0)));
 }
 
 #[test]

@@ -451,11 +451,18 @@ impl BodyRig {
     /// straps that join them to the chest. The walk draws none of them. A
     /// part that is mostly torso or legs draws, its folded vertices
     /// tapering to their joints. A part with no skin read is never folded.
+    /// A part of a section only the `head` or `helmet` region uses
+    /// ([`BodyRig::sections`]) folds whatever its weights: the Elite's
+    /// head region has a collar ring hung on its spine that the eye,
+    /// looking down, would see from inside.
     pub fn folded_parts(&self, nodes: &[NodeMatrix]) -> Vec<(u16, u8)> {
         let folded = |node: u16| nodes.get(usize::from(node)).is_some_and(|n| n.scale == 0.0);
         self.parts
             .iter()
             .filter(|p| {
+                if self.head_section(p.section) {
+                    return true;
+                }
                 let on_folded: f32 = p
                     .skin
                     .iter()
@@ -467,6 +474,14 @@ impl BodyRig {
             })
             .map(|p| (p.section, p.part))
             .collect()
+    }
+
+    /// Whether only the `head` and `helmet` regions use section `s`
+    /// (its [`BodyRig::sections`] label); `false` with no label read.
+    fn head_section(&self, s: u16) -> bool {
+        self.sections.get(usize::from(s)).is_some_and(|label| {
+            !label.is_empty() && label.split(';').all(|u| matches!(u.split('/').next(), Some("head" | "helmet")))
+        })
     }
 
     /// The node the body hangs under the headset by: its neck, else its
