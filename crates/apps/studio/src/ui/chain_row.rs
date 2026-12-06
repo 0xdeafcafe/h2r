@@ -101,6 +101,7 @@ fn type_glyph(address: &crate::app::graph::Address) -> &'static str {
             "pkg" | "patch" => theme::icon::PACKAGE,
             "cine" => theme::icon::RUN,
             "brush" | "place" => theme::icon::BOX,
+            "plan" => theme::icon::MAP,
             _ => theme::icon::FILE,
         },
         Address::Raw(_) => theme::icon::FILE,
