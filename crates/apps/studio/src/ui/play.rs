@@ -54,6 +54,10 @@ pub struct PlayUi {
     world_seen: Source,
     compare: bool,
     wipe: f32,
+    /// Whether the World panel may start a game of its own
+    /// (`App::world_live_wanted`). Off for a capture, which must never
+    /// launch a game it cannot own.
+    pub auto_start: bool,
 }
 
 impl Default for PlayUi {
@@ -69,6 +73,7 @@ impl Default for PlayUi {
             world_seen: Source::Game,
             compare: false,
             wipe: 0.5,
+            auto_start: true,
         }
     }
 }
@@ -287,7 +292,7 @@ impl PlayUi {
         }
         let [w, h] = ui.content_region_avail();
         self.play.world_size = Some([w.clamp(64.0, 8192.0) as u32, h.clamp(64.0, 8192.0) as u32]);
-        if self.level_game && crate::play::pair::isolated().is_none() {
+        if self.level_game && self.auto_start && crate::play::pair::isolated().is_none() {
             app.world_live_wanted();
             if app.pairing.hold_next {
                 app.pairing.view.choose(camera::Mode::Editor, None);

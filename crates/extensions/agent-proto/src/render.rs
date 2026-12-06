@@ -1096,7 +1096,15 @@ pub struct RenderObjectGpuDraw {
     /// The target's size in texels, as the encode saw it (zero for a draw
     /// dropped before it).
     pub target: [u32; 2],
+    /// The part's index in the model's lit set (a `planned` record's: its
+    /// index in its section).
     pub part: usize,
+    /// The part's model section and its index there, as the `parts` stage
+    /// names it (`s<section>p<section_part>`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section_part: Option<u8>,
     pub implementation: usize,
     /// Indices into the model's lit programs and buffers.
     pub program: usize,

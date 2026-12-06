@@ -200,7 +200,8 @@ pub(super) fn opaque(
             for part in scene.parts_of(instance) {
                 native_render::object_tap::note_planned(
                     &format!("objects:view{}:planned", view.key.view),
-                    part.key.part as usize,
+                    part.key.section,
+                    part.key.part,
                     part.key.implementation,
                 );
             }

@@ -194,7 +194,7 @@ fn draw_waveform(ui: &Ui, origin: [f32; 2], width: f32, peaks: &[[i16; 2]]) {
         let top = mid - f32::from(*high) / 32768.0 * WAVE_HEIGHT * 0.5;
         let bottom = mid - f32::from(*low) / 32768.0 * WAVE_HEIGHT * 0.5;
         // A silent column draws nothing: the rule line shows through.
-        if bottom - top < 1.0 {
+        if bottom - top < 2.0 {
             continue;
         }
         dl.add_rect([x, top], [x + column, bottom], theme::DIM)
