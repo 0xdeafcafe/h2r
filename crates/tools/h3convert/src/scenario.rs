@@ -15,6 +15,7 @@
 //! | `+0x50` scenery, `+0x58` its palette | `0x5c`, `0x28` | every scenery placement outside `objects\multi\`, on the object [`Level::objects`] names ([`object_placement`]) |
 //! | `+0xa8` machines, `+0xb0` their palette | `0x48`, `0x28` | every machine and control placement, the same way |
 //! | `+0x328` crates, `+0x330` their palette | `0x4c`, `0x28` | every crate placement outside `objects\multi\`, the same way: a static crate; one with no collision model is converted as scenery and placed in the scenery block |
+//! | `+0xd8` sound scenery, `+0xe0` its palette | `0x50`, `0x28` | every sound scenery placement, on the `ssce` [`Level::sound_scenery`] names ([`sound_placement`]) |
 //! | `+0x100` player starting locations | `0x34` | the starting location, every `respawn_point` and `respawn_point_invisible` scenery placement, every `<mode>_initial_spawn_point` |
 //! | `+0x118` netgame flags | `0x20` | the CTF flag spawns and return areas, assault bomb spawns and goals, oddball spawns, territories and King of the Hill hills (crates) |
 //! | `+0x120` netgame equipment | `0x90` | every weapon, equipment and vehicle placement, its tag the one [`Level::items`] names |
@@ -217,6 +218,35 @@ pub struct Placement {
     /// A device's `power_group_index` and `position_group_index` (-1 none;
     /// both -1 for a placement that is not a device's).
     pub groups: [i16; 2],
+    /// A sound scenery placement's own fields; `None` for any other block.
+    pub sound: Option<SoundFields>,
+}
+
+/// A Halo 3 sound scenery placement's own fields (`scnr.txt`, `+0x54` to
+/// `+0x6c`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SoundFields {
+    /// `volume_type`: 0 sphere, 1 vertical cylinder, 2 pill.
+    pub volume_type: u32,
+    pub height: f32,
+    /// `override_distance_bounds`, world units.
+    pub distance: [f32; 2],
+    /// `override_cone_angle_bounds`, radians.
+    pub cone: [f32; 2],
+    /// `override_outer_cone_gain`, dB.
+    pub outer_gain: f32,
+}
+
+fn sound_fields(p: &Struct) -> Result<SoundFields> {
+    Ok(SoundFields {
+        volume_type: int(p, "volume_type")? as u32,
+        height: p.float("height").ok_or_else(|| invalid(format!("{} has no height", p.def.name)))?,
+        distance: floats(p, "override_distance_bounds")?,
+        cone: floats(p, "override_cone_angle_bounds")?,
+        outer_gain: p
+            .float("override_outer_cone_gain")
+            .ok_or_else(|| invalid(format!("{} has no override_outer_cone_gain", p.def.name)))?,
+    })
 }
 
 /// One `player_starting_locations` element.
@@ -372,6 +402,7 @@ pub fn read<R: Read + Seek>(map: &H3Map<R>, scnr: &Struct, path: &str) -> Result
                     p.int("power_group_index").unwrap_or(-1) as i16,
                     p.int("position_group_index").unwrap_or(-1) as i16,
                 ],
+                sound: if block == "sound_scenery" { Some(sound_fields(p)?) } else { None },
             });
         }
     }
@@ -399,6 +430,29 @@ pub const SCENERY_PLACEMENT: usize = 0x5c;
 pub const MACHINE_PLACEMENT: usize = 0x48;
 /// A crate placement's bytes (`+0x328`).
 pub const CRATE_PLACEMENT: usize = 0x4c;
+/// A sound scenery placement's bytes (`+0xd8`, E: the type 10 descriptor
+/// `0x004680b8`).
+pub const SOUND_PLACEMENT: usize = 0x50;
+
+/// A Halo 2 sound scenery placement's own fields, which the placement
+/// callback `0x00207bc0` copies into the object and the sound source build
+/// `0x0018cbc0` reads for object type 10 only.
+pub mod sound {
+    /// `i16`: 0 sphere, 1 vertical cylinder.
+    pub const VOLUME_TYPE: usize = 0x34;
+    /// A cylinder's height: a listener below its base or above its top
+    /// hears nothing; inside, the distance is horizontal (E `0x00127e20`).
+    pub const HEIGHT: usize = 0x38;
+    /// Minimum and maximum distance; each used when above 0, in place of
+    /// the looping sound's and its sounds' (E `0x0018cbc0`, `0x0021a250`).
+    pub const DISTANCE: usize = 0x3c;
+    /// Inner and outer cone angle, radians; each used when above 0.
+    pub const CONE: usize = 0x44;
+    /// Outer cone gain, dB; used when below 0 (E `0x002195f0`).
+    pub const OUTER_GAIN: usize = 0x4c;
+    pub const SPHERE: u16 = 0;
+    pub const CYLINDER: u16 = 1;
+}
 /// The high word of a converted placement's unique ID (`+0x28`): `H3`.
 pub const UNIQUE_ID_HIGH: u32 = 0x4833;
 
@@ -406,6 +460,7 @@ pub const UNIQUE_ID_HIGH: u32 = 0x4833;
 pub mod object_type {
     pub const SCENERY: u8 = 6;
     pub const MACHINE: u8 = 7;
+    pub const SOUND_SCENERY: u8 = 10;
     pub const CRATE: u8 = 11;
 }
 
@@ -471,6 +526,51 @@ pub fn object_placement(p: &Placement, slot: u16, unique: u32, ty: u8, len: usiz
         b.put_u16(placement::POWER_GROUP, u16::MAX).put_u16(placement::POSITION_GROUP, u16::MAX);
     }
     b
+}
+
+/// Halo 3's choice of a bound: the placement's override when above 0, else
+/// the `ssce`'s own (E, Halo 3 `0x8231e8c0`).
+fn bound(over: f32, tag: f32) -> f32 {
+    if over > 0.0 { over } else { tag }
+}
+
+/// A Halo 2 sound scenery placement of `p` (an [`object_placement`] head)
+/// whose `ssce` has distance bounds `distance` and cone angle bounds
+/// `cone`. Halo 3 takes each distance bound from the placement's override
+/// when above 0, else from the `ssce`; Halo 2 takes it from the override
+/// when above 0, else from the looping sound. So the placement holds the
+/// bound Halo 3 uses, and Halo 2 plays the loop at Halo 3's distances. The
+/// cone the same way; the outer cone gain as Halo 3's override (Halo 2
+/// uses it when below 0, as Halo 3 holds it). A pill (Halo 3's volume type
+/// 2) is placed as a sphere: Halo 2's cylinder is silent past its ends, a
+/// pill is not. Returns the placement and what it lost, named.
+pub fn sound_placement(p: &Placement, slot: u16, unique: u32, distance: [f32; 2], cone: [f32; 2]) -> (Block, Vec<String>) {
+    let mut b = object_placement(p, slot, unique, object_type::SOUND_SCENERY, SOUND_PLACEMENT);
+    let mut lost = Vec::new();
+    let f = p.sound.clone().unwrap_or_default();
+    let volume = match f.volume_type {
+        0 => sound::SPHERE,
+        1 => sound::CYLINDER,
+        2 => {
+            lost.push(format!("volume type pill (height {}): placed as a sphere; Halo 2 has no pill", f.height));
+            sound::SPHERE
+        }
+        n => {
+            lost.push(format!("volume type {n}: no Halo 3 meaning; placed as a sphere"));
+            sound::SPHERE
+        }
+    };
+    b.put_u16(sound::VOLUME_TYPE, volume).put_f32(sound::HEIGHT, f.height);
+    let d = [bound(f.distance[0], distance[0]), bound(f.distance[1], distance[1])];
+    let c = [bound(f.cone[0], cone[0]), bound(f.cone[1], cone[1])];
+    for (at, v) in [(sound::DISTANCE, d), (sound::CONE, c)] {
+        b.put_f32(at, v[0].max(0.0)).put_f32(at + 4, v[1].max(0.0));
+    }
+    b.put_f32(sound::OUTER_GAIN, f.outer_gain);
+    if p.scale != 0.0 && p.scale != 1.0 {
+        lost.push(format!("scale {}: Halo 3 scales the sound's reach by it; Halo 2's sound source does not", p.scale));
+    }
+    (b, lost)
 }
 
 /// What a written object placement loses, each named.
@@ -570,7 +670,15 @@ pub struct Level<'a> {
     pub objects: Objects<'a>,
     /// The `sky ` a skies element names.
     pub skies: Objects<'a>,
+    /// The Halo 2 `ssce` a sound scenery placement names, with the Halo 3
+    /// `ssce`'s distance and cone angle bounds.
+    pub sound_scenery: SoundScenery<'a>,
 }
+
+/// The converted Halo 2 `ssce` of a Halo 3 one and the Halo 3 tag's
+/// distance and cone angle bounds, or why there is none
+/// ([`crate::sound_scenery::convert`]).
+pub type SoundScenery<'a> = &'a dyn Fn(&Object) -> std::result::Result<(TagKey, [[f32; 2]; 2]), String>;
 
 /// One thing the conversion did not write, by the Halo 3 tag it came from.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -608,6 +716,9 @@ pub struct Report {
     /// Crate placements written (`+0x328`), and their palette's size.
     pub crates: usize,
     pub crate_palette: usize,
+    /// Sound scenery placements written (`+0xd8`), and their palette's size.
+    pub sound_scenery: usize,
+    pub sound_scenery_palette: usize,
     /// Skies written (`+0x08`).
     pub skies: usize,
     /// Each thing not written, sorted, one entry per (tag, reason).
@@ -667,6 +778,8 @@ enum Becomes {
     Item,
     /// A scenery object, device or crate, placed as a Halo 2 object.
     Object,
+    /// A sound scenery, placed as Halo 2 sound scenery.
+    SoundScenery,
     Dropped(String),
 }
 
@@ -732,7 +845,7 @@ fn becomes(p: &Placement) -> Becomes {
             _ => Becomes::Dropped("a multiplayer object with no Halo 2 netgame flag".into()),
         },
         "scenery" | "machines" | "controls" | "crates" => Becomes::Object,
-        "sound_scenery" => Becomes::Dropped("a sound scenery placement: the level's sound is slice 9".into()),
+        "sound_scenery" => Becomes::SoundScenery,
         "giants" | "bipeds" => Becomes::Dropped(format!("a {} placement: Halo 3's units are slice 13", p.block)),
         "effect_scenery" => Becomes::Dropped("an effect scenery placement: Halo 3's effects are not converted".into()),
         other => Becomes::Dropped(format!("{other} placement: no conversion")),
@@ -1037,12 +1150,34 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
     let mut scenery = Placed::default();
     let mut machines = Placed::default();
     let mut crates = Placed::default();
+    let mut sounds = Placed::default();
 
     for p in &src.placements {
         let key = p.object.as_ref().map_or_else(|| none_key(p.block), |o| o.key(prefix));
         let how = becomes(p);
         if let Becomes::Dropped(why) = how {
             misses.add(key, why, true);
+            continue;
+        }
+        if how == Becomes::SoundScenery {
+            let object = p.object.as_ref().expect("a sound scenery placement has a tag");
+            let (to, [distance, cone]) = match (level.sound_scenery)(object) {
+                Ok(t) => t,
+                Err(why) => {
+                    misses.add(key, why, true);
+                    continue;
+                }
+            };
+            let unique = (scenery.placements.len()
+                + machines.placements.len()
+                + crates.placements.len()
+                + sounds.placements.len()) as u32;
+            let slot = sounds.slot(refs.id(&to));
+            let (b, lost) = sound_placement(p, slot, unique, distance, cone);
+            sounds.placements.push(b);
+            for why in lost.into_iter().chain(object_losses(p)) {
+                misses.add(key.clone(), why, false);
+            }
             continue;
         }
         if how == Becomes::Object {
@@ -1054,7 +1189,10 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
                     continue;
                 }
             };
-            let unique = (scenery.placements.len() + machines.placements.len() + crates.placements.len()) as u32;
+            let unique = (scenery.placements.len()
+                + machines.placements.len()
+                + crates.placements.len()
+                + sounds.placements.len()) as u32;
             // The block is the converted object's group: a crate with no
             // collision model is scenery ([`crate::objects::halo2_group`]).
             let (placed, ty, len) = match &to.group.0 {
@@ -1170,7 +1308,7 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
                     misses.add(key.clone(), why, false);
                 }
             }
-            Becomes::Dropped(_) | Becomes::Object => unreachable!("handled above"),
+            Becomes::Dropped(_) | Becomes::Object | Becomes::SoundScenery => unreachable!("handled above"),
         }
     }
 
@@ -1203,9 +1341,16 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
     report.machine_palette = machines.palette.len();
     report.crates = crates.placements.len();
     report.crate_palette = crates.palette.len();
+    report.sound_scenery = sounds.placements.len();
+    report.sound_scenery_palette = sounds.palette.len();
     report.skies = skies.len();
     put_block(&mut root, SKIES, SKY, skies);
-    for (placed, kind) in [(scenery, BlockKind::Scenery), (machines, BlockKind::Machines), (crates, BlockKind::Crates)] {
+    for (placed, kind) in [
+        (scenery, BlockKind::Scenery),
+        (machines, BlockKind::Machines),
+        (crates, BlockKind::Crates),
+        (sounds, BlockKind::SoundScenery),
+    ] {
         let l = layout_of(kind);
         let pal = l.palette.as_ref().expect("an object block has a palette");
         let palette = placed

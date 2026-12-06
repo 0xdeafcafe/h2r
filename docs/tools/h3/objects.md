@@ -61,7 +61,9 @@ A crate is placed static and solid. Its physics model is built from the converte
 | One rigid body (node -1), mass 1000 (`CRATE_MASS`), flags 0, motion 5 (Havok fixed), size class by bounding radius | `h1objects::rebuild::fixed_body`, `physics_model` |
 | The `phmo` goes at the `coll`'s path; the crate's `coll` has no BSP physics slots, as no retail tag with a `phmo` has | `objects::crate_physics` |
 
-A crate whose `hlmt` names no collision model has its shape only in its unread physics model: `objects::halo2_group` makes it a `scen` (seen, not touched). Guardian's man cannons, lift, holy light and holograms are these. A crate whose collision is left out is placed as scenery, seen and not touched (`objects::CRATE_COLLISION_LEFT_OUT`). A crate whose collision has no solid cell (Valhalla's pines: open trunk and branch surfaces) is placed as scenery that keeps its collision, touched but with no physics model (`objects::CRATE_NO_SOLID_CELL`; `disc_a_pine_with_no_solid_cell_is_scenery_with_its_collision`). Retail layout checked by `disc_retail_crates_are_laid_out_as_the_conversion_writes_them`: placement type byte `+0x2e` is 11, palette names the `bloc` at `+0`, `bloc` type 11 with its `hlmt` at `+0x34`, physics at `hlmt +0x20`.
+A crate whose `hlmt` names no collision model has its shape only in its unread physics model: `objects::halo2_group` makes it a `scen` (seen, not touched). Guardian's man cannons, lift, holy light and holograms are these.
+
+A crate whose collision is left out is placed as scenery, seen and not touched (`objects::CRATE_COLLISION_LEFT_OUT`). A crate whose collision has no solid cell (Valhalla's pines: open trunk and branch surfaces) is placed as scenery that keeps its collision, touched but with no physics model (`objects::CRATE_NO_SOLID_CELL`; `disc_a_pine_with_no_solid_cell_is_scenery_with_its_collision`). Retail layout checked by `disc_retail_crates_are_laid_out_as_the_conversion_writes_them`: placement type byte `+0x2e` is 11, palette names the `bloc` at `+0`, `bloc` type 11 with its `hlmt` at `+0x34`, physics at `hlmt +0x20`.
 
 ### The sky
 

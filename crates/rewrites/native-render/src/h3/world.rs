@@ -212,7 +212,7 @@ pub fn atlas_texels(bundle: &Bundle) -> Option<(u32, u32, ShLevel)> {
     Some((width, height, level))
 }
 
-/// The per-batch uniform block (`standard.wgsl`'s `Batch`): 28 vectors.
+/// The per-batch uniform block (`standard.wgsl`'s `Batch`): 32 vectors.
 /// `curves[l]` are layer `l`'s base and detail maps' ([`Curve`] as 0, 1,
 /// 2); `bumps[l]` whether its bump map is bound. A standard material's
 /// self-illumination maps take layer 1's base and detail slots (the
@@ -255,7 +255,9 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
         u[64..68].copy_from_slice(&s.color);
         u[68] = s.intensity;
         u[69] = if s.detail { crate::h3::reference::DETAIL_MULTIPLIER } else { 1.0 };
-        u[70] = 1.0;
+        // 2: self_illum_times_diffuse, its primary_change_color_blend in w.
+        u[70] = if s.times_diffuse.is_some() { 2.0 } else { 1.0 };
+        u[71] = s.times_diffuse.unwrap_or(0.0);
     }
     if one_layer {
         u[32..36].copy_from_slice(&shader.third_transform);
@@ -265,14 +267,6 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
         u[62] = f32::from(curves[2][1] as u8);
         for (k, c) in shader.mask_colors.iter().enumerate() {
             u[72 + 4 * k..76 + 4 * k].copy_from_slice(c);
-        }
-        // two_change_color reads the object's primary and secondary
-        // change colours in albedo_color2's and albedo_color3's slots.
-        if shader.albedo == tags::h3_shader::Albedo::TwoChangeColor {
-            for (k, c) in crate::h3::reference::UNREAD_CHANGE_COLOURS.iter().enumerate() {
-                u[72 + 4 * k..75 + 4 * k].copy_from_slice(c);
-                u[75 + 4 * k] = 1.0;
-            }
         }
         u[84] = f32::from(shader.albedo as u8);
         u[85] = f32::from(u8::from(shader.alpha_test.is_some()));
@@ -292,13 +286,35 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
         u[96..99].copy_from_slice(&e.center_tint);
         u[99] = 1.0;
     }
+    // The change colours: white, a part with no object's
+    // ([`put_change_colours`] gives an object's).
+    put_change_colours(&mut u, &crate::h3::reference::WHITE_CHANGE_COLOURS);
     // A scenario decal (`standard.wgsl`'s `decal`): x 1, y and z the fade
     // range (docs/tools/h3/decals.md, "Drawing").
     if shader.family == Family::Decal {
         let [start, end] = shader.fade.unwrap_or([f32::MAX, f32::MAX]);
-        u[112..116].copy_from_slice(&[1.0, start, end, 0.0]);
+        u[DECAL..DECAL + 4].copy_from_slice(&[1.0, start, end, 0.0]);
     }
     u
+}
+
+/// Puts an object's change colours in the batch block's `change_colors`
+/// (floats 112 to 127), which two_change_color, four_change_color and
+/// self_illum_times_diffuse read (docs/tools/h3/materials.md, "Change
+/// colours").
+pub fn put_change_colours(u: &mut [f32; BATCH_FLOATS], colours: &crate::h3::reference::ChangeColours) {
+    for (k, c) in colours.iter().enumerate() {
+        u[CHANGE_COLOURS + 4 * k..CHANGE_COLOURS + 4 * k + 3].copy_from_slice(c);
+        u[CHANGE_COLOURS + 4 * k + 3] = 1.0;
+    }
+}
+
+/// Whether `shader` reads its object's change colours: its albedo option
+/// tints by them or its self-illumination mixes toward the primary.
+pub fn reads_change_colours(shader: &Halo3Shader) -> bool {
+    use tags::h3_shader::Albedo;
+    matches!(shader.albedo, Albedo::TwoChangeColor | Albedo::FourChangeColor)
+        || shader.self_illum.as_ref().is_some_and(|s| s.times_diffuse.is_some())
 }
 
 /// The maps every family batch falls back on, and the SH layers' sampler.
@@ -368,9 +384,6 @@ pub(crate) fn batch_group(
     // reads layer 1's base and detail slots (`batch_uniform`): white where
     // it names no map, and no detail for `simple`.
     let one_layer = s.family != Family::Terrain;
-    if s.albedo == tags::h3_shader::Albedo::TwoChangeColor {
-        logging::warn_once!(target: "native_render", "halo 3 two_change_color materials draw with white change colours: the object's are not read yet");
-    }
     let illum = s.self_illum.as_ref().filter(|_| one_layer);
     for l in 0..LAYERS {
         let layer = s.layers.get(l);
@@ -426,7 +439,13 @@ pub(crate) fn batch_group(
 }
 
 /// The floats of the per-batch uniform block.
-pub const BATCH_FLOATS: usize = 116;
+pub const BATCH_FLOATS: usize = 132;
+
+/// Where the block's `change_colors` start: four colours, alpha 1.
+pub const CHANGE_COLOURS: usize = 112;
+
+/// Where the block's `decal` starts: 1, the fade's start and end, 0.
+pub const DECAL: usize = 128;
 
 /// The batch group's binding of the SH layers' array texture
 /// ([`sh_texture`]), after the four layers' maps and the blend map.
@@ -487,7 +506,13 @@ impl Layouts {
         // atmosphere (`h3_fog`).
         let frame = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("h3 frame"),
-            entries: &[uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT), sampler(1), uniform(2, wgpu::ShaderStages::FRAGMENT), uniform(3, wgpu::ShaderStages::VERTEX_FRAGMENT)],
+            entries: &[
+                [uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT), sampler(1), uniform(2, wgpu::ShaderStages::FRAGMENT), uniform(3, wgpu::ShaderStages::VERTEX_FRAGMENT)].as_slice(),
+                // Bindings 4 to 11: the lights and the live sun
+                // (`crate::h3::lights::BINDINGS`).
+                crate::h3::lights::layout_entries().as_slice(),
+            ]
+            .concat(),
         });
         let mut entries = vec![uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT)];
         entries.extend((1..=SH_BINDING).map(texture));
@@ -498,12 +523,13 @@ impl Layouts {
 }
 
 /// The family's WGSL: Halo 1's common pieces and view block, the lightmap
-/// evaluator, then the family's body.
+/// evaluator, the lights ([`crate::h3::lights::wgsl`]), then the family's
+/// body.
 pub fn source(family: Family) -> String {
     let body = match family {
         Family::Standard | Family::Terrain | Family::Halogram | Family::Decal => super::STANDARD,
     };
-    format!("{}\n{}\n{}\n{body}", crate::h1::COMMON, crate::h1::VIEW, shaders::psh::LIGHTMAP_WGSL)
+    format!("{}\n{}\n{}\n{}\n{body}", crate::h1::COMMON, crate::h1::VIEW, shaders::psh::LIGHTMAP_WGSL, crate::h3::lights::wgsl())
 }
 
 /// The vertex attributes of [`crate::world::WorldVertex`] the family reads:
@@ -673,6 +699,56 @@ pub struct H3World {
     camera: wgpu::Buffer,
     start: Camera,
     driver: Option<std::sync::Mutex<crate::h3::exposure::Driver>>,
+    /// Each of [`WRAP_CLAMPS`]' samplers, which the view groups bind.
+    wraps: Vec<wgpu::Sampler>,
+    lights: WorldLights,
+}
+
+/// What the view group binds at [`crate::h3::lights::BINDINGS`], and the
+/// level's sun.
+struct WorldLights {
+    /// The light list ([`crate::h3::lights::bytes`]).
+    list: wgpu::Buffer,
+    fallback: crate::h3::lights::Fallback,
+    bound: crate::h3::lights::Bound,
+    to_sun: Option<[f32; 3]>,
+}
+
+impl WorldLights {
+    fn new(device: &wgpu::Device, bundle: Option<&Bundle>) -> Self {
+        let fallback = crate::h3::lights::Fallback::new(device);
+        let bound = crate::h3::lights::Bound::now(device, &fallback);
+        let to_sun = bundle.and_then(crate::h3::lights::fit_sun);
+        if bundle.is_some() && to_sun.is_none() {
+            logging::warn_once!(target: "native_render", "halo 3 level: its lightmap bundle names no sun, so the Dynamic lighting row casts none on it");
+        }
+        Self { list: crate::h3::lights::list_buffer(device, "h3 world lights"), fallback, bound, to_sun }
+    }
+
+    /// The view group with each of `wraps`.
+    fn frame_groups(
+        &self, device: &wgpu::Device, layouts: &Layouts, frame: &wgpu::Buffer, camera: &wgpu::Buffer, wraps: &[wgpu::Sampler],
+    ) -> Vec<wgpu::BindGroup> {
+        wraps
+            .iter()
+            .map(|wrap| {
+                let mut entries = vec![
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: frame, offset: 0, size: wgpu::BufferSize::new(FRAME_BYTES) }),
+                    },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(wrap) },
+                    wgpu::BindGroupEntry { binding: 2, resource: camera.as_entire_binding() },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: frame, offset: EYE_OFFSET, size: wgpu::BufferSize::new(EYE_BYTES) }),
+                    },
+                ];
+                entries.extend(self.bound.entries(&self.list));
+                device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("h3 frame"), layout: &layouts.frame, entries: &entries })
+            })
+            .collect()
+    }
 }
 
 impl H3World {
@@ -725,28 +801,9 @@ impl H3World {
             mapped_at_creation: false,
         });
         queue.write_buffer(&camera_buffer, 0, bytemuck::cast_slice(&camera.bytes()));
-        let frame_groups = WRAP_CLAMPS
-            .iter()
-            .map(|&clamp| {
-                let wrap = device.create_sampler(&wrap_sampler(clamp));
-                device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("h3 frame"),
-                    layout: &layouts.frame,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &frame, offset: 0, size: wgpu::BufferSize::new(FRAME_BYTES) }),
-                        },
-                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&wrap) },
-                        wgpu::BindGroupEntry { binding: 2, resource: camera_buffer.as_entire_binding() },
-                        wgpu::BindGroupEntry {
-                            binding: 3,
-                            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &frame, offset: EYE_OFFSET, size: wgpu::BufferSize::new(EYE_BYTES) }),
-                        },
-                    ],
-                })
-            })
-            .collect();
+        let wraps: Vec<wgpu::Sampler> = WRAP_CLAMPS.iter().map(|&clamp| device.create_sampler(&wrap_sampler(clamp))).collect();
+        let lights = WorldLights::new(device, bundle);
+        let frame_groups = lights.frame_groups(device, &layouts, &frame, &camera_buffer, &wraps);
         let defaults = Defaults::new(device, queue);
         let mean = {
             let levels: Vec<&ShLevel> = bundle.iter().flat_map(|b| b.sh_pages.iter().filter_map(|p| p.mips.first())).collect();
@@ -780,11 +837,42 @@ impl H3World {
             }) };
             let lit = page.is_some();
             let page = page.unwrap_or_else(|| mean.clone());
+            if reads_change_colours(s) {
+                logging::warn_once!(target: "native_render", "halo 3 structure materials that read change colours draw them white: a structure part has no object");
+            }
             let group = batch_group(device, queue, &layouts, &defaults, s, &page.layers, &mut maps, map_image, |curves, bumps| batch_uniform(s, lit, curves, bumps));
             material_groups.insert(m, group);
         }
         let batch_materials = world.batches.iter().map(|b| looks.contains_key(&b.material).then_some(b.material)).collect();
-        Some(Self { looks, layouts, frame, frame_groups, material_groups, batch_materials, pipelines: HashMap::new(), camera: camera_buffer, start: camera, driver: None })
+        Some(Self { looks, layouts, frame, frame_groups, material_groups, batch_materials, pipelines: HashMap::new(), camera: camera_buffer, start: camera, driver: None, wraps, lights })
+    }
+
+    /// The unit vector towards the sun the level's bundle was baked with
+    /// ([`crate::h3::lights::fit_sun`]): the sun the Dynamic lighting row
+    /// casts on the level. `None` for a bundle with no such sun.
+    pub fn to_sun(&self) -> Option<[f32; 3]> {
+        self.lights.to_sun
+    }
+
+    /// The light list as the view's world stage leaves it under Dynamic:
+    /// the view's lights ([`crate::h3::lights::current`]) nearest `eye`,
+    /// live, each with its record in `published` (the frame's local
+    /// shadows, [`crate::local_shadows::published`]). Written after
+    /// [`H3World::frame_write`]'s, which is not live.
+    pub fn lights_write(&self, eye: [f32; 3], published: Option<&crate::local_shadows::Published>) -> (wgpu::Buffer, u64, Vec<u8>) {
+        let slots = published.map(|p| &*p.slots);
+        (self.lights.list.clone(), 0, crate::h3::lights::bytes(&crate::h3::lights::current(), eye, slots, true))
+    }
+
+    /// Binds the view group again when the device's sun or the latest
+    /// published local lights are other objects than the group's
+    /// ([`crate::h3::lights::Bound`]).
+    fn rebind(&mut self, device: &wgpu::Device) {
+        let now = crate::h3::lights::Bound::now(device, &self.lights.fallback);
+        if now != self.lights.bound {
+            self.lights.bound = now;
+            self.frame_groups = self.lights.frame_groups(device, &self.layouts, &self.frame, &self.camera, &self.wraps);
+        }
     }
 
     /// Drives the camera block from the level's luminance feedback, the
@@ -836,6 +924,7 @@ impl H3World {
             logging::warn_once!(target: "native_render", "halo 3 parts are not drawn in a multiview pass yet");
             return false;
         }
+        self.rebind(device);
         for look in self.looks.values() {
             let (family, mode) = (look.shader.family, look.shader.blend_mode);
             self.pipelines
@@ -908,11 +997,19 @@ impl H3World {
     }
 
     /// The view group's writes for `view`: the view block with the eye's
-    /// ([`H3World::view_write`]) and the camera block ([`H3World::camera`]).
-    pub fn frame_write(&self, view: &ViewInputs) -> [(wgpu::Buffer, u64, Vec<u8>); 2] {
+    /// ([`H3World::view_write`]), the camera block ([`H3World::camera`])
+    /// and the light list, not live (the view's lights with no shadow:
+    /// [`H3World::lights_write`] makes it live under Dynamic).
+    pub fn frame_write(&self, view: &ViewInputs) -> [(wgpu::Buffer, u64, Vec<u8>); 3] {
         let camera = self.camera();
         *CURRENT.lock().unwrap_or_else(|e| e.into_inner()) = Some(camera);
-        [self.view_write(view), (self.camera.clone(), 0, bytemuck::cast_slice(&camera.bytes()).to_vec())]
+        let eye = eye_of(view);
+        let lights = crate::h3::lights::bytes(&crate::h3::lights::current(), [eye[0], eye[1], eye[2]], None, false);
+        [
+            self.view_write(view),
+            (self.camera.clone(), 0, bytemuck::cast_slice(&camera.bytes()).to_vec()),
+            (self.lights.list.clone(), 0, lights),
+        ]
     }
 
     /// The draws of `parts` (in the sorted list's order) that are

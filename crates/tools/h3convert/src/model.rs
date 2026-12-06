@@ -208,10 +208,12 @@ pub fn read<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, prefix: &str) -> Resu
     // (`tags::h3_shader`) at its chart-less key; an object's parts are lit
     // by the object's light probe, never a page (docs/tools/h3/materials.md,
     // "Object materials").
+    // Any other is the placeholder, named with the pick that refuses it.
     for (mat, rm) in out.materials.iter_mut().zip(native) {
-        if crate::shader::family_of(&mut set.main, rm).is_ok() {
-            let name = mat.key.path.strip_prefix(prefix).unwrap_or(&mat.key.path).to_owned();
-            mat.key = crate::shader::chart_key(prefix, &name, crate::shader::Chart::None);
+        let name = mat.key.path.strip_prefix(prefix).unwrap_or(&mat.key.path).to_owned();
+        match crate::shader::family_of(&mut set.main, rm) {
+            Ok(_) => mat.key = crate::shader::chart_key(prefix, &name, crate::shader::Chart::None),
+            Err(why) => out.losses.push(format!("material {name}: no native family ({why}): drawn as the placeholder")),
         }
     }
     let instances = block(r, "instance_placements")?.len();

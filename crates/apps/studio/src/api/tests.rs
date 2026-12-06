@@ -17,6 +17,7 @@ mod bitmaps_tests;
 mod tool_options_tests;
 mod blockout_doc_tests;
 mod blockout_edit_tests;
+mod plan_tests;
 mod blockout_tests;
 mod game_tests;
 mod live_start_tests;
@@ -59,6 +60,7 @@ mod ui_bench_tests;
 mod hud_kit_tests;
 mod ui_setting_tests;
 mod shader_tests;
+mod reference_tests;
 mod siege_tests;
 mod new_map_tests;
 mod history_tests;
@@ -426,6 +428,10 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             std::fs::write(&map, super::curves::tests::curve_map()).unwrap();
             app.tags = crate::app::TagDoc::new(super::curves::tests::registry());
             call(api, app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+        }
+        // The invented card the examples read, list, check and capture.
+        m::REFERENCE_LIST | m::REFERENCE_READ | m::REFERENCE_CHECK | m::REFERENCE_CAPTURE => {
+            reference_tests::setup(t);
         }
         m::SHADER_READ
         | m::SHADER_SET
@@ -1626,7 +1632,7 @@ fn every_method_in_methods_has_a_test() {
             (Some(_), Ok(v)) => panic!("{} is planned but answered {v}", d.name),
             // No renderer on this machine: the snapshot says so.
             (None, Err(e))
-                if matches!(d.name, m::VIEW_SNAPSHOT | m::MODEL_RENDER | m::MARKERS_RENDER | m::BLOCKOUT_RENDER | m::SHELL_CAPTURE) && e.code == code::NO_GPU => {}
+                if matches!(d.name, m::VIEW_SNAPSHOT | m::MODEL_RENDER | m::MARKERS_RENDER | m::BLOCKOUT_RENDER | m::SHELL_CAPTURE | m::REFERENCE_CAPTURE) && e.code == code::NO_GPU => {}
             // No renderer, or (with one) no tag store holding the level.
             (None, Err(e))
                 if d.name == m::CARD_RENDER && matches!(e.code, code::NO_GPU | code::FAILED) => {}
@@ -1756,6 +1762,15 @@ fn every_method_in_methods_has_a_test() {
                         | m::BLOCKOUT_GROUP
                         | m::BLOCKOUT_MOVE
                 ) && matches!(e.code, code::REFUSED | code::NO_DOCUMENT) => {}
+            // A plan needs a package with a block-out document, and Accept
+            // and Discard a proposal (`plan_tests` runs them).
+            (None, Err(e))
+                if matches!(
+                    d.name,
+                    m::PLAN_GET | m::PLAN_SET | m::PLAN_CHECK | m::PLAN_GENERATE | m::PLAN_RESULT
+                ) && e.code == code::NO_DOCUMENT => {}
+            (None, Err(e))
+                if matches!(d.name, m::PLAN_ACCEPT | m::PLAN_DISCARD) && e.code == code::INVALID_PARAMS => {}
             (None, Err(e)) => panic!("{} {params}: {e}", d.name),
             (None, Ok(v)) => {
                 assert!(

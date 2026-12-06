@@ -4,7 +4,8 @@
 // "The terrain family"). A material is up to four layers of base, detail
 // and bump; the standard family has one, the terrain mixes its layers by
 // the blend map. Preceded by h1/common.wgsl, h1/view.wgsl (the view block
-// and epilogue) and the lightmap evaluator (`shaders::psh::LIGHTMAP_WGSL`).
+// and epilogue), the lightmap evaluator (`shaders::psh::LIGHTMAP_WGSL`)
+// and the lights (`h3::lights::wgsl`: the view group's bindings 4 to 11).
 // The CPU reference is `h3::reference::shade`; a blended material's
 // colour and alpha, `h3::reference::blended`. The same body draws the
 // halogram (`rmhg`): its glow faded at its edges.
@@ -33,17 +34,18 @@ struct Batch {
     // A standard material's self-illumination (its maps in layer 1's
     // slots, `h3::world::batch_uniform`): self_illum_color; x the
     // intensity, y the detail multiplier (1 for `simple`), z 1 when it
-    // draws, w unused (`h3_camera.y`).
+    // draws (2 for self_illum_times_diffuse), w
+    // self_illum_times_diffuse's primary_change_color_blend.
     illum_color: vec4<f32>,
     illum: vec4<f32>,
     // The standard family's albedo option (its second map in layer 2's
     // base slot, the alpha test map in layer 2's detail slot, its third
     // map in layer 1's bump slot with its curve in base_curve.w):
-    // albedo_color2, albedo_color3 (two_change_color: the primary and
-    // secondary change colours), neutral_gray; x the option (0 default,
-    // 1 constant_color, 2 two_detail, 3 color_mask, 4 two_change_color,
-    // 5 detail_blend, 6 two_detail_overlay, 7 two_detail_black_point,
-    // 8 three_detail_blend), y 1 when alpha tested.
+    // albedo_color2, albedo_color3, neutral_gray; x the option (0
+    // default, 1 constant_color, 2 two_detail, 3 color_mask, 4
+    // two_change_color, 5 detail_blend, 6 two_detail_overlay, 7
+    // two_detail_black_point, 8 three_detail_blend, 9
+    // four_change_color), y 1 when alpha tested.
     mask_color2: vec4<f32>,
     mask_color3: vec4<f32>,
     neutral_gray: vec4<f32>,
@@ -60,6 +62,9 @@ struct Batch {
     // Layer 3's base, detail and bump transforms (a terrain's
     // `material_3`).
     xforms_3: array<vec4<f32>, 3>,
+    // The object's change colours, primary to quaternary
+    // (`h3::world::put_change_colours`; white for a structure part).
+    change_colors: array<vec4<f32>, 4>,
     // A scenario decal (`h3::world::batch_uniform`): x 1, y and z the
     // `decs` fade range's start and end (docs/tools/h3/decals.md).
     decal: vec4<f32>,
@@ -316,8 +321,9 @@ fn fs_main(v: V) -> Out {
     let l0 = h3_layer(uv, 0u, base0, detail0,
         textureSample(bump_0, wrap, h3_xform(uv, batch.xforms[2])));
     let third = textureSample(bump_1, wrap, h3_xform(uv, batch.xforms[5]));
+    let base1 = textureSample(base_1, wrap, h3_xform(uv, batch.xforms[3]));
     let l1 = h3_layer(uv, 1u,
-        textureSample(base_1, wrap, h3_xform(uv, batch.xforms[3])),
+        base1,
         textureSample(detail_1, wrap, h3_xform(uv, batch.xforms[4])),
         third);
     let second = textureSample(base_2, wrap, h3_xform(uv, batch.xforms[6]));
@@ -344,11 +350,19 @@ fn fs_main(v: V) -> Out {
     let d2_lin = vec4<f32>(second_linear, second.a);
     let d3_lin = vec4<f32>(h3_degamma(third.rgb, batch.base_curve.w), third.a);
     let detailed = h3_detail_albedo(option, base_lin, d1_lin, d2_lin, d3_lin);
-    if (option > 4.5) {
+    // The change colour options' terms: the map's red, green, blue
+    // (through its curve) and alpha (linear) mixing in the primary to
+    // quaternary colours (`h3::reference::albedo`).
+    let cc = batch.change_colors;
+    let primary = k.x * cc[0].rgb + vec3<f32>(1.0 - k.x);
+    let secondary = k.y * cc[1].rgb + vec3<f32>(1.0 - k.y);
+    if (option > 8.5) {
+        let tertiary = k.z * cc[2].rgb + vec3<f32>(1.0 - k.z);
+        let quaternary = second.a * cc[3].rgb + vec3<f32>(1.0 - second.a);
+        albedo = l0.albedo * H3_DETAIL_MULTIPLIER * primary * secondary * tertiary * quaternary;
+    } else if (option > 4.5) {
         albedo = detailed.rgb;
     } else if (option > 3.5) {
-        let primary = k.x * batch.mask_color2.rgb + vec3<f32>(1.0 - k.x);
-        let secondary = k.y * batch.mask_color3.rgb + vec3<f32>(1.0 - k.y);
         albedo = l0.albedo * H3_DETAIL_MULTIPLIER * primary * secondary;
     } else if (option > 2.5) {
         albedo = l0.albedo * H3_DETAIL_MULTIPLIER * tint;
@@ -368,24 +382,37 @@ fn fs_main(v: V) -> Out {
     let n = normalize(t.x * v.tangent + t.y * v.binormal + t.z * normalize(v.normal));
     let at = select(vec2<f32>(0.5), v.lightmap_uv, batch.params.y > 0.5);
     let per_vertex = batch.params.y > 1.5;
-    let world_e = xps_lightmap_halo3(
-        select(textureSample(sh, clamped, at, 0), v.sh0, per_vertex),
-        select(textureSample(sh, clamped, at, 1), v.sh1, per_vertex),
-        select(textureSample(sh, clamped, at, 2), v.sh2, per_vertex),
-        select(textureSample(sh, clamped, at, 3), v.sh3, per_vertex),
-        n,
-    );
+    let s0 = select(textureSample(sh, clamped, at, 0), v.sh0, per_vertex);
+    let s1 = select(textureSample(sh, clamped, at, 1), v.sh1, per_vertex);
+    let s2 = select(textureSample(sh, clamped, at, 2), v.sh2, per_vertex);
+    let s3 = select(textureSample(sh, clamped, at, 3), v.sh3, per_vertex);
+    let world_e = xps_lightmap_halo3(s0, s1, s2, s3, n);
     // An object part (params.y 3) lights its probe as static_sh does.
-    let e = select(world_e, h3_probe_irradiance(v.sh0, v.sh1, v.sh2, v.sh3, n), batch.params.y > 2.5);
+    let e_retail = select(world_e, h3_probe_irradiance(v.sh0, v.sh1, v.sh2, v.sh3, n), batch.params.y > 2.5);
+    // Lighting Dynamic: the sun's share of the dominant light, cast live
+    // (`h3_sun_live`, lights.wgsl); zero under the other values.
+    let geo = normalize(v.normal);
+    let e = max(e_retail + h3_sun_live(s0, s1, s2, s3, n, v.position, v.world, geo), vec3<f32>(0.0));
+    // The view's dynamic lights (`h3_dynamic_lights`, lights.wgsl): retail's
+    // dynamic_light, albedo times the light times the diffuse coefficient.
+    var light_add = albedo * coefficient * h3_dynamic_lights(v.world, n, geo);
     let diffuse = albedo * (e / 3.14159265) * coefficient;
     // static_per_pixel's self-illumination, added before the exposure
     // (`h3::reference::self_illumination`); layer 1's samples are its maps.
-    let emit = l1.albedo * batch.illum.y * batch.illum_color.rgb * batch.illum.x * h3_camera.y * batch.illum.z;
+    var emit = l1.albedo * batch.illum.y * batch.illum_color.rgb * batch.illum.x * h3_camera.y * min(batch.illum.z, 1.0);
+    if (batch.illum.z > 1.5) {
+        // self_illum_times_diffuse: the map times the albedo where its
+        // green is under 0.9, the colour mixed toward the primary.
+        let si = h3_degamma(base1.rgb, batch.base_curve[1]);
+        let over = max(10.0 * si.g - 9.0, 0.0);
+        let glow_tint = mix(batch.illum_color.rgb, cc[0].rgb, batch.illum.w);
+        emit = si * mix(albedo, vec3<f32>(1.0), over) * glow_tint * batch.illum.x * h3_camera.y;
+    }
     // The blended arms (`h3::reference::blended`): the albedo entry
     // point's alpha (base.a * detail.a * albedo_color.a), glass's alpha
     // and the halogram's edge fade.
     let mode = batch.albedo_option.z;
-    let albedo_alpha = select(base0.a * detail0.a * batch.albedo_color.a, detailed.a, option > 4.5);
+    let albedo_alpha = select(base0.a * detail0.a * batch.albedo_color.a, detailed.a, option > 4.5 && option < 8.5);
     let to_eye = normalize(h3_eye.eye.xyz - v.world);
     var lit = diffuse + emit;
     // vertex_color_lighting (a part with a colour stream, the sky's):
@@ -394,6 +421,7 @@ fn fs_main(v: V) -> Out {
     // (`h3::reference::vertex_colour_lit`).
     if (v.colour.a > 0.5) {
         lit = albedo * v.colour.rgb + emit;
+        light_add = vec3<f32>(0.0);
     }
     var alpha = select(1.0, albedo_alpha, mode > 0.5);
     if (batch.glass.w > 0.5) {
@@ -402,6 +430,7 @@ fn fs_main(v: V) -> Out {
         let f = batch.glass.x + (1.0 - batch.glass.x) * h3_pow(1.0 - max(dot(n, to_eye), 0.0), batch.glass.y);
         alpha = clamp(albedo_alpha + batch.glass.z + f, 0.0, 1.0);
         lit = diffuse * albedo_alpha;
+        light_add = light_add * albedo_alpha;
     }
     if (batch.albedo_option.w > 0.5) {
         // The halogram's static_per_pixel: the glow alone, times
@@ -410,10 +439,15 @@ fn fs_main(v: V) -> Out {
         let fade = mix(batch.edge_tint.rgb, batch.center_tint.rgb, h3_pow(nv, batch.edge_tint.w));
         lit = emit * select(vec3<f32>(1.0), fade, batch.center_tint.w > 0.5);
         alpha = 0.0;
+        light_add = vec3<f32>(0.0);
     }
     // The atmosphere: `lit * extinction + inscatter`, before the exposure
     // (`mad r0.xyz, r0, r6, r7`; `h3::reference::fogged`).
     lit = lit * v.extinction + v.inscatter;
+    // The lights after the atmosphere, as retail's dynamic_light pass adds
+    // them; a Halo 2 light's colour is display-referred, so it is taken
+    // over the exposure (docs/tools/h3/dynamic-lighting.md, "Units").
+    lit = lit + light_add / max(h3_camera.x, 1e-6);
     // pre_multiplied_alpha scales the colour by its alpha before the
     // exposure.
     if (mode > 4.5 && mode < 5.5) {

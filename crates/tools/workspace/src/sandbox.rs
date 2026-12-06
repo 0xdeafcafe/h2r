@@ -14,6 +14,7 @@
 //! | `aliases` | a role this game has no row for, sent to one of its own |
 //! | `player`, `starting`, `keep`, `health`, `hud` | the globals' player units and (optionally) their first-person arms and HUD alarms, the multiplayer item list, what the swap leaves alone, and the health model and HUD of a build for this sandbox |
 //! | `globals` | (optionally) the globals sheet whose sounds, grenades and falling damage a build copies over the level's globals ([`crate::sandbox_globals`]) |
+//! | `scoreboard` | (optionally) the scoreboard HUD (`nhdt`) a build names in the multiplayer globals ([`crate::sandbox_source`]) |
 //!
 //! Rows are in file order. When two rows of one table name one tag, the
 //! first is that tag's role.
@@ -80,6 +81,8 @@ struct Doc {
     player: PlayerDoc,
     #[serde(default)]
     globals: Option<PickDoc>,
+    #[serde(default)]
+    scoreboard: Option<PickDoc>,
     #[serde(default)]
     roles: IndexMap<String, RowDoc>,
     #[serde(default)]
@@ -205,6 +208,11 @@ pub struct Sandbox {
     /// sounds, grenades, multiplayer announcer and falling damage a build
     /// copies over the level's globals. `None` leaves the level's own.
     pub globals: Option<TagKey>,
+    /// The scoreboard (`nhdt`) a build names in the multiplayer globals
+    /// (universal `+0x540`): the HUD Halo 2 draws each multiplayer game's
+    /// score rows, variant name and time left with. `None` leaves the
+    /// level's own.
+    pub scoreboard: Option<TagKey>,
     pub roles: IndexMap<String, Row>,
     pub characters: IndexMap<String, CharRow>,
     pub aliases: BTreeMap<String, String>,
@@ -306,6 +314,10 @@ impl Sandbox {
             Some(p) => Some(sheet("globals", p, "matg", "the globals sheet is a globals tag")?),
             None => None,
         };
+        let scoreboard = match &doc.scoreboard {
+            Some(p) => Some(sheet("scoreboard", p, "nhdt", "the scoreboard is a HUD")?),
+            None => None,
+        };
         let mut roles = IndexMap::new();
         for (name, r) in &doc.roles {
             let row = format!("roles.{name}");
@@ -373,6 +385,7 @@ impl Sandbox {
             player_arms,
             player_alarms,
             globals,
+            scoreboard,
             roles,
             characters,
             aliases: doc.aliases,
@@ -412,11 +425,12 @@ impl Sandbox {
         out
     }
 
-    /// The sheets the file names (the globals sheet and the player units'
-    /// alarms), with their rows.
+    /// The sheets the file names (the globals sheet, the scoreboard and the
+    /// player units' alarms), with their rows.
     pub fn sheets(&self) -> Vec<(&'static str, &TagKey)> {
         [
             ("globals", self.globals.as_ref()),
+            ("scoreboard", self.scoreboard.as_ref()),
             ("player.alarms.multiplayer", self.player_alarms[0].as_ref()),
             ("player.alarms.campaign", self.player_alarms[1].as_ref()),
         ]
@@ -573,6 +587,7 @@ pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> 
             gone(row.clone(), &k);
             match row.as_str() {
                 "globals" => s.globals = None,
+                "scoreboard" => s.scoreboard = None,
                 "player.alarms.multiplayer" => s.player_alarms[0] = None,
                 _ => s.player_alarms[1] = None,
             }

@@ -134,6 +134,14 @@ impl Cutout for Masks {
             _ => false,
         }
     }
+
+    fn uniform(&self, material: u32) -> Option<bool> {
+        match self.materials.get(material as usize).map(|m| m[0]) {
+            Some(SOLID) => Some(true),
+            Some(MASK) => None,
+            _ => Some(false),
+        }
+    }
 }
 
 #[cfg(test)]

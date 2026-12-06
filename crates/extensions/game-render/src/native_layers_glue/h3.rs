@@ -19,8 +19,10 @@ use crate::native_world_glue::Ready;
 
 /// `objects` with the view's Halo 3 transparent parts added: those of
 /// `ready`'s in the visible `owners`, each keyed by its bounds' centre
-/// along the view (`native_render::h3::world::sort_key`). `objects` as
-/// given when the view sees none.
+/// along the view (`native_render::h3::world::sort_key`), and `ready` named
+/// for the list's Halo 3 stages ([`H3WaterStage`] too, so a BSP with water
+/// has the list even where it sorts nothing else). `objects` as given when
+/// the view sees no part and the BSP has no water.
 pub(super) fn keyed(
     objects: Option<ObjectTransparents>,
     ready: &Arc<Ready>,
@@ -30,7 +32,7 @@ pub(super) fn keyed(
     token: u64,
 ) -> Option<ObjectTransparents> {
     let parts: Vec<(Owner, u8)> = ready.h3_transparents.iter().filter(|(o, _)| owners.contains(o)).copied().collect();
-    if parts.is_empty() {
+    if parts.is_empty() && ready.h3_water.is_none() {
         return objects;
     }
     let mut objects = objects.unwrap_or_else(|| ObjectTransparents::empty(token));
@@ -80,6 +82,53 @@ impl Stage for H3TransparentStage {
         drop(guard);
         let (draws, commands) = transparents.encode(&t.device, &t.color, &t.depth, t.depth_format.has_stencil_aspect());
         StageWork::Encoded(ExternalEncoded { ranges: 0, draws, passes: usize::from(draws > 0), commands })
+    }
+}
+
+/// The BSP's Halo 3 water (docs/rewrites/native-render/water.md,
+/// "Drawing"): the sorted list's first stage, so the water is over the
+/// opaque world and under every transparent the list sorts. It reports
+/// its mirror planes, so under Planar and Full the frame graph draws the
+/// lake mirrors before it (`native_render::frame_graph::lake`).
+pub(crate) struct H3WaterStage {
+    pub ready: Arc<Ready>,
+}
+
+/// Seconds since the first water drawn: the clock the water's animation
+/// runs on (**S**: retail steps it by game time).
+fn water_time() -> f32 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed().as_secs_f32()
+}
+
+impl Stage for H3WaterStage {
+    fn name(&self) -> &'static str {
+        "h3 water"
+    }
+
+    /// The sorted list's layer.
+    fn layer(&self) -> Option<u8> {
+        Some(native_render::layers_load::TRANSPARENT_LAYER)
+    }
+
+    fn water_planes(&self) -> Vec<native_render::world::WaterPlane> {
+        self.ready.h3_water.clone().unwrap_or_default()
+    }
+
+    fn record(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
+        let nothing = || StageWork::Encoded(ExternalEncoded { ranges: 0, draws: 0, passes: 0, commands: Box::new(|_| {}) });
+        if native_render::program::drawing_multiview() {
+            logging::warn_once!(target: "native_world", "halo 3 water is not drawn in a multiview pass yet");
+            return nothing();
+        }
+        let guard = self.ready.gpu();
+        let Some(gpu) = guard.as_ref() else { return nothing() };
+        let mode = native_render::water::Mode::of(native_render::options::reflections());
+        let Some((draws, commands)) = gpu.h3_water(t, view, water_time(), mode, &|_| true) else {
+            return nothing();
+        };
+        drop(guard);
+        StageWork::Encoded(ExternalEncoded { ranges: 0, draws, passes: 1, commands })
     }
 }
 

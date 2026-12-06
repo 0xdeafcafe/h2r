@@ -62,7 +62,7 @@ Each new vertex blends its source triangle's position, normal and lightmap coord
 
 ## Materials and parts
 
-A decal system a native family draws is one material (`decals::place`): key `<prefix><decs path>`, group `decs` in the BSP's material list, part kind `PART_KIND_DECAL`, family `Family::Decal`; `chart_slot` gives one slot per lightmap chart of the surfaces it lies on. Its slots come after every other material, so its parts draw after the surfaces under them. The level step stores it through `decals::stored` as a Halo 3 shader of family 4 with the fade at `0x1f8` ([materials.md](materials.md), "The stored material", "The decal family"); `textures::map_paths` adds its maps to the texture pack.
+A decal system a native family draws is one material (`decals::place`): key `<prefix><decs path>`, group `decs` in the BSP's material list, part kind `PART_KIND_DECAL`, family `Family::Decal`; `chart_slot` gives one slot per lightmap chart of the surfaces it lies on. Its slots come after every other material, so its parts draw after the surfaces under them. The level step stores it through `decals::stored` as a Halo 3 shader of family 4 with the fade at `0x250` ([materials.md](materials.md), "The stored material", "The decal family"); `textures::map_paths` adds its maps to the texture pack.
 
 What is not drawn is named once per system in the import report's structure losses (`h3_store_import`), with the decals it took:
 

@@ -1,0 +1,434 @@
+//! Halo 3's water (`rmw `) as the water pack holds it
+//! (docs/rewrites/native-render/water.md; the decode in
+//! docs/tools/h3/notes/2026-12-06-water-shader-evidence.md).
+//!
+//! | Halo 3 | Pack |
+//! |---|---|
+//! | a cluster mesh's water parts (`is_water_surface`) and its water vertex stream ([`geometry::Mesh::water`]) | a [`Surface`] per part: its triangles over the vertices they name, each with its nine water values; the part leaves the structure ([`split`]) |
+//! | `rmw ` categories | [`Options`]; a pick no decode covers refuses the look ([`ACCEPTED`]) |
+//! | `postprocess[0]` float constants | [`Look::params`] by name ([`look`]) |
+//! | `parameters[].animated_parameters` whose function moves (its first two values differ) | the periods of `time_warp`, `time_warp_aux`; the scroll a second of the slope, foam and foam detail maps' offsets (**S**: every function read as a ramp from its first to its second value over its period); another moving one is named |
+//! | the seven maps | [`MapRef`]s by texture pack key; arrays and the cube stacked ([`stacked`]); `v8u8` biased by 128 |
+
+use std::collections::BTreeMap;
+use std::io::{Read, Seek};
+
+use content::texture_pack::{Curve, Format as PackFormat, Texture};
+use content::water_pack::{self as wp, Layout, Look, MapRef, Options, Surface, Vertex, map, param};
+use h3map::FourCc;
+use h3map::bitmap::{Bitmap, Format, Kind, Level, Pages, read_levels};
+use h3map::resource::MapSet;
+use h3map::{H3Map, TagId};
+use tags::h3_shader::map_key;
+
+use crate::geometry::{self, MeshDef};
+use crate::{Result, invalid};
+
+/// The water render method group.
+pub const RMW: &str = "rmw ";
+
+/// The options each category may pick, as decoded from Valhalla's
+/// `riverworld_water_rough` (its vertex and pixel microcode): another
+/// pick refuses the look.
+pub const ACCEPTED: &[(&str, &[&str])] = &[
+    ("waveshape", &["default"]),
+    ("watercolor", &["texture"]),
+    ("reflection", &["static"]),
+    ("refraction", &["dynamic"]),
+    ("bankalpha", &["depth"]),
+    ("appearance", &["default"]),
+    ("global_shape", &["none", "paint", "depth"]),
+    ("foam", &["none", "auto", "paint", "both"]),
+];
+
+/// A water surface of a structure, named by its render method.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WaterSurface {
+    /// The render method's path.
+    pub method: String,
+    /// Its triangles and vertices; `look` is set when packed.
+    pub surface: Surface,
+}
+
+/// Takes `mesh`'s water parts (`def`'s `is_water_surface` parts, in
+/// order) out of it as surfaces of cluster `cluster`, lit from `page`:
+/// each part's triangles over the vertices they name, renumbered, each
+/// with its water values. `method` names a part's render method. A mesh
+/// without water streams keeps its water parts.
+pub fn split(
+    mesh: &mut geometry::Mesh,
+    def: &MeshDef,
+    cluster: u32,
+    page: Option<u32>,
+    method: &dyn Fn(i16) -> String,
+) -> Result<Vec<WaterSurface>> {
+    if mesh.water.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut out = Vec::new();
+    let mut k = 0;
+    for d in &def.parts {
+        if !d.water {
+            k += 1;
+            continue;
+        }
+        let part = mesh.parts.remove(k);
+        let mut index: BTreeMap<u32, u32> = BTreeMap::new();
+        let mut vertices = Vec::new();
+        let mut triangles = Vec::with_capacity(part.triangles.len());
+        for t in &part.triangles {
+            let mut tri = [0u32; 3];
+            for (c, &v) in tri.iter_mut().zip(t) {
+                *c = match index.get(&v) {
+                    Some(&i) => i,
+                    None => {
+                        let src = &mesh.vertices[v as usize];
+                        let water = mesh.water.get(v as usize).copied().flatten().ok_or_else(|| {
+                            invalid(format!("water part vertex {v} has no water vertex"))
+                        })?;
+                        let i = vertices.len() as u32;
+                        vertices.push(Vertex {
+                            position: src.position,
+                            uv: src.texcoord,
+                            normal: src.normal,
+                            tangent: src.tangent,
+                            binormal: src.binormal,
+                            lightmap: src.lightmap.unwrap_or([0.0; 2]),
+                            water,
+                        });
+                        index.insert(v, i);
+                        i
+                    }
+                };
+            }
+            triangles.push(tri);
+        }
+        let page = match page {
+            Some(p) if mesh.vertices.iter().all(|v| v.lightmap.is_some()) => p as i32,
+            _ => -1,
+        };
+        out.push(WaterSurface { method: method(part.material), surface: Surface { look: 0, page, cluster, vertices, triangles } });
+    }
+    Ok(out)
+}
+
+/// One animated value of a render method: its parameter, its type
+/// (0 value, 5 translation x, 6 translation y), its period and the
+/// first two values of its function.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Animated {
+    pub parameter: String,
+    pub kind: i64,
+    pub period: f32,
+    pub from: f32,
+    pub to: f32,
+}
+
+/// The water look of render method `id`, the maps it names (path,
+/// layout) and what it could not carry, named. `Err` for a pick
+/// [`ACCEPTED`] does not hold or a value the picks read that the
+/// template does not give.
+pub fn look<R: Read + Seek>(m: &mut H3Map<R>, id: TagId) -> std::result::Result<(Look, Vec<(String, Layout)>, Vec<String>), String> {
+    let name = m.tag_name(id).unwrap_or("").to_owned();
+    let rm = crate::shader::read(m, id).map_err(|e| e.to_string())?;
+    if rm.group != FourCc::new(RMW).expect("fourcc") {
+        return Err(format!("{:?} is not a water method", rm.group));
+    }
+    let tag = m.read_typed(id).map_err(|e| e.to_string())?;
+    let mut animated = Vec::new();
+    for p in tag.root.block("parameters").unwrap_or(&[]) {
+        let parameter = m.string_id(p.int("parameter_name").unwrap_or(0) as u32).unwrap_or("").to_owned();
+        for a in p.block("animated_parameters").unwrap_or(&[]) {
+            let f = a.data("animation_function").map(|d| d.data.clone()).unwrap_or_default();
+            let at = |o: usize| f.get(o..o + 4).map(|b| f32::from_be_bytes(b.try_into().expect("4")));
+            let from = at(4).unwrap_or(0.0);
+            // Function kind 1 is a constant (a value, or a colour packed
+            // in its own bytes): it holds still.
+            let to = if f.first() == Some(&1) { from } else { at(8).unwrap_or(0.0) };
+            animated.push(Animated {
+                parameter: parameter.clone(),
+                kind: a.int("type").unwrap_or(-1),
+                period: a.float("time_period").unwrap_or(0.0),
+                from,
+                to,
+            });
+        }
+    }
+    let address: Vec<i64> = tag
+        .root
+        .block("postprocess")
+        .and_then(|p| p.first())
+        .and_then(|p| p.block("textures"))
+        .unwrap_or(&[])
+        .iter()
+        .map(|t| t.int("address_mode").unwrap_or(0))
+        .collect();
+    let floats: Vec<(String, [f32; 4])> = rm.params.floats.clone();
+    let textures: Vec<(String, Option<String>, i64)> = rm
+        .params
+        .textures
+        .iter()
+        .enumerate()
+        .map(|(i, (n, p, _))| (n.clone(), p.clone(), address.get(i).copied().unwrap_or(0)))
+        .collect();
+    let (look, maps, losses) = build(&name, &rm.picks, &floats, &textures, &animated)?;
+    Ok((look, maps, losses))
+}
+
+/// [`look`] from what the tag gives: the picks, the float constants by
+/// name, the textures (name, path, address mode) and the animated values.
+pub fn build(
+    name: &str,
+    picks: &[(String, String)],
+    floats: &[(String, [f32; 4])],
+    textures: &[(String, Option<String>, i64)],
+    animated: &[Animated],
+) -> std::result::Result<(Look, Vec<(String, Layout)>, Vec<String>), String> {
+    let pick = |c: &str| picks.iter().find(|(pc, _)| pc == c).map_or("", |(_, o)| o.as_str());
+    for (category, allowed) in ACCEPTED {
+        if !allowed.contains(&pick(category)) {
+            return Err(format!("{category}={}: no decode of the water shader covers it", pick(category)));
+        }
+    }
+    if let Some((c, o)) = picks.iter().find(|(c, _)| !ACCEPTED.iter().any(|(a, _)| a == c)) {
+        return Err(format!("{c}={o}: a water category no decode covers"));
+    }
+    let options = Options {
+        global_shape: match pick("global_shape") {
+            "paint" => 1,
+            "depth" => 2,
+            _ => 0,
+        },
+        foam: match pick("foam") {
+            "auto" => 1,
+            "paint" => 2,
+            "both" => 3,
+            _ => 0,
+        },
+        reflection: 1,
+        refraction: 1,
+        bank_alpha: 1,
+        watercolor: 1,
+    };
+    let float = |n: &str| floats.iter().find(|(f, _)| f == n).map(|(_, v)| *v);
+    let need = |n: &str| float(n).ok_or_else(|| format!("the template gives no {n}"));
+    let mut params = [0.0f32; param::COUNT];
+    let mut set = |at: usize, v: &[f32]| params[at..at + v.len()].copy_from_slice(v);
+    let x = |n: &str| need(n).map(|v| v[0]);
+    set(param::SLOPE_RANGE, &[x("slope_range_x")?, x("slope_range_y")?]);
+    set(param::DISPLACEMENT_XFORM, &need("wave_displacement_array")?);
+    set(param::SLOPE_XFORM, &need("wave_slope_array")?);
+    set(param::DETAIL_SLOPE_SCALE, &[x("detail_slope_scale_x")?, x("detail_slope_scale_y")?, x("detail_slope_scale_z")?]);
+    set(param::DETAIL_SLOPE_STEEPNESS, &[x("detail_slope_steepness")?]);
+    set(param::DISPLACEMENT_RANGE, &[x("displacement_range_x")?, x("displacement_range_y")?, x("displacement_range_z")?]);
+    set(param::WAVE_HEIGHT, &[x("wave_height")?, x("wave_height_aux")?]);
+    set(param::CHOPPINESS, &[x("choppiness_forward")?, x("choppiness_backward")?, x("choppiness_side")?]);
+    set(param::WAVE_VISUAL_DAMPING_DISTANCE, &[x("wave_visual_damping_distance")?]);
+    if options.global_shape == 2 {
+        set(param::GLOBALSHAPE_INFLUENCE_DEPTH, &[x("globalshape_infuence_depth")?]);
+    }
+    for (at, n) in [
+        (param::WATERCOLOR_COEFFICIENT, "watercolor_coefficient"),
+        (param::REFLECTION_COEFFICIENT, "reflection_coefficient"),
+        (param::SUNSPOT_CUT, "sunspot_cut"),
+        (param::SHADOW_INTENSITY_MARK, "shadow_intensity_mark"),
+        (param::REFRACTION_TEXCOORD_SHIFT, "refraction_texcoord_shift"),
+        (param::WATER_MURKINESS, "water_murkiness"),
+        (param::REFRACTION_EXTINCT_DISTANCE, "refraction_extinct_distance"),
+        (param::MINIMAL_WAVE_DISTURBANCE, "minimal_wave_disturbance"),
+        (param::REFRACTION_DEPTH_DOMINANT_RATIO, "refraction_depth_dominant_ratio"),
+        (param::BANKALPHA_INFLUENCE_DEPTH, "bankalpha_infuence_depth"),
+        (param::FRESNEL_COEFFICIENT, "fresnel_coefficient"),
+    ] {
+        set(at, &[x(n)?]);
+    }
+    set(param::WATER_DIFFUSE, &need("water_diffuse")?[..3]);
+    if options.foam != 0 {
+        set(param::FOAM_XFORM, &need("foam_texture")?);
+        set(param::FOAM_DETAIL_XFORM, &need("foam_texture_detail")?);
+        set(param::FOAM_HEIGHT, &[x("foam_height")?, x("foam_pow")?]);
+    }
+    let mut losses = Vec::new();
+    for a in animated {
+        // A parameter's value is an animated entry too: a function from
+        // a value to the same one (Valhalla's `wave_height`, period 5)
+        // holds still.
+        if a.from == a.to {
+            continue;
+        }
+        let span = a.to - a.from;
+        let scroll = if a.period > 0.0 { span / a.period } else { 0.0 };
+        let slot = match (a.parameter.as_str(), a.kind) {
+            ("time_warp", 0) => Some(param::TIME_WARP_PERIOD),
+            ("time_warp_aux", 0) => Some(param::TIME_WARP_AUX_PERIOD),
+            ("wave_slope_array", 5) => Some(param::SLOPE_SCROLL),
+            ("wave_slope_array", 6) => Some(param::SLOPE_SCROLL + 1),
+            ("foam_texture", 5) => Some(param::FOAM_SCROLL),
+            ("foam_texture", 6) => Some(param::FOAM_SCROLL + 1),
+            ("foam_texture_detail", 5) => Some(param::FOAM_DETAIL_SCROLL),
+            ("foam_texture_detail", 6) => Some(param::FOAM_DETAIL_SCROLL + 1),
+            _ => None,
+        };
+        match slot {
+            Some(at) if at == param::TIME_WARP_PERIOD || at == param::TIME_WARP_AUX_PERIOD => {
+                if (a.from, a.to) != (0.0, 1.0) {
+                    losses.push(format!("{}: animated from {} to {}, drawn from 0 to 1", a.parameter, a.from, a.to));
+                }
+                params[at] = a.period;
+            }
+            Some(at) => params[at] = scroll,
+            None => losses.push(format!("{} (animated type {}): not drawn animated", a.parameter, a.kind)),
+        }
+    }
+    let mut maps = [MapRef::default(); wp::MAPS];
+    let mut paths = Vec::new();
+    for (slot, n, layout, wanted) in [
+        (map::DISPLACEMENT, "wave_displacement_array", Layout::Array, true),
+        (map::SLOPE, "wave_slope_array", Layout::Array, true),
+        (map::SHAPE, "global_shape_texture", Layout::Flat, options.global_shape == 1),
+        (map::WATERCOLOR, "watercolor_texture", Layout::Flat, true),
+        (map::ENVIRONMENT, "environment_map", Layout::Cube, true),
+        (map::FOAM, "foam_texture", Layout::Flat, options.foam != 0),
+        (map::FOAM_DETAIL, "foam_texture_detail", Layout::Flat, options.foam != 0),
+    ] {
+        if !wanted {
+            continue;
+        }
+        let Some((_, path, address)) = textures.iter().find(|(t, ..)| t == n) else {
+            return Err(format!("the template gives no {n}"));
+        };
+        let Some(path) = path else {
+            losses.push(format!("{n}: no bitmap; drawn as the renderer's default"));
+            continue;
+        };
+        // address_mode: 0 wrap; a clamp in either axis clamps.
+        let clamp = *address != 0;
+        let layers = match layout {
+            Layout::Cube => 6,
+            Layout::Array => 0,
+            _ => 1,
+        };
+        maps[slot] = MapRef { key: map_key(path), layout, layers, clamp };
+        paths.push((path.clone(), layout));
+    }
+    Ok((Look { name: name.to_owned(), options, params, maps }, paths, losses))
+}
+
+/// The water pack of a structure BSP whose structure checksum is
+/// `checksum` from its water `surfaces`: one look per render method, in
+/// order of first use, and what did not carry, named. A method whose look
+/// does not read leaves its surfaces out, named.
+pub fn pack<R: Read + Seek>(m: &mut H3Map<R>, checksum: u32, surfaces: &[WaterSurface]) -> (wp::Pack, Vec<String>) {
+    let mut out = wp::Pack { structure_checksum: checksum, ..Default::default() };
+    let mut losses = Vec::new();
+    let mut looks: BTreeMap<String, Option<u16>> = BTreeMap::new();
+    for s in surfaces {
+        let at = looks.entry(s.method.to_ascii_lowercase()).or_insert_with(|| {
+            let id = m.tags_of_group(FourCc::new(RMW).expect("fourcc")).into_iter().find(|&id| m.tag_name(id).is_some_and(|n| n.eq_ignore_ascii_case(&s.method)));
+            let read = id.ok_or_else(|| "no such water method in the map".to_owned()).and_then(|id| look(m, id));
+            match read {
+                Ok((l, _, lost)) => {
+                    losses.extend(lost.into_iter().map(|w| format!("{}: {w}", s.method)));
+                    out.looks.push(l);
+                    Some((out.looks.len() - 1) as u16)
+                }
+                Err(why) => {
+                    losses.push(format!("{}: {why}; its water surfaces are not drawn", s.method));
+                    None
+                }
+            }
+        });
+        if let Some(look) = *at {
+            out.surfaces.push(Surface { look, ..s.surface.clone() });
+        }
+    }
+    (out, losses)
+}
+
+/// The levels of a stacked texture from per-slice base levels `slices`
+/// (each `side` x `side` RGBA8): level 0 the slices stacked down, then
+/// each smaller level the 2x2 box mean of the one before, per slice,
+/// down to one texel a slice (docs/rewrites/native-render/water.md, "The
+/// water pack").
+pub fn stacked(side: u32, slices: &[Vec<u8>]) -> Vec<Vec<u8>> {
+    let mut levels = vec![slices.concat()];
+    let mut cur: Vec<Vec<u8>> = slices.to_vec();
+    let mut s = side as usize;
+    while s > 1 {
+        let h = s / 2;
+        cur = cur
+            .iter()
+            .map(|sl| {
+                let mut o = vec![0u8; h * h * 4];
+                for y in 0..h {
+                    for x in 0..h {
+                        for c in 0..4 {
+                            let at = |yy: usize, xx: usize| u32::from(sl[(yy * s + xx) * 4 + c]);
+                            let sum = at(2 * y, 2 * x) + at(2 * y, 2 * x + 1) + at(2 * y + 1, 2 * x) + at(2 * y + 1, 2 * x + 1);
+                            o[(y * h + x) * 4 + c] = ((sum + 2) / 4) as u8;
+                        }
+                    }
+                }
+                o
+            })
+            .collect();
+        s = h;
+        levels.push(cur.concat());
+    }
+    levels
+}
+
+/// A level as RGBA8: `v8u8` biased by 128 (u in red, v in green, blue 0,
+/// alpha 255), any other format the reader's decode.
+pub fn rgba8(l: &Level) -> std::result::Result<Vec<u8>, String> {
+    if l.format == Format::V8U8 {
+        return Ok(l.data.chunks_exact(2).flat_map(|t| [t[0].wrapping_add(128), t[1].wrapping_add(128), 0, 255]).collect());
+    }
+    l.to_rgba8().map_err(|e| e.to_string())
+}
+
+/// The bitmap at `path` as a pack texture laid out as `layout`: an array
+/// or cube's square slices stacked down one texture with their mips made
+/// here ([`stacked`]), a flat map as the texture pack takes any
+/// (`crate::textures::texture`).
+pub fn texture<R: Read + Seek>(set: &mut MapSet<R>, pages: &mut Pages, path: &str, layout: Layout) -> std::result::Result<(Texture, Format, u8), String> {
+    let id = set.main.find_tag(path, FourCc::new("bitm").expect("fourcc")).ok_or("no such bitmap in the map")?;
+    let tag = set.main.read_typed(id).map_err(|e| e.to_string())?;
+    let bm = Bitmap::read(&tag).map_err(|e| e.to_string())?;
+    let img = bm.images.first().ok_or("a bitmap with no image")?.clone();
+    let want = match layout {
+        Layout::Array => Kind::Array,
+        Layout::Cube => Kind::Cube,
+        Layout::Flat | Layout::None => return Err("a flat map is the texture pack's".into()),
+    };
+    if img.kind != want {
+        return Err(format!("image 0 is {:?}, the water reads it as {want:?}", img.kind));
+    }
+    if img.width != img.height || !img.width.is_power_of_two() {
+        return Err(format!("{}x{} slices, not square powers of two", img.width, img.height));
+    }
+    let (zone, play) = (set.main.zone().map_err(|e| e.to_string())?, set.main.play().map_err(|e| e.to_string())?);
+    let mut levels = read_levels(set, &play, &zone, pages, &bm, id, 0).map_err(|e| e.to_string())?;
+    levels.retain(|l| l.level == 0);
+    levels.sort_by_key(|l| l.face);
+    let count = levels.len();
+    if count == 0 || count > 255 || (layout == Layout::Cube && count != 6) {
+        return Err(format!("{count} slices"));
+    }
+    let slices = levels.iter().map(rgba8).collect::<std::result::Result<Vec<_>, _>>()?;
+    let (curve, _) = crate::textures::curve(img.curve);
+    let curve = if img.format == Format::V8U8 { Curve::Linear } else { curve };
+    let t = Texture {
+        key: map_key(path),
+        width: img.width,
+        height: img.height * count as u32,
+        format: PackFormat::Rgba8,
+        curve,
+        levels: stacked(img.width, &slices),
+    };
+    Ok((t, img.format, count as u8))
+}
+
+#[cfg(test)]
+#[path = "water_tests.rs"]
+mod tests;

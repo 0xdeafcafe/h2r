@@ -11,11 +11,11 @@ fn fourcc(s: &str) -> FourCc {
 
 /// The groups slices 2 and 9 define, the camera's exposure, and slice 13's
 /// HUD, weapons, equipment, projectiles, damage effects, animation graphs
-/// and vehicles.
-const GROUPS: [&str; 31] = [
-    "bitm", "sbsp", "sLdT", "scnr", "mode", "rmsh", "rmtr", "rmd ", "rmhg", "rmt2", "rmdf", "rmop", "pixl", "vtsh", "skya",
+/// and vehicles, and the water material.
+const GROUPS: [&str; 33] = [
+    "bitm", "sbsp", "sLdT", "scnr", "mode", "rmsh", "rmtr", "rmd ", "rmhg", "rmw ", "rmt2", "rmdf", "rmop", "pixl", "vtsh", "skya",
     "coll", "phmo", "scen", "lsnd", "snd!", "ugh!", "snde", "cfxs", "chdt", "chgd", "weap", "eqip", "proj", "jpt!", "jmad",
-    "vehi",
+    "vehi", "ssce",
 ];
 
 struct Mem {

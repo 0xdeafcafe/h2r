@@ -1,7 +1,7 @@
 # Block-out and sketch to terrain: a new map in an afternoon
 
-Status: Slice 4 (the live path: a brush edited in Studio is a live instance in the paired game, `app::blockout_live`; the structure's collision is committed again for brushes the edit leaves behind; the fallback is a Problems row; Play here is a button of the brush's bench) is written and not yet compiled or run, and the game draws and collides with instances (`world.instance.*` keeps them; the bodies' stage draws them and the whole collision query consults their planes, so it answers `drawn: true` and `collides: true`; written, not compiled or run; a face draws its material's base map, lit by the level's sun and ambient, with a depth offset over coplanar structure, culled per part). Slices 1 to 3 (the gauges, the document and its build, and the tools: block-out mode, every brush tool, face and gauge snaps, groups, face handles, `blockout.mode`, `.add`, `.set`, `.remove`, `.place`, `.group`, `.move`, the Draft preview, and the textured, Quick-lit World with the material picker) are written and not yet compiled or run; slices 4 to 8 are design. What the page stands on is built and is named with **Code**: the block-out pieces, the fresh structure build, File > New map, the collision compiler, the static checks.
-Code: `crates/tools/blockout-build` (document, solids and cuts, build, gauges), `crates/tools/content-kit/src/stage/brushed.rs` (the brushed structure the stage installs), `crates/tools/starter-map` (`structure`), `crates/apps/studio/src/api/blockout_doc.rs` (`blockout.gauges`, `blockout.measure`, `blockout.get`, `blockout.build`), `crates/apps/studio/src/api/blockout_edit.rs` (`blockout.mode`, `.add`, `.set`, `.remove`, `.place`, `.group`, `.move`), `crates/apps/studio/src/app/blockout.rs` (the mode's state, undo, the edits and the face handles' geometry), `crates/apps/studio/src/app/blockout_tools.rs` (the brush tools' gestures, the gauge and face snaps, groups), `crates/apps/studio/src/viewport/blockout.rs` (grid, gauges, handles, the pointer, and the built faces as the Draft renderer's vertices), `crates/apps/studio/src/viewport/blockout_textured.rs` (the built faces as a textured, Quick-lit scene), `crates/tools/scenario-edit/src/scene.rs` (`shader_looks`) and `render.rs` (`Viewport::set_brushed`), `crates/apps/studio/src/app/blockout_bench.rs` (the `brush:` node: its settings and edits, `play_here_off`), `crates/apps/studio/src/app/blockout_live.rs` (the live edit: `plan`, `run`, `run_bake`, the fallback's Problems row), `crates/apps/studio/src/play/blockout_live.rs` (the socket it goes over, once a frame), `crates/tools/blockout-build/src/build.rs` (`instance`), `crates/extensions/agent/src/hot/instances.rs` (`world.instance.*`) and `edit.collision.pairs` (`crates/extensions/agent/src/hot/collision.rs`), `crates/apps/studio/src/ui/blockout.rs` (the Block-out group in Find placements), `crates/apps/studio/src/ui/frame/brush_lens.rs` (the brush's bench), `content/blockout/materials.yaml`. Planned: `crates/tools/plan-gen` (new), `crates/apps/studio/src/api/plan.rs` (new), `.claude/skills/h2-blockout/SKILL.md` (new). Tests: named per slice.
+Status: Slice 6, first cut (the plan document and the generator, `plan_gen`; `plan.get`, `.set`, `.check`, `.generate`, `.result`, `.accept`, `.discard`; Accept as one undo step of the block-out with a source-revision check; the Plan layer in block-out mode) is built and its unit tests pass (`plan-gen`, `api::tests::plan_tests`, `app::blockout_plan`); not yet tried on a running game. Slice 4 (the live path: a brush edited in Studio is a live instance in the paired game, `app::blockout_live`; the structure's collision is committed again for brushes the edit leaves behind; the fallback is a Problems row; Play here is a button of the brush's bench) is built and its unit tests pass (studio, agent, game-render, native-render); not yet proven on a paired game, and the game draws and collides with instances (`world.instance.*` keeps them; the bodies' stage draws them and the whole collision query consults their planes, so it answers `drawn: true` and `collides: true`; a face draws its material's base map, lit by the level's sun and ambient, with a depth offset over coplanar structure, culled per part). Slices 1 to 3 (the gauges, the document and its build, and the tools: block-out mode, every brush tool, face and gauge snaps, groups, face handles, `blockout.mode`, `.add`, `.set`, `.remove`, `.place`, `.group`, `.move`, the Draft preview, and the textured, Quick-lit World with the material picker) are written and not yet compiled or run; slices 4 to 8 are design. What the page stands on is built and is named with **Code**: the block-out pieces, the fresh structure build, File > New map, the collision compiler, the static checks.
+Code: `crates/tools/blockout-build` (document, solids and cuts, build, gauges), `crates/tools/content-kit/src/stage/brushed.rs` (the brushed structure the stage installs), `crates/tools/starter-map` (`structure`), `crates/apps/studio/src/api/blockout_doc.rs` (`blockout.gauges`, `blockout.measure`, `blockout.get`, `blockout.build`), `crates/apps/studio/src/api/blockout_edit.rs` (`blockout.mode`, `.add`, `.set`, `.remove`, `.place`, `.group`, `.move`), `crates/apps/studio/src/app/blockout.rs` (the mode's state, undo, the edits and the face handles' geometry), `crates/apps/studio/src/app/blockout_tools.rs` (the brush tools' gestures, the gauge and face snaps, groups), `crates/apps/studio/src/viewport/blockout.rs` (grid, gauges, handles, the pointer, and the built faces as the Draft renderer's vertices), `crates/apps/studio/src/viewport/blockout_textured.rs` (the built faces as a textured, Quick-lit scene), `crates/tools/scenario-edit/src/scene.rs` (`shader_looks`) and `render.rs` (`Viewport::set_brushed`), `crates/apps/studio/src/app/blockout_bench.rs` (the `brush:` node: its settings and edits, `play_here_off`), `crates/apps/studio/src/app/blockout_live.rs` (the live edit: `plan`, `run`, `run_bake`, the fallback's Problems row), `crates/apps/studio/src/play/blockout_live.rs` (the socket it goes over, once a frame), `crates/tools/blockout-build/src/build.rs` (`instance`), `crates/extensions/agent/src/hot/instances.rs` (`world.instance.*`) and `edit.collision.pairs` (`crates/extensions/agent/src/hot/collision.rs`), `crates/apps/studio/src/ui/blockout.rs` (the Block-out group in Find placements), `crates/apps/studio/src/ui/frame/brush_lens.rs` (the brush's bench), `content/blockout/materials.yaml`, `crates/tools/plan-gen` (the plan, `generate`, the receipt, the Boarding Lock fixtures), `crates/apps/studio/src/api/plan.rs` (`plan.*`), `crates/apps/studio/src/app/blockout_plan.rs` (proposals, Accept, the marks the Plan layer draws), `crates/apps/studio/src/viewport/blockout.rs` (`paint_plan`). Planned: `.claude/skills/h2-blockout/SKILL.md` (new). Tests: named per slice.
 Switch: none.
 
 Two ways to get a level off the ground. **Block-out** is a mode of the
@@ -348,8 +348,10 @@ flowchart LR
 ```
 
 The agent's judgement stops at `plan.yaml`. Everything after it is code:
-`plan_gen::generate(plan, seed)` (**Design**) is deterministic, with its
-noise from `forge_shapes::noise`. An agent never writes a vertex or a
+`plan_gen::generate(plan, source, options)` (**Code**) is deterministic:
+the same plan over the same `blockout.yaml` gives the same bytes. The
+noise steps, when they land, take theirs from `forge_shapes::noise` and
+the seed. An agent never writes a vertex or a
 height sample; it changes the plan or calls the block-out methods a
 person's tools call.
 
@@ -419,8 +421,58 @@ owner writes.
 | 10 | Check | "The check pass" |
 
 `plan.generate {only: [ids]}` regenerates the marks named and leaves
-hand-made brushes and every cell outside their reach alone: a generated
-brush carries `from: <mark id>`, and a brush a person edits loses it.
+hand-made brushes and every cell outside their reach alone. Which mark
+made which brush, and as what, is in the proposal's receipt, not on the
+brush (`blockout.yaml` refuses fields it does not know); a brush whose
+value differs from its mark's last generated one was edited by hand.
+
+### The first cut
+
+`plan_gen` (**Code**) makes what the Boarding Lock study needs
+(`crates/tools/plan-gen/fixtures/`, an original cargo-lane map): a frame
+with `origin`, explicit marks, lengths in world units in steps of 0.01.
+
+| Mark | Makes |
+|---|---|
+| `cover`, `high-ground` region, four axis-aligned corners | a `block` brush: the rectangle, `height` tall from `bottom` (default 0) |
+| `footpath` path, two points due east or west | a `ramp` brush rising from the first point to the second, `width` wide (even hundredths), `height` tall; turned 180 degrees when it runs west |
+| any other tip of the vocabulary | nothing: `unsupported` in the receipt, its fields carried |
+| a tip outside it | nothing: `unread`, its fields carried |
+
+A mark takes `brush` (the id it makes, default the mark's id), `group`,
+`faces` and `note`. The candidate keeps every brush of the source in its
+order, replaces the brushes the marks make, and appends new ones.
+
+| The brush a mark makes | Replaced when |
+|---|---|
+| new | always |
+| made by the mark at the last Accept, unchanged since | always |
+| made by the mark at the last Accept, changed or removed by hand since | never: the mark is a `conflict`, the brush stays as the person left it |
+| any other | only when the mark names it in `brush`, and it is a structure brush |
+
+A plan is refused, with the mark and field named and nothing proposed,
+for: two marks with one id; a tip in the wrong list; too few points, a
+repeated point or a region with no area; an outline that is not a
+rectangle, or a path that is not one east or west run; a point or brush
+outside the frame; no mark the generator makes; an existing brush
+replaced without `brush`; a length off the hundredths; a field the tip
+does not take; `symmetry` other than `none`.
+
+The receipt names each mark's status (`proposed`, `unchanged`, `kept`,
+`conflict`, `unsupported`, `unread`), its brushes as generated, why it
+makes nothing, and the source's revision (SHA-256 of its YAML). Accept
+is refused when the document's revision has moved since. Studio keeps the
+receipt of the last Accept per package in memory
+(`app::blockout_plan`): it is written to the package when the sources and
+the receipt can share one undo step.
+
+**The Plan layer.** In block-out mode the World draws each mark of the
+plan on the ground, labelled with its id and tip, and with `unsupported`,
+`unread` or `conflict` in place when the latest ready proposal makes
+nothing of it; that proposal's changed brushes are wire. The Show popover
+has a **Plan** toggle once a plan is set. Painting and editing marks in
+the World, and the sketch underlay, are not built: a plan comes from
+`plan.set`.
 
 ### Base textures
 
@@ -546,10 +598,10 @@ Studio's socket API. Every method is planned; `blockout.render` and
 | `blockout.measure` | read | `{id}` or `{from, to}` | the verdict rows of THIS BRUSH |
 | `blockout.build` | act | `{light?: "draft" \| "quick" \| "bake", wait?}` | the receipt: counts, time, what was rebuilt, the `map_id` |
 | `blockout.check` | read | `{only?}` | `{ok, problems: [{check, text, target}], budget}` |
-| `plan.get`, `plan.set`, `plan.check` | read, act, read | `{plan}` | the plan; its unread tips; marks that do not close or cross wrongly |
-| `plan.generate` | act | `{seed?, only?}` | `{id}` at once |
-| `plan.result` | read | `{id?}` | `{state, counts, unread, renders: [paths], check, will_write}`; nothing is written yet |
-| `plan.accept`, `plan.discard` | act | `{id}` | the sources written, the build's receipt |
+| `plan.get`, `plan.set`, `plan.check` | read, act, read | `{map?}`, `{plan, map?}`, `{plan?, map?}` | the plan; the marks it `makes`, `unsupported` and `unread` (writes `plan.yaml`); `ok`, or the refusal naming the mark and field |
+| `plan.generate` | act | `{seed?, only?, map?}` | `{id, state}` at once |
+| `plan.result` | read | `{id?}` | `{state, counts, changed, brushes, unsupported, unread, conflicts, receipt, check, renders: [], will_write}`, or `refused`; nothing is written yet |
+| `plan.accept`, `plan.discard` | act | `{id}` | `blockout.yaml` written as one undo step, `changed`, `preview`, `waits: ["blockout.build"]`; refused when the document changed since the proposal |
 
 | Existing method | Used for |
 |---|---|
@@ -587,9 +639,9 @@ A new map is a package, and the package is all that is shared.
 | 1 | Gauges and grid (gauges and verdicts as data in `blockout.gauges {at}`; the World drawing and its toolbar mode are not wired; gravity, step and vehicle size stay `needs` until measured) | `blockout.gauges`, `blockout.measure`, the figures, rings and grid in the World, read-only | on the stage in a running game: the Chief figure against the player (`mirror`), a recorded jump's apex and reach within 2 u of the gauge, a Warthog between two walls set to its width |
 | 2 | The document and the build (built; the starter picks in `content/blockout/materials.yaml` are made and checked against the disc) | `blockout.yaml`, `blockout_build::build` to `sbsp` and collision, `map.new {template}`, `blockout.build` | invented-map tests: `verify::check` passes, random segments agree with `collision_build::query`, two builds are byte-equal; the courtyard rebuilt as structure boots (`maps.load`) and a pad script walks the ramp |
 | 3 | The tools (first part built: block-out mode as a tool mode of the World, the grid and gauges drawn from `blockout.gauges`, the box brush with grid snap, face handles, one undo step an edit; the Draft preview is the built faces as the `Block-out` layer of the viewport's Draft renderer, rebuilt after each edit; no strip over the World: the grid size is in the Show popover, new brushes cut by the Cut tool, the brush tool is a list on the toolbar, and the picked brush's form, material, size, group, snaps and verdicts are the `brush:<package>/<id>` Bench node (`controls::*` only); Find placements lists the brushes under one Block-out kind, groups as nodes, picked in step with the World; the brush tools (Box, Floor, Wall, Ramp, Wedge, Stairs, Platform, Cover, Pillar, Arch, Rock, Bridge), gauge and face snaps, groups. Left: the brush bench's Fields and Patches lenses, duplicate, array and mirror; Terrain, Zone and Plan are slices 5, 6 and 8) | Block-out mode: every brush tool, snaps, face handles, groups, undo, the brush bench, `blockout.mode`, `add`, `set`, `remove` | frame shots through the UI quality gate (`0b-block-out`, `0c-block-out-brush` with its bench, `0d-block-out-off`); `app::blockout_bench` (the node, its settings and edits), `ui::blockout` (the Block-out group in Find placements), `viewport::blockout` (the Draft's vertices); the courtyard built by socket calls equals the template's build, each tool's brush by `blockout.place`, a group's pick, move and remove as one undo step (`api::tests::blockout_edit_tests`); the snaps' maths and the tools' gestures (`app::blockout_tools`); brush group nodes (`ui::blockout`); one frame shot a tool (`0e-block-out-<tool>`); the textured World: `0f-block-out-textured` (fixture pictures, no disc) and, with the disc (`--ignored`), `0f-block-out-textured-<set>` with each set's real shaders; `blockout-build` (the picks, UVs world-aligned across touching brushes), `viewport::blockout_textured` (looks, batches, the Quick page; every pick resolves on the disc), `app::blockout_bench` (the picker's sets, a face's own material) |
-| 4 | Live (written, not compiled: live instances for every structure edit, the structure's collision committed again for what an edit leaves behind, the fallback named in Problems, the bench's line, Play here, the bake on a bound reload; the game keeps, draws and collides with instances (`world.instance.*`, `edit.collision.pairs`), written, not compiled; faces draw their materials' base maps, not a shader's detail or bump) | edits into the running game, Draft light, Play here | `blockout.add` then a player standing on the brush with no `map.reload`; the edit-to-standing time in a dated note (the laptop measures it). Tests: `app::blockout_live::tests` (the calls of each edit kind against an invented game, the bake, the fallback rows, Play here off with no game), `agent::hot::instances::tests`, `native_render::instance_models::tests`, `game::instance_draw::tests`, `sim_collision::hulls::tests`, `agent::hot::collision::tests::pairs_read_what_a_commit_names_in_was` |
+| 4 | Live (built, unit tests pass, not yet proven on a paired game: live instances for every structure edit, the structure's collision committed again for what an edit leaves behind, the fallback named in Problems, the bench's line, Play here, the bake on a bound reload; the game keeps, draws and collides with instances (`world.instance.*`, `edit.collision.pairs`); faces draw their materials' base maps, not a shader's detail or bump) | edits into the running game, Draft light, Play here | `blockout.add` then a player standing on the brush with no `map.reload`; the edit-to-standing time in a dated note (the laptop measures it). Tests: `app::blockout_live::tests` (the calls of each edit kind against an invented game, the bake, the fallback rows, Play here off with no game), `agent::hot::instances::tests`, `native_render::instance_models::tests`, `game::instance_draw::tests`, `sim_collision::hulls::tests`, `agent::hot::collision::tests::pairs_read_what_a_commit_names_in_was` |
 | 5 | Terrain and materials | the height grid, the strokes, adaptive triangles, materials by rule (the starter set and the textured World are in slice 3) | a budget test at the largest size; `view.snapshot` top and eye views; a Warthog driven up a slope at the drive limit |
-| 6 | Plan and generator | `plan.yaml`, the Plan tool, `plan_gen`, `plan.*`, the prefabs | three fixture plans: byte-equal on a second run, every tip's check clean, the generated regions against the plan's outlines as an overlap figure |
+| 6 | Plan and generator (first cut written, not run: `plan_gen` for `cover`, `high-ground` and straight `footpath` marks, unsupported and unread marks carried in the receipt, hand edits kept on regenerate; `plan.*`; Accept as one undo step with the revision check; the Plan layer draws and labels marks. Left: the Plan tool's painting and editing, the sketch underlay, terrain and the other tips, symmetry, gauge words, the prefabs, renders) | `plan.yaml`, the Plan tool, `plan_gen`, `plan.*`, the prefabs | `plan_gen::tests` (Boarding Lock's exact brushes, a second run byte-equal, eight malformed plans refused, a hand edit kept, `only`), `api::tests::plan_tests` (set, generate, result, accept, undo, a late proposal refused), `app::blockout_plan::tests` (the layer's labels); still to come: three fixture plans: byte-equal on a second run, every tip's check clean, the generated regions against the plan's outlines as an overlap figure |
 | 7 | Checks and the skill | `blockout.check`, `h2-blockout`, the proposal in the Generate drawer | the skill from a committed sketch of ours to a map that loads with every claimed mode ready and no problem left; the report's renders |
 | 8 | Zones and baked light | Zone and Door, clusters and portals, the flood check, the Bake stage | a two-room fixture: each room drawn only through its door, node counts under the limit; a baked render beside a quick one |
 

@@ -242,9 +242,25 @@ Reference for [multiplayer-structure](../multiplayer-structure.md). Commit 6cfb9
   Blood Gulch's texels are at full light in their brightest channel,
   99 % of Coagulation's at most 0.85. Taken as they are, the ×2 would draw
   Blood Gulch's ground saturated yellow and its cliffs bright orange.
+  A piece is a rectangle, so it also holds Halo 1's padding between
+  charts (`0xffe0` yellow, `0xf800` red; halved `0x8400`, `0x8000`), and
+  the page around the pieces is black; filtering at a chart's edge and an
+  object's light sample read them. So once a page is built, every texel
+  no lit triangle covers (the triangles' lightmap coordinates rasterised
+  conservatively onto the page, `h1bitmaps::atlas::covered`: a texel a
+  triangle overlaps at all is covered; never told by colour, since
+  padding colours can be real light) takes its nearest covered texel's
+  bytes (`atlas::fill_uncovered`, on the linear texels before the page is
+  swizzled); covered texels keep theirs. Blood Gulch: 41,141 of 249,344
+  texels covered, and all 9,909 padding texels lie outside the charts and
+  are filled. On every level none is left outside the charts but where a
+  page's charts hold the colour themselves (a10e, a10f, a10g, c20_2,
+  d40a, d40d, d40f, d40h: 3 to 795 texels;
+  `tests/h1_clusters.rs`, `no_halo1_padding_is_left_outside_the_charts`).
   `tests/h1_clusters.rs` samples every lit vertex on both bitmaps
-  (bilinear, clamped) on every level: all agree with half Halo 1's
-  light within half a 5-bit step. The
+  (bilinear, clamped) on every level where the filter reads covered
+  texels only: all agree with half Halo 1's light within half a 5-bit
+  step. The
   pages hold 1.6 to 3.9 times Halo 1's texels (power-of-two padding and
   the borders): Blood Gulch 220,160 for 126,016, c20's largest structure
   7.7 million for 2.9 million. The bitmap takes the

@@ -257,6 +257,7 @@ pub fn blend(a: &Camera, b: &Camera, t: f32) -> Camera {
         fov_y: lerp(a.fov_y, b.fov_y),
         // An exact pose is never blended: the glide ends on it.
         exact: if t >= 1.0 { b.exact } else { None },
+        ortho: if t >= 1.0 { b.ortho } else { None },
     }
 }
 

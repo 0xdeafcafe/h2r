@@ -62,7 +62,7 @@ A block's elements may lie anywhere in the tag image, and two blocks may name th
 
 ## Groups
 
-`bitm`, `sbsp`, `sLdT`, `scnr`, `mode`, `rmsh` `rmtr` `rmd ` `rmhg`, `rmt2` `rmdf` `rmop`, `pixl` `vtsh`, `skya`, `coll`, `phmo`, `scen`, `jmad` ([animation.md](animation.md)), and `lsnd` `snd!` `ugh!` `snde` ([sound.md](sound.md)), `chdt` `chgd` ([hud.md](hud.md)).
+`bitm`, `sbsp`, `sLdT`, `scnr`, `mode`, `rmsh` `rmtr` `rmd ` `rmhg` `rmw `, `rmt2` `rmdf` `rmop`, `pixl` `vtsh`, `skya`, `coll`, `phmo`, `scen`, `jmad` ([animation.md](animation.md)), and `lsnd` `snd!` `ugh!` `snde` ([sound.md](sound.md)), `chdt` `chgd` ([hud.md](hud.md)).
 
 | Need | Where |
 |---|---|

@@ -431,3 +431,31 @@ fn a_halo1_build_reads_halo1s_announcer_and_its_units_alarms() {
     // Two cues, two responses with a Halo 1 line.
     assert_eq!(src.applied().sheet_fields, 2 + 2);
 }
+
+// ---- the scoreboard ----
+
+/// The multiplayer globals' universal element names the target's
+/// scoreboard in place of Halo 2's, keeping every other byte.
+#[test]
+fn the_multiplayer_globals_name_the_targets_scoreboard() {
+    let h2 = k(b"nhdt", r"ui\hud\scoreboard");
+    let h3 = k(b"nhdt", r"halo3\ui\chud\scoreboard_h3_hud");
+    let mut t = T::new(0x10);
+    let u = t.block(0, 0x8, 1, 0x568, 0);
+    t.reference(u, SCOREBOARD, &h2);
+    t.put(u, 0x548, &[7; 8]);
+    let mut tree = t.0;
+    assert_eq!(set_scoreboard(&mut tree, &h3), Ok(true));
+    let node = &tree.nodes[u];
+    assert_eq!(ref_at(node, SCOREBOARD), Some(h3.clone()));
+    assert_eq!(&node.bytes[SCOREBOARD..SCOREBOARD + 4], b"tdhn", "the group word, little-endian");
+    assert_eq!(&node.bytes[0x548..0x550], &[7; 8]);
+    assert_eq!(named(&tree), BTreeSet::from([h3.clone()]), "Halo 2's scoreboard is no longer named");
+    // No universal element: nothing to name it in.
+    let mut empty = T::new(0x10).0;
+    assert_eq!(set_scoreboard(&mut empty, &h3), Ok(false));
+    // An element too short to hold it is an error.
+    let mut short = T::new(0x10);
+    short.block(0, 0x8, 1, 0x100, 0);
+    assert!(set_scoreboard(&mut short.0, &h3).is_err());
+}

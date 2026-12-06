@@ -573,6 +573,16 @@ impl GiGeometry {
     pub fn covers(&self, material: usize, uv: [f32; 2]) -> bool {
         self.coverage.get(material).is_some_and(|c| c.covers(uv))
     }
+
+    /// What [`GiGeometry::covers`] says for `material` at every point, or
+    /// `None` where its cutout decides (`light_bake::Cutout::uniform`).
+    pub fn uniform(&self, material: usize) -> Option<bool> {
+        match self.coverage.get(material) {
+            Some(Coverage::Solid) => Some(true),
+            Some(Coverage::Mask(_)) => None,
+            Some(Coverage::Empty) | None => Some(false),
+        }
+    }
 }
 
 pub(in crate::lighting) fn gi_geometry<R: Read + Seek>(

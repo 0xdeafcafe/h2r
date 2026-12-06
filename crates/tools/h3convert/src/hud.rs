@@ -45,6 +45,19 @@ pub const SCALE: f32 = FRAME[0] / VIRTUAL[0];
 /// `ui\chud\globals` `grenade_anchor_offset`, 53; E: the anchor switch at
 /// `0x8249bbc0` puts grenade anchor `k` at `(k * offset, 0)`).
 pub const GRENADE_ANCHOR_OFFSET: f32 = 53.0;
+/// The step between the scoreboard's two rows (V: `ui\chud\globals`
+/// `hud_globals` `scoreboard_spacing_size` (`+0x1fc`), 26 in every set).
+/// E: the anchor switch's cases 10 and 11 (`0x8249bfc0`, `0x8249c030`)
+/// put `s_b_friendly` at `(w, h - s * spacing)` and `s_b_enemy` at
+/// `(w, h - (1 - s) * spacing)`, `s` a float of the viewer's HUD state
+/// (`+0x1410`, the `0x2880`-byte record per user).
+pub const SCOREBOARD_SPACING: f32 = 26.0;
+/// The `s` the plan places the rows with: 0, the HUD state's value at
+/// rest, so the viewer's row is the bottom one and the other row is
+/// above it. Halo 3 moves `s` while it plays (what sets it was not
+/// found); a Halo 2 widget's offset is fixed. **S**: that the rows swap
+/// as the lead changes.
+pub const SCOREBOARD_ROW: f32 = 0.0;
 /// Where Halo 3 centres the motion sensor's blips in the 480i view (V:
 /// `ui\chud\globals` `sensor_origin` (55, 630) in 920 by 690), from the
 /// bottom-left corner, y down.
@@ -125,6 +138,8 @@ pub struct Widget {
     pub animation: Option<String>,
     /// The text's input string (`chud_out_a`, ...).
     pub string: Option<String>,
+    /// Its first render element's colours and scalars.
+    pub render: Render,
     /// The bitmap widget flags `mirror_horizontal` and `mirror_vertical`
     /// (`+0x3c` bits 0 and 1): the sprite is drawn again flipped across
     /// its placement point, once per axis (and once more for both).
@@ -198,12 +213,25 @@ fn widget<R: Read + Seek>(m: &H3Map<R>, w: &h3map::tag::Struct, text: bool) -> W
         active_animation: named("active_animation"),
         animation: named("animation"),
         string: if text { w.int("input_string").and_then(|v| m.string_id(v as u32)).map(str::to_owned) } else { None },
+        render: render.map(render_of).unwrap_or_default(),
         mirror: if text {
             [false; 2]
         } else {
             let f = w.flag_names("flags").unwrap_or_default();
             [f.contains(&"mirror_horizontal"), f.contains(&"mirror_vertical")]
         },
+    }
+}
+
+fn render_of(r: &h3map::tag::Struct) -> Render {
+    let name = |f: &str| r.enum_name(f).unwrap_or_default().to_owned();
+    let rgb = |f: &str| r.bytes(f).filter(|b| b.len() == 4).map_or([0; 3], |b| [b[1], b[2], b[3]]);
+    Render {
+        colours: ["a", "b", "c", "d", "e", "f"].map(|x| name(&format!("color_output_{x}"))),
+        custom: ["a", "b", "c", "d"].map(|x| rgb(&format!("custom_color_{x}"))),
+        scalars: ["a", "b", "c", "d", "e", "f"].map(|x| name(&format!("scalar_output_{x}"))),
+        custom_scalars: ["a", "b", "c", "d"].map(|x| r.float(&format!("custom_scalar_{x}")).unwrap_or(0.0)),
+        input_b: name("external_input_b"),
     }
 }
 
@@ -298,6 +326,159 @@ pub enum Role {
     Meter(u8),
     /// A number of this Halo 2 input, drawn as a text widget.
     Count(u8),
+    /// A scoreboard piece fed as its Halo 2 counterpart is: Halo 3's art
+    /// and placement, the retail widget's inputs, special type, shader,
+    /// state words and string ([`Retail`], [`plan_scoreboard`]).
+    Retail(&'static Retail),
+}
+
+impl Role {
+    /// Whether the piece draws through a meter shader, which fills by a
+    /// ramp bitmap's blue ([`nhdt`]'s `ramp`).
+    pub fn meter(&self) -> bool {
+        matches!(self, Role::Meter(_) | Role::Retail(Retail { kind: RetailKind::Meter, .. }))
+    }
+
+    /// Whether the piece is a text widget (it has no bitmap).
+    pub fn text(&self) -> bool {
+        matches!(self, Role::Count(_) | Role::Retail(Retail { kind: RetailKind::Text(..), .. }))
+    }
+}
+
+/// What a [`Retail`] widget is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RetailKind {
+    /// A sprite.
+    Sprite,
+    /// A meter: a ramp bitmap's blue against `hud_input1`.
+    Meter,
+    /// A text: its string id and text flags (`+0x1e`).
+    Text(&'static str, u16),
+}
+
+/// One widget of Halo 2's retail scoreboard (`ui\hud\scoreboard`, the
+/// `nhdt` the multiplayer globals name at universal `+0x540`), whose data
+/// a Halo 3 scoreboard piece takes ([`plan_scoreboard`]). V: beavercreek's
+/// copy, read with the `nhdt` layout (`tags/src/defs/nhdt.txt`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Retail {
+    /// The retail widget's name.
+    pub name: &'static str,
+    /// Its four inputs (`+0x04`).
+    pub inputs: [u8; 4],
+    /// Its special type (`+0x60`): 3 the player's score colour, 4 the
+    /// other row's (`hud_kit_core::walk::bitmap_widget`).
+    pub special: u16,
+    /// Its shader's tag path.
+    pub shader: &'static str,
+    /// Its show and hide words (`+0x08..+0x1c`).
+    pub state: [u8; 20],
+    pub kind: RetailKind,
+}
+
+/// The state bytes of show words `show` and hide words `hide` (A to D).
+const fn words(show: [u16; 4], hide: [u16; 4]) -> [u8; 20] {
+    let mut s = [0u8; 20];
+    let mut i = 0;
+    while i < 4 {
+        let (a, b) = (show[i].to_le_bytes(), hide[i].to_le_bytes());
+        s[2 * i] = a[0];
+        s[2 * i + 1] = a[1];
+        s[8 + 2 * i] = b[0];
+        s[8 + 2 * i + 1] = b[1];
+        i += 1;
+    }
+    s
+}
+
+/// Halo 2's scoreboard widgets a Halo 3 scoreboard piece is fed as (V:
+/// beavercreek's `ui\hud\scoreboard`). Word D: `0x30` every multiplayer
+/// game (record `+0x133` either way), `0x100` / `0x200` another row to
+/// show or not (`+0x1d0`), `0x40` / `0x80` a time limit or none
+/// (`+0x174`), `0x400` the bomb arming, `0x800` a player talking
+/// (`+0x224`); hide word A `0x400` (record `+0x3e`) hides each
+/// (`hud_kit_core::walk::state_words`).
+pub mod retail {
+    use super::{Retail, RetailKind, words};
+
+    const METER: &str = "ui\\hud\\shaders\\widget_meter_custom";
+    const TEXT: &str = "ui\\hud\\shaders\\text_flash";
+    const HIDE: [u16; 4] = [0x400, 0, 0, 0];
+
+    /// The viewer's score meter: inputs 64 and 66, its colour the
+    /// player's (special 3).
+    pub const PLAYER_SCORE: Retail = Retail {
+        name: "player_score",
+        inputs: [64, 66, 0, 0],
+        special: 3,
+        shader: METER,
+        state: words([1, 0, 0, 0x30], HIDE),
+        kind: RetailKind::Meter,
+    };
+    /// The other row's meter (the leader's, or the next): inputs 65 and
+    /// 66, its colour that player's (special 4).
+    pub const OTHER_PLAYER_SCORE: Retail = Retail {
+        name: "other_player_score",
+        inputs: [65, 66, 0, 0],
+        special: 4,
+        shader: METER,
+        state: words([1, 0, 0, 0x130], [0x400, 0, 0, 0x200]),
+        kind: RetailKind::Meter,
+    };
+    /// The viewer's score.
+    pub const PLAYER_SCORE_TEXT: Retail = Retail {
+        name: "player_score",
+        inputs: [0, 66, 0, 0],
+        special: 0,
+        shader: TEXT,
+        state: words([0, 0, 0, 0x30], HIDE),
+        kind: RetailKind::Text("scoreboard_playerscore", 0),
+    };
+    /// The other row's score.
+    pub const OTHER_PLAYER_SCORE_TEXT: Retail = Retail {
+        name: "other_player_score",
+        inputs: [0, 66, 0, 0],
+        special: 0,
+        shader: TEXT,
+        state: words([0, 0, 0, 0x130], [0x400, 0, 0, 0x200]),
+        kind: RetailKind::Text("scoreboard_otherplayerscore", 0),
+    };
+    /// The game variant's name.
+    pub const VARIANT_NAME: Retail = Retail {
+        name: "variant_name",
+        inputs: [0; 4],
+        special: 0,
+        shader: TEXT,
+        state: words([0, 0, 0, 0x30], HIDE),
+        kind: RetailKind::Text("scoreboard_variantname", 0),
+    };
+    /// The time left.
+    pub const TIME_LEFT: Retail = Retail {
+        name: "time_left",
+        inputs: [0; 4],
+        special: 0,
+        shader: TEXT,
+        state: words([0, 0, 0, 0x40], [0x400, 0, 0, 0x80]),
+        kind: RetailKind::Text("scoreboard_timeleft", 0),
+    };
+    /// The talking player's name (text flag 8: a player's name).
+    pub const TALKING_PLAYER: Retail = Retail {
+        name: "talking_player",
+        inputs: [0; 4],
+        special: 0,
+        shader: TEXT,
+        state: words([0, 0, 0, 0x800], HIDE),
+        kind: RetailKind::Text("blahblahblah", 8),
+    };
+    /// The bomb's arming meter: input 67.
+    pub const BOMB_DEFUSAL: Retail = Retail {
+        name: "bomb_defusal",
+        inputs: [67, 0, 0, 0],
+        special: 0,
+        shader: "ui\\hud\\shaders\\bomb_defusal_meter",
+        state: words([0, 0, 0, 0x400], HIDE),
+        kind: RetailKind::Meter,
+    };
 }
 
 /// One Halo 2 bitmap widget the plan asks for.
@@ -326,6 +507,11 @@ pub struct Piece {
     /// Halo 2's widget flags: bit 0 mirrors across, bit 1 up and down
     /// (E `0x22b29c`). A negative Halo 3 scale is a mirror.
     pub flags: u16,
+    /// The Halo 3 widget's shader type, first input and render data, for
+    /// its colours ([`tint`]).
+    pub shader: String,
+    pub input_a: String,
+    pub render: Render,
 }
 
 /// What the plan draws and what it leaves out.
@@ -348,10 +534,14 @@ pub struct Plan {
 /// grenade anchor `k` (human, plasma, brute, fire) at `(k * 53, 0)`
 /// ([`GRENADE_ANCHOR_OFFSET`]). Those are placed from Halo 2's top-left or
 /// bottom-left corner, not its centre, whose y follows the aim point.
-/// `crosshair` projects the aim, as Halo 2's centre does.
+/// `crosshair` projects the aim, as Halo 2's centre does. The
+/// scoreboard's rows `s_b_friendly` and `s_b_enemy` are at the bottom
+/// right, [`SCOREBOARD_SPACING`] apart ([`SCOREBOARD_ROW`]).
 fn anchor(name: &str) -> Option<(Anchor, [f32; 2])> {
     let [w, h] = VIRTUAL;
     Some(match name {
+        "s_b_friendly" => (Anchor::BottomRight, [0.0, -SCOREBOARD_ROW * SCOREBOARD_SPACING]),
+        "s_b_enemy" => (Anchor::BottomRight, [0.0, -(1.0 - SCOREBOARD_ROW) * SCOREBOARD_SPACING]),
         "top_left" => (Anchor::TopLeft, [0.0, 0.0]),
         "top_right" => (Anchor::TopRight, [0.0, 0.0]),
         "bottom_left" => (Anchor::BottomLeft, [0.0, 0.0]),
@@ -375,10 +565,7 @@ fn fullscreen(w: &Widget) -> bool {
 }
 
 fn piece(c: &Collection, w: &Widget, role: Role, state: [u8; 20]) -> std::result::Result<Piece, String> {
-    let bitmap = match role {
-        Role::Count(_) => None,
-        _ => Some(w.bitmap.ok_or("no bitmap")?),
-    };
+    let bitmap = if role.text() { None } else { Some(w.bitmap.ok_or("no bitmap")?) };
     let own = w.place.as_ref();
     let parent = c.place.as_ref();
     // A widget anchored on `parent` takes the collection's anchor; its own
@@ -421,6 +608,9 @@ fn piece(c: &Collection, w: &Widget, role: Role, state: [u8; 20]) -> std::result
             x if x > 0.5 => 2,
             _ => 1,
         },
+        shader: w.shader.clone(),
+        input_a: w.input_a.clone(),
+        render: w.render.clone(),
     })
 }
 
@@ -708,6 +898,241 @@ pub fn plan_weapon(chud: &Chud) -> Plan {
     plan
 }
 
+/// The Halo 2 scoreboard widget a Halo 3 scoreboard widget is fed as, by
+/// its collection's and its own name; why not, for one Halo 2 has none
+/// for.
+fn counterpart(c: &Collection, w: &Widget) -> std::result::Result<&'static Retail, String> {
+    use retail::*;
+    Ok(match (c.name.as_str(), w.name.as_str(), w.text) {
+        ("friendly_area", "friendly_score", false) => &PLAYER_SCORE,
+        ("friendly_area", "friendly_score", true) => &PLAYER_SCORE_TEXT,
+        ("enemy_area", "enemy_score", false) => &OTHER_PLAYER_SCORE,
+        ("enemy_area", "enemy_score", true) => &OTHER_PLAYER_SCORE_TEXT,
+        ("variant_name", _, true) => &VARIANT_NAME,
+        ("time_remaining", _, true) => &TIME_LEFT,
+        ("speaker_name", _, true) => &TALKING_PLAYER,
+        // Halo 2 draws one arming meter; Halo 3's third-person one is a
+        // view Halo 2's HUD does not have.
+        ("arming_meter", "arming_meter_1st_person", false) => &BOMB_DEFUSAL,
+        _ => {
+            let pin = match w.place.as_ref().map(|p| p.anchor.as_str()) {
+                Some(a @ ("s_b_friendly_score_offset" | "s_b_enemy_score_offset")) => {
+                    format!(": anchor {a}, which follows the score's drawn width (HUD state `+0x1400`)")
+                }
+                _ => String::new(),
+            };
+            return Err(format!("no Halo 2 scoreboard widget shows this{pin}"));
+        }
+    })
+}
+
+/// The scoreboard's pieces from `chud` (the `chgd`'s
+/// `mini_scoreboard_reference`, `ui\chud\scoreboard`): each row's meter
+/// and score, the variant's name, the time left, the talking player's
+/// name and the bomb's arming meter, each in Halo 3's art and place, fed
+/// as its Halo 2 counterpart ([`retail`]): Halo 2's inputs, colours
+/// (special 3 and 4, the player's and the other row's), shaders, state
+/// words and strings. Halo 3's own gates for these are the same game
+/// engine states the counterpart's words stand for, so they are not
+/// read again ([`gate`] has no word for them). The possession icons, the
+/// viewer's marker (they follow the score's drawn width), the radio
+/// indicators, the latency readout and widgets with no render data
+/// (Halo 3 draws nothing of them) are losses.
+pub fn plan_scoreboard(chud: &Chud) -> Plan {
+    let mut plan = Plan::default();
+    for c in &chud.collections {
+        for w in &c.widgets {
+            if !in_view(c, w) {
+                continue;
+            }
+            if w.shader.is_empty() {
+                lose(&mut plan, c, w, "no render data: Halo 3 draws nothing of it");
+                continue;
+            }
+            match counterpart(c, w) {
+                Ok(r) => push(&mut plan, c, w, Role::Retail(r), r.state),
+                Err(why) => lose(&mut plan, c, w, why),
+            }
+        }
+    }
+    plan
+}
+
+// ---- colours ----
+
+/// The shader of a sprite baked in its Halo 3 colours ([`tinted`]):
+/// `player_training` draws the texel as it is, its alpha times the HUD's
+/// opacity (scalar 40; docs/rewrites/native-render/ui/native-hud-overlay.md),
+/// alpha-blended as Halo 2's other widget shaders.
+pub const TINTED_SHADER: &str = "ui\\hud\\shaders\\player_training";
+
+/// A widget's render data (`chdt` `render_data`, the first element): its
+/// six colour and six scalar outputs by name, its custom colours (RGB) and
+/// scalars, and its second external input.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Render {
+    pub colours: [String; 6],
+    pub custom: [[u8; 3]; 4],
+    pub scalars: [String; 6],
+    pub custom_scalars: [f32; 4],
+    pub input_b: String,
+}
+
+/// The HUD colour set a widget's palette outputs name (`chgd`
+/// `hud_globals`, the default set, element 0), by output name
+/// (`highlight`, `primary_background`, ...).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Palette(pub std::collections::BTreeMap<String, [u8; 3]>);
+
+/// The colour outputs that name a `hud_globals` colour, and the field each
+/// reads: the output `highlight` is the field `highlight_background`,
+/// `flash` is `flash_background`; the rest share their names.
+const PALETTE: [(&str, &str); 20] = [
+    ("primary_background", "primary_background"),
+    ("secondary_background", "secondary_background"),
+    ("highlight", "highlight_background"),
+    ("flash", "flash_background"),
+    ("crosshair_normal", "crosshair_normal"),
+    ("crosshair_enemy", "crosshair_enemy"),
+    ("crosshair_friendly", "crosshair_friendly"),
+    ("blip_base", "blip_base"),
+    ("blip_self", "blip_self"),
+    ("blip_enemy", "blip_enemy"),
+    ("blip_neutral", "blip_neutral"),
+    ("blip_friend", "blip_friend"),
+    ("blip_ping", "blip_ping"),
+    ("blip_custom_onscreen", "blip_custom_onscreen"),
+    ("blip_custom_offscreen", "blip_custom_offscreen"),
+    ("navpt_normal", "navpt_normal"),
+    ("navpt_neutral", "navpt_neutral"),
+    ("navpt_enemy", "navpt_enemy"),
+    ("navpt_dead", "navpt_dead"),
+    ("invincible_shield", "invincible_shield"),
+];
+
+/// The default HUD colour set of `ui\chud\globals`.
+pub fn palette<R: Read + Seek>(m: &mut H3Map<R>) -> Result<Palette> {
+    let code = h3map::FourCc::new("chgd").ok_or_else(|| invalid("chgd"))?;
+    let id = m.find_tag("ui\\chud\\globals", code).ok_or_else(|| invalid("no ui\\chud\\globals"))?;
+    let tag = m.read_typed(id)?;
+    let g = tag.root.block("hud_globals").and_then(|b| b.first()).ok_or_else(|| invalid("chgd: no hud_globals"))?;
+    let mut out = std::collections::BTreeMap::new();
+    for (output, field) in PALETTE {
+        if let Some(b) = g.bytes(field).filter(|b| b.len() == 4) {
+            out.insert(output.to_owned(), [b[1], b[2], b[3]]);
+        }
+    }
+    Ok(Palette(out))
+}
+
+/// A static widget's colours at rest: the constants its Halo 3 shader
+/// takes (`chud_color_output_a`..`d`, `chud_scalar_output_abcd` x), which
+/// [`tinted`] bakes into its art.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tint {
+    /// `chud_crosshair` (the colour `sa` picks) rather than `chud_simple`
+    /// or `chud_really_simple`.
+    pub crosshair: bool,
+    /// Colour outputs a to d, 0 to 1.
+    pub colours: [[f32; 3]; 4],
+    /// Scalar output a.
+    pub sa: f32,
+}
+
+/// The colours `p` draws in at rest, for a `simple`, `really_simple` or
+/// `crosshair` widget; why not, for another shader or an output only
+/// known while playing (an animation's colour, the team's, an input other
+/// than `zero` or `one`).
+pub fn tint(p: &Piece, palette: &Palette) -> std::result::Result<Tint, String> {
+    let crosshair = match p.shader.as_str() {
+        "simple" | "really_simple" => false,
+        "crosshair" => true,
+        s => return Err(format!("shader {s}")),
+    };
+    let r = &p.render;
+    let input = |name: &str| match name {
+        "zero" => Ok(0.0),
+        "one" => Ok(1.0),
+        i => Err(format!("input {i}")),
+    };
+    let sa = match r.scalars[0].as_str() {
+        "external_input_a" => input(&p.input_a)?,
+        "external_input_b" => input(&r.input_b)?,
+        "custom_scalar_a" => r.custom_scalars[0],
+        "custom_scalar_b" => r.custom_scalars[1],
+        "custom_scalar_c" => r.custom_scalars[2],
+        "custom_scalar_d" => r.custom_scalars[3],
+        // A flash plays on an event; at rest it is 0 (S).
+        "flash_animation" => 0.0,
+        s => return Err(format!("scalar {s}")),
+    };
+    // The outputs the shader reads: a, b and c for the simple shaders, d
+    // too when `sa` is not 0; the crosshair the one `sa` picks.
+    let used: &[usize] = if crosshair {
+        &[if sa <= -1.0 { 2 } else if sa >= 1.0 { 1 } else { 0 }]
+    } else if sa != 0.0 {
+        &[0, 1, 2, 3]
+    } else {
+        &[0, 1, 2]
+    };
+    let mut colours = [[0.0f32; 3]; 4];
+    for &i in used {
+        let rgb = match r.colours[i].as_str() {
+            "custom_color_a" => r.custom[0],
+            "custom_color_b" => r.custom[1],
+            "custom_color_c" => r.custom[2],
+            "custom_color_d" => r.custom[3],
+            n => *palette.0.get(n).ok_or_else(|| format!("colour {n}"))?,
+        };
+        colours[i] = rgb.map(|c| f32::from(c) / 255.0);
+    }
+    Ok(Tint { crosshair, colours, sa })
+}
+
+/// `rgba` (RGBA8 texels) as Halo 3's shader colours them with `t`, before
+/// blending: `chud_simple` and `chud_really_simple` give
+/// `(G cA + (1 - G) cB)(1 - sa) + B cC + sa cD`, `chud_crosshair` the
+/// colour `sa` picks; the alpha is the texel's (E: the `chud_*` pixel
+/// shaders' microcode, docs/tools/h3/notes/2026-12-06-hud-evidence.md
+/// "The colours"). Halo 2 draws the result through [`TINTED_SHADER`].
+pub fn tinted(rgba: &[u8], t: &Tint) -> Vec<u8> {
+    let [ca, cb, cc, cd] = t.colours;
+    let pick = if t.sa <= -1.0 { 2 } else if t.sa >= 1.0 { 1 } else { 0 };
+    let mut out = Vec::with_capacity(rgba.len());
+    for px in rgba.chunks_exact(4) {
+        let (g, b) = (f32::from(px[1]) / 255.0, f32::from(px[2]) / 255.0);
+        let rgb: [f32; 3] = if t.crosshair {
+            t.colours[pick]
+        } else {
+            std::array::from_fn(|i| (g * ca[i] + (1.0 - g) * cb[i]) * (1.0 - t.sa) + b * cc[i] + t.sa * cd[i])
+        };
+        out.extend(rgb.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8));
+        out.push(px[3]);
+    }
+    out
+}
+
+/// A short stable name for `t`, for the baked bitmap's path.
+pub fn tint_name(t: &Tint) -> String {
+    let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let mut s = String::from(if t.crosshair { "x" } else { "s" });
+    for c in t.colours {
+        for v in c {
+            s.push_str(&format!("{:02x}", byte(v)));
+        }
+    }
+    s.push_str(&format!("{:02x}", byte(t.sa.abs())));
+    if t.sa < 0.0 {
+        s.push('n');
+    }
+    s
+}
+
+/// The shader tag a [`Retail`] widget draws through.
+fn retail_shader(r: &Retail) -> TagKey {
+    TagKey::new(FourCC(*b"shad"), r.shader.to_owned())
+}
+
 /// Halo 2's shaders a converted HUD draws through.
 #[derive(Clone, Debug)]
 pub struct Shaders {
@@ -717,12 +1142,20 @@ pub struct Shaders {
     pub plain: TagKey,
     /// The number text shader (`h1hud::TEXT_SHADER`).
     pub text: TagKey,
+    /// The shader of a sprite baked in its Halo 3 colours ([`tinted`]):
+    /// [`TINTED_SHADER`].
+    pub tinted: TagKey,
 }
 
 impl Default for Shaders {
     fn default() -> Self {
         let shad = |p: &str| TagKey::new(FourCC(*b"shad"), p.to_owned());
-        Self { meter: shad(h1hud::METER_SHADER), plain: shad(h1hud::STATIC_SHADER), text: shad(h1hud::TEXT_SHADER) }
+        Self {
+            meter: shad(h1hud::METER_SHADER),
+            plain: shad(h1hud::STATIC_SHADER),
+            text: shad(h1hud::TEXT_SHADER),
+            tinted: shad(TINTED_SHADER),
+        }
     }
 }
 
@@ -733,7 +1166,10 @@ impl Default for Shaders {
 /// Halo 3 art's key: a Halo 2 `bitm` whose blue channel is the fill order,
 /// which the legacy meter shader compares with the input
 /// (`h3_assets::ramp`). A meter it gives none for is left out and named in
-/// the second result.
+/// the second result. For a static piece it gives the art baked in the
+/// piece's Halo 3 colours ([`tinted`]), drawn through [`Shaders::tinted`]
+/// as the bitmap's one image; none draws the art through the plain
+/// shader.
 pub fn nhdt<R: Read + Seek>(
     m: &H3Map<R>,
     plan: &Plan,
@@ -744,34 +1180,62 @@ pub fn nhdt<R: Read + Seek>(
 ) -> Result<(Out, Vec<String>)> {
     let mut refs = Refs::new();
     let (meter, plain, text_shader) = (refs.id(&shaders.meter), refs.id(&shaders.plain), refs.id(&shaders.text));
+    let tinted_shader = refs.id(&shaders.tinted);
     let mut widgets = Vec::new();
     let mut texts = Vec::new();
     let mut skipped = Vec::new();
     for p in &plan.pieces {
-        if let Role::Count(i) = p.role {
+        let text = match p.role {
+            Role::Count(i) => Some(([i, 0, 0, 0], h1hud::TEXT_NUMBER, text_shader, h1hud::TEXT_INPUT1)),
+            Role::Retail(r) => match r.kind {
+                RetailKind::Text(string, flags) => Some((r.inputs, flags, refs.id(&retail_shader(r)), string)),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some((inputs, flags, shader, string)) = text {
             texts.push(h1hud::TextWidget {
                 name: p.name.clone(),
-                inputs: [i, 0, 0, 0],
+                inputs,
                 state: p.state,
                 anchor: p.anchor,
-                flags: h1hud::TEXT_NUMBER,
-                shader: text_shader,
-                string: h1hud::TEXT_INPUT1,
+                flags,
+                shader,
+                string,
                 justification: p.justify,
                 offset: p.offset,
             });
             continue;
         }
         let own = crate::objects::h3_key(m, p.bitmap.ok_or_else(|| invalid(format!("{}: no bitmap", p.name)))?, prefix)?;
+        let mut special = 0;
+        let mut sequence = p.sequence.min(i8::MAX as u8) as i8;
         let (inputs, shader, bitmap) = match p.role {
-            Role::Static | Role::Count(_) => ([0; 4], plain, own),
-            Role::Meter(i) => match ramp(p, &own) {
-                Some(r) => ([i, 0, 0, 0], meter, r),
+            Role::Static | Role::Count(_) => match ramp(p, &own) {
+                Some(t) => {
+                    sequence = 0;
+                    ([0; 4], tinted_shader, t)
+                }
+                None => ([0; 4], plain, own),
+            },
+            Role::Meter(_) | Role::Retail(Retail { kind: RetailKind::Meter, .. }) => match ramp(p, &own) {
+                Some(r) => match p.role {
+                    Role::Retail(x) => {
+                        special = x.special;
+                        (x.inputs, refs.id(&retail_shader(x)), r)
+                    }
+                    Role::Meter(i) => ([i, 0, 0, 0], meter, r),
+                    _ => unreachable!(),
+                },
                 None => {
                     skipped.push(format!("{}: no ramp bitmap for the meter", p.name));
                     continue;
                 }
             },
+            Role::Retail(x) => {
+                special = x.special;
+                (x.inputs, refs.id(&retail_shader(x)), own)
+            }
         };
         widgets.push(h1hud::Widget {
             name: p.name.clone(),
@@ -781,10 +1245,10 @@ pub fn nhdt<R: Read + Seek>(
             flags: p.flags,
             bitmap: refs.id(&bitmap),
             shader,
-            sequence: p.sequence.min(i8::MAX as u8) as i8,
+            sequence,
             offset: p.offset,
             registration: p.registration,
-            special: 0,
+            special,
             scale: p.scale,
         });
     }

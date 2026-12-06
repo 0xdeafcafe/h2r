@@ -18,19 +18,20 @@
 //! | Offset | Field |
 //! |---|---|
 //! | `0x00` | `u16` family ([`Family`]) |
-//! | `0x02` | `u16` flags: bit `i` layer `i` draws its bump map, bit `4 + i` layer `i` is drawn (its `material_<i>` is not `off`), `i` 0 to 3; the layers run to the last drawn one; bit 13 the parts are lit per vertex; bit 14 the glass alpha arm; bit 15 the edge fade |
+//! | `0x02` | `u16` flags: bit `i` layer `i` draws its bump map, bit `4 + i` layer `i` is drawn (its `material_<i>` is not `off`), `i` 0 to 3; the layers run to the last drawn one; bit 8 self-illuminated, bit 9 `illum_detail`, bit 10 `self_illum_times_diffuse`; bit 12 alpha tested; bit 13 the parts are lit per vertex; bit 14 the glass alpha arm; bit 15 the edge fade |
 //! | `0x04` | `i32` lightmap page of the bundle, -1 for none (lit per vertex or unlit) |
 //! | `0x08` | `albedo_color` (`rmtr`: `global_albedo_tint.x` in red, green and blue, 1 in alpha), four `f32` |
 //! | `0x18` | the blend map's transform: scale x, y, offset x, y |
 //! | `0x28` | `u64` key of the blend map, 0 for none |
 //! | `0x30 + 0x50 i`, `i` 0 to 2; `0x200` for 3 | layer `i`: the base, detail and bump transforms (3 x 16 bytes), the base, detail and bump keys (3 x `u64`, [`map_key`], 0 for none), `diffuse_coefficient` (`f32`), 4 zero bytes |
 //! | `0x120` | self-illumination (flag bit 8; bit 9 `illum_detail`): `self_illum_color` (4 `f32`), the map's and the detail map's transforms, their keys (2 x `u64`), `self_illum_intensity` (`f32`) |
-//! | `0x164` | `u32` the blend mode, `postprocess[0].blend_mode` ([`BlendMode`]); `u32` the standard family's [`Albedo`]; `u32` second flags: bit 0 the atmosphere at `0x260`, bit 1 the decal fade at `0x1f8` |
+//! | `0x164` | `u32` the blend mode, `postprocess[0].blend_mode` ([`BlendMode`]); `u32` the standard family's [`Albedo`]; `u32` second flags: bit 0 the atmosphere at `0x260`, bit 1 the decal fade at `0x250` |
 //! | `0x170` | the standard family's albedo (flag bit 12 alpha tested): `albedo_color2`, `albedo_color3`, `neutral_gray` (3 x 4 `f32`), the second map's (`detail_map2`, `color_mask_map` or `change_color_map`) and the alpha test map's transforms, their keys (2 x `u64`) |
 //! | `0x1d0` | `material_model=glass`'s alpha arm (flag bit 14): `fresnel_coefficient`, `fresnel_curve_steepness`, `fresnel_curve_bias` (3 `f32`) |
 //! | `0x1dc` | the halogram's `edge_fade=simple` (flag bit 15): `edge_fade_edge_tint`, `edge_fade_center_tint` (2 x 3 `f32`), `edge_fade_power` (`f32`) |
-//! | `0x1f8` | a decal's distance fade (second flags bit 1): the `decs` `distance_fade_range`, start and end (2 `f32`) |
-//! | `0x200` | layer 3 (a terrain's `material_3`), as the others, then 16 zero bytes |
+//! | `0x1f8` | `self_illum_times_diffuse`'s `primary_change_color_blend` (`f32`, flag bit 10), then 4 zero bytes |
+//! | `0x200` | layer 3 (a terrain's `material_3`), as the others |
+//! | `0x250` | a decal's distance fade (second flags bit 1): the `decs` `distance_fade_range`, start and end (2 `f32`), then 8 zero bytes |
 //! | `0x260` | the atmosphere (second flags bit 0, [`Atmosphere`]): Halo 3's vertex constants `c233`..`c238` and `c15`, 7 x 4 `f32` |
 //! | `0x2d0` | the albedo's third map (`detail_map3` or `detail_map_overlay`): its transform (4 `f32`), its key (`u64`), 8 zero bytes |
 //!
@@ -59,7 +60,10 @@ const BLEND: usize = 0x164;
 const ALBEDO_OPTION: usize = 0x168;
 const FRESNEL: usize = 0x1d0;
 const EDGE_FADE: usize = 0x1dc;
-const DECAL_FADE: usize = 0x1f8;
+/// `self_illum_times_diffuse`'s `primary_change_color_blend`.
+const TIMES_DIFFUSE: usize = 0x1f8;
+/// A decal's distance fade.
+const DECAL_FADE: usize = 0x250;
 const FLAGS2: usize = 0x16c;
 const ATMOSPHERE: usize = 0x260;
 const THIRD: usize = 0x2d0;
@@ -164,6 +168,9 @@ impl Default for Layer {
 /// A standard material's self-illumination: the map times the colour
 /// times the intensity, `illum_detail` also times the detail map (times
 /// the detail multiplier), added to the lit colour.
+/// `self_illum_times_diffuse` also times the albedo where the map's green
+/// is low, and mixes the colour toward the object's primary change colour
+/// (docs/tools/h3/materials.md, "Self-illumination").
 #[derive(Clone, Debug, PartialEq)]
 pub struct SelfIllum {
     /// `self_illumination=illum_detail`: the detail map is read.
@@ -174,11 +181,14 @@ pub struct SelfIllum {
     pub transforms: [[f32; 4]; 2],
     pub color: [f32; 4],
     pub intensity: f32,
+    /// `self_illumination=self_illum_times_diffuse`: its
+    /// `primary_change_color_blend`. `None` for the other options.
+    pub times_diffuse: Option<f32>,
 }
 
 impl Default for SelfIllum {
     fn default() -> Self {
-        Self { detail: false, maps: [None; 2], transforms: [[1.0, 1.0, 0.0, 0.0]; 2], color: [1.0; 4], intensity: 1.0 }
+        Self { detail: false, maps: [None; 2], transforms: [[1.0, 1.0, 0.0, 0.0]; 2], color: [1.0; 4], intensity: 1.0, times_diffuse: None }
     }
 }
 
@@ -214,6 +224,11 @@ pub enum Albedo {
     /// `detail_map3` (the third map) mixed by the base's alpha in two
     /// halves; alpha 1.
     ThreeDetailBlend = 8,
+    /// Base times detail times the multiplier, tinted by the object's
+    /// primary, secondary, tertiary and quaternary change colours where
+    /// `change_color_map`'s red, green, blue and alpha say; no
+    /// `albedo_color`.
+    FourChangeColor = 9,
 }
 
 impl Albedo {
@@ -228,6 +243,7 @@ impl Albedo {
             6 => Some(Albedo::TwoDetailOverlay),
             7 => Some(Albedo::TwoDetailBlackPoint),
             8 => Some(Albedo::ThreeDetailBlend),
+            9 => Some(Albedo::FourChangeColor),
             _ => None,
         }
     }
@@ -302,8 +318,9 @@ pub struct Halo3Shader {
     /// The standard family's albedo option.
     pub albedo: Albedo,
     /// [`Albedo::TwoDetail`]'s `detail_map2`, [`Albedo::ColorMask`]'s
-    /// `color_mask_map` or [`Albedo::TwoChangeColor`]'s
-    /// `change_color_map`, and its transform.
+    /// `color_mask_map` or [`Albedo::TwoChangeColor`]'s and
+    /// [`Albedo::FourChangeColor`]'s `change_color_map`, and its
+    /// transform.
     pub second: Option<u64>,
     pub second_transform: [f32; 4],
     /// [`Albedo::ColorMask`]'s `albedo_color2`, `albedo_color3` and
@@ -417,6 +434,7 @@ impl Halo3Shader {
                 transforms: [vec4_at(b, SELF_ILLUM + 0x10), vec4_at(b, SELF_ILLUM + 0x20)],
                 maps: [key_at(b, SELF_ILLUM + 0x30), key_at(b, SELF_ILLUM + 0x38)],
                 intensity: f32_at(b, SELF_ILLUM + 0x40),
+                times_diffuse: (flags & 1 << 10 != 0).then(|| f32_at(b, TIMES_DIFFUSE)),
             }),
             albedo: Albedo::from_raw(u32::from_le_bytes(b[ALBEDO_OPTION..ALBEDO_OPTION + 4].try_into().ok()?))?,
             mask_colors: [vec4_at(b, ALBEDO), vec4_at(b, ALBEDO + 0x10), vec4_at(b, ALBEDO + 0x20)],
@@ -457,6 +475,9 @@ impl Halo3Shader {
             flags |= 1 << 8;
             if s.detail {
                 flags |= 1 << 9;
+            }
+            if s.times_diffuse.is_some() {
+                flags |= 1 << 10;
             }
         }
         if self.alpha_test.is_some() {
@@ -500,6 +521,9 @@ impl Halo3Shader {
                 b[SELF_ILLUM + 0x30 + 8 * k..SELF_ILLUM + 0x38 + 8 * k].copy_from_slice(&m.unwrap_or(0).to_le_bytes());
             }
             b[SELF_ILLUM + 0x40..SELF_ILLUM + 0x44].copy_from_slice(&s.intensity.to_le_bytes());
+            if let Some(blend) = s.times_diffuse {
+                b[TIMES_DIFFUSE..TIMES_DIFFUSE + 4].copy_from_slice(&blend.to_le_bytes());
+            }
         }
         b[BLEND..BLEND + 4].copy_from_slice(&u32::from(self.blend_mode.0).to_le_bytes());
         b[ALBEDO_OPTION..ALBEDO_OPTION + 4].copy_from_slice(&(self.albedo as u32).to_le_bytes());
@@ -634,6 +658,7 @@ mod tests {
                     transforms: [[2.0, 2.0, 0.0, 0.5], [8.0, 8.0, 0.25, 0.0]],
                     color: [1.0, 0.5, 0.25, 1.0],
                     intensity: 3.0,
+                    times_diffuse: None,
                 }),
                 ..Default::default()
             };
@@ -644,9 +669,27 @@ mod tests {
         assert_eq!(Halo3Shader::parse(&Halo3Shader::default().to_bytes()).unwrap().self_illum, None);
     }
 
+    /// `self_illum_times_diffuse` keeps its blend (flag bit 10, `0x1f8`)
+    /// beside the edge fade, and a plain self-illumination has none.
+    #[test]
+    fn a_self_illumination_times_diffuse_reads_back() {
+        let s = Halo3Shader {
+            albedo: Albedo::TwoChangeColor,
+            self_illum: Some(SelfIllum { maps: [Some(40), None], intensity: 2.5, times_diffuse: Some(0.25), ..Default::default() }),
+            edge_fade: Some(EdgeFade { edge_tint: [0.5; 3], center_tint: [1.0; 3], power: 3.0 }),
+            ..Default::default()
+        };
+        let b = s.to_bytes();
+        assert_eq!(u16::from_le_bytes([b[2], b[3]]) & 0x700, 0x500, "self-illuminated, times diffuse, not illum_detail");
+        assert_eq!(f32::from_le_bytes(b[0x1f8..0x1fc].try_into().unwrap()), 0.25);
+        assert_eq!(Halo3Shader::parse(&b), Some(s));
+        let zero = Halo3Shader { self_illum: Some(SelfIllum { times_diffuse: Some(0.0), ..Default::default() }), ..Default::default() };
+        assert_eq!(Halo3Shader::parse(&zero.to_bytes()).unwrap().self_illum.unwrap().times_diffuse, Some(0.0), "a blend of 0 is still times diffuse");
+    }
+
     #[test]
     fn the_albedo_options_and_the_alpha_test_read_back() {
-        for albedo in (0..9).map(|v| Albedo::from_raw(v).unwrap()) {
+        for albedo in (0..10).map(|v| Albedo::from_raw(v).unwrap()) {
             let s = Halo3Shader {
                 albedo,
                 second: Some(50),
@@ -660,10 +703,10 @@ mod tests {
             assert_eq!(back, s);
             assert_eq!(back.map_keys().collect::<Vec<_>>(), [50, 51]);
         }
-        // The option is the u32 at 0x168; one outside the five is refused.
+        // The option is the u32 at 0x168; one outside the ten is refused.
         let mut bad = Halo3Shader { albedo: Albedo::TwoChangeColor, ..Default::default() }.to_bytes();
         assert_eq!(u32::from_le_bytes(bad[0x168..0x16c].try_into().unwrap()), 4);
-        bad[0x168] = 9;
+        bad[0x168] = 10;
         assert_eq!(Halo3Shader::parse(&bad), None);
         let no_map = Halo3Shader { alpha_test: Some(None), ..Default::default() };
         assert_eq!(Halo3Shader::parse(&no_map.to_bytes()).unwrap().alpha_test, Some(None));
@@ -747,6 +790,7 @@ mod tests {
         let back = Halo3Shader::parse(&s.to_bytes()).unwrap();
         assert_eq!(back, s);
         assert!(back.map_keys().any(|k| k == 77));
-        assert_eq!(Albedo::from_raw(9), None);
+        assert_eq!(Albedo::from_raw(9), Some(Albedo::FourChangeColor));
+        assert_eq!(Albedo::from_raw(10), None);
     }
 }

@@ -279,6 +279,32 @@ h2 studio review.list '{"state":"changes_asked"}'
 
 Tested by `crates/apps/studio/src/api/tests/review_tests.rs`.
 
+## Reference cards
+
+`reference.*` is the visual bible's catalogue ([visual-bible.md](../visual-bible.md)):
+the cards under `content/reference/<faction>/<id>.card.json`, read by
+`crates/tools/reference-kit`, joined with this machine's measures under
+`<data>/reference/<disc digest>/<id>/`. The disc digest is a fingerprint of
+the open source (a disc image's length with its first and last mebibyte; a
+folder or loose map's names, lengths and headers). Every method takes `dir`,
+the cards' directory (default the checkout's `content/reference`).
+
+| Method | Kind | Answers |
+|---|---|---|
+| `reference.list {faction?, kind?, state?, use?}` | read | `cards: [{id, path, kind, faction, state, stale, missing}]`, `index_revision` (SHA-256 over the card files in path order), `index` (the `<data>/reference/index.json` it wrote), `disc`, `unreadable` |
+| `reference.read {id}` | read | the `card`, each value with its number joined in, each `rules` line printed (an absent measure prints its key in angle brackets, an estimate prints with `~`), `missing {measures, captures}`, `stale`, `data` |
+| `reference.check {id?}` | read | `ok`, `problems [{card, check, text}]`, `skipped` (what this machine could not resolve: a tag of a map that is not open) for `source`, `measured`, `rules`, `bindings`, `evidence`, `repo`, `names`, `stale`; with no `id` also the set's file stems, unique ids and any PNG or `measures.json` under the cards' directory |
+| `reference.capture {id, only?}` | act | runs each recipe through `view.snapshot` or `shader.preview` with its `lighting` set and put back, writes `captures/<id>.png` and `receipt.json` (disc, renderer, each capture's params, camera, SHA-256); the card's local-evidence map must be the open map; `NO_GPU` without an adapter; a recipe it cannot run is a `refusal` |
+
+```sh
+h2 studio reference.list '{"faction":"forerunner"}'
+h2 studio reference.check '{"id":"forerunner-industrial-intake"}'
+h2 studio reference.capture '{"id":"forerunner-industrial-intake","only":["elevation"]}'
+```
+
+Tested by `crates/apps/studio/src/api/tests/reference_tests.rs` and
+`crates/tools/reference-kit/src/tests.rs`.
+
 ## AI jobs
 
 One layer under every generator (`crates/apps/studio/src/ai.rs`,

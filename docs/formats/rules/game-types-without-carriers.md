@@ -464,7 +464,9 @@ Studio and `h2 firefight kit` call it, and it runs only when asked.
   `ff_base` (a position and a team), `siege_site`, `siege_goal`,
   `siege_line` (a position, a phase and a team). They are sorted before
   use, so the order they were placed in changes nothing: zone `NN` is
-  the `NN`th drop by position.
+  the `NN`th drop by position. `ff_stand` (a position and a yaw) is the
+  probe squad's start points, one Elite each, in the order given; only a
+  test-map recipe supplies them ([test-maps.md](../../tools/scenario-edit/test-maps.md)).
 - **What a label replaces.** Any `ff_drop` replaces the generated drops:
   one `ff_drop_NN` zone per label, its first firing position the
   label's own point, cover facing its yaw. `ff_base` labels, one for

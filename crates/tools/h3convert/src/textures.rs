@@ -11,14 +11,17 @@
 //! | `curve` 3, 4 (linear, offset log) | [`Curve::Linear`]; offset log is a named loss |
 //! | `curve` 5 | [`Curve::Srgb`] |
 //!
-//! A map that does not read (a cube or array, an interleaved texture, no
-//! pixels) is left out and named; its materials draw the family's default
-//! for it.
+//! A water method's arrays and cube are stacked into one 2D texture each,
+//! their mips made here (`crate::water::texture`); its flat maps are packed
+//! as any. A map that does not read (a cube or array no water method names,
+//! an interleaved texture, no pixels) is left out and named; its materials
+//! draw the family's default for it.
 
 use std::collections::BTreeMap;
 use std::io::{Read, Seek};
 
 use content::texture_pack::{Curve, Format as PackFormat, Pack, Texture};
+use content::water_pack::Layout;
 use h3map::FourCc;
 use h3map::bitmap::{Bitmap, Format, Kind, Pages, read_levels};
 use h3map::resource::MapSet;
@@ -69,6 +72,16 @@ pub fn map_paths<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, objects: &[Str
         }
     }
     for (name, id) in methods {
+        if set.main.tag_group(id).ok() == FourCc::new(crate::water::RMW) {
+            let Ok((_, maps, _)) = crate::water::look(&mut set.main, id) else { continue };
+            for (p, _) in maps {
+                let users = by_path.entry(p).or_default();
+                if !users.contains(&name) {
+                    users.push(name.clone());
+                }
+            }
+            continue;
+        }
         let Ok(family) = shader::family_of(&mut set.main, id) else { continue };
         let rm = shader::read(&mut set.main, id)?;
         let s = shader::stored(family, &rm.picks, &rm.params, Chart::None);
@@ -89,6 +102,20 @@ pub fn map_paths<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, objects: &[Str
         }
     }
     Ok(by_path)
+}
+
+/// How the water methods of `bsp` lay out each map they name.
+fn water_layouts<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize) -> Result<BTreeMap<String, Layout>> {
+    let mut out = BTreeMap::new();
+    for (_, id) in crate::structure::render_methods(set, bsp)? {
+        if set.main.tag_group(id).ok() != FourCc::new(crate::water::RMW) {
+            continue;
+        }
+        if let Ok((_, maps, _)) = crate::water::look(&mut set.main, id) {
+            out.extend(maps);
+        }
+    }
+    Ok(out)
 }
 
 /// Image 0 of the bitmap at `path` as a pack texture.
@@ -136,8 +163,13 @@ pub fn texture<R: Read + Seek>(set: &mut MapSet<R>, pages: &mut Pages, path: &st
 pub fn pack<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, checksum: u32, objects: &[String]) -> Result<Packed> {
     let mut out = Packed { pack: Pack { structure_checksum: checksum, textures: Vec::new() }, ..Default::default() };
     let mut pages = Pages::default();
+    let layouts = water_layouts(set, bsp)?;
     for (path, users) in map_paths(set, bsp, objects)? {
-        match texture(set, &mut pages, &path) {
+        let read = match layouts.get(&path) {
+            Some(&layout) if layout != Layout::Flat => crate::water::texture(set, &mut pages, &path, layout).map(|(t, f, _)| (t, f, None)),
+            _ => texture(set, &mut pages, &path),
+        };
+        match read {
             Ok((t, source, loss)) => {
                 if let Some(why) = loss {
                     out.losses.push(format!("{path}: {why}"));

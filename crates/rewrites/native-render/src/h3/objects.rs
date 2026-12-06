@@ -29,6 +29,7 @@ use gfx::external::{ExternalAttachments, ExternalEncoded};
 use tags::h3_shader::Family;
 
 use super::probe::{Probe, Probes};
+use super::reference::ChangeColours;
 use super::world::{self, Camera, Defaults, H3Look, Layouts, MapCache};
 use crate::object_streams::{self, Attribute, StreamData, StreamElement};
 use crate::program::ViewInputs;
@@ -200,6 +201,9 @@ pub struct Draw {
     pub palette: Vec<[f32; 4]>,
     /// The object's light probe.
     pub probe: Probe,
+    /// The object's change colours (Halo 2's for the object, as its own
+    /// shaders read them; docs/tools/h3/materials.md, "Change colours").
+    pub change_colours: ChangeColours,
 }
 
 /// The level the parts draw in: the BSP's texture pack, its Halo 3
@@ -238,6 +242,12 @@ pub fn probe_at(point: [f32; 3]) -> Probe {
     level().map_or_else(super::probe::white, |l| l.probes.at(point))
 }
 
+/// The probe of an object whose bounding sphere is `centre`, `radius`, in
+/// the installed level ([`Probes::at_sphere`]); white light with none.
+pub fn probe_of(centre: [f32; 3], radius: f32) -> Probe {
+    level().map_or_else(super::probe::white, |l| l.probes.at_sphere(centre, radius))
+}
+
 /// A part's vertices and its triangle-list indices on the GPU.
 #[derive(Clone)]
 struct Part {
@@ -250,6 +260,15 @@ struct Resident {
     look: H3Look,
     part: Part,
 }
+
+/// A material group's key: its shader tag, and the change colours it was
+/// made with when its material reads them ([`world::reads_change_colours`]).
+type GroupKey = (map::TagId, Option<[u32; 12]>);
+
+/// The most material groups kept before they are made again: each
+/// object's change colours make their own group of a material that reads
+/// them.
+const MAX_GROUPS: usize = 4096;
 
 /// A pipeline by its target formats and its kind: an object part's
 /// (`None`: opaque, depth written) or a sky part's by its blend mode
@@ -272,10 +291,13 @@ pub struct H3Objects {
     unread: wgpu::TextureView,
     /// Each wrap sampler of `world::WRAP_CLAMPS`.
     wraps: Vec<wgpu::Sampler>,
-    /// The material groups by shader tag, for the level of `generation`.
+    /// The material groups by shader tag and, for a material that reads
+    /// them, the change colours' bits, for the level of `generation`.
     generation: u64,
-    groups: HashMap<map::TagId, wgpu::BindGroup>,
+    groups: HashMap<GroupKey, wgpu::BindGroup>,
     maps: MapCache,
+    /// The lights' resources while the device has none of its own.
+    fallback: super::lights::Fallback,
 }
 
 impl H3Objects {
@@ -303,6 +325,7 @@ impl H3Objects {
             generation: 0,
             groups: HashMap::new(),
             maps: MapCache::new(),
+            fallback: super::lights::Fallback::new(device),
         }
     }
 
@@ -429,25 +452,28 @@ impl H3Objects {
         pipeline
     }
 
-    /// The material group of `look` in `level`: its maps from the level's
-    /// pack (each its family default where the pack lacks it, or there is
-    /// no pack), lit by the vertex stage's probe.
-    fn material(&mut self, queue: &wgpu::Queue, look: &H3Look, level: Option<&Level>) -> wgpu::BindGroup {
+    /// The material group of `look` in `level` drawn for an object with
+    /// `colours`: its maps from the level's pack (each its family default
+    /// where the pack lacks it, or there is no pack), lit by the vertex
+    /// stage's probe. A material that reads no change colour shares one
+    /// group whatever the object's.
+    fn material(&mut self, queue: &wgpu::Queue, look: &H3Look, level: Option<&Level>, colours: &ChangeColours) -> wgpu::BindGroup {
         let generation = level.map_or(0, |l| l.generation);
-        if generation != self.generation {
+        if generation != self.generation || self.groups.len() >= MAX_GROUPS {
             self.generation = generation;
             self.groups.clear();
             self.maps.clear();
         }
-        if let Some(g) = self.groups.get(&look.tag) {
+        let key = (look.tag, world::reads_change_colours(&look.shader).then(|| colour_bits(colours)));
+        if let Some(g) = self.groups.get(&key) {
             return g.clone();
         }
         let pack = level.and_then(|l| l.pack.clone());
         let mut image = |key: u64| pack.as_deref().and_then(|p| world::pack_image(p, key));
         let group = world::batch_group(&self.device, queue, &self.layouts, &self.defaults, &look.shader, &self.unread, &mut self.maps, &mut image, |curves, bumps| {
-            object_uniform(&look.shader, curves, bumps)
+            object_uniform(&look.shader, curves, bumps, colours)
         });
-        self.groups.insert(look.tag, group.clone());
+        self.groups.insert(key, group.clone());
         group
     }
 
@@ -485,22 +511,32 @@ impl H3Objects {
         let view = &view;
         let frame_buffer = buffer(&self.device, "h3 object frame", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&crate::h1::world::frame_bytes(view)));
         let camera_buffer = buffer(&self.device, "h3 object camera", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&camera.bytes()));
-        let eye_buffer = buffer(&self.device, "h3 object eye", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&world::eye_of(view)));
+        let eye = world::eye_of(view);
+        let eye_buffer = buffer(&self.device, "h3 object eye", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&eye));
+        // The view's lights, live when its world stage drew the cascades
+        // (docs/tools/h3/dynamic-lighting.md); a sky takes none.
+        let published = crate::local_shadows::published(&self.device);
+        let live = !sky && crate::sun_world::cascades_live();
+        let listed = if sky { std::sync::Arc::default() } else { super::lights::current() };
+        let mut lights = super::lights::bytes(&listed, [eye[0], eye[1], eye[2]], published.as_ref().map(|p| &*p.slots), live);
+        lights.resize(super::lights::H3_LIGHTS as usize, 0);
+        let lights_buffer = buffer(&self.device, "h3 object lights", wgpu::BufferUsages::STORAGE, &lights);
+        let bound = super::lights::Bound::of(crate::sun_world::registered(&self.device).as_ref(), published.as_ref(), &self.fallback);
+        let mut entries = vec![
+            wgpu::BindGroupEntry { binding: 0, resource: frame_buffer.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.wraps[world::wrap_index()]) },
+            wgpu::BindGroupEntry { binding: 2, resource: camera_buffer.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 3, resource: eye_buffer.as_entire_binding() },
+        ];
+        entries.extend(bound.entries(&lights_buffer));
         let frame = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("h3 object frame"),
             layout: &self.layouts.frame,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: frame_buffer.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.wraps[world::wrap_index()]) },
-                wgpu::BindGroupEntry { binding: 2, resource: camera_buffer.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 3, resource: eye_buffer.as_entire_binding() },
-            ],
+            entries: &entries,
         });
+        // The opaque parts first, then the blended in the order given.
         let mut order: Vec<&Draw> = draws.iter().collect();
-        if sky {
-            // The opaque parts first, then the blended in the order given.
-            order.sort_by_key(|d| self.parts.get(&d.key).is_some_and(|r| r.look.shader.blend_mode.blended()));
-        }
+        order.sort_by_key(|d| self.parts.get(&d.key).is_some_and(|r| r.look.shader.blend_mode.blended()));
         let mut recorded = Vec::with_capacity(draws.len());
         for d in order {
             let Some(resident) = self.parts.get(&d.key) else {
@@ -508,7 +544,7 @@ impl H3Objects {
                 continue;
             };
             let (look, part) = (resident.look.clone(), resident.part.clone());
-            let material = self.material(queue, &look, level);
+            let material = self.material(queue, &look, level, &d.change_colours);
             let palette = buffer(&self.device, "h3 object palette", wgpu::BufferUsages::STORAGE, bytemuck::cast_slice(&d.palette));
             let probe = buffer(&self.device, "h3 object probe", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&d.probe));
             let atmosphere = atmosphere_of(&look.shader, sky);
@@ -522,7 +558,11 @@ impl H3Objects {
                     wgpu::BindGroupEntry { binding: 2, resource: atmosphere.as_entire_binding() },
                 ],
             });
-            let pipeline = self.pipeline(formats.0, formats.1, sky.then_some(look.shader.blend_mode));
+            // A sky part draws by its blend mode, opaque or not; an object
+            // part's blended material too (with no depth write, after the
+            // stage's opaque parts), an opaque one as the objects do.
+            let mode = look.shader.blend_mode;
+            let pipeline = self.pipeline(formats.0, formats.1, (sky || mode.blended()).then_some(mode));
             recorded.push(Recorded { material, group, part, pipeline });
         }
         let count = recorded.len();
@@ -565,11 +605,23 @@ impl H3Objects {
 
 /// The batch uniform of an object part: the world's ([`world::batch_uniform`])
 /// with `params.y` 3: the vertex stage hands it the probe as a part lit per
-/// vertex hands its texel, and the pixel lights it as `static_sh` does.
-pub fn object_uniform(shader: &tags::h3_shader::Halo3Shader, curves: [[Curve; 2]; tags::h3_shader::LAYERS], bumps: [bool; tags::h3_shader::LAYERS]) -> [f32; world::BATCH_FLOATS] {
+/// vertex hands its texel, and the pixel lights it as `static_sh` does;
+/// and the object's change colours ([`world::put_change_colours`]).
+pub fn object_uniform(
+    shader: &tags::h3_shader::Halo3Shader,
+    curves: [[Curve; 2]; tags::h3_shader::LAYERS],
+    bumps: [bool; tags::h3_shader::LAYERS],
+    colours: &ChangeColours,
+) -> [f32; world::BATCH_FLOATS] {
     let mut u = world::batch_uniform(shader, true, curves, bumps);
     u[5] = 3.0;
+    world::put_change_colours(&mut u, colours);
     u
+}
+
+/// The change colours' bits, a material group's key.
+fn colour_bits(colours: &ChangeColours) -> [u32; 12] {
+    std::array::from_fn(|i| colours[i / 3][i % 3].to_bits())
 }
 
 /// The family's object WGSL: the world's ([`world::source`]) and the object
@@ -786,8 +838,27 @@ mod tests {
     #[test]
     fn an_object_batch_lights_its_vertex_stage_probe() {
         let s = tags::h3_shader::Halo3Shader::default();
-        let u = object_uniform(&s, [[Curve::Gamma2; 2]; tags::h3_shader::LAYERS], [false; tags::h3_shader::LAYERS]);
+        let u = object_uniform(&s, [[Curve::Gamma2; 2]; tags::h3_shader::LAYERS], [false; tags::h3_shader::LAYERS], &super::super::reference::WHITE_CHANGE_COLOURS);
         assert_eq!(u[5], 3.0);
+    }
+
+    /// The object's change colours fill the block's `change_colors`, alpha
+    /// 1; a material that reads them keys its group by them, one that does
+    /// not shares one group.
+    #[test]
+    fn an_object_batch_carries_its_change_colours() {
+        use tags::h3_shader::{Albedo, Halo3Shader, SelfIllum};
+        let colours = [[0.1, 0.2, 0.3], [0.4, 0.5, 0.6], [0.7, 0.8, 0.9], [1.0, 0.5, 0.25]];
+        let cc = Halo3Shader { albedo: Albedo::TwoChangeColor, ..Default::default() };
+        let u = object_uniform(&cc, [[Curve::Gamma2; 2]; tags::h3_shader::LAYERS], [false; tags::h3_shader::LAYERS], &colours);
+        assert_eq!(&u[world::CHANGE_COLOURS..world::CHANGE_COLOURS + 8], &[0.1, 0.2, 0.3, 1.0, 0.4, 0.5, 0.6, 1.0]);
+        assert_eq!(&u[world::CHANGE_COLOURS + 12..world::CHANGE_COLOURS + 16], &[1.0, 0.5, 0.25, 1.0]);
+        assert!(world::reads_change_colours(&cc));
+        assert!(world::reads_change_colours(&Halo3Shader { albedo: Albedo::FourChangeColor, ..Default::default() }));
+        let glow = SelfIllum { times_diffuse: Some(0.0), ..Default::default() };
+        assert!(world::reads_change_colours(&Halo3Shader { self_illum: Some(glow), ..Default::default() }));
+        assert!(!world::reads_change_colours(&Halo3Shader { self_illum: Some(SelfIllum::default()), ..Default::default() }));
+        assert_ne!(colour_bits(&colours), colour_bits(&super::super::reference::WHITE_CHANGE_COLOURS));
     }
 
     /// The family's fragment stage with the object vertex stage parses and

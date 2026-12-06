@@ -101,6 +101,15 @@ impl Tri {
 /// A material's alpha test at a hit: rays pass where it does not cover.
 pub trait Cutout: Sync {
     fn covers(&self, material: u32, uv: [f32; 2]) -> bool;
+
+    /// What [`Cutout::covers`] says for `material` at every `uv`:
+    /// `Some(true)` everywhere, `Some(false)` nowhere, `None` where it
+    /// depends on the point (the default). The GPU transport traces the
+    /// first two on the device and a hit on the third again on the CPU
+    /// (`transport::build`).
+    fn uniform(&self, _material: u32) -> Option<bool> {
+        None
+    }
 }
 
 /// Every material covers everywhere.
@@ -108,6 +117,9 @@ pub struct Solid;
 impl Cutout for Solid {
     fn covers(&self, _: u32, _: [f32; 2]) -> bool {
         true
+    }
+    fn uniform(&self, _: u32) -> Option<bool> {
+        Some(true)
     }
 }
 
