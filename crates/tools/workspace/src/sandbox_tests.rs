@@ -7,7 +7,9 @@ use std::collections::BTreeSet;
 use map::FourCC;
 use tags::repo::TagKey;
 
-use crate::sandbox::{CharSwap, Elite, Error, Resolved, Sandbox, Swap, Vitality, resolve};
+use vfs::level_map::Mix;
+
+use crate::sandbox::{CharSwap, Elite, Error, GlobalSheets, Resolved, Sandbox, Swap, Vitality, resolve};
 
 const H2: &str = include_str!("../../../../content/core/sandboxes/halo2.sandbox.yaml");
 const H1: &str = include_str!("../../../../content/halo1/sandboxes/halo1.sandbox.yaml");
@@ -334,9 +336,9 @@ fn sandbox_globals_and_alarm_sheets_are_halo1s_and_dropped_when_missing() {
     let globals = k("matg", r"halo1\globals\globals");
     let mp = k("hudg", r"halo1\ui\hud\cyborg_mp");
     let camp = k("hudg", r"halo1\ui\hud\cyborg");
-    assert_eq!(set[1].globals, Some(globals.clone()));
+    assert_eq!(set[1].globals, GlobalSheets::all(globals.clone()));
     assert_eq!(set[1].player_alarms, [Some(mp.clone()), Some(camp.clone())]);
-    assert_eq!((set[0].globals.clone(), set[0].player_alarms.clone()), (None, [None, None]));
+    assert_eq!((set[0].globals.clone(), set[0].player_alarms.clone()), (GlobalSheets::default(), [None, None]));
     let named = set[1].named();
     for (row, key) in [("globals", &globals), ("player.alarms.multiplayer", &mp), ("player.alarms.campaign", &camp)] {
         assert!(named.iter().any(|(r, k)| r == row && k == key), "{row} not named");
@@ -346,7 +348,7 @@ fn sandbox_globals_and_alarm_sheets_are_halo1s_and_dropped_when_missing() {
     assert!(store.remove(&camp));
     let r = resolve(shipped(), &store).unwrap();
     let h1 = r.get("halo1").unwrap();
-    assert_eq!(h1.globals, None);
+    assert_eq!(h1.globals, GlobalSheets::default());
     assert_eq!(h1.player_alarms, [Some(mp), None]);
     for (row, key) in [("globals", &globals), ("player.alarms.campaign", &camp)] {
         assert!(
@@ -610,6 +612,127 @@ fn sandbox_halo3_covers_the_other_games_item_roles() {
     assert_eq!(r.object("halo3", &smg, false).unwrap(), Swap::Replace { key: ar, variant: None });
 }
 
+// ---- mixed sandboxes ----
+
+/// A mix whose gameplay is the bipeds' and campaign the hud's.
+fn mix(hud: &str, weapons: &str, vehicles: &str, bipeds: &str) -> Mix {
+    Mix {
+        gameplay: bipeds.into(),
+        campaign: hud.into(),
+        ..Mix {
+            hud: hud.into(),
+            weapons: weapons.into(),
+            vehicles: vehicles.into(),
+            bipeds: bipeds.into(),
+            gameplay: String::new(),
+            campaign: String::new(),
+        }
+    }
+}
+
+#[test]
+fn sandbox_mix_takes_each_axis_from_its_sandbox() {
+    let r = resolve(shipped(), &full_store()).unwrap();
+    let (h1, h2) = (r.get("halo1").unwrap(), r.get("halo2").unwrap());
+    let m = r.compose(&mix("halo1", "halo2", "halo1", "halo2")).unwrap();
+    assert_eq!(
+        m.id,
+        "mix:hud=halo1,weapons=halo2,vehicles=halo1,bipeds=halo2,gameplay=halo2,campaign=halo1"
+    );
+    // weapons: roles, starting, arms and the grenade sheet
+    assert_eq!(m.roles.get("weapon.rifle.automatic"), h2.roles.get("weapon.rifle.automatic"));
+    assert_eq!(m.roles.get("equipment.health"), h2.roles.get("equipment.health"));
+    assert_eq!(m.starting, h2.starting);
+    assert_eq!(m.player_arms, h2.player_arms);
+    assert_eq!(m.globals.grenades, h2.globals.grenades);
+    // vehicles
+    assert_eq!(m.roles.get("vehicle.ghost"), h1.roles.get("vehicle.ghost"));
+    assert_eq!(m.aliases.get("vehicle.mongoose"), h1.aliases.get("vehicle.mongoose"));
+    assert!(m.roles.keys().any(|n| n.starts_with("vehicle.")));
+    // bipeds: units, characters, water and falling sheets
+    assert_eq!(m.player_multiplayer, h2.player_multiplayer);
+    assert_eq!(m.characters, h2.characters);
+    assert_eq!((&m.globals.water, &m.globals.falling), (&h2.globals.water, &h2.globals.falling));
+    // hud: the HUD style, the alarms, the announcer
+    assert_eq!(m.hud, h1.hud);
+    assert_eq!(m.player_alarms, h1.player_alarms);
+    assert_eq!(m.globals.announcer, h1.globals.announcer);
+    // weapons and vehicles rows are never mixed up
+    assert!(m.roles.keys().all(|n| n.starts_with("weapon.") || n.starts_with("equipment.") || n.starts_with("vehicle.")));
+}
+
+#[test]
+fn sandbox_mix_aliases_follow_their_role() {
+    let r = resolve(shipped(), &full_store()).unwrap();
+    let (h1, h2) = (r.get("halo1").unwrap(), r.get("halo2").unwrap());
+    let m = r.compose(&mix("halo2", "halo1", "halo2", "halo1")).unwrap();
+    assert_eq!(m.aliases.get("weapon.carbine"), h1.aliases.get("weapon.carbine"));
+    assert_eq!(m.aliases.get("brute"), h1.aliases.get("brute"));
+    assert_eq!(m.aliases.get("vehicle.mongoose"), h2.aliases.get("vehicle.mongoose"));
+    assert!(matches!(m.role_row("weapon.carbine"), Some(crate::sandbox::Row::Tag(_))));
+}
+
+#[test]
+fn sandbox_uniform_mix_is_its_sandbox() {
+    let mut r = resolve(shipped(), &full_store()).unwrap();
+    let m = r.compose(&Mix::uniform("halo1")).unwrap();
+    assert_eq!(&m, r.get("halo1").unwrap());
+    r.add_mix(&Mix::uniform("halo1")).unwrap();
+    assert!(r.get("halo1").is_some());
+}
+
+#[test]
+fn sandbox_mix_with_an_unoffered_part_names_the_axis() {
+    let r = resolve(shipped(), &full_store()).unwrap();
+    let e = r.compose(&mix("halo2", "halo2", "nope", "halo2")).unwrap_err();
+    assert!(matches!(&e, Error::Axis { axis, id, .. } if *axis == "vehicles" && id == "nope"), "{e}");
+    assert!(e.to_string().contains("vehicles"));
+}
+
+#[test]
+fn sandbox_mix_is_found_once_added_and_swaps_by_axis() {
+    let mut r = resolve(shipped(), &full_store()).unwrap();
+    let m = mix("halo2", "halo2", "halo1", "halo2");
+    r.add_mix(&m).unwrap();
+    r.add_mix(&m).unwrap();
+    let id = m.id();
+    assert_eq!(r.get(&id).unwrap().id, id);
+    assert_eq!(r.sandboxes.len(), 2, "a mix is not a set sandbox");
+    let (h1, h2) = (r.get("halo1").unwrap().clone(), r.get("halo2").unwrap().clone());
+    let key = |s: &Sandbox, role: &str| match s.roles.get(role) {
+        Some(crate::sandbox::Row::Tag(p)) => p.key.clone(),
+        _ => panic!("{role}"),
+    };
+    // Halo 2's own rifle stays; Halo 2's ghost becomes Halo 1's.
+    assert_eq!(r.object(&id, &key(&h2, "weapon.rifle.automatic"), false).unwrap(), Swap::Itself);
+    assert_eq!(
+        r.object(&id, &key(&h2, "vehicle.ghost"), false).unwrap(),
+        Swap::Replace { key: key(&h1, "vehicle.ghost"), variant: None }
+    );
+    // Halo 1's rifle becomes Halo 2's.
+    assert!(matches!(r.object(&id, &key(&h1, "weapon.rifle.automatic"), false).unwrap(), Swap::Replace { .. }));
+}
+
+#[test]
+fn sandbox_mix_globals_are_per_part() {
+    let r = resolve(shipped(), &full_store()).unwrap();
+    let sheet = r.get("halo1").unwrap().globals.water.clone().unwrap();
+    // Halo 1 for the grenades only: the rest stay the level's own.
+    let m = r.compose(&mix("halo2", "halo1", "halo2", "halo2")).unwrap();
+    assert_eq!(m.globals, GlobalSheets { grenades: Some(sheet.clone()), ..GlobalSheets::default() });
+    let m = r.compose(&mix("halo1", "halo2", "halo1", "halo2")).unwrap();
+    assert_eq!(m.globals, GlobalSheets { announcer: Some(sheet), ..GlobalSheets::default() });
+    assert_eq!(GlobalSheets::all(k("matg", "x")).distinct().len(), 1);
+}
+
+#[test]
+fn sandbox_mix_games_cover_every_prefixed_part() {
+    use h1store::key::Game as G;
+    let r = resolve(shipped(), &full_store()).unwrap();
+    assert_eq!(r.games_of(&Mix::uniform("halo2")), Vec::<G>::new());
+    assert_eq!(r.games_of(&mix("halo2", "halo1", "halo2", "halo2")), vec![G::Halo1]);
+}
+
 /// Halo 3's sandbox names its scoreboard; Halo 2's and Halo 1's name none
 /// (the level's own stays). A scoreboard the store lacks is dropped and
 /// named, and one of another group is a row error.
@@ -635,4 +758,29 @@ fn sandbox_the_scoreboard_is_halo3s_and_dropped_when_missing() {
                 scoreboard: { group: hudg, path: 'a\\scoreboard' }\n";
     let e = Sandbox::parse("x.sandbox.yaml", text).unwrap_err();
     assert!(matches!(&e, Error::Row { row, .. } if row == "scoreboard"), "{e}");
+}
+
+#[test]
+fn sandbox_mix_health_is_the_gameplay_axis() {
+    let r = resolve(shipped(), &full_store()).unwrap();
+    let m = Mix {
+        gameplay: "halo1".into(),
+        ..mix("halo2", "halo2", "halo2", "halo2")
+    };
+    let m = r.compose(&m).unwrap();
+    assert_eq!(m.health, r.get("halo1").unwrap().health);
+    assert_eq!(m.player_multiplayer, r.get("halo2").unwrap().player_multiplayer, "bipeds stay halo2's");
+    assert_eq!(m.hud, r.get("halo2").unwrap().hud);
+}
+
+#[test]
+fn sandbox_mix_scoreboard_follows_the_hud_axis() {
+    let mut set = shipped();
+    set.push(Sandbox::parse("halo3.sandbox.yaml", H3).unwrap());
+    let store: BTreeSet<TagKey> = set.iter().flat_map(|s| s.named()).map(|(_, k)| k).collect();
+    let r = resolve(set, &store).unwrap();
+    let board = r.get("halo3").unwrap().scoreboard.clone();
+    assert!(board.is_some());
+    assert_eq!(r.compose(&mix("halo3", "halo2", "halo2", "halo2")).unwrap().scoreboard, board);
+    assert_eq!(r.compose(&mix("halo2", "halo3", "halo3", "halo3")).unwrap().scoreboard, None);
 }

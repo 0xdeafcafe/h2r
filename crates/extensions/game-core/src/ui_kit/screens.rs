@@ -112,8 +112,8 @@ impl Describe for SkullsScreen {
                         .describe(skulls_menu::START_DESCRIPTION),
                     Some(PageRow::Option(o)) => {
                         let names: Vec<&str> =
-                            crate::h1_options::choices(o).iter().map(|c| c.label).collect();
-                        let at = crate::h1_options::current(&self.store(), o);
+                            crate::h1_options::campaign_choices(o).iter().map(|c| c.label).collect();
+                        let at = crate::h1_options::current(&self.store(), o).min(names.len() - 1);
                         kit_row::pick(o.label, &names, at)
                             .describe(&crate::h1_options::description(o))
                     }

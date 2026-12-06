@@ -24,7 +24,7 @@ pub mod generate;
 pub mod plan;
 
 pub use generate::{Left, MarkReceipt, Options, Proposal, Receipt, Status, generate, revision};
-pub use plan::{Mark, Plan, Section};
+pub use plan::{Mark, Plan, References, Section};
 
 /// Why a plan generates nothing: where (`mark.field`, or the plan's field)
 /// and what is wrong. A refused plan writes nothing.

@@ -7,6 +7,16 @@ description = "Halo 3's sandbox: its weapons and equipment, converted from your 
 [credit]
 authors = ["Alexander Forbes-Reed"]
 
+# The Halo 3 import into the tag store (h2 import halo3) as a recipe. The
+# bytes come from halo3.iso beside the game disc when `h2 package prepare`
+# (or h2 play, run or serve) runs, and the levels stay in the data root's
+# store. With no disc and nothing imported before, the package is off and
+# says why.
+
+[[item]]
+kind = "convert"
+source = "convert/halo3.convert.toml"
+
 # The Halo 3 sandbox: its roles and the halo3\ tag paths that fill them
 # (docs/tools/h1/asset-store.md, "The sandbox table";
 # docs/tools/h3/weapons.md). Offered when the store has halo3\ tags and

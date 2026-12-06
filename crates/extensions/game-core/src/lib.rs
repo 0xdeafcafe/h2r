@@ -185,6 +185,7 @@ pub mod clankermatch;
 pub mod clankers;
 pub mod editor_bots;
 pub mod pause_change_map;
+pub mod physics;
 pub mod pause_menu;
 pub mod graphics_options;
 pub mod setting_defs;

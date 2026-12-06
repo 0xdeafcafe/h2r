@@ -141,6 +141,10 @@ pub struct Request {
     pub parent: Option<u64>,
     /// The request uses a cloned voice's reference clips or weights.
     pub voice_clone: bool,
+    /// The reference brief that steers it (`reference.brief`;
+    /// docs/apps/studio/visual-bible.md, "For AI asset tools"): its text
+    /// opens the prompt, and no input of origin disc may go with it.
+    pub brief: Option<reference_kit::brief::Stamp>,
 }
 
 impl Request {
@@ -155,6 +159,7 @@ impl Request {
             seed: None,
             parent: None,
             voice_clone: false,
+            brief: None,
         }
     }
 }

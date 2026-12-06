@@ -985,3 +985,88 @@ fn level_sandbox_a_retail_level_in_its_own_game_is_not_built_by_the_vfs() {
     vfs::level_map::clear_pins();
     assert_eq!(levels.built_stem("tiny", NATIVE).unwrap(), None);
 }
+
+// ---- mixed sandboxes ----
+
+const MIXED: &str = "mix:hud=native,weapons=aa,vehicles=aa,bipeds=native,gameplay=native,campaign=native";
+
+fn mixed(hud: &str, weapons: &str, vehicles: &str, bipeds: &str, gameplay: &str, campaign: &str) -> String {
+    format!("mix:hud={hud},weapons={weapons},vehicles={vehicles},bipeds={bipeds},gameplay={gameplay},campaign={campaign}")
+}
+
+#[test]
+fn level_sandbox_mix_target_resolves_native_and_collapses_a_uniform_mix() {
+    let fx = fixture("mixid");
+    let l = level_ref(&fx.root, "a10").unwrap();
+    // a10 is a Halo 1 import: native is bb. A multiplayer level's id carries
+    // the hud's sandbox for `campaign`, which it ignores.
+    assert_eq!(
+        target_of(MIXED, &l, &fx.set).unwrap(),
+        mixed("bb", "aa", "aa", "bb", "bb", "bb")
+    );
+    let other_campaign = mixed("native", "aa", "aa", "native", "native", "aa");
+    assert_eq!(target_of(&other_campaign, &l, &fx.set).unwrap(), target_of(MIXED, &l, &fx.set).unwrap());
+    assert_eq!(target_of(&mixed("native", "bb", "bb", "bb", "bb", "aa"), &l, &fx.set).unwrap(), "bb");
+    assert_eq!(target_of(&mixed("aa", "aa", "aa", "aa", "aa", "bb"), &l, &fx.set).unwrap(), "aa");
+    // A part the set does not offer names its axis.
+    let why = target_of(&mixed("bb", "bb", "cc", "bb", "bb", "bb"), &l, &fx.set).unwrap_err();
+    assert!(why.contains("vehicles") && why.contains("cc"), "{why}");
+    let why = target_of(&mixed("bb", "bb", "bb", "bb", "dd", "bb"), &l, &fx.set).unwrap_err();
+    assert!(why.contains("gameplay") && why.contains("dd"), "{why}");
+    assert!(target_of("mix:hud=bb", &l, &fx.set).is_err());
+}
+
+#[test]
+fn level_sandbox_a_campaign_level_takes_the_campaign_axis_and_the_mixs_gameplay() {
+    let fx = fixture("mixcamp");
+    let mut l = level_ref(&fx.root, "a10").unwrap();
+    l.cache_type = map::CacheType::Campaign;
+    // Everything from `campaign`; only the gameplay (health) is the mix's.
+    assert_eq!(
+        target_of(&mixed("bb", "bb", "bb", "bb", "aa", "bb"), &l, &fx.set).unwrap(),
+        mixed("bb", "bb", "bb", "bb", "aa", "bb")
+    );
+    assert_eq!(
+        target_of(&mixed("bb", "aa", "aa", "bb", "aa", "bb"), &l, &fx.set).unwrap(),
+        mixed("bb", "bb", "bb", "bb", "aa", "bb"),
+        "the hud, weapons, vehicles and bipeds axes are the campaign's"
+    );
+    assert_eq!(target_of(MIXED, &l, &fx.set).unwrap(), "bb");
+    assert_eq!(target_of("bb", &l, &fx.set).unwrap(), "bb");
+}
+
+#[test]
+fn level_sandbox_mix_has_its_own_image_id_and_builds_each_axis_from_its_sandbox() {
+    let fx = fixture("mixbuild");
+    let id = |sandbox: &str| {
+        let l = level_ref(&fx.root, "a10").unwrap();
+        let target = target_of(sandbox, &l, &fx.set).unwrap();
+        let inputs = built_inputs(&fx.root, &fx.set, &l, &target).unwrap();
+        assert_eq!(inputs.sandbox, target);
+        built_id(&l, inputs, &[])
+    };
+    let (mixed_id, other) = (id(MIXED), id(&mixed("native", "aa", "native", "native", "native", "native")));
+    assert_ne!(mixed_id, other);
+    assert_ne!(mixed_id, id("bb"));
+    assert_ne!(mixed_id, id("aa"));
+    // The fixture's roles are unprefixed, so they are the bipeds' axis's
+    // (aa here): the level's Halo 1 weapons become aa's. The HUD is bb's and
+    // the health model Halo 1's (gameplay bb).
+    let sandbox = mixed("bb", "bb", "bb", "aa", "bb", "bb");
+    let a = fx.assemble("a10", &sandbox).unwrap();
+    assert!(a.built);
+    assert_eq!(a.sandbox, sandbox);
+    let e = a.entry.clone().unwrap();
+    assert_eq!((e.health.as_str(), e.hud.as_str()), ("halo1", "halo1"));
+    let n = names(&fx.map(&a));
+    for want in ["a\\smg", "a\\car", "a\\elite"] {
+        assert!(n.contains(want), "{want} in {n:?}");
+    }
+    for gone in ["b\\hog", "b\\elite"] {
+        assert!(!n.contains(gone), "{gone} still in {n:?}");
+    }
+    assert!(!fx.assemble("a10", &sandbox).unwrap().built);
+    // Halo 2's health model with the same rows: gameplay aa.
+    let b = fx.assemble("a10", &mixed("bb", "bb", "bb", "aa", "aa", "bb")).unwrap();
+    assert_eq!(b.entry.unwrap().health, "halo2");
+}
