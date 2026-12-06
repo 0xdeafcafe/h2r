@@ -704,6 +704,19 @@ pub fn panel_body_above(ui: &Ui, id: &str, reserve: f32, body: impl FnOnce()) {
     ui.child_window(id).size([0.0, height]).build(ui, body);
 }
 
+/// Two panes side by side that take the whole height left in the panel
+/// and scroll on their own (the tag sheet's form and its aside): `body`
+/// draws pane 0, `width` wide, then pane 1, which takes the rest. One
+/// point short of the height left, so the panel itself never scrolls and
+/// lays its scrollbar over the right pane.
+pub fn side_by_side(ui: &Ui, ids: [&str; 2], width: f32, mut body: impl FnMut(usize)) {
+    let height = (ui.content_region_avail()[1] - 1.0)
+        .max(ui.text_line_height_with_spacing() * 8.0);
+    ui.child_window(ids[0]).size([width, height]).build(ui, || body(0));
+    ui.same_line();
+    ui.child_window(ids[1]).size([0.0, height]).build(ui, || body(1));
+}
+
 /// A pane that scrolls on its own beside others in one panel (the
 /// Console's job list, its log and its shell): `width` wide (0 takes what
 /// is left), the height left in the panel, never less than four lines,

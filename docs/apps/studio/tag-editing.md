@@ -326,6 +326,39 @@ Undo and conflicts follow [live-mirror.md](../live-mirror/live-mirror.md), "Undo
 sync". The Pending tab's headings are the effect sentences, and each row
 reads `tag · breadcrumb · reason`, without addresses.
 
+### The tag sheet
+
+The Bench's Fields lens for a tag (`ui/tags.rs` `fields`). The first
+screen says what is open, where edits go and what can be edited:
+
+```text
+Fields  VR poses  Bytes  Live  Patches            [New from this] [Bring into]
+battle_rifle   Weapon · objects\weapons\rifle
+[Choose edit scope v] Package scratch       [Open ... editor] [Tag v]
+Read-only · a map browsed in the Tags tool          (only when it is)
++---------------------------------------+------------------------+
+| [Search fields] [ ] Changed  [ ] Unnamed | preview (model, bitmap)|
+| Expand all  Collapse all              | v References  39       |
+| Object type      [ Weap         ]     |   battle_rifle  hlmt   |
+| Bounding radius  [ 0.1500       ]     |   ...                  |
+| Model   battle_rifle · hlmt [Open]... | > Where used  48 maps  |
+| ...                                   | > Details              |
++---------------------------------------+------------------------+
+```
+
+| Part | What it holds |
+|---|---|
+| Name row | The name, then the type, folder, browsed map, BSP and unsaved count on the same line when they fit. The whole path is its tooltip. |
+| Scope row | The edit scope picker and the package edits go to. At its right, the group's own editor (Open Bitmap editor, ...) and **Tag**: favourite, **Export...** with its two options, **Import over this tag...**. |
+| Status line | Only when the tag is not plainly editable: the read-only reason's first clause (the whole reason is the tooltip), or where a change goes while a game is linked. |
+| Form | The field search and the rows. It scrolls on its own. |
+| Aside | The preview when the group has one, **References** (open; each row names its group), **Where used**, and **Details** folded: size and where it is read from, the game link's lines, History, Resources, and Developer (datum, address, layout coverage). |
+
+A sheet narrower than 760 points stacks them: the preview (200 points),
+the form, then the aside's sections. `theme::side_by_side` lays out the
+two panes one point short of the height left, so the sheet itself never
+scrolls.
+
 ### The designed panel
 
 The same tag, a game connected with Edit on, one flag changed (invented
@@ -375,7 +408,7 @@ This rule covers every studio panel, not only the Tags tool (**Design**):
    dialog or a popup has one: `min(rows, cap)` rows, the cap clamped to
    the viewport.
 
-`theme::panel_body` and `theme::bounded_list` (new) are the only callers
+`theme::panel_body`, `theme::bounded_list` and `theme::side_by_side` are the only callers
 of `child_window` in `ui/`. A panel whose whole content is one surface
 (the log, the map grid, a preview picture) is a body with nothing above
 it and passes rule 2.
@@ -389,7 +422,7 @@ fails on any outside `theme.rs`):
 | UI Screens outliner, `ui_screens::tree` | one filter at the top, both lists under folding headers, no child | 2, 3 |
 | HUD outliner, `hud::tree` | HUDs and Widgets as folding headers (`##hud-huds-header`, `##hud-widgets-header`) in the body | 2 |
 | Scene outliner, `Studio::outliner_window` | filter and the Duplicate and Delete row pinned over `##outliner-body` | 2, 3 |
-| Tags fields, `tags::fields` | no child; the header scrolls with the rows in the window | 1 |
+| Tags fields, `tags::fields` | the two rows of the header, then the form and the aside as `theme::side_by_side` panes; narrow, no child, the header scrolls with the rows | 1 |
 | The Bytes lens, `tags::hex` | Field details, Bytes, then Data and resources, each a folding header | 2 |
 | Pending, `PlayUi::pending_window` | Send, Reload map and Respawn now come before the pending rows | 3 |
 | Variant pages, `variants::settings` | the header and the pages are one scroll | 1, 2 |

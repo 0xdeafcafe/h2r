@@ -3,7 +3,7 @@
 //! and editing commands as the scene inspector.
 use std::{collections::HashMap, path::PathBuf};
 
-use dear_imgui_rs::{ListClipper, Ui, WindowFlags};
+use dear_imgui_rs::{ListClipper, Ui};
 use editor_core::tag_bundle;
 use map::{FourCC, TagId};
 use serde_json::Value;
@@ -185,25 +185,24 @@ pub fn fields(
     if width >= WIDE {
         let spacing = ui.clone_style().item_spacing()[0];
         let aside_w = (width * 0.3).clamp(ASIDE.0, ASIDE.1);
-        // The panes take the height left exactly: a sheet that scrolled as
-        // well as its panes would put its scrollbar over the aside.
-        let height = (ui.content_region_avail()[1] - 1.0).max(ui.text_line_height_with_spacing() * 8.0);
-        let pane = |id: &str, w: f32, body: &mut dyn FnMut()| {
-            ui.child_window(id).size([w, height]).flags(WindowFlags::empty()).build(ui, body);
-        };
-        pane("##tag-form", width - aside_w - spacing, &mut || {
-            let _scope = ui.begin_disabled_with_cond(editable && !scope_ready);
-            tag_fields(ui, app, st, dialogs, gpu, pictures, actions);
-        });
-        ui.same_line();
-        pane("##tag-aside", 0.0, &mut || {
-            let edge = ui.content_region_avail()[0];
-            st.visual.draw(ui, app, &key, gpu, pictures, "tag-form", edge);
-            if sound {
-                st.sound.draw(ui, app, id, t.group.0 == *b"lsnd");
-            }
-            aside(ui, app, st, &heading, &t, &address, actions);
-        });
+        theme::side_by_side(
+            ui,
+            ["##tag-form", "##tag-aside"],
+            width - aside_w - spacing,
+            |pane| {
+                if pane == 0 {
+                    let _scope = ui.begin_disabled_with_cond(editable && !scope_ready);
+                    tag_fields(ui, app, st, dialogs, gpu, pictures, actions);
+                    return;
+                }
+                let edge = ui.content_region_avail()[0];
+                st.visual.draw(ui, app, &key, gpu, pictures, "tag-form", edge);
+                if sound {
+                    st.sound.draw(ui, app, id, t.group.0 == *b"lsnd");
+                }
+                aside(ui, app, st, &heading, &t, &address, actions);
+            },
+        );
     } else {
         st.visual.draw(ui, app, &key, gpu, pictures, "tag-form", NARROW_PREVIEW);
         if sound {

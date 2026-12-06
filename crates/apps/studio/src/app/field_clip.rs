@@ -1,5 +1,5 @@
 //! Copying a group of field values and pasting them elsewhere
-//! (docs/apps/studio/editor-tags.md, "Copying several fields").
+//! (docs/apps/studio/editor-tags.md, row "Copy several fields").
 //!
 //! [`FieldsClip`] holds each copied field's name (its path relative to its
 //! element), label, kind and value. [`plan`] matches it against an element
