@@ -180,6 +180,8 @@ pub struct Watermark {
     /// The `full` level: on, and the lines the game fills for it.
     full: Arc<AtomicBool>,
     readout: Arc<Mutex<Vec<String>>>,
+    /// The settings line the game fills (`game::settings_line`).
+    settings: Arc<Mutex<String>>,
 }
 
 impl std::fmt::Debug for Watermark {
@@ -209,6 +211,7 @@ impl Watermark {
             cheats: Arc::default(),
             full: Arc::default(),
             readout: Arc::default(),
+            settings: Arc::default(),
         }
     }
 
@@ -223,6 +226,12 @@ impl Watermark {
     /// (`boot::debug_readout`), which asks for nothing while it is off.
     pub fn readout_handles(&self) -> (Arc<AtomicBool>, Arc<Mutex<Vec<String>>>) {
         (Arc::clone(&self.full), Arc::clone(&self.readout))
+    }
+
+    /// The settings line, shared with the game side (`boot::debug_readout`),
+    /// which keeps it current. Empty until the game writes it.
+    pub fn settings_handle(&self) -> Arc<Mutex<String>> {
+        Arc::clone(&self.settings)
     }
 
     pub fn with_build(mut self, build: BuildInfo) -> Self {
@@ -302,7 +311,14 @@ impl Watermark {
             label: self.build.label(),
             live,
             cheats: self.cheat_panel(),
+            settings: self.settings_panel(),
         }
+    }
+
+    /// The settings line, or nothing before the game has written it.
+    pub fn settings_panel(&self) -> Vec<String> {
+        let line = self.settings.lock().unwrap_or_else(|e| e.into_inner());
+        if line.is_empty() { Vec::new() } else { vec![line.clone()] }
     }
 }
 
@@ -314,6 +330,9 @@ pub struct Panels {
     pub label: Vec<String>,
     pub live: Vec<String>,
     pub cheats: Vec<String>,
+    /// The graphics settings in effect, one line, wrapped to the image's
+    /// width at the top edge.
+    pub settings: Vec<String>,
 }
 
 /// How a panel's lines line up, and where the panel sits.
@@ -325,6 +344,8 @@ pub enum Align {
     Right,
     /// Left-aligned, in the lower left corner.
     Left,
+    /// Centred along the top edge, as wide as the image.
+    Top,
 }
 
 /// Pixels per font pixel for a target `height` pixels tall: 1 up to 1599,
@@ -373,7 +394,7 @@ pub fn rasterize_aligned(lines: &[String], scale: u32, align: Option<Align>) -> 
             match align {
                 None | Some(Align::Left) => l.clone(),
                 Some(Align::Right) => " ".repeat(gap) + l,
-                Some(Align::Centre) => " ".repeat(gap / 2) + l,
+                Some(Align::Centre | Align::Top) => " ".repeat(gap / 2) + l,
             }
         })
         .collect();
@@ -455,25 +476,53 @@ pub struct Placement {
 pub fn place(lines: &[String], area: Viewport, align: Align) -> Placement {
     let scale = scale_for(area.height);
     let margin = MARGIN * scale;
-    // Each panel keeps to its third of the image, so they never overlap.
-    let room = (area.width / 3).saturating_sub(2 * margin) / scale;
+    // Each panel keeps to its third of the image, so they never overlap;
+    // the top panel has the width of the image.
+    let across = if align == Align::Top { area.width } else { area.width / 3 };
+    let room = across.saturating_sub(2 * margin) / scale;
     let cols = (room.saturating_sub(2 * PAD) / CELL) as usize;
-    let lines: Vec<String> = lines.iter().map(|l| fit(l, cols)).collect();
+    let lines: Vec<String> = if align == Align::Top {
+        lines.iter().flat_map(|l| wrap(l, cols)).map(|l| fit(&l, cols)).collect()
+    } else {
+        lines.iter().map(|l| fit(l, cols)).collect()
+    };
     let rows = lines.len() as u32;
     let widest = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0) as u32;
     let w = (widest * CELL + 2 * PAD) * scale;
     let h = (rows.saturating_sub(1) * PITCH + CELL + 2 * PAD) * scale;
     let x = match align {
-        Align::Centre => area.x + area.width.saturating_sub(w) / 2,
+        Align::Centre | Align::Top => area.x + area.width.saturating_sub(w) / 2,
         Align::Right => (area.x + area.width).saturating_sub(margin.saturating_sub(PAD * scale) + w),
         Align::Left => area.x + margin.saturating_sub(PAD * scale),
     };
-    let y = (area.y + area.height).saturating_sub(margin.saturating_sub(PAD * scale) + h);
+    let y = match align {
+        Align::Top => area.y + margin.saturating_sub(PAD * scale),
+        _ => (area.y + area.height).saturating_sub(margin.saturating_sub(PAD * scale) + h),
+    };
     Placement {
         lines,
         scale,
         at: (x.max(area.x), y.max(area.y)),
     }
+}
+
+/// The settings line's separator.
+const DOT: &str = " \u{b7} ";
+
+/// `text` broken at its separators into lines of at most `cols`
+/// characters (a piece longer than that stays whole, for [`fit`] to cut).
+pub fn wrap(text: &str, cols: usize) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for piece in text.split(DOT) {
+        match out.last_mut() {
+            Some(line) if line.chars().count() + DOT.chars().count() + piece.chars().count() <= cols => {
+                line.push_str(DOT);
+                line.push_str(piece);
+            }
+            _ => out.push(piece.to_string()),
+        }
+    }
+    out
 }
 
 /// Draws the watermark over an already composited target: one sprite a
@@ -482,6 +531,7 @@ pub struct WatermarkRenderer {
     label: PanelSprite,
     live: PanelSprite,
     cheats: PanelSprite,
+    settings: PanelSprite,
 }
 
 struct PanelSprite {
@@ -533,6 +583,10 @@ impl WatermarkRenderer {
                 sprite: Sprite::new(device, "app watermark cheats"),
                 drawn: None,
             },
+            settings: PanelSprite {
+                sprite: Sprite::new(device, "app watermark settings"),
+                drawn: None,
+            },
         }
     }
 
@@ -567,6 +621,9 @@ impl WatermarkRenderer {
         );
         self.cheats.draw(
             device, queue, encoder, &panels.cheats, Align::Left, dst, dst_format, dst_size, area,
+        );
+        self.settings.draw(
+            device, queue, encoder, &panels.settings, Align::Top, dst, dst_format, dst_size, area,
         );
     }
 }
@@ -660,6 +717,24 @@ mod tests {
         assert!(!shared.toggle());
         assert!(!wm.visible());
         assert!(wm.toggle());
+    }
+
+    #[test]
+    fn the_settings_line_is_the_games_and_wraps_at_the_top_edge() {
+        let wm = Watermark::new().with_build(BUILD);
+        assert!(wm.panels(None, None, "metal").settings.is_empty());
+        let line = "Gfx Custom \u{b7} Light Dynamic \u{b7} LM Rebaked (stale) \u{b7} Shadows High \u{b7} AO Off";
+        *wm.settings_handle().lock().unwrap() = line.into();
+        assert_eq!(wm.panels(None, None, "metal").settings, vec![line]);
+        let area = Viewport { x: 0, y: 0, width: 4000, height: 1600 };
+        let p = place(&[line.to_string()], area, Align::Top);
+        assert_eq!(p.lines, vec![line]);
+        assert_eq!(p.at.1, 2 * p.scale);
+        // A narrow image wraps between items, never inside one.
+        let narrow = Viewport { x: 0, y: 0, width: 400, height: 400 };
+        let p = place(&[line.to_string()], narrow, Align::Top);
+        assert!(p.lines.len() > 1, "{:?}", p.lines);
+        assert_eq!(p.lines.join(DOT), line);
     }
 
     #[test]

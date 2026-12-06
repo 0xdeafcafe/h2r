@@ -1032,7 +1032,7 @@ pub(crate) fn run_with_theater(
     let cheat_line = config.watermark.as_ref().map(app::Watermark::cheats_handle);
     let readout = config.watermark.as_ref().map(|w| {
         let (full, lines) = w.readout_handles();
-        boot::debug_readout::Link { full, lines }
+        boot::debug_readout::Link { full, lines, settings: w.settings_handle() }
     });
     let editor_link = EditorLink::default();
     config.editor_link = Some(Arc::new(EditorPlateSource(editor_link.clone())));
