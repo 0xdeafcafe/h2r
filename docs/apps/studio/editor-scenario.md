@@ -552,7 +552,9 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   Netgame equipment shows its model when available and a respawn label.
   The Gameplay switches and their corresponding placement blocks both
   control visibility. The **Placement markers** switch controls glyphs and annotations.
-- **Volumes.** Trigger volumes are translucent boxes with wire edges and
+- **Volumes.** Trigger volumes are boxes with 1 px wire edges and a faint
+  fill (alpha 0.08; 0.10 for a sphere's walls), so the structure behind shows;
+  the floor grid draws only while the volume is selected. Each has
   a caption with the name and what names the volume (`· kill`, `· BSP 0
   to 1`), in three layers: Trigger volumes (all of them), Kill volumes
   and BSP switches (the volumes a kill trigger or a BSP switch names), in

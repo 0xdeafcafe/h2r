@@ -470,7 +470,24 @@ impl Play {
 
         let paired = self.is_paired();
         let paused = paired && self.paused;
+        // The game this editor just started is on its way up: the pill says
+        // so, in step with the status line, until the link is paired.
+        let starting = (self.waiting == Waiting::Launch)
+            .then(|| self.own_game.as_ref().map(|(level, _)| format!("Starting {level}…")))
+            .flatten();
         let (state, tone, text, why) = match &self.conn {
+            Conn::Off if starting.is_some() => (
+                State::NoGame,
+                Tone::Idle,
+                starting.clone().unwrap_or_default(),
+                None,
+            ),
+            Conn::Connecting if starting.is_some() => (
+                State::Connecting,
+                Tone::Idle,
+                starting.clone().unwrap_or_default(),
+                None,
+            ),
             Conn::Off => match self.notice(app) {
                 Some(n) => (
                     State::Found {
@@ -950,8 +967,8 @@ impl Play {
                 self.pending_spawn = spawn;
                 self.waiting = Waiting::Launch;
                 // The command line goes to the Log alone; the status line says what started.
-                app.log_only(format!("Debug: {line} (log: {})", log.display()));
-                app.info(format!("Started Halo 2 on {}", l.level));
+                app.log_debug(format!("{line} (log: {})", log.display()));
+                app.info(format!("Starting Halo 2 on {}…", l.level));
                 Ok(())
             }
             Err(e) => Err(format!("starting {}: {e}", l.h2.display())),
@@ -1400,6 +1417,11 @@ impl Play {
             Event::Connected => {
                 if !reconnecting {
                     self.conn = Conn::Connected;
+                    if self.waiting == Waiting::Launch
+                        && let Some((level, _)) = &self.own_game
+                    {
+                        app.info(format!("Halo 2 running on {level}"));
+                    }
                     app.info(format!(
                         "paired with the game at {}",
                         self.endpoint().map(ToString::to_string).unwrap_or_default()
