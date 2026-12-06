@@ -18,7 +18,7 @@
 use std::cell::Cell;
 
 use dear_imgui_rs::{
-    Condition, Key, MouseButton, StyleColor, StyleVar, TableColumnFlags, TableColumnWidth, TableFlags, Ui, Window,
+    Condition, Key, MouseButton, StyleColor, StyleVar, TableColumnFlags, TableColumnWidth, Ui, Window,
     WindowFlags,
 };
 
@@ -957,7 +957,7 @@ impl Studio {
                 ui.text_wrapped(value);
                 clicked && enabled
             };
-            if let Some(_t) = ui.begin_table_with_flags("##scenario-rows", 2, theme_table_flags()) {
+            if let Some(_t) = ui.begin_table_with_flags("##scenario-rows", 2, theme::table_flags()) {
                 let label_w = (ui.content_region_avail()[0] * 0.4).clamp(96.0, 160.0);
                 ui.table_setup_column("Row", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(label_w)));
                 ui.table_setup_column("Value", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.0)));
@@ -1062,7 +1062,7 @@ impl Studio {
                     ui.text_disabled("No live objects");
                     return;
                 }
-                if let Some(_t) = ui.begin_table_with_flags("##live-objects", 3, theme_table_flags()) {
+                if let Some(_t) = ui.begin_table_with_flags("##live-objects", 3, theme::table_flags()) {
                     for name in ["Kind", "Tag", "Position"] {
                         ui.table_setup_column(name, TableColumnFlags::NONE, None);
                     }
@@ -1283,11 +1283,6 @@ fn scope_caption(ui: &Ui, text: &str, warn: bool, room: f32) {
     if fitted != text {
         ui.set_item_tooltip(text);
     }
-}
-
-/// Rows with a hairline between them and no outer border.
-fn theme_table_flags() -> TableFlags {
-    TableFlags::ROW_BG | TableFlags::BORDERS_INNER_H | TableFlags::PAD_OUTER_X
 }
 
 /// The width of New from this and Bring into together.

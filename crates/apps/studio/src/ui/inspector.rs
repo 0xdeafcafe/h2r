@@ -14,10 +14,11 @@
 //! undo step; a drag is one step however long.
 mod area;
 
+use crate::ui::controls;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 
-use dear_imgui_rs::{Drag, Ui};
+use dear_imgui_rs::Ui;
 use map::TagId;
 use scenario_edit::geometry::flag_type_name;
 use scenario_edit::layout::{FieldDef, FieldType, Role};
@@ -132,11 +133,11 @@ fn field_problem(ui: &Ui, issue: &Issue, resolution: &mut Option<Apply>) {
     ui.text_wrapped(&issue.text);
     if issue.kind == Kind::Mismatch && let Some(at) = issue.at {
         let _id = ui.push_id(at as usize);
-        if ui.small_button("Take the game's value") {
+        if controls::ghost(ui, "Take the game's value", "Take the game's value") {
             *resolution = Some(Apply::Take(at));
         }
         ui.same_line();
-        if ui.small_button("Overwrite") {
+        if controls::ghost(ui, "Overwrite", "Overwrite") {
             *resolution = Some(Apply::Overwrite(at));
         }
     }
@@ -234,7 +235,7 @@ fn volume(ui: &Ui, fonts: &theme::Fonts, app: &mut App, index: usize) {
         });
         if let Holder::Kill(i) = h {
             ui.same_line();
-            if ui.small_button(format!("Remove##kill-{i}")) {
+            if controls::ghost(ui, "Remove", &format!("kill-{i}")) {
                 actions.push(Action::RemoveVolume(VolumeKind::Kill, i));
             }
             ui.set_item_tooltip("Remove the kill trigger; the volume stays a plain trigger");
@@ -318,9 +319,9 @@ fn volume_box(
             if k > 0 {
                 ui.same_line_with_spacing(0.0, 4.0);
             }
-            ui.set_next_item_width(w);
-            let fmt = format!("{axis} %.2f");
-            changed |= drag_fmt(ui, format!("##volume-{name}-{k}"), 0.05, &fmt, &mut v[k]);
+            ui.text_disabled(axis);
+            ui.same_line_with_spacing(0.0, 4.0);
+            changed |= drag_fmt(ui, &format!("##volume-{name}-{k}"), w - 16.0, 0.05, 2, &mut v[k]);
             done |= ui.is_item_deactivated_after_edit();
         }
         changed
@@ -339,9 +340,8 @@ fn volume_box(
         ui.align_text_to_frame_padding();
         ui.text_disabled("facing °");
         ui.same_line_with_pos(LABEL);
-        ui.set_next_item_width(-1.0);
         let mut yaw = forward[1].atan2(forward[0]).to_degrees();
-        if drag_fmt(ui, "##volume-facing".into(), 0.5, "%.1f", &mut yaw) {
+        if drag_fmt(ui, "##volume-facing", ui.content_region_avail()[0], 0.5, 1, &mut yaw) {
             let (s, c) = yaw.to_radians().sin_cos();
             out = Frame::around(centre, [c, s, 0.0], up, size);
         }
@@ -664,7 +664,7 @@ pub fn draw(ui: &Ui, fonts: &theme::Fonts, app: &mut App, state: &mut InspectorS
             _ => None,
         };
         if !mixed && let Some(target) = reference.filter(|r| scenario.tags.contains_key(&r.id))
-            && ui.small_button(format!("Open tag##{}", f.name))
+            && controls::ghost(ui, "Open tag", &format!("open-{}", f.name))
         {
             jump = Some(target.id);
         }
@@ -860,7 +860,7 @@ fn breadcrumbs(ui: &Ui, app: &App, location: &NavLocation, actions: &mut Vec<Act
         ("Forward", true, NavAction::Forward),
     ] {
         let _disabled = ui.begin_disabled_with_cond(!app.can_navigate(forward));
-        if ui.small_button(label) {
+        if controls::ghost(ui, &label, &label) {
             actions.push(Action::Navigate(action));
         }
         ui.same_line();
@@ -870,7 +870,7 @@ fn breadcrumbs(ui: &Ui, app: &App, location: &NavLocation, actions: &mut Vec<Act
         return;
     }
     if matches!(location.selection(), Some(Selection::Placement(..))) {
-        if ui.small_button("Placement") {
+        if controls::ghost(ui, "Placement", "Placement") {
             actions.push(Action::Navigate(NavAction::Open(Vec::new())));
         }
         ui.same_line();
@@ -882,13 +882,11 @@ fn breadcrumbs(ui: &Ui, app: &App, location: &NavLocation, actions: &mut Vec<Act
             Some(t) => format!("{name}.{}", crate::app::kinds::group_id(t.group)),
             None => name,
         };
-        if ui.small_button(label) {
+        if controls::ghost(ui, &label, &label) {
             actions.push(Action::Navigate(NavAction::Open(location.trail[..=i].to_vec())));
         }
         if i + 1 < location.trail.len() {
-            ui.same_line();
-            ui.text_disabled(">");
-            ui.same_line();
+            controls::crumb_separator(ui);
         }
     }
     if let Some(path) = &location.path {
@@ -934,17 +932,17 @@ fn selected_tag(
     }
     if let Some(cache) = &t.elsewhere {
         ui.text_disabled(format!("Payload found in {cache}."));
-        if ui.small_button(format!("Show in {cache}")) {
+        if controls::ghost(ui, &format!("Show in {cache}"), &format!("Show in {cache}")) {
             actions.push(Action::BrowseSharedTag(id));
         }
     }
     trail.push(id);
     if let Some(uses) = used.get(&id)
         && !(uses.tags.is_empty() && uses.placements.is_empty())
-        && let Some(_list) = ui.tree_node("Where this is used")
+        && let Some(_list) = theme::tree_node(ui, "Where this is used", "Where this is used", dear_imgui_rs::TreeNodeFlags::empty())
     {
         for u in &uses.tags {
-            if ui.small_button(format!("{}##used{:08x}", tag_api::display_name(doc, u.tag), u.tag.0)) {
+            if controls::ghost(ui, &tag_api::display_name(doc, u.tag), &format!("used{:08x}", u.tag.0)) {
                 let mut to = trail.clone();
                 to.push(u.tag);
                 actions.push(Action::Navigate(NavAction::Open(to)));
@@ -954,25 +952,25 @@ fn selected_tag(
         for p in &uses.placements {
             let label = scenario_edit::layout::BLOCKS.iter().find(|d| d.kind == p.kind)
                 .map_or_else(|| format!("{:?}", p.kind), |d| d.label.to_string());
-            if ui.small_button(format!("{label} {}##used", p.index)) {
+            if controls::ghost(ui, &format!("{label} {}", p.index), &format!("used-{label}-{}", p.index)) {
                 actions.push(Action::Select(Some((p.kind, p.index))));
             }
         }
     }
-    if let Some(_history) = ui.tree_node("History") {
+    if let Some(_history) = theme::tree_node(ui, "History", "History", dear_imgui_rs::TreeNodeFlags::empty()) {
         ui.text_disabled("Package changes affecting this tag, in load order.");
         match changed.get(&id) {
             Some(rows) if !rows.is_empty() => changed_by_rows(ui, &t.name, t.group, rows, map, actions),
             _ => ui.text_disabled("No package changes found for this tag."),
         }
-        if ui.small_button("Open project history") {
+        if controls::ghost(ui, "Open project history", "Open project history") {
             actions.push(Action::HistoryWindow(true));
         }
     }
     if panel.has_field_focus(id) {
         ui.set_next_item_open(true);
     }
-    if let Some(_data) = ui.tree_node("Tag data") {
+    if let Some(_data) = theme::tree_node(ui, "Tag data", "Tag data", dear_imgui_rs::TreeNodeFlags::empty()) {
         if !matches!(t.access, Access::None(_)) && doc.layout(id).is_some_and(|layout| layout.size <= t.size) {
             if let Some(problem) = &panel.problem {
                 states::failed(ui, "The edit was not made", problem);
@@ -989,7 +987,7 @@ fn selected_tag(
             ui.text_disabled("Tag fields are unavailable for this payload.");
         }
     }
-    if let Some(_resources) = ui.tree_node("Resources") {
+    if let Some(_resources) = theme::tree_node(ui, "Resources", "Resources", dear_imgui_rs::TreeNodeFlags::empty()) {
         match tag_api::resources(doc, id) {
             Ok(res) => {
                 let data = res["data"].as_array();
@@ -1010,7 +1008,7 @@ fn selected_tag(
             Err(why) => ui.text_disabled(format!("Resources unavailable: {why}")),
         }
     }
-    if !node.children.is_empty() && let Some(_refs) = ui.tree_node("Referenced tags") {
+    if !node.children.is_empty() && let Some(_refs) = theme::tree_node(ui, "Referenced tags", "Referenced tags", dear_imgui_rs::TreeNodeFlags::empty()) {
         for child in &node.children {
             tag_node(ui, doc, child, trail, panel, used, changed, map, actions, issues, resolution);
         }
@@ -1051,11 +1049,12 @@ fn tag_node(
     };
     let issue = issues.tag_row(id);
     let item = marked_row(ui, label, issue, |label| {
-        ui.tree_node_config(format!("tag{:08x}", id.0))
-            .label(label)
-            .default_open(node.via.is_empty())
-            .span_avail_width(true)
-            .push()
+        theme::tree_node(
+            ui,
+            &format!("tag{:08x}", id.0),
+            &label,
+            if node.via.is_empty() { dear_imgui_rs::TreeNodeFlags::DEFAULT_OPEN } else { dear_imgui_rs::TreeNodeFlags::empty() },
+        )
     });
     if issue.is_none() && !node.via.is_empty() && ui.is_item_hovered() {
         ui.set_item_tooltip(&node.via);
@@ -1072,13 +1071,13 @@ fn tag_node(
         Access::Read(why) | Access::None(why) => ui.text_disabled(why),
     }
     if let Some(cache) = &t.elsewhere {
-        if ui.small_button(format!("Show in {cache}")) {
+        if controls::ghost(ui, &format!("Show in {cache}"), &format!("Show in {cache}")) {
             actions.push(Action::BrowseSharedTag(id));
         }
         return;
     }
     trail.push(id);
-    if !node.via.is_empty() && ui.small_button("Focus tag") {
+    if !node.via.is_empty() && controls::ghost(ui, "Focus tag", "Focus tag") {
         let end = trail.iter().position(|&tag| tag == id).unwrap() + 1;
         actions.push(Action::Navigate(NavAction::Open(trail[..end].to_vec())));
     }
@@ -1089,11 +1088,11 @@ fn tag_node(
     // and the tags that refer to it, each row a jump or a selection.
     if let Some(uses) = used.get(&id)
         && !(uses.tags.is_empty() && uses.placements.is_empty())
-        && let Some(_list) = ui.tree_node("Where this is used")
+        && let Some(_list) = theme::tree_node(ui, "Where this is used", "Where this is used", dear_imgui_rs::TreeNodeFlags::empty())
     {
         for u in &uses.tags {
             let label = tag_api::display_name(doc, u.tag);
-            if ui.small_button(format!("{label}##used{:08x}", u.tag.0)) {
+            if controls::ghost(ui, &label, &format!("used{:08x}", u.tag.0)) {
                 let mut to = trail.clone();
                 to.push(u.tag);
                 actions.push(Action::Navigate(NavAction::Open(to)));
@@ -1107,7 +1106,7 @@ fn tag_node(
                 .iter()
                 .find(|d| d.kind == p.kind)
                 .map_or_else(|| format!("{:?}", p.kind), |d| d.label.to_string());
-            if ui.small_button(format!("{label} {}##used", p.index)) {
+            if controls::ghost(ui, &format!("{label} {}", p.index), &format!("used-{label}-{}", p.index)) {
                 actions.push(Action::Select(Some((p.kind, p.index))));
             }
         }
@@ -1147,7 +1146,7 @@ fn tag_node(
         );
     }
     if node.children.iter().any(|child| child.shortcut.is_none())
-        && let Some(_refs) = ui.tree_node("All references")
+        && let Some(_refs) = theme::tree_node(ui, "All references", "All references", dear_imgui_rs::TreeNodeFlags::empty())
     {
         for child in node.children.iter().filter(|child| child.shortcut.is_none()) {
             tag_node(
@@ -1172,7 +1171,7 @@ pub(super) fn changed_by_rows(
     actions: &mut Vec<Action>,
 ) {
     let asset = format!("tag:{}:{name}", tags::defs::fourcc_text(group));
-    let Some(_list) = ui.tree_node(format!("Changed by ({})##changed", rows.len())) else {
+    let Some(_list) = theme::tree_node(ui, "##changed", &format!("Changed by ({})", rows.len()), dear_imgui_rs::TreeNodeFlags::empty()) else {
         return;
     };
     for r in rows {
@@ -1199,11 +1198,11 @@ pub(super) fn changed_by_rows(
         .iter()
         .any(|r| r.forked && r.maps.eq_ignore_ascii_case(map));
     if forked {
-        if ui.small_button(format!("Revert for this map##revert{asset}")) {
+        if controls::ghost(ui, "Revert for this map", &format!("revert{asset}")) {
             actions.push(Action::RevertAsset { asset });
         }
     } else if rows.iter().any(|r| !r.forked && r.change == "edit")
-        && ui.small_button(format!("Fork for this map##fork{asset}"))
+        && controls::ghost(ui, "Fork for this map", &format!("fork{asset}"))
     {
         actions.push(Action::ForkAsset { asset });
     }
@@ -1287,20 +1286,15 @@ fn field_row(
         ),
         (Role::Facing, Value::Float(x)) => {
             label(ui, f, "facing °", mixed);
-            ui.set_next_item_width(-1.0);
             let mut d = degrees(x);
-            drag_fmt(ui, id("facing"), 0.5, "%.1f°", &mut d)
+            drag_fmt(ui, &id("facing"), ui.content_region_avail()[0], 0.5, 1, &mut d)
                 .then(|| FieldEdit::Set(Value::Float(d.to_radians())))
         }
         (Role::Scale, Value::Float(x)) => {
             label(ui, f, "scale", mixed);
-            ui.set_next_item_width(-1.0);
             let mut s = if x == 0.0 { 1.0 } else { x };
-            let r = Drag::new(id("scale"))
-                .speed(0.01)
-                .range(0.01, 100.0)
-                .build(ui, &mut s)
-                .then_some(FieldEdit::Set(Value::Float(s)));
+            let r = theme::number_f32(ui, &id("scale"), &mut s, ui.content_region_avail()[0], 0.01, 2)
+                .then(|| FieldEdit::Set(Value::Float(s.clamp(0.01, 100.0))));
             ui.set_item_tooltip("0 in the map reads as 1");
             r
         }
@@ -1355,7 +1349,7 @@ fn field_row(
             // Advanced fold, never loose in the form.
             let set = (x as u32).count_ones();
             ui.text_disabled(if set == 0 { "none set".to_owned() } else { format!("{set} set") });
-            match ui.tree_node(format!("Advanced##{}-bits", f.name)) {
+            match theme::tree_node(ui, &format!("##{}-bits", f.name), "Advanced", dear_imgui_rs::TreeNodeFlags::empty()) {
                 Some(_open) => flag_bits(ui, f, x, values),
                 None => None,
             }
@@ -1385,10 +1379,7 @@ fn field_row(
                 FieldType::U16 => (0, 0xffff),
                 _ => (0, 0xffff_ffff),
             };
-            let r = Drag::<i64, _>::new(id("int"))
-                .range(lo, hi)
-                .speed(0.1)
-                .build(ui, &mut x)
+            let r = theme::number_i64(ui, &id("int"), &mut x, ui.content_region_avail()[0], 0.1, lo, hi)
                 .then_some(FieldEdit::Set(Value::Int(x)));
             match (f.name, kind) {
                 ("respawn time", _) => ui.set_item_tooltip("0: the collection's default"),
@@ -1403,9 +1394,7 @@ fn field_row(
         (_, Value::Float(mut x)) => {
             label(ui, f, f.name, mixed);
             ui.set_next_item_width(-1.0);
-            Drag::new(id("float"))
-                .speed(0.01)
-                .build(ui, &mut x)
+            theme::number_f32(ui, &id("float"), &mut x, ui.content_region_avail()[0], 0.01, 3)
                 .then_some(FieldEdit::Set(Value::Float(x)))
         }
         (_, Value::Vec3(v)) => {
@@ -1414,15 +1403,9 @@ fn field_row(
     }
 }
 
-/// A float drag showing `fmt` (a C format), or plain if ImGui refuses it.
-fn drag_fmt(ui: &Ui, label: String, speed: f32, fmt: &str, value: &mut f32) -> bool {
-    match Drag::new(label.clone())
-        .speed(speed)
-        .try_display_format(fmt)
-    {
-        Ok(d) => d.build(ui, value),
-        Err(_) => Drag::new(label).speed(speed).build(ui, value),
-    }
+/// A float number field of `width`, `decimals` places (`theme::number_f32`).
+fn drag_fmt(ui: &Ui, label: &str, width: f32, speed: f32, decimals: usize, value: &mut f32) -> bool {
+    theme::number_f32(ui, label, value, width, speed, decimals)
 }
 
 /// Three labelled drags for a vector field; an edit changes only the
@@ -1455,10 +1438,10 @@ fn vector_row(
         let differs = values
             .iter()
             .any(|x| x.as_vec3().is_some_and(|x| x[k] != v[k]));
-        ui.set_next_item_width(w);
+        ui.text_disabled(format!("{}{}", names[k], if differs { "*" } else { "" }));
+        ui.same_line_with_spacing(0.0, 4.0);
         let mut x = show(v[k]);
-        let fmt = format!("{}{} %.2f", names[k], if differs { "*" } else { "" });
-        if drag_fmt(ui, format!("##{}-{k}", f.name), speed, &fmt, &mut x) {
+        if drag_fmt(ui, &format!("##{}-{k}", f.name), (w - 28.0).max(20.0), speed, 2, &mut x) {
             out = Some(FieldEdit::Component(k, store(x)));
         }
     }
@@ -1482,7 +1465,7 @@ fn flag_bits(ui: &Ui, f: &FieldDef, first: i64, values: &[Value]) -> Option<Fiel
             .iter()
             .any(|v| v.as_int().is_some_and(|x| (x & mask != 0) != on));
         let c = mixed.then(|| ui.push_style_color(dear_imgui_rs::StyleColor::FrameBg, theme::WARN));
-        if ui.checkbox(format!("##{}-bit{bit}", f.name), &mut on) {
+        if theme::checkbox(ui, &format!("##{}-bit{bit}", f.name), &mut on) {
             out = Some(FieldEdit::Bit(bit, on));
         }
         if let Some(c) = c {
@@ -1508,7 +1491,7 @@ fn search_combo<T: Copy + PartialEq>(
 ) -> Option<T> {
     ui.set_next_item_width(-1.0);
     let mut chosen = None;
-    if let Some(_c) = ui.begin_combo(id, preview) {
+    if let Some(_c) = theme::combo(ui, &id, &preview, 160.0) {
         if ui.is_window_appearing() {
             state.search.clear();
             ui.set_keyboard_focus_here();

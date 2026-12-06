@@ -24,6 +24,7 @@ use crate::program::{
     Cull, INPUTS, MODEL_ROWS, TEXCOORD_DECOMPRESSION, ViewInputs, bias_signed, frame_pixel,
     frame_vertex, pipeline_state, sampler_descriptor,
 };
+use crate::light_stage_pool::{Lease, StagePool, texture_bytes};
 use crate::world::WorldVertex;
 
 /// The texture shapes a light stage binds.
@@ -313,6 +314,9 @@ pub struct LightGpu {
     /// By target formats, cull and vertex layout (`None` the world's
     /// [`WorldVertex`], else a [`ModelLayout::id`]).
     pipelines: HashMap<PipelineFor, (Arc<PipelineKey>, Arc<PendingPipeline>)>,
+    /// The pooled stage textures this pass samples
+    /// ([`crate::light_stage_pool`]), held while the pass lives.
+    leases: Vec<Lease>,
 }
 
 type PipelineFor = (
@@ -429,7 +433,9 @@ impl LightGpu {
         if held.is_empty() {
             return Ok(());
         }
-        if !self.shared_views {
+        // A pooled stage texture is other passes' too, retained ones among
+        // them: the edit gets a texture of its own, as a retained pass's does.
+        if !self.shared_views && self.leases.is_empty() {
             return crate::gpu::rewrite_held(queue, &held, decoded).map(|_| ());
         }
         let mut stages = Vec::new();
@@ -479,14 +485,31 @@ impl LightGpu {
         uniforms_layout: &wgpu::BindGroupLayout,
         stage_image: &mut dyn FnMut(usize, LightStage) -> Option<Image>,
     ) -> Option<Self> {
+        Self::with_stages(device, program, uniforms_layout, &mut |n, stage, signed| {
+            let mut image = stage_image(n, stage)?;
+            bias_signed(&mut image, signed);
+            Some((texture(device, queue, &image, "native light stage"), None))
+        })
+    }
+
+    /// [`Self::new`] with each bitmap stage's texture from `stage_view`
+    /// (stage, source, signed channels): a pooled one ([`pooled_stage`])
+    /// with the lease that keeps it, which the pass holds for its life.
+    pub fn with_stages(
+        device: &wgpu::Device,
+        program: Arc<LightProgram>,
+        uniforms_layout: &wgpu::BindGroupLayout,
+        stage_view: &mut dyn FnMut(usize, LightStage, [bool; 4]) -> Option<(wgpu::TextureView, Option<Lease>)>,
+    ) -> Option<Self> {
         let mut stage_views: [Option<wgpu::TextureView>; 4] = Default::default();
+        let mut leases = Vec::new();
         for (n, s) in program.stages.iter().enumerate() {
             if let LightStage::Bitmap { .. } = s
                 && program.dims[n].is_some()
             {
-                let mut image = stage_image(n, *s)?;
-                bias_signed(&mut image, program.signed[n]);
-                stage_views[n] = Some(texture(device, queue, &image, "native light stage"));
+                let (view, lease) = stage_view(n, *s, program.signed[n])?;
+                stage_views[n] = Some(view);
+                leases.extend(lease);
             }
         }
         // Where the device draws multiview the module also has the stereo
@@ -572,6 +595,7 @@ impl LightGpu {
             local_groups: Vec::new(),
             blank,
             pipelines: HashMap::new(),
+            leases,
         })
     }
 
@@ -725,6 +749,28 @@ impl LightGpu {
                 (Arc::new(key), pipeline)
             })
     }
+}
+
+/// The texture of a bitmap stage from `pool`, uploaded from `image` with
+/// its `signed` channels biased ([`bias_signed`]) when the pool has none
+/// at `key`, so every pass sampling one image shares the upload
+/// ([`crate::light_stage_pool`]). `key` names the image and the bias.
+pub fn pooled_stage<K: std::hash::Hash + Eq + Clone>(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    pool: &mut StagePool<K, wgpu::TextureView>,
+    key: K,
+    signed: [bool; 4],
+    image: impl FnOnce() -> Option<Image>,
+) -> Option<(wgpu::TextureView, Option<Lease>)> {
+    pool.get_or_make(key, || {
+        let mut image = image()?;
+        bias_signed(&mut image, signed);
+        let view = texture(device, queue, &image, "native light stage");
+        let bytes = texture_bytes(view.texture());
+        Some((view, bytes))
+    })
+    .map(|(view, lease)| (view, Some(lease)))
 }
 
 /// What makes two compiled light passes one GPU pass (module, layouts,
@@ -1408,6 +1454,42 @@ mod tests {
         assert_eq!(pixels(new.lock().unwrap().stage_views[0].as_ref().unwrap()), after);
         assert_eq!(pixels(&retained_set.gels[&bitmap.0]), before);
         assert_eq!(pixels(&set.gels[&bitmap.0]), after);
+    }
+
+    /// Two passes of different programs over one stage image (a material's
+    /// layer 12 and 13, or a new light type's) share one texture from the
+    /// pool, and an image with other signed channels gets its own.
+    #[test]
+    fn pooled_passes_of_one_image_share_its_texture() {
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let set = LightSet::new(&ctx.device, &ctx.queue, None, None);
+        let bitmap = map::TagId(41);
+        type Pool = StagePool<(map::TagId, u32, [bool; 4]), wgpu::TextureView>;
+        let mut pool: Pool = StagePool::new(0);
+        let mut uploads = 0;
+        let mut pass = |colour: [f32; 4], signed: [bool; 4], pool: &mut Pool| {
+            let mut program = additive_program(colour, wgpu::Color::BLACK);
+            program.dims[0] = Some(TextureDim::D2);
+            program.stages[0] = LightStage::Bitmap { bitmap, image: 0 };
+            program.signed[0] = signed;
+            LightGpu::with_stages(&ctx.device, Arc::new(program), set.uniforms_layout(), &mut |_, _, signed| {
+                pooled_stage(&ctx.device, &ctx.queue, pool, (bitmap, 0u32, signed), signed, || {
+                    uploads += 1;
+                    Some(Image::solid([1, 2, 3, 255]))
+                })
+            })
+            .unwrap()
+        };
+        let a = pass([0.; 4], [false; 4], &mut pool);
+        let b = pass([1.; 4], [false; 4], &mut pool);
+        let signed = pass([0.; 4], [true, true, true, false], &mut pool);
+        let texture = |g: &LightGpu| g.stage_views[0].as_ref().unwrap().texture().clone();
+        assert_eq!(texture(&a), texture(&b), "one image, one texture");
+        assert_ne!(texture(&a), texture(&signed), "a biased copy is another image");
+        assert_eq!(uploads, 2);
+        drop((a, b, signed));
+        pool.trim();
+        assert!(pool.is_empty(), "with no pass holding them and no budget, the textures go");
     }
 
     // The map worker uploads materials and admission consumes completed

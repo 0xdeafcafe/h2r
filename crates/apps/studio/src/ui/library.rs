@@ -10,7 +10,7 @@
 //! in front is the one selected, its folders open.
 use std::collections::HashSet;
 
-use dear_imgui_rs::{Key, ListClipper, MouseButton, StyleColor, Ui};
+use dear_imgui_rs::{Key, ListClipper, MouseButton, StyleColor, StyleVar, Ui};
 use serde_json::{Value, json};
 
 use super::tag_tree::{self, Node, Tag, Tree};
@@ -22,7 +22,7 @@ use crate::theme;
 use crate::viewport::Gpu;
 
 const TYPES: [(&str, &str); 9] = [
-    ("", "Any type"),
+    ("", "All types"),
     ("T", "Tag data"),
     ("M", "Model"),
     ("H", "Material"),
@@ -32,10 +32,8 @@ const TYPES: [(&str, &str); 9] = [
     ("F", "Effect"),
     ("U", "Screen or HUD"),
 ];
-const ORIGINS: [(&str, &str); 3] = [("", "Any origin"), ("disc", "Disc"), ("map pack", "Map pack")];
+const ORIGINS: [(&str, &str); 3] = [("", "All origins"), ("disc", "Disc"), ("map pack", "Map pack")];
 
-/// Points a depth indents a row.
-const INDENT: f32 = 14.0;
 
 enum View {
     Tree(Tree),
@@ -238,12 +236,18 @@ pub fn draw(
             None => super::new_tag::open(app, crate::app::assets::NewTagScope::Repository),
         }
     }
-    ui.set_next_item_width((ui.content_region_avail()[0] - 8.0).max(120.0));
-    ui.input_text(format!("##library-text-{id}"), &mut st.text)
-        .hint(format!("{} Search tags", theme::icon::SEARCH))
-        .build();
-    ui.set_next_item_width(((ui.content_region_avail()[0] - 90.0) * 0.5).clamp(80.0, 150.0));
-    if let Some(_c) = ui.begin_combo(format!("Type##library-type-{id}"), TYPES[st.ty].1) {
+    // One row: the search takes what the combos leave.
+    let spacing = ui.clone_style().item_spacing()[0];
+    let combos = 132.0 + spacing + if map.is_none() { 116.0 + spacing } else { 0.0 };
+    theme::search(
+        ui,
+        &format!("##library-text-{id}"),
+        "Search tags",
+        &mut st.text,
+        (ui.content_region_avail()[0] - combos).max(120.0),
+    );
+    ui.same_line();
+    if let Some(_c) = theme::combo(ui, &format!("##library-type-{id}"), TYPES[st.ty].1, 132.0) {
         for (i, (_, label)) in TYPES.iter().enumerate() {
             if ui.selectable_config(*label).selected(st.ty == i).build() {
                 st.ty = i;
@@ -252,8 +256,7 @@ pub fn draw(
     }
     if map.is_none() {
         ui.same_line();
-        ui.set_next_item_width(((ui.content_region_avail()[0] - 70.0).max(60.0)).min(110.0));
-        if let Some(_c) = ui.begin_combo(format!("Origin##library-origin-{id}"), ORIGINS[st.origin].1) {
+        if let Some(_c) = theme::combo(ui, &format!("##library-origin-{id}"), ORIGINS[st.origin].1, 116.0) {
             for (i, (_, label)) in ORIGINS.iter().enumerate() {
                 if ui.selectable_config(*label).selected(st.origin == i).build() {
                     st.origin = i;
@@ -284,33 +287,59 @@ pub fn draw(
     };
     if let View::Search(tags) = view {
         let selected = st.selected.as_ref().filter(|address| tags.iter().any(|tag| tag.address == **address));
+        ui.align_text_to_frame_padding();
         ui.text_disabled(format!("{} results", tags.len()));
-        ui.same_line();
-        if let Some(address) = selected
-            && ui.small_button("Reveal in tree")
-            && let Ok(address) = Address::parse(address)
-        {
-            st.text.clear();
-            st.select(&address);
-            return;
+        if let Some(address) = selected {
+            let width = ui.calc_text_size("Reveal in tree")[0] + 16.0;
+            let right = ui.cursor_pos()[0] + ui.content_region_avail()[0];
+            ui.same_line_with_pos((right - width).max(0.0));
+            if crate::ui::controls::ghost(ui, "Reveal in tree", "reveal-in-tree")
+                && let Ok(address) = Address::parse(address)
+            {
+                st.text.clear();
+                st.select(&address);
+                return;
+            }
         }
         let mut picked = None;
         let mut open_tag = None;
         let footer = ui.frame_height_with_spacing();
-        theme::panel_body_above(ui, &format!("##library-results-{id}"), footer, || {
+        theme::panel_list_above(ui, &format!("##library-results-{id}"), footer, 40.0, || {
+            let _tight = ui.push_style_var(StyleVar::ItemSpacing([ui.clone_style().item_spacing()[0], 0.0]));
             for i in ListClipper::new(tags.len()).begin(ui).iter() {
                 let tag = &tags[i];
                 let kind = NodeType::of_group(&tag.group);
-                let name = tag.path.rsplit(['\\', '/']).next().unwrap_or(&tag.path);
-                let label = format!("{name}  ·  {} ({})\n{}###library-result-{}", kind.name, tag.group, tag.path, tag.address);
+                let (folder, name) = match tag.path.rsplit_once(['\\', '/']) {
+                    Some((folder, name)) => (folder, name),
+                    None => ("", tag.path.as_str()),
+                };
                 let _id = ui.push_id(tag.address.as_str());
-                if ui.selectable_config(&label).selected(selected == Some(&tag.address)).allow_double_click(true).build() {
+                // The name row, then the folder path as a faint caption: 40 pt.
+                let mut hit = theme::tree_row(
+                    ui,
+                    &format!("###library-result-{}", tag.address),
+                    theme::TreeRow {
+                        depth: 0,
+                        open: None,
+                        selected: selected == Some(&tag.address),
+                        icon: Some((theme::icon::for_group(group_code(&tag.group)), kind.colour())),
+                        label: name,
+                        note: Some(kind.name),
+                        trailing: None,
+                    },
+                );
+                row_peek(ui, app, &mut st.preview, &tag.address, gpu, pictures);
+                let [x, y] = ui.cursor_screen_pos();
+                let width = ui.content_region_avail()[0].max(1.0);
+                hit |= ui.invisible_button(format!("##library-result-path-{}", tag.address), [width, 16.0]);
+                let caption = theme::fit(ui, folder, (width - 36.0).max(0.0));
+                ui.get_window_draw_list().add_text([x + 28.0, y], theme::FAINT, &caption);
+                if hit {
                     picked = Some(tag.address.clone());
                     if ui.is_mouse_double_clicked(MouseButton::Left) {
                         open_tag = Some(tag.address.clone());
                     }
                 }
-                row_peek(ui, app, &mut st.preview, &tag.address, gpu, pictures);
             }
         });
         if ui.is_window_focused() && !ui.io().want_text_input() && ui.is_key_pressed(Key::Enter) {
@@ -333,55 +362,61 @@ pub fn draw(
     let mut open_tag = None;
     let mut toggle = None;
     let mut picked = None;
-    theme::panel_body_above(ui, &format!("##library-tree-{id}"), footer, || {
+    theme::panel_list_above(ui, &format!("##library-tree-{id}"), footer, theme::ROW_H, || {
+        let _tight = ui.push_style_var(StyleVar::ItemSpacing([ui.clone_style().item_spacing()[0], 0.0]));
         // Scroll to a tag the chain brought to the front.
         if let Some(address) = st.reveal.take()
             && let Some(at) = tree.position(&rows, &address)
         {
-            let row_h = ui.text_line_height_with_spacing();
-            ui.set_scroll_y((at as f32 * row_h - ui.window_size()[1] * 0.4).max(0.0));
+            ui.set_scroll_y((at as f32 * theme::ROW_H - ui.window_size()[1] * 0.4).max(0.0));
         }
         let hint = TYPES[st.ty].0;
         for i in ListClipper::new(rows.len()).begin(ui).iter() {
             let row = rows[i];
-            let x = row.depth as f32 * INDENT;
             match &tree.nodes[row.node] {
                 Node::Folder { name, path, count, .. } => {
-                    let open = st.open.contains(path);
-                    let label = format!("##lib-{id}-dir-{path}");
-                    if ui.selectable_config(&label).build() {
+                    let count = grouped(*count);
+                    let hit = theme::tree_row(
+                        ui,
+                        &format!("##lib-{id}-dir-{path}"),
+                        theme::TreeRow {
+                            depth: row.depth,
+                            open: Some(st.open.contains(path)),
+                            selected: false,
+                            icon: None,
+                            label: name,
+                            note: None,
+                            trailing: Some(&count),
+                        },
+                    );
+                    if hit {
                         toggle = Some(path.clone());
                     }
-                    let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
-                    let list = ui.get_window_draw_list();
-                    let y = min[1] + (max[1] - min[1] - ui.text_line_height()) * 0.5;
-                    let arrow = if open { "v" } else { ">" };
-                    list.add_text([min[0] + x + 4.0, y], theme::DIM, arrow);
-                    list.add_text([min[0] + x + INDENT + 4.0, y], theme::TEXT, name);
-                    // Clear of the scrollbar.
-                    let n = grouped(*count);
-                    let gutter = 8.0 + ui.clone_style().scrollbar_size();
-                    list.add_text([max[0] - ui.calc_text_size(&n)[0] - gutter, y], theme::DIM, &n);
                 }
                 Node::Tag { name, group, address } => {
                     let selected = st.selected.as_deref() == Some(address.as_str());
-                    let label = format!("##lib-{id}-{address}");
-                    if ui.selectable_config(&label).selected(selected).allow_double_click(true).build() {
+                    let t = NodeType::of_group(group);
+                    // The kind word after the name: not when a Type is chosen,
+                    // as every row is of it.
+                    let note = (hint.is_empty() || hint != t.mark.to_string()).then_some(t.name);
+                    let hit = theme::tree_row(
+                        ui,
+                        &format!("##lib-{id}-{address}"),
+                        theme::TreeRow {
+                            depth: row.depth,
+                            open: None,
+                            selected,
+                            icon: Some((theme::icon::for_group(group_code(group)), t.colour())),
+                            label: name,
+                            note,
+                            trailing: None,
+                        },
+                    );
+                    if hit {
                         picked = Some(address.clone());
                         if ui.is_mouse_double_clicked(MouseButton::Left) {
                             open_tag = Some(address.clone());
                         }
-                    }
-                    let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
-                    let list = ui.get_window_draw_list();
-                    let y = min[1] + (max[1] - min[1] - ui.text_line_height()) * 0.5;
-                    let t = NodeType::of_group(group);
-                    let x0 = min[0] + x + INDENT + 4.0;
-                    list.add_text([x0, y], t.colour(), name);
-                    // The type, dim after the name: not when a Type is chosen,
-                    // as every row is of it.
-                    if hint.is_empty() || hint != t.mark.to_string() {
-                        list.add_text([x0 + ui.calc_text_size(name)[0] + 6.0, y], theme::DIM, group);
                     }
                     row_peek(ui, app, &mut st.preview, address, gpu, pictures);
                 }
@@ -412,6 +447,15 @@ pub fn draw(
     if let Some(address) = open_tag {
         open_fields(app, &address, map.as_deref());
     }
+}
+
+/// A group's code (`weap`, `sky `) as a four-character code.
+fn group_code(group: &str) -> ::map::FourCC {
+    let mut code = [b' '; 4];
+    for (slot, byte) in code.iter_mut().zip(group.bytes()) {
+        *slot = byte;
+    }
+    ::map::FourCC(code)
 }
 
 /// `n` with a comma between thousands (`25,009`).

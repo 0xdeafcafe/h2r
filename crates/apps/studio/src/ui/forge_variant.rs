@@ -4,6 +4,7 @@
 //! as text boxes. A box that loses focus after an edit sets the field
 //! ([`ForgeAction::Set`]); the header's Undo, Redo and Save act on the
 //! document (`app::forge_variants`).
+use crate::ui::controls;
 use std::collections::HashMap;
 
 use dear_imgui_rs::Ui;
@@ -57,11 +58,11 @@ fn live(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
         );
         ui.text(format!("Own game in Forge: {listed}. Place, move and delete go to it."));
         ui.same_line();
-        if ui.small_button(format!("{}##forge-live-refresh", icon::ROTATE)) {
+        if controls::ghost(ui, icon::ROTATE, "forge-live-refresh") {
             actions.push(Action::Forge(ForgeAction::Refresh));
         }
         ui.set_item_tooltip("Read the game's things again");
-    } else if ui.small_button(format!("{} Start in Forge##forge-live-start", icon::MAP)) {
+    } else if controls::ghost(ui, &format!("{} Start in Forge", icon::MAP), "forge-live-start") {
         actions.push(Action::Forge(ForgeAction::Play));
     }
     if let Some(e) = &state.error {
@@ -194,7 +195,7 @@ pub fn window(ui: &Ui, app: &App, st: &mut ForgeVariantUi, actions: &mut Vec<Act
                 for note in &thing.notes {
                     ui.text_disabled(note);
                 }
-                if !thing.removed && ui.small_button(format!("Delete##forge-delete-{target}")) {
+                if !thing.removed && controls::ghost(ui, "Delete", &format!("forge-delete-{target}")) {
                     actions.push(Action::Forge(ForgeAction::Delete { target: target.clone() }));
                 }
                 ui.unindent();

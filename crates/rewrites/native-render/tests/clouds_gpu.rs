@@ -1,12 +1,13 @@
 //! The cloud layer (`native_render::clouds`) on a headless device (skips
 //! without an adapter): the noise the compute passes make is the CPU's and
 //! its mip levels are means of it, the layer draws over the sky and not
-//! over a near surface, and two eyes 6.4 cm apart see the same clouds.
-//! `preview_frames` renders an item's review sheet.
+//! over a near surface, two eyes 6.4 cm apart see the same clouds, and the
+//! sky cube's numbers on the GPU are the CPU's. `preview_frames` renders an
+//! item's review sheet over a painted sky.
 #![cfg(feature = "gpu")]
 use frame_types::RenderCamera;
 use frame_types::sky_clouds::SkyClouds;
-use native_render::clouds::{Clock, Clouds, DETAIL_SIZE, NOISE_PASSES, SHAPE_SIZE, WEATHER_SIZE, light, noise};
+use native_render::clouds::{Clock, Clouds, DETAIL_SIZE, NOISE_PASSES, SHAPE_SIZE, SKY_PASSES, SKY_SIZE, Sun, WEATHER_SIZE, light, noise};
 use native_render::frame_graph::targets::{COLOUR_FORMAT, Target};
 use native_render::glamour::{Glamour, Look};
 
@@ -220,7 +221,7 @@ fn draw(ctx: &gfx::GfxContext, clouds: &mut Clouds, camera: &RenderCamera, store
     }
     let clock = Clock { seconds: 4.0, frame: 9 };
     let rect = [0.0, 0.0, W as f32, H as f32];
-    let passes = clouds.apply(&ctx.device, &mut enc, &colour_view, (W, H), &depth, 0, rect, camera, &look(), look().fallback_sun(), clock);
+    let passes = clouds.apply(&ctx.device, &mut enc, &colour_view, (W, H), &depth, 0, rect, camera, &look(), Sun::Fallback(look().fallback_sun()), clock);
     assert!(passes >= 3);
     ctx.queue.submit([enc.finish()]);
     read(ctx, &colour)
@@ -299,17 +300,49 @@ fn the_volumes_mip_levels_are_the_means_of_the_first() {
     }
 }
 
-/// Delta Halo's dome behind the preview, as display values, from the
-/// in-game frames (`~/Library/Caches/h2recomp/frames/2026-12-06-delta-rebake/`):
-/// a dark indigo overhead, darker towards the horizon and the mountains, no
-/// glow round the sun (Glamour draws that), and below the horizon a dark
-/// ground. A ridge stands against the sky up to about 7 degrees of
-/// elevation, 3000 units away. `w` by `h` RGBA8 texels seen by `camera`,
-/// and its W-buffer depth (`Depth16Unorm` texels: the ridge and the ground
-/// at their distance over `far`, the sky at 1).
-fn preview_sky(camera: &RenderCamera, w: u32, h: u32) -> (Vec<u8>, Vec<u8>) {
-    let (horizon, zenith, ground, rock) =
-        ([0.10f32, 0.10, 0.20], [0.18f32, 0.16, 0.30], [0.07f32, 0.07, 0.10], [0.09f32, 0.09, 0.12]);
+/// A plausible painted sky in Delta Halo's manner (display values), from
+/// the in-game frames (`~/Library/Caches/h2recomp/frames/2026-12-06-j22/`,
+/// `sky-noclouds.png`): a dusky indigo dome, lighter and warmer towards the
+/// horizon on the sun's side (the painted glow, brightest round the sun),
+/// and painted mountains along the horizon up to about 9 degrees, hazed
+/// into the dome, with a dark ground below. Along world direction `dir`,
+/// for the sun towards `sun`.
+fn painted_sky(dir: [f32; 3], sun: [f32; 3]) -> [f32; 3] {
+    let (horizon, zenith, ground) = ([0.24f32, 0.2, 0.32], [0.17f32, 0.16, 0.29], [0.07f32, 0.07, 0.1]);
+    let (glow, haze_peak) = ([0.62f32, 0.42, 0.36], [0.36f32, 0.28, 0.36]);
+    let up = dir[2];
+    if up < -0.02 {
+        return ground;
+    }
+    let elevation = up.max(0.0).asin().to_degrees();
+    let az = dir[1].atan2(dir[0]);
+    let t = up.max(0.0).sqrt();
+    let dome: [f32; 3] = std::array::from_fn(|i| horizon[i] + (zenith[i] - horizon[i]) * t);
+    // The glow: round the sun's azimuth, low, broad.
+    let flat = (sun[0] * sun[0] + sun[1] * sun[1]).sqrt().max(1e-5);
+    let side = ((dir[0] * sun[0] + dir[1] * sun[1]) / flat / (1.0 - up * up).max(1e-5).sqrt()).max(0.0);
+    let toward = (dir[0] * sun[0] + dir[1] * sun[1] + dir[2] * sun[2]).max(0.0);
+    let low = (1.0 - up.max(0.0)).powf(6.0);
+    let g = 0.55 * side.powf(3.0) * low + 0.6 * toward.powf(24.0);
+    let mut c: [f32; 3] = std::array::from_fn(|i| dome[i] + (glow[i] - dome[i]) * g.min(1.0));
+    // Painted mountains: darker, bluer, hazed towards the horizon's colour
+    // at their feet, up to about 9 degrees.
+    let peaks = 4.5 + 2.6 * (az * 2.0 + 0.7).sin() + 1.4 * (az * 5.0 + 2.1).sin() + 0.5 * (az * 13.0).sin();
+    if elevation < peaks {
+        let feet = 1.0 - (elevation / peaks.max(0.1)).clamp(0.0, 1.0);
+        let rock = [0.15f32, 0.14, 0.24];
+        c = std::array::from_fn(|i| rock[i] + (haze_peak[i] - rock[i]) * 0.6 * feet + 0.15 * g * (glow[i] - rock[i]));
+    }
+    c
+}
+
+/// The preview's background seen by `camera`, `w` by `h` RGBA8 texels: the
+/// painted sky ([`painted_sky`]) for the sun towards `sun`, and a ridge of
+/// real ground standing against it up to about 7 degrees of elevation,
+/// 3000 units away; and its W-buffer depth (`Depth16Unorm` texels: the
+/// ridge and the ground at their distance over `far`, the sky at 1).
+fn preview_sky(camera: &RenderCamera, w: u32, h: u32, sun: [f32; 3]) -> (Vec<u8>, Vec<u8>) {
+    let (ground, rock) = ([0.07f32, 0.07, 0.10], [0.09f32, 0.09, 0.12]);
     const RIDGE: f32 = 3000.0;
     let mut colour = Vec::with_capacity((w * h * 4) as usize);
     let mut depth = Vec::with_capacity((w * h * 2) as usize);
@@ -337,8 +370,7 @@ fn preview_sky(camera: &RenderCamera, w: u32, h: u32) -> (Vec<u8>, Vec<u8>) {
             } else if elevation < ridge {
                 (rock, stored(along(RIDGE)))
             } else {
-                let t = up.max(0.0).sqrt();
-                (std::array::from_fn(|i| horizon[i] + (zenith[i] - horizon[i]) * t), u16::MAX)
+                (painted_sky(dir, sun), u16::MAX)
             };
             colour.extend(c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8));
             colour.push(255);
@@ -346,6 +378,94 @@ fn preview_sky(camera: &RenderCamera, w: u32, h: u32) -> (Vec<u8>, Vec<u8>) {
         }
     }
     (colour, depth)
+}
+
+/// The world direction of texel `(x, y)` of face `face` of a cube `n`
+/// texels a side, whose faces are drawn with world z turned (the frame
+/// graph's face cameras): the cube's own direction (+x, -x, +y, -y, +z, -z
+/// faces, rows down) with z turned.
+fn cube_texel_dir(face: u32, x: u32, y: u32, n: u32) -> [f32; 3] {
+    let s = 2.0 * (x as f32 + 0.5) / n as f32 - 1.0;
+    let t = 2.0 * (y as f32 + 0.5) / n as f32 - 1.0;
+    let c = match face {
+        0 => [1.0, -t, -s],
+        1 => [-1.0, -t, s],
+        2 => [s, 1.0, t],
+        3 => [s, -1.0, -t],
+        4 => [s, -t, 1.0],
+        _ => [-s, -t, -1.0],
+    };
+    let l = (c[0] * c[0] + c[1] * c[1] + c[2] * c[2]).sqrt();
+    [c[0] / l, c[1] / l, -c[2] / l]
+}
+
+/// Fills `clouds`'s sky cube from `sky` (a display colour per world
+/// direction) as the frame graph's sky draw would, then its levels and
+/// numbers.
+fn fill_sky_cube(ctx: &gfx::GfxContext, clouds: &mut Clouds, sky: impl Fn([f32; 3]) -> [f32; 3]) {
+    let cube = clouds.sky_cube(&ctx.device);
+    for face in 0..6 {
+        let mut texels = Vec::with_capacity((SKY_SIZE * SKY_SIZE * 4) as usize);
+        for y in 0..SKY_SIZE {
+            for x in 0..SKY_SIZE {
+                let c = sky(cube_texel_dir(face, x, y, SKY_SIZE));
+                texels.extend(c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8));
+                texels.push(255);
+            }
+        }
+        cube.write_face(&ctx.queue, face, &texels);
+    }
+    let mut enc = ctx.device.create_command_encoder(&Default::default());
+    assert_eq!(cube.finish(&ctx.device, &mut enc), SKY_PASSES);
+    ctx.queue.submit([enc.finish()]);
+}
+
+/// The sky cube's numbers the GPU made (`light::SkyStats`'s sixteen floats).
+fn read_stats(ctx: &gfx::GfxContext, clouds: &mut Clouds) -> [f32; 16] {
+    let buffer = ctx.device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: 64,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut enc = ctx.device.create_command_encoder(&Default::default());
+    enc.copy_buffer_to_buffer(clouds.sky_cube(&ctx.device).stats(), 0, &buffer, 0, 64u64);
+    ctx.queue.submit([enc.finish()]);
+    buffer.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+    ctx.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    let bytes = buffer.slice(..).get_mapped_range().unwrap().to_vec();
+    std::array::from_fn(|i| f32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap()))
+}
+
+/// The sky cube's numbers on the GPU (from its blurred level) are the
+/// CPU's twin's on the painted sky itself, within the blur: the sun found
+/// at the glow (so the faces' directions and the z turn agree), the peak,
+/// the dome's light and a held sky; a black cube holds none.
+#[test]
+fn the_sky_cubes_numbers_are_the_cpus() {
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("no wgpu adapter; skipping");
+        return;
+    };
+    let sun = {
+        let (a, e) = (2.1f32, 12f32.to_radians());
+        [e.cos() * a.cos(), e.cos() * a.sin(), e.sin()]
+    };
+    let mut clouds = Clouds::new(&ctx.device);
+    fill_sky_cube(&ctx, &mut clouds, |d| painted_sky(d, sun));
+    let gpu = read_stats(&ctx, &mut clouds);
+    let cpu = light::sky_stats(|d| painted_sky(d, sun));
+    assert_eq!(gpu[7], 1.0, "a sky is held: {gpu:?}");
+    let (ga, ca) = (gpu[9].atan2(gpu[8]), cpu.sun[1].atan2(cpu.sun[0]));
+    assert!((ga - ca).abs() < 0.2, "the sun's azimuth: GPU {ga}, CPU {ca}");
+    assert!((ga - 2.1).abs() < 0.25, "at the glow: {ga}");
+    assert!((gpu[3] - cpu.peak).abs() < 0.35 * cpu.peak, "the peak: GPU {}, CPU {}", gpu[3], cpu.peak);
+    for k in 0..3 {
+        assert!((gpu[k] - cpu.ambient[k]).abs() < 0.3 * cpu.ambient[k], "the sky's light: GPU {:?}, CPU {:?}", &gpu[..3], cpu.ambient);
+    }
+    let mut black = Clouds::new(&ctx.device);
+    fill_sky_cube(&ctx, &mut black, |_| [0.0; 3]);
+    assert_eq!(read_stats(&ctx, &mut black)[7], 0.0, "a black cube holds no sky");
 }
 
 /// Where the sun lies on `camera`'s target, its uv (y down), when it is in
@@ -371,7 +491,8 @@ struct Shot {
 /// writes, at 2560x1662 (`CLOUDS_PREVIEW_SIZE=WxH` to change it), RGBA8
 /// rows top-down, for five views from 20 units above the ground at a 70
 /// degree field of view (`horizon`, `level`, `up`, `into-sun`, `away`):
-/// `<view>-sky.rgba`, the dome and the ridge alone (`preview_sky`);
+/// `<view>-sky.rgba`, the painted sky and the ridge alone (`preview_sky`,
+/// the sky cube filled from the same painted sky);
 /// `<view>.rgba`, the clouds over it; `<view>-glamour.rgba`, that through
 /// Glamour (bloom, the sun's glare and the grade, as the game draws it).
 /// Then `seq-00` to `seq-07`, through Glamour: the camera yawing 6 degrees
@@ -468,9 +589,10 @@ fn preview_frames() {
     // frames, keeping the clouds and the Glamour frame of each.
     let mut run = |shots: &[Shot], settle: u32, keep_plain: bool| {
         let mut clouds = Clouds::new(&ctx.device);
+        fill_sky_cube(&ctx, &mut clouds, |d| painted_sky(d, sun));
         let mut frame = 0u32;
         for shot in shots {
-            let (background, stored) = preview_sky(&shot.camera, w, h);
+            let (background, stored) = preview_sky(&shot.camera, w, h, sun);
             if keep_plain {
                 std::fs::write(std::path::Path::new(&out).join(format!("{}-sky.rgba", shot.name)), &background).unwrap();
             }
@@ -490,7 +612,9 @@ fn preview_frames() {
                 );
                 let mut enc = ctx.device.create_command_encoder(&Default::default());
                 let clock = Clock { seconds: shot.seconds, frame };
-                clouds.apply(&ctx.device, &mut enc, &scene.view, (w, h), &depth, 0, rect, &shot.camera, &look, sun, clock);
+                // The sun is the cube's glow's, as in a game without the
+                // Dynamic lighting.
+                clouds.apply(&ctx.device, &mut enc, &scene.view, (w, h), &depth, 0, rect, &shot.camera, &look, Sun::Fallback(sun), clock);
                 ctx.queue.submit([enc.finish()]);
                 frame += 1;
             }

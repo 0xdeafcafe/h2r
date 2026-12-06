@@ -301,6 +301,7 @@ in-flight GPU work, and heap pages the allocator keeps for reuse.
 | `native.map_retired_payloads` | Detached native payloads queued for or being destroyed by the retirement worker |
 | `native.decoded_image_bytes` | Capacity of shared native RGBA, mip and BC payloads, counted once per allocation |
 | `native.light_model_entries` | Models retained for standalone light and shadow passes |
+| `native.light_stage_texture_bytes` | GPU bytes of the light passes' pooled stage textures, one per image (`light_stage_pool`) |
 | `native.world_cpu_geometry_bytes`, `native.object_geometry_buffer_bytes` | Retained world vertex/index vector capacity and live object vertex/index buffer size |
 | `native.object_programs`, `native.object_program_wgsl_bytes` | Object material programs alive, and the distinct WGSL source bytes they share |
 | `native.sun_caster_model_bytes` | CPU vertex and index capacity of the sun-shadow caster models, one per render model |

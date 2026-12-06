@@ -696,6 +696,12 @@ impl QuadDrawer {
         depth: Option<QuadDepth<'_>>,
         stages: [Option<&wgpu::TextureView>; 4],
     ) -> Result<Option<QuadCommand>, &'static str> {
+        // Every vertex sits at the uniform's z, in [0, 1] (the fog's
+        // reference is 1 at the clip far): depth is clamped, not clipped,
+        // where the device can, so no fragment interpolated an ulp past the
+        // far plane drops out (docs/formats/shaders/shaders.md, "Position
+        // fixup").
+        let raster = PostRaster { depth_clamp: true, ..raster };
         let depth_key = match depth {
             None => None,
             Some(d) => {

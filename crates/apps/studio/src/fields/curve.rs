@@ -12,15 +12,16 @@
 //! ported), sampled over the input's `[0, 1]`; the agent API's
 //! `function.sample` (api/curves.rs) reads the same values.
 
+use crate::ui::controls;
 use std::sync::Arc;
 
-use dear_imgui_rs::{Drag, Key, Ui, WindowFlags};
+use dear_imgui_rs::{Key, Ui, WindowFlags};
 use map::TagId;
 use serde_json::{Value, json};
 use tags::effects::function::{Function, FunctionType, Set, Tables};
 use tags::registry::{Field, Layout};
 
-use super::{Cx, PanelState, Row, fmt_f, write_action};
+use super::{Cx, PanelState, Row, write_action};
 use crate::app::{Action, TagAction, TagDoc};
 use crate::theme;
 
@@ -303,7 +304,7 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, at: u32, layout: &Arc<Layout>, r: &Row, f
     plot(ui, origin, ROW_PLOT, &f, blend, ROW_COLUMNS);
     cx.hover(at, layout, r);
     ui.same_line();
-    if ui.small_button("Edit curve...##curve") {
+    if controls::ghost(ui, "Edit curve...", "curve") {
         cx.st.curve = Some(Open::new(cx.tag, r.address, r.field, layout, &r.label));
     }
     cx.tail(r);
@@ -429,7 +430,7 @@ fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>) -> 
         ui.same_line();
         ui.set_next_item_width(PLOT[0] * 0.5);
         ui.slider_config("##blend", 0.0, 1.0)
-            .display_format(fmt_f("%.2f"))
+            .display_format(dear_imgui_rs::NumericFormat::<f32>::new("%.2f").expect("a valid float format"))
             .build(&mut open.blend);
     }
 
@@ -443,7 +444,7 @@ fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>) -> 
     ui.same_line();
     let off = ui.begin_disabled_with_cond(read_only);
     let mut ranged = f.is_ranged();
-    if ui.checkbox("Ranged##ranged", &mut ranged) {
+    if theme::checkbox(ui, &"Ranged##ranged", &mut ranged) {
         let mut next = f.clone();
         next.flags = (next.flags & !1) | u8::from(ranged);
         write(actions, open, start, &next);
@@ -536,10 +537,7 @@ fn handle(
 ) {
     let mut x = v;
     let off = ui.begin_disabled_with_cond(read_only);
-    if Drag::<f32, _>::new(id)
-        .speed(0.01)
-        .display_format(fmt_f("%.4f"))
-        .build(ui, &mut x)
+    if theme::number_f32(ui, id, &mut x, 96.0, 0.01, 4)
     {
         let mut next = f.clone();
         if let Some(mut values) = next.set_values(set) {
@@ -569,10 +567,7 @@ fn header(
 ) {
     let mut x = v;
     let off = ui.begin_disabled_with_cond(read_only);
-    if Drag::<f32, _>::new(id)
-        .speed(0.01)
-        .display_format(fmt_f("%.3f"))
-        .build(ui, &mut x)
+    if theme::number_f32(ui, id, &mut x, 96.0, 0.01, 3)
     {
         let mut next = f.clone();
         put(&mut next, x);

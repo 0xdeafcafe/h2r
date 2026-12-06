@@ -193,7 +193,7 @@ fn transport(ui: &Ui, app: &App, tool: &CinematicsTool, actions: &mut Vec<Action
     ui.same_line();
     let mut look = tool.look_through;
     let disabled = ui.begin_disabled_with_cond(!app.cinematic_can_look() && !look);
-    if ui.checkbox(format!("{} Look through##cine-look", icon::EYE), &mut look) {
+    if theme::checkbox(ui, &format!("{} Look through##cine-look", icon::EYE), &mut look) {
         actions.push(Action::Cinematic(CinematicAction::LookThrough(look)));
     }
     ui.set_item_tooltip(
@@ -217,7 +217,7 @@ fn transport(ui: &Ui, app: &App, tool: &CinematicsTool, actions: &mut Vec<Action
     disabled.end();
     ui.same_line();
     let mut shown = !tool.hide_points;
-    if ui.checkbox("In viewport##cine-points", &mut shown) {
+    if theme::checkbox(ui, &"In viewport##cine-points", &mut shown) {
         actions.push(Action::Cinematic(CinematicAction::ShowPoints(shown)));
     }
     ui.set_item_tooltip(

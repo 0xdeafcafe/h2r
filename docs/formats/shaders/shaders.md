@@ -125,7 +125,8 @@ x, y  ← trunc(x·16)/16, trunc(y·16)/16      (rasterizer keeps 4 fractional b
                                              not at a render scale: high-resolution.md)
 w     ← clamp_away(w)                       (as rcc: never 0 or inf)
 ndc   = (2x/W − 1,  1 − 2y/H,  z/Zmax)      (wgpu y is up; NV2A window y is down)
-        z/Zmax held to 1 when z <= Zmax,    (the depth clip range is inclusive)
+        z/Zmax held to at most 1 − 2^-20    (the depth clip range is inclusive;
+        when z <= Zmax,                      the host clips per fragment)
         and to at least 1 + 2^-23 when z > Zmax
 clip  = (ndc·w, w)                          (the GPU's divide by w restores the window position)
 ```
@@ -134,10 +135,10 @@ clip  = (ndc·w, w)                          (the GPU's divide by w restores the
 
 - **Window mapping.** Window coordinates map one-to-one onto wgpu framebuffer coordinates, pixel centres included, so half-pixel offsets in the game's offset constant are preserved. A higher host resolution only changes the wgpu viewport. Window-space y is preserved, so winding in the framebuffer matches the guest, and front-face and cull state come from the guest unchanged. The `render` test checks that guest screen row 0 is the top row.
 - **Inclusive depth clip.** The NV2A clips depth against `[CLIP_MIN, CLIP_MAX]` inclusively (xemu discards only when `z < clipRange.z || clipRange.w < z`, in `glsl/psh.c`), and D3D sets the clip max to the depth full scale. So z exactly at `Zmax` is inside. The main menu's blue tint draws its quad at z = w = 0xFFFFFF, the D24 maximum.
-- **Why z is clamped to 1.** On Metal `z / Zmax` divides through a reciprocal, and 0xFFFFFF / 0xFFFFFF comes out just above 1, which clipped the tint quad. The fixup clamps to 1 whenever `z <= Zmax`; since `1·w` is exact, clip z equals w.
+- **Why z is held below 1.** On Metal `z / Zmax` divides through a reciprocal, and 0xFFFFFF / 0xFFFFFF comes out just above 1, which clipped the tint quad. Holding z at 1 is not enough either: the host clips each fragment's interpolated depth, not only the vertices, and a quad with every vertex at clip z = w interpolates to 1 plus an ulp on some pixels. On Apple GPUs those pixels form a 32x32 tile pattern in one of the quad's two triangles (the triangle whose barycentrics round up): a full-screen pass at 4x left a seam every 8 guest pixels to the right of the strip's diagonal (Delta Halo's sky, lab job 0022). So an in-range z is held at most `1 − 2^-20` of w (`vsh::interp::FAR_HOLD`, `XVS_FAR_HOLD`), 16 ulps inside. A Z-buffered draw at the maximum stores that held value, folding the last 16 D24 steps into one; a W-buffered draw stores w, and its z (`a (w − lo)`, held the same way for `w <= hi`) only clips. The native post's own quads (`glow::QuadDrawer`: the fog strip at its reference 1, the glow) draw with depth clamped instead of clipped where the device can (`DEPTH_CLIP_CONTROL`); their z is a uniform in `[0, 1]`.
 - **Why z past `Zmax` is raised.** The division can round the next float above `Zmax` down to exactly 1 (D16: 65535.0039 / 65535), so z past `Zmax` is raised to at least the float after 1, and `(1 + 2^-23)·w` is always above w. The test compares bit patterns (`Zmax` is positive, so integer order is float order), because Metal's fast math folded a float comparison into a plain `min(z/Zmax, 1)`.
 - **Still clipped.** Anything past `Zmax`, and anything below 0.
-- **Test.** `quad_at_exactly_z_max_is_not_clipped` (`tests/render.rs`) draws quads at z = 0, exactly `Zmax`, the next float above it, a few ulps past it, 1.5·`Zmax` and −1, for D24, D16 and float depth, with w = 1 and w = z.
+- **Tests.** `quad_at_exactly_z_max_is_not_clipped` (`tests/render.rs`) draws quads at z = 0, exactly `Zmax`, the next float above it, a few ulps past it, 1.5·`Zmax` and −1, for D24, D16 and float depth, with w = 1 and w = z. `a_screen_quad_on_the_far_plane_keeps_every_pixel` draws one at exactly `Zmax` over a 2560x1664 target and counts every pixel.
 - **Clip range without W-buffering.** It is taken as `[0, Zmax]`. The `CLIP_MIN`/`CLIP_MAX` the game pushes (`d3d::hw::HwState`) apply only to w when W-buffered, and the NV2A's clamp mode (`ZCLAMP_EN`) is not applied to Z-buffered draws, where out-of-range z is clamped instead of culled.
 
 ### W-buffering

@@ -625,7 +625,12 @@ pub fn chip(ui: &Ui, colour: [f32; 4], text: &str, id: &str) -> bool {
 
 #[cfg(feature = "native")]
 pub fn link_badge(ui: &Ui, tone: LinkTone, text: &str) {
-    let colour = link_colour(tone);
+    badge(ui, link_colour(tone), text);
+}
+
+/// A badge at the cursor: h 18, the tone at 14 % with its text in the
+/// tone, caption font. It takes its place in the layout as a dummy.
+pub fn badge(ui: &Ui, colour: [f32; 4], text: &str) {
     let [x, y] = ui.cursor_screen_pos();
     let size = [caption_width(ui, text) + 2.0 * BADGE_PAD, BADGE_H];
     let dl = paint();

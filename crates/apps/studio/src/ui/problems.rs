@@ -5,7 +5,7 @@
 //! double-click on a row, or **Open** in its menu, opens what it is about
 //! ([`Action::OpenProblem`]): the tag with the field shown, the package in
 //! the browser, or the tool that holds the screen or the HUD.
-use dear_imgui_rs::{MouseButton, TableColumnFlags, TableColumnWidth, TableFlags, Ui};
+use dear_imgui_rs::{MouseButton, TableColumnFlags, TableColumnWidth, Ui};
 
 use crate::api::checks::Severity;
 use crate::app::problems::{SOURCES, source_label};
@@ -112,8 +112,7 @@ pub fn draw(ui: &Ui, app: &App, st: &mut ProblemsUi, actions: &mut Vec<Action>) 
             return;
         }
         // Severity, Source, Message (fitted, whole on hover), Where. Rows are 24 pt.
-        // LANE-B2: `theme::table_flags()` is the table's look.
-        let flags = TableFlags::ROW_BG | TableFlags::BORDERS_INNER_V;
+        let flags = crate::theme::table_flags();
         let Some(_table) = ui.begin_table_with_flags("##problems-table", 4, flags) else {
             return;
         };

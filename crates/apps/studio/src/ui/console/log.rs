@@ -90,7 +90,7 @@ impl Stream {
         ui.text(format!("{label}  ·  {state}{elapsed}"));
         if state == "running" {
             ui.same_line();
-            if ui.small_button("Stop")
+            if crate::ui::controls::ghost(ui, "Stop", "stop")
                 && let Err(why) = app.jobs.stop(id)
             {
                 self.error = Some(why);
@@ -99,7 +99,7 @@ impl Stream {
         let mut resume = false;
         if self.saved.is_some() {
             ui.same_line();
-            if ui.small_button("Show recent output") {
+            if crate::ui::controls::ghost(ui, "Show recent output", "show-recent-output") {
                 self.saved = None;
                 self.highlight = None;
                 resume = true;
@@ -107,7 +107,7 @@ impl Stream {
         }
         let displayed = self.saved.as_deref().unwrap_or(&self.lines);
         ui.same_line();
-        if ui.small_button("Copy") {
+        if crate::ui::controls::ghost(ui, "Copy", "copy") {
             let text = displayed
                 .iter()
                 .filter_map(|row| row["text"].as_str())
@@ -153,7 +153,7 @@ impl Stream {
                     let colour = if lit { theme::ACCENT } else { tone };
                     // A row is 22 pt: the time since the job began (44 pt, right
                     // aligned), a 16 pt glyph in the stream's tone, then the text,
-                    // fitted, whole on hover. LANE-B2: `theme::faint` for the time.
+                    // fitted, whole on hover.
                     let secs = line["at"].as_u64().unwrap_or(started).saturating_sub(started) / 1000;
                     let time = format!("{}:{:02}", secs / 60, secs % 60);
                     let text = line["text"].as_str().unwrap_or_default();
@@ -169,7 +169,7 @@ impl Stream {
                             .filled(true)
                             .build();
                     }
-                    dl.add_text([origin[0] + TIME - ui.calc_text_size(&time)[0], y], theme::DIM, &time);
+                    dl.add_text([origin[0] + TIME - ui.calc_text_size(&time)[0], y], theme::FAINT, &time);
                     dl.add_text([origin[0] + TIME + 6.0, y], colour, glyph);
                     dl.add_text([origin[0] + TIME + GLYPH + 8.0, y], colour, &shown);
                     if hovered && shown != text {
