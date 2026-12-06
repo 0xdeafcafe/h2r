@@ -580,7 +580,10 @@ fn body_view() {
     let short = tag.rsplit('\\').next().unwrap();
     let (mut map, files) = open_disc(name);
     let mut raw = Raw(files);
-    let id = map.tags().iter().find(|t| t.group.0 == *b"mode" && t.location.is_some() && t.name.as_deref() == Some(tag)).map(|t| t.id).unwrap();
+    let Some(id) = map.tags().iter().find(|t| t.group.0 == *b"mode" && t.location.is_some() && t.name.as_deref() == Some(tag)).map(|t| t.id) else {
+        let names: Vec<_> = map.tags().iter().filter(|t| t.group.0 == *b"mode" && t.location.is_some()).filter_map(|t| t.name.clone()).filter(|n| n.contains("characters")).collect();
+        panic!("no render model {tag} on {name}; character models: {names:?}");
+    };
     let geometry = RenderModelGeometry::read_in(&mut map, id, &mut raw, None).unwrap();
     let mut rig = body_rig(&geometry).unwrap();
     BodyDrops::new(&rig, &geometry).set_cells(&mut rig, &geometry);
