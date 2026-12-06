@@ -3761,6 +3761,11 @@ impl ProgramSet {
         }
     }
 
+    /// The level's bound Halo 3 looks, when it has any.
+    pub(crate) fn h3_mut(&mut self) -> Option<&mut crate::h3::world::H3World> {
+        self.h3.as_mut()
+    }
+
     /// Whether `material` draws as a family look (Halo 1's or Halo 3's),
     /// which keeps no program state.
     pub fn has_family(&self, material: u16) -> bool {

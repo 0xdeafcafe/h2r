@@ -21,6 +21,7 @@ pub(super) use view::{active_group, rect_camera};
 pub(super) use view::published_lightmap;
 use view::SceneView;
 pub(crate) use viewmodels::{append as append_viewmodels, own_body_wanted, refuse_own_body, refuse_own_body_model};
+pub use viewmodels::{FirstPersonNative, take_first_person_natives};
 pub use explain::{NoRecords, ObjectFacts, SCENE_LIGHT_WORDS, object_facts, scene_lights, why_no_records};
 pub use light_pass::{SAMPLE_FRAME_DEPTH, sample_first_person, sample_roots};
 

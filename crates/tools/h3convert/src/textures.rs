@@ -1,5 +1,5 @@
 //! The texture pack of a structure BSP: the maps its native Halo 3
-//! materials read, out of the map (docs/tools/h3/materials.md, "The
+//! materials and the level's object materials read, out of the map (docs/tools/h3/materials.md, "The
 //! texture pack").
 //!
 //! | Halo 3 image 0 | Pack |
@@ -51,11 +51,22 @@ pub fn curve(raw: u8) -> (Curve, Option<&'static str>) {
     }
 }
 
-/// The maps of `bsp`'s render methods that the native family draws, in
-/// path order: every bitmap [`shader::stored`] names.
-pub fn map_paths<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize) -> Result<BTreeMap<String, Vec<String>>> {
+/// The maps of `bsp`'s render methods that the native family draws, and
+/// of the render methods named `objects` (the level's object models'
+/// materials, [`shader::find`]; one not in the map is skipped), in path
+/// order: every bitmap [`shader::stored`] names.
+pub fn map_paths<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, objects: &[String]) -> Result<BTreeMap<String, Vec<String>>> {
     let mut by_path: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for (name, id) in crate::structure::render_methods(set, bsp)? {
+    let mut methods = crate::structure::render_methods(set, bsp)?;
+    for name in objects {
+        if methods.iter().any(|(n, _)| n.eq_ignore_ascii_case(name)) {
+            continue;
+        }
+        if let Some(id) = shader::find(&set.main, name) {
+            methods.push((name.clone(), id));
+        }
+    }
+    for (name, id) in methods {
         let Ok(family) = shader::family_of(&mut set.main, id) else { continue };
         let rm = shader::read(&mut set.main, id)?;
         let s = shader::stored(family, &rm.picks, &rm.params, Chart::None);
@@ -108,11 +119,13 @@ pub fn texture<R: Read + Seek>(set: &mut MapSet<R>, pages: &mut Pages, path: &st
 }
 
 /// The texture pack of structure BSP `bsp`, whose structure checksum is
-/// `checksum`.
-pub fn pack<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, checksum: u32) -> Result<Packed> {
+/// `checksum`: its native materials' maps and those of the render methods
+/// `objects` names (the level's object materials, drawn while the BSP is
+/// loaded; docs/tools/h3/materials.md, "Object materials").
+pub fn pack<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, checksum: u32, objects: &[String]) -> Result<Packed> {
     let mut out = Packed { pack: Pack { structure_checksum: checksum, textures: Vec::new() }, ..Default::default() };
     let mut pages = Pages::default();
-    for (path, users) in map_paths(set, bsp)? {
+    for (path, users) in map_paths(set, bsp, objects)? {
         match texture(set, &mut pages, &path) {
             Ok((t, source, loss)) => {
                 if let Some(why) = loss {

@@ -27,7 +27,7 @@ flowchart LR
 | `bloc` with collision | `bloc` | type 11; `hlmt` names a `phmo` built from its collision ([Crates](#crates)) |
 | `bloc` without | `scen` | render model only |
 | `hlmt` | `hlmt` | render and collision model, a crate's physics at `+0x20`, nodes from the render model, regions matched to collision regions by name (physics region and permutation 0), one material per collision material at `+0x58` |
-| `mode` | `mode` | nodes, regions, permutations, markers, one section per permutation, materials naming placeholder keys |
+| `mode` | `mode` | nodes, regions, permutations, markers, one section per permutation, materials naming `halo3\<rm path>@none.rmsh` where a native family covers the render method ([materials.md](materials.md), "Object materials"), a placeholder `shad` otherwise |
 | `coll` | `coll` | materials, regions, permutations, BSPs (`collision::decode_counted`), pathfinding spheres, nodes; a scenery's BSPs each get a BSP physics slot (`h1convert::bsp_physics::slot`) |
 | `skies` block's `scen` | `sky ` at its path | render model as strips at `<mode path>_strips`, scale 1, camera translation scale 0, authored fallback colour |
 

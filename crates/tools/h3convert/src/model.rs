@@ -13,7 +13,7 @@
 //! | region permutation: `mesh_index`, `mesh_count` meshes | one section (all six detail levels); a permutation past one section's 65,535 vertices or indices continues in extra regions `<region>_<permutation>_<k>` |
 //! | mesh part: material, triangles (list or strip, decoded by [`crate::geometry`]) | a part of the section with its own vertices, every vertex bound to the mesh's rigid node, or a skinned vertex to its up to four nodes and weights ([`to_halo1_skinned`]) |
 //! | marker group and markers | marker group and markers |
-//! | material: `render_method` | material: `Ref(<prefix><render method path>.shad)`, the placeholder the material slice resolves |
+//! | material: `render_method` | material: `Ref(<prefix><render method path>@none.rmsh)`, the stored Halo 3 shader, where a native family draws the method (`crate::shader::family_of`); else `Ref(<prefix><render method path>.shad)`, the placeholder |
 //!
 //! Triangles are put in Halo 2's winding as the structure's are: counter-
 //! clockwise about their first vertex's normal, decided once for the whole
@@ -97,7 +97,9 @@ pub struct MarkerGroup {
     pub markers: Vec<Marker>,
 }
 
-/// A material: the placeholder shader key and the render method's group.
+/// A material: its shader key (a stored Halo 3 shader's, group `rmsh`, for
+/// a render method a native family draws; else the placeholder's, group
+/// `shad`) and the render method's group.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Material {
     pub key: TagKey,
@@ -183,6 +185,7 @@ pub fn read<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, prefix: &str) -> Resu
         }
         out.markers.push(MarkerGroup { name: sid(m, g, "name")?, markers });
     }
+    let mut native = Vec::new();
     for mat in block(r, "materials")? {
         let rm = mat
             .tag_ref("render_method")
@@ -197,6 +200,17 @@ pub fn read<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, prefix: &str) -> Resu
             key: key(prefix, FourCC(*b"shad"), name),
             group: m.tag_group(rm.datum)?,
         });
+        native.push(rm.datum);
+    }
+    // A material a native family draws names its stored Halo 3 shader
+    // (`tags::h3_shader`) at its chart-less key; an object's parts are lit
+    // by the object's light probe, never a page (docs/tools/h3/materials.md,
+    // "Object materials").
+    for (mat, rm) in out.materials.iter_mut().zip(native) {
+        if crate::shader::family_of(&mut set.main, rm).is_ok() {
+            let name = mat.key.path.strip_prefix(prefix).unwrap_or(&mat.key.path).to_owned();
+            mat.key = crate::shader::chart_key(prefix, &name, crate::shader::Chart::None);
+        }
     }
     let instances = block(r, "instance_placements")?.len();
     if instances > 0 {

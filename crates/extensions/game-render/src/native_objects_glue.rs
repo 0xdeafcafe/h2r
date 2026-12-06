@@ -52,6 +52,9 @@ struct CpuModel {
     /// The parts whose material is a Halo 1 group, for the family's object
     /// pass (`native_render::h1::objects`).
     h1: Vec<native_render::h1::objects::PartInput>,
+    /// The parts whose material is a stored Halo 3 shader, for its
+    /// family's object pass (`native_render::h3::objects`).
+    h3: Vec<native_render::h3::objects::PartInput>,
 }
 
 #[derive(Clone, Copy)]
@@ -209,6 +212,9 @@ struct Models {
     /// The parts whose material is a Halo 1 group, drawn by the family's
     /// object pass (`native_render::h1::objects`, `frame.rs`).
     h1: native_render::h1::objects::Shared,
+    /// The parts whose material is a stored Halo 3 shader, drawn by its
+    /// family's object pass (`native_render::h3::objects`, `frame.rs`).
+    pub(crate) h3: native_render::h3::objects::Shared,
     /// Definition index to render-model datum, shared across definitions.
     index: HashMap<u16, u32>,
     /// The Dev view model, selected by the live scene records.
@@ -790,7 +796,8 @@ fn refresh_models(
         if !current() {
             return;
         }
-        let staged = (|| -> Result<(LitObjects, ModelCoverage, Vec<native_render::h1::objects::PartInput>), String> {
+        type Staged = (LitObjects, ModelCoverage, Vec<native_render::h1::objects::PartInput>, Vec<native_render::h3::objects::PartInput>);
+        let staged = (|| -> Result<Staged, String> {
             let (cpu, cover, _) = load_model(&mut opened, mode).map_err(|e| e.to_string())?;
             let mut staging = models
                 .lit
@@ -805,17 +812,24 @@ fn refresh_models(
             if !staging.add_model(&device, &queue, mode.0, cpu.lit) {
                 return Err("GPU refused the model's programs or textures".into());
             }
-            Ok((staging, cover, cpu.h1))
+            Ok((staging, cover, cpu.h1, cpu.h3))
         })();
         let why = match staged {
-            Ok((mut staging, mut cover, h1_parts)) => {
-                // The model's Halo 1 parts replace their old upload.
+            Ok((mut staging, mut cover, h1_parts, h3_parts)) => {
+                // The model's Halo 1 and Halo 3 parts replace their old upload.
                 {
                     let mut h1 = models.h1.lock().unwrap_or_else(|e| e.into_inner());
                     if let Some(objects) = h1.as_mut() {
                         objects.remove_model(mode.0);
                     }
                     let _ = upload_h1(&mut opened, &mut h1, &device, &queue, mode, h1_parts);
+                }
+                {
+                    let mut h3 = models.h3.lock().unwrap_or_else(|e| e.into_inner());
+                    if let Some(objects) = h3.as_mut() {
+                        objects.remove_model(mode.0);
+                    }
+                    let _ = upload_h3(&mut h3, &device, &queue, mode, h3_parts);
                 }
                 // The upload's writes land before the first draw of it.
                 queue.submit([]);
@@ -1805,6 +1819,7 @@ fn load_objects(
     let mut coverage = HashMap::<TagId, Result<ModelCoverage, String>>::new();
     let mut lit = None;
     let mut h1 = None;
+    let mut h3 = None;
     let mut refused = 0;
     let mut casters = CasterSet::default();
     let mut marker_variants = HashMap::new();
@@ -1830,7 +1845,7 @@ fn load_objects(
             // The geometry read for the first definition of a render model.
             let mut fresh = None;
             let cover = coverage.entry(mode).or_insert_with(|| {
-                let (cover, geo) = preload_model(&mut opened, (&mut lit, &mut h1), &device, &queue, mode, ahead.take(mode))?;
+                let (cover, geo) = preload_model(&mut opened, (&mut lit, &mut h1, &mut h3), &device, &queue, mode, ahead.take(mode))?;
                 fresh = Some(geo);
                 Ok(cover)
             }).as_ref().map_err(Clone::clone)?;
@@ -1855,7 +1870,7 @@ fn load_objects(
                     .filter(|twin| *twin != mode);
                 if let Some(twin) = twin {
                     let result = coverage.entry(twin).or_insert_with(|| {
-                        preload_model(&mut opened, (&mut lit, &mut h1), &device, &queue, twin, ahead.take(twin))
+                        preload_model(&mut opened, (&mut lit, &mut h1, &mut h3), &device, &queue, twin, ahead.take(twin))
                             .map(|(cover, _)| cover)
                     });
                     if result.is_ok() {
@@ -1890,6 +1905,7 @@ fn load_objects(
         retire: Some(retire),
         lit: Mutex::new(lit),
         h1: Arc::new(Mutex::new(h1)),
+        h3: Arc::new(Mutex::new(h3)),
         coverage: RwLock::new(coverage.into_iter().filter_map(|(mode, result)| Some((mode, result.ok()?))).collect()),
         index,
         dev_models,
@@ -2404,7 +2420,7 @@ impl LoadAhead {
 /// else read here.
 fn preload_model(
     opened: &mut Opened,
-    (lit, h1): (&mut Option<LitObjects>, &mut Option<H1Objects>),
+    (lit, h1, h3): (&mut Option<LitObjects>, &mut Option<H1Objects>, &mut Option<native_render::h3::objects::H3Objects>),
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     mode: TagId,
@@ -2418,19 +2434,49 @@ fn preload_model(
     if let Some(texture) = &cpu.normalization {
         lit.set_normalization(device, queue, texture);
     }
-    // A model of Halo 1 parts alone has no object programs to add.
-    let programs = cpu.h1.is_empty() || !cpu.lit.is_empty();
+    // A model of Halo 1 or Halo 3 parts alone has no object programs to add.
+    let programs = (cpu.h1.is_empty() && cpu.h3.is_empty()) || !cpu.lit.is_empty();
     if programs && (!lit.add_model(device, queue, mode.0, cpu.lit) || !lit.has(mode.0)) {
         return Err("GPU refused the model's programs or textures".into());
     }
     // Each part that did not upload is named; a model with nothing else
     // to draw is refused.
-    if let Err(why) = upload_h1(opened, h1, device, queue, mode, cpu.h1)
-        && !programs
-    {
-        return Err(why);
+    let (had_h1, had_h3) = (!cpu.h1.is_empty(), !cpu.h3.is_empty());
+    let h1_uploaded = upload_h1(opened, h1, device, queue, mode, cpu.h1);
+    let h3_uploaded = upload_h3(h3, device, queue, mode, cpu.h3);
+    if !programs && !((had_h1 && h1_uploaded.is_ok()) || (had_h3 && h3_uploaded.is_ok())) {
+        let whys: Vec<String> = [h1_uploaded.err(), h3_uploaded.err()].into_iter().flatten().collect();
+        return Err(whys.join("; "));
     }
     Ok((cover, geometry))
+}
+
+/// Uploads model `mode`'s Halo 3 parts to the family's object pass
+/// (`native_render::h3::objects`); their maps are the level's texture
+/// pack's, bound at their first draw. A part that does not upload is named
+/// in the log and draws nothing; a model none of whose Halo 3 parts
+/// upload, and which has no other part, is refused.
+fn upload_h3(
+    h3: &mut Option<native_render::h3::objects::H3Objects>,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    mode: TagId,
+    parts: Vec<native_render::h3::objects::PartInput>,
+) -> Result<(), String> {
+    if parts.is_empty() {
+        return Ok(());
+    }
+    let objects = h3.get_or_insert_with(|| native_render::h3::objects::H3Objects::new(device, queue));
+    objects.remove_model(mode.0);
+    let count = parts.len();
+    let refused = objects.add_model(queue, mode.0, parts);
+    for why in &refused {
+        logging::warn!(target: "native_objects", "halo 3 part not drawn: {why}");
+    }
+    if refused.len() == count {
+        return Err(format!("none of its {count} halo 3 parts uploaded"));
+    }
+    Ok(())
 }
 
 /// Uploads model `mode`'s Halo 1 parts to the family's object pass
@@ -2490,8 +2536,10 @@ fn load_model_tinted(
     let geo = RenderModelGeometry::read_in(&mut o.map, mode, &mut o.raw, Some(&o.ctx.meta))?;
     let mut materials = HashMap::new();
     let mut material_errors = Vec::new();
-    // The materials whose shader is a Halo 1 group, with their looks.
+    // The materials whose shader is a Halo 1 group, with their looks, and
+    // those whose shader is a stored Halo 3 one.
     let mut h1_looks = HashMap::new();
+    let mut h3_looks = HashMap::new();
     let mut reflective = false;
     let default_texture = o.lib.rasterizer_datum(tags::material::RASTERIZER_DEFAULT);
     for (index, m) in geo.materials.iter().enumerate() {
@@ -2504,6 +2552,18 @@ fn load_model_tinted(
         // translated material and never read as a `shad`.
         if let Some(look) = native_render::object_program::h1_look(&o.lib, m.shader.id, false) {
             h1_looks.insert(index as u16, look);
+            continue;
+        }
+        // A stored Halo 3 shader by its group alone (docs/tools/h3/materials.md,
+        // "Object materials"): drawn by its family's object pass, never
+        // read as a `shad`.
+        if let Some(look) = h3_look(&o.lib, m.shader.id) {
+            match look {
+                Ok(look) => {
+                    h3_looks.insert(index as u16, look);
+                }
+                Err(why) => material_errors.push(format!("material {index}: {why}")),
+            }
             continue;
         }
         let result = o
@@ -2530,15 +2590,18 @@ fn load_model_tinted(
     }
     let build = lit_parts(o, &geo, &materials);
     let h1 = h1_parts(o, &geo, &h1_looks);
-    // A Halo 1 part needs no object program: the family draws it.
+    let h3 = h3_parts(o.formats.as_ref(), &geo, &h3_looks);
+    // A material a native family draws (Halo 1's or Halo 3's).
+    let family = |m: u16| h1_looks.contains_key(&m) || h3_looks.contains_key(&m);
+    // A family's part needs no object program: the family draws it.
     let parts = geo.sections.iter().flat_map(|s| &s.geometry.parts)
-        .filter(|p| !h1_looks.contains_key(&p.material));
+        .filter(|p| !family(p.material));
     let lit = match model_draws(build, parts, material_errors) {
         Ok(lit) => lit,
-        // A model whose Halo 1 parts read keeps them; its other parts'
-        // refusal is said by name.
-        Err(why) if !h1.is_empty() => {
-            logging::warn!(target: "native_objects", "model {:#010x}: its halo 2 parts do not draw ({why}); its halo 1 parts do", mode.0);
+        // A model whose Halo 1 or Halo 3 parts read keeps them; its other
+        // parts' refusal is said by name.
+        Err(why) if !h1.is_empty() || !h3.is_empty() => {
+            logging::warn!(target: "native_objects", "model {:#010x}: its halo 2 parts do not draw ({why}); its family parts do", mode.0);
             LitModelInput::default()
         }
         Err(why) => return Err(why),
@@ -2577,7 +2640,7 @@ fn load_model_tinted(
         s.geometry.parts.iter().enumerate().filter(|(_, p)| p.is_drawn()).all(|(index, p)| {
             let have = u16::try_from(section).ok().zip(u8::try_from(index).ok())
                 .and_then(|key| built.get(&key));
-            h1_looks.contains_key(&p.material)
+            family(p.material)
                 || have.zip(required_masks.get(&p.material)).is_some_and(|(&have, &want)| have & want == want)
         })
     });
@@ -2618,38 +2681,81 @@ fn load_model_tinted(
         })
     }).collect();
     let node_maps = geo.sections.iter().map(|section| section.node_map.clone()).collect();
-    let section_parts = render_bridge::native_scene_lists::section_parts(&geo, &|m| h1_looks.contains_key(&m));
+    let section_parts = render_bridge::native_scene_lists::section_parts(&geo, &family);
     let cover = ModelCoverage {
         hologram: hologram::Geometry::from_model(&geo, &lit),
         display_parts, view_sections, triangle_lists, node_maps, section_parts, nodes: geo.nodes.len(), assets, all_parts, ranges, reflective,
     };
-    let cpu = CpuModel { lit, normalization: o.normalization.clone().flatten(), h1 };
+    let cpu = CpuModel { lit, normalization: o.normalization.clone().flatten(), h1, h3 };
     Ok((cpu, cover, geo))
 }
 
-/// Whether `shader` is a Halo 1 group's tag (`tags::material::Drawn::Halo1`):
-/// its parts are the family's, and the item walk never reads the shader.
-pub(crate) fn is_halo1(lib: &tags::material::ShaderLibrary, shader: TagId) -> bool {
-    matches!(lib.drawn(shader), Ok(tags::material::Drawn::Halo1 { .. }))
+/// The look of `shader` when it is a stored Halo 3 shader
+/// (`tags::material::Drawn::Halo3`): an error when its root does not read;
+/// `None` for a shader of another kind.
+pub(crate) fn h3_look(lib: &tags::material::ShaderLibrary, shader: TagId) -> Option<Result<native_render::h3::world::H3Look, String>> {
+    let Ok(tags::material::Drawn::Halo3 { tag }) = lib.drawn(shader) else { return None };
+    Some(lib.h3_shader(tag).map(|shader| native_render::h3::world::H3Look { tag, shader }).ok_or_else(|| format!("halo 3 shader {:#x}: its root does not read", tag.0)))
+}
+
+/// Whether `shader` is a native family's tag: a Halo 1 group's
+/// (`tags::material::Drawn::Halo1`) or a stored Halo 3 shader
+/// (`Drawn::Halo3`). Its parts are the family's, and the item walk never
+/// reads the shader.
+pub(crate) fn is_family(lib: &tags::material::ShaderLibrary, shader: TagId) -> bool {
+    matches!(lib.drawn(shader), Ok(tags::material::Drawn::Halo1 { .. } | tags::material::Drawn::Halo3 { .. }))
 }
 
 /// The parts of `geo` whose material has a Halo 1 look (`looks`, by
-/// material), as the family's object pass takes them: each section's
-/// streams read through the game's stream formats into
-/// `h1::object::ObjectVertex`es under the section's decompression, and the
-/// part's triangles. A part that does not read is named in the log and
-/// left out (it draws nothing).
+/// material), as the family's object pass takes them
+/// (`h1::object::ObjectVertex`es, [`family_parts`]).
 fn h1_parts(
     o: &Opened,
     geo: &RenderModelGeometry,
     looks: &HashMap<u16, native_render::h1::look::H1Look>,
 ) -> Vec<native_render::h1::objects::PartInput> {
-    use native_render::h1::objects::PartInput;
+    family_parts(o.formats.as_ref(), geo, looks, "halo 1", native_render::h1::object::vertices, |section, part, look, vertices, indices| {
+        native_render::h1::objects::PartInput { section, part, look, vertices, indices }
+    })
+}
+
+/// The parts of `geo` whose material is a stored Halo 3 shader (`looks`,
+/// by material), as the family's object pass takes them
+/// (`h3::objects::ObjectVertex`es: up to four nodes and the tangent frame,
+/// [`family_parts`]).
+pub(crate) fn h3_parts(
+    formats: Option<&native_render::object_streams::StreamFormats>,
+    geo: &RenderModelGeometry,
+    looks: &HashMap<u16, native_render::h3::world::H3Look>,
+) -> Vec<native_render::h3::objects::PartInput> {
+    family_parts(formats, geo, looks, "halo 3", native_render::h3::objects::vertices, |section, part, look, vertices, indices| {
+        native_render::h3::objects::PartInput { section, part, look, vertices, indices }
+    })
+}
+
+/// The section streams of a model's vertex reader: the streams, their
+/// elements, the vertex count and the decompression rows.
+type ReadVertices<V> = fn(&[Option<StreamData<'_>>], &[Vec<native_render::object_streams::StreamElement>], usize, &[[f32; 4]; 3]) -> Result<Vec<V>, String>;
+
+/// The parts of `geo` whose material is in `looks` (by material), as a
+/// native family's object pass takes them: each section's streams read
+/// through the game's stream formats by `read` under the section's
+/// decompression, and the part's triangles, made a part by `make`. A part
+/// that does not read is named in the log (as `family`'s) and left out
+/// (it draws nothing).
+fn family_parts<L: Clone, V: Clone, P>(
+    formats: Option<&native_render::object_streams::StreamFormats>,
+    geo: &RenderModelGeometry,
+    looks: &HashMap<u16, L>,
+    family: &str,
+    read: ReadVertices<V>,
+    make: impl Fn(u16, u8, L, Vec<V>, Vec<u32>) -> P,
+) -> Vec<P> {
     if looks.is_empty() {
         return Vec::new();
     }
-    let refuse = |why: String| logging::warn!(target: "native_objects", "halo 1 part not drawn: {why}");
-    let Some(formats) = o.formats.as_ref() else {
+    let refuse = |why: String| logging::warn!(target: "native_objects", "{family} part not drawn: {why}");
+    let Some(formats) = formats else {
         refuse(format!("{} materials: the game's stream formats do not read", looks.len()));
         return Vec::new();
     };
@@ -2681,7 +2787,7 @@ fn h1_parts(
         }
         let vertices = match bad {
             Some(why) => Err(why),
-            None => native_render::h1::object::vertices(&streams, &elements, g.vertex_count(), &decompression_rows(&compression)),
+            None => read(&streams, &elements, g.vertex_count(), &decompression_rows(&compression)),
         };
         let vertices = match vertices {
             Ok(v) => v,
@@ -2692,13 +2798,7 @@ fn h1_parts(
         };
         for (k, p) in mine {
             let indices: Vec<u32> = g.part_triangles(p).into_iter().flatten().map(u32::from).collect();
-            out.push(PartInput {
-                section: si as u16,
-                part: k as u8,
-                look: looks[&p.material].clone(),
-                vertices: vertices.clone(),
-                indices,
-            });
+            out.push(make(si as u16, k as u8, looks[&p.material].clone(), vertices.clone(), indices));
         }
     }
     out

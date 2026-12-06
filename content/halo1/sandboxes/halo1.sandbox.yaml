@@ -49,6 +49,13 @@ roles:
   vehicle.banshee:         { group: vehi, path: 'halo1\vehicles\banshee\banshee', also: ['halo1\vehicles\banshee\banshee_mp'] }
   vehicle.wraith:          { group: vehi, path: 'halo1\vehicles\wraith\wraith' }
   vehicle.turret.shade:    { group: vehi, path: 'halo1\vehicles\c gun turret\c gun turret' }
+  # Halo 3 equipment with nothing like it here (halo3.sandbox.yaml): dropped.
+  equipment.bubble.shield:   none
+  equipment.trip.mine:       none
+  equipment.power.drain:     none
+  equipment.instant.cover:   none
+  equipment.grav.lift:       none
+  equipment.flare:           none
 characters:
   # Halo 1 has no `char` tags: the level keeps its Halo 2 char and only the
   # biped (the model and the skeleton the scripts animate) is Halo 1's.
@@ -76,6 +83,19 @@ aliases:
   weapon.sentinel.beam:  weapon.plasma.rifle
   weapon.plasma.cannon:  weapon.fuel.rod
   brute:                 elite
+  # Halo 3 vehicles Halo 1 has none of (halo3.sandbox.yaml).
+  vehicle.mongoose:          vehicle.ghost
+  vehicle.warthog.troop:     vehicle.warthog
+  vehicle.turret.machinegun: vehicle.turret.shade
+  # Halo 3 weapons and grenades with no counterpart here, sent to the
+  # nearest by role (halo3.sandbox.yaml).
+  weapon.mauler:             weapon.shotgun
+  weapon.spiker:             weapon.plasma.rifle
+  weapon.gravity.hammer:     weapon.energy.sword
+  weapon.spartan.laser:      weapon.rocket.launcher
+  equipment.grenade.spike:   equipment.grenade.plasma
+  equipment.grenade.firebomb: equipment.grenade.plasma
+  equipment.custom.powerup:  equipment.over.shield
 starting: [weapon.rifle.automatic, weapon.pistol]
 keep:
   - scripted               # objects a script names stay the level's own

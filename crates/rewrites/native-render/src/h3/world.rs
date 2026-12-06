@@ -4,7 +4,9 @@
 //! "In the world pass"). A batch of a Halo 3 material takes the family's
 //! pipeline, the view block at group 0 (Halo 1's, `h1/view.wgsl`) and its
 //! own group at 1: the uniform, the base, detail and bump maps, the four
-//! SH layers of its bundle page and two samplers.
+//! SH layers of its bundle page and two samplers. A blended material's
+//! transparent parts draw in the sorted transparent pass
+//! ([`H3World::transparent_draws`]) by its blend mode ([`blend_state`]).
 //!
 //! A material names its chart ([`tags::h3_shader::Halo3Shader::page`]): a
 //! page of the BSP's Halo 3 lightmap bundle, the bundle's stream atlas
@@ -19,7 +21,7 @@ use std::collections::HashMap;
 
 use content::lightmap_bundle::{AltExposure, Bundle, Exposure, ShLevel, StreamData, StreamShape, f16_pack, f16_unpack, stream_atlas};
 use content::texture_pack::Curve;
-use tags::h3_shader::{Family, Halo3Shader, LAYERS, Map};
+use tags::h3_shader::{BlendMode, Family, Halo3Shader, LAYERS, Map};
 
 use crate::gpu::{Image, texture};
 use crate::program::ViewInputs;
@@ -234,7 +236,8 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
         u[56 + l] = f32::from(curves[l][0] as u8);
         u[60 + l] = f32::from(curves[l][1] as u8);
     }
-    if let Some(s) = shader.self_illum.as_ref().filter(|_| shader.family == Family::Standard) {
+    let one_layer = shader.family != Family::Terrain;
+    if let Some(s) = shader.self_illum.as_ref().filter(|_| one_layer) {
         u[24..28].copy_from_slice(&s.transforms[0]);
         u[28..32].copy_from_slice(&s.transforms[1]);
         u[57] = f32::from(curves[1][0] as u8);
@@ -244,7 +247,7 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
         u[69] = if s.detail { crate::h3::reference::DETAIL_MULTIPLIER } else { 1.0 };
         u[70] = 1.0;
     }
-    if shader.family == Family::Standard {
+    if one_layer {
         u[36..40].copy_from_slice(&shader.second_transform);
         u[40..44].copy_from_slice(&shader.alpha_test_transform);
         u[58] = f32::from(curves[2][0] as u8);
@@ -255,11 +258,147 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
         u[84] = f32::from(shader.albedo as u8);
         u[85] = f32::from(u8::from(shader.alpha_test.is_some()));
     }
+    // The blend mode (`standard.wgsl`: a blended material writes its
+    // alpha, pre-multiplied alpha scales its colour by it) and the
+    // halogram's arm.
+    u[86] = f32::from(shader.blend_mode.0);
+    u[87] = f32::from(u8::from(shader.family == Family::Halogram));
+    if let Some(f) = shader.fresnel {
+        u[88..91].copy_from_slice(&f);
+        u[91] = 1.0;
+    }
+    if let Some(e) = &shader.edge_fade {
+        u[92..95].copy_from_slice(&e.edge_tint);
+        u[95] = e.power;
+        u[96..99].copy_from_slice(&e.center_tint);
+        u[99] = 1.0;
+    }
     u
 }
 
+/// The maps every family batch falls back on, and the SH layers' sampler.
+pub(crate) struct Defaults {
+    /// A base map or alpha test map the material does not name.
+    pub white: wgpu::TextureView,
+    /// A detail map (the neutral grey).
+    pub grey: wgpu::TextureView,
+    /// A bump map: flat.
+    pub flat: wgpu::TextureView,
+    /// The SH layers' sampler.
+    pub clamped: wgpu::Sampler,
+}
+
+impl Defaults {
+    pub(crate) fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        Self {
+            white: texture(device, queue, &Image::solid([255; 4]), "h3 white"),
+            grey: texture(device, queue, &Image::solid([128, 128, 128, 255]), "h3 detail grey"),
+            flat: texture(device, queue, &Image::solid([128, 128, 255, 255]), "h3 flat bump"),
+            clamped: device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("h3 lightmap"),
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                ..Default::default()
+            }),
+        }
+    }
+}
+
+/// The maps made textures, by key: `None` for one the pack lacks.
+pub(crate) type MapCache = HashMap<u64, Option<(wgpu::TextureView, Curve)>>;
+
+/// A material's batch group (`standard.wgsl`'s group 1): the uniform
+/// `uniform` makes from the maps' curves and which bump maps are bound
+/// ([`batch_uniform`]), the nine layer maps and the blend map (each from
+/// `map_image` through `maps`, else its default in `d`), the four SH
+/// layers `sh` and the SH sampler.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn batch_group(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    layouts: &Layouts,
+    d: &Defaults,
+    s: &Halo3Shader,
+    sh: &[wgpu::TextureView; 4],
+    maps: &mut MapCache,
+    map_image: &mut dyn FnMut(u64) -> Option<(Image, Curve)>,
+    uniform: impl FnOnce([[Curve; 2]; LAYERS], [bool; LAYERS]) -> [f32; BATCH_FLOATS],
+) -> wgpu::BindGroup {
+    let (white, grey, flat) = (&d.white, &d.grey, &d.flat);
+    // A map the pack lacks reads the default, which is stored
+    // linear-to-gamma-2 like the maps it stands for.
+    let mut view = |key: Option<u64>, default: &wgpu::TextureView| {
+        key.and_then(|key| {
+            maps.entry(key)
+                .or_insert_with(|| map_image(key).map(|(image, curve)| (texture(device, queue, &image, "h3 map"), curve)))
+                .clone()
+        })
+        .ok_or_else(|| (default.clone(), Curve::Gamma2))
+    };
+    let mut views: Vec<wgpu::TextureView> = Vec::with_capacity(3 * LAYERS + 1);
+    let mut curves = [[Curve::Gamma2; 2]; LAYERS];
+    let mut bumps = [false; LAYERS];
+    // A one-layer material's (standard or halogram) self-illumination
+    // reads layer 1's base and detail slots (`batch_uniform`): white where
+    // it names no map, and no detail for `simple`.
+    let one_layer = s.family != Family::Terrain;
+    let illum = s.self_illum.as_ref().filter(|_| one_layer);
+    for l in 0..LAYERS {
+        let layer = s.layers.get(l);
+        let key = |m: Map| layer.and_then(|x| x.maps[m as usize]);
+        let (base, detail) = match illum.filter(|_| l == 1) {
+            Some(i) => (
+                view(i.maps[0], white).unwrap_or_else(|d| d),
+                if i.detail { view(i.maps[1], grey).unwrap_or_else(|d| d) } else { (white.clone(), Curve::Linear) },
+            ),
+            // The second albedo map (grey where missing, as a
+            // detail map reads) and the alpha test map (white:
+            // drawn where missing).
+            None if l == 2 && one_layer => (
+                view(s.second, grey).unwrap_or_else(|d| d),
+                view(s.alpha_test.flatten(), white).unwrap_or_else(|d| d),
+            ),
+            None => (view(key(Map::Base), white).unwrap_or_else(|d| d), view(key(Map::Detail), grey).unwrap_or_else(|d| d)),
+        };
+        let bump = view(key(Map::Bump), flat);
+        bumps[l] = bump.is_ok();
+        let bump = bump.unwrap_or_else(|d| d);
+        curves[l] = [base.1, detail.1];
+        views.extend([base.0, detail.0, bump.0]);
+    }
+    views.push(view(s.blend, white).unwrap_or_else(|d| d).0);
+    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("h3 batch"),
+        size: (BATCH_FLOATS * 4) as u64,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    queue.write_buffer(&buffer, 0, bytemuck::cast_slice(&uniform(curves, bumps)));
+    let tv = wgpu::BindingResource::TextureView;
+    let mut entries = vec![wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }];
+    entries.extend(views.iter().chain(sh).enumerate().map(|(i, v)| wgpu::BindGroupEntry { binding: 1 + i as u32, resource: tv(v) }));
+    entries.push(wgpu::BindGroupEntry { binding: 16, resource: wgpu::BindingResource::Sampler(&d.clamped) });
+    device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("h3 batch"), layout: &layouts.batch, entries: &entries })
+}
+
 /// The floats of the per-batch uniform block.
-pub const BATCH_FLOATS: usize = 88;
+pub const BATCH_FLOATS: usize = 100;
+
+/// The view block's bytes in the family's frame buffer (Halo 1's,
+/// [`crate::h1::world::FRAME_FLOATS`]), and where the eye's block sits
+/// after it, at a uniform offset every device allows.
+const FRAME_BYTES: u64 = (crate::h1::world::FRAME_FLOATS * 4) as u64;
+const EYE_OFFSET: u64 = 256;
+const EYE_BYTES: u64 = 16;
+
+/// The eye's block (`standard.wgsl`'s `H3Eye`): a game view's camera
+/// position, `c[7].xyz` of its view constants
+/// (`program::game_view_block`), which glass's Fresnel and the
+/// halogram's edge fade read. An editor view gives none (0).
+pub fn eye_of(view: &ViewInputs) -> [f32; 4] {
+    let c = view.constants[7];
+    [c[0], c[1], c[2], 1.0]
+}
 
 /// The two bind group layouts: group 0 the view block, the maps' sampler
 /// ([`wrap_sampler`]) and the camera block, group 1 the batch.
@@ -294,10 +433,11 @@ impl Layouts {
             ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
             count: None,
         };
-        // Binding 2: the camera block ([`Camera::bytes`]).
+        // Binding 2: the camera block ([`Camera::bytes`]); binding 3: the
+        // eye ([`eye_of`]).
         let frame = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("h3 frame"),
-            entries: &[uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT), sampler(1), uniform(2, wgpu::ShaderStages::FRAGMENT)],
+            entries: &[uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT), sampler(1), uniform(2, wgpu::ShaderStages::FRAGMENT), uniform(3, wgpu::ShaderStages::FRAGMENT)],
         });
         let mut entries = vec![uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT)];
         entries.extend((1..15).map(texture));
@@ -311,7 +451,7 @@ impl Layouts {
 /// evaluator, then the family's body.
 pub fn source(family: Family) -> String {
     let body = match family {
-        Family::Standard | Family::Terrain => super::STANDARD,
+        Family::Standard | Family::Terrain | Family::Halogram => super::STANDARD,
     };
     format!("{}\n{}\n{}\n{body}", crate::h1::COMMON, crate::h1::VIEW, shaders::psh::LIGHTMAP_WGSL)
 }
@@ -331,35 +471,68 @@ pub fn vertex_attributes() -> [wgpu::VertexAttribute; 6] {
     ]
 }
 
-/// The primitive, depth and colour state of every family's opaque
-/// pipeline ([`pipeline`]), and what its world packets report
-/// ([`H3World::described`]): depth written, two-sided until the winding
-/// Halo 3's opaque state culls is read (the converter fixes winding per
-/// mesh, `fix_winding`).
+/// The colour blend of `mode` as default.xex's blend setter 0x82196118
+/// sets it (docs/tools/h3/materials.md, "Blend modes"): `Ok(None)` for
+/// opaque (blending off, 0x82168b98 with 0), `Err` for a mode it does not
+/// set a blend for (11 and 12) or past its switch. The Xenos factors map
+/// one to one (`1` One, `0` Zero, `4` Src, `6` SrcAlpha, `7`
+/// OneMinusSrcAlpha, `8` Dst, `10` DstAlpha); with separate alpha off
+/// (0x82168b98 copies the colour fields into the alpha's) alpha blends by
+/// the same factors.
+pub fn blend_state(mode: BlendMode) -> Result<Option<wgpu::BlendState>, BlendMode> {
+    use wgpu::BlendFactor as F;
+    use wgpu::BlendOperation as Op;
+    let (operation, src_factor, dst_factor) = match mode.0 {
+        0 => return Ok(None),
+        1 => (Op::Add, F::One, F::One),
+        2 => (Op::Add, F::Dst, F::Zero),
+        3 => (Op::Add, F::SrcAlpha, F::OneMinusSrcAlpha),
+        4 => (Op::Add, F::Dst, F::Src),
+        5 | 7 => (Op::Add, F::One, F::OneMinusSrcAlpha),
+        6 => (Op::Max, F::One, F::One),
+        8 => (Op::Add, F::DstAlpha, F::One),
+        9 => (Op::Add, F::SrcAlpha, F::One),
+        10 => (Op::Add, F::OneMinusSrcAlpha, F::SrcAlpha),
+        _ => return Err(mode),
+    };
+    let c = wgpu::BlendComponent { src_factor, dst_factor, operation };
+    Ok(Some(wgpu::BlendState { color: c, alpha: c }))
+}
+
+/// The primitive, depth and colour state of a family's pipeline for
+/// `mode` ([`pipeline`]), and what its world packets report
+/// ([`H3World::described`]): two-sided until the winding Halo 3's state
+/// culls is read (the converter fixes winding per mesh, `fix_winding`);
+/// an opaque mode writes depth, a blended one tests it and writes none,
+/// as the sorted transparents do. A mode with no traced blend draws
+/// opaque ([`blend_state`]; the load names it).
 fn states(
     color: wgpu::TextureFormat,
     depth: Option<wgpu::TextureFormat>,
     stencil: &wgpu::StencilState,
+    mode: BlendMode,
 ) -> (wgpu::PrimitiveState, Option<wgpu::DepthStencilState>, wgpu::ColorTargetState) {
+    let blend = blend_state(mode).unwrap_or(None);
     (
         wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
         depth.map(|format| wgpu::DepthStencilState {
             format,
-            depth_write_enabled: Some(true),
+            depth_write_enabled: Some(!mode.blended()),
             depth_compare: Some(wgpu::CompareFunction::LessEqual),
             stencil: stencil.clone(),
             bias: Default::default(),
         }),
-        wgpu::ColorTargetState { format: color, blend: None, write_mask: wgpu::ColorWrites::ALL },
+        wgpu::ColorTargetState { format: color, blend, write_mask: wgpu::ColorWrites::ALL },
     )
 }
 
-/// The opaque pipeline of `family` over the structure's vertices
-/// ([`states`]).
+/// The pipeline of `family` drawn with blend `mode` over the structure's
+/// vertices ([`states`]).
 pub fn pipeline(
     device: &wgpu::Device,
     layouts: &Layouts,
     family: Family,
+    mode: BlendMode,
     color: wgpu::TextureFormat,
     depth: Option<wgpu::TextureFormat>,
     stencil: &wgpu::StencilState,
@@ -374,7 +547,7 @@ pub fn pipeline(
         immediate_size: 0,
     });
     let attributes = vertex_attributes();
-    let (primitive, depth_stencil, target) = states(color, depth, stencil);
+    let (primitive, depth_stencil, target) = states(color, depth, stencil, mode);
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("h3 pipeline"),
         layout: Some(&layout),
@@ -402,7 +575,7 @@ pub fn pipeline(
     })
 }
 
-type Built = (Family, wgpu::TextureFormat, wgpu::TextureFormat, wgpu::StencilState);
+type Built = (Family, BlendMode, wgpu::TextureFormat, wgpu::TextureFormat, wgpu::StencilState);
 
 /// The Texture Filtering row's anisotropy clamps, in the order of
 /// [`H3World`]'s view groups: Retail's own (none), then 4x, 8x and 16x.
@@ -439,7 +612,11 @@ pub struct H3World {
     /// The view group with each of [`WRAP_CLAMPS`]' samplers: the row's
     /// change reaches the next batch bound, and makes no pipeline.
     frame_groups: Vec<wgpu::BindGroup>,
-    groups: Vec<Option<wgpu::BindGroup>>,
+    /// Each drawn material's own group (uniform, maps, SH layers): its
+    /// batches' and its transparent parts'.
+    material_groups: HashMap<u16, wgpu::BindGroup>,
+    /// Per world batch, its material when the material is a look here.
+    batch_materials: Vec<Option<u16>>,
     pipelines: HashMap<Built, wgpu::RenderPipeline>,
     /// The camera block ([`Camera::bytes`]): `start` until [`H3World::drive`]
     /// gives the level its luminance feedback, then the feedback's.
@@ -449,11 +626,11 @@ pub struct H3World {
 }
 
 impl H3World {
-    /// Binds `looks` (by material) over `world`'s batches. `map_image`
-    /// gives a map by its key ([`Halo3Shader::maps`]) with the curve its
-    /// fetch reads it through, from the BSP's texture pack; `bundle` is
-    /// the BSP's Halo 3 lightmap bundle. `None` when no batch names one of
-    /// the looks.
+    /// Binds `looks` (by material) over `world`'s batches and transparent
+    /// parts. `map_image` gives a map by its key ([`Halo3Shader::maps`])
+    /// with the curve its fetch reads it through, from the BSP's texture
+    /// pack; `bundle` is the BSP's Halo 3 lightmap bundle. `None` when no
+    /// batch or transparent part names one of the looks.
     pub fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -463,16 +640,31 @@ impl H3World {
         bundle: Option<&Bundle>,
         camera: Camera,
     ) -> Option<Self> {
-        if !world.batches.iter().any(|b| looks.contains_key(&b.material)) {
+        let mut drawn: Vec<u16> = world
+            .batches
+            .iter()
+            .map(|b| b.material)
+            .chain(world.transparents.iter().map(|t| t.material))
+            .filter(|m| looks.contains_key(m))
+            .collect();
+        drawn.sort_unstable();
+        drawn.dedup();
+        if drawn.is_empty() {
             return None;
         }
         if bundle.is_none() {
             logging::warn_once!(target: "native_render", "halo 3 materials have no lightmap bundle: they draw in white light");
         }
+        for m in &drawn {
+            let mode = looks[m].shader.blend_mode;
+            if blend_state(mode).is_err() {
+                logging::warn_once!(target: "native_render", "halo 3 blend mode {} is not one default.xex's blend setter blends: drawn opaque", mode.0);
+            }
+        }
         let layouts = Layouts::new(device);
         let frame = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("h3 frame"),
-            size: (crate::h1::world::FRAME_FLOATS * 4) as u64,
+            size: EYE_OFFSET + EYE_BYTES,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -491,24 +683,21 @@ impl H3World {
                     label: Some("h3 frame"),
                     layout: &layouts.frame,
                     entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: frame.as_entire_binding() },
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &frame, offset: 0, size: wgpu::BufferSize::new(FRAME_BYTES) }),
+                        },
                         wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&wrap) },
                         wgpu::BindGroupEntry { binding: 2, resource: camera_buffer.as_entire_binding() },
+                        wgpu::BindGroupEntry {
+                            binding: 3,
+                            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &frame, offset: EYE_OFFSET, size: wgpu::BufferSize::new(EYE_BYTES) }),
+                        },
                     ],
                 })
             })
             .collect();
-        let clamped = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("h3 lightmap"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
-        // Defaults a map the material does not name reads: white base and
-        // detail at the neutral grey, a flat bump.
-        let white = texture(device, queue, &Image::solid([255; 4]), "h3 white");
-        let grey = texture(device, queue, &Image::solid([128, 128, 128, 255]), "h3 detail grey");
-        let flat = texture(device, queue, &Image::solid([128, 128, 255, 255]), "h3 flat bump");
+        let defaults = Defaults::new(device, queue);
         let mean = {
             let levels: Vec<&ShLevel> = bundle.iter().flat_map(|b| b.sh_pages.iter().filter_map(|p| p.mips.first())).collect();
             let m = mean_texel(&levels);
@@ -528,14 +717,10 @@ impl H3World {
             None
         };
         let mut pages: HashMap<u32, Page> = HashMap::new();
-        let mut maps: HashMap<u64, Option<(wgpu::TextureView, Curve)>> = HashMap::new();
-        let mut groups = Vec::with_capacity(world.batches.len());
-        for b in &world.batches {
-            let Some(look) = looks.get(&b.material) else {
-                groups.push(None);
-                continue;
-            };
-            let s = &look.shader;
+        let mut maps = MapCache::new();
+        let mut material_groups = HashMap::with_capacity(drawn.len());
+        for &m in &drawn {
+            let s = &looks[&m].shader;
             let page = if s.per_vertex { atlas.clone() } else { s.page.and_then(|p| {
                 if !pages.contains_key(&p) {
                     let sp = bundle?.sh_pages.iter().find(|q| q.index == p)?;
@@ -547,61 +732,11 @@ impl H3World {
             }) };
             let lit = page.is_some();
             let page = page.unwrap_or_else(|| mean.clone());
-            // A map the pack lacks reads the default, which is stored
-            // linear-to-gamma-2 like the maps it stands for.
-            let mut view = |key: Option<u64>, default: &wgpu::TextureView| {
-                key.and_then(|key| {
-                    maps.entry(key)
-                        .or_insert_with(|| map_image(key).map(|(image, curve)| (texture(device, queue, &image, "h3 map"), curve)))
-                        .clone()
-                })
-                .ok_or_else(|| (default.clone(), Curve::Gamma2))
-            };
-            let mut views: Vec<wgpu::TextureView> = Vec::with_capacity(3 * LAYERS + 1);
-            let mut curves = [[Curve::Gamma2; 2]; LAYERS];
-            let mut bumps = [false; LAYERS];
-            // A standard material's self-illumination reads layer 1's base
-            // and detail slots (`batch_uniform`): white where it names no
-            // map, and no detail for `simple`.
-            let illum = s.self_illum.as_ref().filter(|_| s.family == Family::Standard);
-            for l in 0..LAYERS {
-                let layer = s.layers.get(l);
-                let key = |m: Map| layer.and_then(|x| x.maps[m as usize]);
-                let (base, detail) = match illum.filter(|_| l == 1) {
-                    Some(i) => (
-                        view(i.maps[0], &white).unwrap_or_else(|d| d),
-                        if i.detail { view(i.maps[1], &grey).unwrap_or_else(|d| d) } else { (white.clone(), Curve::Linear) },
-                    ),
-                    // The second albedo map (grey where missing, as a
-                    // detail map reads) and the alpha test map (white:
-                    // drawn where missing).
-                    None if l == 2 && s.family == Family::Standard => (
-                        view(s.second, &grey).unwrap_or_else(|d| d),
-                        view(s.alpha_test.flatten(), &white).unwrap_or_else(|d| d),
-                    ),
-                    None => (view(key(Map::Base), &white).unwrap_or_else(|d| d), view(key(Map::Detail), &grey).unwrap_or_else(|d| d)),
-                };
-                let bump = view(key(Map::Bump), &flat);
-                bumps[l] = bump.is_ok();
-                let bump = bump.unwrap_or_else(|d| d);
-                curves[l] = [base.1, detail.1];
-                views.extend([base.0, detail.0, bump.0]);
-            }
-            views.push(view(s.blend, &white).unwrap_or_else(|d| d).0);
-            let uniform = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("h3 batch"),
-                size: (BATCH_FLOATS * 4) as u64,
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            queue.write_buffer(&uniform, 0, bytemuck::cast_slice(&batch_uniform(s, lit, curves, bumps)));
-            let tv = wgpu::BindingResource::TextureView;
-            let mut entries = vec![wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }];
-            entries.extend(views.iter().chain(&page.layers).enumerate().map(|(i, v)| wgpu::BindGroupEntry { binding: 1 + i as u32, resource: tv(v) }));
-            entries.push(wgpu::BindGroupEntry { binding: 16, resource: wgpu::BindingResource::Sampler(&clamped) });
-            groups.push(Some(device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("h3 batch"), layout: &layouts.batch, entries: &entries })));
+            let group = batch_group(device, queue, &layouts, &defaults, s, &page.layers, &mut maps, map_image, |curves, bumps| batch_uniform(s, lit, curves, bumps));
+            material_groups.insert(m, group);
         }
-        Some(Self { looks, layouts, frame, frame_groups, groups, pipelines: HashMap::new(), camera: camera_buffer, start: camera, driver: None })
+        let batch_materials = world.batches.iter().map(|b| looks.contains_key(&b.material).then_some(b.material)).collect();
+        Some(Self { looks, layouts, frame, frame_groups, material_groups, batch_materials, pipelines: HashMap::new(), camera: camera_buffer, start: camera, driver: None })
     }
 
     /// Drives the camera block from the level's luminance feedback, the
@@ -631,7 +766,7 @@ impl H3World {
 
     /// Whether batch `index` has its group.
     pub fn has_batch(&self, index: usize) -> bool {
-        self.groups.get(index).is_some_and(Option::is_some)
+        self.batch_materials.get(index).is_some_and(Option::is_some)
     }
 
     /// The look of `material`.
@@ -639,8 +774,9 @@ impl H3World {
         self.looks.get(&material)
     }
 
-    /// Makes the pipelines of every family for these formats and stencil
-    /// state, once each. A multiview pass makes none.
+    /// Makes the pipelines of every look (its family and blend mode) for
+    /// these formats and stencil state, once each. A multiview pass makes
+    /// none.
     pub fn pipelines(
         &mut self,
         device: &wgpu::Device,
@@ -653,17 +789,31 @@ impl H3World {
             return false;
         }
         for look in self.looks.values() {
-            let built = (look.shader.family, color, depth, stencil.clone());
+            let (family, mode) = (look.shader.family, look.shader.blend_mode);
             self.pipelines
-                .entry(built)
-                .or_insert_with(|| pipeline(device, &self.layouts, look.shader.family, color, Some(depth), stencil));
+                .entry((family, mode, color, depth, stencil.clone()))
+                .or_insert_with(|| pipeline(device, &self.layouts, family, mode, color, Some(depth), stencil));
         }
         true
     }
 
-    /// Batch `index`'s pipeline, view group (with the Texture Filtering
-    /// row's sampler, [`wrap_index`]) and own group, when the pipelines
-    /// for these formats are made.
+    /// `material`'s pipeline for these formats, the view group (with the
+    /// Texture Filtering row's sampler, [`wrap_index`]) and its own group,
+    /// when the pipelines are made.
+    fn bound(
+        &self,
+        material: u16,
+        color: wgpu::TextureFormat,
+        depth: wgpu::TextureFormat,
+        stencil: &wgpu::StencilState,
+    ) -> Option<(&wgpu::RenderPipeline, &wgpu::BindGroup, &wgpu::BindGroup)> {
+        let s = &self.looks.get(&material)?.shader;
+        let pipeline = self.pipelines.get(&(s.family, s.blend_mode, color, depth, stencil.clone()))?;
+        Some((pipeline, &self.frame_groups[wrap_index()], self.material_groups.get(&material)?))
+    }
+
+    /// Batch `index`'s pipeline, view group and own group, when the
+    /// pipelines for these formats are made.
     pub fn batch(
         &self,
         index: usize,
@@ -672,9 +822,8 @@ impl H3World {
         depth: wgpu::TextureFormat,
         stencil: &wgpu::StencilState,
     ) -> Option<(&wgpu::RenderPipeline, &wgpu::BindGroup, &wgpu::BindGroup)> {
-        let family = self.looks.get(&material)?.shader.family;
-        let pipeline = self.pipelines.get(&(family, color, depth, stencil.clone()))?;
-        Some((pipeline, &self.frame_groups[wrap_index()], self.groups.get(index)?.as_ref()?))
+        (self.batch_materials.get(index).copied().flatten()? == material).then_some(())?;
+        self.bound(material, color, depth, stencil)
     }
 
     /// What a world packet drawing `material`'s batches reports to the
@@ -686,8 +835,8 @@ impl H3World {
         depth: wgpu::TextureFormat,
         stencil: &wgpu::StencilState,
     ) -> Option<gfx::pipeline::PipelineKey> {
-        self.looks.get(&material)?;
-        let (primitive, depth_stencil, color_target) = states(color, Some(depth), stencil);
+        let look = self.looks.get(&material)?;
+        let (primitive, depth_stencil, color_target) = states(color, Some(depth), stencil, look.shader.blend_mode);
         Some(gfx::pipeline::PipelineKey {
             shader: crate::program::WORLD_FAMILY_PROGRAM,
             vertex_buffers: Vec::new(),
@@ -699,13 +848,189 @@ impl H3World {
         })
     }
 
-    /// The view group's writes for `view`: the view block (Halo 1's
-    /// layout, [`crate::h1::world::frame_bytes`]) and the camera block
-    /// ([`H3World::camera`]).
-    pub fn frame_write(&self, view: &ViewInputs) -> [(wgpu::Buffer, u64, Vec<u8>); 2] {
-        [
-            (self.frame.clone(), 0, bytemuck::cast_slice(&crate::h1::world::frame_bytes(view)).to_vec()),
-            (self.camera.clone(), 0, bytemuck::cast_slice(&self.camera().bytes()).to_vec()),
-        ]
+    /// The view block's buffer, offset and bytes for `view` (Halo 1's
+    /// layout, [`crate::h1::world::frame_bytes`]), with the eye's block
+    /// ([`eye_of`]) after it: what the sorted pass writes, the camera
+    /// block being the world pass's for the frame.
+    pub fn view_write(&self, view: &ViewInputs) -> (wgpu::Buffer, u64, Vec<u8>) {
+        let mut bytes = bytemuck::cast_slice(&crate::h1::world::frame_bytes(view)).to_vec();
+        bytes.resize(EYE_OFFSET as usize, 0);
+        bytes.extend_from_slice(bytemuck::cast_slice(&eye_of(view)));
+        (self.frame.clone(), 0, bytes)
     }
+
+    /// The view group's writes for `view`: the view block with the eye's
+    /// ([`H3World::view_write`]) and the camera block ([`H3World::camera`]).
+    pub fn frame_write(&self, view: &ViewInputs) -> [(wgpu::Buffer, u64, Vec<u8>); 2] {
+        let camera = self.camera();
+        *CURRENT.lock().unwrap_or_else(|e| e.into_inner()) = Some(camera);
+        [self.view_write(view), (self.camera.clone(), 0, bytemuck::cast_slice(&camera.bytes()).to_vec())]
+    }
+
+    /// The draws of `parts` (in the sorted list's order) that are
+    /// transparent parts of a look here, each with its pipeline and groups
+    /// for these formats (no stencil: the sorted pass tests none), in that
+    /// order. A part of `world` that is not a transparent cluster part of a
+    /// look draws nothing; `None` when the pipelines cannot be made (a
+    /// multiview pass).
+    pub fn transparent_draws(
+        &mut self,
+        device: &wgpu::Device,
+        world: &World,
+        color: wgpu::TextureFormat,
+        depth: wgpu::TextureFormat,
+        parts: &[(crate::world::Owner, u8)],
+    ) -> Option<Vec<TransparentDraw>> {
+        let stencil = wgpu::StencilState::default();
+        if !self.pipelines(device, color, depth, &stencil) {
+            return None;
+        }
+        let frame = self.frame_groups[wrap_index()].clone();
+        Some(
+            parts
+                .iter()
+                .filter_map(|&(owner, part)| {
+                    let t = world.transparent(owner, part).filter(|t| matches!(t.owner, crate::world::Owner::Cluster(_)))?;
+                    let (pipeline, _, group) = self.bound(t.material, color, depth, &stencil)?;
+                    Some(TransparentDraw {
+                        pipeline: pipeline.clone(),
+                        frame: frame.clone(),
+                        group: group.clone(),
+                        indices: t.first_index..t.first_index + t.index_count,
+                    })
+                })
+                .collect(),
+        )
+    }
+}
+
+/// One transparent part's draw ([`H3World::transparent_draws`]), owned so
+/// the commands can run after the stage's record.
+#[derive(Clone)]
+pub struct TransparentDraw {
+    pub pipeline: wgpu::RenderPipeline,
+    pub frame: wgpu::BindGroup,
+    pub group: wgpu::BindGroup,
+    /// The part's range of the world's index buffer.
+    pub indices: std::ops::Range<u32>,
+}
+
+/// The sort key of a Halo 3 transparent part in the sorted list, as the
+/// structure's own transparent parts are keyed (`native_layers_glue`):
+/// the class a Halo 1 world transparent takes
+/// (`h1::look::SortClass::guest_class`, **S**: Halo 3's own sort classes
+/// are not read), the depth of its bounds' centre along the view, no
+/// radius, tie 0.
+pub fn sort_key(bounds: &crate::world::Aabb, camera: [f32; 3], forward: [f32; 3]) -> crate::layer_sort::SortKey {
+    let position = std::array::from_fn(|i| (bounds.min[i] + bounds.max[i]) * 0.5);
+    crate::layer_sort::SortKey {
+        class: crate::h1::look::SortClass::World.guest_class(),
+        depth: crate::layer_sort::view_depth(position, camera, forward, 0.0),
+        tie: 0,
+        plane: None,
+        position,
+    }
+}
+
+/// A view's Halo 3 transparent draws with what they read
+/// (`GpuWorld::h3_transparents`): the view block's write, the structure's
+/// vertex and index buffers, the draws in the sorted list's order.
+pub struct Transparents {
+    pub frame: (wgpu::Buffer, u64, Vec<u8>),
+    pub vertices: wgpu::Buffer,
+    pub indices: wgpu::Buffer,
+    pub draws: Vec<TransparentDraw>,
+}
+
+impl Transparents {
+    /// The commands that draw them on `color` and `depth`, loaded and
+    /// stored: the view block copied in first from a buffer of its own, so
+    /// the draws read this view's whatever another view's pass writes,
+    /// then the draws in order, each its pipeline, groups and index range.
+    /// `stencil`: the depth target has a stencil aspect, kept.
+    pub fn encode(
+        self,
+        device: &wgpu::Device,
+        color: &wgpu::TextureView,
+        depth: &wgpu::TextureView,
+        stencil: bool,
+    ) -> (usize, Box<dyn Fn(&mut wgpu::CommandEncoder) + Send>) {
+        let count = self.draws.len();
+        if count == 0 {
+            return (0, Box::new(|_| {}));
+        }
+        let (frame, offset, bytes) = self.frame;
+        let staged = wgpu::util::DeviceExt::create_buffer_init(
+            device,
+            &wgpu::util::BufferInitDescriptor { label: Some("h3 transparents view"), contents: &bytes, usage: wgpu::BufferUsages::COPY_SRC },
+        );
+        let (color, depth) = (color.clone(), depth.clone());
+        let Self { vertices, indices, draws, .. } = self;
+        let size = bytes.len() as u64;
+        (
+            count,
+            Box::new(move |encoder: &mut wgpu::CommandEncoder| {
+                encoder.copy_buffer_to_buffer(&staged, 0, &frame, offset, size);
+                fn keep<V>() -> wgpu::Operations<V> {
+                    wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }
+                }
+                let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("h3 transparents"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &color,
+                        depth_slice: None,
+                        resolve_target: None,
+                        ops: keep(),
+                    })],
+                    depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                        view: &depth,
+                        depth_ops: Some(keep()),
+                        stencil_ops: stencil.then(keep),
+                    }),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                pass.set_vertex_buffer(0, vertices.slice(..));
+                pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
+                for d in &draws {
+                    pass.set_pipeline(&d.pipeline);
+                    pass.set_bind_group(0, &d.frame, &[]);
+                    pass.set_bind_group(1, &d.group, &[]);
+                    pass.draw_indexed(d.indices.clone(), 0, 0..1);
+                }
+            }),
+        )
+    }
+}
+
+/// The camera the world last drew with ([`H3World::frame_write`]).
+static CURRENT: std::sync::Mutex<Option<Camera>> = std::sync::Mutex::new(None);
+
+/// The camera the world's Halo 3 materials last drew with: what the
+/// object parts draw with, so both take the one exposure. `None` before
+/// the first.
+pub fn current_camera() -> Option<Camera> {
+    *CURRENT.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Map `key` of `pack` as an image with its mip chain (BC blocks kept for
+/// a device that takes them) and its curve; `None` when the pack lacks it.
+pub fn pack_image(pack: &content::texture_pack::Pack, key: u64) -> Option<(Image, Curve)> {
+    use content::texture_pack::Format;
+    let t = pack.get(key)?;
+    let mut levels = t.rgba_levels();
+    let rgba = levels.remove(0);
+    let image = Image::from_rgba(t.width, t.height, rgba, levels);
+    let bc = match t.format {
+        Format::Bc1 => Some(wgpu::TextureFormat::Bc1RgbaUnorm),
+        Format::Bc2 => Some(wgpu::TextureFormat::Bc2RgbaUnorm),
+        Format::Bc3 => Some(wgpu::TextureFormat::Bc3RgbaUnorm),
+        Format::Bc5 | Format::Rgba8 => None,
+    };
+    let image = match bc {
+        Some(f) => image.with_blocks(f, t.levels.clone()),
+        None => image,
+    };
+    Some((image, t.curve))
 }

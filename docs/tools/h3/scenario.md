@@ -59,14 +59,14 @@ The tag placed is a collection (`itmc`; `vehc` for a vehicle): the netgame equip
 | `objects\powerups\over_shield\over_shield` | `multiplayer\powerups\powerup_super_shield` |
 | `objects\powerups\active_camouflage\active_camouflage` | `multiplayer\powerups\powerup_invisibility` |
 
-A tag no collection or several hold (the warthog: `single_vehicles\warthog`, `warthog_gauss`) is a named error and the item is not placed. A `halo1` build swaps each collection's entry by role (`workspace::sandbox_source`). The import prints a `row` per item tag: role, Halo 2 tag, Halo 1 tag (the flamethrower maps to the shotgun). The `halo3` package offers the Halo 3 file as a sandbox: the import converts its weapons and equipment, and a `halo3` build swaps each collection's entry to them by role ([weapons.md](weapons.md)).
+A tag no collection or several hold (the warthog: `single_vehicles\warthog`, `warthog_gauss`) is a named error and the item is not placed. A `halo1` build swaps each collection's entry by role (`workspace::sandbox_source`). The import prints a `row` per item tag: role, Halo 2 tag, Halo 1 tag (the flamethrower maps to the shotgun). The `halo3` package offers the Halo 3 file as a sandbox: the import converts its weapons, equipment and vehicles, and a `halo3` build swaps each collection's entry to them by role ([weapons.md](weapons.md), [vehicles.md](vehicles.md)).
 
-| Halo 3 role Halo 2 lacks | Halo 3 tag (named, not placed) |
-|---|---|
-| `weapon.mauler`, `.spiker`, `.gravity.hammer`, `.spartan.laser` | `excavator`, `spike_rifle`, `gravity_hammer`, `spartan_laser` |
-| `equipment.grenade.spike`, `.firebomb` | `claymore_grenade`, `firebomb_grenade` |
-| `equipment.custom.powerup` | `powerup_yellow` |
-| `equipment.bubble.shield`, `.trip.mine`, `.power.drain`, `.instant.cover`, `.grav.lift`, `.flare` | `objects\equipment\*_equipment` |
+| Halo 3 role Halo 2 lacks | Halo 3 tag | Under `halo2` and `halo1` |
+|---|---|---|
+| `weapon.mauler`, `.spiker`, `.gravity.hammer`, `.spartan.laser` | `excavator`, `spike_rifle`, `gravity_hammer`, `spartan_laser` | shotgun, plasma rifle, energy sword, rocket launcher |
+| `equipment.grenade.spike`, `.firebomb` | `claymore_grenade`, `firebomb_grenade` | plasma grenade |
+| `equipment.custom.powerup` | `powerup_yellow` | overshield |
+| `equipment.bubble.shield`, `.trip.mine`, `.power.drain`, `.instant.cover`, `.grav.lift`, `.flare` | `objects\equipment\*_equipment` | `none`: not placed |
 
 ### Unmapped entries
 

@@ -10,7 +10,8 @@
 //! | the collections each item names | the store's `itmc` and `vehc` under `multiplayer\` ([`Collections`]) |
 //! | the base map's copies of the shared Halo 2 tags | the base level's manifest ([`entry_variants`]) |
 //! | the structure BSPs and their material keys | the import's structure step |
-//! | the Halo 3 items to convert | the rows of `halo3.sandbox.yaml` the map holds ([`item_step`], docs/tools/h3/weapons.md) |
+//! | the Halo 3 items to convert | the rows of `halo3.sandbox.yaml` the map holds ([`item_step`], docs/tools/h3/weapons.md, docs/tools/h3/vehicles.md) |
+//! | the Halo 2 vehicles a Halo 3 vehicle is written over | the store, `h2 tags extract` ([`h3convert::vehicles::VEHICLES`]) |
 //!
 //! It puts the material keys the structure BSPs name: a stored Halo 3
 //! shader under each `rmsh` key, the materials a native family draws
@@ -413,6 +414,10 @@ pub struct LevelStep {
     /// Each native shader's bitmap the store lacks, and each that did not
     /// convert: key and why.
     pub native_losses: Vec<(TagKey, String)>,
+    /// The render method paths (no `halo3\` prefix, no chart) of the
+    /// native shaders the object models name: their maps join each BSP's
+    /// texture pack (docs/tools/h3/materials.md, "Object materials").
+    pub object_methods: BTreeSet<String>,
     /// The object and sky tags put (`scen`, `mach`, `bloc`, `hlmt`, `mode`, `coll`, `phmo`, `sky `).
     pub objects: Counts,
     /// Objects and skies converted, and those that did not convert.
@@ -580,6 +585,7 @@ fn convert_and_enter<R: Read + Seek>(
     let item_losses = item_step(store, source, set, inputs, &rows, &mut objects, variants, step);
     let mut material_keys = inputs.materials.clone();
     material_keys.extend(objects.materials.iter().cloned());
+    step.object_methods = object_methods(&objects.materials);
 
     // The placeholder shaders: the structure's and the objects' material
     // keys, each a copy of Halo 2's invalid shader.
@@ -733,6 +739,16 @@ fn convert_and_enter<R: Read + Seek>(
     }
 }
 
+/// The render method paths of the native shaders among `keys` (group
+/// `rmsh`): the path without the `halo3\` prefix and the chart suffix.
+pub fn object_methods(keys: &BTreeSet<TagKey>) -> BTreeSet<String> {
+    let prefix = Game::Halo3.prefix();
+    keys.iter()
+        .filter(|k| k.group == tags::h3_shader::GROUP)
+        .filter_map(|k| h3convert::shader::Chart::split(&k.path).map(|(base, _)| base.strip_prefix(prefix).unwrap_or(base).to_owned()))
+        .collect()
+}
+
 /// The key the losses of tags the level reaches are recorded under: the
 /// scenario's path and `objects`, as a `scnr` the level never names.
 pub fn losses_key(scenario: &str) -> TagKey {
@@ -760,8 +776,9 @@ pub fn item_kind(group: FourCC, role: &str) -> Option<arsenal::ItemKind> {
     }
 }
 
-/// Converts the weapon or equipment of each row of the Halo 3 sandbox file
-/// the map holds ([`h3convert::arsenal`]) and puts its tags: what a build
+/// Converts the weapon, equipment or vehicle ([`vehicle_item`]) of each row
+/// of the Halo 3 sandbox file the map holds ([`h3convert::arsenal`]) and
+/// puts its tags: what a build
 /// for the `halo3` sandbox swaps in. A key the object step or an earlier
 /// item wrote is put once, as there. Returns the losses by Halo 3 key; an
 /// item that does not convert is one, under its row's key.
@@ -781,6 +798,21 @@ fn item_step<R: Read + Seek>(
     for (role, row) in &rows.halo3.roles {
         let Row::Tag(p) = row else { continue };
         let key = &p.key;
+        if key.group == FourCC(*b"vehi") {
+            let path = key.path.strip_prefix(prefix).unwrap_or(&key.path);
+            let Some(id) = h3map::FourCc::new("vehi").and_then(|g| set.main.find_tag(path, g)) else {
+                step.items_absent += 1;
+                continue;
+            };
+            match vehicle_item(store, source, set, inputs.halo2_globals, key, id, objects, variants, step, &mut losses) {
+                Ok(()) => step.items_converted += 1,
+                Err(why) => {
+                    step.items_failed += 1;
+                    losses.push((key.clone(), format!("role {role}: not converted: {why}")));
+                }
+            }
+            continue;
+        }
         let Some(kind) = item_kind(key.group, role) else {
             losses.push((key.clone(), format!("role {role}: Halo 2 has no equipment of its kind; not converted")));
             step.items_failed += 1;
@@ -828,6 +860,85 @@ fn item_step<R: Read + Seek>(
         }
     }
     losses
+}
+
+/// Converts the Halo 3 vehicle `id` of the row `key`
+/// ([`h3convert::vehicles::convert_vehicle`]): each `vehi` (the vehicle and
+/// every vehicle its variants attach, a warthog's turrets) is written over
+/// the Halo 2 vehicle of its kind read from the store, and put with its
+/// chain. A key already put is put once, as in [`item_step`]; the
+/// template references a `vehi` keeps (its HUD, effects, sounds) are its
+/// templates.
+#[allow(clippy::too_many_arguments)]
+fn vehicle_item<R: Read + Seek>(
+    store: &mut Store,
+    source: &Source,
+    set: &mut MapSet<R>,
+    halo2: &[String],
+    key: &TagKey,
+    id: h3map::TagId,
+    objects: &mut Objects,
+    variants: &mut BTreeMap<TagKey, String>,
+    step: &mut LevelStep,
+    losses: &mut Vec<(TagKey, String)>,
+) -> Result<(), String> {
+    let prefix = Game::Halo3.prefix();
+    let c = {
+        let repo = store.repo();
+        let mut templates = |k: &TagKey| -> Result<LooseTag, String> {
+            let t = TagSource::read(repo, k)
+                .map_err(|e| format!("{k}: {e}"))?
+                .ok_or_else(|| format!("the store has no {k}, a vehicle template: run h2 tags extract"))?;
+            Ok(LooseTag { key: k.clone(), body: t.body.clone() })
+        };
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            h3convert::vehicles::convert_vehicle(set, id, prefix, halo2, &mut templates)
+        }))
+        .unwrap_or_else(|_| Err(h3convert::Error::Invalid("the conversion panicked".into())))
+        .map_err(|e| e.to_string())?
+    };
+    if c.object.key != *key {
+        return Err(format!("converted as {}, not the row's key", c.object.key));
+    }
+    let mut built = Vec::new();
+    for t in &c.object.tags {
+        built.push(t.to_store().map_err(|e| format!("{}: {e}", t.key))?);
+    }
+    for tag in &c.vehicles {
+        let tree = tag.tree().ok_or_else(|| format!("{}: an alias, not a tree", tag.key))?;
+        if !tree.raws.is_empty() {
+            return Err(format!("{}: {} raw resources; a vehicle template holds none", tag.key, tree.raws.len()));
+        }
+        let mut templates: Vec<TagKey> = Vec::new();
+        for n in &tree.nodes {
+            for (_, v) in &n.fields {
+                if let Value::Ref(k) = v
+                    && !Game::Halo3.owns(k)
+                    && !templates.contains(k)
+                {
+                    templates.push(k.clone());
+                }
+            }
+        }
+        built.push(Built { tag: tag.clone(), raws: Vec::new(), templates });
+    }
+    for b in &built {
+        let k = &b.tag.key;
+        let bytes = tags::repo::format::encode(&b.tag);
+        if let Some(had) = objects.written.get(k) {
+            if *had != bytes {
+                losses.push((k.clone(), "converted two ways (by two items); the first is kept".into()));
+            }
+            continue;
+        }
+        let put = store.put_built(source, CONVERTER, b).map_err(|e| format!("{k}: {e}"))?;
+        step.items.add(&put);
+        note_variant(variants, k, &put);
+        objects.written.insert(k.clone(), bytes);
+    }
+    objects.materials.extend(c.object.materials.iter().cloned());
+    losses.extend(c.object.losses.iter().cloned());
+    Ok(())
 }
 
 /// What the object step made.
@@ -1028,7 +1139,7 @@ pub fn halo3_shader<R: Read + Seek>(m: &mut h3map::H3Map<R>, k: &TagKey) -> Resu
     let prefix = Game::Halo3.prefix();
     let (base, chart) = Chart::split(&k.path).ok_or_else(|| format!("{k}: no chart in the key"))?;
     let path = base.strip_prefix(prefix).unwrap_or(base);
-    let id = sh::find(m, path).ok_or_else(|| format!("{k}: no rmsh or rmtr {path} in the map"))?;
+    let id = sh::find(m, path).ok_or_else(|| format!("{k}: no rmsh, rmtr or rmhg {path} in the map"))?;
     let family = sh::family_of(m, id).map_err(|why| format!("{k}: no native family ({why})"))?;
     let rm = sh::read(m, id).map_err(|e| format!("{k}: {e}"))?;
     let stored = sh::stored(family, &rm.picks, &rm.params, chart);

@@ -351,6 +351,9 @@ impl Host for Glue {
 
     fn draw_frame(&self, mem: &mut dyn GuestMemory, scene: &frame_scene::FrameScene, view: &frame_scene::View) {
         use render_bridge::native_first_person::{Skipped, skipped};
+        // The view's Halo 3 parts the extract left for the family's pass,
+        // taken first so a skipped view leaves none to the next.
+        let natives = render_bridge::native_scene_lists::take_first_person_natives();
         let Some(set) = self.native(mem, false) else {
             skipped(Skipped::StaleSet);
             return;
@@ -481,6 +484,7 @@ impl Host for Glue {
         // target layer 3 samples; the rest after. All in the view's
         // transparents slot, where the first person draws over the world.
         let slot = frame_types::SlotAt { slot: frame_types::Slot::Transparents, view: view.key.view };
+        let h3 = h3_draws(self, &models, &set, natives);
         let token = crate::native_world_glue::view_token(scene.id.frame, u32::from(view.key.view));
         let layer_models: Arc<dyn crate::native_layers_glue::LayerModels> = Arc::<Models>::clone(&models);
         let (first, later): (Vec<_>, Vec<_>) = layered.into_iter().filter(|(_, p)| !p.is_empty()).partition(|(layer, _)| *layer == 1);
@@ -488,11 +492,24 @@ impl Host for Glue {
             let texaccum = crate::native_objects_glue::frame_accumulation(&planned);
             crate::native_layers_glue::push_object_layer_at(slot, token, layer, Arc::clone(&layer_models), planned, texaccum, native_render::passes::Pass::FirstPerson);
         }
+        let h3_objects = Arc::clone(&models.h3);
         if !draws.is_empty() {
             let texaccum = crate::native_objects_glue::frame_accumulation(&draws);
             native_render::frame_builder().push(native_render::stage::FrameOp::Stage {
                 slot,
                 stage: Box::new(FirstPersonPass { models, draws, texaccum }),
+            });
+        }
+        // The Halo 3 parts after layer 3's, opaque, lit by the owner's probe
+        // (docs/tools/h3/materials.md, "Object lighting").
+        if !h3.is_empty() {
+            native_render::frame_builder().push(native_render::stage::FrameOp::Stage {
+                slot,
+                stage: Box::new(native_render::h3::objects::ObjectStage {
+                    objects: h3_objects,
+                    draws: h3,
+                    pass: native_render::passes::Pass::FirstPerson,
+                }),
             });
         }
         for (layer, planned) in later {
@@ -990,6 +1007,45 @@ fn count_refusal(why: &str) {
             target: "native_first_person", "a part is not drawn: {why} (each reason logged once)"
         );
     }
+}
+
+/// The Halo 3 family's draws of the view's native parts (`natives`):
+/// each whose model has loaded and whose part is resident in the
+/// family's pass, lit by the probe at its owner's centre. A model not
+/// loaded yet is asked for (it may have no other part, so no instance
+/// asks for it) and draws nothing this frame.
+fn h3_draws(
+    glue: &Glue,
+    models: &Models,
+    set: &NativeSet,
+    natives: Vec<render_bridge::native_scene_lists::FirstPersonNative>,
+) -> Vec<native_render::h3::objects::Draw> {
+    if natives.is_empty() {
+        return Vec::new();
+    }
+    let resident = models.h3.lock().unwrap_or_else(|e| e.into_inner());
+    let mut probe: Option<([f32; 3], native_render::h3::probe::Probe)> = None;
+    let mut out = Vec::new();
+    for native in natives {
+        if !set.definitions.contains_key(&(native.model as u16)) {
+            glue.want(native.model);
+            continue;
+        }
+        let key = (native.model, native.section, native.part);
+        if resident.as_ref().and_then(|r| r.look(key)).is_none() {
+            continue;
+        }
+        let lit = match probe {
+            Some((at, p)) if at == native.centre => p,
+            _ => {
+                let p = native_render::h3::objects::probe_at(native.centre);
+                probe = Some((native.centre, p));
+                p
+            }
+        };
+        out.push(native_render::h3::objects::Draw { key, palette: native.rows, probe: lit });
+    }
+    out
 }
 
 /// One first-person call's preplanned draws.

@@ -1118,6 +1118,29 @@ impl GpuWorld {
         &self.world
     }
 
+    /// The Halo 3 transparent parts of `parts` (in the sorted list's
+    /// order) as draws with the buffers they read: what the sorted pass's
+    /// Halo 3 stage records (docs/tools/h3/materials.md, "Blend modes").
+    /// `None` when the world has no Halo 3 looks or their pipelines cannot
+    /// be made (a multiview pass).
+    pub fn h3_transparents(
+        &mut self,
+        device: &wgpu::Device,
+        color: wgpu::TextureFormat,
+        depth: wgpu::TextureFormat,
+        view: &ViewInputs,
+        parts: &[(Owner, u8)],
+    ) -> Option<crate::h3::world::Transparents> {
+        let h3 = self.programs.as_mut()?.h3_mut()?;
+        let draws = h3.transparent_draws(device, &self.world, color, depth, parts)?;
+        Some(crate::h3::world::Transparents {
+            frame: h3.view_write(view),
+            vertices: self.program_vertices.clone(),
+            indices: self.indices.clone(),
+            draws,
+        })
+    }
+
     /// Move `owner`'s section to `positions` (and `normals`), in its own
     /// space, and write its run of both vertex buffers: the editor's
     /// live preview of a geometry edit (docs/tools/mesh-edit/modeling.md, "The

@@ -58,6 +58,7 @@ pub mod scenario;
 pub mod shader;
 pub mod structure;
 pub mod textures;
+pub mod vehicles;
 pub mod visibility;
 
 #[cfg(test)]

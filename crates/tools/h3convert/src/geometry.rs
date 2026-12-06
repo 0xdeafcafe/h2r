@@ -57,6 +57,18 @@ pub const DECL_PRT_QUADRATIC: u16 = 11;
 /// Declaration of a per-vertex colour stream: `f32` red, green, blue, each
 /// in `[0, 1]`; 12 bytes; a mesh's slot 2 (`mesh_has_vertex_color`).
 pub const DECL_VERTEX_COLOR: u16 = 14;
+/// Declaration of a water triangle stream: one 12-byte element per
+/// triangle of the mesh's water parts (`part_flags` `is_water_surface`), in
+/// their index order; three `USHORT2` corners (`COLOR0..2` on stream 2,
+/// type `0x2c2259`), each a big-endian `u16` vertex index into the mesh's
+/// vertices then a `u16` index into the [`DECL_WATER_VERTEX`] stream. The
+/// water family's tessellation pass reads it (docs/tools/h3/geometry.md,
+/// "Water streams"); a mesh's slot 6.
+pub const DECL_WATER_TRIANGLE: u16 = 26;
+/// Declaration of a water vertex stream: three `FLOAT3` (`POSITION1..3` on
+/// stream 3), 36 bytes, one element per water vertex the
+/// [`DECL_WATER_TRIANGLE`] stream names; a mesh's slot 7.
+pub const DECL_WATER_VERTEX: u16 = 27;
 
 /// A stream a mesh may name beside its vertices that Halo 2 has no place
 /// for: its declaration, stride, elements for `n` vertices, and what it is.
@@ -447,6 +459,9 @@ pub struct PartDef {
     pub index_start: u32,
     /// Index count.
     pub index_count: u32,
+    /// A water surface (`part_flags` `is_water_surface`): its triangles are
+    /// the ones a [`DECL_WATER_TRIANGLE`] stream names.
+    pub water: bool,
 }
 
 /// A mesh as the tag gives it.
@@ -484,6 +499,9 @@ impl MeshDef {
                     kind: p.int("part_type").unwrap_or(0) as i8,
                     index_start: int(p, "index_start")? as u32,
                     index_count: int(p, "index_count")? as u32,
+                    water: p
+                        .flag_names("part_flags")
+                        .is_some_and(|f| f.contains(&"is_water_surface")),
                 })
             })
             .collect::<Result<_>>()?;
@@ -529,7 +547,9 @@ impl Mesh {
 /// Decodes `mesh` from `buffers`. Its one vertex stream is the world or
 /// rigid buffer among its slots; a lightmap coordinate stream comes from
 /// its slots or from `lightmap` (an instance's own buffer). A mesh with no
-/// vertex buffer is empty. A slot of another declaration is unsupported.
+/// vertex buffer is empty. Side streams ([`side_stream`]) and the water
+/// streams ([`check_water_streams`]) are checked and named in
+/// [`Mesh::left_out`]. A slot of another declaration is unsupported.
 pub fn decode_mesh(
     buffers: &Buffers,
     mesh: &MeshDef,
@@ -545,11 +565,14 @@ pub fn decode_mesh(
         })
     };
     let (mut stream, mut uv, mut side) = (None, None, Vec::new());
+    let (mut water, mut water_vertices) = (None, None);
     for &slot in mesh.vertex_buffers.iter().filter(|&&s| s >= 0) {
         let b = buffer(slot as usize)?;
         match b.declaration {
             DECL_WORLD | DECL_RIGID | DECL_SKINNED if stream.is_none() => stream = Some(b),
             DECL_LIGHTMAP if uv.is_none() => uv = Some(b),
+            DECL_WATER_TRIANGLE if water.is_none() => water = Some(b),
+            DECL_WATER_VERTEX if water_vertices.is_none() => water_vertices = Some(b),
             d if side_stream(d, 0).is_some() => side.push(b),
             d => {
                 return Err(Error::Unsupported(format!(
@@ -567,7 +590,7 @@ pub fn decode_mesh(
         uv = Some(buffer(i)?);
     }
     let Some(stream) = stream else {
-        if !side.is_empty() {
+        if !side.is_empty() || water.is_some() || water_vertices.is_some() {
             return Err(invalid("a mesh with side streams and no vertex buffer"));
         }
         if mesh.parts.iter().any(|p| p.index_count > 0) {
@@ -576,7 +599,7 @@ pub fn decode_mesh(
         return Ok(Mesh::default());
     };
     let mut vertices = decode_vertices(stream, compression)?;
-    let left_out = side
+    let mut left_out = side
         .iter()
         .map(|b| check_side_stream(b, vertices.len() as u32))
         .collect::<Result<Vec<_>>>()?;
@@ -634,8 +657,91 @@ pub fn decode_mesh(
                 triangles,
             })
         })
-        .collect::<Result<_>>()?;
+        .collect::<Result<Vec<Part>>>()?;
+    match (water, water_vertices) {
+        (None, None) => {}
+        (Some(t), Some(v)) => {
+            let surface: Vec<[u32; 3]> = mesh
+                .parts
+                .iter()
+                .zip(&parts)
+                .filter(|(d, _)| d.water)
+                .flat_map(|(_, p)| p.triangles.iter().copied())
+                .collect();
+            left_out.extend(check_water_streams(t, v, &surface)?);
+        }
+        _ => {
+            return Err(invalid(
+                "a water triangle stream (declaration 26) without its water vertex stream (27), or the other way",
+            ));
+        }
+    }
     Ok(Mesh { vertices, parts, left_out })
+}
+
+/// Checks a mesh's water streams against `surface`, its water parts'
+/// triangles in order, and names them as left out. The triangle stream has
+/// one element per surface triangle whose corners' vertex indices are that
+/// triangle's (the same corners, in either order); each vertex maps to one
+/// water vertex; the water vertex stream has exactly the water vertices
+/// the triangles name, each a finite `f32` x9 (docs/tools/h3/geometry.md,
+/// "Water streams").
+pub fn check_water_streams(t: &VertexBuffer, v: &VertexBuffer, surface: &[[u32; 3]]) -> Result<Vec<String>> {
+    if t.stride != 12 || v.stride != 36 {
+        return Err(invalid(format!(
+            "water streams with strides {} and {}, not 12 and 36",
+            t.stride, v.stride
+        )));
+    }
+    if t.count as usize != surface.len() {
+        return Err(invalid(format!(
+            "{} water triangles for {} water surface triangles",
+            t.count,
+            surface.len()
+        )));
+    }
+    let mut water_of: std::collections::BTreeMap<u32, u32> = std::collections::BTreeMap::new();
+    let mut named = vec![false; v.count as usize];
+    for (k, (e, want)) in t.data.chunks_exact(12).zip(surface).enumerate() {
+        let corners: [(u32, u32); 3] = std::array::from_fn(|j| {
+            (u32::from(be16(e, 4 * j)), u32::from(be16(e, 4 * j + 2)))
+        });
+        let mut got = corners.map(|c| c.0);
+        let mut want = *want;
+        if got != want {
+            got.sort_unstable();
+            want.sort_unstable();
+            if got != want {
+                return Err(invalid(format!(
+                    "water triangle {k} names vertices {:?}, its surface triangle {want:?}",
+                    corners.map(|c| c.0)
+                )));
+            }
+        }
+        for (vertex, w) in corners {
+            let slot = named.get_mut(w as usize).ok_or_else(|| {
+                invalid(format!("water triangle {k} names water vertex {w} of {}", v.count))
+            })?;
+            *slot = true;
+            if *water_of.entry(vertex).or_insert(w) != w {
+                return Err(invalid(format!("vertex {vertex} names two water vertices")));
+            }
+        }
+    }
+    if let Some(w) = named.iter().position(|&n| !n) {
+        return Err(invalid(format!("water vertex {w} of {} is named by no water triangle", v.count)));
+    }
+    if let Some(f) = v.data.chunks_exact(4).map(|c| bef32(c, 0)).find(|f| !f.is_finite()) {
+        return Err(invalid(format!("a water vertex value {f} is not finite")));
+    }
+    Ok(vec![
+        format!(
+            "water triangles (declaration {DECL_WATER_TRIANGLE}): Halo 2 has no water tessellation, the water parts draw untessellated; not carried"
+        ),
+        format!(
+            "water vertices (declaration {DECL_WATER_VERTEX}): Halo 2 has no water shader to read them; not carried"
+        ),
+    ])
 }
 
 /// Checks a side stream's stride and element count against `n` vertices

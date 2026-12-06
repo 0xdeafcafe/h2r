@@ -17,7 +17,10 @@ TYPES = {
     "int8": "i8", "uint8": "u8", "int16": "i16", "uint16": "u16", "int32": "i32",
     "uint32": "u32", "float32": "f32", "degree": "degree", "stringid": "stringid",
     "color32": "color32", "point2": "point2", "rangef": "rangef", "tagref": "tagref",
-    "vector3": "vector3", "point3": "point3",
+    "vector3": "vector3", "point3": "point3", "degree2": "degree2", "degree3": "degree3",
+    "vector2": "vector2", "vector4": "vector4", "colorf": "colorf", "ranged": "ranged",
+    "plane2": "plane2", "plane3": "plane3", "quaternion": "vector4", "rect16": "rect16",
+    "range16": "range16", "point16": "point16", "datum": "datum",
 }
 
 
@@ -78,6 +81,10 @@ def emit(struct, depth, out):
                 names.add(nm)
                 kept.append(f"{v}={nm}")
             out.append(f"{pad}{off:#x} {tag} {name} " + " ".join(kept))
+        elif tag == "dataref":
+            out.append(f"{pad}{off:#x} dataref {name}")
+        elif tag in ("undefined", "tagdata"):
+            continue
         elif tag in TYPES:
             out.append(f"{pad}{off:#x} {TYPES[tag]} {name}")
         else:
@@ -90,7 +97,7 @@ def main():
     code = group.replace(" ", "_")
     out = [
         f"# {label}: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.",
-        "# Names and layout from Assembly's retail Halo 3 plugin, proven on Guardian (docs/tools/h3/hud.md);",
+        "# Names and layout from Assembly's retail Halo 3 plugin, proven on retail maps (docs/tools/h3/tags.md);",
         "# made by scripts/h3-plugin-to-def.py. Bytes no field names are raw spans.",
         f"group {code} {num(root.get('baseSize')):#x} {label}",
     ]

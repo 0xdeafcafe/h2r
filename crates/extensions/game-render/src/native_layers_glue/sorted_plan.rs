@@ -19,6 +19,7 @@ use native_render::stage::{FrameOp, Plan};
 use native_render::world::Owner;
 
 use super::frame::{Entry, Piece, Sorted, pieces, sorted_runs};
+use super::h3::{Family, FamilyRun, H3TransparentStage, family_runs};
 use super::{LayerRun, LayerViewPass, ObjectTransparents};
 use crate::native_world_glue::Ready;
 
@@ -53,34 +54,50 @@ impl Plan for TransparentsPlan {
 impl TransparentsPlan {
     /// The layer's stages, in the sorted list's order: each stretch of
     /// structure runs and Halo 2 object entries one stage, each stretch of
-    /// Halo 1 entries the family's stage ([`pieces`]). An object entry
+    /// Halo 1 object entries or Halo 3 structure parts its family's stage
+    /// ([`pieces`], [`family_runs`]). An object entry
     /// without draws keeps its key's place and draws nothing.
     pub(super) fn ops(self) -> Vec<FrameOp> {
         let TransparentsPlan { view, token, ready, world, mut keys, camera, objects, samples, fogs, targets } = self;
         let (targets, engines, world_view) = targets;
         keys.extend(objects.entries.iter().map(|e| e.key));
         keys.extend(objects.h1.iter().map(|e| e.key));
+        keys.extend(objects.h3.iter().map(|e| e.key));
         let order = transparent_order(&keys, camera);
         let entries = objects.entries.into_iter().map(Entry::Halo2)
-            .chain(objects.h1.into_iter().map(|e| Entry::Halo1(e.draw)))
+            .chain(objects.h1.into_iter().map(|e| Entry::Halo1(Family::Halo1(e.draw))))
+            .chain(objects.h3.into_iter().map(|e| Entry::Halo1(Family::Halo3(e.part))))
             .collect();
         let slot = SlotAt { slot: Slot::Transparents, view };
         let mut ops = Vec::new();
         for piece in pieces(sorted_runs(&order, &world, entries)) {
             let runs = match piece {
-                Piece::Halo1(draws) => {
-                    let Some(shared) = objects.h1_objects.as_ref() else {
-                        render_bridge::gap::once("one_frame: halo 1 transparents queued without their parts");
-                        continue;
-                    };
-                    ops.push(FrameOp::Stage {
-                        slot,
-                        stage: Box::new(native_render::h1::objects::ObjectStage {
-                            objects: Arc::clone(shared),
-                            draws,
-                            pass: native_render::passes::Pass::TransparentObjects,
-                        }),
-                    });
+                // The family entries between the layer's runs: each run of
+                // Halo 1 object parts or Halo 3 structure parts its
+                // family's stage.
+                Piece::Halo1(entries) => {
+                    for run in family_runs(entries) {
+                        match run {
+                            FamilyRun::Halo1(draws) => {
+                                let Some(shared) = objects.h1_objects.as_ref() else {
+                                    render_bridge::gap::once("one_frame: halo 1 transparents queued without their parts");
+                                    continue;
+                                };
+                                ops.push(FrameOp::Stage {
+                                    slot,
+                                    stage: Box::new(native_render::h1::objects::ObjectStage {
+                                        objects: Arc::clone(shared),
+                                        draws,
+                                        pass: native_render::passes::Pass::TransparentObjects,
+                                    }),
+                                });
+                            }
+                            FamilyRun::Halo3(parts) => ops.push(FrameOp::Stage {
+                                slot,
+                                stage: Box::new(H3TransparentStage { ready: objects.h3_ready.clone(), parts }),
+                            }),
+                        }
+                    }
                     continue;
                 }
                 Piece::Layer(runs) => runs,

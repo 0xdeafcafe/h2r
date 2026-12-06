@@ -103,7 +103,7 @@ fn disc_guardian_renders_through_the_standard_family() {
     let c = structure::convert(&mut set, 0, "halo3\\").unwrap();
     let lighting = crate::lighting::convert(&mut set, 0, "guardian").unwrap();
     // The pack the import writes, built the same way.
-    let packed = crate::textures::pack(&mut set, 0, c.checksum).unwrap();
+    let packed = crate::textures::pack(&mut set, 0, c.checksum, &[]).unwrap();
     let pack = &packed.pack;
     say!("texture pack: {} maps, {:.1} MiB", packed.maps.len(), pack.bytes() as f64 / f64::from(1 << 20));
     let mut by_format = BTreeMap::<String, (usize, usize)>::new();
