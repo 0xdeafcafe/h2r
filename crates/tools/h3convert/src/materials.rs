@@ -80,7 +80,6 @@ pub const TABLE: &[(&str, &str)] = &[
     // Valhalla's trees, and the Shade's hull.
     ("tough_organic_wood_tree_dynamic", "tough_organic_wood"),
     ("hard_metal_thick_cov_shade", "hard_metal_thick"),
-    ("hard_metal_thick_cov_mauler_skid", "hard_metal_thick"),
 ];
 
 /// The Halo 2 global material for a Halo 3 name by [`TABLE`] or by Halo 2

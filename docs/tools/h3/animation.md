@@ -1,6 +1,6 @@
 # Halo 3 skinned models and animation graphs as Halo 2 tags
 
-Status: Partly built (slice 13 of [import.md](import.md)). Skinned render models and `jmad` graphs convert. The Spartan and the multiplayer Elite are stored whole: each one's `bipd` (over Halo 2's player biped of its kind), `hlmt`, `coll`, a ragdoll `phmo`, its models, its graph and its first-person weapon graphs; the `halo3` sandbox's player rows name both. Not yet played in a game; disc tier written, not yet run.
+Status: Partly built (slice 13 of [import.md](import.md)). Skinned render models and `jmad` graphs convert. The Spartan and the multiplayer Elite are stored whole: each one's `bipd` (over Halo 2's player biped of its kind, with Halo 3's numbers in its fields), `hlmt` (with Halo 3's damage information), `coll`, a ragdoll `phmo`, its models, its graph and its first-person weapon graphs; the `halo3` sandbox's player rows name both. Not yet played in a game; disc tier written, not yet run.
 Code: `crates/tools/h3convert/src/animation.rs` (`read`, `decode_member`, `decode_stream`, `encode`, `convert`), `h3convert/src/characters.rs` (`convert_spartan`, `spartan_biped`, `biped_physics`, `collision_globals`, `first_person_hands`, `first_person_body`, `first_person_graph`), `h3convert/src/geometry.rs` (`DECL_SKINNED`, `Skin`), `h3convert/src/model.rs` (`to_halo1_skinned`), `crates/tools/h1-assets/src/models/mode.rs` (`convert_model_skinned`, `four_influences`), `crates/apps/cmd-h1/src/h3_store_level.rs` (`character_step`). Tests: `h3convert/src/animation_tests.rs`, `h3convert/src/characters_tests.rs`, `h1-assets/src/models/skin_tests.rs` (`four_influences_sum_to_255`).
 Switch: none.
 
@@ -93,7 +93,7 @@ Test: `a_large_graph_is_split_into_resources_the_animation_cache_holds` (invente
 | Halo 3 tag | Stored key |
 |---|---|
 | `objects\characters\masterchief\mp_masterchief\mp_masterchief.bipd` | `halo3\...\mp_masterchief.bipd`: Halo 2's `objects\characters\masterchief\masterchief_mp` from the store (`spartan_biped`) with the Spartan's `hlmt`, bounding sphere, its `mode` the one predicted resource, and the node indices of `pelvis` and `head` |
-| its `hlmt` | `halo3\...\mp_masterchief.hlmt`: render, collision, physics model and graph (`objects::hlmt_root_animated`), regions mapped by name, materials from Halo 3's `hlmt +0x7c` table |
+| its `hlmt` | `halo3\...\mp_masterchief.hlmt`: render, collision, physics model and graph (`objects::hlmt_root_edited`, Halo 3's `new_damage_info` written by `characters::damage_information`), regions mapped by name, materials from Halo 3's `hlmt +0x7c` table |
 | `objects\characters\masterchief\masterchief.coll` | `halo3\...\masterchief.coll` (`objects::coll_root`) |
 | none (Halo 3's `phmo` is not read) | `halo3\...\masterchief.phmo`: built from the collision (`biped_physics`) |
 | `objects\characters\masterchief\mp_masterchief\mp_masterchief.mode` | `halo3\objects\characters\masterchief\mp_masterchief\mp_masterchief.mode` |
@@ -102,7 +102,7 @@ Test: `a_large_graph_is_split_into_resources_the_animation_cache_holds` (invente
 | `objects\characters\masterchief\masterchief.jmad` | `halo3\objects\characters\masterchief\masterchief.jmad` |
 | each `objects\characters\masterchief\fp\weapons\<kind>\fp_<weapon>\fp_<weapon>.jmad` | `characters::first_person_graph` |
 
-The `bipd` is Halo 2's player biped with the model swapped: Halo 3's `bipd` and `unit` have no checked layout here, so movement, character shapes, damage, shields and starting weapons are Halo 2's player's (a named loss). Its HUD interface is Halo 3's player HUD as converted (`BipedSource::hud`, [hud.md](hud.md), "Who names the HUDs"). Each unit marker the template names (`unit.camera_marker_name`, `right_hand_node`, `left_hand_node`) that the Spartan's model lacks is a named loss; the model has `head`, `right_hand` and `left_hand`.
+The `bipd` is Halo 2's player biped with the model swapped and Halo 3's numbers written over it (`characters::biped_numbers`, [h3-bipeds.md](../../rewrites/h3-bipeds.md), "Data read from Halo 3"): turning, jump, landing, crouch, character physics, slopes, velocities and the melee damage effects (converted `jpt!`) in Halo 2's retail fields, Halo 3's flag bits, the airborne and animation numbers in the `bipd·h3` extension, the body materials by the conversion's global material list; the tag is written in Halo 3's format. Character shapes, camera heights, HUD and starting weapons stay Halo 2's player's (a named loss). Its HUD interface is Halo 3's player HUD as converted (`BipedSource::hud`, [hud.md](hud.md), "Who names the HUDs"). Each unit marker the template names (`unit.camera_marker_name`, `right_hand_node`, `left_hand_node`) that the Spartan's model lacks is a named loss; the model has `head`, `right_hand` and `left_hand`.
 
 The collision's materials (`head`, `body`) name no global material themselves: Halo 3's `hlmt` holds the pairs (`+0x7c`, `0x14` each: name at `+0`, global material at `+0xc`; V: both `hard_metal_thin_hum_masterchief`, a Halo 2 global material). `collision_globals` maps each through them.
 
@@ -130,7 +130,7 @@ Named losses (`Graph::losses`, counted): sound and effect references and events,
 
 Refused: a codec past 8, uncompressed or pill data, an animation whose blob is over 3 MiB (the smallest animation cache), a member whose frame or node count differs from its record, a blob shorter than its sizes, a read past a stream, a rotation of length 0, a static stream of `0x8000` bytes or more.
 
-Not carried: Halo 3's `bipd` and `unit` fields (Halo 2's player's stand in), Halo 3's `phmo` (built from the collision instead). A store without Halo 2's `masterchief_mp` (no `h2 tags extract`) puts none of the chain, named. A store without Halo 2's `elite_mp` puts none of the Elite's chain, named, and the `halo3` sandbox is not offered.
+Not carried: Halo 3's leap block, reanimation and death spawn, its pill and sphere shapes and camera heights (Halo 2's player's stand in), Halo 3's `phmo` (built from the collision instead). A store without Halo 2's `masterchief_mp` (no `h2 tags extract`) puts none of the chain, named. A store without Halo 2's `elite_mp` puts none of the Elite's chain, named, and the `halo3` sandbox is not offered.
 
 ## Evidence
 

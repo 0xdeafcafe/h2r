@@ -219,10 +219,10 @@ fn show(
 /// The tag root's engine extension past its retail bytes, each field on
 /// the line after the retail field it shows beside
 /// (`docs/formats/tags/tag-definitions.md`, "Engine extensions"). Nothing
-/// for a group without one or a tag not in the extension's format
-/// (`tags::defs::EXTENSION_FORMAT`).
+/// for a group without one or a tag whose format has no area in it
+/// (`tags::defs::StructDef::extension_area`).
 fn print_extension(ctx: &Context, id: TagId, group: FourCC, format: TagFormat) {
-    let Some((root, retail)) = extension_root(ctx, id, group, format) else {
+    let Some((root, from)) = extension_root(ctx, id, group, format) else {
         return;
     };
     let def = tags::defs::Defs::builtin().group(group).expect("extension_root");
@@ -230,10 +230,10 @@ fn print_extension(ctx: &Context, id: TagId, group: FourCC, format: TagFormat) {
         return;
     };
     let address = ctx.catalog.get(id).and_then(|t| t.location).map_or(0, |l| l.0);
-    println!("[{group} engine extension] @ {:#x}", address + retail);
-    for i in tags::registry::display_order(layout, Some(def), true) {
+    println!("[{group} engine extension] @ {:#x}", address + from);
+    for i in tags::registry::display_order(layout, Some(def), Some(format)) {
         let f = &layout.fields[i];
-        if f.offset < retail {
+        if !def.in_extension(format, f.offset) {
             continue;
         }
         let b = &root[f.offset as usize..(f.offset + f.kind.width()) as usize];
@@ -250,16 +250,16 @@ fn print_extension(ctx: &Context, id: TagId, group: FourCC, format: TagFormat) {
 }
 
 /// The root bytes of a tag whose root carries its group's engine
-/// extension, and the group's retail root size.
+/// extension of `format`, and where that area starts.
 fn extension_root(ctx: &Context, id: TagId, group: FourCC, format: TagFormat) -> Option<(&[u8], u32)> {
     let def = tags::defs::Defs::builtin().group(group)?;
-    let retail = def.retail?;
+    let (from, to) = def.extension_area(format)?;
     let (address, size) = ctx.catalog.get(id)?.location?;
-    if size < def.size {
+    if size < to {
         return None;
     }
-    let root = ctx.meta.slice(address, u64::from(def.size)).ok()?;
-    def.extension_present(format, root).then_some((root, retail))
+    let root = ctx.meta.slice(address, u64::from(to)).ok()?;
+    def.extension_present(format, root).then_some((root, from))
 }
 
 fn extension_value(ctx: &Context, kind: &tags::registry::Kind, b: &[u8]) -> String {
