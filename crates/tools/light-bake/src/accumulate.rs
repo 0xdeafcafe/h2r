@@ -15,7 +15,7 @@
 //! The luminance of `pi * L` gives the standard error that decides when a
 //! texel is done.
 use crate::paths::{Sample, frame_of};
-use crate::receivers::Page;
+use crate::receivers::{NONE, Page};
 use crate::{V3, add, dot, luminance, scale, unit};
 
 /// Least samples before a texel can be done.
@@ -45,6 +45,10 @@ pub(crate) const SUMS_BYTES: usize = std::mem::size_of::<Sums>();
 #[derive(Clone, Debug)]
 pub struct Accumulator {
     sums: Vec<Sums>,
+    /// Per texel its row of `sums`, or [`NONE`]; `None` where every texel
+    /// has a row ([`Accumulator::new`]).
+    index: Option<Vec<u32>>,
+    texels: usize,
 }
 
 /// The sun layer's inputs: the direction to it in world space and its
@@ -75,11 +79,54 @@ impl Accumulator {
     pub fn new(texels: usize) -> Self {
         Self {
             sums: vec![Sums::default(); texels],
+            index: None,
+            texels,
         }
     }
 
+    /// Sums for `page`'s covered texels only: the paths add to no other,
+    /// and an uncovered texel reads as one with no samples.
+    pub fn covered(page: &Page) -> Self {
+        let mut rows = 0u32;
+        let index: Vec<u32> = page
+            .texels
+            .iter()
+            .map(|t| {
+                if t.covered() {
+                    rows += 1;
+                    rows - 1
+                } else {
+                    NONE
+                }
+            })
+            .collect();
+        Self {
+            sums: vec![Sums::default(); rows as usize],
+            index: Some(index),
+            texels: page.texels.len(),
+        }
+    }
+
+    /// The bytes [`Accumulator::covered`] holds for a page of `texels`
+    /// texels, `covered` of them covered.
+    pub fn covered_bytes(texels: usize, covered: usize) -> usize {
+        texels * 4 + covered * SUMS_BYTES
+    }
+
+    fn row(&self, i: usize) -> Option<usize> {
+        match &self.index {
+            None => Some(i),
+            Some(index) => (index[i] != NONE).then_some(index[i] as usize),
+        }
+    }
+
+    fn sum(&self, i: usize) -> Sums {
+        self.row(i).map_or_else(Sums::default, |r| self.sums[r])
+    }
+
     pub fn add(&mut self, i: usize, s: &Sample) {
-        let a = &mut self.sums[i];
+        let r = self.row(i).expect("samples only for a texel with sums");
+        let a = &mut self.sums[r];
         a.n += 1;
         a.back += s.buried as u32;
         a.radiance = add(a.radiance, s.radiance);
@@ -93,12 +140,12 @@ impl Accumulator {
     }
 
     pub fn count(&self, i: usize) -> u32 {
-        self.sums[i].n
+        self.sum(i).n
     }
 
     /// The irradiance on the flat normal so far.
     pub fn ambient(&self, i: usize) -> V3 {
-        let a = &self.sums[i];
+        let a = self.sum(i);
         if a.n == 0 {
             return [0.0; 3];
         }
@@ -107,14 +154,14 @@ impl Accumulator {
 
     /// The share of the texel's samples that started inside a solid.
     pub fn buried(&self, i: usize) -> f32 {
-        let a = &self.sums[i];
+        let a = self.sum(i);
         if a.n == 0 { 0.0 } else { a.back as f32 / a.n as f32 }
     }
 
     /// The standard error of the irradiance's luminance; infinite before
     /// two samples.
     pub fn standard_error(&self, i: usize) -> f32 {
-        let a = &self.sums[i];
+        let a = self.sum(i);
         if a.n < 2 {
             return f32::INFINITY;
         }
@@ -127,13 +174,13 @@ impl Accumulator {
     /// The texel has [`MIN_SAMPLES`] and its standard error is within
     /// `bar`. A negative bar is never met.
     pub fn done(&self, i: usize, bar: f32) -> bool {
-        self.sums[i].n >= MIN_SAMPLES && self.standard_error(i) <= bar
+        self.sum(i).n >= MIN_SAMPLES && self.standard_error(i) <= bar
     }
 
     /// The page's layers. `sun` is `None` for a page the sun does not
     /// light; its layer is then zero.
     pub fn finish(&self, page: &Page, sun: Option<SunInput>) -> BakedPage {
-        let n = self.sums.len();
+        let n = self.texels;
         let mut out = BakedPage {
             ambient: vec![[0.0; 3]; n],
             sh: std::array::from_fn(|_| vec![[0.0; 4]; n]),
@@ -146,7 +193,7 @@ impl Accumulator {
             if !texel.covered() {
                 continue;
             }
-            let a = &self.sums[i];
+            let a = self.sum(i);
             let ambient = self.ambient(i);
             out.ambient[i] = ambient;
             for c in 0..3 {

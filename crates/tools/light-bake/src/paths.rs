@@ -366,7 +366,7 @@ pub fn bake_page(
     plan: Plan,
     sun: Option<SunInput>,
 ) -> BakedPage {
-    let mut acc = Accumulator::new(page.texels.len());
+    let mut acc = Accumulator::covered(page);
     let w = page.size[0] as usize;
     for pass in 0..plan.passes {
         let active: Vec<usize> = (0..page.texels.len())

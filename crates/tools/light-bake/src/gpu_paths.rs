@@ -111,9 +111,21 @@ struct TexelIn {
 /// Floats of a texel's footprint in the shader's `points`.
 const POINT_FLOATS: usize = 3 * receivers::FOOTPRINT;
 
-/// The bytes one covered texel's input holds on the CPU and the device:
-/// its [`TexelIn`] and its footprint.
+/// The bytes one covered texel's input holds on the device: its
+/// [`TexelIn`] and its footprint.
 pub(crate) const TEXEL_IN_BYTES: usize = std::mem::size_of::<TexelIn>() + POINT_FLOATS * 4;
+
+/// Covered texels whose inputs the CPU makes and writes to the device at
+/// a time.
+const UPLOAD_BLOCK: usize = 1 << 14;
+
+/// The most the CPU holds while it writes the inputs: a block's runs, the
+/// block, its two halves and the queue's staging copy.
+pub(crate) const UPLOAD_BYTES: usize = 5 * UPLOAD_BLOCK * TEXEL_IN_BYTES;
+
+/// The most the CPU holds per pass's chunk of [`CHUNK`] paths read back:
+/// the `Sample`s made from the mapped samples in place.
+pub(crate) const READ_BACK_BYTES: usize = CHUNK * std::mem::size_of::<Sample>();
 
 /// The shader's `Sample`.
 #[repr(C)]
@@ -460,14 +472,21 @@ impl<'a> PathTracer<'a> {
         (texel, points)
     }
 
-    fn work(&self, texels: &[TexelIn], points: &[f32], slots: usize) -> Result<Work> {
+    /// The passes' buffers for `count` covered texels, `fill(first, n)`
+    /// giving texels `first..first + n` as [`PathTracer::texel`] does.
+    fn work(
+        &self,
+        count: usize,
+        slots: usize,
+        fill: impl Fn(usize, usize) -> Vec<(TexelIn, [f32; POINT_FLOATS])>,
+    ) -> Result<Work> {
         let device = self.tracer.device();
         let slots = slots as u64;
         let shadow = slots * u64::from(self.stride.max(1));
         let limit = binding_limit(device);
         for (what, bytes) in [
-            ("texels", (texels.len() * std::mem::size_of::<TexelIn>()) as u64),
-            ("footprints", (points.len() * 4) as u64),
+            ("texels", (count * std::mem::size_of::<TexelIn>()) as u64),
+            ("footprints", (count * POINT_FLOATS * 4) as u64),
             ("paths", slots * PATH_BYTES),
             ("shadow rays", shadow * 32),
         ] {
@@ -483,18 +502,22 @@ impl<'a> PathTracer<'a> {
             std::mem::size_of::<Params>() as u64,
             wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         );
-        let texels = gpu::buffer(
-            device,
-            "light bake paths texels",
-            bytemuck::cast_slice(texels),
-            storage,
-        );
-        let points = gpu::buffer(
-            device,
-            "light bake paths footprints",
-            bytemuck::cast_slice(points),
-            storage,
-        );
+        let texel_size = std::mem::size_of::<TexelIn>() as u64;
+        let point_size = (POINT_FLOATS * 4) as u64;
+        let dst = storage | wgpu::BufferUsages::COPY_DST;
+        let texels = plain(device, "light bake paths texels", count as u64 * texel_size, dst);
+        let points = plain(device, "light bake paths footprints", count as u64 * point_size, dst);
+        // A block at a time, each written before the next is made, so the
+        // CPU holds one block's inputs, not the group's.
+        let queue = self.tracer.queue();
+        for first in (0..count).step_by(UPLOAD_BLOCK) {
+            let block = fill(first, UPLOAD_BLOCK.min(count - first));
+            let (t, p): (Vec<TexelIn>, Vec<[f32; POINT_FLOATS]>) = block.into_iter().unzip();
+            queue.write_buffer(&texels, first as u64 * texel_size, bytemuck::cast_slice(&t));
+            queue.write_buffer(&points, first as u64 * point_size, bytemuck::cast_slice(p.as_flattened()));
+            queue.submit([]);
+            self.tracer.wait();
+        }
         let chosen = plain(
             device,
             "light bake paths chosen",
@@ -604,17 +627,24 @@ impl<'a> PathTracer<'a> {
         let slice = work.read.slice(..size);
         slice.map_async(wgpu::MapMode::Read, |r| r.expect("map the light bake samples"));
         self.tracer.wait();
-        let out = bytemuck::pod_collect_to_vec::<u8, GpuSample>(
-            &slice.get_mapped_range().expect("mapped"),
-        );
+        // Read in place: the CPU holds only the `Sample`s
+        // ([`READ_BACK_BYTES`]).
+        let out: Vec<Sample> = {
+            let mapped = slice.get_mapped_range().expect("mapped");
+            mapped
+                .chunks_exact(std::mem::size_of::<GpuSample>())
+                .map(|b| {
+                    let s: GpuSample = bytemuck::pod_read_unaligned(b);
+                    Sample {
+                        dir: s.dir,
+                        radiance: s.radiance,
+                        buried: s.buried != 0,
+                    }
+                })
+                .collect()
+        };
         work.read.unmap();
-        out.into_iter()
-            .map(|s| Sample {
-                dir: s.dir,
-                radiance: s.radiance,
-                buried: s.buried != 0,
-            })
-            .collect()
+        out
     }
 
     /// [`paths::bake_page`] on the GPU: the same passes, done test and
@@ -661,18 +691,16 @@ impl<'a> PathTracer<'a> {
                     .map(move |i| (k, i))
             })
             .collect();
-        let mut accs: Vec<Accumulator> = pages.iter().map(|p| Accumulator::new(p.texels.len())).collect();
+        let mut accs: Vec<Accumulator> = pages.iter().map(|p| Accumulator::covered(p)).collect();
         if at.is_empty() {
             return Ok(accs);
         }
-        let (texels, points): (Vec<TexelIn>, Vec<[f32; POINT_FLOATS]>) =
-            crate::transport::par_map(at.len(), |c| {
-                let (k, i) = at[c];
+        let work = self.work(at.len(), at.len().min(CHUNK), |first, n| {
+            crate::transport::par_map(n, |c| {
+                let (k, i) = at[first + c];
                 self.texel(mesh, pages[k], i)
             })
-            .into_iter()
-            .unzip();
-        let work = self.work(&texels, points.as_flattened(), at.len().min(CHUNK))?;
+        })?;
         for pass in 0..plan.passes {
             let chosen: Vec<u32> = (0..count(at.len()))
                 .filter(|&c| {
