@@ -699,6 +699,7 @@ fn a_key_converted_again_clears_its_errors_and_refusals_in_every_level() {
     s.put(&pc, 1, &tag(&x, 1, &[]), h(1)).unwrap();
     assert!(!s.is_errored(&x));
     assert!(s.refused_levels().is_empty(), "{:?}", s.refused_levels());
+    s.commit().unwrap();
     let reopened = Store::open(s.root()).unwrap();
     assert!(reopened.error_lines().iter().all(|(_, k, _)| *k != &x));
     // A failure is recorded for the level that met it.
@@ -737,6 +738,7 @@ fn errors_of_an_older_converter_are_dropped_by_a_forced_or_new_import() {
     let x = k("weapons\\x");
     let y = k("weapons\\y");
     let z = k("weapons\\z");
+    std::fs::create_dir_all(d.path().join("halo1")).unwrap();
     std::fs::write(
         d.path().join("halo1/errors.txt"),
         "error\tyoyorast_island\tbitm\thalo1\\weapons\\x\tcannot convert Base bitmap\n\
