@@ -34,6 +34,13 @@ pub const DECL_RIGID: u16 = 2;
 /// Declaration of a lightmap texture coordinate stream: `u16` ×2,
 /// normalised to `[0, 1]`; 4 bytes.
 pub const DECL_LIGHTMAP: u16 = 4;
+/// Declaration of a per-vertex SH stream: the lighting geometry's buffer
+/// an instance lit per vertex names (`light_probe_vertex_buffer_index`),
+/// one element a vertex of the instance's mesh, in its vertex order. Five
+/// `BYTE4N` words, `TEXCOORD3` to `TEXCOORD7` (default.xex 0x827361f8):
+/// the dominant light, then SH coefficients 0 to 3; 20 bytes
+/// (`crate::lighting::decode_vertex`, docs/tools/h3/lighting.md).
+pub const DECL_PER_VERTEX_SH: u16 = 6;
 /// Declaration of an ambient PRT stream: one byte per vertex, four vertices
 /// to a 4-byte element (`ceil(n / 4)` elements); a mesh's slot 3.
 pub const DECL_PRT_AMBIENT: u16 = 9;

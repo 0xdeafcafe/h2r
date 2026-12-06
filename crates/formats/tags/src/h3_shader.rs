@@ -18,7 +18,7 @@
 //! | Offset | Field |
 //! |---|---|
 //! | `0x00` | `u16` family ([`Family`]) |
-//! | `0x02` | `u16` flags: bit `i` layer `i` draws its bump map, bit `4 + i` layer `i` is drawn (its `material_<i>` is not `off`); the layers run to the last drawn one |
+//! | `0x02` | `u16` flags: bit `i` layer `i` draws its bump map, bit `4 + i` layer `i` is drawn (its `material_<i>` is not `off`); the layers run to the last drawn one; bit 13 the parts are lit per vertex |
 //! | `0x04` | `i32` lightmap page of the bundle, -1 for none (lit per vertex or unlit) |
 //! | `0x08` | `albedo_color` (`rmtr`: `global_albedo_tint.x` in red, green and blue, 1 in alpha), four `f32` |
 //! | `0x18` | the blend map's transform: scale x, y, offset x, y |
@@ -156,6 +156,10 @@ pub struct Halo3Shader {
     /// The lightmap bundle page the parts' lightmap coordinates address;
     /// `None` for parts lit per vertex or unlit.
     pub page: Option<u32>,
+    /// The parts are lit per vertex: their lightmap coordinates address
+    /// each vertex's texel of the bundle's stream atlas
+    /// (`content::lightmap_bundle::stream_atlas`), and `page` is `None`.
+    pub per_vertex: bool,
     /// `albedo_color`, or the terrain's `global_albedo_tint`.
     pub albedo_color: [f32; 4],
     /// The layers, 1 to [`LAYERS`].
@@ -185,6 +189,7 @@ impl Default for Halo3Shader {
         Self {
             family: Family::Standard,
             page: None,
+            per_vertex: false,
             albedo_color: [1.0; 4],
             layers: vec![Layer::default()],
             blend: None,
@@ -242,6 +247,7 @@ impl Halo3Shader {
         Some(Self {
             family,
             page: u32::try_from(page).ok(),
+            per_vertex: flags & 1 << 13 != 0,
             albedo_color: vec4_at(b, 0x08),
             layers,
             blend: key_at(b, 0x28),
@@ -289,6 +295,9 @@ impl Halo3Shader {
         flags |= (self.albedo as u16) << 10;
         if self.alpha_test.is_some() {
             flags |= 1 << 12;
+        }
+        if self.per_vertex {
+            flags |= 1 << 13;
         }
         b[2..4].copy_from_slice(&flags.to_le_bytes());
         let page = self.page.map_or(-1, |p| p as i32);
@@ -365,6 +374,8 @@ mod tests {
         assert_eq!(Halo3Shader::parse(&b), Some(s.clone()));
         let none = Halo3Shader { page: None, ..s.clone() };
         assert_eq!(Halo3Shader::parse(&none.to_bytes()).unwrap().page, None);
+        let vertex = Halo3Shader { page: None, per_vertex: true, ..s.clone() };
+        assert_eq!(Halo3Shader::parse(&vertex.to_bytes()), Some(vertex));
         let mut bad = b.clone();
         bad[0..2].copy_from_slice(&7u16.to_le_bytes());
         assert_eq!(Halo3Shader::parse(&bad), None, "an unknown family");

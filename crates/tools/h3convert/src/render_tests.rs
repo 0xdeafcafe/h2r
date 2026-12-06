@@ -179,11 +179,17 @@ fn disc_guardian_renders_through_the_standard_family() {
     placeholder.dedup();
     say!("{} material slots drawn by the standard family:\n  {}", native.len(), native.join("\n  "));
     say!("{} placeholders (magenta):\n  {}", placeholder.len(), placeholder.join("\n  "));
-    let charts = c.materials.iter().filter(|m| m.native.is_ok()).fold([0usize; 2], |[p, v], m| match m.chart {
-        Chart::Page(_) => [p + 1, v],
-        Chart::None => [p, v + 1],
+    let charts = c.materials.iter().filter(|m| m.native.is_ok()).fold([0usize; 3], |[p, v, n], m| match m.chart {
+        Chart::Page(_) => [p + 1, v, n],
+        Chart::Vertex => [p, v + 1, n],
+        Chart::None => [p, v, n + 1],
     });
-    say!("native slots by chart: {} on a page, {} with none (the mean light)", charts[0], charts[1]);
+    say!(
+        "native slots by chart: {} on a page, {} lit per vertex, {} with none (the mean light)",
+        charts[0],
+        charts[1],
+        charts[2]
+    );
     let levels: Vec<_> = lighting.bundle.sh_pages.iter().filter_map(|p| p.mips.first()).collect();
     let m = mean_texel(&levels);
     say!("bundle mean lit texel: L00 {:?}, irradiance up {:?}", &m[0][..3], content::lightmap_bundle::Sample::Halo3 {

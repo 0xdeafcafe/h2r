@@ -102,7 +102,6 @@ A surface can draw near black in this family and be right: `guardian_outside_pan
 | Environment maps (dynamic, per-pixel) | nothing |
 | Simple (dynamic) lights | nothing |
 | The two fog interpolators | no fog on Halo 3 surfaces |
-| Per-vertex SH | the bundle's mean lit texel ([lighting.md](lighting.md), "Draw to chart") |
 
 Culling is off, depth writes `LessEqual`, as Halo 1's world families.
 
