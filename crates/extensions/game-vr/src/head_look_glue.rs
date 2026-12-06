@@ -495,15 +495,28 @@ fn vr_stream_open(params: VrStreamStartParams, by: &'static str) -> Result<VrStr
 /// `vr.stream.start` opens them, the `adb reverse` routes for the
 /// service's port and the Quest app's (kept for the run, so a reattach
 /// finds them), then the Quest app started on the headset.
-fn switch_to_vr(serial: &str) -> Result<String, String> {
-    let status = vr_stream_open(VrStreamStartParams::default(), "vr.headset")?;
+///
+/// With no adb (`adb` false: the headset was found in the USB registry) the
+/// service opens on the LAN and nothing is routed or started; the player
+/// opens the Quest app.
+fn switch_to_vr(serial: &str, adb: bool) -> Result<String, String> {
+    let status = vr_stream_open(switch_stream_params(adb), "vr.headset")?;
     let port = status.port.unwrap_or(VR_STREAM_PORT);
+    if !adb {
+        return Ok(format!("service on {port} on the LAN (no adb): open h2 in the headset"));
+    }
     if !crate::head_pose_adb::add_routes(Some(serial), port) {
         return Err(format!("the service is open on {port}, but adb reverse failed on {serial}"));
     }
     crate::head_pose_adb::launch_app(serial)
         .map_err(|why| format!("the service is open on {port} and routed, but {why}"))?;
     Ok(format!("service on {port}, routed, Quest app started"))
+}
+
+/// The service a switch opens: loopback for adb's routes, every interface
+/// (`vr.stream.start {"lan":true}`) with no adb to route the port.
+fn switch_stream_params(adb: bool) -> VrStreamStartParams {
+    VrStreamStartParams { lan: !adb, ..VrStreamStartParams::default() }
 }
 
 /// `vr.stream.stop`: closes the service, releases the headset's input and
@@ -731,6 +744,13 @@ pub fn install(registry: &mut Registry, agent: Option<&agent::Agent>) -> anyhow:
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_switch_without_adb_opens_the_service_on_the_lan() {
+        assert!(super::switch_stream_params(false).lan);
+        assert!(!super::switch_stream_params(true).lan);
+        assert_eq!(super::switch_stream_params(false).port, None);
+    }
+
     use super::*;
 
     /// The tests share the accumulator's statics; one at a time.
