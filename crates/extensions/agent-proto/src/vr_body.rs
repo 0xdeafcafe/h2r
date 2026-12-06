@@ -120,6 +120,11 @@ pub struct VrBodyReply {
     /// down).
     pub torso_back: Option<f32>,
     pub torso_down: Option<f32>,
+    /// The tuning's `own_body.chest_cut` and `draw_arms_tp`, and
+    /// `arm_ik.upper_arm`, as read this extract.
+    pub chest_cut: Option<f32>,
+    pub draw_arms_tp: Option<bool>,
+    pub upper_arm: Option<bool>,
     /// The first-person arms' roots (right, left; world), and where each
     /// came from: `body` (the own body's shoulder socket) or `head` (the
     /// head-frame rule, with the body off or no arm node). Null for an

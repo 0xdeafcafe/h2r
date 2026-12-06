@@ -278,10 +278,16 @@ fn pose_body(
     report.nearest = Some(posed.nearest);
     report.torso_back = Some(t.torso_back);
     report.torso_down = Some(t.torso_down);
+    report.chest_cut = Some(t.chest_cut);
+    report.draw_arms_tp = Some(t.draw_arms_tp);
+    report.upper_arm = Some(frame_types::vr_tuning::get().arm_ik.upper_arm);
     report.moved = Some(posed.moved);
     // The near clip: the triangles that reach within `near_eye` of the
     // eye are not drawn; the body stays where the pivot hangs it.
-    let clips = rig.near_clip(&nodes, anchor.head.position, t.near_eye);
+    // And the tuning's live cuts: the chest above `chest_cut` under the
+    // neck pivot, the third-person arms.
+    let cut = hand_pose::body::Cut::of(t, report.neck_pivot.map(|p| p[2]));
+    let clips = rig.near_clip_cut(&nodes, anchor.head.position, t.near_eye, &cut);
     hand_pose::body::describe(report, rig, &unit, &nodes, &anchor.head, anchor.heading, t.near_eye, &clips);
     if !write_row(scratch, &row, owner, index)? {
         report.outcome = "no_row_left";

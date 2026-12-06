@@ -430,6 +430,9 @@ pub struct ArmIk {
     pub fade_out_s: f32,
     /// A confidence below this collapses the upper arm outright.
     pub collapse_below: f32,
+    /// Draw the upper arms. Off: they collapse at once, as for a poor
+    /// pose, leaving the forearms and hands.
+    pub upper_arm: bool,
 }
 
 impl Default for ArmIk {
@@ -470,6 +473,7 @@ impl Default for ArmIk {
             fade_in_s: 0.25,
             fade_out_s: 0.05,
             collapse_below: 0.1,
+            upper_arm: true,
         }
     }
 }
@@ -568,11 +572,18 @@ pub struct OwnBody {
     pub torso_back: f32,
     /// And how far below it (0.03 is 9 cm).
     pub torso_down: f32,
+    /// Skip the body's triangles whose every vertex stands higher than
+    /// this far under the neck pivot (0: off). A large value leaves the
+    /// belt and legs; a small one a chest plate. Read each frame.
+    pub chest_cut: f32,
+    /// Draw the third-person arm parts when the IK leaves them to the
+    /// body. Off: never.
+    pub draw_arms_tp: bool,
 }
 
 impl Default for OwnBody {
     fn default() -> Self {
-        Self { enabled: false, eye_forward: 0.0295, eye_above: 0.0361, follow_height: 1.0, near_eye: 0.066, torso_back: 0.10, torso_down: 0.03 }
+        Self { enabled: false, eye_forward: 0.0295, eye_above: 0.0361, follow_height: 1.0, near_eye: 0.066, torso_back: 0.10, torso_down: 0.03, chest_cut: 0.0, draw_arms_tp: true }
     }
 }
 
@@ -592,6 +603,9 @@ impl OwnBody {
             if !(v.is_finite() && v >= 0.0) {
                 return Err(format!("{name} must be 0 or more, not {v}"));
             }
+        }
+        if !(self.chest_cut.is_finite() && self.chest_cut >= 0.0) {
+            return Err(format!("own_body.chest_cut must be 0 or more, not {}", self.chest_cut));
         }
         for (name, v) in [("own_body.torso_back", self.torso_back), ("own_body.torso_down", self.torso_down)] {
             if !v.is_finite() {
@@ -1135,6 +1149,7 @@ mod tests {
         assert!(!b.enabled);
         assert_eq!((b.eye_forward, b.eye_above, b.follow_height, b.near_eye), (0.0295, 0.0361, 1.0, 0.066));
         assert_eq!((b.torso_back, b.torso_down), (0.10, 0.03));
+        assert_eq!((b.chest_cut, b.draw_arms_tp, k.upper_arm), (0.0, true, true));
         let g = t.grunt_throw;
         assert_eq!((g.cap_mps, g.gain, g.spin_gain, g.spin_cap), (10.0, 1.0, 1.0, 14.0));
         assert_eq!((g.assist_cone_deg, g.assist_strength, g.assist_max_deg, g.assist_range_m), (12.0, 0.5, 6.0, 25.0));
@@ -1178,6 +1193,9 @@ mod tests {
         assert!(VrTuning::parse("arm_ik:\n  forearm_twist: 1.5\n").is_err());
         assert!(VrTuning::parse("own_body:\n  near_eye: -1\n").unwrap_err().contains("own_body.near_eye"));
         assert!(VrTuning::parse("own_body:\n  follow_height: 2\n").is_err());
+        assert!(VrTuning::parse("own_body:\n  chest_cut: -1\n").unwrap_err().contains("own_body.chest_cut"));
+        let b = VrTuning::parse("own_body:\n  chest_cut: 0.2\n  draw_arms_tp: false\narm_ik:\n  upper_arm: false\n").unwrap();
+        assert_eq!((b.own_body.chest_cut, b.own_body.draw_arms_tp, b.arm_ik.upper_arm), (0.2, false, false));
         assert!(VrTuning::parse("own_body:\n  torso_back: .nan\n").unwrap_err().contains("own_body.torso_back"));
         let b = VrTuning::parse("own_body:\n  torso_back: 0.03\n  torso_down: -0.01\n").unwrap().own_body;
         assert_eq!((b.torso_back, b.torso_down), (0.03, -0.01));

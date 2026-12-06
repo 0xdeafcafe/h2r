@@ -635,7 +635,7 @@ pub fn pose_with(scene: &Scene, t: &ArmIk, torso: &mut Torso, dt: f32, nodes: &m
         let stretch = if full > 1e-6 { (length(sub(target.position, s)) / full - 1.0).max(0.0) / (t.stretch_max - 1.0).max(1e-3) } else { 0.0 };
         let behind = -dot(sub(target.position, s), body.forward);
         let sure = torso.follow_confidence(i, confidence(stretch, arm.clamped, behind, pole_dps, t), dt, t);
-        let sure = if sure < t.collapse_below { 0.0 } else { sure };
+        let sure = if sure < t.collapse_below || !t.upper_arm { 0.0 } else { sure };
         posed.confidence[i] = sure;
         // A locked gun contact owns the wrist. If the stock puts that
         // contact beyond the arm's stretch, let the shoulder reach forward
@@ -1186,6 +1186,19 @@ mod tests {
         assert!(near(w(&nodes, 7), left_gun_hand.position, 1e-5));
         // The drawn upper arm starts at the shoulder the solve used.
         assert!(near(w(&nodes, 5), reached, 1e-5), "{:?} vs {reached:?}", w(&nodes, 5));
+    }
+
+    /// `upper_arm: false` collapses a sure pose's upper arms outright.
+    #[test]
+    fn no_upper_arm_collapses_a_sure_pose() {
+        let x = x();
+        let (mut nodes, sides) = arms(&x);
+        let sure = pose(&scene(x), &t(), &mut nodes.clone(), &sides);
+        assert_eq!(sure.confidence[0], 1.0);
+        let posed = pose(&scene(x), &ArmIk { upper_arm: false, ..t() }, &mut nodes, &sides);
+        assert!(posed.right && posed.confidence[0] == 0.0, "{posed:?}");
+        assert!(x.compose(&nodes[1]).scale.abs() < 1e-6, "the upper arm is collapsed");
+        assert!(x.compose(&nodes[2]).scale > 0.5, "the forearm stays");
     }
 
     #[test]

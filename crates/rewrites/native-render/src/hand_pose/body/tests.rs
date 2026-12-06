@@ -697,3 +697,60 @@ fn the_report_gives_the_pivot_and_the_sternum_in_eye_space() {
         assert!((r.sternum_angle.unwrap() - angle).abs() < 1e-3);
     }
 }
+
+/// [`rig_with_parts`] with each section's skin and cells set: the body
+/// part's three triangles (chest, leg, belt), and the arm part's one.
+fn rig_with_cells() -> BodyRig {
+    let mut rig = rig_with_parts();
+    let inverse: Vec<NodeMatrix> = SKELETON.iter().map(|(_, _, p)| at([-p[0], -p[1], -p[2]])).collect();
+    let one = |i: usize| -> (V, [u16; 4], [f32; 4]) {
+        let p = SKELETON[i].2;
+        ([p[0] + 0.01, p[1], p[2]], [i as u16, u16::MAX, u16::MAX, u16::MAX], [1.0, 0.0, 0.0, 0.0])
+    };
+    for _ in 0..2 {
+        rig.add_section_skin(&inverse, (0..SKELETON.len()).map(one));
+    }
+    let c = |a: usize, b: usize, d: usize| [a as u16, b as u16, d as u16];
+    rig.set_cells(0, 0, vec![c(SPINE1, 6, 10), c(13, 14, L_ANKLE), c(PELVIS, 1, SPINE1)]);
+    rig.set_cells(0, 1, vec![c(R_UPPERARM, 8, R_FINGER)]);
+    rig
+}
+
+/// `chest_cut` drops the cells all of whose vertices stand higher than it
+/// under the neck pivot, and only those; 0 cuts nothing.
+#[test]
+fn the_chest_cut_drops_the_cells_wholly_above_its_height() {
+    let rig = rig_with_cells();
+    let nodes = pose_nodes();
+    let far = [100.0, 100.0, 100.0];
+    let clip = |t: &OwnBody, pivot: f32| rig.near_clip_cut(&nodes, far, 0.01, &Cut::of(t, Some(pivot)));
+    assert_eq!(clip(&OwnBody::default(), 0.5), Vec::new(), "off by default");
+    // Pivot 0.5, cut 0.1: nothing above 0.4 stays. The chest cell (0.46
+    // to 0.54) goes; the belt cell reaches 0.33 and stays, as do the leg
+    // and the arm part's cell, which reaches 0.36.
+    let t = OwnBody { chest_cut: 0.1, ..OwnBody::default() };
+    assert_eq!(clip(&t, 0.5), vec![Clip { section: 0, part: 0, count: 3, visible: vec![1, 2], clipped: 1 }]);
+    // A big cut (above 0.2) leaves the leg's cell alone.
+    let t = OwnBody { chest_cut: 0.3, ..OwnBody::default() };
+    assert_eq!(
+        clip(&t, 0.5),
+        vec![Clip { section: 0, part: 0, count: 3, visible: vec![1], clipped: 2 }, Clip { section: 0, part: 1, count: 1, visible: vec![], clipped: 1 }]
+    );
+    assert_eq!(Cut::of(&t, None).above, None, "no pivot, no cut");
+    assert!(Cut::of(&t, Some(0.5)).above.is_some_and(|a| (a - 0.2).abs() < 1e-6));
+}
+
+/// `draw_arms_tp: false` draws no cell of an arm part, and nothing else.
+#[test]
+fn no_third_person_arms_hides_the_arm_parts_alone() {
+    let rig = rig_with_cells();
+    let nodes = pose_nodes();
+    let far = [100.0, 100.0, 100.0];
+    assert!(rig.arm_part(0, 1));
+    assert_eq!(rig.near_clip_cut(&nodes, far, 0.01, &Cut::of(&OwnBody::default(), Some(0.5))), Vec::new());
+    let t = OwnBody { draw_arms_tp: false, ..OwnBody::default() };
+    assert_eq!(
+        rig.near_clip_cut(&nodes, far, 0.01, &Cut::of(&t, Some(0.5))),
+        vec![Clip { section: 0, part: 1, count: 1, visible: vec![], clipped: 1 }]
+    );
+}

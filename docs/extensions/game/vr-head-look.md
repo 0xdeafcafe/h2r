@@ -1521,6 +1521,21 @@ unit's render model (hlmt +4) + unit's world nodes (body +0x116)
 | Off | `own_body.enabled: false`: retail's look-down row, if any, is hidden during placement. A Halo 1 player's model has Halo 1 shaders, which the first-person pass does not draw. |
 | Seen | Each first-person extract runs the step and records what it read, posed and drew (`body::Report`), the gun at the hand or not: with the hand away it reads the row, reports the model and asks the loader for it (outcome `no_hand`), writes nothing, and a guest read that fails then does not fail the view. [`vr.body`](../agent/agent-api-input.md#vrbody-the-own-body-as-the-extract-posed-it) answers it, each part with its region, permutation, fold, whether it drew, and its bounds in eye space. |
 
+##### Look-down tuning knobs
+
+Read each frame: `vr.tuning.set` changes the picture at once, for comparing
+look-down options in captures. Every default keeps the picture without them.
+The cuts apply in the near clip's cells (`BodyRig::near_clip_cut`, `body::Cut`),
+so they cost no reload. `vr.body` reports each as read (`chest_cut`,
+`draw_arms_tp`, `upper_arm`). The own body draws no third-person weapon (its
+row is the unit's render model alone), so there is no weapon knob.
+
+| Knob | Default | Effect |
+|---|---|---|
+| `own_body.chest_cut` | 0 (off) | Skips the body's triangles whose every vertex stands higher than the neck pivot less this many world units. Large: belt and legs only. Small: a chest plate |
+| `own_body.draw_arms_tp` | true | false never draws the third-person arm parts (`BodyRig::arm_part`) |
+| `arm_ik.upper_arm` | true | false collapses the first-person upper arms at once (`arms::pose_with`, the `collapse_below` path), leaving forearms and hands |
+
 The unit's own render model is the source: the sim poses it with the
 unit's own node matrices, so its legs are the sim's animation with nothing
 extra; it holds the torso, the belt and the legs; and it is drawn through

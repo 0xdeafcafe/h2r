@@ -123,6 +123,28 @@ pub struct Clip {
     pub clipped: usize,
 }
 
+/// The live cuts of the own body ([`BodyRig::near_clip_cut`]), from the
+/// tuning (`own_body.chest_cut`, `draw_arms_tp`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Cut {
+    /// A cell whose every vertex stands higher than this (world z) is not
+    /// drawn.
+    pub above: Option<f32>,
+    /// The third-person arm parts ([`BodyRig::arm_part`]) are not drawn.
+    pub hide_arm_parts: bool,
+}
+
+impl Cut {
+    /// The cuts the tuning `t` asks for with the neck pivot at height
+    /// `pivot_z`.
+    pub fn of(t: &OwnBody, pivot_z: Option<f32>) -> Self {
+        Self {
+            above: pivot_z.filter(|_| t.chest_cut > 0.0).map(|z| z - t.chest_cut),
+            hide_arm_parts: !t.draw_arms_tp,
+        }
+    }
+}
+
 /// One part of a section of the rig: the vertices its indices name.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RigPart {
@@ -353,14 +375,25 @@ impl BodyRig {
     /// body hangs where the neck pivot puts it, and what reaches the eye
     /// is not drawn, rather than the body moved away.
     pub fn near_clip(&self, nodes: &[NodeMatrix], eye: V, near: f32) -> Vec<Clip> {
+        self.near_clip_cut(nodes, eye, near, &Cut::default())
+    }
+
+    /// [`BodyRig::near_clip`] with the live cuts `cut` as well: the cells
+    /// wholly above its height, and every cell of an arm part.
+    pub fn near_clip_cut(&self, nodes: &[NodeMatrix], eye: V, near: f32, cut: &Cut) -> Vec<Clip> {
         let folded = self.folded_parts(nodes);
         let mut near_of: Vec<Option<Vec<bool>>> = vec![None; self.section_skin.len()];
+        let mut high_of: Vec<Option<Vec<bool>>> = vec![None; self.section_skin.len()];
         let mut out = Vec::new();
         for p in &self.parts {
             if p.cells.is_empty() || folded.contains(&(p.section, p.part)) {
                 continue;
             }
             let Ok(count) = u16::try_from(p.cells.len()) else { continue };
+            if cut.hide_arm_parts && self.arm_part(p.section, p.part) {
+                out.push(Clip { section: p.section, part: p.part, count, clipped: p.cells.len(), visible: Vec::new() });
+                continue;
+            }
             let Some(slot) = near_of.get_mut(usize::from(p.section)) else { continue };
             let flags = slot.get_or_insert_with(|| {
                 self.section_skin[usize::from(p.section)]
@@ -368,8 +401,20 @@ impl BodyRig {
                     .map(|v| v.as_ref().is_some_and(|v| length(sub(skin_point(v, nodes), eye)) < near))
                     .collect()
             });
+            let high = cut.above.map(|limit| {
+                high_of[usize::from(p.section)].get_or_insert_with(|| {
+                    self.section_skin[usize::from(p.section)]
+                        .iter()
+                        .map(|v| v.as_ref().is_some_and(|v| skin_point(v, nodes)[2] > limit))
+                        .collect()
+                })
+            });
+            let at = |flags: &[bool], i: u16| flags.get(usize::from(i)).copied().unwrap_or(false);
             let visible: Vec<u16> = (0..count)
-                .filter(|&k| !p.cells[usize::from(k)].iter().any(|&i| flags.get(usize::from(i)).copied().unwrap_or(false)))
+                .filter(|&k| {
+                    let cell = &p.cells[usize::from(k)];
+                    !cell.iter().any(|&i| at(flags, i)) && !high.as_ref().is_some_and(|h| cell.iter().all(|&i| at(h, i)))
+                })
                 .collect();
             if visible.len() < p.cells.len() {
                 out.push(Clip { section: p.section, part: p.part, count, clipped: p.cells.len() - visible.len(), visible });
@@ -722,6 +767,11 @@ pub struct Report {
     /// from the pivot ([`place`]).
     pub torso_back: Option<f32>,
     pub torso_down: Option<f32>,
+    /// The tuning's `chest_cut` and `draw_arms_tp`, and the arm
+    /// IK's `upper_arm` ([`Cut`]).
+    pub chest_cut: Option<f32>,
+    pub draw_arms_tp: Option<bool>,
+    pub upper_arm: Option<bool>,
     /// The first-person arms' roots (right, left; world) and where each
     /// came from: `body` (the own body's shoulder socket,
     /// [`BodyRig::shoulders`]) or `head` (`arms::shoulder`)
