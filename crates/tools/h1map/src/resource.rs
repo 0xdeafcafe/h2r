@@ -62,6 +62,15 @@ impl ResourceKind {
         }
     }
 
+    /// What a map keeps in this resource map, for messages.
+    pub fn holds(self) -> &'static str {
+        match self {
+            Self::Bitmaps => "bitmap tags",
+            Self::Sounds => "sound tags",
+            Self::Loc => "text tags (font, ustr, hmt)",
+        }
+    }
+
     fn slot(self) -> usize {
         self.raw() as usize - 1
     }
@@ -213,12 +222,31 @@ struct Slot {
     parsed: OnceLock<std::result::Result<ResourceMap, String>>,
 }
 
+/// A map whose inline text tags (`font`, `ustr`, `hmt `) stand in for
+/// `loc.map`'s, matched by group and tag path: Halo PC's `ui.map`, or the
+/// Xbox disc's.
+#[derive(Debug)]
+pub struct TextDonor {
+    /// How reports name it (`h1pc/ui.map`, `Xbox disc ui.map`).
+    pub label: String,
+    /// The map.
+    pub map: crate::H1Map,
+}
+
 /// Where a Custom Edition map's resource maps are: a directory holding
 /// `bitmaps.map`, `sounds.map` and `loc.map`, or bytes in memory. Each map
 /// is read the first time something needs it, and shared by clones.
+///
+/// A map's tags are found in them by tag path, never by the index or
+/// offset the map stores, so another release's resource maps serve it too
+/// ([`ResourceMaps::borrowed`]): Halo PC's `bitmaps.map` and `sounds.map`
+/// for a community map. Without a `loc.map`, the text tags come from the
+/// [`TextDonor`]s' inline copies, by path.
 #[derive(Clone)]
 pub struct ResourceMaps {
     slots: [Arc<Slot>; 3],
+    borrowed: bool,
+    donors: Arc<Vec<TextDonor>>,
 }
 
 impl std::fmt::Debug for ResourceMaps {
@@ -232,6 +260,9 @@ impl std::fmt::Debug for ResourceMaps {
             };
             s.field(slot.kind.file_name(), &how);
         }
+        s.field("borrowed", &self.borrowed);
+        let donors: Vec<&str> = self.donors.iter().map(|d| d.label.as_str()).collect();
+        s.field("text donors", &donors);
         s.finish()
     }
 }
@@ -247,6 +278,56 @@ impl ResourceMaps {
                     parsed: OnceLock::new(),
                 })
             }),
+            borrowed: false,
+            donors: Arc::new(Vec::new()),
+        }
+    }
+
+    /// The maps in `dir`, another release's or another folder's than the
+    /// map's own: a tag's own data in them is found by its path, and a
+    /// local tag's pixels or samples stored by offset into its own
+    /// release's resource map are a named error, never read at that
+    /// offset here.
+    pub fn borrowed(dir: impl AsRef<Path>) -> Self {
+        Self {
+            borrowed: true,
+            ..Self::dir(dir)
+        }
+    }
+
+    /// These maps with `donors` for the text tags `loc.map` would hold,
+    /// tried in order after `loc.map`.
+    pub fn with_text_donors(mut self, donors: Arc<Vec<TextDonor>>) -> Self {
+        self.donors = donors;
+        self
+    }
+
+    /// Whether these are not the map's own resource maps
+    /// ([`ResourceMaps::borrowed`]).
+    pub fn is_borrowed(&self) -> bool {
+        self.borrowed
+    }
+
+    /// The text donors, in the order they are tried.
+    pub fn text_donors(&self) -> &[TextDonor] {
+        &self.donors
+    }
+
+    /// Whether the map of `kind` is there to read (it may still not parse).
+    pub fn has(&self, kind: ResourceKind) -> bool {
+        match &self.slots[kind.slot()].source {
+            Source::None => false,
+            Source::Dir(p) => p.is_file(),
+            Source::Bytes(_) => true,
+        }
+    }
+
+    /// Where the map of `kind` is, for messages.
+    pub fn place(&self, kind: ResourceKind) -> String {
+        match &self.slots[kind.slot()].source {
+            Source::None => format!("{} (none given)", kind.file_name()),
+            Source::Dir(p) => p.display().to_string(),
+            Source::Bytes(_) => format!("{} in memory", kind.file_name()),
         }
     }
 
@@ -277,13 +358,23 @@ impl ResourceMaps {
             let bytes = match &slot.source {
                 Source::None => {
                     return Err(format!(
-                        "no {}: this Custom Edition map needs its resource maps",
-                        kind.file_name()
+                        "no {}: this Custom Edition map keeps its {} there",
+                        kind.file_name(),
+                        kind.holds()
                     ));
                 }
-                Source::Dir(path) => {
-                    std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?
-                }
+                Source::Dir(path) => std::fs::read(path).map_err(|e| {
+                    if e.kind() == std::io::ErrorKind::NotFound {
+                        format!(
+                            "no {} in {}: this Custom Edition map keeps its {} there",
+                            kind.file_name(),
+                            path.parent().unwrap_or(Path::new(".")).display(),
+                            kind.holds()
+                        )
+                    } else {
+                        format!("{}: {e}", path.display())
+                    }
+                })?,
                 Source::Bytes(b) => b.clone(),
             };
             ResourceMap::parse(kind, bytes).map_err(|e| e.to_string())

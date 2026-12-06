@@ -1,6 +1,6 @@
 # Halo 1 in the tag store: assets once, levels built on load
 
-Status: Built. The Xbox disc import is written and not run on real data; the Custom Edition import is run.
+Status: Built. The Xbox disc import is written and not run on real data; the Custom Edition import is run; the Halo PC (`pc`) kind, borrowed resource maps and text donors are written and not run on real data.
 Code: `crates/tools/h1store` (layout, sources, dedup, inputs hash, level entries, revision), `crates/tools/workspace/src/{sandbox,level_sandbox,sandbox_source}.rs`, `crates/tools/h1-assets/src/**/store.rs`, `crates/tools/h1convert/src/{store,level}.rs`, `crates/tools/h1objects/src/to_store.rs`, `crates/apps/cmd-h1/src/h1_store_import.rs`, `crates/runtime/vfs/src/level_map.rs`, `crates/extensions/game-core/src/sandbox.rs`, `crates/apps/boot/src/store_status.rs` (`level_serve`). Stands on `crates/formats/tags/src/repo/` (`TagRepo`, `closure`, `build::to_tag_set`), `crates/tools/workspace/src/level.rs` (`assemble`, images by `LevelId`) and `crates/tools/h1map` (`H1Map`, Xbox and Custom Edition).
 Switch: none. One setting, `game.sandbox` ("Settings").
 
@@ -63,7 +63,19 @@ it was found in or a sandbox, so one conversion serves every map.
 
 ## Sources and dedup
 
-Two sources: the Xbox disc (`h1map::disc::Disc`) and the user's Custom Edition maps (`H1Map::open_ce`), imported in a fixed order, disc first. A tag is converted in every map that holds it and stored once under its inputs hash (SHA-256 of the converter version and the converted tag); the disc wins a key it shares with a CE map, and a key with other inputs becomes a variant file read only by its level. A tag no converter handles is a named error and every level reaching it is left out of the store. The dedup table, the store file layout and the error rules: [reference](notes/2026-12-05-asset-store-reference.md#sources-and-dedup).
+Sources, by kind (`h1store::SourceKind`), imported in this fixed order:
+
+| Kind | Store name | What | Official |
+|---|---|---|---|
+| `Disc` | `disc` | the Xbox disc's maps (`h1map::disc::Disc`), campaign in level order, then multiplayer | yes |
+| `Pc` | `pc` | Halo PC's six levels (`sources::PC_LEVELS`), in Custom Edition's format: a file of that stem whose header names the same level | yes |
+| `CustomEdition` | `ce` | any other Custom Edition map: the community's | no |
+
+A tag is converted in every map that holds it and stored once under its inputs hash (SHA-256 of the converter version and the converted tag); the disc wins a key it shares with a PC or CE map, a PC-only key (the Banshee, the fuel rod, the new levels' scenery) is added, and a key with other inputs becomes a variant file read only by its level. A level's entry records its kind (`source`); the map select lists a `ce` level under Custom Maps and the official ones under Halo: CE ([map-select.md](../../extensions/game/map-select.md), "Custom Maps").
+
+A PC or CE map reads `bitmaps.map` and `sounds.map` from its own folder when it has those its tags use, else from another `--ce` folder's (Halo PC's), borrowed, its tags found there by path ([map-format.md](assets/map-format.md#custom-edition)). Its text tags come from the folder's `loc.map`, else from the inline copies in each folder's `ui.map`, then the Xbox disc's `ui.map`, by path. Per map the import prints one line counting where its references resolved, and names each that resolved nowhere once; reading one is a named error.
+
+A tag no converter handles is a named error and every level reaching it is left out of the store. The dedup table, the store file layout and the error rules: [reference](notes/2026-12-05-asset-store-reference.md#sources-and-dedup).
 
 ## The sandbox table
 
@@ -158,7 +170,8 @@ h2 tags build <store> <scenario> --sandbox <id> [--sandboxes DIR] --out <map>   
 | Part | Behaviour |
 |---|---|
 | `[iso]` | default `disc/halo1.iso`; absent is allowed when `--ce` is given |
-| `--ce DIR` | a folder of CE maps, or its `maps/` folder; repeatable. A folder holding `bitmaps.map`, `sounds.map` and `loc.map` supplies them to a folder without, else a map without resource maps is a named error. Default: `h1pc/` then `h1pcce/`, beside the Halo 2 disc. A map's stem is its file name lower-cased with spaces and other marks as `_`; two files with one stem are a named error |
+| `--ce DIR` | a folder of maps in Custom Edition's format, or its `maps/` folder; repeatable. Halo PC's six levels import as `pc`, the rest as `ce` ("Sources and dedup"). A map whose folder lacks the `bitmaps.map` or `sounds.map` its tags use borrows another folder's; none has them: a named error listing each file it needs and the folders looked in. No `loc.map` is needed up front. A cache version 7 (retail Halo PC) file is a named error. Default: `h1pc/` then `h1pcce/`, beside the Halo 2 disc. A map's stem is its file name lower-cased with spaces and other marks as `_`; two files with one stem are a named error |
+| output, PC and CE maps | first a `resource references:` line: the count resolved from each resource map and text donor, and how many did not resolve, each then named once |
 | needs | Halo 2 extracted to the store first (`extract.toml`); otherwise the import says so and stops. `--no-halo2-check` imports anyway and lists no level |
 | `--disc` | the Halo 2 disc whose maps are the bases the conversions read: `$H2_DISC`, else `halo2.iso` beside the Halo 1 disc, else `disc/halo2.iso` |
 | rerun | a source whose SHA-256 is in `sources.txt` under the current converters' version (`halo1/converter`, recorded by a run without `--only`) is skipped; `--force` converts all |

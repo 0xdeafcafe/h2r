@@ -222,7 +222,7 @@ mod store_import {
         assert!(
             sum.sources
                 .iter()
-                .all(|s| s.kind != h1store::SourceKind::CustomEdition
+                .all(|s| !s.kind.is_pc_file()
                     || !sum.skipped.iter().any(|k| k.stem == s.stem)),
             "a CE map the disc has is skipped, not imported"
         );

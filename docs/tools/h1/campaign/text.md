@@ -83,6 +83,14 @@ addresses as offsets from its start; on an Xbox map, the tag data). Layouts are
 otherwise unchanged. **CE-V:** every `ustr` and `hmt ` of `dangercanyon` and
 `timberland` reads. There is no `font` reader; the test only checks each resolves.
 
+A text tag is found in `loc.map` by its path. With no `loc.map` (the owner's
+`h1pc` has none), it is the inline copy of the same group and path in a text
+donor: the import's `--ce` folders' `ui.map`, then the Xbox disc's `ui.map`
+(`h1map::TextDonor`, `H1Map::resolve`). In `h1pc`, `ui.map` holds 101 of each
+PC level's 104 text paths, the HUD messages and pickup text among them; the
+three it lacks (both `pause_game_options` and `var_kill_penalty`) are named
+errors if read.
+
 ```
 H1_CE_DIR=/path/to/h1pc cargo xtask test -p h1-assets --disc -E 'test(custom_edition_text)'
 ```

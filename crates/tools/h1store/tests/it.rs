@@ -156,6 +156,77 @@ fn source_order_is_disc_campaign_then_multiplayer_then_ce_by_name() {
     assert!(p.sources[..10].iter().all(|s| s.level == LevelKind::Campaign));
 }
 
+/// `name` with its header's map name set to `header_name`.
+fn write_named(dir: &Path, name: &str, header_name: &str) {
+    write_ce(dir, name, true);
+    let p = dir.join(name);
+    let mut file = std::fs::read(&p).unwrap();
+    file[0x20..0x40].fill(0);
+    file[0x20..0x20 + header_name.len()].copy_from_slice(header_name.as_bytes());
+    std::fs::write(p, file).unwrap();
+}
+
+#[test]
+fn halo_pc_levels_are_official_and_import_before_the_communitys() {
+    let d = tempfile::tempdir().unwrap();
+    write_named(d.path(), "timberland.map", "timberland");
+    write_named(d.path(), "dangercanyon.map", "dangercanyon");
+    write_named(d.path(), "aardvark.map", "aardvark");
+    // A PC level's file name on a map whose header names another level is
+    // the community's.
+    write_named(d.path(), "icefields.map", "my_icefields");
+    let p = plan(Vec::new(), ce_sources(d.path()).unwrap());
+    let order: Vec<String> = p
+        .sources
+        .iter()
+        .map(|s| format!("{}:{}", s.kind.as_str(), s.stem))
+        .collect();
+    assert_eq!(
+        order,
+        ["pc:dangercanyon", "pc:timberland", "ce:aardvark", "ce:icefields"]
+    );
+    assert!(SourceKind::Disc.official() && SourceKind::Pc.official());
+    assert!(!SourceKind::CustomEdition.official());
+    assert!(SourceKind::Pc.is_pc_file() && SourceKind::CustomEdition.is_pc_file());
+    assert!(!SourceKind::Disc.is_pc_file());
+    for k in [SourceKind::Disc, SourceKind::Pc, SourceKind::CustomEdition] {
+        assert_eq!(SourceKind::parse(k.as_str()), Some(k));
+    }
+}
+
+#[test]
+fn a_map_reads_its_own_folders_resource_maps_else_borrows_another_folders() {
+    use h1map::ResourceKind::{Bitmaps, Loc, Sounds};
+    use h1store::sources::resource_dir;
+    let pc = tempfile::tempdir().unwrap();
+    std::fs::write(pc.path().join("bitmaps.map"), b"x").unwrap();
+    std::fs::write(pc.path().join("sounds.map"), b"x").unwrap();
+    let community = tempfile::tempdir().unwrap();
+    let others = [pc.path().to_owned(), community.path().to_owned()];
+    // No loc.map anywhere: text tags need none up front.
+    let uses = [(Bitmaps, 434), (Sounds, 338), (Loc, 103)];
+    let own = resource_dir("dangercanyon.map", pc.path(), &others, &uses).unwrap();
+    assert_eq!(own, (pc.path().to_owned(), false));
+    let got = resource_dir("Yoyorast Island V2.map", community.path(), &others, &uses).unwrap();
+    assert_eq!(got, (pc.path().to_owned(), true), "borrowed");
+    // A map that uses none needs none, and reads its own folder.
+    let none = resource_dir("x.map", community.path(), &others, &[]).unwrap();
+    assert_eq!(none, (community.path().to_owned(), false));
+
+    let alone = [community.path().to_owned()];
+    let e = resource_dir("Yoyorast Island V2.map", community.path(), &alone, &uses).unwrap_err();
+    let msg = e.to_string();
+    assert!(matches!(&e, Error::NoResourceMaps { .. }), "{msg}");
+    assert!(
+        msg.starts_with(
+            "Yoyorast Island V2.map: needs bitmaps.map (434 bitmap tags) and sounds.map (338 sound tags)"
+        ),
+        "{msg}"
+    );
+    assert!(!msg.contains("loc.map"), "{msg}");
+    assert!(msg.contains(&community.path().display().to_string()), "{msg}");
+}
+
 #[test]
 fn a_file_that_is_not_custom_edition_is_a_named_error() {
     let d = tempfile::tempdir().unwrap();
@@ -236,6 +307,23 @@ fn row_a_key_the_disc_holds_met_in_a_ce_map_is_the_discs() {
     // The stored tag is still the disc's.
     let stored = tags::repo::TagSource::read(s.repo(), &key).unwrap().unwrap();
     assert_eq!(stored, tag(&key, 1, &[]));
+}
+
+#[test]
+fn row_a_key_the_disc_holds_met_in_a_halo_pc_level_is_the_discs() {
+    let (_d, mut s) = open();
+    let disc = src(SourceKind::Disc, "bloodgulch");
+    let pc = src(SourceKind::Pc, "dangercanyon");
+    let key = k("shared\\sky");
+    s.put(&disc, 1, &tag(&key, 1, &[]), h(1)).unwrap();
+    assert_eq!(s.decide(&key, &pc, h(9)).unwrap(), Action::DiscWins);
+    // A key only the PC level has is added, and the disc after it is out of order.
+    let own = k("pc\\banshee");
+    assert_eq!(s.decide(&own, &pc, h(2)).unwrap(), Action::Convert);
+    s.put(&pc, 1, &tag(&own, 2, &[]), h(2)).unwrap();
+    assert_eq!(s.entries(&own)[0].source, SourceKind::Pc);
+    let e = s.decide(&own, &disc, h(2)).unwrap_err();
+    assert!(matches!(e, Error::SourceOrder { .. }), "{e}");
 }
 
 #[test]

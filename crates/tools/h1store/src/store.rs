@@ -516,8 +516,8 @@ impl Store {
         let main = entries.iter().find(|e| e.variant.is_none());
         if let Some(m) = main {
             match (m.source, source.kind) {
-                (SourceKind::Disc, SourceKind::CustomEdition) => return Ok(Action::DiscWins),
-                (SourceKind::CustomEdition, SourceKind::Disc) => {
+                (SourceKind::Disc, k) if k.is_pc_file() => return Ok(Action::DiscWins),
+                (k, SourceKind::Disc) if k.is_pc_file() => {
                     return Err(Error::SourceOrder {
                         key: key.clone(),
                         map: source.stem.clone(),

@@ -223,8 +223,8 @@ pub fn expand_bump(
     }
     let palette = palette.ok_or_else(|| {
         Error::Invalid(
-            "a P8 bump image needs Halo 1's bump palette: open the map from its disc \
-             (h1map::disc::Disc::bump_palette)"
+            "a P8 bump image needs Halo 1's bump palette, which only the Xbox disc's \
+             default.xbe holds (h1map::disc::Disc::bump_palette); a PC map is given none"
                 .into(),
         )
     })?;
