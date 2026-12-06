@@ -1,0 +1,252 @@
+//! Each loaded BSP's lightmap source
+//! (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "Install";
+//! docs/extensions/agent/agent-api.md, "lighting").
+//!
+//! At BSP load the native world takes the BSP's state hash
+//! ([`expected_state`]: the recipe of every `lightmap` item that takes the
+//! map, over `content/lighting` and the user's packages, and the
+//! scenario's skies and light fixtures as the loaded map holds them), the
+//! loader picks a bundle by it (`relight::load_bundle`), and [`loaded`]
+//! records what it took: `lighting.state` reads the record.
+//!
+//! A running game never bakes, whatever the tier or the Lightmaps row: this
+//! module holds no bake and starts none. A BSP with no bundle or a stale
+//! one draws what the loader chose, and [`loaded`] logs once the command
+//! that bakes it with the game closed ([`bake_command`]). A finished bundle
+//! is drawn at the BSP's next load.
+use std::collections::BTreeMap;
+use std::io::{Read, Seek};
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use content::Sha256;
+use content::lightmap_recipe::{self as recipe, Recipe};
+use serde_json::{Value, json};
+
+use crate::relight::{Chosen, Source};
+
+/// What the loader took for one loaded BSP.
+#[derive(Clone, Debug)]
+pub(crate) struct BspLighting {
+    pub map: String,
+    pub bsp: u16,
+    pub source: Source,
+    /// Why it is stale or retail; empty for a matching bundle.
+    pub why: String,
+    /// The BSP's state hash, or why it could not be taken.
+    pub hash: Result<Sha256, String>,
+    /// The drawn bundle's state hash, tier, file and bytes.
+    pub bundle_hash: Option<Sha256>,
+    pub tier: Option<String>,
+    pub path: Option<PathBuf>,
+    pub bytes: u64,
+    pub recipe: Option<Recipe>,
+}
+
+impl BspLighting {
+    pub(crate) fn json(&self) -> Value {
+        json!({
+            "map": self.map,
+            "bsp": self.bsp,
+            "source": self.source.name(),
+            "why": self.why,
+            "hash": self.hash.as_ref().ok().map(ToString::to_string),
+            "hash_error": self.hash.as_ref().err(),
+            "bundle_hash": self.bundle_hash.map(|h| h.to_string()),
+            "tier": self.tier,
+            "path": self.path,
+            "bytes": self.bytes,
+            "recipe": self.recipe.as_ref().and_then(|r| serde_json::to_value(r).ok()),
+            "bake_command": (self.source != Source::Bundle).then(|| bake_command(&self.map, self.bsp)),
+        })
+    }
+}
+
+/// The command that bakes `map`'s BSP `bsp` with the game closed
+/// (`h2 lighting lightmaps`; `h2 lab bake --map <map>` runs it on the lab Mac).
+pub(crate) fn bake_command(map: &str, bsp: u16) -> String {
+    format!("h2 lighting lightmaps {} --bsp {bsp}", recipe::bare_map(map))
+}
+
+/// The loaded BSPs' record.
+#[derive(Default)]
+pub(crate) struct Ledger {
+    bsps: BTreeMap<(String, u16), BspLighting>,
+}
+
+impl Ledger {
+    /// Records `entry` as its BSP's; a BSP of another map is no longer
+    /// loaded and is dropped. True when the BSP's source or hash changed.
+    pub(crate) fn record(&mut self, entry: BspLighting) -> bool {
+        self.bsps.retain(|(m, _), _| m.eq_ignore_ascii_case(&entry.map));
+        let k = (entry.map.clone(), entry.bsp);
+        let changed = self
+            .bsps
+            .get(&k)
+            .is_none_or(|old| old.source != entry.source || old.hash != entry.hash || old.bundle_hash != entry.bundle_hash);
+        self.bsps.insert(k, entry);
+        changed
+    }
+
+    /// `lighting.state`'s answer.
+    pub(crate) fn json(&self) -> Value {
+        json!({ "bsps": self.bsps.values().map(BspLighting::json).collect::<Vec<_>>() })
+    }
+}
+
+static LEDGER: Mutex<Option<Ledger>> = Mutex::new(None);
+
+fn with<T>(f: impl FnOnce(&mut Ledger) -> T) -> T {
+    let mut guard = LEDGER.lock().unwrap_or_else(|e| e.into_inner());
+    f(guard.get_or_insert_with(Ledger::default))
+}
+
+/// The BSP's state hash as the loaded map holds it, and the recipe it was
+/// taken over: the recipe of `map` over `content/lighting` (under the
+/// checkout, `native_map::checkout`) and the packages under the data
+/// root, the scenario's skies and light fixtures, the checksums and the
+/// bake's version. Recipe problems are logged once and skipped.
+pub(crate) fn expected_state<R: Read + Seek>(
+    map: &mut map::Map<R>,
+    name: &str,
+    structure_checksum: u32,
+    map_checksum: u32,
+) -> (Result<Sha256, String>, Option<Recipe>) {
+    let checkout = game_core::native_map::checkout();
+    let stack = match crate::native_map::data_root() {
+        Some(root) => recipe::stack(&checkout, &root),
+        None => vec![checkout.join(recipe::BUILT_IN)],
+    };
+    let resolved = recipe::resolve(&stack, name);
+    for problem in &resolved.problems {
+        logging::gap!((), "lightmap recipe: {problem}; the item is skipped");
+    }
+    let lights = match tags::bake_lights::read(map) {
+        Ok(l) => l,
+        Err(e) => return (Err(format!("the skies and light fixtures do not read ({e})")), Some(resolved.recipe)),
+    };
+    let hash = recipe::state_hash(&recipe::StateInputs {
+        recipe: &resolved.recipe,
+        map_checksum,
+        structure_checksum,
+        lights: &lights,
+        version: recipe::BAKE_VERSION,
+    });
+    (Ok(hash), Some(resolved.recipe))
+}
+
+/// Records what the loader took for `map`'s BSP `bsp` and logs it once when
+/// it changes. A BSP with no bundle or a stale one also logs the command
+/// that bakes it with the game closed; the game never bakes.
+pub(crate) fn loaded(
+    map: &str,
+    bsp: u16,
+    chosen: &Chosen,
+    hash: Result<Sha256, String>,
+    recipe: Option<Recipe>,
+) {
+    let manifest = chosen.bundle.as_ref().map(|b| &b.manifest);
+    let entry = BspLighting {
+        map: map.to_owned(),
+        bsp,
+        source: chosen.source,
+        why: chosen.why.clone(),
+        hash,
+        bundle_hash: manifest.map(|m| m.state_hash),
+        tier: manifest.map(|m| m.tier.clone()),
+        path: chosen.path.clone(),
+        bytes: chosen.bytes,
+        recipe,
+    };
+    let line = match entry.source {
+        Source::Bundle => format!(
+            "{map} BSP {bsp}: lightmaps from the bundle of its state ({})",
+            entry.tier.as_deref().unwrap_or("?")
+        ),
+        Source::Stale => format!(
+            "{map} BSP {bsp}: lightmaps from a stale bundle ({}); the game never bakes: close it and run `{}`",
+            entry.why,
+            bake_command(map, bsp)
+        ),
+        Source::Retail => format!(
+            "{map} BSP {bsp}: retail lightmaps ({}); the game never bakes: close it and run `{}`",
+            entry.why,
+            bake_command(map, bsp)
+        ),
+    };
+    if with(|l| l.record(entry)) {
+        logging::info!(target: "native_world", "{line}");
+    }
+}
+
+/// `lighting.state`: each loaded BSP's source.
+pub fn state() -> Value {
+    with(|l| l.json())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(map: &str, bsp: u16, source: Source, tier: Option<&str>) -> BspLighting {
+        BspLighting {
+            map: map.into(),
+            bsp,
+            source,
+            why: if source == Source::Bundle { String::new() } else { format!("{} why", source.name()) },
+            hash: Ok(Sha256::of(map.as_bytes())),
+            bundle_hash: tier.map(|_| Sha256::of(b"bundle")),
+            tier: tier.map(str::to_owned),
+            path: tier.map(|_| PathBuf::from("lightmaps/x.h2lm")),
+            bytes: if tier.is_some() { 1234 } else { 0 },
+            recipe: Some(Recipe::default()),
+        }
+    }
+
+    #[test]
+    fn the_state_reports_each_source() {
+        let mut l = Ledger::default();
+        assert!(l.record(entry("invented", 0, Source::Bundle, Some("final"))));
+        assert!(l.record(entry("invented", 1, Source::Stale, Some("standard"))));
+        assert!(l.record(entry("invented", 2, Source::Retail, None)));
+        assert!(!l.record(entry("invented", 2, Source::Retail, None)), "the same again is no change");
+        let v = l.json();
+        let bsps = v["bsps"].as_array().unwrap();
+        let sources: Vec<&str> = bsps.iter().map(|b| b["source"].as_str().unwrap()).collect();
+        assert_eq!(sources, ["bundle", "stale", "retail"]);
+        assert_eq!(bsps[0]["tier"], "final");
+        assert_eq!(bsps[0]["bytes"], 1234);
+        assert_eq!(bsps[0]["why"], "");
+        assert_eq!(bsps[1]["why"], "stale why");
+        assert_eq!(bsps[2]["bundle_hash"], Value::Null);
+        assert_eq!(bsps[2]["hash"], Sha256::of(b"invented").to_string());
+        assert_eq!(bsps[0]["recipe"]["density"], 2);
+        // Another map's load drops the last map's BSPs.
+        l.record(entry("other", 0, Source::Retail, None));
+        assert_eq!(l.json()["bsps"].as_array().unwrap().len(), 1);
+    }
+
+    /// The game-side module has no queue, baker or thread: a stale or retail
+    /// BSP is recorded with the command that bakes it with the game closed,
+    /// and nothing else happens.
+    #[test]
+    fn the_game_never_bakes_a_stale_or_retail_bsp_it_names_the_command() {
+        let mut l = Ledger::default();
+        l.record(entry("maps\\ascension.map", 0, Source::Retail, None));
+        l.record(entry("maps\\ascension.map", 1, Source::Stale, Some("standard")));
+        l.record(entry("maps\\ascension.map", 2, Source::Bundle, Some("final")));
+        let v = l.json();
+        let bsps = v["bsps"].as_array().unwrap();
+        assert_eq!(bsps[0]["bake_command"], "h2 lighting lightmaps ascension --bsp 0");
+        assert_eq!(bsps[1]["bake_command"], "h2 lighting lightmaps ascension --bsp 1");
+        assert_eq!(bsps[2]["bake_command"], Value::Null);
+        assert!(v.get("queue").is_none(), "no queue is reported: there is none");
+        // The Rebaked row changes what is drawn, never whether a bake runs:
+        // `loaded` takes no row, and the module installs no baker.
+        let source = include_str!("lightmap_state.rs");
+        let code = source.split("#[cfg(test)]").next().unwrap();
+        for banned in ["background::spawn", "set_baker", "bake_for_game", "lightmaps_rebaked"] {
+            assert!(!code.contains(banned), "{banned} in the game-side lightmap state");
+        }
+    }
+}
