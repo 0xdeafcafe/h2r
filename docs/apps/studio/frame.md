@@ -191,25 +191,33 @@ Adding the link is one undo step. See
 
 ## Surfaces and controls
 
-Studio uses layered graphite surfaces and reserves the warm accent for
-the current tool, current tab, and primary run action. Green, amber, and
-red accompany text status labels.
+Studio uses warm dark surfaces (R > G > B in every neutral) and one warm
+accent for the current tool, current tab, focus and the primary action.
+Green, amber, red and blue always have a word beside them.
 
 | Surface, dark to light | `theme::` | rgb | Used for |
 |---|---|---|---|
-| Clear | `BG` | 17,17,20 | swapchain clear (`theme::clear_colour`), empty dock space |
-| Well | `INPUT` | 21,22,25 | text input, number field, search, checkbox box |
-| Chrome | `CHROME` | 24,24,28 | menu bar, bar, chain row, drawer row |
-| Pane | `PANEL` | 30,31,35 | every pane |
-| Popup | `POPUP` | 36,38,43 | popup, menu list, tooltip |
-| Raised | `RAISED`, `RAISED_HOVER`, `RAISED_PRESS` | 42,44,50 / 50,52,59 / 58,60,68 | secondary button, combo, field button |
+| Canvas | `BG` (`CHROME`, `BAR_BG`, `STATUS_BG` alias it) | 27,25,24 | swapchain clear (`theme::clear_colour`), empty dock space, menu bar, bar, chain row, drawer row, the gutter between panes |
+| Well | `INPUT` | 29,27,26 | text input, number field, search, checkbox box, preview, terminal, code; only inside a pane |
+| Pane | `PANEL` | 37,35,33 | every pane, a card on the canvas |
+| Popup | `POPUP` | 46,43,41 | popup, menu list, tooltip, toast, palette |
+| Raised | `RAISED`, `RAISED_HOVER`, `RAISED_PRESS` | 52,49,46 / 61,58,54 / 70,66,62 | secondary button, combo, field button, card on a pane |
 
-Lines are `RULE` (between panes, section lines) and `RULE_STRONG` (popup
-and box borders); inputs and buttons have a 1 pt `CONTROL_BORDER`
-(white at 7 %). Text is `TEXT`, `DIM` (labels, unselected tabs) or
-`FAINT` (placeholders, counts, units). Rows lift with white overlays:
-`HOVER` 4.5 %, `SELECT` 7 %, `PRESS` 9 %; a selected list row adds a 2 pt
-accent bar. `ACCENT_SOFT` fills an active tool only.
+Lines are `RULE` (section and table lines inside a pane) and
+`RULE_STRONG` (popup borders, scrollbar grab); wells have a 1 pt
+`CONTROL_BORDER`. Text is `TEXT`, `DIM` (labels, unselected tabs, icons
+at rest) or `FAINT` (placeholders, counts, units). Rows lift with opaque
+fills, pre-mixed because the renderer blends in linear light: `HOVER`,
+`PRESS`, `SELECT` (the accent at 10 %) and `SELECT_HOVER`, so hover and
+selection never stack; a selected list row adds a 2 pt accent bar.
+
+`ACCENT_SOFT` fills an active tool. States are `OK`, `WARN`, `ERROR` and
+`INFO`, each with a `*_SOFT` fill for banners and chips; red is only for
+something that failed or will destroy work. `MODAL_DIM` dims behind a
+modal, `SCRIM` sits under text on the viewport and `SHADOW` colours a
+floating thing's shadow. The test `palette_contrast` holds the contrast
+ratios on `PANEL` and `POPUP`, and `ui_colours_come_from_the_theme` keeps
+colour literals in `theme.rs`.
 
 | Size | Value |
 |---|---|

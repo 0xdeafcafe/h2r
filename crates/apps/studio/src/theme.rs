@@ -1,4 +1,4 @@
-//! Studio uses layered graphite surfaces and a warm accent for focus.
+//! Studio uses warm dark surfaces and one warm accent for focus.
 //! Studio bundles Inter for text, a Lucide subset for icons, JetBrains Mono
 //! for code and the terminal, and a Symbols Nerd Font cut for the
 //! terminal's private-use glyphs (`assets/fonts`, OFL, ISC and MIT
@@ -197,48 +197,61 @@ const fn rgba(r: u8, g: u8, b: u8, a: f32) -> [f32; 4] {
     [r as f32 / 255.0, g as f32 / 255.0, b as f32 / 255.0, a]
 }
 
-// Surfaces, dark to light: BG (never seen in the frame) < INPUT (wells) <
-// CHROME (rows of navigation) < PANEL (work) < POPUP < RAISED (things to
-// press). docs/apps/studio/frame.md, "Surfaces and controls".
+// Surfaces, dark to light: BG (the canvas: the clear, the bars and the
+// gutter between panes) < INPUT (wells, only ever inside a pane) < PANEL
+// (work) < POPUP < RAISED (things to press). Neutrals are warm: R > G > B.
+// docs/apps/studio/frame.md, "Surfaces and controls".
 
-/// The swapchain clear and the empty dock space.
-pub const BG: [f32; 4] = rgb(17, 17, 20);
-/// The menu bar, the bar, the chain row and the drawer row.
-pub const CHROME: [f32; 4] = rgb(24, 24, 28);
-/// Every pane.
-pub const PANEL: [f32; 4] = rgb(30, 31, 35);
-/// Text inputs, number fields, search, a checkbox's box, a preview well.
-pub const INPUT: [f32; 4] = rgb(21, 22, 25);
-/// A secondary button, a combo, a field button.
-pub const RAISED: [f32; 4] = rgb(42, 44, 50);
-pub const RAISED_HOVER: [f32; 4] = rgb(50, 52, 59);
-pub const RAISED_PRESS: [f32; 4] = rgb(58, 60, 68);
-/// Popups, menu lists and tooltips.
-pub const POPUP: [f32; 4] = rgb(36, 38, 43);
-/// The hairline between panes, section lines.
-pub const RULE: [f32; 4] = rgb(44, 45, 51);
-/// A popup's border, a box's border, the scrollbar grab.
-pub const RULE_STRONG: [f32; 4] = rgb(62, 63, 70);
+/// The canvas: the swapchain clear, the empty dock space, the menu bar,
+/// the bar, the chain row, the drawer row and the gutter between panes.
+pub const BG: [f32; 4] = rgb(27, 25, 24);
+/// The menu bar, the bar, the chain row and the drawer row: the canvas.
+pub const CHROME: [f32; 4] = BG;
+/// Every pane (a card on the canvas).
+pub const PANEL: [f32; 4] = rgb(37, 35, 33);
+/// Wells: text inputs, number fields, search, a checkbox's box, a preview
+/// well, the terminal, the code editor.
+pub const INPUT: [f32; 4] = rgb(29, 27, 26);
+/// A secondary button, a combo, a field button, a card on a pane, a
+/// segmented thumb.
+pub const RAISED: [f32; 4] = rgb(52, 49, 46);
+pub const RAISED_HOVER: [f32; 4] = rgb(61, 58, 54);
+pub const RAISED_PRESS: [f32; 4] = rgb(70, 66, 62);
+/// Popups, menu lists, tooltips, toasts and the palette.
+pub const POPUP: [f32; 4] = rgb(46, 43, 41);
+/// Section lines inside a pane, table lines.
+pub const RULE: [f32; 4] = rgb(50, 47, 44);
+/// A popup's border, the scrollbar grab at rest.
+pub const RULE_STRONG: [f32; 4] = rgb(66, 62, 58);
 /// A checkbox's or a switch's border under the pointer.
-pub const BOX_HOVER: [f32; 4] = rgb(98, 98, 101);
-/// The 1 pt border of inputs and buttons.
-pub const CONTROL_BORDER: [f32; 4] = rgb(58, 59, 65);
+pub const BOX_HOVER: [f32; 4] = rgb(104, 98, 92);
+/// The 1 pt border of wells. Buttons have none.
+pub const CONTROL_BORDER: [f32; 4] = rgb(64, 60, 56);
 /// The 1 pt border of a control over [`INPUT`] or [`RAISED`].
 pub const CONTROL_BORDER_RAISED: [f32; 4] = CONTROL_BORDER;
-pub const TEXT: [f32; 4] = rgb(236, 234, 229);
-/// Placeholders, disabled text, counts, type words, units.
-pub const FAINT: [f32; 4] = rgb(112, 113, 121);
-/// A selected row: a neutral lift (with a 2 pt accent bar on list rows).
-pub const SELECT: [f32; 4] = rgb(46, 47, 50);
+pub const TEXT: [f32; 4] = rgb(240, 235, 227);
+/// Placeholders, disabled text, counts, units. Never a sentence.
+pub const FAINT: [f32; 4] = rgb(132, 126, 119);
+/// A selected row: the accent at 10 % over the pane, pre-mixed (with a
+/// 2 pt accent bar on list rows).
+pub const SELECT: [f32; 4] = rgb(58, 50, 44);
+/// A selected row under the pointer. Opaque, so hover and selection never
+/// stack.
+pub const SELECT_HOVER: [f32; 4] = rgb(67, 56, 48);
 /// A hovered row, a ghost button under the pointer.
-pub const HOVER: [f32; 4] = rgb(40, 41, 45);
+pub const HOVER: [f32; 4] = rgb(45, 42, 40);
 /// A pressed row.
-pub const PRESS: [f32; 4] = rgb(50, 51, 55);
+pub const PRESS: [f32; 4] = rgb(54, 51, 48);
 /// The scenario and model viewports' clear (sRGB).
-pub const VIEWPORT_BG: [f32; 4] = rgb(26, 27, 31);
+pub const VIEWPORT_BG: [f32; 4] = rgb(31, 29, 28);
 /// The plate under text on the viewport.
-pub const SCRIM: [f32; 4] = rgba(0, 0, 0, 0.55);
-/// The status bar's surface: the chrome.
+pub const SCRIM: [f32; 4] = rgba(20, 16, 14, 0.60);
+/// The dim behind a modal (`ModalWindowDimBg`).
+pub const MODAL_DIM: [f32; 4] = rgba(20, 16, 14, 0.45);
+/// The colour of a floating thing's shadow rings (each ring sets its own
+/// alpha).
+pub const SHADOW: [f32; 4] = rgb(12, 9, 7);
+/// The status bar's surface: the canvas.
 pub const STATUS_BG: [f32; 4] = CHROME;
 
 /// [`BG`] as a swapchain clear colour. Dear ImGui's wgpu renderer runs in
@@ -270,6 +283,37 @@ pub const SAFE_FRAME: [f32; 4] = [0.4, 1.0, 0.45, 0.8];
 pub const HIDDEN_WIDGET: [f32; 4] = [0.6, 0.6, 0.6, 0.5];
 pub const OTHER_HUD: [f32; 4] = [1.0, 0.75, 0.2, 0.5];
 pub const RESERVED_AREA: [f32; 4] = [1.0, 0.75, 0.2, 0.8];
+
+/// The capture callouts' one colour (an orange the theme never uses) and
+/// the ink of their numbers (`headless::draw_callouts`).
+pub const CALLOUT: [f32; 4] = [1.0, 0.55, 0.12, 1.0];
+pub const CALLOUT_INK: [f32; 4] = [0.08, 0.08, 0.1, 1.0];
+
+/// A node type's colour by its mark (`app::frame::NodeType`), on the mark,
+/// the chain link and the bench header. Type colours stay on the type
+/// glyph only.
+pub fn type_colour(mark: char) -> [f32; 4] {
+    match mark {
+        'L' => [0.36, 0.62, 0.95, 1.0],
+        'P' => [0.45, 0.78, 0.95, 1.0],
+        'T' => [0.70, 0.70, 0.74, 1.0],
+        'M' => [0.95, 0.62, 0.30, 1.0],
+        'H' => [0.85, 0.45, 0.80, 1.0],
+        'B' => [0.35, 0.80, 0.55, 1.0],
+        'S' => [0.95, 0.80, 0.35, 1.0],
+        'A' => [0.75, 0.55, 0.95, 1.0],
+        'F' => [0.95, 0.45, 0.40, 1.0],
+        'C' => [0.55, 0.85, 0.85, 1.0],
+        'U' => [0.60, 0.75, 0.40, 1.0],
+        'R' => [0.90, 0.90, 0.50, 1.0],
+        'K' => [0.55, 0.60, 0.95, 1.0],
+        'G' => [0.95, 0.35, 0.55, 1.0],
+        'D' => [0.80, 0.70, 0.45, 1.0],
+        'V' => [0.95, 0.72, 0.55, 1.0],
+        'N' => [0.65, 0.80, 0.95, 1.0],
+        _ => [0.55, 0.55, 0.55, 1.0],
+    }
+}
 
 /// Authoring glyphs and live players share the same team swatches.
 const TEAM_COLORS: [[u8; 3]; 8] = [
@@ -437,25 +481,36 @@ pub const VOLUME_SELECTED: [f32; 3] = [1.0, 1.0, 1.0];
 
 /// The accent (selection, active tabs, gizmo-adjacent highlights).
 pub const ACCENT: [f32; 4] = rgb(249, 183, 142);
-/// The fill of an active tool, only.
-pub const ACCENT_SOFT: [f32; 4] = rgb(61, 52, 50);
+/// The accent at 14 % over the pane, pre-mixed: an active tool's fill,
+/// the icon tile of a primary empty state, the first Needs-you card.
+pub const ACCENT_SOFT: [f32; 4] = rgb(67, 56, 48);
 /// A pressed raised control. Tools use [`ACCENT_SOFT`]; kept for callers
 /// not yet moved to either.
 pub const ACTIVE_CONTROL: [f32; 4] = RAISED_PRESS;
 pub const PRIMARY_ACTION: [f32; 4] = rgb(249, 183, 142);
-pub const PRIMARY_ACTION_HOVER: [f32; 4] = rgb(255, 203, 169);
-pub const PRIMARY_ACTION_PRESS: [f32; 4] = rgb(219, 151, 110);
+pub const PRIMARY_ACTION_HOVER: [f32; 4] = rgb(255, 200, 165);
+pub const PRIMARY_ACTION_PRESS: [f32; 4] = rgb(232, 164, 122);
 /// A disabled primary button: [`PRIMARY_ACTION`] at 0.45 over [`PANEL`], pre-mixed.
-pub const PRIMARY_DISABLED: [f32; 4] = rgb(128, 98, 81);
-pub const PRIMARY_ACTION_TEXT: [f32; 4] = rgb(40, 27, 24);
-/// Labels, secondary text, unselected tabs.
-pub const DIM: [f32; 4] = rgb(160, 160, 168);
-/// Errors in the log and status bar.
-pub const ERROR: [f32; 4] = rgb(235, 96, 88);
-/// Passing checks.
-pub const OK: [f32; 4] = rgb(110, 200, 125);
-/// Warnings (unsaved changes).
-pub const WARN: [f32; 4] = rgb(230, 180, 80);
+pub const PRIMARY_DISABLED: [f32; 4] = rgb(132, 102, 82);
+pub const PRIMARY_ACTION_TEXT: [f32; 4] = rgb(48, 30, 22);
+/// Labels, secondary text, unselected tabs, icons at rest.
+pub const DIM: [f32; 4] = rgb(178, 171, 163);
+/// Failed, refused, danger text. Only for something that failed or will
+/// destroy work.
+pub const ERROR: [f32; 4] = rgb(242, 132, 120);
+/// Done, connected, kept.
+pub const OK: [f32; 4] = rgb(132, 204, 158);
+/// Needs attention, unsaved outside, spend over a limit.
+pub const WARN: [f32; 4] = rgb(236, 194, 116);
+/// A neutral notice, running, the agent is working; a refusal that
+/// protects the owner.
+pub const INFO: [f32; 4] = rgb(142, 184, 232);
+/// A banner's or chip's fill on [`PANEL`]: the state colour at 14 %,
+/// pre-mixed. Text on it is [`TEXT`]; only the glyph takes the state colour.
+pub const OK_SOFT: [f32; 4] = rgb(50, 59, 50);
+pub const WARN_SOFT: [f32; 4] = rgb(65, 57, 45);
+pub const ERROR_SOFT: [f32; 4] = rgb(66, 49, 45);
+pub const INFO_SOFT: [f32; 4] = rgb(52, 56, 61);
 /// The bar between the menu and the frame.
 pub const BAR: f32 = 32.0;
 pub const BAR_BG: [f32; 4] = CHROME;
@@ -714,8 +769,15 @@ pub fn apply(style: &mut Style) {
 fn style_colours() -> Vec<(StyleColor, [f32; 4])> {
     // The accent at 42 % over the panel, pre-mixed: the renderer blends
     // in linear light, where a translucent colour lands too heavy.
-    let accent_dim = rgb(122, 95, 80);
-    let input_hover = rgb(26, 27, 31);
+    let accent_dim = rgb(126, 97, 79);
+    let input_hover = rgb(33, 31, 29);
+    // Warm white (255,244,230) at 12 / 20 / 28 % over the panel, and at 2 %
+    // for the alternate table row, pre-mixed for the same reason.
+    let (grab, grab_hover, grab_active) = (rgb(63, 60, 57), rgb(81, 77, 72), rgb(98, 94, 88));
+    let row_alt = rgb(41, 39, 37);
+    // The accent at 28 % over the well, pre-mixed.
+    let text_selected = rgb(91, 71, 58);
+    let clear = rgba(0, 0, 0, 0.0);
     use StyleColor as C;
     vec![
         (C::Text, TEXT),
@@ -732,10 +794,10 @@ fn style_colours() -> Vec<(StyleColor, [f32; 4])> {
         (C::TitleBgActive, CHROME),
         (C::TitleBgCollapsed, CHROME),
         (C::MenuBarBg, CHROME),
-        (C::ScrollbarBg, rgba(0, 0, 0, 0.0)),
-        (C::ScrollbarGrab, rgb(60, 61, 65)),
-        (C::ScrollbarGrabHovered, rgb(83, 84, 87)),
-        (C::ScrollbarGrabActive, rgb(106, 107, 110)),
+        (C::ScrollbarBg, clear),
+        (C::ScrollbarGrab, grab),
+        (C::ScrollbarGrabHovered, grab_hover),
+        (C::ScrollbarGrabActive, grab_active),
         (C::CheckMark, ACCENT),
         (C::SliderGrab, ACCENT),
         (C::SliderGrabActive, TEXT),
@@ -751,11 +813,11 @@ fn style_colours() -> Vec<(StyleColor, [f32; 4])> {
         (C::ResizeGrip, rgba(0, 0, 0, 0.0)),
         (C::ResizeGripHovered, accent_dim),
         (C::ResizeGripActive, ACCENT),
-        (C::Tab, CHROME),
+        (C::Tab, clear),
         (C::TabHovered, RAISED_HOVER),
         (C::TabSelected, PANEL),
         (C::TabSelectedOverline, ACCENT),
-        (C::TabDimmed, CHROME),
+        (C::TabDimmed, clear),
         (C::TabDimmedSelected, PANEL),
         (C::TabDimmedSelectedOverline, rgba(0, 0, 0, 0.0)),
         (C::DockingPreview, accent_dim),
@@ -764,10 +826,10 @@ fn style_colours() -> Vec<(StyleColor, [f32; 4])> {
         (C::TableBorderStrong, RULE),
         (C::TableBorderLight, RULE),
         (C::TableRowBg, rgba(0, 0, 0, 0.0)),
-        (C::TableRowBgAlt, rgb(34, 35, 39)),
-        (C::TextSelectedBg, rgb(89, 70, 60)),
+        (C::TableRowBgAlt, row_alt),
+        (C::TextSelectedBg, text_selected),
         (C::NavCursor, ACCENT),
-        (C::ModalWindowDimBg, rgba(0, 0, 0, 0.55)),
+        (C::ModalWindowDimBg, MODAL_DIM),
     ]
 }
 
@@ -1947,6 +2009,8 @@ pub fn tree_row(ui: &Ui, id: &str, row: TreeRow<'_>) -> bool {
     let dl = paint();
     let fill = if held {
         Some(PRESS)
+    } else if row.selected && hovered {
+        Some(SELECT_HOVER)
     } else if row.selected {
         Some(SELECT)
     } else if hovered {
@@ -2477,7 +2541,9 @@ mod tests {
             ("SELECT", SELECT), ("HOVER", HOVER), ("PRESS", PRESS), ("ACCENT_SOFT", ACCENT_SOFT),
             ("CONTROL_BORDER", CONTROL_BORDER), ("CONTROL_BORDER_RAISED", CONTROL_BORDER_RAISED),
             ("BOX_HOVER", BOX_HOVER), ("PRIMARY_DISABLED", PRIMARY_DISABLED), ("RULE", RULE),
-            ("RULE_STRONG", RULE_STRONG), ("FOLD_HOVER", FOLD_HOVER),
+            ("RULE_STRONG", RULE_STRONG), ("FOLD_HOVER", FOLD_HOVER), ("SELECT_HOVER", SELECT_HOVER),
+            ("OK_SOFT", OK_SOFT), ("WARN_SOFT", WARN_SOFT), ("ERROR_SOFT", ERROR_SOFT),
+            ("INFO_SOFT", INFO_SOFT),
         ];
         for (name, c) in fills {
             assert_eq!(c[3], 1.0, "{name} is translucent");
@@ -2487,13 +2553,79 @@ mod tests {
         }
     }
 
+    /// The canvas is one surface with the bars; wells sit between it and
+    /// the pane in value but are only drawn inside a pane.
     #[test]
     fn surfaces_step_from_dark_to_light() {
         let lum = |c: [f32; 4]| c[0] + c[1] + c[2];
-        let order = [BG, INPUT, CHROME, PANEL, POPUP, RAISED, RAISED_HOVER, RAISED_PRESS];
+        assert_eq!(CHROME, BG);
+        assert_eq!(STATUS_BG, BG);
+        assert_eq!(BAR_BG, BG);
+        let order = [BG, INPUT, PANEL, POPUP, RAISED, RAISED_HOVER, RAISED_PRESS];
         for pair in order.windows(2) {
             assert!(lum(pair[0]) < lum(pair[1]), "{pair:?}");
         }
+    }
+
+    fn bytes(c: [f32; 4]) -> [i32; 3] {
+        [0, 1, 2].map(|i| (c[i] * 255.0).round() as i32)
+    }
+
+    /// WCAG 2 contrast ratio of two opaque sRGB colours.
+    fn contrast(a: [f32; 4], b: [f32; 4]) -> f64 {
+        fn lum(c: [f32; 4]) -> f64 {
+            let lin = |v: f32| {
+                let v = f64::from(v);
+                if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+            };
+            0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
+        }
+        let (x, y) = (lum(a), lum(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    /// docs/apps/studio/frame.md, "Surfaces and controls": text, labels and
+    /// faint text read on the pane; each state colour reads on the pane and
+    /// on a popup; the primary label reads on its fill; every neutral is
+    /// warm (R >= G >= B).
+    #[test]
+    fn palette_contrast() {
+        for (name, c, min) in [("TEXT", TEXT, 12.0), ("DIM", DIM, 6.0), ("FAINT", FAINT, 3.5)] {
+            let r = contrast(c, PANEL);
+            assert!(r >= min, "{name} is {r:.2} on PANEL, under {min}");
+        }
+        for (name, c) in [("ACCENT", ACCENT), ("OK", OK), ("WARN", WARN), ("ERROR", ERROR), ("INFO", INFO)] {
+            for (surface, s) in [("PANEL", PANEL), ("POPUP", POPUP)] {
+                let r = contrast(c, s);
+                assert!(r >= 5.0, "{name} is {r:.2} on {surface}, under 5");
+            }
+        }
+        let r = contrast(PRIMARY_ACTION_TEXT, PRIMARY_ACTION);
+        assert!(r >= 7.0, "PRIMARY_ACTION_TEXT is {r:.2} on PRIMARY_ACTION, under 7");
+        let neutrals = [
+            ("BG", BG), ("PANEL", PANEL), ("INPUT", INPUT), ("RAISED", RAISED),
+            ("RAISED_HOVER", RAISED_HOVER), ("RAISED_PRESS", RAISED_PRESS), ("POPUP", POPUP),
+            ("RULE", RULE), ("RULE_STRONG", RULE_STRONG), ("CONTROL_BORDER", CONTROL_BORDER),
+            ("BOX_HOVER", BOX_HOVER), ("TEXT", TEXT), ("DIM", DIM), ("FAINT", FAINT),
+            ("HOVER", HOVER), ("PRESS", PRESS), ("SELECT", SELECT), ("SELECT_HOVER", SELECT_HOVER),
+            ("ACCENT_SOFT", ACCENT_SOFT), ("VIEWPORT_BG", VIEWPORT_BG), ("SHADOW", SHADOW),
+            ("SCRIM", SCRIM), ("MODAL_DIM", MODAL_DIM),
+        ];
+        for (name, c) in neutrals {
+            let [r, g, b] = bytes(c);
+            assert!(r >= g && g >= b, "{name} ({r},{g},{b}) is not warm");
+        }
+    }
+
+    /// The pane is a card on the canvas: 9 to 11 lighter in every channel,
+    /// and warm.
+    #[test]
+    fn pane_stands_off_the_canvas_warm() {
+        let ([pr, pg, pb], [br, bg, bb]) = (bytes(PANEL), bytes(BG));
+        for (channel, d) in [("r", pr - br), ("g", pg - bg), ("b", pb - bb)] {
+            assert!((9..=11).contains(&d), "PANEL - BG in {channel} is {d}");
+        }
+        assert!(pr > pb && br > bb, "PANEL and BG are warm");
     }
 
     /// Every primitive draws in a real frame without a draw-list or scope

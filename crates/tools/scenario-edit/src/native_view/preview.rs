@@ -506,9 +506,9 @@ pub fn first_person_camera(fov_x: f32, [width, height]: [u32; 2]) -> Camera {
 }
 
 /// The clear of a preview shown in Studio's tag well, sRGB-encoded: the
-/// well's own colour (`theme::INPUT`, 21 22 25), so the picture has no
+/// well's own colour (`theme::INPUT`, 29 27 26), so the picture has no
 /// band of another colour around it at any aspect.
-pub const WELL_BACKGROUND: [f64; 3] = [21.0 / 255.0, 22.0 / 255.0, 25.0 / 255.0];
+pub const WELL_BACKGROUND: [f64; 3] = [29.0 / 255.0, 27.0 / 255.0, 26.0 / 255.0];
 
 /// Draws `pieces`, each placed by its node matrix, seen by `camera`, over
 /// `background` (sRGB-encoded), into a new `size` texture in the format
