@@ -52,7 +52,7 @@ pub fn draw(ui: &Ui, app: &App, st: &mut ProblemsUi, actions: &mut Vec<Action>) 
     // One Check: the strip's, once something was checked. Until then the body's
     // empty state is the one place that asks for it.
     if list.checked {
-        if crate::ui::controls::action(ui, &format!("{} Check", icon::ROTATE), "problems-check") {
+        if crate::ui::controls::primary_action_off(ui, &format!("{} Check", icon::ROTATE), "problems-check", None) {
             actions.push(Action::RefreshProblems(st.source.map(str::to_owned)));
         }
         ui.same_line();

@@ -10,7 +10,7 @@
 //! in front is the one selected, its folders open.
 use std::collections::HashSet;
 
-use dear_imgui_rs::{Key, ListClipper, MouseButton, StyleColor, StyleVar, Ui};
+use dear_imgui_rs::{Key, ListClipper, MouseButton, StyleVar, Ui};
 use serde_json::{Value, json};
 
 use super::tag_tree::{self, Node, Tag, Tree};
@@ -231,7 +231,8 @@ pub fn draw(
             ui.text_disabled(&count);
         }
     }
-    ui.same_line_with_pos((right - picker_w).max(0.0));
+    // The ghost's text, not its padding, ends at the content edge.
+    ui.same_line_with_pos((right - picker_w + ui.clone_style().frame_padding()[0]).max(0.0));
     if super::controls::picker_text(ui, "New tag", new_id) {
         match &map {
             Some(map) => super::new_tag::open(app, crate::app::assets::NewTagScope::Map(map.clone())),
@@ -289,10 +290,9 @@ pub fn draw(
             } else {
                 e.as_str()
             };
-            ui.spacing();
-            ui.text_wrapped(title);
-            let _dim = ui.push_style_color(StyleColor::Text, theme::DIM);
-            ui.text_wrapped(hint);
+            // Nothing counted yet: the disc is still being read.
+            let hint = if building && hint.starts_with("0 of 0") { "Reading the disc\u{2026}" } else { hint };
+            theme::empty_state(ui, theme::icon::DRIVE, title, hint);
             return;
         }
     };

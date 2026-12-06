@@ -51,7 +51,8 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
             Crumb::Hidden(hidden) => {
                 if let Some(_p) = controls::menu(ui, controls::ELLIPSIS, "chain-hidden", "Earlier links") {
                     for &i in hidden {
-                        let name = frame::display_name(&links[i].address, here.as_deref());
+                        let name = crumbs::own_name(&links[i], here.as_deref())
+                            .map_or_else(|| frame::display_name(&links[i].address, here.as_deref()), str::to_owned);
                         let word = crumbs::kind_word(&links[i].address);
                         if ui.selectable_config(format!("{name}  {word}###chain-hidden-{i}")).build() {
                             app.frame.chain.restore(Some(i));
@@ -61,7 +62,8 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
             }
             Crumb::Link { index: i, kind_word } => {
                 let (i, link) = (*i, &links[*i]);
-                let full = frame::display_name(&link.address, here.as_deref());
+                let full = crumbs::own_name(link, here.as_deref())
+                    .map_or_else(|| frame::display_name(&link.address, here.as_deref()), str::to_owned);
                 let word = crumbs::kind_word(&link.address);
                 // The glyph rides in the label; the kind word is a FAINT caption after it.
                 let glyph = type_glyph(&link.address);

@@ -221,11 +221,9 @@ impl App {
         let Ok(pack) = MapPack::open(path) else {
             return false;
         };
-        self.info(format!(
-            "opened the Map Pack {} ({} maps)",
-            path.display(),
-            pack.map_names().len()
-        ));
+        // The status names what happened; the path is in the Log.
+        self.log_only(format!("Map Pack: {}", path.display()));
+        self.info(format!("Map Pack opened \u{b7} {} maps", pack.map_names().len()));
         self.mappack = Some(pack);
         self.refresh_map_pack();
         // A tree already there takes the pack's maps in the background.

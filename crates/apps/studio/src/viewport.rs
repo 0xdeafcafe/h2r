@@ -645,6 +645,7 @@ impl ViewportView {
         let hovered = ui.is_item_hovered();
         self.hovered = hovered;
         let aspect = size[0] / size[1].max(1.0);
+        app.frame.picture_aspect = Some(aspect);
 
         let (over_gizmo, using_gizmo) = self.gizmo(ui, app, origin, size, aspect, &live.linked);
         // The area's handles, on the selected netgame flag.
