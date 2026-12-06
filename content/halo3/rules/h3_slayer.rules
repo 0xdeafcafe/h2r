@@ -1,0 +1,59 @@
+// Halo 3 Slayer: Halo 3's own Slayer scoring, as options with the values its
+// tags default to, over Halo 2's engine.
+//
+// Source: the `sily` tags under multiplayer\game_variant_settings\slayer\ in
+// mainmenu.map (scripts/h3-gametype-settings.py;
+// docs/formats/rules/halo3-game-types.md has the table). Differences from
+// Halo 2's Slayer (content/core/rules/slayer.rules):
+//   slayer_score_to_win       default 15, options 1 to 250 or none   (Halo 2: 25)
+//   slayer_points_kill        default 1                              (same)
+//   slayer_points_suicide     default -1                             (same, a point off)
+//   slayer_points_betrayal    default -1                             (same, a point off the killer)
+//   slayer_points_death       default 0, options -10 to 10           (Halo 2: no such rule)
+//   slayer_points_leader      default 0: a bonus for killing the score leader
+//   round_time_limit          default no limit                       (Halo 2: 8 minutes)
+// Entries and reads this script waits on (the language names them in the
+// report, docs/formats/rules/halo3-game-types.md, "Language gaps"):
+//   slayer_points_assist, _headshot, _beatdown, _assassination, _splatter,
+//   _sticky, _spree, _elimination    no event for an assist, a headshot, a melee
+//                                    or assassination, a splat, a stick, a
+//                                    spree or an elimination reaches a script
+//                                    (`on kill` carries a victim and a killer only)
+//   slayer_team_scoring (sum, min, max)  a team's score is the engine's sum of its
+//                                    players' scores; min and max have no entry
+//   suicide_penalty, betrayal_penalty    seconds added to the respawn; only the
+//                                    `variant.respawn_time` read exists
+// Entries a host cannot make yet (`verify::unhostable`): none.
+rules "Halo 3 Slayer" 1
+type slayer
+about "Halo 3's Slayer: a point a kill, a point off for a suicide or a betrayal, fifteen to win."
+quick kill_points, score_limit, time_limit
+
+settings {
+    score_limit = 15
+    time_limit = 0s
+}
+
+option kill_points: int -10..10 = 1 "Kill points" "Points for each kill"
+option death_points: int -10..10 = 0 "Death points" "Points a player gets for each death"
+option suicide_points: int -10..10 = -1 "Suicide points" "Points a player gets for a suicide"
+option betrayal_points: int -10..10 = -1 "Betrayal points" "Points a player gets for killing a teammate"
+option leader_points: int -10..10 = 0 "Leader points" "Points for killing the player in the lead"
+
+// The player in the lead before this kill: nobody scores more, and the
+// player has scored.
+fn leading(p: player) -> bool = p.score > 0 and count(players q where q.score > p.score) == 0
+
+on kill(victim, killer) {
+    if killer == none or killer == victim {
+        if suicide_points != 0 { score(victim, suicide_points) }
+    } else if variant.team_play and killer.team == victim.team {
+        if betrayal_points != 0 { score(killer, betrayal_points) }
+        if death_points != 0 { score(victim, death_points) }
+    } else {
+        let lead = leading(victim)
+        if kill_points != 0 { score(killer, kill_points) }
+        if lead and leader_points != 0 { score(killer, leader_points) }
+        if death_points != 0 { score(victim, death_points) }
+    }
+}

@@ -1,0 +1,56 @@
+{
+ "teams": [
+  0,
+  1,
+  2
+ ],
+ "players": [
+  {
+   "slot": 0,
+   "team": 0,
+   "unit": 100
+  },
+  {
+   "slot": 1,
+   "team": 1,
+   "unit": 101
+  },
+  {
+   "slot": 2,
+   "team": 2,
+   "unit": 102
+  }
+ ],
+ "options": 540102728,
+ "ticks": [
+  {
+   "events": [
+    {
+     "spawn": 0
+    },
+    {
+     "spawn": 1
+    },
+    {
+     "spawn": 2
+    }
+   ]
+  },
+  {},
+  {
+   "events": [
+    {
+     "kill": {
+      "victim": 1,
+      "killer": 2
+     }
+    }
+   ]
+  },
+  {},
+  {},
+  {},
+  {},
+  {}
+ ]
+}

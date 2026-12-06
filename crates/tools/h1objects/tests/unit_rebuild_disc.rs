@@ -918,8 +918,9 @@ fn bipeds_rebuilt_from_the_source_unit() {
                 .count();
             if let Some(coll) = u.object.collision {
                 let cb = h1.tag_data(h1.tag(coll).unwrap()).unwrap();
-                for (path, at) in [("unknown_28", 8), ("unknown_8c", 0xcc)] {
-                    assert_eq!(hr.at(&format!("block_60[0].{path}")), Some(&Val::Bytes(cb[at..at+4].to_vec())));
+                for (path, at) in [("maximum_vitality", 8), ("maximum_shield_vitality", 0xcc)] {
+                    let want = f32::from_le_bytes(cb[at..at + 4].try_into().unwrap());
+                    assert_eq!(hr.at(&format!("new_damage_info[0].{path}")), Some(&Val::Float(want)));
                 }
             }
 

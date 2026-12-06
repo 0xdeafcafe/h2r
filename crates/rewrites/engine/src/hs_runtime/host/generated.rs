@@ -37,17 +37,41 @@ impl GeneratedHost for GuestHost<'_> {
     fn leaf_0011ac30(&mut self, a0: u32, a1: u32, a2: u32) -> HostResult<u32> {
         self.at(|m| super::leaves::leaf_0011ac30(m, a0, a1, a2))
     }
+    fn leaf_00107190(&mut self, a0: u32, a1: u32) -> HostResult<()> {
+        self.at(|m| super::leaves::leaf_00107190(m, a0, a1))
+    }
     fn leaf_00107140(&mut self, a0: u32, a1: u32) -> HostResult<u32> {
         self.at(|m| super::leaves::leaf_00107140(m, a0, a1))
     }
+    fn leaf_00107370(&mut self, a0: u32, a1: u32) -> HostResult<()> {
+        self.at(|m| super::leaves::leaf_00107370(m, a0, a1))
+    }
     fn leaf_001071e0(&mut self, a0: u32, a1: u32) -> HostResult<u32> {
         self.at(|m| super::leaves::leaf_001071e0(m, a0, a1))
+    }
+    fn leaf_00107430(&mut self, a0: u32, a1: u32) -> HostResult<()> {
+        self.at(|m| super::leaves::leaf_00107430(m, a0, a1))
+    }
+    fn leaf_00107590(&mut self, a0: u8, a1: u32) -> HostResult<()> {
+        self.at(|m| super::leaves::leaf_00107590(m, a0, a1))
+    }
+    fn leaf_001075e0(&mut self, a0: u8, a1: u32) -> HostResult<()> {
+        self.at(|m| super::leaves::leaf_001075e0(m, a0, a1))
+    }
+    fn leaf_00107630(&mut self, a0: u8, a1: u32) -> HostResult<()> {
+        self.at(|m| super::leaves::leaf_00107630(m, a0, a1))
     }
     fn leaf_00107ed0(&mut self, a0: u32, a1: u32, a2: u32) -> HostResult<u32> {
         self.at(|m| super::leaves::leaf_00107ed0(m, a0, a1, a2))
     }
     fn leaf_00108530(&mut self, a0: u32, a1: u32) -> HostResult<u32> {
         self.at(|m| super::leaves::leaf_00108530(m, a0, a1))
+    }
+    fn leaf_00108600(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u8, a5: u32) -> HostResult<()> {
+        self.at(|m| super::leaves::leaf_00108600(m, a0, a1, a2, a3, a4, a5))
+    }
+    fn leaf_00108670(&mut self, a0: u32, a1: u32, a2: u32, a3: u32, a4: u32) -> HostResult<()> {
+        self.at(|m| super::leaves::leaf_00108670(m, a0, a1, a2, a3, a4))
     }
     fn leaf_002732e0(&mut self, a0: u32) -> HostResult<u32> {
         self.at(|m| super::leaves::leaf_002732e0(m, a0))

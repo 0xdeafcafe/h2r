@@ -154,6 +154,10 @@ pub struct Built {
     pub halo1_hud: bool,
     /// Its `hud` is Halo 3's (docs/tools/h3/hud.md).
     pub halo3_hud: bool,
+    /// The sandbox's movement model word (`halo1`, `halo2`, `halo3`;
+    /// `sim_objects::movement`), empty for Halo 2's.
+    /// [`crate::loaded_map::republish`] starts the match with it.
+    pub movement: String,
     /// The image's format table: each tag in Halo 1's or Halo 3's format,
     /// by datum. [`crate::loaded_map::republish`] installs it for the native
     /// simulation (`sim_tags::formats`) at each start.
@@ -204,46 +208,84 @@ pub struct StoreLevel {
     /// The store folder of the game it was imported from (`halo1`,
     /// `halo3`): its entry and card are in `<data>/tags/<folder>/levels/`.
     pub folder: &'static str,
-    /// Its scenario's path: the game opens `<basename of it>.map`.
+    /// The game it was imported from.
+    pub game: h1store::key::Game,
+    /// Its scenario's path.
     pub scenario: String,
     pub kind: crate::level_boot::Kind,
+    /// Its entry's own data for the menus: name, description, team counts
+    /// (`h1store::LevelInfo`).
+    pub info: h1store::LevelInfo,
+    map: String,
     /// Imported from a community map (`h1store::SourceKind::official` is
     /// false): the map select lists it under Custom Maps.
     pub community: bool,
 }
 
 impl StoreLevel {
-    /// The map file's stem the game opens it by: its scenario's basename.
+    /// The map file's stem the game opens it by: its game's folder and its
+    /// stem (`halo3_zanzibar`, `halo1_a30`, `h1store::key::Game::map_name`),
+    /// for a multiplayer level and a campaign level alike, so no level takes
+    /// the name of a Halo 2 map or of another game's level.
     pub fn map(&self) -> &str {
-        self.scenario.rsplit('\\').next().unwrap_or(&self.stem)
+        &self.map
+    }
+
+    /// The scenario path the game is asked to open the level by (a start
+    /// record's, the options'): the game opens `d:\maps\<basename>.map`, so
+    /// a campaign level's is its scenario's folders and [`StoreLevel::map`]
+    /// (`levels\a30\halo1_a30`). A multiplayer level's is its scenario's own,
+    /// as the VFS resolves that basename to the level.
+    pub fn open_scenario(&self) -> String {
+        match self.kind {
+            crate::level_boot::Kind::Campaign => match self.scenario.rsplit_once('\\') {
+                Some((dir, _)) => format!("{dir}\\{}", self.map),
+                None => self.map.clone(),
+            },
+            crate::level_boot::Kind::Multiplayer => self.scenario.clone(),
+        }
+    }
+
+    /// The level as the store names it across games: `halo3/zanzibar`
+    /// (`h1store::key::split_qualified`).
+    pub fn qualified(&self) -> String {
+        format!("{}/{}", self.folder, self.stem)
     }
 }
 
 fn store_level(game: h1store::key::Game, e: h1store::LevelEntry) -> StoreLevel {
+    let kind = match e.kind {
+        h1store::LevelKind::Campaign => crate::level_boot::Kind::Campaign,
+        h1store::LevelKind::Multiplayer => crate::level_boot::Kind::Multiplayer,
+    };
+    let map = game.map_name(&e.stem);
     StoreLevel {
-        kind: match e.kind {
-            h1store::LevelKind::Campaign => crate::level_boot::Kind::Campaign,
-            h1store::LevelKind::Multiplayer => crate::level_boot::Kind::Multiplayer,
-        },
+        kind,
         folder: game.dir(),
+        game,
         community: !e.source.official(),
         scenario: e.scenario.path,
+        info: e.info,
+        map,
         stem: e.stem,
     }
 }
 
 /// The store's levels, by stem: every entry `h2 import halo1` and
-/// `h2 import halo3` wrote. A stem two games hold is the first's
-/// (`h1store::key::Game::ALL`), as `h1store::LevelEntry::read` finds it.
+/// `h2 import halo3` wrote. A level of each game is its own
+/// ([`StoreLevel::map`] has the game in it, campaign or multiplayer); a
+/// bare stem two games hold is found as the first's
+/// (`h1store::key::Game::ALL`) by `h1store::LevelEntry::read`.
 pub fn store_levels(data_root: &Path) -> Vec<StoreLevel> {
     let root = content::store::tags_root(data_root);
     let mut out: Vec<StoreLevel> = Vec::new();
     for game in h1store::key::Game::ALL {
         for e in h1store::LevelEntry::list_in(game, &root) {
-            if out.iter().any(|l| l.stem == e.stem) {
+            let level = store_level(game, e);
+            if out.iter().any(|l| l.map() == level.map()) {
                 continue;
             }
-            out.push(store_level(game, e));
+            out.push(level);
         }
     }
     out.sort_by(|a, b| a.stem.cmp(&b.stem));
@@ -276,6 +318,7 @@ mod tests {
             halo1_health: true,
             halo1_hud: true,
             halo3_hud: false,
+            movement: String::new(),
             formats: Default::default(),
         };
         record("BloodGulch", Some(b.clone()));
@@ -390,14 +433,22 @@ mod tests {
         assert_eq!(
             got,
             [
-                ("a10", "a10", "halo1", crate::level_boot::Kind::Campaign),
-                ("guardian", "guardian", "halo3", crate::level_boot::Kind::Multiplayer),
-                ("island_v2", "island", "halo1", crate::level_boot::Kind::Multiplayer),
+                ("a10", "halo1_a10", "halo1", crate::level_boot::Kind::Campaign),
+                ("guardian", "halo3_guardian", "halo3", crate::level_boot::Kind::Multiplayer),
+                ("island_v2", "halo1_island_v2", "halo1", crate::level_boot::Kind::Multiplayer),
             ]
         );
         // Only the community map's level (source `ce`) is the community's.
         let community: Vec<&str> =
             levels.iter().filter(|l| l.community).map(|l| l.stem.as_str()).collect();
         assert_eq!(community, ["island_v2"]);
+        // A campaign level is asked for by its prefixed name's file; a
+        // multiplayer level by its scenario's own.
+        let open: Vec<String> = levels.iter().map(StoreLevel::open_scenario).collect();
+        assert_eq!(open, [
+                r"halo1\levels\a10\halo1_a10",
+                r"halo3\levels\multi\guardian\guardian",
+                r"halo1\levels\ce\island"
+            ]);
     }
 }

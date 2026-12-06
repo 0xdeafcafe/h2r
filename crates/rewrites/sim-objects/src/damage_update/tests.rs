@@ -1,5 +1,9 @@
 use super::*;
+use crate::damage_steps::fake::{Fake as FakeStep, NoTags};
+use crate::damage_steps::{Applied, DamageSteps, Phase};
 use crate::lights::block_on;
+use crate::movement::MovementModel;
+use sim_tags::formats::TagFormat;
 
 const OBJECT: u32 = 0xe200_0001;
 const BODY: u32 = 0x7000_0000;
@@ -27,6 +31,11 @@ struct Fake {
     frame: u32,
     log: Vec<String>,
     recents: Vec<Recent>,
+    /// The match's model, the registered damage steps and the format of the
+    /// object's definition, for the branch.
+    model: MovementModel,
+    steps: DamageSteps,
+    format: TagFormat,
 }
 
 impl Fake {
@@ -54,6 +63,9 @@ impl Fake {
             frame: 0,
             log: Vec::new(),
             recents: Vec::new(),
+            model: MovementModel::Halo2,
+            steps: DamageSteps::default(),
+            format: TagFormat::Halo2,
         }
     }
 
@@ -205,6 +217,21 @@ impl DamageHost for Fake {
     async fn stun_holds(&mut self) -> bool {
         self.log.push("stun holds".into());
         self.holds
+    }
+    fn recharge_steps(&self) -> Arc<DamageSteps> {
+        Arc::new(self.steps.clone())
+    }
+    fn recharge_model(&mut self) -> MovementModel {
+        self.model
+    }
+    fn recharge_definition(&self) -> u32 {
+        0xe100_0001
+    }
+    fn recharge_format(&self, _: u32) -> TagFormat {
+        self.format
+    }
+    fn recharge_tags(&self) -> Option<&dyn TagBytes> {
+        Some(&NoTags)
     }
     async fn recent_damage(&mut self, call: Recent) -> u32 {
         self.log.push(format!("recent {} {:#x}", call.flag, call.word));
@@ -649,4 +676,79 @@ fn a_dead_or_depleted_body_does_not_regenerate() {
         run(&mut f);
         assert_eq!(f.body.vitality(), 0.25, "{health} {bits:#x}");
     }
+}
+
+/// A biped in a Halo 3 match whose definition is in Halo 3's format, with a
+/// step registered that answers a fixed recharge.
+fn routed(shield: Phase, body: Phase) -> Fake {
+    let mut f = shielded();
+    f.kind = 0;
+    f.model = MovementModel::Halo3;
+    f.format = TagFormat::Halo3;
+    let answer = Applied { vitals: Vitals { body: 0.75, shield: 0.5, body_stun: 7, shield_stun: 9 }, ..FakeStep::NO_HIT };
+    f.steps.register(Arc::new(FakeStep { model: MovementModel::Halo3, applied: answer, shield, body }));
+    f.body.set_health(45.0);
+    f.body.set_vitality(0.25);
+    f
+}
+
+#[test]
+fn a_claimed_biped_recharges_through_the_registered_step_and_not_halo_2s() {
+    let mut f = routed(Phase::Charging, Phase::Charging);
+    f.body.set_stun(3);
+    assert_eq!(run(&mut f), 1);
+    // The step's numbers are the object's; Halo 2's rate (2 a second) and
+    // team rate never ran.
+    assert_eq!((f.body.shield(), f.body.vitality(), f.body.stun(), f.body.regen_stun()), (0.5, 0.75, 9, 7));
+    assert!(!f.log.iter().any(|l| l.starts_with("team")), "{:?}", f.log);
+    // What Halo 2's update keeps around the recharge is kept: the effect
+    // once, the flags, the replication of each.
+    assert!(f.log.contains(&"recharge effect 0xabcd".to_string()), "{:?}", f.log);
+    assert_ne!(f.flags() & flags::RECHARGE_EFFECT, 0);
+    assert_ne!(f.flags() & flags::BODY_RECHARGING, 0);
+    assert!(f.log.contains(&"replicate 0x80".to_string()) && f.log.contains(&"replicate 0x40".to_string()));
+}
+
+#[test]
+fn a_shield_that_reaches_its_ceiling_ends_its_effect_and_a_stunned_one_holds_the_effect_off() {
+    let mut f = routed(Phase::Done, Phase::Idle);
+    f.body.set_flags(flags::RECHARGE_EFFECT | flags::SHIELD_CHARGING);
+    run(&mut f);
+    assert_eq!(f.flags() & (flags::RECHARGE_EFFECT | flags::SHIELD_CHARGING), 0);
+
+    let mut f = routed(Phase::Stunned, Phase::Idle);
+    f.body.set_flags(flags::RECHARGE_EFFECT);
+    run(&mut f);
+    assert_eq!(f.flags() & flags::RECHARGE_EFFECT, 0);
+    assert!(f.log.contains(&"replicate 0x80".to_string()));
+}
+
+#[test]
+fn the_step_is_only_asked_when_the_match_the_kind_and_the_format_say_so() {
+    // Each of these runs Halo 2's recharge: the shield gains 0.5 s * 2 a
+    // second * the team's 2, clamped at one, and the step's 0.5 never lands.
+    let cases: [(&str, fn(&mut Fake)); 4] = [
+        ("a Halo 2 match", |f| f.model = MovementModel::Halo2),
+        ("a vehicle", |f| f.kind = 1),
+        ("a Halo 2 definition", |f| f.format = TagFormat::Halo2),
+        ("a Halo 1 match", |f| f.model = MovementModel::Halo1),
+    ];
+    for (what, make) in cases {
+        let mut f = routed(Phase::Charging, Phase::Charging);
+        make(&mut f);
+        run(&mut f);
+        assert_eq!(f.body.shield(), 1.0, "{what}");
+        assert!(f.log.iter().any(|l| l.starts_with("team")), "{what}: {:?}", f.log);
+    }
+}
+
+#[test]
+fn a_depleted_claimed_biped_is_the_steps_to_recharge_or_not() {
+    // The host does not stop a dead object: the step is told it is dead
+    // (`Tick::dead`) and answers; this one answers a recharge.
+    let mut f = routed(Phase::Charging, Phase::Charging);
+    f.body.set_flags(flags::DEPLETED);
+    run(&mut f);
+    assert_eq!((f.body.shield(), f.body.vitality()), (0.5, 0.75));
+    assert_ne!(f.flags() & flags::DEPLETED, 0);
 }

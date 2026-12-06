@@ -3,7 +3,17 @@
 # crates/formats/content/src/campaign_list.rs, crates/extensions/game-core/src/level_boot.rs, crates/apps/cmd-live/src/live_catalog.rs,
 # crates/formats/tags/src/localization.rs, crates/rewrites/engine/src/locale.rs, docs/formats/tags/ui.md, localization.md, map-format.md,
 # docs/extensions/h1-runtime/campaign-picker.md, docs/extensions/game/aim-assist.md.
-group matg 0x284 align 16
+# matg 0x284..0x2fc is an engine extension: Halo 3's player information
+# (`matg +0x158`), its six falling damage references (`matg +0x170`) and
+# its four grenade slots (`matg +0x11c`, past Halo 2's two),
+# which Halo 2's matg has no named field for, written by h3convert into the
+# Halo 3 globals sheet and read for a matg in Halo 3's format
+# (docs/rewrites/h3-bipeds.md, "The extension bytes"). Halo 3's
+# player control (`seconds_to_start` to `full_speed_multiplier`), falling
+# distances and damage table are Halo 2's own fields (`player_control`,
+# `harmful_falling_distance`, `maximum_falling_distance`, `damage_table`); the
+# fall speeds are the floats at block_140 +0x5c. A Halo 2 matg ends at 0x284.
+group matg 0x2fc align 16 retail=0x284
   0x0 unknown 0xb0
   0xb0 block block_b0 0x8 align 4
     0x0 unknown 0x8
@@ -68,11 +78,11 @@ group matg 0x284 align 16
     0x15c f32 scary_weapon_threhold
     0x160 f32 player_scariness
     0x164 f32 berserking_actor_scariness
-  0xd0 block block_d0 0x8 align 4
-    0x0 block block_0 0xc align 4
-      0x0 string string_0
-      0x4 block block_4 0x8 align 16
-        0x0 string string_0
+  0xd0 block damage_table 0x8 align 4
+    0x0 block damage_groups 0xc align 4
+      0x0 string name -- the damage name (a group of damage effects; Halo 3 reads `general_damage` and `specific_damage` against it)
+      0x4 block armor_modifiers 0x8 align 16
+        0x0 string name -- the armour name (a material's `general_armor` or `specific_armor`)
         0x4 f32 damage_multiplier
   0xd8 unknown 0x8
   0xe0 block block_e0 0x8 align 16
@@ -333,7 +343,9 @@ group matg 0x284 align 16
     0x34 tagref tagref_34
     0x3c tagref tagref_3c
     0x44 tagref tagref_44
-    0x4c unknown 0x1c
+    0x4c unknown 0x10
+    0x5c f32 maximum_falling_velocity
+    0x60 f32[2] harmful_falling_velocity
   0x148 block block_148 0x24 align 4
     0x0 string string_0
     0x4 string string_4
@@ -533,3 +545,31 @@ group matg 0x284 align 16
   0x27c raw language_8_blob_offset -- E/D map-relative file offset of the blob; localization.md:55-66; engine/src/locale.rs:21-38; localization.rs:259
   0x280 u8 language_8_loaded -- E loader writes 1, callers test the byte; localization.md:55-66; engine/src/locale.rs:21-38
   0x281 unknown 0x3
+  0x284 u32 extension_signature -- D engine extension: h2ex (tags::defs::EXTENSION_SIGNATURE) when the area below is present; a retail matg ends at 0x284
+  0x288 f32 h3_walking_speed beside=block_158 -- D engine extension: Halo 3 matg player_information `walking_speed`
+  0x28c f32 h3_run_forward beside=block_158 -- D engine extension: Halo 3 matg player_information `run_forward`
+  0x290 f32 h3_run_backward beside=block_158 -- D engine extension: Halo 3 matg player_information `run_backward`
+  0x294 f32 h3_run_sideways beside=block_158 -- D engine extension: Halo 3 matg player_information `run_sideways`
+  0x298 f32 h3_run_acceleration beside=block_158 -- D engine extension: Halo 3 matg player_information `run_acceleration`
+  0x29c f32 h3_sneak_forward beside=block_158 -- D engine extension: Halo 3 matg player_information `sneak_forward`
+  0x2a0 f32 h3_sneak_backward beside=block_158 -- D engine extension: Halo 3 matg player_information `sneak_backward`
+  0x2a4 f32 h3_sneak_sideways beside=block_158 -- D engine extension: Halo 3 matg player_information `sneak_sideways`
+  0x2a8 f32 h3_sneak_acceleration beside=block_158 -- D engine extension: Halo 3 matg player_information `sneak_acceleration`
+  0x2ac f32 h3_airborne_acceleration beside=block_158 -- D engine extension: Halo 3 matg player_information `airborne_acceleration`
+  0x2b0 f32 h3_stun_movement_penalty beside=block_158 -- D engine extension: Halo 3 matg player_information `stun_movement_penalty`
+  0x2b4 f32 h3_stun_turning_penalty beside=block_158 -- D engine extension: Halo 3 matg player_information `stun_turning_penalty`
+  0x2b8 f32 h3_stun_jumping_penalty beside=block_158 -- D engine extension: Halo 3 matg player_information `stun_jumping_penalty`
+  0x2bc f32 h3_minimum_stun_time beside=block_158 -- D engine extension: Halo 3 matg player_information `minimum_stun_time`
+  0x2c0 f32 h3_maximum_stun_time beside=block_158 -- D engine extension: Halo 3 matg player_information `maximum_stun_time`
+  0x2c4 tagref h3_falling_damage groups=jpt! beside=block_140 -- D engine extension: Halo 3 matg falling_damage `falling_damage`
+  0x2cc tagref h3_jumping_damage groups=jpt! beside=block_140 -- D engine extension: Halo 3 matg falling_damage `jumping_damage`
+  0x2d4 tagref h3_soft_landing_damage groups=jpt! beside=block_140 -- D engine extension: Halo 3 matg falling_damage `soft_landing_damage`
+  0x2dc tagref h3_hard_landing_damage groups=jpt! beside=block_140 -- D engine extension: Halo 3 matg falling_damage `hard_landing_damage`
+  0x2e4 tagref h3_script_damage groups=jpt! beside=block_140 -- D engine extension: Halo 3 matg falling_damage `script_damage`
+  0x2ec tagref h3_distance_damage groups=jpt! beside=block_140 -- D engine extension: Halo 3 matg falling_damage `distance_damage`
+  0x2f4 block h3_grenades 0x1c align 4 beside=grenades -- D engine extension: Halo 3 matg grenades (`matg +0x11c`), one element per slot in order (human fragmentation, covenant plasma, brute spike, firebomb); Halo 2's grenades block holds the first two
+    0x0 i16 maximum_count -- D Halo 3 grenades +0x0
+    0x2 unknown 0x2
+    0x4 tagref throwing_effect groups=effe -- D Halo 3 grenades +0x4
+    0xc tagref equipment groups=eqip -- D Halo 3 grenades +0x24, the pickup
+    0x14 tagref projectile groups=proj -- D Halo 3 grenades +0x34

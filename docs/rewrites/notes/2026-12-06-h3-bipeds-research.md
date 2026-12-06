@@ -200,7 +200,7 @@ The biped's shape is the `bipd`'s `pill_shapes` (standing and crouching),
 | `+0xa0`, `+0x110` | forward, up | |
 | `+0xac` | adhesion scale | `bipd.ground_adhesion_velocity_scale` when above 0 |
 | `+0x14c` | gravity | the build's float argument (**S**: world gravity) |
-| `+0x154..+0x15c` | animation velocity | root motion of the playing animations (`0x820e1ce8` → `0x820e1da0`) × 30, × speed scale |
+| `+0x154..+0x15c` | animation velocity | root motion of the playing animations (`0x820e1ce8` → `0x822faf30` → `0x820e1da0`) × the animation's playback rate × 30, × speed scale (the ×30 is `0x822faf30`; [slice 7 note](2026-12-06-h3-bipeds-air-and-dead.md#findings-that-change-earlier-pages)) |
 | `+0x160` | ground acceleration | `4.8` (`0x82000a1c`) |
 | `+0x164` | air acceleration | 0 at the build; its later writer not traced |
 
@@ -371,55 +371,8 @@ Object fields (**E**): `+0xf0` maximum body, `+0xf4` maximum shield (from
 shield stun ticks, `+0x112` body stun ticks, `+0x114` damage flags (bit 2
 dead). `0x820de6a0` returns `new_damage_info[0]`.
 
-```text
-amount(dd, jpt):                                         0x8233a1f0, 2 fused
-  r = jpt.damage_upper_bound[0], or a game-RNG pick between [0] and [1]
-      (x = x × 0x19660d + 0x3c6ef35f; (x >> 16) / 65536)
-  a = (1 − dd.scale) × jpt.damage_lower_bound + dd.scale × r
-  a += dd.+0x74; a ×= dd.+0x5c
-  game engine and traits multipliers
-
-apply(obj, dd):                                          0x820f43c8, up the parent chain
-  impulse; kill when the conditions call for it
-  if !(dd flags 0x20) and !(jpt skips_shields): shield     0x823396b8
-  if !(jpt only_hurts_shields): body                       0x82339050
-  aftermath
-
-shield:                                                  0x823396b8, 2 fused
-  d = max(0, remaining); s = max(0, obj.shield)
-  M = max(max_shield × difficulty(2, team), s)            0x820ca4e0
-  k = table(jpt.general, jpt.specific, shield material)
-  k ×= 1 / traits damage_resistance unless jpt ignores_damage_resistance
-  pts = k × d;  obj.shield −= pts / M
-  traits shield vampirism (+0x2d2) to the causer
-  if obj.shield < 0:
-    remaining = (1 / k) × (−obj.shield × M); obj.shield = 0   fmadds at 0x82339ab8
-    shield depleted effect (0x823367c0)
-  if obj.shield < shield_damaged_threshold (hlmt +0x90): shield damaged effect
-  if pts > shield_minimum_stun_damage (+0x84), or emptied with damage left, or EMP (side_effect 3):
-    obj.+0x110 = int(ticks × shield_stun_time (+0x88) / traits recharge + 0.5)
-
-body:                                                    0x82339050, 1 fused
-  pts = 0x823394d0: remaining / resistance
-        × table(jpt.general, jpt.specific, material +0x80 or indirect +0xde)
-  M = max_body × difficulty(1, team)
-  section responses (0x8233b630)
-  obj.body −= pts / M (floor 0.0001 when it cannot die)
-  if obj.body × M <= 0: kill
-  if pts > minimum_stun_damage (+0x2c): obj.+0x112 = int(ticks × stun_time (+0x30) + 0.5)
-
-update:                                                  0x820dd9e0, 1 fused at 0x820de594
-  shield: if +0x110 > 0: count down
-          else shield += dt × shield_recharge_velocity (+0xe0) × traits recharge × difficulty(3, team)
-          (above 1, traits overshield 0x821d74d8, decays)
-  body:   if +0x112 > 0: count down
-          else body = min(body + dt × health_recharge_velocity (+0xe4), recharge_fraction (+0x38))
-```
-
-`table` is `matg damage_table` element 0, or element 1 when the game
-variant's `+0x154` bit 7 is set: the product of the armour modifiers found
-by binary search for the damage group names against the armour names
-(**E**, `0x820f5770`).
+The damage maths, routine by routine with every operand and fused site, is
+in [the damage maths note](2026-12-06-h3-damage-maths.md).
 
 ### `jpt!` fields the victim's maths reads
 
@@ -454,8 +407,8 @@ exponent (`+0xd8..+0xec`).
 | commit `0x820e8c70` | 5 | speed `0x8236dda0` | 4 |
 | ground step `0x820e7118` | 3 | limit `0x822b19f8` | 3 |
 | amount `0x8233a1f0` | 2 | shield `0x823396b8` | 2 |
-| landing `0x82385230` | 1 | body `0x82339050` | 1 |
-| update `0x820dd9e0` | 1 | `0x820f43c8` | 0 |
+| landing `0x82385230` | 1 | body `0x82339060` | 1 |
+| update `0x820dd9f0` | 1 | `0x820f43c8` | 0 |
 
 The port keeps each fused operation as `mul_add` in the same operand
 order.
@@ -466,7 +419,7 @@ order.
 |---|---|---|
 | `0x82022160` | `0.866` | ground contact: minimum `normal · up` |
 | `0x82000a1c` | `4.8` | ground acceleration |
-| `0x8202af7c` | `30` | root motion per frame to per second |
+| `0x8202af7c` | `30` | root motion per frame to per second (read at `0x822faf30`, times the playback rate `+0x14`) |
 | `0x82026484` | `1.5` | dash start speed cap |
 | `0x82024264` | `5` | dash end distance |
 | `0x82022518` | `0.3` | dash grace counter, seconds |
@@ -579,12 +532,14 @@ fields below, which Halo 2 has no byte for (`defs/unit.txt`, `group bipd`):
 
 | Halo 3 field | Halo 2 |
 |---|---|
-| `biped_flags_2` | `+0x264`, unnamed, the start of the character physics `0x001d6d00` reads (**S** that the bits agree) |
+| `biped_flags_2` | `+0x264`, `physics_flags` (bits 0 to 6 named as Halo 3's; bit 7 `suppress_ground_planes_on_bipeds` has no Halo 2 bit), the start of the character physics `0x001d6d00` reads (**S** that the bits agree) |
 | `climb_inflection_angle`, `airborne_reaction_time_scale`, `ground_adhesion_velocity_scale`, `gravity_scale` | none |
 | `flying_flags` | none |
 | `reanimation_morph_muffins` | none |
 | the leap block, the ground and foot fields `+0x480..+0x4dc` | none |
 
 Halo 2 keeps a model's damage information in `hlmt +0x60` (`0xf8` each,
-most fields unnamed in `defs/hlmt.txt`); the converted Halo 3 `hlmt`
+`new_damage_info` in `defs/hlmt.txt`, every typed field named); the converted Halo 3 `hlmt`
 (`h3convert::objects::hlmt_root_variants`) writes none.
+
+Slice 6 re-read the ground solve and its callees from the disassembly: [2026-12-06-h3-bipeds-ground-solve.md](2026-12-06-h3-bipeds-ground-solve.md). Where it differs from "Ground step" above, it is right.

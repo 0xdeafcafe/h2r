@@ -22,8 +22,8 @@ flowchart LR
 | Halo 3 | Halo 2 | Written |
 |---|---|---|
 | `scen` | `scen` | type 6, bounding sphere, the `hlmt`, render model as its one predicted resource (kind 2, index -1) |
-| `mach` | `mach` | type 7, same header, machine type platform (`mach +0x11c` = 1) |
-| `ctrl` | `mach` | as a machine; named: it does not operate |
+| `mach` | `mach` | type 7, same header, the device layer and machine fields at Halo 2's bytes, Halo 3's device flags and flag bits 3 to 5 kept, in Halo 3's format with the extension ([devices.md](../../rewrites/sim-objects/devices.md), `h3convert::devices`); sounds and effects are named losses |
+| `ctrl` | `mach` and `ctrl` | placed as an inert machine (platform, `mach +0x11c` = 1); named: its control placement has no checked layout. The converted `ctrl` (type 8, the device layer, control fields, the extension) is written beside it and not yet placed |
 | `bloc` with collision | `bloc` | type 11; `hlmt` names a `phmo` built from its collision ([Crates](#crates)) |
 | `bloc` without | `scen` | render model only |
 | `hlmt` | `hlmt` | render and collision model, a crate's physics at `+0x20`, nodes from the render model, regions matched to collision regions by name (physics region and permutation 0), one material per collision material at `+0x58` |

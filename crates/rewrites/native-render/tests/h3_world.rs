@@ -565,19 +565,42 @@ fn h3_world_the_uniform_block_carries_the_material() {
     assert_eq!(&g[64..72], &[0.5, 0.25, 0.125, 1.0, 2.0, 4.59479, 1.0, 0.0], "g_alt_exposure.x is the camera block's");
     assert_eq!(Camera { exposure: 3.0, alt_exposure: 0.25 }.bytes(), [3.0, 0.25, 0.0, 0.0], "g_exposure.x and g_alt_exposure.x");
     assert_eq!(&u[64..72], &[0.0; 8], "no glow");
+    // plasma, 3-channel and multilayer: z 3, 4, 5; the extra colours and
+    // scalars after the atmosphere; the plasma's detail slot is its second
+    // noise map's, the multiply map's transform layer 2's bump slot's.
+    use tags::h3_shader::Glow;
+    for (glow, z) in [(Glow::Plasma, 3.0), (Glow::ThreeChannel, 4.0), (Glow::Multilayer, 5.0)] {
+        let shader = Halo3Shader {
+            self_illum: Some(SelfIllum {
+                glow,
+                colors: [[0.1, 0.2, 0.3, 0.4], [0.5, 0.6, 0.7, 0.8]],
+                scalars: [16.0, 4.0, 32.0, 1.0, 2.0, 3.0, 4.0, 5.0],
+                ..Default::default()
+            }),
+            alpha_multiply_transform: [9.0; 4],
+            ..s.clone()
+        };
+        let g = batch_uniform(&shader, true, curves, [false; 4]);
+        assert_eq!(g[70], z);
+        assert_eq!(&g[GLOW..GLOW + 8], &[0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]);
+        assert_eq!(&g[GLOW + 8..GLOW + 16], &[16.0, 4.0, 32.0, 1.0, 2.0, 3.0, 4.0, 5.0]);
+        assert_eq!(&g[44..48], &[9.0; 4]);
+    }
     // self_illum_times_diffuse: z 2, its blend in w.
     let times = Halo3Shader { self_illum: Some(SelfIllum { times_diffuse: Some(0.25), ..Default::default() }), ..s.clone() };
     let t = batch_uniform(&times, true, curves, [false; 4]);
     assert_eq!((t[70], t[71]), (2.0, 0.25));
     // The change colours: white, alpha 1, past the block's other fields.
-    use native_render::h3::world::{ATMOSPHERE, BATCH_FLOATS, CHANGE_COLOURS, DECAL};
-    assert_eq!(BATCH_FLOATS, 160);
+    use native_render::h3::world::{ATMOSPHERE, BATCH_FLOATS, CHANGE_COLOURS, DECAL, GLOW};
+    assert_eq!(BATCH_FLOATS, 176);
+    assert_eq!((ATMOSPHERE + 28, GLOW), (160, 160), "the glow's vectors follow the atmosphere");
+    assert_eq!(&u[GLOW..], &[0.0; 16][..], "no glow");
     assert_eq!(&u[CHANGE_COLOURS..CHANGE_COLOURS + 16], &[1.0; 16][..]);
     assert_eq!((DECAL, ATMOSPHERE), (128, 132), "the decal, then the atmosphere");
     // No atmosphere until a level's is put: c234.w -1, the vertex stage's
     // skip (`setp_ge`), every other lane 0.
     let off: Vec<f32> = tags::h3_shader::ATMOSPHERE_OFF.iter().flatten().copied().collect();
-    assert_eq!(&u[ATMOSPHERE..], &off[..]);
+    assert_eq!(&u[ATMOSPHERE..GLOW], &off[..]);
     assert_eq!(u[ATMOSPHERE + 7], -1.0);
     // The albedo option: its colours, the option and the alpha test.
     let mask = Halo3Shader {
