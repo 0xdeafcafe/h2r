@@ -12,7 +12,7 @@
 //! | `roles` | role name to the one tag that fills it (`group`, `path`; optionally `precision`, `variant`, `also`), or `none` |
 //! | `characters` | role name to a biped path and the matching `char` path, or `none` |
 //! | `aliases` | a role this game has no row for, sent to one of its own |
-//! | `player`, `starting`, `keep`, `health`, `hud` | the globals' player units and (optionally) their first-person arms, the multiplayer Elite and its arms, and HUD alarms, the multiplayer item list, what the swap leaves alone, and the health model and HUD of a build for this sandbox |
+//! | `player`, `starting`, `keep`, `health`, `hud`, `movement` | the globals' player units and (optionally) their first-person arms, the multiplayer Elite and its arms, and HUD alarms, the multiplayer item list, what the swap leaves alone, and the health model, HUD and (optionally, Halo 2's when absent) movement model of a build for this sandbox |
 //! | `globals` | (optionally) the globals sheet whose sounds, grenades and falling damage a build copies over the level's globals ([`crate::sandbox_globals`]) |
 //! | `scoreboard` | (optionally) the scoreboard HUD (`nhdt`) a build names in the multiplayer globals ([`crate::sandbox_source`]) |
 //! | `materials` | (optionally) the global materials sheet (`matg`) whose elements a build appends to its globals' materials, ported ([`crate::sandbox_globals::append_materials`]) |
@@ -90,6 +90,9 @@ struct Doc {
     prefix: String,
     health: Game,
     hud: Game,
+    /// Which game's movement the match runs; Halo 2's when absent.
+    #[serde(default)]
+    movement: Option<Game>,
     player: PlayerDoc,
     #[serde(default)]
     globals: Option<PickDoc>,
@@ -272,6 +275,10 @@ pub struct Sandbox {
     pub prefix: String,
     pub health: Game,
     pub hud: Game,
+    /// The movement model a match of this sandbox starts with
+    /// (`sim_objects::movement`): biped and vehicle movement, shields and
+    /// damage follow it. Halo 2's when the file names none.
+    pub movement: Game,
     pub player_multiplayer: TagKey,
     pub player_campaign: TagKey,
     /// The first-person arms (`mode`) the player units are drawn with: the
@@ -495,6 +502,7 @@ impl Sandbox {
             prefix,
             health: doc.health,
             hud: doc.hud,
+            movement: doc.movement.unwrap_or(Game::Halo2),
             player_multiplayer: player_mp.key,
             player_campaign: player_camp.key,
             player_arms,
@@ -885,6 +893,8 @@ impl Resolved {
             prefix: String::new(),
             health: gameplay.health,
             hud: hud.hud,
+            // Movement, as the health model, follows the gameplay axis.
+            movement: gameplay.movement,
             scoreboard: hud.scoreboard.clone(),
             // Halo 3's ported global materials: surface physics, as the
             // health model, follow the gameplay axis.

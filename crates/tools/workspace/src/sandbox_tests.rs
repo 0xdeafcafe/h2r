@@ -9,7 +9,7 @@ use tags::repo::TagKey;
 
 use vfs::level_map::Mix;
 
-use crate::sandbox::{CharSwap, Elite, Error, GlobalSheets, Resolved, Sandbox, Swap, Vitality, resolve};
+use crate::sandbox::{CharSwap, Elite, Error, Game, GlobalSheets, Resolved, Sandbox, Swap, Vitality, resolve};
 
 const H2: &str = include_str!("../../../../content/core/sandboxes/halo2.sandbox.yaml");
 const H1: &str = include_str!("../../../../content/halo1/sandboxes/halo1.sandbox.yaml");
@@ -851,4 +851,39 @@ fn sandbox_mix_scoreboard_follows_the_hud_axis() {
     assert!(board.is_some());
     assert_eq!(r.compose(&mix("halo3", "halo2", "halo2", "halo2")).unwrap().scoreboard, board);
     assert_eq!(r.compose(&mix("halo2", "halo3", "halo3", "halo3")).unwrap().scoreboard, None);
+}
+
+/// The `movement` field: Halo 2's when absent, a game's word when named,
+/// an error for another word (docs/rewrites/h1-physics.md, "Which objects").
+#[test]
+fn sandbox_movement_field_parses_and_defaults_to_halo_2() {
+    let file = |extra: &str| {
+        format!(
+            "sandbox: x\nname: X\nprefix: ''\nhealth: halo2\nhud: halo2\n{extra}player:\n  \
+             multiplayer: {{ group: bipd, path: 'a\\mp' }}\n  campaign: {{ group: bipd, path: 'a\\camp' }}\n"
+        )
+    };
+    let movement = |extra: &str| Sandbox::parse("x.sandbox.yaml", &file(extra)).map(|s| s.movement);
+    assert_eq!(movement("").unwrap(), Game::Halo2);
+    assert_eq!(movement("movement: halo1\n").unwrap(), Game::Halo1);
+    assert_eq!(movement("movement: halo2\n").unwrap(), Game::Halo2);
+    assert_eq!(movement("movement: halo3\n").unwrap(), Game::Halo3);
+    assert!(movement("movement: halo4\n").is_err());
+}
+
+/// The shipped sandboxes name their own game's movement.
+#[test]
+fn shipped_sandboxes_carry_their_movement() {
+    for s in shipped() {
+        let want = match s.id.as_str() {
+            "halo1" => Game::Halo1,
+            "halo3" => Game::Halo3,
+            _ => Game::Halo2,
+        };
+        assert_eq!(s.movement, want, "{}", s.id);
+    }
+    // A mix takes the gameplay axis's (the bipeds', see `mix`).
+    let r = resolve(shipped(), &full_store()).unwrap();
+    assert_eq!(r.compose(&mix("halo2", "halo2", "halo2", "halo1")).unwrap().movement, Game::Halo1);
+    assert_eq!(r.compose(&mix("halo1", "halo1", "halo1", "halo2")).unwrap().movement, Game::Halo2);
 }

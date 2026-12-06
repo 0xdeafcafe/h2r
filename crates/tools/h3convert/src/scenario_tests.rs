@@ -234,28 +234,75 @@ fn starts_come_from_the_starting_location_respawn_points_and_initial_spawns() {
     assert_eq!(&s(2)[0x24..0x34], &[0xaa; 0x10], "the base's other bytes kept");
 }
 
+/// Halo 3's eight teams keep their colour in Halo 2's order and neutral
+/// stays neutral; a number past neutral is named.
+#[test]
+fn teams_two_to_seven_are_kept_by_colour() {
+    // Halo 3: red, blue, green, orange, purple, yellow, brown, pink.
+    let got: Vec<u16> = (0..=7).map(|t| h2_team(t).unwrap()).collect();
+    // Halo 2: red 0, blue 1, yellow 2, green 3, purple 4, orange 5, brown 6, pink 7.
+    assert_eq!(got, [0, 1, 3, 5, 4, 2, 6, 7]);
+    let mut seen = got.clone();
+    seen.sort();
+    assert_eq!(seen, (0..8).collect::<Vec<u16>>(), "each Halo 2 team once");
+    assert_eq!(h2_team(NEUTRAL), Ok(NEUTRAL));
+    assert!(h2_team(9).unwrap_err().contains("team 9"));
+}
+
+/// A free-for-all level's initial spawns for teams 0 to 7 become starting
+/// locations of those teams, none dropped.
+#[test]
+fn free_for_all_initial_spawns_keep_their_teams() {
+    let spawns: Vec<Placement> = (0..8u16)
+        .map(|t| place("scenery", obj("scen", "objects\\multi\\slayer\\slayer_initial_spawn_point"), [f32::from(t), 0.0, 0.0], Some(mp(t))))
+        .collect();
+    let src = Source { path: "levels\\multi\\test\\test".into(), starts: Vec::new(), placements: spawns, profiles: Vec::new(), ..Source::default() };
+    let b = bases();
+    let bsps = [bsp()];
+    let level = Level {
+        key: TagKey::new(FourCC(*b"scnr"), "halo3\\x"),
+        bsps: &bsps,
+        fog: Some(fog()),
+        bases: &b,
+        items: &items,
+        objects: &objects,
+        skies: &skies,
+        sound_scenery: &sound_scenery,
+    };
+    let c = convert(&src, &level).unwrap();
+    assert_eq!(c.report.starts, 8);
+    assert_eq!(c.report.dropped(), 0, "{:?}", c.report.lines());
+    let l = layout_of(BlockKind::StartingLocations);
+    let (n, starts) = child(&c.root, l.offset);
+    assert_eq!(n, 8);
+    let teams: Vec<u16> = (0..8).map(|k| u16_at(&starts.bytes[k * 0x34..(k + 1) * 0x34], 0x10)).collect();
+    assert_eq!(teams, [0, 1, 3, 5, 4, 2, 6, 7]);
+}
+
 #[test]
 fn objectives_become_netgame_flags() {
     let c = convert_test();
     let l = layout_of(BlockKind::NetgameFlags);
     let (n, flags) = child(&c.root, l.offset);
-    // Two CTF flag spawns (the green one is named), four hill corners, a
-    // territory.
-    assert_eq!(n, 7);
-    assert_eq!(c.report.flag_count(), 7);
-    assert_eq!(c.report.flags[&flag_type::CTF_FLAG_SPAWN], 2);
+    // Three CTF flag spawns (red, blue and an orange one), four hill
+    // corners, a territory.
+    assert_eq!(n, 8);
+    assert_eq!(c.report.flag_count(), 8);
+    assert_eq!(c.report.flags[&flag_type::CTF_FLAG_SPAWN], 3);
     assert_eq!(c.report.flags[&(flag_type::HILL + 2)], 4);
     let f = |k: usize| &flags.bytes[k * 0x20..(k + 1) * 0x20];
     assert_eq!((u16_at(f(0), 0x10), u16_at(f(0), 0x12)), (0, 0));
     assert_eq!((u16_at(f(1), 0x10), u16_at(f(1), 0x12)), (0, 1));
+    // Halo 3's orange (3) is Halo 2's orange (5).
+    assert_eq!((u16_at(f(2), 0x10), u16_at(f(2), 0x12)), (0, 5));
     // The box hill's corners lie on its rotated rectangle, at its height.
-    for k in 2..6 {
+    for k in 3..7 {
         let (x, y, z) = (f32_at(f(k), 0) - 10.0, f32_at(f(k), 4) - 10.0, f32_at(f(k), 8));
         assert_eq!(u16_at(f(k), 0x10), 13);
         assert!(((x * x + y * y).sqrt() - (4.0f32 + 1.0).sqrt()).abs() < 1e-4, "{x} {y}");
         assert_eq!(z, 5.0);
     }
-    assert_eq!((u16_at(f(6), 0x10), u16_at(f(6), 0x14)), (flag_type::TERRITORY, 3));
+    assert_eq!((u16_at(f(7), 0x10), u16_at(f(7), 0x14)), (flag_type::TERRITORY, 3));
 }
 
 #[test]
@@ -388,12 +435,11 @@ fn what_is_not_written_is_named_by_its_halo3_tag() {
         "ctf_respawn_zone.scen",
         "respawn zone",
         "vip_destination_static",
-        "team 3",
         "unique_spawn",
     ] {
         assert!(lines.contains(want) || format!("{:?}", c.report.unmapped).contains(want), "{want}:\n{lines}");
     }
-    assert_eq!(c.report.dropped(), 5, "{lines}");
+    assert_eq!(c.report.dropped(), 4, "{lines}");
     // A field lost is named, and its placement still written.
     assert!(c.report.unmapped.iter().any(|u| !u.dropped && u.why.contains("unique_spawn")));
 }

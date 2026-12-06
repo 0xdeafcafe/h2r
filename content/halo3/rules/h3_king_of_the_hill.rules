@@ -1,0 +1,25 @@
+// Halo 3 King of the Hill: the settings of Halo 3's own King record played on
+// Halo 2's King of the Hill game (`uses koth`).
+//
+// Source: the `sily` tags under multiplayer\game_variant_settings\koth\ in
+// mainmenu.map (docs/formats/rules/halo3-game-types.md has the table).
+//   koth_score_to_win          default 50     (Halo 2's stock record: 120)
+//   koth_moving_hill           default none   (Halo 2's stock: a move each minute)
+//   koth_scoring_inside_hill   default 1      (a point a second on the hill)
+//   koth_teams                 default off    (team_play false)
+//   round_time_limit           default no limit
+// Gaps: the points for being outside the hill, uncontested or for a kill
+// (all default 0), the moving hill order (random or in sequence) and the team
+// scoring sum, min, max and default (`koth_team_scoring`, default `default`)
+// have no Halo 2 setting.
+rules "Halo 3 King of the Hill" 1
+type koth
+uses koth
+about "Halo 3's King of the Hill settings: fifty points, a hill that stays put, no time limit."
+
+settings {
+    team_play = false
+    score_limit = 50
+    time_limit = 0s
+    king_moving_hill = 0s
+}

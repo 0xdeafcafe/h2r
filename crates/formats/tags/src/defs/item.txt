@@ -25,7 +25,7 @@ struct item 0x12c
   0x114 f32[2] detonation_delay
   0x11c tagref detonating_effect -- S: effe group words on retail items; Halo 1 item +0x2e8
   0x124 tagref detonation_effect -- S: effe group words on retail items; Halo 1 item +0x2f8
-group weap 0x31c
+group weap 0x364 retail=0x31c
   0x0 struct item item -- the item layer
   0x12c u32 weapon_flags -- E: bit 16 suppresses binocular zoom (0xc89c1..0xc89df), bits 22 and 23 permit the off hand (0xcd8a8..0xcd8d7, 0xcdaee..0xcdb0d)
   0x130 unknown 0x4
@@ -237,6 +237,34 @@ group weap 0x31c
   0x300 tagref aged_weapon
   0x308 f32[3] first_person_weapon_offset
   0x314 f32[2] first_person_scope_size
+  0x31c u32 extension_signature -- D engine extension: h2ex (tags::defs::EXTENSION_SIGNATURE) when the area below is present; a retail weap ends at 0x31c
+  0x320 flags32 h3_weapon_flags bits=vertical_heat_display|mutually_exclusive_triggers|attacks_automatically_on_bump|must_be_readied|doesn_t_count_toward_maximum|aim_assists_only_when_zoomed|prevents_grenade_throwing|must_be_picked_up|holds_triggers_when_dropped|prevents_melee_attack|detonates_when_dropped|cannot_fire_at_maximum_age|secondary_trigger_overrides_grenades|support_weapon|enables_integrated_night_vision|ais_use_weapon_melee_damage|forces_no_binoculars|loop_fp_firing_animation|prevents_crouching|cannot_fire_while_boosting|use_empty_melee_on_empty|uses_3rd_person_camera|can_be_dual_wielded|can_only_be_dual_wielded|melee_only|can_t_fire_if_parent_dead|weapon_ages_with_each_kill|weapon_uses_old_dual_fire_error_code|allows_unaimed_lunge|cannot_be_used_by_player|hold_fp_firing_animation|strict_deviation_angle beside=weapon_flags -- D engine extension: Halo 3 weap +0x1ac whole, kept from bit 0 (Halo 2's bits 18, 20, 21 and 28 mean other things there); docs/rewrites/h3-weapons.md
+  0x324 flags32 h3_secondary_flags bits=magnetizes_only_when_zoomed|force_enable_equipment_tossing|non_lunge_melee_dash_disabled beside=weapon_flags -- D engine extension: Halo 3 weap +0x1b0 weapon_secondary_flags
+  0x328 enum16 h3_weapon_type values=undefined|shotgun|needler|plasma_pistol|plasma_rifle|rocket_launcher|energy_blade|splaser|shield|scarab_gun beside=weapon_type -- D engine extension: Halo 3 weap +0x406 (7 is the Spartan laser, which Halo 2's weapon_type 0 to 5 lacks)
+  0x32a enum8 h3_melee_damage_reporting_type values=guardians|falling_damage|generic_collision_damage|generic_melee_damage|generic_explosion|magnum|plasma_pistol|needler|mauler|smg|plasma_rifle|battle_rifle|carbine|shotgun|sniper_rifle|beam_rifle|assault_rifle|spiker|fuel_rod_cannon|missile_pod|rocket_launcher|spartan_laser|brute_shot|flamethrower|sentinel_gun|energy_sword|gravity_hammer|frag_grenade|plasma_grenade|spike_grenade|firebomb_grenade|flag_melee_damage|bomb_melee_damage|bomb_explosion_damage|ball_melee_damage|machinegun_turret|plasma_cannon|plasma_mortar|plasma_turret|banshee|ghost|mongoose|scorpion|scorpion_gunner|spectre|spectre_gunner|warthog|warthog_gunner|warthog_gauss_turret|wraith|wraith_gunner|tank|chopper|hornet|mantis|prowler|sentinel_beam|sentinel_rpg|teleporter|tripmine|elephant_turret beside=melee_damage_reporting_type -- D engine extension: Halo 3 weap +0x33c, whose list runs past Halo 2's
+  0x32b pad 0x1
+  0x32c tagref empty_melee_damage groups=jpt! beside=lunge_melee_response -- D engine extension: Halo 3 weap +0x2ec, the blow of a weapon with use_empty_melee_on_empty and no rounds
+  0x334 tagref empty_melee_response groups=jpt! beside=lunge_melee_response -- D engine extension: Halo 3 weap +0x2fc
+  0x33c tagref clang_melee_damage groups=jpt! beside=lunge_melee_response -- D engine extension: Halo 3 weap +0x30c, the blow two meleeing weapons trade
+  0x344 tagref clang_melee_response groups=jpt! beside=lunge_melee_response -- D engine extension: Halo 3 weap +0x31c
+  0x34c tagref clang_effect groups=effe beside=lunge_melee_response -- D engine extension: Halo 3 weap +0x32c
+  0x354 block h3_triggers 0x2c align 4 beside=triggers -- D engine extension: the Halo 3 trigger fields Halo 2's 0x40-byte trigger lacks, one element per trigger (docs/rewrites/h3-weapons.md, choice 2)
+    0x0 enum16 behavior_h3 values=spew|latch|latch_autofire|charge|latch_zoom|latch_rocketlauncher|spew_charge|sword_charge -- D Halo 3 new_triggers +0x6, 0 to 7; the retail behavior keeps the nearest Halo 2 value
+    0x2 unknown 0x2
+    0x4 tagref charging_continuous_damage_response groups=jpt! -- D Halo 3 new_triggers +0x50; retail names a damage response (drdf), which Halo 2 lacks: the converter leaves it null and names the loss
+    0xc f32 charged_drain_rate -- D Halo 3 new_triggers +0x60, per second
+    0x10 tagref discharge_effect groups=effe -- D Halo 3 new_triggers +0x64
+    0x18 tagref discharge_damage_effect groups=jpt! -- D Halo 3 new_triggers +0x74
+    0x20 f32 lock_on_hold_time -- D Halo 3 new_triggers +0x84, seconds
+    0x24 f32 lock_on_acquire_time -- D Halo 3 new_triggers +0x88, seconds
+    0x28 f32 lock_on_grace_time -- D Halo 3 new_triggers +0x8c, seconds
+  0x35c block h3_barrels 0x14 align 4 beside=barrels -- D engine extension: the Halo 3 barrel fields Halo 2's 0xec-byte barrel lacks, one element per barrel
+    0x0 flags32 h3_barrel_flags bits=tracks_fired_projectile|random_firing_effects|can_fire_with_partial_ammo|projectiles_use_weapon_origin|ejects_during_chamber|use_error_when_unzoomed|projectile_vector_cannot_be_adjusted|projectiles_have_identical_error|projectiles_fire_parallel|can_t_fire_when_others_firing|can_t_fire_when_others_recovering|don_t_clear_fire_bit_after_recovering|stagger_fire_across_multiple_markers|fires_locked_projectiles|can_fire_at_maximum_age|use_1_firing_effect_per_burst|ignore_tracked_object|h3_bit_17|beam_follows_child_marker|h3_bit_19|h3_bit_20|h3_bit_21|h3_bit_22|h3_bit_23|h3_bit_24|h3_bit_25|h3_bit_26|h3_bit_27|h3_bit_28|h3_bit_29|h3_bit_30|h3_bit_31 -- D Halo 3 barrels +0x0 whole, kept from bit 0 (bits 14 and up are Halo 3's: fire at maximum age, one firing effect per burst, ignore tracked object, beam follows child marker)
+    0x4 f32 minimum_error_look_pitch_rate unit=degrees_per_second -- D Halo 3 barrels +0x48, radians a second
+    0x8 f32 full_error_look_pitch_rate unit=degrees_per_second -- D Halo 3 barrels +0x4c, radians a second
+    0xc f32 look_pitch_error_power -- D Halo 3 barrels +0x50
+    0x10 enum8 h3_damage_effect_reporting_type values=guardians|falling_damage|generic_collision_damage|generic_melee_damage|generic_explosion|magnum|plasma_pistol|needler|mauler|smg|plasma_rifle|battle_rifle|carbine|shotgun|sniper_rifle|beam_rifle|assault_rifle|spiker|fuel_rod_cannon|missile_pod|rocket_launcher|spartan_laser|brute_shot|flamethrower|sentinel_gun|energy_sword|gravity_hammer|frag_grenade|plasma_grenade|spike_grenade|firebomb_grenade|flag_melee_damage|bomb_melee_damage|bomb_explosion_damage|ball_melee_damage|machinegun_turret|plasma_cannon|plasma_mortar|plasma_turret|banshee|ghost|mongoose|scorpion|scorpion_gunner|spectre|spectre_gunner|warthog|warthog_gunner|warthog_gauss_turret|wraith|wraith_gunner|tank|chopper|hornet|mantis|prowler|sentinel_beam|sentinel_rpg|teleporter|tripmine|elephant_turret -- D Halo 3 barrels +0x94, whose list runs past Halo 2's
+    0x11 unknown 0x3
 group eqip 0x13c
   0x0 struct item item -- the item layer
   0x12c i16 powerup_type -- V: Halo 1's eqip +0x308 values on the retail pairs (over shield 2, active camouflage 3, grenades 6); health 5 (docs/extensions/h1-runtime/health.md)

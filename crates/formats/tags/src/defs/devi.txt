@@ -6,6 +6,11 @@
 # The six rates are per second: the engine multiplies them by the seconds
 # per tick. Retail never holds a time here (a 0.02 rate is a 50 s tram
 # ride); 900 stands for "at once" in the acceleration slots.
+#
+# mach and ctrl each end in an engine extension, past the retail root, that
+# only a tag in Halo 3's format has (docs/formats/tags/objects.md, "Engine
+# extension: mach and ctrl"; docs/rewrites/sim-objects/devices.md). Halo 3's
+# machine flag bits 3 to 5 ride in the retail machine_flags word, named h3_*.
 struct devi 0x11c
   0x0 struct obje obje -- the obje layer
   0xbc u32 device_flags -- E object_new reads it for device types (objects.md); 0x0011bc41 tests bit 0. V: bit 0 set on the retail devices whose position wraps (machine type 2)
@@ -26,17 +31,19 @@ struct devi 0x11c
   0x10c f32 delay_time -- V: seconds; set (0.4, 0.5) only on retail doors that also have delay_effect
   0x110 tagref delay_effect groups=effe|snd! -- V (objects.md): an effe or snd! reference where set
   0x118 f32 activation_radius -- V: world units, set only on retail doors (1.2 to 2.6): the distance a door opens at for a nearby unit
-group mach 0x134
+group mach 0x13c retail=0x134
   0x0 struct devi devi -- the device layer
   0x11c enum16 machine_type values=door|platform|gear -- E 0x001153ee: type 2 wraps the position at 1.0 (0x00115475..0x00115494); 0x0011557e: type 0 runs the door timer. V: retail doors hold 0, lifts and rails 1, flywheels and hinges 2
-  0x11e u16 machine_flags -- E read at 0x001151c5. V: 3 on retail doors, 4 on retail lifts
+  0x11e flags16 machine_flags bits=pathfinding_obstacle|but_not_when_open|elevator|h3_portal_blocker|h3_not_pathfinding_mobile|h3_default_occlusion_bounds -- E read at 0x001151c5; bit 2 makes object flags 0x1000, 0x2000 (0x00115190). V: 3 on retail doors, 4 on retail lifts. Bits 0 to 2 are Halo 2's and Halo 3's; bits 3 to 5 are Halo 3's alone (Halo 3 mach +0x192, E 0x8250c9fc for bit 4; bits 3 and 5 are read with the structure at build or load, S), set only on a tag in Halo 3's format and read only for one (docs/rewrites/sim-objects/devices.md)
   0x120 f32 door_open_time -- E read at 0x0011596e. V: seconds a door stays open (1.5 on most retail doors, 30000 on doors that never close by themselves), 0 on non-doors
   0x124 f32[2] door_occlusion_bounds
   0x12c u16 collision_response -- V: 0 or 1 on retail doors and lifts
   0x12e i16 elevator_node -- V: 1 on retail lifts (their moving node), 0 elsewhere
   0x130 enum16 pathfinding_policy values=discs|sectors|cut_out|none
   0x132 unknown 0x2
-group ctrl 0x140
+  0x134 u32 extension_signature -- D engine extension: h2ex (tags::defs::EXTENSION_SIGNATURE) when the area below is present; a retail mach ends at 0x134
+  0x138 flags32 h3_device_flags bits=h3_position_loops|h3_bit_1|h3_allow_interpolation beside=machine_flags -- D engine extension: Halo 3 device flags +0xf8 whole (bit 0 position loops, bit 2 allow interpolation, E 0x820ec51c region; set on 5 of 88 retail Halo 3 machines)
+group ctrl 0x148 retail=0x140
   0x0 struct devi devi -- the device layer
   0x11c u16 control_type -- E read at 0x0011baa3
   0x11e u16 control_trigger -- E compared with 0 at 0x0011b9fd
@@ -45,3 +52,5 @@ group ctrl 0x140
   0x128 tagref on -- V (objects.md): null on the disc
   0x130 tagref off -- V (objects.md): null on the disc
   0x138 tagref deny -- V (objects.md): null on the disc
+  0x140 u32 extension_signature -- D engine extension: h2ex (tags::defs::EXTENSION_SIGNATURE) when the area below is present; a retail ctrl ends at 0x140
+  0x144 flags32 h3_device_flags bits=h3_position_loops|h3_bit_1|h3_allow_interpolation beside=control_trigger -- D engine extension: Halo 3 device flags +0xf8 whole (0 on every retail Halo 3 control)

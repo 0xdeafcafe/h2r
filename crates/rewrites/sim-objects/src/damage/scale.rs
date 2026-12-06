@@ -57,6 +57,13 @@ pub trait ScaleHost: GuestMem {
     fn relation(&mut self, chain: u32, owner: u32) -> impl Future<Output = f32> + Send;
     /// `1e9700(0)`: `xmm0`.
     fn difficulty(&mut self) -> impl Future<Output = f32> + Send;
+    /// The amount a game's registered step answers for this record, in
+    /// place of steps 1 and 2 (the range, the blend and the record's
+    /// `+5c`; docs/rewrites/h3-bipeds.md, "Shields and damage"). `None`
+    /// runs Halo 2's.
+    fn blend(&mut self, _record: u32, _block: u32, _victim: Datum) -> impl Future<Output = Option<f32>> + Send {
+        async { None }
+    }
 }
 
 /// What the scale answers: `xmm0`, and whether it set the caller's byte.
@@ -70,21 +77,26 @@ pub struct Scale {
 /// `amount` is the guest address of the 4-byte local `1c8440` reads and
 /// writes.
 pub async fn scale<H: ScaleHost>(h: &mut H, amount: u32, record: u32, block: u32, victim: Datum) -> Scale {
-    let a = h.f32_at(block.wrapping_add(0x10));
-    let b = h.f32_at(block.wrapping_add(0x14));
-    let mut value = a;
-    if !(a == b) {
-        let seed_at = h.read_u32(RANDOM);
-        let seed = h.read_u32(seed_at).wrapping_mul(0x0019_660d).wrapping_add(0x3c6e_f35f);
-        h.write_u32(seed_at, seed);
-        let draw = f64::from(seed >> 16);
-        let k = f64::from(h.f32_at(RANGE_SCALE));
-        value = ((draw * k) * (f64::from(b) - f64::from(a)) + f64::from(a)) as f32;
-    }
-    let share = h.f32_at(record.wrapping_add(0x54));
-    let one = h.f32_at(ONE);
-    let mixed = (one - share) * h.f32_at(block.wrapping_add(0x0c)) + value * share;
-    let mut result = mixed * h.f32_at(record.wrapping_add(0x5c));
+    let mut result = match h.blend(record, block, victim).await {
+        Some(v) => v,
+        None => {
+            let a = h.f32_at(block.wrapping_add(0x10));
+            let b = h.f32_at(block.wrapping_add(0x14));
+            let mut value = a;
+            if !(a == b) {
+                let seed_at = h.read_u32(RANDOM);
+                let seed = h.read_u32(seed_at).wrapping_mul(0x0019_660d).wrapping_add(0x3c6e_f35f);
+                h.write_u32(seed_at, seed);
+                let draw = f64::from(seed >> 16);
+                let k = f64::from(h.f32_at(RANGE_SCALE));
+                value = ((draw * k) * (f64::from(b) - f64::from(a)) + f64::from(a)) as f32;
+            }
+            let share = h.f32_at(record.wrapping_add(0x54));
+            let one = h.f32_at(ONE);
+            let mixed = (one - share) * h.f32_at(block.wrapping_add(0x0c)) + value * share;
+            mixed * h.f32_at(record.wrapping_add(0x5c))
+        }
+    };
     h.put_f32(amount, result);
 
     let owner = h.read_u32(record.wrapping_add(0x0c));

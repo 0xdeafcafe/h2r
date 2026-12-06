@@ -1,7 +1,7 @@
 # Projectiles: the object header, then the projectile layer 0xbc..0x1a4
 # (root size from the schema). Names: docs/formats/tags/tag-definitions.md
 # (Weapons, equipment, projectiles and damage).
-group proj 0x1a4
+group proj 0x1ec retail=0x1a4
   0x0 struct object obje -- the obje layer
   0xbc flags32 flags bits=oriented_along_velocity|ai_must_use_ballistic_aiming|detonation_max_time_if_attached|has_super_combining_explosion|damage_scales_based_on_distance|travels_instantaneously|steering_adjusts_orientation|don_t_noise_up_steering|can_track_behind_itself|robotron_steering|faster_when_owned_by_player
   0xc0 enum16 detonation_timer_starts values=immediately|after_first_bounce|when_at_rest|after_first_bounce_off_any_surface
@@ -66,3 +66,26 @@ group proj 0x1a4
     0x4c f32 maximum_distance -- V: the liquids' (5, 2.5)
     0x50 f32 parallel_friction -- V: the grenades' (0.5 to 0.8)
     0x54 f32 perpendicular_friction -- V: the grenades' (0.7 to 0.9)
+# proj 0x1a4..0x1ec is an engine extension: Halo 3's spike grenade, firebomb and
+# conical spread blocks, which Halo 2's projectile has no field for, written by
+# h3convert and read for a proj in Halo 3's format
+# (docs/rewrites/h3-weapons.md, "The extension bytes"). A Halo 2 proj ends at 0x1a4.
+  0x1a4 u32 extension_signature -- D engine extension: h2ex (tags::defs::EXTENSION_SIGNATURE) when the area below is present; a retail proj ends at 0x1a4
+  0x1a8 flags32 h3_blocks bits=brute_grenade|fire_bomb_grenade|conical_spread beside=flags -- D engine extension: which of Halo 3's one-element blocks the source projectile had (proj +0x27c, +0x288, +0x294); the fields below are zero for a block it lacked
+  0x1ac f32 brute_grenade_minimum_angular_velocity unit=degrees_per_second beside=detonation_damage -- D engine extension: Halo 3 brute_grenade +0x0, radians a second
+  0x1b0 f32 brute_grenade_maximum_angular_velocity unit=degrees_per_second beside=detonation_damage -- D engine extension: Halo 3 brute_grenade +0x4, radians a second
+  0x1b4 f32 brute_grenade_spin_angular_velocity unit=degrees_per_second beside=detonation_damage -- D engine extension: Halo 3 brute_grenade +0x8, radians a second
+  0x1b8 f32 brute_grenade_angular_damping beside=detonation_damage -- D engine extension: Halo 3 brute_grenade +0xc
+  0x1bc f32 brute_grenade_drag_angle_k beside=detonation_damage -- D engine extension: Halo 3 brute_grenade +0x10
+  0x1c0 f32 brute_grenade_drag_speed_k beside=detonation_damage -- D engine extension: Halo 3 brute_grenade +0x14
+  0x1c4 f32 brute_grenade_drag_exponent beside=detonation_damage -- D engine extension: Halo 3 brute_grenade +0x18
+  0x1c8 f32 brute_grenade_attach_sample_radius beside=detonation_damage -- D engine extension: Halo 3 brute_grenade +0x1c
+  0x1cc f32 brute_grenade_attach_acceleration_k beside=detonation_damage -- D engine extension: Halo 3 brute_grenade +0x20
+  0x1d0 f32 brute_grenade_attach_acceleration_s beside=detonation_damage -- D engine extension: Halo 3 brute_grenade +0x24
+  0x1d4 f32 brute_grenade_attach_acceleration_e beside=detonation_damage -- D engine extension: Halo 3 brute_grenade +0x28
+  0x1d8 f32 brute_grenade_attach_acceleration_damping beside=detonation_damage -- D engine extension: Halo 3 brute_grenade +0x2c
+  0x1dc f32 fire_bomb_projection_offset beside=detonation_damage -- D engine extension: Halo 3 fire_bomb_grenade +0x0 (1.0 on the firebomb)
+  0x1e0 i16 conical_spread_yaw_count beside=maximum_range -- D engine extension: Halo 3 conical_spread +0x0
+  0x1e2 i16 conical_spread_pitch_count beside=maximum_range -- D engine extension: Halo 3 conical_spread +0x2
+  0x1e4 f32 conical_spread_distribution_exponent beside=maximum_range -- D engine extension: Halo 3 conical_spread +0x4
+  0x1e8 f32 conical_spread_angle unit=degrees beside=maximum_range -- D engine extension: Halo 3 conical_spread +0x8 (`spread`), radians

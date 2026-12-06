@@ -14,6 +14,12 @@
 //! [`material`] takes a census of a material family
 //! (`docs/tools/h3/materials.md`). [`sound`] reads a `snd!` through the
 //! `ugh!` gestalt to its permutations' bytes (`docs/tools/h3/sound.md`).
+//! [`level_info`] reads a level's menu data (names, descriptions, picture)
+//! from the disc (`docs/tools/h3/level-info.md`). [`biped`] reads the numbers Halo 3's biped step uses from a `bipd`, its
+//! `hlmt` damage information and the `matg` player blocks
+//! (`docs/rewrites/h3-bipeds.md`). [`weapon`] reads the numbers Halo 3's weapon
+//! kinds use from a `weap`, a `proj` and the `matg` grenade slots
+//! (`docs/rewrites/h3-weapons.md`).
 //!
 //! No game data is in this crate or its tests: the tests build invented maps in
 //! memory, and the tests on the owner's disc skip without it. See
@@ -21,10 +27,12 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+pub mod biped;
 pub mod bitmap;
 pub mod def;
 pub mod disc;
 mod header;
+pub mod level_info;
 mod map;
 pub mod material;
 pub mod resource;
@@ -32,7 +40,12 @@ pub mod shader;
 pub mod sound;
 pub mod tag;
 mod texel;
+pub mod weapon;
 pub mod xenos;
+#[cfg(test)]
+mod biped_tests;
+#[cfg(test)]
+mod level_info_tests;
 #[cfg(test)]
 mod shader_tests;
 #[cfg(test)]
@@ -43,6 +56,8 @@ mod tag_tests;
 mod testing;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod weapon_tests;
 
 pub use header::{Header, MapType, NameTable, Section, SectionKind};
 pub use map::{FourCc, Group, H3Map, TagEntry, TagId, string_index};
