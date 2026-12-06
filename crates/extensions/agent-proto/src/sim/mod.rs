@@ -66,6 +66,9 @@ pub mod method {
     /// Switch the structure BSP as HaloScript's `switch_bsp` does
     /// ([`super::BspSwitchParams`]): host only, never in a co-op session.
     pub const BSP_SWITCH: &str = "sim.bsp.switch";
+    /// The structure BSPs: `{loaded, active, count}` (indices, -1 for
+    /// none). A read; the debug menu's World > Switch BSP lists them.
+    pub const BSPS: &str = "sim.bsps";
     /// Play a sound tag at a player's unit through the game's own sound
     /// start ([`super::PlayParams`]): presentation only, nothing is
     /// filed or sent.
@@ -147,6 +150,7 @@ pub mod method {
         GIVE,
         SPAWN,
         BSP_SWITCH,
+        BSPS,
         AUDIO_PLAY,
         RECORDING_PLAY,
         OBJECTS,

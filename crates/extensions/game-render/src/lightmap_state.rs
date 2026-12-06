@@ -88,9 +88,42 @@ impl Ledger {
         changed
     }
 
-    /// `lighting.state`'s answer.
+    /// `lighting.state`'s answer. `rebake` says whether `lighting.rebake`
+    /// can close the game, bake and come back here, and why not.
     pub(crate) fn json(&self) -> Value {
-        json!({ "bsps": self.bsps.values().map(BspLighting::json).collect::<Vec<_>>() })
+        let offered = agent_proto::rebake::offered();
+        json!({
+            "bsps": self.bsps.values().map(BspLighting::json).collect::<Vec<_>>(),
+            "rebake": {
+                "ok": offered,
+                "why": (!offered).then_some(agent_proto::rebake::NOT_OFFERED),
+            },
+        })
+    }
+
+    /// What `lighting.rebake` hands `h2 play`: the loaded map, and the BSPs
+    /// `p` asks for (by default the ones not drawing a bundle of their
+    /// state). An error says why there is nothing to bake.
+    pub(crate) fn plan(&self, p: &agent_proto::rebake::RebakeParams) -> Result<agent_proto::rebake::Handoff, String> {
+        let map = self
+            .bsps
+            .keys()
+            .next()
+            .map(|(m, _)| recipe::bare_map(m))
+            .ok_or("no BSP is loaded: start a level first")?;
+        let bsps: Vec<u16> = match p.bsp {
+            Some(b) => vec![b],
+            None => self
+                .bsps
+                .values()
+                .filter(|e| p.all || e.source != Source::Bundle)
+                .map(|e| e.bsp)
+                .collect(),
+        };
+        if bsps.is_empty() {
+            return Err("every loaded BSP draws the bundle of its state; all: true bakes them again".into());
+        }
+        Ok(agent_proto::rebake::Handoff { map, bsps, difficulty: p.difficulty.clone() })
     }
 }
 
@@ -184,6 +217,36 @@ pub fn state() -> Value {
     with(|l| l.json())
 }
 
+/// `lighting.rebake` (docs/rewrites/native-render/lighting/gpu-lightmaps.md,
+/// "Rebake from the game"): plans the bake, hands it to `h2 play`
+/// (`agent_proto::rebake`) and closes the window as `host.quit` does. The
+/// game bakes nothing: `h2 play` runs `h2 lighting lightmaps` once the
+/// game is gone, then starts it again on the same level.
+pub fn rebake(params: Value) -> Result<Value, agent_proto::RpcError> {
+    use agent_proto::rebake::{self as handoff, RebakeParams, RebakeReply};
+    use agent_proto::{RpcError, code};
+    let p: RebakeParams = if params.is_null() {
+        RebakeParams::default()
+    } else {
+        serde_json::from_value(params).map_err(|e| RpcError::new(code::INVALID_PARAMS, e.to_string()))?
+    };
+    let plan = with(|l| l.plan(&p)).map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
+    if !handoff::offered() {
+        return Err(RpcError::new(
+            code::UNAVAILABLE,
+            format!("{}: {}", handoff::NOT_OFFERED, plan.commands().join("; ")),
+        ));
+    }
+    handoff::request(plan.clone());
+    if let Err(e) = agent_proto::host_quit::hub().quit() {
+        handoff::cancel();
+        return Err(e);
+    }
+    logging::info!(target: "native_world", "rebake: closing the game for {}", plan.commands().join("; "));
+    let reply = RebakeReply { closing: true, commands: plan.commands(), map: plan.map, bsps: plan.bsps };
+    serde_json::to_value(reply).map_err(|e| RpcError::new(code::UNAVAILABLE, e.to_string()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -224,6 +287,24 @@ mod tests {
         // Another map's load drops the last map's BSPs.
         l.record(entry("other", 0, Source::Retail, None));
         assert_eq!(l.json()["bsps"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_rebake_plans_the_stale_bsps_or_every_one_or_says_why_not() {
+        use agent_proto::rebake::RebakeParams;
+        let mut l = Ledger::default();
+        assert!(l.plan(&RebakeParams::default()).unwrap_err().contains("no BSP"));
+        l.record(entry("maps\\ascension.map", 0, Source::Bundle, Some("final")));
+        assert!(l.plan(&RebakeParams::default()).unwrap_err().contains("all: true"));
+        l.record(entry("maps\\ascension.map", 1, Source::Stale, Some("standard")));
+        l.record(entry("maps\\ascension.map", 2, Source::Retail, None));
+        let plan = l.plan(&RebakeParams::default()).unwrap();
+        assert_eq!((plan.map.as_str(), plan.bsps.as_slice()), ("ascension", &[1, 2][..]));
+        let all = l.plan(&RebakeParams { all: true, ..RebakeParams::default() }).unwrap();
+        assert_eq!(all.bsps, [0, 1, 2]);
+        let one = l.plan(&RebakeParams { bsp: Some(0), difficulty: Some("heroic".into()), ..RebakeParams::default() }).unwrap();
+        assert_eq!((one.bsps, one.difficulty.as_deref()), (vec![0], Some("heroic")));
+        assert_eq!(l.json()["rebake"]["ok"].is_boolean(), true);
     }
 
     /// The game-side module has no queue, baker or thread: a stale or retail

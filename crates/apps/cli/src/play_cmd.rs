@@ -1051,6 +1051,12 @@ pub(crate) fn run_with_theater(
         );
         config.theater = Some(overlay);
     }
+    // `lighting.rebake` hands its bake here (agent_proto::rebake): after
+    // the window closes, this process bakes with the game gone and starts
+    // again on the level (crate::play_rebake).
+    let rebake_paths = (opts.disc.clone(), opts.data_root.clone(), out.clone());
+    #[cfg(unix)]
+    agent_proto::rebake::offer();
     let ran = app::run(config, move |host| {
         let mut host = hosted(
             host,
@@ -1131,6 +1137,22 @@ pub(crate) fn run_with_theater(
     // The last saves go up while an embedded server still runs.
     drop(cloud);
     drop(session);
+    if let Some(handoff) = agent_proto::rebake::take() {
+        let (disc, data, out) = &rebake_paths;
+        crate::play_rebake::bake(&handoff, disc, data, out);
+        #[cfg(unix)]
+        {
+            if followed {
+                println!("play: baked; restarting under h2 follow");
+                std::process::exit(crate::follow::RESTART_EXIT);
+            }
+            let args = crate::play_rebake::relaunch_args(std::env::args_os().skip(1).collect(), &handoff);
+            if let Some(restart) = restart_in_place_with(args) {
+                println!("play: starting {} again", handoff.map);
+                restart().map_err(anyhow::Error::msg)?;
+            }
+        }
+    }
     #[cfg(unix)]
     if report.restart_requested {
         if followed {
@@ -1561,9 +1583,14 @@ fn tier_banner(code: Arc<boot::game_code::GameCode>) -> app::Banner {
 /// image.
 #[cfg(unix)]
 fn restart_in_place() -> Option<boot::game_code::Restart> {
+    restart_in_place_with(std::env::args_os().skip(1).collect())
+}
+
+/// [`restart_in_place`] with `args` in place of this start's.
+#[cfg(unix)]
+fn restart_in_place_with(args: Vec<std::ffi::OsString>) -> Option<boot::game_code::Restart> {
     use std::os::unix::process::CommandExt;
     let exe = std::env::current_exe().ok()?;
-    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     Some(Arc::new(move || {
         let mut c = std::process::Command::new(&exe);
         c.args(&args);

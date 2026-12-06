@@ -3,14 +3,34 @@
 //! parameters (`render.toggle`, `render.param`) are one page down, and
 //! the graphics settings are the Video page of Settings.
 //!
+//! The **Free camera** row is `render.flycam`: on, the player's own pad or
+//! keys and mouse fly the view and the unit stands still; off gives the view
+//! back (docs/extensions/agent/agent-api-render-checks.md, "`render.flycam`").
+//! Camera speed is its `speed`; Teleport to camera puts the local player at
+//! the camera's eye, facing its way (`sim.state.set`, a host write).
+//!
+//! The quick switches are the renderer's own pass toggles
+//! (`pass.first_person`, `pass.sky`, `pass.fog`, by `render.toggle`), and
+//! Draw mode is `render.mode` (wireframe, normals, lightmap, ...).
+//!
 //! The `overrides` toggle (all shader overrides on or off) is on the
 //! Dev > Shader overrides page, not here.
 
 use serde_json::{Value, json};
 
-use super::method::{HOST_SCREENSHOT, RENDER_PARAM, RENDER_TOGGLE};
-use super::{get, humanize, list, problem, str_of};
+use super::method::{HOST_SCREENSHOT, RENDER_FLYCAM, RENDER_MODE, RENDER_PARAM, RENDER_TOGGLE, SIM_SESSION, SIM_STATE_SET, SIM_VIEW};
+use super::{get, humanize, list, local_player, problem, str_of, writes_blocked};
 use crate::model::{Answer, Call, Row, Section, Setter};
+
+/// The renderer's pass switches the page offers directly, by toggle name.
+const QUICK: [(&str, &str); 3] = [
+    ("pass.first_person", "First-person weapon"),
+    ("pass.sky", "Sky"),
+    ("pass.fog", "Fog"),
+];
+
+/// The free camera's speeds, as multiples of Theater's free camera.
+const SPEEDS: [f64; 7] = [0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0];
 
 /// The default draw range, world units (`agent_proto::debug`).
 const RANGE_DEFAULT: i64 = 48;
@@ -21,8 +41,15 @@ pub fn section() -> Section {
     Section {
         id: "view".into(),
         title: "View".into(),
-        about: "debug views of the world, render passes, graphics".into(),
-        calls: vec![Call::bare(agent_proto::debug::method::VIEWS)],
+        about: "free camera, weapon/sky/fog, draw mode, debug views, passes".into(),
+        calls: vec![
+            Call::bare(agent_proto::debug::method::VIEWS),
+            Call::bare(RENDER_FLYCAM),
+            Call::bare(RENDER_TOGGLE),
+            Call::bare(RENDER_MODE),
+            Call::new(SIM_VIEW, json!({"roots": ["player"]})),
+            Call::bare(SIM_SESSION),
+        ],
         rows: view_rows,
     }
 }
@@ -38,6 +65,111 @@ pub fn pages() -> Vec<Section> {
 }
 
 fn view_rows(a: &[Answer]) -> Vec<Row> {
+    let mut rows = camera_rows(a);
+    rows.extend(quick_rows(a));
+    rows.push(Row::heading("Debug views"));
+    rows.extend(debug_view_rows(a));
+    rows.push(
+        Row::action("Take screenshot", Call::bare(HOST_SCREENSHOT))
+            .on_ok(shot_toast)
+            .about("the newest frame as a PNG, in the game's screenshots directory"),
+    );
+    rows.push(Row::open("Render passes", "view/render"));
+    rows.push(Row::open("Graphics settings", "settings/video"));
+    rows
+}
+
+/// Free camera, its speed, and Teleport to camera.
+fn camera_rows(a: &[Answer]) -> Vec<Row> {
+    let state = get(a, 1);
+    let on = state.as_ref().ok().and_then(|v| v["on"].as_bool()).unwrap_or(false);
+    let mut rows = vec![flycam_row(a)];
+    let speed = state.as_ref().ok().and_then(|v| v["speed"].as_f64()).unwrap_or(1.0);
+    let speed_row = Row::choice(
+        "Camera speed",
+        json!(speed),
+        SPEEDS.iter().map(|s| (json!(s), format!("{s}x"))).collect(),
+        Setter::new(RENDER_FLYCAM, json!({}), "speed"),
+    )
+    .about("times Theater's free camera; while flying, D-pad up and down double and halve it");
+    rows.push(match &state {
+        Err(e) => speed_row.disabled(e.clone()),
+        Ok(_) => speed_row,
+    });
+    rows.push(teleport_row(a, on));
+    rows
+}
+
+/// Teleport to camera: the local player to the free camera's eye, facing
+/// its way. Greyed while the camera is off, with no local player, or in a
+/// session that refuses host writes.
+fn teleport_row(a: &[Answer], on: bool) -> Row {
+    let fly = get(a, 1).ok();
+    let me = get(a, 4).ok().and_then(|v| local_player(&v));
+    let eye = fly.as_ref().and_then(|v| super::vec3(&v["eye"]));
+    let why = if !on {
+        Some("turn the free camera on first".to_owned())
+    } else if let Some(w) = writes_blocked(a, 5) {
+        Some(w)
+    } else if me.is_none() {
+        Some("no local player in the game".to_owned())
+    } else if eye.is_none() {
+        Some("the free camera has no pose yet".to_owned())
+    } else {
+        None
+    };
+    let call = match (&me, eye) {
+        (Some(me), Some(eye)) => {
+            let deg = |k: &str| fly.as_ref().and_then(|v| v[k].as_f64()).unwrap_or(0.0).to_degrees();
+            Call::new(
+                SIM_STATE_SET,
+                json!({"player": me.id, "pos": eye, "yaw": deg("yaw"), "pitch": deg("pitch").clamp(-89.0, 89.0)}),
+            )
+        }
+        _ => Call::bare(SIM_STATE_SET),
+    };
+    let row = Row::action("Teleport to camera", call)
+        .on_ok(|_| "teleported to the camera".into())
+        .about("puts you where the free camera is, facing its way; switch the camera off to play from there");
+    match why {
+        Some(w) => row.disabled(w),
+        None => row,
+    }
+}
+
+/// The pass switches in [`QUICK`] the renderer declares, and Draw mode.
+fn quick_rows(a: &[Answer]) -> Vec<Row> {
+    let mut rows = Vec::new();
+    if let Ok(v) = get(a, 2) {
+        let toggles = list(&v, "toggles");
+        for (name, label) in QUICK {
+            if let Some(t) = toggles.iter().find(|t| t["name"] == name) {
+                let row = toggle_row(t);
+                rows.push(Row { label: label.to_owned(), ..row });
+            }
+        }
+    }
+    match get(a, 3) {
+        Ok(v) => {
+            let choices: Vec<(Value, String)> = list(&v, "modes")
+                .iter()
+                .filter(|m| m["why"].is_null())
+                .map(|m| (m["name"].clone(), humanize(&str_of(m, "name"))))
+                .collect();
+            if !choices.is_empty() {
+                rows.push(
+                    Row::choice("Draw mode", v["mode"].clone(), choices, Setter::new(RENDER_MODE, json!({}), "name"))
+                        .about("draws the frame lit, as wireframe, normals, depth, overdraw or a lightmap view"),
+                );
+            }
+        }
+        Err(e) => rows.push(problem("Draw mode", e)),
+    }
+    rows
+}
+
+/// The world debug views, their range and trace lifetime.
+fn debug_view_rows(a: &[Answer]) -> Vec<Row> {
     use agent_proto::debug::{RANGE, TRACE_TICKS, ViewsResult, method};
     let state: ViewsResult =
         match get(a, 0).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string())) {
@@ -84,14 +216,26 @@ fn view_rows(a: &[Answer]) -> Vec<Row> {
         )
         .about("how long a collision trace stays on screen; 30 ticks is a second"),
     );
-    rows.push(
-        Row::action("Take screenshot", Call::bare(HOST_SCREENSHOT))
-            .on_ok(shot_toast)
-            .about("the newest frame as a PNG, in the game's screenshots directory"),
-    );
-    rows.push(Row::open("Render passes", "view/render"));
-    rows.push(Row::open("Graphics settings", "settings/video"));
     rows
+}
+
+/// Free camera, from the `render.flycam` answer at 1 (`{}` reads it).
+fn flycam_row(a: &[Answer]) -> Row {
+    let state = get(a, 1);
+    let on = state.as_ref().ok().and_then(|v| v["on"].as_bool()).unwrap_or(false);
+    let row = Row::toggle(
+        "Free camera",
+        on,
+        Setter::new(RENDER_FLYCAM, json!({}), "on"),
+    )
+    .about(
+        "left stick or WASD moves, right stick or mouse looks, triggers or A rise and fall, \
+         a bumper boosts, D-pad up/down speed, B ends it",
+    );
+    match state {
+        Err(e) if !on => row.disabled(e),
+        _ => row,
+    }
 }
 
 /// `screenshot <file>`: the file the shot was written to.
@@ -192,6 +336,14 @@ mod tests {
         assert_eq!(
             labels,
             [
+                "Free camera",
+                "Camera speed",
+                "Teleport to camera",
+                "First-person weapon",
+                "Sky",
+                "Fog",
+                "Draw mode",
+                "Debug views",
                 "Hitboxes",
                 "Range (world units)",
                 "Trace lifetime (ticks)",
@@ -200,10 +352,17 @@ mod tests {
                 "Graphics settings"
             ]
         );
+        assert_eq!(
+            row(&rows, "Sky").set.as_ref().unwrap().call(json!(false)).to_string(),
+            r#"render.toggle {"name":"pass.sky","on":false}"#
+        );
+        let mode = row(&rows, "Draw mode");
+        assert_eq!(mode.shown(), "Lit");
+        assert_eq!(mode.stepped(1), Some(json!("wireframe")), "lights is refused, so not offered");
         let range = row(&rows, "Range (world units)");
         assert_eq!(range.stepped(1), Some(json!(56)));
         assert_eq!(range.stepped(-1), Some(json!(40)));
-        assert_eq!(rows[0].set.as_ref().unwrap().call(json!(true)).to_string(), r#"debug.view {"name":"hitboxes","on":true}"#);
+        assert_eq!(row(&rows, "Hitboxes").set.as_ref().unwrap().call(json!(true)).to_string(), r#"debug.view {"name":"hitboxes","on":true}"#);
         assert_eq!(
             row(&rows, "Graphics settings").edit,
             Edit::Open("settings/video".into())
@@ -230,6 +389,60 @@ mod tests {
     }
 
     #[test]
+    fn free_camera_is_render_flycam_and_says_why_when_it_cannot() {
+        let mut g = Game::default();
+        let rows = page(&mut g, "view");
+        let r = row(&rows, "Free camera");
+        assert_eq!(r.value, json!(false));
+        assert!(r.disabled.is_none());
+        assert_eq!(
+            r.set.as_ref().unwrap().call(json!(true)).to_string(),
+            r#"render.flycam {"on":true}"#
+        );
+        // On shows on, and stays switchable.
+        g.flycam = true;
+        let rows = page(&mut g, "view");
+        assert_eq!(row(&rows, "Free camera").value, json!(true));
+        // A game without the method greys it with the refusal.
+        let a: Vec<Answer> = vec![
+            Some(Ok(json!({"views": [], "range": 48, "trace_ticks": 30}))),
+            Some(Err("no loaded scenario".into())),
+        ];
+        let rows = view_rows(&a);
+        assert_eq!(row(&rows, "Free camera").disabled.as_deref(), Some("no loaded scenario"));
+        assert_eq!(row(&rows, "Camera speed").disabled.as_deref(), Some("no loaded scenario"));
+    }
+
+    #[test]
+    fn camera_speed_and_teleport_follow_the_free_camera() {
+        let mut g = Game::default();
+        let rows = page(&mut g, "view");
+        assert_eq!(row(&rows, "Camera speed").shown(), "1x");
+        assert_eq!(row(&rows, "Camera speed").stepped(1), Some(json!(2.0)));
+        assert_eq!(
+            row(&rows, "Camera speed").set.as_ref().unwrap().call(json!(2.0)).to_string(),
+            r#"render.flycam {"speed":2.0}"#
+        );
+        assert_eq!(
+            row(&rows, "Teleport to camera").disabled.as_deref(),
+            Some("turn the free camera on first")
+        );
+        g.flycam = true;
+        let rows = page(&mut g, "view");
+        let t = row(&rows, "Teleport to camera");
+        assert!(t.disabled.is_none(), "{t:?}");
+        let Edit::Action(call) = &t.edit else { panic!("an action") };
+        assert_eq!(call.method, "sim.state.set");
+        assert_eq!(call.params["player"], "player.1");
+        assert_eq!(call.params["pos"], json!([10.0, 20.0, 30.0]));
+        assert!((call.params["yaw"].as_f64().unwrap() - 90.0).abs() < 1e-6);
+        // In co-op the teleport is a host write the session refuses.
+        let mut g = Game { kind: "coop_host", flycam: true, ..Game::default() };
+        let rows = page(&mut g, "view");
+        assert!(row(&rows, "Teleport to camera").disabled.as_deref().unwrap().contains("co-op"));
+    }
+
+    #[test]
     fn take_screenshot_saves_the_newest_frame() {
         let mut g = Game::default();
         let rows = page(&mut g, "view");
@@ -248,7 +461,7 @@ mod tests {
         let mut g = Game::default();
         let rows = page(&mut g, "view/render");
         let labels: Vec<_> = rows.iter().map(|r| r.label.as_str()).collect();
-        assert_eq!(labels, ["Fog", "Gain"]);
+        assert_eq!(labels, ["Fog", "Pass first person", "Pass sky", "Pass fog", "Gain"]);
         assert_eq!(
             row(&rows, "Gain").set.as_ref().unwrap().call(json!(1.1)).to_string(),
             r#"render.param {"name":"gain","value":1.1}"#
