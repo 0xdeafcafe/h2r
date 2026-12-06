@@ -55,8 +55,10 @@ pub struct LevelContent {
     /// The retail Halo 2 level whose first start, flag and item element are
     /// the bases.
     pub base: String,
-    /// The level's Halo 2 fog.
-    pub fog: Fog,
+    /// The level's Halo 2 fog, `[fog]`; `None` without one: its surfaces
+    /// then draw under Halo 3's own atmosphere (docs/tools/h3/scenario.md,
+    /// "Fog and the structure").
+    pub fog: Option<Fog>,
     /// The sky's fallback object-lighting colour (`sky +0x34`), `[sky]`
     /// `fallback_color`.
     pub sky_fallback: [f32; 3],
@@ -79,23 +81,8 @@ fn number(v: &toml::Value) -> Option<f32> {
     v.as_float().or_else(|| v.as_integer().map(|i| i as f64)).map(|f| f as f32)
 }
 
-/// Reads a level content file: `base`, `[fog]` (`color`, `density`,
-/// `start`, `opaque`), `[sky]` (`fallback_color`) and an optional
-/// `[clouds]` (the fields of a `sky-clouds` document), nothing else.
-pub fn parse_content(text: &str) -> Result<LevelContent, String> {
-    let t: toml::Table = text.parse().map_err(|e: toml::de::Error| e.to_string())?;
-    if let Some(k) = t.keys().find(|k| !["base", "fog", "sky", "clouds"].contains(&k.as_str())) {
-        return Err(format!("unknown key {k}"));
-    }
-    let base = t
-        .get("base")
-        .and_then(|v| v.as_str())
-        .ok_or("no base: the retail Halo 2 level whose elements the conversion writes over")?
-        .to_ascii_lowercase();
-    let fog = t
-        .get("fog")
-        .and_then(|v| v.as_table())
-        .ok_or("no [fog]: the level's authored Halo 2 fog")?;
+/// A level's `[fog]` table: `color`, `density`, `start`, `opaque`.
+fn parse_fog(fog: &toml::Table) -> Result<Fog, String> {
     if let Some(k) = fog
         .keys()
         .find(|k| !["color", "density", "start", "opaque"].contains(&k.as_str()))
@@ -131,6 +118,28 @@ pub fn parse_content(text: &str) -> Result<LevelContent, String> {
             fog.start_distance, fog.opaque_distance
         ));
     }
+    Ok(fog)
+}
+
+/// Reads a level content file: `base`, an optional `[fog]` (`color`,
+/// `density`, `start`, `opaque`), `[sky]` (`fallback_color`) and an
+/// optional `[clouds]` (the fields of a `sky-clouds` document), nothing
+/// else.
+pub fn parse_content(text: &str) -> Result<LevelContent, String> {
+    let t: toml::Table = text.parse().map_err(|e: toml::de::Error| e.to_string())?;
+    if let Some(k) = t.keys().find(|k| !["base", "fog", "sky", "clouds"].contains(&k.as_str())) {
+        return Err(format!("unknown key {k}"));
+    }
+    let base = t
+        .get("base")
+        .and_then(|v| v.as_str())
+        .ok_or("no base: the retail Halo 2 level whose elements the conversion writes over")?
+        .to_ascii_lowercase();
+    // No [fog]: the level's surfaces draw under Halo 3's own atmosphere.
+    let fog = match t.get("fog") {
+        None => None,
+        Some(v) => Some(parse_fog(v.as_table().ok_or("[fog] is a table")?)?),
+    };
     let sky = t
         .get("sky")
         .and_then(|v| v.as_table())

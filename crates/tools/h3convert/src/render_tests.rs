@@ -291,7 +291,7 @@ fn disc_guardian_renders_through_the_standard_family() {
             Look::Untextured => Camera::at(EXPOSURE),
             Look::Lit => Camera::of(bundle),
         };
-        let mut world_h3 = H3World::new(&ctx.device, &ctx.queue, &world, looks, &mut maps, bundle, camera).unwrap();
+        let mut world_h3 = H3World::new(&ctx.device, &ctx.queue, &world, looks, &mut maps, bundle, camera, native_render::h3::world::LevelFog::Halo2).unwrap();
         assert!(world_h3.pipelines(&ctx.device, color_format, depth_format, &wgpu::StencilState::default()));
         for (dir, forward) in [("x+", [1.0, 0.0, 0.0]), ("x-", [-1.0, 0.0, 0.0]), ("y+", [0.0, 1.0, 0.0]), ("y-", [0.0, -1.0, 0.0])] {
             let camera = frame_types::camera::RenderCamera {

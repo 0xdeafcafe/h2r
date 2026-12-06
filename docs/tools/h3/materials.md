@@ -115,7 +115,7 @@ base, detail  = curve(texel(map, uv * scale + offset))   the map's curve: c * c,
 albedo        = base * detail * 4.59479 * albedo_color
 n             = bump ? T/B/N * (bump.xy * 2 - 1, z rebuilt) : interpolated normal
 E             = xps_lightmap_halo3(sh0..sh3 at the lightmap uv, n)     the bundle's evaluator
-x             = albedo * E / pi * diffuse_coefficient * exposure
+x             = (albedo * E / pi * diffuse_coefficient * extinction + inscatter) * exposure    "The atmosphere"
 out           = sqrt(tone(clamp(x, 0, 1)))                              h3::reference::to_screen ("To the screen")
 exposure      = 0.66943 * 2^stops, stops the feedback's each frame       h3::exposure ("Exposure")
 ```
@@ -141,9 +141,21 @@ A surface can draw near black in this family and be right: `guardian_outside_pan
 | Specular (two-lobe Phong analytical and area, mask) | nothing |
 | Environment maps (dynamic, per-pixel) | nothing |
 | Simple (dynamic) lights' gel and specular | the diffuse arm alone ([dynamic-lighting.md](dynamic-lighting.md)) |
-| The two fog interpolators | no fog on Halo 3 surfaces |
 
 Culling is off, depth tests `LessEqual`, as Halo 1's world families; an opaque material writes depth, a blended one does not ("Blend modes").
+
+### The atmosphere
+
+Retail fogs a surface in the vertex stage: every shared vertex shader (glvs `shaders\shader_shared_vertex_shaders`) runs the atmosphere routine of [objects.md](objects.md), "The sky's atmosphere", on the seven constants `c233`..`c238`, `c15`, and hands the pixel stage the extinction in `o6` and the inscatter in `o7`. The world vertex type's `static_per_pixel` (glvs compiled shader 1, slots 15 to 60) is the rigid `vertex_color_lighting`'s routine op for op. The pixel stage's `mad r0.xyz, r0, r6, r7` then takes the lit colour to `lit * extinction + inscatter` before the exposure (standard and glass; the halogram multiplies by the extinction alone).
+
+Which constants a draw takes is its material's (`0x82171968`, objects.md's table): the camera cluster's setting, setting 0 on the multiplayer maps converted. The stored material carries them (`Halo3Shader::atmosphere`, `h3convert::atmosphere::of`). Each level picks whose fog its surfaces draw under (`h3::world::LevelFog`):
+
+| Level's content (`content/halo3/levels/<stem>.toml`) | Scenario | Surfaces and object parts |
+|---|---|---|
+| `[fog]` authored | atmosphere element 0, named by every cluster | Halo 2's fog screen pass; the materials' atmosphere is not drawn (`c234.w` -1) |
+| no `[fog]` | no atmosphere block, clusters at `0xff` | their material's atmosphere, in the vertex stage (`h3_scatter`) |
+
+The game reads the scenario's atmosphere count at load (`native_render::load::scenario_atmospheres`, `LevelFog::of_scenario`) and hands the choice to the world pass (`H3World::new`: the batch block's `atmosphere`, `h3::world::surface_atmosphere`) and the object parts (`h3::objects::Level::fog`, `atmosphere_of`). A sky part draws under its material's atmosphere either way. Evidence: [notes/2026-12-06-world-atmosphere-evidence.md](notes/2026-12-06-world-atmosphere-evidence.md). CPU reference `h3::reference::atmosphere` and `fogged`; tests `valhalla_s_haze_level_fogs_a_level_path` (Valhalla's `haze_level` at hand-worked points) and `h3_world_a_surface_takes_its_material_s_atmosphere_on_a_halo_3_fogged_level`.
 
 ### Self-illumination
 
@@ -374,7 +386,7 @@ glow  = self_illum_map * self_illum_color * self_illum_intensity * g_alt_exposur
 out   = sqrt(tone(clamp(glow * fade * exposure, 0, 1))), alpha 0                     21, 23, max oC0.xyz0
 ```
 
-`h3::reference::edge_fade`. Retail also multiplies by an interpolator (`r6`, read as fog as in the standard family), left out.
+`h3::reference::edge_fade`. Then `mul r0.xyz, r0, r6` (slot 22): the glow times the atmosphere's extinction, with no inscatter ("The atmosphere").
 
 ## The terrain family
 
@@ -428,7 +440,7 @@ A cluster part of a blended material is not in the opaque batches: the glue list
 
 `H3World` (`native_render::h3::world`) shares Halo 1's view block, frame uniform and world-pass hooks (`ProgramSet::family_batch`, `family_described`, `family_pipelines`, [h1-shaders.md](../../rewrites/native-render/h1-shaders.md)). A batch binds a uniform block (the maps' curves, the drawn layers, each layer's transforms, coefficient and bump flag), twelve maps (three per layer: white, grey 128, flat when absent; bindings 1 to 12), the blend map (white when absent; 13) and the page's four SH layers as one array texture of four layers (`h3::world::sh_texture`, binding 14, as retail's `lightprobe_texture_array`), or a 1 x 1 mean lit texel for a part with no page. That is 14 sampled textures a stage, under the 16 the device grants by default.
 
-One WGSL (`standard.wgsl`) draws the three families: the uniform's terrain flag turns the layer blend on, its halogram flag the halogram's arm, and its blend mode, Fresnel and edge fade slots the blended outputs. The frame group's binding 2 is the camera block, binding 3 the eye (`h3::world::eye_of`); the sorted pass writes the view and eye blocks (`H3World::view_write`) and reads the camera block the world pass wrote. One pipeline per family, blend mode and target formats.
+One WGSL (`standard.wgsl`) draws the three families: the uniform's terrain flag turns the layer blend on, its halogram flag the halogram's arm, and its blend mode, Fresnel and edge fade slots the blended outputs. The uniform block is 160 floats (`h3::world::BATCH_FLOATS`): the material's fields, the change colours at 112, the decal's fade at 128 and the atmosphere's seven constants at 132 (`ATMOSPHERE`, "The atmosphere"). The frame group's binding 2 is the camera block, binding 3 the eye (`h3::world::eye_of`), which the vertex stage reads for the atmosphere; the sorted pass writes the view and eye blocks (`H3World::view_write`) and reads the camera block the world pass wrote. One pipeline per family, blend mode and target formats.
 
 The maps' sampler (`h3::world::wrap_sampler`) is in the view group, one group per Texture Filtering row: its anisotropy is the row's clamp, 1 at Retail, as Halo 2's plain world fetches are raised.
 
@@ -457,13 +469,14 @@ Rolled up in [import.md](import.md), "What's left".
 
 - The disc tests have run only as a Python mirror of the code against the file, not as the Rust tests.
 - The string-id set table is from Assembly's retail description; only Guardian's names were checked.
-- The two interpolators the lighting pass multiplies and adds are read as fog from their use, not from the vertex shader.
+- The atmosphere's selection by the camera's cluster is taken as setting 0, which holds while no BSP has an atmosphere palette entry; the decal and water families draw none, and Halo 2 objects on a level under Halo 3's atmosphere are not fogged.
+- That the halogram's `rmdf` names the same shared vertex shaders as `rmsh` (its `o6` read as the extinction).
 - The fetch's gamma (**S**): that it follows each image's `curve`, the gamma-2 curve as `c * c` (Xenos fetches a piecewise-linear gamma), and `unknown` read as gamma 2.
 - The terrain's `detail_bump_m_<i>`: retail adds it to the layer's bump (both as fetched); the batch has no texture slot left for three more maps (16), so it is left out.
 - Exposure (**S**): the luminance feedback's start and its measure of Halo 2's LDR frame ("Exposure"); the law, the clamp, the scale, the weight map and the settings are retail's. No scripted exposure (the TLS block at `r13 + 0xe0`, zero on a multiplayer map as far as read). The output's `sqrt` follows `ldr_gamma2` into Halo 2's frame.
 - `disc_guardian_renders_through_the_standard_family` writes `diagnostics.txt` beside its pictures: each native material's family, `albedo_color`, blend map and layers (coefficient, bump, transforms), each map's curve and mean texel before and after it, the bundle's mean light, the exposure, the pack's size and the coverage by triangle area per option set.
 - Culling: Halo 3's cull mode per material is not read.
-- Blend (**S**): the blended alpha is written as if `g_exposure.w` were 1; separate alpha blending (0x2e44 bit 1) is taken as off; the sort key is Halo 2's (class 2, the bounds' centre), not Halo 3's own transparent sort, which is not traced. Glass and the halogram drop the fog interpolators as the standard family does.
+- Blend (**S**): the blended alpha is written as if `g_exposure.w` were 1; separate alpha blending (0x2e44 bit 1) is taken as off; the sort key is Halo 2's (class 2, the bounds' centre), not Halo 3's own transparent sort, which is not traced. Glass takes the atmosphere as the standard family does (slot 195), before its alpha scales the colour.
 - `g_alt_exposure`: the settings and the formula are retail's; a Guardian imported before the alt settings were read draws self-illumination at 1 until it is imported again.
 - To the screen (**S**): the LDR target's format and whether the hardware ungammas the composite's fetch are not traced; the composite is taken to read it linear (the depth-of-field variant squares it under `ldr_gamma2`, the plain one does not). The frame takes the curve's output as `sqrt`, as the LDR target under `ldr_gamma2`; retail's front buffer format and `gamma_correct`'s path (`c^(1/1.95)`) are not traced. The hue and saturation matrix is taken as the identity with no screen effect (its TLS block at `r13 + 0x21c` is not read). No bloom.
 - The alpha test's reference (**S**): in the render state, not the ucode; taken as 0.5.

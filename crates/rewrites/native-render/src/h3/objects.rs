@@ -220,24 +220,26 @@ pub fn map_frame(shader: &tags::h3_shader::Halo3Shader, rounds: Option<i32>) -> 
 }
 
 /// The level the parts draw in: the BSP's texture pack, its Halo 3
-/// lightmap bundle and the probes made from it. The world installs it when
-/// a BSP with Halo 3 materials loads ([`install_level`]).
+/// lightmap bundle, the probes made from it and the level's fog. The world
+/// installs it when a BSP with Halo 3 materials loads ([`install_level`]).
 pub struct Level {
     /// Raised by each install: the parts' material groups are made again.
     pub generation: u64,
     pub pack: Option<Arc<Pack>>,
     pub bundle: Option<Arc<Bundle>>,
     pub probes: Probes,
+    /// Whether an object part draws under its material's atmosphere
+    /// ([`atmosphere_of`]).
+    pub fog: world::LevelFog,
 }
 
 static LEVEL: RwLock<Option<Arc<Level>>> = RwLock::new(None);
 static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
-/// Installs the loaded BSP's level (its pack, bundle and probes), or
-/// removes it (`None`, a BSP with no Halo 3 material).
-pub fn install_level(pack: Option<Arc<Pack>>, bundle: Option<Arc<Bundle>>, probes: Probes) {
+/// Installs the loaded BSP's level (its pack, bundle, probes and fog).
+pub fn install_level(pack: Option<Arc<Pack>>, bundle: Option<Arc<Bundle>>, probes: Probes, fog: world::LevelFog) {
     let generation = GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    *LEVEL.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(Level { generation, pack, bundle, probes }));
+    *LEVEL.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(Level { generation, pack, bundle, probes, fog }));
 }
 
 /// Removes the installed level.
@@ -502,7 +504,8 @@ impl H3Objects {
     /// once) and the rest draw. `sky`: the parts are a sky's
     /// ([`SkyStage`]): their depth clamped to the far plane, each drawn
     /// with its material's blend mode under its material's atmosphere,
-    /// the opaque ones first.
+    /// the opaque ones first. An object part draws under its material's
+    /// atmosphere on a level that takes Halo 3's ([`atmosphere_of`]).
     #[allow(clippy::too_many_arguments)]
     pub fn encode(
         &mut self,
@@ -566,7 +569,7 @@ impl H3Objects {
             let material = self.material(queue, &look, level, &d.change_colours, map_frame(&look.shader, d.rounds));
             let palette = buffer(&self.device, "h3 object palette", wgpu::BufferUsages::STORAGE, bytemuck::cast_slice(&d.palette));
             let probe = buffer(&self.device, "h3 object probe", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&d.probe));
-            let atmosphere = atmosphere_of(&look.shader, sky);
+            let atmosphere = atmosphere_of(&look.shader, sky, level.map_or(world::LevelFog::Halo2, |l| l.fog));
             let atmosphere = buffer(&self.device, "h3 object atmosphere", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&atmosphere));
             let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("h3 object draw"),
@@ -692,12 +695,14 @@ pub fn sky_view(view: &ViewInputs) -> ViewInputs {
 }
 
 /// The atmosphere a part draws under: a sky part's, its material's
-/// (`Halo3Shader::atmosphere`); none otherwise, as the level's surfaces
-/// take Halo 2's fog instead.
-pub fn atmosphere_of(shader: &tags::h3_shader::Halo3Shader, sky: bool) -> tags::h3_shader::Atmosphere {
+/// (`Halo3Shader::atmosphere`) whatever the level's fog, as Halo 2's
+/// screen pass draws before the sky; an object part's as a level surface's
+/// ([`world::surface_atmosphere`]): its material's on a level that takes
+/// Halo 3's, none under Halo 2's authored fog, which fogs it instead.
+pub fn atmosphere_of(shader: &tags::h3_shader::Halo3Shader, sky: bool, fog: world::LevelFog) -> tags::h3_shader::Atmosphere {
     match shader.atmosphere {
         Some(a) if sky => a,
-        _ => tags::h3_shader::ATMOSPHERE_OFF,
+        _ => world::surface_atmosphere(shader, fog),
     }
 }
 
@@ -805,16 +810,23 @@ impl Stage for SkyStage {
 mod tests {
     use super::*;
 
-    /// A sky's parts draw under their material's atmosphere; an object's
-    /// never do (Halo 2's fog is theirs), nor a sky part whose material
-    /// has none.
+    /// A sky's parts draw under their material's atmosphere whatever the
+    /// level's fog; an object's only on a level that takes Halo 3's (Halo
+    /// 2's authored fog is theirs otherwise); a part whose material has
+    /// none draws none.
     #[test]
-    fn only_a_sky_part_draws_its_atmosphere() {
+    fn a_sky_part_draws_its_atmosphere_and_an_object_part_only_under_halo_3_s() {
+        use world::LevelFog::{Halo2, Halo3};
         let a: tags::h3_shader::Atmosphere = std::array::from_fn(|k| [k as f32; 4]);
         let s = tags::h3_shader::Halo3Shader { atmosphere: Some(a), ..Default::default() };
-        assert_eq!(atmosphere_of(&s, true), a);
-        assert_eq!(atmosphere_of(&s, false), tags::h3_shader::ATMOSPHERE_OFF);
-        assert_eq!(atmosphere_of(&tags::h3_shader::Halo3Shader::default(), true), tags::h3_shader::ATMOSPHERE_OFF);
+        assert_eq!(atmosphere_of(&s, true, Halo2), a);
+        assert_eq!(atmosphere_of(&s, true, Halo3), a);
+        assert_eq!(atmosphere_of(&s, false, Halo2), tags::h3_shader::ATMOSPHERE_OFF);
+        assert_eq!(atmosphere_of(&s, false, Halo3), a);
+        let none = tags::h3_shader::Halo3Shader::default();
+        for (sky, fog) in [(true, Halo2), (false, Halo3)] {
+            assert_eq!(atmosphere_of(&none, sky, fog), tags::h3_shader::ATMOSPHERE_OFF);
+        }
     }
 
     /// A sky part's depth is clamped to the far plane, its range kept; an

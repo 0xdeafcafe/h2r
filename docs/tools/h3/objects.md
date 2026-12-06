@@ -103,7 +103,7 @@ Simple lights are not drawn. The clouds' albedo options (`detail_blend`, `two_de
 
 ### The sky's atmosphere
 
-Halo 3 fogs a surface in its vertex shader from seven constants, `v_atmosphere_constant_0..5` (`c233`..`c238`) and `v_atmosphere_constant_extra` (`c15`), built from one or more `skya` settings. The stored shader carries them (`tags::h3_shader::Halo3Shader::atmosphere`, `h3convert::atmosphere::of`); only the sky stage draws them. The level keeps Halo 2's authored fog, though retail fogs the level geometry under setting 0 too (below).
+Halo 3 fogs a surface in its vertex shader from seven constants, `v_atmosphere_constant_0..5` (`c233`..`c238`) and `v_atmosphere_constant_extra` (`c15`), built from one or more `skya` settings. The stored shader carries them (`tags::h3_shader::Halo3Shader::atmosphere`, `h3convert::atmosphere::of`), every level and object material's as well as the sky's. The sky stage always draws them; the level's surfaces and object parts draw them only on a level whose content authors no Halo 2 fog ([materials.md](materials.md), "The atmosphere").
 
 | `shader_flags` (`0x82171968`) | Setting |
 |---|---|
@@ -125,7 +125,7 @@ The constants (`0x8216ca48`), g = `sun_phase_function`:
 | `c238` | `beta_p_theta_prefix` x (1 - g^2) | `rayleign_height_scale` |
 | `c15` | 2g | 2g |
 
-The vertex stage (glvs rigid `vertex_color_lighting`, slots 45 to 85; `h3::reference::atmosphere`, `object.wgsl` `h3_fog`):
+The vertex stage (glvs rigid `vertex_color_lighting`, slots 45 to 85, and world `static_per_pixel`, slots 15 to 60; `h3::reference::atmosphere`, `standard.wgsl` `h3_scatter`):
 
 ```text
 skip when c234.w < 0: extinction 1, inscatter 0
@@ -140,7 +140,7 @@ inscatter  = c234.rgb ((1 + cos^2) c237.rgb + |c15.x cos + c235.w|^-1.5 c238.rgb
 
 The Mie phase is the ucode's and the CPU's as traced, `(1 - g^2) |1 + g + 2g cos|^-1.5`, not Henyey-Greenstein's `(1 + g^2 - 2g cos)^-1.5`. `rayleigh_multiplier`, `mie_multiplier` and `de_saturation` are not read on this path.
 
-The authored `[fog]` is not seeded from `skya`. Retail draws the level's surfaces under setting 0 as well (`forest_base`, `haze_level`): the level geometry keeps the authored Halo 2 fog, a gap ([notes/2026-12-06-sky-evidence.md](notes/2026-12-06-sky-evidence.md), "The camera's setting"). Valhalla's sky haze at the horizon tends to `c234.rgb (c237.rgb + phase c238.rgb)`, about (0.69, 0.71, 1.08) before the exposure ([notes/2026-12-06-sky-evidence.md](notes/2026-12-06-sky-evidence.md)).
+The authored `[fog]` is not seeded from `skya`. Retail draws the level's surfaces under setting 0 as well (`forest_base`, `haze_level`; [notes/2026-12-06-sky-evidence.md](notes/2026-12-06-sky-evidence.md), "The camera's setting"): a level without `[fog]` draws them so, one with it keeps the authored Halo 2 fog ([scenario.md](scenario.md), "Fog and the structure"). Valhalla's sky haze at the horizon tends to `c234.rgb (c237.rgb + phase c238.rgb)`, about (0.69, 0.71, 1.08) before the exposure ([notes/2026-12-06-sky-evidence.md](notes/2026-12-06-sky-evidence.md)).
 
 ### Placements
 

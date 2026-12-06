@@ -659,9 +659,12 @@ pub struct Level<'a> {
     pub key: TagKey,
     /// The structure BSPs, in the scenario's order.
     pub bsps: &'a [BspRef],
-    /// The level's authored fog: atmosphere element 0, which every cluster
-    /// names.
-    pub fog: Fog,
+    /// The level's authored Halo 2 fog: atmosphere element 0, which every
+    /// cluster names ([`crate::structure::Converted::fogged`]); `None`
+    /// writes no atmosphere block, and the level's surfaces draw under
+    /// Halo 3's own atmosphere (docs/tools/h3/scenario.md, "Fog and the
+    /// structure").
+    pub fog: Option<Fog>,
     pub bases: &'a Bases,
     /// The Halo 2 collection of an item: the sandbox rows' Halo 2 tag, then
     /// the retail collection holding it alone.
@@ -1418,9 +1421,12 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
     put_block(&mut root, BSP_POINTS, BSP_POINT, points);
 
     let stem = src.path.rsplit('\\').next().unwrap_or(&src.path).to_ascii_lowercase();
-    let mut fog = Block::new(h1_assets::sky::atmosphere::element(&level.fog));
-    fog.string_id(h1_assets::sky::atmosphere::layout::NAME as u32, &format!("{stem}_authored_fog"));
-    put_block(&mut root, ATMOSPHERE, h1_assets::sky::atmosphere::LEN, vec![fog]);
+    let fog = level.fog.as_ref().map(|f| {
+        let mut fog = Block::new(h1_assets::sky::atmosphere::element(f));
+        fog.string_id(h1_assets::sky::atmosphere::layout::NAME as u32, &format!("{stem}_authored_fog"));
+        fog
+    });
+    put_block(&mut root, ATMOSPHERE, h1_assets::sky::atmosphere::LEN, fog.into_iter().collect());
 
     report.unmapped = misses.into_vec();
     Ok(Converted {

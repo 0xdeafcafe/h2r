@@ -85,7 +85,14 @@ const FUNCTION_BLOCK: u32 = WORLD + 0x9600;
 /// invert byte comes from.
 const BINK_BLOCK: u32 = WORLD + 0x9a00;
 const PROFILES: u32 = 0x0051_ea18;
-const BLOCK_POINTERS: [(u32, u32); 20] = [
+/// The HUD state block (`[0x00510c4c]`, the shown byte at `+0x1d2`) and the
+/// HUD flags block (`[0x00510c98]`, the help text's shown byte at `+1`), in
+/// the room after the bink block.
+const HUD_STATE_BLOCK: u32 = WORLD + 0x9a40;
+const HUD_FLAGS_BLOCK: u32 = WORLD + 0x9c40;
+const BLOCK_POINTERS: [(u32, u32); 22] = [
+    (0x0051_0c4c, HUD_STATE_BLOCK),
+    (0x0051_0c98, HUD_FLAGS_BLOCK),
     (0x004e_9194, BINK_BLOCK),
     (0x0051_07f4, FUNCTION_BLOCK),
     (0x0050_934c, RENDER_BLOCK),
@@ -129,6 +136,8 @@ fn blocks(m: &mut Shim<'_>) {
     }
     for (at, len) in [
         (HUD_BLOCK, 0x700u32),
+        (HUD_STATE_BLOCK, 0x1e4),
+        (HUD_FLAGS_BLOCK, 0x10),
         (CINEMATIC_BLOCK, 0x40),
         (CLOCK_BLOCK, 0x40),
         (FLASH_BLOCK, 0x10),
@@ -741,8 +750,8 @@ const CALL_ONLY: [u32; 18] = [
 /// then makes one guest call this harness's world cannot answer;
 /// `sim_script::natives::tests::hand_calls` checks each branch and call
 /// against the disassembly.
-const HAND_CALL_ONLY: [u32; 22] = [
-    0x002a_1120, 0x002a_1cc0, 0x002a_1f40, 0x002a_2870, 0x002a_2f80, 0x002a_3320, 0x002a_3390, 0x002a_3450,
+const HAND_CALL_ONLY: [u32; 23] = [
+    0x002a_1120, 0x002a_1cc0, 0x002a_1f40, 0x002a_2870, 0x002a_2f80, 0x002a_3320, 0x002a_3390, 0x002a_3450, 0x002a_3740,
     0x002a_3f60, 0x002a_5080, 0x002a_54a0, 0x002a_5cf0, 0x002a_5f10, 0x002a_5f60, 0x002a_63e0, 0x002a_6440,
     0x002a_64a0, 0x002a_6530, 0x002a_65a0, 0x002a_a520, 0x002a_b8c0, 0x002a_c2f0,
 ];
@@ -875,6 +884,13 @@ fn ported_cases(w: &World, game: (u32, u16, u8, u16), cases: &mut Vec<Case>) {
             add(0x002a_3ce0, &[unit], vec![(BODIES + 0x1fc, seat.to_le_bytes().to_vec())], game);
         }
     }
+    // unit_set_seat: the mode word goes at `+0x2c` past the signed offset the
+    // body's `+0x33e` short holds, for a live, a stale and a none handle.
+    for offset in [0x100u16, 0, 0xfff0] {
+        for unit in [w.objects[0], w.objects[0] ^ 0x0001_0000, u32::MAX] {
+            add(0x002a_41a0, &[unit, 0x1234_5678], vec![(BODIES + 0x33e, offset.to_le_bytes().to_vec())], game);
+        }
+    }
 
     // Players whose unit holds 1.0 in either float; the scene, flashlight and
     // event bytes.
@@ -974,6 +990,13 @@ fn ported_cases(w: &World, game: (u32, u16, u8, u16), cases: &mut Vec<Case>) {
         add(0x002a_9690, &[1, 2, 3, count], none(), game);
     }
     add(0x002a_a7f0, &[0x1234], none(), game);
+    for shown in [0u32, 1, 0x100, 0x101, 0xff] {
+        add(0x002a_a5e0, &[shown], none(), game);
+        add(0x002a_a640, &[shown], none(), game);
+    }
+    for x in [0.25f32, 0.0, -3.0, f32::NAN] {
+        add(0x002a_ac10, &[x.to_bits(), 1.0f32.to_bits(), (-x).to_bits()], none(), game);
+    }
     for degrees in [90.0f32, 0.0, -2.5, f32::NAN] {
         add(0x002a_ac70, &[degrees.to_bits(), 1.0f32.to_bits(), degrees.to_bits()], none(), game);
     }

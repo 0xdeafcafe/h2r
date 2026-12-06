@@ -1,0 +1,193 @@
+# Sketch to block-out, block-out to concepts, concept to look
+
+Status: Design. The implementation table names the existing pieces. The flow contracts, controls and tests below it are proposed.
+Code: `crates/apps/studio/src` (native Rust and Dear ImGui), `crates/tools/plan-gen`, `crates/tools/blockout-build`, `content/blockout/materials.yaml`.
+Switch: none.
+
+```text
+Owner's sketch   → agent reads a gridded sheet → owner approves the marks
+                 → plan-gen → inspect proposed brushes → Accept block-out
+Block-out        → pinned camera and surface passes → image source paints clay
+                 → compare paintings → owner chooses → Accept concept set
+Chosen paintings → measure visible regions → rank materials → optional agent edits
+                 → preview exact look patch → Accept look
+```
+
+Models read the sketch, paint a view or suggest a look. Studio owns coordinates, identity, ranking, validation and edits. The owner chooses and accepts in the native window. Only the sketch flow changes geometry.
+
+## Implementation boundary
+
+| Piece | Code and contract |
+|---|---|
+| Plan source | `api/plan.rs` and `app/blockout_plan.rs`. `plan.get {map?}` reads the saved plan. `plan.set {plan,map?}` writes it immediately and classifies tips as `makes`, `unsupported`, `unread`. `plan.check {plan?,map?}` runs the generator without saving. Success includes changed brush IDs, unsupported marks, unread marks and conflicts. A refusal names the problem. |
+| Plan proposal | `plan.generate {seed?,only?,map?}` returns an ID and ready/refused state. `plan.result {id?}` includes the receipt and build check for a ready proposal, with empty `renders`. `plan.accept {id}` checks the open map and block-out revision, writes through block-out undo and reports that the map build waits for `blockout.build`. The last accepted receipt lives in memory. `plan.discard {id}` drops the proposal. |
+| Plan drawing and generation | `viewport/blockout.rs::paint_plan` draws marks and labels. `plan-gen/src/generate.rs` makes cover and high ground from four axis-aligned corners, and a footpath ramp from two east/west endpoints. Height, dimensions and hundredth-unit precision must also validate. Tip classification alone does not establish buildability. |
+| Cameras and surfaces | `api/view.rs` takes colour snapshots, including `projection: "ortho"` with `axis` and `span`. `viewport/blockout_textured.rs` builds the textured preview. In `blockout-build/src/build.rs` the build knows the owner and normal of each emitted structure face, then emits geometry and material indices. A snapshot has no brush-role legend. |
+| Source document | `blockout-build/src/doc.rs` defines map, base, grid, materials and ordered brushes. `Brush.faces` maps **roles** to materials. A face uses its brush override, then the level default, with a wall fallback for ceilings and a dev fallback. The starter catalogue has three sets of eight picks. Its role descriptions are prose. |
+| Light | `content-kit/src/stage/layout.rs::Lights` has sun, fill, flat and dark fields. The block-out document rejects unknown fields. Per-map mood needs a schema, preview and build consumer. |
+| Image source | `imagegen.rs::ImageSource` takes a `GenRequest` with prompt, ordered reference paths, optional edit files, size and work directory. There is no request seed, quality or depth condition. Codex CLI attaches references. OpenAI sends references to its edits endpoint and selects a supported size from the requested aspect. Its configured model and quality are source settings. |
+| Image API | `api/image_gen.rs` accepts up to ten references on `image.generate`, a bitmap slot or a size, and optional review metadata. An ordinary start checks busy. `image.variations {bitmap,image?,n?}` starts 1–8 edits of a bitmap. It does not take a kept painting path. Image Accept handles slot edits and job provenance. |
+| Accounting and policy | `ai/jobs.rs` runs the separate AI job hub with cache, slots, budget and provenance. `ai/budget.rs` has approximate provider/model/tier prices, monthly caps and a spend ledger. Ordinary `image.generate` does not use this accounting. `ai/policy.rs` permits disc pixels for a cloud provider. Concepts need their own stricter input check. |
+| Cards and review | `api/reference.rs` implements list, read, check and capture. Brief assembly and approved-card review are designs in [visual-bible.md](visual-bible.md). `api/review.rs` handles image, screen and tag items. `review.add` requires kind, title and note. Both the socket's `review.resolve` and the panel can give a verdict. These flows need typed targets and owner-only resolution. |
+
+## Ownership and Accept
+
+| Owner | Holds | Lifetime |
+|---|---|---|
+| Studio draft for one package | Sketch bytes and calibration, editable plan, views, keep flags, choices and editable look | Local scratch. Editing, approving a read, generating, keeping, dropping and discarding write no package file. Discard drops only the draft. |
+| Job store | Pinned inputs, estimates, candidates, renders, reviews, job outcomes and spend | Local. Pin pending review inputs against eviction. After release, unkept images are eligible for cache eviction. Spend survives discard and undo. |
+| Map package, under `sources/<map>/` | Sources and outputs named in the current Accept preview | Durable. Kept artwork and pass PNGs travel via the package's Git LFS rules. Use package-relative paths in the manifest and sidecars. |
+
+The sketch, concept and look benches use a scoped agent session. Agents stage drafts, inspect results and request review. Studio binds the package, flow and revision to the review target. Only the window can approve, choose or accept.
+
+Exclude direct writers and verdict paths from this session, including raw `plan.set`, `plan.accept`, `image.apply`, `image.accept` and `review.resolve`. Enforce owner authority for these targets across all sockets, chat tools and generic action forwarding.
+
+Accept rechecks the proposal ID, open package, source and destination digests, including externally changed files, under one package edit lock. Stage new bytes with a recoverable transaction recording prior bytes or absence. Publish sources, outputs and receipt as one undo command.
+
+
+A failed or interrupted commit restores the prior state before reopen. Mark the review accepted only after publication. A repeated Accept returns the original receipt without another edit.
+
+Undo and redo restore the full file set and ownership receipt together, refresh the World and invalidate dependent proposals. A changed destination blocks replay and names the conflict.
+
+Discard, changes requested and stale proposals never publish.
+
+A revised draft gets a new review. A missing cached input requires recapture or regeneration.
+
+### Proposed API and review targets
+
+| Agent entry | Local result | Owner action |
+|---|---|---|
+| `plan.underlay {map,image,scale,origin,turn}`, `plan.sketch {draft,grid}`, `plan.draft {draft,plan}` | Calibrated sheet, staged marks and validation. `review.add` with proposed kind `plan_read` pins the draft digest. | Approve read or request corrections. |
+| `plan.generate {draft}`, `plan.result {id}` (extensions) | Ready or refused. Ready includes a top-view overlay and pinned `will_write`. Queue kind `blockout_proposal`. | Accept geometry or discard. |
+| `concept.estimate {draft,…}`, `concept.generate {estimate,request_id}`, `concept.result {set}`, `concept.cancel {set}` | The agent can recommend candidate IDs and leave a typed `concept_set` review. | Choose, review kept files and Accept set. |
+| `look.measure {set}`, `look.suggest {set}`, `look.draft {set,look}`, `look.generate {draft}`, `look.result {id}` | Queue kind `look_proposal` with the candidate digest and before/after renders. | Accept look or request changes. |
+
+Supply `title`, `note` and the typed target on each `review.add`. The agent can observe a verdict with `review.wait {id}`. An expired wait or changes requested leaves the draft unpublished.
+
+## Flow 1: sketch to block-out
+
+| In the Plan bench | Contract |
+|---|---|
+| Import and calibrate | Accept an owner's PNG or JPEG up to 4096 pixels per side. Decode into a bounded buffer, normalise orientation and stage a PNG. Two distinct in-bounds pixel centres and a positive finite length give world units per pixel. Anchor the lower-left centre at the chosen world origin, flip image Y, then rotate in quarter turns about that origin. Show a scale bar. |
+| Read | Proposed `plan.sketch {draft,grid}` returns a local sheet path, image digest and pixel-to-world transform. Label the grid in world units. An owner-requested agent read sends only this original sheet and returns typed marks to the draft. Sketch origin and read provenance belong to Studio's draft envelope. The plan parser rejects extra top-level fields. |
+| Correct | Overlay the marks on the same transform. Drag a rectangle for a region, click endpoints for a path, click for a point. Pick a tip, move a handle or delete a mark. Use the same mark operations for the API and gestures. Draft undo restores marks. First slice also works by editing the draft through the API. |
+| Check and approve | Run `plan.check` with the staged plan. List each omitted mark with its reason. Preserve ambiguous notes for the owner. The owner compares the sheet and marks, then approves their digest, including sketch, transform and plan. Studio identifies an imported read by its draft lineage. Removing optional agent metadata cannot waive approval. Any edit invalidates approval. |
+| Generate and inspect | Feed the approved staged value directly to `plan_gen::generate` with the current document and prior accepted receipt. Display the changed brushes over the sketch, the build check, conflicts, unsupported and unread marks. A refusal or failed candidate build check blocks Accept and leaves the marks editable. A hand-drawn draft skips read approval. |
+| Accept | Write `sketch.png`, `sketch.yaml` (transform and read digests), `plan.yaml`, `blockout.yaml` and the generation receipt together. Check both the approved read and the block-out revision. An unsupported-only read offers no geometry change. The owner sees precisely which files and brushes the proposal affects. |
+
+## Flow 2: block-out to concepts
+
+Open the accepted block-out at one owner-framed eye view. The complete board suggests three views, with the top view fitted to bounds and eye views taken from available starts or saved cameras. Missing starts leave editable camera slots. Each view pins its matrices, projection, near/far, raster dimensions, renderer version and source revision.
+
+| Local pass | Contract |
+|---|---|
+| Clay | Render the visible structure in neutral role colours with a plain background. Exclude retail textures, sky, decals, UI and labels. This pass is the sole image input. Send it through `ImageSource` with the concept framing instruction. Ordinary `compose_prompt` calls references style examples and asks to avoid copying the subject. |
+| ID + legend | At face emission retain `doc.brushes[f.owner].id` and the computed role for every drawn polygon. A cut cap takes the cutter's ID. Keep the pair through triangulation and batching. Rasterise with the same camera, coverage and depth test as clay. Integer IDs use nearest samples, with no blending or colour conversion. Background and unsupported geometry have reserved IDs. |
+| Depth and normals | The first board needs only clay and IDs. For registration refinements, save linear depth with its units and clip range, and normals with their coordinate space. Use silhouettes and depth/normal breaks for alignment checks. Missing coverage remains unknown. |
+
+**Steering.** Use original art direction informed only by Bungie-era Halo 1–3. Card evidence follows the visual bible's narrower capture rule, original Xbox Halo 2, and its cited public Bungie sources. Send approved, current card text and rules, bounded biome/mood/time text and the view constraint to preserve the clay composition. Send no retail picture, arbitrary path or unclassified input. Verify the staged clay digest and renderer recipe before dispatch. Refuse missing approved cards unless the request explicitly sets `unbriefed: true`. Show **Unbriefed** on the board and in provenance.
+
+**Generation.** Proposed `concept.estimate` and `concept.generate` take the same draft views, candidate count, source, applicable quality, cards and steering. Estimate freezes that request and reports total images, hits and new calls. Generate takes its digest and a request ID. Each cell has a distinct sample ID, so sibling candidates do not collapse into one cache hit. Reuse a completed sample only for identical source/model/configuration, prompt, image digests, size, brief and sample ID. Persist the returned bytes. Repeating a provider call need not reproduce them.
+
+| Limit | Board behaviour |
+|---|---|
+| Images | Default 3 views × 3 candidates = 9 per set. Above 9 requires owner `confirm` bound to this estimate. At most 6 views × 4 candidates = 24. Acquire a set slot before dispatch. A retry or “more like this” with new samples consumes the same allowance and needs a fresh estimate. |
+| Codex, default | Select `codex` explicitly for concepts, even when a Keychain API key exists. The general `source_from_env` can select OpenAI when it finds a key. Codex CLI uses the owner's ChatGPT sign-in and plan allowance. No per-image money, USD estimate, cap or ledger charge. On `GenError::Quota`, stop scheduling and show the allowance error. Switching to paid generation requires an explicit new request. |
+| OpenAI, opt-in | Paid API request using the owner's key. Pin the effective model (default `gpt-image-1`), size and explicit quality for both quote and dispatch. Include image input in the reservation for the effective configuration. The dated price table alone cannot guarantee a bill. Apply the 2 USD set estimate threshold only here. Over the threshold or monthly cap, show each exceeded limit and require the owner's confirmation. Refuse an unpriced configuration. Display estimates as estimates. |
+| Concurrent runs and faults | Dispatch one image at a time in the first slice. Reserve estimated paid spend against the set and shared monthly budget before sending. Count other in-flight reservations. Settle once per dispatch ID, with actual cost if known or a labelled estimate. Unknown billing after timeout or cancellation retains its reservation pending reconciliation. Verified hits make no provider call or charge. |
+
+`concept.result {set}` reports each cell as queued, running, ready, failed or cancelled, with its source and reason. Cancel stops queued dispatches and accounts for work already sent. Preserve completed cells on quota, missing sign-in or partial failure.
+
+
+Retrying the same request ID resumes its record. Ambiguous submissions require owner review before another charge.
+
+```text
+Concepts · quarry        Codex · ChatGPT allowance       3 views × 3
+View       Clay        Candidate 1       Candidate 2       Candidate 3
+red base   [source]    [painting] Keep   [painting] Key    quota
+                       Compare clay / painting · Show region outlines
+Kept 2     Key: red base / 2      Override: centre / 1     Accept set
+```
+
+Keep and Drop edit the review selection. Only the owner chooses one key and at most one override per other view. Choosing also marks the cell to keep. Dropping a chosen cell requires clearing or replacing the pick.
+
+**Accept set** publishes a manifest, the kept PNGs and provenance, and the chosen IDs atomically. Accepting a gallery without a key saves the set only. Starting a look requires an accepted key.
+
+```text
+concepts/chosen.yaml                  accepted set ID, key and override IDs
+concepts/<set>/set.yaml               revision, cameras, brief, steering, source,
+                                      output and pass digests, adherence version
+concepts/<set>/<view>/                clay, ID + legend, any additional passes used
+concepts/<set>/<view>/<sample>.png    kept painting and adjacent .prov.json
+```
+
+Store all passes needed to remeasure a kept view, once per view. Record origin, prompt, revised prompt when available, model, input/output digests and accounting basis.
+
+An old set remains viewable if the block-out changes. Measuring it against new geometry requires new passes and a new pick.
+
+## Flow 3: chosen concept to look
+
+A painted pixel has no brush ID. The ID buffer identifies the frontmost **source** surface at that pixel. Use a painting for regional evidence only where the source projection still fits it.
+
+| Step | Rule |
+|---|---|
+| Register | Compare the raw painting with its pinned clay canvas. Equal aspect allows one recorded uniform resize. A crop, letterbox, aspect mismatch or missing pass prevents automatic sampling. Show the outline overlay at the actual comparison scale. |
+| Score adherence | Extract structural contours from the source passes. Extract strong contours from the painting after fixed smoothing and non-maximum suppression. At a fixed comparison resolution, match nearby contours with compatible orientation in both directions. Report matched/source and matched/painting edge fractions and their harmonic mean. Freeze resolution, filters and pixel tolerance with the fixtures. Empty contours yield “insufficient evidence”. Texture and illumination can still fool this score. |
+| Qualify each region | Use the visible mask for one `(brush ID, role)`. Require the owner to confirm its outline until held-out fixtures establish the local false-match rate. Score its supported outline locally, erode the sampling mask by the match tolerance, and require minimum remaining samples and boundary coverage. Report coverage and reasons for every skip. A high frame score never promotes a failed local mask. Tiny, occluded, mixed or shifted regions abstain. An unregistered painting can guide mood by eye. |
+| Manual swatch | For a shifted painting, the owner can pair a swatch polygon drawn on the art with a slot picked on clay. Store both digests, painting coordinates and slot. Label the correspondence manual. Fully occluded slots are unavailable. |
+| Rank | Measure a colour histogram over qualified interior pixels. Compare with starter swatches rendered locally under the same preview light using the share-weighted mean nearest-swatch distance in Oklab, averaged in both directions. Use fixed histogram bins and material ID as the tie-break. Filter by resolvable shader and a curated role-to-pick list. Skip missing swatches. Lit colours are evidence for a shortlist, never a recovered base texture. |
+| Combine picks | Pool qualified key-view samples by role for the proposed level defaults. Record the contributing brush IDs and pixel counts. The key supplies the mood. Show every brush inheriting a changed default, including unseen brushes and ceilings inheriting walls. Secondary picks supply overrides only for brush-role regions they see and qualify. Two secondary views disagreeing on a region leave it pending for owner selection. A group is a display grouping only. |
+| Scope a change | The writable address is a whole brush role. Carry a face ordinal within the pinned build alongside each ID. Compare visible ordinals with the complete affected-face list, including ceiling fallback. Highlight all faces the edit affects. If a secondary view sees only part of that role and the patch would also repaint hidden faces, withhold the override. A region with no separable write address is reported, never expanded to a whole group. |
+| Refine | Proposed `look.measure {set}` returns ranked candidates, coverage and skips. `look.suggest {set}` returns a deterministic draft. An agent may refine materials, propose sun/fill values or leave prop/bitmap notes. Cite the chosen view, region and reason for each change outside the shortlist. |
+
+```yaml
+# Staged look.yaml fragment. Each row resolves against the pinned source.
+defaults: {floor: starter/forerunner_floor}
+overrides:
+  - {brush: b14, role: wall, material: starter/human_concrete, view: red-base}
+suggestions:
+  - {brush: b14, note: "Stack crates at the ramp foot"}
+```
+
+**Proposal.** Validate the draft against the chosen manifest, source document and local material inventory. Apply a typed patch to a copy. The first slice allows level `materials` and brush `faces` only. Compare the remaining document values, including brush order and geometry, for exact equality. Build-check the candidate. A missing brush, impossible role, unresolved material or invalid source refuses the patch by row.
+
+**Hand edits.** Compare current values with the last accepted receipt per address, including absent entries. On first use, preserve explicit authored values. Later, preserve changed or deleted values as conflicts. Show the effective before/after for inherited roles too. Suppress a default or wall fallback change that would override a protected effective value. A conflict stays in the receipt and out of the patch.
+
+**Review.** Proposed `look.generate {draft}` and `look.result {id}` expose the exact patch, conflicts, skipped regions, impacted faces and file list. Draw original, candidate and painting from the pinned camera with a wipe. Changing a material in the bench regenerates and invalidates the prior review. Accept writes the reviewed `look.yaml`, patched `blockout.yaml` and per-address receipt as one package undo step. Draft preview refreshes immediately. Building the playable map remains a separate action.
+
+**Mood and suggestions.** Show the key painting's mood alongside the first material proposal. Promote sun and fill to writable fields only when both preview and build consume the same validated values and preserve template flat/dark. Validate finite linear colours, direction and power. Sky and fog remain suggestions pending a verified build path. Starting a suggested bitmap job requires a separate spend decision and a review that names its target slot. Prop suggestions identify a location. Neither places content on look Accept.
+
+## Slices and proof
+
+| Slice | Smallest usable result | Acceptance fixtures |
+|---|---|---|
+| Sketch read | One calibrated underlay, staged plan, editable marks, review over the sketch and a transactional block-out Accept | Round-trip pixel centres at each rotation, invalid/oversize image and zero scale. Check a known rectangle and ramp against hand annotations. Preserve an unread point. Editing scale or marks revokes approval. Follow with direct manipulation handles. |
+| One painting | One pinned eye view and its passes, one Codex candidate, comparison, owner Choose and Accept | Fake source asserts exact clay input and brief rules. Check explicit unbriefed opt-in, quota, partial results, Keychain key present with Codex selected, LFS rules, missing cache and reopen from accepted files. Expand to the full board and OpenAI with budget tests. |
+| Spend | Nine cells by default, hard count bound, OpenAI estimate and reservations | 9/10/24/25 cells, changed quote, unpriced model, cache hits, duplicate dispatch, two sets near the monthly cap, cancel during a paid call, restart with unknown billing. No Codex ledger entries or automatic paid fallback. |
+| Material look | One accepted key, pinned passes, one qualified brush role, ranked picks and a reviewable material patch | Shared-material adjacent brushes, cut-owned faces, occlusion, two walls of one brush, bad aspect, drift in one region of a good frame, flat and texture-heavy paintings. Test a manual swatch on a shifted image, exact patch and stability on repeated input, preserve a hand edit after reopen, test per-view disagreement and hidden impacts before enabling overrides. |
+| Review and recovery across flows | Package transactions and owner-only dispatch are dependencies of each publishing slice | Agent attempts direct and indirect approval/Accept. Switch maps or edit a source externally between review and Accept. Inject failure after each file write, reopen and retry. Double-click Accept. Undo/redo restores bytes and receipt. Discard and every failed precondition leave package bytes intact. |
+| Lighting | Sun and fill work in the candidate preview and built map | Same camera under two light settings, default map matches template, invalid values refused. Enable further mood fields individually once they round-trip. |
+
+## Decisions
+
+| Decision | Owner direction |
+|---|---|
+| 1. Composition | Use the clay pass as edit input and measure adherence. Add a depth-conditioned provider when, on a frozen set of held-out paintings the owner has labelled by `(brush ID, role)`, more than 5 % of the regions that pass the local check carry a wrong brush-role match, or any one of them puts a wall's material on a floor or a floor's on a wall. Failed alignments and scoreless returned paintings count as wrong. Report the median adherence beside the count; it does not decide. |
+| 2. Choice | One key sets mood and default materials. Other views override only the qualified regions they see. |
+| 3. No approved card | Require explicit `unbriefed: true` and label the board. The Bungie-era Halo 1–3 reference restriction still applies. |
+| 4. Cost | Codex by default, 3 views × 3 paintings. More than nine requires confirmation. Only explicit OpenAI runs use the USD set threshold and monthly spend ledger. |
+| 5. Storage | Kept concepts go in the package through Git LFS on Accept. Unkept paintings stay in the cache. |
+| Other proposed picks | The skill agent refines the look. An owner-approved read gates sketch generation. Props remain suggestions. |
+
+## Not verified
+
+- Whether painting contours predict correct brush-role correspondence. Calibrate frame and local thresholds on labelled aligned, shifted, occluded and textured examples. Test on held-out views. Until the local check rejects misleading matches reliably, require owner confirmation of the overlay for each measured region.
+- Whether the swatch distance ranks plausible materials across lighting conditions. Compare shortlists with owner picks under neutral and dusk lighting. Leave a region unassigned when evidence is weak.
+- Whether a top view makes a useful painting and whether sky/fog can round-trip through a fresh map. Compare the top view with an eye view. Verify sky/fog in a built map before offering either as a write.
+
+## Related
+
+- [Block-out tools, data and generator](blockout.md)
+- [Visual bible and brief assembly](visual-bible.md)
+- [Studio media and review API](agent-api/agent-api-media.md)
+- [Bitmap authoring](pixels.md)
