@@ -755,7 +755,7 @@ pub fn install_model(
             name: item().region().to_owned(),
             collision: -1,
             physics: -1,
-            permutations: vec![(item().region().to_owned(), -1, -1)],
+            permutations: vec![h1objects::rebuild::Permutation { name: item().region().to_owned(), collision: -1, physics: -1, not_random: false }],
         }],
         materials: vec![material],
     })

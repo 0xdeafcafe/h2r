@@ -113,7 +113,7 @@ pub fn hlmt(
             name: crate::blockout::data::data().region.as_str().to_owned(),
             collision: 0,
             physics: 0,
-            permutations: vec![(crate::blockout::data::data().region.as_str().to_owned(), 0, 0)],
+            permutations: vec![h1objects::rebuild::Permutation { name: crate::blockout::data::data().region.as_str().to_owned(), collision: 0, physics: 0, not_random: false }],
         }],
         materials: vec![material],
     })

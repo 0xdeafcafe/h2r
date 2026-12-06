@@ -272,7 +272,7 @@ pub(crate) fn anim_map(link: bool) -> Vec<u8> {
             name: "one".into(),
             collision: -1,
             physics: -1,
-            permutations: vec![("base".into(), -1, -1)],
+            permutations: vec![h1objects::rebuild::Permutation { name: "base".into(), collision: -1, physics: -1, not_random: false }],
         }],
         materials: vec![h1objects::rebuild::ModelMaterial {
             name: "soft_organic_flesh".into(),
