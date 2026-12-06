@@ -100,10 +100,12 @@ pub enum Kind {
     Tag,
     /// A reference card of the art bible (`app::reference`).
     Reference,
+    /// A concept set (`app::concepts`): only the owner's Accept publishes it.
+    ConceptSet,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 4] = [Kind::Image, Kind::Screen, Kind::Tag, Kind::Reference];
+    pub const ALL: [Kind; 5] = [Kind::Image, Kind::Screen, Kind::Tag, Kind::Reference, Kind::ConceptSet];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -111,6 +113,7 @@ impl Kind {
             Kind::Screen => "screen",
             Kind::Tag => "tag",
             Kind::Reference => "reference",
+            Kind::ConceptSet => "concept_set",
         }
     }
 
@@ -125,6 +128,7 @@ impl Kind {
             Kind::Screen => "{screen, state?} or {retail, sample?}",
             Kind::Tag => "{tag}",
             Kind::Reference => "{card}",
+            Kind::ConceptSet => "{concept_set}",
         }
     }
 }
@@ -141,6 +145,8 @@ pub enum Target {
     Tag(String),
     /// A reference card of the art bible, by id.
     Card(String),
+    /// A concept set, by id (`concept.generate`'s `set`).
+    ConceptSet(String),
 }
 
 impl Target {
@@ -150,6 +156,7 @@ impl Target {
             Target::Screen(_) => Kind::Screen,
             Target::Tag(_) => Kind::Tag,
             Target::Card(_) => Kind::Reference,
+            Target::ConceptSet(_) => Kind::ConceptSet,
         }
     }
 
@@ -166,6 +173,7 @@ impl Target {
             }) => json!({"retail": tag, "sample": s}),
             Target::Tag(tag) => json!({"tag": tag}),
             Target::Card(card) => json!({"card": card}),
+            Target::ConceptSet(set) => json!({"concept_set": set}),
         }
     }
 
@@ -226,6 +234,9 @@ impl Target {
         if let Some(card) = text("card") {
             return Ok(Target::Card(card.to_owned()));
         }
+        if let Some(set) = text("concept_set") {
+            return Ok(Target::ConceptSet(set.to_owned()));
+        }
         if let Some(tag) = text("tag") {
             if checked && !tag.contains(':') {
                 return Err(format!("target: tag is <group>:<path>, not {tag:?}"));
@@ -247,6 +258,7 @@ impl Target {
             }) => format!("{tag} ({s})"),
             Target::Tag(tag) => tag.clone(),
             Target::Card(card) => card.clone(),
+            Target::ConceptSet(set) => format!("concept set {set}"),
         }
     }
 }
@@ -630,6 +642,11 @@ impl App {
                 ));
             }
         }
+        if let Some(Target::ConceptSet(set)) = &target
+            && self.concepts.set(set).is_none()
+        {
+            return Err(format!("target: no concept set {set:?} in this session (concept.generate answers one)"));
+        }
         match &target {
             Some(t) if t.kind() != kind => {
                 return Err(format!(
@@ -762,6 +779,20 @@ impl App {
                 self.reference_set_state(card, to)?;
                 moved = Some(format!("card {card} is {}", to.id()));
             }
+        }
+        // A concept set is published by the owner's Accept alone; the
+        // other verdicts publish nothing.
+        if let Some(Target::ConceptSet(set)) = &item.target
+            && verdict == State::Accepted
+        {
+            if !owner {
+                return Err("only the owner accepts a concept set: Accept it in the Review panel".to_owned());
+            }
+            let receipt = self.concept_accept(set)?;
+            moved = Some(format!(
+                "concept set {set} is in the package ({} files)",
+                receipt["written"].as_array().map_or(0, Vec::len)
+            ));
         }
         let live = |app: &App, c: &Candidate| c.job.filter(|j| app.imagegen.job(*j).is_some());
         let done = match (verdict, &item.image) {
@@ -909,6 +940,8 @@ impl App {
                 self.dispatch(Action::UiPick(pick.clone()));
             }
             Some(Target::Card(card)) => self.reference_open(card),
+            // The panel itself shows the set: clay beside each painting.
+            Some(Target::ConceptSet(_)) => {}
             Some(Target::Tag(text)) => {
                 self.sync_tags();
                 if tag_api::find_tag(&self.tags, text).is_none() {

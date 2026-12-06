@@ -241,6 +241,7 @@ candidate, prompt, created_unix, seq}`. `kind` and `target` go together:
 | `screen` | `{screen, state?}` (one of `ui.screens`' screens) or `{retail, sample?}` | the screen in the UI Screens tool, the picture `ui.render` writes |
 | `tag` | `{tag}`, `<group>:<path>` | the tag in its editor |
 | `reference` | `{card}`, a card id of the art bible; the card must be `proposed` | the card page (`reference:<id>`) in the frame: evidence, measured values, rules |
+| `concept_set` | `{concept_set}`, a set of this session ([Concepts](#concepts)) | the clay beside each painting, with the owner's Key, Keep and Drop |
 
 `image_job` (kind `image`) makes an `image.generate` job's picture the
 item's candidate. `target` may then be null: the job's slot is the
@@ -268,6 +269,11 @@ under `content/reference/` ([visual-bible.md](../visual-bible.md#review-and-appr
 | `changes_asked` | `measured`, the comment kept on the item |
 | `discarded` | `retired` |
 
+A `concept_set` item's `accepted` is the owner's Accept in the Review
+panel: it writes the set into the package ([Concepts](#concepts)). An
+agent's `review.resolve` accepting it is `REFUSED`; `changes_asked` and
+`discarded` write nothing.
+
 An accepted or discarded item takes no other verdict (`REFUSED`). A
 candidate still being generated cannot be accepted (`REFUSED`).
 
@@ -293,6 +299,45 @@ h2 studio review.list '{"state":"changes_asked"}'
 ```
 
 Tested by `crates/apps/studio/src/api/tests/review_tests.rs`.
+
+## Concepts
+
+`concept.*` paints the block-out: one pinned eye view's clay pass goes to
+Codex as the edit input, and the paintings come back beside it
+(`crates/apps/studio/src/api/concepts.rs`, `src/app/concepts.rs`;
+[concepts.md](../concepts.md#one-painting)). The socket estimates,
+starts, reads and cancels. Choosing the key and Accept are the owner's,
+in the Review panel on a `concept_set` item.
+
+| Method | Params | Answers |
+|---|---|---|
+| `concept.estimate` | `map?`, `view?` `{eye, look \| forward, fov?, width?, height?}`, `candidates?` (1), `source?` (`codex`), `brief?` or `unbriefed: true`, `steering?` `{biome?, mood?, time?}`, `confirm?` | `{estimate, revision, view, passes: {clay, id, legend, mask}, source, accounting, usd: null, images, hits, calls, brief, unbriefed, prompt, size, samples}` |
+| `concept.generate` | `estimate`, `request_id` | `{set, state, cells, resumed}` |
+| `concept.result` | `set`, `map?` | `{set, state, from, source, brief, unbriefed, view, key, cells, receipt}` |
+| `concept.cancel` | `set` | `{set, cancelled, sent, state}` |
+
+| Refusal | When |
+|---|---|
+| `REFUSED`, `data.error` `concept.unbriefed` | no `brief` and no `unbriefed: true` |
+| `REFUSED` | a brief with a proposed card, or cut from another cards index; `source: "openai"` (the spend slice is not built); a changed block-out or a missing staged pass at generate |
+| `REFUSED`, `data.error` `concept.confirm` | more than 9 images without `confirm` |
+| `INVALID_PARAMS` | more than 24 images, both `brief` and `unbriefed`, an unknown estimate or set |
+
+A cell is `queued`, `running`, `ready`, `failed` (with `reason` and
+`error`: `quota`, `unauthenticated`, ...) or `cancelled`, with `hit`,
+`sent`, `kept`, `key`, and when ready its `painting`, `sha256` and
+`adherence`. A set is `running`, `ready`, `partial`, `failed`,
+`cancelled` or `accepted`. A set accepted in an earlier session reads
+back with `map`: `from` is `package` and each file says `verified`.
+
+```sh
+h2 studio concept.estimate '{"map":"quarry","view":{"eye":[0,-12,3],"look":[0,0,1]},"unbriefed":true,"steering":{"mood":"overcast dusk"}}'
+h2 studio concept.generate '{"estimate":"<estimate>","request_id":"quarry-1"}'
+h2 studio concept.result '{"set":"<set>"}'
+h2 studio review.add '{"kind":"concept_set","title":"Quarry concepts","note":"s1 keeps the outline best","target":{"concept_set":"<set>"}}'
+```
+
+Tested by `crates/apps/studio/src/api/tests/concepts_tests.rs`.
 
 ## Reference cards
 

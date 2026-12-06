@@ -95,6 +95,83 @@ pub struct Preview {
 struct Step {
     doc: Document,
     what: String,
+    /// Package files the step wrote beside the document (a concept set's
+    /// Accept, `app::concepts`): undo puts each back as it was, redo
+    /// writes it again.
+    files: Vec<FileChange>,
+}
+
+/// One package file a block-out step wrote: its bytes before (`None`: it
+/// was not there) and after.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FileChange {
+    pub path: PathBuf,
+    pub before: Option<Vec<u8>>,
+    pub after: Option<Vec<u8>>,
+}
+
+impl FileChange {
+    /// What the file should hold now for the step to be undone (`undo`)
+    /// or redone; another content is a conflict that blocks it.
+    fn expected(&self, undo: bool) -> Option<&[u8]> {
+        if undo { self.after.as_deref() } else { self.before.as_deref() }
+    }
+
+    /// Writes the other side: `before` for undo, `after` for redo; a side
+    /// that is `None` removes the file and the directories it leaves empty.
+    pub fn put(&self, undo: bool) -> Result<(), String> {
+        let want = if undo { &self.before } else { &self.after };
+        put_file(&self.path, want.as_deref())
+    }
+}
+
+/// Writes `bytes` to `path` through a file beside it and a rename, or
+/// removes `path` (and the directories that leaves empty) for `None`.
+pub fn put_file(path: &std::path::Path, bytes: Option<&[u8]>) -> Result<(), String> {
+    match bytes {
+        Some(b) => {
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+            }
+            let mut tmp = path.as_os_str().to_owned();
+            tmp.push(".studio-tmp");
+            let tmp = PathBuf::from(tmp);
+            std::fs::write(&tmp, b).map_err(|e| format!("{}: {e}", tmp.display()))?;
+            std::fs::rename(&tmp, path).map_err(|e| format!("{}: {e}", path.display()))
+        }
+        None => {
+            match std::fs::remove_file(path) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(format!("{}: {e}", path.display())),
+            }
+            // remove_dir refuses a directory that still holds anything.
+            let mut dir = path.parent();
+            while let Some(d) = dir {
+                if std::fs::remove_dir(d).is_err() {
+                    break;
+                }
+                dir = d.parent();
+            }
+            Ok(())
+        }
+    }
+}
+
+/// Checks `files` hold what the step left (`undo`) or what it found
+/// (redo): a file changed since names the conflict.
+fn check_files(files: &[FileChange], undo: bool) -> Result<(), String> {
+    for f in files {
+        let now = std::fs::read(&f.path).ok();
+        if now.as_deref() != f.expected(undo) {
+            return Err(format!(
+                "{} changed since; {} would overwrite it: put it back first",
+                f.path.display(),
+                if undo { "undo" } else { "redo" }
+            ));
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug)]
@@ -233,10 +310,21 @@ impl Blockout {
         std::fs::write(&o.path, &text).map_err(|e| format!("{}: {e}", o.path.display()))?;
         let before = std::mem::replace(&mut o.doc, doc);
         let (was, now) = (before.clone(), o.doc.clone());
-        o.undo.push(Step { doc: before, what });
+        o.undo.push(Step { doc: before, what, files: Vec::new() });
         o.redo.clear();
         o.saved = text;
         self.rebuilt_for_game(was, now);
+        Ok(())
+    }
+
+    /// Records package files already written (`files`, each with what it
+    /// held before) as one undo step called `what`, the document unchanged.
+    pub fn commit_files(&mut self, files: Vec<FileChange>, what: String) -> Result<(), String> {
+        let Some(o) = self.open.as_mut() else {
+            return Err("no block-out document is open".into());
+        };
+        o.undo.push(Step { doc: o.doc.clone(), what, files });
+        o.redo.clear();
         Ok(())
     }
 
@@ -247,12 +335,16 @@ impl Blockout {
             return Ok(None);
         };
         let target = (if undo { o.undo.last() } else { o.redo.last() })
-            .map(|s| (s.doc.clone(), s.what.clone()));
-        let Some((doc, what)) = target else {
+            .map(|s| (s.doc.clone(), s.what.clone(), s.files.clone()));
+        let Some((doc, what, files)) = target else {
             return Ok(None);
         };
+        check_files(&files, undo)?;
         let text = doc.to_yaml().map_err(|e| e.to_string())?;
         std::fs::write(&o.path, &text).map_err(|e| format!("{}: {e}", o.path.display()))?;
+        for f in &files {
+            f.put(undo)?;
+        }
         if undo {
             o.undo.pop();
         } else {
@@ -260,7 +352,7 @@ impl Blockout {
         }
         let now = std::mem::replace(&mut o.doc, doc);
         let (was, after) = (now.clone(), o.doc.clone());
-        let step = Step { doc: now, what: what.clone() };
+        let step = Step { doc: now, what: what.clone(), files };
         if undo {
             o.redo.push(step);
         } else {
@@ -274,7 +366,10 @@ impl Blockout {
         if gone {
             self.selected = None;
         }
-        self.rebuilt_for_game(was, after);
+        // A step of package files alone leaves the document as it was.
+        if was != after {
+            self.rebuilt_for_game(was, after);
+        }
         Ok(Some(what))
     }
 

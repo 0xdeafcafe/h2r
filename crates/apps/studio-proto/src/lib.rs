@@ -542,6 +542,11 @@ pub mod method {
     pub const PLAN_RESULT: &str = "plan.result";
     pub const PLAN_ACCEPT: &str = "plan.accept";
     pub const PLAN_DISCARD: &str = "plan.discard";
+    // Block-out to concepts (docs/apps/studio/concepts.md, "Flow 2"; api/concepts.rs).
+    pub const CONCEPT_ESTIMATE: &str = "concept.estimate";
+    pub const CONCEPT_GENERATE: &str = "concept.generate";
+    pub const CONCEPT_RESULT: &str = "concept.result";
+    pub const CONCEPT_CANCEL: &str = "concept.cancel";
     // Picking a BSP area (docs/tools/mesh-edit/modeling.md, "Picking an area").
     pub const AREA_LIST: &str = "area.list";
     pub const AREA_SELECT: &str = "area.select";

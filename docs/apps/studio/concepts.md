@@ -1,7 +1,7 @@
 # Sketch to block-out, block-out to concepts, concept to look
 
-Status: Design. The implementation table names the existing pieces. The flow contracts, controls and tests below it are proposed.
-Code: `crates/apps/studio/src` (native Rust and Dear ImGui), `crates/tools/plan-gen`, `crates/tools/blockout-build`, `content/blockout/materials.yaml`.
+Status: Design, with the One painting slice built ([One painting](#one-painting)). The implementation table names the existing pieces. The other flow contracts, controls and tests are proposed.
+Code: `crates/apps/studio/src` (native Rust and Dear ImGui; `concepts.rs`, `app/concepts.rs`, `api/concepts.rs`, `ui/concepts.rs`), `crates/tools/plan-gen`, `crates/tools/blockout-build`, `content/blockout/materials.yaml`.
 Switch: none.
 
 ```text
@@ -22,7 +22,7 @@ Models read the sketch, paint a view or suggest a look. Studio owns coordinates,
 | Plan source | `api/plan.rs` and `app/blockout_plan.rs`. `plan.get {map?}` reads the saved plan. `plan.set {plan,map?}` writes it immediately and classifies tips as `makes`, `unsupported`, `unread`. `plan.check {plan?,map?}` runs the generator without saving. Success includes changed brush IDs, unsupported marks, unread marks and conflicts. A refusal names the problem. |
 | Plan proposal | `plan.generate {seed?,only?,map?}` returns an ID and ready/refused state. `plan.result {id?}` includes the receipt and build check for a ready proposal, with empty `renders`. `plan.accept {id}` checks the open map and block-out revision, writes through block-out undo and reports that the map build waits for `blockout.build`. The last accepted receipt lives in memory. `plan.discard {id}` drops the proposal. |
 | Plan drawing and generation | `viewport/blockout.rs::paint_plan` draws marks and labels. `plan-gen/src/generate.rs` makes cover and high ground from four axis-aligned corners, and a footpath ramp from two east/west endpoints. Height, dimensions and hundredth-unit precision must also validate. Tip classification alone does not establish buildability. |
-| Cameras and surfaces | `api/view.rs` takes colour snapshots, including `projection: "ortho"` with `axis` and `span`. `viewport/blockout_textured.rs` builds the textured preview. In `blockout-build/src/build.rs` the build knows the owner and normal of each emitted structure face, then emits geometry and material indices. A snapshot has no brush-role legend. |
+| Cameras and surfaces | `api/view.rs` takes colour snapshots, including `projection: "ortho"` with `axis` and `span`. `viewport/blockout_textured.rs` builds the textured preview. In `blockout-build/src/build.rs` the build emits geometry, material indices and each drawn face's owner and role (`Built::owners`; a cut's cap is the cutter's). A snapshot has no brush-role legend; the concept passes (`concepts/passes.rs`) have one. |
 | Source document | `blockout-build/src/doc.rs` defines map, base, grid, materials and ordered brushes. `Brush.faces` maps **roles** to materials. A face uses its brush override, then the level default, with a wall fallback for ceilings and a dev fallback. The starter catalogue has three sets of eight picks. Its role descriptions are prose. |
 | Light | `content-kit/src/stage/layout.rs::Lights` has sun, fill, flat and dark fields. The block-out document rejects unknown fields. Per-map mood needs a schema, preview and build consumer. |
 | Image source | `imagegen.rs::ImageSource` takes a `GenRequest` with prompt, ordered reference paths, optional edit files, size and work directory. There is no request seed, quality or depth condition. Codex CLI attaches references. OpenAI sends references to its edits endpoint and selects a supported size from the requested aspect. Its configured model and quality are source settings. |
@@ -59,7 +59,7 @@ A revised draft gets a new review. A missing cached input requires recapture or 
 |---|---|---|
 | `plan.underlay {map,image,scale,origin,turn}`, `plan.sketch {draft,grid}`, `plan.draft {draft,plan}` | Calibrated sheet, staged marks and validation. `review.add` with proposed kind `plan_read` pins the draft digest. | Approve read or request corrections. |
 | `plan.generate {draft}`, `plan.result {id}` (extensions) | Ready or refused. Ready includes a top-view overlay and pinned `will_write`. Queue kind `blockout_proposal`. | Accept geometry or discard. |
-| `concept.estimate {draft,…}`, `concept.generate {estimate,request_id}`, `concept.result {set}`, `concept.cancel {set}` | The agent can recommend candidate IDs and leave a typed `concept_set` review. | Choose, review kept files and Accept set. |
+| `concept.estimate {map?,view?,…}`, `concept.generate {estimate,request_id}`, `concept.result {set}`, `concept.cancel {set}` (built for one view, [One painting](#one-painting)) | The agent can recommend candidate IDs and leave a typed `concept_set` review. | Choose, review kept files and Accept set. |
 | `look.measure {set}`, `look.suggest {set}`, `look.draft {set,look}`, `look.generate {draft}`, `look.result {id}` | Queue kind `look_proposal` with the candidate digest and before/after renders. | Accept look or request changes. |
 
 Supply `title`, `note` and the typed target on each `review.add`. The agent can observe a verdict with `review.wait {id}`. An expired wait or changes requested leaves the draft unpublished.
@@ -156,6 +156,40 @@ suggestions:
 **Review.** Proposed `look.generate {draft}` and `look.result {id}` expose the exact patch, conflicts, skipped regions, impacted faces and file list. Draw original, candidate and painting from the pinned camera with a wipe. Changing a material in the bench regenerates and invalidates the prior review. Accept writes the reviewed `look.yaml`, patched `blockout.yaml` and per-address receipt as one package undo step. Draft preview refreshes immediately. Building the playable map remains a separate action.
 
 **Mood and suggestions.** Show the key painting's mood alongside the first material proposal. Promote sun and fill to writable fields only when both preview and build consume the same validated values and preserve template flat/dark. Validate finite linear colours, direction and power. Sky and fog remain suggestions pending a verified build path. Starting a suggested bitmap job requires a separate spend decision and a review that names its target slot. Prop suggestions identify a location. Neither places content on look Accept.
+
+## One painting
+
+The built slice of Flow 2: one pinned eye view of the followed block-out, `n` Codex candidates of its clay, the comparison, and the owner's Choose and Accept.
+
+```text
+concept.estimate → passes drawn and staged, request frozen (digest)
+concept.generate → cells painted on a thread: cache hit or one source call each
+concept.result   → cells, paintings, adherence; read back from the package after Accept
+Review panel     → clay beside each painting · Key · Keep/Drop · Accept (owner only)
+Accept           → package files + .gitattributes rule, one block-out undo step
+```
+
+| Piece | Code and contract |
+|---|---|
+| Passes | `concepts/passes.rs` draws clay and ID on the CPU from the build's faces and owners with one camera, coverage and depth test (`RECIPE` pins it). Clay: four role greys under one fixed light, plain background. ID: `id = brush index × 4 + role + 1`, `0` background, stored as RGB; `legend.json` names each ID drawn. The view is `{eye, look | forward, fov, width, height}` (default 768×512, 60°), else the World's perspective camera. |
+| Request | `concepts.rs`. The clay is the edit input with a fully editable mask; `references` is empty. The prompt is the brief's text, else the `Unbriefed` line, then `FRAMING` (keep the composition, Bungie-era Halo 1–3 only, no text), then steering (`biome`, `mood`, `time`, 200 characters each, refused when `reference_kit::brief::leak` finds a path, picture name or digest). A brief must have no proposed card and the cards' current index revision. |
+| Count | 1 image by default; above 9 needs `confirm` (`concept.confirm`); 24 at most. |
+| Source | Codex whatever the Keychain holds (`H2_IMAGEGEN=fake` swaps the fake in). `source: "openai"` is refused until the Spend slice. No USD estimate and no ledger entry: provenance records `{basis: chatgpt_allowance, usd: null}`. |
+| Cache | `<cache>/studio/concepts/stage/` holds the staged passes; `samples/<key>/` each painting, keyed by `concepts::sample_key` (source, prompt, clay and mask digests, size, brief, sample ID). Generate refuses a changed block-out or a staged pass gone or changed. A quota, sign-in or missing-generator error marks the later cells `not sent`; cells done stay. Cancel marks queued cells cancelled; a sent cell finishes. |
+| Adherence | `concepts/adherence.rs` (`adherence/1`). ID-boundary contours against the painting's blurred Sobel contours after non-maximum suppression, at 256 px wide, 2 px and 30° tolerance; matched fractions both ways and their harmonic mean. Another aspect is unregistered; no contours is insufficient evidence. Shown, never a gate. |
+| Owner | `app::concepts::ConceptAction` (Choose, Keep, Accept) from the Review panel's `concept_set` item (`ui/concepts.rs`). An agent's `review.resolve` accepting it is refused. |
+| Accept | Rechecks each staged and cached digest and that `concepts/<set>/set.yaml` is absent, then writes the files below and records them with their prior bytes as one block-out undo step (`Blockout::commit_files`). Undo and redo refuse a file changed since. A repeated Accept answers its receipt. |
+
+```text
+sources/<map>/concepts/chosen.yaml              {set, key: eye/<sample>, overrides: []}, only with a key
+sources/<map>/concepts/<set>/set.yaml           revision, camera, renderer, pass and sample digests,
+                                                brief or unbriefed, steering, source, prompt, adherence version
+sources/<map>/concepts/<set>/eye/clay.png, id.png, legend.json
+sources/<map>/concepts/<set>/eye/<sample>.png   and <sample>.prov.json
+.gitattributes                                  + sources/*/concepts/**/*.png through Git LFS
+```
+
+The `.yaml` files hold JSON text, which YAML reads. Tests: `concepts/tests.rs` (passes, adherence, request rules) and `api/tests/concepts_tests.rs` (the fixtures below, on `imagegen::fake::FakeSource`).
 
 ## Slices and proof
 
