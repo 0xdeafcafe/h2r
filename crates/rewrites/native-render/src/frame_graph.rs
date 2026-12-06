@@ -4,7 +4,8 @@
 //! [`Stage`] records on the bound attachments with its view's inputs. The
 //! graph adds its own stages: the object shadows after each game view's
 //! last opaque op ([`shadows`]), and after each game view's last op the GPU
-//! particles ([`particles`]), the contrails and effect quads ([`ribbons`]), the Forge monitors' bodies ([`bodies`]) and
+//! particles ([`particles`]), the contrails and effect quads ([`ribbons`]), the Forge monitors' bodies ([`bodies`]),
+//! Halo 3's luminance measure (first view only, [`h3_exposure`]) and
 //! the marker skin ([`markers`]).
 //!
 //! A display frame between ticks ([`display_rate`]) is the newer frame
@@ -14,6 +15,7 @@ pub mod display_rate;
 pub mod observe;
 mod bodies;
 mod contact;
+mod h3_exposure;
 pub mod lake;
 mod markers;
 pub mod mirror;
@@ -342,6 +344,7 @@ fn graph_stages(
     add(particles::plan(frame, cameras));
     add(ribbons::plan(ops, cameras, scene));
     add(bodies::plan(ops, cameras));
+    add(h3_exposure::plan(ops, cameras));
     add(markers::plan(ops, cameras));
     after
 }

@@ -95,6 +95,54 @@ accounts for the extra space in the synthetic disk geometry. The size
 lookup, slot selection and source inventory are documented with the
 converter. [Campaign audio](../tools/h1/assets/sounds.md#campaign-loops-and-cache-slots-built).
 
+## Native multiplayer slot
+
+Every boot gives slot 3 (multiplayer) 200 MiB, so any multiplayer map up
+to `0x0c800000` loads: a converted Halo 1 map such as Sidewinder, a
+package or a disc map. Main menu, shared and single-player shared keep
+retail's capacities. Code: `crates/extensions/game-core/src/campaign_cache.rs`
+(the `multiplayer-cache` feature, always on, no switch).
+
+The slot table at `0x448f98` holds `{first slot, last slot, capacity}`
+rows, read by slot initialisation (`0x2139d4`), selection (`0x214bd0`) and
+`0x214c90`, `0x214cc0`:
+
+| Row | Address | Slots | Retail capacity | Ours |
+|---|---|---|---|---|
+| main menu | `0x448f98` | 2 | `0x05000000` | the same |
+| shared | `0x448fa4` | 0 | `0x0b400000` | the same |
+| single-player shared | `0x448fb0` | 1 | `0x20800000` | the same |
+| multiplayer | `0x448fbc` | 3 | `0x05000000` | `0x0c800000` |
+| campaign | `0x448fc8` | 4-5 | `0x11800000` | up to `0x20800000` ([above](#converted-halo-1-campaign-slots)) |
+
+| Limit | Where | Multiplayer |
+|---|---|---|
+| Slot 3's capacity | the row's word, written at boot before guest code runs | `NATIVE_MULTIPLAYER_FILE_LIMIT` |
+| Header validator | `0x122870` calls `0x214ed0` for type 1; the hook answers slot 3's capacity at that call (return `0x1228bd`) | the same word |
+| Absolute | `0x12289b`, `0x20800000` | unchanged |
+| Map writer and builds | `map::writer::cache_size_limit` | `NATIVE_MULTIPLAYER_FILE_LIMIT` |
+| Editor reload | `campaign_cache::reload_limits` for slot 3 | slot 3's capacity |
+
+**Disk.** Each slot is its own file, sized to its capacity at boot, so
+slots do not overlap. N: holds slots 2-5 and every utility partition grows
+by slot 3's 120 MiB past retail plus both campaign slots' growth
+(`vfs::Config::extra_cache_bytes`), keeping retail's 30 MiB spare on N:;
+the raw disk grows by three times that. Z: (slots 0-1, 700 MiB) is
+unchanged. A `cache003.map` left at retail's size by an earlier build is
+resized and zeroed by the boot's slot pass, which deletes the slots above
+it, so the first boot copies those maps again.
+
+**Guest memory.** The slot file is streamed; only the header's `+0x1c`
+(index, BSP and metadata) is loaded into the arena, bounded by
+`map::writer::max_metadata_size`, which is unchanged
+([Growing the metadata](../formats/map/map-format.md#growing-the-metadata)).
+
+Tests: `campaign_cache::tests` (the rows, the validator's type 1 answer,
+the partition sums), the map crate's
+`multiplayer_has_the_native_limit_and_the_menu_keeps_retails`, and
+`campaign_cold_warm_cache_slots`, which selects slot 3 for a
+`0x0c800000` map on the resized row and none one byte over.
+
 ## Changed maps
 
 A static read of the slot code (1.0 XBE), made when map packages became

@@ -266,11 +266,13 @@ pub mod light {
         (layer + (weather - 0.5) * 0.5).clamp(0.0, 1.0)
     }
 
-    /// The cumulus profile at layer height `h` under a cloud topping out at
-    /// `top`: a flat base, then a dome narrowing to nothing at the top.
-    pub fn height_gradient(h: f32, top: f32) -> f32 {
+    /// The profile at layer height `h` under a cloud topping out at `top`,
+    /// by `style`: a flat base for cumulus (0), a base fading in over the
+    /// lower 40% of the cloud for wispy (1), then a dome narrowing to
+    /// nothing at the top.
+    pub fn height_gradient(h: f32, top: f32, style: f32) -> f32 {
         let hn = h / top.max(1e-3);
-        smoothstep(0.0, 0.04, h) * (1.0 - hn * hn).clamp(0.0, 1.0)
+        smoothstep(0.0, mix(0.04, 0.4 * top, style), h) * (1.0 - hn * hn).clamp(0.0, 1.0)
     }
 
     /// The shape's Perlin-Worley remapped by its Worley octaves, stretched
@@ -283,8 +285,8 @@ pub mod light {
 
     /// The cloud from a shape texel `s` under coverage `cover`, in a cloud
     /// topping out at `top`, at layer height `h`.
-    pub fn shape_cloud(s: [f32; 4], cover: f32, top: f32, h: f32) -> f32 {
-        let kept = cover * height_gradient(h, top);
+    pub fn shape_cloud(s: [f32; 4], cover: f32, top: f32, h: f32, style: f32) -> f32 {
+        let kept = cover * height_gradient(h, top, style);
         remap(base_shape(s), 1.0 - kept, 1.0, 0.0, 1.0).clamp(0.0, 1.0) * kept
     }
 
@@ -338,7 +340,7 @@ pub mod light {
             return (0.0, 0.0);
         }
         let hn = h / top;
-        let mut c = shape_cloud(s, cover, top, h);
+        let mut c = shape_cloud(s, cover, top, h, style);
         if let Some(d) = d
             && c > 0.0
         {
@@ -1096,24 +1098,36 @@ mod tests {
     #[test]
     fn the_profile_has_a_flat_base_and_a_rounded_top() {
         for top in [0.4, 0.7, 1.0] {
-            assert_eq!(height_gradient(0.0, top), 0.0);
-            assert!(height_gradient(top, top).abs() < 1e-6);
-            assert!(height_gradient(0.05, top) > 0.95, "full just above the base");
+            assert_eq!(height_gradient(0.0, top, 0.0), 0.0);
+            assert!(height_gradient(top, top, 0.0).abs() < 1e-6);
+            assert!(height_gradient(0.05, top, 0.0) > 0.95, "full just above the base");
             let (low, mid, high) =
-                (height_gradient(0.1 * top, top), height_gradient(0.6 * top, top), height_gradient(0.9 * top, top));
+                (height_gradient(0.1 * top, top, 0.0), height_gradient(0.6 * top, top, 0.0), height_gradient(0.9 * top, top, 0.0));
             assert!(low > mid && mid > high && high > 0.0, "narrowing to the top: {low} {mid} {high}");
         }
         assert!(cloud_top(1.0, 1.0) > cloud_top(0.5, 1.0) && cloud_top(0.5, 1.0) > cloud_top(0.0, 1.0));
         assert!(cloud_top(0.5, 1.0) > cloud_top(0.5, 0.0), "the weather's height lifts a top");
         let s = [0.8, 0.6, 0.5, 0.4];
-        assert!(shape_cloud(s, 0.9, 0.6, 0.55) < shape_cloud(s, 0.9, 0.6, 0.2), "a cloud thins to its top");
+        assert!(shape_cloud(s, 0.9, 0.6, 0.55, 0.0) < shape_cloud(s, 0.9, 0.6, 0.2, 0.0), "a cloud thins to its top");
+    }
+
+    #[test]
+    fn a_wisp_fades_in_from_its_base() {
+        let top = 0.8;
+        // Cumulus is near full a few percent up; a wisp is still faint there
+        // and grows through the lower part of its cloud, with no cut edge.
+        assert!(height_gradient(0.05, top, 0.0) > 0.95);
+        let at = |h: f32| height_gradient(h, top, 1.0);
+        assert!(at(0.05) < 0.2, "{}", at(0.05));
+        assert!(at(0.02) < at(0.1) && at(0.1) < at(0.2) && at(0.2) < at(0.3), "rising through the base");
+        assert!(at(0.3) > 0.7, "full by 40% of its cloud, less the dome: {}", at(0.3));
     }
 
     #[test]
     fn coverage_leaves_clear_sky_and_the_detail_eats_edges_only() {
         let s = [0.8, 0.6, 0.5, 0.4];
-        assert_eq!(shape_cloud(s, 0.0, 0.6, 0.3), 0.0, "no coverage, no cloud");
-        let (thin, thick) = (shape_cloud(s, 0.4, 0.6, 0.3), shape_cloud(s, 0.9, 0.6, 0.3));
+        assert_eq!(shape_cloud(s, 0.0, 0.6, 0.3, 0.0), 0.0, "no coverage, no cloud");
+        let (thin, thick) = (shape_cloud(s, 0.4, 0.6, 0.3, 0.0), shape_cloud(s, 0.9, 0.6, 0.3, 0.0));
         assert!(thick > thin && thin >= 0.0, "{thin} {thick}");
         assert_eq!(coverage(0.0, 1.0), 0.0);
         assert_eq!(coverage(1.0, 1.0), 1.0);

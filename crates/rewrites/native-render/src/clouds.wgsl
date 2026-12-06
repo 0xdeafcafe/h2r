@@ -125,13 +125,14 @@ fn cloud_kind(layer: f32, weather: f32) -> f32 {
     return clamp(layer + (weather - 0.5) * 0.5, 0.0, 1.0);
 }
 
-// The cumulus profile at layer height `h` (0 base, 1 top) under a cloud
-// whose top is `top`: full within 4% of the layer above the base (a flat
-// base), then `1 - hn²`, narrowing to nothing at the top, so above the
-// middle only the shape's billows reach.
-fn height_gradient(h: f32, top: f32) -> f32 {
+// The profile at layer height `h` (0 base, 1 top) under a cloud whose top
+// is `top`, by `style`: cumulus (0) is full within 4% of the layer above
+// the base (a flat base), wispy (1) fades in over the lower 40% of its own
+// cloud (a soft base, no cut edge underneath); then `1 - hn²`, narrowing to
+// nothing at the top, so above the middle only the shape's billows reach.
+fn height_gradient(h: f32, top: f32, style: f32) -> f32 {
     let hn = h / max(top, 1e-3);
-    return smoothstep(0.0, 0.04, h) * clamp(1.0 - hn * hn, 0.0, 1.0);
+    return smoothstep(0.0, mix(0.04, 0.4 * top, style), h) * clamp(1.0 - hn * hn, 0.0, 1.0);
 }
 
 // The shape's low-frequency Perlin-Worley remapped by its Worley octaves,
@@ -147,8 +148,8 @@ fn base_shape(s: vec4f) -> f32 {
 // profile is the share of the shape kept, so the cut rises towards the top
 // and only a cloud's cores reach it (rounded tops), and where the coverage
 // is 0 there is none.
-fn shape_cloud(s: vec4f, cover: f32, top: f32, h: f32) -> f32 {
-    let kept = cover * height_gradient(h, top);
+fn shape_cloud(s: vec4f, cover: f32, top: f32, h: f32, style: f32) -> f32 {
+    let kept = cover * height_gradient(h, top, style);
     return clamp(remap(base_shape(s), 1.0 - kept, 1.0, 0.0, 1.0), 0.0, 1.0) * kept;
 }
 
@@ -207,7 +208,7 @@ fn cloud_at(w: vec3f, fine: bool) -> vec2f {
     }
     let hn = h / top;
     let s = textureSampleLevel(shape_tex, tile_smp, vec3f(along_wind(w.xy + cp.wind.xy, stretch), w.z) * cp.scale.x, 0.0);
-    var c = shape_cloud(s, cover, top, h);
+    var c = shape_cloud(s, cover, top, h, cp.ray_y.w);
     if fine && c > 0.0 {
         // The detail, drawn out by the square root of the stretch and curled by the shape's
         // Worley octaves, so the frayed edges swirl into strands.

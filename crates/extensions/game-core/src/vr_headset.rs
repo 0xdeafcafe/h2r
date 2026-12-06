@@ -1,0 +1,774 @@
+//! A VR headset plugged in while the game runs (docs/extensions/game/vr-head-look.md,
+//! "Switching from `h2 play`"). A thread polls `adb devices` every two
+//! seconds; each headset that turns up in state `device` (plugged in, or
+//! there at boot) is an attach, and the `vr.on_headset` setting decides
+//! what it does ([`decide`]): Ask opens the "Switch to VR?" dialog, Always
+//! switches with no question, Never does nothing. With no `adb` on the PATH
+//! the thread ends without a word.
+//!
+//! The dialog is the lab takeover's kind (`crate::lab_takeover`): a Large
+//! dialog of ours over whatever is open, menus or gameplay, holding the
+//! campaign pause latch while it is up as the pause menu does. Its four
+//! rows are [`Choice::ALL`]. The switch itself is the VR crate's
+//! ([`set_vr`]): the headset service and stereo eyes as `vr.stream.start`
+//! opens them, the `adb reverse` routes and the Quest app started on the
+//! headset. A headset switched to is not asked about again this run; a
+//! detach leaves VR running.
+
+use std::collections::BTreeSet;
+use std::process::{Command, Stdio};
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::time::Duration;
+
+use agent::Access;
+use agent_proto::vr_headset::{
+    self as proto, Action, AnswerParams, AttachParams, Choice, Device, DialogState,
+};
+use agent_proto::{RpcError, code};
+use guest_layout::entry::{Cx, GuestCall, Ret};
+use guest_layout::memory::{GuestMemory, MemFault};
+use guest_layout::points;
+use hooks::{BuildError, Builder, Feature, Flow, Manifest, SnapshotPolicy};
+use runtime::guest::Permissions;
+use serde_json::{Value, json};
+use settings::{Store, Value as SettingValue};
+
+use crate::lab_takeover::CampaignPause;
+use crate::layout_glue::ReadGm;
+use crate::list_class::{Button, ListClass, ListLayout, Panel, PanelText, Rows, TextBlock};
+use crate::setting_defs::{
+    VR_ON_HEADSET, VR_ON_HEADSET_ALWAYS, VR_ON_HEADSET_ASK, VR_ON_HEADSET_NEVER,
+};
+use crate::ui::{Chosen, LABEL_SLOT};
+use crate::ui_kit::dialog::{self, DialogBase, DialogGeometry, DialogSpec};
+use crate::ui_kit::input::{Glyph, HeldLatch, Input, PadHeld, Prompt};
+use crate::ui_kit::page::ListPage;
+use crate::ui_kit::screen::{SLOT_LEN, SlotTexts};
+use crate::ui_kit::spec::{ListPlace, Press, RowSpec, ScreenSpec};
+use crate::ui_kit::view::Opener;
+use crate::{level_boot, ui_kit, ui_watch};
+
+pub const GUEST_CALLS: &[u32] = &[points::UI_UPDATE.base];
+
+pub const SCREEN: &str = "vr.headset";
+const CLASS: &str = "vr-headset-dialog";
+const IDS: ui_kit::ids::Family = ui_kit::ids::family("vr headset");
+const TITLE: &str = "VR HEADSET";
+const BODY: &str = "Headset detected. Switch to VR?";
+const TITLE_ID: u32 = 0;
+const BODY_ID: u32 = 1;
+const FOOTER_ID: u32 = 2;
+/// Row `n`'s label is id `FIRST_ROW_ID + n`.
+const FIRST_ROW_ID: u32 = 3;
+
+/// How often `adb devices` is asked.
+const POLL: Duration = Duration::from_secs(2);
+
+/// The rows, in [`Choice::ALL`]'s order. Skin 0's label is 190 wide
+/// (`ui_kit::text_fit::ROW`): "Always switch automatically" (225) would
+/// not fit, so the row says "Always switch".
+const LABELS: [&str; 4] = [
+    "Switch to VR",
+    "Always switch",
+    "Not now",
+    "Don't ask again",
+];
+
+// The list is on skin 0 as the lab's (`lab_takeover`, "The dialog's list"):
+// a row's cap is 34 high from 1 below its anchor, rows 22 apart. The body
+// is one line, its ink ending 19 under `dialog::BODY_TOP` (72) at 53. At
+// -10 row 0's cap tops out at 23, 30 under the body, and row 3's ends at
+// -77, above the footer's -83.
+const ANCHOR: i16 = -10;
+
+/// `vr.on_headset`'s three values.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OnHeadset {
+    Ask,
+    Always,
+    Never,
+}
+
+impl OnHeadset {
+    pub fn of(store: &Store) -> OnHeadset {
+        match store.get(VR_ON_HEADSET.key) {
+            Some(SettingValue::Int(VR_ON_HEADSET_ALWAYS)) => OnHeadset::Always,
+            Some(SettingValue::Int(VR_ON_HEADSET_NEVER)) => OnHeadset::Never,
+            _ => OnHeadset::Ask,
+        }
+    }
+
+    fn value(self) -> i64 {
+        match self {
+            OnHeadset::Ask => VR_ON_HEADSET_ASK,
+            OnHeadset::Always => VR_ON_HEADSET_ALWAYS,
+            OnHeadset::Never => VR_ON_HEADSET_NEVER,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            OnHeadset::Ask => "ask",
+            OnHeadset::Always => "always",
+            OnHeadset::Never => "never",
+        }
+    }
+}
+
+/// What the run knows when a headset attaches.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Run {
+    /// The headset service is open already (`h2 vr`, `vr.stream.start`, a
+    /// switch before).
+    pub vr_on: bool,
+    /// This headset was switched to this run.
+    pub switched: bool,
+    /// A question is queued or on screen.
+    pub asking: bool,
+}
+
+/// What an attach does: nothing when the setting is Never, VR is on
+/// already, this headset was switched to, or a question is up; else the
+/// setting's action.
+pub fn decide(on: OnHeadset, run: Run) -> Action {
+    if on == OnHeadset::Never || run.vr_on || run.switched || run.asking {
+        return Action::Ignore;
+    }
+    match on {
+        OnHeadset::Always => Action::Switch,
+        _ => Action::Ask,
+    }
+}
+
+/// What an answer does: the setting it saves, if any, and whether VR
+/// switches on now. B (no answer) does what "Not now" does.
+pub fn answer_effect(choice: Option<Choice>) -> (Option<OnHeadset>, bool) {
+    match choice {
+        Some(Choice::Switch) => (None, true),
+        Some(Choice::Always) => (Some(OnHeadset::Always), true),
+        Some(Choice::Never) => (Some(OnHeadset::Never), false),
+        Some(Choice::NotNow) | None => (None, false),
+    }
+}
+
+/// `adb devices`' lines: serial and state, after the `List of devices`
+/// header (adb's own start-up lines come first).
+pub fn parse_devices(text: &str) -> Vec<Device> {
+    text.lines()
+        .skip_while(|l| !l.starts_with("List of devices"))
+        .skip(1)
+        .filter_map(|l| {
+            let mut parts = l.split_whitespace();
+            let serial = parts.next()?;
+            let state = parts.next()?;
+            Some(Device {
+                serial: serial.into(),
+                state: state.into(),
+            })
+        })
+        .collect()
+}
+
+/// The headsets ready in `now` (state `device`) that were not ready in
+/// `before`: plugged in, authorised or woken since.
+pub fn attaches(before: &[Device], now: &[Device]) -> Vec<String> {
+    let ready = |d: &&Device| d.state == "device";
+    now.iter()
+        .filter(ready)
+        .filter(|d| !before.iter().filter(ready).any(|b| b.serial == d.serial))
+        .map(|d| d.serial.clone())
+        .collect()
+}
+
+/// The VR crate's side: whether the headset service is open, and the
+/// switch for a headset's serial (its outcome as one line, or why not).
+#[derive(Clone, Copy)]
+pub struct Vr {
+    pub on: fn() -> bool,
+    pub switch: fn(&str) -> Result<String, String>,
+}
+
+static VR: OnceLock<Vr> = OnceLock::new();
+
+/// Called by the VR crate when its head look is installed.
+pub fn set_vr(vr: Vr) {
+    let _ = VR.set(vr);
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Screen {
+    Queued,
+    Opening,
+    Open(u32),
+    Closing(u32),
+    Gone,
+}
+
+struct Question {
+    serial: String,
+    screen: Screen,
+    answered: bool,
+    answer: Option<Choice>,
+    pause: Option<CampaignPause>,
+}
+
+impl Question {
+    fn asking(&self) -> bool {
+        !self.answered || !matches!(self.screen, Screen::Queued | Screen::Gone)
+    }
+}
+
+#[derive(Default)]
+struct State {
+    watching: bool,
+    devices: Vec<Device>,
+    switched: BTreeSet<String>,
+    question: Option<Question>,
+    last_switch: Option<String>,
+}
+
+/// Where the pads' held state comes from: the guest's reads
+/// (`ui_kit::input::pads`), or a test's own.
+type Pads = Arc<dyn Fn() -> PadHeld + Send + Sync>;
+
+struct Offer {
+    store: Arc<Store>,
+    texts: SlotTexts,
+    state: Mutex<State>,
+    /// Only a fresh press answers: a jump's A, a B or a d-pad held as the
+    /// dialog opens over gameplay is dropped until released and pressed
+    /// again.
+    latch: HeldLatch,
+    pads: Pads,
+}
+
+impl Offer {
+    fn new(store: Arc<Store>) -> Self {
+        let texts = SlotTexts::new(IDS);
+        texts.set(TITLE_ID, TITLE);
+        texts.set(BODY_ID, BODY);
+        texts.set(FOOTER_ID, &ui_kit::input::legend(&prompts()));
+        for (row, label) in LABELS.iter().enumerate() {
+            texts.set(FIRST_ROW_ID + row as u32, label);
+        }
+        Offer {
+            store,
+            texts,
+            state: Mutex::default(),
+            latch: HeldLatch::default(),
+            pads: Arc::new(ui_kit::input::pads),
+        }
+    }
+
+    /// The class's event hook: an input held from before the opening is
+    /// taken and dropped, so neither the list nor B sees it.
+    fn fresh(&self, kind: u32, button: u32) -> Button {
+        match Input::from_event(kind, button) {
+            Some(input) if !self.latch.admits(input, &(self.pads)()) => Button::Handled,
+            _ => Button::Pass,
+        }
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// A headset ready on adb: the setting's action, taken.
+    fn attach(self: &Arc<Self>, serial: &str) -> Action {
+        let on = OnHeadset::of(&self.store);
+        let vr_on = VR.get().is_some_and(|vr| (vr.on)());
+        let mut state = self.state();
+        let run = Run {
+            vr_on,
+            switched: state.switched.contains(serial),
+            asking: state.question.as_ref().is_some_and(Question::asking),
+        };
+        let action = decide(on, run);
+        match action {
+            Action::Ask => {
+                logging::info!(target: "vr_headset", "headset {serial} attached: asking");
+                state.question = Some(Question {
+                    serial: serial.into(),
+                    screen: Screen::Queued,
+                    answered: false,
+                    answer: None,
+                    pause: None,
+                });
+            }
+            Action::Switch => {
+                drop(state);
+                logging::info!(target: "vr_headset", "headset {serial} attached: switching (vr.on_headset always)");
+                self.switch(serial.into());
+            }
+            Action::Ignore => {}
+        }
+        action
+    }
+
+    /// The pending question answered (a row's press, B, or the agent's
+    /// `vr.headset.answer`). False when no question waits.
+    fn answer(self: &Arc<Self>, choice: Option<Choice>) -> bool {
+        let serial = {
+            let mut state = self.state();
+            let Some(q) = state.question.as_mut().filter(|q| !q.answered) else {
+                return false;
+            };
+            q.answered = true;
+            q.answer = choice;
+            q.serial.clone()
+        };
+        let (set, switch) = answer_effect(choice);
+        if let Some(on) = set
+            && let Err(e) = self
+                .store
+                .set(VR_ON_HEADSET.key, SettingValue::Int(on.value()))
+        {
+            logging::info!(target: "vr_headset", "saving vr.on_headset: {e}");
+        }
+        logging::info!(target: "vr_headset", "headset {serial}: {choice:?}");
+        if switch {
+            self.switch(serial);
+        }
+        true
+    }
+
+    /// Switches to VR for `serial` off the game's thread (adb takes its
+    /// time), and records the outcome.
+    fn switch(self: &Arc<Self>, serial: String) {
+        let offer = Arc::clone(self);
+        let spawned = std::thread::Builder::new()
+            .name("vr-headset-switch".into())
+            .spawn(move || {
+                let result = match VR.get() {
+                    Some(vr) => (vr.switch)(&serial),
+                    None => Err("this game has no VR (head look is off)".into()),
+                };
+                let line = match &result {
+                    Ok(done) => format!("switched to VR on {serial}: {done}"),
+                    Err(why) => format!("no switch to VR on {serial}: {why}"),
+                };
+                logging::info!(target: "vr_headset", "{line}");
+                let mut state = offer.state();
+                if result.is_ok() {
+                    state.switched.insert(serial);
+                }
+                state.last_switch = Some(line);
+            });
+        if spawned.is_err() {
+            logging::info!(target: "vr_headset", "no thread for the switch to VR");
+        }
+    }
+
+    /// The dialog's screen `screen` freed: B answers as "Not now". The
+    /// pause it held, to release.
+    fn close(self: &Arc<Self>, screen: u32) -> Option<CampaignPause> {
+        let pending = {
+            let mut state = self.state();
+            let q = state.question.as_mut().filter(
+                |q| matches!(q.screen, Screen::Open(at) | Screen::Closing(at) if at == screen),
+            )?;
+            q.screen = Screen::Gone;
+            let pause = q.pause.take();
+            (!q.answered, pause)
+        };
+        if pending.0 {
+            self.answer(None);
+        }
+        pending.1
+    }
+
+    fn reply(&self) -> proto::Reply {
+        let state = self.state();
+        let dialog = state
+            .question
+            .as_ref()
+            .map_or_else(proto::Dialog::default, |q| proto::Dialog {
+                state: match q.screen {
+                    Screen::Queued if !q.answered => DialogState::Queued,
+                    Screen::Opening | Screen::Open(_) | Screen::Closing(_) => DialogState::Open,
+                    _ => DialogState::None,
+                },
+                serial: Some(q.serial.clone()),
+                answer: q.answer,
+            });
+        proto::Reply {
+            watching: state.watching,
+            devices: state.devices.clone(),
+            setting: OnHeadset::of(&self.store).name().into(),
+            dialog,
+            switched: state.switched.iter().cloned().collect(),
+            last_switch: state.last_switch.clone(),
+        }
+    }
+
+    fn class(self: &Arc<Self>) -> ListClass {
+        let closed = Arc::clone(self);
+        let latched = Arc::clone(self);
+        let g = DialogGeometry::fallback();
+        let rows = Arc::new(OfferRows(Arc::clone(self)));
+        ListClass::with_rows(CLASS, SCREEN, rows)
+            .dialog(DialogBase::Large)
+            .layout(layout())
+            .panel(Panel {
+                art: Vec::new(),
+                texts: vec![PanelText {
+                    block: TextBlock {
+                        rect: [
+                            dialog::BODY_TOP,
+                            dialog::LEFT,
+                            dialog::STATUS.top + 8,
+                            dialog::RIGHT,
+                        ],
+                        font: g.body_font,
+                        colour: g.body_colour,
+                        animation: 0,
+                    },
+                    right: false,
+                    bias: 0,
+                }],
+            })
+            .footer(IDS.id(FOOTER_ID))
+            .action(Arc::new(|cx, screen| {
+                Box::pin(async move { ui_kit::dialog_tag::close(&cx, screen).await })
+            }))
+            .action_buttons(&[])
+            .buttons(Arc::new(move |kind, button| latched.fresh(kind, button)))
+            .on_free(Arc::new(move |cx, screen| {
+                if let Some(pause) = closed.close(screen) {
+                    cx.write(|m| pause.release(m));
+                }
+                Box::pin(async { Ok(()) })
+            }))
+    }
+
+    fn spec(&self) -> ScreenSpec {
+        let mut spec = ScreenSpec::new(SCREEN, TITLE);
+        spec.list = ListPlace::from(Some(layout()));
+        spec.rows = LABELS
+            .iter()
+            .enumerate()
+            .map(|(row, label)| {
+                RowSpec::action(label)
+                    .press(Press::Act)
+                    .ids(&[IDS.id(FIRST_ROW_ID + row as u32)])
+            })
+            .collect();
+        spec.ids = vec![IDS.id(TITLE_ID), IDS.id(BODY_ID), IDS.id(FOOTER_ID)];
+        spec.prompts = prompts().into();
+        spec.footer = true;
+        spec.inputs = vec![Input::Up, Input::Down, Input::A, Input::B];
+        spec.dialog = Some(DialogSpec {
+            rows: spec.rows.clone(),
+            ..DialogSpec::new(BODY, Opener::MAIN_MENU)
+        });
+        spec
+    }
+
+    fn page(self: &Arc<Self>) -> ListPage {
+        let offer = Arc::clone(self);
+        ListPage::new(self.class(), move || offer.spec())
+    }
+
+    /// A press on row `row`: its answer, when the question is on screen.
+    fn press(self: &Arc<Self>, row: i16) -> Chosen {
+        let Some(&choice) = usize::try_from(row).ok().and_then(|r| Choice::ALL.get(r)) else {
+            return Chosen::Nothing;
+        };
+        let open = self
+            .state()
+            .question
+            .as_ref()
+            .is_some_and(|q| matches!(q.screen, Screen::Open(_)));
+        if open {
+            self.answer(Some(choice));
+        }
+        Chosen::Act
+    }
+}
+
+fn prompts() -> [Prompt; 2] {
+    [
+        Prompt::new(&[Glyph::A], "Select"),
+        Prompt::new(&[Glyph::B], "Back"),
+    ]
+}
+
+fn layout() -> ListLayout {
+    let mut l = ui_kit::dialog_tag::base_layout(DialogBase::Large, LABELS.len());
+    l.anchor[1] = ANCHOR;
+    l
+}
+
+struct OfferRows(Arc<Offer>);
+
+impl Rows for OfferRows {
+    fn title(&self) -> u32 {
+        IDS.id(TITLE_ID)
+    }
+
+    fn count(&self) -> usize {
+        LABELS.len()
+    }
+
+    fn texts(&self, row: i16) -> Vec<(u32, u32)> {
+        if (0..LABELS.len() as i16).contains(&row) {
+            vec![(LABEL_SLOT, IDS.id(FIRST_ROW_ID + row as u32))]
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn panel_text(&self, index: usize) -> Option<u32> {
+        (index == 0).then(|| IDS.id(BODY_ID))
+    }
+
+    fn write_texts(&self, m: &mut dyn GuestMemory) -> Result<(), MemFault> {
+        self.0.texts.write(m)
+    }
+
+    fn press(&self, row: i16) -> Chosen {
+        self.0.press(row)
+    }
+}
+
+/// Polls `adb devices` for the life of the process and feeds each attach
+/// to the offer. No adb on the PATH ends it, silently.
+fn watch(offer: Arc<Offer>) {
+    offer.state().watching = true;
+    let watcher = Arc::clone(&offer);
+    let spawned = std::thread::Builder::new()
+        .name("vr-headset-watch".into())
+        .spawn(move || {
+            let mut before = Vec::new();
+            loop {
+                let out = Command::new("adb")
+                    .arg("devices")
+                    .stdin(Stdio::null())
+                    .stderr(Stdio::null())
+                    .output();
+                let now = match out {
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                        watcher.state().watching = false;
+                        return;
+                    }
+                    Ok(out) if out.status.success() => {
+                        parse_devices(&String::from_utf8_lossy(&out.stdout))
+                    }
+                    // A stuck or restarting adb server: try again later.
+                    _ => {
+                        std::thread::sleep(POLL);
+                        continue;
+                    }
+                };
+                let new = attaches(&before, &now);
+                watcher.state().devices = now.clone();
+                before = now;
+                for serial in new {
+                    watcher.attach(&serial);
+                }
+                std::thread::sleep(POLL);
+            }
+        });
+    if spawned.is_err() {
+        offer.state().watching = false;
+        logging::info!(target: "vr_headset", "no thread to watch for a headset");
+    }
+}
+
+fn parse<T: serde::de::DeserializeOwned>(params: Value) -> Result<T, RpcError> {
+    serde_json::from_value(params).map_err(|e| RpcError::new(code::INVALID_PARAMS, e.to_string()))
+}
+
+fn add_methods(agent: &agent::Agent, offer: &Arc<Offer>) {
+    let o = Arc::clone(offer);
+    agent.add_method(proto::STATUS, Access::Read, move |_| Ok(json!(o.reply())));
+    let o = Arc::clone(offer);
+    agent.add_method(proto::ANSWER, Access::Act, move |params| {
+        let AnswerParams { choice } = parse(params)?;
+        if !o.answer(Some(choice)) {
+            return Err(RpcError::new(code::GONE, "no headset question is waiting"));
+        }
+        Ok(json!(o.reply()))
+    });
+    let o = Arc::clone(offer);
+    agent.add_method(proto::ATTACH, Access::Act, move |params| {
+        let AttachParams { serial } = parse(params)?;
+        if serial.trim().is_empty() {
+            return Err(RpcError::new(code::INVALID_PARAMS, "expected a serial"));
+        }
+        Ok(json!(o.attach(serial.trim())))
+    });
+}
+
+/// Plans the dialog's hooks and adds `vr.headset`, `vr.headset.answer` and
+/// `vr.headset.attach`; with `watch` (a windowed player game, not a
+/// replay) also starts the adb watcher. `settings` holds `vr.on_headset`;
+/// without a store the default (Ask) stands for the run.
+pub fn install(
+    registry: &mut hooks::Registry,
+    agent: &agent::Agent,
+    settings: Option<Arc<Store>>,
+    watch_adb: bool,
+) -> anyhow::Result<()> {
+    let store = settings.unwrap_or_else(|| Arc::new(Store::defaults(&[&VR_ON_HEADSET])));
+    let offer = Arc::new(Offer::new(store));
+    if registry.add(&offer.class())? && registry.add(&Driver(Arc::clone(&offer)))? {
+        add_methods(agent, &offer);
+        if watch_adb {
+            watch(offer);
+        }
+    }
+    Ok(())
+}
+
+/// The dialog as the screen audit draws it.
+pub fn sample_page() -> ListPage {
+    let offer = Arc::new(Offer::new(Arc::new(Store::defaults(&[&VR_ON_HEADSET]))));
+    offer.page()
+}
+
+enum UiStep {
+    Open,
+    Close(u32),
+}
+
+struct Driver(Arc<Offer>);
+
+impl Feature for Driver {
+    fn manifest(&self) -> Manifest {
+        Manifest::new(
+            "vr-headset",
+            "Offer to switch to VR when a headset is plugged in",
+        )
+        .doc("docs/extensions/game/vr-head-look.md")
+    }
+
+    fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
+        b.calls_guest_slice(crate::ui_kit::lifecycle::GUEST_CALLS);
+        b.calls_guest_slice(crate::ui_kit::dialog_tag::GUEST_CALLS);
+        b.calls_guest_slice(GUEST_CALLS);
+        self.0.texts.base.store(
+            b.guest_alloc(IDS.len * SLOT_LEN, Permissions::RW)?,
+            Ordering::SeqCst,
+        );
+        let offer = Arc::clone(&self.0);
+        b.locale().source(SCREEN, move |id| offer.texts.address(id));
+        let (guard, restore) = (Arc::clone(&self.0), Arc::clone(&self.0));
+        b.snapshot(SnapshotPolicy::section_forbid_while(
+            move || {
+                guard
+                    .state()
+                    .question
+                    .as_ref()
+                    .is_some_and(|q| !matches!(q.screen, Screen::Queued | Screen::Gone))
+                    .then(|| "VR headset dialog is open".into())
+            },
+            Vec::new,
+            move |_, _| {
+                restore.texts.rewrite_all();
+                Ok(())
+            },
+        ));
+
+        let offer = Arc::clone(&self.0);
+        b.raw()
+            .before(
+                &points::UI_UPDATE,
+                "open or close the VR headset question",
+                move |c| {
+                    let mut state = offer.state();
+                    let Some(q) = state.question.as_mut() else {
+                        return Ok(Flow::Continue);
+                    };
+                    let step = match q.screen {
+                        Screen::Queued if !q.answered => {
+                            let mem = c.ctx.runtime().memory();
+                            let mem = ReadGm(&*mem);
+                            // Not before the menus or a level run, nor over a
+                            // dialog still being pushed.
+                            if level_boot::active_mode(&mem).is_none()
+                                || (0..=ui_watch::SHARED).any(|slot| {
+                                    ui_watch::stack(&mem, ui_kit::dialog_tag::DIALOG_WINDOW, slot)
+                                        .is_some_and(|stack| stack.pending != 0)
+                                })
+                            {
+                                return Ok(Flow::Continue);
+                            }
+                            q.screen = Screen::Opening;
+                            UiStep::Open
+                        }
+                        // Answered through the agent while on screen.
+                        Screen::Open(at) if q.answered => {
+                            q.screen = Screen::Closing(at);
+                            UiStep::Close(at)
+                        }
+                        _ => return Ok(Flow::Continue),
+                    };
+                    drop(state);
+                    let offer = Arc::clone(&offer);
+                    c.answer_async(move |cx| {
+                        Box::pin(async move {
+                            let elapsed = cx.arg(0)?;
+                            step_ui(&cx, &offer, step).await;
+                            let out = cx
+                                .call(GuestCall::new(points::UI_UPDATE.base).args([elapsed]))
+                                .await?;
+                            Ok(Ret::new(out.eax, 4))
+                        })
+                    })
+                },
+            )
+            // The Live join link, a Theater film page, Forge's screens and a
+            // lab request go first; the question waits a frame.
+            .after_feature("live-join-link")
+            .after_feature("theater-link")
+            .after_feature("forge-screens")
+            .after_feature("lab-takeover")
+            .after_feature(crate::pause_change_map::FEATURE)
+            .after_feature(crate::variant_quick::page::ROW_FEATURE)
+            .after_feature("theater-pause-driver")
+            .optional();
+        Ok(())
+    }
+}
+
+async fn step_ui(cx: &Cx, offer: &Arc<Offer>, step: UiStep) {
+    match step {
+        UiStep::Open => {
+            // What the pads hold as the dialog is asked for is held from
+            // before it: dropped until pressed again.
+            offer.latch.arm((offer.pads)());
+            let result = crate::lab_takeover::open(cx, SCREEN).await;
+            if let Err(e) = &result {
+                logging::info!(target: "vr_headset", "opening the dialog: {e}");
+            }
+            let mut state = offer.state();
+            if let Some(q) = state.question.as_mut() {
+                match result.unwrap_or(0) {
+                    0 => {
+                        // No dialog in this interface: the question goes,
+                        // and the next attach asks again.
+                        q.screen = Screen::Gone;
+                        q.answered = true;
+                    }
+                    screen => {
+                        q.screen = Screen::Open(screen);
+                        q.pause = cx.write(CampaignPause::acquire);
+                    }
+                }
+            }
+        }
+        UiStep::Close(screen) => {
+            if let Err(e) = ui_kit::dialog_tag::close(cx, screen).await {
+                logging::info!(target: "vr_headset", "closing the dialog: {e}");
+                if let Some(pause) = offer.close(screen) {
+                    cx.write(|m| pause.release(m));
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

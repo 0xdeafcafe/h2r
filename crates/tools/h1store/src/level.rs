@@ -80,6 +80,11 @@ impl LevelEntry {
 
     /// [`LevelEntry::read`] with the game whose folder holds the entry.
     pub fn find(root: &std::path::Path, stem: &str) -> Result<Option<(Game, Self)>> {
+        // `halo1/beavercreek` names the folder: a stem two games hold is
+        // then that game's, not the first's.
+        if let Some((game, bare)) = crate::key::split_qualified(stem) {
+            return Ok(Self::read_in(game, root, bare)?.map(|e| (game, e)));
+        }
         for game in Game::ALL {
             if let Some(e) = Self::read_in(game, root, stem)? {
                 return Ok(Some((game, e)));

@@ -70,6 +70,7 @@ pub mod theater;
 pub mod guest_watch;
 pub mod trace;
 pub mod vr_grip;
+pub mod vr_headset;
 pub mod vr_record;
 pub use client::{CallError, Client, ConnectionShutdown};
 pub use endpoint::Endpoint;

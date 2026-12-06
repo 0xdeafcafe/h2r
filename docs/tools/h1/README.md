@@ -96,6 +96,8 @@ converts Halo 1 maps too ([editor-guide.md](../../apps/studio/guide/editor-guide
 | Assets | header flags, type 3 bitmaps | meaning unverified | [bitmaps.md](assets/bitmaps.md), [map-format.md](assets/map-format.md) |
 | Objects | Scorpion and Ghost draw partly depending on view angle (Blood Gulch play test) | being fixed | [rebuild-vehicles.md](objects/rebuild-vehicles.md) |
 | Objects | weapons lie detached in the world while their unit is seated | open | [objects.md](objects/objects.md) |
+| Objects | assault rifle display counting the rounds in a game: the stored model names the digits | needs a re-import and a game run | [objects-build-weapons.md](objects/objects-build-weapons.md) |
+| Objects | other object-stage model rules (texture-override permutations) the store's asset-stage `mode` does not apply | unchecked | [objects-build-weapons.md](objects/objects-build-weapons.md) |
 | Objects | rebuilt tags built and read back, not run in the game | needs a game run | [rebuild.md](objects/rebuild.md) |
 | AI | firing position flag bits, extra area-mask clusters, six unused group masks; vehicle actor variants become plain characters | meanings unknown / not converted | [ai.md](ai/ai.md) |
 | Campaign | no level verified by play; a30 ran headless with no input; b40 fits tag memory exactly | unproven | [campaign.md](campaign/campaign.md) |

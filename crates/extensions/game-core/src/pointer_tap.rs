@@ -542,6 +542,15 @@ impl InputTap for PointerTap {
         if let Some(t) = &mut self.inner {
             t.read_with_memory(handle, status, packet, memory);
         }
+        // What the pad holds as the guest reads it, for screens that take
+        // only a fresh press (`ui_kit::input::HeldLatch`).
+        if *status == 0 {
+            let raw: &[u8; Gamepad::SIZE] =
+                (&packet[4..]).try_into().expect("a packet is a number and a gamepad");
+            crate::ui_kit::input::pad_read(handle, crate::ui_kit::input::held_mask(&Gamepad::from_bytes(raw)));
+        } else {
+            crate::ui_kit::input::pad_closed(handle);
+        }
     }
 
     fn sync(&mut self, input: &mut input::InputManager) {
@@ -567,6 +576,7 @@ impl InputTap for PointerTap {
 
     fn closed(&mut self, handle: u32) {
         self.ports.remove(&handle);
+        crate::ui_kit::input::pad_closed(handle);
         if let Some(t) = &mut self.inner {
             t.closed(handle);
         }

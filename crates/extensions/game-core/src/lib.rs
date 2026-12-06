@@ -64,6 +64,7 @@ pub mod presents;
 pub mod frame_sink;
 #[cfg(feature = "gpu")]
 pub mod vr_cull_snapshot;
+pub mod vr_headset;
 pub mod debug_readout;
 pub mod dsound_glue;
 pub mod editor_glue;

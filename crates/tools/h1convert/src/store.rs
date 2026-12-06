@@ -5,7 +5,7 @@
 //! |---|---|---|
 //! | `bitm` | `h1_assets::bitmaps::store::to_store` | `.bitm` |
 //! | `snd!`, `lsnd`, `snde` | `h1_assets::sounds::store` | `.snd!`, `.lsnd`, `.snde` |
-//! | `mode` | `h1_assets::models::store::model_to_store`, with the markers its objects add ([`Env::model_markers`]) | `.mode` |
+//! | `mode` | `h1_assets::models::store::model_to_store`, with the markers its objects add ([`Env::model_markers`]) and its counter digits ([`crate::shad::counter_to_store`], [`Env::model_rounds`]) | `.mode`, and `<shader path>_<place>.shad` per digit |
 //! | `antr` | `h1_assets::models::store::graph_to_store` (a graph with no nodes of its own: the object stage, `h1objects::to_store`) | `.jmad` |
 //! | `sky ` | `h1_assets::sky::store::to_store` | `.sky ` |
 //! | `ustr`, `hmt ` | `h1_assets::text::store` | `.unic` |
@@ -49,6 +49,13 @@ pub struct Env {
     /// driver fills in: this crate does not see the objects). Empty from
     /// [`Env::new`].
     pub model_markers: HashMap<h1map::TagId, Vec<h1_assets::models::h1::Marker>>,
+    /// The loaded maximum of the weapon showing each model whose counters
+    /// count its rounds, by the model's Halo 1 tag
+    /// (`h1objects::convert::weapon_model_rounds`, which the import driver
+    /// fills in): a numeric `schi` entry of such a model names the rounds
+    /// digit its permutation picks ([`shad::counter_to_store`]). The
+    /// level countdown's digits need none. Empty from [`Env::new`].
+    pub model_rounds: HashMap<h1map::TagId, i16>,
 }
 
 impl Env {
@@ -59,6 +66,7 @@ impl Env {
             sky: used_by_skies(ctx)?,
             native: h1_shaders::NATIVE_GROUPS.to_vec(),
             model_markers: HashMap::new(),
+            model_rounds: HashMap::new(),
         })
     }
 }
@@ -111,13 +119,28 @@ fn convert(ctx: &mut Ctx<'_>, tag: &Tag, env: &Env) -> Result<Vec<Stored>> {
         "snd!" => vec![sounds::store::to_store(ctx, tag)?],
         "lsnd" => vec![sounds::store::looping_to_store(ctx, tag)?],
         "snde" => vec![sounds::store::environment_to_store(ctx, tag)?],
-        "mode" | "mod2" => vec![models::store::model_to_store(
-            ctx,
-            tag,
-            env.sky.models.contains(&tag.id),
-            &h1_shaders::codes(&env.native),
-            env.model_markers.get(&tag.id).map_or(&[], Vec::as_slice),
-        )?],
+        "mode" | "mod2" => {
+            // Each counter digit the model names, put before the model.
+            let rounds = env.model_rounds.get(&tag.id).copied();
+            let mut digits = Vec::new();
+            let mut digit = |ctx: &mut Ctx<'_>, s: &models::h1::ShaderRef| {
+                Ok(shad::counter_to_store(ctx, s.tag, s.permutation, rounds, &env.templates)?
+                    .map(|(key, stored)| {
+                        digits.push(stored);
+                        key
+                    }))
+            };
+            let model = models::store::model_to_store(
+                ctx,
+                tag,
+                env.sky.models.contains(&tag.id),
+                &h1_shaders::codes(&env.native),
+                env.model_markers.get(&tag.id).map_or(&[], Vec::as_slice),
+                &mut digit,
+            )?;
+            digits.push(model);
+            digits
+        }
         "antr" => {
             // A graph with no nodes of its own takes its skeleton (and a
             // vehicle's mass point markers) from the object that animates

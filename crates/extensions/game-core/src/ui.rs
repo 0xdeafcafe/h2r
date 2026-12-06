@@ -805,11 +805,12 @@ mod tests {
                 RowKind::Setting(FOV.key),
                 RowKind::Setting(HUD_POSITION.key),
                 RowKind::Setting(LOD_DISTANCE.key),
+                RowKind::Setting(crate::setting_defs::VR_ON_HEADSET.key),
             ]
         );
         assert_eq!(
             m.count(List::Screen("video"), 6),
-            5,
+            6,
             "ours, whatever retail says"
         );
         assert_eq!(m.count(List::Controls, 6), 8);
@@ -918,14 +919,14 @@ mod tests {
         let video = List::Screen("video");
         assert_eq!(said(video, 1).as_deref(), Some(FPS_WORDS));
         assert_eq!(said(video, 2).as_deref(), Some(FOV.help), "its setting's help");
-        assert_eq!(said(video, 5).as_deref(), Some(OPEN_WORDS));
-        assert_eq!(said(video, 6), None, "a page row given no words");
-        assert_eq!(said(video, 7), None, "no such row");
+        assert_eq!(said(video, 6).as_deref(), Some(OPEN_WORDS));
+        assert_eq!(said(video, 7), None, "a page row given no words");
+        assert_eq!(said(video, 8), None, "no such row");
         assert_eq!(said(List::Controls, 6), None, "a retail list has no place for it");
         assert!(!m.strings().iter().any(|(_, t)| t == "Never shown." || t == "Not shown."));
         // The same settings on another page, by their menu's name.
         let kinds = |l| m.rows(l).iter().map(|r| r.kind.clone()).collect::<Vec<_>>();
-        assert_eq!(kinds(List::Screen("more")), kinds(video)[..5]);
+        assert_eq!(kinds(List::Screen("more")), kinds(video)[..6]);
         assert_eq!(said(List::Screen("more"), 1).as_deref(), Some(FPS.help));
         // A screen's picture is an image of the `settings` bitmap.
         assert_eq!(

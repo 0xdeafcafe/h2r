@@ -545,6 +545,14 @@ impl Cx<'_> {
             errors += 1;
             (self.say)(format!("  {e}"));
         }
+        // A weapon's models draw its rounds counter as the weapon's
+        // digits, as the object converter builds them.
+        let (rounds, rounds_errors) = h1objects::convert::weapon_model_rounds(h1);
+        env.model_rounds = rounds;
+        for e in rounds_errors {
+            errors += 1;
+            (self.say)(format!("  {e}"));
+        }
         for tag in h1.tags() {
             let Some(g) = h2_group(tag.group) else {
                 continue;

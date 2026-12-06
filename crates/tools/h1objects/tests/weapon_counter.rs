@@ -13,10 +13,15 @@ use tags::defs::{Defs, Record, Target, Val, from_built};
 use tags::object::Metadata;
 
 fn counter_map() -> H1Map {
-    model_shader_map(b"schi")
+    model_shader_map(b"schi", true)
 }
 
-fn model_shader_map(shader_group: &'static [u8; 4]) -> H1Map {
+/// Two weapons, `weapon` (24 rounds loaded) and `short_magazine` (12),
+/// with a model and a first-person model whose two shader entries are one
+/// `counter` shader of `shader_group` at permutations 0 and 1. A numeric
+/// `schi` counts to 24 over the ten images of `digits`. `shared`: both
+/// weapons show the two models; otherwise only `weapon` does.
+fn model_shader_map(shader_group: &'static [u8; 4], shared: bool) -> H1Map {
     const LOADED: u8 = 24;
     const FUNCTION_SIZE: usize = 0x168;
     const SHADER_REF_SIZE: usize = 0x20;
@@ -62,10 +67,11 @@ fn model_shader_map(shader_group: &'static [u8; 4]) -> H1Map {
         let function = weapon + WEAP_SIZE;
         let magazine = function + FUNCTION_SIZE;
         put(b, weapon, 2); // obje type: weapon
+        let models = shared || loaded == LOADED;
         put(b, weapon + 0x28, group(b"mode"));
-        put(b, weapon + 0x34, id(1));
+        put(b, weapon + 0x34, if models { id(1) } else { h1map::TagId::NONE.0 });
         put(b, weapon + 0x45c, group(b"mode"));
-        put(b, weapon + 0x468, id(2));
+        put(b, weapon + 0x468, if models { id(2) } else { h1map::TagId::NONE.0 });
         put(b, weapon + 0x48c, h1map::TagId::NONE.0);
         put(b, weapon + 0x330, u32::from(WEAPON_PRIMARY_AMMUNITION));
         put(b, weapon + 0x158, 1);
@@ -219,7 +225,7 @@ fn shared_weapon_models_use_their_own_magazine_limit() {
 
 #[test]
 fn unsupported_material_names_the_shader_and_map_and_prevents_installation() {
-    let h1 = model_shader_map(b"snew");
+    let h1 = model_shader_map(b"snew", true);
     let base = counter_base();
     let mut conv = Converter::new(&h1, &base);
     let model = h1.find(h1map::Group::new(b"mode"), "first_person").unwrap();
@@ -230,4 +236,99 @@ fn unsupported_material_names_the_shader_and_map_and_prevents_installation() {
     let count = target.slots.len();
     assert_eq!(conv.tree.install_tags(&mut target).unwrap_err().to_string(), error);
     assert_eq!(target.slots.len(), count);
+}
+
+fn store_source() -> h1store::Source {
+    h1store::Source {
+        kind: h1store::SourceKind::Disc,
+        stem: "counter".into(),
+        level: h1store::LevelKind::Multiplayer,
+        file: None,
+    }
+}
+
+/// The tag store converts a weapon's models once, as assets, apart from
+/// the weapon (`h1convert::store::to_store`); the level's build reads
+/// that `mode`, not the one the object converter makes. With the
+/// weapon's loaded maximum (`weapon_model_rounds`) the stored model names
+/// the ones and tens digits the object converter draws, each put as
+/// `halo1\<shader path>_<place>.shad` reading the weapon's
+/// `primary_ammunition_ones` or `_tens`. Before, the stored model named
+/// the shader's static copy of the digits' first image: "00" on every
+/// stored assault rifle.
+#[test]
+fn the_stored_weapon_models_draw_the_rounds_digits() {
+    use h1convert::shad::StoreTemplates;
+    use h1convert::store::Env;
+    use tags::repo::{Body, TagKey, Value, closure};
+
+    let h1 = model_shader_map(b"schi", false);
+    let model = |name: &str| h1.find(h1map::Group::new(b"mode"), name).unwrap().clone();
+    let (rounds, errors) = h1objects::convert::weapon_model_rounds(&h1);
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(
+        rounds,
+        std::collections::HashMap::from([(model("world").id, 24), (model("first_person").id, 24)])
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = h1store::Store::open(dir.path()).unwrap();
+    let src = store_source();
+    let mut ctx = h1_assets::store::Ctx {
+        store: &mut store,
+        source: &src,
+        map: &h1,
+    };
+    let mut env = Env::new(&ctx, StoreTemplates::default()).unwrap();
+    env.model_rounds = rounds;
+    let stored = h1convert::store::to_store(&mut ctx, &model("first_person"), &env).unwrap();
+    let keys: Vec<String> = stored.iter().map(|s| s.key.to_string()).collect();
+    assert_eq!(
+        keys,
+        ["halo1\\counter_ones.shad", "halo1\\counter_tens.shad", "halo1\\first_person.mode"],
+        "each digit, then the model naming them"
+    );
+
+    let mode = stored[2].key.clone();
+    let c = closure(store.repo(), std::slice::from_ref(&mode)).unwrap();
+    let shad = |path: &str| TagKey::new(FourCC(*b"shad"), path);
+    for (path, input) in [
+        ("halo1\\counter_ones", "primary_ammunition_ones"),
+        ("halo1\\counter_tens", "primary_ammunition_tens"),
+    ] {
+        let digit = c.get(&shad(path)).unwrap_or_else(|| panic!("the model reaches {path}"));
+        let Body::Tree(t) = &digit.body else { panic!("{path}: a tree") };
+        let names: Vec<&str> = t
+            .nodes
+            .iter()
+            .flat_map(|n| &n.fields)
+            .filter_map(|(_, v)| match v {
+                Value::String(s) => Some(s.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(names.contains(&input), "{path} reads {input}: {names:?}");
+    }
+    assert!(
+        c.missing.contains_key(&TagKey::new(FourCC(*b"bitm"), "halo1\\digits")),
+        "the digits are the Halo 1 bitmap's key: {:?}",
+        c.missing.keys().collect::<Vec<_>>()
+    );
+    assert!(c.get(&shad("halo1\\counter")).is_none(), "no static copy of the digits");
+    assert!(!c.missing.contains_key(&shad("halo1\\counter")), "the model never names it");
+}
+
+/// A model two weapons of different magazines show has no one count to
+/// draw: it is left out of `weapon_model_rounds` and named, so the stored
+/// model names the shader as it is.
+#[test]
+fn a_model_shown_by_two_magazines_is_named_and_left_as_the_shader_draws_it() {
+    let h1 = counter_map();
+    let (rounds, errors) = h1objects::convert::weapon_model_rounds(&h1);
+    assert!(rounds.is_empty(), "{rounds:?}");
+    assert_eq!(errors.len(), 2, "the world and first-person models: {errors:?}");
+    assert!(
+        errors.iter().all(|e| e.to_string().contains("short_magazine")),
+        "{errors:?}"
+    );
 }

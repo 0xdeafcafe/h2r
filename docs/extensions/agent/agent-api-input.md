@@ -961,6 +961,32 @@ one; values above 120 are capped. Types `VrStreamMetricsParams`,
 `VrStreamMetricsReply`, and `VrStreamMetricsWindow` are in
 `crates/extensions/agent-proto/src/vr.rs`.
 
+#### `vr.headset`, `vr.headset.answer` and `vr.headset.attach`: a headset plugged in
+
+| Method | Access | Params | Answers |
+|---|---|---|---|
+| `vr.headset` | Read | none | `{watching, devices, setting, dialog, switched, last_switch}` |
+| `vr.headset.answer` | Act | `{choice}`: `switch`, `always`, `not_now` or `never` | the same as `vr.headset` |
+| `vr.headset.attach` | Act | `{serial}` | `ask`, `switch` or `ignore` |
+
+`watching` is whether the adb watcher runs (a windowed player game with
+`adb` on the PATH). `devices` is the last `adb devices`, each `{serial,
+state}`. `setting` is `vr.on_headset` (`ask`, `always`, `never`).
+`dialog` is `{state, serial, answer}`: `state` `none`, `queued` (waiting
+for the menus or a level, or another dialog) or `open`; `answer` the last
+question's, `null` while pending or after B. `switched` lists the
+headsets switched to this run; `last_switch` the last switch's outcome
+line, or why it failed.
+
+`vr.headset.answer` answers a queued or open question as its row would
+(the open dialog closes at the next UI update); with none waiting it is
+`GONE`. `vr.headset.attach` takes a serial through the same decision a
+headset on USB does, so the dialog can be opened with no headset; its
+`switch` runs adb for real. The answers are in
+[vr-head-look.md, "Switching from `h2 play`"](../game/vr-head-look.md#switching-from-h2-play).
+Types in `crates/extensions/agent-proto/src/vr_headset.rs`; the methods in
+`crates/extensions/game-core/src/vr_headset.rs`.
+
 #### `vr.grip`, `vr.grip.set` and `vr.grip.reset`: the grip contact, live
 
 | Method | Access | Params |

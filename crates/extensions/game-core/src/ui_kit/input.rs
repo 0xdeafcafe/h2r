@@ -100,6 +100,135 @@ impl Input {
     pub fn repeats(self) -> bool {
         matches!(self, Input::Up | Input::Down | Input::Left | Input::Right)
     }
+    /// Its bit in a [`PadHeld`] mask.
+    pub const fn bit(self) -> u16 {
+        1 << self as u16
+    }
+    pub const ALL: [Input; 10] = [
+        Input::Up,
+        Input::Down,
+        Input::Left,
+        Input::Right,
+        Input::A,
+        Input::B,
+        Input::X,
+        Input::Y,
+        Input::Start,
+        Input::Back,
+    ];
+}
+
+/// How hard a face button is pressed before it counts as down
+/// (`XINPUT_GAMEPAD_MAX_CROSSTALK`: below it is a resting thumb).
+pub const ANALOG_DOWN: u8 = 30;
+/// The left stick's push that counts as a direction, as the controller
+/// update reads it (`0x1907d6`: past `0x7332`, `list_class`'s note).
+pub const STICK_DOWN: i16 = 0x7332;
+
+/// The [`Input`]s one pad holds now, as a mask of [`Input::bit`]: the
+/// d-pad or the left stick for the directions, the face buttons past
+/// [`ANALOG_DOWN`], Start and Back.
+pub fn held_mask(pad: &::input::gamepad::Gamepad) -> u16 {
+    use ::input::gamepad::{AnalogButton, Buttons};
+    let b = pad.buttons;
+    let mut m = 0;
+    let mut set = |on: bool, i: Input| {
+        if on {
+            m |= i.bit();
+        }
+    };
+    set(b.contains(Buttons::DPAD_UP) || pad.thumb_ly > STICK_DOWN, Input::Up);
+    set(b.contains(Buttons::DPAD_DOWN) || pad.thumb_ly < -STICK_DOWN, Input::Down);
+    set(b.contains(Buttons::DPAD_LEFT) || pad.thumb_lx < -STICK_DOWN, Input::Left);
+    set(b.contains(Buttons::DPAD_RIGHT) || pad.thumb_lx > STICK_DOWN, Input::Right);
+    set(pad.analog(AnalogButton::A) > ANALOG_DOWN, Input::A);
+    set(pad.analog(AnalogButton::B) > ANALOG_DOWN, Input::B);
+    set(pad.analog(AnalogButton::X) > ANALOG_DOWN, Input::X);
+    set(pad.analog(AnalogButton::Y) > ANALOG_DOWN, Input::Y);
+    set(b.contains(Buttons::START), Input::Start);
+    set(b.contains(Buttons::BACK), Input::Back);
+    m
+}
+
+/// The pads' held inputs at the guest's last reads, every port together,
+/// and how many times each has gone down: a press after a release is a
+/// count that moved.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PadHeld {
+    pub held: u16,
+    pub downs: [u32; 10],
+}
+
+impl PadHeld {
+    /// One read's held mask: each input newly down counts once.
+    pub fn read(&mut self, now: u16) {
+        let rising = now & !self.held;
+        for i in Input::ALL {
+            if rising & i.bit() != 0 {
+                self.downs[i as usize] = self.downs[i as usize].wrapping_add(1);
+            }
+        }
+        self.held = now;
+    }
+}
+
+#[derive(Default)]
+struct Pads {
+    by_handle: std::collections::HashMap<u32, u16>,
+    all: PadHeld,
+}
+
+static PADS: Mutex<Option<Pads>> = Mutex::new(None);
+
+/// What one pad read gave the guest (`pointer_tap`, at each
+/// `XInputGetState`): its held inputs join the others'.
+pub fn pad_read(handle: u32, held: u16) {
+    let mut g = PADS.lock().unwrap_or_else(|e| e.into_inner());
+    let p = g.get_or_insert_with(Pads::default);
+    p.by_handle.insert(handle, held);
+    let now = p.by_handle.values().fold(0, |a, m| a | m);
+    p.all.read(now);
+}
+
+/// The guest closed a pad: it holds nothing.
+pub fn pad_closed(handle: u32) {
+    let mut g = PADS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(p) = g.as_mut()
+        && p.by_handle.remove(&handle).is_some()
+    {
+        let now = p.by_handle.values().fold(0, |a, m| a | m);
+        p.all.read(now);
+    }
+}
+
+/// The pads now ([`PadHeld::default`] before any read).
+pub fn pads() -> PadHeld {
+    PADS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map_or_else(PadHeld::default, |p| p.all)
+}
+
+/// Takes only a fresh press: an input held when the screen opened is
+/// dropped until it has been released and pressed again (a jump's A held
+/// as a dialog opens over gameplay, a d-pad still repeating). Armed with
+/// the pads at the opening; asked with the pads at each event.
+#[derive(Debug, Default)]
+pub struct HeldLatch {
+    at_open: Mutex<Option<PadHeld>>,
+}
+
+impl HeldLatch {
+    /// The screen opened with `pads`.
+    pub fn arm(&self, pads: PadHeld) {
+        *self.at_open.lock().unwrap_or_else(|e| e.into_inner()) = Some(pads);
+    }
+    /// Whether `input` is a fresh press: not held at the opening, or gone
+    /// down again since.
+    pub fn admits(&self, input: Input, pads: &PadHeld) -> bool {
+        let Some(open) = *self.at_open.lock().unwrap_or_else(|e| e.into_inner()) else {
+            return true;
+        };
+        let i = input as usize;
+        open.held & input.bit() == 0 || pads.downs[i] != open.downs[i]
+    }
 }
 
 /// A button picture in the fonts' icon range (docs/platform/input/button-icons.md:
@@ -350,6 +479,42 @@ mod tests {
         assert_eq!(Glyph::Back.char(), '\u{e10d}');
         assert_eq!(Glyph::RightStick.char(), '\u{e10f}');
         assert_eq!(Glyph::of(Input::Left), Glyph::DpadLeft);
+    }
+
+    #[test]
+    fn a_pad_reads_as_held_inputs() {
+        use ::input::gamepad::{Buttons, Gamepad};
+        let mut pad = Gamepad::default();
+        assert_eq!(held_mask(&pad), 0);
+        pad.analog[0] = ANALOG_DOWN; // a resting thumb on A
+        assert_eq!(held_mask(&pad), 0);
+        pad.analog[0] = 255;
+        pad.buttons = Buttons::DPAD_DOWN | Buttons::START;
+        pad.thumb_lx = -0x7fff;
+        assert_eq!(
+            held_mask(&pad),
+            Input::A.bit() | Input::Down.bit() | Input::Start.bit() | Input::Left.bit()
+        );
+    }
+
+    #[test]
+    fn the_latch_drops_an_input_held_at_opening_until_pressed_again() {
+        let mut pads = PadHeld::default();
+        pads.read(Input::A.bit() | Input::Down.bit());
+        let latch = HeldLatch::default();
+        assert!(latch.admits(Input::A, &pads), "not armed: everything");
+        latch.arm(pads);
+        assert!(!latch.admits(Input::A, &pads));
+        assert!(!latch.admits(Input::Down, &pads));
+        assert!(latch.admits(Input::B, &pads), "not held at the opening");
+        // Still held across reads: still dropped.
+        pads.read(Input::A.bit() | Input::Down.bit());
+        assert!(!latch.admits(Input::A, &pads));
+        // Released: nothing to drop yet; pressed again: taken.
+        pads.read(Input::Down.bit());
+        pads.read(Input::A.bit() | Input::Down.bit());
+        assert!(latch.admits(Input::A, &pads));
+        assert!(!latch.admits(Input::Down, &pads));
     }
 
     #[test]

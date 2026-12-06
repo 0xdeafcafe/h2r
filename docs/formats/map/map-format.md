@@ -360,8 +360,13 @@ size bounded by `0x20800000` (`0x122894`–`0x1228a1`), cache type 0–4 and its
 size limit (`0x1228a3`–`0x1228bf`), internal name length below 32
 (`0x1228c1`–`0x1228dc`), and version 8 (`0x1228de`). The size-limit switch at
 `0x214ed0` allows campaign `0x11800000`, multiplayer/menu `0x05000000`, shared
-`0x0b400000`, and campaign-shared `0x20800000` bytes. Edits enforce these limits.
-The ordinary load path at `0x122934` calls `0x12130` on header `+0x120`, comparing
+`0x0b400000`, and campaign-shared `0x20800000` bytes.
+
+Our multiplayer limit is `0x0c800000` (200 MiB, `NATIVE_MULTIPLAYER_FILE_LIMIT`),
+slot 3's capacity at boot ([cache-slots.md](../../runtime/cache-slots.md#native-multiplayer-slot)).
+Edits and builds enforce the limits (`map::writer::cache_size_limit`); tag
+memory is bounded apart ([Growing the metadata](#growing-the-metadata)). The
+ordinary load path at `0x122934` calls `0x12130` on header `+0x120`, comparing
 its build string against the accepted build table.
 
 The copy also compares three present dependency identities (8-byte values at

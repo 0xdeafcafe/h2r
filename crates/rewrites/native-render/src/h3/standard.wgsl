@@ -9,10 +9,11 @@
 
 struct Batch {
     albedo_color: vec4<f32>,
-    // x: exposure; y: 1 when the batch reads its lightmap page, 2 when it
-    // is lit per vertex (the SH layers are the stream atlas), else 0 (the
-    // fallback texel at the page's centre); z: 1 for the terrain's blend;
-    // w: the drawn layers, bit l layer l.
+    // x: unused (the exposure is the view group's `h3_camera`); y: 1 when
+    // the batch reads its lightmap page, 2 when it is lit per vertex (the
+    // SH layers are the stream atlas), else 0 (the fallback texel at the
+    // page's centre); z: 1 for the terrain's blend; w: the drawn layers,
+    // bit l layer l.
     params: vec4<f32>,
     // Scale x, y, offset x, y of the blend map, then of layer l's map k
     // at 3 l + k (base, detail, bump).
@@ -28,7 +29,7 @@ struct Batch {
     // A standard material's self-illumination (its maps in layer 1's
     // slots, `h3::world::batch_uniform`): self_illum_color; x the
     // intensity, y the detail multiplier (1 for `simple`), z 1 when it
-    // draws, w g_alt_exposure.x.
+    // draws, w unused (`h3_camera.y`).
     illum_color: vec4<f32>,
     illum: vec4<f32>,
     // The standard family's albedo option (its second map in layer 2's
@@ -63,6 +64,9 @@ const H3_ALPHA_REFERENCE: f32 = 0.5;
 // The maps' sampler, in the view group: its anisotropy follows the
 // Texture Filtering row (`h3::world::wrap_sampler`).
 @group(0) @binding(1) var wrap: sampler;
+// The camera block (`h3::world::Camera::bytes`), each frame the luminance
+// feedback's (`h3::exposure`): x g_exposure.x, y g_alt_exposure.x.
+@group(0) @binding(2) var<uniform> h3_camera: vec4<f32>;
 @group(1) @binding(16) var clamped: sampler;
 
 // The albedo entry point's `c255.z`: the detail map's multiplier
@@ -236,8 +240,8 @@ fn fs_main(v: V) -> Out {
     let diffuse = albedo * (e / 3.14159265) * coefficient;
     // static_per_pixel's self-illumination, added before the exposure
     // (`h3::reference::self_illumination`); layer 1's samples are its maps.
-    let emit = l1.albedo * batch.illum.y * batch.illum_color.rgb * batch.illum.x * batch.illum.w * batch.illum.z;
-    let colour = h3_to_screen((diffuse + emit) * batch.params.x);
+    let emit = l1.albedo * batch.illum.y * batch.illum_color.rgb * batch.illum.x * h3_camera.y * batch.illum.z;
+    let colour = h3_to_screen((diffuse + emit) * h3_camera.x);
     // alpha_test=simple: the map's alpha against the state's reference,
     // after every sample (derivatives stay uniform).
     if (batch.albedo_option.y > 0.5 && alpha_test.a < H3_ALPHA_REFERENCE) {
