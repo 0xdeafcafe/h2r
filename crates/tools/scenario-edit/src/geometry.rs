@@ -975,6 +975,60 @@ pub fn surface(tris: &[Tri], ray: &Ray) -> Option<Vec3> {
         .map(|t| add(ray.origin, scale(ray.dir, t)))
 }
 
+/// Triangles to test lines of sight against, each with its box.
+pub struct Occluders<'a> {
+    tris: &'a [Tri],
+    boxes: Vec<Bounds>,
+}
+impl<'a> Occluders<'a> {
+    pub fn new(tris: &'a [Tri]) -> Self {
+        let boxes = tris
+            .iter()
+            .map(|t| {
+                let mut b = Bounds::EMPTY;
+                t.p.iter().for_each(|&p| b.add(p));
+                b
+            })
+            .collect();
+        Self { tris, boxes }
+    }
+    /// Where the segment from `from` to `to` crosses a triangle, as
+    /// distances from `from`, unsorted.
+    pub fn hits(&self, from: Vec3, to: Vec3) -> Vec<f32> {
+        let d = sub(to, from);
+        let len = dot(d, d).sqrt();
+        if len <= 1e-6 {
+            return Vec::new();
+        }
+        let ray = Ray {
+            origin: from,
+            dir: scale(d, 1.0 / len),
+        };
+        let mut span = Bounds::EMPTY;
+        span.add(from);
+        span.add(to);
+        self.tris
+            .iter()
+            .zip(&self.boxes)
+            .filter(|(_, b)| (0..3).all(|k| b.min[k] <= span.max[k] && b.max[k] >= span.min[k]))
+            .filter_map(|(t, _)| ray.triangle(&t.p))
+            .filter(|&t| t < len)
+            .collect()
+    }
+    /// The nearest of [`Self::hits`].
+    pub fn first_hit(&self, from: Vec3, to: Vec3) -> Option<f32> {
+        self.hits(from, to).into_iter().min_by(f32::total_cmp)
+    }
+}
+
+/// At most `n` of `points`, spread evenly through them.
+fn spread(points: &[Vec3], n: usize) -> Vec<Vec3> {
+    if points.len() <= n {
+        return points.to_vec();
+    }
+    (0..n).map(|i| points[i * points.len() / n]).collect()
+}
+
 /// How far frame-all stands back, in bounding radii: at 60° the bounds'
 /// sphere just fills the view's height at 2; the steep pitch and the
 /// level's flatness let it come closer.
@@ -983,12 +1037,39 @@ pub const FRAME_DISTANCE: f32 = 1.4;
 /// How far the opening view ([`Camera::frame_play`]) turns off looking
 /// square along the level's shorter side: 15 degrees.
 pub const PLAY_YAW_OFF: f32 = 15.0 * std::f32::consts::PI / 180.0;
-/// How far the opening view looks down: 30 degrees.
-pub const PLAY_PITCH: f32 = 30.0 * std::f32::consts::PI / 180.0;
+/// How far the opening view looks down: 25 degrees, so the top of a 60
+/// degree picture is 5 degrees above the horizon and the sky shows, as in
+/// Sapien's game window.
+pub const PLAY_PITCH: f32 = 25.0 * std::f32::consts::PI / 180.0;
 /// The opening view's fill of the picture's half-width and half-height:
-/// the side corners run an eighth of the half-width past the edges (a
-/// box's corners are its emptiest part), the height stops just inside.
-pub const PLAY_FILL: [f32; 2] = [1.25, 0.95];
+/// the side corners run half the half-width past the edges (a box's
+/// corners are its emptiest part, and at 25 degrees down the box is wide
+/// in the picture), the height reaches the edges.
+pub const PLAY_FILL: [f32; 2] = [1.5, 1.0];
+/// What the opening view steps up through when its line of sight is
+/// blocked ([`Camera::frame_play_clear`]): [`PLAY_PITCH`], then 12, 24
+/// and 36 degrees steeper.
+pub const PLAY_PITCHES: [f32; 4] = [
+    PLAY_PITCH,
+    PLAY_PITCH + 12.0 * std::f32::consts::PI / 180.0,
+    PLAY_PITCH + 24.0 * std::f32::consts::PI / 180.0,
+    PLAY_PITCH + 36.0 * std::f32::consts::PI / 180.0,
+];
+/// How high over a placement the opening view looks for it, in world
+/// units: about a Spartan's chest.
+pub const PLAY_LOOK_LIFT: f32 = 0.4;
+/// The share of the placements a view must see for the opening view to
+/// take it ([`Camera::sight`]).
+pub const PLAY_SEEN: f32 = 0.75;
+/// The share of the eye-to-target line, from the eye, that must be clear
+/// for the eye to stand in open air. Structure nearer the target does not
+/// count: the target, the middle of the play space, may be inside it.
+pub const PLAY_EYE_CLEAR: f32 = 0.6;
+/// How far in front of a surface a brought-in eye stands, and how near a
+/// placement a hit may be and still let it be seen, in world units.
+pub const PLAY_EYE_MARGIN: f32 = 0.5;
+/// The most placements the opening view tests its sight to.
+pub const PLAY_LOOKS: usize = 24;
 
 /// The sky's near plane, in its model's units ([`Camera::sky_view_proj`]).
 pub const SKY_NEAR: f32 = 0.05;
@@ -1090,7 +1171,14 @@ impl Camera {
     /// A camera on `bounds`' centre from `yaw` and `pitch`, drawn back or
     /// in until the box's corners reach `fill[0]` of the picture's
     /// half-width or `fill[1]` of its half-height at `aspect`, whichever
-    /// comes first. A fill over 1 lets the corners run past that edge.
+    /// comes first (and no nearer than 1 unit). A fill over 1 lets the
+    /// corners run past that edge.
+    ///
+    /// The distance is bisected: a corner's offsets across the view do not
+    /// change as the camera draws back along it, only its depth, so how far
+    /// the corners reach falls as the distance grows. (Scaling the distance
+    /// by the reach overshoots at low pitches, where the near corners are
+    /// close, and swings without settling.)
     pub fn fit_view(bounds: &Bounds, aspect: f32, yaw: f32, pitch: f32, fill: [f32; 2]) -> Self {
         let mut c = Self::frame(bounds);
         c.yaw = yaw;
@@ -1103,23 +1191,38 @@ impl Camera {
                 std::array::from_fn(|a| if k >> a & 1 == 1 { bounds.max[a] } else { bounds.min[a] })
             })
             .collect();
-        for _ in 0..12 {
+        // How far the furthest corner reaches, 1 at its fill.
+        let reach = move |distance: f32| {
+            let at = Self { distance, ..c };
             let mut extent = 0.0f32;
             for &p in &corners {
-                match c.project(p, aspect) {
-                    Some([u, v]) => {
-                        extent = extent
-                            .max((2.0 * u - 1.0).abs() / fill[0])
-                            .max((2.0 * v - 1.0).abs() / fill[1]);
-                    }
-                    None => extent = extent.max(4.0),
-                }
+                let Some([u, v]) = at.project(p, aspect) else {
+                    return f32::INFINITY;
+                };
+                extent = extent
+                    .max((2.0 * u - 1.0).abs() / fill[0])
+                    .max((2.0 * v - 1.0).abs() / fill[1]);
             }
-            if extent <= 1e-4 {
-                break;
-            }
-            c.distance = (c.distance * extent).max(1.0);
+            extent
+        };
+        let (mut near, mut far) = (1.0f32, c.distance.max(2.0));
+        if reach(near) <= 1.0 {
+            c.distance = near;
+            return c;
         }
+        while reach(far) > 1.0 && far < 1e7 {
+            near = far;
+            far *= 2.0;
+        }
+        for _ in 0..40 {
+            let mid = 0.5 * (near + far);
+            if reach(mid) > 1.0 {
+                near = mid;
+            } else {
+                far = mid;
+            }
+        }
+        c.distance = far;
         c
     }
     /// The view a level opens on ([`PLAY_YAW_OFF`], [`PLAY_PITCH`],
@@ -1133,6 +1236,92 @@ impl Camera {
         // along y; at 90 degrees it runs along x.
         let base = if wide_x { std::f32::consts::FRAC_PI_2 } else { 0.0 };
         Self::fit_view(bounds, aspect, base + PLAY_YAW_OFF, PLAY_PITCH, PLAY_FILL)
+    }
+    /// [`Self::frame_play`] from open air: the first view, stepping up
+    /// through [`PLAY_PITCHES`] and round the four quarters at each (the
+    /// opposite side first), whose eye stands in open air and sees
+    /// [`PLAY_SEEN`] of `looks` (the placements; [`Self::sight`]) past
+    /// `world`. With none, the one that sees most, its eye brought in past
+    /// what stands in front of it ([`Self::clear_eye`]). With no world,
+    /// [`Self::frame_play`].
+    pub fn frame_play_clear(bounds: &Bounds, aspect: f32, world: &[Tri], looks: &[Vec3]) -> Self {
+        let first = Self::frame_play(bounds, aspect);
+        if world.is_empty() || bounds.is_empty() {
+            return first;
+        }
+        let occluders = Occluders::new(world);
+        let looks = spread(looks, PLAY_LOOKS);
+        let mut best = (f32::NEG_INFINITY, first);
+        for (i, &pitch) in PLAY_PITCHES.iter().enumerate() {
+            for turn in [0.0f32, 2.0, 1.0, 3.0] {
+                let c = if i == 0 && turn == 0.0 {
+                    first
+                } else {
+                    let yaw = first.yaw + turn * std::f32::consts::FRAC_PI_2;
+                    Self::fit_view(bounds, aspect, yaw, pitch, PLAY_FILL)
+                };
+                let seen = c.sight(&occluders, &looks);
+                if seen >= PLAY_SEEN {
+                    return c;
+                }
+                if seen > best.0 {
+                    best = (seen, c);
+                }
+            }
+        }
+        best.1.clear_eye(&occluders)
+    }
+    /// Whether the eye stands in open air: nothing crosses the first
+    /// [`PLAY_EYE_CLEAR`] of the line from it to the target (an eye inside
+    /// a rock crosses the rock's face on the way out).
+    pub fn eye_clear(&self, occluders: &Occluders) -> bool {
+        occluders
+            .hits(self.eye(), self.target)
+            .iter()
+            .all(|&t| t >= self.distance * PLAY_EYE_CLEAR)
+    }
+    /// How well the eye sees the level: the share of `looks` (each lifted
+    /// [`PLAY_LOOK_LIFT`]) with nothing between it and the eye but within
+    /// [`PLAY_EYE_MARGIN`] of it (1 with no looks), halved when the eye is
+    /// not in open air ([`Self::eye_clear`]).
+    pub fn sight(&self, occluders: &Occluders, looks: &[Vec3]) -> f32 {
+        let eye = self.eye();
+        let seen = if looks.is_empty() {
+            1.0
+        } else {
+            let clear = looks
+                .iter()
+                .filter(|&&p| {
+                    let to = add(p, [0.0, 0.0, PLAY_LOOK_LIFT]);
+                    let far = dot(sub(to, eye), sub(to, eye)).sqrt() - PLAY_EYE_MARGIN;
+                    occluders.first_hit(eye, to).is_none_or(|t| t >= far)
+                })
+                .count();
+            clear as f32 / looks.len() as f32
+        };
+        if self.eye_clear(occluders) { seen } else { seen * 0.5 }
+    }
+    /// This camera with its eye brought in toward the target, past each
+    /// surface within the first [`PLAY_EYE_CLEAR`] of its line of sight,
+    /// to [`PLAY_EYE_MARGIN`] in front of the last; no nearer than 1 unit.
+    pub fn clear_eye(mut self, occluders: &Occluders) -> Self {
+        for _ in 0..8 {
+            let near = self.distance * PLAY_EYE_CLEAR;
+            let Some(last) = occluders
+                .hits(self.eye(), self.target)
+                .into_iter()
+                .filter(|&t| t < near)
+                .max_by(f32::total_cmp)
+            else {
+                break;
+            };
+            let distance = (self.distance - last - PLAY_EYE_MARGIN).max(1.0);
+            if distance >= self.distance {
+                break;
+            }
+            self.distance = distance;
+        }
+        self
     }
     pub fn forward(&self) -> Vec3 {
         if let Some(exact) = &self.exact {

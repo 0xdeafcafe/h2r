@@ -57,9 +57,10 @@ impl App {
             .position(|l| matches!(&l.address, Address::Tag { key, .. } if key.group.0 == *b"scnr"))
     }
 
-    /// Frame the level for the picture as it opens: the tighter play space
-    /// (`Session::opening_bounds`) filling it from low and three-quarter
-    /// (`Camera::frame_play`). Framing only; the renderer is untouched.
+    /// Frame the level for the picture as it opens: the play space its
+    /// placements mark (`Session::opening_bounds`) filling it from low and
+    /// three-quarter, from open air (`Camera::frame_play_clear`). Framing
+    /// only; the renderer is untouched.
     fn fit_level_camera(&mut self) {
         let has_world = !self.session.world().0.is_empty();
         let has_markers = !self.session.markers().is_empty();
@@ -104,8 +105,9 @@ impl App {
     fn open_level(&mut self) {
         let level = self.loaded_map().map(str::to_owned);
         // The World frames the level the moment it is open, whether or not
-        // its scenario is known yet (`Session::frame_play`: the trimmed
-        // structure's bounds or the placements' box, else the placements').
+        // its scenario is known yet (`Session::frame_play`: the box its
+        // spawns, flags and netgame equipment mark, else the trimmed
+        // structure's bounds, seen from open air).
         if level != self.frame.level_seen {
             self.frame.peek = None;
             self.frame.level_seen = level.clone();

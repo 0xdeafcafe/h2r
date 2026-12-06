@@ -414,7 +414,10 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   with no lightmapped floor under it keeps the sun alone.
 - **Sky.** The scenario's sky (its skies block, `scnr +0x8`: the first
   `sky ` whose render model builds, `scene::scenario_skies` and
-  `Scene::sky`) is drawn at infinity in its own pass before the level:
+  `SceneBuilder::sky`; the tag read by `tags::lighting`, else by the
+  Halo 2 `sky ` reader the sun and fog come from, its model then over
+  black; with none, `view.stats` `sky_gap` names each sky and the step
+  it failed at) is drawn at infinity in its own pass before the level:
   the view's translation is dropped (`Camera::sky_view_proj`, an
   infinite far plane), so it turns with the camera and never comes
   nearer, and the level's pass clears depth over it. Its parts are
@@ -570,7 +573,9 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   to 1`), in three layers: Trigger volumes (all of them), Kill volumes
   and BSP switches (the volumes a kill trigger or a BSP switch names), in
   the colour of the most specific one shown (`scenario_edit::volumes`,
-  `theme::volume_color`). A click on a box selects it when no placement is
+  `theme::volume_color`). All three start hidden (`LayerId::VOLUMES`): a
+  map's kill box is often bigger than its level and covers the picture
+  the level opens on. A click on a box selects it when no placement is
   under the cursor; the Scene tab's Volumes group lists them and brings
   a picked one into view, and the inspector shows the box, its parent and
   what names it. A volume with a parent object is listed and not drawn.
