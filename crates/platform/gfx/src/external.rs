@@ -27,9 +27,9 @@ pub struct ExternalDraws {
     pub ranges: usize,
     pub packets: Vec<crate::RecordedDraw>,
     pub discards: bool,
-    /// Persistent buffer ranges the packets read, written ahead of them:
-    /// at the front of the submission when it holds no other bytes for
-    /// them, otherwise in draw order before the run.
+    /// Persistent buffer ranges the packets read, copied in draw order
+    /// just before them: after any earlier stage's copy of the same range
+    /// (`native_render::frame_graph`'s `Walk::draws`).
     pub writes: Vec<(wgpu::Buffer, u64, Vec<u8>)>,
 }
 
