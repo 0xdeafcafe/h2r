@@ -185,7 +185,7 @@ boot goes on; the next prepare tries again. `--no-halo1` (`H2_HALO1=0`, in
 
 | Where | How | Code |
 |---|---|---|
-| `--level <stem or map>` | `d:\maps\<map>.map`, `<map>` the scenario's basename; ids `u32::MAX` | `game_core::level_boot::store_request` |
+| `--level <stem or map>`, `--level <game>/<stem>` | `d:\maps\<map>.map`, `<map>` the scenario's basename; ids `u32::MAX`. A name a disc map also has needs its source: `halo1/beavercreek` or `halo2/beavercreek` ([level-boot.md](../../apps/app/level-boot.md#a-name-the-disc-and-the-store-both-have)) | `game_core::level_boot::resolve_in` |
 | the multiplayer map list | one content offer per multiplayer level, its path registered with the level backend (`sandbox::level_paths`); a map name the disc or the Map Pack has is skipped | `game_core::new_maps` (`Report::levels`) |
 | the Halo 1 campaign | a level of `campaigns/halo1/campaign.toml` is listed when the store has a campaign level of that map | `game_core::campaigns::installed` |
 | the VFS | `LevelMapBackend` over the disc and the data partition | `boot::store_status::level_serve` (`cfg.levels`) |
@@ -250,7 +250,7 @@ Each Halo 1 group has one entry point (`bitm`, `snd!`, `lsnd`/`snde`, `mode`, `a
 | Package set laid over a built level | in the key, not applied | `level_sandbox.rs` |
 | `none` character-palette row | an error (squads cannot be dropped) | `sandbox.rs` |
 | Precision swaps and Halo 1 HUD swaps | read from package manifests under `<data>/maps`, not the sandbox rows | `precision::install`, `hud_swap::install` |
-| Store level sharing a map name with a disc map (`beavercreek`) | served by `--level`, left out of the map list | `game_core::new_maps` |
+| Store level sharing a map name with a disc map (`beavercreek`) | served by `--level halo1/beavercreek`, left out of the map list | `game_core::new_maps` |
 | Live map gate | knows no store level's id | Live |
 | h2x levels | not listed | `game_core::new_maps` |
 | Halo 1 AI characters | stay retail Halo 2 `char` tags in every sandbox | `characters` rows |

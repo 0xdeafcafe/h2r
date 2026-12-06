@@ -2582,6 +2582,98 @@ pub fn chicago_numeric(h1: &h1map::H1Map, tag: &h1map::Tag) -> Option<H1Numeric>
     })
 }
 
+impl H1Numeric {
+    /// The Halo 2 function drawing the model shader entry of
+    /// `permutation`: the level countdown's digit
+    /// ([`Self::countdown_digit`]), else the weapon's rounds digit when
+    /// `loaded` (the weapon's loaded maximum, [`Self::ammunition_digit`])
+    /// is given. `None`: the entry is not a digit Halo 2 can draw.
+    pub fn digit_input(&self, permutation: i16, loaded: Option<i16>) -> Option<&'static str> {
+        self.countdown_digit(permutation)
+            .or_else(|| self.ammunition_digit(permutation, loaded?))
+    }
+}
+
+/// The Halo 1 path a counter digit's `shad` is named by: the numeric
+/// shader's path and the digit's place, the last word of its input
+/// (`numbers_ones`, `numbers_tens`, `timer_0`). The object converter's
+/// tree and the store use the same name, so the key is
+/// `halo1\<shader path>_<place>.shad`.
+pub fn counter_name(shader: &str, input: &str) -> String {
+    let place = input.rsplit('_').next().unwrap_or(input);
+    format!("{shader}_{place}")
+}
+
+/// Converts the counter digit of the model shader entry (`id`,
+/// `permutation`) and puts it as `halo1\<shader path>_<place>.shad`
+/// ([`counter_name`], [`counter_shader`]), its digits naming
+/// `halo1\<bitmap path>.bitm`. `loaded` is the loaded maximum of the
+/// weapon showing the model when Halo 1's counters on it count its rounds
+/// (`h1objects::h1::Weapon::rounds_counter`).
+///
+/// Returns the digit's key and what was put; `None` when the entry is not
+/// a numeric `schi` or is a digit Halo 2 has no function for
+/// ([`H1Numeric::digit_input`]): the model then names the shader's own
+/// key. A numeric `schi` whose first map does not read is an error, as in
+/// the object converter. The model store
+/// (`h1_assets::models::store::model_to_store`) names the returned key, so
+/// a stored model draws the digits the object converter's model draws.
+pub fn counter_to_store(
+    ctx: &mut h1_assets::store::Ctx<'_>,
+    id: h1map::TagId,
+    permutation: i16,
+    loaded: Option<i16>,
+    templates: &StoreTemplates,
+) -> h1_assets::store::Result<Option<(tags::repo::TagKey, h1_assets::store::Stored)>> {
+    let Ok(tag) = ctx.map.tag(id) else {
+        return Ok(None);
+    };
+    if tag.group != h1map::Group::new(b"schi") {
+        return Ok(None);
+    }
+    let tag = tag.clone();
+    let numeric = ctx
+        .map
+        .tag_data(&tag)
+        .map_err(|e| ctx.fail(&tag, e))?
+        .get(CHICAGO_FLAGS)
+        .is_some_and(|f| f & CHICAGO_NUMERIC != 0);
+    if !numeric {
+        return Ok(None);
+    }
+    let n = chicago_numeric(ctx.map, &tag)
+        .ok_or_else(|| ctx.fail(&tag, "unreadable numeric Chicago stage"))?;
+    let Some(input) = n.digit_input(permutation, loaded) else {
+        return Ok(None);
+    };
+    let key = ctx.key_of(&counter_name(&tag.name, input), b"shad", &tag)?;
+    let s = counter_shader(&tag.name, &n, input);
+    let digits = ctx.map.tag(n.bitmap).map_err(|e| ctx.fail(&tag, e))?.clone();
+    let mut refs = h1store::Refs::new();
+    let library = Library::for_store(&mut refs, templates);
+    if !library.has(s.layout) {
+        return Err(ctx.fail(&tag, format!("no template for {}", s.layout.stem)));
+    }
+    let maps = HashMap::from([(
+        Role::Base,
+        Bound {
+            id: refs.id(&ctx.key(&digits, b"bitm")?),
+            scale: n.scale,
+            lod_offset: h1_lod_offset(ctx.map, n.bitmap),
+        },
+    )]);
+    let root = library
+        .build_with(s.layout, &maps, &s.extras)
+        .map_err(|e| ctx.fail(&tag, e))?;
+    let c = h1_assets::models::Converted {
+        group: SHAD,
+        root,
+        raw: Vec::new(),
+    };
+    let stored = ctx.put_converted(&tag, key.clone(), &c, &refs, None)?;
+    Ok(Some((key, stored)))
+}
+
 /// A counter digit of `n` drawn by the Halo 2 weapon function `input`
 /// ([`H1Numeric::ammunition_digit`]): [`ILLUM_DETAIL`] with the digits'
 /// bitmap, its frame picked by [`COUNTER_TREE`].
@@ -4680,6 +4772,23 @@ mod tests {
         assert_eq!(numeric(8, 8, false).ammunition_digit(0, 8), None);
         // The engine's own number.
         assert_eq!(numeric(60, 10, true).ammunition_digit(0, 60), None);
+    }
+
+    /// A model entry's digit: the countdown's for an engine number, else
+    /// the rounds digit only with the weapon's loaded maximum given (the
+    /// store's asset stage gives it from `Env::model_rounds`). Each is
+    /// named by the shader's path and its place.
+    #[test]
+    fn a_model_entry_is_a_digit_by_its_permutation_and_named_by_its_place() {
+        let ar = numeric(60, 10, false);
+        assert_eq!(ar.digit_input(1, Some(60)), Some("primary_ammunition_tens"));
+        assert_eq!(ar.digit_input(1, None), None, "no weapon: no rounds to count");
+        let timer = numeric(0, 10, true);
+        assert_eq!(timer.digit_input(2, None), Some(COUNTDOWN_DIGITS[2]));
+        let path = "weapons\\assault rifle\\fp\\shaders\\numbers";
+        assert_eq!(counter_name(path, "primary_ammunition_ones"), format!("{path}_ones"));
+        assert_eq!(counter_name(path, "primary_ammunition_tens"), format!("{path}_tens"));
+        assert_eq!(counter_name(path, COUNTDOWN_DIGITS[3]), format!("{path}_3"));
     }
 
     /// A counter digit draws on `illum_detail`: the digits as bitmap 0 at

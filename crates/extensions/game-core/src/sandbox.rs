@@ -124,6 +124,18 @@ impl StoreLevel {
     }
 }
 
+fn store_level(game: h1store::key::Game, e: h1store::LevelEntry) -> StoreLevel {
+    StoreLevel {
+        kind: match e.kind {
+            h1store::LevelKind::Campaign => crate::level_boot::Kind::Campaign,
+            h1store::LevelKind::Multiplayer => crate::level_boot::Kind::Multiplayer,
+        },
+        folder: game.dir(),
+        scenario: e.scenario.path,
+        stem: e.stem,
+    }
+}
+
 /// The store's levels, by stem: every entry `h2 import halo1` and
 /// `h2 import halo3` wrote. A stem two games hold is the first's
 /// (`h1store::key::Game::ALL`), as `h1store::LevelEntry::read` finds it.
@@ -135,19 +147,21 @@ pub fn store_levels(data_root: &Path) -> Vec<StoreLevel> {
             if out.iter().any(|l| l.stem == e.stem) {
                 continue;
             }
-            out.push(StoreLevel {
-                kind: match e.kind {
-                    h1store::LevelKind::Campaign => crate::level_boot::Kind::Campaign,
-                    h1store::LevelKind::Multiplayer => crate::level_boot::Kind::Multiplayer,
-                },
-                folder: game.dir(),
-                scenario: e.scenario.path,
-                stem: e.stem,
-            });
+            out.push(store_level(game, e));
         }
     }
     out.sort_by(|a, b| a.stem.cmp(&b.stem));
     out
+}
+
+/// The levels of one game's store folder (`halo1`, `halo3`), by stem, with
+/// no other game's entry hiding one of the same stem.
+pub fn game_levels(data_root: &Path, game: h1store::key::Game) -> Vec<StoreLevel> {
+    let root = content::store::tags_root(data_root);
+    h1store::LevelEntry::list_in(game, &root)
+        .into_iter()
+        .map(|e| store_level(game, e))
+        .collect()
 }
 
 #[cfg(test)]

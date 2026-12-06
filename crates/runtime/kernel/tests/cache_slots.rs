@@ -30,6 +30,9 @@ const BUFFER: u32 = 0x55bd18;
 const COPY: u32 = 0x2141f0;
 const SELECT: u32 = 0x214b80;
 const ROUTE: u32 = 0x213760;
+/// Rows of the slot table `{first, last, capacity}` at `0x448f98`.
+const MULTIPLAYER_ROW: u32 = 0x448fbc;
+const CAMPAIGN_ROW: u32 = 0x448fc8;
 // name, physical file bytes (menu discovered at runtime), map type, expected slot.
 const MAPS: [(&str, u32, u32, u32); 6] = [
     ("mainmenu", 0, 2, 2),
@@ -925,6 +928,24 @@ fn finish(h: &mut Harness, max: usize) -> bool {
     }
     panic!("copy did not finish: state {}", h.get(STATE));
 }
+/// Writes a slot table row's capacity as the boot does: the table is in
+/// .rdata, mapped a page at a time, so the page is made writable for it.
+fn set_capacity(h: &Harness, row: u32, capacity: u32) {
+    use runtime::guest::{PAGE_SIZE, Permissions};
+    let at = row + 8;
+    let page = at & !(PAGE_SIZE - 1);
+    let mut memory = h.runtime.memory();
+    let permissions = memory
+        .mappings()
+        .iter()
+        .find(|m| m.virtual_start == page && m.len == PAGE_SIZE)
+        .expect("slot table page")
+        .permissions;
+    memory.protect(page, Permissions::RW).unwrap();
+    memory.set_u32(at, capacity).unwrap();
+    memory.protect(page, permissions).unwrap();
+}
+
 fn baseline(h: &Harness) -> Vec<runtime::guest::Mapping> {
     h.runtime.memory().mappings().to_vec()
 }
@@ -1059,6 +1080,32 @@ fn campaign_cold_warm_cache_slots() {
             u32::MAX,
             "oversized map type {kind}"
         );
+    }
+    // The boot's larger slots (game-core campaign_cache.rs): slot 3 at
+    // 200 MiB for every multiplayer map, slots 4-5 up to 520 MiB. The
+    // selector takes the row's capacity word, so a map at the new capacity
+    // selects its slot, one byte over still selects none, and the main
+    // menu keeps retail's.
+    for (row, kind, retail, native, slots) in [
+        (MULTIPLAYER_ROW, 1, 0x0500_0000u32, 0x0c80_0000u32, &[3][..]),
+        (CAMPAIGN_ROW, 0, 0x1180_0000, 0x2080_0000, &[4, 5][..]),
+    ] {
+        set_capacity(&h, row, native);
+        for size in [retail + 1, native] {
+            let slot = run(&mut h, SELECT, &[size], |cpu| cpu.eax = kind);
+            assert!(slots.contains(&slot), "type {kind} at {size:#x} chose {slot:#x}");
+        }
+        assert_eq!(
+            run(&mut h, SELECT, &[native + 1], |cpu| cpu.eax = kind),
+            u32::MAX,
+            "type {kind} over the native capacity"
+        );
+        assert_eq!(
+            run(&mut h, SELECT, &[0x0500_0001], |cpu| cpu.eax = 2),
+            u32::MAX,
+            "main menu keeps retail's capacity"
+        );
+        set_capacity(&h, row, retail);
     }
     for (current, chosen) in [(4, 5), (5, 4)] {
         h.set(CURRENT, current);

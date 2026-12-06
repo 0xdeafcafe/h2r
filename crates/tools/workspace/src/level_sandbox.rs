@@ -152,7 +152,10 @@ pub fn level_ref(store: &Path, stem: &str) -> Result<LevelRef, String> {
     let stem = stem.to_ascii_lowercase();
     let repo = TagRepo::open(store).map_err(|e| format!("level {stem}: {e}"))?;
     let globals = TagKey::new(FourCC(*b"matg"), DEFAULT_GLOBALS);
-    if repo.has_manifest(&stem) {
+    // `halo1/beavercreek` is the game's entry, never a retail map of the
+    // same stem; the qualified stem stays the level's identity.
+    let qualified = h1store::key::split_qualified(&stem).map(|(_, bare)| bare.to_owned());
+    if qualified.is_none() && repo.has_manifest(&stem) {
         let m = repo.manifest(&stem).map_err(|e| format!("level {stem}: {e}"))?;
         let scenario = m
             .scenario
@@ -217,7 +220,7 @@ pub fn level_ref(store: &Path, stem: &str) -> Result<LevelRef, String> {
             h1store::LevelKind::Campaign => CacheType::Campaign,
             h1store::LevelKind::Multiplayer => CacheType::Multiplayer,
         },
-        name: stem.clone(),
+        name: qualified.unwrap_or_else(|| stem.clone()),
         halo1: Some(entry.sandbox.clone()),
         game: Some(game),
         variants,
@@ -909,6 +912,10 @@ impl SandboxLevels {
     /// no such level.
     fn stem_of(&self, name: &str) -> Result<Option<String>, String> {
         let name = name.to_ascii_lowercase();
+        // A level the boot pinned over a retail map of the same name.
+        if let Some(q) = vfs::level_map::pinned_level(&name) {
+            return Ok(Some(q));
+        }
         if h1store::LevelEntry::read(&self.store, &name)
             .map_err(|e| err(&name, e))?
             .is_some()

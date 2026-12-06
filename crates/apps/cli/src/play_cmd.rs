@@ -100,6 +100,9 @@ or a new Player profile, and starts at --difficulty (or H2_DIFFICULTY; normal
 by default). A multiplayer map (ascension) starts a local Slayer game with
 the default variant and player. --game-variant FILE supplies a portable .h2variant
 for a multiplayer level (--level, with or without --editor). A name the disc lacks lists them (docs/apps/app/level-boot.md).
+A level of the tag store (h2 import halo1, halo3) is --level NAME, or --level halo1/NAME
+(halo3/NAME) when a Halo 2 map has the same name: halo1/beavercreek is Halo 1's, halo2/beavercreek
+the disc's, and a bare beavercreek stops with an error naming both.
 --bots N (1 to 15) seats that many Clankers in an --editor multiplayer level at
 --bot-difficulty (normal by default; mixed is Normal, Heroic and Easy in turn).
 Each is a phantom peer: the level is hosted as a System Link lobby on loopback

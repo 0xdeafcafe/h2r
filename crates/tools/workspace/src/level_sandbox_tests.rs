@@ -889,4 +889,11 @@ fn level_sandbox_a_retail_level_in_its_own_game_is_not_built_by_the_vfs() {
     .unwrap();
     assert!(h1store::LevelEntry::read(&s.tags, "tiny").unwrap().is_some());
     assert_eq!(levels.built_stem("tiny", NATIVE).unwrap(), None);
+    // `--level halo1/tiny` pins the file name to the Halo 1 level: built
+    // under its qualified stem, in any sandbox; the pin dropped, retail again.
+    vfs::level_map::pin_level("Tiny", "halo1/tiny");
+    assert_eq!(levels.built_stem("tiny", NATIVE).unwrap().as_deref(), Some("halo1/tiny"));
+    assert_eq!(levels.built_stem("tiny", "own").unwrap().as_deref(), Some("halo1/tiny"));
+    vfs::level_map::clear_pins();
+    assert_eq!(levels.built_stem("tiny", NATIVE).unwrap(), None);
 }
