@@ -186,15 +186,16 @@ pub(super) fn draw(
                 describe(ui, hint, "Select objects, spawns and volumes");
             }
             Tool::Move | Tool::Rotate => {
-                let (label, operation) = if tool == Tool::Move {
-                    ("Move", GizmoOp::Translate)
-                } else {
-                    ("Rotate", GizmoOp::Rotate)
-                };
-                if super::controls::named_tool(ui, label, label, viewport.op == operation) {
-                    viewport.op = operation;
+                // The transform group is one segmented control (item 4).
+                let current = usize::from(viewport.op == GizmoOp::Rotate);
+                if tool == Tool::Move
+                    && let Some(i) = super::controls::segmented(ui, &["Move", "Rotate"], "toolbar-transform", current)
+                {
+                    viewport.op = if i == 0 { GizmoOp::Translate } else { GizmoOp::Rotate };
                 }
-                describe(ui, hint, if tool == Tool::Move { "Move (W)" } else { "Rotate (E)" });
+                if tool == Tool::Move {
+                    describe(ui, hint, "Move (W), Rotate (E)");
+                }
             }
             _ => draw_tool(ui, app, viewport, actions, hint, tool),
         }

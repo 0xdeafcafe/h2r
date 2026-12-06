@@ -274,7 +274,9 @@ fn picker(ui: &Ui, app: &mut App, st: &mut AnimUi, tag: TagId, info: &AnimInfo) 
         Clip::Retail(index) => info.animations.get(index).map(|row| row.name.as_str()),
         Clip::Draft(id) => app.anim_doc(id).ok().map(AnimDoc::name),
     };
-    if let Some(_combo) = crate::theme::combo(ui, "##anim-clip", title.unwrap_or("Choose a clip"), ui.content_region_avail()[0]) {
+    let combo_w = (ui.content_region_avail()[0] - LABEL_COL).max(80.0);
+    labelled(ui, "Clip");
+    if let Some(_combo) = crate::theme::combo(ui, "##anim-clip", title.unwrap_or("Choose a clip"), combo_w) {
         for row in &info.animations {
             let clip = Clip::Retail(row.index);
             let grid = if row.aim_grid { " · aim grid" } else { "" };
@@ -310,7 +312,8 @@ fn picker(ui: &Ui, app: &mut App, st: &mut AnimUi, tag: TagId, info: &AnimInfo) 
     }
     if info.users.len() > 1 {
         let name = info.users.get(st.model).map_or("", |m| m.name.as_str());
-        if let Some(_combo) = crate::theme::combo(ui, "##anim-model", name, ui.content_region_avail()[0]) {
+        labelled(ui, "Model");
+        if let Some(_combo) = crate::theme::combo(ui, "##anim-model", name, combo_w) {
             for (index, model) in info.users.iter().enumerate() {
                 if ui
                     .selectable_config(format!("{}##model-{index}", model.name))
@@ -323,11 +326,12 @@ fn picker(ui: &Ui, app: &mut App, st: &mut AnimUi, tag: TagId, info: &AnimInfo) 
             }
         }
     }
+    labelled(ui, "Name");
     ui.set_next_item_width(160.0);
-    ui.input_text("Name##anim-draft", &mut st.name).build();
-    ui.same_line();
+    ui.input_text("##anim-draft", &mut st.name).build();
+    labelled(ui, "Frames");
     ui.set_next_item_width(90.0);
-    ui.input_int("Frames##anim-new", &mut st.new_frames);
+    ui.input_int("##anim-new", &mut st.new_frames);
 
     let mut made = None;
     if ui.button("New animation") {
@@ -460,23 +464,60 @@ fn overlay_picker(ui: &Ui, st: &mut AnimUi, info: &AnimInfo) {
     }
 }
 
+/// The label column of a `label  control` row.
+const LABEL_COL: f32 = 96.0;
+
+/// A row's label, the control after it on the same line at the column.
+fn labelled(ui: &Ui, label: &str) {
+    ui.align_text_to_frame_padding();
+    ui.text_disabled(label);
+    ui.same_line_with_pos(LABEL_COL);
+}
+
+/// A step button: a stroked chevron on a 24 pt hit square.
+fn step_button(ui: &Ui, id: &str, dir: theme::Chevron) -> bool {
+    let size = [theme::CONTROL_H, theme::CONTROL_H];
+    let clicked = ui.invisible_button(id, size);
+    let [x, y] = ui.item_rect_min();
+    let colour = if ui.is_item_hovered() { theme::TEXT } else { theme::DIM };
+    let dl = ui.get_window_draw_list();
+    theme::chevron(&dl, [x + size[0] * 0.5, y + size[1] * 0.5], dir, 6.0, colour);
+    clicked
+}
+
+/// The scrub bar: a 4 pt `INPUT` track, the played part `ACCENT`, a 10 pt
+/// round `TEXT` grab. Returns the frame dragged to.
+fn scrub_bar(ui: &Ui, id: &str, at: f32, last: f32, width: f32) -> Option<f32> {
+    let h = theme::CONTROL_H;
+    ui.invisible_button(id, [width.max(40.0), h]);
+    let [x, y] = ui.item_rect_min();
+    let w = ui.item_rect_size()[0];
+    let cy = y + h * 0.5;
+    let frac = if last > 0.0 { (at / last).clamp(0.0, 1.0) } else { 0.0 };
+    let dl = ui.get_window_draw_list();
+    dl.add_rect([x, cy - 2.0], [x + w, cy + 2.0], theme::INPUT).rounding(2.0).filled(true).build();
+    dl.add_rect([x, cy - 2.0], [x + w * frac, cy + 2.0], theme::ACCENT).rounding(2.0).filled(true).build();
+    dl.add_circle([x + w * frac, cy], 5.0, theme::TEXT).filled(true).build();
+    (ui.is_item_active() && last > 0.0).then(|| {
+        let f = ((ui.io().mouse_pos()[0] - x) / w.max(1.0)).clamp(0.0, 1.0);
+        (f * last).round()
+    })
+}
+
 fn transport(ui: &Ui, st: &mut AnimUi, frames: usize, aim_grid: bool) {
     if aim_grid {
         ui.text_disabled("Aim grid · scrub the cells");
     } else {
-        if ui.button(if st.transport.playing {
-            "Pause##anim-play"
-        } else {
-            "Play##anim-play"
-        }) {
+        // One strip: play, step back and on, Loop, speed.
+        if crate::ui::controls::ghost(ui, if st.transport.playing { "Pause" } else { "Play" }, "anim-play") {
             st.transport.toggle(frames);
         }
         ui.same_line();
-        if ui.button("<##anim-step-back") {
+        if step_button(ui, "##anim-step-back", theme::Chevron::Left) {
             st.transport.step(-1, frames);
         }
         ui.same_line();
-        if ui.button(">##anim-step-on") {
+        if step_button(ui, "##anim-step-on", theme::Chevron::Right) {
             st.transport.step(1, frames);
         }
         ui.same_line();
@@ -494,23 +535,26 @@ fn transport(ui: &Ui, st: &mut AnimUi, frames: usize, aim_grid: bool) {
             }
         }
     }
-    let mut at = st.transport.frame;
-    ui.set_next_item_width(-90.0);
-    if ui.slider_f32(
-        "##anim-scrub",
-        &mut at,
-        0.0,
-        frames.saturating_sub(1) as f32,
-    ) {
-        st.transport.scrub(at.round(), frames);
-    }
-    ui.same_line();
-    ui.text_disabled(format!(
+    let caption = format!(
         "{} / {} · {:.2}s",
         st.transport.frame.round() as usize,
         frames.saturating_sub(1),
         st.transport.frame / HZ
-    ));
+    );
+    let caption_w = ui.calc_text_size(&caption)[0];
+    let spacing = ui.clone_style().item_spacing()[0];
+    if let Some(f) = scrub_bar(
+        ui,
+        "##anim-scrub",
+        st.transport.frame,
+        frames.saturating_sub(1) as f32,
+        ui.content_region_avail()[0] - caption_w - spacing,
+    ) {
+        st.transport.scrub(f, frames);
+    }
+    ui.same_line();
+    ui.align_text_to_frame_padding();
+    ui.text_disabled(caption);
     st.transport.advance(ui.io().delta_time(), frames);
 }
 

@@ -1039,14 +1039,19 @@ impl Cx<'_, '_> {
                     .strip_prefix("Value ")
                     .and_then(|s| s.strip_suffix(" (not named)"));
                 let shown = unnamed.unwrap_or(summary);
-                let note = if unnamed.is_some() { ui.calc_text_size("unnamed")[0] + GAP } else { 0.0 };
-                let width = (value_width - note).max(1.0);
+                let width = value_width.max(1.0);
                 if crate::theme::field_button(ui, "choose", shown, crate::theme::Trail::Chevron, width) {
                     self.open_picker(r, picker::What::Choice);
                 }
                 if unnamed.is_some() {
-                    ui.same_line();
-                    ui.text_disabled("unnamed");
+                    // `unnamed` in FAINT inside the field, before its chevron.
+                    let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
+                    let w = ui.calc_text_size("unnamed")[0];
+                    let pos = [max[0] - 26.0 - w, min[1] + (max[1] - min[1] - ui.text_line_height()) * 0.5];
+                    let value_end = min[0] + 8.0 + ui.calc_text_size(shown)[0];
+                    if pos[0] > value_end + GAP {
+                        ui.get_window_draw_list().add_text(pos, crate::theme::FAINT, "unnamed");
+                    }
                 }
             }
             Kind::StringId => self.string_id(a, f, &b),

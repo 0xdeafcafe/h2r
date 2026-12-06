@@ -180,7 +180,7 @@ impl Cx<'_, '_> {
         let field_w = (ui.content_region_avail()[0] - self.trailing - tail).max(60.0);
         let glyph = target.map_or(theme::icon::FILE, |t| theme::icon::for_group(t.group));
         let text = if empty {
-            format!("None {}", crate::ui::controls::ELLIPSIS)
+            "None".to_owned()
         } else {
             format!("{glyph} {name}")
         };

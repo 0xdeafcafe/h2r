@@ -349,9 +349,6 @@ impl PlayUi {
                 ui.text(format!("Couldn't start {map}"));
                 ui.text_wrapped(why);
             }
-        } else if view.own.as_ref().is_some_and(|own| !own.running) {
-            ui.same_line();
-            ui.text_disabled(format!("Loading {map}…"));
         }
     }
 

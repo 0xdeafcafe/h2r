@@ -1401,7 +1401,9 @@ impl Studio {
                     );
                     let _off = ui.begin_disabled_with_cond(!can_edit);
                     if app.session.is_open() || app.loaded_halo1().is_some() {
-                        controls::same_line_with_room(ui, 410.0);
+                        // Item 14: only More must fit beside the run action; `draw` shows
+                        // as many tools as the row holds.
+                        controls::same_line_with_room(ui, controls::menu_width(ui, "More") + 8.0);
                     }
                     toolbar::draw(ui, app, viewport, actions, &mut self.hint, r.pos[0] + r.size[0] - 8.0);
                     if !engine_picture && !app.blockout.on {

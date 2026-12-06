@@ -525,9 +525,9 @@ fn tag_links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, actions
                 let edge = match group["edge"].as_str().unwrap_or_default() {
                     "in maps" => "Maps",
                     "placed as" => "Placements",
-                    "uses" => "Tags",
-                    "used by" => "Tags using this",
-                    "holds" => "Resources",
+                    "uses" => "Uses",
+                    "used by" => "Used by",
+                    "holds" => "Holds",
                     _ => "Held by",
                 };
                 ui.text_disabled(format!("{edge}  {}", group["count"]));
@@ -540,7 +540,7 @@ fn tag_links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, actions
                     // weapon's model, its collision and its physics often
                     // share one name.
                     let (glyph, word) = match &target {
-                        Address::Tag { key, .. } => (icon::for_group(key.group), Some(group_text(key.group))),
+                        Address::Tag { key, .. } => (icon::for_group(key.group), Some(crate::app::tag_api::path_name("", key.group))),
                         _ => (icon::FILE, None),
                     };
                     let row = theme::TreeRow {
