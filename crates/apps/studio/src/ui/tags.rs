@@ -58,8 +58,9 @@ pub struct TagsUi {
     links: Option<(Address, Option<Value>)>,
     scopes: HashMap<(TagKey, String), Scope>,
     opening_for_edit: Option<EditScope>,
-    /// The bench head already shows the name and the asks (New from this,
-    /// Bring into): the sheet does not repeat them.
+    /// Set by the bench head, which names the tag and draws the asks (New
+    /// from this, Bring into): the sheet has no name row of its own.
+    #[allow(dead_code)]
     pub(super) head_shows_name: bool,
 }
 
@@ -155,8 +156,6 @@ fn clipped_rows(ui: &Ui, len: usize, mut draw: impl FnMut(usize)) {
 const WIDE: f32 = 760.0;
 /// The aside's width on a wide sheet.
 const ASIDE: (f32, f32) = (260.0, 380.0);
-/// The height of a preview's well when it sits over the form on a narrow sheet.
-const NARROW_WELL: f32 = 140.0;
 
 /// The selected tag's sheet (docs/apps/studio/tag-editing.md, "The tag
 /// sheet"): what is open and where edits go in two rows, then the form.
@@ -169,7 +168,7 @@ pub fn fields(
     ui: &Ui,
     app: &mut App,
     st: &mut TagsUi,
-    fonts: &Fonts,
+    _fonts: &Fonts,
     dialogs: bool,
     gpu: &mut Gpu<'_>,
     pictures: &mut MapListUi,
@@ -186,15 +185,12 @@ pub fn fields(
     let Some(t) = doc.tag(id).cloned() else { return };
     let heading = TagHeader::new(app, &t);
     st.header = heading.probe_lines();
-    if !st.head_shows_name {
-        heading.draw(ui, fonts);
-    }
     let key = TagKey::new(t.group, &t.name);
     let address = Address::tag(&key);
-    let reserve = actions_width(ui, app, st, &t);
+    let reserve = actions_width(ui, app, &t);
     let scope_ready = edit_scope(ui, app, st, &key, &t.access, reserve, actions);
     tag_actions(ui, app, st, &t, &address, scope_ready, dialogs, actions);
-    heading.draw_status(ui, !st.head_shows_name);
+    heading.draw_status(ui);
     let width = ui.content_region_avail()[0];
     let sound = matches!(&t.group.0, b"snd!" | b"lsnd");
     let editable = t.access == Access::Edit;
@@ -212,7 +208,8 @@ pub fn fields(
                     return;
                 }
                 let edge = ui.content_region_avail()[0];
-                st.visual.draw(ui, app, &key, gpu, pictures, "tag-form", edge);
+                let well = preview::Visual::well_height(edge);
+                st.visual.draw_in_well(ui, app, &key, gpu, pictures, "tag-form", well);
                 if sound {
                     st.sound.draw(ui, app, id, t.group.0 == *b"lsnd");
                 }
@@ -220,7 +217,8 @@ pub fn fields(
             },
         );
     } else {
-        st.visual.draw_in_well(ui, app, &key, gpu, pictures, "tag-form", NARROW_WELL);
+        let well = preview::Visual::well_height(ui.content_region_avail()[0]);
+        st.visual.draw_in_well(ui, app, &key, gpu, pictures, "tag-form", well);
         if sound {
             st.sound.draw(ui, app, id, t.group.0 == *b"lsnd");
         }
@@ -297,7 +295,7 @@ fn tag_actions(
 ) {
     let style = ui.clone_style();
     let more = "Tag";
-    let width = actions_width(ui, app, st, t);
+    let width = actions_width(ui, app, t);
     let label = dedicated_label(t.group).filter(|_| !editor_in_front(app));
     let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
     let last = ui.item_rect_max()[0];
@@ -306,10 +304,6 @@ fn tag_actions(
     }
     if let Some(label) = label {
         dedicated_editor(ui, app, address, label, scope_ready, actions);
-        ui.same_line();
-    }
-    if let Some(tag) = asks(app, st, t) {
-        super::bring::strip(ui, app, &tag);
         ui.same_line();
     }
     let Some(_menu) = super::controls::menu(ui, more, "tag-more", "Favourite, export and import") else {
@@ -342,27 +336,13 @@ fn tag_actions(
     }
 }
 
-/// The tag New from this and Bring into ask about, when the sheet draws
-/// them: its head did not, and the bring row is closed.
-fn asks(app: &App, st: &TagsUi, t: &TagEntry) -> Option<String> {
-    if st.head_shows_name || t.group.0 == *b"scnr" {
-        return None;
-    }
-    let tag = ::workspace::edits::key_text(&TagKey::new(t.group, &t.name));
-    app.patch_state.bring.as_ref().is_none_or(|b| b.tag != tag).then_some(tag)
-}
-
-/// The width of the scope row's right end: the asks, the group's editor
-/// and **Tag**.
-fn actions_width(ui: &Ui, app: &App, st: &TagsUi, t: &TagEntry) -> f32 {
+/// The width of the scope row's right end: the group's editor and **Tag**.
+fn actions_width(ui: &Ui, app: &App, t: &TagEntry) -> f32 {
     let style = ui.clone_style();
     let (pad, gap) = (2.0 * style.frame_padding()[0], style.item_spacing()[0]);
     let mut width = super::controls::menu_width(ui, "Tag");
     if let Some(label) = dedicated_label(t.group).filter(|_| !editor_in_front(app)) {
         width += ui.calc_text_size(label)[0] + pad + gap;
-    }
-    if asks(app, st, t).is_some() {
-        width += ["New from this", "Bring into"].iter().map(|b| ui.calc_text_size(b)[0] + pad + gap).sum::<f32>();
     }
     width
 }
@@ -458,23 +438,15 @@ fn edit_scope(
         link.scope = scope.clone();
     }
     let ready = writable && (total <= 1 || approved.is_some());
-    let label = match (&approved, writable, total) {
-        (Some(Scope::Everywhere), true, _) => format!("Edit scope · all {total} maps"),
-        (Some(Scope::Level(map)), true, _) => format!("Edit scope · {map}"),
-        (_, true, 1) => format!("Edit scope · {home}"),
-        (_, true, _) => "Choose edit scope".to_owned(),
-        _ => "Edit in package".to_owned(),
-    };
-    let to_package = format!("to {package}");
+    let label = if ready { format!("Editing in {package}") } else { "Read only".to_owned() };
     let style = ui.clone_style();
     let available = ui.content_region_avail()[0];
     let spacing = style.item_spacing()[0];
     let padding = 2.0 * style.frame_padding()[0];
-    let to_width = ui.calc_text_size(&to_package)[0];
     let wanted = ui.calc_text_size(&label)[0] + ui.frame_height() + padding;
     // The combo gives way before the row wraps: down to 120 points, its
-    // preview cut to what is left, then the package read-out after it.
-    let room = available - reserve - spacing - to_width - spacing;
+    // preview cut to what is left.
+    let room = available - reserve - spacing;
     let scope_width = wanted.min(room.max(MIN_SCOPE)).min(available).max(1.0);
     let preview = super::controls::fit_text(ui, &label, scope_width - ui.frame_height() - padding);
     let mut choice = None;
@@ -488,11 +460,6 @@ fn edit_scope(
             }
         }
     }
-    if scope_width + spacing + to_width <= available {
-        ui.same_line();
-        ui.align_text_to_frame_padding();
-    }
-    ui.text_disabled(to_package);
     if let Some((map, scope)) = choice {
         let edit = EditScope { key: key.clone(), package, map: map.clone(), scope };
         if writable && loaded.as_deref() == Some(map.as_str()) {
@@ -892,7 +859,6 @@ fn crumbs(
 struct TagHeader<'a> {
     name: String,
     kind: String,
-    group: FourCC,
     path: Option<&'a str>,
     unsaved: Option<String>,
     browsed: Option<String>,
@@ -908,7 +874,6 @@ impl<'a> TagHeader<'a> {
         Self {
             name: tag_api::display_name(doc, tag.id),
             kind: fields::row::kind_words(doc, tag.group),
-            group: tag.group,
             path: tag_api::path_leaf(&tag.name).map(|_| tag.name.as_str()),
             unsaved: fields::row::unsaved_words(fields::row::unsaved(doc, tag.id)),
             browsed: app.browsing().map(str::to_owned),
@@ -920,72 +885,13 @@ impl<'a> TagHeader<'a> {
         }
     }
 
-    /// The first row: the name, then its type, folder and map on the same
-    /// line when they fit (the whole path is the caption's tooltip).
-    fn draw(&self, ui: &Ui, fonts: &Fonts) {
-        {
-            let _title = ui.push_font(fonts.title);
-            ui.text(&self.name);
-        }
-        let kind = if self.kind == group_text(self.group) {
-            tag_api::path_name("", self.group)
-        } else {
-            self.kind.clone()
-        };
-        let folder = self
-            .path
-            .and_then(|path| path.rsplit_once(['/', '\\']).map(|(folder, _)| folder));
-        let metadata = [
-            Some(kind.as_str()),
-            folder,
-            self.browsed.as_deref(),
-            self.bsp.as_deref(),
-            self.unsaved.as_deref(),
-        ]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" · ");
-        let _caption = ui.push_font(fonts.caption);
-        let gap = ui.clone_style().item_spacing()[0] * 2.0;
-        let room = ui.content_region_avail()[0] - ui.item_rect_size()[0] - gap;
-        if ui.calc_text_size(&metadata)[0] <= room {
-            let title_bottom = ui.item_rect_max()[1];
-            ui.same_line_with_spacing(0.0, gap);
-            // Sit on the title's baseline, not its top: the two lines end
-            // at the same bottom, and a font's descent is a fixed share of
-            // its size, so the baselines differ by the size gap's share.
-            let y = ui.cursor_screen_pos()[1];
-            let bottom = (title_bottom - y - ui.text_line_height()).max(0.0);
-            let baseline = (theme::TITLE_SIZE - theme::CAPTION_SIZE) * 0.2;
-            ui.set_cursor_screen_pos([ui.cursor_screen_pos()[0], y + (bottom - baseline).max(0.0)]);
-        }
-        let _muted = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM);
-        let shown = super::controls::fit_text(ui, &metadata, ui.content_region_avail()[0]);
-        ui.text(&shown);
-        if let Some(path) = self.path {
-            ui.set_item_tooltip(path);
-        } else if shown != metadata {
-            ui.set_item_tooltip(&metadata);
-        }
-        if let Access::Read(why) = self.access {
-            drop(_muted);
-            drop(_caption);
-            read_only_badge(ui, why);
-        }
-    }
-
     /// One short line when the tag is not plainly editable here: why it
     /// is read-only (the first clause; the whole reason is its tooltip), or
     /// where a change goes while a game is linked.
-    fn draw_status(&self, ui: &Ui, name_row_drawn: bool) {
+    fn draw_status(&self, ui: &Ui) {
         match self.access {
-            // Read-only is a badge on the name row, with the reason as its tooltip.
-            Access::Read(why) => {
-                if !name_row_drawn {
-                    read_only_badge(ui, why);
-                }
-            }
+            // Read-only is a badge, with the reason as its tooltip.
+            Access::Read(why) => read_only_badge(ui, why),
             Access::None(why) => {
                 ui.text_colored(theme::WARN, short_reason(why));
                 if short_reason(why).len() < why.len() {

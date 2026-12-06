@@ -1420,30 +1420,55 @@ pub enum Trail {
 /// look, the text left, the `trail` at the right. `width` 0 or less fills
 /// the column.
 pub fn field_button(ui: &Ui, id: &str, text: &str, trail: Trail, width: f32) -> bool {
-    field_button_inked(ui, id, text, trail, width, false)
+    field_button_inked(ui, id, text, None, trail, width, false, 0.0)
 }
 
 /// [`field_button`] with its text in [`FAINT`] (a value that is not set:
 /// `None`).
 pub fn field_button_faint(ui: &Ui, id: &str, text: &str, trail: Trail, width: f32) -> bool {
-    field_button_inked(ui, id, text, trail, width, true)
+    field_button_inked(ui, id, text, None, trail, width, true, 0.0)
 }
 
-fn field_button_inked(ui: &Ui, id: &str, text: &str, trail: Trail, width: f32, faint: bool) -> bool {
+/// A field button whose text is followed by `note` in [`FAINT`] (a kind
+/// word), with `reserve` points at its right end left clear for controls
+/// drawn over it.
+pub fn field_button_note(ui: &Ui, id: &str, text: &str, note: &str, width: f32, reserve: f32) -> bool {
+    field_button_inked(ui, id, text, Some(note), Trail::None, width, false, reserve)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn field_button_inked(
+    ui: &Ui,
+    id: &str,
+    text: &str,
+    note: Option<&str>,
+    trail: Trail,
+    width: f32,
+    faint: bool,
+    reserve: f32,
+) -> bool {
     let w = if width > 0.0 { width } else { ui.content_region_avail()[0] }.max(CONTROL_H);
     let label = format!("{text}###{}", id.trim_start_matches('#'));
     let (clicked, hovered, held) = press_box(ui, &label, [w, CONTROL_H]);
     let [x, y] = ui.item_rect_min();
-    let room = if trail == Trail::None { 16.0 } else { 32.0 };
+    let room = if trail == Trail::None { 16.0 } else { 32.0 } + reserve;
     let shown_text = fit(ui, text, w - room);
     let dl = paint();
     let fill = if held { RAISED_PRESS } else if hovered { RAISED_HOVER } else { RAISED };
     dl.add_rect([x, y], [x + w, y + CONTROL_H], ink(fill)).rounding(5.0).filled(true).build();
-    dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + CONTROL_H - 0.5], ink(CONTROL_BORDER_RAISED))
+    dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + CONTROL_H - 0.5], ink(CONTROL_BORDER))
         .rounding(5.0)
         .build();
     let ty = text_top(ui, y, CONTROL_H);
     dl.add_text([x + 8.0, ty], ink(if faint { FAINT } else { TEXT }), &shown_text);
+    if let Some(note) = note {
+        let tw = ui.calc_text_size(&shown_text)[0];
+        let nw = ui.calc_text_size(note)[0];
+        let at = x + 8.0 + tw + 8.0;
+        if at + nw <= x + w - room + 8.0 {
+            dl.add_text([at, ty], ink(FAINT), note);
+        }
+    }
     match trail {
         Trail::None => {}
         Trail::Chevron => chevron_on(&dl, [x + w - 12.0, y + CONTROL_H * 0.5], Chevron::Down, 6.0, DIM),
@@ -1451,6 +1476,46 @@ fn field_button_inked(ui: &Ui, id: &str, text: &str, trail: Trail, width: f32, f
             let ew = ui.calc_text_size(ELLIPSIS)[0];
             dl.add_text([x + w - 8.0 - ew, ty], ink(DIM), ELLIPSIS);
         }
+    }
+    clicked
+}
+
+/// A small icon button over a field's right end: `size` square, the glyph
+/// dim, a hover fill. Whether it was clicked.
+pub fn inset_icon(ui: &Ui, glyph: &str, id: &str, tip: &str, size: f32) -> bool {
+    let (clicked, hovered, held) = press_box(ui, &format!("{glyph}##{id}"), [size, size]);
+    let [x, y] = ui.item_rect_min();
+    let dl = paint();
+    if held || hovered {
+        dl.add_rect([x, y], [x + size, y + size], ink(if held { PRESS } else { HOVER })).rounding(4.0).filled(true).build();
+    }
+    let gw = ui.calc_text_size(glyph)[0];
+    let colour = if hovered || held { TEXT } else { DIM };
+    dl.add_text([x + ((size - gw) * 0.5).round(), text_top(ui, y, size)], ink(colour), glyph);
+    drop(dl);
+    if !tip.is_empty() {
+        ui.set_item_tooltip(tip);
+    }
+    clicked
+}
+
+/// [`inset_icon`] with three dots as its glyph (the More menu; the icon
+/// font has no ellipsis).
+pub fn inset_dots(ui: &Ui, id: &str, tip: &str, size: f32) -> bool {
+    let (clicked, hovered, held) = press_box(ui, &format!("##{id}"), [size, size]);
+    let [x, y] = ui.item_rect_min();
+    let dl = paint();
+    if held || hovered {
+        dl.add_rect([x, y], [x + size, y + size], ink(if held { PRESS } else { HOVER })).rounding(4.0).filled(true).build();
+    }
+    let colour = if hovered || held { TEXT } else { DIM };
+    let (cx, cy) = (x + size * 0.5, y + size * 0.5);
+    for dx in [-4.0, 0.0, 4.0] {
+        dl.add_circle([cx + dx, cy], 1.25, ink(colour)).filled(true).build();
+    }
+    drop(dl);
+    if !tip.is_empty() {
+        ui.set_item_tooltip(tip);
     }
     clicked
 }
