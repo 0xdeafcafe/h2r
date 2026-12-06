@@ -127,7 +127,13 @@ source type.
   with opcode `0x8000 + Halo 1 index` for the Rust VM to bind (the retail
   interpreter can't run it). Both list calls in `Compiled::missing`. Engine
   globals Halo 2's scripts never name become the type's zero and are listed in
-  `missing_globals` (4 across the campaign).
+  `missing_globals` (4 across the campaign). A `set` of such a global is
+  dropped and listed in `dropped_stores` (its value still runs when it is a
+  call): as a zero literal the
+  target would make the interpreter's `set` (`0x00208070`) store into scenario
+  global 0. b30's one is `(set cheat_deathless_player true)` in
+  `extraction_build`, the invulnerability Halo 1 gives the player for the
+  closing Pelican flight.
 - **Command lists.** `ai_command_list` starts a generated command script with
   `cs_run_command_script`; the by-unit form resolves the actor with
   `object_get_ai`; a command-list literal becomes a typed `ai_command_script`.
