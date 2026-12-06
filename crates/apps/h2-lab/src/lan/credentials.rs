@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use subtle::ConstantTimeEq;
 
 use super::{Key, PairSecret, random};
-use crate::lab::proto::to_hex;
+use crate::proto::to_hex;
 
 const PAIRING_SECONDS: u64 = 10 * 60;
 

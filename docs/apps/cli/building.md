@@ -154,6 +154,10 @@ cargo install --locked --path crates/apps/cli
 cargo install --locked --path crates/apps/h2-tools
 ```
 
+The lab (`h2 lab ...`, [lab.md](lab.md)) is a third binary, `h2-lab`, built
+only on the machines that drive or host lab jobs: `cargo build --release -p
+h2-lab`, or `cargo h2-lab <command>`. It is not installed with `h2`.
+
 ```sh
 cargo h2 info                    # title, sections, libraries
 cargo h2 ls                      # files on the disc

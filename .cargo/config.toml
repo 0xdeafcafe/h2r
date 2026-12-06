@@ -5,6 +5,9 @@ h2 = "run --profile play -q -p cli --"
 # script tools, built without the game (docs/runtime/cli-tools.md). `cargo h2
 # <tool>` runs the same, after building h2 too.
 h2-tools = "run --profile play -q -p h2-tools --"
+# `cargo h2-lab host`, `cargo h2-lab status --host NAME`: the lab, a separate
+# binary that is never part of the player's install (docs/apps/cli/lab.md).
+h2-lab = "run --profile play -q -p h2-lab --"
 # `cargo xtask test|check|affected`: the test and check runner
 # (crates/tools/xtask/README.md).
 xtask = "run -q -p xtask --"

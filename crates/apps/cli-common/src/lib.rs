@@ -21,6 +21,12 @@ pub fn is_disc(p: &Path) -> bool {
     p.is_file() && matches!(ext.as_deref(), Some("iso" | "xbe"))
 }
 
+/// The window title of a lab job's game: `h2-lab` names it and `h2 play`
+/// sets it from `H2_LAB_JOB_ID` and `H2_LAB_JOB_NAME` (docs/apps/cli/lab.md).
+pub fn window_title(id: &str, name: &str, commit: &str) -> String {
+    format!("h2 · lab {id} · {name} · {commit:.7}")
+}
+
 /// The checkout the binaries were built from.
 pub fn repo_root() -> PathBuf {
     // crates/apps/cli-common -> repo root

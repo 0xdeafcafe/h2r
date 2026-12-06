@@ -826,7 +826,7 @@ pub(crate) fn run_with_theater(
         std::env::var("H2_LAB_JOB_ID"),
         std::env::var("H2_LAB_JOB_NAME"),
     ) {
-        config.title = crate::lab::proto::window_title(&id, &name, app::BuildInfo::baked().sha);
+        config.title = cli_common::window_title(&id, &name, app::BuildInfo::baked().sha);
         config.status_in_title = false;
     }
     config.keep_open_on_guest_exit = !close_on_guest_exit(

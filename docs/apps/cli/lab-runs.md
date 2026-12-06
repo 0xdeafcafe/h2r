@@ -46,7 +46,7 @@ copied by the host into `runs/<id>/shots/` under its own name (at most
 512 MiB), and the result gains `"lab_path": "shots/<name>"`. A
 `render.scene '{"dump":true}'` result's `dump`, written under the game's
 cache directory (`scenes/`), is copied the same way and gains
-`"lab_dump"` (`relay_shots`, `crates/apps/cmd-dev/src/lab/host.rs`). A path outside
+`"lab_dump"` (`relay_shots`, `crates/apps/h2-lab/src/host.rs`). A path outside
 those directories is left as it is. `h2 lab fetch` brings `shots/` with the
 run.
 
@@ -226,8 +226,8 @@ in two unrecorded offline runs and compare
 `h2 lab run --dedicated` starts a dedicated System Link host on the lab
 Mac. A player on another Mac on the same LAN joins it from the System
 Link menu, and an agent drives it with `h2 lab agent` as it drives a
-`--serve` run. Code: `crates/apps/cmd-dev/src/lab/host/dedicated.rs` and the
-`Dedicated` request in `crates/apps/cmd-dev/src/lab/proto.rs`.
+`--serve` run. Code: `crates/apps/h2-lab/src/host/dedicated.rs` and the
+`Dedicated` request in `crates/apps/h2-lab/src/proto.rs`.
 
 ```sh
 h2 lab run --host laptop --name "Join test" --dedicated --map lockout --variant slayer \
@@ -261,7 +261,7 @@ job refuses to start when another process holds one of them. The default
 base, 3174, keeps the job off the ports a game the player opens on the lab
 Mac binds (an unconfigured `h2 play`'s 3074 to 3080), so the two never
 collide. `LAB_BASE_PORT` and `takes_player_ports` in
-`crates/apps/cmd-dev/src/lab/proto.rs` hold the rule. The job's
+`crates/apps/h2-lab/src/proto.rs` hold the rule. The job's
 `system_link` field in `h2 lab status`, `h2 lab runs` and `meta.json`
 gives the address and port, and its notes say how to join. The job notes
 whether the lobby opened. A failed open leaves the host at the menu. Open it
@@ -301,9 +301,9 @@ and doesn't collide with the job.
 `h2 lab sim` runs [`h2 sim`](../../live/sim-bench/sim.md) on the lab host and keeps its
 reports, so a headless bot match's speed is measured on the quiet second
 Mac rather than on the driving Mac. It does not start a game or a window.
-Code: `crates/apps/cmd-dev/src/lab/simbench.rs` (arguments, files, run order,
-summary), `run_sim` and `sim_command` in `crates/apps/cmd-dev/src/lab/host.rs`,
-and the `Sim` request in `crates/apps/cmd-dev/src/lab/proto.rs`.
+Code: `crates/apps/h2-lab/src/simbench.rs` (arguments, files, run order,
+summary), `run_sim` and `sim_command` in `crates/apps/h2-lab/src/host.rs`,
+and the `Sim` request in `crates/apps/h2-lab/src/proto.rs`.
 
 ```sh
 h2 lab sim --host laptop --branch perf-work --wait --repeat 3 \
@@ -416,11 +416,11 @@ with its builds and editors, is only a smoke check.
 
 `h2 lab buildtime` times Rust edit-loop builds of `cli` on the lab host, so
 build-speed numbers come from the quiet second Mac. It builds no game image
-and starts no game. Code: `crates/apps/cmd-dev/src/lab/buildtime.rs`
-(arguments, cases, the edit, result rows), `crates/apps/cmd-dev/src/lab/host/buildtime.rs`
+and starts no game. Code: `crates/apps/h2-lab/src/buildtime.rs`
+(arguments, cases, the edit, result rows), `crates/apps/h2-lab/src/host/buildtime.rs`
 (the measurement loop), `timed_cargo_command` in
-`crates/apps/cmd-dev/src/lab/build_cache.rs`, and the `Buildtime` request in
-`crates/apps/cmd-dev/src/lab/proto.rs`.
+`crates/apps/h2-lab/src/build_cache.rs`, and the `Buildtime` request in
+`crates/apps/h2-lab/src/proto.rs`.
 
 ```sh
 h2 lab buildtime --host laptop --name "split edit loop" --wait \
@@ -584,6 +584,6 @@ replay starts from a fresh boot of the level.
   times, which moves every later answer. Replays across commits are
   approximate by nature.
 - **Replay from a snapshot is not supported.** The recording's `snapshot`
-  field (`crates/apps/cmd-dev/src/lab/proto.rs`) is reserved for a machine
+  field (`crates/apps/h2-lab/src/proto.rs`) is reserved for a machine
   snapshot; a host refuses to replay a recording whose `snapshot` is set
-  (`crates/apps/cmd-dev/src/lab/host.rs`).
+  (`crates/apps/h2-lab/src/host.rs`).
