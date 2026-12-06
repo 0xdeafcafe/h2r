@@ -41,7 +41,9 @@ impl Panel {
             return;
         };
         let mut picked = tag.id;
-        if let Some(_combo) = ui.begin_combo("Physics model##phmo-model", &tag.name) {
+        ui.text("Physics model");
+        ui.same_line();
+        if let Some(_combo) = theme::combo(ui, "##phmo-model", &&tag.name, 160.0) {
             for tag in tags {
                 if ui
                     .selectable_config(format!("{}##phmo-{}", tag.name, tag.id.0))
@@ -92,7 +94,9 @@ impl Panel {
         }
         self.shape = self.shape.min(shapes.len() - 1);
         let label = |&(kind, i): &(ShapeType, usize)| format!("{kind:?} {i}");
-        if let Some(_combo) = ui.begin_combo("Shape##phmo-shape", label(&shapes[self.shape])) {
+        ui.text("Shape");
+        ui.same_line();
+        if let Some(_combo) = theme::combo(ui, "##phmo-shape", &label(&shapes[self.shape]), 160.0) {
             for (i, shape) in shapes.iter().enumerate() {
                 if ui
                     .selectable_config(label(shape))
@@ -165,7 +169,9 @@ impl Panel {
             return;
         }
         self.field = self.field.min(fields.len() - 1);
-        if let Some(_combo) = ui.begin_combo("Field##phmo-field", &fields[self.field].0) {
+        ui.text("Field");
+        ui.same_line();
+        if let Some(_combo) = theme::combo(ui, "##phmo-field", &&fields[self.field].0, 160.0) {
             for (i, (name, _)) in fields.iter().enumerate() {
                 if ui.selectable_config(name).selected(i == self.field).build() {
                     self.field = i;

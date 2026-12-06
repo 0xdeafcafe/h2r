@@ -159,10 +159,25 @@ pub(super) fn draw(
             consumed <= available
         }).count();
     let common = &COMMON[..shown];
-    for (index, &tool) in common.iter().enumerate() {
-        if index > 0 {
-            ui.same_line();
+    // The groups of the strip: Select | Move Rotate | Add placement…, then
+    // Overlays… and More at the right edge, a rule between the groups.
+    let group_of = |tool: Tool| match tool {
+        Tool::Objects => 0,
+        Tool::Move | Tool::Rotate => 1,
+        _ => 2,
+    };
+    let mut drawn = false;
+    let mut last_group = 0;
+    for &tool in common.iter().filter(|&&tool| tool != Tool::Show) {
+        if drawn {
+            if group_of(tool) == last_group {
+                ui.same_line();
+            } else {
+                super::controls::strip_rule(ui);
+            }
         }
+        drawn = true;
+        last_group = group_of(tool);
         match tool {
             Tool::Objects => {
                 if super::controls::named_tool(ui, "Select", "area-objects", app.areas.mode == AreaMode::Objects) {
@@ -184,13 +199,24 @@ pub(super) fn draw(
             _ => draw_tool(ui, app, viewport, actions, hint, tool),
         }
     }
-    for (index, &tool) in extra.iter().enumerate() {
-        if shown > 0 || index > 0 {
-            ui.same_line();
+    for &tool in extra {
+        if drawn {
+            super::controls::strip_rule(ui);
         }
+        drawn = true;
         draw_tool(ui, app, viewport, actions, hint, tool);
     }
-    if shown > 0 || !extra.is_empty() {
+    // Overlays… and More sit at the right edge when there is room for both.
+    let overlays = common.contains(&Tool::Show);
+    let right_width = more + if overlays { button_width("Overlays…") } else { 0.0 };
+    let at = right - right_width;
+    if drawn && at > ui.cursor_screen_pos()[0] {
+        ui.same_line_with_pos(at - ui.window_pos()[0] + ui.scroll_x());
+    } else if drawn {
+        ui.same_line();
+    }
+    if overlays {
+        draw_tool(ui, app, viewport, actions, hint, Tool::Show);
         ui.same_line();
     }
     if let Some(_popup) = super::controls::menu(ui, "More", "toolbar-more", "Additional viewport tools") {
@@ -396,12 +422,12 @@ fn snap(ui: &Ui, viewport: &mut ViewportView, hint: &mut Option<String>) {
         ui.open_popup("##toolbar-snap");
     }
     if let Some(_popup) = ui.begin_popup("##toolbar-snap") {
-        ui.checkbox("Grid##Toggle grid snapping", &mut snap.grid);
+        theme::checkbox(ui, &"Grid##Toggle grid snapping", &mut snap.grid);
         ui.same_line_with_pos(theme::TOOL_POPOVER_LABEL);
         if step(ui, hint, "Grid step", "", &mut snap.grid_step, &GRID_STEPS) {
             snap.grid = true;
         }
-        ui.checkbox("Angle##Toggle angle snapping", &mut snap.angle);
+        theme::checkbox(ui, &"Angle##Toggle angle snapping", &mut snap.angle);
         ui.same_line_with_pos(theme::TOOL_POPOVER_LABEL);
         if step(ui, hint, "Angle step", "°", &mut snap.angle_step, &ANGLE_STEPS) {
             snap.angle = true;
@@ -533,8 +559,7 @@ fn step(
     value: &mut f32,
     steps: &[f32],
 ) -> bool {
-    ui.set_next_item_width(72.0);
-    let combo = ui.begin_combo(format!("##{name}"), format!("{value}{suffix}"));
+    let combo = theme::combo(ui, &format!("##{name}"), &format!("{value}{suffix}"), 72.0);
     let mut changed = false;
     if let Some(_combo) = combo {
         for &s in steps {

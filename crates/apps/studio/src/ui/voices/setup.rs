@@ -38,8 +38,7 @@ pub(super) fn announcer(ui: &Ui) {
 /// A character's Setup, the model first.
 pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut VoicesUi, c: &'static Character) {
     let backend = app.voices.backend();
-    ui.set_next_item_width(300.0);
-    if let Some(_combo) = ui.begin_combo("##voices-backend", backend_label(backend)) {
+    if let Some(_combo) = theme::combo(ui, &"##voices-backend", &backend_label(backend), 300.0) {
         for b in Backend::ALL {
             if ui.selectable_config(backend_label(b)).selected(b == backend).build() {
                 app.voices.set_backend(b);

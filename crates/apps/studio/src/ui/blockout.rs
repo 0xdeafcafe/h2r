@@ -9,11 +9,11 @@
 //! settings are the bench, `ui/frame/brush_lens.rs`; the grid size is in the
 //! World's Show popover (`ui/layers.rs`).
 
-use dear_imgui_rs::{Condition, Ui};
+use dear_imgui_rs::Ui;
 
 use super::outliner;
 use crate::app::blockout::Blockout;
-use crate::theme::icon;
+use crate::theme::{self, icon};
 
 /// A brush's row: its id and its size in block-out units.
 pub(crate) fn caption(id: &str, size: [u16; 3]) -> String {
@@ -48,14 +48,10 @@ pub(crate) fn outline(ui: &Ui, b: &Blockout, filter: &str, revealed: &mut Option
     let count = if filter.is_empty() { total.to_string() } else { format!("{} of {total}", rows.len()) };
     let reveal = b.selected.is_some() && b.selected != *revealed;
     *revealed = b.selected.clone();
-    let mut node = ui
-        .tree_node_config("block-blockout")
-        .label(format!("{}  Block-out  ({count})", icon::BOX))
-        .span_avail_width(true);
     if !filter.is_empty() || reveal {
-        node = node.opened(true, Condition::Always);
+        ui.set_next_item_open(true);
     }
-    let Some(_node) = node.push() else { return };
+    let Some(_node) = theme::tree_node(ui, "block-blockout", &format!("{}  Block-out  ({count})", icon::BOX), dear_imgui_rs::TreeNodeFlags::empty()) else { return };
     let row = |i: usize, pick: &mut Option<String>| {
         let brush = &doc.brushes[i];
         let selected = b.selected.as_deref() == Some(brush.id.as_str());
@@ -78,16 +74,15 @@ pub(crate) fn outline(ui: &Ui, b: &Blockout, filter: &str, revealed: &mut Option
     // member does), and it opens to the members.
     for (name, members) in grouped {
         let holds_pick = b.selected.as_deref().is_some_and(|s| members.iter().any(|&i| doc.brushes[i].id == s));
-        let mut node = ui
-            .tree_node_config(format!("block-group-{name}"))
-            .label(format!("{name}  ({})", members.len()))
-            .open_on_arrow(true)
-            .selected(holds_pick)
-            .span_avail_width(true);
         if !filter.is_empty() || (reveal && holds_pick) {
-            node = node.opened(true, Condition::Always);
+            ui.set_next_item_open(true);
         }
-        let open = node.push();
+        let open = theme::tree_node(
+            ui,
+            &format!("block-group-{name}"),
+            &format!("{name}  ({})", members.len()),
+            dear_imgui_rs::TreeNodeFlags::OPEN_ON_ARROW | if holds_pick { dear_imgui_rs::TreeNodeFlags::SELECTED } else { dear_imgui_rs::TreeNodeFlags::empty() },
+        );
         if ui.is_item_clicked() && !ui.is_item_toggled_open() {
             *pick = members.first().map(|&i| doc.brushes[i].id.clone());
         }
