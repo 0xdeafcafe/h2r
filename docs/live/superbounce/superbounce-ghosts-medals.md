@@ -482,7 +482,7 @@ mode's other marks. Everything is in the HUD's colour (`0x00468c84`,
 **The button** is the flashlight action, not the White button: the
 unit control flags at unit `+0x148`, bit `0x4`, which Halo 2 tests at
 `0x000c5115` and `0x000c52be` and the converted Halo 1 scope reads
-(`crates/extensions/h1-runtime/src/h1_scope_zoom.rs`). A layout that
+(`crates/games/h1-runtime/src/h1_scope_zoom.rs`). A layout that
 moves the flashlight (Bumper Jumper puts it on X) moves the view with
 it. The press is read, never taken from the game: on a converted Halo 1
 map the light and the view come on together. A press let go within 8

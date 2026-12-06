@@ -214,7 +214,7 @@ at its beginning, and two runs of one level drift apart over minutes
 Report both render resolution and LOD Distance with results above 480 lines.
 At 1x LOD Distance, higher resolutions also retain more detailed geometry
 in single-copy runs. Highest requests the finest model tier. Film and
-input-tape runs use a fixed geometry multiplier for the guest reference. [Readback and LOD policy](../../rewrites/native-render/post/high-resolution.md#determinism).
+input-tape runs use a fixed geometry multiplier for the guest reference. [Readback and LOD policy](../../engine/native-render/post/high-resolution.md#determinism).
 For a comparison against timings taken with 480-line LOD choices, pass
 `--env H2_LOD_DISTANCE=retail` at each scale in an ordinary offline run.
 To measure the cost of retaining higher detail, keep the resolution fixed

@@ -1,0 +1,15 @@
+[package]
+name = "h3-map"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+# Resource pages are raw Deflate (wbits -15).
+flate2 = "1"
+xiso.workspace = true
+xenos-ucode.workspace = true
+
+[lints]
+workspace = true

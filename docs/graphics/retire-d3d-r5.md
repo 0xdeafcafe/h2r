@@ -1,7 +1,7 @@
 # Retiring D3D: R5, the rest of a game view
 
 Status: Partly built. Fog, water and layers 2 and 17 draw per item; the sky's constants, rows, look and geometry come from the plan, and its cut passes over the guest's sky.
-Code: `crates/rewrites/native-render/src/sorted_entries.rs`, `crates/rewrites/native-render/src/fog.rs` (`clear_fog`, `sorted_run`), `crates/rewrites/native-render/src/layer_pass.rs` (`sorted_layer_run`), `crates/rewrites/render-bridge/src/native_layers.rs` (`frame_layer`, `frame_late`). Tests: in those files, `crates/rewrites/render-bridge/tests/native_fog.rs`.
+Code: `crates/engine/native-render/src/sorted_entries.rs`, `crates/engine/native-render/src/fog.rs` (`clear_fog`, `sorted_run`), `crates/engine/native-render/src/layer_pass.rs` (`sorted_layer_run`), `crates/engine/render-bridge/src/native_layers.rs` (`frame_layer`, `frame_late`). Tests: in those files, `crates/engine/render-bridge/tests/native_fog.rs`.
 Switch: `impl.render.native` (on), listed in [switches.md](../runtime/switches.md).
 
 R5 of [retire-d3d.md](retire-d3d.md) moves the rest of a game view off the
@@ -13,7 +13,7 @@ stage cannot draw keeps its guest draw in its place, counted
 ## What is kept
 
 Each counter is in `render.scene` (**Code**; causes in
-[native-world-walk.md](../rewrites/native-render/world/native-world-walk.md), "What the scene cannot draw
+[native-world-walk.md](../engine/native-render/world/native-world-walk.md), "What the scene cannot draw
 keeps its guest draw").
 
 | Stage | Counter | Kept |
@@ -60,7 +60,7 @@ leaving the sky and every object undrawn.
 
 | Wait | Until | Otherwise |
 |---|---|---|
-| Loader running | it publishes, inside the map load ([native-renderer.md](../rewrites/native-render/world/native-map-load.md)) | it finished with nothing: `sky loader ... finished without resident models`; after the map load: `sky: ... not resident after the map load` |
+| Loader running | it publishes, inside the map load ([native-renderer.md](../engine/native-render/world/native-map-load.md)) | it finished with nothing: `sky loader ... finished without resident models`; after the map load: `sky: ... not resident after the map load` |
 | Published, not resident | the next `Swap` | the clock is behind the `Swap`s: `published but never resident` |
 | Pipeline building | the frame after it is built | it failed: `sky pipeline` |
 | No transparent part with a layer-15 pass | never: nothing to draw, as on the Xbox; the load says so once | |
@@ -134,8 +134,8 @@ its sky.
 | Sky | Tag path | Order in the view |
 |---|---|---|
 | Halo 2's own | anything else | sky, then fog: the sky is hazed |
-| imported from Halo 1 | `halo1\...` (`h1store::key::PREFIX`) | fog, then sky: the sky is unfogged |
-| imported from Halo 3 | `halo3\...` | fog, then sky: the sky draws under its materials' own atmosphere ([objects.md](../tools/h3/objects.md#the-skys-atmosphere)) |
+| imported from Halo 1 | `halo1\...` (`h1_store::key::PREFIX`) | fog, then sky: the sky is unfogged |
+| imported from Halo 3 | `halo3\...` | fog, then sky: the sky draws under its materials' own atmosphere ([objects.md](../games/h3/objects.md#the-skys-atmosphere)) |
 
 The loader marks a map's Halo 1 and Halo 3 sky models
 (`native_objects_glue::sky::unfogged_model_ids`); `late::draw` asks the
@@ -145,7 +145,7 @@ covered the clear behind it, and the dome's opaque picture replaces it.
 
 A Halo 3 level whose content authors no fog has no Halo 2 fog to draw:
 its surfaces and object parts carry their materials' Halo 3 atmosphere
-in their own pass ([materials.md](../tools/h3/materials.md#the-atmosphere)).
+in their own pass ([materials.md](../games/h3/materials.md#the-atmosphere)).
 
 Blood Gulch's fog is peach (`1, 0.9, 0.77`), density 0.4, 3 to 100
 units. Under it the dome's blue `(70, 92, 185)` drew as lavender
@@ -192,6 +192,6 @@ Tests: `the_strips_rows_are_made_from_the_skys_tag_and_the_rest_pose`,
 ## Related
 
 - [retire-d3d.md](retire-d3d.md): the plan and the other slices.
-- [native-renderer.md](../rewrites/native-render/native-renderer.md): the sky and residual geometry stages.
-- [layer-draw.md](../rewrites/engine/layer-draw.md): the entry loop and its build.
-- [native-water-fog.md](../rewrites/native-render/world/native-water-fog.md): the fog and water passes.
+- [native-renderer.md](../engine/native-render/native-renderer.md): the sky and residual geometry stages.
+- [layer-draw.md](../engine/engine/layer-draw.md): the entry loop and its build.
+- [native-water-fog.md](../engine/native-render/world/native-water-fog.md): the fog and water passes.

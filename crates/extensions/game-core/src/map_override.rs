@@ -156,7 +156,7 @@ pub fn active_map_file(
 /// The loaded map's bytes as the VFS serves them, by the same slot and
 /// header name as [`active_map_file`]: a host region, or where the map has
 /// none, the bytes a rewrite holds or a store level's image streams
-/// (docs/tools/h1/asset-store.md, "Build on load"). The agent's tag names
+/// (docs/games/h1/asset-store.md, "Build on load"). The agent's tag names
 /// are read from these (`hot_glue::map_tags`).
 pub fn active_map_bytes(
     vfs: &mut vfs::Vfs,
@@ -436,7 +436,7 @@ pub fn mount_for_agent<R: vfs::Rewrite + 'static>(
 }
 
 /// The disc's own map layers over `dvd`: the store's levels, built for the
-/// sandbox in force (`cfg.levels`, docs/tools/h1/asset-store.md "Build on
+/// sandbox in force (`cfg.levels`, docs/games/h1/asset-store.md "Build on
 /// load"), verified server copies, explicit editor overrides, then the
 /// fonts rewrite.
 fn over_disc<B: vfs::Backend + 'static, R: vfs::Rewrite + 'static>(

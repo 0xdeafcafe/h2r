@@ -1,4 +1,4 @@
-//! Step 6 of the bake (docs/rewrites/native-render/lighting/gpu-lightmaps.md,
+//! Step 6 of the bake (docs/engine/native-render/lighting/gpu-lightmaps.md,
 //! "The bake" and "The layout"): the paths' samples of a texel, summed in
 //! f32 into the layers a page stores.
 //!

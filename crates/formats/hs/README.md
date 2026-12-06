@@ -7,7 +7,7 @@ from the owner's disc and XBE at run time; none are build inputs.
 ## Where it sits
 
 Domain `formats`; it depends on `map` and `xbe`. `boot` and `game` run
-scripts through it, `h1campaign` uses the Halo 1 slot and conversation
+scripts through it, `h1-campaign` uses the Halo 1 slot and conversation
 modules, and `cli` inspects scripts.
 
 ## Layout

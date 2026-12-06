@@ -1,7 +1,7 @@
 //! Pass availability at a chosen template LOD. The caster chooser uses
 //! implementation 1 for model depth and 2 for BSP depth. The RGB receiver
 //! uses implementation 3. Other layer-11 implementations write alpha or
-//! sample the filtered object mask (docs/rewrites/native-render/lighting/native-shadows.md).
+//! sample the filtered object mask (docs/engine/native-render/lighting/native-shadows.md).
 use anyhow::{Context, Result, ensure};
 use map::{FourCC, TagId};
 use std::collections::HashMap;

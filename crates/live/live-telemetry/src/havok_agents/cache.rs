@@ -1,5 +1,5 @@
 //! Retail collision agent allocations and the BV-tree child list. Evidence in
-//! docs/rewrites/sim-havok/havok-runtime.md, "Collision agents".
+//! docs/engine/sim-havok/havok-runtime.md, "Collision agents".
 
 use guest_layout::{GuestMemory, MemFault};
 

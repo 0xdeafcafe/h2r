@@ -106,7 +106,7 @@ the preview's JSON, with `render.frame` for the pixels.
 
 ## The superbounce HUD on the kit
 
-`crates/rewrites/hud-kit-core/src/views/superbounce.rs` describes it
+`crates/engine/hud-kit-core/src/views/superbounce.rs` describes it
 (its elements are `content/superbounce/huds/superbounce.hud.yaml`):
 `View` (what the HUD shows of `superbounce_mode`'s state),
 `values(&View)`, the preview's states and the tutorial's step machine.
@@ -130,7 +130,7 @@ h2 hud preview superbounce --state all --synthetic --out DIR
 The kit can put a pill of its own in the grenade row. No registered HUD
 has one: the superbounce HUD's priming indicator is the readout's
 charge segments. The pieces are held under test by `huds::pill_block`
-(`crates/rewrites/hud-kit-core/src/views/pill_block.rs`), a HUD of the
+(`crates/engine/hud-kit-core/src/views/pill_block.rs`), a HUD of the
 kit's own tests that is not registered (`huds::all`) and is never
 compiled into a map.
 
@@ -149,7 +149,7 @@ The grenade row is read from the player's `nhdt`
 (`templates::GrenadeRow`): the frag pill is the first bitmap widget
 shown on word A `0x04` alone, the plasma pill on `0x08` alone, and the
 counts the first text widgets of inputs 20 and 21 shown on those bits
-(V: retail `ui\hud\masterchief` widgets 0 and 1, docs/extensions/h1-runtime/hud.md
+(V: retail `ui\hud\masterchief` widgets 0 and 1, docs/games/h1-runtime/hud.md
 "Grenades"). On the disc the two pill widgets are one panel: both at
 offset (0, 0) from the top-left anchor, each drawing the whole 103 by
 19 sprite of `grenade_bkd` with both pills in it, its own lit (sequence
@@ -225,7 +225,7 @@ shader; the widget has no fill or colour field
 ([the research](notes/2026-11-21-h2-custom-hud-mods.md)). The kit's
 `Art::StripMeter` is that: the energy sword's battery strip and its
 shader, which lights the texels whose blue is below `hud_input1`
-([health.md](../../extensions/h1-runtime/health.md)). The strip is 92 by 8.
+([health.md](../../games/h1-runtime/health.md)). The strip is 92 by 8.
 `Art::StripMeterEnd(n)` is its last `n` columns, a crop of
 `Art::StripMeter`'s template: 64 for the readout's fall bar, 9 for a
 charge segment, 27 for the test pill block's strip.
@@ -248,7 +248,7 @@ A cropped meter shows only part of the strip's blue ramp, so the hook
 gives `hud_input1 = b0 + fill × (b1 − b0)`, with `b0` and `b1` the blue
 of the crop's first and last columns, read from the strip's texels when
 the templates resolve (on the disc the ramp runs from column 13 to the
-right edge, V [health.md](../../extensions/h1-runtime/health.md)). The colours are the
+right edge, V [health.md](../../games/h1-runtime/health.md)). The colours are the
 shader's own, the ammunition counters'. Nothing of ours tints it.
 
 **The prompts and messages.** The recipe's verbs go on the game's own

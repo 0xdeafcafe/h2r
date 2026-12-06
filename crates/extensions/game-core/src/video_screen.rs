@@ -205,7 +205,7 @@ pub static DISPLAY_HELP: [(&str, &str); 6] = [
 ];
 
 /// What each Graphics row says under the list, by its setting's key: what
-/// the values the page offers do and cost (docs/rewrites/native-render/post/graphics-options.md,
+/// the values the page offers do and cost (docs/engine/native-render/post/graphics-options.md,
 /// "The rows"; the costs are that page's estimates).
 pub static GRAPHICS_HELP: [(&str, &str); 14] = [
     (

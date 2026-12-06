@@ -29,7 +29,7 @@ fn a_register_point_has_its_row() {
     assert!(row.sig_read && row.hot);
     assert_eq!(row.args.len(), 1);
     assert_eq!((row.args[0].name.as_str(), row.args[0].loc.as_str()), ("vector", "eax"));
-    assert_eq!(row.doc, "docs/tools/h1/objects/objects.md");
+    assert_eq!(row.doc, "docs/games/h1/objects/objects.md");
 }
 
 #[test]
@@ -84,7 +84,7 @@ fn the_json_has_the_schema_the_script_reads() {
     let empty: Vec<_> = k
         .structs
         .iter()
-        .filter(|s| s.fields.is_empty() && !s.source.starts_with("crates/rewrites/sim-ai/src/records/"))
+        .filter(|s| s.fields.is_empty() && !s.source.starts_with("crates/engine/sim-ai/src/records/"))
         .map(|s| (&s.name, &s.source))
         .collect();
     assert!(empty.is_empty(), "empty structs: {empty:?}");

@@ -166,7 +166,7 @@ resolved, which `ui.audit` reads.
 
 The overlay's text reader goes one step further and replays retail's
 substitution pass `0x0022d2ee` (`substitute` in
-`crates/rewrites/render-bridge/src/native_hud/ui_overlay/text.rs`): private
+`crates/engine/render-bridge/src/native_hud/ui_overlay/text.rs`): private
 use units with a handler in the table at `0x00470204` (131 entries) are
 tokens, replaced by what the handler writes (map name, player names, counts,
 `tokens.rs`); the 18 named sequences at `0x0044a3f0` collapse to units;

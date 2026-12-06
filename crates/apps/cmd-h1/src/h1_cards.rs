@@ -1,5 +1,5 @@
 //! `h2 h1 cards`: Halo 1 levels' menu pictures, rendered from their card
-//! cameras (docs/tools/h1/level-cards.md).
+//! cameras (docs/games/h1/level-cards.md).
 //!
 //! Each card of the game's set (`content/halo1/cards/<level>.card.yaml`)
 //! whose level the tag store has is rendered by Studio's `card.render` on
@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use agent_proto::{CallError, Client};
 use anyhow::{Context, Result, bail};
-use h1map::H1Map;
+use h1_map::H1Map;
 use serde_json::{Value, json};
 use studio_proto::method as m;
 use workspace::card::{self, CardCamera, LevelKind, Spawn};
@@ -29,7 +29,7 @@ pub const USAGE: &str = "usage: h2 h1 cards [--only LEVEL]... [--data DIR] [--so
        h2 h1 cards --init <halo1.iso | map.map>... [--to DIR] [--force]
 
 Renders each Halo 1 level's menu picture from its card camera
-(content/halo1/cards/<level>.card.yaml, docs/tools/h1/level-cards.md):
+(content/halo1/cards/<level>.card.yaml, docs/games/h1/level-cards.md):
 Studio builds the level from the tag store (<data>/tags) under its native
 sandbox and draws the camera at 880x828, the level alone. The picture goes
 to <data>/campaigns/halo1/cards/<level>.png for a campaign level, and for
@@ -273,7 +273,7 @@ impl Drop for Editor {
 /// A Halo 1 map's spawns and BSP bounds, and its kind.
 pub fn level_inputs(map: &H1Map) -> Result<(LevelKind, Vec<Spawn>, Vec<[f32; 6]>)> {
     let kind = match map.header().cache_type {
-        h1map::CacheType::Campaign => LevelKind::Campaign,
+        h1_map::CacheType::Campaign => LevelKind::Campaign,
         _ => LevelKind::Multiplayer,
     };
     let spawns = map
@@ -300,9 +300,9 @@ fn camera_of(stem: &str, map: &H1Map) -> Result<CardCamera> {
 fn sources(source: &Path) -> Result<Vec<(String, H1Map)>> {
     match crate::open_iso(source) {
         Ok(mut iso) => {
-            let disc = h1map::disc::Disc::open(&mut iso)?;
+            let disc = h1_map::disc::Disc::open(&mut iso)?;
             let mut out = Vec::new();
-            for l in h1map::disc::CAMPAIGN_LEVELS.iter().chain(h1convert::ui::MP_ORDER.iter()) {
+            for l in h1_map::disc::CAMPAIGN_LEVELS.iter().chain(h1_convert::ui::MP_ORDER.iter()) {
                 let Some(e) = disc.map(l) else { continue };
                 let m = H1Map::from_reader(Cursor::new(iso.read(&e.clone())?))
                     .with_context(|| l.to_string())?
@@ -317,7 +317,7 @@ fn sources(source: &Path) -> Result<Vec<(String, H1Map)>> {
                 .and_then(|s| s.to_str())
                 .context("a map file's name")?;
             let m = H1Map::open(source).with_context(|| source.display().to_string())?;
-            Ok(vec![(h1store::sources::ce_stem(stem), m)])
+            Ok(vec![(h1_store::sources::ce_stem(stem), m)])
         }
     }
 }
@@ -367,7 +367,7 @@ mod tests {
 
     #[test]
     fn the_campaign_folder_is_the_imports() {
-        assert_eq!(card::CAMPAIGN_KEY, h1campaign::manifest::KEY);
+        assert_eq!(card::CAMPAIGN_KEY, h1_campaign::manifest::KEY);
         assert_eq!(
             crate::h1_import::campaign_dir(Path::new("/d")).join(content::names::CARDS_DIR).join("a10.png"),
             card::destinations(Path::new("/d"), "a10", LevelKind::Campaign)[0]

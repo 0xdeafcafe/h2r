@@ -77,9 +77,9 @@ source block `encode(decode(block))` is the block.
 - **Write, grown.** The whole section through `encode_section`. Parts
   keep their source order and kinds, a new face stays in its group, and
   each part has one subpart. Recomputed: the section info counts (`00`
-  to `26`, filled as `h1convert::structure::Structure::write` fills
+  to `26`, filled as `h1_convert::structure::Structure::write` fills
   them), the block info sizes and resource entries, the visibility MOPP
-  and its `2n` table (`h1convert::structure::visibility_mopp`, checked by
+  and its `2n` table (`h1_convert::structure::visibility_mopp`, checked by
   `check_visibility`), part spheres and boxes, cluster bounds. The
   cluster's predicted resources stay, since no material is added.
   Built in `geometry_edit::grow`: a part left with no face is dropped,
@@ -91,13 +91,13 @@ source block `encode(decode(block))` is the block.
   takes the appended block's pointer, and the old block stays,
   unreferenced.
 - **Limits.** 65,535 vertices and 65,535 indices a section (`u16`
-  counts; `h1convert::structure::SECTION_MAX`); a raw block under 16 MiB
+  counts; `h1_convert::structure::SECTION_MAX`); a raw block under 16 MiB
   (`geometry::MAX_BLOCK_SIZE`); a material index below the count at
   `sbsp+0xa4`; the map under `map::writer::cache_size_limit`; raw file
   offsets under 2^30.
 - **Risky.** The visibility MOPP and table: a wrong table made the engine
   write past a view's mask and fault
-  ([multiplayer.md](../h1/multiplayer/multiplayer.md), "The converted structure
+  ([multiplayer.md](../../games/h1/multiplayer/multiplayer.md), "The converted structure
   BSP"). `unknown_0c`, the opaque vertex count, sizes lightmap bucket
   ranges ([structure-bsp.md](../../formats/tags/structure-bsp.md)): a section
   that a lightmap bucket reference reaches keeps its vertex count and
@@ -147,7 +147,7 @@ steps of rising risk.
    65,535 edges or vertices, 2^23 nodes, 2^23 - 1 leaves, 255 references
    a leaf). Acceptance is the engine's
    own walks as `collision_build::query` models them (the same model as
-   `h1convert::surface_query`), in `collision_build::verify::check` and
+   `h1_convert::surface_query`), in `collision_build::verify::check` and
    the crate's tests: `Bsp::validate` passes; every surface's centroid walks
    its reference's 2D tree back to it; every reference is on its leaf's
    path on the side its flip bit says; and for a set of random segments
@@ -157,7 +157,7 @@ steps of rising risk.
    `geometry_edit::level_collision`, built; modeling.md, "The collision
    compiler"). A closed mesh compiles to its own small `Bsp` and unites
    with the level's through `collision_build::merge::merge` (the method of
-   `h1convert::scenery_collision::merge`, with `collision_build::cell` shared by both), which appends and so keeps
+   `h1_convert::scenery_collision::merge`, with `collision_build::cell` shared by both), which appends and so keeps
    every existing plane, surface and leaf index. Each added leaf takes the
    cluster of the leaf it stands in (`Merged::stand_ins`): its element of
    the per-leaf block at `sbsp+0x2c` is a copy of the stand-in's. Then
@@ -183,7 +183,7 @@ steps of rising risk.
    fields cover under 15% of `sbsp`
    ([editor.md](../../apps/studio/editor.md), "The field registry"), so other holders of a
    surface, leaf or plane index may exist (**S**). This step is built
-   for converted Halo 1 maps first, where `h1convert` writes every field
+   for converted Halo 1 maps first, where `h1-convert` writes every field
    ([modeling.md](modeling.md), "Converted Halo 1 maps"), and for retail maps only when a disc survey shows no other
    holder.
 
@@ -209,7 +209,7 @@ where its *section's* cluster is seen, wherever the face is.
   longer touches collision surfaces on all its edges.
 - Portal and cluster editing, and new clusters, are out of scope. They
   need the cluster split, the portal limits (512, and 256 flood nodes:
-  `h1convert::clusters::MAX_PORTALS`, `h1convert::flood`) and the sound
+  `h1_convert::clusters::MAX_PORTALS`, `h1_convert::flood`) and the sound
   and sky tables rebuilt together.
 
 ## Lightmaps
@@ -232,7 +232,7 @@ they are built (**Design**):
    `+0x94`, the lightmap group's `+0x04`, the pathfinding element's), so
    the engine still pairs BSP and lightmap, and offline caches keyed by
    it (the split pages of
-   [dynamic-lighting.md](../../rewrites/native-render/lighting/dynamic-lighting.md)) miss instead
+   [dynamic-lighting.md](../../engine/native-render/lighting/dynamic-lighting.md)) miss instead
    of serving the old level's light.
 3. **Rebake.** `geometry_edit::Relighter` is a trait the session calls
    with the stale faces' world triangles and their page:
@@ -243,7 +243,7 @@ they are built (**Design**):
    coordinates; the session writes them as a bitmap edit and `1f`
    changes. The first implementation is direct sun plus a flat ambient
    fitted to the page's neighbours; the transport of
-   [live-gi.md](../../rewrites/native-render/lighting/live-gi.md) replaces it when that work
+   [live-gi.md](../../engine/native-render/lighting/live-gi.md) replaces it when that work
    lands. A level rebaked this way is a relight, not Bungie's bake
    (dynamic-lighting.md, "Approaches").
 
@@ -275,7 +275,7 @@ only (above). Rewriting bucket streams is deferred.
   triangle lists (flag `0x8`) with one subpart each, as
   `h1_assets::models::mode` writes them. A part that was a strip becomes
   a list, except in a sky's model, which is refused (the sky draw draws
-  every part as a strip, [sky.md](../h1/assets/sky.md)).
+  every part as a strip, [sky.md](../../games/h1/assets/sky.md)).
 - **LODs.** An edit changes one section. The others are stale, and the
   session offers **Use for lower LODs**
   (`GeometrySession::set_use_for_lower_lods`, one undo step; the
@@ -307,7 +307,7 @@ only (above). Rewriting bucket streams is deferred.
   writes the blocks as grown blocks (a `coll` is one contiguous payload,
   so a block that still fits is patched where it is). A permutation with
   BSP physics slots gets each slot's box and MOPP code again
-  (`collision_build::coll::rebuild`, as `h1objects::coll::bsp_box` and
+  (`collision_build::coll::rebuild`, as `h1_objects::coll::bsp_box` and
   `bsp_mopp` write them for converted objects). The object's small trees
   make this the compiler's first user. **From render** makes a
   collision mesh from a render section's faces, welded and joined into
@@ -327,7 +327,7 @@ only (above). Rewriting bucket streams is deferred.
 ## Evidence
 
 - **Code**: no encoder for sections exists in `crates/formats/tags`; the
-  two writers are `h1convert::structure::raw_block` and
+  two writers are `h1_convert::structure::raw_block` and
   `h1_assets::models::mode`'s `build_section`.
 - **Code**: `MapEditor::queue` takes file offsets and refuses only the
   header, the index and the string and name tables, so a raw patch is
@@ -382,9 +382,9 @@ only (above). Rewriting bucket streams is deferred.
   [pathfinding.md](../../formats/tags/pathfinding.md),
   [lighting.md](../../formats/tags/lighting.md),
   [map-builder.md](../../formats/map/map-builder.md): the formats.
-- [multiplayer.md](../h1/multiplayer/multiplayer.md),
-  [models.md](../h1/objects/models.md): what the Halo 1 converter writes,
+- [multiplayer.md](../../games/h1/multiplayer/multiplayer.md),
+  [models.md](../../games/h1/objects/models.md): what the Halo 1 converter writes,
   field by field.
-- [dynamic-lighting.md](../../rewrites/native-render/lighting/dynamic-lighting.md),
-  [live-gi.md](../../rewrites/native-render/lighting/live-gi.md): the lighting work the rebake
+- [dynamic-lighting.md](../../engine/native-render/lighting/dynamic-lighting.md),
+  [live-gi.md](../../engine/native-render/lighting/live-gi.md): the lighting work the rebake
   hook meets.

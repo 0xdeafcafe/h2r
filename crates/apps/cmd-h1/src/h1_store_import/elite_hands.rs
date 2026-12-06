@@ -6,9 +6,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::{Context, Result, bail};
 use h1_assets::models::h1::Node;
 use h1_assets::store::Ctx as AssetCtx;
-use h1convert::{elite_arms, shad};
-use h1map::{Group, H1Map};
-use h1store::{LevelKind, Outcome, Source, SourceKind, Store, View, key};
+use h1_convert::{elite_arms, shad};
+use h1_map::{Group, H1Map};
+use h1_store::{LevelKind, Outcome, Source, SourceKind, Store, View, key};
 use map::FourCC;
 use tags::repo::{TagKey, TagSource};
 

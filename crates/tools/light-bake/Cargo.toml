@@ -1,6 +1,6 @@
 [package]
 name = "light-bake"
-description = "The light bake's core: the BVH, the GPU ray tracer with alpha tests, live GI's transport, solve, fit and cache (docs/rewrites/native-render/lighting/gpu-lightmaps.md)"
+description = "The light bake's core: the BVH, the GPU ray tracer with alpha tests, live GI's transport, solve, fit and cache (docs/engine/native-render/lighting/gpu-lightmaps.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

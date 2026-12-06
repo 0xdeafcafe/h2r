@@ -1,10 +1,10 @@
 # Retiring D3D: the second fog's screen fans
 
 Status: Built. The layers, their composite (the weather plate's branch and the set branch) and the composite are drawn natively, by the frame step, with no guest `0x00025dc0` behind them. The native fans have not been seen in a run.
-Code: `crates/rewrites/engine/src/fog_fans.rs` (the layers' state is `crates/rewrites/engine/src/fog_layers.rs`; `gate`, `fans`, `layers`, `layers_composite`, `weather_plate_placement`, `plate_fan`, `composite`), `crates/rewrites/render-bridge/src/native_fog_fans.rs`, `crates/rewrites/render-bridge/src/one_frame/late.rs` (the call) (`draw_view`, `call_flags`, `fan`, `stage_bitmap`, `place`), `crates/rewrites/native-render/src/fog_fans.rs` (`FanDraw`, `FogFansGpu`), `crates/rewrites/native-render/src/effect_material.rs` (`bound_image`), `crates/extensions/game-render/src/native_decals_glue.rs` (`map_bitmap`), `crates/extensions/game-render/src/native_fog_fans_glue.rs` (the host). Tests: in those files.
+Code: `crates/engine/engine/src/fog_fans.rs` (the layers' state is `crates/engine/engine/src/fog_layers.rs`; `gate`, `fans`, `layers`, `layers_composite`, `weather_plate_placement`, `plate_fan`, `composite`), `crates/engine/render-bridge/src/native_fog_fans.rs`, `crates/engine/render-bridge/src/one_frame/late.rs` (the call) (`draw_view`, `call_flags`, `fan`, `stage_bitmap`, `place`), `crates/engine/native-render/src/fog_fans.rs` (`FanDraw`, `FogFansGpu`), `crates/engine/native-render/src/effect_material.rs` (`bound_image`), `crates/extensions/game-render/src/native_decals_glue.rs` (`map_bitmap`), `crates/extensions/game-render/src/native_fog_fans_glue.rs` (the host). Tests: in those files.
 Switch: none. The feature `native-fog-fans` is `always_on`.
 
-`0x00025dc0` draws the second fog (**S**: the scenario's patchy fog, its `fpch` tag datum at `[0x004857b8]`) in a view's passes, view kind not 2 ([render-loop.md](../rewrites/engine/render-loop.md), [native-post-frame.md](../rewrites/native-render/post/native-post-frame.md)). Its draws are fans of the screen-quad fan `0x00034420`, each with a setup and an attribute callback. The native renderer calls it itself and draws the fans: no guest body runs, so none reaches D3D, and the lifter prunes `0x00025dc0` and the three setups.
+`0x00025dc0` draws the second fog (**S**: the scenario's patchy fog, its `fpch` tag datum at `[0x004857b8]`) in a view's passes, view kind not 2 ([render-loop.md](../engine/engine/render-loop.md), [native-post-frame.md](../engine/native-render/post/native-post-frame.md)). Its draws are fans of the screen-quad fan `0x00034420`, each with a setup and an attribute callback. The native renderer calls it itself and draws the fans: no guest body runs, so none reaches D3D, and the lifter prunes `0x00025dc0` and the three setups.
 
 ## How it works
 
@@ -119,4 +119,4 @@ Tests: engine `fog_fans.rs` (`cl_draws_the_layers_and_dl_alone_the_composite`, `
 
 ## Related
 
-[retire-d3d-fog-quad.md](retire-d3d-fog-quad.md) (the planar fog's quad, the same fan), [retire-d3d-remainders.md](retire-d3d-remainders.md), [native-post-frame.md](../rewrites/native-render/post/native-post-frame.md).
+[retire-d3d-fog-quad.md](retire-d3d-fog-quad.md) (the planar fog's quad, the same fan), [retire-d3d-remainders.md](retire-d3d-remainders.md), [native-post-frame.md](../engine/native-render/post/native-post-frame.md).

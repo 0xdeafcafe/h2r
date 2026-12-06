@@ -1,6 +1,6 @@
 # Gameplay sound gains
 
-Retail evidence for the [sound table mixer feed](../../../rewrites/sim-sound/sound-instances.md#mixer-feed).
+Retail evidence for the [sound table mixer feed](../../../engine/sim-sound/sound-instances.md#mixer-feed).
 
 ## 2026-11-29
 

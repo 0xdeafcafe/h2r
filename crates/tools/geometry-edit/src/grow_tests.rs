@@ -177,7 +177,7 @@ fn an_extruded_floor_decodes_to_its_export_with_a_checked_visibility_code() {
     let table = block
         .resource_by_key(ResourceKind::Block, visibility::TABLE_FIELD, 0)
         .unwrap();
-    h1convert::structure::check_visibility(back.subparts.len(), code, table).unwrap();
+    h1_convert::structure::check_visibility(back.subparts.len(), code, table).unwrap();
     // A source vertex keeps its uninterpreted bytes; a new one copies the
     // vertex it was extruded from.
     let light = back.vertex_buffers.iter().find(|b| b.type_id == 0x30).unwrap();

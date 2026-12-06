@@ -51,7 +51,7 @@ cache and datum services, and players (listeners).
 |---|---|---|
 | Sound initialisation `0x001253d0` → `0x0021e4b0` → `0x0037d797` | Confirmed | Named source/cache/controller arrays; DirectSoundCreate match, capabilities, distance/rolloff/doppler settings, buffer creation/play. |
 | Sound frame service `0x00125b40`; looping `0x0021a0c0`; effects `0x0021d490` | Confirmed | Allocation names, shared sound globals, cache/listener helpers. `snd!` expected-group constant at `0x00188c03` is in an object-related sound path. |
-| `0x00128ca0` channel update, `0x00127400` listeners update, `0x0021a250` loop update, `0x00220e00` submix update | Likely | Named points ([lifted-to-rust-map.md](../../rewrites/sim-bridge/lifted-to-rust-map.md)). |
+| `0x00128ca0` channel update, `0x00127400` listeners update, `0x0021a250` loop update, `0x00220e00` submix update | Likely | Named points ([lifted-to-rust-map.md](../../engine/sim-bridge/lifted-to-rust-map.md)). |
 | `0x002185d0` `sound_cache_initialize` | Confirmed | Allocation-name xref at `0x004570b0`; common cache constructor `0x0013d170`. |
 
 ## Globals and pools

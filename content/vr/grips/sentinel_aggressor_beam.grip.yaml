@@ -1,4 +1,4 @@
-# The sentinel_aggressor_beam's grip, measured in the first-person rig (crates/rewrites/native-render/src/hand_pose/defaults.rs).
+# The sentinel_aggressor_beam's grip, measured in the first-person rig (crates/engine/native-render/src/hand_pose/defaults.rs).
 # Root-local, world units: the stock centimetres (-42, -3, -8) and muzzle (13, -4, 13) divided by 304.8.
 format: 1
 weapon: objects\characters\sentinel_aggressor\weapons\beam\sentinel_aggressor_beam

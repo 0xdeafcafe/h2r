@@ -1,6 +1,6 @@
 //! The Halo 1 sandbox's first-person arms against Halo 1's first-person
 //! weapon graphs, on the owner's store
-//! (docs/tools/h1/multiplayer/multiplayer-sandbox.md, "The Elite").
+//! (docs/games/h1/multiplayer/multiplayer-sandbox.md, "The Elite").
 //!
 //! The engine binds the arms' nodes and the weapon's first-person model's
 //! nodes to the held weapon's first-person graph by name (E `0x001dd4c0`,

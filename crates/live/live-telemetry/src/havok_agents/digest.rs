@@ -1,5 +1,5 @@
 //! Ordered verification walk over the live Havok heap (sim-rewrite-havok.md §9.2;
-//! what it covers and leaves out: docs/rewrites/sim-havok/havok-step.md, "The digest").
+//! what it covers and leaves out: docs/engine/sim-havok/havok-step.md, "The digest").
 //! Hash little-endian guest bytes, including pointers, without converting floats.
 //! Scratch buffers, unused array capacity and freed payloads are outside the walk.
 
@@ -19,7 +19,7 @@ const CLASS_SIZE: u32 = 0x68;
 const MAX_WORK_BYTES: u32 = 16 << 20;
 // The phantom add 0x30e4b0 appends to the world's phantom array and gives
 // the phantom the id at +0x20 from the counter at world +0x130
-// (docs/rewrites/sim-havok/havok-step.md, "Censuses").
+// (docs/engine/sim-havok/havok-step.md, "Censuses").
 const WORLD_PHANTOMS: u32 = 0x120;
 const WORLD_OBJECT_COUNTER: u32 = 0x130;
 const PHANTOM_HEADER: u32 = 0x24;

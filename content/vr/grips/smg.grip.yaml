@@ -1,4 +1,4 @@
-# The smg's grip, measured in the first-person rig (crates/rewrites/native-render/src/hand_pose/defaults.rs).
+# The smg's grip, measured in the first-person rig (crates/engine/native-render/src/hand_pose/defaults.rs).
 # Root-local, world units: the stock centimetres (-1, -4, -3) and muzzle (31, 0, 8) divided by 304.8.
 format: 1
 weapon: objects\weapons\rifle\smg\smg

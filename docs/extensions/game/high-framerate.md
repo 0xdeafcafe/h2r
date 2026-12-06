@@ -1,10 +1,10 @@
 # 60 and 120 fps
 
 Status: Partly built. The native display loop blends cameras, objects, first-person viewmodels and lights between scenes. Particles and effect geometry placed by blended positions, 120 measured in game and variable refresh are design.
-Code: `crates/extensions/lockstep`, `crates/platform/xapi/src/tap.rs`, `crates/apps/app/src/fps.rs`, `crates/rewrites/frame-scene/src/display.rs`, `crates/rewrites/native-render/src/frame_graph/display_rate.rs`, `crates/extensions/game-render/src/render_glue.rs`, `crates/extensions/game-core/src/lockstep_glue.rs`. Tests: sections 6, 7 and 9.
+Code: `crates/extensions/lockstep`, `crates/platform/xapi/src/tap.rs`, `crates/apps/app/src/fps.rs`, `crates/engine/frame-scene/src/display.rs`, `crates/engine/native-render/src/frame_graph/display_rate.rs`, `crates/extensions/game-render/src/render_glue.rs`, `crates/extensions/game-core/src/lockstep_glue.rs`. Tests: sections 6, 7 and 9.
 Switch: `H2_FPS`, `H2_LOCKSTEP*`, `H2_INPUT_RECORD`, `H2_INPUT_REPLAY`, listed in [switches.md](../../runtime/switches.md).
 
-The rule: **the guest tick stays 30 Hz at every display rate.** Super bounces are a physics and collision quirk of the 30 Hz tick, so the simulation stays bit-identical to 30 Hz play and only what is drawn runs faster. Every community attempt that raised the tick lost super bounces; the ones that kept a 30 Hz tick and interpolated the picture kept them ([notes/high-framerate.md](notes/high-framerate.md) has the record). The native renderer draws at 60 and 120 from sealed scenes. See [FrameScene](../../rewrites/frame-scene/frame-scene.md).
+The rule: **the guest tick stays 30 Hz at every display rate.** Super bounces are a physics and collision quirk of the 30 Hz tick, so the simulation stays bit-identical to 30 Hz play and only what is drawn runs faster. Every community attempt that raised the tick lost super bounces; the ones that kept a 30 Hz tick and interpolated the picture kept them ([notes/high-framerate.md](notes/high-framerate.md) has the record). The native renderer draws at 60 and 120 from sealed scenes. See [FrameScene](../../engine/frame-scene/frame-scene.md).
 
 In short:
 
@@ -324,7 +324,7 @@ Two answers, in order:
   world, which the first-person weapon, which the HUD. The sealed scene
   gives it: each draw has its view and slot, and a carried draw whose
   view rows are the view camera's is marked `CameraUse::View`
-  ([framescene.md](../../rewrites/frame-scene/frame-scene.md), section 7).
+  ([framescene.md](../../engine/frame-scene/frame-scene.md), section 7).
 
 ## 4. Super bouncing
 
@@ -508,12 +508,12 @@ Between guest presents a redraw shows the newest guest frame again, so **above 3
 
 ## 7. Display frames from two scenes
 
-Code: `crates/rewrites/frame-scene/src/blend.rs`, `crates/rewrites/frame-scene/src/pace.rs`, `crates/rewrites/frame-scene/src/display.rs`, `crates/rewrites/native-render/src/frame_graph/display_rate.rs`, `crates/rewrites/native-render/src/frame_owner.rs`.
+Code: `crates/engine/frame-scene/src/blend.rs`, `crates/engine/frame-scene/src/pace.rs`, `crates/engine/frame-scene/src/display.rs`, `crates/engine/native-render/src/frame_graph/display_rate.rs`, `crates/engine/native-render/src/frame_owner.rs`.
 
 Above 30 fps the frames between the guest's are drawn by the native
 renderer's frame owner from the last two sealed scenes, with each game
 view's camera, objects, first-person viewmodel and lights blended between their ticks
-([framescene.md](../../rewrites/frame-scene/frame-scene.md), section 7 and slice 8).
+([framescene.md](../../engine/frame-scene/frame-scene.md), section 7 and slice 8).
 
 The Frame Rate setting sets the display rate. At 120 fps the owner has
 8.33 ms per draw, including the scene's draw at Swap. If the average
@@ -537,7 +537,7 @@ the headroom cap and how many draws blend. See [the render API](../agent/agent-a
 
 ### What a display frame blends
 
-`frame_scene::blend::blend` (`crates/rewrites/frame-scene/src/blend.rs`) gives the values for alpha between the two scenes; `Blended::apply` returns the newer scene with them substituted, and `Renderer::draw` draws that scene (the frame's own is put back after), so every stage reads the blended pose without knowing about display frames. The guest never sees them: nothing is written to the guest or its timing, so section 6's determinism tests stand.
+`frame_scene::blend::blend` (`crates/engine/frame-scene/src/blend.rs`) gives the values for alpha between the two scenes; `Blended::apply` returns the newer scene with them substituted, and `Renderer::draw` draws that scene (the frame's own is put back after), so every stage reads the blended pose without knowing about display frames. The guest never sees them: nothing is written to the guest or its timing, so section 6's determinism tests stand.
 
 For an on-foot player, the eye helper (`0x0023be08` → `0x000cafc0`) adds the scaled blend of standing and crouching eye heights to the world root (`0x000cb039..0x000cb085`). Its collision queries can adjust that point (`0x000cb172`, `0x000cb1f9`).
 
@@ -551,7 +551,7 @@ The opaque object, first-person and model light passes take their model palette 
 | Object nodes (root and every node of the pose) | translation and scale lerp, rotation slerp | the object is new (no same-keyed instance in the older scene), `teleported`, another model or node count, a node moved more than `MAX_MOVE` (5 world units) in the tick, or a node is not a rotation times a scale |
 | Parts' palette rows, and an object's layer items' rows | as nodes, row by row; a layer item pairs with the older scene's item of the same layer, owner, key, pass, level and record model, equal keys in order (the first person's arms and body share keys) | the part has no same-keyed part, another row count, a row moved too far or is sheared or mirrored |
 | First-person viewmodel nodes and rows | arms and weapon (parts and items with `PartFlags::AUX_DEPTH`, record bit 11; an instance's nodes follow its parts) blend in the blended camera's space, so the weapon stays locked to the view; the look-down body (no bit 11, world-space rows) blends in world space; a VR `at_hand` view blends all in world space (`blend::space`, `blend::frame_of`) | as above, measured in the frame it blends in |
-| A view's auxiliary rows (`View::aux_depth`: `B`'s view-projection, which the first person's parts draw through in place of the view's) | re-based onto the blended camera (`blend::rebase_aux`), so the weapon placed by the blended camera projects where `B` draws it; a draw that copied `B`'s rows at its plan takes them on each walk (`Stage::set_aux_depth`, `Cameras::aux_swaps`); widened by the projection factor sealed with the frame ([high-resolution.md](../../rewrites/native-render/post/high-resolution.md#window-shapes)) | the view's camera snaps |
+| A view's auxiliary rows (`View::aux_depth`: `B`'s view-projection, which the first person's parts draw through in place of the view's) | re-based onto the blended camera (`blend::rebase_aux`), so the weapon placed by the blended camera projects where `B` draws it; a draw that copied `B`'s rows at its plan takes them on each walk (`Stage::set_aux_depth`, `Cameras::aux_swaps`); widened by the projection factor sealed with the frame ([high-resolution.md](../../engine/native-render/post/high-resolution.md#window-shapes)) | the view's camera snaps |
 | Lights | position, colour and intensity lerp, direction nlerp, matched by datum and definition | no matching light |
 
 `render.stats`' `display_rate` counts `objects_blended`, `objects_snapped`, `parts_blended`, `parts_snapped` and `lights_blended` ([agent-api-render.md](../agent/agent-api-render.md)).
@@ -566,12 +566,12 @@ present metadata in `native-render::frame_graph::display_rate`.
 
 Not built. A rotation-only warp of the world image could come back on the
 native frame as a cheap mode if a display frame does not fit at some
-scale ([framescene.md](../../rewrites/frame-scene/frame-scene.md), section 13).
+scale ([framescene.md](../../engine/frame-scene/frame-scene.md), section 13).
 
 ## 9. World marks on made frames
 
 Status: Built and tested on synthetic cameras.
-Code: `crates/platform/gfx/src/present_camera.rs`, `crates/rewrites/native-render/src/frame_graph/display_rate.rs` (`marks_present`), `crates/apps/cli/src/play_cmd.rs` (`mark_frame`, `mark_cameras`), `crates/apps/app/src/overlay/marks.rs`, `crates/extensions/game-superbounce/src/superbounce_world.rs`.
+Code: `crates/platform/gfx/src/present_camera.rs`, `crates/engine/native-render/src/frame_graph/display_rate.rs` (`marks_present`), `crates/apps/cli/src/play_cmd.rs` (`mark_frame`, `mark_cameras`), `crates/apps/app/src/overlay/marks.rs`, `crates/extensions/game-superbounce/src/superbounce_world.rs`.
 
 The window draws world marks (the editor's marks, the superbounce figures) over the finished frame, projecting each world point with a camera ([agent-api.md](../agent/agent-api.md), "Drawing world-space lines over the frame"). A mark is captured with a genuine guest image and that image's per-view cameras. On a made frame the world is drawn with another camera, so a mark projected with the image's own would swim against the world by up to a tick of camera motion while the player turns.
 

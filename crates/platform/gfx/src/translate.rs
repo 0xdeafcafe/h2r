@@ -405,7 +405,7 @@ impl SamplerKey {
     }
 
     /// [`Self::from_stage`] with the Texture Filtering row's clamp
-    /// (docs/rewrites/native-render/post/graphics-options.md, "Texture Filtering"): `raise` is
+    /// (docs/engine/native-render/post/graphics-options.md, "Texture Filtering"): `raise` is
     /// `Some(clamp)` for a stage the caller found plain (an ordinary image
     /// on a plain projective fetch, no `COLORSIGN`), and the clamp is then
     /// taken only where the guest's min and mag filters are linear with a

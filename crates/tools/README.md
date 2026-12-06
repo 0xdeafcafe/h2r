@@ -1,15 +1,10 @@
 # crates/tools
 
-The tools domain is offline work on game data: the Halo 1 readers and converters, the UI-free cores of the editor's tools, and the profiler. Nothing here hooks a running guest. A crate here may depend on its own domain and on `formats`, `recompiler`, `runtime`, `platform`, `rewrites` and `live`; only `apps` may depend on it. Tests that read a disc are `#[ignore]`d and take the disc paths from `H2_DISC` and `H1_ISO`. The rules are checked by `python3 scripts/crate-graph.py layers --check` and set out in [crate-structure](../../docs/dev/crate-structure.md).
+The tools domain is offline work on game data: the UI-free cores of the editor's tools, and the profiler. Nothing here hooks a running guest. A crate here may depend on its own domain and on `formats`, `recompiler`, `runtime`, `platform`, `engine` and `live`; only `apps` may depend on it. Tests that read a disc are `#[ignore]`d and take the disc paths from `H2_DISC`. The rules are checked by `python3 scripts/crate-graph.py layers --check` and set out in [crate-structure](../../docs/dev/crate-structure.md).
 
 | Crate | What it is |
 |---|---|
-| [h1map](h1map/README.md) | Halo 1 Xbox cache file reader. |
 | [forge-build](forge-build/) | Local Forge document materialisation and kit allocation |
-| [h1-assets](h1-assets/README.md) | Halo 1 bitmaps, models, sounds, skies and text as Halo 2 tags. |
-| [h1objects](h1objects/README.md) | Halo 1 sandbox objects as Halo 2 tags. |
-| [h1convert](h1convert/README.md) | Halo 1 multiplayer maps converted to Halo 2 tags. |
-| [h1campaign](h1campaign/README.md) | Halo 1 campaign levels as Halo 2 v8 maps. |
 | [editor-core](editor-core/README.md) | The UI-free parts of `h2-editor` shared by its tools. |
 | [scenario-edit](scenario-edit/README.md) | The scenario placement editor: typed blocks, undo, patched `.map` output. |
 | [geometry-edit](geometry-edit/README.md) | The Modeling tool's targets, undo and in-place geometry writes. |

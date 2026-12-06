@@ -359,7 +359,7 @@ pub struct DrawnShader {
 }
 
 /// The nine Halo 1 shader tag groups. A material is Halo 1's by its tag
-/// group alone (docs/rewrites/native-render/h1-shaders.md, "The nine
+/// group alone (docs/engine/native-render/h1-shaders.md, "The nine
 /// groups"); the Xbox type word at `+0x24` is never read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum H1Group {

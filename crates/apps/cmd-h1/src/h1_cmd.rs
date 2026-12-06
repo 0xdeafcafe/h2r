@@ -1,6 +1,6 @@
 //! `h2 h1 info|tags` and `h2 import halo1`: the Halo 1 (Combat Evolved)
 //! disc and its cache files, step 1 of the campaigns work
-//! (docs/tools/h1/campaign/campaign.md, docs/tools/h1/assets/map-format.md).
+//! (docs/games/h1/campaign/campaign.md, docs/games/h1/assets/map-format.md).
 //!
 //! The import puts the disc's and Custom Edition maps into the tag store
 //! ([`crate::h1_store_import`]).
@@ -9,8 +9,8 @@ use std::io::{BufReader, Cursor, Read, Seek};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use h1map::disc::{self, Disc};
-use h1map::{Group, H1Map, HEADER_LEN};
+use h1_map::disc::{self, Disc};
+use h1_map::{Group, H1Map, HEADER_LEN};
 use xiso::{Entry, Xiso};
 
 use crate::safe_out::OutDir;
@@ -25,23 +25,23 @@ const H1_USAGE: &str = "usage: h2 h1 info <iso|map> [map]
 info: with a disc and no map, the disc's title and each map's header; with a
 map (a .map file, or a disc and a map name such as a30), its header, tag index
 and tag counts by group. tags: every tag, or one group's: ID, group, data
-range and name. See docs/tools/h1/assets/map-format.md.
+range and name. See docs/games/h1/assets/map-format.md.
 
 bitmap: one bitm tag (its path, as `h2 h1 tags --group bitm` prints it):
 each image's format, type and size, decoded to PNGs in DIR (one per image,
 cube face and volume slice; every mip level with --mips). See
-docs/tools/h1/assets/bitmaps.md.
+docs/games/h1/assets/bitmaps.md.
 
 sound: one snd! tag (its path, as `h2 h1 tags --group snd!` prints it): its
 class, rate, channels and codec, and each playable permutation decoded to a
 16-bit PCM WAV in DIR, named <tag>.r<range>p<permutation>.wav. See
-docs/tools/h1/assets/sounds.md.
+docs/games/h1/assets/sounds.md.
 
 store: what the tag store holds of Halo 1 (status) and the conversion errors
-it recorded (errors). See docs/tools/h1/asset-store.md.
+it recorded (errors). See docs/games/h1/asset-store.md.
 
 cards: each level's menu picture rendered from its card camera at 880x828
-(`h2 h1 cards --help`, docs/tools/h1/level-cards.md).";
+(`h2 h1 cards --help`, docs/games/h1/level-cards.md).";
 
 const IMPORT_USAGE: &str = "usage: h2 import halo1 [halo1.iso] [--ce DIR]... [--data DIR] [--disc halo2.iso]
                         [--force] [--only LEVEL]... [--dry-run] [--no-halo2-check]
@@ -87,7 +87,7 @@ one.
 `h2 play`, `h2 run` and `h2 serve` run this import by themselves (the halo1
 package's convert item) when halo1.iso is next to the Halo 2 disc; a source
 already imported is skipped, and --no-halo1 or H2_HALO1=0 skips it. See
-docs/tools/h1/asset-store.md.";
+docs/games/h1/asset-store.md.";
 
 /// A compressed Halo 1 map is tens of MB; refuse to buffer anything absurd.
 const MAP_MAX: u32 = 512 << 20;
@@ -206,7 +206,7 @@ fn read_map<R: Read + Seek>(iso: &mut Xiso<R>, e: &Entry) -> Result<H1Map> {
 }
 
 /// The uncompressed header of a map on the disc, without inflating it.
-fn read_header<R: Read + Seek>(iso: &mut Xiso<R>, e: &Entry) -> Result<h1map::Header> {
+fn read_header<R: Read + Seek>(iso: &mut Xiso<R>, e: &Entry) -> Result<h1_map::Header> {
     if (e.size as usize) < HEADER_LEN {
         bail!("{} is {} bytes, shorter than a map header", e.path, e.size);
     }
@@ -214,7 +214,7 @@ fn read_header<R: Read + Seek>(iso: &mut Xiso<R>, e: &Entry) -> Result<h1map::He
         size: HEADER_LEN as u32,
         ..e.clone()
     })?;
-    h1map::parse_header(&head).with_context(|| e.path.clone())
+    h1_map::parse_header(&head).with_context(|| e.path.clone())
 }
 
 fn info(args: &[String]) -> Result<()> {
@@ -351,7 +351,7 @@ pub fn parse_bitmap(args: &[String]) -> Result<BitmapArgs, String> {
 
 fn bitmap(args: &[String]) -> Result<()> {
     use h1_assets::bitmaps::BitmapExt;
-    use h1map::bitmap::{BITM, Bitmap};
+    use h1_map::bitmap::{BITM, Bitmap};
     let a = parse_bitmap(args).map_err(|e| anyhow::anyhow!("{e}\n\n{H1_USAGE}"))?;
     let m = match open_source(&a.path, a.map.as_deref())? {
         Source::Map(_, m) => m,
@@ -600,7 +600,7 @@ fn import_store(a: &ImportArgs, data: &Path) -> Result<()> {
         content::store::tags_root(data).display()
     );
     // Each listed level's menu picture, rendered from its card camera
-    // (docs/tools/h1/level-cards.md).
+    // (docs/games/h1/level-cards.md).
     if !a.dry_run && !a.no_cards && sum.entered() > 0 {
         let only: Vec<String> = a.only.iter().map(|l| l.to_ascii_lowercase()).collect();
         let cards = crate::h1_cards::render(data, &only, None, &mut |s| println!("  card {s}"))?;
@@ -652,22 +652,22 @@ pub fn read_h2_map(disc: &Path, name: &str) -> Result<Vec<u8>> {
 
 /// The first step of a multiplayer level's conversion: `h1` (whose file's
 /// SHA-256 is `sha`) onto `base`, its objects Halo 1's, converted and added
-/// as new tags (docs/tools/h1/multiplayer/multiplayer.md, "Halo 1 sandbox").
+/// as new tags (docs/games/h1/multiplayer/multiplayer.md, "Halo 1 sandbox").
 pub fn prepare_mp<R: Read + Seek>(
     h1: &H1Map,
     sha: content::Sha256,
     base: &mut map::Map<R>,
     base_name: &str,
-) -> Result<h1convert::convert::Prepared> {
-    let templates = h1objects::base::Base::read(base)
+) -> Result<h1_convert::convert::Prepared> {
+    let templates = h1_objects::base::Base::read(base)
         .with_context(|| format!("reading {base_name}'s object templates"))?;
-    let mut objects = h1objects::sandbox::Objects::new(h1, &templates);
-    Ok(h1convert::convert::halo1::prepare_halo1(h1, sha, base, &mut objects)?)
+    let mut objects = h1_objects::sandbox::Objects::new(h1, &templates);
+    Ok(h1_convert::convert::halo1::prepare_halo1(h1, sha, base, &mut objects)?)
 }
 
 /// The scripts layer's tables: Halo 1's XBE (from the Halo 1 disc), Halo
 /// 2's, and every Halo 2 scenario. `None` when the source is a bare map.
-pub fn campaign_scripting(h1: &Path, h2: &Path) -> Result<Option<h1campaign::Scripting>> {
+pub fn campaign_scripting(h1: &Path, h2: &Path) -> Result<Option<h1_campaign::Scripting>> {
     let f = File::open(h1)?;
     let Ok(mut iso) = Xiso::open(BufReader::new(f)) else {
         return Ok(None);
@@ -690,15 +690,15 @@ pub fn campaign_scripting(h1: &Path, h2: &Path) -> Result<Option<h1campaign::Scr
         let mut m = map::Map::from_reader(Cursor::new(iso.read(&e)?))?;
         scenarios.push(hs::Scenario::read(&mut m)?);
     }
-    Ok(Some(h1campaign::Scripting::new(
+    Ok(Some(h1_campaign::Scripting::new(
         &h1_xbe, &h2_xbe, &scenarios,
     )?))
 }
 
 /// The campaign conversion's layers: everything, scripts when the Halo 1
 /// disc's XBE gave them, and all the sounds they reference.
-pub fn campaign_options(scripts: Option<&h1campaign::Scripting>) -> h1campaign::Options<'_> {
-    h1campaign::Options {
+pub fn campaign_options(scripts: Option<&h1_campaign::Scripting>) -> h1_campaign::Options<'_> {
+    h1_campaign::Options {
         scripts,
         ..Default::default()
     }

@@ -1,5 +1,5 @@
 //! The ground mode against hand-worked values of the formulas in the
-//! research note (docs/rewrites/notes/2026-12-06-h3-bipeds-research.md,
+//! research note (docs/games/h3/notes/2026-12-06-h3-bipeds-research.md,
 //! "Ground step", "Crouch"). Synthetic numbers; no tag or map is read.
 
 use std::sync::Arc;

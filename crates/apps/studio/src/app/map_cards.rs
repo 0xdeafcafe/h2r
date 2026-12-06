@@ -13,10 +13,10 @@
 //!   that map or `shared.map`).
 //! - **Map Pack**: the installed records ([`super::map_pack`]).
 //! - **Halo 1** (an open Halo 1 disc or folder): `ui.map`'s map and level
-//!   lists (`h1convert::ui`, as a conversion's card is made) for the name
+//!   lists (`h1_convert::ui`, as a conversion's card is made) for the name
 //!   and description; the picture is the level's rendered card under the
 //!   data root, once `h2 h1 cards` has made it
-//!   (docs/tools/h1/level-cards.md).
+//!   (docs/games/h1/level-cards.md).
 //! - **Packages** (yours and converted Halo 1 maps): the manifest's
 //!   `[package] image` and `description`.
 //!
@@ -281,7 +281,7 @@ fn linear<R: Read + Seek>(map: &mut Map<R>, id: u32) -> Option<Picture> {
 }
 
 /// The open Halo 1 source's cards for `maps`, from its `ui.map`'s map
-/// and level lists (`h1convert::ui`), each with its rendered picture under
+/// and level lists (`h1_convert::ui`), each with its rendered picture under
 /// `data_root` when there is one. Blocking.
 pub fn read_halo1(source: &H1Source, maps: &[String], data_root: &Path) -> Result<Cards, String> {
     let ui = source
@@ -290,9 +290,9 @@ pub fn read_halo1(source: &H1Source, maps: &[String], data_root: &Path) -> Resul
     let mut out = Cards::default();
     for m in maps {
         let lower = m.to_ascii_lowercase();
-        let card = match h1convert::ui::mp_card(&ui, &lower) {
+        let card = match h1_convert::ui::mp_card(&ui, &lower) {
             Ok(Some(c)) => Some((c, Kind::Multiplayer)),
-            _ => h1convert::ui::campaign_card(&ui, &lower)
+            _ => h1_convert::ui::campaign_card(&ui, &lower)
                 .ok()
                 .flatten()
                 .map(|c| (c, Kind::Campaign)),

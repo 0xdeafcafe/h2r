@@ -1,12 +1,12 @@
 //! One hit on a Halo 3 biped, from the XEX (`0x820f43c8` and its callees;
-//! docs/rewrites/notes/2026-12-06-h3-bipeds-research.md, "Damage"): the
+//! docs/games/h3/notes/2026-12-06-h3-bipeds-research.md, "Damage"): the
 //! amount `0x8233a1f0`, the shield `0x823396b8`, the body `0x82339060` (the
 //! routine the stub at `0x82339050` saves registers for) with its points
 //! `0x823394d0`, and the table `0x820f5770`.
 //!
 //! Every operation rounds to `f32` as the XEX's single-precision ops do.
 //! Five sites are fused, and use [`f32::mul_add`] or [`f64::mul_add`]
-//! (docs/rewrites/h3-bipeds.md, choice 4):
+//! (docs/games/h3/bipeds.md, choice 4):
 //!
 //! | Address | Site |
 //! |---|---|

@@ -1,5 +1,5 @@
 //! A [`FrameScene`] from playback: the renderer reads only the scene
-//! (docs/rewrites/frame-scene/frame-scene.md section 2), so a film drawn from its state
+//! (docs/engine/frame-scene/frame-scene.md section 2), so a film drawn from its state
 //! track is a scene built from a [`Sample`], the rig's camera and the
 //! particles, with no guest memory and no simulation.
 //!

@@ -1,4 +1,4 @@
-//! The live sun's lightmap fetch (docs/rewrites/native-render/lighting/dynamic-lighting.md, "The
+//! The live sun's lightmap fetch (docs/engine/native-render/lighting/dynamic-lighting.md, "The
 //! frame"): `PixelOptions::sun_stage` puts `I + D * S` where the lightmap
 //! stage's plain fetch was, and leaves every other program as it was.
 

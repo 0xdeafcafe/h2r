@@ -68,7 +68,7 @@ Every one of the eleven multiplayer maps on the disc places each objective kind,
 | snowbound | 2 | 3 | 4 | 5 | 10 | 5 | 5 | 0 |
 | zanzibar | 2 | 3 | 3 | 5 | 10 | 5 | 5 | 0 |
 
-The Infection haven crate (`infection_haven_static`) is in the palette of Guardian and no map places one. Whether the importer (`h2 import halo3`, [import.md](../../tools/h3/import.md)) writes netgame flags labelled `juggernaut_destination` and `vip_destination` was not checked; the scripts declare `at most 8` zones, so on a level without them they run with no arrival score.
+The Infection haven crate (`infection_haven_static`) is in the palette of Guardian and no map places one. Whether the importer (`h2 import halo3`, [import.md](../../games/h3/import.md)) writes netgame flags labelled `juggernaut_destination` and `vip_destination` was not checked; the scripts declare `at most 8` zones, so on a level without them they run with no arrival score.
 
 ## Checks
 

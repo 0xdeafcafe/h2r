@@ -10,7 +10,7 @@ use h1_assets::bitmaps::convert::convert_with;
 use h1_assets::bitmaps::decode::texture_desc;
 use h1_assets::bitmaps::mask::{INTERPOLATED_ALPHA, encode_dxt5};
 use h1_assets::models::Converted;
-use h1map::bitmap::{
+use h1_map::bitmap::{
     Bitmap, FLAG_COMPRESSED, FLAG_POWER_OF_TWO, IMAGE_LEN, Image, ImageKind, PixelFormat,
 };
 

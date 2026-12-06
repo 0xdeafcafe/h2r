@@ -2,8 +2,8 @@
 //! resource) and its reorder table (`+0x30`, `u16`s), for a grown write
 //! (docs/tools/mesh-edit/modeling-targets.md, "Structure BSP render geometry").
 //!
-//! The layout is the one `h1convert::structure::visibility_mopp` writes
-//! and docs/tools/h1/multiplayer/multiplayer.md ("The converted structure BSP") explains:
+//! The layout is the one `h1_convert::structure::visibility_mopp` writes
+//! and docs/games/h1/multiplayer/multiplayer.md ("The converted structure BSP") explains:
 //! one leaf per subpart (one subpart per part, keyed by the part's index)
 //! over the part's box, and the table the keys in the order the engine's
 //! walk visits the leaves (`table[..n]`) and each key's position

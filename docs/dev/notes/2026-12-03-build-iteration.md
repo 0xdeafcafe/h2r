@@ -18,7 +18,7 @@ profile comparison is a separate experiment.
 | XR development | Dev-profile VR builds | Several 4–5 crate edit jobs finished in roughly 19–74s. Some shell jobs also cloned the result. These jobs checked behaviour during XR development. |
 | VR | Warm clang image builds | 20.8s, 3 compiled and 876 reused; 14.6s, all 879 objects reused. |
 
-`game` and the final `h2` invocation ran back-to-back in the correlated release builds. The compiler times for the final binary include linking. `boot` and `workspace` compiled in parallel with `game`. The floating-menu build also compiled `scenario-edit`, `h1convert`, `h1campaign`, `content-kit`, and `firefight-kit`.
+`game` and the final `h2` invocation ran back-to-back in the correlated release builds. The compiler times for the final binary include linking. `boot` and `workspace` compiled in parallel with `game`. The floating-menu build also compiled `scenario-edit`, `h1-convert`, `h1-campaign`, `content-kit`, and `firefight-kit`.
 
 Removing those edges would reduce repeated work. The measured serial Rust path gives `game` and the final executable priority when evaluating wall-clock savings.
 

@@ -419,7 +419,7 @@ impl HookRef<'_> {
     /// and either returns synchronously or uses [`Call::answer_render_async`]
     /// for an owned render operation. A second executor runs such a chain on its own thread
     /// against its view instead of falling back
-    /// (docs/rewrites/render-bridge/notes/pipelined-render.md).
+    /// (docs/engine/render-bridge/notes/pipelined-render.md).
     pub fn context_only(self) -> Self {
         self.0.context_only = true;
         self

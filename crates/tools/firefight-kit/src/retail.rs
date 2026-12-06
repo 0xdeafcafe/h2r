@@ -82,7 +82,7 @@ pub mod donors {
 
     /// **V**: the Flood lab.
     pub const FLOOD_DONORS: &[&str] = &["04b_floodlab"];
-    /// **V**: the sentinel walls (the human form's donor in `h1campaign`).
+    /// **V**: the sentinel walls (the human form's donor in `h1_campaign`).
     pub const FLOOD_HUMAN_DONORS: &[&str] = &["06a_sentinelwalls"];
     /// **V**: Delta Approach carries the Marine; Outskirts likely does too.
     pub const MARINE_DONORS: &[&str] = &["05a_deltaapproach", "03a_oldmombasa"];

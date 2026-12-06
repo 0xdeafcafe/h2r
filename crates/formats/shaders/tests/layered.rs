@@ -1,4 +1,4 @@
-//! A peek of a two-layer target (`PixelOptions::layered`, docs/rewrites/native-render/stereo-single-pass.md,
+//! A peek of a two-layer target (`PixelOptions::layered`, docs/engine/native-render/stereo-single-pass.md,
 //! "Texture peeks"): the stage is a `texture_2d_array<f32>` sampled at the
 //! layer of the eye the fragment is drawn for (`xps_eye`, which
 //! `fs_stereo` sets from `@builtin(view_index)`), and every program without

@@ -36,7 +36,7 @@ rest, a host tick is roughly: objects and units 26%, animation 11%, Havok
 18%, sound 13% (guest sound code plus the audio clock), effects 6.5%,
 collision 5%, the bots' Rust brain up to 8%, runner and scheduler 10%
 (**S**: the phantom-roster census is phase 0 of
-[sim-rewrite.md](../../../rewrites/sim-rewrite.md) and is not taken yet).
+[sim-rewrite.md](../../../engine/sim-rewrite.md) and is not taken yet).
 
 **Memory.** One sim process on macOS has a 143 MiB dirty footprint: 64 MiB
 of guest RAM, 39 MiB of other large allocations and 35 MiB of small ones.
@@ -498,5 +498,5 @@ when they are full, and Fly has no tunnel leg.
 - [sim.md](../../sim-bench/sim.md): the light profile, stores, snapshots and the report fields.
 - [sim-light.md](../../sim-bench/sim-light.md): the memory levers for sim batches, and why mapped reads and stores do not reach a sim's cache slots.
 - [sim-budget.md](../../sim-bench/sim-budget.md) and [sim-attribution.md](../../sim-bench/sim-attribution.md): where the tick goes, and the A/B method.
-- [sim-rewrite.md](../../../rewrites/sim-rewrite.md): the phases the CPU half depends on.
+- [sim-rewrite.md](../../../engine/sim-rewrite.md): the phases the CPU half depends on.
 - [live-matchmaking.md](../../live-hle/live-matchmaking-search.md#ad-hoc-dedicated-hosts): region choice and the peer fallback.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run the sim parity harness over the captured traces and print each map and
-# scenario against its first divergence (docs/rewrites/sim-rewrite.md,
+# scenario against its first divergence (docs/engine/sim-rewrite.md,
 # "Verification ladder", rung 2b).
 #
 #   scripts/sim-parity.sh [DIR]

@@ -1,4 +1,4 @@
-//! The counts the rules language and its hosts size by (docs/rewrites/sim-rewrite.md,
+//! The counts the rules language and its hosts size by (docs/engine/sim-rewrite.md,
 //! "Headroom"): a value the code takes, with the retail numbers in
 //! [`Limits::RETAIL`]. No loop bound or mask in the VM or a host writes
 //! the retail number itself.

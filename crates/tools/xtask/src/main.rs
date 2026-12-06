@@ -39,7 +39,7 @@ Commands:
              /Volumes/Builds/targets/h2recomp: orphans go, the rest lose
              superseded units and idle incremental dirs
   tags-gen   write the typed tag structs `sim-tags` reads through
-             (crates/rewrites/sim-tags/src/generated.rs) from the tag
+             (crates/engine/sim-tags/src/generated.rs) from the tag
              definitions; `--check` only says whether the file is stale
 
 Options:
@@ -236,9 +236,9 @@ fn describe(ws: &Workspace, o: &Opts, sel: &Selection) {
 }
 
 /// Generate `sim-tags`'s structs from the definitions: `tags`'s `tags_gen`
-/// example (docs/rewrites/sim-tags/tag-store.md). With `--check`, only check the file.
+/// example (docs/engine/sim-tags/tag-store.md). With `--check`, only check the file.
 fn cmd_tags_gen(ws: &Workspace, o: &Opts) -> Result<bool> {
-    let file = ws.root.join("crates/rewrites/sim-tags/src/generated.rs");
+    let file = ws.root.join("crates/engine/sim-tags/src/generated.rs");
     let mut c = proc::cargo(&ws.root);
     c.args(["run", "--locked", "-q", "-p", "tags", "--example", "tags_gen", "--"]);
     if o.check {

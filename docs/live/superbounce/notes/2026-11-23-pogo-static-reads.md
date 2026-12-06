@@ -60,7 +60,7 @@ from this repository at the path given, **S** supposed.
 `0xcd0c0` refuses a weapon whose object has bit 7 of `+4` set, or bit 0
 of `+0x12c`, or whose class the unit has no `idle` for (`0xcd6a0`, which
 passes the weapon definition's class and type to `0x10fcd0`;
-[objects.md](../../../tools/h1/objects/objects.md)). The pass ignores its result, so a
+[objects.md](../../../games/h1/objects/objects.md)). The pass ignores its result, so a
 refused weapon's object stays in the world (**S**: read from the pass not
 testing `al`; a run shows it).
 
@@ -89,7 +89,7 @@ whether readying or swapping to it faults is for a run.
 - The other route, the director's following camera (`0x23cbb0`, the
   director's update at `0x4e8c50`), bisects the unit's camera track by
   look pitch, and the default unit track runs the wrong way
-  ([rebuild.md](../../../tools/h1/objects/rebuild.md)); it would need a camera track
+  ([rebuild.md](../../../games/h1/objects/rebuild.md)); it would need a camera track
   tag of ours and changes what the director reads. Not taken.
 
 ### The node rows (Code)
@@ -103,7 +103,7 @@ whether readying or swapping to it faults is for a run.
   at render time derives them again.
 - `points::OBJECT_RENDER_SETUP` copies the body's rows into the render
   palette, for the native objects pass and the D3D path alike
-  (`crates/rewrites/render-bridge/src/native_scene_lists/setup/palette.rs`).
+  (`crates/engine/render-bridge/src/native_scene_lists/setup/palette.rs`).
   So rows written into the body before `points::RENDER_VIEWS` are the
   rows both paths draw.
 - Nothing in the repository edits rows; the readers are
@@ -115,8 +115,8 @@ whether readying or swapping to it faults is for a run.
 
 ### The shader (Code)
 
-No helper clones a shader with a new bitmap. `h1convert::shad::Library`
-(`crates/tools/h1convert/src/shad.rs`) writes a `shad` from a template's
+No helper clones a shader with a new bitmap. `h1_convert::shad::Library`
+(`crates/games/h1-convert/src/shad.rs`) writes a `shad` from a template's
 definition with bitmaps of ours bound to its roles, and reads its
 templates from the map it is given. The kit uses it, so no retail shader
 instance is copied. Whether its templates resolve from every multiplayer

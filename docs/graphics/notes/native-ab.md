@@ -1,4 +1,4 @@
-Evidence for [native-renderer.md](../../rewrites/native-render/native-renderer.md).
+Evidence for [native-renderer.md](../../engine/native-render/native-renderer.md).
 
 ## The all-native push (2026-11-19/20)
 

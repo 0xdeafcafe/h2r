@@ -546,6 +546,7 @@ def root_exports():
     crate_files(
         name = "docs",
         srcs = [
+            "docs/engine/sim-sound/sound-instances.md",
             "docs/formats/hs/haloscript.md",
             "docs/game/mod-credits.toml",
             "docs/game/mod-details.toml",
@@ -553,7 +554,6 @@ def root_exports():
             "docs/input/input-menu-example.toml",
             "docs/platform/input/input.md",
             "docs/retail/live-boundary.md",
-            "docs/rewrites/sim-sound/sound-instances.md",
             "docs/runtime/kernel/kernel-imports.md",
             "docs/runtime/sim-examples/aim-net-2v2.toml",
             "docs/runtime/sim-examples/aim-net-vs-code.toml",

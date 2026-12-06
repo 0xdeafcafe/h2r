@@ -1,6 +1,6 @@
 //! `h2 lights`: the `ligh` tags a map defines, where each comes from, and
 //! their shape, colour and shadow flag (docs/formats/tags/effects.md, "ligh";
-//! docs/rewrites/native-render/lighting/vibey-lighting.md, "Lights: which, and how many"). Writes nothing.
+//! docs/engine/native-render/lighting/vibey-lighting.md, "Lights: which, and how many"). Writes nothing.
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::BufReader;

@@ -151,7 +151,7 @@ fn every_fps_setting_leaves_the_guest_trace_identical() {
     }
 }
 
-/// Settings never change determinism (docs/rewrites/sim-bridge/sim-render-split.md):
+/// Settings never change determinism (docs/engine/sim-bridge/sim-render-split.md):
 /// under a fixed scale the frame cap leaves the tick rate and the trace
 /// alone. At 1.5x every guest frame is released 1/1.5 of its guest time
 /// in, at every setting, and the trace is real time's.

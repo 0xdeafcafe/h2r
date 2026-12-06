@@ -1,5 +1,5 @@
 //! `h2 lighting lightmaps`: the bake of every BSP asked for, each map read
-//! as the game serves it (docs/rewrites/native-render/lighting/gpu-lightmaps.md,
+//! as the game serves it (docs/engine/native-render/lighting/gpu-lightmaps.md,
 //! "Install", "Who bakes").
 //!
 //! The game's loader takes a bundle only when its checksums and state hash

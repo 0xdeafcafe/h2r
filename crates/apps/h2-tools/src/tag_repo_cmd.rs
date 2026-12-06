@@ -457,7 +457,7 @@ fn extract(args: &[String]) -> Result<()> {
 }
 
 /// `h2 tags build --sandbox`: the level for a sandbox, from the store's tags
-/// (docs/tools/h1/asset-store.md, "Build on load").
+/// (docs/games/h1/asset-store.md, "Build on load").
 fn build_sandbox(
     repo_dir: &Path,
     scenario: &str,

@@ -1,5 +1,5 @@
 //! The numbers Halo 3's shield and body maths read, as plain values
-//! (docs/rewrites/h3-bipeds.md, "Data read from Halo 3"): the victim's
+//! (docs/games/h3/bipeds.md, "Data read from Halo 3"): the victim's
 //! damage information (`hlmt` `new_damage_info`), the weapon's damage effect
 //! (`jpt!`) and the `matg` materials and damage table.
 
@@ -122,7 +122,7 @@ impl Info {
 }
 
 /// The weapon's damage effect, Halo 2's `jpt!` fields with Halo 3's numbers
-/// and the extension's `h3_flags` (docs/rewrites/h3-bipeds.md, "The
+/// and the extension's `h3_flags` (docs/games/h3/bipeds.md, "The
 /// extension bytes").
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Effect {
@@ -140,10 +140,12 @@ pub struct Effect {
     /// The area-of-effect spike bump (`+0x74`), added to the amount of a
     /// record whose spike byte is set.
     pub spike_bump: f32,
-    /// `stun` and `maximum_stun`: the victim's movement stun, which slice 10
-    /// reads (`biped_stun`); carried here with the rest of the effect.
+    /// `stun`, `maximum_stun` and `stun_time` (`+0x34`, `+0x38`, `+0x3c`):
+    /// the player victim's movement stun, which [`crate::stun::hit`] reads;
+    /// carried here with the rest of the effect.
     pub stun: f32,
     pub maximum_stun: f32,
+    pub stun_time: f32,
     /// `general_damage` and `specific_damage`, string ids.
     pub general: u32,
     pub specific: u32,
@@ -191,6 +193,7 @@ impl Effect {
             spike_bump: r.h3_area_of_effect_spike_damage_bump,
             stun: r.stun,
             maximum_stun: r.maximum_stun,
+            stun_time: r.stun_time,
             general: r.general_damage.0,
             specific: r.specific_damage.0,
         }

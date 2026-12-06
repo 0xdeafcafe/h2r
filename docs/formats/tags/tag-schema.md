@@ -121,7 +121,7 @@ Then, on offsets still free:
    index, `0x000a746d`/`0x000a7473` scale it by `0x28` and read `+4`).
    **V:** 27 maps, 854 scenery palette entries, 5,445 placements, every
    entry a tag reference at `+0` of a `0x28` element
-   (`h1convert/tests/h2_scenario.rs`).
+   (`h1-convert/tests/h2_scenario.rs`).
 9. **Engine data** (`infer::ENGINE_DATA`): words the XBE reads as data
    that pass step 4 for raw pointers, left out (copied as bytes) with any
    size paired to them. The `nhdt` widgets' `+0x18` (bitmap and text):
@@ -139,9 +139,9 @@ Then, on offsets still free:
    converter writes there was extracted and moved as data, naming no
    tag. `weap`'s item layer `+0xfc`, `+0x11c`, `+0x124`, `weap +0x17c`,
    `+0x244`, `+0x24c` and its magazines' `+0x44`, which Halo 1's weapons
-   fill (docs/tools/h1/objects/objects.md, "Weapon effects and sounds"). **V:** the
+   fill (docs/games/h1/objects/objects.md, "Weapon effects and sounds"). **V:** the
    converted Blood Gulch's assault rifle read back with no flashlight
-   effect at `+0x244` (`h1objects/tests/weapon_sounds_disc.rs`;
+   effect at `+0x244` (`h1-objects/tests/weapon_sounds_disc.rs`;
    `schema::tests::weapon_slots_retail_leaves_empty_are_tag_references`).
 11. **Device change colours (Built).** Retail `ctrl` and `mach` leave the
     shared `obje +0xac` block empty. Rebuilt Halo 1 devices can fill it, so
@@ -172,13 +172,13 @@ Then, on offsets still free:
     | zone areas `+0x30` | a data reference | `0x88`, cluster masks `+0x3c`..`+0x7c` words, flight hints `+0x80` of 4 | `0x00204647`, `0x0020520e`: `imul 0x88` over `+0x34` |
 
     The Halo 1 campaign converter writes these strides
-    (`h1campaign::ai::h2::layout`). With the inferred ones the definition
+    (`h1_campaign::ai::h2::layout`). With the inferred ones the definition
     refused converted a30 and b30 (`block_160[0].block_48: elements of
     0x64, the definition 0x22`). Retail area masks on 03a and 05b hold
     metadata addresses, so they are words.
     `schema::tests::scenario_ai_blocks_take_the_engine_strides` walks a
     zone with such a mask, and
-    `h1campaign/tests/level_report.rs`
+    `h1-campaign/tests/level_report.rs`
     (`converted_campaign_scenarios_read_through_the_tag_definitions`)
     reads converted scenarios through the definition.
 
@@ -410,13 +410,13 @@ picks the first map of the source's cache type that lacks the tag.
 **Sounds.** `snd!` tags index the map's sound gestalt (`ugh!`), which is
 per map. `transplant` copies a `snd!` with its source indices. The
 caller must then merge its gestalt entries with
-`h1sounds::merge_sound` (see [sounds.md](../../tools/h1/assets/sounds.md), "Merging a
+`h1sounds::merge_sound` (see [sounds.md](../../games/h1/assets/sounds.md), "Merging a
 moved sound"); `transplant` does not call it yet.
 
-## Fresh maps (`h1convert::fresh`)
+## Fresh maps (`h1_convert::fresh`)
 
 A fresh map has nothing pinned: no file prefix, no fixed metadata base,
-every tag a built tree. `h1convert::fresh` makes one from the pinned
+every tag a built tree. `h1_convert::fresh` makes one from the pinned
 conversion:
 
 1. Run the pinned pipeline (`Prepared::assemble`): the base map with the
@@ -455,7 +455,7 @@ leaves the set unchanged if one is refused.
 
 ```sh
 H1_ISO=disc/halo1.iso H2_DISC=disc/halo2.iso [H1_MAPS=bloodgulch,beavercreek] \
-  cargo test --release -p h1convert --test it fresh:: -- --ignored --nocapture
+  cargo test --release -p h1-convert --test it fresh:: -- --ignored --nocapture
 ```
 
 Each fresh map reads back with a valid checksum and the same index as the

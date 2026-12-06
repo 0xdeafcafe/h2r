@@ -1,4 +1,4 @@
-//! The light bake's core (docs/rewrites/native-render/lighting/gpu-lightmaps.md,
+//! The light bake's core (docs/engine/native-render/lighting/gpu-lightmaps.md,
 //! live-gi.md): the closest-hit BVH and its flattened form for the GPU, the
 //! compute tracer with alpha tests, live GI's transport cache of one BSP
 //! traced on the CPU, the converged solve per source group, the fit of the

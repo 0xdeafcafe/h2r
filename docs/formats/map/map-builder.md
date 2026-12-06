@@ -10,7 +10,7 @@ game (**Run**, owner's play).
 `MapEditor` ([map-format.md](map-format.md), "Lossless writing") patches
 an existing map in place. The builder in `crates/formats/map/src/build.rs` writes
 a whole v8 cache from a `TagSet` instead. The Halo 1 converter
-(`crates/tools/h1convert`, [multiplayer.md](../../tools/h1/multiplayer/multiplayer.md)) uses it to
+(`crates/games/h1-convert`, [multiplayer.md](../../games/h1/multiplayer/multiplayer.md)) uses it to
 write a converted structure BSP and lightmap into a base map, and maps made
 from scratch ([maps.md](../content/maps.md) §4) need it too.
 
@@ -233,7 +233,7 @@ cannot move. A built BSP region larger than the pinned one is refused
 lets it run on into the metadata's virtual range: the reader still finds
 every BSP tag through its own region and every metadata tag through the
 metadata's, but the engine could not load the map. Only for an
-intermediate map read back offline and laid out anew: `h1convert`'s fresh
+intermediate map read back offline and laid out anew: `h1-convert`'s fresh
 build (`Prepared::build_fresh`) builds its pinned intermediate so, because
 merging placed scenery into the level's collision grows Boarding Action's
 region past Beaver Creek's; the fresh map has no pinned base and sizes its
@@ -257,7 +257,7 @@ let it carry what a decomposed map would have pinned:
   bitmap region. The builder writes its file offset at `+0x158` and its
   length at `+0x15c`.
 
-`h1convert::fresh` sets both from the base map
+`h1_convert::fresh` sets both from the base map
 (`a_header_template_and_low_detail_raw_reach_the_header` tests them).
 
 ### Adding tags to a pinned map
@@ -298,7 +298,7 @@ publishes, docs/hooking/guest-layout/tag_get_checked.md).
 Moving the groups risks a reader of the group table other than through
 the header's `+0` pointer, which `tag_group_find` (`0x122d00`, E) uses.
 Converted Halo 1 multiplayer maps move the entries
-([multiplayer.md](../../tools/h1/multiplayer/multiplayer.md)); the Firefight kit moves the
+([multiplayer.md](../../games/h1/multiplayer/multiplayer.md)); the Firefight kit moves the
 groups ([firefight.md](../firefight/firefight.md)). No game run has checked
 the groups move yet. Retail proof, nothing written:
 `H2_DISC=disc/halo2.iso cargo test --release -p tags --test map_build retail_maps_gain_tags -- --ignored --nocapture`
@@ -453,5 +453,5 @@ missing or garbled surfaces), no crash walking round the map.
   for every group from all retail maps and relocates 90 % of retail tags
   (`tags::schema::Relocator`), proven offline by a shuffle of all 39 maps;
   a map with every relocatable tag moved has loaded and run headless. The Halo 1 converter assembles converted levels
-  from scratch on the tag repository (`h1campaign::scratch`,
-  `h1convert::scratch`, [tag-repo.md](../tags/tag-repo.md)).
+  from scratch on the tag repository (`h1_campaign::scratch`,
+  `h1_convert::scratch`, [tag-repo.md](../tags/tag-repo.md)).

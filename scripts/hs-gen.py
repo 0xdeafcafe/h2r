@@ -46,7 +46,7 @@ import sys
 from collections import defaultdict
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-RW = os.path.join(REPO, "crates", "rewrites")
+RW = os.path.join(REPO, "crates", "engine")
 OUT_NATIVES = os.path.join(RW, "sim-script/src/natives/generated.rs")
 OUT_HOST = os.path.join(RW, "engine/src/hs_runtime/host/generated.rs")
 OUT_CASES = os.path.join(RW, "sim-bridge/src/sim_native/hs_differential/builtins/generated_cases.rs")

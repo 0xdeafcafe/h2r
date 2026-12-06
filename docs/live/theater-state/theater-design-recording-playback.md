@@ -235,7 +235,7 @@ The render steps the shared random word, so every world frame of a recording and
 
 The recording player's first-person view reads the look state the exact replay feeds from the recorded actions: on each update of a film, `coop_look::follow_film` writes the action's yaw and pitch to the player-control record's look (`PC_YAW`, `PC_PITCH`) of each local user whose subject is on foot with the first-person director, and only while the rig's picture is the recorded view (Default or First person; free, follow and orbit leave the look alone). The subject and the angles are those co-op's view prediction reads (`coop_look/view.rs`).
 
-A host film's picture gains effects, sky, transparents and a HUD when the native renderer draws it from a `FrameScene` ([framescene.md](../../rewrites/frame-scene/frame-scene.md)).
+A host film's picture gains effects, sky, transparents and a HUD when the native renderer draws it from a `FrameScene` ([framescene.md](../../engine/frame-scene/frame-scene.md)).
 
 
 ### Screenshots and clips
@@ -346,7 +346,7 @@ A recording replays with every digest matching, in any window and at any render 
 |---|---|---|
 | 1. Original cadence | `h2 theater play match.h2film --render-every 0 --speed 1` | status 0 and `hashes matched through tick T` |
 | 2. Rendered | the same film with `--render-every 1` | the same ending tick; a mismatch in 1 is resolved before one here is blamed on render RNG |
-| 3. Another window | record at `H2_RESOLUTION=2922x1662`, play at `H2_RESOLUTION=640x480`, and the other way round | each reports `hashes matched through tick T` ([Determinism](../../rewrites/native-render/post/high-resolution.md#determinism)) |
+| 3. Another window | record at `H2_RESOLUTION=2922x1662`, play at `H2_RESOLUTION=640x480`, and the other way round | each reports `hashes matched through tick T` ([Determinism](../../engine/native-render/post/high-resolution.md#determinism)) |
 
 Record once with `h2 play --film FILE`, or on a leased dedicated host with `h2 host run --film FILE` and the supervisor's inputs (`H2_LEASE`, `H2_LIVE`, `H2_TOKEN`, `H2_DATA_URL`, `H2_DATA_SHA`), then finish the match with remote players. A normal end writes the scores and an index; the film stays on disk if the upload fails. A seek behind the tick shown loads the latest ring entry (`theater.keyframes` lists them) or takes the start route. `h2 film stat FILE` lists a stats container's stored keyframes, and `h2 film stat --fields FILE...` the change rate and stored bytes of each action field ([measurement procedure](notes/theater-seek.md)).
 

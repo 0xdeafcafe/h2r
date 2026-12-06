@@ -1,5 +1,5 @@
 # The frame guard's allowlist (src/frame_guard.rs,
-# docs/rewrites/sim-bridge/sim-render-split.md, "The proof"): the game-state arena's
+# docs/engine/sim-bridge/sim-render-split.md, "The proof"): the game-state arena's
 # pools a frame step may still change, by their datum array names
 # (pools::find_pools). A page whose changed bytes lie only in these pools
 # is counted as allowed; any other changed page fails the guard.

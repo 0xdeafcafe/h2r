@@ -102,8 +102,8 @@ raw words over typed fields (`Record::set` with `Val::Bytes`,
 typed fields"). A word that names no field start is addressed by its
 name and offset (`pitch_range+0x4`) or by its element offset (`@0x38`),
 as the `weap` triggers, `vehi` phantom and `obje` change colours do in
-their loops. Every path in `crates/tools/h1objects`, its tests, the
-`h1campaign` disc test and the studio's chain labels moved with the
+their loops. Every path in `crates/games/h1-objects`, its tests, the
+`h1-campaign` disc test and the studio's chain labels moved with the
 names.
 
 ### Counts

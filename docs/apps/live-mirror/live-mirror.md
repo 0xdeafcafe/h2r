@@ -39,9 +39,9 @@ tag editor, and Halo 1 tags are in [click-to-edit.md](../studio/click-to-edit.md
 | Reload the running map | The editor writes a play copy and the host queues the active campaign or multiplayer options. The editor checks the returned activation and checksum. | `crates/extensions/agent/src/sim/edits.rs`, [Test maps](../../extensions/agent/agent-api-checks.md#test-maps) |
 | Tag field writes in the game | Built: View/Edit, field effects, the Pending tab, `edit.map`, conditional `edit.batch`, journal adoption and `edit.revert` | `crates/extensions/hot-tags`, [hot-iteration.md](../../platform/hot-render/hot-iteration.md) |
 | No writes in co-op or as a client | Built | `agent_proto::sim::SessionKind::writes` |
-| Typed object reads | Built: transform, velocity, sphere, vitality, node matrices, unit player, team, seat, weapons and aim | `crates/rewrites/sim-state` (`ObjectView`, `UnitView`), over `crates/hooking/guest-layout` |
+| Typed object reads | Built: transform, velocity, sphere, vitality, node matrices, unit player, team, seat, weapons and aim | `crates/engine/sim-state` (`ObjectView`, `UnitView`), over `crates/hooking/guest-layout` |
 | The tick's events | Built: `deleted` while finalize runs in Rust (by default), `damage` and `kill` always | `sim_state::events`, `sim.events` |
-| The game's cameras, drawn instances, lights | Built for a run that renders with the native renderer; the cameras and drawn handles stream as the `camera` layer | the sealed `FrameScene` (`frame_scene::View`, `Instance`), [framescene.md](../../rewrites/frame-scene/frame-scene.md) section 4 |
+| The game's cameras, drawn instances, lights | Built for a run that renders with the native renderer; the cameras and drawn handles stream as the `camera` layer | the sealed `FrameScene` (`frame_scene::View`, `Instance`), [framescene.md](../../engine/frame-scene/frame-scene.md) section 4 |
 | Object to placement link, a machine's position | Built | `live_telemetry::memory` (`placement`), `guest_layout::unit::Device::POSITION` |
 | Per-tick rows taken inside the tick observer | Built, as JSON to a file | `crates/extensions/agent/src/trace.rs` |
 | Models in the viewport | Built in the bind pose, first permutation, instanced per model | `scenario_edit::render::Viewport`, [editor.md](../studio/editor.md), "What the viewport shows" |
@@ -85,7 +85,7 @@ from 1 (`objects`); `camera` is 7. The types and both codecs are
 | `devices` | per machine and control: position 0 to 1, and power and target once read | `Device::POSITION`, new `sim_state::DeviceView` |
 | `camera` | per view, keyed by kind, player and view index (`game:0:0`): the sealed scene's tick, position, forward, up, vertical field of view, near, far, viewport, the cut flag; the handles of the instances the view drew | `frame_scene::View::camera`, `Instance::key`, through `scene_glue::install_cameras` |
 | `events` | the tick's events: deleted, damage, kill, projectile ended, effect started | `sim_state::events`; `live_telemetry::impacts`; effects are new |
-| `effects` | particle points: position, size, colour, per emitter | the native particle stage's captured geometry ([native-particles.md](../../rewrites/native-render/objects/native-particles.md)); new |
+| `effects` | particle points: position, size, colour, per emitter | the native particle stage's captured geometry ([native-particles.md](../../engine/native-render/objects/native-particles.md)); new |
 
 A key frame holds every record of every subscribed layer. A delta holds,
 per record, a field mask and the fields whose bytes changed since the
@@ -189,7 +189,7 @@ its frame) as a label and for the inspector. It is not used to pose:
 resampling in the editor would differ from the game wherever the engine
 blends. The fields of the animation manager are not read yet (**S**); the
 slice reads them from the unit animation update first
-([object-update.md](../../rewrites/sim-objects/object-update.md), "Slice 6c bodies").
+([object-update.md](../../engine/sim-objects/object-update.md), "Slice 6c bodies").
 
 ### Projectiles and their arcs
 
@@ -202,7 +202,7 @@ A projectile is drawn three ways:
   gravity and drag, and ends at the first hit of the level
   (`Session::surface_hit`'s ray against the BSP). It is our integrator,
   not the engine's projectile step, which also homes and bounces
-  (`PROJECTILE_STEP`, `crates/rewrites/engine/src/sim_objects/projectile_step.rs`).
+  (`PROJECTILE_STEP`, `crates/engine/engine/src/sim_objects/projectile_step.rs`).
   The editor shows the arc's error against the trail once the projectile
   has flown it, so a wrong arc is visible as wrong.
 - **The impact**: the `events` layer's projectile-ended record, as a mark
@@ -686,6 +686,6 @@ M10 each start by reading the retail code for the fields they add, into
 - [agent-api.md](../../extensions/agent/agent-api.md): the game's API.
 - [hot-iteration.md](../../platform/hot-render/hot-iteration.md): `edit.*` and what
   shows when.
-- [framescene.md](../../rewrites/frame-scene/frame-scene.md): the frame as data.
-- [sim-rewrite-objects.md](../../rewrites/sim-objects/sim-rewrite-objects.md) section 8,
+- [framescene.md](../../engine/frame-scene/frame-scene.md): the frame as data.
+- [sim-rewrite-objects.md](../../engine/sim-objects/sim-rewrite-objects.md) section 8,
   [guest-layout.md](../../hooking/guest-layout/guest-layout.md): the typed reads.

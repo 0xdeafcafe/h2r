@@ -1,5 +1,5 @@
 //! The sandbox a level loads in, the store's levels, and what the loaded
-//! level was built for (docs/tools/h1/asset-store.md, "Settings" and
+//! level was built for (docs/games/h1/asset-store.md, "Settings" and
 //! "Build on load").
 //!
 //! | Piece | Who sets it | Who reads it |
@@ -152,7 +152,7 @@ pub struct Built {
     pub halo1_health: bool,
     /// Its `hud` is Halo 1's.
     pub halo1_hud: bool,
-    /// Its `hud` is Halo 3's (docs/tools/h3/hud.md).
+    /// Its `hud` is Halo 3's (docs/games/h3/hud.md).
     pub halo3_hud: bool,
     /// The sandbox's movement model word (`halo1`, `halo2`, `halo3`;
     /// `sim_objects::movement`), empty for Halo 2's.
@@ -191,13 +191,13 @@ pub fn loaded(name: &str) -> Option<Built> {
 
 /// The cloud layer file the import converted for the map `name` when it is
 /// served from a store level's built image ([`loaded`]):
-/// `<data>/tags/<game>/levels/<stem>/clouds.yaml` (`h1store::clouds_path`;
-/// docs/tools/h1/assets/sky.md, "Clouds"). `None` for a disc map, or a name
+/// `<data>/tags/<game>/levels/<stem>/clouds.yaml` (`h1_store::clouds_path`;
+/// docs/games/h1/assets/sky.md, "Clouds"). `None` for a disc map, or a name
 /// the store has no level of. The file may be absent: the level's sky has
 /// no cloud layer.
 pub fn level_clouds(data_root: &Path, name: &str) -> Option<std::path::PathBuf> {
     loaded(name)?;
-    h1store::clouds_path(&content::store::tags_root(data_root), name.trim())
+    h1_store::clouds_path(&content::store::tags_root(data_root), name.trim())
 }
 
 /// A level of the store (`<data>/tags/<game>/levels/<stem>.toml`).
@@ -209,22 +209,22 @@ pub struct StoreLevel {
     /// `halo3`): its entry and card are in `<data>/tags/<folder>/levels/`.
     pub folder: &'static str,
     /// The game it was imported from.
-    pub game: h1store::key::Game,
+    pub game: h1_store::key::Game,
     /// Its scenario's path.
     pub scenario: String,
     pub kind: crate::level_boot::Kind,
     /// Its entry's own data for the menus: name, description, team counts
-    /// (`h1store::LevelInfo`).
-    pub info: h1store::LevelInfo,
+    /// (`h1_store::LevelInfo`).
+    pub info: h1_store::LevelInfo,
     map: String,
-    /// Imported from a community map (`h1store::SourceKind::official` is
+    /// Imported from a community map (`h1_store::SourceKind::official` is
     /// false): the map select lists it under Custom Maps.
     pub community: bool,
 }
 
 impl StoreLevel {
     /// The map file's stem the game opens it by: its game's folder and its
-    /// stem (`halo3_zanzibar`, `halo1_a30`, `h1store::key::Game::map_name`),
+    /// stem (`halo3_zanzibar`, `halo1_a30`, `h1_store::key::Game::map_name`),
     /// for a multiplayer level and a campaign level alike, so no level takes
     /// the name of a Halo 2 map or of another game's level.
     pub fn map(&self) -> &str {
@@ -247,16 +247,16 @@ impl StoreLevel {
     }
 
     /// The level as the store names it across games: `halo3/zanzibar`
-    /// (`h1store::key::split_qualified`).
+    /// (`h1_store::key::split_qualified`).
     pub fn qualified(&self) -> String {
         format!("{}/{}", self.folder, self.stem)
     }
 }
 
-fn store_level(game: h1store::key::Game, e: h1store::LevelEntry) -> StoreLevel {
+fn store_level(game: h1_store::key::Game, e: h1_store::LevelEntry) -> StoreLevel {
     let kind = match e.kind {
-        h1store::LevelKind::Campaign => crate::level_boot::Kind::Campaign,
-        h1store::LevelKind::Multiplayer => crate::level_boot::Kind::Multiplayer,
+        h1_store::LevelKind::Campaign => crate::level_boot::Kind::Campaign,
+        h1_store::LevelKind::Multiplayer => crate::level_boot::Kind::Multiplayer,
     };
     let map = game.map_name(&e.stem);
     StoreLevel {
@@ -275,12 +275,12 @@ fn store_level(game: h1store::key::Game, e: h1store::LevelEntry) -> StoreLevel {
 /// `h2 import halo3` wrote. A level of each game is its own
 /// ([`StoreLevel::map`] has the game in it, campaign or multiplayer); a
 /// bare stem two games hold is found as the first's
-/// (`h1store::key::Game::ALL`) by `h1store::LevelEntry::read`.
+/// (`h1_store::key::Game::ALL`) by `h1_store::LevelEntry::read`.
 pub fn store_levels(data_root: &Path) -> Vec<StoreLevel> {
     let root = content::store::tags_root(data_root);
     let mut out: Vec<StoreLevel> = Vec::new();
-    for game in h1store::key::Game::ALL {
-        for e in h1store::LevelEntry::list_in(game, &root) {
+    for game in h1_store::key::Game::ALL {
+        for e in h1_store::LevelEntry::list_in(game, &root) {
             let level = store_level(game, e);
             if out.iter().any(|l| l.map() == level.map()) {
                 continue;
@@ -294,9 +294,9 @@ pub fn store_levels(data_root: &Path) -> Vec<StoreLevel> {
 
 /// The levels of one game's store folder (`halo1`, `halo3`), by stem, with
 /// no other game's entry hiding one of the same stem.
-pub fn game_levels(data_root: &Path, game: h1store::key::Game) -> Vec<StoreLevel> {
+pub fn game_levels(data_root: &Path, game: h1_store::key::Game) -> Vec<StoreLevel> {
     let root = content::store::tags_root(data_root);
-    h1store::LevelEntry::list_in(game, &root)
+    h1_store::LevelEntry::list_in(game, &root)
         .into_iter()
         .map(|e| store_level(game, e))
         .collect()

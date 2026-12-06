@@ -59,7 +59,7 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
-        "//crates/rewrites/sim-world:sim-world",
+        "//crates/engine/sim-world:sim-world",
         "//crates/runtime/runtime:runtime",
         "//third-party/rust:paste",
     ],
@@ -78,7 +78,7 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
-        "//crates/rewrites/sim-world:sim-world",
+        "//crates/engine/sim-world:sim-world",
         "//crates/runtime/runtime:runtime",
         "//third-party/rust:paste",
         ":guest-layout",

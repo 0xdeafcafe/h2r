@@ -3,7 +3,7 @@
 Evidence for [rules-engine.md](../rules-engine.md) ("The host
 runtime", "One scorer") and the points `JUGGERNAUT_ROLE_SET`,
 `ODDBALL_BALL_RETURN` and `OBJECTIVE_RETURN`. It follows
-[2026-11-21-engine-vtables.md](../../../rewrites/notes/2026-11-21-engine-vtables.md). Nothing
+[2026-11-21-engine-vtables.md](../../../engine/notes/2026-11-21-engine-vtables.md). Nothing
 here states what the code does today; the design page does.
 
 ## 2026-11-22: what the carriers' scoring, role and objective routines do

@@ -478,11 +478,11 @@ impl Worker {
         })?;
         // A receiver that compares a depth map also gets the Sharp edge's
         // program, which the Shadows row's High and Ultra draw instead
-        // ("Shadows", docs/rewrites/native-render/post/graphics-options.md).
+        // ("Shadows", docs/engine/native-render/post/graphics-options.md).
         let compares = key.layer == native_render::shadow_look::RECEIVER_LAYER
             && look.textures.contains(&LightStage::DepthShadow);
         // In Lighting Dynamic it also gets the local lights' lookup in place
-        // of the compare (docs/rewrites/native-render/lighting/dynamic-lighting.md, slice 6).
+        // of the compare (docs/engine/native-render/lighting/dynamic-lighting.md, slice 6).
         let dynamic = compares;
         let (program, sharp, local, buffer) = match (key.model, model) {
             (Some((model, section)), Some(lights)) => {

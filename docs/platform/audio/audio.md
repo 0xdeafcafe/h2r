@@ -164,7 +164,7 @@ format builder; see [sound.md](../../formats/tags/sound.md).
 A whole `snd!` permutation (its chunks read from the raw-resource files, then
 ADPCM or the WMA codec stream decoded by the sound's header) is decoded by
 `crates/platform/sound-clips`, the one decoder Studio's audition, `h2 sound`
-and the mixer feed share ([sound-instances.md](../../rewrites/sim-sound/sound-instances.md),
+and the mixer feed share ([sound-instances.md](../../engine/sim-sound/sound-instances.md),
 "Clip source").
 
 ### Tests
@@ -214,7 +214,7 @@ The channel volume carries the current tag, class and cinematic gains.
 
 Class byte `+0x4c` selects the flat panner. Its direct and room sends carry
 separate trims. Positioned channels read their own gain and distance inputs
-([sound-instances.md](../../rewrites/sim-sound/sound-instances.md#mixer-feed)).
+([sound-instances.md](../../engine/sim-sound/sound-instances.md#mixer-feed)).
 
 A `MixIn` (`Mixer::add_mix_in`) is a bus: it sums what is sent to its input
 bin and then, like a voice, applies its own `VoiceParams` (volume, mix bins,
@@ -260,7 +260,7 @@ uses a simple DirectSound panner.
   distance ramp (`0x12ac20`). The listener and both tag bounds are in world
   units. Beyond the inner radius, linear gain is the remaining ramp fraction
   times inner radius divided by distance
-  ([sound-instances.md](../../rewrites/sim-sound/sound-instances.md#mixer-feed),
+  ([sound-instances.md](../../engine/sim-sound/sound-instances.md#mixer-feed),
   [dsound.md](../dsound/dsound.md#distance-attenuation)).
 - **Cone**: unity inside half the inner angle, the outside volume (mB)
   beyond half the outer angle, linear in mB between (the DS3D model). Only

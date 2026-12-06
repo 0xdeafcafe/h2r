@@ -93,7 +93,7 @@ pub fn reflection_tint(m: &dyn GuestMemory) -> Option<[f32; 4]> {
 
 /// Where the facing/grazing ramp starts in a converted model reflection
 /// shader's colours: they end in the saved copy of the ramp and
-/// `MODEL_REFLECTION_SIGNATURE` (`h1convert::shad`). `None` for any
+/// `MODEL_REFLECTION_SIGNATURE` (`h1_convert::shad`). `None` for any
 /// other shader.
 fn reflection_start(sp: &tags::shader::ShaderPostprocess) -> Option<usize> {
     use h1_contract::shader::{MODEL_REFLECTION_SIGNATURE, model_reflection_start};

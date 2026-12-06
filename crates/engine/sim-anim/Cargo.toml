@@ -1,0 +1,16 @@
+[package]
+name = "sim-anim"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "Native animation sampling: decoded clips and the node-record sampler (docs/engine/sim-anim/anim-sampling.md)"
+
+[dependencies]
+sim-core.workspace = true
+simd.workspace = true
+
+[dev-dependencies]
+sim-core = { workspace = true, features = ["override"] }
+
+[lints]
+workspace = true

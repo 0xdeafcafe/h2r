@@ -16,7 +16,7 @@ use std::sync::OnceLock;
 use anyhow::{Result, anyhow};
 use dev_texture::{Family, VERSION};
 use forge_shapes::Role;
-use h1convert::shad::{self, Bound, Role as MapRole};
+use h1_convert::shad::{self, Bound, Role as MapRole};
 use map::build::{TagPayload, TagSet};
 use map::{FourCC, TagId};
 

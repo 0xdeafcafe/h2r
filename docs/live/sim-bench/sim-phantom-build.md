@@ -1,7 +1,7 @@
 # The phantoms' action build: what it costs and how it gets cheap
 
 Status: Option 1, the alias and its journal (lane P1), is built and on by default. On the laptop it is 22% faster per match than the view with identical state hashes ([notes](notes/sim-10x.md#2026-11-22-the-phantom-alias-against-the-view-on-the-laptop)); its film runs are pending. The input stage in Rust (lane P2) is built and on by default; its check-mode and differential runs are pending. The builder's body in Rust (lanes P3 and P4) is built and on by default; its disc differentials and check-mode runs are pending. Lane P0 is design.
-Code: `crates/extensions/game-core/src/bot_glue/retail_input.rs` (`gather`, `Builder::sample_checked`, `Builder::alias`, `Builder::view`, `Builder::rust`, `Builder::action`), `crates/rewrites/engine/src/sim_seats/input.rs`, `crates/rewrites/engine/src/sim_seats/builder.rs`, `crates/rewrites/engine/src/sim_seats/interaction.rs`, `crates/extensions/game-core/src/bot_glue/retail_input/body.rs`, `crates/runtime/runtime/src/executor.rs` (`SecondExecutor::alias`, `Alias`), `crates/runtime/runtime/src/guest/journal.rs`, `crates/runtime/runtime/src/guest/view.rs`. Tests: named per lane.
+Code: `crates/extensions/game-core/src/bot_glue/retail_input.rs` (`gather`, `Builder::sample_checked`, `Builder::alias`, `Builder::view`, `Builder::rust`, `Builder::action`), `crates/engine/engine/src/sim_seats/input.rs`, `crates/engine/engine/src/sim_seats/builder.rs`, `crates/engine/engine/src/sim_seats/interaction.rs`, `crates/extensions/game-core/src/bot_glue/retail_input/body.rs`, `crates/runtime/runtime/src/executor.rs` (`SecondExecutor::alias`, `Alias`), `crates/runtime/runtime/src/guest/journal.rs`, `crates/runtime/runtime/src/guest/view.rs`. Tests: named per lane.
 Switch: `impl.sim.phantom-alias` (on; `-impl.sim.phantom-alias` builds in the view) and `H2_PHANTOM_BUILD_CHECK=1`, both in [switches.md](../../runtime/switches.md). The input stage and the builder body always run in Rust, with no switch; a piece or segment that declines is counted and runs its guest entry.
 
 Each tick a sim host turns every phantom's pad into a retail action by
@@ -95,7 +95,7 @@ has no finer measurement. What the code says it contains:
   Which of the live game's seat ports the builder's executor keeps
   (**Code**, test
   `a_phantom_executor_keeps_the_target_seats_and_not_the_control_update`
-  in `crates/rewrites/sim-bridge/src/sim_seats.rs`). An override survives
+  in `crates/engine/sim-bridge/src/sim_seats.rs`). An override survives
   `prefer_generated` only where its whole chain is context-only
   (`Chain::render_thread`, marked in `hooks::install::place`). All three
   are always installed. The executor installs
@@ -331,7 +331,7 @@ flowchart LR
 
 The proof, in the order it is run: the disc differentials
 `phantom_action_build` and `phantom_interaction_search` in
-`crates/rewrites/engine/tests/sim_seats_differential.rs` (each segment
+`crates/engine/engine/tests/sim_seats_differential.rs` (each segment
 against the lifted original at every call and return, every register and
 every byte of RAM; callees stubbed) and
 `the_phantom_body_reaches_its_children`; the synthetic build
@@ -379,9 +379,9 @@ The lanes. Each is code only; the coordinator builds and runs.
 |---|---|---|---|---|
 | **P0** split | `PhantomCosts` gains: nanoseconds in the setup writes, in each of the six calls, in `written` plus `revert`, and in the read back; the guest accesses of each call (`CallOutcome::accesses`); the pages written per seat; and the process's minor faults inside `Builder::sample` (`getrusage`). The sim report prints them under `wall` as per-tick figures | `crates/extensions/game-core/src/bot_glue/retail_input.rs`, `crates/live/sim-bench/src/metrics.rs`, [sim.md](sim.md) | none | metrics unit tests on the JSON, beside `phantom_costs_are_per_tick_beside_the_brains` |
 | **P1** alias and journal (built) | `Guest` has a write journal on the fast page table's write bit; `SecondExecutor::alias(main)`, `alias_continued` and `undo`; `Builder::action` takes the alias path under the switch and the view path without it. A check mode, `H2_PHANTOM_BUILD_CHECK=1`, runs both for every seat and counts seats whose outcome, action or history bytes differ (`wall.phantom_build_mismatches`) | `crates/runtime/runtime/src/guest.rs`, `guest/journal.rs`, `guest/view.rs`, `executor.rs`, `crates/extensions/game-core/src/bot_glue/retail_input.rs`, `crates/live/sim-bench/src/metrics.rs`, [second-executor.md](../../runtime/second-executor.md), [switches.md](../../runtime/switches.md) | `impl.sim.phantom-alias` | below |
-| **P2** input stage (built) | Option 2: `bind`, `look_rates`, `read_pads`, `remap` in Rust, each falling back to its guest entry on a named refusal | `crates/rewrites/engine/src/sim_seats/input.rs`, `crates/extensions/game-core/src/bot_glue/retail_input.rs` | none (always on) | the disc differentials `input_stage::*` in `crates/rewrites/engine/tests/sim_seats_differential.rs` (each piece against its lifted entry to the return, every byte outside the stack); `stage_tests` in `retail_input.rs`; the image test `retail_pad_sequence_matches_local_angles_target_and_fire` on the Rust stage; the check mode over the eight Lockout seeds |
-| **P3** builder body (built) | `0x186ab0` in Rust over `sim_seats::look` (the control update's body); weapon selection, the script look and the other unit queries stay guest calls, made in place; the dialog test, the zoom leaves and `fmod` are Rust | `crates/rewrites/engine/src/sim_seats/builder.rs`, `crates/extensions/game-core/src/bot_glue/retail_input/body.rs` | none (always on) | the disc differential `phantom_action_build`; `the_phantom_body_reaches_its_children`; the synthetic build with the body on; the check mode over the eight Lockout seeds |
-| **P4** searches (built) | the interaction search `0x151110` in Rust, and the target update and search seats in the phantom executor, their callees made in place; the candidate walk `0x1a54a0` and the type tests stay guest calls | `crates/rewrites/engine/src/sim_seats/interaction.rs`, as P3 | as P3 | the disc differential `phantom_interaction_search` and the check mode |
+| **P2** input stage (built) | Option 2: `bind`, `look_rates`, `read_pads`, `remap` in Rust, each falling back to its guest entry on a named refusal | `crates/engine/engine/src/sim_seats/input.rs`, `crates/extensions/game-core/src/bot_glue/retail_input.rs` | none (always on) | the disc differentials `input_stage::*` in `crates/engine/engine/tests/sim_seats_differential.rs` (each piece against its lifted entry to the return, every byte outside the stack); `stage_tests` in `retail_input.rs`; the image test `retail_pad_sequence_matches_local_angles_target_and_fire` on the Rust stage; the check mode over the eight Lockout seeds |
+| **P3** builder body (built) | `0x186ab0` in Rust over `sim_seats::look` (the control update's body); weapon selection, the script look and the other unit queries stay guest calls, made in place; the dialog test, the zoom leaves and `fmod` are Rust | `crates/engine/engine/src/sim_seats/builder.rs`, `crates/extensions/game-core/src/bot_glue/retail_input/body.rs` | none (always on) | the disc differential `phantom_action_build`; `the_phantom_body_reaches_its_children`; the synthetic build with the body on; the check mode over the eight Lockout seeds |
+| **P4** searches (built) | the interaction search `0x151110` in Rust, and the target update and search seats in the phantom executor, their callees made in place; the candidate walk `0x1a54a0` and the type tests stay guest calls | `crates/engine/engine/src/sim_seats/interaction.rs`, as P3 | as P3 | the disc differential `phantom_interaction_search` and the check mode |
 
 P1's proof, in the order it is run:
 

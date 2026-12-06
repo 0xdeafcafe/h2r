@@ -154,7 +154,7 @@ pub enum Kind {
     Kit,
     TagDelta,
     /// A UI primitive: a widget or screen of base ops and data points,
-    /// one YAML file per item (docs/rewrites/ui-prim/ui-primitives.md, "How to add a
+    /// one YAML file per item (docs/engine/ui-prim/ui-primitives.md, "How to add a
     /// UI primitive").
     Primitives,
     /// How the right hand holds one weapon in VR: a `vr-grip` YAML, one
@@ -167,20 +167,20 @@ pub enum Kind {
     /// reads is in it.
     VrTuning,
     /// A map's volumetric cloud layer: a `sky-clouds` YAML, scoped to the
-    /// maps it names (docs/rewrites/native-render/post/clouds.md, "The
+    /// maps it names (docs/engine/native-render/post/clouds.md, "The
     /// content item"). Changes no map; the game reads the doc.
     SkyClouds,
     /// A game's sandbox table: a `sandbox` YAML of roles and the full tag
-    /// paths that fill them (docs/tools/h1/asset-store.md, "The sandbox
+    /// paths that fill them (docs/games/h1/asset-store.md, "The sandbox
     /// table"). Changes no map; the level build reads the set's tables.
     Sandbox,
     /// A level's menu picture camera: a `card` YAML, one level per item
-    /// (docs/tools/h1/level-cards.md). Changes no map; `h2 h1 cards`
+    /// (docs/games/h1/level-cards.md). Changes no map; `h2 h1 cards`
     /// renders the level from it.
     Card,
     /// A BSP's lightmap recipe: a `lightmap` YAML
     /// (`lightmaps/<name>.lightmap.yaml`, [`crate::lightmap_recipe`]),
-    /// scoped to the maps it names (docs/rewrites/native-render/lighting/gpu-lightmaps.md,
+    /// scoped to the maps it names (docs/engine/native-render/lighting/gpu-lightmaps.md,
     /// "Install"). Changes no map; the bake and the game's loader read it.
     /// The recipe travels; the bundles it bakes never do.
     Lightmap,

@@ -12,7 +12,7 @@ xiso.workspace = true
 # default.xbe's certificate (title ID).
 xbe.workspace = true
 # Halo 1 cache versions and the Halo 1 title ID.
-h1map = { path = "../../tools/h1map" }
+h1-map = { path = "../../games/h1-map" }
 # The Halo 2 retail build string (`map::build::BUILD_STRING`).
 map.workspace = true
 

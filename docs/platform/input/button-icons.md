@@ -1,7 +1,7 @@
 # Button icons for the device in use
 
 Status: Built. Unit tested on synthetic fonts; the game's own text path is under "Not verified".
-Code: `crates/formats/font/src/h1_weapons/`, `crates/tools/h1-assets/src/glyphs/`, `crates/extensions/game-core/src/icons.rs`, `crates/extensions/game-core/src/title_prompt.rs`, `crates/formats/font/src/icons/`, `crates/platform/input/src/active.rs`. Tests: listed under "Tests".
+Code: `crates/formats/font/src/h1_weapons/`, `crates/games/h1-assets/src/glyphs/`, `crates/extensions/game-core/src/icons.rs`, `crates/extensions/game-core/src/title_prompt.rs`, `crates/formats/font/src/icons/`, `crates/platform/input/src/active.rs`. Tests: listed under "Tests".
 Switch: `H2_ICONS` (`--icons`), see [switches.md](../../runtime/switches.md).
 
 Halo 2 draws button prompts ("Press X to pick up", the menu legends, the
@@ -356,7 +356,7 @@ The import draws each weapon of every source it opens, imported already or
 not, that the set lacks. A weapon that cannot be drawn is named in the import's
 output: the Custom Edition plasma cannon is stored with vertex type 4, whose
 vertex entry is outside the tag memory the reader follows, so it reads as
-`unsupported: cache vertex type 4` ([models.md](../../tools/h1/objects/models.md))
+`unsupported: cache vertex type 4` ([models.md](../../games/h1/objects/models.md))
 and keeps its authored silhouette in the prompt. `h1_weapons::VERSION` is the
 file's version: a file of another version is drawn again.
 

@@ -541,7 +541,7 @@ read only`): nothing can be moved or saved.
 `h2 import halo1` (or start the game with the Halo 1 disc beside the Halo 2
 one) and the game lists each level and builds it when it opens; pick the
 Halo 1 or Halo 2 weapons and vehicles with the **Sandbox** row on the
-game's pregame page ([asset-store.md](../../../tools/h1/asset-store.md)).
+game's pregame page ([asset-store.md](../../../games/h1/asset-store.md)).
 
 ![Halo 1's Blood Gulch, read only: the textured, lit canyon with its spawn points, flags and item spawns, a spawn point selected and the read-only banner in the inspector](../../../images/editor/halo1-map.jpg)
 

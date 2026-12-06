@@ -1,4 +1,4 @@
-//! The layer-3 arm (docs/rewrites/native-render/lighting/gpu-lightmaps.md,
+//! The layer-3 arm (docs/engine/native-render/lighting/gpu-lightmaps.md,
 //! "What layer 3 draws"): `PixelOptions::lightmap_arm` puts the bundle's
 //! light where the lightmap stage's plain fetch was. On an invented wall
 //! with a bump map, half of it under an occluder: the draw is the layers'

@@ -1,5 +1,5 @@
 //! The host of `render_bridge::water_end`'s ocean draw
-//! (docs/rewrites/render-bridge/display.md, "The water end"): the BSP
+//! (docs/engine/render-bridge/display.md, "The water end"): the BSP
 //! ocean's layer-3 pass compiled from the map (`native_render::ocean_gpu`)
 //! and drawn as a water scene stage on the bound target.
 //!

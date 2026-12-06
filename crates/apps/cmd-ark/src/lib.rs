@@ -248,9 +248,9 @@ pub fn classify_head(head: &[u8]) -> Result<Kind, String> {
     let version_be = u32::from_be_bytes([head[4], head[5], head[6], head[7]]);
     match &head[0..4] {
         b"daeh" => match version {
-            h1map::CE_VERSION => Ok(Kind::Halo1Ce),
-            h1map::PC_RETAIL_VERSION => Ok(Kind::Halo1Pc),
-            h1map::VERSION => Err("Halo 1 Xbox map: import it from the Halo 1 disc".into()),
+            h1_map::CE_VERSION => Ok(Kind::Halo1Ce),
+            h1_map::PC_RETAIL_VERSION => Ok(Kind::Halo1Pc),
+            h1_map::VERSION => Err("Halo 1 Xbox map: import it from the Halo 1 disc".into()),
             8 => {
                 let build = head.get(H2_BUILD_AT..H2_BUILD_AT + 32).map(c_str).unwrap_or_default();
                 if build == map::build::BUILD_STRING {
@@ -319,7 +319,7 @@ fn classify_entries<R: Read + Seek>(
         let cert = xbe::Xbe::parse(&bytes).map_err(|e| format!("default.xbe: {e}"))?.certificate;
         return match cert.title_id {
             HALO2_TITLE_ID => Ok((Kind::Halo2Xbox, disc_maps(entries))),
-            h1map::disc::HALO1_TITLE_ID => Ok((Kind::Halo1Xbox, disc_maps(entries))),
+            h1_map::disc::HALO1_TITLE_ID => Ok((Kind::Halo1Xbox, disc_maps(entries))),
             t => Err(format!("Xbox disc, title {t:08X} ({}): not a game this installs", cert.title_name)),
         };
     }

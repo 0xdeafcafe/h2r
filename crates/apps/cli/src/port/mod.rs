@@ -48,7 +48,7 @@ pub struct ClusterSpec {
 /// ```toml
 /// [[cluster]]
 /// id = 12                       # or "c12"
-/// module = "crates/rewrites/sim-objects/src/biped"
+/// module = "crates/engine/sim-objects/src/biped"
 /// tier = "lifted"               # or "rust"
 /// ```
 pub fn parse_clusters(text: &str) -> Result<Vec<ClusterSpec>> {

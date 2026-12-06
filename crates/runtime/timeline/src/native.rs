@@ -81,7 +81,7 @@ pub enum Metric {
     CommandBuffers,
     /// Game-thread nanoseconds a scene stage spends deciding what the
     /// guest skips: guest reads and every check that can refuse
-    /// (docs/rewrites/frame-scene/frame-scene.md, slice 2).
+    /// (docs/engine/frame-scene/frame-scene.md, slice 2).
     ExtractNs,
     /// Scene stages queued to the render thread.
     SceneStages,
@@ -569,7 +569,7 @@ pub enum SceneList {
     TransparentGeometry,
     Transparents,
     /// One call of `0x00031c80` by the light frame body
-    /// (docs/rewrites/native-render/lighting/native-light-gather.md, slice L2).
+    /// (docs/engine/native-render/lighting/native-light-gather.md, slice L2).
     LightFrame,
     /// One light's volume (`0x000c17f0`) in the frame body.
     LightVolume,
@@ -757,7 +757,7 @@ impl ShaderAnimation {
 }
 
 /// The planar mirrors' replays of a view's world and objects
-/// (docs/rewrites/native-render/post/graphics-options.md, "Reflections"):
+/// (docs/engine/native-render/post/graphics-options.md, "Reflections"):
 /// the ocean's into target `0x15` and the lakes' into their own targets.
 /// A replay's draws are the world's and objects' packets it drew; an empty
 /// one drew none. The render thread counts them, which closes no frame, so
@@ -853,7 +853,7 @@ pub enum Ui {
     OverlayWidgetQuads,
     OverlayScreenFallback,
     /// Menu widget draws the overlay claimed at their sorted list
-    /// (docs/rewrites/native-render/post/native-post-hud.md, "The menus on the overlay").
+    /// (docs/engine/native-render/post/native-post-hud.md, "The menus on the overlay").
     OverlayMenuClaimed,
     /// The game's widget draws left out because the overlay drew them.
     OverlayMenuSkipped,
@@ -881,7 +881,7 @@ pub enum Ui {
     OverlayMenuRefusedUnlisted,
     /// Lists or runs whose pass the host did not place.
     OverlayMenuRefusedPass,
-    /// The blur under a dialog (docs/rewrites/native-render/post/native-post-hud.md, "The
+    /// The blur under a dialog (docs/engine/native-render/post/native-post-hud.md, "The
     /// blur under a dialog"): calls whose draws the overlay's blur
     /// replaced; calls armed whose draws were given back (a draw off the
     /// plan, a pass that did not record); calls the host did not arm.
@@ -896,7 +896,7 @@ pub enum Ui {
     OverlayModalBlurRefusedCombiner,
     OverlayModalBlurRefusedTargets,
     /// The HUD's widget quads with their material read in Rust
-    /// (docs/rewrites/native-render/ui/native-hud-overlay.md, "The material in Rust"):
+    /// (docs/engine/native-render/ui/native-hud-overlay.md, "The material in Rust"):
     /// quads drawn with no guest shader setup; captured quads whose Rust
     /// material matched the guest's, and shaders proven by them; captured
     /// quads that did not match, by the first part that differed (the
@@ -912,7 +912,7 @@ pub enum Ui {
     OverlayHudRustMismatchCorners,
     OverlayHudRustRefused,
     OverlayHudRustRecheckFailed,
-    /// Movie frames (docs/rewrites/render-bridge/display.md, "Movies"): items
+    /// Movie frames (docs/engine/render-bridge/display.md, "Movies"): items
     /// the overlay drew over their movie's upload, and those it refused
     /// for want of one.
     OverlayMovieFrames,
@@ -925,7 +925,7 @@ pub enum Ui {
     MovieRefusedPicture,
     MovieRefusedHost,
     /// Left-out text draws whose reveal cursor step could not be read or
-    /// written (docs/rewrites/native-render/ui/native-menus-overlay.md, "What the list
+    /// written (docs/engine/native-render/ui/native-menus-overlay.md, "What the list
     /// reads").
     OverlayMenuRevealUnwritten,
     /// The `.bik` player's work (docs/platform/bink-hle/bink-hle.md,

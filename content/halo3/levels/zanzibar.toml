@@ -1,5 +1,5 @@
 # Zanzibar's (Last Resort's) level content for Halo 2's engine, read by `h2
-# import halo3` (docs/tools/h3/scenario.md). Every value here is authored for
+# import halo3` (docs/games/h3/scenario.md). Every value here is authored for
 # the level, not read from the Halo 3 map.
 
 # The retail Halo 2 multiplayer level whose first starting location, netgame
@@ -12,7 +12,7 @@ base = "zanzibar"
 # atmosphere's first setting (`skya` levels\multi\zanzibar\sky\zanzibar,
 # `haze`: colour (0.384, 0.521, 0.725), intensity 7, Rayleigh multiplier 0.1,
 # Mie 0, de-saturation 0.3, bias -15, so a clean, blue sea haze; its clusters
-# name none, so the first is taken; docs/tools/h3/objects.md, "The sky's
+# name none, so the first is taken; docs/games/h3/objects.md, "The sky's
 # atmosphere"). The level geometry takes this fog instead: a light, cool
 # coastal haze that starts past the beach and softens the far horizon.
 [fog]

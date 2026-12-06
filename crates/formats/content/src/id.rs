@@ -157,7 +157,7 @@ pub struct LevelInputs {
     pub assets: Vec<(String, Sha256)>,
     /// The packages laid over the level, in load order.
     pub packages: Vec<PackageId>,
-    /// What a level built from loose tags adds (docs/tools/h1/asset-store.md,
+    /// What a level built from loose tags adds (docs/games/h1/asset-store.md,
     /// "Build on load"); `None` for a level over a retail skeleton, whose
     /// identity is then as it was.
     pub built: Option<BuiltInputs>,

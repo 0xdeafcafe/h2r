@@ -86,7 +86,7 @@ impl Converter for Halo1 {
     fn kept(&self, _: &ConvertSpec) -> bool {
         let root = content::store::tags_root(&self.data);
         root.join("halo1").join("sources.txt").is_file()
-            && h1store::Store::open(&root).is_ok_and(|s| !s.sources().is_empty())
+            && h1_store::Store::open(&root).is_ok_and(|s| !s.sources().is_empty())
     }
 
     fn units(&self, _: &Input, spec: &ConvertSpec) -> Result<Vec<Unit>, String> {

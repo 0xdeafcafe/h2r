@@ -2,7 +2,7 @@
 //! +0x58 carries the scenario identifier and mode checksum (Assembly's
 //! public Halo2/ltmp schema). The draw selects the +0x60 reference by
 //! object row, then its first-vertex offset by mode section index. See
-//! docs/rewrites/native-render/world/native-world.md, "What a world pass reads".
+//! docs/engine/native-render/world/native-world.md, "What a world pass reads".
 use super::{Bucket, Inputs, Scenery, vertex_run};
 use anyhow::{Context, Result, ensure};
 use std::collections::{BTreeMap, BTreeSet};

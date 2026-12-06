@@ -24,5 +24,5 @@ Halo 1 in our additions to the game: the converted maps' command atoms, conversa
 
 ## Docs
 
-- [h1 README](../../../docs/tools/h1/README.md)
+- [h1 README](../../../docs/games/h1/README.md)
 - [crate-structure.md](../../../docs/dev/crate-structure.md)

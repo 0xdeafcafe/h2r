@@ -32,7 +32,7 @@ use crate::coop_probe::Arm;
 
 pub const FEATURE: &str = "coop-roster";
 
-/// The globals' player representation block (h1convert `globals.rs`).
+/// The globals' player representation block (h1_convert `globals.rs`).
 pub const REPRESENTATION: u32 = 0x138;
 /// One element of it.
 pub const REPRESENTATION_SIZE: u32 = 0xbc;

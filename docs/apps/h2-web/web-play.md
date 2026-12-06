@@ -375,7 +375,7 @@ flowchart LR
 The browser runs our own game, built to `wasm32-unknown-unknown`, over the
 visitor's disc. No guest code runs: the lifted remainder is ported, replaced
 or deleted until no lifter is left
-([lifted-to-rust-map.md](../../rewrites/sim-bridge/lifted-to-rust-map.md), slice Z), and the
+([lifted-to-rust-map.md](../../engine/sim-bridge/lifted-to-rust-map.md), slice Z), and the
 site ships the World-based game and reads only the disc's data.
 
 | Piece | Crates | On the web |

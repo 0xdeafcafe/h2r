@@ -112,7 +112,7 @@ impl RenderScale {
     }
 
     /// Neither axis minifies or magnifies past `max`: the grids a sealed
-    /// scene replays on (docs/rewrites/frame-scene/frame-scene.md, slice 8).
+    /// scene replays on (docs/engine/frame-scene/frame-scene.md, slice 8).
     pub fn replayable(self, max: u32) -> bool {
         (0..2).all(|i| {
             self.denom[i] <= self.numer[i]

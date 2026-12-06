@@ -56,8 +56,8 @@ installs what is new or changed first, as `h2 ark --yes` does, without asking.
 `run` and `serve` import a halo1.iso found next to the disc into --data's tag
 store (`h2 import halo1`) when it is new or the converter changed (a warning
 never stops the run); --no-halo1 or H2_HALO1=0 skips that import
-(docs/tools/h1/asset-store.md). A halo3.iso there is imported likewise
-(`h2 import halo3`); --no-halo3 or H2_HALO3=0 skips it (docs/tools/h3/import.md).
+(docs/games/h1/asset-store.md). A halo3.iso there is imported likewise
+(`h2 import halo3`); --no-halo3 or H2_HALO3=0 skips it (docs/games/h3/import.md).
 The intro, attract and credits movies are skipped: `run` and `serve` are
 headless, and a level boot (H2_LEVEL) has no intro. --movies DIR plays those
 `h2 movies` installed there for this disc. The run logs which

@@ -14,13 +14,13 @@ use crate::{Error, kit, placement::invalid};
 
 /// Device groups (`scnr+0xa0`, stride `0x28`): a 32-byte name, the initial
 /// value (`f32`, `+0x20`) and flags (`u32`, `+0x24`). V on 01b, 03a and 05a
-/// (`h1campaign::scripts::level::h2::DEVICE_GROUPS`).
+/// (`h1_campaign::scripts::level::h2::DEVICE_GROUPS`).
 const DEVICE_GROUPS: u32 = 0xa0;
 const DEVICE_GROUP_STRIDE: u32 = 0x28;
 const DEVICE_GROUP_LIMIT: usize = i16::MAX as usize + 1;
 /// A machine placement's position group (`i16`, `+0x36`): -1 or a device
 /// group index. V on 01b, 03a, 05a and 08a
-/// (`h1campaign::scenario::H2_DEVICE_FIELDS`).
+/// (`h1_campaign::scenario::H2_DEVICE_FIELDS`).
 const POSITION_GROUP: u32 = 0x36;
 
 /// Set each linked flag's identifier to its channel. The flag must already

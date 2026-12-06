@@ -1,6 +1,6 @@
 //! `sim.parity.capture`, `sim.parity.status`, `sim.parity.stop`
 //! (docs/extensions/agent/agent-api-sim.md, "sim.parity"): a trace of the next N
-//! Rust ticks for the parity harness (docs/rewrites/sim-rewrite.md,
+//! Rust ticks for the parity harness (docs/engine/sim-rewrite.md,
 //! "Verification ladder", rung 2b). The tick driver writes it
 //! (`sim_bridge::parity`); these methods arm, read and end it.
 //!

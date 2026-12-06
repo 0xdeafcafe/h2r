@@ -31,8 +31,8 @@ works, and its page says which part. **Design**: written up, not built.
 | | Apple TV app: boots to the menu and plays the bundled levels, slowly | Partly built | [tvOS](apps/h2host/tvos.md) |
 | | Windows: the runtime and game module cross-build from a Mac; not run, no host app | Partly built | [windows](apps/app/windows.md) |
 | | Xbox in Developer Mode (UWP app): runs on a Series X and presents frames while the title boots; pads and levels are not verified | Partly built | [xbox](apps/uwp-host/xbox.md) |
-| Graphics | Native GPU renderer, on by default: world, objects, lights, shadows, transparents, decals, particles, fog, water, post, HUD and UI. Scene lists are built in Rust, the guest's opaque handlers are skipped, geometry is cached across frames, and anything it can't take falls back to D3D (`impl.render.native=off` turns it all off) | Built | [native renderer](rewrites/native-render/native-renderer.md) |
-| | Native and fixed resolutions, arbitrary display aspect, live resize and one copy drawn at display size in every session | Built | [high-res](rewrites/native-render/post/high-resolution.md) |
+| Graphics | Native GPU renderer, on by default: world, objects, lights, shadows, transparents, decals, particles, fog, water, post, HUD and UI. Scene lists are built in Rust, the guest's opaque handlers are skipped, geometry is cached across frames, and anything it can't take falls back to D3D (`impl.render.native=off` turns it all off) | Built | [native renderer](engine/native-render/native-renderer.md) |
+| | Native and fixed resolutions, arbitrary display aspect, live resize and one copy drawn at display size in every session | Built | [high-res](engine/native-render/post/high-resolution.md) |
 | | Vibey lighting (retail lighting plus a live sun and shadows): sharper shadow maps on the D3D path only (`H2_LIGHTING=vibey`) | Built | [D3D path](graphics/vibey-lighting-setting.md) |
 | | 60 and 120 fps over the 30 Hz tick: the setting, determinism harness and the frame owner's display frames between two scenes | Partly built | [high-framerate](extensions/game/high-framerate.md) |
 | Game | Expanded settings screens: Video, Controls, FOV, voice | Built | [settings](formats/settings/settings-menu.md) |
@@ -43,13 +43,13 @@ works, and its page says which part. **Design**: written up, not built.
 | | Multiplayer bots (Clankers) join hosted matches as phantom peers, and controller ports stay for people; their nav meshes build in the background, again when a map or the generator changes (`H2_BOTS_NAV_AUTO=0` turns that off) | Built | [bots](live/bots/bots.md) |
 | | Multiplayer Map Pack installed from your own disc (`h2 import-mappack`, or `mappack.iso` beside the disc) | Partly built | [map pack](formats/content/map-pack.md) |
 | | New, edited and patched maps as packages, shared over Live, with a Mods screen; `map-variant` content packs and Serenity deltas open | Partly built | [maps](formats/content/maps.md) |
-| | More than one campaign: picker and per-campaign progress | Built | [campaigns](extensions/h1-runtime/campaign-picker.md) |
-| | Halo 1 health model and meter | Built | [health](extensions/h1-runtime/health.md) |
+| | More than one campaign: picker and per-campaign progress | Built | [campaigns](games/h1-runtime/campaign-picker.md) |
+| | Halo 1 health model and meter | Built | [health](games/h1-runtime/health.md) |
 | | Theater: `.h2film` recording, in-game library, director cameras and seek from compatible keyframes | Partly built | [theater](live/theater-state/theater.md), [film format](live/film/film-format.md) |
 | | Forge: the monitor's in-game editing (pick up, manipulate, undo and redo, the object menu, a Properties page) over a document and edit log with `h2 forge` package builds; movement snap, Coordinates and Live sharing are design | Partly built | [editing](extensions/forge/forge-editing.md), [forge](extensions/forge/forge.md), [design](extensions/forge/forge-design.md) |
-| Halo 1 | Halo 1 campaign levels convert offline into Halo 2 maps for the Halo 2 engine, with Halo 1 assets and a Halo 2 setting | Partly built | [campaign](tools/h1/campaign/campaign.md) |
-| | The 13 Halo 1 multiplayer maps convert to Halo 2 maps (collision, BSP, MOPP, objects, shaders) | Built | [h1 multiplayer](tools/h1/multiplayer/multiplayer.md) |
-| | Halo 1 maps, bitmaps, models and animations read and converted to Halo 2 tags | Built | [h1 format](tools/h1/assets/map-format.md), [models](tools/h1/objects/models.md) |
+| Halo 1 | Halo 1 campaign levels convert offline into Halo 2 maps for the Halo 2 engine, with Halo 1 assets and a Halo 2 setting | Partly built | [campaign](games/h1/campaign/campaign.md) |
+| | The 13 Halo 1 multiplayer maps convert to Halo 2 maps (collision, BSP, MOPP, objects, shaders) | Built | [h1 multiplayer](games/h1/multiplayer/multiplayer.md) |
+| | Halo 1 maps, bitmaps, models and animations read and converted to Halo 2 tags | Built | [h1 format](games/h1/assets/map-format.md), [models](games/h1/objects/models.md) |
 | Input | Remappable bindings, input timelines, typing into the game's keyboard | Built | [input](platform/input/input.md) |
 | | Button icons that follow the pad (Xbox, PlayStation, keyboard); extra button layouts | Built | [icons](platform/input/button-icons.md), [layouts](platform/input/controller-layouts.md) |
 | | DualSense: speaker routing and the mute button; the microphone is a design | Partly built | [PlayStation](platform/audio/playstation-audio.md) |
@@ -131,7 +131,7 @@ No dates. Items move when they are measured, not when they are written down.
 
 - A locked 30 fps at 4x on an M3: the rest of the gameplay frame and the
   residual render callers
-  ([native-renderer.md](rewrites/native-render/native-renderer.md),
+  ([native-renderer.md](engine/native-render/native-renderer.md),
   [gameplay-budget.md](live/sim-bench/notes/gameplay-budget.md)).
 - Measure the in-flight sim work (flat guest RAM, the native sim batches) on
   the Waterworks and Lockout cases ([sim-budget.md](live/sim-bench/sim-budget.md)).

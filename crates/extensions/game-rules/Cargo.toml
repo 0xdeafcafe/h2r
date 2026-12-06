@@ -27,7 +27,7 @@ sim-state.workspace = true
 map.workspace = true
 settings = { path = "../../formats/settings" }
 hooks = { path = "../../hooking/hooks", default-features = false }
-engine = { path = "../../rewrites/engine", features = ["runtime-glue"] }
+engine = { path = "../../engine/engine", features = ["runtime-glue"] }
 font = { path = "../../formats/font" }
 variants = { path = "../../formats/variants" }
 anyhow.workspace = true

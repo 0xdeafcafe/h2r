@@ -32,16 +32,16 @@ workspace_library(
     name = "h1-render",
     crate = "h1_render",
     crate_root = "crates/games/h1-render/src/lib.rs",
-    description = "Halo 1's side of the engine's render seams: which converted levels' models read the live reflection probe (docs/rewrites/native-render/h1-live-reflections.md)",
+    description = "Halo 1's side of the engine's render seams: which converted levels' models read the live reflection probe (docs/engine/native-render/h1-live-reflections.md)",
     features = [],
     manifest = "crates/games/h1-render",
     package = "h1-render",
     tree = ":lib-tree",
     version = "0.1.0",
     deps = [
+        "//crates/engine/engine:engine",
         "//crates/extensions/game-render:game-render",
         "//crates/hooking/guest-layout:guest-layout",
-        "//crates/rewrites/engine:engine",
     ],
 )
 
@@ -49,15 +49,15 @@ workspace_test(
     name = "unit-tests",
     crate = "h1_render",
     crate_root = "crates/games/h1-render/src/lib.rs",
-    description = "Halo 1's side of the engine's render seams: which converted levels' models read the live reflection probe (docs/rewrites/native-render/h1-live-reflections.md)",
+    description = "Halo 1's side of the engine's render seams: which converted levels' models read the live reflection probe (docs/engine/native-render/h1-live-reflections.md)",
     features = [],
     manifest = "crates/games/h1-render",
     package = "h1-render",
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//crates/engine/engine:engine",
         "//crates/extensions/game-render:game-render",
         "//crates/hooking/guest-layout:guest-layout",
-        "//crates/rewrites/engine:engine",
     ],
 )

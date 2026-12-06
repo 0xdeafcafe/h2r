@@ -1,4 +1,4 @@
-# The needler's grip, measured in the first-person rig (crates/rewrites/native-render/src/hand_pose/defaults.rs).
+# The needler's grip, measured in the first-person rig (crates/engine/native-render/src/hand_pose/defaults.rs).
 # Root-local, world units: the stock centimetres (1, -3, 0) and muzzle (32, 0, 0) divided by 304.8.
 format: 1
 weapon: objects\weapons\pistol\needler\needler

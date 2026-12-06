@@ -170,7 +170,7 @@ pub struct BlockDef {
     /// engine's [`crate::limits::Limits::ENGINE`], the count its state
     /// array is allocated for; retail's array held 100 (`0x0015acf4`) and
     /// the index travels as a byte (`0x0015ac15`) (E;
-    /// docs/rewrites/engine/netgame-equipment.md).
+    /// docs/engine/engine/netgame-equipment.md).
     pub max_count: Option<usize>,
     /// The object type (index into the type table `0x00468630`) of an
     /// object placement block: scenario object names name a placement by
@@ -606,7 +606,7 @@ pub mod game_types {
     /// How many slots the matcher reads (E: `push 4` at `0x0015af2e`).
     pub const SLOT_COUNT: usize = 4;
     /// The codes the engines pass: slot `+0x00` of each engine's vtable
-    /// (E, docs/rewrites/notes/2026-11-21-engine-vtables.md). King of the
+    /// (E, docs/engine/notes/2026-11-21-engine-vtables.md). King of the
     /// Hill 0, CTF 1, Slayer 2, Oddball 3, Juggernaut 7, Territories 8,
     /// Assault 9.
     pub const ENGINE_CODES: [i32; 7] = [0, 1, 2, 3, 7, 8, 9];

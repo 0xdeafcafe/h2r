@@ -10,7 +10,7 @@
 //! from the globals, the opaque stem and the default bitmaps the stem
 //! binds, with each default bitmap's LOD offset from its size.
 //!
-//! The structure is written by `h1convert::structure::Structure::write`,
+//! The structure is written by `h1_convert::structure::Structure::write`,
 //! the writer every converted Halo 1 level goes through: one cluster, the
 //! render geometry of [`crate::stage::mesh`] packed into sections of one lightmap
 //! page, the collision compiled from the same faces with its MOPP, the
@@ -18,12 +18,12 @@
 
 use std::collections::HashMap;
 
-use h1convert::clusters::Visibility;
-use h1convert::shad::{self, Bound, Fixed, ILLUM, Library, Role, TEX_BUMP};
-use h1convert::structure::{
+use h1_convert::clusters::Visibility;
+use h1_convert::shad::{self, Bound, Fixed, ILLUM, Library, Role, TEX_BUMP};
+use h1_convert::structure::{
     self, COLLISION_MATERIAL, Mesh as Part, Sound, Structure, Templates, Vertex,
 };
-use h1map::bitmap::{
+use h1_map::bitmap::{
     Bitmap, FLAG_POWER_OF_TWO, FLAG_SWIZZLED, IMAGE_LEN, Image, ImageKind, PixelFormat, Sequence,
 };
 use map::build::{TagPayload, TagSet};
@@ -64,7 +64,7 @@ pub fn floor_material() -> &'static str {
     &crate::stage::data::data().floor_material
 }
 /// `matg +0x150`: the global materials, `0xb4` each, the name's string ID
-/// at `+0` (`h1convert::materials::GLOBAL_MATERIALS`).
+/// at `+0` (`h1_convert::materials::GLOBAL_MATERIALS`).
 const GLOBAL_MATERIALS: u32 = 0x150;
 const GLOBAL_MATERIAL: u32 = 0xb4;
 
@@ -586,7 +586,7 @@ pub fn install_with(
         Some(b) => b.collision.clone(),
         None => mesh.collision()?.bsp,
     };
-    let mopp = h1convert::convert::structure_mopp(&bsp)
+    let mopp = h1_convert::convert::structure_mopp(&bsp)
         .map_err(|e| fail("the collision's MOPP", e))?;
     // Per material: the shader it is drawn and collides with, and the
     // name its part carries.

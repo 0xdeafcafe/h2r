@@ -1,6 +1,6 @@
 //! The HUD's widget quads drawn from their shader's Rust material, with no
 //! guest shader setup (docs/graphics/retire-d3d.md, slice R6;
-//! docs/rewrites/native-render/ui/native-hud-overlay.md, "The material in Rust").
+//! docs/engine/native-render/ui/native-hud-overlay.md, "The material in Rust").
 //!
 //! A widget quad is predicted from the map: its shader's one pass
 //! implementation (`native_render::hud_material::HudShader`), the combiner

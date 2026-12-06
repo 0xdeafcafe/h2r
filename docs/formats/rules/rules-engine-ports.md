@@ -70,7 +70,7 @@ recorded once (seed and per-seat inputs), then run twice from the same
 start: on the lifted engine, and on the script with the lifted engine's
 rule callbacks answered by the script. Because the handlers make their
 calls where the lifted callbacks did, the bar is run parity as in
-[sim-rewrite.md](../../rewrites/sim-rewrite.md#verification-ladder-every-phase-climbs-all-of-it):
+[sim-rewrite.md](../../engine/sim-rewrite.md#verification-ladder-every-phase-climbs-all-of-it):
 with `impl.sim.arena-hash` on, every `state_hashes_v1` row and arena
 block matches and `h2 sim diff` prints nothing, the `RulesExt` record
 left out because the lifted run has none. A port therefore writes its
@@ -123,7 +123,7 @@ parity; script games have been played in every engine on Live and on
 System Link. Then the `rules` feature is always on, nothing dispatches
 a lifted engine's rule callbacks, and the lifted
 engines' hooks, observers and bot readers that parse per-engine globals
-(`crates/rewrites/engine/src/objectives.rs`,
+(`crates/engine/engine/src/objectives.rs`,
 `crates/live/bots/src/objective.rs`) move to reading rules state.
 
 ## Firefight, AI and bounces
@@ -257,7 +257,7 @@ game (the JSON files in `tests/scenarios/`). Prop Hunt has no script.
   corner's next hill is worked out at the round's start (an `object
   var`), so an entry costs no loop. Halo 1's race
   track points are dropped at conversion
-  ([multiplayer.md](../../tools/h1/multiplayer/multiplayer.md)); labelled checkpoints
+  ([multiplayer.md](../../games/h1/multiplayer/multiplayer.md)); labelled checkpoints
   would give them a use. So do **Halo 1's per-spawn game
   types**: starting locations carry labels and a script filters on them.
 - **Infection** with a real team switch, and other modes that were

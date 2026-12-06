@@ -60,7 +60,7 @@ pub const OVERRIDES: [(u32, u32); 4] = [
 ];
 
 /// The retail engines' own rule bodies: the slots of the six retail
-/// vtables (docs/rewrites/notes/2026-11-21-engine-vtables.md, "Layout") that
+/// vtables (docs/engine/notes/2026-11-21-engine-vtables.md, "Layout") that
 /// hold a body of one engine, dispatched only while a game runs on that
 /// engine's index, and Slayer's four [`OVERRIDES`]. Every multiplayer
 /// record starts on the script index (`super::record::move_onto_script_index`,

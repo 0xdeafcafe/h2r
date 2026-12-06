@@ -47,7 +47,7 @@ and `0x19ef91` (starting equipment). Both load the code from slot `+0x00`
 of the engine's vtable first (`0x15af29`, `0x19ef88`; -1 when there is no
 engine object), pass the entry's `+0x04` (`lea edi,[ebp+4]` at `0x15af2b`,
 `0x19ef8a`) and push 4. The codes per engine are in
-[engine-vtables](../../../rewrites/notes/2026-11-21-engine-vtables.md); read
+[engine-vtables](../../../engine/notes/2026-11-21-engine-vtables.md); read
 again here, King of the Hill's slot `+0x00` is `0x99810`, `xor eax,eax;
 ret`, so its code is 0.
 

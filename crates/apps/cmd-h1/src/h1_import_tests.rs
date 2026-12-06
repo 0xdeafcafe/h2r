@@ -41,7 +41,7 @@ fn discovers_a_halo1_disc_by_its_xbe_under_another_name() {
     std::fs::write(&game, b"game").unwrap();
     std::fs::write(
         d.join("combat evolved.iso"),
-        h1map::testing::campaign_disc(),
+        h1_map::testing::campaign_disc(),
     )
     .unwrap();
     assert_eq!(discover(&game), Some(d.join("combat evolved.iso")));
@@ -64,7 +64,7 @@ fn the_converter_without_a_halo1_disc_says_why_and_writes_nothing() {
     let why = conv.input(&spec).unwrap_err();
     assert!(why.contains("no Halo 1 disc"), "{why}");
     // With one but a game "disc" that is no image: the reason, nothing written.
-    std::fs::write(d.join("halo1.iso"), h1map::testing::campaign_disc()).unwrap();
+    std::fs::write(d.join("halo1.iso"), h1_map::testing::campaign_disc()).unwrap();
     let why = conv.input(&spec).unwrap_err();
     assert!(why.contains("not a disc image"), "{why}");
     assert!(!data.exists());
@@ -103,7 +103,7 @@ fn the_converter_is_one_unit_and_takes_no_settings() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
-// ---- the tag store import (docs/tools/h1/asset-store.md, slice 5) ----
+// ---- the tag store import (docs/games/h1/asset-store.md, slice 5) ----
 
 mod store_import {
     use crate::h1_store_import::{LevelResult, Request, errors_text, import};
@@ -127,7 +127,7 @@ mod store_import {
     /// Every level is listed or named: an entry in the store, or its error
     /// in `errors.txt` and in the report.
     fn every_level_is_entered_or_named(data: &Path, sum: &crate::h1_store_import::Summary) {
-        let store = h1store::Store::open(boot::store_status::root(data)).unwrap();
+        let store = h1_store::Store::open(boot::store_status::root(data)).unwrap();
         for s in &sum.sources {
             match &s.result {
                 LevelResult::Entered => assert!(store.level(&s.stem).is_some(), "{}", s.stem),
@@ -176,7 +176,7 @@ mod store_import {
         every_level_is_entered_or_named(&data, &sum);
         // The PC-only maps' `mod2` models and uncompressed bitmaps are read:
         // neither is a named error.
-        let store = h1store::Store::open(boot::store_status::root(&data)).unwrap();
+        let store = h1_store::Store::open(boot::store_status::root(&data)).unwrap();
         let text = errors_text(&store);
         println!("{text}");
         assert!(!text.contains("no converter handles mod2"), "mod2 is read: {text}");
@@ -222,7 +222,7 @@ mod store_import {
         let disc = sum
             .sources
             .iter()
-            .filter(|s| s.kind == h1store::SourceKind::Disc)
+            .filter(|s| s.kind == h1_store::SourceKind::Disc)
             .count();
         assert!(disc >= 10, "the disc's ten campaign levels and its multiplayer maps");
         assert!(

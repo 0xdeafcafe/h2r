@@ -1,5 +1,5 @@
 //! The `lightmap` builder: a BSP's lightmap recipe
-//! (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "Install").
+//! (docs/engine/native-render/lighting/gpu-lightmaps.md, "Install").
 //!
 //! A `lightmap` item adds no tag and changes no map. Its source must be a
 //! `*.lightmap.yaml` that reads as a [`content::lightmap_recipe::RecipeDoc`]

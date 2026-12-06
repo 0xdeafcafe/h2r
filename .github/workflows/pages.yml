@@ -20,9 +20,9 @@ on:
       - crates/formats/xbe/**
       - crates/formats/map/**
       # The game crates the page's module builds from, and their deps.
-      - crates/rewrites/sim-core/**
-      - crates/rewrites/sim-world/**
-      - crates/rewrites/frame-scene/**
+      - crates/engine/sim-core/**
+      - crates/engine/sim-world/**
+      - crates/engine/frame-scene/**
       - crates/platform/frame-types/**
       - crates/recompiler/simd/**
       - crates/recompiler/x87/**

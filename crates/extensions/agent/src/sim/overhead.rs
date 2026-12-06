@@ -17,7 +17,7 @@
 //! actor with the most others within `radius`, and the centroid of that
 //! group); `over: "map"` on the middle of the active structure BSP's world
 //! bounds (the sbsp's `+0x34`, six floats: x, y and z as min and max pairs;
-//! `docs/tools/h1/multiplayer/notes/2026-12-05-multiplayer-reference.md`, "Everything else", E `0xa5ed3`), from just under
+//! `docs/games/h1/multiplayer/notes/2026-12-05-multiplayer-reference.md`, "Everything else", E `0xa5ed3`), from just under
 //! its top. `pos` names the point looked down on instead.
 //!
 //! The answer says the pose and every setting, and `repeat` is the call

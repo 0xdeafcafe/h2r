@@ -159,7 +159,7 @@ The other build scripts were read and left alone:
 
 ### One test binary per crate (`tests/it.rs`)
 
-For `h1objects` (27 files), `h1convert` (16), `engine` (16), `d3d`
+For `h1-objects` (27 files), `h1-convert` (16), `engine` (16), `d3d`
 (37 of 50), `native-render` (13), `forge-build` (8) and `tags` (6), the
 integration test files build into one executable named `it`. 96 + 27
 executables become 7. `native-render`'s GPU files each make their own
@@ -194,7 +194,7 @@ count process-wide work or watch the filesystem (`threaded`,
 
 **What can differ.** Under `cargo test`, the merged files now share one
 process, where each had its own. The merged crates were chosen and
-checked for that: `h1objects` and `h1convert` are pure converters with
+checked for that: `h1-objects` and `h1-convert` are pure converters with
 no process-wide state and every test `#[ignore]`d behind a disc; the
 `engine` and `d3d` test files hold no locks or statics shared between
 files, and their temporary paths are distinct. What a read of the code
@@ -223,7 +223,7 @@ on (a `-p live-telemetry` build leaves out `runtime`, `mopp` and the
 guest-boundary glue). Edges that stay: `tools/workspace` depends on `game`
 (172,000 lines) for `campaign_cards`, `icons`, `bot_mark` and `CACHE_DIR`;
 moving those four into a small crate would take `game` out of the tool
-chain. `scene-extract`, `hot-tags`, `bots` and `h1campaign` use `engine`
+chain. `scene-extract`, `hot-tags`, `bots` and `h1-campaign` use `engine`
 for a few constants and layouts; `engine` is 22,000 lines, so they are
 cheap to keep.
 
@@ -940,7 +940,7 @@ repeated here in short.
 
 | # | What | Command (before and after) | Compare |
 |---|---|---|---|
-| 3 | Test builds of the merged crates, cold | `cargo test --locked --no-run -p d3d -p engine -p h1objects -p h1convert` | wall time, executables in `deps`, `du -sh` |
+| 3 | Test builds of the merged crates, cold | `cargo test --locked --no-run -p d3d -p engine -p h1-objects -p h1-convert` | wall time, executables in `deps`, `du -sh` |
 | 4 | Relink after an edit | `touch crates/platform/d3d/src/lib.rs`, then `cargo test --no-run -p d3d` | wall time: 50 links against 14 |
 | 5 | Same tests, same results | `cargo test -p d3d -p engine` | the `test result` lines sum to the same passed and ignored counts, plus one guard test per crate |
 | 6 | Flakes from sharing a process | `cargo test -p d3d --test it` ten times | every run passes |
@@ -959,8 +959,8 @@ These are estimates from the counts above.
 
 - **Merged test binaries.** A change to `d3d` or anything under it links
   14 executables instead of 50; a test build of `d3d` keeps about
-  0.5 GiB of executables instead of 1.5 GiB per build. `h1objects` and
-  `h1convert` go from 43 links to 2 on every disc run. Link time is
+  0.5 GiB of executables instead of 1.5 GiB per build. `h1-objects` and
+  `h1-convert` go from 43 links to 2 on every disc run. Link time is
   roughly proportional to executable size, so expect the link part of a
   `d3d` test build to fall by about two thirds.
 - **`PATH`.** When two shells differ, this removed a full `boot` and
@@ -1022,7 +1022,7 @@ These are estimates from the counts above.
    `wgpu-core` and `wgpu-hal` (shader and pipeline work in the `d3d`
    and `gfx` tests), `cranelift-codegen` and `regalloc2` (the fast
    tier), and the data crates the disc tests spend their time in
-   (`h1map`, `h1bitmaps`, `h1models`, `map`, `tags`, `mopp`). That last
+   (`h1-map`, `h1bitmaps`, `h1models`, `map`, `tags`, `mopp`). That last
    group would let the disc tests run in the dev profile instead of
    needing a second, release, set of artifacts. Also
    `[profile.dev.build-override] opt-level = 3` for the proc macros

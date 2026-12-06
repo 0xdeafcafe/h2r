@@ -11,7 +11,7 @@ pub struct H1Glow;
 
 impl Feature for H1Glow {
     fn manifest(&self) -> Manifest {
-        Manifest::new("h1-glow", "Halo 1 marker-chain glows").doc("docs/tools/h1/objects/objects.md")
+        Manifest::new("h1-glow", "Halo 1 marker-chain glows").doc("docs/games/h1/objects/objects.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         // Reads the volume queue and the tag, writes the sprites. Its

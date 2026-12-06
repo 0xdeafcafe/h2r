@@ -1,10 +1,10 @@
 //! Card cameras: parse, the orbit Studio renders from, the default from
 //! invented spawns and bounds, where the pictures go, and the shipped
-//! cards (docs/tools/h1/level-cards.md).
+//! cards (docs/games/h1/level-cards.md).
 
 use std::path::Path;
 
-use h1store::LevelKind;
+use h1_store::LevelKind;
 
 use crate::card::{
     Aim, CARD_SIZE, CardCamera, DEFAULT_FOV, EYE, Spawn, cards_of, default_camera, destinations,

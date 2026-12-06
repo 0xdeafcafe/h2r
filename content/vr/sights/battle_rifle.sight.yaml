@@ -1,4 +1,4 @@
-# The battle_rifle's scope as a sight (crates/rewrites/native-render/src/sight.rs).
+# The battle_rifle's scope as a sight (crates/engine/native-render/src/sight.rs).
 # Root-local, world units: the eyepiece's rear lens at centimetres (3, 0, 19) divided by 304.8,
 # looking down the root's +x. Estimated from the grip table (the bore stands 14 cm up, the scope on it);
 # to be measured against the drawn model with vr.rig.

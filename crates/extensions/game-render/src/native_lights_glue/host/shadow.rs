@@ -1,4 +1,4 @@
-//! A selected projected light's dynamic shadow (docs/rewrites/native-render/lighting/native-lights.md,
+//! A selected projected light's dynamic shadow (docs/engine/native-render/lighting/native-lights.md,
 //! "Dynamic shadows from a light"): its caster and receiver groups, and
 //! the steps its passes draw them in, as retail's `0x00031170` does with
 //! the shadow byte kept.

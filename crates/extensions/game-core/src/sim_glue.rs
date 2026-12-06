@@ -1665,7 +1665,7 @@ impl hooks::Feature for SimMetrics {
         me.lock().pages.enabled = page_census;
         let full_detail = me.matched.config.detail().tally() == Detail::Full;
         let traces = me.matched.config.detail().traces();
-        // The Havok heap walk (docs/rewrites/sim-havok/sim-rewrite-havok.md §9.2): the
+        // The Havok heap walk (docs/engine/sim-havok/sim-rewrite-havok.md §9.2): the
         // arena hash cannot cover the heap, so its digest joins the named
         // components when the report has them.
         let havok_digest = full_detail && me.matched.config.components != Some(false);

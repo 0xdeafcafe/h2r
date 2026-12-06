@@ -1,6 +1,6 @@
 //! What a Halo 1 shader tag of one of the nine groups draws as, for the
 //! hosts that describe it (Studio's `shader.preview`, `view.stats` and the
-//! `shaders` check, docs/rewrites/native-render/h1-shaders.md, "Checks"):
+//! `shaders` check, docs/engine/native-render/h1-shaders.md, "Checks"):
 //! the family's [`native_render::h1::look::H1Look`] reduced to plain words.
 //! It never logs and never panics; a tag whose family is not built says so.
 

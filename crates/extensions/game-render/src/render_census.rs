@@ -1,4 +1,4 @@
-//! The render census (docs/rewrites/native-render/world/render-census.md,
+//! The render census (docs/engine/native-render/world/render-census.md,
 //! `h2 render-census`): the content of a map file the native renderer
 //! refuses, found without a game or a GPU device.
 //!

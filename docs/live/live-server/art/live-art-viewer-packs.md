@@ -162,7 +162,7 @@ Nothing of them is in the repository.
 
 The Halo 1 maps found as Halo 2 cache files under the runtime data root
 (`live_halo1::installed`; the store import, `h2 import halo1`, keeps
-levels as tags, [asset-store.md](../../../tools/h1/asset-store.md)) get the same art as the
+levels as tags, [asset-store.md](../../../games/h1/asset-store.md)) get the same art as the
 disc's maps: `map.glb`, `sky.glb`, the views and a preview, extracted by
 the same code (`live_halo1`). They are real Halo 2 cache files, opened
 with the Halo 2 disc's shared maps.

@@ -1,0 +1,5366 @@
+//! The object update's harness (docs/engine/sim-objects/object-update.md,
+//! "Verification"): a root (a walk or a per-object update) runs over
+//! synthetic object pools once on the lifted original alone, and again
+//! with `engine::sim_objects` fusing every body it owns, and again with
+//! the two mixed at each resume point in turn.
+//!
+//! - **Fused transcripts.** The sequence of true callouts (calls and tail
+//!   jumps that leave the root's tree: the root and every body) must be
+//!   the same in every run: target, return site, the eight integer
+//!   registers, the flags both sides define, and all memory outside the
+//!   dead stack below `esp`. So must the state the root returns with.
+//! - **Mixed frames.** At each resume point where a body could take over
+//!   (its entry, or one of its sites), one run switches from the lifted
+//!   code to the body there and another from the body to the lifted code.
+//!
+//! Callouts are answered by seeded stubs: a return value, clobbered
+//! caller-saved registers, and changes to the live set between segments
+//! (a slot freed, the high-water mark moved, a body moved by pool
+//! compaction, an object marked for deletion). The stack probe and the
+//! spatial visit `109580` calls are stubbed too: the probe moves `esp`
+//! as the real one does, the visit fills the caller's result buffer.
+//!
+//! Roots: the three walks, the two per-object updates, the four type
+//! dispatchers, the wake leaves and the early-mover wake (slice 1 of
+//! docs/engine/sim-objects/sim-rewrite-objects.md); function values, the export
+//! evaluator, the import dispatcher, every import handler and change
+//! colours (slice 3), over synthetic object definitions whose exports,
+//! imports and colour functions ask for the image's own function names
+//! (read from the instructions that compare them, never written here);
+//! the damage update (slice 8); and the small type updates (slice 11),
+//! over the pool dressed with the fields they branch on. Every body the
+//! root reaches is part of its tree; a callee that is not a body is a
+//! callout. The fused finalize run must also record one `ObjectDeleted`
+//! event per object it deletes.
+//!
+//! Every root also compares the float state at every callout and at its
+//! return: MXCSR, the eight XMM registers and the whole x87 state (the eight
+//! physical registers, TOP and the rest of the status word, the tag
+//! word, the control word, FIP, FOP, FDP and their selectors). A root
+//! leaves that comparison only through [`FLOAT_OPT_OUT`], with its
+//! reason written there. Runs start with stale values in the empty x87
+//! registers and last-instruction pointers that no instruction in a root
+//! makes, so a body that forgets to update them differs. Stubs for the
+//! callees that answer in a float register answer there: `xmm0` for
+//! `30bf0`, `1e9700` and `1e20b0`, a pushed `st(0)` for `24590`.
+//!
+//! Needs the user's XBE (`lifted::image`); skipped without it.
+#![cfg(feature = "differential")]
+
+use guest_layout::points;
+use engine::sim_objects::{self, Table};
+use ir::interp::{Cpu, Flow, MemFault};
+use lifted::Code;
+use lifted::cpu::{from_interp, to_interp};
+use runtime::{Guest, TransferAbi, abi, guest::Permissions};
+use std::hash::{DefaultHasher, Hasher};
+
+const RAM: usize = 8 << 20;
+const STACK: u32 = 0x007f_0000;
+/// The dead stack the comparison masks starts here.
+const STACK_LOW: u32 = STACK - 0x0001_0000;
+const EXIT: u32 = 0xffff_fffc;
+const STEPS: u64 = 2_000_000;
+
+// The synthetic object pool (the same shape as the per-function ports'
+// harness, `sim_physics_differential.rs`).
+const PHASE: u32 = 0x0060_0000;
+const LIST: u32 = 0x0060_1000;
+const HEADER: u32 = 0x0060_4000;
+const DATA: u32 = 0x0060_5000;
+const BITS: u32 = 0x0060_6000;
+const RECORDS: u32 = 0x0061_0000;
+const COMPONENTS: u32 = 0x0063_0000;
+const BODY: u32 = 0x200;
+const SLOTS: u32 = 100;
+
+/// Globals the walks and the per-object updates read.
+const PHASE_STATE: u32 = 0x004d_e2f4;
+const LIST_OWNER: u32 = 0x0051_07f0;
+const COMPONENT_ARRAY: u32 = 0x0051_e9b8;
+/// The damage information `d5b60` answers with, and the actor array.
+const DAMAGE_INFO: u32 = 0x0065_0000;
+const ACTOR_ARRAY: u32 = 0x0065_8000;
+
+/// The runtime's guest memory as the interpreter's.
+struct OnGuest<'a>(&'a mut Guest);
+
+impl ir::interp::Memory for OnGuest<'_> {
+    fn read(&mut self, addr: u32, buf: &mut [u8]) -> Result<(), MemFault> {
+        self.0
+            .read_bytes(addr, buf, 1)
+            .map_err(|f| MemFault { addr: f.addr, write: false })
+    }
+    fn write(&mut self, addr: u32, data: &[u8]) -> Result<(), MemFault> {
+        self.0
+            .write_bytes(addr, data, 1)
+            .map_err(|f| MemFault { addr: f.addr, write: true })
+    }
+}
+
+fn word(g: &mut Guest, a: u32, v: u32) {
+    g.set_u32(a, v).unwrap();
+}
+
+fn byte(g: &mut Guest, a: u32, v: u8) {
+    g.set_u8(a, v).unwrap();
+}
+
+fn handle(slot: u32) -> u32 {
+    0x8200_0000 | slot
+}
+
+/// A pool of `SLOTS` objects, an early-mover list of three, and a bitmap
+/// whose shape depends on `case`: empty, a high-water mark at and across
+/// word boundaries, a hole, children linked under a parent.
+fn pool(g: &mut Guest, case: u32) {
+    // Any walk can dispatch a unit. Undressed units have no action
+    // callbacks, even if another synthetic field aliases an action bit.
+    let actions = g.u8(0x000e_68aa).unwrap();
+    word(g, IDLE_ACTION_DESCRIPTOR + 4, 0);
+    for bit in 0..u32::from(actions) {
+        word(g, ACTION_DESCRIPTORS + 4 * bit, IDLE_ACTION_DESCRIPTOR);
+    }
+    word(g, PHASE_STATE, PHASE);
+    word(g, LIST_OWNER, LIST);
+    word(g, points::OBJECTS.base, HEADER);
+    word(g, points::GAME_GLOBALS.base, PHASE);
+    byte(g, PHASE + 12, [4, 5, 0, 4, 1, 5][case as usize % 6]);
+    word(g, HEADER + 0x24, 12);
+    word(g, HEADER + 0x44, DATA);
+    word(g, HEADER + 0x48, BITS);
+    word(g, HEADER + 0x38, [0, 31, 32, 33, 97, 64][case as usize % 6]);
+    word(g, LIST + 0x1d80, if case == 0 { 0 } else { 3 });
+    for (i, slot) in [4, 2, 5].into_iter().enumerate() {
+        word(g, LIST + 0x1d00 + 4 * i as u32, handle(slot));
+    }
+    word(g, COMPONENT_ARRAY, COMPONENTS);
+    word(g, COMPONENTS + 0x44, COMPONENTS + 0x100);
+    for slot in 0..SLOTS {
+        let h = DATA + 12 * slot;
+        let body = RECORDS + BODY * slot;
+        g.set_u16(h, (handle(slot) >> 16) as u16).unwrap();
+        // Flags: every combination of ACTIVE, AWAKE, POST, NEW, DELETE,
+        // DEFER over the slots; types cycle through the table.
+        byte(g, h + 2, [0x03, 0x07, 0x0b, 0x13, 0x23, 0x01, 0x83, 0x47][(slot + case) as usize % 8]);
+        byte(g, h + 3, ((slot + case) % 13) as u8);
+        word(g, h + 8, body);
+        // No links unless a case adds them; no component; no animation.
+        for off in [0x0c, 0x10, 0x14] {
+            word(g, body + off, u32::MAX);
+        }
+        word(g, body + 0xb4, u32::MAX);
+        // On the early-mover list (bit 3) for some, woken this tick (bit
+        // 2, so the pre-update wakes them for the post walk) for others.
+        byte(g, body + 0xc0, u8::from(slot % 3 == 1) << 3 | u8::from(slot % 4 == 2) << 2);
+        // The dispatchers read the type from the body.
+        byte(g, body + 0xaa, ((slot + case) % 13) as u8);
+        g.set_u16(body + 0x12a, u16::MAX).unwrap();
+        g.set_u16(body + 0x114, 0).unwrap();
+        // Slice 4: the node matrices `bd090` writes (`+116`) at the
+        // body's end, not over its links, and no orientation block.
+        g.set_u16(body + 0x116, 0x1c0).unwrap();
+        g.set_u16(body + 0x112, u16::MAX).unwrap();
+        damage_state(g, body, slot);
+    }
+    if case >= 3 {
+        // Slot 2 is the parent of 6 and 7: children are visited after it.
+        word(g, RECORDS + BODY * 2 + 0x10, handle(6));
+        word(g, RECORDS + BODY * 6 + 0x0c, handle(7));
+        for child in [6, 7] {
+            word(g, RECORDS + BODY * child + 0x14, handle(2));
+        }
+    }
+    word(g, BITS, if case == 2 { 0 } else { 1 << 31 | 0b1111_0110 });
+    word(g, BITS + 4, if case == 4 { u32::MAX } else { 1 });
+    word(g, BITS + 8, 0);
+    word(g, BITS + 12, u32::MAX);
+    damage_info(g);
+}
+
+/// The damage update's inputs on one body: the damage flags in every
+/// combination the function branches on, vitalities and timers, two
+/// damage sections, a player and an actor for some.
+fn damage_state(g: &mut Guest, body: u32, slot: u32) {
+    let s = slot as usize;
+    let f = |v: f32| v.to_bits();
+    g.set_u16(body + 0x10a, [0, 0x0200, 0x0010, 0x0004, 0x0860, 0x2000, 0x0008, 0x0400, 0x0a10][s % 9]).unwrap();
+    word(g, body + 0xe4, f([0.0, 1.0, 0.5][s % 3]));
+    word(g, body + 0xe8, f(if slot % 5 == 0 { 0.0 } else { 1.0 }));
+    word(g, body + 0xec, f([0.5, 2.0][s % 2]));
+    word(g, body + 0xf0, f([0.25, 1.5, 3.5, 1.0][s % 4]));
+    word(g, body + 0xf4, f(0.125));
+    word(g, body + 0xfc, f(0.0625));
+    g.set_u16(body + 0x104, if slot % 4 == 3 { 5 } else { 0 }).unwrap();
+    g.set_u16(body + 0x106, if slot % 4 == 1 { 3 } else { 0 }).unwrap();
+    byte(g, body + 0x108, [0, 2, 0x81][s % 3]);
+    byte(g, body + 0x109, 1);
+    // Two sections at body + 0x180: a record word each (timer bits and
+    // a low three-bit field), then a level byte and a timer.
+    g.set_u16(body + 0x120, 2 << 3).unwrap();
+    g.set_u16(body + 0x122, 0x180).unwrap();
+    g.set_u16(body + 0x184, ((slot * 9) & 0x3f) as u16).unwrap();
+    g.set_u16(body + 0x18c, 0x0f).unwrap();
+    byte(g, body + 0x182, if slot % 2 == 0 { 200 } else { 0 });
+    g.set_u16(body + 0x186, (slot % 3) as u16).unwrap();
+    byte(g, body + 0x18a, 3);
+    word(g, body + 0x12c, if slot % 2 == 0 { u32::MAX } else { slot % 3 });
+    word(g, body + 0x13c, if slot % 3 == 0 { u32::MAX } else { 0xe100_0000 | slot });
+    g.set_u16(body + 0x138, (slot % 4) as u16).unwrap();
+}
+
+/// What `d5b60` points at: two sections with definitions 0x38 apart,
+/// recharge rates and the recharge effect.
+fn damage_info(g: &mut Guest) {
+    let f = |v: f32| v.to_bits();
+    word(g, DAMAGE_INFO + 0xbc, 2);
+    word(g, DAMAGE_INFO + 0xc0, DAMAGE_INFO + 0x200);
+    word(g, DAMAGE_INFO + 0xb8, 0xe300_0005);
+    word(g, DAMAGE_INFO + 0xd0, f(0.5));
+    word(g, DAMAGE_INFO + 0xd4, f(0.25));
+    word(g, DAMAGE_INFO + 0x38, f(1.0));
+    word(g, DAMAGE_INFO + 0x200 + 0x2c, f(2.0));
+    word(g, DAMAGE_INFO + 0x238 + 0x2c, f(0.0));
+    word(g, points::ACTORS.base, ACTOR_ARRAY);
+    word(g, ACTOR_ARRAY + 0x44, ACTOR_ARRAY + 0x100);
+}
+
+/// The object a per-object root is called on.
+fn object(case: u32) -> u32 {
+    handle([2, 4, 5, 6, 1, 3][case as usize % 6])
+}
+
+/// Roots that take the object as their first stack argument.
+fn object_on_stack(root: u32) -> bool {
+    [
+        &points::OBJECT_PRE_UPDATE,
+        &points::OBJECT_POST_UPDATE,
+        &points::OBJECT_TYPE_UPDATE,
+        &points::OBJECT_WAKE_CHILDREN,
+        &points::OBJECT_EARLY_MOVER_WAKE,
+        // Slice 11.
+        &points::ITEM_UPDATE,
+        &points::PROJECTILE_UPDATE,
+        &points::CRATE_UPDATE,
+        // Slice 11, the projectile step.
+        &points::PROJECTILE_STEP,
+        // Slice 9.
+        &points::WEAPON_UPDATE,
+        // Slice 10.
+        &points::VEHICLE_UPDATE,
+        // The pose slot callees.
+        &points::VEHICLE_POSE,
+        &points::DEVICE_POSE,
+        &points::VEHICLE_POSE_CHANNELS,
+        &points::VEHICLE_POSE_CALLBACK,
+        // The after-root slot callee.
+        &points::SCENERY_AFTER_ROOT,
+        // The walks' callouts.
+        &points::OBJECT_DELETE,
+        &points::OBJECT_DELETE_TREE,
+        &points::OBJECT_FREE_TREE,
+    ]
+    .iter()
+    .any(|p| p.base == root)
+        || (function_root(root) && !object_in_eax(root))
+}
+
+/// Entry state for a root: the planted return, the stack arguments, and
+/// the register argument of the roots that take one.
+fn entry(g: &mut Guest, cpu: &mut Cpu, root: u32, case: u32) {
+    word(g, STACK, EXIT);
+    // The after-root dispatcher's matrix is its first argument, its slot
+    // callees' (`object_on_stack`) their second.
+    let first = match root {
+        r if object_on_stack(r) => object(case),
+        r if r == points::OBJECT_TYPE_AFTER_ROOT.base => AFTER_ROOT_MATRIX,
+        _ => 0xdeaf_0002,
+    };
+    word(g, STACK + 4, first);
+    // The pose dispatcher's second and third arguments.
+    word(g, STACK + 8, AFTER_ROOT_MATRIX);
+    word(g, STACK + 12, case);
+    let reg = match root {
+        r if r == points::OBJECT_TYPE_POST_UPDATE.base => Some(7),
+        r if r == points::OBJECT_TYPE_POSE.base || r == points::OBJECT_TYPE_AFTER_ROOT.base => Some(3),
+        r if r == points::OBJECT_WAKE.base || r == points::OBJECT_WAKE_FOR_POST.base => Some(0),
+        r if r == points::OBJECT_ROOT.base => Some(1),
+        // The walks' callouts: the type new dispatch's object in `ebx`,
+        // the replicated transform's in `eax`.
+        r if r == points::OBJECT_TYPE_NEW.base => Some(3),
+        r if r == points::OBJECT_REPLICATED_TRANSFORM.base => Some(0),
+        _ => None,
+    };
+    if let Some(reg) = reg {
+        cpu.gpr[reg] = object(case);
+    }
+    if root == points::OBJECT_GET_TYPED.base {
+        // The typed lookup: a pool handle, none, a stale salt or a slot
+        // past every high-water mark, with type bits from none to all.
+        cpu.gpr[0] = [object(case), u32::MAX, object(case) ^ 0x0001_0000, handle(SLOTS - 1)][case as usize % 4];
+        word(g, STACK + 4, [u32::MAX, 0, 1 << (case % 13), !(1 << (case % 13)), 0x1fff][case as usize % 5]);
+    }
+    if function_root(root) {
+        function_entry(g, cpu, root, case);
+    }
+}
+
+/// Functions the roots leave by `jmp` (finalize's tail), whether or not
+/// the lifter marks the jump as a tail call.
+const TAILS: &[u32] = &[0xbf380];
+
+/// Blocks inside a body that function discovery takes for function
+/// starts (`h2 analyze --explain`), so the lifter marks the body's own
+/// jumps to them as tail calls: `de336`, the look update `de190`'s third
+/// clamp step, "found by TailCall" from the `jmp short` at `de32c` and
+/// `de331`. The body runs them as its own blocks; the lifted side steps
+/// on through them.
+const SPLITS: &[u32] = &[0xde336];
+
+/// Guest leaves a body runs inline, with the push, frame and return
+/// address the guest call makes: the node matrices `bd090` runs the root
+/// transform `bdc40`, the pose matrix `1421f0` and the composition
+/// `142a60` through `sim_native` (docs/engine/sim-objects/object-update.md, "Slice 4
+/// bodies"). The lifted side steps through them as part of the tree, as
+/// `sim_physics_differential.rs` does, so neither side makes them a
+/// callout.
+const INLINED: &[u32] = &[0xbdc40, 0x1421f0, 0x142a60, 0xf1320, 0xf06c0];
+
+/// The type callbacks the dispatchers reach through the descriptors'
+/// slots (docs/engine/sim-objects/sim-rewrite-objects.md section 2): `+40` and `+44`
+/// take `(object)`, `+6c` four arguments, `+70` two.
+const SLOT_UPDATE: &[u32] = &[
+    0xc6b30, 0xdd360, 0xefde0, 0x10b4d0, 0xfdfb0, 0xf8de0, 0x10a2f0, 0x106790, 0x1152e0, 0x11bce0, 0x118700,
+];
+const SLOT_POST: &[u32] = &[0xdd990, 0x118b80];
+const SLOT_POSE: &[u32] = &[0x112070];
+
+/// The stack probe `109580` makes its frame with.
+const STACK_PROBE: u32 = 0x320560;
+
+/// Callee cleanup (`ret N`) of every function the roots call.
+fn cleanup(target: u32) -> u32 {
+    match target {
+        0xbc470 | 0xbc820 | 0x109580 | 0x108c60 | 0xbe8e0 | 0xbc5e0 | 0xbd090 | 0xbdef0 => 4,
+        // The damage update, a callout of the pre-update under the walk
+        // table alone.
+        0xd5de0 => 4,
+        // The unit leaves the biped tree calls, callouts of a table
+        // without them: the direction clamp and the animation state.
+        0xcba50 | 0x111650 => 8,
+        // The aim update, a callout of the movement over the walk table
+        // without it (the animation subsystem's hand-off).
+        0xc7840 => 20,
+        t if SLOT_UPDATE.contains(&t) || SLOT_POST.contains(&t) => 4,
+        0xb83b0 | 0xb8460 => 8,
+        0x1d3920 => 12,
+        t if SLOT_POSE.contains(&t) => 16,
+        // The device pose's channel evaluate (`slot_pose`), and the
+        // vehicle pose channels' callees (`vehicle_channels`): the record
+        // init, the named and indexed finds, the bind, the graph's list,
+        // and the callback's two samples.
+        0x1c6f60 => 16,
+        0x1c62f0 | 0x1cc1a0 | 0x1dceb0 => 0,
+        0x1cb9d0 => 4,
+        0x1c6470 => 20,
+        0x1c7100 => 24,
+        0x1c7200 => 16,
+        // The channels `f0760` (a callout of the pose slot) and their
+        // callback `f06e0` (a callout of the channels): both typed entries.
+        0xf0760 => 12,
+        0xf06e0 => 28,
+        0xbef30 => 20,
+        0xbb050 => 28,
+        0xbadc0 => 4,
+        0xbba20 | 0xa9570 | 0x1cd4e0 | 0x1ced00 | 0x108cd0 | 0xbe1d0 | 0x109660 | 0xfd910 | 0xbf380 => 0,
+        // The damage update's callees (`1588b0` is slice 3's, `d6bc0` and
+        // `176780` slice 11's, with the same `ret`).
+        0xd9f70 | 0x13a6e8 | 0xa7a30 | 0xd8b50 => 4,
+        0xd66d0 => 8,
+        0xdbc80 | 0xdbfb0 => 12,
+        0xd6800 | 0xba7f0 => 16,
+        0xda110 => 20,
+        0xd5b60 | 0x1e4a10 | 0x14de90 | 0x1e9720 | 0x138880 => 0,
+        // Slice 3's callouts.
+        t if FUNCTION_CALLOUTS.iter().any(|&(c, _)| c == t) => {
+            FUNCTION_CALLOUTS.iter().find(|&&(c, _)| c == t).unwrap().1
+        }
+        t if let Some(&(_, pop)) = SLICE_11_CALLEES.iter().find(|c| c.0 == t) => pop,
+        t if let Some(&(_, pop)) = STEP_CALLEES.iter().find(|c| c.0 == t) => pop,
+        // Slice 4's callouts.
+        t if let Some(&(_, pop)) = SLICE_4_CALLEES.iter().find(|c| c.0 == t) => pop,
+        t if let Some(&(_, pop)) = SLICE_5_CALLEES.iter().find(|c| c.0 == t) => pop,
+        t if let Some(&(_, pop)) = SLICE_6A_CALLEES.iter().find(|c| c.0 == t) => pop,
+        t if let Some(&(_, pop)) = SLICE_9_CALLEES.iter().find(|c| c.0 == t) => pop,
+        t if let Some(&(_, pop)) = SLICE_10_CALLEES.iter().find(|c| c.0 == t) => pop,
+        t if let Some(&(_, pop)) = SLICE_6B_CALLEES.iter().find(|c| c.0 == t) => pop,
+        t if let Some(&(_, pop)) = SLICE_6C_CALLEES.iter().find(|c| c.0 == t) => pop,
+        t if let Some(&(_, pop)) = SLICE_7A_CALLEES.iter().find(|c| c.0 == t) => pop,
+        t if let Some(&(_, pop)) = CALLOUT_CALLEES.iter().find(|c| c.0 == t) => pop,
+        t if TYPE_NEW_SLOTS.contains(&t) => 12,
+        _ => panic!("no stub for callee {target:#x}: add its cleanup"),
+    }
+}
+
+/// Callouts after which the live set changes: type callbacks, damage,
+/// deletion, deferred weapon fire, the early-mover record and the damage
+/// update (typed entries, so callouts here).
+fn mutates(target: u32) -> bool {
+    matches!(target, 0xbc470 | 0xbc820 | 0x109580 | 0xb83b0 | 0xdbfb0 | 0xd6800 | 0xfd910 | 0x109660 | 0xd5de0)
+        // The callees of the walks' callouts that change the live set:
+        // the deferred fire, the datum free, the record's body transform.
+        || matches!(target, 0xfd980 | 0xbc300 | 0x1d08e0)
+        || SLOT_UPDATE.contains(&target)
+        || SLOT_POST.contains(&target)
+}
+
+/// The transfer a stub returns: the callee's effects on the state at a
+/// callout, the same in every run.
+fn answer(cpu: &mut Cpu, g: &mut Guest, target: u32, n: usize, case: u32) {
+    if slice_5_answer(cpu, g, target) {
+        return;
+    }
+    // The registers at the call: the stubs below that write through an
+    // argument register read it here, not after the clobber.
+    let at_call = cpu.gpr;
+    if target == ACTION_CALLBACK && at_call[5] == 1 {
+        // Disable the pending action at bit 31 and enable its neighbor.
+        // A callback returning false also clears its own bit on resume.
+        let flags = g.u32(at_call[3] + 4).unwrap();
+        word(g, at_call[3] + 4, (flags & !(1 << 31)) | (1 << 30));
+    }
+    let sp = cpu.gpr[4];
+    let ret = g.u32(sp).unwrap();
+    if target == STACK_PROBE {
+        // `eax` bytes below the caller's `esp`: `push ecx` at the top,
+        // `eax` the return address, `ecx` kept.
+        let caller = sp + 4;
+        word(g, caller - 8, cpu.gpr[1]);
+        cpu.gpr[4] = caller - cpu.gpr[0];
+        cpu.gpr[0] = ret;
+        cpu.eip = ret;
+        return;
+    }
+    if target == points::OBJECT_SPATIAL_VISIT.base {
+        // Results into the caller's buffer (argument 5): live slots, a
+        // free one and a child, varying with the case and the call.
+        let out = g.u32(sp + 0x18).unwrap();
+        let found = [1, 2, 9, 3, 6, 7, 10, 5];
+        let count = (case as usize + n) % found.len() + 1;
+        for (i, slot) in found.iter().take(count).enumerate() {
+            word(g, out + 4 * i as u32, handle(*slot));
+        }
+        cpu.gpr[0] = 0xabcd_0000 | count as u32;
+        cpu.gpr[1] = 0x1357;
+        cpu.gpr[2] = 0x2468;
+        cpu.gpr[4] = sp + 4 + cleanup(target);
+        cpu.eip = ret;
+        return;
+    }
+    if LIGHTS_FAKE.with(std::cell::Cell::get) {
+        // The lights' callees answer by what they read, not by the call's
+        // place in the run (`lights_answer`): the typed row's callouts are
+        // answered by the same function.
+        lights_answer(cpu, g, target);
+        cpu.gpr[4] = sp + 4 + cleanup(target);
+        cpu.eip = ret;
+        return;
+    }
+    callout_writes(g, sp, target, n, case);
+    pose_fold(g, &at_call, sp, target);
+    let seed = target.wrapping_mul(0x9127).rotate_left(n as u32 % 32) ^ case;
+    cpu.gpr[0] = match target {
+        // Per-object updates answer in `al`.
+        0xbc470 | 0x108c60 | 0xbe8e0 | 0x1cd4e0 => n as u32 % 2,
+        // Slice 3's callouts that answer in `al`: yes and no by turns.
+        t if FUNCTION_ANSWERS_AL.contains(&t) => (n as u32 + case) % 2,
+        0xbdef0 => (n as u32 / 2) % 2,
+        // The damage update's: its information (none in some calls),
+        // yes-or-no answers in `al`, and an overshield owner.
+        0xd5b60 => if (n + case as usize) % 4 == 3 { 0 } else { DAMAGE_INFO },
+        0xd9f70 | 0x138880 | 0xd8b50 => (seed >> 3) % 2,
+        0x14de90 => if n % 2 == 0 { u32::MAX } else { handle(3) },
+        // Slice 9: the weapon's owner lookup answers none or a live
+        // object (its `+13c` is read).
+        0x101fb0 => if (n + case as usize) % 3 == 0 { u32::MAX } else { handle(3) },
+        // Slice 9's callouts that answer in `al`: yes and no by turns.
+        t if SLICE_9_ANSWERS_AL.contains(&t) => (n as u32 + case) % 2,
+        // Slice 10's callouts that answer in `al`: yes and no by turns.
+        ACTION_CALLBACK => (case ^ at_call[5]) & 1,
+        t if SLICE_10_ANSWERS_AL.contains(&t) => (n as u32 + case) % 2,
+        // The projectile step's: the attachment handle (none for some),
+        // and the collision, flyby and refresh answers in `al`.
+        0xfd410 => if (n + case as usize) % 3 == 0 { u32::MAX } else { handle(3) },
+        0xfc030 | 0x1897c0 | 0xb9d20 => (n as u32 + case) % 2,
+        // The vehicle pose channels': the bind by turns, the list walk
+        // two entries in three.
+        0x1c6470 => (n as u32 + case) % 2,
+        0x1dceb0 => u32::from((n as u32 + case) % 3 != 0),
+        // The item's holder lookup: none in some calls.
+        0xbadc0 if ITEM_HOLDERS.with(std::cell::Cell::get) => {
+            if (n as u32 + case) % 2 == 0 { 0 } else { 0x006e_1000 | (seed & 0xff) }
+        }
+        t if let Some(v) = callout_answer(g, t, n, case) => v,
+        _ => 0x006e_1000 | (seed & 0xff),
+    };
+    cpu.gpr[1] = seed.rotate_left(9);
+    cpu.gpr[2] = !seed;
+    // Callbacks change the live set; both sides must re-read it.
+    if mutates(target) {
+        match (n + case as usize) % 5 {
+            // Free the next slots and move the high-water mark.
+            1 => {
+                word(g, BITS + 4, 0b110);
+                word(g, HEADER + 0x38, 35);
+            }
+            // Pool compaction: move slot 5's body. The old copy reads as
+            // none everywhere, so code that kept the old pointer reads
+            // ends of lists, not wild handles, and the difference shows
+            // in what it writes.
+            2 => {
+                let from = g.u32(DATA + 12 * 5 + 8).unwrap();
+                let to = RECORDS + BODY * (SLOTS + n as u32 % 8);
+                let bytes = (0..BODY).map(|i| g.u8(from + i).unwrap()).collect::<Vec<_>>();
+                g.write_bytes(to, &bytes, 1).unwrap();
+                g.write_bytes(from, &vec![0xff; BODY as usize], 1).unwrap();
+                word(g, DATA + 12 * 5 + 8, to);
+            }
+            // Mark slot 4 for deletion and clear its NEW.
+            3 => {
+                let f = g.u8(DATA + 12 * 4 + 2).unwrap();
+                byte(g, DATA + 12 * 4 + 2, (f | 0x10) & !0x08);
+            }
+            // Detach slot 7 from its parent.
+            4 => word(g, RECORDS + BODY * 2 + 0x10, u32::MAX),
+            _ => {}
+        }
+    }
+    answer_floats(cpu, target, n, case);
+    slice_4_answer(cpu, g, &at_call, target, n, case);
+    step_answer(cpu, g, &at_call, target, case);
+    slice_6a_answer(cpu, g, &at_call, target, n, case);
+    slice_6b_answer(cpu, g, target, n, case);
+    slice_6c_answer(cpu, g, target, n, case);
+    slice_7a_answer(cpu, g, target, n, case);
+    cpu.gpr[4] = sp + 4 + cleanup(target);
+    cpu.eip = ret;
+}
+
+/// Where [`pose_fold`] accumulates.
+const POSE_FOLD: u32 = PHASE + 0x3f0;
+
+/// What the vehicle pose channels hand their callees, folded into one
+/// word of memory both runs end with: the values the lifted code and the
+/// typed host each set (never an address of their own frames).
+fn pose_fold(g: &mut Guest, at_call: &[u32; 8], sp: u32, target: u32) {
+    let stack = |i: u32| g.u32(sp + 4 + 4 * i).unwrap();
+    let values: Vec<u32> = match target {
+        // `(object, graph, &record, weight, 0, 1.0, frame)`.
+        0xf06e0 => vec![stack(0), stack(1), stack(3), stack(4), stack(5), stack(6)],
+        0x1cb9d0 => vec![at_call[0], at_call[2], at_call[7], stack(0)],
+        0x1cc1a0 => vec![at_call[0], at_call[2]],
+        0x1c6470 => vec![at_call[1], at_call[2], stack(0), stack(1), stack(2), stack(3), stack(4)],
+        0x1dceb0 => vec![at_call[2]],
+        0x1daea0 => vec![at_call[2], stack(0)],
+        0x1c7100 => {
+            vec![at_call[0], at_call[1], at_call[2], at_call[3], stack(0), stack(1), stack(2), stack(3), stack(4), stack(5)]
+        }
+        0x1c7200 => vec![at_call[0], at_call[1], at_call[2], at_call[3], stack(0), stack(1), stack(2), stack(3)],
+        // The item's callees: the registers and arguments the code sets,
+        // the fall's vector and the effect record's fields.
+        0x184000 => vec![at_call[0], at_call[1]],
+        0xbadc0 => vec![at_call[0], stack(0)],
+        0xb8bd0 => vec![at_call[0], stack(0) & 0xff],
+        0x142570 => vec![at_call[0], stack(0)],
+        0x10d710 => vec![at_call[0], at_call[7], stack(0), stack(1)],
+        0x10cf80 => {
+            let vector = (0..3).map(|i| g.u32(at_call[0] + 4 * i).unwrap_or(0));
+            vector.chain([stack(0), stack(1)]).collect()
+        }
+        // The weapon update's callees: the registers and arguments the
+        // code sets, and what its pointer arguments point at.
+        0x101690 | 0x105e80 | 0x1023d0 => vec![stack(0)],
+        0xd1490 => vec![at_call[0], at_call[6]],
+        0x101fb0 | 0x105740 | 0x101f20 | 0x103a60 | 0x177610 => vec![at_call[0]],
+        0x105800 | 0x105840 => vec![at_call[1]],
+        0x10d4e0 => vec![at_call[2]],
+        0x1cb710 => vec![stack(0), stack(1), stack(2), stack(3), stack(4)],
+        0x1039a0 => vec![at_call[0], at_call[1], stack(0), stack(1), stack(2)],
+        0xc86e0 => vec![at_call[0], stack(0)],
+        0x105fa0 => vec![at_call[3], stack(0)],
+        0x1685a6 => vec![at_call[1], stack(0), stack(1)],
+        0x177260 => vec![at_call[7], stack(0)],
+        0xfdd50 | 0x102fb0 | 0x103f60 => vec![stack(0), stack(1)],
+        0x102540 => vec![stack(0), stack(1), stack(2)],
+        0x102f70 => vec![at_call[0], at_call[1] & 0xffff],
+        0x103a90 | 0x103b10 | 0x103bd0 | 0x103c40 | 0x103b70 | 0x103dd0 | 0x103e60 => vec![at_call[0], stack(0)],
+        0x103ce0 => vec![at_call[1], stack(0)],
+        0x106280 | 0x1061c0 => {
+            vec![at_call[0], g.u32(stack(0)).unwrap_or(0), u32::from(g.u8(stack(1)).unwrap_or(0))]
+        }
+        0x1027b0 => {
+            let bytes = (0..3).map(|i| u32::from(g.u8(stack(i)).unwrap_or(0)));
+            std::iter::once(at_call[1]).chain(bytes).collect()
+        }
+        0x102d60 => vec![at_call[0], at_call[1]],
+        0x102e10 | 0x102f10 => vec![at_call[0], at_call[2]],
+        0x102100 => vec![at_call[0], stack(0), u32::from(g.u8(stack(1)).unwrap_or(0)), u32::from(g.u8(stack(2)).unwrap_or(0))],
+        0xba7f0 => vec![stack(0), stack(1), stack(2), stack(3)],
+        0xd6c80 => {
+            let record = stack(0);
+            let words = [0x8, 0xc, 0x10, 0x24, 0x28, 0x2c, 0x30, 0x34, 0x38, 0x54];
+            let mut v: Vec<u32> = words.iter().map(|o| g.u32(record + o).unwrap_or(0)).collect();
+            v.push(u32::from(g.u8(record + 0x84).unwrap_or(0)));
+            v.push(u32::from(g.u16(record + 0x7c).unwrap_or(0)));
+            v.push(stack(1));
+            v
+        }
+        _ => return,
+    };
+    let mut acc = g.u32(POSE_FOLD).unwrap();
+    for v in values {
+        acc = acc.rotate_left(5).wrapping_mul(0x9e37_79b1) ^ v;
+    }
+    word(g, POSE_FOLD, acc);
+}
+
+/// One true callout, as the comparison sees it.
+#[derive(Clone, Debug)]
+struct Callout {
+    kind: u32,
+    target: u32,
+    resume: u32,
+    gpr: [u32; 8],
+    eflags: u32,
+    defined: u32,
+    ram: u64,
+    /// MXCSR, XMM registers and the x87 state, unless the root opts out.
+    mxcsr: Option<u32>,
+    xmm: Option<[u128; 8]>,
+    x87: Option<ir::interp::X87>,
+}
+
+impl PartialEq for Callout {
+    fn eq(&self, o: &Self) -> bool {
+        let both = self.defined & o.defined;
+        (self.kind, self.target, self.resume, self.gpr, self.ram)
+            == (o.kind, o.target, o.resume, o.gpr, o.ram)
+            && self.eflags & both == o.eflags & both
+            && self.mxcsr == o.mxcsr
+            && self.xmm == o.xmm
+            && self.x87 == o.x87
+    }
+}
+
+/// The harness RAM of a run.
+fn ram_of(g: &Guest) -> &[u8] {
+    let start = g.mappings()[0].physical_start as usize;
+    &g.physical_ram()[start..start + RAM]
+}
+
+/// The chunk the digest compares with the baseline at a time.
+const CHUNK: usize = 0x1000;
+
+std::thread_local! {
+    /// The memory the run started with, and its hash. Every run of a
+    /// root and case starts from the same memory, so [`digest`] hashes
+    /// the baseline's hash and the chunks that differ from it, not all
+    /// 8 MiB at every callout: the same comparison, at the cost of a
+    /// `memcmp`.
+    static BASELINE: std::cell::RefCell<(Vec<u8>, u64)> = const { std::cell::RefCell::new((Vec::new(), 0)) };
+}
+
+/// Take `g`'s memory as the baseline of the run starting on it; hashed
+/// again only when it differs from the last run's.
+fn baseline(g: &Guest) {
+    let ram = ram_of(g);
+    BASELINE.with(|b| {
+        let mut b = b.borrow_mut();
+        if b.0.as_slice() != ram {
+            let mut h = DefaultHasher::new();
+            h.write(ram);
+            *b = (ram.to_vec(), h.finish());
+        }
+    });
+}
+
+/// All memory except the dead stack below `esp`: the baseline's hash,
+/// then the address and bytes of every chunk of the live memory that
+/// differs from the baseline.
+fn digest(g: &Guest, esp: u32) -> u64 {
+    let ram = ram_of(g);
+    let dead = (STACK_LOW as usize)..(esp.clamp(STACK_LOW, STACK) as usize);
+    BASELINE.with(|b| {
+        let b = b.borrow();
+        assert_eq!(b.0.len(), RAM, "a run sets its baseline first");
+        let mut h = DefaultHasher::new();
+        h.write_u64(b.1);
+        for live in [0..dead.start, dead.end..RAM] {
+            let mut at = live.start;
+            while at < live.end {
+                let end = ((at / CHUNK + 1) * CHUNK).min(live.end);
+                if ram[at..end] != b.0[at..end] {
+                    h.write_usize(at);
+                    h.write(&ram[at..end]);
+                }
+                at = end;
+            }
+        }
+        h.finish()
+    })
+}
+
+fn callout(cpu: &Cpu, g: &Guest, t: TransferAbi) -> Callout {
+    let floats = FLOATS.with(std::cell::Cell::get);
+    Callout {
+        mxcsr: floats.then_some(cpu.mxcsr),
+        xmm: floats.then_some(cpu.xmm),
+        x87: floats.then(|| cpu.x87.clone()),
+        kind: t.kind,
+        target: t.target_pc,
+        resume: t.resume_pc,
+        gpr: cpu.gpr,
+        eflags: cpu.eflags,
+        defined: cpu.flags_valid,
+        ram: digest(g, cpu.gpr[4]),
+    }
+}
+
+std::thread_local! {
+    /// Whether the holder lookup `badc0` answers none in some calls (the
+    /// typed item test).
+    static ITEM_HOLDERS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Whether the root being run compares the float state.
+    static FLOATS: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// Roots that do not compare the XMM registers and the x87 state, each
+/// with the reason.
+const FLOAT_OPT_OUT: &[(u32, &str)] = &[
+    (0x000b_d090, "OBJECT_NODE_MATRICES: the body does not keep retail's XMM state (slice 4)"),
+    (0x000b_c820, "OBJECT_POST_UPDATE: fuses OBJECT_NODE_MATRICES (slice 4)"),
+];
+
+/// Whether `root` compares the float state.
+fn floats(root: u32) -> bool {
+    !FLOAT_OPT_OUT.iter().any(|&(r, _)| r == root)
+}
+
+/// One run's record: the callouts, the pc at each resume point, and the
+/// state the root returned with.
+struct Record {
+    callouts: Vec<Callout>,
+    resumes: Vec<u32>,
+    end: Callout,
+    /// The memory the root returned with.
+    guest: Option<Guest>,
+}
+
+struct Harness<'a> {
+    code: &'a mut lifted::Original,
+    table: &'a Table,
+    root: u32,
+    case: u32,
+}
+
+impl Harness<'_> {
+    /// The root, every body, and the guest leaves a body runs inline
+    /// ([`INLINED`]): code a run executes itself. Everything else is a
+    /// callout.
+    fn tree(&self, pc: u32) -> bool {
+        pc == self.root
+            || self.table.owns(pc)
+            || INLINED.contains(&pc)
+            || LIGHTS_TREE.with(|t| t.get().contains(&pc))
+    }
+
+    /// Step the lifted code from `cpu.eip` to the next transfer the run
+    /// loop decides on: a callout, the root's return, or (with `rust`) a
+    /// transfer into a body.
+    fn lifted(&mut self, cpu: &mut Cpu, g: &mut Guest, entry_esp: u32, rust: bool) -> TransferAbi {
+        for _ in 0..STEPS {
+            let flow = lifted::code::step(&mut *self.code, cpu, &mut OnGuest(g))
+                .unwrap_or_else(|e| panic!("root {:#x} case {}: {e}", self.root, self.case));
+            match flow {
+                Flow::Call { target, continuation } => {
+                    if !self.tree(target) || (rust && self.table.owns(target)) {
+                        return TransferAbi::call(target, continuation);
+                    }
+                }
+                Flow::Jump { target, tail } if (tail && !SPLITS.contains(&target)) || TAILS.contains(&target) => {
+                    if !self.tree(target) || (rust && self.table.owns(target)) {
+                        return TransferAbi::jump(target);
+                    }
+                }
+                Flow::Return { target } => {
+                    if cpu.gpr[4] > entry_esp || (rust && self.table.at(target).is_some()) {
+                        return TransferAbi::ret(target);
+                    }
+                }
+                _ => {}
+            }
+        }
+        panic!("root {:#x} case {}: no transfer in {STEPS} steps", self.root, self.case);
+    }
+
+    /// Run the root from `cpu`; `rust(k)` says whether, after `k`
+    /// callouts, a body may be handed to the dispatcher. In a run that
+    /// never does, `resumes[k]` is where the run resumed after callout
+    /// `k` (`resumes[0]` the root).
+    fn run(&mut self, mut cpu: Cpu, mut g: Guest, rust: &dyn Fn(usize) -> bool) -> Record {
+        let entry_esp = cpu.gpr[4];
+        baseline(&g);
+        let mut rec = Record { callouts: Vec::new(), resumes: Vec::new(), end: callout(&cpu, &g, TransferAbi::ret(0)), guest: None };
+        for _ in 0..4096 {
+            let k = rec.callouts.len();
+            let pc = cpu.eip;
+            rec.resumes.push(pc);
+            let on = rust(k);
+            let t = if on && self.table.at(pc).is_some() && self.table.supports_at(pc, &from_interp(&cpu)) {
+                let mut regs = from_interp(&cpu);
+                let t = sim_objects::drive(&mut regs, &mut g, self.table, pc)
+                    .unwrap_or_else(|f| panic!("root {:#x} case {}: body fault {f:?}", self.root, self.case));
+                assert_ne!(t.route, abi::RESUME, "a body escaped to generated code");
+                let tsc = cpu.tsc;
+                cpu = to_interp(&regs);
+                cpu.tsc = tsc;
+                cpu.eip = t.target_pc;
+                t
+            } else {
+                self.lifted(&mut cpu, &mut g, entry_esp, on)
+            };
+            let leaves = match t.kind {
+                abi::RETURN => {
+                    if cpu.gpr[4] > entry_esp {
+                        rec.end = callout(&cpu, &g, t);
+                        rec.guest = Some(g);
+                        return rec;
+                    }
+                    false
+                }
+                _ => !self.tree(t.target_pc),
+            };
+            if leaves {
+                rec.callouts.push(callout(&cpu, &g, t));
+                answer(&mut cpu, &mut g, t.target_pc, k, self.case);
+                if cpu.gpr[4] > entry_esp {
+                    // A tail callout returned to the root's caller.
+                    rec.end = callout(&cpu, &g, TransferAbi::ret(cpu.eip));
+                    rec.guest = Some(g);
+                    return rec;
+                }
+            }
+        }
+        panic!("root {:#x} case {}: unbounded callouts", self.root, self.case);
+    }
+}
+
+fn image() -> Option<(&'static lifted::image::Image, &'static ir::interp::FlatMemory)> {
+    static RAM_IMAGE: std::sync::OnceLock<ir::interp::FlatMemory> = std::sync::OnceLock::new();
+    let image = lifted::image::Image::get()?;
+    let ram = RAM_IMAGE.get_or_init(|| {
+        let mut ram = image.ram.clone();
+        ram.bytes.truncate(RAM);
+        ram
+    });
+    Some((image, ram))
+}
+
+fn start(ram: &ir::interp::FlatMemory, root: u32, case: u32) -> (Cpu, Guest) {
+    let mut g = Guest::new();
+    g.map_zeroed(0, RAM as u32, Permissions::RW).unwrap();
+    g.write_bytes(0, &ram.bytes, 1).unwrap();
+    pool(&mut g, case);
+    if function_root(root) {
+        definitions(&mut g, case);
+    }
+    let mut cpu = Cpu {
+        gpr: [0x1234_5678, 0x9876_5432, 0xfe3420, 0x7b1c, STACK, 0xaabbcc, 0x5151, 0xe37],
+        eip: root,
+        eflags: 0xa93,
+        ..Default::default()
+    };
+    entry(&mut g, &mut cpu, root, case);
+    for (i, reg) in cpu.xmm.iter_mut().enumerate() {
+        *reg = (0x1234_u128 + i as u128) << 100;
+    }
+    seed_x87(&mut cpu.x87);
+    (cpu, g)
+}
+
+/// The x87 state a run starts with: the stack empty, as at every object
+/// update's entry, but the physical registers holding stale values and
+/// the last-instruction pointers naming an instruction outside every
+/// root. The selectors are those every x87 instruction leaves (`GUEST_CS`,
+/// `GUEST_DS`).
+fn seed_x87(x: &mut ir::interp::X87) {
+    for (i, reg) in x.st.iter_mut().enumerate() {
+        *reg = [0x11 * (i as u8 + 1); 10];
+        reg[9] = 0x3f;
+    }
+    x.instruction_pointer = 0x0012_3450;
+    x.opcode = 0x1d9;
+    x.data_pointer = 0x0060_0ff0;
+    x.instruction_selector = 0x8;
+    x.data_selector = 0x10;
+}
+
+/// Callees that answer in a float register (docs/engine/sim-objects/object-update.md,
+/// "Slice 11 bodies"): the length `30bf0` leaves in `xmm0` after
+/// normalising, the engine scale `1e9700` returns in `xmm0`, and the
+/// vector length `24590` pushes on the x87 stack; the actor speed
+/// `1e20b0` the ground probe reads ("Slice 7b bodies") answers in `xmm0`.
+const XMM0_ANSWERS: &[u32] = &[0x30bf0, 0x1e9700, 0x1e20b0, 0xd1490];
+const ST0_ANSWERS: &[u32] = &[0x24590];
+
+/// The float answer of a stub, the same in every run: zero, small and
+/// large lengths, by the call's index and the case.
+fn float_answer(target: u32, n: usize, case: u32) -> f32 {
+    let k = (n + case as usize + target as usize) % 4;
+    [0.0, 0.75, 2.5, 1.0e-4][k]
+}
+
+fn answer_floats(cpu: &mut Cpu, target: u32, n: usize, case: u32) {
+    if XMM0_ANSWERS.contains(&target) {
+        cpu.xmm[0] = u128::from(float_answer(target, n, case).to_bits());
+    }
+    if ST0_ANSWERS.contains(&target) {
+        let x = &mut cpu.x87;
+        let mut a = x87::abi::X87Abi {
+            st: x.st,
+            control: x.control,
+            status: x.status,
+            tag: x.tag,
+            opcode: x.opcode,
+            instruction_pointer: x.instruction_pointer,
+            data_pointer: x.data_pointer,
+            instruction_selector: x.instruction_selector,
+            data_selector: x.data_selector,
+        };
+        x87::abi::ld_f32(&mut a, float_answer(target, n, case).to_bits());
+        x.st = a.st;
+        x.status = a.status;
+        x.tag = a.tag;
+    }
+}
+
+fn check(name: &str, reference: &Record, other: &Record) {
+    for (i, (a, b)) in reference.callouts.iter().zip(&other.callouts).enumerate() {
+        assert_eq!(a, b, "{name}: callout {i} differs");
+    }
+    assert_eq!(reference.callouts.len(), other.callouts.len(), "{name}: callout count");
+    assert_eq!(reference.end, other.end, "{name}: the state the root returned with");
+}
+
+/// Every run of `root` over `cases` pools agrees with the lifted one.
+fn transcripts(point: &points::Point, cases: u32) {
+    transcripts_in(point, cases, &sim_objects::TABLE, None);
+}
+
+/// [`transcripts`] with `table`'s bodies fused and every other callee a
+/// callout, every run starting with `mxcsr` when given.
+fn transcripts_in(point: &points::Point, cases: u32, table: &Table, mxcsr: Option<u32>) {
+    let Some((image, ram)) = image() else { return };
+    let mut code = image.original();
+    code.prime(point.base);
+    for body in table.bodies() {
+        code.prime(body.point.base);
+    }
+    assert!(code.insn(point.base).is_some(), "{}", point.name);
+    FLOATS.with(|x| x.set(floats(point.base)));
+    let mut h = Harness { code: &mut code, table, root: point.base, case: 0 };
+    for case in 0..cases {
+        h.case = case;
+        let fresh = || {
+            let (mut cpu, g) = start(ram, point.base, case);
+            if let Some(mxcsr) = mxcsr {
+                cpu.mxcsr = mxcsr;
+            }
+            (cpu, g)
+        };
+        let (cpu, g) = fresh();
+        let reference = h.run(cpu, g, &|_| false);
+        if point.base == points::OBJECT_FUNCTION_VALUE.base && case == function_cases() {
+            let evaluations = reference.callouts.iter().filter(|call| call.target == 0x13bb90).count();
+            assert_eq!(evaluations, 2, "both trailing exports must reach the evaluator");
+        }
+        let (cpu, g) = fresh();
+        ::sim_objects::events::clear();
+        let fused = h.run(cpu, g, &|_| true);
+        check(&format!("{} case {case} fused", point.name), &reference, &fused);
+        for call in &fused.callouts {
+            let Some((owner, sim_objects::Role::Site)) = table.at(call.resume) else { continue };
+            if call.kind == abi::CALL && [
+                points::OBJECTS_PRE_PHYSICS.base,
+                points::OBJECTS_POST_PHYSICS.base,
+                points::OBJECT_NODE_MATRICES.base,
+                points::OBJECT_FUNCTION_VALUE.base,
+            ].contains(&owner.point.base) {
+                let declared = sim_objects::GUEST_CALL_LISTS.iter().any(|(_, calls)| calls.contains(&call.target))
+                    || engine::sim_physics::OBJECT_GUEST_CALL_LISTS.iter().any(|calls| calls.contains(&call.target));
+                assert!(declared, "{}: undeclared callout {:#x} at {:#x}", owner.point.name, call.target, call.resume);
+            }
+        }
+        if point.base == points::OBJECTS_FINALIZE.base && table.owns(point.base) {
+            // One `ObjectDeleted` per object finalize deletes, recorded by
+            // the body before `b83b0`: the `b9ce0` calls of the shallowest
+            // `b8540`, not those of the children `b83b0` deletes.
+            let deletes = top_level_deletes(&reference);
+            let events = ::sim_objects::events::with(|e| e.len());
+            assert_eq!(events, deletes, "{} case {case}: deletion events", point.name);
+        }
+        // Mixed frames: at each resume point a body could take, switch
+        // from lifted to Rust there, and from Rust to lifted.
+        for (k, &pc) in reference.resumes.iter().enumerate() {
+            if table.at(pc).is_none() {
+                continue;
+            }
+            let (cpu, g) = fresh();
+            let into = h.run(cpu, g, &|i| i >= k);
+            check(&format!("{} case {case} lifted then Rust at {k} ({pc:#x})", point.name), &reference, &into);
+            let (cpu, g) = fresh();
+            let out = h.run(cpu, g, &|i| i < k);
+            check(&format!("{} case {case} Rust then lifted at {k} ({pc:#x})", point.name), &reference, &out);
+        }
+    }
+}
+
+#[test]
+fn objects_pre_physics() {
+    transcripts(&points::OBJECTS_PRE_PHYSICS, 6);
+}
+
+#[test]
+fn objects_post_physics() {
+    transcripts(&points::OBJECTS_POST_PHYSICS, 6);
+}
+
+#[test]
+fn objects_finalize() {
+    // Past the first six cases the flag pattern shifts, so pass A's and
+    // pass B's runs of idle slots land on every word and array edge.
+    transcripts(&points::OBJECTS_FINALIZE, 24);
+}
+
+#[test]
+fn object_pre_update() {
+    transcripts(&points::OBJECT_PRE_UPDATE, 6);
+}
+
+#[test]
+fn object_post_update() {
+    transcripts(&points::OBJECT_POST_UPDATE, 6);
+}
+
+#[test]
+fn type_update_dispatch() {
+    transcripts(&points::OBJECT_TYPE_UPDATE, 13);
+}
+
+#[test]
+fn type_post_update_dispatch() {
+    transcripts(&points::OBJECT_TYPE_POST_UPDATE, 13);
+}
+
+#[test]
+fn type_pose_dispatch() {
+    transcripts(&points::OBJECT_TYPE_POSE, 13);
+}
+
+/// The typed object lookup `badc0`, entered directly over the pool
+/// ([`entry`] picks the handle and the type bits by case) and reached
+/// from the item, weapon, projectile, biped and after-root trees.
+#[test]
+fn typed_lookup() {
+    transcripts(&points::OBJECT_GET_TYPED, 40);
+}
+
+/// The pose slot callees `f0f50` (`vehi`) and `107000` (`devi`), entered
+/// directly over a [`dress_pose`]d pool and through the pose dispatcher,
+/// which reaches them for vehicles, machines, controls and light fixtures.
+#[test]
+fn pose_slot_callees() {
+    dressed_with(&points::VEHICLE_POSE, 2, dress_pose);
+    dressed_with(&points::DEVICE_POSE, 8, dress_pose);
+    dressed_with(&points::OBJECT_TYPE_POSE, 13, dress_pose);
+}
+
+/// The vehicle pose's channels `f0760` and their callback `f06e0`, typed
+/// (slice K4: `sim_objects::vehicle_pose::{channels, sample}`) against the
+/// lifted originals, each entered directly over [`dress_channels`]'s and
+/// [`dress_channel_callback`]'s cases; the pose slot test above reaches both
+/// through `f0f50`. The lifted run has an empty table: every callee is a
+/// stubbed callout (the callback `f06e0` too, for the channels). The typed
+/// run answers each of its host's calls with the same stub. Equal: the
+/// callee targets in order and the state at the end (all memory but the
+/// dead stack), into which [`pose_fold`] folds what each callee is handed:
+/// the weights, ids, animations and the samples' arguments.
+#[test]
+fn vehicle_pose_channels_typed() {
+    use ::sim_objects::vehicle_pose;
+    let Some((image, ram)) = image() else { return };
+    let empty = Table::new(std::iter::empty()).expect("an empty table");
+    FLOATS.with(|x| x.set(false));
+
+    let mut code = image.original();
+    code.prime(points::VEHICLE_POSE_CHANNELS.base);
+    let root = points::VEHICLE_POSE_CHANNELS.base;
+    let mut h = Harness { code: &mut code, table: &empty, root, case: 0 };
+    for case in 0..12 {
+        h.case = case;
+        let fresh = || {
+            let (cpu, mut g) = start(ram, root, case);
+            dress(&mut g, case);
+            dress_channels(&mut g, case);
+            (cpu, g)
+        };
+        let (cpu, g) = fresh();
+        let reference = h.run(cpu, g, &|_| false);
+        let ref_targets: Vec<u32> = reference.callouts.iter().map(|c| c.target).collect();
+
+        let (_, mut g) = fresh();
+        baseline(&g);
+        let object = object(case);
+        let mut host = TypedVehicle::new(&mut g, case);
+        // No stack probe: the first callout is call 0.
+        host.n = 0;
+        let mut body = host.record(object);
+        block_on(vehicle_pose::channels(&mut host, &mut body, object, CHANNEL_FRAME));
+        host.flush(&body);
+        let targets = std::mem::take(&mut host.targets);
+        assert_eq!(targets, ref_targets, "case {case}: the callees, in order");
+        assert_eq!(digest(&g, STACK), reference.end.ram, "case {case}: the state at the end");
+    }
+
+    let mut code = image.original();
+    code.prime(points::VEHICLE_POSE_CALLBACK.base);
+    let root = points::VEHICLE_POSE_CALLBACK.base;
+    let mut h = Harness { code: &mut code, table: &empty, root, case: 0 };
+    for case in 0..6 {
+        h.case = case;
+        let fresh = || {
+            let (cpu, mut g) = start(ram, root, case);
+            dress(&mut g, case);
+            dress_channel_callback(&mut g, case);
+            (cpu, g)
+        };
+        let (cpu, g) = fresh();
+        let reference = h.run(cpu, g, &|_| false);
+        let ref_targets: Vec<u32> = reference.callouts.iter().map(|c| c.target).collect();
+
+        let (_, mut g) = fresh();
+        baseline(&g);
+        let args: Vec<u32> = (2..7).map(|i| g.u32(STACK + 4 + 4 * i).unwrap()).collect();
+        let mut host = TypedVehicle::new(&mut g, case);
+        host.n = 0;
+        block_on(vehicle_pose::sample(&mut host, args[0], args[1], args[2], args[3], args[4]));
+        let targets = std::mem::take(&mut host.targets);
+        assert_eq!(targets, ref_targets, "callback case {case}: the callees, in order");
+        assert_eq!(digest(&g, STACK), reference.end.ram, "callback case {case}: the state at the end");
+    }
+}
+
+/// The frame the vehicle pose hands its callback, and a channel record.
+const CHANNEL_FRAME: u32 = PHASE + 0x300;
+const CHANNEL_RECORD: u32 = PHASE + 0x340;
+
+/// The animation the stubs answer with (`0x006e_1000 | seed`) has the
+/// overlay kind `ff` at `+12` for every other low byte.
+fn sample_kinds(g: &mut Guest) {
+    for k in (0..0x100).step_by(2) {
+        byte(g, 0x006e_1012 + k, 0xff);
+    }
+}
+
+/// [`dress_pose`] with what `f0760` reads: the callback and the frame
+/// arguments, the block's animation against body `+400` (changed, the
+/// same, none) and its `+74` and `+78`, the six named channels' words,
+/// the definition's divisors (0 in some cases), the body's basis, speeds
+/// and weights, and the three tail entries at `+288`.
+fn dress_channels(g: &mut Guest, case: u32) {
+    dress_pose(g, case);
+    sample_kinds(g);
+    let c = case as usize;
+    word(g, STACK + 8, points::VEHICLE_POSE_CALLBACK.base);
+    word(g, STACK + 12, CHANNEL_FRAME);
+    for i in 0..3u32 {
+        f32w(g, CHANNEL_FRAME + 4 * i, [0.5, -1.0, 2.0][i as usize] * (case + 1) as f32);
+    }
+    let body = g.u32(DATA + 12 * (object(case) & 0xffff) + 8).unwrap();
+    let block = body + 0x180;
+    word(g, block + 0x68, [0x00e6_0004, 0x00e6_0004, u32::MAX, 0x00e6_0005][c % 4]);
+    word(g, body + 0x400, if c % 5 == 1 { 0x00e6_0004 } else { 0 });
+    word(g, block + 0x74, if c % 6 == 4 { u32::MAX } else { 1 });
+    word(g, block + 0x78, if c % 7 == 5 { u32::MAX } else { 2 });
+    for i in 0..6u32 {
+        let live = (i + case) % 3 != 0;
+        g.set_u16(body + 0x406 + 4 * i, if live { i as u16 } else { u16::MAX }).unwrap();
+    }
+    f32w(g, DEFINITION + 0x1f4, [2.0, 0.0, -1.0, 4.0][c % 4]);
+    f32w(g, DEFINITION + 0x1f8, [3.0, 1.5, 0.0][c % 3]);
+    f32w(g, DEFINITION + 0x20c, [0.0, 5.0][c % 2]);
+    for (i, v) in [0.25f32, -0.5, 1.0, 0.75, 2.0, -1.5].into_iter().enumerate() {
+        f32w(g, body + 0x70 + 4 * i as u32, v);
+    }
+    f32w(g, body + 0x354, [3.0, -2.0, 0.0][c % 3]);
+    f32w(g, body + 0x35c, 0.4);
+    f32w(g, body + 0x360, 2.5);
+    f32w(g, body + 0x364, -1.0);
+    let tail = body + 0x288;
+    for k in 0..3u32 {
+        f32w(g, tail + 4 * k, [-3.0, 0.5, 4.0][k as usize] + case as f32 * 0.25);
+        word(g, tail + 0x194 + 4 * k, 0x00e8_0000 | k);
+        g.set_u16(tail + 0x196 + 4 * k, if (k + case) % 4 == 3 { u16::MAX } else { 0 }).unwrap();
+    }
+}
+
+/// The callback's arguments: a record whose word `+6` is none in some
+/// cases (the kind then read at `0x12`), a weight, 0, 1.0 and the frame.
+fn dress_channel_callback(g: &mut Guest, case: u32) {
+    sample_kinds(g);
+    word(g, STACK + 12, CHANNEL_RECORD);
+    f32w(g, STACK + 16, 0.5 + case as f32);
+    word(g, STACK + 20, 0);
+    f32w(g, STACK + 24, 1.0);
+    word(g, STACK + 28, CHANNEL_FRAME);
+    word(g, CHANNEL_RECORD, 0x00e9_0000 | case);
+    word(g, CHANNEL_RECORD + 4, if case % 3 == 0 { 0xffff_0007 } else { 0x0001_0007 });
+    for i in 0..3u32 {
+        word(g, CHANNEL_FRAME + 4 * i, 0x00ea_0000 | i);
+    }
+}
+
+/// The model and animation graph the device pose reads.
+const POSE_MODEL: u32 = 0x006b_0000;
+const POSE_GRAPH: u32 = 0x006b_0100;
+
+/// [`dress`] with the device pose's path on the object a root is called
+/// on: the definition's model (`+38`, tag `40`) and the model's graph
+/// (`+4`, tag `41`), each none in one case, and the two channels at body
+/// `+18c` and `+1ac` with their handle or `+6` word none in turn. Case 0
+/// has no animation block ([`dress`]).
+fn dress_pose(g: &mut Guest, case: u32) {
+    let c = case as usize % 8;
+    word(g, TAGS + 16 * 0x40 + 8, POSE_MODEL);
+    word(g, TAGS + 16 * 0x41 + 8, POSE_GRAPH);
+    word(g, DEFINITION + 0x38, if c == 1 { u32::MAX } else { 0xe140_0040 });
+    word(g, POSE_MODEL + 4, if c == 2 { u32::MAX } else { 0xe141_0041 });
+    let body = g.u32(DATA + 12 * (object(case) & 0xffff) + 8).unwrap();
+    for (off, none, quiet) in [(0x18c, [3, 7], 4), (0x1ac, [5, 7], 6)] {
+        word(g, body + off, if none.contains(&c) { u32::MAX } else { 0xe150_0000 | off });
+        g.set_u16(body + off + 6, if c == quiet { u16::MAX } else { 1 }).unwrap();
+    }
+}
+
+#[test]
+fn type_after_root_dispatch() {
+    transcripts(&points::OBJECT_TYPE_AFTER_ROOT, 13);
+}
+
+#[test]
+fn wake_leaves() {
+    for point in [
+        &points::OBJECT_WAKE,
+        &points::OBJECT_ROOT,
+        &points::OBJECT_WAKE_FOR_POST,
+        &points::OBJECT_WAKE_CHILDREN,
+    ] {
+        transcripts(point, 6);
+    }
+}
+
+#[test]
+fn early_mover_wake() {
+    transcripts(&points::OBJECT_EARLY_MOVER_WAKE, 6);
+}
+
+/// The walks in Rust as installed by default (`native_walk::TABLE`): the
+/// three walks, the per-object updates, `bd090` with the leaves it calls
+/// (`walk_table_getters` runs them over the dressed pool) and the unit and
+/// multiplayer types' callbacks (`walk_table_types`) fused, every other
+/// type callback a callout. Finalize over 24 cases, as `objects_finalize`,
+/// with its deletion events counted. Again under flush to zero and
+/// denormals as zero, outside the float environment: every walk body but
+/// `bd090` still runs, and `bd090` and the type callbacks are the lifted
+/// original's (the `float_env` refusal), resumed from at the caller's
+/// site.
+#[test]
+fn walk_table_roots() {
+    let table: &Table = &engine::sim_objects::native_walk::TABLE;
+    let outside = 0x1f80 | 0x8040;
+    assert!(!sim_objects::supported(&runtime::CpuAbi { mxcsr: outside, ..Default::default() }));
+    for point in [
+        &points::OBJECTS_PRE_PHYSICS,
+        &points::OBJECTS_POST_PHYSICS,
+        &points::OBJECT_PRE_UPDATE,
+        &points::OBJECT_POST_UPDATE,
+    ] {
+        for mxcsr in [None, Some(outside)] {
+            transcripts_in(point, 6, table, mxcsr);
+        }
+    }
+    for mxcsr in [None, Some(outside)] {
+        transcripts_in(&points::OBJECTS_FINALIZE, 24, table, mxcsr);
+    }
+}
+
+// Slice 3: function values, the imports and change colours.
+
+/// Slice 3's roots, each entered directly.
+const FUNCTION_ROOTS: &[&points::Point] = &[
+    &points::OBJECT_FUNCTION_VALUE,
+    &points::OBJECT_FUNCTION_EVALUATE,
+    &points::OBJECT_FUNCTION_IMPORT,
+    &points::BASE_OBJECT_IMPORT,
+    &points::OBJECT_CHANGE_COLORS,
+    &points::UNIT_FUNCTION_IMPORT,
+    &points::UNIT_IMPORT_ANIMATION,
+    &points::BIPED_FUNCTION_IMPORT,
+    &points::VEHICLE_FUNCTION_IMPORT,
+    &points::WEAPON_FUNCTION_IMPORT,
+    &points::PROJECTILE_FUNCTION_IMPORT,
+    &points::DEVICE_FUNCTION_IMPORT,
+    &points::MACHINE_FUNCTION_IMPORT,
+];
+
+fn function_root(root: u32) -> bool {
+    FUNCTION_ROOTS.iter().any(|p| p.base == root)
+}
+
+/// The unit's animation helper takes the unit in `eax` (the import fraction
+/// `d1210` is a typed entry, `sim_bridge::sim_units::leaves`).
+fn object_in_eax(root: u32) -> bool {
+    root == points::UNIT_IMPORT_ANIMATION.base
+}
+
+/// Guest functions slice 3's bodies call, and their `ret N`.
+const FUNCTION_CALLOUTS: &[(u32, u32)] = &[
+    (0x10aac0, 12),
+    (0x13bb90, 8),
+    (0x131c20, 0),
+    (0xb8bd0, 4),
+    (0xbff60, 4),
+    (0xbca70, 0),
+    (0xbcbb0, 0),
+    (0xbcad0, 0),
+    (0xbcb60, 0),
+    (0xbcb10, 0),
+    (0x1588b0, 4),
+    (0xc18e0, 0),
+    (0xbc970, 4),
+    (0x102070, 4),
+    (0x10cf50, 0),
+    (0x162b10, 0),
+    (0x162b70, 4),
+    (0x1c6e30, 0),
+    (0x1d3550, 4),
+    (0xf5d70, 0),
+    (0xe6fe0, 0),
+    (0xf78e0, 4),
+    (0xf78b0, 8),
+    (0x24590, 0),
+    (0xf8070, 4),
+    (0x11d580, 0),
+];
+
+/// Those that answer in `al`.
+/// The weapon update's callees that answer in `al`.
+const SLICE_9_ANSWERS_AL: &[u32] = &[0x101690, 0x105e80, 0xfdd50, 0x102540, 0x103a90, 0x106280, 0x1061c0, 0x102100, 0x1023d0];
+const FUNCTION_ANSWERS_AL: &[u32] = &[0x10aac0, 0xbc970, 0x10cf50, 0x162b10, 0x1d3550, 0xf5d70, 0xe6fe0, 0xf8070];
+
+/// Synthetic definitions: a tag table of four object definitions and a
+/// model, export records, colour blocks and colour functions.
+const TAG_TABLE: u32 = 0x0064_0000;
+const DEFS: u32 = 0x0064_1000;
+const DEF_BYTES: u32 = 0x400;
+const MODEL_TAG: u32 = 0x0064_2000;
+const EXPORT_RECORDS: u32 = 0x0064_3000;
+const COLOR_BLOCKS: u32 = 0x0064_4000;
+const COLOR_FUNCTIONS: u32 = 0x0064_5000;
+const INPUT_KINDS: u32 = 0x0064_6000;
+/// The value and active outputs a root writes.
+const VALUE_OUT: u32 = 0x0060_0f00;
+const ACTIVE_OUT: u32 = 0x0060_0f10;
+/// Synthetic names: an export every definition has, one only some have,
+/// one nothing has.
+const EXPORT_NAME: u32 = 0x0abc_0001;
+const OTHER_NAME: u32 = 0x0abc_0002;
+const UNKNOWN_NAME: u32 = 0x0abc_0003;
+
+/// Where the image keeps the function names the bodies compare: each
+/// name is the sum of the imm32s at `.0` (the `cmp reg, imm32` or
+/// `sub reg, imm32` that tests it), the sign-extended imm8s at `.1` (a
+/// `sub reg, imm8` step between two names) and `.2`. The names
+/// themselves are read from the image at run time; none is written here.
+const NAMES: &[(&[u32], &[u32], u32)] = &[
+    // bab40: one, zero.
+    (&[0xbabab], &[], 0),
+    (&[0xbabb7], &[], 0),
+    // bcc20, including the two `sub` chains and the two ranges' tops.
+    (&[0xbcc48], &[], 0),
+    (&[0xbcc67], &[], 0),
+    (&[0xbcc78], &[], 0),
+    (&[0xbcc85], &[], 0),
+    (&[0xbcc90], &[], 0),
+    (&[0xbcc9b], &[], 0),
+    (&[0xbcd13], &[], 0),
+    (&[0xbcd1a], &[], 0),
+    (&[0xbcd21], &[], 0),
+    (&[0xbcdb3], &[], 0),
+    (&[0xbcdbc], &[], 0),
+    (&[0xbcdbc, 0xbcdc7], &[], 0),
+    (&[0xbcdbc, 0xbcdc7], &[], 1),
+    (&[0xbcdfc], &[], 0),
+    (&[0xbce07], &[], 0),
+    (&[0xbce55], &[], 0),
+    (&[0xbce66], &[], 0),
+    (&[0xbce77], &[], 0),
+    (&[0xbce7e], &[], 0),
+    (&[0xbce85], &[], 0),
+    (&[0xbcf04], &[], 0),
+    (&[0xbcf12], &[], 0),
+    (&[0xbcf46], &[], 0),
+    (&[0xbcf52], &[], 0),
+    (&[0xbcf52, 0xbcf5a], &[], 0),
+    (&[0xbcf52, 0xbcf5a], &[], 1),
+    (&[0xbcf8a], &[], 0),
+    (&[0xbcf98], &[], 0),
+    // c6b90, its `sub` chain and the two names it passes to the weapon.
+    (&[0xc6bb2], &[], 0),
+    (&[0xc6bc7], &[], 0),
+    (&[0xc6bd1], &[], 0),
+    (&[0xc6bd9], &[], 0),
+    (&[0xc6be1], &[], 0),
+    (&[0xc6c31], &[], 0),
+    (&[0xc6c39], &[], 0),
+    (&[0xc6c41], &[], 0),
+    (&[0xc6cc8], &[], 0),
+    (&[0xc6cd3], &[], 0),
+    (&[0xc6cd3, 0xc6cda], &[], 0),
+    (&[0xc6cd3, 0xc6cda], &[], 1),
+    (&[0xc6d29], &[], 0),
+    (&[0xc6d31], &[], 0),
+    (&[0xc6d39], &[], 0),
+    (&[0xc6d43], &[], 0),
+    (&[0xc6d4c], &[], 0),
+    // de3b0.
+    (&[0xde3f1], &[], 0),
+    (&[0xde3fc], &[], 0),
+    (&[0xde404], &[], 0),
+    // ff5f0, its two `sub` chains.
+    (&[0xff632], &[], 0),
+    (&[0xff649], &[], 0),
+    (&[0xff655], &[], 0),
+    (&[0xff661], &[], 0),
+    (&[0xff66d], &[], 0),
+    (&[0xff7b2], &[], 0),
+    (&[0xff7c4], &[], 0),
+    (&[0xff7ce], &[], 0),
+    (&[0xff7d6], &[], 0),
+    (&[0xff7de], &[], 0),
+    (&[0xff82d], &[], 0),
+    (&[0xff835], &[], 0),
+    (&[0xff8d8], &[], 0),
+    (&[0xff8e2], &[], 0),
+    (&[0xff8ee], &[], 0),
+    (&[0xff8f6], &[], 0),
+    (&[0xff90c], &[], 0),
+    (&[0xff918], &[], 0),
+    (&[0xff955], &[], 0),
+    (&[0xff977], &[], 0),
+    (&[0xff9a1], &[], 0),
+    (&[0xff9d2], &[], 0),
+    (&[0xffa17], &[], 0),
+    (&[0xffa29], &[], 0),
+    (&[0xffa31], &[], 0),
+    (&[0xffa39], &[], 0),
+    (&[0xffa8a], &[], 0),
+    (&[0xffab3], &[], 0),
+    (&[0xffafe], &[], 0),
+    (&[0xffafe], &[0xffb0a], 0),
+    (&[0xffb37], &[], 0),
+    (&[0xffb37], &[0xffb3f], 0),
+    (&[0xffb37, 0xffb43], &[0xffb3f], 0),
+    (&[0xffba4], &[], 0),
+    (&[0xffbff], &[], 0),
+    // fbe70.
+    (&[0xfbea5], &[], 0),
+    (&[0xfbeb1], &[], 0),
+    (&[0xfbeb8], &[], 0),
+    (&[0xfbf05], &[], 0),
+    (&[0xfbf0c], &[], 0),
+    // 106d70.
+    (&[0x106dad], &[], 0),
+    (&[0x106dc4], &[], 0),
+    (&[0x106dcb], &[], 0),
+    (&[0x106dd2], &[], 0),
+    (&[0x106ec9], &[], 0),
+    (&[0x106ed4], &[], 0),
+    (&[0x106edf], &[], 0),
+    // f6d10.
+    (&[0xf6d51], &[], 0),
+    (&[0xf6d66], &[], 0),
+    (&[0xf6d78], &[], 0),
+    (&[0xf6d8a], &[], 0),
+    (&[0xf6d94], &[], 0),
+    (&[0xf6d9c], &[], 0),
+    (&[0xf6e03], &[], 0),
+    (&[0xf6e0b], &[], 0),
+    (&[0xf6e58], &[], 0),
+    (&[0xf6e66], &[], 0),
+    (&[0xf6e66], &[0xf6e6e], 0),
+    (&[0xf6eec], &[], 0),
+    (&[0xf6f59], &[], 0),
+    (&[0xf6f6b], &[], 0),
+    (&[0xf6f7d], &[], 0),
+    (&[0xf6f89], &[], 0),
+    (&[0xf7091], &[], 0),
+    (&[0xf71c2], &[], 0),
+    (&[0xf721c], &[], 0),
+    (&[0xf722e], &[], 0),
+    (&[0xf722e], &[0xf7236], 0),
+    (&[0xf7320], &[], 0),
+    (&[0xf73ea], &[], 0),
+    (&[0xf73fc], &[], 0),
+    (&[0xf740e], &[], 0),
+    (&[0xf7420], &[], 0),
+    (&[0xf7420], &[0xf7428], 0),
+    (&[0xf756c], &[], 0),
+    (&[0xf7621], &[], 0),
+    (&[0xf7633], &[], 0),
+    (&[0xf7633], &[0xf763b], 0),
+    (&[0xf7734], &[], 0),
+    (&[0xf776d], &[], 0),
+    (&[0xf777b], &[], 0),
+    (&[0xf7789], &[], 0),
+    (&[0xf7791], &[], 0),
+    (&[0xf77f8], &[], 0),
+    (&[0xf780c], &[], 0),
+    (&[0xf7816], &[], 0),
+    (&[0xf7816], &[0xf781e], 0),
+    (&[0xf7823], &[], 0),
+];
+
+fn image_name(g: &Guest, (imm32, imm8, plus): (&[u32], &[u32], u32)) -> u32 {
+    let mut name = plus;
+    for &at in imm32 {
+        name = name.wrapping_add(g.u32(at).unwrap());
+    }
+    for &at in imm8 {
+        name = name.wrapping_add(g.u8(at).unwrap() as i8 as i32 as u32);
+    }
+    name
+}
+
+/// Names a root or a record asks for: none, the synthetic ones, then
+/// every image name in turn.
+fn pick(g: &Guest, k: u32) -> u32 {
+    let synthetic = [0, EXPORT_NAME, OTHER_NAME, UNKNOWN_NAME];
+    let k = k as usize % (synthetic.len() + NAMES.len());
+    if k < synthetic.len() {
+        return synthetic[k];
+    }
+    image_name(g, NAMES[k - synthetic.len()])
+}
+
+/// How many cases a slice 3 root runs: every name twice (`pick(case / 2)`),
+/// over the six pool shapes.
+fn function_cases() -> u32 {
+    2 * (4 + NAMES.len() as u32)
+}
+
+fn f(v: f32) -> u32 {
+    v.to_bits()
+}
+
+/// Definitions, exports and colours for `case`, over the slice 1 pool.
+fn definitions(g: &mut Guest, case: u32) {
+    word(g, points::TAG_ENTRIES.base, TAG_TABLE);
+    for i in 0..4 {
+        word(g, TAG_TABLE + 16 * i + 8, DEFS + DEF_BYTES * i);
+    }
+    word(g, TAG_TABLE + 16 * 4 + 8, MODEL_TAG);
+    word(g, MODEL_TAG + 0x50, case % 4);
+    byte(g, INPUT_KINDS, 3);
+    byte(g, INPUT_KINDS + 1, 0);
+    for i in 0..4 {
+        let def = DEFS + DEF_BYTES * i;
+        // Change colours on for two of the four.
+        byte(g, def + 0x1c, (i & 1) as u8);
+        word(g, def + 0x38, 4);
+        // Zero to three exports; the second never matches `EXPORT_NAME`.
+        word(g, def + 0x64, i);
+        word(g, def + 0x68, EXPORT_RECORDS + 0x100 * i);
+        for j in 0..3 {
+            let r = EXPORT_RECORDS + 0x100 * i + 0x20 * j;
+            let k = case + j;
+            word(g, r, k & 0xf);
+            let input = pick(g, k + i);
+            word(g, r + 4, input);
+            word(g, r + 8, if j == 1 { OTHER_NAME } else { EXPORT_NAME });
+            let gate = if k % 3 == 0 { 0 } else { pick(g, k + 7) };
+            word(g, r + 0xc, gate);
+            word(g, r + 0x10, [f(0.0), f(0.5), f(-1.0)][k as usize % 3]);
+            word(g, r + 0x18, INPUT_KINDS + k % 2);
+            // A scale from another value; never the record's own name, so
+            // the evaluation ends.
+            word(g, r + 0x1c, if j != 1 && k % 4 == 1 { OTHER_NAME } else { 0 });
+        }
+        word(g, def + 0xb0, COLOR_BLOCKS + 0x100 * i);
+        for k in 0..3 {
+            let block = COLOR_BLOCKS + 0x100 * i + 0x10 * k;
+            word(g, block + 8, (case + k) % 3);
+            let functions = COLOR_FUNCTIONS + 0x100 * (3 * i + k);
+            word(g, block + 0xc, functions);
+            for m in 0..2 {
+                let rec = functions + 0x28 * m;
+                word(g, rec + 4, case + m);
+                word(g, rec + 0x20, if (case + m) % 3 == 0 { 0 } else { pick(g, case + m + 1) });
+                word(g, rec + 0x24, if (case + m + k) % 2 == 0 { EXPORT_NAME } else { pick(g, case + k) });
+            }
+        }
+    }
+    for slot in 0..SLOTS {
+        let body = RECORDS + BODY * slot;
+        word(g, body, (slot + case) % 4);
+        // Children (slots 6 and 7 under 2 in cases 3 to 5) take their
+        // parent's value for a name they lack.
+        if slot == 6 || slot == 7 {
+            word(g, body + 4, 1 << 26);
+        }
+        // The scripted override for some.
+        let c1 = g.u8(body + 0xc1).unwrap();
+        byte(g, body + 0xc1, c1 | u8::from(slot % 7 == 3) << 1);
+        // Up to two change colours, after a base RGB per colour.
+        g.set_u16(body + 0x124, (24 * ((slot + case) % 3)) as u16).unwrap();
+        g.set_u16(body + 0x126, 0x160).unwrap();
+        for c in 0..6u32 {
+            word(g, body + 0x160 + 4 * c, [f(0.25), f(1.5), f(-0.5)][((c + slot) % 3) as usize]);
+        }
+        // Vitality and shields, some out of range.
+        for (n, off) in [0xec, 0xf0, 0xf4, 0xf8].into_iter().enumerate() {
+            word(g, body + off, [f(-1.0), f(0.0), f(0.375), f(2.5), f(1.0)][(n + (slot + case) as usize) % 5]);
+        }
+        byte(g, body + 0xb1, (slot + case) as u8);
+        byte(g, body + 0x10a, (slot * 3 + case) as u8);
+    }
+}
+
+/// Arguments for slice 3's roots: the name, the outputs, and the record
+/// for the export evaluator.
+fn function_entry(g: &mut Guest, cpu: &mut Cpu, root: u32, case: u32) {
+    if root == points::OBJECT_FUNCTION_VALUE.base && case == function_cases() {
+        // The last two records match after a long run of misses. The plain
+        // interpreter and every mixed frame must reach both in order.
+        const LONG_TABLE: u32 = 0x0070_0000;
+        const ROWS: u32 = 513;
+        let body = RECORDS + 2 * BODY;
+        word(g, STACK + 4, handle(2));
+        word(g, STACK + 8, EXPORT_NAME);
+        word(g, STACK + 12, VALUE_OUT);
+        word(g, body, 0);
+        byte(g, body + 0xaa, 0);
+        g.set_u16(body + 0xc0, 0).unwrap();
+        // Empty ancestry so the import passes the name to the exports.
+        word(g, 0x0046_8630, DEFS + 0x300);
+        word(g, DEFS + 0x384, 0);
+        word(g, DEFS + 0x64, ROWS);
+        word(g, DEFS + 0x68, LONG_TABLE);
+        for i in 0..ROWS {
+            let row = LONG_TABLE + i * 32;
+            word(g, row + 8, if i >= ROWS - 2 { EXPORT_NAME } else { OTHER_NAME });
+            word(g, row + 0x18, INPUT_KINDS + 1);
+        }
+        return;
+    }
+    let name = pick(g, case / 2);
+    word(g, VALUE_OUT, 0xdead_beef);
+    word(g, ACTIVE_OUT, 0xdead_beef);
+    if object_in_eax(root) {
+        cpu.gpr[0] = object(case);
+        return;
+    }
+    if root == points::OBJECT_CHANGE_COLORS.base {
+        return;
+    }
+    if root == points::OBJECT_FUNCTION_EVALUATE.base {
+        // A record of the object's definition, the value out.
+        let def = (object(case) as u16 as u32 + case) % 4;
+        cpu.gpr[0] = EXPORT_RECORDS + 0x100 * def + 0x20 * (case % 3);
+        word(g, STACK + 8, VALUE_OUT);
+        return;
+    }
+    word(g, STACK + 8, if root == points::OBJECT_FUNCTION_VALUE.base && case % 3 == 0 { EXPORT_NAME } else { name });
+    if root == points::OBJECT_FUNCTION_IMPORT.base {
+        cpu.gpr[3] = VALUE_OUT;
+        cpu.gpr[7] = ACTIVE_OUT;
+        return;
+    }
+    word(g, STACK + 12, VALUE_OUT);
+    word(g, STACK + 16, ACTIVE_OUT);
+}
+
+#[test]
+fn function_value() {
+    transcripts(&points::OBJECT_FUNCTION_VALUE, function_cases() + 1);
+}
+
+#[test]
+fn function_evaluate() {
+    transcripts(&points::OBJECT_FUNCTION_EVALUATE, function_cases());
+}
+
+#[test]
+fn function_import_dispatch() {
+    transcripts(&points::OBJECT_FUNCTION_IMPORT, function_cases());
+}
+
+#[test]
+fn base_object_import() {
+    transcripts(&points::BASE_OBJECT_IMPORT, function_cases());
+}
+
+#[test]
+fn change_colors() {
+    transcripts(&points::OBJECT_CHANGE_COLORS, function_cases());
+}
+
+#[test]
+fn type_imports() {
+    for point in [
+        &points::UNIT_FUNCTION_IMPORT,
+        &points::UNIT_IMPORT_ANIMATION,
+        &points::BIPED_FUNCTION_IMPORT,
+        &points::VEHICLE_FUNCTION_IMPORT,
+        &points::WEAPON_FUNCTION_IMPORT,
+        &points::PROJECTILE_FUNCTION_IMPORT,
+        &points::DEVICE_FUNCTION_IMPORT,
+        &points::MACHINE_FUNCTION_IMPORT,
+    ] {
+        transcripts(point, function_cases());
+    }
+}
+
+/// The harness on its own: a run is deterministic, and a changed callee
+/// answer shows up as a different transcript, so equal transcripts mean
+/// something.
+#[test]
+fn the_harness_sees_a_difference() {
+    let Some((image, ram)) = image() else { return };
+    let root = points::OBJECTS_FINALIZE.base;
+    let mut code = image.original();
+    code.prime(root);
+    for body in sim_objects::TABLE.bodies() {
+        code.prime(body.point.base);
+    }
+    let mut h = Harness { code: &mut code, table: &*sim_objects::TABLE, root, case: 1 };
+    let (cpu, g) = start(ram, root, 1);
+    let a = h.run(cpu, g, &|_| false);
+    let (cpu, g) = start(ram, root, 1);
+    let b = h.run(cpu, g, &|_| false);
+    check("finalize twice", &a, &b);
+    assert!(!a.callouts.is_empty(), "finalize makes callouts");
+    // The same pool with live slot 5 marked for deletion: finalize's
+    // pass B deletes it, two more callouts.
+    let (cpu, mut g) = start(ram, root, 1);
+    let flags = g.u8(DATA + 12 * 5 + 2).unwrap();
+    assert_eq!(flags & 0x10, 0);
+    g.set_u8(DATA + 12 * 5 + 2, flags | 0x10).unwrap();
+    let c = h.run(cpu, g, &|_| false);
+    assert!(
+        a.callouts != c.callouts || a.end != c.end,
+        "a different pool gave the same transcript"
+    );
+}
+
+// Slice 11: the small type updates (item, scenery, device, machine,
+// crate, creature, projectile). Their roots run over the same pool,
+// dressed per case with a definition, a game-time record and the fields
+// each update branches on; with the full body table, so the dispatchers
+// and walks above reach them too.
+
+/// Every guest function a slice 11 body calls, with the bytes its `ret`
+/// pops (docs/engine/sim-objects/object-update.md, "Slice 11 bodies").
+const SLICE_11_CALLEES: &[(u32, u32)] = &[
+    // Item `10b4d0` (the typed lookup `badc0` is a body).
+    (0x184000, 0),
+    // `b8bd0` (`ret 4`) is in `FUNCTION_CALLOUTS`.
+    (0x142570, 4),
+    (0x10d710, 8),
+    (0x10cf80, 8),
+    (0x10d5f0, 0),
+    (0xbc190, 0),
+    (0xb9dd0, 0),
+    (0xd6660, 4),
+    (0xba300, 0),
+    (0xd6c80, 8),
+    (0x176780, 16),
+    (0xb8540, 4),
+    (0x16eb20, 4),
+    (0x10b850, 4),
+    // Scenery `10a2f0`, the typed entry's: a callout here.
+    (0x10a2f0, 4),
+    (0x1cb710, 20),
+    (0x1daea0, 4),
+    // Crate `11bce0`.
+    (0x1d24a0, 8),
+    // Machine `1152e0`, the typed entry's: a callout here.
+    (0x1152e0, 4),
+    // Projectile `f8de0`.
+    (0x109a00, 12),
+    (0xf8eb0, 8),
+    // Device `106790`, the typed entry's: a callout here.
+    (0x106790, 4),
+    // Machine `1152e0` and device `106790`.
+    (0x1c6620, 4),
+    (0x1c6920, 16),
+    (0xb58c0, 8),
+    (0x107520, 4),
+    (0xb8d30, 12),
+    (0xb9fc0, 0),
+    (0x1071e0, 8),
+    (0xbd020, 4),
+    (0x115b10, 4),
+    (0x115c70, 0),
+    (0x107cc0, 12),
+    (0x107980, 0),
+    (0x11eed0, 20),
+    (0xb6760, 0),
+    // Creature `118700` and `118b80`.
+    (0x118f90, 0),
+    (0x119380, 8),
+    (0x1197b0, 4),
+    (0xba1d0, 4),
+    (0x1e5bb0, 84),
+    (0x1e6360, 8),
+    (0x1e5af0, 4),
+    (0x1e6120, 16),
+    (0x1e55d0, 8),
+    (0x119bc0, 0),
+    (0x1c4b00, 8),
+    (0x119500, 4),
+    (0x1195c0, 0),
+    (0x119c10, 4),
+    (0x11a140, 0),
+    (0xd6bc0, 4),
+    (0x1ec500, 0),
+    (0x118b10, 0),
+    (0x1d1c10, 0),
+    (0x1e68a0, 40),
+    (0x1e5a60, 0),
+];
+
+/// The synthetic definition every pool object points at (tag index 0),
+/// the game-time record, and `115a40`'s cluster tables and arguments.
+const TAGS: u32 = 0x0064_0000;
+const DEFINITION: u32 = 0x0064_1000;
+const TIME: u32 = 0x0064_2000;
+const STRUCTURE: u32 = 0x0064_3000;
+const CLUSTER_LIST: u32 = 0x0064_3400;
+const CLUSTER_INDICES: u32 = 0x0064_3800;
+const CLUSTER_RECORDS: u32 = 0x0064_4000;
+const VISIBLE: u32 = 0x0064_5000;
+const ANSWER: u32 = 0x0064_5100;
+/// Holds the structure the machine's cluster test reads (`+60` the
+/// records, `+220` the index list).
+const STRUCTURE_GLOBAL: u32 = 0x004e_0348;
+/// Where the stubs' `eax` answers point (`answer`): `0x6e1000` plus a
+/// byte.
+const ANSWERS: u32 = 0x006e_1000;
+
+fn f32w(g: &mut Guest, a: u32, v: f32) {
+    word(g, a, v.to_bits());
+}
+
+/// The fields the slice 11 updates branch on, varied by `case`, on the
+/// object a root is called on and its definition.
+fn dress(g: &mut Guest, case: u32) {
+    word(g, points::TAG_ENTRIES.base, TAGS);
+    word(g, TAGS + 8, DEFINITION);
+    word(g, points::GAME_TIME.base, TIME);
+    g.set_u16(TIME + 2, 30).unwrap();
+    f32w(g, TIME + 4, 1.0 / 30.0);
+    word(g, TIME + 8, 0x1000 + case);
+    // Definition: item `+bc` bit 2, `+104` positive or not, `+110` an
+    // effect or none, `+128`; creature `+d4` bits 3 and 4.
+    word(g, DEFINITION + 0xbc, if case % 3 == 2 { 4 } else { 0 });
+    word(g, DEFINITION + 0x104, [0, 1, 0, 2, 0, 3][case as usize % 6]);
+    word(g, DEFINITION + 0x110, if case % 2 == 0 { u32::MAX } else { 0x00e3_0001 });
+    word(g, DEFINITION + 0x128, 0x00e4_0002);
+    word(g, DEFINITION + 0xd4, [0, 8, 0x10, 0x18][case as usize % 4]);
+
+    let body = g.u32(DATA + 12 * (object(case) & 0xffff) + 8).unwrap();
+    // In the world (body `+04` bit 8) for most cases.
+    word(g, body + 4, if case == 4 { 0 } else { 1 << 8 });
+    // Woken by an early mover (`+c1` bit 0), crate component flag (`+c0`
+    // bit 12), and a physics component for some.
+    byte(g, body + 0xc1, [0, 1, 0x11, 0x10, 1, 0x11][case as usize % 6]);
+    word(g, body + 0xb4, if case % 2 == 1 { case } else { u32::MAX });
+    // Velocity and its damping.
+    for (i, v) in [1.5f32, -0.25, 3.0].into_iter().enumerate() {
+        f32w(g, body + 0x88 + 4 * i as u32, v * (case + 1) as f32);
+        f32w(g, body + 0x94 + 4 * i as u32, v);
+    }
+    // Type flags `+12c` (item bits 4 to 6, projectile bits 14 and 15,
+    // creature bits 5 and 7), the item timer `+12e`, the creature
+    // counters `+130`, `+131`.
+    word(g, body + 0x12c, [0x10, 0x20, 0x40, 0x4000, 0x8030, 0xc060][case as usize % 6]);
+    g.set_u16(body + 0x12e, [0, 1, 5, 1, 0, 2][case as usize % 6]).unwrap();
+    byte(g, body + 0x130, [0, 3, 0xfe, 1, 0, 9][case as usize % 6]);
+    byte(g, body + 0x131, [0xfe, 0, 2, 7, 0, 1][case as usize % 6]);
+    word(g, body + 0x13c, if case % 3 == 1 { handle(3) } else { u32::MAX });
+    // Scenery: an animation block at `+180` in cases 1 to 5, its state
+    // `+68`, tag `+0` and word `+6` none in turn.
+    g.set_u16(body + 0x12a, if case == 0 { u16::MAX } else { 0x180 }).unwrap();
+    let block = body + 0x180;
+    word(g, block, if case == 2 { u32::MAX } else { 0 });
+    word(g, block + 4, 0x00e5_0003);
+    g.set_u16(block + 6, if case == 3 { u16::MAX } else { 1 }).unwrap();
+    word(g, block + 0x68, if case == 1 { u32::MAX } else { 0 });
+    // `115a40`: a range of entries at `+1da`/`+1dc`, each two cluster
+    // indices; the visible-cluster bits; the answer byte.
+    g.set_u16(body + 0x1da, 1).unwrap();
+    g.set_u16(body + 0x1dc, [0, 1, 2, 3, 2, 1][case as usize % 6]).unwrap();
+    word(g, STRUCTURE_GLOBAL, STRUCTURE);
+    word(g, STRUCTURE + 0x220, CLUSTER_LIST);
+    word(g, CLUSTER_LIST + 0xc, CLUSTER_INDICES);
+    word(g, STRUCTURE + 0x60, CLUSTER_RECORDS);
+    for i in 0..4u32 {
+        g.set_u16(CLUSTER_INDICES + 2 * i, (3 - i) as u16).unwrap();
+        g.set_u16(CLUSTER_RECORDS + 0x24 * i, (7 * i + case) as u16).unwrap();
+        g.set_u16(CLUSTER_RECORDS + 0x24 * i + 2, (40 + i) as u16).unwrap();
+    }
+    word(g, VISIBLE, [0, 1 << 4, 1 << 9, 0, 1 << 2, 0][case as usize % 6]);
+    word(g, VISIBLE + 4, if case == 5 { 1 << 9 } else { 0 });
+    byte(g, ANSWER, 0);
+    word(g, STACK + 8, VISIBLE);
+    word(g, STACK + 12, ANSWER);
+    // A record a stub answer points at: its `+14` word above 1 in odd
+    // cases (the scenery's lookup then wakes it for the post walk).
+    let fill = if case % 2 == 1 { 2 } else { 0 };
+    g.write_bytes(ANSWERS, &[fill; 0x120], 1).unwrap();
+}
+
+/// [`transcripts`] over a [`dress`]ed pool.
+fn dressed(point: &points::Point, cases: u32) {
+    let Some((image, ram)) = image() else { return };
+    let table: &Table = &*sim_objects::TABLE;
+    let mut code = image.original();
+    code.prime(point.base);
+    for body in table.bodies() {
+        code.prime(body.point.base);
+    }
+    assert!(code.insn(point.base).is_some(), "{}", point.name);
+    assert!(table.owns(point.base), "{} is a body", point.name);
+    FLOATS.with(|x| x.set(floats(point.base)));
+    let mut h = Harness { code: &mut code, table, root: point.base, case: 0 };
+    for case in 0..cases {
+        h.case = case;
+        let fresh = || {
+            let (cpu, mut g) = start(ram, point.base, case);
+            dress(&mut g, case);
+            (cpu, g)
+        };
+        let (cpu, g) = fresh();
+        let reference = h.run(cpu, g, &|_| false);
+        let (cpu, g) = fresh();
+        let fused = h.run(cpu, g, &|_| true);
+        check(&format!("{} case {case} fused", point.name), &reference, &fused);
+        for (k, &pc) in reference.resumes.iter().enumerate() {
+            if table.at(pc).is_none() {
+                continue;
+            }
+            let (cpu, g) = fresh();
+            let into = h.run(cpu, g, &|i| i >= k);
+            check(&format!("{} case {case} lifted then Rust at {k} ({pc:#x})", point.name), &reference, &into);
+            let (cpu, g) = fresh();
+            let out = h.run(cpu, g, &|i| i < k);
+            check(&format!("{} case {case} Rust then lifted at {k} ({pc:#x})", point.name), &reference, &out);
+        }
+    }
+}
+
+fn projectile_update() {
+    dressed(&points::PROJECTILE_UPDATE, 6);
+}
+
+#[test]
+fn crate_update() {
+    dressed(&points::CRATE_UPDATE, 6);
+}
+
+/// The dispatcher reaches each slice 11 body by its type's slot: every
+/// type, over the dressed pool.
+#[test]
+fn type_update_dispatch_reaches_the_small_types() {
+    dressed(&points::OBJECT_TYPE_UPDATE, 13);
+    dressed(&points::OBJECT_TYPE_POST_UPDATE, 13);
+}
+
+// Slice 11, the projectile step `f8eb0`: entered directly over a pool
+// dressed for it, and through the projectile update, which fuses it.
+
+/// Every guest function the projectile step calls that no table above
+/// lists, with the bytes its `ret` pops (`1e9700` through its tail jump
+/// to `1e96a0`).
+const STEP_CALLEES: &[(u32, u32)] = &[
+    (0xfd410, 0),
+    (0x17c880, 0),
+    (0x16ba40, 0),
+    (0xfd460, 4),
+    (0x17bbd0, 8),
+    (0x1e9700, 4),
+    (0xf87f0, 4),
+    (0x30bf0, 0),
+    (0xb75a0, 12),
+    (0xfaa30, 0),
+    (0xfc030, 4),
+    (0x1ca9f0, 8),
+    (0xfaa60, 20),
+    (0x1ca690, 20),
+    (0x1897c0, 16),
+    (0x11d000, 0),
+    (0xb7740, 4),
+    (0xb9b90, 4),
+    (0xb9d20, 0),
+    (0xb8b70, 0),
+    (0xfc330, 12),
+];
+
+/// The collision `fc030 (object: ecx, ..., record: stack 0)` fills the
+/// record the step reads after a hit; its stub writes the fraction of
+/// the move made (`+4`), which scales the time left: all of it, which
+/// ends the sub-step loop, in half the cases; half of it, or none (the
+/// loop runs on until a miss or its tenth hit), in the rest.
+fn step_answer(cpu: &mut Cpu, g: &mut Guest, at_call: &[u32; 8], target: u32, case: u32) {
+    if target == 0xfc030 && cpu.gpr[0] & 0xff == 1 {
+        let record = g.u32(at_call[4] + 4).unwrap();
+        f32w(g, record + 4, [1.0, 0.5, 1.0, 0.0][case as usize % 4]);
+    }
+}
+
+/// The gravity the step reads through `[51e9c4]`.
+const STEP_GRAVITY: u32 = 0x0064_5200;
+const GRAVITY_OWNER: u32 = 0x0051_e9c4;
+
+/// The fields the projectile step branches on, on the object a root is
+/// called on and its definition, over a [`dress`]ed pool: the flags that
+/// skip the attachment, the loop and the drag; the state word `+130`;
+/// a target to home on or none; the arming and age timers; the spin; the
+/// definition's kind word, its orientation and homing flags, drag,
+/// gravity scales and the flyby sound.
+fn dress_step(g: &mut Guest, case: u32) {
+    let k = case as usize;
+    let body = g.u32(DATA + 12 * (object(case) & 0xffff) + 8).unwrap();
+    word(g, GRAVITY_OWNER, STEP_GRAVITY);
+    f32w(g, STEP_GRAVITY, 4.5);
+    word(g, body + 0x12c, [0x0, 0x2, 0x101, 0x20, 0x8, 0x4000, 0x1, 0x102][k % 8]);
+    byte(g, body + 0xc1, u8::from(k % 8 == 4));
+    g.set_u16(body + 0x130, [0, 0, 1, 0, 2, 1, 0, 2][k % 8]).unwrap();
+    word(g, body + 0x4, (1 << 8) | (u32::from(k % 2 == 1) << 3));
+    word(g, body + 0x144, if k % 3 == 0 { u32::MAX } else { handle(3) });
+    word(g, body + 0x14c, 0);
+    for (off, v) in [
+        (0x158, 0.25f32),
+        (0x15c, 0.5),
+        (0x160, [0.25, 2.0][k % 2]),
+        (0x164, [0.0, 0.125][(k / 2) % 2]),
+        (0x168, 3.0),
+        (0x16c, 0.75),
+        (0x170, [1.0, 10.0][(k / 2) % 2]),
+        (0x174, 0.5),
+        (0x178, -0.25),
+        (0x17c, 0.75),
+        (0x180, 0.125),
+        (0x184, 0.875),
+        (0x18c, [0.0, 0.5][k % 2]),
+        (0x190, 1.5),
+        (0x194, 2.0),
+    ] {
+        f32w(g, body + off, v);
+    }
+    g.set_u16(body + 0x1aa, 7).unwrap();
+    word(g, body + 0xc4, 0x00e6_0004);
+    for (i, v) in [1.0f32, 2.0, 3.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0].into_iter().enumerate() {
+        f32w(g, body + 0x64 + 4 * i as u32, v);
+    }
+    word(g, DEFINITION + 0xbc, [0x1, 0x0, 0x101, 0x40, 0x1, 0x141][k % 6]);
+    g.set_u16(DEFINITION + 0xc0, (k % 4) as u16).unwrap();
+    g.set_u16(DEFINITION + 0xc2, 3).unwrap();
+    word(g, DEFINITION + 0x13c, if k % 2 == 0 { u32::MAX } else { 0x00e7_0005 });
+    for (off, v) in [
+        (0xd8, [0.0f32, 0.5][k % 2]),
+        (0xe0, [0.0, 5.0, 2.0][k % 3]),
+        (0x164, 1.0),
+        (0x170, 0.5),
+        (0x17c, [0.0, 0.25][(k / 3) % 2]),
+        (0x180, 1.0),
+        (0x18c, 0.5),
+        (0x194, 0.25),
+    ] {
+        f32w(g, DEFINITION + off, v);
+    }
+}
+
+/// [`dressed`] with [`dress_step`] on top.
+fn dressed_step(point: &points::Point, cases: u32) {
+    dressed_with(point, cases, dress_step);
+}
+
+/// [`dressed`] with `extra` dressing the pool further.
+fn dressed_with(point: &points::Point, cases: u32, extra: fn(&mut Guest, u32)) {
+    dressed_with_in(point, cases, extra, &sim_objects::TABLE, None);
+}
+
+/// [`dressed_with`] with `table`'s bodies fused and every other callee a
+/// callout, every run starting with `mxcsr` when given.
+fn dressed_with_in(point: &points::Point, cases: u32, extra: fn(&mut Guest, u32), table: &Table, mxcsr: Option<u32>) {
+    let Some((image, ram)) = image() else { return };
+    let mut code = image.original();
+    code.prime(point.base);
+    for body in table.bodies() {
+        code.prime(body.point.base);
+    }
+    assert!(table.owns(point.base), "{} is a body", point.name);
+    FLOATS.with(|x| x.set(floats(point.base)));
+    let mut h = Harness { code: &mut code, table, root: point.base, case: 0 };
+    for case in 0..cases {
+        h.case = case;
+        let fresh = || {
+            let (mut cpu, mut g) = start(ram, point.base, case);
+            dress(&mut g, case);
+            extra(&mut g, case);
+            if let Some(mxcsr) = mxcsr {
+                cpu.mxcsr = mxcsr;
+            }
+            (cpu, g)
+        };
+        let (cpu, g) = fresh();
+        let reference = h.run(cpu, g, &|_| false);
+        let (cpu, g) = fresh();
+        let fused = h.run(cpu, g, &|_| true);
+        check(&format!("{} case {case} fused", point.name), &reference, &fused);
+        for (k, &pc) in reference.resumes.iter().enumerate() {
+            if table.at(pc).is_none() {
+                continue;
+            }
+            let (cpu, g) = fresh();
+            let into = h.run(cpu, g, &|i| i >= k);
+            check(&format!("{} case {case} lifted then Rust at {k} ({pc:#x})", point.name), &reference, &into);
+            let (cpu, g) = fresh();
+            let out = h.run(cpu, g, &|i| i < k);
+            check(&format!("{} case {case} Rust then lifted at {k} ({pc:#x})", point.name), &reference, &out);
+        }
+    }
+}
+
+// Slice 4: the post-update shell (`bc5e0`, `bd090`, `bdef0`, `bef30`,
+// `be1d0`) and the transform setters and getters (`b7430`, `b7740`,
+// `b9dd0`, `b9fc0`, `ba1d0`). Their roots run over the pool dressed with
+// a definition, node matrices on every body, a physics component, an
+// attachment block and the vectors and outputs the setters and getters
+// take; the walks and `bc820` reach the shell bodies through the table.
+
+/// Every guest function a slice 4 body calls that no earlier table names,
+/// with the bytes its `ret` pops (docs/engine/sim-objects/object-update.md, "Slice 4
+/// bodies").
+const SLICE_4_CALLEES: &[(u32, u32)] = &[
+    // `bdef0`.
+    (0x1d44f0, 12),
+    (0xb87b0, 4),
+    (0xb8600, 8),
+    // `bef30`.
+    (0xb9ce0, 0),
+    (0xc3220, 0),
+    (0xc2d00, 4),
+    (0xc1720, 12),
+    // `be1d0`.
+    (0xb8c00, 4),
+    (0x109140, 8),
+    // `bc5e0` (`1d1c10` is in `SLICE_11_CALLEES`), `ba1d0`.
+    (0x1d1ca0, 0),
+    (0x1d4360, 4),
+    (0xb91d0, 0),
+    (0x1d09d0, 0),
+    (0x1d0ad0, 0),
+    (0x1d96d0, 0),
+    // `b7430` (`b58c0` and `bd020` are in `SLICE_11_CALLEES`).
+    (0x1c4a80, 8),
+    // `bd090` (`1d3920` and `b8bd0` are named above).
+    (0xe1670, 0),
+    (0x16d940, 8),
+    (0xbf5a0, 0),
+    (0xbfc90, 0),
+    (0xbff10, 0),
+    (0xbfe80, 0),
+    (0xbfed0, 0),
+    (0xbdb60, 12),
+    (0xbfe20, 0),
+    (0xb6780, 0),
+    (0x1c6440, 0),
+    (0xa98b0, 0),
+    (0xa9940, 0),
+];
+
+/// The component's velocity leaves `1d09d0` and `1d0ad0` that `bc5e0`
+/// calls, `(component: edx, index: eax, out: ecx)`: they fill the vector
+/// at `out` and return with `ecx` still pointing at it, which `bc5e0`
+/// then hands to `b7740` as the angular velocity. Their stubs keep `ecx`
+/// and write a vector varied by the call and the case.
+fn slice_4_answer(cpu: &mut Cpu, g: &mut Guest, at_call: &[u32; 8], target: u32, n: usize, case: u32) {
+    if matches!(target, 0x1d09d0 | 0x1d0ad0) {
+        let out = at_call[1];
+        cpu.gpr[1] = out;
+        let k = (n as u32 + case) as f32;
+        vec3(g, out, [0.25 * k, -0.5, if target == 0x1d09d0 { 1.0 } else { 0.125 }]);
+    }
+}
+
+/// Where the slice 4 roots' synthetic tags, vectors and outputs live.
+const SHELL_MODEL: u32 = 0x0066_0000;
+const SHELL_RENDER: u32 = 0x0066_0400;
+const SHELL_NODES: u32 = 0x0066_0800;
+const SHELL_VECTORS: u32 = 0x0066_1000;
+const SHELL_OUT: u32 = 0x0066_1100;
+/// Body offsets of the attachment records and the node matrices.
+const SHELL_ATTACHMENTS: u32 = 0x1a0;
+const SHELL_MATRICES: u32 = 0x1c0;
+const NONE: u32 = u32::MAX;
+
+/// A node matrix at `at`: scale, an axis-aligned basis, a translation.
+fn matrix(g: &mut Guest, at: u32, scale: f32, t: [f32; 3]) {
+    let rows = [scale, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, t[0], t[1], t[2]];
+    for (i, v) in rows.into_iter().enumerate() {
+        f32w(g, at + 4 * i as u32, v);
+    }
+}
+
+/// The fields the slice 4 bodies read, varied by `case`, on every body of
+/// the pool (so parents, children and the object a root is called on all
+/// have them) and on one definition, model and render model.
+fn shell_dress(g: &mut Guest, case: u32) {
+    let c = case as usize;
+    word(g, points::TAG_ENTRIES.base, TAGS);
+    word(g, TAGS + 8, DEFINITION);
+    word(g, TAGS + 16 + 8, SHELL_MODEL);
+    word(g, TAGS + 32 + 8, SHELL_RENDER);
+    // Definition: its type byte (scenery, or biped in case 5), flags
+    // (bit 12 picks the second sphere), radius, offset, second sphere,
+    // and a model in some cases.
+    byte(g, DEFINITION, if case == 5 { 0 } else { 6 });
+    g.set_u16(DEFINITION + 2, if case % 2 == 1 { 0x1000 } else { 0 }).unwrap();
+    f32w(g, DEFINITION + 4, 0.75);
+    for (i, v) in [0.5f32, -0.25, 1.0].into_iter().enumerate() {
+        let v = if case == 0 { 0.0 } else { v };
+        f32w(g, DEFINITION + 8 + 4 * i as u32, v);
+        f32w(g, DEFINITION + 0x24 + 4 * i as u32, v * 0.5);
+    }
+    f32w(g, DEFINITION + 0x20, [0.0, 1.5, -1.0][c % 3]);
+    word(g, DEFINITION + 0x38, if case % 3 == 2 { 0x0001_0001 } else { NONE });
+    // Model: the render model (tag 2) and a second reference that is
+    // none in even cases; render model: one node.
+    word(g, SHELL_MODEL + 4, 0x0002_0002);
+    word(g, SHELL_MODEL + 0x14, if case % 2 == 0 { NONE } else { 0x0003_0003 });
+    word(g, SHELL_RENDER + 0x48, 1);
+    word(g, SHELL_RENDER + 0x4c, SHELL_NODES);
+    // Vectors the setters take: a position inside the world, one far
+    // outside it, a basis and velocities.
+    for (i, v) in [1.0f32, 2.0, 3.0, 1.0e9, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.25, -0.5, 0.125]
+        .into_iter()
+        .enumerate()
+    {
+        f32w(g, SHELL_VECTORS + 4 * i as u32, v);
+    }
+    for slot in 0..SLOTS {
+        let body = g.u32(DATA + 12 * slot + 8).unwrap();
+        let k = (slot + case) as usize;
+        // Flags: in the partition (bit 8), attachments (bit 4), lights
+        // (bit 6), and bit 0 for a few.
+        word(g, body + 4, [0x150, 0x100, 0x010, 0x140, 0x001, 0x110][k % 6]);
+        f32w(g, body + 0xa0, [1.0, 2.0, 0.5][k % 3]);
+        for (i, v) in [3.0f32, 4.0, 5.0].into_iter().enumerate() {
+            let at = 4 * i as u32;
+            f32w(g, body + 0x30 + at, v);
+            f32w(g, body + 0x64 + at, v + 1.0);
+            f32w(g, body + 0x88 + at, v * 0.5);
+            f32w(g, body + 0x94 + at, -v);
+        }
+        for (off, v) in [(0x70, [1.0f32, 0.0, 0.0]), (0x7c, [0.0, 0.0, 1.0])] {
+            for (i, x) in v.into_iter().enumerate() {
+                f32w(g, body + off + 4 * i as u32, x);
+            }
+        }
+        // The registered sphere: in case 0 the one the bounds compute
+        // (definition offset zero, scale 1, the matrix translation), so
+        // nothing moved; elsewhere a stale one.
+        let t = [10.0 + slot as f32, 20.0, 30.0 - case as f32];
+        let scale = if case == 0 || k % 3 == 0 { 1.0 } else { 2.0 };
+        for (i, v) in t.into_iter().enumerate() {
+            f32w(g, body + 0x40 + 4 * i as u32, if case == 0 { v } else { v + 7.0 });
+        }
+        f32w(g, body + 0x4c, if case == 0 { 0.75 * [1.0, 2.0, 0.5][k % 3] } else { 9.0 });
+        g.set_u16(body + 0x114, 0x34).unwrap();
+        g.set_u16(body + 0x116, SHELL_MATRICES as u16).unwrap();
+        matrix(g, body + SHELL_MATRICES, scale, t);
+        byte(g, body + 0x18, 0);
+        // A physics component for odd slots: active (`+c0` bit 6, and
+        // bit 11 in some), the rigid body index and count, its flags.
+        let c0 = g.u8(body + 0xc0).unwrap();
+        if slot % 2 == 1 {
+            word(g, body + 0xb4, slot);
+            byte(g, body + 0xc0, c0 | 0x40);
+            byte(g, body + 0xc1, if k % 4 == 1 { 0x08 } else { 0x09 });
+            let record = COMPONENTS + 0x100 + 0xa0 * slot;
+            word(g, record + 4, [0, 0x1_0000, 0x100, 0x2, 0x8000, 0x1_0002][k % 6]);
+            byte(g, record + 0x18, if k % 5 == 4 { 0xff } else { 0 });
+            word(g, record + 0x74, if k % 7 == 6 { 0 } else { 1 });
+        } else {
+            byte(g, body + 0xc1, u8::from(k % 3 == 0));
+        }
+        // A replication entity for some.
+        word(g, body + 0xd4, if k % 3 == 1 { NONE } else { 0x00e7_0000 | slot });
+        // Two attachment records: a light, then an empty one.
+        g.set_u16(body + 0x11c, 2 << 3).unwrap();
+        g.set_u16(body + 0x11e, SHELL_ATTACHMENTS as u16).unwrap();
+        byte(g, body + SHELL_ATTACHMENTS, if k % 4 == 3 { 1 } else { 0 });
+        word(g, body + SHELL_ATTACHMENTS + 4, 0x00e8_0000 | slot);
+        byte(g, body + SHELL_ATTACHMENTS + 8, 0);
+        word(g, body + SHELL_ATTACHMENTS + 12, NONE);
+    }
+}
+
+/// The leaves `bd090` calls (`engine::sim_objects::getters`), each a root
+/// of its own over the shell's pool.
+const GETTERS: &[&points::Point] = &[
+    &points::OBJECT_NODE_MATRIX,
+    &points::OBJECT_HAS_ANIMATION,
+    &points::OBJECT_ATTACHED,
+    &points::NODE_MASK_EMPTY,
+    &points::NODE_MASK_INVERT,
+    &points::NODE_MASK_TRIM,
+    &points::NODE_MASK_SET,
+    &points::ANIMATION_VALID,
+];
+
+fn getter_root(root: u32) -> bool {
+    GETTERS.iter().any(|p| p.base == root)
+}
+
+/// The cases the getter roots run: enough for `bfed0`'s counts.
+const GETTER_CASES: u32 = 12;
+
+/// The registers, stack and memory a getter root is called with, varied by
+/// `case`: object handles live and none, nodes either side of zero, masks
+/// empty, full and with one word set, bit counts across word edges, and
+/// records with each field none in turn. Registers the leaf does not read
+/// hold the harness's garbage, and the high bytes of `ecx` and `edx` are
+/// set where the leaf reads only `cl` or `dl`.
+fn getter_arguments(g: &mut Guest, cpu: &mut Cpu, root: u32, case: u32) {
+    let object = object(case);
+    let body = g.u32(DATA + 12 * (object & 0xffff) + 8).unwrap();
+    let mask = SHELL_OUT;
+    // Words of a mask, seeded from the case.
+    fn seed(g: &mut Guest, mask: u32, f: &dyn Fn(u32) -> u32) {
+        for i in 0..8 {
+            word(g, mask + 4 * i, f(i));
+        }
+    }
+    match root {
+        r if r == points::OBJECT_NODE_MATRIX.base => {
+            cpu.gpr[0] = object;
+            word(g, STACK + 4, 0xabcd_0000 | [0, 1, 3, 0xffff, 0x7fff, 2, 0x8000, 5][case as usize % 8]);
+        }
+        r if r == points::OBJECT_HAS_ANIMATION.base => {
+            cpu.gpr[0] = object;
+            g.set_u16(body + 0x12a, if case % 2 == 0 { 0xffff } else { case as u16 }).unwrap();
+        }
+        r if r == points::OBJECT_ATTACHED.base => {
+            cpu.gpr[1] = if case % 5 == 4 { NONE } else { object };
+            byte(g, body + 0xb3, [0, 1, 0xff, 2, 0x80][case as usize % 5]);
+        }
+        r if r == points::NODE_MASK_EMPTY.base => {
+            cpu.gpr[1] = mask;
+            // None set, then each word in turn, then all.
+            seed(g, mask, &|i| match case {
+                0 => 0,
+                1..=8 => u32::from(i == case - 1) << (case % 32),
+                _ => 0x8000_0000,
+            });
+        }
+        r if r == points::NODE_MASK_INVERT.base => {
+            cpu.gpr[0] = mask;
+            seed(g, mask, &|i| (i + case).wrapping_mul(0x9e37_79b9) ^ 0x0102_0304);
+        }
+        r if r == points::NODE_MASK_TRIM.base => {
+            let counts = [0, 1, 31, 32, 33, 255, 256, 257, 100, -5i32, 224, 7];
+            cpu.gpr[0] = counts[case as usize % counts.len()] as u32;
+            cpu.gpr[6] = mask;
+            // Both directions of the fill.
+            if case % 4 == 3 {
+                cpu.eflags |= 0x400;
+            }
+            seed(g, mask, &|i| 0xffff_ffff ^ (i << 3) ^ case);
+        }
+        r if r == points::NODE_MASK_SET.base => {
+            let bit = [0, 5, 31, 32, 33, 63][case as usize % 6];
+            cpu.gpr[0] = mask + 4 * (case % 3);
+            cpu.gpr[1] = 0x1200_0000 | bit;
+            cpu.gpr[2] = 0x3400_0000 | [1, 0, 0xff, 0x100, 2, 0][(case / 2) as usize % 6];
+            seed(g, mask, &|i| 0x0f0f_0f0f_u32.rotate_left(i + case));
+        }
+        r if r == points::ANIMATION_VALID.base => {
+            cpu.gpr[0] = mask;
+            word(g, mask + 0x68, if case % 4 == 1 { NONE } else { 7 });
+            word(g, mask, if case % 4 == 2 { NONE } else { 9 });
+            g.set_u16(mask + 6, if case % 4 == 3 { 0xffff } else { 4 }).unwrap();
+        }
+        _ => unreachable!("not a getter"),
+    }
+}
+
+/// The arguments of a slice 4 root: the object, and the stack and
+/// register arguments each takes, varied by `case`.
+fn shell_arguments(g: &mut Guest, cpu: &mut Cpu, root: u32, case: u32) {
+    let object = object(case);
+    let vector = |i: u32| SHELL_VECTORS + 12 * i;
+    let flag = |bit: u32| (case >> bit) & 1;
+    word(g, STACK + 4, object);
+    match root {
+        r if r == points::OBJECT_ATTACHMENTS.base => {
+            for (i, v) in [flag(0), flag(1), u32::from(case % 3 != 0), u32::from(case == 4)].into_iter().enumerate() {
+                word(g, STACK + 8 + 4 * i as u32, v);
+            }
+        }
+        r if r == points::OBJECT_SET_TRANSFORM.base => {
+            // Position inside the world, outside it, or none; forward and
+            // up, or neither; then the five flags.
+            let position = [vector(0), vector(1), 0][case as usize % 3];
+            let basis = if case % 2 == 0 { (vector(2), vector(3)) } else { (0, 0) };
+            let args = [position, basis.0, basis.1, case, flag(0), flag(1), case + 7, flag(2)];
+            for (i, v) in args.into_iter().enumerate() {
+                word(g, STACK + 8 + 4 * i as u32, v);
+            }
+        }
+        r if r == points::OBJECT_SET_VELOCITY.base => {
+            cpu.gpr[0] = object;
+            cpu.gpr[1] = if case % 3 == 1 { 0 } else { vector(4) };
+            cpu.gpr[7] = if case % 2 == 1 { 0 } else { vector(3) };
+            word(g, STACK + 4, flag(2));
+        }
+        r if r == points::OBJECT_NODES_NOTIFY.base => cpu.gpr[0] = object,
+        r if r == points::OBJECT_WORLD_POSITION.base => {
+            cpu.gpr[0] = object;
+            cpu.gpr[6] = SHELL_OUT;
+        }
+        r if r == points::OBJECT_WORLD_BASIS.base => {
+            cpu.gpr[0] = object;
+            cpu.gpr[6] = if case % 3 == 2 { 0 } else { SHELL_OUT };
+            cpu.gpr[7] = if case % 2 == 1 { 0 } else { SHELL_OUT + 0x10 };
+        }
+        r if r == points::OBJECT_ROOT_VELOCITY.base => {
+            cpu.gpr[0] = object;
+            cpu.gpr[1] = if case % 3 == 2 { 0 } else { SHELL_OUT };
+            word(g, STACK + 4, if case % 2 == 1 { 0 } else { SHELL_OUT + 0x10 });
+        }
+        r if getter_root(r) => getter_arguments(g, cpu, r, case),
+        _ => {}
+    }
+}
+
+/// [`transcripts`] over the pool [`shell_dress`]ed, with each root's
+/// arguments; the float state is compared like every root's (see
+/// [`FLOAT_OPT_OUT`]).
+fn shell(point: &points::Point, cases: u32) {
+    shell_in(point, cases, &sim_objects::TABLE, None);
+}
+
+/// [`shell`] with `table`'s bodies fused and every other callee a
+/// callout, every run starting with `mxcsr` when given.
+fn shell_in(point: &points::Point, cases: u32, table: &Table, mxcsr: Option<u32>) {
+    let Some((image, ram)) = image() else { return };
+    let mut code = image.original();
+    code.prime(point.base);
+    for body in table.bodies() {
+        code.prime(body.point.base);
+    }
+    assert!(code.insn(point.base).is_some(), "{}", point.name);
+    assert!(table.owns(point.base), "{} is a body", point.name);
+    FLOATS.with(|x| x.set(floats(point.base)));
+    let mut h = Harness { code: &mut code, table, root: point.base, case: 0 };
+    for case in 0..cases {
+        h.case = case;
+        let fresh = || {
+            let (mut cpu, mut g) = start(ram, point.base, case);
+            if let Some(mxcsr) = mxcsr {
+                cpu.mxcsr = mxcsr;
+            }
+            shell_dress(&mut g, case);
+            shell_arguments(&mut g, &mut cpu, point.base, case);
+            (cpu, g)
+        };
+        let (cpu, g) = fresh();
+        let reference = h.run(cpu, g, &|_| false);
+        let (cpu, g) = fresh();
+        let fused = h.run(cpu, g, &|_| true);
+        check(&format!("{} case {case} fused", point.name), &reference, &fused);
+        for (k, &pc) in reference.resumes.iter().enumerate() {
+            if table.at(pc).is_none() {
+                continue;
+            }
+            let (cpu, g) = fresh();
+            let into = h.run(cpu, g, &|i| i >= k);
+            check(&format!("{} case {case} lifted then Rust at {k} ({pc:#x})", point.name), &reference, &into);
+            let (cpu, g) = fresh();
+            let out = h.run(cpu, g, &|i| i < k);
+            check(&format!("{} case {case} Rust then lifted at {k} ({pc:#x})", point.name), &reference, &out);
+        }
+    }
+}
+
+// Slice L1: lights (docs/engine/sim-world/sim-world-design.md). A synthetic light
+// datum array of eight elements whose owners and marker parents are pool
+// objects, one light definition with the three modulation blocks, and a
+// game-time record; the roots are the walk `c1400` and the record update
+// `c0c80`. Each runs as the lifted original alone (the update, its
+// modulation step and the unlink and expiry stepped inline) and as the
+// typed row over the world's light and object stores
+// (`engine::lights_seam`). The callees that are guest functions answer by
+// what they read ([`lights_fake`]) on both sides, so the callouts they
+// make, the lights array and the objects' flag words must agree. The datum
+// iterator is answered from the synthetic bitmap and the datum delete from
+// the pool's. Only one light case has a function source (`+54` is `ffff`
+// otherwise), so the `bab40` path is reached once.
+
+/// Every guest function a light root calls that no earlier table
+/// lists, with the bytes its `ret` pops (docs/engine/sim-objects/object-update.md,
+/// "Slice 5 bodies").
+const SLICE_5_CALLEES: &[(u32, u32)] = &[
+    // The light update, its modulation step, the link and the unlink and
+    // expiry are the lifted original's now: a callout of a root that calls
+    // them (`post.rs`'s attachment refresh).
+    (0xc0c80, 4),
+    (0xc0b00, 16),
+    (0xc2d00, 4),
+    (0xc3220, 0),
+    (0xc3260, 8),
+    (0x16bc00, 0),
+    (0x1cae40, 8),
+    (0xbad50, 0),
+    (0x131d60, 8),
+    (0x17ca10, 0),
+    (0xb9ce0, 0),
+    (0xb9d20, 0),
+    (0x13b390, 8),
+    (0x13bc00, 4),
+    (0xc0840, 8),
+    (0xb8c40, 0),
+    (0x16640f, 16),
+    (0xc28b0, 0),
+    (0x16a8e0, 28),
+    (0x11bed0, 0),
+    (0x1cac60, 36),
+    (0x16ba40, 0),
+];
+
+const LIGHT_ARRAY_GLOBAL: u32 = 0x004e_030c;
+const LIGHT_ARRAY: u32 = 0x0066_0000;
+const LIGHT_DATA: u32 = 0x0066_1000;
+const LIGHT_BITS: u32 = 0x0066_2000;
+const LIGHT_TAGS: u32 = 0x0066_3000;
+const LIGHT_DEF: u32 = 0x0066_4000;
+const LIGHT_BLOCKS: u32 = 0x0066_5000;
+const LIGHT_TIME: u32 = 0x0066_6000;
+const LIGHT_STRIDE: u32 = 0x110;
+const LIGHT_COUNT: u32 = 8;
+
+fn light_handle(i: u32) -> u32 {
+    ((0x0100 + i) << 16) | i
+}
+
+fn light(i: u32) -> u32 {
+    LIGHT_DATA + LIGHT_STRIDE * i
+}
+
+/// The datum iterator `16bc00(array: ecx, start: edx) -> eax` (the next
+/// live index at or after `start`, or none), answered from the synthetic
+/// array when a slice 5 body calls it. False for every other callout,
+/// which `answer` handles.
+fn slice_5_answer(cpu: &mut Cpu, g: &mut Guest, target: u32) -> bool {
+    let sp = cpu.gpr[4];
+    let ret = g.u32(sp).unwrap();
+    match (target, ret) {
+        (0x16bc00, 0xc1420 | 0xc32da) => {
+            let array = cpu.gpr[1];
+            let high = g.u32(array + 0x38).unwrap();
+            let bits = g.u32(array + 0x48).unwrap();
+            let start = cpu.gpr[2];
+            cpu.gpr[0] = (start..high)
+                .find(|&i| g.u32(bits + 4 * (i >> 5)).unwrap() & (1 << (i & 31)) != 0)
+                .unwrap_or(u32::MAX);
+            cpu.gpr[1] = 0x1600_0000 | start;
+            cpu.gpr[2] = high;
+            cpu.gpr[4] = sp + 4;
+            cpu.eip = ret;
+            true
+        }
+        _ => false,
+    }
+}
+
+/// The light array, its definition and the game time, varied by `case`.
+fn lights(g: &mut Guest, case: u32) {
+    word(g, LIGHT_ARRAY_GLOBAL, LIGHT_ARRAY);
+    g.set_u16(LIGHT_ARRAY, 0x696c).unwrap();
+    word(g, LIGHT_ARRAY + 0x20, LIGHT_COUNT);
+    word(g, LIGHT_ARRAY + 0x24, LIGHT_STRIDE);
+    word(g, LIGHT_ARRAY + 0x3c, [0u32, 0b101, 0b1_1110, 0xff, 0b1001_0110, 0b10_0001][case as usize % 6].count_ones());
+    g.set_u16(LIGHT_ARRAY + 0x40, 0x8100).unwrap();
+    word(g, LIGHT_ARRAY + 0x38, [0, 3, 5, 8, 8, 6][case as usize % 6]);
+    word(g, LIGHT_ARRAY + 0x44, LIGHT_DATA);
+    word(g, LIGHT_ARRAY + 0x48, LIGHT_BITS);
+    word(g, LIGHT_BITS, [0, 0b101, 0b1_1110, 0xff, 0b1001_0110, 0b10_0001][case as usize % 6]);
+    // Objects are ready (the byte `c0c80` tests before a link) in odd
+    // cases.
+    byte(g, PHASE, (case % 2) as u8);
+    word(g, points::GAME_TIME.base, LIGHT_TIME);
+    g.set_u16(LIGHT_TIME + 2, 30).unwrap();
+    f32w(g, LIGHT_TIME + 4, 1.0 / 30.0);
+    word(g, LIGHT_TIME + 8, 1000 + case);
+    // Tag 0: the pool objects' (empty) definition; tag 1: the light's.
+    word(g, points::TAG_ENTRIES.base, LIGHT_TAGS);
+    word(g, LIGHT_TAGS + 8, LIGHT_DEF + 0x800);
+    word(g, LIGHT_TAGS + 0x18, LIGHT_DEF);
+    // Definition flags: bit 3, the cluster query's bit 15.
+    word(g, LIGHT_DEF, [0x8000, 0x8008, 0, 0x8008, 0x8000, 8][case as usize % 6]);
+    f32w(g, LIGHT_DEF + 8, 0.25);
+    f32w(g, LIGHT_DEF + 0xc, 2.0);
+    for (i, off) in (0x40..0x78).step_by(4).enumerate() {
+        f32w(g, LIGHT_DEF + off, [0.5, 1.5, -0.25, 0.0, 0.75][(i + case as usize) % 5]);
+    }
+    f32w(g, LIGHT_DEF + 0xb0, 1.0);
+    g.set_u16(LIGHT_DEF + 0xb6, 3).unwrap();
+    // The modulation blocks at `+c0`: flags, then three (count,
+    // function) pairs.
+    let counts = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (0, 0, 1), (1, 1, 1), (1, 0, 1)][case as usize % 6];
+    word(g, LIGHT_DEF + 0xc0, case % 2);
+    word(g, LIGHT_DEF + 0xc4, counts.0);
+    word(g, LIGHT_DEF + 0xc8, LIGHT_BLOCKS);
+    word(g, LIGHT_DEF + 0xcc, counts.1);
+    word(g, LIGHT_DEF + 0xd0, LIGHT_BLOCKS + 0x40);
+    word(g, LIGHT_DEF + 0xd4, counts.2);
+    word(g, LIGHT_DEF + 0xd8, LIGHT_BLOCKS + 0x80);
+    word(g, LIGHT_BLOCKS + 4, LIGHT_BLOCKS + 0x100);
+    byte(g, LIGHT_BLOCKS + 0x101, if case % 3 == 1 { 0x10 } else { 0 });
+    f32w(g, LIGHT_BLOCKS + 0x104, 0.25);
+    f32w(g, LIGHT_BLOCKS + 0x108, 0.75);
+    for i in 0..LIGHT_COUNT {
+        let l = light(i);
+        g.set_u16(l, (light_handle(i) >> 16) as u16).unwrap();
+        // Flags: active, linked, timed, and the two path bits.
+        g.set_u16(l + 2, [0x0a, 0x02, 0x08, 0x1a, 0x00, 0x0b, 0x12, 0x0e][((i + case) % 8) as usize]).unwrap();
+        word(g, l + 4, 0xe001_0001);
+        word(g, l + 0x10, u32::MAX);
+        word(g, l + 0x14, 1000 - 50 * i);
+        for (k, v) in [1.0f32, -2.0, 0.5].into_iter().enumerate() {
+            f32w(g, l + 0x18 + 4 * k as u32, v * (i + 1) as f32);
+        }
+        f32w(g, l + 0x24, [2.0, 0.0, -1.0, 4.0][((i + case) % 4) as usize]);
+        g.set_u16(l + 0x48, if (i + case) % 5 == 2 { 3 } else { u16::MAX }).unwrap();
+        // Owner (a biped or vehicle in some cases, so the damage
+        // attenuation runs), marker parent, both or neither.
+        let owner = match (i + case) % 4 {
+            0 => handle(1),
+            1 => handle(13 - case % 13),
+            _ => u32::MAX,
+        };
+        word(g, l + 0x4c, owner);
+        // One owner drives its attached light from the built-in constant
+        // function. Both colour calls remain visible in the transcript.
+        let animated = i == 1 && case == 1;
+        if animated {
+            word(g, l + 0x4c, handle(1));
+            word(g, l + 0x50, 0);
+        }
+        g.set_u16(l + 0x54, if animated { 0 } else { u16::MAX }).unwrap();
+        word(g, l + 0x58, if (i + case) % 3 == 1 { handle(3) } else { u32::MAX });
+        g.set_u16(l + 0x5c, 0).unwrap();
+        for k in 0..9 {
+            f32w(g, l + 0x60 + 4 * k, 0.1 * (k + i) as f32);
+        }
+        f32w(g, l + 0xcc, [1.0, 0.5, 0.0][((i + case) % 3) as usize]);
+        f32w(g, l + 0xd0, 0.5);
+    }
+    // The owners' damage amount the attenuation reads (body `+2b0`).
+    for slot in 0..SLOTS {
+        f32w(g, RECORDS + BODY * slot + 0x2b0, [0.0, 0.4, 1.5][(slot % 3) as usize]);
+    }
+}
+
+/// The arguments of a light root on the planted stack: the light, for the
+/// record update.
+fn light_entry(g: &mut Guest, root: u32, case: u32) {
+    if root == points::LIGHT_RECORD_UPDATE.base {
+        word(g, STACK + 4, light_handle(case % LIGHT_COUNT));
+    }
+}
+
+std::thread_local! {
+    /// The lifted functions a lights root steps inline: the record update,
+    /// its modulation step, the unlink and expiry, and the owner leaves
+    /// `b9ce0`, `b9d20`, `baf80` and `bad50` (Rust on the typed side, over the
+    /// pool's objects) and the colour curve `131d60` with `131c20`, `1318d0`
+    /// and `131a00`. The link `c2d00` and
+    /// the list removal `1cae40` are callouts on both sides.
+    static LIGHTS_TREE: std::cell::Cell<&'static [u32]> = const { std::cell::Cell::new(&[]) };
+    /// Whether `answer` answers by [`lights_fake`].
+    static LIGHTS_FAKE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The callouts [`lights_fake`] answered: target and a digest of what
+    /// the callee read.
+    static LIGHTS_LOG: std::cell::RefCell<Vec<(u32, u32)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// What a lights callee is called with: the registers it reads, XMM0 and
+/// XMM1 and XMM5 and XMM7, and its stack arguments.
+#[allow(dead_code, reason = "the registers a lights callee may read; the fade curve's xmm1 is read by none")]
+struct LightsIn {
+    eax: u32,
+    ecx: u32,
+    ebx: u32,
+    esi: u32,
+    edi: u32,
+    xmm0: u32,
+    xmm1: u32,
+    xmm5: u32,
+    xmm7: u32,
+    args: [u32; 4],
+}
+
+/// What it leaves: `eax` and XMM0.
+struct LightsOut {
+    eax: u32,
+    xmm0: Option<u32>,
+}
+
+fn mix(words: &[u32]) -> u32 {
+    let mut h = 0x811c_9dc5u32;
+    for w in words {
+        h = (h ^ w).wrapping_mul(0x0100_0193).rotate_left(5);
+    }
+    h
+}
+
+/// A float in `[0, 1)` from a hash.
+fn float_of(h: u32) -> u32 {
+    (((h >> 8) & 0xfff) as f32 / 4096.0).to_bits()
+}
+
+/// Answer a callee of the lights: a pure function of what it reads, with
+/// its writes to memory, `eax` and XMM0 (`LIGHTS_LOG` keeps a digest of the
+/// call). A pointer argument is read through, never hashed, so the lifted
+/// frame and the typed scratch block answer alike. `None` for a target that
+/// is not one of the row's.
+fn lights_fake(g: &mut Guest, target: u32, c: &LightsIn) -> Option<LightsOut> {
+    let a = c.args;
+    let mut out = LightsOut { eax: 1, xmm0: None };
+    let digest = match target {
+        t if t == points::OBJECT_FUNCTION_VALUE.base => {
+            let h = mix(&[a[0], a[1]]);
+            word(g, a[2], float_of(h));
+            h
+        }
+        // The evaluator, the packed colour, the source function and the fade
+        // curve are Rust on the typed side (`engine::lights_seam::leaves`,
+        // each against its lifted body in its own differential); the
+        // lifted side answers them through the same functions, so the
+        // run compares the registers and arguments the lifted lights code
+        // calls them with, and no callout is logged.
+        0x13b390 => {
+            let m = &*g as &dyn guest_layout::memory::GuestMemory;
+            let e = engine::lights_seam::leaves::evaluate(m, c.edi, a[0], a[1]).expect("the evaluator");
+            out.xmm0 = Some(e.value);
+            return Some(out);
+        }
+        0x13bb90 => {
+            let m = &*g as &dyn guest_layout::memory::GuestMemory;
+            out.xmm0 = Some(engine::lights_seam::leaves::source(m, c.eax, a[0], a[1]).expect("the source function"));
+            return Some(out);
+        }
+        0x13bc00 => {
+            let m = &*g as &dyn guest_layout::memory::GuestMemory;
+            out.eax = engine::lights_seam::leaves::colour(m, c.ecx, a[0]).expect("the packed colour");
+            return Some(out);
+        }
+        0x17ca10 => {
+            let m = &*g as &dyn guest_layout::memory::GuestMemory;
+            out.xmm0 = Some(engine::lights_seam::leaves::fade(m, c.eax as u16, c.xmm0).expect("the fade curve"));
+            return Some(out);
+        }
+        t if t == points::LIGHT_LINK.base => {
+            // The link: the element's list cell.
+            // The link adds the light to no list here: its cell stays none.
+            let h = mix(&[a[0]]);
+            word(g, LIGHT_DATA + (a[0] & 0xffff) * LIGHT_STRIDE + 0x10, u32::MAX);
+            h
+        }
+        // The list removal is Rust on the typed side
+        // (`engine::lights_seam::lists::remove`, against its lifted body in
+        // `lights_lists_differential.rs`); the lifted side answers through it
+        // and logs nothing. No light is on a list here: the cell is none.
+        0x1cae40 => {
+            let first = g.u32(a[1]).unwrap();
+            engine::lights_seam::lists::remove(g, c.edi, a[0], first).expect("the lists");
+            word(g, a[1], u32::MAX);
+            return Some(out);
+        }
+        _ => return None,
+    };
+    LIGHTS_LOG.with(|l| l.borrow_mut().push((target, digest)));
+    Some(out)
+}
+
+/// `answer`'s hook: the lifted side's registers into [`lights_fake`], and
+/// its results back. The datum delete `16ba40` (`eax` the handle) is the
+/// pool's own delete over the array, as the typed side's delete.
+fn lights_answer(cpu: &mut Cpu, g: &mut Guest, target: u32) {
+    let sp = cpu.gpr[4];
+    if target == 0x16ba40 {
+        let mut table = ::sim_objects::LightTable::import(&*g as &dyn guest_layout::memory::GuestMemory)
+            .unwrap()
+            .expect("a lights array");
+        table.delete(::sim_world::Handle::from_raw(cpu.gpr[0])).expect("a live light");
+        table.scatter(g as &mut dyn guest_layout::memory::GuestMemory).unwrap();
+        return;
+    }
+    let c = LightsIn {
+        eax: cpu.gpr[0],
+        ecx: cpu.gpr[1],
+        ebx: cpu.gpr[3],
+        esi: cpu.gpr[6],
+        edi: cpu.gpr[7],
+        xmm0: cpu.xmm[0] as u32,
+        xmm1: cpu.xmm[1] as u32,
+        xmm5: cpu.xmm[5] as u32,
+        xmm7: cpu.xmm[7] as u32,
+        args: [0, 4, 8, 12].map(|k| g.u32(sp + 4 + k).unwrap_or(0)),
+    };
+    let out = lights_fake(g, target, &c).unwrap_or_else(|| panic!("lights: an unexpected callout {target:#x}"));
+    cpu.gpr[0] = out.eax;
+    if let Some(x) = out.xmm0 {
+        cpu.xmm[0] = u128::from(x);
+    }
+}
+
+/// The lights array a root left: its allocation words, the live bitmap and
+/// every live element. A freed slot's bytes are not retail's to keep.
+fn light_state(g: &Guest) -> Vec<u8> {
+    let mut v = Vec::new();
+    for off in [0x34, 0x38, 0x3c, 0x40] {
+        v.extend(g.u32(LIGHT_ARRAY + off).unwrap().to_le_bytes());
+    }
+    let bits = g.u32(LIGHT_BITS).unwrap();
+    v.extend(bits.to_le_bytes());
+    for i in 0..g.u32(LIGHT_ARRAY + 0x38).unwrap() {
+        if bits & (1 << i) != 0 {
+            let mut e = vec![0u8; LIGHT_STRIDE as usize];
+            g.read_bytes(light(i), &mut e, 1).unwrap();
+            v.extend(e);
+        }
+    }
+    v
+}
+
+/// Whether light `i` is live in the array `lights` set.
+fn light_live(g: &Guest, i: u32) -> bool {
+    i < g.u32(LIGHT_ARRAY + 0x38).unwrap() && g.u32(LIGHT_BITS).unwrap() & (1 << i) != 0
+}
+
+/// The pool's objects as the world's object table, each with the body the
+/// lights read.
+fn light_objects(g: &Guest) -> ::sim_objects::ObjectTable {
+    let mut t = ::sim_objects::ObjectTable::default();
+    for slot in 0..SLOTS {
+        let h = DATA + 12 * slot;
+        let body = RECORDS + BODY * slot;
+        let mut bytes = vec![0u8; 0x2b8];
+        g.read_bytes(body, &mut bytes, 1).unwrap();
+        t.alloc(::sim_objects::ObjectRecord {
+            flags: g.u8(h + 2).unwrap(),
+            kind: g.u8(h + 3).unwrap(),
+            cluster: 0,
+            body_size: 0x2b8,
+            body_addr: body,
+            body: bytes,
+        })
+        .expect("room for the pool's objects");
+    }
+    t.clear_dirty();
+    t
+}
+
+/// The typed row for `point` (the walk or the record update) over `g`: the
+/// callouts answered by [`lights_fake`]. Returns the memory after and the
+/// objects' body words at `+4`.
+fn lights_typed(g: Guest, point: &points::Point, case: u32) -> (Guest, Vec<u32>) {
+    use ::sim_objects::store::{LightsStore, ObjectStore};
+    use guest_layout::entry::{self, Cx, EntryFuture, Regs, Ret, Step};
+    use std::sync::{Arc, Mutex};
+
+    let lights = Arc::new(Mutex::new(
+        ::sim_objects::LightTable::import(&g as &dyn guest_layout::memory::GuestMemory).unwrap().unwrap(),
+    ));
+    let objects = Arc::new(Mutex::new(light_objects(&g)));
+    let step = if point.base == points::LIGHTS_UPDATE.base {
+        engine::lights_seam::rows::WALK
+    } else {
+        engine::lights_seam::rows::UPDATE
+    };
+    engine::lights_seam::rows::UPDATE_LIGHT.with(|c| c.set(light_handle(case % LIGHT_COUNT)));
+    let mem = Arc::new(Mutex::new(g));
+    let cx = Cx::new(Arc::clone(&mem), Regs { esp: STACK, ..Default::default() });
+    let (cx_row, lights_row, objects_row) = (cx.clone(), Arc::clone(&lights), Arc::clone(&objects));
+    let mut fut: EntryFuture = Box::pin(async move {
+        let mut world = ::sim_world::World::new(1);
+        world.attach(Box::new(LightsStore(Arc::clone(&lights_row)))).unwrap();
+        world.attach(Box::new(ObjectStore(Arc::clone(&objects_row)))).unwrap();
+        let tick = ::sim_world::Tick::new(1, 30);
+        engine::lights_seam::run_row(&cx_row, &mut world, &lights_row, &objects_row, step, &tick).await?;
+        Ok(Ret::new(0, 0))
+    });
+    let mut calls = 0;
+    loop {
+        calls += 1;
+        assert!(calls < 4096, "{}: never ends after {calls} callouts", point.name);
+        match entry::poll(&mut fut, &cx) {
+            Step::Done(r) => {
+                r.unwrap();
+                break;
+            }
+            Step::Call(c) => {
+                let regs = {
+                    let mut g = mem.lock().unwrap();
+                    let input = LightsIn {
+                        eax: c.eax.unwrap_or(0),
+                        ecx: c.ecx.unwrap_or(0),
+                        ebx: c.ebx.unwrap_or(0),
+                        esi: c.esi.unwrap_or(0),
+                        edi: c.edi.unwrap_or(0),
+                        xmm0: c.xmm0.unwrap_or(0) as u32,
+                        xmm1: c.xmm1.unwrap_or(0) as u32,
+                        xmm5: c.xmm_hi[2].unwrap_or(0) as u32,
+                        xmm7: c.xmm_hi[4].unwrap_or(0) as u32,
+                        args: [0, 1, 2, 3].map(|k| c.args.get(k).copied().unwrap_or(0)),
+                    };
+                    let out = lights_fake(&mut g, c.target, &input)
+                        .unwrap_or_else(|| panic!("{}: an unexpected callout {:#x}", point.name, c.target));
+                    Regs { eax: out.eax, xmm0: out.xmm0.map_or(0, u128::from), ..Default::default() }
+                };
+                entry::resume(&cx, regs);
+            }
+        }
+    }
+    drop(fut);
+    drop(cx);
+    let g = Arc::try_unwrap(mem).ok().expect("the row kept no memory handle").into_inner().unwrap();
+    let words = {
+        let t = ::sim_objects::store::lock_objects(&objects);
+        (0..SLOTS)
+            .map(|s| ::sim_objects::lights::ObjectAccess::body_u32(&*t, s as u16, 4).unwrap())
+            .collect()
+    };
+    (g, words)
+}
+
+/// A light root: the lifted original alone against the typed row, over the
+/// light array. The callees answer by what they read ([`lights_fake`]) on
+/// both sides; the callouts' targets and digests, the lights array and the
+/// objects' flag words must agree.
+fn lit(point: &points::Point, cases: u32) {
+    let Some((image, ram)) = image() else { return };
+    let table = Table::new(std::iter::empty()).expect("an empty table");
+    let mut code = image.original();
+    code.prime(point.base);
+    assert!(code.insn(point.base).is_some(), "{}", point.name);
+    FLOATS.with(|x| x.set(false));
+    // The lifted functions the root steps inline.
+    let inline: &'static [u32] = if point.base == points::LIGHTS_UPDATE.base {
+        &[0xc0c80, 0xc0b00, 0xc3220, 0xc3260, 0xb9ce0, 0xb9d20, 0xbaf80, 0xbad50, 0x131d60, 0x131c20, 0x1318d0, 0x131a00]
+    } else {
+        &[0xc0b00, 0xc3220, 0xb9ce0, 0xb9d20, 0xbaf80, 0xbad50, 0x131d60, 0x131c20, 0x1318d0, 0x131a00]
+    };
+    for &f in inline {
+        code.prime(f);
+    }
+    LIGHTS_TREE.with(|t| t.set(inline));
+    LIGHTS_FAKE.with(|f| f.set(true));
+    let mut h = Harness { code: &mut code, table: &table, root: point.base, case: 0 };
+    let mut compared = 0;
+    for case in 0..cases {
+        h.case = case;
+        let fresh = || {
+            let (cpu, mut g) = start(ram, point.base, case);
+            lights(&mut g, case);
+            light_entry(&mut g, point.base, case);
+            (cpu, g)
+        };
+        let (cpu, g) = fresh();
+        if point.base == points::LIGHT_RECORD_UPDATE.base && !light_live(&g, case % LIGHT_COUNT) {
+            // The update of a light that is not live does nothing in the
+            // typed row; the lifted function would read a stale element.
+            continue;
+        }
+        LIGHTS_LOG.with(|l| l.borrow_mut().clear());
+        let reference = h.run(cpu, g, &|_| false);
+        let lifted_log = LIGHTS_LOG.with(|l| std::mem::take(&mut *l.borrow_mut()));
+        let lifted = reference.guest.expect("the lifted run's memory");
+        let (_, g) = fresh();
+        let (typed, words) = lights_typed(g, point, case);
+        let typed_log = LIGHTS_LOG.with(|l| std::mem::take(&mut *l.borrow_mut()));
+        assert_eq!(lifted_log, typed_log, "{} case {case}: the callouts", point.name);
+        assert_eq!(light_state(&lifted), light_state(&typed), "{} case {case}: the lights array", point.name);
+        let expected: Vec<u32> = (0..SLOTS).map(|s| lifted.u32(RECORDS + BODY * s + 4).unwrap()).collect();
+        assert_eq!(expected, words, "{} case {case}: the objects' flag words", point.name);
+        compared += 1;
+    }
+    LIGHTS_TREE.with(|t| t.set(&[]));
+    LIGHTS_FAKE.with(|f| f.set(false));
+    assert!(compared > 0, "{}: every case was skipped", point.name);
+}
+
+#[test]
+fn projectile_step() {
+    dressed_step(&points::PROJECTILE_STEP, 12);
+}
+
+/// The projectile update reaches the step by a fused call.
+#[test]
+fn projectile_update_fuses_the_step() {
+    dressed_step(&points::PROJECTILE_UPDATE, 12);
+}
+
+/// The float comparison on its own: a run that differs from another only
+/// in an XMM register nobody writes, or in the x87 last-instruction
+/// pointer, gives a different transcript.
+#[test]
+fn the_harness_sees_a_float_difference() {
+    let Some((image, ram)) = image() else { return };
+    let root = points::OBJECTS_FINALIZE.base;
+    let mut code = image.original();
+    code.prime(root);
+    for body in sim_objects::TABLE.bodies() {
+        code.prime(body.point.base);
+    }
+    FLOATS.with(|x| x.set(floats(root)));
+    let mut h = Harness { code: &mut code, table: &*sim_objects::TABLE, root, case: 1 };
+    let (cpu, g) = start(ram, root, 1);
+    let a = h.run(cpu, g, &|_| false);
+    assert!(!a.callouts.is_empty(), "finalize makes callouts");
+    let (mut cpu, g) = start(ram, root, 1);
+    cpu.xmm[5] ^= 1;
+    let b = h.run(cpu, g, &|_| false);
+    assert_ne!(a.callouts[0], b.callouts[0], "an XMM register is compared");
+    let (mut cpu, g) = start(ram, root, 1);
+    cpu.mxcsr ^= 0x20;
+    let precision = h.run(cpu, g, &|_| false);
+    assert_ne!(a.callouts[0], precision.callouts[0], "the sticky precision flag is compared");
+    let (mut cpu, g) = start(ram, root, 1);
+    cpu.x87.instruction_pointer ^= 0x10;
+    let c = h.run(cpu, g, &|_| false);
+    assert_ne!(a.callouts[0], c.callouts[0], "the x87 state is compared");
+}
+
+#[test]
+fn object_bounds() {
+    shell(&points::OBJECT_BOUNDS, 6);
+}
+
+#[test]
+fn object_attachments() {
+    shell(&points::OBJECT_ATTACHMENTS, 6);
+}
+
+#[test]
+fn object_nodes_notify() {
+    shell(&points::OBJECT_NODES_NOTIFY, 6);
+}
+
+#[test]
+fn object_component_transform() {
+    shell(&points::OBJECT_COMPONENT_TRANSFORM, 6);
+}
+
+#[test]
+fn object_node_matrices() {
+    shell(&points::OBJECT_NODE_MATRICES, 6);
+}
+
+#[test]
+fn object_transform_setters() {
+    for point in [&points::OBJECT_SET_TRANSFORM, &points::OBJECT_SET_VELOCITY] {
+        shell(point, 6);
+    }
+}
+
+/// The leaves `bd090` calls, each run over the dressed pool as a root, with
+/// every body of the table fused: registers, flags and memory against the
+/// lifted original's.
+#[test]
+fn node_matrix_getters() {
+    for point in GETTERS {
+        shell(point, GETTER_CASES);
+    }
+}
+
+/// The same leaves, and `bd090` and `bc820` over them, as the walk table
+/// installs them: only the walk table's bodies in Rust. Again under flush
+/// to zero and denormals as zero, where `bd090` is the lifted original's
+/// and its calls to the leaves are the Rust's.
+#[test]
+fn walk_table_getters() {
+    let table: &Table = &engine::sim_objects::native_walk::TABLE;
+    let outside = 0x1f80 | 0x8040;
+    for point in GETTERS.iter().copied().chain([&points::OBJECT_NODE_MATRICES, &points::OBJECT_POST_UPDATE]) {
+        for mxcsr in [None, Some(outside)] {
+            shell_in(point, GETTER_CASES, table, mxcsr);
+        }
+    }
+}
+
+#[test]
+fn object_transform_getters() {
+    for point in [&points::OBJECT_WORLD_POSITION, &points::OBJECT_WORLD_BASIS, &points::OBJECT_ROOT_VELOCITY] {
+        shell(point, 6);
+    }
+}
+
+/// `bc820` over the dressed pool: the shell bodies fused under it.
+#[test]
+fn object_post_update_over_the_shell() {
+    shell(&points::OBJECT_POST_UPDATE, 6);
+}
+
+#[test]
+fn lights_update() {
+    lit(&points::LIGHTS_UPDATE, 6);
+}
+
+#[test]
+fn light_record_update() {
+    lit(&points::LIGHT_RECORD_UPDATE, 8);
+}
+
+// Slice 6a: the unit update's shell `c6b30`, the movement `c60c0`, the
+// direction clamp `cba50`, the idle test `c85c0` and the aim update
+// `c7840`. The dispatcher and walk roots above reach them through the
+// unit types' `+40` slot; the roots below run them over the pool dressed
+// with a unit's rates, directions, limits and held weapons.
+
+/// Every guest function a slice 6a body calls and is not stubbed above,
+/// with the bytes its `ret` pops (docs/engine/sim-objects/object-update.md, "Slice 6a
+/// bodies"). `b9fc0` is slice 11's, `e6fe0` slice 3's.
+const SLICE_6A_CALLEES: &[(u32, u32)] = &[
+    // The shell `c6b30`.
+    (0xc49b0, 4),
+    (0xc58f0, 4),
+    (0xc5eb0, 0),
+    (0xc6740, 0),
+    (0x114c60, 0),
+    (0xc6990, 0),
+    (0xc6810, 0),
+    (0xc50a0, 0),
+    // The movement `c60c0`.
+    (0xc4970, 0),
+    (0x11f0d0, 12),
+    (0x11ce20, 0),
+    (0x1201a0, 0),
+    (FTOL2, 0),
+    // The clamp `cba50`.
+    (0x30bf0, 0),
+    (0x11d000, 0),
+    (0x1420f0, 0),
+    // The aim update `c7840`.
+    (0xc7300, 20),
+    (0xc75d0, 4),
+    (0xc7750, 4),
+    (0x322bd8, 0),
+    // The idle test `c85c0`.
+    (0x100880, 0),
+];
+
+/// `_ftol2`: `st(0)` popped into `edx:eax`.
+const FTOL2: u32 = 0x322b0c;
+std::thread_local! {
+    /// Whether a slice 6a root is running: its stubs answer as a unit's.
+    static UNIT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The slice 6a stubs' effects beyond [`answer`]'s: `_ftol2` pops the
+/// x87 stack (always; the dispatcher roots reach it too). Under a unit
+/// root, the state tests answer no but one, the weapon test by turns, the
+/// frame and the matrix are written, through the argument registers as
+/// they were at the call (`at_call`: [`answer`] has clobbered `ecx` and
+/// `edx` by now).
+fn slice_6a_answer(cpu: &mut Cpu, g: &mut Guest, at_call: &[u32; 8], target: u32, n: usize, case: u32) {
+    if target == FTOL2 {
+        let x = &mut cpu.x87;
+        let top = (x.status >> 11) & 7;
+        x.tag |= 3 << (2 * top);
+        x.status = (x.status & !0x3800) | (((top + 1) & 7) << 11);
+    }
+    if !UNIT.with(std::cell::Cell::get) {
+        return;
+    }
+    match target {
+        0xe6fe0 => cpu.gpr[0] = u32::from(case == 2 && n == 3),
+        0x100880 => cpu.gpr[0] = (n as u32 + case) % 2,
+        // `b9fc0 (unit: eax, out: esi, edi)`.
+        0xb9fc0 => {
+            vec3(g, at_call[6], [1.0, 0.0, 0.0]);
+            vec3(g, at_call[7], [0.0, 0.0, 1.0]);
+        }
+        // `1420f0`: a matrix at `edx`, turned about z by the case.
+        0x1420f0 => {
+            let m = at_call[2];
+            let (s, c) = (0.4 * case as f32).sin_cos();
+            f32w(g, m, 1.0);
+            vec3(g, m + 4, [c, s, 0.0]);
+            vec3(g, m + 0x10, [-s, c, 0.0]);
+            vec3(g, m + 0x1c, [0.0, 0.0, 1.0]);
+        }
+        _ => {}
+    }
+}
+
+/// Three floats at `at`.
+fn vec3(g: &mut Guest, at: u32, v: [f32; 3]) {
+    for (i, x) in v.into_iter().enumerate() {
+        f32w(g, at + 4 * i as u32, x);
+    }
+}
+
+/// A unit's actor (body `+12c`): none, or one of the first records of
+/// the actor array [`damage_info`] sets up (`888` bytes each). [`dress`]
+/// writes the type flags of items and projectiles there, which for a unit
+/// index records far past the harness RAM once the team update `c6990`
+/// (slice 6c, reached through the unit shell) reads the actor's team.
+fn unit_actor(g: &mut Guest, case: u32) {
+    let body = g.u32(DATA + 12 * (object(case) & 0xffff) + 8).unwrap();
+    word(g, body + 0x12c, [u32::MAX, 0x00e9_0000, u32::MAX, 0x00e9_0001][case as usize % 4]);
+}
+
+
+// Slice 9: the weapon update `fdfb0`. Its root runs over the slice 11
+// dressing plus a weapon definition with up to two triggers and two
+// barrels, their body states in every state the jump tables reach, and an
+// animation block for some cases; it runs through [`dressed_with`] like
+// every root, comparing the float state at every callout.
+
+/// Every guest function `fdfb0` calls, with the bytes its `ret` pops
+/// (docs/engine/sim-objects/object-update.md, "Slice 9 body"). `1cb710` and
+/// `1daea0` are slice 11's; `badc0` is a body.
+const SLICE_9_CALLEES: &[(u32, u32)] = &[
+    (0x101690, 4),
+    (0xd1490, 0),
+    (0x101fb0, 0),
+    (0x105e80, 4),
+    (0x105740, 0),
+    (0x105800, 0),
+    (0x10d4e0, 0),
+    (0x105840, 0),
+    (0x1039a0, 12),
+    (0x101f20, 0),
+    (0xc86e0, 4),
+    (0x105fa0, 4),
+    (0x1685a6, 8),
+    (0x103a60, 0),
+    (0x177610, 0),
+    (0x177260, 4),
+    (0xfdd50, 8),
+    (0x102540, 12),
+    (0x102f70, 0),
+    (0x106280, 8),
+    (0x103c40, 4),
+    (0x103a90, 4),
+    (0x103ce0, 4),
+    (0x1027b0, 12),
+    (0x103b10, 4),
+    (0x103bd0, 4),
+    (0x102d60, 0),
+    (0x102e10, 0),
+    (0x102f10, 0),
+    (0x1061c0, 8),
+    (0x103b70, 4),
+    (0x1023d0, 4),
+    (0x103e60, 4),
+    (0x102100, 12),
+    (0x102fb0, 8),
+    (0x103f60, 8),
+    (0x103dd0, 4),
+    (0xba7f0, 16),
+    // `_ftol2` (`FTOL2`) is in `SLICE_6A_CALLEES`.
+];
+
+/// The weapon definition's trigger records (`40` bytes each) and barrel
+/// records (`ec` bytes each).
+const WEAPON_TRIGGERS: u32 = 0x0066_0000;
+const WEAPON_BARRELS: u32 = 0x0066_1000;
+
+/// The weapon fields `fdfb0` branches on, varied by `case`, over
+/// [`dress`].
+fn dress_weapon(g: &mut Guest, case: u32) {
+    let k = case as usize;
+    let f = |v: f32| v.to_bits();
+    // The definition.
+    word(g, DEFINITION + 0x12c, [0, 1 << 27, 1 << 10, 1 << 27 | 1 << 10][k % 4]);
+    word(g, DEFINITION + 0x150, f(0.25));
+    word(g, DEFINITION + 0x154, f(0.5));
+    word(g, DEFINITION + 0x160, f(0.5));
+    word(g, DEFINITION + 0x168, f([0.0, 2.0][k % 2]));
+    word(g, DEFINITION + 0x170, if k % 3 == 0 { u32::MAX } else { 0x00e6_0001 });
+    word(g, DEFINITION + 0x248, if k % 2 == 0 { 0x00e6_0002 } else { u32::MAX });
+    word(g, DEFINITION + 0x250, if k % 2 == 1 { 0x00e6_0003 } else { u32::MAX });
+    word(g, DEFINITION + 0x254, f([0.0, 0.5][k % 2]));
+    g.set_u16(DEFINITION + 0x292, [3, 0][k % 2]).unwrap();
+    word(g, DEFINITION + 0x2c0, [0, 1, 2][k % 3]);
+    word(g, DEFINITION + 0x2c8, if case == 0 { 0 } else { 2 });
+    word(g, DEFINITION + 0x2cc, WEAPON_TRIGGERS);
+    word(g, DEFINITION + 0x2d0, if case == 0 { 1 } else { 2 });
+    word(g, DEFINITION + 0x2d4, WEAPON_BARRELS);
+    word(g, DEFINITION + 0x2d8, f(1.0));
+    word(g, DEFINITION + 0x2dc, f(0.5));
+    for t in 0..2usize {
+        let r = WEAPON_TRIGGERS + 0x40 * t as u32;
+        g.set_u16(r + 4, ((k + t) % 4) as u16).unwrap();
+        g.set_u16(r + 6, ((k + 2 * t) % 6) as u16).unwrap();
+        g.set_u16(r + 8, if (k + t) % 5 == 4 { u16::MAX } else { ((k + t) % 2) as u16 }).unwrap();
+        g.set_u16(r + 0xa, if (k + t) % 7 == 3 { u16::MAX } else { (1 - (k + t) % 2) as u16 }).unwrap();
+        g.set_u16(r + 0x18, ((k + t) % 4) as u16).unwrap();
+        g.set_u16(r + 0x1a, ((k + 2 * t + 1) % 4) as u16).unwrap();
+    }
+    for b in 0..2usize {
+        let r = WEAPON_BARRELS + 0xec * b as u32;
+        word(g, r, [0, 1 << 9, 1 << 10, 1 << 9 | 1 << 10][(k + b) % 4]);
+        word(g, r + 0x14, f([0.0, 1.5][(k + b) % 2]));
+        word(g, r + 0x18, f([0.0, 0.5, 0.9][(k + b) % 3]));
+        word(g, r + 0x50, f(0.5));
+        word(g, r + 0x54, f(0.75));
+        for (i, off) in [0xc4u32, 0xc8, 0xcc, 0xd0, 0xd4, 0xd8, 0xdc, 0xe0].into_iter().enumerate() {
+            word(g, r + off, f(0.25 + 0.5 * i as f32));
+        }
+    }
+
+    // The body.
+    let body = g.u32(DATA + 12 * (object(case) & 0xffff) + 8).unwrap();
+    word(g, body + 0x154, if k % 2 == 0 { handle(3) } else { u32::MAX });
+    byte(g, body + 0x16c, [0, 2, 4, 0x10, 0x20, 0x22, 6, 0x12][k % 8]);
+    g.set_u16(body + 0x16e, [0, 1, 0x80, 0x40, 0x20, 0x108, 0x41, 0x1e][k % 8]).unwrap();
+    byte(g, body + 0x170, [0, 1][k % 2]);
+    byte(g, body + 0x171, [0, 0, 1][k % 3]);
+    byte(g, body + 0x175, 10);
+    g.set_u16(body + 0x17c, [0, 3][k % 2]).unwrap();
+    word(g, body + 0x180, f([0.0, 0.75, 0.3][k % 3]));
+    word(g, body + 0x184, f(0.5));
+    word(g, body + 0x188, f([0.0, 0.0, 1.0][k % 3]));
+    word(g, body + 0x18c, f(0.2));
+    word(g, body + 0x190, f([0.0, 1.0][k % 2]));
+    word(g, body + 0x194, if k % 2 == 1 { handle(3) } else { u32::MAX });
+    g.set_u16(body + 0x19e, [1, 5][k % 2]).unwrap();
+    word(g, body + 0x244, if k % 3 == 1 { 0x00e8_0001 } else { u32::MAX });
+    // An animation block at `+100` in odd cases: tag index 0, a graph
+    // word at `+6` (none in case 5), the flag bytes `+11`, `+12`, `+14`.
+    g.set_u16(body + 0x12a, if k % 2 == 1 { 0x100 } else { u16::MAX }).unwrap();
+    word(g, body + 0x100, 0);
+    word(g, body + 0x104, if case == 5 { 0xffff_0005 } else { 0x0001_0005 });
+    byte(g, body + 0x111, [0, 2, 9][k % 3]);
+    byte(g, body + 0x112, [1, 0][k % 2]);
+    byte(g, body + 0x114, [0, 1, 0][k % 3]);
+    // Barrel states at `+1a4`, `34` bytes each.
+    for b in 0..2usize {
+        let r = body + 0x1a4 + 0x34 * b as u32;
+        byte(g, r, [0, 0x7f, 5][(k + b) % 3]);
+        byte(g, r + 1, ((k + b) % 5) as u8);
+        g.set_u16(r + 2, [0, 1, 3][(k + 2 * b) % 3]).unwrap();
+        byte(g, r + 4, [0, 1, 8, 9][(k + b) % 4]);
+        word(g, r + 0x10, f([0.0, 0.5, 0.95][(k + b) % 3]));
+        word(g, r + 0x14, f(0.25));
+        word(g, r + 0x18, f(0.0));
+        word(g, r + 0x1c, f([0.0, 0.5][(k + b) % 2]));
+        word(g, r + 0x20, f([0.0, 2.0][(k + b) % 2]));
+    }
+    // Trigger states at `+20c`, `c` bytes each: every state over the
+    // cases, the countdown, the flag bits and the effect.
+    for t in 0..2usize {
+        let r = body + 0x20c + 0xc * t as u32;
+        byte(g, r, ((k + 3 * t) % 8) as u8);
+        g.set_u16(r + 2, [0, 2][(k + t) % 2]).unwrap();
+        word(g, r + 4, [0, 1, 0x40, 0x41, 0x80][(k + t) % 5]);
+        word(g, r + 8, if (k + t) % 2 == 1 { 0x00e7_0001 } else { u32::MAX });
+    }
+}
+
+
+
+// Slice 10: the vehicle update `efde0` and its leaves `f1320` and
+// `f06c0` (reached from the root, never entered alone). The root runs
+// over the slice 11 dressing plus the vehicle's fields ([`dressed_with`]),
+// and compares the float state at every callout like every root: the body's float work is scalar SSE on
+// the guest registers, and callees read `xmm0` to `xmm7` as it leaves them.
+
+/// Every guest function the slice 10 body calls that no table above
+/// lists, with the bytes its `ret` pops (docs/engine/sim-objects/object-update.md,
+/// "Slice 10 body"). These are the lifted root's own callees, so the stubs
+/// stay at the retail addresses: the contact sound `f6670`, the gather
+/// `205be0`, the effects dispatch `f6010` and the physics types `f2360`, `f3010` and `f4800` are
+/// typed kernels in the live host, and each has its own lifted differential
+/// (`sim_bridge::sim_vehicle::{sound_tests, gather_tests, effect_tests,
+/// physics_tests, type_tests}`) that runs the kernel against the retail body; this root
+/// differential compares the update around them with every one of them
+/// stubbed on both sides. `1d24a0`, `ba1d0` and `d6660` are slice 11's,
+/// `ba7f0` slice 8's; `bba20` and `111650` (slice 6c) are bodies.
+const SLICE_10_CALLEES: &[(u32, u32)] = &[
+    (0x1d2460, 0),
+    (0xefc30, 0),
+    (0xb9b90, 4),
+    (0xef4f0, 8),
+    (0xef870, 0),
+    (0xefb60, 0),
+    (0x205510, 0),
+    (0xba160, 4),
+    (0x1cfb90, 0),
+    (0xf6670, 8),
+    (0xba3d0, 0),
+    (0x205be0, 8),
+    (0xf1cd0, 4),
+    (0xf1f80, 8),
+    (0xf2360, 8),
+    (0xf3010, 12),
+    (0xf4800, 8),
+    (0x2056e0, 20),
+    (0xf6010, 0),
+    (0xf6bd0, 4),
+    (0xcc380, 0),
+    (0x372d48, 0),
+    (0xb77d0, 4),
+    (0xd7b80, 24),
+    (0xe6830, 4),
+    (0x113e40, 0),
+    (0xb9ef0, 0),
+];
+
+/// Slice 10's callouts whose `al` the body branches on.
+const SLICE_10_ANSWERS_AL: &[u32] = &[0xef870, 0xefb60, 0x205510, 0x205be0, 0xcc380, 0x113e40];
+
+/// The matg the vehicle update reads (`[4e034c]`, its record at `+144`),
+/// and the definition's marker array (`+2f4`, `4c` bytes each).
+const VEHICLE_MATG: u32 = 0x0064_7000;
+const VEHICLE_MATG_RECORD: u32 = 0x0064_7100;
+const VEHICLE_MARKERS: u32 = 0x0064_1800;
+
+/// The fields `efde0` branches on, varied by `case`, over [`dress`].
+fn dress_vehicle(g: &mut Guest, case: u32) {
+    let c = case as usize;
+    // Definition: the vehicle type (0 to 5 the jump table's cases, 6
+    // skips the physics, 7 none of them), the flags `+1ec` and `+2ac`,
+    // the contact count `+2e8` (negative once), and the markers.
+    word(g, DEFINITION + 0x1ec, if case % 3 != 0 { 0x40 } else { 0 });
+    g.set_u16(DEFINITION + 0x1f0, (case % 8) as u16).unwrap();
+    f32w(g, DEFINITION + 0x214, 0.5);
+    g.set_u16(DEFINITION + 0x218, (case % 2) as u16).unwrap();
+    f32w(g, DEFINITION + 0x25c, [0.0, 2.0, 0.5][c % 3]);
+    byte(g, DEFINITION + 0x2ac, u8::from(case == 9));
+    word(g, DEFINITION + 0x2e8, [0, 1, 2, 3, u32::MAX][c % 5]);
+    word(g, DEFINITION + 0x2f0, [0, 2, 3][c % 3]);
+    word(g, DEFINITION + 0x2f4, VEHICLE_MARKERS);
+    for i in 0..3u32 {
+        word(g, VEHICLE_MARKERS + 0x4c * i + 4, if i == 1 { 0 } else { 0x10 });
+        word(g, VEHICLE_MARKERS + 0x4c * i + 0x48, [3, u32::MAX, 33][i as usize]);
+    }
+
+    let slot = object(case) & 0xffff;
+    let body = g.u32(DATA + 12 * slot + 8).unwrap();
+    dress_unit_actions(g, body, case);
+    // A vehicle, in the header and in the body (the dispatchers read the
+    // body's).
+    byte(g, DATA + 12 * slot + 3, 1);
+    byte(g, body + 0xaa, 1);
+    // Parented once; children (slots 9 and 10, both bipeds, the second
+    // flagged at `+10a` bit 7) for two cases in three.
+    word(g, body + 0x14, if case == 7 { handle(2) } else { u32::MAX });
+    word(g, body + 0x10, if case % 3 != 0 { handle(9) } else { u32::MAX });
+    word(g, RECORDS + BODY * 9 + 0x0c, handle(10));
+    word(g, RECORDS + BODY * 10 + 0x0c, u32::MAX);
+    byte(g, RECORDS + BODY * 9 + 0xaa, 0);
+    byte(g, RECORDS + BODY * 10 + 0xaa, 0);
+    let flagged = g.u8(RECORDS + BODY * 10 + 0x10a).unwrap() | 0x80;
+    byte(g, RECORDS + BODY * 10 + 0x10a, flagged);
+    // Body `+c0`: bit 6 (component active), 8 (woken by a mover), 10 and
+    // 12; the wake latch bits from the pool kept.
+    let latch = g.u16(body + 0xc0).unwrap() & 0x0c;
+    let bits = [0x0040, 0x1140, 0x0440, 0x1540, 0x0000, 0x1040, 0x0140, 0x0040, 0x0040, 0x1140, 0x0540][c % 11];
+    g.set_u16(body + 0xc0, latch | bits).unwrap();
+    let damage = g.u16(body + 0x10a).unwrap() & !4;
+    g.set_u16(body + 0x10a, damage | if case == 1 || case == 10 { 4 } else { 0 }).unwrap();
+    word(g, body + 0x148, case % 2 | if case % 4 < 2 { 0x2000 } else { 0 });
+    word(g, body + 0x134, 0x1234_0000);
+    f32w(g, body + 0x25c, if case % 4 == 3 { 0.0 } else { 1.5 });
+    f32w(g, body + 0x2c4, [0.0, 0.5, 1.0, 2.0][c % 4]);
+    byte(g, body + 0x348, [0, 0x20, 0x04, 0x21, 0x22, 0x01, 0x23, 0][c % 8]);
+    byte(g, body + 0x349, (case % 2) as u8);
+    f32w(g, body + 0x354, [-1.0, 0.25, 3.0][c % 3]);
+    for (i, v) in [1.0f32, 2.0, [-2.0, 0.0, 4.0][c % 3]].into_iter().enumerate() {
+        f32w(g, body + 0x64 + 4 * i as u32, v);
+    }
+    // The animation block's name: the one `f0619` compares, read from the
+    // instruction, once.
+    if case == 4 {
+        let name = g.u32(0xf061c).unwrap();
+        word(g, body + 0x180 + 0x7c, name);
+    }
+    // The structure's heights, radius and point; the matg record.
+    f32w(g, STRUCTURE + 0x1c, [0.0, 5.0][c % 2]);
+    f32w(g, STRUCTURE + 0x20, [0.0, -3.0, 1.0][c % 3]);
+    f32w(g, STRUCTURE + 0x1c0, [0.0, 4.0, 0.5][c % 3]);
+    for (i, v) in [3.0f32, -1.0, 2.0].into_iter().enumerate() {
+        f32w(g, STRUCTURE + 0x1c4 + 4 * i as u32, v);
+    }
+    word(g, points::GLOBALS_TAG.base, VEHICLE_MATG);
+    word(g, VEHICLE_MATG + 0x144, VEHICLE_MATG_RECORD);
+    f32w(g, VEHICLE_MATG_RECORD + 0x5c, [-10.0, 10.0][c % 2]);
+    word(g, VEHICLE_MATG_RECORD + 0x28, 0x00e6_0004);
+    unit_actor(g, case);
+}
+
+/// Slice K4: the typed vehicle update (`sim_objects::vehicle::update`)
+/// against the lifted `efde0`, over [`dress_vehicle`]'s cases. The lifted
+/// run has an empty table: every callee but the gate `f1320` and the
+/// contact reset `f06c0` (run inline, as the kernel's own `gate` and
+/// `reset_contacts`) is a stubbed callout. The typed run answers each of
+/// its host's calls with the same stub, on a CPU built from the call's
+/// registers and stack arguments. Equal: the callee targets in order, the
+/// state at the end (all memory but the dead stack) and `eax`. The float
+/// state is not compared (the kernel does not keep retail's XMM and x87
+/// state across a call: [`FLOAT_OPT_OUT`]'s reason for the typed entries).
+#[test]
+fn vehicle_update_typed() {
+    use ::sim_objects::vehicle;
+    let Some((image, ram)) = image() else { return };
+    let empty = Table::new(std::iter::empty()).expect("an empty table");
+    let mut code = image.original();
+    for pc in [points::VEHICLE_UPDATE.base, 0xf1320, 0xf06c0] {
+        code.prime(pc);
+    }
+    FLOATS.with(|x| x.set(false));
+    let mut h = Harness { code: &mut code, table: &empty, root: points::VEHICLE_UPDATE.base, case: 0 };
+    for case in 0..11 {
+        h.case = case;
+        let fresh = || {
+            let (cpu, mut g) = start(ram, points::VEHICLE_UPDATE.base, case);
+            dress(&mut g, case);
+            dress_vehicle(&mut g, case);
+            (cpu, g)
+        };
+        let (cpu, g) = fresh();
+        let reference = h.run(cpu, g, &|_| false);
+        let ref_targets: Vec<u32> =
+            reference.callouts.iter().map(|c| c.target).filter(|&t| t != STACK_PROBE).collect();
+
+        let (_, mut g) = fresh();
+        baseline(&g);
+        let object = object(case);
+        let mut host = TypedVehicle::new(&mut g, case);
+        let mut body = host.record(object);
+        let eax = block_on(vehicle::update(&mut host, &mut body, object));
+        host.flush(&body);
+        let targets = std::mem::take(&mut host.targets);
+        assert_eq!(targets, ref_targets, "case {case}: the callees, in order");
+        assert_eq!(eax, reference.end.gpr[0], "case {case}: eax");
+        assert_eq!(digest(&g, STACK), reference.end.ram, "case {case}: the state at the end");
+    }
+}
+
+fn block_on<T>(f: impl std::future::Future<Output = T>) -> T {
+    let mut f = std::pin::pin!(f);
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    match f.as_mut().poll(&mut cx) {
+        std::task::Poll::Ready(v) => v,
+        std::task::Poll::Pending => panic!("a test host awaited something that never answers"),
+    }
+}
+
+/// The typed kernel's host over the harness guest: reads from the dressed
+/// pool, each callout one call to [`answer`].
+struct TypedVehicle<'a> {
+    g: &'a mut Guest,
+    case: u32,
+    /// The callout's index, as the lifted run counts it: the stack probe
+    /// is call 0.
+    n: usize,
+    targets: Vec<u32>,
+    body_addr: u32,
+    synced: Vec<u8>,
+    record: u32,
+}
+
+/// Where the kernel's frame is: below the root's, dead to the digest.
+const TYPED_FRAME: u32 = STACK - 0x4000;
+const TYPED_CALLS: u32 = STACK - 0x5000;
+
+impl<'a> TypedVehicle<'a> {
+    fn new(g: &'a mut Guest, case: u32) -> Self {
+        TypedVehicle { g, case, n: 1, targets: Vec::new(), body_addr: 0, synced: Vec::new(), record: 0 }
+    }
+
+    fn u32(&self, at: u32) -> u32 {
+        self.g.u32(at).unwrap()
+    }
+    fn f32(&self, at: u32) -> f32 {
+        f32::from_bits(self.u32(at))
+    }
+
+    fn header(&self, handle: u32) -> u32 {
+        DATA + 12 * (handle & 0xffff)
+    }
+
+    fn record(&mut self, handle: u32) -> ::sim_objects::ObjectRecord {
+        let h = self.header(handle);
+        let size = self.g.u16(h + 6).unwrap();
+        self.body_addr = self.u32(h + 8);
+        let body: Vec<u8> = (0..u32::from(size)).map(|i| self.g.u8(self.body_addr + i).unwrap()).collect();
+        self.synced = body.clone();
+        ::sim_objects::ObjectRecord {
+            flags: self.g.u8(h + 2).unwrap(),
+            kind: self.g.u8(h + 3).unwrap(),
+            cluster: self.g.u16(h + 4).unwrap(),
+            body_size: size,
+            body_addr: self.body_addr,
+            body,
+        }
+    }
+
+    fn flush(&mut self, body: &::sim_objects::ObjectRecord) {
+        for (i, (&new, &old)) in body.body.iter().zip(&self.synced).enumerate() {
+            if new != old {
+                byte(self.g, self.body_addr + i as u32, new);
+            }
+        }
+        self.synced.clone_from(&body.body);
+    }
+
+    fn reload(&mut self, body: &mut ::sim_objects::ObjectRecord) {
+        for (i, b) in body.body.iter_mut().enumerate() {
+            *b = self.g.u8(self.body_addr + i as u32).unwrap();
+        }
+        self.synced.clone_from(&body.body);
+    }
+
+    /// One callout: the registers (`eax`, `ecx`, `edx`, `ebx`, `esi`,
+    /// `edi`) and stack arguments the call sets, answered by the stub.
+    /// Returns the callee's `eax` and `edx`.
+    fn call(
+        &mut self,
+        body: Option<&mut ::sim_objects::ObjectRecord>,
+        target: u32,
+        regs: [Option<u32>; 6],
+        args: &[u32],
+    ) -> (u32, u32) {
+        let cpu = self.call_cpu(body, target, regs, args);
+        (cpu.gpr[0], cpu.gpr[2])
+    }
+
+    /// [`call`](Self::call) answering the whole stub's CPU.
+    fn call_cpu(
+        &mut self,
+        body: Option<&mut ::sim_objects::ObjectRecord>,
+        target: u32,
+        regs: [Option<u32>; 6],
+        args: &[u32],
+    ) -> Cpu {
+        if let Some(body) = body.as_deref() {
+            self.flush(body);
+        }
+        let sp = TYPED_CALLS - 4 * (args.len() as u32 + 1);
+        word(self.g, sp, EXIT);
+        for (i, a) in args.iter().enumerate() {
+            word(self.g, sp + 4 + 4 * i as u32, *a);
+        }
+        let stale = [0x1234_5678, 0x9876_5432, 0xfe3420, 0x7b1c, sp, 0xaabbcc, 0x5151, 0xe37];
+        let mut gpr = stale;
+        for (slot, v) in [0usize, 1, 2, 3, 6, 7].into_iter().zip(regs) {
+            if let Some(v) = v {
+                gpr[slot] = v;
+            }
+        }
+        let mut cpu = Cpu { gpr, eip: target, eflags: 0xa93, ..Default::default() };
+        self.targets.push(target);
+        answer(&mut cpu, self.g, target, self.n, self.case);
+        self.n += 1;
+        if let Some(body) = body {
+            self.reload(body);
+        }
+        cpu
+    }
+
+    fn al(&mut self, body: &mut ::sim_objects::ObjectRecord, target: u32, regs: [Option<u32>; 6], args: &[u32]) -> bool {
+        self.call(Some(body), target, regs, args).0 as u8 != 0
+    }
+
+    fn def(&self) -> u32 {
+        DEFINITION
+    }
+}
+
+impl ::sim_objects::vehicle::VehicleHost for TypedVehicle<'_> {
+    fn constants(&self) -> ::sim_objects::vehicle::Constants {
+        let base = u64::from(self.u32(0x45e610)) | u64::from(self.u32(0x45e614)) << 32;
+        ::sim_objects::vehicle::Constants {
+            one: self.f32(0x45dbc0),
+            rate_floor: self.f32(0x45dbd8),
+            step_scale: self.f32(0x45dbfc),
+            pow_base: f64::from_bits(base),
+            decay_rate: self.f32(0x45dc00),
+            input_floor: self.f32(0x45dc1c),
+            idle_name: self.u32(0xf061c),
+            pair: self.u32(0xf0641),
+        }
+    }
+    fn definition(&self, _: guest_layout::Datum) -> ::sim_objects::vehicle::Definition {
+        let d = self.def();
+        let count = self.u32(d + 0x2f0) as i32;
+        let block = self.u32(d + 0x2f4);
+        ::sim_objects::vehicle::Definition {
+            address: d,
+            kind: self.g.u16(d + 0x1f0).unwrap() as i16,
+            flags_1ec: self.u32(d + 0x1ec),
+            speed: self.f32(d + 0x214),
+            flier: self.g.u16(d + 0x218).unwrap(),
+            ramp_rate: self.f32(d + 0x25c),
+            flags_2ac: self.g.u8(d + 0x2ac).unwrap(),
+            contacts: self.u32(d + 0x2e8) as i32,
+            blocks: (0..count.max(0) as u32)
+                .map(|i| ::sim_objects::vehicle::Block {
+                    flags: self.u32(block + 0x4c * i + 4),
+                    id: self.u32(block + 0x4c * i + 0x48),
+                })
+                .collect(),
+            h1mv: None,
+        }
+    }
+    fn clock(&self) -> ::sim_objects::vehicle::Clock {
+        let t = self.u32(points::GAME_TIME.base);
+        ::sim_objects::vehicle::Clock { tick: self.u32(t + 8), step: self.f32(t + 4) }
+    }
+    fn network_mode(&self) -> u8 {
+        self.g.u8(self.u32(points::GAME_GLOBALS.base) + 0xc).unwrap()
+    }
+    fn structure(&self) -> ::sim_objects::vehicle::Structure {
+        let s = self.u32(STRUCTURE_GLOBAL);
+        ::sim_objects::vehicle::Structure {
+            top: self.f32(s + 0x1c),
+            bottom: self.f32(s + 0x20),
+            radius: self.f32(s + 0x1c0),
+            point: [0, 4, 8].map(|o| self.f32(s + 0x1c4 + o)),
+        }
+    }
+    fn matg(&self) -> ::sim_objects::vehicle::Matg {
+        let m = self.u32(self.u32(points::GLOBALS_TAG.base) + 0x144);
+        ::sim_objects::vehicle::Matg { link: self.u32(m + 0x28), floor: self.f32(m + 0x5c) }
+    }
+    fn component(&self, index: u32) -> u32 {
+        self.u32(self.u32(COMPONENT_ARRAY) + 0x44).wrapping_add(index * 0xa0)
+    }
+    fn child(&self, handle: guest_layout::Datum) -> ::sim_objects::vehicle::Child {
+        let body = self.u32(self.header(handle.raw()) + 8);
+        ::sim_objects::vehicle::Child {
+            kind: self.g.u8(body + 0xaa).unwrap(),
+            damage: self.g.u16(body + 0x10a).unwrap(),
+            next: guest_layout::Datum(self.u32(body + 0xc)),
+        }
+    }
+    fn contact_floats(&self, count: usize) -> Vec<f32> {
+        (0..count as u32).map(|i| self.f32(TYPED_FRAME + 0x104 + 0x134 + 0xa8 * i)).collect()
+    }
+    fn contacts_reset(&mut self) {
+        for i in 0..16 {
+            self.g.set_u16(TYPED_FRAME + 0x104 + 0xbc0 + 0xd8 * i, 0xffff).unwrap();
+        }
+    }
+    async fn component_rate(&mut self, component: u32, rate: f32) {
+        self.call(None, 0x1d24a0, [None; 6], &[component, rate.to_bits()]);
+    }
+    async fn component_commit(&mut self, component: u32) {
+        self.call(None, 0x1d2460, [None, Some(component), None, None, None, None], &[]);
+    }
+    async fn gated(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
+        self.call(Some(body), 0xefc30, [Some(object), None, None, None, None, None], &[]);
+    }
+    async fn reattach(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
+        self.call(Some(body), 0xb9b90, [None, None, Some(1), None, None, None], &[object]);
+    }
+    async fn attach(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, cell: &mut f32) {
+        word(self.g, TYPED_FRAME + 0x14, cell.to_bits());
+        self.call(Some(body), 0xef4f0, [None; 6], &[object, TYPED_FRAME + 0x14]);
+        *cell = self.f32(TYPED_FRAME + 0x14);
+    }
+    async fn ef870(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> bool {
+        self.al(body, 0xef870, [Some(object), None, None, None, None, None], &[])
+    }
+    async fn efb60(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> bool {
+        self.al(body, 0xefb60, [Some(object), None, None, None, None, None], &[])
+    }
+    async fn mover(
+        &mut self,
+        body: &mut ::sim_objects::ObjectRecord,
+        component: u32,
+        definition: u32,
+        vector: &mut [f32; 3],
+    ) -> bool {
+        let r = self.al(
+            body,
+            0x205510,
+            [None, Some(TYPED_FRAME + 0x20), Some(definition), None, Some(component), None],
+            &[],
+        );
+        *vector = [0, 4, 8].map(|o| self.f32(TYPED_FRAME + 0x20 + o));
+        r
+    }
+    async fn node_matrix(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> [u32; 13] {
+        self.call(Some(body), 0xba160, [Some(object), None, None, None, None, None], &[TYPED_FRAME + 0x48]);
+        std::array::from_fn(|i| self.u32(TYPED_FRAME + 0x48 + 4 * i as u32))
+    }
+    async fn mover_apply(&mut self, body: &mut ::sim_objects::ObjectRecord, record: u32, vector: &[f32; 3], matrix: &[u32; 13]) {
+        for (i, v) in vector.iter().enumerate() {
+            f32w(self.g, TYPED_FRAME + 0x20 + 4 * i as u32, *v);
+        }
+        for (i, w) in matrix.iter().enumerate() {
+            word(self.g, TYPED_FRAME + 0x48 + 4 * i as u32, *w);
+        }
+        self.call(
+            Some(body),
+            0x1cfb90,
+            [Some(TYPED_FRAME + 0x20), Some(TYPED_FRAME + 0x48), None, None, Some(record), None],
+            &[],
+        );
+    }
+    async fn f6670(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, flag: u32) {
+        self.call(Some(body), 0xf6670, [None; 6], &[object, flag]);
+    }
+    async fn ba3d0(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
+        self.call(Some(body), 0xba3d0, [Some(object), None, None, None, None, None], &[]);
+    }
+    async fn root_velocity(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, vector: &mut [f32; 3]) {
+        self.call(
+            Some(body),
+            points::OBJECT_ROOT_VELOCITY.base,
+            [Some(object), Some(TYPED_FRAME + 0x20), None, None, None, None],
+            &[0],
+        );
+        *vector = [0, 4, 8].map(|o| self.f32(TYPED_FRAME + 0x20 + o));
+    }
+    async fn gather(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> bool {
+        self.al(body, 0x205be0, [None; 6], &[TYPED_FRAME + 0x104, object])
+    }
+    async fn physics(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, kind: u16, cell: f32) {
+        let buffer = TYPED_FRAME + 0x104;
+        let table = self.u32(0xf069c + 4 * u32::from(kind));
+        let (target, regs, args): (u32, [Option<u32>; 6], Vec<u32>) = match table {
+            0xf007f => (0xf1cd0, [None, None, None, Some(object), None, None], vec![buffer]),
+            0xf0090 => (0xf1f80, [None; 6], vec![object, buffer]),
+            0xf00a0 => (0xf2360, [None; 6], vec![object, buffer]),
+            0xf00b0 => (0xf3010, [None; 6], vec![object, buffer, cell.to_bits()]),
+            0xf00c5 => (0xf4800, [None; 6], vec![object, buffer]),
+            0xf00d5 => (0x2056e0, [None; 6], vec![object, buffer, 0, 0, 0]),
+            0xf00e9 => return,
+            other => panic!("jump table entry {other:#x}"),
+        };
+        self.call(Some(body), target, regs, &args);
+    }
+    async fn f6010(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
+        self.call(Some(body), 0xf6010, [None, Some(object), None, None, None, None], &[]);
+    }
+    async fn f6bd0(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
+        self.call(Some(body), 0xf6bd0, [Some(object), None, None, None, None, None], &[TYPED_FRAME + 0x104]);
+    }
+    async fn cc380(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> bool {
+        self.al(body, 0xcc380, [Some(object), None, None, None, None, None], &[])
+    }
+    async fn pow(&mut self, _: f64, exponent: f32) -> f32 {
+        // The stub leaves the x87 stack as it found it: `fstp` stores the
+        // exponent.
+        self.call(None, 0x372d48, [None; 6], &[]);
+        exponent
+    }
+    async fn pull(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, vector: &[f32; 3]) {
+        for (i, v) in vector.iter().enumerate() {
+            f32w(self.g, TYPED_FRAME + 0x20 + 4 * i as u32, *v);
+        }
+        self.call(Some(body), 0xb77d0, [Some(0), None, None, None, Some(object), None], &[TYPED_FRAME + 0x20]);
+    }
+    async fn child_record(&mut self, body: &mut ::sim_objects::ObjectRecord, link: u32) {
+        self.g.set_u16(TYPED_FRAME + 0xf8, 0xffff).unwrap();
+        self.record =
+            self.call(Some(body), 0xd6660, [None, None, Some(TYPED_FRAME + 0x7c), None, None, None], &[link]).1;
+    }
+    async fn child_apply(&mut self, body: &mut ::sim_objects::ObjectRecord, child: guest_layout::Datum) {
+        let record = self.record;
+        self.call(Some(body), 0xd7b80, [None; 6], &[record, child.raw(), u32::MAX, u32::MAX, u32::MAX, 0]);
+    }
+    async fn ba7f0(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, mask: u32) {
+        self.call(Some(body), 0xba7f0, [None; 6], &[object, u32::MAX, 0, mask]);
+    }
+    async fn post_state(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> bool {
+        self.al(body, 0x113e40, [Some(object), None, None, None, None, None], &[])
+    }
+    async fn wake_for_post(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
+        self.call(Some(body), 0xbba20, [Some(object), None, None, None, None, None], &[]);
+    }
+    async fn unit_actions(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> bool {
+        self.al(body, 0xe6830, [None; 6], &[object])
+    }
+    async fn unit_animation(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, words: [u32; 3]) -> bool {
+        for (i, w) in words.iter().enumerate() {
+            word(self.g, TYPED_FRAME + 0x20 + 4 * i as u32, *w);
+        }
+        self.al(body, 0x111650, [None; 6], &[object, TYPED_FRAME + 0x20])
+    }
+    async fn b9ef0(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> u32 {
+        let at = self.body_addr + 0x3d0;
+        self.call(Some(body), 0xb9ef0, [Some(object), Some(at), None, None, None, None], &[]).0
+    }
+}
+
+impl ::sim_objects::item::ItemHost for TypedVehicle<'_> {
+    fn constants(&self) -> ::sim_objects::item::Constants {
+        let time = self.u32(points::GAME_TIME.base);
+        ::sim_objects::item::Constants {
+            special: self.g.u16(0x4686c4).unwrap(),
+            step: self.f32(time + 4),
+            fall_scale: self.f32(self.u32(0x51e9c4)),
+            fall_vector: [0, 4, 8].map(|o| self.f32(0x4687bc + o)),
+            damping: self.f32(0x45dc84),
+        }
+    }
+    fn definition(&self, datum: guest_layout::Datum) -> ::sim_objects::item::Definition {
+        let tags = self.u32(points::TAG_ENTRIES.base);
+        let d = self.u32(tags + ((datum.raw() & 0xffff) << 4) + 8);
+        ::sim_objects::item::Definition {
+            address: d,
+            flags_bc: self.u32(d + 0xbc),
+            weight: self.u32(d + 0x104) as i32,
+            effect: self.u32(d + 0x110),
+            deleted: self.u32(d + 0x128),
+        }
+    }
+    fn network_mode(&self) -> u8 {
+        self.g.u8(self.u32(points::GAME_GLOBALS.base) + 0xc).unwrap()
+    }
+    async fn ground_test(&mut self, body: &mut ::sim_objects::ObjectRecord, a: u8, b: i16) -> bool {
+        self.al(body, 0x184000, [Some(u32::from(a)), Some(i32::from(b) as u32), None, None, None, None], &[])
+    }
+    async fn lookup(&mut self, body: &mut ::sim_objects::ObjectRecord, holder: u32) -> u32 {
+        self.call(Some(body), 0xbadc0, [Some(holder), None, None, None, None, None], &[u32::MAX]).0
+    }
+    async fn node_matrices(&mut self, body: &mut ::sim_objects::ObjectRecord, holder: u32, node: u8) -> u32 {
+        self.call(Some(body), 0xb8bd0, [Some(holder), None, None, None, None, None], &[u32::from(node)]).0
+    }
+    async fn transform(&mut self, body: &mut ::sim_objects::ObjectRecord, matrix: u32) -> u32 {
+        let at = self.body_addr + 0x140;
+        self.call(Some(body), 0x142570, [Some(at), None, Some(TYPED_FRAME + 0x28), None, None, None], &[matrix]).1
+    }
+    async fn attached_move(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, edx: u32) {
+        let at = self.body_addr + 0x158;
+        self.call(Some(body), 0x10d710, [Some(edx), None, None, None, None, Some(at)], &[object, 0]);
+    }
+    async fn fall(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, vector: [f32; 3]) {
+        for (i, v) in vector.iter().enumerate() {
+            f32w(self.g, TYPED_FRAME + 0x14 + 4 * i as u32, *v);
+        }
+        self.call(Some(body), 0x10cf80, [Some(TYPED_FRAME + 0x14), None, None, None, None, None], &[object, 0]);
+    }
+    async fn damped(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
+        self.call(Some(body), 0x10d5f0, [Some(object), None, None, None, None, None], &[]);
+    }
+    async fn wake_for_post(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
+        self.call(Some(body), 0xbba20, [Some(object), None, None, None, None, None], &[]);
+    }
+    async fn before_delete(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> [u32; 3] {
+        self.call(Some(body), 0xbc190, [Some(object), Some(TYPED_FRAME + 0x14), None, None, None, None], &[]);
+        [0, 4, 8].map(|o| self.u32(TYPED_FRAME + 0x14 + o))
+    }
+    async fn origin(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> [u32; 3] {
+        self.g.set_u16(TYPED_FRAME + 0xb0, 0xffff).unwrap();
+        self.call(Some(body), 0xb9dd0, [Some(object), None, None, None, Some(TYPED_FRAME + 0x28), None], &[]);
+        [0, 4, 8].map(|o| self.u32(TYPED_FRAME + 0x28 + o))
+    }
+    async fn effect_record(&mut self, body: &mut ::sim_objects::ObjectRecord, link: u32) {
+        self.call(Some(body), 0xd6660, [None, None, Some(TYPED_FRAME + 0x34), None, None, None], &[link]);
+    }
+    async fn effect_place(
+        &mut self,
+        body: &mut ::sim_objects::ObjectRecord,
+        object: u32,
+        vector: [u32; 3],
+        origin: [u32; 3],
+    ) {
+        let s = TYPED_FRAME;
+        for (i, v) in vector.iter().enumerate() {
+            word(self.g, s + 0x3c + 4 * i as u32, *v);
+        }
+        word(self.g, s + 0x88, self.u32(0x45dbc0));
+        byte(self.g, s + 0xb8, 4);
+        self.call(Some(body), 0xba300, [Some(s + 0x50), Some(object), None, None, None, None], &[]);
+        for (i, v) in origin.iter().enumerate() {
+            word(self.g, s + 0x58 + 4 * i as u32, *v);
+            word(self.g, s + 0x64 + 4 * i as u32, *v);
+        }
+    }
+    async fn effect_new(&mut self, body: &mut ::sim_objects::ObjectRecord) {
+        self.call(Some(body), 0xd6c80, [None; 6], &[TYPED_FRAME + 0x34, u32::MAX]);
+    }
+    async fn delete_effect(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, deleted: u32) {
+        self.call(
+            Some(body),
+            0x176780,
+            [None, None, Some(object), Some(TYPED_FRAME + 0x14), None, None],
+            &[deleted, 0, 0, 0],
+        );
+    }
+    async fn delete(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
+        self.call(Some(body), 0xb8540, [None; 6], &[object]);
+    }
+    async fn definition_call(&mut self, body: &mut ::sim_objects::ObjectRecord, address: u32) {
+        self.call(Some(body), 0x16eb20, [None; 6], &[address]);
+    }
+    async fn follow(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> u32 {
+        self.call(Some(body), 0x10b850, [None; 6], &[object]).0
+    }
+}
+
+impl TypedVehicle<'_> {
+    fn put_frame(&mut self, f: &::sim_objects::weapon::Frame) {
+        for (i, b) in f.0.iter().enumerate() {
+            byte(self.g, TYPED_FRAME + i as u32, *b);
+        }
+    }
+    fn get_frame(&self, f: &mut ::sim_objects::weapon::Frame) {
+        for (i, b) in f.0.iter_mut().enumerate() {
+            *b = self.g.u8(TYPED_FRAME + i as u32).unwrap();
+        }
+    }
+}
+
+impl ::sim_objects::weapon::WeaponHost for TypedVehicle<'_> {
+    fn constants(&self) -> ::sim_objects::weapon::Constants {
+        let time = self.u32(points::GAME_TIME.base);
+        let f64_at = |at: u32| f64::from_bits(u64::from(self.u32(at)) | u64::from(self.u32(at + 4)) << 32);
+        ::sim_objects::weapon::Constants {
+            tick: self.f32(time + 4),
+            heat_scale: self.f32(0x45dbb4),
+            heat_weight: self.f32(0x43fde4),
+            spin_max: f64_at(0x45dcc0),
+            spin_min: f64_at(0x45dbe0),
+        }
+    }
+    fn definition(&self, _: guest_layout::Datum) -> ::sim_objects::weapon::Definition {
+        use ::sim_objects::weapon::{barrels::Barrel, triggers::Trigger};
+        let d = self.def();
+        let (tn, bn) = (self.u32(d + 0x2c8) as i32, self.u32(d + 0x2d0) as i32);
+        let (ta, ba) = (self.u32(d + 0x2cc), self.u32(d + 0x2d4));
+        let g = &*self.g;
+        let triggers = (0..tn.max(0) as u32)
+            .map(|i| {
+                let t = ta + 0x40 * i;
+                Trigger {
+                    input: g.u16(t + 4).unwrap() as i16,
+                    idle: g.u16(t + 6).unwrap() as i16,
+                    first: g.u16(t + 8).unwrap(),
+                    second: g.u16(t + 0xa).unwrap(),
+                    mode: g.u16(t + 0x18).unwrap() as i16,
+                    arm: g.u16(t + 0x1a).unwrap() as i16,
+                }
+            })
+            .collect();
+        let barrels = (0..bn.max(0) as u32)
+            .map(|i| {
+                let b = ba + 0xec * i;
+                let f = |o: u32| self.f32(b + o);
+                Barrel {
+                    flags: self.u32(b),
+                    heat_scale: f(0x14),
+                    overheat: f(0x18),
+                    value_up_blend: f(0x50),
+                    value_down_blend: f(0x54),
+                    spin_up: f(0xc4),
+                    spin_down: f(0xc8),
+                    timer_b: f(0xcc),
+                    timer_a: f(0xd0),
+                    heat_up: f(0xd4),
+                    heat_down: f(0xd8),
+                    value_up: f(0xdc),
+                    value_down: f(0xe0),
+                }
+            })
+            .collect();
+        ::sim_objects::weapon::Definition {
+            address: d,
+            flags_12c: self.u32(d + 0x12c),
+            heat_floor: self.f32(d + 0x150),
+            heat_limit: self.f32(d + 0x154),
+            cool: self.f32(d + 0x160),
+            cool_overheated: self.f32(d + 0x168),
+            effect: self.u32(d + 0x170),
+            value_up_start: self.u32(d + 0x248),
+            value_down_start: self.u32(d + 0x250),
+            cool_scale: self.f32(d + 0x254),
+            kind: g.u16(d + 0x292).unwrap(),
+            entries: self.u32(d + 0x2c0) as i32,
+            value_rise: self.f32(d + 0x2d8),
+            value_fall: self.f32(d + 0x2dc),
+            trigger_count: tn,
+            triggers,
+            link_38: self.u32(d + 0x38),
+            barrel_count: bn,
+            barrels,
+        }
+    }
+    fn read16(&self, address: u32) -> u16 {
+        self.g.u16(address).unwrap()
+    }
+    fn holder_of(&self, handle: u32) -> u32 {
+        let body = self.u32(self.header(handle) + 8);
+        self.u32(body + 0x13c)
+    }
+    async fn first(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> u8 {
+        self.call(Some(body), 0x101690, [None; 6], &[object]).0 as u8
+    }
+    async fn charge(&mut self, body: &mut ::sim_objects::ObjectRecord, handle: u32, object: u32) -> f32 {
+        let cpu = self.call_cpu(Some(body), 0xd1490, [Some(handle), None, None, None, Some(object), None], &[]);
+        f32::from_bits(cpu.xmm[0] as u32)
+    }
+    async fn owner(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> u32 {
+        self.call(Some(body), 0x101fb0, [Some(object), None, None, None, None, None], &[]).0
+    }
+    async fn lookup(&mut self, body: &mut ::sim_objects::ObjectRecord, handle: u32) -> u32 {
+        self.call(Some(body), 0xbadc0, [Some(handle), None, None, None, None, None], &[u32::MAX]).0
+    }
+    async fn ready(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> u8 {
+        self.call(Some(body), 0x105e80, [None; 6], &[object]).0 as u8
+    }
+    async fn graph(&mut self, body: &mut ::sim_objects::ObjectRecord, datum: u32, arg: u32) -> u32 {
+        let tags = self.u32(points::TAG_ENTRIES.base);
+        let definition = self.u32(tags + ((datum & 0xffff) << 4) + 8);
+        self.call(Some(body), 0x1daea0, [None, None, Some(definition), None, None, None], &[arg]).0
+    }
+    async fn animate(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, block: u32) {
+        let esi = self.body_addr.wrapping_add(block);
+        self.call(Some(body), 0x1cb710, [None, None, None, None, Some(esi), None], &[0xbf600, object, 0, 0, 0]);
+    }
+    async fn playing(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
+        self.call(Some(body), 0x105740, [Some(object), None, None, None, None, None], &[]);
+    }
+    async fn stopped(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
+        self.call(Some(body), 0x105800, [None, Some(object), None, None, None, None], &[]);
+    }
+    async fn detached(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
+        self.call(Some(body), 0x10d4e0, [None, None, Some(object), None, None, None], &[]);
+    }
+    async fn flagged(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) {
+        self.call(Some(body), 0x105840, [None, Some(object), None, None, None, None], &[]);
+    }
+    async fn value_started(&mut self, body: &mut ::sim_objects::ObjectRecord, start: u32, object: u32) {
+        self.call(Some(body), 0x1039a0, [Some(start), Some(object), None, None, None, None], &[u32::MAX, 0, 0]);
+    }
+    async fn overheat_owner(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> u32 {
+        self.call(Some(body), 0x101f20, [Some(object), None, None, None, None, None], &[]).0
+    }
+    async fn overheat_notify(&mut self, body: &mut ::sim_objects::ObjectRecord, handle: u32) {
+        self.call(Some(body), 0xc86e0, [Some(handle), None, None, None, None, None], &[0]);
+    }
+    async fn overheat_state(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, state: u32) {
+        self.call(Some(body), 0x105fa0, [None, None, None, Some(object), None, None], &[state]);
+    }
+    async fn overheat_ticks(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> u32 {
+        self.call(Some(body), 0x1685a6, [None, Some(object), None, None, None, None], &[0x0800_0071, 1]).0
+    }
+    async fn effect_new(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, effect: u32) -> u32 {
+        self.call(Some(body), 0x103a60, [Some(object), None, None, None, Some(effect), None], &[]).0
+    }
+    async fn effect_stop(&mut self, body: &mut ::sim_objects::ObjectRecord, effect: u32) {
+        self.call(Some(body), 0x177610, [Some(effect), None, None, None, None, None], &[]);
+    }
+    async fn effect_end(&mut self, body: &mut ::sim_objects::ObjectRecord, effect: u32) {
+        self.call(Some(body), 0x177260, [None, None, None, None, None, Some(effect)], &[1]);
+    }
+    async fn entry(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, index: u32) -> u8 {
+        self.call(Some(body), 0xfdd50, [None; 6], &[object, index]).0 as u8
+    }
+    async fn start(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, barrel: u32) -> bool {
+        self.al(body, 0x102540, [None; 6], &[object, barrel, 0])
+    }
+    async fn stop(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, barrel: u16) {
+        self.call(Some(body), 0x102f70, [Some(object), Some(u32::from(barrel)), None, None, None, None], &[]);
+    }
+    async fn can_fire(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, trigger: u32) -> bool {
+        self.al(body, 0x103a90, [Some(object), None, None, None, None, None], &[trigger])
+    }
+    async fn fire(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, trigger: u32) {
+        self.call(Some(body), 0x103ce0, [None, Some(object), None, None, None, None], &[trigger]);
+    }
+    async fn owner_fire(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, trigger: u32) {
+        self.call(Some(body), 0x103b10, [Some(object), None, None, None, None, None], &[trigger]);
+    }
+    async fn owner_spare(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, trigger: u32) {
+        self.call(Some(body), 0x103bd0, [Some(object), None, None, None, None, None], &[trigger]);
+    }
+    async fn owner_set(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, trigger: u32) {
+        self.call(Some(body), 0x103c40, [Some(object), None, None, None, None, None], &[trigger]);
+    }
+    async fn c103b70(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, trigger: u32) {
+        self.call(Some(body), 0x103b70, [Some(object), None, None, None, None, None], &[trigger]);
+    }
+    async fn owner_test(
+        &mut self,
+        body: &mut ::sim_objects::ObjectRecord,
+        frame: &mut ::sim_objects::weapon::Frame,
+        object: u32,
+        word: usize,
+        byte: usize,
+    ) -> bool {
+        self.put_frame(frame);
+        let args = [TYPED_FRAME + word as u32, TYPED_FRAME + byte as u32];
+        let ok = self.al(body, 0x106280, [Some(object), None, None, None, None, None], &args);
+        self.get_frame(frame);
+        ok
+    }
+    async fn owner_link(
+        &mut self,
+        body: &mut ::sim_objects::ObjectRecord,
+        frame: &mut ::sim_objects::weapon::Frame,
+        handle: u32,
+    ) -> bool {
+        self.put_frame(frame);
+        let args = [TYPED_FRAME + 0x40, TYPED_FRAME + 0x1b];
+        let ok = self.al(body, 0x1061c0, [Some(handle), None, None, None, None, None], &args);
+        self.get_frame(frame);
+        ok
+    }
+    async fn inputs(
+        &mut self,
+        body: &mut ::sim_objects::ObjectRecord,
+        frame: &mut ::sim_objects::weapon::Frame,
+        object: u32,
+        trigger: u32,
+    ) {
+        self.put_frame(frame);
+        let args = [TYPED_FRAME + 0x18, TYPED_FRAME + 0x19, TYPED_FRAME + 0x1a];
+        self.call(Some(body), 0x1027b0, [Some(trigger), Some(object), None, None, None, None], &args);
+        self.get_frame(frame);
+    }
+    async fn c102d60(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, trigger: u32) {
+        self.call(Some(body), 0x102d60, [Some(object), Some(trigger), None, None, None, None], &[]);
+    }
+    async fn c102e10(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, trigger: u32) {
+        self.call(Some(body), 0x102e10, [Some(object), None, Some(trigger), None, None, None], &[]);
+    }
+    async fn c102f10(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, trigger: u32) {
+        self.call(Some(body), 0x102f10, [Some(object), None, Some(trigger), None, None, None], &[]);
+    }
+    async fn c1023d0(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, barrel: u32) -> u8 {
+        self.call(Some(body), 0x1023d0, [Some(barrel), None, None, None, None, None], &[object]).0 as u8
+    }
+    async fn c102100(
+        &mut self,
+        body: &mut ::sim_objects::ObjectRecord,
+        frame: &mut ::sim_objects::weapon::Frame,
+        object: u32,
+        barrel: u32,
+    ) -> bool {
+        self.put_frame(frame);
+        let args = [object, TYPED_FRAME + 0x14, TYPED_FRAME + 0x17];
+        let ok = self.al(body, 0x102100, [Some(barrel), None, None, None, None, None], &args);
+        self.get_frame(frame);
+        ok
+    }
+    async fn c102fb0(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, barrel: u32) {
+        self.call(Some(body), 0x102fb0, [None; 6], &[object, barrel]);
+    }
+    async fn c103f60(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, barrel: u32) {
+        self.call(Some(body), 0x103f60, [None; 6], &[object, barrel]);
+    }
+    async fn c103dd0(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, barrel: u32) {
+        self.call(Some(body), 0x103dd0, [Some(object), None, None, None, None, None], &[barrel]);
+    }
+    async fn c103e60(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32, barrel: u32) {
+        self.call(Some(body), 0x103e60, [Some(object), None, None, None, None, None], &[barrel]);
+    }
+    async fn overheat_effect(&mut self, body: &mut ::sim_objects::ObjectRecord, owner: u32, args: [u32; 3]) {
+        self.call(Some(body), 0xba7f0, [None; 6], &[owner, args[0], args[1], args[2]]);
+    }
+    async fn heat_byte(&mut self, body: &mut ::sim_objects::ObjectRecord, _: f32, _: f32) -> u8 {
+        // The stub answers `_ftol2`, so the x87 arithmetic is not compared
+        // here: the bridge's own unit test pins it.
+        self.call(Some(body), 0x322b0c, [None; 6], &[]).0 as u8
+    }
+}
+
+impl ::sim_objects::vehicle_pose::PoseHost for TypedVehicle<'_> {
+    fn pose_constants(&self) -> ::sim_objects::vehicle_pose::Constants {
+        ::sim_objects::vehicle_pose::Constants {
+            scale255: self.f32(0x45dbb4),
+            half: self.f32(0x45dbbc),
+            one: self.f32(0x45dbc0),
+        }
+    }
+    fn facts(&self, datum: guest_layout::Datum) -> ::sim_objects::vehicle_pose::Facts {
+        let tags = self.u32(points::TAG_ENTRIES.base);
+        let definition = |tag: u32| self.u32(tags + ((tag & 0xffff) << 4) + 8);
+        let d = definition(datum.raw());
+        let model = definition(self.u32(d + 0x38));
+        let graph = definition(self.u32(model + 4));
+        ::sim_objects::vehicle_pose::Facts {
+            graph,
+            forward: self.f32(d + 0x1f4),
+            reverse: self.f32(d + 0x1f8),
+            rate: self.f32(d + 0x20c),
+        }
+    }
+    async fn pose_velocity(&mut self, body: &mut ::sim_objects::ObjectRecord, object: u32) -> [f32; 3] {
+        self.call(
+            Some(body),
+            points::OBJECT_ROOT_VELOCITY.base,
+            [Some(object), Some(TYPED_FRAME + 0x18), None, None, None, None],
+            &[0],
+        );
+        [0, 4, 8].map(|o| self.f32(TYPED_FRAME + 0x18 + o))
+    }
+    async fn record_init(&mut self, body: &mut ::sim_objects::ObjectRecord) {
+        self.call(Some(body), 0x1c62f0, [None, Some(TYPED_FRAME + 0x4c), None, None, None, None], &[]);
+    }
+    async fn find(&mut self, body: &mut ::sim_objects::ObjectRecord, block: u32, which: usize) -> u32 {
+        use ::sim_objects::vehicle_pose::{FIND_IDS, FIND_KIND};
+        let out = [0x9c, 0xa0, 0xa4, 0x98, 0x24, 0xa8][which];
+        let eax = self
+            .call(
+                Some(body),
+                0x1cb9d0,
+                [Some(block), None, Some(FIND_KIND), Some(TYPED_FRAME + out), None, Some(FIND_IDS[which])],
+                &[FIND_KIND],
+            )
+            .0;
+        self.u32(eax)
+    }
+    async fn indexed(&mut self, body: &mut ::sim_objects::ObjectRecord, block: u32, index: u32) -> u32 {
+        let eax = self
+            .call(
+                Some(body),
+                0x1cc1a0,
+                [Some(block), None, Some(index), None, Some(TYPED_FRAME + 0x24), None],
+                &[],
+            )
+            .0;
+        self.u32(eax)
+    }
+    async fn bind(
+        &mut self,
+        body: &mut ::sim_objects::ObjectRecord,
+        slot: ::sim_objects::vehicle_pose::Slot,
+        graph_datum: u32,
+        animation: u32,
+    ) -> bool {
+        use ::sim_objects::vehicle_pose::Slot;
+        let record = TYPED_FRAME + if slot == Slot::Main { 0x4c } else { 0x2c };
+        self.al(
+            body,
+            0x1c6470,
+            [Some(record), Some(graph_datum), Some(0), None, None, None],
+            &[animation, u32::MAX, u32::MAX, u32::MAX, u32::MAX],
+        )
+    }
+    async fn weigh(
+        &mut self,
+        body: &mut ::sim_objects::ObjectRecord,
+        object: u32,
+        graph: u32,
+        slot: ::sim_objects::vehicle_pose::Slot,
+        weight: u32,
+        frame: u32,
+    ) {
+        use ::sim_objects::vehicle_pose::{CALLBACK_SCALE, Slot};
+        let record = TYPED_FRAME + if slot == Slot::Main { 0x4c } else { 0x2c };
+        self.call(Some(body), 0xf06e0, [None; 6], &[object, graph, record, weight, 0, CALLBACK_SCALE, frame]);
+    }
+    async fn list_begin(&mut self, body: &mut ::sim_objects::ObjectRecord, animation: u32) -> bool {
+        let s = TYPED_FRAME;
+        for o in [0x48, 0x74, 0x78, 0x7c] {
+            word(self.g, s + o, 0);
+        }
+        for o in [0x6c, 0x8c, 0x2c, 0x34] {
+            word(self.g, s + o, u32::MAX);
+        }
+        word(self.g, s + 0x44, self.u32(0x45dbc0));
+        for o in [0x3e, 0x40, 0x42] {
+            self.g.set_u16(s + o, 0).unwrap();
+        }
+        for o in [0x90, 0x92, 0x94, 0x96, 0x30, 0x32, 0x3a] {
+            self.g.set_u16(s + o, 0xffff).unwrap();
+        }
+        for o in [0x3c, 0x3d] {
+            byte(self.g, s + o, 0);
+        }
+        for o in [0x38, 0x39] {
+            byte(self.g, s + o, 0xff);
+        }
+        ::sim_objects::vehicle_pose::PoseHost::list_next(self, body, animation).await
+    }
+    async fn list_next(&mut self, body: &mut ::sim_objects::ObjectRecord, animation: u32) -> bool {
+        let tags = self.u32(points::TAG_ENTRIES.base);
+        let definition = self.u32(tags + ((animation & 0xffff) << 4) + 8);
+        self.al(body, 0x1dceb0, [Some(TYPED_FRAME + 0x6c), None, Some(definition), None, None, None], &[])
+    }
+    fn list_animation(&self) -> u32 {
+        self.u32(TYPED_FRAME + 0x90)
+    }
+    fn list_channel(&self) -> u32 {
+        self.u32(TYPED_FRAME + 0x8c)
+    }
+}
+
+impl ::sim_objects::vehicle_pose::SampleHost for TypedVehicle<'_> {
+    fn named(&self, record: u32) -> bool {
+        self.g.u16(record + 6).unwrap() != 0xffff
+    }
+    async fn animation(&mut self, record: u32) -> u32 {
+        let tags = self.u32(points::TAG_ENTRIES.base);
+        let definition = self.u32(tags + ((self.u32(record) & 0xffff) << 4) + 8);
+        let entry = self.u32(record + 4);
+        self.call(None, 0x1daea0, [None, None, Some(definition), None, None, None], &[entry]).0
+    }
+    fn kind(&self, animation: u32) -> u8 {
+        self.g.u8(animation + 0x12).unwrap()
+    }
+    fn frame(&self, frame: u32) -> [u32; 3] {
+        [0, 4, 8].map(|o| self.u32(frame + o))
+    }
+    async fn sample(&mut self, record: u32, weight: u32, a: u32, scale: u32, words: [u32; 3]) {
+        self.call(
+            None,
+            0x1c7100,
+            [Some(weight), Some(scale), Some(a), Some(u32::MAX), Some(record), None],
+            &[weight, a, scale, words[2], words[0], words[1]],
+        );
+    }
+    async fn overlay(&mut self, record: u32, weight: u32, scale: u32, frame: u32, words: [u32; 3]) {
+        self.call(
+            None,
+            0x1c7200,
+            [Some(frame), Some(scale), Some(words[2]), Some(record), None, None],
+            &[weight, scale, words[0], words[1]],
+        );
+    }
+}
+
+/// Slice K5: the typed item update (`sim_objects::item::update`) against
+/// the lifted `10b4d0`, over the generic dressing's six cases. The lifted
+/// run has an empty table: every callee is a stubbed callout (the holder
+/// lookup `badc0` answers none in some calls). The typed run answers each
+/// of its host's calls with the same stub. Equal: the callee targets in
+/// order, `eax` and the state at the end (all memory but the dead stack),
+/// into which [`pose_fold`] folds what the item's callees are handed.
+#[test]
+fn item_update_typed() {
+    use ::sim_objects::item;
+    let Some((image, ram)) = image() else { return };
+    let empty = Table::new(std::iter::empty()).expect("an empty table");
+    let mut code = image.original();
+    code.prime(points::ITEM_UPDATE.base);
+    FLOATS.with(|x| x.set(false));
+    ITEM_HOLDERS.with(|x| x.set(true));
+    let root = points::ITEM_UPDATE.base;
+    let mut h = Harness { code: &mut code, table: &empty, root, case: 0 };
+    for case in 0..12 {
+        h.case = case;
+        let fresh = || {
+            let (cpu, mut g) = start(ram, root, case);
+            dress(&mut g, case);
+            (cpu, g)
+        };
+        let (cpu, g) = fresh();
+        let reference = h.run(cpu, g, &|_| false);
+        let ref_targets: Vec<u32> = reference.callouts.iter().map(|c| c.target).collect();
+
+        let (_, mut g) = fresh();
+        baseline(&g);
+        let object = object(case);
+        let mut host = TypedVehicle::new(&mut g, case);
+        host.n = 0;
+        let mut body = host.record(object);
+        let eax = block_on(item::update(&mut host, &mut body, object));
+        host.flush(&body);
+        let targets = std::mem::take(&mut host.targets);
+        assert_eq!(targets, ref_targets, "case {case}: the callees, in order");
+        assert_eq!(eax, reference.end.gpr[0], "case {case}: eax");
+        assert_eq!(digest(&g, STACK), reference.end.ram, "case {case}: the state at the end");
+    }
+    ITEM_HOLDERS.with(|x| x.set(false));
+}
+
+/// Slice K5: the typed weapon update (`sim_objects::weapon::update`)
+/// against the lifted `fdfb0`, over the weapon dressing's sixteen cases
+/// ([`dress_weapon`] over the generic dressing). The lifted run has an empty
+/// table: every callee is a stubbed callout, the out bytes and words of
+/// the pointer callees written by [`callout_writes`], the owner and holder
+/// lookups answering none in some calls. The typed run answers each of its
+/// host's calls with the same stub. Equal: the callee targets in order,
+/// `eax` and the state at the end (all memory but the dead stack), into
+/// which [`pose_fold`] folds what the weapon's callees are handed. The x87
+/// of the heat byte is not compared: the stub answers `_ftol2`.
+#[test]
+fn weapon_update_typed() {
+    use ::sim_objects::weapon;
+    let Some((image, ram)) = image() else { return };
+    let empty = Table::new(std::iter::empty()).expect("an empty table");
+    let mut code = image.original();
+    code.prime(points::WEAPON_UPDATE.base);
+    FLOATS.with(|x| x.set(false));
+    ITEM_HOLDERS.with(|x| x.set(true));
+    let root = points::WEAPON_UPDATE.base;
+    let mut h = Harness { code: &mut code, table: &empty, root, case: 0 };
+    for case in 0..16 {
+        h.case = case;
+        let fresh = || {
+            let (cpu, mut g) = start(ram, root, case);
+            dress(&mut g, case);
+            dress_weapon(&mut g, case);
+            (cpu, g)
+        };
+        let (cpu, g) = fresh();
+        let reference = h.run(cpu, g, &|_| false);
+        let ref_targets: Vec<u32> = reference.callouts.iter().map(|c| c.target).collect();
+
+        let (_, mut g) = fresh();
+        baseline(&g);
+        let object = object(case);
+        let mut host = TypedVehicle::new(&mut g, case);
+        host.n = 0;
+        let mut body = host.record(object);
+        let eax = block_on(weapon::update(&mut host, &mut body, object));
+        host.flush(&body);
+        let targets = std::mem::take(&mut host.targets);
+        assert_eq!(targets, ref_targets, "case {case}: the callees, in order");
+        assert_eq!(eax, reference.end.gpr[0], "case {case}: eax");
+        assert_eq!(digest(&g, STACK), reference.end.ram, "case {case}: the state at the end");
+    }
+    ITEM_HOLDERS.with(|x| x.set(false));
+}
+
+/// The dispatcher reaches the vehicle body by the `vehi` slot over the
+/// vehicle's dressing.
+#[test]
+fn type_update_dispatch_reaches_the_vehicle() {
+    dressed_with(&points::OBJECT_TYPE_UPDATE, 11, dress_vehicle);
+}
+
+// Slice 6b: the unit update's control `c49b0`, state `c58f0`, animation
+// state `111650`, powered seats `c5eb0` and control refresh `ce0c0` are
+// typed (`sim_bridge::sim_units`, compared with the lifted originals in
+// `sim-bridge/src/sim_units/tests.rs`); the callee tables below stay for
+// the roots that still run as bodies.
+
+/// Every guest function a slice 6b body calls, with the bytes its `ret`
+/// pops (docs/engine/sim-objects/object-update.md, "Slice 6b bodies"). `cc380` is
+/// slice 10's, `138880` the damage update's; `e68c0` and `e4050` are
+/// slice 7a's bodies.
+const SLICE_6B_CALLEES: &[(u32, u32)] = &[
+    // The control `c49b0`.
+    (0xd0d20, 0),
+    (0xd0080, 0),
+    (0x10f5f0, 0),
+    (0xc7070, 0),
+    (0x10f720, 4),
+    (0x1143d0, 0),
+    (0xf42f0, 0),
+    // The state `c58f0`.
+    (0x113da0, 0),
+    (0x113d20, 4),
+    (0x113df0, 0),
+    (0x113d60, 4),
+    (0x110ab0, 4),
+    (0xcbec0, 0),
+    (0x189210, 0),
+    (0x100430, 12),
+    (0xd1540, 4),
+    // The seats `c5eb0` and the refresh `ce0c0`.
+    (0xd0c10, 0),
+    (0xd1080, 8),
+];
+
+/// Slice 6b's callouts whose `al` the bodies branch on.
+const SLICE_6B_ANSWERS_AL: &[u32] = &[0xc7070, 0x1143d0, 0xf42f0, 0x113da0, 0x113df0, 0x110ab0];
+
+/// The slice 6b stubs' answers beyond [`answer`]'s: the name `10f5f0`
+/// gives is one the bodies test for (read from the instructions that
+/// compare it) or another by turns, `10f720` answers 0 to 2, `cbec0` none
+/// or a seat, and `d1080` fills the control frame its two arguments point
+/// at and answers whether it has one.
+fn slice_6b_answer(cpu: &mut Cpu, g: &mut Guest, target: u32, n: usize, case: u32) {
+    let k = n as u32 + case;
+    match target {
+        t if SLICE_6B_ANSWERS_AL.contains(&t) => cpu.gpr[0] = k % 2,
+        0x10f5f0 => {
+            cpu.gpr[0] = match k % 3 {
+                0 => g.u32(0xc4cf5).unwrap(),
+                1 => g.u32(0xc4cfd).unwrap(),
+                _ => 0x0abc_0004,
+            }
+        }
+        0x10f720 => cpu.gpr[0] = k % 3,
+        0xcbec0 => cpu.gpr[0] = if k % 2 == 0 { 0xffff } else { 0x0001_0001 },
+        0xd1080 => {
+            let sp = cpu.gpr[4];
+            let (frame, scales) = (g.u32(sp + 4).unwrap(), g.u32(sp + 8).unwrap());
+            // Three scales, then the two thresholds (positive in turns).
+            let thresholds = [[0.5, -1.0], [0.0, 0.25], [2.0, 0.0], [0.125, 0.125]][(k % 4) as usize];
+            for (i, v) in [1.0, 0.5, 2.0, thresholds[0], thresholds[1]].into_iter().enumerate() {
+                f32w(g, scales + 4 * i as u32, v);
+            }
+            // A basis and a position: 13 floats.
+            for i in 0..13u32 {
+                f32w(g, frame + 4 * i, (i as f32 - 4.0) * 0.25 + case as f32);
+            }
+            cpu.gpr[0] = u32::from(case % 4 != 3);
+        }
+        _ => {}
+    }
+}
+
+// Slice 6c: the rest of the unit update: the timers `c6740`, the dialogue
+// update `114c60`, the team `c6990` with its seat iterator `d0620` and
+// `d0690`, active camouflage `c6810`, the integrated light `c50a0`, and
+// the animation state `111650`. The shell root (`unit_update`) reaches the
+// first five through `c6b30` and the vehicle roots reach `111650`; the
+// roots below run each over the slice 6a unit dressing plus the fields
+// these bodies branch on: the campaign and the skulls, a player and an
+// actor, a vehicle with two seated bipeds and a weapon between them (and
+// a vehicle parent for some), the timers, the camouflage and light levels,
+// and the dialogue block.
+
+/// Every guest function a slice 6c body calls that no table above lists
+/// (`b58c0` and `1cb710` are slice 11's, `bfc90` and `1c6440` slice 4's,
+/// `10f5f0` and `c7070` slice 6b's),
+/// with the bytes its `ret` pops (docs/engine/sim-objects/object-update.md, "Slice 6c
+/// bodies").
+const SLICE_6C_CALLEES: &[(u32, u32)] = &[
+    // The timers `c6740`.
+    (0x1c9c80, 16),
+    (0xcffc0, 0),
+    // Active camouflage `c6810`.
+    (0xbfe60, 4),
+    // The integrated light `c50a0`.
+    (0xc5890, 0),
+    (0xc5740, 4),
+    // The dialogue update `114c60`.
+    (0x20b140, 8),
+    (0x1891d0, 4),
+    (0x20d220, 12),
+    (0x20d570, 8),
+    (0x20fd50, 0),
+    // The animation state `111650` (`ba160` is slice 10's, `d6bc0` slice
+    // 11's).
+    (0x113910, 0),
+    (0x10eef0, 4),
+    (0xe6a20, 8),
+    (0xe6b00, 12),
+    (0x1c7380, 0),
+    (0x10eea0, 0),
+    (0x10ee70, 0),
+    (0x13e420, 8),
+    (0x1c73a0, 8),
+    (0xb8bd0, 4),
+    (0xe4300, 0),
+    (0xe5840, 4),
+    (0x11b710, 4),
+    (0xa7670, 0),
+    (0x111010, 0),
+    (0x1103a0, 12),
+    (0x10f430, 28),
+    (0x1ccba0, 0),
+    (0x10ee20, 0),
+    (0x1ce180, 12),
+    (0x1060a0, 0),
+    (0x1c68c0, 12),
+    (0x1c63f0, 0),
+    (0x114330, 0),
+    (0x110fc0, 0),
+    (0xba350, 4),
+    (0x10dc70, 0),
+    (0x10eaf0, 0),
+];
+
+/// Slice 6c's callouts whose `al` a body branches on.
+const SLICE_6C_ANSWERS_AL: &[u32] = &[
+    0xbfe60, 0x113910, 0xbfc90, 0x10eea0, 0xa7670, 0x111010, 0xc7070, 0x1103a0, 0x10f430, 0x10ee20, 0x110fc0,
+    0x10dc70, 0x10eaf0,
+];
+
+/// The slice 6c stubs' answers beyond [`answer`]'s: yes and no by turns
+/// in `al`.
+fn slice_6c_answer(cpu: &mut Cpu, _g: &mut Guest, target: u32, n: usize, case: u32) {
+    if SLICE_6C_ANSWERS_AL.contains(&target) {
+        cpu.gpr[0] = (n as u32 + case) % 2;
+    }
+}
+
+
+
+// Slice 7a: the part of the biped update's tree that runs as bodies (the
+// update `dd360` is the typed `sim_bridge::sim_biped::update`, compared
+// with the lifted original in `sim-bridge/tests/unit_differential.rs`,
+// `the_biped_update_matches_lifted`): the carrier `baf40`, the timer update `e2d80`, the seconds
+// conversion `1469f0`, the action request `e68c0`, the animation kind
+// `dd300`, the landing test `e4050`, the fall update `e45e0`, the
+// animation state update `e4c50` and the look update `de190`. Each root
+// runs over the slice 11 dressing plus a biped's fields, a parent of
+// each type and a flagged link to it ([`dress_biped`]), and compares the
+// float state at every callout like every root.
+
+/// Every guest function a slice 7a body calls that no table above lists,
+/// with the bytes its `ret` pops (docs/engine/sim-objects/object-update.md, "Slice 7a
+/// bodies"). `1e5af0`, `b58c0` and `b8d30` are slice 11's, `30bf0` slice
+/// 6a's, `113e40` slice 10's, `10f430` slice 6c's; `ba1d0`,
+/// `cba50`, `bba20` and `111650` are bodies.
+const SLICE_7A_CALLEES: &[(u32, u32)] = &[
+    (ACTION_CALLBACK, 8),
+    // The biped update `dd360`.
+    (0xe3380, 4),
+    (0xe3700, 0),
+    (0xe01d0, 8),
+    (0xdc5c0, 8),
+    (0xe24f0, 12),
+    (0xe0ef0, 4),
+    (0xe3c90, 8),
+    (0xe40d0, 8),
+    (0xe4450, 8),
+    // The timer update `e2d80`.
+    (0xe5930, 0),
+    (0xbfa40, 4),
+    (0x1faf30, 0),
+    // The action request `e68c0`.
+    (0xe6900, 0),
+    // The fall and animation state updates.
+    (0xe4d90, 12),
+    // The look update `de190`.
+    (0x10f820, 0),
+    (0xde080, 0),
+];
+
+std::thread_local! {
+    /// Whether a slice 7a root is running: its stubs answer as a biped's.
+    static BIPED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The slice 7a stubs' effects beyond [`answer`]'s, under a biped root:
+/// the look update's target test answers yes once in three, and the
+/// marker lookup `b8d30` finds the marker by turns, writing its position
+/// where `de190` reads it (`ebx + 60`).
+fn slice_7a_answer(cpu: &mut Cpu, g: &mut Guest, target: u32, n: usize, case: u32) {
+    if !BIPED.with(std::cell::Cell::get) {
+        return;
+    }
+    match target {
+        0x10f820 => cpu.gpr[0] = u32::from((n as u32 + case) % 3 == 0),
+        0xb8d30 => {
+            let found = (n as u32 + case) % 2;
+            cpu.gpr[0] = found;
+            if found == 1 {
+                vec3(g, cpu.gpr[3] + 0x60, [1.0 + case as f32, -0.5, 0.25]);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The parent slot and the flagged link between it and the biped, and the
+/// biped definition's seat records (`+1cc`, `b0` bytes each).
+const BIPED_PARENT: u32 = 9;
+const BIPED_LINK: u32 = 10;
+const BIPED_SEATS: u32 = 0x0064_1c00;
+
+const ACTION_CALLBACK: u32 = 0x0079_b100;
+const ACTION_DESCRIPTORS: u32 = 0x0046_77c8;
+const IDLE_ACTION_DESCRIPTOR: u32 = 0x0068_5010;
+
+/// Two live words, a descriptor without an update slot, an action above
+/// the loop bound and a callback which changes the rest of the first word.
+fn dress_unit_actions(g: &mut Guest, body: u32, case: u32) {
+    const PRESENT: u32 = 0x0068_5000;
+    let offset = -0x3000i16;
+    let record = body.wrapping_add_signed(i32::from(offset));
+    g.set_u16(body + 0x346, offset as u16).unwrap();
+    word(g, record + 4, if case % 3 == 0 { 0 } else { (1 << 31) | 6 });
+    word(g, record + 8, if case % 2 == 0 { 1 << 31 } else { (1 << 31) | 1 });
+    // Action 2 keeps the empty callback installed by pool().
+    for bit in [1, 30, 31, 32] {
+        word(g, ACTION_DESCRIPTORS + bit * 4, PRESENT);
+    }
+    word(g, PRESENT + 4, ACTION_CALLBACK);
+}
+
+/// The fields the slice 7a bodies branch on, varied by `case`, over
+/// [`dress`]: the component, the parent (none, direct, or through a link
+/// flagged bit 26) and its type (vehicle, biped, other), the seat, the
+/// state `+3dc`, the counters and flags the timer, landing, fall and
+/// animation state tests read, the animation name (one the image's
+/// compares name, read from the instructions), the look's history.
+fn dress_biped(g: &mut Guest, case: u32) {
+    let c = case as usize;
+    let slot = object(case) & 0xffff;
+    let body = g.u32(DATA + 12 * slot + 8).unwrap();
+    dress_unit_actions(g, body, case);
+    // A biped, in the header and in the body.
+    byte(g, DATA + 12 * slot + 3, 0);
+    byte(g, body + 0xaa, 0);
+    word(g, body + 0xb4, if case == 0 { u32::MAX } else { 5 });
+
+    // The parent: a vehicle, a biped or another type; reached directly or
+    // through the link (body `+4` bit 26).
+    let parent = RECORDS + BODY * BIPED_PARENT;
+    let link = RECORDS + BODY * BIPED_LINK;
+    byte(g, DATA + 12 * BIPED_PARENT + 3, [1, 1, 1, 0, 1, 0, 0, 2, 1, 1, 0, 2][c % 12]);
+    word(g, link + 4, 1 << 26);
+    word(g, link + 0x14, handle(BIPED_PARENT));
+    word(g, parent + 4, 0);
+    word(g, body + 0x14, [u32::MAX, handle(BIPED_PARENT), handle(BIPED_LINK)][[0, 1, 2, 0, 1, 1, 2, 0, 1, 2, 1, 0][c % 12]]);
+    byte(g, parent + 0x34b, [3, 0, 2, 5][c % 4]);
+    g.set_u16(parent + 0x10a, [0, 4][c % 2]).unwrap();
+    g.set_u16(body + 0x1fc, [0xffff, 0, 1][c % 3]).unwrap();
+    word(g, DEFINITION + 0x1cc, BIPED_SEATS);
+    f32w(g, BIPED_SEATS + 0x20, 0.05);
+    f32w(g, BIPED_SEATS + 0xb0 + 0x20, 0.0);
+
+    // The unparented path.
+    let damage = g.u16(body + 0x10a).unwrap() & !4;
+    g.set_u16(body + 0x10a, damage | [0, 4, 0, 0, 4, 0][c % 6]).unwrap();
+    byte(g, body + 0x3dc, [0, 1, 2, 3, 1, 3, 0, 1, 2, 3, 1, 3][c % 12]);
+    word(g, DEFINITION + 0x264, [0, 8][(c / 2) % 2]);
+    word(g, DEFINITION + 0x1f0, [0, 1 << 10][(c / 3) % 2]);
+    vec3(g, body + 0x150, [0.0, 3.0, 4.0]);
+    vec3(g, body + 0x1b0, [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.001, 0.0, 0.0]][c % 3]);
+    byte(g, body + 0x348, [0, 1, 2, 3][c % 4]);
+    byte(g, body + 0x399, [0, 0x7f, 10, 3][(c + 1) % 4]);
+    byte(g, body + 0x39a, [0x7f, 0, 40, 2][c % 4]);
+    byte(g, body + 0x39b, [0, 1, 0x80, 5][c % 4]);
+    byte(g, body + 0x39d, [0, 1, 2][c % 3]);
+    byte(g, body + 0x39f, [0, 10, 0xf0][c % 3]);
+    g.set_u16(body + 0x34c, [0xffff, 1][(c / 4) % 2]).unwrap();
+    g.set_u16(body + 0x112, [0xffff, 0][c % 2]).unwrap();
+    let flags = g.u32(body + 4).unwrap();
+    word(g, body + 4, flags | if c % 3 == 1 { 1 << 29 } else { 0 });
+    word(g, body + 0xd4, if c % 2 == 1 { 0x00e9_0001 } else { u32::MAX });
+    // The animation block (`+180` from [`dress`]): its name one the
+    // animation kind and the state update compare, by the case.
+    let names = [0xdd302, 0xdd30e, 0xdd318, 0xdd320, 0xdd329, 0xdd331, 0xdd33d, 0xe4c9a, 0xe4ca2]
+        .map(|at| g.u32(at).unwrap());
+    let name = names[c % names.len()].wrapping_add([0, 1, u32::MAX][(c / 9) % 3]);
+    word(g, body + 0x180 + 0x7c, name);
+    f32w(g, body + 0x180 + 0x1c, [0.0, 1.0][c % 2]);
+    // The look: the aim, the history and whether it is set.
+    vec3(g, body + 0x168, [0.8, 0.6, 0.0]);
+    byte(g, body + 0x3c8, [0, 1][(c / 2) % 2]);
+    vec3(g, body + 0x3cc, [0.5, -2.0, 0.25]);
+    unit_actor(g, case);
+}
+
+/// The arguments of a slice 7a root: the biped on the stack (`dd360`,
+/// `e2d80`, `e68c0`, with the action in `ecx`), in `eax` (`baf40`,
+/// `e4050`, `de190`), `esi` (`e45e0`) or `edi` (`e4c50`); a time in
+/// seconds on the stack (`1469f0`); a name in `ecx` (`dd300`), one the
+/// image's compares name or next to it.
+fn biped_entry(g: &mut Guest, cpu: &mut Cpu, root: u32, case: u32) {
+    let biped = object(case);
+    let c = case as usize;
+    match root {
+        r if r == points::GAME_SECONDS_TO_TICKS.base => f32w(g, STACK + 4, [0.5, 1.25, 0.0, 2.6, 0.05, 7.0][c % 6]),
+        r if r == points::BIPED_ANIMATION_KIND.base => {
+            let at = [0xdd302, 0xdd30e, 0xdd318, 0xdd320, 0xdd329, 0xdd331, 0xdd33d, 0xdd34a][c % 8];
+            let delta = [0, 1, u32::MAX, 3][(c / 8) % 4];
+            cpu.gpr[1] = g.u32(at).unwrap().wrapping_add(delta);
+        }
+        _ => cpu.gpr[0] = biped,
+    }
+}
+
+/// [`transcripts`] of a slice 7a root over a [`dress_biped`]ed pool.
+fn biped_transcripts(point: &points::Point, cases: u32) {
+    biped_transcripts_in(point, cases, &sim_objects::TABLE, None);
+}
+
+/// [`biped_transcripts`] over `table`, every run starting with `mxcsr`
+/// when given.
+fn biped_transcripts_in(point: &points::Point, cases: u32, table: &Table, mxcsr: Option<u32>) {
+    let Some((image, ram)) = image() else { return };
+    let mut code = image.original();
+    code.prime(point.base);
+    for body in table.bodies() {
+        code.prime(body.point.base);
+    }
+    assert!(code.insn(point.base).is_some(), "{}", point.name);
+    assert!(table.owns(point.base), "{} is a body", point.name);
+    FLOATS.with(|x| x.set(floats(point.base)));
+    BIPED.with(|b| b.set(true));
+    let mut h = Harness { code: &mut code, table, root: point.base, case: 0 };
+    for case in 0..cases {
+        h.case = case;
+        let fresh = || {
+            let (mut cpu, mut g) = start(ram, point.base, case);
+            dress(&mut g, case);
+            dress_biped(&mut g, case);
+            biped_entry(&mut g, &mut cpu, point.base, case);
+            if let Some(mxcsr) = mxcsr {
+                cpu.mxcsr = mxcsr;
+            }
+            (cpu, g)
+        };
+        let (cpu, g) = fresh();
+        let reference = h.run(cpu, g, &|_| false);
+        let (cpu, g) = fresh();
+        let fused = h.run(cpu, g, &|_| true);
+        check(&format!("{} case {case} fused", point.name), &reference, &fused);
+        for (k, &pc) in reference.resumes.iter().enumerate() {
+            if table.at(pc).is_none() {
+                continue;
+            }
+            let (cpu, g) = fresh();
+            let into = h.run(cpu, g, &|i| i >= k);
+            check(&format!("{} case {case} lifted then Rust at {k} ({pc:#x})", point.name), &reference, &into);
+            let (cpu, g) = fresh();
+            let out = h.run(cpu, g, &|i| i < k);
+            check(&format!("{} case {case} Rust then lifted at {k} ({pc:#x})", point.name), &reference, &out);
+        }
+    }
+    BIPED.with(|b| b.set(false));
+}
+
+#[test]
+fn biped_update_leaves() {
+    biped_transcripts(&points::OBJECT_CARRIER, 12);
+    biped_transcripts(&points::BIPED_ANIMATION_KIND, 32);
+    biped_transcripts(&points::BIPED_AIRBORNE_TEST, 12);
+    biped_transcripts(&points::GAME_SECONDS_TO_TICKS, 6);
+}
+
+/// The dispatcher reaches the biped body by the `bipd` slot over the
+/// biped's dressing.
+#[test]
+fn type_update_dispatch_reaches_the_biped() {
+    BIPED.with(|b| b.set(true));
+    dressed_with(&points::OBJECT_TYPE_UPDATE, 12, dress_biped);
+    BIPED.with(|b| b.set(false));
+}
+
+/// The dispatcher reaches the post-update body by the `bipd` slot `+44`
+/// over the biped's dressing.
+#[test]
+fn type_post_update_dispatch_reaches_the_biped() {
+    dressed_with(&points::OBJECT_TYPE_POST_UPDATE, 12, dress_biped);
+}
+
+/// The unit and multiplayer types' callbacks as the walk table runs them by
+/// default (`native_walk::TYPES`): the unit level over the slice
+/// 6a, 6b and 6c dressings, the biped and weapon roots, the item level, the
+/// projectile update (with its step) and the crate update, the unit leaf
+/// `111650`, and the dispatchers reaching the biped's two, the
+/// vehicle and every small type, with every body outside the
+/// table a callout (the transform setters and getters, the creature's AI
+/// calls). Again under flush to zero and
+/// denormals as zero, outside the float environment: every type callback
+/// is then the lifted original's (the `float_env` refusal), entered and
+/// resumed from its sites, with the dispatchers around it still Rust.
+#[test]
+fn walk_table_types() {
+    let table: &Table = &engine::sim_objects::native_walk::TABLE;
+    let outside = 0x1f80 | 0x8040;
+    for mxcsr in [None, Some(outside)] {
+        BIPED.with(|b| b.set(true));
+        dressed_with_in(&points::OBJECT_TYPE_UPDATE, 12, dress_biped, table, mxcsr);
+        BIPED.with(|b| b.set(false));
+        dressed_with_in(&points::OBJECT_TYPE_POST_UPDATE, 12, dress_biped, table, mxcsr);
+        dressed_with_in(&points::PROJECTILE_UPDATE, 6, undressed, table, mxcsr);
+        dressed_with_in(&points::PROJECTILE_UPDATE, 12, dress_step, table, mxcsr);
+        dressed_with_in(&points::PROJECTILE_STEP, 12, dress_step, table, mxcsr);
+        dressed_with_in(&points::OBJECT_TYPE_UPDATE, 13, undressed, table, mxcsr);
+        dressed_with_in(&points::OBJECT_TYPE_UPDATE, 11, dress_vehicle, table, mxcsr);
+        dressed_with_in(&points::OBJECT_TYPE_POSE, 13, dress_pose, table, mxcsr);
+        dressed_with_in(&points::CRATE_UPDATE, 6, undressed, table, mxcsr);
+        dressed_with_in(&points::OBJECT_TYPE_POST_UPDATE, 13, undressed, table, mxcsr);
+    }
+}
+
+/// No dressing past [`dress`]: [`dressed`] as a [`dressed_with_in`] root.
+fn undressed(_: &mut Guest, _: u32) {}
+
+// The after-root slot `+70` callees `112dc0` (`unit`) and `10a390`
+// (`scen`), entered directly with the object and the matrix on the stack.
+
+/// The matrix the after-root roots compose in place (the pose
+/// dispatcher's second argument).
+const AFTER_ROOT_MATRIX: u32 = PHASE + 0x100;
+
+/// The parent handle each slot callee reads (none, or a pool slot, which
+/// the typed lookup `badc0` finds live or not by the case's high-water
+/// mark), the parent's root node matrix and the matrix argument, varied
+/// by `case`.
+fn dress_after_root(g: &mut Guest, case: u32) {
+    let body = RECORDS + BODY * (object(case) & 0xffff);
+    let parent = [NONE, handle(3), handle(7), handle(1)][case as usize % 4];
+    // The unit's parent at body `+ [body+33e] + 28`; the scenery's at
+    // body `+138`.
+    g.set_u16(body + 0x33e, 0x1d0).unwrap();
+    word(g, body + 0x1f8, parent);
+    word(g, body + 0x138, parent);
+    if parent != NONE {
+        let p = RECORDS + BODY * (parent & 0xffff);
+        g.set_u16(p + 0x116, 0x1c0).unwrap();
+        matrix(g, p + 0x1c0, [1.0, 2.0, 0.5][case as usize % 3], [4.0, -1.5, 0.25 * case as f32]);
+    }
+    matrix(g, AFTER_ROOT_MATRIX, [0.75, 1.0][case as usize % 2], [-2.0, 3.0, case as f32]);
+}
+
+#[test]
+fn after_root_slots() {
+    for point in [&points::SCENERY_AFTER_ROOT] {
+        dressed_with(point, 8, dress_after_root);
+    }
+}
+
+// The walks' callouts (docs/engine/sim-objects/object-update.md, "Walk callouts"):
+// the replicated transform `a9570`, the type new dispatch `108a90`, the
+// deferred fire `fd910`, the delete `b8540`, the tree passes `b83b0` and
+// `b8460`, the collector `bf380`, the spatial visit `bb050`
+// and `object_new` `b7b40`. Each is a root over the dressed pool; the walks reach them through the table.
+
+/// Every guest function the walks' callouts call that no earlier table
+/// names, with the bytes its `ret` pops.
+const CALLOUT_CALLEES: &[(u32, u32)] = &[
+    // `a9570`.
+    (0xa9640, 0),
+    (0xa9820, 4),
+    (0xa9a70, 0),
+    (0xa9b40, 4),
+    (0xa99f0, 4),
+    // `fd910`.
+    (0xbaeb0, 4),
+    (0xfd980, 4),
+    // `b8540`.
+    (0xb9ce0, 0),
+    (0xb9d20, 0),
+    (0xb8b70, 0),
+    (0x10a250, 4),
+    (0xbf090, 0),
+    (0x15b220, 4),
+    (0x109400, 4),
+    (0xbb950, 8),
+    (0xa7a60, 0),
+    (0x10ace0, 0),
+    // `b83b0`: the eight delete callbacks at `468664`, the network
+    // detaches.
+    (0xbb880, 4),
+    (0xc1670, 4),
+    (0x1c9f30, 4),
+    (0x152cf0, 4),
+    (0x16651c, 4),
+    (0x15e7a0, 4),
+    (0x2095e0, 4),
+    (0x17b3c0, 4),
+    (0xcc590, 0),
+    (0xb9a90, 0),
+    // `b8460`.
+    (0xb9890, 0),
+    (0xb7300, 0),
+    (0xb87b0, 4),
+    (0xd4a60, 0),
+    (0xbee60, 0),
+    (0x146bf0, 0),
+    (0x1c37f0, 0),
+    (0x278f00, 0),
+    (0x108bf0, 0),
+    (0xbc300, 4),
+    // `bf380`: its pass test and the passes of the table at `440578`.
+    (0xbf1c0, 0),
+    (0xbf360, 24),
+    (0xbf240, 12),
+    (0xbf2c0, 24),
+    (0x1c8560, 24),
+    (0x1c8700, 12),
+    (0x1c88c0, 24),
+    // `bb050`: the cluster flood and the two list heads.
+    (0x14a5b0, 20),
+    (0xb8940, 8),
+    (0xb8a10, 8),
+    // The early-mover record's callees (`142a60` runs inline, `30bf0` is
+    // slice 4's).
+    (0x1d08e0, 0),
+    (0x141590, 0),
+    // `b7b40`.
+    (0xbf9a0, 8),
+    (0x1cb0d0, 4),
+    (0xbc380, 12),
+    (0x1c3930, 0),
+    (0xbf510, 4),
+    (0xb8820, 0),
+    (0xbc280, 4),
+    (0x1cafc0, 0),
+    (0x108a40, 0),
+    (0x1caed0, 0),
+    (0x1cb0a0, 0),
+    (0xba540, 0),
+    (0xba590, 8),
+    (0xbe240, 12),
+    (0xba3d0, 0),
+    (0xbd020, 4),
+    (0xb8600, 8),
+    (0xb8890, 4),
+    (0xbe690, 0),
+    (0x108b80, 0),
+    (0x176780, 16),
+    (0x2e1e0, 0),
+    (0x109390, 0),
+];
+
+/// The synthetic types' slot `+2c` the type new dispatch calls
+/// ([`dress_type_new`]), `(object, a, b)`, `ret 0c`.
+const TYPE_NEW_SLOTS: [u32; 3] = [0x006d_1000, 0x006d_2000, 0x006d_3000];
+
+/// What the walks' callouts' stubs write: the replicated transform's
+/// record (its bits from `a9820`, its first word from `a99f0`).
+fn callout_writes(g: &mut Guest, sp: u32, target: u32, n: usize, case: u32) {
+    match target {
+        0xa9820 => {
+            let record = g.u32(sp + 4).unwrap();
+            word(g, record, (n as u32 + case) % 4);
+        }
+        0xa99f0 => {
+            let record = g.u32(sp + 4).unwrap();
+            word(g, record, case % 2);
+        }
+        // The weapon update's out bytes and words (slice 9): the owner
+        // test and the link answer a word and a byte, the inputs three
+        // bytes, the barrel's check two.
+        0x1027b0 => {
+            for i in 0..3u32 {
+                let at = g.u32(sp + 4 + 4 * i).unwrap();
+                byte(g, at, u8::from((n as u32 + case + i) % 2 == 0));
+            }
+        }
+        0x106280 | 0x1061c0 => {
+            let (w, b) = (g.u32(sp + 4).unwrap(), g.u32(sp + 8).unwrap());
+            let turn = n as u32 + case;
+            word(g, w, if turn % 3 == 0 { handle(3) } else if turn % 3 == 1 { u32::MAX } else { 0x0044_0001 });
+            byte(g, b, (turn % 4) as u8);
+        }
+        0x102100 => {
+            let (a, b) = (g.u32(sp + 8).unwrap(), g.u32(sp + 12).unwrap());
+            byte(g, a, ((n as u32 + case) % 2) as u8);
+            byte(g, b, u8::from((n as u32 + case) % 3 == 0));
+        }
+        _ => {}
+    }
+}
+
+/// The answers of the walks' callouts' stubs: the iterator's bodies and
+/// its end, empty list heads, a flood count, `object_new`'s allocation (a
+/// live handle or none) and its yes-or-no answers in `al`.
+fn callout_answer(g: &Guest, target: u32, n: usize, case: u32) -> Option<u32> {
+    let turn = n as u32 + case;
+    Some(match target {
+        0xbaeb0 => if turn % 4 >= 2 { 0 } else { g.u32(DATA + 12 * (2 + turn % 3) + 8).unwrap() },
+        0xb8940 | 0xb8a10 => u32::MAX,
+        0x14a5b0 => turn % 3,
+        0xbc280 => if turn % 3 == 0 { u32::MAX } else { handle(3) },
+        0xb9ce0 | 0xbf1c0 => turn % 2,
+        0xbc380 | 0x1c3930 | 0xbf510 | 0x1cb0d0 | 0xbf9a0 | 0xb8820 => u32::from(turn % 4 != 0),
+        t if TYPE_NEW_SLOTS.contains(&t) => u32::from(turn % 3 != 0),
+        _ => return None,
+    })
+}
+
+/// The objects finalize deletes: its `b83b0` callouts, or with `b83b0` a
+/// body the `b9ce0` calls of the shallowest `b8540` (the children
+/// `b83b0` deletes call it deeper).
+fn top_level_deletes(r: &Record) -> usize {
+    let direct = r.callouts.iter().filter(|c| c.target == 0xb83b0).count();
+    if direct > 0 {
+        return direct;
+    }
+    let sps: Vec<u32> = r.callouts.iter().filter(|c| c.target == 0xb9ce0).map(|c| c.gpr[4]).collect();
+    let top = sps.iter().copied().max();
+    sps.iter().filter(|&&sp| Some(sp) == top).count()
+}
+
+/// The synthetic descriptor every type uses under [`dress_type_new`], and
+/// its ancestors.
+const TYPE_DESCRIPTOR: u32 = 0x006c_0000;
+const DESCRIPTOR_TABLE: u32 = 0x0046_8630;
+
+/// The body of the object a root is called on.
+fn root_body(g: &Guest, case: u32) -> u32 {
+    g.u32(DATA + 12 * (object(case) & 0xffff) + 8).unwrap()
+}
+
+/// `a9570`: pending (`+d8` bit 0) in most cases, attached in some.
+fn dress_replicated(g: &mut Guest, case: u32) {
+    let body = root_body(g, case);
+    byte(g, body + 0xd8, [1, 1, 0, 1][case as usize % 4]);
+    word(g, body + 0x14, if case % 3 == 0 { handle(1) } else { u32::MAX });
+}
+
+/// `108a90`: every type's descriptor is [`TYPE_DESCRIPTOR`], with none to
+/// three ancestors whose slot `+2c` is set (one of them empty in some
+/// cases).
+fn dress_type_new(g: &mut Guest, case: u32) {
+    for t in 0..16 {
+        word(g, DESCRIPTOR_TABLE + 4 * t, TYPE_DESCRIPTOR);
+    }
+    let count = case % 4;
+    for i in 0..4u32 {
+        let ancestor = TYPE_DESCRIPTOR + 0x100 * (i + 1);
+        word(g, TYPE_DESCRIPTOR + 0x84 + 4 * i, if i < count { ancestor } else { 0 });
+        let slot = if (i + case) % 5 == 4 { 0 } else { TYPE_NEW_SLOTS[i as usize % 3] };
+        word(g, ancestor + 0x2c, slot);
+    }
+}
+
+/// `fd910`: the iterator's bodies with a deferred shot (`+16c` bit 0) in
+/// turn.
+fn dress_deferred(g: &mut Guest, case: u32) {
+    for slot in 2..5 {
+        let body = g.u32(DATA + 12 * slot + 8).unwrap();
+        byte(g, body + 0x16c, u8::from((slot + case) % 2 == 0));
+    }
+}
+
+/// `b8540`: the body's `+af` none or a value.
+fn dress_delete(g: &mut Guest, case: u32) {
+    let body = root_body(g, case);
+    byte(g, body + 0xaf, if case % 2 == 0 { 0xff } else { 3 });
+}
+
+/// `b83b0` and `b8460`: `top` by turns, the children of slot 2 (cases 3
+/// and up) with an owner (`+d4`) in some, the body's `+c0` bit 6 and
+/// `+4` bit 8 in turn.
+fn dress_tree(g: &mut Guest, case: u32) {
+    word(g, STACK + 8, case % 2);
+    for slot in [6, 7] {
+        let body = RECORDS + BODY * slot;
+        word(g, body + 0xd4, if (slot + case) % 3 == 0 { handle(1) } else { u32::MAX });
+        word(g, body + 0x10, u32::MAX);
+    }
+    let body = root_body(g, case);
+    byte(g, body + 0xc0, if case % 4 >= 2 { 0x40 } else { 0 });
+    word(g, body + 4, if case % 3 == 1 { 1 << 8 } else { 0 });
+}
+
+/// The heap state `bf380` reads at `[4de2ec]`.
+const COLLECT_HEAP: u32 = 0x006c_1000;
+
+/// `bf380`: a collection asked (`+1`, full or not at `+2`) or not, the
+/// heap's free space and the object count either side of their limits,
+/// and the count at `+4` either side of `32`.
+fn dress_collect(g: &mut Guest, case: u32) {
+    let c = case as usize;
+    byte(g, PHASE + 1, [1, 1, 0, 0, 0, 0, 0, 0][c % 8]);
+    byte(g, PHASE + 2, [0, 1, 0, 0, 0, 0, 0, 0][c % 8]);
+    g.set_u16(PHASE + 4, [0, 0, 0x40, 0x10, 0x40, 0x40, 0x32, 0x31][c % 8]).unwrap();
+    word(g, 0x004d_e2ec, COLLECT_HEAP);
+    word(g, COLLECT_HEAP + 0x38, if c % 2 == 0 { 0 } else { COLLECT_HEAP + 0x100 });
+    word(g, COLLECT_HEAP + 0x100, 0x4000);
+    word(g, COLLECT_HEAP + 0x28, 0x1000);
+    word(g, COLLECT_HEAP + 0x2c, [0, 0, 0x20000, 0x20000, 0x8000, 0x20000, 0x20000, 0x20000][c % 8]);
+    word(g, HEADER + 0x3c, [0, 0, 0x10, 0x10, 0x10, 0x7a0, 0x10, 0x10][c % 8]);
+}
+
+/// The spatial visit's location, centre and result buffer.
+const VISIT_LOCATION: u32 = 0x006c_2000;
+const VISIT_OUT: u32 = 0x006c_2100;
+
+/// `bb050`: the seven arguments, the location's cluster none in some
+/// cases, the radius either side of the flood threshold, no type filter
+/// in one.
+fn dress_visit(g: &mut Guest, case: u32) {
+    let c = case as usize;
+    let args = [
+        [3, 1, 0x3f, 2, 0, 3][c % 6],
+        if c % 3 == 0 { 0 } else { 0x89c },
+        VISIT_LOCATION,
+        VISIT_LOCATION + 0x10,
+        [0.5f32, 4.0, 0.0, 12.0, 1.0, 2.0][c % 6].to_bits(),
+        VISIT_OUT,
+        16,
+    ];
+    for (i, a) in args.into_iter().enumerate() {
+        word(g, STACK + 4 + 4 * i as u32, a);
+    }
+    g.set_u16(VISIT_LOCATION + 4, if c % 4 == 1 { u16::MAX } else { c as u16 }).unwrap();
+    for i in 0..3u32 {
+        f32w(g, VISIT_LOCATION + 0x10 + 4 * i, [1.0f32, -2.0, 0.5][i as usize] * case as f32);
+    }
+}
+
+/// `object_new`'s placement.
+const PLACEMENT: u32 = 0x006c_6000;
+
+/// `b7b40`: [`dress_type_new`]'s descriptors, a placement whose
+/// definition tag is none in case 0 and otherwise the dressed definition
+/// with a type by case, its flags at `+18` by case.
+fn dress_object_new(g: &mut Guest, case: u32) {
+    dress_type_new(g, case);
+    word(g, STACK + 4, PLACEMENT);
+    word(g, PLACEMENT, if case == 0 { u32::MAX } else { 0xe000_0000 });
+    g.set_u16(DEFINITION, [0, 2, 1, 6, 3, 9, 0, 4][case as usize % 8]).unwrap();
+    word(g, PLACEMENT + 0x18, case & 0x3f);
+    for i in 0..3u32 {
+        f32w(g, PLACEMENT + 0x1c + 4 * i, [1.0f32, 2.0, -0.5][i as usize] * case as f32);
+    }
+}
+
+#[test]
+fn replicated_transform() {
+    dressed_with(&points::OBJECT_REPLICATED_TRANSFORM, 8, dress_replicated);
+}
+
+#[test]
+fn type_new_dispatch() {
+    dressed_with(&points::OBJECT_TYPE_NEW, 8, dress_type_new);
+}
+
+#[test]
+fn deferred_fire() {
+    dressed_with(&points::WEAPONS_DEFERRED_FIRE, 6, dress_deferred);
+}
+
+#[test]
+fn object_delete() {
+    dressed_with(&points::OBJECT_DELETE, 6, dress_delete);
+}
+
+#[test]
+fn delete_tree() {
+    dressed_with(&points::OBJECT_DELETE_TREE, 8, dress_tree);
+}
+
+#[test]
+fn free_tree() {
+    dressed_with(&points::OBJECT_FREE_TREE, 8, dress_tree);
+}
+
+#[test]
+fn objects_collect() {
+    dressed_with(&points::OBJECTS_COLLECT, 8, dress_collect);
+}
+
+#[test]
+fn spatial_visit() {
+    dressed_with(&points::OBJECT_SPATIAL_VISIT, 6, dress_visit);
+}
+
+#[test]
+fn object_new() {
+    dressed_with(&points::CREATURE_PROBE_OBJECT_NEW, 8, dress_object_new);
+}

@@ -1,7 +1,7 @@
 # D3D device model
 
 Status: Built. The guest structures the device reads and writes, and how it orders state, resolves draws, clears, swaps and destroys.
-Code: `crates/rewrites/render-bridge/src/device_state.rs`, `crates/rewrites/render-bridge/src/guest_entries.rs`.
+Code: `crates/engine/render-bridge/src/device_state.rs`, `crates/engine/render-bridge/src/guest_entries.rs`.
 Switch: none. Part of [d3d.md](d3d.md).
 
 ## Guest structures
@@ -234,7 +234,7 @@ Halo's wrapper `0x14b60` turns `EAX` into flags as `(eax & 1 ? 0xF0 : 0) | (eax 
 | Kind | Flag | What Swap does |
 |---|---|---|
 | Flip (Halo's device: no multisampling, swap effect 1 or 2 from `0x128c0`) | clear | with `FINISH` (4) set, as in `Swap(0)` (`COPY \| FINISH`, Halo's one per-frame call at `0x140fc`), `0x3f9d75` sets a fence, counts and goes to `0x3f9a70`. That rotates `Data` and `Lock` through the headers from `+0x1A14`: the display surface (`+0x1A18`) gets the back buffer's, the back buffer the last header's, and the CRTC scans out the display surface's `Data`. The host ring rotates the same way. Without `FINISH` the original returns the swap count and does nothing else (`0x3f9d7a`); so does the device |
-| Copy | set | `COPY` (1) or `BYPASSCOPY` (2) set a fence and count (`0x3f98f0`). With three frame buffers the display and third headers then exchange `Data` and `Lock` (`0x3f991c..0x3f9944`; the host front and second back buffer trade places, after any copy still owed from back0). With `COPY`, back0 is copied into the display buffer, deferred to the first write into back0 ([d3d-entries.md](../rewrites/render-bridge/guest-entries.md), "Display entries") |
+| Copy | set | `COPY` (1) or `BYPASSCOPY` (2) set a fence and count (`0x3f98f0`). With three frame buffers the display and third headers then exchange `Data` and `Lock` (`0x3f991c..0x3f9944`; the host front and second back buffer trade places, after any copy still owed from back0). With `COPY`, back0 is copied into the display buffer, deferred to the first write into back0 ([d3d-entries.md](../engine/render-bridge/guest-entries.md), "Display entries") |
 
 - On a copy-swap device with fewer than three frame buffers, scanout moves to the display buffer at once (`0x3f998c..0x3f99d4`). With three it moves only on `FINISH` (`0x3f9981`, `0x3f9a16..0x3f9a57`), even with neither copy bit set, and without counting. So `Swap(1)` then `Swap(4)` shows the copied frame at the second call.
 - `FINISH` on either kind ends with `0x3f9cc0`: the display header's `Lock` (its parent's, for a level) takes the GPU time (`+0x2C`), and a new fence is stored at `+0x1974[swap count & 1]` (`layout::device_field::SWAP_FENCES`). `Device::set_fence` returns the time used for the stamp and advances the counter by two. The first flip from zero records 2 in both the display `Lock` and the odd slot, with the GPU time at 4.

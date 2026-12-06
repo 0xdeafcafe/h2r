@@ -11,7 +11,7 @@
 //! is a run of work on one pair of attachments; going back to a target
 //! makes a new pass.
 //!
-//! The FrameScene methods (docs/rewrites/frame-scene/frame-scene.md, sections 9 and 10):
+//! The FrameScene methods (docs/engine/frame-scene/frame-scene.md, sections 9 and 10):
 //!
 //! - `render.compare`: two PNG files compared ([`crate::compare`]).
 //! - `render.capture`: the frame of a sim tick as a PNG. [`FrameCapture`]
@@ -759,7 +759,7 @@ impl Hosted {
             RpcError::new(
                 code::UNAVAILABLE,
                 "no scene has been built: render.scene reads the native renderer's FrameScene \
-                 (docs/rewrites/frame-scene/frame-scene.md, slice 1), and nothing registered one",
+                 (docs/engine/frame-scene/frame-scene.md, slice 1), and nothing registered one",
             )
         })?;
         f(dump).map_err(|e| RpcError::new(code::UNAVAILABLE, e))

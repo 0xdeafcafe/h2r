@@ -49,7 +49,7 @@ the game).** Read from the log tail and the disassembly; no run yet.
   map loaded is off 16-byte alignment: the converted map's data, not a
   session structure. Every unit with an aim screen evaluates it each
   frame, bots or not; which animation it was is for the converted map's
-  owners (h1convert / h1map), with the stream's address in the dump.
+  owners (h1-convert / h1-map), with the stream's address in the dump.
 - **The roster refusal** (`no roster from Live (the server refused:
   0x80155100)`). Live HLE gives `0x80155100` for a 404 or 409 on `POST
   /v1/games/bots` (`live_hle::client`, `Worker::roster`). The roster

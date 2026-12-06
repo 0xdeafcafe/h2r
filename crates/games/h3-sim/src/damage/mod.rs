@@ -1,4 +1,4 @@
-//! Halo 3's shield and body maths (docs/rewrites/h3-bipeds.md, "Shields and
+//! Halo 3's shield and body maths (docs/games/h3/bipeds.md, "Shields and
 //! damage"), the step `sim-objects` branches to for a Halo 3 biped's hits
 //! and recharge.
 //!
@@ -29,7 +29,7 @@ pub use numbers::{Effect, Group, Info, Material, Table, install_table, reset_tab
 pub use update::update;
 
 /// Halo 3's shield and body maths: bipeds only; Halo 3's vehicles run Halo
-/// 2's (docs/tools/h3/vehicles.md).
+/// 2's (docs/games/h3/vehicles.md).
 pub struct Halo3Damage;
 
 impl DamageStep for Halo3Damage {

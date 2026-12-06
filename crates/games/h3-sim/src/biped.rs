@@ -1,11 +1,12 @@
-//! The Halo 3 biped step (docs/rewrites/h3-bipeds.md, "How it works").
+//! The Halo 3 biped step (docs/games/h3/bipeds.md, "How it works").
 //!
 //! The ground mode ([`crate::ground`]) and the airborne mode with its
 //! landing ([`crate::air`]) are ported; the dead mode's velocity is the
 //! physics model's, so a dead biped is unported. A ground biped whose host
 //! runs a move ([`step_contacts`]) takes its ground from the contacts
 //! ([`crate::contact`]) and runs the ground mode's transitions: the jump
-//! and the leaving of the ground.
+//! and the leaving of the ground. The `biped_stun` count runs down each
+//! tick and damps the ground change ([`crate::stun`]).
 
 use sim_objects::steps::{Contacts, Motion};
 use sim_tags::generated::Bipd;
@@ -14,17 +15,18 @@ use crate::air::{self, AirNumbers, JumpHook, JumpInput, JumpPenalty, LeaveGround
 use crate::contact;
 use crate::ground::{self, Numbers};
 use crate::state::{H3Object, LandingKind, Mode};
+use crate::stun;
 use crate::Step;
 
 /// What the step does not do yet, for the caller's gap.
-pub const UNPORTED: &str = "the Halo 3 biped step is not ported (docs/rewrites/h3-bipeds.md, slices 6 to 10)";
+pub const UNPORTED: &str = "the Halo 3 biped step is not ported (docs/games/h3/bipeds.md, slices 6 to 10)";
 /// The host has no motion record or `bipd` for the object.
-pub const NO_MOTION: &str = "the host gives the Halo 3 step no motion record or bipd (docs/rewrites/h3-bipeds.md, slice 6)";
+pub const NO_MOTION: &str = "the host gives the Halo 3 step no motion record or bipd (docs/games/h3/bipeds.md, slice 6)";
 /// The mode is the dead one: its velocity is the physics model's.
-pub const DEAD_VELOCITY: &str = "the Halo 3 dead mode's velocity is the physics model's, not the velocity solve's (docs/rewrites/h3-bipeds.md, slices 7 and 8)";
+pub const DEAD_VELOCITY: &str = "the Halo 3 dead mode's velocity is the physics model's, not the velocity solve's (docs/games/h3/bipeds.md, slices 7 and 8)";
 /// A ground biped has no ground normal: the move reported no ground
 /// contact and the host holds none from an earlier tick (`Motion::ground_normal`).
-pub const NO_CONTACT: &str = "the Halo 3 ground step has no ground normal: the move found no ground contact and none is kept (docs/rewrites/h3-bipeds.md, slice 8)";
+pub const NO_CONTACT: &str = "the Halo 3 ground step has no ground normal: the move found no ground contact and none is kept (docs/games/h3/bipeds.md, slice 8)";
 
 /// The ground mode begins (`0x82382e48`): the motor's landing state is
 /// cleared (the halfword `+0x20` to none, the bytes `+0x22`, `+0x23` to
@@ -135,6 +137,15 @@ fn ground_mode(object: &mut H3Object, motion: &mut Motion, bipd: &Bipd, contacts
 
 fn step_mode(object: &mut H3Object, motion: &mut Motion, bipd: &Bipd, contacts: Option<&Contacts>) -> Step {
     let n = Numbers::of(bipd);
+    // The `biped_stun` count runs down once a tick in the object update
+    // (`0x820e5950`), before the motor builds the movement input, which
+    // damps the ground change by the count's fraction of the stun
+    // duration (`0x8236df68`). The order against the motor update is
+    // **S**: the object update's body does not show the motor call.
+    object.stun_ticks = stun::count_down(object.stun_ticks);
+    if let Some(damping) = stun::damping(object.stun_ticks, bipd.stun_duration) {
+        motion.lateral_damping = Some(damping);
+    }
     match object.mode {
         Mode::Ground => ground_mode(object, motion, bipd, contacts),
         Mode::Airborne => {
@@ -143,7 +154,7 @@ fn step_mode(object: &mut H3Object, motion: &mut Motion, bipd: &Bipd, contacts: 
             // gravity from the host times the biped's scale. The object's
             // own scale (`+0x6a8`) is not in the host's motion and a
             // player's is its traits' (`0x820f0748`): neither is read, so
-            // both are the neutral 1 (docs/rewrites/h3-bipeds.md, "The
+            // both are the neutral 1 (docs/games/h3/bipeds.md, "The
             // engine host").
             if next.gravity.is_none() {
                 if let Some(world) = next.world_gravity {

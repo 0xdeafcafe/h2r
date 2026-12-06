@@ -1,5 +1,5 @@
 //! Each loaded BSP's lightmap source
-//! (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "Install";
+//! (docs/engine/native-render/lighting/gpu-lightmaps.md, "Install";
 //! docs/extensions/agent/agent-api.md, "lighting").
 //!
 //! At BSP load the native world takes the BSP's state hash

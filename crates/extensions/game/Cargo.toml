@@ -40,15 +40,15 @@ guest-layout = { path = "../../hooking/guest-layout" }
 actor-net = { path = "../../live/actor-net" }
 # Build and load (docs/dev/crate-structure.md, S4).
 recomp = { path = "../../runtime/recomp" }
-h1-runtime = { path = "../h1-runtime" }
+h1-runtime = { path = "../../games/h1-runtime" }
 # The native renderer's and the native simulation's guest halves
 # (docs/dev/crate-structure.md, S3).
-render-bridge = { path = "../../rewrites/render-bridge", default-features = false }
-# The data-point registry and the UI primitives (docs/rewrites/ui-prim/ui-primitives.md).
-ui-prim = { path = "../../rewrites/ui-prim" }
+render-bridge = { path = "../../engine/render-bridge", default-features = false }
+# The data-point registry and the UI primitives (docs/engine/ui-prim/ui-primitives.md).
+ui-prim = { path = "../../engine/ui-prim" }
 canvas-fit = { path = "../../platform/canvas-fit" }
 xr-projection = { path = "../../platform/xr-projection" }
-sim-bridge = { path = "../../rewrites/sim-bridge" }
+sim-bridge = { path = "../../engine/sim-bridge" }
 # The loop pool `audio.loops` reads (audio_loops.rs).
 sim-sound.workspace = true
 film = { path = "../../live/film" }
@@ -81,7 +81,7 @@ h1-contract.workspace = true
 # Our settings (setting_defs, the ui model).
 settings = { path = "../../formats/settings" }
 hooks = { path = "../../hooking/hooks", default-features = false }
-engine = { path = "../../rewrites/engine", features = ["runtime-glue"] }
+engine = { path = "../../engine/engine", features = ["runtime-glue"] }
 toml = { workspace = true }
 chrono = { version = "0.4", default-features = false, features = ["alloc"] }
 font = { path = "../../formats/font" }
@@ -90,7 +90,7 @@ ui-raster = { path = "../../formats/ui-raster" }
 variants = { path = "../../formats/variants" }
 anyhow.workspace = true
 gfx = { path = "../../platform/gfx", default-features = false }
-native-render = { path = "../../rewrites/native-render", optional = true }
+native-render = { path = "../../engine/native-render", optional = true }
 serde.workspace = true
 # Screens' presentation in YAML (ui_kit::data).
 serde_yaml_ng.workspace = true

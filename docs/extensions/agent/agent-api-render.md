@@ -127,7 +127,7 @@ h2 agent profile.entries '{"ranges":[["0x337000","0x388000"]]}'   # the network 
   `native_world_v1_display_ranges` is zero when the display copy fails
   validation. Frame captures also include `native_lights_worker_round_trips`
   and `native_lights_reference_passes` / `native_lights_display_passes`.
-  Definitions: [native-renderer.md](../../rewrites/native-render/native-renderer.md#frame-counters).
+  Definitions: [native-renderer.md](../../engine/native-render/native-renderer.md#frame-counters).
 - During map preparation, `setup_<stage>_worker_ns` sums elapsed time on workers
   between presents for world, lights, fog, water, decorators, objects, layers,
   pipelines, nav and visibility. Concurrent jobs can contribute more than one
@@ -146,7 +146,7 @@ h2 agent profile.entries '{"ranges":[["0x337000","0x388000"]]}'   # the network 
   draws (particles) resolved in full and on a same-state run's fast path,
   and `queued_runs` and `queued_run_draws` the queued native admissions the
   render thread prepared and the draws in them
-  ([native-particles.md](../../rewrites/native-render/objects/native-particles.md)). They are
+  ([native-particles.md](../../engine/native-render/objects/native-particles.md)). They are
   always on: an integer add into the calling thread's frame, or one relaxed
   load when frame stats are off
   ([retire-d3d.md](../../graphics/retire-d3d.md), slice R0).
@@ -278,9 +278,9 @@ h2 agent profile.entries '{"ranges":[["0x337000","0x388000"]]}'   # the network 
   `calls`, `ms` and `us_per_call`; `seams` lists the `top` (20 by default,
   1 to 500) costliest, and `total_ms` sums every seam. A `watched` seam
   is one reader of
-  [sim-rewrite-objects.md](../../rewrites/sim-objects/sim-rewrite-objects.md)
+  [sim-rewrite-objects.md](../../engine/sim-objects/sim-rewrite-objects.md)
   ("Reading the guest again") or
-  [ai-boundary.md](../../rewrites/sim-ai/ai-boundary.md) ("Two copies, one
+  [ai-boundary.md](../../engine/sim-ai/ai-boundary.md) ("Two copies, one
   state"), named by its watch's owner (`sim-world objects`, `sim-world ai`,
   `sim-world effects`, `sim-world lights`, `sim-ai entry objects`, `sim-ai entry pools`,
   `sim-ai entry players`; `sim-ai entry crossings` counts one call per AI entry
@@ -346,7 +346,7 @@ and gives up after 10 s. Campaign loading frames can present before the
 first simulation tick. A paused game needs a new present to complete the recorder.
 
 The recorder reads the native frame graph's walk
-(`crates/rewrites/native-render/src/frame_graph/observe.rs`). Each sealed
+(`crates/engine/native-render/src/frame_graph/observe.rs`). Each sealed
 frame carries a `WalkObserver` made on the render thread
 (`crates/extensions/game-render/src/render_probe/frame.rs`); the walk reports each
 attachment run, slot, typed stage, draw, clear, copy and snapshot, and
@@ -531,13 +531,13 @@ GPU idle between the frame's submits. A stage's time is what the GPU
 spent, not frame time saved: a game whose CPU sets the frame rate keeps
 its rate when a stage goes. Timing adds a pair of counter samples per
 pass and a resolve per frame; measured numbers are in
-[2026-12-03-gpu-stage-times.md](../../rewrites/native-render/notes/2026-12-03-gpu-stage-times.md).
+[2026-12-03-gpu-stage-times.md](../../engine/native-render/notes/2026-12-03-gpu-stage-times.md).
 
 ### `render.stats`
 
 No params. `display_rate` is the frame owner's display-rate loop, the
 display frames drawn between sealed scenes at 60 and 120 fps
-([framescene.md](../../rewrites/frame-scene/frame-scene.md), section 7). `counters.line` is the frame-stats window's
+([framescene.md](../../engine/frame-scene/frame-scene.md), section 7). `counters.line` is the frame-stats window's
 summary. `counters` also reports the per-frame means for `shadow_walk_layers`,
 each `native_scene_lists_*` stage and the overlay stage's
 `native_ui_overlay_*` counters. The `_native` and `_fallback` fields and
@@ -550,18 +550,18 @@ the draws recorded (`batches`) and the items dropped, by reason
 [retire-d3d.md](../../graphics/retire-d3d.md#what-replaces-each-subsystem)), and
 the movie frames it drew (`movie_frames`). `native_ui_movie_*` counts the
 movie's native draws: `placed` and `refused_{record,frame,picture,host,pass}`
-([retire-d3d-display.md](../../rewrites/render-bridge/display.md#movies)).
+([retire-d3d-display.md](../../engine/render-bridge/display.md#movies)).
 The HUD counters measure reservations of bitmap quads (`hud_tag_quads`)
 and glyph quads (`hud_text_quads`), with `hud_tag_fallback` and
 `hud_text_fallback` for declined submissions. `hud_tag_recorded` counts
 display-copy recordings for both kinds and `hud_tag_record_failed` counts
 failed attempts per target copy, for every draw the overlay captures.
-See [the HUD on the overlay](../../rewrites/native-render/post/native-post-hud.md#the-hud-on-the-overlay).
+See [the HUD on the overlay](../../engine/native-render/post/native-post-hud.md#the-hud-on-the-overlay).
 Menu shader bitmaps' quads count as `menu_shader_quads`, with
 `menu_shader_fallback` for those the UI fan path kept. The fade's, the
 bars' and the loading screen's draws count as `fade_quads`, `bar_quads`
 and `loading_quads`, with `screen_fallback` for those the UI fan path kept
-([the fade, the bars and the loading screen](../../rewrites/native-render/post/native-post-hud.md#the-fade-the-bars-and-the-loading-screen)).
+([the fade, the bars and the loading screen](../../engine/native-render/post/native-post-hud.md#the-fade-the-bars-and-the-loading-screen)).
 The menus' (`menu_*`) are the widget draws claimed at their sorted list
 (`menu_claimed`), those left out (`menu_skipped`), the passes placed for
 runs with items (`menu_passes`), lists whose left-out draws did not match
@@ -572,7 +572,7 @@ other drawn widgets the game keeps by the draw not read
 (`menu_refused_text`, `_model`, `_draw`, `_unreadable`,
 `_unlisted`), and lists or runs whose pass was not placed
 (`menu_refused_pass`;
-[native-post-hud.md](../../rewrites/native-render/post/native-post-hud.md#the-menus-on-the-overlay)).
+[native-post-hud.md](../../engine/native-render/post/native-post-hud.md#the-menus-on-the-overlay)).
 A list's scroll arrows and a button's image and label belong to the
 widget's claim. A failed glyph-page fill or bitmap decode leaves the
 whole run on the game renderer and counts under `menu_refused_pass`.
@@ -583,9 +583,9 @@ replaced its quads, `modal_blur_replayed` where the game's quads were
 given back, `modal_blur_refused_pass` where the host did not arm it, and
 `modal_blur_refused_arguments`, `_steps`, `_combiner` and `_targets` for
 calls not read
-([the blur under a dialog](../../rewrites/native-render/post/native-post-hud.md#the-blur-under-a-dialog)).
+([the blur under a dialog](../../engine/native-render/post/native-post-hud.md#the-blur-under-a-dialog)).
 The object-shadow list, row gather and caster each count calls to their own
-entry ([native-light-gather.md](../../rewrites/native-render/lighting/native-light-gather.md), L7).
+entry ([native-light-gather.md](../../engine/native-render/lighting/native-light-gather.md), L7).
 `counters` is `null` where the frame-stats window is not running.
 
 `targets` is the renderer's size-bound textures by kind, each `{count,
@@ -621,7 +621,7 @@ turn: `h2 agent render.stats | jq .vr_cull`.
 
 `effects` counts effects, particle systems and lens flares since the game
 started; it is absent without the native renderer
-([native-particles.md](../../rewrites/native-render/objects/native-particles.md)).
+([native-particles.md](../../engine/native-render/objects/native-particles.md)).
 A system the frame does not draw shows here by reason, and its log line
 names its `prt3`.
 
@@ -667,10 +667,10 @@ made, by reason: retail's gates `ocean_still`, `ocean_not_drawn`,
 `ocean_occluded`, `ocean_empty_block`, `ocean_no_shader`, and the gaps
 `ocean_gap:<name>`, `ocean_load`, `edge_load:<cause>`, `edge_upload`). It is absent
 before any water was counted
-([native-water-fog.md](../../rewrites/native-render/world/native-water-fog.md#water-counts)).
+([native-water-fog.md](../../engine/native-render/world/native-water-fog.md#water-counts)).
 
 `reflections` is the live reflections
-([h1-live-reflections.md](../../rewrites/native-render/h1-live-reflections.md),
+([h1-live-reflections.md](../../engine/native-render/h1-live-reflections.md),
 "Checks"): `probes`, one row per game view whose environment probe the
 last display frame planned (empty where it planned none: Retail, a Halo 2
 level below Full or outside a campaign), and `marked_draws`, the draws of
@@ -702,7 +702,7 @@ h2 agent render.stats | jq .reflections
 ```
 
 `ui` is the layout the menus and the HUD are drawn with
-([high-resolution.md](../../rewrites/native-render/post/high-resolution.md#the-games-640x480-assumptions)),
+([high-resolution.md](../../engine/native-render/post/high-resolution.md#the-games-640x480-assumptions)),
 as the game's UI scopes last set it; absent before the first one drew. Its
 fields:
 
@@ -750,8 +750,8 @@ serve with the render thread on and `frame-scene.sink` not off. Its fields, coun
 
 At `--fps 60` and above with the frame owner on, `blended` rises with
 play; at 30 it stays 0 and `swaps` still counts. The loop is in
-`crates/rewrites/frame-scene/src/display.rs` and
-`crates/rewrites/native-render/src/frame_graph/display_rate.rs`.
+`crates/engine/frame-scene/src/display.rs` and
+`crates/engine/native-render/src/frame_graph/display_rate.rs`.
 
 ```sh
 h2 agent render.stats | jq .display_rate.blended
@@ -784,7 +784,7 @@ count the Vibey renderer's selections and atlas work.
 The guest's shadow maps are drawn as tiles inside the light stages, which
 have no pass row of their own: `vibey.tiles`, `vibey.marks`,
 `lights_shadowed` and `tiles_refused` read 0. The object-shadow stage's
-sun tiles ([vibey-lighting-sun.md](../../rewrites/native-render/lighting/vibey-lighting-sun.md),
+sun tiles ([vibey-lighting-sun.md](../../engine/native-render/lighting/vibey-lighting-sun.md),
 "Counters") fill `vibey.sun_tiles` (caster draws into tiles), `vibey.sun`
 (receiver draws), `sun_tiles`, `sun_tiles_redrawn` and `atlas_halved` (the
 plan's) and `sun_tiles_offscreen`. A VR draw's report is the second eye's
@@ -831,7 +831,7 @@ height, face, format}`, `face` a face's edge in texels (128) and the image
 four faces by three.
 
 The call shares `render.target`'s reader
-(`crates/rewrites/native-render/src/target_tap.rs`, `TapSource::Probe`;
+(`crates/engine/native-render/src/target_tap.rs`, `TapSource::Probe`;
 the cross is `frame_graph::probe::cross`; the source is
 `crates/extensions/game-render/src/render_target.rs`), so it waits for the
 frame in wall time (30 s), replaces a `render.target` still waiting, and
@@ -1043,7 +1043,7 @@ h2 agent render.markers '{"kind":"hill"}'
 ### `render.clouds`
 
 `render.clouds` reads the map's volumetric cloud layer
-([clouds.md](../../rewrites/native-render/post/clouds.md), "The content
+([clouds.md](../../engine/native-render/post/clouds.md), "The content
 item"): the layer in force, where the last map load took it from, each
 link to a converted level's own layer, and the renderer's side: the sky
 cube's numbers and the sun the clouds are lit by. It takes no params.
@@ -1073,13 +1073,13 @@ cube's numbers and the sun the clouds are lit by. It takes no params.
 |---|---|
 | `in_force` | `frame_types::sky_clouds::get`, what the frame graph draws when Graphics > Clouds is On: the loaded layer with the session's overrides over it; `null`: no clouds |
 | `yaml` | `in_force` as an item's YAML document, to paste into the package once tuned |
-| `overrides` | the `clouds.*` fields `render.param` set over the loaded layer, by field name ([clouds.md](../../rewrites/native-render/post/clouds.md), "Tuning live") |
+| `overrides` | the `clouds.*` fields `render.param` set over the loaded layer, by field name ([clouds.md](../../engine/native-render/post/clouds.md), "Tuning live") |
 | `source` | `package` (a `content/sky` item names the map), `level` (the store level's `clouds.yaml`) or `none` |
 | `path` | the file the layer was read from |
 | `problems` | what did not read: the package, an item, the level's file |
 | `level.built_for` | the sandbox the map's image was built for; `null` for a disc map |
 | `level.missing` | the first missing link to the level's file: no data root, not a store level's image, no level of the name; `null` when there is a file |
-| `sky.cube` | the clouds' sky cube's numbers as last read back ([clouds.md](../../rewrites/native-render/post/clouds.md), "The sky cube"); `null` until a cube is drawn and its numbers mapped, a few frames after the first cloud frame. `held`: the cube holds a sky; `peak`, `mean`: lumas, display values; `ambient`, `bounce`: the upper hemisphere's and the horizon ring's light, linear |
+| `sky.cube` | the clouds' sky cube's numbers as last read back ([clouds.md](../../engine/native-render/post/clouds.md), "The sky cube"); `null` until a cube is drawn and its numbers mapped, a few frames after the first cloud frame. `held`: the cube holds a sky; `peak`, `mean`: lumas, display values; `ambient`, `bounce`: the upper hemisphere's and the horizon ring's light, linear |
 | `sky.cube.lobe` | the painted sky's brightest patch: `to_sun`, its heading (`azimuth_deg`, from +x towards +y, as an item's `sun_azimuth_deg`) and `elevation_deg`, its `luma` and `hue` (its light at luma 1). The clouds do not use it; it is there to aim an item's sun at the painted glow |
 | `sky.sun` | the sun the last cloud frame was lit by: `source` `sky` (the one a Halo 3 level's sky names), `dynamic` (the Dynamic lighting's) or `item` (the item's `sun_azimuth_deg`, `sun_elevation_deg`), `to_sun` and its heading and elevation; `null` before a cloud frame |
 | `sky.noted` | the frame's noted sun (the sky tag's through the live override), as `sky.sun`'s direction; it lights the clouds under Dynamic only; `null` when the world has no sun bake |

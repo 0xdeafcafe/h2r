@@ -20,7 +20,7 @@ pause menu. If sign-in fails, the log says why and the level starts with
 the default player.
 
 `h2 play --editor` uses the default player and routes Start to the editor.
-[Loading screen](../../rewrites/native-render/ui/native-menus-overlay.md#the-loading-screen-in-rust).
+[Loading screen](../../engine/native-render/ui/native-menus-overlay.md#the-loading-screen-in-rust).
 Code: `crates/extensions/game-core/src/level_boot.rs`.
 
 A level the disc does not list opens from its tags when `H2_MAP_DIR` holds
@@ -32,7 +32,7 @@ A level the disc does not list opens from its tags when `H2_MAP_DIR` holds
 A store level (`<data>/tags/<game>/levels/<stem>.toml`, from `h2 import
 halo1` or `halo3`) can have the stem of a Halo 2 map: Halo 1's `beavercreek`
 and Halo 2's Battle Canyon. The levels' map names differ (`halo1_beavercreek`, and `halo1_a30` for a campaign level,
-`halo2` has none, [asset-store.md](../../tools/h1/asset-store.md#map-names)),
+`halo2` has none, [asset-store.md](../../games/h1/asset-store.md#map-names)),
 but a bare `--level` name is a stem, a map name or a scenario basename, so
 `level_boot::choose` resolves it:
 

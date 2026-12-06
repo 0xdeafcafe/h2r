@@ -48,7 +48,7 @@ pub fn switch_ai_on(m: &mut dyn GuestMemory) -> Result<bool, MemFault> {
 
 /// The loaded scenario's AI blocks: a `(count, address)` pair at the field
 /// and the element size. The offsets are those the kit builder writes
-/// (`h1campaign::ai::h2::layout`); the engine reads them at the addresses
+/// (`h1_campaign::ai::h2::layout`); the engine reads them at the addresses
 /// given.
 pub mod scenario {
     /// Squads: `0x201539` indexes `+0x164` by `0x74`.
@@ -87,7 +87,7 @@ pub mod scenario {
     pub const FIRING_REFERENCE_FRAME: u32 = 0x0c;
     /// Area: the mean of its firing positions.
     pub const AREA_MEAN: u32 = 0x24;
-    /// Object names (`h1campaign::scenario::OBJECT_NAMES`): the name at
+    /// Object names (`h1_campaign::scenario::OBJECT_NAMES`): the name at
     /// `+0`, then the object type `u16` and the placement's index in that
     /// type's placements `u16`.
     pub const OBJECT_NAMES: (u32, u32) = (0x48, 0x24);
@@ -96,7 +96,7 @@ pub mod scenario {
     /// The vehicle object type in an object name.
     pub const OBJECT_TYPE_VEHICLE: u16 = 1;
     /// Scripting data, one element, and in it the point sets and their
-    /// points (`h1campaign::ai::h2::layout`). A point is named at `+0`.
+    /// points (`h1_campaign::ai::h2::layout`). A point is named at `+0`.
     pub const SCRIPTING_DATA: (u32, u32) = (0x1d8, 0x80);
     pub const POINT_SETS: (u32, u32) = (0x00, 0x30);
     pub const POINTS: (u32, u32) = (0x20, 0x3c);

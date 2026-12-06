@@ -1,14 +1,14 @@
 # Vibey lighting review: the design against the 2003 system and against FrameScene
 
 Review of 2026-11-20. Frozen: later work is in
-[vibey-lighting.md](../rewrites/native-render/lighting/vibey-lighting.md) and the code.
+[vibey-lighting.md](../engine/native-render/lighting/vibey-lighting.md) and the code.
 
 Status: independent review, 2026-11-20, of vibey-lighting.md as it stood at
 `00dd7430f`. Nothing was built or run for it. The evidence is the repo's
 docs and code named in each finding, the public record collected in
-[pstencil-history.md](../rewrites/native-render/post/pstencil-history.md), and one public
+[pstencil-history.md](../engine/native-render/post/pstencil-history.md), and one public
 repository read as reference on the day (Sev's shadow shaders, recorded in
-[notes/vibey-lighting.md](../rewrites/native-render/notes/vibey-lighting.md)). No leaked build,
+[notes/vibey-lighting.md](../engine/native-render/notes/vibey-lighting.md)). No leaked build,
 source or archive was opened. No game data is on this page.
 
 Labels: **Code** read in this repository at the path given. **P**, **P\***,
@@ -56,8 +56,8 @@ stencil census stands). But the light accumulation survives whole: every
 lit material has a layer-12 diffuse pass that samples its base map, a
 normalization cube and its bump map under a projected or spherical light,
 and a layer-13 tangent-space specular pass
-(`crates/rewrites/native-render/src/light_look.rs`,
-[native-lights.md](../rewrites/native-render/lighting/native-lights.md) "Implementations";
+(`crates/engine/native-render/src/light_look.rs`,
+[native-lights.md](../engine/native-render/lighting/native-lights.md) "Implementations";
 10,137 resolved lists on each of those layers against 16,622 on the
 lightmap layer, vibey-lighting.md "Pass taxonomy: the layers"). pstencil.md
 already says the `lightaccum_*` names are passes retail ships. The design
@@ -67,13 +67,13 @@ never drew the conclusion.
 
 | Part of the page | State | Why |
 |---|---|---|
-| "The Lighting setting": scaled shadow copies in the view, `shadow_scale`, `follow_lighting`, `LightingAb`, `H2_BOOT_GFX_SHADOWS`, `H2_BOOT_GFX_LIGHTING_AB` | Built, on a path with an end date | All of it is `crates/platform/d3d/src/scaled.rs` and its tests. [framescene.md](../rewrites/frame-scene/frame-scene.md) section 8.3: from slice 6 the scene is drawn once at the display scale and there is no reference copy; section 11 deletes `scaled.rs` in slice 10. |
+| "The Lighting setting": scaled shadow copies in the view, `shadow_scale`, `follow_lighting`, `LightingAb`, `H2_BOOT_GFX_SHADOWS`, `H2_BOOT_GFX_LIGHTING_AB` | Built, on a path with an end date | All of it is `crates/platform/d3d/src/scaled.rs` and its tests. [framescene.md](../engine/frame-scene/frame-scene.md) section 8.3: from slice 6 the scene is drawn once at the display scale and there is no reference copy; section 11 deletes `scaled.rs` in slice 10. |
 | The same row, today | Works against the native stage | native-shadows.md, "Rules and limits": "Scaled and Vibey display copies and interpolated replay use the original renderer." Turning Vibey on moves shadowed lights back to D3D draws. |
 | `PixelOptions::hard_shadow` (`crates/formats/shaders/src/psh/shadow.rs`) | Survives | It is an option of the pixel translator, which the native light and shadow passes also go through (`native_render::program::translate_pass`). |
 | "Phase 0 findings" | Survives, and is the most used part | Cited by the native lights, shadows, world and water pages and by `engine::points`. It is reference material sitting inside a design page. |
 | `engine::render` record views, `tags::effects::light`, `h2 lights`, `shadowlab` | Survive | None depends on the D3D path. |
 | "Where it runs" (reference and view) | Stale | There is one copy after slice 6. |
-| "What the view needs to know" and the observer rules | Superseded | Extraction (`crates/rewrites/scene-extract`) reads guest memory once on the sim thread into `FrameScene`; cameras, instances, node matrices and parts are in it now (`crates/rewrites/frame-scene/src/scene.rs`), lights and shadow maps join in FrameScene slice 3. Most of the table's "needs" are answered by code that exists. |
+| "What the view needs to know" and the observer rules | Superseded | Extraction (`crates/engine/scene-extract`) reads guest memory once on the sim thread into `FrameScene`; cameras, instances, node matrices and parts are in it now (`crates/engine/frame-scene/src/scene.rs`), lights and shadow maps join in FrameScene slice 3. Most of the table's "needs" are answered by code that exists. |
 | "Lighting: per-pixel, from the lights" (a host buffer of position and normal; skip the guest's light draws by pass tag; substitute) | Wrong | Section 1. The replacement of the guest's light pass is FrameScene step 5, a whole-call replacement, not a per-draw skip. |
 | Risk 3, "material coverage" (finding the normal map of 165 templates) | Not a risk | The material's own light pass binds its bump map. |
 | The acceptance test (guest memory digest and D3D return trace, off against on) | Stale | The gate is `sim.hashes` ([agent-api.md](../extensions/agent/agent-api.md)). A stronger statement is available: the scene itself can be the same with the mode on and off. |

@@ -166,7 +166,7 @@ fn declare_sun_params(hub: &hot_render::Hub) {
     hub.declare_param_with("sun.scale", 1.0, "the sun's strength multiplier (1: the tag's)", sun_live::set_scale);
 }
 
-/// The `clouds.*` params (docs/rewrites/native-render/post/clouds.md,
+/// The `clouds.*` params (docs/engine/native-render/post/clouds.md,
 /// "Tuning live"): one per field of the map's cloud layer
 /// (`frame_types::sky_clouds::FIELDS`), NaN (the default) for the loaded
 /// item's value. A set value goes over the loaded layer at the next frame
@@ -326,7 +326,7 @@ pub fn map_tags(
 
 /// The names of the map loaded in `g`, from its bytes as the VFS serves
 /// them. A store level's image has no host file; its name table holds
-/// every tag's store path (docs/tools/h1/asset-store.md, "Build on load").
+/// every tag's store path (docs/games/h1/asset-store.md, "Build on load").
 fn names(g: &runtime::Guest, locate: &MapSourceLocator) -> Option<hot_tags::Names> {
     hot_tags::Names::from_map(&crate::map_override::open_source(locate(g)?)?)
 }
@@ -462,7 +462,7 @@ const BITM: u32 = u32::from_be_bytes(*b"bitm");
 /// * every tag: `native_edits::Edit::Tag`, for the native copies (a
 ///   `shad`, `stem`, `spas` or `vrtx` is queued as `Edit::Shader`, R10);
 /// * every tag: `sim_bridge::tag_store::written`, the simulation's typed copy
-///   (docs/rewrites/sim-tags/tag-store.md);
+///   (docs/engine/sim-tags/tag-store.md);
 /// * `jmad`: the clip store drops the graph's animation records, including
 ///   a previous array displaced by a move or revert;
 /// * `nhdt`: the HUD kit copies the edited widget records again;
@@ -473,7 +473,7 @@ const BITM: u32 = u32::from_be_bytes(*b"bitm");
 fn tag_written(g: &mut runtime::Guest, n: &hot_tags::TagWrite) {
     let group = n.group.as_u32();
     render_bridge::native_edits::push(render_bridge::native_edits::Edit::Tag { group, tag: n.tag });
-    // The simulation's typed copy of the tag (docs/rewrites/sim-tags/tag-store.md).
+    // The simulation's typed copy of the tag (docs/engine/sim-tags/tag-store.md).
     sim_bridge::tag_store::written(&*g, n.tag);
     match group {
         JMAD => {
@@ -601,7 +601,7 @@ fn loaded_name(g: &runtime::Guest) -> Result<String, String> {
 }
 
 /// The lightmap store's reader of the loaded map
-/// (docs/rewrites/sim-bridge/sim-render-split.md, "6. Render scratch and stamps"): raw
+/// (docs/engine/sim-bridge/sim-render-split.md, "6. Render scratch and stamps"): raw
 /// geometry blocks and bitmap levels through the VFS and the raw overlay,
 /// the bytes the guest's caches read.
 pub fn install_lightmap_files(vfs: Arc<Mutex<vfs::Vfs>>) {

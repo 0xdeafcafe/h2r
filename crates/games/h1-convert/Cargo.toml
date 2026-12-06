@@ -1,0 +1,53 @@
+[package]
+name = "h1-convert"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+# The test files build as one binary, tests/it.rs (docs/dev/build-speed.md).
+autotests = false
+
+[dependencies]
+# The package manifest of a converted map.
+content.workspace = true
+h1-map = { path = "../h1-map" }
+h1-store = { path = "../h1-store" }
+# The structure's lightmap pages, converted to a Halo 2 bitmap.
+h1-assets = { path = "../h1-assets" }
+# The level's own sky.
+# Its cloud layer as a `sky-clouds` document (sky_clouds.rs).
+frame-types = { path = "../../platform/frame-types" }
+serde.workspace = true
+serde_yaml_ng.workspace = true
+# The map list's names and descriptions (ui.map).
+# The sound gestalt, rebuilt for a fresh map.
+# The names the game's Halo 1 hooks read back (docs/dev/crate-structure.md).
+h1-contract.workspace = true
+map.workspace = true
+# The cells and cuts a solid's merge into collision is built from, shared with
+# Studio's merge (docs/tools/mesh-edit/modeling-targets.md).
+collision-build = { path = "../../tools/collision-build" }
+# The structure's Havok MOPP code.
+mopp = { path = "../../formats/mopp" }
+tags.workspace = true
+thiserror.workspace = true
+# Writing placements into the base scenario. Without its egui panel.
+scenario-edit = { path = "../../tools/scenario-edit", default-features = false }
+
+# NV2A pixel programs for rebuilt scopes and terrain.
+shaders = { path = "../../formats/shaders" }
+
+[dev-dependencies]
+# Converted maps' bitmaps decoded against the base's (tests/disc_maps.rs).
+assets.workspace = true
+xiso.workspace = true
+tempfile = "3"
+# The player representation reader, checked in the retail XBE (tests/h2_globals.rs).
+xbe.workspace = true
+iced-x86 = { version = "1", default-features = false, features = ["std", "decoder"] }
+
+[[test]]
+name = "it"
+path = "tests/it.rs"
+
+[lints]
+workspace = true

@@ -1,13 +1,13 @@
 # In-place callouts from Rust bodies
 
 Status: Built; not measured.
-Code: `ExecCtx::call_inline` in `crates/runtime/runtime/src/direct.rs`; used by `drive_in_place` in `crates/rewrites/sim-bridge/src/sim_objects.rs` (the walk table and the objects table). Tests: `crates/runtime/runtime/tests/inline_callouts.rs`.
+Code: `ExecCtx::call_inline` in `crates/runtime/runtime/src/direct.rs`; used by `drive_in_place` in `crates/engine/sim-bridge/src/sim_objects.rs` (the walk table and the objects table). Tests: `crates/runtime/runtime/tests/inline_callouts.rs`.
 Switch: none of its own. A context with direct calls off (`ExecCtx::enable_direct_calls(false)`, coverage on) leaves every callout to the runner as `off`.
 
 A Rust body that replaces a guest function often has to call guest code
 that is still lifted. The object bodies do it by returning a `CALL`
 transfer to the runner and being entered again at the call's return site
-([sim-rewrite-objects.md](../rewrites/sim-objects/sim-rewrite-objects.md#local-dispatcher)).
+([sim-rewrite-objects.md](../engine/sim-objects/sim-rewrite-objects.md#local-dispatcher)).
 `call_inline` makes the same call on the host stack, as a generated
 function calls another, and falls back to the transfer whenever the
 runner would have had something to do. It is lever 9 of
@@ -211,8 +211,8 @@ counts and three timed medians each (sim-10x.md, M2).
 | Fact | Label | Source |
 |---|---|---|
 | A thunk-run override's non-return result is handed up by every generated caller | Code | `crates/runtime/runtime/src/direct.rs` module doc; `H2_DIRECT_HANDUP` in `crates/recompiler/emit/c/h2gen.h` |
-| `drive` returns `TransferAbi::call` for a target with no body | Code | `crates/rewrites/engine/src/sim_objects/mod.rs` |
-| The body's closure takes a guard and checks the environment at every entry and site | Code | `crates/rewrites/sim-bridge/src/sim_objects.rs` (`install_table`) |
+| `drive` returns `TransferAbi::call` for a target with no body | Code | `crates/engine/engine/src/sim_objects/mod.rs` |
+| The body's closure takes a guard and checks the environment at every entry and site | Code | `crates/engine/sim-bridge/src/sim_objects.rs` (`install_table`) |
 | A nested generated handler can be invoked from an override | Code | `runtime::handler::OriginalHandler::invoke`; test `override_calling_original_nests` |
 | Callouts per tick with the object bodies on, and the saving | S | sim-10x.md, M2 |
 
@@ -232,4 +232,4 @@ counts and three timed medians each (sim-10x.md, M2).
 - [sim-10x.md](../live/sim-bench/sim-10x.md): lever 9, lane K1, measurement M2.
 - [sim-10x-tier.md](../recompiler/emit/sim-10x-tier.md): the tier's call-outs.
 - [contract-thin-transfers-flat-ram.md](contract-thin-transfers-flat-ram.md): the direct call and the thunk this mirrors.
-- [object-update.md](../rewrites/sim-objects/object-update.md): the bodies and their sites.
+- [object-update.md](../engine/sim-objects/object-update.md): the bodies and their sites.

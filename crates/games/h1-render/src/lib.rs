@@ -3,7 +3,7 @@
 //! A converted Halo 1 level's models read the view's live probe where
 //! their layer-3 pass fetches a cube (`tex_bump_env`'s and the other
 //! stems' environment), at Reflections Planar and Full
-//! (docs/rewrites/native-render/h1-live-reflections.md, "Stems"). The
+//! (docs/engine/native-render/h1-live-reflections.md, "Stems"). The
 //! level is known by the marker the converter writes into its lightmap
 //! (`engine::render::object_lighting::light::halo1_level`).
 

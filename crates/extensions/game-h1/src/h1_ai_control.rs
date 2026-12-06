@@ -1,6 +1,6 @@
 //! Encounter-level HaloScript operations on converted Halo 1 campaign maps.
 //! The scripts still run on the retail Halo 2 interpreter. See
-//! docs/extensions/h1-runtime/ai-control.md for the builtin and guest ABI evidence.
+//! docs/games/h1-runtime/ai-control.md for the builtin and guest ABI evidence.
 
 use guest_layout::DatumHandle;
 use guest_layout::entry::{Cx, EntryError, GuestCall, Ret};
@@ -59,7 +59,7 @@ pub struct AiControl;
 impl hooks::Feature for AiControl {
     fn manifest(&self) -> Manifest {
         Manifest::new("h1-ai-control", "Halo 1 campaign encounter controls")
-            .doc("docs/extensions/h1-runtime/ai-control.md")
+            .doc("docs/games/h1-runtime/ai-control.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

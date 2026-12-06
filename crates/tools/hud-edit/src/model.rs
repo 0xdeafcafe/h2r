@@ -14,14 +14,14 @@ pub const NHDT: FourCC = FourCC(*b"nhdt");
 pub const BITM: FourCC = FourCC(*b"bitm");
 
 /// `unit +0x1a0`: a unit's HUD interfaces, a block of 8-byte `nhdt`
-/// references (docs/extensions/h1-runtime/health.md; E `0x13954b` draws them).
+/// references (docs/games/h1-runtime/health.md; E `0x13954b` draws them).
 pub const UNIT_HUD_INTERFACES: usize = 0x1a0;
 /// `weap +0x2b0`: a weapon's HUD (E `0x13b071` reads the datum at
 /// `+0x2b4`).
 pub const WEAPON_HUD: usize = 0x2b0;
 
 /// The name suffixes the Halo 1 converter gives the HUDs it writes
-/// (`h1objects::h1hud`, `h1objects::health_hud`).
+/// (`h1_objects::h1hud`, `h1_objects::health_hud`).
 pub const HALO1_SUFFIXES: [&str; 3] = ["_h1_hud", "_h1_weapon_hud", "_h1_health"];
 
 /// Who names a HUD.

@@ -1,7 +1,7 @@
 # Hybrid porting: cut, rewrite, port, prove
 
 Status: Partly built. `h2 graph cut`, `h2 graph brief` and the rewrite tool `h2 port plumb` are built; `ports/clusters.toml` and `ports/names.toml` have their formats here but no committed file yet, and the per-function differential is a design.
-Code: `crates/apps/cli/src/graph/` (`analysis.rs` `cut`, `brief.rs`), `crates/apps/cli/src/port/` (the rewrite tool), `crates/rewrites/engine/tests/sim_parity.rs` (tick parity). Tests: `crates/apps/cli/src/graph/tests.rs`, `crates/apps/cli/src/port/tests.rs`.
+Code: `crates/apps/cli/src/graph/` (`analysis.rs` `cut`, `brief.rs`), `crates/apps/cli/src/port/` (the rewrite tool), `crates/engine/engine/tests/sim_parity.rs` (tick parity). Tests: `crates/apps/cli/src/graph/tests.rs`, `crates/apps/cli/src/port/tests.rs`.
 Switch: none.
 
 Lifted code moves to Rust one graph cluster at a time, in the area the graph
@@ -71,7 +71,7 @@ A first cluster is chosen by these rules, in order.
 | a hand port exists for one of its functions | the brief's "Existing Rust" |
 
 **S**: the biped movement cluster around `BIPED_UPDATE` fits; its facing
-update has a hand transcription (`crates/rewrites/sim-objects/src/biped/facing_update.rs`).
+update has a hand transcription (`crates/engine/sim-objects/src/biped/facing_update.rs`).
 
 ## Names
 
@@ -204,12 +204,12 @@ dispatch, no register locals. It keeps retail's arithmetic exactly.
 | Retail | Port |
 |---|---|
 | integer arithmetic | wrapping, at retail's width |
-| x87 and SSE floats | the float rules of [sim-rewrite.md](../../rewrites/sim-rewrite.md) "Float rules for every Rust sim kernel"; `st(0)` crossing a call is `F80` |
+| x87 and SSE floats | the float rules of [sim-rewrite.md](../../engine/sim-rewrite.md) "Float rules for every Rust sim kernel"; `st(0)` crossing a call is `F80` |
 | a frame slot whose address escapes | kept at its retail address below the entry `esp` (`GuestCall::reserve`) |
 | a call to a lifted function | a `GuestCall` through the module's `Callout`, as today; rule 2 normalises it |
-| a store the port alone touches | still guest memory until the cluster has flipped ([sim-world-design.md](../../rewrites/sim-world/sim-world-design.md)) |
+| a store the port alone touches | still guest memory until the cluster has flipped ([sim-world-design.md](../../engine/sim-world/sim-world-design.md)) |
 
-Ports follow [sim-rewrite.md](../../rewrites/sim-rewrite.md) §1 "Headroom". Calls into
+Ports follow [sim-rewrite.md](../../engine/sim-rewrite.md) §1 "Headroom". Calls into
 lifted code use the existing async `GuestCall` path; guest threads keep
 their current stacks.
 
@@ -217,12 +217,12 @@ their current stacks.
 
 Exact means bit-identical to the lifted cluster at every observable point:
 memory outside the dead stack, results, FP state (bar E of
-[sim-rewrite.md](../../rewrites/sim-rewrite.md) "Determinism and exactness").
+[sim-rewrite.md](../../engine/sim-rewrite.md) "Determinism and exactness").
 
 | Rung | Compares | Runs | Covers |
 |---|---|---|---|
-| 1. Function differential | each port against `ir::interp` on captured entry states: memory, results, FP state | `cargo xtask test -p <crate>`, the `*_differential.rs` pattern in `crates/rewrites/engine/tests/` | every function a trace reaches |
-| 2. Tick parity | the tick with the cluster ported against the lifted `GAME_TICK` on the interpreter | `crates/rewrites/engine/tests/sim_parity.rs`, `scripts/sim-parity.sh` | call order, frames, the cut |
+| 1. Function differential | each port against `ir::interp` on captured entry states: memory, results, FP state | `cargo xtask test -p <crate>`, the `*_differential.rs` pattern in `crates/engine/engine/tests/` | every function a trace reaches |
+| 2. Tick parity | the tick with the cluster ported against the lifted `GAME_TICK` on the interpreter | `crates/engine/engine/tests/sim_parity.rs`, `scripts/sim-parity.sh` | call order, frames, the cut |
 | 3. Run digests | arena digests of whole scenarios | `h2 sim diff` | long runs, RNG order |
 
 Entry states for rung 1 come from the parity traces: while the oracle runs
@@ -274,6 +274,6 @@ flowchart LR
 ## Related
 
 - [graph.md](graph.md): `clusters`, `core`, `cut`, `brief`, `touches`.
-- [sim-rewrite.md](../../rewrites/sim-rewrite.md): bar E, the float rules, the verification ladder, Headroom.
-- [lifted-to-rust-map.md](../../rewrites/sim-bridge/lifted-to-rust-map.md): the groups and the order ports follow.
-- [sim-world-design.md](../../rewrites/sim-world/sim-world-design.md): the stores ports own after a flip.
+- [sim-rewrite.md](../../engine/sim-rewrite.md): bar E, the float rules, the verification ladder, Headroom.
+- [lifted-to-rust-map.md](../../engine/sim-bridge/lifted-to-rust-map.md): the groups and the order ports follow.
+- [sim-world-design.md](../../engine/sim-world/sim-world-design.md): the stores ports own after a flip.

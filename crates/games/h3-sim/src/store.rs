@@ -1,4 +1,4 @@
-//! The world's `H3` store (docs/rewrites/h3-bipeds.md, "Saves, networking
+//! The world's `H3` store (docs/games/h3/bipeds.md, "Saves, networking
 //! and determinism"): one [`H3Object`] per biped whose definition is in
 //! Halo 3's format, by handle, saved as one section of fixed layout and
 //! covered by the world hash.
@@ -12,6 +12,7 @@ use sim_tags::generated::Bipd;
 use sim_world::{Reader, RestoreError, Store, Writer};
 
 use crate::state::H3Object;
+use crate::weapon::WeaponState;
 use crate::{Step, biped, lookup};
 
 /// The section's kind: the first of `sim-world`'s game kinds
@@ -19,12 +20,19 @@ use crate::{Step, biped, lookup};
 pub const KIND: u16 = sim_world::kind::GAME_FIRST;
 
 /// The section's layout version.
-pub const VERSION: u16 = 2;
+pub const VERSION: u16 = 3;
 
-/// The Halo 3 bipeds' state.
+/// The Halo 3 bipeds' and weapons' state.
 #[derive(Debug, Default)]
 pub struct H3Store {
     pub(crate) objects: BTreeMap<u32, H3Object>,
+    pub(crate) weapons: BTreeMap<u32, WeaponState>,
+}
+
+/// What a saved section holds.
+struct Saved {
+    objects: BTreeMap<u32, H3Object>,
+    weapons: BTreeMap<u32, WeaponState>,
 }
 
 impl H3Store {
@@ -53,9 +61,46 @@ impl H3Store {
         true
     }
 
-    /// The object `handle` is deleted.
+    /// The object `handle` is deleted: a biped or a weapon.
     pub fn remove(&mut self, handle: u32) {
         self.objects.remove(&handle);
+        self.weapons.remove(&handle);
+    }
+
+    /// The state of `handle`, if it is a Halo 3 weapon the step has run.
+    pub fn weapon(&self, handle: u32) -> Option<&WeaponState> {
+        self.weapons.get(&handle)
+    }
+
+    /// Every Halo 3 weapon, by handle.
+    pub fn weapons(&self) -> impl Iterator<Item = &WeaponState> {
+        self.weapons.values()
+    }
+
+    /// The state of the weapon `handle`, started at rest with `triggers`
+    /// triggers when it has none (or when its definition's trigger count
+    /// changed under it).
+    pub fn weapon_mut(&mut self, handle: u32, triggers: usize) -> &mut WeaponState {
+        let state = self.weapons.entry(handle).or_insert_with(|| WeaponState::new(handle, triggers));
+        if state.triggers.len() != triggers.min(crate::weapon::state::MAX_TRIGGERS) {
+            *state = WeaponState::new(handle, triggers);
+        }
+        state
+    }
+
+    /// The `biped_stun` task starts on `handle` (`0x82395740`,
+    /// [`crate::stun::start`]): its count is stored and the step damps the
+    /// ground change by it until it runs out. `physics_dead` is whether the
+    /// object's physics mode is the dead one (`+0x4c2 == 3`); `seed` is the
+    /// shared random stream's word. `None` when `handle` is not a Halo 3
+    /// biped. The result's `dead_physics` is the motor's switch to its dead
+    /// mode, which the host does not take yet (docs/games/h3/bipeds.md,
+    /// "Stun, impulse and the lunge").
+    pub fn start_stun(&mut self, handle: u32, bipd: &Bipd, physics_dead: bool, seed: u32) -> Option<crate::stun::Start> {
+        let object = self.objects.get_mut(&handle)?;
+        let start = crate::stun::start(bipd.stun_duration, bipd.flags & crate::stun::DEAD_PHYSICS_WHEN_STUNNED != 0, physics_dead, seed);
+        object.stun_ticks = u16::from(start.ticks);
+        Some(start)
     }
 
     /// One tick of `handle`'s step; `None` when `handle` is not a Halo 3
@@ -90,6 +135,10 @@ impl Store for H3Store {
         for o in self.objects.values() {
             o.write(&mut w);
         }
+        w.u32(self.weapons.len() as u32);
+        for weapon in self.weapons.values() {
+            weapon.write(&mut w);
+        }
         w.finish()
     }
     fn decode(&self, version: u16, body: &[u8]) -> Result<Box<dyn Any + Send>, RestoreError> {
@@ -106,12 +155,22 @@ impl Store for H3Store {
             }
             objects.insert(o.handle, o);
         }
+        let n = r.u32()?;
+        let mut weapons = BTreeMap::new();
+        for _ in 0..n {
+            let weapon = WeaponState::read(&mut r)?;
+            if weapons.last_key_value().is_some_and(|(k, _)| *k >= weapon.handle) {
+                return Err(RestoreError::Corrupt { kind: KIND, what: "weapons out of handle order" });
+            }
+            weapons.insert(weapon.handle, weapon);
+        }
         r.end(KIND)?;
-        Ok(Box::new(objects))
+        Ok(Box::new(Saved { objects, weapons }))
     }
     fn install(&mut self, state: Box<dyn Any + Send>) {
-        if let Ok(objects) = state.downcast::<BTreeMap<u32, H3Object>>() {
-            self.objects = *objects;
+        if let Ok(saved) = state.downcast::<Saved>() {
+            self.objects = saved.objects;
+            self.weapons = saved.weapons;
         }
     }
     fn as_any(&self) -> Option<&dyn Any> {

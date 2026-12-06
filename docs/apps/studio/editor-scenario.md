@@ -39,7 +39,7 @@ Pack have no list of their own until the package slices land.
   `shared.map` region as the place the shared caches come from. Saving
   either replaces that package.
 - **Halo 1 sandbox variants**: maps converted by the Halo 1 import
-  ([multiplayer.md](../../tools/h1/multiplayer/multiplayer.md)), sorted by display name
+  ([multiplayer.md](../../games/h1/multiplayer/multiplayer.md)), sorted by display name
   with each map's H1 sandbox followed by its H2 sandbox. The **Halo 1**
   section shows the open Halo 1 source's playable maps read-only.
 
@@ -65,7 +65,7 @@ the second (`package::save_package` with `derived`), so the resolver
 rebuilds it without the import.
 
 **Halo 1 maps, read-only.** `editor_core::halo1` reads a map through
-`h1map`: every structure BSP's rendered triangles (each lightmap
+`h1-map`: every structure BSP's rendered triangles (each lightmap
 material's render surfaces over its own vertices) and the multiplayer
 placements (starting locations, netgame flags, netgame equipment,
 vehicles), each with its fields as text. The studio shows them as a
@@ -113,7 +113,7 @@ which shows as dark patches on Sidewinder's snow, for example).
 
 The editor does not convert Halo 1 maps: `h2 import halo1` puts the levels
 in the tag store and the game builds each one's map on load
-([asset-store.md](../../tools/h1/asset-store.md)).
+([asset-store.md](../../games/h1/asset-store.md)).
 
 **The Halo 1 overlay.** Opening a converted variant looks for its
 `[origin] map` in the open Halo 1 source, then `$H1_MAP_DIR`, and checks
@@ -155,7 +155,7 @@ in the repository, all are read from the user's files):
 | Halo 2 (the open disc or folder) | `mainmenu.map`'s level lists in the globals tag (`tags::ui_levels`): the multiplayer list Select Map shows (`matg +0x178` element 0, block `+0x10`, `0xc64`-byte slots: name `+0xc`, description `+0x24c`) and the campaign levels Select Level shows (the start list `matg +0x170` joined with the level select's entries, block `+0x8`, `0xb50` bytes: name `+0x10`, description `+0x250`); keyed by the stem of each entry's scenario path, English | the bitmap tag each entry references (multiplayer `+0x4`, campaign `+0x8`), its first image decoded with `assets::decode_image` from `mainmenu.map` and `shared.map`, else read as a linear `ARGB8888` image (`rgba_bitmap::Template::rgba`) |
 | Map Pack | the installed `patch.lvl` records (below) | the record's preview |
 | Packages | the package's name; `[package] description` | `[package] image`, a PNG or JPEG inside the package (`content::manifest::relative`) |
-| Halo 1 (an open Halo 1 disc or folder) | `ui.map`'s map and level lists (`h1convert::ui::mp_card`, `campaign_card`) | the level's rendered card under the data root (`workspace::card::destinations`), once `h2 h1 cards` has made it |
+| Halo 1 (an open Halo 1 disc or folder) | `ui.map`'s map and level lists (`h1_convert::ui::mp_card`, `campaign_card`) | the level's rendered card under the data root (`workspace::card::destinations`), once `h2 h1 cards` has made it |
 
 `tags::ui_levels` is the one reader of the main menu's lists: the boot's
 map select (`map_select::map_of_slot`) and the Live catalogue
@@ -201,7 +201,7 @@ the folder's level and map by the menu's names with their thumbnails,
 the shared cache and the menu by file name, the package with its
 picture, the Map Pack's hint; a click on a named map opens it. The Halo 1
 cards have no synthetic test (no invented `ui.map`); they are
-`h1convert::ui`'s cards, which the conversion already uses.
+`h1_convert::ui`'s cards, which the conversion already uses.
 
 ### The Map Pack
 

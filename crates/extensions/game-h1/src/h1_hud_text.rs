@@ -1,6 +1,6 @@
 //! Restore the legacy HUD message source behind Halo 2's text renderer.
 //! Retail script evaluators maintain the selection, objective hold time,
-//! flash state and visibility. See docs/tools/h1/campaign/text.md.
+//! flash state and visibility. See docs/games/h1/campaign/text.md.
 
 use std::cell::{Cell, RefCell};
 

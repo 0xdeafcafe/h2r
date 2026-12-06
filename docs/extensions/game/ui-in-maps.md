@@ -160,5 +160,5 @@ Only a game run, or the disc, can show:
 
 - [ui.md](../../formats/tags/ui.md): the tag graph, the `wgit`, `wgtz`, `wigl` and `skin` layouts and the `h2 ui --all` checks.
 - [ui-builder.md](ui-builder.md): "The runtime tag recipe", "Screens in YAML".
-- [campaign-picker.md](../h1-runtime/campaign-picker.md): "Pictures", the rewrite this one is modelled on.
+- [campaign-picker.md](../../games/h1-runtime/campaign-picker.md): "Pictures", the rewrite this one is modelled on.
 - [map-builder.md](../../formats/map/map-builder.md): the builder and pinned tags.

@@ -5,7 +5,7 @@
 //! area (docs/formats/rules/game-types-without-carriers.md, "No retail engine
 //! object"). The layout and the bit stream's rules are read from the image
 //! (docs/formats/rules/notes/2026-11-24-game-type-engine-reads.md, "GE1 and GE3"
-//! and "GE2"); `crates/rewrites/engine/tests/variant_record_differential.rs`
+//! and "GE2"); `crates/engine/engine/tests/variant_record_differential.rs`
 //! checks both directions against the lifted original.
 //!
 //! The game's encoder has no bounds check on its type-area jump: an index

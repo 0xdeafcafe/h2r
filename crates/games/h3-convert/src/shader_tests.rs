@@ -1,0 +1,568 @@
+//! The family switch, the chart keys and the stored material: invented
+//! picks and values only.
+
+use super::*;
+use tags::h3_shader::Layer;
+
+fn picks(over: &[(&str, &str)]) -> Picks {
+    let base = [
+        ("albedo", "default"),
+        ("bump_mapping", "standard"),
+        ("alpha_test", "none"),
+        ("specular_mask", "specular_mask_from_diffuse"),
+        ("material_model", "two_lobe_phong"),
+        ("environment_mapping", "dynamic"),
+        ("self_illumination", "off"),
+        ("blend_mode", "opaque"),
+        ("parallax", "off"),
+        ("misc", "first_person_never"),
+    ];
+    base.iter()
+        .map(|&(c, o)| {
+            let o = over.iter().find(|(k, _)| *k == c).map_or(o, |(_, v)| v);
+            (c.to_owned(), o.to_owned())
+        })
+        .collect()
+}
+
+#[test]
+fn the_standard_family_covers_the_commonest_level_set_and_names_what_it_refuses() {
+    // materials.md: the commonest set (27 level materials).
+    assert_eq!(family(&picks(&[])), Ok(Family::Standard));
+    // Its specular, cube map and misc picks do not decide the family.
+    assert_eq!(
+        family(&picks(&[("material_model", "diffuse_only"), ("environment_mapping", "none"), ("bump_mapping", "off")])),
+        Ok(Family::Standard)
+    );
+    // Detail bump and parallax draw as plain bump and flat, named.
+    assert!(approximations(&picks(&[])).is_empty());
+    for (c, o) in [("bump_mapping", "detail"), ("parallax", "simple"), ("parallax", "interpolated")] {
+        assert_eq!(family(&picks(&[(c, o)])), Ok(Family::Standard), "{c}={o}");
+        assert_eq!(approximations(&picks(&[(c, o)])).len(), 1, "{c}={o}");
+    }
+    // The change colours are the object's, read at its draw: drawn whole.
+    for (c, o) in [("albedo", "two_change_color"), ("albedo", "four_change_color"), ("self_illumination", "self_illum_times_diffuse")] {
+        assert_eq!(family(&picks(&[(c, o)])), Ok(Family::Standard), "{c}={o}");
+        assert!(approximations(&picks(&[(c, o)])).is_empty(), "{c}={o}");
+    }
+    for (c, o) in [
+        ("self_illumination", "multilayer_additive"),
+        ("parallax", "simple_detail"),
+    ] {
+        assert_eq!(family(&picks(&[(c, o)])), Err(format!("{c}={o}")));
+    }
+    // A missing category is refused by name, never taken as covered.
+    let mut short = picks(&[]);
+    short.retain(|(c, _)| c != "parallax");
+    assert_eq!(family(&short), Err("parallax=".into()));
+}
+
+#[test]
+fn a_chart_key_names_its_page_and_splits_back() {
+    let k = chart_key("halo3\\", "Levels\\Multi\\Guardian\\Shaders\\Wall", Chart::Page(0));
+    assert_eq!(k.group, tags::h3_shader::GROUP);
+    assert_eq!(k.path, "halo3\\levels\\multi\\guardian\\shaders\\wall@page0");
+    assert_eq!(Chart::split(&k.path), Some(("halo3\\levels\\multi\\guardian\\shaders\\wall", Chart::Page(0))));
+    assert_eq!(Chart::split("a\\b@vertex"), Some(("a\\b", Chart::Vertex)));
+    assert_eq!(Chart::split("a\\b@none"), Some(("a\\b", Chart::None)));
+    assert_eq!(chart_key("", "a", Chart::Vertex).path, "a@vertex");
+    assert_eq!(Chart::split("a\\b@page12"), Some(("a\\b", Chart::Page(12))));
+    assert_eq!(Chart::split("a\\b"), None);
+    assert_eq!(Chart::split("a\\b@pagex"), None);
+}
+
+#[test]
+fn a_stored_material_takes_the_postprocess_values_by_name() {
+    let params = Params {
+        floats: vec![
+            ("albedo_color".into(), [0.5, 0.6, 0.7, 1.0]),
+            ("base_map".into(), [2.0, 3.0, 0.25, 0.5]),
+            ("detail_map".into(), [16.0, 16.0, 0.0, 0.0]),
+            ("diffuse_coefficient".into(), [0.8, 0.0, 0.0, 0.0]),
+            ("bump_xform".into(), [4.0, 4.0, 0.0, 0.0]),
+        ],
+        textures: vec![
+            ("base_map".into(), Some("a\\base".into()), Some(1)),
+            ("detail_map".into(), Some("a\\detail".into()), None),
+            // The transform by index, not by name.
+            ("bump_map".into(), Some("a\\bump".into()), Some(4)),
+        ],
+        ..Default::default()
+    };
+    let s = stored(Family::Standard, &picks(&[]), &params, Chart::Page(0));
+    assert_eq!(s.shader.page, Some(0));
+    assert_eq!(s.shader.layers.len(), 1);
+    let l = &s.shader.layers[0];
+    assert!(l.bump);
+    assert_eq!(s.shader.albedo_color, [0.5, 0.6, 0.7, 1.0]);
+    assert_eq!(l.diffuse_coefficient, 0.8);
+    assert_eq!(l.transforms, [[2.0, 3.0, 0.25, 0.5], [16.0, 16.0, 0.0, 0.0], [4.0, 4.0, 0.0, 0.0]]);
+    assert_eq!(s.bitmaps, ["a\\base", "a\\detail", "a\\bump"]);
+    // The maps by their texture pack keys, never as tags.
+    assert_eq!(l.maps, ["a\\base", "a\\detail", "a\\bump"].map(|p| Some(tags::h3_shader::map_key(p))));
+    assert_eq!(s.shader.map_keys().count(), 3);
+    let detail = stored(Family::Standard, &picks(&[("bump_mapping", "detail")]), &params, Chart::None);
+    assert!(detail.shader.layers[0].bump && detail.bitmaps.len() == 3, "detail bump draws its bump_map");
+
+    // bump_mapping=off: no bump map, whatever the template samples.
+    let off = stored(Family::Standard, &picks(&[("bump_mapping", "off")]), &params, Chart::None);
+    assert!(!off.shader.layers[0].bump);
+    assert_eq!(off.shader.page, None);
+    assert_eq!(off.bitmaps.len(), 2);
+    assert_eq!(off.shader.layers[0].maps[2], None);
+    // No values: the defaults (identity transforms, white, coefficient 1).
+    let bare = stored(Family::Standard, &picks(&[]), &Params::default(), Chart::None);
+    assert_eq!(bare.shader, Halo3Shader { layers: vec![Layer { bump: true, ..Default::default() }], ..Default::default() });
+}
+
+#[test]
+fn a_stored_self_illumination_names_its_maps_and_values() {
+    let params = Params {
+        floats: vec![
+            ("self_illum_color".into(), [1.0, 0.5, 0.25, 1.0]),
+            ("self_illum_intensity".into(), [3.0, 0.0, 0.0, 0.0]),
+            ("self_illum_map_xform".into(), [2.0, 2.0, 0.0, 0.0]),
+        ],
+        textures: vec![
+            ("base_map".into(), Some("a\\base".into()), None),
+            ("self_illum_map".into(), Some("a\\glow".into()), Some(2)),
+            ("self_illum_detail_map".into(), Some("a\\glow_detail".into()), None),
+        ],
+        ..Default::default()
+    };
+    assert_eq!(family_for(RMSH, &picks(&[("self_illumination", "simple")])), Ok(Family::Standard));
+    assert_eq!(family_for(RMSH, &picks(&[("self_illumination", "illum_detail")])), Ok(Family::Standard));
+    let simple = stored(Family::Standard, &picks(&[("self_illumination", "simple")]), &params, Chart::None);
+    let s = simple.shader.self_illum.clone().expect("self-illuminated");
+    assert!(!s.detail);
+    assert_eq!((s.color, s.intensity, s.transforms[0]), ([1.0, 0.5, 0.25, 1.0], 3.0, [2.0, 2.0, 0.0, 0.0]));
+    assert_eq!(s.maps, [Some(tags::h3_shader::map_key("a\\glow")), None], "simple reads no detail map");
+    assert_eq!(simple.bitmaps.last().map(String::as_str), Some("a\\glow"));
+    let detail = stored(Family::Standard, &picks(&[("self_illumination", "illum_detail")]), &params, Chart::None);
+    assert!(detail.shader.self_illum.as_ref().is_some_and(|s| s.detail && s.maps[1].is_some()));
+    // The bitmaps follow map_keys, the self-illumination's last.
+    let keys: Vec<u64> = detail.shader.map_keys().collect();
+    assert_eq!(keys, detail.bitmaps.iter().map(|p| tags::h3_shader::map_key(p)).collect::<Vec<_>>());
+    assert_eq!(stored(Family::Standard, &picks(&[]), &params, Chart::None).shader.self_illum, None);
+    assert_eq!(s.times_diffuse, None, "simple is not times diffuse");
+}
+
+/// self_illum_times_diffuse (mp_masterchief's, the Spartan's lights): the
+/// map, colour and intensity as `simple`'s, and its
+/// primary_change_color_blend (0 where the template names none).
+#[test]
+fn a_stored_self_illumination_times_diffuse_keeps_its_blend() {
+    let mut params = Params {
+        floats: vec![
+            ("self_illum_color".into(), [1.0, 1.0, 1.0, 1.0]),
+            ("self_illum_intensity".into(), [2.5, 2.5, 2.5, 2.5]),
+            ("primary_change_color_blend".into(), [0.25, 0.25, 0.25, 0.25]),
+        ],
+        textures: vec![
+            ("base_map".into(), Some("a\\base".into()), None),
+            ("change_color_map".into(), Some("a\\cc".into()), None),
+            ("self_illum_map".into(), Some("a\\illum".into()), None),
+        ],
+        ..Default::default()
+    };
+    let over = picks(&[("albedo", "two_change_color"), ("self_illumination", "self_illum_times_diffuse")]);
+    assert_eq!(family(&over), Ok(Family::Standard));
+    let s = stored(Family::Standard, &over, &params, Chart::None).shader;
+    let glow = s.self_illum.clone().expect("self-illuminated");
+    assert_eq!((glow.detail, glow.intensity, glow.times_diffuse), (false, 2.5, Some(0.25)));
+    assert_eq!(glow.maps, [Some(tags::h3_shader::map_key("a\\illum")), None]);
+    assert_eq!(s.albedo, tags::h3_shader::Albedo::TwoChangeColor);
+    params.floats.retain(|(n, _)| n != "primary_change_color_blend");
+    assert_eq!(stored(Family::Standard, &over, &params, Chart::None).shader.self_illum.unwrap().times_diffuse, Some(0.0));
+}
+
+#[test]
+fn a_stored_albedo_option_names_its_second_map_and_colours() {
+    use tags::h3_shader::Albedo;
+    let params = Params {
+        floats: vec![
+            ("albedo_color".into(), [0.9, 0.8, 0.7, 1.0]),
+            ("albedo_color2".into(), [0.1, 0.2, 0.3, 1.0]),
+            ("albedo_color3".into(), [0.4, 0.5, 0.6, 1.0]),
+            ("neutral_gray".into(), [0.5, 0.5, 0.5, 1.0]),
+            ("color_mask_map_xform".into(), [3.0, 3.0, 0.0, 0.0]),
+        ],
+        textures: vec![
+            ("base_map".into(), Some("a\\base".into()), None),
+            ("color_mask_map".into(), Some("a\\mask".into()), Some(4)),
+            ("detail_map2".into(), Some("a\\detail2".into()), None),
+            ("alpha_test_map".into(), Some("a\\cut".into()), None),
+            ("change_color_map".into(), Some("a\\cc".into()), None),
+        ],
+        ..Default::default()
+    };
+    let of = |over: &[(&str, &str)]| stored(Family::Standard, &picks(over), &params, Chart::None);
+    let mask = of(&[("albedo", "color_mask")]);
+    assert_eq!(mask.shader.albedo, Albedo::ColorMask);
+    assert_eq!(mask.shader.second, Some(tags::h3_shader::map_key("a\\mask")));
+    assert_eq!(mask.shader.second_transform, [3.0, 3.0, 0.0, 0.0]);
+    assert_eq!(mask.shader.mask_colors, [[0.1, 0.2, 0.3, 1.0], [0.4, 0.5, 0.6, 1.0], [0.5, 0.5, 0.5, 1.0]]);
+    assert_eq!(mask.shader.albedo_color, [0.9, 0.8, 0.7, 1.0], "albedo_color is the first mask colour");
+    let two = of(&[("albedo", "two_detail")]);
+    assert_eq!((two.shader.albedo, two.shader.second), (Albedo::TwoDetail, Some(tags::h3_shader::map_key("a\\detail2"))));
+    let constant = of(&[("albedo", "constant_color"), ("alpha_test", "simple")]);
+    assert_eq!((constant.shader.albedo, constant.shader.second), (Albedo::ConstantColor, None));
+    assert_eq!(constant.shader.alpha_test, Some(Some(tags::h3_shader::map_key("a\\cut"))));
+    assert_eq!(of(&[]).shader.alpha_test, None);
+    // two_change_color (efp_mp_arms_metal): the change colour map in the
+    // second slot.
+    let cc = of(&[("albedo", "two_change_color")]);
+    assert_eq!((cc.shader.albedo, cc.shader.second), (Albedo::TwoChangeColor, Some(tags::h3_shader::map_key("a\\cc"))));
+    assert_eq!(family(&picks(&[("albedo", "two_change_color"), ("bump_mapping", "detail")])), Ok(Family::Standard));
+    // four_change_color (mp_cobra, mp_intruder): the same map, its four
+    // channels the four colours.
+    let four = of(&[("albedo", "four_change_color")]);
+    assert_eq!((four.shader.albedo, four.shader.second), (Albedo::FourChangeColor, Some(tags::h3_shader::map_key("a\\cc"))));
+    for s in [&mask, &two, &constant, &cc, &four] {
+        let keys: Vec<u64> = s.shader.map_keys().collect();
+        assert_eq!(keys, s.bitmaps.iter().map(|p| tags::h3_shader::map_key(p)).collect::<Vec<_>>(), "bitmaps in map_keys order");
+    }
+}
+
+/// The sky's cloud and mountain options (Valhalla's): `detail_map2` the
+/// second map, `detail_map3` or `detail_map_overlay` the third.
+#[test]
+fn the_skys_albedo_options_name_their_detail_maps() {
+    use tags::h3_shader::Albedo;
+    let params = Params {
+        floats: vec![("detail_map3_xform".into(), [2.0, 2.0, 0.0, 0.0])],
+        textures: vec![
+            ("base_map".into(), Some("a\\base".into()), None),
+            ("detail_map".into(), Some("a\\d1".into()), None),
+            ("detail_map2".into(), Some("a\\d2".into()), None),
+            ("detail_map3".into(), Some("a\\d3".into()), Some(0)),
+            ("detail_map_overlay".into(), Some("a\\over".into()), None),
+        ],
+        ..Default::default()
+    };
+    let of = |option: &str| stored(Family::Standard, &picks(&[("albedo", option)]), &params, Chart::None).shader;
+    let key = |p: &str| Some(tags::h3_shader::map_key(p));
+    for (option, albedo, third) in [
+        ("detail_blend", Albedo::DetailBlend, None),
+        ("two_detail_black_point", Albedo::TwoDetailBlackPoint, None),
+        ("two_detail_overlay", Albedo::TwoDetailOverlay, key("a\\over")),
+        ("three_detail_blend", Albedo::ThreeDetailBlend, key("a\\d3")),
+    ] {
+        let s = of(option);
+        assert_eq!((s.albedo, s.second, s.third), (albedo, key("a\\d2"), third), "{option}");
+        assert_eq!(family_for(RMSH, &picks(&[("albedo", option)])), Ok(Family::Standard), "{option}");
+    }
+    assert_eq!(of("three_detail_blend").third_transform, [2.0, 2.0, 0.0, 0.0]);
+}
+
+fn terrain_picks(materials: [&str; 4]) -> Picks {
+    let mut p: Picks = vec![("blending".into(), "morph".into()), ("environment_map".into(), "none".into())];
+    p.extend(materials.iter().enumerate().map(|(i, o)| (format!("material_{i}"), (*o).to_owned())));
+    p
+}
+
+#[test]
+fn the_terrain_family_takes_up_to_four_layers() {
+    assert_eq!(family_for(RMTR, &terrain_picks(["diffuse_only", "diffuse_plus_specular", "off", "off"])), Ok(Family::Terrain));
+    // Riverworld's four-material picks (riverworld_ground, _snow, _cliff).
+    for four in [
+        ["diffuse_only", "diffuse_only", "diffuse_only", FOUR_MATERIAL_SPECULAR],
+        ["off", "diffuse_only", "diffuse_only", FOUR_MATERIAL_SPECULAR],
+        ["diffuse_plus_specular", "off", "diffuse_only", FOUR_MATERIAL_DIFFUSE],
+        ["off", "off", "off", FOUR_MATERIAL_DIFFUSE],
+    ] {
+        assert_eq!(family_for(RMTR, &terrain_picks(four)), Ok(Family::Terrain), "{four:?}");
+    }
+    // material_3 has no plain diffuse_only option: a name outside the
+    // definition's is refused by name.
+    assert_eq!(family_for(RMTR, &terrain_picks(["diffuse_only", "off", "off", "diffuse_only"])), Err("material_3=diffuse_only".into()));
+    assert_eq!(family_for(RMTR, &terrain_picks(["off", "off", "off", "off"])), Err("material_0..3=off".into()));
+    assert!(family_for("rmhg", &[]).is_err());
+    assert_eq!(family_for(RMSH, &picks(&[])), Ok(Family::Standard));
+    // Specular and an environment map are named as drawn simpler.
+    let mut spec = terrain_picks(["diffuse_plus_specular", "off", "off", "off"]);
+    assert_eq!(approximations(&spec).len(), 1);
+    assert_eq!(approximations(&terrain_picks(["off", "off", "off", FOUR_MATERIAL_SPECULAR])).len(), 1);
+    assert!(approximations(&terrain_picks(["off", "off", "off", FOUR_MATERIAL_DIFFUSE])).is_empty());
+    spec[1].1 = "per_pixel".into();
+    assert_eq!(approximations(&spec).len(), 2);
+}
+
+#[test]
+fn a_stored_terrain_names_its_blend_map_and_each_layer() {
+    let mut params = Params {
+        floats: vec![("global_albedo_tint".into(), [0.9, 0.8, 0.7, 0.5]), ("blend_xform".into(), [1.0, 1.0, 0.0, 0.0])],
+        textures: vec![("blend_map".into(), Some("t\\blend".into()), Some(1))],
+        ..Default::default()
+    };
+    for i in 0..3 {
+        for (k, map) in ["base_map", "detail_map", "bump_map"].iter().enumerate() {
+            params.floats.push((format!("{map}_m_{i}"), [(i * 3 + k + 2) as f32, 1.0, 0.0, 0.0]));
+            params.textures.push((format!("{map}_m_{i}"), Some(format!("t\\{map}{i}")), None));
+        }
+    }
+    params.floats.push(("diffuse_coefficient_m_0".into(), [0.25, 0.0, 0.0, 0.0]));
+    params.floats.push(("diffuse_coefficient_m_1".into(), [0.5, 0.0, 0.0, 0.0]));
+    let s = stored(Family::Terrain, &terrain_picks(["diffuse_only", "diffuse_plus_specular", "off", "off"]), &params, Chart::Page(0));
+    let t = &s.shader;
+    // The tint's red alone, as the albedo entry point reads it.
+    assert_eq!((t.family, t.albedo_color), (Family::Terrain, [0.9, 0.9, 0.9, 1.0]));
+    assert_eq!(t.blend, Some(tags::h3_shader::map_key("t\\blend")));
+    // The off third layer is dropped from the end; layers keep their
+    // blend channel by place.
+    assert_eq!(t.layers.len(), 2);
+    // Only a diffuse_plus_specular layer reads its coefficient.
+    assert_eq!(t.layers[1].diffuse_coefficient, 0.5);
+    assert_eq!(t.layers[0].diffuse_coefficient, 1.0);
+    assert!(t.layers.iter().all(|l| l.bump));
+    assert_eq!(t.layers[1].transforms[0], [5.0, 1.0, 0.0, 0.0]);
+    assert_eq!(s.bitmaps[0], "t\\blend");
+    assert_eq!(s.bitmaps.len(), 7);
+    // A middle layer off keeps its place, undrawn.
+    let gap = stored(Family::Terrain, &terrain_picks(["diffuse_only", "off", "diffuse_only", "off"]), &params, Chart::None);
+    assert_eq!(gap.shader.layers.len(), 3);
+    assert_eq!((gap.shader.layers[1].drawn, gap.shader.layers[1].maps), (false, [None; 3]));
+    assert_eq!(tags::h3_shader::Halo3Shader::parse(&gap.shader.to_bytes()), Some(gap.shader.clone()));
+    // A fourth material (Riverworld's riverworld_ground): layer 3 reads
+    // its maps and, for the specular option, its coefficient.
+    for (k, map) in ["base_map", "detail_map", "bump_map"].iter().enumerate() {
+        params.floats.push((format!("{map}_m_3"), [(k + 20) as f32, 1.0, 0.0, 0.0]));
+        params.textures.push((format!("{map}_m_3"), Some(format!("t\\{map}3")), None));
+    }
+    params.floats.push(("diffuse_coefficient_m_3".into(), [0.75, 0.0, 0.0, 0.0]));
+    let four = stored(Family::Terrain, &terrain_picks(["diffuse_only", "diffuse_only", "diffuse_only", FOUR_MATERIAL_SPECULAR]), &params, Chart::Page(0));
+    assert_eq!(four.shader.layers.len(), 4);
+    let l3 = &four.shader.layers[3];
+    assert!(l3.drawn && l3.bump);
+    assert_eq!(l3.diffuse_coefficient, 0.75);
+    assert_eq!(l3.transforms[0], [20.0, 1.0, 0.0, 0.0]);
+    assert_eq!(l3.maps[0], Some(tags::h3_shader::map_key("t\\base_map3")));
+    assert_eq!(four.bitmaps.len(), 13);
+    assert_eq!(tags::h3_shader::Halo3Shader::parse(&four.shader.to_bytes()), Some(four.shader.clone()));
+    let diffuse = stored(Family::Terrain, &terrain_picks(["off", "off", "off", FOUR_MATERIAL_DIFFUSE]), &params, Chart::None);
+    assert_eq!(diffuse.shader.layers.len(), 4);
+    assert_eq!(diffuse.shader.layers[3].diffuse_coefficient, 1.0, "a diffuse_only material lights at 1");
+}
+
+fn halogram_picks(over: &[(&str, &str)]) -> Picks {
+    let base = [
+        ("albedo", "default"),
+        ("self_illumination", "simple"),
+        ("blend_mode", "additive"),
+        ("misc", "first_person_never"),
+        ("warp", "none"),
+        ("overlay", "none"),
+        ("edge_fade", "simple"),
+    ];
+    base.iter()
+        .map(|&(c, o)| (c.to_owned(), over.iter().find(|(k, _)| *k == c).map_or(o, |(_, v)| v).to_owned()))
+        .collect()
+}
+
+/// Glass and the halogram (Guardian's picks): the blended options are
+/// covered, the halogram is its own family, and each stores its blend
+/// mode and its own values.
+#[test]
+fn glass_and_the_halogram_store_their_blend_mode_and_values() {
+    use tags::h3_shader::BlendMode;
+    for o in ["additive", "multiply", "alpha_blend", "double_multiply", "pre_multiplied_alpha"] {
+        assert_eq!(family(&picks(&[("blend_mode", o)])), Ok(Family::Standard), "{o}");
+    }
+    assert_eq!(family_for(RMHG, &halogram_picks(&[])), Ok(Family::Halogram));
+    // edge_fade=none draws the glow whole, with no fade.
+    assert_eq!(family_for(RMHG, &halogram_picks(&[("edge_fade", "none")])), Ok(Family::Halogram));
+    assert_eq!(family_for(RMHG, &halogram_picks(&[("warp", "distort")])), Err("warp=distort".into()));
+    assert_eq!(family_for(RMHG, &halogram_picks(&[("albedo", "detail")])), Err("albedo=detail".into()));
+
+    let glass = Params {
+        floats: vec![
+            ("fresnel_coefficient".into(), [0.1, 0.0, 0.0, 0.0]),
+            ("fresnel_curve_steepness".into(), [5.0, 0.0, 0.0, 0.0]),
+            ("fresnel_curve_bias".into(), [0.05, 0.0, 0.0, 0.0]),
+        ],
+        textures: vec![("base_map".into(), Some("g\\base".into()), None)],
+        blend_mode: BlendMode::PRE_MULTIPLIED_ALPHA,
+        ..Default::default()
+    };
+    let picks_glass = picks(&[("material_model", "glass"), ("blend_mode", "pre_multiplied_alpha")]);
+    let s = stored(Family::Standard, &picks_glass, &glass, Chart::None).shader;
+    assert_eq!((s.blend_mode, s.fresnel, s.edge_fade), (BlendMode::PRE_MULTIPLIED_ALPHA, Some([0.1, 5.0, 0.05]), None));
+    assert_eq!(stored(Family::Standard, &picks(&[]), &glass, Chart::None).shader.fresnel, None, "two_lobe_phong has no Fresnel alpha");
+
+    let halogram = Params {
+        floats: vec![
+            ("albedo_color".into(), [0.51, 0.83, 1.0, 0.2]),
+            ("self_illum_intensity".into(), [0.3, 0.0, 0.0, 0.0]),
+            ("edge_fade_edge_tint".into(), [0.0, 0.0, 0.0, 1.0]),
+            ("edge_fade_center_tint".into(), [1.0, 1.0, 1.0, 1.0]),
+            ("edge_fade_power".into(), [2.0, 0.0, 0.0, 0.0]),
+        ],
+        textures: vec![("self_illum_map".into(), Some("g\\glow".into()), None)],
+        blend_mode: BlendMode::ADDITIVE,
+        ..Default::default()
+    };
+    let h = stored(Family::Halogram, &halogram_picks(&[]), &halogram, Chart::None).shader;
+    assert_eq!((h.family, h.blend_mode), (Family::Halogram, BlendMode::ADDITIVE));
+    let e = h.edge_fade.clone().expect("edge fade");
+    assert_eq!((e.edge_tint, e.center_tint, e.power), ([0.0; 3], [1.0; 3], 2.0));
+    assert!(h.self_illum.as_ref().is_some_and(|s| s.intensity == 0.3));
+    assert_eq!(tags::h3_shader::Halo3Shader::parse(&h.to_bytes()), Some(h.clone()));
+}
+
+/// Every retail foliage material's picks (Valhalla's pines and the BSP's
+/// trees): `shaders\foliage_templates\_0_1_0`.
+fn foliage_picks(over: &[(&str, &str)]) -> Picks {
+    [("albedo", "default"), ("alpha_test", "simple"), ("material_model", "default")]
+        .iter()
+        .map(|&(c, o)| (c.to_owned(), over.iter().find(|(k, _)| *k == c).map_or(o, |(_, v)| v).to_owned()))
+        .collect()
+}
+
+#[test]
+fn foliage_draws_as_the_standard_family_alpha_tested_unbumped() {
+    use tags::h3_shader::BlendMode;
+    assert_eq!(family_for(RMFL, &foliage_picks(&[])), Ok(Family::Standard));
+    assert_eq!(family_for(RMFL, &foliage_picks(&[("alpha_test", "none")])), Ok(Family::Standard));
+    assert_eq!(family_for(RMFL, &foliage_picks(&[("material_model", "flat")])), Err("material_model=flat".into()));
+    assert_eq!(family_for(RMFL, &foliage_picks(&[("albedo", "simple")])), Err("albedo=simple".into()));
+    // The wind sway and the per-vertex lighting are named.
+    let group = h3_map::FourCc::new(RMFL).unwrap();
+    assert_eq!(approximations_of(group, &foliage_picks(&[])), FOLIAGE_APPROXIMATED.to_vec());
+    assert!(approximations_of(h3_map::FourCc::new(RMSH).unwrap(), &picks(&[])).is_empty());
+    // cit_tree_leafa's postprocess: no diffuse_coefficient, so the layer
+    // lights at 1, as foliage's lighting entry points do.
+    let leaf = Params {
+        floats: vec![
+            ("base_map".into(), [1.0, 1.0, 0.0, 0.0]),
+            ("detail_map".into(), [1.0, 1.0, 0.0, 0.0]),
+            ("albedo_color".into(), [0.592, 0.592, 0.592, 1.0]),
+            ("alpha_test_map".into(), [1.0, 1.0, 0.0, 0.0]),
+            ("animation_amplitude_horizontal".into(), [0.04; 4]),
+        ],
+        textures: vec![
+            ("base_map".into(), Some("l\\leafa".into()), Some(0)),
+            ("detail_map".into(), Some("d\\default_detail".into()), Some(1)),
+            ("alpha_test_map".into(), Some("l\\leafa".into()), Some(3)),
+        ],
+        blend_mode: BlendMode::OPAQUE,
+        ..Default::default()
+    };
+    let s = stored(Family::Standard, &foliage_picks(&[]), &leaf, Chart::None);
+    let sh = &s.shader;
+    assert_eq!(sh.layers.len(), 1);
+    assert!(!sh.layers[0].bump);
+    assert_eq!(sh.layers[0].diffuse_coefficient, 1.0);
+    assert_eq!(sh.albedo_color, [0.592, 0.592, 0.592, 1.0]);
+    assert_eq!(sh.alpha_test, Some(Some(tags::h3_shader::map_key("l\\leafa"))));
+    assert_eq!(sh.blend_mode, BlendMode::OPAQUE);
+    assert!(sh.self_illum.is_none());
+    assert!(s.bitmaps.iter().any(|b| b == "l\\leafa"));
+}
+
+/// plasma, 3_channel_self_illum, multilayer_additive and a custom shader's
+/// multiply_map (docs/games/h3/materials.md, "Self-illumination options"):
+/// picks and values invented.
+#[test]
+fn the_self_illumination_options_and_the_custom_shader_store_their_values() {
+    use tags::h3_shader::{Glow, map_key};
+    let plasma_picks = picks(&[("albedo", "constant_color"), ("self_illumination", "plasma"), ("blend_mode", "additive")]);
+    assert_eq!(family_for(RMSH, &plasma_picks), Ok(Family::Standard));
+    assert_eq!(family_for(RMCS, &plasma_picks), Ok(Family::Standard));
+    // The alpha mask map takes the third albedo map's slot: the two do not
+    // draw together.
+    for o in ["two_detail_overlay", "three_detail_blend"] {
+        assert_eq!(family(&picks(&[("albedo", o), ("self_illumination", "plasma")])), Err(format!("self_illumination=plasma with albedo={o}")));
+    }
+    assert_eq!(family(&picks(&[("albedo", "two_detail_overlay"), ("self_illumination", "simple")])), Ok(Family::Standard));
+    assert_eq!(approximations(&plasma_picks).len(), 1);
+
+    let params = Params {
+        floats: vec![
+            ("noise_map_a".into(), [1.0, 2.0, 0.0, 0.0]),
+            ("noise_map_b".into(), [3.0, 3.0, 0.5, 0.0]),
+            ("alpha_mask_map".into(), [4.0, 4.0, 0.0, 0.25]),
+            ("color_medium".into(), [0.0, 0.5, 1.0, 1.0]),
+            ("color_wide".into(), [0.1, 0.2, 0.3, 0.4]),
+            ("color_sharp".into(), [1.0, 1.0, 1.0, 1.0]),
+            ("self_illum_intensity".into(), [4.0; 4]),
+            ("thinness_medium".into(), [16.0; 4]),
+            ("thinness_wide".into(), [4.0; 4]),
+            ("thinness_sharp".into(), [32.0; 4]),
+        ],
+        textures: vec![
+            ("noise_map_a".into(), Some("p\\noise_a".into()), None),
+            ("noise_map_b".into(), Some("p\\noise_b".into()), None),
+            ("alpha_mask_map".into(), Some("p\\mask".into()), None),
+        ],
+        ..Default::default()
+    };
+    let plasma = stored(Family::Standard, &plasma_picks, &params, Chart::None).shader;
+    let s = plasma.self_illum.clone().expect("self-illuminated");
+    assert_eq!(s.glow, Glow::Plasma);
+    assert_eq!(s.maps, [Some(map_key("p\\noise_a")), Some(map_key("p\\noise_b"))]);
+    assert_eq!(s.transforms, [[1.0, 2.0, 0.0, 0.0], [3.0, 3.0, 0.5, 0.0]]);
+    assert_eq!((s.color, s.colors), ([0.0, 0.5, 1.0, 1.0], [[0.1, 0.2, 0.3, 0.4], [1.0; 4]]));
+    assert_eq!((s.intensity, &s.scalars[0..3]), (4.0, &[16.0, 4.0, 32.0][..]));
+    assert_eq!((plasma.third, plasma.third_transform), (Some(map_key("p\\mask")), [4.0, 4.0, 0.0, 0.25]));
+    assert_eq!(tags::h3_shader::Halo3Shader::parse(&plasma.to_bytes()), Some(plasma));
+
+    let three = Params {
+        floats: vec![
+            ("channel_a".into(), [1.0, 0.0, 0.0, 0.5]),
+            ("channel_b".into(), [0.0, 1.0, 0.0, 0.25]),
+            ("channel_c".into(), [0.0, 0.0, 1.0, 1.0]),
+            ("self_illum_intensity".into(), [0.02; 4]),
+        ],
+        textures: vec![("self_illum_map".into(), Some("p\\circuits".into()), None)],
+        ..Default::default()
+    };
+    let channels = picks(&[("self_illumination", "3_channel_self_illum")]);
+    assert_eq!(family_for(RMSH, &channels), Ok(Family::Standard));
+    let s = stored(Family::Standard, &channels, &three, Chart::None).shader.self_illum.expect("self-illuminated");
+    assert_eq!((s.glow, s.color, s.colors, s.intensity), (Glow::ThreeChannel, [1.0, 0.0, 0.0, 0.5], [[0.0, 1.0, 0.0, 0.25], [0.0, 0.0, 1.0, 1.0]], 0.02));
+    assert_eq!(s.maps[0], Some(map_key("p\\circuits")));
+
+    let layers = Params {
+        floats: vec![
+            ("self_illum_color".into(), [0.4, 1.0, 0.9, 1.0]),
+            ("self_illum_intensity".into(), [3.0; 4]),
+            ("layer_depth".into(), [0.03; 4]),
+            ("layer_contrast".into(), [2.0; 4]),
+            ("layers_of_4".into(), [4.0; 4]),
+            ("texcoord_aspect_ratio".into(), [4.0; 4]),
+            ("depth_darken".into(), [1.0; 4]),
+        ],
+        textures: vec![("self_illum_map".into(), Some("p\\scroll".into()), None)],
+        ..Default::default()
+    };
+    let multilayer = halogram_picks(&[("self_illumination", "multilayer_additive"), ("edge_fade", "none")]);
+    assert_eq!(family_for(RMHG, &multilayer), Ok(Family::Halogram));
+    let h = stored(Family::Halogram, &multilayer, &layers, Chart::None).shader;
+    let s = h.self_illum.clone().expect("self-illuminated");
+    assert_eq!((s.glow, s.color, s.intensity), (Glow::Multilayer, [0.4, 1.0, 0.9, 1.0], 3.0));
+    assert_eq!(&s.scalars[0..5], &[0.03, 2.0, 4.0, 4.0, 1.0]);
+    assert_eq!(h.edge_fade, None, "edge_fade=none draws no fade");
+    // The standard (rmsh) family has no such option.
+    assert_eq!(family(&picks(&[("self_illumination", "multilayer_additive")])), Err("self_illumination=multilayer_additive".into()));
+
+    // alpha_test=multiply_map (a custom shader): the alpha test map and the
+    // multiply map, each with its transform.
+    let net = Params {
+        floats: vec![("alpha_test_map".into(), [128.0, 128.0, 0.0, 0.0]), ("multiply_map".into(), [2.0, 2.0, 0.5, 0.0])],
+        textures: vec![
+            ("alpha_test_map".into(), Some("d\\net".into()), None),
+            ("multiply_map".into(), Some("d\\canopy".into()), None),
+        ],
+        ..Default::default()
+    };
+    let cut = picks(&[("alpha_test", "multiply_map")]);
+    assert_eq!(family_for(RMCS, &cut), Ok(Family::Standard));
+    let c = stored(Family::Standard, &cut, &net, Chart::None);
+    assert_eq!(c.shader.alpha_test, Some(Some(map_key("d\\net"))));
+    assert_eq!((c.shader.alpha_multiply, c.shader.alpha_multiply_transform), (Some(map_key("d\\canopy")), [2.0, 2.0, 0.5, 0.0]));
+    assert_eq!(c.shader.alpha_test_transform, [128.0, 128.0, 0.0, 0.0]);
+    assert_eq!(c.bitmaps, ["d\\net", "d\\canopy"]);
+    assert_eq!(c.shader.map_keys().count(), 2);
+    // The simple test names no multiply map.
+    assert_eq!(stored(Family::Standard, &picks(&[("alpha_test", "simple")]), &net, Chart::None).shader.alpha_multiply, None);
+}

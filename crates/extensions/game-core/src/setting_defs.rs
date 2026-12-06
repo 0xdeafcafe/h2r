@@ -76,7 +76,7 @@ pub static FPS: Def = Def {
 };
 
 /// The guest's back buffer: always 640x480. Halo 2's 480p mode is an
-/// upscale and its widescreen is anamorphic 640x480 (docs/rewrites/native-render/post/high-resolution.md
+/// upscale and its widescreen is anamorphic 640x480 (docs/engine/native-render/post/high-resolution.md
 /// "Terms" and "Prior art"), so no video mode changes it.
 pub const GUEST_FRAME: (u32, u32) = (640, 480);
 
@@ -737,7 +737,7 @@ pub static TOUCH_AUTO_FIRE: Def = Def {
 };
 
 /// [`GAME_SANDBOX`]'s values and each axis's: the level's own game, then
-/// each sandbox of the set (docs/tools/h1/asset-store.md, "Settings").
+/// each sandbox of the set (docs/games/h1/asset-store.md, "Settings").
 pub const SANDBOX_NATIVE: i64 = 0;
 pub const SANDBOX_HALO1: i64 = 1;
 pub const SANDBOX_HALO2: i64 = 2;
@@ -795,7 +795,7 @@ pub static GAME_SANDBOX: Def = Def {
            with: its own game's (native), Halo 1's, Halo 2's or Halo 3's, or \
            a mix of them (custom, set by HUD, weapons, vehicles and bipeds). \
            Chosen on the pregame screens; applies at the level's next load \
-           (docs/tools/h1/asset-store.md).",
+           (docs/games/h1/asset-store.md).",
     kind: Kind::Choice(PRESET_CHOICES),
     default: Value::Int(SANDBOX_NATIVE),
     env: None,
@@ -820,7 +820,7 @@ macro_rules! sandbox_axis {
                 $help,
                 " Native keeps the level's own game's; Halo 1, Halo 2 or Halo 3 swaps in that \
                  game's. Chosen on ", $where, "; applies at the level's \
-                 next load (docs/tools/h1/asset-store.md)."
+                 next load (docs/games/h1/asset-store.md)."
             ),
             kind: Kind::Choice(AXIS_CHOICES),
             default: Value::Int(SANDBOX_NATIVE),
@@ -912,7 +912,7 @@ pub static GAME_PHYSICS: Def = Def {
     label: "Physics",
     help: "Whose physics moves the objects of a mixed sandbox: each object's own \
            game's (native), or everything on Halo 2's. Nothing reads it yet; it is \
-           held for the sim (docs/tools/h1/asset-store.md).",
+           held for the sim (docs/games/h1/asset-store.md).",
     kind: Kind::Choice(&[
         Choice {
             value: PHYSICS_NATIVE,
@@ -1096,7 +1096,7 @@ pub static ALL: &[&Def] = &[
     &RESOLUTION,
     &HUD_POSITION,
     &LOD_DISTANCE,
-    // The Graphics page (crate::graphics_options, docs/rewrites/native-render/post/graphics-options.md).
+    // The Graphics page (crate::graphics_options, docs/engine/native-render/post/graphics-options.md).
     &crate::graphics_options::PRESET,
     &crate::graphics_options::LIGHTING,
     &crate::graphics_options::SHADOWS,
@@ -1289,7 +1289,7 @@ mod tests {
 
     /// Every Graphics row starts at Retail (Off for the rows with no
     /// retail look), so a fresh install draws as the game shipped
-    /// (docs/rewrites/native-render/post/graphics-options.md, "Decisions" 1); the preset
+    /// (docs/engine/native-render/post/graphics-options.md, "Decisions" 1); the preset
     /// reads Retail.
     #[test]
     fn every_graphics_row_defaults_to_retail() {

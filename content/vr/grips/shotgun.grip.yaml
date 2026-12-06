@@ -1,4 +1,4 @@
-# The shotgun's grip, measured in the first-person rig (crates/rewrites/native-render/src/hand_pose/defaults.rs).
+# The shotgun's grip, measured in the first-person rig (crates/engine/native-render/src/hand_pose/defaults.rs).
 # Root-local, world units: the stock centimetres (-33, -4, -11) and muzzle (52, 0, -1) divided by 304.8.
 format: 1
 weapon: objects\weapons\rifle\shotgun\shotgun

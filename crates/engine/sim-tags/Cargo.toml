@@ -1,0 +1,21 @@
+[package]
+name = "sim-tags"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "The simulation's typed tag store: Rust structs generated from the tag definitions, decoded once per map through a byte source and dropped by epoch or by a tag write (docs/engine/sim-tags/tag-store.md)"
+
+[package.metadata.h2]
+status = "in progress"
+doc = ["rewrites/sim-tags/tag-store.md"]
+
+[dependencies]
+# The epoch the store drops everything on.
+sim-core.workspace = true
+# `TagFormat` and `FormatTable`, the per-tag source format the loaded map's
+# image was built with (formats.rs); the generator the stale-file test runs
+# (`tags::rustgen`).
+tags.workspace = true
+
+[lints]
+workspace = true

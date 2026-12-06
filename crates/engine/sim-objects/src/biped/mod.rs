@@ -1,0 +1,672 @@
+//! The biped update's typed systems (docs/engine/sim-world/sim-world-design.md,
+//! slice K3), each `async` over [`BipedHost`]. A biped's body is an
+//! [`ObjectRecord`] in the host's [`ObjectTable`]: the systems read and
+//! write it through typed fields ([`BipedPart`], the unit part, the core)
+//! and the host puts the changed slots in the guest before each callout and
+//! reads the biped's object tree after it. The host also reads the guest's
+//! memory for what is not an object (the image's constants, tag data,
+//! globals, the physics components, the kernel's stack frames) and answers
+//! the guest functions a system still needs; the live host is
+//! `sim_bridge::sim_biped`.
+
+use guest_layout::{Field, Off, points};
+
+use crate::{ObjectRecord, ObjectTable};
+
+pub mod actions;
+pub mod airborne;
+pub mod carry;
+pub mod facing_update;
+pub mod impact;
+pub mod jump;
+pub mod local_pose;
+pub mod look;
+pub mod movement_input;
+pub mod movement_step;
+pub mod notice;
+pub mod request;
+pub mod post;
+pub mod state;
+pub mod state3;
+pub mod state3_step;
+pub mod step_host;
+pub mod update;
+pub mod walk;
+
+/// A field of `object`'s body, by its offset from the body's start (a core,
+/// unit or tail offset).
+pub(crate) fn core<T: Field>(h: &(impl BipedHost + ?Sized), object: u32, field: Off<T>) -> T {
+    h.rec(object).field(field)
+}
+
+/// Sets a field of `object`'s body ([`core`]).
+pub(crate) fn set_core<T: Field>(h: &mut (impl BipedHost + ?Sized), object: u32, field: Off<T>, v: T) {
+    h.rec_mut(object).set_field(field, v);
+}
+
+/// A field of `object`'s biped part ([`crate::BipedPart`]).
+pub(crate) fn part<T: Field>(h: &(impl BipedHost + ?Sized), object: u32, field: Off<T>) -> T {
+    h.rec(object).part_field(field)
+}
+
+/// Sets a field of `object`'s biped part.
+pub(crate) fn set_part<T: Field>(h: &mut (impl BipedHost + ?Sized), object: u32, field: Off<T>, v: T) {
+    h.rec_mut(object).set_part_field(field, v);
+}
+
+/// A field of `object`'s unit part ([`crate::UnitPart`]).
+pub(crate) fn unit<T: Field>(h: &(impl BipedHost + ?Sized), object: u32, field: Off<T>) -> T {
+    h.rec(object).unit_field(field)
+}
+
+/// Sets a field of `object`'s unit part.
+pub(crate) fn set_unit<T: Field>(h: &mut (impl BipedHost + ?Sized), object: u32, field: Off<T>, v: T) {
+    h.rec_mut(object).set_unit_field(field, v);
+}
+
+/// The "no object" handle.
+pub const NONE: u32 = u32::MAX;
+
+/// What the biped systems need of the guest: its memory and the guest
+/// functions they call.
+#[allow(async_fn_in_trait)]
+pub trait BipedHost {
+    /// Guest memory that is not an object's body.
+    fn read8(&self, addr: u32) -> u8;
+    fn read16(&self, addr: u32) -> u16;
+    fn read32(&self, addr: u32) -> u32;
+    fn write8(&mut self, addr: u32, v: u8);
+    fn write16(&mut self, addr: u32, v: u16);
+    fn write32(&mut self, addr: u32, v: u32);
+
+    /// The objects the systems work on.
+    fn table(&self) -> &ObjectTable;
+    fn table_mut(&mut self) -> &mut ObjectTable;
+
+    /// The record of `object`; a handle no live object holds is a named
+    /// stop.
+    fn rec(&self, object: u32) -> &ObjectRecord {
+        crate::unit_update::rec(self.table(), "biped", object)
+    }
+    /// [`Self::rec`], mutable.
+    fn rec_mut(&mut self, object: u32) -> &mut ObjectRecord {
+        crate::unit_update::rec_mut(self.table_mut(), "biped", object)
+    }
+    /// Where `object`'s body is in guest memory, for the callees that are
+    /// handed a pointer into it.
+    fn body_addr(&self, object: u32) -> u32 {
+        self.rec(object).body_addr
+    }
+    /// `object`'s slot read again from the guest, for an object outside the
+    /// biped's tree that a system reads (a contact's object): the host keeps
+    /// the tree's slots current, no others.
+    fn refresh_object(&mut self, _object: u32) {}
+
+    /// A tag's data (`[[tags] + (datum & ffff) * 16 + 8]`).
+    fn tag_data(&self, datum: u32) -> u32 {
+        let tags = self.read32(points::TAG_ENTRIES.base);
+        self.read32(tags.wrapping_add((datum & 0xffff) << 4).wrapping_add(8))
+    }
+
+    /// An action callback of the action table (`e6830`): `ecx` the object,
+    /// `(object, index)` on the stack; its `al`.
+    async fn action_callback(&mut self, callback: u32, object: u32, index: u32) -> bool;
+
+    /// An action request's handler (`call [descriptor]`): stack: the object,
+    /// `&request` (the eight words in a block); its `al` and the request's
+    /// first word as it left it.
+    async fn request_handler(&mut self, handler: u32, object: u32, request: [u32; 8]) -> (u8, u32);
+    /// `1e54d0`: `edi` the body's `+3dc` (the movement state), stack: the
+    /// state to enter (1, 2 or 3).
+    async fn enter_state(&mut self, object: u32, state: u32);
+    /// `1cd070`: `eax` the name `a4`, `ecx` the animation block (a guest
+    /// address), stack: `a1`, `a2`, `a3`, the flags, `3f` (`ret 14`); `al`.
+    async fn animation_start(&mut self, block: u32, name: u32, args: [u32; 5]) -> u8;
+    /// `113740`: `eax` the object.
+    async fn channels_reset(&mut self, object: u32);
+    /// `1cc0a0`: `esi` the animation block (a guest address); `al`.
+    async fn block_busy(&mut self, block: u32) -> bool;
+    /// `ba350`: `esi` the object, stack: a float's bits (`ret 4`).
+    async fn object_rate(&mut self, object: u32, rate: u32);
+    /// `113410`: stack: the object (`ret 4`).
+    async fn channels_update(&mut self, object: u32);
+    /// `bfa40`: `eax` the object, stack: 0; the live host runs
+    /// [`local_pose::local_pose`].
+    async fn timer_unwake(&mut self, object: u32);
+    /// `ba1d0`: `eax` the object, `ecx` a three-word out frame, stack: 0;
+    /// the frame.
+    async fn root_velocity(&mut self, object: u32) -> [u32; 3];
+    /// `e4d90`: `edx` 2, stack: the object, a kind, a float.
+    async fn fall_impact(&mut self, object: u32, kind: u32, weight: u32);
+
+    /// `SIM_MARKER_TRANSFORMS`: `eax` the body, `ebx` a buffer whose words
+    /// `+60..+6c` are `position` before and after, `ecx` 0, `esi` the node
+    /// matrices, stack: the object, the marker name, 1; whether `ax` found
+    /// it, and the position the buffer holds.
+    async fn look_marker(&mut self, object: u32, body: u32, matrices: u32, name: u32, position: [u32; 3]) -> (bool, [u32; 3]);
+    /// `cba50` (`UNIT_CLAMP_DIRECTION`): `eax` the object, stack: `&aim`
+    /// (three words, clamped in place), 0.
+    async fn look_clamp(&mut self, object: u32, aim: [u32; 3]) -> [u32; 3];
+    /// `25aad0`: `eax` the actor, `edx` the actors' data, `ecx` `&rate`,
+    /// stack: `&rate`; the rate (a float) it left there.
+    async fn crouch_rate(&mut self, actor: u32, actors: u32, rate: u32) -> u32;
+    /// `e4770`: `edi` the object, `esi` its body, stack: the object; `al`.
+    async fn jump(&mut self, object: u32, body: u32) -> bool;
+    /// `badc0`: `eax` the contact, stack: none (-1); the whole `eax`.
+    async fn contact_accepts(&mut self, contact: u32) -> u32;
+    /// `1c9c00`: `eax` the contact, `edi` the object (`e2fa0` keeps it there).
+    async fn contact_notice(&mut self, object: u32, contact: u32);
+    /// `1fb6f0`: stack: the object; `al`.
+    async fn contact_target(&mut self, object: u32) -> bool;
+
+    /// `bytes` of the guest's stack below the update's own frame, kept until
+    /// the entry returns as retail's locals are, and the address of its
+    /// first byte. Callees' frames lie below every block taken so far.
+    fn frame(&mut self, bytes: u32) -> u32;
+    /// `baf80`: `ecx` the object; `eax` its root.
+    async fn root(&mut self, object: u32) -> u32;
+    /// `1ec500`: `edi` and `esi` the object; `al`.
+    async fn ai_hook(&mut self, object: u32) -> bool;
+    /// The damage packet (`0x88` bytes): its half-word `+7c` set to `ffff`,
+    /// `d6660` (`edx` the packet, stack: the effect), the packet's word `+4`
+    /// or'd with 4 and its byte `+84` set to 1, `d66d0` (stack: the object,
+    /// `&packet + 8`) and `d7b80` (stack: `&packet`, the object, -1, -1, -1,
+    /// 0).
+    async fn damage_packet(&mut self, object: u32, effect: u32);
+    /// `ba1d0`: `eax` the object, `ecx` `out` (three words it fills), stack:
+    /// 0.
+    async fn velocity_at(&mut self, object: u32, out: u32);
+    /// `b7740`: `eax` the object, `ecx` `linear` (three words), `edi` 0,
+    /// stack: 0.
+    async fn set_velocity(&mut self, object: u32, linear: u32);
+    /// `1c4b00`: `eax` the object, `ebx` `velocity` (three words, which it
+    /// may change), stack: 0, 1.
+    async fn clamp_velocity(&mut self, object: u32, velocity: u32);
+    /// `b9b90`: `edx` 0, stack: the object.
+    async fn settle(&mut self, object: u32);
+    /// `b7360`: `eax` the object.
+    async fn wake(&mut self, object: u32);
+    /// `bba20`: `eax` the object.
+    async fn wake_for_post(&mut self, object: u32);
+    /// `1d1c10`: `esi` the physics component, `edi` the object; `al`.
+    async fn component_update(&mut self, component: u32, object: u32) -> bool;
+    /// `b9dd0`: `eax` the object, `esi` `out` (three words it fills).
+    async fn world_position(&mut self, object: u32, out: u32);
+    /// `1e5a60`: `eax` the physics record, `ecx` `out` (a 16-byte block it
+    /// fills: a flags byte at `+4`, a contact index at `+8`, an object at
+    /// `+c`), `ebx` `state` (the address of body `+3dc`).
+    async fn physics_step(&mut self, record: u32, out: u32, state: u32);
+    /// `1efb40` (`esi` a 32-byte buffer, `edi` `key`, stack: the object;
+    /// `al`) and, when it answered, `1efd80` (stack: the buffer, `key`; the
+    /// shape in `eax`).
+    async fn contact_shape(&mut self, object: u32, key: u32) -> Option<u32>;
+    /// `1cfdf0`: `edx` and `esi` the physics component, `xmm2` `speed` (a
+    /// float's bits); `al`.
+    async fn landing_gate(&mut self, component: u32, speed: u32) -> bool;
+    /// `1201a0`: `eax` `vector` (three words, normalised in place), `ecx`
+    /// `basis` (three words copied over a vector too short to normalise).
+    async fn contact_orient(&mut self, vector: u32, basis: u32);
+    /// `1e20b0`: `eax` the actor; a float's bits in `xmm0`.
+    async fn actor_speed(&mut self, actor: u32) -> u32;
+    /// `1697c0`: stack: `flags`, `start`, `delta` (each three words), -1,
+    /// -1, `out` (the record it fills, its hit point at `+8`); `al`.
+    async fn collision_query(&mut self, flags: u32, start: u32, delta: u32, out: u32) -> bool;
+    /// `114b60`: `eax` -1, `edx` `e`, stack: the object, `d`, 0.
+    async fn stuck_report(&mut self, object: u32);
+    /// `ba160`: `eax` the object, stack: `out` (a 0x34-byte world matrix
+    /// with the forward axis at `+4` and translation at `+28`).
+    async fn world_matrix(&mut self, object: u32, out: u32);
+    /// `1e68a0`: `eax` the physics record, `ecx` `state` (the address of
+    /// body `+3dc`), `bl` `supported`, stack: `args`, first first.
+    async fn physics_prepare(&mut self, record: u32, state: u32, supported: bool, args: [u32; 10]);
+    /// `1d0870`: `eax` a rigid-body index (-1 for none), `ecx` `component`
+    /// (the physics component's record, whose `+4` and `+70` it reads),
+    /// `edi` `out` (three words it fills).
+    async fn body_velocity(&mut self, index: u32, component: u32, out: u32);
+
+    /// `e3380`, a vehicle's seat update: stack: the object.
+    async fn seat_update(&mut self, object: u32);
+    /// `e3700`, the seat's exit test: `eax` the object.
+    async fn seat_exit(&mut self, object: u32);
+    /// `30bf0`: `eax` `vector` (three words, normalised in place); the
+    /// length's bits (`xmm0`).
+    async fn normalize(&mut self, vector: u32) -> u32;
+    /// `e01d0`, the facing update: stack: the object, `record` (three
+    /// words); `al`.
+    async fn facing_update(&mut self, object: u32, record: u32) -> bool;
+    /// `dc5c0`: stack: the object, `out` (a block it fills).
+    async fn movement_input(&mut self, object: u32, out: u32);
+    /// `1e5af0`: `eax` `out`, `ecx` `up` (body `+7c`), `edx` `state` (body
+    /// `+3dc`), stack: `forward` (body `+70`).
+    async fn move_vectors(&mut self, out: u32, up: u32, state: u32, forward: u32);
+    /// `e24f0`, the movement step: stack: the object, `record`, `out`; `al`.
+    async fn movement_step(&mut self, object: u32, record: u32, out: u32) -> bool;
+    /// `e0ef0`, the state 3 step: stack: the object; `al`.
+    async fn state3_step(&mut self, object: u32) -> bool;
+    /// `e3910`, the state 3 turn: `eax` the object.
+    async fn state3_turn(&mut self, object: u32);
+    /// `10f340`: `eax` the object, stack: a request word, an animation name;
+    /// `al`, whether the object's animation can play it.
+    async fn animation_ready(&mut self, object: u32, request: u32, name: u32) -> bool;
+    /// `113e40`: `eax` the object; `al`.
+    async fn post_state(&mut self, object: u32) -> bool;
+    /// `b58c0`: stack: the entity (body `+d4`), `flags`.
+    async fn entity_event(&mut self, entity: u32, flags: u32);
+    /// `111650`, the unit animation state: stack: the object, `request`
+    /// (the update's three-word record); `al`.
+    async fn unit_animation(&mut self, object: u32, request: u32) -> bool;
+
+    /// The Halo 1 biped step (`h1_sim::biped::step`, Halo 1's `0x4c980`)
+    /// for a biped whose definition names the `h1mv` entry `entry`. A host
+    /// with no `H1` store answers [`crate::h1::NO_STORE`].
+    fn h1_step(&mut self, object: u32, entry: u32) -> crate::h1::Step {
+        let _ = (object, entry);
+        crate::h1::Step::Unported(crate::h1::NO_STORE)
+    }
+
+    /// The movement steps games registered ([`crate::steps`]); the
+    /// process's registry unless a host holds its own.
+    fn movement_steps(&self) -> std::sync::Arc<crate::steps::MovementSteps> {
+        crate::steps::registered()
+    }
+
+    /// The match's movement model; the first call of a match seals it
+    /// against a rules override ([`crate::movement`]).
+    fn movement_model(&mut self) -> crate::movement::MovementModel {
+        crate::movement::resolve()
+    }
+
+    /// The format of the definition `datum` (the loaded map's format
+    /// table, `sim_tags::formats`).
+    fn format_of(&self, datum: u32) -> sim_tags::formats::TagFormat {
+        sim_tags::formats::of(datum)
+    }
+
+    /// The game store of section `kind` the host holds for a registered
+    /// step ([`crate::steps::StepHost::store`]); none until the host holds one.
+    fn step_store(&mut self, kind: u16) -> Option<&mut dyn sim_world::Store> {
+        let _ = kind;
+        None
+    }
+
+    /// The `bipd` record of `object`'s definition.
+    fn step_biped(&mut self, object: u32) -> Option<std::sync::Arc<sim_tags::generated::Bipd>> {
+        let _ = object;
+        None
+    }
+
+    /// Whether the host runs a move for a registered step: it has a
+    /// collision world to slide the biped's pill through
+    /// ([`Self::step_hulls`], [`Self::step_ray`]). A host without one gives
+    /// the step no motion, and the step is a named gap.
+    fn step_collides(&self) -> bool {
+        false
+    }
+
+    /// The convex hulls of the collision world, for the exact pill slide
+    /// ([`step_host`]).
+    fn step_hulls(&self) -> Option<std::sync::Arc<Vec<sim_collision::hulls::Hull>>> {
+        sim_collision::hulls::current()
+    }
+
+    /// The nearest surface of the level's structure and objects along the
+    /// ray from `start` by `delta` (world axes); `None` for a miss.
+    async fn step_ray(&mut self, start: [f32; 3], delta: [f32; 3]) -> Option<step_host::RayHit> {
+        let _ = (start, delta);
+        None
+    }
+
+    /// `object`'s root motion this frame for a registered step (forward,
+    /// left, up, per frame, in the object's frame; [`crate::steps::Motion`]);
+    /// `None` when the host cannot read the animation's.
+    async fn step_root_motion(&mut self, object: u32) -> Option<[f32; 3]> {
+        let _ = object;
+        None
+    }
+
+    /// The world's gravity in world units a second squared; `None` when the
+    /// host does not know it.
+    fn step_gravity(&self) -> Option<f32> {
+        None
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod fake {
+    //! A host over a byte map whose callouts are scripted.
+
+    use super::BipedHost;
+    use crate::{ObjectRecord, ObjectTable};
+    use std::collections::HashMap;
+    use std::future::Future;
+    use std::pin::pin;
+    use std::task::{Context, Poll, Waker};
+
+    #[derive(Default)]
+    pub(crate) struct Fake {
+        pub(crate) mem: HashMap<u32, u8>,
+        pub(crate) table: ObjectTable,
+        pub(crate) answers: HashMap<u32, bool>,
+        pub(crate) calls: Vec<(u32, u32, u32)>,
+        /// The other callouts, as `name(args)`.
+        pub(crate) log: Vec<String>,
+        /// What `root_velocity` answers.
+        pub(crate) velocity: [u32; 3],
+        /// The bytes of `frame` taken.
+        pub(crate) frames: u32,
+        /// What `normalize` answers (a float's bits).
+        pub(crate) length: u32,
+        /// What `h1_step` answers; `None` is the trait's default.
+        pub(crate) h1: Option<crate::h1::Step>,
+        /// What the registered fake step answers; `None` registers no step.
+        pub(crate) registered: Option<crate::steps::Step>,
+        /// The fake step's calls, shared with the registry's copies.
+        pub(crate) step_log: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+        /// The match's movement model.
+        pub(crate) model: crate::movement::MovementModel,
+        /// The format `format_of` answers for every definition.
+        pub(crate) format: sim_tags::formats::TagFormat,
+        /// Whether the fake runs a move (`step_collides`), with its floor: a
+        /// plane facing up at that height.
+        pub(crate) floor: Option<f32>,
+        /// The `bipd` the fake answers a step.
+        pub(crate) bipd: Option<std::sync::Arc<sim_tags::generated::Bipd>>,
+        /// The root motion and the gravity the fake answers a step.
+        pub(crate) root: Option<[f32; 3]>,
+        pub(crate) gravity: Option<f32>,
+        /// The stores the fake holds for a registered step.
+        pub(crate) stores: crate::steps::HeldStores,
+        /// The rays asked of `step_ray`.
+        pub(crate) rays: Vec<([f32; 3], [f32; 3])>,
+        /// The hulls the fake's collision world holds.
+        pub(crate) hulls: Option<std::sync::Arc<Vec<sim_collision::hulls::Hull>>>,
+    }
+
+    impl Fake {
+        /// A word of the memory that is not an object's.
+        pub(crate) fn put(&mut self, at: u32, v: u32) {
+            self.write32(at, v);
+        }
+
+        /// A biped: a zeroed body of `0x500` bytes at the guest address
+        /// `0x1000` a biped, the links none. Answers its handle.
+        pub(crate) fn biped(&mut self) -> u32 {
+            let mut r = ObjectRecord::with_core(0, 0, 0x500);
+            r.body_addr = 0x1000 + 0x1000 * self.table.len();
+            self.table.alloc(r).expect("a free slot").raw()
+        }
+    }
+
+    /// A registered step for a game under the `halo3` model key that
+    /// claims definitions in that key's format and serves bipeds only.
+    pub(crate) struct FakeStep {
+        pub(crate) answer: crate::steps::Step,
+        pub(crate) log: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    }
+
+    impl crate::steps::MovementStep for FakeStep {
+        fn model(&self) -> crate::movement::MovementModel {
+            crate::movement::MovementModel::Halo3
+        }
+        fn serves(&self, kind: crate::movement::Kind) -> bool {
+            kind == crate::movement::Kind::Biped
+        }
+        fn claims(&self, format: sim_tags::formats::TagFormat) -> bool {
+            format == sim_tags::formats::TagFormat::Halo3
+        }
+        fn step(&self, _: crate::movement::Kind, object: u32, _: &mut dyn crate::steps::StepHost) -> crate::steps::Step {
+            self.log.lock().unwrap().push(format!("step({object:#x})"));
+            self.answer
+        }
+    }
+
+    impl BipedHost for Fake {
+        fn read8(&self, a: u32) -> u8 {
+            *self.mem.get(&a).unwrap_or(&0)
+        }
+        fn read16(&self, a: u32) -> u16 {
+            u16::from_le_bytes([self.read8(a), self.read8(a + 1)])
+        }
+        fn read32(&self, a: u32) -> u32 {
+            u32::from_le_bytes([self.read8(a), self.read8(a + 1), self.read8(a + 2), self.read8(a + 3)])
+        }
+        fn write8(&mut self, a: u32, v: u8) {
+            self.mem.insert(a, v);
+        }
+        fn write16(&mut self, a: u32, v: u16) {
+            for (i, b) in v.to_le_bytes().into_iter().enumerate() {
+                self.mem.insert(a + i as u32, b);
+            }
+        }
+        fn write32(&mut self, a: u32, v: u32) {
+            for (i, b) in v.to_le_bytes().into_iter().enumerate() {
+                self.mem.insert(a + i as u32, b);
+            }
+        }
+        fn table(&self) -> &ObjectTable {
+            &self.table
+        }
+        fn table_mut(&mut self) -> &mut ObjectTable {
+            &mut self.table
+        }
+        async fn action_callback(&mut self, callback: u32, object: u32, index: u32) -> bool {
+            self.calls.push((callback, object, index));
+            self.answers[&index]
+        }
+        async fn request_handler(&mut self, handler: u32, object: u32, request: [u32; 8]) -> (u8, u32) {
+            self.log.push(format!("request_handler({handler:#x}, {object:#x}, {request:x?})"));
+            (1, request[0])
+        }
+        async fn enter_state(&mut self, object: u32, state: u32) {
+            self.log.push(format!("enter_state({object:#x}, {state})"));
+        }
+        async fn animation_start(&mut self, block: u32, name: u32, args: [u32; 5]) -> u8 {
+            self.log.push(format!("animation_start({block:#x}, {name:#x}, {args:x?})"));
+            u8::from(self.answers.get(&0x1cd070).copied().unwrap_or(true))
+        }
+        async fn channels_reset(&mut self, object: u32) {
+            self.log.push(format!("channels_reset({object:#x})"));
+        }
+        async fn block_busy(&mut self, block: u32) -> bool {
+            self.log.push(format!("block_busy({block:#x})"));
+            self.answers.get(&0x1cc0a0).copied().unwrap_or(false)
+        }
+        async fn object_rate(&mut self, object: u32, rate: u32) {
+            self.log.push(format!("object_rate({object:#x}, {rate:#x})"));
+        }
+        async fn channels_update(&mut self, object: u32) {
+            self.log.push(format!("channels_update({object:#x})"));
+        }
+        async fn timer_unwake(&mut self, object: u32) {
+            self.log.push(format!("timer_unwake({object:#x})"));
+        }
+        async fn root_velocity(&mut self, object: u32) -> [u32; 3] {
+            self.log.push(format!("root_velocity({object:#x})"));
+            self.velocity
+        }
+        async fn fall_impact(&mut self, object: u32, kind: u32, weight: u32) {
+            self.log.push(format!("fall_impact({object:#x}, {kind}, {weight:#x})"));
+        }
+        async fn look_marker(&mut self, _: u32, _: u32, _: u32, _: u32, position: [u32; 3]) -> (bool, [u32; 3]) {
+            (true, position)
+        }
+        async fn look_clamp(&mut self, _: u32, aim: [u32; 3]) -> [u32; 3] {
+            aim
+        }
+        async fn crouch_rate(&mut self, _: u32, _: u32, rate: u32) -> u32 {
+            rate
+        }
+        async fn jump(&mut self, _: u32, _: u32) -> bool {
+            false
+        }
+        async fn contact_accepts(&mut self, _: u32) -> u32 {
+            0
+        }
+        async fn contact_notice(&mut self, _: u32, _: u32) {}
+        async fn contact_target(&mut self, _: u32) -> bool {
+            false
+        }
+        fn frame(&mut self, bytes: u32) -> u32 {
+            let at = 0x7000_0000 + self.frames;
+            self.frames += bytes.next_multiple_of(16);
+            at
+        }
+        async fn root(&mut self, object: u32) -> u32 {
+            object
+        }
+        async fn ai_hook(&mut self, _: u32) -> bool {
+            false
+        }
+        async fn damage_packet(&mut self, object: u32, effect: u32) {
+            self.log.push(format!("damage_packet({object:#x}, {effect:#x})"));
+        }
+        async fn velocity_at(&mut self, _: u32, out: u32) {
+            for (i, w) in self.velocity.into_iter().enumerate() {
+                self.write32(out + 4 * i as u32, w);
+            }
+        }
+        async fn set_velocity(&mut self, object: u32, _: u32) {
+            self.log.push(format!("set_velocity({object:#x})"));
+        }
+        async fn clamp_velocity(&mut self, object: u32, _: u32) {
+            self.log.push(format!("clamp_velocity({object:#x})"));
+        }
+        async fn settle(&mut self, object: u32) {
+            self.log.push(format!("settle({object:#x})"));
+        }
+        async fn wake(&mut self, object: u32) {
+            self.log.push(format!("wake({object:#x})"));
+        }
+        async fn wake_for_post(&mut self, object: u32) {
+            self.log.push(format!("wake_for_post({object:#x})"));
+        }
+        async fn component_update(&mut self, _: u32, _: u32) -> bool {
+            false
+        }
+        async fn world_position(&mut self, _: u32, _: u32) {}
+        async fn physics_step(&mut self, _: u32, _: u32, _: u32) {}
+        async fn contact_shape(&mut self, _: u32, _: u32) -> Option<u32> {
+            None
+        }
+        async fn landing_gate(&mut self, _: u32, _: u32) -> bool {
+            false
+        }
+        async fn contact_orient(&mut self, vector: u32, basis: u32) {
+            self.log.push(format!("contact_orient({vector:#x}, {basis:#x})"));
+        }
+        async fn actor_speed(&mut self, _: u32) -> u32 {
+            0
+        }
+        async fn collision_query(&mut self, _: u32, _: u32, _: u32, _: u32) -> bool {
+            false
+        }
+        async fn stuck_report(&mut self, object: u32) {
+            self.log.push(format!("stuck_report({object:#x})"));
+        }
+        async fn world_matrix(&mut self, _: u32, _: u32) {}
+        async fn physics_prepare(&mut self, _: u32, _: u32, _: bool, _: [u32; 10]) {}
+        async fn body_velocity(&mut self, index: u32, component: u32, _: u32) {
+            self.log.push(format!("body_velocity({index:#x}, {component:#x})"));
+        }
+        async fn seat_update(&mut self, object: u32) {
+            self.log.push(format!("seat_update({object:#x})"));
+        }
+        async fn seat_exit(&mut self, object: u32) {
+            self.log.push(format!("seat_exit({object:#x})"));
+        }
+        async fn normalize(&mut self, vector: u32) -> u32 {
+            self.log.push(format!("normalize({vector:#x})"));
+            self.length
+        }
+        async fn facing_update(&mut self, object: u32, _: u32) -> bool {
+            self.log.push(format!("facing_update({object:#x})"));
+            false
+        }
+        async fn movement_input(&mut self, object: u32, _: u32) {
+            self.log.push(format!("movement_input({object:#x})"));
+        }
+        async fn move_vectors(&mut self, _: u32, up: u32, state: u32, forward: u32) {
+            self.log.push(format!("move_vectors({up:#x}, {state:#x}, {forward:#x})"));
+        }
+        async fn movement_step(&mut self, object: u32, _: u32, _: u32) -> bool {
+            self.log.push(format!("movement_step({object:#x})"));
+            false
+        }
+        async fn state3_step(&mut self, object: u32) -> bool {
+            self.log.push(format!("state3_step({object:#x})"));
+            false
+        }
+        async fn state3_turn(&mut self, object: u32) {
+            self.log.push(format!("state3_turn({object:#x})"));
+        }
+        async fn animation_ready(&mut self, object: u32, request: u32, name: u32) -> bool {
+            self.log.push(format!("animation_ready({object:#x}, {request:#x}, {name:#x})"));
+            false
+        }
+        async fn post_state(&mut self, object: u32) -> bool {
+            self.log.push(format!("post_state({object:#x})"));
+            false
+        }
+        async fn entity_event(&mut self, entity: u32, flags: u32) {
+            self.log.push(format!("entity_event({entity:#x}, {flags})"));
+        }
+        async fn unit_animation(&mut self, object: u32, _: u32) -> bool {
+            self.log.push(format!("unit_animation({object:#x})"));
+            false
+        }
+        fn h1_step(&mut self, object: u32, entry: u32) -> crate::h1::Step {
+            self.log.push(format!("h1_step({object:#x}, {entry:#x})"));
+            self.h1.unwrap_or(crate::h1::Step::Unported(crate::h1::NO_STORE))
+        }
+        fn movement_steps(&self) -> std::sync::Arc<crate::steps::MovementSteps> {
+            let mut steps = crate::steps::MovementSteps::default();
+            if let Some(answer) = self.registered {
+                steps.register(std::sync::Arc::new(FakeStep { answer, log: self.step_log.clone() }));
+            }
+            std::sync::Arc::new(steps)
+        }
+        fn movement_model(&mut self) -> crate::movement::MovementModel {
+            self.model
+        }
+        fn format_of(&self, _: u32) -> sim_tags::formats::TagFormat {
+            self.format
+        }
+        fn step_store(&mut self, kind: u16) -> Option<&mut dyn sim_world::Store> {
+            self.stores.get(kind)
+        }
+        fn step_biped(&mut self, _: u32) -> Option<std::sync::Arc<sim_tags::generated::Bipd>> {
+            self.bipd.clone()
+        }
+        fn step_collides(&self) -> bool {
+            self.floor.is_some()
+        }
+        fn step_hulls(&self) -> Option<std::sync::Arc<Vec<sim_collision::hulls::Hull>>> {
+            self.hulls.clone()
+        }
+        async fn step_ray(&mut self, start: [f32; 3], delta: [f32; 3]) -> Option<super::step_host::RayHit> {
+            self.rays.push((start, delta));
+            let floor = self.floor?;
+            if delta[2] >= 0.0 || start[2] < floor {
+                return None;
+            }
+            let t = (start[2] - floor) / -delta[2];
+            (t <= 1.0).then_some(super::step_host::RayHit { fraction: t, normal: [0.0, 0.0, 1.0] })
+        }
+        async fn step_root_motion(&mut self, _: u32) -> Option<[f32; 3]> {
+            self.root
+        }
+        fn step_gravity(&self) -> Option<f32> {
+            self.gravity
+        }
+    }
+
+    /// Runs a future whose host never waits.
+    pub(crate) fn block_on<F: Future>(f: F) -> F::Output {
+        let mut f = pin!(f);
+        let mut cx = Context::from_waker(Waker::noop());
+        match f.as_mut().poll(&mut cx) {
+            Poll::Ready(v) => v,
+            Poll::Pending => panic!("a scripted host answers every callout at once"),
+        }
+    }
+}

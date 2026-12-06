@@ -9,17 +9,17 @@ license.workspace = true
 game = { path = "../../extensions/game", default-features = false }
 # Build and load (docs/dev/crate-structure.md, S4).
 recomp = { path = "../../runtime/recomp" }
-h1-runtime = { path = "../../extensions/h1-runtime" }
+h1-runtime = { path = "../../games/h1-runtime" }
 # Halo 1's side of the render seams (docs/dev/multi-game.md, "Seams").
 h1-render = { path = "../../games/h1-render" }
 # The native renderer's and the native simulation's guest halves
 # (docs/dev/crate-structure.md, S3).
-render-bridge = { path = "../../rewrites/render-bridge", default-features = false }
-sim-bridge = { path = "../../rewrites/sim-bridge" }
+render-bridge = { path = "../../engine/render-bridge", default-features = false }
+sim-bridge = { path = "../../engine/sim-bridge" }
 # Halo 3's movement step, registered at startup (docs/dev/multi-game.md).
 h3-sim = { path = "../../games/h3-sim" }
 # The tick table `h2 graph` reads (registration::tick_edges).
-engine = { path = "../../rewrites/engine", features = ["runtime-glue"] }
+engine = { path = "../../engine/engine", features = ["runtime-glue"] }
 film = { path = "../../live/film" }
 rustc-hash = { workspace = true }
 xbe.workspace = true
@@ -57,9 +57,9 @@ png = { workspace = true }
 wgpu = { version = "30", optional = true }
 # New maps' list previews from mainmenu.map's level pictures (new_maps).
 assets = { path = "../../platform/assets" }
-native-render = { path = "../../rewrites/native-render", optional = true }
-# The frame step's scene (docs/rewrites/frame-scene/frame-scene.md); pure, no GPU.
-frame-scene = { path = "../../rewrites/frame-scene" }
+native-render = { path = "../../engine/native-render", optional = true }
+# The frame step's scene (docs/engine/frame-scene/frame-scene.md); pure, no GPU.
+frame-scene = { path = "../../engine/frame-scene" }
 shaders = { path = "../../formats/shaders", optional = true }
 serde.workspace = true
 dsound = { path = "../../platform/dsound", default-features = false }

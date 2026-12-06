@@ -19,7 +19,7 @@ for designs, so the rules file alone is not a package inventory.
 | `runtime` | CPU state, guest memory, scheduling, filesystems, snapshots and image build/load |
 | `platform` | Host implementations of Xbox platform services, including graphics, audio and input |
 | `hooking` | Hook plans, guest layout and entry points, and implementation switches |
-| `rewrites` | Native simulation and rendering subsystems and their guest bridges |
+| `engine` | Native simulation and rendering subsystems and their guest bridges |
 | `live` | Live service and client, co-op transport, bots, film containers, telemetry and cloud saves |
 | `extensions` | In-game features including menus, bot glue, Theater, and the agent API |
 | `tools` | Offline editors and converters, Forge materialisation, profiling and workspace checks |
@@ -152,25 +152,25 @@ usage tables for shell completion.
 
 ### W3. The Halo 1 merge
 
-`crates/tools/h1map` reads Halo 1 maps. `crates/tools/h1-assets`,
-`crates/tools/h1objects`, `crates/tools/h1convert` and
-`crates/tools/h1campaign` handle conversion. `crates/formats/h1-contract`
+`crates/games/h1-map` reads Halo 1 maps. `crates/games/h1-assets`,
+`crates/games/h1-objects`, `crates/games/h1-convert` and
+`crates/games/h1-campaign` handle conversion. `crates/games/h1-contract`
 names the markers and script slots the converters and the game's
-`crates/extensions/h1-runtime` hooks both read.
+`crates/games/h1-runtime` hooks both read.
 
 ### S2. `guest-layout` takes `engine`'s guest boundary and points
 
 `crates/hooking/guest-layout` owns the guest's typed layouts and hook
 points, the async entries, the override adapters and their runtime
 registration, the locale table and the point shapes. `hooks` depends on
-it, not on `engine`. `crates/rewrites/engine` re-exports the paths its
+it, not on `engine`. `crates/engine/engine` re-exports the paths its
 callers use.
 
 ### S3. `hooks` gives away what is not the hook engine
 
 `crates/hooking/hooks` builds and installs hook plans and reads
 implementation switches. The render and simulation bridges are
-`crates/rewrites/render-bridge` and `crates/rewrites/sim-bridge`.
+`crates/engine/render-bridge` and `crates/engine/sim-bridge`.
 
 ### S4. `recomp` out of `boot`
 

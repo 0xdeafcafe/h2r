@@ -502,7 +502,7 @@ impl Host for Glue {
             });
         }
         // The Halo 3 parts after layer 3's, opaque, lit by the owner's probe
-        // (docs/tools/h3/materials.md, "Object lighting").
+        // (docs/games/h3/materials.md, "Object lighting").
         if !h3.is_empty() {
             native_render::frame_builder().push(native_render::stage::FrameOp::Stage {
                 slot,
@@ -671,7 +671,7 @@ mod warm_tests {
     }
 
     /// A Halo 1 assault rifle's counter digits are layer-7 items
-    /// (`illum_detail`, `h1convert::shad::ILLUM_DETAIL`), a variant no
+    /// (`illum_detail`, `h1_convert::shad::ILLUM_DETAIL`), a variant no
     /// other draw of the level shares. On Rat Race it compiled behind the
     /// level's queue for about 550 frames, and the view, held for it, drew
     /// neither the arms nor the rifle. The arms and weapon (layer 3) and

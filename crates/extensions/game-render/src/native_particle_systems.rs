@@ -1,4 +1,4 @@
-//! The particle walk's host (docs/rewrites/native-render/objects/native-particles.md, "The
+//! The particle walk's host (docs/engine/native-render/objects/native-particles.md, "The
 //! frame graph's particle stage"): each batch the walk answered in Rust
 //! (`render_bridge::native_particle_walk`) as one GPU particle system,
 //! published for the frame graph's slot 9 stage
@@ -30,7 +30,7 @@ use tags::effects::particle::Particle;
 use crate::native_particles_admission::mirror_host::{self, Definitions};
 
 /// A particle template the draw matches exactly
-/// (docs/rewrites/native-render/objects/native-particles.md, "Templates"):
+/// (docs/engine/native-render/objects/native-particles.md, "Templates"):
 /// the blend it draws with, and what its implementation 0's bindings
 /// (the `stem`'s compiled postprocess) take from the `prt3`'s own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,7 +71,7 @@ const fn row(name: &'static str, blend: Blend, vectors: Vectors, tint: bool) -> 
 }
 
 /// The templates the draw matches, one a [`Blend`], from the disc's
-/// `stem` bindings (docs/rewrites/native-render/notes/2026-11-28-particle-routines.md).
+/// `stem` bindings (docs/engine/native-render/notes/2026-11-28-particle-routines.md).
 pub const TEMPLATES: [Template; 8] = [
     row("shaders\\shader_templates\\transparent\\particle_alpha_blend", Blend::Alpha, Vectors::Both, false),
     row("shaders\\shader_templates\\transparent\\particle_additive", Blend::Additive, Vectors::Both, false),

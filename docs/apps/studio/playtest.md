@@ -177,7 +177,7 @@ half of real time on the retail maps measured
 ([sim.md](../../live/sim-bench/sim.md), "Bot navigation performance";
 [sim-budget.md](../../live/sim-bench/sim-budget.md)), so one process plays about two
 to three game minutes a minute, and eight of them about twenty. The
-[sim rewrite](../../rewrites/sim-rewrite.md) lowers the tick and this page
+[sim rewrite](../../engine/sim-rewrite.md) lowers the tick and this page
 gains from it with no change.
 
 The fixed cost is the start: a sim process boots and sets up its lobby
@@ -340,7 +340,7 @@ the stage's S2.
 
 ## Related
 
-- [sim.md](../../live/sim-bench/sim.md), [sim-budget.md](../../live/sim-bench/sim-budget.md), [sim-rewrite.md](../../rewrites/sim-rewrite.md): the sim, its cost and where the cost goes
+- [sim.md](../../live/sim-bench/sim.md), [sim-budget.md](../../live/sim-bench/sim-budget.md), [sim-rewrite.md](../../engine/sim-rewrite.md): the sim, its cost and where the cost goes
 - [bots.md](../../live/bots/bots.md): the players and their mesh
 - [tag-workspace.md](../../tools/workspace/tag-workspace.md): the build a run plays
 - [content-stage.md](content-stage.md): the first fresh map

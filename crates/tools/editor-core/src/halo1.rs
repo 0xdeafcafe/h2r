@@ -1,17 +1,17 @@
-//! Halo 1 maps, read-only, through `h1map`: a Halo 1 disc image or a
+//! Halo 1 maps, read-only, through `h1_map`: a Halo 1 disc image or a
 //! folder of Halo 1 maps as a source, and what the editor shows of one map
 //! (its structure BSPs' triangles and its multiplayer placements).
 //!
-//! Nothing here writes. Converting a map to Halo 2 is `h1convert`'s job
-//! (docs/tools/h1/multiplayer/multiplayer.md).
+//! Nothing here writes. Converting a map to Halo 2 is `h1_convert`'s job
+//! (docs/games/h1/multiplayer/multiplayer.md).
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use h1map::scenario::{FlagKind, GameType, Multiplayer};
-use h1map::{H1Map, TagId, TagRef};
+use h1_map::scenario::{FlagKind, GameType, Multiplayer};
+use h1_map::{H1Map, TagId, TagRef};
 use xiso::{Entry, Xiso};
 
 use crate::map_groups::MapGroup;
@@ -25,7 +25,7 @@ pub enum H1Source {
         maps: Vec<Entry>,
         /// The disc's P8 bump palette (its XBE); a map's bump maps convert
         /// only with it, so every map opened here carries it.
-        bump_palette: Option<h1map::BumpPalette>,
+        bump_palette: Option<h1_map::BumpPalette>,
     },
     /// Every Halo 1 `*.map` directly in a folder.
     Folder { dir: PathBuf, maps: Vec<String> },
@@ -33,17 +33,17 @@ pub enum H1Source {
 
 /// Whether `bytes` start like a Halo 1 Xbox map (cache version 5).
 pub fn is_h1_map_header(bytes: &[u8]) -> bool {
-    bytes.len() >= h1map::HEADER_LEN && h1map::parse_header(&bytes[..h1map::HEADER_LEN]).is_ok()
+    bytes.len() >= h1_map::HEADER_LEN && h1_map::parse_header(&bytes[..h1_map::HEADER_LEN]).is_ok()
 }
 
 fn is_h1_map_file(path: &Path) -> bool {
     file_header(path).is_some()
 }
 
-fn file_header(path: &Path) -> Option<h1map::Header> {
-    let mut head = [0; h1map::HEADER_LEN];
+fn file_header(path: &Path) -> Option<h1_map::Header> {
+    let mut head = [0; h1_map::HEADER_LEN];
     File::open(path).ok()?.read_exact(&mut head).ok()?;
-    h1map::parse_header(&head).ok()
+    h1_map::parse_header(&head).ok()
 }
 
 impl H1Source {
@@ -74,7 +74,7 @@ impl H1Source {
         }
         let mut iso = Xiso::open(BufReader::new(File::open(path)?))
             .map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
-        let disc = h1map::disc::Disc::open(&mut iso)?;
+        let disc = h1_map::disc::Disc::open(&mut iso)?;
         Ok(Self::Disc {
             path: path.to_owned(),
             maps: disc.maps,
@@ -94,7 +94,7 @@ impl H1Source {
         match self {
             Self::Disc { maps, .. } => maps
                 .iter()
-                .map(|e| h1map::disc::map_stem(e).to_owned())
+                .map(|e| h1_map::disc::map_stem(e).to_owned())
                 .collect(),
             Self::Folder { maps, .. } => maps.clone(),
         }
@@ -109,18 +109,18 @@ impl H1Source {
                     .and_then(|f| Xiso::open(BufReader::new(f)).ok());
                 maps.iter()
                     .map(|entry| {
-                        let name = h1map::disc::map_stem(entry);
+                        let name = h1_map::disc::map_stem(entry);
                         let kind = iso.as_mut().and_then(|iso| {
-                            if (entry.size as usize) < h1map::HEADER_LEN {
+                            if (entry.size as usize) < h1_map::HEADER_LEN {
                                 return None;
                             }
                             let head = iso
                                 .read(&Entry {
-                                    size: h1map::HEADER_LEN as u32,
+                                    size: h1_map::HEADER_LEN as u32,
                                     ..entry.clone()
                                 })
                                 .ok()?;
-                            Some(h1map::parse_header(&head).ok()?.cache_type)
+                            Some(h1_map::parse_header(&head).ok()?.cache_type)
                         });
                         (name.to_owned(), h1_group(name, kind))
                     })
@@ -144,7 +144,7 @@ impl H1Source {
             Self::Disc { path, maps, .. } => {
                 let e = maps
                     .iter()
-                    .find(|e| h1map::disc::map_stem(e).eq_ignore_ascii_case(name))
+                    .find(|e| h1_map::disc::map_stem(e).eq_ignore_ascii_case(name))
                     .with_context(|| format!("no map {name} on the disc"))?;
                 let mut iso = Xiso::open(BufReader::new(File::open(path)?))
                     .map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
@@ -163,7 +163,7 @@ impl H1Source {
     }
 
     /// The disc's bump palette; a folder of maps has none.
-    fn bump_palette(&self) -> Option<h1map::BumpPalette> {
+    fn bump_palette(&self) -> Option<h1_map::BumpPalette> {
         match self {
             Self::Disc { bump_palette, .. } => bump_palette.clone(),
             Self::Folder { .. } => None,
@@ -171,7 +171,7 @@ impl H1Source {
     }
 }
 
-fn h1_group(name: &str, kind: Option<h1map::CacheType>) -> MapGroup {
+fn h1_group(name: &str, kind: Option<h1_map::CacheType>) -> MapGroup {
     MapGroup::classify(name, kind.map_or(MapGroup::Other, MapGroup::from))
 }
 
@@ -357,7 +357,7 @@ fn tag_label(map: &H1Map, id: TagId) -> String {
 
 /// The triangles of one BSP: each lightmap material's render surfaces,
 /// indexing into that material's vertices.
-pub fn bsp_triangles(surfaces: &[[u16; 3]], lightmaps: &[h1map::bsp::Lightmap]) -> Vec<H1Tri> {
+pub fn bsp_triangles(surfaces: &[[u16; 3]], lightmaps: &[h1_map::bsp::Lightmap]) -> Vec<H1Tri> {
     let mut out = Vec::new();
     for m in lightmaps.iter().flat_map(|l| &l.materials) {
         let first = m.first_surface as usize;
@@ -520,8 +520,8 @@ pub fn placements(mp: &Multiplayer, tag: &dyn Fn(&TagRef) -> String) -> Vec<H1Pl
 #[cfg(test)]
 mod tests {
     use super::*;
-    use h1map::bsp::{Lightmap, Material, RenderVertex};
-    use h1map::scenario::{NetgameEquipment, NetgameFlag, StartingLocation};
+    use h1_map::bsp::{Lightmap, Material, RenderVertex};
+    use h1_map::scenario::{NetgameEquipment, NetgameFlag, StartingLocation};
     use std::io::Cursor;
 
     fn vertex(p: [f32; 3]) -> RenderVertex {
@@ -534,7 +534,7 @@ mod tests {
 
     fn null_ref() -> TagRef {
         TagRef {
-            group: h1map::Group::NONE,
+            group: h1_map::Group::NONE,
             name_address: 0,
             name_len: 0,
             id: TagId::NONE,
@@ -615,7 +615,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let iso = dir.join("halo1.iso");
-        std::fs::write(&iso, h1map::testing::campaign_disc()).unwrap();
+        std::fs::write(&iso, h1_map::testing::campaign_disc()).unwrap();
         let s = H1Source::open(&iso).unwrap();
         assert!(s.map_names().contains(&"bloodgulch".to_string()));
         // An invented map reads; its made-up scenario has no placements
@@ -626,7 +626,7 @@ mod tests {
         let other = dir.join("other.iso");
         std::fs::write(
             &other,
-            h1map::testing::disc_image(0x4d53_0064, &[("x.map", h1map::testing::tiny_map())]),
+            h1_map::testing::disc_image(0x4d53_0064, &[("x.map", h1_map::testing::tiny_map())]),
         )
         .unwrap();
         assert!(H1Source::open(&other).is_err());
@@ -644,9 +644,9 @@ mod tests {
             return;
         };
         let src = H1Source::open(&path).unwrap();
-        let skip: Vec<&str> = h1map::disc::CAMPAIGN_LEVELS
+        let skip: Vec<&str> = h1_map::disc::CAMPAIGN_LEVELS
             .iter()
-            .chain(&h1map::disc::CAMPAIGN_EXTRAS)
+            .chain(&h1_map::disc::CAMPAIGN_EXTRAS)
             .copied()
             .collect();
         let mut seen = 0;
@@ -673,9 +673,9 @@ mod tests {
 
     #[test]
     fn a_renamed_ui_map_keeps_its_menu_group() {
-        let level = h1map::testing::tiny_map();
+        let level = h1_map::testing::tiny_map();
         let mut menu = level.clone();
-        menu[0x60..0x62].copy_from_slice(&h1map::CacheType::UserInterface.raw().to_le_bytes());
+        menu[0x60..0x62].copy_from_slice(&h1_map::CacheType::UserInterface.raw().to_le_bytes());
         let dir = std::env::temp_dir().join(format!("h2-editor-h1groups-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("level.map"), level).unwrap();
@@ -694,7 +694,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("h2-editor-h1dir-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let tiny = h1map::testing::tiny_map();
+        let tiny = h1_map::testing::tiny_map();
         std::fs::write(dir.join("bloodgulch.map"), &tiny).unwrap();
         std::fs::write(dir.join("notes.map"), b"not a map").unwrap();
         let s = H1Source::open(&dir).unwrap();

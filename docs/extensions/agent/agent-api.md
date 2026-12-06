@@ -705,7 +705,7 @@ In [agent-api-checks.md](agent-api-checks.md#the-tag-store).
 ## `lighting`: where each BSP's lightmaps come from
 
 `lighting.state` (read, no params) says, per loaded BSP, what the loader
-took at its load ([gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md),
+took at its load ([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md),
 "Install"): the bundle of the BSP's state hash, a stale bundle of its
 structure, or the retail lightmap. `game::lightmap_state` answers it. The
 game never bakes: a BSP that is not `bundle` carries `bake_command`, the
@@ -818,7 +818,7 @@ report. The animation selectors are `0x1db170` and `0x1dbc80`, with entry
 resolution at `0x1daea0`. The round observer uses the two non-neutral
 per-player callers of `0xc6de0`. None of the probes requires rendering.
 
-The [Halo 1 parity suite](../h1-runtime/parity.md) drives these methods against
+The [Halo 1 parity suite](../../games/h1-runtime/parity.md) drives these methods against
 converted Blood Gulch and a30.
 
 ## Related

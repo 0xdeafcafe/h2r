@@ -8,7 +8,7 @@
 //! look's path; the builder adds, all at that path:
 //!
 //! - `bitm`: the atlas as a compressed mip chain;
-//! - `shad`: written on a shader template the map has (`h1convert::shad`),
+//! - `shad`: written on a shader template the map has (`h1_convert::shad`),
 //!   with the atlas as its base map;
 //! - `mode`: the mesh;
 //! - `hlmt`: the render model, the shared physics model and one of the

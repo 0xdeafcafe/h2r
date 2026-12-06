@@ -1,5 +1,5 @@
 //! The texture pack (`.h2tp`): the maps a BSP's native Halo 3 materials
-//! read, outside the built map (docs/tools/h3/materials.md, "The texture
+//! read, outside the built map (docs/games/h3/materials.md, "The texture
 //! pack").
 //!
 //! A stored Halo 3 shader names its maps by a 64-bit key

@@ -54,7 +54,7 @@
 //!    the root points at ([`recopy`]).
 //!
 //! Gate, inputs, string, crop and scale are answers at the Rust walk's
-//! override seam (`render_bridge::native_hud::seam`, docs/rewrites/native-render/ui/native-hud-overlay.md,
+//! override seam (`render_bridge::native_hud::seam`, docs/engine/native-render/ui/native-hud-overlay.md,
 //! "The override seam"); they read one shared table, on the render thread.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
@@ -1887,7 +1887,7 @@ impl hooks::Feature for HudKit {
         // plus a screen index), which the kit's compiler leaves 0 (the
         // state's pad byte) and which lives in the converted nhdt's own
         // blocks, not ours. Rank 0 is `h1_hud_text`'s, so its answers come
-        // first (docs/rewrites/native-render/ui/native-hud-overlay.md, "The override seam").
+        // first (docs/engine/native-render/ui/native-hud-overlay.md, "The override seam").
         #[cfg(feature = "desktop-runtime")]
         render_bridge::native_hud::seam::register(1, "hud-kit", Arc::new(KitSeam));
         b.raw()

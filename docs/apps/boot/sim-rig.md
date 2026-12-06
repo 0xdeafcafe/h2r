@@ -136,4 +136,4 @@ repository.
 ## Related
 
 [sim.md](../../live/sim-bench/sim.md) (the whole game headless), [snapshots.md](../../runtime/snapshot/snapshots.md),
-[sim-rewrite-tick.md](../../rewrites/sim-bridge/sim-rewrite-tick.md) (the tick driver).
+[sim-rewrite-tick.md](../../engine/sim-bridge/sim-rewrite-tick.md) (the tick driver).

@@ -1,7 +1,7 @@
 //! `sim.hashes`: the running game's post-tick digests, the rows sim mode
 //! writes to its report as `state_hashes_v1` (docs/live/sim-bench/sim.md §6), so
 //! a rendered run can be compared tick by tick with another
-//! (docs/rewrites/frame-scene/frame-scene.md, section 9.3).
+//! (docs/engine/frame-scene/frame-scene.md, section 9.3).
 
 use serde::{Deserialize, Serialize};
 

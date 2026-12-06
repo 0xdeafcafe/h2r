@@ -1,7 +1,7 @@
 # D3D NV2A registers and the boot path
 
 Status: Built. The NV2A register state the device keeps, the register window game code reads, the port-I/O guards and the boot path.
-Code: `crates/rewrites/render-bridge/src/device_state.rs`, `crates/rewrites/render-bridge/src/guest_entries.rs`.
+Code: `crates/engine/render-bridge/src/device_state.rs`, `crates/engine/render-bridge/src/guest_entries.rs`.
 Switch: none. Part of [d3d.md](d3d.md).
 
 ## Fragments and NV2A registers
@@ -67,8 +67,8 @@ whether the PGRAPH read happens.
 Three of the game sites open a resource cache's flush rather than a wait
 loop: `0x12d0cf` (`0x12d0a0`), `0x12e0d6` (`0x12e0c0`) and `0x12e15b`
 (`0x12e150`). Those functions are Rust, without the kick or the peek
-(`crates/rewrites/engine/src/native_cache_flush.rs`, installed on every host, the browser's plan included, by
-`crates/rewrites/render-bridge/src/cache_flush.rs`). The other game sites sit
+(`crates/engine/engine/src/native_cache_flush.rs`, installed on every host, the browser's plan included, by
+`crates/engine/render-bridge/src/cache_flush.rs`). The other game sites sit
 in the cache allocator's blocking retry (`0x12d400`, and its inlined copies
 in the callers listed above): try `0x12d2f0`, pump the cache with
 `0x12c600` up to a count, then until a timeout `KickOff`, the peek and
@@ -78,7 +78,7 @@ in the callers listed above): try `0x12d2f0`, pump the cache with
 `0x194357`, `0x1561eb`) are `before` hooks that yield the thread and resume
 at the `jmp` after the yield's call, so the kick and the peek never run
 (`crates/hooking/guest-layout/src/points/cache_wait.rs`, installed by
-`crates/rewrites/render-bridge/src/cache_flush.rs`); the retries, the pump and
+`crates/engine/render-bridge/src/cache_flush.rs`); the retries, the pump and
 the timeout stay retail's.
 
 | site | |

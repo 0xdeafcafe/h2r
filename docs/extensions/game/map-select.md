@@ -27,14 +27,14 @@ Select Map            Halo 2                 Lockout
 | Map Pack | Maps installed by `h2 import-mappack` | The game's order |
 | Custom Maps | Maps made in Studio on this machine, and the tag store's community Halo 1 levels (imported from community Custom Edition maps) ([the rule](#custom-maps)) | Name, then list ID |
 | Mods | Community packages, downloads and imports, including mods based on disc and Map Pack maps | Name, then list ID |
-| Halo: CE | The tag store's official Halo 1 multiplayer levels: the Xbox disc's and Halo PC's six ([asset-store.md](../../tools/h1/asset-store.md), "Sources and dedup") | Name, then list ID |
+| Halo: CE | The tag store's official Halo 1 multiplayer levels: the Xbox disc's and Halo PC's six ([asset-store.md](../../games/h1/asset-store.md), "Sources and dedup") | Name, then list ID |
 | Halo 3 | The tag store's Halo 3 multiplayer levels (`h2 import halo3`) | Name, then list ID |
 
 A store level's category is its game's (`map_select::Category::of_game`): `category_of` asks `sandbox::level_paths` for the level behind the offer's path (`halo3/zanzibar`) and takes the game from that. A game the store holds needs its row in `of_game`.
 
-A store level's map file is its game and stem (`halo3_zanzibar`, `halo1_beavercreek`; a campaign level's too, `halo1_a30`), so it is listed beside a Halo 2 map of the same name. The lobby, saves, films and the Live lists see that name ([asset-store.md](../../tools/h1/asset-store.md#map-names)).
+A store level's map file is its game and stem (`halo3_zanzibar`, `halo1_beavercreek`; a campaign level's too, `halo1_a30`), so it is listed beside a Halo 2 map of the same name. The lobby, saves, films and the Live lists see that name ([asset-store.md](../../games/h1/asset-store.md#map-names)).
 
-Its row reads the name its entry holds, its pane the description, and its picture is the level's (`new_maps::store_packages`; Halo 3's come from the disc: [level-info.md](../../tools/h3/level-info.md)). A level with none is listed by its stem. Its team counts per game type are the converted scenario's.
+Its row reads the name its entry holds, its pane the description, and its picture is the level's (`new_maps::store_packages`; Halo 3's come from the disc: [level-info.md](../../games/h3/level-info.md)). A level with none is listed by its stem. Its team counts per game type are the converted scenario's.
 
 The pregame picker opens the catalogue even with a single category. A full
 Mods category can show an overflow notice even when no mod fits.
@@ -202,7 +202,7 @@ map as a mod: the browser has no Custom Maps category.
 
 A tag store level (Halo 1 or Halo 3) is in Custom Maps when it was imported from a
 community Custom Edition map: its entry's `source` is `ce`
-(`h1store::SourceKind::official` is false). The install marks its offer
+(`h1_store::SourceKind::official` is false). The install marks its offer
 (`new_maps::Marker::community`, from `sandbox::StoreLevel::community`), and
 `map_select::Map::community` moves it from its game's category to Custom Maps.
 
