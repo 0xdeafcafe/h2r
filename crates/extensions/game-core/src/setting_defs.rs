@@ -429,6 +429,53 @@ pub static VR_WORLD_SCALE: Def = Def {
     menu: None,
 };
 
+/// The values of [`VR_ON_HEADSET`].
+pub const VR_ON_HEADSET_ASK: i64 = 0;
+pub const VR_ON_HEADSET_ALWAYS: i64 = 1;
+pub const VR_ON_HEADSET_NEVER: i64 = 2;
+
+/// What a headset plugged in by USB while the game runs does
+/// (`crate::vr_headset`, docs/extensions/game/vr-head-look.md, "Switching
+/// from `h2 play`"): ask with the "Switch to VR?" dialog, switch with no
+/// question, or nothing. The dialog's "Always switch" and
+/// "Don't ask again" set it; its Display row sets it back.
+pub static VR_ON_HEADSET: Def = Def {
+    key: "vr.on_headset",
+    label: "VR Headset",
+    help: "What a VR headset plugged in by USB while the game runs does: Ask \
+           (the default) offers to switch to VR, Always switches with no \
+           question, Never does nothing. Needs adb on the PATH.",
+    kind: Kind::Choice(&[
+        Choice {
+            value: VR_ON_HEADSET_ASK,
+            name: "ask",
+            label: "Ask",
+        },
+        Choice {
+            value: VR_ON_HEADSET_ALWAYS,
+            name: "always",
+            label: "Always Switch",
+        },
+        Choice {
+            value: VR_ON_HEADSET_NEVER,
+            name: "never",
+            label: "Never",
+        },
+    ]),
+    default: Value::Int(VR_ON_HEADSET_ASK),
+    env: None,
+    flag: None,
+    aliases: &[],
+    parse_env: None,
+    apply: Apply::Live,
+    scope: Scope::Host,
+    tier: Tier::User,
+    menu: Some(Menu {
+        screen: "video",
+        order: 60,
+    }),
+};
+
 /// The most players a co-op campaign over Live takes, one per console
 /// (`crate::coop_probe`, docs/live/coop/live-coop.md section 12). Only the host's
 /// value counts: it lifts the session's, the lobby's and the start's
@@ -899,6 +946,7 @@ pub static ALL: &[&Def] = &[
     &LIVE_VISIBILITY,
     &COOP_MAX_PLAYERS,
     &VR_WORLD_SCALE,
+    &VR_ON_HEADSET,
     &COOP_JOIN_IN_PROGRESS,
     &COOP_LOOK_PREDICTION,
     &AIM_ASSIST,
@@ -1401,6 +1449,28 @@ mod tests {
             s.step(AIM_ASSIST.key).unwrap();
             assert_eq!(s.get(AIM_ASSIST.key), Some(Value::Int(want)));
         }
+    }
+
+    /// `vr.on_headset` asks by default, has no variable (a player's
+    /// choice, not a switch), is on the Display page, and the dialog's
+    /// answers save and read back as the file's names.
+    #[test]
+    fn a_headset_asks_by_default_and_the_dialogs_answers_persist() {
+        let data = tmp("vr-on-headset");
+        let (s, p) = with_env(&data, &[]);
+        assert!(p.is_empty(), "{p:?}");
+        assert_eq!(s.get(VR_ON_HEADSET.key), Some(Value::Int(VR_ON_HEADSET_ASK)));
+        assert_eq!(VR_ON_HEADSET.env, None);
+        assert_eq!(VR_ON_HEADSET.flag, None);
+        assert_eq!(VR_ON_HEADSET.apply, Apply::Live);
+        assert_eq!(VR_ON_HEADSET.menu.as_ref().map(|m| m.screen), Some("video"));
+        s.set(VR_ON_HEADSET.key, Value::Int(VR_ON_HEADSET_ALWAYS)).unwrap();
+        let (s, _) = with_env(&data, &[]);
+        assert_eq!(s.get(VR_ON_HEADSET.key), Some(Value::Int(VR_ON_HEADSET_ALWAYS)));
+        std::fs::write(settings::path_in(&data), "[vr]\non_headset = \"never\"\n").unwrap();
+        let (s, p) = with_env(&data, &[]);
+        assert!(p.is_empty(), "{p:?}");
+        assert_eq!(s.get(VR_ON_HEADSET.key), Some(Value::Int(VR_ON_HEADSET_NEVER)));
     }
 
     #[test]

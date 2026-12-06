@@ -105,4 +105,5 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("ui_kit::picker", crate::ui_kit::picker::GUEST_CALLS),
     ("ui_kit::screen", crate::ui_kit::screen::GUEST_CALLS),
     ("variant_quick::page", crate::variant_quick::page::GUEST_CALLS),
+    ("vr_headset", crate::vr_headset::GUEST_CALLS),
 ];

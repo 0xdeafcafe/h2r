@@ -475,14 +475,35 @@ fn vr_stream_status() -> VrStreamStatus {
 /// `vr.stream.start`: opens the headset service and turns the stereo eyes
 /// on, in this process. Open already on the same port is success.
 fn vr_stream_start(params: VrStreamStartParams) -> Result<VrStreamStatus, String> {
+    vr_stream_open(params, "vr.stream.start")
+}
+
+/// [`vr_stream_start`] for `by`, the name `vr.stream.status` reports.
+fn vr_stream_open(params: VrStreamStartParams, by: &'static str) -> Result<VrStreamStatus, String> {
     let port = params.port.unwrap_or(VR_STREAM_PORT);
     if port == 0 {
         return Err("`port` is 0".into());
     }
-    crate::head_pose_server::open(port, params.lan, "vr.stream.start")?;
+    crate::head_pose_server::open(port, params.lan, by)?;
     #[cfg(feature = "gpu")]
     native_render::stereo::set(true);
     Ok(vr_stream_status())
+}
+
+/// A headset plugged in while the game runs, switched to
+/// (`crate::vr_headset`): the headset service and stereo eyes as
+/// `vr.stream.start` opens them, the `adb reverse` routes for the
+/// service's port and the Quest app's (kept for the run, so a reattach
+/// finds them), then the Quest app started on the headset.
+fn switch_to_vr(serial: &str) -> Result<String, String> {
+    let status = vr_stream_open(VrStreamStartParams::default(), "vr.headset")?;
+    let port = status.port.unwrap_or(VR_STREAM_PORT);
+    if !crate::head_pose_adb::add_routes(Some(serial), port) {
+        return Err(format!("the service is open on {port}, but adb reverse failed on {serial}"));
+    }
+    crate::head_pose_adb::launch_app(serial)
+        .map_err(|why| format!("the service is open on {port} and routed, but {why}"))?;
+    Ok(format!("service on {port}, routed, Quest app started"))
 }
 
 /// `vr.stream.stop`: closes the service, releases the headset's input and
@@ -681,6 +702,12 @@ pub fn install(registry: &mut Registry, agent: Option<&agent::Agent>) -> anyhow:
     } else {
         // The headset's pose server (H2_HEAD_POSE; head_pose_server.rs).
         crate::head_pose_server::start_from_env();
+        // A headset plugged in while the game runs switches here
+        // (`crate::vr_headset`, vr.on_headset).
+        crate::vr_headset::set_vr(crate::vr_headset::Vr {
+            on: || crate::head_pose_server::service().is_some(),
+            switch: switch_to_vr,
+        });
         // The stereo draw (H2_HEAD_STEREO; native_render::stereo).
         #[cfg(feature = "gpu")]
         native_render::stereo::set(std::env::var("H2_HEAD_STEREO").is_ok_and(|v| v != "0"));

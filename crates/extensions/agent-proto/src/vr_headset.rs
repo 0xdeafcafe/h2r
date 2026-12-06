@@ -1,0 +1,114 @@
+//! `vr.headset`, `vr.headset.answer` and `vr.headset.attach`: a headset
+//! plugged in while the game runs, the `vr.on_headset` setting and the
+//! "Switch to VR?" dialog (docs/extensions/game/vr-head-look.md,
+//! "Switching from `h2 play`"; docs/extensions/agent/agent-api-input.md).
+
+use serde::{Deserialize, Serialize};
+
+/// What the game saw on adb, the setting and the dialog ([`Reply`]).
+pub const STATUS: &str = "vr.headset";
+/// Answer the open dialog as a press of its row would ([`AnswerParams`]).
+pub const ANSWER: &str = "vr.headset.answer";
+/// Feed an attach through the same decision a headset on USB takes
+/// ([`AttachParams`]).
+pub const ATTACH: &str = "vr.headset.attach";
+
+/// One of the dialog's four rows, in its order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Choice {
+    /// "Switch to VR": this once.
+    Switch,
+    /// "Always switch": sets `vr.on_headset` to Always, then switches.
+    Always,
+    /// "Not now": the next attach asks again.
+    NotNow,
+    /// "Don't ask again": sets `vr.on_headset` to Never.
+    Never,
+}
+
+impl Choice {
+    /// Row order.
+    pub const ALL: [Choice; 4] = [
+        Choice::Switch,
+        Choice::Always,
+        Choice::NotNow,
+        Choice::Never,
+    ];
+}
+
+/// One line of `adb devices`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Device {
+    pub serial: String,
+    /// adb's state: `device`, `unauthorized`, `offline`, ...
+    pub state: String,
+}
+
+/// Where the dialog is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DialogState {
+    /// No question asked, or the last one is closed.
+    #[default]
+    None,
+    /// Waiting for the menus to take it (a frame or two, or until a level
+    /// or another dialog lets it open).
+    Queued,
+    /// On screen.
+    Open,
+}
+
+/// The dialog: its state, the headset it asks about and the last answer.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Dialog {
+    pub state: DialogState,
+    /// The headset it asks (or last asked) about.
+    pub serial: Option<String>,
+    /// The last question's answer; `None` while it is pending or when it
+    /// was closed with B (as "Not now").
+    pub answer: Option<Choice>,
+}
+
+/// `vr.headset`'s reply.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reply {
+    /// The watcher runs: a windowed player game with `adb` on the PATH.
+    pub watching: bool,
+    /// The devices of the last `adb devices`, whatever their state.
+    pub devices: Vec<Device>,
+    /// `vr.on_headset`: `ask`, `always` or `never`.
+    pub setting: String,
+    pub dialog: Dialog,
+    /// Headsets switched to this run: their attaches no longer act.
+    pub switched: Vec<String>,
+    /// The last switch's outcome: what started, or why it failed.
+    pub last_switch: Option<String>,
+}
+
+/// `vr.headset.answer {choice}`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnswerParams {
+    pub choice: Choice,
+}
+
+/// `vr.headset.attach {serial}`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AttachParams {
+    pub serial: String,
+}
+
+/// What an attach did (`vr.headset.attach`'s reply).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Action {
+    /// The dialog is queued.
+    Ask,
+    /// VR is switched on with no question (`always`).
+    Switch,
+    /// Nothing: `never`, VR already on, this headset switched already, or
+    /// a question already open.
+    Ignore,
+}

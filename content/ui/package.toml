@@ -138,6 +138,7 @@ inputs = [
     "screens/theater.playback.yaml",
     "screens/variant-more-options.yaml",
     "screens/variant-quick.yaml",
+    "screens/vr.headset.yaml",
 ]
 
 # Generated art appended to retail bitmaps (docs/extensions/game/adding-ui.md, "Art for

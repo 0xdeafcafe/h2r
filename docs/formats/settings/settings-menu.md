@@ -11,8 +11,8 @@ simulation memory except through a hook that says so (the clamp global in
 "Field of view").
 
 - **Video** on the main menu's Settings list opens a menu of two pages:
-  **Display** (resolution, frame rate, field of view, HUD position and LOD
-  distance) and **Graphics** (the rendering rows). See "Video screen" and
+  **Display** (resolution, frame rate, field of view, HUD position, LOD
+  distance and what a VR headset plugged in does) and **Graphics** (the rendering rows). See "Video screen" and
   "Field of view". **Voice**, the next row, opens the voice chat options
   ("Voice screen"). Every row of these screens has a description, shown
   under the list while the row has the focus.
@@ -191,6 +191,9 @@ Video and Voice follow one scheme (`setting_defs.rs`, `voice_settings.rs`).
 | File key | the label in lower case with underscores, without the screen's name; `fov` and `fps` are the two short forms | `hud_position` | `microphone_volume` |
 | Value name | the value's label in lower case with underscores | `pinned`, `uncapped` | `open_mic`, `push_to_talk` |
 
+One row breaks the screen rule: VR Headset (`[vr] on_headset`) is on
+Display, as `[vr]` has no screen of its own.
+
 The only other key the file reads is the saved integer
 `graphics.render_scale` ("Video screen"). Variables keep their own names
 ([switches.md](../../runtime/switches.md)).
@@ -211,6 +214,7 @@ Settings            Video               Display
   Video        -->              |         Field of View
   Voice                         |         HUD Position
                                 |         LOD Distance
+                                |         VR Headset
                                 |
                                 |       Graphics
                                 +-->      Graphics (the preset)
@@ -305,6 +309,7 @@ Display's rows:
 | Field of View | 70 to 120 in steps of 5 | `[graphics] fov` | at once | `H2_FOV` |
 | HUD Position | Pinned (default), Centred (drawn as `Centered`) | `[graphics] hud_position` (`"pinned"`, `"centered"`) | live | `H2_HUD_POSITION` |
 | LOD Distance | Retail, 0.5x, 1x, 1.5x, 2x, 3x, 4x, Highest (default) | `[graphics] lod_distance` (number, `"retail"` or `"highest"`); also sets the reach of [object and decorator distances](../../rewrites/engine/occlusion-culling.md#reach) | next view | `H2_LOD_DISTANCE` |
+| VR Headset | Ask (default), Always Switch, Never | `[vr] on_headset` (`"ask"`, `"always"`, `"never"`) | next headset plugged in ([vr-head-look.md, "Switching from `h2 play`"](../../extensions/game/vr-head-look.md#switching-from-h2-play)); the "Switch to VR?" dialog sets Always and Never too | none: a player choice, no variable |
 
 A on any Display row opens a select dialog, as a Graphics row with three or more values does; no row steps with arrows. A confirms the
 highlighted option and saves it to `<data>/settings.toml`. B cancels. Native

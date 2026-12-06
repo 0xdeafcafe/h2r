@@ -196,6 +196,66 @@ The session's motion recording is saved as `vr-<unix s>` in
 ends and on Ctrl-C (the window closes, then the save), in the process,
 so it needs no agent socket. Nothing recorded saves nothing and says so.
 
+##### Switching from `h2 play`
+
+A headset plugged in while `h2 play` runs offers VR with no restart
+(`crates/extensions/game-core/src/vr_headset.rs`). A windowed player game
+(not a replay, the lab takeover's `accept`) polls `adb devices` every 2 s;
+with no `adb` on the PATH the watcher ends without a word. Each headset that
+turns up in state `device` is an attach: plugged in, there at the first
+poll, or allowed after `unauthorized`. The `vr.on_headset` setting decides
+what it does (`vr_headset::decide`):
+
+| `vr.on_headset` | An attach |
+|---|---|
+| Ask (default) | opens the dialog below |
+| Always | switches, no question |
+| Never | nothing |
+
+An attach also does nothing while the headset service is open (`h2 vr`,
+`vr.stream.start`, an earlier switch), for a headset switched to this run,
+or while a question is up.
+
+The dialog is a Large dialog of ours built as the lab takeover's is
+(`lab_takeover`, [ui-builder-dialogs.md](ui-builder-dialogs.md)): title
+VR HEADSET, body "Headset detected. Switch to VR?", four rows, A Select and
+B Back. It opens over the menus or gameplay once a level or the menus run,
+and holds the campaign pause latch while up, as the pause menu does
+([settings-menu-screens.md, "What pausing means"](../../formats/settings/settings-menu-screens.md#what-pausing-means-local-static)).
+
+| Row | Does |
+|---|---|
+| Switch to VR | switches this once |
+| Always switch | sets `vr.on_headset` to Always, then switches |
+| Not now (and B) | nothing; the next attach asks again |
+| Don't ask again | sets `vr.on_headset` to Never |
+
+The dialog takes only a fresh press (`ui_kit::input::HeldLatch`): a button
+or d-pad direction held as it opens (a jump's A) is dropped until released
+and pressed again, so a held A never chooses Switch to VR. The pads' held
+state comes from the menu pointer's input tap at each guest read
+(`ui_kit::input::pad_read`).
+
+The Display page's VR Headset row sets it back
+([settings-menu.md](../../formats/settings/settings-menu.md#video-screen)).
+
+A switch (`head_look_glue::switch_to_vr`, off the game thread) opens the
+headset service and the stereo eyes as `vr.stream.start` does (port 8771,
+`opened_by` `vr.headset`), adds the `adb reverse` routes on that headset's
+serial as `H2_HEAD_POSE_ADB` does (`head_pose_adb::add_routes`; the route
+keeper holds them for the run, with `adb -s <serial>` so a second device
+on adb does not stop it, `head_pose_adb::restore_commands`), then starts the Quest app with `adb -s
+<serial> shell am start -n com.h2recomp.quest/android.app.NativeActivity`
+(`head_pose_adb::launch_app`; an `Error` line from `am`, an app not
+installed, fails the switch by name). A detach leaves VR running; the
+route keeper adds the routes again on the reattach, and that headset is
+not asked about again until the game restarts.
+
+`vr.headset` reads the devices, the setting and the dialog;
+`vr.headset.answer {choice}` answers it and `vr.headset.attach {serial}`
+feeds an attach through the same decision
+([agent-api-input.md](../agent/agent-api-input.md#vrheadset-vrheadsetanswer-and-vrheadsetattach-a-headset-plugged-in)).
+
 ##### The weapon range
 
 `--range` plays the weapon range map: the `range` template

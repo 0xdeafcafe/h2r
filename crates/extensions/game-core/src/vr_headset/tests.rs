@@ -1,0 +1,260 @@
+use super::*;
+use crate::ui_kit::layout::{self, Rules};
+use crate::ui_kit::page::{Focus, ListEffect, Page};
+use crate::ui_kit::preview::From;
+use crate::ui_kit::spec::check_fallback;
+
+const FRESH: Run = Run {
+    vr_on: false,
+    switched: false,
+    asking: false,
+};
+
+fn offer() -> Arc<Offer> {
+    Arc::new(Offer::new(Arc::new(Store::defaults(&[&VR_ON_HEADSET]))))
+}
+
+/// The question on screen, as the driver leaves it after the open.
+fn shown(offer: &Offer) {
+    offer.state().question.as_mut().unwrap().screen = Screen::Open(42);
+}
+
+fn device(serial: &str, state: &str) -> Device {
+    Device {
+        serial: serial.into(),
+        state: state.into(),
+    }
+}
+
+/// A held from before the dialog opened (a jump) does not choose row 0;
+/// released and pressed again, it does. A d-pad held from before moves
+/// nothing either.
+#[test]
+fn a_button_held_from_before_the_dialog_opened_is_dropped_until_pressed_again() {
+    let pads = Arc::new(Mutex::new(PadHeld::default()));
+    let mut o = Offer::new(Arc::new(Store::defaults(&[&VR_ON_HEADSET])));
+    let read = Arc::clone(&pads);
+    o.pads = Arc::new(move || *read.lock().unwrap());
+    let o = Arc::new(o);
+    let pad = |held: u16| pads.lock().unwrap().read(held);
+    // Jumping, and holding down on the d-pad, as the headset attaches.
+    pad(Input::A.bit() | Input::Down.bit());
+    o.attach("2G0YC1");
+    o.latch.arm((o.pads)());
+    shown(&o);
+    let page = o.page();
+    let mut focus = Focus::default();
+    assert_eq!(page.step(&mut focus, Input::Down), ListEffect::Hook);
+    assert_eq!(page.step(&mut focus, Input::A), ListEffect::Hook);
+    assert_eq!(focus, Focus(0));
+    assert_eq!(o.reply().dialog.answer, None);
+    assert_eq!(o.reply().dialog.state, DialogState::Open);
+    // Still held over more reads: still dropped.
+    pad(Input::A.bit() | Input::Down.bit());
+    assert_eq!(page.step(&mut focus, Input::A), ListEffect::Hook);
+    assert_eq!(o.reply().dialog.answer, None);
+    // A released, then pressed again: row 0 is chosen.
+    pad(Input::Down.bit());
+    pad(Input::A.bit() | Input::Down.bit());
+    assert!(matches!(
+        page.step(&mut focus, Input::A),
+        ListEffect::Action | ListEffect::Close
+    ));
+    assert_eq!(o.reply().dialog.answer, Some(Choice::Switch));
+}
+
+#[test]
+fn ask_shows_the_dialog_always_switches_never_ignores() {
+    assert_eq!(decide(OnHeadset::Ask, FRESH), Action::Ask);
+    assert_eq!(decide(OnHeadset::Always, FRESH), Action::Switch);
+    assert_eq!(decide(OnHeadset::Never, FRESH), Action::Ignore);
+}
+
+#[test]
+fn an_attach_does_nothing_with_vr_on_a_headset_switched_or_a_question_up() {
+    for on in [OnHeadset::Ask, OnHeadset::Always] {
+        for run in [
+            Run {
+                vr_on: true,
+                ..FRESH
+            },
+            Run {
+                switched: true,
+                ..FRESH
+            },
+            Run {
+                asking: true,
+                ..FRESH
+            },
+        ] {
+            assert_eq!(decide(on, run), Action::Ignore, "{on:?} {run:?}");
+        }
+    }
+}
+
+#[test]
+fn each_answer_saves_what_it_says_and_switches_when_it_says() {
+    assert_eq!(answer_effect(Some(Choice::Switch)), (None, true));
+    assert_eq!(
+        answer_effect(Some(Choice::Always)),
+        (Some(OnHeadset::Always), true)
+    );
+    assert_eq!(answer_effect(Some(Choice::NotNow)), (None, false));
+    assert_eq!(
+        answer_effect(Some(Choice::Never)),
+        (Some(OnHeadset::Never), false)
+    );
+    // B is "Not now".
+    assert_eq!(answer_effect(None), (None, false));
+}
+
+#[test]
+fn a_second_attach_after_not_now_asks_again() {
+    let o = offer();
+    assert_eq!(o.attach("2G0YC1"), Action::Ask);
+    // A second attach while the question waits asks nothing more.
+    assert_eq!(o.attach("2G0YC1"), Action::Ignore);
+    shown(&o);
+    assert!(o.answer(Some(Choice::NotNow)));
+    assert!(o.close(42).is_none());
+    assert_eq!(o.attach("2G0YC1"), Action::Ask);
+    assert_eq!(OnHeadset::of(&o.store), OnHeadset::Ask);
+}
+
+#[test]
+fn after_dont_ask_again_an_attach_asks_nothing() {
+    let o = offer();
+    assert_eq!(o.attach("2G0YC1"), Action::Ask);
+    shown(&o);
+    assert!(o.answer(Some(Choice::Never)));
+    o.close(42);
+    assert_eq!(OnHeadset::of(&o.store), OnHeadset::Never);
+    assert_eq!(o.attach("2G0YC1"), Action::Ignore);
+    assert_eq!(o.attach("OTHER"), Action::Ignore);
+    assert_eq!(o.reply().setting, "never");
+}
+
+#[test]
+fn always_switch_automatically_saves_always() {
+    let o = offer();
+    assert_eq!(o.attach("2G0YC1"), Action::Ask);
+    shown(&o);
+    assert!(o.answer(Some(Choice::Always)));
+    o.close(42);
+    assert_eq!(OnHeadset::of(&o.store), OnHeadset::Always);
+    // No question is waiting for a second answer.
+    assert!(!o.answer(Some(Choice::Switch)));
+}
+
+#[test]
+fn b_closes_the_question_as_not_now() {
+    let o = offer();
+    o.attach("2G0YC1");
+    shown(&o);
+    o.close(42);
+    let reply = o.reply();
+    assert_eq!(reply.dialog.state, DialogState::None);
+    assert_eq!(reply.dialog.answer, None);
+    assert_eq!(reply.setting, "ask");
+    assert_eq!(o.attach("2G0YC1"), Action::Ask);
+    assert_eq!(o.reply().dialog.state, DialogState::Queued);
+}
+
+#[test]
+fn adb_devices_is_read_line_by_line() {
+    let text = "* daemon not running; starting now at tcp:5037\n* daemon started successfully\n\
+                List of devices attached\n2G0YC1\tdevice\nR58M\tunauthorized\nemulator-5554\toffline\n\n";
+    assert_eq!(
+        parse_devices(text),
+        vec![
+            device("2G0YC1", "device"),
+            device("R58M", "unauthorized"),
+            device("emulator-5554", "offline"),
+        ]
+    );
+    assert!(parse_devices("List of devices attached\n\n").is_empty());
+    assert!(parse_devices("").is_empty());
+    // `adb devices -l`'s extra fields are left out.
+    assert_eq!(
+        parse_devices(
+            "List of devices attached\n2G0YC1         device usb:1-1 product:eureka model:Quest_3\n"
+        ),
+        vec![device("2G0YC1", "device")]
+    );
+}
+
+#[test]
+fn an_attach_is_a_headset_newly_ready() {
+    let none: Vec<Device> = Vec::new();
+    let ready = vec![device("A", "device")];
+    // Present at boot: the first poll sees it new.
+    assert_eq!(attaches(&none, &ready), vec!["A".to_owned()]);
+    // Still there: nothing.
+    assert!(attaches(&ready, &ready).is_empty());
+    // Unauthorised, then allowed: an attach.
+    assert_eq!(
+        attaches(&[device("A", "unauthorized")], &ready),
+        vec!["A".to_owned()]
+    );
+    // Not ready yet: nothing.
+    assert!(attaches(&none, &[device("A", "unauthorized")]).is_empty());
+    // Unplugged and plugged back in: an attach again.
+    assert!(attaches(&ready, &none).is_empty());
+    assert_eq!(attaches(&none, &ready), vec!["A".to_owned()]);
+}
+
+#[test]
+fn the_dialog_has_four_answers_and_fits() {
+    for (inputs, wanted) in [
+        (vec![Input::A], Some(Choice::Switch)),
+        (vec![Input::Down, Input::A], Some(Choice::Always)),
+        (
+            vec![Input::Down, Input::Down, Input::A],
+            Some(Choice::NotNow),
+        ),
+        (
+            vec![Input::Down, Input::Down, Input::Down, Input::A],
+            Some(Choice::Never),
+        ),
+        (vec![Input::B], None),
+    ] {
+        let o = offer();
+        o.attach("2G0YC1");
+        shown(&o);
+        let page = o.page();
+        let mut focus = Focus::default();
+        let spec = page.spec(&focus);
+        let labels: Vec<_> = spec.rows.iter().map(|r| r.label.clone()).collect();
+        assert_eq!(labels, LABELS);
+        assert!(check_fallback(&spec).is_empty());
+        let effect = inputs.into_iter().map(|i| page.step(&mut focus, i)).last();
+        assert!(matches!(
+            effect,
+            Some(ListEffect::Action | ListEffect::Close)
+        ));
+        o.close(42);
+        assert_eq!(o.reply().dialog.answer, wanted);
+    }
+    let o = offer();
+    for focus in [Focus(0), Focus(3)] {
+        let spec = o.page().spec(&focus);
+        let preview = From::Synthetic;
+        let v = preview.view(&spec, "test").unwrap();
+        let report = layout::check(&v, preview.source(), &Rules::for_spec(&spec));
+        assert!(report.issues.is_empty(), "{:?}", report.issues);
+        let body = v.widget("body").unwrap().text().unwrap();
+        assert_eq!(body.lines().count(), 1, "{body}");
+    }
+}
+
+#[test]
+fn the_driver_uses_the_ui_update_point() {
+    let mut registry = hooks::Registry::new(hooks::Switches::defaults());
+    install(&mut registry, &agent::Agent::new(), None, false).unwrap();
+    let plan = registry.build(&hooks::Base).unwrap().text();
+    assert!(
+        plan.lines()
+            .any(|l| l.contains("UI_UPDATE") && l.contains("VR headset question")),
+        "{plan}"
+    );
+}
