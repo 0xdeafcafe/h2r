@@ -1,4 +1,4 @@
-//! The movement, damage and weapon seams (docs/dev/multi-game.md, "Seams"): the
+//! The movement, damage, weapon and vehicle behaviour seams (docs/dev/multi-game.md, "Seams"): the
 //! steps `sim-objects` dispatches to under the `halo3` movement key, claimed
 //! by the definition's format ([`crate::lookup`]). The composition root
 //! calls [`register`] once at startup.
@@ -8,6 +8,7 @@ use std::sync::Arc;
 use crate::damage::Halo3Damage;
 
 use sim_objects::damage_steps::{self, DamageSteps};
+use sim_objects::vehicle_behaviour::{self, Motion, Tick, VehicleBehaviour, VehicleBehaviours};
 use sim_objects::weapon_steps::{self, WeaponSteps};
 use sim_objects::movement::{Kind, MovementModel};
 use sim_objects::steps::{self, MovementStep, MovementSteps, Step, StepHost};
@@ -60,10 +61,38 @@ impl MovementStep for Halo3Movement {
     }
 }
 
-/// Registers Halo 3's movement, damage and weapons in the process's
+/// Halo 3's vehicle behaviours: the `vehi` extension's, on top of a type's
+/// Halo 2 physics, for a definition in Halo 3's format ([`crate::vehicle`]).
+pub struct Halo3Vehicle;
+
+impl VehicleBehaviour for Halo3Vehicle {
+    fn model(&self) -> MovementModel {
+        MovementModel::Halo3
+    }
+
+    fn claims(&self, format: TagFormat) -> bool {
+        crate::lookup::has_data(format)
+    }
+
+    fn applies(&self, word: &dyn Fn(u32) -> u32) -> bool {
+        // A Halo 3 vehicle of neither behaviour (its extension at the
+        // defaults) has nothing to run.
+        crate::vehicle::Extension::read(TagFormat::Halo3, word).is_some_and(|e| e.behaviours != 0)
+    }
+
+    fn step(&self, word: &dyn Fn(u32) -> u32, m: Motion, t: Tick) -> Motion {
+        match crate::vehicle::Extension::read(TagFormat::Halo3, word) {
+            Some(ext) => crate::vehicle::step(&ext, m, t),
+            None => m,
+        }
+    }
+}
+
+/// Registers Halo 3's movement, damage, weapons and vehicle behaviours in the process's
 /// registries ([`sim_objects::steps::register`],
 /// [`sim_objects::damage_steps::register`],
-/// [`sim_objects::weapon_steps::register`]).
+/// [`sim_objects::weapon_steps::register`],
+/// [`sim_objects::vehicle_behaviour::register`]).
 pub fn register() {
     // The store the step holds in the world (`sim_objects::steps`: the
     // process holds it, the world saves and hashes it through a proxy).
@@ -71,6 +100,7 @@ pub fn register() {
     steps::register(Arc::new(Halo3Movement));
     damage_steps::register(Arc::new(Halo3Damage));
     weapon_steps::register(Arc::new(crate::weapon::Halo3Weapon));
+    vehicle_behaviour::register(Arc::new(Halo3Vehicle));
 }
 
 /// Registers Halo 3's movement in a registry the host holds.
@@ -81,6 +111,11 @@ pub fn register_in(steps: &mut MovementSteps) {
 /// Registers Halo 3's damage in a registry the host holds.
 pub fn register_damage_in(steps: &mut DamageSteps) {
     steps.register(Arc::new(Halo3Damage));
+}
+
+/// Registers Halo 3's vehicle behaviours in a registry the host holds.
+pub fn register_vehicle_in(behaviours: &mut VehicleBehaviours) {
+    behaviours.register(Arc::new(Halo3Vehicle));
 }
 
 /// Registers Halo 3's weapons in a registry the host holds.

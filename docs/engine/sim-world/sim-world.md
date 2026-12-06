@@ -238,7 +238,7 @@ writes no section and a save that carries one is refused as `UnknownKind`.
 | screen | `sim_players::screen::ScreenState` | the screen-shake block and four user records, and the recording playbacks pool | `sim_players::screen::SCREEN`; `ScreenStore` |
 | cache | `sim_world::cache::Cache` | the resource cache's entries, placements and requests, its frame and age bounds | `sim_world::cache::CACHE`; `CacheStore` |
 | net | `sim_world::net::Net` | the two timed net levels | `sim_world::net::NET`; `NetStore` |
-| h1 | `h1_sim::H1Store` (`crates/games/h1-sim/src/store.rs`, [h1-physics.md](../../games/h1/physics.md)) | none: one record per object whose definition names an `h1mv` entry, by handle | the unit tests; no live world attaches it yet |
+| h1 | `h1_sim::H1Store` (`crates/games/h1-sim/src/store.rs`, [h1-physics.md](../../games/h1/physics.md)) | none: one record per object whose definition names an `h1mv` entry, by handle; section kind `h1_sim::store::KIND` (the second game kind) | the unit tests; no live world attaches it yet |
 | test | `Probe` | one | the unit tests |
 
 ### The phase stores

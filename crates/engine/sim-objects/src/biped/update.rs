@@ -112,26 +112,16 @@ fn words(host: &impl BipedHost, from: u32) -> [u32; 3] {
 pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
     let definition = host.tag_data(core(host, object, ObjectCore::DEFINITION).raw());
     // One dispatch by the match's movement model and the data the
-    // definition carries (docs/games/h1/physics.md, "Which objects"). A
-    // step that runs answers `true` for the update (**S**: what `0x4c980`
-    // returns is read by the slice that ports it).
+    // definition carries (docs/games/h1/physics.md, "Which objects").
     let datum = core(host, object, ObjectCore::DEFINITION).raw();
-    let mark = [crate::h1::MARK_AT, crate::h1::ID_AT].map(|at| host.read32(definition.wrapping_add(at)));
-    let h1 = crate::h1::entry(mark[0], mark[1]);
     let model = host.movement_model();
     let steps = host.movement_steps();
-    let data = Data { h1: h1.is_some(), claim: steps.claim(model, Kind::Biped, host.format_of(datum)) };
+    let data = Data { claim: steps.claim(model, Kind::Biped, host.format_of(datum)) };
     // A registered step moves the biped in place of Halo 2's movement input,
     // movement step and mode moves (below); its facing, look, animation and
     // post update stay Halo 2's (docs/games/h3/bipeds.md, "How it works").
     let mut registered = None;
     match route(model, Kind::Biped, data) {
-        Route::Halo1 => {
-            let entry = h1.expect("the route has the mark");
-            if crate::h1::ran(host.h1_step(object, entry), "biped", entry) {
-                return true;
-            }
-        }
         Route::Registered(model) => registered = Some(model),
         Route::Gap(model) => crate::movement::note_gap(model, Kind::Biped, datum),
         Route::Halo2 => {}
@@ -354,39 +344,6 @@ mod tests {
         );
         assert_eq!(core(&f, o, tail::TICK_STAMP), 0, "the tick is stored");
         assert_eq!(f.read16(0x7000_0000 + 0x6c), 0xffff, "the frame's two none words (S+7c)");
-    }
-
-    #[test]
-    fn a_halo_2_biped_takes_no_halo_1_branch() {
-        let (mut f, o) = biped();
-        assert!(block_on(update(&mut f, o)));
-        assert!(f.log.iter().all(|l| !l.starts_with("h1_step")));
-    }
-
-    #[test]
-    fn a_marked_biped_runs_the_halo_1_step_and_nothing_of_halo_2s() {
-        let (mut f, o) = biped();
-        // The definition (tag data 0 in the fake) carries the mark.
-        f.put(crate::h1::MARK_AT, u32::from_le_bytes(*b"H1MV"));
-        f.put(crate::h1::ID_AT, 0xe001_0042);
-        f.h1 = Some(crate::h1::Step::Ran);
-        f.model = MovementModel::Halo1;
-        assert!(block_on(update(&mut f, o)));
-        assert_eq!(f.log, [format!("h1_step({o:#x}, 0xe0010042)")]);
-        assert_eq!(f.frames, 0, "no frame is taken");
-    }
-
-    #[test]
-    fn a_marked_biped_runs_halo_2s_update_unless_the_model_is_halo_1() {
-        for model in [MovementModel::Halo2, MovementModel::Halo3] {
-            let (mut f, o) = biped();
-            f.put(crate::h1::MARK_AT, u32::from_le_bytes(*b"H1MV"));
-            f.put(crate::h1::ID_AT, 0xe001_0042);
-            f.h1 = Some(crate::h1::Step::Ran);
-            f.model = model;
-            assert!(block_on(update(&mut f, o)));
-            assert!(f.log.iter().all(|l| !l.starts_with("h1_step")), "{model}");
-        }
     }
 
     /// The calls and the memory of one update of a Halo 2 biped.

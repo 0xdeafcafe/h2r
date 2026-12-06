@@ -3,11 +3,9 @@
 //! typed kernels over guest memory, one module per retail function. Each
 //! stays a [`crate::callout::Callout`] kernel: the contact buffer `205be0`
 //! fills is guest memory and the solver they end in takes pointers into
-//! their frames. [`h3_extension`] adds the `vehi` engine extension's
-//! Halo 3 behaviours on top of a type, for a definition that carries it.
+//! their frames.
 
 pub mod f2360;
 pub mod f3010;
 pub mod f4800;
-pub mod h3_extension;
 pub mod leaves;
