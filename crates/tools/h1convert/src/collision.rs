@@ -73,13 +73,26 @@ fn child2d(v: u32) -> Result<Child2d> {
 
 /// Most edges the Rust collision walk follows around one surface's ring.
 pub const MAX_RING: usize = 64;
-/// Deepest 3D tree (nodes on one root-to-leaf path) the Rust walk holds.
-pub const MAX_DEPTH: usize = 256;
+/// Deepest 3D tree (nodes on one root-to-leaf path) the engine's sphere
+/// walk holds. `0x001dde10` keeps the walk's context on its own frame
+/// (`sub esp, 228h`); `0x001ddea0` records the plane of every node the
+/// sphere straddles at context `+0x1c + 4 * count` with no bound, and the
+/// context's `+0x21c` (projection axis, side, the stop byte at `+0x21f`)
+/// and the projected centre follow at entry 128, the frame's end and
+/// `0x001dde10`'s return address at entry 131. So at most 128 nodes on any
+/// path (docs/rewrites/sim-collision/collision-queries.md, "Volume search").
+pub const MAX_DEPTH: usize = 128;
 
 /// The longest surface ring (edges) and the deepest 3D path (nodes) of
 /// `bsp`. A ring that doesn't close counts as one past `edges.len()`; a
 /// tree that loops counts as unbounded (`usize::MAX`).
 pub fn extent(bsp: &Bsp) -> (usize, usize) {
+    let (ring, depth, _) = shape(bsp);
+    (ring, depth)
+}
+
+/// [`extent`], and the most parents any 3D node has (1 in a tree).
+pub fn shape(bsp: &Bsp) -> (usize, usize, usize) {
     let mut ring = 0;
     for (k, s) in bsp.surfaces.iter().enumerate() {
         let (mut e, mut n) = (s.first_edge, 0usize);
@@ -96,10 +109,20 @@ pub fn extent(bsp: &Bsp) -> (usize, usize) {
         }
         ring = ring.max(n);
     }
-    // Longest root-to-leaf path. Merged scenery shares subtrees (a DAG), so
-    // heights are memoised per node; only a node reached again while it is
-    // still on the current path is a loop.
+    // Longest root-to-leaf path, heights memoised per node; only a node
+    // reached again while it is still on the current path is a loop.
     let n = bsp.nodes.len();
+    let mut parents = vec![0usize; n];
+    for node in &bsp.nodes {
+        for c in [node.back, node.front] {
+            if let Child::Node(k) = c
+                && let Some(p) = parents.get_mut(k as usize)
+            {
+                *p += 1;
+            }
+        }
+    }
+    let shared = parents.iter().copied().max().unwrap_or(0);
     let mut height = vec![0usize; n];
     let mut state = vec![0u8; n]; // 0 new, 1 on the path, 2 done
     let kids = |i: usize| {
@@ -120,14 +143,14 @@ pub fn extent(bsp: &Bsp) -> (usize, usize) {
             }
             match state[i] {
                 2 => continue,
-                1 => return (ring, usize::MAX),
+                1 => return (ring, usize::MAX, shared),
                 _ => {}
             }
             state[i] = 1;
             stack.push((i, true));
             for k in kids(i) {
                 if state[k] == 1 {
-                    return (ring, usize::MAX);
+                    return (ring, usize::MAX, shared);
                 }
                 if state[k] == 0 {
                     stack.push((k, false));
@@ -136,18 +159,24 @@ pub fn extent(bsp: &Bsp) -> (usize, usize) {
         }
         depth = height[0];
     }
-    (ring, depth)
+    (ring, depth, shared)
 }
 
-/// Refuses by name a surface ring over [`MAX_RING`] edges or a tree deeper
-/// than [`MAX_DEPTH`]: the Rust walk's bounds. Nothing is split or trimmed.
+/// Refuses by name a surface ring over [`MAX_RING`] edges, a tree deeper
+/// than [`MAX_DEPTH`], or a 3D node with two parents. The engine's walks
+/// recurse with no memory of where they have been, so a shared subtree is
+/// walked once per path to it; a compiled BSP is a tree. Nothing is split
+/// or trimmed.
 pub fn check_bounds(bsp: &Bsp) -> Result<()> {
-    let (ring, depth) = extent(bsp);
+    let (ring, depth, shared) = shape(bsp);
     if ring > MAX_RING {
         return Err(Error::CollisionBound { what: "surface ring edges", value: ring, max: MAX_RING });
     }
     if depth > MAX_DEPTH {
         return Err(Error::CollisionBound { what: "tree depth", value: depth, max: MAX_DEPTH });
+    }
+    if shared > 1 {
+        return Err(Error::CollisionBound { what: "3D node parents", value: shared, max: 1 });
     }
     Ok(())
 }
@@ -328,24 +357,33 @@ mod bounds_tests {
     }
 
     #[test]
-    fn a_tree_256_deep_passes_and_257_is_named() {
-        assert_eq!(extent(&chain(256)).1, 256);
-        check_bounds(&chain(256)).unwrap();
+    fn a_tree_128_deep_passes_and_129_is_named() {
+        assert_eq!(extent(&chain(128)).1, 128);
+        check_bounds(&chain(128)).unwrap();
         assert!(matches!(
-            check_bounds(&chain(257)),
-            Err(Error::CollisionBound { what: "tree depth", value: 257, max: 256 })
+            check_bounds(&chain(129)),
+            Err(Error::CollisionBound { what: "tree depth", value: 129, max: 128 })
         ));
     }
 
     #[test]
-    fn shared_subtrees_are_not_a_loop() {
-        // 0 -> 1 on both sides; 1 -> 2 on both sides: many paths, depth 3.
+    fn a_shared_subtree_is_no_loop_but_is_refused_by_name() {
+        // 0 -> 1 on both sides; 1 -> 2 on both sides: four paths, depth 3.
         let n = |b: u32, f: u32| Node3d { plane: 0, back: Child::Node(b), front: Child::Node(f) };
         let mut b = Bsp { nodes: vec![n(1, 1), n(2, 2), n(2, 2)], ..Bsp::default() };
         b.nodes[2].back = Child::Leaf(0);
         b.nodes[2].front = Child::None;
-        assert_eq!(extent(&b).1, 3);
-        check_bounds(&b).unwrap();
+        assert_eq!(shape(&b), (0, 3, 2));
+        assert!(matches!(
+            check_bounds(&b),
+            Err(Error::CollisionBound { what: "3D node parents", value: 2, max: 1 })
+        ));
+        // A leaf with two parents is no walk twice over a subtree: allowed.
+        let leafy = Bsp {
+            nodes: vec![Node3d { plane: 0, back: Child::Leaf(0), front: Child::Leaf(0) }],
+            ..Bsp::default()
+        };
+        check_bounds(&leafy).unwrap();
     }
 
     #[test]

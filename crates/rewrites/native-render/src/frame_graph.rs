@@ -364,16 +364,15 @@ pub(crate) struct Gpu<'a> {
     pub timer: &'a gfx::timing::StageTimer,
 }
 
-/// One draw of a frame: its encoder, upload arena and the persistent
-/// ranges written ahead of it, submitted whole or split where two stages
-/// write one range with different bytes.
+/// One draw of a frame: its encoder and upload arena. A stage's
+/// persistent ranges are copied in draw order before its packets
+/// ([`Walk::draws`]).
 struct Walk<'a, 'g> {
     gpu: &'a Gpu<'g>,
     targets: &'a mut Targets,
     options: RenderOptions,
     encoder: wgpu::CommandEncoder,
     arena: gfx::ring::SubmissionUploads,
-    written: HashMap<(wgpu::Buffer, u64), Vec<u8>>,
     bound: (TargetRef, TargetRef),
     report: FrameReport,
     watch: Watch,
@@ -424,7 +423,6 @@ impl<'a, 'g> Walk<'a, 'g> {
             options,
             encoder: gpu.device.create_command_encoder(&Default::default()),
             arena: gpu.uploads.begin(),
-            written: HashMap::new(),
             bound: (TargetRef::SceneColour, TargetRef::SceneDepth),
             report: FrameReport { id, options, stages: 0, draws: 0, render_passes: 0, submits: 0, vibey: None },
             watch: Watch { observer, recording, run: None, passes: 0, stage: None },
@@ -539,7 +537,6 @@ impl<'a, 'g> Walk<'a, 'g> {
         let uploads = self.arena.upload_commands(self.gpu.queue);
         gfx::turn::submit(self.gpu.queue, uploads, encoder);
         self.arena = self.gpu.uploads.begin();
-        self.written.clear();
         self.report.submits += 1;
     }
 
@@ -1060,18 +1057,20 @@ impl<'a, 'g> Walk<'a, 'g> {
                 self.note_draw(c, packet.summary());
             }
         }
-        // A range already written this submission with other bytes: the
-        // work before reads the old bytes, so it goes first.
-        let clash = draws
-            .writes
-            .iter()
-            .any(|(b, o, bytes)| self.written.get(&(b.clone(), *o)).is_some_and(|held| held != bytes));
-        if clash {
-            self.submit();
-        }
-        for (buffer, offset, bytes) in draws.writes {
-            self.arena.write_front(self.gpu.device, self.gpu.queue, &buffer, offset, &bytes);
-            self.written.insert((buffer, offset), bytes);
+        // The ranges the packets read, copied in draw order just before
+        // them. A copy at the submission's front would land under every
+        // in-order copy of the same range: a mirror's replay of the world
+        // writes its rows into the material blocks the view's own world
+        // stage copied its rows into earlier in the frame
+        // (`ProgramSet::selected_writes`), and drew with the view's.
+        let mut uploads = gfx::ring::EncoderUploads {
+            arena: &self.arena,
+            device: self.gpu.device,
+            queue: self.gpu.queue,
+            encoder: &mut self.encoder,
+        };
+        for (buffer, offset, bytes) in &draws.writes {
+            uploads.write(buffer, *offset, bytes);
         }
         // The stage's one pass writes its own first and last timestamp.
         let scope = self.open(key);

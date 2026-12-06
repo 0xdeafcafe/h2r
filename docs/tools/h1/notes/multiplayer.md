@@ -2,6 +2,51 @@
 
 Evidence for [../multiplayer.md](../multiplayer/multiplayer.md).
 
+## 2026-12-06: Halo PC levels hang in the volume query; scenery collision as a tree
+
+Measured on `5f14d16f0b` (before the change) with the levels imported
+into `/Volumes/Builds/scratch-h1import/data`. Method: the converted
+structure BSPs read straight from the stored loose `sbsp` tags (each
+level's variant, named in `tags/halo1/levels/<stem>.toml`), walked with
+a Python model of the engine (every index, 2D child and ring as
+`0x001de220`/`0x001de2c0` read them; each node's parents; the sphere
+walk `0x001ddea0` over 40 random centres in the level's vertex box).
+
+Danger Canyon, Timberland, Ice Fields and Death Island stopped with
+`thread 2: TransferLimit` inside `0x001de2c0` (the volume query's
+surface test: its vertex, edge and surface lists at 256 or near it).
+Every index, 2D child and surface ring of every converted BSP was in
+range and closed. What differed was the walk: one copy of each scenery
+piece's tree was shared by every level leaf the piece reached, so the
+3D tree was a graph, and `0x001ddea0` walks it once per path.
+
+| Level (`sbsp` variant) | Depth | Root-to-leaf paths | Nodes | Leaves | r = 10: leaf visits, mean; worst (distinct leaves) | Most planes recorded, r = 40 |
+|---|---|---|---|---|---|---|
+| Blood Gulch (`22ff05df1e77`) | 102 | 38,730 | 16,126 | 8,051 | 78; 1,309 (1,161) | 101 |
+| Gephyrophobia (`93f9e62b6e1a`) | 36 | 18,880 | 17,867 | 10,357 | 4; 14 (14) | 30 |
+| Danger Canyon (`b110274cf37a`) | 130 | 161,475 | 38,683 | 23,319 | 2,634; 17,322 (614) | 125 |
+| Timberland (`4d04f0a6d7e5`) | 98 | 213,675 | 44,185 | 26,563 | 1,320; 15,938 (2,392) | 96 |
+| Ice Fields (`c7d1bf747b48`) | 133 | 244,094 | 40,226 | 22,741 | 2,965; 56,736 (979) | 133 |
+| Death Island (`c354f434d54a`) | 111 | 516,310 | 53,283 | 27,912 | most centres reach no leaf | 11 |
+
+Danger Canyon's worst sphere arrived 28 times at each leaf it touched
+(Ice Fields' 58),
+and each arrival matches the leaf's references against every recorded
+plane and runs the plane-tree walk; the game's 50,000,000-transfer slice
+ran out. Danger Canyon and Ice Fields are also deeper than the 128
+planes the sphere walk's context holds (`collision::MAX_DEPTH`), and Ice
+Fields' sphere recorded 133.
+
+The merge now gives each level leaf its own copy of the piece's tree,
+cut to the leaf's cell, behind only the box planes the leaf's region
+crosses, and refuses a 3D node with two parents or a tree deeper than
+128 nodes (`h1convert::collision::check_bounds`). Level converter 10.
+
+Reproduce: the models are short scripts over the loose tag format
+(`tags::repo::format`); the merge's own tests are
+`h1convert` `scenery_collision::tests` and the ignored
+`h1objects` `scenery_collision_disc` (with `H1_ISO`, `H2_DISC`).
+
 ## 2026-11-19: teleporter receiver brightness against Halo 1
 
 Commit `ea154e2cc`. Method: the ignored disc test
