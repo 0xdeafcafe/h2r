@@ -242,7 +242,7 @@ candidate, prompt, created_unix, seq}`. `kind` and `target` go together:
 | `tag` | `{tag}`, `<group>:<path>` | the tag in its editor |
 | `reference` | `{card}`, a card id of the art bible; the card must be `proposed` | the card page (`reference:<id>`) in the frame: evidence, measured values, rules |
 | `plan_read` | `{draft, digest?}`: a `plan.draft` draft; Studio pins its `map` and `digest` now (a `digest` given must be that one) | block-out mode on the draft's package, with the sketch and the marks in the World's Plan layer |
-| `concept_set` | `{concept_set}`, a set of this session ([Concepts](#concepts)) | the clay beside each painting, with the owner's Key, Keep and Drop |
+| `concept_set` | `{concept_set}`, a set of this session ([Concepts](#concepts)) | the board: a row a view, its clay then its paintings, with the owner's Key, Pick, Keep, Drop and Settle |
 | `look_proposal` | `{look_proposal}`, a `look.generate` id of this session ([Look](#look)) | the painting beside the before and after previews, the patch, what is kept and repainted, each outline with the owner's Confirm outline |
 
 `image_job` (kind `image`) makes an `image.generate` job's picture the
@@ -317,45 +317,58 @@ Tested by `crates/apps/studio/src/api/tests/review_tests.rs`.
 
 ## Concepts
 
-`concept.*` paints the block-out: one pinned eye view's clay pass goes to
-Codex (or, when asked for by name, the paid OpenAI API) as the edit input, and the paintings come back beside it
+`concept.*` paints the block-out as a board of views x candidates: each
+view's clay pass goes to Codex (or, when asked for by name, the paid
+OpenAI API) as the edit input, and the paintings come back beside it
 (`crates/apps/studio/src/api/concepts.rs`, `src/app/concepts.rs`;
-[concepts.md](../concepts.md#one-painting)). The socket estimates,
-starts, reads and cancels. Choosing the key and Accept are the owner's,
-in the Review panel on a `concept_set` item.
+[concepts.md](../concepts.md#the-board)). The socket estimates, starts,
+reads and cancels. The key, the picks, Keep, Accept and settling money
+are the owner's, on the board in the Review panel on a `concept_set`
+item.
 
 | Method | Params | Answers |
 |---|---|---|
-| `concept.estimate` | `map?`, `view?` `{eye, look \| forward, fov?, width?, height?}`, `candidates?` (1), `source?` (`codex`, or `openai`), `quality?` (`low`, `medium`, `high`: required for `openai`), `brief?` or `unbriefed: true`, `steering?` `{biome?, mood?, time?}`, `confirm?` | `{estimate, revision, view, passes: {clay, id, legend, mask}, source, accounting, usd, images, hits, calls, brief, unbriefed, prompt, size, samples, spend?}`. `codex`: `usd` null, `accounting` `chatgpt_allowance`. `openai`: `usd` is the quote, `accounting` `openai_api`, `spend` `{estimate, model, quality, per_image_usd, input_usd_per_call, quote_usd, month: {cap_usd, spent_usd, held_usd}, exceeded, confirmed, pending_reconciliation}` |
+| `concept.estimate` | `map?`; `views?` (1 to 6, each `{name}` and one of `top: true`, `overview: true`, `world: true` or `{eye, look \| forward, fov?}`, with `width?`, `height?`) or `view?` (one eye view named `eye`); `candidates?` (per view, 3); `source?` (`codex`, or `openai`), `quality?` (`low`, `medium`, `high`: required for `openai`), `brief?` or `unbriefed: true`, `steering?` `{biome?, mood?, time?}`, `confirm?` | `{estimate, revision, views: [{name, camera, renderer, passes: {clay, id, legend, mask}, prompt, size, cells}], source, accounting, usd, images, candidates, hits, calls, brief, unbriefed, samples, spend?}`. `codex`: `usd` null, `accounting` `chatgpt_allowance`. `openai`: `usd` is the quote, `accounting` `openai_api`, `spend` `{estimate, model, quality, per_image_usd, input_usd_per_call, quote_usd, month: {cap_usd, spent_usd, held_usd}, exceeded, confirmed, pending_reconciliation}` |
 | `concept.generate` | `estimate`, `request_id` | `{set, state, cells, resumed}` |
-| `concept.result` | `set`, `map?` | `{set, state, from, source, brief, unbriefed, view, key, cells, receipt}` |
+| `concept.result` | `set`, `map?` | `{set, state, from, source, brief, unbriefed, views, candidates, key, picks, chosen?, cells, receipt}` |
 | `concept.cancel` | `set` | `{set, cancelled, sent, state}` |
+| `concept.settle` | `dispatch`, `outcome` (`charged`, `released`) | always `REFUSED` from the socket; the owner's Settle answers `{dispatch, outcome, provider, usd}` |
+
+With neither `views` nor `view` the board is `top` (straight down,
+orthographic, fitted to the block-out's bounds), `overview` (a fitted
+three-quarter eye view) and `world` (the World's camera). A cell is named
+by its address, `<view>/<sample>`: `top/s1`.
 
 | Refusal | When |
 |---|---|
 | `REFUSED`, `data.error` `concept.unbriefed` | no `brief` and no `unbriefed: true` |
-| `REFUSED` | a brief with a proposed card, or cut from another cards index; a changed block-out or a missing staged pass at generate |
+| `REFUSED` | a brief with a proposed card, or cut from another cards index; a view that sees no structure; a changed block-out or a missing staged pass at generate |
 | `REFUSED`, `data.error` `concept.unpriced` | `openai` at a model or quality the price table lacks |
 | `REFUSED`, `data.error` `concept.spend_confirm` | an `openai` quote over the 2 USD set threshold or the month's cap (counting what is held), without `confirm`; `data.exceeded` names each limit |
 | `REFUSED`, `data.error` `concept.quote_changed` | at generate, an `openai` quote that is no longer the estimate's (a price, or paintings cached since); estimate again |
 | `REFUSED`, `data.error` `concept.over_budget` | at generate, the calls' holds with spent and other holds pass the cap and the estimate was not confirmed |
 | `REFUSED` | at generate, a request ID whose earlier `openai` call may have been billed (unknown), or was already charged |
-| `REFUSED`, `data.error` `concept.confirm` | more than 9 images without `confirm` |
-| `INVALID_PARAMS` | more than 24 images, both `brief` and `unbriefed`, an unknown estimate or set |
+| `REFUSED`, `data.error` `concept.confirm` | more than 9 images (views x candidates) without `confirm`; `data` has `images`, `views`, `candidates` |
+| `REFUSED`, `data.error` `concept.owner_only` | `concept.settle` from the socket |
+| `INVALID_PARAMS` | more than 24 images, more than 6 views, a view name twice or not 1 to 40 of `A-Z a-z 0-9 _ -`, a view with no camera or two, both `views` and `view`, both `brief` and `unbriefed`, an unknown estimate or set, an `outcome` other than `charged` or `released` |
 
-A cell is `queued`, `running`, `ready`, `failed` (with `reason` and
-`error`: `quota`, `unauthenticated`, ...) or `cancelled`, with `hit`,
-`sent`, `kept`, `key`, and when ready its `painting`, `sha256` and
-`adherence`. An `openai` cell also has `billing` (`charged` with its `usd`,
-`released`, or `unknown`); the set has `usd_charged`. A set is `running`, `ready`, `partial`, `failed`,
-`cancelled` or `accepted`. A set accepted in an earlier session reads
-back with `map`: `from` is `package` and each file says `verified`.
+A cell has `view`, `sample` and `cell` (its address), and is `queued`,
+`running`, `ready`, `failed` (with `reason` and `error`: `quota`,
+`unauthenticated`, ...) or `cancelled`, with `hit`, `sent`, `kept`, `key`,
+`pick`, and when ready its `painting`, `sha256` and `adherence`. An
+`openai` cell also has `billing` (`charged` with its `usd`, `released`, or
+`unknown`) and its `dispatch` ID, `<set>/<view>/<sample>`; the set has
+`usd_charged`. `key` is the set's key cell and `picks` each other view's
+pick, `{view: cell}`. A set is `running`, `ready`, `partial`, `failed`,
+`cancelled` or `accepted`. A set accepted in an earlier session reads back
+with `map`: `from` is `package`, each file says `verified`, and `chosen`
+says whether `chosen.yaml` names it now.
 
 ```sh
-h2 studio concept.estimate '{"map":"quarry","view":{"eye":[0,-12,3],"look":[0,0,1]},"unbriefed":true,"steering":{"mood":"overcast dusk"}}'
+h2 studio concept.estimate '{"map":"quarry","views":[{"name":"top","top":true},{"name":"red-base","eye":[0,-12,3],"look":[0,0,1]},{"name":"centre","eye":[8,0,4],"look":[0,0,1]}],"unbriefed":true,"steering":{"mood":"overcast dusk"}}'
 h2 studio concept.generate '{"estimate":"<estimate>","request_id":"quarry-1"}'
 h2 studio concept.result '{"set":"<set>"}'
-h2 studio review.add '{"kind":"concept_set","title":"Quarry concepts","note":"s1 keeps the outline best","target":{"concept_set":"<set>"}}'
+h2 studio review.add '{"kind":"concept_set","title":"Quarry concepts","note":"red-base/s2 sets the mood; centre/s1 keeps the ramp","target":{"concept_set":"<set>"}}'
 ```
 
 Tested by `crates/apps/studio/src/api/tests/concepts_tests.rs`.

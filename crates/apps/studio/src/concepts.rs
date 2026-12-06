@@ -1,15 +1,16 @@
-//! Block-out to concepts, the "One painting" slice
-//! (docs/apps/studio/concepts.md, "Flow 2"): the rules that do not need the
-//! App. The App's side (estimates, sets, the dispatch thread, Choose and
-//! Accept) is `app::concepts`; the socket's is `api::concepts`.
+//! Block-out to concepts, the board (docs/apps/studio/concepts.md, "Flow 2",
+//! "The board"): the rules that do not need the App. The App's side
+//! (estimates, sets, the dispatch thread, the owner's Key, Pick, Keep,
+//! Accept and Settle) is `app::concepts`; the socket's is `api::concepts`.
 //!
-//! - [`passes`]: the clay and ID passes of one pinned eye view.
+//! - [`passes`]: the clay and ID passes of a pinned view (a top view or an
+//!   eye view).
 //! - [`adherence`]: how far a painting keeps the clay's composition.
 //! - Here: what a request is allowed to send ([`check_brief`],
 //!   [`Steering::check`]), the prompt ([`prompt`]), the count bound
 //!   ([`count_check`]), digests and the package's paths.
 //!
-//! Only the clay pass is sent, as the edit input with a mask that leaves
+//! Only each view's clay pass is sent, as the edit input with a mask that leaves
 //! the whole picture editable; no retail picture, path or other input is.
 //! The prompt opens with the approved brief's text (or says the set is
 //! unbriefed), then the framing that keeps the clay's composition. Codex is
@@ -29,13 +30,23 @@ use sha2::{Digest, Sha256};
 
 /// Images a set may make without `confirm` (3 views × 3 paintings).
 pub const UNCONFIRMED: usize = 9;
-/// Images a set may make at all.
+/// Images a set may make at all (6 views × 4 paintings).
 pub const MOST: usize = 24;
+/// Views a set may have.
+pub const MOST_VIEWS: usize = 6;
+/// Paintings of each view when a request names no count.
+pub const CANDIDATES: usize = 3;
 /// The longest steering text, characters.
 pub const STEER_MAX: usize = 200;
 
-/// The one view's name in this slice, and its directory in the package.
+/// The name of the one eye view `view` (not `views`) asks for, and its
+/// directory in the package.
 pub const VIEW: &str = "eye";
+/// The default board's views: the top view fitted to the bounds, a fitted
+/// three-quarter view, and the World's camera.
+pub const TOP: &str = "top";
+pub const OVERVIEW: &str = "overview";
+pub const WORLD: &str = "world";
 /// The package directory, under `sources/<map>/`.
 pub const DIR: &str = "concepts";
 pub const CHOSEN: &str = "chosen.yaml";
@@ -59,6 +70,20 @@ pub const FRAMING: &str = "Paint a concept painting of this game level for an or
 The attached image is a clay render of the level's block-out from the camera the painting is for. Keep its composition exactly: the same camera, horizon and framing, and the position, size and outline of every surface. \
 Paint materials, lighting and atmosphere onto those surfaces. Add no structure, remove none, and do not move the camera. \
 No text, labels, logos, interface or watermark.";
+
+/// What an orthographic top view's prompt adds after the framing.
+pub const TOP_FRAMING: &str = "This view looks straight down on the level: an orthographic plan with no perspective and no horizon. Paint the surfaces as seen from directly above.";
+
+/// The prompt of one view: the set's prompt, and for a top view the line
+/// that says it is a plan.
+pub fn view_prompt(base: &str, ortho: bool) -> String {
+    if ortho { format!("{base}\n\n{TOP_FRAMING}") } else { base.to_owned() }
+}
+
+/// A cell's address on the board: `<view>/<sample>`.
+pub fn address(view: &str, sample: &str) -> String {
+    format!("{view}/{sample}")
+}
 
 /// Lowercase hex SHA-256.
 pub fn sha256_hex(bytes: &[u8]) -> String {
@@ -245,6 +270,12 @@ pub fn sample_key(source: &str, prompt: &str, clay: &str, mask: &str, size: (u32
 /// A request ID an agent may give: 1 to 40 of `A-Z a-z 0-9 _ -`.
 pub fn request_id_ok(s: &str) -> bool {
     !s.is_empty() && s.len() <= 40 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// A view's name, which is its directory in the package and the first half
+/// of its cells' addresses: as a request ID.
+pub fn view_name_ok(s: &str) -> bool {
+    request_id_ok(s)
 }
 
 /// The package's `.gitattributes` with [`LFS_RULE`], or `None` when it

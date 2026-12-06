@@ -1,17 +1,19 @@
-//! `concept.*` and the owner's Choose and Accept (docs/apps/studio/concepts.md,
-//! "Slices and proof", One painting) over an invented block-out: a floor
-//! plate and a block. The source is always the fake: no test runs Codex.
-//! Nothing is written to the package before the owner's Accept; Accept is
-//! one undo step of the block-out; the socket can neither choose nor accept.
+//! `concept.*` and the owner's Key, Pick, Keep, Accept and Settle
+//! (docs/apps/studio/concepts.md, "Slices and proof": One painting, Spend,
+//! The board) over an invented block-out: a floor plate and a block. The
+//! source is always the fake: no test runs Codex. Nothing is written to the
+//! package before the owner's Accept; Accept is one undo step of the
+//! block-out; the socket can neither choose, accept nor settle money.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
 use super::*;
 use crate::ai::keys::MemKeys;
-use crate::app::concepts::ConceptAction;
+use crate::app::concepts::{ConceptAction, Outcome};
 use crate::app::review::{ReviewAction, State};
-use crate::concepts::{self as concepts, FRAMING, LFS_RULE};
+use crate::concepts::{self as concepts, FRAMING, LFS_RULE, TOP_FRAMING};
 use crate::imagegen::fake::FakeSource;
 use crate::imagegen::{GenError, GenRequest};
 
@@ -48,8 +50,9 @@ fn view() -> Value {
     json!({"eye": [0.64, -6.0, 3.0], "look": [0.64, 0.64, 0.64], "width": 64, "height": 64})
 }
 
+/// One eye view (`view`), one painting unless `extra` says otherwise.
 fn estimate(api: &mut Api, app: &mut App, extra: Value) -> Value {
-    let mut p = json!({"map": MAP, "view": view()});
+    let mut p = json!({"map": MAP, "view": view(), "candidates": 1});
     for (k, v) in extra.as_object().unwrap() {
         p[k] = v.clone();
     }
@@ -84,9 +87,9 @@ fn accepted(t: &Temp) -> (App, Api, String, PathBuf) {
     let e = estimate(&mut api, &mut app, json!({"unbriefed": true}));
     let set = generate(&mut api, &mut app, &e, "r1");
     settle(&mut api, &mut app, &set);
-    app.dispatch(Action::Concept(ConceptAction::Choose { set: set.clone(), sample: Some("s1".into()) }));
+    app.dispatch(Action::Concept(ConceptAction::Key { set: set.clone(), cell: Some("eye/s1".into()) }));
     let r = app.concept_accept(&set).expect("the owner's Accept");
-    assert_eq!(r["key"], json!("s1"));
+    assert_eq!(r["key"], json!("eye/s1"));
     (app, api, set, t.path("data").join("maps").join(MAP))
 }
 
@@ -100,11 +103,13 @@ fn the_clay_pass_is_the_only_image_sent_and_nothing_is_written_before_accept() {
     assert_eq!(e["usd"], Value::Null);
     assert_eq!((e["images"].clone(), e["hits"].clone(), e["calls"].clone()), (json!(1), json!(0), json!(1)));
     assert_eq!(e["unbriefed"], json!(true));
-    assert_eq!(e["view"]["renderer"], json!(crate::concepts::passes::RECIPE));
-    let clay = PathBuf::from(e["passes"]["clay"]["path"].as_str().unwrap());
-    let mask = PathBuf::from(e["passes"]["mask"]["path"].as_str().unwrap());
-    assert_eq!(sha(&clay), e["passes"]["clay"]["sha256"].as_str().unwrap());
-    let legend: Value = serde_json::from_str(&std::fs::read_to_string(e["passes"]["legend"]["path"].as_str().unwrap()).unwrap()).unwrap();
+    let v = &e["views"][0];
+    assert_eq!(v["name"], json!("eye"));
+    assert_eq!(v["renderer"], json!(crate::concepts::passes::RECIPE));
+    let clay = PathBuf::from(v["passes"]["clay"]["path"].as_str().unwrap());
+    let mask = PathBuf::from(v["passes"]["mask"]["path"].as_str().unwrap());
+    assert_eq!(sha(&clay), v["passes"]["clay"]["sha256"].as_str().unwrap());
+    let legend: Value = serde_json::from_str(&std::fs::read_to_string(v["passes"]["legend"]["path"].as_str().unwrap()).unwrap()).unwrap();
     let brushes: Vec<&str> = legend["ids"].as_array().unwrap().iter().map(|l| l["brush"].as_str().unwrap()).collect();
     assert!(brushes.contains(&"block") && brushes.contains(&"floor"), "{legend}");
 
@@ -123,7 +128,7 @@ fn the_clay_pass_is_the_only_image_sent_and_nothing_is_written_before_accept() {
     let edit = req.edit.as_ref().expect("the clay is the edit input");
     assert_eq!(edit.image, clay);
     assert_eq!(edit.mask, mask);
-    assert_eq!(sha(&edit.image), e["passes"]["clay"]["sha256"].as_str().unwrap());
+    assert_eq!(sha(&edit.image), v["passes"]["clay"]["sha256"].as_str().unwrap());
     assert!(req.references.is_empty(), "no other picture is sent");
     assert_eq!(req.size, Some((1024, 1024)));
     assert!(req.prompt.starts_with("Unbriefed"), "{}", req.prompt);
@@ -176,11 +181,11 @@ fn only_the_owner_accepts_and_accept_is_one_undo_step_with_the_lfs_rule() {
     assert!(!sources.join("concepts").exists());
 
     // The owner keeps s1 as the key and accepts in the Review panel.
-    app.dispatch(Action::Concept(ConceptAction::Choose { set: set.clone(), sample: Some("s1".into()) }));
+    app.dispatch(Action::Concept(ConceptAction::Key { set: set.clone(), cell: Some("eye/s1".into()) }));
     app.dispatch(Action::Review(ReviewAction::Resolve { id: item, verdict: State::Accepted, comment: None }));
     let r = call(&mut api, &mut app, m::CONCEPT_RESULT, json!({"set": set}));
     assert_eq!(r["state"], json!("accepted"), "{r}");
-    assert_eq!(r["key"], json!("s1"));
+    assert_eq!(r["key"], json!("eye/s1"));
     let got = call(&mut api, &mut app, m::REVIEW_GET, json!({"id": item}));
     assert_eq!(got["state"], json!("accepted"));
 
@@ -188,17 +193,18 @@ fn only_the_owner_accepts_and_accept_is_one_undo_step_with_the_lfs_rule() {
     for f in ["set.yaml", "eye/clay.png", "eye/id.png", "eye/legend.json", "eye/s1.png", "eye/s1.prov.json"] {
         assert!(dir.join(f).is_file(), "{f}");
     }
-    assert_eq!(sha(&dir.join("eye/clay.png")), e["passes"]["clay"]["sha256"].as_str().unwrap());
+    assert_eq!(sha(&dir.join("eye/clay.png")), e["views"][0]["passes"]["clay"]["sha256"].as_str().unwrap());
     let chosen: Value = serde_json::from_str(&std::fs::read_to_string(sources.join("concepts").join("chosen.yaml")).unwrap()).unwrap();
     assert_eq!(chosen, json!({"set": set, "key": "eye/s1", "overrides": []}));
     let prov: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("eye/s1.prov.json")).unwrap()).unwrap();
     assert_eq!(prov["source"], json!("codex"));
     assert_eq!(prov["accounting"], json!({"basis": "chatgpt_allowance", "usd": null}));
-    assert_eq!(prov["inputs"]["clay"], e["passes"]["clay"]["sha256"]);
+    assert_eq!(prov["inputs"]["clay"], e["views"][0]["passes"]["clay"]["sha256"]);
     assert_eq!(prov["unbriefed"], json!(true));
     assert_eq!(prov["output"]["sha256"], json!(sha(&dir.join("eye/s1.png"))));
     let record: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("set.yaml")).unwrap()).unwrap();
-    assert_eq!(record["view"]["passes"]["id"]["path"], json!("eye/id.png"));
+    assert_eq!(record["views"][0]["passes"]["id"]["path"], json!("eye/id.png"));
+    assert_eq!(record["choice"], json!({"key": "eye/s1", "overrides": []}));
     assert_eq!(record["adherence_version"], json!(crate::concepts::adherence::VERSION));
     // Kept PNGs go through Git LFS: the package's attributes say so.
     let attributes = std::fs::read_to_string(pkg.join(".gitattributes")).unwrap();
@@ -231,11 +237,12 @@ fn an_accepted_set_reads_back_from_its_package_files_in_a_new_session() {
     app.concepts = Default::default();
     let r = call(&mut api, &mut app, m::CONCEPT_RESULT, json!({"set": set, "map": MAP}));
     assert_eq!((r["state"].clone(), r["from"].clone()), (json!("accepted"), json!("package")));
-    assert_eq!(r["key"], json!("s1"));
+    assert_eq!(r["key"], json!("eye/s1"));
+    assert_eq!(r["chosen"], json!(true));
     assert_eq!(r["unbriefed"], json!(true));
     assert_eq!(r["cells"][0]["verified"], json!(true), "{r}");
-    assert_eq!(r["passes"]["clay"]["verified"], json!(true), "{r}");
-    assert_eq!(r["passes"]["id"]["verified"], json!(true), "{r}");
+    assert_eq!(r["views"][0]["passes"]["clay"]["verified"], json!(true), "{r}");
+    assert_eq!(r["views"][0]["passes"]["id"]["verified"], json!(true), "{r}");
     // A changed file is named as not what was accepted.
     let s1 = pkg.join("sources").join(MAP).join("concepts").join(&set).join("eye").join("s1.png");
     std::fs::write(&s1, b"not the painting").unwrap();
@@ -273,7 +280,7 @@ fn a_set_needs_an_approved_current_brief_or_an_explicit_unbriefed() {
     let t = Temp::new("concept-brief");
     let (mut app, mut api, requests) = open(&t, FakeSource::new());
     let p = |extra: Value| {
-        let mut p = json!({"map": MAP, "view": view()});
+        let mut p = json!({"map": MAP, "view": view(), "candidates": 1});
         for (k, v) in extra.as_object().unwrap() {
             p[k] = v.clone();
         }
@@ -349,13 +356,13 @@ fn a_quota_part_way_keeps_the_paintings_made_and_sends_no_more() {
     assert!(cells[2]["reason"].as_str().unwrap().contains("not sent"));
     assert_eq!(requests.lock().unwrap().len(), 2, "the third is not sent after the quota");
     // The painting made is kept and accepted.
-    app.dispatch(Action::Concept(ConceptAction::Keep { set: set.clone(), sample: "s1".into(), keep: true }));
+    app.dispatch(Action::Concept(ConceptAction::Keep { set: set.clone(), cell: "eye/s1".into(), keep: true }));
     let receipt = app.concept_accept(&set).expect("a partial set accepts its kept painting");
-    assert_eq!(receipt["kept"], json!(["s1"]));
+    assert_eq!(receipt["kept"], json!(["eye/s1"]));
     assert_eq!(receipt["key"], Value::Null, "no key: the set is saved alone");
     assert!(!t.path("data").join("maps").join(MAP).join("sources").join(MAP).join("concepts").join("chosen.yaml").exists());
     // A failed painting cannot be kept.
-    assert!(app.concept_keep(&set, "s2", true).is_err());
+    assert!(app.concept_keep(&set, "eye/s2", true).is_err());
 }
 
 #[test]
@@ -378,7 +385,7 @@ fn a_missing_cache_refuses_generate_and_accept_and_leaves_the_package_alone() {
     let (mut app, mut api, requests) = open(&t, FakeSource::new());
     let sources = t.path("data").join("maps").join(MAP).join("sources").join(MAP);
     let e = estimate(&mut api, &mut app, json!({"unbriefed": true}));
-    std::fs::remove_file(e["passes"]["clay"]["path"].as_str().unwrap()).unwrap();
+    std::fs::remove_file(e["views"][0]["passes"]["clay"]["path"].as_str().unwrap()).unwrap();
     let late = api.call(&mut app, m::CONCEPT_GENERATE, json!({"estimate": e["estimate"], "request_id": "gone"})).unwrap_err();
     assert_eq!(late.code, code::REFUSED);
     assert!(late.message.contains("missing cache"), "{}", late.message);
@@ -388,7 +395,7 @@ fn a_missing_cache_refuses_generate_and_accept_and_leaves_the_package_alone() {
     let e = estimate(&mut api, &mut app, json!({"unbriefed": true}));
     let set = generate(&mut api, &mut app, &e, "cache");
     let r = settle(&mut api, &mut app, &set);
-    app.dispatch(Action::Concept(ConceptAction::Choose { set: set.clone(), sample: Some("s1".into()) }));
+    app.dispatch(Action::Concept(ConceptAction::Key { set: set.clone(), cell: Some("eye/s1".into()) }));
     std::fs::remove_file(r["cells"][0]["painting"].as_str().unwrap()).unwrap();
     let why = app.concept_accept(&set).unwrap_err();
     assert!(why.contains("missing cache"), "{why}");
@@ -410,8 +417,8 @@ fn cancel_stops_the_cells_not_sent_and_keeps_the_one_running() {
         std::thread::sleep(Duration::from_millis(5));
     }
     let c = call(&mut api, &mut app, m::CONCEPT_CANCEL, json!({"set": set}));
-    assert_eq!(c["cancelled"], json!(["s2", "s3"]), "{c}");
-    assert_eq!(c["sent"], json!(["s1"]), "{c}");
+    assert_eq!(c["cancelled"], json!(["eye/s2", "eye/s3"]), "{c}");
+    assert_eq!(c["sent"], json!(["eye/s1"]), "{c}");
     drop(go);
     let r = settle(&mut api, &mut app, &set);
     let states: Vec<&str> = r["cells"].as_array().unwrap().iter().map(|c| c["state"].as_str().unwrap()).collect();
@@ -604,7 +611,7 @@ fn spend_the_same_request_id_charges_once() {
     assert_eq!(again["resumed"], json!(true));
     assert_eq!((requests.lock().unwrap().len(), ledger(&t).len()), (1, 1));
     // A charge for the same dispatch ID is not written twice.
-    let id = format!("{set}/s1");
+    let id = format!("{set}/eye/s1");
     assert!(!budget::charge(&t.path("ai"), &id, "openai", MEDIUM, &budget::today()).unwrap());
     assert_eq!(ledger(&t).len(), 1);
     assert_eq!(held(&t), 0.0);
@@ -655,7 +662,7 @@ fn spend_cancel_during_a_paid_call_charges_the_sent_cell_and_releases_the_rest()
         std::thread::sleep(Duration::from_millis(5));
     }
     let c = call(&mut api, &mut app, m::CONCEPT_CANCEL, json!({"set": set}));
-    assert_eq!((c["cancelled"].clone(), c["sent"].clone()), (json!(["s2", "s3"]), json!(["s1"])), "{c}");
+    assert_eq!((c["cancelled"].clone(), c["sent"].clone()), (json!(["eye/s2", "eye/s3"]), json!(["eye/s1"])), "{c}");
     assert!(close(held(&t), MEDIUM), "only the call in flight stays held: {}", held(&t));
     drop(go);
     let r = settle(&mut api, &mut app, &set);
@@ -694,14 +701,14 @@ fn spend_unknown_billing_keeps_its_hold_and_survives_a_restart() {
     assert!(why.contains("may already have been billed"), "{why}");
     assert!(requests2.lock().unwrap().is_empty());
     // A reservation another run left in flight is just as ambiguous.
-    let id = format!("{}-orphan/s1", &e2["estimate"].as_str().unwrap()[..8]);
+    let id = format!("{}-orphan/eye/s1", &e2["estimate"].as_str().unwrap()[..8]);
     budget::reserve_many_as(&t.path("ai"), "openai", &[(id, MEDIUM)], false, &budget::today(), "another-run").unwrap();
     let (why, _) = refusal(&mut api2, &mut app2, m::CONCEPT_GENERATE, json!({"estimate": e2["estimate"], "request_id": "orphan"}));
     assert!(why.contains("may already have been billed"), "{why}");
     assert!(requests2.lock().unwrap().is_empty());
     // The owner reconciles: the first call was not billed. Both holds end.
-    budget::resolve(&t.path("ai"), &format!("{set}/s1"), "openai", None, &budget::today()).unwrap();
-    budget::resolve(&t.path("ai"), &format!("{}-orphan/s1", &e2["estimate"].as_str().unwrap()[..8]), "openai", Some(MEDIUM), &budget::today()).unwrap();
+    budget::resolve(&t.path("ai"), &format!("{set}/eye/s1"), "openai", None, &budget::today()).unwrap();
+    budget::resolve(&t.path("ai"), &format!("{}-orphan/eye/s1", &e2["estimate"].as_str().unwrap()[..8]), "openai", Some(MEDIUM), &budget::today()).unwrap();
     assert_eq!(held(&t), 0.0);
     assert_eq!(ledger(&t).len(), 1, "the reconciled charge is the one ledger line");
     assert!(budget::pending(&t.path("ai")).is_empty());
@@ -740,4 +747,337 @@ fn spend_codex_writes_no_ledger_and_never_falls_back_to_a_paid_source() {
     assert_eq!(requests.lock().unwrap().len(), 1);
     assert!(ledger(&t).is_empty());
     assert_eq!(held(&t), 0.0);
+}
+
+// ---- The board: views x candidates (docs/apps/studio/concepts.md, "The board") ----
+
+/// The yard's board: the top view and two eye views, square so the fake's
+/// square picture registers.
+fn board() -> Value {
+    json!([
+        {"name": "top", "top": true, "width": 64, "height": 64},
+        {"name": "front", "eye": [0.64, -6.0, 3.0], "look": [0.64, 0.64, 0.64], "width": 64, "height": 64},
+        {"name": "side", "eye": [6.0, 0.64, 3.0], "look": [0.64, 0.64, 0.64], "width": 64, "height": 64},
+    ])
+}
+
+fn board_estimate(api: &mut Api, app: &mut App, extra: Value) -> Value {
+    let mut p = json!({"map": MAP, "views": board(), "unbriefed": true});
+    for (k, v) in extra.as_object().unwrap() {
+        p[k] = v.clone();
+    }
+    call(api, app, m::CONCEPT_ESTIMATE, p)
+}
+
+/// The board estimated with `n` paintings a view, generated and painted.
+fn painted(t: &Temp, n: usize) -> (App, Api, String) {
+    let (mut app, mut api, _) = open(t, FakeSource::new());
+    let e = board_estimate(&mut api, &mut app, json!({"candidates": n}));
+    let set = generate(&mut api, &mut app, &e, "board");
+    let r = settle(&mut api, &mut app, &set);
+    assert_eq!(r["state"], json!("ready"), "{r}");
+    (app, api, set)
+}
+
+/// The owner's choice on a painted board: key top/s1, front/s2 picked,
+/// front/s1 and side/s1 kept.
+fn choose_board(app: &mut App, set: &str) {
+    for a in [
+        ConceptAction::Key { set: set.to_owned(), cell: Some("top/s1".into()) },
+        ConceptAction::Pick { set: set.to_owned(), view: "front".into(), cell: Some("front/s2".into()) },
+        ConceptAction::Keep { set: set.to_owned(), cell: "front/s1".into(), keep: true },
+        ConceptAction::Keep { set: set.to_owned(), cell: "side/s1".into(), keep: true },
+    ] {
+        app.dispatch(Action::Concept(a));
+    }
+}
+
+fn json_file(path: &Path) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+#[test]
+fn board_estimate_counts_cells_across_views_and_is_stable() {
+    let t = Temp::new("concept-board");
+    let (mut app, mut api, requests) = open(&t, FakeSource::new());
+    let e = board_estimate(&mut api, &mut app, json!({}));
+    // Three paintings a view by default: 3 x 3.
+    assert_eq!((e["images"].clone(), e["candidates"].clone(), e["calls"].clone()), (json!(9), json!(3), json!(9)), "{e}");
+    let views = e["views"].as_array().unwrap();
+    let names: Vec<&str> = views.iter().map(|v| v["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["top", "front", "side"]);
+    assert_eq!(views[0]["camera"]["projection"], json!("ortho"));
+    assert_eq!(views[1]["camera"]["projection"], json!("perspective"));
+    assert_eq!(views[0]["cells"], json!(["top/s1", "top/s2", "top/s3"]));
+    assert_eq!(views[2]["cells"], json!(["side/s1", "side/s2", "side/s3"]));
+    assert!(views[0]["prompt"].as_str().unwrap().ends_with(TOP_FRAMING));
+    assert!(!views[1]["prompt"].as_str().unwrap().contains(TOP_FRAMING));
+    // Each view draws its own passes.
+    let clays: BTreeSet<&str> = views.iter().map(|v| v["passes"]["clay"]["sha256"].as_str().unwrap()).collect();
+    let ids: BTreeSet<&str> = views.iter().map(|v| v["passes"]["id"]["sha256"].as_str().unwrap()).collect();
+    assert_eq!((clays.len(), ids.len()), (3, 3));
+    // The same board again: the same digest and the same pass bytes.
+    let again = board_estimate(&mut api, &mut app, json!({}));
+    assert_eq!(again["estimate"], e["estimate"]);
+    for (a, b) in views.iter().zip(again["views"].as_array().unwrap()) {
+        assert_eq!(a["passes"], b["passes"]);
+        for pass in ["clay", "id", "legend", "mask"] {
+            let path = PathBuf::from(b["passes"][pass]["path"].as_str().unwrap());
+            assert_eq!(sha(&path), a["passes"][pass]["sha256"].as_str().unwrap(), "{pass}");
+        }
+    }
+    // Cells count across views: 3 x 4 is more than nine and needs confirm.
+    let (why, data) = refusal(&mut api, &mut app, m::CONCEPT_ESTIMATE, json!({"map": MAP, "views": board(), "unbriefed": true, "candidates": 4}));
+    assert_eq!(data["error"], json!("concept.confirm"), "{why}");
+    assert_eq!((data["images"].clone(), data["views"].clone(), data["candidates"].clone()), (json!(12), json!(3), json!(4)));
+    assert_eq!(board_estimate(&mut api, &mut app, json!({"candidates": 4, "confirm": true}))["images"], json!(12));
+    // 24 at most: 3 x 9 is over, confirmed or not.
+    let over = json!({"map": MAP, "views": board(), "unbriefed": true, "candidates": 9, "confirm": true});
+    assert_eq!(code_of(api.call(&mut app, m::CONCEPT_ESTIMATE, over)), code::INVALID_PARAMS);
+    // Seven views, a name twice, a name with a slash, views with view, a
+    // view with two cameras, no view at all: bad params.
+    let seven: Vec<Value> = (0..7).map(|i| json!({"name": format!("v{i}"), "top": true})).collect();
+    for bad in [
+        json!({"map": MAP, "unbriefed": true, "candidates": 1, "views": seven}),
+        json!({"map": MAP, "unbriefed": true, "views": [{"name": "a", "top": true}, {"name": "a", "top": true}]}),
+        json!({"map": MAP, "unbriefed": true, "views": [{"name": "a/b", "top": true}]}),
+        json!({"map": MAP, "unbriefed": true, "views": board(), "view": view()}),
+        json!({"map": MAP, "unbriefed": true, "views": [{"name": "a", "top": true, "world": true}]}),
+        json!({"map": MAP, "unbriefed": true, "views": []}),
+    ] {
+        assert_eq!(code_of(api.call(&mut app, m::CONCEPT_ESTIMATE, bad.clone())), code::INVALID_PARAMS, "{bad}");
+    }
+    assert!(requests.lock().unwrap().is_empty(), "an estimate sends nothing");
+
+    // Generated, every cell is sent its own view's clay and prompt.
+    let set = generate(&mut api, &mut app, &e, "board");
+    let r = settle(&mut api, &mut app, &set);
+    assert_eq!(r["state"], json!("ready"), "{r}");
+    let cells: Vec<&str> = r["cells"].as_array().unwrap().iter().map(|c| c["cell"].as_str().unwrap()).collect();
+    assert_eq!(cells, ["top/s1", "top/s2", "top/s3", "front/s1", "front/s2", "front/s3", "side/s1", "side/s2", "side/s3"]);
+    let sent = requests.lock().unwrap().clone();
+    assert_eq!(sent.len(), 9);
+    for (i, req) in sent.iter().enumerate() {
+        let v = &views[i / 3];
+        let edit = req.edit.as_ref().unwrap();
+        assert_eq!(sha(&edit.image), v["passes"]["clay"]["sha256"].as_str().unwrap(), "cell {i}");
+        assert_eq!(req.prompt, v["prompt"].as_str().unwrap());
+        assert!(req.references.is_empty());
+    }
+}
+
+#[test]
+fn one_key_per_set_and_a_pick_needs_a_key_in_another_view() {
+    let t = Temp::new("concept-picks");
+    let (mut app, mut api, set) = painted(&t, 2);
+    let r = call(&mut api, &mut app, m::CONCEPT_RESULT, json!({"set": set}));
+    assert_eq!(r["cells"].as_array().unwrap().len(), 6);
+    assert_eq!(r["cells"][2]["cell"], json!("front/s1"));
+    // No key yet: a pick is refused.
+    let why = app.concept_pick(&set, "front", Some("front/s1")).unwrap_err();
+    assert!(why.contains("no key"), "{why}");
+    // One key a set: a second Key replaces the first.
+    app.dispatch(Action::Concept(ConceptAction::Key { set: set.clone(), cell: Some("top/s1".into()) }));
+    app.dispatch(Action::Concept(ConceptAction::Key { set: set.clone(), cell: Some("top/s2".into()) }));
+    let r = call(&mut api, &mut app, m::CONCEPT_RESULT, json!({"set": set}));
+    assert_eq!(r["key"], json!("top/s2"));
+    let keys: Vec<&str> = r["cells"].as_array().unwrap().iter().filter(|c| c["key"] == json!(true)).map(|c| c["cell"].as_str().unwrap()).collect();
+    assert_eq!(keys, ["top/s2"]);
+    // A pick in another view; none in the key's view, none of another
+    // view's painting, none of a view the set lacks.
+    app.concept_pick(&set, "front", Some("front/s1")).unwrap();
+    assert!(app.concept_pick(&set, "top", Some("top/s1")).unwrap_err().contains("holds the key"));
+    assert!(app.concept_pick(&set, "side", Some("front/s2")).unwrap_err().contains("not a painting of view"));
+    assert!(app.concept_pick(&set, "nope", Some("front/s2")).is_err());
+    // A second pick for a view replaces the first: one a view.
+    app.dispatch(Action::Concept(ConceptAction::Pick { set: set.clone(), view: "front".into(), cell: Some("front/s2".into()) }));
+    let r = call(&mut api, &mut app, m::CONCEPT_RESULT, json!({"set": set}));
+    assert_eq!(r["picks"], json!({"front": "front/s2"}));
+    let picked: Vec<&str> = r["cells"].as_array().unwrap().iter().filter(|c| c["pick"] == json!(true)).map(|c| c["cell"].as_str().unwrap()).collect();
+    assert_eq!(picked, ["front/s2"]);
+    // The key and a pick are dropped only once cleared; the key is cleared
+    // only with no pick left.
+    assert!(app.concept_keep(&set, "top/s2", false).unwrap_err().contains("is the key"));
+    assert!(app.concept_keep(&set, "front/s2", false).unwrap_err().contains("pick"));
+    assert!(app.concept_key(&set, None).unwrap_err().contains("picks for front"));
+    // The key moved into the picked view takes that view's pick over.
+    app.concept_key(&set, Some("front/s1")).unwrap();
+    let r = call(&mut api, &mut app, m::CONCEPT_RESULT, json!({"set": set}));
+    assert_eq!((r["key"].clone(), r["picks"].clone()), (json!("front/s1"), json!({})));
+    app.concept_key(&set, None).unwrap();
+    assert_eq!(call(&mut api, &mut app, m::CONCEPT_RESULT, json!({"set": set}))["key"], Value::Null);
+    // Choosing writes nothing to the package.
+    assert!(!t.path("data").join("maps").join(MAP).join("sources").join(MAP).join("concepts").exists());
+}
+
+#[test]
+fn accept_writes_every_kept_painting_and_the_choice_as_one_undo_step() {
+    let t = Temp::new("concept-board-accept");
+    let (mut app, mut api, set) = painted(&t, 2);
+    let pkg = t.path("data").join("maps").join(MAP);
+    let sources = pkg.join("sources").join(MAP);
+    let chosen_file = sources.join("concepts").join("chosen.yaml");
+    // What the package held before: attributes of its own and an earlier
+    // set's choice.
+    let attributes_before = b"*.wav filter=lfs diff=lfs merge=lfs -text\n".to_vec();
+    let chosen_before = b"{\"set\": \"older\", \"key\": \"eye/s1\", \"overrides\": []}\n".to_vec();
+    std::fs::write(pkg.join(".gitattributes"), &attributes_before).unwrap();
+    std::fs::create_dir_all(sources.join("concepts")).unwrap();
+    std::fs::write(&chosen_file, &chosen_before).unwrap();
+    let blockout = std::fs::read(sources.join("blockout.yaml")).unwrap();
+
+    choose_board(&mut app, &set);
+    let receipt = app.concept_accept(&set).expect("the owner's Accept");
+    assert_eq!(receipt["key"], json!("top/s1"));
+    assert_eq!(receipt["picks"], json!({"front": "front/s2"}));
+    assert_eq!(receipt["kept"], json!(["top/s1", "front/s1", "front/s2", "side/s1"]));
+    let dir = sources.join("concepts").join(&set);
+    let written = [
+        "set.yaml",
+        "top/clay.png",
+        "top/id.png",
+        "top/legend.json",
+        "top/s1.png",
+        "top/s1.prov.json",
+        "front/clay.png",
+        "front/id.png",
+        "front/legend.json",
+        "front/s1.png",
+        "front/s1.prov.json",
+        "front/s2.png",
+        "front/s2.prov.json",
+        "side/clay.png",
+        "side/id.png",
+        "side/legend.json",
+        "side/s1.png",
+        "side/s1.prov.json",
+    ];
+    for f in written {
+        assert!(dir.join(f).is_file(), "{f}");
+    }
+    assert!(!dir.join("top/s2.png").exists() && !dir.join("side/s2.png").exists(), "an unkept painting stays in the cache");
+    // The set's files, chosen.yaml and the attributes: all in the receipt.
+    assert_eq!(receipt["written"].as_array().unwrap().len(), written.len() + 2, "{receipt}");
+    assert_eq!(json_file(&chosen_file), json!({"set": set, "key": "top/s1", "overrides": ["front/s2"]}));
+    let record = json_file(&dir.join("set.yaml"));
+    assert_eq!(record["choice"], json!({"key": "top/s1", "overrides": ["front/s2"]}));
+    let names: Vec<&str> = record["views"].as_array().unwrap().iter().map(|v| v["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["top", "front", "side"]);
+    assert_eq!(record["views"][0]["camera"]["projection"], json!("ortho"));
+    assert_eq!(record["samples"].as_array().unwrap().len(), 4);
+    assert_eq!(json_file(&dir.join("top/s1.prov.json"))["role"], json!("key"));
+    assert_eq!(json_file(&dir.join("front/s2.prov.json"))["role"], json!("pick"));
+    assert_eq!(json_file(&dir.join("side/s1.prov.json"))["role"], json!("kept"));
+    assert_eq!(json_file(&dir.join("front/s1.prov.json"))["inputs"]["clay"], json!(sha(&dir.join("front/clay.png"))));
+    let attributes = std::fs::read_to_string(pkg.join(".gitattributes")).unwrap();
+    assert!(attributes.starts_with("*.wav filter=lfs") && attributes.lines().any(|l| l == LFS_RULE), "{attributes}");
+    // Every byte as Accept wrote it, for redo.
+    let after: Vec<(PathBuf, Vec<u8>)> = written
+        .iter()
+        .map(|f| dir.join(f))
+        .chain([chosen_file.clone(), pkg.join(".gitattributes")])
+        .map(|p| {
+            let b = std::fs::read(&p).unwrap();
+            (p, b)
+        })
+        .collect();
+
+    // One undo step: the set is gone and the earlier files hold their
+    // bytes again; the block-out document is untouched.
+    app.dispatch(Action::Undo);
+    assert!(!dir.exists(), "undo removes the set");
+    assert_eq!(std::fs::read(&chosen_file).unwrap(), chosen_before);
+    assert_eq!(std::fs::read(pkg.join(".gitattributes")).unwrap(), attributes_before);
+    assert_eq!(std::fs::read(sources.join("blockout.yaml")).unwrap(), blockout);
+    assert_eq!(call(&mut api, &mut app, m::CONCEPT_RESULT, json!({"set": set}))["state"], json!("ready"));
+    // Redo puts back every file as Accept wrote it.
+    app.dispatch(Action::Redo);
+    for (p, b) in &after {
+        assert_eq!(&std::fs::read(p).unwrap(), b, "{}", p.display());
+    }
+    assert_eq!(call(&mut api, &mut app, m::CONCEPT_RESULT, json!({"set": set}))["state"], json!("accepted"));
+}
+
+#[test]
+fn a_board_reads_back_from_its_accepted_files() {
+    let t = Temp::new("concept-board-reopen");
+    let (mut app, mut api, set) = painted(&t, 2);
+    choose_board(&mut app, &set);
+    app.concept_accept(&set).expect("the owner's Accept");
+    // A new session: nothing of the set in memory.
+    app.concepts = Default::default();
+    let r = call(&mut api, &mut app, m::CONCEPT_RESULT, json!({"set": set, "map": MAP}));
+    assert_eq!((r["state"].clone(), r["from"].clone()), (json!("accepted"), json!("package")));
+    assert_eq!(r["key"], json!("top/s1"));
+    assert_eq!(r["picks"], json!({"front": "front/s2"}));
+    assert_eq!(r["chosen"], json!(true));
+    let views = r["views"].as_array().unwrap();
+    assert_eq!(views.len(), 3);
+    for v in views {
+        for pass in ["clay", "id", "legend"] {
+            assert_eq!(v["passes"][pass]["verified"], json!(true), "{v}");
+        }
+    }
+    let cells: Vec<(&str, bool, bool, bool)> = r["cells"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| {
+            let flag = |k: &str| c[k].as_bool().unwrap();
+            (c["cell"].as_str().unwrap(), flag("key"), flag("pick"), flag("verified"))
+        })
+        .collect();
+    assert_eq!(
+        cells,
+        [("top/s1", true, false, true), ("front/s1", false, false, true), ("front/s2", false, true, true), ("side/s1", false, false, true)]
+    );
+}
+
+#[test]
+fn settle_is_the_owners_and_ends_an_unknown_hold_as_charged_or_released() {
+    let t = Temp::new("concept-settle");
+    let source = FakeSource::failing(GenError::Failed("OpenAI Images connection failed".into()));
+    let (mut app, mut api, _) = open_paid(&t, source, "gpt-image-1");
+    let e = paid_estimate(&mut api, &mut app, json!({"candidates": 2}));
+    let set = generate(&mut api, &mut app, &e, "lost");
+    let r = settle(&mut api, &mut app, &set);
+    assert_eq!(r["cells"][0]["billing"], json!("unknown"), "{r}");
+    let dispatch = r["cells"][0]["dispatch"].as_str().unwrap().to_owned();
+    assert_eq!(dispatch, format!("{set}/eye/s1"));
+    // The agent cannot settle money: refused, the hold kept.
+    let (why, data) = refusal(&mut api, &mut app, m::CONCEPT_SETTLE, json!({"dispatch": dispatch, "outcome": "released"}));
+    assert_eq!(data["error"], json!("concept.owner_only"), "{why}");
+    let bad = json!({"dispatch": dispatch, "outcome": "maybe"});
+    assert_eq!(code_of(api.call(&mut app, m::CONCEPT_SETTLE, bad)), code::INVALID_PARAMS);
+    assert!(close(held(&t), MEDIUM));
+    assert!(ledger(&t).is_empty());
+    // The owner says it was billed: one ledger line at the quote, no hold.
+    app.dispatch(Action::Concept(ConceptAction::Settle { dispatch: dispatch.clone(), outcome: Outcome::Charged }));
+    let lines = ledger(&t);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(close(lines[0]["usd"].as_f64().unwrap(), MEDIUM));
+    assert_eq!(held(&t), 0.0);
+    assert!(budget::pending(&t.path("ai")).is_empty());
+    let r = call(&mut api, &mut app, m::CONCEPT_RESULT, json!({"set": set}));
+    assert_eq!(r["cells"][0]["billing"], json!("charged"));
+    assert!(close(r["usd_charged"].as_f64().unwrap(), MEDIUM));
+    // Settled once: there is no hold to settle again.
+    assert_eq!(app.concept_settle(&dispatch, Outcome::Released, true).unwrap_err().code, code::INVALID_PARAMS);
+
+    // Another unknown call, settled as not billed: the hold ends, nothing charged.
+    let set2 = generate(&mut api, &mut app, &e, "lost2");
+    let r2 = settle(&mut api, &mut app, &set2);
+    let d2 = r2["cells"][0]["dispatch"].as_str().unwrap().to_owned();
+    let out = app.concept_settle(&d2, Outcome::Released, true).unwrap();
+    assert_eq!((out["outcome"].clone(), out["usd"].clone()), (json!("released"), Value::Null));
+    assert_eq!(ledger(&t).len(), 1);
+    assert_eq!(held(&t), 0.0);
+    assert_eq!(call(&mut api, &mut app, m::CONCEPT_RESULT, json!({"set": set2}))["cells"][0]["billing"], json!("released"));
+
+    // A hold of a call in flight in this run settles itself: refused.
+    let today = budget::today();
+    budget::reserve_many(&t.path("ai"), "openai", &[("inflight/eye/s1".to_owned(), MEDIUM)], true, &today).unwrap();
+    let busy = app.concept_settle("inflight/eye/s1", Outcome::Released, true).unwrap_err();
+    assert_eq!(busy.code, code::REFUSED, "{}", busy.message);
+    assert!(close(held(&t), MEDIUM));
 }
