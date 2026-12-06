@@ -1,0 +1,437 @@
+# bipd: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
+# Names and layout from Assembly's retail Halo 3 plugin, proven on retail maps (docs/tools/h3/tags.md);
+# made by scripts/h3-plugin-to-def.py. Bytes no field names are raw spans.
+group bipd 0x4e0 bipd
+  0x0 enum16 object_type 0=biped 1=vehicle 2=weapon 3=equipment 4=terminal 5=projectile 6=scenery 7=machine 8=control 9=sound_scenery 10=crate 11=creature 12=giant 13=effect_scenery
+  0x2 flags16 flags 0=does_not_cast_shadow 1=search_cardinal_direction_lightmaps_on_failure 2=preserves_initial_damage_owner 3=not_a_pathfinding_obstacle 4=extension_of_parent 5=does_not_cause_collision_damage 6=early_mover 7=early_mover_localized_physics 8=use_static_massive_lightmap_sample 9=object_scales_attachments 10=inherits_player_s_appearance 11=non_physical_in_map_editor 12=attach_to_clusters_by_dynamic_sphere 13=effects_created_by_this_object_do_not_spawn_objects_in_multiplayer 14=does_not_collide_with_camera 15=damage_not_blocked_by_obstructions
+  0x4 f32 bounding_radius
+  0x8 point3 bounding_offset
+  0x14 f32 acceleration_scale
+  0x18 enum16 lightmap_shadow_mode 0=default 1=never 2=always 3=blur
+  0x1a enum8 sweetener_size 0=default 1=small 2=medium 3=large
+  0x1b enum8 water_density 0=default 1=super_floater 2=floater 3=neutral 4=sinker 5=super_sinker 6=none
+  0x1c flags32 runtime_flags 0=runtime_change_colors_allowed 1=bit_1 2=bit_2 3=bit_3 4=bit_4 5=bit_5 6=bit_6 7=bit_7 8=bit_8 9=bit_9 10=bit_10 11=bit_11 12=bit_12 13=bit_13 14=bit_14 15=bit_15 16=bit_16 17=bit_17 18=bit_18 19=bit_19 20=bit_20 21=bit_21 22=bit_22 23=bit_23 24=bit_24 25=bit_25 26=bit_26 27=bit_27 28=bit_28 29=bit_29 30=bit_30 31=bit_31
+  0x20 f32 dynamic_light_sphere_radius
+  0x24 point3 dynamic_light_sphere_offset
+  0x30 stringid default_model_variant
+  0x34 tagref model
+  0x44 tagref crate_object
+  0x54 tagref collision_damage
+  0x64 block early_mover_oriented_bounding_box 0x28
+    0x0 stringid node_name
+    0x4 rangef x
+    0xc rangef y
+    0x14 rangef z
+    0x1c degree3 angles
+  0x70 tagref creation_effect
+  0x80 tagref material_effects
+  0x90 tagref melee_sound
+  0xa0 block ai_properties 0x10
+    0x0 flags32 ai_flags 0=destroyable_cover 1=pathfinding_ignore_when_dead 2=dynamic_cover 3=non_flight_blocking 4=dynamic_cover_from_centre 5=has_corner_markers
+    0x4 stringid ai_type_name
+    0xc enum16 ai_size 0=default 1=tiny 2=small 3=medium 4=large 5=huge 6=immobile
+    0xe enum16 leap_jump_speed 0=none 1=down 2=step 3=crouch 4=stand 5=storey 6=tower 7=infinite
+  0xac block functions 0x2c
+    0x0 flags32 flags 0=invert 1=mapping_does_not_controls_active 2=always_active 3=random_time_offset 4=always_exports_value 5=turn_off_with_uses_magnitude
+    0x4 stringid import_name
+    0x8 stringid export_name
+    0xc stringid turn_off_with
+    0x10 f32 minimum_value
+    0x14 dataref default_function
+    0x28 stringid scale_by
+  0xb8 i16 hud_text_message_index
+  0xba flags16 secondary_flags 0=does_not_affect_projectile_aiming
+  0xbc block attachments 0x20
+    0x0 tagref type
+    0x10 stringid marker
+    0x14 enum16 change_color 0=none 1=primary 2=secondary 3=tertiary 4=quaternary
+    0x18 stringid primary_scale
+    0x1c stringid secondary_scale
+  0xc8 block widgets 0x10
+    0x0 tagref type
+  0xd4 block change_colors 0x18
+    0x0 block initial_permutations 0x20
+      0x0 f32 weight
+      0x4 colorf color_lower_bound
+      0x10 colorf color_upper_bound
+      0x1c stringid variant_name
+    0xc block functions 0x28
+      0x4 flags32 scale_flags 0=blend_in_hsv 1=more_colors
+      0x8 colorf color_lower_bound
+      0x14 colorf color_upper_bound
+      0x20 stringid darken_by
+      0x24 stringid scale_by
+  0xe0 block predicted_resources 0x0
+  0xec block multiplayer_object 0xc4
+    0x0 flags16 game_engine_flags 0=capture_the_flag 1=slayer 2=oddball 3=king_of_the_hill 4=juggernaut 5=territories 6=assault 7=vip 8=infection 9=target_training
+    0x2 enum8 type 0=ordinary 1=weapon 2=grenade 3=projectile 4=powerup 5=equipment 6=light_land_vehicle 7=heavy_land_vehicle 8=flying_vehicle 9=teleporter_2way 10=teleporter_sender 11=teleporter_receiver 12=player_spawn_location 13=player_respawn_zone 14=oddball_spawn_location 15=ctf_flag_spawn_location 16=target_spawn_location 17=ctf_flag_return_area 18=koth_hill_area 19=infection_safe_area 20=territory_area 21=vip_influence_area 22=vip_destination_zone 23=juggernaut_destination_zone
+    0x3 flags8 teleporter_passability 0=disallow_players 1=allow_light_land_vehicles 2=allow_heavy_land_vehicles 3=allow_flying_vehicles 4=allow_projectiles
+    0x4 flags16 flags 0=only_visible_in_editor 1=valid_initial_player_spawn 2=fixed_boundary_orientation 3=candy_monitor_should_ignore
+    0x6 enum8 boundary_shape 0=unused 1=sphere 2=cylinder 3=box
+    0x7 enum8 spawn_timer_type 0=starts_on_death 1=starts_on_disturbance
+    0x8 i16 default_spawn_time
+    0xa i16 default_abandonment_time
+    0xc f32 boundary_width_radius
+    0x10 f32 boundary_box_length
+    0x14 f32 boundary_height
+    0x18 f32 boundary_height_2
+    0x1c f32 normal_weight
+    0x20 f32 flag_away_weight
+    0x24 f32 flag_at_home_weight
+    0x28 stringid boundary_center_marker
+    0x2c stringid spawned_object_marker_name
+    0x30 tagref spawned_object
+    0x40 stringid boundary_material
+    0x44 tagref default_boundary_standard_shader
+    0x54 tagref default_boundary_opaque_shader
+    0x64 tagref sphere_standard_shader
+    0x74 tagref sphere_opaque_shader
+    0x84 tagref cylinder_standard_shader
+    0x94 tagref cylinder_opaque_shader
+    0xa4 tagref box_standard_shader
+    0xb4 tagref box_opaque_shader
+  0xf8 flags32 unit_flags 0=circular_aiming 1=destroyed_after_dying 2=half_speed_interpolation 3=fires_from_camera 4=entrance_inside_bounding_sphere 5=doesn_t_show_readied_weapon 6=causes_passenger_dialogue 7=resists_pings 8=melee_attack_is_fatal 9=don_t_reface_during_pings 10=has_no_aiming 11=simple_creature 12=impact_melee_attaches_to_unit 13=impact_melee_dies_on_shields 14=cannot_open_doors_automatically 15=melee_attackers_cannot_attach 16=not_instantly_killed_by_melee 17=flashlight_power_doesn_t_transfer_to_weapon 18=runs_around_flaming 19=top_level_for_aoe_damage 20=special_cinematic_unit 21=ignored_by_autoaiming 22=shields_fry_infection_forms 23=bit_23 24=bit_24 25=acts_as_gunner_for_parent 26=controlled_by_parent_gunner 27=parent_s_primary_weapon 28=unit_has_boost 29=allow_aim_while_opening_or_closing
+  0xfc enum16 default_team 0=default 1=player 2=human 3=covenant 4=flood 5=sentinel 6=heretic 7=prophet 8=guilty 9=unused9 10=unused10 11=unused11 12=unused12 13=unused13 14=unused14 15=unused15
+  0xfe enum16 constant_sound_volume 0=silent 1=medium 2=loud 3=shout 4=quiet
+  0x100 block campaign_metagame_bucket 0x8
+    0x0 flags8 flags 0=only_counts_with_riders
+    0x1 enum8 type 0=brute 1=grunt 2=jackal 3=marine 4=bugger 5=hunter 6=flood_infection 7=flood_carrier 8=flood_combat 9=flood_pureform 10=sentinel 11=elite 12=turret 13=mongoose 14=warthog 15=scorpion 16=hornet 17=pelican 18=shade 19=watchtower 20=ghost 21=chopper 22=mauler 23=wraith 24=banshee 25=phantom 26=scarab 27=guntower
+    0x2 enum8 class 0=infantry 1=leader 2=hero 3=specialist 4=light_vehicle 5=heavy_vehicle 6=giant_vehicle 7=standard_vehicle
+    0x4 i16 point_count
+  0x10c tagref integrated_light_toggle
+  0x11c degree camera_field_of_view
+  0x120 f32 camera_stiffness
+  0x124 flags16 unit_camera_flags 0=pitch_bounds_absolute_space
+  0x128 stringid camera_marker_name
+  0x12c stringid camera_submerged_marker_name
+  0x130 degree pitch_auto_level
+  0x134 ranged pitch_range
+  0x13c block camera_tracks 0x10
+    0x0 tagref track
+  0x148 degree pitch_minimum_spring
+  0x14c degree pitch_maximum_spring
+  0x150 degree spring_velocity
+  0x154 block camera_acceleration 0x4c
+    0x0 f32 k
+    0x4 f32 scale
+    0x8 f32 power
+    0xc f32 maximum
+    0x10 f32 camera_scale_axial
+    0x14 f32 camera_scale_perpendicular
+    0x18 f32 velocity_j_k
+    0x1c f32 velocity_j_scale
+    0x20 f32 velocity_j_power
+    0x24 f32 velocity_j_maximum
+    0x28 f32 velocity_j_camera_scale_axial
+    0x2c f32 velocity_j_camera_scale_perpendicular
+    0x30 f32 velocity_k_k
+    0x34 f32 velocity_k_scale
+    0x38 f32 velocity_k_power
+    0x3c f32 velocity_k_maximum
+    0x40 f32 velocity_k_camera_scale_axial
+    0x44 f32 velocity_k_camera_scale_perpendicular
+    0x48 f32 maximum_displacment_velocity
+  0x160 vector3 acceleration_range
+  0x16c f32 acceleration_action_scale
+  0x170 f32 acceleration_attach_scale
+  0x174 f32 soft_ping_threshold
+  0x178 f32 soft_ping_interrupt_time
+  0x17c f32 hard_ping_threshold
+  0x180 f32 hard_ping_interrupt_time
+  0x184 f32 hard_death_threshold
+  0x188 f32 feign_death_threshold
+  0x18c f32 feign_death_time
+  0x190 f32 distance_of_dive_animation
+  0x194 f32 stunned_movement_threshold
+  0x198 f32 feign_death_chance
+  0x19c f32 feign_repeat_chance
+  0x1a0 tagref spawned_turret_character
+  0x1b0 range16 spawned_actor_count
+  0x1b4 f32 spawned_velocity
+  0x1b8 degree aiming_velocity_maximum
+  0x1bc degree aiming_acceleration_maximum
+  0x1c0 f32 casual_aiming_modifier
+  0x1c4 degree looking_velocity_maximum
+  0x1c8 degree looking_acceleration_maximum
+  0x1cc stringid right_hand_node
+  0x1d0 stringid left_hand_node
+  0x1d4 stringid preferred_gun_node
+  0x1d8 tagref melee_damage
+  0x1e8 tagref boarding_melee_damage
+  0x1f8 tagref boarding_melee_response
+  0x208 tagref eviction_melee_damage
+  0x218 tagref eviction_melee_response
+  0x228 tagref landing_melee_damage
+  0x238 tagref flurry_melee_damage
+  0x248 tagref obstacle_smash_damage
+  0x258 enum16 motion_sensor_blip_size 0=medium 1=small 2=large
+  0x25a enum16 item_owner_size 0=small 1=medium 2=player 3=large
+  0x25c block postures 0x10
+    0x0 stringid name
+    0x4 vector3 pill_offset
+  0x268 block hud_interfaces 0x10
+    0x0 tagref unit_hud_interface
+  0x274 block dialogue_variants 0x14
+    0x0 i16 variant_number
+    0x4 tagref dialogue
+  0x280 f32 grenade_velocity
+  0x284 enum16 grenade_type 0=human_fragmentation 1=covenant_plasma 2=brute_spike 3=firebomb 4=grenade_type_4 5=grenade_type_5 6=grenade_type_6 7=grenade_type_7
+  0x286 i16 grenade_count
+  0x288 block powered_seats 0x8
+    0x0 f32 driver_powerup_time
+    0x4 f32 driver_powerdown_time
+  0x294 block weapons 0x10
+    0x0 tagref weapon
+  0x2a0 block seats 0xe4
+    0x0 flags32 flags 0=invisible 1=locked 2=driver 3=gunner 4=third_person_camera 5=allows_weapons 6=third_person_on_enter 7=first_person_camera_slaved_to_gun 8=allow_vehicle_communication_animations 9=not_valid_without_driver 10=allow_ai_noncombatants 11=boarding_seat 12=ai_firing_disabled_by_maximum_acceleration 13=boarding_enters_seat 14=boarding_need_any_passenger 15=controls_open_and_close 16=invalid_for_player 17=invalid_for_non_player 18=gunner_player_only 19=invisible_under_major_damage 20=melee_instant_killable 21=leader_preference 22=allows_exit_and_detach 23=blocks_headshots 24=exits_to_ground 25=closes_early_opens_late 26=forward_from_attachment 27=disallow_ai_shooting 28=closes_early_opens_early 29=closes_late_opens_late 30=prevents_weapon_stowing
+    0x4 stringid seat_animation
+    0x8 stringid seat_marker_name
+    0xc stringid entry_marker_s_name
+    0x10 stringid boarding_grenade_marker
+    0x14 stringid boarding_grenade_string
+    0x18 stringid boarding_melee_string
+    0x1c stringid in_seat_string
+    0x20 f32 ping_scale
+    0x24 f32 turnover_time
+    0x28 vector3 acceleration_range
+    0x34 f32 acceleration_action_scale
+    0x38 f32 acceleration_attach_scale
+    0x3c f32 ai_scariness
+    0x40 enum16 ai_seat_type 0=none 1=passenger 2=gunner 3=small_cargo 4=large_cargo 5=driver
+    0x42 i16 boarding_seat_index
+    0x44 f32 listener_interpolation_factor
+    0x48 rangef yaw_rate_bounds
+    0x50 rangef pitch_rate_bounds
+    0x58 f32 pitch_interpolation_time
+    0x5c f32 minimum_speed_reference
+    0x60 f32 maximum_speed_reference
+    0x64 f32 speed_exponent
+    0x68 flags16 seat_camera_flags 0=pitch_bounds_absolute_space
+    0x6c stringid camera_marker_name
+    0x70 stringid camera_submerged_marker_name
+    0x74 degree pitch_auto_level
+    0x78 ranged pitch_range
+    0x80 block camera_tracks 0x10
+      0x0 tagref track
+    0x8c degree pitch_minimum_spring
+    0x90 degree pitch_maximum_spring
+    0x94 degree spring_velocity
+    0x98 block camera_acceleration 0x4c
+      0x0 f32 k
+      0x4 f32 scale
+      0x8 f32 power
+      0xc f32 maximum
+      0x10 f32 camera_scale_axial
+      0x14 f32 camera_scale_perpendicular
+      0x18 f32 velocity_j_k
+      0x1c f32 velocity_j_scale
+      0x20 f32 velocity_j_power
+      0x24 f32 velocity_j_maximum
+      0x28 f32 velocity_j_camera_scale_axial
+      0x2c f32 velocity_j_camera_scale_perpendicular
+      0x30 f32 velocity_k_k
+      0x34 f32 velocity_k_scale
+      0x38 f32 velocity_k_power
+      0x3c f32 velocity_k_maximum
+      0x40 f32 velocity_k_camera_scale_axial
+      0x44 f32 velocity_k_camera_scale_perpendicular
+      0x48 f32 maximum_displacment_velocity
+    0xa4 block unit_hud_interface 0x10
+      0x0 tagref unit_hud_interface
+    0xb0 stringid enter_seat_string
+    0xb4 ranged yaw
+    0xbc tagref built_in_gunner
+    0xcc f32 entry_radius
+    0xd0 degree entry_marker_cone_angle
+    0xd4 degree entry_marker_facing_angle
+    0xd8 f32 maximum_relative_velocity
+    0xdc stringid invisible_seat_region
+    0xe0 i32 invisible_seat_region_index
+  0x2ac f32 emp_disabled_time
+  0x2b0 tagref emp_disabled_effect
+  0x2c0 tagref boost_collision_damage
+  0x2d0 f32 boost_peak_power
+  0x2d4 f32 boost_rise_power
+  0x2d8 f32 boost_peak_time
+  0x2dc f32 boost_fall_power
+  0x2e0 f32 boost_dead_time
+  0x2e4 f32 lipsync_attack_weight
+  0x2e8 f32 lipsync_decay_weight
+  0x2ec tagref exit_and_detach_damage
+  0x2fc tagref exit_and_detach_weapon
+  0x30c degree moving_turning_speed
+  0x310 flags32 biped_flags 0=turns_without_animating 1=bit_1 2=immune_to_falling_damage 3=bit_3 4=bit_4 5=bit_5 6=random_speed_increase 7=bit_7 8=spawn_death_children_on_destroy 9=stunned_by_emp_damage 10=dead_physics_when_stunned 11=always_ragdoll_when_dead 12=snaps_turns
+  0x314 degree stationary_turning_threshold
+  0x318 f32 jump_velocity
+  0x31c f32 maximum_soft_landing_time
+  0x320 f32 maximum_hard_landing_time
+  0x324 f32 minimum_soft_landing_velocity
+  0x328 f32 minimum_hard_landing_velocity
+  0x32c f32 maximum_hard_landing_velocity
+  0x330 f32 death_hard_landing_velocity
+  0x334 f32 stun_duration
+  0x338 f32 standing_camera_height
+  0x33c f32 crouching_camera_height
+  0x340 f32 crouch_transition_time
+  0x344 degree camera_interpolation_start
+  0x348 degree camera_interpolation_end
+  0x34c f32 camera_forward_movement_scale
+  0x350 f32 camera_side_movement_scale
+  0x354 f32 camera_vertical_movement_scale
+  0x358 f32 camera_exclusion_distance
+  0x35c f32 autoaim_width
+  0x360 flags32 lock_on_flags 0=locked_by_human_targeting 1=locked_by_plasma_targeting 2=always_locked_by_plasma_targeting
+  0x364 f32 lock_on_distance
+  0x368 i16 physics_control_node_index
+  0x36c f32 cosine_stationary_turning_threshold
+  0x370 f32 crouch_transition_velocity
+  0x374 i16 pelvis_node_index
+  0x376 i16 head_node_index
+  0x378 f32 headshot_acceleration_scale
+  0x37c tagref area_damage_effect
+  0x38c flags32 biped_flags_2 0=centered_at_origin 1=shape_spherical 2=use_player_physics 3=climb_any_surface 4=flying 5=not_physical 6=dead_character_collision_group 7=suppress_ground_planes_on_bipeds
+  0x390 f32 height_standing
+  0x394 f32 height_crouching
+  0x398 f32 radius
+  0x39c f32 mass
+  0x3a0 stringid living_global_material_name
+  0x3a4 stringid dead_global_material_name
+  0x3a8 i16 living_global_material_index
+  0x3aa i16 dead_global_material_index
+  0x3ac block dead_sphere_shapes 0x70
+    0x0 stringid name
+    0x4 i16 material_index
+    0x6 flags16 flags 0=unused
+    0x8 f32 relative_mass_scale
+    0xc f32 friction
+    0x10 f32 restitution
+    0x14 f32 volume
+    0x18 f32 mass
+    0x1c i16 mass_distribution_index
+    0x1e i8 phantom_type_index
+    0x1f enum8 collision_group 255=no_override 0=everything 1=environment_default 2=environment_only 3=unknown_x3 4=small_crate 5=unknown_x5 6=unknown_x6 7=unknown_x7 8=unknown_x8 9=machine 10=early_mover_machine 11=unknown_xb 12=unknown_xc 13=unknown_xd 14=unknown_xe 15=unknown_xf 16=unknown_x10 17=tech_art_custom 18=unknown_x12 19=unknown_x13 20=unknown_x14 21=unknown_x15 22=unknown_x16 23=huge_vehicle 24=unknown_x18 25=unknown_x19 26=unknown_x1a
+    0x20 u32 runtime_code_pointer
+    0x24 i16 size
+    0x26 i16 count
+    0x28 u32 user_data
+    0x2c i32 type
+    0x30 f32 radius
+    0x40 u32 translate_runtime_code_pointer
+    0x44 i16 translate_size
+    0x46 i16 translate_count
+    0x48 u32 translate_user_data
+    0x4c i32 translate_type
+    0x50 f32 translate_radius
+    0x54 u32 translate_runtime_code_pointer_2
+    0x58 enum16 shape_type 0=sphere 1=pill 2=box 3=triangle 4=polyhedron 5=multi_sphere 6=phantom 7=unused_1 8=unused_2 9=unused_3 10=unused_4 11=unused_5 12=unused_6 13=unused_7 14=list 15=mopp
+    0x5a i16 shape_index
+    0x5c i32 child_shape_size
+    0x60 vector3 translation
+    0x6c f32 w_translation
+  0x3b8 block pill_shapes 0x60
+    0x0 stringid name
+    0x4 i16 material_index
+    0x6 flags16 flags 0=unused
+    0x8 f32 relative_mass_scale
+    0xc f32 friction
+    0x10 f32 restitution
+    0x14 f32 volume
+    0x18 f32 mass
+    0x1c i16 mass_distribution_index
+    0x1e i8 phantom_type_index
+    0x1f enum8 collision_group 255=no_override 0=everything 1=environment_default 2=environment_only 3=unknown_x3 4=small_crate 5=unknown_x5 6=unknown_x6 7=unknown_x7 8=unknown_x8 9=machine 10=early_mover_machine 11=unknown_xb 12=unknown_xc 13=unknown_xd 14=unknown_xe 15=unknown_xf 16=unknown_x10 17=tech_art_custom 18=unknown_x12 19=unknown_x13 20=unknown_x14 21=unknown_x15 22=unknown_x16 23=huge_vehicle 24=unknown_x18 25=unknown_x19 26=unknown_x1a
+    0x20 u32 runtime_code_pointer
+    0x24 i16 size
+    0x26 i16 count
+    0x28 u32 user_data
+    0x2c i32 type
+    0x30 f32 radius
+    0x40 vector3 bottom
+    0x4c f32 w_bottom
+    0x50 vector3 top
+    0x5c f32 w_top
+  0x3c4 block sphere_shapes 0x70
+    0x0 stringid name
+    0x4 i16 material_index
+    0x6 flags16 flags 0=unused
+    0x8 f32 relative_mass_scale
+    0xc f32 friction
+    0x10 f32 restitution
+    0x14 f32 volume
+    0x18 f32 mass
+    0x1c i16 mass_distribution_index
+    0x1e i8 phantom_type_index
+    0x1f enum8 collision_group 255=no_override 0=everything 1=environment_default 2=environment_only 3=unknown_x3 4=small_crate 5=unknown_x5 6=unknown_x6 7=unknown_x7 8=unknown_x8 9=machine 10=early_mover_machine 11=unknown_xb 12=unknown_xc 13=unknown_xd 14=unknown_xe 15=unknown_xf 16=unknown_x10 17=tech_art_custom 18=unknown_x12 19=unknown_x13 20=unknown_x14 21=unknown_x15 22=unknown_x16 23=huge_vehicle 24=unknown_x18 25=unknown_x19 26=unknown_x1a
+    0x20 u32 runtime_code_pointer
+    0x24 i16 size
+    0x26 i16 count
+    0x28 u32 user_data
+    0x2c i32 type
+    0x30 f32 radius
+    0x40 u32 translate_runtime_code_pointer
+    0x44 i16 translate_size
+    0x46 i16 translate_count
+    0x48 u32 translate_user_data
+    0x4c i32 translate_type
+    0x50 f32 translate_radius
+    0x54 u32 translate_runtime_code_pointer_2
+    0x58 enum16 shape_type 0=sphere 1=pill 2=box 3=triangle 4=polyhedron 5=multi_sphere 6=phantom 7=unused_1 8=unused_2 9=unused_3 10=unused_4 11=unused_5 12=unused_6 13=unused_7 14=list 15=mopp
+    0x5a i16 shape_index
+    0x5c i32 child_shape_size
+    0x60 vector3 translation
+    0x6c f32 w_translation
+  0x3d0 degree maximum_slope_angle
+  0x3d4 degree downhill_falloff_angle
+  0x3d8 degree downhill_cutoff_angle
+  0x3dc degree uphill_falloff_angle
+  0x3e0 degree uphill_cutoff_angle
+  0x3e4 f32 downhill_velocity_scale
+  0x3e8 f32 uphill_velocity_scale
+  0x3ec f32 cosine_maximum_slope_angle
+  0x3f0 f32 negative_sine_downhill_falloff_angle
+  0x3f4 f32 negative_sine_downhill_cutoff_angle
+  0x3f8 f32 sine_uphill_falloff_angle
+  0x3fc f32 sine_uphill_cutoff_angle
+  0x400 degree climb_inflection_angle
+  0x404 f32 airborne_reaction_time_scale
+  0x408 f32 ground_adhesion_velocity_scale
+  0x40c f32 gravity_scale
+  0x410 degree bank_angle
+  0x414 f32 bank_apply_time
+  0x418 f32 bank_decay_time
+  0x41c f32 pitch_ratio
+  0x420 f32 maximum_velocity
+  0x424 f32 maximum_sidestep_velocity
+  0x428 f32 acceleration
+  0x42c f32 deceleration
+  0x430 degree angular_velocity_maximum
+  0x434 degree angular_acceleration_maximum
+  0x438 f32 crouch_velocity_modifier
+  0x43c flags32 flying_flags 0=use_world_up
+  0x440 block contact_points 0x4
+    0x0 stringid marker_name
+  0x44c tagref reanimation_character
+  0x45c tagref reanimation_morph_muffins
+  0x46c tagref death_spawn_character
+  0x47c i16 death_spawn_count
+  0x480 flags32 leap_flags 0=force_early_roll
+  0x484 f32 dampening_scale
+  0x488 f32 roll_delay
+  0x48c f32 cannonball_off_axis_scale
+  0x490 f32 cannonball_off_track_scale
+  0x494 ranged cannonball_roll_bounds
+  0x49c rangef anticipation_ratio_bounds
+  0x4a4 rangef reaction_force_bounds
+  0x4ac f32 lobbing_desire
+  0x4b0 f32 ground_normal_dampening
+  0x4b4 f32 root_offset_maximum_scale
+  0x4b8 f32 root_offset_dampening
+  0x4bc f32 following_camera_scale
+  0x4c0 f32 root_leaning_scale
+  0x4c4 degree foot_roll_maximum
+  0x4c8 degree foot_pitch_maximum
+  0x4cc f32 pivot_on_foot_scale
+  0x4d0 f32 pivot_minimum_foot_delta
+  0x4d4 f32 pivot_stride_length_scale
+  0x4d8 f32 pivot_throttle_scale
+  0x4dc f32 pivot_offset_dampening

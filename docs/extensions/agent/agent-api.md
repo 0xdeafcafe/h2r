@@ -791,8 +791,8 @@ tests), `crates/extensions/agent/src/trace/tests.rs`, `crates/extensions/agent/s
 
 ## Behaviour probes
 
-**Built.** A socket-enabled serve registers these four game methods under
-`agent-probes`. Their names and wire types are in `agent-proto`'s `probe` module (`crates/extensions/agent-proto/src/probe.rs`); the implementation is `crates/extensions/agent/src/probe/`. Discover them with `session.methods`. The three acting
+**Built.** A socket-enabled serve registers these five game methods under
+`agent-probes`. Their names and wire types are in `agent-proto`'s `probe` module (`crates/extensions/agent-proto/src/probe.rs`); the implementation is `crates/extensions/agent/src/probe/`. Discover them with `session.methods`. The four acting
 methods require a writable local/host session and a ticking game. Use a
 single controller connection for a multi-call experiment. Object arguments
 are full eight-digit hex datums, as returned by `sim.give`, `sim.spawn` or
@@ -803,9 +803,10 @@ a player's `world.query` row.
 | `probe.weapon` | Give the weapon with `sim.give` and wait until it is held. Send `{"player":0,"object":"e1230042","ticks":60,"steps":[{"rt":1,"ticks":55},{"ticks":5}]}`. The initial sample and one row per subsequent tick contain first-magazine loaded/reserve counts, magazine state and heat. Each tick's `shots` lists barrel events and the projectiles launched by each. Each projectile has its datum, definition datum, applied cone in radians, barrel error fraction (`bloom`), direction vector and measured deflection in radians. Two trigger steps separated by a neutral step exercise two presses. A step with `"buttons":["x"]` exercises a reload. |
 | `probe.animation` | Send `{"unit":"e1230043","path":["combat","rifle","ar","fire_1"],"overlay":false}`. The four strings are mode, class, weapon type and action. Set `overlay` for an overlay lookup. Returns the unit's graph datum/name, requested path, selected mode/class/type string IDs and names, inherited graph index, animation index, selected clip name and frame count. The native selector runs against the unit's current animation manager. This samples the answer to a state request without changing the unit's playing channel. |
 | `probe.hit` | Send `{"projectile":"proj:weapons/assault rifle/bullet","target":"e1230043","from":[3,0,1],"to":[2,0,1],"ticks":12}`. Coordinates are world-space, or target node-local when `node` is supplied. The projectile starts at `from` and travels in the direction of `to` with the projectile definition's velocity and range. Optional `shield` sets the target's shield fraction at launch. Returns the first collision of this projectile, including kind, position, object datum, region, node and global material index. Object hits include vitality `before` and `after` as [body, shield]. `damage` contains the game's damage reports for the specified victim during that projectile's impact. A wall or a different victim is a reportable hit. A miss through the entire window is an error. Damage and shield preparation affect the world. |
+| `probe.move` | Send `{"player":0,"ticks":90,"steps":[{"left":[0,1],"ticks":60},{"buttons":["a"],"ticks":1}]}`. Drives the player's biped (it needs a local controller and a unit) with the pad script through `input.pad`; steps are whole ticks and fit in `ticks` (1-290), and ticks after the script read a neutral pad. Returns `initial` and one row per tick: `tick`, `position`, `velocity`, `speed` (horizontal), `mode` (the physics mode byte), `airborne` (biped flag bit 0), `airborne_ticks`, and `ground_normal` (the ground support's normal, `null` with no support). Rows are read at the tick boundary, so a run under the `halo2` and the `halo3` movement models compare row for row. Fails if the biped is gone mid-capture. Moves the biped. |
 | `probe.round` | Send `{}`. Returns the engine's round-start tick, per-player first applied control and first movement/fire ticks, and any observation error. Capture starts at map activation, so callers can ask after the countdown. Join player indices to `sim.player.list.clankers` to identify bots. |
 
-Weapon and hit captures share one slot. Their window is 1–290 ticks. A
+Weapon, hit and move captures share one slot. Their window is 1–290 ticks. A
 changed weapon, missing object, unreadable fields or discontinuous weapon
 trace fails the request. Machine snapshots preserve round history and refuse
 an in-progress capture. Take a snapshot before a destructive experiment and

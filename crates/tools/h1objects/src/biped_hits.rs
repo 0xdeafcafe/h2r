@@ -64,25 +64,17 @@ pub(crate) fn write_player_damage_sections(
         )?;
     }
     let section_def = def
-        .child("block_60.block_bc")
+        .child("new_damage_info.damage_sections")
         .expect("hlmt damage sections");
     let mut sections = Vec::new();
     for (name, flags) in [("body", 0u32), ("head", 0x80)] {
         let mut section = defs::default_record(section_def);
-        set(&mut section, "string_0", Val::text(name))?;
-        set(
-            &mut section,
-            "unknown_4",
-            Val::Bytes(flags.to_le_bytes().to_vec()),
-        )?;
-        set(
-            &mut section,
-            "unknown_34",
-            Val::Bytes(0xffffu32.to_le_bytes().to_vec()),
-        )?;
+        set(&mut section, "name", Val::text(name))?;
+        set(&mut section, "flags", Val::Flags(flags))?;
+        set(&mut section, "resurrection_region_runtime_index", Val::Int(-1))?;
         sections.push(section);
     }
-    set(damage, "block_bc", Val::Block(sections))
+    set(damage, "damage_sections", Val::Block(sections))
 }
 
 #[cfg(test)]
@@ -94,7 +86,7 @@ mod tests {
     fn player_headshots_follow_source_material_flags() {
         let def = defs::Defs::builtin().group(FourCC(*b"hlmt")).unwrap();
         let mut model = defs::default_record(def);
-        let mut damage = defs::default_record(def.child("block_60").unwrap());
+        let mut damage = defs::default_record(def.child("new_damage_info").unwrap());
         let material = defs::default_record(def.child("block_58").unwrap());
         model
             .set("block_58", Val::Block(vec![material; 3]))
@@ -115,8 +107,8 @@ mod tests {
         assert_eq!(model.at("block_58[1].damage_section"), Some(&Val::Int(1)));
         assert_eq!(model.at("block_58[2].damage_section"), Some(&Val::Int(0)));
         assert_eq!(
-            damage.at("block_bc[1].unknown_4"),
-            Some(&Val::Bytes(vec![0x80, 0, 0, 0]))
+            damage.at("damage_sections[1].flags"),
+            Some(&Val::Flags(0x80))
         );
     }
 

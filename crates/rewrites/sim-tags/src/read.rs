@@ -14,18 +14,31 @@ pub fn bytes(r: &dyn TagBytes, at: u32, len: u32) -> Result<Vec<u8>, Fault> {
     Ok(buf)
 }
 
-/// The root of a group with an engine extension area
-/// (docs/formats/tags/tag-definitions.md, "Engine extensions"): the whole
-/// root at `at` for a tag in the extension's format (Halo 3's, by the
-/// loaded map's format table, [`TagBytes::format_at`]), whose root always
-/// reaches `len`; for any other tag, `retail` bytes and zeros for the
-/// area. A retail tag's root ends at `retail` and the bytes after it are
-/// another block's or tag's, so they are never read for it.
+/// The root of a group with an engine extension area whose only format is
+/// Halo 3 (docs/formats/tags/tag-definitions.md, "Engine extensions"):
+/// [`extended_by`] with Halo 3's root reaching `len` and no Halo 1 area.
 pub fn extended(r: &dyn TagBytes, at: u32, retail: u32, len: u32) -> Result<Vec<u8>, Fault> {
-    if r.format_at(at) == tags::defs::EXTENSION_FORMAT {
-        return bytes(r, at, len);
-    }
-    let mut buf = bytes(r, at, retail)?;
+    extended_by(r, at, retail, len, len, len)
+}
+
+/// The root of a group with engine extension areas, `len` bytes: the bytes
+/// of the area the tag's own format has, by the loaded map's format table
+/// ([`TagBytes::format_at`]), and zeros for the rest. A Halo 3 tag's root
+/// reaches `h3_end` (`retail` for a group with no Halo 3 area); a Halo 1
+/// tag's reaches `len` when Halo 1's area starts at `h1_from` below `len`,
+/// and the bytes between `retail` and `h1_from` (Halo 3's area) are zeros
+/// for it; any other tag's root ends at `retail`. The bytes past a root
+/// are another block's or tag's, so they are never read for it.
+pub fn extended_by(r: &dyn TagBytes, at: u32, retail: u32, h3_end: u32, h1_from: u32, len: u32) -> Result<Vec<u8>, Fault> {
+    let mut buf = match r.format_at(at) {
+        tags::repo::TagFormat::Halo3 => bytes(r, at, h3_end)?,
+        tags::repo::TagFormat::Halo1 if h1_from < len => {
+            let mut buf = bytes(r, at, len)?;
+            buf[retail as usize..h1_from as usize].fill(0);
+            buf
+        }
+        _ => bytes(r, at, retail)?,
+    };
     buf.resize(len as usize, 0);
     Ok(buf)
 }

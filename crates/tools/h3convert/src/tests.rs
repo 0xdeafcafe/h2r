@@ -1916,3 +1916,104 @@ fn disc_array_readers_and_the_v8u8_bump_pack() {
     let near = t.levels[0].chunks_exact(4).filter(|p| p[0].abs_diff(128) < 32 && p[1].abs_diff(128) < 32).count();
     assert!(near * 2 > t.levels[0].len() / 4, "{near} of {} texels near (128, 128)", t.levels[0].len() / 4);
 }
+
+/// The materials six maps drew as the placeholder: `plasma` (chill,
+/// isolation, salvation, snowbound), `3_channel_self_illum` (snowbound),
+/// `multilayer_additive` halograms (construct, salvation) and the `rmcs`
+/// custom shaders (deadlock) all draw in a native family, with their maps
+/// packing (docs/tools/h3/materials.md, "Self-illumination options";
+/// docs/tools/h3/notes/2026-12-06-self-illumination-families-evidence.md).
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_self_illumination_families_and_the_custom_shaders_draw_natively() {
+    use std::collections::BTreeMap;
+
+    use tags::h3_shader::{Family, Glow};
+
+    use crate::shader::{self, Chart};
+    let Some(path) = iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    let plasma = |name: &'static str| (name, (Family::Standard, Some(Glow::Plasma)));
+    let hologram = |name: &'static str| (name, (Family::Halogram, Some(Glow::Multilayer)));
+    let want: [(&str, Vec<(&str, (Family, Option<Glow>))>); 6] = [
+        (
+            "chill",
+            vec![
+                plasma("levels\\multi\\chill\\shaders\\chill_plasma_bridgeb"),
+                plasma("levels\\multi\\chill\\shaders\\cit_beam"),
+                plasma("levels\\multi\\chill\\shaders\\cit_beamb"),
+                plasma("levels\\multi\\chill\\shaders\\plasma_wall_a"),
+                plasma("levels\\multi\\chill\\shaders\\plasma_wall_b"),
+            ],
+        ),
+        ("construct", vec![hologram("levels\\multi\\salvation\\shaders\\holo_data_panel")]),
+        (
+            "deadlock",
+            vec![
+                ("levels\\multi\\deadlock\\shaders\\deadlock_net", (Family::Standard, None)),
+                ("levels\\multi\\deadlock\\shaders\\deadlock_netb", (Family::Standard, None)),
+            ],
+        ),
+        (
+            "isolation",
+            vec![
+                plasma("levels\\multi\\isolation\\shaders\\plasma_wall_a"),
+                plasma("levels\\multi\\isolation\\shaders\\plasma_wall_b"),
+                plasma("levels\\multi\\isolation\\shaders\\plasma_wall_c"),
+            ],
+        ),
+        (
+            "salvation",
+            vec![
+                plasma("levels\\multi\\salvation\\shaders\\sal_floor_hallway"),
+                hologram("levels\\multi\\salvation\\shaders\\holo_data_panel"),
+                hologram("levels\\multi\\salvation\\shaders\\holo_glass_datascroll"),
+            ],
+        ),
+        (
+            "snowbound",
+            vec![
+                ("levels\\multi\\snowbound\\shaders\\cov_tech_circuits", (Family::Standard, Some(Glow::ThreeChannel))),
+                ("levels\\multi\\snowbound\\shaders\\cov_tech_circuits_unlit", (Family::Standard, Some(Glow::ThreeChannel))),
+                plasma("levels\\multi\\snowbound\\shaders\\plasma_spire_a"),
+                plasma("levels\\multi\\snowbound\\shaders\\wispy_snow1"),
+            ],
+        ),
+    ];
+    let groups = ["rmsh", "rmhg", "rmcs"].map(|g| h3map::FourCc::new(g).unwrap());
+    let custom = h3map::FourCc::new("rmcs").unwrap();
+    for (stem, expected) in want {
+        let mut set = h3map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), stem).unwrap();
+        let mut pages = h3map::bitmap::Pages::default();
+        let mut found: BTreeMap<String, (Family, Option<Glow>)> = BTreeMap::new();
+        for (name, id) in crate::structure::render_methods(&mut set, 0).unwrap() {
+            let group = set.main.tag_group(id).unwrap();
+            if !groups.contains(&group) {
+                continue;
+            }
+            let rm = shader::read(&mut set.main, id).unwrap_or_else(|e| panic!("{stem}: {name}: {e}"));
+            let pick = rm.picks.iter().find(|(c, _)| c == "self_illumination").map_or("", |(_, o)| o.as_str());
+            if group != custom && !matches!(pick, "plasma" | "3_channel_self_illum" | "multilayer_additive") {
+                continue;
+            }
+            let family = shader::family_of(&mut set.main, id).unwrap_or_else(|why| panic!("{stem}: {name}: no native family ({why})"));
+            let s = shader::stored(family, &rm.picks, &rm.params, Chart::None);
+            let glow = s.shader.self_illum.as_ref().map(|g| g.glow);
+            if group == custom {
+                assert!(s.shader.alpha_multiply.is_some() && s.shader.alpha_test.is_some(), "{stem}: {name}: multiply_map and alpha_test_map");
+            }
+            if glow == Some(Glow::Plasma) {
+                assert!(s.shader.third.is_some(), "{stem}: {name}: a plasma's alpha mask map");
+            }
+            assert_eq!(tags::h3_shader::Halo3Shader::parse(&s.shader.to_bytes()), Some(s.shader.clone()), "{stem}: {name}");
+            for p in &s.bitmaps {
+                crate::textures::texture(&mut set, &mut pages, p).unwrap_or_else(|e| panic!("{stem}: {name}: {p} does not pack: {e}"));
+            }
+            found.insert(name.to_ascii_lowercase(), (family, glow));
+        }
+        let expected: BTreeMap<String, (Family, Option<Glow>)> = expected.into_iter().map(|(n, v)| (n.to_owned(), v)).collect();
+        assert_eq!(found, expected, "{stem}");
+    }
+}
