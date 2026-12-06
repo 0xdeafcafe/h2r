@@ -268,16 +268,122 @@ fn flag_bits_outside_the_shared_set_are_named() {
     assert_eq!(WEAPON_FLAGS_KEPT & (1 << 22 | 1 << 23), 1 << 22 | 1 << 23, "dual wield bits are kept");
 }
 
+/// The Halo 3 weapon fields Halo 2 lacks land in the extension's fields:
+/// the whole flag words, the laser's weapon type, a trigger's behaviour
+/// and lock-on times, a barrel's flag word and look-pitch error; the
+/// record builds in Halo 3's format with the whole root.
+#[test]
+fn a_weapon_s_halo_3_fields_land_in_the_extension() {
+    let weap = h3_group("weap");
+    let mut mem = Mem::default();
+    let mut trigger = Bytes::new(h3_child(&weap.root, "new_triggers"));
+    trigger
+        .u32("behavior", 6)
+        .f32s("charged_drain_rate", &[0.5])
+        .f32s("lock_on_hold_time", &[0.75])
+        .f32s("lock_on_acquire_time", &[1.5])
+        .f32s("lock_on_grace_time", &[0.25]);
+    mem.0.insert(0x1000, trigger.b);
+    let mut barrel = Bytes::new(h3_child(&weap.root, "barrels"));
+    barrel
+        .u32("flags", 1 << 14 | 1 << 18 | 1 << 2)
+        .f32s("minimum_error_look_pitch_rate", &[0.5])
+        .f32s("full_error_look_pitch_rate", &[1.0])
+        .f32s("look_pitch_error_power", &[2.0])
+        .u32("damage_effect_reporting_type", 21);
+    mem.0.insert(0x2000, barrel.b);
+    let mut root = Bytes::new(&weap.root);
+    root.u32("weapon_flags", 1 << 22 | 1 << 18 | 1 << 30)
+        .u32("weapon_secondary_flags", 0b101)
+        .u32("weapon_type", 7)
+        .u32("melee_damage_reporting_type", 25)
+        .block("new_triggers", 1, 0x1000)
+        .block("barrels", 1, 0x2000);
+    let w = read("weap", &mut mem, root.b);
+    let d = h2(b"weap");
+    let mut r = defs::default_record(d);
+    weapon_extension(&mut r, &w).unwrap();
+    let mut t = defs::default_record(child(d, "h3_triggers"));
+    trigger_extension(&mut t, &w.block("new_triggers").unwrap()[0]).unwrap();
+    let mut b = defs::default_record(child(d, "h3_barrels"));
+    barrel_extension(&mut b, &w.block("barrels").unwrap()[0]).unwrap();
+    assert_eq!(r.at("h3_weapon_flags"), Some(&Val::Flags(1 << 22 | 1 << 18 | 1 << 30)), "the whole word, bit 30 included");
+    assert_eq!(r.at("h3_secondary_flags"), Some(&Val::Flags(0b101)));
+    assert_eq!(r.at("h3_weapon_type"), Some(&Val::Enum(7)), "the Spartan laser");
+    assert_eq!(r.at("h3_melee_damage_reporting_type"), Some(&Val::Enum(25)));
+    assert_eq!(t.at("behavior_h3"), Some(&Val::Enum(6)));
+    assert_eq!(h2_float(&t, "charged_drain_rate"), 0.5);
+    assert_eq!(h2_float(&t, "lock_on_hold_time"), 0.75);
+    assert_eq!(h2_float(&t, "lock_on_acquire_time"), 1.5);
+    assert_eq!(h2_float(&t, "lock_on_grace_time"), 0.25);
+    assert_eq!(b.at("h3_barrel_flags"), Some(&Val::Flags(1 << 14 | 1 << 18 | 1 << 2)));
+    assert_eq!(h2_float(&b, "minimum_error_look_pitch_rate"), 0.5);
+    assert_eq!(h2_float(&b, "full_error_look_pitch_rate"), 1.0);
+    assert_eq!(h2_float(&b, "look_pitch_error_power"), 2.0);
+    assert_eq!(b.at("h3_damage_effect_reporting_type"), Some(&Val::Enum(21)));
+    set(&mut r, "h3_triggers", Val::Block(vec![t])).unwrap();
+    set(&mut r, "h3_barrels", Val::Block(vec![b])).unwrap();
+    let root = built(d, &r).unwrap();
+    assert_eq!(&root.bytes[0x31c..0x320], &tags::defs::EXTENSION_SIGNATURE.to_le_bytes(), "the h2ex signature");
+}
+
+/// A projectile's spike grenade, firebomb and conical spread blocks land
+/// in the extension, `h3_blocks` saying which the source had; a projectile
+/// with none writes zeros.
+#[test]
+fn a_projectile_s_grenade_blocks_land_in_the_extension() {
+    let proj = h3_group("proj");
+    let mut mem = Mem::default();
+    let mut brute = Bytes::new(h3_child(&proj.root, "brute_grenade"));
+    brute
+        .f32s("minimum_angular_velocity", &[1.5])
+        .f32s("drag_exponent", &[2.0])
+        .f32s("attach_sample_radius", &[0.125])
+        .f32s("attach_acceleration_damping", &[0.25]);
+    mem.0.insert(0x2000, brute.b);
+    let mut fire = Bytes::new(h3_child(&proj.root, "fire_bomb_grenade"));
+    fire.f32s("projection_offset", &[1.0]);
+    mem.0.insert(0x2100, fire.b);
+    let mut cone = Bytes::new(h3_child(&proj.root, "conical_spread"));
+    cone.u32("yaw_count", 5).u32("pitch_count", 3).f32s("distribution_exponent", &[1.5]).f32s("spread", &[0.2]);
+    mem.0.insert(0x2200, cone.b);
+    let mut root = Bytes::new(&proj.root);
+    root.block("brute_grenade", 1, 0x2000).block("fire_bomb_grenade", 1, 0x2100).block("conical_spread", 1, 0x2200);
+    let p = read("proj", &mut mem, root.b);
+    let mut r = defs::default_record(h2(b"proj"));
+    projectile_extension(&mut r, &p).unwrap();
+    assert_eq!(r.at("h3_blocks"), Some(&Val::Flags(0b111)));
+    assert_eq!(h2_float(&r, "brute_grenade_minimum_angular_velocity"), 1.5);
+    assert_eq!(h2_float(&r, "brute_grenade_drag_exponent"), 2.0);
+    assert_eq!(h2_float(&r, "brute_grenade_attach_sample_radius"), 0.125);
+    assert_eq!(h2_float(&r, "brute_grenade_attach_acceleration_damping"), 0.25);
+    assert_eq!(h2_float(&r, "fire_bomb_projection_offset"), 1.0);
+    assert_eq!(r.at("conical_spread_yaw_count"), Some(&Val::Int(5)));
+    assert_eq!(r.at("conical_spread_pitch_count"), Some(&Val::Int(3)));
+    assert_eq!(h2_float(&r, "conical_spread_distribution_exponent"), 1.5);
+    assert_eq!(h2_float(&r, "conical_spread_angle"), 0.2);
+
+    let root = Bytes::new(&proj.root);
+    let p = read("proj", &mut mem, root.b);
+    let mut r = defs::default_record(h2(b"proj"));
+    projectile_extension(&mut r, &p).unwrap();
+    assert_eq!(r.at("h3_blocks"), Some(&Val::Flags(0)));
+    assert_eq!(h2_float(&r, "brute_grenade_minimum_angular_velocity"), 0.0);
+}
+
 // ---- the value maps -------------------------------------------------------------
 
 #[test]
 fn halo_3_values_with_no_halo_2_counterpart_are_named() {
     assert_eq!(trigger_behavior(2), (2, None));
-    assert_eq!(trigger_behavior(6).0, 0);
-    assert!(trigger_behavior(7).1.is_some());
+    // Halo 3's own kinds hold the nearest retail value and are no loss: the extension has them.
+    assert_eq!(trigger_behavior(6), (0, None));
+    assert_eq!(trigger_behavior(7), (1, None));
+    assert!(trigger_behavior(8).1.is_some(), "an unnamed behaviour is named");
     assert_eq!(weapon_type(5), (5, None));
-    assert_eq!(weapon_type(6).0, 0);
-    assert!(weapon_type(7).1.is_some());
+    assert_eq!(weapon_type(6), (0, None));
+    assert_eq!(weapon_type(7), (0, None));
+    assert!(weapon_type(10).1.is_some());
     assert_eq!(multiplayer_weapon_type(4), (4, None));
     assert!(multiplayer_weapon_type(3).1.is_some());
     assert_eq!(response(6), Some(6));
@@ -516,4 +622,224 @@ fn the_damage_conversion_s_fields_are_in_halo_2_s_definition() {
     set(&mut r, "h3_custom_response_label", Val::text("label")).unwrap();
     let b = defs::to_built_as(d, &r, tags::repo::TagFormat::Halo3, &mut |_| None).unwrap();
     assert_eq!(b.bytes.len(), 0xdc, "a Halo 3 jpt! ends before Halo 1's extension");
+}
+
+// ---- the Halo 3 weapon kinds (docs/rewrites/h3-weapons.md, slice 3) ---------------
+
+type DiscSet = MapSet<xiso::FileSlice<std::io::BufReader<std::fs::File>>>;
+
+/// The first of Guardian and Valhalla whose map holds a `weap` named `leaf`,
+/// and the weapon's tag id; `None` (skipped) without a disc.
+fn weapon_on_disc(leaf: &str) -> Option<(DiscSet, H3Id)> {
+    let Some(path) = crate::tests::iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return None;
+    };
+    for map in ["guardian", "valhalla"] {
+        let set = h3map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), map).unwrap();
+        let m = &set.main;
+        let found = m
+            .tags_of_group(FourCc::new("weap").unwrap())
+            .into_iter()
+            .find(|id| m.tag_name(*id).is_some_and(|n| n.rsplit('\\').next() == Some(leaf)));
+        if let Some(id) = found {
+            return Some((set, id));
+        }
+    }
+    panic!("no weap named {leaf} on Guardian or Valhalla");
+}
+
+/// The converted weapon as the store holds it: every tag lays out, the weapon
+/// and its projectiles are in Halo 3's format (`·h3`), and none of the losses
+/// the extension clears is named any more.
+fn convert_halo_3_weapon(set: &mut DiscSet, id: H3Id, leaf: &str) -> Object {
+    let halo2 = crate::tests::disc_halo2_globals();
+    let o = convert_item(set, id, "halo3\\", &halo2, ItemKind::Weapon).unwrap_or_else(|e| panic!("{leaf}: {e}"));
+    for t in &o.tags {
+        let stored = t.to_store().unwrap_or_else(|e| panic!("{leaf}: {} does not lay out: {e}", t.key));
+        if t.key.group == FourCC(*b"weap") || t.key.group == FourCC(*b"proj") {
+            assert_eq!(stored.tag.tree().unwrap().format, tags::repo::TagFormat::Halo3, "{leaf}: {} is ·h3", t.key);
+        }
+    }
+    for (k, l) in &o.losses {
+        let cleared = l.starts_with("weapon flags")
+            || (l.starts_with("barrel") && l.contains("flags Halo 2 has no bit for"))
+            || l.contains("look-pitch error has no Halo 2 field")
+            || l.contains("trigger behaviour")
+            || (l.starts_with("weapon type") && l.contains("has no Halo 2 value"))
+            || (l.starts_with("trigger") && l.contains("no Halo 2 slot"))
+            || l.contains("Halo 3 melee kinds")
+            || l.contains("Halo 2's projectile has no such block");
+        assert!(!cleared, "{leaf}: {k}: {l}");
+    }
+    o
+}
+
+fn blocks(r: &Record, path: &str) -> Vec<Record> {
+    match r.at(path) {
+        Some(Val::Block(b)) => b.clone(),
+        other => panic!("{path}: {other:?}"),
+    }
+}
+
+/// The Spartan laser: weapon type 7 and trigger behaviour 6 in the
+/// extension (the retail bytes hold the nearest values), the drain rate,
+/// flag words and per-barrel fields as the Halo 3 tag has them, and its
+/// beam projectile on the instantaneous path.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_spartan_laser_carries_its_halo_3_kinds() {
+    let Some((mut set, id)) = weapon_on_disc("spartan_laser") else { return };
+    let src = h3map::weapon::read_weapon(&mut set.main, id).unwrap();
+    let o = convert_halo_3_weapon(&mut set, id, "spartan_laser");
+    let w = record(&o, b"weap", &o.key.path);
+    assert_eq!(src.weapon_type, 7, "the Halo 3 tag says the laser");
+    assert_eq!(w.at("h3_weapon_type"), Some(&Val::Enum(7)));
+    assert_eq!(w.at("weapon_type"), Some(&Val::Int(0)), "retail: undefined");
+    assert_eq!(w.at("h3_weapon_flags"), Some(&Val::Flags(src.weapon_flags)));
+    assert_eq!(w.at("h3_secondary_flags"), Some(&Val::Flags(src.weapon_secondary_flags)));
+    assert_eq!(w.at("h3_melee_damage_reporting_type"), Some(&Val::Enum(src.melee_damage_reporting_type)));
+    let (triggers, sidecar) = (blocks(&w, "triggers"), blocks(&w, "h3_triggers"));
+    assert_eq!(sidecar.len(), src.triggers.len(), "one sidecar element per trigger");
+    assert_eq!(triggers.len(), src.triggers.len());
+    let beam = src.triggers.iter().position(|t| t.behavior == 6).expect("a spew-charge trigger");
+    assert_eq!(sidecar[beam].at("behavior_h3"), Some(&Val::Enum(6)));
+    assert_eq!(triggers[beam].at("behavior"), Some(&Val::Enum(0)), "retail: spew");
+    for (i, t) in src.triggers.iter().enumerate() {
+        assert_eq!(h2_float(&sidecar[i], "charged_drain_rate"), t.charged_drain_rate, "trigger {i}");
+        assert_eq!(h2_float(&triggers[i], "charging_time"), t.charging_time, "trigger {i}: Halo 2's field of the same meaning");
+        assert_eq!(h2_float(&triggers[i], "spew_time"), t.spew_time, "trigger {i}");
+    }
+    assert!(src.triggers[beam].charging_time > 0.0, "the laser charges");
+    let named = |r: &Record, p: &str| matches!(r.at(p), Some(Val::Ref { target: Target::Id(_), .. }));
+    for (i, t) in src.triggers.iter().enumerate() {
+        assert_eq!(!t.discharge_damage_effect.is_none(), named(&sidecar[i], "discharge_damage_effect"), "trigger {i}: discharge damage");
+        assert_eq!(
+            !t.charging_continuous_damage_response.is_none(),
+            named(&sidecar[i], "charging_continuous_damage_response"),
+            "trigger {i}: charging damage response"
+        );
+    }
+    let (barrels, h3_barrels) = (blocks(&w, "barrels"), blocks(&w, "h3_barrels"));
+    assert_eq!(h3_barrels.len(), src.barrels.len());
+    assert_eq!(barrels.len(), src.barrels.len());
+    for (i, b) in src.barrels.iter().enumerate() {
+        assert_eq!(h3_barrels[i].at("h3_barrel_flags"), Some(&Val::Flags(b.flags)), "barrel {i}: the whole flag word");
+        assert_eq!(h3_barrels[i].at("h3_damage_effect_reporting_type"), Some(&Val::Enum(b.damage_effect_reporting_type)));
+        assert_eq!(h2_float(&barrels[i], "heat_generated_per_round"), b.heat_generated_per_round, "barrel {i}: heat in Halo 2's field");
+        assert_eq!(h2_float(&barrels[i], "age_generated_per_round"), b.age_generated_per_round, "barrel {i}: age in Halo 2's field");
+    }
+    // The beam is a projectile on the instantaneous path (docs/rewrites/h3-weapons.md, choice 7).
+    let beam_proj = src.barrels.iter().map(|b| b.projectile).find(|p| !p.is_none()).expect("a barrel projectile");
+    let p3 = h3map::weapon::read_projectile(&mut set.main, beam_proj).unwrap();
+    assert_eq!(p3.projectile_flags & (1 << 5), 1 << 5, "the beam travels instantaneously");
+    let pkey = h3_key(&set.main, beam_proj, "halo3\\").unwrap();
+    assert!(o.tags.iter().any(|t| t.key == pkey), "the beam projectile is converted with the weapon");
+}
+
+/// The plasma pistol: a charge trigger (behaviour 3) keeps Halo 2's value,
+/// its charge times in Halo 2's fields and the drain rate in the sidecar.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_plasma_pistol_charges_in_halo_2_s_fields() {
+    let Some((mut set, id)) = weapon_on_disc("plasma_pistol") else { return };
+    let src = h3map::weapon::read_weapon(&mut set.main, id).unwrap();
+    let o = convert_halo_3_weapon(&mut set, id, "plasma_pistol");
+    let w = record(&o, b"weap", &o.key.path);
+    let (triggers, sidecar) = (blocks(&w, "triggers"), blocks(&w, "h3_triggers"));
+    let charge = src.triggers.iter().position(|t| t.behavior == 3).expect("a charge trigger");
+    assert_eq!(sidecar[charge].at("behavior_h3"), Some(&Val::Enum(3)));
+    assert_eq!(triggers[charge].at("behavior"), Some(&Val::Enum(3)), "retail keeps charge");
+    let t = &src.triggers[charge];
+    assert!(t.charging_time > 0.0 && t.charged_time > 0.0, "the pistol charges: {t:?}");
+    assert_eq!(h2_float(&triggers[charge], "charging_time"), t.charging_time);
+    assert_eq!(h2_float(&triggers[charge], "charged_time"), t.charged_time);
+    assert_eq!(h2_float(&sidecar[charge], "charged_drain_rate"), t.charged_drain_rate);
+    assert_eq!(w.at("weapon_type"), Some(&Val::Int(i64::from(src.weapon_type))), "retail type keeps Halo 2's range");
+    assert_eq!(w.at("h3_weapon_type"), Some(&Val::Enum(src.weapon_type)));
+}
+
+/// The missile pod: the lock-on hold, acquire and grace times in the
+/// trigger sidecar, as the Halo 3 tag has them.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_missile_pod_carries_its_lock_on_times() {
+    let Some((mut set, id)) = weapon_on_disc("missile_pod") else { return };
+    let src = h3map::weapon::read_weapon(&mut set.main, id).unwrap();
+    let o = convert_halo_3_weapon(&mut set, id, "missile_pod");
+    let w = record(&o, b"weap", &o.key.path);
+    let sidecar = blocks(&w, "h3_triggers");
+    assert_eq!(sidecar.len(), src.triggers.len());
+    let mut locks = 0;
+    for (i, t) in src.triggers.iter().enumerate() {
+        assert_eq!(h2_float(&sidecar[i], "lock_on_hold_time"), t.lock_on_hold_time, "trigger {i}");
+        assert_eq!(h2_float(&sidecar[i], "lock_on_acquire_time"), t.lock_on_acquire_time, "trigger {i}");
+        assert_eq!(h2_float(&sidecar[i], "lock_on_grace_time"), t.lock_on_grace_time, "trigger {i}");
+        if t.lock_on_acquire_time > 0.0 {
+            locks += 1;
+        }
+    }
+    assert!(locks > 0, "a trigger of the missile pod locks on: {:?}", src.triggers);
+}
+
+/// The grenade table on Guardian and Valhalla: four slots in the `matg`
+/// extension, the first two also in Halo 2's block, the pickups converted
+/// as grenades of their slot's type and the spike and firebomb projectiles
+/// carrying their blocks; counts as the Halo 3 `matg` has them.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_grenade_table_converts_on_guardian_and_valhalla() {
+    let Some(path) = crate::tests::iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    let halo2 = crate::tests::disc_halo2_globals();
+    for map in ["guardian", "valhalla"] {
+        let mut set = h3map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), map).unwrap();
+        let src = h3map::weapon::read_grenades(&mut set.main).unwrap();
+        assert_eq!(src.slots.len(), 4, "{map}");
+        let sheet = crate::player_globals::convert_globals(&mut set, "halo3\\", &halo2).unwrap_or_else(|e| panic!("{map}: {e}"));
+        for t in &sheet.tags {
+            t.to_store().unwrap_or_else(|e| panic!("{map}: {} does not lay out: {e}", t.key));
+        }
+        let matg = sheet.tags.iter().find(|t| t.key.group == FourCC(*b"matg")).expect("the matg sheet");
+        let m = defs::from_built(h2(b"matg"), &matg.root).unwrap();
+        let table = blocks(&m, "h3_grenades");
+        let retail = blocks(&m, "grenades");
+        assert_eq!(table.len(), 4, "{map}: four slots");
+        assert_eq!(retail.len(), 2, "{map}: Halo 2's block holds two");
+        let key_of = |v: Option<&Val>| match v {
+            Some(Val::Ref { target: Target::Id(id), .. }) => matg.refs.key(*id).cloned(),
+            _ => None,
+        };
+        for (k, slot) in src.slots.iter().enumerate() {
+            assert_eq!(table[k].at("maximum_count"), Some(&Val::Int(slot.maximum_count)), "{map} slot {k}: count");
+            let eq = key_of(table[k].at("equipment"))
+                .unwrap_or_else(|| panic!("{map} slot {k}: pickup not converted: {:?}", sheet.losses));
+            let pr = key_of(table[k].at("projectile"))
+                .unwrap_or_else(|| panic!("{map} slot {k}: projectile not converted: {:?}", sheet.losses));
+            let e = record(&sheet, b"eqip", &eq.path);
+            assert_eq!(e.at("grenade_type"), Some(&Val::Int(k as i64)), "{map} slot {k}: pickup type");
+            assert_eq!(e.at("powerup_type"), Some(&Val::Int(i64::from(POWERUP_GRENADE))));
+            let p = record(&sheet, b"proj", &pr.path);
+            let block_bit = match k {
+                2 => 0b001, // the spike grenade's brute_grenade block
+                3 => 0b010, // the firebomb's fire_bomb_grenade block
+                _ => 0,
+            };
+            let Some(Val::Flags(have)) = p.at("h3_blocks") else { panic!("{map} slot {k}: h3_blocks") };
+            assert_eq!(have & block_bit, block_bit, "{map} slot {k}: the projectile's grenade block");
+            if k < 2 {
+                assert_eq!(retail[k].at("maximum_count"), Some(&Val::Int(slot.maximum_count)), "{map} slot {k}: Halo 2's count");
+                assert_eq!(key_of(retail[k].at("projectile")), Some(pr), "{map} slot {k}: Halo 2's projectile");
+                assert_eq!(key_of(retail[k].at("equipment")), Some(eq), "{map} slot {k}: Halo 2's pickup");
+            }
+        }
+        assert!(
+            table.iter().any(|s| key_of(s.at("throwing_effect")).is_some()),
+            "{map}: a throwing effect converted: {:?}",
+            sheet.losses
+        );
+        eprintln!("{map}: {} tags, {} losses", sheet.tags.len(), sheet.losses.len());
+    }
 }

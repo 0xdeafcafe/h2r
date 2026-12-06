@@ -16,15 +16,15 @@ One row per item a player meets on the 11 multiplayer maps of the retail disc ([
 
 ## Weapons
 
-Every weapon below converts with Halo 3's tuning, model, projectiles, damage, effects and sounds ([weapons.md](weapons.md)); an effect's particles, lights and decals and a projectile's material effects are lost on all of them.
+Every weapon below converts with Halo 3's tuning, model, projectiles, damage, effects and sounds ([weapons.md](weapons.md)); an effect's particles, lights and decals and a projectile's material effects are lost on all of them. The Halo 3 kinds Halo 2 lacks (the Spartan laser's weapon type and charge trigger, the flamethrower's spew-charge, the energy blade's type and sword charge, lock-on times, the empty and clang melee, the spike and firebomb projectile blocks) are kept in the engine extension of the converted tags ([weapons.md](weapons.md), "Halo 3 fields"); the game runs them as [h3-weapons.md](../../rewrites/h3-weapons.md)'s later slices land, and a weapon of those kinds fires as Halo 2's nearest kind until then.
 
 | Item | Halo 3 tag | Row | Lost beyond the common |
 |---|---|---|---|
 | Assault rifle, SMG | `assault_rifle`, `smg` | `weapon.rifle.automatic` (the SMG is its `also`: a placed SMG is the assault rifle) | the SMG as its own weapon |
 | Battle rifle, carbine, magnum, plasma pistol, plasma rifle, needler, sniper, shotgun, rocket launcher, brute shot | their own | their own | |
-| Mauler, spiker, gravity hammer, Spartan laser | `excavator`, `spike_rifle`, `gravity_hammer`, `spartan_laser` | their own | weapon types Halo 2 has none for (Spartan laser) |
-| Energy sword | `energy_blade` | `weapon.energy.sword` | the energy blade weapon type |
-| Flamethrower | `flamethrower` | `weapon.flamethrower` | spew-charge trigger behaviour |
+| Mauler, spiker, gravity hammer, Spartan laser | `excavator`, `spike_rifle`, `gravity_hammer`, `spartan_laser` | their own | |
+| Energy sword | `energy_blade` | `weapon.energy.sword` | |
+| Flamethrower | `flamethrower` | `weapon.flamethrower` | |
 | Beam rifle, fuel rod, sentinel beam | `beam_rifle`, `flak_cannon`, `sentinel_gun` | their own | |
 | Missile pod | `missile_pod` | `weapon.missile.pod` | |
 | Detached machine gun and plasma cannon | `machinegun_turret`, `plasma_cannon` (`weap`) | no | tearing a turret off: Halo 2 has no detach |
@@ -36,8 +36,8 @@ Vehicle guns convert as unit weapons with their vehicle ([vehicles.md](vehicles.
 
 | Item | Halo 3 tag | Decision |
 |---|---|---|
-| Frag, plasma grenade | `frag_grenade`, `plasma_grenade` | converts as a grenade pickup; a thrown grenade is Halo 2's (the globals' grenades are not swapped) |
-| Spike, firebomb grenade | `claymore_grenade`, `firebomb_grenade` | not converted: Halo 2 has two grenade types |
+| Frag, plasma grenade | `frag_grenade`, `plasma_grenade` | converts as a grenade pickup; the globals sheet names the thrown grenades (slots 0 and 1, also in Halo 2's block) |
+| Spike, firebomb grenade | `claymore_grenade`, `firebomb_grenade` | converted through the globals sheet's four-slot table (slots 2 and 3: pickup as grenade type 2 and 3, projectile with its brute-grenade or fire-bomb block, throwing effect); not placed by a sandbox row, whose role Halo 2 has no kind for |
 | Overshield, camouflage | `powerup_red`, `powerup_blue` | converts as Halo 2's powerup |
 | Custom powerup | `powerup_yellow` | not converted |
 | Bubble shield, trip mine, power drain, regenerator, radar jammer, flare, grav lift, deployable cover | `*_equipment` | not converted (owner: not now). Each has a role (`equipment.regenerator`, `.jammer`, ...); halo2 and halo1 rows are `none` |
