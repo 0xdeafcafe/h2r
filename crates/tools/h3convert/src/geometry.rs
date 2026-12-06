@@ -745,7 +745,7 @@ pub fn check_water_streams(t: &VertexBuffer, v: &VertexBuffer, surface: &[[u32; 
 }
 
 /// Checks a side stream's stride and element count against `n` vertices
-/// (a vertex colour's channels in `[0, 1]` too) and names it as left out.
+/// (a vertex colour's channels in `[0, 1]`, within a thousandth, too) and names it as left out.
 pub fn check_side_stream(b: &VertexBuffer, n: u32) -> Result<String> {
     let (stride, count, what) = side_stream(b.declaration, n)
         .ok_or_else(|| Error::Unsupported(format!("vertex declaration {} as a side stream", b.declaration)))?;
@@ -756,7 +756,10 @@ pub fn check_side_stream(b: &VertexBuffer, n: u32) -> Result<String> {
         )));
     }
     if b.declaration == DECL_VERTEX_COLOR {
-        if let Some(c) = b.data.chunks_exact(4).map(|c| bef32(c, 0)).find(|c| !(0.0..=1.0).contains(c)) {
+        // Valhalla's sky holds 1.0002279: authoring rounding, within a
+        // thousandth of the range.
+        const SLACK: f32 = 1e-3;
+        if let Some(c) = b.data.chunks_exact(4).map(|c| bef32(c, 0)).find(|c| !(-SLACK..=1.0 + SLACK).contains(c)) {
             return Err(invalid(format!("per-vertex colour channel {c} is not in [0, 1]")));
         }
     }
