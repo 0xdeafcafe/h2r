@@ -506,16 +506,24 @@ fn sandbox_halo3_covers_the_other_games_item_roles() {
             assert!(h3.role_row(role).is_some(), "role {role} of {}: halo3.sandbox.yaml has no row, alias or none", other.file);
         }
     }
-    // Halo 2's fuel rod is Halo 3's rocket launcher; its vehicles are none.
+    // Halo 2's fuel rod is Halo 3's rocket launcher; its warthog is Halo 3's,
+    // and Halo 3's Mongoose is the Ghost under Halo 2 and Halo 1.
     let mut set = shipped();
     set.push(h3.clone());
     let store: BTreeSet<TagKey> = set.iter().flat_map(|s| s.named()).map(|(_, k)| k).collect();
     let r = resolve(set, &store).unwrap();
+    r.complete().unwrap();
     let rocket = k("weap", r"halo3\objects\weapons\support_high\rocket_launcher\rocket_launcher");
     let flak = k("weap", r"objects\weapons\support_high\flak_cannon\flak_cannon");
     assert_eq!(r.object("halo3", &flak, false).unwrap(), Swap::Replace { key: rocket, variant: None });
     let hog = k("vehi", r"objects\vehicles\warthog\warthog");
-    assert_eq!(r.object("halo3", &hog, false).unwrap(), Swap::Drop);
+    let h3_hog = k("vehi", r"halo3\objects\vehicles\warthog\warthog");
+    assert_eq!(r.object("halo3", &hog, false).unwrap(), Swap::Replace { key: h3_hog, variant: None });
+    let mongoose = k("vehi", r"halo3\objects\vehicles\mongoose\mongoose");
+    let ghost = k("vehi", r"objects\vehicles\ghost\ghost");
+    assert_eq!(r.object("halo2", &mongoose, false).unwrap(), Swap::Replace { key: ghost, variant: None });
+    let h1_ghost = k("vehi", r"halo1\vehicles\ghost\ghost");
+    assert_eq!(r.object("halo1", &mongoose, false).unwrap(), Swap::Replace { key: h1_ghost, variant: None });
     let ar = k("weap", r"halo3\objects\weapons\rifle\assault_rifle\assault_rifle");
     let smg = k("weap", r"objects\weapons\rifle\smg\smg");
     assert_eq!(r.object("halo3", &smg, false).unwrap(), Swap::Replace { key: ar, variant: None });
