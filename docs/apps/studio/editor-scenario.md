@@ -395,16 +395,58 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   first `fog_a` element is the fog, checked as the engine checks it
   (`scene::fog_of`, after `0x001301c0`: no density is no fog; colour
   clamped to 0..1, density to 1, the opaque distance at least a unit past
-  the start), and drawn over the level and its objects, not the sky:
-  none before its start, rising evenly to its density at its opaque
-  distance (`scene::fog_amount`; the shader that consumes the engine's
-  fog state is not traced, so the ramp is the viewport's). The fog
-  colour is also the backdrop around the level: at and below the horizon
-  behind a map with no sky model, below the horizon behind one
-  (`render::backdrop`), while the Fog layer shows. The ramp fogs the
-  editor's own triangles and models; the native base look draws unfogged
-  (its passes have no fog coordinate). A map whose sky has neither keeps
-  the editor's sun, no fog and the editor's dark backdrop.
+  the start). The textured scene (a map the native loader does not
+  read) draws it over the level and its objects, not the sky: none
+  before its start, rising evenly to its density at its opaque distance
+  (`scene::fog_amount`, the viewport's own ramp). The fog colour is also
+  the backdrop around the level: at and below the horizon behind a map
+  with no sky model, below the horizon behind one (`render::backdrop`),
+  while the Fog layer shows. A map whose sky has neither keeps the
+  editor's sun, no fog and the editor's dark backdrop.
+- **The native world's fog.** The sky's first `fog_a` and `fog_b`
+  elements, as the tag stores them (`Atmosphere::sky_fog`), make the
+  view's fog block as the game makes it for one sky covering the view
+  (`frame_scene::ViewFog::of_sky`: `0x0012fb1b`'s blend, `0x001301c0`'s
+  check, no planar fog), and each frame the translated passes take its
+  ramps `c[12..17]` for the camera as a game view's do
+  (`0x00025a10`, `ViewInputs::with_view_fog`,
+  `NativeWorld::set_view_fog`). The layers load with those registers
+  given (`program::CAMERA_FOG_GIVEN`), so a pass whose vertex program
+  reads the ramps draws rather than being refused. With the Fog layer
+  off the block is a fogless view's (`ViewFog::NONE`). The fog unit of
+  every translated pass stays off (the game-free plan refuses a
+  material whose own fog words enable it), and the base look, the
+  layer-3 passes (whose programs do not read the ramps) and the placed
+  objects (`models.wgsl`) draw unfogged: the screen fog below hazes
+  them, as the game's does.
+- **The screen fog.** After the native world and the placed objects,
+  with the Fog layer on, the viewport draws the game's screen fog pass
+  (`0x00025d50`), so distant geometry fades to the fog's colour. The
+  game's own code places it (`scene_extract::fog_screen`):
+
+  | Input | From |
+  |---|---|
+  | the view's fog block `[0x0048574c]` | `ViewBlock::of_sky`: `0x0012e5e0` for one sky seen, no planar fog. `fog_a`, `fog_b` and the third block's tint (`sky +0x58`, `Atmosphere::sky_tint`) through `0x001301c0`'s check; the tint's colour and density (`+0x5c`, `+0x68`) from `0x001305d0`; the mode from `0x00130de0`; `+0x10`/`+0x11` from the builder's tail |
+  | the view's globals | `ScreenView::write`: the camera's near and far as the view record's (`0x00485658`, `0x0048565c`) and the clip words (`0x00485ad4`, `0x00485ad8`); the clip far `0x00485ae0` as the view begin `0x00012a50` makes it; the skip byte and the target 0 |
+  | the image constants | the disc's `default.xbe`, its read-only sections (`FogImage::read`, checked to be the disc's; Studio reads it beside the maps, `viewport::fog_image`); the default fog colour `[[0x004686d4] + 4]` |
+  | the strip's ramp | image 0 of the globals' rasterizer bitmap `+0x14`, or its default texture `+0x64` (`layers_load::fog_ramp`, `NativeLayers::fog_ramp`) |
+
+  Any other word does not read: the pass stops with the address named
+  and the gap `fog screen: <cause>` logs once. `engine::planar_fog`'s
+  setup then draws the weather plate's fan, the depth-ramp strip
+  (`other_in`) or the quad (`quad_in`), recorded by
+  `native_render::fog_screen::ScreenFogGpu` through
+  `fog_quad::FogQuadGpu` over the viewport's colour and its depth, read
+  as the guest's depth words (docs/graphics/retire-d3d-fog-quad.md).
+  `Viewport::screen_fog_drawn` names what the last frame drew (`plate`,
+  `strip`, `quad`, `none`, `off`, `no image`, `gap: ...`). The camera is
+  taken as seeing the sky and in no planar fog's cluster: the cluster it
+  is in is not looked up.
+  `scene_extract::fog_screen::tests` hold the block and the pass over
+  the disc's constants (`fog_screen::fixture`, compared with
+  `$H2_XBE` when it is set), and
+  `native_view::tests::the_screen_fog_hazes_the_distant_floor` (GPU)
+  draws it over the fixture's floor.
 - **Objects.** A placed object is lit by the lightmap of the floor it
   stands on: the highest lightmapped solid triangle under its origin (at
   most half a unit above it, 64 below; `scene::LightFloor`, a grid of
@@ -738,8 +780,9 @@ bump, environment and specular parts of layer 3, and the engine lighting
 vectors of an unlit BSP, are missing; layers 1, 5, 7, 8, 15 and 20 draw
 their own passes where the plan takes them, "World layers" above); the bucket streams (types `2f` and `30`: per-vertex colour and
 light direction, not interpreted); the lightmap's light probes and the
-sky's fallback object-lighting colour (reported, not drawn); fog B,
-patchy fog and the BSP's fog planes; the sky's node transforms, its tag's
+sky's fallback object-lighting colour (reported, not drawn); the
+the camera's cluster for the screen fog (an indoor view that sees no
+sky, a planar fog's cluster), patchy fog and the BSP's fog planes; the sky's node transforms, its tag's
 rotation and scale, and skies after the first; animated shaders, model
 variants and permutations other than the first, and node transforms of
 skinned models (models are drawn in their bind pose).

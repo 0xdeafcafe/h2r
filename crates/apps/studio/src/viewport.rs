@@ -36,6 +36,32 @@ use crate::app::{Action, App};
 use crate::camera;
 use crate::play::select;
 
+/// The retail image the viewport's screen fog reads its constants from
+/// (`render::FogImage`, docs/apps/studio/editor-scenario.md, "The screen
+/// fog"): the open source's `default.xbe`, read once per source. `None`
+/// when the source has none or it is not the disc's; said once on stderr,
+/// and the viewport draws no screen fog (`Viewport::screen_fog_drawn`).
+pub(crate) fn fog_image(app: &App) -> Option<std::sync::Arc<render::FogImage>> {
+    type Cached = Option<(std::path::PathBuf, Option<std::sync::Arc<render::FogImage>>)>;
+    static CACHE: std::sync::Mutex<Cached> = std::sync::Mutex::new(None);
+    let source = app.source()?;
+    let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((path, image)) = cache.as_ref()
+        && path == source.path()
+    {
+        return image.clone();
+    }
+    let image = source
+        .executable()
+        .map_err(|e| format!("{e:#}"))
+        .and_then(|(_, bytes)| render::FogImage::read(&bytes))
+        .map(std::sync::Arc::new)
+        .map_err(|why| eprintln!("studio: no screen fog: {why}"))
+        .ok();
+    *cache = Some((source.path().to_path_buf(), image.clone()));
+    image
+}
+
 /// Draws the Textures tool's painted bitmaps in `vp`'s native level, as the
 /// live viewport does (`view.snapshot` builds its own): how many textures
 /// were written (docs/apps/studio/realtime-edits.md, R15).
@@ -438,6 +464,7 @@ impl ViewportView {
             // loaded (docs/apps/studio/editor.md).
             let native = session.native_world().map_or(&[][..], |n| n.as_slice());
             vp.set_native(gpu.device, gpu.queue, native);
+            vp.set_fog_image(fog_image(app));
             self.world_rev = Some(session.world_rev());
             self.painted.reset();
         }

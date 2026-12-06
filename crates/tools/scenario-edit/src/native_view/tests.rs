@@ -926,6 +926,59 @@ fn the_opening_view_fills_the_picture_with_the_level() {
     assert!(new > old * 1.2, "opening {new}, Frame all {old}");
 }
 
+/// The game's screen fog over the native world: a sky with `fog_a`
+/// alone (dense, opaque at 40 units) makes the view's block mode 1 and
+/// the weather plate's fan (`scene_extract::fog_screen`), which the
+/// viewport draws over the floor 30 units away, after it. The floor moves
+/// toward the fog's blue; with the Fog layer hidden, or no retail image,
+/// nothing is drawn. Skipped without a wgpu adapter.
+#[test]
+fn the_screen_fog_hazes_the_distant_floor() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let (mut map, mut files) = textured();
+    let (loads, errors) = read_all(&mut map, &mut files);
+    assert!(errors.is_empty(), "{errors:?}");
+    let half = crate::fixture::TEX_FLOOR / 2.0;
+    let camera = Camera {
+        target: [half, half, 0.0],
+        yaw: 0.0,
+        pitch: 1.3,
+        distance: 30.0,
+        ..Camera::default()
+    };
+    let fog = crate::scene::Fog { color: [0.2, 0.4, 0.9], density: 0.8, start: 0.0, opaque: 40.0 };
+    let scene = crate::scene::Scene {
+        atmosphere: crate::scene::Atmosphere {
+            sky: Some("fixture sky".into()),
+            sky_fog: [Some(fog), None],
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut vp = crate::render::Viewport::new(&device);
+    vp.set_scene(&device, &queue, &scene);
+    vp.set_native(&device, &queue, &loads);
+    vp.set_lighting(&device, &queue, &loads, Lighting::Flat);
+    let draw = |vp: &mut crate::render::Viewport| {
+        vp.render(&device, &queue, &camera, [64, 64]);
+        read_centre(&device, &queue, vp.color_texture().unwrap())
+    };
+    let clear = draw(&mut vp);
+    assert_eq!(vp.screen_fog_drawn(), Some("no image"));
+    vp.set_fog_image(Some(Arc::new(scene_extract::fog_screen::fixture::image())));
+    let fogged = draw(&mut vp);
+    assert_eq!(vp.screen_fog_drawn(), Some("plate"));
+    assert!(fogged[2] > clear[2] + 20 && fogged[0] < clear[0], "toward the fog's blue: {clear:?} to {fogged:?}");
+    let mut hidden = crate::layers::Layers::default();
+    hidden.set(crate::layers::LayerId::Fog, false);
+    vp.set_layers(&hidden);
+    let off = draw(&mut vp);
+    assert_eq!(vp.screen_fog_drawn(), Some("off"));
+    assert!(off[2] < fogged[2], "the Fog layer hides it: {off:?}");
+}
+
 /// Step 2: the viewport's own passes write the native depth rule, so a
 /// placement glyph above the native floor is drawn over it and one under
 /// it is hidden by it. Skipped without a wgpu adapter.

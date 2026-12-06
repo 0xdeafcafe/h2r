@@ -2157,6 +2157,20 @@ impl ViewInputs {
     }
 }
 
+impl ViewInputs {
+    /// These inputs with the fog ramps `c[12..17]` that `0x00025a10`
+    /// makes from `fog` for `camera` (`frame_scene::ViewFog::constants`,
+    /// the camera's position and forward), as a game view's setup uploads
+    /// them before its draws ([`GAME_VIEW_GIVEN`]). A game-free host
+    /// gives them with [`CAMERA_FOG_GIVEN`].
+    pub fn with_view_fog(mut self, fog: &ViewFog, camera: &crate::camera::RenderCamera) -> Self {
+        let first = frame_scene::view_fog::FIRST;
+        let ramps = fog.constants(camera.position, camera.forward);
+        self.constants[first..first + frame_scene::view_fog::REGISTERS].copy_from_slice(&ramps);
+        self
+    }
+}
+
 /// The view constants' components [`ViewInputs::from_camera`] gives, as
 /// a mask per register (bit `k` component `k`, x first): all of
 /// `c[0..3]`; `c[5].w`; all of `c[10]` and `c[11]`, which are the game
@@ -2172,6 +2186,24 @@ pub const CAMERA_GIVEN: [u8; VIEW_CONSTANTS] = {
     given[11] = 0xf;
     given
 };
+
+/// What an editor view gives with the sky's fog: [`CAMERA_GIVEN`] and
+/// all of the fog ramps `c[12..17]`, which a game view's setup uploads
+/// from its fog block (`0x00025a10`) and the editor makes from the sky's
+/// fog the same way ([`ViewInputs::with_view_fog`]).
+pub const CAMERA_FOG_GIVEN: [u8; VIEW_CONSTANTS] = {
+    let mut given = CAMERA_GIVEN;
+    let mut r = frame_scene::view_fog::FIRST;
+    while r < frame_scene::view_fog::FIRST + frame_scene::view_fog::REGISTERS {
+        given[r] = 0xf;
+        r += 1;
+    }
+    given
+};
+
+/// The fog block words and the sky fog a game-free host builds them from
+/// (`frame_scene::ViewFog::of_sky`).
+pub use frame_scene::{SkyFog, ViewFog};
 
 /// The view constants' components a game view gives its stages
 /// (`frame_graph::view_inputs`): all of `c[0..17]`, as the view setup
@@ -5295,6 +5327,37 @@ mod tests {
     }
 
     /// A camera at the origin looking down +x, z up, 90 degrees vertical,
+    /// The sky's fog block reaches `c[12..17]` as `0x00025a10` makes it
+    /// for the camera, the rest of the editor's view unchanged, and the
+    /// mask that gives it is the camera's with all six registers.
+    #[test]
+    fn a_views_fog_ramps_are_the_blocks_for_its_camera() {
+        let camera = crate::camera::RenderCamera {
+            position: [3.0, 0.0, 1.0],
+            forward: [1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            fov: 90f32.to_radians(),
+            projection_xy: None,
+            viewport: [0, 0, 480, 640],
+            near: 0.0625,
+            far: 1024.0,
+        };
+        let sky = |density, start, opaque| Some(SkyFog { colour: [0.5; 3], density, start, opaque });
+        let fog = ViewFog::of_sky(sky(0.5, 10.0, 110.0), None);
+        let plain = ViewInputs::from_camera(&camera, (640, 480));
+        let v = plain.with_view_fog(&fog, &camera);
+        assert_eq!(v.constants[12..18], fog.constants(camera.position, camera.forward)[..]);
+        assert_eq!(v.constants[..12], plain.constants[..12]);
+        // The near ramp is 0 at the fog's start and 1 at its opaque
+        // distance along the view.
+        let at = |x: f32| v.constants[12][0] * x + v.constants[12][3];
+        assert_eq!(at(13.0), 0.0);
+        assert!((at(113.0) - 1.0).abs() < 1e-5, "{}", at(113.0));
+        assert_eq!(v.constants[15][2], 0.5, "fog_a's density");
+        assert_eq!(CAMERA_FOG_GIVEN[..12], CAMERA_GIVEN[..12]);
+        assert!(CAMERA_FOG_GIVEN[12..18].iter().all(|&m| m == 0xf));
+    }
+
     /// 640x480, near 1/16, far 1024: the editor's constants are the
     /// game's layout for that view.
     #[test]

@@ -454,6 +454,25 @@ fn a_fog_opaque_at_its_start_is_no_fog() {
     assert!(out.gradients_b.is_empty());
 }
 
+/// The third fog block (`+0x58`) decodes as a colour and a scalar.
+#[test]
+fn h2_decoder_reads_the_third_fog_block() {
+    let mut payload = vec![0u8; h2::ROOT_LEN + h2::TINT_LEN];
+    put(&mut payload, h2::layout::TINT, 1);
+    let at = 0x8000_1000u32;
+    put(&mut payload, h2::layout::TINT + 4, at + h2::ROOT_LEN as u32);
+    for (i, v) in [0.25f32, 0.5, 0.75, 0.3].into_iter().enumerate() {
+        putf(&mut payload, h2::ROOT_LEN + 4 * i, v);
+    }
+    let bytes = payload.clone();
+    let out = h2::Sky::decode(&payload[..h2::ROOT_LEN], at, &mut |a, n| {
+        let start = (a - at) as usize;
+        Ok(bytes[start..start + n as usize].to_vec())
+    })
+    .expect("decodes");
+    assert_eq!(out.tints, [h2::Tint { color: [0.25, 0.5, 0.75], scalar: 0.3 }]);
+}
+
 /// Blood Gulch's sky: a warm outdoor haze and Halo 1's untuned purple
 /// indoor fog (density 1, opaque at 120). Only the haze converts.
 #[test]

@@ -15,6 +15,8 @@ guest-layout = { path = "../../hooking/guest-layout" }
 sim-state = { path = "../sim-state" }
 # The HUD walk the guest readers in `hud` feed.
 hud-kit-core = { path = "../hud-kit-core" }
+# The retail image's constants the screen fog pass reads (fog_screen.rs).
+xbe.workspace = true
 
 [dev-dependencies]
 sim-objects = { workspace = true, features = ["synth"] }
