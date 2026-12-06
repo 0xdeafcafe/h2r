@@ -7,7 +7,6 @@ use std::path::Path;
 use content::Sha256;
 use map::{FourCC, Map, TagQuery};
 use scenario_edit::{BlockKind, Scenario};
-use serde::{Deserialize, Serialize};
 use tags::defs::{Defs, Target, Val, decode};
 use tags::object::Context;
 use tags::repo::{TagKey, TagRepo, TagSource};
@@ -26,26 +25,17 @@ const SCNR: FourCC = FourCC(*b"scnr");
 const HLMT: FourCC = FourCC(*b"hlmt");
 const MODE: FourCC = FourCC(*b"mode");
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Collision {
-    #[default]
     None,
     Keep,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug)]
 pub(crate) struct Placement {
-    position: [f32; 3],
-    #[serde(default)]
-    rotation: [f32; 3],
-    #[serde(default = "unit_scale")]
-    scale: f32,
-}
-
-fn unit_scale() -> f32 {
-    1.0
+    pub position: [f32; 3],
+    pub rotation: [f32; 3],
+    pub scale: f32,
 }
 
 pub(crate) struct Placed {
@@ -69,12 +59,16 @@ pub(crate) fn place(
     if donor.group != SCEN {
         return Err(Params("tag must be a scen:<path> reference".into()));
     }
-    if from.is_empty()
-        || !from
+    let imported = from.strip_prefix("halo3:");
+    let stem = imported.unwrap_or(from);
+    if stem.is_empty()
+        || !stem
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
     {
-        return Err(Params("from must be an extracted map name".into()));
+        return Err(Params(
+            "from must be an extracted map name or halo3:<installed map name>".into(),
+        ));
     }
 
     let mut file = project::load(roots, name).map_err(refused)?;
@@ -99,29 +93,7 @@ pub(crate) fn place(
     let mut manifest = loaded.package.manifest.clone();
     let mut sources = Vec::new();
 
-    let repo = project::open_tree(roots, &file.project.base).map_err(refused)?;
-    let donor_map = repo.manifest(from).map_err(refused)?;
-    let base_map = repo.manifest(&file.project.base).map_err(refused)?;
-    if !donor_map.tags.iter().any(|(key, _)| key == &donor) {
-        return Err(Refused(format!("{tag} is absent from {from}")));
-    }
-    let mut from_tree = TagRepo::for_map(&roots.tree, from).map_err(refused)?;
-    let model = donor_ref(&mut from_tree, &donor, "object.model", HLMT)?;
-    let render = donor_ref(&mut from_tree, &model, "render_model", MODE)?;
-    // The onto builder reads the base's variant, or the tree's main copy
-    // for a tag it adds. Refuse a donor identity it cannot preserve.
-    for key in [&donor, &model, &render] {
-        let variant = |tags: &[(TagKey, Option<String>)]| {
-            tags.iter()
-                .find(|(k, _)| k == key)
-                .and_then(|(_, v)| v.clone())
-        };
-        if variant(&donor_map.tags) != variant(&base_map.tags) {
-            return Err(Refused(format!(
-                "{from}'s {key} has a different variant from the one the project can take"
-            )));
-        }
-    }
+    let (model, render) = donor_model(roots, &file.project.base, stem, imported.is_some(), &donor)?;
 
     let current = project_build::build(roots, &file, tools).map_err(refused)?;
     let mut map = Map::from_reader(Cursor::new(&current.bytes)).map_err(refused)?;
@@ -257,6 +229,73 @@ pub(crate) fn place(
 
 fn refused(why: impl std::fmt::Display) -> super::Refusal {
     Refused(why.to_string())
+}
+
+fn donor_model(
+    roots: &Roots,
+    base: &str,
+    from: &str,
+    halo3: bool,
+    donor: &TagKey,
+) -> Res<(TagKey, TagKey)> {
+    let repo = project::open_tree(roots, base).map_err(refused)?;
+    let base_map = repo.manifest(base).map_err(refused)?;
+    let (mut tree, variants) = if halo3 {
+        let level = workspace::level_sandbox::level_ref(&roots.tree, from).map_err(refused)?;
+        if !level.game.is_some_and(|game| game.dir() == "halo3")
+            || !donor.path.starts_with("halo3\\")
+        {
+            return Err(Refused(format!(
+                "{from} must be an imported Halo 3 map and {donor} a Halo 3 tag"
+            )));
+        }
+        let scenario_path = repo.path_of(
+            &level.scenario,
+            level.variants.get(&level.scenario).map(String::as_str),
+        );
+        let scenario = tags::repo::format::decode(&fs::read(scenario_path).map_err(refused)?)
+            .map_err(refused)?;
+        if !scenario.references().contains(donor) {
+            return Err(Refused(format!("{donor} is absent from {from}")));
+        }
+        (repo, level.variants)
+    } else {
+        let donor_map = repo.manifest(from).map_err(refused)?;
+        if !donor_map.tags.iter().any(|(key, _)| key == donor) {
+            return Err(Refused(format!("{donor} is absent from {from}")));
+        }
+        let variants = donor_map
+            .tags
+            .into_iter()
+            .filter_map(|(key, variant)| variant.map(|v| (key, v)))
+            .collect();
+        (
+            TagRepo::for_map(&roots.tree, from).map_err(refused)?,
+            variants,
+        )
+    };
+    // The onto builder reads the base's variant and takes the tree's main
+    // copy for a new key. Check that the scenery's model chain resolves to
+    // precisely the donor's files before the placement is committed.
+    let check_variant = |key: &TagKey| {
+        let base_variant = base_map
+            .tags
+            .iter()
+            .find(|(k, _)| k == key)
+            .and_then(|(_, variant)| variant.as_ref());
+        if variants.get(key) != base_variant {
+            return Err(Refused(format!(
+                "{from}'s {key} has a different variant from the one the project can take"
+            )));
+        }
+        Ok(())
+    };
+    check_variant(donor)?;
+    let model = donor_ref(&mut tree, donor, "object.model", HLMT)?;
+    check_variant(&model)?;
+    let render = donor_ref(&mut tree, &model, "render_model", MODE)?;
+    check_variant(&render)?;
+    Ok((model, render))
 }
 
 fn validate(placements: &[Placement]) -> Res<()> {
@@ -486,11 +525,18 @@ mod tests {
 
     #[test]
     fn scenery_batch_adds_one_palette_row_and_appends_every_transform() {
-        let placements = serde_json::from_value::<Vec<Placement>>(json!([
-            {"position": [1., 2., 3.]},
-            {"position": [4., 5., 6.], "rotation": [0.25, 0.5, 0.75], "scale": 2.}
-        ]))
-        .unwrap();
+        let placements = [
+            Placement {
+                position: [1., 2., 3.],
+                rotation: [0.; 3],
+                scale: 1.,
+            },
+            Placement {
+                position: [4., 5., 6.],
+                rotation: [0.25, 0.5, 0.75],
+                scale: 2.,
+            },
+        ];
         validate(&placements).unwrap();
         let scnr = TagKey::new(SCNR, "scenario");
         let scen = TagKey::new(SCEN, "decoration");

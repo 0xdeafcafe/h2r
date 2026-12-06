@@ -50,9 +50,9 @@ fn map_fork_scopes_only_selected_items() {
     let params = json!({"base": "example", "name": "Orphaned", "package": "mine", "items": [0, 2]});
     let fork = call(&mut api, &mut app, m::MAP_FORK, params.clone());
     assert_eq!(fork["project"], "mine/orphaned");
-    let loaded = workspace::Loaded::from_dir(&dir).unwrap();
-    let lock = workspace::read_lock(&dir).unwrap().unwrap();
-    assert!(workspace::lock_findings(&lock, &loaded.package.lock).is_empty());
+    let loaded = ::workspace::Loaded::from_dir(&dir).unwrap();
+    let lock = ::workspace::read_lock(&dir).unwrap().unwrap();
+    assert!(::workspace::lock_findings(&lock, &loaded.package.lock).is_empty());
     let items = &loaded.package.manifest.items;
     assert_eq!(
         items[0].maps,
@@ -64,9 +64,9 @@ fn map_fork_scopes_only_selected_items() {
     );
     assert_eq!(items[2].maps, items[0].maps);
     let patch = std::fs::read_to_string(dir.join("patches.yaml")).unwrap();
-    assert_eq!(workspace::patches::parse(&patch).unwrap()[0].maps, items[0].maps);
+    assert_eq!(::workspace::patches::parse(&patch).unwrap()[0].maps, items[0].maps);
     let source = &loaded.files[items[3].source.as_ref().unwrap()];
-    let spec = workspace::MapSpec::parse(source).unwrap();
+    let spec = ::workspace::MapSpec::parse(source).unwrap();
     assert_eq!(
         (spec.name.as_str(), spec.base.as_str()),
         ("orphaned", "example")

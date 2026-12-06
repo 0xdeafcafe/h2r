@@ -547,7 +547,10 @@ The project keeps the base scenario and structure BSP.
 
 `scenery.place {project, from, tag, placements, collision?}`
 (`api/scenery.rs`) adds scenery from an extracted map `from` to a named
-local project in `onto` mode. `tag` is a `scen:<path>` key. Each
+local project in `onto` mode. Use `from: "halo3:guardian"` for scenery
+in the installed Guardian import. `tag` is a `scen:<path>` key.
+
+Each
 placement has `position: [x,y,z]` in world units, optional
 `rotation: [yaw,pitch,roll]` in radians and optional positive `scale`.
 The default rotation is zero and scale is one. `collision: "none"`

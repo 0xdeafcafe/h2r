@@ -844,7 +844,7 @@ The tests are in `api/tests/import_tests.rs`, over an invented PNG.
 
 ## Art into a material slot
 
-`import.slot {file, tag, slot, package?, id?, maps?}` and `slot.preview {file, tag,
+`import.slot {file?, donor?, tag, slot, package?, id?, maps?}` and `slot.preview {file?, donor?, tag,
 slot, on_screen?, mip?, out?}` (`api/slot_art.rs`, `app/slot_art.rs`,
 `workspace::slot_art`) put one owned PNG into one bitmap slot of a shader
 (`tag` and `slot` as `shader.read` lists them), and show it first. A slot
@@ -876,6 +876,11 @@ draws them still. The answer names the `target`: the bitmap, `like`,
 Both items take the same
 `maps` scope. Pass an array such as `["orphaned"]` for a named fork.
 The default is `"all"`.
+
+Pass `donor: {map, bsp?, bitmap}` in place of `file` to take the top mip
+of a named bitmap from an installed Halo 3 texture pack. `bsp` defaults
+to zero. Studio decodes the texture's channels to a PNG and fits it with
+the same slot workflow. The package keeps the PNG locally as its source.
 
 `slot.preview` writes `before.png` (the image the slot draws now) and
 `after.png` (the PNG fitted as the build fits it, `workspace::fit`) to
