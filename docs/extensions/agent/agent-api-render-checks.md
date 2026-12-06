@@ -55,7 +55,7 @@ h2 agent render.parity '{"arm": true}'
 | `render.object` | read | `{id, view?}`: an id as `world.object` takes it, or a bare `0x` handle | `{id, handle, frame, tick, view, outcome, stopped_at?, reason?, stages}` |
 | `render.particles` | read | `{filter?, limit?}`: a case-insensitive substring of the `prt3` path; at most `limit` systems (default 50) | `{total, systems: [{index, prt3?, datum, template, blend, live, births, drawn, stage?, skipped?, invisible, size, alpha, colour, age, normalized_age, bbox, nearest?}]}` |
 | `render.sun_tiles` | read | `{png?}`: also write each tile's atlas region as a PNG | `{frame, atlas_edge, tiles: [{id, handle, definition, rect, sphere, towards_light, strength, redrawn, mesh?: {triangles, bounds, longest_edge, far_vertices, dropped_far_triangles}, path?}]}` |
-| `render.pick` | read | `{x, y, unit?, view?, limit?, lights?}`: a window point, pixels or `0..1` fractions; `lights: true` also names the dynamic lights that lit it | `{frame, view, window, origin, direction, hits: [{kind, distance, point, cluster?, instance?, bsp?, material?, part?, triangle?, bary?, vertices?, shader?, parts?, id?, handle?, definition?, tested}], lights?: [{n, position, layer, contribution, rgb}], notes?}` |
+| `render.pick` | read | `{x, y, unit?, view?, limit?, lights?, transparents?}`: a window point, pixels or `0..1` fractions; `lights: true` also names the dynamic lights that lit it; `transparents: true` also lists the non-opaque structure parts the ray crosses | `{frame, view, window, origin, direction, hits: [{kind, distance, point, cluster?, instance?, bsp?, material?, part?, triangle?, bary?, vertices?, shader?, parts?, id?, handle?, definition?, tested}], lights?: [{n, position, layer, contribution, rgb}], transparents?: [{cluster?, instance?, part, layer, shader?, distance, point, behind_opaque, toggle}], notes?}` |
 | `render.lights.mask` | read | `{n}`: a light's number (`light.skip<N>`) | `{n, position, path, width, height, lit, skipped}`: a PNG, white where light `n` left colour in the next frame that walks |
 | `render.flares` | read | `{view?, lens?}`: a view `0..4`; a substring of the lens tag's name | `{on, frame, array_frame, current_view?, count, query_set, read_set, entries: [{index, view, class, owner, first_person, active, datum, lens?, lens_flags, position, byte, visibility, area, slots: [{set, ended, state, count?}], last_pass?: {frame, stopped?, visibility, own, brightness, reflections: [{index, brightness, radius, colour}], skipped, late_glow}}], passes: [{view, frame, lenses, reflections, late_glows}], dropped?}` |
 | `render.effects` | read | `{view?, kind?, limit?}`: a view's index in the sealed frame; `ribbon`, `quad`, `light_volume`, `reflection` or `weather_plate`; at most `limit` items (default 100) | `{frame?, total, items: [{view, index, kind, owner?, bitmap, bitmap_name?, image, blend, blend_name, flags, map_flags, depth_tested, vertices, position, colour?, bitmap_size?, bitmap_mean?, drawn, refused?, plate?: {scroll, drawn_scroll, size, tint, window}}]}` |
@@ -479,6 +479,29 @@ h2 agent render.parity '{"arm": true}'
   # lights: [{"n":3,"position":[4.2,-1.0,2.6],"layer":12,"contribution":0.31,
   #   "rgb":[0.35,0.29,0.22]}, ...]
   h2 agent render.lights.mask '{"n": 3}'    # {"path": ".../lights-<pid>-<seq>.png", "lit": 48210, ...}
+  ```
+
+  `transparents: true` tests the ray against every structure part drawn
+  in layer 15 (the world's sorted transparents) and in the frame's other
+  non-opaque structure layers (the view's layer passes except 1 and 3:
+  5, 7, 8, 20 and the like), with the triangle test the opaque pick uses
+  (`native_render::world_pick::pick_where`, through
+  `render_bridge::native_world::pick_parts`). The answer's `transparents`
+  lists each crossed part, nearest first, beyond `limit` and including
+  parts behind the opaque hit:
+  `{cluster | instance, part, layer, shader, distance, point,
+  behind_opaque, toggle}`. `behind_opaque` is true when the nearest opaque
+  structure hit is nearer. `toggle` is the `render.toggle` name that
+  hides the part; a part in two layers is two entries with the same
+  toggle, and the toggle hides the part in every layer. A layer-15 part
+  with no layer-pass item is listed once, as 15. The pass's blend mode is
+  not carried: the scene's layer items hold none.
+
+  ```sh
+  h2 agent render.pick '{"x": 0.5, "y": 0.5, "transparents": true}'
+  # transparents: [{"cluster":4,"part":9,"layer":15,"shader":"levels\a30\shaders\volume_light",
+  #   "distance":7.1,"point":[...],"behind_opaque":false,"toggle":"structure.cluster4.part9"}, ...]
+  h2 agent render.toggle '{"name": "structure.cluster4.part9", "on": false}'
   ```
 
   ```sh
