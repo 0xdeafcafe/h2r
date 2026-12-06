@@ -157,7 +157,7 @@ steps of rising risk.
    `geometry_edit::level_collision`, built; modeling.md, "The collision
    compiler"). A closed mesh compiles to its own small `Bsp` and unites
    with the level's through `collision_build::merge::merge` (the method of
-   `h1convert::scenery_collision::merge`), which appends and so keeps
+   `h1convert::scenery_collision::merge`, with `collision_build::cell` shared by both), which appends and so keeps
    every existing plane, surface and leaf index. Each added leaf takes the
    cluster of the leaf it stands in (`Merged::stand_ins`): its element of
    the per-leaf block at `sbsp+0x2c` is a copy of the stand-in's. Then

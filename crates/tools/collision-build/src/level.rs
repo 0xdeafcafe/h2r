@@ -28,7 +28,7 @@ use mopp::geom::{STRUCTURE_KEY_TYPE, Surface, structure_surfaces};
 use tags::collision::Bsp;
 
 use crate::coll::{StagedBlock, stage_blocks};
-use crate::merge::{Merged, merge_with};
+use crate::merge::{Merged, merge_pocket};
 use crate::{Compiled, Error, Options, Polygon, Result, build_with};
 
 /// Size of one element of the per-leaf block at `sbsp+0x2c`.
@@ -106,7 +106,7 @@ impl Level {
             });
         }
         let mut bsp = self.bsp.clone();
-        let merged = merge_with(&mut bsp, &piece.bsp, &opts.limits)?;
+        let merged = merge_pocket(&mut bsp, &piece.bsp, &opts.limits, opts.pocket)?;
         if merged.slots == 0 {
             return Err(Error::Invalid(
                 "the solid reaches no open space of the level".into(),

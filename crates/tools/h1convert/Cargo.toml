@@ -22,6 +22,9 @@ serde_yaml_ng.workspace = true
 # The names the game's Halo 1 hooks read back (docs/dev/crate-structure.md).
 h1-contract.workspace = true
 map.workspace = true
+# The cells and cuts a solid's merge into collision is built from, shared with
+# Studio's merge (docs/tools/mesh-edit/modeling-targets.md).
+collision-build = { path = "../collision-build" }
 # The structure's Havok MOPP code.
 mopp = { path = "../../formats/mopp" }
 tags.workspace = true
