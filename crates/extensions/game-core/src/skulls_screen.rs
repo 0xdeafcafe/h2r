@@ -1351,12 +1351,16 @@ mod tests {
         );
         let r = screen();
         r.open_with("Chief".into(), h1_options::CAMPAIGN);
-        assert_eq!(r.count(), 1 + 1 + skulls::TOTAL);
+        assert_eq!(r.count(), 1 + 2 + skulls::TOTAL);
         assert_eq!(
             r.page_row(1),
-            Some(skulls_menu::PageRow::Option(&h1_options::SANDBOX))
+            Some(skulls_menu::PageRow::Option(&h1_options::CAMPAIGN_SANDBOX))
         );
-        assert_eq!(r.row_of_skull(crate::skulls::by_tier()[0]), Some(2));
+        assert_eq!(
+            r.page_row(2),
+            Some(skulls_menu::PageRow::Option(&h1_options::GAMEPLAY))
+        );
+        assert_eq!(r.row_of_skull(crate::skulls::by_tier()[0]), Some(3));
     }
 
     /// Mode 1 (a lobby's difficulty): Start Level closes the page; the
