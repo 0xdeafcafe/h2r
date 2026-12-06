@@ -198,7 +198,10 @@ group vehi 0x3a0 retail=0x300
 | A Halo 3 store refuses a tag of a group with an extension whose root is shorter than the group's | `h1store::Store::put` |
 
 The groups with an extension: `vehi` ([objects.md](objects.md),
-"Engine extension: vehi").
+"Engine extension: vehi"), and `bipd` (`0x314..0x364`), `hlmt`
+(`0xfc..0x13c`) and `jpt!` (`0xc8..0xe4`), which carry the numbers
+Halo 3's biped step reads ([h3-bipeds.md](../../rewrites/h3-bipeds.md),
+"The extension bytes").
 
 ### Display groups
 

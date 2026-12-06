@@ -1,6 +1,11 @@
 # Damage effects. Names: docs/formats/tags/tag-definitions.md (Weapons,
 # equipment, projectiles and damage).
-group jpt! 0xc8
+# jpt! 0xc8..0xe4 is an engine extension: the Halo 3 damage-effect fields
+# Halo 2's jpt! has no byte for, written by h3convert and read by sim_h3 for
+# a jpt! in Halo 3's format (docs/rewrites/h3-bipeds.md, "Shields and
+# damage"). Halo 3's forward and outward velocity, radius and exponent are
+# Halo 2's own fields at 0xb0..0xc4. A Halo 2 jpt! ends at 0xc8.
+group jpt! 0xe4 retail=0xc8
   0x0 f32[2] radius
   0x8 f32 cutoff_scale
   0xc flags32 flags bits=don_t_scale_damage_by_distance|area_damage_players_only
@@ -64,3 +69,10 @@ group jpt! 0xc8
   0xbc f32 outward_velocity
   0xc0 f32 outward_radius
   0xc4 f32 outward_exponent
+  0xc8 u32 extension_signature -- D engine extension: h2ex (tags::defs::EXTENSION_SIGNATURE) when the area below is present; a retail jpt! ends at 0xc8
+  0xcc flags32 h3_flags bits=does_not_hurt_owner|can_cause_headshots|pings_resistant_units|does_not_hurt_friends|does_not_ping_units|detonates_explosives|only_hurts_shields|causes_flaming_death|damage_indicators_always_point_down|skips_shields|only_hurts_one_infection_form|transfer_damage_always_uses_minimum|infection_form_pop|ignore_seat_scale_for_direct_damage|forces_hard_ping_if_body_damage|does_not_hurt_players|does_not_overcombine|enables_special_death|cannot_cause_betrayals|uses_old_emp_behavior|ignores_damage_resistance|force_special_kill_on_death|cause_magic_deceleration beside=category -- D engine extension: Halo 3 jpt! +0x14 (flags), the word Halo 2's unknown 0x14 is not
+  0xd0 f32 h3_stun beside=stun_time -- D engine extension: Halo 3 jpt! +0x34
+  0xd4 f32 h3_maximum_stun beside=stun_time -- D engine extension: Halo 3 jpt! +0x38
+  0xd8 string h3_custom_response_label beside=specific_damage -- D engine extension: Halo 3 jpt! +0x58
+  0xdc f32 h3_area_of_effect_spike_radius beside=area_of_effect_core_radius -- D engine extension: Halo 3 jpt! +0x70
+  0xe0 f32 h3_area_of_effect_spike_damage_bump beside=area_of_effect_core_radius -- D engine extension: Halo 3 jpt! +0x74

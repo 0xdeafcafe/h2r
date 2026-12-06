@@ -980,3 +980,68 @@ fn the_vehi_extension_is_past_every_retail_byte() {
     let again = encode(def, TagKey::new(FourCC(*b"vehi"), "v"), &back, Region::Metadata).unwrap();
     assert_eq!(again, t, "decode and encode again change nothing");
 }
+
+/// One group's Halo 3 engine extension (`bipd`, `hlmt`, `jpt!`): past the
+/// retail root, every field beside a retail field; a retail tag keeps its
+/// retail root and round-trips unchanged; a Halo 3 tag writes the whole
+/// root and reads the extension back; any other format that sets an
+/// extension field is refused.
+fn check_h3_extension(code: &[u8; 4], retail: u32, size: u32, retail_field: (&str, Val), extension_field: &str) {
+    let fc = FourCC(*code);
+    let def = Defs::builtin().group(fc).unwrap();
+    assert_eq!((def.retail, def.size), (Some(retail), size), "{fc:?}");
+    let sig = def.fields.iter().find(|f| f.name == EXTENSION_SIGNATURE_FIELD).unwrap();
+    assert_eq!(sig.offset, retail, "{fc:?}: the signature opens the area");
+    for f in def.fields.iter().filter(|f| f.offset > retail) {
+        if f.name == EXTENSION_SIGNATURE_FIELD {
+            continue;
+        }
+        let b = f.beside.as_deref().unwrap_or_else(|| panic!("{} has no display group", f.name));
+        assert!(def.field(b).unwrap().offset < retail, "{} beside {b}", f.name);
+    }
+    let (retail_name, retail_val) = retail_field;
+    let key = TagKey::new(fc, "t");
+    let mut r = default_record(def);
+    r.set(retail_name, retail_val.clone()).unwrap();
+    // A retail tag keeps the retail root and round-trips.
+    let t = encode(def, key.clone(), &r, Region::Metadata).unwrap();
+    let Body::Tree(tree) = &t.body else { panic!("a tree") };
+    assert_eq!(tree.nodes[0].size, retail, "{fc:?}: a retail tag keeps the retail root");
+    let back = decode(def, &t).unwrap();
+    assert_eq!(back, r);
+    assert_eq!(encode(def, key.clone(), &back, Region::Metadata).unwrap(), t);
+    // An extended one reads its extension.
+    r.set(extension_field, Val::Float(0.15)).unwrap();
+    let t = encode_as(def, key.clone(), &r, Region::Metadata, TagFormat::Halo3).unwrap();
+    let tree = t.tree().unwrap();
+    assert_eq!(tree.nodes[0].size, size, "{fc:?}: a Halo 3 tag has the whole root");
+    assert!(def.extension_present(TagFormat::Halo3, &tree.nodes[0].bytes));
+    let back = decode(def, &t).unwrap();
+    assert_eq!(back.at(extension_field), Some(&Val::Float(0.15)));
+    assert_eq!(back.at(retail_name), Some(&retail_val));
+    assert_eq!(back.at("extension_signature"), Some(&Val::Int(i64::from(EXTENSION_SIGNATURE))));
+    // Another format never carries it.
+    for format in [TagFormat::Halo2, TagFormat::Halo1] {
+        let e = encode_as(def, key.clone(), &r, Region::Metadata, format).unwrap_err();
+        assert_eq!(e.path, extension_field, "{format}: {e}");
+    }
+}
+
+/// `bipd`'s extension, `0x314..0x364` (docs/rewrites/h3-bipeds.md, "The
+/// extension bytes").
+#[test]
+fn the_bipd_extension_is_past_every_retail_byte() {
+    check_h3_extension(b"bipd", 0x314, 0x364, ("jump_velocity", Val::Float(0.75)), "gravity_scale");
+}
+
+/// `hlmt`'s damage extension, `0xfc..0x13c`.
+#[test]
+fn the_hlmt_extension_is_past_every_retail_byte() {
+    check_h3_extension(b"hlmt", 0xfc, 0x13c, ("animation_group", Val::Int(7)), "h3_maximum_vitality");
+}
+
+/// `jpt!`'s extension, `0xc8..0xe4`.
+#[test]
+fn the_jpt_extension_is_past_every_retail_byte() {
+    check_h3_extension(b"jpt!", 0xc8, 0xe4, ("cutoff_scale", Val::Float(0.75)), "h3_stun");
+}
