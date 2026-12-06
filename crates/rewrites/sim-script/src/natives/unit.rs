@@ -1,6 +1,6 @@
 //! Units, and the players that drive them: seats, the player input and
 //! action-test block, the training HUD flags (builtins at `0x2a3ce0`,
-//! `0x2a8ee0`..`0x2a9550`, `0x2aa7a0`, `0x2aa840`). Each body is checked
+//! `0x2a41a0`, `0x2a8ee0`..`0x2a9550`, `0x2aa7a0`, `0x2aa840`). Each body is checked
 //! against its evaluator's disassembly (`h2 disasm`).
 use super::object::{Access, Width, types};
 use super::{Body, Host, HostResult, NONE, Spec, VOID, answer, handle};
@@ -62,6 +62,7 @@ pub trait UnitHost {
 
 pub const SPECS: &[Spec] = &[
     Spec::new(0x002a_3ce0, "unit_in_vehicle", unit_in_vehicle as Body),
+    Spec::new(0x002a_41a0, "unit_set_seat", unit_set_seat),
     Spec::new(0x002a_8ee0, "player_enable_input", player_enable_input),
     Spec::new(0x002a_8f30, "player_disable_movement", player_disable_movement),
     Spec::new(0x002a_8fc0, "player_camera_control", player_camera_control),
@@ -204,6 +205,25 @@ fn unit_in_vehicle(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
         return Ok(Cell(0));
     }
     Ok(answer(h.unit_seat(unit)? != 0xffff))
+}
+
+/// The unit body's signed offset word (`+0x33e`) to the record whose `+0x2c`
+/// long `unit_set_seat` stores.
+const SEAT_RECORD: u32 = 0x33e;
+const SEAT_MODE: u32 = 0x2c;
+
+/// `0x002a41a0` (`unit_set_seat`): unless the unit is none, its unchecked
+/// body's `movsx edx,word [ecx+0x33e]`, then `mov [edx+ecx+0x2c],eax` with
+/// the string id cell. Answers void.
+fn unit_set_seat(h: &mut dyn Host, args: &[Cell]) -> HostResult<Cell> {
+    let unit = handle(args, 0);
+    if unit == NONE {
+        return Ok(VOID);
+    }
+    let offset = h.body_read(unit, Access::Unchecked, SEAT_RECORD, Width::Short)?.unwrap_or(0);
+    let at = (offset as u16 as i16 as i32 as u32).wrapping_add(SEAT_MODE);
+    h.body_write(unit, Access::Unchecked, at, Width::Long, args[1].0)?;
+    Ok(VOID)
 }
 
 /// `0x002a8ee0` (`player_enable_input`): the disabled byte is 1 when the

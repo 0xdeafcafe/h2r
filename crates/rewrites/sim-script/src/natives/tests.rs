@@ -487,6 +487,18 @@ impl world::WorldHost for Mock {
         self.note(format!("training {id}"));
         Ok(())
     }
+    fn set_hud_shown(&mut self, shown: u8) -> HostResult<()> {
+        self.note(format!("hud shown {shown}"));
+        Ok(())
+    }
+    fn set_help_text_shown(&mut self, shown: u8) -> HostResult<()> {
+        self.note(format!("help shown {shown}"));
+        Ok(())
+    }
+    fn set_player_effect_translation(&mut self, translation: [u32; 3]) -> HostResult<()> {
+        self.note(format!("translation {:?}", translation.map(f32::from_bits)));
+        Ok(())
+    }
     fn set_player_effect_rotation(&mut self, rotation: [u32; 3]) -> HostResult<()> {
         self.note(format!("rotation {:?}", rotation.map(f32::from_bits)));
         Ok(())
@@ -732,6 +744,37 @@ fn unit_in_vehicle_is_the_seat_word() {
     m.seat = 2;
     assert_eq!(call(&mut m, 0x002a_3ce0, &[4]), 1);
     assert_eq!(call(&mut m, 0x002a_3ce0, &[NONE]), 0);
+}
+
+#[test]
+fn unit_set_seat_stores_past_the_bodys_signed_offset() {
+    let mut m = Mock::default();
+    assert_eq!(call(&mut m, 0x002a_41a0, &[NONE, 0x1234]), 0);
+    assert!(m.body.is_empty(), "a none unit is skipped");
+    // The offset short `+0x33e` is bits 16..32 of the word at `+0x33c`.
+    m.body.insert((5, 0x33c), 0x0100_0000);
+    call(&mut m, 0x002a_41a0, &[5, 0x0400_0042]);
+    assert_eq!(m.body[&(5, 0x12c)], 0x0400_0042, "+0x100 then +0x2c");
+    m.body.insert((5, 0x33c), 0xfff0_0000);
+    call(&mut m, 0x002a_41a0, &[5, 7]);
+    assert_eq!(m.body[&(5, 0x1c)], 7, "-0x10 is sign-extended");
+}
+
+#[test]
+fn show_hud_and_its_help_text_store_and_answer_the_byte() {
+    let mut m = Mock::default();
+    assert_eq!(call(&mut m, 0x002a_a5e0, &[0x101]), 1);
+    assert_eq!(call(&mut m, 0x002a_a5e0, &[0x100]), 0);
+    assert_eq!(call(&mut m, 0x002a_a640, &[1]), 1);
+    assert_eq!(call(&mut m, 0x002a_a640, &[0]), 0);
+    assert_eq!(m.log, ["hud shown 1", "hud shown 0", "help shown 1", "help shown 0"]);
+}
+
+#[test]
+fn player_effect_translation_stores_the_reals_as_they_are() {
+    let mut m = Mock::default();
+    call(&mut m, 0x002a_ac10, &[0.5f32.to_bits(), (-2.0f32).to_bits(), 90.0f32.to_bits()]);
+    assert_eq!(m.log, ["translation [0.5, -2.0, 90.0]"]);
 }
 
 #[test]
