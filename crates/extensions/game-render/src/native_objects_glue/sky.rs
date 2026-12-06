@@ -34,6 +34,10 @@ pub(super) struct Section {
     /// guest's `0x0003e380` that would load it does not run.
     node_map: Vec<u8>,
     parts: Vec<(u8, u32, u8)>,
+    /// The section's parts whose material is a stored Halo 3 shader: they
+    /// draw through the family's sky stage (`native_render::h3::objects::
+    /// SkyStage`; docs/tools/h3/objects.md, "The sky"), not layer 15.
+    h3: Vec<u8>,
 }
 
 pub(super) fn model_ids(opened: &Opened) -> HashSet<TagId> {
@@ -60,14 +64,22 @@ pub(super) fn unfogged_model_ids(opened: &Opened) -> HashSet<TagId> {
 /// The prefix of every tag imported from Halo 1 (`h1store::key::PREFIX`).
 const HALO1_PREFIX: &str = "halo1\\";
 
+/// The prefix of every tag imported from Halo 3.
+const HALO3_PREFIX: &str = "halo3\\";
+
 /// Whether the `sky ` tag named `name` is a Halo 1 sky: imported under
 /// `halo1\` (docs/graphics/retire-d3d-r5.md, "The sky and the fog").
 /// Halo 1 draws its outdoor fog on the level's surfaces only, never over
 /// the sky (Blood Gulch's blue dome under its 0.4 peach fog stays blue);
 /// Halo 2's fog screen pass fogs every pixel at the clear depth, the sky
 /// included, at the fog's maximum density.
+///
+/// A sky imported from Halo 3 is left unfogged too: Halo 3 draws its sky
+/// under the sky material's own atmosphere setting or none
+/// (docs/tools/h3/objects.md, "The sky's atmosphere"), never the level's.
 fn halo1_sky(name: Option<&str>) -> bool {
-    name.and_then(|n| n.get(..HALO1_PREFIX.len())).is_some_and(|p| p.eq_ignore_ascii_case(HALO1_PREFIX))
+    let prefixed = |prefix: &str| name.and_then(|n| n.get(..prefix.len())).is_some_and(|p| p.eq_ignore_ascii_case(prefix));
+    prefixed(HALO1_PREFIX) || prefixed(HALO3_PREFIX)
 }
 
 /// The one part kind `0x0004c690` draws: transparent. It skips kinds 0, 5
@@ -86,9 +98,10 @@ fn sky_part(p: &tags::geometry::Part) -> bool {
 }
 
 pub(super) fn load(opened: &mut Opened, mode: TagId, device: &wgpu::Device, queue: &wgpu::Queue,
-    lit: &mut Option<LitObjects>) -> Result<Vec<Section>, String> {
-    let (cpu, _, geo) = load_model(opened, mode).map_err(|e| e.to_string())?;
+    lit: &mut Option<LitObjects>, h3: &mut Option<native_render::h3::objects::H3Objects>) -> Result<Vec<Section>, String> {
+    let (mut cpu, _, geo) = load_model(opened, mode).map_err(|e| e.to_string())?;
     let mut sections = Vec::new();
+    let mut drawn_h3 = HashSet::new();
     for region in &geo.regions {
         let Some(section) = region.permutations.first().and_then(|p| p.lod_sections[4]) else { continue };
         let loaded = geo.sections.get(section).ok_or("sky section outside model")?;
@@ -98,21 +111,32 @@ pub(super) fn load(opened: &mut Opened, mode: TagId, device: &wgpu::Device, queu
             if !sky_part(p) { continue; }
             let shader = geo.materials.get(usize::from(p.material)).ok_or("sky part material")?.shader.id;
             if shader == TagId::NULL { continue; }
+            // A stored Halo 3 shader's part is the family's ([`Section::h3`]).
+            if is_family(&opened.lib, shader) { continue; }
             let material = opened.lib.material(shader, None).map_err(|e| e.to_string())?;
             let Some(layer) = material.layers.iter().find(|l| l.lod == 0 && l.layer == usize::from(LAYER)) else { continue };
             parts.push((u8::try_from(i).map_err(|_| "sky part index")?, shader.0,
                 u8::try_from(layer.passes.len()).map_err(|_| "sky pass count")?));
         }
-        if !parts.is_empty() {
-            sections.push(Section {
-                index: u16::try_from(section).map_err(|_| "sky section index")?,
-                node_map: loaded.node_map.clone(),
-                parts,
-            });
+        let index = u16::try_from(section).map_err(|_| "sky section index")?;
+        let h3_parts: Vec<u8> = cpu.h3.iter().filter(|p| p.section == index).map(|p| p.part).collect();
+        drawn_h3.extend(h3_parts.iter().map(|&p| (index, p)));
+        if !parts.is_empty() || !h3_parts.is_empty() {
+            sections.push(Section { index, node_map: loaded.node_map.clone(), parts, h3: h3_parts });
+        }
+    }
+    // The Halo 3 parts of the sections drawn, uploaded to the family's
+    // object pass under the sky model's id.
+    cpu.h3.retain(|p| drawn_h3.contains(&(p.section, p.part)));
+    if !cpu.h3.is_empty() {
+        if let Err(why) = upload_h3(h3, device, queue, mode, std::mem::take(&mut cpu.h3)) {
+            logging::warn!(target: "native_objects", "sky model {:#010x}: its halo 3 parts draw nothing: {why}", mode.0);
+            for s in &mut sections { s.h3.clear(); }
+            sections.retain(|s| !s.parts.is_empty());
         }
     }
     let models = lit.get_or_insert_with(|| LitObjects::new(device));
-    if sections.is_empty() {
+    if sections.iter().all(|s| s.parts.is_empty()) {
         // `0x0004c690` walks the same parts and draws none of them.
         logging::info!(
             target: "native_objects", "sky model {:#010x} has no part with a layer-15 pass; it draws nothing, as on the Xbox",
@@ -207,16 +231,22 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
     // layer-15 pass (the mask bit tested at `0x0004c88a`), so a sky with
     // none draws nothing there either: the frame keeps its clear behind
     // it. The load said so once ([`load`]).
-    if sections.is_empty() {
+    let reader = crate::native_world_glue::ReadMemory(mem);
+    if sections.iter().any(|s| !s.h3.is_empty()) {
+        match mirror {
+            None => draw_h3(&models, mem, mode, sections, builder),
+            Some(_) => { render_bridge::gap::once("one_frame: the ocean's reflection leaves out the sky's halo 3 parts"); }
+        }
+    }
+    if sections.iter().all(|s| s.parts.is_empty()) {
         render_bridge::native_sky::step("no_layer_15_part");
         return;
     }
-    let reader = crate::native_world_glue::ReadMemory(mem);
     let index = builder.push_layer(LayerPass {
         layer: LAYER, stencil_off: false, texaccum: false, items: 0..0, remainder: 0, inputs,
     }).expect("one_frame: sky material pass");
     let mut slot = 0;
-    for section in sections {
+    for section in sections.iter().filter(|s| !s.parts.is_empty()) {
         let rows = match sky_rows::rows_of(&reader, u32::from(section.index), || Ok(section.node_map.clone())) {
             Ok(rows) => rows,
             Err(why) => {
@@ -291,6 +321,42 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
     }
 }
 
+/// The sky's Halo 3 parts as the family's sky stage
+/// (`native_render::h3::objects::SkyStage`), in the view's late slot where
+/// the layer-15 parts draw: each section's rows as its palette, and the
+/// probe at the sky's origin (its first node), which lights a part with no
+/// vertex colour.
+fn draw_h3(models: &Models, mem: &dyn GuestMemory, mode: TagId, sections: &[Section], builder: &mut SceneBuilder) {
+    let reader = crate::native_world_glue::ReadMemory(mem);
+    let mut draws = Vec::new();
+    for section in sections.iter().filter(|s| !s.h3.is_empty()) {
+        let rows = match sky_rows::rows_of(&reader, u32::from(section.index), || Ok(section.node_map.clone())) {
+            Ok(rows) => rows,
+            Err(why) => {
+                render_bridge::gap::once(format_args!("one_frame: sky section {} pose: {why}", section.index));
+                return;
+            }
+        };
+        let origin = match rows.get(..3) {
+            Some([a, b, c]) => [a[3], b[3], c[3]],
+            _ => [0.0; 3],
+        };
+        let probe = native_render::h3::objects::probe_at(origin);
+        for &part in &section.h3 {
+            draws.push(native_render::h3::objects::Draw { key: (mode.0, section.index, part), palette: rows.clone(), probe });
+        }
+    }
+    if draws.is_empty() {
+        return;
+    }
+    let (_, view) = builder.open().expect("one_frame: sky view");
+    render_bridge::native_sky::step("h3_pushed");
+    native_render::stage::frame_builder().push(native_render::stage::FrameOp::Stage {
+        slot: frame_types::SlotAt { slot: frame_types::Slot::AfterLights, view: view.key.view },
+        stage: Box::new(native_render::h3::objects::SkyStage { objects: models.h3.clone(), draws }),
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -328,15 +394,15 @@ mod tests {
         assert!(!opaque.w_clamp, "the opaque pass clips");
     }
 
-    /// A sky imported from Halo 1 (`halo1\`, any case) draws after the
-    /// atmosphere's fog; Halo 2's skies, Halo 3's imports and a stripped
-    /// name keep Halo 2's order under it.
+    /// A sky imported from Halo 1 or Halo 3 (`halo1\`, `halo3\`, any
+    /// case) draws after the atmosphere's fog; Halo 2's skies and a
+    /// stripped name keep Halo 2's order under it.
     #[test]
-    fn only_a_halo1_sky_is_left_unfogged() {
+    fn only_an_imported_sky_is_left_unfogged() {
         assert!(halo1_sky(Some(r"halo1\levels\test\bloodgulch\bloodgulch")));
         assert!(halo1_sky(Some(r"Halo1\levels\a30\a30")));
         assert!(!halo1_sky(Some(r"scenarios\skies\multi\halo\coagulation\coagulation")));
-        assert!(!halo1_sky(Some(r"halo3\levels\guardian\guardian")));
+        assert!(halo1_sky(Some(r"halo3\levels\multi\guardian\sky\guardian")), "halo 3 draws its sky under its own atmosphere");
         assert!(!halo1_sky(Some("halo1")));
         assert!(!halo1_sky(None));
     }

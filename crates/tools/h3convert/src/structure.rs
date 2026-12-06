@@ -378,10 +378,18 @@ pub(crate) fn resource_of(zone: &Zone, owner: H3Id, datum: u32, what: &str) -> R
 }
 
 /// Counts each stream a structure mesh names that the conversion leaves
-/// out ([`geometry::Mesh::left_out`]) into [`Converted::left_out`].
+/// out ([`geometry::Mesh::left_out`], and a vertex colour: the structure's
+/// sections have no colour stream) into [`Converted::left_out`].
 fn structure_streams(m: &geometry::Mesh, left_out: &mut BTreeMap<String, usize>) {
     for w in &m.left_out {
         *left_out.entry(w.clone()).or_default() += 1;
+    }
+    if !m.colours.is_empty() {
+        let w = format!(
+            "per-vertex colour (declaration {}): the structure's sections have no colour stream; not carried",
+            geometry::DECL_VERTEX_COLOR
+        );
+        *left_out.entry(w).or_default() += 1;
     }
 }
 
