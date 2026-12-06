@@ -172,7 +172,7 @@ suggestions:
 
 | Decision | Owner direction |
 |---|---|
-| 1. Composition | Use the clay pass as edit input and measure adherence. Consider a depth-conditioned provider only if median adherence is below 0.6 on a frozen, owner-labelled fixture set. Include failed alignments and scoreless returned paintings as zero for this decision. Report samples and local false matches alongside the median. |
+| 1. Composition | Use the clay pass as edit input and measure adherence. Add a depth-conditioned provider when, on a frozen set of held-out paintings the owner has labelled by `(brush ID, role)`, more than 5 % of the regions that pass the local check carry a wrong brush-role match, or any one of them puts a wall's material on a floor or a floor's on a wall. Failed alignments and scoreless returned paintings count as wrong. Report the median adherence beside the count; it does not decide. |
 | 2. Choice | One key sets mood and default materials. Other views override only the qualified regions they see. |
 | 3. No approved card | Require explicit `unbriefed: true` and label the board. The Bungie-era Halo 1–3 reference restriction still applies. |
 | 4. Cost | Codex by default, 3 views × 3 paintings. More than nine requires confirmation. Only explicit OpenAI runs use the USD set threshold and monthly spend ledger. |
