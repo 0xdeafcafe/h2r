@@ -16,6 +16,7 @@
 //! | [`stun`] | the `biped_stun` task's count and its damping of the ground change, a player's hit stun |
 //! | [`impulse`] | the impulse a hit gives: the gates, the scale, the vector and flags the physics queue takes |
 //! | [`dash`] | the melee dash's start, speed, tick budget, end test and end limit (the tracker and steering are a named gap) |
+//! | [`grenade`] | the four grenade slots (docs/rewrites/h3-weapons.md, slice 6): the cycle, pickup, throw, release, drop and loadout, and the grenade step registered |
 //! | [`weapon`] | the weapon system (docs/rewrites/h3-weapons.md): the trigger loop, the charge, the type-7 heat latch, and the weapon step registered |
 //!
 //! Float rules are `sim-core`'s: `clippy.toml` bans `mul_add`, except in
@@ -29,6 +30,7 @@ pub mod dash;
 pub mod ground;
 pub mod impulse;
 pub mod damage;
+pub mod grenade;
 pub mod lookup;
 pub mod report;
 pub mod seam;

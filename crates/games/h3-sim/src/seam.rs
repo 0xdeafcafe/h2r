@@ -8,6 +8,7 @@ use std::sync::Arc;
 use crate::damage::Halo3Damage;
 
 use sim_objects::damage_steps::{self, DamageSteps};
+use sim_objects::grenade_steps::{self, GrenadeSteps};
 use sim_objects::weapon_steps::{self, WeaponSteps};
 use sim_objects::movement::{Kind, MovementModel};
 use sim_objects::steps::{self, MovementStep, MovementSteps, Step, StepHost};
@@ -63,7 +64,8 @@ impl MovementStep for Halo3Movement {
 /// Registers Halo 3's movement, damage and weapons in the process's
 /// registries ([`sim_objects::steps::register`],
 /// [`sim_objects::damage_steps::register`],
-/// [`sim_objects::weapon_steps::register`]).
+/// [`sim_objects::weapon_steps::register`],
+/// [`sim_objects::grenade_steps::register`]).
 pub fn register() {
     // The store the step holds in the world (`sim_objects::steps`: the
     // process holds it, the world saves and hashes it through a proxy).
@@ -72,6 +74,7 @@ pub fn register() {
     steps::register(Arc::new(Halo3Movement));
     damage_steps::register(Arc::new(Halo3Damage));
     weapon_steps::register(Arc::new(crate::weapon::Halo3Weapon));
+    grenade_steps::register(Arc::new(crate::grenade::Halo3Grenade));
 }
 
 /// Registers Halo 3's movement in a registry the host holds.
@@ -87,4 +90,9 @@ pub fn register_damage_in(steps: &mut DamageSteps) {
 /// Registers Halo 3's weapons in a registry the host holds.
 pub fn register_weapons_in(steps: &mut WeaponSteps) {
     steps.register(Arc::new(crate::weapon::Halo3Weapon));
+}
+
+/// Registers Halo 3's grenades in a registry the host holds.
+pub fn register_grenades_in(steps: &mut GrenadeSteps) {
+    steps.register(Arc::new(crate::grenade::Halo3Grenade));
 }

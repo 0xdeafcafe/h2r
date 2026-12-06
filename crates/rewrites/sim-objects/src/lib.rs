@@ -34,6 +34,7 @@ pub mod functions;
 pub mod h1;
 pub mod steps;
 pub mod weapon_steps;
+pub mod grenade_steps;
 pub mod heap;
 pub mod item;
 pub mod kind_part;

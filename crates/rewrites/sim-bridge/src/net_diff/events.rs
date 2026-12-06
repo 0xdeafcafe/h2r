@@ -900,7 +900,9 @@ fn the_events_with_no_payload_match_the_lifted_ones() {
     }
 }
 
-// 14: grenade throw starts.
+// 14: grenade throw starts. No differential test: the slot is two bits for every
+// match (docs/rewrites/h3-weapons.md, choice 6) where the lifted `0x9f1f0` sends one;
+// `sim-net`'s own tests cover the widened field.
 
 fn gen_word(rng: &mut Rng) -> i16 {
     val(rng, 0, 8) as i16
@@ -912,38 +914,6 @@ fn write_word(ram: &mut FlatMemory, e: &i16) {
 
 fn read_word(ram: &mut FlatMemory) -> i16 {
     ru16(ram, 0)
-}
-
-#[test]
-fn the_grenade_start_encode_matches_the_lifted_one() {
-    let logged = encode_diff(0x9f1f0, 0x6b02_c8e5_1a79_d34f, gen_word, write_word, |e, _, w| {
-        events::encode_grenade_start(&events::GrenadeStart { w0: *e }, w);
-        Ok(())
-    });
-    assert!(Image::get().is_none() || logged > 20, "{logged}");
-}
-
-#[test]
-fn the_grenade_start_decode_matches_the_lifted_one() {
-    let (good, _) = decode_diff(
-        0x9f240,
-        0xd9a4_7e13_b6c0_5f82,
-        gen_word,
-        write_word,
-        read_word,
-        |e, _, w| {
-            events::encode_grenade_start(&events::GrenadeStart { w0: *e }, w);
-            Ok(())
-        },
-        |e, _, r| {
-            let mut out = events::GrenadeStart { w0: *e };
-            let d = events::decode_grenade_start(&mut out, r);
-            *e = out.w0;
-            d
-        },
-        |a, b| a == b,
-    );
-    assert!(Image::get().is_none() || good > 100, "{good}");
 }
 
 // 15: melee starts.
@@ -1112,43 +1082,8 @@ fn the_vehicle_trick_decode_matches_the_lifted_one() {
     assert!(Image::get().is_none() || good > 100, "{good}");
 }
 
-// 22: grenade release.
-
-fn gen_release(rng: &mut Rng) -> events::GrenadeRelease {
-    events::GrenadeRelease { w0: val(rng, 0, 2) as i16, pos: pos(rng), dir: unit(rng) }
-}
-
-fn write_release(ram: &mut FlatMemory, e: &events::GrenadeRelease) {
-    pw(ram, 0, &e.w0.to_le_bytes());
-    pf3(ram, 4, e.pos);
-    pf3(ram, 0x10, e.dir);
-}
-
-fn read_release(ram: &mut FlatMemory) -> events::GrenadeRelease {
-    events::GrenadeRelease { w0: ru16(ram, 0), pos: rf3(ram, 4), dir: rf3(ram, 0x10) }
-}
-
-#[test]
-fn the_grenade_release_encode_matches_the_lifted_one() {
-    let logged =
-        encode_diff(0x9f3a0, 0x6c45_e9b0_a317_d28f, gen_release, write_release, events::encode_grenade_release);
-    assert!(Image::get().is_none() || logged > 20, "{logged}");
-}
-
-#[test]
-fn the_grenade_release_decode_matches_the_lifted_one() {
-    let (good, _) = decode_diff(
-        0x9f410,
-        0xf5b8_1d63_2e0a_97c4,
-        gen_release,
-        write_release,
-        read_release,
-        events::encode_grenade_release,
-        events::decode_grenade_release,
-        |a, b| same_with_dirs!(a, b, dir) == *b,
-    );
-    assert!(Image::get().is_none() || good > 100, "{good}");
-}
+// 22: grenade release. No differential test: the slot is widened as event 14's is
+// (`0x9f3a0` sends one bit); `sim-net`'s own tests cover it.
 
 // 23: melee damage.
 
