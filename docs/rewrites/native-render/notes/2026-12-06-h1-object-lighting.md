@@ -130,3 +130,26 @@ Expected record on Blood Gulch's Warthog with `b` read from
 (`light/tests.rs`, `halo1_builds_halo_1s_record_at_half_range`). A
 half-page texel in full sun (`b = 0.5`) gives ambient 0.215 and primary
 0.5.
+
+### The sampled light on Blood Gulch (no blue)
+
+Live, the Warthog's `ray[].light` was `(0.5176, 0.5098, 0.0)`: R5G6B5
+`0x8400`, Halo 1's yellow checker (`0xffe0`) halved. Halo 1's Blood Gulch
+pages hold the checker between charts (`0xffe0` and `0xf800` in equal
+counts on every page, read from the disc); the converter copies chart
+rectangles with it, so converted pages carry `0x8400` and `0x8000` (pages
+2, 6, 13, 19, 22, 29 of the 30, read from the converted level's image).
+
+The decode is right (`0x840e` decodes to `0x848273`). The texel was the
+wrong one: the lock (`0x0001d2f0`) sets flags 1 or `0x10`, never 8
+(`0x0001d375`), and `0x00136140` deswizzles only under flag 8
+(`0x00136257`), so Halo 2 reads a locked page row by row while the page is
+swizzled (retail's P8 pages too, flags `0x1209`). On a retail page that is
+another texel of the same cluster's page; on a converted page, about 40 %
+black and part checker, it is often black or no blue. Halo 1's sampler
+(`0x12150`) reads the texel at the coordinates, so on a marked level the
+lock keeps flag 8 (`sim_lightmap::sample::texture`, tests
+`a_converted_halo_1_page_reads_the_texel_at_its_coordinates` and
+`a_retail_level_reads_a_locked_page_row_by_row`, which yields exactly the
+live `0x848200`).
+
