@@ -181,8 +181,16 @@ fn put_f32(node: &mut Node, at: usize, v: f32) {
 /// Copies the globals sheet's sounds, grenades and falling damage over the
 /// build's globals `build` (module docs).
 pub fn copy_globals(build: &mut Tree, sheet: &Tree, has: &mut Has<'_>, out: &mut Copied) {
+    copy_globals_from(build, [Some(sheet); 3], has, out);
+}
+
+/// As [`copy_globals`], each part from its own sheet: the water sounds,
+/// the grenades and the falling damage, in that order. A part with no
+/// sheet stays the build's own.
+pub fn copy_globals_from(build: &mut Tree, sheets: [Option<&Tree>; 3], has: &mut Has<'_>, out: &mut Copied) {
+    let [water, grenades, falling] = sheets;
     // Entering and leaving water.
-    if let Some(c) = child(sheet, 0, s::SOUNDS as u32) {
+    if let Some((sheet, c)) = water.and_then(|t| Some((t, child(t, 0, s::SOUNDS as u32)?))) {
         let mut node = sheet.nodes[c].clone();
         for i in 0..node.count as usize {
             let at = i * s::SOUND_SIZE;
@@ -193,7 +201,10 @@ pub fn copy_globals(build: &mut Tree, sheet: &Tree, has: &mut Has<'_>, out: &mut
         set_child(build, 0, s::SOUNDS as u32, node);
     }
     // The grenade rows, element for element.
-    if let (Some(b), Some(c)) = (child(build, 0, GRENADES as u32), child(sheet, 0, GRENADES as u32)) {
+    if let (Some(b), Some((sheet, c))) = (
+        child(build, 0, GRENADES as u32),
+        grenades.and_then(|t| Some((t, child(t, 0, GRENADES as u32)?))),
+    ) {
         let mut node = build.nodes[b].clone();
         let from = &sheet.nodes[c];
         let n = node.count.min(from.count) as usize;
@@ -216,7 +227,10 @@ pub fn copy_globals(build: &mut Tree, sheet: &Tree, has: &mut Has<'_>, out: &mut
         set_child(build, 0, GRENADES as u32, node);
     }
     // Falling damage.
-    if let (Some(b), Some(c)) = (child(build, 0, s::FALLING as u32), child(sheet, 0, s::FALLING as u32)) {
+    if let (Some(b), Some((sheet, c))) = (
+        child(build, 0, s::FALLING as u32),
+        falling.and_then(|t| Some((t, child(t, 0, s::FALLING as u32)?))),
+    ) {
         let mut node = build.nodes[b].clone();
         let from = &sheet.nodes[c];
         for at in s::FALLING_DAMAGE {

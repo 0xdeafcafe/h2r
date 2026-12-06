@@ -884,3 +884,6 @@ pub fn error_count(store: &Store) -> usize {
 #[cfg(test)]
 #[path = "h3_store_import_tests.rs"]
 mod tests;
+
+#[path = "h3_import_package.rs"]
+pub mod package;

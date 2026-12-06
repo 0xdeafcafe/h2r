@@ -1,14 +1,68 @@
 # h2 ark
 
-Status: Partly built. Detection (`cmd_ark::scan`) is built; the `h2 ark` command and its TUI are not built.
-Code: `crates/apps/cmd-ark/src/lib.rs` (`scan`, `Scan::fingerprint`). Tests: `crates/apps/cmd-ark/src/tests.rs`.
-Switch: none.
+Status: Built. Detection, the full-screen picker and the installs; the Halo 3 install has no converter yet.
+Code: `crates/apps/cmd-ark/src/lib.rs` (`scan`, `Scan::fingerprint`), `run.rs` (flags, `Installer`), `ui.rs` (the screen); the installs in `crates/apps/cli/src/ark_cmd.rs`. Tests: `crates/apps/cmd-ark/src/tests.rs`, `ui_tests.rs`.
+Switch: `H2_DISC` names the default folder.
 
-`h2 ark` imports what is in the disc folder. `scan(dir)` lists every source in
+`h2 ark` installs what is in the disc folder. `scan(dir)` lists every source in
 `dir` and its immediate subfolders by contents, never by file name, so a disc
 renamed `halo3.iso` is still the Halo 1 disc. `Scan::fingerprint()` hashes each
 source's kind, path, size and mtime (FNV-1a, stable across runs), so `h2 play`
 can ask only when the folder changed.
+
+## Command
+
+`h2 ark [--disc DIR] [--list] [--yes] [--only GROUPS]`
+
+| Flag | Meaning |
+|---|---|
+| `--disc DIR` | The folder to scan. Default: the folder of `H2_DISC` (the path itself when it is a folder), else the repo's `disc/` |
+| `--list` | Print what was found and each source's status; no screen |
+| `--yes` | Install every supported source that is new or stale; no screen |
+| `--only a,b` | Install only these groups that the folder holds; no screen. Groups: `halo1` (Xbox, PC, CE), `halo1-xbox`, `halo1-pc`, `ce`, `halo2` (disc, Map Pack, DLC), `mappack`, `dlc`, `halo3` |
+
+With stdout not a terminal, `--list` is implied unless `--yes` or `--only` is
+given. Without a flag, on a terminal, the picker opens.
+
+## The screen
+
+A Halo 2 block-letter banner with a ring arc, then one section per game
+(Halo 1, Halo 2, Halo 3), each with its own two-line mark. Rows:
+
+| Row | Shown as |
+|---|---|
+| Halo 2 disc, Map Pack, h2x DLC | automatic; `✓ installed` when up to date. Enter installs the ones not up to date |
+| Halo 1 Xbox disc, Halo PC levels, Custom Edition maps, Halo 3 disc | a checkbox, the size, the map count and `new`, `stale` or `up to date`. New and stale rows start ticked |
+| Halo 2 Vista maps | `not supported yet`, never ticked |
+| Unknown files | dimmed at the bottom, with the reason |
+
+| Key | Action |
+|---|---|
+| up, down (`k`, `j`) | Move over the checkbox rows |
+| space | Toggle the row |
+| `a` | Tick all checkbox rows; again, clear all |
+| enter | Install what is ticked |
+| `q`, esc | Quit |
+
+While installing, the screen shows a gauge per picked item and a log pane; keys
+do nothing until the run ends, then any key quits. A gauge fills on the
+installer's `Progress` events, and a converter that reports none jumps to full
+when the item is done.
+
+`ui::render` is a pure function of `ui::State`; `State::key` and
+`State::apply` are the only changes, and the tests draw it on ratatui's
+`TestBackend`.
+
+## Installs
+
+`cmd_ark::Installer` (`state`, `install`) is what the `h2` crate implements
+(`ark_cmd.rs`), because the installs link the disc readers. `ark_cmd::opts_for`
+maps the picks to `package_prepare::Opts`: Halo 1 Xbox, PC and CE run the Halo 1
+import (`halo1`), the Map Pack runs the Map Pack install (`map_pack`), and the
+Halo 2 disc runs the store extract first. Status comes from a dry run of each
+converter (`package_prepare::look`): converted and unchanged is `up to date`,
+converted and changed is `stale`, otherwise `new`. A pick with no converter
+(Halo 3, the h2x DLC) is reported as not installed yet.
 
 ## How it works
 

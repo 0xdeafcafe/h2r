@@ -173,7 +173,7 @@ fn level(case: &str) -> (&'static str, &'static str) {
 /// as the game's level backend does on open, under the checkout's sandbox
 /// files. A level the store lacks is an error naming the import.
 fn open_level(data: &Path, stem: &str, sandbox: &str) -> Result<map::Map<Cursor<Vec<u8>>>> {
-    use workspace::level_sandbox::{NATIVE, build_file, level_ref, target_of};
+    use workspace::level_sandbox::{build_file, level_ref, target_of};
     use workspace::sandbox::{checkout_dirs, read_dirs, resolve_in};
     let root = data.join("tags");
     ensure!(
@@ -184,11 +184,7 @@ fn open_level(data: &Path, stem: &str, sandbox: &str) -> Result<map::Map<Cursor<
     let dirs = checkout_dirs(&std::env::current_dir()?).context("no content/core/sandboxes above here")?;
     let set = resolve_in(read_dirs(&dirs).map_err(anyhow::Error::msg)?, &root).map_err(anyhow::Error::msg)?;
     let level = level_ref(&root, stem).map_err(anyhow::Error::msg)?;
-    let target = if sandbox == NATIVE {
-        target_of(sandbox, &level, &set).map_err(anyhow::Error::msg)?
-    } else {
-        sandbox.to_owned()
-    };
+    let target = target_of(sandbox, &level, &set).map_err(anyhow::Error::msg)?;
     let built = build_file(&root, &set, &level, &target).map_err(anyhow::Error::msg)?;
     Ok(map::Map::from_reader(Cursor::new(built.bytes))?)
 }

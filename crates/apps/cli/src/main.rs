@@ -67,6 +67,8 @@ use cmd_h1::h1_cmd;
 use cmd_dev::parity;
 #[cfg(feature = "desktop")]
 use cmd_h1::h1_import;
+#[cfg(feature = "desktop")]
+use cmd_h1::h3_store_import;
 use cmd_host::host_cmd;
 #[cfg(all(unix, feature = "desktop"))]
 use cmd_dev::lab;
@@ -100,6 +102,7 @@ mod maps;
 #[cfg(feature = "desktop")]
 mod firefight_kits;
 #[cfg(feature = "desktop")]
+mod ark_cmd;
 mod package_prepare;
 #[cfg(feature = "desktop")]
 use cmd_dev::store_prepare;
@@ -248,9 +251,12 @@ const USAGE: &str = "usage: h2 <command> [disc]
   import-mappack <iso> [--data DIR]
                           install the Multiplayer Map Pack disc's maps into the
                           emulated hard disk (docs/formats/content/map-pack.md)
-  package prepare [--disc ISO] [--data DIR] [--force] [--no-halo1] [--no-mappack]
-                          run the packages' convert items (the Halo 1 and Map Pack
-                          discs beside the game disc), as h2 play, run and serve do
+  ark [--disc DIR] [--list] [--yes] [--only halo1,halo3]
+                          install what the disc folder holds, from a full-screen
+                          picker, or without one (docs/apps/cli/ark.md)
+  package prepare [--disc ISO] [--data DIR] [--force] [--no-halo1] [--no-halo3] [--no-mappack]
+                          run the packages' convert items (the Halo 1, Halo 3 and Map
+                          Pack discs beside the game disc), as h2 play, run and serve do
                           before they boot (docs/apps/studio/studio-redesign.md)
   movies <iso> [--out DIR] [--ffmpeg PATH] [--force]
                           convert the Bink movies to MP4 with your own ffmpeg
@@ -473,6 +479,9 @@ fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Resul
     }
     if cmd == "import-mappack" {
         return mappack_cmd::run(args.collect());
+    }
+    if cmd == "ark" {
+        return ark_cmd::run(args.collect());
     }
     // The other `package` commands run in h2-tools (tools::forwards).
     if cmd == "package" {

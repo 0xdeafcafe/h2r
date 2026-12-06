@@ -31,15 +31,15 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         "ai.generate",
-        "Start a job on a provider and answer with its id at once. `inputs` are files with their origin (generated, user, disc) and media (pixels, audio, other); disc pixels may go to a cloud provider, other disc files and a cloned voice (`voice_clone`) never do (ai.disc_upload). A repeat of an earlier request is a cache hit that costs nothing. Over the provider's monthly cap it fails with ai.over_budget unless `confirm`",
-        r#"{"kind":"image|speech|sfx|model|upscale|remesh","provider":"string","prompt":"string","model?":"string","params?":"object","inputs?":"[{path,origin?,media?}]","seed?":"integer","parent?":"integer","voice_clone?":"boolean","confirm?":"boolean"}"#,
+        "Start a job on a provider and answer with its id at once. `inputs` are files with their origin (generated, user, disc) and media (pixels, audio, other); disc pixels may go to a cloud provider, other disc files and a cloned voice (`voice_clone`) never do (ai.disc_upload). A repeat of an earlier request is a cache hit that costs nothing. Over the provider's monthly cap it fails with ai.over_budget unless `confirm`. `brief` is the sha256 of a reference.brief: its text opens the prompt, the provenance records its digest and index revision, and any input of origin disc, or under <data>/reference, is refused with ai.disc_upload whatever the provider",
+        r#"{"kind":"image|speech|sfx|model|upscale|remesh","provider":"string","prompt":"string","model?":"string","params?":"object","inputs?":"[{path,origin?,media?}]","seed?":"integer","parent?":"integer","voice_clone?":"boolean","brief?":"string (a reference.brief sha256)","confirm?":"boolean"}"#,
         r#"{"id":"integer","state":"string","cached":"boolean"}"#,
         r#"{"kind":"image","provider":"fake","prompt":"a round blue badge"}"#,
     ),
     def(
         "ai.estimate",
         "What a request would cost and take, and whether the cache already has it, without starting it. Runs the same policy and key checks as ai.generate",
-        r#"{"kind":"image|speech|sfx|model|upscale|remesh","provider":"string","prompt":"string","model?":"string","params?":"object","inputs?":"[{path,origin?,media?}]","seed?":"integer","voice_clone?":"boolean"}"#,
+        r#"{"kind":"image|speech|sfx|model|upscale|remesh","provider":"string","prompt":"string","model?":"string","params?":"object","inputs?":"[{path,origin?,media?}]","seed?":"integer","voice_clone?":"boolean","brief?":"string (a reference.brief sha256)"}"#,
         r#"{"usd":"number","seconds":"number","cached":"boolean"}"#,
         r#"{"kind":"image","provider":"fake","prompt":"a round blue badge"}"#,
     ),
@@ -217,12 +217,24 @@ fn inputs(p: &P) -> Result<Vec<Input>, RpcError> {
         .collect()
 }
 
-fn request(p: &P) -> Result<Request, RpcError> {
+fn request(app: &App, p: &P) -> Result<Request, RpcError> {
     let kind = p.str("kind")?;
     let kind = Kind::parse(kind).ok_or_else(|| {
         bad(format!("kind {kind}: image, speech, sfx, model, upscale or remesh"))
     })?;
-    let mut req = Request::new(kind, p.str("provider")?, p.str("prompt")?);
+    // A brief opens the prompt (docs/apps/studio/visual-bible.md, "For AI
+    // asset tools"): its text, then the request, and nothing else of a card.
+    let brief = match p.opt_str("brief")? {
+        None => None,
+        Some(sha) => Some(super::reference::find_brief(app, sha)?),
+    };
+    let prompt = match &brief {
+        Some(b) if !b.text.is_empty() => format!("{}
+
+{}", b.text, p.str("prompt")?),
+        _ => p.str("prompt")?.to_owned(),
+    };
+    let mut req = Request::new(kind, p.str("provider")?, &prompt);
     req.model = p.opt_str("model")?.map(str::to_owned);
     if let Some(params) = p.get("params") {
         if !params.is_object() {
@@ -234,18 +246,29 @@ fn request(p: &P) -> Result<Request, RpcError> {
     req.seed = p.opt_u64("seed")?;
     req.parent = p.opt_u64("parent")?;
     req.voice_clone = flag(p, "voice_clone");
+    if let Some(b) = brief {
+        // A capture under <data>/reference is a retail picture whatever
+        // origin the caller gave it.
+        if let Some(i) = req.inputs.iter().find(|i| super::reference::is_reference_data(app, &i.path)) {
+            return Err(fail(AiError::DiscUpload(format!(
+                "{} is a retail capture: a job with a reference brief takes pictures of ours only",
+                i.path.display()
+            ))));
+        }
+        req.brief = Some(b.stamp());
+    }
     Ok(req)
 }
 
 fn generate(app: &mut App, p: &P) -> Reply {
-    let req = request(p)?;
+    let req = request(app, p)?;
     let id = app.ai.submit(req, flag(p, "confirm")).map_err(fail)?;
     let job = app.ai.job(id).map_err(fail)?;
     Ok(json!({"id": id, "state": job.state.name(), "cached": job.cached}))
 }
 
 fn estimate(app: &mut App, p: &P) -> Reply {
-    let (cost, cached) = app.ai.estimate(&request(p)?).map_err(fail)?;
+    let (cost, cached) = app.ai.estimate(&request(app, p)?).map_err(fail)?;
     Ok(json!({"usd": cost.usd, "seconds": cost.seconds, "cached": cached}))
 }
 

@@ -3,7 +3,8 @@
 //! packages", Prepare; "Conversions"). The game's set (baked, then
 //! `<data>/packages/`, under `set.toml`) is read as prepare sees it, and
 //! its `convert` items run with the converters `h2` has: the Map Pack
-//! install ([`MapPack`]) and the Halo 1 tag store import ([`Halo1`]). What each
+//! install ([`MapPack`]) and the Halo 1 and Halo 3 tag store imports ([`Halo1`],
+//! [`Halo3`]). What each
 //! converted is stamped under `<data>/packages/stamps/`
 //! (`workspace::convert`). A package whose converter finds no disc and has
 //! converted nothing before is off at boot, with the reason.
@@ -21,31 +22,39 @@ use anyhow::{Result, bail};
 use workspace::{Converted, Converter, GameSet};
 
 use crate::h1_import::package::Halo1;
+use crate::h3_store_import::package::Halo3;
 use crate::mappack_cmd::package::MapPack;
 
-const USAGE: &str = "usage: h2 package prepare [--disc <halo2.iso>] [--data DIR] [--force] [--no-halo1] [--no-mappack]
+const USAGE: &str = "usage: h2 package prepare [--disc <halo2.iso>] [--data DIR] [--force] [--no-halo1] [--no-halo3] [--no-mappack]
 
 Runs the convert items of the game's packages: the Halo 1 import into the
 tag store (`h2 import halo1`: the Halo 1 disc beside the game disc and the
-Custom Edition folders beside it), and the Map Pack from the Map Pack disc
-beside it. Each converts once; one whose disc or converter changed, or whose
+Custom Edition folders beside it), the Halo 3 import (`h2 import halo3`: the
+halo3.iso beside the game disc, the default maps), and the Map Pack from the
+Map Pack disc beside it. Each converts once; one whose disc or converter changed, or whose
 output is gone, converts again, and a run that stopped carries on where it
 was. The Halo 1 import skips each map the store already has, and waits for
 Halo 2 to be extracted into the store. --force converts everything again.
---no-halo1 (or H2_HALO1=0) skips the Halo 1 import, --no-mappack (or
-H2_MAPPACK=0) the Map Pack. h2 play, run and serve do this before they boot.";
+--no-halo1 (or H2_HALO1=0) skips the Halo 1 import, --no-halo3 (or
+H2_HALO3=0) the Halo 3 import, --no-mappack (or H2_MAPPACK=0) the Map Pack. h2 play, run and serve do this before they boot.";
 
 /// Which converters run, and whether the stamps are forgotten.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Opts {
     pub force: bool,
     pub halo1: bool,
+    pub halo3: bool,
     pub map_pack: bool,
 }
 
 /// Run the set's `convert` items for the game disc `disc` into `data`.
 pub fn prepare(disc: &Path, data: &Path, o: Opts, say: &mut dyn FnMut(String)) -> Converted {
     walk(disc, data, o, false, say)
+}
+
+/// What [`prepare`] would convert, without converting (the `h2 ark` status).
+pub fn look(disc: &Path, data: &Path, o: Opts, say: &mut dyn FnMut(String)) -> Converted {
+    walk(disc, data, o, true, say)
 }
 
 fn walk(disc: &Path, data: &Path, o: Opts, dry: bool, say: &mut dyn FnMut(String)) -> Converted {
@@ -55,6 +64,11 @@ fn walk(disc: &Path, data: &Path, o: Opts, dry: bool, say: &mut dyn FnMut(String
     }
     let set = GameSet::read_unprepared(baked, data, &|_| true);
     let halo1 = Halo1 {
+        game_disc: disc.to_owned(),
+        data: data.to_owned(),
+        force: o.force,
+    };
+    let halo3 = Halo3 {
         game_disc: disc.to_owned(),
         data: data.to_owned(),
         force: o.force,
@@ -69,6 +83,9 @@ fn walk(disc: &Path, data: &Path, o: Opts, dry: bool, say: &mut dyn FnMut(String
     }
     if o.halo1 {
         converters.push(&halo1);
+    }
+    if o.halo3 {
+        converters.push(&halo3);
     }
     if dry {
         workspace::pending(data, &set.loaded(), &converters, say)
@@ -116,11 +133,12 @@ pub fn summary(out: &Converted, offs: bool) -> Vec<String> {
 /// the work with progress; a map that failed for this converter version
 /// stays failed (`--force` tries again). The game starts with what is
 /// there, so it never draws while it extracts or converts. Never fails.
-pub fn before_boot(disc: &Path, data: &Path, no_halo1: bool, no_mappack: bool) {
+pub fn before_boot(disc: &Path, data: &Path, no_halo1: bool, no_halo3: bool, no_mappack: bool) {
     crate::store_prepare::before_boot(disc, data);
     let o = Opts {
         force: false,
         halo1: crate::h1_import::auto_enabled(no_halo1),
+        halo3: crate::h3_store_import::package::auto_enabled(no_halo3),
         map_pack: crate::mappack_cmd::auto_enabled(no_mappack),
     };
     let r = catch_unwind(AssertUnwindSafe(|| {
@@ -151,6 +169,7 @@ struct Args {
     data: Option<PathBuf>,
     force: bool,
     no_halo1: bool,
+    no_halo3: bool,
     no_mappack: bool,
 }
 
@@ -169,6 +188,7 @@ fn parse(args: &[String]) -> Result<Args, String> {
             "--data" => out.data = Some(value("--data")?),
             "--force" => out.force = true,
             "--no-halo1" => out.no_halo1 = true,
+            "--no-halo3" => out.no_halo3 = true,
             "--no-mappack" => out.no_mappack = true,
             other => return Err(format!("unexpected argument {other}")),
         }
@@ -191,6 +211,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
     let o = Opts {
         force: a.force,
         halo1: crate::h1_import::auto_enabled(a.no_halo1),
+        halo3: crate::h3_store_import::package::auto_enabled(a.no_halo3),
         map_pack: crate::mappack_cmd::auto_enabled(a.no_mappack),
     };
     // The store first: the one place a stale store extracts besides
@@ -223,9 +244,11 @@ mod tests {
 
     #[test]
     fn the_flags_read() {
-        let a = parse(&words(&["--disc", "x.iso", "--force", "--no-halo1"])).unwrap();
+        let a = parse(&words(&["--disc", "x.iso", "--force", "--no-halo1", "--no-halo3"])).unwrap();
         assert_eq!(a.disc, Some(PathBuf::from("x.iso")));
-        assert!(a.force && a.no_halo1 && !a.no_mappack);
+        assert!(a.force && a.no_halo1 && a.no_halo3 && !a.no_mappack);
+        let b = parse(&words(&["--force"])).unwrap();
+        assert!(!b.no_halo3);
         assert!(parse(&words(&["--data"])).unwrap_err().contains("--data"));
         assert!(parse(&words(&["--what"])).unwrap_err().contains("--what"));
     }

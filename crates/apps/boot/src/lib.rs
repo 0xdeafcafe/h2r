@@ -720,10 +720,10 @@ fn run_configured(
     // the main menu will build: the disc's maps and those packages.
     let _ = timeline::launch::timed("map select", || map_select::prepare_at_boot(&opts.data_root, &opts.disc, mods_not_shown));
     // The sandbox levels load in starts as the settings say; the "Sandbox"
-    // row and `--set game.sandbox=` change it (`sandbox::install`, at
+    // rows and `--set game.sandbox=` change it (`sandbox::install`, at
     // registration), and the VFS's level backend reads it at each open
     // (docs/tools/h1/asset-store.md, "Settings").
-    sandbox::set(setting_defs::game_sandbox(&setting_defs::load(&opts.data_root, &[]).0));
+    sandbox::set(&setting_defs::sandbox_id(&setting_defs::load(&opts.data_root, &[]).0));
     // A second campaign (docs/extensions/h1-runtime/campaign-picker.md): read before the
     // VFS mounts, which builds its levels from the store.
     let campaigns = timeline::launch::timed("campaigns", || campaigns::boot_state(&opts.data_root, &opts.disc));

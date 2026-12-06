@@ -163,11 +163,22 @@ impl App {
     /// Starts a generation: the slot read, map references exported into
     /// the job's directory, the job started. Its id.
     pub fn image_generate(&mut self, input: GenInput) -> Result<u64, String> {
-        self.start_image(input, None, false)
+        self.start_image(input, None, false, None)
+    }
+
+    /// [`Self::image_generate`] steered by a reference brief: the caller
+    /// has put its text before the prompt and refused disc references
+    /// (`image.generate {brief}`); the provenance records the stamp.
+    pub fn image_generate_briefed(
+        &mut self,
+        input: GenInput,
+        brief: reference_kit::brief::Stamp,
+    ) -> Result<u64, String> {
+        self.start_image(input, None, false, Some(brief))
     }
 
     pub fn image_edit(&mut self, input: GenInput, mask: EditMask) -> Result<u64, String> {
-        self.start_image(input, Some(mask), false)
+        self.start_image(input, Some(mask), false, None)
     }
 
     pub fn image_variations(&mut self, input: GenInput, n: usize) -> Result<Vec<u64>, String> {
@@ -176,7 +187,7 @@ impl App {
         }
         let mut ids = Vec::with_capacity(n);
         for _ in 0..n {
-            match self.start_image(input.clone(), Some(EditMask::Full), !ids.is_empty()) {
+            match self.start_image(input.clone(), Some(EditMask::Full), !ids.is_empty(), None) {
                 Ok(id) => ids.push(id),
                 Err(e) if ids.is_empty() => return Err(e),
                 Err(e) => return Err(format!("variation jobs {ids:?} started; remaining jobs could not start: {e}")),
@@ -185,7 +196,13 @@ impl App {
         Ok(ids)
     }
 
-    fn start_image(&mut self, input: GenInput, mask: Option<EditMask>, batch_member: bool) -> Result<u64, String> {
+    fn start_image(
+        &mut self,
+        input: GenInput,
+        mask: Option<EditMask>,
+        batch_member: bool,
+        brief: Option<reference_kit::brief::Stamp>,
+    ) -> Result<u64, String> {
         self.imagegen.poll();
         if !batch_member && self.imagegen.busy() {
             return Err("an image is still being generated: wait for it (image.result)".into());
@@ -263,6 +280,7 @@ impl App {
             alpha: input.alpha,
             out: input.out,
             from: input.from,
+            brief,
         };
         let what = spec
             .slot

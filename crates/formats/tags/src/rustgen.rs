@@ -257,7 +257,7 @@ impl Gen {
                     format!("TagRef::new(u32_at(&b, {o:#x}))"),
                 )
             }
-            Kind::Word => ("u32".to_owned(), format!("u32_at(&b, {o:#x})")),
+            Kind::Word | Kind::NodeData => ("u32".to_owned(), format!("u32_at(&b, {o:#x})")),
             Kind::Block(e) => {
                 let elem = format!("{owner}{}", camel(&f.name));
                 self.emit(&elem, e, Root::No);

@@ -31,8 +31,8 @@ const RESULT_SHAPE: &str = r#"{"id":"integer","state":"running|done|failed","why
 const METHODS: &[MethodDef] = &[
     def(
         m::IMAGE_GENERATE,
-        "Generate a picture from a prompt and reference pictures (PNG paths, or {bitmap, image} of the open map, exported for the generator), for image `image` of `bitmap` (fitted to its size, format and alpha) or a `size`. `image: \"new\"` first adds an image to `bitmap` (bitmap.image.add, shaped like image `like`, default 0, or at `size`) and generates into it; `slot` names it. The references are the user's picks. Runs as a job: answers with its id at once; image.result has the outcome. `review` queues the picture as a Review item for the owner (review.add with this job) and answers the item's id: the picture stays out of its slot until the owner accepts it, so no image.apply or image.accept follows. With `from` the candidate of an open item, that item takes the new picture and is pending again",
-        r#"{"prompt":"string","references":"[path | {bitmap, image?}]","bitmap?":"string","image?":"integer|\"new\"","like?":"integer","size?":"[w,h]","alpha?":"auto|image|luma|key|opaque","out?":"string","from?":"integer","review?":"{title, note?}"}"#,
+        "Generate a picture from a prompt and reference pictures (PNG paths, or {bitmap, image} of the open map, exported for the generator), for image `image` of `bitmap` (fitted to its size, format and alpha) or a `size`. `image: \"new\"` first adds an image to `bitmap` (bitmap.image.add, shaped like image `like`, default 0, or at `size`) and generates into it; `slot` names it. The references are the user's picks. Runs as a job: answers with its id at once; image.result has the outcome. `review` queues the picture as a Review item for the owner (review.add with this job) and answers the item's id: the picture stays out of its slot until the owner accepts it, so no image.apply or image.accept follows. With `from` the candidate of an open item, that item takes the new picture and is pending again. `brief` is the sha256 of a reference.brief (docs/apps/studio/visual-bible.md): its text opens the prompt, the provenance records its digest and index revision, and a reference of the open map's bitmaps or under <data>/reference (a retail picture) is refused with ai.disc_upload",
+        r#"{"prompt":"string","references":"[path | {bitmap, image?}]","bitmap?":"string","image?":"integer|\"new\"","like?":"integer","size?":"[w,h]","alpha?":"auto|image|luma|key|opaque","out?":"string","from?":"integer","review?":"{title, note?}","brief?":"string (a reference.brief sha256)"}"#,
         r#"{"id":"integer","state":"running","generator":"string","slot":"{bitmap,image}|null","review?":"integer"}"#,
         r#"{"prompt":"a round blue badge","references":[],"bitmap":"floor"}"#,
     ),
@@ -260,6 +260,35 @@ fn generate(app: &mut App, p: &P) -> Reply {
     if references.len() > 10 {
         return Err(bad("at most 10 references"));
     }
+    // A brief takes pictures of ours only (docs/apps/studio/visual-bible.md,
+    // "For AI asset tools"): never a bitmap of the disc's map, never a
+    // capture under <data>/reference. Its text opens the prompt.
+    let brief = match p.opt_str("brief")? {
+        None => None,
+        Some(sha) => Some(super::reference::find_brief(app, sha)?),
+    };
+    if brief.is_some()
+        && let Some(why) = references.iter().find_map(|r| match r {
+            RefInput::Map { bitmap, image } => Some(format!("reference {bitmap} image {image} is a picture of the disc")),
+            RefInput::File(path) if super::reference::is_reference_data(app, path) => {
+                Some(format!("reference {} is a retail capture", path.display()))
+            }
+            RefInput::File(_) => None,
+        })
+    {
+        let mut e = err(
+            code::REFUSED,
+            format!("ai.disc_upload: {why}: a job with a reference brief takes pictures of ours only"),
+        );
+        e.data = Some(json!({"error": "ai.disc_upload"}));
+        return Err(e);
+    }
+    let prompt = match &brief {
+        Some(b) if !b.text.is_empty() => format!("{}
+
+{prompt}", b.text),
+        _ => prompt,
+    };
     // `image: "new"` adds an image to the bitmap first (shaped like image
     // `like`, or at `size`) and generates into it.
     let new = p.get("image").and_then(Value::as_str) == Some("new");
@@ -351,7 +380,11 @@ fn generate(app: &mut App, p: &P) -> Reply {
         .slot
         .as_ref()
         .map(|(bitmap, image)| json!({"bitmap": bitmap, "image": image}));
-    let id = app.image_generate(input).map_err(refused)?;
+    let id = match brief {
+        Some(b) => app.image_generate_briefed(input, b.stamp()),
+        None => app.image_generate(input),
+    }
+    .map_err(refused)?;
     let mut reply = json!({
         "id": id,
         "state": "running",

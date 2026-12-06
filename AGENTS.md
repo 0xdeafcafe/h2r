@@ -20,6 +20,11 @@ it on a running game with `pair.preview` and `pair.audio`. A content
 lane's report attaches the render paths, the check output and the
 preview results. See the [Studio content skill](.claude/skills/h2-studio-content/SKILL.md).
 
+Original geometry, plans, materials and pictures meant to look like Halo 2
+take a brief from the visual bible first (`reference.brief`), cite the
+cards used, stop cards at `proposed` and never feed retail pictures to a
+generator. See the [art bible skill](.claude/skills/h2-art-bible/SKILL.md).
+
 See the [rules skill](.claude/skills/h2-rules/SKILL.md) to write, check, test and ship a game type script (`h2 rules`, `h2 variants port`); scenarios are its test, not the game.
 
 If the API can't do what you need, don't route around it. Decide whether

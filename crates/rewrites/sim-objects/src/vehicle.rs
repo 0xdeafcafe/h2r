@@ -168,6 +168,9 @@ pub struct Definition {
     pub contacts: i32,
     /// The block at `+2f4`, `+2f0` elements.
     pub blocks: Vec<Block>,
+    /// The `h1mv` entry the mark at `+a4` names (`+a8`), for a converted
+    /// Halo 1 vehicle ([`crate::h1`]); `None` for every Halo 2 vehicle.
+    pub h1mv: Option<u32>,
 }
 
 /// One element of the definition block at `+2f4` (stride `4c`): the word
@@ -325,6 +328,14 @@ pub trait VehicleHost {
     /// `b9ef0(object, body + 3d0)`: its `eax`, the out block. The live host runs
     /// [`crate::object_position::root_position`] and calls `b9dd0` for a root with no node.
     fn b9ef0(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = u32> + Send;
+
+    /// The Halo 1 vehicle step (`sim_h1::vehicle::step`, Halo 1's
+    /// `0x39450`) for a vehicle whose definition names the `h1mv` entry
+    /// `entry`. A host with no `H1` store answers [`crate::h1::NO_STORE`].
+    fn h1_step(&mut self, body: &mut ObjectRecord, object: u32, entry: u32) -> crate::h1::Step {
+        let _ = (body, object, entry);
+        crate::h1::Step::Unported(crate::h1::NO_STORE)
+    }
 }
 
 /// `f1320 (object: eax) -> al`: whether the damage flags' bit 2 is set and
@@ -387,6 +398,14 @@ fn flag(v: u32, bit: u32) -> bool {
 pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, object: u32) -> u32 {
     let k = host.constants();
     let def = host.definition(body.field(ObjectCore::DEFINITION));
+    // A converted Halo 1 vehicle moves by Halo 1's step, which answers
+    // `true` for the update (**S**: what `0x39450` returns is read by the
+    // slice that ports its tail).
+    if let Some(entry) = def.h1mv
+        && crate::h1::ran(host.h1_step(body, object, entry), "vehicle", entry)
+    {
+        return 1;
+    }
     let gated = gate(body.field(ObjectCore::DAMAGE_FLAGS), &def);
     let mut changed = false;
     let mut cell = 0.0f32;

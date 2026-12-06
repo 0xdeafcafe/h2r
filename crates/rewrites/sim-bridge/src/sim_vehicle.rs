@@ -36,7 +36,7 @@ use sim_objects::vehicle_gather;
 use sim_objects::vehicle_physics;
 use sim_objects::vehicle_steer;
 use sim_objects::x80::{f32_from_f80, f80_from_f64};
-use sim_objects::{ObjectCore, ObjectRecord};
+use sim_objects::{ObjectCore, ObjectRecord, h1};
 use guest_layout::{Datum, Off};
 
 use crate::callouts::{Scratch, call};
@@ -300,6 +300,7 @@ impl VehicleHost for VehicleCalls {
             flags_2ac: self.u8_at(d + 0x2ac),
             contacts: self.u32_at(d + 0x2e8) as i32,
             blocks,
+            h1mv: h1::entry(self.u32_at(d + h1::MARK_AT), self.u32_at(d + h1::ID_AT)),
         }
     }
 

@@ -43,6 +43,7 @@ workspace_library(
         "//crates/formats/xbe:xbe",
         "//crates/formats/xiso:xiso",
         "//crates/tools/h1map:h1map",
+        "//third-party/rust:ratatui",
     ],
 )
 
@@ -61,6 +62,7 @@ workspace_test(
         "//crates/formats/xbe:xbe",
         "//crates/formats/xiso:xiso",
         "//crates/tools/h1map:h1map",
+        "//third-party/rust:ratatui",
         "//third-party/rust:tempfile",
     ],
 )

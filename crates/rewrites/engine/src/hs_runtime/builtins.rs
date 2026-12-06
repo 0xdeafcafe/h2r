@@ -114,6 +114,26 @@ pub fn run(m: &mut dyn GuestMemory, call: &EngineCall<'_>) -> Option<Outcome> {
     }))
 }
 
+/// The evaluator of `switch_bsp_by_name`/`switch_bsp`.
+const SWITCH_BSP: u32 = 0x002a_9580;
+
+/// HaloScript's `switch_bsp` for structure BSP `bsp`, by the script's own
+/// body (`sim_script::natives::game`) over [`GuestHost`]: a bad index is
+/// dropped, the current BSP cancels a pending switch, any other is stored
+/// as the request, and in the campaign the notice follows. The game loads
+/// the BSP at its own next switch point. `sim.bsp.switch` calls it
+/// (docs/extensions/agent/agent-api-sim.md, "The game's own functions").
+pub fn request_bsp_switch(m: &mut dyn GuestMemory, bsp: u16) -> Result<(), MemFault> {
+    let spec = sim_script::natives::lookup(SWITCH_BSP).expect("switch_bsp has a Rust body");
+    let mut host = GuestHost::new(m);
+    let answer = (spec.body)(&mut host, &[Cell(u32::from(bsp))]);
+    match (answer, host.fault.take()) {
+        (_, Some(fault)) => Err(fault),
+        (Ok(_), None) => Ok(()),
+        (Err(fault), None) => Err(MemFault { addr: fault.at, len: 1, write: fault.write }),
+    }
+}
+
 /// The scenario header's string-data address (`+0x1b4`).
 const STRING_DATA: u32 = 0x1b4;
 

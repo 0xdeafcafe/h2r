@@ -86,6 +86,7 @@ description. Use `\"` for a quotation mark and `\\` for a backslash.
 | `datum groups=...` | 4 | bare datum |
 | `raw`, `rawsize of=<offset>` | 4 | raw-resource pointer, and its byte length |
 | `word` | 4 | packed data that can look like an address |
+| `nodedata` | 4 | a script syntax node's data word: plain bits, or the datum of the tag a tag-typed atom names (read as a datum when the loose tag holds a reference there; [haloscript.md](../hs/haloscript.md#syntax-node-wire-record)) |
 | `bsp` | 12 | scenario BSP descriptor |
 | `block <name> <element size> align <n>` | 8 | count and address; the element's fields follow, indented |
 | `data <name> align <n>` | 8 | data reference (bytes) |

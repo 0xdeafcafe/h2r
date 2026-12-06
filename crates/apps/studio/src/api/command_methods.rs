@@ -46,6 +46,7 @@ pub(crate) fn is_action(method: &MethodDef) -> bool {
             | m::SCRIPT_BUILTINS | m::RULES_GET | m::ANIM_LIST
             | m::MODEL_LIST | m::MODEL_READ | m::MODEL_PHYSICS_SHAPES
             | m::REFERENCE_LIST | m::REFERENCE_READ | m::REFERENCE_CHECK
+            | m::REFERENCE_SAMPLE | m::REFERENCE_BRIEF | m::REFERENCE_SOURCES | m::GEOMETRY_SURVEY
     )
 }
 

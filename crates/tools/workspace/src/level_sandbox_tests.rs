@@ -164,10 +164,8 @@ fn fixture(name: &str) -> Fx {
         ("bipd", "a\\elite"),
         ("char", "a\\ai\\elite"),
         ("bipd", "a\\mpa"),
-        ("bipd", "a\\mpb"),
         ("weap", "b\\health"),
         ("vehi", "b\\hog"),
-        ("bipd", "b\\mp"),
         ("bipd", "b\\camp"),
         ("bipd", "b\\elite"),
         ("mode", "b\\fp"),
@@ -176,6 +174,15 @@ fn fixture(name: &str) -> Fx {
         ("mode", "a\\fpa"),
     ] {
         repo.put(&plain(&k(g, p), &[])).unwrap();
+    }
+    // Distinct standing heights catch a cross-species copy of either
+    // field (the two retail standing heights happen to match).
+    for (path, standing, crouching) in [(r"b\mp", 0.6, 0.3), (r"a\mpb", 0.7, 0.45)] {
+        let key = k("bipd", path);
+        let mut unit = default_record(def_of(key.group).unwrap());
+        unit.set("standing_camera_height", Val::Float(standing)).unwrap();
+        unit.set("crouching_camera_height", Val::Float(crouching)).unwrap();
+        repo.put(&tag_of(&key, &unit)).unwrap();
     }
     // `b\ar` names a sound, a string list and the level's BSP, so the
     // closure reaches them; the BSP's bounds give the sky its scale.
@@ -585,11 +592,10 @@ fn level_sandbox_a_halo1_level_takes_the_shared_maps_globals() {
 
 /// The names of each player representation's unit and first-person arms
 /// in a built map's globals (`h1convert::globals`).
-fn representations(bytes: Vec<u8>) -> Vec<(Option<String>, Option<String>)> {
+fn representations(m: &mut Map<Cursor<Vec<u8>>>) -> Vec<(Option<String>, Option<String>)> {
     use h1convert::globals::{
         PLAYER_REPRESENTATION, PLAYER_REPRESENTATION_SIZE, REPRESENTATION_HANDS, REPRESENTATION_UNIT,
     };
-    let mut m = Map::from_reader(Cursor::new(bytes)).unwrap();
     let g = m.globals().unwrap().clone();
     let base = g.location.unwrap().address;
     let b = m.read_tag_bytes(g.id).unwrap();
@@ -643,17 +649,25 @@ fn level_sandbox_the_elite_takes_element_3_with_its_own_arms() {
     assert!(set.get("cc").unwrap().player_elite.is_some(), "{cc}");
     let built = build_file(&fx.root, &set, &l, "cc").unwrap();
     assert_eq!(built.applied.players, 2);
-    let reps = representations(built.bytes);
+    let mut map = Map::from_reader(Cursor::new(built.bytes)).unwrap();
+    let reps = representations(&mut map);
     let pair = |u: &str, a: &str| (Some(u.to_owned()), Some(a.to_owned()));
     assert_eq!(reps[2], pair("b\\mp", "b\\fp"), "the Chief: the multiplayer unit");
     assert_eq!(reps[3], pair("a\\mpb", "b\\efp"), "the Elite: its own unit and arms");
+    for (species, expected) in [(2, [0.6, 0.3]), (3, [0.7, 0.45])] {
+        let unit = reps[species].0.as_deref().unwrap();
+        let biped = map.read_tag_bytes(map::TagQuery::NameInGroup(unit, FourCC(*b"bipd"))).unwrap();
+        let heights = [0x218, 0x21c].map(|i| f32::from_le_bytes(biped[i..i + 4].try_into().unwrap()));
+        assert_eq!(heights, expected, "{unit}: standing and crouching camera heights");
+    }
     // The store without the Elite's arms: dropped, named, element 3 the
     // multiplayer unit.
     let mut store = keys(&fx.root);
     assert!(store.remove(&elite_arms));
     let set = set_with(&store);
     assert!(set.unavailable.iter().any(|(_, row, key)| row == "player.elite.arms" && *key == elite_arms));
-    let reps = representations(build_file(&fx.root, &set, &l, "cc").unwrap().bytes);
+    let bytes = build_file(&fx.root, &set, &l, "cc").unwrap().bytes;
+    let reps = representations(&mut Map::from_reader(Cursor::new(bytes)).unwrap());
     assert_eq!(reps[2], pair("b\\mp", "b\\fp"));
     assert_eq!(reps[3], pair("b\\mp", "b\\fp"), "no Elite: element 3 is the cyborg");
 }
@@ -981,4 +995,89 @@ fn level_sandbox_a_retail_level_in_its_own_game_is_not_built_by_the_vfs() {
     assert_eq!(levels.built_stem("tiny", "own").unwrap().as_deref(), Some("halo1/tiny"));
     vfs::level_map::clear_pins();
     assert_eq!(levels.built_stem("tiny", NATIVE).unwrap(), None);
+}
+
+// ---- mixed sandboxes ----
+
+const MIXED: &str = "mix:hud=native,weapons=aa,vehicles=aa,bipeds=native,gameplay=native,campaign=native";
+
+fn mixed(hud: &str, weapons: &str, vehicles: &str, bipeds: &str, gameplay: &str, campaign: &str) -> String {
+    format!("mix:hud={hud},weapons={weapons},vehicles={vehicles},bipeds={bipeds},gameplay={gameplay},campaign={campaign}")
+}
+
+#[test]
+fn level_sandbox_mix_target_resolves_native_and_collapses_a_uniform_mix() {
+    let fx = fixture("mixid");
+    let l = level_ref(&fx.root, "a10").unwrap();
+    // a10 is a Halo 1 import: native is bb. A multiplayer level's id carries
+    // the hud's sandbox for `campaign`, which it ignores.
+    assert_eq!(
+        target_of(MIXED, &l, &fx.set).unwrap(),
+        mixed("bb", "aa", "aa", "bb", "bb", "bb")
+    );
+    let other_campaign = mixed("native", "aa", "aa", "native", "native", "aa");
+    assert_eq!(target_of(&other_campaign, &l, &fx.set).unwrap(), target_of(MIXED, &l, &fx.set).unwrap());
+    assert_eq!(target_of(&mixed("native", "bb", "bb", "bb", "bb", "aa"), &l, &fx.set).unwrap(), "bb");
+    assert_eq!(target_of(&mixed("aa", "aa", "aa", "aa", "aa", "bb"), &l, &fx.set).unwrap(), "aa");
+    // A part the set does not offer names its axis.
+    let why = target_of(&mixed("bb", "bb", "cc", "bb", "bb", "bb"), &l, &fx.set).unwrap_err();
+    assert!(why.contains("vehicles") && why.contains("cc"), "{why}");
+    let why = target_of(&mixed("bb", "bb", "bb", "bb", "dd", "bb"), &l, &fx.set).unwrap_err();
+    assert!(why.contains("gameplay") && why.contains("dd"), "{why}");
+    assert!(target_of("mix:hud=bb", &l, &fx.set).is_err());
+}
+
+#[test]
+fn level_sandbox_a_campaign_level_takes_the_campaign_axis_and_the_mixs_gameplay() {
+    let fx = fixture("mixcamp");
+    let mut l = level_ref(&fx.root, "a10").unwrap();
+    l.cache_type = map::CacheType::Campaign;
+    // Everything from `campaign`; only the gameplay (health) is the mix's.
+    assert_eq!(
+        target_of(&mixed("bb", "bb", "bb", "bb", "aa", "bb"), &l, &fx.set).unwrap(),
+        mixed("bb", "bb", "bb", "bb", "aa", "bb")
+    );
+    assert_eq!(
+        target_of(&mixed("bb", "aa", "aa", "bb", "aa", "bb"), &l, &fx.set).unwrap(),
+        mixed("bb", "bb", "bb", "bb", "aa", "bb"),
+        "the hud, weapons, vehicles and bipeds axes are the campaign's"
+    );
+    assert_eq!(target_of(MIXED, &l, &fx.set).unwrap(), "bb");
+    assert_eq!(target_of("bb", &l, &fx.set).unwrap(), "bb");
+}
+
+#[test]
+fn level_sandbox_mix_has_its_own_image_id_and_builds_each_axis_from_its_sandbox() {
+    let fx = fixture("mixbuild");
+    let id = |sandbox: &str| {
+        let l = level_ref(&fx.root, "a10").unwrap();
+        let target = target_of(sandbox, &l, &fx.set).unwrap();
+        let inputs = built_inputs(&fx.root, &fx.set, &l, &target).unwrap();
+        assert_eq!(inputs.sandbox, target);
+        built_id(&l, inputs, &[])
+    };
+    let (mixed_id, other) = (id(MIXED), id(&mixed("native", "aa", "native", "native", "native", "native")));
+    assert_ne!(mixed_id, other);
+    assert_ne!(mixed_id, id("bb"));
+    assert_ne!(mixed_id, id("aa"));
+    // The fixture's roles are unprefixed, so they are the bipeds' axis's
+    // (aa here): the level's Halo 1 weapons become aa's. The HUD is bb's and
+    // the health model Halo 1's (gameplay bb).
+    let sandbox = mixed("bb", "bb", "bb", "aa", "bb", "bb");
+    let a = fx.assemble("a10", &sandbox).unwrap();
+    assert!(a.built);
+    assert_eq!(a.sandbox, sandbox);
+    let e = a.entry.clone().unwrap();
+    assert_eq!((e.health.as_str(), e.hud.as_str()), ("halo1", "halo1"));
+    let n = names(&fx.map(&a));
+    for want in ["a\\smg", "a\\car", "a\\elite"] {
+        assert!(n.contains(want), "{want} in {n:?}");
+    }
+    for gone in ["b\\hog", "b\\elite"] {
+        assert!(!n.contains(gone), "{gone} still in {n:?}");
+    }
+    assert!(!fx.assemble("a10", &sandbox).unwrap().built);
+    // Halo 2's health model with the same rows: gameplay aa.
+    let b = fx.assemble("a10", &mixed("bb", "bb", "bb", "aa", "aa", "bb")).unwrap();
+    assert_eq!(b.entry.unwrap().health, "halo2");
 }
