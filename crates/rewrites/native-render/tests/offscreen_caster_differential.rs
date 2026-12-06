@@ -20,6 +20,8 @@ fn offscreen_root_reads_the_sample_returned_by_the_guest() {
         let body = BODIES + 0x1000 * slot;
         let cache = CACHE_DATA + objects::CACHE_RECORD_SIZE * (slot + 7);
         testing::camera_record(&mut words, 0x1000);
+        testing::shadow_globals(&mut words);
+        testing::shadow_body(&mut words, body);
         let cam = camera::read(&words, 0x1000).unwrap();
         words.f(body + objects::BODY_SPHERE, -1.0);
         words.w(TAG_INSTANCES, 0x2000);
@@ -37,7 +39,7 @@ fn offscreen_root_reads_the_sample_returned_by_the_guest() {
             words.f(sample + 0x1c, scale + (seed >> 8) as f32 / 134217728.0);
         }
 
-        let got = nearby_casters::extract(&words, &cam);
+        let got = nearby_casters::extract(&words, &cam, &mut nearby_casters::Ranking::default(), 0);
         let mut ram = SparseMemory::new();
         for (&addr, &word) in &words.0 {
             ram.load(addr, &word.to_le_bytes());

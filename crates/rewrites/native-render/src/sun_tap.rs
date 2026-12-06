@@ -252,6 +252,7 @@ mod tests {
             positions: vec![[0.0, 0.0, 1.0], [3.0, 0.0, 1.0], [0.0, 4.0, 2.0], [100.0, 0.0, 1.0]],
             normals: vec![[0.0, 0.0, 1.0]; 4],
             indices: vec![0, 1, 2],
+            ..Default::default()
         };
         let f = mesh_facts(&mesh, &rows(), ([0.0, 0.0, 1.0], 2.0), 5);
         assert_eq!(f.triangles, 1);

@@ -38,6 +38,127 @@ pub const DRAW_THRESHOLD: f32 = frame_scene::ObjectShadow::DRAW_THRESHOLD;
 /// pick different sections, so the definition is the key.
 pub trait CasterModels {
     fn model(&self, definition: u32) -> Option<&Model>;
+
+    /// `definition`'s model's alpha tests, by model-local material
+    /// ([`crate::model::ModelDraw::material`]): `None` for a material whose
+    /// caster pass does not alpha-test, which casts solid. Past the end,
+    /// every material is solid.
+    fn cutouts(&self, _definition: u32) -> &[Option<Arc<Cutout>>] {
+        &[]
+    }
+}
+
+/// How a cutout's texture repeats past its edge: the stage's D3D
+/// addressing (wrap, mirror, clamp, border, mirror once).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CutoutAddress {
+    Repeat,
+    Mirror,
+    Clamp,
+    /// Outside the image, the border colour's alpha.
+    Border(u8),
+    /// The coordinate's magnitude, then clamped.
+    MirrorOnce,
+}
+
+/// The alpha test's comparison, the texel's alpha on the left and the
+/// reference on the right (`D3DRS_ALPHAFUNC`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AlphaCompare {
+    Never,
+    Less,
+    Equal,
+    LessEqual,
+    Greater,
+    NotEqual,
+    GreaterEqual,
+    Always,
+}
+
+impl AlphaCompare {
+    /// Whether a fragment of `alpha` passes against `reference`.
+    pub fn passes(self, alpha: u8, reference: u8) -> bool {
+        match self {
+            Self::Never => false,
+            Self::Less => alpha < reference,
+            Self::Equal => alpha == reference,
+            Self::LessEqual => alpha <= reference,
+            Self::Greater => alpha > reference,
+            Self::NotEqual => alpha != reference,
+            Self::GreaterEqual => alpha >= reference,
+            Self::Always => true,
+        }
+    }
+
+    /// The code the caster program switches on (`sun_tiles_gpu`'s
+    /// `fs_cut`).
+    pub fn code(self) -> u32 {
+        self as u32
+    }
+}
+
+/// A caster material's alpha test: the image its caster pass tests, the
+/// stage's coordinate transform and sampling, and the test. The caster
+/// pass drops a fragment whose alpha fails it, so the shadow has the
+/// material's holes (grates, leaves, fences).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Cutout {
+    pub width: u32,
+    pub height: u32,
+    /// One alpha byte a texel, rows top first: the image's first level.
+    pub alpha: Vec<u8>,
+    /// The model's texture coordinate times `xy`, plus `zw`
+    /// (`c[18 + stage]`).
+    pub transform: [f32; 4],
+    /// U, then V.
+    pub address: [CutoutAddress; 2],
+    /// Bilinear (the stage's magnification filter is not point).
+    pub linear: bool,
+    pub compare: AlphaCompare,
+    pub reference: u8,
+}
+
+impl Cutout {
+    /// Whether the material is solid at `uv` (the model's coordinate), as
+    /// the caster program reads it with nearest sampling.
+    pub fn covers(&self, uv: [f32; 2]) -> bool {
+        let (w, h) = (self.width as i64, self.height as i64);
+        if w == 0 || h == 0 || self.alpha.len() < (w * h) as usize {
+            return false;
+        }
+        let at = |k: usize, n: i64| -> Option<i64> {
+            let mut c = uv[k] * self.transform[k] + self.transform[2 + k];
+            if self.address[k] == CutoutAddress::MirrorOnce {
+                c = c.abs();
+            }
+            let i = (c * n as f32).floor() as i64;
+            match self.address[k] {
+                CutoutAddress::Repeat => Some(i.rem_euclid(n)),
+                CutoutAddress::Mirror => {
+                    let t = i.rem_euclid(2 * n);
+                    Some(if t < n { t } else { 2 * n - 1 - t })
+                }
+                CutoutAddress::Border(_) if !(0..n).contains(&i) => None,
+                _ => Some(i.clamp(0, n - 1)),
+            }
+        };
+        let alpha = match (at(0, w), at(1, h)) {
+            (Some(x), Some(y)) => self.alpha[(y * w + x) as usize],
+            _ => match self.address {
+                [CutoutAddress::Border(a), _] | [_, CutoutAddress::Border(a)] => a,
+                _ => 0,
+            },
+        };
+        self.compare.passes(alpha, self.reference)
+    }
+}
+
+/// A run of a caster mesh's indices drawn under one cutout.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CutoutRange {
+    pub first: u32,
+    pub count: u32,
+    pub cutout: Arc<Cutout>,
 }
 
 /// The caster models one map's loader shares with the render thread.
@@ -446,11 +567,18 @@ pub fn receivers(
 }
 
 /// A caster's world-space triangles, for `sun_tiles_gpu::SunMesh::new`.
+/// The indices before the first of `cutouts` are solid; each cutout range
+/// follows, to the end.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CasterMesh {
     pub positions: Vec<[f32; 3]>,
     pub normals: Vec<[f32; 3]>,
     pub indices: Vec<u32>,
+    /// The model's texture coordinate at each vertex, when it has
+    /// `cutouts` (empty for a structure part).
+    pub uvs: Vec<[f32; 2]>,
+    /// The alpha-tested materials' triangles, after the solid ones.
+    pub cutouts: Vec<CutoutRange>,
 }
 
 /// One admitted object shadow.
@@ -565,12 +693,27 @@ fn log_unplaced(unplaced: u32) {
 /// that the receivers read as a long dark band. Nothing is logged here;
 /// the caller reports what was left out ([`report_skin`]).
 pub fn skin_within(source: &Model, nodes: &[NodeMatrix], sphere: Option<([f32; 3], f32)>) -> Skinned {
+    skin_cut(source, &[], nodes, sphere)
+}
+
+/// [`skin_within`] with the model's alpha tests by material
+/// ([`CasterModels::cutouts`]): an alpha-tested material's triangles go
+/// after the solid ones, a [`CutoutRange`] for each cutout, and every
+/// vertex keeps its texture coordinate.
+pub fn skin_cut(
+    source: &Model,
+    cutouts: &[Option<Arc<Cutout>>],
+    nodes: &[NodeMatrix],
+    sphere: Option<([f32; 3], f32)>,
+) -> Skinned {
+    let mut cut: Vec<(Arc<Cutout>, Vec<u32>)> = Vec::new();
     let reach = sphere
         .filter(|(c, r)| r.is_finite() && *r > 0.0 && c.iter().all(|v| v.is_finite()))
         .map(|(c, r)| (c, (FAR_RADII * r).powi(2)));
     let mut out = Skinned::default();
     let mut remap = vec![u32::MAX; source.vertices.len()];
     for draw in &source.draws {
+        let cutout = cutouts.get(usize::from(draw.material)).cloned().flatten();
         let start = draw.first_index as usize;
         let end = start
             .saturating_add(draw.index_count as usize)
@@ -594,17 +737,31 @@ pub fn skin_within(source: &Model, nodes: &[NodeMatrix], sphere: Option<([f32; 3
                     continue;
                 }
             }
-            for &i in tri {
+            let mut corners = [0u32; 3];
+            for (corner, &i) in corners.iter_mut().zip(tri) {
                 let slot = &mut remap[i as usize];
                 if *slot == u32::MAX {
                     let v = &source.vertices[i as usize];
                     *slot = out.mesh.positions.len() as u32;
                     out.mesh.positions.push(source.skin(v, nodes));
                     out.mesh.normals.push(skin_normal(source, v, nodes));
+                    out.mesh.uvs.push(v.uv);
                 }
-                out.mesh.indices.push(*slot);
+                *corner = *slot;
+            }
+            match &cutout {
+                None => out.mesh.indices.extend(corners),
+                Some(c) => match cut.iter_mut().find(|(held, _)| Arc::ptr_eq(held, c)) {
+                    Some((_, run)) => run.extend(corners),
+                    None => cut.push((Arc::clone(c), corners.to_vec())),
+                },
             }
         }
+    }
+    for (cutout, run) in cut {
+        let first = out.mesh.indices.len() as u32;
+        out.mesh.indices.extend(&run);
+        out.mesh.cutouts.push(CutoutRange { first, count: run.len() as u32, cutout });
     }
     out
 }
@@ -842,6 +999,42 @@ mod tests {
         // A node scaled to nothing is written: its triangle stays, at the node.
         let hidden = NodeMatrix { scale: 0.0, ..at(20.0) };
         assert_eq!(skin(&model, &[at(10.0), hidden]).indices.len(), 6);
+    }
+
+    /// An alpha-tested material's triangles follow the solid ones as one
+    /// run, and every kept vertex carries its texture coordinate.
+    #[test]
+    fn an_alpha_tested_materials_triangles_run_after_the_solid_ones() {
+        let mut model = triangle_model();
+        model.vertices[1].uv = [1.0, 0.0];
+        model.indices.extend([0, 2, 1]);
+        model.draws = vec![
+            ModelDraw { material: 1, first_index: 0, index_count: 3 },
+            ModelDraw { material: 0, first_index: 3, index_count: 3 },
+        ];
+        let cutout = Arc::new(Cutout {
+            width: 2,
+            height: 1,
+            alpha: vec![0, 255],
+            transform: [1.0, 1.0, 0.0, 0.0],
+            address: [CutoutAddress::Clamp; 2],
+            linear: false,
+            compare: AlphaCompare::Greater,
+            reference: 127,
+        });
+        let out = skin_cut(&model, &[None, Some(Arc::clone(&cutout))], &[NodeMatrix::IDENTITY], None);
+        assert_eq!(out.mesh.indices, vec![0, 2, 1, 0, 1, 2], "the solid triangle first");
+        assert_eq!(out.mesh.cutouts, vec![CutoutRange { first: 3, count: 3, cutout: Arc::clone(&cutout) }]);
+        assert_eq!(out.mesh.uvs.len(), out.mesh.positions.len());
+        assert_eq!(out.mesh.uvs[1], [1.0, 0.0]);
+        // Without cutouts every triangle is solid.
+        let solid = skin_cut(&model, &[], &[NodeMatrix::IDENTITY], None);
+        assert!(solid.mesh.cutouts.is_empty());
+        assert_eq!(solid.mesh.indices.len(), 6);
+        // The test: texel 0 (alpha 0) fails `Greater 127`, texel 1 passes.
+        assert!(!cutout.covers([0.25, 0.5]));
+        assert!(cutout.covers([0.75, 0.5]));
+        assert!(!cutout.covers([-3.0, 0.5]), "clamped to texel 0");
     }
 
     /// The triangle model with a second triangle whose far corner is
@@ -1222,6 +1415,7 @@ mod tests {
             positions: vec![[0.0, 0.0, 0.0], [4.0, 0.0, 0.0], [0.0, 2.0, 0.0], [1.0, 1.0, 3.0]],
             normals: vec![[0.0, 0.0, 1.0]; 4],
             indices: vec![0, 1, 2, 1, 2, 3],
+            ..Default::default()
         };
         let (centre, radius) = tight_sphere(&mesh).expect("a sphere");
         assert_eq!(centre, [2.0, 1.0, 1.5], "the box's centre");
