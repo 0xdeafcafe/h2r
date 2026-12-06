@@ -58,7 +58,7 @@ h2 agent render.parity '{"arm": true}'
 | `render.pick` | read | `{x, y, unit?, view?, limit?, lights?}`: a window point, pixels or `0..1` fractions; `lights: true` also names the dynamic lights that lit it | `{frame, view, window, origin, direction, hits: [{kind, distance, point, cluster?, instance?, bsp?, material?, part?, triangle?, bary?, vertices?, shader?, parts?, id?, handle?, definition?, tested}], lights?: [{n, position, layer, contribution, rgb}], notes?}` |
 | `render.lights.mask` | read | `{n}`: a light's number (`light.skip<N>`) | `{n, position, path, width, height, lit, skipped}`: a PNG, white where light `n` left colour in the next frame that walks |
 | `render.flares` | read | `{view?, lens?}`: a view `0..4`; a substring of the lens tag's name | `{on, frame, array_frame, current_view?, count, query_set, read_set, entries: [{index, view, class, owner, first_person, active, datum, lens?, lens_flags, position, byte, visibility, area, slots: [{set, ended, state, count?}], last_pass?: {frame, stopped?, visibility, own, brightness, reflections: [{index, brightness, radius, colour}], skipped, late_glow}}], passes: [{view, frame, lenses, reflections, late_glows}], dropped?}` |
-| `render.effects` | read | `{view?, kind?, limit?}`: a view's index in the sealed frame; `ribbon`, `quad`, `light_volume`, `reflection` or `weather_plate`; at most `limit` items (default 100) | `{frame?, total, items: [{view, index, kind, owner?, bitmap, bitmap_name?, image, blend, blend_name, flags, map_flags, depth_tested, vertices, position, colour?, bitmap_size?, bitmap_mean?, drawn, refused?}]}` |
+| `render.effects` | read | `{view?, kind?, limit?}`: a view's index in the sealed frame; `ribbon`, `quad`, `light_volume`, `reflection` or `weather_plate`; at most `limit` items (default 100) | `{frame?, total, items: [{view, index, kind, owner?, bitmap, bitmap_name?, image, blend, blend_name, flags, map_flags, depth_tested, vertices, position, colour?, bitmap_size?, bitmap_mean?, drawn, refused?, plate?: {scroll, drawn_scroll, size, tint, window}}]}` |
 | `render.target` | read | `{target?, engine_texture?, stage?, nth?}`: exactly one of `target` and `engine_texture` | `{path, width, height, format}` |
 | `render.parity` | act | `{arm: true}` | `render.compare`'s fields plus `tick` |
 | `sim.hashes` | read | `{from_tick?, max?}` | `{rows: [{tick, gameplay, arena?}], dropped, resets, truncated?}` |
@@ -540,7 +540,10 @@ h2 agent render.parity '{"arm": true}'
   it), the blend (`blend`, `blend_name`), the material's `flags` and
   `map_flags`, `depth_tested`, the vertex count, the first vertex's
   `position` and `colour`, and whether the stage draws it (`drawn`, with
-  the `refused` reason when not). An item in the wrong view draws under
+  the `refused` reason when not). A weather plate adds `plate`: each
+  layer's `scroll` as the game gives it and `drawn_scroll` as the stage
+  draws it (in `[0, 1)`), the layers' `size`, the `tint` and the sheet's
+  `window`. An item in the wrong view draws under
   that view's camera: a projectile's ribbon or glow belongs to the game
   view, not the first person's.
 

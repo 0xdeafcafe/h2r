@@ -3229,6 +3229,7 @@ impl ObjectsPass {
         let volume = native_render::frame_graph::mirror::frustum_of(request);
         // A probe face's camera is an ordinary one: its winding stays.
         let turned = native_render::frame_graph::mirror::turned(request);
+        let mirror = turned;
         let seen = |draw: &PlannedDraw| {
             self.spheres.get(&draw.instance).is_none_or(|&(c, r)| {
                 volume.may_see(&native_render::world::Aabb { min: [c[0] - r, c[1] - r, c[2] - r], max: [c[0] + r, c[1] + r, c[2] + r] })
@@ -3244,6 +3245,15 @@ impl ObjectsPass {
         // Every object outside the mirror's (or a probe face's) frustum: it
         // draws none, which is no error.
         if turned.is_empty() {
+            if mirror && !self.draws.is_empty() {
+                logging::warn_once!(
+                    target: "native_objects",
+                    key: "mirror: none seen",
+                    "objects mirror: none of the view's {} draws meets the mirror's volume (clip row {:?})",
+                    self.draws.len(),
+                    request.constants[2]
+                );
+            }
             return Ok(gfx::external::ExternalDraws { ranges: 0, packets: Vec::new(), discards: false, writes: Vec::new() });
         }
         let view = ViewInputs { size: t.size, ..*request };

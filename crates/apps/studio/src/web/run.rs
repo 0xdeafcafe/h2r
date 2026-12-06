@@ -101,7 +101,7 @@ impl Win {
             .map_err(|e| err("attach window", e))?;
         let mut renderer = WgpuRenderer::new(WgpuInitInfo::new(device.clone(), queue.clone(), format), &mut ctx)
             .map_err(|e| err("renderer", e))?;
-        renderer.set_gamma_mode(GammaMode::Auto);
+        renderer.set_gamma_mode(if format.is_srgb() { GammaMode::Srgb } else { GammaMode::Linear });
         let studio = WebStudio::new();
         let title = studio.title();
         Ok(Self { window, surface, config, device, queue, platform, renderer, studio, title, ctx })

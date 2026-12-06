@@ -72,7 +72,7 @@ impl Headless {
             &mut ctx,
         )
         .map_err(|e| anyhow!("imgui renderer: {e}"))?;
-        renderer.set_gamma_mode(GammaMode::Auto);
+        renderer.set_gamma_mode(if FORMAT.is_srgb() { GammaMode::Srgb } else { GammaMode::Linear });
         let px = Self::pixels(size, scale);
         let target = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("studio screenshot"),

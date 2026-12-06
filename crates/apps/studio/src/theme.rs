@@ -218,18 +218,20 @@ pub const RULE: [f32; 4] = rgb(44, 45, 51);
 /// A popup's border, a box's border, the scrollbar grab.
 pub const RULE_STRONG: [f32; 4] = rgb(62, 63, 70);
 /// A checkbox's or a switch's border under the pointer.
-pub const BOX_HOVER: [f32; 4] = rgba(255, 255, 255, 0.30);
+pub const BOX_HOVER: [f32; 4] = rgb(98, 98, 101);
 /// The 1 pt border of inputs and buttons.
-pub const CONTROL_BORDER: [f32; 4] = rgba(255, 255, 255, 0.07);
+pub const CONTROL_BORDER: [f32; 4] = rgb(46, 47, 51);
+/// The 1 pt border of a control over [`INPUT`] or [`RAISED`].
+pub const CONTROL_BORDER_RAISED: [f32; 4] = rgb(52, 53, 59);
 pub const TEXT: [f32; 4] = rgb(236, 234, 229);
 /// Placeholders, disabled text, counts, type words, units.
 pub const FAINT: [f32; 4] = rgb(112, 113, 121);
 /// A selected row: a neutral lift (with a 2 pt accent bar on list rows).
-pub const SELECT: [f32; 4] = rgba(255, 255, 255, 0.07);
+pub const SELECT: [f32; 4] = rgb(46, 47, 50);
 /// A hovered row, a ghost button under the pointer.
-pub const HOVER: [f32; 4] = rgba(255, 255, 255, 0.045);
+pub const HOVER: [f32; 4] = rgb(40, 41, 45);
 /// A pressed row.
-pub const PRESS: [f32; 4] = rgba(255, 255, 255, 0.09);
+pub const PRESS: [f32; 4] = rgb(50, 51, 55);
 /// The scenario and model viewports' clear (sRGB).
 pub const VIEWPORT_BG: [f32; 4] = rgb(26, 27, 31);
 /// The plate under text on the viewport.
@@ -237,12 +239,22 @@ pub const SCRIM: [f32; 4] = rgba(0, 0, 0, 0.55);
 /// The status bar's surface: the chrome.
 pub const STATUS_BG: [f32; 4] = CHROME;
 
-/// [`BG`] as a swapchain clear colour. Dear ImGui's wgpu renderer decodes
-/// its colours with a 2.2 curve on an sRGB target, so the clear does the
-/// same and reads as the panes' [`BG`]; on a linear target it is as is.
+/// [`BG`] as a swapchain clear colour. Dear ImGui's wgpu renderer runs in
+/// `GammaMode::Srgb` on an sRGB target (the exact sRGB curve), so the
+/// clear decodes with the same curve and reads as the panes' [`BG`]; on a
+/// linear target it is as is.
 pub fn clear_colour(srgb_target: bool) -> [f64; 4] {
     let [r, g, b, a] = BG;
-    let c = |v: f32| if srgb_target { f64::from(v).powf(2.2) } else { f64::from(v) };
+    let c = |v: f32| {
+        let v = f64::from(v);
+        if !srgb_target {
+            v
+        } else if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
     [c(r), c(g), c(b), f64::from(a)]
 }
 
@@ -424,13 +436,15 @@ pub const VOLUME_SELECTED: [f32; 3] = [1.0, 1.0, 1.0];
 /// The accent (selection, active tabs, gizmo-adjacent highlights).
 pub const ACCENT: [f32; 4] = rgb(249, 183, 142);
 /// The fill of an active tool, only.
-pub const ACCENT_SOFT: [f32; 4] = rgba(249, 183, 142, 0.14);
+pub const ACCENT_SOFT: [f32; 4] = rgb(61, 52, 50);
 /// A pressed raised control. Tools use [`ACCENT_SOFT`]; kept for callers
 /// not yet moved to either.
 pub const ACTIVE_CONTROL: [f32; 4] = RAISED_PRESS;
 pub const PRIMARY_ACTION: [f32; 4] = rgb(249, 183, 142);
 pub const PRIMARY_ACTION_HOVER: [f32; 4] = rgb(255, 203, 169);
 pub const PRIMARY_ACTION_PRESS: [f32; 4] = rgb(219, 151, 110);
+/// A disabled primary button: [`PRIMARY_ACTION`] at 0.45 over [`PANEL`], pre-mixed.
+pub const PRIMARY_DISABLED: [f32; 4] = rgb(128, 98, 81);
 pub const PRIMARY_ACTION_TEXT: [f32; 4] = rgb(40, 27, 24);
 /// Labels, secondary text, unselected tabs.
 pub const DIM: [f32; 4] = rgb(160, 160, 168);
@@ -553,9 +567,13 @@ const PILL_TEXT_X: f32 = 22.0;
 /// A status pill's height.
 const PILL_H: f32 = 22.0;
 
-pub fn pill_width(ui: &Ui, icon: &str, text: &str) -> f32 {
-    ui.calc_text_size(format!("{text}  {icon}"))[0] + PILL_TEXT_X + PILL_PADDING[0]
+pub fn pill_width(ui: &Ui, _icon: &str, text: &str) -> f32 {
+    ui.calc_text_size(text.trim_end())[0] + PILL_TEXT_X + PILL_CHEVRON_GAP + PILL_CHEVRON + PILL_PADDING[0]
 }
+
+/// The pill's text-to-chevron gap and the chevron's width.
+const PILL_CHEVRON_GAP: f32 = 6.0;
+const PILL_CHEVRON: f32 = 6.0;
 
 fn pill_fill(colour: [f32; 4], tint: f32) -> [f32; 4] {
     std::array::from_fn(|i| CHROME[i] + (colour[i] - CHROME[i]) * tint)
@@ -566,7 +584,7 @@ fn pill_fill(colour: [f32; 4], tint: f32) -> [f32; 4] {
 /// the chrome. `ui::controls::menu_pill` draws it.
 pub fn pill_labelled(ui: &Ui, colour: [f32; 4], label: &str) -> bool {
     let shown = label.split("##").next().unwrap_or(label);
-    let width = ui.calc_text_size(shown)[0] + PILL_TEXT_X + PILL_PADDING[0];
+    let width = pill_width(ui, "", shown);
     let (clicked, hovered, held) = press_box(ui, label, [width, PILL_H]);
     let [x, y] = ui.item_rect_min();
     let tint = if held { 0.26 } else if hovered { 0.20 } else { 0.12 };
@@ -578,7 +596,7 @@ pub fn pill_labelled(ui: &Ui, colour: [f32; 4], label: &str) -> bool {
     dl.add_circle([x + PILL_PADDING[0], y + PILL_H * 0.5], 3.0, ink(colour))
         .filled(true)
         .build();
-    let text_y = y + (PILL_H - ui.text_line_height()) * 0.5;
+    let text_y = y + ((PILL_H - ui.text_line_height()) * 0.5).round();
     dl.add_text([x + PILL_TEXT_X, text_y], ink(TEXT), shown.trim_end());
     clicked
 }
@@ -683,10 +701,21 @@ pub fn apply(style: &mut Style) {
     style.set_disabled_alpha(0.45);
     style.set_docking_separator_size(1.0);
 
-    let accent_dim = faded(ACCENT, 0.42);
+    for (c, v) in style_colours() {
+        style.set_color(c, v);
+    }
+}
+
+/// Every style colour `apply` sets. Opaque (pre-mixed over the surface it
+/// lands on) but the clear ones and the modal dim: the renderer blends in
+/// linear light.
+fn style_colours() -> Vec<(StyleColor, [f32; 4])> {
+    // The accent at 42 % over the panel, pre-mixed: the renderer blends
+    // in linear light, where a translucent colour lands too heavy.
+    let accent_dim = rgb(122, 95, 80);
     let input_hover = rgb(26, 27, 31);
     use StyleColor as C;
-    for (c, v) in [
+    vec![
         (C::Text, TEXT),
         (C::TextDisabled, DIM),
         (C::WindowBg, PANEL),
@@ -702,9 +731,9 @@ pub fn apply(style: &mut Style) {
         (C::TitleBgCollapsed, CHROME),
         (C::MenuBarBg, CHROME),
         (C::ScrollbarBg, rgba(0, 0, 0, 0.0)),
-        (C::ScrollbarGrab, rgba(255, 255, 255, 0.14)),
-        (C::ScrollbarGrabHovered, rgba(255, 255, 255, 0.24)),
-        (C::ScrollbarGrabActive, rgba(255, 255, 255, 0.34)),
+        (C::ScrollbarGrab, rgb(60, 61, 65)),
+        (C::ScrollbarGrabHovered, rgb(83, 84, 87)),
+        (C::ScrollbarGrabActive, rgb(106, 107, 110)),
         (C::CheckMark, ACCENT),
         (C::SliderGrab, ACCENT),
         (C::SliderGrabActive, TEXT),
@@ -733,13 +762,11 @@ pub fn apply(style: &mut Style) {
         (C::TableBorderStrong, RULE),
         (C::TableBorderLight, RULE),
         (C::TableRowBg, rgba(0, 0, 0, 0.0)),
-        (C::TableRowBgAlt, rgba(255, 255, 255, 0.02)),
-        (C::TextSelectedBg, faded(ACCENT, 0.30)),
+        (C::TableRowBgAlt, rgb(34, 35, 39)),
+        (C::TextSelectedBg, rgb(89, 70, 60)),
         (C::NavCursor, ACCENT),
         (C::ModalWindowDimBg, rgba(0, 0, 0, 0.55)),
-    ] {
-        style.set_color(c, v);
-    }
+    ]
 }
 
 /// `colour` at `alpha` of its own opacity (the spinner's trailing dots).
@@ -1005,9 +1032,13 @@ pub const ELLIPSIS: &str = "\u{2026}";
 
 /// `colour` at the style's current alpha (0.45 in a disabled block).
 fn ink(colour: [f32; 4]) -> [f32; 4] {
+    faded(colour, style_alpha())
+}
+
+/// The current style alpha (0.45 in a disabled block).
+fn style_alpha() -> f32 {
     // SAFETY: reads the current context's style on the UI thread.
-    let alpha = unsafe { (*dear_imgui_rs::sys::igGetStyle()).Alpha };
-    faded(colour, alpha)
+    unsafe { (*dear_imgui_rs::sys::igGetStyle()).Alpha }
 }
 
 /// What a Dear ImGui label shows: the part before its `##` id.
@@ -1137,6 +1168,12 @@ pub enum ButtonKind {
 /// A button, 24 high, its width the text's and its padding. `label` may
 /// carry a `##` id.
 pub fn button(ui: &Ui, label: &str, kind: ButtonKind) -> bool {
+    button_inked(ui, label, kind, None)
+}
+
+/// [`button`] with the ghost's text colour at rest set (`None`: dim). A
+/// bar's pickers rest in the text colour like the menus beside them.
+pub fn button_inked(ui: &Ui, label: &str, kind: ButtonKind, rest: Option<[f32; 4]>) -> bool {
     let text = shown(label);
     let pad = match kind {
         ButtonKind::Primary => 12.0,
@@ -1151,19 +1188,26 @@ pub fn button(ui: &Ui, label: &str, kind: ButtonKind) -> bool {
     let pick = |rest: [f32; 4], hover: [f32; 4], press: [f32; 4]| if held { press } else if hovered { hover } else { rest };
     let (fill, border, colour) = match kind {
         ButtonKind::Primary => (pick(PRIMARY_ACTION, PRIMARY_ACTION_HOVER, PRIMARY_ACTION_PRESS), None, PRIMARY_ACTION_TEXT),
-        ButtonKind::Secondary => (pick(RAISED, RAISED_HOVER, RAISED_PRESS), Some(CONTROL_BORDER), TEXT),
-        ButtonKind::Ghost => (pick(clear, HOVER, PRESS), None, if hovered || held { TEXT } else { DIM }),
+        ButtonKind::Secondary => (pick(RAISED, RAISED_HOVER, RAISED_PRESS), Some(CONTROL_BORDER_RAISED), TEXT),
+        ButtonKind::Ghost => (pick(clear, HOVER, PRESS), None, if hovered || held { TEXT } else { rest.unwrap_or(DIM) }),
         ButtonKind::Danger => (pick(clear, faded(ERROR, 0.14), faded(ERROR, 0.22)), None, ERROR),
     };
     let [x, y] = ui.item_rect_min();
     let dl = paint();
-    dl.add_rect([x, y], [x + width, y + CONTROL_H], ink(fill)).rounding(5.0).filled(true).build();
+    // A disabled primary keeps its accent fill, pre-mixed (a fade in
+    // linear light would glare).
+    let (fill, colour) = if kind == ButtonKind::Primary && style_alpha() < 0.99 {
+        (PRIMARY_DISABLED, PRIMARY_ACTION_TEXT)
+    } else {
+        (ink(fill), ink(colour))
+    };
+    dl.add_rect([x, y], [x + width, y + CONTROL_H], fill).rounding(5.0).filled(true).build();
     if let Some(border) = border {
         dl.add_rect([x + 0.5, y + 0.5], [x + width - 0.5, y + CONTROL_H - 0.5], ink(border))
             .rounding(5.0)
             .build();
     }
-    dl.add_text([x + pad, text_top(ui, y, CONTROL_H)], ink(colour), text);
+    dl.add_text([x + pad, text_top(ui, y, CONTROL_H)], colour, text);
     clicked
 }
 
@@ -1318,6 +1362,16 @@ pub enum Trail {
 /// look, the text left, the `trail` at the right. `width` 0 or less fills
 /// the column.
 pub fn field_button(ui: &Ui, id: &str, text: &str, trail: Trail, width: f32) -> bool {
+    field_button_inked(ui, id, text, trail, width, false)
+}
+
+/// [`field_button`] with its text in [`FAINT`] (a value that is not set:
+/// `None`).
+pub fn field_button_faint(ui: &Ui, id: &str, text: &str, trail: Trail, width: f32) -> bool {
+    field_button_inked(ui, id, text, trail, width, true)
+}
+
+fn field_button_inked(ui: &Ui, id: &str, text: &str, trail: Trail, width: f32, faint: bool) -> bool {
     let w = if width > 0.0 { width } else { ui.content_region_avail()[0] }.max(CONTROL_H);
     let label = format!("{text}###{}", id.trim_start_matches('#'));
     let (clicked, hovered, held) = press_box(ui, &label, [w, CONTROL_H]);
@@ -1327,11 +1381,11 @@ pub fn field_button(ui: &Ui, id: &str, text: &str, trail: Trail, width: f32) -> 
     let dl = paint();
     let fill = if held { RAISED_PRESS } else if hovered { RAISED_HOVER } else { RAISED };
     dl.add_rect([x, y], [x + w, y + CONTROL_H], ink(fill)).rounding(5.0).filled(true).build();
-    dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + CONTROL_H - 0.5], ink(CONTROL_BORDER))
+    dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + CONTROL_H - 0.5], ink(CONTROL_BORDER_RAISED))
         .rounding(5.0)
         .build();
     let ty = text_top(ui, y, CONTROL_H);
-    dl.add_text([x + 8.0, ty], ink(TEXT), &shown_text);
+    dl.add_text([x + 8.0, ty], ink(if faint { FAINT } else { TEXT }), &shown_text);
     match trail {
         Trail::None => {}
         Trail::Chevron => chevron_on(&dl, [x + w - 12.0, y + CONTROL_H * 0.5], Chevron::Down, 6.0, DIM),
@@ -1724,7 +1778,11 @@ fn fold_with(ui: &Ui, label: &str, count: Option<usize>, default_open: bool) -> 
     push_colour(StyleColor::HeaderActive, PRESS);
     let bold = BOLD_FONT.with(Cell::get).map(|font| ui.push_font(font));
     let flags = if default_open { TreeNodeFlags::DEFAULT_OPEN } else { TreeNodeFlags::NONE };
+    // No box: a header picks up the style's frame border otherwise.
+    // SAFETY: on the UI thread's context; popped below in the same frame.
+    unsafe { dear_imgui_rs::sys::igPushStyleVar_Float(dear_imgui_rs::sys::ImGuiStyleVar_FrameBorderSize as i32, 0.0) };
     let open = ui.collapsing_header(label, flags);
+    pop_vars(1);
     pop_colours(4);
     let [_, y0] = ui.item_rect_min();
     let y1 = ui.item_rect_max()[1];
@@ -2044,6 +2102,10 @@ pub mod icon {
     pub const KNIFE: &str = "\u{e4a0}";
     pub const ZAP: &str = "\u{e1b4}";
     pub const MAXIMIZE: &str = "\u{e112}";
+    pub const PLAY: &str = "\u{e13c}";
+    pub const STOP: &str = "\u{e167}";
+    pub const SKIP_BACK: &str = "\u{e15f}";
+    pub const SKIP_FORWARD: &str = "\u{e160}";
 
     /// The glyph of a tag group's family, for the Content tree and tab
     /// strips (docs/apps/studio/studio-redesign.md, "The browser"). Every glyph
@@ -2143,9 +2205,29 @@ mod tests {
     fn the_clear_matches_the_panes_bg() {
         let [r, _, _, a] = clear_colour(false);
         assert!((r - f64::from(BG[0])).abs() < 1e-6 && a == 1.0);
-        // On an sRGB target the 2.2 decode Dear ImGui's renderer uses.
+        // On an sRGB target the exact sRGB decode the renderer uses.
         let [r, ..] = clear_colour(true);
-        assert!((r - f64::from(BG[0]).powf(2.2)).abs() < 1e-9);
+        let v = f64::from(BG[0]);
+        assert!((r - ((v + 0.055) / 1.055).powf(2.4)).abs() < 1e-9);
+    }
+
+    /// Dear ImGui's renderer blends in linear light, so a translucent
+    /// colour lands about three times heavier than authored: every token
+    /// that fills something is opaque, pre-mixed over its surface.
+    #[test]
+    fn fills_are_opaque_but_the_scrims() {
+        let fills = [
+            ("SELECT", SELECT), ("HOVER", HOVER), ("PRESS", PRESS), ("ACCENT_SOFT", ACCENT_SOFT),
+            ("CONTROL_BORDER", CONTROL_BORDER), ("CONTROL_BORDER_RAISED", CONTROL_BORDER_RAISED),
+            ("BOX_HOVER", BOX_HOVER), ("PRIMARY_DISABLED", PRIMARY_DISABLED), ("RULE", RULE),
+            ("RULE_STRONG", RULE_STRONG), ("FOLD_HOVER", FOLD_HOVER),
+        ];
+        for (name, c) in fills {
+            assert_eq!(c[3], 1.0, "{name} is translucent");
+        }
+        for (c, v) in style_colours() {
+            assert!(v[3] == 1.0 || v[3] == 0.0 || c == StyleColor::ModalWindowDimBg, "{c:?} has alpha {}", v[3]);
+        }
     }
 
     #[test]
