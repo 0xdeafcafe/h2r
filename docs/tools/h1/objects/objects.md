@@ -87,7 +87,7 @@ Effect particle, `pctl` and contrail layouts and rules: [reference](notes/2026-1
 
 ### Light fixture placements (Built)
 
-Each fixture becomes a machine with its original marker attachments. An authored colour and intensity tuple selects a rebuilt light variant, a zero tuple the fixture's own attached light. Addresses, placement counts and checks: [reference](notes/2026-12-05-objects-reference.md#light-fixture-placements-built).
+Each fixture becomes a machine with its original marker attachments. An authored colour and intensity tuple selects a rebuilt light variant, a zero tuple the fixture's own attached light. A fixture with no attached light (Death Island's `light fixture wall2`) converts as its machine, tuple unused, as Halo 1 draws it. Addresses, placement counts and checks: [reference](notes/2026-12-05-objects-reference.md#light-fixture-placements-built).
 
 ### Object attachments
 

@@ -195,9 +195,16 @@ Reference for [multiplayer-structure](../multiplayer-structure.md). Commit 6cfb9
   and the sky's draw left the frame). Each
   sky the Halo 1 scenario names is converted by `h1sky` (model, lights,
   fog colour, and a model scale that keeps it behind the level;
-  docs/tools/h1/assets/sky.md) and added as a new tag, and every
-  element of the base's skies block names one (element `k` Halo 1's sky
-  `k`, or Halo 1's last), so none names the base's. Rat Race and Chiron
+  docs/tools/h1/assets/sky.md) and added as a new tag, and the base's
+  skies block names them, element `k` Halo 1's sky `k`, with Halo 1's
+  count, so none names the base's. When Halo 1 has more skies than the
+  base's block holds (Gephyrophobia's two), the
+  block gets a new array appended to the pinned metadata, recorded as
+  grown with the base's array replaced (`sky::install_scenario`, as the
+  globals' damage table grows). The engine reads the cluster's index as
+  a signed byte, bounds it by the block's count and reads the reference
+  (E `0x0014b38d`..`0x0014b3c4`); no array of its own is sized by the
+  count, so a scenario names up to 128 skies (`sky::MAX_SKIES`). Rat Race and Chiron
   TL34 are indoors and name no sky: the base's stays, unseen. `disc_maps.rs`
   checks every converted map's skies. The base's decorator block
   (`convert::BASE_BLOCKS`: `+0x378`, 2 `DECR` on Coagulation, D) is
