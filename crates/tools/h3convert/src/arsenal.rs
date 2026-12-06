@@ -344,6 +344,8 @@ pub const DAMAGE_FIELDS: &[(&str, &str)] = &[
     ("damage_inner_cone_angle", "damage_inner_cone_angle"),
     ("damage_outer_cone_angle", "damage_outer_cone_angle"),
     ("active_camouflage_damage", "active_camouflage_damage"),
+    ("stun", "stun"),
+    ("maximum_stun", "maximum_stun"),
     ("stun_time", "stun_time"),
     ("instantaneous_acceleration", "instantaneous_acceleration"),
     ("rider_direct_damage_scale", "rider_direct_damage_scale"),
@@ -888,9 +890,6 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             let sid = int(s, h3)? as u32;
             let text = if sid == 0 { "" } else { self.set.main.string_id(sid).unwrap_or("") };
             set(&mut r, h2, Val::text(text))?;
-        }
-        if [float(s, "stun")?, float(s, "maximum_stun")?].iter().any(|v| *v != 0.0) {
-            self.loss(&key, "stun and maximum stun: Halo 2's offsets hold other fields; left at 0");
         }
         let rd = child(d, "player_responses");
         let mut responses = Vec::new();

@@ -10,20 +10,25 @@
 //! | [`record`] | the `0x130`-byte mass point record `0x83970` fills |
 //! | [`forces`] | `0x83970` and its helpers `0x80f80`, `0xb1050`, `0x12360` |
 //! | [`ground`] | `0x82380`, the ground probe |
+//! | [`integrate`] | `0x81b90`, integrate and sweep, with `0x81070`, `0xb64a0`, `0xb5780`, `0xb5aa0`, `0xb5710`, `0xb6090`, `0xb5e40` |
+//! | [`entry`] | `0x84d40`, the physics entry: inputs, frame, forces, queued force, integrate, `0x84c00` with no other object |
 //!
 //! # Arithmetic
 //!
 //! The executable runs its x87 chains at 53-bit precision (control word
 //! `0x027f`, docs/rewrites/h1-physics.md, "Oracle"): between a load and a
-//! store a value is a double. The port keeps every chain in `f64` locals in
+//! store a value is a double. `fsin` and `fcos` round from 64 bits whatever
+//! the precision, so `0x81070` runs them on `sim-core`'s x87 model. The port keeps every chain in `f64` locals in
 //! the executable's operation order and rounds to `f32` exactly where the
 //! executable stores a dword ([`st`]). Inside the x87 exponent range this is
 //! the same arithmetic bit for bit. `0xb5b40` is packed SSE: one `f32`
 //! rounding per operation, as written there.
 
+pub mod entry;
 pub mod forces;
 pub mod frame;
 pub mod ground;
+pub mod integrate;
 pub mod matrix;
 pub mod record;
 

@@ -122,4 +122,93 @@ impl Matrix {
             position: [0.0; 3],
         }
     }
+
+    /// `0xb5e40` (**E**): `v` scaled (unless the scale word is exactly
+    /// `1.0`) and rotated, no position; each component one chain
+    /// `(z * up + y * left) + x * forward`.
+    pub fn rotate_scaled(&self, v: [f32; 3]) -> [f32; 3] {
+        let (mut x, mut y, mut z) = (ld(v[0]), ld(v[1]), ld(v[2]));
+        if self.scale.to_bits() != ONE {
+            let s = ld(self.scale);
+            x *= s;
+            y *= s;
+            z *= s;
+        }
+        let r = self.rotation.map(ld);
+        std::array::from_fn(|i| st((z * r[6 + i] + y * r[3 + i]) + x * r[i]))
+    }
+
+    /// `0xb6090` (**E**): the rotation by the angle whose sine and cosine
+    /// are `sin` and `cos` about the unit `axis`, scale 1 and no position.
+    /// Which products the routine stores to a dword and which it keeps on
+    /// the stack is kept term by term.
+    pub fn axis_angle(axis: [f32; 3], sin: f32, cos: f32) -> Matrix {
+        let [x, y, z] = axis.map(ld);
+        let (s, c) = (ld(sin), ld(cos));
+        let xx = x * x;
+        let yy = y * y;
+        let zz = ld(st(z * z));
+        let sx = ld(st(s * x));
+        let sy = ld(st(s * y));
+        let sz = s * z;
+        let m0 = st((1.0 - xx) * c + xx);
+        let omc = ld(st(1.0 - c));
+        let t1 = (y * x) * omc;
+        let m3 = st(t1 - sz);
+        let m1 = st(sz + ld(st(t1)));
+        let m4 = st((1.0 - yy) * c + yy);
+        let t2 = (z * x) * omc;
+        let m6 = st(t2 + sy);
+        let m2 = st(ld(st(t2)) - sy);
+        let m8 = st((1.0 - zz) * c + zz);
+        let t3 = (z * y) * omc;
+        let m7 = st(t3 - sx);
+        let m5 = st(sx + ld(st(t3)));
+        Matrix { scale: 1.0, rotation: [m0, m1, m2, m3, m4, m5, m6, m7, m8], position: [0.0; 3] }
+    }
+}
+
+/// A 3x3 matrix as the executable keeps one: three rows of three `f32`.
+pub type Basis = [f32; 9];
+
+/// `0xb64a0` (**E**): the rows forward, `up x forward` (each component one
+/// rounding), up.
+pub fn basis(forward: [f32; 3], up: [f32; 3]) -> Basis {
+    let f = forward.map(ld);
+    let u = up.map(ld);
+    let left = [st(u[1] * f[2] - f[1] * u[2]), st(f[0] * u[2] - u[0] * f[2]), st(f[1] * u[0] - u[1] * f[0])];
+    [forward[0], forward[1], forward[2], left[0], left[1], left[2], up[0], up[1], up[2]]
+}
+
+/// `0xb5780` (**E**): the product `a b`. Each element sums the three
+/// products `p_k = a[r][k] * b[k][c]` as `(p0 + p1) + p2` for the elements
+/// 0, 1, 2, 3 and 6 and as `(p2 + p1) + p0` for 4, 5, 7 and 8, the
+/// executable's order.
+pub fn mul3(a: &Basis, b: &Basis) -> Basis {
+    let a = a.map(ld);
+    let b = b.map(ld);
+    std::array::from_fn(|i| {
+        let (r, c) = (i / 3, i % 3);
+        let p = |k: usize| a[3 * r + k] * b[3 * k + c];
+        match i {
+            0..=3 | 6 => st((p(0) + p(1)) + p(2)),
+            _ => st((p(2) + p(1)) + p(0)),
+        }
+    })
+}
+
+/// `0xb5aa0` (**E**): the transpose.
+pub fn transpose3(m: &Basis) -> Basis {
+    [m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]]
+}
+
+/// `0xb5710` (**E**): `v` through `m`'s columns, `out[c] = sum m[k][c] v[k]`,
+/// summed `(k2 + k1) + k0` for x and `(k2 + k0) + k1` for y and z.
+pub fn apply3(m: &Basis, v: [f32; 3]) -> [f32; 3] {
+    let m = m.map(ld);
+    let v = v.map(ld);
+    std::array::from_fn(|c| {
+        let p = |k: usize| m[3 * k + c] * v[k];
+        if c == 0 { st((p(2) + p(1)) + p(0)) } else { st((p(2) + p(0)) + p(1)) }
+    })
 }
