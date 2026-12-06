@@ -32,7 +32,7 @@ workspace_library(
     name = "cmd-dev",
     crate = "cmd_dev",
     crate_root = "crates/apps/cmd-dev/src/lib.rs",
-    description = "H2's developer commands: the agent client, emit, films, the lab, lockstep, memory, movies, parity and the store (docs/dev/crate-structure.md)",
+    description = "H2's developer commands: the agent client, emit, films, lockstep, memory, movies, parity and the store (docs/dev/crate-structure.md)",
     features = [
         "default",
         "desktop",
@@ -80,15 +80,9 @@ workspace_library(
     ] + select({
         "config//os:linux": [
             "//third-party/rust:libc",
-            "//third-party/rust:ring",
-            "//third-party/rust:rustls",
-            "//third-party/rust:subtle",
         ],
         "config//os:macos": [
             "//third-party/rust:libc",
-            "//third-party/rust:ring",
-            "//third-party/rust:rustls",
-            "//third-party/rust:subtle",
         ],
         "DEFAULT": [],
     }),
@@ -98,7 +92,7 @@ workspace_test(
     name = "unit-tests",
     crate = "cmd_dev",
     crate_root = "crates/apps/cmd-dev/src/lib.rs",
-    description = "H2's developer commands: the agent client, emit, films, the lab, lockstep, memory, movies, parity and the store (docs/dev/crate-structure.md)",
+    description = "H2's developer commands: the agent client, emit, films, lockstep, memory, movies, parity and the store (docs/dev/crate-structure.md)",
     features = [
         "default",
         "desktop",
@@ -147,15 +141,9 @@ workspace_test(
     ] + select({
         "config//os:linux": [
             "//third-party/rust:libc",
-            "//third-party/rust:ring",
-            "//third-party/rust:rustls",
-            "//third-party/rust:subtle",
         ],
         "config//os:macos": [
             "//third-party/rust:libc",
-            "//third-party/rust:ring",
-            "//third-party/rust:rustls",
-            "//third-party/rust:subtle",
         ],
         "DEFAULT": [],
     }),
