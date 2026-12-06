@@ -25,31 +25,29 @@ pub enum Step {
 /// What a biped's movement reads from the object and writes back, in
 /// plain numbers: the engine fills it from the object (the control
 /// record, the animation's root motion, the move's contacts) and a step
-/// never sees guest memory. World axes, 30 Hz ticks, radians.
+/// never sees guest memory. World axes, 30 Hz ticks, radians. The fields
+/// are the ground input record of Halo 3's character physics
+/// (docs/rewrites/notes/2026-12-06-h3-bipeds-research.md, "Ground step").
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Motion {
     /// The object's velocity (in and out).
     pub velocity: [f32; 3],
-    /// The object's forward and up unit vectors.
+    /// The object's forward unit vector (its xy turns the animation's
+    /// forward and left motion into the world).
     pub forward: [f32; 3],
-    pub up: [f32; 3],
     /// The unit normal of the ground under the feet, from the move's
     /// contacts; `None` when nothing is under the feet.
     pub ground_normal: Option<[f32; 3]>,
     /// The velocity of the ground object under the feet, zero on static ground.
     pub ground_velocity: [f32; 3],
     /// The playing animations' root motion this frame in the object's
-    /// frame (forward, left, up), as the animation holds it.
+    /// frame (forward, left, up), per frame as the animation holds it.
     pub root_motion: [f32; 3],
-    /// The facing (in and out) and the facing the control record asks for.
-    pub facing: f32,
-    pub wanted_facing: f32,
-    /// Whether the control record moves the biped (a throttle is held).
-    pub moving: bool,
-    /// The crouch fraction, 0 standing to 1 crouched (in and out), and
-    /// whether crouch is held.
+    /// The crouch fraction, 0 standing to 1 crouched (in and out), whether
+    /// crouch is held, and whether the object is crouching (its flag).
     pub crouch: f32,
     pub crouch_held: bool,
+    pub crouching: bool,
     /// The stun term (0 to 1) and whether the biped is a player's
     /// (`use_player_physics`).
     pub stun: f32,
@@ -58,8 +56,18 @@ pub struct Motion {
     /// globals' stun movement penalty (`player_information`).
     pub full_speed: f32,
     pub stun_penalty: f32,
-    /// The biped left the ground by a jump this tick.
+    /// The adhesion push is off this tick (the input's byte `+0xb0`, or
+    /// the jump's time gate).
     pub jumped: bool,
+    /// The input's braking flag (flag bit 11): the acceleration limit may
+    /// boost when the change reverses the velocity.
+    pub brake: bool,
+    /// The input's flag bit 5 and its factor `+0x9c`: the horizontal
+    /// change is scaled by one less the factor.
+    pub lateral_damping: Option<f32>,
+    /// The input's flag bit 4 and its gravity `+0x14c`: when the change is
+    /// cut, the vertical change falls by `dt * gravity`.
+    pub gravity: Option<f32>,
 }
 
 impl Default for Motion {
@@ -67,20 +75,20 @@ impl Default for Motion {
         Motion {
             velocity: [0.0; 3],
             forward: [1.0, 0.0, 0.0],
-            up: [0.0, 0.0, 1.0],
             ground_normal: None,
             ground_velocity: [0.0; 3],
             root_motion: [0.0; 3],
-            facing: 0.0,
-            wanted_facing: 0.0,
-            moving: false,
             crouch: 0.0,
             crouch_held: false,
+            crouching: false,
             stun: 0.0,
             player: false,
             full_speed: 1.0,
             stun_penalty: 0.0,
             jumped: false,
+            brake: false,
+            lateral_damping: None,
+            gravity: None,
         }
     }
 }

@@ -588,3 +588,5 @@ fields below, which Halo 2 has no byte for (`defs/unit.txt`, `group bipd`):
 Halo 2 keeps a model's damage information in `hlmt +0x60` (`0xf8` each,
 `new_damage_info` in `defs/hlmt.txt`, every typed field named); the converted Halo 3 `hlmt`
 (`h3convert::objects::hlmt_root_variants`) writes none.
+
+Slice 6 re-read the ground solve and its callees from the disassembly: [2026-12-06-h3-bipeds-ground-solve.md](2026-12-06-h3-bipeds-ground-solve.md). Where it differs from "Ground step" above, it is right.

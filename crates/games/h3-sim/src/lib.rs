@@ -8,7 +8,7 @@
 //! | [`state`] | the per-biped state and its saved layout |
 //! | [`store`] | [`H3Store`], the world's `H3` section |
 //! | [`biped`] | the step the biped update branches to (the ground mode runs; slices 7 to 10 fill the rest) |
-//! | [`ground`] | the ground mode's maths: root motion to velocity, slopes, adhesion, crouch, turning |
+//! | [`ground`] | the ground mode's maths: root motion to velocity, slopes, adhesion, crouch |
 //!
 //! Float rules are `sim-core`'s: `clippy.toml` bans `mul_add`, except in
 //! [`ground`], which fuses where Halo 3's code does (decision 4a).

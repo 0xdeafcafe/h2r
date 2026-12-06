@@ -9,7 +9,7 @@ Halo 3 biped movement, shields and damage as a native sim system ([h3-bipeds.md]
 - `src/state.rs`: the per-biped state and its saved layout.
 - `src/store.rs`: `H3Store`, the world's `H3` section (saved, hashed).
 - `src/biped.rs`: the step the biped update branches to: the ground mode runs, any other mode, or no ground contact, answers `Unported`.
-- `src/ground.rs`: the ground mode's maths (root motion to velocity, slopes, adhesion, crouch, turning), fused where the XEX fuses.
+- `src/ground.rs`: the ground mode's maths (root motion to velocity, slopes, adhesion, crouch), fused where the XEX fuses.
 
 ## Tests
 

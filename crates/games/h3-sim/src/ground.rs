@@ -1,16 +1,15 @@
-//! Halo 3's ground mode (docs/rewrites/h3-bipeds.md, "Modes"): the maths of
-//! the ground update `0x82384920` and its callees, from the research note
-//! (docs/rewrites/notes/2026-12-06-h3-bipeds-research.md, "Ground step",
-//! "Crouch", "Fused operations").
+//! Halo 3's ground mode (docs/rewrites/h3-bipeds.md, "Modes"): the ground
+//! solve `0x820e7a38` with its callees (the acceleration limit
+//! `0x822b19f8`, the normaliser `0x8209b308`), the speed scale in the
+//! input builder `0x8236df68` and the crouch step `0x8236e968`, read from
+//! the disassembly (docs/rewrites/notes/2026-12-06-h3-bipeds-research.md,
+//! "Ground step").
 //!
 //! Single precision, one rounding per operation as Xenon's FPU does it.
-//! Where the XEX fuses a multiply and an add (`fmadds`, `fnmsubs`;
-//! decision 4a) the port calls `f32::mul_add` with the operands in the
-//! same order; each such site is marked **fused**. The note counts the
-//! fused operations of each function but not which operations they are:
-//! where a site is placed by the count and the shape of the formula, not
-//! read from the disassembly, it says **S** (docs/rewrites/h3-bipeds.md,
-//! "Not verified").
+//! Every `mul_add` is a site the disassembly fuses (`fmadds`, `fmsubs`,
+//! `fnmadds`, `fnmsubs`; decision 4a) with its operands in the same
+//! order; every plain `*` and `-` next to one is a separate `fmuls` or
+//! `fsubs`.
 #![allow(clippy::disallowed_methods, reason = "the XEX fuses; decision 4a")]
 
 use sim_objects::steps::Motion;
@@ -20,16 +19,23 @@ use sim_tags::generated::Bipd;
 pub const DT: f32 = 1.0 / 30.0;
 /// Root motion per frame to per second (`0x8202af7c`).
 pub const ROOT_MOTION_TO_SECOND: f32 = 30.0;
-/// The ground acceleration (`0x82000a1c`).
+/// The ground acceleration (`0x82000a1c`, the input's `+0x160`).
 pub const ACCELERATION: f32 = 4.8;
-/// The adhesion push as a fraction of the speed.
+/// A length below this is not a direction (`0x8202490c`, `0.0001`).
+pub const MINIMUM_LENGTH: f32 = 0.0001;
+/// The ground whose normal's vertical part is not above this is the
+/// steep case (`0x8203aa78`, `0.001`), which the port does not do.
+pub const STEEP_NORMAL: f32 = 0.001;
+/// The adhesion push as a fraction of the speed (`0x82000a54`).
 pub const PUSH_RATE: f32 = 0.4545;
-/// The adhesion push's bounds, standing then crouched.
+/// The adhesion push's bounds, standing then crouched (`0x820328e8`,
+/// `0x820328e4`; `0x820328e0`, `0x820328dc`).
 pub const PUSH_STANDING: (f32, f32) = (0.24, 0.468);
 pub const PUSH_CROUCHED: (f32, f32) = (0.12, 0.234);
 /// The braking boost of the acceleration limit: it starts above this
-/// wanted change, grows by `REVERSE_RATE` per unit to a factor of 1, and
-/// adds `dt × factor² × REVERSE_BOOST` to the cap.
+/// change (`0x82022510`), grows by `REVERSE_RATE` per unit (`0x82058948`)
+/// to a factor of 1, and adds `f² × REVERSE_BOOST × dt` (`0x82032900`)
+/// to the cap.
 pub const REVERSE_FLOOR: f32 = 0.8;
 pub const REVERSE_RATE: f32 = 0.238;
 pub const REVERSE_BOOST: f32 = 20.0;
@@ -40,22 +46,17 @@ pub type Vec3 = [f32; 3];
 /// fields ([`Numbers::of`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Numbers {
-    pub moving_turning_speed: f32,
-    pub stationary_turning_threshold: f32,
     pub crouch_transition_velocity: f32,
     pub downhill_velocity_scale: f32,
     pub uphill_velocity_scale: f32,
-    /// The slope scale's four breakpoints as the vertical component of a
-    /// unit direction: the downhill cutoff and falloff are negative.
-    pub downhill_cutoff: f32,
+    /// The slope scale's breakpoints as the vertical part of a unit
+    /// direction (`bipd +0x3f0`, `+0x3f8`, `+0x3fc`): the downhill one is
+    /// negative. The solve never reads the downhill cutoff (`+0x3f4`).
     pub downhill_falloff: f32,
     pub uphill_falloff: f32,
     pub uphill_cutoff: f32,
     /// `ground_adhesion_velocity_scale`; no scaling when 0.
     pub adhesion_scale: f32,
-    /// `climb_inflection_angle`; the ground step bends the direction on steep
-    /// ground by it, which is not ported, so a biped that sets it is a gap.
-    pub climb_inflection_angle: f32,
 }
 
 impl Numbers {
@@ -63,181 +64,186 @@ impl Numbers {
     /// the converter fills, and the extension).
     pub fn of(b: &Bipd) -> Self {
         Numbers {
-            moving_turning_speed: b.moving_turning_speed,
-            stationary_turning_threshold: b.stationary_turning_threshold,
             crouch_transition_velocity: b.crouch_transition_velocity,
             downhill_velocity_scale: b.downhill_velocity_scale,
             uphill_velocity_scale: b.uphill_velocity_scale,
-            downhill_cutoff: b.negative_sine_downhill_cutoff_angle,
             downhill_falloff: b.negative_sine_downhill_falloff_angle,
             uphill_falloff: b.sine_uphill_falloff_angle,
             uphill_cutoff: b.sine_uphill_cutoff_angle,
             adhesion_scale: b.ground_adhesion_velocity_scale,
-            climb_inflection_angle: b.climb_inflection_angle,
         }
     }
 }
 
-/// `a · b`: a product, then two fused multiply-adds (**fused**, **S** in
-/// the order).
+/// `a · b` as the limit computes it: the vertical product, then two fused
+/// multiply-adds, y then x (`0x822b1a78..0x822b1a8c`).
 pub fn dot(a: Vec3, b: Vec3) -> f32 {
-    a[2].mul_add(b[2], a[1].mul_add(b[1], a[0] * b[0]))
+    a[0].mul_add(b[0], a[1].mul_add(b[1], a[2] * b[2]))
+}
+
+/// The squared length as the normaliser and the ground solve compute it:
+/// `y²`, then fused x and z (`0x8209b310..0x8209b324`).
+pub fn length_squared(a: Vec3) -> f32 {
+    a[2].mul_add(a[2], a[0].mul_add(a[0], a[1] * a[1]))
 }
 
 /// `|a|`.
 pub fn length(a: Vec3) -> f32 {
-    dot(a, a).sqrt()
+    length_squared(a).sqrt()
 }
 
-/// `up × forward`: the object's left.
-fn cross(a: Vec3, b: Vec3) -> Vec3 {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
-}
-
-/// The root motion of the object's frame (forward, left, up) in the world:
-/// `forward·x + (up × forward)·y + up·z` (note, "Ground step"; **fused**,
-/// **S** in the order).
-pub fn root_motion_world(root: Vec3, forward: Vec3, up: Vec3) -> Vec3 {
-    let left = cross(up, forward);
-    let c = |i: usize| up[i].mul_add(root[2], left[i].mul_add(root[1], forward[i] * root[0]));
-    [c(0), c(1), c(2)]
+/// The normaliser `0x8209b308`: `a` becomes the unit vector, by the
+/// reciprocal of its length, and the length is returned; a vector shorter
+/// than [`MINIMUM_LENGTH`] is left as it is and 0 is returned.
+pub fn normalise(a: &mut Vec3) -> f32 {
+    let len = length(*a);
+    if len.abs() < MINIMUM_LENGTH {
+        return 0.0;
+    }
+    let r = 1.0 / len;
+    *a = a.map(|c| c * r);
+    len
 }
 
 /// The full-speed factor the input record's speed scale multiplies in
-/// (`0x8236dda0`, **fused**, **S** in the site): `(multiplier − 1) × ramp +
-/// traits`. The retail multiplier is 1, so the ramp adds nothing.
+/// (`0x8236dda0`: `fmadds`): `(multiplier − 1) × ramp + traits`. The retail
+/// multiplier is 1, so the ramp adds nothing.
 pub fn full_speed(multiplier: f32, ramp: f32, traits: f32) -> f32 {
     (multiplier - 1.0).mul_add(ramp, traits)
 }
 
-/// The input record's speed scale: a player's biped takes
-/// `(1 − penalty × stun) × full_speed` (`fnmsubs`, **fused**, as the jump's
-/// is; **S** that this site shares it), any other 1.
+/// The input record's speed scale (`0x8236e12c`, `fnmsubs`, then a
+/// multiply): a player's biped takes `(1 − stun × penalty) × full_speed`,
+/// any other 1.
 pub fn speed_scale(m: &Motion) -> f32 {
-    if m.player { (-m.stun_penalty).mul_add(m.stun, 1.0) * m.full_speed } else { 1.0 }
+    if m.player { (-m.stun).mul_add(m.stun_penalty, 1.0) * m.full_speed } else { 1.0 }
 }
 
-/// The animation's wanted velocity: its root motion, in the world, × 30 ×
-/// the speed scale (note, "Input record": `+0x154..+0x15c`).
-pub fn animation_velocity(m: &Motion) -> Vec3 {
-    let w = root_motion_world(m.root_motion, m.forward, m.up);
-    let k = speed_scale(m);
-    w.map(|c| c * ROOT_MOTION_TO_SECOND * k)
-}
-
-/// `x` bent from `a` to `b` by `t`: `a + t (b − a)` (**fused**, **S**).
-fn blend(a: f32, b: f32, t: f32) -> f32 {
-    t.mul_add(b - a, a)
-}
-
-/// The slope scale of a direction whose vertical component is `z` (note,
-/// "Ground step"; **S** in the compare order, `0x820e7f60..0x820e7ff0`):
-/// the downhill scale beyond the downhill cutoff, a blend to 1 at the
-/// downhill falloff, 1 between the falloffs, a blend to the uphill scale
-/// from the uphill falloff to its cutoff, the uphill scale beyond.
+/// The slope scale of a direction whose vertical part is `z`
+/// (`0x820e7f74..0x820e7fec`): the downhill scale at or below the
+/// downhill falloff; above it 1 up to the uphill falloff, a blend
+/// `(scale − 1) (z − falloff) / (cutoff − falloff) + 1` (no fused
+/// operation) to the uphill cutoff, the uphill scale from there.
 pub fn slope_scale(n: &Numbers, z: f32) -> f32 {
-    if z <= n.downhill_cutoff {
+    if !(z > n.downhill_falloff) {
         n.downhill_velocity_scale
-    } else if z < n.downhill_falloff {
-        let t = (z - n.downhill_cutoff) / (n.downhill_falloff - n.downhill_cutoff);
-        blend(n.downhill_velocity_scale, 1.0, t)
+    } else if z >= n.uphill_cutoff {
+        n.uphill_velocity_scale
     } else if z <= n.uphill_falloff {
         1.0
-    } else if z < n.uphill_cutoff {
-        let t = (z - n.uphill_falloff) / (n.uphill_cutoff - n.uphill_falloff);
-        blend(1.0, n.uphill_velocity_scale, t)
     } else {
-        n.uphill_velocity_scale
+        ((n.uphill_velocity_scale - 1.0) * (z - n.uphill_falloff)) / (n.uphill_cutoff - n.uphill_falloff) + 1.0
     }
 }
 
-/// `limit(want, accel)` (`0x822b19f8`, 3 fused: the length's two and the
-/// boost): the change `want` cut to `dt × accel`, with a braking boost when
-/// it reverses the velocity `v` and is larger than [`REVERSE_FLOOR`].
-pub fn limit(want: Vec3, v: Vec3, accel: f32) -> Vec3 {
-    let m = length(want);
+/// What [`limit`] did.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Limited {
+    pub change: Vec3,
+    /// The change was cut to the cap.
+    pub clipped: bool,
+}
+
+/// `limit(want, v, accel, brake)` (`0x822b19f8`, 3 fused: the two of the
+/// dot, the boost): `want` cut to a length of `dt × accel`, with a braking
+/// boost when `brake` is set, the change opposes the velocity `v` and it is
+/// longer than [`REVERSE_FLOOR`]. The cut change is the unit direction
+/// times the cap.
+pub fn limit(want: Vec3, v: Vec3, accel: f32, brake: bool) -> Limited {
+    let mut unit = want;
+    let m = normalise(&mut unit);
     let mut cap = DT * accel;
-    let reversing = dot(want, v) < 0.0;
-    if reversing && m > REVERSE_FLOOR {
+    if brake && dot(v, unit) < 0.0 && m > REVERSE_FLOOR {
         let f = ((m - REVERSE_FLOOR) * REVERSE_RATE).min(1.0);
-        cap = (DT * f * f).mul_add(REVERSE_BOOST, cap);
+        cap = (f * f * REVERSE_BOOST).mul_add(DT, cap);
     }
-    if m <= cap { want } else { want.map(|c| c * cap / m) }
+    if m <= cap { Limited { change: want, clipped: false } } else { Limited { change: unit.map(|c| c * cap), clipped: true } }
 }
 
-/// The adhesion push: `clamp(|v| × 0.4545 × hi, lo, hi)`, scaled by
-/// `ground_adhesion_velocity_scale` when that is above 0 (note, "Ground
-/// step"). Crouched uses the halved bounds.
-pub fn push(speed: f32, crouched: bool, adhesion_scale: f32) -> f32 {
-    let (lo, hi) = if crouched { PUSH_CROUCHED } else { PUSH_STANDING };
-    let p = (speed * PUSH_RATE * hi).clamp(lo, hi);
-    if adhesion_scale > 0.0 { p * adhesion_scale } else { p }
+/// The adhesion push (`0x820e80e4..0x820e814c`): `|v| × 0.4545 × hi`
+/// clamped to `lo..hi`, scaled by `ground_adhesion_velocity_scale` when
+/// that is above 0. `|v|` is the sum of `vz²`, then fused `vy²` and `vx²`.
+pub fn push(v: Vec3, crouching: bool, adhesion_scale: f32) -> f32 {
+    let (lo, hi) = if crouching { PUSH_CROUCHED } else { PUSH_STANDING };
+    let speed = v[0].mul_add(v[0], v[1].mul_add(v[1], v[2] * v[2])).sqrt();
+    let p = speed * PUSH_RATE * hi;
+    let p = if p > lo { p } else { lo };
+    let p = if p < hi { p } else { hi };
+    if adhesion_scale > 0.0 { adhesion_scale * p } else { p }
 }
 
-/// The ground solve (`0x820e7a38`, on the ground branch): the animation's
-/// wanted velocity `a`, projected on the ground plane of the unit
-/// `normal`, scaled by the slope, reached from the velocity `v` (relative
-/// to the ground) within the acceleration, then pressed into the ground by
-/// the adhesion push unless the biped just jumped. Returns the new
-/// relative velocity.
-pub fn solve(n: &Numbers, a: Vec3, v: Vec3, normal: Vec3, crouched: bool, jumped: bool) -> Vec3 {
-    let along = dot(a, normal);
-    // a − normal (a · normal): fused.
-    let p = [0, 1, 2].map(|i| (-along).mul_add(normal[i], a[i]));
-    let pl = length(p);
-    let al = length(a);
-    // The wanted direction and speed; nothing is wanted without animation.
-    let (d, s) = if pl > 0.0 && al > 0.0 {
-        let d = p.map(|c| c / pl);
-        (d, al * slope_scale(n, d[2]))
-    } else {
-        ([0.0; 3], 0.0)
-    };
-    // `d · s − v` (**fused**, **S** that the site is this one).
-    let delta = [0, 1, 2].map(|i| d[i].mul_add(s, -v[i]));
-    let mut dv = limit(delta, v, ACCELERATION);
-    if !jumped {
-        let k = push(length(v), crouched, n.adhesion_scale);
-        dv = [0, 1, 2].map(|i| (-k).mul_add(normal[i], dv[i]));
+/// Why the ground solve is not ported for an input.
+pub const STEEP: &str = "the ground normal is at or past the steep case (climb_inflection_angle); the Halo 3 ground step does not port it";
+
+/// The ground solve `0x820e7a38` on the flat-ground path (the input's flag
+/// bits 0 set, 2 and 6 clear; the ground normal's vertical part above
+/// [`STEEP_NORMAL`]): the animation's forward and left motion `a`
+/// (per second) turned by the forward vector, its vertical part set so the
+/// direction lies in the ground plane, scaled by the slope and `speed`,
+/// reached from the velocity within the acceleration, pressed into the
+/// ground by the adhesion push, and added to the velocity.
+pub fn solve(n: &Numbers, m: &Motion, a: Vec3, speed: f32, normal: Vec3) -> Result<Vec3, &'static str> {
+    if !(normal[2] > STEEP_NORMAL) {
+        return Err(STEEP);
     }
-    [v[0] + dv[0], v[1] + dv[1], v[2] + dv[2]]
+    let v = m.velocity;
+    let (fx, fy) = (m.forward[0], m.forward[1]);
+    // `0x820e7dd4..`: forward × a.x − left × a.y (fused), the vertical part
+    // chosen so the direction is perpendicular to the normal.
+    let bx = fx.mul_add(a[0], -(fy * a[1]));
+    let by = a[1].mul_add(fx, fy * a[0]);
+    let bz = a[2] - normal[1].mul_add(by, bx * normal[0]) / normal[2];
+    let mut d = [bx, by, bz];
+    normalise(&mut d);
+    let mag = length_squared(a).sqrt();
+    let scaled = slope_scale(n, d[2]) * mag;
+    let k = speed * scaled;
+    let want = [0, 1, 2].map(|i| d[i] * k - v[i]);
+    let Limited { change: mut dv, clipped } = limit(want, v, ACCELERATION, m.brake);
+    if !m.jumped {
+        let p = -push(v, m.crouching, n.adhesion_scale);
+        dv = [0, 1, 2].map(|i| normal[i].mul_add(p, dv[i]));
+    }
+    if let Some(damping) = m.lateral_damping {
+        let k = 1.0 - damping;
+        dv[0] *= k;
+        dv[1] *= k;
+    }
+    if let (Some(g), true) = (m.gravity, clipped) {
+        dv[2] = (-DT).mul_add(g, dv[2]);
+    }
+    Ok([v[0] + dv[0], v[1] + dv[1], v[2] + dv[2]])
 }
 
-/// `crouch_step` (`0x8236e968`): the change of the crouch fraction `c` in
-/// one tick, `dt × crouch_transition_velocity` at most, to full when
-/// crouch is held and to none when not.
+/// The animation's wanted motion this tick, per second, in the object's
+/// frame: the per-frame root motion × 30 (`0x820e1da0`).
+pub fn animation_velocity(m: &Motion) -> Vec3 {
+    m.root_motion.map(|c| c * ROOT_MOTION_TO_SECOND)
+}
+
+/// `crouch_step` (`0x8236e968`, no fused operation): the change of the
+/// crouch fraction `c` in one tick, `dt × crouch_transition_velocity` at
+/// most, to full when crouch is held and to none when not.
 pub fn crouch_step(n: &Numbers, c: f32, held: bool) -> f32 {
     let step = DT * n.crouch_transition_velocity;
     if held { step.min(1.0 - c) } else { -step.min(c) }
 }
 
-/// `x` wrapped to `[-pi, pi]`.
-pub fn wrap(x: f32) -> f32 {
-    let tau = std::f32::consts::TAU;
-    x - tau * (x / tau).round()
-}
+/// What the tick leaves unported.
+pub const MOVING_GROUND: &str = "the ground moves; the Halo 3 velocity cap on moving ground (0x820e83c0) is not ported";
 
-/// Turning (`0x82383248`; **S**: the note gives the bound, not the
-/// function's fused steps): the facing turns toward the wanted facing by
-/// at most `dt × moving_turning_speed`; a biped that is not moving turns in
-/// place only when the wanted facing is further than the stationary
-/// threshold.
-pub fn turn(n: &Numbers, facing: f32, wanted: f32, moving: bool) -> f32 {
-    let delta = wrap(wanted - facing);
-    if !moving && delta.abs() <= n.stationary_turning_threshold {
-        return facing;
+/// One tick of the ground mode on `m`: the crouch step, then the solve.
+/// The motion has a ground contact with the unit `normal` (the caller
+/// checked). Turning is not here: Halo 3's turning (`0x82383248`) picks the
+/// pivot animations and turns a biped that turns without animating, and
+/// the facing is Halo 2's (docs/rewrites/h3-bipeds.md, "What stays Halo
+/// 2's").
+pub fn tick(n: &Numbers, m: &mut Motion, normal: Vec3) -> Result<(), &'static str> {
+    if m.ground_velocity != [0.0; 3] {
+        return Err(MOVING_GROUND);
     }
-    let most = (DT * n.moving_turning_speed).max(0.0);
-    wrap(facing + delta.clamp(-most, most))
-}
-
-/// One tick of the ground mode on `m`: crouch, turning, then the velocity.
-/// The motion has a ground contact (the caller checked).
-pub fn tick(n: &Numbers, m: &mut Motion, normal: Vec3) {
+    let v = solve(n, m, animation_velocity(m), speed_scale(m), normal)?;
     m.crouch += crouch_step(n, m.crouch, m.crouch_held);
-    m.facing = turn(n, m.facing, m.wanted_facing, m.moving);
-    let a = animation_velocity(m);
-    let rel = [0, 1, 2].map(|i| m.velocity[i] - m.ground_velocity[i]);
-    let v = solve(n, a, rel, normal, m.crouch_held, m.jumped);
-    m.velocity = [0, 1, 2].map(|i| v[i] + m.ground_velocity[i]);
+    m.velocity = v;
+    Ok(())
 }

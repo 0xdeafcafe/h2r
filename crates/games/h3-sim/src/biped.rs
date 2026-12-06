@@ -19,24 +19,22 @@ pub const NO_MOTION: &str = "the host gives the Halo 3 step no motion record or 
 pub const NOT_GROUND: &str = "the Halo 3 airborne and dead modes are not ported (docs/rewrites/h3-bipeds.md, slice 7)";
 /// The move reported no ground under a ground biped.
 pub const NO_CONTACT: &str = "the Halo 3 ground step has no ground contact from the move (docs/rewrites/h3-bipeds.md, slice 8)";
-/// The bipd sets a field the ground step does not port.
-pub const CLIMB_INFLECTION: &str = "climb_inflection_angle is set and the Halo 3 ground step does not bend the direction by it";
-
 /// One tick of `object` with its motion and `bipd`.
 pub fn step_with(object: &mut H3Object, motion: &mut Motion, bipd: &Bipd) -> Step {
     if object.mode != Mode::Ground {
         return Step::Unported(NOT_GROUND);
     }
     let n = Numbers::of(bipd);
-    if n.climb_inflection_angle != 0.0 {
-        return Step::Unported(CLIMB_INFLECTION);
-    }
     let Some(normal) = motion.ground_normal else {
         return Step::Unported(NO_CONTACT);
     };
-    ground::tick(&n, motion, normal);
+    let mut next = *motion;
+    if let Err(why) = ground::tick(&n, &mut next, normal) {
+        return Step::Unported(why);
+    }
+    *motion = next;
     object.grounded = true;
-    object.crouching = motion.crouch_held;
+    object.crouching = motion.crouching;
     Step::Ran
 }
 

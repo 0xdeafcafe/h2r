@@ -28,36 +28,46 @@ fn near3(a: Vec3, b: Vec3, eps: f32) {
 
 fn numbers() -> Numbers {
     Numbers {
-        moving_turning_speed: 6.0,
-        stationary_turning_threshold: 0.1,
         crouch_transition_velocity: 5.0,
         downhill_velocity_scale: 1.2,
         uphill_velocity_scale: 0.4,
-        downhill_cutoff: -0.5,
         downhill_falloff: -0.2,
         uphill_falloff: 0.2,
         uphill_cutoff: 0.5,
         adhesion_scale: 0.0,
-        climb_inflection_angle: 0.0,
     }
 }
 
 const UP: Vec3 = [0.0, 0.0, 1.0];
 
-#[test]
-fn the_dot_product_fuses_where_the_xex_does() {
-    // c = 1 + 2^-12; c * c = 1 + 2^-11 + 2^-24 needs 25 bits. Unfused, the
-    // rounded product cancels to 0; fused, the 2^-24 survives.
-    let c = 1.0 + 2f32.powi(-12);
-    let r = 1.0 + 2f32.powi(-11);
-    assert_eq!(dot([1.0, c, 0.0], [-r, c, 0.0]), 2f32.powi(-24));
+/// A biped on flat ground with `root` frame motion and the given velocity.
+fn motion(root: Vec3, velocity: Vec3) -> Motion {
+    Motion { root_motion: root, velocity, ground_normal: Some(UP), ..Motion::default() }
+}
+
+fn run(n: &Numbers, m: &Motion, normal: Vec3) -> Vec3 {
+    solve(n, m, animation_velocity(m), speed_scale(m), normal).unwrap()
 }
 
 #[test]
-fn root_motion_is_forward_left_up_in_the_world_times_30() {
-    // forward +y, up +z: left = up x forward = -x.
-    let m = Motion { root_motion: [0.1, 0.05, 0.0], forward: [0.0, 1.0, 0.0], ..Motion::default() };
-    near3(animation_velocity(&m), [-1.5, 3.0, 0.0], 1e-5);
+fn the_length_squared_fuses_x_and_z_after_a_plain_y_square() {
+    // x = 1 + 2^-12, y = 2^-12: y^2 = 2^-24 is exact; x^2 = 1 + 2^-11 + 2^-24.
+    // Fused, x^2 + y^2 = 1 + 2^-11 + 2^-23 keeps its last bit; the unfused
+    // sum rounds x^2 to 1 + 2^-11 first and the 2^-24 ties away.
+    let x = 1.0 + 2f32.powi(-12);
+    let y = 2f32.powi(-12);
+    assert_eq!(length_squared([x, y, 0.0]), 1.0 + 2f32.powi(-11) + 2f32.powi(-23));
+    assert_eq!(x * x + y * y, 1.0 + 2f32.powi(-11));
+}
+
+#[test]
+fn the_normaliser_scales_by_the_reciprocal_and_leaves_a_tiny_vector() {
+    let mut v = [3.0, 4.0, 0.0];
+    assert_eq!(normalise(&mut v), 5.0);
+    near3(v, [0.6, 0.8, 0.0], 1e-6);
+    let mut tiny = [0.00005, 0.0, 0.0];
+    assert_eq!(normalise(&mut tiny), 0.0);
+    assert_eq!(tiny, [0.00005, 0.0, 0.0]);
 }
 
 #[test]
@@ -71,73 +81,121 @@ fn a_players_speed_is_one_less_the_stun_penalty_times_the_full_speed_factor() {
 }
 
 #[test]
-fn the_slope_scale_blends_between_the_falloffs_and_cutoffs() {
+fn the_slope_scale_is_the_downhill_scale_at_the_falloff_and_blends_only_uphill() {
     let n = numbers();
-    assert_eq!(slope_scale(&n, -0.6), 1.2, "beyond the downhill cutoff");
-    near(slope_scale(&n, -0.35), 1.1, 1e-6); // halfway from 1.2 to 1
-    assert_eq!(slope_scale(&n, -0.2), 1.0);
+    assert_eq!(slope_scale(&n, -0.6), 1.2);
+    assert_eq!(slope_scale(&n, -0.2), 1.2, "at the falloff: not above it");
+    assert_eq!(slope_scale(&n, -0.1), 1.0);
     assert_eq!(slope_scale(&n, 0.0), 1.0, "level ground");
     assert_eq!(slope_scale(&n, 0.2), 1.0);
-    near(slope_scale(&n, 0.35), 0.7, 1e-6); // halfway from 1 to 0.4
-    assert_eq!(slope_scale(&n, 0.6), 0.4, "beyond the uphill cutoff");
+    // (0.4 - 1) (0.35 - 0.2) / (0.5 - 0.2) + 1 = 0.7
+    near(slope_scale(&n, 0.35), 0.7, 1e-6);
+    assert_eq!(slope_scale(&n, 0.5), 0.4, "at the cutoff");
+    assert_eq!(slope_scale(&n, 0.6), 0.4);
 }
 
 #[test]
-fn the_change_is_cut_to_dt_times_4_point_8() {
-    near3(limit([1.5, 0.0, 0.0], [0.0; 3], ACCELERATION), [0.16, 0.0, 0.0], 1e-6);
+fn the_change_is_cut_to_dt_times_4_point_8_along_its_direction() {
+    let l = limit([1.5, 0.0, 0.0], [0.0; 3], ACCELERATION, false);
+    near3(l.change, [0.16, 0.0, 0.0], 1e-6);
+    assert!(l.clipped);
     // Within the cap it is the wanted change itself.
-    assert_eq!(limit([0.1, 0.0, 0.0], [0.0; 3], ACCELERATION), [0.1, 0.0, 0.0]);
+    let l = limit([0.1, 0.0, 0.0], [0.0; 3], ACCELERATION, false);
+    assert_eq!((l.change, l.clipped), ([0.1, 0.0, 0.0], false));
+    // Nothing wanted is nothing changed.
+    assert_eq!(limit([0.0; 3], [1.0, 0.0, 0.0], ACCELERATION, true).change, [0.0; 3]);
 }
 
 #[test]
-fn braking_adds_dt_f_squared_20_to_the_cap() {
+fn braking_adds_f_squared_20_dt_to_the_cap_only_when_flagged_and_opposed() {
     // want -2 against +2: m = 2, f = (2 - 0.8) * 0.238 = 0.2856,
-    // cap = 0.16 + (1/30) * 0.2856^2 * 20 = 0.21437824.
-    near3(limit([-2.0, 0.0, 0.0], [2.0, 0.0, 0.0], ACCELERATION), [-0.21437824, 0.0, 0.0], 1e-5);
-    // A change of 0.5 is under the floor: no boost, cap = dt * 0.3 = 0.01.
-    near3(limit([-0.5, 0.0, 0.0], [2.0, 0.0, 0.0], 0.3), [-0.01, 0.0, 0.0], 1e-6);
+    // cap = 0.16 + 0.2856^2 * 20 / 30 = 0.21437824.
+    near3(limit([-2.0, 0.0, 0.0], [2.0, 0.0, 0.0], ACCELERATION, true).change, [-0.21437824, 0.0, 0.0], 1e-5);
+    near3(limit([-2.0, 0.0, 0.0], [2.0, 0.0, 0.0], ACCELERATION, false).change, [-0.16, 0.0, 0.0], 1e-6);
+    near3(limit([-2.0, 0.0, 0.0], [-2.0, 0.0, 0.0], ACCELERATION, true).change, [-0.16, 0.0, 0.0], 1e-6);
+    // A change of 0.5 is under the floor: cap = dt * 0.3 = 0.01.
+    near3(limit([-0.5, 0.0, 0.0], [2.0, 0.0, 0.0], 0.3, true).change, [-0.01, 0.0, 0.0], 1e-6);
     // The factor stops at 1: cap = 0.16 + 20 / 30.
-    near(limit([-9.0, 0.0, 0.0], [2.0, 0.0, 0.0], ACCELERATION)[0], -(0.16 + 20.0 / 30.0), 1e-5);
+    near(limit([-9.0, 0.0, 0.0], [2.0, 0.0, 0.0], ACCELERATION, true).change[0], -(0.16 + 20.0 / 30.0), 1e-5);
 }
 
 #[test]
 fn the_adhesion_push_is_clamped_and_scaled() {
-    near(push(0.0, false, 0.0), 0.24, 1e-7);
-    near(push(1.0, false, 0.0), 0.24, 1e-7); // 0.2127 is below the floor
-    near(push(3.0, false, 0.0), 0.468, 1e-7);
-    near(push(0.0, true, 0.0), 0.12, 1e-7);
-    near(push(9.0, true, 0.0), 0.234, 1e-7);
-    near(push(0.0, false, 0.5), 0.12, 1e-7);
+    near(push([0.0; 3], false, 0.0), 0.24, 1e-7);
+    near(push([1.0, 0.0, 0.0], false, 0.0), 0.24, 1e-7); // 0.2127 is below the floor
+    near(push([3.0, 0.0, 0.0], false, 0.0), 0.468, 1e-7);
+    near(push([0.0; 3], true, 0.0), 0.12, 1e-7);
+    near(push([0.0, 0.0, -9.0], true, 0.0), 0.234, 1e-7);
+    near(push([0.0; 3], false, 0.5), 0.12, 1e-7);
 }
 
 #[test]
 fn starting_a_walk_on_flat_ground_is_one_limited_step_and_the_push() {
     // Root motion 0.05 a frame is 1.5 a second; dv is 0.16 along x and the
     // push -0.24 into the ground.
-    let v = solve(&numbers(), [1.5, 0.0, 0.0], [0.0; 3], UP, false, false);
-    near3(v, [0.16, 0.0, -0.24], 1e-5);
-    // Just jumped: no push.
-    let v = solve(&numbers(), [1.5, 0.0, 0.0], [0.0; 3], UP, false, true);
-    near3(v, [0.16, 0.0, 0.0], 1e-5);
+    let m = motion([0.05, 0.0, 0.0], [0.0; 3]);
+    near3(run(&numbers(), &m, UP), [0.16, 0.0, -0.24], 1e-5);
+    // Adhesion off (jumped): no push.
+    let m = Motion { jumped: true, ..m };
+    near3(run(&numbers(), &m, UP), [0.16, 0.0, 0.0], 1e-5);
+}
+
+#[test]
+fn the_forward_vector_turns_the_animation_into_the_world() {
+    // forward +y: the animation's forward motion goes along +y, its left (+y of the
+    // frame) along -x.
+    let m = Motion { forward: [0.0, 1.0, 0.0], jumped: true, ..motion([0.05, 0.0, 0.0], [0.0; 3]) };
+    near3(run(&numbers(), &m, UP), [0.0, 0.16, 0.0], 1e-5);
+    let m = Motion { forward: [0.0, 1.0, 0.0], jumped: true, ..motion([0.0, 0.05, 0.0], [0.0; 3]) };
+    near3(run(&numbers(), &m, UP), [-0.16, 0.0, 0.0], 1e-5);
 }
 
 #[test]
 fn a_steep_uphill_scales_the_speed_and_the_direction_follows_the_ground() {
-    // A ramp rising along +x at 30 degrees; the wanted direction (cos, 0, sin)
-    // has z = 0.5, the uphill cutoff: speed 1.5 x 0.4 = 0.6, want (0.5196, 0, 0.3).
+    // A ramp rising along +x at 30 degrees: the direction is (cos, 0, sin),
+    // z = 0.5 (the uphill cutoff): speed 1.5 x 0.4 = 0.6, limited to 0.16.
     let n30 = [-0.5, 0.0, 0.866_025_4];
-    let v = solve(&numbers(), [1.5, 0.0, 0.0], [0.0; 3], n30, false, true);
-    near3(v, [0.13856, 0.0, 0.08], 1e-4); // 0.6 limited to 0.16
-    let v = solve(&numbers(), [1.5, 0.0, 0.0], [0.0; 3], n30, false, false);
-    near3(v, [0.25856, 0.0, -0.127846], 1e-4); // and the push 0.24 along -normal
+    let m = Motion { jumped: true, ..motion([0.05, 0.0, 0.0], [0.0; 3]) };
+    near3(run(&numbers(), &m, n30), [0.13856, 0.0, 0.08], 1e-4);
+    let m = motion([0.05, 0.0, 0.0], [0.0; 3]);
+    near3(run(&numbers(), &m, n30), [0.25856, 0.0, -0.127846], 1e-4); // and the push 0.24 along -normal
+}
+
+#[test]
+fn the_players_speed_scales_the_wanted_velocity_once() {
+    // speed 0.5 halves a wanted 1.5 to 0.75, still cut to 0.16; at root motion
+    // 0.01 (0.3 a second) it is 0.15, under the cap, so the change is it.
+    let m = Motion { player: true, stun: 0.5, stun_penalty: 1.0, jumped: true, ..motion([0.01, 0.0, 0.0], [0.0; 3]) };
+    near3(run(&numbers(), &m, UP), [0.15, 0.0, 0.0], 1e-5);
 }
 
 #[test]
 fn stopping_brakes_with_the_boost_once_the_change_passes_0_8() {
-    // Moving at 1 with no animation: change -1 (m = 1 > 0.8, reversing),
-    // f = 0.2 * 0.238 = 0.0476, cap = 0.16 + (1/30) * 0.0476^2 * 20.
-    let v = solve(&numbers(), [0.0; 3], [1.0, 0.0, 0.0], UP, false, true);
-    near(v[0], 1.0 - (0.16 + 0.0476f32.powi(2) * 20.0 / 30.0), 1e-5);
+    // Moving at 1 with no animation: the change is -1 (m = 1 > 0.8, opposed),
+    // f = 0.2 * 0.238 = 0.0476, cap = 0.16 + 0.0476^2 * 20 / 30.
+    let m = Motion { jumped: true, brake: true, ..motion([0.0; 3], [1.0, 0.0, 0.0]) };
+    near(run(&numbers(), &m, UP)[0], 1.0 - (0.16 + 0.0476f32.powi(2) * 20.0 / 30.0), 1e-5);
+    let m = Motion { brake: false, ..m };
+    near(run(&numbers(), &m, UP)[0], 1.0 - 0.16, 1e-6);
+}
+
+#[test]
+fn gravity_pulls_only_a_cut_change_and_lateral_damping_scales_the_horizontal() {
+    // dt * 3.2087 = 0.106957 off the vertical change, when the change was cut.
+    let m = Motion { jumped: true, gravity: Some(3.2087), ..motion([0.05, 0.0, 0.0], [0.0; 3]) };
+    near3(run(&numbers(), &m, UP), [0.16, 0.0, -0.106957], 1e-5);
+    let uncut = Motion { jumped: true, gravity: Some(3.2087), ..motion([0.003, 0.0, 0.0], [0.0; 3]) };
+    near3(run(&numbers(), &uncut, UP), [0.09, 0.0, 0.0], 1e-5);
+    let m = Motion { jumped: true, lateral_damping: Some(0.25), ..motion([0.05, 0.0, 0.0], [0.0; 3]) };
+    near3(run(&numbers(), &m, UP), [0.12, 0.0, 0.0], 1e-5);
+}
+
+#[test]
+fn the_steep_case_and_moving_ground_are_not_ported() {
+    let m = motion([0.05, 0.0, 0.0], [0.0; 3]);
+    assert_eq!(solve(&numbers(), &m, [1.5, 0.0, 0.0], 1.0, [1.0, 0.0, 0.0]), Err(STEEP));
+    let mut moving = Motion { ground_velocity: [1.0, 0.0, 0.0], ..m };
+    assert_eq!(tick(&numbers(), &mut moving, UP), Err(MOVING_GROUND));
 }
 
 #[test]
@@ -150,33 +208,12 @@ fn crouch_moves_dt_times_the_velocity_toward_its_target() {
 }
 
 #[test]
-fn turning_is_at_most_dt_times_the_turning_speed() {
-    let n = numbers();
-    near(turn(&n, 0.0, 1.0, true), 0.2, 1e-6);
-    near(turn(&n, 0.0, -0.1, true), -0.1, 1e-6);
-    // Not moving: within the threshold nothing turns, beyond it the same bound.
-    assert_eq!(turn(&n, 0.0, 0.05, false), 0.0);
-    near(turn(&n, 0.0, 0.5, false), 0.2, 1e-6);
-    // The short way round: 3.0 toward -3.0 is +0.2832 (2 pi - 6), cut to 0.2, wrapped.
-    near(turn(&n, 3.0, -3.0, true), 3.2 - std::f32::consts::TAU, 1e-5);
-}
-
-#[test]
-fn a_tick_runs_crouch_turning_and_velocity_over_the_ground_relative_velocity() {
-    let mut m = Motion {
-        root_motion: [0.05, 0.0, 0.0],
-        crouch_held: true,
-        moving: true,
-        wanted_facing: 1.0,
-        ground_velocity: [1.0, 0.0, 0.0],
-        velocity: [1.0, 0.0, 0.0],
-        ..Motion::default()
-    };
-    tick(&numbers(), &mut m, UP);
+fn a_tick_runs_the_solve_and_the_crouch_step() {
+    let mut m = Motion { crouch_held: true, crouching: true, ..motion([0.05, 0.0, 0.0], [0.0; 3]) };
+    tick(&numbers(), &mut m, UP).unwrap();
     near(m.crouch, 5.0 / 30.0, 1e-6);
-    near(m.facing, 0.2, 1e-6);
-    // Crouched push 0.12; relative velocity (0.16, 0, -0.12), plus the ground's.
-    near3(m.velocity, [1.16, 0.0, -0.12], 1e-5);
+    // Crouched push 0.12.
+    near3(m.velocity, [0.16, 0.0, -0.12], 1e-5);
 }
 
 /// A tag source of zeros: a retail-format `bipd` of no numbers.
@@ -197,7 +234,6 @@ impl TagBytes for Zeros {
 
 fn bipd() -> Arc<Bipd> {
     let mut b = Bipd::decode(&Zeros, 0).expect("a bipd of zeros decodes");
-    b.moving_turning_speed = 6.0;
     b.crouch_transition_velocity = 5.0;
     b.downhill_velocity_scale = 1.0;
     b.uphill_velocity_scale = 1.0;
