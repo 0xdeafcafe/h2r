@@ -207,14 +207,26 @@ fn widget<R: Read + Seek>(m: &H3Map<R>, w: &h3map::tag::Struct, text: bool) -> W
     }
 }
 
+/// The image and rectangle (`[left, right, top, bottom]`, in the image's
+/// span) sequence `sequence` draws: its first sprite's, else its first
+/// image whole; a bitmap with no sequences draws its first image whole as
+/// sequence 0 (the shield meter's art).
+fn frame(bm: &h3map::bitmap::Bitmap, sequence: u8) -> Option<(i32, [f32; 4])> {
+    let whole = [0.0, 1.0, 0.0, 1.0];
+    match bm.sequences.get(usize::from(sequence)) {
+        Some(seq) => Some(match seq.sprites.first() {
+            Some(s) => (s.image as i32, s.bounds),
+            None => (seq.first_image as i32, whole),
+        }),
+        None if bm.sequences.is_empty() && sequence == 0 && !bm.images.is_empty() => Some((0, whole)),
+        None => None,
+    }
+}
+
 /// The size in texels of the sprite `sequence` of `bm` draws: its first
 /// sprite's bounds on its image, or the sequence's first image whole.
 pub fn sprite_size(bm: &h3map::bitmap::Bitmap, sequence: u8) -> Option<(u32, u32)> {
-    let seq = bm.sequences.get(usize::from(sequence))?;
-    let (image, [l, r, t, b]) = match seq.sprites.first() {
-        Some(s) => (s.image, s.bounds),
-        None => (seq.first_image, [0.0, 1.0, 0.0, 1.0]),
-    };
+    let (image, [l, r, t, b]) = frame(bm, sequence)?;
     let img = bm.images.get(usize::try_from(image).ok()?)?;
     let px = |span: f32, of: u32| ((span * of as f32).round() as u32).max(1);
     Some((px(r - l, img.width), px(b - t, img.height)))
@@ -231,11 +243,7 @@ pub fn sprite_texels<R: Read + Seek>(
     id: H3Id,
     sequence: u8,
 ) -> Result<(u32, u32, Vec<u8>)> {
-    let seq = bm.sequences.get(usize::from(sequence)).ok_or_else(|| invalid(format!("no sequence {sequence}")))?;
-    let (image, [l, _, t, _]) = match seq.sprites.first() {
-        Some(s) => (s.image, s.bounds),
-        None => (seq.first_image, [0.0, 1.0, 0.0, 1.0]),
-    };
+    let (image, [l, _, t, _]) = frame(bm, sequence).ok_or_else(|| invalid(format!("no sequence {sequence}")))?;
     let (w, h) = sprite_size(bm, sequence).ok_or_else(|| invalid(format!("sequence {sequence}: no sprite size")))?;
     let index = usize::try_from(image).map_err(|_| invalid(format!("image {image}")))?;
     let (zone, play) = (set.main.zone()?, set.main.play()?);
