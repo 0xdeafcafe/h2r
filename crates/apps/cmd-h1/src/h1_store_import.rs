@@ -8,7 +8,7 @@
 //! | Step | Entry | Puts |
 //! |---|---|---|
 //! | assets | `h1convert::store::to_store`, each tag of a handled group | bitmaps, sounds, models, graphs, skies, text, lens flares, shaders |
-//! | objects | `h1objects::to_store::to_store`, each object tag | weapons, vehicles, bipeds, equipment, scenery, devices and what they reach |
+//! | objects | `h1objects::to_store::to_store`, each object tag; then `h1objects::globals_sheet::to_store` | weapons, vehicles, bipeds, equipment, scenery, devices and what they reach; the globals sheet and one HUD alarms sheet per unit HUD (docs/tools/h1/assets/global-sounds.md) |
 //! | level | `h1convert::level::to_loose` over the level conversion's set | scenario, BSPs, lightmaps and the tags only the level has, then the level's entry |
 //!
 //! A level whose closure reaches a key that errored or is missing is not
@@ -629,6 +629,22 @@ impl Cx<'_> {
                     errors += 1;
                     (self.say)(format!("  {e}"));
                 }
+            }
+        }
+        // Halo 1's global sounds, grenades and falling damage, and each
+        // unit HUD's warning sounds, as sheets a Halo 1 build copies over
+        // Halo 2's globals (docs/tools/h1/assets/global-sounds.md).
+        match h1objects::globals_sheet::to_store(h1, &base, &mut templates, self.store, self.source) {
+            Ok(r) => {
+                for (k, out) in &r.tags {
+                    counts.add(out);
+                    note_variant(variants, k, out);
+                }
+                variants.extend(r.variants);
+            }
+            Err(e) => {
+                errors += 1;
+                (self.say)(format!("  {e}"));
             }
         }
         errors

@@ -315,6 +315,7 @@ fn a_tree_is_stored_once_and_a_second_map_adds_nothing() {
             &src(kind, stem),
             &[],
             &[],
+            None,
             make(),
         )
         .unwrap()
@@ -377,6 +378,7 @@ fn a_nodeless_graph_is_stored_by_the_object_stage() {
         &src(h1store::SourceKind::Disc, "mapx"),
         &[],
         &[],
+        None,
         tree,
     )
     .unwrap();

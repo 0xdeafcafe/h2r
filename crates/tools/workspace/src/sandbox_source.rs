@@ -9,7 +9,14 @@
 //! | the scenario (`scnr`) | each placed object and each character palette entry swapped by role ([`Resolved::object`], [`Resolved::character`]); netgame item spawns the same |
 //! | an item or vehicle collection (`itmc`, `vehc`) | each entry's object swapped by role; an entry whose role is `none` is removed |
 //! | the globals (`matg`) | the player units of the level's mode (`player_representations`), when the unit is not the target sandbox's own, and their `first_person_hands` when the target names arms (`player.arms`); a mode with no unit is an error |
-//! | the multiplayer globals (`mulg`) | each weapon and vehicle list entry swapped by role |
+//! | the multiplayer globals (`mulg`) | each weapon and vehicle list entry swapped by role; with the target's globals sheet, each event response's sound Halo 1's line or none ([`crate::sandbox_globals`]) |
+//! | the HUD globals (`hudg`) the globals name | with the target's alarms for the level's mode, Halo 1's warning sounds in place of the sound cues |
+//!
+//! With the target's globals sheet (`globals`), the globals also take its
+//! global sounds, grenade rows and falling damage
+//! (docs/tools/h1/assets/global-sounds.md). A Halo 1 key a sheet names that
+//! the store lacks is logged once, by name, and its slot stays empty; a
+//! sheet the store lacks is logged once and the level's own fields stay.
 //!
 //! A swap that has a target tag points the palette entry (or a new one) at
 //! it; one that drops removes the placement. An object a script names
@@ -19,7 +26,7 @@
 //! named a placement. A role with no row, alias or `none` in the target is an
 //! error naming the role and the sandbox file; nothing falls back to another
 //! game's tag.
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use map::FourCC;
 use tags::defs::{Record, Str, Target, Val, decode, encode};
@@ -27,6 +34,7 @@ use tags::repo::{Body, Error, LooseTag, RawRes, Result, TagKey, TagSource, Value
 
 use crate::edit::def_of;
 use crate::sandbox::{CharSwap, Resolved, Swap};
+use crate::sandbox_globals::{self as sheets, Copied};
 
 /// A scenario's placeable object kinds: the object type's index
 /// (`tags::object::OBJECT_TYPES`), the placement block and its palette.
@@ -65,6 +73,15 @@ pub struct Applied {
     pub players: usize,
     /// Weapon and vehicle list entries (multiplayer globals) swapped.
     pub list_entries: usize,
+    /// Fields and event responses given the sheets' Halo 1 values
+    /// (global sounds, grenade rows, falling damage, announcer lines,
+    /// HUD alarms).
+    pub sheet_fields: usize,
+    /// Event responses left with no sound: Halo 1 has no line for them.
+    pub silenced: usize,
+    /// Halo 1 tags the sheets name that the store lacks: each slot is
+    /// empty (logged once).
+    pub missing: Vec<TagKey>,
 }
 
 /// The scenario and globals of a level, read from `inner` with the swaps
@@ -77,6 +94,10 @@ pub struct SandboxSource<S> {
     globals: TagKey,
     applied: Applied,
     done: HashMap<TagKey, LooseTag>,
+    /// The inner source's keys, read once when a sheet asks.
+    held: Option<HashSet<TagKey>>,
+    /// The HUD globals the level's globals name, once looked up.
+    hud_globals: Option<Option<TagKey>>,
 }
 
 fn invalid(why: impl Into<String>) -> Error {
@@ -112,6 +133,8 @@ impl<S: TagSource> SandboxSource<S> {
             globals,
             applied: Applied::default(),
             done: HashMap::new(),
+            held: None,
+            hud_globals: None,
         })
     }
 
@@ -596,6 +619,136 @@ impl<S: TagSource> SandboxSource<S> {
     }
 }
 
+// ---- the sheets: Halo 1's global sounds ----
+
+impl<S: TagSource> SandboxSource<S> {
+    /// A sheet the target names, read; `None` (logged once) when the
+    /// store lacks it.
+    fn sheet(&mut self, key: &TagKey) -> Result<Option<tags::repo::Tree>> {
+        match self.inner.read(key)? {
+            Some(LooseTag { body: Body::Tree(t), .. }) => Ok(Some(t)),
+            Some(_) => Err(self.fail(key, "a sheet is a tree, not an alias")),
+            None => {
+                logging::log_once!(
+                    warn,
+                    target: "h1_sounds",
+                    "sandbox {}: the sheet {key} is not in the store; the level's own fields stay \
+                     (h2 import halo1 --force converts it)",
+                    self.target
+                );
+                Ok(None)
+            }
+        }
+    }
+
+    /// Runs `copy` over `tag`'s tree with the store's keys at hand, then
+    /// counts and logs what it did.
+    fn copy_into(
+        &mut self,
+        mut tag: LooseTag,
+        copy: impl FnOnce(&mut tags::repo::Tree, &mut sheets::Has<'_>, &mut Copied),
+    ) -> Result<LooseTag> {
+        let Body::Tree(tree) = &mut tag.body else {
+            return Ok(tag);
+        };
+        if self.held.is_none() {
+            self.held = Some(self.inner.keys().into_iter().collect());
+        }
+        let held = self.held.as_ref().expect("read above");
+        let mut out = Copied::default();
+        copy(tree, &mut |k: &TagKey| held.contains(k), &mut out);
+        for k in &out.missing {
+            logging::log_once!(
+                warn,
+                target: "h1_sounds",
+                "sandbox {}: {}: {k} is not in the store; its slot stays empty",
+                self.target,
+                tag.key
+            );
+            if !self.applied.missing.contains(k) {
+                self.applied.missing.push(k.clone());
+            }
+        }
+        for n in &out.notes {
+            logging::log_once!(warn, target: "h1_sounds", "sandbox {}: {}: {n}", self.target, tag.key);
+        }
+        self.applied.sheet_fields += out.fields;
+        self.applied.silenced += out.silenced;
+        Ok(tag)
+    }
+
+    fn globals_key(&self) -> Option<TagKey> {
+        self.resolved.get(&self.target).and_then(|s| s.globals.clone())
+    }
+
+    /// The globals: the sheet's sounds, grenades and falling damage.
+    fn globals_sheet(&mut self, tag: LooseTag) -> Result<LooseTag> {
+        let Some(k) = self.globals_key() else {
+            return Ok(tag);
+        };
+        let Some(sheet) = self.sheet(&k)? else {
+            return Ok(tag);
+        };
+        self.copy_into(tag, |t, has, out| sheets::copy_globals(t, &sheet, has, out))
+    }
+
+    /// The multiplayer globals: Halo 1's announcer.
+    fn announcer(&mut self, tag: LooseTag) -> Result<LooseTag> {
+        let Some(k) = self.globals_key() else {
+            return Ok(tag);
+        };
+        let Some(sheet) = self.sheet(&k)? else {
+            return Ok(tag);
+        };
+        let lines = sheets::halo1_lines(&sheet);
+        self.copy_into(tag, |t, has, out| sheets::copy_events(t, &lines, has, out))
+    }
+
+    /// The HUD globals: the alarms of the mode's player unit.
+    fn alarms(&mut self, tag: LooseTag) -> Result<LooseTag> {
+        let alarms = self
+            .resolved
+            .get(&self.target)
+            .map(|s| s.player_alarms.clone())
+            .unwrap_or_default();
+        let k = match self.scenario_type()? {
+            Some(0) => alarms[1].clone(),
+            Some(1) => alarms[0].clone(),
+            _ => None,
+        };
+        let Some(k) = k else {
+            return Ok(tag);
+        };
+        let Some(sheet) = self.sheet(&k)? else {
+            return Ok(tag);
+        };
+        self.copy_into(tag, |t, has, out| sheets::copy_cues(t, &sheet, has, out))
+    }
+
+    /// The HUD globals the level's globals name (interface `+0x110`,
+    /// element `+0x30`; `tags/src/defs/matg.txt`), read from the inner
+    /// source once.
+    fn hud_globals(&mut self) -> Result<Option<TagKey>> {
+        if let Some(k) = &self.hud_globals {
+            return Ok(k.clone());
+        }
+        let key = self.globals.clone();
+        let found = match self.inner.read(&key)? {
+            Some(LooseTag { body: Body::Tree(t), .. }) => sheets::child(&t, 0, HUD_INTERFACE)
+                .and_then(|n| sheets::ref_at(&t.nodes[n], HUD_GLOBALS))
+                .filter(|k| k.group == FourCC(*b"hudg")),
+            _ => None,
+        };
+        self.hud_globals = Some(found.clone());
+        Ok(found)
+    }
+}
+
+/// `matg +0x110`: the interface block; its element's HUD globals reference
+/// at `+0x30` (V: `ui\hud\default` on `shared.map`).
+const HUD_INTERFACE: u32 = 0x110;
+const HUD_GLOBALS: usize = 0x30;
+
 /// What a palette entry's placements become.
 #[derive(Clone, Debug)]
 enum Plan {
@@ -698,9 +851,13 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
         let out = if key == &self.scenario && key.group == FourCC(*b"scnr") {
             self.swap_scenario(tag)?
         } else if key == &self.globals && key.group == FourCC(*b"matg") {
-            self.swap_globals(tag)?
+            let tag = self.swap_globals(tag)?;
+            self.globals_sheet(tag)?
         } else if key.group == FourCC(*b"mulg") {
-            self.swap_lists(tag)?
+            let tag = self.swap_lists(tag)?;
+            self.announcer(tag)?
+        } else if key.group == FourCC(*b"hudg") && self.hud_globals()?.as_ref() == Some(key) {
+            self.alarms(tag)?
         } else if key.group == FourCC(*b"itmc") || key.group == FourCC(*b"vehc") {
             self.swap_collection(tag)?
         } else {

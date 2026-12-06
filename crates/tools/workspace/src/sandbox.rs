@@ -12,7 +12,8 @@
 //! | `roles` | role name to the one tag that fills it (`group`, `path`; optionally `precision`, `variant`, `also`), or `none` |
 //! | `characters` | role name to a biped path and the matching `char` path, or `none` |
 //! | `aliases` | a role this game has no row for, sent to one of its own |
-//! | `player`, `starting`, `keep`, `health`, `hud` | the globals' player units and (optionally) their first-person arms, the multiplayer item list, what the swap leaves alone, and the health model and HUD of a build for this sandbox |
+//! | `player`, `starting`, `keep`, `health`, `hud` | the globals' player units and (optionally) their first-person arms and HUD alarms, the multiplayer item list, what the swap leaves alone, and the health model and HUD of a build for this sandbox |
+//! | `globals` | (optionally) the globals sheet whose sounds, grenades and falling damage a build copies over the level's globals ([`crate::sandbox_globals`]) |
 //!
 //! Rows are in file order. When two rows of one table name one tag, the
 //! first is that tag's role.
@@ -78,6 +79,8 @@ struct Doc {
     hud: Game,
     player: PlayerDoc,
     #[serde(default)]
+    globals: Option<PickDoc>,
+    #[serde(default)]
     roles: IndexMap<String, RowDoc>,
     #[serde(default)]
     characters: IndexMap<String, CharDoc>,
@@ -96,6 +99,15 @@ struct PlayerDoc {
     campaign: PickDoc,
     #[serde(default)]
     arms: Option<PickDoc>,
+    #[serde(default)]
+    alarms: Option<AlarmsDoc>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AlarmsDoc {
+    multiplayer: PickDoc,
+    campaign: PickDoc,
 }
 
 #[derive(Deserialize)]
@@ -184,6 +196,15 @@ pub struct Sandbox {
     /// `None` leaves the level's globals' own (Halo 2's arms, whose nodes
     /// Halo 2's first-person graphs bind by name).
     pub player_arms: Option<TagKey>,
+    /// The HUD alarms of the player units (shield and health warning
+    /// sounds), multiplayer then campaign: unit HUD sheets (`hudg`,
+    /// `h1objects::globals_sheet`) whose sound cues a build of that mode
+    /// puts in the level's HUD globals. `None` leaves the level's own.
+    pub player_alarms: [Option<TagKey>; 2],
+    /// The globals sheet (`matg`, `h1objects::globals_sheet`) whose global
+    /// sounds, grenades, multiplayer announcer and falling damage a build
+    /// copies over the level's globals. `None` leaves the level's own.
+    pub globals: Option<TagKey>,
     pub roles: IndexMap<String, Row>,
     pub characters: IndexMap<String, CharRow>,
     pub aliases: BTreeMap<String, String>,
@@ -268,6 +289,23 @@ impl Sandbox {
             Some(p) => Some(plain("player.arms", p)?.key),
             None => None,
         };
+        let sheet = |row: &str, p: &PickDoc, group: &str, what: &str| -> Result<TagKey, Error> {
+            if p.group != group {
+                return Err(row_err(row, format!("group {:?}: {what}, `{group}`", p.group)));
+            }
+            Ok(plain(row, p)?.key)
+        };
+        let player_alarms = match &doc.player.alarms {
+            Some(a) => [
+                Some(sheet("player.alarms.multiplayer", &a.multiplayer, "hudg", "the alarms are a unit HUD sheet")?),
+                Some(sheet("player.alarms.campaign", &a.campaign, "hudg", "the alarms are a unit HUD sheet")?),
+            ],
+            None => [None, None],
+        };
+        let globals = match &doc.globals {
+            Some(p) => Some(sheet("globals", p, "matg", "the globals sheet is a globals tag")?),
+            None => None,
+        };
         let mut roles = IndexMap::new();
         for (name, r) in &doc.roles {
             let row = format!("roles.{name}");
@@ -333,6 +371,8 @@ impl Sandbox {
             player_multiplayer: player_mp.key,
             player_campaign: player_camp.key,
             player_arms,
+            player_alarms,
+            globals,
             roles,
             characters,
             aliases: doc.aliases,
@@ -349,6 +389,9 @@ impl Sandbox {
         ];
         if let Some(k) = &self.player_arms {
             out.push(("player.arms".into(), k.clone()));
+        }
+        for (row, k) in self.sheets() {
+            out.push((row.into(), k.clone()));
         }
         for (name, row) in &self.roles {
             if let Row::Tag(p) = row {
@@ -367,6 +410,19 @@ impl Sandbox {
             }
         }
         out
+    }
+
+    /// The sheets the file names (the globals sheet and the player units'
+    /// alarms), with their rows.
+    pub fn sheets(&self) -> Vec<(&'static str, &TagKey)> {
+        [
+            ("globals", self.globals.as_ref()),
+            ("player.alarms.multiplayer", self.player_alarms[0].as_ref()),
+            ("player.alarms.campaign", self.player_alarms[1].as_ref()),
+        ]
+        .into_iter()
+        .filter_map(|(row, k)| Some((row, k?)))
+        .collect()
     }
 
     /// The row a role has here: its own, else its alias's; `None` when the
@@ -499,6 +555,23 @@ pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> 
         }
         let file = s.file.clone();
         let mut gone = |row: String, k: &TagKey| out.unavailable.push((file.clone(), row, k.clone()));
+        // A sheet the store lacks (a store imported before the sheets
+        // were) leaves the level's own globals: dropped and named, and
+        // the build logs it once.
+        let missing: Vec<(String, TagKey)> = s
+            .sheets()
+            .into_iter()
+            .filter(|(_, k)| !store.has(k))
+            .map(|(row, k)| (row.to_owned(), k.clone()))
+            .collect();
+        for (row, k) in missing {
+            gone(row.clone(), &k);
+            match row.as_str() {
+                "globals" => s.globals = None,
+                "player.alarms.multiplayer" => s.player_alarms[0] = None,
+                _ => s.player_alarms[1] = None,
+            }
+        }
         let mut drop_roles = Vec::new();
         for (name, row) in s.roles.iter_mut() {
             let Row::Tag(p) = row else { continue };
