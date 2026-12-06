@@ -74,7 +74,7 @@ result where the launch reads it, and the stamp `<data>/ark-stamp.toml`
 | Step | Stored result | Inputs hashed | Launch reads it in |
 |---|---|---|---|
 | store levels | `<data>/ark/store-keys.txt`, the tag store's key index (`boot::store_status::build_levels_index`) | the store's `extract.toml` | `store_status::level_serve` (no store scan) |
-| bot nav meshes | `<data>/bots/<map>.<bsp>.bots` for the disc's multiplayer maps (`cmd_drive::bots_nav::build_all`) | the store's `extract.toml`, `bots::cache::GENERATOR` | the bots' map load; `bots_nav_auto::read_path` |
+| bot nav meshes | `<data>/bots/<map>.<bsp>.bots` for the disc's multiplayer maps (`cmd_drive::bots_nav::build_all`) | the store's `extract.toml`, `bots::cache::GENERATOR` | the bots' map load; the in-game worker (`bots_nav_auto`) builds only a requested map whose file is missing or stale |
 | game variant port | the variant store's `ported/` (`game_variants::port::port_for_ark`) | the save files' names, sizes and times, `PORT_VERSION` | `game_variants::install` opens the store |
 
 A step runs when its stamped hash differs from the current inputs and is
@@ -83,8 +83,10 @@ launch nothing is computed: with a matching stamp the stored results load; with
 a mismatch they load as they are and `ark_stamp::ark_pending(data)` names the
 pending steps for the pre-boot ark line (`package_prepare::before_boot`). A
 missing result means the feature runs with nothing: no store levels served,
-bots on their fallback without a mesh, no saves ported (each said once, at
-debug).
+no saves ported (each said once, at debug). The nav worker is the exception:
+it stays in the game for maps ark does not build (Studio package maps, mod
+maps, store levels, Map Pack maps; `H2_BOTS_NAV_AUTO=0` turns it off). The
+pre-boot `ark:` line (`package_prepare::ark_line`) names the pending steps.
 
 The map stage (`packages::prepare_maps`) and the new-maps offers
 (`new_maps::install_at_boot`) stay at launch: Studio edits and Live mods

@@ -83,13 +83,12 @@ Sections 5 and 6 describe the join and action path.
   A bound campaign map or a play copy with automatic navigation off
   has no mesh.
 - **Built for you** (`bots::autonav`; `h2 ark`'s "Finishing" step,
-  [ark.md](../../apps/cli/ark.md#finishing)). `h2 ark` builds the stale
-  multiplayer meshes of the disc's maps into `<data>/bots`; the game builds
-  none (`game::bots_nav_auto::read_path` only points the spot files at that
-  folder). A map with no mesh, a mod's or a Studio map, has its bots use their
-  fallback until `h2 ark` runs again; the pre-boot ark line names the pending
-  step. The worker below is `bots::autonav::Worker`, which `h2 ark` and
-  `h2 bots nav` run in the foreground.
+  [ark.md](../../apps/cli/ark.md#finishing), `game::bots_nav_auto`). `h2 ark`
+  builds the stale multiplayer meshes of the disc's maps into `<data>/bots`
+  (the worker below, in the foreground). Each boot's `bots-nav` worker stays
+  for every other map (Studio package maps, mod maps, and what ark has not
+  built yet): it builds only a requested map whose file is missing or stale,
+  so a map ark built costs it a header check.
   - **Background work.** The worker runs on `background::spawn` and
     splits collision probes, tactical place scoring and grid rows
     across `background::workers` lowered threads
@@ -158,8 +157,8 @@ Sections 5 and 6 describe the join and action path.
     grid is (`bots: built the visibility grid for lockout ...`), and one summary
     after the pass with the count and elapsed time. Shared cache
     restores are identified in the per-map log.
-  - **Off**: the game has no worker, so `H2_BOTS_NAV_AUTO` changes
-    nothing in it.
+  - **Off**: `H2_BOTS_NAV_AUTO=0` (or `off`). The worker also stays
+    off when the bots feature is (`H2_FEATURES=-bots`).
 - **By hand**: `h2 bots nav <map|all> [--force] [--disc ISO] [--data DIR]`
   runs the same worker in the foreground over the disc. `all` builds
   the disc's stale multiplayer maps and uses the shared cache.
