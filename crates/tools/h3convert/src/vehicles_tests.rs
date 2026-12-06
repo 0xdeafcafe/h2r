@@ -416,3 +416,38 @@ fn disc_riverworld_vehicles_convert_over_their_halo_2_kinds() {
         }
     }
 }
+
+/// The vehicles the sandbox gains rows for convert over their Halo 2
+/// kinds: Sandtrap's (`shrine`) Elephant over the Scorpion and its Prowler
+/// over the Ghost, Guardian's plasma cannon and Shade over the Covenant
+/// turret. Each lays out for the store, and each vehicle's weapons are
+/// Halo 3's own (no unit weapon left to the template).
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO) and the Halo 2 disc ($H2_DISC)"]
+fn disc_elephant_prowler_and_plasma_cannon_convert() {
+    let Some(path) = iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    let halo2 = disc_halo2_globals();
+    for (map, leaves) in [
+        ("shrine", &["objects\\levels\\multi\\shrine\\behemoth\\behemoth", "objects\\vehicles\\mauler\\mauler"][..]),
+        ("guardian", &["objects\\weapons\\turret\\plasma_cannon\\plasma_cannon", "objects\\vehicles\\shade\\shade"][..]),
+    ] {
+        let mut set =
+            h3map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), map).unwrap();
+        for leaf in leaves {
+            let id = set.main.find_tag(leaf, group()).unwrap_or_else(|| panic!("{map} has no {leaf}"));
+            let c = convert_vehicle(&mut set, id, "halo3\\", &halo2, &mut synthetic)
+                .unwrap_or_else(|e| panic!("{map} {leaf}: {e}"));
+            assert_eq!(c.vehicles[0].key, c.object.key, "{leaf}: the vehicle first");
+            for t in &c.object.tags {
+                t.to_store().unwrap_or_else(|e| panic!("{leaf}: {} does not lay out: {e}", t.key));
+            }
+            assert!(c.object.tags.iter().any(|t| t.key.group == FourCC(*b"weap")), "{leaf}: no Halo 3 weapon written");
+            let unconverted: Vec<_> = c.object.losses.iter().filter(|(_, l)| l.contains("not converted: ")).collect();
+            assert!(unconverted.iter().all(|(_, l)| !l.starts_with("unit weapon")), "{leaf}: {unconverted:?}");
+            eprintln!("{map} {leaf}: {} vehi, {} tags, {} losses", c.vehicles.len(), c.object.tags.len(), c.object.losses.len());
+        }
+    }
+}

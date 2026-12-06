@@ -434,6 +434,7 @@ mod tests {
                 extra_resident: Some(false),
                 pass,
                 light,
+                rounds: None,
             }],
         )
     }

@@ -113,6 +113,45 @@ pub struct BipedSource {
     pub hud: Option<TagKey>,
 }
 
+/// Where one Halo 3 multiplayer player character's tags are, and the Halo
+/// 2 player biped its `bipd` is written over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Player {
+    pub biped: &'static str,
+    pub fp_hands: &'static str,
+    pub fp_body: &'static str,
+    /// The folder of its first-person weapon graphs.
+    pub fp_graphs: &'static str,
+    pub hud: &'static str,
+    pub halo2_template: &'static str,
+}
+
+/// The Spartan.
+pub const SPARTAN: Player = Player {
+    biped: SPARTAN_BIPED,
+    fp_hands: SPARTAN_FP_HANDS,
+    fp_body: SPARTAN_FP_BODY,
+    fp_graphs: FIRST_PERSON_GRAPHS,
+    hud: SPARTAN_HUD,
+    halo2_template: HALO2_PLAYER,
+};
+
+/// The multiplayer Elite (V: every multiplayer map on the disc holds
+/// these, scripts/h3-sandbox-inventory.py): `mp_elite`, its hands and body
+/// models, the first-person graphs under the Arbiter's (`dervish`) folder,
+/// the `elite` HUD; written over Halo 2's `elite_mp`.
+pub const ELITE: Player = Player {
+    biped: "objects\\characters\\elite\\mp_elite\\mp_elite",
+    fp_hands: "objects\\characters\\elite\\mp_elite\\fp\\fp",
+    fp_body: "objects\\characters\\elite\\mp_elite\\fp_body\\fp_body",
+    fp_graphs: ELITE_FIRST_PERSON_GRAPHS,
+    hud: "ui\\chud\\elite",
+    halo2_template: "objects\\characters\\elite\\elite_mp",
+};
+
+/// Where the Elite's first-person weapon graphs are.
+pub const ELITE_FIRST_PERSON_GRAPHS: &str = "objects\\characters\\dervish\\fp\\weapons\\";
+
 /// The Spartan converted: its tags and what its `bipd` takes.
 #[derive(Debug, Clone)]
 pub struct Spartan {
@@ -231,11 +270,17 @@ pub fn biped_physics(c: &Collision, h1: &h1m::Model) -> Result<(Block, String)> 
 /// names. The object's key is the `bipd`'s. A first-person graph that does
 /// not convert is a loss under its key; the rest is an error.
 pub fn convert_spartan<R: Read + Seek>(set: &mut MapSet<R>, prefix: &str, halo2: &[String]) -> Result<Spartan> {
+    convert_player(set, prefix, halo2, &SPARTAN)
+}
+
+/// [`convert_spartan`] for any multiplayer player character `p` (the
+/// Spartan, the Elite): the same chain from its own tags.
+pub fn convert_player<R: Read + Seek>(set: &mut MapSet<R>, prefix: &str, halo2: &[String], p: &Player) -> Result<Spartan> {
     let mut losses = Vec::new();
     let mut materials = BTreeSet::new();
     let mut tags = Vec::new();
 
-    let bipd = find(set, "bipd", SPARTAN_BIPED)?;
+    let bipd = find(set, "bipd", p.biped)?;
     let bipd_key = h3_key(&set.main, bipd, prefix)?;
     let what = bipd_key.to_string();
     let h = Header::read(&set.main.read_tag(bipd)?, &what)?;
@@ -261,7 +306,7 @@ pub fn convert_spartan<R: Read + Seek>(set: &mut MapSet<R>, prefix: &str, halo2:
         bounding_offset: h.bounding_offset,
         nodes: m.nodes.iter().map(|n| n.name.clone()).collect(),
         markers: m.markers.iter().map(|g| g.name.clone()).collect(),
-        hud: match find(set, "chdt", SPARTAN_HUD) {
+        hud: match find(set, "chdt", p.hud) {
             Ok(id) => Some(crate::arsenal::hud_key(&set.main, id, prefix)?),
             Err(e) => {
                 losses.push((bipd_key.clone(), format!("HUD: Halo 2's player's kept: {e}")));
@@ -305,7 +350,7 @@ pub fn convert_spartan<R: Read + Seek>(set: &mut MapSet<R>, prefix: &str, halo2:
     tags.push(Out { key: phmo_key, root: phmo_root, raw: Vec::new(), refs: Refs::new() });
     tags.push(graph_tag);
 
-    for path in [SPARTAN_FP_HANDS, SPARTAN_FP_BODY] {
+    for path in [p.fp_hands, p.fp_body] {
         let id = find(set, "mode", path)?;
         tags.push(model_tag(set, id, prefix, &mut losses, &mut materials)?);
     }
@@ -314,7 +359,7 @@ pub fn convert_spartan<R: Read + Seek>(set: &mut MapSet<R>, prefix: &str, halo2:
         .main
         .tags_of_group(jmad)
         .into_iter()
-        .filter(|&id| set.main.tag_name(id).is_some_and(|n| n.starts_with(FIRST_PERSON_GRAPHS)))
+        .filter(|&id| set.main.tag_name(id).is_some_and(|n| n.starts_with(p.fp_graphs)))
         .collect();
     for id in first_person {
         let k = h3_key(&set.main, id, prefix)?;

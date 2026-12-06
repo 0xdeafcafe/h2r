@@ -14,14 +14,20 @@
 //! | sounds | `h3_assets::sounds::looping_to_store` and `environment_to_store`, each background sound, inside cluster sound and sound environment the structure BSPs' acoustics palettes name, and each looping sound the scenario's sound scenery attach | `halo3\<path>.lsnd`, the `.snd!` it names, `halo3\<path>.snde` |
 //! | structure | `h3convert::structure::convert` and `to_store`, each structure BSP | `halo3\<bsp path>.sbsp` and `.ltmp` |
 //! | lightmaps | [`lightmaps`]: each structure BSP's lighting through `h3convert::lighting::convert` | `<data>/lightmaps/<stem>-bsp<N>/<state hash>.h2lm` |
-//! | level | [`crate::h3_store_level::level`]: the placed objects, the Spartan's models and graphs (`h3convert::characters::convert_spartan`), the Halo 3 weapons and equipment of the `halo3` sandbox rows (`h3convert::arsenal`), its vehicles (`h3convert::vehicles`, each written over Halo 2's of its kind), the native Halo 3 shaders (the structure's and the object models') and the placeholder shaders, `h3convert::scenario::convert`, the entry | `halo3\<path>.weap`, `.eqip`, `.proj`, `.jpt!`, `.vehi` and their models, `halo3\<rm path>@<chart>.rmsh`, `halo3\<rm path>.shad`, `halo3\<scenario path>.scnr`, `halo3/levels/<stem>.toml` |
+//! | level | [`crate::h3_store_level::level`]: the placed objects, the Spartan's models and graphs (`h3convert::characters::convert_spartan`), the Halo 3 weapons and equipment of the `halo3` sandbox rows (`h3convert::arsenal`), its vehicles (`h3convert::vehicles`, each written over Halo 2's of its kind), the native Halo 3 shaders (the structure's and the object models') and the placeholder shaders, `h3convert::scenario::convert`, the entry | `halo3\<path>.weap`, `.eqip`, `.proj`, `.jpt!`, `.vehi` and their models, `halo3\<rm path>@<chart>.rmsh`, `halo3\<rm path>.shad`, `halo3\<scenario path>.scnr`, `halo3/levels/<stem>.toml`, `halo3/levels/<stem>/clouds.yaml` (the level content's `[clouds]`) |
+//! | water packs | [`water_pack`]: each structure BSP's cluster water surfaces and their looks through `h3convert::water::pack` | `<data>/materials/<stem>-bsp<N>/water.h2wp` |
 //! | texture packs | [`texture_packs`]: each structure BSP's native materials' maps and the level's object materials' through `h3convert::textures::pack` | `<data>/materials/<stem>-bsp<N>/textures.h2tp` |
 //!
-//! A tag that does not convert (an interleaved bitmap, an image with no pixels
-//! in the file, a BSP the writer refuses) is a named error recorded under its
-//! key and the map's stem, as for Halo 1 (`h2 h1 store errors` reads them);
-//! the other tags import. A background sound or sound environment that does
-//! not store is left out of the palettes, its clusters naming none
+//! A tag that does not convert (a format Halo 2 has no form for, a BSP the
+//! writer refuses) is a named error recorded under its key and the map's
+//! stem, as for Halo 1 (`h2 h1 store errors` reads them); the other tags
+//! import. A bitmap that is no Halo 2 `bitm` by design is left out and named
+//! in the printed report, not recorded: one whose zone row is blank (the
+//! map stores no pixels for it; docs/tools/h3/bitmaps.md, "Empty resource
+//! rows") and an array, with the output that reads it or "no reader"
+//! (`h3convert::textures::array_readers`; bitmaps.md, "Arrays").
+//!
+//! A background sound or sound environment that does not store is left out of the palettes, its clusters naming none
 //! (`h3convert::acoustics::Acoustics::keeping`), so the level still enters;
 //! what a sound loses on the way (a detail flag, a mix-down) is printed, not
 //! recorded, since the level reaches those tags. So is each placement or field the scenario
@@ -49,7 +55,7 @@ use crate::h3_store_level::{self, LevelInputs, LevelStep};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 45;
+pub const CONVERTER: u32 = 60;
 
 /// The maps imported when none is asked for.
 pub const DEFAULT_MAPS: &[&str] = &["guardian"];
@@ -61,8 +67,9 @@ Imports a Halo 3 level into the tag store (<data>/tags) under halo3\\,
 converted to Halo 2 tags. Per map (default guardian; --map may be given more
 than once) it opens the map and the shared maps it reads, converts every
 bitmap and every structure BSP, then the scenario (its starts, netgame flags
-and items, with the level's authored fog from content/halo3/levels/<map>.toml
-and its items from the sandbox rows), and enters the level: the game lists
+and items, with the level's authored fog from content/halo3/levels/<map>.toml,
+Halo 3's own atmosphere where it authors none, and its items from the
+sandbox rows), and enters the level: the game lists
 it and builds it on load under the halo1 and halo2 sandboxes. It converts
 the Halo 3 weapons, equipment and vehicles the halo3 sandbox rows name
 (with their projectiles, damage, models and graphs) for a build under the
@@ -128,6 +135,10 @@ pub struct MapReport {
     pub skipped: bool,
     /// The bitmaps put.
     pub bitmaps: Counts,
+    /// The bitmaps that are no Halo 2 `bitm` by design, each with why: no
+    /// pixels in the map, or an array (and what reads it). Printed, not
+    /// recorded as errors.
+    pub bitmaps_left: Vec<(TagKey, String)>,
     /// The sound step: the ambient sounds put.
     pub sounds: SoundStep,
     /// The structure BSP tags put (each BSP is an `sbsp` and an `ltmp`).
@@ -155,10 +166,11 @@ impl MapReport {
         }
         let (b, s) = (&self.bitmaps, &self.bsps);
         format!(
-            "{}: bitmaps new {} reused {}; {}; structure tags new {} reused {}; {} conversion error(s); {}",
+            "{}: bitmaps new {} reused {} left out {}; {}; structure tags new {} reused {}; {} conversion error(s); {}",
             self.stem,
             b.new,
             b.reused,
+            self.bitmaps_left.len(),
             self.sounds.line(),
             s.new,
             s.reused,
@@ -366,7 +378,11 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         let mut variants = BTreeMap::new();
         sounds(&mut store, &source, &mut set, &mut report);
         crate::h3_store_hud::hud(&mut store, &source, &mut set, &mut report);
-        let (bsps, materials) = structures(&mut store, &source, &mut set, &globals, &mut report, &mut variants);
+        // A level whose content authors no [fog] takes Halo 3's own
+        // atmosphere: its clusters name no Halo 2 fog. Content that does not
+        // read keeps the fog's element; the level step names the error.
+        let fogged = h3_store_level::content_of(r.content, &source.stem).map_or(true, |c| c.fog.is_some());
+        let (bsps, materials) = structures(&mut store, &source, &mut set, &globals, fogged, &mut report, &mut variants, r.data);
         let checksums = lightmaps(r.data, &source.stem, &mut set, bsps.len(), &mut report);
         for (key, why) in &report.errors {
             store.record_error(&source.stem, key, why).map_err(|e| anyhow!("{e}"))?;
@@ -392,6 +408,9 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         say(report.line());
         for (key, why) in &report.errors {
             say(format!("  {key}: {why}"));
+        }
+        for (key, why) in &report.bitmaps_left {
+            say(format!("  left out {key}: {why}"));
         }
         for note in &report.sounds.notes {
             say(format!("  {note}"));
@@ -435,6 +454,11 @@ fn bitmaps<R: std::io::Read + std::io::Seek>(
     let play = set.main.play().context("the map's play tag")?;
     let zone = set.main.zone().context("the map's zone tag")?;
     let ids = set.main.tags_of_group(h3map::FourCc::new("bitm").expect("fourcc"));
+    // What reads each array: a map with no such reader still imports.
+    let readers = h3convert::textures::array_readers(set).unwrap_or_else(|e| {
+        report.errors.push((bitmap_key("arrays"), format!("finding the arrays' readers: {e}")));
+        Default::default()
+    });
     let mut pages = Pages::default();
     let mut sink = StoreSink { store, source };
     for id in ids {
@@ -443,6 +467,11 @@ fn bitmaps<R: std::io::Read + std::io::Seek>(
         let done = catch_unwind(AssertUnwindSafe(|| h3_assets::store::to_store(&mut ctx, id)));
         match done {
             Ok(Ok(stored)) => report.bitmaps.add(&stored.outcome),
+            Ok(Err(h3_assets::Error::H3(h3map::Error::NoData(why)))) => report.bitmaps_left.push((bitmap_key(&name), format!("no pixels in the map ({why})"))),
+            Ok(Err(e @ h3_assets::Error::Array(_))) => {
+                let reader = readers.get(&name.to_ascii_lowercase()).copied().unwrap_or("no reader: no output of the import draws it");
+                report.bitmaps_left.push((bitmap_key(&name), format!("{e}; {reader}")));
+            }
             Ok(Err(e)) => report.errors.push((bitmap_key(&name), e.to_string())),
             Err(_) => report.errors.push((bitmap_key(&name), "the conversion panicked".into())),
         }
@@ -609,16 +638,21 @@ fn halo2_globals(disc: &Path) -> Result<Vec<String>> {
     Ok(names)
 }
 
-/// Every structure BSP of the map: the `sbsp` and its `ltmp`. Returns each
-/// BSP as the scenario names it, in the scenario's order (`None` for one
-/// that did not convert or put), and the material keys they name.
+/// Every structure BSP of the map: the `sbsp` and its `ltmp`, its clusters
+/// naming the authored fog when `fogged` ([`structure::Converted::fogged`]).
+/// Returns each BSP as the scenario names it, in the scenario's order
+/// (`None` for one that did not convert or put), and the material keys
+/// they name.
+#[allow(clippy::too_many_arguments)]
 fn structures<R: std::io::Read + std::io::Seek>(
     store: &mut Store,
     source: &Source,
     set: &mut h3map::resource::MapSet<R>,
     globals: &[String],
+    fogged: bool,
     report: &mut MapReport,
     variants: &mut BTreeMap<TagKey, String>,
+    data: &std::path::Path,
 ) -> (Vec<Option<BspRef>>, BTreeSet<TagKey>) {
     let prefix = Game::Halo3.prefix();
     let mut refs = Vec::new();
@@ -636,6 +670,7 @@ fn structures<R: std::io::Read + std::io::Seek>(
         let stored = &report.sounds.stored;
         let built = catch_unwind(AssertUnwindSafe(|| {
             let mut c = structure::convert(set, n, prefix)?;
+            c.fogged = fogged;
             // A palette element whose tag did not store is left out.
             c.acoustics = c.acoustics.keeping(|k| stored.contains(k));
             let pair = c.to_store(globals)?;
@@ -675,10 +710,54 @@ fn structures<R: std::io::Read + std::io::Seek>(
         for (why, pieces) in &c.left_out {
             report.structure_losses.push(format!("{key}: {why} ({pieces} piece(s))"));
         }
+        // The scenario's decals on this BSP (docs/tools/h3/decals.md).
+        for (why, n) in &c.decals.losses {
+            report.structure_losses.push(format!("{key}: decal {why} ({n} decal(s))"));
+        }
+        water_pack(data, &source.stem, n, &c, set, report);
         materials.extend(h3_store_level::material_keys(&c));
         refs.push(put.then(|| h3_store_level::bsp_ref(&c)));
     }
     (refs, materials)
+}
+
+/// BSP `n`'s water (`c.water`) as its water pack, written to
+/// `<data>/materials/<stem>-bsp<N>/water.h2wp`, where the game's native
+/// world finds it by its structure checksum
+/// (docs/rewrites/native-render/water.md, "The water pack"); a BSP with
+/// none removes the one an earlier import wrote. A look that does not
+/// read, or a pack that does not write, is a named error under the
+/// `sbsp` key; the import goes on.
+fn water_pack<R: std::io::Read + std::io::Seek>(
+    data: &std::path::Path,
+    stem: &str,
+    n: usize,
+    c: &structure::Converted,
+    set: &mut h3map::resource::MapSet<R>,
+    report: &mut MapReport,
+) {
+    let path = content::water_pack::path_for(data, stem, n as u16);
+    if c.water.is_empty() {
+        if path.is_file() {
+            let _ = std::fs::remove_file(&path);
+        }
+        return;
+    }
+    let key = c.sbsp.clone();
+    let (pack, losses) = h3convert::water::pack(&mut set.main, c.checksum, &c.water);
+    for why in losses {
+        report.errors.push((key.clone(), format!("water: {why}")));
+    }
+    match pack.write(&path) {
+        Ok(()) => report.lightmaps.push(format!(
+            "{key}: water pack {} ({} looks, {} surfaces, {} triangles)",
+            path.display(),
+            pack.looks.len(),
+            pack.surfaces.len(),
+            pack.surfaces.iter().map(|s| s.triangles.len()).sum::<usize>()
+        )),
+        Err(e) => report.errors.push((key, format!("water pack: {}: {e}", path.display()))),
+    }
 }
 
 /// Every structure BSP's lighting as a Halo 3 lightmap bundle, written to
@@ -716,13 +795,19 @@ fn lightmaps<R: std::io::Read + std::io::Seek>(
             // with the bundle's mean light.
             let streams = l.bundle.streams.len();
             let missing = l.per_vertex.len().saturating_sub(streams);
-            Ok::<_, String>((path, streams, missing, l.unlit_instances.len(), l.bundle.manifest.structure_checksum))
+            // The live sun, the Sun Glare and the clouds take the sky's
+            // sun; a level whose sky names none has none, said here.
+            let sun = match (&l.bundle.manifest.sky_sun, &l.no_sky_sun) {
+                (Some(s), _) => format!("the sun of sky {} towards {:?}", s.sky, s.direction),
+                (None, why) => format!("no sky sun ({}): no live sun", why.as_deref().unwrap_or("not read")),
+            };
+            Ok::<_, String>((path, streams, missing, l.unlit_instances.len(), l.bundle.manifest.structure_checksum, sun))
         }))
         .unwrap_or_else(|_| Err("the lighting conversion panicked".into()));
         let checksum = match written {
-            Ok((path, streams, missing, unlit, checksum)) => {
+            Ok((path, streams, missing, unlit, checksum, sun)) => {
                 report.lightmaps.push(format!(
-                    "{key}: lightmap bundle {} ({streams} instances lit per vertex from their SH streams, {missing} instances lit per vertex are drawn with the bundle's mean light, {unlit} unlit)",
+                    "{key}: lightmap bundle {} ({streams} instances lit per vertex from their SH streams, {missing} instances lit per vertex are drawn with the bundle's mean light, {unlit} unlit; {sun})",
                     path.display()
                 ));
                 checksum

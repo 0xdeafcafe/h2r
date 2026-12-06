@@ -19,7 +19,7 @@ use native_render::stage::{FrameOp, Plan};
 use native_render::world::Owner;
 
 use super::frame::{Entry, Piece, Sorted, pieces, sorted_runs};
-use super::h3::{Family, FamilyRun, H3TransparentStage, family_runs};
+use super::h3::{Family, FamilyRun, H3TransparentStage, H3WaterStage, family_runs};
 use super::{LayerRun, LayerViewPass, ObjectTransparents};
 use crate::native_world_glue::Ready;
 
@@ -70,6 +70,11 @@ impl TransparentsPlan {
             .collect();
         let slot = SlotAt { slot: Slot::Transparents, view };
         let mut ops = Vec::new();
+        // The BSP's Halo 3 water first: over the opaque world, under all
+        // the list sorts (docs/rewrites/native-render/water.md, "Drawing").
+        if let Some(r) = objects.h3_ready.as_ref().filter(|r| r.h3_water.is_some()) {
+            ops.push(FrameOp::Stage { slot, stage: Box::new(H3WaterStage { ready: Arc::clone(r) }) });
+        }
         for piece in pieces(sorted_runs(&order, &world, entries)) {
             let runs = match piece {
                 // The family entries between the layer's runs: each run of

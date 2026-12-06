@@ -310,6 +310,30 @@ player:
     assert!(matches!(half, Err(Error::Parse { .. })), "an Elite with no arms: {half:?}");
 }
 
+/// Halo 3's sandbox names its multiplayer Elite, `mp_elite`, and the
+/// Elite's hands, both under its prefix. An Elite the store lacks is
+/// dropped by name, as Halo 1's is, and element 3 takes the Spartan.
+#[test]
+fn sandbox_player_elite_is_halo3s_mp_elite() {
+    let h3 = Sandbox::parse("halo3.sandbox.yaml", H3).unwrap();
+    let elite = Elite {
+        unit: k("bipd", r"halo3\objects\characters\elite\mp_elite\mp_elite"),
+        arms: k("mode", r"halo3\objects\characters\elite\mp_elite\fp\fp"),
+    };
+    assert_eq!(h3.player_elite, Some(elite.clone()));
+    let named = h3.named();
+    assert!(named.contains(&("player.elite.unit".to_owned(), elite.unit.clone())), "{named:?}");
+    assert!(named.contains(&("player.elite.arms".to_owned(), elite.arms.clone())), "{named:?}");
+    let mut store: BTreeSet<TagKey> = shipped().into_iter().chain([h3.clone()]).flat_map(|s| s.named()).map(|(_, k)| k).collect();
+    let all = vec![shipped().remove(0), h3.clone()];
+    assert_eq!(resolve(all.clone(), &store).unwrap().get("halo3").unwrap().player_elite, Some(elite.clone()));
+    assert!(store.remove(&elite.unit));
+    let r = resolve(all, &store).unwrap();
+    assert!(r.unoffered.is_empty(), "{:?}", r.unoffered);
+    assert_eq!(r.get("halo3").unwrap().player_elite, None);
+    assert!(r.unavailable.iter().any(|(f, row, _)| f == "halo3.sandbox.yaml" && row == "player.elite.unit"), "{:?}", r.unavailable);
+}
+
 /// Halo 1's sandbox names its globals sheet and both player units' alarm
 /// sheets; Halo 2's names none. A sheet the store lacks is dropped and
 /// named (the build keeps the level's own fields), and a sheet of the
@@ -573,16 +597,29 @@ fn sandbox_halo3_covers_the_other_games_item_roles() {
             assert!(h3.role_row(role).is_some(), "role {role} of {}: halo3.sandbox.yaml has no row, alias or none", other.file);
         }
     }
-    // Halo 2's fuel rod is Halo 3's rocket launcher; its warthog is Halo 3's,
-    // and Halo 3's Mongoose is the Ghost under Halo 2 and Halo 1.
+    // Halo 2's fuel rod is Halo 3's (`flak_cannon`), its beam rifle Halo
+    // 3's; its warthog is Halo 3's, and Halo 3's Mongoose is the Ghost
+    // under Halo 2 and Halo 1, its missile pod the rocket launcher, its
+    // Chopper the Ghost, its Elephant dropped.
     let mut set = shipped();
     set.push(h3.clone());
     let store: BTreeSet<TagKey> = set.iter().flat_map(|s| s.named()).map(|(_, k)| k).collect();
     let r = resolve(set, &store).unwrap();
     r.complete().unwrap();
-    let rocket = k("weap", r"halo3\objects\weapons\support_high\rocket_launcher\rocket_launcher");
+    let h3_flak = k("weap", r"halo3\objects\weapons\support_high\flak_cannon\flak_cannon");
     let flak = k("weap", r"objects\weapons\support_high\flak_cannon\flak_cannon");
-    assert_eq!(r.object("halo3", &flak, false).unwrap(), Swap::Replace { key: rocket, variant: None });
+    assert_eq!(r.object("halo3", &flak, false).unwrap(), Swap::Replace { key: h3_flak, variant: None });
+    let beam = k("weap", r"objects\weapons\rifle\beam_rifle\beam_rifle");
+    let h3_beam = k("weap", r"halo3\objects\weapons\rifle\beam_rifle\beam_rifle");
+    assert_eq!(r.object("halo3", &beam, false).unwrap(), Swap::Replace { key: h3_beam, variant: None });
+    let pod = k("weap", r"halo3\objects\weapons\turret\missile_pod\missile_pod");
+    let h2_rocket = k("weap", r"objects\weapons\support_high\rocket_launcher\rocket_launcher");
+    assert_eq!(r.object("halo2", &pod, false).unwrap(), Swap::Replace { key: h2_rocket, variant: None });
+    let chopper = k("vehi", r"halo3\objects\vehicles\brute_chopper\brute_chopper");
+    let h2_ghost = k("vehi", r"objects\vehicles\ghost\ghost");
+    assert_eq!(r.object("halo2", &chopper, false).unwrap(), Swap::Replace { key: h2_ghost, variant: None });
+    let elephant = k("vehi", r"halo3\objects\levels\multi\shrine\behemoth\behemoth");
+    assert_eq!(r.object("halo2", &elephant, false).unwrap(), Swap::Drop);
     let hog = k("vehi", r"objects\vehicles\warthog\warthog");
     let h3_hog = k("vehi", r"halo3\objects\vehicles\warthog\warthog");
     assert_eq!(r.object("halo3", &hog, false).unwrap(), Swap::Replace { key: h3_hog, variant: None });

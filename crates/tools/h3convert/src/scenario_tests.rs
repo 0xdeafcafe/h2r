@@ -164,7 +164,7 @@ fn convert_test() -> Converted {
     let level = Level {
         key: TagKey::new(FourCC(*b"scnr"), "halo3\\levels\\multi\\test\\test"),
         bsps: &bsps,
-        fog: fog(),
+        fog: Some(fog()),
         bases: &b,
         items: &items,
         objects: &objects,
@@ -172,6 +172,29 @@ fn convert_test() -> Converted {
         sound_scenery: &sound_scenery,
     };
     convert(&source(), &level).unwrap()
+}
+
+/// A level whose content authors no Halo 2 fog writes no atmosphere
+/// block: no cluster names an element, and its surfaces draw under Halo
+/// 3's own atmosphere (docs/tools/h3/scenario.md, "Fog and the structure").
+#[test]
+fn a_level_with_no_authored_fog_writes_no_atmosphere_block() {
+    let b = bases();
+    let bsps = [bsp()];
+    let level = Level {
+        key: TagKey::new(FourCC(*b"scnr"), "halo3\\levels\\multi\\test\\test"),
+        bsps: &bsps,
+        fog: None,
+        bases: &b,
+        items: &items,
+        objects: &objects,
+        skies: &skies,
+        sound_scenery: &sound_scenery,
+    };
+    let c = convert(&source(), &level).unwrap();
+    assert!(!c.root.fixups.iter().any(|f| f.offset == ATMOSPHERE && matches!(f.kind, FixupKind::Block { .. })));
+    // With the fog, its one element.
+    assert_eq!(child(&convert_test().root, ATMOSPHERE).0, 1);
 }
 
 /// The child block of `root`'s block field `at`, with its count.
@@ -257,7 +280,7 @@ fn an_asymmetric_only_objective_is_left_out_and_named() {
     let level = Level {
         key: TagKey::new(FourCC(*b"scnr"), "halo3\\x"),
         bsps: &bsps,
-        fog: fog(),
+        fog: Some(fog()),
         bases: &b,
         items: &items,
         objects: &objects,
@@ -318,7 +341,7 @@ fn the_first_starting_profile_is_the_starting_equipment() {
     let level = Level {
         key: TagKey::new(FourCC(*b"scnr"), "halo3\\levels\\multi\\test\\test"),
         bsps: &bsps,
-        fog: fog(),
+        fog: Some(fog()),
         bases: &b,
         items: &items,
         objects: &objects,
@@ -441,7 +464,7 @@ fn a_short_base_element_is_refused() {
     let level = Level {
         key: TagKey::new(FourCC(*b"scnr"), "halo3\\x"),
         bsps: &bsps,
-        fog: fog(),
+        fog: Some(fog()),
         bases: &b,
         items: &items,
         objects: &objects,
@@ -495,7 +518,7 @@ fn convert_objects() -> Converted {
     let level = Level {
         key: TagKey::new(FourCC(*b"scnr"), "halo3\\levels\\multi\\test\\test"),
         bsps: &bsps,
-        fog: fog(),
+        fog: Some(fog()),
         bases: &b,
         items: &items,
         objects: &objects,
@@ -621,7 +644,7 @@ fn a_crate_converted_as_scenery_is_placed_in_the_scenery_block() {
     let level = Level {
         key: TagKey::new(FourCC(*b"scnr"), "halo3\\levels\\multi\\test\\test"),
         bsps: &bsps,
-        fog: fog(),
+        fog: Some(fog()),
         bases: &b,
         items: &items,
         objects: &as_scenery,
@@ -661,13 +684,14 @@ fn what_does_not_become_an_object_is_named() {
         "rock.scen: not placed: rock: not converted in this test",
         "crate.bloc: not placed: crate: not converted in this test",
         "wind.ssce: not placed: wind: not converted in this test",
-        "scorch.decs (x2): not placed: a decal",
     ] {
         assert!(lines.contains(want), "{want} in\n{lines}");
     }
-    assert!(!lines.contains("unused.decs"), "a palette entry with no decal placed is not a loss");
-    // The rock, the crate, the sound, two decals and the missing sky.
-    assert_eq!(c.report.dropped(), 6, "{lines}");
+    // The decals are the structure step's (`crate::decals`), not losses
+    // of the scenario.
+    assert!(!lines.contains(".decs"), "{lines}");
+    // The rock, the crate, the sound and the missing sky.
+    assert_eq!(c.report.dropped(), 4, "{lines}");
 }
 
 #[test]
@@ -767,7 +791,7 @@ fn disc_guardian_s_scenario_converts_with_its_starts_flags_and_items() {
     let level = Level {
         key: TagKey::new(FourCC(*b"scnr"), format!("halo3\\{name}")),
         bsps: &bsps,
-        fog: fog(),
+        fog: Some(fog()),
         bases: &b,
         items: &table,
         objects: &objects,
@@ -818,7 +842,7 @@ fn the_scenario_holds_the_ambient_sound_palettes_and_each_cluster_s_entries() {
     let level = Level {
         key: TagKey::new(FourCC(*b"scnr"), "halo3\\levels\\multi\\test\\test"),
         bsps: &bsps,
-        fog: fog(),
+        fog: Some(fog()),
         bases: &b,
         items: &items,
         objects: &objects,
@@ -869,7 +893,7 @@ fn sound_scenery_is_placed_at_halo_3_s_distances() {
     let level = Level {
         key: TagKey::new(FourCC(*b"scnr"), "halo3\\levels\\multi\\test\\test"),
         bsps: &bsps,
-        fog: fog(),
+        fog: Some(fog()),
         bases: &bases,
         items: &items,
         objects: &objects,

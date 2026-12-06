@@ -8,6 +8,7 @@
 //! | a cluster or instance's `lightprobe_texture_array_index` | a [`Chart`] naming that page |
 //! | an instance's `pervertex_block_index` and its buffer in the lighting geometry | a vertex stream ([`decode_vertex`]) and a [`Chart`] naming it; streams numbered in instance order ([`instances`]) |
 //! | the scenario's `camera_effects` (`cfxs`), the globals' where it passes a setting on: its exposure and alt exposure fields | the manifest's [`Exposure`] ([`exposure`]) |
+//! | the BSP's sky ([`sky_of`]): its object's render model's last `sky_lights` element, default.xex's real sun | the manifest's [`SkySun`] ([`sky_sun`]) |
 //!
 //! Each coefficient is the sum of a slice pair, the pair's alphas a scale:
 //! `L_k = scale_k * a.w * b.w * (2 (a.rgb + b.rgb) - 2)` for slices
@@ -16,7 +17,7 @@
 
 use std::io::{Read, Seek};
 
-use content::lightmap_bundle::{AltExposure, Basis, Bundle, Chart, Exposure, ExposureWeights, Feedback, Manifest, Owner, ShLevel, ShPage, Stream, StreamData, f16_pack};
+use content::lightmap_bundle::{AltExposure, Basis, Bundle, Chart, Exposure, ExposureWeights, Feedback, Manifest, Owner, ShLevel, ShPage, SkySun, Stream, StreamData, f16_pack};
 use content::{Hasher, Sha256};
 use h3map::bitmap::{Bitmap, Format, Kind, Pages, read_levels};
 use h3map::resource::MapSet;
@@ -58,6 +59,94 @@ pub struct Lighting {
     pub per_vertex: Vec<PerVertex>,
     /// Instances with neither a page nor a per-vertex block.
     pub unlit_instances: Vec<u32>,
+    /// Why the bundle names no sky sun ([`sky_sun`]), when it names none.
+    pub no_sky_sun: Option<String>,
+}
+
+/// One `sky_lights` element of a render model: the lights the sky lit the
+/// level's lightmaps with, `direction` towards the light.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SkyLight {
+    pub direction: [f32; 3],
+    pub intensity: [f32; 3],
+    pub solid_angle: f32,
+}
+
+impl SkyLight {
+    /// A decoded `sky_lights` element.
+    pub fn read(s: &Struct) -> Result<Self> {
+        let v = |n: &str| -> Result<[f32; 3]> {
+            let x = s.floats(n).ok_or_else(|| invalid(format!("sky_lights has no {n}")))?;
+            <[f32; 3]>::try_from(x).map_err(|_| invalid(format!("sky_lights {n} has {} components", x.len())))
+        };
+        Ok(Self { direction: v("direction")?, intensity: v("intensity")?, solid_angle: float(s, "solid_angle")? })
+    }
+}
+
+/// The sun of a sky's lights, as default.xex's real sun takes it
+/// (0x8216fbf8): the list's last element, its direction normalised and its
+/// colour `intensity * solid_angle` (before 0x8216fbf8's own constant).
+/// Guardian's and Valhalla's skies hold 199 dome lights of `4 pi / 199`
+/// steradians each, then the sun. `Err` when the list is empty or the last
+/// light has no direction: the sky names no sun.
+pub fn sun_of(lights: &[SkyLight]) -> std::result::Result<([f32; 3], [f32; 3]), String> {
+    let last = lights.last().ok_or("its render model has no sky lights")?;
+    let [x, y, z] = last.direction;
+    let len = (x * x + y * y + z * z).sqrt();
+    if !len.is_finite() || len < 1e-4 {
+        return Err(format!("its last sky light has no direction ({:?})", last.direction));
+    }
+    Ok((last.direction.map(|c| c / len), last.intensity.map(|c| c * last.solid_angle)))
+}
+
+/// Which `skies` element lights BSP `bsp`: the BSP's `default_sky_index`
+/// when it names one (the sky default.xex's atmosphere takes the real sun
+/// from, 0x8216c9ec), else the one sky whose `active_on_bsps` holds the
+/// BSP. `Err` names why there is no one sky.
+pub fn sky_of(default_sky: i64, active_on_bsps: &[i64], bsp: usize) -> std::result::Result<u32, String> {
+    if default_sky >= 0 {
+        return match usize::try_from(default_sky) {
+            Ok(k) if k < active_on_bsps.len() => Ok(k as u32),
+            _ => Err(format!("its default_sky_index {default_sky} names no sky of {}", active_on_bsps.len())),
+        };
+    }
+    let active: Vec<u32> = (0..active_on_bsps.len())
+        .filter(|&k| bsp < 64 && (active_on_bsps[k] >> bsp) & 1 != 0)
+        .map(|k| k as u32)
+        .collect();
+    match active.as_slice() {
+        [k] => Ok(*k),
+        [] => Err(format!("no sky of {} is active on BSP {bsp}", active_on_bsps.len())),
+        many => Err(format!("skies {many:?} are all active on BSP {bsp} and it names no default")),
+    }
+}
+
+/// BSP `bsp`'s sun as its sky names it ([`sky_of`], [`sun_of`]): the sky
+/// object's (`scen`) model's (`hlmt`) render model's (`mode`) last
+/// `sky_lights` element. `Ok(Err(why))` when the sky names none.
+pub fn sky_sun<R: Read + Seek>(set: &mut MapSet<R>, scnr: &Struct, bsp: usize) -> Result<std::result::Result<SkySun, String>> {
+    let bsps = block(scnr, "structure_bsps")?;
+    let default_sky = bsps.get(bsp).ok_or_else(|| invalid(format!("the scenario has no BSP {bsp}")))?.int("default_sky_index").unwrap_or(-1);
+    let skies = scnr.block("skies").unwrap_or_default();
+    let active: Vec<i64> = skies.iter().map(|s| s.int("active_on_bsps").unwrap_or(0)).collect();
+    let sky = match sky_of(default_sky, &active, bsp) {
+        Ok(k) => k,
+        Err(why) => return Ok(Err(why)),
+    };
+    let Some(object) = crate::arsenal::reference(&skies[sky as usize], "sky_object", "scen")? else {
+        return Ok(Err(format!("sky {sky} names no object")));
+    };
+    let scen = set.main.read_typed(object)?;
+    let Some(model) = crate::arsenal::reference(&scen.root, "model", "hlmt")? else {
+        return Ok(Err(format!("sky {sky}'s object has no model")));
+    };
+    let refs = crate::objects::ModelRefs::read(&set.main.read_tag(model)?, &format!("sky {sky}'s model"))?;
+    let Some(render) = refs.render else {
+        return Ok(Err(format!("sky {sky}'s model has no render model")));
+    };
+    let mode = set.main.read_typed(render)?;
+    let lights = mode.root.block("sky_lights").unwrap_or_default().iter().map(SkyLight::read).collect::<Result<Vec<_>>>()?;
+    Ok(sun_of(&lights).map(|(direction, colour)| SkySun { sky, direction, colour }).map_err(|why| format!("sky {sky}: {why}")))
 }
 
 fn float(s: &Struct, name: &str) -> Result<f32> {
@@ -325,6 +414,32 @@ pub fn per_vertex_buffer<'a>(buffers: &'a geometry::Buffers, p: &PerVertex) -> R
     Ok(b)
 }
 
+/// The array bitmaps [`convert`] reads: each `lightmap_bsp_s`'s
+/// `lightprobe_texture_reference` and
+/// `dominant_light_intensity_texture_reference`, each once. Empty when the
+/// scenario names no lighting tag.
+pub fn array_bitmaps<R: Read + Seek>(set: &mut MapSet<R>) -> Result<Vec<TagId>> {
+    let scnr_id = set.main.singleton(FourCc::new("scnr").expect("fourcc"))?;
+    let scnr = set.main.read_typed(scnr_id)?;
+    let Some(light_ref) = scnr.root.tag_ref("lightmaps").copied() else { return Ok(Vec::new()) };
+    if light_ref.datum.is_none() {
+        return Ok(Vec::new());
+    }
+    let light = set.main.read_typed(light_ref.datum)?;
+    let mut out = Vec::new();
+    for lit in block(&light.root, "lightmap_bsp_s")?.iter() {
+        for name in ["lightprobe_texture_reference", "dominant_light_intensity_texture_reference"] {
+            if let Some(r) = lit.tag_ref(name)
+                && !r.datum.is_none()
+                && !out.contains(&r.datum)
+            {
+                out.push(r.datum);
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Converts BSP `bsp`'s lighting from `set`'s scenario into a bundle for
 /// `map`.
 pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, map: &str) -> Result<Lighting> {
@@ -484,6 +599,14 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, map: &str) -> Re
         hash.update(&w.texels);
     }
 
+    let sky = sky_sun(set, &scnr.root, bsp)?;
+    if let Ok(sun) = &sky {
+        hash.update(&sun.sky.to_le_bytes());
+        for v in sun.direction.iter().chain(&sun.colour) {
+            hash.update(&v.to_le_bytes());
+        }
+    }
+
     let structure_checksum = int(lit, "checksum_from_structure_bsp")? as u32;
     hash.update(&structure_checksum.to_le_bytes());
     let state_hash: Sha256 = hash.finish();
@@ -501,6 +624,8 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, map: &str) -> Re
     manifest.charts = charts;
     manifest.exposure = exposure;
     manifest.exposure_weights = exposure_weights;
+    let no_sky_sun = sky.as_ref().err().cloned();
+    manifest.sky_sun = sky.ok();
     Ok(Lighting {
         bundle: Bundle {
             manifest,
@@ -511,6 +636,7 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, map: &str) -> Re
         scales,
         per_vertex,
         unlit_instances,
+        no_sky_sun,
     })
 }
 
