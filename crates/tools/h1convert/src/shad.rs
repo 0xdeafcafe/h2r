@@ -2049,8 +2049,8 @@ pub fn read_h1(h1: &h1map::H1Map, tag: &h1map::Tag) -> Option<H1Shader> {
 /// no base map has no proven Halo 2 counterpart besides the fully map-less
 /// one ([`textureless_layout`]): one that tints by a change colour or has
 /// a multipurpose map (the `obj-light lock` and `obj-shield charge` of
-/// `a10`) is named with what it holds, and stays an error until its Halo 1
-/// draw is read from the engine.
+/// `a10`) is named with what it holds. On a structure it stays an error;
+/// drawn by a model it is [`is_model_default`], converted with the model.
 pub fn unsupported_definition(h1: &h1map::H1Map, tag: &h1map::Tag) -> String {
     let what = format!("unsupported shader definition (group {})", tag.group);
     if tag.group == h1map::Group::new(b"smet") {
@@ -3679,8 +3679,20 @@ pub fn to_store(
     if tag.group == h1map::Group::new(b"smet") {
         return meter_to_store(ctx, tag, key);
     }
-    let s = read_h1(ctx.map, tag)
-        .ok_or_else(|| ctx.fail(tag, unsupported_definition(ctx.map, tag)))?;
+    let Some(s) = read_h1(ctx.map, tag) else {
+        if ctx.map.tag_data(tag).is_ok_and(|d| is_model_default(tag.group, d)) {
+            // A `soso` drawn on models with its base, detail and
+            // reflection maps unbound and a change colour or multipurpose
+            // map of its own: Halo 1's model combiner defaults the maps
+            // (`0x70433..0x70561`). Its `shad`, `spas` and `stem` need the
+            // model lighting graph of the Halo 2 base, so
+            // `h1objects::to_store` converts and stores them with the
+            // models that name the shader (`h1objects::convert`,
+            // `ModelDefaults`). Not an error here, and no stand-in is made.
+            return Ok(Vec::new());
+        }
+        return Err(ctx.fail(tag, unsupported_definition(ctx.map, tag)));
+    };
     if s.layout.stem == program::glass::CLEAR.stem || uses_detail_program(s.layout, &s.extras) {
         // The stem is generated with the structure the shader is drawn on
         // (`Library::build_surface` writes it into the level's set): the
@@ -3704,6 +3716,18 @@ pub fn to_store(
     };
     out.push(ctx.put_converted(tag, key, &c, &refs, None)?);
     Ok(out)
+}
+
+/// Whether a shader of `group` with these bytes is one Halo 1's model
+/// combiner draws with default maps ([`program::model_defaults::ModelDefaults`]):
+/// a `soso` whose base, detail and reflection maps are explicit nulls.
+/// A `soso` whose source the model reader can't take is not one (its
+/// error stands).
+fn is_model_default(group: h1map::Group, data: &[u8]) -> bool {
+    matches!(
+        program::model_defaults::ModelDefaults::read(group, data),
+        Ok(Some(_))
+    )
 }
 
 /// An `smet` into the store ([`program::meter`]): its pass and stem, put
@@ -3755,6 +3779,40 @@ fn meter_to_store(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A `soso`'s bytes with every map an explicit null.
+    fn null_soso() -> Vec<u8> {
+        let mut bytes = vec![0; SOSO_CUBE + 16];
+        for at in [model::BASE, SOSO_MULTIPURPOSE, model::DETAIL, SOSO_CUBE] {
+            bytes[at..at + 4].copy_from_slice(&h1map::Group::new(b"bitm").0.to_le_bytes());
+            bytes[at + 12..at + 16].fill(0xff);
+        }
+        bytes
+    }
+
+    /// a10's `obj-light lock` (a change colour and no maps), its
+    /// `obj-shield charge` (only a multipurpose map) and d40's `light
+    /// signal` (change colour 2) have no base map and are not errors of
+    /// the shader pass: the objects that draw them convert them. A `soso`
+    /// with a base map is not one, nor is another group.
+    #[test]
+    fn model_only_sosos_are_left_to_their_objects() {
+        let soso = h1map::Group::new(b"soso");
+        let mut lock = null_soso();
+        lock[SOSO_CHANGE_COLOUR..SOSO_CHANGE_COLOUR + 2].copy_from_slice(&1u16.to_le_bytes());
+        assert!(is_model_default(soso, &lock));
+        let mut signal = null_soso();
+        signal[SOSO_CHANGE_COLOUR..SOSO_CHANGE_COLOUR + 2].copy_from_slice(&2u16.to_le_bytes());
+        assert!(is_model_default(soso, &signal));
+        let mut charge = null_soso();
+        charge[SOSO_MULTIPURPOSE + 12..SOSO_MULTIPURPOSE + 16].copy_from_slice(&7u32.to_le_bytes());
+        assert!(is_model_default(soso, &charge));
+        let mut based = lock.clone();
+        based[model::BASE + 12..model::BASE + 16].copy_from_slice(&9u32.to_le_bytes());
+        assert!(!is_model_default(soso, &based));
+        assert!(!is_model_default(h1map::Group::new(b"senv"), &lock));
+        assert!(!is_model_default(soso, &lock[..SOSO_CUBE]));
+    }
 
     #[test]
     fn a_soso_with_no_base_map_is_named_by_what_it_holds() {

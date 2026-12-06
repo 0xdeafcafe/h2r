@@ -281,6 +281,18 @@ pub fn convert(
             })
         })
         .collect();
+    // An output Halo 2's blobs can't carry, whose value no input or clock
+    // moves, is a constant: written as one ([`folded`]).
+    let mut values: Vec<Option<f32>> = Vec::new();
+    for (k, f) in functions.iter().take(4).enumerate() {
+        let value = folded(f, inputs, &values);
+        if out[k].is_err()
+            && let Ok(v) = value
+        {
+            out[k] = Ok(constant(f, v, k));
+        }
+        values.push(value.ok());
+    }
     let exports: Vec<Option<String>> = out.iter().map(|s| s.as_ref().ok().map(|s| s.export.clone())).collect();
     for (slot, f) in out.iter_mut().zip(functions) {
         let Ok(i) = usize::try_from(f.turn_off_with) else { continue };
@@ -307,10 +319,143 @@ pub fn convert(
     out
 }
 
+/// What of Halo 1's function is past what a blob of one import holds, named
+/// with the evaluator's addresses (`0x0008bd9..0x0008c06b`): an added input
+/// or output, a scale by one, a sawtooth wrap, or more steps than a wave's
+/// two.
+fn shape_past_a_wave(f: &h1::Function) -> Option<String> {
+    if f.add != 0 {
+        Some(format!("adds input or output {} (H1 0x8bf29)", f.add))
+    } else if f.scale_result_by != 0 {
+        Some(format!("scales its result by input or output {} (H1 0x8bf6b)", f.scale_result_by))
+    } else if f.sawtooth_count > 1 {
+        Some(format!(
+            "a sawtooth of {} wraps the value by 1 / {} (H1 0x8bf03, 0x180ada), which no Halo 2 blob does",
+            f.sawtooth_count,
+            f.sawtooth_count - 1
+        ))
+    } else if f.step_count > 2 {
+        Some(format!(
+            "{} steps floor the value to multiples of {} (H1 0x8bed2), which no Halo 2 blob does",
+            f.step_count, f.step_scale
+        ))
+    } else {
+        None
+    }
+}
+
+/// The value Halo 1's function `f` holds every tick, when nothing varies
+/// it: the evaluator (`0x0008bdb9..0x0008c06b`) run on constants. `prior`
+/// is the value of each earlier output that is one. A function of time
+/// (any wave), of an input Halo 2 reads for real, or of an output that
+/// isn't constant is `Err` with which. The sawtooth wrap and the map-to
+/// tables are folded at 0 and 1 only (a wrap of 0 is 0, and a table maps 0
+/// to 0 and 1 to 1, `0x00173c10`); any other value is named.
+fn folded(f: &h1::Function, inputs: &h1::FunctionInputs, prior: &[Option<f32>]) -> Result<f32, String> {
+    let slot = |s: u16| -> Result<f32, String> {
+        match s {
+            1..=4 => match input_import(inputs, usize::from(s - 1)) {
+                Some("zero") => Ok(0.0),
+                _ => Err(format!("input {s} is read for real")),
+            },
+            5..=8 => prior
+                .get(usize::from(s - 5))
+                .copied()
+                .flatten()
+                .ok_or_else(|| format!("output {} is not constant", s - 4)),
+            _ => Err(format!("input or output {s} is no Halo 1 one")),
+        }
+    };
+    if f.function != 0 {
+        return Err(format!("function {} varies", f.function));
+    }
+    if f.wobble || f.turn_off_with != -1 || f.flags & 2 != 0 {
+        return Err("a wobble, a switch or an accumulator".into());
+    }
+    let mut x = 1.0f32;
+    if f.scale_function_by != 0 {
+        x *= slot(f.scale_function_by)?;
+    }
+    if f.flags & 1 != 0 {
+        x = 1.0 - x;
+    }
+    if f.square_threshold != 0.0 {
+        x = if x > f.square_threshold { 1.0 } else { 0.0 };
+    }
+    if f.step_count > 1 {
+        x = (f64::from(f.step_count) * f64::from(x)).floor() as f32 * f.step_scale;
+    }
+    if f.sawtooth_count > 1 && x != 0.0 {
+        return Err(format!("a sawtooth wrap of {x}"));
+    }
+    if f.add != 0 {
+        x += slot(f.add)?;
+        if x > 1.0 {
+            x = 1.0;
+        }
+    }
+    if f.scale_result_by != 0 {
+        x *= slot(f.scale_result_by)?;
+    }
+    // 0x00173e10: the value is clipped to 0 to 1, then mapped.
+    x = x.clamp(0.0, 1.0);
+    if f.map_to != 0 && x != 0.0 && x != 1.0 {
+        return Err(format!("map-to {} of {x}", f.map_to));
+    }
+    if f.result_scale > 0.0 {
+        x *= f.result_scale;
+    }
+    let [lo, hi] = f.bounds;
+    if ![lo, hi, x, f.step_scale].into_iter().all(f32::is_finite) {
+        return Err("non-finite function bounds, scale or value".into());
+    }
+    // 0x0008bfc8..0x0008c04c: 0x1f0b08 is 1e-4 as an f32.
+    const EDGE: f32 = 9.999_999_7e-5;
+    match f.bounds_mode {
+        2 => Ok(((f64::from(hi) - f64::from(lo)) * f64::from(x) + f64::from(lo)) as f32),
+        mode @ (0 | 1) => {
+            if !(lo + EDGE < x) {
+                x = lo;
+            }
+            if !(x <= hi) {
+                x = hi;
+            }
+            if mode == 1 {
+                if hi <= lo {
+                    return Err(format!("bounds {lo} to {hi}"));
+                }
+                x = (x - lo) * (1.0 / (hi - lo));
+            }
+            Ok(x)
+        }
+        mode => Err(format!("bounds mode {mode}")),
+    }
+}
+
+/// A function that holds `value` every tick, as Halo 2's: the identity of
+/// `zero` (0), mapped onto a range that is the one value.
+fn constant(f: &h1::Function, value: f32, k: usize) -> FunctionSpec {
+    FunctionSpec {
+        flags: f.flags & 0b100,
+        import: "zero".into(),
+        export: OUTPUT_NAMES[k].into(),
+        turn_off_with: String::new(),
+        data: Function {
+            kind: FunctionType::Identity,
+            flags: 0,
+            sub_types: [0; 2],
+            range: [value, value],
+            unknown_0c: [0; 8],
+            payload: Vec::new(),
+        }
+        .to_bytes(),
+    }
+}
+
 /// Halo 1's function as a Halo 2 one, its export still empty.
 fn one(f: &h1::Function, inputs: &h1::FunctionInputs) -> Result<FunctionSpec, String> {
-    if f.add != 0 || f.scale_result_by != 0 || f.step_count > 2 || f.sawtooth_count > 1 {
-        return Err("a shape past a wave scaled by an input".into());
+    if let Some(shape) = shape_past_a_wave(f) {
+        return Err(format!("a shape past a wave scaled by an input: {shape}"));
     }
     let import = match f.scale_function_by {
         0 => "one",
