@@ -120,6 +120,7 @@ dependencies = [
  "sim-collision",
  "sim-effects",
  "sim-havok",
+ "sim-objects",
  "sim-state",
  "snapshot",
  "tags",

@@ -68,6 +68,7 @@ pub fn register() {
     // The store the step holds in the world (`sim_objects::steps`: the
     // process holds it, the world saves and hashes it through a proxy).
     steps::register_store(crate::store::KIND, || Box::new(crate::H3Store::new()));
+    steps::register_report(crate::store::KIND, crate::report::NAME, crate::report::read);
     steps::register(Arc::new(Halo3Movement));
     damage_steps::register(Arc::new(Halo3Damage));
     weapon_steps::register(Arc::new(crate::weapon::Halo3Weapon));

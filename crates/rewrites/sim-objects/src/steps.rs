@@ -5,6 +5,7 @@
 //! [`MovementModel`] key it serves and claims a definition by the format
 //! the loaded map's table records for it (rule 5, by content).
 
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 use sim_tags::formats::TagFormat;
@@ -405,12 +406,86 @@ impl Store for SharedStore {
     }
 }
 
+/// One named gap a step answered [`Step::Unported`] for.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct UnportedGap {
+    pub model: MovementModel,
+    /// The object kind's word (`biped`, `vehicle`).
+    pub kind: String,
+    /// The step's own words.
+    pub reason: &'static str,
+}
+
+static UNPORTED: Mutex<BTreeSet<UnportedGap>> = Mutex::new(BTreeSet::new());
+
+/// The named gaps the steps have answered so far, once each per model,
+/// kind and reason, in order (`probe.move`'s `gaps`). A game start
+/// empties it.
+pub fn unported() -> Vec<UnportedGap> {
+    UNPORTED.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned().collect()
+}
+
+/// Game start empties the list ([`crate::movement::start`]).
+pub(crate) fn clear_unported() {
+    UNPORTED.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+/// One value of a store's report ([`register_report`]).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Field {
+    Bool(bool),
+    Int(i64),
+    Float(f64),
+    Text(&'static str),
+}
+
+/// A game's reading of one object in its store, as named values: the
+/// store as `Any` and the object's handle in, `None` when the store
+/// holds no state for it. Fields are added at the end of the list; a
+/// reader goes by name.
+pub type ReportFn = fn(&dyn std::any::Any, u32) -> Option<Vec<(&'static str, Field)>>;
+
+struct Report {
+    kind: u16,
+    name: &'static str,
+    read: ReportFn,
+}
+
+static REPORTS: Mutex<Vec<Report>> = Mutex::new(Vec::new());
+
+/// Registers how the agent API reads an object out of the store of
+/// section `kind`, under `name`; a second registration of a kind
+/// replaces the first. The composition root calls it next to
+/// [`register_store`].
+pub fn register_report(kind: u16, name: &'static str, read: ReportFn) {
+    let mut g = REPORTS.lock().unwrap_or_else(|e| e.into_inner());
+    g.retain(|r| r.kind != kind);
+    g.push(Report { kind, name, read });
+    g.sort_by_key(|r| r.kind);
+}
+
+/// Every registered store's reading of `handle`: the report's name and
+/// its fields, for each store that holds state for the object. A store
+/// an entry holds is skipped.
+pub fn store_reports(handle: u32) -> Vec<(&'static str, Vec<(&'static str, Field)>)> {
+    let reports: Vec<(u16, &'static str, ReportFn)> =
+        REPORTS.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|r| (r.kind, r.name, r.read)).collect();
+    reports
+        .into_iter()
+        .filter_map(|(kind, name, read)| {
+            let fields = with_store(kind, |s| s.as_any().and_then(|a| read(a, handle)))??;
+            Some((name, fields))
+        })
+        .collect()
+}
+
 /// The step's answer: whether it ran. An unported step logs its gap and
 /// answers `false`, and the caller runs Halo 2's update.
 pub(crate) fn ran(step: Step, model: MovementModel, kind: &str, definition: u32) -> bool {
     match step {
         Step::Ran => true,
         Step::Unported(why) => {
+            UNPORTED.lock().unwrap_or_else(|e| e.into_inner()).insert(UnportedGap { model, kind: kind.to_owned(), reason: why });
             logging::gap!(false, "{model} {kind} (definition {definition:#010x}): {why}")
         }
     }
@@ -503,6 +578,62 @@ mod tests {
         reset_stores();
         put_stores(held);
         assert_eq!(proxy.encode(), 0u32.to_le_bytes());
+    }
+
+    const REPORTED: u16 = 61;
+
+    #[derive(Default)]
+    struct Reported(u32);
+
+    impl Store for Reported {
+        fn kind(&self) -> u16 {
+            REPORTED
+        }
+        fn version(&self) -> u16 {
+            1
+        }
+        fn encode(&self) -> Vec<u8> {
+            self.0.to_le_bytes().to_vec()
+        }
+        fn decode(&self, _: u16, _: &[u8]) -> Result<Box<dyn std::any::Any + Send>, sim_world::RestoreError> {
+            Ok(Box::new(self.0))
+        }
+        fn install(&mut self, _: Box<dyn std::any::Any + Send>) {}
+        fn as_any(&self) -> Option<&dyn std::any::Any> {
+            Some(self)
+        }
+    }
+
+    #[test]
+    fn a_registered_report_reads_an_object_out_of_its_store() {
+        register_store(REPORTED, || Box::new(Reported(5)));
+        register_report(REPORTED, "fake", |any, handle| {
+            let r = any.downcast_ref::<Reported>()?;
+            (handle == 0x0a0b).then(|| vec![("count", Field::Int(r.0 as i64)), ("grounded", Field::Bool(true))])
+        });
+        // The held-store test takes every registered store for a moment.
+        let mut reports = store_reports(0x0a0b);
+        for _ in 0..1000 {
+            if !reports.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            reports = store_reports(0x0a0b);
+        }
+        let fake = reports.iter().find(|(n, _)| *n == "fake").expect("the registered report answers");
+        assert_eq!(fake.1, vec![("count", Field::Int(5)), ("grounded", Field::Bool(true))]);
+        // An object the store has no state for is absent, not an empty report.
+        assert!(store_reports(0x0c0d).iter().all(|(n, _)| *n != "fake"));
+    }
+
+    #[test]
+    fn an_unported_answer_is_recorded_once_per_model_kind_and_reason() {
+        let why = "a reason only this test gives";
+        assert!(!ran(Step::Unported(why), MovementModel::Halo3, "biped", 1));
+        assert!(!ran(Step::Unported(why), MovementModel::Halo3, "biped", 2));
+        assert!(ran(Step::Ran, MovementModel::Halo3, "biped", 3));
+        let hits: Vec<_> = unported().into_iter().filter(|g| g.reason == why).collect();
+        assert_eq!(hits, vec![UnportedGap { model: MovementModel::Halo3, kind: "biped".into(), reason: why }]);
     }
 
     #[test]
