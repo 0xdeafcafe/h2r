@@ -142,6 +142,9 @@ fn ortho_snapshot_units_per_pixel_matches_a_floor_of_known_size() {
         Tri { p: [at(-5.0, -5.0), at(5.0, -5.0), at(5.0, 5.0)], n },
         Tri { p: [at(-5.0, -5.0), at(5.0, 5.0), at(-5.0, 5.0)], n },
     ]);
+    // The art layers only: the invented map's markers and volumes are drawn
+    // over the floor and are not what is measured.
+    call(&mut api, &mut app, m::VIEW_LAYERS, json!({"preset": "art"}));
     let out = t.path("out/ortho.png");
     let params = json!({
         "out": out.display().to_string(), "size": [200, 200], "projection": "ortho", "axis": "top",
@@ -161,9 +164,16 @@ fn ortho_snapshot_units_per_pixel_matches_a_floor_of_known_size() {
     // The run of the floor's colour through the centre of a row near the
     // floor's top edge: 10 units over 0.1 units a pixel.
     let row = 100 - 45;
-    let floor = at_px(100, row);
-    let run = (0..200).filter(|&x| at_px(x, row) == floor).count();
-    assert!((98..=102).contains(&run), "the floor is {run} pixels across, not 100");
+    // The grey world is a flat mid grey (about 138) over a near-black
+    // backdrop whose gradient varies along the row, so count by brightness,
+    // not by equality with one pixel.
+    let run = (0..200).filter(|&x| at_px(x, row)[0] > 80).count();
+    assert!(
+        (98..=102).contains(&run),
+        "the floor is {run} pixels across, not 100 (centre {:?}, edge {:?})",
+        at_px(100, row),
+        at_px(2, row)
+    );
     // The same call twice draws the same bytes.
     let again = call(&mut api, &mut app, m::VIEW_SNAPSHOT, params);
     assert_eq!(again["sha256"], r["sha256"]);

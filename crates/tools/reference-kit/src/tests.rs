@@ -187,7 +187,10 @@ fn evidence_fails_on_a_published_entry_without_an_author_and_an_unresolved_tag()
     v["evidence"][1]["tags"] = json!(["shad:invented\\gone"]);
     assert_eq!(failing(&v, None, None), ["evidence"]);
     let mut v = good();
+    // With no evidence a `shad:` binding has no map to resolve on, which is
+    // the bindings check's own finding: bind only starters here.
     v["evidence"] = json!([]);
+    v["bindings"] = json!({"floor": "starter/steel_floor"});
     assert_eq!(failing(&v, None, None), ["evidence"]);
 }
 
