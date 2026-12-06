@@ -77,6 +77,14 @@ pub struct RenderEffectPlate {
     pub tint: [f32; 3],
     /// The sheet's window in guest pixels: left, top, right, bottom.
     pub window: [i16; 4],
+    /// The element's two depth words (`+0x80`, `+0x84`) the placement
+    /// reads.
+    #[serde(default)]
+    pub extent: [f32; 2],
+    /// The sheet's view depth in world units: the plate draws over what
+    /// lies further than this. None when the placement refuses the plate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub depth: Option<f32>,
 }
 
 /// `render.effects`' answer.

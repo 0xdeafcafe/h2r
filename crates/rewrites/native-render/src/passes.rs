@@ -47,10 +47,15 @@ pub enum Pass {
     /// (`0x00025d50`), the layer-16 fog passes and the second fog's fans
     /// (`0x00025dc0`).
     Fog,
+    /// The weather plates (`0x00037a60`): the view-sized sheets the ribbon
+    /// stage draws over the scene where it lies beyond the sheet's depth
+    /// (`frame_graph::ribbons`, [`crate::weather_scene`]). The stage's
+    /// contrails, effect quads and billboards still draw.
+    Weather,
 }
 
 impl Pass {
-    pub const ALL: [Pass; 12] = [
+    pub const ALL: [Pass; 13] = [
         Pass::Objects,
         Pass::TransparentObjects,
         Pass::SpeakingOverlay,
@@ -63,6 +68,7 @@ impl Pass {
         Pass::Particles,
         Pass::ParticleDistortion,
         Pass::Fog,
+        Pass::Weather,
     ];
 
     /// The `render.toggle` name: `pass.` and the pass's short name.
@@ -80,6 +86,7 @@ impl Pass {
             Pass::Particles => "pass.particles",
             Pass::ParticleDistortion => "pass.particles.distortion",
             Pass::Fog => "pass.fog",
+            Pass::Weather => "pass.weather",
         }
     }
 
@@ -103,6 +110,7 @@ impl Pass {
             Pass::Particles => "all particle systems (off: the particle stage is skipped)",
             Pass::ParticleDistortion => "the distortion particle systems only, heat haze and the like (off: those are skipped)",
             Pass::Fog => "the fog: the screen quad or strip, the layer-16 fog passes and the patchy fog's fans (off: skipped)",
+            Pass::Weather => "the weather plates: the rain or snow sheets over what lies beyond their depth (off: skipped; the other effect items draw)",
         }
     }
 
