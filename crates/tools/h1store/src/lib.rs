@@ -23,6 +23,6 @@ mod store;
 pub use bridge::{Built, Refs, payload_of};
 pub use error::{Error, Result};
 pub use inputs::{Inputs, InputsHash};
-pub use level::LevelEntry;
+pub use level::{CLOUDS_FILE, LevelEntry, clouds_path, level_dir};
 pub use sources::{LevelKind, Plan, Skipped, Source, SourceKind};
 pub use store::{Action, IndexEntry, Outcome, SourceInfo, Store, View};

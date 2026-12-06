@@ -84,10 +84,34 @@ pub fn load_dir(dir: &Path, map: &str) -> Loaded {
     out
 }
 
-/// Makes the package's layer for `map` the one in force (none: no clouds),
-/// and logs once what did not read.
-pub fn install(dir: &Path, map: &str) -> Loaded {
-    let loaded = load_dir(dir, map);
+/// [`load_dir`], then, when no item takes the map, the cloud layer an
+/// import converted from a store level's sky (`level`: the level's
+/// `clouds.yaml`, docs/tools/h1/assets/sky.md, "Clouds"). A package item
+/// that names the map wins over the converted layer; a level whose sky has
+/// no cloud layer has no file, and no clouds.
+pub fn load(dir: &Path, map: &str, level: Option<&Path>) -> Loaded {
+    let mut loaded = load_dir(dir, map);
+    if loaded.clouds.is_some() {
+        return loaded;
+    }
+    let Some(path) = level else {
+        return loaded;
+    };
+    match std::fs::read_to_string(path) {
+        Ok(text) => match SkyClouds::parse(&text) {
+            Ok(c) => loaded.clouds = Some(c),
+            Err(e) => loaded.problems.push(format!("{}: {e}", path.display())),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => loaded.problems.push(format!("{}: {e}", path.display())),
+    }
+    loaded
+}
+
+/// Makes the layer [`load`] gives for `map` the one in force (none: no
+/// clouds), and logs once what did not read.
+pub fn install(dir: &Path, map: &str, level: Option<&Path>) -> Loaded {
+    let loaded = load(dir, map, level);
     for problem in &loaded.problems {
         logging::gap!((), "sky clouds package: {problem}; {map} draws no clouds");
     }
@@ -123,6 +147,32 @@ mod tests {
         assert!(takes(&Maps::Scope(MapScope::Multiplayer), "zanzibar"));
         assert!(takes(&Maps::Names(vec!["Ascension".into()]), "ascension"));
         assert!(takes(&Maps::Scope(MapScope::All), "anything"));
+    }
+
+    /// A converted level's layer draws when no item names the map; an item
+    /// that names it wins; a level with no file has no clouds and no
+    /// problem; a file that does not read is named.
+    #[test]
+    fn a_converted_levels_clouds_draw_unless_an_item_names_the_map() {
+        let dir = std::env::temp_dir().join(format!("h2-sky-level-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("clouds.yaml");
+        std::fs::write(&file, "format: 1\ncoverage: 0.27\naltitude: 276.0\n").unwrap();
+        let got = load(&repo(), "bloodgulch", Some(&file));
+        assert_eq!(got.problems, Vec::<String>::new());
+        let c = got.clouds.expect("the level's layer");
+        assert_eq!((c.coverage, c.altitude), (0.27, 276.0));
+        let named = load(&repo(), "coagulation", Some(&file)).clouds.unwrap();
+        assert_eq!(named.coverage, load_dir(&repo(), "coagulation").clouds.unwrap().coverage);
+        assert_ne!(named.altitude, 276.0, "the package's item wins");
+        let none = load(&repo(), "bloodgulch", Some(&dir.join("absent.yaml")));
+        assert_eq!((none.clouds, none.problems), (None, Vec::new()));
+        assert_eq!(load(&repo(), "bloodgulch", None).clouds, None);
+        std::fs::write(&file, "format: 1\ncoverage: 7\n").unwrap();
+        let bad = load(&repo(), "bloodgulch", Some(&file));
+        assert_eq!(bad.clouds, None);
+        assert_eq!(bad.problems.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

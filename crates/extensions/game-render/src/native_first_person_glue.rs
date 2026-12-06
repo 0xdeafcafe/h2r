@@ -153,8 +153,15 @@ impl Host for Glue {
             }
             if !current(&state) {
                 // The map's cloud layer (docs/rewrites/native-render/post/clouds.md,
-                // "The content item"), put in force at the map's first frame.
-                crate::sky_clouds_package::install(&game_core::native_map::checkout_path(crate::sky_clouds_package::DIR), &name);
+                // "The content item"), put in force at the map's first frame;
+                // a converted level's own when no item names it.
+                let level = game_core::native_map::data_root()
+                    .and_then(|root| game_core::sandbox::level_clouds(&root, &name));
+                crate::sky_clouds_package::install(
+                    &game_core::native_map::checkout_path(crate::sky_clouds_package::DIR),
+                    &name,
+                    level.as_deref(),
+                );
                 let models = Arc::new(Models::default());
                 let set = Arc::new(NativeSet {
                     map: name.to_string(),

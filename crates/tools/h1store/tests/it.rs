@@ -397,6 +397,27 @@ fn level(s: &mut Store, stem: &str, source: &Source, n: u8) -> (TagKey, TagKey, 
     (scnr, sky, shared)
 }
 
+/// A level's converted clouds sit in its folder, found by its stem or its
+/// scenario's basename; `None` removes them; a level the store lacks has
+/// no path.
+#[test]
+fn a_levels_clouds_are_kept_in_its_folder_and_found_by_its_map_name() {
+    let (_d, mut s) = open();
+    let a = src(SourceKind::Disc, "bloodgulch");
+    let scnr = key::key(g(b"scnr"), "levels\\test\\bloodgulch\\gulch").unwrap();
+    s.put(&a, 1, &tag(&scnr, 1, &[]), h(1)).unwrap();
+    s.add_level(entry("bloodgulch", &scnr)).unwrap();
+    s.put_level_clouds("bloodgulch", Some("format: 1\ncoverage: 0.4\n")).unwrap();
+    let file = s.root().join("halo1/levels/bloodgulch").join(h1store::CLOUDS_FILE);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "format: 1\ncoverage: 0.4\n");
+    assert_eq!(h1store::clouds_path(s.root(), "bloodgulch"), Some(file.clone()));
+    assert_eq!(h1store::clouds_path(s.root(), "GULCH"), Some(file.clone()), "by the scenario's basename");
+    assert_eq!(h1store::clouds_path(s.root(), "a10"), None);
+    s.put_level_clouds("bloodgulch", None).unwrap();
+    assert!(!file.exists());
+    s.put_level_clouds("bloodgulch", None).unwrap();
+}
+
 #[test]
 fn a_level_entry_is_refused_while_a_key_of_its_closure_is_missing() {
     let (_d, mut s) = open();
