@@ -230,7 +230,7 @@ the workspace checks are in
 | `sim-core` | rewrites | Shared math, exact SSE-order lanes and float rules for the native simulation subsystems |  |  |
 | `sim-effects` | rewrites | The effects phase of the native simulation: the effect walk, the damage, object and sound part arms and the renderer's part events | [effects-parts.md](rewrites/sim-effects/effects-parts.md), [sim-rewrite.md](rewrites/sim-rewrite.md) | in progress |
 | `sim-game` | rewrites | The game state's small tick phases as systems over typed World stores (docs/rewrites/sim-world/sim-world.md) | [sim-world.md](rewrites/sim-world/sim-world.md), [sim-rewrite.md](rewrites/sim-rewrite.md) | in progress |
-| `sim-h1` | rewrites | Halo 1 vehicle and biped physics as a native sim system (docs/rewrites/h1-physics.md); today only the disc-only oracle rig | [h1-physics.md](rewrites/h1-physics.md) | in progress |
+| `sim-h1` | rewrites | Halo 1 vehicle and biped physics as a native sim system (docs/rewrites/h1-physics.md) | [h1-physics.md](rewrites/h1-physics.md) | in progress |
 | `sim-havok` | rewrites | Ordered Havok simulation kernels over transient, Rust-owned data |  |  |
 | `sim-net` | rewrites | Native network replication: retail's relevance, priority, rates and views as a sim-world slice, with NetTuning::RETAIL and an envelope that carries ticks, inputs and acknowledgements | [netcode-options.md](live/netcode-options.md) | in progress |
 | `sim-objects` | rewrites | The object update in Rust: typed views over the object pool, the definition table and the object kernels (docs/rewrites/sim-objects/sim-rewrite-objects.md) | [sim-rewrite-objects.md](rewrites/sim-objects/sim-rewrite-objects.md) |  |
@@ -314,6 +314,7 @@ the workspace checks are in
 | `cli` (bin `h2`) | apps | `h2` binary: `build`, `run`, `play`, `info`, `ls`, `extract`, `analyze`, `symbols`, `lift`, `emit`, the tag decoders and more (`cargo h2` lists them) † |  | done |
 | `cli-common` | apps | What the h2 and h2-tools binaries share: the default disc, opening it and its maps, and no-clobber exporter output (docs/apps/h2-tools/cli-tools.md) | [cli-tools.md](apps/h2-tools/cli-tools.md) |  |
 | `cmd` | apps | The shared h2 command modules: bitmap export, play sessions, the tunnel, the web build and the Live account store (docs/dev/crate-structure.md) | [crate-structure.md](dev/crate-structure.md) |  |
+| `cmd-ark` | apps | H2's ark command: finds what the disc folder holds, to import it (docs/apps/cli/ark.md) | [ark.md](apps/cli/ark.md) |  |
 | `cmd-dev` | apps | H2's developer commands: the agent client, emit, films, the lab, lockstep, memory, movies, parity and the store (docs/dev/crate-structure.md) | [crate-structure.md](dev/crate-structure.md) |  |
 | `cmd-drive` | apps | H2's driven-game commands: the bots and co-op tests, their drives and verdicts, follow and watch (docs/dev/crate-structure.md) | [crate-structure.md](dev/crate-structure.md) |  |
 | `cmd-h1` | apps | H2's Halo 1 commands: h1 and the Halo 1 import and its package (docs/dev/crate-structure.md) | [crate-structure.md](dev/crate-structure.md) |  |

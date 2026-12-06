@@ -38,6 +38,7 @@
 //! ([`quit`]).
 
 pub mod ai;
+mod bsp;
 pub mod bots;
 pub mod calls;
 mod edits;
@@ -65,7 +66,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use agent_proto::expect;
 use agent_proto::sim::{
-    self as wire, AddParams, DriveParams, ExpectParams, GiveParams, Mark, MarkParams, PlayerKind,
+    self as wire, AddParams, BspSwitchParams, DriveParams, ExpectParams, GiveParams, Mark, MarkParams, PlayerKind,
     RemoveParams, SessionKind, SessionView, SetParams, SimPlayer, SourceKind, SpawnParams,
     ViewParams, method,
 };
@@ -244,6 +245,7 @@ pub fn install(agent: &Agent, bots: Box<dyn Bots>, probe: Option<SessionProbe>) 
     add(method::SESSION, Access::Read, Sim::session_method);
     add(method::GIVE, Access::Act, Sim::give);
     add(method::SPAWN, Access::Act, Sim::spawn);
+    add(method::BSP_SWITCH, Access::Act, Sim::bsp_switch);
     add(method::AUDIO_PLAY, Access::Act, Sim::audio_play);
     add(method::OBJECT_ANIMATE, Access::Act, Sim::object_animate);
     add(method::RECORDING_PLAY, Access::Act, Sim::recording_play);
@@ -287,6 +289,8 @@ fn unavailable(msg: String) -> RpcError {
 const TELEPORT_TICKS: u64 = 30;
 /// The same for `sim.give` and `sim.spawn`.
 const CALL_TICKS: u64 = 30;
+/// Ticks `sim.bsp.switch` waits for the game's own switch point.
+const SWITCH_TICKS: u64 = 300;
 
 /// The `<n>` of `sim.<n>`.
 fn sim_number(id: &str) -> Option<u32> {
@@ -641,6 +645,40 @@ impl Sim {
             unavailable("no tag lookup here (the game has no edit.* tags)".to_string())
         })?;
         tags.find(tag, among).map_err(invalid)
+    }
+
+    /// `sim.bsp.switch {bsp}`: HaloScript's `switch_bsp`, by the script's
+    /// own request ([`bsp`]). Answered once the game has switched.
+    fn bsp_switch(&mut self, v: Value, ctx: &mut GameCtx<'_>) -> R {
+        let p: BspSwitchParams = params(v)?;
+        let session = self.host_write(ctx)?;
+        let before = ctx.with_guest(|m| bsp::read(m))?;
+        if i32::from(p.bsp) >= before.count {
+            return Err(invalid(format!(
+                "bsp {}: the scenario has {} structure BSPs",
+                p.bsp, before.count
+            )));
+        }
+        ctx.with_guest(|m| bsp::request(m, p.bsp))?;
+        let (from, to) = (before.loaded, p.bsp);
+        let session = serde_json::to_value(session).expect("serialises");
+        if from == to as i16 {
+            return Ok(json!({ "from": from, "to": to, "session": session }));
+        }
+        ctx.defer(
+            SWITCH_TICKS,
+            Box::new(move |ctx: &mut GameCtx<'_>| {
+                let now = match ctx.with_guest(|m| bsp::read(m)) {
+                    Ok(now) => now,
+                    Err(e) => return Some(Err(e)),
+                };
+                bsp::switched(from, to, now).map(|mut done| {
+                    done["session"] = session.clone();
+                    Ok(done)
+                })
+            }),
+        );
+        Ok(Value::Null)
     }
 
     fn give(&mut self, v: Value, ctx: &mut GameCtx<'_>) -> R {

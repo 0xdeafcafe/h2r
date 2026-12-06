@@ -230,11 +230,12 @@ build, a build-time run and a host update, the host runs `git lfs pull` in
 `src/current` (`lfs_command` in `build_cache.rs`), fetching from the host
 repo's remote. The sync carries no LFS objects, so a commit whose LFS
 files were never pushed to that remote stays pointers; the job logs
-`git lfs pull failed` and the build stops at `boot`'s `build.rs`, which
-panics naming the first pointer file it would bake. A non-baking
-(`debug`/`play`) build reads `content/` loose instead, and the loader
-(`workspace::baked`) leaves a package holding a pointer out and lists it
-in its problems, so `packages:` logs say why.
+`git lfs pull failed`, and `boot`'s `build.rs` leaves each package that
+holds a pointer out of the baked content with a `cargo:warning` naming the
+package, the pointer file and `git lfs pull`; the build goes on. A
+non-baking (`debug`/`play`) build reads `content/` loose instead, and the
+loader (`workspace::baked`) leaves such a package out the same way and
+lists it in its problems, so `packages:` logs say why.
 
 **The Rust build.** Every build, and every host update, runs
 `cargo build --release -p cli --bin h2` in `src/current/` into the one

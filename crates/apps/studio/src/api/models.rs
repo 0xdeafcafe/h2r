@@ -145,9 +145,9 @@ fn methods() -> Vec<MethodDef> {
                 ),
                 def(
                     m::MODEL_RENDER,
-                    "Draw an object's model offscreen with the viewport's renderer to a PNG (default: the cache directory's studio/model/; never into a Git checkout). `view`: ground (the world model, orbited), third_person (on a player biped, at its right-hand marker) or first_person (the weap's first-person model and the player's hands, from the first-person camera). A view that cannot be drawn is REFUSED with data.reason (no_first_person, first_person_no_model, no_player_biped, hand_marker_missing, ...)",
-                    with_map(r#""tag":"string","view?":"ground|third_person|first_person","variant?":"string","character?":"integer (player representation and first-person entry, default 0)","biped?":"string (third_person: the biped, default the character's)","hands?":"boolean (first_person, default true)","size?":"[w,h] (default [640,480])","camera?":{"yaw?":"number","pitch?":"number","distance?":"number","target?":"[x,y,z]","fov?":"number (first_person, degrees across)"},"out?":"string""#),
-                    r#"{"path":"string","width":"integer","height":"integer","view":"string","covered":"integer (pixels off the background)","pieces":"[{tag,name,mode,triangles,untextured,picked}]","camera":"object","notes":"[string]"}"#,
+                    "Draw an object or standalone render model offscreen with the viewport's renderer to a PNG (default: the cache directory's studio/model/; never into a Git checkout). `view`: ground (the world model, orbited), third_person (on a player biped, at its right-hand marker) or first_person (the weap's first-person model and the player's hands, from the first-person camera; animation and frame sample its weapon graph, camera.yaw or pitch orbits the posed model). A view that cannot be drawn is REFUSED with data.reason (no_first_person, first_person_no_model, no_player_biped, hand_marker_missing, ...)",
+                    with_map(r#""tag":"string","view?":"ground|third_person|first_person","variant?":"string","character?":"integer (player representation and first-person entry, default 0)","biped?":"string (third_person: the biped, default the character's)","hands?":"boolean (first_person, default true)","hands_model?":"string (override first-person hands with this mode)","animation?":"string (exact first-person base clip name)","frame?":"integer (zero-based clip frame)","size?":"[w,h] (default [640,480])","camera?":{"yaw?":"number","pitch?":"number","distance?":"number","target?":"[x,y,z]","node?":"string (orbit centre on a posed first-person node)","fov?":"number (first_person, degrees across)"},"out?":"string""#),
+                    r#"{"path":"string","width":"integer","height":"integer","view":"string","covered":"integer (pixels off the background)","pieces":"[{tag,name,mode,nodes,triangles,untextured,picked}]","camera":"object","notes":"[string]"}"#,
                     r#"{"tag":"pogo_unsc","map":"court","view":"ground","size":[64,48],"out":"$OUT/model.png"}"#,
                 ),
                 def(
@@ -452,6 +452,20 @@ impl Models {
         super::docs::outside_git(&out)?;
         // Everything the picture needs, read before any GPU is asked for:
         // a view that cannot be drawn says why on any machine.
+        if view != "first_person" && (p.has("animation") || p.has("hands_model")) {
+            return Err(err(
+                code::INVALID_PARAMS,
+                "animation and hands_model require view first_person",
+            ));
+        }
+        if p.has("frame") && !p.has("animation") {
+            return Err(err(code::INVALID_PARAMS, "frame requires animation"));
+        }
+        if p.get("camera").map(P).is_some_and(|c| c.has("node"))
+            && (view != "first_person" || !p.has("animation"))
+        {
+            return Err(err(code::INVALID_PARAMS, "camera.node requires a first-person animation"));
+        }
         let scene = o.scene(p, object, view, size)?;
         let gpu = self
             .gpu
@@ -464,15 +478,36 @@ impl Models {
             std::fs::create_dir_all(dir)
                 .map_err(|e| err(code::FAILED, format!("{}: {e}", dir.display())))?;
         }
-        let placed: Vec<(&Piece, _)> = scene.pieces.iter().map(|(pc, at)| (pc, *at)).collect();
-        let texture = preview::render(
-            &gpu.device,
-            &gpu.queue,
-            &placed,
-            &scene.camera,
-            size,
-            BACKGROUND,
-        );
+        let texture = if let Some(palettes) = &scene.pose {
+            let posed: Vec<_> = scene
+                .pieces
+                .iter()
+                .zip(palettes)
+                .map(|((piece, _), nodes)| preview::Posed {
+                    piece,
+                    nodes,
+                    sphere: crate::app::anim::sphere_of(preview::posed_bounds(piece, nodes)),
+                })
+                .collect();
+            preview::render_posed(
+                &gpu.device,
+                &gpu.queue,
+                &posed,
+                &scene.camera,
+                size,
+                BACKGROUND,
+            )
+        } else {
+            let placed: Vec<_> = scene.pieces.iter().map(|(pc, at)| (pc, *at)).collect();
+            preview::render(
+                &gpu.device,
+                &gpu.queue,
+                &placed,
+                &scene.camera,
+                size,
+                BACKGROUND,
+            )
+        };
         let rgba = crate::headless::read_texture(&gpu.device, &gpu.queue, &texture)
             .map_err(|e| err(code::FAILED, format!("{e:#}")))?;
         crate::headless::write_png(&out, &rgba, texture.width(), texture.height())
@@ -481,7 +516,7 @@ impl Models {
         let mut notes = scene.notes;
         if covered == 0 {
             notes.push(match view {
-                "first_person" => "nothing is in the first-person camera's view: the first-person models in their rest pose sit outside it (the game poses them with the first-person animations)".to_owned(),
+                "first_person" if scene.pose.is_none() => "nothing is in the first-person camera's view: the first-person models in their rest pose sit outside it (the game poses them with the first-person animations)".to_owned(),
                 _ => "the picture is empty: the camera sees none of the model".to_owned(),
             });
         }
@@ -502,8 +537,7 @@ impl Models {
         let o = self.open();
         let ctx = &o.ctx;
         let object = find_tag(ctx, p.str("tag")?)?;
-        let (definition, _) =
-            scenario_edit::object_collision::resolve(ctx, object).map_err(failed)?;
+        let definition = check_target(ctx, object).map_err(failed)?;
         let t = ctx
             .catalog
             .get(definition)
@@ -537,6 +571,7 @@ impl Models {
 /// What a render draws: the pieces placed, the camera, and notes.
 struct Scene {
     pieces: Vec<(Piece, Matrix)>,
+    pose: Option<Vec<Vec<Matrix>>>,
     camera: Camera,
     notes: Vec<String>,
 }
@@ -633,10 +668,15 @@ impl Open {
         let identity = Matrix::IDENTITY;
         let mut notes = Vec::new();
         let cam = p.get("camera").map(P);
+        let mut pose = None;
         let pieces = match view {
             "ground" => {
-                let piece = preview::object(&mut map, ctx, &mut files, object, variant)
-                    .map_err(|e| reason(code::REFUSED, "model_fails", e))?;
+                let piece = if is_mode(ctx, object) {
+                    preview::render_model(&mut map, &mut files, object)
+                } else {
+                    preview::object(&mut map, ctx, &mut files, object, variant)
+                }
+                .map_err(|e| reason(code::REFUSED, "model_fails", e))?;
                 vec![(piece, identity)]
             }
             "third_person" => {
@@ -726,7 +766,21 @@ impl Open {
                     reason(code::REFUSED, "first_person_model_fails", format!("the first-person model: {e}"))
                 })?;
                 let mut pieces = vec![(gun, identity)];
-                if p.get("hands").and_then(Value::as_bool).unwrap_or(true) {
+                if let Some(tag) = p.opt_str("hands_model")? {
+                    if p.has("hands") && !p.bool("hands")? {
+                        return Err(err(code::INVALID_PARAMS, "hands_model requires hands"));
+                    }
+                    let id = find_tag(ctx, tag)?;
+                    if !is_mode(ctx, id) {
+                        return Err(err(
+                            code::INVALID_PARAMS,
+                            "hands_model must name a mode tag",
+                        ));
+                    }
+                    let hands = preview::render_model(&mut map, &mut files, id)
+                        .map_err(|e| reason(code::REFUSED, "hands_model_fails", e))?;
+                    pieces.push((hands, identity));
+                } else if p.get("hands").and_then(Value::as_bool).unwrap_or(true) {
                     match player_hands(ctx, character) {
                         Some(hands) => match preview::render_model(&mut map, &mut files, hands) {
                             Ok(h) => pieces.push((h, identity)),
@@ -737,13 +791,30 @@ impl Open {
                         )),
                     }
                 }
-                notes.push(
-                    "rest pose: the first-person models unanimated, their origin at the eye, +x ahead".to_owned(),
-                );
+                if let Some(animation) = p.opt_str("animation")? {
+                    let graph = tag_ref(entry, 8).ok_or_else(|| {
+                        reason(
+                            code::REFUSED,
+                            "no_animation_graph",
+                            "the weapon's first-person entry has no animation graph",
+                        )
+                    })?;
+                    let frame = p.opt_usize("frame")?.unwrap_or(0);
+                    pose = Some(
+                        first_person::sample(ctx, &mut files, graph, animation, frame, &pieces)
+                            .map_err(|why| reason(code::REFUSED, "first_person_pose_fails", why))?,
+                    );
+                    notes.push(format!("{animation} frame {frame}"));
+                } else {
+                    notes.push("rest pose: the first-person models unanimated, their origin at the eye, +x ahead".into());
+                }
                 pieces
             }
         };
-        let camera = if view == "first_person" {
+        let orbit_first_person = cam.as_ref().is_some_and(|c| {
+            c.has("yaw") || c.has("pitch") || c.has("distance") || c.has("target") || c.has("node")
+        });
+        let camera = if view == "first_person" && !orbit_first_person {
             let fov = match cam.as_ref() {
                 Some(c) => c.opt_f32("fov")?.unwrap_or(FIRST_PERSON_FOV),
                 None => FIRST_PERSON_FOV,
@@ -754,16 +825,41 @@ impl Open {
             preview::first_person_camera(fov.to_radians(), size)
         } else {
             let placed: Vec<(&Piece, _)> = pieces.iter().map(|(pc, at)| (pc, *at)).collect();
-            let bounds = preview::placed_bounds(&placed).unwrap_or(([-0.5; 3], [0.5; 3]));
+            let bounds = match &pose {
+                Some(palettes) => pieces
+                    .iter()
+                    .zip(palettes)
+                    .filter_map(|((pc, _), nodes)| preview::posed_bounds(pc, nodes))
+                    .reduce(|(lo, hi), (l, h)| {
+                        (
+                            std::array::from_fn(|i| lo[i].min(l[i])),
+                            std::array::from_fn(|i| hi[i].max(h[i])),
+                        )
+                    }),
+                None => preview::placed_bounds(&placed),
+            }
+            .unwrap_or(([-0.5; 3], [0.5; 3]));
             let yaw = if view == "third_person" { 0.5 } else { 0.8 };
             let mut c = preview::framing(bounds, yaw, 0.35);
             if let Some(q) = &cam {
+                if let Some(name) = q.opt_str("node")? {
+                    if q.has("target") {
+                        return Err(err(code::INVALID_PARAMS, "use one camera orbit centre, target or node"));
+                    }
+                    c.target = pose.as_ref().and_then(|palettes| {
+                        pieces.iter().zip(palettes).find_map(|((piece, _), nodes)| {
+                            let index = piece.node_names.iter().position(|n| n.as_deref() == Some(name))?;
+                            nodes.get(index).map(|node| node.position)
+                        })
+                    }).ok_or_else(|| err(code::INVALID_PARAMS, format!("no posed node {name:?}")))?;
+                }
                 orbit(&mut c, q)?;
             }
             c
         };
         Ok(Scene {
             pieces,
+            pose,
             camera,
             notes,
         })
@@ -918,6 +1014,7 @@ fn piece_json(ctx: &Context, pc: &Piece) -> Value {
         "tag": tag_id(pc.model.object),
         "name": name(pc.model.object),
         "mode": name(pc.mode),
+        "nodes": pc.skeleton.len(),
         "triangles": pc.triangles(),
         "untextured": pc.untextured,
         "picked": pc.picked.iter().map(|(r, p)| json!({"region": r, "permutation": p})).collect::<Vec<_>>(),
@@ -994,6 +1091,20 @@ fn find_tag(ctx: &Context, text: &str) -> Result<TagId, RpcError> {
         .filter(|t| t.name.as_deref().is_some_and(|n| n.to_ascii_lowercase().contains(&lower)))
         .collect())
     .unwrap_or_else(|| Err(none()))
+}
+
+fn is_mode(ctx: &Context, id: TagId) -> bool {
+    ctx.catalog
+        .get(id)
+        .is_some_and(|t| t.group == FourCC(*b"mode"))
+}
+
+fn check_target(ctx: &Context, tag: TagId) -> Result<TagId, String> {
+    if is_mode(ctx, tag) {
+        Ok(tag)
+    } else {
+        scenario_edit::object_collision::resolve(ctx, tag).map(|r| r.0)
+    }
 }
 
 /// A tag's root bytes.
@@ -1101,7 +1212,7 @@ pub fn check(app: &mut App, target: Option<&str>) -> Result<Vec<super::checks::F
     let objects: Vec<TagId> = match target {
         Some(t) => {
             let object = find_tag(ctx, t).map_err(|e| e.to_string())?;
-            vec![scenario_edit::object_collision::resolve(ctx, object).map_err(|e| e.to_string())?.0]
+            vec![check_target(ctx, object)?]
         }
         None => {
             let mut all: Vec<_> = ctx
@@ -1217,6 +1328,24 @@ mod checks {
         variant: Option<&str>,
     ) -> Vec<Finding> {
         let mut out = Vec::new();
+        if is_mode(ctx, object) {
+            match preview::render_model(map, files, object) {
+                Err(e) => out.push(Finding::new("model_fails", "error", e).on(ctx, object)),
+                Ok(piece) if !piece.untextured.is_empty() => out.push(
+                    Finding::new(
+                        "untextured",
+                        "warning",
+                        format!(
+                            "materials {:?} have no decodable base map",
+                            piece.untextured
+                        ),
+                    )
+                    .on(ctx, object),
+                ),
+                Ok(_) => {}
+            }
+            return out;
+        }
         let tag = match ctx.decode(object) {
             Ok(t) => t,
             Err(e) => {
@@ -1602,6 +1731,7 @@ mod checks {
     }
 }
 
+mod first_person;
 mod grip;
 #[cfg(test)]
 pub(crate) mod tests;

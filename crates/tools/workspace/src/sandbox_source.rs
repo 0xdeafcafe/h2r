@@ -8,7 +8,7 @@
 //! |---|---|
 //! | the scenario (`scnr`) | each placed object and each character palette entry swapped by role ([`Resolved::object`], [`Resolved::character`]); netgame item spawns the same |
 //! | an item or vehicle collection (`itmc`, `vehc`) | each entry's object swapped by role; an entry whose role is `none` is removed |
-//! | the globals (`matg`) | the player units of the level's mode (`player_representations`), when the unit is not the target sandbox's own, and their `first_person_hands` when the target names arms (`player.arms`); a mode with no unit is an error |
+//! | the globals (`matg`) | the player units of the level's mode (`player_representations`), when the unit is not the target sandbox's own, and their `first_person_hands` when the target names arms (`player.arms`); in multiplayer, element 3 (a profile that picks the Elite) takes the target's Elite unit and arms (`player.elite`) where it names them; a mode with no unit is an error |
 //! | the multiplayer globals (`mulg`) | each weapon and vehicle list entry swapped by role; with the target's globals sheet, each event response's sound Halo 1's line or none ([`crate::sandbox_globals`]); with the target's `scoreboard`, the scoreboard HUD (universal `+0x540`) |
 //! | the HUD globals (`hudg`) the globals name | with the target's alarms for the level's mode, Halo 1's warning sounds in place of the sound cues |
 //!
@@ -499,11 +499,26 @@ impl<S: TagSource> SandboxSource<S> {
             .expect("checked in new")
             .clone();
         // Elements 0 and 1 are the campaign's, 2 and 3 the multiplayer's.
-        let (elements, unit) = match mode {
-            Some(0) => ([0, 1], target.player_campaign.clone()),
-            Some(1) => ([2, 3], target.player_multiplayer.clone()),
+        // Each: (element, its unit, its arms, whether the unit is named for
+        // the element itself). In multiplayer the profile's species byte
+        // picks 2 (0, the Chief) or 3 (1, the Elite)
+        // (`h1convert::globals::PLAYER_REPRESENTATION`).
+        let arms = target.player_arms.clone();
+        let picks: [(usize, TagKey, Option<TagKey>, bool); 2] = match mode {
+            Some(0) => [
+                (0, target.player_campaign.clone(), arms.clone(), false),
+                (1, target.player_campaign.clone(), arms, false),
+            ],
+            Some(1) => {
+                let elite = match &target.player_elite {
+                    Some(e) => (3, e.unit.clone(), Some(e.arms.clone()), true),
+                    None => (3, target.player_multiplayer.clone(), arms.clone(), false),
+                };
+                [(2, target.player_multiplayer.clone(), arms, false), elite]
+            }
             _ => return Ok(tag),
         };
+        let elements = picks.each_ref().map(|p| p.0);
         let mut rec = self.rec_of(&tag)?;
         let mut reps = match rec.get("player_representations") {
             Some(Val::Block(r)) => r.clone(),
@@ -513,13 +528,17 @@ impl<S: TagSource> SandboxSource<S> {
         // already its own. A globals with none for the mode (Halo 2's main
         // menu globals) spawns no player: an error, never a build.
         let (mut set, mut units) = (0, 0);
-        for i in elements {
+        for (i, unit, arms, own) in picks {
             let Some(e) = reps.get_mut(i) else { continue };
             let Some(Val::Ref { target: Target::Key(old), .. }) = e.get("unit").cloned() else {
                 continue;
             };
             units += 1;
-            if self.owner(&old) != Some(self.target.as_str()) {
+            // A unit named for the element (the Elite) replaces whatever the
+            // globals name there; the mode's own unit replaces another
+            // game's only.
+            let replace = if own { old != unit } else { self.owner(&old) != Some(self.target.as_str()) };
+            if replace {
                 set_ref(e, "unit", &unit);
                 set += 1;
             }
@@ -529,7 +548,7 @@ impl<S: TagSource> SandboxSource<S> {
             // `0x00168083`): Halo 2's arms bind no node of a Halo 1
             // weapon's graph (docs/tools/h1/multiplayer/multiplayer-sandbox.md,
             // "First-person arms").
-            if let Some(arms) = &target.player_arms {
+            if let Some(arms) = &arms {
                 let have = match e.get("first_person_hands") {
                     Some(Val::Ref { target: Target::Key(k), .. }) => Some(k),
                     _ => None,

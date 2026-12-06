@@ -87,6 +87,21 @@ pub const ENGINE_MARKERS: &[&str] = &[
     "primary_trigger",
 ];
 
+/// The weapon grip names Halo 2's biped graphs give their left-hand IK
+/// (`jmad` class `+0xc`: the unit's marker, then the weapon's), each with
+/// the Halo 1 grip marker that stands for it. V (bloodgulch built for the
+/// Halo 1 sandbox, the `objects\characters\elite\elite` graph): the
+/// Elite's rifle classes pin `left_hand_elite` to the weapon's
+/// `left_hand_elite`, crouching to its `left_hand`; retail weapons carry
+/// both (the battle rifle). Halo 1's weapons name the one grip,
+/// `left hand cyborg` (the cyborg graph's `left hand cyborg`), so a
+/// converted weapon carries it under both Halo 2 names too: the Elite's
+/// left hand then holds a Halo 1 rifle where the cyborg's does.
+pub const GRIP_MARKERS: &[(&str, &str)] = &[
+    ("left_hand", "left hand cyborg"),
+    ("left_hand_elite", "left hand cyborg"),
+];
+
 /// A Halo 1 marker name in Halo 2's form: lower case, words joined by
 /// underscores (`left hand` is `left_hand`, `primary trigger` is
 /// `primary_trigger`).
@@ -96,13 +111,14 @@ pub fn h2_marker_name(h1: &str) -> String {
 
 /// The extra marker groups a converted model carries: each name of
 /// [`ENGINE_MARKERS`] the model lacks but has a Halo 1 marker for (in
-/// Halo 2's form, [`h2_marker_name`]), with that marker's index in `names`.
-/// Halo 1's own names stay, so the names a converted tag writes (seats,
-/// attachments, effects, unit hands) still resolve; the engine's search
-/// (`0x001d8f00`) takes the first group whose name matches, so an extra
-/// group changes no existing lookup.
+/// Halo 2's form, [`h2_marker_name`]), then each grip of [`GRIP_MARKERS`]
+/// it still lacks but has the Halo 1 grip for, with that marker's index in
+/// `names`. Halo 1's own names stay, so the names a converted tag writes
+/// (seats, attachments, effects, unit hands, the cyborg's grip) still
+/// resolve; the engine's search (`0x001d8f00`) takes the first group whose
+/// name matches, so an extra group changes no existing lookup.
 pub fn marker_aliases(names: &[&str]) -> Vec<(&'static str, usize)> {
-    ENGINE_MARKERS
+    let mut out: Vec<(&'static str, usize)> = ENGINE_MARKERS
         .iter()
         .filter(|h2| !names.iter().any(|n| n == *h2))
         .filter_map(|&h2| {
@@ -111,7 +127,16 @@ pub fn marker_aliases(names: &[&str]) -> Vec<(&'static str, usize)> {
                 .position(|n| h2_marker_name(n) == h2)
                 .map(|i| (h2, i))
         })
-        .collect()
+        .collect();
+    for &(h2, h1) in GRIP_MARKERS {
+        if names.iter().any(|n| *n == h2) || out.iter().any(|(a, _)| *a == h2) {
+            continue;
+        }
+        if let Some(i) = names.iter().position(|n| n.eq_ignore_ascii_case(h1)) {
+            out.push((h2, i));
+        }
+    }
+    out
 }
 
 /// Packs a unit vector into Halo 2's 11:11:10 form (x in the low bits).

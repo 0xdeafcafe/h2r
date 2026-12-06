@@ -161,6 +161,61 @@ fn a_tag_decodes_and_encodes_back_exactly() {
     assert_eq!(canonical(&back), canonical(&tag));
 }
 
+/// A script node's data word (`nodedata`) holds plain bits, or the datum of
+/// the tag a tag-typed atom names: the loose tag's reference there reads
+/// as that tag and writes back, where a `u32` refuses it (converted a30's
+/// `marine_armored` atom, `script_syntax_nodes[68].data`).
+#[test]
+fn script_node_data_carries_plain_bits_or_a_tag_datum() {
+    let mut d = Defs::default();
+    d.parse_into(
+        "nodes",
+        "group node 0x8\n  0x0 nodedata data\n  0x4 nodedata other\n",
+    )
+    .unwrap();
+    let def = d.group(FourCC(*b"node")).unwrap();
+    let biped = key(b"bipd", "marine");
+    let mut bytes = vec![0u8; 8];
+    bytes[4..8].copy_from_slice(&0x8001_0002u32.to_le_bytes());
+    let tag = LooseTag {
+        key: key(b"node", "n"),
+        body: Body::Tree(Tree {
+            region: Region::Metadata,
+            nodes: vec![Node {
+                bytes,
+                count: 1,
+                size: 8,
+                align: 4,
+                fields: vec![(0, Value::Ref(biped.clone()))],
+            }],
+            raws: vec![],
+            losses: vec![],
+        }),
+    };
+    let rec = decode(def, &tag).unwrap();
+    assert_eq!(rec.at("data"), Some(&Val::Datum(Target::Key(biped.clone()))));
+    assert_eq!(rec.at("other"), Some(&Val::Word(0x8001_0002)));
+    let back = encode(def, tag.key.clone(), &rec, Region::Metadata).unwrap();
+    assert_eq!(decode(def, &back).unwrap(), rec);
+
+    // A builder tree: the datum is a relocated datum, the bits stay bits.
+    let id = TagId(0xe175_0001);
+    let built = to_built(def, &rec, &mut |k| (*k == biped).then_some(id)).unwrap();
+    assert_eq!(built.fixups.len(), 1);
+    assert_eq!(built.fixups[0].offset, 0);
+    let read = from_built(def, &built).unwrap();
+    assert_eq!(read.at("data"), Some(&Val::Datum(Target::Id(id))));
+    assert_eq!(read.at("other"), Some(&Val::Word(0x8001_0002)));
+
+    // Anything else there is refused.
+    let mut bad = tag.clone();
+    let Body::Tree(t) = &mut bad.body else {
+        unreachable!()
+    };
+    t.nodes[0].fields = vec![(0, Value::String("x".into()))];
+    assert!(decode(def, &bad).is_err());
+}
+
 #[test]
 fn a_data_reference_given_as_a_block_of_bytes_reads_as_its_data() {
     // A converter's layout gives a data reference as a block of 1-byte

@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use map::FourCC;
 use tags::repo::TagKey;
 
-use crate::sandbox::{CharSwap, Error, Resolved, Sandbox, Swap, resolve};
+use crate::sandbox::{CharSwap, Elite, Error, Resolved, Sandbox, Swap, resolve};
 
 const H2: &str = include_str!("../../../../content/core/sandboxes/halo2.sandbox.yaml");
 const H1: &str = include_str!("../../../../content/halo1/sandboxes/halo1.sandbox.yaml");
@@ -95,7 +95,11 @@ fn sandbox_shipped_files_parse() {
     for s in &set {
         assert!(!s.roles.is_empty() && !s.characters.is_empty());
         for (row, key) in s.named() {
-            assert!(key.path.starts_with(&s.prefix), "{row}: {key}");
+            // Halo 1 has no player Elite: its sandbox plays Halo 2's own
+            // `elite_mp` (docs/tools/h1/multiplayer/multiplayer-sandbox.md,
+            // "The Elite"), the one row outside its prefix.
+            let base_elite = row == "player.elite.unit" && key.path.starts_with("objects\\");
+            assert!(key.path.starts_with(&s.prefix) || base_elite, "{row}: {key}");
             assert!(!key.path.contains('/') && !key.path.ends_with(&format!(".{}", key.group)), "{row}");
         }
     }
@@ -241,6 +245,69 @@ fn sandbox_player_arms_are_halo1s_and_checked() {
                 arms: { group: bipd, path: 'a\\fp' }\n";
     let e = Sandbox::parse("x.sandbox.yaml", text).unwrap_err();
     assert!(matches!(&e, Error::Row { row, .. } if row == "player.arms"), "{e}");
+}
+
+/// Halo 1's sandbox names an Elite for a profile that picks it
+/// (representation element 3): Halo 2's own `elite_mp`, outside its prefix
+/// as Halo 1 has no player Elite, with Elite arms under `halo1\`. A store
+/// without either half drops the Elite whole, each missing row named, and
+/// the sandbox stays offered (element 3 then takes the cyborg). A unit that
+/// is not a `bipd`, arms that are not a `mode` or lie outside the prefix,
+/// and an Elite with one half are errors.
+#[test]
+fn sandbox_elite_is_halo2s_elite_mp_with_halo1_arms_and_dropped_whole() {
+    let set = shipped();
+    let unit = k("bipd", r"objects\characters\elite\elite_mp");
+    let arms = k("mode", r"halo1\characters\elite\fp\fp");
+    let elite = Elite { unit: unit.clone(), arms: arms.clone() };
+    assert_eq!(set[1].player_elite, Some(elite.clone()));
+    assert_eq!(set[0].player_elite, None, "Halo 2's globals keep their own elite_mp");
+    let named = set[1].named();
+    assert!(named.contains(&("player.elite.unit".to_owned(), unit.clone())), "{named:?}");
+    assert!(named.contains(&("player.elite.arms".to_owned(), arms.clone())), "{named:?}");
+    let r = resolve(shipped(), &full_store()).unwrap();
+    assert_eq!(r.get("halo1").unwrap().player_elite, Some(elite));
+    for (gone, row) in [(&arms, "player.elite.arms"), (&unit, "player.elite.unit")] {
+        let mut store = full_store();
+        assert!(store.remove(gone));
+        let r = resolve(shipped(), &store).unwrap();
+        assert!(r.unoffered.is_empty(), "{row}: {:?}", r.unoffered);
+        assert_eq!(r.get("halo1").unwrap().player_elite, None, "{row}");
+        assert_eq!(r.unavailable, vec![("halo1.sandbox.yaml".into(), row.into(), (*gone).clone())]);
+    }
+    let head = r"
+sandbox: x
+name: X
+prefix: 'x\'
+health: halo1
+hud: halo1
+player:
+  multiplayer: { group: bipd, path: 'x\mp' }
+  campaign:    { group: bipd, path: 'x\camp' }
+  elite:
+";
+    let ok = Sandbox::parse(
+        "x.sandbox.yaml",
+        &format!("{head}    unit: {{ group: bipd, path: 'a\\elite' }}\n    arms: {{ group: mode, path: 'x\\efp' }}\n"),
+    )
+    .unwrap();
+    assert_eq!(ok.player_elite, Some(Elite { unit: k("bipd", r"a\elite"), arms: k("mode", r"x\efp") }));
+    for (body, row) in [
+        (r"    unit: { group: vehi, path: 'a\elite' }
+    arms: { group: mode, path: 'x\efp' }
+", "player.elite.unit"),
+        (r"    unit: { group: bipd, path: 'a\elite' }
+    arms: { group: bipd, path: 'x\efp' }
+", "player.elite.arms"),
+        (r"    unit: { group: bipd, path: 'a\elite' }
+    arms: { group: mode, path: 'a\efp' }
+", "player.elite.arms"),
+    ] {
+        let e = Sandbox::parse("x.sandbox.yaml", &format!("{head}{body}")).unwrap_err();
+        assert!(matches!(&e, Error::Row { row: r, .. } if r == row), "{row}: {e}");
+    }
+    let half = Sandbox::parse("x.sandbox.yaml", &format!("{head}    unit: {{ group: bipd, path: 'a\\elite' }}\n"));
+    assert!(matches!(half, Err(Error::Parse { .. })), "an Elite with no arms: {half:?}");
 }
 
 /// Halo 1's sandbox names its globals sheet and both player units' alarm

@@ -131,10 +131,16 @@ It traces the level's render geometry (clusters and placements, each
 material's alpha test applied at the hit). With a GPU device
 (`transport::Inputs::gpu`: `h2 lighting lightmaps`, the game's bake, and
 `h2 lighting bake` when one opens) the rays go through the compute tracer
-(`gpu::Tracer`) a million at a time: a material whose cutout is the same
+(`gpu::Tracer`) a million at a time, through one set of device buffers: a
+material whose cutout is the same
 everywhere is traced there as solid or empty (`Cutout::uniform`), one
 whose cutout varies as solid, and a ray whose nearest hit is on such a
 material is traced again with the CPU BVH and the cutout itself.
+
+On either tracer the points go 4,096 at a time (`transport::GATHER_RUN`),
+each run's sender maps folded into links before the next: the trace holds
+under 64 MiB of maps (`transport::gathered_run_bytes`), not a few kilobytes
+for each of a capped BSP's 650,000 points.
 
 `Bvh::new` cuts each node by the surface area heuristic (16 centroid bins on
 each axis, a traversal costed as one triangle test, leaves of up to 8) and
@@ -182,7 +188,7 @@ does not do yet:
 | Sun at points | a shadow ray per surfel and receiver, standing in for the level sun map | |
 | Probes | 1 unit grid of cell centres in each cluster's bounds, kept where the collision BSP names that cluster and under half the rays meet a back face; the grid widens until under 8,000 | |
 | Receivers | every covered texel of each bound page's level 0, and every vertex lit per vertex, each in the cluster the collision BSP names a hundredth of a unit off its surface | page level 1 when over the cap, made by halving level 0 (a 2 by 2 mean) where the map holds none, flagging the texels whose taps disagree (`gi_inputs.rs`, `halve`) |
-| Fit | per channel, projected coordinate descent on the normal equations inside 8 reweighted passes; gains 0.5, 0.7, 0.85, 1.0 and 1.15 and over-costs 1, 2 and 4; the held-out median picks gain, over-cost and transfer. Each gain's group solves run their passes over every core (`transport::par_map`), and its transfers, over-costs and channels fit at once (`transport::par_each`), each over a sparse design that skips the groups that light a row nothing (a zero adds nothing to the normal equations, so the scales are the dense sums' bit for bit: `fit::tests::the_sparse_passes_equal_the_dense_ones`); texels with a neighbour of another chart, flagged halved texels (taps spread over half their mean luminance) and receivers with link weights under 0.5 are left out (`fit.rs`; the report counts them) | the split's `k` in the report |
+| Fit | per channel, projected coordinate descent on the normal equations inside 8 reweighted passes; gains 0.5, 0.7, 0.85, 1.0 and 1.15 and over-costs 1, 2 and 4; the held-out median picks gain, over-cost and transfer. Each gain's group solves run their passes over every core (`transport::par_map`), and its transfers, over-costs and channels fit at once (`transport::par_each`), each over a sparse design (8 bytes an entry: the group and the solve's `f32`) that skips the groups that light a row nothing (a zero adds nothing to the normal equations, so the scales are the dense sums' bit for bit: `fit::tests::the_sparse_passes_equal_the_dense_ones`); texels with a neighbour of another chart, flagged halved texels (taps spread over half their mean luminance) and receivers with link weights under 0.5 are left out (`fit.rs`; the report counts them) | the split's `k` in the report |
 | Fill | the gap less the fill's own bounce at receivers, the mean of a surfel's receivers emitted by it, low-passed over its 26 neighbour cells; 4 passes | the sun's edge bands |
 | Baseline | per receiver the fitted light less the sun's direct term, plus the fill; surfels and probes the same | |
 | Gates, footprints | gates are written as 0; a footprint per baked placed light, sphere or frustum (`solver::lamp::baked`, shapes in "Light sources") | doors (G7) |

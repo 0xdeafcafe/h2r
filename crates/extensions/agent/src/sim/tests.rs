@@ -2248,3 +2248,91 @@ fn cinematic_acts_follow_the_host_write_rule() {
         assert_eq!(e["code"], code::INVALID_REQUEST, "{m}: {e}");
     }
 }
+
+const BSP_REQUEST: u32 = 0x0054_7f78;
+const BSP_PENDING: u32 = 0x0054_7f73;
+const GLOBALS_AT: u32 = 0x8140_0000;
+
+/// A game whose structure BSP `loaded` is also the active one, in a
+/// scenario of `count` BSPs, in a non-campaign mode (no notice).
+fn bsp_game(loaded: i16, count: i32) -> Game {
+    let mut game = game();
+    let g = &mut game.g;
+    g.put_u32(guest_layout::points::GAME_GLOBALS.base, GLOBALS_AT);
+    g.put_u32(GLOBALS_AT + 8, 2);
+    g.put_u16(GLOBALS_AT + 2, loaded as u16);
+    g.put_u16(super::calls::addr::LOADED_STRUCTURE_BSP, loaded as u16);
+    g.put_u32(0x8110_0000 + 0x210, count as u32);
+    g.put_u16(BSP_REQUEST, 0xffff).put_u8(BSP_PENDING, 0);
+    game
+}
+
+fn land_bsp(game: &mut Game, bsp: u16) {
+    game.g.put_u16(super::calls::addr::LOADED_STRUCTURE_BSP, bsp);
+    game.g.put_u16(GLOBALS_AT + 2, bsp);
+}
+
+/// `sim.bsp.switch` stores the script's request now and answers once the
+/// game has loaded the BSP; a BSP past the block is a bad parameter; the
+/// current BSP answers at once.
+#[test]
+fn bsp_switch_writes_the_scripts_request_and_answers_after_the_switch() {
+    let (h, mut game) = (Harness::new(), bsp_game(0, 3));
+    let e = h.err(&mut game, method::BSP_SWITCH, json!({"bsp": 3}));
+    assert_eq!(e["code"], code::INVALID_PARAMS, "{e}");
+    for bad in [json!({"bsp": -1}), json!({}), json!({"bsp": 1, "x": 1})] {
+        let e = h.err(&mut game, method::BSP_SWITCH, bad.clone());
+        assert_eq!(e["code"], code::INVALID_PARAMS, "{bad}: {e}");
+    }
+    assert_eq!(game.g.u8(BSP_PENDING).unwrap(), 0, "a refusal stores nothing");
+
+    h.deferred(&mut game, method::BSP_SWITCH, json!({"bsp": 2}));
+    assert_eq!(game.g.u16(BSP_REQUEST).unwrap(), 2);
+    assert_eq!(game.g.u8(BSP_PENDING).unwrap(), 1);
+    // The game has not reached its switch point yet.
+    h.agent.on_tick(&mut game);
+    assert!(h.rx.try_recv().is_err());
+    land_bsp(&mut game, 2);
+    h.agent.on_tick(&mut game);
+    let r = h.reply();
+    assert!(r["error"].is_null(), "{r}");
+    let r = &r["result"];
+    assert_eq!((r["from"].clone(), r["to"].clone(), r["bsp"].clone()), (json!(0), json!(2), json!(2)));
+    assert_eq!(r["session"]["kind"], "mp_host");
+}
+
+#[test]
+fn bsp_switch_to_the_loaded_bsp_answers_at_once_and_cancels_a_pending_one() {
+    let (h, mut game) = (Harness::new(), bsp_game(1, 3));
+    let r = h.ok(&mut game, method::BSP_SWITCH, json!({"bsp": 1}));
+    assert_eq!((r["from"].clone(), r["to"].clone()), (json!(1), json!(1)));
+    assert!(r["bsp"].is_null(), "{r}");
+    assert_eq!(game.g.u8(BSP_PENDING).unwrap(), 0);
+    // A request already waiting is cancelled, as the script does.
+    game.g.put_u16(BSP_REQUEST, 2).put_u8(BSP_PENDING, 1);
+    h.ok(&mut game, method::BSP_SWITCH, json!({"bsp": 1}));
+    assert_eq!((game.g.u16(BSP_REQUEST).unwrap(), game.g.u8(BSP_PENDING).unwrap()), (1, 0));
+}
+
+#[test]
+fn bsp_switch_that_never_happens_times_out() {
+    let (h, mut game) = (Harness::new(), bsp_game(0, 2));
+    h.deferred(&mut game, method::BSP_SWITCH, json!({"bsp": 1}));
+    for _ in 0..super::SWITCH_TICKS {
+        h.agent.on_tick(&mut game);
+    }
+    assert_eq!(h.reply()["error"]["code"], code::TIMEOUT);
+}
+
+#[test]
+fn bsp_switch_refuses_a_co_op_client_and_a_non_host_and_writes_nothing() {
+    let (h, mut game) = (Harness::new(), bsp_game(0, 3));
+    for kind in [SessionKind::CoopHost, SessionKind::CoopGuest, SessionKind::MpClient, SessionKind::Unknown] {
+        *h.kind.lock().unwrap() = kind;
+        let e = h.err(&mut game, method::BSP_SWITCH, json!({"bsp": 1}));
+        assert_eq!(e["code"], code::INVALID_REQUEST, "{kind:?}: {e}");
+        assert_eq!(e["data"]["session"]["writes"], false);
+    }
+    assert_eq!(game.g.u8(BSP_PENDING).unwrap(), 0);
+    assert_eq!(game.g.u16(BSP_REQUEST).unwrap(), 0xffff);
+}
