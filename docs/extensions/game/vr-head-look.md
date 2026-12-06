@@ -200,8 +200,13 @@ so it needs no agent socket. Nothing recorded saves nothing and says so.
 
 A headset plugged in while `h2 play` runs offers VR with no restart
 (`crates/extensions/game-core/src/vr_headset.rs`). A windowed player game
-(not a replay, the lab takeover's `accept`) polls `adb devices` every 2 s;
-with no `adb` on the PATH the watcher ends without a word. Each headset that
+(not a replay, the lab takeover's `accept`) polls `adb devices` every 2 s.
+`adb` is the PATH's, else `platform-tools` under `ANDROID_HOME`,
+`ANDROID_SDK_ROOT` or `~/Library/Android/sdk`, else `/opt/homebrew/bin` or
+`/usr/local/bin` (`vr_headset::adb_path`): a game started from Finder, the
+Dock or a LaunchAgent has no shell PATH. The `adb` calls of the head-pose
+routes (`game-vr` `head_pose_adb.rs`) use the same lookup. With none found
+the watcher logs where it looked, once, and ends. Each headset that
 turns up in state `device` is an attach: plugged in, there at the first
 poll, or allowed after `unauthorized`. The `vr.on_headset` setting decides
 what it does (`vr_headset::decide`):

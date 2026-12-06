@@ -1,10 +1,11 @@
 //! A VR headset plugged in while the game runs (docs/extensions/game/vr-head-look.md,
 //! "Switching from `h2 play`"). A thread polls `adb devices` every two
-//! seconds; each headset that turns up in state `device` (plugged in, or
+//! seconds (the PATH's `adb`, else platform-tools where Android Studio,
+//! `ANDROID_HOME` or Homebrew put it: [`adb_path`]); each headset that turns up in state `device` (plugged in, or
 //! there at boot) is an attach, and the `vr.on_headset` setting decides
 //! what it does ([`decide`]): Ask opens the "Switch to VR?" dialog, Always
-//! switches with no question, Never does nothing. With no `adb` on the PATH
-//! the thread ends without a word.
+//! switches with no question, Never does nothing. With no `adb` found the
+//! thread logs where it looked, once, and ends.
 //!
 //! The dialog is the lab takeover's kind (`crate::lab_takeover`): a Large
 //! dialog of ours over whatever is open, menus or gameplay, holding the
@@ -16,6 +17,8 @@
 //! detach leaves VR running.
 
 use std::collections::BTreeSet;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -532,8 +535,37 @@ impl Rows for OfferRows {
     }
 }
 
+/// Where `adb` is looked for, in order: each `PATH` directory, then
+/// `platform-tools` under `ANDROID_HOME`, `ANDROID_SDK_ROOT` and Android
+/// Studio's `~/Library/Android/sdk`, then Homebrew's and `/usr/local`'s
+/// `bin`. A game started from Finder, the Dock or a LaunchAgent has no
+/// shell `PATH` (no `/opt/homebrew/bin`), so the PATH alone misses it.
+pub fn adb_candidates(path: Option<OsString>, android_home: Option<OsString>, sdk_root: Option<OsString>, home: Option<OsString>) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = path.map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    for sdk in [android_home, sdk_root].into_iter().flatten().map(PathBuf::from) {
+        dirs.push(sdk.join("platform-tools"));
+    }
+    if let Some(home) = home {
+        dirs.push(Path::new(&home).join("Library/Android/sdk/platform-tools"));
+    }
+    dirs.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
+    dirs.into_iter().filter(|d| !d.as_os_str().is_empty()).map(|d| d.join("adb")).collect()
+}
+
+/// The first [`adb_candidates`] file of this process's environment.
+pub fn adb_path() -> Option<PathBuf> {
+    let var = std::env::var_os;
+    adb_candidates(var("PATH"), var("ANDROID_HOME"), var("ANDROID_SDK_ROOT"), var("HOME")).into_iter().find(|p| p.is_file())
+}
+
+/// `adb` as [`adb_path`] finds it; with none, plain `adb` (it fails to
+/// spawn with `NotFound`).
+pub fn adb_command() -> Command {
+    Command::new(adb_path().unwrap_or_else(|| PathBuf::from("adb")))
+}
+
 /// Polls `adb devices` for the life of the process and feeds each attach
-/// to the offer. No adb on the PATH ends it, silently.
+/// to the offer. No adb found ([`adb_path`]) logs once and ends it.
 fn watch(offer: Arc<Offer>) {
     offer.state().watching = true;
     let watcher = Arc::clone(&offer);
@@ -542,13 +574,14 @@ fn watch(offer: Arc<Offer>) {
         .spawn(move || {
             let mut before = Vec::new();
             loop {
-                let out = Command::new("adb")
+                let out = adb_command()
                     .arg("devices")
                     .stdin(Stdio::null())
                     .stderr(Stdio::null())
                     .output();
                 let now = match out {
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                        logging::info!(target: "vr_headset", "no adb on the PATH, in ANDROID_HOME, ~/Library/Android/sdk/platform-tools, /opt/homebrew/bin or /usr/local/bin: a plugged-in headset is not noticed (brew install android-platform-tools)");
                         watcher.state().watching = false;
                         return;
                     }
