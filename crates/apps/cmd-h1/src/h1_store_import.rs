@@ -836,6 +836,15 @@ impl Cx<'_> {
         match self.store.add_level(entry) {
             Ok(()) => LevelResult::Entered,
             Err(StoreError::Errored { keys, .. }) => {
+                // A key the store lacks that another level errored on, and
+                // this one could not make: this level's failure too, so a
+                // rerun under the same converters does not retry it.
+                for k in &keys {
+                    if !self.store.is_errored_in(&stem, k) {
+                        let text = "the store has no such tag; another level's conversion of it failed";
+                        let _ = self.store.record_error(&stem, k, text);
+                    }
+                }
                 let mut why = missing;
                 why.extend(keys.iter().map(|k| format!("{stem}: the closure reaches {k}, which errored")));
                 LevelResult::Refused(why)
