@@ -28,9 +28,13 @@ pub fn level_serve(
     if !store.is_dir() {
         return None;
     }
+    // The store's key index is what `h2 ark` stored (`ark_stamp`); the
+    // launch never scans the store. Without it no store level is served.
+    let index = crate::ark_stamp::read_levels_index(data_root)?;
+    let keys = workspace::sandbox::keys_from_lines(&index);
     let images = workspace::level::images_dir(data_root);
     let (levels, lines) =
-        match workspace::level_sandbox::SandboxLevels::for_set(store.clone(), images, packages.to_vec()) {
+        match workspace::level_sandbox::SandboxLevels::for_set_keys(store.clone(), images, packages.to_vec(), &keys) {
             Ok(v) => v,
             Err(e) => {
                 logging::warn!(target: "sandbox", "store levels not served: {e}");
@@ -64,6 +68,15 @@ pub fn level_serve(
         active: game::sandbox::active(),
         paths: game::sandbox::level_paths(),
     })
+}
+
+/// The levels step of `h2 ark`'s "Finishing": scans the store once and
+/// stores the key index [`level_serve`] reads. The number of keys.
+pub fn build_levels_index(data_root: &Path) -> Result<usize, String> {
+    let lines = workspace::sandbox::key_lines(&root(data_root))?;
+    crate::ark_stamp::write_levels_index(data_root, &lines.join("\n"))
+        .map_err(|e| format!("store levels index: {e}"))?;
+    Ok(lines.len())
 }
 
 /// Whether the disc at `disc` has map files of its own. An image is taken

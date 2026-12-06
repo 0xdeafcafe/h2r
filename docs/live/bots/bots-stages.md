@@ -82,14 +82,13 @@ Sections 5 and 6 describe the join and action path.
   the activated play copy and leaves the on-disk meshes untouched.
   A bound campaign map or a play copy with automatic navigation off
   has no mesh.
-- **Built for you** (`bots::autonav`, `game::bots_nav_auto`). Each
-  boot owns its `bots-nav` worker and its mounted map sources. The
-  worker sleeps until a map selection with
-  Clankers on, or a map load requests a map. It looks up that map as
-  the VFS serves it, using the active cache slot's recorded path on
-  load. This includes disc overrides, installed Map Pack
-  files and generated content packages. It rebuilds stale multiplayer
-  meshes and grids and leaves other maps for their own requests.
+- **Built for you** (`bots::autonav`; `h2 ark`'s "Finishing" step,
+  [ark.md](../../apps/cli/ark.md#finishing), `game::bots_nav_auto`). `h2 ark`
+  builds the stale multiplayer meshes of the disc's maps into `<data>/bots`
+  (the worker below, in the foreground). Each boot's `bots-nav` worker stays
+  for every other map (Studio package maps, mod maps, and what ark has not
+  built yet): it builds only a requested map whose file is missing or stale,
+  so a map ark built costs it a header check.
   - **Background work.** The worker runs on `background::spawn` and
     splits collision probes, tactical place scoring and grid rows
     across `background::workers` lowered threads

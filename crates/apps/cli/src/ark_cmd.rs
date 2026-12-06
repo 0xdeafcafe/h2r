@@ -5,6 +5,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
+use boot::ark_stamp::{self, Inputs, Step};
 use cmd_ark::{Event, Install, Installer, Kind};
 
 use crate::package_prepare::{self, Opts};
@@ -64,12 +65,15 @@ fn look(disc: &Path, data: &Path, o: Opts) -> Install {
 
 impl Ark {
     fn new(folder: &Path) -> Ark {
+        Ark::at(folder, content::store::default_data_root())
+    }
+
+    fn at(folder: &Path, data: PathBuf) -> Ark {
         let disc = cmd_ark::scan(folder)
             .sources
             .into_iter()
             .find(|s| s.kind == Kind::Halo2Xbox)
             .map_or_else(|| folder.join("halo2.iso"), |s| s.path);
-        let data = content::store::default_data_root();
         let halo1 = look(&disc, &data, opts_for(&[Kind::Halo1Xbox], false));
         let map_pack = look(&disc, &data, opts_for(&[Kind::MapPack], false));
         let halo3 = look(&disc, &data, opts_for(&[Kind::Halo3Xbox], false));
@@ -135,8 +139,137 @@ impl Installer for Ark {
                 progress(Event::Done(k));
             }
         }
+        let (disc, data) = (self.disc.clone(), self.data.clone());
+        lines.extend(finish(&data, &mut |step, log| run_step(step, &disc, &data, log), progress));
         Ok(lines)
     }
+}
+
+/// The look before `h2 play`, `run` and `serve` boot (docs/apps/cli/ark.md,
+/// "On launch"). `notes` are what the boot found out of date (the Halo 2
+/// store, maps not converted). When the disc folder holds an add-on not
+/// installed, or there are notes, and the folder's fingerprint is not the one
+/// answered before: on a terminal ask (y opens the picker); otherwise log one
+/// line naming `h2 ark`. Never fails.
+pub fn on_launch(disc: &Path, data: &Path, no_prompt: bool, install_all: bool, notes: &[String]) {
+    use cmd_ark::prompt::{self, Decision};
+    use std::io::IsTerminal;
+    let off = !prompt::enabled(no_prompt, std::env::var("H2_ARK_PROMPT").ok().as_deref());
+    let folder = if disc.is_dir() {
+        disc.to_path_buf()
+    } else {
+        disc.parent().map_or_else(|| PathBuf::from("."), Path::to_path_buf)
+    };
+    let found = cmd_ark::scan(&folder);
+    let fp = found.fingerprint();
+    if install_all {
+        // `--ark`: what `h2 ark --yes` does, then the fingerprint is answered.
+        let mut ark = Ark::at(&folder, data.to_path_buf());
+        let picks = cmd_ark::run::yes_picks(&found, &ark);
+        if !picks.is_empty() {
+            let r = ark.install(&picks, &mut |e| match e {
+                Event::Log(l) => eprintln!("ark: {l}"),
+                Event::Start(k) => eprintln!("ark: {}: installing", k.label()),
+                Event::Done(k) => eprintln!("ark: {}: done", k.label()),
+                Event::Progress(..) => {}
+            });
+            match r {
+                Ok(lines) => lines.iter().for_each(|l| eprintln!("ark: {l}")),
+                Err(e) => eprintln!("ark: {e}"),
+            }
+        }
+        if let Err(e) = prompt::store(data, fp) {
+            eprintln!("ark: could not record the answer in {}: {e}", prompt::store_path(data).display());
+        }
+        return;
+    }
+    let stored = prompt::load(data);
+    if !off && stored == Some(fp) {
+        return;
+    }
+    let mut ark = Ark::at(&folder, data.to_path_buf());
+    let todo = prompt::pending(&found, &ark);
+    let tty = !off && std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
+    let stored = if off { None } else { stored };
+    match prompt::decide(tty, !todo.is_empty() || !notes.is_empty(), fp, stored) {
+        Decision::Silent => {}
+        Decision::Log => {
+            for s in &todo {
+                eprintln!("ark: {}", prompt::log_line(s));
+            }
+            if !notes.is_empty() {
+                eprintln!("ark: {}", prompt::notes_line(notes));
+            }
+        }
+        Decision::Ask => {
+            use std::io::Write;
+            eprint!("ark: {}", prompt::question(&todo, notes));
+            let _ = std::io::stderr().flush();
+            let mut line = String::new();
+            let _ = std::io::stdin().read_line(&mut line);
+            if prompt::is_yes(&line) {
+                if let Err(e) = cmd_ark::pick(&folder, found.clone(), &mut ark) {
+                    eprintln!("ark: {e}");
+                }
+            }
+            if let Err(e) = prompt::store(data, fp) {
+                eprintln!("ark: could not record the answer in {}: {e}", prompt::store_path(data).display());
+            }
+        }
+    }
+}
+
+/// One finishing step's work, over the data root: the line it reports, or
+/// why it stopped.
+fn run_step(step: Step, disc: &Path, data: &Path, log: &mut dyn FnMut(String)) -> Result<String, String> {
+    match step {
+        Step::Levels => {
+            boot::store_status::build_levels_index(data).map(|n| format!("store levels: {n} tags indexed"))
+        }
+        Step::Nav => {
+            let sum = crate::bots_nav::build_all(disc, data, |_| {}).map_err(|e| format!("{e:#}"))?;
+            if sum.failed.is_empty() {
+                Ok(format!("bot nav meshes: {} built, {} up to date", sum.built.len(), sum.fresh))
+            } else {
+                Err(format!("{} nav meshes failed ({})", sum.failed.len(), sum.failed.join(", ")))
+            }
+        }
+        Step::Variants => {
+            let r = boot::game_variants::port::port_for_ark(data);
+            log(r.line());
+            Ok(format!("variant port: {} ported, {} already ported", r.ported, r.skipped))
+        }
+    }
+}
+
+/// The "Finishing" step (docs/apps/cli/ark.md, "Finishing"): each step
+/// whose stamped inputs differ from the current ones runs, and its inputs
+/// are stamped when it succeeds. A step that stops is a line and stays
+/// pending; it never fails the install.
+fn finish(
+    data: &Path,
+    run: &mut dyn FnMut(Step, &mut dyn FnMut(String)) -> Result<String, String>,
+    progress: &mut dyn FnMut(Event),
+) -> Vec<String> {
+    let now = Inputs::current(data);
+    let mut stamp = ark_stamp::read(data);
+    let mut lines = Vec::new();
+    for step in ark_stamp::pending_steps(&stamp, &now) {
+        progress(Event::Log(format!("Finishing: {}", step.label())));
+        let r = catch_unwind(AssertUnwindSafe(|| run(step, &mut |l| progress(Event::Log(l)))));
+        match r {
+            Ok(Ok(line)) => {
+                stamp.set(step, now.get(step).to_owned());
+                lines.push(line);
+            }
+            Ok(Err(e)) => lines.push(format!("{}: {e}; left pending", step.label())),
+            Err(_) => lines.push(format!("{}: stopped; left pending", step.label())),
+        }
+    }
+    if let Err(e) = ark_stamp::write(data, &stamp) {
+        lines.push(format!("{}: {e}", ark_stamp::path(data).display()));
+    }
+    lines
 }
 
 /// `h2 ark ...` (the words after `ark`).
@@ -163,5 +296,31 @@ mod tests {
         assert!(!o.halo1 && !o.map_pack && o.halo3);
         assert!(converts(Kind::Halo1Pc) && converts(Kind::Halo3Xbox));
         assert!(extracts(Kind::Halo2XboxDlc) && !converts(Kind::Halo2XboxDlc));
+    }
+
+    #[test]
+    fn finishing_runs_each_step_once_and_stamps_it() {
+        let d = std::env::temp_dir().join(format!("ark-finish-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let mut ran = Vec::new();
+        let first = finish(
+            &d,
+            &mut |s, _| {
+                ran.push(s);
+                if s == Step::Nav { Err("no disc".into()) } else { Ok(s.label().into()) }
+            },
+            &mut |_| {},
+        );
+        assert_eq!(ran, Step::ALL.to_vec());
+        assert!(first.iter().any(|l| l.contains("bot nav meshes: no disc; left pending")));
+        // Again: only the step that stopped is still pending.
+        let mut ran = Vec::new();
+        finish(&d, &mut |s, _| { ran.push(s); Ok(String::new()) }, &mut |_| {});
+        assert_eq!(ran, vec![Step::Nav]);
+        // Now everything is current: nothing runs.
+        let mut ran = Vec::new();
+        finish(&d, &mut |s, _| { ran.push(s); Ok(String::new()) }, &mut |_| {});
+        assert!(ran.is_empty());
+        std::fs::remove_dir_all(&d).unwrap();
     }
 }

@@ -220,5 +220,11 @@ pub fn run(
         }
         return Ok(());
     }
-    ui::run_tui(&dir, found, inst).map_err(|e| format!("screen: {e}"))
+    pick(&dir, found, inst)
+}
+
+/// Opens the picker on `found` (new and stale add-ons start ticked), for
+/// the launch prompt's yes.
+pub fn pick(dir: &std::path::Path, found: Scan, inst: &mut dyn Installer) -> Result<(), String> {
+    ui::run_tui(dir, found, inst).map_err(|e| format!("screen: {e}"))
 }
