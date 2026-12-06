@@ -395,6 +395,7 @@ mod tests {
     use sim_tags::{Decode, Fault, TagBytes, TagLoc};
 
     use super::super::fake::{Fake, block_on};
+    use super::super::part;
     use super::*;
     use crate::steps::Step;
 

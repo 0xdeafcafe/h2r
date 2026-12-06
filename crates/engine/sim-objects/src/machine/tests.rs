@@ -7,7 +7,7 @@ const NONE: u32 = u32::MAX;
 
 /// A host that answers from fields and logs its callouts.
 struct Fake {
-    power: MachinePower,
+    state: MachineState,
     door: MachineDoor,
     def: MachineDefinition,
     record: DeviceAnimation,
@@ -34,13 +34,13 @@ impl Fake {
         def.set_timeout(1.0);
         def.set_scale_low(0.25);
         def.set_scale_high(0.75);
-        let mut power = MachinePower::default();
-        power.set_group(NONE);
+        let mut state = MachineState::default();
+        state.set_group(NONE);
         let mut record = DeviceAnimation::default();
         record.set_tag(0x1234_0001);
         record.set_index(2);
         Fake {
-            power,
+            state,
             door: MachineDoor::default(),
             def,
             record,
@@ -69,8 +69,8 @@ impl MachineHost for Fake {
     fn body_address(&self) -> u32 {
         BODY
     }
-    fn power(&self) -> MachinePower {
-        self.power.clone()
+    fn state(&self) -> MachineState {
+        self.state.clone()
     }
     fn door(&self) -> MachineDoor {
         self.door.clone()
@@ -130,13 +130,13 @@ impl MachineHost for Fake {
         self.entries.push((index, set, scaled));
     }
     fn set_flags(&mut self, flags: u32) {
-        self.power.set_flags(flags);
+        self.state.set_flags(flags);
     }
-    fn set_power(&mut self, v: f32) {
-        self.power.set_power(v);
+    fn set_position(&mut self, v: f32) {
+        self.state.set_position(v);
     }
-    fn set_power_rate(&mut self, v: f32) {
-        self.power.set_power_rate(v);
+    fn set_position_rate(&mut self, v: f32) {
+        self.state.set_position_rate(v);
     }
     fn set_timer(&mut self, v: i32) {
         self.door.set_timer(v);
@@ -211,12 +211,12 @@ fn an_idle_machine_asks_the_guest_whether_it_sleeps() {
 }
 
 #[test]
-fn the_component_follows_the_position_at_least_zero_or_one() {
+fn the_component_follows_the_power_at_least_zero_or_one() {
     let mut h = Fake::new();
     h.def.set_kind(1);
     h.config = 1 << 12;
     h.component = 3;
-    h.power.set_position(0.5);
+    h.state.set_power(0.5);
     let eax = block_on(update(&mut h));
     assert_eq!(h.log, ["component 3 0.5", "asleep"]);
     assert_eq!(eax, 0x4444_4401);
@@ -225,10 +225,10 @@ fn the_component_follows_the_position_at_least_zero_or_one() {
     h.def.set_kind(1);
     h.config = 1 << 12 | 1 << 10;
     h.component = 3;
-    h.power.set_position(0.0);
+    h.state.set_power(0.0);
     block_on(update(&mut h));
     assert_eq!(h.log, ["component 3 1", "asleep"]);
-    // Near zero without it: nothing; and a NaN position counts as far.
+    // Near zero without it: nothing; and a NaN power counts as far.
     let mut h = Fake::new();
     h.def.set_kind(1);
     h.config = 1 << 12;
@@ -236,51 +236,51 @@ fn the_component_follows_the_position_at_least_zero_or_one() {
     block_on(update(&mut h));
     assert_eq!(h.log, ["asleep"]);
     h.log.clear();
-    h.power.set_position(f32::NAN);
+    h.state.set_power(f32::NAN);
     block_on(update(&mut h));
     assert_eq!(h.log, ["component 3 0", "asleep"]);
 }
 
 #[test]
-fn a_cycling_machine_advances_the_power_and_tells_the_guest() {
+fn a_cycling_machine_advances_the_position_and_tells_the_guest() {
     let mut h = cycling();
-    h.power.set_power(0.25);
-    h.power.set_power_rate(7.0);
-    h.power.set_group(4);
+    h.state.set_position(0.25);
+    h.state.set_position_rate(7.0);
+    h.state.set_group(4);
     h.effect = 9;
     let eax = block_on(update(&mut h));
     assert_eq!(h.log, ["effect 9", "notify", "group value 4 0.5", "asleep"]);
-    assert_eq!(h.power.power(), 0.5);
-    assert_eq!(h.power.power_rate(), 0.0);
+    assert_eq!(h.state.position(), 0.5);
+    assert_eq!(h.state.position_rate(), 0.0);
     assert_eq!(eax, 0x4444_4401);
 }
 
 #[test]
 fn a_cycling_machine_wraps_and_plays_its_driver() {
     let mut h = cycling();
-    h.power.set_power(0.875);
+    h.state.set_position(0.875);
     h.driver = Some(BODY + 0x130);
     block_on(update(&mut h));
     // 0.875 + 0.5 * 0.5 = 1.125, wrapped to 0.125.
     assert_eq!(h.log, ["reset 0.875", "play 1", "reset 0", "notify", "play 0.125", "asleep"]);
-    assert_eq!(h.power.power(), 0.125);
+    assert_eq!(h.state.position(), 0.125);
 }
 
 #[test]
 fn a_cycling_machine_below_the_threshold_does_nothing() {
     let mut h = cycling();
     h.rate = CycleRate { value: 0.0, above: false };
-    h.power.set_power(0.25);
+    h.state.set_position(0.25);
     let eax = block_on(update(&mut h));
     assert_eq!(h.log, ["asleep"]);
-    assert_eq!((h.power.power(), eax & 0xff), (0.25, 0));
+    assert_eq!((h.state.position(), eax & 0xff), (0.25, 0));
 }
 
 #[test]
 fn a_door_on_its_tick_blocks_what_stands_in_a_closed_way() {
     let mut h = door();
-    // Door flags 0 and power 0: the forward test. Behind the door blocks.
-    h.power.set_group(2);
+    // Door flags 0 and position 0: the forward test. Behind the door blocks.
+    h.state.set_group(2);
     h.door.set_flags(4);
     h.candidate.position = [-1.0, 0.0, 0.0];
     let eax = block_on(update(&mut h));
@@ -288,7 +288,7 @@ fn a_door_on_its_tick_blocks_what_stands_in_a_closed_way() {
     assert_eq!(eax & 0xff, 1);
     // In front of the door does not.
     let mut h = door();
-    h.power.set_group(2);
+    h.state.set_group(2);
     h.door.set_flags(4);
     h.candidate.position = [1.0, 0.0, 0.0];
     block_on(update(&mut h));
@@ -318,10 +318,10 @@ fn a_door_visits_every_fourth_tick_outside_network_mode_four() {
 }
 
 #[test]
-fn a_powered_door_blocks_without_looking() {
+fn an_open_door_blocks_without_looking() {
     let mut h = door();
-    h.power.set_power(0.5);
-    h.power.set_group(2);
+    h.state.set_position(0.5);
+    h.state.set_group(2);
     h.door.set_flags(4);
     block_on(update(&mut h));
     assert_eq!(h.log, ["visit 2", "group 2 1", "asleep"]);
@@ -335,37 +335,37 @@ fn what_the_door_ignores_does_not_block() {
         Candidate { kind: 0, definition_bit_14: true, group: NONE, ..Candidate::default() },
     ] {
         let mut h = door();
-        h.power.set_group(2);
+        h.state.set_group(2);
         h.candidate = c;
         block_on(update(&mut h));
         assert_eq!(h.log, ["visit 2", "asleep"], "{c:?}");
     }
     // A marked type-1 object is tested; without door bits 4 and 8 it blocks.
     let mut h = door();
-    h.power.set_group(2);
+    h.state.set_group(2);
     h.candidate = Candidate { kind: 1, definition_bit_20: true, group: NONE, ..Candidate::default() };
     block_on(update(&mut h));
     assert_eq!(h.log, ["visit 2", "group 2 1", "asleep"]);
 }
 
 #[test]
-fn the_door_words_follow_the_power_through_the_range() {
+fn the_door_words_follow_the_position_through_the_range() {
     let mut h = door();
     h.tick = 1;
     h.door.set_range_start(3);
     h.door.set_range_count(2);
-    h.power.set_power(0.5);
-    h.power.set_group(1);
+    h.state.set_position(0.5);
+    h.state.set_group(1);
     block_on(update(&mut h));
     // (0.75 - 0.25) * 0.5 + 0.25 = 0.5, scaled by 100; the group is
-    // powered, so the bits are set.
+    // open, so the bits are set.
     assert_eq!(h.entries, [(3, true, 50.0), (4, true, 50.0)]);
     // Out-of-range values clamp.
     let mut h = door();
     h.tick = 1;
     h.door.set_range_start(-1);
     h.door.set_range_count(1);
-    h.power.set_power(100.0);
+    h.state.set_position(100.0);
     block_on(update(&mut h));
     assert_eq!(h.entries, [(-1, false, 100.0)], "no group: the bit clears");
 }
@@ -374,8 +374,8 @@ fn the_door_words_follow_the_power_through_the_range() {
 fn an_open_door_counts_and_drops_its_group_at_the_timeout() {
     let mut h = door();
     h.tick = 1;
-    h.power.set_power(1.0);
-    h.power.set_group(1);
+    h.state.set_position(1.0);
+    h.state.set_group(1);
     h.door.set_timer(2);
     let eax = block_on(update(&mut h));
     // 3 * 0.5 = 1.5 > 1.
@@ -384,7 +384,7 @@ fn an_open_door_counts_and_drops_its_group_at_the_timeout() {
     // Bit 1 holds the timer at zero.
     let mut h = door();
     h.tick = 1;
-    h.power.set_power(1.0);
+    h.state.set_position(1.0);
     h.door.set_flags(2);
     h.door.set_timer(2);
     block_on(update(&mut h));
@@ -395,10 +395,10 @@ fn an_open_door_counts_and_drops_its_group_at_the_timeout() {
 fn the_wake_bit_resets_and_wakes() {
     let mut h = Fake::new();
     h.def.set_kind(1);
-    h.power.set_flags(flags::WAKE | 0x10);
+    h.state.set_flags(flags::WAKE | 0x10);
     let eax = block_on(update(&mut h));
     assert_eq!(h.log, ["object reset", "awake", "wake post"]);
-    assert_eq!(h.power.flags(), 0x10);
+    assert_eq!(h.state.flags(), 0x10);
     assert_eq!(eax, 0x3333_3301);
 }
 

@@ -43,9 +43,9 @@ fn le(v: u32) -> Vec<u8> {
 struct Scene {
     config: u16,
     component: u32,
-    position: f32,
     power: f32,
-    power_rate: f32,
+    position: f32,
+    position_rate: f32,
     group: u32,
     flags: u32,
     door_flags: u32,
@@ -78,9 +78,9 @@ impl Scene {
         Scene {
             config: 0,
             component: NONE,
-            position: 0.25,
-            power: 0.5,
-            power_rate: 3.0,
+            power: 0.25,
+            position: 0.5,
+            position_rate: 3.0,
             group: NONE,
             flags: 0,
             door_flags: 0,
@@ -126,12 +126,12 @@ fn floats(v: [f32; 3]) -> Vec<u8> {
 }
 
 fn writes(s: &Scene) -> Vec<(u32, Vec<u8>)> {
-    let mut power = MachinePower::default();
-    power.set_flags(s.flags);
-    power.set_position(s.position);
-    power.set_group(s.group);
-    power.set_power(s.power);
-    power.set_power_rate(s.power_rate);
+    let mut state = MachineState::default();
+    state.set_flags(s.flags);
+    state.set_power(s.power);
+    state.set_group(s.group);
+    state.set_position(s.position);
+    state.set_position_rate(s.position_rate);
     let mut door = MachineDoor::default();
     door.set_flags(s.door_flags);
     door.set_timer(s.timer);
@@ -161,7 +161,7 @@ fn writes(s: &Scene) -> Vec<(u32, Vec<u8>)> {
         (BODY + 0x3c, le(9.0f32.to_bits())),
         (BODY + 0x30, floats(s.centre)),
         (BODY + 0x12a, s.manager.to_le_bytes().to_vec()),
-        (BODY + at::POWER, power.to_retail()),
+        (BODY + at::STATE, state.to_retail()),
         (BODY + at::DOOR, door.to_retail()),
         (BODY + at::ANIMATION, animation.to_retail()),
         (points::GAME_TIME.base, le(TIME)),
@@ -237,17 +237,17 @@ fn scenes() -> Vec<(&'static str, Scene)> {
     vec![
         ("an idle machine", base()),
         ("a component follows", Scene { config: 1 << 12, component: 3, ..base() }),
-        ("a component with the floor", Scene { config: 1 << 12 | 1 << 10, component: 3, position: 0.0, ..base() }),
-        ("a component near zero", Scene { config: 1 << 12, component: 3, position: 0.0, ..base() }),
-        ("a component, a nan position", Scene { config: 1 << 12, component: 3, position: f32::NAN, ..base() }),
+        ("a component with the floor", Scene { config: 1 << 12 | 1 << 10, component: 3, power: 0.0, ..base() }),
+        ("a component near zero", Scene { config: 1 << 12, component: 3, power: 0.0, ..base() }),
+        ("a component, a nan power", Scene { config: 1 << 12, component: 3, power: f32::NAN, ..base() }),
         ("a component, none", Scene { config: 1 << 12 | 1 << 10, ..base() }),
         ("a cycling machine", Scene { kind: 2, ..base() }),
         ("a cycling machine with a group and effect", Scene { kind: 2, group: 1, effect: 7, group_value: 0.5, ..base() }),
         ("a cycling machine with a driver", Scene { kind: 2, manager: driver, ..base() }),
-        ("a cycling machine wraps", Scene { kind: 2, power: 0.9, position: 0.5, ..base() }),
-        ("a cycling machine wraps with a driver", Scene { kind: 2, power: 0.99, position: 1.0, manager: driver, ..base() }),
-        ("a cycling machine, a nan power", Scene { kind: 2, power: f32::NAN, ..base() }),
-        ("a cycling machine at rest", Scene { kind: 2, position: 0.0, ..base() }),
+        ("a cycling machine wraps", Scene { kind: 2, position: 0.9, power: 0.5, ..base() }),
+        ("a cycling machine wraps with a driver", Scene { kind: 2, position: 0.99, power: 1.0, manager: driver, ..base() }),
+        ("a cycling machine, a nan position", Scene { kind: 2, position: f32::NAN, ..base() }),
+        ("a cycling machine at rest", Scene { kind: 2, power: 0.0, ..base() }),
         ("a door, no visit", Scene { kind: 0, ..base() }),
         ("a door, the wrong tick", Scene { tick: 1, ..door() }),
         ("a door, network four", Scene { network: 4, ..door() }),
@@ -256,34 +256,34 @@ fn scenes() -> Vec<(&'static str, Scene)> {
         ("a door blocks, flags zero", door()),
         ("a door with no radius", Scene { radius: 0.0, ..door() }),
         ("a door, door flag one", Scene { door_flags: 1, ..door() }),
-        ("a door, forward test behind, marker", Scene { door_flags: 4, power: 0.0, marker: 1, near_position: [-1.0, 0.0, 0.0], ..door() }),
-        ("a door, forward test ahead, marker", Scene { door_flags: 4, power: 0.0, marker: 1, near_position: [2.0, 0.0, 0.0], ..door() }),
-        ("a door, forward test behind, basis", Scene { door_flags: 4, power: 0.0, marker: 0, near_position: [-1.0, 0.0, 0.0], ..door() }),
-        ("a door, forward test ahead, basis", Scene { door_flags: 4, power: 0.0, marker: -1, near_position: [2.0, 1.0, 1.0], ..door() }),
-        ("a door, forward test on the plane", Scene { door_flags: 4, power: 0.0, near_position: [0.5, 0.0, 0.0], ..door() }),
+        ("a door, forward test behind, marker", Scene { door_flags: 4, position: 0.0, marker: 1, near_position: [-1.0, 0.0, 0.0], ..door() }),
+        ("a door, forward test ahead, marker", Scene { door_flags: 4, position: 0.0, marker: 1, near_position: [2.0, 0.0, 0.0], ..door() }),
+        ("a door, forward test behind, basis", Scene { door_flags: 4, position: 0.0, marker: 0, near_position: [-1.0, 0.0, 0.0], ..door() }),
+        ("a door, forward test ahead, basis", Scene { door_flags: 4, position: 0.0, marker: -1, near_position: [2.0, 1.0, 1.0], ..door() }),
+        ("a door, forward test on the plane", Scene { door_flags: 4, position: 0.0, near_position: [0.5, 0.0, 0.0], ..door() }),
         ("a door, flag eight with a group", Scene { door_flags: 8, near_group: 1, near_position: [-1.0, 0.0, 0.0], ..door() }),
         ("a door, flag eight without", Scene { door_flags: 8, ..door() }),
-        ("a door, powered, forward", Scene { door_flags: 4, power: 0.5, ..door() }),
-        ("a door, a nan power, forward", Scene { door_flags: 4, power: f32::NAN, ..door() }),
+        ("a door, positioned, forward", Scene { door_flags: 4, position: 0.5, ..door() }),
+        ("a door, a nan position, forward", Scene { door_flags: 4, position: f32::NAN, ..door() }),
         ("a door ignores a type one", Scene { near_kind: 1, ..door() }),
         ("a door tests a marked type one", Scene { near_kind: 1, near_def_bits: 1 << 20, ..door() }),
         ("a door ignores a body bit", Scene { near_body_bits: 4, ..door() }),
         ("a door ignores a definition bit", Scene { near_def_bits: 1 << 14, ..door() }),
         ("a door blocks, no group", Scene { group: NONE, ..door() }),
-        ("a door's words", Scene { kind: 0, range: (1, 3), power: 0.5, group: 1, ..base() }),
-        ("a door's words, the group clears", Scene { kind: 0, range: (1, 3), power: 0.0, group: 1, ..base() }),
-        ("a door's words, a group value", Scene { kind: 0, range: (2, 2), power: 0.0, group: 1, flags: flags::GROUP_POWER, group_value: 1.0, ..base() }),
-        ("a door's words, no group", Scene { kind: 0, range: (0, 2), power: 0.7, ..base() }),
-        ("a door's words, a negative range", Scene { kind: 0, range: (-1, 2), power: 0.7, ..base() }),
+        ("a door's words", Scene { kind: 0, range: (1, 3), position: 0.5, group: 1, ..base() }),
+        ("a door's words, the group clears", Scene { kind: 0, range: (1, 3), position: 0.0, group: 1, ..base() }),
+        ("a door's words, a group value", Scene { kind: 0, range: (2, 2), position: 0.0, group: 1, flags: flags::GROUP_POSITION, group_value: 1.0, ..base() }),
+        ("a door's words, no group", Scene { kind: 0, range: (0, 2), position: 0.7, ..base() }),
+        ("a door's words, a negative range", Scene { kind: 0, range: (-1, 2), position: 0.7, ..base() }),
         ("a door's words, an empty range", Scene { kind: 0, range: (3, 0), ..base() }),
-        ("a door's words clamp high", Scene { kind: 0, range: (1, 1), power: 50.0, ..base() }),
-        ("a door's words clamp low", Scene { kind: 0, range: (1, 1), power: -50.0, ..base() }),
-        ("a door's words, a nan power", Scene { kind: 0, range: (1, 1), power: f32::NAN, ..base() }),
-        ("an open door counts", Scene { kind: 0, power: 1.0, timer: 0, group: 1, ..base() }),
-        ("an open door times out", Scene { kind: 0, power: 1.0, timer: 2, group: 1, ..base() }),
-        ("an open door times out, no group", Scene { kind: 0, power: 1.0, timer: 2, ..base() }),
-        ("an open door held by a flag", Scene { kind: 0, power: 1.0, timer: 2, door_flags: 2 | 1, ..base() }),
-        ("an open door in network mode four", Scene { kind: 0, power: 1.0, timer: 2, network: 4, ..base() }),
+        ("a door's words clamp high", Scene { kind: 0, range: (1, 1), position: 50.0, ..base() }),
+        ("a door's words clamp low", Scene { kind: 0, range: (1, 1), position: -50.0, ..base() }),
+        ("a door's words, a nan position", Scene { kind: 0, range: (1, 1), position: f32::NAN, ..base() }),
+        ("an open door counts", Scene { kind: 0, position: 1.0, timer: 0, group: 1, ..base() }),
+        ("an open door times out", Scene { kind: 0, position: 1.0, timer: 2, group: 1, ..base() }),
+        ("an open door times out, no group", Scene { kind: 0, position: 1.0, timer: 2, ..base() }),
+        ("an open door held by a flag", Scene { kind: 0, position: 1.0, timer: 2, door_flags: 2 | 1, ..base() }),
+        ("an open door in network mode four", Scene { kind: 0, position: 1.0, timer: 2, network: 4, ..base() }),
         ("the wake bit", Scene { flags: flags::WAKE, ..base() }),
         ("the wake bit on a door", Scene { kind: 0, flags: flags::WAKE | 0x10, ..base() }),
         ("a post ancestor", Scene { parent: PARENT, parent_post: true, ..base() }),
@@ -303,7 +303,7 @@ fn the_typed_update_matches_the_lifted_one() {
             stack: &[OBJECT],
             stubs: &st,
             watch: &[
-                (BODY + at::POWER, 0x1c),
+                (BODY + at::STATE, 0x1c),
                 (BODY + at::DOOR, 0x12),
                 (GROUP_DATA, 0x30),
                 (BITS, 0x40),
