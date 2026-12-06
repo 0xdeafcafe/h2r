@@ -1,6 +1,6 @@
 //! The scene's lights drawn as spheres over the structure
 //! ([`Glue::frame_light_items`]): the guest's chosen lights
-//! (`render_bridge::native_lights::chosen`, docs/rewrites/native-render/lighting/vibey-lighting.md)
+//! (`render_bridge::native_lights::chosen`, docs/engine/native-render/lighting/vibey-lighting.md)
 //! and the host's own (`render_bridge::native_lights::host`,
 //! docs/extensions/forge/forge-monitor-appearance.md, ML5), sphere lights with no guest
 //! record. Each draws its layers 12 and 13 over the world's structure
@@ -101,7 +101,7 @@ impl Glue {
         fpu: engine::light_constants::Fpu,
     ) {
         // A Halo 3 level's surfaces take the view's lights in their own
-        // passes under every Lighting value (docs/tools/h3/dynamic-lighting.md).
+        // passes under every Lighting value (docs/games/h3/dynamic-lighting.md).
         if native_render::h3::objects::level().is_some() {
             let view = render_bridge::one_frame::scene_view(mem.u32(engine::render_loop::occlusion::guest::VIEW_INDEX).unwrap_or(0));
             let taken = lights.iter().chain(beyond_guest).chain(host_lights).filter_map(|l| match native_render::h3::lights::of_scene(l) {
@@ -117,7 +117,7 @@ impl Glue {
         }
         let Some(ready) = scene_drawn(self.ready(mem)) else { return };
         // Lighting Dynamic shadows each light the guest draws that has a
-        // source (docs/rewrites/native-render/lighting/dynamic-lighting.md, slice 6): the view's
+        // source (docs/engine/native-render/lighting/dynamic-lighting.md, slice 6): the view's
         // world stage plans them, ranked for the view, and its receivers
         // look each up instead of the guest's map or the atlas tile.
         let dynamic = native_render::sun_world::receive_enabled();

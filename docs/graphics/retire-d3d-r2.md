@@ -119,7 +119,7 @@ The modelled bodies do not run:
 
 | Body | Made by |
 |---|---|
-| particle walk `0x00175610` | [`native_particle_walk`](../rewrites/native-render/objects/native-particles.md#walking-a-systems-particles) answers the whole walk and a refusal is a gap, logged once by name (`particle walk ... refused: <name>`), the walk drawing no particles; the callback `0x00224550` and the emitter never run |
+| particle walk `0x00175610` | [`native_particle_walk`](../engine/native-render/objects/native-particles.md#walking-a-systems-particles) answers the whole walk and a refusal is a gap, logged once by name (`particle walk ... refused: <name>`), the walk drawing no particles; the callback `0x00224550` and the emitter never run |
 | contrail builder `0x00042cf0` | the ribbon from `contrail_ribbon` written at its first argument, its writes, AL; `ret 0xc`. The polygon handler draws it by the native effect path |
 
 The handlers' material setups run unless [R2's materials](#r2s-materials)
@@ -141,7 +141,7 @@ survives, each birth is evaluated at its own age).
 | `axis` | its `axis` argument (the particle's `+0x28`), for orientations 1 and 2 |
 | `age`, `lifetime` | inputs 1 and 0 as the callback caches them; lifetime is age over life (life 0: unbounded), so life matches to float rounding |
 | `random` | inputs 2, 3, 14, 15 |
-| `guest` | inputs 4 to 10, 12, 13, which the definition's held lanes read ([native-particles.md](../rewrites/native-render/objects/native-particles.md#held-guest-inputs)) |
+| `guest` | inputs 4 to 10, 12, 13, which the definition's held lanes read ([native-particles.md](../engine/native-render/objects/native-particles.md#held-guest-inputs)) |
 | `words`, `tint` | the particle's `+0x14`; its `+0x3c` with red moved to the low byte |
 | system (`Key`) | the definition `[draw]`, bitmap `[draw + 4]`, the `tint` and `size` arguments (`Definition::tint`, `size_scale`) |
 
@@ -157,7 +157,7 @@ definition `+4`, past 2), or whose system does not build (`tag_unread`, `bitmap_
 `bitmap_sequences`, `bitmap_sprites`, or the `particle_definition::Refused`
 name), or whose births hold a value past a bounded held lane's curve
 (`held_beyond_the_curve`, that frame only), is a gap logged once by that name and the `prt3`'s path, and draws
-no particles ([native-particles.md](../rewrites/native-render/objects/native-particles.md#walking-a-systems-particles)).
+no particles ([native-particles.md](../engine/native-render/objects/native-particles.md#walking-a-systems-particles)).
 
 Tests: `mirror_host.rs`
 (`a_system_is_built_once_a_map_by_tag_and_its_refusal_is_kept`,
@@ -170,7 +170,7 @@ Tests: `mirror_host.rs`
 Built (**Code**): the material each handler's setup leaves on the device,
 made in Rust as data (`native_render::effect_material::Material`): the
 state every cut setup's draws take
-(`game-render/src/native_particles_admission/material_proof.rs`). The routines: [notes/2026-11-28-particle-routines.md](../rewrites/native-render/notes/2026-11-28-particle-routines.md).
+(`game-render/src/native_particles_admission/material_proof.rs`). The routines: [notes/2026-11-28-particle-routines.md](../engine/native-render/notes/2026-11-28-particle-routines.md).
 
 | | Particles | Contrails |
 |---|---|---|

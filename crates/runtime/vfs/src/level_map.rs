@@ -1,4 +1,4 @@
-//! Levels served by (level, sandbox) (docs/tools/h1/asset-store.md, "Build
+//! Levels served by (level, sandbox) (docs/games/h1/asset-store.md, "Build
 //! on load").
 //!
 //! [`LevelMapBackend`] serves `maps\<level>.map` for the level the game
@@ -68,7 +68,7 @@ impl ActiveSandbox {
 pub const MIX_PREFIX: &str = "mix:";
 
 /// A sandbox mixed by axis: each axis takes its rows from one sandbox id
-/// (`native` or a sandbox of the set) (docs/tools/h1/asset-store.md, "Mixed
+/// (`native` or a sandbox of the set) (docs/games/h1/asset-store.md, "Mixed
 /// sandboxes"). Its id is
 /// `mix:hud=<id>,weapons=<id>,vehicles=<id>,bipeds=<id>,gameplay=<id>,campaign=<id>`,
 /// in that order; a mix whose axes are all one id is that id, not a mix.

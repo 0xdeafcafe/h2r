@@ -247,7 +247,7 @@ Further **E** (the emitter update `0x00247470`, the particle creator
   (`[0x45dc54]`) against a random azimuth times `2 pi`.
 
 The Halo 1 converter writes Halo 1's effect particles on these slots
-(docs/tools/h1/objects/objects.md, "Effect particles").
+(docs/games/h1/objects/objects.md, "Effect particles").
 
 `prt3` tags embed the same particle-system and emitter records (`prt3` block at
 `+0x84`), decoded with the same types.
@@ -371,7 +371,7 @@ curves use their auxiliary words for the source point-physics
 coefficients. Birth geometry is in the emitter speed curve’s auxiliary
 words. The `H1PC` discriminator in `effe +0x28` enables population
 thresholds in the first word of each event. See
-[object attachments](../../tools/h1/objects/objects.md#object-attachments) for the
+[object attachments](../../games/h1/objects/objects.md#object-attachments) for the
 runtime consumers.
 
 ### Simulating and drawing a particle: what is and is not known
@@ -434,9 +434,9 @@ instances); bytes are left to [function.rs](#function-curve-data).
 ### ligh (light), root 0xe4, three function blocks
 
 Evidence: **V** the disc (`h2 lights --all`, all 1,596 records), **E** the
-engine's light update and render path ([vibey-lighting.md](../../rewrites/native-render/lighting/vibey-lighting.md),
+engine's light update and render path ([vibey-lighting.md](../../engine/native-render/lighting/vibey-lighting.md),
 "The light record"), **D** eight study copies of the Digsite E3 tag set's
-light tags ([pstencil.md](../../rewrites/native-render/post/pstencil.md)), read outside the
+light tags ([pstencil.md](../../engine/native-render/post/pstencil.md)), read outside the
 repository. An editing-kit `.light` file holds the same fields in the same
 order after a 0x40-byte header and a 16-byte field-set header (file offset
 0x50 is `+0`), with 16-byte tag references and 12-byte blocks.
@@ -502,7 +502,7 @@ parts at render (`0x00179d23`; the part creation switch skips `lens`,
 `0x0017a8bd`). The submission reads `+0x18`/`+0x1c` (no flare past the
 far distance; equal values switch the test off), `+0x28` bits 2/3 and
 `+0x2a` bit 0, and `+0x16` (nonzero: a second record). Reflection
-fields are named from Halo 1 pairs ([rebuild.md](../../tools/h1/objects/rebuild.md),
+fields are named from Halo 1 pairs ([rebuild.md](../../games/h1/objects/rebuild.md),
 "Lens flares, debris and light fixtures").
 
 ### garb (garbage)
@@ -542,7 +542,7 @@ Engine: case `jpt!` of the part-creation switch (`0x0017a97f`) calls
 - Scalar meanings (flags, ranges, colours, responses) are unreviewed;
   decal and lens flare need their creation and render code traced
   (`0x0017e670`/`0x0017ef10` for decals; lens render not located). The light
-  path and the `ligh +0` bits it tests are in [vibey-lighting.md](../../rewrites/native-render/lighting/vibey-lighting.md),
+  path and the `ligh +0` bits it tests are in [vibey-lighting.md](../../engine/native-render/lighting/vibey-lighting.md),
   "Phase 0 findings".
 - `MGS2` is the class the engine creates; its role is unconfirmed.
 - Reference counts (all 30 maps, shared tags counted per map): deca 1,970 resolved,

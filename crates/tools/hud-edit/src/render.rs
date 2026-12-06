@@ -439,7 +439,7 @@ pub(crate) fn shown_and_point(
 /// The fill a bitmap widget shows when it is a meter, 0 to 1: a meter
 /// shader reads `hud_input1`; the shield meter (special type 5) the
 /// shield, through its shader's span of the arc's gradient
-/// (docs/extensions/h1-runtime/health.md). `None` for a widget that is not a meter.
+/// (docs/games/h1-runtime/health.md). `None` for a widget that is not a meter.
 pub(crate) fn meter_fill<R: Read + Seek>(
     map: &Map<R>,
     w: &Widget,

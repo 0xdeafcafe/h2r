@@ -3,20 +3,20 @@
 //! A piece is a crate because the engine gives a rigid body only to
 //! bipeds, vehicles, machines, crates and creatures; a crate's body keeps
 //! the motion its tag gives (docs/formats/tags/collision.md, "Which objects get
-//! bodies"). The body is written by `h1objects::rebuild::physics_model`,
+//! bodies"). The body is written by `h1_objects::rebuild::physics_model`,
 //! its shape a polyhedron a hull (a list of them for more than one), with
 //! the words of [`piece_body`].
 
 use anyhow::{Result, anyhow, ensure};
 use forge_shapes::{Hull, newell};
-use h1objects::physics;
-use h1objects::rebuild::{self, Body, BodyWords};
+use h1_objects::physics;
+use h1_objects::rebuild::{self, Body, BodyWords};
 use map::build::Block;
 
 /// The size class (`+0x1e`) of a body by its bounding sphere's radius:
 /// the retail bands (V, every rigid body on coagulation, beavercreek and
 /// 05a_deltaapproach), shared with the Halo 3 import's static crates.
-pub use h1objects::rebuild::size_class;
+pub use h1_objects::rebuild::size_class;
 
 /// The body words of a piece whose bounding sphere has `radius`.
 pub fn piece_body(radius: f32) -> BodyWords {
@@ -49,7 +49,7 @@ fn cross(a: V, b: V) -> V {
     ]
 }
 
-/// A hull as `h1objects`' convex piece: its corners, its face planes
+/// A hull as `h1_objects`' convex piece: its corners, its face planes
 /// (`n . p + w <= 0` inside, `n` a unit normal out), and its volume,
 /// centroid and inertia about the centroid for a density of 1, summed over
 /// tetrahedra from the corners' mean to each face's fan.
@@ -112,7 +112,7 @@ pub fn piece(hull: &Hull) -> Result<physics::Hull> {
 
 /// The radius of the sphere about the corners' box centre holding every
 /// corner, as `physics_model` writes the body's bounding sphere.
-pub use h1objects::physics::bounding_radius;
+pub use h1_objects::physics::bounding_radius;
 
 /// The `phmo` of `hulls`: one body on no node, fixed.
 pub fn phmo(hulls: &[Hull]) -> Result<Block> {

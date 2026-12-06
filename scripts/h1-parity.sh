@@ -57,7 +57,7 @@ stored() {
     [ -r "$H2_DATA/tags/halo1/levels/$1.toml" ] || { printf 'Missing store level %s: run h2 import halo1\n' "$1" >&2; exit 1; }
 }
 # Each case is one store level built for its own game's sandbox
-# (`game.sandbox`, docs/tools/h1/asset-store.md "Settings").
+# (`game.sandbox`, docs/games/h1/asset-store.md "Settings").
 sandbox=native
 stored bloodgulch
 export H2_LEVEL=bloodgulch

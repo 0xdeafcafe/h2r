@@ -1,5 +1,5 @@
 //! The blur under a dialog drawn from the overlay
-//! (`render_bridge::native_hud::modal_blur`; docs/rewrites/native-render/post/native-post-hud.md,
+//! (`render_bridge::native_hud::modal_blur`; docs/engine/native-render/post/native-post-hud.md,
 //! "The blur under a dialog"): at the wrapper's entry the overlay's `Blur`
 //! item is placed as a stage over the bound target (target 0, the UI's),
 //! drawn with the call's steps (the copy back after an odd count of steps

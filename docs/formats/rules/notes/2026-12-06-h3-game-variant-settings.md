@@ -4,7 +4,7 @@ Supports [halo3-game-types.md](../halo3-game-types.md). Recorded 2026-12-06, on 
 
 Source and method: `maps/mainmenu.map` on `disc/halo3.iso` holds 141 `sily` tags under `multiplayer\game_variant_settings\`, one per editor setting, each with its option list. Reproduce with `python3 -I scripts/h3-gametype-settings.py disc/halo3.iso > settings.tsv` (add a path part to filter, `vip_`). "Default" is the option whose flag bit 0 is set; a setting with no such option shows `none marked` (the suicide and betrayal respawn penalties: the tag marks none). Option names are the string ids the tag names; the localised help text was not read. The retail game's per-type default variants are code in the XEX and were not traced: these defaults are the tags' own.
 
-Layout read from the bytes (no `sily` definition is in `crates/tools/h3map` yet): `+0` setting number, `+4` title string id, `+8` help string id, `+0xc` option count, `+0x10` option block; an option is `0x14` bytes: `+0` flags (bit 0 default), `+4` value (i32), `+0xc` name string id, `+0x10` help string id. The `goof` tags beside them group the settings into pages.
+Layout read from the bytes (no `sily` definition is in `crates/games/h3-map` yet): `+0` setting number, `+4` title string id, `+8` help string id, `+0xc` option count, `+0x10` option block; an option is `0x14` bytes: `+0` flags (bit 0 default), `+4` value (i32), `+0xc` name string id, `+0x10` help string id. The `goof` tags beside them group the settings into pages.
 
 ### koth
 

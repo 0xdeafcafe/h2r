@@ -362,7 +362,7 @@ A 2× game sounds an octave up, as a tape played fast does.
 `VBlank` is the refresh arithmetic in guest ticks (`NTSC` 60000/1001 Hz,
 `HZ60`, `PAL50`): `count_at(ticks)`, `time_of(n)`, `next_after(ticks)`. The
 guest vblanks come from a kernel periodic source on the logical clock
-(`crates/rewrites/render-bridge/src/frame_wait.rs`).
+(`crates/engine/render-bridge/src/frame_wait.rs`).
 
 ## Input
 

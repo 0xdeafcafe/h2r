@@ -102,7 +102,7 @@ pub(crate) fn test_floor() -> Block {
     sbsp.block(
         SBSP_COLLISION_FIELD as u32,
         1,
-        h1convert::structure::collision_block(&grid_with_far_floor()),
+        h1_convert::structure::collision_block(&grid_with_far_floor()),
     );
     sbsp.block(0x2c, 1, Block::zeroed(8));
     sbsp

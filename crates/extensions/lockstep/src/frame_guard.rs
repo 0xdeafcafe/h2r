@@ -1,5 +1,5 @@
 //! The frame guard, `impl.sim.frame-guard` (off): the first rule of
-//! docs/rewrites/sim-bridge/sim-render-split.md ("The one rule", "The proof") as a test
+//! docs/engine/sim-bridge/sim-render-split.md ("The one rule", "The proof") as a test
 //! mode. A frame step (`render_frame_and_present`, `0x00223240`) leaves
 //! every byte of the game-state arena ([`SimRegion::HALO2`]) as it found
 //! it, and the `SimExt` digest the arena hash folds in.
@@ -554,7 +554,7 @@ impl hooks::Feature for FrameGuard {
             ID,
             "The frame step leaves the game-state arena as it found it",
         )
-        .doc("docs/rewrites/sim-bridge/sim-render-split.md")
+        .doc("docs/engine/sim-bridge/sim-render-split.md")
     }
 
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {

@@ -536,7 +536,7 @@ fn gpu_compares_every_function_and_format() {
     assert!(compared > 400);
 }
 
-// --- Hard shadows (Vibey lighting, docs/rewrites/native-render/lighting/vibey-lighting.md, "The edge") ---
+// --- Hard shadows (Vibey lighting, docs/engine/native-render/lighting/vibey-lighting.md, "The edge") ---
 
 /// The programs the golden files hold: retail's lookups as the game's
 /// first level uses them (linear PROJECT3D `GREATER` on D24) and a point

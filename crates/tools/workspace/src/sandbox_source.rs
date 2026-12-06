@@ -1,4 +1,4 @@
-//! The sandbox swap as a tag source (docs/tools/h1/asset-store.md, "Build
+//! The sandbox swap as a tag source (docs/games/h1/asset-store.md, "Build
 //! on load").
 //!
 //! [`SandboxSource`] reads a store's tags for one level and one target
@@ -16,7 +16,7 @@
 //! | the HUD globals (`hudg`) the globals name | with the target's alarms for the level's mode, Halo 1's warning sounds in place of the sound cues |
 //!
 //! The globals' materials (`matg +0x150`) take Halo 3's global materials
-//! after Halo 2's ([`sheets::append_materials`], docs/tools/h3/geometry.md,
+//! after Halo 2's ([`sheets::append_materials`], docs/games/h3/geometry.md,
 //! "Global materials"): with the target's materials sheet (`materials`),
 //! with their own values; for a Halo 3 level in a sandbox with none, each
 //! as a copy of its Halo 2 alias, so the indices the level's collision and
@@ -25,7 +25,7 @@
 //!
 //! With the target's globals sheet (`globals`), the globals also take its
 //! global sounds, grenade rows and falling damage
-//! (docs/tools/h1/assets/global-sounds.md). A Halo 1 key a sheet names that
+//! (docs/games/h1/assets/global-sounds.md). A Halo 1 key a sheet names that
 //! the store lacks is logged once, by name, and its slot stays empty; a
 //! sheet the store lacks is logged once and the level's own fields stay.
 //!
@@ -593,7 +593,7 @@ impl<S: TagSource> SandboxSource<S> {
         // Each: (element, its unit, its arms, whether the unit is named for
         // the element itself). In multiplayer the profile's species byte
         // picks 2 (0, the Chief) or 3 (1, the Elite)
-        // (`h1convert::globals::PLAYER_REPRESENTATION`).
+        // (`h1_convert::globals::PLAYER_REPRESENTATION`).
         let arms = target.player_arms.clone();
         let picks: [(usize, TagKey, Option<TagKey>, bool); 2] = match mode {
             Some(0) => [
@@ -637,7 +637,7 @@ impl<S: TagSource> SandboxSource<S> {
             // The engine binds the arms' nodes to the held weapon's
             // first-person graph by name (E `0x001dd4c0`, from
             // `0x00168083`): Halo 2's arms bind no node of a Halo 1
-            // weapon's graph (docs/tools/h1/multiplayer/multiplayer-sandbox.md,
+            // weapon's graph (docs/games/h1/multiplayer/multiplayer-sandbox.md,
             // "First-person arms").
             if let Some(arms) = &arms {
                 let have = match e.get("first_person_hands") {
@@ -822,10 +822,10 @@ impl<S: TagSource> SandboxSource<S> {
     /// collision and models index past Halo 2's materials.
     fn materials(&mut self, mut tag: LooseTag) -> Result<LooseTag> {
         let named = self.resolved.get(&self.target).and_then(|s| s.materials.clone());
-        let halo3 = h1store::key::Game::Halo3.owns(&self.scenario);
+        let halo3 = h1_store::key::Game::Halo3.owns(&self.scenario);
         let (key, port) = match named {
             Some(k) => (k, true),
-            None if halo3 => (TagKey::new(FourCC(*b"matg"), h1convert::materials::sheet::PATH.to_owned()), false),
+            None if halo3 => (TagKey::new(FourCC(*b"matg"), h1_convert::materials::sheet::PATH.to_owned()), false),
             None => return Ok(tag),
         };
         let sheet = match self.inner.read(&key)? {

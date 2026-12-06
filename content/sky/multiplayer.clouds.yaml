@@ -1,4 +1,4 @@
-# A map's volumetric cloud layer (docs/rewrites/native-render/post/clouds.md,
+# A map's volumetric cloud layer (docs/engine/native-render/post/clouds.md,
 # "The content item"). Lengths are world units (z up, about 3 m each).
 # Leave a field out to keep its default; the renderer reads a change at the
 # next map load, and `render.param` (`clouds.<field>`) sets one live.

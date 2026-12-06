@@ -114,7 +114,7 @@ pub(super) fn body_edges(model: &PhysicsModel, budget: &mut usize) -> Vec<Vec<Ed
                                     b.half_extents[i]
                                 }
                             });
-                            // Stored transform columns (docs/rewrites/sim-havok/havok-runtime.md).
+                            // Stored transform columns (docs/engine/sim-havok/havok-runtime.md).
                             std::array::from_fn(|k| {
                                 b.transform.translation[k]
                                     + (0..3)
@@ -206,7 +206,7 @@ fn body_indices(
     Some(result)
 }
 
-// The motion's four xyz columns, docs/rewrites/sim-havok/havok-runtime.md, "Motion".
+// The motion's four xyz columns, docs/engine/sim-havok/havok-runtime.md, "Motion".
 // Transform shapes use the same four vec4 layout.
 fn frame(guest: &dyn GuestMemory, addr: u32) -> Option<NodeMatrix> {
     let mut m = NodeMatrix::default();
@@ -221,7 +221,7 @@ fn frame(guest: &dyn GuestMemory, addr: u32) -> Option<NodeMatrix> {
 fn live_capsule(guest: &dyn GuestMemory, entity: u32, shape: u32) -> Option<Vec<Edge>> {
     use havok::ShapeKind;
     // The biped controller's type 0x17 delegates support to its current
-    // pill (docs/rewrites/sim-havok/havok-runtime.md, "Convex child state").
+    // pill (docs/engine/sim-havok/havok-runtime.md, "Convex child state").
     let getter = guest
         .u32(
             guest

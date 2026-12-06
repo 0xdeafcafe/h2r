@@ -1,4 +1,4 @@
-//! A light's shader gel drawn from the scene (docs/rewrites/native-render/objects/native-gels.md,
+//! A light's shader gel drawn from the scene (docs/engine/native-render/objects/native-gels.md,
 //! "The gel from the scene"). Under the cut light frame the constants
 //! `0x0004a1e0` never run, so neither does their producer `0x0003a5ab`:
 //! nothing draws the gel shader into target 13. The light's sequence

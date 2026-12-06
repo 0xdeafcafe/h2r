@@ -18,8 +18,8 @@ kind = "convert"
 source = "convert/halo3.convert.toml"
 
 # The Halo 3 sandbox: its roles and the halo3\ tag paths that fill them
-# (docs/tools/h1/asset-store.md, "The sandbox table";
-# docs/tools/h3/weapons.md). Offered when the store has halo3\ tags and
+# (docs/games/h1/asset-store.md, "The sandbox table";
+# docs/games/h3/weapons.md). Offered when the store has halo3\ tags and
 # the player biped its `player` rows name.
 
 [[item]]

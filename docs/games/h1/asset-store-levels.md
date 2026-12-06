@@ -1,0 +1,72 @@
+# Halo 1 levels in the tag store
+
+Status: Built ([asset-store.md](asset-store.md) is the store). The Xbox disc import is written and not run on real data; the Custom Edition import is run.
+Code: `crates/games/h1-convert/src/level.rs`, `crates/games/h1-convert/src/fresh.rs` (`Prepared::level_set`), `crates/games/h1-campaign/src/lib.rs` (`convert_set`), `crates/apps/cmd-h1/src/h1_store_import.rs`.
+Switch: none.
+
+A level is a scenario, its BSPs and lightmaps, and the few tags only it has.
+`h1_convert::level::to_loose` turns what a level conversion made into
+`Built` tags. The conversions are the ones that wrote a Halo 2 map:
+`h1_convert::convert::Prepared::level_set` (a multiplayer map, the Halo 1
+sandbox) and `h1_campaign::convert_set` (a campaign level). Each stops where
+the old path began to build its map: a `TagSet` of the tags it made, the
+base's tags it edited, and the scenario and BSPs as block trees.
+
+| In the conversion's set | In the store |
+|---|---|
+| the scenario | `halo1\<Halo 1 scenario path>.scnr`: placements, palettes, scripts, AI, cutscenes, recordings, ambience palettes |
+| a structure BSP | `halo1\<path>.sbsp`, a BSP-region tree: collision, MOPP, clusters, portals, sound clusters, each cluster's geometry a raw resource of the tag |
+| its lightmap | `halo1\<path>.ltmp`, and its bitmap pages as `.bitm` (below) |
+| a BSP descriptor of the scenario | one `Bsp` field; the build fills its three words |
+| a tag the conversion built or edited | `halo1\<its name>.<group>`: a reference to it is a `Ref` |
+| any other tag (the retail base's) | its retail key: a reference to it is a Halo 2 template, listed in `LevelTags::templates` |
+| a datum word of the scenario's scripts | a `Ref`; the scenario's words are read untyped, as `h1_convert::scratch` reads them |
+
+The simulation table and the sound gestalt are not in the set: they are made
+at build ("Per asset, per level, per build"). A datum that is no tag of the
+set is an error naming the tag and the field.
+
+The import runs three steps per source (the table in
+[asset-store.md](asset-store.md), "Import CLI"). The level step runs only
+when no tag its Halo 1 scenario reaches errored.
+
+For a multiplayer level, the import builds the Elite first-person arms at
+`halo1\characters\elite\fp\fp.mode`. The shoulder-cut mesh and its shader
+come from the Halo 1 disc's `a10` Elite. The level's converted cyborg hands
+supply the bind pose. The import selects the donor's converted shader
+and bitmaps even for a multiplayer-only import.
+
+A later PC-only import can reuse the stored arms if the converter version
+and cyborg bind pose match and all material dependencies are present.
+Otherwise it requires the Halo 1 disc. A failed fit refuses the level.
+[Node mapping and skin](objects/models.md#first-person-graphs).
+
+## The closure test
+
+The closure is the scenario's references through the Halo 1 map, each tag as
+the key its converter gives it. A level whose closure holds an errored key is
+listed in `errors.txt` with the keys, the report names each error, and the
+conversion does not run. Past that test a failed conversion records its error
+on the scenario's key (`Store::record_error`, `Store::refuse_level`).
+
+| Case | Result |
+|---|---|
+| a tag whose key the disc holds, met in a CE map | not converted; the report counts it |
+| a `bitm` or `unic` no asset step gave (lightmap pages, the level's text) | put with the level (`level_made`) |
+| such a tag this level's earlier import put (only this map's files under the key) | put again, so a converter change reaches it; one this source's asset or object step gave, or another map put, is that step's and stays (`level_held`) |
+| the `char` its actors become, and the `bipd` an actor variant with its own colours names (keyed by the `actv` path, `Converter::actor_biped`); an `effe` or `jpt!` only its scripts name | put with the level |
+| the `hmt ` pickup text, the `itmc` and `vehc` collections its spawns name (Halo 1 has no tag they convert from) | put with the level |
+| an error recorded for a `char`, `hmt `, `itmc` or `vehc` by any level | does not refuse a level before its conversion runs (`only_level_made`) |
+| any other key the level names that nothing put | a named error; `Store::add_level` refuses a closure naming a key the store lacks (a Halo 2 template when Halo 2 is not extracted) |
+
+No Halo 2 tag stands in for any of them. A Custom Edition map takes the
+multiplayer path with the Halo 1 sandbox; its `mod2` models and bitmaps
+convert like the disc's `mode` and `bitm`, and a Custom Edition campaign map
+is a named error.
+
+## What's left
+
+| Item | State | Where |
+|---|---|---|
+| Xbox disc import on real data | written, not run | `h1_import_tests.rs` (`#[ignore]`) |
+| Custom Edition campaign maps | named error | `h1_store_import.rs` |

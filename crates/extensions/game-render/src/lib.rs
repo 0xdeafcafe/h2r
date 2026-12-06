@@ -16,7 +16,7 @@ pub mod vr_tuning_package;
 pub mod sky_clouds_package;
 pub mod debug_views;
 pub mod render_scratch;
-// The flare state held by the render between frames (docs/rewrites/sim-bridge/sim-render-split.md, slice 6).
+// The flare state held by the render between frames (docs/engine/sim-bridge/sim-render-split.md, slice 6).
 pub mod flare_store;
 pub mod h1_cinematics;
 #[cfg(feature = "gpu")]

@@ -3,13 +3,13 @@
 Status: Built as a building block, tested on synthetic code; the
 phantoms' action build runs on its alias; the scene thread is built and
 tested, and no frame runs on it in play yet.
-Code: `crates/runtime/runtime/src/executor.rs` (`SecondExecutor`, `Alias`), `crates/rewrites/render-bridge/src/scene_executor.rs` (`SceneThread`), `crates/runtime/runtime/src/cow.rs`, `crates/runtime/runtime/src/guest/journal.rs`, `crates/runtime/runtime/src/guest/trial.rs`. Tests: `crates/recompiler/emit/tests/second_executor.rs`, `executor.rs`, `crates/rewrites/render-bridge/tests/scene_executor.rs`.
+Code: `crates/runtime/runtime/src/executor.rs` (`SecondExecutor`, `Alias`), `crates/engine/render-bridge/src/scene_executor.rs` (`SceneThread`), `crates/runtime/runtime/src/cow.rs`, `crates/runtime/runtime/src/guest/journal.rs`, `crates/runtime/runtime/src/guest/trial.rs`. Tests: `crates/recompiler/emit/tests/second_executor.rs`, `executor.rs`, `crates/engine/render-bridge/tests/scene_executor.rs`.
 Switch: `impl.sim.phantom-alias` (on), listed in [switches.md](switches.md).
 
 It runs guest code on a second host thread, at the same time as the game
 thread, against a copy-on-write snapshot of guest RAM. A render front-end
 one frame behind the simulation was built on it and removed
-([notes/pipelined-render.md](../rewrites/render-bridge/notes/pipelined-render.md)).
+([notes/pipelined-render.md](../engine/render-bridge/notes/pipelined-render.md)).
 
 Today one host thread runs every guest thread. A guest thread is a CPU
 state and an `ExecCtx`, and the kernel's cooperative scheduler
@@ -265,7 +265,7 @@ thread the live state for a moment, with no alias:
   must not run inside a trial.
 
 The per-effect bodies' arm predicts each segment this way
-([effects-parts.md](../rewrites/sim-effects/effects-parts.md)).
+([effects-parts.md](../engine/sim-effects/effects-parts.md)).
 
 ## The scene thread
 
@@ -347,7 +347,7 @@ and run through the real runtime:
   journals the same seven pages, live RAM is byte for byte as it was, and
   the live Guest's write watch reports nothing.
 
-`crates/rewrites/render-bridge/tests/scene_executor.rs`, on a real runtime
+`crates/engine/render-bridge/tests/scene_executor.rs`, on a real runtime
 with a Rust frame step under the `render-frame` id:
 
 - `the_scene_thread_reads_a_frozen_view_and_never_writes_live_ram`: 120

@@ -1,5 +1,5 @@
 //! The frame types the guest's Direct3D device and `FrameScene` share
-//! (docs/rewrites/frame-scene/frame-scene.md): the carried part of a frame by slot
+//! (docs/engine/frame-scene/frame-scene.md): the carried part of a frame by slot
 //! ([`carried`]), the render camera ([`camera`]), the view and object
 //! keys ([`keys`]) and the display's gamma ramp ([`display`]).
 //!

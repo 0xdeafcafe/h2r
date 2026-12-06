@@ -1,10 +1,10 @@
 # Netcode
 
 Status: In progress. Option (b), a native replication layer, built in option (c)'s steps. Step 1 (the datagram path) is built. Step 2 is built to the point of a running layer over the `World`'s objects and players: the kernels, every codec, the entity client's fill, the entity table, a view per machine, packets with acknowledgements, events and the bridge from the stores, each kernel proved against the lifted body. The control client (retail's 32-slot client) and the unit parent-id gate are built. It does not carry play yet: the control producer, the receive side's applies, the budget's driver, the session messages, retail's events client and the paired packet bytes are named gaps, so the lifted distributed server still carries every mode.
-Code: `crates/rewrites/sim-net` (the layer), `crates/rewrites/sim-bridge/src/net_diff.rs` (the proof), `crates/live/live-proto/src/tunnel.rs`, `crates/live/live-hle/src/tunnel_host.rs`, `tunnel_client.rs` (the datagram path).
+Code: `crates/engine/sim-net` (the layer), `crates/engine/sim-bridge/src/net_diff.rs` (the proof), `crates/live/live-proto/src/tunnel.rs`, `crates/live/live-hle/src/tunnel_host.rs`, `tunnel_client.rs` (the datagram path).
 Switch: `H2_TUNNEL_UDP_LISTEN`, `H2_TUNNEL_UDP_PUBLIC` ([switches.md](../runtime/switches.md)); `sim_net::HostSettings`, all off.
 
-A Rust layer replaces retail's distributed server: views, relevance and the priority scheduler, field codecs and events, over the `World`'s object, unit and player stores ([sim-world-design.md](../rewrites/sim-world/sim-world-design.md)). Retail's rules are the default profile and are proved against the lifted host; every improvement is a host setting a playlist turns on. The evidence for retail's behaviour is in [the netcode map](notes/2026-11-29-netcode-map.md).
+A Rust layer replaces retail's distributed server: views, relevance and the priority scheduler, field codecs and events, over the `World`'s object, unit and player stores ([sim-world-design.md](../engine/sim-world/sim-world-design.md)). Retail's rules are the default profile and are proved against the lifted host; every improvement is a host setting a playlist turns on. The evidence for retail's behaviour is in [the netcode map](notes/2026-11-29-netcode-map.md).
 
 | Option | What it is | Status |
 |---|---|---|
@@ -78,7 +78,7 @@ segment no longer stalls every later one. The wire and timings are in
 | Bridge | `Target` and `ViewerPlayer` from the `World`'s stores: an object is an entity by `entity_type` (the jump table at `0xb5990`: biped 9; vehicle 12, or turret 15 as a child; weapon 14, none when carried; equipment and garbage 10; projectile 13; scenery whose definition says so and crates 11; machines and controls 16), its bound centre the place, a vehicle's driver the `driven` flag, its parent the entity parent; a changed body marks the shared fields dirty, and a capture of the unit, item, weapon or projectile marks the own fields that moved (`net_world/capture.rs`); a gone object is deleted; every other entity type has a writer too: a device's fractions `set_device`, and `NetWorld::attach` overrides the mapping, and the engine globals, game-engine player, statborg and breakable group from a `Record` the owner of that state gives (`set_record`, `net_world/records.rs`), so no registered type panics at the body; a remote machine's players are its viewers, the host's own are not a view | `sim-bridge/src/net_world.rs` | Unit tests over a synthetic objects table and players pool; the captures' field rules from the disassembly of `0x9d450`, `0xa02e0`, `0xa1f70`, `0xa0be0`, **no paired run yet** |
 
 The differentials need the base XBE (`H2_XBE`) and pass without it
-(`crates/rewrites/sim-bridge/src/net_diff.rs`, the pattern of
+(`crates/engine/sim-bridge/src/net_diff.rs`, the pattern of
 `lifted_diff.rs` for pure kernels).
 
 ### Not built, by name
@@ -175,4 +175,4 @@ Order: co-op first (the campaign's gaps are the largest), then each distributed 
 - [dedicated-host.md](live-server/dedicated-host/dedicated-host.md), [dedicated-host-ops.md](live-server/dedicated-host/dedicated-host-ops.md#host-tunnel): the host and its tunnel.
 - [live-coop.md](coop/live-coop.md), [live-coop-join.md](coop/live-coop-join.md): campaign co-op as built.
 - [ai-networking.md](actor-net/ai-networking.md): host-run AI and its probes.
-- [lifted-to-rust-map.md](../rewrites/sim-bridge/lifted-to-rust-map.md#network-and-session), [sim-rewrite.md](../rewrites/sim-rewrite.md): where the network group stands.
+- [lifted-to-rust-map.md](../engine/sim-bridge/lifted-to-rust-map.md#network-and-session), [sim-rewrite.md](../engine/sim-rewrite.md): where the network group stands.

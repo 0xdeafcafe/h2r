@@ -16,7 +16,7 @@ impl hooks::Feature for SquadStorage {
             "campaign-squad-pools",
             "Reserve native campaign squad storage",
         )
-        .doc("docs/extensions/h1-runtime/ai-control.md")
+        .doc("docs/games/h1-runtime/ai-control.md")
     }
 
     fn build(&self, b: &mut Builder<'_>) -> Result<(), BuildError> {

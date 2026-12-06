@@ -8,7 +8,7 @@
 //! test` draws the sheet from it.
 
 use anyhow::{Result, anyhow};
-use h1map::bitmap::{BITM, Bitmap, IMAGE_LEN, Image, Sequence, Sprite};
+use h1_map::bitmap::{BITM, Bitmap, IMAGE_LEN, Image, Sequence, Sprite};
 use hud_edit::layout::{self, bitmap as bw, text as tw};
 use map::build::{Block, TagPayload, TagSet};
 use map::{CacheType, FourCC, TagId};
@@ -29,11 +29,11 @@ pub const SCOREBOARD_BAR_BITMAP: &str = "ui\\hud\\bitmaps\\new_hud\\bomb_meter";
 const ALWAYS: [u8; 20] = [
     0x00, 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 ];
-/// The frag grenade widgets' state flags (retail, V; docs/extensions/h1-runtime/hud.md).
+/// The frag grenade widgets' state flags (retail, V; docs/games/h1-runtime/hud.md).
 const FRAG_STATE: [u8; 20] = [
     0x04, 0, 0, 0, 0, 0, 0, 0, 0x2a, 0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 ];
-/// The plasma grenade widgets' (retail, V; `h1objects::h1hud::GRENADE_STATES`).
+/// The plasma grenade widgets' (retail, V; `h1_objects::h1hud::GRENADE_STATES`).
 const PLASMA_STATE: [u8; 20] = [
     0x08, 0, 0, 0, 0, 0, 0, 0, 0x26, 0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 ];
@@ -228,7 +228,7 @@ pub fn build() -> Result<Vec<u8>> {
         },
     )?;
     // The strip: 92 by 8, its blue rising from 0 at column 13 to 1 at the
-    // right, as docs/extensions/h1-runtime/health.md has the retail one.
+    // right, as docs/games/h1-runtime/health.md has the retail one.
     bitmap(&mut set, STRIP_BITMAP, (128, 8), (92, 8), |x, _| {
         let blue = (x.saturating_sub(13) * 255 / 78).min(255) as u8;
         [80, 190, blue, 255]

@@ -69,8 +69,8 @@ A halo1.iso next to the disc is imported into --data's tag store on the way
 in (`h2 import halo1`: its campaign under Campaign, its multiplayer maps in the
 map list), again only when the disc or the converter changed; a warning never
 stops the game. --no-halo1 or H2_HALO1=0 skips that import
-(docs/tools/h1/asset-store.md). A halo3.iso there is imported likewise
-(`h2 import halo3`); --no-halo3 or H2_HALO3=0 skips it (docs/tools/h3/import.md).
+(docs/games/h1/asset-store.md). A halo3.iso there is imported likewise
+(`h2 import halo3`); --no-halo3 or H2_HALO3=0 skips it (docs/games/h3/import.md).
 The intro and credits play, with their sound, when `h2 movies` has installed
 them for this disc. An idle menu plays the attract movie from the same install.
 On a normal windowed boot with the default movie directory, a missing attract

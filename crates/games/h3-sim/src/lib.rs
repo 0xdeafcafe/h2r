@@ -1,5 +1,5 @@
 //! Halo 3 biped movement, shields and damage as a native sim system
-//! (docs/rewrites/h3-bipeds.md).
+//! (docs/games/h3/bipeds.md).
 //!
 //! | Module | Holds |
 //! |---|---|
@@ -16,8 +16,8 @@
 //! | [`stun`] | the `biped_stun` task's count and its damping of the ground change, a player's hit stun |
 //! | [`impulse`] | the impulse a hit gives: the gates, the scale, the vector and flags the physics queue takes |
 //! | [`dash`] | the melee dash's start, speed, tick budget, end test and end limit (the tracker and steering are a named gap) |
-//! | [`grenade`] | the four grenade slots (docs/rewrites/h3-weapons.md, slice 6): the cycle, pickup, throw, release, drop and loadout, and the grenade step registered |
-//! | [`weapon`] | the weapon system (docs/rewrites/h3-weapons.md): the trigger loop, the charge, the type-7 heat latch, and the weapon step registered |
+//! | [`grenade`] | the four grenade slots (docs/games/h3/weapon-sim.md, slice 6): the cycle, pickup, throw, release, drop and loadout, and the grenade step registered |
+//! | [`weapon`] | the weapon system (docs/games/h3/weapon-sim.md): the trigger loop, the charge, the type-7 heat latch, and the weapon step registered |
 //!
 //! Float rules are `sim-core`'s: `clippy.toml` bans `mul_add`, except in
 //! [`ground`], [`air`], [`damage`], [`stun`] and [`dash`], which fuse where Halo 3's code does (decision 4a).

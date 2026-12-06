@@ -1,4 +1,4 @@
-//! The lighting arm's evaluator (docs/rewrites/native-render/lighting/gpu-lightmaps.md,
+//! The lighting arm's evaluator (docs/engine/native-render/lighting/gpu-lightmaps.md,
 //! "The evaluator"): `LIGHTMAP_WGSL` validates, and on the GPU it gives what
 //! the CPU reference `content::lightmap_bundle::Sample::irradiance` gives,
 //! for both bases.

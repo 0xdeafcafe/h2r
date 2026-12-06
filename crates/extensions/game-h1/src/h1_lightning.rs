@@ -13,7 +13,7 @@ pub struct H1Lightning;
 
 impl Feature for H1Lightning {
     fn manifest(&self) -> Manifest {
-        Manifest::new("h1-lightning", "Halo 1 marker lightning").doc("docs/tools/h1/objects/objects.md")
+        Manifest::new("h1-lightning", "Halo 1 marker lightning").doc("docs/games/h1/objects/objects.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         // Reads the queue and the tag, writes the ribbon. Its random

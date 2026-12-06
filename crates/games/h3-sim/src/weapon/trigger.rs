@@ -5,7 +5,7 @@
 //! can-charge and fully-charged tests (`0x8234e3d8`, `0x823512d0`), the
 //! barrel request and unlatch (`0x8234d358`, `0x8234d3b8`) and the autofire
 //! input (`0x8234c730`). Every number is read from the XEX
-//! ([the note](../../../../docs/rewrites/notes/2026-12-06-h3-weapons-slice-4.md)).
+//! ([the note](../../../../docs/games/h3/notes/2026-12-06-h3-weapons-slice-4.md)).
 //!
 //! ```text
 //! iteration i:  countdown, minimum hold count down

@@ -76,8 +76,8 @@ pub enum Source {
     Unknown,
 }
 
-/// The inputs whose source is known (E `0x13ad48`, docs/extensions/h1-runtime/health.md
-/// and docs/extensions/h1-runtime/hud.md).
+/// The inputs whose source is known (E `0x13ad48`, docs/games/h1-runtime/health.md
+/// and docs/games/h1-runtime/hud.md).
 pub fn input_name(n: u8) -> Option<&'static str> {
     Some(match n {
         0 => "zero",
@@ -219,7 +219,7 @@ mod tests {
     }
 
     /// The state flags the Halo 1 converter copies from retail widgets
-    /// (`h1objects::h1hud`, V): the frag grenade widgets show with word A
+    /// (`h1_objects::h1hud`, V): the frag grenade widgets show with word A
     /// `0x04` and not with `0x08`; the scope masks only zoomed.
     #[test]
     fn the_gate_reads_show_then_hide_words() {

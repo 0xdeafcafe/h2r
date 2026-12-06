@@ -30,7 +30,7 @@
 //!   leaves them out (`super::engine_object::RETAIL_RULE_BODIES`).
 //!
 //! The differential test against the lifted original is
-//! `crates/rewrites/engine/tests/variant_record_differential.rs`.
+//! `crates/engine/engine/tests/variant_record_differential.rs`.
 
 use std::sync::Arc;
 

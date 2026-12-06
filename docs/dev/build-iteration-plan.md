@@ -1,7 +1,7 @@
 # Faster h2 builds and live iteration
 
 Status: Partly built. Mac build selection, incremental Quest packaging, the tool and preview dependency cuts, Contact AO reload and XR projection reload are built. Matched warm builds, headset verification and the workspace UI compiler cut remain open.
-Code: `justfile` (`mac-play`), `platform/quest/build.sh`, `crates/apps/cli/src/tools.rs`, `crates/extensions/game-vr/src/head_pose_server.rs`, `crates/rewrites/native-render/src/renderer.rs`.
+Code: `justfile` (`mac-play`), `platform/quest/build.sh`, `crates/apps/cli/src/tools.rs`, `crates/extensions/game-vr/src/head_pose_server.rs`, `crates/engine/native-render/src/renderer.rs`.
 Switch: none.
 
 Make the local edit-to-play loop short enough to iterate on XR, GPU and CPU work
@@ -106,7 +106,7 @@ throughout.
 
 Record save-to-active-frame time separately from the game performance impact.
 
-[Hot iteration](../platform/hot-render/hot-iteration.md) · [Contact AO pipeline](../../crates/rewrites/native-render/src/contact_ao.rs#L142) · [06b GPU capture](../rewrites/native-render/notes/2026-12-03-gpu-stage-times.md#each-graphics-row-at-4k)
+[Hot iteration](../platform/hot-render/hot-iteration.md) · [Contact AO pipeline](../../crates/engine/native-render/src/contact_ao.rs#L142) · [06b GPU capture](../engine/native-render/notes/2026-12-03-gpu-stage-times.md#each-graphics-row-at-4k)
 
 ### Rust hot reload for XR
 
@@ -165,7 +165,7 @@ that rejecting one eye’s output recomputes both eyes together.
 Record warm edit-to-active time and verify the stock release path. Report any encoder
 reconfiguration separately from loss of the headset connection.
 
-[XR pose and projection call sites](../../crates/extensions/game-vr/src/head_pose_server.rs#L190) · [Frame latch](../../crates/rewrites/native-render/src/renderer.rs#L185) · [Stream record](../../crates/extensions/game-vr/src/head_eyes.rs#L204) · [Existing native ABI loader](../../crates/runtime/recomp/src/native_load.rs#L149) · [VR draw and stream design](../extensions/game/vr-head-look.md) · [Subsecond workspace limits](https://docs.rs/subsecond/latest/subsecond/index.html#workspace-support)
+[XR pose and projection call sites](../../crates/extensions/game-vr/src/head_pose_server.rs#L190) · [Frame latch](../../crates/engine/native-render/src/renderer.rs#L185) · [Stream record](../../crates/extensions/game-vr/src/head_eyes.rs#L204) · [Existing native ABI loader](../../crates/runtime/recomp/src/native_load.rs#L149) · [VR draw and stream design](../extensions/game/vr-head-look.md) · [Subsecond workspace limits](https://docs.rs/subsecond/latest/subsecond/index.html#workspace-support)
 
 ## Evidence and open decisions
 

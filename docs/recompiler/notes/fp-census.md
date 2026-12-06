@@ -8,7 +8,7 @@ At `b292ee619`, static reading with `h2 disasm 0x339acf 5` and
 `h2 disasm 0x339e9f 5` on the owner's retail XBE identifies two
 read-modify-write sequences that set FTZ. This corrects the FTZ conclusion
 in the November 15 census. Entry histograms can establish which control
-words actually reach a collision query. [All claimed status-save sites](../../rewrites/sim-collision/collision-queries.md#status-instruction-census)
+words actually reach a collision query. [All claimed status-save sites](../../engine/sim-collision/collision-queries.md#status-instruction-census)
 
 ## 2026-11-15
 

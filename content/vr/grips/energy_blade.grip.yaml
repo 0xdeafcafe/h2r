@@ -1,4 +1,4 @@
-# The energy_blade's grip, measured in the first-person rig (crates/rewrites/native-render/src/hand_pose/defaults.rs).
+# The energy_blade's grip, measured in the first-person rig (crates/engine/native-render/src/hand_pose/defaults.rs).
 # Root-local, world units: the stock centimetres (-1, -4, 0) and no muzzle divided by 304.8.
 format: 1
 weapon: objects\weapons\melee\energy_blade\energy_blade

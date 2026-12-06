@@ -1,5 +1,5 @@
 //! The host of `render_bridge::native_targets`: the scene's target select,
-//! clear and view copy as frame ops (docs/rewrites/native-render/native-renderer.md,
+//! clear and view copy as frame ops (docs/engine/native-render/native-renderer.md,
 //! "How a frame flows"), and the frame tail's overlay. There is no device:
 //! a guest state write has no reader and is taken as made, and the state
 //! the draws inherit is read from what the guest keeps in its own memory

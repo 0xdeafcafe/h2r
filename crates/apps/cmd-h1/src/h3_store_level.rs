@@ -1,6 +1,6 @@
 //! The level step of `h2 import halo3`: a Halo 3 map's scenario as a Halo 2
 //! scenario in the store, and the level's entry under `<store>/halo3/levels/`
-//! (docs/tools/h3/scenario.md, "The import's level step").
+//! (docs/games/h3/scenario.md, "The import's level step").
 //!
 //! | Input | From |
 //! |---|---|
@@ -10,8 +10,8 @@
 //! | the collections each item names | the store's `itmc` and `vehc` under `multiplayer\` ([`Collections`]) |
 //! | the base map's copies of the shared Halo 2 tags | the base level's manifest ([`entry_variants`]) |
 //! | the structure BSPs and their material keys | the import's structure step |
-//! | the Halo 3 items to convert | the rows of `halo3.sandbox.yaml` the map holds ([`item_step`], docs/tools/h3/weapons.md, docs/tools/h3/vehicles.md) |
-//! | the Halo 2 vehicles a Halo 3 vehicle is written over | the store, `h2 tags extract` ([`h3convert::vehicles::VEHICLES`]) |
+//! | the Halo 3 items to convert | the rows of `halo3.sandbox.yaml` the map holds ([`item_step`], docs/games/h3/weapons.md, docs/games/h3/vehicles.md) |
+//! | the Halo 2 vehicles a Halo 3 vehicle is written over | the store, `h2 tags extract` ([`h3_convert::vehicles::VEHICLES`]) |
 //!
 //! It puts the material keys the structure BSPs name: a stored Halo 3
 //! shader under each `rmsh` key, the materials a native family draws
@@ -28,11 +28,11 @@ use std::io::{Read, Seek};
 use std::path::Path;
 
 use h1_assets::sky::h1::Fog;
-use h1store::key::Game;
-use h1store::{Built, Error as StoreError, LevelEntry, LevelKind, Outcome, Source, Store};
-use h3convert::arsenal;
-use h3convert::scenario::{self, Bases, BspRef, Level, Object, Report};
-use h3map::resource::MapSet;
+use h1_store::key::Game;
+use h1_store::{Built, Error as StoreError, LevelEntry, LevelKind, Outcome, Source, Store};
+use h3_convert::arsenal;
+use h3_convert::scenario::{self, Bases, BspRef, Level, Object, Report};
+use h3_map::resource::MapSet;
 use map::FourCC;
 use map::build::Block;
 use map::scenario_layout::{BlockKind, block as layout_of};
@@ -56,7 +56,7 @@ pub struct LevelContent {
     /// the bases.
     pub base: String,
     /// The level's Halo 2 fog, `[fog]`; `None` without one: its surfaces
-    /// then draw under Halo 3's own atmosphere (docs/tools/h3/scenario.md,
+    /// then draw under Halo 3's own atmosphere (docs/games/h3/scenario.md,
     /// "Fog and the structure").
     pub fog: Option<Fog>,
     /// The sky's fallback object-lighting colour (`sky +0x34`), `[sky]`
@@ -172,10 +172,10 @@ pub fn parse_content(text: &str) -> Result<LevelContent, String> {
 }
 
 /// The level's cloud layer as the store keeps it beside the entry
-/// (`h1store::CLOUDS_FILE`, docs/rewrites/native-render/post/clouds.md,
+/// (`h1_store::CLOUDS_FILE`, docs/engine/native-render/post/clouds.md,
 /// "The content item"): `clouds` with its fallback sun (`sun_azimuth_deg`,
 /// `sun_elevation_deg`) set to `sky_sun`, the sun the level's sky names
-/// (docs/tools/h3/dynamic-lighting.md, "The sun"). The renderer lights the
+/// (docs/games/h3/dynamic-lighting.md, "The sun"). The renderer lights the
 /// clouds by that sun itself whenever the level's bundle names it; the
 /// fallback holds the same direction for a game without one. `None` when
 /// the level has no `[clouds]`.
@@ -304,7 +304,7 @@ pub const COLLECTIONS: &str = "multiplayer\\";
 /// that hold one entry, by the tag of that entry. A Halo 3 item names the
 /// collection of its Halo 2 tag: the netgame equipment spawner and the
 /// starting equipment place nothing from a bare `weap` or `eqip`
-/// (docs/tools/h3/scenario.md, "Items: the sandbox rows").
+/// (docs/games/h3/scenario.md, "Items: the sandbox rows").
 #[derive(Clone, Debug, Default)]
 pub struct Collections(BTreeMap<TagKey, Vec<TagKey>>);
 
@@ -456,7 +456,7 @@ pub struct LevelStep {
     pub native_losses: Vec<(TagKey, String)>,
     /// The render method paths (no `halo3\` prefix, no chart) of the
     /// native shaders the object models name: their maps join each BSP's
-    /// texture pack (docs/tools/h3/materials.md, "Object materials").
+    /// texture pack (docs/games/h3/materials.md, "Object materials").
     pub object_methods: BTreeSet<String>,
     /// The object and sky tags put (`scen`, `mach`, `bloc`, `hlmt`, `mode`, `coll`, `phmo`, `sky `).
     pub objects: Counts,
@@ -532,21 +532,21 @@ pub struct LevelInputs<'a> {
     /// The material keys the structure BSPs name.
     pub materials: &'a BTreeSet<TagKey>,
     /// The global material names a conversion indexes, in order: Halo 2's,
-    /// then the map's Halo 3 ones (`h3convert::materials::globals`).
+    /// then the map's Halo 3 ones (`h3_convert::materials::globals`).
     pub globals: &'a [String],
     /// How many of `globals` are Halo 2's: the build's element of Halo 3
     /// material `k` is this plus `k`.
     pub halo2_materials: usize,
     /// The map's Halo 3 global materials, as read
-    /// (`h3convert::materials::read_globals`).
-    pub halo3_materials: &'a [h3convert::materials::Material],
+    /// (`h3_convert::materials::read_globals`).
+    pub halo3_materials: &'a [h3_convert::materials::Material],
     /// The sound keys the sounds step stored (`lsnd`, `snd!`, `snde`): a
     /// sound scenery attaches only a looping sound it holds.
     pub sounds: &'a BTreeSet<TagKey>,
     /// What the disc says of the level for the map list (its names and
     /// descriptions: [`crate::h3_store_info`]); the entry also takes the teams
     /// per game type from the converted scenario.
-    pub info: &'a h1store::LevelInfo,
+    pub info: &'a h1_store::LevelInfo,
 }
 
 fn note_variant(variants: &mut BTreeMap<TagKey, String>, k: &TagKey, out: &Outcome) {
@@ -615,7 +615,7 @@ fn convert_and_enter<R: Read + Seek>(
     let prefix = Game::Halo3.prefix();
     let m = &mut set.main;
     let id = m
-        .singleton(h3map::FourCc::new("scnr").expect("fourcc"))
+        .singleton(h3_map::FourCc::new("scnr").expect("fourcc"))
         .map_err(|e| format!("the map's scenario: {e}"))?;
     let path = m.tag_name(id).ok_or("the scenario has no name")?.to_owned();
     let key = TagKey::new(FourCC(*b"scnr"), format!("{prefix}{}", path.to_ascii_lowercase()));
@@ -782,7 +782,7 @@ fn convert_and_enter<R: Read + Seek>(
         sandbox: NATIVE.into(),
         scenario: key.clone(),
         variants: entry_variants(inputs.root, &content.base, variants)?,
-        info: h1store::LevelInfo {
+        info: h1_store::LevelInfo {
             teams: step.report.as_ref().map(|r| r.game_type_teams().to_vec()).unwrap_or_default(),
             ..inputs.info.clone()
         },
@@ -795,7 +795,7 @@ fn convert_and_enter<R: Read + Seek>(
             // named, as the Halo 1 import names its clouds; the level stands.
             let sun = match content.clouds {
                 None => Ok(None),
-                Some(_) => h3convert::lighting::sky_sun(set, &scnr.root, 0).map_err(|e| e.to_string()).and_then(|s| s.map(|s| Some(s.direction))),
+                Some(_) => h3_convert::lighting::sky_sun(set, &scnr.root, 0).map_err(|e| e.to_string()).and_then(|s| s.map(|s| Some(s.direction))),
             };
             if let Err(why) = &sun {
                 eprintln!("{stem}: the clouds' sun: {why}; they keep the [clouds] azimuth and elevation");
@@ -828,7 +828,7 @@ pub fn object_methods(keys: &BTreeSet<TagKey>) -> BTreeSet<String> {
     let prefix = Game::Halo3.prefix();
     keys.iter()
         .filter(|k| k.group == tags::h3_shader::GROUP)
-        .filter_map(|k| h3convert::shader::Chart::split(&k.path).map(|(base, _)| base.strip_prefix(prefix).unwrap_or(base).to_owned()))
+        .filter_map(|k| h3_convert::shader::Chart::split(&k.path).map(|(base, _)| base.strip_prefix(prefix).unwrap_or(base).to_owned()))
         .collect()
 }
 
@@ -860,7 +860,7 @@ pub fn item_kind(group: FourCC, role: &str) -> Option<arsenal::ItemKind> {
 }
 
 /// Converts the weapon, equipment or vehicle ([`vehicle_item`]) of each row
-/// of the Halo 3 sandbox file the map holds ([`h3convert::arsenal`]) and
+/// of the Halo 3 sandbox file the map holds ([`h3_convert::arsenal`]) and
 /// puts its tags: what a build
 /// for the `halo3` sandbox swaps in. A key the object step or an earlier
 /// item wrote is put once, as there. Returns the losses by Halo 3 key; an
@@ -891,7 +891,7 @@ fn item_step<R: Read + Seek>(
         let key = &p.key;
         if key.group == FourCC(*b"vehi") {
             let path = key.path.strip_prefix(prefix).unwrap_or(&key.path);
-            let Some(id) = h3map::FourCc::new("vehi").and_then(|g| set.main.find_tag(path, g)) else {
+            let Some(id) = h3_map::FourCc::new("vehi").and_then(|g| set.main.find_tag(path, g)) else {
                 step.items_absent += 1;
                 continue;
             };
@@ -924,7 +924,7 @@ fn item_step<R: Read + Seek>(
         };
         let group = tags::defs::fourcc_text(key.group);
         let path = key.path.strip_prefix(prefix).unwrap_or(&key.path);
-        let Some(id) = h3map::FourCc::new(&group).and_then(|g| set.main.find_tag(path, g)) else {
+        let Some(id) = h3_map::FourCc::new(&group).and_then(|g| set.main.find_tag(path, g)) else {
             step.items_absent += 1;
             continue;
         };
@@ -935,7 +935,7 @@ fn item_step<R: Read + Seek>(
             }
             None => arsenal::convert_item(set, id, prefix, inputs.globals, kind),
         }))
-        .unwrap_or_else(|_| Err(h3convert::Error::Invalid("the conversion panicked".into())))
+        .unwrap_or_else(|_| Err(h3_convert::Error::Invalid("the conversion panicked".into())))
         .map_err(|e| e.to_string());
         if let Some(s) = sounds.as_mut()
             && let Err(why) = s.flush(store, source, objects, step)
@@ -975,7 +975,7 @@ fn item_step<R: Read + Seek>(
     losses
 }
 
-/// Ports the map's Halo 3 global materials (`h3convert::materials`; docs/tools/h3/geometry.md,
+/// Ports the map's Halo 3 global materials (`h3_convert::materials`; docs/games/h3/geometry.md,
 /// "Global materials"): each material's sweeteners inherited down its
 /// parents, converted as the items' effects and sounds are, and the sheet
 /// (`halo3\globals\materials`) a build appends to its globals' materials
@@ -989,13 +989,13 @@ fn material_step<R: Read + Seek>(
     variants: &mut BTreeMap<TagKey, String>,
     step: &mut LevelStep,
 ) -> Vec<(TagKey, String)> {
-    use h3convert::materials as mats;
+    use h3_convert::materials as mats;
     let key = mats::sheet_key();
     let prefix = Game::Halo3.prefix();
     let mut losses = Vec::new();
     let mut materials = inputs.halo3_materials.to_vec();
     mats::inherit(&mut materials);
-    let mut wanted: Vec<(h3map::FourCc, h3map::TagId)> = Vec::new();
+    let mut wanted: Vec<(h3_map::FourCc, h3_map::TagId)> = Vec::new();
     for m in &materials {
         for r in m.sweeteners.iter().flatten() {
             if !wanted.contains(r) {
@@ -1050,7 +1050,7 @@ fn material_step<R: Read + Seek>(
     // only stored keys.
     let mut stored = |k: &TagKey| objects.written.contains_key(k) || TagSource::read(store.repo(), k).ok().flatten().is_some();
     let keys: Vec<Option<TagKey>> = converted.keys.iter().map(|k| k.clone().filter(|k| stored(k))).collect();
-    let mut slot = |r: (h3map::FourCc, h3map::TagId)| wanted.iter().position(|w| *w == r).and_then(|i| keys[i].clone());
+    let mut slot = |r: (h3_map::FourCc, h3_map::TagId)| wanted.iter().position(|w| *w == r).and_then(|i| keys[i].clone());
     let halo2 = &inputs.globals[..inputs.halo2_materials.min(inputs.globals.len())];
     match mats::port(&materials, halo2, &mut slot) {
         Ok((ported, lost)) => {
@@ -1080,14 +1080,14 @@ fn material_step<R: Read + Seek>(
 /// converts the ambient ones (`h3_assets::sounds::sound_to_store`) and held
 /// until [`ItemSounds::flush`] puts them, beside the item that names them.
 /// A converter names a sound's key only once it converted, so a build
-/// never reaches a missing sound (`h3convert::arsenal::Sounds`).
+/// never reaches a missing sound (`h3_convert::arsenal::Sounds`).
 pub struct ItemSounds {
-    play: h3map::resource::Play,
-    zone: h3map::resource::Zone,
-    gestalt: h3map::sound::Gestalt,
-    pages: h3map::bitmap::Pages,
+    play: h3_map::resource::Play,
+    zone: h3_map::resource::Zone,
+    gestalt: h3_map::sound::Gestalt,
+    pages: h3_map::bitmap::Pages,
     /// Each sound tried: its key, or why it did not convert.
-    done: BTreeMap<h3map::TagId, Result<TagKey, String>>,
+    done: BTreeMap<h3_map::TagId, Result<TagKey, String>>,
     /// Converted and not yet put.
     pending: h3_assets::store::MemorySink,
 }
@@ -1097,7 +1097,7 @@ impl ItemSounds {
     pub fn new<R: Read + Seek>(set: &mut MapSet<R>) -> Result<Self, String> {
         let play = set.main.play().map_err(|e| format!("the map's play tag: {e}"))?;
         let zone = set.main.zone().map_err(|e| format!("the map's zone tag: {e}"))?;
-        let gestalt = h3map::sound::Gestalt::read(&mut set.main).map_err(|e| format!("the sound gestalt: {e}"))?;
+        let gestalt = h3_map::sound::Gestalt::read(&mut set.main).map_err(|e| format!("the sound gestalt: {e}"))?;
         Ok(Self {
             play,
             zone,
@@ -1109,7 +1109,7 @@ impl ItemSounds {
     }
 
     /// Converts the sound `id` (once) and holds it: its key, or why not.
-    pub fn convert<R: Read + Seek>(&mut self, set: &mut MapSet<R>, id: h3map::TagId) -> Result<TagKey, String> {
+    pub fn convert<R: Read + Seek>(&mut self, set: &mut MapSet<R>, id: h3_map::TagId) -> Result<TagKey, String> {
         if let Some(r) = self.done.get(&id) {
             return r.clone();
         }
@@ -1142,7 +1142,7 @@ impl ItemSounds {
 }
 
 /// Converts the Halo 3 vehicle `id` of the row `key`
-/// ([`h3convert::vehicles::convert_vehicle`]): each `vehi` (the vehicle and
+/// ([`h3_convert::vehicles::convert_vehicle`]): each `vehi` (the vehicle and
 /// every vehicle its variants attach, a warthog's turrets) is written over
 /// the Halo 2 vehicle of its kind read from the store, and put with its
 /// chain. A key already put is put once, as in [`item_step`]; the
@@ -1155,7 +1155,7 @@ fn vehicle_item<R: Read + Seek>(
     set: &mut MapSet<R>,
     halo2: &[String],
     key: &TagKey,
-    id: h3map::TagId,
+    id: h3_map::TagId,
     mut sounds: Option<&mut ItemSounds>,
     objects: &mut Objects,
     variants: &mut BTreeMap<TagKey, String>,
@@ -1174,11 +1174,11 @@ fn vehicle_item<R: Read + Seek>(
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match sounds.as_deref_mut() {
             Some(s) => {
                 let mut store_sound = |set: &mut MapSet<R>, id| s.convert(set, id);
-                h3convert::vehicles::convert_vehicle_with(set, id, prefix, halo2, &mut templates, Some(&mut store_sound))
+                h3_convert::vehicles::convert_vehicle_with(set, id, prefix, halo2, &mut templates, Some(&mut store_sound))
             }
-            None => h3convert::vehicles::convert_vehicle(set, id, prefix, halo2, &mut templates),
+            None => h3_convert::vehicles::convert_vehicle(set, id, prefix, halo2, &mut templates),
         }))
-        .unwrap_or_else(|_| Err(h3convert::Error::Invalid("the conversion panicked".into())))
+        .unwrap_or_else(|_| Err(h3_convert::Error::Invalid("the conversion panicked".into())))
         .map_err(|e| e.to_string())
     };
     if let Some(s) = sounds {
@@ -1249,7 +1249,7 @@ pub struct Objects {
 }
 
 /// Converts every object a scenery, machine, control or crate placement names, and
-/// every sky, and puts their tags ([`h3convert::objects`]). A tag key two
+/// every sky, and puts their tags ([`h3_convert::objects`]). A tag key two
 /// objects share is put once; a second, different conversion of it is a
 /// named loss and the first stays.
 #[allow(clippy::too_many_arguments)]
@@ -1270,17 +1270,17 @@ fn object_step<R: Read + Seek>(
     let skies: BTreeSet<Object> = src.skies.iter().flatten().cloned().collect();
     let jobs = wanted.into_iter().map(|o| (o, false)).chain(skies.into_iter().map(|o| (o, true)));
     for (o, sky) in jobs {
-        let id = h3map::FourCc::new(&o.group).and_then(|g| set.main.find_tag(&o.path, g));
+        let id = h3_map::FourCc::new(&o.group).and_then(|g| set.main.find_tag(&o.path, g));
         let done = match id {
             None => Err(format!("{}: not in the map", o.key(prefix))),
             Some(id) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 if sky {
-                    h3convert::objects::convert_sky(set, id, prefix, sky_fallback)
+                    h3_convert::objects::convert_sky(set, id, prefix, sky_fallback)
                 } else {
-                    h3convert::objects::convert_object(set, id, prefix, inputs.globals)
+                    h3_convert::objects::convert_object(set, id, prefix, inputs.globals)
                 }
             }))
-            .unwrap_or_else(|_| Err(h3convert::Error::Invalid("the conversion panicked".into())))
+            .unwrap_or_else(|_| Err(h3_convert::Error::Invalid("the conversion panicked".into())))
             .map_err(|e| e.to_string()),
         };
         let result = done.and_then(|c| {
@@ -1320,7 +1320,7 @@ fn object_step<R: Read + Seek>(
 }
 
 /// Converts every sound scenery a placement names
-/// ([`h3convert::sound_scenery`]): the Halo 2 `ssce` attaching the looping
+/// ([`h3_convert::sound_scenery`]): the Halo 2 `ssce` attaching the looping
 /// sound the sounds step stored, put like an object (its key joins
 /// [`Objects::written`], so its losses go under the scenario's `objects`
 /// key).
@@ -1339,12 +1339,12 @@ fn sound_scenery_step<R: Read + Seek>(
     let wanted: BTreeSet<Object> =
         src.placements.iter().filter(|p| p.block == "sound_scenery").filter_map(|p| p.object.clone()).collect();
     for o in wanted {
-        let result = h3map::FourCc::new(&o.group)
+        let result = h3_map::FourCc::new(&o.group)
             .and_then(|g| set.main.find_tag(&o.path, g))
             .ok_or_else(|| format!("{}: not in the map", o.key(prefix)))
-            .and_then(|id| h3convert::sound_scenery::read(&mut set.main, id, prefix).map_err(|e| e.to_string()))
+            .and_then(|id| h3_convert::sound_scenery::read(&mut set.main, id, prefix).map_err(|e| e.to_string()))
             .and_then(|s| {
-                let c = h3convert::sound_scenery::convert(&s, prefix, &|k| inputs.sounds.contains(k))
+                let c = h3_convert::sound_scenery::convert(&s, prefix, &|k| inputs.sounds.contains(k))
                     .map_err(|e| e.to_string())?;
                 let built = c.out.to_store().map_err(|e| format!("{}: {e}", c.out.key))?;
                 let bytes = tags::repo::format::encode(&built.tag);
@@ -1367,7 +1367,7 @@ fn sound_scenery_step<R: Read + Seek>(
 }
 
 /// The multiplayer player characters, the Spartan and the Elite
-/// ([`h3convert::characters::convert_player`]: each one's `bipd` written
+/// ([`h3_convert::characters::convert_player`]: each one's `bipd` written
 /// over Halo 2's of its kind from the store (`characters::spartan_biped`),
 /// its `hlmt`, `coll`, `phmo`, third-person and first-person models, its
 /// graph and the first-person weapon graphs), put like an object's chain
@@ -1383,14 +1383,14 @@ fn character_step<R: Read + Seek>(
     variants: &mut BTreeMap<TagKey, String>,
     step: &mut LevelStep,
 ) {
-    use h3convert::characters::{ELITE, SPARTAN};
+    use h3_convert::characters::{ELITE, SPARTAN};
     for (who, p) in [("the Spartan", SPARTAN), ("the Elite", ELITE)] {
         player_step(store, source, set, halo2, out, variants, step, who, &p);
     }
     globals_step(store, source, set, halo2, out, variants, step);
 }
 
-/// The player globals sheet ([`h3convert::player_globals::convert_globals`]:
+/// The player globals sheet ([`h3_convert::player_globals::convert_globals`]:
 /// the `matg`'s player information, player control, falling damage and
 /// damage table, with the falling damage's `jpt!`), put like an object's
 /// chain into `out`. Its keys join [`Objects::written`], so its losses go
@@ -1404,10 +1404,10 @@ fn globals_step<R: Read + Seek>(
     variants: &mut BTreeMap<TagKey, String>,
     step: &mut LevelStep,
 ) {
-    use h3convert::player_globals::convert_globals;
+    use h3_convert::player_globals::convert_globals;
     let prefix = Game::Halo3.prefix();
     let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| convert_globals(set, prefix, halo2)))
-        .unwrap_or_else(|_| Err(h3convert::Error::Invalid("the conversion panicked".into())))
+        .unwrap_or_else(|_| Err(h3_convert::Error::Invalid("the conversion panicked".into())))
         .map_err(|e| e.to_string());
     let result = done.and_then(|o| {
         for t in &o.tags {
@@ -1449,13 +1449,13 @@ fn player_step<R: Read + Seek>(
     variants: &mut BTreeMap<TagKey, String>,
     step: &mut LevelStep,
     who: &str,
-    p: &h3convert::characters::Player,
+    p: &h3_convert::characters::Player,
 ) {
-    use h3convert::characters::{convert_player, spartan_biped};
+    use h3_convert::characters::{convert_player, spartan_biped};
     let prefix = Game::Halo3.prefix();
     let bipd = TagKey::new(FourCC(*b"bipd"), format!("{prefix}{}", p.biped));
     let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| convert_player(set, prefix, halo2, p)))
-        .unwrap_or_else(|_| Err(h3convert::Error::Invalid("the conversion panicked".into())))
+        .unwrap_or_else(|_| Err(h3_convert::Error::Invalid("the conversion panicked".into())))
         .map_err(|e| e.to_string());
     let result = done.and_then(|c| {
         // The bipd is written over Halo 2's player biped: read it first, so
@@ -1525,7 +1525,7 @@ fn player_step<R: Read + Seek>(
 /// The scenario's view of a converted structure BSP: its keys, checksum,
 /// one centroid per Halo 2 cluster (the middle of the cluster's bounds) and
 /// its ambient sound.
-pub fn bsp_ref(c: &h3convert::structure::Converted) -> BspRef {
+pub fn bsp_ref(c: &h3_convert::structure::Converted) -> BspRef {
     BspRef {
         sbsp: c.sbsp.clone(),
         ltmp: c.ltmp.clone(),
@@ -1543,40 +1543,40 @@ pub fn bsp_ref(c: &h3convert::structure::Converted) -> BspRef {
 }
 
 /// The stored Halo 3 shader of material key `k` (group `rmsh`, its path
-/// the render method's with a chart suffix, [`h3convert::shader::Chart`]),
+/// the render method's with a chart suffix, [`h3_convert::shader::Chart`]),
 /// read from the map, and what it draws as a simpler option (named)
-/// (docs/tools/h3/materials.md, "The stored material"). Its maps are keys
+/// (docs/games/h3/materials.md, "The stored material"). Its maps are keys
 /// into the BSP's texture pack, not tags: the built map carries none.
-pub fn halo3_shader<R: Read + Seek>(m: &mut h3map::H3Map<R>, k: &TagKey) -> Result<(Built, Vec<String>), String> {
-    use h3convert::shader::{self as sh, Chart};
+pub fn halo3_shader<R: Read + Seek>(m: &mut h3_map::H3Map<R>, k: &TagKey) -> Result<(Built, Vec<String>), String> {
+    use h3_convert::shader::{self as sh, Chart};
     let prefix = Game::Halo3.prefix();
     let (base, chart) = Chart::split(&k.path).ok_or_else(|| format!("{k}: no chart in the key"))?;
     let path = base.strip_prefix(prefix).unwrap_or(base);
     // A scenario decal's material: its decal system's render method
-    // (docs/tools/h3/decals.md).
+    // (docs/games/h3/decals.md).
     if sh::find(m, path).is_none()
-        && let Some(id) = h3convert::decals::find(m, path)
+        && let Some(id) = h3_convert::decals::find(m, path)
     {
-        let (stored, lost) = h3convert::decals::stored(m, id, chart).map_err(|why| format!("{k}: {why}"))?;
+        let (stored, lost) = h3_convert::decals::stored(m, id, chart).map_err(|why| format!("{k}: {why}"))?;
         let root = Block::new(stored.shader.to_bytes());
-        let built = Built::new_in(Game::Halo3, k.clone(), &root, &[], None, &h1store::Refs::new(), None).map_err(|e| format!("{k}: {e}"))?;
+        let built = Built::new_in(Game::Halo3, k.clone(), &root, &[], None, &h1_store::Refs::new(), None).map_err(|e| format!("{k}: {e}"))?;
         return Ok((built, lost));
     }
     let id = sh::find(m, path).ok_or_else(|| format!("{k}: no rmsh, rmtr, rmhg or decs {path} in the map"))?;
     let family = sh::family_of(m, id).map_err(|why| format!("{k}: no native family ({why})"))?;
     let rm = sh::read(m, id).map_err(|e| format!("{k}: {e}"))?;
     let mut stored = sh::stored(family, &rm.picks, &rm.params, chart);
-    let (atmosphere, atmosphere_lost) = h3convert::atmosphere::of(m, id).map_err(|e| format!("{k}: {e}"))?;
+    let (atmosphere, atmosphere_lost) = h3_convert::atmosphere::of(m, id).map_err(|e| format!("{k}: {e}"))?;
     stored.shader.atmosphere = atmosphere;
     let root = Block::new(stored.shader.to_bytes());
     let lost = sh::approximations_of(rm.group, &rm.picks).into_iter().map(str::to_owned).chain(atmosphere_lost).collect();
-    let built = Built::new_in(Game::Halo3, k.clone(), &root, &[], None, &h1store::Refs::new(), None).map_err(|e| format!("{k}: {e}"))?;
+    let built = Built::new_in(Game::Halo3, k.clone(), &root, &[], None, &h1_store::Refs::new(), None).map_err(|e| format!("{k}: {e}"))?;
     Ok((built, lost))
 }
 
 /// The material keys of a converted structure BSP: its render and
 /// collision materials.
-pub fn material_keys(c: &h3convert::structure::Converted) -> impl Iterator<Item = TagKey> + '_ {
+pub fn material_keys(c: &h3_convert::structure::Converted) -> impl Iterator<Item = TagKey> + '_ {
     c.materials
         .iter()
         .map(|m| m.key.clone())

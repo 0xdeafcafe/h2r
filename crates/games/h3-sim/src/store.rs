@@ -1,4 +1,4 @@
-//! The world's `H3` store (docs/rewrites/h3-bipeds.md, "Saves, networking
+//! The world's `H3` store (docs/games/h3/bipeds.md, "Saves, networking
 //! and determinism"): one [`H3Object`] per biped whose definition is in
 //! Halo 3's format, by handle, saved as one section of fixed layout and
 //! covered by the world hash.
@@ -120,7 +120,7 @@ impl H3Store {
     /// object's physics mode is the dead one (`+0x4c2 == 3`); `seed` is the
     /// shared random stream's word. `None` when `handle` is not a Halo 3
     /// biped. The result's `dead_physics` is the motor's switch to its dead
-    /// mode, which the host does not take yet (docs/rewrites/h3-bipeds.md,
+    /// mode, which the host does not take yet (docs/games/h3/bipeds.md,
     /// "Stun, impulse and the lunge").
     pub fn start_stun(&mut self, handle: u32, bipd: &Bipd, physics_dead: bool, seed: u32) -> Option<crate::stun::Start> {
         let object = self.objects.get_mut(&handle)?;

@@ -217,7 +217,7 @@ impl Encoder for StructureEncoder {
                 .ok_or_else(|| format!("the collision has no {name} block"))?;
             blocks.push((b.count, b.bytes.clone()));
         }
-        let mopp = h1convert::convert::structure_mopp(bsp).map_err(|e| format!("the collision's MOPP: {e}"))?;
+        let mopp = h1_convert::convert::structure_mopp(bsp).map_err(|e| format!("the collision's MOPP: {e}"))?;
         let leaves = bsp.leaves.len();
         Ok(Blocks { bsp: blocks, leaves: (leaves as u32, vec![0; 8 * leaves]), mopp })
     }

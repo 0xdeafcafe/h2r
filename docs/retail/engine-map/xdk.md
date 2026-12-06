@@ -9,7 +9,7 @@ Measured at: graph database built 2026-11-30 07:19 (`60d64ce0b1`), owner map at 
 | Engine maths and strings | (in `.text` below) | `0xa0000`, `0x11c470`, `0x11e900`, `0x140000`, `0x141350` real maths, `0x16c000` | owner map H to L |
 | XAPI and CRT start-up, threads | | `0x2d0000` to `0x2d8000` | H |
 | CRT, XAPI, XDK libraries, transcendentals | | `0x320560` to `0x374000` | H, `0x338000` M |
-| Thunks, 21 bytes each | | `0x374000` on | **Code** ([lifted-to-rust-map.md](../../rewrites/sim-bridge/lifted-to-rust-map.md)) |
+| Thunks, 21 bytes each | | `0x374000` on | **Code** ([lifted-to-rust-map.md](../../engine/sim-bridge/lifted-to-rust-map.md)) |
 | `.text` total of the above | 3,423 | | **Graph** |
 | `XONLINE` section | 914 | | **Graph** |
 | `DSOUND` | 476 | | **Graph** |
@@ -62,7 +62,7 @@ windows into this group (vtables naming thunks).
 | `0x11c9c0` | | 51 (physics 18, network 15) | **Graph**; maths window |
 | `0x3f53d0`, `0x3f59b0` | D3D cull mode and Z-bias setters | 48, 44 (render) | **Confirmed** SDK match |
 | `0x2b400` | | 37 (AI 30) | **Graph**; owner-map override (M) |
-| `0x372d48` | CRT `pow` | 29 | **Likely** ([lifted-to-rust-map.md](../../rewrites/sim-bridge/lifted-to-rust-map.md)) |
+| `0x372d48` | CRT `pow` | 29 | **Likely** ([lifted-to-rust-map.md](../../engine/sim-bridge/lifted-to-rust-map.md)) |
 
 ## Key functions
 

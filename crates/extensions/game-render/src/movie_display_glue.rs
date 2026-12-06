@@ -1,4 +1,4 @@
-//! The movie on the native renderer (docs/rewrites/render-bridge/display.md,
+//! The movie on the native renderer (docs/engine/render-bridge/display.md,
 //! "Movies"): the Bink HLE's native draw hands its quad and decoded picture
 //! here; `render_bridge::native_movie` makes the overlay and
 //! `hud_overlay::place_movie` places it at the guest's point in the frame,

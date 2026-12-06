@@ -194,7 +194,7 @@ pub struct FieldDef {
     /// `view=<word>`: how a rich editor shows the field.
     pub view: Option<FieldView>,
     /// `runtime=1`: the game writes this field while it plays, so a decoded
-    /// copy of the tag (docs/rewrites/sim-tags/tag-store.md) must not hold it.
+    /// copy of the tag (docs/engine/sim-tags/tag-store.md) must not hold it.
     pub runtime: bool,
     /// `beside=<field>`: the display group. Editors and dumps list this
     /// field right after the named field of the same element (in byte

@@ -4,9 +4,9 @@
 //!
 //! Every offset here is read by the engine code cited (E: an address in
 //! the retail `default.xbe`, read with `h2 disasm`). The same layout is
-//! written by the Halo 1 converter (`h1objects::health_hud::widget`,
-//! `h1objects::h1hud::text`) and documented in docs/extensions/h1-runtime/hud.md and
-//! docs/extensions/h1-runtime/health.md; docs/tools/hud-edit/hud-editor.md gathers it.
+//! written by the Halo 1 converter (`h1_objects::health_hud::widget`,
+//! `h1_objects::h1hud::text`) and documented in docs/games/h1-runtime/hud.md and
+//! docs/games/h1-runtime/health.md; docs/tools/hud-edit/hud-editor.md gathers it.
 //!
 //! [`BITMAP_FIELDS`] and [`TEXT_FIELDS`] are plain data on purpose: they
 //! are the seam a generic labelled tag field panel can take over (each row

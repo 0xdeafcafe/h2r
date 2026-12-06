@@ -95,7 +95,7 @@ then placement id.
 **Determinism.** The VM uses integers and fixed point only. Where the
 API must look at floats (a position against a zone), the test runs in
 Rust under the float rules of
-[sim-rewrite.md](../../rewrites/sim-rewrite.md#float-rules-for-every-rust-sim-kernel-enforced-in-sim-core)
+[sim-rewrite.md](../../engine/sim-rewrite.md#float-rules-for-every-rust-sim-kernel-enforced-in-sim-core)
 and the script sees a `bool` or a rounded `fixed`. Random draws come
 from a SplitMix64 generator in `RulesExt`, seeded from the match seed
 and the blob hash; the game's own generator (`[0x4e7408]`) is never
@@ -134,7 +134,7 @@ The API is a numbered list of entries; a script can call nothing else.
 An action's **Cap** column is the capability its script must declare
 ("Roles, powers and capabilities"); `core` needs none, and reads need
 none. Status: **named** is a point or layout in `crates/hooking/guest-layout`
-or `crates/rewrites/engine`; **traced** is an address in a doc with no
+or `crates/engine/engine`; **traced** is an address in a doc with no
 named point yet; **untraced** has no known entry.
 
 Reads:

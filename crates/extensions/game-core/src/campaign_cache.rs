@@ -143,7 +143,7 @@ impl hooks::Feature for CampaignLimit {
             "h1-campaign-cache",
             "Stream converted campaign maps from larger cache slots",
         )
-        .doc("docs/tools/h1/assets/sounds.md")
+        .doc("docs/games/h1/assets/sounds.md")
     }
 
     fn build(&self, b: &mut Builder) -> std::result::Result<(), BuildError> {

@@ -1034,7 +1034,7 @@ fn check_h3_extension(code: &[u8; 4], retail: u32, size: u32, retail_field: (&st
     }
 }
 
-/// `bipd`'s extension, `0x314..0x360` (docs/rewrites/h3-bipeds.md, "The
+/// `bipd`'s extension, `0x314..0x360` (docs/games/h3/bipeds.md, "The
 /// extension bytes").
 #[test]
 fn the_bipd_extension_is_past_every_retail_byte() {
@@ -1092,7 +1092,7 @@ fn the_matg_extension_is_past_every_retail_byte() {
     check_h3_extension(b"matg", 0x284, 0x2fc, ("english_index_count", Val::Int(5)), ("h3_stun_movement_penalty", Val::Float(0.8)));
 }
 
-/// `weap`'s Halo 3 extension, `0x31c..0x364` (docs/rewrites/h3-weapons.md,
+/// `weap`'s Halo 3 extension, `0x31c..0x364` (docs/games/h3/weapon-sim.md,
 /// "The extension bytes").
 #[test]
 fn the_weap_extension_is_past_every_retail_byte() {
@@ -1108,7 +1108,7 @@ fn the_proj_extension_is_past_every_retail_byte() {
 /// A Halo 3 record whose sidecar blocks hold one element per retail
 /// element writes them and reads them back; any other format that uses a
 /// block is refused. `weap`'s hold one element per trigger and barrel,
-/// `matg`'s four grenade slots (docs/rewrites/h3-weapons.md, choices 2 and 4).
+/// `matg`'s four grenade slots (docs/games/h3/weapon-sim.md, choices 2 and 4).
 #[test]
 fn the_sidecar_blocks_round_trip_in_a_halo3_tag() {
     let defs = Defs::builtin();
@@ -1257,7 +1257,7 @@ fn a_halo3_built_root_always_has_its_extension() {
 /// `mach` and `ctrl` end in an extension past every retail byte, shown
 /// beside a retail field; Halo 3's machine flag bits 3 to 5 are named in the
 /// retail word; a retail device round-trips unchanged
-/// (docs/rewrites/sim-objects/devices.md).
+/// (docs/engine/sim-objects/devices.md).
 #[test]
 fn the_device_extensions_are_past_every_retail_byte() {
     for (group, retail, size, beside) in [(b"mach", 0x134, 0x13c, "machine_flags"), (b"ctrl", 0x140, 0x148, "control_trigger")] {

@@ -26,8 +26,8 @@ hud-edit = { path = "../hud-edit" }
 scenario-edit = { path = "../scenario-edit", default-features = false }
 # The synthetic source's invented map: its flat bitmaps go through the
 # Halo 1 bitmap converter, the one tool that writes a whole Halo 2 `bitm`.
-h1map = { path = "../h1map" }
-h1-assets = { path = "../h1-assets" }
+h1-map = { path = "../../games/h1-map" }
+h1-assets = { path = "../../games/h1-assets" }
 
 [dev-dependencies]
 # The HUD editor's invented test map, for the template lookup.

@@ -29,7 +29,7 @@ Evidence labels are those of [docs-style.md](../../meta/docs-style.md), plus
 - **The HUD kit** compiles elements (text, number, meter, icon, and the
   message, prompt, training and navpoint channels) into records of the
   game's own HUD format; the game's HUD code draws them with the map's
-  bitmaps, shaders and fonts. Its model is `crates/rewrites/hud-kit-core`,
+  bitmaps, shaders and fonts. Its model is `crates/engine/hud-kit-core`,
   its runtime `crates/extensions/game-core/src/hud_kit.rs`, its preview
   `h2 hud preview`, and its page `docs/tools/hud-kit/hud-kit.md`. All four are on
   the branch `sb4-integ` and not on `master`; every HUD slice below needs
@@ -482,5 +482,5 @@ The owner's choices, which the sections above follow.
 - [forge-design.md](forge-design.md) "The UI", [forge.md](forge.md): Forge.
 - [firefight.md](../../formats/firefight/firefight.md) "The HUD", "Game Setup", "The lobby": Firefight.
 - [settings-menu.md](../../formats/settings/settings-menu.md) "Pause menu", [map-select.md](../game/map-select.md).
-- [hud-editor.md](../../tools/hud-edit/hud-editor.md), [native-post-hud.md](../../rewrites/native-render/post/native-post-hud.md), [button-icons.md](../../platform/input/button-icons.md).
+- [hud-editor.md](../../tools/hud-edit/hud-editor.md), [native-post-hud.md](../../engine/native-render/post/native-post-hud.md), [button-icons.md](../../platform/input/button-icons.md).
 - The HUD kit's page `docs/tools/hud-kit/hud-kit.md` and the monitor look's page `docs/extensions/forge/forge-monitor-appearance.md`, on the branches `sb4-integ` and `forge-look`.

@@ -244,7 +244,7 @@ fn run_build(a: &Args) -> Result<()> {
             Err(e) => eprintln!("warning: library names skipped: {e} (scripts/setup-xbsymboldb.sh)"),
         }
     }
-    let consts = crate::ghidra::scan::scan_consts_in(&repo, "crates/rewrites/sim-bridge/src");
+    let consts = crate::ghidra::scan::scan_consts_in(&repo, "crates/engine/sim-bridge/src");
     let overlay = build::overlay(&x, &k, &facts.replaced, &facts.feature_calls, &facts.tick_edges, &consts);
     let mut m = build::from_analysis(&x, &analysis, &overlay);
     m.meta.insert("image".into(), path.display().to_string());

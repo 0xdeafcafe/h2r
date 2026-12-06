@@ -18,13 +18,13 @@ const fn r(x0: f32, y0: f32, x1: f32, y1: f32) -> Rect {
 /// `hud_edit::place::Frame::FULLSCREEN`).
 pub const BOTTOM_LEFT: [i16; 2] = [48, 444];
 
-/// The motion tracker's 83 by 83 rim (V, docs/extensions/h1-runtime/health.md).
+/// The motion tracker's 83 by 83 rim (V, docs/games/h1-runtime/health.md).
 pub const TRACKER: Rect = r(47.0, 360.0, 130.0, 443.0);
 /// What shows of the shield meter: columns 0 to 82 and rows 0 to 24 of
-/// its 128 by 32 bitmap, placed at (47, 346) (V, docs/extensions/h1-runtime/health.md).
+/// its 128 by 32 bitmap, placed at (47, 346) (V, docs/games/h1-runtime/health.md).
 pub const SHIELD_BAND: Rect = r(47.0, 346.0, 130.0, 371.0);
 /// The health strip the Halo 1 converter adds on converted maps: 92 by 8
-/// at (-1, -108) from the bottom left (Code `h1objects::health_hud`).
+/// at (-1, -108) from the bottom left (Code `h1_objects::health_hud`).
 pub const H1_HEALTH: Rect = r(47.0, 336.0, 139.0, 344.0);
 
 /// Font 6's line height at 640 by 480 (V: `h2 font`, `conduit-13`).

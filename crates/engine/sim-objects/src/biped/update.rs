@@ -1,0 +1,491 @@
+//! The biped update `dd360` (docs/engine/sim-world/sim-world-design.md, slice K3; the
+//! `bipd` descriptor's slot `+40`), over the typed systems of [`super`]: the
+//! carrier, the timer update, the action request, the animation kind, the
+//! landing test, the fall update, the animation state update, the look
+//! update and the action callbacks. What is not typed stays a [`BipedHost`]
+//! callout: the seat updates, the movement and animation steps, the post
+//! state, the entity event and the unit animation state.
+//!
+//! In order: the carrier (the first ancestor of the parent whose body flags
+//! (`+4`) bit 26 is clear); a biped without a physics component (the core's
+//! `physics`, body `+b4`, none) answers false at once. The timer update
+//! starts the answer. Under a vehicle: the seat update, the seat exit
+//! outside network mode 4 (the game globals `+c`) and, outside it, with the
+//! vehicle's body `+34b` non-zero, the seat's time (definition `+1cc`,
+//! stride `b0`, `+20`; else `[45dd24]` seconds) in ticks against `+34b`,
+//! which may ask for action `1e`; the answer is true. Under a biped the
+//! record's second word is picked by the parent's damage flags bit 2, and
+//! the answer is true. Under anything else nothing more runs but the look.
+//! Unparented: the unit's `desired_facing` `z` zeroed and the vector
+//! normalised (`30bf0`), reset from `[4687a8]` when its length is
+//! `[45dbd8]`, unless the damage flags' bit 2 is clear, the state is not 2
+//! and definition `+264` bit 3 is set; the animation kind; the throttle
+//! (`+1b0`) reset from `[4687a4]` when its squared length is below
+//! `[45e02c]`; the two counters `airborne_ticks`, `fall_ticks` (up to `7f`
+//! while the flags' bit 0 or 1 is set, else cleared, which makes the answer
+//! true); the facing update, the movement input, the movement vectors and
+//! the movement step; by the state 3 the two state 3 calls, state 1 the
+//! landing test then the airborne move, or the walking move with a landing
+//! kind, or the fall update (flags bit 1); then the animation state update.
+//! Then for every biped the look update; with the damage flags' bit 2 and
+//! `+c1` bit 0, the post state (which clears the flags' bits 0 and 1 when
+//! false, else wakes for post and answers true); otherwise the game tick
+//! into body `+bc`, the wake for post and the entity event of the core's
+//! `entity` (flags 4). Last the action callbacks and the unit animation
+//! state; the answer is the OR of every answer.
+//!
+//! The record (three words: two read from the instructions at `dd3df` and
+//! `dd3e7`, the second replaced under a biped parent, and zero), the
+//! movement output block and two words set to none before the facing update
+//! are guest frames ([`BipedHost::frame`]) at retail's offsets from the
+//! frame's base, because the callees are handed their addresses.
+
+use super::{BipedHost, NONE, actions, core, look, part, post, set_core, set_part, set_unit, state, unit};
+use crate::anim_channels::block;
+use crate::biped_leaves::{self, KIND_ADDRESSES, KindIds};
+use crate::kinds::biped::{LATCH, tail};
+use crate::{BipedPart, ObjectCore, UnitPart, unit_part};
+use crate::movement::{Data, Kind, Route, route};
+use guest_layout::points;
+
+/// `dd360`'s locals.
+const FRAME: u32 = 0x16c;
+/// The locals' first byte from the `esp` retail's offsets are from (`S`).
+const LOCALS: u32 = 0x10;
+/// `.rdata` constants: f32 at `45dd24` (seconds), `45dbd8` and `45e02c`.
+const K_45DD24: u32 = 0x0045_dd24;
+const K_45DBD8: u32 = 0x0045_dbd8;
+const K_45E02C: u32 = 0x0045_e02c;
+/// Hold pointers to the default vectors copied into the desired facing and
+/// the throttle.
+const VECTOR_A8: u32 = 0x0046_87a8;
+const VECTOR_A4: u32 = 0x0046_87a4;
+/// The `imm32`s of `mov dword [esp+1c], imm` at `dd3df` and `mov dword
+/// [esp+20], imm` at `dd3e7`.
+const RECORD_A: u32 = 0x000d_d3e3;
+const RECORD_B: u32 = 0x000d_d3eb;
+/// The `imm32`s of `and eax, imm` at `dd51f` and `add eax, imm` at `dd524`.
+const PARENT_AND: u32 = 0x000d_d520;
+const PARENT_ADD: u32 = 0x000d_d525;
+/// The action asked for when the seat's time has run out.
+const SEAT_ACTION: u32 = 0x1e;
+/// Network mode 4 (`[game globals + c]`), where the seat updates are
+/// skipped.
+const MODE_4: u8 = 4;
+
+fn at(base: u32, offset: u32) -> u32 {
+    base.wrapping_add(offset)
+}
+
+fn f(host: &impl BipedHost, addr: u32) -> f32 {
+    f32::from_bits(host.read32(addr))
+}
+
+/// `comiss a, b; jbe` is taken: `a` is below or equal to `b`, or either is
+/// not a number.
+fn below_or_equal(a: f32, b: f32) -> bool {
+    !(a > b)
+}
+
+fn network_mode_4(host: &impl BipedHost) -> bool {
+    host.read8(at(host.read32(points::GAME_GLOBALS.base), 0xc)) == MODE_4
+}
+
+/// The names `dd300` compares an animation name with, read from the image.
+fn kind_ids(host: &impl BipedHost) -> KindIds {
+    let w = |i: usize| host.read32(KIND_ADDRESSES[i]) as i32;
+    KindIds { a: w(0), b: w(1), c: w(2), d: w(3), e: w(4), f: w(5), g: w(6), step: host.read8(KIND_ADDRESSES[7]) as i8, i: w(8) }
+}
+
+/// A counter of the part: up by one unless it is `7f` (the signed byte's
+/// compare).
+fn count_up(n: u8) -> u8 {
+    if (n as i8) < 0x7f { n.wrapping_add(1) } else { n }
+}
+
+/// Three words read from guest memory at `from`.
+fn words(host: &impl BipedHost, from: u32) -> [u32; 3] {
+    [0, 1, 2].map(|i| host.read32(at(from, 4 * i)))
+}
+
+/// `dd360 (object: stack 0) -> al`; `ret 4`.
+pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
+    let definition = host.tag_data(core(host, object, ObjectCore::DEFINITION).raw());
+    // One dispatch by the match's movement model and the data the
+    // definition carries (docs/games/h1/physics.md, "Which objects"). A
+    // step that runs answers `true` for the update (**S**: what `0x4c980`
+    // returns is read by the slice that ports it).
+    let datum = core(host, object, ObjectCore::DEFINITION).raw();
+    let mark = [crate::h1::MARK_AT, crate::h1::ID_AT].map(|at| host.read32(definition.wrapping_add(at)));
+    let h1 = crate::h1::entry(mark[0], mark[1]);
+    let model = host.movement_model();
+    let steps = host.movement_steps();
+    let data = Data { h1: h1.is_some(), claim: steps.claim(model, Kind::Biped, host.format_of(datum)) };
+    // A registered step moves the biped in place of Halo 2's movement input,
+    // movement step and mode moves (below); its facing, look, animation and
+    // post update stay Halo 2's (docs/games/h3/bipeds.md, "How it works").
+    let mut registered = None;
+    match route(model, Kind::Biped, data) {
+        Route::Halo1 => {
+            let entry = h1.expect("the route has the mark");
+            if crate::h1::ran(host.h1_step(object, entry), "biped", entry) {
+                return true;
+            }
+        }
+        Route::Registered(model) => registered = Some(model),
+        Route::Gap(model) => crate::movement::note_gap(model, Kind::Biped, datum),
+        Route::Halo2 => {}
+    }
+    let parent = core(host, object, ObjectCore::PARENT).raw();
+    let carrier = {
+        let h = &*host;
+        biped_leaves::carrier(parent, |o| (core(h, o, ObjectCore::BODY_FLAGS), core(h, o, ObjectCore::PARENT).raw()))
+    };
+    if core(host, object, ObjectCore::PHYSICS) == NONE {
+        return false;
+    }
+    let animation = usize::try_from(core(host, object, ObjectCore::ANIMATION_MANAGER))
+        .unwrap_or_else(|_| panic!("biped update: the biped has no animation block"));
+
+    // Retail's locals, by their offsets from `S`.
+    let base = host.frame(FRAME);
+    let local = |k: u32| at(base, k - LOCALS);
+    let (record, out) = (local(0x18), local(0x2c));
+    let word = host.read32(RECORD_A);
+    host.write32(record, word);
+    let word = host.read32(RECORD_B);
+    host.write32(at(record, 4), word);
+    host.write32(at(record, 8), 0);
+
+    let mut result = state::timer_update(host, object).await;
+    let mut unparented = false;
+    if carrier == NONE {
+        unparented = true;
+    } else {
+        // The carrier's header kind: 1 a vehicle, 0 a biped.
+        let kind = host.rec(carrier).kind;
+        if kind == 1 {
+            host.seat_update(object).await;
+            if !network_mode_4(host) {
+                host.seat_exit(object).await;
+            }
+            if !network_mode_4(host) && core(host, carrier, tail::VEHICLE_SEAT_TIMER) != 0 {
+                let rate = host.read16(at(host.read32(points::GAME_TIME.base), 2)) as i16;
+                let mut ticks = biped_leaves::seconds_to_ticks(rate, f(host, K_45DD24));
+                let seat = unit(host, object, UnitPart::SEAT);
+                if seat != -1 {
+                    let seats = host.read32(at(host.tag_data(core(host, parent, ObjectCore::DEFINITION).raw()), 0x1cc));
+                    let entry = at(seats, (i32::from(seat) as u32).wrapping_mul(0xb0));
+                    let seconds = f(host, at(entry, 0x20));
+                    if !below_or_equal(seconds, f(host, K_45DBD8)) {
+                        ticks = biped_leaves::seconds_to_ticks(rate, seconds);
+                    }
+                }
+                if i32::from(core(host, carrier, tail::VEHICLE_SEAT_TIMER)) > ticks {
+                    let _ = state::action(host, object, SEAT_ACTION).await;
+                }
+            }
+            result = true;
+        } else if kind == 0 {
+            let bit = (core(host, carrier, ObjectCore::DAMAGE_FLAGS) >> 2) & 1 != 0;
+            let mask = if bit { u32::MAX } else { 0 };
+            let word = (mask & host.read32(PARENT_AND)).wrapping_add(host.read32(PARENT_ADD));
+            host.write32(at(record, 4), word);
+            result = true;
+        }
+    }
+
+    if unparented {
+        let flag = (core(host, object, ObjectCore::DAMAGE_FLAGS) >> 2) & 1 != 0;
+        let keep = !flag
+            && (part(host, object, BipedPart::STATE) == 2 || (host.read32(at(definition, 0x264)) >> 3) & 1 != 0);
+        if !keep {
+            let mut facing = unit(host, object, UnitPart::DESIRED_FACING);
+            facing[2] = 0.0;
+            set_unit(host, object, UnitPart::DESIRED_FACING, facing);
+            let vector = at(host.body_addr(object), unit_part::BODY_OFFSET as u32 + UnitPart::DESIRED_FACING.offset);
+            let length = f32::from_bits(host.normalize(vector).await);
+            if length == f(host, K_45DBD8) {
+                let default = words(host, host.read32(VECTOR_A8));
+                set_unit(host, object, UnitPart::DESIRED_FACING, default.map(f32::from_bits));
+            }
+        }
+        let name = host.rec(object).body_u32(animation + block::NAME_B) as i32;
+        let ids = kind_ids(host);
+        set_part(host, object, BipedPart::ANIMATION_KIND, biped_leaves::animation_kind(name, &ids));
+
+        let [x, y, z] = unit(host, object, UnitPart::THROTTLE);
+        if !below_or_equal(f(host, K_45E02C), (x * x + y * y) + z * z) {
+            let default = words(host, host.read32(VECTOR_A4));
+            set_unit(host, object, UnitPart::THROTTLE, default.map(f32::from_bits));
+        }
+        if part(host, object, BipedPart::FLAGS) & 1 != 0 {
+            let n = part(host, object, BipedPart::AIRBORNE_TICKS) as u8;
+            set_part(host, object, BipedPart::AIRBORNE_TICKS, count_up(n) as i8);
+            result = true;
+        } else {
+            set_part(host, object, BipedPart::AIRBORNE_TICKS, 0);
+        }
+        if (part(host, object, BipedPart::FLAGS) >> 1) & 1 != 0 {
+            let n = part(host, object, BipedPart::FALL_TICKS);
+            set_part(host, object, BipedPart::FALL_TICKS, count_up(n));
+            result = true;
+        } else {
+            set_part(host, object, BipedPart::FALL_TICKS, 0);
+        }
+
+        host.write16(local(0x7c), 0xffff);
+        host.write16(local(0x7e), 0xffff);
+        let did = host.facing_update(object, record).await;
+        result |= did;
+        let stepped = match registered {
+            Some(model) => super::step_host::run(host, &steps, model, object, datum).await,
+            None => false,
+        };
+        if stepped {
+            result = true;
+        } else {
+            host.movement_input(object, out).await;
+            let body = host.body_addr(object);
+            host.move_vectors(
+                out,
+                at(body, ObjectCore::UP.offset),
+                at(body, ObjectCore::SIZE as u32 + BipedPart::STATE.offset),
+                at(body, ObjectCore::FORWARD.offset),
+            )
+            .await;
+            let did = host.movement_step(object, record, out).await;
+            result |= did;
+        }
+        // A biped the step moved takes none of Halo 2's mode moves.
+        match if stepped { 0 } else { part(host, object, BipedPart::STATE) } {
+            1 => {
+                if post::landing_test(host, object) {
+                    super::airborne::airborne_move(host, object, record).await;
+                } else if part(host, object, BipedPart::LANDING_KIND) != 0xffff {
+                    super::walk::walk_move(host, object, record).await;
+                } else if (part(host, object, BipedPart::FLAGS) >> 1) & 1 != 0 {
+                    state::fall_update(host, object).await;
+                }
+                result = true;
+            }
+            3 => {
+                let did = host.state3_step(object).await;
+                result |= did;
+                let did = super::state3::state3_move(host, object, record, out).await;
+                result |= did;
+            }
+            _ => {}
+        }
+        state::animation_state(host, object).await;
+    }
+
+    look::look_update(host, object).await;
+    if (core(host, object, ObjectCore::DAMAGE_FLAGS) >> 2) & 1 != 0 && core(host, object, LATCH) & 1 != 0 {
+        if host.post_state(object).await {
+            host.wake_for_post(object).await;
+            result = true;
+        } else {
+            let v = part(host, object, BipedPart::FLAGS) & 0xfc;
+            set_part(host, object, BipedPart::FLAGS, v);
+        }
+    } else {
+        let now = host.read32(at(host.read32(points::GAME_TIME.base), 8));
+        set_core(host, object, tail::TICK_STAMP, now);
+        host.wake_for_post(object).await;
+        // The record again: the wake may have changed it, and the host has
+        // read it back.
+        let entity = core(host, object, ObjectCore::ENTITY);
+        result = true;
+        if entity != NONE {
+            host.entity_event(entity, 4).await;
+        }
+    }
+
+    let did = actions::actions_update(host, object).await;
+    let animated = host.unit_animation(object, record).await;
+    result | did | animated
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::fake::{Fake, block_on};
+    use super::*;
+    use crate::movement::MovementModel;
+    use sim_tags::formats::TagFormat;
+
+    fn biped() -> (Fake, u32) {
+        let mut f = Fake::default();
+        let o = f.biped();
+        set_core(&mut f, o, ObjectCore::PHYSICS, 5);
+        // The animation state's two names, which the block's name (zero)
+        // does not match.
+        f.put(state::STATE_NAME_A, 0x111);
+        f.put(state::STATE_NAME_B, 0x222);
+        (f, o)
+    }
+
+    #[test]
+    fn a_biped_without_a_component_answers_false_and_calls_nothing() {
+        let (mut f, o) = biped();
+        set_core(&mut f, o, ObjectCore::PHYSICS, NONE);
+        assert!(!block_on(update(&mut f, o)));
+        assert!(f.log.is_empty());
+        assert_eq!(f.frames, 0, "no frame is taken");
+    }
+
+    #[test]
+    fn an_unparented_biped_runs_the_movement_steps_in_order_and_answers_true_when_woken() {
+        let (mut f, o) = biped();
+        assert!(block_on(update(&mut f, o)));
+        let calls: Vec<&str> = f.log.iter().map(|l| l.split('(').next().unwrap()).collect();
+        assert_eq!(
+            calls,
+            [
+                "normalize",
+                "facing_update",
+                "movement_input",
+                "move_vectors",
+                "movement_step",
+                "wake_for_post",
+                "entity_event",
+                "unit_animation",
+            ]
+        );
+        assert_eq!(core(&f, o, tail::TICK_STAMP), 0, "the tick is stored");
+        assert_eq!(f.read16(0x7000_0000 + 0x6c), 0xffff, "the frame's two none words (S+7c)");
+    }
+
+    #[test]
+    fn a_halo_2_biped_takes_no_halo_1_branch() {
+        let (mut f, o) = biped();
+        assert!(block_on(update(&mut f, o)));
+        assert!(f.log.iter().all(|l| !l.starts_with("h1_step")));
+    }
+
+    #[test]
+    fn a_marked_biped_runs_the_halo_1_step_and_nothing_of_halo_2s() {
+        let (mut f, o) = biped();
+        // The definition (tag data 0 in the fake) carries the mark.
+        f.put(crate::h1::MARK_AT, u32::from_le_bytes(*b"H1MV"));
+        f.put(crate::h1::ID_AT, 0xe001_0042);
+        f.h1 = Some(crate::h1::Step::Ran);
+        f.model = MovementModel::Halo1;
+        assert!(block_on(update(&mut f, o)));
+        assert_eq!(f.log, [format!("h1_step({o:#x}, 0xe0010042)")]);
+        assert_eq!(f.frames, 0, "no frame is taken");
+    }
+
+    #[test]
+    fn a_marked_biped_runs_halo_2s_update_unless_the_model_is_halo_1() {
+        for model in [MovementModel::Halo2, MovementModel::Halo3] {
+            let (mut f, o) = biped();
+            f.put(crate::h1::MARK_AT, u32::from_le_bytes(*b"H1MV"));
+            f.put(crate::h1::ID_AT, 0xe001_0042);
+            f.h1 = Some(crate::h1::Step::Ran);
+            f.model = model;
+            assert!(block_on(update(&mut f, o)));
+            assert!(f.log.iter().all(|l| !l.starts_with("h1_step")), "{model}");
+        }
+    }
+
+    /// The calls and the memory of one update of a Halo 2 biped.
+    fn run_unmarked(model: MovementModel, format: TagFormat) -> (Vec<String>, Vec<(u32, u8)>) {
+        let (mut f, o) = biped();
+        f.model = model;
+        f.format = format;
+        assert!(block_on(update(&mut f, o)));
+        let mut mem: Vec<(u32, u8)> = f.mem.iter().map(|(a, b)| (*a, *b)).collect();
+        mem.sort_unstable();
+        (f.log, mem)
+    }
+
+    #[test]
+    fn an_unmarked_biped_is_byte_equal_under_every_model() {
+        let base = run_unmarked(MovementModel::Halo2, TagFormat::Halo2);
+        for model in [MovementModel::Halo1, MovementModel::Halo3] {
+            assert_eq!(run_unmarked(model, TagFormat::Halo2), base, "{model}");
+        }
+    }
+
+    #[test]
+    fn a_halo_3_biped_runs_the_halo_3_step_only_under_halo_3() {
+        let (mut f, o) = biped();
+        f.model = MovementModel::Halo3;
+        f.format = TagFormat::Halo3;
+        f.registered = Some(crate::steps::Step::Ran);
+        assert!(block_on(update(&mut f, o)));
+        assert_eq!(*f.step_log.lock().unwrap(), [format!("step({o:#x})")]);
+        let calls: Vec<&str> = f.log.iter().map(|l| l.split('(').next().unwrap()).collect();
+        assert!(calls.contains(&"facing_update"), "Halo 2's facing still runs");
+        assert!(calls.contains(&"unit_animation"), "and its animation");
+        for moved in ["movement_input", "move_vectors", "movement_step"] {
+            assert!(!calls.contains(&moved), "Halo 2's {moved} does not run for a biped the step moves");
+        }
+        for model in [MovementModel::Halo1, MovementModel::Halo2] {
+            let (mut f, o) = biped();
+            f.model = model;
+            f.format = TagFormat::Halo3;
+            f.registered = Some(crate::steps::Step::Ran);
+            assert!(block_on(update(&mut f, o)));
+            assert!(f.step_log.lock().unwrap().is_empty(), "{model}");
+        }
+    }
+
+    #[test]
+    fn a_biped_lacking_the_models_data_is_a_gap_listed_once_and_runs_halo_2s_update() {
+        let base = run_unmarked(MovementModel::Halo2, TagFormat::Halo2);
+        let mut datum = 0;
+        for _ in 0..2 {
+            let (mut f, o) = biped();
+            f.model = MovementModel::Halo3;
+            assert!(block_on(update(&mut f, o)));
+            assert_eq!(f.log, base.0, "Halo 2's update ran");
+            datum = core(&f, o, ObjectCore::DEFINITION).raw();
+        }
+        let listed = crate::movement::gaps()
+            .into_iter()
+            .filter(|g| g.definition == datum && g.model == MovementModel::Halo3 && g.kind == Kind::Biped)
+            .count();
+        assert_eq!(listed, 1, "once per definition");
+    }
+
+    #[test]
+    fn state_1_with_nothing_to_do_still_answers_true() {
+        let (mut f, o) = biped();
+        set_part(&mut f, o, BipedPart::STATE, 1);
+        set_part(&mut f, o, BipedPart::FLAGS, 0);
+        set_part(&mut f, o, BipedPart::LANDING_KIND, 0xffff);
+        assert!(block_on(update(&mut f, o)));
+        let calls: Vec<&str> = f.log.iter().map(|l| l.split('(').next().unwrap()).collect();
+        assert!(!calls.contains(&"airborne_move") && !calls.contains(&"fall_impact"));
+    }
+
+    #[test]
+    fn the_counters_count_up_while_their_flag_is_set_and_clear_otherwise() {
+        let (mut f, o) = biped();
+        set_part(&mut f, o, BipedPart::FLAGS, 1);
+        set_part(&mut f, o, BipedPart::AIRBORNE_TICKS, 5);
+        set_part(&mut f, o, BipedPart::FALL_TICKS, 9);
+        block_on(update(&mut f, o));
+        assert_eq!(part(&f, o, BipedPart::AIRBORNE_TICKS), 6);
+        assert_eq!(part(&f, o, BipedPart::FALL_TICKS), 0, "flag bit 1 is clear");
+        // A counter at 7f stays.
+        set_part(&mut f, o, BipedPart::AIRBORNE_TICKS, 0x7f);
+        block_on(update(&mut f, o));
+        assert_eq!(part(&f, o, BipedPart::AIRBORNE_TICKS), 0x7f);
+    }
+
+    #[test]
+    fn under_a_biped_parent_the_records_second_word_follows_the_parents_flag() {
+        let (mut f, o) = biped();
+        let carried = f.biped();
+        set_core(&mut f, o, ObjectCore::PARENT, guest_layout::Datum(carried));
+        f.put(PARENT_AND, 0x10);
+        f.put(PARENT_ADD, 0x2);
+        set_core(&mut f, carried, ObjectCore::DAMAGE_FLAGS, 1 << 2);
+        assert!(block_on(update(&mut f, o)));
+        assert_eq!(f.read32(0x7000_0000 + 8 + 4), 0x12, "the record's second word");
+        assert!(f.log.iter().all(|l| !l.starts_with("normalize")), "a parented biped is not normalised");
+    }
+}

@@ -1,7 +1,7 @@
 //! Halo 3's stun: the biped's own stun task, the movement damping it
-//! gives, and the stun a player's hit adds (docs/rewrites/h3-bipeds.md,
+//! gives, and the stun a player's hit adds (docs/games/h3/bipeds.md,
 //! "Stun, impulse and the lunge"), read from the disassembly
-//! (docs/rewrites/notes/2026-12-06-h3-bipeds-stun-impulse-dash.md).
+//! (docs/games/h3/notes/2026-12-06-h3-bipeds-stun-impulse-dash.md).
 //!
 //! | Piece | Address |
 //! |---|---|

@@ -1,5 +1,5 @@
 //! The hooks and the picker screen of [`crate::campaigns`]
-//! (docs/extensions/h1-runtime/campaign-picker.md "What we do").
+//! (docs/games/h1-runtime/campaign-picker.md "What we do").
 //!
 //! - [`Campaigns`], a feature on the plan: the lists ([`campaigns::extend`])
 //!   before each of their readers we hook runs; the campaign the level
@@ -389,7 +389,7 @@ fn set_stack(c: &Call, n: u32, v: u32) -> bool {
 impl hooks::Feature for Campaigns {
     fn manifest(&self) -> Manifest {
         Manifest::new(campaigns::FEATURE, "More than one campaign in the menus")
-            .doc("docs/extensions/h1-runtime/campaign-picker.md")
+            .doc("docs/games/h1-runtime/campaign-picker.md")
     }
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         b.calls_guest_slice(crate::campaign_menu::options::GUEST_CALLS);

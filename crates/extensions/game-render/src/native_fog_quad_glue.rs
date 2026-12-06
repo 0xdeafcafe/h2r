@@ -2,7 +2,7 @@
 //! quad as a stage in the view's `AfterLights` slot, over the bound view
 //! colour and depth, and the other setup's texture-shader fog (view modes
 //! 1, 4 and 5) over the same targets with the rasterizer's ramp bitmap
-//! (docs/rewrites/native-render/world/native-water-fog.md, "The fog layers").
+//! (docs/engine/native-render/world/native-water-fog.md, "The fog layers").
 
 use std::sync::{Arc, Mutex};
 

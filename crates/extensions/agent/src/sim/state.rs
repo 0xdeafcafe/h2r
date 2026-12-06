@@ -202,7 +202,7 @@ pub const BARREL_USAGE: u32 = 0xa8;
 /// Barrel `+0xa4`: the heat a shot adds to the weapon
 /// (`heat_generated_per_round`; Halo 1's plasma pistol 0.16 on its tap
 /// barrel, 1.0 on its charged one). Barrel `+0xcc..+0xe0` are cached
-/// rates, not heat (docs/tools/h1/objects/objects-build-weapons.md).
+/// rates, not heat (docs/games/h1/objects/objects-build-weapons.md).
 pub const BARREL_HEAT_PER_ROUND: u32 = 0xa4;
 /// The weapon body's heat, 0 to 1: a shot adds its barrel's
 /// [`BARREL_HEAT_PER_ROUND`] here and clamps it (`0x103675..0x1036b4`),

@@ -63,7 +63,7 @@ Most-called named functions (all callers, **Graph**): `UI_ALLOC` `0x1a47fd`
 |---|---|---|
 | `0x00147af1` `ui_render_layers` | Confirmed | Draws several UI object layers via virtual callbacks, screen overlays/fades; called by both world-view and fallback rendering. |
 | `0x001a474c` `ui_memory_initialize` | Confirmed | UI-pool diagnostic at `0x00454a94`; configures shared memory-pool allocator. `0x001a480d` creates UI data arrays. |
-| `0x00149f1e` `OPEN_SCREEN`, `0x0013a532` `HUD_WALK`, `0x00250b1e` `PREGAME_LOBBY_INPUT`, `0x002373be` `SETTING_SET`, `0x0018fb34` `PROFILE_SIGN_IN` | Likely | Named points ([lifted-to-rust-map.md](../../rewrites/sim-bridge/lifted-to-rust-map.md)). |
+| `0x00149f1e` `OPEN_SCREEN`, `0x0013a532` `HUD_WALK`, `0x00250b1e` `PREGAME_LOBBY_INPUT`, `0x002373be` `SETTING_SET`, `0x0018fb34` `PROFILE_SIGN_IN` | Likely | Named points ([lifted-to-rust-map.md](../../engine/sim-bridge/lifted-to-rust-map.md)). |
 | Profile-list constructor `0x00249f0d` | Likely | Diagnostic xref at `0x00459efc`; it is not the entire main-menu constructor. |
 
 For the menu, `wgtz`/`wigl`/`wgit`, `unic`, bitmaps, fonts and scenario

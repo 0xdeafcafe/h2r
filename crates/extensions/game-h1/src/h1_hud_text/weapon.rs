@@ -701,7 +701,7 @@ pub fn register(b: &mut Builder) -> Result<u32, BuildError> {
         move |c| sample(&mut *c.ctx.memory(), rows).map_err(fault),
     );
     // A marked widget's gate, inputs, string, scale and sprite are answered
-    // at the Rust walk's seam (docs/rewrites/native-render/ui/native-hud-overlay.md, "The
+    // at the Rust walk's seam (docs/engine/native-render/ui/native-hud-overlay.md, "The
     // override seam").
     #[cfg(feature = "desktop-runtime")]
     render_bridge::native_hud::seam::register(

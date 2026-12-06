@@ -1,0 +1,248 @@
+# hlmt: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
+# Names and layout from Assembly's retail Halo 3 plugin, proven on retail maps (docs/games/h3/tags.md);
+# made by scripts/h3-plugin-to-def.py. Bytes no field names are raw spans.
+group hlmt 0x188 hlmt
+  0x0 tagref render_model
+  0x10 tagref collision_model
+  0x20 tagref animation
+  0x30 tagref physics_model
+  0x40 f32 disappear_distance
+  0x44 f32 begin_fade_distance
+  0x48 f32 animation_lod_distance
+  0x4c f32 reduce_to_l1
+  0x50 f32 instance_disappear_distance
+  0x54 tagref lod_render_model
+  0x64 block variants 0x38
+    0x0 stringid name
+    0x4 i8 runtime_model_region_0_index
+    0x5 i8 runtime_model_region_1_index
+    0x6 i8 runtime_model_region_2_index
+    0x7 i8 runtime_model_region_3_index
+    0x8 i8 runtime_model_region_4_index
+    0x9 i8 runtime_model_region_5_index
+    0xa i8 runtime_model_region_6_index
+    0xb i8 runtime_model_region_7_index
+    0xc i8 runtime_model_region_8_index
+    0xd i8 runtime_model_region_9_index
+    0xe i8 runtime_model_region_10_index
+    0xf i8 runtime_model_region_11_index
+    0x10 i8 runtime_model_region_12_index
+    0x11 i8 runtime_model_region_13_index
+    0x12 i8 runtime_model_region_14_index
+    0x13 i8 runtime_model_region_15_index
+    0x14 block regions 0x18
+      0x0 stringid region_name
+      0x4 i8 runtime_model_region_index
+      0x5 flags8 runtime_flags 0=bit_0 1=bit_1 2=bit_2 3=bit_3 4=bit_4 5=bit_5 6=bit_6 7=bit_7
+      0x6 i16 parent_variant_index
+      0x8 block permutations 0x24
+        0x0 stringid permutation_name
+        0x4 i8 runtime_model_permutation_index
+        0x5 flags8 flags 0=copy_states_to_all_permutations
+        0x8 f32 probability
+        0xc block states 0x20
+          0x0 stringid permutation_name
+          0x4 i8 runtime_model_permutation_index
+          0x5 flags8 property_flags 0=blurred 1=hella_blurred 2=unshielded 3=battery_depleted
+          0x6 enum16 state 0=default 1=minor_damage 2=medium_damage 3=major_damage 4=destroyed
+          0x8 tagref looping_effect
+          0x18 stringid looping_effect_marker_name
+          0x1c f32 initial_probability
+        0x18 i8 runtime_state_permutation_index_0
+        0x19 i8 runtime_state_permutation_index_1
+        0x1a i8 runtime_state_permutation_index_2
+        0x1b i8 runtime_state_permutation_index_3
+        0x1c i8 runtime_state_permutation_index_4
+      0x14 enum16 sort_order 0=no_sorting 1=f_5_closest 2=f_4 3=f_3 4=f_2 5=f_1 6=f_0_same_as_model 7=f_1_2 8=f_2_2 9=f_3_2 10=f_4_2 11=f_5_farthest
+    0x20 block objects 0x1c
+      0x0 stringid parent_marker
+      0x4 stringid child_marker
+      0x8 stringid child_variant_name
+      0xc tagref child_object
+    0x2c i32 instance_group_index
+  0x70 block instance_groups 0x18
+    0x0 stringid name
+    0x4 enum32 choice 0=choose_one_member 1=choose_all_members
+    0x8 block member_list 0x14
+      0x0 i32 subgroup_index
+      0x4 stringid instance_name
+      0x8 f32 probability
+      0xc flags32 instance_flags_0 0=instance_0 1=instance_1 2=instance_2 3=instance_3 4=instance_4 5=instance_5 6=instance_6 7=instance_7 8=instance_8 9=instance_9 10=instance_10 11=instance_11 12=instance_12 13=instance_13 14=instance_14 15=instance_15 16=instance_16 17=instance_17 18=instance_18 19=instance_19 20=instance_20 21=instance_21 22=instance_22 23=instance_23 24=instance_24 25=instance_25 26=instance_26 27=instance_27 28=instance_28 29=instance_29 30=instance_30 31=instance_31
+      0x10 flags32 instance_flags_1 0=instance_32 1=instance_33 2=instance_34 3=instance_35 4=instance_36 5=instance_37 6=instance_38 7=instance_39 8=instance_40 9=instance_41 10=instance_42 11=instance_43 12=instance_44 13=instance_45 14=instance_46 15=instance_47 16=instance_48 17=instance_49 18=instance_50 19=instance_51 20=instance_52 21=instance_53 22=instance_54 23=instance_55 24=instance_56 25=instance_57 26=instance_58 27=instance_59 28=instance_60 29=instance_61 30=instance_62 31=instance_63
+    0x14 f32 total_probability
+  0x7c block materials 0x14
+    0x0 stringid material_name
+    0x6 i16 damage_section_index
+    0x8 i16 collision_global_material_index
+    0xa i16 damage_global_material_index
+    0xc stringid global_material_name
+    0x10 i16 global_material_index
+  0x88 block new_damage_info 0x100
+    0x0 flags32 flags 0=takes_shield_damage_for_children 1=takes_body_damage_for_children 2=always_shields_friendly_damage 3=passes_area_damage_to_children 4=parent_never_takes_body_damage_for_us 5=only_damaged_by_explosives 6=parent_never_takes_shield_damage_for_us 7=cannot_die_from_damage 8=passes_attached_damage_to_riders 9=shield_depletion_is_permanent 10=shield_depletion_force_hard_ping 11=ai_do_not_damage_without_player 12=health_regrows_while_dead 13=shield_recharge_plays_only_when_empty 14=ignore_force_minimum_transfer
+    0x4 stringid indirect_global_material_name
+    0x8 i16 indirect_damage_section_index
+    0x10 enum8 collision_damage_reporting_type 0=guardians 1=falling_damage 2=generic_collision_damage 3=generic_melee_damage 4=generic_explosion 5=magnum 6=plasma_pistol 7=needler 8=mauler 9=smg 10=plasma_rifle 11=battle_rifle 12=carbine 13=shotgun 14=sniper_rifle 15=beam_rifle 16=assault_rifle 17=spiker 18=fuel_rod_cannon 19=missile_pod 20=rocket_launcher 21=spartan_laser 22=brute_shot 23=flamethrower 24=sentinel_gun 25=energy_sword 26=gravity_hammer 27=frag_grenade 28=plasma_grenade 29=spike_grenade 30=firebomb_grenade 31=flag_melee_damage 32=bomb_melee_damage 33=bomb_explosion_damage 34=ball_melee_damage 35=machinegun_turret 36=plasma_cannon 37=plasma_mortar 38=plasma_turret 39=banshee 40=ghost 41=mongoose 42=scorpion 43=scorpion_gunner 44=spectre 45=spectre_gunner 46=warthog 47=warthog_gunner 48=warthog_gauss_turret 49=wraith 50=wraith_gunner 51=tank 52=chopper 53=hornet 54=mantis 55=prowler 56=sentinel_beam 57=sentinel_rpg 58=teleporter 59=tripmine 60=elephant_turret
+    0x11 enum8 response_damage_reporting_type 0=guardians 1=falling_damage 2=generic_collision_damage 3=generic_melee_damage 4=generic_explosion 5=magnum 6=plasma_pistol 7=needler 8=mauler 9=smg 10=plasma_rifle 11=battle_rifle 12=carbine 13=shotgun 14=sniper_rifle 15=beam_rifle 16=assault_rifle 17=spiker 18=fuel_rod_cannon 19=missile_pod 20=rocket_launcher 21=spartan_laser 22=brute_shot 23=flamethrower 24=sentinel_gun 25=energy_sword 26=gravity_hammer 27=frag_grenade 28=plasma_grenade 29=spike_grenade 30=firebomb_grenade 31=flag_melee_damage 32=bomb_melee_damage 33=bomb_explosion_damage 34=ball_melee_damage 35=machinegun_turret 36=plasma_cannon 37=plasma_mortar 38=plasma_turret 39=banshee 40=ghost 41=mongoose 42=scorpion 43=scorpion_gunner 44=spectre 45=spectre_gunner 46=warthog 47=warthog_gunner 48=warthog_gauss_turret 49=wraith 50=wraith_gunner 51=tank 52=chopper 53=hornet 54=mantis 55=prowler 56=sentinel_beam 57=sentinel_rpg 58=teleporter 59=tripmine 60=elephant_turret
+    0x28 f32 maximum_vitality
+    0x2c f32 minimum_stun_damage
+    0x30 f32 stun_time
+    0x34 f32 recharge_time
+    0x38 f32 recharge_fraction
+    0x7c f32 maximum_shield_vitality
+    0x80 stringid shield_global_material_name
+    0x84 f32 shield_minimum_stun_damage
+    0x88 f32 shield_stun_time
+    0x8c f32 shield_recharge_time
+    0x90 f32 shield_damaged_threshold
+    0x94 tagref shield_damaged_effect
+    0xa4 tagref shield_depleted_effect
+    0xb4 tagref shield_recharging_effect
+    0xc4 block damage_sections 0x44
+      0x0 stringid name
+      0x4 flags32 flags 0=absorbs_body_damage 1=takes_full_damage_when_object_dies 2=cannot_die_with_riders 3=takes_full_damage_when_object_destroyed 4=restored_on_ressurection 5=bit_5 6=bit_6 7=headshotable 8=ignores_shields 9=takes_full_damage_when_shield_depleted
+      0x8 f32 vitality_percentage
+      0xc block instant_responses 0x88
+        0x0 enum16 response_type 0=receives_all_damage 1=receives_area_effect_damage 2=receives_local_damage
+        0x2 enum16 constraint_damage_type 0=none 1=destroy_one_of_group 2=destroy_entire_group 3=loosen_one_of_group 4=loosen_entire_group
+        0x4 stringid constraint_group_name
+        0x8 flags32 flags 0=kills_object 1=inhibits_melee_attack 2=inhibits_weapon_attack 3=inhibits_walking 4=forces_drop_weapon 5=kills_weapon_primary_trigger 6=kills_weapon_secondary_trigger 7=destroys_object 8=damages_weapon_primary_trigger 9=damages_weapon_secondary_trigger 10=light_damage_left_turn 11=major_damage_left_turn 12=light_damage_right_turn 13=major_damage_right_turn 14=light_damage_engine 15=major_damage_engine 16=kills_object_no_player_solo 17=causes_detonation 18=fires_on_creation 19=kills_variant_objects 20=force_unattached_effects 21=fires_under_threshold 22=triggers_special_death 23=only_on_special_death 24=only_not_on_special_death 25=buckles_giants 26=causes_sp_detonation 27=skip_sounds_on_generic_effect 28=kills_giants
+        0xc f32 damage_threshold
+        0x10 tagref generic_transition_effect
+        0x20 tagref specific_transition_effect
+        0x30 tagref transition_damage_effect
+        0x40 stringid region
+        0x44 enum16 new_state 0=default 1=minor_damage 2=medium_damage 3=major_damage 4=destroyed
+        0x46 i16 runtime_region_index
+        0x48 stringid secondary_region
+        0x4c enum16 secondary_new_state 0=default 1=minor_damage 2=medium_damage 3=major_damage 4=destroyed
+        0x4e i16 secondary_runtime_region_index
+        0x50 i16 destroy_instance_group_index
+        0x52 enum16 custom_response_behavior 0=plays_always 1=plays_if_labels_match 2=plays_if_labels_differ 3=plays_on_match_or_empty_label
+        0x54 stringid custom_response_label
+        0x58 stringid effect_marker_name
+        0x5c stringid damage_effect_marker_name
+        0x60 f32 response_delay
+        0x64 tagref delay_effect
+        0x74 stringid delay_effect_marker_name
+        0x78 stringid ejecting_seat_label
+        0x7c f32 skip_fraction
+        0x80 stringid destroyed_child_object_marker_name
+        0x84 f32 total_damage_threshold
+      0x18 u32 null_block_here_1
+      0x1c u32 null_block_here_1_2
+      0x20 u32 null_block_here_1_3
+      0x24 u32 null_block_here_2
+      0x28 u32 null_block_here_2_2
+      0x2c u32 null_block_here_2_3
+      0x30 f32 stun_time
+      0x34 f32 recharge_time
+      0x38 f32 runtime_recharge_velocity
+      0x3c stringid resurrection_restored_region_name
+      0x40 i16 ressurection_restored_region_runtime_index
+    0xd0 block nodes 0x10
+      0x0 i16 runtime_damage_part
+    0xdc i16 shield_global_material_index
+    0xde i16 indirect_global_material_index
+    0xe0 f32 shield_recharge_velocity
+    0xe4 f32 health_recharge_velocity
+    0xe8 block damage_seats 0x20
+      0x0 stringid seat_label
+      0x4 f32 direct_damage_scale
+      0x8 f32 damage_transfer_fall_off_radius
+      0xc f32 maximum_transfer_damage_scale
+      0x10 f32 minimum_transfer_damage_scale
+      0x14 block region_specific_damage 0x2c
+        0x0 stringid damage_region_name
+        0x4 i16 runtime_damage_region_index
+        0x8 f32 minor_direct_damage_scale
+        0xc f32 minor_maximum_transfer_scale
+        0x10 f32 minor_minimum_transfer_scale
+        0x14 f32 medium_direct_damage_scale
+        0x18 f32 medium_maximum_transfer_scale
+        0x1c f32 medium_minimum_transfer_scale
+        0x20 f32 major_direct_damage_scale
+        0x24 f32 major_maximum_transfer_scale
+        0x28 f32 major_minimum_transfer_scale
+    0xf4 block damage_constraints 0x14
+      0x0 stringid physics_model_constraint_name
+      0x4 stringid damage_constraint_name
+      0x8 stringid damage_constraint_group_name
+      0xc f32 group_probability_scale
+      0x10 enum16 constraint_type 0=hinge 1=limited_hinge 2=ragdoll 3=stiff_spring 4=ball_and_socket 5=prismatic
+      0x12 i16 constraint_index
+  0x94 block targets 0x20
+    0x0 stringid marker_name
+    0x4 f32 size
+    0x8 degree cone_angle
+    0xc i16 damage_section_index
+    0xe i16 variant_index
+    0x10 f32 targeting_relevance
+    0x14 f32 area_of_effect_exclusion_radius
+    0x18 flags32 lock_on_flags 0=locked_by_human_tracking 1=locked_by_plasma_tracking 2=headshot 3=vulnerable 4=always_locked_by_plasma_tracking 5=ignored_on_local_physics 6=use_for_network_lead_vector_only
+    0x1c f32 lock_on_distance
+  0xa0 block collision_regions 0x14
+    0x0 stringid name
+    0x4 i8 collision_region_index
+    0x5 i8 physics_region_index
+    0x8 block permutations 0x8
+      0x0 stringid name
+      0x4 flags8 flags 0=cannot_be_chosen_randomly
+      0x5 i8 collision_permutation_index
+      0x6 i8 physics_permutation_index
+  0xac block nodes 0x5c
+    0x0 stringid name
+    0x4 i16 parent_node_index
+    0x6 i16 first_child_node_index
+    0x8 i16 next_sibling_node_index
+    0xc point3 default_translation
+    0x18 vector4 default_rotation
+    0x28 f32 default_inverse_scale
+    0x2c vector3 default_inverse_forward
+    0x38 vector3 default_inverse_left
+    0x44 vector3 default_inverse_up
+    0x50 point3 default_inverse_position
+  0xb8 u32 node_list_checksum
+  0xbc block model_object_data 0x14
+    0x0 enum16 type 0=not_set 1=user_defined 2=auto_generated
+    0x4 point3 offset
+    0x10 f32 radius
+  0xc8 tagref default_dialogue
+  0xd8 tagref default_dialogue_female
+  0xe8 flags32 flags 0=active_camo_always_on 1=active_camo_never 2=has_shield_impact_effect 3=model_use_sky_lighting 4=inconsequential_target 5=model_use_airprobe_lighting
+  0xec stringid default_dialogue_effect
+  0xf0 flags32 render_only_node_flags_1 0=node_0 1=node_1 2=node_2 3=node_3 4=node_4 5=node_5 6=node_6 7=node_7 8=node_8 9=node_9 10=node_10 11=node_11 12=node_12 13=node_13 14=node_14 15=node_15 16=node_16 17=node_17 18=node_18 19=node_19 20=node_20 21=node_21 22=node_22 23=node_23 24=node_24 25=node_25 26=node_26 27=node_27 28=node_28 29=node_29 30=node_30 31=node_31
+  0xf4 flags32 render_only_node_flags_2 0=node_32 1=node_33 2=node_34 3=node_35 4=node_36 5=node_37 6=node_38 7=node_39 8=node_40 9=node_41 10=node_42 11=node_43 12=node_44 13=node_45 14=node_46 15=node_47 16=node_48 17=node_49 18=node_50 19=node_51 20=node_52 21=node_53 22=node_54 23=node_55 24=node_56 25=node_57 26=node_58 27=node_59 28=node_60 29=node_61 30=node_62 31=node_63
+  0xf8 flags32 render_only_node_flags_3 0=node_64 1=node_65 2=node_66 3=node_67 4=node_68 5=node_69 6=node_70 7=node_71 8=node_72 9=node_73 10=node_74 11=node_75 12=node_76 13=node_77 14=node_78 15=node_79 16=node_80 17=node_81 18=node_82 19=node_83 20=node_84 21=node_85 22=node_86 23=node_87 24=node_88 25=node_89 26=node_90 27=node_91 28=node_92 29=node_93 30=node_94 31=node_95
+  0xfc flags32 render_only_node_flags_4 0=node_96 1=node_97 2=node_98 3=node_99 4=node_100 5=node_101 6=node_102 7=node_103 8=node_104 9=node_105 10=node_106 11=node_107 12=node_108 13=node_109 14=node_110 15=node_111 16=node_112 17=node_113 18=node_114 19=node_115 20=node_116 21=node_117 22=node_118 23=node_119 24=node_120 25=node_121 26=node_122 27=node_123 28=node_124 29=node_125 30=node_126 31=node_127
+  0x100 flags32 render_only_node_flags_5 0=node_128 1=node_129 2=node_130 3=node_131 4=node_132 5=node_133 6=node_134 7=node_135 8=node_136 9=node_137 10=node_138 11=node_139 12=node_140 13=node_141 14=node_142 15=node_143 16=node_144 17=node_145 18=node_146 19=node_147 20=node_148 21=node_149 22=node_150 23=node_151 24=node_152 25=node_153 26=node_154 27=node_155 28=node_156 29=node_157 30=node_158 31=node_159
+  0x104 flags32 render_only_node_flags_6 0=node_160 1=node_161 2=node_162 3=node_163 4=node_164 5=node_165 6=node_166 7=node_167 8=node_168 9=node_169 10=node_170 11=node_171 12=node_172 13=node_173 14=node_174 15=node_175 16=node_176 17=node_177 18=node_178 19=node_179 20=node_180 21=node_181 22=node_182 23=node_183 24=node_184 25=node_185 26=node_186 27=node_187 28=node_188 29=node_189 30=node_190 31=node_191
+  0x108 flags32 render_only_node_flags_7 0=node_192 1=node_193 2=node_194 3=node_195 4=node_196 5=node_197 6=node_198 7=node_199 8=node_200 9=node_201 10=node_202 11=node_203 12=node_204 13=node_205 14=node_206 15=node_207 16=node_208 17=node_209 18=node_210 19=node_211 20=node_212 21=node_213 22=node_214 23=node_215 24=node_216 25=node_217 26=node_218 27=node_219 28=node_220 29=node_221 30=node_222 31=node_223
+  0x10c flags32 render_only_node_flags_8 0=node_224 1=node_225 2=node_226 3=node_227 4=node_228 5=node_229 6=node_230 7=node_231 8=node_232 9=node_233 10=node_234 11=node_235 12=node_236 13=node_237 14=node_238 15=node_239 16=node_240 17=node_241 18=node_242 19=node_243 20=node_244 21=node_245 22=node_246 23=node_247 24=node_248 25=node_249 26=node_250 27=node_251 28=node_252 29=node_253 30=node_254 31=node_255
+  0x110 flags32 render_only_section_flags_1 0=section_0 1=section_1 2=section_2 3=section_3 4=section_4 5=section_5 6=section_6 7=section_7 8=section_8 9=section_9 10=section_10 11=section_11 12=section_12 13=section_13 14=section_14 15=section_15 16=section_16 17=section_17 18=section_18 19=section_19 20=section_20 21=section_21 22=section_22 23=section_23 24=section_24 25=section_25 26=section_26 27=section_27 28=section_28 29=section_29 30=section_30 31=section_31
+  0x114 flags32 render_only_section_flags_2 0=section_32 1=section_33 2=section_34 3=section_35 4=section_36 5=section_37 6=section_38 7=section_39 8=section_40 9=section_41 10=section_42 11=section_43 12=section_44 13=section_45 14=section_46 15=section_47 16=section_48 17=section_49 18=section_50 19=section_51 20=section_52 21=section_53 22=section_54 23=section_55 24=section_56 25=section_57 26=section_58 27=section_59 28=section_60 29=section_61 30=section_62 31=section_63
+  0x118 flags32 render_only_section_flags_3 0=section_64 1=section_65 2=section_66 3=section_67 4=section_68 5=section_69 6=section_70 7=section_71 8=section_72 9=section_73 10=section_74 11=section_75 12=section_76 13=section_77 14=section_78 15=section_79 16=section_80 17=section_81 18=section_82 19=section_83 20=section_84 21=section_85 22=section_86 23=section_87 24=section_88 25=section_89 26=section_90 27=section_91 28=section_92 29=section_93 30=section_94 31=section_95
+  0x11c flags32 render_only_section_flags_4 0=section_96 1=section_97 2=section_98 3=section_99 4=section_100 5=section_101 6=section_102 7=section_103 8=section_104 9=section_105 10=section_106 11=section_107 12=section_108 13=section_109 14=section_110 15=section_111 16=section_112 17=section_113 18=section_114 19=section_115 20=section_116 21=section_117 22=section_118 23=section_119 24=section_120 25=section_121 26=section_122 27=section_123 28=section_124 29=section_125 30=section_126 31=section_127
+  0x120 flags32 render_only_section_flags_5 0=section_128 1=section_129 2=section_130 3=section_131 4=section_132 5=section_133 6=section_134 7=section_135 8=section_136 9=section_137 10=section_138 11=section_139 12=section_140 13=section_141 14=section_142 15=section_143 16=section_144 17=section_145 18=section_146 19=section_147 20=section_148 21=section_149 22=section_150 23=section_151 24=section_152 25=section_153 26=section_154 27=section_155 28=section_156 29=section_157 30=section_158 31=section_159
+  0x124 flags32 render_only_section_flags_6 0=section_160 1=section_161 2=section_162 3=section_163 4=section_164 5=section_165 6=section_166 7=section_167 8=section_168 9=section_169 10=section_170 11=section_171 12=section_172 13=section_173 14=section_174 15=section_175 16=section_176 17=section_177 18=section_178 19=section_179 20=section_180 21=section_181 22=section_182 23=section_183 24=section_184 25=section_185 26=section_186 27=section_187 28=section_188 29=section_189 30=section_190 31=section_191
+  0x128 flags32 render_only_section_flags_7 0=section_192 1=section_193 2=section_194 3=section_195 4=section_196 5=section_197 6=section_198 7=section_199 8=section_200 9=section_201 10=section_202 11=section_203 12=section_204 13=section_205 14=section_206 15=section_207 16=section_208 17=section_209 18=section_210 19=section_211 20=section_212 21=section_213 22=section_214 23=section_215 24=section_216 25=section_217 26=section_218 27=section_219 28=section_220 29=section_221 30=section_222 31=section_223
+  0x12c flags32 render_only_section_flags_8 0=section_224 1=section_225 2=section_226 3=section_227 4=section_228 5=section_229 6=section_230 7=section_231 8=section_232 9=section_233 10=section_234 11=section_235 12=section_236 13=section_237 14=section_238 15=section_239 16=section_240 17=section_241 18=section_242 19=section_243 20=section_244 21=section_245 22=section_246 23=section_247 24=section_248 25=section_249 26=section_250 27=section_251 28=section_252 29=section_253 30=section_254 31=section_255
+  0x130 flags32 runtime_flags 0=contains_runtime_nodes
+  0x134 block scenario_load_parameters 0x44
+    0x0 tagref scenario
+    0x10 dataref parameters
+  0x140 enum8 prt_shadow_detail 0=ambient_occlusion_2_bytes_per_vertex 1=linear_8_bytes_per_vertex 2=quadratic_18_bytes_per_vertex
+  0x141 enum8 prt_shadow_bounces 0=f_0_bounces_very_fast_direct_light_only 1=f_1_bounce_slower_pretty_good 2=f_2_bounces_molasses_very_good 3=f_3_bounces_sloth_in_molasses_overkill_really
+  0x144 block shadow_cast_override 0x8
+    0x0 stringid region
+    0x4 stringid shadow_cast_permutation
+  0x150 block shadow_receive_override 0x8
+    0x0 stringid region
+    0x4 enum32 shadow_type 0=prt_shadows_from_all_regions_default_permutations 1=prt_self_shadow_only_no_shadows_from_other_regions 2=no_prt_shadows_at_all_probably_not_useful
+  0x15c block occlusion_spheres 0x14
+    0x0 stringid marker_1_name
+    0x4 i32 marker_1_index
+    0x8 stringid marker_2_name
+    0xc i32 marker_2_index
+    0x10 f32 radius
+  0x168 tagref shield_impact_parameter_override
+  0x178 tagref f_1st_person_shield_impact_parameter_override

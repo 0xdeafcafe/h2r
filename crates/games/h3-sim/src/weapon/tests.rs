@@ -1,5 +1,5 @@
 //! The trigger loop, the charge, the discharge and the heat latch against
-//! hand-worked values (docs/rewrites/notes/2026-12-06-h3-weapons-slice-4.md).
+//! hand-worked values (docs/games/h3/notes/2026-12-06-h3-weapons-slice-4.md).
 //! Each test drives [`trigger::run`] over a [`WeaponDef`] it builds, with a
 //! [`TriggerTick`] of the inputs and barrels, and reads the commands and the
 //! state back. No tag or map is read, but for the tag-reader and the store

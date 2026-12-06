@@ -1,5 +1,5 @@
 //! Screen-space reflections for cube fetches (`PixelOptions::ssr`,
-//! docs/rewrites/native-render/post/graphics-options.md, "Reflections"): the module of a
+//! docs/engine/native-render/post/graphics-options.md, "Reflections"): the module of a
 //! layer-8 style program with and without the bit, and a GPU run of an
 //! invented mirror material over an invented scene.
 

@@ -171,7 +171,7 @@ converted Halo 1 maps are the user, one variant per sandbox.
 manifest, so each has its own `MapId` (`origin` is in no id), and the
 resolver loads the default variant (`h1` if present, else the first). The
 form and the package layout are in
-[multiplayer.md](../../tools/h1/multiplayer/multiplayer.md#converting-a-map-built-h1convertconvert-h2-h1-convert).
+[multiplayer.md](../../games/h1/multiplayer/multiplayer.md#converting-a-map-built-h1_convertconvert-h2-h1-convert).
 No setting picks a variant.
 
 ## 2. Applying layers at load

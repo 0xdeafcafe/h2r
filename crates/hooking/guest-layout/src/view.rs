@@ -189,7 +189,7 @@ macro_rules! record {
             }
         }
     };
-    // The typed form (docs/rewrites/sim-world/sim-world-design.md, "`record!`"): the
+    // The typed form (docs/engine/sim-world/sim-world-design.md, "`record!`"): the
     // record holds its own state, `storage = bytes` as retail-layout
     // bytes, `storage = fields` as Rust fields, with the same accessors
     // either way. `salt_bytes = n` leaves a datum array's salt prefix to
@@ -454,10 +454,10 @@ pub mod objects {
             position @ POSITION: Vec3,
             forward @ FORWARD: Vec3,
             up @ UP: Vec3,
-            /// Body vitality, 0 to 1 (docs/extensions/h1-runtime/health.md: the HUD state
+            /// Body vitality, 0 to 1 (docs/games/h1-runtime/health.md: the HUD state
             /// copies it, regeneration and damage write it).
             health @ HEALTH: f32,
-            /// Shield vitality (docs/extensions/h1-runtime/health.md, the HUD's shield).
+            /// Shield vitality (docs/games/h1-runtime/health.md, the HUD's shield).
             shield @ SHIELD: f32,
             /// Bit 2: body depleted.
             damage_flags @ DAMAGE_FLAGS: u16,

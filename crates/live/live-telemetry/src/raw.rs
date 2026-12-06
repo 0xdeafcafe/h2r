@@ -1,7 +1,7 @@
 //! An object's state as raw guest bytes, for diffing one moment against
 //! another (`world.raw`, docs/extensions/agent/agent-api.md): the object's body, its
 //! physics component, the Havok rigid body (entity) behind it, the body's
-//! motion and the collidable's shape (docs/rewrites/sim-havok/havok-runtime.md).
+//! motion and the collidable's shape (docs/engine/sim-havok/havok-runtime.md).
 //!
 //! Each part is found through the one before it. A part whose pointer is
 //! unset or does not read is left out with the reason, not an error.

@@ -55,7 +55,7 @@ in the `0x2b0000` UI window, owner map L).
 | Havok BSP integration `0x001c2910` | Confirmed | Diagnostic at `0x004558f0` describes building BSP physics; reads active BSP and creates collision representation. |
 | Physics step `0x001c3d30` → `0x00311100` | Confirmed wrapper; likely inner step identity | Called between object phases; reads tick delta and world pointer, manages x87/MXCSR, invokes Havok and collision callbacks. |
 | `0x001c2b10` `HAVOK_CHECKPOINT_BRACKET` | Likely | Brackets the step for saves. |
-| `0x0031c940` `HAVOK_SOLVER`, `0x002eeb40` `HAVOK_CONVEX_PROCESS`, `0x002e0350` `HAVOK_BROADPHASE_BATCH` | Likely | Library stages named by [havok-runtime.md](../../rewrites/sim-havok/havok-runtime.md). |
+| `0x0031c940` `HAVOK_SOLVER`, `0x002eeb40` `HAVOK_CONVEX_PROCESS`, `0x002e0350` `HAVOK_BROADPHASE_BATCH` | Likely | Library stages named by [havok-runtime.md](../../engine/sim-havok/havok-runtime.md). |
 | `0x002ff8b0`, `0x003009e0` MOPP box and ray walks | Likely | Called by collision. |
 
 ## Globals and pools

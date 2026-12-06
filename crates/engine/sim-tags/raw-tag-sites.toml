@@ -1,0 +1,22 @@
+# The ratchet on raw tag reads (docs/engine/sim-tags/tag-store.md, "Ratchet"): the
+# lines per crate under crates/engine/<crate>/src that call `tag_data(`,
+# the helper that returns a tag's address in guest memory for the caller to
+# add an offset to. A read moves to the typed store (`sim_tags::TagStore`)
+# and the number here falls; it never rises. Lower the line when the count
+# drops. A crate not listed has none.
+#
+# engine and sim-objects were raised once (engine 28 to 50, sim-objects 17 to
+# 22) for ports written after the ceilings were set, each a retail routine
+# read by fixed offsets: the hs leaves (`hs_runtime/host/leaves.rs`, 18), the
+# tick poses (`tick_poses.rs`, 4) and the particle walk and marker lookup
+# (1 each) in engine, which has no `sim-tags` dependency and reads through
+# `GuestMemory`; the biped ports in sim-objects, which read through the host
+# trait (tag-store.md, "Migration": the host reads are open). Move them to the
+# store as their fields are named in the definitions; do not raise a line again.
+[sites]
+engine = 50
+native-render = 5
+render-bridge = 18
+scene-extract = 1
+sim-bridge = 4
+sim-objects = 22

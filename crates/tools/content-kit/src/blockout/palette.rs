@@ -20,7 +20,7 @@ use tags::geometry::{RawSource, TagView};
 
 /// A structure BSP's collision materials (`sbsp +0x0c`, stride `0x14`):
 /// the global material index (`i16`, `+0x08`) and the shader's datum
-/// (`+0x10`), as `h1convert::textures` writes them.
+/// (`+0x10`), as `h1_convert::textures` writes them.
 const COLLISION_MATERIALS: usize = 0x0c;
 const COLLISION_MATERIAL: usize = 0x14;
 const GLOBAL_INDEX: usize = 0x08;
@@ -219,7 +219,7 @@ fn collision_materials<R: Read + Seek>(map: &mut Map<R>, bsp: TagId) -> Result<V
 /// collision material names is `Other`.
 pub fn survey<R: Read + Seek>(map: &mut Map<R>, raw: &mut dyn RawSource) -> Result<Vec<Surface>> {
     let meta = tags::object::Metadata::read(map).map_err(|e| anyhow!("tag memory: {e}"))?;
-    let globals = h1convert::materials::global_materials(map, &meta).map_err(|e| anyhow!("{e}"))?;
+    let globals = h1_convert::materials::global_materials(map, &meta).map_err(|e| anyhow!("{e}"))?;
     let mut classes: HashMap<TagId, Class> = HashMap::new();
     for bsp in scenario_bsps(map).map_err(|e| anyhow!("{e}"))? {
         for (shader, global) in collision_materials(map, bsp)? {

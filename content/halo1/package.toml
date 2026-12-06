@@ -27,7 +27,7 @@ source = "kits/campaign-cards.kit.yaml"
 maps = ["mainmenu"]
 
 # The Halo 1 sandbox: its roles and the halo1\ tag paths that fill them
-# (docs/tools/h1/asset-store.md, "The sandbox table"); offered when the
+# (docs/games/h1/asset-store.md, "The sandbox table"); offered when the
 # store has halo1\ tags.
 
 [[item]]
@@ -37,7 +37,7 @@ source = "sandboxes/halo1.sandbox.yaml"
 # Each level's menu picture camera: `h2 h1 cards` builds the level from
 # the tag store and renders it from here at 880x828, into the campaign
 # cards and the multiplayer packages' preview.png
-# (docs/tools/h1/level-cards.md).
+# (docs/games/h1/level-cards.md).
 
 [[item]]
 kind = "card"

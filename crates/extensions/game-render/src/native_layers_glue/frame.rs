@@ -75,7 +75,7 @@ pub(super) fn draw(
         ready
     };
     // The structure's Halo 3 transparent parts join the sorted list
-    // whatever the layer's own (docs/tools/h3/materials.md, "Blend modes").
+    // whatever the layer's own (docs/games/h3/materials.md, "Blend modes").
     let objects = if layer == 15 {
         super::h3::keyed(objects, &ready, &owners, camera.position, camera.forward, token)
     } else {

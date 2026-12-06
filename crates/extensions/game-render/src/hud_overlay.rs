@@ -1,6 +1,6 @@
 //! The overlay's stages: the HUD's and the menus' runs, movies, the
 //! present's blit and the frame tail, each placed at its point in the
-//! frame (docs/rewrites/native-render/post/native-post-hud.md, "The HUD on the overlay") with
+//! frame (docs/engine/native-render/post/native-post-hud.md, "The HUD on the overlay") with
 //! the UI fit the layout rule sets there ([`set_ui_fit`]).
 //!
 //! The overlay's glyphs are every list's to share: [`fonts`] is the disc's fonts

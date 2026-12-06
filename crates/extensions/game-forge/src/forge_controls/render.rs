@@ -1,7 +1,7 @@
 //! The Forge body's park (docs/game/forge-design-slices.md, "The monitor
 //! body"). While the player flies a body, their own biped stays in the
 //! world: undamageable, and left out of the render list by the "not drawn"
-//! exit (skulls_custom's flags, docs/rewrites/engine/occlusion-culling.md, "Where
+//! exit (skulls_custom's flags, docs/engine/engine/occlusion-culling.md, "Where
 //! to skip"). The body is undamageable too. The player's view is their
 //! own: the game draws it from their unit, the body, so this module only
 //! reads it back for the tool (`eye`).

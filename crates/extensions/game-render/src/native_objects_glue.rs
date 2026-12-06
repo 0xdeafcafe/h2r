@@ -321,7 +321,7 @@ impl LayerEntry {
 /// the object, layer and first-person plans check and inherit. There is
 /// no device behind it: the render-state and texture-stage shadows, the
 /// vertex-constant shadow and the device object's stored fields are the
-/// state (docs/rewrites/native-render/objects/native-objects.md, "The entry state"). Each read
+/// state (docs/engine/native-render/objects/native-objects.md, "The entry state"). Each read
 /// is of guest memory; `None` where a word does not read.
 pub(crate) mod device_state {
     use guest_layout::memory::GuestMemory;
@@ -1832,7 +1832,7 @@ fn load_objects(
     let mut marker_variants = HashMap::new();
     // The models of the next definitions are read ahead of their upload,
     // and their program sources parsed on the prewarm's workers meanwhile
-    // (docs/rewrites/native-render/objects/native-objects.md, "Shared
+    // (docs/engine/native-render/objects/native-objects.md, "Shared
     // program resources"). Uploads keep the definitions' order.
     let mut ahead = LoadAhead::new(&device);
     for (n, &definition) in definitions.iter().enumerate() {
@@ -1941,7 +1941,7 @@ fn load_objects(
 }
 
 /// Each definition's model for Vibey's sun tiles
-/// (docs/rewrites/native-render/lighting/vibey-lighting.md, "Sun shadows from objects"): its render
+/// (docs/engine/native-render/lighting/vibey-lighting.md, "Sun shadows from objects"): its render
 /// model with its default variant (`model_load::default_model`), the CPU
 /// mesh the sun's casters are skinned from. Definitions of one render
 /// model that choose the same regions share one model. A definition whose
@@ -2003,7 +2003,7 @@ impl CasterSet {
 use native_render::sun_casters::{AlphaCompare, Cutout, CutoutAddress};
 
 /// Each model-local material's alpha test in the object shadows' caster
-/// pass (docs/rewrites/native-render/lighting/native-shadows.md, "Cutout
+/// pass (docs/engine/native-render/lighting/native-shadows.md, "Cutout
 /// casters"): `None` where the material casts solid. A material whose test
 /// cannot be read is reported once and casts solid.
 fn caster_cutouts(o: &mut Opened, geo: &RenderModelGeometry) -> Vec<Option<Arc<Cutout>>> {
@@ -2030,7 +2030,7 @@ fn caster_cutout(o: &mut Opened, shader: TagId) -> Result<Option<Cutout>, String
 }
 
 /// The alpha test of `shader`'s shadow pass, as the sun's casters draw it
-/// (docs/rewrites/native-render/lighting/native-shadows.md, "Cutout
+/// (docs/engine/native-render/lighting/native-shadows.md, "Cutout
 /// casters"): its layer-10 pass at the first LOD that has one, the model
 /// implementation (1) for an object (`object`), as retail's mask draw
 /// selects it, the structure's (2) otherwise; a structure material with
@@ -2201,7 +2201,7 @@ struct Opened {
     /// A game claimed the level (`crate::live_cubes::claimed`, read when
     /// its load began): its models' layer-3 cube reflections read the live
     /// probe (`EngineStages::live_cubes`,
-    /// docs/rewrites/native-render/h1-live-reflections.md, slice 4).
+    /// docs/engine/native-render/h1-live-reflections.md, slice 4).
     live_cubes: bool,
 }
 
@@ -2568,7 +2568,7 @@ fn load_model_tinted(
             h1_looks.insert(index as u16, look);
             continue;
         }
-        // A stored Halo 3 shader by its group alone (docs/tools/h3/materials.md,
+        // A stored Halo 3 shader by its group alone (docs/games/h3/materials.md,
         // "Object materials"): drawn by its family's object pass, never
         // read as a `shad`.
         if let Some(look) = h3_look(&o.lib, m.shader.id) {
@@ -3234,7 +3234,7 @@ impl native_render::stage::Stage for ObjectsPass {
     ) -> native_render::stage::StageWork {
         // Layer 3's marked cube fetches (a live-cube level's stems,
         // `EngineStages::live_cubes`) read the view's early rows and its
-        // probe (docs/rewrites/native-render/h1-live-reflections.md, slice 4).
+        // probe (docs/engine/native-render/h1-live-reflections.md, slice 4).
         let _rows = (self.slot == ViewSlot::OpaqueBase).then(|| native_render::frame_graph::reflections::bind(t));
         match self.packets(t, request) {
             Ok(draws) => native_render::stage::StageWork::Draws(draws),
@@ -3242,7 +3242,7 @@ impl native_render::stage::Stage for ObjectsPass {
         }
     }
 
-    /// Both eyes in one multiview pass (docs/rewrites/native-render/stereo-single-pass.md)
+    /// Both eyes in one multiview pass (docs/engine/native-render/stereo-single-pass.md)
     /// when every draw reads its eye through the eye block
     /// (`LitObjects::stereo_ready`; the texture accumulation target is a
     /// layered peek the frame graph copies both eyes' into,
@@ -3319,7 +3319,7 @@ impl ObjectsPass {
         native_render::object_tap::set_pass(Some(self.tap_label(false)));
         // The Lighting row's Dynamic value: the world stage of this view
         // wrote the sun's block ahead of its draws, so the objects' lit
-        // passes take the cascades' shadow (docs/rewrites/native-render/lighting/dynamic-lighting.md,
+        // passes take the cascades' shadow (docs/engine/native-render/lighting/dynamic-lighting.md,
         // slice 5). Anywhere else their share is zero: retail's colour.
         lit.set_sun_live(t.lighting == gfx::external::Lighting::Dynamic);
         let draws = lit.draws_with_view(&t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, &view,

@@ -1,6 +1,6 @@
 //! The live-cube seam: which loaded levels' models read the view's live
 //! environment probe where their layer-3 pass fetches a cube
-//! (docs/rewrites/native-render/h1-live-reflections.md, "Stems").
+//! (docs/engine/native-render/h1-live-reflections.md, "Stems").
 //!
 //! A game crate implements [`LiveCubeLevel`] and the app registers it at
 //! startup ([`register`], docs/dev/multi-game.md, "Seams"). The objects'

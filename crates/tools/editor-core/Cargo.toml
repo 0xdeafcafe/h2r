@@ -16,11 +16,11 @@ xbe.workspace = true
 content.workspace = true
 variants = { path = "../../formats/variants" }
 # Halo 1 maps, read-only, and converted packages' manifests read as plain TOML.
-h1map = { path = "../h1map" }
+h1-map = { path = "../../games/h1-map" }
 # Where Halo 1's shader tags name their maps.
 h1-contract.workspace = true
 # Halo 1 base maps and lightmap pages for the viewport.
-h1-assets = { path = "../h1-assets" }
+h1-assets = { path = "../../games/h1-assets" }
 toml = { workspace = true }
 # Tag bundles (src/tag_bundle.rs): the `.h2tag` JSON.
 serde.workspace = true

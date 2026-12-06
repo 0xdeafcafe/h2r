@@ -425,7 +425,7 @@ The audio is separate: the controller's stop (`0x235b82`,
 `sound\ui\main_menu_music\main_menu_music` (track `+0x10`). Retail's
 5.5 s wait covers that 5 s fade; a shorter wait alone would cut the music
 at the map switch. The table is in
-[the menu music fade](../../rewrites/native-render/ui/native-menus-overlay.md#the-menu-music-fade).
+[the menu music fade](../../engine/native-render/ui/native-menus-overlay.md#the-menu-music-fade).
 
 **Change.** `load.fast-fade`, on by default: those four readers take the
 shorter of the scenario's length and 500 ms (`loading_progress::paced`),

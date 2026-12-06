@@ -1,5 +1,5 @@
 //! Rows for `audio.loops` (docs/extensions/agent/agent-api.md), read from the sound
-//! table's loop pool (`Sounds::loops`, docs/rewrites/sim-sound/sound-instances.md).
+//! table's loop pool (`Sounds::loops`, docs/engine/sim-sound/sound-instances.md).
 
 use guest_layout::GuestMemory;
 use serde::Serialize;

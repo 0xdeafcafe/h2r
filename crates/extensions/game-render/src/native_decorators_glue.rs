@@ -1,4 +1,4 @@
-//! The native decorators' host (docs/rewrites/native-render/objects/native-decorators.md, "The
+//! The native decorators' host (docs/engine/native-render/objects/native-decorators.md, "The
 //! glue"): over the native world's load (`native_world_glue`), the
 //! decorator passes read from the map's tags; at layer 3, each material
 //! the open view draws made ready from guest memory; and one external

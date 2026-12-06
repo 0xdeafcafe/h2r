@@ -1,6 +1,6 @@
 [package]
 name = "frame-types"
-description = "The frame types the Direct3D device and FrameScene share: the carried part by slot, the render camera, the view and instance keys; plain data (docs/rewrites/frame-scene/frame-scene.md)"
+description = "The frame types the Direct3D device and FrameScene share: the carried part by slot, the render camera, the view and instance keys; plain data (docs/engine/frame-scene/frame-scene.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

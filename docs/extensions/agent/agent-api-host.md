@@ -58,7 +58,7 @@ h2 agent load.progress
 | `loads` | loads ended since the process started |
 
 The weights and the points where the value moves are in
-[native-map-load.md](../../rewrites/native-render/world/native-map-load.md#progress-off-the-guest-thread).
+[native-map-load.md](../../engine/native-render/world/native-map-load.md#progress-off-the-guest-thread).
 The value is for display only and the game never reads it.
 
 ## Game code: full speed or the slower start

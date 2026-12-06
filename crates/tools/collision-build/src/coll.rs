@@ -13,7 +13,7 @@
 //! **Slots.** A permutation with BSP physics pairs slot `i` with BSP `i`
 //! (collision.md, "BSP physics"). A recompiled BSP's slot gets the box of
 //! its vertices and a MOPP code object keyed by plain surface index, as
-//! `h1objects::coll::{bsp_box, bsp_mopp}` write them; the slot's `+0x30`
+//! `h1_objects::coll::{bsp_box, bsp_mopp}` write them; the slot's `+0x30`
 //! datum is kept.
 //!
 //! **Write.** [`encode_collision`] lays out a whole `coll` payload, every

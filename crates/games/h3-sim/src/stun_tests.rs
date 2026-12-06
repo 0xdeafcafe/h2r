@@ -1,5 +1,5 @@
 //! The stun against hand-worked values of the formulas in
-//! docs/rewrites/notes/2026-12-06-h3-bipeds-stun-impulse-dash.md. Synthetic
+//! docs/games/h3/notes/2026-12-06-h3-bipeds-stun-impulse-dash.md. Synthetic
 //! numbers; no tag or map is read.
 
 use std::sync::Arc;

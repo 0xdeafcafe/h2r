@@ -1,6 +1,6 @@
 //! `sim.arms`: one read of every native-sim shadow and authority arm
 //! (docs/extensions/agent/agent-api.md, "sim.arms"; the gate read of
-//! docs/rewrites/sim-rewrite.md section 3). Wire types only.
+//! docs/engine/sim-rewrite.md section 3). Wire types only.
 
 use serde::{Deserialize, Serialize};
 

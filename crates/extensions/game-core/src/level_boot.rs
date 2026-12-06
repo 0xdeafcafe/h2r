@@ -504,7 +504,7 @@ fn find_store<'a>(levels: &'a [crate::sandbox::StoreLevel], n: &str) -> Option<&
 /// game) is that source's; a bare name that both the disc and the store hold is
 /// an error naming both qualified choices.
 fn choose<'a>(disc: &'a [DiscLevel], data_root: Option<&Path>, name: &str) -> Result<Choice<'a>> {
-    use h1store::key::Game;
+    use h1_store::key::Game;
     let n = name.trim().trim_end_matches(".map");
     let qualified = n.split_once(['/', '\\']).filter(|(source, bare)| {
         !bare.is_empty()
@@ -666,7 +666,7 @@ fn installed_request(data_root: &Path, disc: &Path, name: &str, difficulty: Diff
 /// A level of the store (`<data>/tags/halo1/levels/<stem>.toml`), called
 /// by its stem, its map's name or its scenario's basename: the game opens
 /// `d:\maps\<map>.map` (`halo1_<stem>`, campaign or multiplayer), which the
-/// VFS's level backend builds for the sandbox in force (docs/tools/h1/asset-store.md, "Build on load"). The
+/// VFS's level backend builds for the sandbox in force (docs/games/h1/asset-store.md, "Build on load"). The
 /// campaign and map ids are the options' default, `u32::MAX`.
 pub fn store_request(data_root: &Path, name: &str, difficulty: Difficulty) -> Option<Request> {
     let n = name.trim().trim_end_matches(".map");

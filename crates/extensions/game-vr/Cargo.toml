@@ -14,8 +14,8 @@ agent = { path = "../agent", default-features = false }
 agent-proto = { path = "../agent-proto" }
 anyhow.workspace = true
 audio = { path = "../../platform/audio", default-features = false }
-engine = { path = "../../rewrites/engine", features = ["runtime-glue"] }
-frame-scene = { path = "../../rewrites/frame-scene" }
+engine = { path = "../../engine/engine", features = ["runtime-glue"] }
+frame-scene = { path = "../../engine/frame-scene" }
 frame-types = { path = "../../platform/frame-types" }
 gfx = { path = "../../platform/gfx", default-features = false }
 guest-layout = { path = "../../hooking/guest-layout" }
@@ -26,14 +26,14 @@ live-telemetry = { path = "../../live/live-telemetry" }
 logging.workspace = true
 mem-watch.workspace = true
 map.workspace = true
-native-render = { path = "../../rewrites/native-render", optional = true }
+native-render = { path = "../../engine/native-render", optional = true }
 png = { workspace = true }
-render-bridge = { path = "../../rewrites/render-bridge", default-features = false }
+render-bridge = { path = "../../engine/render-bridge", default-features = false }
 runtime.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde_yaml_ng.workspace = true
-sim-bridge = { path = "../../rewrites/sim-bridge" }
+sim-bridge = { path = "../../engine/sim-bridge" }
 sim-collision = { workspace = true, features = ["runtime-glue"] }
 sim-objects.workspace = true
 xr-projection = { path = "../../platform/xr-projection" }

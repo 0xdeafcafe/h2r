@@ -20,10 +20,10 @@ dev-texture = { path = "../../formats/dev-texture" }
 forge-shapes = { path = "../../formats/forge-shapes" }
 # The lightmap page's Xbox swizzle.
 gfx = { path = "../../platform/gfx" }
-h1-assets = { path = "../h1-assets" }
-h1convert = { path = "../h1convert" }
-h1map = { path = "../h1map" }
-h1objects = { path = "../h1objects" }
+h1-assets = { path = "../../games/h1-assets" }
+h1-convert = { path = "../../games/h1-convert" }
+h1-map = { path = "../../games/h1-map" }
+h1-objects = { path = "../../games/h1-objects" }
 map.workspace = true
 png.workspace = true
 # The structure BSPs' drawn parts, for the block-out palette survey.

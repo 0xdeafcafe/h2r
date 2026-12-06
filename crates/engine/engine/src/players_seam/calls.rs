@@ -1,0 +1,94 @@
+//! The guest functions rows 1 and 18 call, as the callees their `World` rows
+//! declare (docs/engine/sim-world/sim-world.md, "World rows and callouts"). Each is
+//! one callout: the seam scatters the players, the object table and the
+//! stream before it and imports what it writes after it.
+//!
+//! The stateful callees read the players, the objects and the stream. A callee
+//! that can create, delete or change objects (`ALL`) writes the objects
+//! too; the others write the players and the stream only. The network
+//! transport carries an inline message with no object or player reads.
+
+use sim_world::{StoreId as S, StoreSet};
+
+use crate::sim_tick::Callee;
+
+const READS: StoreSet = StoreSet::of(&[S::Players, S::Objects, S::Rng]);
+const PLAYERS: StoreSet = StoreSet::of(&[S::Players, S::Rng]);
+const ALL: StoreSet = StoreSet::of(&[S::Players, S::Objects, S::Rng]);
+
+const fn callee(entry: u32, name: &'static str, writes: StoreSet) -> Callee {
+    Callee { entry, name, reads: READS, writes }
+}
+
+/// Inline, entity-free packets for the two player rows.
+pub const NETWORK_MESSAGE: Callee = Callee {
+    entry: 0x000b_5a70,
+    name: "player_network_message",
+    reads: StoreSet::EMPTY,
+    writes: StoreSet::EMPTY,
+};
+
+// Row 1, `players_before`.
+pub const PROLOGUE: Callee = callee(0x0014_d2a0, "prologue", ALL);
+pub const RESPAWN_A: Callee = callee(0x0014_f0f0, "respawn_a", ALL);
+pub const SPAWN_AT: Callee = callee(0x0014_f2e0, "spawn_at", ALL);
+pub const COOP_WALK: Callee = callee(0x0014_cdd0, "coop_walk", ALL);
+pub const DISPLAY_TEST: Callee = callee(0x0016_3b60, "display_test", PLAYERS);
+pub const REPLY_C: Callee = callee(0x0014_f820, "reply_c", ALL);
+pub const REPLY_D: Callee = callee(0x0015_05f0, "reply_d", ALL);
+pub const LOCAL_MARK: Callee = callee(0x0016_2d00, "local_mark", PLAYERS);
+
+// Row 18, `players_after`.
+pub const CONTROLS: Callee = callee(0x0017_6780, "controls", ALL);
+pub const HOLDS: Callee = callee(0x000c_c460, "holds", PLAYERS);
+pub const EVENT_QUEUE: Callee = callee(0x0019_eb30, "event_queue", ALL);
+pub const REPLY_SEND: Callee = callee(0x000d_7b80, "reply_send", ALL);
+pub const SWITCH: Callee = callee(0x0012_b850, "switch", ALL);
+pub const STEP: Callee = callee(0x0015_08e0, "step", ALL);
+pub const SLOT_STEP: Callee = callee(0x001e_6bd0, "slot_step", ALL);
+
+/// Row 1's callees.
+pub const BEFORE: &[Callee] = &[
+    PROLOGUE,
+    RESPAWN_A,
+    SPAWN_AT,
+    COOP_WALK,
+    DISPLAY_TEST,
+    REPLY_C,
+    REPLY_D,
+    NETWORK_MESSAGE,
+    EVENT_QUEUE,
+    LOCAL_MARK,
+];
+
+/// Row 18's callees.
+pub const AFTER: &[Callee] = &[
+    CONTROLS,
+    HOLDS,
+    NETWORK_MESSAGE,
+    EVENT_QUEUE,
+    REPLY_SEND,
+    SWITCH,
+    STEP,
+    SLOT_STEP,
+];
+
+/// Every guest function the two rows call.
+pub const GUEST_CALLS: &[u32] = &[
+    PROLOGUE.entry,
+    RESPAWN_A.entry,
+    SPAWN_AT.entry,
+    COOP_WALK.entry,
+    DISPLAY_TEST.entry,
+    REPLY_C.entry,
+    REPLY_D.entry,
+    NETWORK_MESSAGE.entry,
+    LOCAL_MARK.entry,
+    CONTROLS.entry,
+    HOLDS.entry,
+    EVENT_QUEUE.entry,
+    REPLY_SEND.entry,
+    SWITCH.entry,
+    STEP.entry,
+    SLOT_STEP.entry,
+];

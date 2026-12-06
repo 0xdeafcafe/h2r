@@ -1,5 +1,5 @@
 //! The light passes' model parts, loaded once per map on a worker
-//! (docs/rewrites/native-render/lighting/native-lights.md, "Gathered groups in the scene"):
+//! (docs/engine/native-render/lighting/native-lights.md, "Gathered groups in the scene"):
 //! every `mode` tag's drawn parts through
 //! [`native_render::light_models::light_model`], with the vertex
 //! programs of the classifications their sections take and the stage

@@ -1,5 +1,5 @@
 //! `render.scene`'s source (docs/extensions/agent/agent-api.md): the frame step's
-//! last sealed `FrameScene` (`render_bridge::scene_step`, docs/rewrites/frame-scene/frame-scene.md),
+//! last sealed `FrameScene` (`render_bridge::scene_step`, docs/engine/frame-scene/frame-scene.md),
 //! summarised per view (with its fog, water and post passes, slice 5),
 //! with the stages its frame queued ([`note_sealed`]) and those that drew
 //! nothing for work they had (`stalled`, `agent_proto::stalled_stages`),
@@ -253,7 +253,7 @@ fn atmosphere() -> Option<agent_proto::SceneAtmosphere> {
     })
 }
 
-/// A late layer's summary (docs/rewrites/frame-scene/frame-scene.md, slice 5).
+/// A late layer's summary (docs/engine/frame-scene/frame-scene.md, slice 5).
 fn late(scene: &FrameScene, layer: &frame_scene::LateLayer) -> SceneLateRecord {
     let c = scene.late_counts(layer);
     SceneLateRecord {

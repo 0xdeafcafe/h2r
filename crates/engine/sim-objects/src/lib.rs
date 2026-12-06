@@ -1,0 +1,107 @@
+//! The object update for the simulation rewrite, phase 3
+//! (docs/engine/sim-objects/sim-rewrite-objects.md; the guest contract is
+//! docs/engine/sim-objects/object-update.md).
+//!
+//! The object table is a Rust pool ([`table::ObjectTable`], held by the
+//! `World`); guest memory is a scatter of it for the guest readers that
+//! remain. This crate reads and writes
+//! it through typed views over `guest_layout`'s layouts and any
+//! [`guest_layout::Mem`], so the same code runs on the runtime's guest
+//! memory (through `engine::sim_objects`, which owns the guest boundary:
+//! bodies, the dispatcher, frames) and on synthetic memory in tests. It
+//! has no `runtime` dependency and keeps no per-object state across a
+//! guest call or a tick.
+#![deny(clippy::disallowed_methods)]
+
+pub mod aim_assist;
+pub mod anim_channels;
+pub mod biped;
+pub mod biped_leaves;
+pub mod body_access;
+pub mod callout;
+pub mod creature;
+pub mod object_core;
+pub mod object_delete;
+pub mod object_walks;
+pub mod damage;
+pub mod damage_steps;
+pub mod damage_update;
+pub mod defs;
+pub mod device;
+pub mod device_slots;
+pub mod events;
+pub mod functions;
+pub mod h1;
+pub mod steps;
+pub mod weapon_steps;
+pub mod grenade_steps;
+pub mod heap;
+pub mod item;
+pub mod kind_part;
+pub mod kinds;
+pub mod light;
+pub mod machine;
+pub mod machine_slots;
+pub mod light_link;
+pub mod lights;
+pub mod mover_record;
+pub mod movement;
+pub mod phase;
+pub mod projectile;
+pub mod projectile_collide;
+pub mod projectile_detonate;
+pub mod projectile_hit;
+pub mod projectile_target;
+pub mod projectile_leaves;
+pub mod projectile_part;
+pub mod projectile_step;
+pub mod projectile_sync;
+pub mod scenery;
+pub mod pool;
+pub mod sse;
+pub mod store;
+pub mod table;
+pub mod trail_spawn;
+pub mod unit;
+pub mod unit_part;
+pub mod unit_update;
+pub mod object_position;
+pub mod vehicle;
+pub mod vehicle_contact_sound;
+pub mod vehicle_effects;
+pub mod vehicle_follow;
+pub mod vehicle_gather;
+pub mod vehicle_leaves;
+pub mod vehicle_physics;
+pub mod vehicle_pose;
+pub mod vehicle_steer;
+pub mod weapon;
+pub mod weapon_fire;
+pub mod x80;
+pub mod x86;
+pub mod xmm;
+pub mod view;
+pub mod wake;
+pub mod wake_table;
+pub mod walk;
+pub mod world_position;
+pub mod writers;
+pub mod unwritten;
+// Slice 4: the bounds arithmetic.
+pub mod bounds;
+
+#[cfg(any(test, feature = "synth"))]
+pub mod synth;
+
+pub use object_core::ObjectCore;
+pub use projectile_part::ProjectilePart;
+pub use unit_part::UnitPart;
+pub use vehicle::VehiclePart;
+pub use defs::{Def, DefTable};
+pub use kinds::biped::BipedPart;
+pub use events::{Damage, Kill, SimEvent};
+pub use heap::BlockPool;
+pub use table::{ImportError, ObjectRecord, ObjectTable, PoolMem, PoolMemMut};
+pub use unwritten::{AnyWritten, ListedPages, Unwritten, WrittenPages};
+pub use lights::{LightRecord, LightTable};
+pub use view::{ObjRef, Objects};

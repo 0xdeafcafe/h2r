@@ -1,7 +1,7 @@
 # Click to edit: one editor for placements, tags and Halo 1 tags
 
 Status: C1, C2 and C3 are implemented. The remaining slices are design.
-Code: C1 lives in studio's `app.rs`, `app/tag_api/chain.rs`, `ui/inspector.rs` and `api/tag_fields.rs`. C2 lives in `app/navigation.rs`, `fields.rs` and `api/nav.rs`. C3 lives in `app/tag_api/uses.rs` (the reverse index, cached in `app/tag_doc.rs` by the document's revision), `app.rs` and `viewport.rs` (`highlight`), `ui/inspector.rs` (the shared count and the Where this is used list) and `api/tag_fields.rs` (`tag.uses`, the chain nodes' counts). The full design changes `crates/apps/studio/src` (`app.rs`, `app/tag_doc.rs`, `fields.rs`, `ui/inspector.rs`, `ui/tags.rs`, `api`), `crates/tools/editor-core`, `crates/tools/scenario-edit`, `crates/tools/h1map`, `crates/tools/h1objects` and `crates/tools/h1convert`; each slice names its files and tests.
+Code: C1 lives in studio's `app.rs`, `app/tag_api/chain.rs`, `ui/inspector.rs` and `api/tag_fields.rs`. C2 lives in `app/navigation.rs`, `fields.rs` and `api/nav.rs`. C3 lives in `app/tag_api/uses.rs` (the reverse index, cached in `app/tag_doc.rs` by the document's revision), `app.rs` and `viewport.rs` (`highlight`), `ui/inspector.rs` (the shared count and the Where this is used list) and `api/tag_fields.rs` (`tag.uses`, the chain nodes' counts). The full design changes `crates/apps/studio/src` (`app.rs`, `app/tag_doc.rs`, `fields.rs`, `ui/inspector.rs`, `ui/tags.rs`, `api`), `crates/tools/editor-core`, `crates/tools/scenario-edit`, `crates/games/h1-map`, `crates/games/h1-objects` and `crates/games/h1-convert`; each slice names its files and tests.
 Switch: none.
 
 The Scenario and Tags tools become one Map tool. Clicking anything in the
@@ -28,8 +28,8 @@ no Halo 2 counterpart is shown as that and never mapped quietly.
 | Adding a tag to a map | Built in the map builder, not in the editor's save: `TagSet::from_map` then `add_tag`; the Halo 1 converter uses it | `crates/formats/map/src/build.rs`, [map-builder.md](../../formats/map/map-builder.md), "Adding tags to a pinned map" |
 | Converted Halo 1 maps opened and edited as Halo 2 maps | Built: a derived package with an `origin` table (`game`, `map`, `sandbox`, `source_sha256`) | `editor_core::packages::halo1_origins`, `Session::open_derived` |
 | Halo 1 disc maps opened read-only: structure, lightmaps, multiplayer placements | Built | `editor_core::halo1` (`H1View`), `editor_core::halo1_art` |
-| Reading Halo 1 tags | Built for the header, index, scenario placements, BSPs, bitmaps and the object groups the converter carries; no writer | `crates/tools/h1map`, `h1objects::h1` |
-| Which built fields came from a Halo 2 role | Built, for the role audit | `h1objects::provenance` |
+| Reading Halo 1 tags | Built for the header, index, scenario placements, BSPs, bitmaps and the object groups the converter carries; no writer | `crates/games/h1-map`, `h1_objects::h1` |
+| Which built fields came from a Halo 2 role | Built, for the role audit | `h1_objects::provenance` |
 
 New here: the unified selection and inspector, the tag chain, navigation,
 "where is this used", one undo timeline, unique copies, the layout
@@ -180,7 +180,7 @@ kept.
 **Provenance.** The converter writes a sidecar into the package,
 `provenance.json`, listing for each built tag its Halo 1 source tags
 (group and name), and for each field a builder notes: the Halo 1 field it
-was computed from, or "role" (a Halo 2 value, as `h1objects::provenance`
+was computed from, or "role" (a Halo 2 value, as `h1_objects::provenance`
 records today), or "default". Builders gain `provenance::note_source`
 beside `note`; a field no builder notes has no entry.
 
@@ -208,7 +208,7 @@ without a word. The override is a file in the data root,
 - **Converted-tag overrides.** An edit made on a built tag: its group
   and name, the field path, the value, and `was` (the converter's value
   when the edit was made). The converter applies them last
-  (`h1convert::overrides::apply`). On a rebuild, an entry whose path does
+  (`h1_convert::overrides::apply`). On a rebuild, an entry whose path does
   not resolve fails the build naming it; an entry whose `was` differs
   from the fresh value is applied and listed in the build report as
   "the conversion changed under this edit", with both values. The editor
@@ -227,7 +227,7 @@ send the changed fields as pokes, and put what cannot be poked under
 Reload.
 
 The Halo 1 sandbox as a layer over every map
-([shared-map.md](../../extensions/h1-runtime/shared-map.md)) is a design. When it is built,
+([shared-map.md](../../games/h1-runtime/shared-map.md)) is a design. When it is built,
 an override names the layer's build as its target the same way, and an
 edit to a layer tag is kept once, not per map.
 
@@ -244,19 +244,19 @@ override file, undone on a document of its own (`doc: "h1"`). The map on
 the disc is never written. The import (`h2 import halo1`) reads the disc and the
 override.
 
-What `h1map` has: the header, the zlib stream inflated once, the tag
+What `h1-map` has: the header, the zlib stream inflated once, the tag
 index and tag array, the scenario's BSP list and multiplayer placements,
 BSP regions and collision, bitmaps (`H1Map`, `scenario`, `bsp`,
-`bitmap`). `h1objects::h1` reads the object groups the converter carries,
+`bitmap`). `h1_objects::h1` reads the object groups the converter carries,
 with hand-written offsets. What is missing:
 
 | Missing | Needed for |
 |---|---|
-| A Halo 1 field registry (`h1map::registry`): each group's root and block layout, fields tiling every byte, named where [objects.md](../../tools/h1/objects/objects.md) and the readers have evidence, typed spans elsewhere | the field panel; walking blocks; `tag.refs` on a Halo 1 tag |
+| A Halo 1 field registry (`h1_map::registry`): each group's root and block layout, fields tiling every byte, named where [objects.md](../../games/h1/objects/objects.md) and the readers have evidence, typed spans elsewhere | the field panel; walking blocks; `tag.refs` on a Halo 1 tag |
 | A patch overlay on `H1Map` (`H1Map::with_patches`): same-length field writes over the decompressed image | Halo 1 source overrides; the converter reading an edited map |
 | A reference walk and reverse index for Halo 1 tags | the chain, "where is this used" |
 | Readers for the model and sky tags (editor.md, "Packages and Halo 1 in the Maps list") | drawing the object clicked on; until then a Halo 1 placement is its glyph |
-| A writer (`h1map::write`): the patched image deflated behind its header, with whatever the header checks | **Save as a Halo 1 map** |
+| A writer (`h1_map::write`): the patched image deflated behind its header, with whatever the header checks | **Save as a Halo 1 map** |
 | Block growth, new tags, new strings | not designed; an edit that needs them is refused with the reason |
 
 **Save as a Halo 1 map** is the last slice and the least needed: nothing
@@ -285,7 +285,7 @@ its id. `doc.save` of a map with unique copies takes the builder path.
 ## Slices
 
 Each ships something the user sees. Lanes write code and tests on
-invented maps (the scenario crate's fixture, `h1map::testing::build`);
+invented maps (the scenario crate's fixture, `h1_map::testing::build`);
 the coordinator runs them.
 
 | Slice | Ships | Acceptance |
@@ -297,10 +297,10 @@ the coordinator runs them.
 | **C5** Click a live object | selection of a mirror object; the Live section; edits through live edit (needs live-mirror M1 and M7) | fake game: picking a live object selects its placement and tag; a projectile selects its `proj` |
 | **C6** Unique copy | `tag_api::unique`; the builder save path; bundle import adding tags | fixture: the placement's chain is new tags, the other placement's is untouched; the saved map reads back with both; undo restores one chain; refused at the tag-memory bound |
 | **H1** Converted tags show their source | `provenance.json` with tag sources; `provenance::note_source` on the first builders (weapons, projectiles); `tag.origin`; the source tag beside the built one | invented Halo 1 map converted: each built tag lists its sources; an unnoted field answers "origin not recorded" |
-| **H2** Halo 1 tags in the inspector | `h1map::registry`; the Halo 1 reference walk; the chain on a Halo 1 map; `h1.list`, `h1.read`, `h1.refs` | the registry tiles every byte of every tag of an invented map; opt-in, of the user's Halo 1 disc |
+| **H2** Halo 1 tags in the inspector | `h1_map::registry`; the Halo 1 reference walk; the chain on a Halo 1 map; `h1.list`, `h1.read`, `h1.refs` | the registry tiles every byte of every tag of an invented map; opt-in, of the user's Halo 1 disc |
 | **H3** Edit Halo 1 tags | `H1Map::with_patches`; the override file; `h1.set`; the converter reading overrides; rebuild, diff, poke | an `h1.set` changes the converted map's field and nothing else; undo removes the entry; the disc file's hash is unchanged |
-| **H4** Edits to converted tags survive a rebuild | converted-tag overrides, `h1convert::overrides::apply`, the `changed` and `unresolved` states, `override.*` | rebuild keeps the edit; a changed converter value is listed with both values; an unresolved path fails the build by name |
-| **H5** Save as a Halo 1 map | `h1map::write` | an unpatched map written and read back equals its source image; a patched one differs in the patched bytes only |
+| **H4** Edits to converted tags survive a rebuild | converted-tag overrides, `h1_convert::overrides::apply`, the `changed` and `unresolved` states, `override.*` | rebuild keeps the edit; a changed converter value is listed with both values; an unresolved path fails the build by name |
+| **H5** Save as a Halo 1 map | `h1_map::write` | an unpatched map written and read back equals its source image; a patched one differs in the patched bytes only |
 
 C1 to C4 need no game. H1 to H4 need no game and no Halo 2 disc in
 their tests.
@@ -328,8 +328,8 @@ their tests.
 - **Code**: `MapEditor` does not add tags, and the builder does
   (editor.md, "Tag bundles"; map-builder.md, "Adding tags to a pinned
   map"). The converter's maps, which add tags this way, load and play
-  ([multiplayer.md](../../tools/h1/multiplayer/multiplayer.md)).
-- **Code**: `h1map` has no writer (`crates/tools/h1map/src/lib.rs`).
+  ([multiplayer.md](../../games/h1/multiplayer/multiplayer.md)).
+- **Code**: `h1-map` has no writer (`crates/games/h1-map/src/lib.rs`).
 - **Design**: the journal undo, the override file and its two kinds, the
   provenance sidecar, the layout.
 - **S**: that a retail map (not a converted one) with added tags loads in
@@ -350,5 +350,5 @@ their tests.
 - [editor.md](editor.md), "Tags" and "The window";
   [scenario-editor.md](../../tools/scenario-edit/scenario-editor.md).
 - [map-builder.md](../../formats/map/map-builder.md): adding tags.
-- [rebuild.md](../../tools/h1/objects/rebuild.md), [objects.md](../../tools/h1/objects/objects.md),
-  [map-format.md](../../tools/h1/assets/map-format.md): the Halo 1 side.
+- [rebuild.md](../../games/h1/objects/rebuild.md), [objects.md](../../games/h1/objects/objects.md),
+  [map-format.md](../../games/h1/assets/map-format.md): the Halo 1 side.

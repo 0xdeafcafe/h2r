@@ -4,7 +4,7 @@ The HUD editor's UI-free logic: a map's `nhdt` HUDs and their widgets, the engin
 
 ## Where it sits
 
-`tools` domain. Depends on `map`, `tags`, `assets`, `font`, `scenario-edit`, `h1map` and `h1-assets`. Used by `studio`.
+`tools` domain. Depends on `map`, `tags`, `assets`, `font`, `scenario-edit`, `h1-map` and `h1-assets`. Used by `studio`.
 
 ## Layout
 
@@ -17,7 +17,7 @@ The HUD editor's UI-free logic: a map's `nhdt` HUDs and their widgets, the engin
 
 ## Features
 
-- `fixture`: fixture helpers that use `h1map` and `h1-assets`.
+- `fixture`: fixture helpers that use `h1-map` and `h1-assets`.
 
 ## Tests
 

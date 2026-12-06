@@ -5,7 +5,7 @@ The superbounce readout, the scripted objective HUD, interfaces, rules, evidence
 ## The superbounce readout
 
 A second HUD on the kit, `superbounce-readout`
-(`crates/rewrites/hud-kit-core/src/views/superbounce_readout.rs`): nine
+(`crates/engine/hud-kit-core/src/views/superbounce_readout.rs`): nine
 charge segments round the motion tracker ("The charge segments"), three
 rows right of them and a fourth over the arming bar,
 three navpoints and the approach guide's five world marks ("The
@@ -140,7 +140,7 @@ segments. With the mode off every element is hidden.
 ### The charge segments
 
 The priming indicator
-(`crates/rewrites/hud-kit-core/src/views/superbounce_segments.rs`): nine
+(`crates/engine/hud-kit-core/src/views/superbounce_segments.rs`): nine
 arcs round the motion tracker's left, bottom and right sides, three a
 side, concentric with its rim (`rects::TRACKER`, (47, 360) to (130, 443),
 83 across) and 4 pixels (`GAP`) clear of it, so they are apart from the
@@ -236,7 +236,7 @@ h2 hud preview superbounce-all --state 24-charge-warning --out DIR
 ### The approach guide
 
 Five world marks of the readout
-(`crates/rewrites/hud-kit-core/src/views/superbounce_guide.rs`) on the
+(`crates/engine/hud-kit-core/src/views/superbounce_guide.rs`) on the
 seam the player is going for and the ground before it, so the line-up
 is read off the geometry. What they mean, the prediction, the depth
 rule and the jump cue are in
@@ -278,7 +278,7 @@ chance field and shows no percentage beside the call.
 
 ## The scripted objective HUD
 
-`crates/rewrites/hud-kit-core/src/views/script_objective.rs` (its elements
+`crates/engine/hud-kit-core/src/views/script_objective.rs` (its elements
 are `content/modes/huds/script-objective.hud.yaml`) shows what a script
 sets with the `hud.objective` capability (`objective(to, text)`,
 `objective_mark(to, zone, kind)`, `meter(to, value, of)`,
@@ -393,7 +393,7 @@ particular:
   scale for `Dim`.
 - That turning the corners at `HUD_SHADER_QUAD` turns the sprite in both
   the D3D path and the native HUD pass
-  (`crates/rewrites/render-bridge/src/native_hud.rs`), and the hook
+  (`crates/engine/render-bridge/src/native_hud.rs`), and the hook
   order against it.
 - Whether `0x0013a532` or the HUD state caps the widget count of one
   `nhdt`.
@@ -500,6 +500,6 @@ Each slice is code and tests only; the coordinator compiles and runs.
 
 - [superbounce.md](../../live/superbounce/superbounce.md), "The superbounce game type": the first user.
 - [hud-editor.md](../hud-edit/hud-editor.md): the `nhdt` format, placement rules and the renderer the preview uses.
-- [health.md](../../extensions/h1-runtime/health.md), [hud.md](../../extensions/h1-runtime/hud.md), [text.md](../h1/campaign/text.md): the Halo 1 HUD, which adds widgets and message text the same way.
+- [health.md](../../games/h1-runtime/health.md), [hud.md](../../games/h1-runtime/hud.md), [text.md](../../games/h1/campaign/text.md): the Halo 1 HUD, which adds widgets and message text the same way.
 - [ui-screens.md](../../extensions/game/ui-screens.md), [ui-builder.md](../../extensions/game/ui-builder.md): the UI kit.
-- [fonts.md](../../formats/font/fonts.md), [button-icons.md](../../platform/input/button-icons.md), [high-resolution.md](../../rewrites/native-render/post/high-resolution.md).
+- [fonts.md](../../formats/font/fonts.md), [button-icons.md](../../platform/input/button-icons.md), [high-resolution.md](../../engine/native-render/post/high-resolution.md).

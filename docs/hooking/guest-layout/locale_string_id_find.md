@@ -1,7 +1,7 @@
 # `locale_string_id_find` (0x1a02d0) and `locale_string_id_exists` (0x1a0310)
 
 Status: Built. Code: `crates/hooking/guest-layout/src/locale.rs`, adapters in
-`crates/hooking/guest-layout/src/abi.rs`. Tests: `crates/rewrites/engine/tests/differential.rs`.
+`crates/hooking/guest-layout/src/abi.rs`. Tests: `crates/engine/engine/tests/differential.rs`.
 Switch: `impl.engine.locale` (on by default;
 [switches.md](../../runtime/switches.md)).
 

@@ -109,7 +109,7 @@ and the object's `+0` is its vtable: CTF and Assault `0x459d18`, Slayer
 `0x45c6d8`, Oddball `0x45c7a8`, KotH `0x45c878`, Juggernaut `0x453d38`,
 Territories `0x45c948`, 51 slots each. Every slot is thiscall (ECX the
 object, stack arguments the callee pops). The slots that make rules
-(**E**, [notes/2026-11-21-engine-vtables.md](../../rewrites/notes/2026-11-21-engine-vtables.md)):
+(**E**, [notes/2026-11-21-engine-vtables.md](../../engine/notes/2026-11-21-engine-vtables.md)):
 
 | Slot | Called from | What it does | Named points |
 |---|---|---|---|
@@ -478,7 +478,7 @@ the script where the replayed engine answers true.
 **State.** The `RULES` record (`sim_world::ext::RULES`) holds
 `RulesExt::encode`, set at the start, written after every run that
 changed it and removed after `GAME_END` and at the next start
-([sim-rewrite.md](../../rewrites/sim-rewrite.md#2-who-owns-state)), so
+([sim-rewrite.md](../../engine/sim-rewrite.md#2-who-owns-state)), so
 checkpoints, snapshots, film keyframes and the sim hash carry it. Before
 each run the record is compared with the bytes last written: a
 checkpoint revert or a snapshot load that changed it resumes the VM from
@@ -1221,7 +1221,7 @@ then placement id.
 **Determinism.** The VM uses integers and fixed point only. Where the
 API must look at floats (a position against a zone), the test runs in
 Rust under the float rules of
-[sim-rewrite.md](../../rewrites/sim-rewrite.md#float-rules-for-every-rust-sim-kernel-enforced-in-sim-core)
+[sim-rewrite.md](../../engine/sim-rewrite.md#float-rules-for-every-rust-sim-kernel-enforced-in-sim-core)
 and the script sees a `bool` or a rounded `fixed`. Random draws come
 from a SplitMix64 generator in `RulesExt`, seeded from the match seed
 and the blob hash; the game's own generator (`[0x4e7408]`) is never
@@ -1898,7 +1898,7 @@ recorded once (seed and per-seat inputs), then run twice from the same
 start: on the lifted engine, and on the script with the lifted engine's
 rule callbacks answered by the script. Because the handlers make their
 calls where the lifted callbacks did, the bar is run parity as in
-[sim-rewrite.md](../../rewrites/sim-rewrite.md#verification-ladder-every-phase-climbs-all-of-it):
+[sim-rewrite.md](../../engine/sim-rewrite.md#verification-ladder-every-phase-climbs-all-of-it):
 with `impl.sim.arena-hash` on, every `state_hashes_v1` row and arena
 block matches and `h2 sim diff` prints nothing, the `RulesExt` record
 left out because the lifted run has none. A port therefore writes its
@@ -2009,7 +2009,7 @@ gets the defaults.
   corner's next hill is worked out at the round's start (an `object
   var`), so an entry costs no loop. Halo 1's race
   track points are dropped at conversion
-  ([multiplayer.md](../../tools/h1/multiplayer/multiplayer.md)); labelled checkpoints
+  ([multiplayer.md](../../games/h1/multiplayer/multiplayer.md)); labelled checkpoints
   would give them a use. So do **Halo 1's per-spawn game
   types**: starting locations carry labels and a script filters on them.
 - **Infection** with a real team switch, and other modes that were

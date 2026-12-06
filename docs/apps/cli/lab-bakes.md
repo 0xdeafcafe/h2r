@@ -7,7 +7,7 @@ Switch: none. Part of [The lab](lab.md).
 `h2 lab bake` bakes lightmap bundles on the lab host into the host Mac's
 own data root, where its `h2 play` reads `<data>/lightmaps`. Bundles are
 derived from the disc and stay on the machine that baked them
-([gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md#install)),
+([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md#install)),
 so the player's Mac bakes its own.
 
 ```sh
@@ -41,7 +41,7 @@ the other `proto::OWN_DATA_ENV` variables of the host's environment, as an
 `--own-data` run does. Every other `H2_*` is dropped and the image's build
 variables are set. The verb boots the game to its files and bakes the maps
 as the game serves them, one BSP at a time, then exits before the game runs
-([gpu-lightmaps.md, "Install"](../../rewrites/native-render/lighting/gpu-lightmaps.md#install)).
+([gpu-lightmaps.md, "Install"](../../engine/native-render/lighting/gpu-lightmaps.md#install)).
 
 ## Rules and limits
 
@@ -69,6 +69,6 @@ wrote, need the lab Mac.
 
 ## Related
 
-- [gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md): the bake, the bundle and who bakes
+- [gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md): the bake, the bundle and who bakes
 - [lab-runs.md](lab-runs.md#playing-on-your-own-data): own-data runs, whose environment a bake keeps
 - [lab-consent.md](lab-consent.md): consent, game opens and memory limits

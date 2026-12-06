@@ -1,5 +1,5 @@
 //! Live instances in the native renderer (docs/apps/studio/blockout.md,
-//! "Into the running game"; docs/rewrites/native-render/objects/native-objects.md,
+//! "Into the running game"; docs/engine/native-render/objects/native-objects.md,
 //! "Live instances"): once a frame the agent's instance set
 //! (`agent::hot::instances::latest`, `world.instance.set`) goes to the
 //! frame graph's bodies stage as one model per light model

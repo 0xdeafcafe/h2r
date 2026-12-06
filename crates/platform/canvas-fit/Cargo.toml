@@ -1,6 +1,6 @@
 [package]
 name = "canvas-fit"
-description = "The one widescreen rule: the lens and the uniform fit of the guest's 640x480 canvas on a window of any shape (docs/rewrites/native-render/post/high-resolution.md)"
+description = "The one widescreen rule: the lens and the uniform fit of the guest's 640x480 canvas on a window of any shape (docs/engine/native-render/post/high-resolution.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

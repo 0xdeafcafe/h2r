@@ -346,7 +346,7 @@ pub(super) const NOT_NEEDED: &[NotNeeded] = &[
     n(
         0x0024d8d3,
         EAX | EDI,
-        "eax: no instruction reads entry eax. The first touch is the call to 0x14ddc0 at 0x24d8eb (live in ecx), which writes al (and the full eax at 0x14ddc7). After that eax is the result of 0x14de70 (0x24d8f4) or is written at 0x24d946/0x24d9e2 before each read; edi: push edi at 0x24d8ea saves it. On a record kind other than 0 or 1 (0x24d972 jne 0x24d9d2), entry edi does reach 0x24da18, which passes it to 0x16a040. 0x16a040 is COLLISION_SEGMENT_QUERY: eax start, ecx end, edx ignore_b, plus 3 stack arguments (guest-layout points.rs:477, docs/rewrites/sim-collision/collision-queries.md:68), so it does not read edi. 0x24da18 itself never reads edi. 0x16a040 has no dump",
+        "eax: no instruction reads entry eax. The first touch is the call to 0x14ddc0 at 0x24d8eb (live in ecx), which writes al (and the full eax at 0x14ddc7). After that eax is the result of 0x14de70 (0x24d8f4) or is written at 0x24d946/0x24d9e2 before each read; edi: push edi at 0x24d8ea saves it. On a record kind other than 0 or 1 (0x24d972 jne 0x24d9d2), entry edi does reach 0x24da18, which passes it to 0x16a040. 0x16a040 is COLLISION_SEGMENT_QUERY: eax start, ecx end, edx ignore_b, plus 3 stack arguments (guest-layout points.rs:477, docs/engine/sim-collision/collision-queries.md:68), so it does not read edi. 0x24da18 itself never reads edi. 0x16a040 has no dump",
     ),
     n(
         0x0024da7d,

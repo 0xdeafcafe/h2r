@@ -11,9 +11,9 @@ render-overrides = ["dep:hot-render"]
 
 [dependencies]
 mem-watch.workspace = true
-render-bridge = { path = "../../rewrites/render-bridge", default-features = false }
-sim-bridge = { path = "../../rewrites/sim-bridge" }
-# The effects phase's counters for sim.arms (docs/rewrites/sim-effects/effects-parts.md).
+render-bridge = { path = "../../engine/render-bridge", default-features = false }
+sim-bridge = { path = "../../engine/sim-bridge" }
+# The effects phase's counters for sim.arms (docs/engine/sim-effects/effects-parts.md).
 sim-effects.workspace = true
 agent-proto = { path = "../agent-proto" }
 forge = { path = "../forge" }
@@ -24,7 +24,7 @@ logging.workspace = true
 serde_json.workspace = true
 runtime.workspace = true
 hooks = { path = "../../hooking/hooks", default-features = false }
-engine = { path = "../../rewrites/engine", features = ["runtime-glue"] }
+engine = { path = "../../engine/engine", features = ["runtime-glue"] }
 # The collision world and its ABI bodies (collision.*, hot collision sync).
 sim-collision = { workspace = true, features = ["runtime-glue"] }
 # Typed guest views (src/sim/state.rs).

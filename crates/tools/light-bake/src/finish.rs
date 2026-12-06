@@ -1,4 +1,4 @@
-//! Step 7 of the bake (docs/rewrites/native-render/lighting/gpu-lightmaps.md,
+//! Step 7 of the bake (docs/engine/native-render/lighting/gpu-lightmaps.md,
 //! "The bake"), on the CPU: a page's accumulated texels made into the
 //! bundle's page.
 //!

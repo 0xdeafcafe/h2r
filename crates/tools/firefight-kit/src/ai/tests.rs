@@ -1,7 +1,7 @@
 use super::*;
 use std::io::Cursor;
 
-use h1campaign::ai::h2::{Area, Character, FiringPosition};
+use h1_campaign::ai::h2::{Area, Character, FiringPosition};
 use map::build::{TagPayload, TagSet};
 use tags::geometry::TagView;
 
@@ -74,7 +74,7 @@ fn kit_map_with(probe: bool, classes: &[&str]) -> Map<Cursor<Vec<u8>>> {
     add(*b"weap", WEAPONS[0]);
     let placed = add(*b"weap", r"invented\sprayer");
     let mut root = Block::zeroed(layout::SCENARIO_MIN);
-    let mut palette = Block::zeroed(h1campaign::scenario::PALETTE);
+    let mut palette = Block::zeroed(h1_campaign::scenario::PALETTE);
     palette.tag_ref(0, placed);
     palette.put_u32(0xc, 37);
     root.block(0x98, 1, palette);
@@ -171,7 +171,7 @@ fn squad_blocks_read_back_through_h1campaign() {
         assert_eq!(squad.initial_weapon, 1);
     }
     let palette = view
-        .block(&bytes, 0x98, h1campaign::scenario::PALETTE)
+        .block(&bytes, 0x98, h1_campaign::scenario::PALETTE)
         .unwrap();
     assert_eq!(palette.len(), 2);
     assert_eq!(
@@ -295,7 +295,7 @@ fn the_probe_recipe_places_one_squad() {
     assert_eq!(hs.script(PROBE_SCRIPT).unwrap().kind(), 0);
     let call = hs.node(hs.script(PROBE_SCRIPT).unwrap().root()).unwrap();
     assert!(!call.atom());
-    assert_eq!(call.opcode(), h1campaign::scripts::aicontrol::AI_PLACE);
+    assert_eq!(call.opcode(), h1_campaign::scripts::aicontrol::AI_PLACE);
     let head = hs.node(hs::Datum(call.data())).unwrap();
     assert_eq!(hs.string(head.string_offset()).unwrap(), "ai_place");
     let actor = hs.node(head.next()).unwrap();

@@ -1,5 +1,5 @@
 //! The water's mirror weighed by the angle it is seen at
-//! (docs/rewrites/native-render/post/graphics-options.md, "Reflections",
+//! (docs/engine/native-render/post/graphics-options.md, "Reflections",
 //! "The ocean's Fresnel"): Reflections Full only.
 //!
 //! [`super::PixelOptions::water_fresnel`] marks the stage whose fetch is

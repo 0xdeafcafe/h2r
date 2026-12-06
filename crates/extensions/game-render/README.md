@@ -24,4 +24,4 @@ The render side of our additions to the game: the glue that hands the guest's fr
 ## Docs
 
 - [crate-structure.md](../../../docs/dev/crate-structure.md)
-- [native-renderer.md](../../../docs/rewrites/native-render/native-renderer.md)
+- [native-renderer.md](../../../docs/engine/native-render/native-renderer.md)

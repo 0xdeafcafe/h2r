@@ -1,5 +1,5 @@
 //! The numbers Halo 3's shield and body maths read, as plain values
-//! (docs/rewrites/h3-bipeds.md, "Data read from Halo 3"): the victim's
+//! (docs/games/h3/bipeds.md, "Data read from Halo 3"): the victim's
 //! damage information (`hlmt` `new_damage_info`), the weapon's damage effect
 //! (`jpt!`) and the `matg` materials and damage table.
 
@@ -122,7 +122,7 @@ impl Info {
 }
 
 /// The weapon's damage effect, Halo 2's `jpt!` fields with Halo 3's numbers
-/// and the extension's `h3_flags` (docs/rewrites/h3-bipeds.md, "The
+/// and the extension's `h3_flags` (docs/games/h3/bipeds.md, "The
 /// extension bytes").
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Effect {

@@ -1,5 +1,5 @@
 //! Where a lit pass dots its bump map with the vertex lighting vector
-//! (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "What layer 3
+//! (docs/engine/native-render/lighting/gpu-lightmaps.md, "What layer 3
 //! draws"): the term the layer-3 arm replaces by `light(n)`.
 //!
 //! A retail world pass lights its bump as a factor on the lightmap colour:

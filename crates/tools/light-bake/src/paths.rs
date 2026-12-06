@@ -1,4 +1,4 @@
-//! Step 5 of the bake (docs/rewrites/native-render/lighting/gpu-lightmaps.md,
+//! Step 5 of the bake (docs/engine/native-render/lighting/gpu-lightmaps.md,
 //! "The bake"): one path a texel a pass, on the CPU.
 //!
 //! A cosine ray leaves a footprint point of the texel. At each of its

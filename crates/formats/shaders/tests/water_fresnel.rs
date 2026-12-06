@@ -1,5 +1,5 @@
 //! The water's mirror weighed by the angle it is seen at
-//! (`PixelOptions::water_fresnel`, docs/rewrites/native-render/post/graphics-options.md,
+//! (`PixelOptions::water_fresnel`, docs/engine/native-render/post/graphics-options.md,
 //! "The ocean's Fresnel"): the module of an ocean-style pass with and
 //! without the bit, and a GPU run of the weight and the blend against
 //! the CPU's.

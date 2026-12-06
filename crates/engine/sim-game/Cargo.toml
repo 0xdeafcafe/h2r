@@ -1,0 +1,20 @@
+[package]
+name = "sim-game"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "The game state's small tick phases as systems over typed World stores (docs/engine/sim-world/sim-world.md)"
+
+[package.metadata.h2]
+status = "in progress"
+doc = ["rewrites/sim-world/sim-world.md", "rewrites/sim-rewrite.md"]
+
+[dependencies]
+# The game limits (`rules::Limits`: players and teams) the game stores are sized by.
+rules.workspace = true
+sim-core.workspace = true
+sim-world.workspace = true
+simd.workspace = true
+
+[lints]
+workspace = true

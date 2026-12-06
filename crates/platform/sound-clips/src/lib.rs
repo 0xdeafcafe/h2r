@@ -1,4 +1,4 @@
-//! The one sound decoder. docs/rewrites/sim-sound/sound-instances.md, "Clip source".
+//! The one sound decoder. docs/engine/sim-sound/sound-instances.md, "Clip source".
 //!
 //! A `snd!` permutation is the concatenation of its chunks' encoded bytes
 //! ([`tags::sound::Gestalt::read_encoded`]). [`decode`] turns them into

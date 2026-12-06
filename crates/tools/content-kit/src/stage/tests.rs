@@ -348,7 +348,7 @@ mod base {
         tags.push(tag(biped.clone(), Region::Metadata, vec![root]));
 
         // The stems and the default bitmaps, each a 16 by 16 image.
-        for stem in [h1convert::shad::TEX_BUMP.stem, h1convert::shad::ILLUM.stem] {
+        for stem in [h1_convert::shad::TEX_BUMP.stem, h1_convert::shad::ILLUM.stem] {
             tags.push(tag(
                 TagKey::new(STEM, stem),
                 Region::Metadata,
@@ -945,10 +945,10 @@ fn the_scenario_names_the_sky() {
 fn a_base_without_the_self_illuminated_stem_is_refused_by_name() {
     let (mut src, base) = base::make();
     src.tags.retain(|t| {
-        !(t.key.group == crate::stage::kit::STEM && t.key.path == h1convert::shad::ILLUM.stem)
+        !(t.key.group == crate::stage::kit::STEM && t.key.path == h1_convert::shad::ILLUM.stem)
     });
     match crate::stage::kit::Facts::read(&mut src, &base.globals) {
-        Err(Error::Base(why)) => assert!(why.contains(h1convert::shad::ILLUM.stem), "{why}"),
+        Err(Error::Base(why)) => assert!(why.contains(h1_convert::shad::ILLUM.stem), "{why}"),
         other => panic!("{other:?}"),
     }
 }

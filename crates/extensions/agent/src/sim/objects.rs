@@ -1,6 +1,6 @@
 //! `sim.objects` (docs/extensions/agent/agent-api.md, "sim"): every live object
 //! through `sim-state`'s typed views, the read side of the object update
-//! rewrite (docs/rewrites/sim-objects/sim-rewrite-objects.md section 8). No offsets
+//! rewrite (docs/engine/sim-objects/sim-rewrite-objects.md section 8). No offsets
 //! here: the views own them.
 
 use agent_proto::sim::objects::{

@@ -9,14 +9,14 @@
 //!   turns a map name into the bytes to serve.
 //! - [`store`]: writing packages and `active.toml` (the editor's side).
 //! - [`campaign_list`]: campaigns past Halo 2's own, as 1.0's campaign level
-//!   list records (docs/extensions/h1-runtime/campaign-picker.md).
+//!   list records (docs/games/h1-runtime/campaign-picker.md).
 //! - [`package`]: Studio's packages: manifest, lock, id and the load order
 //!   (docs/apps/studio/studio-redesign.md).
 //! - [`playlist`]: a hopper fragment, what a `playlist` item holds.
 //! - [`map_pack`]: the Multiplayer Map Pack's maps, which packages can
 //!   take as their base.
 //! - [`lightmap_bundle`]: the `.h2lm` file of our own lighting bake
-//!   (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "The layout").
+//!   (docs/engine/native-render/lighting/gpu-lightmaps.md, "The layout").
 //! - [`lightmap_recipe`]: a `lightmap` item's recipe, resolved over the
 //!   package stack, and the state hash a bundle is named by ("Install").
 //! - [`patch_lvl`] and [`map_list`]: 1.0's multiplayer map list entries,

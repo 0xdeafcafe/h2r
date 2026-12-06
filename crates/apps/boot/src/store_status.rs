@@ -15,7 +15,7 @@ pub use content::store::tags_root as root;
 pub const FIRST_MAPS: [&str; 3] = ["shared", "single_player_shared", "mainmenu"];
 
 /// The store's levels as the VFS's level backend serves them
-/// (docs/tools/h1/asset-store.md, "Build on load"): built for the sandbox
+/// (docs/games/h1/asset-store.md, "Build on load"): built for the sandbox
 /// in force under the set's sandboxes (`packages`' `sandbox` items), with
 /// each served image's entry recorded for the health model and the HUD
 /// (`game::sandbox::record`). `None` when the data root has no store

@@ -1,4 +1,4 @@
-//! More than one campaign in the menus (docs/extensions/h1-runtime/campaign-picker.md).
+//! More than one campaign in the menus (docs/games/h1-runtime/campaign-picker.md).
 //!
 //! 1.0's campaign data is already keyed by a campaign id, but its menus use
 //! campaign 1 only: the level select's list is built for campaign 1
@@ -78,7 +78,7 @@ struct StoreScenario {
 /// The Halo 1 store's campaign levels, by the basename of their own
 /// scenario (the name a manifest lists them by: `a30`).
 fn store_campaign(data_root: &Path) -> BTreeMap<String, StoreScenario> {
-    crate::sandbox::game_levels(data_root, h1store::key::Game::Halo1)
+    crate::sandbox::game_levels(data_root, h1_store::key::Game::Halo1)
         .into_iter()
         .filter(|l| l.kind == crate::level_boot::Kind::Campaign)
         .map(|l| {

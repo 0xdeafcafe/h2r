@@ -1,5 +1,5 @@
 //! The `sandbox` builder and the sandbox table
-//! (docs/tools/h1/asset-store.md, "The sandbox table").
+//! (docs/games/h1/asset-store.md, "The sandbox table").
 //!
 //! A sandbox is one YAML file per game (`<id>.sandbox.yaml`). It is data:
 //! its rows name full tag paths of the store, so no Rust names an item.
@@ -18,7 +18,7 @@
 //! | `materials` | (optionally) the global materials sheet (`matg`) whose elements a build appends to its globals' materials, ported ([`crate::sandbox_globals::append_materials`]) |
 //!
 //! [`Resolved::compose`] builds a sandbox from the parts of several by axis
-//! (docs/tools/h1/asset-store.md, "Mixed sandboxes").
+//! (docs/games/h1/asset-store.md, "Mixed sandboxes").
 //!
 //! Rows are in file order. When two rows of one table name one tag, the
 //! first is that tag's role.
@@ -209,8 +209,8 @@ pub enum CharRow {
     None,
 }
 
-pub use h1convert::camera::CameraHeights;
-pub use h1convert::vitality::Vitality;
+pub use h1_convert::camera::CameraHeights;
+pub use h1_convert::vitality::Vitality;
 
 /// The globals sheet each part of the globals is copied from. A sandbox file
 /// names one sheet for all four parts; a mixed sandbox takes each part from
@@ -293,10 +293,10 @@ pub struct Sandbox {
     pub player_elite: Option<Elite>,
     /// The HUD alarms of the player units (shield and health warning
     /// sounds), multiplayer then campaign: unit HUD sheets (`hudg`,
-    /// `h1objects::globals_sheet`) whose sound cues a build of that mode
+    /// `h1_objects::globals_sheet`) whose sound cues a build of that mode
     /// puts in the level's HUD globals. `None` leaves the level's own.
     pub player_alarms: [Option<TagKey>; 2],
-    /// The globals sheets (`matg`, `h1objects::globals_sheet`) whose global
+    /// The globals sheets (`matg`, `h1_objects::globals_sheet`) whose global
     /// sounds, grenades, multiplayer announcer and falling damage a build
     /// copies over the level's globals, one per part. A part with `None`
     /// leaves the level's own.
@@ -306,7 +306,7 @@ pub struct Sandbox {
     /// score rows, variant name and time left with. `None` leaves the
     /// level's own.
     pub scoreboard: Option<TagKey>,
-    /// The global materials sheet (`matg`, `h1convert::materials::sheet`)
+    /// The global materials sheet (`matg`, `h1_convert::materials::sheet`)
     /// whose elements a build appends to its globals' materials with their
     /// own values (Halo 3's, ported). `None`: a build of a level whose tags
     /// index past Halo 2's materials appends each element's Halo 2 alias.
@@ -573,17 +573,17 @@ impl Sandbox {
 
     /// The store game the tags under this sandbox's prefix come from: `None`
     /// for Halo 2's own (no prefix), Halo 3 for `halo3\`, else Halo 1.
-    pub fn store_game(&self) -> Option<h1store::key::Game> {
+    pub fn store_game(&self) -> Option<h1_store::key::Game> {
         match self.prefix.as_str() {
             "" => None,
-            "halo3\\" => Some(h1store::key::Game::Halo3),
-            _ => Some(h1store::key::Game::Halo1),
+            "halo3\\" => Some(h1_store::key::Game::Halo3),
+            _ => Some(h1_store::key::Game::Halo1),
         }
     }
 
     /// The row a role has here: its own, else its alias's; `None` when the
     /// file has neither (an import names such a role as unmapped,
-    /// docs/tools/h3/scenario.md).
+    /// docs/games/h3/scenario.md).
     pub fn role_row(&self, role: &str) -> Option<&Row> {
         self.roles
             .get(role)
@@ -832,7 +832,7 @@ impl Resolved {
     }
 
     /// The sandbox `mix` is, its axes' rows taken from each axis's sandbox
-    /// (docs/tools/h1/asset-store.md, "Mixed sandboxes"). Its id is the
+    /// (docs/games/h1/asset-store.md, "Mixed sandboxes"). Its id is the
     /// mix's id; a mix whose axes agree is that sandbox itself. The mix is
     /// the level's own (`campaign` already folded in by
     /// [`Mix::for_campaign`] for a campaign level); every axis must name a
@@ -930,7 +930,7 @@ impl Resolved {
     }
 
     /// The store games the sandboxes of `mix` read tags of.
-    pub fn games_of(&self, mix: &Mix) -> Vec<h1store::key::Game> {
+    pub fn games_of(&self, mix: &Mix) -> Vec<h1_store::key::Game> {
         let mut out = Vec::new();
         for (_, id) in mix.axes() {
             if let Some(g) = self.plain(id).and_then(Sandbox::store_game)

@@ -92,7 +92,7 @@ Both panels sit on the same bottom margin; the live panel grows upwards.
   (sealed frames the render thread never took, `timeline::scenes_dropped`,
   plus published frames the window replaced unshown), over 5 s. The game
   never waits for the render thread
-  ([frame-scene.md](../../rewrites/frame-scene/frame-scene.md), section 6).
+  ([frame-scene.md](../../engine/frame-scene/frame-scene.md), section 6).
 - Drawing is host-side only, at present time, over the scaled game image
   (inside any letterbox or pillarbox), never in guest memory. Timing
   numbers refresh every 250 ms and the dimensions update with the

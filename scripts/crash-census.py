@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Crash census: the named crashes a normal game can reach, ranked by how early they fire.
 
-Reruns from source (docs/rewrites/notes/2026-11-30-crash-census.md):
+Reruns from source (docs/engine/notes/2026-11-30-crash-census.md):
 
   python3 scripts/crash-census.py            # markdown report on stdout
   python3 scripts/crash-census.py --json     # the findings as JSON
@@ -10,7 +10,7 @@ Sources (the static part needs only the checkout):
 
   1. hs builtin gaps: the retail evaluators 0x29ed00..0x2ae000 that have no
      `sim_script::natives` body and are not HOOKED
-     (crates/rewrites/engine/src/hs_runtime/builtins.rs). Which of them a map's
+     (crates/engine/engine/src/hs_runtime/builtins.rs). Which of them a map's
      scripts reach needs the disc: `$H2_DISC` (an ISO path with no `github`
      in it is safest for tool sandboxes) and `h2 hs MAP --builtins` per map.
      Without the disc the static part still prints the counts.
@@ -37,7 +37,7 @@ from collections import Counter, defaultdict
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
-RW = os.path.join(REPO, "crates", "rewrites")
+RW = os.path.join(REPO, "crates", "engine")
 BUILTINS = os.path.join(RW, "engine/src/hs_runtime/builtins.rs")
 NATIVES = os.path.join(RW, "sim-script/src/natives")
 LEDGER = os.path.join(RW, "sim-bridge/seam-ledger.toml")
@@ -71,7 +71,7 @@ TIERS = {
 
 
 def git_files():
-    """Every .rs file under a crate's src, relative to crates/rewrites."""
+    """Every .rs file under a crate's src, relative to crates/engine."""
     out = []
     for c in CRATES:
         for d, _dirs, names in os.walk(os.path.join(RW, c, "src")):

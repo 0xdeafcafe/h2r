@@ -1,5 +1,5 @@
 //! The menu pictures' high-resolution substitutes
-//! (docs/extensions/h1-runtime/campaign-picker.md, "Pictures").
+//! (docs/games/h1-runtime/campaign-picker.md, "Pictures").
 //!
 //! The guest's level pictures are 220x207 (the tag, `patch.lvl`, the
 //! widget's draw coordinates). A Halo 1 level's picture is kept at

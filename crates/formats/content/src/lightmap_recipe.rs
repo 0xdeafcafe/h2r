@@ -1,5 +1,5 @@
 //! The lightmap recipe and the state hash a bundle is named by
-//! (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "Install").
+//! (docs/engine/native-render/lighting/gpu-lightmaps.md, "Install").
 //!
 //! A `lightmap` package item names a recipe file,
 //! `lightmaps/<name>.lightmap.yaml`, scoped to maps by its `maps` like any

@@ -1,4 +1,4 @@
-//! The marker lookup at object creation (docs/rewrites/h3-bipeds.md,
+//! The marker lookup at object creation (docs/games/h3/bipeds.md,
 //! "Which objects"): a biped definition whose tag is in Halo 3's format
 //! (`bipd·h3`, `sim_tags::formats`) carries Halo 3's data.
 

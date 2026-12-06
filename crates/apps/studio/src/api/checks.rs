@@ -114,7 +114,7 @@ pub const CHECKS: &[ContentCheck] = &[
         run: super::markers_check::check,
     },
     // Halo 1's nine shader groups: each draws with its family's look, and
-    // the placeholder is a finding (docs/rewrites/native-render/h1-shaders.md).
+    // the placeholder is a finding (docs/engine/native-render/h1-shaders.md).
     ContentCheck {
         area: "shaders",
         name: "shaders.check",

@@ -1,5 +1,5 @@
 # Riverworld's (Valhalla's) level content for Halo 2's engine, read by
-# `h2 import halo3` (docs/tools/h3/scenario.md). Every value here is authored
+# `h2 import halo3` (docs/games/h3/scenario.md). Every value here is authored
 # for the level, not read from the Halo 3 map.
 
 # The retail Halo 2 multiplayer level whose first starting location, netgame
@@ -9,7 +9,7 @@ base = "beavercreek"
 
 # Halo 2 fog, authored. Valhalla's clusters name no atmosphere, so Halo 3
 # draws its surfaces under the first setting (`haze_level`; the sky's parts
-# name their own, docs/tools/h3/objects.md, "The sky's atmosphere"); the
+# name their own, docs/games/h3/objects.md, "The sky's atmosphere"); the
 # level geometry takes this fog instead.
 # An open glacial valley: a thin, cold haze that starts well out and softens
 # the far ridges.
@@ -24,10 +24,10 @@ opaque = 400.0
 fallback_color = [0.62, 0.68, 0.76]
 
 # The repo's volumetric clouds over the valley (a `sky-clouds` document's
-# fields, docs/rewrites/native-render/post/clouds.md, "The content item";
+# fields, docs/engine/native-render/post/clouds.md, "The content item";
 # drawn when the Graphics row Clouds is On), authored. They sit above the
 # sky model's own painted cloud layers, lit by the sun the sky names
-# (docs/tools/h3/dynamic-lighting.md, "The sun"): the import sets
+# (docs/games/h3/dynamic-lighting.md, "The sun"): the import sets
 # `sun_azimuth_deg` and `sun_elevation_deg` from it. Fair-weather cumulus
 # with a few broken decks, well above the valley's ridges.
 [clouds]

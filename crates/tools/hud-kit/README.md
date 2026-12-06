@@ -4,7 +4,7 @@ HUD elements of ours drawn by Halo 2's own HUD: a feature describes its HUD as k
 
 ## Where it sits
 
-`tools` domain. Depends on `hud-kit-core` (the model, the HUDs, the template resolver and the record compiler, shared with the game's runtime), `map`, `tags`, `assets`, `xiso`, `xbe`, `hud-edit`, `scenario-edit`, `h1map` and `h1-assets`. Used by `cli` (`h2 hud`).
+`tools` domain. Depends on `hud-kit-core` (the model, the HUDs, the template resolver and the record compiler, shared with the game's runtime), `map`, `tags`, `assets`, `xiso`, `xbe`, `hud-edit`, `scenario-edit`, `h1-map` and `h1-assets`. Used by `cli` (`h2 hud`).
 
 ## Layout
 

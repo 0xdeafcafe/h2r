@@ -141,7 +141,7 @@ The game's API (`crates/extensions/agent/src/cinematic.rs`,
 
 | Fact | Label | Source |
 |---|---|---|
-| Camera point, flag and title element layouts | **Code** | `hs::cinematic::level`; `h1campaign::scripts::level::h2` writes the same layout |
+| Camera point, flag and title element layouts | **Code** | `hs::cinematic::level`; `h1_campaign::scripts::level::h2` writes the same layout |
 | A thread whose script is not continuous finishes at its root | **Code** | `hs::vm` ([hs_vm.md](../../formats/hs/hs_vm.md)) |
 | A camera point holds no field of view | **Code** | `hs::cinematic::level::CameraPoint` |
 

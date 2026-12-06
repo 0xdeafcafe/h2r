@@ -43,7 +43,7 @@ Five findings carry most of the review.
    first three phases estimate 2.7-3.7 ms of a 14.12 ms tick. Codegen and
    runtime work applies to all guest code at once. Port the sim to own it
    and extend it, on a timetable that speed does not force.
-3. **The hand-lifted ports are a dead end.** `crates/rewrites/engine/src/sim_native`
+3. **The hand-lifted ports are a dead end.** `crates/engine/engine/src/sim_native`
    and `sim_physics` transcribe single functions at register level, flags
    included. All 32 are off by default. They are neither readable Rust nor
    faster than the lifter's output, and the lifted function on the IR
@@ -428,7 +428,7 @@ commits) is another merge hot spot.
 ### 2.5 Central registries and merge cost
 
 31% of commits are merges. The most-changed files are `Cargo.lock` (270),
-`boot/src/lib.rs` (242), `docs/rewrites/native-render/native-renderer.md` (169),
+`boot/src/lib.rs` (242), `docs/engine/native-render/native-renderer.md` (169),
 `cmd-h1/src/h1_import.rs` (145), `engine/src/points.rs` (123),
 `d3d/src/device.rs` (121, and 6,657 lines), `cli/src/main.rs` (111),
 `boot/src/registration.rs` (67). Apart from the two real hot files, these
@@ -468,7 +468,7 @@ default build does not exercise. Three rules:
 There are 9,797 `#[test]` functions and 504 `#[ignore]`. The differential
 suites are good: `crates/recompiler/emit/tests/differential.rs`,
 `crates/recompiler/clif/tests/differential.rs`, `crates/recompiler/lift/tests/oracle.rs`, 14
-`*_differential.rs` files in `crates/rewrites/engine/tests`. Three weaknesses.
+`*_differential.rs` files in `crates/engine/engine/tests`. Three weaknesses.
 
 - **CI runs none of them.** `.github/workflows/ci.yml` runs clippy and
   `cargo test --workspace` with no disc, so the oracle fixtures, the
@@ -531,7 +531,7 @@ Four weaknesses, in order of consequence.
 - **Addresses are not in one table.** Beyond the 331 points there are
   about 6,300 other five-digit-or-longer hex literals in `boot`,
   `feature` and `engine` sources: local constants for globals, field
-  offsets and resume PCs (`crates/rewrites/engine/src/sim_physics/object_update.rs:6-19`
+  offsets and resume PCs (`crates/engine/engine/src/sim_physics/object_update.rs:6-19`
   is typical).
 - **No point is verified against the image.** `ImageAddrs` has `Base` and
   a `Remap` meant for tests and a future title-update map
@@ -554,7 +554,7 @@ Four weaknesses, in order of consequence.
 The sim ports are written against `CpuAbi`: they assign `eax`, push and
 pop the guest stack, compute EFLAGS and re-enter at mid-function resume
 PCs. They are the lifter's output written by hand in Rust.
-[engine/sim-rewrite.md](../rewrites/sim-rewrite.md) already demotes them to
+[engine/sim-rewrite.md](../engine/sim-rewrite.md) already demotes them to
 "reference and test oracles", but the lifted original running on the IR
 interpreter is a cheaper oracle and needs no maintenance. Stop writing
 them, and delete each when its subsystem lands.
@@ -686,7 +686,7 @@ Three structural problems.
   layer it is meant to retire.
 - **It is slower.** The last recorded A/B on 03a has identical frames
   and D3D at 25.6 fps against native at 15.4, with round 4 "pending
-  measurement" (`docs/rewrites/native-render/native-renderer.md:3561-3575`). The cause
+  measurement" (`docs/engine/native-render/native-renderer.md:3561-3575`). The cause
   given is synchronous admissions that make the game thread wait on the
   render thread, and per-pass load and store (73 shadow passes a frame).
   Both follow from being a per-draw tenant. The doc disagrees with itself

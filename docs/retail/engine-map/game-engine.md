@@ -51,7 +51,7 @@ the weak point of this group's count.
 
 | Address / assigned name | Label | Evidence |
 |---|---|---|
-| `0x0015c150` `ENGINE_UPDATE` | Likely | The engine's per-tick update: items, announcer, traits, speeds ([lifted-to-rust-map.md](../../rewrites/sim-bridge/lifted-to-rust-map.md)). |
+| `0x0015c150` `ENGINE_UPDATE` | Likely | The engine's per-tick update: items, announcer, traits, speeds ([lifted-to-rust-map.md](../../engine/sim-bridge/lifted-to-rust-map.md)). |
 | `0x0015b980` `ROUND_END`, `0x0015ce70` `PLAYER_KILLED`, `0x0015aad0` `NETGAME_ITEM_SPAWN` | Likely | Named points. |
 | `0x001970a0` `GAME_MEDAL`, `0x0019eb90` `GAME_EVENT_POST` | Likely | Medals and game events (the event post sits at an unaligned address, so it counts as UI). |
 | `0x001df3e0` skull stock / `0x004f55dc` skull array | Confirmed | `ice_cream_flavor_stock` (`0x2ac230`) passes the index in ESI; sets byte `n` of the 15-byte array once. The array is never cleared. See [skulls.md](../../extensions/game/skulls.md). |

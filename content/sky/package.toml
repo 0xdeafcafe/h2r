@@ -6,7 +6,7 @@ description = "Volumetric cloud layers over the open skies of Halo 2's levels, d
 
 [credit]
 authors = ["Alexander Forbes-Reed"]
-notes = "Tuned by eye per level; an experiment (docs/rewrites/native-render/post/clouds.md)."
+notes = "Tuned by eye per level; an experiment (docs/engine/native-render/post/clouds.md)."
 
 # A map takes the last item whose `maps` name it; a map no item takes draws
 # no clouds. Each file is a `sky-clouds` document

@@ -1,5 +1,5 @@
-//! The `native-post` host (docs/rewrites/native-render/post/native-post-hud.md, stage 5;
-//! docs/rewrites/render-bridge/display.md, "The post and the screen
+//! The `native-post` host (docs/engine/native-render/post/native-post-hud.md, stage 5;
+//! docs/engine/render-bridge/display.md, "The post and the screen
 //! effects"): the glow of the colour pass `0x000214f0` and each screen
 //! effect `0x0002d140`, drawn as native passes on the frame graph's
 //! targets while the calls' guest bodies do not run

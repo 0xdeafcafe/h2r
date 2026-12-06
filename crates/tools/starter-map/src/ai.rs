@@ -4,7 +4,7 @@
 //! that area, and one squad of the character in the zone under the order,
 //! with one starting location.
 //!
-//! The layouts are the ones `h1campaign::ai::h2` reads and writes for
+//! The layouts are the ones `h1_campaign::ai::h2` reads and writes for
 //! converted levels (`scnr +0x160` squads, `+0x168` zones, `+0x178` the
 //! character palette, `+0x240` orders), the values the ones its converter
 //! gives a level with no Halo 1 setting of its own (`ai::convert::Options`'

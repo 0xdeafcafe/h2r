@@ -6705,7 +6705,7 @@ fn variant_export_suggests_the_map_variants_variant_maps_lists() {
 }
 
 /// One Halo 1 level's card rendered from the real tag store
-/// (docs/tools/h1/level-cards.md): `H2_CARD_LEVEL` (default bloodgulch)
+/// (docs/games/h1/level-cards.md): `H2_CARD_LEVEL` (default bloodgulch)
 /// of `<data>/tags`, written to `$TMPDIR/h2-card-<level>.png`. Needs a
 /// GPU and `h2 import halo1` run first, so it is ignored.
 #[test]

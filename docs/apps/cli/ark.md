@@ -108,8 +108,8 @@ change their inputs, and they are keyed.
 | `.iso`, XBE title `4D530064` | `default.xbe` certificate | `Halo2Xbox` | Supported |
 | `.iso`, XBE title `4D530004` | `default.xbe` certificate | `Halo1Xbox` | Supported |
 | `.iso`, `default.xex` | first `/maps/*.map` reads `head`, cache version 11 | `Halo3Xbox` | Supported |
-| folder of `.map`, `daeh` v`7` | cache version (`h1map::PC_RETAIL_VERSION`) | `Halo1Pc` | Supported |
-| folder of `.map`, `daeh` v`0x261` | cache version (`h1map::CE_VERSION`) | `Halo1Ce` | Supported |
+| folder of `.map`, `daeh` v`7` | cache version (`h1_map::PC_RETAIL_VERSION`) | `Halo1Pc` | Supported |
+| folder of `.map`, `daeh` v`0x261` | cache version (`h1_map::CE_VERSION`) | `Halo1Ce` | Supported |
 | folder of `.map`, `daeh` v`8`, build `02.09.27.09809` | `map::build::BUILD_STRING` at `0x120` | `Halo2XboxDlc` | Supported |
 | folder of `.map`, `daeh` v`8`, other build | build string differs | `Halo2Pc` (Vista) | Unsupported |
 
@@ -149,4 +149,4 @@ extract. Tests: `cmd_ark::prompt::tests`.
 
 ## Related
 
-[Halo 1 import](../../tools/h1/assets/map-format.md) · [Halo 2 map header](../../formats/map/map-format.md)
+[Halo 1 import](../../games/h1/assets/map-format.md) · [Halo 2 map header](../../formats/map/map-format.md)

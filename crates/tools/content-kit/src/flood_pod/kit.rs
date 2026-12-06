@@ -16,10 +16,10 @@
 //! **The object is a vehicle**, the class Halo 2's own insertion pod is
 //! (docs/formats/firefight/firefight.md, "The Flood pod"), so the arrival code that
 //! parks, moves and reparks a pod treats ours as it would that one. It is
-//! the stationary kind (`h1objects::rebuild::ROLE_VEHICLE_TYPE`, the
+//! the stationary kind (`h1_objects::rebuild::ROLE_VEHICLE_TYPE`, the
 //! turrets') with no seats, no weapons and no drive, written by the
 //! writer the Halo 1 props seated by scripts go through
-//! (`h1objects::rebuild::vehicle`): nobody rides it, the squad is placed
+//! (`h1_objects::rebuild::vehicle`): nobody rides it, the squad is placed
 //! beside it.
 
 use std::collections::HashMap;
@@ -28,8 +28,8 @@ use std::io::{Read, Seek};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use h1_assets::models::h1 as src;
 use h1_assets::models::mode::{ModelOptions, convert_model, hlmt_nodes};
-use h1convert::shad::{self, Bound, Role};
-use h1objects::rebuild::{self, Predicted, VehicleSpec};
+use h1_convert::shad::{self, Bound, Role};
+use h1_objects::rebuild::{self, Predicted, VehicleSpec};
 use map::build::{TagPayload, TagSet};
 use map::{FourCC, Map, TagId};
 use crate::kit::Shading;
@@ -54,7 +54,7 @@ impl Facts {
         let mut shading = Shading::read_with(map, &meta)?;
         let material = manifest().material();
         let globals =
-            h1convert::materials::global_materials(map, &meta).map_err(|e| anyhow!("{e}"))?;
+            h1_convert::materials::global_materials(map, &meta).map_err(|e| anyhow!("{e}"))?;
         if let Some(index) = globals.iter().position(|g| g == material) {
             shading.material = (material.to_owned(), index as i16);
         }
@@ -163,8 +163,8 @@ pub fn model(source: &Source, mesh: &Mesh) -> Result<src::Model> {
         }],
         // An opaque part: the writer draws a `soso` part opaque.
         shaders: vec![src::ShaderRef {
-            group: h1map::Group::new(b"soso"),
-            tag: h1map::TagId(0),
+            group: h1_map::Group::new(b"soso"),
+            tag: h1_map::TagId(0),
             permutation: 0,
         }],
     })
@@ -275,7 +275,7 @@ pub fn install_from(
             name: manifest().region().to_owned(),
             collision: -1,
             physics: -1,
-            permutations: vec![h1objects::rebuild::Permutation { name: manifest().region().to_owned(), collision: -1, physics: -1, not_random: false }],
+            permutations: vec![h1_objects::rebuild::Permutation { name: manifest().region().to_owned(), collision: -1, physics: -1, not_random: false }],
         }],
         materials: vec![rebuild::ModelMaterial {
             name: shading.material.0.clone(),
@@ -303,7 +303,7 @@ pub fn install_from(
 pub fn vehicle(hlmt: TagId, render: TagId, bitmap: TagId) -> Result<map::build::Block> {
     let bounding = manifest().bounding();
     rebuild::vehicle(&VehicleSpec {
-        object: &h1objects::h1::Object::default(),
+        object: &h1_objects::h1::Object::default(),
         source: &[],
         references: &[],
         bounds: Some((bounding.radius, bounding.offset)),

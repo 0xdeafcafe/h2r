@@ -74,7 +74,7 @@ fn the_classifier_table() {
         ("crates/apps/cli/src/main.rs", Host),
         ("crates/apps/cli/Cargo.toml", Host),
         ("crates/extensions/game-core/build.rs", Host),
-        ("crates/rewrites/hud-kit-core/src/lib.rs", Host),
+        ("crates/engine/hud-kit-core/src/lib.rs", Host),
         ("content/ui/screens/settings.yaml", Host),
         ("content/ui/design.yaml", Host),
         ("Cargo.toml", Host),

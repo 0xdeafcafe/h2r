@@ -144,7 +144,7 @@ impl Cards {
     /// Keep each card at four times its 220x207 for the menu overlay,
     /// under its datum in `table` (`campaign_cards::register_large`): the
     /// level select draws the picture at window resolution
-    /// (docs/extensions/h1-runtime/campaign-picker.md). `mainmenu` is the
+    /// (docs/games/h1-runtime/campaign-picker.md). `mainmenu` is the
     /// disc's, whose template frames the cards.
     pub(crate) fn register_large(&self, mainmenu: &[u8], table: &BTreeMap<String, u32>) {
         match campaign_cards::register_large(mainmenu, &self.cards, table) {

@@ -490,7 +490,7 @@ declares the four UI quality-gate fixtures like every panel
 The World's head has a **Lighting** menu beside the `Preview | Lighting & art
 | Full` switch (`ui::play::lighting_menu`), shown whenever the World draws the
 Game. It lists the game's lighting modes, each with one line
-([graphics options](../../rewrites/native-render/post/graphics-options.md),
+([graphics options](../../engine/native-render/post/graphics-options.md),
 row "Lighting"):
 
 | Choice | Reaches the game as |

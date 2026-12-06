@@ -109,7 +109,7 @@ impl Feature for Playback {
             "h1-recordings",
             "Apply converted campaign recording controls",
         )
-        .doc("docs/tools/h1/campaign/campaign.md")
+        .doc("docs/games/h1/campaign/campaign.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

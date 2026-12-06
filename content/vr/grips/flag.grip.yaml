@@ -1,4 +1,4 @@
-# The flag's grip, measured in the first-person rig (crates/rewrites/native-render/src/hand_pose/defaults.rs).
+# The flag's grip, measured in the first-person rig (crates/engine/native-render/src/hand_pose/defaults.rs).
 # Root-local, world units: the stock centimetres (-2, -3, 52) and no muzzle divided by 304.8.
 format: 1
 weapon: objects\weapons\multiplayer\flag\flag

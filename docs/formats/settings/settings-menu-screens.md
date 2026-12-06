@@ -508,7 +508,7 @@ is copied, and H2V's addresses and structures differ.
   captured projection for its part bounds. A widescreen display can widen
   the horizontal lens after the guest gathers clusters. The extra strip
   can therefore show only geometry the guest submits.
-  [Display aspect and live visibility](../../rewrites/native-render/post/high-resolution.md).
+  [Display aspect and live visibility](../../engine/native-render/post/high-resolution.md).
 - `0x187130` has one caller, the first-person camera callback, which runs
   from `director_update` in the per-frame, variable-`dt` part of the main
   loop ([high-framerate.md](../../extensions/game/high-framerate.md), step 9), not in the 30 Hz
@@ -531,7 +531,7 @@ is copied, and H2V's addresses and structures differ.
   only guest write is the clamp at `0x55e488`. Object setup during the
   guest visibility walk can consume shared animation RNG, so the display
   aspect correction runs after that walk.
-  [Render determinism](../../rewrites/native-render/post/high-resolution.md#determinism).
+  [Render determinism](../../engine/native-render/post/high-resolution.md#determinism).
 
 Only the first-person camera follows the setting; the following camera
 (vehicles; `0x23bd70` stores `[0x54e854]` itself), dead and scripted

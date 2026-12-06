@@ -4,7 +4,7 @@ The offline stage-one Firefight map kit: it builds a Firefight package from the 
 
 ## Where it sits
 
-`tools` domain. Depends on `bots`, `content`, `h1campaign`, `h1convert`, `hs`, `map`, `pathfind`, `scenario-edit` and `tags`.
+`tools` domain. Depends on `bots`, `content`, `h1-campaign`, `h1-convert`, `hs`, `map`, `pathfind`, `scenario-edit` and `tags`.
 
 ## Layout
 

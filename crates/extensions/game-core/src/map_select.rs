@@ -118,12 +118,12 @@ impl Category {
     ];
 
     /// The category of the levels imported from `game`
-    /// (`h1store::key::Game`): one a game the store holds, so a game added
+    /// (`h1_store::key::Game`): one a game the store holds, so a game added
     /// to the store has to name its category here.
-    pub fn of_game(game: h1store::key::Game) -> Category {
+    pub fn of_game(game: h1_store::key::Game) -> Category {
         match game {
-            h1store::key::Game::Halo1 => Category::Halo1,
-            h1store::key::Game::Halo3 => Category::Halo3,
+            h1_store::key::Game::Halo1 => Category::Halo1,
+            h1_store::key::Game::Halo3 => Category::Halo3,
         }
     }
 
@@ -152,7 +152,7 @@ impl Category {
 /// The Map Pack import's offers (docs/formats/content/map-pack.md §5): `…0101` to
 /// `…03ff`.
 pub const MAP_PACK_OFFERS: std::ops::RangeInclusive<u32> = content::map_pack::OFFERS;
-/// Converted Halo 1 maps' names (docs/tools/h1/multiplayer/multiplayer.md "Converting a map").
+/// Converted Halo 1 maps' names (docs/games/h1/multiplayer/multiplayer.md "Converting a map").
 pub const HALO1_PREFIX: &str = "h1_";
 
 /// The category of the map the game loads from `path`, a list slot's path
@@ -162,7 +162,7 @@ pub const HALO1_PREFIX: &str = "h1_";
 /// - `t:\$C\<offer ID>\<map>`, the low half of the offer in the Map Pack's
 ///   range: the Map Pack;
 /// - a new map's offer ([`content::map_list::is_new_map_offer`]) that is a
-///   store level's (`crate::sandbox::level_paths`, docs/tools/h1/asset-store.md):
+///   store level's (`crate::sandbox::level_paths`, docs/games/h1/asset-store.md):
 ///   the category of the game its entry is in ([`Category::of_game`]); or
 ///   whose map is `h1_<map>`: Halo 1;
 /// - any other content: Mods.
@@ -185,7 +185,7 @@ pub fn category_of(path: &str) -> Category {
     // store's first game.
     let store_game = offer.and_then(|o| {
         let level = crate::sandbox::level_paths().level(&crate::new_maps::content_path(o, map))?;
-        Some(h1store::key::split_qualified(&level).map(|(g, _)| g).unwrap_or_default())
+        Some(h1_store::key::split_qualified(&level).map(|(g, _)| g).unwrap_or_default())
     });
     match offer.map(|o| o as u32) {
         Some(low) if MAP_PACK_OFFERS.contains(&low) => Category::MapPack,

@@ -1,12 +1,12 @@
 //! Our campaigns' level pictures in the level select
-//! (docs/extensions/h1-runtime/campaign-picker.md, "Pictures").
+//! (docs/games/h1-runtime/campaign-picker.md, "Pictures").
 //!
 //! The level select draws each level's picture from its record in the
 //! globals' level list (`campaign_list::UI_LEVEL_PICTURE`, a `bitm`
 //! reference). Retail's are mainmenu's `ui\code_global_bitmaps\campaign0`
 //! to `campaign19`, one per list slot (15 used, the last 5 the free slots'
 //! own). A converted level's card is Halo 1's own picture (written at import
-//! as `<data>/campaigns/<key>/cards/<map>.png`, `h1convert::ui`). The
+//! as `<data>/campaigns/<key>/cards/<map>.png`, `h1_convert::ui`). The
 //! campaign picker supplies one additional card per game with art ([`picker`]).
 //!
 //! The VFS serves mainmenu with the cards as new tags ([`add_cards`], which

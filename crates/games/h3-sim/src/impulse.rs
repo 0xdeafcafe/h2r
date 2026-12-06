@@ -1,8 +1,8 @@
-//! The impulse a hit gives (docs/rewrites/h3-bipeds.md, "Stun, impulse and
+//! The impulse a hit gives (docs/games/h3/bipeds.md, "Stun, impulse and
 //! the lunge"): the damage definition's `instantaneous_acceleration`
 //! (`jpt!` `+0x40`) scaled by the victim's acceleration scale, gated, and
 //! queued for the physics, read from the disassembly
-//! (docs/rewrites/notes/2026-12-06-h3-bipeds-stun-impulse-dash.md).
+//! (docs/games/h3/notes/2026-12-06-h3-bipeds-stun-impulse-dash.md).
 //!
 //! | Piece | Address |
 //! |---|---|

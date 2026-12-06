@@ -1,7 +1,7 @@
-//! Halo 3's melee dash, the lunge (docs/rewrites/h3-bipeds.md, "Stun,
+//! Halo 3's melee dash, the lunge (docs/games/h3/bipeds.md, "Stun,
 //! impulse and the lunge"; the owner's pick 6a: Halo 3's own dash, not a
 //! Halo 2 stand-in), read from the disassembly
-//! (docs/rewrites/notes/2026-12-06-h3-bipeds-stun-impulse-dash.md).
+//! (docs/games/h3/notes/2026-12-06-h3-bipeds-stun-impulse-dash.md).
 //!
 //! The dash is physics mode 6 of the character physics: the biped's
 //! velocity is steered at a target biped for a budget of ticks. Ported
@@ -30,7 +30,7 @@ use crate::ground::{DT, Vec3, length, length_squared, normalise};
 
 /// The named gap: the tracker and the steering.
 pub const UNPORTED_STEERING: &str =
-    "the Halo 3 melee dash's target tracker and steering (0x822f4d98, 0x822f5500..0x822f5940) are not ported (docs/rewrites/h3-bipeds.md, slice 10)";
+    "the Halo 3 melee dash's target tracker and steering (0x822f4d98, 0x822f5500..0x822f5940) are not ported (docs/games/h3/bipeds.md, slice 10)";
 
 /// The start velocity is capped to this speed (`0x82026484`).
 pub const START_SPEED: f32 = 1.5;

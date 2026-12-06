@@ -36,7 +36,7 @@ pub(super) struct Section {
     parts: Vec<(u8, u32, u8)>,
     /// The section's parts whose material is a stored Halo 3 shader: they
     /// draw through the family's sky stage (`native_render::h3::objects::
-    /// SkyStage`; docs/tools/h3/objects.md, "The sky"), not layer 15.
+    /// SkyStage`; docs/games/h3/objects.md, "The sky"), not layer 15.
     h3: Vec<u8>,
 }
 
@@ -61,7 +61,7 @@ pub(super) fn unfogged_model_ids(opened: &Opened) -> HashSet<TagId> {
     sky_models(opened).filter(|(tag, _)| halo1_sky(tag.name.as_deref())).map(|(_, mode)| mode).collect()
 }
 
-/// The prefix of every tag imported from Halo 1 (`h1store::key::PREFIX`).
+/// The prefix of every tag imported from Halo 1 (`h1_store::key::PREFIX`).
 const HALO1_PREFIX: &str = "halo1\\";
 
 /// The prefix of every tag imported from Halo 3.
@@ -76,7 +76,7 @@ const HALO3_PREFIX: &str = "halo3\\";
 ///
 /// A sky imported from Halo 3 is left unfogged too: Halo 3 draws its sky
 /// under the sky material's own atmosphere setting or none
-/// (docs/tools/h3/objects.md, "The sky's atmosphere"), never the level's.
+/// (docs/games/h3/objects.md, "The sky's atmosphere"), never the level's.
 fn halo1_sky(name: Option<&str>) -> bool {
     let prefixed = |prefix: &str| name.and_then(|n| n.get(..prefix.len())).is_some_and(|p| p.eq_ignore_ascii_case(prefix));
     prefixed(HALO1_PREFIX) || prefixed(HALO3_PREFIX)

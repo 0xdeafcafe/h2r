@@ -269,7 +269,7 @@ spare rows) reaches the game.
 
 ### Who owns state
 
-The sim rewrite's rule holds ([sim-rewrite.md](../../rewrites/sim-rewrite.md)
+The sim rewrite's rule holds ([sim-rewrite.md](../../engine/sim-rewrite.md)
 section 2): guest memory is the persistent truth for everything retail
 has a home for. Forge follows it.
 
@@ -280,7 +280,7 @@ has a home for. Forge follows it.
 | The document and the log; the wave set and the ground recipe beside them | session state, outside the sim | the Forge extension, on every machine |
 | A wave test's director | **Extension** | the rules VM's `RulesExt`, as in a Firefight match ([firefight.md](../../formats/firefight/firefight.md), "The director") |
 | Bot nav mesh, collision BVHs, the preview meshes and textures | **Derived** or **Static** | rebuilt on an epoch bump; a Rebuild is an epoch bump |
-| The monitor's camera, gizmos, ghosts, link lines, overlays | presentation | appended to the `FrameScene` after extraction ([framescene.md](../../rewrites/frame-scene/frame-scene.md) section 4); never read by the tick |
+| The monitor's camera, gizmos, ghosts, link lines, overlays | presentation | appended to the `FrameScene` after extraction ([framescene.md](../../engine/frame-scene/frame-scene.md) section 4); never read by the tick |
 
 `ForgeExt` is written only at a tick boundary, by the Forge step, which
 runs before the game's tick on the game thread. It uses `sim-core`'s

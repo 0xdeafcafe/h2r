@@ -937,7 +937,7 @@ dependencies = [
  "engine",
  "game-markers",
  "guest-layout",
- "h1map",
+ "h1-map",
  "host-dirs",
  "input",
  "live-proto",
@@ -1299,11 +1299,11 @@ dependencies = [
  "gltf",
  "guest-layout",
  "h1-assets",
- "h1campaign",
- "h1convert",
- "h1map",
- "h1objects",
- "h1store",
+ "h1-campaign",
+ "h1-convert",
+ "h1-map",
+ "h1-objects",
+ "h1-store",
  "host-data",
  "host-dirs",
  "hs",
@@ -1447,7 +1447,7 @@ dependencies = [
 name = "cmd-ark"
 version = "0.1.0"
 dependencies = [
- "h1map",
+ "h1-map",
  "map",
  "ratatui",
  "tempfile",
@@ -1473,10 +1473,10 @@ dependencies = [
  "emit",
  "film",
  "h1-assets",
- "h1convert",
- "h1map",
- "h1objects",
- "h1store",
+ "h1-convert",
+ "h1-map",
+ "h1-objects",
+ "h1-store",
  "host-dirs",
  "image",
  "libc",
@@ -1542,14 +1542,14 @@ dependencies = [
  "content",
  "frame-types",
  "h1-assets",
- "h1campaign",
- "h1convert",
- "h1map",
- "h1objects",
- "h1store",
+ "h1-campaign",
+ "h1-convert",
+ "h1-map",
+ "h1-objects",
+ "h1-store",
  "h3-assets",
- "h3convert",
- "h3map",
+ "h3-convert",
+ "h3-map",
  "hs",
  "libc",
  "map",
@@ -1577,7 +1577,7 @@ dependencies = [
  "cmd",
  "film",
  "firefight-kit",
- "h1campaign",
+ "h1-campaign",
  "host-data",
  "libc",
  "live-proto",
@@ -1611,7 +1611,7 @@ dependencies = [
  "gfx",
  "gltf",
  "h1-assets",
- "h1objects",
+ "h1-objects",
  "hs",
  "input",
  "kernel",
@@ -1775,9 +1775,9 @@ dependencies = [
  "forge-shapes",
  "gfx",
  "h1-assets",
- "h1convert",
- "h1map",
- "h1objects",
+ "h1-convert",
+ "h1-map",
+ "h1-objects",
  "map",
  "png",
  "pogo",
@@ -2764,7 +2764,7 @@ dependencies = [
  "content",
  "h1-assets",
  "h1-contract",
- "h1map",
+ "h1-map",
  "map",
  "serde",
  "serde_json",
@@ -3037,8 +3037,8 @@ dependencies = [
  "content-kit",
  "firefight",
  "h1-assets",
- "h1campaign",
- "h1convert",
+ "h1-campaign",
+ "h1-convert",
  "hs",
  "libm",
  "map",
@@ -3495,7 +3495,7 @@ dependencies = [
  "gfx",
  "guest-layout",
  "h1-contract",
- "h1store",
+ "h1-store",
  "hooks",
  "hot-render",
  "hot-tags",
@@ -3864,7 +3864,7 @@ version = "0.1.0"
 dependencies = [
  "collision-build",
  "editor-core",
- "h1convert",
+ "h1-convert",
  "map",
  "mesh-edit",
  "mopp",
@@ -4145,8 +4145,8 @@ dependencies = [
  "font",
  "gfx",
  "h1-contract",
- "h1map",
- "h1store",
+ "h1-map",
+ "h1-store",
  "lewton",
  "map",
  "png",
@@ -4157,11 +4157,97 @@ dependencies = [
 ]
 
 [[package]]
+name = "h1-campaign"
+version = "0.1.0"
+dependencies = [
+ "content",
+ "engine",
+ "h1-assets",
+ "h1-contract",
+ "h1-convert",
+ "h1-map",
+ "h1-objects",
+ "hs",
+ "map",
+ "mopp",
+ "pathfind",
+ "scenario-edit",
+ "sim-script",
+ "tags",
+ "thiserror 2.0.21",
+ "xbe",
+ "xiso",
+]
+
+[[package]]
 name = "h1-contract"
 version = "0.1.0"
 dependencies = [
- "h1map",
+ "h1-map",
  "map",
+ "xiso",
+]
+
+[[package]]
+name = "h1-convert"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "collision-build",
+ "content",
+ "frame-types",
+ "h1-assets",
+ "h1-contract",
+ "h1-map",
+ "h1-store",
+ "iced-x86",
+ "map",
+ "mopp",
+ "scenario-edit",
+ "serde",
+ "serde_yaml_ng",
+ "shaders",
+ "tags",
+ "tempfile",
+ "thiserror 2.0.21",
+ "xbe",
+ "xiso",
+]
+
+[[package]]
+name = "h1-map"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "timeline",
+ "xbe",
+ "xiso",
+ "zlib-rs",
+]
+
+[[package]]
+name = "h1-objects"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "content",
+ "font",
+ "h1-assets",
+ "h1-contract",
+ "h1-convert",
+ "h1-map",
+ "h1-store",
+ "map",
+ "mopp",
+ "scenario-edit",
+ "sha2 0.10.9",
+ "tags",
+ "tempfile",
+ "thiserror 2.0.21",
+ "variants",
+ "xbe",
  "xiso",
 ]
 
@@ -4187,96 +4273,29 @@ dependencies = [
 ]
 
 [[package]]
-name = "h1campaign"
+name = "h1-sim"
 version = "0.1.0"
 dependencies = [
- "content",
- "engine",
- "h1-assets",
+ "analyze",
  "h1-contract",
- "h1convert",
- "h1map",
- "h1objects",
- "hs",
+ "h1-map",
+ "ir",
+ "lift",
+ "lifted",
  "map",
- "mopp",
- "pathfind",
- "scenario-edit",
- "sim-script",
- "tags",
- "thiserror 2.0.21",
+ "sim-collision",
+ "sim-core",
+ "sim-tags",
+ "sim-world",
  "xbe",
  "xiso",
 ]
 
 [[package]]
-name = "h1convert"
+name = "h1-store"
 version = "0.1.0"
 dependencies = [
- "assets",
- "collision-build",
- "content",
- "frame-types",
- "h1-assets",
- "h1-contract",
- "h1map",
- "h1store",
- "iced-x86",
- "map",
- "mopp",
- "scenario-edit",
- "serde",
- "serde_yaml_ng",
- "shaders",
- "tags",
- "tempfile",
- "thiserror 2.0.21",
- "xbe",
- "xiso",
-]
-
-[[package]]
-name = "h1map"
-version = "0.1.0"
-dependencies = [
- "flate2",
- "sha2 0.10.9",
- "thiserror 2.0.21",
- "timeline",
- "xbe",
- "xiso",
- "zlib-rs",
-]
-
-[[package]]
-name = "h1objects"
-version = "0.1.0"
-dependencies = [
- "assets",
- "content",
- "font",
- "h1-assets",
- "h1-contract",
- "h1convert",
- "h1map",
- "h1store",
- "map",
- "mopp",
- "scenario-edit",
- "sha2 0.10.9",
- "tags",
- "tempfile",
- "thiserror 2.0.21",
- "variants",
- "xbe",
- "xiso",
-]
-
-[[package]]
-name = "h1store"
-version = "0.1.0"
-dependencies = [
- "h1map",
+ "h1-map",
  "map",
  "serde",
  "sha2 0.10.9",
@@ -4417,8 +4436,8 @@ dependencies = [
  "audio",
  "gfx",
  "h1-assets",
- "h1store",
- "h3map",
+ "h1-store",
+ "h3-map",
  "map",
  "tags",
  "thiserror 2.0.21",
@@ -4426,17 +4445,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "h3-sim"
-version = "0.1.0"
-dependencies = [
- "sim-collision",
- "sim-objects",
- "sim-tags",
- "sim-world",
-]
-
-[[package]]
-name = "h3convert"
+name = "h3-convert"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
@@ -4444,11 +4453,11 @@ dependencies = [
  "frame-types",
  "gfx",
  "h1-assets",
- "h1convert",
- "h1map",
- "h1objects",
- "h1store",
- "h3map",
+ "h1-convert",
+ "h1-map",
+ "h1-objects",
+ "h1-store",
+ "h3-map",
  "map",
  "mopp",
  "native-render",
@@ -4460,13 +4469,23 @@ dependencies = [
 ]
 
 [[package]]
-name = "h3map"
+name = "h3-map"
 version = "0.1.0"
 dependencies = [
  "flate2",
  "thiserror 2.0.21",
  "xenos-ucode",
  "xiso",
+]
+
+[[package]]
+name = "h3-sim"
+version = "0.1.0"
+dependencies = [
+ "sim-collision",
+ "sim-objects",
+ "sim-tags",
+ "sim-world",
 ]
 
 [[package]]
@@ -4767,7 +4786,7 @@ dependencies = [
  "font",
  "frame-scene",
  "h1-assets",
- "h1map",
+ "h1-map",
  "hud-edit",
  "hud-kit-core",
  "map",
@@ -4784,7 +4803,7 @@ dependencies = [
  "anyhow",
  "assets",
  "h1-assets",
- "h1map",
+ "h1-map",
  "hud-edit",
  "hud-kit-core",
  "map",
@@ -9164,25 +9183,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "sim-h1"
-version = "0.1.0"
-dependencies = [
- "analyze",
- "h1-contract",
- "h1map",
- "ir",
- "lift",
- "lifted",
- "map",
- "sim-collision",
- "sim-core",
- "sim-tags",
- "sim-world",
- "xbe",
- "xiso",
-]
-
-[[package]]
 name = "sim-havok"
 version = "0.1.0"
 dependencies = [
@@ -9201,10 +9201,10 @@ name = "sim-objects"
 version = "0.1.0"
 dependencies = [
  "guest-layout",
+ "h1-sim",
  "logging",
  "sim-collision",
  "sim-core",
- "sim-h1",
  "sim-tags",
  "sim-world",
  "x87",
@@ -9838,9 +9838,9 @@ dependencies = [
  "gfx",
  "guest-layout",
  "h1-assets",
- "h1convert",
- "h1map",
- "h1objects",
+ "h1-convert",
+ "h1-map",
+ "h1-objects",
  "h2-web",
  "hopper-edit",
  "hs",
@@ -12179,8 +12179,8 @@ dependencies = [
  "game-core",
  "gfx",
  "h1-assets",
- "h1convert",
- "h1store",
+ "h1-convert",
+ "h1-store",
  "hud-kit-core",
  "indexmap",
  "live-proto",

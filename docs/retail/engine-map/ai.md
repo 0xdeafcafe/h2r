@@ -45,7 +45,7 @@ HaloScript builtins are its largest caller.
 | `0x1e54d0` | | 12 | objects | **Graph** |
 | `0x273f30`, `0x274a50`, `0x2958a0`, `0x291b40`, `0x276860`, `0x2760a0`, `0x1fb360` | | 3 to 5 each | HaloScript builtins | **Graph** |
 | `0x20b3c0` | | 5 | sound 4, objects 1 | **Graph**; in the dialogue window |
-| `0x2053c0` | vehicle slide | 5 | objects | **Graph**; a vehicle helper inside the squads window ([lifted-to-rust-map.md](../../rewrites/sim-bridge/lifted-to-rust-map.md)) |
+| `0x2053c0` | vehicle slide | 5 | objects | **Graph**; a vehicle helper inside the squads window ([lifted-to-rust-map.md](../../engine/sim-bridge/lifted-to-rust-map.md)) |
 | `0x1e4a10` | | 4 | objects 3, UI 1 | **Graph** |
 | `0x26c180`, `0x26c590` | | 2 each | UI | **Graph** |
 
@@ -59,7 +59,7 @@ Most-called named functions (all callers, **Graph**): `AI_ACTOR_VOCALIZE`
 | Address / assigned name | Label | Evidence |
 |---|---|---|
 | `0x001c7790` / `0x001c79e0` `ai_initialize` / `ai_initialize_for_new_map` | Likely | Lifecycle-table slot 58 columns 0 and 2. |
-| `0x001c83c0` `ai_update` | Confirmed | Called per tick, gates on AI globals `0x004f55d0`, invokes actor/squad/behaviour work. Its six systems are `0x1c81c0`, `0x201c80`, `0x268510`, `0x1e2f50`, `0x20fb30`, `0x293830` ([lifted-to-rust-map.md](../../rewrites/sim-bridge/lifted-to-rust-map.md)). |
+| `0x001c83c0` `ai_update` | Confirmed | Called per tick, gates on AI globals `0x004f55d0`, invokes actor/squad/behaviour work. Its six systems are `0x1c81c0`, `0x201c80`, `0x268510`, `0x1e2f50`, `0x20fb30`, `0x293830` ([lifted-to-rust-map.md](../../engine/sim-bridge/lifted-to-rust-map.md)). |
 | `0x001a7cc0` `AI_UPDATE_BEHAVIORS` | Likely | Behaviour update; descriptors through the table at `0x46eeb8` (owner map). |
 | `0x001e3b60` actor update, `0x001e2f50` scheduler | Likely | Owner-map anchors in the actors window. |
 | `0x001e4390` `AI_SUBMIT_UNIT_CONTROL` | Likely | Where an actor's decision becomes unit control for the objects group. |

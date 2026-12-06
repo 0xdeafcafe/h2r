@@ -1,4 +1,4 @@
-//! The sound table's mixer feed at boot (docs/rewrites/sim-sound/sound-instances.md,
+//! The sound table's mixer feed at boot (docs/engine/sim-sound/sound-instances.md,
 //! "Mixer feed", stage D2): the table's sounds play through DirectSound's mixer, decoded from the running map.
 //!
 //! [`MapClips`] is the feed's clip source: a `ClipSource` over the running

@@ -35,7 +35,7 @@ fn level_content_reads_a_base_a_fog_and_a_sky_and_refuses_the_rest() {
     let fog = c.fog.unwrap();
     assert_eq!(fog.color, [0.5, 0.5, 1.0]);
     assert_eq!((fog.max_density, fog.start_distance, fog.opaque_distance), (0.4, 2.0, 50.0));
-    // No [fog]: Halo 3's own atmosphere (docs/tools/h3/scenario.md).
+    // No [fog]: Halo 3's own atmosphere (docs/games/h3/scenario.md).
     let bare = parse_content("base = 'x'\n[sky]\nfallback_color = [0.25, 0.5, 1]\n").unwrap();
     assert_eq!(bare.fog, None);
     for (bad, says) in [
@@ -172,7 +172,7 @@ fn the_rows_send_each_halo3_vehicle_to_a_vehicle_of_every_sandbox() {
         let Row::Tag(p) = row else { panic!("{role}: a Halo 3 vehicle role is none") };
         assert_eq!(p.key.group, FourCC(*b"vehi"), "{role}");
         let path = p.key.path.strip_prefix("halo3\\").unwrap();
-        assert!(h3convert::vehicles::template_of(path).is_some(), "{role}: {path}");
+        assert!(h3_convert::vehicles::template_of(path).is_some(), "{role}: {path}");
         for s in [&rows.halo2, &rows.halo1] {
             if role == "vehicle.elephant" {
                 assert!(matches!(s.role_row(role), Some(Row::None)), "{role}: {}", s.file);
@@ -368,7 +368,7 @@ fn an_item_names_the_multiplayer_collection_that_holds_it_alone() {
 
 #[test]
 fn the_object_methods_are_the_rmsh_keys_render_method_paths_not_the_placeholders() {
-    use h3convert::shader::{Chart, chart_key};
+    use h3_convert::shader::{Chart, chart_key};
     let prefix = Game::Halo3.prefix();
     let banner = "objects\\levels\\multi\\guardian\\banner\\shaders\\banner";
     let rifle = "objects\\weapons\\rifle\\assault_rifle\\shaders\\assault_rifle";
