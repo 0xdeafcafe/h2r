@@ -211,7 +211,7 @@ pub struct Baked {
 /// The most a group of pages may hold while its paths run
 /// ([`group_bytes`]). A group of half-covered pages still fills a chunk of
 /// paths under it, so the GPU's passes stay as few.
-pub const GROUP_BYTES: usize = 576 << 20;
+pub const GROUP_BYTES: usize = 384 << 20;
 
 /// What a group of pages with `texels` texels, `covered` of them covered,
 /// holds at most while its paths run, with `suns` suns: per texel its

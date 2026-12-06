@@ -34,7 +34,7 @@ the ones `bake_page` gives it alone. `bake_bsp` groups pages in order
 until the next would take the group's covered texels past one `CHUNK`,
 or what the group holds while its paths run (`bsp::group_bytes`: per
 texel its receiver, sums, finished layers and sun layers; per covered
-texel the GPU's input) past `bsp::GROUP_BYTES` (576 MiB; a group of
+texel the GPU's input) past `bsp::GROUP_BYTES` (384 MiB; a group of
 half-covered pages still fills a chunk, `tests::a_page_group_is_bounded_by_bytes`),
 and traces the
 group's sun visibility in shared batches too (`sun::visibility_pages`).
