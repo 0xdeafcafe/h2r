@@ -494,10 +494,10 @@ fn sections(meshes: &[&ModelMesh], strips: bool) -> Vec<Section> {
 }
 
 /// Whether a render method of `group` draws as Halo 2 transparent: a
-/// halogram, decal, foliage or water method; a `shader` or `terrain` draws
-/// opaque.
+/// halogram, decal or water method; a `shader`, `terrain` or (alpha
+/// tested) `foliage` draws opaque.
 pub fn transparent(group: FourCc) -> bool {
-    matches!(&group.0.to_be_bytes(), b"rmhg" | b"rmd " | b"rmfl" | b"rmw ")
+    matches!(&group.0.to_be_bytes(), b"rmhg" | b"rmd " | b"rmw ")
 }
 
 /// The Halo 1 model the Halo 2 writer takes. `strips`: lay each section out

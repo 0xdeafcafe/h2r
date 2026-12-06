@@ -59,6 +59,39 @@ fn level_content_reads_a_base_a_fog_and_a_sky_and_refuses_the_rest() {
     }
 }
 
+/// `[clouds]` is a `sky-clouds` document's fields: a field left out keeps
+/// its default, an unknown or out-of-range one is refused, and none means
+/// no clouds. Valhalla's content has a layer; Guardian's has none.
+#[test]
+fn level_content_reads_an_optional_cloud_layer() {
+    const BASE: &str = "base = 'x'\n[fog]\ncolor = [0.5, 0.5, 1]\ndensity = 0.4\nstart = 2\nopaque = 50.0\n[sky]\nfallback_color = [0.25, 0.5, 1]\n";
+    assert_eq!(parse_content(BASE).unwrap().clouds, None);
+    let c = parse_content(&format!("{BASE}[clouds]\ncoverage = 0.5\nwind = [1, 2]\n")).unwrap().clouds.unwrap();
+    assert_eq!((c.coverage, c.wind), (0.5, [1.0, 2.0]));
+    assert_eq!(c.density, frame_types::sky_clouds::SkyClouds::default().density);
+    for (bad, says) in [("[clouds]\nfluffiness = 1\n", "[clouds]"), ("[clouds]\ndensity = -1\n", "density")] {
+        let e = parse_content(&format!("{BASE}{bad}")).unwrap_err();
+        assert!(e.contains(says), "{bad:?}: {e}");
+    }
+    assert!(content_of(&content(), "riverworld").unwrap().clouds.is_some());
+    assert_eq!(content_of(&content(), "guardian").unwrap().clouds, None);
+}
+
+/// The stored layer's fallback sun is the sky's: Valhalla's (0.641, 0.299,
+/// 0.707) is heading 25, elevation 45; without a sky sun it keeps its own,
+/// and no layer gives no document.
+#[test]
+fn the_stored_cloud_layer_takes_the_sky_s_sun() {
+    let c = frame_types::sky_clouds::SkyClouds::default();
+    let doc = clouds_document(Some(c), Some([0.641, 0.299, 0.707])).unwrap();
+    let back = frame_types::sky_clouds::SkyClouds::parse(&doc).unwrap();
+    assert!((back.sun_azimuth_deg - 25.0).abs() < 0.05, "{}", back.sun_azimuth_deg);
+    assert!((back.sun_elevation_deg - 45.0).abs() < 0.05, "{}", back.sun_elevation_deg);
+    let own = frame_types::sky_clouds::SkyClouds::parse(&clouds_document(Some(c), None).unwrap()).unwrap();
+    assert_eq!((own.sun_azimuth_deg, own.sun_elevation_deg), (c.sun_azimuth_deg, c.sun_elevation_deg));
+    assert_eq!(clouds_document(None, Some([0.0, 0.0, 1.0])), None);
+}
+
 #[test]
 fn the_losses_of_tags_the_level_reaches_go_under_the_scenario_s_objects_key() {
     let k = losses_key("levels\\multi\\Guardian\\guardian");
@@ -101,7 +134,10 @@ fn the_rows_give_each_halo3_item_its_halo2_and_halo1_tags() {
 
 /// Halo 3's vehicles have halo3 rows; a vehicle Halo 2 or Halo 1 has no
 /// counterpart for swaps to its nearest there (the Mongoose to the Ghost,
-/// the machine-gun turret to the Shade), never to none.
+/// the machine-gun turret to the Shade, the Prowler to the Ghost), never
+/// to none, but for the Elephant, which both drop. Every row has a Halo 2
+/// template but the Chopper's and the Hornet's, whose type blocks Halo 2
+/// has no type for; a placed `warthog_gauss` is the rocket warthog.
 #[test]
 fn the_rows_send_each_halo3_vehicle_to_a_vehicle_of_every_sandbox() {
     let rows = Rows::read(&content()).unwrap();
@@ -117,6 +153,13 @@ fn the_rows_send_each_halo3_vehicle_to_a_vehicle_of_every_sandbox() {
     let turret = vehi("objects\\weapons\\turret\\machinegun_turret\\machinegun_turret");
     assert_eq!(rows.halo2(&turret).unwrap(), key(b"vehi", "objects\\vehicles\\c_turret_ap\\c_turret_ap"));
     assert!(rows.halo1(&turret).is_ok());
+    let prowler = vehi("objects\\vehicles\\mauler\\mauler");
+    assert_eq!(rows.role(&prowler.key("halo3\\")), Some("vehicle.prowler"));
+    assert_eq!(rows.halo2(&prowler).unwrap(), key(b"vehi", "objects\\vehicles\\ghost\\ghost"));
+    let gauss = vehi("objects\\vehicles\\warthog\\warthog_gauss");
+    assert_eq!(rows.role(&gauss.key("halo3\\")), Some("vehicle.warthog.rocket"));
+    let elephant = vehi("objects\\levels\\multi\\shrine\\behemoth\\behemoth");
+    assert!(rows.halo2(&elephant).unwrap_err().contains("none"));
     for (role, row) in &rows.halo3.roles {
         if !role.starts_with("vehicle.") {
             continue;
@@ -124,9 +167,14 @@ fn the_rows_send_each_halo3_vehicle_to_a_vehicle_of_every_sandbox() {
         let Row::Tag(p) = row else { panic!("{role}: a Halo 3 vehicle role is none") };
         assert_eq!(p.key.group, FourCC(*b"vehi"), "{role}");
         let path = p.key.path.strip_prefix("halo3\\").unwrap();
-        assert!(h3convert::vehicles::template_of(path).is_some(), "{role}: {path} has no Halo 2 template");
+        let unsupported = ["vehicle.chopper", "vehicle.hornet"].contains(&role.as_str());
+        assert_eq!(h3convert::vehicles::template_of(path).is_some(), !unsupported, "{role}: {path}");
         for s in [&rows.halo2, &rows.halo1] {
-            assert!(matches!(s.role_row(role), Some(Row::Tag(_))), "{role}: {} has no vehicle for it", s.file);
+            if role == "vehicle.elephant" {
+                assert!(matches!(s.role_row(role), Some(Row::None)), "{role}: {}", s.file);
+            } else {
+                assert!(matches!(s.role_row(role), Some(Row::Tag(_))), "{role}: {} has no vehicle for it", s.file);
+            }
         }
     }
 }

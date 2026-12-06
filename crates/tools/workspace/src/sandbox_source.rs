@@ -498,12 +498,16 @@ impl<S: TagSource> SandboxSource<S> {
             .get(&self.target)
             .expect("checked in new")
             .clone();
-        // Elements 0 and 1 are the campaign's, 2 and 3 the multiplayer's.
+        // Elements 0 and 1 are the campaign's, 2 and 3 the multiplayer's:
+        // 2 the Spartan, 3 the Elite (retail `masterchief_mp`, `elite_mp`;
+        // h1convert::globals), which the target's Elite fills where it
+        // names one.
         let (elements, unit) = match mode {
             Some(0) => ([0, 1], target.player_campaign.clone()),
             Some(1) => ([2, 3], target.player_multiplayer.clone()),
             _ => return Ok(tag),
         };
+        let elite = (mode == Some(1)).then(|| target.player_elite.clone()).flatten();
         let mut rec = self.rec_of(&tag)?;
         let mut reps = match rec.get("player_representations") {
             Some(Val::Block(r)) => r.clone(),
@@ -519,8 +523,10 @@ impl<S: TagSource> SandboxSource<S> {
                 continue;
             };
             units += 1;
-            if self.owner(&old) != Some(self.target.as_str()) {
-                set_ref(e, "unit", &unit);
+            let is_elite = i == 3 && elite.is_some();
+            let unit = if is_elite { elite.as_ref().expect("checked") } else { &unit };
+            if self.owner(&old) != Some(self.target.as_str()) || (is_elite && old != *unit) {
+                set_ref(e, "unit", unit);
                 set += 1;
             }
             // The unit's first-person arms, where the target names them.
@@ -529,7 +535,11 @@ impl<S: TagSource> SandboxSource<S> {
             // `0x00168083`): Halo 2's arms bind no node of a Halo 1
             // weapon's graph (docs/tools/h1/multiplayer/multiplayer-sandbox.md,
             // "First-person arms").
-            if let Some(arms) = &target.player_arms {
+            let arms = match (is_elite, &target.player_elite_arms) {
+                (true, Some(a)) => Some(a),
+                _ => target.player_arms.as_ref(),
+            };
+            if let Some(arms) = arms {
                 let have = match e.get("first_person_hands") {
                     Some(Val::Ref { target: Target::Key(k), .. }) => Some(k),
                     _ => None,

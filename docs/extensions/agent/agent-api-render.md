@@ -1020,7 +1020,7 @@ cube's numbers and the sun the clouds are lit by. It takes no params.
 | `level.missing` | the first missing link to the level's file: no data root, not a store level's image, no level of the name; `null` when there is a file |
 | `sky.cube` | the clouds' sky cube's numbers as last read back ([clouds.md](../../rewrites/native-render/post/clouds.md), "The sky cube"); `null` until a cube is drawn and its numbers mapped, a few frames after the first cloud frame. `held`: the cube holds a sky; `peak`, `mean`: lumas, display values; `ambient`, `bounce`: the upper hemisphere's and the horizon ring's light, linear |
 | `sky.cube.lobe` | the painted sky's brightest patch: `to_sun`, its heading (`azimuth_deg`, from +x towards +y, as an item's `sun_azimuth_deg`) and `elevation_deg`, its `luma` and `hue` (its light at luma 1). The clouds do not use it; it is there to aim an item's sun at the painted glow |
-| `sky.sun` | the sun the last cloud frame was lit by: `source` `dynamic` (the Dynamic lighting's) or `item` (the item's `sun_azimuth_deg`, `sun_elevation_deg`), `to_sun` and its heading and elevation; `null` before a cloud frame |
+| `sky.sun` | the sun the last cloud frame was lit by: `source` `sky` (the one a Halo 3 level's sky names), `dynamic` (the Dynamic lighting's) or `item` (the item's `sun_azimuth_deg`, `sun_elevation_deg`), `to_sun` and its heading and elevation; `null` before a cloud frame |
 | `sky.noted` | the frame's noted sun (the sky tag's through the live override), as `sky.sun`'s direction; it lights the clouds under Dynamic only; `null` when the world has no sun bake |
 
 Before any map load, `map` and `level` are `null`. A layer is put in force

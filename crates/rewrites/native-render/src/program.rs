@@ -2733,6 +2733,8 @@ pub struct ProgramSet {
     h1: Option<crate::h1::world::H1World>,
     /// The level's Halo 3 materials, bound ([`ProgramSet::install_h3`]).
     h3: Option<crate::h3::world::H3World>,
+    /// The level's Halo 3 water, bound ([`ProgramSet::install_h3_water`]).
+    h3_water: Option<crate::water::gpu::Water>,
 }
 
 /// What [`ProgramSet::install_bundle`] publishes.
@@ -3756,6 +3758,7 @@ impl ProgramSet {
             filtering,
             h1: None,
             h3: None,
+            h3_water: None,
         }
     }
 
@@ -3797,6 +3800,24 @@ impl ProgramSet {
     /// The level's bound Halo 3 looks, when it has any.
     pub(crate) fn h3_mut(&mut self) -> Option<&mut crate::h3::world::H3World> {
         self.h3.as_mut()
+    }
+
+    /// Binds the BSP's Halo 3 water (`pack`, docs/rewrites/native-render/water.md),
+    /// its maps from `textures`, lit by `bundle` ([`crate::h3::water::new`]).
+    pub fn install_h3_water(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        pack: &content::water_pack::Pack,
+        textures: Option<&content::texture_pack::Pack>,
+        bundle: Option<&content::lightmap_bundle::Bundle>,
+    ) {
+        self.h3_water = crate::h3::water::new(device, queue, pack, textures, bundle);
+    }
+
+    /// The level's Halo 3 water, when it has any.
+    pub(crate) fn h3_water(&self) -> Option<&crate::water::gpu::Water> {
+        self.h3_water.as_ref()
     }
 
     /// Whether `material` draws as a family look (Halo 1's or Halo 3's),
@@ -4028,8 +4049,8 @@ impl ProgramSet {
     }
 
     /// Whether the world has a live sun to cast: a sun split's, a
-    /// bundle's with a sun, or the sun a Halo 3 level's bundle was baked
-    /// with ([`crate::h3::world::H3World::to_sun`]).
+    /// bundle's with a sun, or the sun a Halo 3 level's sky names
+    /// ([`crate::h3::world::H3World::to_sun`]).
     pub(crate) fn has_sun(&self) -> bool {
         self.sun.is_some() || self.bundle.as_ref().is_some_and(|b| b.to_sun.is_some()) || self.h3_sun().is_some()
     }
@@ -4037,6 +4058,13 @@ impl ProgramSet {
     /// The unit vector towards the installed sun (the bundle's first).
     pub(crate) fn sun_direction(&self) -> Option<[f32; 3]> {
         self.bundle.as_ref().and_then(|b| b.to_sun).or_else(|| self.sun.as_ref().map(|s| s.to_sun)).or_else(|| self.h3_sun())
+    }
+
+    /// Whether [`Self::sun_direction`] is the sun a Halo 3 level's sky
+    /// names (retail's own, not a bake of ours): the clouds then take it
+    /// under every Lighting value, as the Sun Glare does.
+    pub(crate) fn sun_is_sky(&self) -> bool {
+        self.bundle.as_ref().and_then(|b| b.to_sun).is_none() && self.sun.is_none() && self.h3_sun().is_some()
     }
 
     fn h3_sun(&self) -> Option<[f32; 3]> {

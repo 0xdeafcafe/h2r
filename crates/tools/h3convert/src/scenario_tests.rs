@@ -661,13 +661,14 @@ fn what_does_not_become_an_object_is_named() {
         "rock.scen: not placed: rock: not converted in this test",
         "crate.bloc: not placed: crate: not converted in this test",
         "wind.ssce: not placed: wind: not converted in this test",
-        "scorch.decs (x2): not placed: a decal",
     ] {
         assert!(lines.contains(want), "{want} in\n{lines}");
     }
-    assert!(!lines.contains("unused.decs"), "a palette entry with no decal placed is not a loss");
-    // The rock, the crate, the sound, two decals and the missing sky.
-    assert_eq!(c.report.dropped(), 6, "{lines}");
+    // The decals are the structure step's (`crate::decals`), not losses
+    // of the scenario.
+    assert!(!lines.contains(".decs"), "{lines}");
+    // The rock, the crate, the sound and the missing sky.
+    assert_eq!(c.report.dropped(), 4, "{lines}");
 }
 
 #[test]
