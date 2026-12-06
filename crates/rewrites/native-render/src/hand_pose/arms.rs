@@ -1156,7 +1156,9 @@ mod tests {
         let s = Scene { left_controller: Some(away), ..scene(x) };
         assert_eq!(pose(&s, &t(), &mut nodes, &sides).left_hold, Hold::Free);
         assert!(near(x.compose(&nodes[7]).position, away.point(wrist_back), 1e-5));
-        assert!(near(x.compose(&nodes[8]).position, add(away.point(wrist_back), [0.02, 0.0, 0.0]), 1e-5), "the finger rides the hand");
+        // The finger keeps its 2 cm from the hand, turned with it.
+        let finger = sub(x.compose(&nodes[8]).position, away.point(wrist_back));
+        assert!((length(finger) - 0.02).abs() < 1e-5, "the finger rides the hand: {finger:?}");
     }
 
     #[test]

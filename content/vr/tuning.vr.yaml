@@ -146,7 +146,7 @@ arm_ik:
   two_hand_span: 0.18
   fore_grip_reach: 0.06
   wrist_from_grip: [-0.025, 0.0, 0.0]
-  free_hand_turn_deg: [0.0, 0.0, 0.0]
+  free_hand_turn_deg: [90.0, 40.0, 0.0]
   gun_layer: 0.6
   hand_layer: 1.0
   layer_settle_s: 0.6

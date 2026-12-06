@@ -427,7 +427,7 @@ mod tests {
             assert_eq!(scratch.u16(sections::FIRST_PERSON_COUNT).unwrap(), 1, "no row written");
             report
         };
-        let off = run(None, &frame_types::vr_tuning::OwnBody::default());
+        let off = run(None, &frame_types::vr_tuning::OwnBody { enabled: false, ..Default::default() });
         assert_eq!((off.outcome, off.model), ("off", None));
         // No set yet: the model is known.
         let r = run(None, &on);

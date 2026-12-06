@@ -455,7 +455,7 @@ impl Default for ArmIk {
             two_hand_span: 0.18,
             fore_grip_reach: 0.06,
             wrist_from_grip: [-0.025, 0.0, 0.0],
-            free_hand_turn_deg: [0.0, 0.0, 0.0],
+            free_hand_turn_deg: [90.0, 40.0, 0.0],
             gun_layer: 0.6,
             hand_layer: 1.0,
             layer_settle_s: 0.6,
@@ -1157,6 +1157,7 @@ mod tests {
         assert_eq!((k.pole_smooth_s, k.pole_max_dps, k.reach_shift_from, k.reach_forward, k.reach_raise), (0.06, 540.0, 0.85, 0.015, 0.008));
         assert_eq!((k.forearm_twist, k.fade_stretch_from, k.fade_behind, k.fade_pole_from_dps, k.fade_pole_to_dps), (0.5, 0.5, 0.03, 360.0, 900.0));
         assert_eq!((k.fade_in_s, k.fade_out_s, k.collapse_below), (0.25, 0.05, 0.1));
+        assert_eq!((k.free_hand_turn_deg, k.gun_layer_max_deg), ([90.0, 40.0, 0.0], 3.0));
         let b = t.own_body;
         assert!(!b.enabled);
         assert_eq!((b.eye_forward, b.eye_above, b.follow_height, b.near_eye), (0.0295, 0.0361, 1.0, 0.066));
