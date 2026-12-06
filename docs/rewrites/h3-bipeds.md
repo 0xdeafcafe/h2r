@@ -204,9 +204,9 @@ ported: Halo 2's animation code drives the converted graph.
 | Halo 3 task | Ported as |
 |---|---|
 | `biped_ground_jump` (`0x82382248`, `0x82382348`, `0x820e63c0`) | the jump launch `0x82384e48` |
-| `biped_ground_dash`, `biped_airborne_dash` (`0x82385610`) | the melee dash `0x82346220`, physics mode 6 (choice 6): `h3_sim::dash` holds the start, speed, tick budget, end test and end limit; the target tracker and the steering are a named gap ([Stun, impulse and the lunge](#stun-impulse-and-the-lunge)) |
+| `biped_ground_dash`, `biped_airborne_dash` (`0x82385610`) | the melee dash `0x82346220`, physics mode 6 (choice 6): the lunge is Halo 2's melee lunge; `h3_sim::dash` keeps Halo 3's formulas unwired ([Stun, impulse and the lunge](#stun-impulse-and-the-lunge)) |
 | `biped_stun` (`0x82395740`) | `h3_sim::stun::start` and `H3Store::start_stun` (the count and its jitter); the step counts it down and damps the ground change by it |
-| `biped_accelerate` (`0x82396160`) | `h3_sim::impulse::plan` for the hit's gates, scale and vector; the body of the task (the spin and the impulse on the rigid bodies) is the physics model's and a named gap |
+| `biped_accelerate` (`0x82396160`) | the impulse is Halo 2's damage impulse on the engine's physics; `h3_sim::impulse::plan` keeps Halo 3's gates, scale and vector as unwired formulas |
 | `melee` (`0x82396a78`) | when the lunge starts; the damage stays the weapon's |
 
 ### Stun, impulse and the lunge
@@ -218,18 +218,18 @@ the readings. Two stuns share a word: the biped's task count (`object
 
 | Piece | Port | Wired |
 |---|---|---|
-| The count: set by the task, down one a tick before the motor, its share of `stun_duration` damping the horizontal ground change (`Motion::lateral_damping`) | `h3_sim::stun::{start, count_down, fraction, damping}`, `H3Store::start_stun`, `biped::step_mode` | the step runs the countdown and the damping; the host calls `start_stun` (nothing triggers the task yet) |
-| A player's hit stun: the term gains `scale × stun` to `scale × maximum_stun` (at most 1), the ticks gain `stun_time` between the globals' bounds | `h3_sim::stun::hit`, `HitNumbers::of` | not called: the host's damage aftermath does not reach the step |
-| The impulse: the victim's acceleration scale, the gates, the campaign doubling, the biped's 0.3 threshold, the vector and the queue record's flags | `h3_sim::impulse::{acceleration_scale, plan}` | not called, as the hit stun |
-| The dash: start, speed, tick budget, delay, end test, end limit | `h3_sim::dash` | the step does not enter physics mode 6 |
+| The count: set by the task, down one a tick before the motor, its share of `stun_duration` damping the horizontal ground change (`Motion::lateral_damping`) | `h3_sim::stun::{start, count_down, fraction, damping}`, `H3Store::start_stun`, `biped::timers` | the step runs the countdown and the damping; the aftermath starts it for an EMP on a `stunned_by_emp_damage` biped (**S**: the task's real trigger is not traced) |
+| A player's hit stun: the term gains `scale x stun` to `scale x maximum_stun` (at most 1), the ticks gain `stun_time` between the globals' bounds; the term clears when the ticks reach 0 | `h3_sim::stun::{hit, decay}`, `H3Store::hit_stun`, `damage::aftermath`, `biped::timers` | wired: the host's aftermath (below) applies a hit in a multiplayer match (game mode 2, **S** by consistency); the step sets `Motion::stun` and the penalty the first hit read from the globals |
+| The impulse | Halo 2's damage impulse (the victim's acceleration from the damage definition) on the engine's physics, with Halo 3's numbers in the converted tags | Halo 2's, unchanged; `h3_sim::impulse` stays tested formulas |
+| The lunge and the dash | Halo 2's melee lunge (facing and the melee animation's root motion) | Halo 2's; `h3_sim::dash` stays tested formulas, the step does not enter physics mode 6 |
 
-Named gaps, each in the note with its lead: the task's trigger and the
-motor's switch to its dead mode (`Start::dead_physics`), the motor's dead
-mode ending, the player term's decay, the Havok half of the impulse
-(`biped_accelerate`, the queue's flush), the dash's target tracker and
-steering (`dash::UNPORTED_STEERING`), the dash's callers and the unforced
-start's test (`0x8236f0d0`). The pieces never route an unhandled case to
-Halo 2's: a named gap stays one.
+Decision (owner, 2026-12-07): close to Halo 3, not exact; Halo 2's
+systems run where they exist, with Halo 3's numbers on top. Halo 2's:
+the lunge and the impulse. Halo 3's: the movement stun's term, ticks,
+countdown and speed scale, and the EMP's task count. Named gaps: the
+task's real trigger, the dead mode (`stun::leaves_dead` is the retail
+exit, unwired because our dead mode has no velocity), the Halo 3 tracker,
+steering and Havok half (not ported), and the dash's callers.
 
 ### Collision
 
@@ -368,6 +368,7 @@ Named gaps (each logs once, never silently neutral):
 | moving ground | the ground is static |
 | rays are not a sweep | edges and corners of the level are missed |
 | the damage record's hit material and flags, the shield lock a depletion asks for | neutral |
+| the aftermath: the globals' stun penalty is learned from the first stunning hit; a hit on a biped not yet in the `H3` store is dropped | `damage_steps::DamageStep::aftermath` runs from `damage::instance` through `InstanceHost::strike_aftermath` (sim-bridge `InstanceCalls`), with the `H3` store and the random word |
 
 ## Tests
 
@@ -492,6 +493,6 @@ Each slice is one lane. Accept is the test named, plus `cargo xtask test
 | 7 | Airborne, jump, landing, dead | built: `h3_sim::air` (the airborne branch of `0x820e7a38`, the jump gate `0x82385110` and launch `0x82384e48`, the landing classes `0x82385230`, leaving the ground `0x82385420` with `airborne_reaction_time_scale`, `gravity_scale` `0x823463c0`, the dead counters and falling test `0x82388e48`, `0x82389ea0`), `biped::{enter_ground, enter_airborne}` and the airborne and landing branches of `step_with`; the seam's `Motion` gains `air_acceleration`, `unit_airborne`, `landing_speed`, `landing_forced`; the state gains `landing_kind`; formula tests in `air_tests`, [the note](notes/2026-12-06-h3-bipeds-air-and-dead.md). Not ported, each a named `Unported` or a stated gap: the dead mode's velocity (`biped::DEAD_VELOCITY`), an airborne tick with no gravity from the host (`air::NO_GRAVITY`), the airborne facing, the about-to-land ray. The host fills `air_acceleration`, `gravity` (world gravity times the scale, `air::gravity`) and the landing speed from the move, and the ground tick calls the mode changes ([The engine host](#the-engine-host)) | 6 | ~600 |
 | 8 | Collision | built: `h3_sim::contact` (`ground_from_contacts` `0x820e7498`: a point below `radius + origin.z - 0.001` with the most aligned normal above cos 30°, the skip flag, strict compares, three fused sites), `biped::step_contacts` (the ground normal from the contacts or the kept one; the ground mode's transitions in `0x82385508`'s order: landing, `air::jump_gate` and `air::launch`, `air::leaves_ground`), the state's `since_jump` and `no_ground_ticks` (the `H3` section is version 2), `sim_objects::steps::{Contact, Contacts, StepHost::contacts}` and the `Motion` fields the transitions read (`jump_held`, `jump_cooldown`, `up`, `jump_penalty`, `jump_hook`, `jump_assist`, `fixed_velocity`, `physics_ground`), `sim_collision::pill` (a pill's sweep, slide and contacts over `hulls`; faces exact, edges and corners not); formula tests and pill sweeps over a synthetic floor, slope and step in `collision_tests` and `pill`, [the note](notes/2026-12-06-h3-bipeds-collision.md). Not ported, each a named `Unported` or a stated gap: the steep case (`ground::STEEP`), moving ground (`ground::MOVING_GROUND`), a ground biped with no normal kept (`biped::NO_CONTACT`), the writer of the input's `+0x90` (the port keeps the picked contact's normal there; unsettled). The engine host builds the `Pill` from the `bipd`, slides it and fills `contacts` and `Motion` ([The engine host](#the-engine-host)) | 7 | ~1200 |
 | 9 | Shields and damage | built, each number from the XEX ([damage maths note](notes/2026-12-06-h3-damage-maths.md)): `h3_sim::damage::{amount, apply, update}` (`numbers.rs` reads `Info`, `Effect`, the materials and the `Table`, with its reader over `matg`; `Halo3Damage` is the registered `DamageStep`), the seam `sim_objects::damage_steps` and the branches (`damage::instance`, `damage_update::update`, the amount through `ScaleHost::blend`); formula tests against hand-worked values (`h3-sim` `damage/tests.rs`), dispatch tests with a fake registered step (`instance/tests.rs`, `damage_update/tests.rs`). `sim-bridge`'s live hosts answer `strike_tags`, `recharge_tags`, `recharge_definition` and `blend` from the guest tag index and fill `Strike` (the model's damage flags, the section) and the amount ([The engine host](#the-engine-host)). Open: the traits, difficulty, hit material and record flags (neutral, named gap), the effects and responses listed under Not verified, the `probe.hit` run | 1, 4, 5 | ~700 |
-| 10 | Stun, impulse, lunge | built, each from the XEX ([the note](notes/2026-12-06-h3-bipeds-stun-impulse-dash.md)): `h3_sim::stun` (the `biped_stun` count and jitter, its countdown and damping of the ground change in `biped::step_mode`, a player's hit stun, `H3Store::start_stun`), `h3_sim::impulse` (`0x82339fb0`'s gates, scale, vector and flags; the chain's acceleration scale), `h3_sim::dash` (the start, speed, tick budget, delay, end test and end limit); the `jpt!` effect carries `stun_time`; formula tests in `stun_tests`, `impulse_tests`, `dash_tests`. Not done, each named: the dash's target tracker and steering (so no dash runs), the impulse's physics half (`biped_accelerate`), the hit stun and impulse calls from the host's aftermath, the task's trigger, the player term's decay | 7 | ~450 |
+| 10 | Stun, impulse, lunge | built, each from the XEX ([the note](notes/2026-12-06-h3-bipeds-stun-impulse-dash.md)): `h3_sim::stun` (the `biped_stun` count and jitter, its countdown and damping of the ground change in `biped::step_mode`, a player's hit stun, `H3Store::start_stun`), `h3_sim::impulse` (`0x82339fb0`'s gates, scale, vector and flags; the chain's acceleration scale), `h3_sim::dash` (the start, speed, tick budget, delay, end test and end limit); the `jpt!` effect carries `stun_time`; formula tests in `stun_tests`, `impulse_tests`, `dash_tests`. Wired through the aftermath seam: the hit stun and its decay; the lunge and the impulse are Halo 2's (owner, 2026-12-07). Not done, each named: Halo 3's tracker, steering and Havok half (not ported), the task's trigger, the dead mode's exit | 7 | ~450 |
 | 11 | Agent API `probe.move` | method, params, result, tests, [agent-api.md](../extensions/agent/agent-api.md) | - | ~300 |
 | 12 | Runs and docs | the run tier script on Guardian; [animation.md](../tools/h3/animation.md) and [sandbox-audit.md](../tools/h3/sandbox-audit.md) lose the "Halo 2's player's" losses | 8, 9, 11 | ~150 |

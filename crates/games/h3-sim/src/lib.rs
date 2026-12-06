@@ -7,14 +7,14 @@
 //! | [`lookup`] | the marker lookup at object creation: a definition in Halo 3's format has Halo 3's data |
 //! | [`state`] | the per-biped state and its saved layout |
 //! | [`store`] | [`H3Store`], the world's `H3` section |
-//! | [`biped`] | the step the biped update branches to (the ground and airborne modes run, with the stun count; the dash is not entered) |
+//! | [`biped`] | the step the biped update branches to (the ground and airborne modes run, with the stun count and a player's hit stun; the dash is not entered, the lunge is Halo 2's) |
 //! | [`ground`] | the ground mode's maths: root motion to velocity, slopes, adhesion, crouch |
 //! | [`contact`] | the ground rule over a move's contacts (`0x820e7498`) |
 //! | [`damage`] | the shield and body maths: the hit and the recharge, and the damage step registered |
 //! | [`air`] | the airborne mode's solve, the jump, the landing classes, gravity, leaving the ground, the dead counters |
-//! | [`stun`] | the `biped_stun` task's count and its damping of the ground change, a player's hit stun |
+//! | [`stun`] | the `biped_stun` task's count and its damping of the ground change, a player's hit stun, its countdown, and the aftermath that applies it |
 //! | [`impulse`] | the impulse a hit gives: the gates, the scale, the vector and flags the physics queue takes |
-//! | [`dash`] | the melee dash's start, speed, tick budget, end test and end limit (the tracker and steering are a named gap) |
+//! | [`dash`] | the melee dash's start, speed, tick budget, end test and end limit (formulas only; Halo 3's tracker and steering are not ported, the lunge is Halo 2's) |
 //! | [`weapon`] | the weapon system (docs/rewrites/h3-weapons.md): the trigger loop, the charge, the type-7 heat latch, and the weapon step registered |
 //!
 //! Float rules are `sim-core`'s: `clippy.toml` bans `mul_add`, except in

@@ -9,6 +9,8 @@
 //! | the count's countdown, once a tick | `0x820e5950` (the byte `object +0x492`) |
 //! | the stun fraction the ground input damps by | `0x8236df68` (`0x8236dff8..0x8236e074`, `0x8236e28c`), `0x820e6e60` (`0x820e6ef0`) |
 //! | a player's hit stun: the term `+0x390` and the ticks `+0x394` | the damage aftermath, `0x82326710..0x82326840` |
+//! | the hit stun's countdown, once a tick | `0x82323978` ([`decay`], in the unit update `0x820d7830`) |
+//! | the dead mode's exit after a stun | `0x823892b0..0x82389398` ([`leaves_dead`]) |
 //!
 //! Two different stuns share the word: the biped's task count (`+0x492`,
 //! [`start`], [`count_down`], [`fraction`]; `H3Object::stun_ticks`), and a
@@ -23,6 +25,11 @@
 
 use crate::air::ticks_of;
 use crate::ground::DT;
+
+/// `bipd` `flags` (the converted layout) bit 10: Halo 3's `biped_flags` bit
+/// 9, `stunned_by_emp_damage` (the converter maps bits 0, 2, 8, 9, 10 to
+/// Halo 2's 0, 2, 9, 10, 11).
+pub const STUNNED_BY_EMP: u32 = 1 << 10;
 
 /// `bipd` `flags` (the converted layout) bit 11: Halo 3's `biped_flags` bit
 /// 10, `dead_physics_when_stunned` (`0x82395814`, `0x310(bipd)`).
@@ -181,4 +188,27 @@ pub fn hit(state: Hit, n: &HitNumbers, scale: f32, player: bool, multiplayer: bo
         ticks = maximum;
     }
     Some(Hit { term, ticks })
+}
+
+/// One tick of a player's hit stun (`0x82323978`, in the unit update
+/// `0x820d7830`): the ticks (`+0x394`) above 0 lose one, and when they reach
+/// 0 the term (`+0x390`) is cleared to 0. Ticks at or below 0 are left, and
+/// so is the term.
+pub fn decay(state: Hit) -> Hit {
+    if state.ticks <= 0 {
+        return state;
+    }
+    let ticks = state.ticks - 1;
+    Hit { term: if ticks == 0 { 0.0 } else { state.term }, ticks }
+}
+
+/// Whether a biped that `biped_stun` put in its dead mode gets up this tick
+/// (`0x823892b0..0x82389398`, the dead mode's update): the count is exactly
+/// 1, the physics mode is the dead one, the definition has
+/// `dead_physics_when_stunned` and the object is not dead. The mode then
+/// returns to its home mode (`0x8236d598`: the ground mode for a biped
+/// without the definition's flying flag), after the get-up animation `0xe2`
+/// (`0x82355e10`).
+pub fn leaves_dead(count: u16, physics_dead: bool, dead_physics_when_stunned: bool, dead: bool) -> bool {
+    count == 1 && physics_dead && dead_physics_when_stunned && !dead
 }

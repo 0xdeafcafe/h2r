@@ -21,6 +21,9 @@ fn damaged(handle: u32) -> H3Object {
         landing_kind: LandingKind::Hard,
         since_jump: 4,
         no_ground_ticks: 2,
+        stun_term_bits: 0.25f32.to_bits(),
+        hit_stun_ticks: 9,
+        stun_penalty_bits: 0.8f32.to_bits(),
     }
 }
 

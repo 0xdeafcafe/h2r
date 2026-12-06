@@ -273,6 +273,15 @@ pub trait InstanceHost {
         let _ = tag;
         0
     }
+    /// What the hit leaves behind once the registered step has taken it: the
+    /// host builds the [`damage_steps::Aftermath`] from the object, the
+    /// record and the game's options and calls the step's `aftermath` with
+    /// its tag bytes and a host of its own. The default does nothing: a
+    /// host without it leaves the step's aftermath unrun, which
+    /// docs/rewrites/h3-bipeds.md ("The engine host") names.
+    fn strike_aftermath(&mut self, victim: Datum, record: u32, damage: u32, step: &dyn damage_steps::DamageStep) {
+        let _ = (victim, record, damage, step);
+    }
 }
 
 /// The section a hit landed in: the victim's damage information's section
@@ -677,7 +686,11 @@ pub async fn instance<H: InstanceHost>(
             }
             if let Some(route) = &route {
                 if hits.0 || hits.1 {
-                    strike(host, route, fr, body_at, link_info, damage, current, hits).await;
+                    if strike(host, route, fr, body_at, link_info, damage, current, hits).await.is_some() {
+                        if let Some(step) = route.0.for_model(route.1) {
+                            host.strike_aftermath(current, record, damage.wrapping_sub(def::DAMAGE), step);
+                        }
+                    }
                 }
             }
 

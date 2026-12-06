@@ -257,6 +257,37 @@ pub struct Recharged {
 /// maths runs.
 pub type Unported = &'static str;
 
+/// What a hit leaves behind once its shield and body are settled, as plain
+/// data the host reads from the victim, the damage record and the game's
+/// options: a game's step turns it into the victim's own state (Halo 3's
+/// player movement stun and `biped_stun`; the impulse is Halo 2's, which
+/// runs as it does).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Aftermath {
+    /// The victim's handle.
+    pub victim: u32,
+    /// The damage definition's data address (the `jpt!`).
+    pub damage: u32,
+    /// The victim definition's data address (the `bipd`).
+    pub definition: u32,
+    /// The record's scale (its share times its multiplier, `+0x54`, `+0x5c`).
+    pub scale: f32,
+    /// The victim has a player.
+    pub player: bool,
+    /// The game's mode byte (1 campaign, 2 multiplayer).
+    pub game_mode: u8,
+}
+
+/// What an aftermath step reaches beyond the hit: the game's store in the
+/// host's world and the shared random stream.
+pub trait AftermathHost {
+    /// The game's store of section `kind` in the host's world.
+    fn store(&mut self, kind: u16) -> Option<&mut dyn sim_world::Store>;
+    /// The shared random stream's word, and its setter.
+    fn seed(&mut self) -> u32;
+    fn set_seed(&mut self, seed: u32);
+}
+
 /// A game's shield and body maths for the victims whose definitions it
 /// claims.
 pub trait DamageStep: Send + Sync {
@@ -276,6 +307,11 @@ pub trait DamageStep: Send + Sync {
     fn apply(&self, tags: &dyn TagBytes, strike: &Strike, vitals: Vitals) -> Result<Applied, Unported>;
     /// One tick of stun countdown and recharge.
     fn recharge(&self, tags: &dyn TagBytes, tick: &Tick, vitals: Vitals) -> Result<Recharged, Unported>;
+    /// What the hit leaves behind once it is settled. A step with nothing to
+    /// leave does nothing.
+    fn aftermath(&self, _tags: &dyn TagBytes, _hit: &Aftermath, _host: &mut dyn AftermathHost) -> Result<(), Unported> {
+        Ok(())
+    }
 }
 
 /// The registered steps, one per model key.
