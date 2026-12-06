@@ -43,6 +43,8 @@ The sketch, concept and look benches use a scoped agent session. Agents stage dr
 
 Exclude direct writers and verdict paths from this session, including raw `plan.set`, `plan.accept`, `image.apply`, `image.accept` and `review.resolve`. Enforce owner authority for these targets across all sockets, chat tools and generic action forwarding. Built: `review.resolve` refuses a `plan_read`, `concept_set` or `look_proposal` item on every socket and chat tool, since all of them call the same method, and `look.accept` is always refused. Not built: the scoped session itself, so `plan.set` and `plan.accept` stay open to the socket.
 
+The scoped session's design is [Studio agent](studio-agent.md), "Fence 3: the scope".
+
 Accept rechecks the proposal ID, open package, source and destination digests, including externally changed files, under one package edit lock. Stage new bytes with a recoverable transaction recording prior bytes or absence. Publish sources, outputs and receipt as one undo command.
 
 
