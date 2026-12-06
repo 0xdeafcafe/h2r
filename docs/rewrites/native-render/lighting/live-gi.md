@@ -136,6 +136,15 @@ everywhere is traced there as solid or empty (`Cutout::uniform`), one
 whose cutout varies as solid, and a ray whose nearest hit is on such a
 material is traced again with the CPU BVH and the cutout itself.
 
+`Bvh::new` cuts each node by the surface area heuristic (16 centroid bins on
+each axis, a traversal costed as one triangle test, leaves of up to 8) and
+builds the top levels on threads. Below depth 24 it halves at the median, so
+no leaf is over `bvh::MAX_DEPTH` (52) deep and the walk's stack of 64
+(`bvh::STACK`, `trace.wgsl`) cannot overflow. The tree is deterministic and
+the closest hit does not depend on it. `rooms::tests` count nodes and
+triangles per ray against `Bvh::median` (the old build, test-only) and
+compare hits.
+
 The links are then the CPU's but for a ray Metal's fast math parts at an
 edge (`tests::the_gpu_transport_gives_the_cpus_links`: under 1% of the
 link units). With no device the CPU BVH traces every ray, the same on

@@ -199,6 +199,8 @@ impl Scene {
         let mut far = ray.limit;
         let mut stack = vec![0u32];
         while let Some(id) = stack.pop() {
+            // The GPU walk's array holds `STACK`; the build keeps under it.
+            debug_assert!(stack.len() < crate::bvh::STACK);
             let n = &self.nodes[id as usize];
             if slab(n, o, d, inv, far) < 0.0 {
                 continue;

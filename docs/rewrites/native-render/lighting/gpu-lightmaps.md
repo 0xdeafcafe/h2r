@@ -215,7 +215,7 @@ In `crates/tools/light-bake/src/` unless the path says `cli`
 
 | Existing | Use |
 |---|---|
-| `bvh.rs` (`Bvh::new`, `closest`) | the build, flattened for the GPU (`flat.rs`); `closest` is the oracle the compute tracer is tested against |
+| `bvh.rs` (`Bvh::new`, `closest`) | the build (binned SAH, live-gi.md "Tracing"), flattened for the GPU (`flat.rs`); `closest` is the oracle the compute tracer is tested against |
 | cli `gi/disc.rs`, `solver/scene.rs` (`gi_geometry`, `covers`), `solver/lamp.rs` | the BSP's triangles, materials, alpha tests, scenery and placed lamps |
 | cli `solver/gi_inputs.rs` | the CPU receivers, as the oracle for step 2 |
 | `transport.rs` (`build`, the ray sets, `sun_share`, `point_share`) | step 3 behind the same `Inputs`, with a GPU tracer; the links end step 5's paths and drive the Drag tier |

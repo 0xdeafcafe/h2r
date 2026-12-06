@@ -28,22 +28,108 @@ pub struct Bvh {
     order: Vec<u32>,
 }
 
-const LEAF: usize = 4;
-/// The walk's stack: a median-split tree of 2^31 triangles is 30 levels.
-const STACK: usize = 64;
+/// The most triangles a leaf holds: the SAH makes a smaller one where
+/// splitting is cheaper.
+const LEAF: usize = 8;
+/// Bins a node's centroids are cut into on each axis.
+const BINS: usize = 16;
+/// The cost of walking one node, against 1 for one triangle test.
+const TRAVERSE: f32 = 1.0;
+/// Depth past which the build splits at the median instead of by the SAH.
+/// A median split halves the triangles, so what is left is at most
+/// `log2(2^31 / LEAF)` = 28 levels deeper: no tree is over `MAX_DEPTH`.
+const SAH_DEPTH: usize = 24;
+/// The walk's stack: one node a level and one more. The CPU walks
+/// ([`Bvh::closest`], `flat::Scene::closest`) and `trace.wgsl`'s `STACK`
+/// agree on it.
+pub(crate) const STACK: usize = 64;
+/// The deepest a leaf gets (levels below the root).
+pub(crate) const MAX_DEPTH: usize = SAH_DEPTH + 28;
+const _: () = assert!(MAX_DEPTH + 2 <= STACK);
+/// Subtrees at a depth under this are built on their own threads.
+const SPAWN_DEPTH: usize = 3;
+
+/// What a walk touched: the nodes it entered (their box was hit) and the
+/// triangles it tested.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Visits {
+    pub nodes: u64,
+    pub tris: u64,
+}
+
+/// Each triangle's box and centroid, by input index.
+struct Prims {
+    lo: Vec<V3>,
+    hi: Vec<V3>,
+    centroid: Vec<V3>,
+}
+
+impl Prims {
+    fn new(tris: &[Tri]) -> Self {
+        let mut p = Self {
+            lo: Vec::with_capacity(tris.len()),
+            hi: Vec::with_capacity(tris.len()),
+            centroid: Vec::with_capacity(tris.len()),
+        };
+        for t in tris {
+            p.lo.push(std::array::from_fn(|k| {
+                t.p[0][k].min(t.p[1][k]).min(t.p[2][k])
+            }));
+            p.hi.push(std::array::from_fn(|k| {
+                t.p[0][k].max(t.p[1][k]).max(t.p[2][k])
+            }));
+            p.centroid.push(std::array::from_fn(|k| {
+                (t.p[0][k] + t.p[1][k] + t.p[2][k]) / 3.0
+            }));
+        }
+        p
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Split {
+    Sah,
+    /// Test-only: the median of the longest axis, leaves of 4.
+    #[cfg(test)]
+    Median,
+}
 
 impl Bvh {
+    /// A binned-SAH tree; the same input gives the same tree.
     pub fn new(tris: &[Tri]) -> Self {
+        Self::with(tris, Split::Sah)
+    }
+
+    /// The median-split tree (leaves of 4) `new` replaced: the reference
+    /// the tests count the SAH build against.
+    #[cfg(test)]
+    pub(crate) fn median(tris: &[Tri]) -> Self {
+        Self::with(tris, Split::Median)
+    }
+
+    fn with(tris: &[Tri], mode: Split) -> Self {
         let mut order: Vec<u32> = (0..tris.len() as u32).collect();
-        let centroids: Vec<V3> = tris
-            .iter()
-            .map(|t| std::array::from_fn(|k| (t.p[0][k] + t.p[1][k] + t.p[2][k]) / 3.0))
-            .collect();
-        let mut nodes = Vec::new();
-        if !tris.is_empty() {
-            build(tris, &centroids, &mut order, 0, &mut nodes);
-        }
+        let nodes = if tris.is_empty() {
+            Vec::new()
+        } else {
+            build(&Prims::new(tris), &mut order, 0, 0, mode)
+        };
         Self { nodes, order }
+    }
+
+    /// Levels between the root and the deepest leaf.
+    pub fn depth(&self) -> usize {
+        // Preorder with children after parents: a pass from the root.
+        let mut depth = vec![0usize; self.nodes.len()];
+        let mut deepest = 0;
+        for (i, n) in self.nodes.iter().enumerate() {
+            deepest = deepest.max(depth[i]);
+            if n.count == 0 {
+                depth[n.first as usize] = depth[i] + 1;
+                depth[n.second as usize] = depth[i] + 1;
+            }
+        }
+        deepest
     }
 
     /// The nodes, root first, and the triangle order the leaves index:
@@ -62,14 +148,39 @@ impl Bvh {
         dir: V3,
         limit: f32,
     ) -> Option<Hit> {
+        self.walk::<false>(tris, cutout, origin, dir, limit, &mut Visits::default())
+    }
+
+    /// [`Self::closest`], adding what the walk touched to `visits`.
+    pub fn closest_counted(
+        &self,
+        tris: &[Tri],
+        cutout: &dyn Cutout,
+        origin: V3,
+        dir: V3,
+        limit: f32,
+        visits: &mut Visits,
+    ) -> Option<Hit> {
+        self.walk::<true>(tris, cutout, origin, dir, limit, visits)
+    }
+
+    fn walk<const COUNT: bool>(
+        &self,
+        tris: &[Tri],
+        cutout: &dyn Cutout,
+        origin: V3,
+        dir: V3,
+        limit: f32,
+        visits: &mut Visits,
+    ) -> Option<Hit> {
         if self.nodes.is_empty() {
             return None;
         }
         let inv = dir.map(|d| if d == 0.0 { f32::INFINITY } else { 1.0 / d });
         let mut best: Option<Hit> = None;
         let mut far = limit;
-        // The median split keeps the tree about log2(n / LEAF) deep, and the
-        // walk holds one node a level and one more: no allocation a ray.
+        // The build caps the depth at `MAX_DEPTH`, and the walk holds one
+        // node a level and one more: no allocation a ray.
         let mut stack = [0u32; STACK];
         let mut sp = 1usize;
         while sp > 0 {
@@ -79,8 +190,14 @@ impl Bvh {
             if slab(n, origin, inv, far).is_none() {
                 continue;
             }
+            if COUNT {
+                visits.nodes += 1;
+            }
             if n.count > 0 {
                 for &ti in &self.order[n.first as usize..(n.first + n.count) as usize] {
+                    if COUNT {
+                        visits.tris += 1;
+                    }
                     let tri = &tris[ti as usize];
                     let Some(h) = intersect(tri, ti, origin, dir, far) else {
                         continue;
@@ -185,47 +302,210 @@ fn intersect(tri: &Tri, index: u32, o: V3, d: V3, far: f32) -> Option<Hit> {
     })
 }
 
-fn build(
-    tris: &[Tri],
-    centroids: &[V3],
+fn area(lo: V3, hi: V3) -> f32 {
+    let d: V3 = std::array::from_fn(|k| (hi[k] - lo[k]).max(0.0));
+    2.0 * (d[0] * d[1] + d[1] * d[2] + d[2] * d[0])
+}
+
+fn grow(lo: &mut V3, hi: &mut V3, a: V3, b: V3) {
+    for k in 0..3 {
+        lo[k] = lo[k].min(a[k]);
+        hi[k] = hi[k].max(b[k]);
+    }
+}
+
+fn longest(lo: V3, hi: V3) -> usize {
+    (0..3)
+        .max_by(|&i, &j| (hi[i] - lo[i]).total_cmp(&(hi[j] - lo[j])))
+        .unwrap()
+}
+
+/// The bin of centroid coordinate `c` on an axis that starts at `base`.
+fn bin_of(c: f32, base: f32, scale: f32) -> usize {
+    (((c - base) * scale) as usize).min(BINS - 1)
+}
+
+/// Puts the lower half of `order` by centroid on `axis` first (ties by
+/// triangle index).
+fn median_split(prims: &Prims, order: &mut [u32], axis: usize) {
+    let middle = order.len() / 2;
+    order.select_nth_unstable_by(middle, |&a, &b| {
+        prims.centroid[a as usize][axis]
+            .total_cmp(&prims.centroid[b as usize][axis])
+            .then(a.cmp(&b))
+    });
+}
+
+#[derive(Clone, Copy)]
+struct Bin {
+    count: u32,
+    lo: V3,
+    hi: V3,
+}
+
+const EMPTY: Bin = Bin {
+    count: 0,
+    lo: [f32::INFINITY; 3],
+    hi: [f32::NEG_INFINITY; 3],
+};
+
+/// The cheapest of `BINS - 1` cuts on each axis by the surface area
+/// heuristic, applied to `order` (what is before the returned index is the
+/// left child). `None` when no cut pays (a leaf of up to `LEAF` is as
+/// cheap) or the centroids coincide.
+fn sah_split(
+    prims: &Prims,
     order: &mut [u32],
-    start: u32,
-    nodes: &mut Vec<Node>,
-) -> u32 {
-    let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+    lo: V3,
+    hi: V3,
+    clo: V3,
+    chi: V3,
+) -> Option<usize> {
+    let mut bins = [[EMPTY; BINS]; 3];
+    let scale: V3 = std::array::from_fn(|k| {
+        let e = chi[k] - clo[k];
+        if e > 0.0 { BINS as f32 / e } else { 0.0 }
+    });
     for &i in order.iter() {
-        for p in tris[i as usize].p {
-            for k in 0..3 {
-                lo[k] = lo[k].min(p[k]);
-                hi[k] = hi[k].max(p[k]);
+        let c = prims.centroid[i as usize];
+        for k in 0..3 {
+            if scale[k] == 0.0 {
+                continue;
+            }
+            let b = &mut bins[k][bin_of(c[k], clo[k], scale[k])];
+            b.count += 1;
+            grow(&mut b.lo, &mut b.hi, prims.lo[i as usize], prims.hi[i as usize]);
+        }
+    }
+    let n = order.len();
+    let whole = area(lo, hi).max(f32::MIN_POSITIVE);
+    let mut best: Option<(f32, usize, usize)> = None;
+    for k in 0..3 {
+        if scale[k] == 0.0 {
+            continue;
+        }
+        // Areas of everything right of each cut.
+        let mut right = [0.0f32; BINS];
+        let (mut l, mut h) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+        for j in (1..BINS).rev() {
+            grow(&mut l, &mut h, bins[k][j].lo, bins[k][j].hi);
+            right[j] = area(l, h);
+        }
+        let (mut l, mut h) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+        let mut left_n = 0u32;
+        for j in 0..BINS - 1 {
+            grow(&mut l, &mut h, bins[k][j].lo, bins[k][j].hi);
+            left_n += bins[k][j].count;
+            let right_n = n as u32 - left_n;
+            if left_n == 0 || right_n == 0 {
+                continue;
+            }
+            let cost = TRAVERSE
+                + (area(l, h) * left_n as f32 + right[j + 1] * right_n as f32) / whole;
+            if best.is_none_or(|(c, _, _)| cost < c) {
+                best = Some((cost, k, j));
             }
         }
     }
-    let id = nodes.len() as u32;
+    let (cost, axis, cut) = best?;
+    if n <= LEAF && cost >= n as f32 {
+        return None;
+    }
+    // Partition in place by the same bins the counts used.
+    let (base, s) = (clo[axis], scale[axis]);
+    let (mut i, mut j) = (0, n);
+    while i < j {
+        if bin_of(prims.centroid[order[i] as usize][axis], base, s) <= cut {
+            i += 1;
+        } else {
+            j -= 1;
+            order.swap(i, j);
+        }
+    }
+    debug_assert!(i > 0 && i < n);
+    Some(i)
+}
+
+/// The subtree over `order` (triangles `start..` of the whole order) as
+/// its own nodes, root first; its inner nodes' children index from 0.
+fn build(prims: &Prims, order: &mut [u32], start: u32, depth: usize, mode: Split) -> Vec<Node> {
+    let n = order.len();
+    let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+    let (mut clo, mut chi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+    for &i in order.iter() {
+        grow(&mut lo, &mut hi, prims.lo[i as usize], prims.hi[i as usize]);
+        let c = prims.centroid[i as usize];
+        grow(&mut clo, &mut chi, c, c);
+    }
+    let leaf = || {
+        vec![Node {
+            lo,
+            hi,
+            first: start,
+            second: 0,
+            count: n as u32,
+        }]
+    };
+    let middle = match mode {
+        #[cfg(test)]
+        Split::Median => {
+            if n <= 4 {
+                return leaf();
+            }
+            median_split(prims, order, longest(lo, hi));
+            n / 2
+        }
+        Split::Sah if n <= 1 => return leaf(),
+        Split::Sah if depth >= SAH_DEPTH => {
+            if n <= LEAF {
+                return leaf();
+            }
+            median_split(prims, order, longest(clo, chi));
+            n / 2
+        }
+        Split::Sah => match sah_split(prims, order, lo, hi, clo, chi) {
+            Some(m) => m,
+            None if n <= LEAF => return leaf(),
+            // Every centroid is one point: halve by index.
+            None => {
+                order.sort_unstable();
+                n / 2
+            }
+        },
+    };
+    let (l, r) = order.split_at_mut(middle);
+    let right_start = start + middle as u32;
+    let (a, b) = if depth < SPAWN_DEPTH && n > 8192 {
+        std::thread::scope(|s| {
+            let h = s.spawn(|| build(prims, l, start, depth + 1, mode));
+            let b = build(prims, r, right_start, depth + 1, mode);
+            (h.join().expect("a build thread panicked"), b)
+        })
+    } else {
+        (
+            build(prims, l, start, depth + 1, mode),
+            build(prims, r, right_start, depth + 1, mode),
+        )
+    };
+    let (ao, bo) = (1u32, 1 + a.len() as u32);
+    let mut nodes = Vec::with_capacity(1 + a.len() + b.len());
     nodes.push(Node {
         lo,
         hi,
-        first: start,
-        second: 0,
-        count: order.len() as u32,
+        first: ao,
+        second: bo,
+        count: 0,
     });
-    if order.len() > LEAF {
-        let axis = (0..3)
-            .max_by(|&i, &j| (hi[i] - lo[i]).total_cmp(&(hi[j] - lo[j])))
-            .unwrap();
-        let middle = order.len() / 2;
-        order.select_nth_unstable_by(middle, |&a, &b| {
-            centroids[a as usize][axis]
-                .total_cmp(&centroids[b as usize][axis])
-                .then(a.cmp(&b))
-        });
-        let (l, r) = order.split_at_mut(middle);
-        let a = build(tris, centroids, l, start, nodes);
-        let b = build(tris, centroids, r, start + middle as u32, nodes);
-        let n = &mut nodes[id as usize];
-        (n.first, n.second, n.count) = (a, b, 0);
+    for (child, off) in [(a, ao), (b, bo)] {
+        nodes.extend(child.into_iter().map(|mut c| {
+            if c.count == 0 {
+                c.first += off;
+                c.second += off;
+            }
+            c
+        }));
     }
-    id
+    nodes
 }
 
 #[cfg(test)]
