@@ -9136,6 +9136,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sim-h3"
+version = "0.1.0"
+dependencies = [
+ "sim-tags",
+ "sim-world",
+]
+
+[[package]]
 name = "sim-havok"
 version = "0.1.0"
 dependencies = [
@@ -9157,6 +9165,7 @@ dependencies = [
  "logging",
  "sim-core",
  "sim-h1",
+ "sim-h3",
  "sim-tags",
  "sim-world",
  "x87",

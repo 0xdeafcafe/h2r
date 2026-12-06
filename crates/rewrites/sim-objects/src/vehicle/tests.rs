@@ -193,6 +193,8 @@ struct Fake {
     child: Option<Child>,
     /// What `h1_step` answers; `None` is the trait's default.
     h1: Option<crate::h1::Step>,
+    /// The match's movement model.
+    model: crate::movement::MovementModel,
 }
 
 impl Fake {
@@ -345,6 +347,9 @@ impl VehicleHost for Fake {
         self.log(format!("h1_step {object:#x} {entry:#x}"));
         self.h1.unwrap_or(crate::h1::Step::Unported(crate::h1::NO_STORE))
     }
+    fn movement_model(&mut self) -> crate::movement::MovementModel {
+        self.model
+    }
 }
 
 fn vehicle() -> ObjectRecord {
@@ -383,11 +388,44 @@ fn a_marked_vehicle_runs_the_halo_1_step_and_nothing_of_halo_2s() {
     let mut host = Fake {
         definition: Definition { h1mv: Some(0xe001_0042), ..definition(1, 0) },
         h1: Some(crate::h1::Step::Ran),
+        model: crate::movement::MovementModel::Halo1,
         ..Default::default()
     };
     assert_eq!(run(&mut host, &mut body), 1);
     assert_eq!(host.calls, ["h1_step 0x80010002 0xe0010042"]);
     assert_eq!(body.body, before.body, "Halo 2's update leaves the body alone");
+}
+
+#[test]
+fn a_marked_vehicle_under_another_model_runs_halo_2s_update() {
+    for model in [crate::movement::MovementModel::Halo2, crate::movement::MovementModel::Halo3] {
+        let mut body = vehicle();
+        body.set_field(ObjectCore::PHYSICS_FLAGS, 0x40);
+        body.set_field(LATCH, 1);
+        let mut host = Fake {
+            definition: Definition { h1mv: Some(0xe001_0042), ..definition(1, 0) },
+            h1: Some(crate::h1::Step::Ran),
+            model,
+            ..Default::default()
+        };
+        run(&mut host, &mut body);
+        assert!(host.calls.iter().all(|c| !c.starts_with("h1_step")), "{model}");
+    }
+}
+
+#[test]
+fn an_unmarked_vehicle_under_halo_1_is_a_gap_and_runs_halo_2s_update() {
+    let mut body = vehicle();
+    body.set_field(ObjectCore::PHYSICS_FLAGS, 0x40);
+    body.set_field(LATCH, 1);
+    let mut host = Fake { definition: definition(2, 0), model: crate::movement::MovementModel::Halo1, ..Default::default() };
+    run(&mut host, &mut body);
+    assert!(host.calls.iter().all(|c| !c.starts_with("h1_step")));
+    let datum = body.field(ObjectCore::DEFINITION).raw();
+    assert!(
+        crate::movement::gaps().iter().any(|g| g.definition == datum && g.kind == crate::movement::Kind::Vehicle),
+        "the definition is listed"
+    );
 }
 
 #[test]

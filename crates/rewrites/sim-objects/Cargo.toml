@@ -21,6 +21,9 @@ sim-world.workspace = true
 # The Halo 1 movement step the vehicle and biped updates branch to
 # (docs/rewrites/h1-physics.md).
 sim-h1 = { path = "../sim-h1" }
+# The Halo 3 biped step the biped update branches to under the `halo3`
+# movement model (docs/rewrites/h3-bipeds.md).
+sim-h3 = { path = "../sim-h3" }
 # The x87 model: the movement's trig and double-rounded sums and the
 # projectile step's `fsin` and `fcos`.
 x87.workspace = true

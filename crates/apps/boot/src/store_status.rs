@@ -46,6 +46,7 @@ pub fn level_serve(
             halo1_health: e.health == "halo1",
             halo1_hud: e.hud == "halo1",
             halo3_hud: e.hud == "halo3",
+            movement: e.movement.clone(),
             formats: e.format_table().unwrap_or_else(|why| {
                 // Never quietly Halo 2's: a tag the table cannot name
                 // keeps its format out of the native simulation, said here.

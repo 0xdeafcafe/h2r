@@ -231,6 +231,7 @@ the workspace checks are in
 | `sim-effects` | rewrites | The effects phase of the native simulation: the effect walk, the damage, object and sound part arms and the renderer's part events | [effects-parts.md](rewrites/sim-effects/effects-parts.md), [sim-rewrite.md](rewrites/sim-rewrite.md) | in progress |
 | `sim-game` | rewrites | The game state's small tick phases as systems over typed World stores (docs/rewrites/sim-world/sim-world.md) | [sim-world.md](rewrites/sim-world/sim-world.md), [sim-rewrite.md](rewrites/sim-rewrite.md) | in progress |
 | `sim-h1` | rewrites | Halo 1 vehicle and biped physics as a native sim system (docs/rewrites/h1-physics.md) | [h1-physics.md](rewrites/h1-physics.md) | in progress |
+| `sim-h3` | rewrites | Halo 3 biped movement, shields and damage as a native sim system (docs/rewrites/h3-bipeds.md) | [h3-bipeds.md](rewrites/h3-bipeds.md) | in progress |
 | `sim-havok` | rewrites | Ordered Havok simulation kernels over transient, Rust-owned data |  |  |
 | `sim-net` | rewrites | Native network replication: retail's relevance, priority, rates and views as a sim-world slice, with NetTuning::RETAIL and an envelope that carries ticks, inputs and acknowledgements | [netcode-options.md](live/netcode-options.md) | in progress |
 | `sim-objects` | rewrites | The object update in Rust: typed views over the object pool, the definition table and the object kernels (docs/rewrites/sim-objects/sim-rewrite-objects.md) | [sim-rewrite-objects.md](rewrites/sim-objects/sim-rewrite-objects.md) |  |

@@ -15,6 +15,7 @@ An `impl.` name is an implementation switch
 
 | Switch | What |
 |---|---|
+| sandbox `movement` (`halo1`, `halo2`, `halo3`) | not an environment variable: a field of the `*.sandbox.yaml` file, carried in the image entry and read at each game start into the match's movement model (`crates/rewrites/sim-objects/src/movement.rs`; [h1-physics.md](../rewrites/h1-physics.md), "Which objects"). A rules capability may override it before the first tick |
 | Every setting in `crates/extensions/game-core/src/setting_defs.rs` | the Settings menu's values; each has its env name there (`H2_FOV`, `H2_PAD_*`, `H2_VOICE_*`, `H2_TOUCH_*`, `H2_STEAM_*`...) |
 | `H2_BAKE_CONTENT` | `1` makes `boot`'s build script embed `content/<id>/` in a build of any profile; unset, a native `dev` or `play` cargo build reads the checkout's `content/` at start and every other build embeds it (`crates/apps/boot/build.rs`; [build-speed.md](../dev/build-speed.md), "Loose content"). Build-time, not read by the game. |
 | `H2_FPS`, `h2 play --fps` | Window presentation rate. Choose 30 (default), 60, 120 or uncapped. All four use real-time guest pacing in normal play. Above 30 the paced frame owner (`frame-scene.sink`, on by default) draws display frames between sealed scenes ([framescene.md](../rewrites/frame-scene/frame-scene.md), section 7); without it every scene is shown once. |
