@@ -1,8 +1,13 @@
 # camera_fx_settings: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
-# The exposure fields are named by what default.xex does with them (docs/tools/h3/materials.md, "Exposure"); the rest are raw.
+# The exposure and alt exposure fields are named by what default.xex does with them (docs/tools/h3/materials.md, "Exposure"); the rest are raw.
+# Each setting is a u16 of flags (bit 0: take the next tag's setting, 0x8216ae48), then its value at +4.
 group cfxs 0xe4 camera_fx_settings
   0x0 flags16 exposure_flags 0=inherit 2=auto_exposure
   0x4 f32 exposure
   0x10 f32 exposure_minimum
   0x14 f32 exposure_maximum
   0x18 f32 auto_exposure_target
+  0xc4 flags16 alt_exposure_flags 0=inherit
+  0xc8 f32 alt_exposure
+  0xd4 flags16 alt_exposure_blend_flags 0=inherit
+  0xd8 f32 alt_exposure_blend

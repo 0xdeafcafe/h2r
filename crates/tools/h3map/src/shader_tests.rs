@@ -303,3 +303,61 @@ fn disc_the_level_rmsh_variants_and_rmhg_pixel_shaders_disassemble() {
     assert!(out.contains("===== rmhg"), "the level's halogram is dumped");
     write_or_print("H3_VARIANTS_UCODE_OUT", &out);
 }
+
+/// The postprocess shaders between the materials and the screen, as
+/// text: final_composite (the tone curve), its depth-of-field variant
+/// (the `ldr_gamma2` square), the bloom downsamples, `add`,
+/// `bloom_add_alpha1`, `gamma_correct` and `exposure_downsample`
+/// (docs/tools/h3/notes/2026-12-06-composite-evidence.md). Written to
+/// `$H3_POSTPROCESS_UCODE_OUT` if it is set.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_postprocess_pixel_shaders_disassemble() {
+    let Some(img) = image() else { return };
+    let mut m = disc::open_map(img, "maps/guardian.map").unwrap();
+    let mut out = String::new();
+    let mut text_of = |name: &str| -> String {
+        let id = m
+            .find_tag(&format!("rasterizer\\shaders\\{name}"), fourcc("pixl"))
+            .unwrap_or_else(|| panic!("{name}"));
+        let (_, compiled) = m.compiled_shaders(id).unwrap();
+        assert_eq!(compiled.len(), 1, "{name}: one compiled shader");
+        let t = compiled[0].as_ref().unwrap().text(|x| m.string_id(x).map(str::to_owned)).unwrap();
+        out += &format!("; ===== pixl rasterizer\\shaders\\{name}\n{t}\n");
+        t
+    };
+    let fc = text_of("final_composite");
+    for want in [
+        "tone_curve_constants",
+        "p_postprocess_hue_saturation_matrix",
+        "p_postprocess_contrast",
+        "surface_sampler",
+        "bloom_sampler",
+        // surface * bloom.a + bloom, then min(x, c3.x) and the cubic.
+        "mad r1.xyz_, r1.xyzz, r0.wwww, r0.xyzz",
+        "min r0.xyz_, r0.xyzz, c3.xxxx",
+        "mad r1.xyz_, r0.xyzz, c3.wwww, c3.zzzz",
+        "mad r1.xyz_, r1.xyzz, r0.xyzz, c3.yyyy",
+        "mul oC0.xyz1, r1.yzxx, r0.yzxx",
+    ] {
+        assert!(fc.contains(want), "final_composite: {want}");
+    }
+    assert!(!fc.contains("ldr_gamma2"), "the plain composite reads the LDR target as fetched");
+    let dof = text_of("final_composite_dof");
+    assert!(
+        dof.contains("ldr_gamma2") && dof.contains("mul r1.xyz_, r1.xyzz, r1.xyzz"),
+        "the dof variant squares the LDR target under ldr_gamma2"
+    );
+    for name in [
+        "downsample_4x4_block_bloom",
+        "downsample_4x4_block_bloom_ldr",
+        "add",
+        "bloom_add_alpha1",
+        "gamma_correct",
+        "exposure_downsample",
+    ] {
+        text_of(name);
+    }
+    assert!(out.contains("gamma_power") && out.contains("intensity_vector"));
+    write_or_print("H3_POSTPROCESS_UCODE_OUT", &out);
+}

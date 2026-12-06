@@ -82,7 +82,7 @@ In the bundle each instance's elements are one stream (`Stream`, `StreamData::Ha
 | instance lit per vertex | a `Stream` of its decoded elements and a `Chart` naming it |
 | suns | none: folded into the SH |
 
-The state hash is the SHA-256 of the scales, the slices' decoded bytes, the per-vertex buffers' bytes, the camera exposure and the structure checksum; the tier is `import`. The manifest carries the scenario's camera exposure (`exposure`, [materials.md](materials.md) "Exposure"), which the lighting is drawn under. `h2 import halo3` writes `<data>/lightmaps/<map>-bsp<N>/<state hash>.h2lm` (`content::lightmap_bundle::path_for`). It then removes the bundles the new one supersedes, the same basis, map, BSP and structure checksum (`Bundle::superseded`).
+The state hash is the SHA-256 of the scales, the slices' decoded bytes, the per-vertex buffers' bytes, the camera exposure (with the alt exposure settings) and the structure checksum; the tier is `import`. The manifest carries the scenario's camera exposure and the alt exposure settings, the globals' where the scenario passes them on (`exposure`, [materials.md](materials.md) "Exposure"), which the lighting is drawn under. `h2 import halo3` writes `<data>/lightmaps/<map>-bsp<N>/<state hash>.h2lm` (`content::lightmap_bundle::path_for`). It then removes the bundles the new one supersedes, the same basis, map, BSP and structure checksum (`Bundle::superseded`).
 
 The game takes the newest bundle of basis `halo3` under `lightmaps/*-bsp<N>/` whose manifest names the BSP's structure checksum (`halo3_bundle` in `native_world_glue.rs`, `Bundle::read_manifest`).
 

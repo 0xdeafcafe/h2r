@@ -8,12 +8,12 @@
 use std::collections::HashMap;
 
 use content::Sha256;
-use content::lightmap_bundle::{Basis, Bundle, Exposure, Manifest, Sample, ShLevel, ShPage, f16_pack, f16_unpack};
+use content::lightmap_bundle::{AltExposure, Basis, Bundle, Exposure, Manifest, Sample, ShLevel, ShPage, f16_pack, f16_unpack};
 use content::texture_pack::Curve;
 use map::TagId;
 use native_render::gpu::Image;
 use native_render::h3::reference::{self, Pixel, PixelAlbedo, PixelLayer, PixelSelfIllum};
-use native_render::h3::world::{H3Look, H3World, mean_texel};
+use native_render::h3::world::{Camera, H3Look, H3World, mean_texel};
 use tags::h3_shader::{Albedo, Family, Halo3Shader, Layer, SelfIllum};
 
 #[test]
@@ -104,7 +104,7 @@ fn draw_with(shader: Halo3Shader, bundle: Option<&Bundle>, maps: &Maps, exposure
     let world = World { batches: vec![Batch { material: 3, lightmap: None, first_draw: 0, draw_count: 1 }], ..Default::default() };
     let looks = HashMap::from([(3, H3Look { tag: TagId(1), shader })]);
     let mut images = |key: u64| maps.get(&key).map(|&(c, curve)| (Image::solid(c), curve));
-    let mut h3 = H3World::new(&ctx.device, &ctx.queue, &world, looks, &mut images, bundle, exposure).expect("a batch of the look");
+    let mut h3 = H3World::new(&ctx.device, &ctx.queue, &world, looks, &mut images, bundle, Camera::at(exposure)).expect("a batch of the look");
     let (color_format, depth_format) = (wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureFormat::Depth32Float);
     assert!(h3.pipelines(&ctx.device, color_format, depth_format, &wgpu::StencilState::default()));
     let half = SIZE as f32 / 2.0;
@@ -226,6 +226,7 @@ fn expected(shader: &Halo3Shader, light: Sample, maps: &Maps) -> [u8; 3] {
         light,
         albedo_color: [shader.albedo_color[0], shader.albedo_color[1], shader.albedo_color[2]],
         exposure: 1.0,
+        alt_exposure: reference::ALT_EXPOSURE,
     };
     reference::shade(&p).map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
 }
@@ -409,7 +410,7 @@ fn h3_world_the_uniform_block_carries_the_material() {
         ..Default::default()
     };
     let curves = [[Curve::Srgb, Curve::Linear], [Curve::Gamma2; 2], [Curve::Gamma2; 2]];
-    let u = batch_uniform(&s, true, 2.0, curves, [true, false, false]);
+    let u = batch_uniform(&s, true, Camera::at(2.0), curves, [true, false, false]);
     assert_eq!(&u[0..4], &[0.1, 0.2, 0.3, 0.4]);
     assert_eq!(&u[4..8], &[2.0, 1.0, 0.0, 1.0], "exposure, lit, standard, layer 0 drawn");
     assert_eq!(&u[8..12], &[2.0, 2.0, 0.5, 0.5]);
@@ -418,19 +419,21 @@ fn h3_world_the_uniform_block_carries_the_material() {
     assert_eq!(&u[52..56], &[1.0, 0.0, 0.0, 0.0], "bump");
     assert_eq!((u[56], u[60]), (2.0, 0.0), "the curves");
     // A bump flag with no bump map bound draws flat; a terrain says so.
-    let flat = batch_uniform(&Halo3Shader { family: Family::Terrain, ..s.clone() }, false, 1.0, curves, [false; 3]);
+    let flat = batch_uniform(&Halo3Shader { family: Family::Terrain, ..s.clone() }, false, Camera::at(1.0), curves, [false; 3]);
     assert_eq!((flat[5], flat[6], flat[52]), (0.0, 1.0, 0.0));
     let mut gap = Halo3Shader { family: Family::Terrain, layers: vec![Layer::default(); 3], ..Default::default() };
     gap.layers[1].drawn = false;
-    assert_eq!(batch_uniform(&gap, true, 1.0, curves, [false; 3])[7], 5.0, "layers 0 and 2 drawn");
+    assert_eq!(batch_uniform(&gap, true, Camera::at(1.0), curves, [false; 3])[7], 5.0, "layers 0 and 2 drawn");
     // Self-illumination: its transforms in layer 1's base and detail slots.
     let glow = Halo3Shader {
         self_illum: Some(SelfIllum { detail: true, transforms: [[3.0; 4], [5.0; 4]], color: [0.5, 0.25, 0.125, 1.0], intensity: 2.0, ..Default::default() }),
         ..s.clone()
     };
-    let g = batch_uniform(&glow, true, 1.0, curves, [false; 3]);
+    let g = batch_uniform(&glow, true, Camera::at(1.0), curves, [false; 3]);
     assert_eq!((&g[24..28], &g[28..32]), (&[3.0; 4][..], &[5.0; 4][..]));
     assert_eq!(&g[64..72], &[0.5, 0.25, 0.125, 1.0, 2.0, 4.59479, 1.0, 1.0]);
+    let dimmed = batch_uniform(&glow, true, Camera { exposure: 3.0, alt_exposure: 0.25 }, curves, [false; 3]);
+    assert_eq!((dimmed[4], dimmed[71]), (3.0, 0.25), "g_exposure.x and g_alt_exposure.x");
     assert_eq!(&u[64..72], &[0.0; 8], "no glow");
     // The albedo option: its colours, the option and the alpha test.
     let mask = Halo3Shader {
@@ -441,14 +444,14 @@ fn h3_world_the_uniform_block_carries_the_material() {
         mask_colors: [[0.1; 4], [0.2; 4], [0.5; 4]],
         ..s.clone()
     };
-    let c = batch_uniform(&mask, true, 1.0, curves, [false; 3]);
+    let c = batch_uniform(&mask, true, Camera::at(1.0), curves, [false; 3]);
     assert_eq!((&c[36..40], &c[40..44]), (&[6.0; 4][..], &[7.0; 4][..]));
     assert_eq!((c[72], c[76], c[80], c[84], c[85]), (0.1, 0.2, 0.5, 3.0, 1.0));
     assert_eq!((u[84], u[85]), (0.0, 0.0));
     // Lit per vertex: params.y is 2 with the atlas bound, 0 without.
     let pv = Halo3Shader { per_vertex: true, ..s.clone() };
-    assert_eq!(batch_uniform(&pv, true, 1.0, curves, [false; 3])[5], 2.0);
-    assert_eq!(batch_uniform(&pv, false, 1.0, curves, [false; 3])[5], 0.0);
+    assert_eq!(batch_uniform(&pv, true, Camera::at(1.0), curves, [false; 3])[5], 2.0);
+    assert_eq!(batch_uniform(&pv, false, Camera::at(1.0), curves, [false; 3])[5], 0.0);
 }
 
 /// One retail-shaped vertex of a per-vertex SH stream: five big-endian
@@ -518,8 +521,15 @@ fn h3_world_a_part_lit_per_vertex_draws_its_vertex_sh() {
 }
 
 /// Guardian's camera exposure (its `cfxs`): the luminance feedback on,
-/// held between 1.25 and 2.5 stops.
-const GUARDIAN: Exposure = Exposure { auto: true, exposure: 0.0, minimum: 1.25, maximum: 2.5, auto_target: -4.4739 };
+/// held between 1.25 and 2.5 stops; the alt exposure `globals\default`'s.
+const GUARDIAN: Exposure = Exposure {
+    auto: true,
+    exposure: 0.0,
+    minimum: 1.25,
+    maximum: 2.5,
+    auto_target: -4.4739,
+    alt: Some(AltExposure { stops: 0.0, blend: 0.3 }),
+};
 
 fn lit(texels: &[[[f32; 4]; 4]], exposure: Option<Exposure>) -> Bundle {
     let mut b = bundle(texels, 1);
@@ -534,7 +544,7 @@ fn h3_world_the_level_exposure_is_retails_clamped_stops() {
     assert!((EXPOSURE_SCALE - 0.669_43).abs() < 1e-5, "{EXPOSURE_SCALE}");
     // L00 alone at 1 / 0.886227: irradiance 1 on every normal.
     let white = [[1.0 / 0.886_227, 1.0 / 0.886_227, 1.0 / 0.886_227, 0.0], [0.0; 4], [0.0; 4], [0.0; 4]];
-    let fixed = Exposure { auto: false, exposure: 2.0, minimum: 1.0, maximum: 3.0, auto_target: 0.0 };
+    let fixed = Exposure { auto: false, exposure: 2.0, minimum: 1.0, maximum: 3.0, auto_target: 0.0, alt: None };
     let near = |got: f32, want: f32| assert!((got - want).abs() < 1e-3 * want, "{got} against {want}");
     // The feedback off: the settings' exposure, clamped.
     near(exposure(Some(&lit(&[white], Some(fixed)))), 0.669_43 * 4.0);
@@ -557,9 +567,55 @@ fn h3_world_the_level_exposure_is_retails_clamped_stops() {
     assert_eq!(exposure(None), EXPOSURE);
 }
 
+/// Self-illumination's `g_alt_exposure.x` follows default.xex: `alt =
+/// stops + (exposure stops - stops) * blend`, `2^(alt - exposure stops)`;
+/// 1 with no camera exposure or no alt settings.
+#[test]
+fn h3_world_the_alt_exposure_follows_the_camera_settings() {
+    use native_render::h3::world::{alt_exposure, alt_exposure_of_stops};
+    let near = |got: f32, want: f32| assert!((got - want).abs() < 1e-5 * want, "{got} against {want}");
+    // Guardian's (0 and 0.3) at its 2.5-stop maximum: 2^(0.75 - 2.5).
+    let a = GUARDIAN.alt.unwrap();
+    near(alt_exposure_of_stops(2.5, &a), (-1.75f32).exp2());
+    // A blend of 1 follows the exposure: no change.
+    near(alt_exposure_of_stops(2.5, &AltExposure { stops: -3.0, blend: 1.0 }), 1.0);
+    // A blend of 0 holds the alt stops.
+    near(alt_exposure_of_stops(2.0, &AltExposure { stops: 1.0, blend: 0.0 }), 0.5);
+    let dim = SH.map(|v| v.map(|x| x * 0.25));
+    near(alt_exposure(Some(&lit(&[dim], Some(GUARDIAN)))), (-1.75f32).exp2());
+    assert_eq!(alt_exposure(Some(&lit(&[dim], Some(Exposure { alt: None, ..GUARDIAN })))), reference::ALT_EXPOSURE);
+    assert_eq!(alt_exposure(None), reference::ALT_EXPOSURE);
+    assert_eq!(Camera::of(None), Camera::at(1.0));
+}
+
+/// final_composite's tone curve from retail's constants: `(W, 1.5 / W, 0,
+/// -0.5 / W^3)` for the rasterizer global `W`, so `1.5 x - 0.5 x^3` at
+/// `W = 1`; the frame takes it gamma 2 after the LDR target's clamp.
+#[test]
+fn h3_world_the_tone_curve_is_final_composites() {
+    use reference::{TONE_WHITE, tone, tone_curve_constants, to_screen};
+    assert_eq!(TONE_WHITE, 1.0);
+    assert_eq!(tone_curve_constants(1.0), [1.0, 1.5, 0.0, -0.5]);
+    let w2 = tone_curve_constants(2.0);
+    assert!((w2[0] - 2.0).abs() < 1e-6 && (w2[1] - 0.75).abs() < 1e-6 && (w2[3] + 0.0625).abs() < 1e-6, "{w2:?}");
+    // Black stays black, white stays white and is flat there; above white
+    // is white; mid-grey is lifted.
+    assert_eq!(tone(0.0), 0.0);
+    assert_eq!(tone(1.0), 1.0);
+    assert_eq!(tone(4.0), 1.0);
+    assert_eq!(tone(0.5), 0.6875);
+    assert!(tone(0.99) > tone(0.98) && tone(0.99) < 1.0);
+    // To the screen: clamped to the LDR target's 0..1 first, NaN to 0.
+    assert_eq!(to_screen(-1.0), 0.0);
+    assert_eq!(to_screen(f32::NAN), 0.0);
+    assert_eq!(to_screen(9.0), 1.0);
+    assert_eq!(to_screen(0.5), 0.6875f32.sqrt());
+}
+
 /// A texel drawn at Guardian's exposure is retail's static_per_pixel at
-/// that `g_exposure.x`: `sqrt(albedo * E / pi * diffuse_coefficient *
-/// 0.66943 * 2^stops)`, here at the 2.5-stop maximum.
+/// that `g_exposure.x`, then final_composite's tone curve:
+/// `x = albedo * E / pi * diffuse_coefficient * 0.66943 * 2^stops`,
+/// `sqrt(1.5 x - 0.5 x^3)`, here at the 2.5-stop maximum.
 #[test]
 fn h3_world_a_texel_at_guardians_exposure_is_retails() {
     use native_render::h3::world::exposure;
@@ -576,13 +632,15 @@ fn h3_world_a_texel_at_guardians_exposure_is_retails() {
     };
     let Some(got) = draw_at(shader, Some(&b), &m, x) else { return };
     // Retail's maths by hand: gamma-2 fetches, the albedo entry point's
-    // 4.59479, the SH at the flat normal, then the exposure and the sqrt.
+    // 4.59479, the SH at the flat normal, the exposure, the tone curve and
+    // the sqrt.
     let e = sample(&dim).irradiance([0.0, 0.0, 1.0], &[]);
     let g2 = |c: u8| (f32::from(c) / 255.0).powi(2);
     let want: [u8; 3] = std::array::from_fn(|c| {
         let albedo = g2(BASE[c]) * g2(DETAIL[c]) * 4.594_79 * [0.9, 1.0, 0.8][c];
-        let out = (albedo * e[c] / std::f32::consts::PI * 0.85 * x).max(0.0).sqrt();
-        assert!(out < 1.0, "channel {c} clips: {out}");
+        let v = (albedo * e[c] / std::f32::consts::PI * 0.85 * x).max(0.0);
+        assert!(v < 1.0, "channel {c} clips: {v}");
+        let out = (1.5 * v - 0.5 * v * v * v).sqrt();
         (out * 255.0).round() as u8
     });
     close(got, want, "guardian's exposure");
