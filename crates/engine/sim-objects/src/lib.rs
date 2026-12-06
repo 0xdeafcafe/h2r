@@ -29,6 +29,7 @@ pub mod damage_update;
 pub mod defs;
 pub mod device;
 pub mod device_slots;
+pub mod device_use;
 pub mod events;
 pub mod functions;
 pub mod h1;

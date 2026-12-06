@@ -2769,6 +2769,23 @@ points! { ALL;
     MACHINE_WAKE @ 0x0011_5b10: [fn(object: eax, flag: stack 0) -> eax ret 4], Hot; "docs/engine/sim-objects/devices.md";
     /// Machine sleep: the machine's rigid bodies synced and the awake bit cleared.
     MACHINE_SLEEP @ 0x0011_5c70: [fn(object: eax) -> eax ret 0], Hot; "docs/engine/sim-objects/devices.md";
+    // Slice 4 of docs/engine/sim-objects/devices.md: using a device.
+    /// Round reset: every device group in use is set at once to its second float and loses flag bit 1.
+    DEVICE_ROUND_RESET @ 0x0010_73c0: [fn() -> eax ret 0]; "docs/engine/sim-objects/devices.md";
+    /// Control press: a control (type 8) is touched; the player's use and the network's device-touch event reach it.
+    CONTROL_PRESS @ 0x0010_7840: [fn(object: eax, user: stack 0) -> eax ret 4]; "docs/engine/sim-objects/devices.md";
+    /// Control touch: a control whose trigger word is 0 (touched by a player) is used.
+    CONTROL_TOUCH @ 0x0011_b9d0: [fn(object: eax) -> eax ret 0]; "docs/engine/sim-objects/devices.md";
+    /// Control use: the control's group is set by its type; the trigger of its on, off or deny tag starts.
+    CONTROL_USE @ 0x0011_ba50: [fn(object: edi) -> eax ret 0]; "docs/engine/sim-objects/devices.md";
+    /// Device usable: powered, a position group that can still change, no refusal flag.
+    DEVICE_USABLE @ 0x0010_7870: [fn(object: eax) -> eax ret 0], Hot; "docs/engine/sim-objects/devices.md";
+    /// Device usable from the viewer's side: a control is used from in front of its front marker only.
+    DEVICE_USABLE_FROM_SIDE @ 0x0010_78f0: [fn(object: esi, facing: edi) -> eax ret 0], Hot; "docs/engine/sim-objects/devices.md";
+    /// Device interaction test: a device the player aims at and can use may replace the best candidate.
+    DEVICE_INTERACTION @ 0x0015_16c0: [fn(candidate: eax, player: stack 0, best: stack 1) -> eax ret 8], Hot; "docs/engine/sim-objects/devices.md";
+    /// Device notify: the device and the devices among its children flag a change and are marked.
+    DEVICE_NOTIFY @ 0x0010_7520: [fn(object: stack 0) -> eax ret 4], Hot; "docs/engine/sim-objects/devices.md";
     /// Device pose: slot `+6c` of `devi`; evaluates the channels at body `+18c` and `+1ac`.
     DEVICE_POSE @ 0x0010_7000: [fn(object: stack 0, a: stack 1, b: stack 2, c: stack 3) ret 16], Hot; "docs/engine/sim-objects/object-update.md";
     /// Projectile update: slot `+40` of `proj`; calls the projectile step `0xf8eb0`.
