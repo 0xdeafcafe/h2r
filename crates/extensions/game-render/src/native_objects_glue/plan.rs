@@ -18,9 +18,10 @@
 //! (`render_bridge::frame_world_ratchet`); the frame's `FrameWorld` rides
 //! along so the tables the frame step read live as long as the plan.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
-use frame_scene::{FrameScene, Instance, LayerOwner, ObjectPlanInputs, View};
+use frame_scene::{FrameScene, Instance, InstanceKey, LayerOwner, ObjectPlanInputs, View};
 use native_render::object_program_gpu::{LayerPlanRefusal, LitObjects, ObjectLayerEntry, PipelineState, PlannedDraw};
 use native_render::object_streams::StreamFormats;
 use native_render::stage::{FrameOp, Plan};
@@ -66,14 +67,15 @@ pub(super) struct LayerPlans {
     pub sorted: Option<Arc<crate::native_layers_glue::SortedCell>>,
 }
 
-/// Each layer's draws with the candidate each came from, in pass order.
-type Layered = Vec<(u8, Vec<(u32, PlannedDraw)>, Vec<usize>)>;
+/// Each layer's draws with the candidate each came from and each draw's
+/// pipeline at the start of the frame, in pass order.
+type Layered = Vec<(u8, Vec<(u32, PlannedDraw)>, Vec<usize>, Vec<PipelineState>)>;
 
 /// What planning a view's layer 3 came to.
 pub(super) enum Opaque {
-    /// The draws whose pipelines are resident, in the scene's instance and
-    /// part order, and whether others wait on a pipeline still compiling.
-    Draws(Vec<(u32, PlannedDraw)>, bool),
+    /// Every part's draw, in the scene's instance and part order, with
+    /// each draw's pipeline at the start of the frame.
+    Draws(Vec<(u32, PlannedDraw)>, Vec<PipelineState>),
     /// The objects draw nothing this frame (logged).
     Dropped,
 }
@@ -91,16 +93,27 @@ impl Plan for ObjectsPlan {
             log_render_gap(format!("objects: plan {plan} is not in frame {frame}'s scene"));
             return Vec::new();
         };
-        // The layers besides 3 first: a set not resident holds the whole
+        // The layers besides 3 first: no mounted geometry drops the whole
         // objects pass, the sorted list's entries with it, as it did when
         // the frame step planned them.
-        let (layered, pending) = match layered(&models, scene, &passes, entry, inputs, view) {
-            Outcome::Draws(layered, pending) => (layered, pending),
+        let layered = match layered(&models, scene, &passes, entry, inputs) {
+            Outcome::Draws(layered) => layered,
             Outcome::Dropped => {
                 render_bridge::frame_wait::planned(frame, "objects", false);
                 return Vec::new();
             }
         };
+        let opaque = opaque(&models, scene, scene_view, instances, inputs);
+        // An object whose layer 1 or 3 pipeline is still compiling is held
+        // whole, in every layer: drawing the parts whose pipelines were
+        // resident showed a cold boot's vehicles as a few dark fragments.
+        let mut held = held_objects(
+            layered.iter().flat_map(|(layer, planned, _, states)| set_facts(*layer, planned, states)),
+        );
+        if let Opaque::Draws(draws, states) = &opaque {
+            held.extend(held_objects(set_facts(3, draws, states)));
+        }
+        let mut waiting = false;
         let layer_models: Arc<dyn crate::native_layers_glue::LayerModels> = Arc::<Models>::clone(&models);
         // The ops layer 3 draws between: layer 1 before it (it fills the
         // accumulation target layer 3 samples), the Halo 1 opaque parts and
@@ -110,7 +123,11 @@ impl Plan for ObjectsPlan {
         // The sorted layers (15, 18, 19, 21) are one list in slot 9.
         let mut sorted_planned = Vec::new();
         let mut sorted_from = Vec::new();
-        for (layer, planned, from) in layered {
+        for (layer, planned, from, states) in layered {
+            let (planned, keep, waits) = issue(planned, &states, &held, view);
+            waiting |= waits;
+            let mut kept = keep.into_iter();
+            let from: Vec<usize> = from.into_iter().filter(|_| kept.next().unwrap_or(false)).collect();
             // Every item of the pass refused (each logged): no stage, as
             // the first person's layers.
             if planned.is_empty() {
@@ -142,12 +159,13 @@ impl Plan for ObjectsPlan {
             *cell.lock().unwrap_or_else(|e| e.into_inner()) =
                 Some(crate::native_layers_glue::SortedDraws { draws, texaccum });
         }
-        // A pipeline compiling holds its own draws and what samples what
-        // they fill, not the view's: the rest draw. The frame is noted held
-        // while any waits, so an agent's capture is not taken of it.
-        let ops = match opaque(&models, scene, scene_view, instances, inputs, pending.accumulation) {
-            Opaque::Draws(draws, waiting) => {
-                render_bridge::frame_wait::planned(frame, "objects", waiting || pending.held);
+        // A pipeline compiling holds its own object, not the view: the
+        // other objects draw. The frame is noted held while any waits, so an
+        // agent's capture is not taken of it.
+        let ops = match opaque {
+            Opaque::Draws(draws, states) => {
+                let (draws, _, waits) = issue(draws, &states, &held, view);
+                render_bridge::frame_wait::planned(frame, "objects", waiting || waits);
                 if !draws.is_empty() {
                     let texaccum = frame_accumulation(&draws);
                     let pass = ObjectsPass {
@@ -177,11 +195,9 @@ impl Plan for ObjectsPlan {
 /// `inputs`: each part's draw from its instance and rows, the structure's
 /// streams for a structure-lit part, the fade's stipple rows, `c[20]`
 /// carried from draw to draw; then every pipeline the draws take is asked
-/// for: a draw whose pipeline is not resident yet waits (the rest draw), as
-/// does one that samples the accumulation target while `accumulation_held`.
+/// for, each draw's state returned with it for [`issue`].
 pub(super) fn opaque(
     models: &Models, scene: &FrameScene, view: &View, instances: &[Instance], inputs: &ObjectPlanInputs,
-    accumulation_held: bool,
 ) -> Opaque {
     let entry = opaque_states();
     let mut lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
@@ -250,45 +266,62 @@ pub(super) fn opaque(
         }
     }
     if draws.is_empty() {
-        return Opaque::Draws(draws, false);
+        return Opaque::Draws(draws, Vec::new());
     }
     let (gpu, colour, depth) = crate::native_world_glue::pipeline_target();
     let states = lit.frame_pipeline_states(&gpu, colour, depth, &draws);
-    let (draws, _, waiting) = issue(draws, &states, accumulation_held, view.key.view);
-    Opaque::Draws(draws, waiting)
+    Opaque::Draws(draws, states)
 }
 
-/// What the layers' draws that wait on a pipeline still compiling hold
-/// back, for the layers after them.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct Pending {
-    /// A layer 1 draw waits: the accumulation target layer 3 and the
-    /// later layers sample is not filled, so their draws that sample it
-    /// wait with it.
-    pub accumulation: bool,
-    /// Some draw of the layers waits.
-    pub held: bool,
+/// Whether a draw on `layer` holds its object while its variant compiles:
+/// layer 3, the object's opaque parts, and layer 1, which writes the depth
+/// and the accumulation layer 3 draws over, as in the first person's view
+/// (`native_first_person_glue::holds_view`). A later layer's draw (an
+/// illumination, a reflection, a sorted part) still compiling waits alone.
+pub(super) fn holds_object(layer: u8) -> bool {
+    matches!(layer, 1 | 3)
+}
+
+/// A set's draws as [`held_objects`] reads them: the layer, the object and
+/// the draw's pipeline.
+fn set_facts<'a>(
+    layer: u8, set: &'a [(u32, PlannedDraw)], states: &'a [PipelineState],
+) -> impl Iterator<Item = (u8, InstanceKey, &'a PipelineState)> + 'a {
+    set.iter().zip(states).map(move |((_, d), s)| (layer, d.instance, s))
+}
+
+/// The objects held this frame: each with a draw on a layer that holds it
+/// ([`holds_object`]) whose pipeline is still compiling. A held object
+/// draws nothing in any layer, so it never shows only the parts whose
+/// pipelines are resident.
+pub(super) fn held_objects<'a>(
+    draws: impl IntoIterator<Item = (u8, InstanceKey, &'a PipelineState)>,
+) -> HashSet<InstanceKey> {
+    draws
+        .into_iter()
+        .filter(|(layer, _, state)| holds_object(*layer) && **state == PipelineState::Warming)
+        .map(|(_, instance, _)| instance)
+        .collect()
 }
 
 /// Which of a set's draws are issued this frame: those whose pipeline is
-/// resident, bar a draw that samples the accumulation target while a
-/// layer 1 draw that fills it waits. A draw whose variant failed is never
-/// issued. `states` and `texaccum` are the set's, draw by draw.
-pub(super) fn admit(states: &[PipelineState], texaccum: &[bool], accumulation_held: bool) -> Vec<bool> {
-    states.iter().zip(texaccum).map(|(state, &samples)| match state {
-        PipelineState::Ready => !(samples && accumulation_held),
+/// resident and whose object is not `held`. A draw whose variant failed is
+/// never issued. `states` and `instances` are the set's, draw by draw.
+pub(super) fn admit(states: &[PipelineState], instances: &[InstanceKey], held: &HashSet<InstanceKey>) -> Vec<bool> {
+    states.iter().zip(instances).map(|(state, instance)| match state {
+        PipelineState::Ready => !held.contains(instance),
         PipelineState::Warming | PipelineState::Failed(_) => false,
     }).collect()
 }
 
-/// Keeps the draws of `set` that `admit` issues. Returns them with whether
-/// one waits on a pipeline compiling; a draw whose variant failed is
-/// logged, the waiting ones noted on the object tap.
+/// Keeps the draws of `set` that `admit` issues. Returns them, which were
+/// kept, and whether one waits (on its pipeline or its object's); a draw
+/// whose variant failed is logged, the waiting ones noted on the object tap.
 fn issue(
-    set: Vec<(u32, PlannedDraw)>, states: &[PipelineState], accumulation_held: bool, view: u8,
+    set: Vec<(u32, PlannedDraw)>, states: &[PipelineState], held: &HashSet<InstanceKey>, view: u8,
 ) -> (Vec<(u32, PlannedDraw)>, Vec<bool>, bool) {
-    let texaccum: Vec<bool> = set.iter().map(|(_, d)| d.texaccum).collect();
-    let keep = admit(states, &texaccum, accumulation_held);
+    let instances: Vec<InstanceKey> = set.iter().map(|(_, d)| d.instance).collect();
+    let keep = admit(states, &instances, held);
     for state in states {
         if let PipelineState::Failed(why) = state {
             log_render_gap(format!("object pipeline: {why}: its draw is dropped"));
@@ -299,7 +332,7 @@ fn issue(
     tap_held(
         set.iter().enumerate().filter(|(i, _)| waits(*i)).map(|(_, d)| d),
         view,
-        "an object pipeline is not resident yet: this draw is held while the rest draw",
+        "an object pipeline is not resident yet: a layer 1 or 3 one holds the whole object, a later layer's only its own draw",
     );
     let mut kept = keep.iter();
     let set = set.into_iter().filter(|_| kept.next().copied().unwrap_or(false)).collect();
@@ -308,8 +341,9 @@ fn issue(
 
 /// What planning the layers besides 3 came to.
 pub(super) enum Outcome {
-    /// Each layer's draws with the candidate each came from, in pass order.
-    Draws(Layered, Pending),
+    /// Each layer's draws with the candidate each came from and their
+    /// pipelines, in pass order.
+    Draws(Layered),
     /// The objects draw nothing this frame (logged).
     Dropped,
 }
@@ -319,15 +353,14 @@ pub(super) enum Outcome {
 /// items after it, in this layer and the later ones; layer 1's draws of a
 /// faded record take its stipple rows (`inputs`' layer 3 rows, the same
 /// pattern; the stipple is off for the later layers). Then every pipeline
-/// each layer's draws take is asked for, and a draw whose pipeline is not
-/// resident yet waits alone (with the draws that sample what it fills).
-/// `view`: the guest's view index, for the object tap.
+/// each layer's draws take is asked for, each draw's state returned with
+/// it for [`issue`].
 pub(super) fn layered(
     models: &Models, scene: &FrameScene, passes: &[(u8, u32, Vec<usize>)], mut entry: ObjectLayerEntry,
-    inputs: &ObjectPlanInputs, view: u8,
+    inputs: &ObjectPlanInputs,
 ) -> Outcome {
     if passes.is_empty() {
-        return Outcome::Draws(Vec::new(), Pending::default());
+        return Outcome::Draws(Vec::new());
     }
     let mut lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
     let Some(lit) = lit.as_mut() else {
@@ -369,19 +402,11 @@ pub(super) fn layered(
     let (gpu, colour, depth) = crate::native_world_glue::pipeline_target();
     // Every layer's variants are asked for before any draw waits, so they
     // compile together rather than a queue round per layer.
-    let states: Vec<Vec<PipelineState>> =
-        layered.iter().map(|(_, planned, _)| lit.frame_pipeline_states(&gpu, colour, depth, planned)).collect();
-    let accumulation = layered.iter().zip(&states)
-        .any(|((layer, ..), states)| *layer == 1 && states.contains(&PipelineState::Warming));
-    let mut pending = Pending { accumulation, held: false };
-    let layered = layered.into_iter().zip(states).map(|((layer, planned, from), states)| {
-        let (planned, keep, waiting) = issue(planned, &states, accumulation, view);
-        pending.held |= waiting;
-        let mut kept = keep.into_iter();
-        let from = from.into_iter().filter(|_| kept.next().unwrap_or(false)).collect();
-        (layer, planned, from)
+    let layered = layered.into_iter().map(|(layer, planned, from)| {
+        let states = lit.frame_pipeline_states(&gpu, colour, depth, &planned);
+        (layer, planned, from, states)
     }).collect();
-    Outcome::Draws(layered, pending)
+    Outcome::Draws(layered)
 }
 
 /// The structure streams a structure-lit part's draw adds
@@ -492,22 +517,36 @@ mod tests {
         assert!(cell.lock().unwrap().is_none());
     }
 
-    /// One variant still compiling holds its own draw: the resident ones
-    /// are issued, and a variant that failed is never issued.
+    /// A layer 3 variant still compiling holds its whole object, in every
+    /// layer: a cold boot's Warthog drew only the few dark parts whose
+    /// pipelines were resident. The other objects draw, and a variant that
+    /// failed is never issued.
     #[test]
-    fn a_warming_pipeline_holds_only_its_own_draw() {
+    fn a_warming_body_pipeline_holds_its_whole_object() {
         use PipelineState::*;
-        let states = [Ready, Warming, Ready, Failed("shader variant compilation failed")];
-        assert_eq!(admit(&states, &[false; 4], false), [true, false, true, false]);
+        let (warthog, ghost) = (InstanceKey(1), InstanceKey(2));
+        let states = [Ready, Warming, Ready, Ready, Failed("shader variant compilation failed")];
+        let layers = [3u8, 3, 3, 3, 3];
+        let objects = [warthog, warthog, warthog, ghost, ghost];
+        let held = held_objects(layers.iter().zip(&objects).zip(&states).map(|((&l, &o), s)| (l, o, s)));
+        assert_eq!(held, HashSet::from([warthog]));
+        assert_eq!(admit(&states, &objects, &held), [false, false, false, true, false]);
+        // Its draws in the other layers wait with it.
+        assert_eq!(admit(&[Ready, Ready], &[warthog, ghost], &held), [false, true]);
     }
 
-    /// A draw that samples the accumulation target waits while a layer 1
-    /// draw that fills it waits; draws that do not sample it still draw.
+    /// Layer 1 (the depth and the accumulation layer 3 samples) holds its
+    /// object as layer 3 does; a later layer's variant compiling waits
+    /// alone, so a slow illumination never hides the body.
     #[test]
-    fn accumulation_samplers_wait_with_the_draw_that_fills_it() {
+    fn layer_1_holds_its_object_and_a_later_layer_waits_alone() {
         use PipelineState::*;
-        let states = [Ready, Ready, Ready];
-        assert_eq!(admit(&states, &[true, false, true], true), [false, true, false]);
-        assert_eq!(admit(&states, &[true, false, true], false), [true, true, true]);
+        let (a, b) = (InstanceKey(1), InstanceKey(2));
+        let facts = [(1u8, a, &Warming), (7, b, &Warming), (3, b, &Ready)];
+        let held = held_objects(facts);
+        assert_eq!(held, HashSet::from([a]));
+        assert_eq!(admit(&[Ready, Warming, Ready], &[a, b, b], &held), [false, false, true]);
+        assert!(holds_object(1) && holds_object(3));
+        assert!(!holds_object(7) && !holds_object(15) && !holds_object(20));
     }
 }
