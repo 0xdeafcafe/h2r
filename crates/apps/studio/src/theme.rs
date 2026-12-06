@@ -1656,6 +1656,26 @@ fn with_tree_flags<'a, T: AsRef<str>, L: AsRef<str>>(
         .span_avail_width(true)
 }
 
+/// Folding is not editing: a fold or tree node inside a `begin_disabled`
+/// block (a read-only form) still opens and closes. Clears the disabled
+/// item flag for the one item submitted while it lives.
+struct Foldable;
+
+impl Foldable {
+    fn push() -> Self {
+        // SAFETY: on the UI thread's context; popped on drop in the same frame.
+        unsafe { dear_imgui_rs::sys::igPushItemFlag(dear_imgui_rs::sys::ImGuiItemFlags_Disabled as i32, false) };
+        Foldable
+    }
+}
+
+impl Drop for Foldable {
+    fn drop(&mut self) {
+        // SAFETY: pairs with the push in `Foldable::push`.
+        unsafe { dear_imgui_rs::sys::igPopItemFlag() };
+    }
+}
+
 /// A tree node, 24 high: a stroked chevron in a 16 pt gutter (down when
 /// open, none for a leaf), the label at gutter + 4, a hover fill over the
 /// width, the selection fill when `flags` has SELECTED. The token pops
@@ -1665,7 +1685,10 @@ pub fn tree_node<'ui>(ui: &'ui Ui, id: &str, label: &str, flags: TreeNodeFlags) 
     let right = x + ui.content_region_avail()[0];
     // The stock arrow and label draw in the text colour: hidden here.
     push_colour(StyleColor::Text, rgba(0, 0, 0, 0.0));
-    let node = with_tree_flags(ui.tree_node_config(id).label(label), flags).push();
+    let node = {
+        let _fold = Foldable::push();
+        with_tree_flags(ui.tree_node_config(id).label(label), flags).push()
+    };
     pop_colours(1);
     let [_, y0] = ui.item_rect_min();
     let y1 = ui.item_rect_max()[1];
@@ -1783,7 +1806,10 @@ fn fold_with(ui: &Ui, label: &str, count: Option<usize>, default_open: bool) -> 
     // No box: a header picks up the style's frame border otherwise.
     // SAFETY: on the UI thread's context; popped below in the same frame.
     unsafe { dear_imgui_rs::sys::igPushStyleVar_Float(dear_imgui_rs::sys::ImGuiStyleVar_FrameBorderSize as i32, 0.0) };
-    let open = ui.collapsing_header(label, flags);
+    let open = {
+        let _fold = Foldable::push();
+        ui.collapsing_header(label, flags)
+    };
     pop_vars(1);
     pop_colours(4);
     let [_, y0] = ui.item_rect_min();

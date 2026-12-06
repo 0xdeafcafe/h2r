@@ -266,7 +266,7 @@ impl TextUi {
             if ui.selectable_config(format!("{shown}###string-{i}")).size([0.0, 18.0]).build() {
                 super::interact::set_system_text(ui, text);
             }
-            ui.set_item_tooltip(format!("{name}\n{tag}\n{text}\nClick to copy text"));
+            ui.set_item_tooltip(format!("{name} · {tag}: click to copy"));
         }
     }
 }
