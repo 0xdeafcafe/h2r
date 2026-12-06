@@ -129,7 +129,9 @@ impl Tally {
 fn run(name: &str, disc: &std::path::Path, consts: &Consts) -> Tally {
     let mut map = open(disc, name);
     let g = structure(&mut map);
-    let collision = g.base + word(&g.bytes, SBSP_COLLISION + 4);
+    // The block pointer is an address in the structure's own memory (the
+    // payload starts at `g.base`), not an offset into it.
+    let collision = word(&g.bytes, SBSP_COLLISION + 4);
     let header = Bsp::read_header(&g, collision).expect("the BSP header");
     let bsp = Bsp::decode(&g, collision, header, consts).expect("the BSP decodes");
     let (count, at) = (header[2 * VERTICES], header[2 * VERTICES + 1]);
