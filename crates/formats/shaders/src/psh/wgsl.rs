@@ -742,6 +742,18 @@ fn xps_local_receive(p: vec4f, slot: f32) -> f32 {
 /// the draws stored (the interpolated w), not the rasterized z.
 pub const COUNT_DEPTH_ENTRY: &str = "fs_count_depth";
 
+/// The cube direction a bump stage (`BUMPENVMAP`, `BUMPENVMAP_LUM`) with
+/// a cube bound reads along: the stage's s and t moved by the bump (`uv`,
+/// in scope where the fetch is made) and its coordinate `tc`'s own r. The
+/// texture unit addresses the bound texture's shape with the stage's s, t
+/// and r, as a cube on a `PROJECT2D` stage reads along `tc.xyz`. Delta's
+/// `water_pool` program writes `oT1.xy` only (the screen position, 0 to 1:
+/// docs/rewrites/native-render/post/graphics-options.md, "The lake
+/// mirrors"), so r is the output's default 0.
+pub(crate) fn bump_cube_coordinate(tc: &str) -> String {
+    format!("vec3f(uv, {tc}.z)")
+}
+
 fn is_zero(v: &u8) -> bool {
     *v == 0
 }
@@ -1213,12 +1225,13 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
             TexMode::Project2d | TexMode::Project3d | TexMode::Cubemap => {
                 options.texture_dims[i].unwrap_or(default)
             }
-            // A water pool's reflection cube on its bump stage (Delta's
-            // `temple_pool_water`): the pool arm reads it along the
-            // water's reflection, so the cube is bound as it is.
+            // A cube on a bump stage (Delta's `temple_pool_water` on
+            // `cubemap_temple`): the texture unit addresses the bound
+            // texture's own shape with the stage's s, t and r, the bumped
+            // s and t and the coordinate's r (`bump_cube_coordinate`), so
+            // the cube is bound as it is.
             TexMode::BumpEnvMap | TexMode::BumpEnvMapLum
-                if options.ssr_pool & (1 << i) != 0
-                    && options.texture_dims[i] == Some(TextureDim::Cube) =>
+                if options.texture_dims[i] == Some(TextureDim::Cube) =>
             {
                 TextureDim::Cube
             }
@@ -1630,7 +1643,11 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                 // The water's reflection: the march, the lake mirror, then
                 // the image at the bumped coordinates.
                 let fetch = if textures[i] == Some(TextureDim::Cube) {
-                    format!("let r = xps_ssr_pool_r(uv, bump);\n        t{i} = xps_ssr_fetch_pool({}, bump);", sample("r"))
+                    format!(
+                        "let r = xps_ssr_pool_r({}, bump);\n        t{i} = xps_ssr_fetch_pool({}, bump);",
+                        bump_cube_coordinate(&tc),
+                        sample("r")
+                    )
                 } else {
                     format!("t{i} = xps_ssr_fetch_pool({}, bump);", sample2("uv"))
                 };
@@ -1647,9 +1664,13 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                 l
             }
             TexMode::BumpEnvMap | TexMode::BumpEnvMapLum => {
-                let mut l = format!(
-                    "{{\n        let m = xps.bump_mat[{i}];\n        let d = {src}.rg;\n        let uv = {tc}.xy + vec2f(m.x * d.x + m.z * d.y, m.y * d.x + m.w * d.y);\n        t{i} = {};",
+                let fetch = if textures[i] == Some(TextureDim::Cube) {
+                    sample(&bump_cube_coordinate(&tc))
+                } else {
                     sample2("uv")
+                };
+                let mut l = format!(
+                    "{{\n        let m = xps.bump_mat[{i}];\n        let d = {src}.rg;\n        let uv = {tc}.xy + vec2f(m.x * d.x + m.z * d.y, m.y * d.x + m.w * d.y);\n        t{i} = {fetch};"
                 );
                 if mode == TexMode::BumpEnvMapLum {
                     let _ = write!(

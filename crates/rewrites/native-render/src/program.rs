@@ -1900,6 +1900,10 @@ pub struct InheritedCull {
     /// The clusters' draws take it (03a's 02000: 81 cluster pixels on a
     /// curb went with it, nothing else changed).
     pub clusters: bool,
+    /// The draws are a planar mirror's (`frame_graph::mirror::turned`):
+    /// the camera's basis is mirrored, so every culled pass's winding
+    /// turns, the inherited cull's and a pass's own ([`InheritedCull::pass`]).
+    pub turned: bool,
 }
 
 impl InheritedCull {
@@ -1913,6 +1917,18 @@ impl InheritedCull {
             self.placements
         };
         if inherits && takes { self.device } else { None }
+    }
+
+    /// The cull a pass in `state` draws a cluster (`cluster`) or placement
+    /// with: [`InheritedCull::of`], with the winding turned
+    /// ([`reversed_winding`]) when the draws are a mirror's
+    /// ([`InheritedCull::turned`]). A pass that sets its own `CULLMODE`
+    /// turns too: left as it is, a mirror drew its back faces, the world
+    /// inside out (05a's temple pool showed the courtyard's grass from
+    /// below, its parallax running the wrong way).
+    pub fn pass(&self, state: Option<&PassState>, inherits: bool, cluster: bool) -> Option<Cull> {
+        let cull = self.of(inherits, cluster);
+        if self.turned { reversed_winding(state, cull) } else { cull }
     }
 }
 
@@ -4494,13 +4510,13 @@ impl ProgramSet {
         let state = g.program.state.as_ref();
         let mut ready = true;
         if cluster {
-            let c = cull.of(g.program.inherits_cull, true);
+            let c = cull.pass(state, g.program.inherits_cull, true);
             ready &= g
                 .pipelines
                 .prepare(device, color, depth, state, c, stencil, usage);
         }
         if let Some(r) = rigid {
-            let c = cull.of(g.program.inherits_cull, false);
+            let c = cull.pass(state, g.program.inherits_cull, false);
             ready &= r
                 .pipelines
                 .prepare(device, color, depth, state, c, stencil, usage);
@@ -4807,7 +4823,7 @@ impl ProgramSet {
         stencil: &wgpu::StencilState,
     ) -> Option<gfx::pipeline::PipelineKey> {
         let g = self.materials.get(&material)?;
-        let cull = self.cull.of(g.program.inherits_cull, !rigid);
+        let cull = self.cull.pass(g.program.state.as_ref(), g.program.inherits_cull, !rigid);
         let shader = if rigid {
             WORLD_RIGID_PROGRAM
         } else {
@@ -4850,7 +4866,7 @@ impl ProgramSet {
         stencil: &wgpu::StencilState,
     ) -> Option<(&wgpu::RenderPipeline, &wgpu::BindGroup)> {
         let g = self.materials.get(&material)?;
-        let cull = self.cull.of(g.program.inherits_cull, true);
+        let cull = self.cull.pass(g.program.state.as_ref(), g.program.inherits_cull, true);
         Some((g.pipelines.get(color, depth, stencil, cull)?, &g.uniforms))
     }
 
@@ -4867,9 +4883,8 @@ impl ProgramSet {
         stencil: &wgpu::StencilState,
     ) -> Option<(&wgpu::RenderPipeline, &wgpu::BindGroup, u32)> {
         let r = self.rigid.get(&material)?;
-        let cull = self
-            .cull
-            .of(self.materials.get(&material)?.program.inherits_cull, false);
+        let program = &self.materials.get(&material)?.program;
+        let cull = self.cull.pass(program.state.as_ref(), program.inherits_cull, false);
         Some((
             r.pipelines.get(color, depth, stencil, cull)?,
             &r.uniforms,
@@ -4892,7 +4907,8 @@ impl ProgramSet {
     ) -> Option<(&wgpu::RenderPipeline, &wgpu::BindGroup, [u32; 2])> {
         let r = self.rigid.get(&material)?;
         let s = r.stipple.as_ref()?;
-        let cull = self.cull.of(self.materials.get(&material)?.program.inherits_cull, false);
+        let program = &self.materials.get(&material)?.program;
+        let cull = self.cull.pass(program.state.as_ref(), program.inherits_cull, false);
         let pixel = u32::try_from(u64::from(level.min(STIPPLE_LEVELS as u8 - 1)) * s.stride).ok()?;
         Some((s.pipelines.get(color, depth, stencil, cull)?, &s.uniforms, [r.offset(instance)?, pixel]))
     }
@@ -7505,6 +7521,7 @@ mod tests {
             device: Some(cw),
             placements: true,
             clusters: false,
+            turned: false,
         };
         assert_eq!(cull.of(true, false), Some(cw), "a placement");
         assert_eq!(cull.of(true, true), None, "a cluster, unless asked");
@@ -7544,6 +7561,29 @@ mod tests {
         pass.inherits_cull = true;
         let p = compile_world(&pass, &plain_program()).expect("compiles");
         assert!(p.inherits_cull);
+    }
+
+    /// In a mirror every culled pass's winding turns: the inherited cull's
+    /// and a pass's own `CULLMODE`. A pass that culls nothing still culls
+    /// nothing.
+    #[test]
+    fn a_mirror_turns_the_winding_of_every_culled_pass() {
+        let cw: Cull = (Some(wgpu::Face::Front), wgpu::FrontFace::Cw);
+        let view = InheritedCull { device: Some(cw), placements: true, clusters: true, turned: false };
+        let mirror = InheritedCull { turned: true, ..view };
+        let mut own = world_pass(final_look(false)).state;
+        own.primitive.cull_mode = Some(wgpu::Face::Back);
+        own.primitive.front_face = wgpu::FrontFace::Ccw;
+        for cluster in [false, true] {
+            assert_eq!(view.pass(Some(&own), true, cluster), Some(cw), "the view: the device's");
+            assert_eq!(mirror.pass(Some(&own), true, cluster), Some((Some(wgpu::Face::Front), wgpu::FrontFace::Ccw)), "the mirror: the device's, turned");
+            assert_eq!(view.pass(Some(&own), false, cluster), None, "the view: its own");
+            let (primitive, _) = pipeline_state(Some(&own), mirror.pass(Some(&own), false, cluster));
+            assert_eq!((primitive.cull_mode, primitive.front_face), (Some(wgpu::Face::Back), wgpu::FrontFace::Cw), "the mirror: its own, turned");
+        }
+        own.primitive.cull_mode = None;
+        assert_eq!(mirror.pass(Some(&own), false, false), None, "no cull stays none");
+        assert_eq!(mirror.pass(None, false, false), None, "the opaque world's: no cull");
     }
 
     #[test]
