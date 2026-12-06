@@ -11,7 +11,7 @@ Source: the Halo 3 XEX in the Ghidra project `disc/ghidra/h3`, read with `H3Prob
 | `0x8234d358` | barrel request (sets bit 1 of the barrel's first byte) | `Cmd::Request` |
 | `0x8234d3b8` | barrel unlatch (clears bit `0x40`) | `Cmd::Unlatch` |
 | `0x823512d0` | the can't-fire test, refuses by heat | host `can_fire` |
-| `0x82351028`, `0x82351120` | lock-on acquire and hold (states 5 and 6) | not ported (slice 5): the loop returns `Err("lock-on")` |
+| `0x82351028`, `0x82351120` | lock-on acquire and hold (states 5 and 6) | slice 5 ([the note](2026-12-07-h3-weapons-slice-5.md)) |
 
 ## The Halo 3 record
 
@@ -46,7 +46,7 @@ Flag bits: 1 re-arm needed, 8 first owner shot, `0x10` second owner shot, `0x20`
 | `DAT_82809564` | runtime-initialised, not read from the XEX image: the minimum-hold constant is not ported, so the byte at `+2` is carried and counted down but never set |
 | `cancelled_trigger_throw` | the converter does not carry it; the definition reads 0 |
 | press-count source | the owner's press count (`+0x178`) is an input the host supplies through `Facts` |
-| lock-on | slice 5 |
+| lock-on | slice 5, done ([the note](2026-12-07-h3-weapons-slice-5.md)) |
 | effects, unit events, the sword strike | issued as `Cmd` values; the host's `step_command` runs them, and the default does nothing |
 | live bridge | the `WeaponCalls` host does not yet read the extension, hand over the `H3` store or fill `Facts` |
 | store hooks | creating a weapon's state at spawn and removing it at delete are not wired; `weapon_mut` creates on first use |

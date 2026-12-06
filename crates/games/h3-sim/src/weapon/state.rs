@@ -22,6 +22,10 @@ pub mod bits {
     /// A fresh press is needed: set on release, cleared when the barrel or
     /// the charge starts.
     pub const REARM: u16 = 0x0001;
+    /// A lock-on press is armed (arm 5): the grace countdown is running.
+    pub const LOCK_PRESSED: u16 = 0x0100;
+    /// The lock-on grace countdown was started on this press (arm 5).
+    pub const LOCK_GRACE: u16 = 0x0200;
     /// The first and second owner shots of a latch-autofire trigger.
     pub const FIRST_SHOT: u16 = 0x0008;
     pub const SECOND_SHOT: u16 = 0x0010;
@@ -42,6 +46,17 @@ pub mod states {
     /// The post-discharge spew: nothing in the loop leaves it (the switch
     /// has no case 4).
     pub const SPEW: u8 = 4;
+    /// Lock-on: the trigger tracks (set by the `track` action, `0x8234e498`),
+    /// until a lock is held.
+    pub const TRACKING: u8 = 3;
+    /// Lock-on: a target is being acquired, the countdown the acquire time
+    /// (`0x8234e608`).
+    pub const ACQUIRING: u8 = 5;
+    /// Lock-on: the target is locked, the countdown the hold time
+    /// (`0x8234e510`).
+    pub const LOCKED: u8 = 6;
+    /// Shares state 3's code; nothing in the weapon update sets it.
+    pub const SEVEN: u8 = 7;
 }
 
 /// One trigger's record.
@@ -49,7 +64,7 @@ pub mod states {
 pub struct TriggerRec {
     /// `+0`.
     pub state: u8,
-    /// `+1`: a lock-on hold counter (slice 5); counted down by the loop.
+    /// `+1`: the lock-on hold counter, counted down by the lock states.
     pub hold: u8,
     /// `+2`: the minimum hold of a spewing trigger, counted down.
     pub min_hold: u8,
@@ -61,7 +76,7 @@ pub struct TriggerRec {
 
 /// One Halo 3 weapon's state: its triggers and the weapon-wide bytes the
 /// trigger loop reads and writes.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct WeaponState {
     /// The object's salted handle.
     pub handle: u32,
@@ -78,7 +93,31 @@ pub struct WeaponState {
     pub phase: i8,
     /// The autofire's idle counter (`+0x17c`), a signed byte.
     pub idle: i8,
+    /// The locked target's handle (`+0x1a4`), [`NO_LOCK`] for none.
+    pub lock: u32,
+    /// The model marker the lock sits on (`+0x17e`).
+    pub marker: u8,
     pub triggers: Vec<TriggerRec>,
+}
+
+/// No locked target (a handle of -1).
+pub const NO_LOCK: u32 = 0xffff_ffff;
+
+impl Default for WeaponState {
+    fn default() -> Self {
+        WeaponState {
+            handle: 0,
+            charge: 0.0,
+            shots: 0,
+            prev: 0,
+            edge: 0,
+            phase: 0,
+            idle: 0,
+            lock: NO_LOCK,
+            marker: 0,
+            triggers: Vec::new(),
+        }
+    }
 }
 
 impl WeaponState {
@@ -95,6 +134,8 @@ impl WeaponState {
         w.u8(self.edge);
         w.u8(self.phase as u8);
         w.u8(self.idle as u8);
+        w.u32(self.lock);
+        w.u8(self.marker);
         w.u8(self.triggers.len() as u8);
         for t in &self.triggers {
             w.u8(t.state);
@@ -111,6 +152,7 @@ impl WeaponState {
         let charge = f32::from_bits(r.u32()?);
         let (shots, prev, edge) = (r.u8()?, r.u8()?, r.u8()?);
         let (phase, idle) = (r.u8()? as i8, r.u8()? as i8);
+        let (lock, marker) = (r.u32()?, r.u8()?);
         let n = usize::from(r.u8()?);
         if n > MAX_TRIGGERS {
             return Err(corrupt("a weapon with too many triggers"));
@@ -128,6 +170,6 @@ impl WeaponState {
                 flags: r.u16()?,
             });
         }
-        Ok(WeaponState { handle, charge, shots, prev, edge, phase, idle, triggers })
+        Ok(WeaponState { handle, charge, shots, prev, edge, phase, idle, lock, marker, triggers })
     }
 }

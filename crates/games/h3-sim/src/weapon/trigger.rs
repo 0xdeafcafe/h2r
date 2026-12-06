@@ -14,7 +14,10 @@
 //!                     1 charging -> countdown 0: complete; released: fire or reset
 //!                     2 charged  -> ramp the charge; release or the countdown ends
 //!                     4 spew     -> nothing (the switch has no case 4)
-//!                     3, 5, 6, 7 -> lock-on's states (slice 5)
+//!                     3, 7 tracking -> released: fire the first barrel on a held grace, reset;
+//!                                      else a held lock starts state 5
+//!                     5 acquiring -> as 3, a held lock keeps it, the countdown's end locks (6)
+//!                     6 locked  -> hold the lock; a player's countdown ends it
 //!               the result when the state is not 0 or an input is on
 //! ```
 //!
@@ -23,20 +26,25 @@
 //! (the host's barrel loop); the loop reads each barrel's state and burst
 //! counter and whether it may start, from the tick ([`TriggerTick`]).
 //!
-//! **Unported (named, the step answers `Err` and Halo 2's loop runs):** the
-//! lock-on pieces (slice 5): behaviour 5, the `track` action, a tracking
-//! weapon's latch trigger, and the lock-on states 3, 5, 6 and 7.
+//! **Lock-on** (slice 5, `0x8234e510`, `0x8234e608`, `0x8234e498`,
+//! `0x82351028`, `0x82351120`): arm 5, the `track` action, a tracking
+//! weapon's latch arm and the states 3, 5, 6 and 7 read the world through
+//! [`TriggerTick::lock`]; the weapon's lock handle and marker are in
+//! [`WeaponState`]. With no lock facts from the host the step names the
+//! gap ([`LOCK_ON`]) and Halo 2's loop runs.
+//!
 //! **Not run:** the charging effect's per-tick update (`0x8234bc18`,
 //! `0x8223e4b8`), the campaign hooks `0x8234ac10` and `0x823aa930`.
 #![allow(clippy::disallowed_methods, reason = "the XEX fuses; decision 4a")]
 
-use sim_objects::weapon_steps::{Cmd, TriggerOut, TriggerTick};
+use sim_objects::weapon_steps::{Cmd, LockFacts, TargetNow, TriggerOut, TriggerTick};
 
 use super::def::{TriggerDef, WeaponDef, action, behavior, kind, overcharge};
-use super::state::{TriggerRec, WeaponState, bits, states};
+use super::state::{NO_LOCK, TriggerRec, WeaponState, bits, states};
 
-/// The step's gap for the lock-on pieces.
-pub const LOCK_ON: &str = "lock-on (behaviour 5, track, a tracking latch, the lock-on states) is slice 5";
+/// The step's gap for the lock-on pieces when the host does not answer the
+/// world's side of them ([`TriggerTick::lock`]).
+pub const LOCK_ON: &str = "lock-on needs the host's lock facts (the live bridge does not supply them)";
 
 /// `(short)(int)fmadds(rate, seconds, 0.5)`: a time in seconds as a tick
 /// countdown (`0x8234e700`, `0x8234cfa8`, `0x8234d090`).
@@ -61,12 +69,16 @@ pub fn run(def: &WeaponDef, w: &mut WeaponState, tick: &TriggerTick) -> Result<T
     if w.triggers.len() != def.triggers.len() {
         return Err("the weapon's state does not match its definition");
     }
-    for t in &def.triggers {
-        if t.behavior == behavior::LATCH_ROCKETLAUNCHER || (def.tracking == 1 && t.behavior == behavior::LATCH) {
-            return Err(LOCK_ON);
+    let start_lock = w.lock;
+    // The weapon's lock goes when its target is gone (`0x820ac748` finds no
+    // object, or its flag bit 2 is set).
+    if w.lock != NO_LOCK {
+        let f = tick.lock.ok_or(LOCK_ON)?;
+        if !f.current.exists || f.current.dead {
+            w.lock = NO_LOCK;
         }
     }
-    let mut run = Run { def, tick, w, out: TriggerOut::default() };
+    let mut run = Run { def, tick, w, out: TriggerOut::default(), start_lock };
     for i in 0..def.triggers.len() {
         run.iteration(i)?;
     }
@@ -78,6 +90,9 @@ struct Run<'a> {
     tick: &'a TriggerTick,
     w: &'a mut WeaponState,
     out: TriggerOut,
+    /// The weapon's lock handle when the tick began, the one
+    /// [`LockFacts::current`] describes.
+    start_lock: u32,
 }
 
 impl Run<'_> {
@@ -109,6 +124,76 @@ impl Run<'_> {
     fn unlatch(&mut self, b: i16) {
         if (0..=1).contains(&b) && self.barrel(b).is_some_and(|n| n.state != 1) {
             self.out.commands.push(Cmd::Unlatch { barrel: b });
+        }
+    }
+
+    /// The host's lock facts, or the lock-on gap.
+    fn lock_facts(&self) -> Result<LockFacts, &'static str> {
+        self.tick.lock.ok_or(LOCK_ON)
+    }
+
+    /// The state of the object `handle` names, from the facts the host
+    /// gave; an unknown handle is no object.
+    fn target(&self, f: &LockFacts, handle: u32) -> TargetNow {
+        if handle == self.start_lock {
+            return f.current;
+        }
+        [f.from_holder, f.from_owner]
+            .into_iter()
+            .flatten()
+            .find(|l| l.handle == handle)
+            .map_or_else(TargetNow::default, |l| l.target)
+    }
+
+    /// `0x82351120`: the weapon's lock, still held: it was refreshed within
+    /// the last second and its target is an object. Answers the handle and
+    /// the marker (`+0x1a4`, `+0x17e`).
+    fn held(&self, f: &LockFacts) -> Option<(u32, u8)> {
+        if !f.fresh || self.w.lock == NO_LOCK || !self.target(f, self.w.lock).exists {
+            return None;
+        }
+        Some((self.w.lock, self.w.marker))
+    }
+
+    /// `0x8234e510` and `0x8234e608`: the trigger enters lock state
+    /// `state` for `seconds` (the hold time for 6, the acquire time for 5)
+    /// and the owner's tracking indicator goes on.
+    fn lock_state(&mut self, r: &mut TriggerRec, state: u8, seconds: f32) {
+        r.state = state;
+        r.countdown = ticks_of(self.tick.rate, seconds);
+        self.out.commands.push(Cmd::TrackIndicator);
+    }
+
+    /// `0x8234e498`: the trigger tracks: state 3, no countdown, the owner's
+    /// tracking indicator on.
+    fn begin_track(&mut self, r: &mut TriggerRec) {
+        r.countdown = 0;
+        r.state = states::TRACKING;
+        self.out.commands.push(Cmd::TrackIndicator);
+    }
+
+    /// The lock's target is told it is tracked (mode 2) or locked (mode 4)
+    /// (`0x82322390`), when the target is an object of a warned type.
+    fn warn(&mut self, f: &LockFacts, mode: u8) {
+        let handle = self.w.lock;
+        if handle != NO_LOCK && self.target(f, handle).notifiable {
+            self.out.commands.push(Cmd::TargetWarn { handle, mode });
+        }
+    }
+
+    /// The trigger's lock ends: no countdown, idle (the label at
+    /// `0x820fff48`; no flags change, no reset effect).
+    fn drop_lock(r: &mut TriggerRec) {
+        r.countdown = 0;
+        r.state = states::IDLE;
+    }
+
+    /// The first barrel is fired when it may start, and the fresh-press bit
+    /// is spent.
+    fn fire_first(&mut self, t: &TriggerDef, r: &mut TriggerRec) {
+        if self.ready(t.first) {
+            self.request(t.first);
+            r.flags &= !bits::REARM;
         }
     }
 
@@ -200,6 +285,9 @@ impl Run<'_> {
             self.out.result = true;
             r.min_hold -= 1;
         }
+        if self.def.tracking == 1 && t.behavior == behavior::LATCH && self.lock_facts()?.player {
+            self.out.result = true;
+        }
         let (mut down, mut held, mut raw_down) = (false, false, false);
         if !self.tick.not_ready {
             let p = self.tick.inputs.get(usize::from(t.input)).copied().unwrap_or_default();
@@ -213,7 +301,10 @@ impl Run<'_> {
             states::CHARGING => self.charging(i, &t, &mut r, down, held),
             states::CHARGED => self.charged(i, &t, &mut r, down, held),
             states::SPEW => {}
-            _ => return Err(LOCK_ON),
+            states::TRACKING | states::SEVEN => self.tracking(i, &t, &mut r, down)?,
+            states::ACQUIRING => self.acquiring(i, &t, &mut r, down)?,
+            states::LOCKED => self.locked(i, &t, &mut r, down)?,
+            _ => {}
         }
         if r.state != states::IDLE || down || held {
             self.out.result = true;
@@ -257,6 +348,16 @@ impl Run<'_> {
                 } else if r.flags & bits::REARM != 0 && self.ready(t.first) {
                     self.request(t.first);
                     r.flags &= !bits::REARM;
+                }
+                // A tracking weapon in a player's hands acquires: the lock
+                // `0x82351028` finds on the holder is taken and held.
+                if self.def.tracking == 1 {
+                    let f = self.lock_facts()?;
+                    if let (true, Some(l)) = (f.player, f.from_holder) {
+                        self.w.lock = l.handle;
+                        self.w.marker = l.marker;
+                        self.lock_state(r, states::LOCKED, t.lock_hold);
+                    }
                 }
             }
             behavior::LATCH_AUTOFIRE => self.latch_autofire(i, t, r, held)?,
@@ -304,8 +405,152 @@ impl Run<'_> {
                     r.flags &= !bits::REARM;
                 }
             }
-            behavior::LATCH_ROCKETLAUNCHER => return Err(LOCK_ON),
+            behavior::LATCH_ROCKETLAUNCHER => self.rocket(t, r, down)?,
             _ => {}
+        }
+        Ok(())
+    }
+
+    /// Idle arm 5 (latch rocketlauncher): the press starts a grace
+    /// countdown of `lock_grace` seconds in the hold byte; a player's press
+    /// with a held lock goes to acquiring, a non-player's fires the second
+    /// barrel; a release inside the grace fires the first barrel for a
+    /// player.
+    fn rocket(&mut self, t: &TriggerDef, r: &mut TriggerRec, down: bool) -> Result<(), &'static str> {
+        let f = self.lock_facts()?;
+        if down {
+            // The test is on barrel 0 itself (`li r4,0`), not the trigger's.
+            if r.flags & bits::REARM != 0 && self.ready(0) {
+                if r.flags & bits::LOCK_GRACE == 0 {
+                    let ticks = f32::from(self.tick.rate).mul_add(t.lock_grace, 0.5) as i32;
+                    // `cmpwi 0xff; blt`: under 255 the count, else 255.
+                    r.hold = (if ticks < 0xff { ticks } else { 0xff }) as u8;
+                    r.flags |= bits::LOCK_GRACE;
+                } else if r.hold != 0 {
+                    r.hold -= 1;
+                }
+                r.flags |= bits::LOCK_PRESSED;
+                if !f.player {
+                    // `0x820ff22c`: the second barrel, as the zoom arm's.
+                    if self.ready(t.second) {
+                        self.request(t.second);
+                        r.flags &= !bits::REARM;
+                    }
+                } else if self.held(&f).is_some() {
+                    self.lock_state(r, states::ACQUIRING, t.lock_acquire);
+                    r.flags &= !bits::LOCK_PRESSED;
+                }
+            }
+            return Ok(());
+        }
+        if r.flags & bits::LOCK_PRESSED != 0 && r.hold != 0 && f.player && self.ready(t.first) {
+            self.request(t.first);
+        }
+        // `& 0xfcfe | 1`: the lock bits clear, a fresh press is owed.
+        r.flags = (r.flags & !(bits::LOCK_PRESSED | bits::LOCK_GRACE)) | bits::REARM;
+        self.unlatch(t.first);
+        self.unlatch(t.second);
+        Ok(())
+    }
+
+    /// States 3 and 7: released, the first barrel fires on a latch
+    /// rocketlauncher trigger or an unexpired grace (not in 7) and the
+    /// trigger resets; otherwise the grace counts down and a held lock
+    /// starts acquiring.
+    fn tracking(&mut self, i: usize, t: &TriggerDef, r: &mut TriggerRec, down: bool) -> Result<(), &'static str> {
+        let f = self.lock_facts()?;
+        if !down && !self.tick.not_ready {
+            if r.state != states::SEVEN && (t.behavior == behavior::LATCH_ROCKETLAUNCHER || r.hold != 0) {
+                self.fire_first(t, r);
+            }
+            self.reset(i, r, false);
+        } else {
+            if r.hold != 0 {
+                r.hold -= 1;
+            }
+            if self.held(&f).is_some() {
+                self.lock_state(r, states::ACQUIRING, t.lock_acquire);
+            }
+        }
+        Ok(())
+    }
+
+    /// State 5: as state 3 on release (7's exception does not apply); held,
+    /// the lock keeps it, and its countdown's end locks (state 6); a lost
+    /// lock idles it.
+    fn acquiring(&mut self, i: usize, t: &TriggerDef, r: &mut TriggerRec, down: bool) -> Result<(), &'static str> {
+        let f = self.lock_facts()?;
+        if !down && !self.tick.not_ready {
+            if t.behavior == behavior::LATCH_ROCKETLAUNCHER || r.hold != 0 {
+                self.fire_first(t, r);
+            }
+            self.reset(i, r, false);
+            return Ok(());
+        }
+        if r.hold != 0 {
+            r.hold -= 1;
+        }
+        let Some((handle, marker)) = self.held(&f) else {
+            Self::drop_lock(r);
+            return Ok(());
+        };
+        if self.w.lock == handle {
+            self.w.marker = marker;
+            if r.countdown == 0 {
+                self.lock_state(r, states::LOCKED, t.lock_hold);
+            }
+        } else {
+            self.lock_state(r, states::ACQUIRING, t.lock_acquire);
+            self.w.lock = handle;
+            self.w.marker = marker;
+        }
+        self.warn(&f, 2);
+        Ok(())
+    }
+
+    /// State 6: a latch trigger keeps its fire and unlatch while held, any
+    /// other fires the second barrel on release and resets. While it holds,
+    /// a fresh lock from the owner refreshes the hold time and the target
+    /// is warned (mode 4); a gone target ends the state; a player's
+    /// countdown at 0 drops the lock.
+    fn locked(&mut self, i: usize, t: &TriggerDef, r: &mut TriggerRec, down: bool) -> Result<(), &'static str> {
+        let f = self.lock_facts()?;
+        if t.behavior == behavior::LATCH {
+            if !down {
+                r.flags |= bits::REARM;
+                self.unlatch(t.first);
+            } else if r.flags & bits::REARM != 0 {
+                self.fire_first(t, r);
+            }
+        } else if !down && !self.tick.not_ready {
+            if self.ready(t.second) {
+                self.request(t.second);
+            }
+            self.reset(i, r, false);
+            return Ok(());
+        }
+        if r.hold != 0 {
+            r.hold -= 1;
+        }
+        if let Some(l) = f.from_owner {
+            self.w.lock = l.handle;
+            self.w.marker = l.marker;
+            self.lock_state(r, states::LOCKED, t.lock_hold);
+        }
+        if self.w.lock == NO_LOCK {
+            Self::drop_lock(r);
+        } else {
+            let target = self.target(&f, self.w.lock);
+            if target.exists {
+                self.warn(&f, 4);
+                if target.dead {
+                    Self::drop_lock(r);
+                }
+            }
+        }
+        if r.countdown == 0 && f.player {
+            self.w.lock = NO_LOCK;
+            Self::drop_lock(r);
         }
         Ok(())
     }
@@ -331,11 +576,11 @@ impl Run<'_> {
         let (first, second, release) = self.autofire(t, r);
         if first {
             r.flags |= bits::FIRST_SHOT;
-            self.shot(i, t, r, t.primary_action, t.first, t.second)?;
+            self.shot(i, t, r, (t.primary_action, false), t.first, t.second)?;
         }
         if second {
             r.flags |= bits::SECOND_SHOT;
-            self.shot(i, t, r, t.secondary_action, t.second, t.first)?;
+            self.shot(i, t, r, (t.secondary_action, true), t.second, t.first)?;
         }
         if release {
             self.release_shots(t, r);
@@ -350,14 +595,16 @@ impl Run<'_> {
         self.unlatch(t.second);
     }
 
-    /// One owner shot by its action: `own` the barrel it fires, `other` the
-    /// other one.
+    /// One owner shot by its action (and whether it is the second shot):
+    /// `own` the barrel it fires, `other` the other one. The `track` action
+    /// begins tracking; the second shot of a holder that is not a player
+    /// goes straight to the lock hold instead.
     fn shot(
         &mut self,
         i: usize,
         t: &TriggerDef,
         r: &mut TriggerRec,
-        act: i16,
+        (act, second): (i16, bool),
         own: i16,
         other: i16,
     ) -> Result<(), &'static str> {
@@ -368,7 +615,14 @@ impl Run<'_> {
                     self.begin_charge(i, t, r);
                 }
             }
-            action::TRACK => return Err(LOCK_ON),
+            action::TRACK => {
+                let player = self.lock_facts()?.player;
+                if second && !player {
+                    self.lock_state(r, states::LOCKED, t.lock_hold);
+                } else {
+                    self.begin_track(r);
+                }
+            }
             action::FIRE_OTHER => self.start_if_ready(other),
             _ => {}
         }

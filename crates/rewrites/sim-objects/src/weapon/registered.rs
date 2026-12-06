@@ -115,6 +115,9 @@ pub(super) async fn triggers<H: WeaponHost>(
         alt_barrel: body.b8(body::FLAGS_16E) >> 6 & 1 != 0,
         overheated: body.b8(body::FLAGS_16C) >> 1 & 1 != 0,
         facts,
+        // The host's lock facts are not read yet: the step names the lock-on
+        // gap for a lock-on weapon (docs/rewrites/h3-weapons.md, slice 5).
+        lock: None,
     };
     let steps = host.weapon_steps();
     let Some(step) = steps.for_model(model) else {
