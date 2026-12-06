@@ -29,6 +29,15 @@ share samples share the span. Xbox Halo 1 has no `sounds.map`.
 in `sounds.map`; its pitch ranges, permutations and mouth data are in that file too
 ([Custom Edition](map-format.md#custom-edition)). `Sound::read` and `samples` read
 both builds; `convert_sound` and the decoders take the `H1Map` as the sample source.
+An external sound's rate, encoding and compression come from its header's copy in
+`sounds.map`: the map's own header has them zeroed. A local sound whose samples are
+an offset into its own release's `sounds.map` is a named error on a borrowed one.
+
+**PC codecs.** Compression 1 (Xbox ADPCM) and 0 (PCM) convert. Compression 3 (Ogg
+Vorbis) is a named error: no decoder is built. In Halo PC's `sounds.map` 41 sounds
+are Ogg; per PC level 39 are reached, 38 of them announcer and Chief lines whose
+Xbox disc keys win, and `sound\sfx\weapons\weapon_anims\plasma_cannon_overheat`.
+Compression 2 (IMA ADPCM) is not met.
 
 The mouth data reference at permutation `+0x54` holds the byte count, and its
 virtual address at `+0x60` resolves in the Xbox tag data (the resource-file offset

@@ -118,7 +118,7 @@ A frame that posed a first person but drew none of it counts
 
 | `<cause>` | Meaning |
 |---|---|
-| `pipelines_warming` | a variant of the view's draws is still compiling; no part draws and the frame is held (`frame_wait::hold("first_person")`), as the objects stage's is, for at most `WARM_FRAMES` frames in a row ([Pipelines](#pipelines)) |
+| `pipelines_warming` | a variant of the view's layer 1 or 3 draws is still compiling; no part draws and the frame is held (`frame_wait::hold("first_person")`), as the objects stage's is, for at most `WARM_FRAMES` frames in a row ([Pipelines](#pipelines)) |
 | `sections` | the view's sections did not read (a gap, logged once) |
 | `unresident` | a model the view draws is not resident yet (asked for) |
 | `stale_set` | the model set is not the current map's |
@@ -165,9 +165,18 @@ all the view's variants compile together. `WarmGate::admit` then decides:
 | Pipelines | The view |
 |---|---|
 | all ready | draws |
-| one compiling, under `WARM_FRAMES` (600) frames since the wait began | draws nothing; the frame is held (`pipelines_warming`) |
-| one compiling past that | draws its ready draws; a gap names each one left out (model, section, part, shader, layer, pass) until it is ready |
+| a layer 1 or 3 draw's compiling (`holds_view`), under `WARM_FRAMES` (600) frames since the wait began | draws nothing; the frame is held (`pipelines_warming`) |
+| only a later layer's item compiling (layers 7, 8, 20) | draws its ready draws; the item joins when ready |
+| one compiling past `WARM_FRAMES` | draws its ready draws; a gap names each one left out (model, section, part, shader, layer, pass) until it is ready |
 | one failed, or its model or variant gone | draws the rest; a gap names it |
+
+Layer 3 holds the view because the arms and weapon are its parts; layer 1
+because it writes the depth and accumulation layer 3 draws over. A later
+layer's item is an illumination or a reflection over them, left out until
+ready as the scene's objects leave theirs. A Halo 1 assault rifle's
+counter digits are such an item (layer 7, `illum_detail`): their variant
+is the level's own and compiles behind its queue, about 550 frames on Rat
+Race, and holding the view for it hid the arms and rifle that long.
 
 The layer items compile as the scene's objects' do, so they share its
 gaps. `fp_arms`' layer-8 pass (`default_environment_map_tangent_space`)

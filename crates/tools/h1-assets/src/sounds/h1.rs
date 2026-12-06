@@ -195,6 +195,29 @@ impl Sound {
             Some(space) => Ok(space.block(block, len)?),
             None => Ok(map.block(block, len)?),
         })?;
+        // A Custom Edition map's own header has the format fields zeroed;
+        // sounds.map's copy has them (docs/tools/h1/assets/sounds.md).
+        if let Some(copy) = map.sound_resource_header(tag)? {
+            sound.sample_rate = u16_at(copy, 6);
+            sound.encoding = u16_at(copy, 0x6c);
+            sound.compression = Compression::from_raw(u16_at(copy, 0x6e));
+        }
+        // A local sound's external samples are an offset into its own
+        // release's sounds.map: not readable in another's.
+        if blocks.is_none()
+            && map.resources().is_borrowed()
+            && sound
+                .pitch_ranges
+                .iter()
+                .flat_map(|r| &r.permutations)
+                .any(|p| p.samples.external())
+        {
+            return Err(Error::Invalid(format!(
+                "snd! {:?}: its samples are at an offset into its own release's sounds.map, \
+                 and the sounds.map here is another's",
+                tag.name
+            )));
+        }
         if let Some(id) = sound.promotion_id() {
             let target = map.tag(id)?;
             if sound.promotion.group != SND || target.group != SND {

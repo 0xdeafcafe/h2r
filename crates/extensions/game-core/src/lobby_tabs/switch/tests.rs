@@ -11,6 +11,7 @@ fn map(id: u32, name: &str, path: &str) -> Map {
         sort: 0,
         path: path.into(),
         custom: false,
+        community: false,
     }
 }
 

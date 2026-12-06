@@ -10,6 +10,10 @@ pub const HEADER_LEN: usize = 0x800;
 pub const VERSION: u32 = 5;
 /// The Halo Custom Edition (PC) cache version, `0x261` (609).
 pub const CE_VERSION: u32 = 0x261;
+/// The retail Halo PC (2004) cache version. Not read: the Halo PC maps
+/// this reader takes are Custom Edition's `0x261` builds of the same
+/// levels (docs/tools/h1/assets/map-format.md, "Halo PC maps").
+pub const PC_RETAIL_VERSION: u32 = 7;
 /// The address Custom Edition loads tag data at.
 pub const CE_METADATA_BASE: u32 = 0x4044_0000;
 /// `head` as a little-endian u32: the file holds the bytes `daeh`.
