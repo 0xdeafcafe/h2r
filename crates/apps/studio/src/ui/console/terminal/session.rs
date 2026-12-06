@@ -1,6 +1,7 @@
 use super::super::completion::{self, Completion};
 use super::backend::{self, TerminalBackend};
 use super::streams;
+use super::Program;
 use crate::app::App;
 use anyhow::{Context, Result};
 use portable_pty::{Child, CommandBuilder, ExitStatus, MasterPty, PtySize, native_pty_system};
@@ -16,7 +17,8 @@ pub(super) struct Session {
     master: Box<dyn MasterPty + Send>,
     child: Box<dyn Child + Send + Sync>,
     size: PtySize,
-    completion: Completion,
+    /// The shell's `h2` completion; none for a [`Program::Command`].
+    completion: Option<Completion>,
     _stop_io: streams::Stop,
     errors: Receiver<std::io::Error>,
     pub(super) exit: Option<ExitStatus>,
@@ -25,15 +27,31 @@ pub(super) struct Session {
 }
 
 impl Session {
-    pub(super) fn open(size: PtySize, app: &App) -> Result<Self> {
+    pub(super) fn open(size: PtySize, app: &App, program: &Program) -> Result<Self> {
         let pair = native_pty_system().openpty(size).context("open PTY")?;
-        let shell = PathBuf::from(CommandBuilder::new_default_prog().get_shell());
-        let mut cmd = CommandBuilder::new(&shell);
-        cmd.env("H2_DATA", app.data_root());
-        cmd.env("TERM", "xterm-256color");
-        cmd.env("COLORTERM", "truecolor");
-        cmd.cwd(std::env::current_dir()?);
-        let completion = completion::configure(&mut cmd, &shell, app)?;
+        let (cmd, shell, completion) = match program {
+            Program::Shell => {
+                let shell = PathBuf::from(CommandBuilder::new_default_prog().get_shell());
+                let mut cmd = CommandBuilder::new(&shell);
+                cmd.env("H2_DATA", app.data_root());
+                cmd.env("TERM", "xterm-256color");
+                cmd.env("COLORTERM", "truecolor");
+                cmd.cwd(std::env::current_dir()?);
+                let completion = completion::configure(&mut cmd, &shell, app)?;
+                (cmd, shell, Some(completion))
+            }
+            Program::Command { program, args, env, cwd } => {
+                let mut cmd = CommandBuilder::new(program);
+                cmd.args(args);
+                cmd.env("TERM", "xterm-256color");
+                cmd.env("COLORTERM", "truecolor");
+                for (k, v) in env {
+                    cmd.env(k, v);
+                }
+                cmd.cwd(cwd);
+                (cmd, program.clone(), None)
+            }
+        };
         let streams::Streams {
             mut reader,
             mut writer,
@@ -100,7 +118,9 @@ impl Session {
         if let Ok(error) = self.errors.try_recv() {
             return Err(error.into());
         }
-        self.completion.refresh(app)?;
+        if let Some(completion) = &mut self.completion {
+            completion.refresh(app)?;
+        }
         if self.size != size {
             let mut screen = self.screen.lock().unwrap();
             self.master.resize(size)?;

@@ -1,5 +1,7 @@
-//! One interactive shell for the Studio window. Its reader consumes output even
-//! when another scope is open. Only the visible terminal child receives input.
+//! One PTY for the Studio window: the interactive shell, or a program such
+//! as the Rush chat's `rush open` ([`Program`]). Its reader consumes output
+//! even when another scope is open. Only the visible terminal child
+//! receives input.
 mod backend;
 mod input;
 mod paint;
@@ -12,9 +14,26 @@ use crate::theme;
 use dear_imgui_rs::{Ui, WindowFlags};
 use portable_pty::PtySize;
 use session::Session;
+use std::path::PathBuf;
+
+/// What the PTY runs.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) enum Program {
+    /// The user's login shell, with `h2` completion.
+    #[default]
+    Shell,
+    /// One program in `cwd`, its arguments and its added environment.
+    Command {
+        program: PathBuf,
+        args: Vec<String>,
+        env: Vec<(String, String)>,
+        cwd: PathBuf,
+    },
+}
 
 #[derive(Default)]
 pub(super) struct Terminal {
+    program: Program,
     session: Option<Session>,
     error: Option<String>,
     focused: bool,
@@ -22,6 +41,39 @@ pub(super) struct Terminal {
 }
 
 impl Terminal {
+    pub(super) fn new(program: Program) -> Self {
+        Self { program, ..Self::default() }
+    }
+
+    #[cfg(test)]
+    pub(super) fn program(&self) -> &Program {
+        &self.program
+    }
+
+    /// The words of its messages and the pane's ID.
+    fn words(&self) -> Words {
+        match self.program {
+            Program::Shell => Words {
+                pane: "Shell##studio-pty",
+                name: "shell",
+                title: "Shell",
+                stopped: "The shell stopped",
+                restart: "Restart shell",
+                exited: "Shell exited",
+                again: "New shell",
+            },
+            Program::Command { .. } => Words {
+                pane: "Chat##studio-rush-pty",
+                name: "chat",
+                title: "Chat",
+                stopped: "The chat view stopped",
+                restart: "Reopen chat",
+                exited: "Chat view closed",
+                again: "Reopen chat",
+            },
+        }
+    }
+
     pub(super) fn focused(&self) -> bool {
         self.focused
     }
@@ -43,10 +95,11 @@ impl Terminal {
         let flags = WindowFlags::NO_NAV_INPUTS
             | WindowFlags::NO_SCROLLBAR
             | WindowFlags::NO_SCROLL_WITH_MOUSE;
-        theme::panel_pane(ui, "Shell##studio-pty", 0.0, flags, || {
+        let words = self.words();
+        theme::panel_pane(ui, words.pane, 0.0, flags, || {
                 if let Some(error) = &self.error {
-                    let failure = crate::app::panel_state::Failure::new("The shell stopped", error);
-                    if crate::ui::states::error_action(ui, &failure, "Restart shell") {
+                    let failure = crate::app::panel_state::Failure::new(words.stopped, error);
+                    if crate::ui::states::error_action(ui, &failure, words.restart) {
                         self.session = None;
                         self.selection = Default::default();
                         self.error = None;
@@ -66,22 +119,22 @@ impl Terminal {
                 };
                 let session = match &mut self.session {
                     Some(session) => session,
-                    slot @ None => match Session::open(size, app) {
+                    slot @ None => match Session::open(size, app, &self.program) {
                         Ok(session) => slot.insert(session),
                         Err(e) => {
-                            self.error = Some(format!("Could not open shell: {e:#}"));
+                            self.error = Some(format!("Could not open {}: {e:#}", words.name));
                             return;
                         }
                     },
                 };
                 if let Err(e) = session.update(size, app) {
-                    self.error = Some(format!("Shell: {e:#}"));
+                    self.error = Some(format!("{}: {e:#}", words.title));
                     return;
                 }
                 if let Some(status) = &session.exit {
-                    ui.text(format!("Shell exited ({status})."));
+                    ui.text(format!("{} ({status}).", words.exited));
                     ui.same_line();
-                    if ui.small_button("New shell") {
+                    if ui.small_button(words.again) {
                         self.session = None;
                         self.selection = Default::default();
                         return;
@@ -118,10 +171,20 @@ impl Terminal {
                     if !bytes.is_empty() {
                         backend.scroll_to_bottom();
                         if let Err(e) = session.input.try_send(bytes) {
-                            self.error = Some(format!("Shell input: {e}"));
+                            self.error = Some(format!("{} input: {e}", words.title));
                         }
                     }
                 }
             });
     }
+}
+
+struct Words {
+    pane: &'static str,
+    name: &'static str,
+    title: &'static str,
+    stopped: &'static str,
+    restart: &'static str,
+    exited: &'static str,
+    again: &'static str,
 }

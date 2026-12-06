@@ -38,6 +38,7 @@ impl App {
             "home": self.frame.home,
             "repository": self.frame.repository,
             "drawer": self.frame.drawer.map(Drawer::id),
+            "rush_chat": self.rush_chat,
             "cinematic_draft": self.cinematic_drafts.active.as_ref().map(|draft| draft.id),
             "chain": {"cursor": self.frame.chain.cursor, "links": links},
         })
@@ -85,6 +86,7 @@ impl App {
         self.frame.panels = std::array::from_fn(|i| PanelLayout::restore(&snap["panels"][i]));
         self.frame.home = snap["home"].as_bool().unwrap_or_default();
         self.frame.repository = snap["repository"].as_bool().unwrap_or_default();
+        self.rush_chat = snap["rush_chat"].as_str().filter(|id| super::rush_chat::is_uuid(id)).map(str::to_owned);
         if let Some(id) = snap["cinematic_draft"].as_u64() {
             match super::cinematic_drafts::saved(&self.data_root()) {
                 Ok(drafts) => self.cinematic_drafts.active = drafts.into_iter().find(|draft| draft.id == id),

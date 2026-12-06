@@ -79,6 +79,7 @@ pub mod grip_draft;
 pub mod preview_switch;
 pub mod problems;
 pub mod review;
+pub mod rush_chat;
 pub mod jobs;
 pub mod sound_edit;
 pub mod sound_import;
@@ -699,6 +700,8 @@ pub struct App {
     fly_speed: f32,
     /// The socket the window's agent API listens on, when it does.
     agent_socket: Option<PathBuf>,
+    /// The Rush chat's session id, kept in the workspace (`app::rush_chat`).
+    rush_chat: Option<String>,
     pub session: Session,
     /// The action held behind the unsaved-changes prompt, and the tool
     /// whose edits it would drop.
@@ -916,6 +919,7 @@ impl App {
             bench_stage: Default::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,
             agent_socket: None,
+            rush_chat: None,
             session: Session::new(),
             pending: None,
             variants: None,
