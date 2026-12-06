@@ -167,6 +167,54 @@ fn put_built_follows_the_dedup_rows() {
 }
 
 #[test]
+fn a_new_generated_version_replaces_main_and_each_rig_keeps_its_own_fit() {
+    use std::collections::BTreeMap;
+    use tags::repo::TagSource;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path()).unwrap();
+    let key = key::key(g(b"mode"), r"characters\elite\fp\fp").unwrap();
+    let arms = |byte: u8| {
+        Built::new(key.clone(), &Block::new(vec![byte; 4]), &[], None, &Refs::new(), None).unwrap()
+    };
+    let disc = source(SourceKind::Disc, "bloodgulch");
+    let pc = source(SourceKind::Pc, "timberland");
+    let old = arms(1);
+    let new = arms(2);
+    let different_fit = arms(3);
+    store.put_built(&disc, 17, &old).unwrap();
+    store.commit().unwrap();
+
+    // A PC-only reimport upgrades the legacy disc-owned main immediately.
+    assert_eq!(store.put_generated_built(&pc, 18, &new).unwrap(), Outcome::New);
+    let old_variant = store.entries(&key).iter().find(|e| e.converter == 17)
+        .unwrap().variant.clone().unwrap();
+    assert_eq!(store.put_generated_built(&disc, 18, &new).unwrap(), Outcome::Reused { variant: None });
+    let Outcome::Variant(other) = store.put_generated_built(&disc, 18, &different_fit).unwrap() else {
+        panic!("different rig must get its own fit")
+    };
+
+    store.commit().unwrap();
+    let mut store = Store::open(dir.path()).unwrap();
+    assert_eq!(store.repo().read(&key).unwrap().unwrap(), new.tag);
+    for (variant, expected) in [(old_variant, old.tag), (other.clone(), different_fit.tag.clone())] {
+        let variants = BTreeMap::from([(key.clone(), variant)]);
+        assert_eq!(h1store::View::new(store.repo(), &variants).read(&key).unwrap().unwrap(), expected);
+    }
+    assert_eq!(
+        store.put_generated_built(&pc, 18, &different_fit).unwrap(),
+        Outcome::Reused { variant: Some(other) },
+    );
+    assert_eq!(store.entries(&key).len(), 3);
+
+    // With an Xbox main, importing another rig from PC still chooses the
+    // generated PC fit. Source-owned assets would return DiscWins here.
+    assert_eq!(store.put_generated_built(&disc, 19, &different_fit).unwrap(), Outcome::New);
+    assert!(matches!(store.put_generated_built(&pc, 19, &new).unwrap(), Outcome::Variant(_)));
+    assert_eq!(store.repo().read(&key).unwrap().unwrap(), different_fit.tag);
+}
+
+#[test]
 fn the_games_own_prefix_is_not_a_template() {
     use h1store::key::Game;
     let mut refs = Refs::new();
