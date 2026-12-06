@@ -11479,6 +11479,51 @@ cargo.rust_library(
 )
 
 alias(
+    name = "lewton",
+    actual = ":lewton-0.10",
+    visibility = ["PUBLIC"],
+)
+
+http_archive(
+    name = "lewton-0.10.2.crate",
+    sha256 = "777b48df9aaab155475a83a7df3070395ea1ac6902f5cd062b8f2b028075c030",
+    strip_prefix = "lewton-0.10.2",
+    urls = ["https://static.crates.io/crates/lewton/0.10.2/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "lewton-0.10",
+    srcs = [":lewton-0.10.2.crate"],
+    crate = "lewton",
+    crate_root = "lewton-0.10.2.crate/src/lib.rs",
+    edition = "2015",
+    env = {
+        "CARGO_CRATE_NAME": "lewton",
+        "CARGO_MANIFEST_DIR": "lewton-0.10.2.crate",
+        "CARGO_PKG_AUTHORS": "est31 <MTest31@outlook.com>",
+        "CARGO_PKG_DESCRIPTION": "Pure Rust vorbis decoder",
+        "CARGO_PKG_NAME": "lewton",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustAudio/lewton",
+        "CARGO_PKG_VERSION": "0.10.2",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "10",
+        "CARGO_PKG_VERSION_PATCH": "2",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    features = [
+        "default",
+        "ogg",
+    ],
+    visibility = [],
+    deps = [
+        ":byteorder-1",
+        ":ogg-0.8",
+        ":tinyvec-1",
+    ],
+)
+
+alias(
     name = "libc",
     actual = ":libc-0.2",
     visibility = ["PUBLIC"],
@@ -15373,6 +15418,37 @@ cargo.rust_library(
         ":url-2",
         ":walkdir-2",
     ],
+)
+
+http_archive(
+    name = "ogg-0.8.0.crate",
+    sha256 = "6951b4e8bf21c8193da321bcce9c9dd2e13c858fe078bf9054a288b419ae5d6e",
+    strip_prefix = "ogg-0.8.0",
+    urls = ["https://static.crates.io/crates/ogg/0.8.0/download"],
+    visibility = [],
+)
+
+cargo.rust_library(
+    name = "ogg-0.8",
+    srcs = [":ogg-0.8.0.crate"],
+    crate = "ogg",
+    crate_root = "ogg-0.8.0.crate/src/lib.rs",
+    edition = "2015",
+    env = {
+        "CARGO_CRATE_NAME": "ogg",
+        "CARGO_MANIFEST_DIR": "ogg-0.8.0.crate",
+        "CARGO_PKG_AUTHORS": "est31 <MTest31@outlook.com>",
+        "CARGO_PKG_DESCRIPTION": "Ogg container decoder and encoder written in pure Rust",
+        "CARGO_PKG_NAME": "ogg",
+        "CARGO_PKG_REPOSITORY": "https://github.com/RustAudio/ogg",
+        "CARGO_PKG_VERSION": "0.8.0",
+        "CARGO_PKG_VERSION_MAJOR": "0",
+        "CARGO_PKG_VERSION_MINOR": "8",
+        "CARGO_PKG_VERSION_PATCH": "0",
+        "CARGO_PKG_VERSION_PRE": "",
+    },
+    visibility = [],
+    deps = [":byteorder-1"],
 )
 
 http_archive(
