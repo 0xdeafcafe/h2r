@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
 use std::path::Path;
+use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
@@ -156,4 +157,290 @@ pub fn gate(
         )));
     }
     Ok(())
+}
+
+// ---- Reservations -------------------------------------------------------
+//
+// A paid call holds its estimated cost against the month's cap before it is
+// sent (`<root>/reservations.jsonl`, one line per step). A held amount counts
+// with what was spent, so two sets cannot both fit under the cap by each
+// looking at the ledger alone. Each reservation has an ID (one dispatch) and
+// ends once: charged (also a ledger line), released (nothing was billed), or
+// unknown (the call may have been billed: the hold stays until
+// [`resolve`]). Used by concepts (docs/apps/studio/concepts.md, "Flow 2").
+
+/// A set whose estimate is over this many USD needs `confirm`.
+pub const SET_THRESHOLD_USD: f64 = 2.0;
+
+/// Approximate cost of the one input picture of an edit call, per call,
+/// from the provider's image-input token price (see [`PRICES_DATED`]).
+/// A model absent here has no quote for an edit.
+pub const INPUT_PRICES: &[(&str, &str, f64)] = &[("openai", "gpt-image-1", 0.011)];
+
+pub fn input_price(provider: &str, model: &str) -> Option<f64> {
+    INPUT_PRICES
+        .iter()
+        .find(|(p, m, _)| *p == provider && *m == model)
+        .map(|(_, _, usd)| *usd)
+}
+
+/// Serialises every read-modify-append of the reservations and ledger in
+/// this process.
+static LOCK: Mutex<()> = Mutex::new(());
+
+fn lock() -> std::sync::MutexGuard<'static, ()> {
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// This run of the program: a reservation made by another one is a call
+/// whose outcome nobody saw.
+pub fn session() -> &'static str {
+    static S: OnceLock<String> = OnceLock::new();
+    S.get_or_init(|| {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        format!("{}-{nanos:x}", std::process::id())
+    })
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Hold {
+    /// Held for a call that may be in flight (of that session).
+    Reserved { session: String },
+    /// The call may have been billed; held until resolved.
+    Unknown,
+    Charged,
+    Released,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reservation {
+    pub id: String,
+    pub provider: String,
+    pub usd: f64,
+    pub day: String,
+    pub hold: Hold,
+}
+
+impl Reservation {
+    /// Counts against the cap: reserved or unknown.
+    pub fn held(&self) -> bool {
+        matches!(self.hold, Hold::Reserved { .. } | Hold::Unknown)
+    }
+
+    /// A hold nobody will settle: unknown, or reserved by another run.
+    pub fn ambiguous(&self) -> bool {
+        match &self.hold {
+            Hold::Unknown => true,
+            Hold::Reserved { session: s } => s != session(),
+            _ => false,
+        }
+    }
+}
+
+fn append(root: &Path, line: Value) -> Result<(), AiError> {
+    fs::create_dir_all(root).map_err(|e| AiError::Failed(format!("{}: {e}", root.display())))?;
+    let mut f = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(root.join("reservations.jsonl"))
+        .map_err(|e| AiError::Failed(format!("reservations.jsonl: {e}")))?;
+    writeln!(f, "{line}").map_err(|e| AiError::Failed(format!("reservations.jsonl: {e}")))
+}
+
+fn fold(root: &Path) -> BTreeMap<String, Reservation> {
+    let mut out: BTreeMap<String, Reservation> = BTreeMap::new();
+    let Ok(text) = fs::read_to_string(root.join("reservations.jsonl")) else {
+        return out;
+    };
+    for v in text.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()) {
+        let Some(id) = v["id"].as_str() else { continue };
+        match v["op"].as_str() {
+            Some("reserve") => {
+                out.insert(
+                    id.to_owned(),
+                    Reservation {
+                        id: id.to_owned(),
+                        provider: v["provider"].as_str().unwrap_or_default().to_owned(),
+                        usd: v["usd"].as_f64().unwrap_or(0.0),
+                        day: v["day"].as_str().unwrap_or_default().to_owned(),
+                        hold: Hold::Reserved { session: v["session"].as_str().unwrap_or_default().to_owned() },
+                    },
+                );
+            }
+            Some(op) => {
+                if let Some(r) = out.get_mut(id) {
+                    r.hold = match op {
+                        "charge" => {
+                            if let Some(usd) = v["usd"].as_f64() {
+                                r.usd = usd;
+                            }
+                            Hold::Charged
+                        }
+                        "release" => Hold::Released,
+                        "unknown" => Hold::Unknown,
+                        _ => continue,
+                    };
+                }
+            }
+            None => {}
+        }
+    }
+    out
+}
+
+/// What the reservations file says of `id`.
+pub fn hold(root: &Path, id: &str) -> Option<Reservation> {
+    fold(root).remove(id)
+}
+
+/// USD held (reserved or unknown) for `provider` on days starting with
+/// `day_prefix`.
+pub fn held(root: &Path, provider: &str, day_prefix: &str) -> f64 {
+    fold(root)
+        .values()
+        .filter(|r| r.held() && r.provider == provider && r.day.starts_with(day_prefix))
+        .map(|r| r.usd)
+        .sum()
+}
+
+/// Holds nobody will settle: for the owner to reconcile.
+pub fn pending(root: &Path) -> Vec<Reservation> {
+    fold(root).into_values().filter(Reservation::ambiguous).collect()
+}
+
+/// Each limit an `estimate_usd` for `provider` would pass, as a sentence:
+/// the set threshold, and the month's cap counting what is held.
+pub fn exceeded(root: &Path, provider: &str, estimate_usd: f64, day: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    if estimate_usd > SET_THRESHOLD_USD {
+        out.push(format!(
+            "the set's estimate ${estimate_usd:.2} is over the ${SET_THRESHOLD_USD:.2} set threshold"
+        ));
+    }
+    let month = &day[..day.len().min(7)];
+    let spent = spent(root, Some(provider), month);
+    let held = held(root, provider, month);
+    let cap = cap(root, provider);
+    if spent + held + estimate_usd > cap {
+        out.push(format!(
+            "{provider}: ${spent:.2} spent and ${held:.2} held this month plus ${estimate_usd:.2} would pass the ${cap:.2} cap"
+        ));
+    }
+    out
+}
+
+/// Holds `items` (dispatch ID, USD) together against `provider`'s cap, or
+/// none of them. Refuses an ID already charged, unknown or held (an
+/// ambiguous submission needs the owner's review before another charge),
+/// and, without `confirm`, a total that with what is spent and held passes
+/// the cap.
+pub fn reserve_many(
+    root: &Path,
+    provider: &str,
+    items: &[(String, f64)],
+    confirm: bool,
+    day: &str,
+) -> Result<(), AiError> {
+    reserve_many_as(root, provider, items, confirm, day, session())
+}
+
+pub fn reserve_many_as(
+    root: &Path,
+    provider: &str,
+    items: &[(String, f64)],
+    confirm: bool,
+    day: &str,
+    session: &str,
+) -> Result<(), AiError> {
+    let _guard = lock();
+    let all = fold(root);
+    for (id, _) in items {
+        match all.get(id).map(|r| &r.hold) {
+            None | Some(Hold::Released) => {}
+            Some(Hold::Charged) => {
+                return Err(AiError::Failed(format!(
+                    "dispatch {id} was already charged: give a new request_id"
+                )));
+            }
+            Some(Hold::Unknown) | Some(Hold::Reserved { .. }) => {
+                return Err(AiError::Failed(format!(
+                    "dispatch {id} may already have been billed (its outcome is unknown): the owner reviews it before another charge"
+                )));
+            }
+        }
+    }
+    let month = &day[..day.len().min(7)];
+    let total: f64 = items.iter().map(|(_, u)| u).sum();
+    let spent = spent(root, Some(provider), month);
+    let held: f64 = all
+        .values()
+        .filter(|r| r.held() && r.provider == provider && r.day.starts_with(month))
+        .map(|r| r.usd)
+        .sum();
+    let cap = cap(root, provider);
+    if !confirm && spent + held + total > cap {
+        return Err(AiError::OverBudget(format!(
+            "{provider}: ${spent:.2} spent and ${held:.2} held this month plus ${total:.2} would pass the ${cap:.2} cap; send confirm:true to go on"
+        )));
+    }
+    for (id, usd) in items {
+        append(
+            root,
+            json!({"op": "reserve", "id": id, "provider": provider, "usd": usd, "day": day, "session": session}),
+        )?;
+    }
+    Ok(())
+}
+
+/// The call for `id` was billed `usd` (the estimate when the provider does
+/// not say): one ledger line, once. `Ok(false)` when it was charged before.
+pub fn charge(root: &Path, id: &str, provider: &str, usd: f64, day: &str) -> Result<bool, AiError> {
+    let _guard = lock();
+    if fold(root).get(id).is_some_and(|r| r.hold == Hold::Charged) {
+        return Ok(false);
+    }
+    record(
+        root,
+        &Entry {
+            t: now(),
+            day: day.to_owned(),
+            provider: provider.to_owned(),
+            kind: "concept-image".to_owned(),
+            usd,
+            job: 0,
+        },
+    )?;
+    append(root, json!({"op": "charge", "id": id, "usd": usd}))?;
+    Ok(true)
+}
+
+/// Nothing was billed for `id`: its hold ends. A no-op unless it is held.
+pub fn release(root: &Path, id: &str) -> Result<(), AiError> {
+    let _guard = lock();
+    if fold(root).get(id).is_some_and(Reservation::held) {
+        append(root, json!({"op": "release", "id": id}))?;
+    }
+    Ok(())
+}
+
+/// The call for `id` may have been billed: its hold stays against the cap.
+pub fn mark_unknown(root: &Path, id: &str) -> Result<(), AiError> {
+    let _guard = lock();
+    if fold(root).get(id).is_some_and(Reservation::held) {
+        append(root, json!({"op": "unknown", "id": id}))?;
+    }
+    Ok(())
+}
+
+/// The owner's reconciliation of a held `id`: charged `usd`, or released.
+pub fn resolve(root: &Path, id: &str, provider: &str, charged: Option<f64>, day: &str) -> Result<(), AiError> {
+    if !hold(root, id).is_some_and(|r| r.held()) {
+        return Err(AiError::NotFound(format!("no held reservation {id}")));
+    }
+    match charged {
+        Some(usd) => charge(root, id, provider, usd, day).map(|_| ()),
+        None => release(root, id),
+    }
 }

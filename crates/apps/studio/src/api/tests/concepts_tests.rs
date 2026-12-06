@@ -323,9 +323,13 @@ fn codex_runs_with_an_openai_key_present_and_records_no_spend() {
     assert_eq!(r["source"], json!("codex"));
     assert_eq!(requests.lock().unwrap().len(), 1);
     assert!(!t.path("ai").join("ledger.jsonl").exists(), "no ledger entry for a Codex run");
-    // An explicit OpenAI run waits for the spend slice.
+    // An explicit OpenAI run needs its quality, and an estimate sends and
+    // charges nothing.
     let e = api.call(&mut app, m::CONCEPT_ESTIMATE, json!({"map": MAP, "view": view(), "unbriefed": true, "source": "openai"})).unwrap_err();
-    assert_eq!(e.code, code::REFUSED);
+    assert_eq!(e.code, code::INVALID_PARAMS);
+    let quoted = estimate(&mut api, &mut app, json!({"unbriefed": true, "source": "openai", "quality": "low"}));
+    assert_eq!(quoted["source"], json!("openai"));
+    assert_eq!(requests.lock().unwrap().len(), 1);
     assert!(!t.path("ai").join("ledger.jsonl").exists());
 }
 
@@ -414,4 +418,326 @@ fn cancel_stops_the_cells_not_sent_and_keeps_the_one_running() {
     assert_eq!(states, ["ready", "cancelled", "cancelled"], "{r}");
     assert_eq!(r["state"], json!("partial"));
     assert_eq!(requests.lock().unwrap().len(), 1);
+}
+
+// ---- Spend: the paid `openai` source (docs/apps/studio/concepts.md, "Spend") ----
+//
+// The paid source is a FakeSource set as the OpenAI slot, priced as
+// gpt-image-1: a call at `medium` quotes 0.04 + 0.011 for the clay input.
+
+use crate::ai::budget;
+
+/// USD one `medium` call is quoted at.
+const MEDIUM: f64 = 0.051;
+
+fn close(a: f64, b: f64) -> bool {
+    (a - b).abs() < 1e-9
+}
+
+/// The app with a Codex fake and a separate paid fake priced as `model`:
+/// the paid source's requests.
+fn open_paid(t: &Temp, paid: FakeSource, model: &str) -> (App, Api, Arc<std::sync::Mutex<Vec<GenRequest>>>) {
+    let (mut app, api, _) = open(t, FakeSource::new());
+    let requests = Arc::clone(&paid.requests);
+    app.concepts.set_paid_source(Arc::new(paid), model);
+    (app, api, requests)
+}
+
+fn paid_estimate(api: &mut Api, app: &mut App, extra: Value) -> Value {
+    let mut p = json!({"unbriefed": true, "source": "openai", "quality": "medium"});
+    for (k, v) in extra.as_object().unwrap() {
+        p[k] = v.clone();
+    }
+    estimate(api, app, p)
+}
+
+fn ledger(t: &Temp) -> Vec<Value> {
+    std::fs::read_to_string(t.path("ai").join("ledger.jsonl"))
+        .unwrap_or_default()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect()
+}
+
+fn held(t: &Temp) -> f64 {
+    budget::held(&t.path("ai"), "openai", &budget::today()[..7])
+}
+
+fn refusal(api: &mut Api, app: &mut App, method: &str, params: Value) -> (String, Value) {
+    let e = api.call(app, method, params).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "{}", e.message);
+    (e.message.clone(), e.data.unwrap_or(Value::Null))
+}
+
+#[test]
+fn spend_openai_quotes_nine_ten_twenty_four_and_refuses_twenty_five_cells() {
+    let t = Temp::new("spend-cells");
+    let (mut app, mut api, requests) = open_paid(&t, FakeSource::new(), "gpt-image-1");
+    let nine = paid_estimate(&mut api, &mut app, json!({"candidates": 9}));
+    assert_eq!((nine["source"].clone(), nine["accounting"].clone()), (json!("openai"), json!("openai_api")));
+    assert_eq!(nine["images"], json!(9));
+    assert!(close(nine["usd"].as_f64().unwrap(), 9.0 * MEDIUM), "{nine}");
+    assert_eq!(nine["spend"]["estimate"], json!(true));
+    assert_eq!(nine["spend"]["model"], json!("gpt-image-1"));
+    assert!(close(nine["spend"]["quote_usd"].as_f64().unwrap(), 9.0 * MEDIUM));
+    // More than nine needs confirm, with or without money.
+    let ask = |n: usize, quality: &str, confirm: bool| json!({"map": MAP, "view": view(), "unbriefed": true, "source": "openai", "quality": quality, "candidates": n, "confirm": confirm});
+    let e = api.call(&mut app, m::CONCEPT_ESTIMATE, ask(10, "medium", false)).unwrap_err();
+    assert_eq!((e.code, e.data.unwrap()["error"].clone()), (code::REFUSED, json!("concept.confirm")));
+    let ten = call(&mut api, &mut app, m::CONCEPT_ESTIMATE, ask(10, "medium", true));
+    assert_eq!(ten["images"], json!(10));
+    assert!(close(ten["usd"].as_f64().unwrap(), 10.0 * MEDIUM));
+    // 24 at high is over the 2 USD set threshold: confirmed, it says so.
+    let most = call(&mut api, &mut app, m::CONCEPT_ESTIMATE, ask(24, "high", true));
+    assert!(close(most["usd"].as_f64().unwrap(), 24.0 * 0.181), "{most}");
+    assert_eq!(most["spend"]["confirmed"], json!(true));
+    assert!(most["spend"]["exceeded"][0].as_str().unwrap().contains("set threshold"), "{most}");
+    assert_eq!(code_of(api.call(&mut app, m::CONCEPT_ESTIMATE, ask(25, "medium", true))), code::INVALID_PARAMS);
+    // Nothing was sent, held or charged by any estimate.
+    assert!(requests.lock().unwrap().is_empty());
+    assert!(ledger(&t).is_empty() && held(&t) == 0.0);
+}
+
+#[test]
+fn spend_a_quote_over_the_cap_needs_confirm_and_the_set_is_charged_per_image() {
+    let t = Temp::new("spend-charge");
+    let (mut app, mut api, requests) = open_paid(&t, FakeSource::new(), "gpt-image-1");
+    budget::set_cap(&t.path("ai"), "openai", 0.10).unwrap();
+    // Three calls are 0.153 against a 0.10 cap.
+    let (why, data) = refusal(&mut api, &mut app, m::CONCEPT_ESTIMATE, json!({"map": MAP, "view": view(), "unbriefed": true, "source": "openai", "quality": "medium", "candidates": 3}));
+    assert_eq!(data["error"], json!("concept.spend_confirm"), "{why}");
+    assert!(data["exceeded"][0].as_str().unwrap().contains("cap"), "{data}");
+    let e = paid_estimate(&mut api, &mut app, json!({"candidates": 3, "confirm": true}));
+    let set = generate(&mut api, &mut app, &e, "paid");
+    let r = settle(&mut api, &mut app, &set);
+    assert_eq!(r["state"], json!("ready"), "{r}");
+    assert_eq!(r["source"], json!("openai"));
+    assert_eq!(requests.lock().unwrap().len(), 3);
+    // One ledger line per finished image, none held after.
+    let lines = ledger(&t);
+    assert_eq!(lines.len(), 3, "{lines:?}");
+    assert!(lines.iter().all(|l| l["provider"] == "openai" && close(l["usd"].as_f64().unwrap(), MEDIUM)));
+    assert!(close(budget::spent(&t.path("ai"), Some("openai"), &budget::today()[..7]), 3.0 * MEDIUM));
+    assert_eq!(held(&t), 0.0);
+    for cell in r["cells"].as_array().unwrap() {
+        assert_eq!(cell["billing"], json!("charged"), "{cell}");
+    }
+    assert!(close(r["usd_charged"].as_f64().unwrap(), 3.0 * MEDIUM));
+}
+
+#[test]
+fn spend_a_changed_quote_refuses_the_stale_estimate() {
+    let t = Temp::new("spend-stale");
+    let (mut app, mut api, requests) = open_paid(&t, FakeSource::new(), "gpt-image-1");
+    let e = paid_estimate(&mut api, &mut app, json!({"candidates": 2}));
+    assert!(close(e["usd"].as_f64().unwrap(), 2.0 * MEDIUM));
+    let set = generate(&mut api, &mut app, &e, "first");
+    settle(&mut api, &mut app, &set);
+    assert_eq!(requests.lock().unwrap().len(), 2);
+    // The paintings are cached now: the same estimate would quote 0, not
+    // what it was asked under.
+    let (why, data) = refusal(&mut api, &mut app, m::CONCEPT_GENERATE, json!({"estimate": e["estimate"], "request_id": "second"}));
+    assert_eq!(data["error"], json!("concept.quote_changed"), "{why}");
+    assert!(close(data["was"].as_f64().unwrap(), 2.0 * MEDIUM) && data["now"] == json!(0.0), "{data}");
+    assert_eq!(requests.lock().unwrap().len(), 2);
+    assert_eq!(ledger(&t).len(), 2);
+}
+
+#[test]
+fn spend_an_unpriced_model_or_quality_is_refused() {
+    let t = Temp::new("spend-unpriced");
+    let (mut app, mut api, requests) = open_paid(&t, FakeSource::new(), "gpt-image-9");
+    let (why, data) = refusal(&mut api, &mut app, m::CONCEPT_ESTIMATE, json!({"map": MAP, "view": view(), "unbriefed": true, "source": "openai", "quality": "medium"}));
+    assert_eq!(data["error"], json!("concept.unpriced"), "{why}");
+    assert_eq!(data["model"], json!("gpt-image-9"));
+    // A quality outside the table is a bad parameter, not a guess.
+    let bad = json!({"map": MAP, "view": view(), "unbriefed": true, "source": "openai", "quality": "auto"});
+    assert_eq!(code_of(api.call(&mut app, m::CONCEPT_ESTIMATE, bad)), code::INVALID_PARAMS);
+    let none = json!({"map": MAP, "view": view(), "unbriefed": true, "source": "openai"});
+    assert_eq!(code_of(api.call(&mut app, m::CONCEPT_ESTIMATE, none)), code::INVALID_PARAMS);
+    // Codex has no quality.
+    let codex = json!({"map": MAP, "view": view(), "unbriefed": true, "quality": "low"});
+    assert_eq!(code_of(api.call(&mut app, m::CONCEPT_ESTIMATE, codex)), code::INVALID_PARAMS);
+    assert!(requests.lock().unwrap().is_empty() && ledger(&t).is_empty());
+}
+
+#[test]
+fn spend_cache_hits_cost_nothing() {
+    let t = Temp::new("spend-hits");
+    let (mut app, mut api, requests) = open_paid(&t, FakeSource::new(), "gpt-image-1");
+    let e = paid_estimate(&mut api, &mut app, json!({"candidates": 2}));
+    let set = generate(&mut api, &mut app, &e, "one");
+    settle(&mut api, &mut app, &set);
+    assert_eq!((requests.lock().unwrap().len(), ledger(&t).len()), (2, 2));
+    // The same request again, estimated now: both are hits, quote zero.
+    let again = paid_estimate(&mut api, &mut app, json!({"candidates": 2}));
+    assert_eq!((again["hits"].clone(), again["calls"].clone()), (json!(2), json!(0)));
+    assert_eq!(again["usd"], json!(0.0));
+    let set2 = generate(&mut api, &mut app, &again, "two");
+    let r = settle(&mut api, &mut app, &set2);
+    assert_eq!(r["state"], json!("ready"), "{r}");
+    for cell in r["cells"].as_array().unwrap() {
+        assert_eq!((cell["hit"].clone(), cell["billing"].clone()), (json!(true), Value::Null), "{cell}");
+    }
+    assert_eq!((requests.lock().unwrap().len(), ledger(&t).len()), (2, 2), "a hit makes no call and no charge");
+    assert_eq!(held(&t), 0.0);
+    // Another quality is another painting: not a hit.
+    let high = paid_estimate(&mut api, &mut app, json!({"candidates": 2, "quality": "high"}));
+    assert_eq!(high["hits"], json!(0));
+}
+
+#[test]
+fn spend_the_same_request_id_charges_once() {
+    let t = Temp::new("spend-dup");
+    let (source, go) = FakeSource::gated();
+    let (mut app, mut api, requests) = open_paid(&t, source, "gpt-image-1");
+    let e = paid_estimate(&mut api, &mut app, json!({}));
+    let set = generate(&mut api, &mut app, &e, "dup");
+    // While the call is out, the same request ID answers the same set and
+    // holds nothing more.
+    let again = call(&mut api, &mut app, m::CONCEPT_GENERATE, json!({"estimate": e["estimate"], "request_id": "dup"}));
+    assert_eq!((again["set"].clone(), again["resumed"].clone()), (json!(set), json!(true)));
+    assert!(close(held(&t), MEDIUM), "{}", held(&t));
+    drop(go);
+    settle(&mut api, &mut app, &set);
+    let again = call(&mut api, &mut app, m::CONCEPT_GENERATE, json!({"estimate": e["estimate"], "request_id": "dup"}));
+    assert_eq!(again["resumed"], json!(true));
+    assert_eq!((requests.lock().unwrap().len(), ledger(&t).len()), (1, 1));
+    // A charge for the same dispatch ID is not written twice.
+    let id = format!("{set}/s1");
+    assert!(!budget::charge(&t.path("ai"), &id, "openai", MEDIUM, &budget::today()).unwrap());
+    assert_eq!(ledger(&t).len(), 1);
+    assert_eq!(held(&t), 0.0);
+}
+
+#[test]
+fn spend_two_sets_near_the_monthly_cap_cannot_both_hold_it() {
+    let t = Temp::new("spend-cap");
+    let (source, go) = FakeSource::gated();
+    let (mut app, mut api, requests) = open_paid(&t, source, "gpt-image-1");
+    budget::set_cap(&t.path("ai"), "openai", 0.10).unwrap();
+    // Each alone fits (0.051 of 0.10); both estimated before either holds.
+    let a = paid_estimate(&mut api, &mut app, json!({"steering": {"mood": "set a"}}));
+    let b = paid_estimate(&mut api, &mut app, json!({"steering": {"mood": "set b"}}));
+    assert_ne!(a["estimate"], b["estimate"]);
+    let set_a = generate(&mut api, &mut app, &a, "a");
+    assert!(close(held(&t), MEDIUM));
+    let (why, data) = refusal(&mut api, &mut app, m::CONCEPT_GENERATE, json!({"estimate": b["estimate"], "request_id": "b"}));
+    assert_eq!(data["error"], json!("concept.over_budget"), "{why}");
+    assert!(why.contains("held"), "{why}");
+    assert!(close(held(&t), MEDIUM), "the refused set holds nothing");
+    drop(go);
+    settle(&mut api, &mut app, &set_a);
+    assert_eq!(ledger(&t).len(), 1);
+    // After A's charge, B still does not fit: 0.051 spent + 0.051.
+    let (_, data) = refusal(&mut api, &mut app, m::CONCEPT_GENERATE, json!({"estimate": b["estimate"], "request_id": "b2"}));
+    assert_eq!(data["error"], json!("concept.over_budget"));
+    assert_eq!(requests.lock().unwrap().len(), 1);
+    // A confirmed estimate goes on past the cap.
+    let b = paid_estimate(&mut api, &mut app, json!({"steering": {"mood": "set b"}, "confirm": true}));
+    let set_b = generate(&mut api, &mut app, &b, "b3");
+    assert_eq!(settle(&mut api, &mut app, &set_b)["state"], json!("ready"));
+    assert_eq!(ledger(&t).len(), 2);
+}
+
+#[test]
+fn spend_cancel_during_a_paid_call_charges_the_sent_cell_and_releases_the_rest() {
+    let t = Temp::new("spend-cancel");
+    let (source, go) = FakeSource::gated();
+    let (mut app, mut api, requests) = open_paid(&t, source, "gpt-image-1");
+    let e = paid_estimate(&mut api, &mut app, json!({"candidates": 3}));
+    let set = generate(&mut api, &mut app, &e, "cancel");
+    assert!(close(held(&t), 3.0 * MEDIUM), "all three calls are held before any is sent");
+    for _ in 0..2000 {
+        if !requests.lock().unwrap().is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let c = call(&mut api, &mut app, m::CONCEPT_CANCEL, json!({"set": set}));
+    assert_eq!((c["cancelled"].clone(), c["sent"].clone()), (json!(["s2", "s3"]), json!(["s1"])), "{c}");
+    assert!(close(held(&t), MEDIUM), "only the call in flight stays held: {}", held(&t));
+    drop(go);
+    let r = settle(&mut api, &mut app, &set);
+    let billing: Vec<Value> = r["cells"].as_array().unwrap().iter().map(|c| c["billing"].clone()).collect();
+    assert_eq!(billing, [json!("charged"), json!("released"), json!("released")], "{r}");
+    assert_eq!((requests.lock().unwrap().len(), ledger(&t).len()), (1, 1));
+    assert!(close(budget::spent(&t.path("ai"), Some("openai"), &budget::today()[..7]), MEDIUM));
+    assert_eq!(held(&t), 0.0);
+}
+
+#[test]
+fn spend_unknown_billing_keeps_its_hold_and_survives_a_restart() {
+    let t = Temp::new("spend-unknown");
+    let source = FakeSource::failing(GenError::Failed("OpenAI Images connection failed".into()));
+    let (mut app, mut api, requests) = open_paid(&t, source, "gpt-image-1");
+    let e = paid_estimate(&mut api, &mut app, json!({"candidates": 2}));
+    let set = generate(&mut api, &mut app, &e, "lost");
+    let r = settle(&mut api, &mut app, &set);
+    let cells = r["cells"].as_array().unwrap();
+    assert_eq!((cells[0]["state"].clone(), cells[0]["billing"].clone()), (json!("failed"), json!("unknown")), "{r}");
+    // The cell after it is not sent and its hold ends.
+    assert_eq!((cells[1]["sent"].clone(), cells[1]["error"].clone(), cells[1]["billing"].clone()), (json!(false), json!("billing_unknown"), Value::Null), "{r}");
+    assert_eq!(requests.lock().unwrap().len(), 1);
+    assert!(ledger(&t).is_empty(), "nothing is charged without a picture");
+    assert!(close(held(&t), MEDIUM), "the unknown call keeps its hold: {}", held(&t));
+    assert_eq!(budget::pending(&t.path("ai")).len(), 1);
+
+    // A new session over the same ledger: the same request ID is an
+    // ambiguous submission, not a retry.
+    let (mut app2, mut api2, requests2) = open_paid(&t, FakeSource::new(), "gpt-image-1");
+    let e2 = paid_estimate(&mut api2, &mut app2, json!({"candidates": 2}));
+    assert_eq!(e2["estimate"], e["estimate"]);
+    assert_eq!(e2["spend"]["pending_reconciliation"], json!(1));
+    assert!(close(e2["spend"]["month"]["held_usd"].as_f64().unwrap(), MEDIUM));
+    let (why, _) = refusal(&mut api2, &mut app2, m::CONCEPT_GENERATE, json!({"estimate": e2["estimate"], "request_id": "lost"}));
+    assert!(why.contains("may already have been billed"), "{why}");
+    assert!(requests2.lock().unwrap().is_empty());
+    // A reservation another run left in flight is just as ambiguous.
+    let id = format!("{}-orphan/s1", &e2["estimate"].as_str().unwrap()[..8]);
+    budget::reserve_many_as(&t.path("ai"), "openai", &[(id, MEDIUM)], false, &budget::today(), "another-run").unwrap();
+    let (why, _) = refusal(&mut api2, &mut app2, m::CONCEPT_GENERATE, json!({"estimate": e2["estimate"], "request_id": "orphan"}));
+    assert!(why.contains("may already have been billed"), "{why}");
+    assert!(requests2.lock().unwrap().is_empty());
+    // The owner reconciles: the first call was not billed. Both holds end.
+    budget::resolve(&t.path("ai"), &format!("{set}/s1"), "openai", None, &budget::today()).unwrap();
+    budget::resolve(&t.path("ai"), &format!("{}-orphan/s1", &e2["estimate"].as_str().unwrap()[..8]), "openai", Some(MEDIUM), &budget::today()).unwrap();
+    assert_eq!(held(&t), 0.0);
+    assert_eq!(ledger(&t).len(), 1, "the reconciled charge is the one ledger line");
+    assert!(budget::pending(&t.path("ai")).is_empty());
+    // With the holds resolved, the same estimate goes ahead under a new request ID.
+    let again = generate(&mut api2, &mut app2, &e2, "lost2");
+    assert_eq!(settle(&mut api2, &mut app2, &again)["state"], json!("ready"));
+}
+
+#[test]
+fn spend_codex_writes_no_ledger_and_never_falls_back_to_a_paid_source() {
+    let t = Temp::new("spend-nofallback");
+    let (mut app, mut api, requests) = open(&t, FakeSource::failing(GenError::Quota("usage limit reached".into())));
+    let paid = FakeSource::new();
+    let paid_requests = Arc::clone(&paid.requests);
+    app.concepts.set_paid_source(Arc::new(paid), "gpt-image-1");
+    app.ai.set_keys(Arc::new(MemKeys::with("openai", "sk-test")));
+    let e = estimate(&mut api, &mut app, json!({"unbriefed": true, "candidates": 3}));
+    assert_eq!((e["source"].clone(), e["usd"].clone()), (json!("codex"), Value::Null));
+    assert!(e.get("spend").is_none());
+    let set = generate(&mut api, &mut app, &e, "quota");
+    let r = settle(&mut api, &mut app, &set);
+    assert_eq!(r["state"], json!("failed"), "{r}");
+    assert_eq!(r["cells"][0]["error"], json!("quota"));
+    assert_eq!(requests.lock().unwrap().len(), 1);
+    assert!(paid_requests.lock().unwrap().is_empty(), "the paid source is never tried after a Codex quota");
+    for file in ["ledger.jsonl", "reservations.jsonl"] {
+        assert!(!t.path("ai").join(file).exists(), "{file}: a Codex run writes none");
+    }
+    assert_eq!(r["accounting"], json!("chatgpt_allowance"));
+    // A paid quota gives the allowance error back and charges nothing.
+    let (mut app, mut api, requests) = open_paid(&t, FakeSource::failing(GenError::Quota("billing hard limit".into())), "gpt-image-1");
+    let e = paid_estimate(&mut api, &mut app, json!({"candidates": 2}));
+    let set = generate(&mut api, &mut app, &e, "paid-quota");
+    let r = settle(&mut api, &mut app, &set);
+    assert_eq!(r["cells"][0]["billing"], json!("released"), "{r}");
+    assert_eq!(requests.lock().unwrap().len(), 1);
+    assert!(ledger(&t).is_empty());
+    assert_eq!(held(&t), 0.0);
 }

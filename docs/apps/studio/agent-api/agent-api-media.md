@@ -312,7 +312,7 @@ Tested by `crates/apps/studio/src/api/tests/review_tests.rs`.
 ## Concepts
 
 `concept.*` paints the block-out: one pinned eye view's clay pass goes to
-Codex as the edit input, and the paintings come back beside it
+Codex (or, when asked for by name, the paid OpenAI API) as the edit input, and the paintings come back beside it
 (`crates/apps/studio/src/api/concepts.rs`, `src/app/concepts.rs`;
 [concepts.md](../concepts.md#one-painting)). The socket estimates,
 starts, reads and cancels. Choosing the key and Accept are the owner's,
@@ -320,7 +320,7 @@ in the Review panel on a `concept_set` item.
 
 | Method | Params | Answers |
 |---|---|---|
-| `concept.estimate` | `map?`, `view?` `{eye, look \| forward, fov?, width?, height?}`, `candidates?` (1), `source?` (`codex`), `brief?` or `unbriefed: true`, `steering?` `{biome?, mood?, time?}`, `confirm?` | `{estimate, revision, view, passes: {clay, id, legend, mask}, source, accounting, usd: null, images, hits, calls, brief, unbriefed, prompt, size, samples}` |
+| `concept.estimate` | `map?`, `view?` `{eye, look \| forward, fov?, width?, height?}`, `candidates?` (1), `source?` (`codex`, or `openai`), `quality?` (`low`, `medium`, `high`: required for `openai`), `brief?` or `unbriefed: true`, `steering?` `{biome?, mood?, time?}`, `confirm?` | `{estimate, revision, view, passes: {clay, id, legend, mask}, source, accounting, usd, images, hits, calls, brief, unbriefed, prompt, size, samples, spend?}`. `codex`: `usd` null, `accounting` `chatgpt_allowance`. `openai`: `usd` is the quote, `accounting` `openai_api`, `spend` `{estimate, model, quality, per_image_usd, input_usd_per_call, quote_usd, month: {cap_usd, spent_usd, held_usd}, exceeded, confirmed, pending_reconciliation}` |
 | `concept.generate` | `estimate`, `request_id` | `{set, state, cells, resumed}` |
 | `concept.result` | `set`, `map?` | `{set, state, from, source, brief, unbriefed, view, key, cells, receipt}` |
 | `concept.cancel` | `set` | `{set, cancelled, sent, state}` |
@@ -328,14 +328,20 @@ in the Review panel on a `concept_set` item.
 | Refusal | When |
 |---|---|
 | `REFUSED`, `data.error` `concept.unbriefed` | no `brief` and no `unbriefed: true` |
-| `REFUSED` | a brief with a proposed card, or cut from another cards index; `source: "openai"` (the spend slice is not built); a changed block-out or a missing staged pass at generate |
+| `REFUSED` | a brief with a proposed card, or cut from another cards index; a changed block-out or a missing staged pass at generate |
+| `REFUSED`, `data.error` `concept.unpriced` | `openai` at a model or quality the price table lacks |
+| `REFUSED`, `data.error` `concept.spend_confirm` | an `openai` quote over the 2 USD set threshold or the month's cap (counting what is held), without `confirm`; `data.exceeded` names each limit |
+| `REFUSED`, `data.error` `concept.quote_changed` | at generate, an `openai` quote that is no longer the estimate's (a price, or paintings cached since); estimate again |
+| `REFUSED`, `data.error` `concept.over_budget` | at generate, the calls' holds with spent and other holds pass the cap and the estimate was not confirmed |
+| `REFUSED` | at generate, a request ID whose earlier `openai` call may have been billed (unknown), or was already charged |
 | `REFUSED`, `data.error` `concept.confirm` | more than 9 images without `confirm` |
 | `INVALID_PARAMS` | more than 24 images, both `brief` and `unbriefed`, an unknown estimate or set |
 
 A cell is `queued`, `running`, `ready`, `failed` (with `reason` and
 `error`: `quota`, `unauthenticated`, ...) or `cancelled`, with `hit`,
 `sent`, `kept`, `key`, and when ready its `painting`, `sha256` and
-`adherence`. A set is `running`, `ready`, `partial`, `failed`,
+`adherence`. An `openai` cell also has `billing` (`charged` with its `usd`,
+`released`, or `unknown`); the set has `usd_charged`. A set is `running`, `ready`, `partial`, `failed`,
 `cancelled` or `accepted`. A set accepted in an earlier session reads
 back with `map`: `from` is `package` and each file says `verified`.
 
@@ -409,7 +415,7 @@ above keep their own jobs and keys until they move onto it.
 | Jobs | `ai/jobs.rs` | `queued`, `running` (progress 0 to 1, a note), `done`, `failed`, `cancelled`. Four cloud jobs or one local job at a time per provider. Cancel removes the partial files |
 | Cache | `ai/cache.rs` | `<data root>/ai/cache/<kind>/<key>/`, key = SHA-256 of provider, model, prompt, seed, params and input digests. A hit is done at once and costs nothing. Oldest entries go first past 2 GiB |
 | Provenance | `ai/provenance.rs` | Provider, model, prompt and revised prompt, params, seed, inputs with SHA-256 and origin, cost, time, licence, parent, `brief` (`sha256`, `index_revision`). In the cache entry; `ai.accept` writes `<asset>.prov.json` beside the asset |
-| Budget | `ai/budget.rs` | Dated price table, `<data root>/ai/ledger.jsonl`, a monthly cap per provider in `budget.json` (default $50). Over the cap a job fails with `ai.over_budget` unless `confirm:true` |
+| Budget | `ai/budget.rs` | Dated price table, `<data root>/ai/ledger.jsonl`, a monthly cap per provider in `budget.json` (default $50). Over the cap a job fails with `ai.over_budget` unless `confirm:true`. Concept sets from `source: "openai"` also hold each call in `reservations.jsonl` against the cap before sending ([concepts.md](../concepts.md#spend)) |
 | Fake | `ai/providers/fake.rs` | Small deterministic files, gates, failures, a scripted chat. All tests use it |
 
 | Method | Params | Result |

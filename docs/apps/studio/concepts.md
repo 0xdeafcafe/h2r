@@ -1,6 +1,6 @@
 # Sketch to block-out, block-out to concepts, concept to look
 
-Status: In progress. The Sketch read slice is built (`plan.underlay`, `plan.sketch`, `plan.draft`, `review.add` kind `plan_read`, `plan.generate {draft}` and its Accept); its direct-manipulation gestures are not. The One painting slice of the concept flow is built ([One painting](#one-painting)). The rest of the concept flow and the look flow below are proposed.
+Status: In progress. The Sketch read slice is built (`plan.underlay`, `plan.sketch`, `plan.draft`, `review.add` kind `plan_read`, `plan.generate {draft}` and its Accept); its direct-manipulation gestures are not. The One painting slice and the Spend slice of the concept flow are built ([One painting](#one-painting), [Spend](#spend)); the board is still one view of up to 24 candidates, not the 3 views x 3 candidates below. The rest of the concept flow and the look flow below are proposed.
 Code: `crates/apps/studio/src` (native Rust and Dear ImGui; `concepts.rs`, `app/concepts.rs`, `api/concepts.rs`, `ui/concepts.rs`), `crates/tools/plan-gen`, `crates/tools/blockout-build`, `content/blockout/materials.yaml`.
 Switch: none.
 
@@ -175,7 +175,7 @@ Accept           → package files + .gitattributes rule, one block-out undo ste
 | Passes | `concepts/passes.rs` draws clay and ID on the CPU from the build's faces and owners with one camera, coverage and depth test (`RECIPE` pins it). Clay: four role greys under one fixed light, plain background. ID: `id = brush index × 4 + role + 1`, `0` background, stored as RGB; `legend.json` names each ID drawn. The view is `{eye, look | forward, fov, width, height}` (default 768×512, 60°), else the World's perspective camera. |
 | Request | `concepts.rs`. The clay is the edit input with a fully editable mask; `references` is empty. The prompt is the brief's text, else the `Unbriefed` line, then `FRAMING` (keep the composition, Bungie-era Halo 1–3 only, no text), then steering (`biome`, `mood`, `time`, 200 characters each, refused when `reference_kit::brief::leak` finds a path, picture name or digest). A brief must have no proposed card and the cards' current index revision. |
 | Count | 1 image by default; above 9 needs `confirm` (`concept.confirm`); 24 at most. |
-| Source | Codex whatever the Keychain holds (`H2_IMAGEGEN=fake` swaps the fake in). `source: "openai"` is refused until the Spend slice. No USD estimate and no ledger entry: provenance records `{basis: chatgpt_allowance, usd: null}`. |
+| Source | Codex whatever the Keychain holds (`H2_IMAGEGEN=fake` swaps the fake in). No USD estimate and no ledger entry: provenance records `{basis: chatgpt_allowance, usd: null}`. `source: "openai"` is the paid run ([Spend](#spend)); nothing switches to it. |
 | Cache | `<cache>/studio/concepts/stage/` holds the staged passes; `samples/<key>/` each painting, keyed by `concepts::sample_key` (source, prompt, clay and mask digests, size, brief, sample ID). Generate refuses a changed block-out or a staged pass gone or changed. A quota, sign-in or missing-generator error marks the later cells `not sent`; cells done stay. Cancel marks queued cells cancelled; a sent cell finishes. |
 | Adherence | `concepts/adherence.rs` (`adherence/1`). ID-boundary contours against the painting's blurred Sobel contours after non-maximum suppression, at 256 px wide, 2 px and 30° tolerance; matched fractions both ways and their harmonic mean. Another aspect is unregistered; no contours is insufficient evidence. Shown, never a gate. |
 | Owner | `app::concepts::ConceptAction` (Choose, Keep, Accept) from the Review panel's `concept_set` item (`ui/concepts.rs`). An agent's `review.resolve` accepting it is refused. |
@@ -192,13 +192,34 @@ sources/<map>/concepts/<set>/eye/<sample>.png   and <sample>.prov.json
 
 The `.yaml` files hold JSON text, which YAML reads. Tests: `concepts/tests.rs` (passes, adherence, request rules) and `api/tests/concepts_tests.rs` (the fixtures below, on `imagegen::fake::FakeSource`).
 
+## Spend
+
+`source: "openai"` on `concept.estimate` and `concept.generate` is the only paid source. Codex stays the default and never falls back to it: a Codex quota stops the set, and the paid run is a new request.
+
+```text
+estimate → quality required; model = H2_IMAGEGEN_MODEL or gpt-image-1; price + clay input per call
+         → quote = calls (images not cached) x per-call; over 2 USD or the cap (spent + held) needs confirm
+generate → quote recomputed: changed → refused; each call's quote held (reserve) against the month's cap
+thread   → picture → one ledger line · quota/sign-in/missing → hold released · other error → hold kept (unknown)
+cancel   → queued cells' holds end at once; the call in flight finishes and is charged
+```
+
+| Piece | Code and contract |
+|---|---|
+| Quote | `app/concepts.rs::Paid`. `ai/budget.rs::PRICES` for `(openai, model, quality)` plus `INPUT_PRICES` for the clay input, both dated `PRICES_DATED`. A configuration absent from either table is refused (`concept.unpriced`). The quote is an estimate, labelled so; the ledger records it per image. |
+| Pinning | Model and quality are in the estimate's digest, in each sample's cache key (`openai/<model>/<quality>`) and in the provenance. A Codex painting is never a hit for an OpenAI request. |
+| Limits | `budget::SET_THRESHOLD_USD` (2) and the provider's monthly cap, which counts the ledger and every hold. `budget::exceeded` lists each limit passed; `confirm` is bound to the estimate's digest. |
+| Reservation | `budget::reserve_many` (`<ai root>/reservations.jsonl`), under a lock, holds every uncached call of the set before the thread starts, or none. A hold is keyed by its dispatch ID, `<set>/<sample>`. It ends charged (`budget::charge`, once per ID, with its ledger line, kind `concept-image`), released, or unknown. |
+| Faults | A quota, sign-in or missing-generator answer was not billed: released. Any other error, or no picture, may have been billed: the hold stays (`unknown`), the cells after it are not sent, and a later generate for the same dispatch ID is refused, as is one held by another run of the program. `budget::resolve` ends such a hold as charged or released; no window or API surface calls it yet. |
+| Hits | A cell cached at generate time is not held. One cached since is released without a call. Neither is charged. |
+
 ## Slices and proof
 
 | Slice | Smallest usable result | Acceptance fixtures |
 |---|---|---|
 | Sketch read (built; handles not) | One calibrated underlay, staged plan, editable marks, review over the sketch and a transactional block-out Accept | Round-trip pixel centres at each rotation, invalid/oversize image and zero scale. Check a known rectangle and ramp against hand annotations. Preserve an unread point. Editing scale or marks revokes approval. Follow with direct manipulation handles. Tests: `plan-gen/src/sketch.rs`, `app/plan_draft.rs`, `api/tests/plan_draft_tests.rs`. |
 | One painting | One pinned eye view and its passes, one Codex candidate, comparison, owner Choose and Accept | Fake source asserts exact clay input and brief rules. Check explicit unbriefed opt-in, quota, partial results, Keychain key present with Codex selected, LFS rules, missing cache and reopen from accepted files. Expand to the full board and OpenAI with budget tests. |
-| Spend | Nine cells by default, hard count bound, OpenAI estimate and reservations | 9/10/24/25 cells, changed quote, unpriced model, cache hits, duplicate dispatch, two sets near the monthly cap, cancel during a paid call, restart with unknown billing. No Codex ledger entries or automatic paid fallback. |
+| Spend (built, on one view) | Hard count bound, OpenAI estimate and reservations. The 3 x 3 board waits for the multi-view slice | 9/10/24/25 cells, changed quote, unpriced model, cache hits, duplicate dispatch, two sets near the monthly cap, cancel during a paid call, restart with unknown billing. No Codex ledger entries or automatic paid fallback. Tests: `api/tests/concepts_tests.rs`, `spend_*`. |
 | Material look | One accepted key, pinned passes, one qualified brush role, ranked picks and a reviewable material patch | Shared-material adjacent brushes, cut-owned faces, occlusion, two walls of one brush, bad aspect, drift in one region of a good frame, flat and texture-heavy paintings. Test a manual swatch on a shifted image, exact patch and stability on repeated input, preserve a hand edit after reopen, test per-view disagreement and hidden impacts before enabling overrides. |
 | Review and recovery across flows | Package transactions and owner-only dispatch are dependencies of each publishing slice | Agent attempts direct and indirect approval/Accept. Switch maps or edit a source externally between review and Accept. Inject failure after each file write, reopen and retry. Double-click Accept. Undo/redo restores bytes and receipt. Discard and every failed precondition leave package bytes intact. |
 | Lighting | Sun and fill work in the candidate preview and built map | Same camera under two light settings, default map matches template, invalid values refused. Enable further mood fields individually once they round-trip. |
