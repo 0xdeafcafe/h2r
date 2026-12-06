@@ -298,7 +298,8 @@ fn preview_picture(
         })
         .unwrap_or_default();
     let Some(shot) = s.shot() else {
-        ui.text_disabled("Pick a screen and a state on the left.");
+        // LANE-B2: `theme::empty_state(icon::SLIDERS, "No screen picked", ..)`.
+        states::empty(ui, "No screen picked: pick a screen and a state in the list");
         return None;
     };
     ui.same_line();

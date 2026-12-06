@@ -448,8 +448,7 @@ fn open_fields(app: &mut App, address: &str, map: Option<&str>) {
     let Ok(address) = Address::parse(address) else { return };
     use crate::app::frame::Scope;
     let scope = map.map_or(Scope::Everywhere, |map| Scope::Level(map.to_owned()));
-    app.frame.chain.restore(None);
-    app.frame.chain.hop(crate::app::frame::Link {
+    app.frame.chain.open(crate::app::frame::Link {
         address,
         lens: "fields".into(),
         selection: None,

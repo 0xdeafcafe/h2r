@@ -293,7 +293,7 @@ fn the_frame_screens_render_with_one_shape() {
 
     // Placing, Here at 75 %: a placement picked in Here is a hop from the
     // scenario.
-    app.frame.split = Split::Wide;
+    crate::app::bench_share::set_user(&mut app, Split::Wide);
     let first = {
         let s = app.session.scenario().expect("the map's scenario");
         crate::app::places::places("example", s).into_iter().next().expect("a placement")
@@ -318,19 +318,18 @@ fn the_frame_screens_render_with_one_shape() {
     let share = here_share(&h, "viewport", "bench-head");
     assert!(share > 0.6, "Here at 75 %: World is wide, {share}");
 
-    // Tag data, Here at 20 %: a hop from the placement to the weapon.
-    app.frame.split = Split::Narrow;
+    // Tag data is a Form: Here and the Bench share the window 50 / 50.
     hop(&mut app, tag(b"weap", "objects\\test\\blaster"), "primary", Scope::Level("example".into()));
     shot(&mut h, &mut app, &dir, "3-tag-data-here-20");
     assert_eq!(app.frame.chain.links.len(), 3);
     let share = here_share(&h, "viewport", "bench-head");
-    assert!(share < 0.3, "Here at 20 %: {share}");
+    assert!((0.4..0.6).contains(&share), "a Form is 50 / 50: {share}");
 
-    // Bitmap: a texture of the tree, reached from the weapon.
-    app.frame.split = Split::Half;
+    // Bitmap: an Editor, so the bench has the room and a Here under 260 pt is hidden.
     hop(&mut app, tag(b"bitm", "objects\\pixels"), "primary", Scope::Level("example".into()));
     shot(&mut h, &mut app, &dir, "4-bitmap");
     assert_eq!(app.frame.chain.links.len(), 4);
+    assert!(rect(&h, "viewport").is_none(), "an Editor at 20 % of 1280 pt leaves Here under 260 pt: hidden");
 
     // Back along the chain: the weapon's bench again, nothing closed.
     app.frame.chain.back(None).unwrap();

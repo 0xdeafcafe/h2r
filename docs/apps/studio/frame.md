@@ -48,6 +48,22 @@ The map and repository each remember their panel position, visibility, and
 lock. While the layout is editable, drag the map divider to set the viewport
 to 75, 50, or 20 percent.
 
+The viewport's share follows what is in front of the Bench
+(`app::bench_share`); a share the user sets beats it, per class.
+
+| Class | In front | Here | Bench |
+|---|---|---|---|
+| World | Here, a placement, the level's scenario or structure, a brush, a cinematic | 75 % | 25 %, at least 360 pt |
+| Form | a tag with no editor of its own, a string table, the Fields, Bytes, Live and Patches lens of any tag | 50 % | 50 % |
+| Editor | the primary lens of a bitmap, material, model, sound, animation, HUD or screen; a package, the game | 20 %, hidden under 260 pt | 80 % |
+
+A drag or click of the divider, the backtick key and `chain.layout {here}`
+set the share of the class in front only (`bench_share::set_user`); it holds
+for that class until Workspace resets the layout. The floors apply after the
+share: the Bench is at least 360 pt, Here at least 260 pt or hidden. The
+divider jumps when the class changes. The session keeps the set slots as
+`"split": {"world": 75, "form": 50, "editor": 20}`.
+
 Global UI and HUD editors and the package stack use the full width
 of the work area. The Drawer uses the space above its row when it is open.
 
@@ -71,7 +87,9 @@ takes a placement's bench back to Here; a tag link shows the open level's
 copy, else the first map in reach, read only.
 
 `chain.layout {here?: 75|50|20, drawer?: "library"|"map-tags"|"patches"|"problems"|"generate"|"console"|""}`
-sets the divider and the drawer; `chain.get` answers them as `layout`.
+sets the divider (for the class in front) and the drawer; `chain.get`
+answers them as `layout`, with `here_by: "user" | "kind"` saying who set the
+share.
 
 ## Controls
 
@@ -332,7 +350,8 @@ bench shows; none is Here alone.
 
 | Move | Does |
 |---|---|
-| hop (`chain.open`) | adds a link after the cursor and drops the links past it; the same address as the bench updates its lens and selection |
+| open (`chain.open`) | replaces the links with that one (a pick in the Library, Map tags, Cmd+K, Go to, a Problems row); `follow: true` hops instead |
+| hop (`chain.open {follow}`, `Chain::hop`) | a click inside the bench (a reference's Open, a Links chip, a References row): adds a link after the cursor and drops the links past it. An address at or before the cursor moves the cursor back to it, its lens updated, and adds nothing. The chain keeps 12 links, the oldest dropping |
 | back (`chain.back`) | the cursor to the link before, or to `to`; no link closes |
 | forward (`chain.forward`) | the cursor one link on, until a hop drops what lay ahead |
 | a click on a link | the cursor to that link |
@@ -349,6 +368,13 @@ The edit strip's scope is unmistakable (`Scope`): a tag reached from an open
 level edits that level only (`This level: lockout  1 of 23`), and the row
 draws it in the warning colour; a tag reached from the repository edits
 every map that has it. A hop from a level-scoped bench stays level-scoped;
+The row draws the chip, then at most three crumbs (`app::crumbs::shown`):
+past three, the oldest collapse into one `…` menu, then the parent and the
+current link. Each crumb leads with its type's glyph; a name equal to the
+one before it, or to the chip's, carries its kind word (`battle_rifle Bitmap`).
+Links past the cursor are not drawn (Back and Forward still walk them), and
+the current one is always drawn and underlined.
+
 `scope: repository` on `chain.open` overrides. With no package chosen the
 strip names `scratch`.
 

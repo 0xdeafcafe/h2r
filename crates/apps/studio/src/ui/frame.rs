@@ -145,14 +145,16 @@ fn regions(ui: &Ui, app: &App, top: f32) -> Regions {
     };
     // On the Repository the tree is the first of three columns, a fixed
     // share; the divider's steps are for a level's World.
-    let share = app.frame.split.percent() as f32 / 100.0;
+    let panels = app.frame.panels[panel_index(app)];
     let here_w = if repository(app) {
         (main.size[0] * 0.28).clamp(260.0, 440.0).round()
     } else {
-        ((main.size[0] - PANE_GAP) * share).round()
+        // The class of what is in front sets the share, then the floors:
+        // the Bench at least 360, Here at least 260 or none.
+        crate::app::bench_share::widths(main.size[0] - PANE_GAP, crate::app::bench_share::split(app).percent()).0
     };
-    let panels = app.frame.panels[panel_index(app)];
-    let (here, divider, bench) = match (panels.browser_hidden, panels.editor_hidden) {
+    let here_hidden = here_w <= 0.0 && !repository(app);
+    let (here, divider, bench) = match (panels.browser_hidden || here_hidden, panels.editor_hidden) {
         (true, _) => (None, None, Some(main)),
         (_, true) => (Some(main), None, None),
         _ => {
@@ -357,6 +359,15 @@ pub(super) fn hop(app: &mut App, a: Address) {
     hop_lens(app, a, "primary");
 }
 
+/// Open `a` fresh: the chain becomes that one link (a pick in a list, Cmd+K,
+/// Go to, a Problems row).
+pub(super) fn open(app: &mut App, a: Address) {
+    app.frame.home = false;
+    let ask = app.frame.repository.then_some("repository");
+    let scope = frame::scope_for(&app.frame.chain, app.loaded_map(), ask);
+    app.frame.chain.open(frame::Link { address: a, lens: "primary".into(), selection: None, scope });
+}
+
 /// One hop along the chain, the bench open on `lens`.
 pub(super) fn hop_lens(app: &mut App, a: Address, lens: &str) {
     app.frame.home = false;
@@ -464,7 +475,8 @@ impl Studio {
         }
         let cmd = io.key_ctrl() || io.key_super();
         if !cmd && !app.frame.panels[panel_index(app)].locked && ui.is_key_pressed(Key::GraveAccent) {
-            app.frame.split = app.frame.split.next();
+            let next = crate::app::bench_share::split(app).next();
+            crate::app::bench_share::set_user(app, next);
         }
         if cmd && ui.is_key_pressed(Key::L) {
             app.frame.home = false;
@@ -509,14 +521,15 @@ impl Studio {
                 let vp = ui.main_viewport();
                 let share = (ui.io().mouse_pos()[0] - vp.work_pos()[0]) / vp.work_size()[0].max(1.0);
                 let browser_share = if panels.browser_on_right { 1.0 - share } else { share };
-                app.frame.split = Split::nearest(browser_share);
+                crate::app::bench_share::set_user(app, Split::nearest(browser_share));
             } else if clicked && ui.mouse_drag_delta(MouseButton::Left) == [0.0, 0.0] {
-                app.frame.split = app.frame.split.next();
+                let next = crate::app::bench_share::split(app).next();
+                crate::app::bench_share::set_user(app, next);
             }
             if !panels.locked {
                 ui.set_item_tooltip(format!(
                     "Viewport at {}% · Click or drag to resize",
-                    app.frame.split.percent()
+                    crate::app::bench_share::split(app).percent()
                 ));
             }
             // Nothing at rest: the gap under it is the rule.
@@ -760,7 +773,9 @@ impl Studio {
                 self.play.patches_window(ui, app, &self.keys.panels(self.scope).patches.clone());
             }
             (Address::Tag { key, .. }, "primary" | "bytes")
-                if key.group.0 != *b"scnr" && self.tags.needs_edit_scope(app, key) =>
+                if key.group.0 != *b"scnr"
+                    && !(lens == "primary" && (t == NodeType::BITMAP || t == NodeType::ANIMATION))
+                    && self.tags.needs_edit_scope(app, key) =>
             {
                 self.fields_window(ui, app, gpu, r, actions);
             }
@@ -787,6 +802,16 @@ impl Studio {
                 let window = pinned(ui.window(&self.keys.cinematics), r, WindowFlags::empty());
                 let request = window.build(|| super::cinematics::draw(ui, app, actions)).flatten();
                 self.cinematic_request(request);
+            }
+            // A string table is text: the string table of the map.
+            (Address::Tag { .. }, "primary") if t == NodeType::TEXT => {
+                let window = pinned(ui.window("Text###bench-text"), r, WindowFlags::empty());
+                window.build(|| self.text.draw(ui, app));
+            }
+            // The structure BSP's World lens is a summary; the form is Fields.
+            (Address::Tag { key, .. }, "primary") if key.group.0 == *b"sbsp" => {
+                let window = pinned(ui.window("Structure###bench-bsp"), r, WindowFlags::empty());
+                window.build(|| super::bsp_summary::draw(ui, app, key, actions));
             }
             (Address::Tag { .. }, "primary") if t == NodeType::SOUND => {
                 next(r);
