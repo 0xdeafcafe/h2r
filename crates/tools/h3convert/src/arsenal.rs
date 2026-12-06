@@ -424,13 +424,14 @@ pub const RESPONSE_ELEMENT_FIELDS: &[(&str, &str)] = &[
 
 /// A trigger's Halo 2 behaviour for Halo 3's: spew, latch, latch-autofire,
 /// charge, latch-zoom and latch-rocketlauncher (0 to 5) are both games';
-/// Halo 3's spew-charge (6) and sword-charge (7) are not Halo 2's: spew
-/// and latch, named.
+/// Halo 3's spew-charge (6) and sword-charge (7) are not Halo 2's: the
+/// retail byte holds the nearest (spew, latch) and the trigger's sidecar
+/// element carries the Halo 3 value (`behavior_h3`), so neither is a loss.
 pub fn trigger_behavior(h3: i64) -> (i64, Option<&'static str>) {
     match h3 {
         0..=5 => (h3, None),
-        6 => (0, Some("trigger behaviour spew-charge has no Halo 2 value: spew")),
-        7 => (1, Some("trigger behaviour sword-charge has no Halo 2 value: latch")),
+        6 => (0, None),
+        7 => (1, None),
         _ => (0, Some("an unnamed trigger behaviour: spew")),
     }
 }
@@ -438,10 +439,13 @@ pub fn trigger_behavior(h3: i64) -> (i64, Option<&'static str>) {
 /// A Halo 3 weapon type (`+0x406`) in Halo 2 (`+0x292`): undefined,
 /// shotgun, needler, plasma pistol, plasma rifle and rocket launcher (0 to
 /// 5) are both games'; the energy blade, Spartan laser, shield and Scarab
-/// gun are undefined in Halo 2, named.
+/// gun (6 to 9) are undefined in Halo 2: the retail field holds 0 and the
+/// weapon extension carries the Halo 3 value (`h3_weapon_type`). A value
+/// beyond 9 is named.
 pub fn weapon_type(h3: i64) -> (i64, Option<String>) {
     match h3 {
         0..=5 => (h3, None),
+        6..=9 => (0, None),
         _ => (0, Some(format!("weapon type {h3} has no Halo 2 value: undefined"))),
     }
 }
@@ -566,8 +570,12 @@ fn set(r: &mut Record, path: &str, v: Val) -> Result<()> {
     r.set(path, v).map_err(|e| invalid(e.to_string()))
 }
 
+/// The tag's root in Halo 3's format, the store's: a group with an engine
+/// extension (`weap`, `proj`) has its whole root and the `h2ex` signature
+/// (the `·h3` marker's area, docs/rewrites/h3-weapons.md), the extension at
+/// its defaults where the record sets none.
 fn built(d: &StructDef, r: &Record) -> Result<Block> {
-    defs::to_built(d, r, &mut |_| None).map_err(|e| invalid(e.to_string()))
+    defs::to_built_as(d, r, tags::repo::TagFormat::Halo3, &mut |_| None).map_err(|e| invalid(e.to_string()))
 }
 
 fn le(v: &Num, width: usize) -> Option<Vec<u8>> {
@@ -1037,11 +1045,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             );
         }
         set(&mut r, "material_responses", Val::Block(responses))?;
-        for block in ["brute_grenade", "fire_bomb_grenade", "conical_spread"] {
-            if !elements(s, block)?.is_empty() {
-                self.loss(&key, format!("{block}: Halo 2's projectile has no such block"));
-            }
-        }
+        projectile_extension(&mut r, s)?;
         let root = built(d, &r)?;
         self.push(Out { key: key.clone(), root, raw: Vec::new(), refs });
         Ok(key)
@@ -1124,10 +1128,9 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         item_layer(&mut r, s)?;
         copy(&mut r, s, WEAPON_FIELDS)?;
         put(&mut r, "weapon_flags", Num::Int(int(s, "weapon_flags")? & i64::from(WEAPON_FLAGS_KEPT)))?;
-        let lost = flag_losses(s, WEAPON_FLAG_FIELD, WEAPON_FLAGS_KEPT)?;
-        if !lost.is_empty() {
-            self.loss(&key, format!("weapon flags Halo 2 has no bit for: {}", lost.join(", ")));
-        }
+        // Halo 2 has no bit for the rest, or means another thing by it: the whole word goes in the
+        // weapon extension, so no flag is lost.
+        weapon_extension(&mut r, s)?;
         put(&mut r, "secondary_trigger_mode", num(s, "secondary_trigger_mode")?)?;
         for (h2, h3) in [("weapon_class", "weapon_class"), ("weapon_name", "weapon_name")] {
             let sid = int(s, h3)? as u32;
@@ -1148,17 +1151,17 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             let v = self.damage_slot(&mut refs, &key, s, h3)?;
             set(&mut r, h2, v)?;
         }
-        self.left_out(
-            &key,
-            s,
-            &["empty_melee_damage", "empty_melee_response", "clang_melee_damage", "clang_melee_response"],
-            "Halo 3 melee kinds with no Halo 2 slot",
-        );
+        // The empty and clang melee blows and the clang effect: the weapon extension's.
+        for name in ["empty_melee_damage", "empty_melee_response", "clang_melee_damage", "clang_melee_response"] {
+            let v = self.damage_slot(&mut refs, &key, s, name)?;
+            set(&mut r, name, v)?;
+        }
         self.effect_slots(&mut r, &mut refs, &key, s, WEAPON_EFFECTS)?;
+        self.effect_slots(&mut r, &mut refs, &key, s, &[("clang_effect", "clang_effect")])?;
         self.left_out(
             &key,
             s,
-            &["clang_effect", "weapon_power_on_effect", "weapon_power_off_effect", "age_effect"],
+            &["weapon_power_on_effect", "weapon_power_off_effect", "age_effect"],
             "effects with no Halo 2 slot of the same meaning",
         );
         self.left_out(&key, s, &["melee_sound"], "sounds with no Halo 2 slot");
@@ -1203,7 +1206,9 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         set(&mut r, "magazines", Val::Block(mags))?;
         // Triggers.
         let td = child(d, "triggers");
+        let htd = child(d, "h3_triggers");
         let mut triggers = Vec::new();
+        let mut h3_triggers = Vec::new();
         for (i, t) in elements(s, "new_triggers")?.iter().enumerate() {
             let mut e = defs::default_record(td);
             put(&mut e, "flags", Num::Int(int(t, "flags")? & 0x1))?;
@@ -1217,26 +1222,33 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             self.effect_slots(&mut e, &mut refs, &key, t, TRIGGER_EFFECTS)?;
             let v = self.damage_slot(&mut refs, &key, t, "charging_damage_effect")?;
             set(&mut e, "charging_damage_effect", v)?;
-            self.left_out(
-                &key,
-                t,
-                &["charging_continuous_damage_response", "discharge_effect", "discharge_damage_effect"],
-                &format!("trigger {i}: no Halo 2 slot"),
-            );
+            // The Halo 3 fields Halo 2's trigger lacks: its sidecar element, one per trigger.
+            let mut x = defs::default_record(htd);
+            trigger_extension(&mut x, t)?;
+            for n in ["charging_continuous_damage_response", "discharge_damage_effect"] {
+                let v = self.damage_slot(&mut refs, &key, t, n)?;
+                set(&mut x, n, v)?;
+            }
+            self.effect_slots(&mut x, &mut refs, &key, t, &[("discharge_effect", "discharge_effect")])?;
+            h3_triggers.push(x);
             triggers.push(e);
         }
         set(&mut r, "triggers", Val::Block(triggers))?;
+        set(&mut r, "h3_triggers", Val::Block(h3_triggers))?;
         // Barrels.
         let bd = child(d, "barrels");
         let fd = child(d, "barrels.firing_effects");
+        let hbd = child(d, "h3_barrels");
         let mut barrels = Vec::new();
+        let mut h3_barrels = Vec::new();
         for (i, b) in elements(s, "barrels")?.iter().enumerate() {
             let mut e = defs::default_record(bd);
             put(&mut e, "flags", Num::Int(int(b, "flags")? & i64::from(BARREL_FLAGS_KEPT)))?;
-            let lost = flag_losses(b, "flags", BARREL_FLAGS_KEPT)?;
-            if !lost.is_empty() {
-                self.loss(&key, format!("barrel {i}: flags Halo 2 has no bit for: {}", lost.join(", ")));
-            }
+            // The Halo 3 barrel fields (the whole flag word, the look-pitch error, the reporting
+            // type): the sidecar element, one per barrel. No bit is lost.
+            let mut x = defs::default_record(hbd);
+            barrel_extension(&mut x, b)?;
+            h3_barrels.push(x);
             copy(&mut e, b, BARREL_FIELDS)?;
             let second = floats(b, "error_angle_80")?;
             put(&mut e, "unknown_74", Num::Float(second.first().copied().unwrap_or(0.0)))?;
@@ -1249,9 +1261,6 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             set(&mut e, "optional_barrel_marker_name", Val::text(marker))?;
             if let Some(first) = elements(b, "first_person_offset")?.first() {
                 put(&mut e, "first_person_offset", Num::Floats(floats(first, "first_person_offset")?))?;
-            }
-            if [float(b, "minimum_error_look_pitch_rate")?, float(b, "full_error_look_pitch_rate")?].iter().any(|v| *v != 0.0) {
-                self.loss(&key, format!("barrel {i}: look-pitch error has no Halo 2 field"));
             }
             if let Some(p) = reference(b, "projectile", "proj")? {
                 let pk = self.projectile(p).map_err(|e| invalid(format!("{what}: barrel {i}'s projectile: {e}")))?;
@@ -1282,6 +1291,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             barrels.push(e);
         }
         set(&mut r, "barrels", Val::Block(barrels))?;
+        set(&mut r, "h3_barrels", Val::Block(h3_barrels))?;
         let root = built(d, &r)?;
         self.push(Out { key: key.clone(), root, raw: Vec::new(), refs });
         Ok(key)
@@ -1294,9 +1304,11 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         let s = &tag.root;
         let what = key.to_string();
         let (powerup_type, grenade_type, time) = match kind {
-            EquipmentKind::Grenade(g @ (0 | 1)) => (POWERUP_GRENADE, g, 0.0),
+            // The globals' four slots: fragmentation, plasma, spike (2) and firebomb (3); Halo 2's
+            // retail values are 0 and 1, the Halo 3 grenade sim reads the other two.
+            EquipmentKind::Grenade(g @ 0..=3) => (POWERUP_GRENADE, g, 0.0),
             EquipmentKind::Grenade(g) => {
-                return Err(Error::Unsupported(format!("{what}: grenade type {g}: Halo 2 has fragmentation (0) and plasma (1) only")));
+                return Err(Error::Unsupported(format!("{what}: grenade type {g}: the globals have four slots (0 to 3)")));
             }
             EquipmentKind::Powerup => {
                 let flavor = elements(s, "multiplayer_powerup")?
@@ -1323,16 +1335,154 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         put(&mut r, "powerup_time", Num::Float(time))?;
         self.left_out(&key, s, &["pickup_sound", "collision_sound"], "sounds not converted (next step)");
         self.left_out(&key, s, &["activation_effect", "active_effect", "deactivation_effect", "detonating_effect", "detonation_effect"], "effects not converted (next step)");
-        if let EquipmentKind::Grenade(_) = kind {
-            self.loss(
-                &key,
-                "picked up as a Halo 2 grenade of its type: the grenade thrown is the globals' (Halo 2's), not converted from Halo 3's globals",
-            );
-        }
         let root = built(d, &r)?;
         self.push(Out { key: key.clone(), root, raw: Vec::new(), refs });
         Ok(key)
     }
+}
+
+/// The numbers of a `weap`'s extension root: the whole flag words, the
+/// weapon type (7 is the Spartan laser) and the melee damage reporting
+/// type, which Halo 2's own fields hold only in part.
+fn weapon_extension(r: &mut Record, s: &Struct) -> Result<()> {
+    put(r, "h3_weapon_flags", num(s, WEAPON_FLAG_FIELD)?)?;
+    put(r, "h3_secondary_flags", num(s, "weapon_secondary_flags")?)?;
+    put(r, "h3_weapon_type", num(s, "weapon_type")?)?;
+    put(r, "h3_melee_damage_reporting_type", num(s, "melee_damage_reporting_type")?)
+}
+
+/// The numbers of one `h3_triggers` element: the Halo 3 behaviour (0 to
+/// 7), the charge drain and the lock-on times.
+fn trigger_extension(x: &mut Record, t: &Struct) -> Result<()> {
+    put(x, "behavior_h3", num(t, "behavior")?)?;
+    put(x, "charged_drain_rate", num(t, "charged_drain_rate")?)?;
+    for n in ["lock_on_hold_time", "lock_on_acquire_time", "lock_on_grace_time"] {
+        put(x, n, num(t, n)?)?;
+    }
+    Ok(())
+}
+
+/// The numbers of one `h3_barrels` element: the whole flag word, the
+/// look-pitch error and the damage reporting type.
+fn barrel_extension(x: &mut Record, b: &Struct) -> Result<()> {
+    put(x, "h3_barrel_flags", num(b, "flags")?)?;
+    for n in ["minimum_error_look_pitch_rate", "full_error_look_pitch_rate", "look_pitch_error_power"] {
+        put(x, n, num(b, n)?)?;
+    }
+    put(x, "h3_damage_effect_reporting_type", num(b, "damage_effect_reporting_type")?)
+}
+
+/// The Halo 3 projectile blocks (`brute_grenade`, `fire_bomb_grenade`,
+/// `conical_spread`) in the `proj` extension: `h3_blocks` says which the
+/// source had (bit 0, 1, 2), the fields of a block it lacked stay zero.
+fn projectile_extension(r: &mut Record, s: &Struct) -> Result<()> {
+    let mut have = 0i64;
+    if let Some(b) = elements(s, "brute_grenade")?.first() {
+        have |= 1;
+        for n in [
+            "minimum_angular_velocity",
+            "maximum_angular_velocity",
+            "spin_angular_velocity",
+            "angular_damping",
+            "drag_angle_k",
+            "drag_speed_k",
+            "drag_exponent",
+            "attach_sample_radius",
+            "attach_acceleration_k",
+            "attach_acceleration_s",
+            "attach_acceleration_e",
+            "attach_acceleration_damping",
+        ] {
+            put(r, &format!("brute_grenade_{n}"), num(b, n)?)?;
+        }
+    }
+    if let Some(b) = elements(s, "fire_bomb_grenade")?.first() {
+        have |= 2;
+        put(r, "fire_bomb_projection_offset", num(b, "projection_offset")?)?;
+    }
+    if let Some(b) = elements(s, "conical_spread")?.first() {
+        have |= 4;
+        put(r, "conical_spread_yaw_count", num(b, "yaw_count")?)?;
+        put(r, "conical_spread_pitch_count", num(b, "pitch_count")?)?;
+        put(r, "conical_spread_distribution_exponent", num(b, "distribution_exponent")?)?;
+        put(r, "conical_spread_angle", num(b, "spread")?)?;
+    }
+    put(r, "h3_blocks", Num::Int(have))
+}
+
+/// One converted grenade slot of the globals: the keys of the tags the
+/// slot names (`None` for a null reference or one that did not convert,
+/// named in the losses).
+#[derive(Debug, Clone, Default)]
+pub struct GrenadeKeys {
+    /// The `effe` of the throw.
+    pub throwing_effect: Option<TagKey>,
+    /// The pickup `eqip`, converted as a grenade of the slot's type.
+    pub equipment: Option<TagKey>,
+    /// The thrown `proj`.
+    pub projectile: Option<TagKey>,
+}
+
+/// The grenade table's tags ([`convert_grenades`]).
+#[derive(Debug, Clone, Default)]
+pub struct ConvertedGrenades {
+    /// One entry per slot given, in order.
+    pub slots: Vec<GrenadeKeys>,
+    /// The tags written: effects, equipment, projectiles and what they name.
+    pub tags: Vec<Out>,
+    /// What did not convert, by the Halo 3 tag's key (or `owner`).
+    pub losses: Vec<(TagKey, String)>,
+}
+
+/// Converts what each of the globals' grenade `slots` names, as the slot's
+/// type (0 fragmentation, 1 plasma, 2 spike, 3 firebomb; at most four): the
+/// throwing effect as an effect, the pickup as a grenade equipment, the
+/// projectile as a projectile, each with its own chain. A reference that
+/// does not convert leaves its slot empty and is a loss under `owner`.
+pub fn convert_grenades<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    prefix: &str,
+    halo2: &[String],
+    sounds: Option<&mut Sounds<'_, R>>,
+    owner: &TagKey,
+    slots: &[h3map::weapon::GrenadeSlot],
+) -> ConvertedGrenades {
+    let mut cx = Cx {
+        set,
+        prefix,
+        halo2,
+        sounds,
+        tags: Vec::new(),
+        done: BTreeSet::new(),
+        sound_keys: BTreeMap::new(),
+        effect_keys: BTreeMap::new(),
+        materials: BTreeSet::new(),
+        losses: Vec::new(),
+    };
+    let mut out = Vec::new();
+    for (k, slot) in slots.iter().take(4).enumerate() {
+        let mut keys = GrenadeKeys::default();
+        if !slot.throwing_effect.is_none() {
+            match cx.effect(slot.throwing_effect) {
+                Ok(key) => keys.throwing_effect = key,
+                Err(e) => cx.loss(owner, format!("grenade {k}: the throwing effect did not convert: {e}")),
+            }
+        }
+        if !slot.equipment.is_none() {
+            match cx.equipment(slot.equipment, EquipmentKind::Grenade(k as i16)) {
+                Ok(key) => keys.equipment = Some(key),
+                Err(e) => cx.loss(owner, format!("grenade {k}: the pickup equipment did not convert: {e}")),
+            }
+        }
+        if !slot.projectile.is_none() {
+            match cx.projectile(slot.projectile) {
+                Ok(key) => keys.projectile = Some(key),
+                Err(e) => cx.loss(owner, format!("grenade {k}: the projectile did not convert: {e}")),
+            }
+        }
+        out.push(keys);
+    }
+    ConvertedGrenades { slots: out, tags: cx.tags, losses: cx.losses }
 }
 
 /// What an item converts as.

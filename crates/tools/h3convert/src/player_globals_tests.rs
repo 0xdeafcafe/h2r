@@ -3,7 +3,7 @@
 //! (`disc_both_bipeds_carry_the_retail_numbers`).
 
 use h1store::Refs;
-use tags::defs::{self, Val};
+use tags::defs::{self, Target, Val};
 use tags::repo::{TagFormat, TagKey};
 
 use super::*;
@@ -15,7 +15,7 @@ fn sheet() -> (Record, Refs) {
     let effects: [Option<TagKey>; 6] = [None, Some(jump), None, None, None, None];
     let mut refs = Refs::new();
     let name = |id: u32| format!("name{id}");
-    let r = sheet_record(&g, &effects, &mut refs, &name).unwrap();
+    let r = sheet_record(&g, &effects, &grenade_table(), &mut refs, &name).unwrap();
     (r, refs)
 }
 
@@ -63,4 +63,49 @@ fn the_extension_carries_the_rest_in_halo_3_s_format() {
     let root = defs::to_built_as(d, &r, TagFormat::Halo3, &mut |_| None).unwrap();
     assert_eq!(root.bytes.len(), 0x2fc, "the whole root, extension included");
     assert_eq!(&root.bytes[0x284..0x288], &tags::defs::EXTENSION_SIGNATURE.to_le_bytes());
+}
+
+/// The four slots of Halo 3's grenade table, invented: converted keys the
+/// sheet names.
+fn grenade_table() -> Vec<GrenadeSheet> {
+    let key = |g: &[u8; 4], n: &str| TagKey::new(FourCC(*g), format!("halo3\\globals\\grenades\\{n}"));
+    let slot = |n: &str, count: i64, effect: bool| GrenadeSheet {
+        maximum_count: count,
+        keys: arsenal::GrenadeKeys {
+            throwing_effect: effect.then(|| key(b"effe", n)),
+            equipment: Some(key(b"eqip", n)),
+            projectile: Some(key(b"proj", n)),
+        },
+    };
+    vec![slot("frag", 2, true), slot("plasma", 2, true), slot("spike", 2, true), slot("firebomb", 3, false)]
+}
+
+/// The first two grenade slots fill Halo 2's block (count, pickup,
+/// projectile), all four the `h3_grenades` extension in slot order, with
+/// every reference named; a slot with no throwing effect leaves it null.
+#[test]
+fn the_grenade_table_fills_the_retail_block_and_the_extension() {
+    let (r, refs) = sheet();
+    let named = |v: Option<&Val>| match v {
+        Some(Val::Ref { target: Target::Id(id), .. }) => refs.key(*id).cloned(),
+        Some(Val::Ref { target: Target::Null, .. }) => None,
+        other => panic!("not a reference: {other:?}"),
+    };
+    let Some(Val::Block(retail)) = r.at("grenades") else { panic!("retail grenades") };
+    assert_eq!(retail.len(), 2, "Halo 2 has two grenade types");
+    assert_eq!(retail[1].at("maximum_count"), Some(&Val::Int(2)));
+    let eq = named(retail[0].at("equipment")).expect("the retail pickup");
+    assert_eq!(eq.path, "halo3\\globals\\grenades\\frag");
+    let Some(Val::Block(all)) = r.at("h3_grenades") else { panic!("h3 grenades") };
+    assert_eq!(all.len(), 4, "four slots");
+    for (i, name) in ["frag", "plasma", "spike", "firebomb"].iter().enumerate() {
+        let eq = named(all[i].at("equipment")).unwrap_or_else(|| panic!("{name}: pickup named"));
+        assert_eq!(eq.path, format!("halo3\\globals\\grenades\\{name}"));
+        assert_eq!(eq.group, FourCC(*b"eqip"));
+        let p = named(all[i].at("projectile")).unwrap_or_else(|| panic!("{name}: projectile named"));
+        assert_eq!(p.group, FourCC(*b"proj"));
+    }
+    assert_eq!(all[3].at("maximum_count"), Some(&Val::Int(3)));
+    assert!(named(all[0].at("throwing_effect")).is_some(), "frag throw effect named");
+    assert!(named(all[3].at("throwing_effect")).is_none(), "an unconverted effect leaves the slot null");
 }

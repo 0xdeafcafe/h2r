@@ -16,6 +16,7 @@
 //! | `damage_table`: damage groups and their armour modifiers | `block_d0` (`+0xd0`) | retail: the table, group name, armour name and multiplier |
 //! | `player_information` | none | the `h3` extension (`h3_walking_speed` to `h3_maximum_stun_time`) |
 //! | `falling_damage`: the six damage effects | none | the extension (`h3_falling_damage` to `h3_distance_damage`), the `jpt!` converted as an item's |
+//! | `grenades`: four slots (fragmentation, plasma, spike, firebomb), each a maximum count, throwing effect, pickup `eqip` and projectile | `grenades` (`+0x100`, two slots) | the first two slots' count, pickup and projectile in the retail block; all four in the `h3_grenades` extension block (docs/rewrites/h3-weapons.md, choice 4); each reference converted as a dependency ([`arsenal::convert_grenades`]) |
 
 use std::io::{Read, Seek};
 
@@ -42,6 +43,16 @@ pub const FALLING_EFFECTS: [(&str, &str); 6] = [
     ("h3_distance_damage", "distance_damage"),
 ];
 
+/// One grenade slot of the globals as the sheet writes it: the Halo 3
+/// maximum count and the keys of the converted tags the slot names.
+#[derive(Debug, Clone, Default)]
+pub struct GrenadeSheet {
+    /// `maximum_count`.
+    pub maximum_count: i64,
+    /// The converted throwing effect, the pickup equipment and the projectile.
+    pub keys: arsenal::GrenadeKeys,
+}
+
 fn matg() -> &'static tags::defs::StructDef {
     Defs::builtin().group(FourCC(*b"matg")).expect("a Halo 2 definition")
 }
@@ -52,10 +63,13 @@ fn set(r: &mut Record, path: &str, v: Val) -> Result<()> {
 
 /// The `matg` sheet record of `g`: `effects` are the converted `jpt!` of
 /// the six falling damage references (`None` for a null reference or one
-/// that did not convert), and `name` resolves a string id.
+/// that did not convert), `grenades` the grenade table's slots in order
+/// (slots 0 and 1 also fill Halo 2's `grenades` block), and `name` resolves
+/// a string id.
 pub fn sheet_record(
     g: &Globals,
     effects: &[Option<TagKey>; 6],
+    grenades: &[GrenadeSheet],
     refs: &mut Refs,
     name: &dyn Fn(u32) -> String,
 ) -> Result<Record> {
@@ -127,6 +141,37 @@ pub fn sheet_record(
         let id = key.as_ref().map_or(TagId::NULL, |k| refs.id(k));
         set(&mut r, path, Val::tag(FourCC(*b"jpt!"), id))?;
     }
+
+    // The grenade table: Halo 2's block holds the first two slots' count, pickup and projectile
+    // (the throwing effect's slot there is unnamed, so it rides in the extension only); the
+    // extension holds all four.
+    let id_of = |k: &Option<TagKey>, refs: &mut Refs| k.as_ref().map_or(TagId::NULL, |k| refs.id(k));
+    let hd = d.child("h3_grenades").expect("matg h3 grenades");
+    let rd = d.child("grenades").expect("matg grenades");
+    let mut all = Vec::new();
+    let mut retail = Vec::new();
+    for (k, slot) in grenades.iter().take(4).enumerate() {
+        let mut x = defs::default_record(hd);
+        set(&mut x, "maximum_count", Val::Int(slot.maximum_count))?;
+        let id = id_of(&slot.keys.throwing_effect, refs);
+        set(&mut x, "throwing_effect", Val::tag(FourCC(*b"effe"), id))?;
+        let id = id_of(&slot.keys.equipment, refs);
+        set(&mut x, "equipment", Val::tag(FourCC(*b"eqip"), id))?;
+        let id = id_of(&slot.keys.projectile, refs);
+        set(&mut x, "projectile", Val::tag(FourCC(*b"proj"), id))?;
+        all.push(x);
+        if k < 2 {
+            let mut e = defs::default_record(rd);
+            set(&mut e, "maximum_count", Val::Int(slot.maximum_count))?;
+            let id = id_of(&slot.keys.equipment, refs);
+            set(&mut e, "equipment", Val::tag(FourCC(*b"eqip"), id))?;
+            let id = id_of(&slot.keys.projectile, refs);
+            set(&mut e, "projectile", Val::tag(FourCC(*b"proj"), id))?;
+            retail.push(e);
+        }
+    }
+    set(&mut r, "grenades", Val::Block(retail))?;
+    set(&mut r, "h3_grenades", Val::Block(all))?;
     Ok(r)
 }
 
@@ -143,6 +188,7 @@ pub fn convert_globals<R: Read + Seek>(set: &mut MapSet<R>, prefix: &str, halo2:
     let f = &g.falling_damage;
     let named: [H3Id; 6] =
         [f.falling_damage, f.jumping_damage, f.soft_landing_damage, f.hard_landing_damage, f.script_damage, f.distance_damage];
+    let grenades = h3map::weapon::read_grenades(&mut set.main)?;
     let jpt = FourCc::new("jpt!").expect("fourcc");
     let wanted: Vec<(FourCc, H3Id)> = named.iter().filter(|id| !id.is_none()).map(|id| (jpt, *id)).collect();
     let converted = arsenal::convert_refs(set, prefix, halo2, None, &key, &wanted);
@@ -154,18 +200,28 @@ pub fn convert_globals<R: Read + Seek>(set: &mut MapSet<R>, prefix: &str, halo2:
         }
     }
 
+    let dependencies = arsenal::convert_grenades(set, prefix, halo2, None, &key, &grenades.slots);
+    let table: Vec<GrenadeSheet> = grenades
+        .slots
+        .iter()
+        .zip(&dependencies.slots)
+        .map(|(slot, keys)| GrenadeSheet { maximum_count: slot.maximum_count, keys: keys.clone() })
+        .collect();
+
     let m = &set.main;
     let name = |sid: u32| if sid == 0 { String::new() } else { m.string_id(sid).unwrap_or("").to_owned() };
     let mut refs = Refs::new();
-    let r = sheet_record(&g, &keys, &mut refs, &name)?;
+    let r = sheet_record(&g, &keys, &table, &mut refs, &name)?;
     let root = defs::to_built_as(matg(), &r, tags::repo::TagFormat::Halo3, &mut |_| None).map_err(|e| invalid(e.to_string()))?;
 
     let mut tags = converted.tags;
+    tags.extend(dependencies.tags);
     tags.push(Out { key: key.clone(), root, raw: Vec::new(), refs });
     let mut losses = converted.losses;
+    losses.extend(dependencies.losses);
     losses.push((
         key.clone(),
-        "a sheet: only the player information, player control, falling damage and damage table are in it; every other field is zero"
+        "a sheet: only the player information, player control, falling damage, damage table and grenade table are in it; every other field is zero"
             .to_owned(),
     ));
     Ok(Object { key, tags, materials: Default::default(), losses })
