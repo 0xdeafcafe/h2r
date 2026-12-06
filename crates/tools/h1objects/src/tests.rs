@@ -3552,7 +3552,10 @@ fn biped_flags_carry_halo1s_named_bits() {
         let root = crate::rebuild::biped(&unit, None, &[], &crate::rebuild::BipedParts::default())
             .unwrap();
         let r = defs::from_built(d, &root).unwrap();
-        let physics = u32::from_le_bytes(r.bytes("unknown_264", 4).unwrap()[..4].try_into().unwrap());
+        let physics = match r.at("physics_flags") {
+            Some(tags::defs::Val::Flags(v)) => *v,
+            other => panic!("physics_flags: {other:?}"),
+        };
         (r.at("flags").cloned(), physics)
     };
     let named = |bits: &[&str]| {

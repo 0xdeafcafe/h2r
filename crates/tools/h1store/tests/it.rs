@@ -927,7 +927,8 @@ fn a_stored_tag_carries_its_games_format_marker() {
     let d = tempfile::tempdir().unwrap();
     assert_eq!((Game::Halo1.format(), Game::Halo3.format()), (TagFormat::Halo1, TagFormat::Halo3));
     let a = TagKey::new(g(b"bipd"), "halo1\\a");
-    let b = TagKey::new(g(b"bipd"), "halo3\\b");
+    // eqip: a group with no Halo 3 extension, so an empty root lays out.
+    let b = TagKey::new(g(b"eqip"), "halo3\\b");
     let mut s1 = Store::open(d.path()).unwrap();
     assert_eq!(unmarked(&a, 1, &[]).format(), TagFormat::Halo2);
     s1.put(&src(SourceKind::Disc, "a10"), 1, &unmarked(&a, 1, &[]), h(1)).unwrap();
@@ -941,8 +942,8 @@ fn a_stored_tag_carries_its_games_format_marker() {
     assert_eq!(marked.format(), TagFormat::Halo3);
     s3.put(&src(SourceKind::Disc, "guardian"), 1, &marked, h(2)).unwrap();
     assert_eq!(s3.repo().read(&b).unwrap(), Some(marked.clone()));
-    assert_eq!(s3.repo().group_label(&b), "bipd\u{b7}h3");
-    let c = TagKey::new(g(b"bipd"), "halo3\\c");
+    assert_eq!(s3.repo().group_label(&b), "eqip\u{b7}h3");
+    let c = TagKey::new(g(b"eqip"), "halo3\\c");
     let mut wrong = unmarked(&c, 1, &[]);
     if let Body::Tree(t) = &mut wrong.body {
         t.format = TagFormat::Halo1;

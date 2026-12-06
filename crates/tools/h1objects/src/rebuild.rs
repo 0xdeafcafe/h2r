@@ -2646,7 +2646,7 @@ pub const BIPED_FLAG_BITS: &[(u32, &str)] = &[
 ];
 
 /// Halo 1 biped flags that Halo 2 keeps in the character physics word
-/// (`bipd +0x264`, `unknown_264`): Halo 1's bit and the word's bits. Bit 3
+/// (`bipd +0x264`, `physics_flags`): Halo 1's bit and the word's bits. Bit 3
 /// (physics centred at the origin) sets the word's bit 0, bit 4 (spherical)
 /// bit 1, bit 6 (climbs any surface) bit 3, the layout the flying
 /// controller pair `0x13` and the player bit `0x4` already follow: centred
@@ -2996,13 +2996,13 @@ pub fn biped(
                 controller |= word;
             }
         }
-        set(&mut r, "unknown_264", Val::Bytes(controller.to_le_bytes().to_vec()))?;
+        set(&mut r, "physics_flags", Val::Flags(controller))?;
         set(&mut r, "flags", Val::Flags(biped_flags(d, *flags)?))?;
     }
     if parts.sentinel {
         // Both retail aggressors use this biped and flying-controller flag pair.
         set(&mut r, "flags", Val::Bytes(0xe00u32.to_le_bytes().to_vec()))?;
-        set(&mut r, "unknown_264", Val::Bytes(0x13u32.to_le_bytes().to_vec()))?;
+        set(&mut r, "physics_flags", Val::Flags(0x13))?;
     }
     for (path, declared, _) in BIPED_DECLARED {
         set(&mut r, path, declared.value())?;

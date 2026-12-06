@@ -1173,7 +1173,7 @@ pub(crate) fn damage_with_scale(
         ("flags", 0xc), ("area_of_effect_core_radius", 0x1cc), ("damage_inner_cone_angle", 0x1dc),
         ("active_camouflage_damage", 0x1e0), ("duration", 0x98), ("fade_function", 0x9c),
         ("rotation", 0xa0), ("pushback", 0xa4), ("jitter", 0xb8),
-        ("jitter+0x4", 0xbc), ("unknown_8c", 0xcc), ("falloff_function", 0xd0),
+        ("jitter+0x4", 0xbc), ("shake_duration", 0xcc), ("falloff_function", 0xd0),
         ("random_translation", 0xd4), ("random_rotation", 0xd8), ("wobble_function", 0xe8),
         ("wobble_weight", 0xf0),
     ] {
@@ -1191,7 +1191,7 @@ pub(crate) fn damage_with_scale(
     // H1 sniper rounds have a distinct category. H2 uses the bullet category.
     let category = if category >> 16 == 5 { (category & 0xffff) | (2 << 16) } else { category };
     word(&mut r, "side_effect", category)?;
-    word(&mut r, "unknown_14", u32_at(b, 0x1c8))?;
+    word(&mut r, "damage_flags", u32_at(b, 0x1c8))?;
     if [0x34, 0x60, 0x74].iter().any(|at| f(*at) > 0.0) {
         let rd = d.child("player_responses").expect("damage response");
         let mut response = defs::default_record(rd);
