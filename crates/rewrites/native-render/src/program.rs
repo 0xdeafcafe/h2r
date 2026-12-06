@@ -1242,6 +1242,37 @@ pub(crate) fn planar_stages(textures: &[Stage; 4]) -> u8 {
 }
 
 thread_local! {
+    /// The stages (bit `n` for stage `n`) of the passes this thread now
+    /// compiles whose fetch is the water's mirror, weighed by the angle it
+    /// is seen at ([`water_fresnel_scope`]).
+    static FRESNEL: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+}
+
+/// Holds [`water_fresnel_scope`]'s value until it is dropped.
+pub(crate) struct FresnelScope(u8);
+
+impl Drop for FresnelScope {
+    fn drop(&mut self) {
+        FRESNEL.set(self.0);
+    }
+}
+
+/// Until the result is dropped, the passes this thread compiles take the
+/// stages in `mask` as the water's mirror, blended over the pass's own
+/// colour by Schlick's Fresnel term (`shaders::psh::PixelOptions::water_fresnel`,
+/// `shaders::psh::water_fresnel`): the ocean's Reflections Full program
+/// (`crate::ocean_gpu`, docs/rewrites/native-render/post/graphics-options.md,
+/// "The ocean's Fresnel").
+pub(crate) fn water_fresnel_scope(mask: u8) -> FresnelScope {
+    FresnelScope(FRESNEL.replace(mask))
+}
+
+/// The stages [`water_fresnel_scope`] marks on this thread now.
+pub(crate) fn water_fresnel_mask() -> u8 {
+    FRESNEL.get()
+}
+
+thread_local! {
     /// Whether the passes this thread now compiles are a water surface
     /// the frame graph mirrors ([`lake_scope`]).
     static LAKE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -1532,6 +1563,8 @@ fn translate_program(
         // An object's pass in the marching layer ([`probe_scope`]) falls
         // back to the live environment probe.
         ssr_probe: MARCH.get() && PROBE.get(),
+        // The ocean's Reflections Full program ([`water_fresnel_scope`]).
+        water_fresnel: (0..4).filter(|&n| p.dims[n].is_some()).fold(0, |m, n| m | (FRESNEL.get() & (1 << n))),
         layered: (0..4).filter(|&n| p.dims[n] == Some(psh::TextureDim::D2)).fold(0, |m, n| m | (LAYERED.get() & (1 << n))),
         bicubic: (0..4).filter(|&n| p.dims[n] == Some(psh::TextureDim::D2)).fold(0, |m, n| m | (LIGHTMAP.get() & (1 << n))),
         ..Default::default()

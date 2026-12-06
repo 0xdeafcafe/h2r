@@ -947,6 +947,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             lighting: self.options.lighting,
             sharp_shadows: matches!(self.options.shadows, crate::options::Shadows::High | crate::options::Shadows::Ultra),
             reflections,
+            full_reflections: self.options.reflections == Reflections::Full,
             tile_edges: self.tile_edges(),
             copy: TargetCopy::Display,
         };
