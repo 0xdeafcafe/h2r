@@ -598,6 +598,7 @@ pub(super) fn stage_update(cfg: &HostConfig) -> Result<()> {
             .context("the checkout has no HEAD commit")?;
         let checkout = super::build_cache::checkout_command(cfg, &commit)?;
         run_update_step(cfg, checkout, &mut log, &format!("checkout of {commit}"))?;
+        run_update_step(cfg, super::build_cache::lfs_command(cfg), &mut log, "git lfs pull")?;
         super::build_cache::ensure_dir(&super::build_cache::target_dir(cfg))?;
         let src = cfg.dir("src/current");
         match super::build_cache::rustc_wrapper(&src, |k| std::env::var(k).ok()) {

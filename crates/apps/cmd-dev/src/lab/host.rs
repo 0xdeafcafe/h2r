@@ -2585,6 +2585,17 @@ fn plan_image(cfg: &HostConfig, spec: &BuildSpec, commit: &str) -> Result<ImageP
     Ok(ImagePlan { image, key, dir, features, pgo_hash, cached })
 }
 
+/// Git LFS content for the checked-out commit. A failure is logged, not
+/// fatal: a commit with no LFS files needs nothing, and one that does stops
+/// at `boot`'s `build.rs` naming the pointer file.
+fn lfs_step(sh: &Shared, id: &str, log: &File, w: &mut File) -> Result<()> {
+    let st = sh.step(id, build_cache::lfs_command(&sh.cfg), log)?;
+    if !st.success() {
+        writeln!(w, "lab: git lfs pull failed ({st}); LFS files stay pointers (build.log)")?;
+    }
+    Ok(())
+}
+
 /// From the image cache when built before, else build a detached checkout
 /// with the requested features into the lab's one Cargo target, then the
 /// image in its variant's work directory with the shared object cache.
@@ -2639,6 +2650,7 @@ fn ensure_image(
         let git = build_cache::checkout_command(cfg, commit)?;
         let status = sh.step(id, git, log)?;
         ensure!(status.success(), "checking out {commit} failed (build.log)");
+        lfs_step(sh, id, log, &mut w)?;
 
         let jobs = build_cache::workers().to_string();
         writeln!(

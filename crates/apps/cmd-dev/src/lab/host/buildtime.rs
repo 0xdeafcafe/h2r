@@ -87,6 +87,8 @@ impl Job<'_> {
         let git = build_cache::checkout_command(self.cfg(), &arm.rev)?;
         let st = self.sh.step(id, git, &self.log)?;
         ensure!(st.success(), "checking out {} failed (run.log)", arm.rev);
+        // Best effort, as for an image build (`host::lfs_step`).
+        self.sh.step(id, build_cache::lfs_command(self.cfg()), &self.log)?;
         self.write_env(arm)?;
         let mut failed = 0;
         self.settle(&arm.label, "start")?;
