@@ -179,8 +179,7 @@ impl Cx<'_, '_> {
             let clicked = if empty {
                 theme::field_button_faint(ui, "ref-pick", &name, theme::Trail::None, field_w)
             } else {
-                let text = format!("{glyph} {name}");
-                theme::field_button_note(ui, "ref-pick", &text, kind.as_deref().unwrap_or(""), field_w, reserve)
+                theme::field_button_glyph(ui, "ref-pick", glyph, &name, kind.as_deref().unwrap_or(""), field_w, reserve)
             };
             if clicked {
                 self.open_picker(r, picker::What::Reference);

@@ -605,7 +605,7 @@ pub fn pill_labelled(ui: &Ui, colour: [f32; 4], label: &str) -> bool {
 
 /// A badge's height and its text's inset.
 const BADGE_H: f32 = 18.0;
-const BADGE_PAD: f32 = 7.0;
+pub(crate) const BADGE_PAD: f32 = 7.0;
 
 /// A badge's text width in the caption font.
 pub(crate) fn caption_width(ui: &Ui, text: &str) -> f32 {
@@ -1485,26 +1485,33 @@ pub enum Trail {
 /// look, the text left, the `trail` at the right. `width` 0 or less fills
 /// the column.
 pub fn field_button(ui: &Ui, id: &str, text: &str, trail: Trail, width: f32) -> bool {
-    field_button_inked(ui, id, text, None, trail, width, false, 0.0)
+    field_button_inked(ui, id, None, text, None, trail, width, false, 0.0)
 }
 
 /// [`field_button`] with its text in [`FAINT`] (a value that is not set:
 /// `None`).
 pub fn field_button_faint(ui: &Ui, id: &str, text: &str, trail: Trail, width: f32) -> bool {
-    field_button_inked(ui, id, text, None, trail, width, true, 0.0)
+    field_button_inked(ui, id, None, text, None, trail, width, true, 0.0)
 }
 
 /// A field button whose text is followed by `note` in [`FAINT`] (a kind
 /// word), with `reserve` points at its right end left clear for controls
 /// drawn over it.
 pub fn field_button_note(ui: &Ui, id: &str, text: &str, note: &str, width: f32, reserve: f32) -> bool {
-    field_button_inked(ui, id, text, Some(note), Trail::None, width, false, reserve)
+    field_button_inked(ui, id, None, text, Some(note), Trail::None, width, false, reserve)
+}
+
+/// [`field_button_note`] with `glyph` drawn on its own at x + 8 (16 wide)
+/// and `text` at x + 30.
+pub fn field_button_glyph(ui: &Ui, id: &str, glyph: &str, text: &str, note: &str, width: f32, reserve: f32) -> bool {
+    field_button_inked(ui, id, Some(glyph), text, Some(note), Trail::None, width, false, reserve)
 }
 
 #[allow(clippy::too_many_arguments)]
 fn field_button_inked(
     ui: &Ui,
     id: &str,
+    glyph: Option<&str>,
     text: &str,
     note: Option<&str>,
     trail: Trail,
@@ -1516,7 +1523,8 @@ fn field_button_inked(
     let label = format!("{text}###{}", id.trim_start_matches('#'));
     let (clicked, hovered, held) = press_box(ui, &label, [w, CONTROL_H]);
     let [x, y] = ui.item_rect_min();
-    let room = if trail == Trail::None { 16.0 } else { 32.0 } + reserve;
+    let lead = if glyph.is_some() { 22.0 } else { 0.0 };
+    let room = if trail == Trail::None { 16.0 } else { 32.0 } + reserve + lead;
     let shown_text = fit(ui, text, w - room);
     let dl = paint();
     let fill = if held { RAISED_PRESS } else if hovered { RAISED_HOVER } else { RAISED };
@@ -1525,11 +1533,15 @@ fn field_button_inked(
         .rounding(5.0)
         .build();
     let ty = text_top(ui, y, CONTROL_H);
-    dl.add_text([x + 8.0, ty], ink(if faint { FAINT } else { TEXT }), &shown_text);
+    if let Some(glyph) = glyph {
+        dl.add_text([x + 8.0, ty], ink(DIM), glyph);
+    }
+    let tx = x + 8.0 + lead;
+    dl.add_text([tx, ty], ink(if faint { FAINT } else { TEXT }), &shown_text);
     if let Some(note) = note {
         let tw = ui.calc_text_size(&shown_text)[0];
         let nw = ui.calc_text_size(note)[0];
-        let at = x + 8.0 + tw + 8.0;
+        let at = tx + tw + 8.0;
         if at + nw <= x + w - room + 8.0 {
             dl.add_text([at, ty], ink(FAINT), note);
         }

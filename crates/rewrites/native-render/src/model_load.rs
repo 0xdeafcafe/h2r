@@ -189,6 +189,17 @@ pub fn default_model(geo: &RenderModelGeometry, resolved: &ResolvedModel) -> Res
 /// permutation. A `mode` no `hlmt` names (a weapon's first-person model)
 /// is drawn this way, and no node count is compared.
 pub fn variant_model(geo: &RenderModelGeometry, variant: &[VariantRegion<'_>]) -> Result<DefaultModel, Error> {
+    let built = variant_model_any(geo, variant)?;
+    if built.model.draws.is_empty() {
+        return Err("nothing opaque to draw".into());
+    }
+    Ok(built)
+}
+
+/// [`variant_model`] without the refusal of a model with no opaque draws:
+/// a model of transparent sections alone is returned with its
+/// `transparents` (the Studio preview draws them).
+pub fn variant_model_any(geo: &RenderModelGeometry, variant: &[VariantRegion<'_>]) -> Result<DefaultModel, Error> {
     let regions: Vec<RegionSections<'_>> = geo
         .regions
         .iter()
@@ -245,9 +256,6 @@ pub fn variant_model(geo: &RenderModelGeometry, variant: &[VariantRegion<'_>]) -
         });
     }
     let model = Model::build_skinned(&input, &skin);
-    if model.draws.is_empty() {
-        return Err("nothing opaque to draw".into());
-    }
     Ok(DefaultModel {
         model,
         sections,
