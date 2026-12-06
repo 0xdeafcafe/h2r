@@ -16,12 +16,16 @@
 //! | `globals` | (optionally) the globals sheet whose sounds, grenades and falling damage a build copies over the level's globals ([`crate::sandbox_globals`]) |
 //! | `scoreboard` | (optionally) the scoreboard HUD (`nhdt`) a build names in the multiplayer globals ([`crate::sandbox_source`]) |
 //!
+//! [`Resolved::compose`] builds a sandbox from the parts of several by axis
+//! (docs/tools/h1/asset-store.md, "Mixed sandboxes").
+//!
 //! Rows are in file order. When two rows of one table name one tag, the
 //! first is that tag's role.
 use std::collections::{BTreeMap, BTreeSet};
 
 use indexmap::IndexMap;
 use map::FourCC;
+use vfs::level_map::Mix;
 use serde::Deserialize;
 use tags::repo::TagKey;
 
@@ -64,6 +68,13 @@ pub enum Error {
     /// A role of another sandbox has no row, alias or `none` here.
     #[error("role {role}: {file} has no row, alias or none for it")]
     NoRow { role: String, file: String },
+    /// A part of a mixed sandbox names a sandbox the set does not offer.
+    #[error("mixed sandbox: axis {axis} names {id:?}, which is not offered (offered: {offered})")]
+    Axis {
+        axis: &'static str,
+        id: String,
+        offered: String,
+    },
     #[error("sandbox {id:?} is in both {a} and {b}")]
     Duplicate { id: String, a: String, b: String },
 }
@@ -181,6 +192,47 @@ pub enum CharRow {
     None,
 }
 
+/// The globals sheet each part of the globals is copied from. A sandbox file
+/// names one sheet for all four parts; a mixed sandbox takes each part from
+/// its axis's sandbox.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GlobalSheets {
+    /// The global sounds for entering and leaving water.
+    pub water: Option<TagKey>,
+    /// The grenade rows.
+    pub grenades: Option<TagKey>,
+    /// The falling damage.
+    pub falling: Option<TagKey>,
+    /// The multiplayer announcer's lines.
+    pub announcer: Option<TagKey>,
+}
+
+impl GlobalSheets {
+    /// Every part from `sheet`.
+    pub fn all(sheet: TagKey) -> Self {
+        Self {
+            water: Some(sheet.clone()),
+            grenades: Some(sheet.clone()),
+            falling: Some(sheet.clone()),
+            announcer: Some(sheet),
+        }
+    }
+
+    /// The distinct sheets named, in part order.
+    pub fn distinct(&self) -> Vec<&TagKey> {
+        let mut out: Vec<&TagKey> = Vec::new();
+        for k in [&self.water, &self.grenades, &self.falling, &self.announcer]
+            .into_iter()
+            .flatten()
+        {
+            if !out.contains(&k) {
+                out.push(k);
+            }
+        }
+        out
+    }
+}
+
 /// One sandbox file, parsed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sandbox {
@@ -204,10 +256,11 @@ pub struct Sandbox {
     /// `h1objects::globals_sheet`) whose sound cues a build of that mode
     /// puts in the level's HUD globals. `None` leaves the level's own.
     pub player_alarms: [Option<TagKey>; 2],
-    /// The globals sheet (`matg`, `h1objects::globals_sheet`) whose global
+    /// The globals sheets (`matg`, `h1objects::globals_sheet`) whose global
     /// sounds, grenades, multiplayer announcer and falling damage a build
-    /// copies over the level's globals. `None` leaves the level's own.
-    pub globals: Option<TagKey>,
+    /// copies over the level's globals, one per part. A part with `None`
+    /// leaves the level's own.
+    pub globals: GlobalSheets,
     /// The scoreboard (`nhdt`) a build names in the multiplayer globals
     /// (universal `+0x540`): the HUD Halo 2 draws each multiplayer game's
     /// score rows, variant name and time left with. `None` leaves the
@@ -311,8 +364,8 @@ impl Sandbox {
             None => [None, None],
         };
         let globals = match &doc.globals {
-            Some(p) => Some(sheet("globals", p, "matg", "the globals sheet is a globals tag")?),
-            None => None,
+            Some(p) => GlobalSheets::all(sheet("globals", p, "matg", "the globals sheet is a globals tag")?),
+            None => GlobalSheets::default(),
         };
         let scoreboard = match &doc.scoreboard {
             Some(p) => Some(sheet("scoreboard", p, "nhdt", "the scoreboard is a HUD")?),
@@ -428,15 +481,27 @@ impl Sandbox {
     /// The sheets the file names (the globals sheet, the scoreboard and the
     /// player units' alarms), with their rows.
     pub fn sheets(&self) -> Vec<(&'static str, &TagKey)> {
-        [
-            ("globals", self.globals.as_ref()),
-            ("scoreboard", self.scoreboard.as_ref()),
-            ("player.alarms.multiplayer", self.player_alarms[0].as_ref()),
-            ("player.alarms.campaign", self.player_alarms[1].as_ref()),
-        ]
-        .into_iter()
-        .filter_map(|(row, k)| Some((row, k?)))
-        .collect()
+        let mut out: Vec<(&'static str, &TagKey)> = self.globals.distinct().into_iter().map(|k| ("globals", k)).collect();
+        out.extend(
+            [
+                ("scoreboard", self.scoreboard.as_ref()),
+                ("player.alarms.multiplayer", self.player_alarms[0].as_ref()),
+                ("player.alarms.campaign", self.player_alarms[1].as_ref()),
+            ]
+            .into_iter()
+            .filter_map(|(row, k)| Some((row, k?))),
+        );
+        out
+    }
+
+    /// The store game the tags under this sandbox's prefix come from: `None`
+    /// for Halo 2's own (no prefix), Halo 3 for `halo3\`, else Halo 1.
+    pub fn store_game(&self) -> Option<h1store::key::Game> {
+        match self.prefix.as_str() {
+            "" => None,
+            "halo3\\" => Some(h1store::key::Game::Halo3),
+            _ => Some(h1store::key::Game::Halo1),
+        }
     }
 
     /// The row a role has here: its own, else its alias's; `None` when the
@@ -511,6 +576,9 @@ pub struct RoleOf<'a> {
 pub struct Resolved {
     /// Offered sandboxes, in the set's order.
     pub sandboxes: Vec<Sandbox>,
+    /// Mixed sandboxes added by [`Resolved::add_mix`]: found by
+    /// [`Resolved::get`], never a source's owner of a tag.
+    mixed: Vec<Sandbox>,
     /// Ids of sandboxes the store has no tags for, or lacks a player unit
     /// (or the arms) of.
     pub unoffered: Vec<String>,
@@ -543,6 +611,7 @@ pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> 
     }
     let mut out = Resolved {
         sandboxes: Vec::new(),
+        mixed: Vec::new(),
         unoffered: Vec::new(),
         unavailable: Vec::new(),
         items: BTreeMap::new(),
@@ -586,7 +655,7 @@ pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> 
         for (row, k) in missing {
             gone(row.clone(), &k);
             match row.as_str() {
-                "globals" => s.globals = None,
+                "globals" => s.globals = GlobalSheets::default(),
                 "scoreboard" => s.scoreboard = None,
                 "player.alarms.multiplayer" => s.player_alarms[0] = None,
                 _ => s.player_alarms[1] = None,
@@ -639,9 +708,133 @@ pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> 
     Ok(out)
 }
 
+/// The axis a role or character name belongs to: `weapon.*` and
+/// `equipment.*` are the weapons', `vehicle.*` the vehicles', the rest (the
+/// characters) the bipeds'.
+fn axis_of(name: &str) -> &'static str {
+    if name.starts_with("weapon.") || name.starts_with("equipment.") {
+        "weapons"
+    } else if name.starts_with("vehicle.") {
+        "vehicles"
+    } else {
+        "bipeds"
+    }
+}
+
 impl Resolved {
+    /// The sandbox `id` names: one of the set, or a mix added by
+    /// [`Self::add_mix`].
     pub fn get(&self, id: &str) -> Option<&Sandbox> {
+        self.sandboxes.iter().chain(&self.mixed).find(|s| s.id == id)
+    }
+
+    /// A sandbox of the set, by id (never a mix).
+    fn plain(&self, id: &str) -> Option<&Sandbox> {
         self.sandboxes.iter().find(|s| s.id == id)
+    }
+
+    /// The sandbox `mix` is, its axes' rows taken from each axis's sandbox
+    /// (docs/tools/h1/asset-store.md, "Mixed sandboxes"). Its id is the
+    /// mix's id; a mix whose axes agree is that sandbox itself. The mix is
+    /// the level's own (`campaign` already folded in by
+    /// [`Mix::for_campaign`] for a campaign level); every axis must name a
+    /// sandbox of the set.
+    pub fn compose(&self, mix: &Mix) -> Result<Sandbox, Error> {
+        let part = |axis: &'static str, id: &str| {
+            self.plain(id).ok_or_else(|| Error::Axis {
+                axis,
+                id: id.to_owned(),
+                offered: self.sandboxes.iter().map(|s| s.id.as_str()).collect::<Vec<_>>().join(", "),
+            })
+        };
+        let hud = part("hud", &mix.hud)?;
+        let weapons = part("weapons", &mix.weapons)?;
+        let vehicles = part("vehicles", &mix.vehicles)?;
+        let bipeds = part("bipeds", &mix.bipeds)?;
+        let gameplay = part("gameplay", &mix.gameplay)?;
+        part("campaign", &mix.campaign)?;
+        if mix.single().is_some() {
+            return Ok(hud.clone());
+        }
+        let by_axis = |axis: &str| match axis {
+            "weapons" => weapons,
+            "vehicles" => vehicles,
+            _ => bipeds,
+        };
+        let mut roles = IndexMap::new();
+        for axis in ["weapons", "vehicles", "bipeds"] {
+            for (name, row) in &by_axis(axis).roles {
+                if axis_of(name) == axis {
+                    roles.insert(name.clone(), row.clone());
+                }
+            }
+        }
+        let characters = bipeds.characters.clone();
+        let mut aliases = BTreeMap::new();
+        for s in [weapons, vehicles, bipeds] {
+            for (from, to) in &s.aliases {
+                if std::ptr::eq(by_axis(axis_of(from)), s) {
+                    aliases.insert(from.clone(), to.clone());
+                }
+            }
+        }
+        let starting = weapons.starting.iter().filter(|r| roles.contains_key(*r)).cloned().collect();
+        let mut keep = Vec::new();
+        for s in [hud, weapons, vehicles, bipeds] {
+            for k in &s.keep {
+                if !keep.contains(k) {
+                    keep.push(k.clone());
+                }
+            }
+        }
+        let id = mix.id();
+        Ok(Sandbox {
+            file: id.clone(),
+            name: format!("Mixed: {id}"),
+            id,
+            prefix: String::new(),
+            health: gameplay.health,
+            hud: hud.hud,
+            scoreboard: hud.scoreboard.clone(),
+            player_multiplayer: bipeds.player_multiplayer.clone(),
+            player_campaign: bipeds.player_campaign.clone(),
+            player_arms: weapons.player_arms.clone(),
+            player_alarms: hud.player_alarms.clone(),
+            globals: GlobalSheets {
+                water: bipeds.globals.water.clone(),
+                grenades: weapons.globals.grenades.clone(),
+                falling: bipeds.globals.falling.clone(),
+                announcer: hud.globals.announcer.clone(),
+            },
+            roles,
+            characters,
+            aliases,
+            starting,
+            keep,
+        })
+    }
+
+    /// Puts `mix` in the set under its id, for [`Self::get`] and the swaps
+    /// that name it. A mix of one sandbox is that sandbox: nothing is added.
+    pub fn add_mix(&mut self, mix: &Mix) -> Result<(), Error> {
+        let s = self.compose(mix)?;
+        if mix.single().is_none() && self.get(&s.id).is_none() {
+            self.mixed.push(s);
+        }
+        Ok(())
+    }
+
+    /// The store games the sandboxes of `mix` read tags of.
+    pub fn games_of(&self, mix: &Mix) -> Vec<h1store::key::Game> {
+        let mut out = Vec::new();
+        for (_, id) in mix.axes() {
+            if let Some(g) = self.plain(id).and_then(Sandbox::store_game)
+                && !out.contains(&g)
+            {
+                out.push(g);
+            }
+        }
+        out
     }
 
     /// The role of a placed object's tag, in whichever file holds it.
@@ -676,6 +869,10 @@ impl Resolved {
             return Ok(Swap::Itself);
         };
         if self.sandboxes[*n].id == target.id {
+            return Ok(Swap::Itself);
+        }
+        // A mix that takes the role's own row from the sandbox that has it.
+        if target.role_row(role) == self.sandboxes[*n].roles.get(role) {
             return Ok(Swap::Itself);
         }
         match target.role_row(role) {
@@ -721,6 +918,9 @@ impl Resolved {
             return Ok(CharSwap::Itself);
         };
         if self.sandboxes[*n].id == target.id {
+            return Ok(CharSwap::Itself);
+        }
+        if target.char_row(role) == self.sandboxes[*n].characters.get(role) {
             return Ok(CharSwap::Itself);
         }
         match target.char_row(role) {

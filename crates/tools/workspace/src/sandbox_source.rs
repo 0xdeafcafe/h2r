@@ -679,24 +679,35 @@ impl<S: TagSource> SandboxSource<S> {
         Ok(tag)
     }
 
-    fn globals_key(&self) -> Option<TagKey> {
-        self.resolved.get(&self.target).and_then(|s| s.globals.clone())
+    fn globals_of(&self) -> crate::sandbox::GlobalSheets {
+        self.resolved
+            .get(&self.target)
+            .map(|s| s.globals.clone())
+            .unwrap_or_default()
     }
 
-    /// The globals: the sheet's sounds, grenades and falling damage.
+    /// The globals: each part's sheet's sounds, grenades and falling damage.
     fn globals_sheet(&mut self, tag: LooseTag) -> Result<LooseTag> {
-        let Some(k) = self.globals_key() else {
+        let g = self.globals_of();
+        let mut read: Vec<(TagKey, tags::repo::Tree)> = Vec::new();
+        for k in [&g.water, &g.grenades, &g.falling].into_iter().flatten() {
+            if read.iter().all(|(r, _)| r != k)
+                && let Some(t) = self.sheet(k)?
+            {
+                read.push((k.clone(), t));
+            }
+        }
+        let pick = |k: &Option<TagKey>| read.iter().find(|(r, _)| Some(r) == k.as_ref()).map(|(_, t)| t);
+        let parts = [pick(&g.water), pick(&g.grenades), pick(&g.falling)];
+        if parts.iter().all(Option::is_none) {
             return Ok(tag);
-        };
-        let Some(sheet) = self.sheet(&k)? else {
-            return Ok(tag);
-        };
-        self.copy_into(tag, |t, has, out| sheets::copy_globals(t, &sheet, has, out))
+        }
+        self.copy_into(tag, |t, has, out| sheets::copy_globals_from(t, parts, has, out))
     }
 
-    /// The multiplayer globals: Halo 1's announcer.
+    /// The multiplayer globals: the announcer sheet's Halo 1 lines.
     fn announcer(&mut self, tag: LooseTag) -> Result<LooseTag> {
-        let Some(k) = self.globals_key() else {
+        let Some(k) = self.globals_of().announcer else {
             return Ok(tag);
         };
         let Some(sheet) = self.sheet(&k)? else {
