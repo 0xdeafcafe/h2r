@@ -339,29 +339,7 @@ pub fn frame_sphere(cam: &Camera, center: Vec3, radius: f32) -> Camera {
 /// back or in until the box's corners reach `fill` (0..1) of the picture's
 /// half-width or half-height at `aspect`, whichever comes first.
 pub fn fit_bounds(bounds: &scenario_edit::geometry::Bounds, aspect: f32, fill: f32) -> Camera {
-    let mut c = Camera::frame(bounds);
-    c.yaw = std::f32::consts::FRAC_PI_4;
-    c.pitch = 35f32.to_radians();
-    if bounds.is_empty() {
-        return c;
-    }
-    let corners: Vec<Vec3> = (0..8)
-        .map(|k| std::array::from_fn(|a| if k >> a & 1 == 1 { bounds.max[a] } else { bounds.min[a] }))
-        .collect();
-    for _ in 0..8 {
-        let mut extent = 0.0f32;
-        for &p in &corners {
-            match c.project(p, aspect) {
-                Some([u, v]) => extent = extent.max((2.0 * u - 1.0).abs()).max((2.0 * v - 1.0).abs()),
-                None => extent = extent.max(4.0),
-            }
-        }
-        if extent <= 1e-4 {
-            break;
-        }
-        c.distance = (c.distance * extent / fill).max(1.0);
-    }
-    c
+    Camera::fit_view(bounds, aspect, std::f32::consts::FRAC_PI_4, 35f32.to_radians(), [fill, fill])
 }
 
 /// A camera looking at `p` from where `cam` is, brought in to no further

@@ -154,14 +154,22 @@ Rotate, Add placement and Overlays sit in its toolbar. More opens secondary tool
 **Run mission** or **Start round** starts the test from the scenario. The session
 menu in the global bar carries pause, resume and stop controls across tabs.
 
-The camera starts over the level's play space (`Session::play_bounds`): the
-structure's bounds, or, when backdrop geometry makes them over twice as wide as
-the trimmed, padded box of the placements (4 or more of them), that box with the
-structure's height inside it; with no structure, the placements'. **Frame all**
-still frames everything. It looks from yaw 45 degrees and 35 degrees down, so the longer side fills 80 percent of
-the picture (`App::frame_level_camera`, `camera::fit_bounds`). It fits again
-when the structure arrives after the placements and when the picture changes
-shape, until the camera is moved; **Frame map** (Home) fits it on demand. The
+The camera opens on the level's play space, framed tight
+(`Session::opening_bounds`, `Camera::frame_play`):
+
+| | Opening a level | **Frame all**, **Frame map** (Home) |
+|---|---|---|
+| Bounds | the structure's vertices less the 1 % at each end of each axis (sky and far backdrop); the trimmed, padded placements' box (4 or more) when that is over 1.5 times narrower, with the structure's height inside it | `Session::play_bounds`: the whole structure; the placements' box when it is over 2 times narrower |
+| No structure | the placements' | the placements' |
+| Angle | 30 degrees down, looking along the shorter side turned 15 degrees: the longer side runs across the picture | yaw 45 degrees, 35 degrees down |
+| Fill | the box's side corners to 1.25 of the half-width (past the edges), its height to 0.95 of the half-height, whichever first | its corners to 0.92 of the picture |
+| Code | `App::fit_level_camera` | `App::frame_level_camera`, `camera::fit_bounds` |
+
+Both are `Camera::fit_view`. The opening view fits again when the
+structure arrives after the placements and when the picture changes
+shape, until the camera is moved. Around the level the backdrop is the
+map's fog colour when it has fog ([editor-scenario.md](editor-scenario.md),
+"The map's sun and fog"). The
 picture runs flush to the pane's left, right and bottom edges under a 32 pt
 strip (8 pt in, 4 pt above and below its row).
 
