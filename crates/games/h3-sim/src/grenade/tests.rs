@@ -1,5 +1,5 @@
 //! The grenade slots' rules, the step over a host and the saved state against
-//! hand-worked values (docs/rewrites/h3-weapons.md, slice 6). No tag or map
+//! hand-worked values (docs/games/h3/weapon-sim.md, slice 6). No tag or map
 //! is read: the table is built from invented numbers, and the run tests drive
 //! [`Halo3Grenade`] through the seam the way the unit update does.
 

@@ -695,7 +695,7 @@ pub fn decode_empty(_r: &mut Stream) -> Decoded {
 ///
 /// The grenade slot: Halo 2's `0x9f1f0` sends one bit (two slots); the field
 /// is two bits for every match so Halo 3's four slots fit
-/// (docs/rewrites/h3-weapons.md, choice 6). Slots 0 and 1 keep their values.
+/// (docs/games/h3/weapon-sim.md, choice 6). Slots 0 and 1 keep their values.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GrenadeStart {
     /// 2 bits.

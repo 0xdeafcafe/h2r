@@ -1,6 +1,6 @@
 # Halo 3 weapons, slice 6: the grenade slots (2026-12-07)
 
-Source: the slice 1 findings ([the research note](2026-12-06-h3-weapons-research.md#the-units-grenade-state)); no new XEX read. Written without compiling; the coordinator builds and tests. Design: [h3-weapons.md](../h3-weapons.md#grenade-slots). Code: `crates/games/h3-sim/src/grenade/` (`slots.rs`, `state.rs`, `mod.rs`, `tests.rs`), `crates/rewrites/sim-objects/src/grenade_steps.rs`, `crates/rewrites/sim-objects/src/unit_update/state.rs` (`registered_pick`), `crates/rewrites/sim-net/src/events.rs`.
+Source: the slice 1 findings ([the research note](2026-12-06-h3-weapons-research.md#the-units-grenade-state)); no new XEX read. Written without compiling; the coordinator builds and tests. Design: [h3-weapons.md](../h3-weapons.md#grenade-slots). Code: `crates/games/h3-sim/src/grenade/` (`slots.rs`, `state.rs`, `mod.rs`, `tests.rs`), `crates/engine/sim-objects/src/grenade_steps.rs`, `crates/engine/sim-objects/src/unit_update/state.rs` (`registered_pick`), `crates/engine/sim-net/src/events.rs`.
 
 ## What is built
 

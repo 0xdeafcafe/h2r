@@ -1,5 +1,5 @@
 //! What a Halo 3 unit's grenades keep outside Halo 2's unit body
-//! (docs/rewrites/h3-weapons.md, "Grenade slots", choice 5): the counts of
+//! (docs/games/h3/weapon-sim.md, "Grenade slots", choice 5): the counts of
 //! slots 2 and 3 and the slot of a throw in flight, in the world's `H3`
 //! section. Slots 0 and 1, the selected byte and the wanted byte stay in the
 //! unit body (`+0x112`, `+0x110`, `+0x111` of the unit part) where Halo 2's

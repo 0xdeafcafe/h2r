@@ -1,5 +1,5 @@
 //! Halo 3's four grenade slots as a native sim system
-//! (docs/rewrites/h3-weapons.md, "Grenade slots", slice 6), the step
+//! (docs/games/h3/weapon-sim.md, "Grenade slots", slice 6), the step
 //! `sim-objects` asks for a unit of a match whose globals are in Halo 3's
 //! format and whose movement model enables it ([`sim_objects::grenade_steps`]).
 //!

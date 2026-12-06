@@ -1,7 +1,7 @@
 //! The four grenade slots' rules as plain functions over a unit's
 //! [`Slots`] and the match's grenade [`Table`]
-//! (docs/rewrites/h3-weapons.md, "Grenade slots"). Marks: E is read from
-//! the XEX (docs/rewrites/notes/2026-12-06-h3-weapons-research.md,
+//! (docs/games/h3/weapon-sim.md, "Grenade slots"). Marks: E is read from
+//! the XEX (docs/games/h3/notes/2026-12-06-h3-weapons-research.md,
 //! "The unit's grenade state"); D is this port's rule where the XEX's select,
 //! decrement and release were not located (slice 1), built from the retail
 //! data and Halo 2's walk (`cbec0`).

@@ -1,4 +1,4 @@
-//! The grenade seam (docs/dev/multi-game.md, "Seams"; docs/rewrites/h3-weapons.md,
+//! The grenade seam (docs/dev/multi-game.md, "Seams"; docs/games/h3/weapon-sim.md,
 //! "Grenade slots"): a game other than Halo 2 runs a unit's grenade slots
 //! through a [`GrenadeStep`] it registers at startup. Halo 2 has two slots,
 //! kept as two signed bytes in the unit body (`unit_part` `grenade_counts`),
@@ -37,7 +37,7 @@ pub use crate::weapon_steps::{Route, Unported};
 pub const SLOTS: usize = 4;
 
 /// The unit's flag word bit a pickup sets (`0x820a8988(unit, 0x4000000)` in
-/// Halo 3's pickup, docs/rewrites/notes/2026-12-06-h3-weapons-research.md).
+/// Halo 3's pickup, docs/games/h3/notes/2026-12-06-h3-weapons-research.md).
 pub const PICKUP_FLAG: u32 = 0x400_0000;
 
 /// The animation mode a throw asks for (`grenade`, `0x22`), and the mode it

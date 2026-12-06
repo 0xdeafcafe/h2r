@@ -116,7 +116,7 @@ pub(super) async fn triggers<H: WeaponHost>(
         overheated: body.b8(body::FLAGS_16C) >> 1 & 1 != 0,
         facts,
         // The host's lock facts are not read yet: the step names the lock-on
-        // gap for a lock-on weapon (docs/rewrites/h3-weapons.md, slice 5).
+        // gap for a lock-on weapon (docs/games/h3/weapon-sim.md, slice 5).
         lock: None,
     };
     let steps = host.weapon_steps();

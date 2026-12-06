@@ -121,7 +121,7 @@ pub trait UnitHost {
     fn table(&self) -> &ObjectTable;
     fn table_mut(&mut self) -> &mut ObjectTable;
 
-    // The grenade seam (`crate::grenade_steps`; docs/rewrites/h3-weapons.md,
+    // The grenade seam (`crate::grenade_steps`; docs/games/h3/weapon-sim.md,
     // "Grenade slots"). A host that answers none of it runs Halo 2's two
     // slots.
     /// The grenade steps games registered; the process's registry unless a

@@ -901,7 +901,7 @@ fn the_events_with_no_payload_match_the_lifted_ones() {
 }
 
 // 14: grenade throw starts. No differential test: the slot is two bits for every
-// match (docs/rewrites/h3-weapons.md, choice 6) where the lifted `0x9f1f0` sends one;
+// match (docs/games/h3/weapon-sim.md, choice 6) where the lifted `0x9f1f0` sends one;
 // `sim-net`'s own tests cover the widened field.
 
 fn gen_word(rng: &mut Rng) -> i16 {
