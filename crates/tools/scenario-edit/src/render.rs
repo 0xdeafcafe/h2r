@@ -23,6 +23,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
 use wgpu::util::DeviceExt;
 
+/// The gameplay annotations' batch classes (docs/apps/studio/view-gameplay-objects.md).
+mod gameplay_batches;
+
 pub const COLOR_FORMAT: wgpu::TextureFormat = Shading::Linear.target_format();
 /// [`COLOR_FORMAT`] without the sRGB decode: [`Viewport::ui_view`], and
 /// the view the native passes draw through ([`Shading::Gamma`]).
@@ -919,6 +922,9 @@ pub struct Viewport {
     markers: Option<(wgpu::Buffer, u32)>,
     construction_grid: Option<(wgpu::Buffer, u32)>,
     overlays: BTreeMap<LayerId, OverlayGeometry>,
+    /// The gameplay annotations in their three classes
+    /// ([`Self::set_gameplay`]), drawn after the layer overlays.
+    gameplay: gameplay_batches::GameplayBatches,
     /// The block-out's built structure drawn with real surfaces
     /// ([`Self::set_brushed`]), through the scene's batch pipelines.
     brushed: Option<GpuMesh>,
@@ -1371,6 +1377,7 @@ impl Viewport {
             markers: None,
             construction_grid: None,
             overlays: BTreeMap::new(),
+            gameplay: gameplay_batches::GameplayBatches::new(device, &bgl),
             brushed: None,
             layers: Layers::default(),
             scene: None,
@@ -2045,7 +2052,10 @@ impl Viewport {
             }
         }
         let grid = self.construction_grid.as_ref().filter(|_| self.layers.construction_grid);
-        let has_overlays = grid.is_some() || self.overlays.keys().any(|&id| self.layers.visible(id));
+        let has_overlays = grid.is_some()
+            || self.overlays.keys().any(|&id| self.layers.visible(id))
+            || self.gameplay.drawable();
+        self.gameplay.prepare(queue, target.size);
         let native_world = self.layers.visible(LayerId::Structure) && !self.native.is_empty();
         let objects_native = self.layers.visible(LayerId::Objects)
             && !self.native.is_empty()
@@ -2234,6 +2244,7 @@ impl Viewport {
                 pass.draw(0..*count, 0..1);
             }
             self.draw_overlays(&mut pass);
+            self.gameplay.draw(&mut pass, &self.overlay_faces, self.layers.xray);
         }
         if let Some(edge_antialiasing) = &mut self.edge_antialiasing {
             edge_antialiasing.apply_to(device, &mut enc, &target.color, &target.ui_view);

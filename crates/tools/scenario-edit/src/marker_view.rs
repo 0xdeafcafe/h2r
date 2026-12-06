@@ -236,7 +236,7 @@ const VOLUME_LINE: f32 = 0.5;
 /// shows: a volume's or sphere's walls keep their outline lines and a
 /// fraction of their fill, and a volume's floor grid only shows while it
 /// is `selected`.
-fn soften(p: &Placed, selected: bool, faces: &mut Vec<Vertex>, lines: &mut Vec<Vertex>) {
+pub(crate) fn soften(p: &Placed, selected: bool, faces: &mut Vec<Vertex>, lines: &mut Vec<Vertex>) {
     let fill = match &p.marker.kind {
         Kind::Volume(_, Solid::Sphere { .. }) => SPHERE_FILL,
         Kind::Volume(..) => VOLUME_FILL,

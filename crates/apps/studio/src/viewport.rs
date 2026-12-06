@@ -8,6 +8,7 @@
 //! a new entry where the cursor meets the level.
 pub(crate) mod area;
 pub(crate) mod cinematics;
+pub(crate) mod gameplay;
 pub(crate) mod blockout;
 pub(crate) mod blockout_textured;
 pub(crate) mod bsp_area;
@@ -336,6 +337,14 @@ pub struct ViewportView {
     /// The drawn volume's first corner, and the surface it was pressed on.
     volume_from: Option<(GizmoSurface, [f32; 3])>,
     hovered: bool,
+    /// The placement or volume under the pointer, and where the pointer
+    /// was when it was found (docs/apps/studio/view-gameplay-objects.md, "The four states").
+    hover: Option<scenario_edit::gameplay_view::Target>,
+    hover_at: Option<[f32; 2]>,
+    /// The gameplay annotations of the last placement upload, and the
+    /// hover and selected volume they were last packed for.
+    gameplay: Vec<scenario_edit::gameplay_view::Annotation>,
+    gameplay_for: Option<(Option<scenario_edit::gameplay_view::Target>, Option<usize>)>,
     /// The handles on the selected flag's area.
     area: area::AreaHandles,
     /// The sculpt brush over the target in edit mode.
@@ -391,6 +400,10 @@ impl ViewportView {
             drawing_volume: false,
             volume_from: None,
             hovered: false,
+            hover: None,
+            hover_at: None,
+            gameplay: Vec::new(),
+            gameplay_for: None,
             area: Default::default(),
             sculpt: Default::default(),
             mesh: Default::default(),
@@ -532,13 +545,21 @@ impl ViewportView {
             || self.plate_eye != Some(plate_eye)
             || self.linked != live.linked
         {
-            upload_placements(vp, gpu.device, app, &live.linked, eye);
+            self.gameplay = upload_placements(vp, gpu.device, gpu.queue, app, &live.linked, eye, self.hover);
+            self.gameplay_for = Some((self.hover, session.selected_volume()));
             self.plate_eye = Some(plate_eye);
             self.labels = mirror::gameplay_labels(app, eye);
             self.labels_for = Some(labels_for);
             self.markers_rev = Some(session.markers_rev());
             self.playtest_rev = Some(playtest_rev);
             self.linked.clone_from(&live.linked);
+        }
+        // Only the pointer or the selected volume moved: pack the same
+        // annotations again in their new states.
+        let gameplay_for = (self.hover, session.selected_volume());
+        if self.gameplay_for != Some(gameplay_for) {
+            gameplay::upload(vp, gpu.device, gpu.queue, app, &self.gameplay, eye, self.hover);
+            self.gameplay_for = Some(gameplay_for);
         }
         if world_changed || live_changed {
             vp.set_live_instances(gpu.device, gpu.queue, session.source(), &live.instances);
@@ -703,6 +724,14 @@ impl ViewportView {
         let uv = [(m[0] - origin[0]) / size[0], (m[1] - origin[1]) / size[1]];
         let ray = app.session.camera().ray(uv[0], uv[1], aspect);
         app.pairing.camera.cursor = hovered.then_some((ray, app.session.world_rev()));
+        // What the pointer is over, found again only when it moves: its
+        // annotation draws in its hover state from the next frame.
+        let pointer_at = (hovered && !self.flying && !using_gizmo).then_some(m);
+        if pointer_at != self.hover_at {
+            self.hover_at = pointer_at;
+            self.hover = pointer_at
+                .and_then(|_| gameplay::hover_target(&app.session, &ray, &app.layers, &live.linked));
+        }
 
         // Camera: right button looks and flies, Alt + left orbits, middle
         // pans, the wheel dollies (or sets the fly speed while flying).
@@ -1214,10 +1243,12 @@ fn selection_label(app: &App) -> String {
 pub(crate) fn upload_placements(
     vp: &mut Viewport,
     device: &wgpu::Device,
+    queue: &wgpu::Queue,
     app: &App,
     linked: &BTreeSet<(BlockKind, usize)>,
     eye: geometry::Vec3,
-) {
+    hover: Option<scenario_edit::gameplay_view::Target>,
+) -> Vec<scenario_edit::gameplay_view::Annotation> {
     let session = &app.session;
     let shown: Vec<_> = session.markers().iter().copied()
         .filter(|m| app.layers.placement(m.block))
@@ -1259,23 +1290,14 @@ pub(crate) fn upload_placements(
     if let Some(scene) = session.scene() {
         vp.set_linked_models(device, scene, &shown, &selected, linked);
     }
-    let selected_volume = session.selected_volume();
-    let mut overlays = marker_view::overlays_toward(
-        &placed,
-        &marker_view::game_markers::Palette::default(),
-        Some(eye),
-        |p| {
-            p.volume.is_some_and(|v| selected_volume == Some(v))
-                || p.members.iter().any(|m| selected.contains(m))
-        },
-    );
-    for id in marker_view::layers() {
-        let (faces, lines) = overlays.remove(&id).unwrap_or_default();
-        vp.set_layer_overlay(device, id, &faces, &lines);
-    }
+    // The markers, volumes and model boxes, each drawn once in the
+    // gameplay batches (docs/apps/studio/view-gameplay-objects.md).
+    let index = gameplay::index(app, placed, &shown, linked);
+    gameplay::upload(vp, device, queue, app, &index, eye, hover);
     upload_collision(vp, device, app);
     nav::upload(vp, device, app);
     playtest::upload(vp, device, app);
+    index
 }
 
 /// A collision surface as the status line and inspector name it.
