@@ -1,6 +1,6 @@
 # Inspect: why the running game looks and acts as it does
 
-Status: Design, with slice I1 built (the Inspect tool and its hop, the `game:face` and `game:pixel` addresses, `bary` and `vertices` on `render.pick`, the Face lens and its Draft, `check.run geometry.seams`, the strip's speed and step size) and the Views switch built (`render.mode`, `inspect.mode`, the `Preview | Lighting & art | Full` control; the Targets lens and the Draft's modes are not). What else exists is the game's methods marked "has" below, and in Studio the transport actions, the Render passes tree, the debug-view overlays, the Free camera and the live picture.
+Status: Design, with slice I1 built (the Inspect tool and its hop, the `game:face` and `game:pixel` addresses, `bary` and `vertices` on `render.pick`, the Face lens and its Draft, `check.run geometry.seams`, the strip's speed and step size) and the Views switch built (`render.mode`, `inspect.mode`, the **View** menu; the Targets lens and the Draft's modes are not). What else exists is the game's methods marked "has" below, and in Studio the transport actions, the Render passes tree, the debug-view overlays, the Free camera and the live picture.
 Code: `crates/apps/studio/src/app/inspect.rs`, `ui/inspect.rs`, `api/inspect.rs`, `play/inspect.rs` and `crates/tools/mesh-edit/src/seams.rs` (I1, built); planned for the other slices in `crates/apps/studio/src/ui/inspect/` and `api/inspect.rs` (Studio), `crates/extensions/agent/src/` and `crates/extensions/game/src/` (the game's methods), `crates/rewrites/native-render/src/` (the probes). Tests: each slice names its proof.
 Switch: none. Every probe is armed by a call and costs nothing unarmed.
 
@@ -12,12 +12,12 @@ Switch: none. Every probe is armed by a call and costs nothing unarmed.
 | Why is this AI doing that? | [An AI](#an-ai) | a pick in the World, the **Mind** lens |
 | Can I turn each pass, layer and light off or solo it? | [Layers](#layers) | the game's **Layers** lens |
 | Can I tweak exposure, the sun, the fog, the lights? | [Live values](#live-values) | the game's **Values** lens, the picked thing's rail |
-| Can I see wireframe, normals, lightmap UVs, overdraw, the targets? | [Views](#views) | the World's `Preview \| Lighting & art \| Full` switch, the **Targets** lens |
+| Can I see wireframe, normals, lightmap UVs, overdraw, the targets? | [Views](#views) | the viewport's **View** menu, the **Targets** lens |
 | Physics bodies, contacts, scripts, timers? | [Sim](#sim) | the game's **Sim** lens, a body's **Contacts** lens |
 
 Inspect is a capability of the frame, not a window. The World has one
 game view, and every inspection is that view in a different projection:
-`Preview`, `Lighting & art` or `Full` ([Views](#views)). A pick in the
+an inspection view from **View** ([Views](#views)). A pick in the
 game's picture is a hop to a `game:` address, and the Bench explains the link in
 front, in the [one shape](benches.md#one-shape) every bench has. The rule
 that must hold: an inspection reads the game or switches a private view of
@@ -34,7 +34,7 @@ Mockups use invented names, counts and values.
 | Go to… | Writes to scratch ▾                 • game ▾   > || Step   Aim Edit |
 | example ▾ > [G] game > [G] pixel 640,300 @ 9120                              |
 +---------------------------+---+----------------------------------------------+
-| Game Draft  Preview|Lit&art|Full | | [G] PIXEL 640,300  tick 9120  view 0  live   |
+| View      Lighting     Controls | | [G] PIXEL 640,300  tick 9120  view 0  live   |
 | World: the game's picture | | | Why  Face  Fields  Live                      |
 |   + pick marker           | | +---------------------------+------------------+
 |   + the picked face,      | | | STAGE the pixel, 32x zoom | RAIL             |
@@ -50,7 +50,7 @@ Mockups use invented names, counts and values.
 | Global bar | the transport actions that are there: `>`, `||`; **Step** joins them | **Step** | action |
 | Chain row | `game:` links, as any other link | none | tab |
 | World tool strip | **Inspect**: a click picks instead of selecting | one tool | tool |
-| World head | the projection beside **Game** and **Draft** | `Preview \| Lighting & art \| Full` | segmented |
+| Viewport | how to draw the scenario | **View** | menu |
 | Bench header | the link's facts, then its lenses | lenses only | segmented |
 | Bench body | stage, rail, strip, checks, cost, links | rows of the kinds below | toggle, segmented, action, picker |
 | Drawer | **Problems** lists the findings | none | |
@@ -193,7 +193,7 @@ the same frame.
 | Why is this face lit? | `lights[]` names each dynamic light with its share; `lightmap.rgb` is the baked share; a light's row hops to `game:light/<n>`, whose stage is `render.lights.mask` |
 | Why is it lit only up to a line? | the light whose mask has that edge; its lens shows the light's volume and its shadow casters |
 | Which pass made it this colour? | the largest `delta` in `passes[]`; **Solo** on the row redraws the picture with that op alone |
-| Is it the lightmap or the texture? | **Lighting & art**, its `lightmap` mode ([Views](#views)), and the `lightmap` row's texel |
+| Is it the lightmap or the texture? | **View > Lighting > lightmap** ([Views](#views)), and the `lightmap` row's texel |
 
 Cost: one extra texel copy an op and the light probe's second draw of each
 light, for one frame, armed by the call. An object hit is tested against
@@ -368,21 +368,16 @@ The listing grows so a client can draw a row without a table of its own:
 
 ## Views
 
-The World has one game view. `Preview | Lighting & art | Full` on its head
-picks the projection of it, so wireframe, normals, lightmap UVs and
-overdraw are the same picture drawn differently, not another window. A
-projection is a private view override like a pass switch: nothing is saved
-and the sim does not see it.
+**View** chooses how the scenario is drawn. Geometry and lighting groups
+contain inspection views. The default **Lit** view shows the finished game
+picture. The choice is private to the editor view and leaves simulation
+unchanged.
 
-| Projection | Draws | Its modes (a fold under the switch) |
+| View group | Modes | API projection |
 |---|---|---|
-| `Preview` | the frame's shape: geometry and depth, no lighting judgement | `wireframe` (its base), `normals`, `depth`, `overdraw` |
-| `Lighting & art` | the frame's light and surface: the lightmap, the lights and the textures | `lightmap` (its base), `lightmap_density`, `lightmap_seams`, `lights` |
-| `Full` | the game as it draws it, every pass on | `lit` |
-
-`Full` is the default, and the only projection with no fold. Picking a
-projection draws its base mode; a row of its fold picks another. The fold
-is the one list of modes: there is no separate Views lens.
+| Geometry | `wireframe`, `normals`, `depth`, `overdraw` | `preview` |
+| Lighting | `lightmap`, `lightmap_density`, `lightmap_seams`, `lights` | `lighting_art` |
+| Lit | `lit` | `full` |
 
 | Method | Access | Params | Result |
 |---|---|---|---|
@@ -479,7 +474,7 @@ is whole by itself.
 | I3 | Layers: one tree with `On Off Solo`, lights and structure included; the Render passes panel is removed | `render.layers`, Solo for `light.*` and `structure.*` | the Layers lens | `pass_tree` tests: a solo light skips the others and nothing else; `sim.hashes` equal with overrides held; the UI gate over the lens's four fixtures |
 | I4 | Live values: the declared params, the Values lens, undo, **Bake into tags** | the params and their reads; the listing's new fields | the Values lens, the rail's tag-field editors | hot-render test: the listing's fields; one GPU test a param (the uniform changes, default draws the same hash as no param); `api::tests`: bake writes one patch and resets the param, undo restores both |
 | I5 | Mind: `ai.actor`, each actor's state drawn in the World at a pause, **Pause when…** | `ai.actor`, `host.pause.when` | the Mind lens, its stage and the World's plates | `ai.actor` over invented actor records: the stack, target, props and path read back; `sim.hashes` equal with the plates drawn or not over 900 ticks; a frame shot of the World at a pause and of the Mind lens |
-| I6 | Views: `render.mode`, the `Preview \| Lighting & art \| Full` switch with its folds, the Draft modes, the Targets lens | `render.mode`, `render.targets`, depth and float target reads | the switch and the Targets lens | GPU tests: `wireframe` over one triangle lights its edges only, `overdraw` of two stacked quads reads 2; `bench.compare` of Draft and Game `normals` on the content stage under a threshold; frame shots of each mode |
+| I6 | Views: `render.mode`, the viewport's **View** menu, the Draft modes, the Targets lens | `render.mode`, `render.targets`, depth and float target reads | the switch and the Targets lens | GPU tests: `wireframe` over one triangle lights its edges only, `overdraw` of two stacked quads reads 2; `bench.compare` of Draft and Game `normals` on the content stage under a threshold; frame shots of each mode |
 | I7 | Sim: the Sim lens, Contacts, Thread, the two debug views, `sim.timers` | the debug-view names, `sim.timers` | the lenses | `debug_views` test: a body and a contact from invented reads give the expected lines; `sim.timers` over invented state, soonest first; a frame shot |
 | I9 | The ring: picture scrub first, then `time.ring` and `time.seek` | the session ring on a live game | the strip's ring | a seek to each kept tick replays to the hash kept for it; the refusals by name; ring bytes a second in a note |
 
@@ -546,7 +541,7 @@ largest and the least certain.
 
 | # | Question | Pick |
 |---|---|---|
-| 1 | Where does Inspect live? | In the World's one game view: a `Preview \| Lighting & art \| Full` segmented switch on its head, and every inspection is a projection of that view. Picks hop as `game:` addresses and the lenses are the `G` type's |
+| 1 | Where does Inspect live? | In the World's one game view: the **View** menu in the viewport, and every inspection is a projection of that view. Picks hop as `game:` addresses and the lenses are the `G` type's |
 | 2 | Who explains a face? | Studio, from the open level (2a): it works with no game, runs as a whole-level check, and adds almost nothing to the game |
 | 3 | How deep is the AI "why"? | Pause in Studio and see each actor's internal state (behaviour stack, target, known props, path) drawn next to its unit in the World, and the same in the Mind lens. `ai.actor` is the one method; there is no `ai.trace`, `ai.decisions`, diff recorder or behaviour-table observer |
 | 4 | Is there a trace switch? | No. The AI reads happen only in Studio's own game, at a pause |

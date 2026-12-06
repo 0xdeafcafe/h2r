@@ -86,6 +86,9 @@ pub fn tree(
     fonts: &Fonts,
     actions: &mut Vec<Action>,
 ) {
+    if super::controls::picker(ui, "New screen tag", "new-screen-tag") {
+        super::new_tag::open(app, crate::app::assets::NewTagScope::Screens);
+    }
     ui.set_next_item_width(-1.0);
     ui.input_text("##ui-filter", &mut st.filter)
         .hint(format!("{} Filter screens", icon::SEARCH))

@@ -2,8 +2,8 @@
 //! framed line that folds, `Parts  [0  kit]  1 of 2`, where the button is
 //! the element drop-down (a popup of the list's element rows, with a
 //! filter past [`FILTER_AFTER`] elements). Open, the bar has its commands
-//! under it (**Add**, **Insert**, **Duplicate**, **Delete**, **Delete
-//! all**, then **Open alone** and **Show bytes**) and the fields of the
+//! under it (**Add**, **Insert**, **Duplicate**, move and clipboard controls),
+//! a menu for deletion and byte inspection, and the fields of the
 //! element shown, lists and all, so the page reads top to bottom. An empty
 //! list is one line with **Add**.
 //!
@@ -11,10 +11,11 @@
 //! which commands are on is [`form::buttons`].
 use std::sync::Arc;
 
-use dear_imgui_rs::{Condition, ListClipper, TreeNodeToken, Ui};
+use dear_imgui_rs::{Condition, ListClipper, StyleColor, TreeNodeToken, Ui};
 use tags::registry::Layout;
 
 use super::{Cx, DOT, Element, FILTER_AFTER, GAP, Row, command, form, row};
+use crate::app::interact::{ClipAction, PasteTo, Payload, Source, Target, doc_drop_check};
 use crate::app::{Action, BlockOp, NavAction, TagAction};
 use crate::theme::{self, icon};
 
@@ -65,6 +66,14 @@ impl<'a> Cx<'a, '_> {
     /// items may be drawn over it.
     fn bar_node(&mut self, r: &Row, open: bool, empty: bool) -> Option<TreeNodeToken<'a>> {
         let ui = self.ui;
+        let _fill = ui.push_style_color(
+            StyleColor::Header,
+            if self.is_selected(r) {
+                theme::ACTIVE_CONTROL
+            } else {
+                theme::FLAT_BUTTON
+            },
+        );
         ui.tree_node_config(format!("blk{:x}", r.address))
             .label(&r.label)
             .opened(open, Condition::Always)
@@ -104,7 +113,12 @@ impl Cx<'_, '_> {
             let opened = self.st.settings.form.set_open(tag, &r.path, true);
             self.st.settings_changed |= moved || opened;
         }
-        let shown = self.st.settings.form.element(tag, &r.path).min(n.saturating_sub(1));
+        let shown = self
+            .st
+            .settings
+            .form
+            .element(tag, &r.path)
+            .min(n.saturating_sub(1));
         let open = n > 0 && self.st.settings.form.is_open(tag, &r.path);
         let x0 = ui.cursor_pos()[0];
         self.dot(r);
@@ -116,7 +130,10 @@ impl Cx<'_, '_> {
             ui,
             |p| {
                 matches!(p, crate::app::interact::Payload::Tag(_)).then(|| {
-                    crate::app::interact::Target::List { tag, path: r.path.clone() }
+                    crate::app::interact::Target::List {
+                        tag,
+                        path: r.path.clone(),
+                    }
                 })
             },
             |p, t| crate::app::interact::doc_drop_check(doc, p, t),
@@ -134,7 +151,9 @@ impl Cx<'_, '_> {
             self.st.settings_changed = true;
         }
         let title = ui.calc_text_size(&r.label)[0];
-        ui.same_line_with_pos((x0 + DOT + ui.frame_height() + title + 2.0 * GAP).max(crate::fields::label_col(ui)));
+        ui.same_line_with_pos(
+            (x0 + DOT + ui.frame_height() + title + 2.0 * GAP).max(crate::fields::label_col(ui)),
+        );
         if n == 0 {
             ui.align_text_to_frame_padding();
             ui.text_disabled(form::position(0, 0));
@@ -143,6 +162,18 @@ impl Cx<'_, '_> {
             let add = format!("{} Add##add", icon::PLUS);
             if command(ui, &add, b.add, "Add a blank element") {
                 self.bar_op(r, child, 0, 0, BlockOp::Add);
+            }
+            ui.same_line();
+            if command(
+                ui,
+                "Paste##paste-empty",
+                b.add,
+                "Paste compatible elements into this list",
+            ) {
+                self.paste(PasteTo::Field {
+                    tag,
+                    path: r.path.clone(),
+                });
             }
         } else {
             if let Some(i) = self.element_picker(r, &list, child, shown) {
@@ -229,14 +260,20 @@ impl Cx<'_, '_> {
                         }
                         let element = |k: u32| format!("{}[{k}]", r.path);
                         crate::ui::interact::drag_source(ui, &text_of(i), || {
-                            crate::app::interact::Payload::Element { tag, path: element(i) }
+                            crate::app::interact::Payload::Element {
+                                tag,
+                                path: element(i),
+                            }
                         });
                         if let Some(action) = crate::ui::interact::drop_target(
                             ui,
                             |p| {
-                                matches!(p, crate::app::interact::Payload::Element { .. }).then(|| {
-                                    crate::app::interact::Target::Element { tag, path: element(i) }
-                                })
+                                matches!(p, crate::app::interact::Payload::Element { .. }).then(
+                                    || crate::app::interact::Target::Element {
+                                        tag,
+                                        path: element(i),
+                                    },
+                                )
                             },
                             |p, t| crate::app::interact::doc_drop_check(doc, p, t),
                         ) {
@@ -258,9 +295,7 @@ impl Cx<'_, '_> {
         picked
     }
 
-    /// The open bar's commands, on as many lines as they need: the five
-    /// block commands on the element shown, **Open alone** (the Tags tool,
-    /// on the open map) and **Show bytes**.
+    /// The open bar's commands, wrapping when the inspector is narrow.
     fn bar_commands(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, shown: u32) {
         let ui = self.ui;
         let n = list.count;
@@ -284,24 +319,85 @@ impl Cx<'_, '_> {
                 b.duplicate,
                 BlockOp::Duplicate(shown),
             ),
-            (
-                format!("{} Delete##rm{shown}", icon::TRASH),
-                "Remove this element",
-                b.delete,
-                BlockOp::Remove(shown),
-            ),
-            (
-                "Delete all##clear".to_owned(),
-                "Remove every element of the list",
-                b.delete_all,
-                BlockOp::Clear,
-            ),
         ];
         let mut flow = Flow::new(ui);
         for (label, tip, why, op) in ops {
             flow.place(ui, &label);
             if command(ui, &label, why, tip) {
                 self.bar_op(r, child, n, shown, op);
+            }
+        }
+        // Use the same validated operation as dragging an element in the picker.
+        let tag = self.tag;
+        let element_path = |i| format!("{}[{i}]", r.path);
+        let payload = Payload::Element {
+            tag,
+            path: element_path(shown),
+        };
+        let writable = r.read_only.or_else(|| self.doc.refusal(tag));
+        for (label, to) in [
+            ("Move up", shown.checked_sub(1)),
+            ("Move down", (shown + 1 < n).then_some(shown + 1)),
+        ] {
+            flow.place(ui, label);
+            let why = writable.or(to.is_none().then_some("Already at this end of the list"));
+            if command(ui, label, why, "Move the selected element one position")
+                && let Some(to) = to
+            {
+                let target = Target::Element {
+                    tag,
+                    path: element_path(to),
+                };
+                if doc_drop_check(self.doc, &payload, &target).is_ok() {
+                    self.st.settings.form.set_element(tag, &r.path, to);
+                    self.st.settings_changed = true;
+                    self.actions.push(Action::Drop {
+                        payload: payload.clone(),
+                        target,
+                    });
+                }
+            }
+        }
+        let clipboard = "Copy / Paste##block-clipboard";
+        flow.place(ui, clipboard);
+        if command(ui, clipboard, None, "Copy elements or paste into the list") {
+            ui.open_popup("##block-clipboard-menu");
+        }
+        if let Some(_menu) = ui.begin_popup("##block-clipboard-menu") {
+            if ui.menu_item("Copy element") {
+                self.actions
+                    .push(Action::Clipboard(ClipAction::Copy(Source::Element {
+                        tag,
+                        path: element_path(shown),
+                    })));
+            }
+            if ui.menu_item("Copy block") {
+                self.actions
+                    .push(Action::Clipboard(ClipAction::Copy(Source::Field {
+                        tag,
+                        path: r.path.clone(),
+                    })));
+            }
+            if ui.menu_item_enabled_selected_no_shortcut("Paste before", false, b.insert.is_none())
+            {
+                self.paste(PasteTo::Element {
+                    tag,
+                    path: element_path(shown),
+                });
+            }
+            if ui.menu_item_enabled_selected_no_shortcut("Paste at end", false, b.add.is_none()) {
+                self.paste(PasteTo::Field {
+                    tag,
+                    path: r.path.clone(),
+                });
+            }
+            if child.fields.iter().any(|field| {
+                matches!(
+                    field.kind,
+                    tags::registry::Kind::Block(_) | tags::registry::Kind::Data
+                )
+            }) {
+                ui.text_disabled("Pasted elements start with empty nested lists and data");
             }
         }
         if self.st.open_alone {
@@ -315,16 +411,37 @@ impl Cx<'_, '_> {
                 }));
             }
         }
-        let bytes = format!("Show bytes##show-bytes{shown}");
-        flow.place(ui, &bytes);
-        if command(ui, &bytes, None, "Show this element's bytes in the Bytes lens") {
-            self.st.bytes = Some(Element {
-                tag: self.tag,
-                at: list.address + shown * child.size,
-                layout: child.clone(),
-            });
-            self.st.open_bytes.set(true);
+        let more = "More##block-actions";
+        flow.place(ui, more);
+        if command(ui, more, None, "Inspect bytes or delete elements") {
+            ui.open_popup("##block-actions-menu");
         }
+        if let Some(_menu) = ui.begin_popup("##block-actions-menu") {
+            if ui.menu_item("Show bytes") {
+                self.st.bytes = Some(Element {
+                    tag,
+                    at: list.address + shown * child.size,
+                    layout: child.clone(),
+                });
+                self.st.open_bytes.set(true);
+            }
+            ui.separator();
+            for (label, why, op) in [
+                ("Delete element", b.delete, BlockOp::Remove(shown)),
+                ("Delete all##clear", b.delete_all, BlockOp::Clear),
+            ] {
+                if ui.menu_item_enabled_selected_no_shortcut(label, false, why.is_none()) {
+                    self.bar_op(r, child, n, shown, op);
+                }
+            }
+        }
+    }
+
+    fn paste(&mut self, to: PasteTo) {
+        self.actions.push(Action::Clipboard(ClipAction::Paste {
+            to,
+            system: crate::ui::interact::system_text(self.ui),
+        }));
     }
 
     /// Run a block command from the bar of a list that has `n` elements

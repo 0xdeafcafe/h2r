@@ -1,11 +1,11 @@
 //! The tag tree (docs/apps/studio/frame.md, "Content"): every tag of the
 //! repository by path, the folders of its path as a file tree with the count
 //! of the tags under each, the tag's type a dim suffix. Only the rows of the
-//! open folders are drawn, through a list clipper. The search narrows the
-//! tree and opens the folders of its hits; the Type and Origin filters stay.
+//! open folders are drawn, through a list clipper. Searching ranks matches
+//! by name, type and path. A result can be revealed in the unfiltered tree.
 //! The Repository (no level open) draws it as the left of three columns: a
 //! click on a tag selects it, and the middle and right columns show its
-//! fields and its links. In the drawer a click selects, and Enter or a
+//! fields. In the drawer a click selects, and Enter or a
 //! double-click opens the tag from Here. The tree follows the chain: the tag
 //! in front is the one selected, its folders open.
 use std::collections::HashSet;
@@ -14,28 +14,33 @@ use dear_imgui_rs::{Key, ListClipper, MouseButton, Ui};
 use serde_json::{Value, json};
 
 use super::tag_tree::{self, Node, Tag, Tree};
+use super::{map_list::MapListUi, tags::preview};
 use crate::app::frame::NodeType;
 use crate::app::graph::Address;
 use crate::app::{Action, App};
 use crate::theme;
+use crate::viewport::Gpu;
 
 const TYPES: [(&str, &str); 9] = [
-    ("", "any"),
-    ("T", "[T] Tag data"),
-    ("M", "[M] Model"),
-    ("H", "[H] Material"),
-    ("B", "[B] Bitmap"),
-    ("S", "[S] Sound"),
-    ("A", "[A] Animation"),
-    ("F", "[F] Effect"),
-    ("U", "[U] Screen, HUD"),
+    ("", "Any type"),
+    ("T", "Tag data"),
+    ("M", "Model"),
+    ("H", "Material"),
+    ("B", "Bitmap"),
+    ("S", "Sound"),
+    ("A", "Animation"),
+    ("F", "Effect"),
+    ("U", "Screen or HUD"),
 ];
-const ORIGINS: [(&str, &str); 3] = [("", "any"), ("disc", "disc"), ("map pack", "map pack")];
+const ORIGINS: [(&str, &str); 3] = [("", "Any origin"), ("disc", "Disc"), ("map pack", "Map pack")];
 
-/// A search with more hits than this does not open every folder.
-const AUTO_OPEN_MAX: usize = 1500;
 /// Points a depth indents a row.
 const INDENT: f32 = 14.0;
+
+enum View {
+    Tree(Tree),
+    Search(Vec<Tag>),
+}
 
 #[derive(Default)]
 pub struct LibraryUi {
@@ -43,7 +48,7 @@ pub struct LibraryUi {
     ty: usize,
     origin: usize,
     /// The query the tree was read for, and the answer.
-    read: Option<(Value, Result<Tree, String>)>,
+    read: Option<(Value, Result<View, String>)>,
     /// The folders that are open, by path.
     open: HashSet<String>,
     selected: Option<String>,
@@ -51,13 +56,15 @@ pub struct LibraryUi {
     front_seen: Option<String>,
     /// A tag to scroll to once.
     reveal: Option<String>,
+    preview: preview::Visual,
 }
 
 impl LibraryUi {
     /// The addresses of the tags last read.
     pub fn shown(&self) -> Vec<String> {
         match &self.read {
-            Some((_, Ok(tree))) => tree.addresses(),
+            Some((_, Ok(View::Tree(tree)))) => tree.addresses(),
+            Some((_, Ok(View::Search(tags)))) => tags.iter().map(|t| t.address.clone()).collect(),
             _ => Vec::new(),
         }
     }
@@ -108,45 +115,118 @@ impl LibraryUi {
     }
 }
 
+/// Exact names lead, then name prefixes, then words that appear in more
+/// specific parts of the path. Kind names (e.g. "bitmap") are searchable.
+fn ranked(tags: Vec<Tag>, query: &str) -> Vec<Tag> {
+    let query = query.trim().to_ascii_lowercase().replace('/', "\\");
+    let words: Vec<_> = query.split_whitespace().collect();
+    let mut hits: Vec<_> = tags
+        .into_iter()
+        .filter_map(|tag| {
+            let path = tag.path.to_ascii_lowercase().replace('/', "\\");
+            let name = path.rsplit('\\').next().unwrap_or(&path);
+            let ty = NodeType::of_group(&tag.group).name.to_ascii_lowercase();
+            let group = tag.group.to_ascii_lowercase();
+            let mut weight = 0;
+            for &word in &words {
+                weight += if name.starts_with(word) {
+                    4
+                } else if name.contains(word) {
+                    3
+                } else if path.contains(word) {
+                    2
+                } else if ty.contains(word) || group.contains(word) {
+                    1
+                } else {
+                    return None;
+                };
+            }
+            let priority = match (name == query, path == query, name.starts_with(query.as_str())) {
+                (true, ..) => 3,
+                (_, true, _) => 2,
+                (_, _, true) => 1,
+                _ => 0,
+            };
+            Some(((priority, weight), tag))
+        })
+        .collect();
+    hits.sort_by(|(a, x), (b, y)| b.cmp(a).then_with(|| x.path.cmp(&y.path)).then_with(|| x.group.cmp(&y.group)));
+    hits.into_iter().map(|(_, tag)| tag).collect()
+}
+
 /// Draw the tree in the current window; `id` keeps the drawer's and the
 /// Repository's apart. `repo` is the Repository's column: a click on a tag
-/// shows it in the columns at once.
-pub fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, id: &str, repo: bool, _actions: &mut Vec<Action>) {
+/// shows the fields at once.
+#[allow(clippy::too_many_arguments)]
+pub fn draw(
+    ui: &Ui,
+    app: &mut App,
+    st: &mut LibraryUi,
+    id: &str,
+    repo: bool,
+    gpu: &mut Gpu<'_>,
+    pictures: &mut MapListUi,
+    _actions: &mut Vec<Action>,
+) {
     st.follow(app);
-    let query = st.query();
+    let map = if id == "map-tags" {
+        let Some(map) = app.session.is_open().then(|| crate::app::places::here_map(app)).flatten() else {
+            ui.text_disabled("Open a map to browse its tags.");
+            return;
+        };
+        app.sync_tags();
+        Some(map)
+    } else {
+        None
+    };
+    let mut query = st.query();
+    query["map"] = json!(map);
+    if map.is_some() {
+        query["world"] = json!(app.session.world_rev());
+    }
     if st.read.as_ref().is_none_or(|(q, r)| *q != query || r.is_err()) {
-        let before = st.read.as_ref().map(|(q, _)| q["text"].clone());
-        let answer = crate::api::bench::library_tags(
-            app,
-            query["text"].as_str(),
-            query["type"].as_str(),
-            query["origin"].as_str(),
-        )
-        .map(|rows| {
-            let tags: Vec<Tag> =
-                rows.into_iter().map(|r| Tag { path: r.path, group: r.group, address: r.address }).collect();
-            Tree::build(&tags)
+        let tag_type = query["type"].as_str();
+        let tags: Result<Vec<Tag>, String> = if map.is_some() {
+            if let Some(error) = &app.tags.error {
+                Err(error.clone())
+            } else {
+                Ok(app.tags.tags().iter().filter_map(|entry| {
+                    let group = tags::defs::fourcc_text(entry.group);
+                    let mark = NodeType::of_group(&group).mark;
+                    if tag_type.is_some_and(|ty| !ty.starts_with(mark)) {
+                        return None;
+                    }
+                    let key = tags::repo::TagKey::new(entry.group, &entry.name);
+                    Some(Tag { path: entry.name.clone(), group, address: Address::tag(&key).to_string() })
+                }).collect())
+            }
+        } else {
+            crate::api::bench::library_tags(app, None, tag_type, query["origin"].as_str())
+                .map(|rows| rows.into_iter().map(|r| Tag { path: r.path, group: r.group, address: r.address }).collect())
+        };
+        let answer = tags.map(|tags| {
+            match query["text"].as_str() {
+                Some(text) => View::Search(ranked(tags, text)),
+                None => View::Tree(Tree::build(&tags)),
+            }
         });
-        // A new search opens the folders of its hits; no search leaves the
-        // folders of the selected tag.
-        if before.as_ref() != Some(&query["text"]) && !(before.is_none() && query["text"].is_null()) {
-            match &answer {
-                Ok(tree) if query["text"].is_string() && tree.total <= AUTO_OPEN_MAX => st.open = tree.folders(),
-                _ => st.open.clear(),
-            }
-            if let Some(Ok(a)) = st.selected.as_deref().map(Address::parse)
-                && let Address::Tag { key, .. } = &a
-            {
-                st.open.extend(tag_tree::folders_of(&key.path));
-            }
-        }
         st.read = Some((query, answer));
     }
 
-    theme::section(ui, "CONTENT  every tag of every map");
+    if let Some(map) = &map {
+        theme::section(ui, &format!("Tags in {map}"));
+        if super::controls::picker(ui, "New tag", "new-map-tag") {
+            super::new_tag::open(app, crate::app::assets::NewTagScope::Map(map.clone()));
+        }
+    } else {
+        theme::section(ui, "Tag Repository");
+        if super::controls::picker(ui, "New tag", "new-repository-tag") {
+            super::new_tag::open(app, crate::app::assets::NewTagScope::Repository);
+        }
+    }
     ui.set_next_item_width((ui.content_region_avail()[0] - 8.0).max(120.0));
     ui.input_text(format!("##library-text-{id}"), &mut st.text)
-        .hint(format!("{} Search the path", theme::icon::SEARCH))
+        .hint(format!("{} Search tags", theme::icon::SEARCH))
         .build();
     ui.set_next_item_width(((ui.content_region_avail()[0] - 90.0) * 0.5).clamp(80.0, 150.0));
     if let Some(_c) = ui.begin_combo(format!("Type##library-type-{id}"), TYPES[st.ty].1) {
@@ -156,25 +236,73 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, id: &str, repo: bool, _a
             }
         }
     }
-    ui.same_line();
-    ui.set_next_item_width(((ui.content_region_avail()[0] - 70.0).max(60.0)).min(110.0));
-    if let Some(_c) = ui.begin_combo(format!("Origin##library-origin-{id}"), ORIGINS[st.origin].1) {
-        for (i, (_, label)) in ORIGINS.iter().enumerate() {
-            if ui.selectable_config(*label).selected(st.origin == i).build() {
-                st.origin = i;
+    if map.is_none() {
+        ui.same_line();
+        ui.set_next_item_width(((ui.content_region_avail()[0] - 70.0).max(60.0)).min(110.0));
+        if let Some(_c) = ui.begin_combo(format!("Origin##library-origin-{id}"), ORIGINS[st.origin].1) {
+            for (i, (_, label)) in ORIGINS.iter().enumerate() {
+                if ui.selectable_config(*label).selected(st.origin == i).build() {
+                    st.origin = i;
+                }
             }
         }
     }
     let Some((_, answer)) = &st.read else {
         return;
     };
-    let tree = match answer {
-        Ok(t) => t.clone(),
+    let view = match answer {
+        Ok(view) => view,
         Err(e) => {
-            ui.text_disabled(format!("The tree reads the Index: {e}"));
+            ui.text_disabled(format!("Tags are unavailable. {e}"));
             return;
         }
     };
+    if let View::Search(tags) = view {
+        let selected = st.selected.as_ref().filter(|address| tags.iter().any(|tag| tag.address == **address));
+        ui.text_disabled(format!("{} results", tags.len()));
+        ui.same_line();
+        if let Some(address) = selected
+            && ui.small_button("Reveal in tree")
+            && let Ok(address) = Address::parse(address)
+        {
+            st.text.clear();
+            st.select(&address);
+            return;
+        }
+        let mut picked = None;
+        let mut open_tag = None;
+        let footer = ui.frame_height_with_spacing();
+        theme::panel_body_above(ui, &format!("##library-results-{id}"), footer, || {
+            for i in ListClipper::new(tags.len()).begin(ui).iter() {
+                let tag = &tags[i];
+                let kind = NodeType::of_group(&tag.group);
+                let name = tag.path.rsplit(['\\', '/']).next().unwrap_or(&tag.path);
+                let label = format!("{name}  ·  {} ({})\n{}###library-result-{}", kind.name, tag.group, tag.path, tag.address);
+                let _id = ui.push_id(tag.address.as_str());
+                if ui.selectable_config(&label).selected(selected == Some(&tag.address)).allow_double_click(true).build() {
+                    picked = Some(tag.address.clone());
+                    if ui.is_mouse_double_clicked(MouseButton::Left) {
+                        open_tag = Some(tag.address.clone());
+                    }
+                }
+                row_peek(ui, app, &mut st.preview, &tag.address, gpu, pictures);
+            }
+        });
+        if ui.is_window_focused() && !ui.io().want_text_input() && ui.is_key_pressed(Key::Enter) {
+            open_tag = open_tag.or_else(|| selected.cloned()).or_else(|| tags.first().map(|t| t.address.clone()));
+        }
+        if let Some(address) = open_tag {
+            st.selected = Some(address.clone());
+            open_fields(app, &address, map.as_deref());
+        } else if let Some(address) = picked {
+            st.selected = Some(address.clone());
+            if repo {
+                open_fields(app, &address, map.as_deref());
+            }
+        }
+        return;
+    }
+    let View::Tree(tree) = view else { return };
     ui.text_disabled(format!("{} tags", tree.total));
 
     let rows = tree.rows(&st.open);
@@ -230,13 +358,7 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, id: &str, repo: bool, _a
                     if hint.is_empty() || hint != t.mark.to_string() {
                         list.add_text([x0 + ui.calc_text_size(name)[0] + 6.0, y], theme::DIM, group);
                     }
-                    if ui.is_item_hovered() {
-                        if let Ok(a) = Address::parse(address) {
-                            app.frame.hovered = Some(a);
-                        }
-                        ui.set_item_tooltip(address.strip_prefix("tag:").unwrap_or(address));
-                    }
-                    let _ = max;
+                    row_peek(ui, app, &mut st.preview, address, gpu, pictures);
                 }
             }
         }
@@ -249,12 +371,8 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, id: &str, repo: bool, _a
     if let Some(address) = picked {
         st.selected = Some(address.clone());
         // On the Repository a click shows the tag in the columns at once.
-        if repo && let Ok(a) = Address::parse(&address) {
-            st.front_seen = Some(address);
-            app.frame.chain.restore(None);
-            // Its fields in the middle column; a type's preview is its lens.
-            let lens = if NodeType::of(&a) == NodeType::TAG { "primary" } else { "fields" };
-            super::frame::hop_lens(app, a, lens);
+        if repo && open_tag.is_none() {
+            open_fields(app, &address, map.as_deref());
         }
     }
     ui.text_disabled(if repo {
@@ -262,12 +380,57 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, id: &str, repo: bool, _a
     } else {
         "Enter opens   Space peeks   P place   B bring: P and B come with take"
     });
-    if !repo && ui.is_window_focused() && !ui.io().want_text_input() && ui.is_key_pressed(Key::Enter) {
+    if ui.is_window_focused() && !ui.io().want_text_input() && ui.is_key_pressed(Key::Enter) {
         open_tag = open_tag.or_else(|| st.selected.clone());
     }
-    if let Some(a) = open_tag.and_then(|s| Address::parse(&s).ok()) {
-        // A row opens from Here: the chain starts again at it.
-        app.frame.chain.restore(None);
-        super::frame::hop(app, a);
+    if let Some(address) = open_tag {
+        open_fields(app, &address, map.as_deref());
+    }
+}
+
+fn row_peek(ui: &Ui, app: &mut App, visual: &mut preview::Visual, raw: &str, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
+    if !ui.is_item_hovered() {
+        return;
+    }
+    let Ok(a) = Address::parse(raw) else { return };
+    app.frame.hovered = Some(a.clone());
+    if !ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::DELAY_NORMAL) {
+        return;
+    }
+    if let Address::Tag { key, .. } = a
+        && let Some(_tip) = ui.begin_tooltip()
+    {
+        ui.text(&key.path);
+        visual.draw(ui, app, &key, gpu, pictures, "library-hover", 160.0);
+    }
+}
+
+fn open_fields(app: &mut App, address: &str, map: Option<&str>) {
+    let Ok(address) = Address::parse(address) else { return };
+    use crate::app::frame::Scope;
+    let scope = map.map_or(Scope::Everywhere, |map| Scope::Level(map.to_owned()));
+    app.frame.chain.restore(None);
+    app.frame.chain.hop(crate::app::frame::Link {
+        address,
+        lens: "fields".into(),
+        selection: None,
+        scope,
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bitmap(path: &str) -> Tag {
+        Tag { path: path.into(), group: "bitm".into(), address: format!("tag:bitm:{path}") }
+    }
+
+    #[test]
+    fn rank_favors_name_and_finds_words_in_different_path_segments() {
+        let tags = vec![bitmap("smoke/warthog/icon"), bitmap("warthog/smoke_trail"), bitmap("FX/Smoke")];
+        let names = |tags: Vec<Tag>| tags.into_iter().map(|tag| tag.path).collect::<Vec<_>>();
+        assert_eq!(names(ranked(tags.clone(), "smoke")), ["FX/Smoke", "warthog/smoke_trail", "smoke/warthog/icon"]);
+        assert_eq!(names(ranked(tags, "smoke warthog bitmap")), ["warthog/smoke_trail", "smoke/warthog/icon"]);
     }
 }

@@ -19,6 +19,11 @@ camera points it flies between. One rule holds: Studio never guesses a time.
 A wait it cannot count is shown as open, and every tick after it as a lower
 bound.
 
+**Go to → New cinematic** opens a source draft with its timeline before
+a scenario is chosen. Drafts are stored in the Studio data directory. Open a
+scenario and use **Compile into** to install the script in the open editor
+map. Its cues then appear in that scenario's Cinematics view.
+
 ## How it works
 
 ```mermaid

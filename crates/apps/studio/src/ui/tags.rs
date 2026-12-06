@@ -1,14 +1,18 @@
 //! The Tags tool's field and resource windows (the Bench's Fields and Bytes
 //! lenses and the inspector's About this tag). Actions go through the same navigation
 //! and editing commands as the scene inspector.
-use std::path::PathBuf;
+use std::{collections::HashMap, path::PathBuf};
 
 use dear_imgui_rs::{ListClipper, Ui};
 use editor_core::tag_bundle;
 use map::{FourCC, TagId};
+use serde_json::Value;
+use tags::repo::TagKey;
 
 use crate::app::tag_bundle::{ExportOptions, ImportOptions};
 use crate::app::tag_doc::{Access, TagDoc, TagEntry};
+use crate::app::frame::{Link, Scope};
+use crate::app::graph::Address;
 use crate::app::tag_tree;
 use crate::app::disc::DiscAction;
 use crate::app::{Action, App, NavAction, TagAction, tag_api};
@@ -24,6 +28,8 @@ use crate::viewport::Gpu;
 
 #[path = "disc.rs"]
 mod disc;
+#[path = "tag_preview.rs"]
+pub(super) mod preview;
 
 /// Resources the inspector lists at most.
 const RESOURCES_SHOWN: usize = 200;
@@ -35,8 +41,7 @@ pub struct TagsUi {
     pub panel: PanelState,
     /// The navigation's field last focused in the panel.
     focus: Option<(String, TagId, String)>,
-    /// The header's lines drawn last frame, without icons (`tag.view`'s
-    /// `header`, for tests).
+    /// The header facts from the last frame (`tag.view`'s `header`).
     pub header: Vec<String>,
     /// Export the tags the selected one references too.
     pub export_dependencies: bool,
@@ -45,6 +50,80 @@ pub struct TagsUi {
     /// The Shader tab's state: the preview shape, its picture and the
     /// bitmap picker (docs/apps/studio/rich-editors.md, "Shaders").
     pub shader: fields::shader::ShaderUi,
+    visual: preview::Visual,
+    sound: preview::Sound,
+    links: Option<(Address, Option<Value>)>,
+    scopes: HashMap<(TagKey, String), Scope>,
+    opening_for_edit: Option<EditScope>,
+}
+
+struct EditScope {
+    key: TagKey,
+    package: String,
+    map: String,
+    scope: Scope,
+}
+
+impl TagsUi {
+    pub(super) fn needs_edit_scope(&self, app: &mut App, key: &TagKey) -> bool {
+        let text = ::workspace::edits::key_text(key);
+        let tags = app.shown_tags();
+        let writable = tag_api::find_tag(tags, &text)
+            .and_then(|id| tags.tag(id))
+            .is_some_and(|tag| tag.access == Access::Edit);
+        if !writable {
+            return false;
+        }
+        let address = Address::tag(key);
+        let package = app.patch_package(None);
+        let scope = self.scopes.get(&(key.clone(), package)).filter(|scope| {
+            matches!(scope, Scope::Everywhere)
+                || matches!(scope, Scope::Level(map) if app.loaded_map() == Some(map.as_str()))
+        });
+        if let Some(scope) = scope {
+            if let Some(link) = app.frame.chain.cursor.and_then(|i| app.frame.chain.links.get_mut(i))
+                && link.address == address
+            {
+                link.scope = scope.clone();
+            }
+            return false;
+        }
+        !app.index().ok().and_then(|index| index.reach(&address))
+            .is_some_and(|maps| maps.len() == 1)
+    }
+
+    /// An edit from a read-only browse opens a writable source through
+    /// the normal document flow. Install its explicit scope once it opens.
+    pub(super) fn follow_edit_scope(&mut self, app: &mut App) {
+        let Some(edit) = self.opening_for_edit.take() else { return };
+        let text = ::workspace::edits::key_text(&edit.key);
+        if app.pending().is_some_and(|action| {
+            matches!(action, Action::OpenFields { asset, .. } if asset == &format!("tag:{text}"))
+        }) {
+            self.opening_for_edit = Some(edit);
+            return;
+        }
+        let ready = app.loaded_map() == Some(edit.map.as_str())
+            && app.browsing().is_none()
+            && tag_api::find_tag(app.shown_tags(), &text).is_some_and(|id| {
+                app.shown_tags().selected == Some(id)
+                    && app.shown_tags().tag(id).is_some_and(|t| t.access == Access::Edit)
+            });
+        if ready {
+            self.confirm_scope(app, edit);
+        }
+    }
+
+    fn confirm_scope(&mut self, app: &mut App, edit: EditScope) {
+        let address = Address::tag(&edit.key);
+        app.frame.chain.hop(Link {
+            address,
+            lens: "fields".into(),
+            selection: None,
+            scope: edit.scope.clone(),
+        });
+        self.scopes.insert((edit.key, edit.package), edit.scope);
+    }
 }
 
 fn group_text(g: FourCC) -> String {
@@ -79,44 +158,36 @@ pub fn fields(
         }
         return;
     };
-    let Some(t) = doc.tag(id) else { return };
-    let lines = header_top(app, t);
-    st.header = lines.iter().map(|l| l.text.clone()).collect();
-    for line in lines {
-        let text = match line.icon {
-            Some(glyph) => format!("{glyph} {}", line.text),
-            None => line.text,
-        };
-        match line.tone {
-            Tone::Title => {
-                let f = ui.push_font(fonts.title);
-                ui.text(text);
-                f.pop();
-                ui.same_line();
-                disc::chip(ui, &crate::app::kinds::group_id(t.group));
-            }
-            Tone::Note => ui.text_disabled(text),
-            Tone::Warn => {
-                // A long notice wraps at the Inspector's edge.
-                let _warn = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::WARN);
-                ui.text_wrapped(text);
-            }
-        }
+    let Some(t) = doc.tag(id).cloned() else { return };
+    let heading = TagHeader::new(app, &t);
+    st.header = heading.probe_lines();
+    heading.draw(ui, fonts);
+    ui.spacing();
+    let key = TagKey::new(t.group, &t.name);
+    let address = Address::tag(&key);
+    st.visual.draw(ui, app, &key, gpu, pictures, "tag-form", 300.0);
+    if matches!(&t.group.0, b"snd!" | b"lsnd") {
+        st.sound.draw(ui, app, id, t.group.0 == *b"lsnd");
     }
+    let scope_ready = edit_scope(ui, app, st, &key, &t.access, actions);
     let pinned = app.tag_is_favourite(id);
     let pin_label = if pinned { "Remove favourite" } else { "Add favourite" };
-    if ui.small_button(pin_label) {
-        actions.push(Action::Disc(DiscAction::Favourite { tag: id, on: !pinned }));
-    }
-    st.browser.about(ui, app, id, actions);
-    ui.label_text("Payload", format!("{} bytes", t.size));
-    if let Some(map) = app.shown_map_name().or_else(|| app.session.map_name()) {
-        ui.label_text("Reading from", map);
-        if app.browsing().is_none() {
-            let package = app.patch_package(None);
-            ui.text_wrapped(format!("Field edits go to {package} as patches for {map}: the Patches list rescopes them."));
+    if let Some(label) = dedicated_label(t.group) {
+        let style = ui.clone_style();
+        let width = ui.calc_text_size(label)[0]
+            + ui.calc_text_size(pin_label)[0]
+            + 4.0 * style.frame_padding()[0]
+            + style.item_spacing()[0];
+        let fits = width <= ui.content_region_avail()[0];
+        dedicated_editor(ui, app, &address, label, scope_ready, actions);
+        if fits {
+            ui.same_line();
         }
     }
+    if ui.button(pin_label) {
+        actions.push(Action::Disc(DiscAction::Favourite { tag: id, on: !pinned }));
+    }
+    ui.spacing();
     if let Some(_history) = ui.tree_node("History") {
         let set = crate::app::assets::read_set(&app.data_root());
         let rows = if t.name.starts_with('#') {
@@ -139,10 +210,201 @@ pub fn fields(
         ui.set_next_item_open(true);
     }
     if let Some(_data) = ui.tree_node_config("Tag data").default_open(true).push() {
+        // A browse already uses the field panel's own read-only controls.
+        let _scope = ui.begin_disabled_with_cond(t.access == Access::Edit && !scope_ready);
         tag_fields(ui, app, st, dialogs, gpu, pictures, actions);
     }
+    ui.spacing();
+    tag_links(ui, app, st, &address, actions);
     if let Some(_resources) = ui.tree_node("Resources") {
         resource_list(ui, app.shown_tags(), id);
+    }
+    if let Some(_details) = ui.tree_node("Tag details") {
+        heading.draw_details(
+            ui,
+            t.size,
+            app.shown_map_name().or_else(|| app.session.map_name()),
+        );
+        st.browser.about(ui, app, id, actions);
+    }
+}
+
+fn dedicated_label(group: FourCC) -> Option<&'static str> {
+    Some(match &group.0 {
+        b"scnr" => "Open scenario",
+        b"snd!" => "Open Sound editor",
+        b"bitm" => "Open Bitmap editor",
+        b"jmad" => "Open Animation editor",
+        b"nhdt" => "Open HUD editor",
+        b"wgit" => "Open Screen editor",
+        _ => return None,
+    })
+}
+
+fn dedicated_editor(
+    ui: &Ui,
+    app: &mut App,
+    address: &Address,
+    label: &str,
+    enabled: bool,
+    actions: &mut Vec<Action>,
+) {
+    let _off = ui.begin_disabled_with_cond(!enabled);
+    if !ui.button(label) {
+        return;
+    }
+    if matches!(address, Address::Tag { key, .. } if key.group.0 == *b"scnr")
+        && let Some(map) = app.browsing()
+    {
+        actions.push(Action::SelectMap(map.into()));
+    } else if let Some(link) = app.frame.chain.cursor.and_then(|i| app.frame.chain.links.get_mut(i))
+        && link.address == *address
+    {
+        link.lens = "primary".into();
+    }
+}
+
+fn edit_scope(
+    ui: &Ui,
+    app: &mut App,
+    st: &mut TagsUi,
+    key: &TagKey,
+    access: &Access,
+    actions: &mut Vec<Action>,
+) -> bool {
+    if key.group.0 == *b"scnr" || (*access != Access::Edit && app.browsing().is_none()) {
+        return true;
+    }
+    let address = Address::tag(key);
+    let package = app.patch_package(None);
+    let loaded = app.loaded_map().map(str::to_owned);
+    let mut maps = app.index().ok().and_then(|ix| ix.reach(&address)).unwrap_or_default();
+    let total = maps.len();
+    maps.retain(|name| !crate::app::tag_browse::opens_as_tags(name));
+    if maps.is_empty() {
+        let Some(map) = loaded.filter(|_| *access == Access::Edit) else { return false };
+        let scope = Scope::Level(map.clone());
+        if st.scopes.get(&(key.clone(), package.clone())) == Some(&scope) {
+            if let Some(link) = app.frame.chain.cursor.and_then(|i| app.frame.chain.links.get_mut(i))
+                && link.address == address
+            {
+                link.scope = scope;
+            }
+            return true;
+        }
+        ui.text_disabled("Map usage is unavailable");
+        if ui.button(format!("Edit only {map}")) {
+            st.confirm_scope(app, EditScope { key: key.clone(), package, map, scope });
+            return true;
+        }
+        return false;
+    }
+    let current = loaded.as_ref().filter(|name| maps.contains(name));
+    let home = current.or_else(|| maps.first());
+    let Some(home) = home else { return true };
+    let writable = *access == Access::Edit;
+    let approved = st.scopes.get(&(key.clone(), package.clone())).cloned().filter(|scope| {
+        matches!(scope, Scope::Everywhere) || matches!(scope, Scope::Level(map) if current == Some(map))
+    });
+    if writable && let Some(scope) = &approved
+        && let Some(link) = app.frame.chain.cursor.and_then(|i| app.frame.chain.links.get_mut(i))
+        && link.address == address
+    {
+        link.scope = scope.clone();
+    }
+    let ready = writable && (total <= 1 || approved.is_some());
+    let label = match (&approved, writable, total) {
+        (Some(Scope::Everywhere), true, _) => format!("Edit scope · all {total} maps"),
+        (Some(Scope::Level(map)), true, _) => format!("Edit scope · {map}"),
+        (_, true, 1) => format!("Edit scope · {home}"),
+        (_, true, _) => "Choose edit scope".to_owned(),
+        _ => "Edit in package".to_owned(),
+    };
+    let package_label = format!("Package {package}");
+    let style = ui.clone_style();
+    let available = ui.content_region_avail()[0];
+    let scope_width =
+        ui.calc_text_size(&label)[0] + ui.frame_height() + 2.0 * style.frame_padding()[0];
+    ui.set_next_item_width(scope_width.min(available).max(1.0));
+    let mut choice = None;
+    if let Some(_menu) = ui.begin_combo("##tag-edit-scope", label) {
+        if total > 1 && ui.selectable_config(format!("All {total} maps that use this tag")).build() {
+            choice = Some((home.clone(), Scope::Everywhere));
+        }
+        for map in maps {
+            if ui.selectable_config(format!("Only {map}")).build() {
+                choice = Some((map.clone(), Scope::Level(map)));
+            }
+        }
+    }
+    if scope_width + style.item_spacing()[0] + ui.calc_text_size(&package_label)[0] <= available {
+        ui.same_line();
+        ui.align_text_to_frame_padding();
+    }
+    ui.text_disabled(package_label);
+    if let Some((map, scope)) = choice {
+        let edit = EditScope { key: key.clone(), package, map: map.clone(), scope };
+        if writable && loaded.as_deref() == Some(map.as_str()) {
+            st.confirm_scope(app, edit);
+            return true;
+        }
+        st.opening_for_edit = Some(edit);
+        actions.push(Action::OpenFields {
+            asset: address.to_string(),
+            map: Some(map),
+        });
+    }
+    ready
+}
+
+fn tag_links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, actions: &mut Vec<Action>) {
+    if st.links.as_ref().is_none_or(|(at, column)| at != address || column.is_none()) {
+        st.links = Some((address.clone(), crate::api::bench::links_up_to(app, address, 200)));
+    }
+    let Some(groups) = st.links.as_ref().and_then(|(_, data)| data.as_ref())
+        .and_then(|data| data["groups"].as_array())
+    else {
+        ui.text_disabled("References are available when the tag index is ready");
+        return;
+    };
+    let mut open = None;
+    for (heading, edges) in [
+        ("References", &["uses", "holds"][..]),
+        ("Where used", &["used by", "held by", "in maps", "placed as"][..]),
+    ] {
+        let groups: Vec<_> = groups.iter().filter(|g| g["edge"].as_str().is_some_and(|edge| edges.contains(&edge))).collect();
+        let maps: u64 = groups.iter().filter(|g| g["edge"] == "in maps").filter_map(|g| g["count"].as_u64()).sum();
+        let total: u64 = groups.iter().filter_map(|g| g["count"].as_u64()).sum();
+        let count = if maps > 0 { format!("{maps} maps") } else { total.to_string() };
+        if let Some(_section) = ui.tree_node(format!("{heading}  {count}###{heading}")) {
+            for group in groups {
+                let edge = match group["edge"].as_str().unwrap_or_default() {
+                    "in maps" => "Maps",
+                    "placed as" => "Placements",
+                    "uses" => "Tags",
+                    "used by" => "Tags using this",
+                    "holds" => "Resources",
+                    _ => "Held by",
+                };
+                ui.text_disabled(format!("{edge}  {}", group["count"]));
+                for item in group["items"].as_array().into_iter().flatten() {
+                    let Some(target) = item["address"].as_str().and_then(|s| Address::parse(s).ok()) else { continue };
+                    let name = crate::app::frame::short_name(&target);
+                    let row_id = format!("{edge}-{target}");
+                    let _id = ui.push_id(row_id.as_str());
+                    if ui.selectable_config(name).build() {
+                        open = Some(target.clone());
+                    }
+                    ui.set_item_tooltip(target.to_string());
+                }
+            }
+        }
+    }
+    match open {
+        Some(Address::Map(map)) => actions.push(Action::SelectMap(map)),
+        Some(target @ Address::Tag { .. }) => super::frame::hop_lens(app, target, "fields"),
+        Some(target) => super::frame::hop(app, target),
+        None => {}
     }
 }
 
@@ -412,70 +674,124 @@ fn crumbs(
     }
 }
 
-/// How a header line is drawn.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Tone {
-    Title,
-    Note,
-    Warn,
+struct TagHeader<'a> {
+    name: String,
+    kind: String,
+    group: FourCC,
+    path: Option<&'a str>,
+    unsaved: Option<String>,
+    browsed: Option<String>,
+    bsp: Option<String>,
+    shared: Option<String>,
+    link: Option<fields::Link>,
+    access: &'a Access,
 }
 
-pub(crate) struct HeaderLine {
-    pub tone: Tone,
-    pub icon: Option<&'static str>,
-    pub text: String,
-}
-
-/// The header's lines over the selected tag's fields, before the export
-/// bar: its kind and name, its path with the unsaved count, where it is
-/// browsed, its BSP, its shared-map note, how changes reach a game (for a
-/// tag edited here) and why it is read-only. No datum or address: those
-/// are under Developer details.
-pub(crate) fn header_top(app: &App, t: &TagEntry) -> Vec<HeaderLine> {
-    let doc = app.shown_tags();
-    let line = |tone, glyph, text| HeaderLine {
-        tone,
-        icon: glyph,
-        text,
-    };
-    let name = tag_api::display_name(doc, t.id);
-    let path_label = if tag_api::path_leaf(&t.name).is_some() { &t.name } else { &name };
-    let path = match fields::row::unsaved_words(fields::row::unsaved(doc, t.id)) {
-        Some(n) => format!("{path_label} · {n}"),
-        None => path_label.clone(),
-    };
-    let mut out = vec![
-        line(Tone::Title, None, format!("{}  {name}", fields::row::kind_words(doc, t.group))),
-        line(Tone::Note, None, path),
-    ];
-    if let Some(m) = app.browsing() {
-        out.push(line(
-            Tone::Note,
-            Some(icon::DISC),
-            format!("in {m}, browsed read-only"),
-        ));
-    }
-    if let Some(bsp) = tag_tree::bsp_label(t) {
-        out.push(line(Tone::Note, None, bsp));
-    }
-    if let Some(note) = app.tag_shared_note(t.id) {
-        out.push(line(Tone::Note, Some(icon::LAYERS), note));
-    }
-    if app.browsing().is_none() && t.access == Access::Edit {
-        for text in link_lines(fields::Link::of(app)) {
-            out.push(line(Tone::Note, None, text.to_string()));
+impl<'a> TagHeader<'a> {
+    fn new(app: &App, tag: &'a TagEntry) -> Self {
+        let doc = app.shown_tags();
+        Self {
+            name: tag_api::display_name(doc, tag.id),
+            kind: fields::row::kind_words(doc, tag.group),
+            group: tag.group,
+            path: tag_api::path_leaf(&tag.name).map(|_| tag.name.as_str()),
+            unsaved: fields::row::unsaved_words(fields::row::unsaved(doc, tag.id)),
+            browsed: app.browsing().map(str::to_owned),
+            bsp: tag_tree::bsp_label(tag),
+            shared: app.tag_shared_note(tag.id),
+            link: (app.browsing().is_none() && tag.access == Access::Edit)
+                .then(|| fields::Link::of(app)),
+            access: &tag.access,
         }
     }
-    match &t.access {
-        Access::Edit => {}
-        Access::Read(why) => out.push(line(
-            Tone::Warn,
-            Some(icon::ALERT),
-            format!("Read-only: {why}."),
-        )),
-        Access::None(why) => out.push(line(Tone::Warn, Some(icon::ALERT), format!("{why}."))),
+
+    fn draw(&self, ui: &Ui, fonts: &Fonts) {
+        {
+            let _title = ui.push_font(fonts.title);
+            ui.text_wrapped(&self.name);
+        }
+        let kind = if self.kind == group_text(self.group) {
+            tag_api::path_name("", self.group)
+        } else {
+            self.kind.clone()
+        };
+        let folder = self
+            .path
+            .and_then(|path| path.rsplit_once(['/', '\\']).map(|(folder, _)| folder));
+        let metadata = [
+            Some(kind.as_str()),
+            folder,
+            self.browsed.as_deref(),
+            self.bsp.as_deref(),
+            self.unsaved.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ");
+        {
+            let _caption = ui.push_font(fonts.caption);
+            let _muted = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM);
+            ui.text_wrapped(metadata);
+        }
+        if let Some(path) = self.path {
+            ui.set_item_tooltip(path);
+        }
+        match self.access {
+            Access::Read(why) | Access::None(why) => {
+                let _warn = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::WARN);
+                if matches!(self.access, Access::Read(_)) {
+                    ui.text_wrapped(format!("Read-only · {why}"));
+                } else {
+                    ui.text_wrapped(*why);
+                }
+            }
+            Access::Edit => match self.link {
+                Some(fields::Link::Viewing) => ui.text_disabled("Changes queued in Patches"),
+                Some(fields::Link::Editing) => ui.text_disabled("Changes sent to the game"),
+                _ => {}
+            },
+        }
     }
-    out
+
+    fn draw_details(&self, ui: &Ui, size: u32, map: Option<&str>) {
+        ui.text_disabled(match map {
+            Some(map) => format!("{size} bytes · Reading from {map}"),
+            None => format!("{size} bytes"),
+        });
+        if let Some(shared) = &self.shared {
+            ui.text_wrapped(shared);
+        }
+        if let Some(link) = self.link {
+            for line in link_lines(link) {
+                ui.text_wrapped(line);
+            }
+        }
+    }
+
+    /// Keep the established `tag.view` facts and order independent of the layout.
+    fn probe_lines(&self) -> Vec<String> {
+        let path = self.path.unwrap_or(&self.name);
+        let mut lines = vec![
+            format!("{}  {}", self.kind, self.name),
+            self.unsaved
+                .as_ref()
+                .map_or_else(|| path.to_owned(), |edits| format!("{path} · {edits}")),
+        ];
+        if let Some(map) = &self.browsed {
+            lines.push(format!("in {map}, browsed read-only"));
+        }
+        lines.extend(self.bsp.iter().chain(&self.shared).cloned());
+        if let Some(link) = self.link {
+            lines.extend(link_lines(link).iter().map(|line| (*line).to_owned()));
+        }
+        match self.access {
+            Access::Edit => {}
+            Access::Read(why) => lines.push(format!("Read-only: {why}.")),
+            Access::None(why) => lines.push(format!("{why}.")),
+        }
+        lines
+    }
 }
 
 /// How a change reaches the game, by the game link: saved with the map,
@@ -506,13 +822,13 @@ pub(crate) fn coverage(doc: &TagDoc, id: TagId) -> Option<String> {
     ))
 }
 
-/// The header's lines as drawn, without icons, for `tag.view`.
+/// The header's facts for `tag.view`.
 pub(crate) fn header(app: &App, id: TagId) -> Vec<String> {
     let doc = app.shown_tags();
     let Some(t) = doc.tag(id) else {
         return Vec::new();
     };
-    header_top(app, t).into_iter().map(|l| l.text).collect()
+    TagHeader::new(app, t).probe_lines()
 }
 
 /// Export the tag (with what it references, with its resources) and

@@ -31,7 +31,8 @@ const USAGE: &str = "usage:
            [--live-tunnel-url https://HOST]] [--no-tunnel-setup]]
           [--icons auto|xbox|xbox360|playstation|keyboard|remote]
           [--level MAP [--difficulty easy|normal|heroic|legendary] [--game-variant FILE]] [--set KEY=VALUE]...
-          [--editor [--window] [--editor-size WxH] [--editor-hold] [--bots N [--bot-difficulty easy|normal|heroic|legendary|mixed]] [--forge [--map-variant FILE]]]
+          [--editor [--window] [--editor-size WxH] [--editor-hold] [--editor-walkthrough]
+           [--bots N [--bot-difficulty easy|normal|heroic|legendary|mixed]] [--forge [--map-variant FILE]]]
   h2 play --follow [--repo PATH] [--branch B] [--remote R] [--no-fetch] [--poll SECS]
           [--fresh-data] [--cache DIR] <the arguments above>
   h2 play --watch [--repo PATH] [--quiet MS] [--profile PROFILE] [--fresh-data] [--cache DIR] <the arguments above>
@@ -93,7 +94,9 @@ variable would: it wins over the variable and the file and locks its row
 --level, has no window unless --window is given (--editor-size WxH sets the
 hidden window's size, so the picture the tool reads is that size; --editor-hold pauses
 the game as soon as the level is loaded, for the tool to resume), and is a local game with no
-Live, film or --input-timeline (docs/apps/studio/game-view.md). --level MAP (or
+Live, film or --input-timeline. --editor-walkthrough keeps mission scripts running on a
+campaign level while suppressing AI placement, AI updates and cutscene presentation.
+--level MAP (or
 H2_LEVEL) starts that level instead of the main menu. A retail campaign level
 (03a_oldmombasa) uses the last saved local profile, the first saved profile,
 or a new Player profile, and starts at --difficulty (or H2_DIFFICULTY; normal
@@ -633,6 +636,7 @@ pub(crate) fn run_with_theater(
     let mut window_flag = false;
     let mut editor_size: Option<(u32, u32)> = None;
     let mut editor_hold = false;
+    let mut editor_walkthrough = false;
     let mut config = app::AppConfig {
         // boot's DirectSound output owns the device; the shell's own
         // AudioOut would open it a second time (its discard renderer only
@@ -727,6 +731,7 @@ pub(crate) fn run_with_theater(
             "--map-variant" => map_variant = Some(PathBuf::from(val()?)),
             "--window" => window_flag = true,
             "--editor-hold" => editor_hold = true,
+            "--editor-walkthrough" => editor_walkthrough = true,
             "--editor-size" => editor_size = Some(editor::size(&val()?)?),
             "--level" => level_flag = Some(val()?),
             "--game-variant" => game_variant = Some(PathBuf::from(val()?)),
@@ -787,6 +792,7 @@ pub(crate) fn run_with_theater(
         forge: forge_flag,
         map_variant: map_variant.is_some(),
         hold: editor_hold,
+        walkthrough: editor_walkthrough,
     })?;
     let editor_bots = editor::bots(
         editor.is_some(),
@@ -881,6 +887,11 @@ pub(crate) fn run_with_theater(
         Some((name, difficulty)) => Some(boot::level_boot::resolve_in(&disc, Some(&data), &name, difficulty)?),
         None => None,
     };
+    if editor.is_some_and(|mode| mode.walkthrough) {
+        let req = level.as_ref().context("--editor-walkthrough needs --level")?;
+        editor::walkthrough_level(req.kind)?;
+        boot::level_boot::set_editor_walkthrough()?;
+    }
     if let Some(path) = game_variant {
         let req = level.as_mut().context("--game-variant needs --level")?;
         let text = std::fs::read_to_string(&path)

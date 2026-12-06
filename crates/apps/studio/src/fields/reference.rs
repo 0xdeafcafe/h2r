@@ -1,8 +1,7 @@
 //! A tag reference's row (docs/apps/studio/editor-tags.md, "The form"): the
-//! referenced tag's kind chip and name, then **>** and **...**. **...** holds
-//! Pick, which opens the
-//! pick dialog ([`super::picker`]) on every tag of the allowed kinds;
-//! **Open** shows the referenced tag; **Import...** replaces the
+//! referenced tag's name and kind, followed by **Open tag** and
+//! **Choose tag...**. The pick dialog ([`super::picker`]) lists tags of
+//! the allowed kinds. **More** holds **Import...**, which replaces the
 //! referenced tag with a bundle's (the Tags tool only, where a file dialog
 //! can open); **Clear** sets the reference to no tag, keeping its kind.
 //!
@@ -15,8 +14,13 @@ use tags::registry::Kind;
 
 use super::{Cx, Row, command, picker, reference_action, row};
 use crate::app::tag_bundle::ImportOptions;
-use crate::theme;
 use crate::app::{Action, TagAction, TagDoc, TagWrite, tag_api};
+use crate::theme;
+use crate::ui::controls::fit_text;
+
+const OPEN: &str = "Open tag";
+const CHOOSE: &str = "Choose tag...";
+const MORE: &str = "More";
 
 /// Why Open, Import and Clear are off on a reference to no tag.
 pub const NO_TAG: &str = "The reference names no tag.";
@@ -29,7 +33,7 @@ pub const NO_DIALOG: &str = "Import a bundle over the tag from the Tags tool, or
 /// is on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Buttons {
-    /// **...**: the pick dialog.
+    /// **Choose tag...** opens the pick dialog.
     pub pick: Option<&'static str>,
     pub open: Option<&'static str>,
     pub import: Option<&'static str>,
@@ -140,57 +144,54 @@ pub fn row_json(doc: &TagDoc, tag: TagId, path: &str) -> Result<Value, String> {
     }))
 }
 
-/// `text` cut at the end to fit `room` points, with ".." for what was cut.
-fn fit(ui: &dear_imgui_rs::Ui, text: &str, room: f32) -> String {
-    if ui.calc_text_size(text)[0] <= room {
-        return text.to_owned();
-    }
-    let mut cut: String = text.to_owned();
-    while !cut.is_empty() && ui.calc_text_size(format!("{cut}.."))[0] > room {
-        cut.pop();
-    }
-    format!("{cut}..")
-}
-
 /// The file a bundle is imported from: the Tags tool's own dialog.
 fn import_file(dialogs: bool) -> Option<std::path::PathBuf> {
     crate::ui::tags::import_dialog(dialogs)
 }
 
 impl Cx<'_, '_> {
-    /// A tag reference on one line: the kind's chip, the tag's name (the
-    /// full path on hover), **>** to open it, and **...** over a menu of
-    /// Pick, Import (on the form only) and Clear.
+    /// The tag's name and kind (full path on hover), with direct actions
+    /// for opening the target and choosing a reference.
     pub(super) fn reference(&mut self, r: &Row, groups: &[FourCC], id: u32) {
         let ui = self.ui;
         let doc = self.doc;
         let target = doc.tag(TagId(id));
-        if let Some(t) = target {
-            let code = crate::app::kinds::group_id(t.group);
-            let [x, y] = ui.cursor_screen_pos();
-            let [w, h] = ui.calc_text_size(&code);
-            let draw = ui.get_window_draw_list();
-            draw.add_rect([x, y], [x + w + 8.0, y + h], theme::BAR_BG)
-                .rounding(3.0)
-                .filled(true)
-                .build();
-            draw.add_text([x + 4.0, y], theme::DIM, code.as_str());
-            ui.dummy([w + 8.0, h]);
-            ui.same_line();
-        }
-        let name = match target {
-            Some(t) => t.name.rsplit('\\').next().unwrap_or(&t.name).to_owned(),
-            None if id == u32::MAX => "No tag".to_owned(),
-            None => format!("Missing tag {id:#010x}"),
+        let (name, colour) = match target {
+            Some(t) => {
+                let name = t.name.rsplit('\\').next().unwrap_or(&t.name);
+                (
+                    format!("{name} · {}", row::kind_words(doc, t.group)),
+                    theme::TEXT,
+                )
+            }
+            None if id == u32::MAX => ("No tag".to_owned(), theme::DIM),
+            None => (format!("Missing tag {id:#010x}"), theme::WARN),
         };
-        // The name gives way to the two buttons: cut to the width left.
         let style = ui.clone_style();
-        let pad = style.frame_padding()[0] * 2.0;
         let gap = style.item_spacing()[0];
-        let buttons_w =
-            ui.calc_text_size(">")[0] + ui.calc_text_size("...")[0] + 2.0 * pad + 3.0 * gap;
-        let room = (ui.content_region_avail()[0] - buttons_w).max(0.0);
-        ui.text(fit(ui, &name, room));
+        let buttons_w: f32 = [OPEN, CHOOSE, MORE]
+            .into_iter()
+            .map(|label| ui.calc_text_size(label)[0] + 2.0 * style.frame_padding()[0] + gap)
+            .sum();
+        let available = ui.content_region_avail()[0] - self.trailing;
+        let inline = available >= buttons_w + ui.calc_text_size("Missing tag")[0];
+        let name_width = if inline {
+            available - buttons_w
+        } else {
+            available
+        };
+        let x = ui.cursor_pos()[0];
+        let right = ui.cursor_screen_pos()[0] + available;
+        let next_control = |label: &str| {
+            let width = ui.calc_text_size(label)[0] + 2.0 * style.frame_padding()[0] + gap;
+            if ui.item_rect_max()[0] + width <= right {
+                ui.same_line();
+            } else {
+                ui.set_cursor_pos_x(x);
+            }
+        };
+        ui.align_text_to_frame_padding();
+        ui.text_colored(colour, fit_text(ui, &name, name_width));
         if ui.is_item_hovered() {
             let mut tip = doc.tag_label(id);
             if !groups.is_empty() {
@@ -206,33 +207,56 @@ impl Cx<'_, '_> {
             ui,
             |p| {
                 matches!(p, crate::app::interact::Payload::Tag(_)).then(|| {
-                    crate::app::interact::Target::Field { tag, path: r.path.clone() }
+                    crate::app::interact::Target::Field {
+                        tag,
+                        path: r.path.clone(),
+                    }
                 })
             },
             |p, t| crate::app::interact::doc_drop_check(doc, p, t),
         ));
-        ui.same_line();
+        if inline {
+            ui.same_line();
+        } else {
+            ui.set_cursor_pos_x(x);
+        }
         let mut b = buttons(doc, r.read_only, id);
         if b.import.is_none() && !self.st.dialogs {
             b.import = Some(NO_DIALOG);
         }
-        if command(ui, ">##open", b.open, "Show the tag it names")
+        if command(ui, "Open tag##open", b.open, "Open the referenced tag")
             && let Some(target) = target.map(|t| t.id)
         {
-            self.actions
-                .push(reference_action(self.trail, &self.prefix, &r.field.name, target));
+            self.actions.push(reference_action(
+                self.trail,
+                &self.prefix,
+                &r.field.name,
+                target,
+            ));
         }
-        ui.same_line();
-        if ui.small_button("...##more") {
+        next_control(CHOOSE);
+        if command(
+            ui,
+            "Choose tag...##ref-pick",
+            b.pick,
+            "Search compatible tags",
+        ) {
+            self.open_picker(r, picker::What::Reference);
+        }
+        next_control(MORE);
+        if ui.small_button("More##more") {
             ui.open_popup("##ref-more");
         }
         if ui.is_item_hovered() {
-            ui.set_item_tooltip("Pick, import or clear the reference");
+            ui.set_item_tooltip(if self.form {
+                "Import over the target or clear this reference"
+            } else {
+                "Clear this reference"
+            });
         }
-        let Some(_menu) = ui.begin_popup("##ref-more") else { return };
-        if menu_row(ui, "Pick...##ref-pick", b.pick, "Pick another tag of the kinds it takes") {
-            self.open_picker(r, picker::What::Reference);
-        }
+        let Some(_menu) = ui.begin_popup("##ref-more") else {
+            return;
+        };
         if self.form
             && menu_row(
                 ui,
@@ -251,8 +275,12 @@ impl Cx<'_, '_> {
                 },
             });
         }
-        if menu_row(ui, "Clear##ref-clear", b.clear, "Set the reference to no tag")
-            && let Some((to, bytes)) = cleared(&r.field.kind, r.address)
+        if menu_row(
+            ui,
+            "Clear##ref-clear",
+            b.clear,
+            "Set the reference to no tag",
+        ) && let Some((to, bytes)) = cleared(&r.field.kind, r.address)
         {
             self.actions.push(Action::Tag(TagAction::Write(TagWrite {
                 tag: self.tag,
@@ -307,7 +335,10 @@ mod tests {
         );
         assert_eq!(
             buttons(&app.tags, None, kit.0),
-            Buttons { import: Some(no_layout), ..Buttons::default() }
+            Buttons {
+                import: Some(no_layout),
+                ..Buttons::default()
+            }
         );
 
         let none = row_json(&app.tags, weap, "parts[1].item").unwrap();
@@ -318,7 +349,10 @@ mod tests {
             json!({"pick": null, "open": NO_TAG, "import": NO_TAG, "clear": NO_TAG})
         );
         assert_eq!(clear_action(&app.tags, weap, "parts[1].item"), Ok(None));
-        assert!(clear_action(&app.tags, weap, "speed").is_err(), "not a reference");
+        assert!(
+            clear_action(&app.tags, weap, "speed").is_err(),
+            "not a reference"
+        );
 
         // A row that is shown only: the dialog and Clear are off, Open is on.
         let shown_only = buttons(&app.tags, Some("Shown only."), kit.0);
@@ -327,16 +361,31 @@ mod tests {
         assert_eq!(shown_only.open, None);
         // A datum the map has no tag for.
         let missing = buttons(&app.tags, None, 0x1234_5678);
-        assert_eq!((missing.open, missing.import, missing.clear), (Some(MISSING), Some(MISSING), None));
+        assert_eq!(
+            (missing.open, missing.import, missing.clear),
+            (Some(MISSING), Some(MISSING), None)
+        );
 
-        let clear = clear_action(&app.tags, weap, "parts[0].item").unwrap().unwrap();
+        let clear = clear_action(&app.tags, weap, "parts[0].item")
+            .unwrap()
+            .unwrap();
         app.dispatch(Action::Tag(clear));
         let bytes = app.tags.read(weap, tag_tests::PARTS, 8).unwrap();
-        assert_eq!(bytes[..4], FourCC(*b"itmc").as_u32().to_le_bytes(), "the kind is kept");
+        assert_eq!(
+            bytes[..4],
+            FourCC(*b"itmc").as_u32().to_le_bytes(),
+            "the kind is kept"
+        );
         assert_eq!(bytes[4..], u32::MAX.to_le_bytes());
-        assert_eq!(row_json(&app.tags, weap, "parts[0].item").unwrap()["target"], Value::Null);
+        assert_eq!(
+            row_json(&app.tags, weap, "parts[0].item").unwrap()["target"],
+            Value::Null
+        );
         app.dispatch(Action::Undo);
-        assert_eq!(app.tags.read(weap, tag_tests::PARTS + 4, 4).unwrap(), kit.0.to_le_bytes());
+        assert_eq!(
+            app.tags.read(weap, tag_tests::PARTS + 4, 4).unwrap(),
+            kit.0.to_le_bytes()
+        );
         assert!(app.tags.patches().is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }

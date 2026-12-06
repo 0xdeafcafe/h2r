@@ -229,6 +229,7 @@ impl App {
             return Err(why.to_owned());
         }
         self.pairing.requests.push(crate::play::pair::Request::PlayHere);
+        self.preview.focus_game = true;
         Ok(())
     }
 }

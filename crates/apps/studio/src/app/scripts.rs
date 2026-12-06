@@ -153,6 +153,9 @@ pub enum ScriptAction {
     /// Compile `source` into the map's tables (one undo step), or (not
     /// `apply`) only check it.
     Compile { source: String, apply: bool },
+    /// Compile the current draft and reload this scenario in the Studio test.
+    ApplyToTest { source: String },
+    ApplyWorkingToTest,
     /// Compile the definitions the working copy changed or added.
     CompileWorking,
     /// Undo (or redo) the last compile.
@@ -473,6 +476,19 @@ fn classify(
 }
 
 impl super::App {
+    /// Applying a script reloads the Studio-owned test of the current scenario.
+    pub fn can_apply_script_to_test(&self) -> Result<(), &'static str> {
+        if self.pairing.held
+            || !self.pairing.link.as_ref().is_some_and(|link| {
+                link.paired && link.own.as_ref().is_some_and(|game| game.running)
+            })
+            || !matches!(self.game_at(), super::world::GameAt::Here)
+        {
+            return Err("Run this scenario in Studio before applying a script to its test");
+        }
+        Ok(())
+    }
+
     /// Read the open map's scripts when the session opened another map
     /// since (or none is open now).
     pub fn sync_scripts(&mut self) {
@@ -569,6 +585,33 @@ impl super::App {
                 }
             }
             ScriptAction::Compile { source, apply } => self.run_script_compile(&source, apply),
+            ScriptAction::ApplyToTest { source } => {
+                if let Err(why) = self.can_apply_script_to_test() {
+                    self.error(why);
+                    return;
+                }
+                self.run_script_compile(&source, true);
+                if matches!(&self.scripts.compile, Some(super::script_edit::Outcome::Done(report)) if report.applied) {
+                    self.pairing.requests.push(crate::play::pair::Request::Apply(crate::play::Apply::Reload));
+                }
+            }
+            ScriptAction::ApplyWorkingToTest => {
+                if let Err(why) = self.can_apply_script_to_test() {
+                    self.error(why);
+                    return;
+                }
+                self.check_working_copy(std::time::Instant::now(), true);
+                let changed = self.scripts.external.as_ref()
+                    .is_some_and(|copy| !copy.changes.changed.is_empty() || !copy.changes.added.is_empty());
+                if changed {
+                    match self.working_edits() {
+                        Ok(source) => self.run_script(ScriptAction::ApplyToTest { source }),
+                        Err(why) => self.error(format!("Scripts not applied: {why}")),
+                    }
+                } else {
+                    self.pairing.requests.push(crate::play::pair::Request::Apply(crate::play::Apply::Reload));
+                }
+            }
             ScriptAction::CompileWorking => {
                 self.check_working_copy(std::time::Instant::now(), true);
                 match self.working_edits() {

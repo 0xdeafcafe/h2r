@@ -123,6 +123,10 @@ pub(crate) fn find(panel: Panel) {
     with(|s| s.find = Some((panel, 3)));
 }
 
+pub(crate) fn find_requested(panel: Panel) -> bool {
+    with(|s| s.find.is_some_and(|(target, _)| target == panel))
+}
+
 /// Before a panel's search box: give it the keyboard if Cmd+F asked.
 pub(crate) fn find_here(ui: &Ui, panel: Panel) {
     let asked = with(|s| match s.find {

@@ -23,6 +23,8 @@ pub struct EditorMode {
     /// `--editor-hold`: the game pauses as soon as the level is loaded and
     /// runs when the tool resumes it (`host.pause {on: false}`).
     pub hold: bool,
+    /// `--editor-walkthrough`: campaign scripts run with AI and cutscene presentation held off.
+    pub walkthrough: bool,
 }
 
 /// What the rest of the command line asked for, as far as editor mode
@@ -47,6 +49,7 @@ pub struct Asked {
     pub map_variant: bool,
     /// `--editor-hold`.
     pub hold: bool,
+    pub walkthrough: bool,
 }
 
 /// The mode for these flags, or why the combination is refused.
@@ -63,6 +66,9 @@ pub fn check(a: Asked) -> Result<Option<EditorMode>> {
         }
         if a.hold {
             bail!("--editor-hold is for --editor: a plain h2 play runs the level as soon as it loads");
+        }
+        if a.walkthrough {
+            bail!("--editor-walkthrough needs --editor");
         }
         if a.size {
             bail!("--editor-size is for --editor: a plain h2 play opens a window of its own size");
@@ -81,7 +87,24 @@ pub fn check(a: Asked) -> Result<Option<EditorMode>> {
     if a.timeline {
         bail!("--editor takes its input from the tool that holds it: remove --input-timeline");
     }
-    Ok(Some(EditorMode { window: a.window, forge: a.forge, hold: a.hold }))
+    if a.walkthrough && a.forge {
+        bail!("--editor-walkthrough needs a campaign level; --forge needs multiplayer");
+    }
+    Ok(Some(EditorMode {
+        window: a.window,
+        forge: a.forge,
+        hold: a.hold,
+        walkthrough: a.walkthrough,
+    }))
+}
+
+/// A walkthrough keeps campaign script scheduling and changes the local
+/// campaign simulation. It has no multiplayer or Forge route.
+pub fn walkthrough_level(kind: boot::level_boot::Kind) -> Result<()> {
+    if kind != boot::level_boot::Kind::Campaign {
+        bail!("--editor-walkthrough needs a campaign --level");
+    }
+    Ok(())
 }
 
 /// `--editor-size WxH`: the size of the hidden window, in points, and so of
@@ -201,10 +224,10 @@ mod tests {
 
     #[test]
     fn editor_mode_boots_a_level_with_no_window_unless_asked() {
-        assert_eq!(check(editor()).unwrap(), Some(EditorMode { window: false, forge: false, hold: false }));
+        assert_eq!(check(editor()).unwrap(), Some(EditorMode::default()));
         assert_eq!(
             check(Asked { window: true, ..editor() }).unwrap(),
-            Some(EditorMode { window: true, forge: false, hold: false })
+            Some(EditorMode { window: true, ..EditorMode::default() })
         );
     }
 
@@ -212,10 +235,20 @@ mod tests {
     fn editor_hold_is_an_editor_flag_that_reaches_the_mode() {
         assert_eq!(
             check(Asked { hold: true, ..editor() }).unwrap(),
-            Some(EditorMode { window: false, forge: false, hold: true })
+            Some(EditorMode { hold: true, ..EditorMode::default() })
         );
         let e = check(Asked { hold: true, ..Asked::default() }).unwrap_err().to_string();
         assert!(e.contains("--editor-hold is for --editor"), "{e}");
+    }
+
+    #[test]
+    fn walkthrough_is_editor_only_and_requires_campaign() {
+        let mode = check(Asked { walkthrough: true, ..editor() }).unwrap().unwrap();
+        assert!(mode.walkthrough);
+        assert!(check(Asked { walkthrough: true, ..Asked::default() }).is_err());
+        assert!(check(Asked { walkthrough: true, forge: true, ..editor() }).is_err());
+        assert!(walkthrough_level(boot::level_boot::Kind::Campaign).is_ok());
+        assert!(walkthrough_level(boot::level_boot::Kind::Multiplayer).is_err());
     }
 
     #[test]
@@ -234,11 +267,11 @@ mod tests {
     fn forge_is_an_editor_start_and_a_map_variant_needs_it() {
         assert_eq!(
             check(Asked { forge: true, ..editor() }).unwrap(),
-            Some(EditorMode { window: false, forge: true, hold: false })
+            Some(EditorMode { forge: true, ..EditorMode::default() })
         );
         assert_eq!(
             check(Asked { forge: true, map_variant: true, ..editor() }).unwrap(),
-            Some(EditorMode { window: false, forge: true, hold: false })
+            Some(EditorMode { forge: true, ..EditorMode::default() })
         );
         let plain = check(Asked { forge: true, ..Asked::default() }).unwrap_err().to_string();
         assert!(plain.contains("--forge is for --editor"), "{plain}");

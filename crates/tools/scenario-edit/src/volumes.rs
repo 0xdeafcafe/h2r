@@ -370,6 +370,16 @@ pub struct BspSwitch {
     pub to: i16,
 }
 
+impl BspSwitch {
+    pub(crate) fn entry(self) -> Vec<u8> {
+        let mut entry = vec![0; BSP_SWITCHES.1 as usize];
+        entry[0..2].copy_from_slice(&self.volume.to_le_bytes());
+        entry[2..4].copy_from_slice(&self.from.to_le_bytes());
+        entry[4..6].copy_from_slice(&self.to.to_le_bytes());
+        entry
+    }
+}
+
 /// An entry that names a trigger volume by index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Holder {

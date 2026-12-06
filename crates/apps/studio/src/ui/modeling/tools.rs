@@ -146,6 +146,41 @@ fn delete_name(what: DeleteWhat) -> &'static str {
     DELETE.iter().find(|(w, _)| *w == what).map_or("Faces", |(_, n)| *n)
 }
 
+pub(super) fn viewport_row(ui: &Ui, mesh: &Mesh) -> Option<ToolKey> {
+    use crate::ui::controls;
+
+    let mut command = None;
+    let selection = mesh.selection();
+    for (index, (label, mode, key)) in [
+        ("Vertices", SelectMode::Vert, ToolKey::Vert),
+        ("Edges", SelectMode::Edge, ToolKey::Edge),
+        ("Faces", SelectMode::Face, ToolKey::Face),
+    ].into_iter().enumerate() {
+        if index > 0 {
+            controls::same_line_if_fits(ui, label);
+        }
+        if controls::tab(ui, label, &format!("viewport-mesh-{mode:?}"), selection.mode() == mode)
+            && selection.mode() != mode
+        {
+            command = Some(key);
+        }
+    }
+    let edges = selection.edges().next().is_some();
+    let faces = selection.faces().next().is_some();
+    for (label, key, reason) in [
+        ("Loop cut", ToolKey::LoopCut, (!edges).then_some("Select the edge to cut through")),
+        ("Extrude", ToolKey::Extrude, (!(edges || faces)).then_some("Select an edge or face to extrude")),
+        ("Inset", ToolKey::Inset, (!faces).then_some("Select a face to inset")),
+        ("Bevel", ToolKey::Bevel, (!edges).then_some("Select an edge to bevel")),
+    ] {
+        controls::same_line_if_fits(ui, label);
+        if controls::action_off(ui, label, &format!("viewport-mesh-{key:?}"), reason) {
+            command = Some(key);
+        }
+    }
+    command
+}
+
 /// The panel for `mesh`, the open mesh of `t`, with the session at `rev`.
 pub(super) fn panel(ui: &Ui, tool: &mut MeshTool, mesh: &Mesh, t: Target, rev: u64, actions: &mut Vec<Action>) {
     let mode = mesh.selection().mode();

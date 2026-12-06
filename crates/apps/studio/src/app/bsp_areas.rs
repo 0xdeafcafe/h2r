@@ -2,7 +2,7 @@
 //! cluster or instanced geometry definition the viewport edits, hovers and
 //! frames. The pure parts (names, the list, the hover pick, the outline)
 //! are `geometry_edit::areas`; this is the state, the mode and the
-//! commands the viewport, the Outliner, the Inspector and the agent API
+//! commands the viewport, the Inspector and the agent API
 //! (`area.*`) share.
 //!
 //! One mode says what a click does: [`AreaMode::Objects`] picks and moves
@@ -71,6 +71,8 @@ pub enum AreaAction {
     /// Select an area (`None` clears), frame the camera on it and, in
     /// geometry mode, open it in edit mode.
     Select(Option<Target>),
+    /// Enter geometry editing at this area in one operation.
+    Edit(Target),
 }
 
 /// What the picker keeps.
@@ -215,14 +217,20 @@ impl App {
                     self.run_model(ModelAction::Close(open));
                 }
             }
-            AreaAction::Select(Some(t)) => {
-                let known = self
-                    .bsp_groups()
-                    .iter()
-                    .any(|g| g.clusters.iter().chain(&g.instances).any(|r| r.target == t));
-                if !known {
+            AreaAction::Select(Some(t)) | AreaAction::Edit(t) => {
+                let groups = self.bsp_groups();
+                let row = groups.iter().flat_map(|group| group.clusters.iter().chain(&group.instances))
+                    .find(|row| row.target == t);
+                let Some(row) = row else {
                     self.error(format!("area: {} is not a cluster or instanced geometry of the open map", t.id()));
                     return;
+                };
+                if matches!(a, AreaAction::Edit(_)) {
+                    if !row.local {
+                        self.error("This BSP area belongs to a shared cache and cannot be saved here");
+                        return;
+                    }
+                    self.areas.mode = AreaMode::Geometry;
                 }
                 self.areas.selected = Some(t);
                 self.areas.hover = None;

@@ -336,6 +336,8 @@ impl PanelState {
 
 /// Width of the label column, in points.
 pub(crate) const LABEL: f32 = 210.0;
+/// A short field has room for a value without stretching across the sheet.
+const SHORT_VALUE: f32 = 176.0;
 
 /// Where the value column starts: two fifths of the panel, from 90 points
 /// up to [`LABEL`], so a narrow panel keeps room for the value.
@@ -864,6 +866,8 @@ impl Cx<'_, '_> {
             _ => {}
         }
         self.label(at, layout, r);
+        let value_width = (ui.content_region_avail()[0] - self.trailing).max(1.0);
+        let short_width = value_width.min(SHORT_VALUE);
         // A reference's Open works on a read-only tag; its Change says why
         // it does not.
         let is_ref = matches!(f.kind, Kind::TagRef { .. } | Kind::Datum { .. });
@@ -891,6 +895,9 @@ impl Cx<'_, '_> {
                         if *signed { sign(u, n) } else { u as i64 }
                     })
                     .collect();
+                if *count == 1 {
+                    ui.set_next_item_width(short_width);
+                }
                 if Drag::<i64, _>::new("##v")
                     .range(lo, hi)
                     .speed(0.2)
@@ -904,10 +911,16 @@ impl Cx<'_, '_> {
                 }
                 self.after();
             }
-            Kind::Float { count, hint } => self.float(a, f, &b, *count, *hint),
+            Kind::Float { count, hint } => {
+                if *count == 1 {
+                    ui.set_next_item_width(short_width);
+                }
+                self.float(a, f, &b, *count, *hint);
+            }
             Kind::Enum { .. } => {
-                let width = (ui.content_region_avail()[0] - self.trailing).max(60.0);
                 let shown = r.summary.as_deref().unwrap_or_default();
+                let needed = ui.calc_text_size(shown)[0] + 2.0 * ui.clone_style().frame_padding()[0];
+                let width = value_width.min(needed.max(SHORT_VALUE));
                 if ui.button_with_size(format!("{shown}##choose"), [width, 0.0]) {
                     self.open_picker(r, picker::What::Choice);
                 }
@@ -916,6 +929,7 @@ impl Cx<'_, '_> {
             Kind::TagRef { groups } => self.reference(r, groups, le(&b, 4, 4) as u32),
             Kind::Datum { groups } => self.reference(r, groups, le(&b, 0, 4) as u32),
             Kind::Word => {
+                ui.set_next_item_width(short_width);
                 let mut v = le(&b, 0, 4);
                 if Drag::<u64, _>::new("##v")
                     .range(0, 0xffff_ffff)

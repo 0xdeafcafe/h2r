@@ -1,6 +1,6 @@
-//! Block-out mode's kind in the Outline (docs/apps/studio/blockout.md, "The
+//! Block-out mode's kind in Find placements (docs/apps/studio/blockout.md, "The
 //! block-out tools"): the package's brushes under one **Block-out** header,
-//! beside Volumes and AI and objectives, in the Outline's own shape. The
+//! beside Volumes and AI and objectives. The
 //! header is the type, so a row carries no type chip: its name and its size.
 //!
 //! A click picks the brush (`Blockout::selected`, the pick the World makes),
@@ -24,7 +24,15 @@ pub(crate) fn caption(id: &str, size: [u16; 3]) -> String {
 pub(crate) fn shown(b: &Blockout, filter: &str) -> Vec<usize> {
     let Some(doc) = b.doc().filter(|_| b.on) else { return Vec::new() };
     (0..doc.brushes.len())
-        .filter(|&i| outliner::matches(filter, "Block-out", &caption(&doc.brushes[i].id, doc.brushes[i].size), i))
+        .filter(|&i| {
+            let brush = &doc.brushes[i];
+            let row = caption(&brush.id, brush.size);
+            if let Some(group) = &brush.group {
+                outliner::matches(filter, "Block-out", &format!("{group} {row}"), i)
+            } else {
+                outliner::matches(filter, "Block-out", &row, i)
+            }
+        })
         .collect()
 }
 

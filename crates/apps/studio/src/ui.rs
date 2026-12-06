@@ -1,7 +1,7 @@
 //! The Dear ImGui shell (docs/apps/studio/frame.md): the menus, then one
 //! fixed frame for every asset (`frame`): the global bar and the chain row
 //! (`bar`), Here and the Bench with one divider between them, and the
-//! Drawer; then the modals. Nothing docks and no layout changes with the
+//! Drawer; then the modals. The frame places the panes for the current
 //! kind of asset. Document edits go back to [`App`] as [`Action`]s.
 
 mod bar;
@@ -19,6 +19,8 @@ mod layout;
 pub mod library;
 pub mod tag_tree;
 mod source_view;
+mod new_tag;
+mod text;
 mod toolbar;
 mod blockout;
 pub(crate) mod tool_options;
@@ -41,6 +43,7 @@ mod perf_overlay;
 mod pixels;
 mod play;
 mod playlists;
+mod cinematic_drafts;
 pub mod cinematics;
 pub mod playtest;
 pub mod render_passes;
@@ -90,7 +93,7 @@ use layout::Keys;
 const UNSAVED: &str = "Unsaved changes###unsaved";
 const EDIT_TARGET: &str = "Edit target###edit-target";
 const OPEN_PACKAGE: &str = "Open package###open-package";
-const NEW_MAP: &str = "New map###new-map";
+const NEW_MAP: &str = "New scenario###new-map";
 
 fn open_panel(app: &mut App, id: &str) {
     if let Some(panel) = crate::app::commands::panels::PANELS.iter().find(|p| p.id == id) {
@@ -134,6 +137,7 @@ pub struct Studio {
     scope: Scope,
     /// The scope the frame before drew.
     previous_scope: Option<Scope>,
+    popup_was_open: bool,
     /// The Review and Chat panels float over the frame when View shows
     /// them; the drawer holds the Log, Problems and Console.
     show_review: bool,
@@ -146,7 +150,7 @@ pub struct Studio {
     pub viewport: ViewportView,
     show_open_package: bool,
     /// File > New map's dialog: the name typed and the kind picked.
-    new_map: Option<(String, starter_map::Kind)>,
+    new_map: Option<(String, starter_map::Kind, &'static str)>,
     /// Build was pressed in the dialog: it closes when that build is done.
     new_map_built: bool,
     palette: palette::PaletteUi,
@@ -172,6 +176,7 @@ pub struct Studio {
     pub states: Vec<states::Shown>,
     pub variants: variants::VariantsUi,
     playlists: playlists::PlaylistsUi,
+    text: text::TextUi,
     pub ui_screens: ui_screens::UiScreensUi,
     pub hud: hud::HudUi,
     /// The HUD and Screen benches' Game, Diff and kit pictures on the GPU.
@@ -189,12 +194,11 @@ pub struct Studio {
     pub scripts: scripts::ScriptsUi,
     /// The Library's query and rows (the drawer's and the Repository's).
     pub library: library::LibraryUi,
+    pub(crate) map_tags: library::LibraryUi,
     /// The level's lens at Here (`frame::LEVEL_LENSES`).
     level_lens: usize,
     /// The Outline lists kinds with no placement too.
     pub(crate) outline_empty: bool,
-    /// The Links column, read once per link shown.
-    links: Option<(crate::app::graph::Address, Option<serde_json::Value>)>,
     package: package::PackageUi,
     history: history::HistoryUi,
     /// The Problems panel's state.
@@ -321,6 +325,7 @@ impl Studio {
             console: Default::default(),
             scope: Scope::Project,
             previous_scope: None,
+            popup_was_open: false,
             show_review: false,
             show_chat: false,
             native_menu: false,
@@ -343,6 +348,7 @@ impl Studio {
             states: Vec::new(),
             variants: variants::VariantsUi::default(),
             playlists: playlists::PlaylistsUi::default(),
+            text: text::TextUi::default(),
             ui_screens: ui_screens::UiScreensUi::default(),
             hud: hud::HudUi::default(),
             stage_image: Default::default(),
@@ -354,9 +360,9 @@ impl Studio {
             tags: tags::TagsUi::default(),
             scripts: scripts::ScriptsUi::default(),
             library: library::LibraryUi::default(),
+            map_tags: library::LibraryUi::default(),
             level_lens: 0,
             outline_empty: false,
-            links: None,
             package: package::PackageUi::default(),
             history: history::HistoryUi::default(),
             problems: problems::ProblemsUi::default(),
@@ -458,7 +464,9 @@ impl Studio {
         }
         let bar_span = span("ui.bar");
         let bar_command = bar::draw(ui, app, &mut self.play, &self.fonts, self.dialogs, &mut actions);
-        bar::chain(ui, app, &self.fonts);
+        if !app.frame.home {
+            bar::chain(ui, app, &self.fonts);
+        }
         drop(bar_span);
         self.hint = None;
         let link = self.play.play.displayed_link(app);
@@ -470,7 +478,7 @@ impl Studio {
             app.info(format!("{asset}: open it from the Library"));
         }
         self.command_panel(app);
-        self.frame_body(ui, app, gpu, bar::height(), &mut actions);
+        self.frame_body(ui, app, gpu, bar::height(app.frame.home), &mut actions);
         self.previous_scope = Some(scope);
         {
             let _t = span("ui.review");
@@ -485,6 +493,7 @@ impl Studio {
             history::window(ui, app, &mut self.history, &mut actions);
         }
         self.modals(ui, app, &mut actions);
+        self.popup_was_open = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
         if scope_changed || !actions.is_empty()
             || ui.is_mouse_clicked(MouseButton::Left) || self.palette.is_open(ui)
         {
@@ -760,6 +769,10 @@ impl Studio {
                     });
                 }
                 C::StepOut => {
+                    // ImGui may already have dismissed a popup on this keypress.
+                    if self.popup_was_open {
+                        continue;
+                    }
                     // A peek is the innermost thing: Esc closes it first.
                     if app.frame.peek.take().is_some() {
                         continue;
@@ -1096,223 +1109,215 @@ impl Studio {
             .build(|| textures::inspector(ui, app, st, self.dialogs, actions));
     }
 
-    fn outliner_window(
-        &mut self,
-        ui: &Ui,
-        app: &mut App,
-        r: frame::Rect,
-        actions: &mut Vec<Action>,
-    ) {
-        let window = frame::pinned(ui.window(&self.keys.outliner), r, WindowFlags::NO_FOCUS_ON_APPEARING);
-        window.build(|| {
-            interact::panel(ui, interact::Panel::Outliner);
-            theme::section(ui, "OUTLINE");
-            if ui.is_window_hovered_with_flags(WindowHoveredFlags::CHILD_WINDOWS) && map_is_visible(app) {
-                self.hint = Some("Click to select · Cmd/Ctrl toggles · Shift selects a range".into());
-            }
-            if let Some(view) = app.halo1_view() {
-                halo1_outliner(ui, app, view, actions);
-                return;
-            }
-            if !states::panel(ui, app, Panel::Scene) {
-                return;
-            }
-            ui.set_next_item_width(-1.0);
-            interact::find_here(ui, interact::Panel::Outliner);
-            ui.input_text("##outliner-filter", &mut app.filter)
-                .hint(format!("{} Filter placements", icon::SEARCH))
-                .build();
-            let sel = app.session.selected();
-            let many = app.session.selection().len() > 1;
-            let (remove, add) = match sel {
-                _ if many => (
-                    app.session.remove_selection_refusal(),
-                    app.session.duplicate_selection_refusal(),
-                ),
-                Some((kind, _)) => (
-                    app.session.remove_refusal(kind),
-                    app.session.add_refusal(kind),
-                ),
-                None => (Some("Select a placement"), Some("Select a placement")),
-            };
-            if controls::action_off(ui, &format!("{} Duplicate", icon::COPY), "outline-duplicate", add) {
-                actions.push(Action::Duplicate);
-            }
+    fn placement_picker(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+        interact::panel(ui, interact::Panel::Outliner);
+        theme::section(ui, "Find placements");
+        if ui.is_window_hovered_with_flags(WindowHoveredFlags::CHILD_WINDOWS) && map_is_visible(app) {
+            self.hint = Some("Click to select · Cmd/Ctrl toggles · Shift selects a range".into());
+        }
+        if let Some(view) = app.halo1_view() {
+            halo1_outliner(ui, app, view, actions);
+            return;
+        }
+        if !states::panel(ui, app, Panel::Scene) {
+            return;
+        }
+        ui.set_next_item_width(-1.0);
+        interact::find_here(ui, interact::Panel::Outliner);
+        ui.input_text("##outliner-filter", &mut app.filter)
+            .hint(format!("{} Filter placements", icon::SEARCH))
+            .build();
+        let sel = app.session.selected();
+        let many = app.session.selection().len() > 1;
+        let (remove, add) = match sel {
+            _ if many => (
+                app.session.remove_selection_refusal(),
+                app.session.duplicate_selection_refusal(),
+            ),
+            Some((kind, _)) => (
+                app.session.remove_refusal(kind),
+                app.session.add_refusal(kind),
+            ),
+            None => (Some("Select a placement"), Some("Select a placement")),
+        };
+        if controls::action_off(ui, &format!("{} Duplicate", icon::COPY), "outline-duplicate", add) {
+            actions.push(Action::Duplicate);
+        }
+        ui.same_line();
+        if controls::action_off(ui, &format!("{} Delete", icon::TRASH), "outline-delete", remove) {
+            actions.push(Action::Delete);
+        }
+        if many {
             ui.same_line();
-            if controls::action_off(ui, &format!("{} Delete", icon::TRASH), "outline-delete", remove) {
-                actions.push(Action::Delete);
-            }
-            if many {
-                ui.same_line();
-                ui.text_disabled(format!("{} selected", app.session.selection().len()));
-            }
-            ui.separator();
-            areas::picker(ui, app, "outliner", actions);
-            controls::toggle(ui, "Show empty kinds", "outline-show-empty", &mut self.outline_empty);
-            let show_empty = self.outline_empty;
-            let filter = app.filter.trim().to_owned();
-            let ground_state = app.ground_state();
-            let session = &app.session;
-            let Some(scenario) = session.scenario() else {
-                return;
-            };
-            let io = ui.io();
-            let (toggle, range) = (io.key_ctrl() || io.key_super(), io.key_shift());
-            let mut place = None;
-            let mut label_place = None;
-            let mut brush_pick = None;
-            theme::panel_body(ui, "##outliner-body", || {
-                for b in &scenario.blocks {
-                    let kind = b.def.kind;
-                    let shown: Vec<usize> = (0..b.len())
-                        .filter(|&i| outliner::placement_matches(&filter, scenario, kind, i))
-                        .collect();
-                    if !filter.is_empty() && shown.is_empty() {
-                        continue;
+            ui.text_disabled(format!("{} selected", app.session.selection().len()));
+        }
+        ui.separator();
+        areas::picker(ui, app, "outliner", actions);
+        controls::toggle(ui, "Show empty kinds", "outline-show-empty", &mut self.outline_empty);
+        let show_empty = self.outline_empty;
+        let filter = app.filter.trim().to_owned();
+        let ground_state = app.ground_state();
+        let session = &app.session;
+        let Some(scenario) = session.scenario() else {
+            return;
+        };
+        let io = ui.io();
+        let (toggle, range) = (io.key_ctrl() || io.key_super(), io.key_shift());
+        let mut place = None;
+        let mut label_place = None;
+        let mut brush_pick = None;
+        theme::panel_body(ui, "##outliner-body", || {
+            for b in &scenario.blocks {
+                let kind = b.def.kind;
+                let shown: Vec<usize> = (0..b.len())
+                    .filter(|&i| outliner::placement_matches(&filter, scenario, kind, i))
+                    .collect();
+                if !filter.is_empty() && shown.is_empty() {
+                    continue;
+                }
+                // A kind with nothing placed is listed only on ask.
+                if b.is_empty() && !show_empty {
+                    continue;
+                }
+                let count = if filter.is_empty() {
+                    format!("{}", b.len())
+                } else {
+                    format!("{} of {}", shown.len(), b.len())
+                };
+                let header = format!("{}  {}  ({count})", theme::block_icon(kind), b.def.label);
+                let mut node = ui
+                    .tree_node_config(format!("block-{kind:?}"))
+                    .label(header)
+                    .span_avail_width(true);
+                if !filter.is_empty() {
+                    // A search opens every block with a match.
+                    node = node.opened(true, Condition::Always);
+                }
+                let node = node.push();
+                if let Some(_p) = ui.begin_popup_context_item() {
+                    place = entry_menu(ui, session, kind, None, actions).or(place);
+                }
+                let Some(_node) = node else { continue };
+                // A chip says only what the row's place does not
+                // (docs/apps/studio/frame.md, "Controls"): the tag
+                // type shows on a row only when its block mixes types.
+                let tag_of = |i: usize| scenario.object_tag(kind, i).filter(|r| !r.is_none());
+                let block_type = outliner::common_group(shown.iter().map(|&i| tag_of(i).map(|r| r.group)))
+                    .map(crate::app::kinds::group_id)
+                    .unwrap_or_default();
+                let folds = outliner::folds(&shown, |i| tag_of(i).map(|r| r.id));
+                let draw_row = |i: usize, actions: &mut Vec<Action>, place: &mut Option<_>| {
+                    let label = outliner::label(scenario, kind, i);
+                    if let Some(reference) = tag_of(i) {
+                        let chip = crate::app::kinds::group_id(reference.group);
+                        if chip != block_type {
+                            controls::row_chip(ui, &chip, &block_type);
+                            ui.same_line();
+                        }
                     }
-                    // A kind with nothing placed is listed only on ask.
-                    if b.is_empty() && !show_empty {
-                        continue;
+                    let issue = inspector::issues(app).placement_row(kind, i);
+                    // A row drags (the whole selection when it is part
+                    // of it) and takes a row of its block, which moves
+                    // there, with the reason when it cannot.
+                    let mut dropped = None;
+                    if inspector::marked_row(ui, label, issue, |label| {
+                        let clicked = ui
+                            .selectable_config(format!("{label}###{kind:?}-{i}"))
+                            .selected(session.is_selected((kind, i)))
+                            .allow_double_click(true)
+                            .build();
+                        interact::drag_source(ui, &label, || {
+                            let all = session.selection();
+                            crate::app::interact::Payload::Placements(
+                                if all.len() > 1 && all.contains(&(kind, i)) {
+                                    all
+                                } else {
+                                    vec![(kind, i)]
+                                },
+                            )
+                        });
+                        dropped = interact::drop_target(
+                            ui,
+                            |p| {
+                                matches!(p, crate::app::interact::Payload::Placements(_))
+                                    .then_some(crate::app::interact::Target::Placement(kind, i))
+                            },
+                            |p, t| app.drop_check(p, t),
+                        );
+                        clicked
+                    }) {
+                        actions.push(
+                            match outliner::click((kind, i), toggle, range, sel, &shown) {
+                                outliner::Click::One(e) => Action::Select(Some(e)),
+                                outliner::Click::Toggle(e) => Action::ToggleSelect(e),
+                                outliner::Click::Many(all) => Action::SelectMany(all),
+                            },
+                        );
+                        if ui.is_mouse_double_clicked(dear_imgui_rs::MouseButton::Left) {
+                            actions.push(Action::FocusSelected);
+                        }
                     }
-                    let count = if filter.is_empty() {
-                        format!("{}", b.len())
-                    } else {
-                        format!("{} of {}", shown.len(), b.len())
-                    };
-                    let header = format!("{}  {}  ({count})", theme::block_icon(kind), b.def.label);
-                    let mut node = ui
-                        .tree_node_config(format!("block-{kind:?}"))
-                        .label(header)
-                        .span_avail_width(true);
-                    if !filter.is_empty() {
-                        // A search opens every block with a match.
-                        node = node.opened(true, Condition::Always);
-                    }
-                    let node = node.push();
+                    actions.extend(dropped);
                     if let Some(_p) = ui.begin_popup_context_item() {
-                        place = entry_menu(ui, session, kind, None, actions).or(place);
+                        *place = entry_menu(ui, session, kind, Some(i), actions).or(*place);
                     }
-                    let Some(_node) = node else { continue };
-                    // A chip says only what the row's place does not
-                    // (docs/apps/studio/frame.md, "Controls"): the tag
-                    // type shows on a row only when its block mixes types.
-                    let tag_of = |i: usize| scenario.object_tag(kind, i).filter(|r| !r.is_none());
-                    let block_type = outliner::common_group(shown.iter().map(|&i| tag_of(i).map(|r| r.group)))
-                        .map(crate::app::kinds::group_id)
-                        .unwrap_or_default();
-                    let folds = outliner::folds(&shown, |i| tag_of(i).map(|r| r.id));
-                    let draw_row = |i: usize, actions: &mut Vec<Action>, place: &mut Option<_>| {
-                        let label = outliner::label(scenario, kind, i);
-                        if let Some(reference) = tag_of(i) {
-                            let chip = crate::app::kinds::group_id(reference.group);
-                            if chip != block_type {
-                                controls::row_chip(ui, &chip, &block_type);
-                                ui.same_line();
-                            }
-                        }
-                        let issue = inspector::issues(app).placement_row(kind, i);
-                        // A row drags (the whole selection when it is part
-                        // of it) and takes a row of its block, which moves
-                        // there, with the reason when it cannot.
-                        let mut dropped = None;
-                        if inspector::marked_row(ui, label, issue, |label| {
-                            let clicked = ui
-                                .selectable_config(format!("{label}###{kind:?}-{i}"))
-                                .selected(session.is_selected((kind, i)))
-                                .allow_double_click(true)
-                                .build();
-                            interact::drag_source(ui, &label, || {
-                                let all = session.selection();
-                                crate::app::interact::Payload::Placements(
-                                    if all.len() > 1 && all.contains(&(kind, i)) {
-                                        all
-                                    } else {
-                                        vec![(kind, i)]
-                                    },
-                                )
-                            });
-                            dropped = interact::drop_target(
-                                ui,
-                                |p| {
-                                    matches!(p, crate::app::interact::Payload::Placements(_))
-                                        .then_some(crate::app::interact::Target::Placement(kind, i))
-                                },
-                                |p, t| app.drop_check(p, t),
-                            );
-                            clicked
-                        }) {
-                            actions.push(
-                                match outliner::click((kind, i), toggle, range, sel, &shown) {
-                                    outliner::Click::One(e) => Action::Select(Some(e)),
-                                    outliner::Click::Toggle(e) => Action::ToggleSelect(e),
-                                    outliner::Click::Many(all) => Action::SelectMany(all),
-                                },
-                            );
-                            if ui.is_mouse_double_clicked(dear_imgui_rs::MouseButton::Left) {
-                                actions.push(Action::FocusSelected);
-                            }
-                        }
-                        actions.extend(dropped);
-                        if let Some(_p) = ui.begin_popup_context_item() {
-                            *place = entry_menu(ui, session, kind, Some(i), actions).or(*place);
-                        }
-                    };
-                    if folds.iter().all(|(_, rows)| rows.len() == 1) {
-                        // Only the rows in view are built: a block can
-                        // hold hundreds of placements.
-                        for row in ListClipper::new(shown.len()).begin(ui).iter() {
-                            draw_row(shown[row], actions, &mut place);
+                };
+                if folds.iter().all(|(_, rows)| rows.len() == 1) {
+                    // Only the rows in view are built: a block can
+                    // hold hundreds of placements.
+                    for row in ListClipper::new(shown.len()).begin(ui).iter() {
+                        draw_row(shown[row], actions, &mut place);
+                    }
+                    continue;
+                }
+                // One tag placed many times is one row ("frag_grenade
+                // ×8"): it opens to the numbered placements, and a
+                // click on it selects them all.
+                for (id, rows) in &folds {
+                    let (Some(id), [_, _, ..]) = (id, rows.as_slice()) else {
+                        for &i in rows {
+                            draw_row(i, actions, &mut place);
                         }
                         continue;
+                    };
+                    let all: Vec<_> = rows.iter().map(|&i| (kind, i)).collect();
+                    let name = scenario.tag_name(*id).unwrap_or("?");
+                    let open = ui
+                        .tree_node_config(format!("fold-{kind:?}-{}", id.0))
+                        .label(format!("{name} \u{d7}{}", rows.len()))
+                        .open_on_arrow(true)
+                        .span_avail_width(true)
+                        .selected(all.iter().all(|e| session.is_selected(*e)))
+                        .push();
+                    if ui.is_item_clicked() && !ui.is_item_toggled_open() {
+                        actions.push(Action::SelectMany(all));
                     }
-                    // One tag placed many times is one row ("frag_grenade
-                    // ×8"): it opens to the numbered placements, and a
-                    // click on it selects them all.
-                    for (id, rows) in &folds {
-                        let (Some(id), [_, _, ..]) = (id, rows.as_slice()) else {
-                            for &i in rows {
-                                draw_row(i, actions, &mut place);
-                            }
-                            continue;
-                        };
-                        let all: Vec<_> = rows.iter().map(|&i| (kind, i)).collect();
-                        let name = scenario.tag_name(*id).unwrap_or("?");
-                        let open = ui
-                            .tree_node_config(format!("fold-{kind:?}-{}", id.0))
-                            .label(format!("{name} \u{d7}{}", rows.len()))
-                            .open_on_arrow(true)
-                            .span_avail_width(true)
-                            .selected(all.iter().all(|e| session.is_selected(*e)))
-                            .push();
-                        if ui.is_item_clicked() && !ui.is_item_toggled_open() {
-                            actions.push(Action::SelectMany(all));
-                        }
-                        if let Some(_open) = open {
-                            for &i in rows {
-                                draw_row(i, actions, &mut place);
-                            }
+                    if let Some(_open) = open {
+                        for &i in rows {
+                            draw_row(i, actions, &mut place);
                         }
                     }
                 }
-                volume_outliner(ui, session, &filter, show_empty, &mut self.volume_shown, actions);
-                blockout::outline(ui, &app.blockout, &filter, &mut self.blockout_shown, &mut brush_pick);
-                label_place = ground_outliner(ui, session, &filter, show_empty, ground_state, actions);
+            }
+            volume_outliner(ui, session, &filter, show_empty, &mut self.volume_shown, actions);
+            blockout::outline(ui, &app.blockout, &filter, &mut self.blockout_shown, &mut brush_pick);
+            label_place = ground_outliner(ui, session, &filter, show_empty, ground_state, actions);
         });
-                if let Some(id) = brush_pick {
-                    app.blockout_pick(&id);
-                }
-                if let Some((kind, like)) = place {
-                    self.viewport.arm_place(kind, like);
-                }
-                if label_place.is_some() {
-                    self.viewport.disarm();
-                    self.viewport.placing_label = label_place;
-                }
-            });
+        if let Some(id) = brush_pick {
+            app.blockout_pick(&id);
+        }
+        if let Some((kind, like)) = place {
+            self.viewport.arm_place(kind, like);
+            ui.close_current_popup();
+        }
+        if label_place.is_some() {
+            self.viewport.disarm();
+            self.viewport.placing_label = label_place;
+            ui.close_current_popup();
+        }
     }
 
-    /// Here's World: the game's picture when the game is on this level,
-    /// Studio's Draft otherwise, with the level's tools over it.
+    /// The scenario's preview stays on the open map throughout a test launch.
     fn viewport_window(
         &mut self,
         ui: &Ui,
@@ -1321,25 +1326,60 @@ impl Studio {
         r: frame::Rect,
         actions: &mut Vec<Action>,
     ) {
-        let padding = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
-        let viewport = &mut self.viewport;
-        let play = &mut self.play;
+        let padding = ui.push_style_var(StyleVar::WindowPadding([8.0, 6.0]));
         let key = self.keys.panels(Scope::Level).viewport.clone();
         frame::pinned(ui.window(&key), r, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE)
             .build(|| {
-                // One row over the picture: the source (Game or Draft) and
-                // the level's tools.
-                play.level_view_switch(ui, app);
-                if play.level_game_visible() {
+                self.play.preview_header(ui, app);
+                if app.session.is_open() || app.loaded_halo1().is_some() {
+                    if app.session.map_name().is_some() {
+                        controls::same_line_if_fits(ui, "Find placements…");
+                    }
+                    if controls::picker(ui, "Find placements", "find-placements")
+                        || app.session.is_open() && interact::find_requested(interact::Panel::Outliner)
+                    {
+                        ui.open_popup("viewport-placements");
+                    }
+                    if let Some(_popup) = ui.begin_popup("viewport-placements") {
+                        if ui.is_key_pressed(Key::Escape) {
+                            ui.close_current_popup();
+                        } else {
+                            let size = [(r.size[0] - 24.0).clamp(240.0, 440.0), (r.size[1] * 0.65).max(130.0)];
+                            theme::fixed_pane(ui, "viewport-placement-picker", size, || {
+                                self.placement_picker(ui, app, actions);
+                            });
+                        }
+                    }
+                    areas::bsp_picker(ui, app, &mut self.viewport, actions);
+                }
+                let viewport = &mut self.viewport;
+                let play = &mut self.play;
+                let map_visible = map_is_visible(app);
+                let engine_picture = play.show_engine_picture(app);
+                if map_visible {
+                    let can_edit = game_view::editable(
+                        app.pairing.input.captured(),
+                        !engine_picture || app.pairing.view.drawn().is_some(),
+                    );
+                    let _off = ui.begin_disabled_with_cond(!can_edit);
+                    if app.session.is_open() || app.loaded_halo1().is_some() {
+                        controls::same_line_with_room(ui, 410.0);
+                    }
+                    toolbar::draw(ui, app, viewport, actions, &mut self.hint, r.pos[0] + r.size[0] - 8.0);
+                    if !engine_picture && !app.blockout.on {
+                        modeling::viewport_tools(ui, app, viewport, actions);
+                    }
+                }
+                if engine_picture {
                     play.level_game(ui, app, gpu, viewport, &mut self.hint);
                     return;
                 }
-                if map_is_visible(app) {
-                    ui.same_line_with_spacing(0.0, theme::STRIP_GAP);
-                    toolbar::draw(ui, app, viewport, actions, &mut self.hint, r.pos[0] + r.size[0] - 8.0);
-                }
-                if map_is_visible(app) {
-                    viewport.draw(ui, app, gpu, actions);
+                if map_visible {
+                    let cancel = !self.popup_was_open
+                        && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
+                        && !app.pairing.input.captured()
+                        && ui.is_key_pressed(Key::Escape);
+                    viewport.draw(ui, app, gpu, cancel, actions);
                     play.overlay(ui, app, viewport.shown().map(|(r, _)| r));
                     tool_options::footer(ui, app, viewport.shown().map(|(r, _)| r));
                     if viewport.hovered() || viewport.looking() {
@@ -1596,6 +1636,7 @@ impl Studio {
             }
         }
 
+        new_tag::modal(ui, app, actions);
         self.new_map_modal(ui, app, actions);
 
         // Open package.
@@ -1649,16 +1690,16 @@ impl Studio {
         else {
             return;
         };
-        let Some((mut title, mut kind)) = self.new_map.take() else {
+        let Some((mut title, mut kind, mut template)) = self.new_map.take() else {
             ui.close_current_popup();
             return;
         };
         let running = app.new_map_running().map(|r| r.started.elapsed().as_secs());
-        ui.text("A small lit courtyard of block-out pieces, ready to play.");
+        ui.text("Game   Halo 2");
         ui.spacing();
         ui.set_next_item_width(240.0);
         ui.input_text("##new-map-name", &mut title)
-            .hint("Map name")
+            .hint("Scenario name")
             .build();
         for k in Kind::ALL {
             let label = match k {
@@ -1669,8 +1710,21 @@ impl Studio {
                 kind = k;
             }
         }
+        let templates = [("courtyard", "Courtyard"), ("empty", "Empty floor"), ("range", "VR range")];
+        let current = templates.iter().find(|row| row.0 == template).map_or("Courtyard", |row| row.1);
+        ui.set_next_item_width(240.0);
+        if let Some(_menu) = ui.begin_combo("Template", current) {
+            for (id, label) in templates {
+                if ui.selectable_config(label).selected(id == template).build() {
+                    template = id;
+                }
+            }
+        }
         let name = starter_map::template::map_name(&title);
-        let refusal = app.new_map_refusal(kind);
+        let refusal = match starter_map::Template::named(template) {
+            Ok(selected) => app.new_map_refusal_for(&selected, kind),
+            Err(error) => Some(error.to_string()),
+        };
         ui.spacing();
         match (&name, &refusal) {
             (_, Some(why)) => ui.text_disabled(why),
@@ -1697,6 +1751,7 @@ impl Studio {
             actions.push(Action::NewMap {
                 title: title.clone(),
                 kind,
+                template,
             });
         }
         // Built: the build asked for has finished without an error (the
@@ -1707,7 +1762,7 @@ impl Studio {
             ui.close_current_popup();
         } else {
             self.new_map_built |= build;
-            self.new_map = Some((title, kind));
+            self.new_map = Some((title, kind, template));
         }
     }
 }
