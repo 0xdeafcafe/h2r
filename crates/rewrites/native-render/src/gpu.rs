@@ -2448,12 +2448,12 @@ impl GpuWorld {
             }
             let textures: &wgpu::BindGroup = match p.lit_batch_binding(i, lighting).ok_or("world batch textures unavailable")? {
                 BatchTextures::Resident(group) => group,
-                BatchTextures::Accumulation { page } => {
+                BatchTextures::Accumulation { page, direct, layers } => {
                     let (device, target) = accumulation.ok_or("world accumulation target unavailable")?;
                     match live_groups.entry((batch.material, batch.lightmap)) {
                         std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
                         std::collections::hash_map::Entry::Vacant(entry) => entry.insert(
-                            p.accumulation_group(device, batch.material, page.as_ref(), target)
+                            p.accumulation_group(device, batch.material, page.as_ref(), direct.as_ref(), layers.as_ref(), target)
                                 .ok_or("world accumulation binding unavailable")?),
                     }
                 }
