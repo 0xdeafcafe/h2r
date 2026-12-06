@@ -79,7 +79,6 @@ connection to hold `session.claim`.
 | `render.passes` | read | [Render pass tree](agent-api-render-passes.md) |
 | `render.pass.set`, `render.pass.reset`, `render.mode`, `render.sun` | act | [Render pass tree](agent-api-render-passes.md) |
 | `lighting.state` | read | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
-| `lighting.bake` | act | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
 | `edit.map`, `edit.tags`, `edit.get`, `edit.changes` | read | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
 | `edit.set`, `edit.batch`, `edit.revert` | act | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
 | `edit.arena` | read | [Block moves](agent-api-edit.md#block-moves) |
@@ -707,7 +706,9 @@ In [agent-api-checks.md](agent-api-checks.md#the-tag-store).
 `lighting.state` (read, no params) says, per loaded BSP, what the loader
 took at its load ([gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md),
 "Install"): the bundle of the BSP's state hash, a stale bundle of its
-structure, or the retail lightmap. `game::lightmap_queue` answers it.
+structure, or the retail lightmap. `game::lightmap_state` answers it. The
+game never bakes: a BSP that is not `bundle` carries `bake_command`, the
+command that bakes it with the game closed.
 
 ```json
 {"bsps": [{"map": "ascension", "bsp": 0, "source": "stale",
@@ -715,12 +716,8 @@ structure, or the retail lightmap. `game::lightmap_queue` answers it.
            "hash": "<state hash>", "hash_error": null, "bundle_hash": "<the drawn bundle's>",
            "tier": "final", "path": "…/lightmaps/ascension-bsp0/<hash>.h2lm", "bytes": 52428800,
            "recipe": {"density": 2, "sun_radius_deg": 0.27, "sky_gain": 1.0, "fill": 1.0,
-                      "calibrate": "retail", "tier": "final"}}],
- "queue": {"baker": true, "in_menu": false, "running": {"map": "ascension", "bsp": 0, "tier": "standard",
-           "expected": "<state hash>", "forced": false},
-           "queued": [], "done": [{"map": "…", "bsp": 0, "tier": "standard", "ok": true,
-           "state_hash": "…", "matches": true, "path": "…", "seconds": 2.1, "bytes": 13107200,
-           "kept_higher": false}]}}
+                      "calibrate": "retail", "tier": "final"},
+           "bake_command": "h2 lighting lightmaps ascension --bsp 0"}]}
 ```
 
 | Field | Is |
@@ -728,15 +725,7 @@ structure, or the retail lightmap. `game::lightmap_queue` answers it.
 | `source` | `bundle`, `stale` or `retail`; `why` says why it is not `bundle` |
 | `hash`, `hash_error` | the BSP's state hash, or why it could not be taken (then a bundle draws as `stale`) |
 | `bundle_hash`, `tier`, `path`, `bytes` | the drawn bundle; null and 0 under `retail` |
-| `queue.baker` | whether the process can bake (`h2 play` installs the bake) |
-| `queue.done[].matches` | whether the bake's state is the loaded BSP's: a map a package patched bakes from the disc and stays stale |
-
-`lighting.bake` (act, `{tier?}`: `draft`, `standard` by default, or
-`final`) queues every loaded BSP at that tier and runs it now on the
-game's device: `{tier, jobs: [{job, queued}]}`. A bake the queue holds or
-runs already is not queued twice. `INVALID_PARAMS` for another tier or
-field; `UNAVAILABLE` with no bake in the process, no data directory or no
-BSP loaded. The bundle is drawn at the BSP's next load.
+| `bake_command` | for `stale` and `retail`: the command that bakes the BSP with the game closed; null under `bundle` |
 
 ## Rules and limits
 

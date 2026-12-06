@@ -511,9 +511,6 @@ pub mod method {
     /// own layer, and what did not read (docs/extensions/agent/agent-api-render.md,
     /// "render.clouds").
     pub const RENDER_CLOUDS: &str = "render.clouds";
-    /// Start the game's own bake of the loaded BSPs: `{tier?}` (`draft`,
-    /// `standard`, the default, or `final`).
-    pub const LIGHTING_BAKE: &str = "lighting.bake";
     /// What is under one point of the main view: structure and objects
     /// along the camera's ray, nearest first ([`crate::RenderPickParams`],
     /// [`crate::RenderPick`]).

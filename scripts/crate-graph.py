@@ -288,7 +288,7 @@ SPLIT_VR = ("head_eyes head_pose_server head_pose_adb head_look_glue head_audio 
             "hand_aim_glue hand_authority hand_interact shield_hand xr_projection vr_rig vr_grip "
             "vr_capture frame_writer aim_hit pickup_cue grunt_carry_glue render_record vr_tuning menu_panel vr_record vr_body")
 SPLIT_RENDER = ("scene_glue relight hud_native hud_overlay modal_blur_glue movie_display_glue "
-                "loading_host flare_store lights_agent h1_cinematics vr_grip_package vr_tuning_package sky_clouds_package lightmap_queue instance_draw debug_views")
+                "loading_host flare_store lights_agent h1_cinematics vr_grip_package vr_tuning_package sky_clouds_package lightmap_state instance_draw debug_views")
 SPLIT_RULES = "rules firefight actor_net actor_net_link objective_hud"
 SPLIT_SB = "teabag player_bot player_goto"
 # Leaf-to-leaf edges that stay (the leaf DAG); anything into core is allowed.

@@ -14,7 +14,7 @@ pub const VERSION: u32 = 9;
 /// The oldest version whose trace this build reads. A version from here
 /// to [`VERSION`] whose fit alone differs keeps its transport and has its
 /// fit run again ([`read`] gives `None`), never the trace (the longest step
-/// and gigabytes of heap in the game's bake, `game::lightmap_queue`).
+/// and gigabytes of heap: the reason a running game never bakes, `game::lightmap_state`).
 /// Version 9 changed the trace: a cluster's sky, and so its sky senders
 /// and its rays' links, comes from the lighting selector (0x00130f60), as
 /// the receivers' does, not the drawn sky; 8's traces are refused.
