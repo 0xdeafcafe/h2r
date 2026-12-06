@@ -223,6 +223,19 @@ the requested revision. Cargo and the image compiler run at nice level
 one). Code: `ensure_image` in `crates/apps/cmd-dev/src/lab/host.rs` and
 `crates/apps/cmd-dev/src/lab/build_cache.rs`.
 
+**Git LFS content.** The lab's git calls skip the LFS smudge filter (a
+branch import must not fetch), so a checkout holds pointer text for every
+LFS file (the `content/ui` art among them). After each checkout of a
+build, a build-time run and a host update, the host runs `git lfs pull` in
+`src/current` (`lfs_command` in `build_cache.rs`), fetching from the host
+repo's remote. The sync carries no LFS objects, so a commit whose LFS
+files were never pushed to that remote stays pointers; the job logs
+`git lfs pull failed` and the build stops at `boot`'s `build.rs`, which
+panics naming the first pointer file it would bake. A non-baking
+(`debug`/`play`) build reads `content/` loose instead, and the loader
+(`workspace::baked`) leaves a package holding a pointer out and lists it
+in its problems, so `packages:` logs say why.
+
 **The Rust build.** Every build, and every host update, runs
 `cargo build --release -p cli --bin h2` in `src/current/` into the one
 `target/`. One source tree has one target, so Cargo's fingerprints stay

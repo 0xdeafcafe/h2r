@@ -655,6 +655,14 @@ impl Store {
         self.commit()
     }
 
+    /// Forgets every recorded source: an import under a new converter
+    /// starts with none done, so a map the run does not import is
+    /// converted again on its next import rather than counted as done.
+    pub fn forget_sources(&mut self) -> Result<()> {
+        self.sources.clear();
+        self.commit()
+    }
+
     /// Records a source file: its kind, SHA-256 and the levels it gave.
     pub fn add_source(
         &mut self,

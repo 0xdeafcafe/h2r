@@ -29,7 +29,8 @@
 //! centres them elsewhere, so while it is shown the table holds Halo 1's
 //! centre (the converter's `hud_sensor`) for every screen mode, as the
 //! Halo 1 widgets use one offset for all; every other activation puts
-//! back what the table held before the first write ([`Sensor`]).
+//! back what the table held before the first write ([`Sensor`]). Halo 3's
+//! HUD centres them at [`HALO3_SENSOR`] the same way.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -62,6 +63,13 @@ const NHDT: u32 = u32::from_be_bytes(*b"nhdt");
 /// 83 x 83 `motion_sensor` background), then an unused fourth.
 pub const SENSOR_CENTRES: u32 = 0x0047_ff40;
 pub const SENSOR_MODES: usize = 3;
+
+/// Where Halo 3's HUD centres the sensor, from the bottom-left corner of
+/// Halo 2's HUD frame: Halo 3's `sensor_origin` (55, 630) in its 920 by
+/// 690 4:3 view, scaled by 544 / 920 (`h3convert::hud::sensor_centre`,
+/// docs/tools/h3/hud.md, "The motion sensor"). One for every screen mode,
+/// as the converted widgets use one offset for all.
+pub const HALO3_SENSOR: [i16; 2] = [33, -35];
 
 /// The sensor table's entries for the three screen modes.
 pub type SensorTable = [[i16; 2]; SENSOR_MODES];
@@ -117,6 +125,7 @@ impl Sensor {
         let retail = *self.retail.get_or_insert(now);
         let want = match (style, centre) {
             (HudStyle::Halo1, Some(c)) => [c; SENSOR_MODES],
+            (HudStyle::Halo3, _) => [HALO3_SENSOR; SENSOR_MODES],
             _ => retail,
         };
         if want == now {

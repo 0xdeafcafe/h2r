@@ -440,6 +440,7 @@ Per revision, in order, on the host's `src/current` checkout and Cargo
 target (the ones [image jobs and updates](lab.md#builds-go-by-branch) build):
 
 1. Switch to the commit, `git checkout --detach --force`.
+   Then `git lfs pull`, best effort ([LFS content](lab.md#builds-go-by-branch)).
 2. Settle: an untimed build, so the timed ones start from a warm tree.
 3. Time a build with nothing changed (case `noop`).
 4. For each case: put `std::hint::black_box(<N>u64);` on the line after the

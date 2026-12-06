@@ -446,7 +446,15 @@ fn edit_scope(
     let scope_width = wanted.min(room.max(MIN_SCOPE)).min(available).max(1.0);
     let preview = super::controls::fit_text(ui, &label, scope_width - ui.frame_height() - padding);
     let mut choice = None;
-    if let Some(_menu) = crate::theme::combo(ui, "##tag-edit-scope", &preview, scope_width) {
+    let menu = crate::theme::combo(ui, "##tag-edit-scope", &preview, scope_width);
+    if !ready {
+        // The reason is said once, here: the header adds no badge for it.
+        ui.set_item_tooltip(match access {
+            Access::Read(why) => short_reason(why).trim_end_matches('.'),
+            _ => "Choose which maps a change applies to",
+        });
+    }
+    if let Some(_menu) = menu {
         if total > 1 && ui.selectable_config(format!("All {total} maps that use this tag")).build() {
             choice = Some((home.clone(), Scope::Everywhere));
         }
@@ -887,8 +895,8 @@ impl<'a> TagHeader<'a> {
     /// where a change goes while a game is linked.
     fn draw_status(&self, ui: &Ui) {
         match self.access {
-            // Read-only is a badge, with the reason as its tooltip.
-            Access::Read(why) => read_only_badge(ui, why),
+            // Read-only is said by the scope combo, with the reason as its tooltip.
+            Access::Read(_) => {}
             Access::None(why) => {
                 ui.text_colored(theme::WARN, short_reason(why));
                 if short_reason(why).len() < why.len() {
@@ -945,21 +953,6 @@ impl<'a> TagHeader<'a> {
 
 /// A reason's first clause, for the one-line status: up to its first
 /// colon or opening bracket.
-/// A `WARN` pill, `Read-only`, on the row just drawn; the reason is its
-/// tooltip.
-fn read_only_badge(ui: &Ui, why: &str) {
-    let text = "Read-only";
-    // Beside the last item only when the whole pill fits before the
-    // content's right edge (the Tag menu sits at that edge).
-    let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
-    let pill = theme::caption_width(ui, text) + 2.0 * theme::BADGE_PAD;
-    if ui.item_rect_max()[0] + ui.clone_style().item_spacing()[0] + pill <= right {
-        ui.same_line();
-    }
-    theme::badge(ui, theme::WARN, text);
-    ui.set_item_tooltip(why);
-}
-
 fn short_reason(why: &str) -> &str {
     why.split([':', '(']).next().unwrap_or(why).trim_end()
 }
@@ -1229,7 +1222,7 @@ fn file_value(doc: &TagDoc, id: TagId, r: &fields::Row) -> Option<String> {
     })
 }
 
-/// Bytes, folded until **Show bytes** opens it: the element's bytes, the
+/// Bytes, open: the element's bytes, the
 /// selected field's lit, changed bytes marked.
 fn element_bytes(ui: &Ui, doc: &TagDoc, id: TagId, p: &PanelState, lit: Option<(u32, u32)>) {
     let (at, size, name) = match &p.bytes {
@@ -1239,10 +1232,13 @@ fn element_bytes(ui: &Ui, doc: &TagDoc, id: TagId, p: &PanelState, lit: Option<(
             _ => return,
         },
     };
+    if lit.is_none() {
+        ui.text_colored(theme::FAINT, "Pick a field in Fields to light its bytes.");
+    }
     if p.open_bytes.take() {
         ui.set_next_item_open(true);
     }
-    if !theme::fold(ui, "Bytes##tag-bytes", false) {
+    if !theme::fold(ui, "Bytes##tag-bytes", true) {
         return;
     }
     ui.text_disabled(format!("{name}: {size} bytes"));

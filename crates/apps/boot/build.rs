@@ -96,6 +96,17 @@ fn main() {
         files(dir, dir, &mut list);
         out.push_str(&format!("    ({name:?}, &[\n"));
         for (rel, path) in list {
+            // A checkout without its Git LFS content holds pointer text
+            // where the art goes; baking it would ship a package that
+            // cannot load (`workspace::is_lfs_pointer`).
+            let head = std::fs::read(&path).unwrap_or_default();
+            if head.len() < 1024 && head.starts_with(b"version https://git-lfs.github.com/spec/v1\n") {
+                panic!(
+                    "{} is a Git LFS pointer, not the file: run `git lfs pull` in the checkout \
+                     (a lab host does it after each checkout)",
+                    path.display()
+                );
+            }
             let abs =
                 std::fs::canonicalize(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
             println!("cargo:rerun-if-changed={}", abs.display());

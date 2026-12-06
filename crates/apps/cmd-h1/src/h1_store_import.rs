@@ -539,6 +539,11 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     let mut store = Store::open(&root).map_err(|e| anyhow!("{}: {e}", root.display()))?;
     let version = converter_version();
     let stale = store.converter().as_deref() != Some(version.as_str());
+    // The store's sources were done under the converter it records; under
+    // a new one none is, the maps this run leaves alone included.
+    if stale {
+        store.forget_sources().map_err(|e| anyhow!("{e}"))?;
+    }
     // Errors carry the converters' version; `--force` or a new version
     // drops those of an older one, and what still fails is found again.
     store.start_import(&version, r.force || stale);

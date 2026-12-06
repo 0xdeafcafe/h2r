@@ -3,7 +3,7 @@
 Status: Built. Unit, grenade and weapon HUDs convert; the HUD globals do not. A game run of the whole set is not recorded.
 Code: `crates/tools/h1objects/src/h1hud.rs` (conversion), `crates/extensions/game-core/src/{hud,hud_swap}.rs` (the switch), `crates/extensions/game-h1/src/h1_hud_text/` (campaign text and weapon warnings).
 Tests: `crates/tools/h1objects/tests/{hud_disc,hud_layout_disc}.rs`, `crates/extensions/game-core/src/hud_swap_tests.rs`.
-Switch: the player's HUD choice and the feature `h1-hud` ([switches.md](../../runtime/switches.md)). A third style, Halo 3's, uses the same swap through `HudSwap::halo3` ([hud.md](../../tools/h3/hud.md)).
+Switch: the player's HUD choice and the feature `h1-hud` ([switches.md](../../runtime/switches.md)). A third style, Halo 3's, needs no swap (its biped and weapons name its HUDs) and moves the sensor to Halo 3's centre ([hud.md](../../tools/h3/hud.md)); `HudSwap::halo3` remains for a shared owner.
 
 Converted Halo 1 maps default to their source unit, grenade and weapon interfaces. The converter records a Halo 1 and a Halo 2 HUD for each owner and the game swaps between them at activation. Everything is built from Halo 1's tags and drawn by Halo 2's HUD code; no retail `nhdt` is copied.
 
