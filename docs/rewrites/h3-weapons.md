@@ -1,7 +1,7 @@
 # Halo 3 weapon kinds
 
-Status: Design. Nothing is built: the converter maps the Spartan laser to a rocket launcher type, folds the spike and firebomb grenades into the plasma grenade, and drops the fields listed in [Data read from Halo 3](#data-read-from-halo-3) ([weapons.md](../tools/h3/weapons.md), [sandbox-audit.md](../tools/h3/sandbox-audit.md)). The slices at the end are the build order.
-Code: `crates/games/h3-sim/` (the system, shared with [h3-bipeds.md](h3-bipeds.md); new: `weapon/`, `grenade/`), `crates/rewrites/sim-objects/src/weapon/triggers.rs`, `src/unit_update/state.rs`, `src/kinds/unit.rs` (the branches), `crates/formats/tags/src/defs/item.txt`, `proj.txt`, `matg.txt` (the `weap`, `proj` and `matg` extensions), `crates/tools/h3convert/src/arsenal.rs` (the writer), `crates/rewrites/sim-net/src/events.rs` (events 14 and 22). Tests: `crates/games/h3-sim/tests/`.
+Status: Layouts built (slices 0 and 2: the `weap`, `proj` and `matg` extensions, the readers). The behaviour is Design: the converter maps the Spartan laser to a rocket launcher type, folds the spike and firebomb grenades into the plasma grenade, and drops the fields listed in [Data read from Halo 3](#data-read-from-halo-3) ([weapons.md](../tools/h3/weapons.md), [sandbox-audit.md](../tools/h3/sandbox-audit.md)). The slices at the end are the build order.
+Code: `crates/games/h3-sim/` (the system, shared with [h3-bipeds.md](h3-bipeds.md); new: `weapon/`, `grenade/`), `crates/rewrites/sim-objects/src/weapon/triggers.rs`, `src/unit_update/state.rs`, `src/kinds/unit.rs` (the branches), `crates/formats/tags/src/defs/item.txt`, `proj.txt`, `matg.txt` (the `weap`, `proj` and `matg` extensions), `crates/rewrites/sim-tags/src/grenade.rs` (the slot reader), `crates/tools/h3map/src/weapon.rs` (the Halo 3 readers), `crates/tools/h3convert/src/arsenal.rs` (the writer), `crates/rewrites/sim-net/src/events.rs` (events 14 and 22). Tests: `crates/games/h3-sim/tests/`.
 Switch: none. A weapon, projectile or globals tag carries the Halo 3 marker or it does not ([Which objects](#which-objects)).
 Research: [notes/2026-12-06-h3-weapons-research.md](notes/2026-12-06-h3-weapons-research.md).
 
@@ -73,13 +73,15 @@ Not read: `deployed_vehicle`, `tossed_weapon`, power-on and power-off effects, s
 
 The scheme is the `vehi` one ([tag-definitions.md](../formats/tags/tag-definitions.md), "Engine extensions"): bytes past the retail root, opened by the `h2ex` signature, `retail=` on the group line, `beside=` per field, read only when the tag is `·h3` and the root is the full size (`StructDef::extension_present`). A retail Halo 2 `weap`, `proj` or `matg` keeps its root and round trips byte for byte.
 
-| Group | Retail root | Extension fields (**Design**; offsets fixed in the layout slice) | Shown beside |
+| Group | Retail root | Extension fields (`defs`; the offsets are the `.txt` files') | Shown beside |
 |---|---|---|---|
-| `weap` | `0x31c` | `extension_signature`; `h3_weapon_type` (the `+0x406` enum); `h3_flags` (the `weapon_secondary_flags`, the `weapon_flags` bits 28 to 31 Halo 2's byte lacks); `h3_reporting_type` bases; melee combo, lunge, empty and clang slots (references and the effect); the sidecar block `h3_triggers`, one element per trigger | `weapon_type`, `secondary_trigger_mode`, `player_melee_damage` |
-| `weap` sidecar element | per trigger | `behavior_h3` (0 to 7); `charging_continuous_damage_response`; `charged_drain_rate`; `discharge_effect`, `discharge_damage_effect`; `lock_on_hold_time`, `lock_on_acquire_time`, `lock_on_grace_time` | `behavior`, `charging_time` |
-| `weap` sidecar block `h3_barrels` | per barrel | `h3_barrel_flags` (bits above 13), `age_per_round`, look-pitch error rates | `flags` |
-| `proj` | root | `brute_grenade` (12 floats), `fire_bomb_projection_offset`, `conical_spread` (yaw count, pitch count, exponent, spread) | `flags`, `detonation` |
-| `matg` | root | block `h3_grenades`, four elements: maximum count, throwing effect, pickup `eqip`, projectile | `grenades` |
+| `weap` | `0x31c`, to `0x364` | `extension_signature` (`0x31c`); `h3_weapon_flags` (`weapon_flags` whole, Halo 2's bits 18, 20, 21 and 28 mean other things), `h3_secondary_flags`; `h3_weapon_type` (the `+0x406` enum, 7 the laser); `h3_melee_damage_reporting_type`; `empty_melee_damage` and `_response`, `clang_melee_damage` and `_response`, `clang_effect`; blocks `h3_triggers` and `h3_barrels` | `weapon_flags`, `weapon_type`, `melee_damage_reporting_type`, `lunge_melee_response`, `triggers`, `barrels` |
+| `weap` `h3_triggers` element (`0x2c`) | per trigger | `behavior_h3` (0 to 7); `charging_continuous_damage_response`; `charged_drain_rate`; `discharge_effect`, `discharge_damage_effect`; `lock_on_hold_time`, `lock_on_acquire_time`, `lock_on_grace_time` | the block |
+| `weap` `h3_barrels` element (`0x14`) | per barrel | `h3_barrel_flags` (whole word, bits 14 and up are Halo 3's); `minimum_error_look_pitch_rate`, `full_error_look_pitch_rate`, `look_pitch_error_power`; `h3_damage_effect_reporting_type` | the block |
+| `proj` | `0x1a4`, to `0x1ec` | `extension_signature`; `h3_blocks` (which of the three blocks the source had); the 12 `brute_grenade_*` floats; `fire_bomb_projection_offset`; `conical_spread_yaw_count`, `_pitch_count`, `_distribution_exponent`, `_angle` | `flags`, `detonation_damage`, `maximum_range` |
+| `matg` | `0x284`, to `0x2fc` (after the bipeds' `0x284..0x2f4`) | block `h3_grenades` (`0x1c` each, four elements in slot order): `maximum_count`, `throwing_effect`, `equipment` (the pickup `eqip`), `projectile`; every reference is a dependency | `grenades` |
+
+A Halo 3 field with a Halo 2 twin of the same meaning goes in Halo 2's field and has no extension field: the three combo hits and the lunge (`ref_1bc..ref_1e4`, `lunge_melee_*`), `age_generated_per_round`, `heat_generated_per_round` and the trigger's charge, spew and cancel fields. `weapon_type` keeps Halo 2's value range; type 7 lives in `h3_weapon_type` only (choice 12).
 
 Halo 2's trigger and barrel blocks are fixed-stride elements of the retail root, so the sidecar blocks are indexed by element number (choice 2). The signature word is the same `h2ex` the `vehi` extension uses (`defs::EXTENSION_SIGNATURE`).
 
@@ -217,9 +219,9 @@ Each slice is one lane. Accept is the test named, plus `cargo xtask test -p <cra
 
 | # | Slice | Ports and accept | Needs | Size |
 |---|---|---|---|---|
-| 0 | Format markers | `weap·h3`, `proj·h3`, `matg·h3` in the header (another lane, with `bipd·h3`) | - | - |
+| 0 | Format markers | `weap·h3`, `proj·h3`, `matg·h3` in the header: the marker is the tag's format code (`TagFormat::Halo3`), not a per-group list, so a group with an extension for the format needs no marker code ([source-formats.md](../formats/tags/source-formats.md)) | - | done |
 | 1 | XEX map, part 2 | note only: the arm diff 0 to 5, the beam, the projectile blocks, the melee data and the HUD dispatch are read; the grenade select, decrement and release spawn, the spike's attach code and the melee hit selection are not located | - | done, with gaps ([the note](notes/2026-12-06-h3-weapons-research.md#slice-1-findings-second-pass-2026-12-06)) |
-| 2 | Layouts | `weap`, `proj`, `matg` extensions in `defs`, the `sim-tags` reader, `h3map` `matg` grenade block; retail tags round trip | 0 | ~450 |
+| 2 | Layouts | `weap`, `proj`, `matg` extensions in `defs`, the `sim-tags` reader, `h3map` `matg` grenade block; retail tags round trip | 0 | done: `defs` tests (extension per format, sidecar blocks), `sim-tags` `grenade` reader (the `weap` and `proj` readers are generated: run `cargo xtask tags-gen`), `h3map` `weapon` readers and Guardian disc tests |
 | 3 | Converter | `arsenal.rs` writes the extension, the grenades and the marker; the losses it clears leave `sandbox-audit.md`; disc test on the laser, plasma pistol, missile pod | 0, 2 | ~600 |
 | 4 | Charge trigger and heat latch | `h3-sim` weapon shell, `H3` store, the Halo 3 trigger record (countdown `+4`, flags `+6`), arms 0 to 3, 5, 6 and 7 where they differ, the ramp, discharge, the type-7 latch; formula and branch tests | 1, 2 | ~1100 |
 | 5 | Lock-on | the trigger sidecar timers into states 5 and 6; formula tests | 4 | ~300 |

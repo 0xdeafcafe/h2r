@@ -44,7 +44,7 @@ root stops short of that area's end (write it with `defs::encode_as` or
 | `h2 object --entry <id>.entry` | the label on the header line; the tag's own format's engine extension |
 | `h2 h1 store status` | keys per group with the store's format (`sky ·h1`) |
 | `workspace::edits::apply`, `SandboxSource::tag_of` | an edit or a swap re-encodes a tag in its own format |
-| `sim_tags::read::{extended, extended_by}`, `sim_bridge::sim_vehicle` | the `vehi`, `bipd`, `hlmt` and `jpt!` Halo 3 engine extensions for a Halo 3 tag only, and `jpt!`'s Halo 1 extension (`h1_damage_category`, `h1_death_impulse`) for a Halo 1 tag only ([tag-definitions.md](tag-definitions.md), "Engine extensions") |
+| `sim_tags::read::{extended, extended_by}`, `sim_bridge::sim_vehicle` | the `vehi`, `bipd`, `hlmt`, `weap`, `proj` and `jpt!` Halo 3 engine extensions (and `matg`'s grenade slots, `sim_tags::grenade::Grenades`) for a Halo 3 tag only, and `jpt!`'s Halo 1 extension (`h1_damage_category`, `h1_death_impulse`) for a Halo 1 tag only ([tag-definitions.md](tag-definitions.md), "Engine extensions") |
 | `defs::encode_as`, `defs::to_built_as`, `StructDef::extension_area` | a group may carry one extension per source format: a tag has the area of its own format and no other, and a record that sets another format's field is refused (a Halo 1 `jpt!` holds the whole root with Halo 3's area zero; a Halo 3 one stops before Halo 1's) |
 | `sim_tags::device::{Machine, Control}` | the `mach` and `ctrl` extension and Halo 3's machine flag bits for a Halo 3 tag only ([devices.md](../../rewrites/sim-objects/devices.md)) |
 

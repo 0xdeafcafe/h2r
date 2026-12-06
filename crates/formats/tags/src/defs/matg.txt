@@ -3,8 +3,9 @@
 # crates/formats/content/src/campaign_list.rs, crates/extensions/game-core/src/level_boot.rs, crates/apps/cmd-live/src/live_catalog.rs,
 # crates/formats/tags/src/localization.rs, crates/rewrites/engine/src/locale.rs, docs/formats/tags/ui.md, localization.md, map-format.md,
 # docs/extensions/h1-runtime/campaign-picker.md, docs/extensions/game/aim-assist.md.
-# matg 0x284..0x2f4 is an engine extension: Halo 3's player information
-# (`matg +0x158`) and its six falling damage references (`matg +0x170`),
+# matg 0x284..0x2fc is an engine extension: Halo 3's player information
+# (`matg +0x158`), its six falling damage references (`matg +0x170`) and
+# its four grenade slots (`matg +0x11c`, past Halo 2's two),
 # which Halo 2's matg has no named field for, written by h3convert into the
 # Halo 3 globals sheet and read for a matg in Halo 3's format
 # (docs/rewrites/h3-bipeds.md, "The extension bytes"). Halo 3's
@@ -12,7 +13,7 @@
 # distances and damage table are Halo 2's own fields (`player_control`,
 # `harmful_falling_distance`, `maximum_falling_distance`, `block_d0`); the
 # fall speeds are the floats at block_140 +0x5c. A Halo 2 matg ends at 0x284.
-group matg 0x2f4 align 16 retail=0x284
+group matg 0x2fc align 16 retail=0x284
   0x0 unknown 0xb0
   0xb0 block block_b0 0x8 align 4
     0x0 unknown 0x8
@@ -564,3 +565,9 @@ group matg 0x2f4 align 16 retail=0x284
   0x2dc tagref h3_hard_landing_damage groups=jpt! beside=block_140 -- D engine extension: Halo 3 matg falling_damage `hard_landing_damage`
   0x2e4 tagref h3_script_damage groups=jpt! beside=block_140 -- D engine extension: Halo 3 matg falling_damage `script_damage`
   0x2ec tagref h3_distance_damage groups=jpt! beside=block_140 -- D engine extension: Halo 3 matg falling_damage `distance_damage`
+  0x2f4 block h3_grenades 0x1c align 4 beside=grenades -- D engine extension: Halo 3 matg grenades (`matg +0x11c`), one element per slot in order (human fragmentation, covenant plasma, brute spike, firebomb); Halo 2's grenades block holds the first two
+    0x0 i16 maximum_count -- D Halo 3 grenades +0x0
+    0x2 unknown 0x2
+    0x4 tagref throwing_effect groups=effe -- D Halo 3 grenades +0x4
+    0xc tagref equipment groups=eqip -- D Halo 3 grenades +0x24, the pickup
+    0x14 tagref projectile groups=proj -- D Halo 3 grenades +0x34

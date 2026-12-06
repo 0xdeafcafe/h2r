@@ -1,7 +1,8 @@
 # globals: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
 # Named: the global materials block (h3convert::materials; docs/tools/h3/geometry.md, "Global materials"),
 # and the bipeds' reads (h3map::biped; docs/rewrites/h3-bipeds.md): damage_table, player_control,
-# player_information and falling_damage, laid out from Assembly's retail plugin. Every other byte is raw.
+# player_information and falling_damage, and the grenade slots (h3map::weapon; docs/rewrites/h3-weapons.md),
+# laid out from Assembly's retail plugin. Every other byte is raw.
 group matg 0x554 globals
   0xd4 block damage_table 0xc
     0x0 block damage_groups 0x10
@@ -35,6 +36,11 @@ group matg 0x554 globals
       0x0 f32 scale
     0x80 f32 minimum_action_hold_time
     0x84 f32 pegged_zoom_supression_threshold
+  0x11c block grenades 0x44
+    0x0 i16 maximum_count
+    0x4 tagref throwing_effect
+    0x24 tagref equipment
+    0x34 tagref projectile
   0x158 block player_information 0xc0
     0x0 f32 walking_speed
     0x4 f32 run_forward

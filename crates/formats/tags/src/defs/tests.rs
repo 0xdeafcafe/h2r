@@ -1086,10 +1086,64 @@ fn the_hlmt_extension_is_past_every_retail_byte() {
     check_h3_extension(b"hlmt", 0xfc, 0x104, ("animation_group", Val::Int(7)), ("h3_damage_flags", Val::Flags(0x5)));
 }
 
-/// `matg`'s Halo 3 extension, `0x284..0x2f4`.
+/// `matg`'s Halo 3 extension, `0x284..0x2fc`.
 #[test]
 fn the_matg_extension_is_past_every_retail_byte() {
-    check_h3_extension(b"matg", 0x284, 0x2f4, ("english_index_count", Val::Int(5)), ("h3_stun_movement_penalty", Val::Float(0.8)));
+    check_h3_extension(b"matg", 0x284, 0x2fc, ("english_index_count", Val::Int(5)), ("h3_stun_movement_penalty", Val::Float(0.8)));
+}
+
+/// `weap`'s Halo 3 extension, `0x31c..0x364` (docs/rewrites/h3-weapons.md,
+/// "The extension bytes").
+#[test]
+fn the_weap_extension_is_past_every_retail_byte() {
+    check_h3_extension(b"weap", 0x31c, 0x364, ("turn_on_time", Val::Float(0.5)), ("h3_weapon_type", Val::Enum(7)));
+}
+
+/// `proj`'s Halo 3 extension, `0x1a4..0x1ec`.
+#[test]
+fn the_proj_extension_is_past_every_retail_byte() {
+    check_h3_extension(b"proj", 0x1a4, 0x1ec, ("arming_time", Val::Float(1.5)), ("fire_bomb_projection_offset", Val::Float(1.0)));
+}
+
+/// A Halo 3 record whose sidecar blocks hold one element per retail
+/// element writes them and reads them back; any other format that uses a
+/// block is refused. `weap`'s hold one element per trigger and barrel,
+/// `matg`'s four grenade slots (docs/rewrites/h3-weapons.md, choices 2 and 4).
+#[test]
+fn the_sidecar_blocks_round_trip_in_a_halo3_tag() {
+    let defs = Defs::builtin();
+    let weap = defs.group(FourCC(*b"weap")).unwrap();
+    let key = TagKey::new(FourCC(*b"weap"), "w");
+    let mut r = default_record(weap);
+    r.set("triggers", Val::Block(vec![default_record(weap.child("triggers").unwrap())])).unwrap();
+    r.set("barrels", Val::Block(vec![default_record(weap.child("barrels").unwrap()); 2])).unwrap();
+    r.set("h3_triggers", Val::Block(vec![default_record(weap.child("h3_triggers").unwrap())])).unwrap();
+    r.set("h3_barrels", Val::Block(vec![default_record(weap.child("h3_barrels").unwrap()); 2])).unwrap();
+    r.set("h3_triggers[0].behavior_h3", Val::Enum(6)).unwrap();
+    r.set("h3_triggers[0].lock_on_hold_time", Val::Float(0.5)).unwrap();
+    r.set("h3_barrels[1].look_pitch_error_power", Val::Float(2.0)).unwrap();
+    let t = encode_as(weap, key.clone(), &r, Region::Metadata, TagFormat::Halo3).unwrap();
+    let back = decode(weap, &t).unwrap();
+    assert_eq!(back, r);
+    assert_eq!(back.at("h3_triggers[0].behavior_h3"), Some(&Val::Enum(6)));
+    assert_eq!(back.at("h3_barrels[1].look_pitch_error_power"), Some(&Val::Float(2.0)));
+    for format in [TagFormat::Halo2, TagFormat::Halo1] {
+        assert!(encode_as(weap, key.clone(), &r, Region::Metadata, format).is_err(), "{format}");
+    }
+
+    let matg = defs.group(FourCC(*b"matg")).unwrap();
+    let key = TagKey::new(FourCC(*b"matg"), "g");
+    let slot = default_record(matg.child("h3_grenades").unwrap());
+    let mut r = default_record(matg);
+    r.set("h3_grenades", Val::Block(vec![slot; 4])).unwrap();
+    for (i, count) in [4, 2, 3, 2].into_iter().enumerate() {
+        r.set(&format!("h3_grenades[{i}].maximum_count"), Val::Int(count)).unwrap();
+    }
+    let t = encode_as(matg, key.clone(), &r, Region::Metadata, TagFormat::Halo3).unwrap();
+    let back = decode(matg, &t).unwrap();
+    assert_eq!(back, r);
+    assert_eq!(back.at("h3_grenades[3].maximum_count"), Some(&Val::Int(2)));
+    assert!(encode_as(matg, key, &r, Region::Metadata, TagFormat::Halo2).is_err());
 }
 
 /// `jpt!`'s Halo 3 extension, `0xc8..0xdc` (Halo 1's follows it).
