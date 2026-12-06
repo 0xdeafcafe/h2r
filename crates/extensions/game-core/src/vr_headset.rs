@@ -198,7 +198,9 @@ const META_VENDOR: u64 = 10291;
 /// `device`, with `adb` false.
 pub fn parse_ioreg(text: &str) -> Vec<Device> {
     fn value<'a>(line: &'a str, key: &str) -> Option<&'a str> {
-        let rest = line.trim().strip_prefix(key)?.trim_start().strip_prefix('=')?;
+        // A property line hangs under the tree's `|` bars.
+        let line = line.trim_start_matches(|c: char| c == '|' || c.is_whitespace());
+        let rest = line.strip_prefix(key)?.trim_start().strip_prefix('=')?;
         Some(rest.trim())
     }
     fn number(line: &str, key: &str) -> Option<u64> {
