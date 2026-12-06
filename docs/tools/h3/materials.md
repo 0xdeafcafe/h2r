@@ -199,7 +199,7 @@ Halo 2 has functions of the same names (`0x000ffb4d`, `0x000ffbbd`): the ones or
 | Step | Rule | Code |
 |---|---|---|
 | Convert | a `frame_index` overlay on `self_illum_map` whose input is one of the two names is stored at `0x1fc`; the bitmap's every image goes in the pack, image `i` under `frame_key(map_key, i)` | `h3convert::shader::read` (`Params::frames`), `stored` (`Stored::framed`), `textures::pack` |
-| Rounds | the draw's object, when it is a weapon with a magazine: body `+0x22c` | `render_bridge::native_scene_lists::magazine_rounds`; `FirstPersonNative::rounds`, the objects' `H3Draws::add` |
+| Rounds | the draw's object, when it is a weapon with a magazine: body `+0x22c` | read on the game thread by `setup::view::magazine_rounds`: published as `frame_scene::ObjectRecord::rounds` for the objects' `H3Draws::add`, read directly for `FirstPersonNative::rounds` |
 | Draw | the digit (`FrameInput::frame`) picks the image; its material group is keyed by it; image 0 when the pack lacks the image or the object has no magazine | `h3::objects::map_frame`, `framed`, `H3Objects::material` |
 
 Not drawn: a `frame_index` overlay on another map or with another input, and every other overlay type (scrolling, colour and scale animation).

@@ -449,7 +449,7 @@ impl Glue {
                 let colours = scene_extract::layout::object_lighting::change_colours(object.lighting.as_ref(), &defaults);
                 // A weapon's rounds, for a material whose map frame follows
                 // them (the assault rifle's counter).
-                let rounds = if section.native.is_empty() { None } else { render_bridge::native_scene_lists::magazine_rounds(mem, object.handle) };
+                let rounds = if section.native.is_empty() { None } else { records.get(object.handle).and_then(|r| r.rounds) };
                 for part in &section.native {
                     if !h3.add(h3_resident.as_ref(), model, object.sphere, (colours, rounds), section, part, &mut made) {
                         h1.add(h1_resident.as_ref(), model, section, part, &mut made);

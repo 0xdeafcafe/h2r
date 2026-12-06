@@ -116,7 +116,7 @@ pub struct FirstPersonNative {
     pub centre: [f32; 3],
     pub change_colours: [[f32; 3]; 4],
     /// The rounds in the record owner's magazine 0 when it is a weapon
-    /// ([`crate::native_scene_lists::magazine_rounds`]): the assault
+    /// ([`super::view::magazine_rounds`]): the assault
     /// rifle's counter digits follow them.
     pub rounds: Option<i32>,
 }
@@ -398,7 +398,7 @@ fn extract(
             let lighting = <frame_scene::Lighting as LightingRead>::read(&mem, record_lighting);
             let defaults = <frame_scene::Defaults as DefaultsRead>::read(&mem)?;
             let change_colours = lit::change_colours(lighting.as_ref(), &defaults);
-            let rounds = crate::native_scene_lists::magazine_rounds(m, handle);
+            let rounds = super::view::magazine_rounds(m, handle);
             Some(Some(FirstPersonNative { model, section, part: u8::try_from(part.part).ok()?, rows, centre, change_colours, rounds }))
         };
         match read() {
