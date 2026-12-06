@@ -90,7 +90,8 @@ pub struct SkyFog {
 /// state's zeros). One sky covering the whole view (weight 1) leaves the
 /// element as it is. `0x001301c0` then checks the block: a density not
 /// above `1e-4` (`TINY`) is 0, with start and opaque 0 (the colour
-/// becomes a global default, which the ramps do not read: 0 here);
+/// becomes the default `[[0x004686d4] + 4]`, which no code writes and
+/// the image holds as 0, 0, 0: 0 here);
 /// otherwise each colour lane is clamped to `[0, 1]`, the opaque distance
 /// raised to at least `start + 1e-4`, and a density above
 /// `FULL_DENSITY` (`[0x0045dc78]`) made 1. A flagged-off fog (`+0xf0` bits 0 and 1) is

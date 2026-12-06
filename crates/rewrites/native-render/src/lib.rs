@@ -81,6 +81,7 @@ pub mod effect_material;
 pub mod flare_draw_gpu;
 pub mod flare_gpu;
 pub mod fog_quad;
+pub mod fog_screen;
 pub mod fog_fans;
 #[cfg(feature = "gpu")]
 pub mod engine_states;

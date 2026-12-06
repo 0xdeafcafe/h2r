@@ -380,6 +380,7 @@ pub(super) fn draw_with(
     let native = session.native_world().map_or(&[][..], |n| n.as_slice());
     vp.set_lighting(&gpu.device, &gpu.queue, native, app.lighting);
     vp.set_native(&gpu.device, &gpu.queue, native);
+    vp.set_fog_image(crate::viewport::fog_image(app));
     crate::viewport::follow_paint(&mut vp, &gpu.queue, app);
     let models = session.native_models().cloned().unwrap_or_default();
     vp.set_native_models(&gpu.device, &gpu.queue, models);
@@ -718,6 +719,7 @@ mod tests {
                 opaque: 300.0,
             }),
             sky_fog: [None; 2],
+            sky_tint: None,
             fallback_rgb: Some([0.25, 0.5, 0.75]),
         };
         let v = scene_stats(&scene);

@@ -143,6 +143,12 @@ pub struct LayersView {
     /// engine stages 16, 18 and 27 whose frame words choose it
     /// ([`upload_layers`] gives it to each set).
     pub default_texture: Option<TagId>,
+    /// The screen fog strip's ramp for a host with no game (a load with
+    /// view constants given, [`load_with`]): [`fog_ramp`]'s bitmap, its
+    /// image 0 decoded into the load's images, or why there is none.
+    /// `None` when not resolved (the game's own load, or shader tags that
+    /// did not read).
+    pub fog_ramp: Option<Result<TagId, String>>,
     /// Each world material's shader, resolved with its own inputs.
     pub materials: HashMap<u32, Arc<Material>>,
     pub instances: HashMap<u32, Arc<Instance>>,
@@ -255,6 +261,9 @@ pub fn load_with<R: std::io::Read + std::io::Seek>(
     let attenuation = lib.rasterizer_datum(tags::material::RASTERIZER_ATTENUATION);
     let default_texture = lib.rasterizer_datum(tags::material::RASTERIZER_DEFAULT);
     out.default_texture = default_texture;
+    if given.is_some() {
+        out.fog_ramp = Some(fog_ramp(map, files, images, decoder, rasterizer, default_texture));
+    }
     let mut resolved: HashMap<u16, Arc<Material>> = HashMap::new();
     // The materials of water templates, whose flat parts are mirrored.
     let mut water: HashSet<u16> = HashSet::new();
@@ -857,6 +866,30 @@ pub fn device_default_cull() -> (Option<wgpu::Face>, wgpu::FrontFace) {
         gfx::translate::Capabilities::from_features(wgpu::Features::empty()),
     );
     (p.cull_mode, p.front_face)
+}
+
+/// The screen fog strip's ramp from the map (`fog_quad::ramp_bitmap` with
+/// no game): the rasterizer data's bitmap `+0x14` (`bitmap_14`), or its
+/// default texture `+0x64` when that is null or has no image; image 0
+/// decoded at stage 2 into `images`. `Err` is `ramp_unbound` (neither has
+/// an image) or `ramp_image: <why>` (it does not decode).
+pub fn fog_ramp<R: std::io::Read + std::io::Seek>(
+    map: &mut Map<R>,
+    files: &mut assets::ResourceFiles,
+    images: &mut StageImages,
+    decoder: &mut StageDecoder,
+    bitmap_14: Option<TagId>,
+    default: Option<TagId>,
+) -> Result<TagId, String> {
+    let has_image = |map: &mut Map<R>, id: TagId| {
+        matches!(tags::DecodedTag::read(map, id).map(|t| t.data), Ok(tags::TagData::Bitmap(b)) if !b.images.is_empty())
+    };
+    let bitmap = match bitmap_14 {
+        Some(b) if has_image(map, b) => b,
+        _ => default.filter(|&d| has_image(map, d)).ok_or("ramp_unbound")?,
+    };
+    decoder.decode(map, files, images, bitmap, 0, 2, false).map_err(|why| format!("ramp_image: {why}"))?;
+    Ok(bitmap)
 }
 
 /// Whether image `image` of `bitmap` (bound at stage `stage`) is 2D: a

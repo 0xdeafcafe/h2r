@@ -644,6 +644,14 @@ impl NativeLayers {
     pub fn unresolved(&self) -> &BTreeMap<String, usize> {
         &self.view.unresolved
     }
+
+    /// Image 0 of the screen fog strip's ramp bitmap
+    /// (`layers_load::LayersView::fog_ramp`), or why there is none:
+    /// `ramp_unread` when the shader tags did not read.
+    pub fn fog_ramp(&self) -> Result<&native_render::gpu::Image, String> {
+        let bitmap = self.view.fog_ramp.clone().unwrap_or_else(|| Err("ramp_unread".into()))?;
+        self.images.get(&(bitmap, 0)).ok_or_else(|| "ramp_image: not decoded".into())
+    }
 }
 
 impl std::fmt::Debug for NativeLayers {

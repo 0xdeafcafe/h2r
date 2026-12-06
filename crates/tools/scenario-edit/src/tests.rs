@@ -3053,6 +3053,7 @@ fn the_maps_sun_and_fog_reach_the_shader_and_objects_take_the_floors_light() {
             opaque: 110.0,
         }),
         sky_fog: [None; 2],
+        sky_tint: None,
         fallback_rgb: None,
     };
     let u = AtmosphereUniforms::of(&a);

@@ -972,6 +972,10 @@ pub struct Atmosphere {
     /// (`frame_scene::ViewFog::of_sky`, which applies the engine's own
     /// check). `None` where the block is empty.
     pub sky_fog: [Option<Fog>; 2],
+    /// Element 0 of the sky's third fog block (`+0x58`): its colour and
+    /// scalar, the view's screen fog tint
+    /// (`scene_extract::fog_screen::SkyTint`). `None` when empty.
+    pub sky_tint: Option<[f32; 4]>,
     /// The sky's fallback object-lighting colour (`sky +0x34`).
     pub fallback_rgb: Option<[f32; 3]>,
 }
@@ -1450,6 +1454,7 @@ pub fn atmosphere_of(sky: &h1_assets::sky::h2::Sky, name: &str) -> Atmosphere {
                 opaque: g.tail[1],
             })
         }),
+        sky_tint: sky.tints.first().map(|t| [t.color[0], t.color[1], t.color[2], t.scalar]),
         fallback_rgb: Some(sky.fallback_rgb),
     }
 }
