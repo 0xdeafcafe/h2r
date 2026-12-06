@@ -145,3 +145,52 @@ fn campaign_level_scripts_and_ai_resolve() {
         assert!(gaps.is_empty(), "{level}: builtins the runtime has no body for: {gaps:#?}");
     }
 }
+
+/// The converted scenario, as the store holds it (`h1convert::level::to_loose`
+/// over `convert_set`, scripts on), reads back through the tag definitions:
+/// the read `h2 play` and Studio make (`workspace::sandbox_source`). The
+/// squads' starting locations (`0x64`), zones' firing positions (`0x20`)
+/// and areas (`0x88`) once disagreed with the definition, and b30 and a30
+/// would not load (docs/formats/tags/tag-schema.md, step 13).
+/// `$H1_LEVELS` (comma-separated, default `a30,b30`).
+#[test]
+#[ignore = "reads disc/halo1.iso and disc/halo2.iso"]
+fn converted_campaign_scenarios_read_through_the_tag_definitions() {
+    let levels: Vec<String> = std::env::var("H1_LEVELS")
+        .map(|s| s.split(',').map(String::from).collect())
+        .unwrap_or_else(|_| vec!["a30".into(), "b30".into()]);
+    let s = scripting();
+    let mut h1iso = iso("H1_ISO", "halo1.iso");
+    let d = h1map::disc::Disc::open(&mut h1iso).unwrap();
+    let def = tags::defs::Defs::builtin()
+        .group(map::FourCC(*b"scnr"))
+        .expect("scnr has a definition");
+    for level in &levels {
+        let e = d.map(level).unwrap().clone();
+        let h1 = h1map::H1Map::from_reader(Cursor::new(h1iso.read(&e).unwrap()))
+            .unwrap()
+            .with_bump_palette(d.bump_palette.clone().ok());
+        let opts = h1campaign::Options {
+            scripts: Some(&s),
+            ..Default::default()
+        };
+        let (set, report) = h1campaign::convert_set_reported(&h1, &mut base(), &opts)
+            .unwrap_or_else(|e| panic!("{level}: {e}"));
+        let ai = report.scenario.ai.as_ref().unwrap();
+        assert!(ai.squads > 0 && ai.zones > 0, "{level}: no squads or zones to read");
+        let loose = h1convert::level::to_loose(&set, &|_| false)
+            .unwrap_or_else(|e| panic!("{level}: {e}"));
+        let scenario = &loose.tags[0].tag;
+        assert_eq!(scenario.key, loose.scenario, "{level}: the scenario comes first");
+        let rec = tags::defs::decode(def, scenario)
+            .unwrap_or_else(|e| panic!("{level}: {}: reading the tag: {e}", scenario.key));
+        let back = tags::defs::encode(def, scenario.key.clone(), &rec, tags::repo::Region::Metadata)
+            .unwrap_or_else(|e| panic!("{level}: writing the tag: {e}"));
+        assert_eq!(
+            tags::defs::decode(def, &back).unwrap(),
+            rec,
+            "{level}: the record survives a write"
+        );
+        println!("{level}: {} reads ({} squads, {} zones)", scenario.key, ai.squads, ai.zones);
+    }
+}

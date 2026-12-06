@@ -91,13 +91,13 @@ several tags is `INVALID_PARAMS` with the candidates.
   not. The answer has `path`, `width`, `height`, `model_pixels` (pixels off
   the background before the marks), `pieces`, `cameras` and `notes`.
   `bench.stage {tool: "vr_grip"}` calls it for the open grip.
-- `model.render {tag, view?, variant?, character?, biped?, hands?,
-  size?, camera?, out?}`: the model drawn offscreen through the
+- `model.render {tag, view?, variant?, character?, biped?, hands?, hands_model?,
+  animation?, frame?, size?, camera?, out?}`: the model drawn offscreen through the
   viewport's native object renderer
   (`scenario_edit::native_view::preview`, wgpu headless) to a PNG under
   the cache directory's `studio/model/`, never into a Git checkout
   (`REFUSED`). `NO_GPU` where there is no adapter. `view` is one of:
-  - `ground` (the default): the object's world model at its variant,
+  - `ground` (the default): the object's world model at its variant, or a standalone `mode`,
     orbited to fit (`camera` takes `yaw`, `pitch` in degrees, `distance`,
     `target`).
   - `third_person`: on a player biped (the globals' player
@@ -108,8 +108,17 @@ several tags is `INVALID_PARAMS` with the candidates.
     globals' first-person hands for that character (`hands: false` leaves
     them out), seen from the first-person camera: the eye at the
     first-person models' origin looking along +x, +z up, at the game's
-    default 70 degrees across (`camera.fov`), the models in their rest
-    pose (no first-person animation).
+    default 70 degrees across (`camera.fov`). Omit `animation` for the
+    rest pose. Set it to the exact base clip name and `frame` to a
+    zero-based frame number (default 0) to sample the weapon entry's
+    graph. Studio composes the graph hierarchy, then selects the world
+    matrix for each weapon and hand node by name. A missing model node,
+    unavailable clip or out-of-range frame refuses the render.
+    `hands_model` accepts a `mode` tag to preview a replacement pair
+    of hands. Set `camera.yaw` or `camera.pitch` to orbit the assembled
+    pose and inspect areas hidden from the player's eye. `camera.node`
+    centres the orbit on a named joint at that frame. Use `camera.distance`
+    to bring the joint into close-up.
 
   A view that cannot be drawn is `REFUSED` with `data.reason` and no
   picture: `no_first_person` (the `weap` has no `first_person` entry,
@@ -120,7 +129,9 @@ several tags is `INVALID_PARAMS` with the candidates.
   grey (`untextured` in the piece). The answer gives `covered`, how many
   pixels differ from the background, and `notes`; a first-person picture
   with nothing in view says so.
-- `model.check {tag, variant?}`: the content's findings, each
+- `model.check {tag, variant?}`: the content's findings. A standalone
+  `mode` checks geometry decoding and material base maps here and in
+  `check.run {what: "models", target: "mode:<path>"}`. Each finding is
   `{code, severity, message, tag, path}`: `severity` is `error`,
   `warning` or `note`, `tag` the tag to edit as `group:name`, and `path`
   its `tag.set` path when one field is the fix (null otherwise). The
@@ -365,6 +376,7 @@ at a looser one. It also checks that a wide tolerance collapses a
 channel to one key with the measured error, `keys: false`, an overlay's
 single channel, and the refusals (a tag that is not a `jmad`, an
 animation that is not there, a negative or unknown tolerance).
+
 `tags::anim_keys`' own tests (`anim_keys_tests.rs`) cover the reduction:
 keys within tolerance at every frame on a noisy clip, a flipped
 quaternion sign, undriven channels, one frame, none. The timeline's

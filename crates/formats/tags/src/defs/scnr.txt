@@ -197,20 +197,93 @@ group scnr 0x3e0 align 4
     0x0 u8[32] name
     0x20 i16 parent
     0x22 i16 initial_orders
-  0x160 block block_160 0x74 align 4
-    0x0 unknown 0x44
-    0x44 string string_44
-    0x48 block block_48 0x22 align 4
-      0x0 unknown 0x22
-    0x50 unknown 0x24
-  0x168 block block_168 0x38 align 4
-    0x0 unknown 0x28
-    0x28 block block_28 0xd align 4
-      0x0 word word_0
-      0x4 word word_4
-      0x8 word word_8
-      0xc unknown 0x1
-    0x30 data data_30 align 4
+  0x160 block squads 0x74 align 4 -- E 0x00201539 (scales the squad index by 0x74 over +0x164); h1campaign/src/ai/h2.rs (layout::SQUADS); tools/h1/ai/notes/2026-12-05-ai-reference.md (Halo 2 block layouts)
+    0x0 u8[32] name
+    0x20 u32 squad_flags
+    0x24 u16 team -- game-rules/src/firefight/guest.rs (scenario::SQUAD_TEAM)
+    0x26 i16 squad_group -- an index into +0x158, -1 none
+    0x28 f32 delay
+    0x2c i16 normal_count
+    0x2e i16 legendary_count
+    0x30 u16 major_upgrade
+    0x32 unknown 0x2
+    0x34 i16 vehicle -- an index into the vehicle palette (+0x78), -1 none
+    0x36 i16 character -- an index into the character palette (+0x178), -1 none; E 0x002037cc
+    0x38 i16 initial_zone -- an index into +0x168, -1 none; E 0x00204f93
+    0x3a unknown 0x2
+    0x3c i16 initial_weapon
+    0x3e i16 initial_secondary_weapon
+    0x40 u16 grenade_type
+    0x42 i16 initial_order -- an index into +0x240, -1 none
+    0x44 string vehicle_variant
+    0x48 block starting_locations 0x64 align 4 -- E 0x0020142b, 0x002016d8 (bound by +0x48, scale by 0x64 over +0x4c); V h1campaign/tests/ai/disc.rs (h2_retail_census reads every retail campaign start at 0x64)
+      0x0 string name
+      0x4 f32[3] position
+      0x10 i16 reference_frame -- -1 none
+      0x12 unknown 0x2
+      0x14 f32[2] facing -- yaw, pitch in radians
+      0x1c u32 start_flags
+      0x20 i16 character -- an index into +0x178, -1 the squad's
+      0x22 i16 initial_weapon
+      0x24 i16 initial_secondary_weapon
+      0x26 unknown 0x2
+      0x28 i16 vehicle
+      0x2a u16 seat_type
+      0x2c u16 grenade_type
+      0x2e i16 swarm_count
+      0x30 string actor_variant
+      0x34 string vehicle_variant
+      0x38 f32 initial_movement_distance
+      0x3c i16 emitter_vehicle -- E 0x002016e1 (read at +0x3c of the start)
+      0x3e u16 movement_mode
+      0x40 u8[32] placement_script
+      0x60 i16 placement_script_index -- -1 none; the compiled script the name resolves to
+      0x62 unknown 0x2
+    0x50 u8[32] placement_script
+    0x70 i16 unknown_index_70 -- -1 on retail
+    0x72 unknown 0x2
+  0x168 block zones 0x38 align 4 -- E 0x00204fbc (scales the zone index by 0x38 over +0x16c); h1campaign/src/ai/h2.rs (layout::ZONES)
+    0x0 u8[32] name
+    0x20 u32 zone_flags
+    0x24 i16 manual_bsp
+    0x26 unknown 0x2
+    0x28 block firing_positions 0x20 align 4 -- E 0x002048ac, 0x00262b88 (bound by +0x28, shl 5 over +0x2c)
+      0x0 f32[3] position
+      0xc i16 reference_frame
+      0xe u16 position_flags
+      0x10 i16 area -- an index into the zone's areas
+      0x12 i16 cluster
+      0x14 u32 sector -- all ones when unassigned
+      0x18 f32[2] normal -- yaw, pitch
+    0x30 block areas 0x88 align 4 -- E 0x00204647, 0x0020520e (bound by +0x30, scale by 0x88 over +0x34)
+      0x0 u8[32] name
+      0x20 u32 area_flags
+      0x24 f32[3] mean -- of the area's firing positions
+      0x30 i16 reference_frame
+      0x32 unknown 0x2
+      0x34 f32 deviation
+      0x38 i16 first_firing_position
+      0x3a i16 firing_position_count
+      0x3c word clusters_0 -- cluster bit mask, 0x3c..0x7c; kept as bytes: retail masks on 03a, 05b, 06b, 08b hold values inside the metadata space
+      0x40 word clusters_1
+      0x44 word clusters_2
+      0x48 word clusters_3
+      0x4c word clusters_4
+      0x50 word clusters_5
+      0x54 word clusters_6
+      0x58 word clusters_7
+      0x5c word clusters_8
+      0x60 word clusters_9
+      0x64 word clusters_10
+      0x68 word clusters_11
+      0x6c word clusters_12
+      0x70 word clusters_13
+      0x74 word clusters_14
+      0x78 word clusters_15
+      0x7c i16 manual_reference_frame
+      0x7e unknown 0x2
+      0x80 block flight_hints 0x4 align 4 -- an element is 4 bytes: retail arrays end where the next array starts (03a, 05b)
+        0x0 unknown 0x4
   0x170 block block_170 0x18 align 4
     0x0 string string_0
     0x4 flags32 flags bits=scene_can_play_multiple_times|enable_combat_dialogue
