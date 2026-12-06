@@ -964,6 +964,9 @@ impl Studio {
             if ui.menu_item_enabled_selected_no_shortcut("Chat", self.show_chat, true) {
                 self.show_chat = !self.show_chat;
             }
+            if ui.menu_item_enabled_selected_no_shortcut("Rush chat", self.console.chat_open(), true) {
+                self.toggle_rush_chat();
+            }
             ui.separator();
             // What the Preview and Game menus held: submenus here, so the
             // menu bar is File, Edit, View and Help.
@@ -1467,6 +1470,17 @@ impl Studio {
             });
         self.show_review = open;
         self.review = st;
+    }
+
+    /// View > Rush chat: open the Rush chat in the Console drawer, or
+    /// close its view (the Rush session keeps running).
+    fn toggle_rush_chat(&mut self) {
+        if self.console.chat_open() {
+            self.console.close_chat();
+        } else {
+            self.console.open_chat();
+            self.show_drawer = Some(crate::app::frame::Drawer::Console);
+        }
     }
 
     /// The Chat panel (`ui/chat.rs`): a floating window View shows.
