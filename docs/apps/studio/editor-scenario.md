@@ -414,7 +414,10 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   with no lightmapped floor under it keeps the sun alone.
 - **Sky.** The scenario's sky (its skies block, `scnr +0x8`: the first
   `sky ` whose render model builds, `scene::scenario_skies` and
-  `Scene::sky`) is drawn at infinity in its own pass before the level:
+  `SceneBuilder::sky`; the tag read by `tags::lighting`, else by the
+  Halo 2 `sky ` reader the sun and fog come from, its model then over
+  black; with none, `view.stats` `sky_gap` names each sky and the step
+  it failed at) is drawn at infinity in its own pass before the level:
   the view's translation is dropped (`Camera::sky_view_proj`, an
   infinite far plane), so it turns with the camera and never comes
   nearer, and the level's pass clears depth over it. Its parts are

@@ -513,11 +513,12 @@ impl Session {
         self.camera = Camera::frame(&frame_bounds(&world, &markers));
         let art = match &scene {
             Some(s) => format!(
-                ", {} of {} shaders textured, {} lightmap pages{}, {} of {} objects modelled ({} ms)",
+                ", {} of {} shaders textured, {} lightmap pages{}{}, {} of {} objects modelled ({} ms)",
                 s.stats.textured,
                 s.stats.shaders,
                 s.stats.lightmap_pages,
                 s.unlit_note(),
+                s.sky_note(),
                 s.stats.modelled,
                 s.stats.objects,
                 started.elapsed().as_millis()

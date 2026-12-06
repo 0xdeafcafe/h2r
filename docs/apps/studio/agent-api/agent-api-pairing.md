@@ -537,7 +537,8 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   `triangles` by blend with `solid_triangles` and `lightmapped_triangles`,
   every material (`shader`, `template`, `blend`, `blend_from_passes`,
   `emissive`, `base`, `details`, and `mask`: the coverage mask a
-  see-through layer multiplies in, or null), the `sky` drawn and the `atmosphere`
+  see-through layer multiplies in, or null), the `sky` drawn (`sky_gap` says why
+  none is: each sky and the step it failed at) and the `atmosphere`
   read from it (`sun` direction, colour and power; `fog` colour, density,
   start and opaque distance; `fallback_rgb`). `halo1` lists Halo 1's nine shader
   groups: each one's `tags` in the shown map and its family look (`family`,

@@ -934,6 +934,22 @@ fn disc_ascension_frames_its_structure_not_its_cloud_deck() {
     );
 }
 
+/// Ascension's sky: every layer see-through (`sky_one_alpha_env`,
+/// `two_alpha_clouds`, `one_add_illum_detail`). The viewport drew a flat
+/// grey backdrop for it; the sky must build, and if it cannot,
+/// `Scene::sky_gap` names the step.
+#[test]
+#[ignore = "needs the owner's disc image"]
+fn disc_ascension_sky_builds() {
+    let maps = MapSource::disc_maps(&disc_iso()).unwrap();
+    let (_, source) = maps.iter().find(|(n, _)| n == "ascension").unwrap();
+    let mut s = crate::Session::new();
+    s.open_named(source.clone(), "ascension").unwrap();
+    let scene = s.scene().expect("a scene");
+    assert!(scene.sky.is_some(), "no sky: {:?}", scene.sky_gap);
+    assert_eq!(scene.sky_gap, None);
+}
+
 /// Coagulation's sky (`scenarios\skies\multi\halo\coagulation`): six
 /// regions, every layer see-through. Its blue is the `coag_stars` dome
 /// (`sky_one_alpha_env`, DXT1, opaque); its clouds (`two_alpha_clouds`)
