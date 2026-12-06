@@ -66,7 +66,7 @@ pub fn generate(defs: &Defs, groups: &[&str], layers: &[&str]) -> String {
          //! Do not edit: change the definitions and generate again\n\
          //! (docs/rewrites/sim-tags/tag-store.md).\n\n\
          #![allow(non_camel_case_types, unused_imports, clippy::all)]\n\n\
-         use crate::read::{block, bytes, f32_at, i16_at, i32_at, i8_at, u16_at, u32_at, u8_at};\n\
+         use crate::read::{block, bytes, extended, f32_at, i16_at, i32_at, i8_at, u16_at, u32_at, u8_at};\n\
          use crate::{AnyGroup, Decode, Fault, Group, Record, StringId, TagBytes, TagRef};\n\
          use std::any::{Any, TypeId};\n\
          use std::sync::Arc;\n\n",
@@ -182,7 +182,16 @@ impl Gen {
             t,
             "    #[allow(unused_variables)]\n    fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {{"
         );
-        let _ = writeln!(t, "        let b = bytes(r, at, Self::SIZE)?;");
+        match (root, s.retail) {
+            // A group with an engine extension: the retail root, and the
+            // area past it only when its signature word is there.
+            (Root::Group(_), Some(retail)) => {
+                let _ = writeln!(t, "        let b = extended(r, at, {retail:#x}, Self::SIZE)?;");
+            }
+            _ => {
+                let _ = writeln!(t, "        let b = bytes(r, at, Self::SIZE)?;");
+            }
+        }
         let _ = writeln!(t, "        Ok(Self {{");
         for k in &kept {
             let _ = writeln!(t, "            {}: {},", k.ident, k.expr);

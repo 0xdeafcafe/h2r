@@ -111,11 +111,11 @@ roles:
   vehicle.prowler:           { group: vehi, path: 'halo3\objects\vehicles\mauler\mauler' }
   vehicle.turret.plasma:     { group: vehi, path: 'halo3\objects\weapons\turret\plasma_cannon\plasma_cannon' }
   vehicle.elephant:          { group: vehi, path: 'halo3\objects\levels\multi\shrine\behemoth\behemoth' }
-  # Halo 2 has no physics for the Chopper's and the Hornet's type blocks
-  # (`chopper_type`, `vtol_type`): their rows name the tags so a level
-  # places them, but they do not convert, so this sandbox drops them,
-  # named. Halo 2 and Halo 1 send the Chopper to the Ghost and the Hornet
-  # to the Banshee.
+  # The Chopper over the warthog (Halo 2's jeep) and the Hornet over the
+  # Pelican (the dropship type), each with the vehi engine extension for
+  # what Halo 2's type has no field for (docs/tools/h3/vehicles.md).
+  # Halo 2 and Halo 1 send the Chopper to the Ghost and the Hornet to the
+  # Banshee.
   vehicle.chopper:           { group: vehi, path: 'halo3\objects\vehicles\brute_chopper\brute_chopper' }
   vehicle.hornet:            { group: vehi, path: 'halo3\objects\vehicles\hornet\hornet' }
 characters:

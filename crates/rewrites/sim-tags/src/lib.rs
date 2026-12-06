@@ -16,6 +16,11 @@ mod store;
 
 pub use store::TagStore;
 
+/// The first word of a present engine extension area: the bytes `h2ex`
+/// as a little-endian word (`tags::defs::EXTENSION_SIGNATURE`, checked by a
+/// test).
+pub const EXTENSION_SIGNATURE: u32 = u32::from_le_bytes(*b"h2ex");
+
 /// A failed read or an element count that cannot be a tag's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fault {

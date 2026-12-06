@@ -307,6 +307,39 @@ the landing effect and sound at the marker position. The search over the
 tag's name table for the entry named `0x060005ba` is dead in retail (its
 result is overwritten before use) and is not run.
 
+### Halo 3 behaviours
+
+A `vehi` with the engine extension ([objects.md](../../formats/tags/objects.md),
+"Engine extension: vehi") gets Halo 3 behaviours on top of its type's
+physics. `ground_path` calls `VehicleHost::h3_extension` after `f6bd0`.
+The default does nothing; the live host
+(`sim_bridge::sim_vehicle`) reads definition `+300`, and only behind the
+signature reads the rest (`h3_extension::Extension::read`). It takes the
+root's linear and angular velocity (`ba1d0`), runs
+`sim_objects::vehicle_physics::h3_extension::step` and sets both
+through `b77d0`. A retail vehicle has no signature, and the update is
+the retail one.
+
+| Bit | Type it runs on | Applied each tick | Ported and tested, not applied |
+|---|---|---|---|
+| vtol (the Hornet) | 3, `f2360` | self-righting (`0x82375b18` step 7), rotor damping (`0x82376c58`) | drag (step 6), rise target (step 2), up acceleration (`0x82377118`) |
+| chopper (the Chopper) | 1, `f1f80` | boost push (`0x82378a28`) while body `+348` bit 4 is set, gyroscope (`0x82378af8`) on the roll | magic turning (`0x82377618`) |
+
+The Halo 3 addresses are `default.xex`'s
+([the research note](../../tools/h3/notes/2026-12-06-hornet-chopper-research.md)).
+Type 3 already flies at the speeds the converter derives from the
+Hornet's thrust and drag and lifts on its slide rates, so drag and rise
+on top would count twice. Magic turning needs the aim, which the update
+does not have.
+
+Approximations, until a kernel replaces them:
+
+| Input | Halo 3 | Here |
+|---|---|---|
+| Power | `object +0x2ac` | 1 |
+| Boost fraction | `0x820da2e8` | 1 while boosting |
+| Engine speed (gyroscope) | the engine state | forward speed times 2π over the wheel circumference, at most the engine's maximum |
+
 ### Not verified for slice 10
 
 - Captures from a match with vehicles (the slice's testable result):

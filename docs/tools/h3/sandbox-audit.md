@@ -55,8 +55,8 @@ Vehicle guns convert as unit weapons with their vehicle ([vehicles.md](vehicles.
 | Plasma cannon | `plasma_cannon` | `vehicle.turret.plasma` | `c_turret_ap` | |
 | Prowler | `mauler` | `vehicle.prowler` | `ghost` (scout); its turret the Wraith's minigun | Halo 3's handling where the Ghost's drive has no field |
 | Elephant | `shrine\behemoth` | `vehicle.elephant` | `scorpion` (tank); its turret the warthog chaingun | Halo 2 and Halo 1 drop it |
-| Chopper | `brute_chopper` | `vehicle.chopper` | none: `chopper_type` | the vehicle; the row drops under `halo3` |
-| Hornet | `hornet` | `vehicle.hornet` | none: `vtol_type` | the vehicle; the row drops under `halo3` |
+| Chopper | `brute_chopper` | `vehicle.chopper` | `warthog` (jeep), with the `vehi` engine extension | magic turning and the lean, kept in the extension, not run |
+| Hornet | `hornet` | `vehicle.hornet` | `pelican` (dropship), with the `vehi` engine extension | the lift arms, propellers, rise target and turn gains, kept in the extension, not run |
 | Automated turrets | `shrine_defender`, `cov_defender`, `security_camera` | no | | the map's turret AI |
 
 ## Rules and limits

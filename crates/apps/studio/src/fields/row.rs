@@ -202,11 +202,37 @@ pub fn rows<'a>(
     cx: &Context,
 ) -> Vec<Row<'a>> {
     let refusal = doc.refusal(tag);
-    layout
-        .fields
-        .iter()
-        .map(|f| row(doc, tag, at, f, refusal, cx))
+    let (def, extension) = root_def(doc, tag, at, layout);
+    tags::registry::display_order(layout, def, extension)
+        .into_iter()
+        .map(|i| row(doc, tag, at, &layout.fields[i], refusal, cx))
         .collect()
+}
+
+/// A tag root's definition and whether its engine extension is present,
+/// so its fields list in display order (`beside=`) and a retail tag hides
+/// the extension (`docs/formats/tags/tag-definitions.md`, "Engine
+/// extensions"). Anything but a group root lists in byte order.
+fn root_def(
+    doc: &TagDoc,
+    tag: TagId,
+    at: u32,
+    layout: &Layout,
+) -> (Option<&'static tags::defs::StructDef>, bool) {
+    let Some(entry) = doc.tag(tag).filter(|e| e.address == at) else {
+        return (None, false);
+    };
+    let Some(def) = tags::defs::Defs::builtin()
+        .group(entry.group)
+        .filter(|d| d.size == layout.size)
+    else {
+        return (None, false);
+    };
+    let present = def.retail.is_some()
+        && doc
+            .read(tag, at, def.size)
+            .is_some_and(|b| def.extension_present(&b));
+    (Some(def), present)
 }
 
 fn row<'a>(
