@@ -190,15 +190,35 @@ same image: the `LevelId` travels as a retail level's identity does
 
 | Setting | Values | Applies |
 |---|---|---|
-| `game.sandbox` | `native` (default: the level's own game), `halo1`, `halo2`, `halo3` | the level's next load |
+| `game.sandbox` | the preset: `native` (default: the level's own game), `halo1`, `halo2`, `halo3`, `custom` | the level's next load |
+| `game.sandbox.hud` | `native` (default), `halo1`, `halo2`, `halo3`: the HUD style, HUD alarms and announcer | the level's next load |
+| `game.sandbox.weapons` | the same: weapons, equipment, grenades and first-person arms | the level's next load |
+| `game.sandbox.vehicles` | the same: vehicles | the level's next load |
+| `game.sandbox.bipeds` | the same: player units, characters, health model, falling damage | the level's next load |
+| `game.physics` | `native` (default: each object its own game's physics), `halo2` (everything on Halo 2's update) | nothing reads it yet; `game_core::physics::halo1_allowed` holds it for the sim |
 
-One row, "Sandbox", on the pregame pages (`game_core::h1_options`,
-`content/ui/screens/h1-options.yaml`): the campaign's pregame page, the
-Skulls page and a "Sandbox..." row on every custom game's Game Setup list
-(`game_core::h1_options_row`). `--set game.sandbox=<id>` sets it for one run
-of `h2 play` or `serve`. `game_core::sandbox` holds the id in force
-(`sandbox::install` follows the setting); the vfs level backend reads it at
-each open, and `Backend::map_changed` reports a level whose key moved so
+The sandbox is the four axes (`vfs::level_map::Mix`); `game.sandbox` is the
+preset over them. Choosing a preset other than `custom` sets every axis to
+it; changing an axis sets the preset to the axes' common value, or `custom`
+when they differ (`sandbox::install`; its writes don't start each other
+again). `--set game.sandbox=<id>` sets every axis for one run of `h2 play`
+or `serve`; a `--set` on an axis sets the preset the same way. The id in
+force is `Mix::id` of the axes: the plain id when all four agree, else
+`mix:hud=<id>,weapons=<id>,vehicles=<id>,bipeds=<id>`.
+
+The rows are on the pregame pages (`game_core::h1_options`,
+`content/ui/screens/h1-options.yaml`):
+
+| Page | Rows |
+|---|---|
+| a custom game's "Sandbox..." page, opened from its Game Setup list (`game_core::h1_options_row`) | Sandbox (preset, with Custom), HUD, Weapons, Vehicles, Bipeds, Physics, in that order |
+| the campaign's Skulls page | Sandbox alone, without Custom: a mix is multiplayer only |
+
+A on a row opens its select dialog. The lobby's "Sandbox: Other Game" line
+shows when any axis is not `native`.
+
+`game_core::sandbox` holds the id in force; the vfs level backend reads it
+at each open, and `Backend::map_changed` reports a level whose key moved so
 `boot::map_slots` drops the cached copy. A sandbox the set does not offer
 fails the build with its name.
 

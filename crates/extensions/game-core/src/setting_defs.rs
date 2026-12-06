@@ -736,46 +736,67 @@ pub static TOUCH_AUTO_FIRE: Def = Def {
     menu: None,
 };
 
-/// [`GAME_SANDBOX`]'s values: the level's own game, then each sandbox of
-/// the set (docs/tools/h1/asset-store.md, "Settings").
+/// [`GAME_SANDBOX`]'s values and each axis's: the level's own game, then
+/// each sandbox of the set (docs/tools/h1/asset-store.md, "Settings").
 pub const SANDBOX_NATIVE: i64 = 0;
 pub const SANDBOX_HALO1: i64 = 1;
 pub const SANDBOX_HALO2: i64 = 2;
 pub const SANDBOX_HALO3: i64 = 3;
+/// [`GAME_SANDBOX`] only: the four axes differ ([`GAME_SANDBOX_HUD`] and
+/// the rest); multiplayer only.
+pub const SANDBOX_CUSTOM: i64 = 4;
 
-/// The sandbox a level loads in: `native` (its own game's), or a sandbox
-/// id of the set (`halo1`, `halo2`, `halo3`). `crate::sandbox` puts it in force for
-/// the vfs level backend, which reads it at each open; the "Sandbox" row of
-/// the pregame screens (`crate::h1_options`) sets it.
+const AXIS_CHOICES: &[Choice] = &[
+    Choice {
+        value: SANDBOX_NATIVE,
+        name: "native",
+        label: "Native",
+    },
+    Choice {
+        value: SANDBOX_HALO1,
+        name: "halo1",
+        label: "Halo 1",
+    },
+    Choice {
+        value: SANDBOX_HALO2,
+        name: "halo2",
+        label: "Halo 2",
+    },
+    Choice {
+        value: SANDBOX_HALO3,
+        name: "halo3",
+        label: "Halo 3",
+    },
+];
+
+const PRESET_CHOICES: &[Choice] = &[
+    AXIS_CHOICES[0],
+    AXIS_CHOICES[1],
+    AXIS_CHOICES[2],
+    AXIS_CHOICES[3],
+    Choice {
+        value: SANDBOX_CUSTOM,
+        name: "custom",
+        label: "Custom",
+    },
+];
+
+/// The sandbox a level loads in, as a preset: `native` (its own game's), a
+/// sandbox id of the set (`halo1`, `halo2`, `halo3`), or `custom` (the four
+/// axes differ). Choosing a preset sets every axis to it; changing an axis
+/// sets the preset to the axes' common value, or `custom`
+/// (`crate::sandbox::install`). The id in force is the axes' mix
+/// (`crate::sandbox`), which the vfs level backend reads at each open; the
+/// "Sandbox" row of the pregame screens (`crate::h1_options`) sets it.
 pub static GAME_SANDBOX: Def = Def {
     key: "game.sandbox",
     label: "Sandbox",
     help: "Which game's weapons, vehicles, characters and health a level plays \
-           with: its own game's (native), Halo 1's, Halo 2's or Halo 3's. Chosen on the \
-           pregame screens; applies at the level's next load \
+           with: its own game's (native), Halo 1's, Halo 2's or Halo 3's, or \
+           a mix of them (custom, set by HUD, weapons, vehicles and bipeds). \
+           Chosen on the pregame screens; applies at the level's next load \
            (docs/tools/h1/asset-store.md).",
-    kind: Kind::Choice(&[
-        Choice {
-            value: SANDBOX_NATIVE,
-            name: "native",
-            label: "Native",
-        },
-        Choice {
-            value: SANDBOX_HALO1,
-            name: "halo1",
-            label: "Halo 1",
-        },
-        Choice {
-            value: SANDBOX_HALO2,
-            name: "halo2",
-            label: "Halo 2",
-        },
-        Choice {
-            value: SANDBOX_HALO3,
-            name: "halo3",
-            label: "Halo 3",
-        },
-    ]),
+    kind: Kind::Choice(PRESET_CHOICES),
     default: Value::Int(SANDBOX_NATIVE),
     env: None,
     flag: None,
@@ -789,13 +810,102 @@ pub static GAME_SANDBOX: Def = Def {
     menu: None,
 };
 
-/// The sandbox id [`GAME_SANDBOX`] names in `store`: `native`, `halo1`,
-/// `halo2` or `halo3`.
-pub fn game_sandbox(store: &Store) -> &'static str {
-    let Kind::Choice(choices) = GAME_SANDBOX.kind else {
+macro_rules! sandbox_axis {
+    ($name:ident, $key:literal, $label:literal, $help:literal) => {
+        #[doc = $help]
+        pub static $name: Def = Def {
+            key: $key,
+            label: $label,
+            help: concat!(
+                $help,
+                " Native keeps the level's own game's; Halo 1, Halo 2 or Halo 3 swaps in that \
+                 game's. Chosen on a multiplayer game's Sandbox page; applies at the level's \
+                 next load (docs/tools/h1/asset-store.md)."
+            ),
+            kind: Kind::Choice(AXIS_CHOICES),
+            default: Value::Int(SANDBOX_NATIVE),
+            env: None,
+            flag: None,
+            aliases: &[],
+            parse_env: None,
+            apply: Apply::Live,
+            scope: Scope::Sim,
+            tier: Tier::User,
+            menu: None,
+        };
+    };
+}
+
+sandbox_axis!(
+    GAME_SANDBOX_HUD,
+    "game.sandbox.hud",
+    "HUD",
+    "Which game's HUD style, HUD alarms and announcer a level plays with."
+);
+sandbox_axis!(
+    GAME_SANDBOX_WEAPONS,
+    "game.sandbox.weapons",
+    "Weapons",
+    "Which game's weapons, equipment, grenades and first-person arms a level plays with."
+);
+sandbox_axis!(
+    GAME_SANDBOX_VEHICLES,
+    "game.sandbox.vehicles",
+    "Vehicles",
+    "Which game's vehicles a level plays with."
+);
+sandbox_axis!(
+    GAME_SANDBOX_BIPEDS,
+    "game.sandbox.bipeds",
+    "Bipeds",
+    "Which game's player units, characters, health model and falling damage a level plays with."
+);
+
+/// The four axes, in id order (`vfs::level_map::Mix::AXES`).
+pub static SANDBOX_AXES: [&Def; 4] =
+    [&GAME_SANDBOX_HUD, &GAME_SANDBOX_WEAPONS, &GAME_SANDBOX_VEHICLES, &GAME_SANDBOX_BIPEDS];
+
+/// [`GAME_PHYSICS`]'s values.
+pub const PHYSICS_NATIVE: i64 = 0;
+pub const PHYSICS_HALO2: i64 = 1;
+
+/// Whose update moves the objects: `native` (each object its own game's
+/// physics) or `halo2` (everything on Halo 2's). Nothing reads it yet:
+/// `crate::physics` holds it for the sim to read later.
+pub static GAME_PHYSICS: Def = Def {
+    key: "game.physics",
+    label: "Physics",
+    help: "Whose physics moves the objects of a mixed sandbox: each object's own \
+           game's (native), or everything on Halo 2's. Nothing reads it yet; it is \
+           held for the sim (docs/tools/h1/asset-store.md).",
+    kind: Kind::Choice(&[
+        Choice {
+            value: PHYSICS_NATIVE,
+            name: "native",
+            label: "Native",
+        },
+        Choice {
+            value: PHYSICS_HALO2,
+            name: "halo2",
+            label: "Halo 2",
+        },
+    ]),
+    default: Value::Int(PHYSICS_NATIVE),
+    env: None,
+    flag: None,
+    aliases: &[],
+    parse_env: None,
+    apply: Apply::Live,
+    scope: Scope::Sim,
+    tier: Tier::User,
+    menu: None,
+};
+
+fn choice_name(def: &Def, store: &Store) -> &'static str {
+    let Kind::Choice(choices) = def.kind else {
         unreachable!("a choice")
     };
-    let v = match store.get(GAME_SANDBOX.key) {
+    let v = match store.get(def.key) {
         Some(Value::Int(v)) => v,
         _ => SANDBOX_NATIVE,
     };
@@ -803,6 +913,33 @@ pub fn game_sandbox(store: &Store) -> &'static str {
         .iter()
         .find(|c| c.value == v)
         .map_or("native", |c| c.name)
+}
+
+/// The preset [`GAME_SANDBOX`] names in `store`: `native`, `halo1`,
+/// `halo2`, `halo3` or `custom`.
+pub fn game_sandbox(store: &Store) -> &'static str {
+    choice_name(&GAME_SANDBOX, store)
+}
+
+/// The four axes of `store`, as a mix.
+pub fn sandbox_mix(store: &Store) -> vfs::level_map::Mix {
+    vfs::level_map::Mix {
+        hud: choice_name(&GAME_SANDBOX_HUD, store).to_owned(),
+        weapons: choice_name(&GAME_SANDBOX_WEAPONS, store).to_owned(),
+        vehicles: choice_name(&GAME_SANDBOX_VEHICLES, store).to_owned(),
+        bipeds: choice_name(&GAME_SANDBOX_BIPEDS, store).to_owned(),
+    }
+}
+
+/// The sandbox id the axes of `store` name: a plain id when they agree, else
+/// a mix id (`vfs::level_map::Mix::id`).
+pub fn sandbox_id(store: &Store) -> String {
+    sandbox_mix(store).id()
+}
+
+/// The physics [`GAME_PHYSICS`] names in `store`: `native` or `halo2`.
+pub fn game_physics(store: &Store) -> &'static str {
+    choice_name(&GAME_PHYSICS, store)
 }
 
 /// Whether the superbounce HUD's tutorial steps have been seen
@@ -956,6 +1093,11 @@ pub static ALL: &[&Def] = &[
     &TOUCH_ACCEL,
     &TOUCH_AUTO_FIRE,
     &GAME_SANDBOX,
+    &GAME_SANDBOX_HUD,
+    &GAME_SANDBOX_WEAPONS,
+    &GAME_SANDBOX_VEHICLES,
+    &GAME_SANDBOX_BIPEDS,
+    &GAME_PHYSICS,
     &SUPERBOUNCE_TUTORIAL_SEEN,
     &SUPERBOUNCE_FALL_ASSIST,
     &PLAYER_BOT,
@@ -1547,6 +1689,36 @@ mod tests {
         let (s, p) = Store::load(&defs(), Some(&settings::path_in(&data)), &|_| None, &[flag]);
         assert!(p.is_empty(), "{p:?}");
         assert_eq!(game_sandbox(&s), "halo2");
+    }
+
+    #[test]
+    fn the_axes_default_native_and_name_the_mix_in_force() {
+        let data = tmp("sandbox-axes");
+        let (s, p) = with_env(&data, &[]);
+        assert!(p.is_empty(), "{p:?}");
+        assert_eq!(sandbox_id(&s), "native");
+        assert_eq!(game_physics(&s), "native");
+        for d in SANDBOX_AXES {
+            assert_eq!(d.default, Value::Int(SANDBOX_NATIVE), "{}", d.key);
+            assert_eq!(d.apply, Apply::Live, "{}", d.key);
+            assert_eq!((d.scope, d.tier, d.menu), (GAME_SANDBOX.scope, GAME_SANDBOX.tier, None));
+        }
+        let keys: Vec<&str> = SANDBOX_AXES.iter().map(|d| d.key).collect();
+        assert_eq!(
+            keys,
+            ["game.sandbox.hud", "game.sandbox.weapons", "game.sandbox.vehicles", "game.sandbox.bipeds"]
+        );
+        assert_eq!(GAME_SANDBOX.parse("custom").unwrap(), Value::Int(SANDBOX_CUSTOM));
+        assert!(GAME_SANDBOX_HUD.parse("custom").is_err(), "an axis has no custom");
+        assert_eq!(GAME_PHYSICS.parse("halo2").unwrap(), Value::Int(PHYSICS_HALO2));
+        assert!(GAME_PHYSICS.help.contains("Nothing reads it yet"));
+        // The axes are saved in the file and read back (their keys have a
+        // second dot, which the file keeps inside the `game` table's key).
+        s.set(GAME_SANDBOX_HUD.key, Value::Int(SANDBOX_HALO1)).unwrap();
+        s.set(GAME_SANDBOX_VEHICLES.key, Value::Int(SANDBOX_HALO3)).unwrap();
+        let (s, p) = with_env(&data, &[]);
+        assert!(p.is_empty(), "{p:?}");
+        assert_eq!(sandbox_id(&s), "mix:hud=halo1,weapons=native,vehicles=halo3,bipeds=native");
     }
 
     #[test]

@@ -101,16 +101,18 @@ rendered from the level** (`h2 h1 cards`,
 
 ## Halo 1 options (**Built**, tests only: `boot::h1_options`, `boot::h1_options_row`)
 
-The one per-game choice is the sandbox: `game.sandbox` (`native` default,
-`halo1`, `halo2`, `halo3`), a "Sandbox" row on the pregame pages. The settings, the
+The per-game choice is the sandbox: `game.sandbox` (`native` default,
+`halo1`, `halo2`, `halo3`, `custom`) over four axes (`game.sandbox.hud`,
+`.weapons`, `.vehicles`, `.bipeds`), with `game.physics`: rows on the
+pregame pages (the campaign's has the preset alone). The settings, the
 build on load and the data table are in
 [asset-store.md](../asset-store.md) ("Settings", "The sandbox table").
 
 | Where | What |
 |---|---|
-| `game_core::h1_options`, `content/ui/screens/h1-options.yaml` | the options screen (`h1-options`, the shared settings dialog, `h1_options::page`): the lobby's Quick Options look, header, one "Sandbox" row; left or right changes it, A opens the value picker that explains the choices, B backs out |
+| `game_core::h1_options`, `content/ui/screens/h1-options.yaml` | the options screen (`h1-options`, the shared settings dialog, `h1_options::page`): the lobby's Quick Options look, header, the Sandbox, HUD, Weapons, Vehicles, Bipeds and Physics rows; left or right changes one, A opens the value picker that explains the choices, B backs out |
 | `game_core::h1_options_row` | the Game Setup dialog's "Sandbox..." row (squad settings, screen 23; list ctor `0x2bb4d2`, row text `0x2bb74f`, row chosen `0x2bb801`), under Quick Options, above the "Switch To:" rows; shown for every custom game map. Only custom lobbies have Change Map (action 0), so only they get the row |
-| the campaign's Skulls page | a "Sandbox" row under Start Level, above the skulls; it opens even with no skull collected. A opens the same value picker |
+| the campaign's Skulls page | a "Sandbox" row (no Custom) under Start Level, above the skulls; it opens even with no skull collected. A opens the same value picker |
 
 The choice is saved to `settings.toml` at once and applies from the
 level's next load; `--set game.sandbox=<id>` sets it for one run of

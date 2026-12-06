@@ -21,7 +21,42 @@ rows:
   row.0:
     kind: value
     text: "Sandbox"
-    values: ["Native", "Halo 1", "Halo 2", "Halo 3"]
-    help: "Weapons, vehicles, characters and health, from the next load."
+    values: ["Native", "Halo 1", "Halo 2", "Halo 3", "Custom"]
+    help: "All parts from one game, or Custom; from the next load."
     setting: game.sandbox
-    explain: "Which game's weapons, vehicles, characters and health this level plays with. Native keeps the level's own game's. Halo 1, Halo 2 or Halo 3 swaps in that game's. From the next load."
+    explain: "Which game's HUD, weapons, vehicles and bipeds this level plays with. Native keeps the level's own game's. Halo 1, Halo 2 or Halo 3 swaps in that game's. Custom sets each part below. From the next load."
+  row.1:
+    kind: value
+    text: "HUD"
+    values: ["Native", "Halo 1", "Halo 2", "Halo 3"]
+    help: "HUD style, HUD alarms and announcer, from the next load."
+    setting: game.sandbox.hud
+    explain: "Which game's HUD style, HUD alarms and announcer this level plays with. Native keeps the level's own game's. From the next load."
+  row.2:
+    kind: value
+    text: "Weapons"
+    values: ["Native", "Halo 1", "Halo 2", "Halo 3"]
+    help: "Weapons, equipment, grenades and arms, from the next load."
+    setting: game.sandbox.weapons
+    explain: "Which game's weapons, equipment, grenades and first-person arms this level plays with. Native keeps the level's own game's. From the next load."
+  row.3:
+    kind: value
+    text: "Vehicles"
+    values: ["Native", "Halo 1", "Halo 2", "Halo 3"]
+    help: "Vehicles, from the next load."
+    setting: game.sandbox.vehicles
+    explain: "Which game's vehicles this level plays with. Native keeps the level's own game's. From the next load."
+  row.4:
+    kind: value
+    text: "Bipeds"
+    values: ["Native", "Halo 1", "Halo 2", "Halo 3"]
+    help: "Player units, characters, health and falling damage, from the next load."
+    setting: game.sandbox.bipeds
+    explain: "Which game's player units, characters, health and falling damage this level plays with. Native keeps the level's own game's. From the next load."
+  row.5:
+    kind: value
+    text: "Physics"
+    values: ["Native", "Halo 2"]
+    help: "Each object's own physics, or everything on Halo 2's."
+    setting: game.physics
+    explain: "Whose physics moves the objects. Native lets each object run its own game's. Halo 2 puts everything on Halo 2's update. Nothing reads it yet."
