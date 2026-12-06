@@ -624,7 +624,7 @@ count repeated in a function that is handed a pointer is not found.
 | Firing-position owners | `[0x557c6c]` is an lruv cache in the cache group's code (`13e1a0`, `13bff0`, `13ca80`): its use order picks what is evicted | `FiringPositionOwners` is saved and hashed with its use order; its lruv calls are `x::cache` |
 | Draws outside the AI | 18 callees outside the AI draw the seed, 2 directly (`cfec0`, `119020`) and 16 through their callees (units `114b60` for 8 AI callers, objects `b7b40` for 7) | their callout seams and oracle runs declare `Rng` in `writes` |
 | Lane 6's size | 123 KB, twice lane 5 | three passes; a seventh lane may take indices 66 to 130 without touching pass 1's files |
-| Hooks on hot entries | the Halo 1 features hook `265d30`, `266640`, `1a7cc0`, `1e4390` and the uncover set (`crates/extensions/game-h1/src/h1_ai_control.rs`) | each hook becomes a call on the Rust function in the commit that marks the entry |
+| Hooks on hot entries | the Halo 1 features hook `265d30`, `266640`, `1a7cc0`, `1e4390` and the uncover set (`crates/games/h1-runtime/src/h1_ai_control.rs`) | each hook becomes a call on the Rust function in the commit that marks the entry |
 
 ## Evidence
 

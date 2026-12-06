@@ -761,7 +761,7 @@ initial state by field and each payload as named values (`Value`:
 unsigned, signed or floats, by the field's width), keeping the payload
 bytes beside them. `h1_campaign::recordings` re-exports the walker and
 holds the converter and the evidence for the layout;
-`map::recording` and `crates/extensions/game-h1/src/h1_recordings.rs` hold
+`map::recording` and `crates/games/h1-runtime/src/h1_recordings.rs` hold
 the converted-campaign extensions. Two readings are by width only: the
 eight, twelve and four-byte unit control fields are shown as floats
 (throttle two, facing, aiming and looking three) or integers, and the

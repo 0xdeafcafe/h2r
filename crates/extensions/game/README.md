@@ -8,7 +8,7 @@ The façade over `game-core` and the leaf crates: `pub use game_core::*`, plus r
 
 ## Layout
 
-- `src/lib.rs`: `pub use` of `game-core` and every leaf crate (`game-vr`, `game-render`, `game-h1`, `game-superbounce`, `game-rules`, `game-forge`, `game-theater`), so `game::x` names any of their modules.
+- `src/lib.rs`: `pub use` of `game-core` and every leaf crate (`game-vr`, `game-render`, `h1-runtime`, `game-superbounce`, `game-rules`, `game-forge`, `game-theater`), so `game::x` names any of their modules.
 - `src/registration.rs` and `src/registration/`: the feature registration boot and the browser share; `src/plan.rs`: the browser's plan over it.
 - `src/agent_methods.rs`, `src/agent_route.rs`: the agent's method dispatch.
 - `src/guest_calls.rs`, `src/snapshot_probe.rs`, `src/mixer_meter.rs`: the modules that enumerate every leaf.

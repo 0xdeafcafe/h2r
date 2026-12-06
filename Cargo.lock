@@ -3393,7 +3393,6 @@ dependencies = [
  "forge-shapes",
  "game-core",
  "game-forge",
- "game-h1",
  "game-markers",
  "game-render",
  "game-rules",
@@ -3402,7 +3401,6 @@ dependencies = [
  "game-vr",
  "gfx",
  "guest-layout",
- "h1-contract",
  "h1-runtime",
  "hooks",
  "host-log",
@@ -3493,7 +3491,6 @@ dependencies = [
  "game-markers",
  "gfx",
  "guest-layout",
- "h1-contract",
  "h1-store",
  "hooks",
  "hot-render",
@@ -3597,31 +3594,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "game-h1"
-version = "0.1.0"
-dependencies = [
- "bots",
- "coop",
- "engine",
- "game-core",
- "game-render",
- "guest-layout",
- "h1-contract",
- "hooks",
- "hs",
- "hud-kit-core",
- "input",
- "live-telemetry",
- "logging",
- "map",
- "render-bridge",
- "runtime",
- "sim-bridge",
- "sim-world",
- "tags",
-]
-
-[[package]]
 name = "game-markers"
 version = "0.1.0"
 
@@ -3647,7 +3619,6 @@ dependencies = [
  "game-markers",
  "gfx",
  "guest-layout",
- "h1-contract",
  "hooks",
  "hs",
  "hud-edit",
@@ -4263,11 +4234,24 @@ dependencies = [
 name = "h1-runtime"
 version = "0.1.0"
 dependencies = [
+ "bots",
+ "coop",
  "engine",
+ "game-core",
+ "game-render",
  "guest-layout",
+ "h1-contract",
  "hooks",
+ "hs",
+ "hud-kit-core",
+ "input",
+ "live-telemetry",
+ "logging",
+ "map",
  "render-bridge",
  "runtime",
+ "sim-bridge",
+ "sim-world",
  "tags",
 ]
 

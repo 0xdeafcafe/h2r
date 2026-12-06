@@ -9,7 +9,7 @@ license.workspace = true
 game = { path = "../../extensions/game", default-features = false }
 # Build and load (docs/dev/crate-structure.md, S4).
 recomp = { path = "../../runtime/recomp" }
-h1-runtime = { path = "../../games/h1-runtime" }
+h1-runtime = { path = "../../games/h1-runtime", default-features = false }
 # Halo 1's side of the render seams (docs/dev/multi-game.md, "Seams").
 h1-render = { path = "../../games/h1-render" }
 # The native renderer's and the native simulation's guest halves

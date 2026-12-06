@@ -62,7 +62,7 @@ of the fields. What the kit depends on:
   (`points::HUD_WIDGET_STRING`) builds the string. No shader or no
   string, no text (E `0x0022aa26`, `0x0022aa2f`).
 
-`crates/extensions/game-h1/src/h1_hud_text/weapon.rs` already answers the
+`crates/games/h1-runtime/src/h1_hud_text/weapon.rs` already answers the
 gate, the inputs, the string and the sprite of marked widgets from Rust,
 on those four points. The kit uses the same points.
 

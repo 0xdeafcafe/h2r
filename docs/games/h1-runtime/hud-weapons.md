@@ -1,7 +1,7 @@
 # Halo 1 HUD: weapon HUDs
 
 Status: Built. Panels, meters, counts, warnings, zoom labels, scope mask, blur and colour filters convert; the scope's in-game look is not verified.
-Code: `crates/games/h1-objects/src/h1hud.rs` (`weapon_entries`, `weapon_widget`, `weapon_number`, `h1hud::scope`), `crates/games/h1-objects/src/convert.rs` (`Converter::weapon_hud`), `crates/extensions/game-h1/src/h1_hud_text/weapon.rs` (warnings), `crates/games/h1-runtime/src/h1_scope_zoom.rs` (scope filters).
+Code: `crates/games/h1-objects/src/h1hud.rs` (`weapon_entries`, `weapon_widget`, `weapon_number`, `h1hud::scope`), `crates/games/h1-objects/src/convert.rs` (`Converter::weapon_hud`), `crates/games/h1-runtime/src/h1_hud_text/weapon.rs` (warnings), `crates/games/h1-runtime/src/h1_scope_zoom.rs` (scope filters).
 Tests: `crates/games/h1-objects/tests/hud_layout_disc.rs`, `h1hud` unit tests.
 Switch: feature `h1-scope-zoom` ([switches.md](../../runtime/switches.md)).
 

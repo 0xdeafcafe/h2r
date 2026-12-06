@@ -1,9 +1,8 @@
 //! Halo 1 cinematic controls on Halo 2's render path.
-use guest_layout::{datum::{DatumArray, layout}, memory::{GuestMemory, MemFault}, points};
 use engine::hs_pool;
+use game_render::cinematic_pass::{self, ReflectionTint};
+use guest_layout::{datum::{DatumArray, layout}, memory::{GuestMemory, MemFault}, points};
 use h1_contract::cinematics::{Field, MARKER};
-#[cfg(feature = "gpu")]
-use std::sync::{Arc, Mutex};
 
 #[cfg(test)]
 mod tests;
@@ -192,25 +191,6 @@ impl Frame {
     }
 }
 
-/// One frame's pass for the native post glue to draw.
-#[cfg(feature = "gpu")]
-pub struct Request {
-    pub params: native_render::cinematic_gpu::Params,
-    /// The loaded map, for the video effect's bitmaps.
-    pub map: Option<String>,
-}
-
-#[cfg(feature = "gpu")]
-type Draw = dyn Fn(&mut dyn GuestMemory, Request) + Send + Sync;
-#[cfg(feature = "gpu")]
-static DRAW: Mutex<Option<Arc<Draw>>> = Mutex::new(None);
-
-/// Installs what draws the pass (`native_cinematic_glue`).
-#[cfg(feature = "gpu")]
-pub fn install_draw(draw: Arc<Draw>) {
-    *DRAW.lock().unwrap_or_else(|e| e.into_inner()) = Some(draw);
-}
-
 /// H1 0x6bc52 samples the render random stream twice for the noise UVs.
 /// Seek directly to this tick's pair so both target copies and restored
 /// frames see the same phase without advancing the simulation's random seed.
@@ -234,25 +214,9 @@ pub(crate) fn video_offset(tick: u32) -> [f32; 2] {
     })
 }
 
-/// The video effect's mask and noise bitmaps from map `name`.
-#[cfg(feature = "gpu")]
-pub fn video_images(name: &str) -> Option<[native_render::gpu::Image; 2]> {
-    use crate::world_read::decode_image;
-    let (mut map, mut files) = crate::native_map::open(name).ok()?;
-    let [mask, noise] = h1_contract::cinematics::VIDEO_BITMAPS.map(|tag| {
-        let id = map
-            .tags()
-            .iter()
-            .find(|t| t.group == map::FourCC(*b"bitm") && t.name.as_deref() == Some(tag))?
-            .id;
-        decode_image(&mut map, &mut files, id, 0)
-    });
-    Some([mask?, noise?])
-}
-
 #[cfg(feature = "gpu")]
 impl Frame {
-    fn request(self, mem: &dyn GuestMemory) -> Option<Request> {
+    fn request(self, mem: &dyn GuestMemory) -> Option<cinematic_pass::Request> {
         let map = self
             .video
             .then(|| crate::health::loaded_map_name(mem).ok())
@@ -260,7 +224,7 @@ impl Frame {
         if self.video && map.is_none() {
             return None;
         }
-        Some(Request {
+        Some(cinematic_pass::Request {
             params: native_render::cinematic_gpu::Params {
                 passes: self.passes,
                 kernel: self.kernel,
@@ -275,11 +239,31 @@ impl Frame {
                 shift: if self.video { video_offset(self.tick) } else { [0.; 2] },
             },
             map,
+            bitmaps: h1_contract::cinematics::VIDEO_BITMAPS,
         })
     }
 }
 
+/// The Halo 1 script's reflection tint and the converted shaders it applies to,
+/// as `game-render`'s `cinematic_pass` reads them.
+struct Reflection;
+
+impl ReflectionTint for Reflection {
+    fn tint(&self, m: &dyn GuestMemory) -> Option<[f32; 4]> {
+        reflection_tint(m)
+    }
+    fn is_model_reflection(&self, sp: &tags::shader::ShaderPostprocess) -> bool {
+        is_model_reflection(sp)
+    }
+    fn tint_model_reflection(&self, sp: &mut tags::shader::ShaderPostprocess, tint: [f32; 4]) -> bool {
+        tint_model_reflection(sp, tint)
+    }
+}
+
+/// Registers the reflection tint with `game-render` and adds the screen
+/// effect's hook.
 pub fn hooks(b: &mut hooks::Builder) {
+    cinematic_pass::install_reflection(&Reflection);
     b.raw()
         .before(
             &points::RENDER_SCREEN_EFFECTS,
@@ -290,9 +274,8 @@ pub fn hooks(b: &mut hooks::Builder) {
                 let _ = &mut m;
                 #[cfg(feature = "gpu")]
                 if let Some(frame) = Frame::read(&*m) {
-                    let draw = DRAW.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                    if let (Some(draw), Some(request)) = (draw, frame.request(&*m)) {
-                        draw(&mut *m, request);
+                    if let Some(request) = frame.request(&*m) {
+                        cinematic_pass::draw(&mut *m, request);
                     }
                 }
                 Ok(hooks::Flow::Continue)

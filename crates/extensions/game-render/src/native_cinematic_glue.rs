@@ -1,8 +1,8 @@
-//! Draws the Halo 1 cinematic screen pass (`h1_cinematics`) with
+//! Draws the game's cinematic screen pass (`cinematic_pass`) with
 //! `native_render::cinematic_gpu` over the frame's colour target
 //! (docs/engine/native-render/post/native-post-hud.md). The feature and the stage know
 //! nothing of the frame graph; this glue pushes the stage.
-use crate::h1_cinematics::{Request, install_draw, video_images};
+use crate::cinematic_pass::{Request, install_draw, video_images};
 use frame_types::Slot;
 use native_render::cinematic_gpu::{Cache, Target, Video};
 use std::sync::{Arc, Mutex};
@@ -34,7 +34,7 @@ impl native_render::Stage for Pass {
                 display: false,
             };
             let map = request.map.as_deref();
-            let images = || map.and_then(video_images);
+            let images = || map.and_then(|map| video_images(map, request.bitmaps));
             let video = map.map(|map| Video { map, images: &images });
             cache.lock().unwrap_or_else(|e| e.into_inner()).encode(target, request.params, video);
         })

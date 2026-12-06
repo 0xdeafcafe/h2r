@@ -53,7 +53,7 @@ const ROOTS: &[&str] = &[
     "extensions/game/src",
     "extensions/game-core/src",
     "extensions/game-vr/src",
-    "extensions/game-h1/src",
+    "games/h1-runtime/src",
     "extensions/game-superbounce/src",
     "extensions/game-rules/src",
     "extensions/game-forge/src",
