@@ -24,6 +24,14 @@ use crate::{Error, Result};
 pub const SBSP_ROOT: usize = 0x23c;
 /// Bytes of the `ltmp` root written: the definition's (`defs/ltmp.txt`).
 pub const LTMP_ROOT: usize = 0x104;
+/// Where the `ltmp` root says its pages hold Halo 1's light at half range,
+/// and the word it holds: Halo 2's object lighting then builds Halo 1's
+/// record (`engine::render::object_lighting::light::HALO1_MARKER`;
+/// docs/rewrites/native-render/notes/2026-12-06-h1-object-lighting.md).
+/// Halo 2 reads the root only at `+0x34`, `+0x80` and `+0x84` (E: every
+/// load through the active lightmap `[0x004e0344]`), so the unknown span
+/// from `+0x38` is free.
+pub const LTMP_HALO1_MARKER: (usize, u32) = (0x38, u32::from_le_bytes(*b"h1lm"));
 /// Cluster element size (E `0x000410ac`).
 pub const CLUSTER: usize = 0xb0;
 /// Render material element size.
@@ -1378,6 +1386,7 @@ impl Structure<'_> {
         group.block(0x28, clusters as u32, Block::new(info));
         let mut light = Block::zeroed(LTMP_ROOT);
         light.put_f32(0x34, 0.0);
+        light.put_u32(LTMP_HALO1_MARKER.0, LTMP_HALO1_MARKER.1);
         light.block(0x80, 1, group);
 
         for (id, payload) in [(sbsp, root), (ltmp, light)] {

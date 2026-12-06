@@ -540,12 +540,11 @@ fn the_bake_is_deterministic_and_the_cache_round_trips() {
     assert!(cache::read(&bytes[..bytes.len() - 1]).is_err());
 }
 
-/// A version 7 cache is version 8 without the baseline's suns and glows:
-/// its trace is read and its fit is not, so the game's bake refits the
-/// transport rather than tracing the BSP again (lab job 0025: the trace
-/// swung the game between 4 and 13 GB until the host stopped it).
+/// Version 9's trace takes a cluster's sky from the lighting selector, so
+/// a version 8 cache, traced by the drawn sky, is refused and traced again;
+/// version 9 reads back whole.
 #[test]
-fn a_version_7_cache_keeps_its_trace_and_drops_its_fit() {
+fn a_version_8_cache_is_traced_again() {
     let (_, _, a) = courtyard();
     let key = cache::Key {
         map: "invented".into(),
@@ -559,18 +558,16 @@ fn a_version_7_cache_keeps_its_trace_and_drops_its_fit() {
         sky: vec![[4.0; 3]; 3],
         ..cache::Baseline::default()
     };
-    // Version 8 with no suns or glows, less their two counts, is version 7.
-    let v8 = cache::write(&key, &a, &base);
-    let mut v7 = v8[..v8.len() - 8].to_vec();
-    v7[4..8].copy_from_slice(&7u32.to_le_bytes());
-    let (k, t, fit) = cache::read(&v7).expect("version 7's trace reads");
-    assert_eq!((k, fit), (key, None), "the fit runs again");
-    assert_eq!(t, a);
-    assert!(cache::read(&v8[..v8.len() - 4]).is_err(), "version 8 needs its glows");
-    assert!(cache::read(&[&v7[..], &[0; 4]].concat()).is_err(), "trailing bytes");
-    let mut v6 = v7.clone();
-    v6[4..8].copy_from_slice(&6u32.to_le_bytes());
-    assert!(cache::read(&v6).unwrap_err().to_string().contains("bake it again"));
+    let v9 = cache::write(&key, &a, &base);
+    let (k, t, fit) = cache::read(&v9).expect("version 9 reads");
+    assert_eq!((k, t, fit), (key, a, Some(base)));
+    assert!(cache::read(&v9[..v9.len() - 4]).is_err(), "version 9 needs its glows");
+    assert!(cache::read(&[&v9[..], &[0; 4]].concat()).is_err(), "trailing bytes");
+    for old in [7u32, 8] {
+        let mut v = v9.clone();
+        v[4..8].copy_from_slice(&old.to_le_bytes());
+        assert!(cache::read(&v).unwrap_err().to_string().contains("bake it again"), "version {old}");
+    }
 }
 
 /// Retail's pages are fitted in stored units (0 to 255), and the arm draws

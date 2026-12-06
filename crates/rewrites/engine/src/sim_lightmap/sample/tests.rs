@@ -363,3 +363,48 @@ fn colours_pack_as_the_x87_rounds() {
     let c = unpack(0xff40_80c0).unwrap();
     assert_eq!(pack3(c).unwrap(), 0x0040_80c0);
 }
+
+/// A converted Halo 1 page: a swizzled 4x4 R5G6B5 image whose texel (0, 1)
+/// (swizzled word 2, row by row word 4) is `0x840e`, a sunlit texel of
+/// converted Blood Gulch's page 1, and every other word `0x8400`, Halo 1's
+/// yellow checker halved (the page's own words; `h1convert`'s
+/// `atlas::to_halo2_light`). The hit's lightmap UV lands on (0, 1).
+fn converted_page(marked: bool) -> Flat {
+    let mut m = world();
+    m.h(IMAGE + 0xc, 6);
+    m.h(IMAGE + 0xe, 0x0289);
+    for i in 0..16 {
+        m.h(PIXELS + 2 * i, if i == 2 { 0x840e } else { 0x8400 });
+    }
+    for i in 0..3 {
+        m.f(LIGHTMAP_UV + 8 * i, 0.125);
+        m.f(LIGHTMAP_UV + 8 * i + 4, 0.375);
+    }
+    for i in 0..4u16 {
+        let spread = (0..2).map(|b| ((i >> b) & 1) << (2 * b)).sum::<u16>();
+        m.h(0x0045_0840 + 2 * u32::from(i), spread);
+    }
+    if marked {
+        m.w(LM + 0x38, crate::render::object_lighting::light::HALO1_MARKER);
+    }
+    m
+}
+
+#[test]
+fn a_converted_halo_1_page_reads_the_texel_at_its_coordinates() {
+    let s = run(&converted_page(true), args(0)).unwrap();
+    assert_eq!(s.eax, 0);
+    // 0x840e: red 16, green 32, blue 14, widened to 0x84, 0x82, 0x73.
+    let light = words(&s.writes)[1];
+    assert_eq!(light, (OUT + 0x10, 0x0084_8273));
+    assert!(light.1 & 0xff != 0, "blue");
+}
+
+#[test]
+fn a_retail_level_reads_a_locked_page_row_by_row() {
+    // The same page with no Halo 1 marker: the lock drops the swizzle
+    // flag, so the read takes word 4, the checker (no blue).
+    let s = run(&converted_page(false), args(0)).unwrap();
+    assert_eq!(s.eax, 0);
+    assert_eq!(words(&s.writes)[1], (OUT + 0x10, 0x0084_8200));
+}

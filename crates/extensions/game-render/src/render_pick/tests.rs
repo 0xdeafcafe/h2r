@@ -77,6 +77,7 @@ fn object(handle: u32, centre: [f32; 3], radius: f32) -> Candidate {
             bound_radius: radius,
             placement: -1,
             scene_lights: None,
+            halo1_lighting: false,
         },
     }
 }

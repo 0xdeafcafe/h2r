@@ -10,13 +10,15 @@ use content::lightmap_bundle::Transfer;
 pub const MAGIC: &[u8; 4] = b"H2GI";
 /// Bumped whenever the trace or the layout changes; a cache older than
 /// [`TRACE_SINCE`] is refused by name and traced again.
-pub const VERSION: u32 = 8;
-/// The oldest version whose trace this build reads. Version 7 is 8's
-/// layout without the baseline's `suns` and `glows`: its transport is read
-/// and its baseline is not ([`read`] gives `None`), so only the fit runs
-/// again, never the trace (minutes of CPU and gigabytes of heap in the
-/// game's bake, `game::lightmap_queue`).
-pub const TRACE_SINCE: u32 = 7;
+pub const VERSION: u32 = 9;
+/// The oldest version whose trace this build reads. A version from here
+/// to [`VERSION`] whose fit alone differs keeps its transport and has its
+/// fit run again ([`read`] gives `None`), never the trace (minutes of CPU
+/// and gigabytes of heap in the game's bake, `game::lightmap_queue`).
+/// Version 9 changed the trace: a cluster's sky, and so its sky senders
+/// and its rays' links, comes from the lighting selector (0x00130f60), as
+/// the receivers' does, not the drawn sky; 8's traces are refused.
+pub const TRACE_SINCE: u32 = 9;
 pub const FILE: &str = "transport.h2gi";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -321,7 +323,8 @@ pub fn read(bytes: &[u8]) -> Result<(Key, Transport, Option<Baseline>)> {
         sky: r.many(|r| r.v3())?,
         ..Baseline::default()
     };
-    // Version 7 ends here: its fit has no suns or glows.
+    // An older version [`TRACE_SINCE`] admits ends here (none does at
+    // version 9): its fit has no suns or glows and runs again.
     let baseline = if version == VERSION {
         Some(Baseline {
             suns: r.many(|r| r.v3())?,

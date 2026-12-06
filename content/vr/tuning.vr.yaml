@@ -188,19 +188,31 @@ arm_ik:
   fade_in_s: 0.25
   fade_out_s: 0.05
   collapse_below: 0.1
+  upper_arm: true
 
-# The player's own body while the gun is at the hand: retail's look-down
-# body posed by the sim, its neck neck_below_eye below and neck_behind_eye
-# behind the eye (follow_height of the height difference taken), its head
-# and the IK's arms folded away, and lowered (at most max_drop) until no
-# vertex of its skin is within near_eye (0.066 is 0.2 m) of the eye.
+# The player's own body while the gun is at the hand: the unit's own
+# render model posed by the sim, hung upright from the neck the headset's
+# head pivots on, the eyes eye_forward (0.0295 is 9 cm) forward of it and
+# eye_above (0.0361 is 11 cm) above it in the head's frame when the biped's
+# first-person camera height does not give them (follow_height of the height difference
+# taken), the whole body torso_back behind the pivot along its yaw and
+# torso_down below it (read each frame: vr.tuning.set moves it at once),
+# its head and the IK's arms folded away, and no triangle with a vertex
+# within near_eye (0.066 is 0.2 m) of the eye drawn. chest_cut (0: off) drops
+# the triangles all higher than that far under the neck pivot; draw_arms_tp
+# false never draws the third-person arm parts. only (debug) hides the
+# first-person arms and gun, so a capture shows the body alone.
 own_body:
-  enabled: false
-  neck_below_eye: 0.065
-  neck_behind_eye: 0.03
+  enabled: true
+  eye_forward: 0.0295
+  eye_above: 0.0361
   follow_height: 1.0
   near_eye: 0.066
-  max_drop: 0.05
+  torso_back: 0.08
+  torso_down: 0.03
+  chest_cut: 0.0
+  draw_arms_tp: true
+  only: false
 # Throwing a carried Grunt. Unlike the rest of this item these change the
 # simulation (where the body goes), so peers in one match share one package.
 # cap_mps: the fastest a throw leaves the hand; gain and spin_gain scale the

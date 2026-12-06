@@ -18,7 +18,12 @@ pub struct DrawTap {
     pub pass: String,
     /// The pass's target size in texels.
     pub target: (u32, u32),
+    /// The part's index in the model's lit set; for a `planned` record,
+    /// its index in its section (as `key`'s).
     pub part: usize,
+    /// The part's model section and index in it, as the scene names it:
+    /// how a `planned` record finds the draws its part made.
+    pub key: Option<(u16, u8)>,
     pub implementation: usize,
     /// The program and buffer indices in the model's lit set.
     pub program: usize,
@@ -137,11 +142,13 @@ pub fn encoded_from(start: usize) {
     }
 }
 
-/// A part the scene holds for the object, before any encode.
-pub fn note_planned(pass: &str, part: usize, implementation: usize) {
+/// A part the scene holds for the object (`section`, its `part` there),
+/// before any encode.
+pub fn note_planned(pass: &str, section: u16, part: u8, implementation: usize) {
     note(DrawTap {
         pass: pass.to_owned(),
-        part,
+        part: usize::from(part),
+        key: Some((section, part)),
         implementation,
         outcome: "planned".to_owned(),
         reason: Some("no objects-pass packet was made for it this frame (a plan refusal, another layer's pass, or an encode not yet run)".to_owned()),
@@ -180,7 +187,7 @@ mod tests {
         let s = snapshot();
         assert_eq!((s[0].outcome.as_str(), s[0].reason.as_deref()), ("dropped", Some("pending")));
         assert_eq!((s[2].outcome.as_str(), s[2].packets), ("encoded", 1));
-        note_planned("objects:view0:planned", 9, 0);
+        note_planned("objects:view0:planned", 1, 9, 0);
         assert_eq!(snapshot().last().unwrap().outcome, "planned");
         begin_frame(1);
         assert_eq!(snapshot().len(), 4, "the same frame adds");

@@ -1744,3 +1744,87 @@ fn the_pill_says_starting_through_a_launch_then_one_game_running() {
         let _ = c.wait();
     }
 }
+
+/// `shell.capture` draws with the serve loop's game link, not one of its
+/// own: the pill reads the real link through every capture, and the capture
+/// neither launches a game nor drops the one running. Returns early on a
+/// machine with no renderer (as `shell_tests.rs` does).
+#[test]
+fn a_capture_draws_the_lent_link_and_leaves_its_game_alone() {
+    use crate::api::Api;
+    use studio_proto::{code, method as m};
+
+    let t = Temp::new("capture-lent");
+    let own = Game::start("capture-own", "example", SessionKind::Local);
+    let mut app = editor(&t);
+    let mut play = Play::new();
+    play.child = Some(std::process::Command::new("sleep").arg("30").spawn().unwrap());
+    play.child_endpoint = Some(Endpoint::Unix(own.path.clone()));
+    play.own_game = Some(("example".into(), true));
+    play.waiting = Waiting::Launch;
+    app.info("Starting Halo 2 on example\u{2026}");
+    let launches = play.launches;
+    let lines = app.log().len();
+
+    let mut api = Api::new();
+    api.lend(&mut play);
+    let mut skipped = false;
+    for n in 0..2 {
+        let out = t.0.join(&format!("capture-{n}.png"));
+        let params = json!({"size": [800, 600], "out": out.display().to_string()});
+        match api.call(&mut app, m::SHELL_CAPTURE, params) {
+            Ok(_) => {}
+            Err(e) if e.code == code::NO_GPU => {
+                skipped = true;
+                break;
+            }
+            Err(e) => panic!("{e}"),
+        }
+        assert_eq!(app.pairing.link.as_ref().unwrap().text, "Starting example\u{2026}", "capture {n}");
+    }
+    api.give_back(&mut play);
+    let kill = |play: &mut Play| {
+        if let Some(mut c) = play.child.take() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    };
+    if skipped {
+        kill(&mut play);
+        return;
+    }
+    assert!(play.child.is_some(), "the capture dropped the running game");
+    assert_eq!(play.launches, launches, "the capture launched a game");
+    // The capture says nothing about a game (the fixture's other panels
+    // may log their own gaps).
+    let said: Vec<String> = app.log().iter().skip(lines).map(|l| format!("{l:?}")).collect();
+    assert!(
+        !said.iter().any(|l| l.contains("Halo 2") || l.contains("the game exited") || l.contains("stopped the game")),
+        "the capture logged about a game: {said:?}"
+    );
+    kill(&mut play);
+}
+
+/// A bare `Api::call` capture (nothing lent) starts no game of its own: the
+/// World panel's wish for a live game is not queued.
+#[test]
+fn a_bare_capture_queues_no_preview_start() {
+    use crate::api::Api;
+    use studio_proto::{code, method as m};
+
+    let t = Temp::new("capture-bare");
+    let mut app = editor(&t);
+    let mut api = Api::new();
+    let out = t.0.join("bare.png");
+    let params = json!({"size": [800, 600], "frames": 4, "out": out.display().to_string()});
+    match api.call(&mut app, m::SHELL_CAPTURE, params) {
+        Ok(_) => {}
+        Err(e) if e.code == code::NO_GPU => {}
+        Err(e) => panic!("{e}"),
+    }
+    assert!(
+        !app.pairing.requests.iter().any(|r| matches!(r, pair::Request::StartPreview)),
+        "{:?}",
+        app.pairing.requests
+    );
+}

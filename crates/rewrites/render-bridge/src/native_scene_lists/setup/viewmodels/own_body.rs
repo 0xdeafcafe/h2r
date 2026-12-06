@@ -1,5 +1,6 @@
-//! The VR own body: retail's look-down body row, posed for the headset in
-//! the private pose (`hand_pose::body::pose`) before the sections read it
+//! The VR own body: a first-person row of the unit's own render model, the
+//! one its third-person biped draws, posed for the headset in the private
+//! pose (`hand_pose::body::pose`) before the sections read it
 //! (docs/extensions/game/vr-head-look.md, "The own body"). Render only: the
 //! rows and pose live in the extract's scratch, never in the game's memory.
 
@@ -7,27 +8,31 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use super::*;
-use native_render::hand_pose::body::{BodyPart, Report};
+use native_render::hand_pose::body::Report;
 
-/// The view's user (`[0x004b9ed8]`), as the pose gather reads it.
-const USER: u32 = 0x004b_9ed8;
-/// The users' first-person blocks (`[0x004e9bc8]`, `0x20cc` each): `+8`
-/// is the user's representation index.
-const BLOCKS: u32 = 0x004e_9bc8;
-const BLOCK_SIZE: u32 = 0x20cc;
-/// The `matg` globals' data (`[0x004e034c]`): the player representations
-/// at `+0x138` (count) and `+0x13c` (elements, `0xbc` each, the
-/// first-person body's model datum at `+0xc`).
-const GLOBALS: u32 = 0x004e_034c;
-const REPRESENTATION_SIZE: u32 = 0xbc;
+/// A biped's standing camera height (`bipd +0x218`): the first-person
+/// camera's height over the unit's origin.
+const STANDING_CAMERA_HEIGHT: u32 = 0x218;
 
 /// The own body drawn this extract: its model and the move that took the
 /// unit's pose under the headset.
 pub(super) struct Drawn {
     pub model: u32,
+    /// Its first-person row.
+    pub index: u32,
     pub moved: frame_scene::NodeMatrix,
     /// The posed nodes, as written to the private pose.
     pub nodes: Vec<frame_scene::NodeMatrix>,
+    /// The parts (section, part) folded away whole: the helmet and the
+    /// third-person arms the IK arms replace. The walk skips them.
+    pub folded_parts: Vec<(u16, u8)>,
+    /// The parts the near clip cut, each with the cells (one triangle a
+    /// subpart, `native_first_person_load`) it keeps: the walk draws
+    /// those alone (`BodyRig::near_clip`).
+    pub clips: Vec<native_render::hand_pose::body::Clip>,
+    /// Its shoulder sockets (right, left; world) where it hangs, the
+    /// first-person arms' roots (`BodyRig::shoulders`).
+    pub shoulders: [Option<[f32; 3]>; 2],
 }
 
 /// The body model the newest extract wanted and the set had not loaded:
@@ -74,60 +79,46 @@ fn refused(generation: u64, model: u32) -> bool {
     REFUSED.lock().unwrap_or_else(|e| e.into_inner()).contains(&(generation, model))
 }
 
-/// A look-down body row as retail writes it, read but not yet written.
+/// The own body's row, read but not yet written: the unit's own render
+/// model and its world node matrices.
 struct Row {
     model: u32,
     /// The unit's world node matrices, `0x34` bytes each.
     bytes: Vec<u8>,
 }
 
-/// Reads the look-down body row as `0x00166198`..`0x0016621f` writes it,
-/// minus its camera-pitch test (`mode +0x70` against the render camera's
-/// forward z, which in VR is the gun's aim, not the head's): the user's
-/// representation's body model and the unit's world node matrices. `None`
-/// where retail would write none (no representation, no body model, a
-/// body whose node count or checksum differs from the unit's model, no
-/// nodes).
+/// The most nodes a first-person row holds (`0xd0c` bytes: 12, then
+/// `0x34` a node).
+const ROW_NODES: u32 = 64;
+
+/// Reads the own body's row: the unit's own render model (its `hlmt`'s
+/// `+4`, the model its third-person biped draws) and the unit's world
+/// node matrices (body `+0x116`, `+0x114 / 0x34` of them), which pose
+/// that model as the sim posed the unit. `None` with no model, no nodes,
+/// a node count other than the model's (`mode +0x48`) or more nodes than
+/// a row holds.
 fn read_row(m: &dyn GuestMemory, tags: u32, unit_body: u32) -> Result<Option<Row>> {
-    let user = m.u32(USER)?;
-    if user == NONE {
-        return Ok(None);
-    }
-    let block = at(ptr(m, BLOCKS)?, user.checked_mul(BLOCK_SIZE).ok_or(Refusal::Layout)?)?;
-    let representation = m.i32(at(block, 8)?)?;
-    let globals = ptr(m, GLOBALS)?;
-    if representation < 0 || representation >= m.i32(at(globals, 0x138)?)? {
-        return Ok(None);
-    }
-    let entry = at(ptr(m, at(globals, 0x13c)?)?, representation as u32 * REPRESENTATION_SIZE)?;
-    let body_model = m.u32(at(entry, 0xc)?)?;
     let hlmt = m.u32(at(tag(m, tags, m.u32(unit_body)?)?, 0x38)?)?;
-    if body_model == NONE || hlmt == NONE {
+    if hlmt == NONE {
         return Ok(None);
     }
-    let unit_model = m.u32(at(tag(m, tags, hlmt)?, 4)?)?;
-    if unit_model == NONE {
+    let model = m.u32(at(tag(m, tags, hlmt)?, 4)?)?;
+    if model == NONE {
         return Ok(None);
     }
-    let (body_tag, unit_tag) = (tag(m, tags, body_model)?, tag(m, tags, unit_model)?);
-    for field in [0x48, 0x44] {
-        if m.u32(at(body_tag, field)?)? != m.u32(at(unit_tag, field)?)? {
-            return Ok(None);
-        }
-    }
-    let count = (u32::from(m.u16(at(unit_body, 0x114)?)?) / 0x34).min(64);
-    if count == 0 {
+    let count = u32::from(m.u16(at(unit_body, 0x114)?)?) / 0x34;
+    if count == 0 || count > ROW_NODES || m.u32(at(tag(m, tags, model)?, 0x48)?)? != count {
         return Ok(None);
     }
     let nodes = unit_body.wrapping_add(m.u16(at(unit_body, 0x116)?)? as i16 as i32 as u32);
     let mut bytes = vec![0; count as usize * frame_scene::NODE_MATRIX_SIZE];
     m.read(nodes, &mut bytes)?;
-    Ok(Some(Row { model: body_model, bytes }))
+    Ok(Some(Row { model, bytes }))
 }
 
-/// Writes `row` as row `index` as retail writes it (the model, the unit as
-/// its owner, flag 0, the nodes) and the row count past it. `false` with
-/// no row left.
+/// Writes `row` as row `index` as retail writes its look-down row (the
+/// model, the unit as its owner, flag 0, the nodes), the row count at
+/// least past it. `false` with no row left.
 fn write_row(scratch: &mut Staged<'_>, row: &Row, owner: u32, index: u32) -> Result<bool> {
     if index >= sections::MODEL_LIMIT {
         return Ok(false);
@@ -137,15 +128,18 @@ fn write_row(scratch: &mut Staged<'_>, row: &Row, owner: u32, index: u32) -> Res
     scratch.set_u32(at(at_row, 4)?, owner)?;
     scratch.set_u32(at(at_row, 8)?, 0)?;
     scratch.write(at(at_row, 0xc)?, &row.bytes)?;
-    scratch.set_u16(sections::FIRST_PERSON_COUNT, (index + 1) as u16)?;
+    let count = (scratch.u16(sections::FIRST_PERSON_COUNT)? as i16).max(0) as u32;
+    scratch.set_u16(sections::FIRST_PERSON_COUNT, count.max(index + 1) as u16)?;
     Ok(true)
 }
 
-/// Poses the own body for this extract: retail's body row, or one read as
-/// retail writes it ([`read_row`]), moved under the headset and turned to
-/// the arms' heading, its head and the arms the IK draws folded away and
-/// the whole lowered clear of the eye (`hand_pose::body::pose`), in the
-/// private pose. Nothing is written until the pose is made, so a body
+/// Poses the own body for this extract: the unit's own render model posed
+/// by its world nodes ([`read_row`]), written over retail's look-down row
+/// when the guest wrote one (that body, `fp_body`, is the pelvis and legs
+/// alone) and after the rows otherwise, moved under the headset and turned
+/// to the arms' heading, its head and the arms the IK draws folded away
+/// and the whole lowered clear of the eye (`hand_pose::body::pose`), in
+/// the private pose. Nothing is written until the pose is made, so a body
 /// that does not pose leaves the scratch as it was. `None` draws no body:
 /// the tuning turns it off, the model is not loaded yet (it is asked for,
 /// [`wanted`]), is no body, failed a view ([`refuse_drawn`]), the gun is
@@ -207,16 +201,13 @@ fn pose_body(
     report.unit_flags = Some(m.u32(at(unit_body, 4)?)?);
     report.facing = Some(m.vec3(at(unit_body, 0x70)?)?);
     const MATRIX_SIZE: u32 = frame_scene::NODE_MATRIX_SIZE as u32;
-    // Retail's own row, else one read as retail writes it.
+    // Over retail's look-down row, else after the rows.
     report.outcome = "no_row";
-    let (index, model, new_row) = match roots.iter().position(|r| !r.moved && r.owner == owner) {
-        Some(i) => (i as u32, roots[i].model, None),
-        None => match read_row(m, tags, unit_body)? {
-            Some(row) => (roots.len() as u32, row.model, Some(row)),
-            None => return Ok(None),
-        },
-    };
-    report.row = Some(if new_row.is_some() { "own" } else { "retail" });
+    let retail = roots.iter().position(|r| !r.moved && r.owner == owner);
+    let Some(row) = read_row(m, tags, unit_body)? else { return Ok(None) };
+    let index = retail.unwrap_or(roots.len()) as u32;
+    let model = row.model;
+    report.row = Some(if retail.is_some() { "replaced" } else { "own" });
     report.row_index = Some(index);
     report.model = Some(model);
     report.model_nodes = tag(m, tags, model).and_then(|t| Ok(m.u32(at(t, 0x48)?)?)).ok();
@@ -244,22 +235,15 @@ fn pose_body(
     let Some(anchor) = hand_pose::body_anchor() else { return Ok(None) };
     report.eye = Some(anchor.head.position);
     report.heading = Some(anchor.heading);
-    let mut nodes = match &new_row {
-        Some(row) => row
-            .bytes
-            .chunks_exact(frame_scene::NODE_MATRIX_SIZE)
-            .take(count)
-            .map(|b| {
-                let words: [f32; 13] = std::array::from_fn(|i| f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap()));
-                frame_scene::NodeMatrix::from_words(&words)
-            })
-            .collect::<Vec<_>>(),
-        None => {
-            let pose = at(at(sections::FIRST_PERSON_MODELS, index * sections::FIRST_PERSON_STRIDE)?, 0xc)?;
-            let mem: &Staged<'_> = scratch;
-            (0..count.min(64) as u32).map(|i| palette::matrix(mem, at(pose, i * MATRIX_SIZE)?, i, false)).collect::<Result<Vec<_>>>()?
-        }
-    };
+    let mut nodes: Vec<frame_scene::NodeMatrix> = row
+        .bytes
+        .chunks_exact(frame_scene::NODE_MATRIX_SIZE)
+        .take(count)
+        .map(|b| {
+            let words: [f32; 13] = std::array::from_fn(|i| f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap()));
+            frame_scene::NodeMatrix::from_words(&words)
+        })
+        .collect();
     let unit = nodes.clone();
     if nodes.len() != count || nodes.iter().any(|n| !n.is_finite()) {
         report.outcome = "node_count";
@@ -269,26 +253,43 @@ fn pose_body(
     }
     let facing = m.vec3(at(unit_body, 0x70)?)?;
     let hide_arms = [placement.arm_drawn(false), placement.arm_drawn(true)];
-    let neck = rig.nodes.iter().position(|n| n.part == Some(BodyPart::Neck))
-        .or_else(|| rig.nodes.iter().position(|n| n.part == Some(BodyPart::Head)));
-    report.neck_target = neck.map(|neck| hand_pose::body::neck_target(nodes[neck].position, &anchor, t));
+    // The eye's offset from the neck: from the biped's standing camera
+    // height (`bipd +0x218`), retail's first-person camera over the
+    // unit's origin, else the tuning's.
+    let camera = tag(m, tags, m.u32(unit_body)?)
+        .and_then(|d| Ok(m.f32(at(d, STANDING_CAMERA_HEIGHT)?)?))
+        .ok()
+        .filter(|h| h.is_finite() && *h > 0.0 && *h < 4.0);
+    let eye = hand_pose::body::eye_from_neck(rig, camera, t);
+    let t = &t.with_eye(eye);
+    report.camera_height = camera;
+    report.eye_from_neck = Some(eye);
+    report.neck_pivot = Some(hand_pose::body::neck_pivot(&anchor.head, eye));
     let posed = match hand_pose::body::pose(&mut nodes, rig, facing, &anchor, hide_arms, t) {
         Ok(posed) => posed,
         Err(why) => {
             report.outcome = "not_posed";
             report.detail = Some(format!("{why:?}"));
-            hand_pose::body::describe(report, rig, &unit, &unit, anchor.head.position);
+            hand_pose::body::describe(report, rig, &unit, &unit, &anchor.head, anchor.heading, t.near_eye, &[]);
             crate::gap::once(format_args!("own body: model {model:#x} not posed: {why:?}"));
             return Ok(None);
         }
     };
-    report.drop = Some(posed.drop);
     report.nearest = Some(posed.nearest);
+    report.torso_back = Some(t.torso_back);
+    report.torso_down = Some(t.torso_down);
+    report.chest_cut = Some(t.chest_cut);
+    report.draw_arms_tp = Some(t.draw_arms_tp);
+    report.upper_arm = Some(frame_types::vr_tuning::get().arm_ik.upper_arm);
     report.moved = Some(posed.moved);
-    hand_pose::body::describe(report, rig, &unit, &nodes, anchor.head.position);
-    if let Some(row) = &new_row
-        && !write_row(scratch, row, owner, index)?
-    {
+    // The near clip: the triangles that reach within `near_eye` of the
+    // eye are not drawn; the body stays where the pivot hangs it.
+    // And the tuning's live cuts: the chest above `chest_cut` under the
+    // neck pivot, the third-person arms.
+    let cut = hand_pose::body::Cut::of(t, report.neck_pivot.map(|p| p[2]));
+    let clips = rig.near_clip_cut(&nodes, anchor.head.position, t.near_eye, &cut);
+    hand_pose::body::describe(report, rig, &unit, &nodes, &anchor.head, anchor.heading, t.near_eye, &clips);
+    if !write_row(scratch, &row, owner, index)? {
         report.outcome = "no_row_left";
         return Ok(None);
     }
@@ -298,7 +299,9 @@ fn pose_body(
     }
     report.outcome = "drawn";
     DRAWN.store(model, Ordering::Relaxed);
-    Ok(Some(Drawn { model, moved: posed.moved, nodes }))
+    let folded_parts = rig.folded_parts(&nodes);
+    let shoulders = rig.shoulders(&nodes);
+    Ok(Some(Drawn { model, index, moved: posed.moved, nodes, folded_parts, clips, shoulders }))
 }
 
 #[cfg(test)]
@@ -309,83 +312,103 @@ mod tests {
     const TAGS: u32 = 0x0100_0000;
     const OWNER: u32 = 0xe001_0001;
     const UNIT: u32 = 0x0130_0000;
-    const BODY_MODEL: u32 = 0xe000_0002;
     const UNIT_DEFINITION: u32 = 0xe000_0003;
     const HLMT: u32 = 0xe000_0004;
     const UNIT_MODEL: u32 = 0xe000_0005;
+    const FP_BODY: u32 = 0xe000_0006;
+    const ARMS: u32 = 0xe000_0007;
 
     fn put_tag(m: &mut FakeGuest, datum: u32, address: u32) {
         let entry = TAGS + (datum & 0xffff) * 16;
         m.put_u32(entry + 4, datum).put_u32(entry + 8, address).map(address, 0x100);
     }
 
-    /// User 0 on representation 0, whose body model matches the unit's
-    /// (33 nodes, one checksum), the unit posed with two nodes, and retail's
-    /// rows holding the arms alone.
+    /// A unit whose `hlmt` names its render model (two nodes), posed with
+    /// two nodes, and retail's rows holding the arms alone.
     fn guest() -> FakeGuest {
         let mut m = FakeGuest::new();
-        m.put_u32(USER, 0)
-            .put_u32(BLOCKS, 0x0120_0000)
-            .put_u32(0x0120_0000 + 8, 0)
-            .put_u32(GLOBALS, 0x0121_0000)
-            .put_u32(0x0121_0000 + 0x138, 1)
-            .put_u32(0x0121_0000 + 0x13c, 0x0122_0000)
-            .put_u32(0x0122_0000 + 0xc, BODY_MODEL)
-            .put_u32(UNIT, UNIT_DEFINITION)
+        m.put_u32(UNIT, UNIT_DEFINITION)
             .put_u16(UNIT + 0x114, 2 * 0x34)
             .put_u16(UNIT + 0x116, 0x200)
             .map(sections::FIRST_PERSON_OWNER, 8 + sections::MODEL_LIMIT * sections::FIRST_PERSON_STRIDE)
-            .put_u16(sections::FIRST_PERSON_COUNT, 1);
+            .put_u16(sections::FIRST_PERSON_COUNT, 1)
+            .put_u32(sections::FIRST_PERSON_MODELS, ARMS);
         let nodes: Vec<u8> = (0..26u32).flat_map(|i| (i as f32).to_le_bytes()).collect();
         m.put(UNIT + 0x200, &nodes);
         put_tag(&mut m, UNIT_DEFINITION, 0x0140_0000);
         m.put_u32(0x0140_0000 + 0x38, HLMT);
         put_tag(&mut m, HLMT, 0x0141_0000);
         m.put_u32(0x0141_0000 + 4, UNIT_MODEL);
-        for (datum, address) in [(UNIT_MODEL, 0x0142_0000), (BODY_MODEL, 0x0143_0000)] {
-            put_tag(&mut m, datum, address);
-            m.put_u32(address + 0x48, 33).put_u32(address + 0x44, 0x1234);
-        }
+        put_tag(&mut m, UNIT_MODEL, 0x0142_0000);
+        m.put_u32(0x0142_0000 + 0x48, 2);
         m
     }
 
-    #[test]
-    fn the_body_row_is_written_as_retail_writes_it_in_the_scratch_alone() {
-        let m = guest();
-        let mut scratch = Staged::new(&m);
-        let row = read_row(&m, TAGS, UNIT).unwrap().unwrap();
-        assert_eq!(row.model, BODY_MODEL);
-        assert!(write_row(&mut scratch, &row, OWNER, 1).unwrap());
-        let at_row = sections::FIRST_PERSON_MODELS + sections::FIRST_PERSON_STRIDE;
-        assert_eq!((scratch.u32(at_row).unwrap(), scratch.u32(at_row + 4).unwrap(), scratch.u32(at_row + 8).unwrap()), (BODY_MODEL, OWNER, 0));
-        let mut written = vec![0; 2 * 0x34];
-        scratch.read(at_row + 0xc, &mut written).unwrap();
-        let mut unit = vec![0; 2 * 0x34];
-        m.read(UNIT + 0x200, &mut unit).unwrap();
-        assert_eq!(written, unit, "the unit's world nodes");
-        assert_eq!(scratch.u16(sections::FIRST_PERSON_COUNT).unwrap(), 2);
-        assert_eq!(m.u16(sections::FIRST_PERSON_COUNT).unwrap(), 1, "the game's rows are untouched");
+    fn row(model: u32) -> Row {
+        Row { model, bytes: vec![7; 2 * 0x34] }
     }
 
     #[test]
-    fn no_row_where_retail_would_write_none() {
-        // The body's checksum differs from the unit's model.
-        let mut m = guest();
-        m.put_u32(0x0143_0000 + 0x44, 0x9999);
-        assert!(read_row(&m, TAGS, UNIT).unwrap().is_none());
-        // No representation body.
-        let mut m = guest();
-        m.put_u32(0x0122_0000 + 0xc, NONE);
-        assert!(read_row(&m, TAGS, UNIT).unwrap().is_none());
-        // A representation index out of range.
-        let mut m = guest();
-        m.put_u32(0x0120_0000 + 8, 1);
-        assert!(read_row(&m, TAGS, UNIT).unwrap().is_none());
-        // No row left.
+    fn the_row_is_the_units_own_render_model_posed_by_its_world_nodes() {
         let m = guest();
         let row = read_row(&m, TAGS, UNIT).unwrap().unwrap();
+        assert_eq!(row.model, UNIT_MODEL, "the model the third-person biped draws, not the representation's fp_body");
+        let mut unit = vec![0; 2 * 0x34];
+        m.read(UNIT + 0x200, &mut unit).unwrap();
+        assert_eq!(row.bytes, unit, "the unit's world nodes");
+    }
+
+    #[test]
+    fn the_row_is_written_after_retails_rows_in_the_scratch_alone() {
+        let m = guest();
         let mut scratch = Staged::new(&m);
-        assert!(!write_row(&mut scratch, &row, OWNER, sections::MODEL_LIMIT).unwrap());
+        let row = read_row(&m, TAGS, UNIT).unwrap().unwrap();
+        assert!(write_row(&mut scratch, &row, OWNER, 1).unwrap());
+        let at_row = sections::FIRST_PERSON_MODELS + sections::FIRST_PERSON_STRIDE;
+        assert_eq!((scratch.u32(at_row).unwrap(), scratch.u32(at_row + 4).unwrap(), scratch.u32(at_row + 8).unwrap()), (UNIT_MODEL, OWNER, 0));
+        let mut written = vec![0; 2 * 0x34];
+        scratch.read(at_row + 0xc, &mut written).unwrap();
+        assert_eq!(written, row.bytes);
+        assert_eq!(scratch.u16(sections::FIRST_PERSON_COUNT).unwrap(), 2);
+        assert_eq!(m.u16(sections::FIRST_PERSON_COUNT).unwrap(), 1, "the game's rows are untouched");
+        assert_eq!(scratch.u32(sections::FIRST_PERSON_MODELS).unwrap(), ARMS, "retail's arms row stays");
+    }
+
+    /// Over retail's look-down row (`fp_body`, the pelvis and legs alone),
+    /// the row takes the unit's model and the count keeps the rows after it.
+    #[test]
+    fn the_row_replaces_retails_look_down_row_and_keeps_the_rows_after_it() {
+        let mut m = guest();
+        let fp = sections::FIRST_PERSON_MODELS + sections::FIRST_PERSON_STRIDE;
+        m.put_u32(fp, FP_BODY).put_u32(fp + 4, OWNER).put_u16(sections::FIRST_PERSON_COUNT, 3);
+        let mut scratch = Staged::new(&m);
+        assert!(write_row(&mut scratch, &row(UNIT_MODEL), OWNER, 1).unwrap());
+        assert_eq!(scratch.u32(fp).unwrap(), UNIT_MODEL);
+        assert_eq!(scratch.u16(sections::FIRST_PERSON_COUNT).unwrap(), 3, "row 2 still drawn");
+    }
+
+    #[test]
+    fn no_row_with_no_model_no_nodes_or_more_than_a_row_holds() {
+        let none = |m: &FakeGuest| read_row(m, TAGS, UNIT).unwrap().is_none();
+        let mut m = guest();
+        m.put_u32(0x0140_0000 + 0x38, NONE);
+        assert!(none(&m), "no hlmt");
+        let mut m = guest();
+        m.put_u32(0x0141_0000 + 4, NONE);
+        assert!(none(&m), "no render model");
+        let mut m = guest();
+        m.put_u16(UNIT + 0x114, 0);
+        assert!(none(&m), "no nodes");
+        let mut m = guest();
+        m.put_u32(0x0142_0000 + 0x48, 3);
+        assert!(none(&m), "the model's node count is not the unit's");
+        let mut m = guest();
+        m.put_u16(UNIT + 0x114, 65 * 0x34).put_u32(0x0142_0000 + 0x48, 65);
+        assert!(none(&m), "more nodes than a row holds");
+        // No row left.
+        let m = guest();
+        let mut scratch = Staged::new(&m);
+        assert!(!write_row(&mut scratch, &row(UNIT_MODEL), OWNER, sections::MODEL_LIMIT).unwrap());
         assert_eq!(scratch.u16(sections::FIRST_PERSON_COUNT).unwrap(), 1);
     }
 
@@ -408,29 +431,119 @@ mod tests {
         assert_eq!((off.outcome, off.model), ("off", None));
         // No set yet: the model is known.
         let r = run(None, &on);
-        assert_eq!((r.outcome, r.row, r.model, r.model_nodes), ("no_set", Some("own"), Some(BODY_MODEL), Some(33)));
+        assert_eq!((r.outcome, r.row, r.model, r.model_nodes), ("no_set", Some("own"), Some(UNIT_MODEL), Some(2)));
         assert_eq!(r.unit_nodes, Some(2));
         // Not loaded: asked for, so `frame_draw` hands it to the loader.
         let _ = wanted();
         let r = run(Some(&NativeSet::default()), &on);
-        assert_eq!((r.outcome, r.model), ("unloaded", Some(BODY_MODEL)));
-        assert_eq!(wanted(), Some(BODY_MODEL));
+        assert_eq!((r.outcome, r.model), ("unloaded", Some(UNIT_MODEL)));
+        assert_eq!(wanted(), Some(UNIT_MODEL));
         // Loaded: the gun is not at the hand, so nothing is posed.
         let mut set = NativeSet::default();
-        set.body_rigs.insert(BODY_MODEL, std::sync::Arc::new(native_render::hand_pose::body::BodyRig::default()));
+        set.body_rigs.insert(UNIT_MODEL, std::sync::Arc::new(native_render::hand_pose::body::BodyRig::default()));
         let r = run(Some(&set), &on);
-        assert_eq!((r.outcome, r.model, r.eye), ("no_hand", Some(BODY_MODEL), None));
+        assert_eq!((r.outcome, r.model, r.eye), ("no_hand", Some(UNIT_MODEL), None));
         assert_eq!(wanted(), None, "a loaded model is not asked for");
     }
 
     #[test]
     fn a_body_refused_by_a_view_is_not_drawn_again_that_load() {
-        DRAWN.store(BODY_MODEL, Ordering::Relaxed);
+        DRAWN.store(UNIT_MODEL, Ordering::Relaxed);
         refuse_drawn(7, "a test");
-        assert!(refused(7, BODY_MODEL));
-        assert!(!refused(8, BODY_MODEL), "a new load tries it again");
+        assert!(refused(7, UNIT_MODEL));
+        assert!(!refused(8, UNIT_MODEL), "a new load tries it again");
         // With no body drawn, a failed view refuses nothing.
         refuse_drawn(9, "a test");
-        assert!(!refused(9, BODY_MODEL));
+        assert!(!refused(9, UNIT_MODEL));
+    }
+
+    /// The sternum `vr.body` reports is where the draw puts it: the posed
+    /// nodes go through the private pose's bytes (`write_node`, read back
+    /// as `palette::matrix` reads them), each times its inverse rest frame
+    /// (`palette::compose`, the palette's rows), the vertex skinned by
+    /// those rows with its weights, and seen in the head's frame looking
+    /// 60 degrees down. Rest frames turned about the vertical and a
+    /// blended sternum vertex keep the axes and the weights honest.
+    #[test]
+    fn the_reported_sternum_is_where_the_palette_rows_draw_it() {
+        use frame_scene::NodeMatrix;
+        use native_render::hand_pose::body::{self, BodyRig};
+        type V = [f32; 3];
+        let yaw = |a: f32, position: V| {
+            let (s, c) = a.sin_cos();
+            NodeMatrix { scale: 1.0, forward: [c, s, 0.0], left: [-s, c, 0.0], up: [0.0, 0.0, 1.0], position }
+        };
+        let dot = |a: V, b: V| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let cross = |a: V, b: V| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+        // Name, parent, rest frame (model space, +x forward, +z up).
+        let skeleton: [(&str, i16, NodeMatrix); 5] = [
+            ("pelvis", -1, yaw(0.1, [0.0, 0.0, 0.33])),
+            ("spine1", 0, yaw(-0.2, [0.0, 0.0, 0.46])),
+            ("neck", 1, yaw(0.3, [0.0, 0.0, 0.55])),
+            ("head", 2, yaw(0.0, [0.0, 0.0, 0.58])),
+            ("l_thigh", 0, yaw(0.05, [0.0, 0.03, 0.31])),
+        ];
+        let names: Vec<Option<&str>> = skeleton.iter().map(|n| Some(n.0)).collect();
+        let parents: Vec<i16> = skeleton.iter().map(|n| n.1).collect();
+        let inverse: Vec<NodeMatrix> = skeleton.iter().map(|n| native_render::hand_pose::inverse(&n.2)).collect();
+        // The sternum, the chest's front (spine1 0.8, pelvis 0.2); a chest
+        // vertex behind it; the belt; a thigh; the helmet.
+        const STERNUM: usize = 0;
+        let vertices: Vec<(V, [u16; 4], [f32; 4])> = vec![
+            ([0.07, 0.0, 0.48], [1, 0, u16::MAX, u16::MAX], [0.8, 0.2, 0.0, 0.0]),
+            ([0.03, 0.02, 0.47], [1, u16::MAX, u16::MAX, u16::MAX], [1.0, 0.0, 0.0, 0.0]),
+            ([0.05, 0.0, 0.36], [0, 1, u16::MAX, u16::MAX], [0.6, 0.4, 0.0, 0.0]),
+            ([0.02, 0.03, 0.2], [4, u16::MAX, u16::MAX, u16::MAX], [1.0, 0.0, 0.0, 0.0]),
+            ([0.0, 0.0, 0.62], [3, u16::MAX, u16::MAX, u16::MAX], [1.0, 0.0, 0.0, 0.0]),
+        ];
+        let mut rig = BodyRig::new(&names, &parents, &inverse, vertices.clone());
+        rig.add_part(&inverse, 0, 0, vertices.clone());
+        // The unit at (5, 5) facing 30 degrees left of +x, posed at rest.
+        let unit_frame = yaw(0.5236, [5.0, 5.0, 0.0]);
+        let unit: Vec<NodeMatrix> = skeleton.iter().map(|n| unit_frame.compose(&n.2)).collect();
+        let facing = unit_frame.forward;
+        // The head 60 degrees down along a heading 100 degrees from +x.
+        let (hs, hc) = 100f32.to_radians().sin_cos();
+        let heading = [hc, hs, 0.0];
+        let (ps, pc) = 60f32.to_radians().sin_cos();
+        let forward = [pc * hc, pc * hs, -ps];
+        let up = [ps * hc, ps * hs, pc];
+        let head = NodeMatrix { scale: 1.0, forward, left: cross(up, forward), up, position: [5.02, 5.04, 0.66] };
+        let anchor = native_render::hand_pose::BodyAnchor { head, heading };
+        let t = frame_types::vr_tuning::OwnBody { enabled: true, ..Default::default() };
+        let mut nodes = unit.clone();
+        body::pose(&mut nodes, &rig, facing, &anchor, [false, false], &t).unwrap();
+        let mut report = Report::default();
+        body::describe(&mut report, &rig, &unit, &nodes, &anchor.head, anchor.heading, t.near_eye, &[]);
+        let (reported, angle) = (report.sternum_eye.unwrap(), report.sternum_angle.unwrap());
+
+        // The draw: the pose through the row's bytes, the palette's rows.
+        let m = guest();
+        let mut scratch = Staged::new(&m);
+        let pose = sections::FIRST_PERSON_MODELS + 0xc;
+        let size = frame_scene::NODE_MATRIX_SIZE as u32;
+        for (i, node) in nodes.iter().enumerate() {
+            write_node(&mut scratch, pose + i as u32 * size, node).unwrap();
+        }
+        let rows: Vec<[f32; 12]> = (0..nodes.len() as u32)
+            .map(|i| palette::compose(palette::matrix(&scratch, pose + i * size, i, false).unwrap(), inverse[i as usize]))
+            .collect();
+        let (p, indices, weights) = vertices[STERNUM];
+        let mut drawn = [0.0f32; 3];
+        for (&n, &w) in indices.iter().zip(&weights).filter(|(_, w)| **w > 0.0) {
+            let r = &rows[usize::from(n)];
+            for axis in 0..3 {
+                drawn[axis] += w * (r[axis * 4] * p[0] + r[axis * 4 + 1] * p[1] + r[axis * 4 + 2] * p[2] + r[axis * 4 + 3]);
+            }
+        }
+        let d = [0, 1, 2].map(|k| drawn[k] - head.position[k]);
+        let in_eye = [dot(d, head.forward), dot(d, head.left), dot(d, head.up)];
+        let drawn_angle = (in_eye[0] / dot(d, d).sqrt()).clamp(-1.0, 1.0).acos().to_degrees();
+        assert!(
+            reported.iter().zip(&in_eye).all(|(a, b)| (a - b).abs() < 1e-4),
+            "reported sternum {reported:?}, drawn {in_eye:?}"
+        );
+        assert!((angle - drawn_angle).abs() < 0.05, "reported {angle} degrees, drawn {drawn_angle}");
+        assert!(in_eye[0] > 0.0, "the sternum is ahead of the eye: {in_eye:?}");
     }
 }

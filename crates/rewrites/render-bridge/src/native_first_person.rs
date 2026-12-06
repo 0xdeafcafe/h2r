@@ -203,8 +203,10 @@ pub trait Host: Send + Sync {
     fn layer_pass_count(&self, _model: u32, _layer: u8, _level: u8, _section: u16, _part: u8, _shader: u32) -> Option<usize> {
         None
     }
-    /// Submit the open first-person view to the native graph.
-    fn draw_frame(&self, _mem: &mut dyn GuestMemory, _scene: &FrameScene, _view: &View) {
+    /// Submit the open first-person view to the native graph: the draws
+    /// it submitted (layer 3's parts and the other layers' items), which
+    /// `first_person_drawn` counts; 0 when the view was skipped.
+    fn draw_frame(&self, _mem: &mut dyn GuestMemory, _scene: &FrameScene, _view: &View) -> usize {
         panic!("one_frame: first-person scene host unavailable");
     }
 
@@ -646,7 +648,10 @@ pub(crate) fn frame_draw(mem: &mut dyn GuestMemory, key: frame_scene::ViewKey, c
             return;
         }
         let (scene, view) = builder.open().expect("one_frame: first-person view closed");
-        host.draw_frame(mem, scene, view);
+        // The frame path's draws count in `first_person_drawn` as the
+        // guest-call path's parts do ([`count`]).
+        let drawn = host.draw_frame(mem, scene, view);
+        DRAWN.fetch_add(drawn as u64, Ordering::Relaxed);
         // Vibey's lights over the arms and weapon, after their own draw.
         crate::native_lights::draw_first_person_lights(mem, scene, view, builder.previous_views());
     });
