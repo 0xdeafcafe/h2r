@@ -445,6 +445,82 @@ fn markers_render_writes_the_sheet_with_every_kind() {
     assert!(one != wide, "the area did not change the picture");
 }
 
+/// GO2 (docs/apps/studio/view-gameplay-objects.md, "Slices"): the edit and
+/// play form sheets of every team and neutral, on a bright and a dark
+/// floor. Every drawn cell changes its picture on both, a team kind is
+/// on the sheet once a team and once neutral, and the edit form's spawns
+/// carry their team's pips. Needs a GPU; the sheets stay in the temp dir
+/// for a look.
+#[test]
+fn form_sheets_of_every_team_read_on_bright_and_dark() {
+    use scenario_edit::marker_view::game_markers::{Kind, Marker, SpawnUse, Tint};
+    let t = Temp::new("markers-go2-sheets");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    // Refusals before any GPU.
+    let out = t.path("x.png").display().to_string();
+    for (params, why) in [
+        (json!({"teams": "some", "out": out}), "teams"),
+        (json!({"teams": "all", "team": 1, "out": out}), "teams"),
+        (json!({"background": "grey", "out": out}), "background"),
+    ] {
+        let e = api.call(&mut app, m::MARKERS_RENDER, params.clone()).unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS, "{params}");
+        assert!(e.message.starts_with(why), "{params}: {}", e.message);
+    }
+    let mut pictures = Vec::new();
+    for background in ["dark", "bright"] {
+        for form in ["edit", "play"] {
+            let path = t.path(&format!("sheet_{form}_{background}.png"));
+            let params = json!({
+                "teams": "all", "form": form, "background": background,
+                "size": [1920, 1080], "out": path,
+            });
+            let v = match api.call(&mut app, m::MARKERS_RENDER, params) {
+                Err(e) if e.code == code::NO_GPU => return,
+                Err(e) => panic!("markers.render: {e}"),
+                Ok(v) => v,
+            };
+            assert_eq!(v["background"], background);
+            let kinds = v["kinds"].as_array().unwrap();
+            for kind in Kind::samples() {
+                let cells: Vec<&Value> = kinds.iter().filter(|k| k["kind"] == kind.name()).collect();
+                if matches!(kind.tint(), Tint::Fixed(_)) {
+                    continue;
+                }
+                // Every team and neutral, for each sample of the kind.
+                for team in (0..8).map(Value::from).chain([Value::Null]) {
+                    assert!(cells.iter().any(|k| k["team"] == team), "{}: {team}", kind.name());
+                }
+            }
+            for k in kinds {
+                let drawn = k["lines"].as_u64().unwrap() + k["triangles"].as_u64().unwrap() > 0;
+                let pixels = k["pixels"].as_u64().unwrap();
+                assert_eq!(drawn, pixels > 0, "{background} {form}: {k}");
+                if drawn {
+                    assert!(pixels >= 4, "{background} {form}: hard to see: {k}");
+                }
+            }
+            if form == "edit" {
+                // A team's respawn carries team + 1 pips: two faces each.
+                for k in kinds.iter().filter(|k| k["kind"] == "spawn") {
+                    let team = k["team"].as_u64().map(|t| t as u8);
+                    let base = Kind::Spawn(SpawnUse::Respawn).mesh([1.0; 3]).tris.len()
+                        + Marker::new(Kind::Spawn(SpawnUse::Respawn), team).pips([1.0; 3]).tris.len();
+                    let start = Kind::Spawn(SpawnUse::Start).mesh([1.0; 3]).tris.len()
+                        + Marker::new(Kind::Spawn(SpawnUse::Start), team).pips([1.0; 3]).tris.len();
+                    let got = k["triangles"].as_u64().unwrap() as usize;
+                    assert!(got == base || got == start, "{k}");
+                }
+            }
+            pictures.push(png_pixels(&path));
+        }
+    }
+    // The bright floor is another picture.
+    assert_ne!(pictures[0], pictures[2]);
+    assert_ne!(pictures[1], pictures[3]);
+}
+
 /// A spawn changes the snapshot where its mesh projects, and nowhere else.
 #[test]
 fn a_spawn_changes_the_snapshot_where_its_mesh_projects() {

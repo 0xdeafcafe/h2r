@@ -58,8 +58,14 @@ fn three_corners_of_a_hill_make_one_outline() {
     assert!(rest.fills.iter().all(|v| v.alpha <= REST_FILL));
     let hover = Some(Target::Placement(BlockKind::NetgameFlags, 2));
     let hovered = pack_selection(&index, &Palette::default(), None, &[], None, hover);
-    assert_eq!(hovered.wires.len(), rest.wires.len(), "the same outline, once");
-    assert!(hovered.wires.iter().all(|w| w.width() == HOVER_WIDTH));
+    let (fringes, outline): (Vec<Wire>, Vec<Wire>) = hovered.wires.iter().partition(|w| is_fringe(w));
+    assert_eq!(outline.len(), rest.wires.len(), "the same outline, once");
+    assert!(outline.iter().all(|w| w.width() == HOVER_WIDTH));
+    // GO2: each expanded wire has its dark fringe, drawn first.
+    assert_eq!(fringes.len(), outline.len());
+    assert!(fringes.iter().all(|w| w.width() == HOVER_WIDTH + 2.0 * FRINGE_WIDTH));
+    assert!(hovered.wires[..fringes.len()].iter().all(is_fringe));
+    assert!(!rest.wires.iter().any(is_fringe), "no fringe at rest");
 }
 
 /// A trigger volume a kill trigger names draws once, as a kill volume;
@@ -137,15 +143,18 @@ fn model_bounds_rest_small_and_muted_and_grow_on_hover() {
         assert!((l - 0.8).abs() < 1e-4 || (l - 1.2).abs() < 1e-4, "{l}");
     }
     let hover = pack(&index, &Palette::default(), None, |_| State::Hover);
-    assert_eq!(hover.wires.len(), 12);
-    assert!(hover.wires.iter().all(|w| w.width() == HOVER_WIDTH));
-    assert!(hover.wires.iter().all(|w| w.color[..3] == Family::Vehicle.colour()));
-    let longest = hover.wires.iter().map(length).fold(0.0, f32::max);
+    assert_eq!(hover.wires.len(), 24, "twelve edges and their fringes");
+    let edges: Vec<&Wire> = hover.wires.iter().filter(|w| !is_fringe(w)).collect();
+    assert_eq!(edges.len(), 12);
+    assert!(edges.iter().all(|w| w.width() == HOVER_WIDTH));
+    assert!(edges.iter().all(|w| w.color[..3] == Family::Vehicle.colour()));
+    let longest = edges.iter().map(|w| length(w)).fold(0.0, f32::max);
     assert!((longest - 6.0).abs() < 1e-4, "scaled by the placement: {longest}");
-    let xs: Vec<f32> = hover.wires.iter().flat_map(|w| [w.a[0], w.b[0]]).collect();
+    let xs: Vec<f32> = edges.iter().flat_map(|w| [w.a[0], w.b[0]]).collect();
     assert!(xs.iter().all(|x| (x - 8.0).abs() < 1e-4 || (x - 12.0).abs() < 1e-4), "{xs:?}");
     let selected = pack_selection(&index, &Palette::default(), None, &[(BlockKind::Vehicles, 4)], None, None);
-    assert!(selected.wires.iter().all(|w| w.color[..3] == marker_view::SELECTED));
+    assert!(selected.wires.iter().filter(|w| !is_fringe(w)).all(|w| w.color[..3] == marker_view::SELECTED));
+    assert_eq!(selected.wires.iter().filter(|w| is_fringe(w)).count(), 12);
 
     // The Art preset draws no annotations: its boxes go with the markers.
     let mut art = Layers::default();
@@ -225,4 +234,18 @@ fn two_thousand_rows_baseline() {
         batches.wires.len(),
         batches.glyphs.len(),
     );
+}
+
+/// GO2: the hovered box's colour is the shared set's (decision 4), the
+/// one Forge's markers take.
+#[test]
+fn family_colours_are_the_shared_sets() {
+    use crate::marker_view::game_markers::look;
+    assert_eq!(Family::Vehicle.colour(), look::VEHICLE);
+    assert_eq!(Family::Danger.colour(), look::KILL);
+    assert_eq!(family_of_layer(LayerId::Volume(VolumeKind::Kill)), Family::Danger);
+    assert_eq!(family_of_block(BlockKind::Machines), Family::Device);
+    for f in [Family::Item, Family::Vehicle, Family::Device, Family::Trigger, Family::Danger, Family::Sound] {
+        assert!(look::set::ALL.contains(&f.colour()), "{f:?}");
+    }
 }
