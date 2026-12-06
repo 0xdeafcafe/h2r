@@ -72,6 +72,9 @@ pub mod weapon_hud;
 pub const H1_PROJECTILE_VELOCITY_CURVE: u32 = (-0.0_f32).to_bits();
 /// Lightmap, sky and atmosphere tags; see `docs/formats/tags/lighting.md`.
 pub mod lighting;
+/// The light state a lightmap bake depends on, as named parts for the
+/// state hash (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "Install").
+pub mod bake_lights;
 #[cfg(test)]
 mod lighting_tests;
 pub mod records {

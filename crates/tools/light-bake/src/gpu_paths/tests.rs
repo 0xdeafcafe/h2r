@@ -443,6 +443,8 @@ fn bake_bsp_runs_the_paths_on_the_gpu() {
         map_checksum: 7,
         structure_checksum: 9,
         bsp: 0,
+        recipe: &content::lightmap_recipe::Recipe::default(),
+        state_hash: content::Sha256::of(b"invented state"),
         world: &world,
         masks: &masks,
         mesh: &mesh,

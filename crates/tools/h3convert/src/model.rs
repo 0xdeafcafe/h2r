@@ -11,22 +11,22 @@
 //! |---|---|
 //! | node: name, parent, first child, next sibling, default translation and rotation, distance from parent | node, the inverse of its model-space pose computed afresh |
 //! | region permutation: `mesh_index`, `mesh_count` meshes | one section (all six detail levels); a permutation past one section's 65,535 vertices or indices continues in extra regions `<region>_<permutation>_<k>` |
-//! | mesh part: material, triangles (list or strip, decoded by [`crate::geometry`]) | a part of the section with its own vertices, every vertex bound to the mesh's rigid node |
+//! | mesh part: material, triangles (list or strip, decoded by [`crate::geometry`]) | a part of the section with its own vertices, every vertex bound to the mesh's rigid node, or a skinned vertex to its up to four nodes and weights ([`to_halo1_skinned`]) |
 //! | marker group and markers | marker group and markers |
 //! | material: `render_method` | material: `Ref(<prefix><render method path>.shad)`, the placeholder the material slice resolves |
 //!
 //! Triangles are put in Halo 2's winding as the structure's are: counter-
 //! clockwise about their first vertex's normal, decided once for the whole
-//! model by majority ([`wind`]). A skinned mesh (vertex type 2), a model
-//! whose meshes name more than one compression record per mesh, and a part
-//! naming a material the model lacks are errors. A model's instanced meshes
+//! model by majority ([`wind`]). A model whose meshes name more than one
+//! compression record per mesh, a part naming a material the model lacks,
+//! and a skinned vertex naming a node the model lacks are errors. A model's instanced meshes
 //! (`instance_placements`) and each mesh's vertex colour and PRT streams
 //! (checked by [`geometry::decode_mesh`], not carried) are named losses.
 
 use std::io::{Read, Seek};
 
 use h1_assets::models::h1 as h1m;
-use h1_assets::models::mode::{ModelOptions, convert_model};
+use h1_assets::models::mode::{ExtraInfluences, ModelOptions, convert_model_skinned};
 use h3map::resource::MapSet;
 use h3map::tag::Struct;
 use h3map::{FourCc, H3Map, TagId as H3Id};
@@ -43,7 +43,8 @@ use crate::{Error, Result, invalid};
 pub const VERTEX_RIGID: i64 = 1;
 /// `mode` vertex type: world (uncompressed, no node).
 pub const VERTEX_WORLD: i64 = 0;
-/// `mode` vertex type: skinned (up to four nodes per vertex), not read.
+/// `mode` vertex type: skinned (up to four nodes per vertex,
+/// [`geometry::DECL_SKINNED`]).
 pub const VERTEX_SKINNED: i64 = 2;
 
 /// Most vertices and most indices one Halo 2 section holds (`u16`).
@@ -107,7 +108,8 @@ pub struct Material {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ModelMesh {
     pub mesh: geometry::Mesh,
-    /// The rigid node (a world mesh's is 0).
+    /// The rigid node (a world mesh's is 0, a skinned mesh's -1: each
+    /// vertex names its own).
     pub node: i16,
 }
 
@@ -229,9 +231,9 @@ pub fn read<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, prefix: &str) -> Resu
     drop(res);
     for (i, (s, d)) in block(r, "meshes")?.iter().zip(&defs).enumerate() {
         let ty = int(s, "vertex_type")?;
-        if ty != VERTEX_RIGID && ty != VERTEX_WORLD {
+        if ty != VERTEX_RIGID && ty != VERTEX_WORLD && ty != VERTEX_SKINNED {
             return Err(Error::Unsupported(format!(
-                "{path}: mesh {i} has vertex type {ty} ({}); only rigid and world meshes are read",
+                "{path}: mesh {i} has vertex type {ty} ({}); only rigid, skinned and world meshes are read",
                 s.enum_name("vertex_type").unwrap_or("?")
             )));
         }
@@ -243,7 +245,28 @@ pub fn read<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, prefix: &str) -> Resu
                 out.losses.push(l);
             }
         }
-        let node = if ty == VERTEX_RIGID { int(s, "rigid_node_index")?.max(0) as i16 } else { 0 };
+        let skinned = mesh.vertices.iter().filter(|v| v.skin.is_some()).count();
+        if (ty == VERTEX_SKINNED) != (skinned == mesh.vertices.len()) || (ty != VERTEX_SKINNED && skinned > 0) {
+            return Err(invalid(format!(
+                "{path}: mesh {i} of vertex type {ty} has {skinned} skinned vertices of {}",
+                mesh.vertices.len()
+            )));
+        }
+        let nodes = out.nodes.len();
+        if let Some(n) = mesh
+            .vertices
+            .iter()
+            .filter_map(|v| v.skin)
+            .flat_map(|k| k.nodes.into_iter().zip(k.weights))
+            .find(|&(n, w)| w > 0.0 && usize::from(n) >= nodes)
+        {
+            return Err(invalid(format!("{path}: mesh {i} skins to node {} of {nodes}", n.0)));
+        }
+        let node = match ty {
+            VERTEX_RIGID => int(s, "rigid_node_index")?.max(0) as i16,
+            VERTEX_SKINNED => -1,
+            _ => 0,
+        };
         out.meshes.push(ModelMesh { mesh, node });
     }
     Ok(out)
@@ -308,18 +331,32 @@ struct Building {
     node: i16,
     map: std::collections::HashMap<u32, u16>,
     vertices: Vec<h1m::Vertex>,
+    /// Each vertex's third and fourth influences.
+    extra: Vec<ExtraInfluences>,
     triangles: Vec<[u16; 3]>,
 }
 
 impl Building {
     fn new(material: i16, node: i16) -> Self {
-        Self { material, node, map: Default::default(), vertices: Vec::new(), triangles: Vec::new() }
+        Self {
+            material,
+            node,
+            map: Default::default(),
+            vertices: Vec::new(),
+            extra: Vec::new(),
+            triangles: Vec::new(),
+        }
     }
 
-    fn finish(self) -> Option<h1m::Part> {
+    /// The part, and its vertices' third and fourth influences (empty when
+    /// no vertex has one).
+    fn finish(self) -> Option<(h1m::Part, Vec<ExtraInfluences>)> {
         if self.triangles.is_empty() {
             return None;
         }
+        // A skinned part's centroid follows its first vertex's main node.
+        let node = if self.node >= 0 { self.node } else { self.vertices[0].nodes[0] };
+        let extra = if self.extra.iter().any(|x| x[0].1 > 0.0) { self.extra } else { Vec::new() };
         let n = self.vertices.len().max(1) as f32;
         let mut centroid = [0.0f32; 3];
         for v in &self.vertices {
@@ -327,36 +364,61 @@ impl Building {
                 centroid[a] += v.position[a] / n;
             }
         }
-        Some(h1m::Part {
-            flags: 0,
-            shader: self.material,
-            centroid_nodes: [self.node, -1],
-            centroid_weights: [1.0, 0.0],
-            centroid,
-            vertices: self.vertices,
-            strip: h1m::triangles_strip(&self.triangles),
-        })
+        Some((
+            h1m::Part {
+                flags: 0,
+                shader: self.material,
+                centroid_nodes: [node, -1],
+                centroid_weights: [1.0, 0.0],
+                centroid,
+                vertices: self.vertices,
+                strip: h1m::triangles_strip(&self.triangles),
+            },
+            extra,
+        ))
     }
 }
 
-fn h1_vertex(v: &geometry::Vertex, node: i16) -> h1m::Vertex {
-    h1m::Vertex {
-        position: v.position,
-        normal: v.normal,
-        binormal: v.binormal,
-        tangent: v.tangent,
-        texcoord: v.texcoord,
-        nodes: [node, -1],
-        weights: [1.0, 0.0],
-    }
+/// A Halo 3 vertex as the Halo 1 writer's: a rigid one on `node`, a
+/// skinned one on its first two nodes, its third and fourth in the second
+/// value.
+fn h1_vertex(v: &geometry::Vertex, node: i16) -> (h1m::Vertex, ExtraInfluences) {
+    let (nodes, weights, extra) = match v.skin {
+        Some(s) => {
+            let n = |k: usize| if s.weights[k] > 0.0 { i16::from(s.nodes[k]) } else { -1 };
+            ([n(0), n(1)], [s.weights[0], s.weights[1]], [(n(2), s.weights[2]), (n(3), s.weights[3])])
+        }
+        None => ([node, -1], [1.0, 0.0], [(-1, 0.0); 2]),
+    };
+    (
+        h1m::Vertex {
+            position: v.position,
+            normal: v.normal,
+            binormal: v.binormal,
+            tangent: v.tangent,
+            texcoord: v.texcoord,
+            nodes,
+            weights,
+        },
+        extra,
+    )
 }
+
+/// One section's parts and their vertices' extra influences.
+type Section = (Vec<h1m::Part>, Vec<Vec<ExtraInfluences>>);
 
 /// The sections of the meshes `meshes`: each a list of Halo 1 parts, one
 /// per mesh part, split where a section would pass [`SECTION_LIMIT`]
 /// vertices or indices.
-fn sections(meshes: &[&ModelMesh], strips: bool) -> Vec<Vec<h1m::Part>> {
+fn sections(meshes: &[&ModelMesh], strips: bool) -> Vec<Section> {
     let mut out = Vec::new();
-    let mut parts: Vec<h1m::Part> = Vec::new();
+    let mut parts: Section = Default::default();
+    let push = |parts: &mut Section, b: Option<(h1m::Part, Vec<ExtraInfluences>)>| {
+        if let Some((p, x)) = b {
+            parts.0.push(p);
+            parts.1.push(x);
+        }
+    };
     let (mut verts, mut indices) = (0usize, 0usize);
     for m in meshes {
         for p in &m.mesh.parts {
@@ -367,14 +429,16 @@ fn sections(meshes: &[&ModelMesh], strips: bool) -> Vec<Vec<h1m::Part>> {
                 let cost = part_indices(n + 1, strips) - part_indices(n, strips);
                 if verts + new > SECTION_LIMIT || indices + cost > SECTION_LIMIT {
                     let (material, node) = (b.material, b.node);
-                    parts.extend(std::mem::replace(&mut b, Building::new(material, node)).finish());
+                    push(&mut parts, std::mem::replace(&mut b, Building::new(material, node)).finish());
                     out.push(std::mem::take(&mut parts));
                     verts = 0;
                     indices = 0;
                 }
                 let local = t.map(|i| {
                     *b.map.entry(i).or_insert_with(|| {
-                        b.vertices.push(h1_vertex(&m.mesh.vertices[i as usize], m.node));
+                        let (v, x) = h1_vertex(&m.mesh.vertices[i as usize], m.node);
+                        b.vertices.push(v);
+                        b.extra.push(x);
                         verts += 1;
                         (b.vertices.len() - 1) as u16
                     })
@@ -383,10 +447,10 @@ fn sections(meshes: &[&ModelMesh], strips: bool) -> Vec<Vec<h1m::Part>> {
                 indices += part_indices(n + 1, strips) - part_indices(n, strips);
                 b.triangles.push(local);
             }
-            parts.extend(b.finish());
+            push(&mut parts, b.finish());
         }
     }
-    if !parts.is_empty() || out.is_empty() {
+    if !parts.0.is_empty() || out.is_empty() {
         out.push(parts);
     }
     out
@@ -402,7 +466,18 @@ pub fn transparent(group: FourCc) -> bool {
 /// The Halo 1 model the Halo 2 writer takes. `strips`: lay each section out
 /// for the sky draw, which draws every part as a strip
 /// ([`ModelOptions::strips`]). The meshes must be wound already ([`wind`]).
+/// A skinned model's third and fourth influences are in
+/// [`to_halo1_skinned`].
 pub fn to_halo1(model: &RenderModel, strips: bool) -> Result<h1m::Model> {
+    Ok(to_halo1_skinned(model, strips)?.0)
+}
+
+/// Each skinned vertex's third and fourth influences, by geometry, part and
+/// vertex of a [`to_halo1_skinned`] model ([`convert_model_skinned`]).
+pub type Extra = Vec<Vec<Vec<ExtraInfluences>>>;
+
+/// [`to_halo1`] and the influences past each vertex's first two.
+pub fn to_halo1_skinned(model: &RenderModel, strips: bool) -> Result<(h1m::Model, Extra)> {
     for (i, m) in model.meshes.iter().enumerate() {
         if let Some(p) = m
             .mesh
@@ -419,6 +494,7 @@ pub fn to_halo1(model: &RenderModel, strips: bool) -> Result<h1m::Model> {
         }
     }
     let mut geometries = Vec::new();
+    let mut influences: Extra = Vec::new();
     let mut regions = Vec::new();
     let mut extra = Vec::new();
     for r in &model.regions {
@@ -440,9 +516,10 @@ pub fn to_halo1(model: &RenderModel, strips: bool) -> Result<h1m::Model> {
                     })
                 })
                 .collect::<Result<Vec<_>>>()?;
-            for (k, parts) in sections(&picked, strips).into_iter().enumerate() {
+            for (k, (parts, x)) in sections(&picked, strips).into_iter().enumerate() {
                 let g = geometries.len() as i16;
                 geometries.push(h1m::Geometry { flags: 0, parts });
+                influences.push(x);
                 let perm = h1m::Permutation { name: p.name.clone(), flags: 0, lods: [g; 5] };
                 if k == 0 {
                     perms.push(perm);
@@ -460,7 +537,7 @@ pub fn to_halo1(model: &RenderModel, strips: bool) -> Result<h1m::Model> {
     let shader_group = |g: FourCc| {
         h1map::Group::new(if transparent(g) { b"sotr" } else { b"soso" })
     };
-    Ok(h1m::Model {
+    Ok((h1m::Model {
         flags: 0,
         node_list_checksum: 0,
         lod_cutoffs: [0.0; 5],
@@ -503,7 +580,7 @@ pub fn to_halo1(model: &RenderModel, strips: bool) -> Result<h1m::Model> {
             .iter()
             .map(|m| h1m::ShaderRef { group: shader_group(m.group), tag: h1map::TagId::NONE, permutation: 0 })
             .collect(),
-    })
+    }, influences))
 }
 
 /// `mode +0x60`, the materials.
@@ -513,9 +590,17 @@ pub const MODE_MATERIALS: u32 = 0x60;
 /// raw resources (sections), its own datum [`h1_assets::models::SELF_ID`],
 /// material `k` a reference to `shaders[k]`, written from the `mode`
 /// definition (every other material field at its default).
-pub fn convert(h1: &h1m::Model, name: &str, shaders: &[TagId], strips: bool) -> Result<h1_assets::models::Converted> {
+/// A skinned model's vertices take their third and fourth influences from
+/// `extra` ([`to_halo1_skinned`]; empty for none).
+pub fn convert(
+    h1: &h1m::Model,
+    extra: &[Vec<Vec<ExtraInfluences>>],
+    name: &str,
+    shaders: &[TagId],
+    strips: bool,
+) -> Result<h1_assets::models::Converted> {
     let opts = ModelOptions { shaders: shaders.to_vec(), strips };
-    let mut c = convert_model(h1, name, &opts).map_err(|e| invalid(format!("{name}: {e}")))?;
+    let mut c = convert_model_skinned(h1, name, &opts, extra).map_err(|e| invalid(format!("{name}: {e}")))?;
     let d = Defs::builtin().group(FourCC(*b"mode")).expect("mode is defined");
     let md = d.child("materials").expect("mode materials");
     let mut child = Block::zeroed(md.size as usize * shaders.len()).aligned(md.align.max(1));

@@ -131,6 +131,8 @@ def root_exports():
             "content/halo1/sandboxes/halo1.sandbox.yaml",
             "content/halo3/levels/guardian.toml",
             "content/halo3/sandboxes/halo3.sandbox.yaml",
+            "content/lighting/lightmaps/default.lightmap.yaml",
+            "content/lighting/package.toml",
             "content/map-pack/convert/map-pack.convert.toml",
             "content/map-pack/package.toml",
             "content/modes/firefight/attrition.firefight.json",

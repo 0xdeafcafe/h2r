@@ -102,6 +102,8 @@ pub mod render_census;
 #[cfg(feature = "gpu")]
 pub(crate) mod relight;
 #[cfg(feature = "gpu")]
+pub mod lightmap_queue;
+#[cfg(feature = "gpu")]
 pub mod native_world_layers_glue;
 #[cfg(feature = "gpu")]
 pub mod scene_glue;

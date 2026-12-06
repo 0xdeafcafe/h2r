@@ -1,0 +1,17 @@
+[package]
+format = 1
+id = "halo3"
+name = "Halo 3"
+description = "Halo 3's sandbox: its weapons and equipment, converted from your own disc by h2 import halo3, swapped in by role."
+
+[credit]
+authors = ["Alexander Forbes-Reed"]
+
+# The Halo 3 sandbox: its roles and the halo3\ tag paths that fill them
+# (docs/tools/h1/asset-store.md, "The sandbox table";
+# docs/tools/h3/weapons.md). Offered when the store has halo3\ tags and
+# the player biped its `player` rows name.
+
+[[item]]
+kind = "sandbox"
+source = "sandboxes/halo3.sandbox.yaml"

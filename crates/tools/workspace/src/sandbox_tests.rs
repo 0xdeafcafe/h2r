@@ -11,6 +11,7 @@ use crate::sandbox::{CharSwap, Error, Resolved, Sandbox, Swap, resolve};
 
 const H2: &str = include_str!("../../../../content/core/sandboxes/halo2.sandbox.yaml");
 const H1: &str = include_str!("../../../../content/halo1/sandboxes/halo1.sandbox.yaml");
+const H3: &str = include_str!("../../../../content/halo3/sandboxes/halo3.sandbox.yaml");
 
 fn k(group: &str, path: &str) -> TagKey {
     TagKey::new(group.parse::<FourCC>().unwrap(), path)
@@ -208,19 +209,23 @@ fn sandbox_a_list_entry_of_a_dropped_row_leaves_the_list_and_a_placement_still_f
     assert_eq!(r.list_entry("halo1", &h2_ghost).unwrap(), r.object("halo1", &h2_ghost, false).unwrap());
 }
 
+/// A sandbox whose player unit the store lacks is not offered, the row
+/// named; the others still resolve (a Halo 3 store with items and no
+/// biped yet).
 #[test]
-fn sandbox_a_missing_player_unit_refuses_the_set() {
+fn sandbox_a_missing_player_unit_unoffers_only_its_sandbox() {
     let mut store = full_store();
     let gone = k("bipd", r"halo1\characters\cyborg_mp\cyborg_mp");
     assert!(store.remove(&gone));
-    let e = resolve(shipped(), &store).unwrap_err();
-    assert!(matches!(&e, Error::Missing { file, row, .. }
-        if file == "halo1.sandbox.yaml" && row == "player.multiplayer"), "{e}");
+    let r = resolve(shipped(), &store).unwrap();
+    assert_eq!(r.unoffered, vec!["halo1".to_string()]);
+    assert!(r.get("halo1").is_none() && r.get("halo2").is_some());
+    assert_eq!(r.unavailable, vec![("halo1.sandbox.yaml".into(), "player.multiplayer".into(), gone)]);
 }
 
 /// Halo 1's sandbox names Halo 1's first-person arms; Halo 2's names none
-/// (its globals' own arms stay). Arms the store lacks refuse the set as a
-/// player unit does, and arms that are not a `mode` are a row error.
+/// (its globals' own arms stay). Arms the store lacks unoffer the sandbox
+/// as a player unit does, and arms that are not a `mode` are a row error.
 #[test]
 fn sandbox_player_arms_are_halo1s_and_checked() {
     let set = shipped();
@@ -228,9 +233,9 @@ fn sandbox_player_arms_are_halo1s_and_checked() {
     assert_eq!(set[0].player_arms, None);
     let mut store = full_store();
     assert!(store.remove(&k("mode", r"halo1\characters\cyborg\fp\fp")));
-    let e = resolve(shipped(), &store).unwrap_err();
-    assert!(matches!(&e, Error::Missing { file, row, .. }
-        if file == "halo1.sandbox.yaml" && row == "player.arms"), "{e}");
+    let r = resolve(shipped(), &store).unwrap();
+    assert_eq!(r.unoffered, vec!["halo1".to_string()]);
+    assert!(r.unavailable.iter().any(|(f, row, _)| f == "halo1.sandbox.yaml" && row == "player.arms"), "{:?}", r.unavailable);
     let text = "sandbox: x\nname: X\nprefix: ''\nhealth: halo2\nhud: halo2\nplayer:\n  \
                 multiplayer: { group: bipd, path: 'a\\mp' }\n  campaign: { group: bipd, path: 'a\\camp' }\n  \
                 arms: { group: bipd, path: 'a\\fp' }\n";
@@ -484,4 +489,34 @@ fn sandbox_the_boot_reads_the_sets_sandbox_items() {
     let ids: Vec<&str> = set.iter().map(|s| s.id.as_str()).collect();
     assert_eq!(ids, ["halo2", "halo1"]);
     assert!(crate::sandbox::of_set(&[]).0.is_empty());
+}
+
+/// Halo 3's file has a row, alias or `none` for every item role of Halo 2's
+/// and Halo 1's, so a level of either game builds under `halo3` once its
+/// rows' tags are in the store; its paths are under its prefix.
+#[test]
+fn sandbox_halo3_covers_the_other_games_item_roles() {
+    let h3 = Sandbox::parse("halo3.sandbox.yaml", H3).unwrap();
+    assert_eq!(h3.id, "halo3");
+    for (row, key) in h3.named() {
+        assert!(key.path.starts_with(&h3.prefix), "{row}: {key}");
+    }
+    for other in shipped() {
+        for role in other.roles.keys() {
+            assert!(h3.role_row(role).is_some(), "role {role} of {}: halo3.sandbox.yaml has no row, alias or none", other.file);
+        }
+    }
+    // Halo 2's fuel rod is Halo 3's rocket launcher; its vehicles are none.
+    let mut set = shipped();
+    set.push(h3.clone());
+    let store: BTreeSet<TagKey> = set.iter().flat_map(|s| s.named()).map(|(_, k)| k).collect();
+    let r = resolve(set, &store).unwrap();
+    let rocket = k("weap", r"halo3\objects\weapons\support_high\rocket_launcher\rocket_launcher");
+    let flak = k("weap", r"objects\weapons\support_high\flak_cannon\flak_cannon");
+    assert_eq!(r.object("halo3", &flak, false).unwrap(), Swap::Replace { key: rocket, variant: None });
+    let hog = k("vehi", r"objects\vehicles\warthog\warthog");
+    assert_eq!(r.object("halo3", &hog, false).unwrap(), Swap::Drop);
+    let ar = k("weap", r"halo3\objects\weapons\rifle\assault_rifle\assault_rifle");
+    let smg = k("weap", r"objects\weapons\rifle\smg\smg");
+    assert_eq!(r.object("halo3", &smg, false).unwrap(), Swap::Replace { key: ar, variant: None });
 }

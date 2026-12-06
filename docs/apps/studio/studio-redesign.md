@@ -591,6 +591,7 @@ maps = "multiplayer"
 | `primitives` | one UI primitive YAML ([ui-primitives.md](../../rewrites/ui-prim/ui-primitives.md)); no `tag` | no tag: the game draws the doc on the overlay (built: checked by YAML path, `workspace::primitives`) | client |
 | `vr-grip` | one weapon's VR pose YAML (`content/vr/grips/*.grip.yaml`), checked by `workspace::vr_grip` | opens in **VR poses** offline. The editor saves the trigger and support palms, shoulder contact, supported aim settling time, barrel and arm settings to a local package. **Preview contact in game** sends the right-hand contact to the equipped weapon in a paired Edit session. The game's stock grip loader reads the checkout's `content/vr` package ([vr-head-look.md](../../extensions/game/vr-head-look.md#editing-the-grip-live)) | client |
 | `sky-clouds` | one map's volumetric cloud layer YAML (`content/sky/*.clouds.yaml`, `frame_types::sky_clouds::SkyClouds`), checked by `workspace::sky_clouds`; `maps` names the levels it covers | no tag: the game puts the item of the map it loads in force ([clouds.md](../../rewrites/native-render/post/clouds.md), "The content item"); lists under **Sky** | client |
+| `lightmap` | one lightmap recipe YAML (`lightmaps/<name>.lightmap.yaml`, `content::lightmap_recipe::RecipeDoc`: density, sun radius, sky gain, fill, calibrate, tier), checked by `workspace::lightmap`; `maps` names the levels it covers, and every item that takes a map is laid over the defaults in load order ([gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md), "Install") | no tag: the bake and the game's loader read it; the bundles it bakes never travel; lists under **Lighting** | client |
 | `sandbox` | one game's sandbox table YAML (`content/*/sandboxes/<id>.sandbox.yaml`, `workspace::sandbox`): roles to full tag paths, casts, aliases ([asset-store.md](../../tools/h1/asset-store.md), "The sandbox table") | no tag: the level build reads the set's tables | sim |
 | `strings` | YAML by name and language | `unic` rows | client |
 | `rules` | `.rules`; `inputs` are joined after the source (CTF and Assault are a header then the shared body) | a compiled script in the rules registry (built: checked at build, read by `workspace::script_registry`; a `rules` item of `core` is a retail type's game) | sim |
@@ -611,7 +612,8 @@ the sim hash is **S**: the check is a lockstep run with and without the
 item ([live-coop.md](../../live/coop/live-coop.md)).
 
 **What a package may not hold.** `package.check` refuses, naming the
-file: a cache map; a `.h2tag` bundle; a `tag` item whose YAML carries raw
+file: a cache map; a `.h2tag` bundle; a `.h2lm` lightmap bundle or a
+`.h2gi` transport cache (each machine bakes its own from the recipe); a `tag` item whose YAML carries raw
 bytes; a `map-patch` without its base hash; anything under a voice
 dataset or model weights folder ([voice-cloning.md](voice-cloning.md));
 a file over the store's size cap. `h2 package check --store <data>/tags`
@@ -658,7 +660,7 @@ its builder comes from the closed registry (`workspace::registry`: `tag`,
 `edits`, `bitmap`, `model`, `sound`, `data`, `hud`, `screens`,
 `screen-edits`, `skin`, `settings`, `rules`, `variant`,
 `playlist`, `map-variant`, `map`,
-`map-patch`, `convert`, `kit`, `tag-delta`, `primitives`, `vr-grip`, `vr-tuning`, `sky-clouds`, `sandbox`; the other kinds stop the build with "no
+`map-patch`, `convert`, `kit`, `tag-delta`, `primitives`, `vr-grip`, `vr-tuning`, `sky-clouds`, `sandbox`, `card`, `lightmap`; the other kinds stop the build with "no
 builder"). The `map` and
 `map-patch` builders change no map: they build map packages at prepare (below). The
 base is what is built onto: the result differs from it only in the tags
@@ -825,7 +827,8 @@ held by several is listed once.
 `h2 package check <dir>...` reads package folders (or folders of them),
 orders them as the game would (`content::package::Set`) and reports, one
 line each: a manifest that does not read, a missing, stale or unlisted
-`package.lock`, a cache map, tag bundle, disc file, model weights file or
+`package.lock`, a cache map, tag bundle, lightmap bundle or transport
+cache, disc file, model weights file or
 dataset folder in the folder, an item with no builder, a missing or
 oversize source (`MAX_FILE_BYTES`), a source its builder refuses (with its
 line), a `replaces` its builder cannot act on, and two packages that add

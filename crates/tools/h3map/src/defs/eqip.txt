@@ -1,0 +1,180 @@
+# equipment: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
+group eqip 0x280 equipment
+  0x0 enum16 object_type 0=biped 1=vehicle 2=weapon 3=equipment 4=terminal 5=projectile 6=scenery 7=machine 8=control 9=sound_scenery 10=crate 11=creature 12=giant 13=effect_scenery
+  0x2 flags16 flags 0=does_not_cast_shadow 1=search_cardinal_direction_lightmaps_on_failure 2=preserves_initial_damage_owner 3=not_a_pathfinding_obstacle 4=extension_of_parent 5=does_not_cause_collision_damage 6=early_mover 7=early_mover_localized_physics 8=use_static_massive_lightmap_sample 9=object_scales_attachments 10=inherits_player_s_appearance 11=non_physical_in_map_editor 12=attach_to_clusters_by_dynamic_sphere 13=effects_created_by_this_object_do_not_spawn_objects_in_multiplayer 14=does_not_collide_with_camera 15=damage_not_blocked_by_obstructions
+  0x4 f32 bounding_radius
+  0x8 point3 bounding_offset
+  0x14 f32 acceleration_scale
+  0x18 enum16 lightmap_shadow_mode 0=default 1=never 2=always 3=blur
+  0x1a enum8 sweetener_size 0=default 1=small 2=medium 3=large
+  0x1b enum8 water_density 0=default 1=super_floater 2=floater 3=neutral 4=sinker 5=super_sinker 6=none
+  0x1c flags32 runtime_flags 0=runtime_change_colors_allowed 1=bit_1 2=bit_2 3=bit_3 4=bit_4 5=bit_5 6=bit_6 7=bit_7 8=bit_8 9=bit_9 10=bit_10 11=bit_11 12=bit_12 13=bit_13 14=bit_14 15=bit_15 16=bit_16 17=bit_17 18=bit_18 19=bit_19 20=bit_20 21=bit_21 22=bit_22 23=bit_23 24=bit_24 25=bit_25 26=bit_26 27=bit_27 28=bit_28 29=bit_29 30=bit_30 31=bit_31
+  0x20 f32 dynamic_light_sphere_radius
+  0x24 point3 dynamic_light_sphere_offset
+  0x30 stringid default_model_variant
+  0x34 tagref model
+  0x44 tagref crate_object
+  0x54 tagref collision_damage
+  0x64 block early_mover_oriented_bounding_box 0x28
+    0x0 stringid node_name
+    0x4 rangef x
+    0xc rangef y
+    0x14 rangef z
+    0x1c degree3 angles
+  0x70 tagref creation_effect
+  0x80 tagref material_effects
+  0x90 tagref melee_sound
+  0xa0 block ai_properties 0x10
+    0x0 flags32 ai_flags 0=destroyable_cover 1=pathfinding_ignore_when_dead 2=dynamic_cover 3=non_flight_blocking 4=dynamic_cover_from_centre 5=has_corner_markers
+    0x4 stringid ai_type_name
+    0xc enum16 ai_size 0=default 1=tiny 2=small 3=medium 4=large 5=huge 6=immobile
+    0xe enum16 leap_jump_speed 0=none 1=down 2=step 3=crouch 4=stand 5=storey 6=tower 7=infinite
+  0xac block functions 0x2c
+    0x0 flags32 flags 0=invert 1=mapping_does_not_controls_active 2=always_active 3=random_time_offset 4=always_exports_value 5=turn_off_with_uses_magnitude
+    0x4 stringid import_name
+    0x8 stringid export_name
+    0xc stringid turn_off_with
+    0x10 f32 minimum_value
+    0x14 dataref default_function
+    0x28 stringid scale_by
+  0xb8 i16 hud_text_message_index
+  0xba flags16 secondary_flags 0=does_not_affect_projectile_aiming
+  0xbc block attachments 0x20
+    0x0 tagref type
+    0x10 stringid marker
+    0x14 enum16 change_color 0=none 1=primary 2=secondary 3=tertiary 4=quaternary
+    0x16 i16 unknown_16
+    0x18 stringid primary_scale
+    0x1c stringid secondary_scale
+  0xc8 block widgets 0x10
+    0x0 tagref type
+  0xd4 block change_colors 0x18
+    0x0 block initial_permutations 0x20
+      0x0 f32 weight
+      0x4 colorf color_lower_bound
+      0x10 colorf color_upper_bound
+      0x1c stringid variant_name
+    0xc block functions 0x28
+      0x4 flags32 scale_flags 0=blend_in_hsv 1=more_colors
+      0x8 colorf color_lower_bound
+      0x14 colorf color_upper_bound
+      0x20 stringid darken_by
+      0x24 stringid scale_by
+  0xe0 block predicted_resources 0x0
+  0xec block multiplayer_object 0xc4
+    0x0 flags16 game_engine_flags 0=capture_the_flag 1=slayer 2=oddball 3=king_of_the_hill 4=juggernaut 5=territories 6=assault 7=vip 8=infection 9=target_training
+    0x2 enum8 type 0=ordinary 1=weapon 2=grenade 3=projectile 4=powerup 5=equipment 6=light_land_vehicle 7=heavy_land_vehicle 8=flying_vehicle 9=teleporter_2way 10=teleporter_sender 11=teleporter_receiver 12=player_spawn_location 13=player_respawn_zone 14=oddball_spawn_location 15=ctf_flag_spawn_location 16=target_spawn_location 17=ctf_flag_return_area 18=koth_hill_area 19=infection_safe_area 20=territory_area 21=vip_influence_area 22=vip_destination_zone 23=juggernaut_destination_zone
+    0x3 flags8 teleporter_passability 0=disallow_players 1=allow_light_land_vehicles 2=allow_heavy_land_vehicles 3=allow_flying_vehicles 4=allow_projectiles
+    0x4 flags16 flags 0=only_visible_in_editor 1=valid_initial_player_spawn 2=fixed_boundary_orientation 3=candy_monitor_should_ignore
+    0x6 enum8 boundary_shape 0=unused 1=sphere 2=cylinder 3=box
+    0x7 enum8 spawn_timer_type 0=starts_on_death 1=starts_on_disturbance
+    0x8 i16 default_spawn_time
+    0xa i16 default_abandonment_time
+    0xc f32 boundary_width_radius
+    0x10 f32 boundary_box_length
+    0x14 f32 boundary_height
+    0x18 f32 boundary_height_18
+    0x1c f32 normal_weight
+    0x20 f32 flag_away_weight
+    0x24 f32 flag_at_home_weight
+    0x28 stringid boundary_center_marker
+    0x2c stringid spawned_object_marker_name
+    0x30 tagref spawned_object
+    0x40 stringid boundary_material
+    0x44 tagref default_boundary_standard_shader
+    0x54 tagref default_boundary_opaque_shader
+    0x64 tagref sphere_standard_shader
+    0x74 tagref sphere_opaque_shader
+    0x84 tagref cylinder_standard_shader
+    0x94 tagref cylinder_opaque_shader
+    0xa4 tagref box_standard_shader
+    0xb4 tagref box_opaque_shader
+  0xf8 flags32 item_flags 0=always_maintains_z_up 1=destroyed_by_explosions 2=unaffected_by_gravity 3=crate_style_collision_filter
+  0xfc i16 old_message_index
+  0xfe i16 sort_order
+  0x100 f32 old_multiplayer_on_ground_scale
+  0x104 f32 old_campaign_on_ground_scale
+  0x108 stringid pickup_message
+  0x10c stringid swap_message
+  0x110 stringid dual_pickup_message
+  0x114 stringid dual_swap_message
+  0x118 stringid picked_up_message
+  0x11c stringid switch_to_message
+  0x120 stringid switch_to_from_ai_message
+  0x124 stringid notify_empty_message
+  0x128 tagref collision_sound
+  0x138 block predicted_bitmaps 0x10
+    0x0 tagref bitmap
+  0x144 tagref detonation_damage_effect
+  0x154 rangef detonation_delay
+  0x15c tagref detonating_effect
+  0x16c tagref detonation_effect
+  0x17c f32 campaign_ground_scale
+  0x180 f32 multiplayer_ground_scale
+  0x184 f32 small_unit_armed_scale
+  0x188 f32 small_unit_stowed_scale
+  0x18c f32 medium_unit_armed_scale
+  0x190 f32 medium_unit_stowed_scale
+  0x194 f32 player_unit_armed_scale
+  0x198 f32 player_unit_stowed_scale
+  0x19c f32 large_unit_armed_scale
+  0x1a0 f32 large_unit_stowed_scale
+  0x1a4 f32 grounded_angular_damping
+  0x1a8 f32 grounded_linear_damping
+  0x1ac f32 duration
+  0x1b0 f32 phantom_volume_activation_time
+  0x1b4 i16 charges
+  0x1b6 flags16 equipment_flags 0=pathfinding_obstacle 1=gravity_lift_collision_group 2=equipment_is_dangerous_to_ai 3=protects_parent_from_aoe
+  0x1b8 f32 danger_radius
+  0x1bc f32 minimum_deployment_distance
+  0x1c0 f32 awareness_time
+  0x1c4 block super_shield 0x3c
+    0x0 f32 shield_recharge_delay_scale
+    0x4 f32 shield_recharge_rate_scale
+    0x8 f32 shield_ceiling_scale
+    0xc tagref shield_effect
+    0x1c tagref overcharge_effect
+    0x2c tagref overcharge_damage_effect
+  0x1d0 block multiplayer_powerup 0x4
+    0x0 enum32 flavor 0=red_powerup 1=blue_powerup 2=yellow_powerup
+  0x1dc block spawner 0x34
+    0x0 tagref spawned_object
+    0x10 tagref spawned_effect
+    0x20 f32 spawn_radius
+    0x24 f32 spawn_z_offset
+    0x28 f32 spawn_area_radius
+    0x2c f32 spawn_velocity
+    0x30 enum16 type 0=along_aiming_vector 1=camera_position_z_plane 2=foot_position_z_plane
+    0x32 i16 unknown_32
+  0x1e8 block proximity_mine 0x30
+    0x0 tagref explosion_effect
+    0x10 tagref explosion_damage_effect
+    0x20 f32 arm_time
+    0x24 f32 self_destruct_time
+    0x28 f32 trigger_time
+    0x2c f32 trigger_velocity
+  0x1f4 block motion_tracker_noise 0x10
+    0x0 f32 arm_time
+    0x4 f32 noise_radius
+    0x8 i32 noise_count
+    0xc f32 flash_radius
+  0x200 block showme 0x4
+    0x0 f32 showme_radius
+  0x20c block invisibility_mode 0x8
+    0x0 f32 invisible_time
+    0x4 f32 transition_time
+  0x218 block invincibility_mode 0x3c
+    0x0 stringid invincibility_global_material_name
+    0x4 i16 invincibility_global_material_index
+    0x6 i16 unknown_6
+    0x8 f32 shield_recharge_time
+    0xc tagref activation_effect
+    0x1c tagref active_effect
+    0x2c tagref deactivation_effect
+  0x224 block tree_of_life 0x4
+    0x0 f32 phantom_volumes_make_my_life_easy
+  0x230 tagref hud_interface
+  0x240 tagref pickup_sound
+  0x250 tagref activation_effect
+  0x260 tagref active_effect
+  0x270 tagref deactivation_effect

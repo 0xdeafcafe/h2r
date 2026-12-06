@@ -9,6 +9,7 @@ use light_bake::mask::{Coverage, Masks};
 use light_bake::solve::Solved;
 use light_bake::transport::Transport;
 use light_bake::{BspInput, PageSpec, SunBake, Tier, World};
+use content::lightmap_recipe::{self as recipe, BakeOutput};
 use std::path::{Path, PathBuf};
 use tags::{lighting::bsp_lightmaps, structure::StructureRender};
 
@@ -17,19 +18,23 @@ const USAGE: &str = "usage: h2 lighting lightmaps <map> [--bsp N | --all] [--tie
 Bakes one BSP of a map (BSP 0 by default) into its lightmap bundle under
 the data root, lightmaps/<map>-bsp<N>/<state hash>.h2lm, and prints per BSP
 the time, covered texels, path samples, bytes and path. --all bakes every
-BSP of the map, or of every map on the disc when no map is named. The tier
-sets the page density (1x, 1x, 2x), the sun's rays a texel and the path
-samples; the default is standard. The paths end in the solve of the BSP's
-transport.h2gi beside the bundle, which the verb traces, fits and writes
-there when it has none; an escaping ray takes the fitted radiance of its
-sky's nearest bin.
+BSP of the map, or of every map on the disc when no map is named. The
+recipe is every `lightmap` item that takes the map, over content/lighting
+and the packages under the data root; the state hash is the recipe, the
+scenario's skies and light fixtures, the checksums and the bake's version.
+The tier sets the page density (1x, 1x, the recipe's), the sun's rays a
+texel and the path samples; the default is the recipe's tier. A bundle of
+a higher tier of the same state is kept. The paths end in the solve of the
+BSP's transport.h2gi beside the bundle, which the verb traces, fits and
+writes there when it has none; an escaping ray takes the fitted radiance
+of its sky's nearest bin, times the recipe's sky_gain.
 --census reads the BSP into the bake's inputs, prints a census and bakes
 nothing.";
 
 struct Options {
     all: bool,
     bsp: Option<usize>,
-    tier: Tier,
+    tier: Option<Tier>,
     census: bool,
     disc: Option<PathBuf>,
 }
@@ -71,7 +76,7 @@ pub(in crate::lighting) fn run(mut args: impl Iterator<Item = String>) -> Result
     let options = Options {
         all,
         bsp,
-        tier: tier.unwrap_or(Tier::Standard),
+        tier,
         census,
         disc,
     };
@@ -120,156 +125,279 @@ fn bake_map(
             println!("{name} BSP {bsp_index}: no lightmap");
             continue;
         };
-        let bsp = StructureRender::read(&mut map, bsp_tag)?;
-        let started = std::time::Instant::now();
-        let input = receivers_mesh::load(&mut map, &mut files, bsp_index, &bsp, ltmp)?;
         if o.census {
+            let bsp = StructureRender::read(&mut map, bsp_tag)?;
+            let input = receivers_mesh::load(&mut map, &mut files, bsp_index, &bsp, ltmp)?;
             print!("{}", receivers_mesh::census(name, bsp_index, &input));
             continue;
         }
-        let level = disc::load(&mut map, &mut files, bsp_index, &bsp, ltmp)?;
-        let disc::Level {
-            tris,
-            materials,
-            geometry,
-            sources,
-            receivers,
-            targets,
-            flagged,
-            lookup,
-            ..
-        } = level;
-        let map_name = map.header().name.clone();
-        let (map_checksum, structure_checksum) = (map.header().checksum, bsp.checksum);
-        let world = World::new(tris, materials, &geometry);
-        let coverage: Vec<Coverage> = (0..geometry.shaders.len())
-            .map(|m| Coverage::sample(32, 32, |uv| geometry.covers(m, uv)))
-            .collect();
-        let masks = Masks::new(&coverage);
-        let pages: Vec<PageSpec> = input.pages.iter().map(page_spec).collect();
-        let suns = suns(&input);
-        let bsp_u16 = u16::try_from(bsp_index).context("BSP index past u16")?;
-        // The cache sits beside the bundle: any state hash gives its directory.
-        let dir = content::lightmap_bundle::path_for(
-            root,
-            &map_name,
-            bsp_u16,
-            &content::Sha256([0; 32]),
-        )
-        .parent()
-        .map(Path::to_path_buf)
-        .context("the bundle's directory")?;
-        let key = cache::Key {
-            map: map_name.clone(),
-            map_checksum,
-            bsp: u32::from(bsp_u16),
-            structure_checksum,
-        };
-        // The transport and the fit of the first open, once, cached.
-        let (transport, baseline) = match load_cache(&dir, &key, name, bsp_index) {
-            Some(hit) => hit,
-            None => {
-                let config = fit::Config {
-                    flagged,
-                    ..fit::Config::default()
-                };
-                let t = bake::trace_and_fit(&world, &sources, receivers, &lookup, &targets, &config, None)
-                    .with_context(|| format!("{name} BSP {bsp_index}: transport and fit"))?;
-                write_cache(&dir, &key, &t.transport, &t.baseline)?;
-                println!(
-                    "{name} BSP {bsp_index}: transport {:.1} s, fit {:.1} s, cached in {}",
-                    t.trace.as_secs_f64(),
-                    t.fit.as_secs_f64(),
-                    dir.display()
-                );
-                (t.transport, t.baseline)
-            }
-        };
-        let solved = Solved {
-            surfel: baseline.surfels.clone(),
-            ..Solved::default()
-        };
-        // A path's escaping ray takes the fitted radiance of the nearest bin
-        // of the sky of the cluster it left from. A ray whose origin is in
-        // no cluster, or in one with no sky, is counted and reported.
-        let sky_misses = std::sync::atomic::AtomicU64::new(0);
-        let sky = |origin: light_bake::V3, dir: light_bake::V3| {
-            match lookup
-                .cluster(origin)
-                .and_then(|c| sources.cluster_sky.get(c).copied().flatten())
-            {
-                Some(k) => cache::sky_radiance(&transport.sky_dirs, &baseline.sky, k, dir),
-                None => {
-                    sky_misses.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    [0.0; 3]
-                }
-            }
-        };
-        let sky_fitted = baseline.sky.iter().any(|v| v.iter().any(|&c| c > 0.0));
-        // The same sky for the GPU's paths: a texel's sky by its cluster, a
-        // hit's by its triangle's cluster (`light_bake::gpu_paths::SkyTable`).
-        let texel_sky = |p: light_bake::V3| {
-            lookup
-                .cluster(p)
-                .and_then(|c| sources.cluster_sky.get(c).copied().flatten())
-        };
-        let bake_input = BspInput {
-            map: &map_name,
-            map_checksum,
-            structure_checksum,
-            bsp: bsp_u16,
-            world: &world,
-            masks: &masks,
-            mesh: &input.mesh,
-            pages: &pages,
-            suns: &suns,
-            sky: &sky,
-            sky_table: Some(light_bake::gpu_paths::SkyTable {
-                dirs: &transport.sky_dirs,
-                radiance: &baseline.sky,
-                cluster_sky: &sources.cluster_sky,
-                texel_sky: &texel_sky,
-            }),
-        };
         if gpu.is_none() {
             *gpu = Some(gfx::GfxContext::headless().context("no GPU device for the bake")?);
         }
         let ctx = gpu.as_ref().expect("the device just made");
-        let baked = light_bake::bake_bsp(
-            &bake_input,
-            o.tier,
-            &ctx.device,
-            &ctx.queue,
-            Some((&transport, &solved)),
-        )
-        .with_context(|| format!("{name} BSP {bsp_index}"))?;
-        let path = content::lightmap_bundle::path_for(root, &map_name, bsp_u16, &baked.state_hash);
-        // `Bundle::write` stages the file beside its target and renames it.
-        baked
-            .bundle
-            .write(&path)
-            .with_context(|| format!("write {}", path.display()))?;
-        let bytes = std::fs::metadata(&path)?.len();
-        println!(
-            "{name} BSP {bsp_index}: {} {:.1} s ({:.1} s with the read), {} pages, {} texels, {} samples, {bytes} bytes, paths {} ({} of {} pages on the GPU), sky {}\n  {}",
-            o.tier.name(),
-            baked.seconds,
-            started.elapsed().as_secs_f64(),
-            baked.pages,
-            baked.texels,
-            baked.samples,
-            baked.tail,
-            baked.gpu_pages,
-            baked.pages,
-            if sky_fitted { "fitted" } else { "dark (no fitted radiance)" },
-            path.display()
-        );
-        let misses = sky_misses.load(std::sync::atomic::Ordering::Relaxed);
-        if misses > 0 {
-            println!("  {misses} sky rays left from no cluster with a sky and took no sky light");
-        }
+        let bake = Bake {
+            name,
+            bsp_index,
+            bsp_tag,
+            ltmp,
+            tier: o.tier,
+            root,
+            checkout: Path::new("."),
+        };
+        let done = bake_one(&mut map, &mut files, &bake, &ctx.device, &ctx.queue)?;
+        println!("{}", done.line);
     }
     Ok(())
+}
+
+/// One BSP's bake: which, at what tier, and where it is written.
+struct Bake<'a> {
+    name: &'a str,
+    bsp_index: usize,
+    bsp_tag: map::TagId,
+    ltmp: map::TagId,
+    /// `None`: the recipe's tier.
+    tier: Option<Tier>,
+    root: &'a Path,
+    /// Where `content/lighting` is: the checkout's top.
+    checkout: &'a Path,
+}
+
+/// What [`bake_one`] wrote, and the line the verb prints for it.
+struct Done {
+    output: BakeOutput,
+    line: String,
+}
+
+/// Bakes one BSP of `map` into its bundle under the state hash of its
+/// recipe and lights. A bundle of a higher tier of the same state is kept.
+fn bake_one(
+    map: &mut crate::lighting::Cache,
+    files: &mut assets::ResourceFiles,
+    b: &Bake,
+    device: &light_bake::wgpu::Device,
+    queue: &light_bake::wgpu::Queue,
+) -> Result<Done> {
+    let (name, bsp_index) = (b.name, b.bsp_index);
+    let bsp = StructureRender::read(map, b.bsp_tag)?;
+    let started = std::time::Instant::now();
+    let input = receivers_mesh::load(map, files, bsp_index, &bsp, b.ltmp)?;
+    let level = disc::load(map, files, bsp_index, &bsp, b.ltmp)?;
+    let disc::Level {
+        tris,
+        materials,
+        geometry,
+        sources,
+        receivers,
+        targets,
+        flagged,
+        lookup,
+        ..
+    } = level;
+    let map_name = map.header().name.clone();
+    let (map_checksum, structure_checksum) = (map.header().checksum, bsp.checksum);
+    // The recipe over the package stack, and the light state after patches.
+    let resolved = recipe::resolve(&recipe::stack(b.checkout, b.root), &map_name);
+    for problem in &resolved.problems {
+        eprintln!("{name} BSP {bsp_index}: recipe: {problem}; skipped");
+    }
+    let rcp = resolved.recipe;
+    let tier = b.tier.unwrap_or_else(|| rcp.tier.into());
+    let lights = tags::bake_lights::read(map).context("the scenario's skies and light fixtures")?;
+    let state_hash = recipe::state_hash(&recipe::StateInputs {
+        recipe: &rcp,
+        map_checksum,
+        structure_checksum,
+        lights: &lights,
+        version: light_bake::BAKE_VERSION,
+    });
+    let world = World::new(tris, materials, &geometry);
+    let coverage: Vec<Coverage> = (0..geometry.shaders.len())
+        .map(|m| Coverage::sample(32, 32, |uv| geometry.covers(m, uv)))
+        .collect();
+    let masks = Masks::new(&coverage);
+    let pages: Vec<PageSpec> = input.pages.iter().map(page_spec).collect();
+    let suns = suns(&input);
+    let bsp_u16 = u16::try_from(bsp_index).context("BSP index past u16")?;
+    let path = content::lightmap_bundle::path_for(b.root, &map_name, bsp_u16, &state_hash);
+    // The cache sits beside the bundle.
+    let dir = path
+        .parent()
+        .map(Path::to_path_buf)
+        .context("the bundle's directory")?;
+    let key = cache::Key {
+        map: map_name.clone(),
+        map_checksum,
+        bsp: u32::from(bsp_u16),
+        structure_checksum,
+    };
+    // A higher tier of this state is kept, and nothing is baked.
+    let held = content::lightmap_bundle::Bundle::read_manifest(&path)
+        .ok()
+        .map(|m| m.tier)
+        .filter(|t| recipe::Tier::rank(t) > recipe::Tier::rank(tier.name()));
+    if let Some(held) = held {
+        let bytes = std::fs::metadata(&path).map_or(0, |m| m.len());
+        return Ok(Done {
+            line: format!(
+                "{name} BSP {bsp_index}: the {held} bundle of this state is kept over {}\n  {}",
+                tier.name(),
+                path.display()
+            ),
+            output: BakeOutput {
+                path,
+                state_hash,
+                tier: tier.into(),
+                seconds: started.elapsed().as_secs_f64(),
+                bytes,
+                kept_higher: true,
+            },
+        });
+    }
+    // The transport and the fit of the first open, once, cached.
+    let (transport, baseline) = match load_cache(&dir, &key, name, bsp_index) {
+        Some(hit) => hit,
+        None => {
+            let config = fit::Config {
+                flagged,
+                ..fit::Config::default()
+            };
+            let t = bake::trace_and_fit(&world, &sources, receivers, &lookup, &targets, &config, None)
+                .with_context(|| format!("{name} BSP {bsp_index}: transport and fit"))?;
+            write_cache(&dir, &key, &t.transport, &t.baseline)?;
+            println!(
+                "{name} BSP {bsp_index}: transport {:.1} s, fit {:.1} s, cached in {}",
+                t.trace.as_secs_f64(),
+                t.fit.as_secs_f64(),
+                dir.display()
+            );
+            (t.transport, t.baseline)
+        }
+    };
+    let solved = Solved {
+        surfel: baseline.surfels.clone(),
+        ..Solved::default()
+    };
+    // The recipe's sky gain on the fitted sky.
+    let sky_fit: Vec<light_bake::V3> = baseline
+        .sky
+        .iter()
+        .map(|v| v.map(|c| c * rcp.sky_gain))
+        .collect();
+    // A path's escaping ray takes the fitted radiance of the nearest bin
+    // of the sky of the cluster it left from. A ray whose origin is in
+    // no cluster, or in one with no sky, is counted and reported.
+    let sky_misses = std::sync::atomic::AtomicU64::new(0);
+    let sky = |origin: light_bake::V3, dir: light_bake::V3| {
+        match lookup
+            .cluster(origin)
+            .and_then(|c| sources.cluster_sky.get(c).copied().flatten())
+        {
+            Some(k) => cache::sky_radiance(&transport.sky_dirs, &sky_fit, k, dir),
+            None => {
+                sky_misses.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                [0.0; 3]
+            }
+        }
+    };
+    let sky_fitted = sky_fit.iter().any(|v| v.iter().any(|&c| c > 0.0));
+    // The same sky for the GPU's paths: a texel's sky by its cluster, a
+    // hit's by its triangle's cluster (`light_bake::gpu_paths::SkyTable`).
+    let texel_sky = |p: light_bake::V3| {
+        lookup
+            .cluster(p)
+            .and_then(|c| sources.cluster_sky.get(c).copied().flatten())
+    };
+    let bake_input = BspInput {
+        map: &map_name,
+        map_checksum,
+        structure_checksum,
+        bsp: bsp_u16,
+        recipe: &rcp,
+        state_hash,
+        world: &world,
+        masks: &masks,
+        mesh: &input.mesh,
+        pages: &pages,
+        suns: &suns,
+        sky: &sky,
+        sky_table: Some(light_bake::gpu_paths::SkyTable {
+            dirs: &transport.sky_dirs,
+            radiance: &sky_fit,
+            cluster_sky: &sources.cluster_sky,
+            texel_sky: &texel_sky,
+        }),
+    };
+    let baked = light_bake::bake_bsp(&bake_input, tier, device, queue, Some((&transport, &solved)))
+        .with_context(|| format!("{name} BSP {bsp_index}"))?;
+    // `Bundle::write` stages the file beside its target and renames it.
+    baked
+        .bundle
+        .write(&path)
+        .with_context(|| format!("write {}", path.display()))?;
+    let bytes = std::fs::metadata(&path)?.len();
+    let mut line = format!(
+        "{name} BSP {bsp_index}: {} {:.1} s ({:.1} s with the read), {} pages, {} texels, {} samples, {bytes} bytes, paths {} ({} of {} pages on the GPU), sky {}, state {state_hash}\n  {}",
+        tier.name(),
+        baked.seconds,
+        started.elapsed().as_secs_f64(),
+        baked.pages,
+        baked.texels,
+        baked.samples,
+        baked.tail,
+        baked.gpu_pages,
+        baked.pages,
+        if sky_fitted { "fitted" } else { "dark (no fitted radiance)" },
+        path.display()
+    );
+    let misses = sky_misses.load(std::sync::atomic::Ordering::Relaxed);
+    if misses > 0 {
+        line.push_str(&format!(
+            "\n  {misses} sky rays left from no cluster with a sky and took no sky light"
+        ));
+    }
+    Ok(Done {
+        line,
+        output: BakeOutput {
+            path,
+            state_hash,
+            tier: tier.into(),
+            seconds: baked.seconds,
+            bytes,
+            kept_higher: false,
+        },
+    })
+}
+
+/// The game's bake (gpu-lightmaps.md, "Install"): BSP `bsp` of the disc
+/// map `map` at `tier`, on the game's own device, into the bundle under
+/// `root`. The map is read from the disc, so its lights are the disc's;
+/// the game's loader matches the bundle when the loaded map's are the same.
+pub(in crate::lighting) fn bake_for_game(
+    map: &str,
+    bsp: u16,
+    tier: recipe::Tier,
+    root: &Path,
+    device: &light_bake::wgpu::Device,
+    queue: &light_bake::wgpu::Queue,
+) -> Result<BakeOutput> {
+    let (mut cache, mut files) = crate::bitmap::open(map, None)?;
+    let pairs = bsp_lightmaps(&mut cache)?;
+    let bsp_index = usize::from(bsp);
+    let &(bsp_tag, ltmp) = pairs
+        .get(bsp_index)
+        .with_context(|| format!("BSP {bsp_index} outside {} scenario BSPs", pairs.len()))?;
+    let ltmp = ltmp.with_context(|| format!("{map} BSP {bsp_index} has no lightmap"))?;
+    let bake = Bake {
+        name: map,
+        bsp_index,
+        bsp_tag,
+        ltmp,
+        tier: Some(tier.into()),
+        root,
+        checkout: Path::new("."),
+    };
+    Ok(bake_one(&mut cache, &mut files, &bake, device, queue)?.output)
 }
 
 fn page_spec(p: &PageInfo) -> PageSpec {

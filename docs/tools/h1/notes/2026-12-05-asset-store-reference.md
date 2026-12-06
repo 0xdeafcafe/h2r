@@ -119,7 +119,7 @@ the extracted store.
 - A sandbox whose `prefix` has no tag in the store is not offered.
 - A `roles` or `characters` row whose tag the store lacks is dropped and named in `Resolved::unavailable`; a missing `precision` tag drops only the precision.
 - A placed object of a dropped role takes its alias, `none`, or the build error below.
-- A `player` unit or `player.arms` the store lacks refuses the set naming file and row.
+- A sandbox whose `player` unit or `player.arms` the store lacks is not offered; each such row is named in `Resolved::unavailable` and the other sandboxes resolve.
 - A placed object's role is the role whose tag it is, in whichever file holds it; the target's row for that role gives the replacement.
 
 | Placed object | In the build |

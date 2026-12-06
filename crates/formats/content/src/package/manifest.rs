@@ -178,6 +178,12 @@ pub enum Kind {
     /// (docs/tools/h1/level-cards.md). Changes no map; `h2 h1 cards`
     /// renders the level from it.
     Card,
+    /// A BSP's lightmap recipe: a `lightmap` YAML
+    /// (`lightmaps/<name>.lightmap.yaml`, [`crate::lightmap_recipe`]),
+    /// scoped to the maps it names (docs/rewrites/native-render/lighting/gpu-lightmaps.md,
+    /// "Install"). Changes no map; the bake and the game's loader read it.
+    /// The recipe travels; the bundles it bakes never do.
+    Lightmap,
 }
 
 /// Who needs an item: the builder's choice, not the author's.
@@ -199,7 +205,7 @@ impl Kind {
         match self {
             Tag | Edits | Model | Animation | Rules | Variant | MapVariant | Map | MapPatch
             | Convert | TagDelta | Sandbox => ItemScope::Sim,
-            Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives | VrGrip | VrTuning | SkyClouds | Card => ItemScope::Client,
+            Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives | VrGrip | VrTuning | SkyClouds | Card | Lightmap => ItemScope::Client,
             Playlist => ItemScope::Live,
             Data | Kit => ItemScope::PerFeature,
         }
@@ -242,6 +248,34 @@ impl MapScope {
         ]
         .into_iter()
         .find(|m| m.word() == s)
+    }
+}
+
+impl Maps {
+    /// Whether these `maps` take `map`, a bare map name (`ascension`,
+    /// `03a_oldmombasa`): a scope word by the map's kind (campaign levels
+    /// start with their number), a list by name in any case.
+    pub fn takes(&self, map: &str) -> bool {
+        let map = crate::lightmap_recipe::bare_map(map);
+        match self {
+            Self::Scope(MapScope::All) => true,
+            Self::Scope(s) => *s == MapScope::of(&map),
+            Self::Names(names) => names
+                .iter()
+                .any(|n| crate::lightmap_recipe::bare_map(n) == map),
+        }
+    }
+}
+
+impl MapScope {
+    /// The scope word a bare map name falls under.
+    pub fn of(map: &str) -> Self {
+        match map {
+            "mainmenu" => Self::Mainmenu,
+            "shared" | "single_player_shared" => Self::Shared,
+            m if m.starts_with(|c: char| c.is_ascii_digit()) => Self::Campaign,
+            _ => Self::Multiplayer,
+        }
     }
 }
 
@@ -375,6 +409,8 @@ fn forbidden(path: &str) -> Option<&'static str> {
         "map" => Some("a cache map"),
         "h2tag" => Some("a .h2tag bundle"),
         "xbe" | "iso" | "xiso" => Some("disc files"),
+        "h2lm" => Some("a lightmap bundle (each machine bakes its own from the recipe)"),
+        "h2gi" => Some("a light transport cache (each machine bakes its own)"),
         _ => None,
     }
 }
