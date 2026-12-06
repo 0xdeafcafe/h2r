@@ -1059,6 +1059,10 @@ pub mod object_stage {
     /// What the object is lit with: its sample point, the cinematic flag,
     /// the lights, ambient and colour slots, and the scene block's lights.
     pub const LIGHTING: &str = "lighting";
+    /// The instances the view's first-person view drew for the handle (the
+    /// first-person owner's arms and VR own body, a held weapon's
+    /// first-person model), each with its role and lighting.
+    pub const FIRST_PERSON: &str = "first_person";
     /// What the objects stage's encode did with the object's draws: the
     /// packets it made or why it made none. Filled once the handle is armed
     /// (the first ask arms it) and a later frame has encoded the pass.
@@ -1092,7 +1096,15 @@ pub struct RenderObjectGpuDraw {
     /// The target's size in texels, as the encode saw it (zero for a draw
     /// dropped before it).
     pub target: [u32; 2],
+    /// The part's index in the model's lit set (a `planned` record's: its
+    /// index in its section).
     pub part: usize,
+    /// The part's model section and its index there, as the `parts` stage
+    /// names it (`s<section>p<section_part>`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section_part: Option<u8>,
     pub implementation: usize,
     /// Indices into the model's lit programs and buffers.
     pub program: usize,

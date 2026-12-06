@@ -44,6 +44,7 @@ pub const BUILT_IN: &[(&str, &str)] = &[
     ("lighting-box", include_str!("../recipes/lighting-box.toml")),
     ("shadow-rig", include_str!("../recipes/shadow-rig.toml")),
     ("shader-row", include_str!("../recipes/shader-row.toml")),
+    ("vr-range", include_str!("../recipes/vr-range.toml")),
 ];
 
 /// The game variants a test map loads with. The load builds the variant
@@ -58,6 +59,8 @@ pub const FLOOR_LIFT: f32 = 0.05;
 pub const MAX_PLACEMENTS: usize = 256;
 /// The most types an `each` takes when it gives no `max`.
 pub const EACH_MAX: usize = 64;
+/// The most Elites a probe recipe stands (`firefight_kit::ground::MAX_STANDS`).
+pub const MAX_STANDS: usize = 16;
 
 fn bad(why: impl Into<String>) -> Error {
     Error::Recipe(why.into())
@@ -117,6 +120,11 @@ pub struct Recipe {
     pub set: Vec<SetOp>,
     #[serde(default)]
     pub place: Vec<Place>,
+    /// Where the Firefight probe's Elites stand, measured from the anchor
+    /// like a placement. Only the `firefight-probe` builder takes them; it
+    /// places `clear`, `set` and `place` on the map it builds.
+    #[serde(default)]
+    pub stand: Vec<Stand>,
     /// Extra checks for `sim.expect` once the map is loaded, in
     /// `agent_proto::expect`'s string form (`"<pointer> <op> [JSON]"`).
     #[serde(default)]
@@ -212,6 +220,30 @@ pub struct Place {
     /// Other fields by the editor's names.
     #[serde(default)]
     pub fields: BTreeMap<String, serde_json::Value>,
+}
+
+/// Where one Elite of the Firefight probe stands.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Stand {
+    /// Forward, left and up from the anchor, in game units; it drops onto
+    /// the base's floor.
+    pub at: [f32; 3],
+    /// Degrees, from the anchor's facing: 180 (the default) looks back at
+    /// the anchor.
+    #[serde(default = "back")]
+    pub facing: f32,
+}
+
+fn back() -> f32 {
+    180.0
+}
+
+/// A resolved stand: a world point on the floor and a yaw in radians.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct StandPoint {
+    pub pos: [f32; 3],
+    pub yaw: f32,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -378,14 +410,16 @@ impl Recipe {
         if self.anchor.facing.is_some_and(|f| !f.is_finite()) {
             return Err(bad("anchor.facing: degrees"));
         }
-        if self.builder == Builder::FirefightProbe
-            && (self.anchor != Anchor::default()
-                || self.clear != Clear::default()
-                || self.allow_growth
-                || !self.set.is_empty()
-                || !self.place.is_empty())
-        {
-            return Err(bad("firefight-probe chooses its zones and squad with the map kit; remove placement edits and anchors"));
+        if self.builder != Builder::FirefightProbe && !self.stand.is_empty() {
+            return Err(bad("stand: only the firefight-probe builder places Elites"));
+        }
+        if self.stand.len() > MAX_STANDS {
+            return Err(bad(format!("{} stands; at most {MAX_STANDS}", self.stand.len())));
+        }
+        for (i, st) in self.stand.iter().enumerate() {
+            if !finite(&st.at) || !st.facing.is_finite() {
+                return Err(bad(format!("stand {i}: finite at and facing")));
+            }
         }
         self.clear.kinds()?;
         for (i, s) in self.set.iter().enumerate() {
@@ -845,13 +879,37 @@ fn len(s: &Session, k: BlockKind) -> usize {
     s.scenario().map_or(0, |sc| sc.block(k).len())
 }
 
-/// Runs `recipe` on the map open in `s` (its base). Stops at the first
+/// The probe's stands of `recipe`, resolved on the map open in `s` (the
+/// unedited base): each one forward, left and up from the anchor, dropped
+/// onto the floor. A stand with no floor under it is refused, not left in
+/// the air.
+pub fn stand_points(s: &Session, recipe: &Recipe) -> Result<Vec<StandPoint>> {
+    let sc = s.scenario().ok_or(Error::Save("no map is open"))?;
+    let frame = anchor_frame(sc, &recipe.anchor)?;
+    let tris = s.world().0;
+    recipe
+        .stand
+        .iter()
+        .enumerate()
+        .map(|(i, st)| stand_on(tris, frame, st).map_err(|e| bad(format!("stand {i}: {e}"))))
+        .collect()
+}
+
+/// `st` from `frame`, dropped onto the highest floor of `tris` under it.
+fn stand_on(tris: &[Tri], frame: Frame, st: &Stand) -> std::result::Result<StandPoint, String> {
+    let mut pos = frame.world(st.at);
+    let z = floor_z(tris, pos[0], pos[1], pos[2])
+        .ok_or_else(|| format!("no floor under ({:.2}, {:.2})", pos[0], pos[1]))?;
+    pos[2] = z + FLOOR_LIFT;
+    Ok(StandPoint { pos, yaw: frame.yaw + st.facing.to_radians() })
+}
+
+/// Runs `recipe`'s `clear`, `set` and `place` on the map open in `s`: the
+/// base for a placement recipe, the kit's output for the Firefight probe.
+/// Stops at the first
 /// refused edit, saying which step.
 pub fn build(s: &mut Session, recipe: &Recipe) -> Result<Built> {
     recipe.validate()?;
-    if recipe.builder != Builder::Placements {
-        return Err(bad("the firefight-probe recipe requires the Firefight kit builder"));
-    }
     let sc = s.scenario().ok_or(Error::Save("no map is open"))?;
     let frame = anchor_frame(sc, &recipe.anchor)?;
     let tris: Vec<Tri> = s.world().0.to_vec();
@@ -978,6 +1036,9 @@ pub fn build_package_with_replace(
     data_root: &Path,
     replace: bool,
 ) -> Result<(Built, SavedPackage)> {
+    if recipe.builder != Builder::Placements {
+        return Err(bad("the firefight-probe recipe requires the Firefight kit builder"));
+    }
     let mut s = Session::new();
     s.build_scenes = false;
     s.set_data_root(data_root);

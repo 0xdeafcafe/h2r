@@ -24,8 +24,19 @@
 //! surface format back to, flags 1 (swizzled) | 2 (DXT) | 4 (P8), mip
 //! count 1, the locked bits at `+0x54` and `0x00136490`'s size at
 //! `+0x34`. Flag 8 is never set, so `0x00136140` reads a locked
-//! uncompressed texture's bytes row by row, swizzled as they are.
+//! uncompressed texture's bytes row by row, swizzled as they are
+//! (`0x0001d375`; the swizzle test is `0x00136257`): on a retail page the
+//! read lands on another texel of the same page.
+//!
+//! On a converted Halo 1 level ([`halo1_level`]) the lock keeps the
+//! image's swizzle flag, so the read deswizzles and takes the texel at the
+//! coordinates, as Halo 1's sampler does (`0x12150`, `0x12280`). A
+//! converted page is Halo 1's charts on black, with Halo 1's red and
+//! yellow checker (`0xf800`, `0xffe0`, halved to `0x8000`, `0x8400`)
+//! between them, so the row-by-row read returns black or the checker's
+//! red and green with no blue.
 use super::{LIGHTMAP, Run, Source, at, clamp, f, pack3, pack4, round, unpack, unported};
+use crate::render::object_lighting::light::HALO1_MARKER;
 use runtime::GuestFault;
 
 const NONE: u32 = u32::MAX;
@@ -111,14 +122,25 @@ fn lock_format(image: &Image) -> Result<Option<u16>, GuestFault> {
     }
 }
 
-/// `0x0001d2f0`'s record for the locked texture of `image`.
-fn locked<S: Source>(r: &Run<S>, image: &Image, token: u32) -> Result<Option<Image>, GuestFault> {
+/// Whether the active lightmap is a converted Halo 1 level's: its root's
+/// `+0x38` holds [`HALO1_MARKER`].
+fn halo1_level<S: Source>(r: &Run<S>) -> Result<bool, GuestFault> {
+    let lm = r.u32(LIGHTMAP)?;
+    Ok(lm != 0 && r.u32(at(lm, 0x38))? == HALO1_MARKER)
+}
+
+/// `0x0001d2f0`'s record for the locked texture of `image`; with `halo1`,
+/// the image's swizzle flag (8) is kept (the module docs).
+fn locked<S: Source>(r: &Run<S>, image: &Image, token: u32, halo1: bool) -> Result<Option<Image>, GuestFault> {
     let Some(format) = lock_format(image)? else {
         return Ok(None);
     };
     // 0x0001d369..0x0001d395: not linear (every format 0x0001d4b0
     // accepts), DXT, P8.
     let mut flags = 1;
+    if halo1 {
+        flags |= image.flags & 8;
+    }
     if (0xe..=0x10).contains(&format) {
         flags |= 2;
     }
@@ -176,7 +198,7 @@ fn bits<S: Source>(r: &Run<S>, format: u16) -> Result<i32, GuestFault> {
 fn resolve<S: Source>(r: &Run<S>, image: u32) -> Result<Resolved, GuestFault> {
     let record = Image::read(r, image)?;
     Ok(match r.src.pixels(image)? {
-        Some(token) => match locked(r, &record, token)? {
+        Some(token) => match locked(r, &record, token, halo1_level(r)?)? {
             Some(l) => Resolved::Texel(l, 0),
             None => Resolved::Nothing,
         },

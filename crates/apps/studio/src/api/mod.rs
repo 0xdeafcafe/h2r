@@ -1240,6 +1240,9 @@ pub struct Api {
     /// The socket's `review.wait` calls with no verdict yet, answered
     /// between frames ([`Self::settle_waits`]).
     waits: Vec<review::Parked>,
+    /// The serve loop's game link, lent to `shell.capture` for one turn so
+    /// the capture draws the real link and starts no game of its own.
+    lent: Option<crate::play::Play>,
 }
 
 impl Default for Api {
@@ -1257,6 +1260,7 @@ impl Api {
             gpu: None,
             window: false,
             waits: Vec::new(),
+            lent: None,
         };
         seams::register(&mut api);
         api
@@ -1364,7 +1368,7 @@ impl Api {
             "shell" if method == m::SHELL_MENU => {
                 crate::app::commands::menu_bar::request(app, self.window, &p)
             }
-            "shell" if method == m::SHELL_CAPTURE => shell_capture::call(app, self.window, &p),
+            "shell" if method == m::SHELL_CAPTURE => shell_capture::call(app, self.window, self.lent.as_mut(), &p),
             "shell" => shell::call(app, method, &p),
             "asset" | "assets" => assets::call(app, method, &p),
             "package" => packages::call(app, method, &p),
@@ -1472,8 +1476,10 @@ impl Api {
         use std::sync::mpsc::RecvTimeoutError;
         match rx.recv_timeout(wait) {
             Ok(inc) => {
+                self.lend(play);
                 self.take(app, inc);
                 self.pump(app, rx);
+                self.give_back(play);
             }
             Err(RecvTimeoutError::Timeout) => self.settle_waits(app),
             Err(RecvTimeoutError::Disconnected) => return false,
@@ -1488,6 +1494,19 @@ impl Api {
         // Outside editors' saves, as the window polls them each frame.
         app.poll_external(std::time::Instant::now());
         true
+    }
+
+    /// Lends the serve loop's game link to the calls of one turn
+    /// (`shell.capture` draws with it).
+    pub(crate) fn lend(&mut self, play: &mut crate::play::Play) {
+        self.lent = Some(std::mem::replace(play, crate::play::Play::new()));
+    }
+
+    /// Takes the game link back after [`Self::lend`].
+    pub(crate) fn give_back(&mut self, play: &mut crate::play::Play) {
+        if let Some(p) = self.lent.take() {
+            *play = p;
+        }
     }
 
     /// Runs the window's preview action through the document form of

@@ -267,7 +267,7 @@ fn the_entry_and_header_charges_are_in_the_c() {
     let text = emit::c::function(&o.func, &shape(true));
     assert!(text.contains(&format!("case {A:#010x}u: H2_CLOCK(1u); goto")), "{text}");
     let header = o.loops.headers.iter().next().unwrap();
-    assert!(text.contains(&format!("P_{header:08x}:;\n    H2_CLOCK(5u);")), "{text}");
+    assert!(text.contains(&format!("P_{header:08x}:;\nH2_CLOCK(5u);")), "{text}");
     let text = emit::c::function(&o.func, &shape(false));
     assert!(!text.contains("H2_CLOCK"), "{text}");
     // An entry that is a loop header charges only its trip, at P_.
@@ -350,5 +350,5 @@ fn only_the_function_entry_selector_charges_the_entry_in_parts() {
         assert!(!line.contains("H2_CLOCK"), "a cut-in charges nothing: {line}");
     }
     let header = o.loops.headers.iter().next().unwrap();
-    assert_eq!(text.matches(&format!("P_{header:08x}:;\n    H2_CLOCK(5u);")).count(), 1, "{text}");
+    assert_eq!(text.matches(&format!("P_{header:08x}:;\nH2_CLOCK(5u);")).count(), 1, "{text}");
 }

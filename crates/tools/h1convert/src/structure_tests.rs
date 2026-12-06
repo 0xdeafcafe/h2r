@@ -297,6 +297,11 @@ fn a_converted_structure_reads_back_through_halo_2s_decoders() {
     assert_eq!(g.bitmap, None);
     assert_eq!(g.cluster_render_info.len(), 1);
     assert!(g.buckets.is_empty());
+    // The root says its pages are Halo 1's light at half range.
+    let root = map.read_tag_bytes(b.ltmp).unwrap();
+    let (at, marker) = crate::structure::LTMP_HALO1_MARKER;
+    assert_eq!(word(&root, at), marker);
+    assert_eq!(&root[at..at + 4], b"h1lm");
 
     // The root: collision, leaves, visibility, world box and the MOPP block.
     let tag = map.tag(b.sbsp).unwrap().clone();

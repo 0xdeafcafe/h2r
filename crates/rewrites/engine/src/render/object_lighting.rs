@@ -328,7 +328,7 @@ fn pack(m: &dyn GuestMemory, [r, g, b]: [u32; 3], fpu: Fpu) -> Result<u32, Error
 // Ungated: the envelope close reads its body and velocity helpers.
 pub(crate) mod blend;
 #[cfg(feature = "runtime-glue")]
-pub(crate) mod light;
+pub mod light;
 #[cfg(feature = "runtime-glue")]
 pub mod refresh;
 

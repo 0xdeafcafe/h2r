@@ -164,7 +164,7 @@ pub fn fields(
     ui: &Ui,
     app: &mut App,
     st: &mut TagsUi,
-    _fonts: &Fonts,
+    fonts: &Fonts,
     dialogs: bool,
     gpu: &mut Gpu<'_>,
     pictures: &mut MapListUi,
@@ -200,7 +200,7 @@ pub fn fields(
             |pane| {
                 if pane == 0 {
                     let _scope = theme::read_only(ui, editable && !scope_ready);
-                    tag_fields(ui, app, st, dialogs, gpu, pictures, actions);
+                    tag_fields(ui, fonts, app, st, dialogs, gpu, pictures, actions);
                     return;
                 }
                 let edge = ui.content_region_avail()[0];
@@ -220,7 +220,7 @@ pub fn fields(
         }
         {
             let _scope = theme::read_only(ui, editable && !scope_ready);
-            tag_fields(ui, app, st, dialogs, gpu, pictures, actions);
+            tag_fields(ui, fonts, app, st, dialogs, gpu, pictures, actions);
         }
         ui.spacing();
         aside(ui, app, st, &heading, &t, &address, actions);
@@ -581,6 +581,7 @@ fn tag_links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, actions
 
 fn tag_fields(
     ui: &Ui,
+    fonts: &Fonts,
     app: &mut App,
     st: &mut TagsUi,
     dialogs: bool,
@@ -608,7 +609,7 @@ fn tag_fields(
         // No layout: the bytes only.
         if t.bsp.is_some() {
             if let Some(bytes) = doc.read_source(id, t.address, t.size) {
-                theme::panel_body(ui, "##bsp-bytes", || bsp_hex(ui, bytes));
+                theme::panel_body(ui, "##bsp-bytes", || bsp_hex(ui, fonts, bytes));
             }
         } else if let Some(b) = doc.read(id, t.address, t.size.min(4096)) {
             ui.text(fields::hex_lines(&b));
@@ -1127,7 +1128,7 @@ pub fn hex(
         && doc.layout(id).is_none()
         && let Some(bytes) = doc.read_source(id, t.address, t.size)
     {
-        bsp_hex(ui, bytes);
+        bsp_hex(ui, fonts, bytes);
         return;
     }
     let p = &st.panel;
@@ -1138,7 +1139,7 @@ pub fn hex(
     let lit = picked
         .as_ref()
         .map(|r| (r.address, r.address + r.field.kind.width()));
-    element_bytes(ui, doc, id, p, lit);
+    element_bytes(ui, fonts, doc, id, p, lit);
     data(ui, app, id, gpu, pictures, actions);
 }
 
@@ -1224,7 +1225,7 @@ fn file_value(doc: &TagDoc, id: TagId, r: &fields::Row) -> Option<String> {
 
 /// Bytes, open: the element's bytes, the
 /// selected field's lit, changed bytes marked.
-fn element_bytes(ui: &Ui, doc: &TagDoc, id: TagId, p: &PanelState, lit: Option<(u32, u32)>) {
+fn element_bytes(ui: &Ui, fonts: &Fonts, doc: &TagDoc, id: TagId, p: &PanelState, lit: Option<(u32, u32)>) {
     let (at, size, name) = match &p.bytes {
         Some(e) if e.tag == id => (e.at, e.layout.size, e.layout.name.clone()),
         _ => match (doc.tag(id), doc.layout(id)) {
@@ -1248,6 +1249,7 @@ fn element_bytes(ui: &Ui, doc: &TagDoc, id: TagId, p: &PanelState, lit: Option<(
     };
     let source = doc.read_source(id, at, shown);
     let lit = lit.filter(|(lo, hi)| *lo >= at && *hi <= at + shown);
+    let _mono = ui.push_font(fonts.code);
     for (line, chunk) in bytes.chunks(16).enumerate() {
         let base = line as u32 * 16;
         ui.text_disabled(format!("{base:04x}"));
@@ -1270,7 +1272,8 @@ fn element_bytes(ui: &Ui, doc: &TagDoc, id: TagId, p: &PanelState, lit: Option<(
     }
 }
 
-fn bsp_hex(ui: &Ui, bytes: &[u8]) {
+fn bsp_hex(ui: &Ui, fonts: &Fonts, bytes: &[u8]) {
+    let _mono = ui.push_font(fonts.code);
     clipped_rows(ui, bytes.len().div_ceil(16), |i| {
         let at = i * 16;
         let row = &bytes[at..(at + 16).min(bytes.len())];
