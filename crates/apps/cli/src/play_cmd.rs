@@ -590,7 +590,7 @@ fn bake_lightmaps(
     let level = served_map_file(&job.map, &job.root)?;
     cmd_live::lighting::bake_for_game(
         &job.map,
-        Some(level.0.as_path()),
+        Some(level.path()),
         job.bsp,
         job.tier,
         &job.root,
@@ -602,19 +602,15 @@ fn bake_lightmaps(
     .map_err(|e| format!("{e:#}"))
 }
 
-/// A map file written out for one bake; removed when dropped.
-struct LevelFile(PathBuf);
-
-impl Drop for LevelFile {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
-}
-
 /// The map `map` as the game's native loaders read it
 /// (`game::native_map::write_served`), written to
-/// `<root>/lightmaps/<map>.level.map`.
-fn served_map_file(map: &str, root: &std::path::Path) -> std::result::Result<LevelFile, String> {
+/// `<root>/lightmaps/<map>.level.map` and removed when the result drops.
+/// `h2 lighting lightmaps` writes its maps through it too
+/// (`crate::lightmap_bake`).
+pub(crate) fn served_map_file(
+    map: &str,
+    root: &std::path::Path,
+) -> std::result::Result<cmd_live::lighting::ServedMap, String> {
     use std::io::Write;
     let dir = root.join(content::lightmap_bundle::DIRECTORY);
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -622,14 +618,16 @@ fn served_map_file(map: &str, root: &std::path::Path) -> std::result::Result<Lev
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
         .collect();
-    let file = LevelFile(dir.join(format!("{name}.level.map")));
+    let file = cmd_live::lighting::ServedMap::new(dir.join(format!("{name}.level.map")));
+    let path = file.path();
     let mut out = std::io::BufWriter::with_capacity(
         1 << 20,
-        std::fs::File::create(&file.0).map_err(|e| format!("{}: {e}", file.0.display()))?,
+        std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?,
     );
     game::native_map::write_served(map, &mut out)
         .map_err(|e| format!("{map}: the map the game serves does not read: {e}"))?;
-    out.flush().map_err(|e| format!("{}: {e}", file.0.display()))?;
+    out.flush().map_err(|e| format!("{}: {e}", path.display()))?;
+    drop(out);
     Ok(file)
 }
 

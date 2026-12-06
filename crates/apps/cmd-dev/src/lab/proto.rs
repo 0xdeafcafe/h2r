@@ -371,6 +371,33 @@ pub struct BuildtimeReq {
     pub note: Option<String>,
 }
 
+/// A lightmap bake job (`h2 lab bake`, docs/apps/cli/lab-bakes.md):
+/// `h2 lighting lightmaps` on the host's image into the host Mac's own
+/// data root, one BSP at a time, resumable.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct BakeReq {
+    /// Human-readable job label. Never used as a path.
+    pub name: String,
+    /// The maps whose every BSP bakes; empty with `all`.
+    pub maps: Vec<String>,
+    /// Every map on the disc.
+    pub all: bool,
+    /// One of [`BAKE_TIERS`]; none bakes at the recipe's tier.
+    pub tier: Option<String>,
+    pub build: BuildSpec,
+    /// Footprint cap on the bake process, in bytes. Absent selects the host
+    /// default.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mem_limit: Option<u64>,
+    pub note: Option<String>,
+}
+
+/// The tiers a lab bake takes.
+pub const BAKE_TIERS: &[&str] = &["standard", "final"];
+/// Most maps one bake names.
+pub const BAKE_MAPS_MAX: usize = 128;
+
 /// Most revisions, cases and alternative files of a build-time job.
 pub const BT_ARMS_MAX: usize = 8;
 pub const BT_CASES_MAX: usize = 16;
@@ -465,6 +492,8 @@ pub enum Request {
     Sim(SimReq),
     /// Timed Rust edit-loop builds per revision (`h2 lab buildtime`).
     Buildtime(BuildtimeReq),
+    /// Lightmap bakes into the host Mac's own data root (`h2 lab bake`).
+    Bake(BakeReq),
     Build(BuildSpec),
     Wait {
         id: String,
@@ -580,6 +609,9 @@ pub fn parse(line: &str) -> Result<Request> {
     if let Request::Buildtime(b) = &mut r {
         b.name = job_name(&b.name)?.into();
     }
+    if let Request::Bake(b) = &mut r {
+        b.name = job_name(&b.name)?.into();
+    }
     validate(&r)?;
     Ok(r)
 }
@@ -616,6 +648,7 @@ pub fn validate(r: &Request) -> Result<()> {
         Request::Run(run) => validate_run(run),
         Request::Sim(sim) => validate_sim(sim),
         Request::Buildtime(b) => validate_buildtime(b),
+        Request::Bake(b) => validate_bake(b),
         Request::Build(b) => validate_build(b),
         Request::Wait { id, timeout } => {
             check_name("id", id)?;
@@ -1130,6 +1163,34 @@ pub fn validate_buildtime(b: &BuildtimeReq) -> Result<()> {
         ensure!(n.len() <= 1024, "note over 1024 bytes");
     }
     Ok(())
+}
+
+pub fn validate_bake(b: &BakeReq) -> Result<()> {
+    job_name(&b.name)?;
+    ensure!(
+        b.all == b.maps.is_empty(),
+        "a bake takes --map MAP (one or more) or --all"
+    );
+    ensure!(
+        b.maps.len() <= BAKE_MAPS_MAX,
+        "a bake names at most {BAKE_MAPS_MAX} maps"
+    );
+    let mut seen = std::collections::BTreeSet::new();
+    for m in &b.maps {
+        check_level(m)?;
+        ensure!(seen.insert(m.as_str()), "map {m:?} is named twice");
+    }
+    if let Some(t) = &b.tier {
+        ensure!(
+            BAKE_TIERS.contains(&t.as_str()),
+            "--tier must be one of {}",
+            BAKE_TIERS.join(", ")
+        );
+    }
+    if let Some(n) = &b.note {
+        ensure!(n.len() <= 1024, "note over 1024 bytes");
+    }
+    validate_build(&b.build)
 }
 
 pub fn validate_build(b: &BuildSpec) -> Result<()> {
@@ -1959,5 +2020,57 @@ mod tests {
         s.data.insert("bots/a.0.bots".into(), "00".repeat(SIM_DATA_MAX + 1));
         let e = validate_sim(&s).unwrap_err().to_string();
         assert!(e.contains("sim data over 60 MiB"), "{e}");
+    }
+
+    fn bake_with(edit: impl FnOnce(&mut serde_json::Value)) -> Result<Request> {
+        let mut v = serde_json::json!({
+            "cmd": "bake",
+            "name": "  Lightmaps all  ",
+            "maps": ["05a_deltaapproach", "03a_oldmombasa"],
+            "tier": "standard",
+            "build": {"rev": "lab/master", "branch": "master"},
+        });
+        edit(&mut v);
+        parse(&v.to_string())
+    }
+
+    #[test]
+    fn a_bake_request_parses_and_trims_its_name() {
+        let Request::Bake(b) = bake_with(|_| {}).unwrap() else { panic!() };
+        assert_eq!(b.name, "Lightmaps all");
+        assert_eq!(b.maps, ["05a_deltaapproach", "03a_oldmombasa"]);
+        assert!(!b.all);
+        assert_eq!(b.tier.as_deref(), Some("standard"));
+        assert_eq!(b.build.rev.as_deref(), Some("lab/master"));
+        let v = serde_json::to_value(&b).unwrap();
+        assert!(v.get("mem_limit").is_none());
+        let Request::Bake(b) = bake_with(|v| {
+            v["maps"] = serde_json::json!([]);
+            v["all"] = true.into();
+            v["tier"] = serde_json::Value::Null;
+            v["mem_limit"] = (24u64 << 30).into();
+        })
+        .unwrap() else {
+            panic!()
+        };
+        assert!(b.all && b.maps.is_empty() && b.tier.is_none());
+        assert_eq!(b.mem_limit, Some(24 << 30));
+    }
+
+    #[test]
+    fn a_bake_request_is_checked_before_a_job_exists() {
+        use serde_json::json;
+        let error = |edit: fn(&mut serde_json::Value)| bake_with(edit).unwrap_err().to_string();
+        assert!(error(|v| v["all"] = json!(true)).contains("--map MAP"));
+        assert!(error(|v| v["maps"] = json!([])).contains("--map MAP"));
+        assert!(error(|v| v["maps"] = json!(["../etc"])).contains("map name"));
+        assert!(error(|v| v["maps"] = json!(["a30", "a30"])).contains("named twice"));
+        assert!(error(|v| v["tier"] = json!("draft")).contains("standard, final"));
+        assert!(error(|v| v["name"] = json!("  ")).contains("--name"));
+        assert!(error(|v| v["build"]["rev"] = json!("--upload-pack=x")).contains("rev"));
+        assert!(error(|v| v["data"] = json!("/tmp")).contains("unknown field"));
+        let many: Vec<String> = (0..=BAKE_MAPS_MAX).map(|n| format!("m{n}")).collect();
+        let e = bake_with(|v| v["maps"] = json!(many)).unwrap_err().to_string();
+        assert!(e.contains("at most 128 maps"), "{e}");
     }
 }
