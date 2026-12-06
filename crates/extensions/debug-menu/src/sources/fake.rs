@@ -22,6 +22,8 @@ pub struct Game {
     pub code_ready: bool,
     /// `host.pause`'s window pause.
     pub paused: bool,
+    /// `render.flycam`'s free camera.
+    pub flycam: bool,
 }
 
 impl Default for Game {
@@ -38,6 +40,7 @@ impl Default for Game {
             frame_stats: true,
             code_ready: false,
             paused: false,
+            flycam: false,
         }
     }
 }
@@ -165,6 +168,13 @@ impl Game {
                     self.paused = on;
                 }
                 Ok(json!({"paused": self.paused, "held": self.paused, "tick": 5412}))
+            }
+            // agent_proto::FlycamReply.
+            "render.flycam" => {
+                if let Some(on) = p["on"].as_bool() {
+                    self.flycam = on;
+                }
+                Ok(json!({"on": self.flycam, "speed": 1.0}))
             }
             "host.step" => {
                 if !self.paused {

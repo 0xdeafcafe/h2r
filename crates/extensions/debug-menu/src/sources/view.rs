@@ -3,6 +3,10 @@
 //! parameters (`render.toggle`, `render.param`) are one page down, and
 //! the graphics settings are the Video page of Settings.
 //!
+//! The **Free camera** row is `render.flycam`: on, the player's own pad or
+//! keys and mouse fly the view and the unit stands still; off gives the view
+//! back (docs/extensions/agent/agent-api-render-checks.md, "`render.flycam`").
+//!
 //! The `overrides` toggle (all shader overrides on or off) is on the
 //! Dev > Shader overrides page, not here.
 
@@ -22,7 +26,10 @@ pub fn section() -> Section {
         id: "view".into(),
         title: "View".into(),
         about: "debug views of the world, render passes, graphics".into(),
-        calls: vec![Call::bare(agent_proto::debug::method::VIEWS)],
+        calls: vec![
+            Call::bare(agent_proto::debug::method::VIEWS),
+            Call::bare(agent_proto::method::RENDER_FLYCAM),
+        ],
         rows: view_rows,
     }
 }
@@ -84,6 +91,7 @@ fn view_rows(a: &[Answer]) -> Vec<Row> {
         )
         .about("how long a collision trace stays on screen; 30 ticks is a second"),
     );
+    rows.push(flycam_row(a));
     rows.push(
         Row::action("Take screenshot", Call::bare(HOST_SCREENSHOT))
             .on_ok(shot_toast)
@@ -92,6 +100,25 @@ fn view_rows(a: &[Answer]) -> Vec<Row> {
     rows.push(Row::open("Render passes", "view/render"));
     rows.push(Row::open("Graphics settings", "settings/video"));
     rows
+}
+
+/// Free camera, from the `render.flycam` answer at 1 (`{}` reads it).
+fn flycam_row(a: &[Answer]) -> Row {
+    let state = get(a, 1);
+    let on = state.as_ref().ok().and_then(|v| v["on"].as_bool()).unwrap_or(false);
+    let row = Row::toggle(
+        "Free camera",
+        on,
+        Setter::new(agent_proto::method::RENDER_FLYCAM, json!({}), "on"),
+    )
+    .about(
+        "fly the view with your own pad or keys: left stick or WASD moves, right stick or mouse looks, \
+         triggers or Space and Ctrl rise and fall, a bumper boosts; the unit stands still",
+    );
+    match state {
+        Err(e) if !on => row.disabled(e),
+        _ => row,
+    }
 }
 
 /// `screenshot <file>`: the file the shot was written to.
@@ -195,6 +222,7 @@ mod tests {
                 "Hitboxes",
                 "Range (world units)",
                 "Trace lifetime (ticks)",
+                "Free camera",
                 "Take screenshot",
                 "Render passes",
                 "Graphics settings"
@@ -227,6 +255,30 @@ mod tests {
         let kill = row(&rows, "Kill volumes");
         assert_eq!(kill.disabled, None);
         assert_eq!(kill.about, "partly drawn");
+    }
+
+    #[test]
+    fn free_camera_is_render_flycam_and_says_why_when_it_cannot() {
+        let mut g = Game::default();
+        let rows = page(&mut g, "view");
+        let r = row(&rows, "Free camera");
+        assert_eq!(r.value, json!(false));
+        assert!(r.disabled.is_none());
+        assert_eq!(
+            r.set.as_ref().unwrap().call(json!(true)).to_string(),
+            r#"render.flycam {"on":true}"#
+        );
+        // On shows on, and stays switchable.
+        g.flycam = true;
+        let rows = page(&mut g, "view");
+        assert_eq!(row(&rows, "Free camera").value, json!(true));
+        // A game without the method greys it with the refusal.
+        let a: Vec<Answer> = vec![
+            Some(Ok(json!({"views": [], "range": 48, "trace_ticks": 30}))),
+            Some(Err("no loaded scenario".into())),
+        ];
+        let rows = view_rows(&a);
+        assert_eq!(row(&rows, "Free camera").disabled.as_deref(), Some("no loaded scenario"));
     }
 
     #[test]

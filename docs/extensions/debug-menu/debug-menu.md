@@ -199,7 +199,7 @@ its own words.
 | Game > Test maps | `maps.test.list`, `maps.test.load` | each test map; a ready one loads (confirm), one being built or that failed is greyed with why |
 | Game > Game code | `game.code`, `game.code.restart` | Running (full speed, or the slower start on the fast tier), Full-speed build (building with minutes in and about how many left, ready, failed or not needed), the build log's last step and path, the module and its stamp, and Restart at full speed (confirm), greyed with why until the full-speed build is ready |
 | Time | `cheat.list`, `cheat.set`, `host.pause`, `host.step` | Game speed, over the speeds the cheat lists; Pause, the window's own pause (Cmd+P's): `host.pause {}` reads it, `{"on"}` sets it; Step one tick (`host.step {ticks: 1}`), greyed until paused. A headless game has no window, so both carry the method's refusal. |
-| View | `debug.views`, `debug.view`, `host.screenshot` | the world debug views below, each with its own switch; Range (world units, steps of 8, default 48); Trace lifetime (ticks); Take screenshot (`host.screenshot {}`: the window's newest frame as a PNG in the game's screenshots directory, the result names the file); Render passes >; Graphics settings > (the Video page of Settings) |
+| View | `debug.views`, `debug.view`, `render.flycam`, `host.screenshot` | the world debug views below, each with its own switch; Range (world units, steps of 8, default 48); Trace lifetime (ticks); Free camera (`render.flycam {on}`, read with `{}`: your own pad or keys fly the view and the unit stands still, see [`render.flycam`](../agent/agent-api-render-checks.md); greyed with the method's refusal, such as no loaded scenario); Take screenshot (`host.screenshot {}`: the window's newest frame as a PNG in the game's screenshots directory, the result names the file); Render passes >; Graphics settings > (the Video page of Settings) |
 | View > Render passes | `render.toggle`, `render.param` | the renderer's switches and parameters (a parameter steps by a tenth of its default; the all-overrides switch is under Dev) |
 | Perf | `perf.overlay`, `profile.counters`, `profile.capture` | Overlay (F3), FPS, frame time p50 and p99 (ms), slowest frame, the five biggest phases by name (frame pacing left out), and Capture 10 s (`profile.capture {ms: 10000}`, which says how many frames it saw and the p99) |
 | Settings | `settings.list {}` | every setting, grouped by prefix into Video, Controls, Co-op, Skulls, Theater, Superbounce, Halo 1, Game modes and Other (a key no group owns), each a sub-page `settings/<group>` that keeps its own keys. A setting that applies after a restart is greyed with "takes effect on restart"; one locked for this run by a flag or env var says what locked it. |
@@ -351,8 +351,8 @@ menu.
 Not built:
 
 - infinite plasma heat: the heat fields are not researched;
-- active camouflage, one-hit kills, teleport to the crosshair, a free
-  camera: each needs more research, or calls into the game (ray casts)
+- active camouflage, one-hit kills, teleport to the crosshair: each needs
+  more research, or calls into the game (ray casts)
   that these cheats do not make yet;
 - kill all enemies: the only delete, `world.object.delete`, is an editor
   edit that frees the object without telling the AI that owns it, so it is
