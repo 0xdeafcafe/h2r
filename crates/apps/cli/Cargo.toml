@@ -151,6 +151,8 @@ cmd-live = { path = "../cmd-live", default-features = false }
 cmd-drive = { path = "../cmd-drive", default-features = false }
 # h2's developer commands: the agent client, emit, films, the lab, lockstep, memory, movies, parity and the store (docs/dev/crate-structure.md).
 cmd-dev = { path = "../cmd-dev", default-features = false }
+# `h2 ark`: the disc folder's scan and the full-screen installer; the installs run here (docs/apps/cli/ark.md).
+cmd-ark = { path = "../cmd-ark" }
 
 [dev-dependencies]
 time = "0.3"

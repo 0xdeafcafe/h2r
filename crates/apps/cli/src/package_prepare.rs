@@ -52,6 +52,11 @@ pub fn prepare(disc: &Path, data: &Path, o: Opts, say: &mut dyn FnMut(String)) -
     walk(disc, data, o, false, say)
 }
 
+/// What [`prepare`] would convert, without converting (the `h2 ark` status).
+pub fn look(disc: &Path, data: &Path, o: Opts, say: &mut dyn FnMut(String)) -> Converted {
+    walk(disc, data, o, true, say)
+}
+
 fn walk(disc: &Path, data: &Path, o: Opts, dry: bool, say: &mut dyn FnMut(String)) -> Converted {
     let (baked, problems) = boot::packages::baked();
     for p in problems {

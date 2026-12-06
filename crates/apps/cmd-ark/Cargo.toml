@@ -16,6 +16,9 @@ h1map = { path = "../../tools/h1map" }
 # The Halo 2 retail build string (`map::build::BUILD_STRING`).
 map.workspace = true
 
+# The full-screen installer (`ui`); crossterm comes through ratatui.
+ratatui = "0.30"
+
 [dev-dependencies]
 tempfile = "3"
 
