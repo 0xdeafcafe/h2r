@@ -53,7 +53,9 @@ fn image(root: &[Node]) -> Vec<u8> {
 fn head(magic: &[u8; 4], version: u32) -> Vec<u8> {
     let mut b = vec![0u8; HEAD_LEN];
     b[0..4].copy_from_slice(magic);
-    b[4..8].copy_from_slice(&version.to_le_bytes());
+    // The Xbox 360 (`head`) writes it big-endian, the Xbox (`daeh`) little.
+    let v = if magic == b"head" { version.to_be_bytes() } else { version.to_le_bytes() };
+    b[4..8].copy_from_slice(&v);
     b
 }
 
@@ -169,6 +171,20 @@ fn unrecognised_files_are_listed_with_a_reason() {
     assert!(reasons.iter().all(|r| !r.1.is_empty()));
     assert!(reasons.iter().any(|r| r.0 == "other.iso" && r.1.contains("12345678")));
     assert!(reasons.iter().any(|r| r.0 == "xbox1.map" && r.1.contains("Halo 1 disc")));
+}
+
+#[test]
+fn halo1_pc_resource_files_are_neither_maps_nor_unknown() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    write(p, "a10.map", &head(b"daeh", 7));
+    for name in ["bitmaps.map", "Sounds.map", "loc.map"] {
+        write(p, name, &[1, 0, 0, 0, 0x10, 0, 0, 0]);
+    }
+    let s = scan(p);
+    assert_eq!(kinds(&s), [Kind::Halo1Pc]);
+    assert_eq!(s.sources[0].maps, ["a10"]);
+    assert!(s.unknown.is_empty(), "{:?}", s.unknown);
 }
 
 #[test]

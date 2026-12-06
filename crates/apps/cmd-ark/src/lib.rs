@@ -21,8 +21,10 @@ use xiso::{Entry, Xiso};
 
 /// Halo 2's title ID in the XBE certificate.
 const HALO2_TITLE_ID: u32 = 0x4D53_0064;
-/// The Halo 3 (Xbox 360) cache version, `head` at 0.
+/// The Halo 3 (Xbox 360) cache version, `head` at 0, big-endian at 4.
 const H3_VERSION: u32 = 11;
+/// Halo 1 PC's resource files: `.map` by name, not cache files.
+const H1_RESOURCE_MAPS: [&str; 3] = ["bitmaps", "sounds", "loc"];
 /// Bytes of map header read: the Halo 1 and Halo 2 headers are `0x800`.
 const HEAD_LEN: usize = 0x800;
 /// The Halo 2 header's build string.
@@ -214,6 +216,8 @@ fn scan_dir(dir: &Path, out: &mut Scan) {
                     s.bytes += meta.len();
                     s.mtime = s.mtime.max(mtime_secs(&meta));
                 }
+                // Halo 1 PC's shared resource files sit beside its maps.
+                Err(_) if H1_RESOURCE_MAPS.contains(&stem_lower(&p).as_str()) => {}
                 Err(reason) => out.unknown.push(Unknown { path: p, reason }),
             }
         }
@@ -239,6 +243,8 @@ pub fn classify_head(head: &[u8]) -> Result<Kind, String> {
         return Err(format!("{} bytes: too short for a map header", head.len()));
     }
     let version = u32::from_le_bytes([head[4], head[5], head[6], head[7]]);
+    // The Xbox 360 writes the version word big-endian.
+    let version_be = u32::from_be_bytes([head[4], head[5], head[6], head[7]]);
     match &head[0..4] {
         b"daeh" => match version {
             h1map::CE_VERSION => Ok(Kind::Halo1Ce),
@@ -254,8 +260,8 @@ pub fn classify_head(head: &[u8]) -> Result<Kind, String> {
             }
             v => Err(format!("`daeh` map, cache version {v}: not a version this reader knows")),
         },
-        b"head" if version == H3_VERSION => Err("Halo 3 map: import it from the Halo 3 disc".into()),
-        b"head" => Err(format!("`head` map, cache version {version}: not a version this reader knows")),
+        b"head" if version_be == H3_VERSION => Err("Halo 3 map: import it from the Halo 3 disc".into()),
+        b"head" => Err(format!("`head` map, cache version {version_be}: not a version this reader knows")),
         _ => Err("not a map: no `daeh` or `head` signature".into()),
     }
 }
@@ -330,7 +336,7 @@ fn classify_entries<R: Read + Seek>(
             .and_then(|_| r.read_exact(&mut head))
             .map_err(|e| format!("map unreadable: {e}"))?;
         return if &head[0..4] == b"head"
-            && u32::from_le_bytes([head[4], head[5], head[6], head[7]]) == H3_VERSION
+            && u32::from_be_bytes([head[4], head[5], head[6], head[7]]) == H3_VERSION
         {
             Ok((Kind::Halo3Xbox, maps.into_iter().map(|(_, s)| s).collect()))
         } else {
