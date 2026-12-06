@@ -349,7 +349,7 @@ fn merged_surfaces_keep_their_source_material_assignment() {
     for (i, surface) in rock.surfaces.iter_mut().enumerate() {
         surface.material = (i % 2 + 2) as u16;
     }
-    super::merge_materials(&mut level, &rock, |i| i).unwrap();
+    super::merge_materials(&mut level, &rock, |i| i, None).unwrap();
     let expected: Vec<_> = rock.surfaces.iter().map(|s| s.material).collect();
     let actual: Vec<_> = level.surfaces[count..].iter().map(|s| s.material).collect();
     assert_eq!(actual, expected);
@@ -624,4 +624,123 @@ fn a_rock_over_another_rock_keeps_the_level_a_tree() {
     }
     assert_eq!(locate(&b, [2.5, 0.0, 1.0]), None);
     assert_eq!(locate(&b, [1.8, 0.4, 0.8]), None);
+}
+
+/// [`level`] with its floor three tiles (`x` from -50 to -25, -25 to 0,
+/// 0 to 3) behind a 2D tree, as a compiled floor is: the level and the
+/// tiles' surfaces.
+fn tiled_level() -> (Bsp, [u16; 3]) {
+    let mut b = level();
+    b.surfaces.clear();
+    b.edges.clear();
+    b.vertices.clear();
+    let tile = |b: &mut Bsp, x0: f32, x1: f32| {
+        add_surface(b, 0, &[[x0, -50.0, 0.0], [x1, -50.0, 0.0], [x1, 50.0, 0.0], [x0, 50.0, 0.0]])
+    };
+    let t = [tile(&mut b, -50.0, -25.0), tile(&mut b, -25.0, 0.0), tile(&mut b, 0.0, 3.0)];
+    let wall = add_surface(
+        &mut b,
+        0x8001,
+        &[[3.0, -50.0, 0.0], [3.0, -50.0, 20.0], [3.0, 50.0, 20.0], [3.0, 50.0, 0.0]],
+    );
+    // The floor's 2D space is (x, y); the front (`+0xe`) at `x - d >= 0`.
+    b.nodes_2d = vec![
+        Node2d { plane: [1.0, 0.0, 0.0], back: Child2d::Node(1), front: Child2d::Surface(t[2]) },
+        Node2d { plane: [1.0, 0.0, -25.0], back: Child2d::Surface(t[0]), front: Child2d::Surface(t[1]) },
+    ];
+    b.refs = vec![r(0, Child2d::Node(0).raw()), r(0x8001, Child2d::Surface(wall).raw())];
+    (b, t)
+}
+
+/// The references of `b`'s leaves from leaf `from` on.
+fn runs_from(b: &Bsp, from: usize) -> Vec<Bsp2dRef> {
+    b.leaves[from..]
+        .iter()
+        .filter(|l| l.ref_count > 0)
+        .flat_map(|l| b.refs[l.first_ref as usize..][..usize::from(l.ref_count)].iter().copied())
+        .collect()
+}
+
+#[test]
+fn a_carried_floor_names_only_the_tiles_its_cell_reaches() {
+    let (before, t) = tiled_level();
+    assert_eq!(before.validate(1), Vec::<String>::new());
+    let mut b = before.clone();
+    let (rock, _) = rock();
+    merge(&mut b, &rock, 0).unwrap();
+    assert_eq!(b.validate(1), Vec::<String>::new());
+    let carried: Vec<_> = runs_from(&b, before.leaves.len())
+        .into_iter()
+        .filter(|x| x.plane & 0x7fff == 0)
+        .collect();
+    // The rock's box spans x 1.0 to 4.0: only the tile from 0 to 3, each
+    // time straight to it, never the floor's whole 2D tree.
+    assert!(!carried.is_empty());
+    assert!(carried.iter().all(|x| x.node == Child2d::Surface(t[2]).raw()), "{carried:?}");
+    // Rays still find it beside the rock, and the far tiles as before.
+    let h = hit(&b, [1.3, 1.0, 5.0], [1.3, 1.0, -5.0]);
+    assert_eq!((h.surface, h.t), (usize::from(t[2]), 0.5));
+    for x in [-30.0, -5.0] {
+        let (from, to) = ([x, 3.0, 5.0], [x, 3.0, -5.0]);
+        assert_eq!(vector(&b, from, to), vector(&before, from, to), "{x}");
+    }
+    // A sphere over the rock tests the far tiles only from the level's
+    // own leaf, not from each of the rock's leaves on the floor.
+    let far: usize = runs_from(&b, before.leaves.len())
+        .iter()
+        .filter(|x| x.node == Child2d::Node(0).raw())
+        .count();
+    assert_eq!(far, 0);
+}
+
+#[test]
+fn a_pocket_keeps_the_objects_centre_open_and_nothing_else() {
+    let before = level();
+    let mut b = before.clone();
+    let (rock, pose) = rock();
+    let centre = pose.point([0.0, 0.0, 0.0]).map(|v| v as f32);
+    let merged = merge_materials(&mut b, &rock, |i| i, Some(centre)).unwrap();
+    assert_eq!(b.validate(1), Vec::<String>::new());
+    assert_eq!(crate::collision::shape(&b).2, 1);
+    // The centre is open, in the level leaf's cluster, with no
+    // references; the rock round it solid.
+    let l = locate(&b, centre).expect("the centre is open");
+    assert_eq!(merged.stand_ins[l - before.leaves.len()], 0);
+    assert_eq!(b.leaves[l].ref_count, 0);
+    for d in [[0.1, 0.0, 0.0], [0.0, -0.1, 0.0], [0.0, 0.0, 0.5]] {
+        let p = std::array::from_fn(|k| centre[k] + d[k]);
+        assert_eq!(locate(&b, p), None, "{p:?}");
+    }
+    // A ray from above still stops on the rock's top, through the centre
+    // too.
+    let top = pose.point([0.3, 0.2, 1.0]).map(|v| v as f32);
+    let h = hit(&b, [top[0], top[1], 5.0], [top[0], top[1], -5.0]);
+    assert!(h.surface >= before.surfaces.len() && (h.t - 0.35).abs() < 1e-4, "{h:?}");
+    let h = hit(&b, [centre[0], centre[1], 5.0], [centre[0], centre[1], -5.0]);
+    assert!(h.surface >= before.surfaces.len(), "{h:?}");
+}
+
+#[test]
+fn the_location_searches_of_solid_centres_are_refused_by_name_over_the_budget() {
+    use crate::convert::halo1::check_placement_searches;
+    let (rock, pose) = rock();
+    let centre = pose.point([0.0, 0.0, 0.0]).map(|v| v as f32);
+    let spheres = vec![
+        ("tree".to_string(), [9.0, 9.0, 1.0], [-5.0, 0.0, 1.0], 2.0),
+        ("rock".to_string(), [2.5, 0.0, 0.5], centre, 2.0),
+    ];
+    // Merged without a pocket, the rock's centre is solid: its search
+    // counts; the tree's centre is open and does not.
+    let mut solid = level();
+    merge(&mut solid, &rock, 0).unwrap();
+    let tests = crate::collision::sphere_walk(&solid, centre, 2.0).surface_tests;
+    assert!(tests > 0);
+    let (name, why) = check_placement_searches(&solid, &spheres, tests - 1).unwrap_err();
+    assert_eq!(name, "rock");
+    assert!(why.contains("1 placed objects") && why.contains(&format!("make {tests} ")), "{why}");
+    check_placement_searches(&solid, &spheres, tests).unwrap();
+    // With the pocket nothing is searched.
+    let mut open = level();
+    merge_materials(&mut open, &rock, |i| i, Some(centre)).unwrap();
+    check_placement_searches(&open, &spheres, 0).unwrap();
 }

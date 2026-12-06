@@ -45,13 +45,19 @@
 //! (docs/tools/h1/notes/multiplayer.md, "2026-12-06").
 //!
 //! An open leaf of a copy stands in part of its level leaf, so it carries,
-//! with its own 2D references, those of that leaf whose planes its cell
-//! touches: a ray leaving the piece's open space into the level's solid
+//! with its own 2D references, those of that leaf whose surfaces its cell
+//! touches, each narrowed to those surfaces ([`narrowed`]): a ray leaving
+//! the piece's open space into the level's solid
 //! looks its surface up in the leaf it leaves (`0x001dea00`,
 //! docs/formats/tags/collision.md, "What the engine does with a BSP"),
 //! which tries every reference on the crossed plane and keeps a surface
 //! only when the point is on its polygon. Cells are clipped convex
 //! polyhedra in `f64`.
+//!
+//! The placed object's bounding centre stays open ([`POCKET`]), so the
+//! engine locates the object there as Halo 1 did rather than with a
+//! volume search at its bounding radius through the merged forest round
+//! it.
 
 use std::collections::HashMap;
 
@@ -313,10 +319,12 @@ fn too_big(what: &'static str, value: usize) -> Error {
     }
 }
 
-/// A convex cell: its faces, each a convex polygon.
+/// A convex cell: its faces, each a convex polygon, and the half-spaces
+/// it was cut from (inside where `n . p - d >= 0`).
 #[derive(Clone, Debug)]
 struct Cell {
     faces: Vec<Vec<V>>,
+    bounds: Vec<(V, f64)>,
 }
 
 impl Cell {
@@ -329,7 +337,16 @@ impl Cell {
             ]
         };
         let f = |is: [usize; 4]| is.iter().map(|&i| c(i)).collect::<Vec<_>>();
+        let mut bounds = Vec::new();
+        for a in 0..3 {
+            let mut n = [0.0; 3];
+            n[a] = 1.0;
+            bounds.push((n, lo[a]));
+            n[a] = -1.0;
+            bounds.push((n, -hi[a]));
+        }
         Self {
+            bounds,
             faces: vec![
                 f([0, 2, 6, 4]),
                 f([1, 5, 7, 3]),
@@ -377,8 +394,10 @@ impl Cell {
                 faces.push(kept);
             }
         }
+        let mut bounds = self.bounds.clone();
+        bounds.push((n.map(|v| s * v), s * d));
         if faces.is_empty() {
-            return Self { faces };
+            return Self { faces, bounds };
         }
         // The cap: the cut points in order round their centre.
         if cut.len() >= 3 {
@@ -401,7 +420,40 @@ impl Cell {
                 faces.push(cut);
             }
         }
-        Self { faces }
+        Self { faces, bounds }
+    }
+
+    /// Whether the convex polygon `poly` reaches the cell (within
+    /// [`TOUCH`]): what is left of it after every half-space the cell was
+    /// cut from.
+    fn touches_polygon(&self, poly: &[V]) -> bool {
+        let mut p = poly.to_vec();
+        for &(n, d) in &self.bounds {
+            let dist = |q: V| dot(n, q) - d + TOUCH;
+            let mut kept = Vec::with_capacity(p.len() + 1);
+            for i in 0..p.len() {
+                let (a, b) = (p[i], p[(i + 1) % p.len()]);
+                let (da, db) = (dist(a), dist(b));
+                if da >= 0.0 {
+                    kept.push(a);
+                }
+                if (da >= 0.0) != (db >= 0.0) {
+                    let t = da / (da - db);
+                    kept.push(std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t));
+                }
+            }
+            if kept.is_empty() {
+                return false;
+            }
+            p = kept;
+        }
+        !p.is_empty()
+    }
+
+    /// Whether `p` is in the cell: on each half-space's inside, as the
+    /// engine's point walk takes a node's front at `d >= 0`.
+    fn contains(&self, p: V) -> bool {
+        !self.is_empty() && self.bounds.iter().all(|&(n, d)| dot(n, p) - d >= -EPS)
     }
 
     /// Whether the cell reaches the plane `n . p - d = 0`.
@@ -621,16 +673,113 @@ enum Part {
 struct Cut<'a> {
     level: &'a Bsp,
     piece: &'a Bsp,
+    base: Base,
     host: usize,
     nodes: Vec<(u16, Part, Part)>,
     leaves: Vec<CutLeaf>,
     solid: bool,
+    /// The point to hollow ([`Pocket`]) and the first of its six planes,
+    /// relative to the piece's first; cleared once hollowed.
+    pocket: Option<(V, u16)>,
 }
 
 struct CutLeaf {
-    piece: usize,
+    /// The host's references, narrowed to the cell ([`narrowed`]).
     carried: Vec<Bsp2dRef>,
+    /// The piece leaf's own, narrowed to the cell and moved to the merged
+    /// blocks.
+    own: Vec<Bsp2dRef>,
+    /// The piece leaf's flags.
+    flags: u8,
     host_flag: u8,
+}
+
+/// Most surfaces a reference narrowed to a cell names one by one, a
+/// reference each (`node` bit 15 set: a surface, as a quarter of retail's
+/// references are). More keep the 2D tree.
+pub const DIRECT_MAX: usize = 8;
+
+/// The surfaces the 2D subtree `c` of `bsp` reaches ([`NO_SURFACE`] left
+/// out). Bounded by the 2D node count, so a looping tree ends.
+fn surfaces_2d(bsp: &Bsp, c: Child2d, out: &mut Vec<u16>) -> Result<()> {
+    let mut stack = vec![c];
+    let mut steps = 0usize;
+    while let Some(c) = stack.pop() {
+        match c {
+            Child2d::Surface(NO_SURFACE) => {}
+            Child2d::Surface(s) => {
+                if !out.contains(&s) {
+                    out.push(s);
+                }
+            }
+            Child2d::Node(n) => {
+                steps += 1;
+                if steps > bsp.nodes_2d.len() {
+                    return Err(Error::Invalid("a 2D tree has a cycle"));
+                }
+                let n = bsp
+                    .nodes_2d
+                    .get(usize::from(n))
+                    .ok_or(Error::Invalid("a 2D child names no node"))?;
+                stack.push(n.front);
+                stack.push(n.back);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Surface `s` of `bsp` as a polygon (its ring, by the engine's rule).
+fn polygon(bsp: &Bsp, s: u16) -> Vec<V> {
+    bsp.surface_ring(usize::from(s))
+        .into_iter()
+        .filter_map(|v| bsp.vertices.get(v).map(|v| wide(v.point)))
+        .collect()
+}
+
+/// Reference `r` of `bsp` as a leaf whose cell is `cell` needs it, pushed
+/// to `out`: nothing when the cell misses its plane or every surface it
+/// reaches; itself when the cell reaches all of them (or more than
+/// [`DIRECT_MAX`]); else one reference straight to each surface the cell
+/// reaches.
+///
+/// Halo 2's sphere walk (`0x001ddea0`) tests every surface a matched
+/// reference reaches within the sphere, once per leaf that holds it, and
+/// keeps no record of the surfaces it has tested. A reference whose 2D
+/// tree spans a level leaf's whole floor, carried into every leaf of every
+/// piece standing on that floor, had one radius-7.7 sphere on Timberland
+/// test one floor surface 143 times (docs/tools/h1/notes/multiplayer.md,
+/// "2026-12-06"). The ray matcher (`0x001dea00`) keeps a surface only when
+/// the crossing point is on its polygon, and a crossing out of the cell is
+/// on the cell, so the surfaces left out are ones it never keeps there.
+fn narrowed(bsp: &Bsp, r: Bsp2dRef, cell: &Cell, out: &mut Vec<Bsp2dRef>) -> Result<()> {
+    let (n, d) = plane_of(bsp, usize::from(r.plane & 0x7fff))?;
+    if !cell.touches(n, d) {
+        return Ok(());
+    }
+    let mut all = Vec::new();
+    surfaces_2d(bsp, r.target(), &mut all)?;
+    let reached: Vec<u16> = all
+        .iter()
+        .copied()
+        .filter(|&s| cell.touches_polygon(&polygon(bsp, s)))
+        .collect();
+    let mut push = |r: Bsp2dRef| {
+        if !out.contains(&r) {
+            out.push(r);
+        }
+    };
+    if reached.is_empty() {
+        return Ok(());
+    }
+    if reached.len() == all.len() || reached.len() > DIRECT_MAX {
+        push(r);
+    } else {
+        for s in reached {
+            push(Bsp2dRef { plane: r.plane, node: Child2d::Surface(s).raw() });
+        }
+    }
+    Ok(())
 }
 
 impl Cut<'_> {
@@ -643,7 +792,13 @@ impl Cut<'_> {
         match c {
             Child::None => {
                 self.solid = true;
-                Ok(Part::Solid)
+                match self.pocket {
+                    Some((p, first)) if cell.contains(p) => {
+                        self.pocket = None;
+                        Ok(self.hollow(first))
+                    }
+                    _ => Ok(Part::Solid),
+                }
             }
             Child::Leaf(l) => self.leaf(l as usize, cell),
             Child::Node(n) => {
@@ -673,18 +828,33 @@ impl Cut<'_> {
         }
     }
 
-    /// Piece leaf `l` reached over `cell`: it carries each of the host's
-    /// references whose plane `cell` touches.
-    fn leaf(&mut self, l: usize, cell: &Cell) -> Result<Part> {
-        if l >= self.piece.leaves.len() {
-            return Err(Error::Invalid("a piece's leaf is missing"));
+    /// The pocket's six planes as a chain of nodes, each one's front solid,
+    /// ending in an open leaf with no references ([`Pocket`]).
+    fn hollow(&mut self, first: u16) -> Part {
+        self.leaves.push(CutLeaf { carried: Vec::new(), own: Vec::new(), flags: 0, host_flag: 0 });
+        let mut inside = Part::Leaf(self.leaves.len() - 1);
+        for k in (0..6).rev() {
+            self.nodes.push((first + k, inside, Part::Solid));
+            inside = Part::Node(self.nodes.len() - 1);
         }
+        inside
+    }
+
+    /// Piece leaf `l` reached over `cell`: its own references and the
+    /// host's, each narrowed to `cell` ([`narrowed`]).
+    fn leaf(&mut self, l: usize, cell: &Cell) -> Result<Part> {
+        let src = *self
+            .piece
+            .leaves
+            .get(l)
+            .ok_or(Error::Invalid("a piece's leaf is missing"))?;
         let h = *self
             .level
             .leaves
             .get(self.host)
             .ok_or(Error::Invalid("a level leaf is missing"))?;
-        let mut leaf = CutLeaf { piece: l, carried: Vec::new(), host_flag: 0 };
+        let mut leaf =
+            CutLeaf { carried: Vec::new(), own: Vec::new(), flags: src.flags, host_flag: 0 };
         if h.ref_count != 0 {
             let first = h.first_ref as usize;
             let refs = self
@@ -692,13 +862,32 @@ impl Cut<'_> {
                 .refs
                 .get(first..first + usize::from(h.ref_count))
                 .ok_or(Error::Invalid("a level leaf's references run past the block"))?;
-            for r in refs {
-                let (n, d) = plane_of(self.level, usize::from(r.plane & 0x7fff))?;
-                if cell.touches(n, d) && !leaf.carried.contains(r) {
-                    leaf.carried.push(*r);
-                    leaf.host_flag = h.flags & 1;
-                }
+            for &r in refs {
+                narrowed(self.level, r, cell, &mut leaf.carried)?;
             }
+            if !leaf.carried.is_empty() {
+                leaf.host_flag = h.flags & 1;
+            }
+        }
+        if src.ref_count != 0 {
+            let first = src.first_ref as usize;
+            let refs = self
+                .piece
+                .refs
+                .get(first..first + usize::from(src.ref_count))
+                .ok_or(Error::Invalid("a piece leaf's references run past the block"))?;
+            let mut own = Vec::new();
+            for &r in refs {
+                narrowed(self.piece, r, cell, &mut own)?;
+            }
+            let b = self.base;
+            leaf.own = own
+                .into_iter()
+                .map(|r| Bsp2dRef {
+                    plane: shift_flagged(r.plane, b.planes),
+                    node: if r.node == u16::MAX { r.node } else { shift_2d(r.target(), b).raw() },
+                })
+                .collect();
         }
         self.leaves.push(leaf);
         Ok(Part::Leaf(self.leaves.len() - 1))
@@ -720,14 +909,34 @@ impl Cut<'_> {
 /// changes when the piece's solid reaches no open leaf, or when it fails
 /// (an index past what Halo 2's packed fields hold).
 pub fn merge(level: &mut Bsp, piece: &Bsp, material: u16) -> Result<Merged> {
-    merge_materials(level, piece, |_| material)
+    merge_materials(level, piece, |_| material, None)
 }
 
-/// Preserve the surface indices after the caller resolves the source material palette.
+/// Half the side of the open cube [`merge_materials`] leaves at a placed
+/// object's bounding centre when the piece's solid holds it (world units).
+pub const POCKET: f32 = 0.05;
+
+/// [`merge`], keeping the piece's surface materials through `material`
+/// (the caller resolves the source palette), and with `pocket`, the placed
+/// object's bounding-sphere centre in the level's space.
+///
+/// **Pocket.** The engine finds an object's location (`0x000bf510`) by the
+/// structure leaf at its bounding centre, and only when that is solid with
+/// the volume search at its bounding radius, which on a merged forest
+/// tests thousands of surfaces per object (`collision::sphere_walk`). A
+/// rock or tree's centre is inside its own collision. In Halo 1 it never
+/// was: the object's collision is not the structure's, so its location is
+/// the open space it stands in. So where the piece's solid holds `pocket`,
+/// the copy keeps a cube of side `2 * POCKET` around it open: six nodes
+/// whose fronts are solid and an open leaf with no references standing in
+/// the copy's level leaf (its cluster). A ray reaches it only through the
+/// piece's surface, where it has already hit; the volume search finds
+/// nothing in it.
 pub(crate) fn merge_materials(
     level: &mut Bsp,
     piece: &Bsp,
     material: impl Fn(u16) -> u16,
+    pocket: Option<[f32; 3]>,
 ) -> Result<Merged> {
     if piece.nodes.is_empty() || piece.surfaces.is_empty() || piece.vertices.is_empty() {
         return Ok(Merged::default());
@@ -742,7 +951,7 @@ pub(crate) fn merge_materials(
     };
     let gate = base.planes + piece.planes.len();
     for (what, n, max) in [
-        ("plane", gate + 6, MAX_FLAGGED + 1),
+        ("plane", gate + 12, MAX_FLAGGED + 1),
         (
             "2D node",
             base.nodes_2d + piece.nodes_2d.len(),
@@ -809,28 +1018,17 @@ pub(crate) fn merge_materials(
         n[a] = -1.0;
         out.planes.push(Plane([n[0], n[1], n[2], -lo[a] as f32]));
     }
-
-    // Each piece leaf's own references, moved to the merged blocks.
-    let own: Vec<Vec<Bsp2dRef>> = piece
-        .leaves
-        .iter()
-        .map(|src| {
-            if src.ref_count == 0 {
-                return Ok(Vec::new());
-            }
-            let first = src.first_ref as usize;
-            Ok(piece
-                .refs
-                .get(first..first + usize::from(src.ref_count))
-                .ok_or(Error::Invalid("a piece leaf's references run past the block"))?
-                .iter()
-                .map(|r| Bsp2dRef {
-                    plane: shift_flagged(r.plane, base.planes),
-                    node: if r.node == u16::MAX { r.node } else { shift_2d(r.target(), base).raw() },
-                })
-                .collect())
-        })
-        .collect::<Result<_>>()?;
+    // The pocket's six planes after the box's, inside each one's back.
+    let pocket = pocket.map(|c| {
+        for a in 0..3 {
+            let mut n = [0.0f32; 3];
+            n[a] = 1.0;
+            out.planes.push(Plane([n[0], n[1], n[2], c[a] + POCKET]));
+            n[a] = -1.0;
+            out.planes.push(Plane([n[0], n[1], n[2], -(c[a] - POCKET)]));
+        }
+        (wide(c), (piece.planes.len() + 6) as u16)
+    });
 
     let mut merged = Merged::default();
     let mut runs = Runs::new(&out.refs);
@@ -865,10 +1063,12 @@ pub(crate) fn merge_materials(
         let mut cut = Cut {
             level: &*level,
             piece,
+            base,
             host: slot.leaf,
             nodes: Vec::new(),
             leaves: Vec::new(),
             solid: false,
+            pocket,
         };
         let root = cut.walk(Child::Node(0), &cell, 0)?;
         if !cut.solid {
@@ -920,7 +1120,7 @@ pub(crate) fn merge_materials(
             });
         }
         for leaf in &cut.leaves {
-            let (carried, own) = (&leaf.carried, &own[leaf.piece]);
+            let (carried, own) = (&leaf.carried, &leaf.own);
             let count = carried.len() + own.len();
             let count = u8::try_from(count).map_err(|_| Error::TooBig {
                 what: "leaf 2D reference count",
@@ -941,7 +1141,7 @@ pub(crate) fn merge_materials(
             };
             let first_ref = if count == 0 { 0xffff } else { runs.place(&mut out.refs, &orders)? };
             out.leaves.push(Leaf {
-                flags: piece.leaves[leaf.piece].flags | leaf.host_flag,
+                flags: leaf.flags | leaf.host_flag,
                 ref_count: count,
                 first_ref,
             });

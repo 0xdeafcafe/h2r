@@ -198,6 +198,10 @@ impl Halo1Objects for Audit<'_> {
         self.inner.collision(group, name)
     }
 
+    fn bounding_sphere(&mut self, group: [u8; 4], name: &str) -> Result<([f32; 3], f32), String> {
+        self.inner.bounding_sphere(group, name)
+    }
+
     fn take(&mut self) -> ObjectTags {
         let t = self.inner.tree();
         assert!(t.model_shader_error.is_none(), "{:?}", t.model_shader_error);
