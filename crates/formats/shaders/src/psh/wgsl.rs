@@ -1368,7 +1368,8 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
             && matches!(textures[i], Some(TextureDim::D2 | TextureDim::Cube))
     });
     // A cube on the bump stage (Delta's temple pools) is read along the
-    // water's reflection ([`super::ssr::WGSL_POOL_CUBE`]).
+    // view's reflection off the water, rebuilt from the fresnel stage's
+    // coordinate ([`super::ssr::WGSL_POOL_CUBE`]).
     let pool_cube = pool.is_some_and(|i| textures[i] == Some(TextureDim::Cube));
     // An object's marked cube falls back to the live environment probe;
     // a water pass keeps its own mirror.
@@ -1702,8 +1703,8 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                 // the image at the bumped coordinates.
                 let fetch = if textures[i] == Some(TextureDim::Cube) {
                     format!(
-                        "let r = xps_ssr_pool_r({}, bump);\n        t{i} = xps_ssr_fetch_pool({}, bump);",
-                        bump_cube_coordinate(&tc),
+                        "let r = xps_ssr_pool_r(i.t{}, bump);\n        t{i} = xps_ssr_fetch_pool_cube({}, r);",
+                        super::ssr::POOL_VIEW_COORD,
                         sample("r")
                     )
                 } else {
@@ -1806,6 +1807,18 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
         }
         if !line.is_empty() {
             let _ = writeln!(s, "    {line}");
+        }
+        // The world's lightmap stage (the sun stage, the arm's, or the
+        // marked plain fetch) is scaled by the frame's live multiplier,
+        // `1 + xps.alpha_ref.z` (`native_render::options::lightmap_scale`):
+        // z is 0 by default, so the factor is exactly 1.
+        if mode == TexMode::Project2d
+            && textures[i] == Some(TextureDim::D2)
+            && options.shadow[i].is_none()
+            && !layered[i]
+            && (sun_stage == Some(i) || arm_stage == Some(i) || bicubic & (1 << i) != 0)
+        {
+            let _ = writeln!(s, "    t{i} = vec4f(t{i}.rgb * (1.0 + xps.alpha_ref.z), t{i}.a);");
         }
         if fresnel == Some(i) {
             let _ = writeln!(s, "    xps_mirror_refl = t{i};");

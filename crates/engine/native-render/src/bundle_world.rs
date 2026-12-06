@@ -149,7 +149,7 @@ pub fn retail(device: &wgpu::Device, queue: &wgpu::Queue) -> BundleLayers {
         return l.clone();
     }
     let black = Level { ambient: vec![0], sh: [vec![[0; 4]], vec![[0; 4]], vec![[0; 4]]], suns: Vec::new() };
-    let page = Page { index: 0, width: 1, height: 1, mips: vec![black] };
+    let page = Page { index: 0, width: 1, height: 1, mips: vec![black], shade: None };
     let made = BundleLayers { views: upload_page(device, queue, &page), block: block(device, LightmapArmBlock::retail()) };
     all.push((device.clone(), made.clone()));
     made
@@ -159,4 +159,103 @@ pub fn retail(device: &wgpu::Device, queue: &wgpu::Queue) -> BundleLayers {
 pub fn registered(device: &wgpu::Device) -> Option<BundleLayers> {
     let all = RETAIL.lock().unwrap_or_else(|e| e.into_inner());
     all.iter().find(|(d, _)| d == device).map(|(_, l)| l.clone())
+}
+
+/// Which light a world batch's lightmap stage drew
+/// ([`crate::program::ProgramSet::lit_batch_pick`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LightmapSource {
+    /// The retail page (also the group whose arm block draws the page).
+    Retail,
+    /// Our bundle, its sun shaded by the baked `V` (Retail, Vibey).
+    Bundle,
+    /// Our bundle, its sun cast live by the cascades (Dynamic).
+    BundleLive,
+    /// The sun split's `I + D * S` (Dynamic, no bundle).
+    SunSplit,
+    /// The relight review's reconstructed pages.
+    Relight,
+}
+
+impl LightmapSource {
+    const ALL: [LightmapSource; 5] = [Self::Retail, Self::Bundle, Self::BundleLive, Self::SunSplit, Self::Relight];
+
+    /// The name `lighting.state`'s `drawn` uses.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Retail => "retail",
+            Self::Bundle => "bundle",
+            Self::BundleLive => "bundle_live",
+            Self::SunSplit => "sun_split",
+            Self::Relight => "relight",
+        }
+    }
+}
+
+/// World draws of lightmapped parts, by [`LightmapSource`]: one walk's
+/// count and the last whole walk's.
+pub struct DrawTally {
+    counting: [std::sync::atomic::AtomicU64; 5],
+    drawn: [std::sync::atomic::AtomicU64; 5],
+}
+
+impl DrawTally {
+    pub const fn new() -> Self {
+        Self {
+            counting: [const { std::sync::atomic::AtomicU64::new(0) }; 5],
+            drawn: [const { std::sync::atomic::AtomicU64::new(0) }; 5],
+        }
+    }
+
+    /// Counts `draws` world draws whose lightmap stage drew `source`.
+    pub fn count(&self, source: LightmapSource, draws: usize) {
+        self.counting[source as usize].fetch_add(draws as u64, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Closes the walk's count: [`Self::drawn`] reads it until the next call.
+    pub fn publish(&self) {
+        for (c, d) in self.counting.iter().zip(&self.drawn) {
+            d.store(c.swap(0, std::sync::atomic::Ordering::Relaxed), std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    /// The last whole walk's draws, by source.
+    pub fn drawn(&self) -> Vec<(LightmapSource, u64)> {
+        LightmapSource::ALL.iter().map(|&s| (s, self.drawn[s as usize].load(std::sync::atomic::Ordering::Relaxed))).collect()
+    }
+}
+
+impl Default for DrawTally {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// The world's tally, counted as each world pass records its draws
+/// (`GpuWorld::selection_packets`, `record_spans`) and closed at each
+/// walk's start (`frame_graph`'s `Stepped::begin`), so
+/// [`DrawTally::drawn`] is the last whole walk's. `lighting.state` reads it.
+pub static DRAWN: DrawTally = DrawTally::new();
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_walk_publishes_its_draws_by_source() {
+        let t = DrawTally::new();
+        t.count(LightmapSource::Bundle, 3);
+        t.count(LightmapSource::Retail, 2);
+        t.count(LightmapSource::Bundle, 1);
+        assert!(t.drawn().iter().all(|(_, n)| *n == 0), "nothing reads before the walk closes");
+        t.publish();
+        let d = t.drawn();
+        let get = |s| d.iter().find(|(x, _)| *x == s).map(|(_, n)| *n).unwrap();
+        assert_eq!(get(LightmapSource::Bundle), 4);
+        assert_eq!(get(LightmapSource::Retail), 2);
+        assert_eq!(get(LightmapSource::BundleLive), 0);
+        t.publish();
+        assert!(t.drawn().iter().all(|(_, n)| *n == 0), "a walk that drew nothing reads zero");
+        assert_eq!(LightmapSource::ALL.map(LightmapSource::name), ["retail", "bundle", "bundle_live", "sun_split", "relight"]);
+    }
 }

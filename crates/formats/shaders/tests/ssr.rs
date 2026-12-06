@@ -821,11 +821,11 @@ fn a_pools_far_side_shows_the_box_above_the_screen_and_retail_its_image() {
 }
 
 /// A pool whose bump stage has a cube bound (Delta's `temple_pool_water`
-/// on `cubemap_temple`): with the bit the cube is read along the water's
-/// reflection and is the last fallback after the march and the lake
-/// mirror; without it, and with no view in the group (Retail), the cube is
-/// read as retail's texture unit reads it, along the stage's bumped s and
-/// t and its r.
+/// on `cubemap_temple`): with the bit the cube is read along the view's
+/// reflection off the water, rebuilt from the fresnel stage's coordinate
+/// (`oT3`), and is the fallback after the march; the lake mirror is not
+/// read. Without the bit the cube is read along the stage's bumped s and t
+/// and its r.
 #[test]
 fn a_pools_cube_on_the_bump_stage_falls_back_last() {
     let cube_options = |ssr_pool: u8| PixelOptions {
@@ -846,9 +846,8 @@ fn a_pools_cube_on_the_bump_stage_falls_back_last() {
     assert!(ps.ssr && ps.warnings.is_empty(), "{:?}", ps.warnings);
     let m = ps.module();
     common::check(&m);
-    assert!(m.contains("let r = xps_ssr_pool_r(vec3f(uv, i.t1.z), bump);"), "{m}");
-    assert!(m.contains("if (dot(up, up) < 0.25) { return stage; }"), "with no view, Retail's direction: {m}");
-    assert!(m.contains("t1 = xps_ssr_fetch_pool(textureSampleBias(xps_tex1, xps_samp1, r,"), "{m}");
+    assert!(m.contains("let r = xps_ssr_pool_r(i.t3, bump);"), "the view from oT3: {m}");
+    assert!(m.contains("t1 = xps_ssr_fetch_pool_cube(textureSampleBias(xps_tex1, xps_samp1, r,"), "{m}");
     // A 2D image keeps its own text: no cube helper.
     assert!(!psh::translate(&pool_def(), &pool_options(0b10)).module().contains("xps_ssr_pool_r"));
     assert_eq!(ssr::pool_stage(&pool_def(), [Some(TextureDim::D2), Some(TextureDim::Cube), None, None], 0b10), 0b10);
@@ -858,12 +857,7 @@ fn a_pools_cube_on_the_bump_stage_falls_back_last() {
         return;
     };
     const BLUE: [u8; 4] = [0, 0, 255, 255];
-    const BOX: [u8; 4] = [255, 255, 0, 255];
-    const WATER: [u8; 4] = [40, 40, 40, 255];
     const FAR: (u32, u32) = (41, 6);
-    let texels: Vec<[u8; 4]> = (0..SIZE * SIZE).map(|n| if n / SIZE < 20 { BOX } else { WATER }).collect();
-    let mirror = gpu.texture(wgpu::TextureViewDimension::D2, [SIZE, SIZE, 1], &texels);
-    let other = gpu.texture(wgpu::TextureViewDimension::D2, [1, 1, 1], &[WATER]);
     let bump = gpu.texture(wgpu::TextureViewDimension::D2, [1, 1, 1], &[[0, 0, 0, 255]]);
     let cube = gpu.texture(wgpu::TextureViewDimension::Cube, [1, 1, 6], &[BLUE; 6]);
     let scene = draw_scene(&gpu, [1.2, 1.4, -0.2, 0.2]);
@@ -876,10 +870,14 @@ fn a_pools_cube_on_the_bump_stage_falls_back_last() {
     let no_mirror = view(March { steps: 0, ..March::default() }, 0);
     let retail = [0u8; ssr::UNIFORM_SIZE];
     let images = Some([&bump, &cube]);
-    let lakes = Some([&mirror, &other]);
+    // The cube pool's module reads no lake mirror, so the layout this
+    // harness derives from it has no mirror bindings (the renderer's group
+    // 2 layout is explicit and binds them all, `frame_graph::reflections`):
+    // the views that count a mirror still answer the cube.
+    let lakes: Option<[&wgpu::TextureView; 2]> = None;
     let z = [0.0; 3];
-    assert_eq!(draw_mirror_with(&gpu, &scene, &ps, z, &planar, lakes, images, FAR), BOX, "Planar: the box");
-    assert_eq!(draw_mirror_with(&gpu, &scene, &ps, z, &full, lakes, images, FAR), BOX, "Full: the march misses, the box");
+    assert_eq!(draw_mirror_with(&gpu, &scene, &ps, z, &planar, lakes, images, FAR), BLUE, "Planar: the cube, not the mirror's box");
+    assert_eq!(draw_mirror_with(&gpu, &scene, &ps, z, &full, lakes, images, FAR), BLUE, "Full: the march misses, the cube");
     assert_eq!(draw_mirror_with(&gpu, &scene, &ps, z, &no_mirror, lakes, images, FAR), BLUE, "no mirror: the cube");
     assert_eq!(draw_mirror_with(&gpu, &scene, &ps, z, &retail, lakes, images, FAR), BLUE, "Retail's empty group: the cube");
 }
@@ -1061,4 +1059,30 @@ fn a_box_behind_the_camera_shows_in_the_probe_and_retail_keeps_the_cube() {
     assert_eq!(draw(left, &view(moved)), BELOW, "moved onto the probe's sphere");
     // The march still answers first: straight ahead the box on screen.
     assert_eq!(draw([0.0, 0.0, 1.0], &view(drawn)), [255, 0, 0, 255], "the march's hit");
+}
+
+/// The pool cube's direction (`ssr::pool_reflection`, the CPU twin of
+/// `xps_ssr_pool_r`): the view towards the eye reflected off flat water.
+/// An eye straight above looks straight up the cube; an eye to the south
+/// (-y) of the pool, looking north and down, reads the cube northward and
+/// up, the far side's walls and canopy, at the angle it looks down; the
+/// bump leans it along world x and y; it is a unit vector.
+#[test]
+fn a_pools_cube_reads_the_views_reflection_off_the_water() {
+    let close = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-5);
+    // oT3 = 0.5 + 0.5 * v.xy, v the unit vector from the water to the eye.
+    let coord = |v: [f32; 3]| [0.5 + 0.5 * v[0], 0.5 + 0.5 * v[1]];
+    assert!(close(ssr::pool_reflection(coord([0.0, 0.0, 1.0]), [0.0, 0.0]), [0.0, 0.0, 1.0]), "from above: up");
+    let pitch = 0.4f32;
+    let v = [0.0, -pitch.cos(), pitch.sin()];
+    let r = ssr::pool_reflection(coord(v), [0.0, 0.0]);
+    assert!(close(r, [0.0, pitch.cos(), pitch.sin()]), "the far side, as high as the eye looks down: {r:?}");
+    let leaned = ssr::pool_reflection(coord(v), [0.1, 0.0]);
+    assert!(leaned[0] > 0.05 && leaned[2] > 0.0, "the bump leans it along +x: {leaned:?}");
+    let len = leaned.iter().map(|c| c * c).sum::<f32>().sqrt();
+    assert!((len - 1.0).abs() < 1e-5);
+    // A grazing view (interpolation can push the horizontal part past 1)
+    // stays a unit vector on the horizon, never NaN.
+    let r = ssr::pool_reflection([1.0, 0.5], [0.0, 0.0]);
+    assert!(close(r, [-1.0, 0.0, 0.0]), "{r:?}");
 }

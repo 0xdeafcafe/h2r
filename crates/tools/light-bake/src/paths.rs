@@ -10,8 +10,10 @@
 //! the sun layer. Sun light that arrives by a bounce is.
 //!
 //! The estimate is radiance along a cosine-distributed direction, so the
-//! irradiance on the texel's flat normal is pi times its mean
-//! ([`crate::accumulate`]). Pass `i` of a texel uses the `i`-th point of a
+//! irradiance on the texel's normal (the smooth one, `receivers::Texel::normal`)
+//! is pi times its mean ([`crate::accumulate`]). A first ray that would
+//! leave behind the texel's own triangle is mirrored in front of it
+//! ([`above`]), and its origin lifts along that triangle's normal. Pass `i` of a texel uses the `i`-th point of a
 //! low-discrepancy sequence shifted by a hash of the texel, so a run is
 //! deterministic.
 use crate::accumulate::{Accumulator, BakedPage, SunInput};
@@ -136,6 +138,22 @@ pub fn frame_of(t: &Texel) -> (V3, V3, V3) {
     }
 }
 
+/// The plane a texel's rays leave: its triangle's own normal, or the
+/// smooth one for a texel made without it.
+pub fn plane_normal(t: &Texel) -> V3 {
+    unit(t.flat)
+        .or_else(|| unit(t.normal))
+        .unwrap_or([0.0, 0.0, 1.0])
+}
+
+/// `d` mirrored to the front of the plane square to `flat` when it leaves
+/// behind it: a direction about the smooth normal that would go into the
+/// texel's own surface. `gpu_paths.wgsl`'s `generate` is the same.
+pub fn above(d: V3, flat: V3) -> V3 {
+    let c = dot(d, flat);
+    if c < 0.0 { add(d, scale(flat, -2.0 * c)) } else { d }
+}
+
 /// An orthonormal frame about `n` (Duff et al. 2017).
 pub(crate) fn about(n: V3) -> (V3, V3, V3) {
     let s = 1.0f32.copysign(n[2]);
@@ -212,9 +230,10 @@ pub fn sample(
     let f = frame_of(texel);
     let dir = cosine(u, v);
     let from = receivers::footprint_at(mesh, page, x, y, k);
-    let o = add(from, scale(f.2, LIFT));
+    let flat = plane_normal(texel);
+    let o = add(from, scale(flat, LIFT));
     let mut buried = false;
-    let radiance = path(scene, o, to_world(f, dir), &mut s, &mut buried);
+    let radiance = path(scene, o, above(to_world(f, dir), flat), &mut s, &mut buried);
     Some(Sample {
         dir,
         radiance,
@@ -454,8 +473,10 @@ mod tests {
                 chart: 0,
                 position,
                 normal,
+                flat: normal,
                 tangent: t4,
             }],
+            footprints: None,
         };
         (mesh, page)
     }

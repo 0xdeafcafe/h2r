@@ -77,7 +77,7 @@ bundle keeps what makes a page findable and replaces what it stores:
 
 | Layer, per page and mip | Format | Holds | Bytes a texel |
 |---|---|---|---:|
-| `ambient` | `Rgb9e5Ufloat` | irradiance on the flat normal from everything but the suns' direct light: sky, every bounce, glow, baked fixtures, the fill | 4 |
+| `ambient` | `Rgb9e5Ufloat` | irradiance on the texel's normal (its triangle's vertex normals interpolated, `receivers::smooth_normal`) from everything but the suns' direct light: sky, every bounce, glow, baked fixtures, the fill | 4 |
 | `red`, `green`, `blue` | `Rgba8Snorm` x 3 | that channel's linear SH over its `ambient`, in the texel's tangent frame; `w` spare | 12 |
 | `sun n`, one per sky light that lights the BSP | `Rgba8Snorm` | `xyz` the direction to the sun in the tangent frame, `w` its baked visibility `V` | 4 |
 | vertex streams, `v<n>.<layer>` | the page layers' formats, one texel a vertex in the mesh's vertex order | the same layers for geometry lit per vertex; the loader turns them into what the pass reads | as the layers |
@@ -105,13 +105,16 @@ keeps Halo 3's own:
   BSP's `transport.h2gi`. Both hold pixels derived from the owner's disc
   and stay out of Git and out of packages.
 - **Built.** `content::lightmap_bundle` (`crates/formats/content/src/lightmap_bundle.rs`)
-  writes and reads the file: the magic `H2LM`, version 2, the manifest as
+  writes and reads the file: the magic `H2LM`, version 3, the manifest as
   TOML (basis, checksums, BSP, state hash, tier, scale 1, 2 or 4, each sun's
-  sky, light, direction and colour, the pages, vertex streams and charts, and every
-  layer's name, size and SHA-256), then the layer blobs: pages first, then
-  streams. `Bundle::read` refuses a wrong magic, version, size or digest,
-  each with its own `BundleError`, and a bundle mixing the bases or a chart
-  naming a page or stream it lacks. `Bundle::halo2` builds a Halo 2 bundle;
+  sky, light, direction and colour, the pages with each page's `shade`
+  crop and size, vertex streams and charts, and every
+  layer's name, size and SHA-256), then the layer blobs: pages first, each
+  page's `shade` layers after its base mips ([lighting-tiers.md](lighting-tiers.md),
+  "Retail: the shade layer"), then streams. `Bundle::read` refuses a wrong
+  magic, version, size or digest, each with its own `BundleError` (an older
+  version is `Outdated`, whose text says to bake it again), and a bundle
+  mixing the bases or a chart naming a page or stream it lacks. `Bundle::halo2` builds a Halo 2 bundle;
   `rgb9e5_pack`, `snorm8_pack` and `f16_pack` store the layers;
   `HALO2_VECTOR_SCALE` is `s`; `path_for` gives the file's path.
 
@@ -129,7 +132,7 @@ light_c(n) = ambient_c * (1 + s * dot(vec_c, n - z))
            + k_c * max(0, dot(to_sun, n)) * shade        c = r, g, b
 ```
 
-`n` is the pass's bump sample, `z` the flat normal, `k` the sun's strength and `s` the vectors' scale (`HALO2_VECTOR_SCALE`); both are in the arm's uniform block (`LightmapArmBlock`), `k` from the manifest's sun (`Sun::colour`, the fit's scale the bake lit with, "Units"). The arm puts `light(n)`, encoded by the bundle's transfer, where the pass sampled the lightmap: it samples the page's `ambient`, `red`, `green`, `blue` and first `sun` layers at the lightmap's coordinates with the lightmap stage's sampler and calls `xps_lightmap_irradiance`, then `xps_lm_encode`. The page's alpha stays the retail page's.
+`n` is the pass's bump sample, `z` the texel's normal (the frame's `z`, the smooth normal the bake stored about), `k` the sun's strength and `s` the vectors' scale (`HALO2_VECTOR_SCALE`); both are in the arm's uniform block (`LightmapArmBlock`), `k` from the manifest's sun (`Sun::colour`, the fit's scale the bake lit with, "Units"). The arm puts `light(n)`, encoded by the bundle's transfer, where the pass sampled the lightmap: it samples the page's `ambient`, `red`, `green`, `blue` and first `sun` layers at the lightmap's coordinates with the lightmap stage's sampler and calls `xps_lightmap_irradiance`, then `xps_lm_encode`. The page's alpha stays the retail page's.
 
 A retail pass lights its bump from the tangent-space lighting vector `L` (stream `30`, which the vertex program turns into the tangent frame and writes to an interpolant, or to the coordinates of a stage that fetches the normalisation cube at it), in one of two forms. The factor: one combiner dots the bump texel with `L` and the product chain multiplies the lightmap by it, `page * dot(n, L)`. The offset (03a's `lightmap_tex_detail`, `lightmap_env` and `old_lightmap_tangentspace`, which `tex_bump`, `tex_bump_env_combined` and `tex_bump_detail_blend_detail` draw): `d = dot(n, L)`, `z.a = L.b` (the flat normal's dot), `x.a = k * d.b - k * z.a` with `k` an interpolant's alpha, then `t<lm> + t<lm> * x.a`, so `page * (1 + k (n.L - z.L))`.
 
@@ -149,8 +152,8 @@ The game's side:
 |---|---|---|
 | Load | `game::relight::load_bundle`, at BSP load before the sun split | the newest `.h2lm` in `<data>/lightmaps/<map>-bsp<N>/` whose manifest is a Halo 2 bundle of the map and BSP with both checksums (the state hash is slice 4's), read whole by `Bundle::read`. None there: retail, nothing said. One refused (magic, version, size, digest, layer, another revision, no transfer, a sun not a unit vector): retail, named once. A BSP with a bundle reads no split |
 | Compile | `native_render::program::bundle_scope` around the world's programs | a lit pass's lightmap stage takes the arm; a pass whose lightmap fetch is not a plain projective one is refused by name, as under the split |
-| Upload | `native_render::bundle_world`, `ProgramSet::install_bundle` | each bundle page the world's batches sample, by its retail page number: `ambient` `Rgb9e5Ufloat`, the vectors and the sun `Rgba8Snorm`, every mip. Two groups a batch: the sun shaded by `V` (Retail, Vibey) and by the cascades (Dynamic). A pass that also samples the texture accumulation target (a `_combined` template's lighting pass over its layer-1 colour, such as `opaque\tex_bump_detail_blend_detail`, which converted Halo 1 `senv` detail blends draw with) keeps its page and layers instead (`BatchTextures::Accumulation`), and its group is made per draw with the target the frame pins (`ProgramSet::accumulation_group`), as at Retail. Installed only when every lit part draws natively, as the split is |
-| Draw | `ProgramSet::lit_batch_binding` | Rebaked: the bundle's group for the Lighting value. Retail, and a BSP without a bundle: the retail group, whose black layers and block (`bundle_world::retail`, `w` 0) draw the page |
+| Upload | `native_render::bundle_world`, `ProgramSet::install_bundle` | each bundle page the world's batches sample, by its retail page number: `ambient` `Rgb9e5Ufloat`, the vectors and the sun `Rgba8Snorm`, every mip. Two groups a batch: the sun shaded by `V` (Retail, Vibey) and by the cascades (Dynamic). A pass that also samples the texture accumulation target (a `_combined` template's lighting pass over its layer-1 colour, such as `opaque\tex_bump_detail_blend_detail`, which converted Halo 1 `senv` detail blends draw with) keeps its page and layers instead (`BatchTextures::Accumulation`), and its group is made per draw with the target the frame pins (`ProgramSet::accumulation_group`), as at Retail. Refused when a lightmap page the world samples did not decode. A lit part with no native program, or in a section that did not read, draws nothing under any source (the gap `draw_scene` names), so it holds no install back; the relight review and the sun split install on the same rule. A refused bundle draws nowhere: `lighting.state` gives `installed: false` and `refused`, and the load logs a warning |
+| Draw | `ProgramSet::lit_batch_pick` | Rebaked: the bundle's group for the Lighting value. Retail, and a BSP without a bundle: the retail group, whose black layers and block (`bundle_world::retail`, `w` 0) draw the page. Each world pass counts its draws of lightmapped parts by the source it bound (`bundle_world::DRAWN`), which `lighting.state` gives as `drawn` |
 
 Objects keep the game's lighting inputs ([native-objects.md](../objects/native-objects.md), "Object lighting"): the frame's one sample under an object (`0x0003dfe0`, as retail) reads, where the page's texel was, the bundle's `ambient` plus the first sun's `k * max(0, sun.z) * V` at the same page and coordinates, point sampled at mip 0 (`relight::ObjectLight`, `light(z)` encoded by the transfer). The sample's result, normal and base colour stay retail's. `engine::sim_lightmap::bundle` holds it while the BSP's bundle draws and answers only under Rebaked and only in the render's refresh, so the tick's samples, and `sim.hashes`, are the same under both values of the row. A change of what answers (the bundle installed or removed, the row moved) has the render's pass sample every record again that was sampled before it, since a still object keeps its sample (native-objects.md, "The light sample pass"). `render.object`'s lighting stage shows, per ray, the page read and whether the bundle's light or the retail page's stood (`ray[].page`).
 
@@ -189,12 +192,12 @@ with basis 0.
 | Step | On | Does | Rays at the cap, 1x |
 |---|---|---|---:|
 | 1 Scene | CPU, once per BSP | triangles, materials and the BVH (`light_bake::bvh`), flattened into storage buffers (`flat::Scene`); base maps, alpha and glow in one atlas | |
-| 2 Receivers (built, `receivers.rs`) | GPU raster | each page drawn in lightmap space in two passes: position, flat normal, tangent frame, triangle and chart per texel; 16 footprint positions, the triangle's plane at the texel's 4 by 4 cell centres, drawn in towards the texel's centre where one would leave the triangle by over a quarter of it (`receivers::FOOTPRINT_REACH`): a triangle with almost no UV area for its size in the world (a sliver, or lightmap coordinates the disc's quantisation made nearly collinear) would otherwise sample metres off its surface, start its rays in the rock and bake black. `h2 lighting lightmaps` counts those texels | |
+| 2 Receivers (built, `receivers.rs`) | GPU raster, then a CPU pass | each page drawn in lightmap space in two passes: position, the smooth normal (the triangle's vertex normals interpolated, so a rock cut into flat triangles bakes without facets; `receivers::smooth_normal`), the flat normal rays lift along, tangent frame, triangle and chart per texel. Then `receivers::resolve` makes them leak-free: an uncovered texel that a triangle overlaps takes a receiver at the triangle's nearest point (`edge_receivers`), so a chart's edge texels are sampled, not filled; and each covered texel's 16 footprint positions are stored: a 4 by 4 cell centre inside the texel's triangle is that point, one outside moves to the triangle of the same chart that covers its UV or else to the nearest point of its own, and a segment from the texel's centre to it that meets geometry ends at the hit, so no point sits behind a wall or inside the solid a chart runs under (lighting-tiers.md, "No leaks, no seams"). `h2 lighting lightmaps` counts the edge texels, and the texels of triangles with almost no UV area for their size in the world (`receivers::FOOTPRINT_REACH`, the bound an unresolved page's footprint keeps) | |
 | 3 Transport (built, `transport.rs`) | GPU, once per BSP | live-gi.md's surfels, receivers and links, traced by the compute tracer with the CPU's ray set; a hit on a material whose cutout varies is traced again on the CPU (live-gi.md, "Transport, offline") | 170 M |
-| 4 Sun (built, `sun.rs`) | compute | `sun.xyz` from the frame; `V` from rays over the footprint and the sun's disc | 1 (draft), 16, 64 a texel |
-| 5 Paths (built: `gpu_paths.rs` on the GPU, `paths.rs` on the CPU) | one sample a texel a pass | a cosine ray from a footprint point; at each of two hits, a ray to each sun (a point of the disc) and one chosen light, the material's albedo and glow (a per-material table for now); a bounce; then the surfel solve's radiance at the third hit (`Tail`) or the sky ends the path. The sun's direct light at the texel is not added. On the GPU a wavefront around the tracer ([gpu-paths.md](gpu-paths.md)); the CPU's `paths::bake_page` is its oracle and the fallback | 7 a sample |
+| 4 Sun (built, `sun.rs`) | compute | `sun.xyz` from the frame; `V` from rays over the footprint and the sun's disc, lifted along the flat normal. A ray below the smooth normal's plane is blocked; one between that plane and the triangle's is void, and so is one whose first hit is a back face nearer than a texel (it started inside a solid): void rays are left out of `V`, and a texel whose rays are all void takes its chart neighbours' `V` (`sun::fill_void`) | 1 (draft), 16, 64 a texel |
+| 5 Paths (built: `gpu_paths.rs` on the GPU, `paths.rs` on the CPU) | one sample a texel a pass | a cosine ray about the smooth normal from a footprint point, lifted along the flat normal, mirrored in front of the triangle's plane where it would leave behind it (`paths::above`); at each of two hits, a ray to each sun (a point of the disc) and one chosen light, the material's albedo and glow (a per-material table for now); a bounce; then the surfel solve's radiance at the third hit (`Tail`) or the sky ends the path. The sun's direct light at the texel is not added. On the GPU a wavefront around the tracer ([gpu-paths.md](gpu-paths.md)); the CPU's `paths::bake_page` is its oracle and the fallback | 7 a sample |
 | 6 Accumulate (built, `accumulate.rs`) | CPU, f32 | per texel and channel, `ambient` (pi times the mean radiance) and the linear SH's gradient over it in the tangent frame, stored over `SH_SCALE`; the luminance's standard error, and `done` when it is under the bar. `BakedPage` holds `ambient`, `sh` and `sun` as the bundle's writers take them | |
-| 7 Finish (built, `finish.rs`, on the CPU) | per page | denoise `ambient` within a chart (a 3 by 3 box weighted by the normals' cosine and the texels' distance); fill a texel with over a quarter of its rays on back faces from its covered neighbours in the chart, and a gutter of 4 texels around each chart; box mips over the texels that hold data; encode `rgb9e5` and `snorm8`. Seams between charts are not stitched; sampling on where a texel is over the noise bar is the path loop's `done` | |
+| 7 Finish (built, `finish.rs`, on the CPU) | per page | denoise `ambient` within a chart (a 3 by 3 box weighted by the normals' cosine and the texels' distance); fill a texel with over a quarter of its rays on back faces from its covered neighbours in the chart, and a gutter of 4 texels around each chart; box mips over the texels that hold data, each mip with a gutter of its own from the same fill, the chain ending where a page's shorter edge is 8 texels (`finish::MIP_FLOOR`); encode `rgb9e5` and `snorm8`. Seams between charts are not stitched; sampling on where a texel is over the noise bar is the path loop's `done` | |
 
 Nothing is random: sample `i` of texel `t` is a point of a fixed
 low-discrepancy set turned by a hash of `t`, as `light_bake::transport` does. The
@@ -277,7 +280,7 @@ timed.
 | Sun edge | penumbra from the sun's disc (a recipe field, 0.27 degrees by default) over 16 footprint positions and 64 rays; no stair-steps at any density |
 | Noise | relative standard error of `ambient` luminance at most 2% a texel before the denoiser, at most 256 samples |
 | Seams | two texels on one world edge in different charts differ by under 2 of 255 |
-| Leaks | none through a wall (every ray meets the real triangles); a texel with over a quarter of its rays on back faces is filled from its chart |
+| Leaks | none through a wall: every ray meets the real triangles, every footprint point stays on its own side of the geometry it runs under (`receivers::resolve`), and a sun ray that starts inside a solid is void; a texel with over a quarter of its path rays on back faces is filled from its chart |
 | Range | no clipping: the stored colour is float |
 | Bump maps | lit per texel and per channel, in sun and in shadow |
 | Mood | each cluster's mean luminance within 10% of retail with the authored lights and the fill at 1 (**Design**; the owner may move it) |
@@ -338,6 +341,42 @@ At BSP load the game takes the first that holds:
 
 A patch that moves the sun changes the hash, so a package from Live makes
 its maps stale on every machine and each re-bakes on its own GPU.
+
+## Rebake from the game
+
+The game never bakes, but the debug menu's Game > Lightmaps page and
+`lighting.rebake` ask for a bake without leaving the game by hand. The
+game hands the bake to the `h2 play` that started it and closes; `h2
+play` bakes with the game gone and starts it again on the same map.
+
+```text
+ Game > Lightmaps > Rebake        game: lighting.rebake           h2 play
+ -------------------------        ---------------------           -------
+ confirm (press twice)  ------->  plan: map + BSPs to bake
+                                  agent_proto::rebake::request
+                                  host.quit: the window closes -> the run returns
+                                                                   rebake::take()
+                                                                   h2 lighting lightmaps <map> --bsp N
+                                                                     --disc --data --out (each BSP,
+                                                                     output on this terminal)
+                                                                   exec h2 play ... --level <map>
+```
+
+- **The handoff** is a process-wide slot in `agent_proto::rebake`, not a
+  file: the window and the run end in the same process, and the bake runs
+  as a child process (`crates/apps/cli/src/play_rebake.rs`). `h2 play`
+  offers the loop at start (`rebake::offer`); `lighting.state`'s `rebake`
+  says whether it did. Under `h2 run`, the editor or a lab job nothing
+  offers it, and the method refuses with the commands.
+- **What bakes**: by default the loaded BSPs that draw a stale bundle or
+  retail lightmaps; `all: true` every loaded BSP; `bsp` one
+  (`lightmap_state::Ledger::plan`).
+- **Coming back**: `h2 play` starts itself again with its own arguments,
+  `--level` set to the baked map (`play_rebake::relaunch_args`), and
+  `--difficulty` to the request's when it names one; otherwise the
+  difficulty it was started with. Under `h2 follow` it exits for the
+  follower to start it. A failed bake is printed and the game still comes
+  back, drawing what it had.
 
 ## Where the sun is
 
@@ -466,7 +505,8 @@ The game ([agent-api.md](../../../extensions/agent/agent-api.md)):
 
 | Method | Access | Params | Result |
 |---|---|---|---|
-| `lighting.state` | read | none | per loaded BSP: `source` (`bundle`, `stale`, `retail`) with `why`, `hash` (or `hash_error`), the drawn bundle's `bundle_hash`, `tier`, `path` and `bytes`, the `recipe`, and `bake_command` for a BSP that is not `bundle`. The game has no `lighting.bake`: it never bakes |
+| `lighting.state` | read | none | per loaded BSP: `source` (`bundle`, `stale`, `retail`) with `why`, `hash` (or `hash_error`), the drawn bundle's `bundle_hash`, `tier`, `path` and `bytes`, the `recipe`, `bake_command` for a BSP that is not `bundle`, and `installed` and `refused` (whether the world bound the bundle); `drawn`, the last walk's world draws of lightmapped parts by source; `rebake: {ok, why}`, whether `lighting.rebake` can come back here. The game has no `lighting.bake`: it never bakes |
+| `lighting.rebake` | act | `{all?, bsp?, difficulty?}` | hands the bake to `h2 play` and closes the window ([Rebake from the game](#rebake-from-the-game)); answers `{closing, map, bsps, commands}`. Refused with the commands to run by hand when no `h2 play` offered the loop, and when no BSP needs a bake (`all: true` bakes current ones too) |
 | `render.capture`, `render.compare` | read | `options: {lighting, lightmaps}` | one sealed scene under each arm |
 
 - **The row.** Lightmaps: Retail, Rebaked (the player setting starts

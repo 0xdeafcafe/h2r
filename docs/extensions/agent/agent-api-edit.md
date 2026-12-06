@@ -159,8 +159,7 @@ names once. `light.skip<N>` is made by the first
 `render.toggle` that names it (`Hub::declare_toggle_family`). The switches
 are `crates/engine/native-render/src/light_toggles.rs`, read in
 `RunPass::draws` (`native_lights_glue.rs`); the toggles are declared in
-`crates/extensions/game-core/src/hot_glue.rs`. The light tiles
-(`light_tiles_gpu`) are not drawn by the game, so they have no toggle.
+`crates/extensions/game-core/src/hot_glue.rs`.
 
 ```sh
 h2 agent render toggle light.layer13 off

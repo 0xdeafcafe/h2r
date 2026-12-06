@@ -82,7 +82,7 @@ pub fn controls(d: Device) -> &'static str {
             "swipe move/change \u{b7} click select \u{b7} 2 fingers back \u{b7} Y star"
         }
         Device::Pad => {
-            "D-pad move/change \u{b7} A select \u{b7} B back \u{b7} LB/RB page \u{b7} Y star"
+            "D-pad move/change \u{b7} A select \u{b7} B back \u{b7} LB/RB page \u{b7} Start close"
         }
     }
 }

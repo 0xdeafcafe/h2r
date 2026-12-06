@@ -65,8 +65,10 @@ fn one_texel(position: V3, normal: V3, tangent: V3) -> (Mesh, Page) {
             chart: 0,
             position,
             normal,
+            flat: normal,
             tangent: t4,
         }],
+        footprints: None,
     };
     (mesh, page)
 }
@@ -147,6 +149,7 @@ fn fill_page() -> (Page, BakedPage, Vec<Vec<[f32; 4]>>) {
                     chart: 0,
                     position: [x as f32, y as f32, 0.0],
                     normal: [0.0, 0.0, 1.0],
+                    flat: [0.0, 0.0, 1.0],
                     tangent: [1.0, 0.0, 0.0, 1.0],
                 }
             } else {
@@ -179,6 +182,7 @@ fn fill_page() -> (Page, BakedPage, Vec<Vec<[f32; 4]>>) {
         index: 3,
         size: [W as u32, H as u32],
         texels,
+        footprints: None,
     };
     (page, baked, vec![sun])
 }
@@ -226,22 +230,67 @@ fn the_denoiser_stays_within_a_chart_and_keeps_a_flat_value() {
     assert!((other - 50.0).abs() < 0.5, "{other}");
 }
 
+/// The mip row of lighting-tiers.md's "No leaks, no seams": every mip has
+/// a gutter of its own, and the chain ends where the shorter edge is
+/// `MIP_FLOOR` texels.
 #[test]
-fn mips_halve_to_one_texel() {
-    let (page, baked, sun) = fill_page();
+fn every_mip_has_a_gutter_and_the_chain_ends_at_eight_texels() {
+    let (w, h) = (64usize, 32usize);
+    // One chart, x in 24..40 and y in 8..24 at mip 0.
+    let in_chart = |x: usize, y: usize| (24..40).contains(&x) && (8..24).contains(&y);
+    let texels: Vec<Texel> = (0..w * h)
+        .map(|i| {
+            let (x, y) = (i % w, i / w);
+            if in_chart(x, y) {
+                Texel {
+                    tri: 0,
+                    chart: 0,
+                    position: [x as f32, y as f32, 0.0],
+                    normal: [0.0, 0.0, 1.0],
+                    flat: [0.0, 0.0, 1.0],
+                    tangent: [1.0, 0.0, 0.0, 1.0],
+                }
+            } else {
+                Texel::EMPTY
+            }
+        })
+        .collect();
+    let covered: Vec<bool> = texels.iter().map(|t| t.covered()).collect();
+    let baked = BakedPage {
+        ambient: (0..w * h).map(|i| if covered[i] { [1.0; 3] } else { [0.0; 3] }).collect(),
+        sh: std::array::from_fn(|_| vec![[0.0; 4]; w * h]),
+        sun: vec![[0.0; 4]; w * h],
+        buried: vec![0.0; w * h],
+        samples: 0,
+    };
+    let sun = vec![(0..w * h).map(|i| if covered[i] { [0.0, 0.0, 1.0, 1.0] } else { [0.0; 4] }).collect()];
+    let page = Page {
+        index: 3,
+        size: [w as u32, h as u32],
+        texels,
+        footprints: None,
+    };
     let out = finish::finish(&page, &baked, &sun, no_denoise());
-    assert_eq!((out.index, out.width, out.height), (3, W as u32, H as u32));
     let dims: Vec<usize> = out.mips.iter().map(|m| m.ambient.len()).collect();
-    assert_eq!(dims, [48, 12, 3, 1]);
+    assert_eq!(dims, [64 * 32, 32 * 16, 16 * 8], "64x32, 32x16, 16x8, then no 8x4");
     for m in &out.mips {
         assert_eq!(m.suns.len(), 1);
         assert!(m.sh.iter().all(|c| c.len() == m.ambient.len()));
         assert_eq!(m.suns[0].len(), m.ambient.len());
     }
-    // The mean runs over texels that hold data, so a mip of a chart with
-    // a gutter around it is not dimmed by the empty page.
-    let top = rgb9e5_unpack(out.mips[3].ambient[0])[0];
-    assert!((top - 1.0).abs() < 0.02, "{top}");
+    let at = |mip: usize, x: usize, y: usize| {
+        let width = w >> mip;
+        rgb9e5_unpack(out.mips[mip].ambient[y * width + x])[0]
+    };
+    // Mip 0's gutter is 4 texels: x 20..44. Halved, that is x 10..22 at
+    // mip 1, whose own gutter reaches x 6.
+    assert!((at(0, 20, 12) - 1.0).abs() < 0.02 && at(0, 19, 12) == 0.0);
+    assert!((at(1, 6, 8) - 1.0).abs() < 0.02, "mip 1's gutter: {}", at(1, 6, 8));
+    assert_eq!(at(1, 5, 8), 0.0);
+    // The mean runs over texels that hold data, so a far mip is not
+    // dimmed by the empty page.
+    assert!((at(2, 8, 4) - 1.0).abs() < 0.02, "{}", at(2, 8, 4));
+    assert!((at(2, 1, 4) - 1.0).abs() < 0.02, "mip 2's gutter: {}", at(2, 1, 4));
 }
 
 fn suns() -> Vec<SunBake> {
@@ -284,7 +333,7 @@ fn a_bundle_round_trips_through_the_file() {
     assert_eq!(back.manifest.map_checksum, 7);
     assert_eq!(back.manifest.structure_checksum, 9);
     assert_eq!(back.manifest.pages.len(), 1);
-    assert_eq!(back.manifest.pages[0].mips, 4);
+    assert_eq!(back.manifest.pages[0].mips, 1);
     assert_eq!(back.manifest.suns, bundle.manifest.suns);
 }
 
@@ -358,10 +407,16 @@ fn a_closed_box_bakes_a_bundle_on_the_gpu() {
     assert_eq!(m.state_hash, Sha256::of(b"invented state"), "named by the state it was given");
     assert_eq!(m.transfer, Some(content::lightmap_bundle::Transfer::Gamma22), "the transfer it was given");
     let page = &baked.bundle.pages[0];
-    assert_eq!(page.mips.len(), 3);
+    assert_eq!(page.mips.len(), 1, "a 4 by 4 page is under the mip floor");
     let want = std::f32::consts::PI * RHO * RHO * RADIANCE;
     let got = rgb9e5_unpack(page.mips[0].ambient[5])[0];
     assert!((got - want).abs() < 0.01 * want, "{got} against {want}");
+    // The sun is overhead and the ceiling faces down: `V` is 0 over the
+    // page, so its shade layer is one soft texel that draws 0.
+    let shade = page.shade.as_ref().expect("a shade layer for the sun");
+    assert_eq!((shade.width, shade.height, shade.mips.len()), (1, 1, 1));
+    assert_eq!(shade.mips[0], vec![vec![[0, 255]]]);
+    assert_eq!(baked.shade_bytes, 2);
     // The writer accepts these pages and suns.
     baked.bundle.to_bytes().unwrap();
 }

@@ -33,11 +33,9 @@ pub mod live_cubes;
 #[cfg(all(feature = "gpu", feature = "movie-player"))]
 pub mod movie_display_glue;
 #[cfg(feature = "gpu")]
-#[cfg(feature = "gpu")]
 pub mod native_decals_glue;
 #[cfg(feature = "gpu")]
 pub mod native_decorators_glue;
-#[cfg(feature = "gpu")]
 #[cfg(feature = "gpu")]
 pub mod native_first_person_glue;
 #[cfg(feature = "gpu")]
@@ -58,11 +56,6 @@ pub mod modal_blur_glue;
 pub mod native_cinematic_glue;
 #[cfg(feature = "gpu")]
 pub mod native_lights_glue;
-#[cfg(feature = "gpu")]
-pub mod native_shadow_chain;
-#[cfg(feature = "gpu")]
-pub mod native_shadows_draw;
-#[cfg(feature = "gpu")]
 #[cfg(feature = "gpu")]
 pub mod native_shadows_glue;
 #[cfg(feature = "gpu")]
@@ -92,7 +85,6 @@ pub mod native_fog_fans_glue;
 pub mod native_fog_quad_glue;
 #[cfg(feature = "gpu")]
 pub mod native_flare_query_glue;
-#[cfg(feature = "gpu")]
 #[cfg(feature = "gpu")]
 pub mod native_ocean_glue;
 #[cfg(feature = "gpu")]

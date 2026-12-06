@@ -252,7 +252,7 @@ impl RecordedDraw {
     }
 
     /// Draws `instances` of the indexed range: an instanced native pass
-    /// (`native_render::light_tiles_gpu`), each instance its own uniforms.
+    /// (each instance its own uniforms).
     pub fn with_instances(mut self, instances: std::ops::Range<u32>) -> Self {
         self.instances = instances;
         self

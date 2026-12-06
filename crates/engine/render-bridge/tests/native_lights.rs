@@ -1,4 +1,4 @@
-//! The native lights' feature and the light layers' slots.
+//! The native lights' feature.
 #![cfg(feature = "native-render")]
 use hooks::plan::Base;
 use hooks::{Registry, Switches};
@@ -29,11 +29,8 @@ fn placed_its_snapshot_policy_is_a_section() {
     assert!(plan.snapshot_blockers().is_empty());
 }
 
+/// The light frame is a cut producer: its guest body never runs.
 #[test]
-fn the_light_layers_draw_in_slots_4_and_10() {
-    assert_eq!(native_lights::LIGHT_SLOT.number(), Some(4));
-    assert_eq!(native_lights::FIRST_PERSON_SLOT.number(), Some(10));
-    assert_eq!(native_lights::SCENE_PASSES, [10, 11, 14, 12, 13]);
-    // The light frame is a cut producer: its guest body never runs.
+fn the_light_frame_is_a_cut() {
     assert!(render_bridge::cut::CUTS.iter().any(|c| c.name == "dynamic_lights" && c.entry == 0x0003_1c80));
 }

@@ -246,6 +246,7 @@ pub fn install(agent: &Agent, bots: Box<dyn Bots>, probe: Option<SessionProbe>) 
     add(method::GIVE, Access::Act, Sim::give);
     add(method::SPAWN, Access::Act, Sim::spawn);
     add(method::BSP_SWITCH, Access::Act, Sim::bsp_switch);
+    add(method::BSPS, Access::Read, Sim::bsps);
     add(method::AUDIO_PLAY, Access::Act, Sim::audio_play);
     add(method::OBJECT_ANIMATE, Access::Act, Sim::object_animate);
     add(method::RECORDING_PLAY, Access::Act, Sim::recording_play);
@@ -645,6 +646,13 @@ impl Sim {
             unavailable("no tag lookup here (the game has no edit.* tags)".to_string())
         })?;
         tags.find(tag, among).map_err(invalid)
+    }
+
+    /// `sim.bsps {}`: the loaded and active structure BSP and how many the
+    /// scenario has.
+    fn bsps(&mut self, _v: Value, ctx: &mut GameCtx<'_>) -> R {
+        let now = ctx.with_guest(|m| bsp::read(m))?;
+        Ok(json!({ "loaded": now.loaded, "active": now.active, "count": now.count }))
     }
 
     /// `sim.bsp.switch {bsp}`: HaloScript's `switch_bsp`, by the script's

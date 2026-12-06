@@ -41,6 +41,10 @@ pub(crate) struct BspLighting {
     pub path: Option<PathBuf>,
     pub bytes: u64,
     pub recipe: Option<Recipe>,
+    /// Whether the taken bundle was bound to the world's batches
+    /// (`ProgramSet::install_bundle`), or why it was refused; `None` with
+    /// no bundle taken or before the BSP's upload says.
+    pub installed: Option<Result<(), String>>,
 }
 
 impl BspLighting {
@@ -57,6 +61,8 @@ impl BspLighting {
             "path": self.path,
             "bytes": self.bytes,
             "recipe": self.recipe.as_ref().and_then(|r| serde_json::to_value(r).ok()),
+            "installed": self.installed.as_ref().map(Result::is_ok),
+            "refused": self.installed.as_ref().and_then(|r| r.as_ref().err()),
             "bake_command": (self.source != Source::Bundle).then(|| bake_command(&self.map, self.bsp)),
         })
     }
@@ -88,9 +94,58 @@ impl Ledger {
         changed
     }
 
-    /// `lighting.state`'s answer.
+    /// Records whether the bundle `map`'s BSP `bsp` took was bound; false
+    /// when the BSP is not recorded.
+    pub(crate) fn installed(&mut self, map: &str, bsp: u16, result: Result<(), String>) -> bool {
+        match self.bsps.get_mut(&(map.to_owned(), bsp)) {
+            Some(entry) => {
+                entry.installed = Some(result);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// `lighting.state`'s answer, with `drawn`: the last frame walk's world
+    /// draws of lightmapped parts by the light their lightmap stage drew.
+    pub(crate) fn json_with(&self, drawn: &[(native_render::bundle_world::LightmapSource, u64)]) -> Value {
+        let drawn: serde_json::Map<String, Value> = drawn.iter().map(|(s, n)| (s.name().to_owned(), json!(n))).collect();
+        let offered = agent_proto::rebake::offered();
+        json!({
+            "bsps": self.bsps.values().map(BspLighting::json).collect::<Vec<_>>(),
+            "drawn": drawn,
+            "rebake": { "ok": offered, "why": (!offered).then_some(agent_proto::rebake::NOT_OFFERED) },
+        })
+    }
+
+    #[cfg(test)]
     pub(crate) fn json(&self) -> Value {
-        json!({ "bsps": self.bsps.values().map(BspLighting::json).collect::<Vec<_>>() })
+        self.json_with(&[])
+    }
+
+    /// What `lighting.rebake` hands `h2 play`: the loaded map, and the BSPs
+    /// `p` asks for (by default the ones not drawing a bundle of their
+    /// state). An error says why there is nothing to bake.
+    pub(crate) fn plan(&self, p: &agent_proto::rebake::RebakeParams) -> Result<agent_proto::rebake::Handoff, String> {
+        let map = self
+            .bsps
+            .keys()
+            .next()
+            .map(|(m, _)| recipe::bare_map(m))
+            .ok_or("no BSP is loaded: start a level first")?;
+        let bsps: Vec<u16> = match p.bsp {
+            Some(b) => vec![b],
+            None => self
+                .bsps
+                .values()
+                .filter(|e| p.all || e.source != Source::Bundle)
+                .map(|e| e.bsp)
+                .collect(),
+        };
+        if bsps.is_empty() {
+            return Err("every loaded BSP draws the bundle of its state; all: true bakes them again".into());
+        }
+        Ok(agent_proto::rebake::Handoff { map, bsps, difficulty: p.difficulty.clone() })
     }
 }
 
@@ -157,6 +212,7 @@ pub(crate) fn loaded(
         path: chosen.path.clone(),
         bytes: chosen.bytes,
         recipe,
+        installed: None,
     };
     let line = match entry.source {
         Source::Bundle => format!(
@@ -179,9 +235,48 @@ pub(crate) fn loaded(
     }
 }
 
-/// `lighting.state`: each loaded BSP's source.
+/// Records whether the bundle `map`'s BSP `bsp` took is bound to its
+/// world (`ProgramSet::install_bundle`): a refused bundle draws nothing,
+/// whatever the Lightmaps row, and `lighting.state` says why.
+pub(crate) fn installed(map: &str, bsp: u16, result: Result<(), String>) {
+    with(|l| l.installed(map, bsp, result));
+}
+
+/// `lighting.state`: each loaded BSP's source and whether its bundle is
+/// bound, and the last walk's world draws by lightmap source.
 pub fn state() -> Value {
-    with(|l| l.json())
+    let drawn = native_render::bundle_world::DRAWN.drawn();
+    with(|l| l.json_with(&drawn))
+}
+
+/// `lighting.rebake` (docs/rewrites/native-render/lighting/gpu-lightmaps.md,
+/// "Rebake from the game"): plans the bake, hands it to `h2 play`
+/// (`agent_proto::rebake`) and closes the window as `host.quit` does. The
+/// game bakes nothing: `h2 play` runs `h2 lighting lightmaps` once the
+/// game is gone, then starts it again on the same level.
+pub fn rebake(params: Value) -> Result<Value, agent_proto::RpcError> {
+    use agent_proto::rebake::{self as handoff, RebakeParams, RebakeReply};
+    use agent_proto::{RpcError, code};
+    let p: RebakeParams = if params.is_null() {
+        RebakeParams::default()
+    } else {
+        serde_json::from_value(params).map_err(|e| RpcError::new(code::INVALID_PARAMS, e.to_string()))?
+    };
+    let plan = with(|l| l.plan(&p)).map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
+    if !handoff::offered() {
+        return Err(RpcError::new(
+            code::UNAVAILABLE,
+            format!("{}: {}", handoff::NOT_OFFERED, plan.commands().join("; ")),
+        ));
+    }
+    handoff::request(plan.clone());
+    if let Err(e) = agent_proto::host_quit::hub().quit() {
+        handoff::cancel();
+        return Err(e);
+    }
+    logging::info!(target: "native_world", "rebake: closing the game for {}", plan.commands().join("; "));
+    let reply = RebakeReply { closing: true, commands: plan.commands(), map: plan.map, bsps: plan.bsps };
+    serde_json::to_value(reply).map_err(|e| RpcError::new(code::UNAVAILABLE, e.to_string()))
 }
 
 #[cfg(test)]
@@ -200,6 +295,7 @@ mod tests {
             path: tier.map(|_| PathBuf::from("lightmaps/x.h2lm")),
             bytes: if tier.is_some() { 1234 } else { 0 },
             recipe: Some(Recipe::default()),
+            installed: None,
         }
     }
 
@@ -221,9 +317,49 @@ mod tests {
         assert_eq!(bsps[2]["bundle_hash"], Value::Null);
         assert_eq!(bsps[2]["hash"], Sha256::of(b"invented").to_string());
         assert_eq!(bsps[0]["recipe"]["density"], 2);
+        assert_eq!(bsps[0]["installed"], Value::Null, "no upload has said yet");
         // Another map's load drops the last map's BSPs.
         l.record(entry("other", 0, Source::Retail, None));
         assert_eq!(l.json()["bsps"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_rebake_plans_the_stale_bsps_or_every_one_or_says_why_not() {
+        use agent_proto::rebake::RebakeParams;
+        let mut l = Ledger::default();
+        assert!(l.plan(&RebakeParams::default()).unwrap_err().contains("no BSP"));
+        l.record(entry("maps\\ascension.map", 0, Source::Bundle, Some("final")));
+        assert!(l.plan(&RebakeParams::default()).unwrap_err().contains("all: true"));
+        l.record(entry("maps\\ascension.map", 1, Source::Stale, Some("standard")));
+        l.record(entry("maps\\ascension.map", 2, Source::Retail, None));
+        let plan = l.plan(&RebakeParams::default()).unwrap();
+        assert_eq!((plan.map.as_str(), plan.bsps.as_slice()), ("ascension", &[1, 2][..]));
+        let all = l.plan(&RebakeParams { all: true, ..RebakeParams::default() }).unwrap();
+        assert_eq!(all.bsps, [0, 1, 2]);
+        let one = l.plan(&RebakeParams { bsp: Some(0), difficulty: Some("heroic".into()), ..RebakeParams::default() }).unwrap();
+        assert_eq!((one.bsps, one.difficulty.as_deref()), (vec![0], Some("heroic")));
+        assert_eq!(l.json()["rebake"]["ok"].is_boolean(), true);
+    }
+
+    /// A taken bundle the world refused to bind reads `installed: false`
+    /// with the reason; a BSP reloaded is unsaid again until its upload.
+    #[test]
+    fn the_state_says_whether_the_bundle_is_bound() {
+        use native_render::bundle_world::LightmapSource;
+        let mut l = Ledger::default();
+        l.record(entry("invented", 0, Source::Bundle, Some("standard")));
+        l.record(entry("invented", 2, Source::Bundle, Some("standard")));
+        assert!(l.installed("invented", 0, Err("a world material that samples the lightmap is not a bundle program".into())));
+        assert!(l.installed("invented", 2, Ok(())));
+        assert!(!l.installed("invented", 5, Ok(())), "an unrecorded BSP is not made up");
+        let v = l.json_with(&[(LightmapSource::Bundle, 40), (LightmapSource::Retail, 3)]);
+        let bsps = v["bsps"].as_array().unwrap();
+        assert_eq!(bsps[0]["installed"], json!(false));
+        assert_eq!(bsps[0]["refused"], json!("a world material that samples the lightmap is not a bundle program"));
+        assert_eq!((&bsps[1]["installed"], &bsps[1]["refused"]), (&json!(true), &Value::Null));
+        assert_eq!(v["drawn"], json!({"bundle": 40, "retail": 3}));
+        l.record(entry("invented", 0, Source::Bundle, Some("standard")));
+        assert_eq!(l.json()["bsps"][0]["installed"], Value::Null);
     }
 
     /// The game-side module has no queue, baker or thread: a stale or retail

@@ -10,9 +10,9 @@
 //! float at `0x0048565c`. The three flags are the bytes the function tests
 //! at `[esp+48h]`, `[esp+4Ch]`, `[esp+50h]`.
 //!
-//! What follows `0x0003a7c2` (the pixel shader definition at `0x00484f68`,
-//! the `0x000222d0` render states, the shader select `0x0001cc30` and the
-//! draw) is not ported here.
+//! What follows `0x0003a7c2` for kind 3 is [`kind3`]: the render states,
+//! the shader select and the pixel shader definition at `0x00484f68`,
+//! whose combiner `crate::weather_fade` reads back for the draw.
 
 /// What the kind selects (`0x0003a61f..0x0003a651`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -200,8 +200,8 @@ pub struct Globals {
 pub struct Plate {
     pub ops: Vec<Op>,
     pub define: [u32; 60],
-    /// The words of `define` the function writes; the others keep what the
-    /// buffer held before (the last definition built there).
+    /// The words of `define` the function writes; the others are 0 (the
+    /// definition is zeroed first, `rep stosd` at `0x0003a9f8`).
     pub written: [bool; 60],
     pub result: Option<f32>,
 }

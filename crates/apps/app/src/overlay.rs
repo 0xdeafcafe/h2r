@@ -242,6 +242,32 @@ fn overlay_text(text: &str) -> String {
     out
 }
 
+/// The plate's size in window pixels for `cols` columns and `rows` rows.
+fn plate_size(cols: usize, rows: usize) -> (u32, u32) {
+    let rows = rows.max(1) as u32;
+    (
+        cols.max(1) as u32 * 8 * SCALE + 2 * PAD,
+        rows * LINE_HEIGHT + (rows - 1) * LINE_GAP + 2 * PAD,
+    )
+}
+
+/// Where the banner draws `notice`: its plate's pixels in the window.
+pub fn notice_rect(notice: &Notice) -> crate::scale::Viewport {
+    let lines: Vec<_> = notice.text.lines().map(overlay_text).collect();
+    let cols = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0);
+    let (width, height) = plate_size(cols, lines.len());
+    crate::scale::Viewport { x: MARGIN, y: MARGIN, width, height }
+}
+
+/// The window row below the banner's plate, with a gap, where the
+/// watermark's settings rows may start (0 without a banner).
+pub fn notice_bottom(notice: Option<&Notice>) -> u32 {
+    notice.map_or(0, |n| {
+        let r = notice_rect(n);
+        r.y + r.height + MARGIN / 2
+    })
+}
+
 /// The notice as straight-alpha RGBA: (width, height, pixels).
 pub fn rasterize(notice: &Notice) -> (u32, u32, Vec<u8>) {
     rasterize_lines(notice.kind, notice.text.lines())
@@ -259,9 +285,7 @@ fn rasterize_lines<'a>(
         .map(|text| text.chars().count())
         .max()
         .unwrap_or(0);
-    let rows = lines.len().max(1) as u32;
-    let w = cols.max(1) as u32 * 8 * SCALE + 2 * PAD;
-    let h = rows * LINE_HEIGHT + (rows - 1) * LINE_GAP + 2 * PAD;
+    let (w, h) = plate_size(cols, lines.len());
     let mut px: Vec<u8> = PLATE
         .iter()
         .copied()

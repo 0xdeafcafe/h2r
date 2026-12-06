@@ -24,7 +24,7 @@ use crate::paths::{self, Lights, Look, Plan, SUN_DISC_DEGREES, Sample, frame_of}
 use crate::receivers::{self, Mesh, Page};
 use crate::solve::Solved;
 use crate::transport::{Cell, Transport};
-use crate::{Sources, V3, World, sub, unit};
+use crate::{Sources, V3, World, unit};
 use anyhow::{Result, bail, ensure};
 use bytemuck::{Pod, Zeroable};
 
@@ -98,22 +98,22 @@ struct Params {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
 struct TexelIn {
-    corner: [f32; 3],
+    flat: [f32; 3],
     key: u32,
-    du: [f32; 3],
-    sky: u32,
-    dv: [f32; 3],
-    pad0: u32,
     t: [f32; 3],
-    pad1: u32,
+    sky: u32,
     b: [f32; 3],
-    pad2: u32,
+    pad0: u32,
     n: [f32; 3],
-    pad3: u32,
+    pad1: u32,
 }
 
-/// The bytes one covered texel's input holds on the CPU and the device.
-pub(crate) const TEXEL_IN_BYTES: usize = std::mem::size_of::<TexelIn>();
+/// Floats of a texel's footprint in the shader's `points`.
+const POINT_FLOATS: usize = 3 * receivers::FOOTPRINT;
+
+/// The bytes one covered texel's input holds on the CPU and the device:
+/// its [`TexelIn`] and its footprint.
+pub(crate) const TEXEL_IN_BYTES: usize = std::mem::size_of::<TexelIn>() + POINT_FLOATS * 4;
 
 /// The shader's `Sample`.
 #[repr(C)]
@@ -437,37 +437,37 @@ impl<'a> PathTracer<'a> {
         })
     }
 
-    /// Covered texel `i` of `page` as `generate` reads it.
-    fn texel(&self, mesh: &Mesh, page: &Page, i: usize) -> TexelIn {
+    /// Covered texel `i` of `page` as `generate` reads it, and its 16
+    /// footprint points (`receivers::footprint_at`).
+    fn texel(&self, mesh: &Mesh, page: &Page, i: usize) -> (TexelIn, [f32; POINT_FLOATS]) {
         let w = page.size[0] as usize;
         let (x, y) = ((i % w) as u32, (i / w) as u32);
         let t = &page.texels[i];
-        // Footprint point k is the plane at cell (k % 4, k / 4): affine
-        // in the cell, so the first and its steps along x and y give all.
-        let f0 = receivers::footprint_at(mesh, page, x, y, 0);
-        let f1 = receivers::footprint_at(mesh, page, x, y, 1);
-        let f4 = receivers::footprint_at(mesh, page, x, y, 4);
+        let mut points = [0.0f32; POINT_FLOATS];
+        for k in 0..receivers::FOOTPRINT {
+            points[3 * k..3 * k + 3].copy_from_slice(&receivers::footprint_at(mesh, page, x, y, k));
+        }
         let (tan, bit, n) = frame_of(t);
-        TexelIn {
-            corner: f0,
+        let texel = TexelIn {
+            flat: paths::plane_normal(t),
             key: paths::texel_key(page, x, y),
-            du: sub(f1, f0),
             sky: (self.texel_sky)(t.position).unwrap_or(NONE),
-            dv: sub(f4, f0),
             t: tan,
             b: bit,
             n,
             ..TexelIn::default()
-        }
+        };
+        (texel, points)
     }
 
-    fn work(&self, texels: &[TexelIn], slots: usize) -> Result<Work> {
+    fn work(&self, texels: &[TexelIn], points: &[f32], slots: usize) -> Result<Work> {
         let device = self.tracer.device();
         let slots = slots as u64;
         let shadow = slots * u64::from(self.stride.max(1));
         let limit = binding_limit(device);
         for (what, bytes) in [
             ("texels", (texels.len() * std::mem::size_of::<TexelIn>()) as u64),
+            ("footprints", (points.len() * 4) as u64),
             ("paths", slots * PATH_BYTES),
             ("shadow rays", shadow * 32),
         ] {
@@ -487,6 +487,12 @@ impl<'a> PathTracer<'a> {
             device,
             "light bake paths texels",
             bytemuck::cast_slice(texels),
+            storage,
+        );
+        let points = gpu::buffer(
+            device,
+            "light bake paths footprints",
+            bytemuck::cast_slice(points),
             storage,
         );
         let chosen = plain(
@@ -518,7 +524,14 @@ impl<'a> PathTracer<'a> {
                 device,
                 &self.generate,
                 "light bake paths generate",
-                &[(0, &params), (2, &texels), (3, &chosen), (4, &paths), (5, &rays)],
+                &[
+                    (0, &params),
+                    (2, &texels),
+                    (3, &chosen),
+                    (4, &paths),
+                    (5, &rays),
+                    (11, &points),
+                ],
             ),
             shade: bind(
                 device,
@@ -652,11 +665,14 @@ impl<'a> PathTracer<'a> {
         if at.is_empty() {
             return Ok(accs);
         }
-        let texels: Vec<TexelIn> = crate::transport::par_map(at.len(), |c| {
-            let (k, i) = at[c];
-            self.texel(mesh, pages[k], i)
-        });
-        let work = self.work(&texels, at.len().min(CHUNK))?;
+        let (texels, points): (Vec<TexelIn>, Vec<[f32; POINT_FLOATS]>) =
+            crate::transport::par_map(at.len(), |c| {
+                let (k, i) = at[c];
+                self.texel(mesh, pages[k], i)
+            })
+            .into_iter()
+            .unzip();
+        let work = self.work(&texels, points.as_flattened(), at.len().min(CHUNK))?;
         for pass in 0..plan.passes {
             let chosen: Vec<u32> = (0..count(at.len()))
                 .filter(|&c| {
