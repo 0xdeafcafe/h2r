@@ -20,8 +20,6 @@ and low-detail bitmaps are copied, so nothing depends on the base's file
 layout. The scenario is built from its blocks. See
 [tag-schema.md](../../../formats/tags/tag-schema.md), "Fresh maps".
 
-
-
 **The intermediate pinned set checks no file size** (`convert::apply_intermediate_checks`). `Prepared::level_set` builds a pinned set only to read its tags; the game's map is built later from the store (`level_sandbox::build_file`), and that build checks the tag memory and the cache type's file size (`map::writer::cache_size_limit`: multiplayer `0x5000000`, the slot capacity in the XBE's table, [cache-slots.md](../../../runtime/cache-slots.md)). The pinned set carries the base's whole file prefix (raw data, BSP regions) beneath the level's, so its size is the base's plus the level's; Sidewinder's, the largest Halo 1 disc multiplayer map, went over `0x5000000` there and the level step refused it with "map exceeds the engine's cache size limit". Test: `intermediate_checks_tests::an_intermediate_set_skips_the_file_size_and_bsp_space_checks`.
 
 **Pinned maps drop what nothing reaches** (`fresh::prune_pinned`, in `Prepared::assemble`; campaign levels use `fresh::prune_with`, `fresh::Keep`, [campaign.md](../campaign/campaign.md) §9). A pinned map keeps the base's metadata in place and puts built tags after it, so it would hold all of Coagulation's retail tags (546 effects, 708 bitmaps) beside the conversion's: Blood Gulch's Halo 1 sandbox would need 0x634000 of 0x62c000 tag memory (`map::Error::TagMemory` names the groups). The prune:
