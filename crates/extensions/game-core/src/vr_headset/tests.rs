@@ -258,3 +258,28 @@ fn the_driver_uses_the_ui_update_point() {
         "{plan}"
     );
 }
+
+/// A game started from Finder has no shell PATH: adb is still looked for in
+/// the SDK, Android Studio's and Homebrew's places, after the PATH's.
+#[test]
+fn adb_is_looked_for_past_the_path_where_android_tools_install() {
+    let got = adb_candidates(
+        Some(OsString::from("/usr/bin:/bin")),
+        Some(OsString::from("/sdk")),
+        None,
+        Some(OsString::from("/Users/me")),
+    );
+    let want: Vec<PathBuf> = [
+        "/usr/bin/adb",
+        "/bin/adb",
+        "/sdk/platform-tools/adb",
+        "/Users/me/Library/Android/sdk/platform-tools/adb",
+        "/opt/homebrew/bin/adb",
+        "/usr/local/bin/adb",
+    ]
+    .map(PathBuf::from)
+    .to_vec();
+    assert_eq!(got, want);
+    let bare = adb_candidates(None, None, None, None);
+    assert_eq!(bare, ["/opt/homebrew/bin/adb", "/usr/local/bin/adb"].map(PathBuf::from).to_vec());
+}
