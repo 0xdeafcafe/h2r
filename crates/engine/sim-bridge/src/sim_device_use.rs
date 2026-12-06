@@ -1,5 +1,5 @@
 //! Using a device as typed Rust over typed guest callouts
-//! (docs/rewrites/sim-objects/devices.md, "Slice 4"): the round reset
+//! (docs/engine/sim-objects/devices.md, "Slice 4"): the round reset
 //! `1073c0`, the control's press `107840`, `11b9d0` and `11ba50`, the
 //! device tests `107870` and `1078f0`, the interaction test `1516c0` and
 //! the notify `107520`.

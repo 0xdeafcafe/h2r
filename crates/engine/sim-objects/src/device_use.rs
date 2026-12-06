@@ -1,4 +1,4 @@
-//! Using a device (docs/rewrites/sim-objects/devices.md, "Slice 4"): the
+//! Using a device (docs/engine/sim-objects/devices.md, "Slice 4"): the
 //! round reset `1073c0`, the control's press `107840`, `11b9d0` and
 //! `11ba50`, the interaction test `1516c0` with its two device tests
 //! `107870` and `1078f0`, and the notify `107520`, as typed kernels over
