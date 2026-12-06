@@ -160,7 +160,7 @@ A lake or pool is a structure part, in any layer the layers' load draws (its tra
 | Delta temple's shore | `ocean_shore` | `transparent\waves` | 15 | none: its four stages are the shore image and seafoam, plain 2D fetches; not a water template, no mirror |
 | Zanzibar's sea | `water_static` | `water\water_static` | 3 | stage 1, engine texture 19 (target `0x15`) through the bump: the ocean's own mirror, not a world part |
 
-The sea is the ocean's pass (`water_end::ocean`), drawn over the ocean's grid, not a structure part: its mirror is `FrameOp::Mirror` into target `0x15`, which under Planar replays the world and objects at the view's render scale with the camera the walk draws. A structure part of a template with engine stages in layer 3 is refused by the world pass (`unbound engine texture`), so it has no mirror of its own.
+The sea is the ocean's pass (`water_end::ocean`), drawn over the ocean's grid, not a structure part: its mirror is `FrameOp::Mirror` into target `0x15`, which under Planar replays the world and objects at the view's render scale with the camera the walk draws reflected about the water, on the 512 by 256 window the guest's reflection made (`frame_graph::mirror::ocean_words`). The guest's own mirrored rows are not used for the world: `0x0003bd00` reflects the camera's rotation but moves only one translation word (`2h - t`), so its image is the world reflected about a plane that moves with the camera, which retail's sky alone does not show. A structure part of a template with engine stages in layer 3 is refused by the world pass (`unbound engine texture`), so it has no mirror of its own.
 
 ```
  view's ops:  ... layer 7 | lake mirror 0, lake mirror 1 | reflection_copy | layer 8 ...

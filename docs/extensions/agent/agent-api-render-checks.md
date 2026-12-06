@@ -298,6 +298,7 @@ h2 agent render.parity '{"arm": true}'
   | `{engine_texture: 17}` | the scene snapshot (`snapshot_gpu`, the guest's `0x000352e0` copy, 320x240 at render scale 1) as the frame took it last, at the frame's end; an error if no sorted handler took one. Other engine textures are refused |
   | `{target}` | a frame-graph target at the frame's end: `scene_colour`, `previous_display`, `game:<n>` (entry `n` of the game's table, decimal or `0x`) or `game:<n>:<level>` |
   | `{target, stage, nth?}` | the same target right after the `nth` run (from 0) of the stage named `stage` (`Stage::name`, as `render.frame` lists the entries), so a layer's own output is read before later stages draw over it |
+  | `{target: "game:0x15", stage: "ocean_mirror"}` | the ocean's reflection target after the mirror drew the world and objects in it (Reflections Planar or Full; `frame_graph::mirror::MIRROR_STAGE`), before its sky; `stage: "sky_reflection"` reads it after the sky, the whole of what the water samples |
 
   Depth targets and non-RGBA8 formats are refused by name. The snapshot is
   one scratch texture per target copy, so an engine-texture read at the

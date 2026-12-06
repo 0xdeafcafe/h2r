@@ -1589,13 +1589,15 @@ impl<'a, 'g> Stepped<'a, 'g> {
             if let FrameOp::Mirror { view: mirrored, words, height } = &ops[i] {
                 let (mirrored, words, height) = (*mirrored, **words, *height);
                 if self.walk.options.reflections != Reflections::Retail {
-                    // The guest mirrored the view's camera as the scene was
-                    // sealed; the mirror follows the camera this walk draws
-                    // (a display frame's blend, a VR eye's).
-                    let sealed = scene.views.iter().find(|v| v.key.kind == ViewKind::Game && v.key.view == mirrored).map(|v| v.camera);
-                    let words = match (sealed, cameras.get(mirrored)) {
-                        (Some(sealed), Some(drawn)) => mirror::rebased(&words, &sealed, &drawn, height),
-                        _ => words,
+                    // The view as this walk draws it (a display frame's
+                    // blend, a VR eye's) reflected about the water, on the
+                    // guest's window of target 0x15 (`mirror::ocean_words`).
+                    let words = match cameras.get(mirrored) {
+                        Some(_) => {
+                            let drawn = view(SlotAt { slot: Slot::Opaque, view: mirrored }, mirror::GUEST);
+                            mirror::ocean_words(&drawn.constants, &words, height)
+                        }
+                        None => words,
                     };
                     self.walk.mirror(&mut ops[..i], mirrored, &words, height, &view);
                 }
