@@ -74,8 +74,9 @@ impl Shading {
     }
 }
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
-/// Background colour (linear).
-pub const CLEAR: [f64; 3] = [0.012, 0.023, 0.025];
+/// Background colour (linear): Studio's `theme::VIEWPORT_BG`, sRGB
+/// 26, 27, 31.
+pub const CLEAR: [f64; 3] = [0.0103, 0.0110, 0.0137];
 
 /// One placed copy of a mesh: model-space axes scaled, the translation,
 /// and a tint (rgb multiplies; alpha mixes in the selection highlight).
@@ -177,8 +178,9 @@ impl AtmosphereUniforms {
     }
 }
 
-/// A sky behind a map with art: a gradient from the zenith to a pale
-/// horizon, darker below it, along each pixel's view ray.
+/// The editor's backdrop behind a map with no sky of its own: a gradient
+/// from [`CLEAR`] at the zenith to a faint horizon (x 1.6), darker below
+/// it (x 0.8), along each pixel's view ray.
 const SKY_SHADER: &str = r#"
 struct U {
     view_proj: mat4x4<f32>, eye: vec4<f32>,
@@ -196,9 +198,12 @@ struct V { @builtin(position) clip: vec4<f32>, @location(0) ndc: vec2<f32> };
 @fragment fn fs(v: V) -> @location(0) vec4<f32> {
     let t = u.lens.x;
     let d = normalize(u.forward.xyz + u.right.xyz * v.ndc.x * t * u.lens.y + u.up.xyz * v.ndc.y * t);
-    let zenith = vec3<f32>(0.10, 0.20, 0.42);
-    let horizon = vec3<f32>(0.52, 0.60, 0.70);
-    let ground = vec3<f32>(0.16, 0.17, 0.19);
+    // The editor's backdrop (linear): the clear at the zenith, a faint
+    // horizon, a little darker below. A level with no sky tag reads as
+    // the dark viewport, not a pale grey.
+    let zenith = vec3<f32>(0.0103, 0.0110, 0.0137);
+    let horizon = vec3<f32>(0.01648, 0.0176, 0.02192);
+    let ground = vec3<f32>(0.00824, 0.0088, 0.01096);
     var c: vec3<f32>;
     if (d.z >= 0.0) {
         c = mix(horizon, zenith, pow(d.z, 0.6));

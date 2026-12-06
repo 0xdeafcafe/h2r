@@ -1,3 +1,4 @@
+use crate::ui::controls;
 use std::{collections::HashMap, path::Path, sync::Arc};
 
 use crate::{
@@ -94,9 +95,9 @@ impl Editor {
         }
         ui.slider_f32("Brush diameter (px)", &mut self.brush, 1.0, 256.0);
         ui.slider_f32("Feather", &mut self.feather, 0.0, 1.0);
-        ui.checkbox("Erase mask", &mut self.erase);
+        theme::checkbox(ui, &"Erase mask", &mut self.erase);
         ui.same_line();
-        if ui.small_button("Clear mask") {
+        if controls::ghost(ui, "Clear mask", "Clear mask") {
             self.coverage.fill(0);
             self.painted_pixels = 0;
             self.canvas = None;
@@ -148,9 +149,9 @@ impl Editor {
         let Some(pic) = self.history.get(&id) else {
             return;
         };
-        ui.checkbox("Show original (A/B)", &mut self.compare);
+        theme::checkbox(ui, &"Show original (A/B)", &mut self.compare);
         ui.same_line();
-        ui.checkbox("Tile 3 × 3", &mut self.tiled);
+        theme::checkbox(ui, &"Tile 3 × 3", &mut self.tiled);
         let Some(job) = app.imagegen.job(id) else {
             return;
         };

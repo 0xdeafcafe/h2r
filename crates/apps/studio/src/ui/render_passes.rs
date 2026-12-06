@@ -3,6 +3,7 @@
 //! Solo on each pass and op and a Reset for all of them. The rows come from
 //! `play::render_passes::rows`; the switches are the game's private view
 //! overrides and change no package.
+use crate::ui::controls;
 use std::time::Instant;
 
 use dear_imgui_rs::{StyleColor, Ui};
@@ -90,7 +91,7 @@ fn row(ui: &Ui, r: &Row) -> Option<(String, &'static str)> {
                     let active = r.requested == mode;
                     // A button of the mode in force releases it.
                     let label = format!("{}{}##{mode}-{}", text, if active { " *" } else { "" }, r.id);
-                    if ui.small_button(label) {
+                    if controls::ghost(ui, &label, &label) {
                         pressed = Some((r.id.clone(), if active { "on" } else { mode }));
                     }
                 }

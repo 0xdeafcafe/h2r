@@ -134,7 +134,7 @@ impl Terminal {
                 if let Some(status) = &session.exit {
                     ui.text(format!("{} ({status}).", words.exited));
                     ui.same_line();
-                    if ui.small_button(words.again) {
+                    if crate::ui::controls::ghost(ui, words.again, "console-again") {
                         self.session = None;
                         self.selection = Default::default();
                         return;

@@ -158,7 +158,7 @@ fn the_bench_and_the_peek_carry_what_is_edited() {
     let address = format!("tag:{TAG}");
     let v = call(&mut api, &mut app, m::NODE_PEEK, json!({"address": address, "from": "repository"}));
     assert_eq!(v["changed_by"], json!(["br (multiplayer)"]), "{v}");
-    assert!(v["edit_strip"]["text"].as_str().unwrap().starts_with("EDITED IN"), "{v}");
+    assert!(v["edit_strip"]["text"].as_str().unwrap().starts_with("Edited in"), "{v}");
     assert_eq!(v["edit_strip"]["edited"][0]["id"], "p-0001");
     call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": address, "scope": "repository"}));
     let g = call(&mut api, &mut app, m::CHAIN_GET, json!({}));

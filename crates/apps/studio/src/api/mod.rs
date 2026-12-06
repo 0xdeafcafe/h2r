@@ -599,8 +599,8 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::CHAIN_OPEN,
-        "One hop: add a link for `address` and show its bench (the same address as the bench shows only updates its `lens` and `selection`). `lens` is `primary` or, on a tag, fields, bytes, live, patches. The scope of the link's edits is `scope` (`level`: the open level only, `repository`: every map), else the bench in front's, else the open level's when the hop starts at Here. REFUSED for an address not in the tree (an address of a kind the Index does not hold yet is taken as is); needs the Index (NOT_YET while it builds)",
-        r#"{"address":"string","lens?":"string","selection?":"string","scope?":"level|repository"}"#,
+        "Open `address` on a fresh chain (one link) and show its bench; with `follow` it is one hop instead: a link added after the bench in front (an address already on the chain up to the cursor only updates its `lens` and `selection`). `lens` is `primary` or, on a tag, fields, bytes, live, patches. The scope of the link's edits is `scope` (`level`: the open level only, `repository`: every map), else the bench in front's, else the open level's when the hop starts at Here. REFUSED for an address not in the tree (an address of a kind the Index does not hold yet is taken as is); needs the Index (NOT_YET while it builds)",
+        r#"{"address":"string","follow?":"boolean","lens?":"string","selection?":"string","scope?":"level|repository"}"#,
         r#"{"hopped":"boolean","cursor":"integer","link":"{index,address,chip,lens,selection,scope}"}"#,
         r#"{"address":"tag:weap:objects\\weapons\\rifle"}"#,
     ),

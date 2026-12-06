@@ -3,6 +3,7 @@
 //! its actions, findings and changes from the defaults (the inspector).
 //! Everything goes back to [`App`] as [`Action`]s.
 
+use crate::ui::controls;
 use std::path::PathBuf;
 
 use dear_imgui_rs::{TableColumnFlags, TableColumnWidth, TableFlags, Ui};
@@ -95,8 +96,7 @@ pub fn list(ui: &Ui, app: &App, st: &mut VariantsUi, fonts: &Fonts, actions: &mu
     let Some(e) = app.variants.as_ref() else {
         return;
     };
-    ui.set_next_item_width(140.0);
-    if let Some(_c) = ui.begin_combo("##new-type", st.new_type.label()) {
+    if let Some(_c) = theme::combo(ui, &"##new-type", &st.new_type.label(), 140.0) {
         for t in GameType::ALL {
             if ui
                 .selectable_config(t.label())
@@ -112,8 +112,7 @@ pub fn list(ui: &Ui, app: &App, st: &mut VariantsUi, fonts: &Fonts, actions: &mu
         actions.push(Action::NewVariant(st.new_type));
     }
     ui.set_item_tooltip("A new variant of this game type with its defaults");
-    ui.set_next_item_width(-1.0);
-    if let Some(_c) = ui.begin_combo("##new-script", format!("{} New from script...", icon::PLUS)) {
+    if let Some(_c) = theme::combo(ui, &"##new-script", &format!("{} New from script...", icon::PLUS), ui.content_region_avail()[0]) {
         for (label, source) in rules_edit::starters() {
             if ui.selectable(&label) {
                 actions.push(Action::NewVariantFromScript(source.to_string()));
@@ -366,7 +365,7 @@ fn option_row(ui: &Ui, o: &OptionView) -> Option<i32> {
     match &o.kind {
         OptionKind::Bool => {
             let mut on = o.value != 0;
-            ui.checkbox(&wid, &mut on).then_some(i32::from(on))
+            theme::checkbox(ui, &wid, &mut on).then_some(i32::from(on))
         }
         OptionKind::Int { lo, hi } => {
             let mut x = o.value;
@@ -375,7 +374,7 @@ fn option_row(ui: &Ui, o: &OptionView) -> Option<i32> {
         }
         OptionKind::Enum { lo, values } => {
             let mut out = None;
-            if let Some(_c) = ui.begin_combo(&wid, o.text(o.value)) {
+            if let Some(_c) = theme::combo(ui, &wid, &o.text(o.value), ui.content_region_avail()[0]) {
                 for (i, name) in values.iter().enumerate() {
                     let value = lo + i as i32;
                     if ui
@@ -502,7 +501,7 @@ fn more_options(ui: &Ui, v: &GameVariant) -> Option<Action> {
     );
     ui.table_next_column();
     let mut on = now.unlimited_grenades;
-    if ui.checkbox("##ext-grenades", &mut on) {
+    if theme::checkbox(ui, &"##ext-grenades", &mut on) {
         out = Some(Action::SetVariantRow(
             "unlimited_grenades".into(),
             i32::from(on),
@@ -547,8 +546,7 @@ fn weapon_rows(ui: &Ui, v: &GameVariant) -> Option<Action> {
         ui.text(label);
         ui.set_item_tooltip(tip);
         ui.table_next_column();
-        ui.set_next_item_width(-1.0);
-        if let Some(_c) = ui.begin_combo(widget, ext_weapons::name(id)) {
+        if let Some(_c) = theme::combo(ui, &widget, &ext_weapons::name(id), ui.content_region_avail()[0]) {
             let steps = std::iter::once(0u16).chain(ext_weapons::TABLE.iter().map(|w| w.id));
             for step in steps {
                 if ui
@@ -584,7 +582,7 @@ fn team_count_row(ui: &Ui, v: &GameVariant) -> Option<i32> {
         t => t.to_string(),
     };
     let mut out = None;
-    if let Some(_c) = ui.begin_combo("##team-count", label(now)) {
+    if let Some(_c) = theme::combo(ui, &"##team-count", &label(now), 160.0) {
         for t in record::TEAM_COUNTS {
             if ui.selectable_config(label(t)).selected(t == now).build() && t != now {
                 out = Some(t);
@@ -656,7 +654,7 @@ fn setting_row(
                 format!("{value} (not offered)")
             };
             let mut out = None;
-            if let Some(_c) = ui.begin_combo(&wid, shown) {
+            if let Some(_c) = theme::combo(ui, &wid, &shown, ui.content_region_avail()[0]) {
                 for c in &d.choices {
                     // Ours: the game plays it; its own editor shows it too
                     // under h2recomp (docs/extensions/game/game-options.md).
@@ -681,7 +679,7 @@ fn setting_row(
             let kind = record::field(id)?.kind;
             if matches!(kind, Kind::Bit16(_) | Kind::Bit32(_) | Kind::Bool8) {
                 let mut on = value != 0;
-                ui.checkbox(&wid, &mut on).then_some(i32::from(on))
+                theme::checkbox(ui, &wid, &mut on).then_some(i32::from(on))
             } else {
                 let (lo, hi) = match kind {
                     Kind::U8 => (0, 255),
@@ -870,7 +868,7 @@ fn suggest_section(ui: &Ui, app: &App, st: &mut VariantsUi) {
     if !theme::fold(ui, "Suggest map variants", false) {
         return;
     };
-    if st.suggestable.is_none() || ui.small_button("Refresh##suggest") {
+    if st.suggestable.is_none() || controls::ghost(ui, "Refresh", "suggest") {
         let data = app.data_root();
         let set = crate::app::assets::read_set(&data);
         st.suggestable = Some(
@@ -893,7 +891,7 @@ fn suggest_section(ui: &Ui, app: &App, st: &mut VariantsUi) {
         let mut on = st.suggest.contains(&id);
         let full = st.suggest.len() >= variants::portable::MAX_MAPS && !on;
         let d = ui.begin_disabled_with_cond(full);
-        if ui.checkbox(format!("{} ({})##map-{id}", s.name, s.map), &mut on) {
+        if theme::checkbox(ui, &format!("{} ({})##map-{id}", s.name, s.map), &mut on) {
             if on {
                 st.suggest.push(id.clone());
             } else {

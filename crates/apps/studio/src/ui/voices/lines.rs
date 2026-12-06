@@ -97,7 +97,7 @@ fn rows_view(ui: &Ui, app: &mut App, st: &mut VoicesUi, id: &str) {
                 || "Replaces: nothing (saved as a new clip)".to_owned(),
                 |t| format!("Replaces: {t}"),
             );
-        if let Some(_combo) = ui.begin_combo("##row-tag", preview) {
+        if let Some(_combo) = theme::combo(ui, &"##row-tag", &preview, 160.0) {
             if st.tags.is_none() {
                 st.tags = Some(load_tags(app));
             }

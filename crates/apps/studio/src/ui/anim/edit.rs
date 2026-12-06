@@ -168,7 +168,7 @@ impl State {
             ui.same_line();
             if self.channel == kind {
                 ui.text_colored(theme::WIDGET_FOCUS, label);
-            } else if ui.small_button(format!("{label}##anim-gizmo")) {
+            } else if crate::ui::controls::ghost(ui, label, "anim-gizmo") {
                 self.select_track(self.node, kind);
             }
         }
@@ -184,7 +184,7 @@ impl State {
     ) {
         ui.separator();
         if self.curves {
-            if ui.small_button("Timeline##anim-tab") {
+            if crate::ui::controls::ghost(ui, "Timeline", "anim-tab") {
                 self.curves = false;
             }
         } else {
@@ -193,7 +193,7 @@ impl State {
         ui.same_line();
         if self.curves {
             ui.text_colored(theme::WIDGET_FOCUS, "Curves");
-        } else if ui.small_button("Curves##anim-tab") {
+        } else if crate::ui::controls::ghost(ui, "Curves", "anim-tab") {
             self.curves = true;
         }
         if let Some(read) = reduction {
@@ -523,7 +523,7 @@ impl State {
         let Some(key) = doc.key(node, kind, frame) else {
             return;
         };
-        if let Some(_combo) = ui.begin_combo("Interpolation##anim-interp", key.interp.name()) {
+        if let Some(_combo) = crate::theme::combo(ui, "##anim-interp", key.interp.name(), ui.content_region_avail()[0]) {
             for mode in Interp::ALL {
                 if ui
                     .selectable_config(mode.name())
@@ -541,7 +541,7 @@ impl State {
             .name
             .as_deref()
             .unwrap_or("Unnamed node");
-        if let Some(_combo) = ui.begin_combo("Node##anim-curve-node", node_label) {
+        if let Some(_combo) = crate::theme::combo(ui, "##anim-curve-node", node_label, ui.content_region_avail()[0]) {
             for (i, node) in doc.nodes().iter().enumerate() {
                 let label = node.name.clone().unwrap_or_else(|| format!("Node {i}"));
                 if ui
@@ -566,7 +566,7 @@ impl State {
             }
             if self.axis == axis {
                 ui.text_colored(AXES[axis], label);
-            } else if ui.small_button(format!("{label}##anim-curve-axis")) {
+            } else if crate::ui::controls::ghost(ui, label, "anim-curve-axis") {
                 self.axis = axis;
             }
         }

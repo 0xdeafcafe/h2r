@@ -55,7 +55,8 @@ fn a_group_has_one_type_and_one_destination() {
 fn every_group_of_the_bench_table_resolves_to_its_destination() {
     for (groups, mark, dest) in [
         (&["nhdt", "hudg"][..], 'U', "HUD"),
-        (&["wgit", "wgtz", "wigl", "skin", "unic"][..], 'U', "Screen"),
+        (&["wgit", "wgtz", "wigl", "skin"][..], 'U', "Screen"),
+        (&["unic"][..], 'N', "Strings"),
         (&["snd!", "lsnd", "udlg"][..], 'S', "Wave"),
         (&["jmad"][..], 'A', "Motion"),
         (
@@ -214,7 +215,7 @@ fn an_edit_from_a_level_is_scoped_to_it_and_from_the_repository_to_every_map() {
     assert_eq!(s["package"], "br-tuning");
     assert_eq!(
         s["text"],
-        "EDITS GO TO  package [br-tuning]  maps [Every map that has it]  2 of 2"
+        "Edits go to br-tuning \u{b7} every map that uses it \u{b7} 2 of 2 maps"
     );
     // A map has no edit strip.
     assert!(edit_strip(&tag("map:alpha"), Some(&ix), &Scope::Everywhere, None).is_none());
@@ -246,4 +247,22 @@ fn a_peek_says_where_it_opens_what_reaches_it_and_what_an_edit_does() {
     let p = peek(&tag("tag:weap:objects\\weapons\\rifle"), Some(&ix), &Scope::Everywhere, None, None);
     assert_eq!(p["here"], Value::Null);
     assert!(p["actions"].as_array().unwrap().contains(&json!("place")));
+}
+
+/// The HUD and Screen benches open their tool's document, which comes to
+/// the front: that keeps the chain on the link (`sync::brought_by`), where
+/// another tool document coming forward goes back to Here.
+#[test]
+fn a_hud_or_screen_bench_keeps_its_link_when_its_tool_comes_forward() {
+    use super::sync::brought_by;
+    use crate::app::Doc;
+    let at = |a: &str| link(a, Scope::Everywhere);
+    assert!(brought_by(&at("tag:nhdt:ui\\hud\\masterchief"), Doc::Hud));
+    assert!(brought_by(&at("tag:hudg:ui\\hud\\globals"), Doc::Hud));
+    assert!(brought_by(&at("hud:my-hud/trooper"), Doc::Hud));
+    assert!(brought_by(&at("tag:wgit:ui\\screens\\main_menu"), Doc::Ui));
+    assert!(brought_by(&at("screen:my-hud/lobby"), Doc::Ui));
+    assert!(!brought_by(&at("tag:nhdt:ui\\hud\\masterchief"), Doc::Ui));
+    assert!(!brought_by(&at("tag:weap:objects\\test\\blaster"), Doc::Hud));
+    assert!(!brought_by(&at("tag:wgit:ui\\screens\\main_menu"), Doc::Variant));
 }

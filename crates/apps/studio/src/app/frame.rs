@@ -48,6 +48,8 @@ impl NodeType {
     pub const BRUSH: NodeType = nt('D', "Brush", "Brush");
     pub const GAME: NodeType = nt('G', "Game, live object", "Engine");
     /// A raw resource has no row in the concept's table; it opens in Bytes.
+    /// A string table (`unic`): the Text bench.
+    pub const TEXT: NodeType = nt('N', "Text", "Strings");
     pub const RAW: NodeType = nt('X', "Raw resource", "Bytes");
 
     /// The type of a tag group; a group the table does not list is Tag data.
@@ -68,7 +70,8 @@ impl NodeType {
                 Self::EFFECT
             }
             "nhdt" | "hudg" => Self::HUD,
-            "wgit" | "wgtz" | "wigl" | "skin" | "unic" => Self::SCREEN,
+            "wgit" | "wgtz" | "wigl" | "skin" => Self::SCREEN,
+            "unic" => Self::TEXT,
             _ => Self::TAG,
         }
     }
@@ -111,6 +114,7 @@ impl NodeType {
             'K' => [0.55, 0.60, 0.95, 1.0],
             'G' => [0.95, 0.35, 0.55, 1.0],
             'D' => [0.80, 0.70, 0.45, 1.0],
+            'N' => [0.65, 0.80, 0.95, 1.0],
             _ => [0.55, 0.55, 0.55, 1.0],
         }
     }
@@ -255,19 +259,40 @@ impl Chain {
         self.cursor.and_then(|i| self.links.get(i))
     }
 
-    /// Hop to `link`: the same address as the bench shows updates it in
-    /// place, any other drops what lay past the cursor and adds a link.
+    /// Links kept; the oldest drops past this.
+    pub const CAP: usize = 12;
+
+    /// Follow `link` from the bench in front (a click inside the bench: a
+    /// reference's Open, a Links chip, a Where used row). An address
+    /// already at or before the cursor moves the cursor back to it, its
+    /// lens updated, and adds nothing; any other drops what lay past the
+    /// cursor and adds a link, the oldest dropping past [`Self::CAP`].
     /// Returns whether the chain grew.
     pub fn hop(&mut self, link: Link) -> bool {
-        if let Some(i) = self.cursor
-            && self.links[i].address == link.address
+        if let Some(c) = self.cursor
+            && let Some(i) = self.links[..=c].iter().rposition(|l| l.address == link.address)
         {
+            if i != c {
+                self.links.truncate(i + 1);
+            }
             self.links[i] = link;
+            self.cursor = Some(i);
             return false;
         }
         self.links.truncate(self.cursor.map_or(0, |i| i + 1));
         self.links.push(link);
+        if self.links.len() > Self::CAP {
+            self.links.remove(0);
+        }
         self.cursor = Some(self.links.len() - 1);
+        true
+    }
+
+    /// Open `link` fresh (the Library, Map tags, Cmd+K, Go to, a Problems
+    /// row): the chain is `[link]`.
+    pub fn open(&mut self, link: Link) -> bool {
+        self.links = vec![link];
+        self.cursor = Some(0);
         true
     }
 
@@ -328,8 +353,6 @@ pub struct Frame {
     pub hovered: Option<Address>,
     /// What the World is asked to draw (`app::world`).
     pub world: super::world::World,
-    /// Here's share of the window against the Bench: the one divider.
-    pub split: Split,
     /// Map and repository panel positions and visibility.
     pub panels: [PanelLayout; 2],
     /// The drawer's open tab; `None` shows only its tab row.
@@ -624,7 +647,7 @@ pub fn edit_strip(
 }
 
 /// [`edit_strip`] once the tag has patches in the write target: the second
-/// line reads `EDITED IN`, with the maps of the patches and what they do.
+/// line reads `Edited in`, with the maps of the patches and what they do.
 pub fn edit_strip_with(
     a: &Address,
     ix: Option<&Index>,
@@ -642,17 +665,16 @@ pub fn edit_strip_with(
         Scope::Level(m) => (format!("This level: {m}"), Some(1usize), true),
         Scope::Everywhere => ("Every map that has it".to_owned(), total, false),
     };
+    let words = if level_scoped { "this level only" } else { "every map that uses it" };
     let mut text = match (applies, total) {
-        (Some(n), Some(t)) => {
-            format!("EDITS GO TO  package [{package}]  maps [{maps}]  {n} of {t}")
-        }
-        _ => format!("EDITS GO TO  package [{package}]  maps [{maps}]"),
+        (Some(n), Some(t)) => format!("Edits go to {package} \u{b7} {words} \u{b7} {n} of {t} maps"),
+        _ => format!("Edits go to {package} \u{b7} {words}"),
     };
     let live = edited.patches.iter().filter(|p| p.on && p.effect == "live").count();
     let reload = edited.patches.iter().filter(|p| p.on && p.effect == "reload").count();
     if let Some(first) = edited.patches.iter().find(|p| p.on) {
         text = format!(
-            "EDITED IN    package [{package}]  maps [{}]  {}\n             {}  {live} live, {reload} needs reload",
+            "Edited in {package} \u{b7} {} \u{b7} {}\n{} \u{b7} {live} live, {reload} needs reload",
             first.maps,
             first.summary,
             plural(edited.patches.len(), "change", "changes"),

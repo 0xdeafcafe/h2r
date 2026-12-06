@@ -129,7 +129,7 @@ impl DraftAi {
             let undo = {
                 let unchanged = edit.text == change.after;
                 let _off = ui.begin_disabled_with_cond(!unchanged);
-                ui.button("Undo AI edit") && unchanged
+                ui.button("Undo AI edit##script-ai-undo") && unchanged
             };
             if let Some(_popup) = ui.begin_popup(DIFF) {
                 ui.text_wrapped(&change.summary);
