@@ -4897,8 +4897,9 @@ mod tests {
         );
     }
 
-    /// An environment shader has no multipurpose map: on the reflection
-    /// stem its base stays as it is, and no cut-out bump is added to it.
+    /// An environment shader has no multipurpose map: no cut-out bump is
+    /// added to it, and its base is derived only on the reflection stem
+    /// (half its alpha, [`Derive::HalfAlpha`]).
     #[test]
     fn only_a_model_shader_takes_derived_maps() {
         let (map, base, _) = soso_map(0);
@@ -4910,7 +4911,8 @@ mod tests {
         for layout in [&TEX_BUMP_ENV, &TEX_BUMP_ALPHA_TEST] {
             let s = model_shader(layout, vec![(Role::Base, b(base))], Extras::default());
             let (got, extras) = bindings(&map, &tag, &s);
-            assert_eq!(derives(&got), vec![(Role::Base, base, Derive::Plain)], "{}", layout.stem);
+            let want = if layout.stem == TEX_BUMP_ENV.stem { Derive::HalfAlpha } else { Derive::Plain };
+            assert_eq!(derives(&got), vec![(Role::Base, base, want)], "{}", layout.stem);
             assert!(!extras.cinematic_reflection);
         }
     }
