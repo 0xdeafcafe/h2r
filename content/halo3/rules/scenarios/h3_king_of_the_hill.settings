@@ -1,0 +1,4 @@
+team_play Off script
+score_limit 50 script
+time_limit None script
+king_moving_hill None script

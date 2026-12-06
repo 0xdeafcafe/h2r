@@ -1,0 +1,46 @@
+{
+ "teams": [
+  0,
+  1
+ ],
+ "players": [
+  {
+   "slot": 0,
+   "team": 0
+  },
+  {
+   "slot": 1,
+   "team": 0
+  },
+  {
+   "slot": 2,
+   "team": 0
+  },
+  {
+   "slot": 3,
+   "team": 0
+  }
+ ],
+ "round_time_left": 300,
+ "options": 328836,
+ "ticks": [
+  {
+   "events": [
+    {
+     "spawn": 0
+    },
+    {
+     "spawn": 1
+    },
+    {
+     "spawn": 2
+    },
+    {
+     "spawn": 3
+    }
+   ]
+  },
+  {},
+  {}
+ ]
+}
