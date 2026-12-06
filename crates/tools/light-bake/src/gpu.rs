@@ -28,6 +28,54 @@ pub struct Tracer {
     words: wgpu::Buffer,
     node_count: u32,
     material_count: u32,
+    /// [`Tracer::trace`]'s rays, hits and read-back buffers, made once at
+    /// the size of the largest batch traced and reused by every batch after.
+    scratch: std::sync::Mutex<Option<Scratch>>,
+}
+
+/// The buffers one [`Tracer::trace`] batch goes through, `rays` of them.
+struct Scratch {
+    rays: usize,
+    input: wgpu::Buffer,
+    hits: wgpu::Buffer,
+    read: wgpu::Buffer,
+}
+
+impl Scratch {
+    fn new(device: &wgpu::Device, rays: usize) -> Self {
+        let make = |label, size: usize, usage| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: size as u64,
+                usage,
+                mapped_at_creation: false,
+            })
+        };
+        let hits = rays * std::mem::size_of::<Record>();
+        Self {
+            rays,
+            input: make(
+                "light bake rays",
+                rays * std::mem::size_of::<Ray>(),
+                wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            ),
+            hits: make(
+                "light bake hits",
+                hits,
+                wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+            ),
+            read: make(
+                "light bake hits read back",
+                hits,
+                wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            ),
+        }
+    }
+
+    /// The bytes the buffers hold on the device.
+    fn bytes(&self) -> u64 {
+        self.input.size() + self.hits.size() + self.read.size()
+    }
 }
 
 /// One dispatch's bindings: the scene's buffers, a ray buffer and a hit
@@ -36,12 +84,6 @@ pub(crate) struct Bound {
     count: u32,
     groups: [u32; 2],
     group: wgpu::BindGroup,
-}
-
-/// One dispatch's rays, hits and bindings.
-struct Batch {
-    bound: Bound,
-    hits: wgpu::Buffer,
 }
 
 impl Tracer {
@@ -131,6 +173,7 @@ impl Tracer {
             queue: queue.clone(),
             pipeline,
             layout,
+            scratch: std::sync::Mutex::new(None),
         }
     }
 
@@ -188,7 +231,9 @@ impl Tracer {
         }
     }
 
-    fn batch(&self, rays: &[Ray]) -> Batch {
+    /// A dispatch over `rays` in buffers of its own, which its bindings
+    /// hold: [`Tracer::time`]'s, which keeps every batch on the device.
+    fn batch(&self, rays: &[Ray]) -> Bound {
         let count = u32::try_from(rays.len()).expect("a batch is under 4 G rays");
         let input = buffer(
             &self.device,
@@ -199,13 +244,10 @@ impl Tracer {
         let hits = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("light bake hits"),
             size: (rays.len().max(1) * std::mem::size_of::<Record>()) as u64,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+            usage: wgpu::BufferUsages::STORAGE,
             mapped_at_creation: false,
         });
-        Batch {
-            bound: self.bind(&input, &hits, count),
-            hits,
-        }
+        self.bind(&input, &hits, count)
     }
 
     /// Records a dispatch in a compute pass of its own.
@@ -228,43 +270,58 @@ impl Tracer {
             .expect("wait for the light bake trace");
     }
 
-    /// Each ray's nearest covered hit, in order.
+    /// Each ray's nearest covered hit, in order. The batches share one set
+    /// of buffers ([`Scratch`]), sized to the first batch and grown only
+    /// for a larger one, so a long trace (the transport's millions of
+    /// rays) holds one batch's buffers however many batches it runs.
     pub fn trace(&self, rays: &[Ray]) -> Vec<Record> {
         let mut out = Vec::with_capacity(rays.len());
+        let mut scratch = self.scratch.lock().expect("the trace's buffers");
         for chunk in rays.chunks(BATCH) {
-            let batch = self.batch(chunk);
+            if scratch.as_ref().is_none_or(|s| s.rays < chunk.len()) {
+                // The old buffers go before the new ones are made.
+                *scratch = None;
+                *scratch = Some(Scratch::new(&self.device, chunk.len()));
+            }
+            let s = scratch.as_ref().expect("made above");
+            let count = u32::try_from(chunk.len()).expect("a batch is under 4 G rays");
             let size = (chunk.len() * std::mem::size_of::<Record>()) as u64;
-            let read = self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("light bake hits read back"),
-                size,
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            });
+            self.queue.write_buffer(&s.input, 0, bytemuck::cast_slice(chunk));
+            let bound = self.bind(&s.input, &s.hits, count);
             let mut encoder = self.device.create_command_encoder(&Default::default());
-            self.record(&mut encoder, &batch.bound);
-            encoder.copy_buffer_to_buffer(&batch.hits, 0, &read, 0, size);
+            self.record(&mut encoder, &bound);
+            encoder.copy_buffer_to_buffer(&s.hits, 0, &s.read, 0, size);
             self.queue.submit([encoder.finish()]);
-            read.slice(..)
-                .map_async(wgpu::MapMode::Read, |r| r.expect("map the light bake hits"));
+            let read = s.read.slice(..size);
+            read.map_async(wgpu::MapMode::Read, |r| r.expect("map the light bake hits"));
             self.wait();
             out.extend(bytemuck::pod_collect_to_vec::<u8, Record>(
-                &read.slice(..).get_mapped_range().expect("mapped"),
+                &read.get_mapped_range().expect("mapped"),
             ));
-            read.unmap();
+            s.read.unmap();
         }
         out
+    }
+
+    /// The bytes [`Tracer::trace`]'s buffers hold on the device now.
+    pub fn scratch_bytes(&self) -> u64 {
+        self.scratch
+            .lock()
+            .expect("the trace's buffers")
+            .as_ref()
+            .map_or(0, Scratch::bytes)
     }
 
     /// The time the device takes to trace `rays` `repeats` times over:
     /// the rays are uploaded and traced once to warm up first, then every
     /// round's dispatches go in one submission, waited for.
     pub fn time(&self, rays: &[Ray], repeats: u32) -> Duration {
-        let batches: Vec<Batch> = rays.chunks(BATCH).map(|c| self.batch(c)).collect();
+        let batches: Vec<Bound> = rays.chunks(BATCH).map(|c| self.batch(c)).collect();
         let run = |rounds: u32| {
             let mut encoder = self.device.create_command_encoder(&Default::default());
             for _ in 0..rounds {
                 for b in &batches {
-                    self.record(&mut encoder, &b.bound);
+                    self.record(&mut encoder, b);
                 }
             }
             self.queue.submit([encoder.finish()]);
@@ -382,5 +439,28 @@ mod tests {
         let hits = tracer.trace(&[Ray::new([0.0; 3], [0.0, 0.0, 1.0], 10.0)]);
         assert_eq!(hits, [Record::MISS]);
         assert!(tracer.trace(&[]).is_empty());
+    }
+
+    /// Batches share one set of buffers: a trace over two batches, and a
+    /// smaller one after it, hold one full batch's rays, hits and read-back
+    /// on the device (the transport's hundreds of batches did not pile up).
+    #[test]
+    fn the_batches_share_one_set_of_buffers() {
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            eprintln!("skipped: no GPU device");
+            return;
+        };
+        let scene = Scene::new(&[], &Bvh::new(&[]), &Masks::default());
+        let tracer = Tracer::new(&ctx.device, &ctx.queue, &scene);
+        let per_ray = (std::mem::size_of::<Ray>() + 2 * std::mem::size_of::<Record>()) as u64;
+        let small = vec![Ray::new([0.0; 3], [0.0, 0.0, 1.0], 10.0); 1000];
+        assert_eq!(tracer.trace(&small).len(), 1000);
+        assert_eq!(tracer.scratch_bytes(), 1000 * per_ray);
+        let rays = vec![Ray::new([0.0; 3], [0.0, 0.0, 1.0], 10.0); BATCH + 10];
+        let hits = tracer.trace(&rays);
+        assert!(hits.len() == rays.len() && hits.iter().all(|h| *h == Record::MISS));
+        assert_eq!(tracer.scratch_bytes(), BATCH as u64 * per_ray);
+        assert_eq!(tracer.trace(&small).len(), 1000);
+        assert_eq!(tracer.scratch_bytes(), BATCH as u64 * per_ray);
     }
 }

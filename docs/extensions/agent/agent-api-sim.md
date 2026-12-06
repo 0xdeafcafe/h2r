@@ -409,6 +409,7 @@ boundary while the game ticks. The wire types are `agent_proto::sim`.
 | `sim.state.set` | act | `{player, pos?, exact?, yaw?, pitch?, facing? (or forward?), team?, health?, shield?, grenades?, ammo?}`: host writes; `pos` and the facing go through the game's own teleport, answered after the next tick |
 | `sim.give` | act | `{player, weapon, ammo?, keep?}`: the game makes a weapon from a `weap` tag (datum or name) and gives it to the player's unit; answered after the next tick |
 | `sim.spawn` | act | `{tag, pos, yaw?}`: the game makes an object from its tag at `pos`; answered after the next tick |
+| `sim.bsp.switch` | act | `{bsp}`: switches the structure BSP as HaloScript `switch_bsp` does; answered after the switch with `{from, to, bsp}` ([BSP switch](#the-games-own-functions-teleport-give-spawn)) |
 | `sim.ai.squads` | read | the loaded scenario's AI squads: `index`, `name`, `team`, `character` (palette row, its `character_tag` and `character_name`), `starts`, live `actors` ([AI squads](#ai-squads-simaisquads-and-simaiplace)) |
 | `sim.ai.place` | act | `{squad, count, pos, spread?, team?}`: the game places `count` actors of a squad (index or name) over a disc around `pos`; answered after the next tick |
 | `sim.view` | read | `{roots?}`: the game as one JSON document |
@@ -845,7 +846,25 @@ calls are queued.
   the group (`vehi:<tag name>`). The answer: `object`, `pos` (where it was
   made), `tag`.
 
-All three are host writes: refused in a co-op session or on a multiplayer
+- **`sim.bsp.switch {bsp}`** switches the structure BSP as HaloScript
+  `switch_bsp` does (`0x2a9580`), so a teleport can reach a campaign
+  level's later BSP (a teleport into a BSP that is not loaded is
+  refused). It is not a queued guest call: the method runs the script's
+  own body (`engine::hs_runtime::request_bsp_switch`, over
+  `sim_script::natives::game`'s `switch_bsp`), which stores the request
+  (`0x547f78`) and the pending byte (`0x547f73`) and, in the campaign,
+  sends `bsp_switch_notice`. The game loads the BSP at its own next
+  switch point (`BSP_SWITCH`, `0x11c1b0`); the answer is deferred until
+  the loaded BSP (`0x4686c4`) and the active one (game globals `+2`)
+  are `bsp`, `TIMEOUT` after 300 ticks. The answer: `{from, to, bsp}`
+  (`bsp` the index read back). An index at or past the scenario's BSP
+  count (`scnr +0x210`), or not a `u16`, is `INVALID_PARAMS`. The BSP
+  asked for being the loaded one answers at once with `{from, to}` equal
+  (and, as the script does, cancels a pending switch). The current BSP
+  is already read: the stamp's `at.bsp` on every result, and `edit.map`'s
+  `bsp`; there is no separate read.
+
+All four are host writes: refused in a co-op session or on a multiplayer
 client, and only at a tick boundary, as `sim.state.set`.
 
 ### AI squads: `sim.ai.squads` and `sim.ai.place`

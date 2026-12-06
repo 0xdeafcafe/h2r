@@ -63,6 +63,9 @@ pub mod method {
     /// functions ([`super::SpawnParams`]): host only, never in a co-op
     /// session.
     pub const SPAWN: &str = "sim.spawn";
+    /// Switch the structure BSP as HaloScript's `switch_bsp` does
+    /// ([`super::BspSwitchParams`]): host only, never in a co-op session.
+    pub const BSP_SWITCH: &str = "sim.bsp.switch";
     /// Play a sound tag at a player's unit through the game's own sound
     /// start ([`super::PlayParams`]): presentation only, nothing is
     /// filed or sent.
@@ -143,6 +146,7 @@ pub mod method {
         SESSION,
         GIVE,
         SPAWN,
+        BSP_SWITCH,
         AUDIO_PLAY,
         RECORDING_PLAY,
         OBJECTS,
@@ -630,6 +634,15 @@ pub struct GiveParams {
     pub keep: bool,
 }
 
+/// `sim.bsp.switch`: the structure BSP the game switches to, through the
+/// request HaloScript's `switch_bsp` stores.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BspSwitchParams {
+    /// The index in the scenario's structure BSP block.
+    pub bsp: u16,
+}
+
 /// `audio.play`: a sound tag started at a player's unit by the game's own
 /// sound start (`SOUND_START_AT_MARKER`, the unit's head marker), as it
 /// starts a dialogue line.
@@ -1099,6 +1112,15 @@ mod tests {
             serde_json::from_value(json!({"tag": "vehicles\\warthog", "pos": [1, 2, 3]})).unwrap();
         assert_eq!((s.pos, s.yaw), ([1.0, 2.0, 3.0], None));
         assert!(serde_json::from_value::<SpawnParams>(json!({"tag": "x"})).is_err());
+    }
+
+    #[test]
+    fn bsp_switch_params_parse() {
+        let p: BspSwitchParams = serde_json::from_value(json!({"bsp": 2})).unwrap();
+        assert_eq!(p.bsp, 2);
+        for bad in [json!({}), json!({"bsp": -1}), json!({"bsp": 1.5}), json!({"bsp": 1, "x": 0})] {
+            assert!(serde_json::from_value::<BspSwitchParams>(bad.clone()).is_err(), "{bad}");
+        }
     }
 
     #[test]
