@@ -45,6 +45,11 @@ pub struct SkyClouds {
     /// only) to 1 (wispy: the detail frays the whole cloud into strands),
     /// or a blend; chosen per map to match its retail sky.
     pub style: f32,
+    /// The layer's mix of decks and towers, 0 (towers: separate cumulus from
+    /// the weather map's cells, the `coverage` share of the sky) to 1
+    /// (decks: wide stratocumulus sheets from its broad field, torn by gaps,
+    /// with towers standing in the gaps), or a blend.
+    pub deck: f32,
     /// How many times longer the clouds are drawn out along the wind than
     /// across it, 1 or more (wisps: 3 to 4).
     pub stretch: f32,
@@ -94,6 +99,7 @@ impl Default for SkyClouds {
             detail: 0.5,
             cloud_type: 0.6,
             style: 0.0,
+            deck: 0.0,
             stretch: 1.0,
             curl: 0.0,
             full_res: false,
@@ -147,6 +153,7 @@ impl SkyClouds {
             ("cloud_type", self.cloud_type),
             ("style", self.style),
             ("curl", self.curl),
+            ("deck", self.deck),
             ("ambient_bottom", self.ambient_bottom),
             ("sky_depth", self.sky_depth),
         ];
@@ -220,6 +227,7 @@ mod tests {
         assert!(SkyClouds::parse("cloud_type: 1.2\n").unwrap_err().contains("cloud_type"));
         assert!(SkyClouds::parse("style: 2\n").unwrap_err().contains("style"));
         assert!(SkyClouds::parse("curl: -1\n").unwrap_err().contains("curl"));
+        assert!(SkyClouds::parse("deck: 1.5\n").unwrap_err().contains("deck"));
         assert!(SkyClouds::parse("stretch: 0.5\n").unwrap_err().contains("stretch"));
         assert!(SkyClouds::parse("ambient_bottom: -0.1\n").unwrap_err().contains("ambient_bottom"));
         assert!(SkyClouds::parse("horizon_fade_deg: 95\n").unwrap_err().contains("horizon_fade_deg"));
