@@ -448,6 +448,9 @@ fn the_hornet_maps_its_vtol_fields_onto_type_3_and_the_extension() {
     let root = &tree.nodes[0];
     assert_eq!(root.bytes.len(), 0x3a0, "the root carries the extension");
     assert_eq!(&root.bytes[0x300..0x304], &defs::EXTENSION_SIGNATURE.to_le_bytes());
+    assert_eq!(tree.format, tags::repo::TagFormat::Halo3, "a converted vehicle says it is Halo 3's");
+    assert_eq!(tag.group_label(), "vehi\u{b7}h3");
+    assert!(vehi_def().extension_present(tree.format, &root.bytes));
     assert!(losses.iter().any(|l| l.contains("speeds derived")), "{losses:?}");
 }
 
@@ -512,13 +515,17 @@ fn the_chopper_is_a_jeep_with_its_boost_and_the_extension() {
     assert_eq!(float(&r, "vtol_rotor_damping"), 0.0, "no vtol fields");
 }
 
-/// A Halo 3 vehicle of another type writes no extension: its root stays
-/// retail.
+/// A Halo 3 vehicle of another type uses none of the extension, but as a
+/// Halo 3 tag it has the whole root, the extension at its defaults: a
+/// reader that goes by the format marker never reads past a retail root.
 #[test]
-fn a_vehicle_of_another_type_writes_a_retail_root() {
+fn a_vehicle_of_another_type_has_the_extension_at_its_defaults() {
     let (tag, _) = vehicle_tag(&template(), &source(), &names(&["default_material"])).unwrap();
     let tree = tag.tree().unwrap();
-    assert_eq!(tree.nodes[0].bytes.len(), 0x300);
+    assert_eq!(tree.format, tags::repo::TagFormat::Halo3);
+    assert_eq!(tree.nodes[0].bytes.len(), 0x3a0);
+    let r = defs::decode(vehi_def(), &tag).unwrap();
+    assert_eq!(r.at("h3_behaviours"), Some(&Val::Flags(0)));
 }
 
 // ---- the disc -------------------------------------------------------------------
@@ -672,6 +679,7 @@ fn disc_riverworld_hornet_and_chopper_convert_with_the_extension() {
         let tree = c.vehicles[0].tree().unwrap();
         let root = &tree.nodes[0];
         assert_eq!(&root.bytes[0x300..0x304], &defs::EXTENSION_SIGNATURE.to_le_bytes(), "{leaf}");
+        assert_eq!(tree.format, tags::repo::TagFormat::Halo3, "{leaf}");
         let r = defs::decode(vehi_def(), &c.vehicles[0]).unwrap();
         assert_eq!(r.at("vehicle_type"), Some(&Val::Enum(ty)), "{leaf}");
         assert_eq!(r.at("h3_behaviours"), Some(&Val::Flags(bit)), "{leaf}");

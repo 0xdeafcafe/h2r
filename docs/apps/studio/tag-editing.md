@@ -85,7 +85,8 @@ v parts  · Reload  [2]
 element into `Vec<Row>` with no UI calls. `panel_with_marks` draws rows;
 `api/tag_fields.rs` serialises the same rows. A tag root's rows come in
 display order (`registry::display_order`): a field with `beside=` follows
-the field it names, and a root without its engine extension's signature
+the field it names, and a tag not in Halo 3's format (`TagEntry::format`,
+Halo 2's unless the map's format table marks it, `TagDoc::set_formats`)
 hides the extension ([tag-definitions.md](../../formats/tags/tag-definitions.md),
 "Engine extensions"). A block element's rows are in byte order. A `Row` has:
 

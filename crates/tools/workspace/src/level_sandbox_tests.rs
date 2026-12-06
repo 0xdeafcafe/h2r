@@ -70,6 +70,7 @@ fn plain(key: &TagKey, refs: &[&TagKey]) -> LooseTag {
         key: key.clone(),
         body: Body::Tree(Tree {
             region: Region::Metadata,
+            format: Default::default(),
             nodes: vec![Node {
                 bytes: vec![0; 4 * n],
                 count: 1,
@@ -264,6 +265,7 @@ fn fixture(name: &str) -> Fx {
         key: mulg.clone(),
         body: Body::Tree(Tree {
             region: Region::Metadata,
+            format: Default::default(),
             nodes: vec![Node {
                 bytes: vec![0u8; 0x10],
                 count: 1,
@@ -289,6 +291,7 @@ fn fixture(name: &str) -> Fx {
         key: mulg.clone(),
         body: Body::Tree(Tree {
             region: Region::Metadata,
+            format: Default::default(),
             nodes: vec![
                 Node {
                     bytes: root_bytes,
@@ -518,6 +521,24 @@ fn level_sandbox_a_miss_builds_and_a_hit_is_the_same_image() {
     assert!(!n.contains("a\\smg"), "the list's rifle became b\\ar: {n:?}");
     assert_eq!(first.applied.players, 2);
     assert_eq!(first.applied.list_entries, 2);
+    // The entry's format table names the converted Halo 1 tags by the
+    // datum the image gave them (the sound and string list `b\ar` reaches,
+    // built through `h1store::Built`), and no Halo 2 tag.
+    let table = entry.format_table().unwrap();
+    let datum = |group: &[u8; 4], name: &str| {
+        m.tags()
+            .iter()
+            .find(|t| t.group == FourCC(*group) && t.name.as_deref() == Some(name))
+            .unwrap_or_else(|| panic!("{name} in the map"))
+            .id
+            .0
+    };
+    let snd = datum(b"snd!", "halo1\\sound\\boom");
+    assert_eq!(table.of(snd), tags::repo::TagFormat::Halo1);
+    assert_eq!(entry.formats.get(&snd).map(String::as_str), Some("halo1"));
+    assert_eq!(table.of(datum(b"unic", "halo1\\text\\hello")), tags::repo::TagFormat::Halo1);
+    assert_eq!(table.of(datum(b"weap", "b\\ar")), tags::repo::TagFormat::Halo2);
+    assert!(table.iter().all(|(_, f)| f == tags::repo::TagFormat::Halo1), "{table:?}");
 }
 
 #[test]

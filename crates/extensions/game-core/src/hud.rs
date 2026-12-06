@@ -140,6 +140,7 @@ mod tests {
             halo1_health: hud,
             halo1_hud: hud,
             halo3_hud: false,
+            formats: Default::default(),
         }
     }
 
@@ -161,6 +162,7 @@ mod tests {
             halo1_health: false,
             halo1_hud: false,
             halo3_hud: true,
+            formats: Default::default(),
         };
         crate::sandbox::record("hud_h3", Some(b));
         assert_eq!(style_for_map("hud_h3"), HudStyle::Halo3);

@@ -1,7 +1,7 @@
 # The typed tag store
 
 Status: Partly built. The store, the generator, the guest source, the invalidation, the ratchet and the first read sites exist; `bipd`, `eqip` and `proj` records, the `.map` source and most read sites are open (see Migration).
-Code: `crates/rewrites/sim-tags/src/lib.rs` (`TagBytes`, `TagStore`), `crates/formats/tags/src/rustgen.rs` (the generator). Tests: `crates/rewrites/sim-tags/src/tests.rs`, `crates/rewrites/sim-tags/tests/raw_tag_sites.rs`.
+Code: `crates/rewrites/sim-tags/src/lib.rs` (`TagBytes`, `TagStore`), `crates/rewrites/sim-tags/src/formats.rs` (the loaded map's format table), `crates/formats/tags/src/rustgen.rs` (the generator). Tests: `crates/rewrites/sim-tags/src/tests.rs`, `crates/rewrites/sim-tags/tests/raw_tag_sites.rs`.
 Switch: none.
 
 The simulation reads tag definitions as Rust structs held by tag index, not as offsets into guest memory. The structs are generated from the definition files ([tag-definitions.md](../../formats/tags/tag-definitions.md)), so a field's name and offset live in one place. The store is derived state: dropping it never changes a result.
@@ -34,7 +34,18 @@ defs/*.txt ──cargo xtask tags-gen──> sim-tags/src/generated.rs  (structs
 
 **Decode.** `Decode::decode` reads the element in one `TagBytes::read`, then each field little-endian from the buffer. A block reads its count (`i32`) and address, then each element. A count of zero or less, or a null address, is an empty block; a count over `1 << 20` is `Fault::Count`. A read that faults is an error, never a default.
 
-**Engine extensions.** A group with an engine extension (`vehi`, [tag-definitions.md](../../formats/tags/tag-definitions.md), "Engine extensions") decodes through `read::extended`: the retail root first, then the word at the retail size. Only when that word is the signature (`EXTENSION_SIGNATURE`, `h2ex`) is the rest read; otherwise, and when that read faults, the extension's fields are zero. A retail root is followed by whatever lies after it, so the signature is the only test.
+**Engine extensions.** A group with an engine extension (`vehi`, [tag-definitions.md](../../formats/tags/tag-definitions.md), "Engine extensions") decodes through `read::extended`. A tag in Halo 3's format (`TagBytes::format_at`, below) has the whole root and reads it, a fault included; any other reads the retail root and zeros for the extension. A retail root is followed by whatever lies after it, so the bytes there are never read for it.
+
+**Source formats.** A converted Halo 1 or Halo 3 tag keeps its Halo 2 group and carries a format marker ([source-formats.md](../../formats/tags/source-formats.md)). A built map has none: the image a store level is built into keeps a format table by datum in its entry (`ImageEntry::formats`, from `tags::repo::build::format_table`). The boot records it with the image (`game_core::sandbox::Built::formats`), and each game start installs the loaded map's table (`game_core::loaded_map::republish` into `sim_tags::formats::install`, through `sim_bridge::tag_store::install_formats`); a map served from its own file installs an empty one. A reader asks `sim_tags::formats::of(datum)`; `TagBytes::format_at(address)` finds the tag the index places at an address and asks the same.
+
+```text
+store tag (H2TG flags: format) ──build──> image + entry.formats {datum: halo3}
+                                                    │ on_served
+                                                    ▼
+                         game start ──> sim_tags::formats::install(table)
+                                                    │
+        read::extended, sim_vehicle::h3_extension ──┴── formats::of(datum)
+```
 
 ## Interfaces
 
@@ -43,6 +54,7 @@ defs/*.txt ──cargo xtask tags-gen──> sim-tags/src/generated.rs  (structs
 | `TagStore::get::<T>(src, epoch, tag)` | `sim_bridge::tag_store::record`, `DefTable::get` | Lazy; `None` for a tag that does not resolve, a stale salt, a slot past the count, no data or the wrong group |
 | `TagStore::load_all(src, epoch, groups)` | `sim_bridge::tag_store::load_all` | Eager, for `generated::SIM_GROUPS`; one bad tag is the error |
 | `TagStore::written(src, epoch, tag)` | `game::hot_glue::tag_written` through `sim_bridge::tag_store::written` | After `edit.set`, `edit.batch` and a revert |
+| `formats::install(table)`, `formats::of(datum)` | `game_core::loaded_map` (install), `read::extended`, `sim_bridge::sim_vehicle` | The loaded map's format table; a tag it does not hold is Halo 2's |
 | `DefTable::get`, `DefTable::written` | tests; no runtime reader yet | `DefTable` is the store's first user: a `Def` is read from `Obje` |
 
 ## Rules and limits
@@ -53,7 +65,7 @@ defs/*.txt ──cargo xtask tags-gen──> sim-tags/src/generated.rs  (structs
 - **Stops by name.** A tag that is not the group a reader needs, or a seat past the block, stops with the tag and the type (`UnitCalls::record`, `vehicle_seat`); retail reads whatever lies there.
 - **Generated file.** `generated_file_is_current` fails when `generated.rs` differs from `tags::rustgen`'s output. Run `cargo xtask tags-gen` after changing a definition; `cargo xtask tags-gen --check` only says whether it is stale.
 - **Ratchet.** `raw_tag_reads_do_not_grow` counts the lines per crate under `crates/rewrites` that call `tag_data(`. `crates/rewrites/sim-tags/raw-tag-sites.toml` holds each crate's ceiling; a count above it fails, a crate with none left must lose its line.
-- **Layer boundaries.** `sim-tags` depends on `sim-core` and nothing guest-side. The bridge crates implement `TagBytes`.
+- **Layer boundaries.** `sim-tags` depends on `sim-core` and `tags` (for `TagFormat` and `FormatTable`), nothing guest-side. The bridge crates implement `TagBytes`.
 
 ## Migration
 

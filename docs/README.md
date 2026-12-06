@@ -257,6 +257,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [map-builder.md](formats/map/map-builder.md): writing whole maps from a tag set (`map::build`): layout, fixups, retail round trips
 - [tag-schema.md](formats/tags/tag-schema.md): tag layouts inferred from every retail map; relocating any retail tag (`tags::schema`), shuffle proof, coverage
 - [tag-definitions.md](formats/tags/tag-definitions.md): typed tag definitions (`tags::defs`): every field named or an explicit unknown span; decode, encode, defaults, diff; disc round trip and coverage per group; scenery rebuilt with no template bytes
+- [source-formats.md](formats/tags/source-formats.md): a converted tag's source format marker (`TagFormat`: `bipd·h1`, `bipd·h3`): the tag file's flags, the store, the image's format table, the simulation's lookup
 - [tag-repo.md](formats/tags/tag-repo.md): the loose tag repository: one position-independent file per tag (`tags::repo`), `h2 tags extract` / `h2 tags build`, variants, rebuild proof
 - [low-detail-region.md](formats/tags/low-detail-region.md): the low-detail region a build from loose tags lays: each bitmap copy's pictures cut from its own map's region, a picture no region holds a named error
 - [animation.md](formats/tags/animation.md): animation graphs (`jmad`) and frame decompression (`h2 anim`)

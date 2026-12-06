@@ -160,18 +160,21 @@ because their stride is either unproven or only an upper bound.
 
 ## Engine extension: vehi
 
-A `vehi` converted from Halo 3 (the Hornet, the Chopper) carries fields
-retail Halo 2 has no room for, in an engine extension appended past the
-retail root: `0x300..0x3a0`, opened by the signature `h2ex` at `0x300`
-([tag-definitions.md](tag-definitions.md), "Engine extensions"). A
-retail `vehi` has no extension: its root stays `0x300`, and its first
-child block starts there. `h2 object --all` takes a root with the
-signature as `0x3a0` long, and `h2 object` prints the extension after
-the layers.
+A `vehi` converted from Halo 3 carries fields retail Halo 2 has no room
+for, in an engine extension appended past the retail root:
+`0x300..0x3a0`, opened by the signature word `h2ex` at `0x300`
+([tag-definitions.md](tag-definitions.md), "Engine extensions"). Its
+format marker (`vehi·h3`) says it has the area: every Halo 3 `vehi` has
+the whole root, the Hornet and the Chopper with their fields set, the
+others at the defaults. A Halo 2 or Halo 1 `vehi` has no extension: its
+root stays `0x300`, and its first child block starts there. With an
+image's format table (`--entry`), `h2 object --all` takes a Halo 3
+vehicle's root as `0x3a0` long, and `h2 object` prints its extension
+after the layers.
 
 | Bytes | Fields | Shown beside | From Halo 3 |
 |---|---|---|---|
-| `0x300` | `extension_signature` | (hidden) | written by `defs::encode` |
+| `0x300` | `extension_signature` | (hidden) | written by `defs::encode_as`; not read |
 | `0x304` | `h3_behaviours`: bit 0 vtol, bit 1 chopper | `vehicle_type` | the type block filled |
 | `0x308..0x334` | lift and thrust markers, lift angles (radians), arm pivot, lift angle rates, propeller speeds | `thrust_multiplier` | `vtol_type +0xc..+0x24`, `+0x4c`, `+0x64..+0x6c` |
 | `0x338`, `0x340` | `vtol_rise_target_lag`, `vtol_up_acceleration` (`f32[2]`) | `maximum_forward_speed` | `vtol_type +0x28`, `+0x30` |

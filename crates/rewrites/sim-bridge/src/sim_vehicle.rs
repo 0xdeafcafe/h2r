@@ -594,11 +594,14 @@ impl VehicleHost for VehicleCalls {
     }
 
     async fn h3_extension(&mut self, body: &mut ObjectRecord, object: u32, def: &Definition) {
-        // Past a retail root lies whatever follows it: read without a
-        // fault, and only behind the signature.
+        // Only a Halo 3 definition (the loaded map's format table) has the
+        // extension; past a retail root lies whatever follows it.
+        let format = sim_tags::formats::of(body.field(ObjectCore::DEFINITION).raw());
         let cx = &self.cx;
         let word = |at: u32| cx.read(|m| m.u32(def.address.wrapping_add(at))).unwrap_or(0);
-        let Some(ext) = h3_extension::Extension::read(word) else {
+        // A Halo 3 vehicle of neither behaviour (its extension at the
+        // defaults) has nothing to run.
+        let Some(ext) = h3_extension::Extension::read(format, word).filter(|e| e.behaviours != 0) else {
             return;
         };
         // `ba1d0(object, &linear, &angular)`, then `b77d0` with both.

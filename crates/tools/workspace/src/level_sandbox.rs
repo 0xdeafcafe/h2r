@@ -39,7 +39,10 @@
 //!
 //! The image's entry (`<images>/<id>.entry`) names the sandbox the image was
 //! built for, with its `health` and `hud`: what `health::set_mode` and the HUD
-//! read.
+//! read. Its `formats` is the image's format table: each tag in Halo 1's or
+//! Halo 3's format by datum (`tags::repo::build::format_table`), which the
+//! game installs at each start for the native simulation
+//! (`sim_tags::formats`).
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -65,7 +68,7 @@ pub use vfs::level_map::NATIVE;
 
 /// The version of this build's own steps (the swaps, the per-build parts):
 /// part of every built image's id.
-pub const SANDBOX_BUILD_VERSION: u32 = 5;
+pub const SANDBOX_BUILD_VERSION: u32 = 6;
 /// Extension of an image's entry.
 pub const ENTRY_EXT: &str = "entry";
 
@@ -86,6 +89,19 @@ pub struct ImageEntry {
     pub revision: String,
     /// The keys of the sandbox's `starting` roles, in its order.
     pub starting: Vec<String>,
+    /// Each tag of the image in another game's format: datum to format
+    /// word (`halo1`, `halo3`; `tags::repo::FormatTable::words`). Every
+    /// tag not here is Halo 2's.
+    #[serde(default)]
+    pub formats: BTreeMap<u32, String>,
+}
+
+impl ImageEntry {
+    /// The image's format table ([`ImageEntry::formats`]); a word no
+    /// format has is an error naming the tag.
+    pub fn format_table(&self) -> Result<tags::repo::FormatTable, String> {
+        tags::repo::FormatTable::from_words(self.formats.iter().map(|(d, w)| (*d, w.as_str())))
+    }
 }
 
 fn game_word(g: Game) -> &'static str {
@@ -430,6 +446,8 @@ pub struct BuiltFile {
     pub sounds: usize,
     pub strings: usize,
     pub skies: usize,
+    /// Each tag in another game's format, by the datum the build gave it.
+    pub formats: tags::repo::FormatTable,
 }
 
 /// Build `level` under sandbox `target` of `set` from the store's tags.
@@ -505,6 +523,7 @@ pub fn build_file(
         .map(|(&at, r)| (u64::from(at), r.bytes.len() as u64))
         .collect();
     let applied = src.applied().clone();
+    let formats = tags::repo::build::format_table(&tagset, &closure.tags);
     Ok(BuiltFile {
         bytes,
         raw,
@@ -514,6 +533,7 @@ pub fn build_file(
         sounds: parts.sounds,
         strings: parts.strings,
         skies: parts.skies,
+        formats,
     })
 }
 
@@ -720,6 +740,7 @@ pub fn assemble_sandbox(req: &Request<'_>) -> Result<Assembled, String> {
             hud: game_word(s.hud).into(),
             revision: revision.clone(),
             starting,
+            formats: BTreeMap::new(),
         })
     };
     let sandbox = req
@@ -747,7 +768,8 @@ pub fn assemble_sandbox(req: &Request<'_>) -> Result<Assembled, String> {
         put_raw(&raw_root, b)
     })
     .map_err(|e| err(&level.stem, e))?;
-    let entry = entry_of(sandbox)?;
+    let mut entry = entry_of(sandbox)?;
+    entry.formats = built.formats.words();
     std::fs::create_dir_all(req.images).map_err(|e| err(&level.stem, e))?;
     content::store::write_atomic(
         &entry_path(req.images, &id),

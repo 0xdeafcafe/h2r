@@ -15,7 +15,7 @@ use h1_assets::models::h1 as h1m;
 use map::FourCC;
 use map::build::Block;
 use tags::defs::{self, Defs, Record, Target, Val};
-use tags::repo::{LooseTag, TagKey};
+use tags::repo::{LooseTag, TagFormat, TagKey};
 
 use crate::objects::{
     Collision, Header, ModelRefs, Object, Out, coll_root, h3_key, hlmt_root_animated, mode_out, read_collision,
@@ -433,6 +433,6 @@ pub fn spartan_biped(template: &LooseTag, src: &BipedSource) -> Result<(LooseTag
         tags::repo::Body::Tree(t) => t.region,
         _ => return Err(invalid(format!("{}: an alias, not a tree", template.key))),
     };
-    let tag = defs::encode(d, src.key.clone(), &r, region).map_err(|e| invalid(format!("{}: {e}", src.key)))?;
+    let tag = defs::encode_as(d, src.key.clone(), &r, region, TagFormat::Halo3).map_err(|e| invalid(format!("{}: {e}", src.key)))?;
     Ok((tag, losses))
 }

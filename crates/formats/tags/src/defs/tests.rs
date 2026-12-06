@@ -1,7 +1,7 @@
 //! Definitions on invented tags, and against the checked-in schema.
 
 use super::*;
-use crate::repo::{Body, LooseTag, Node, Region, TagKey, Tree, Value};
+use crate::repo::{Body, LooseTag, Node, Region, TagFormat, TagKey, Tree, Value};
 use crate::schema::Schema;
 use map::TagId;
 
@@ -101,6 +101,7 @@ fn sample() -> LooseTag {
         key: key(b"test", "a\\b"),
         body: Body::Tree(Tree {
             region: Region::Metadata,
+            format: Default::default(),
             nodes: vec![
                 Node {
                     bytes: root,
@@ -777,8 +778,8 @@ fn a_record_without_its_extension_writes_and_reads_the_retail_root() {
     assert_eq!(from_built(def, &b).unwrap(), r);
 }
 
-/// A record that uses its extension writes the whole root with the
-/// signature, and reads every field back.
+/// A Halo 3 record that uses its extension writes the whole root with
+/// the signature and the Halo 3 marker, and reads every field back.
 #[test]
 fn a_record_with_its_extension_writes_the_signature_and_reads_back() {
     let d = extended();
@@ -787,10 +788,11 @@ fn a_record_with_its_extension_writes_the_signature_and_reads_back() {
     r.set("speed", Val::Float(9.0)).unwrap();
     r.set("lag", Val::Float(0.15)).unwrap();
     r.set("marker", Val::text("thrust")).unwrap();
-    let t = encode(def, TagKey::new(FourCC(*b"extn"), "a"), &r, Region::Metadata).unwrap();
+    let t = encode_as(def, TagKey::new(FourCC(*b"extn"), "a"), &r, Region::Metadata, TagFormat::Halo3).unwrap();
     let Body::Tree(tree) = &t.body else { panic!("a tree") };
+    assert_eq!(tree.format, TagFormat::Halo3);
     assert_eq!(tree.nodes[0].size, 0x1c);
-    assert!(def.extension_present(&tree.nodes[0].bytes));
+    assert!(def.extension_present(TagFormat::Halo3, &tree.nodes[0].bytes));
     let back = decode(def, &t).unwrap();
     assert_eq!(back.at("extension_signature"), Some(&Val::Int(i64::from(EXTENSION_SIGNATURE))));
     assert_eq!(back.at("lag"), Some(&Val::Float(0.15)));
@@ -799,11 +801,43 @@ fn a_record_with_its_extension_writes_the_signature_and_reads_back() {
     assert_eq!(b.bytes.len(), 0x1c);
     assert_eq!(b.bytes[0xc..0x10], EXTENSION_SIGNATURE.to_le_bytes());
     assert_eq!(from_built(def, &b).unwrap().at("lag"), Some(&Val::Float(0.15)));
-    // A root of the full size with no signature carries no extension.
+    // The marker decides, not the signature word: the same bytes in a
+    // Halo 2 or Halo 1 tag carry none, a Halo 3 root without the signature
+    // still does, and a retail-size root never does.
     let mut bytes = tree.nodes[0].bytes.clone();
+    assert!(!def.extension_present(TagFormat::Halo2, &bytes));
+    assert!(!def.extension_present(TagFormat::Halo1, &bytes));
     bytes[0xc..0x10].fill(0);
-    assert!(!def.extension_present(&bytes));
-    assert!(!def.extension_present(&bytes[..0xc]));
+    assert!(def.extension_present(TagFormat::Halo3, &bytes));
+    assert!(!def.extension_present(TagFormat::Halo3, &bytes[..0xc]));
+}
+
+/// A Halo 3 tag of a group with an extension always has the whole root,
+/// even with every extension field at its default, so a reader that goes
+/// by the marker never reads past a retail root; a tag of another format
+/// that sets an extension field is refused, naming it.
+#[test]
+fn the_extension_follows_the_format_marker() {
+    let d = extended();
+    let def = d.group(FourCC(*b"extn")).unwrap();
+    let key = TagKey::new(FourCC(*b"extn"), "a");
+    let mut r = default_record(def);
+    r.set("speed", Val::Float(9.0)).unwrap();
+    let t = encode_as(def, key.clone(), &r, Region::Metadata, TagFormat::Halo3).unwrap();
+    let tree = t.tree().unwrap();
+    assert_eq!(tree.nodes[0].size, 0x1c, "a Halo 3 tag has the whole root");
+    assert_eq!(decode(def, &t).unwrap().at("speed"), Some(&Val::Float(9.0)));
+    for format in [TagFormat::Halo2, TagFormat::Halo1] {
+        let t = encode_as(def, key.clone(), &r, Region::Metadata, format).unwrap();
+        assert_eq!((t.tree().unwrap().nodes[0].size, t.format()), (0xc, format), "{format}");
+    }
+    r.set("lag", Val::Float(0.15)).unwrap();
+    for format in [TagFormat::Halo2, TagFormat::Halo1] {
+        let e = encode_as(def, key.clone(), &r, Region::Metadata, format).unwrap_err();
+        assert_eq!(e.path, "lag", "{format}: {e}");
+        assert!(e.why.contains("halo3"), "{format}: {e}");
+    }
+    assert!(encode(def, key, &r, Region::Metadata).is_err(), "encode writes a Halo 2 tag");
 }
 
 /// A root of neither size is refused.

@@ -144,6 +144,158 @@ pub struct Tree {
     /// What extraction could not keep (fields left empty), one line each.
     /// Empty for an exact tag.
     pub losses: Vec<String>,
+    /// Which game's format the tag is in: a converted Halo 1 or Halo 3
+    /// tag keeps its Halo 2 group and says so here
+    /// (docs/formats/tags/source-formats.md).
+    pub format: TagFormat,
+}
+
+/// The game whose format a tag is in. A converted tag keeps its Halo 2
+/// group (a Halo 3 biped is a `bipd`, usable anywhere a `bipd` is) and
+/// carries this marker: tools show it after the group (`bipd·h3`), and the
+/// native simulation picks that game's behaviour from it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum TagFormat {
+    /// Halo 2's own tags (retail, Studio's, a package's).
+    #[default]
+    Halo2,
+    /// Converted from Halo 1 (`h2 import halo1`).
+    Halo1,
+    /// Converted from Halo 3 (`h2 import halo3`).
+    Halo3,
+}
+
+impl TagFormat {
+    /// Every format, in code order.
+    pub const ALL: [TagFormat; 3] = [TagFormat::Halo2, TagFormat::Halo1, TagFormat::Halo3];
+
+    /// The code the tag file's header holds ([`format`]).
+    pub const fn code(self) -> u8 {
+        match self {
+            TagFormat::Halo2 => 0,
+            TagFormat::Halo1 => 1,
+            TagFormat::Halo3 => 2,
+        }
+    }
+
+    /// The format of header code `c`; `None` for a code no format has.
+    pub const fn from_code(c: u8) -> Option<TagFormat> {
+        match c {
+            0 => Some(TagFormat::Halo2),
+            1 => Some(TagFormat::Halo1),
+            2 => Some(TagFormat::Halo3),
+            _ => None,
+        }
+    }
+
+    /// The game's word: `halo2`, `halo1`, `halo3` (an image entry's
+    /// format table, `--format`).
+    pub const fn word(self) -> &'static str {
+        match self {
+            TagFormat::Halo2 => "halo2",
+            TagFormat::Halo1 => "halo1",
+            TagFormat::Halo3 => "halo3",
+        }
+    }
+
+    /// The format whose [`TagFormat::word`] is `w`, any case.
+    pub fn from_word(w: &str) -> Option<TagFormat> {
+        Self::ALL.into_iter().find(|f| f.word().eq_ignore_ascii_case(w))
+    }
+
+    /// What a listing puts after the group: empty for Halo 2, `h1`, `h3`.
+    pub const fn suffix(self) -> &'static str {
+        match self {
+            TagFormat::Halo2 => "",
+            TagFormat::Halo1 => "h1",
+            TagFormat::Halo3 => "h3",
+        }
+    }
+
+    /// `group` as a listing shows a tag of this format: `bipd` for
+    /// Halo 2, `bipd·h1`, `bipd·h3`.
+    pub fn label(self, group: FourCC) -> String {
+        match self {
+            TagFormat::Halo2 => group.to_string(),
+            f => format!("{group}\u{b7}{}", f.suffix()),
+        }
+    }
+}
+
+/// The source format of each tag of one built map, by datum: the side
+/// table an image is built with (`workspace::level_sandbox::ImageEntry`),
+/// what the native simulation asks a tag's format of
+/// (`sim_tags::formats`). A tag the table does not hold is Halo 2's.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FormatTable(BTreeMap<u32, TagFormat>);
+
+impl FormatTable {
+    /// An empty table: every tag is Halo 2's.
+    pub const fn new() -> Self {
+        FormatTable(BTreeMap::new())
+    }
+
+    /// Records `datum`'s format; a Halo 2 tag is not held.
+    pub fn insert(&mut self, datum: u32, format: TagFormat) {
+        if format == TagFormat::Halo2 {
+            self.0.remove(&datum);
+        } else {
+            self.0.insert(datum, format);
+        }
+    }
+
+    /// The format of the tag `datum` (the full salted datum).
+    pub fn of(&self, datum: u32) -> TagFormat {
+        self.0.get(&datum).copied().unwrap_or_default()
+    }
+
+    /// The tags in a format other than Halo 2's.
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Each held tag: datum and format, by datum.
+    pub fn iter(&self) -> impl Iterator<Item = (u32, TagFormat)> + '_ {
+        self.0.iter().map(|(&d, &f)| (d, f))
+    }
+
+    /// Each held tag's datum and format word ([`TagFormat::word`]): how an
+    /// image entry writes the table.
+    pub fn words(&self) -> BTreeMap<u32, String> {
+        self.iter().map(|(d, f)| (d, f.word().to_owned())).collect()
+    }
+
+    /// The table [`FormatTable::words`] wrote; a word no format has is an
+    /// error naming the datum.
+    pub fn from_words<'a>(words: impl IntoIterator<Item = (u32, &'a str)>) -> std::result::Result<Self, String> {
+        let mut t = FormatTable::new();
+        for (d, w) in words {
+            let f = TagFormat::from_word(w)
+                .ok_or_else(|| format!("tag {d:#010x}: format {w:?} is not halo1, halo2 or halo3"))?;
+            t.insert(d, f);
+        }
+        Ok(t)
+    }
+}
+
+impl FromIterator<(u32, TagFormat)> for FormatTable {
+    fn from_iter<I: IntoIterator<Item = (u32, TagFormat)>>(iter: I) -> Self {
+        let mut t = FormatTable::new();
+        for (d, f) in iter {
+            t.insert(d, f);
+        }
+        t
+    }
+}
+
+impl std::fmt::Display for TagFormat {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.word())
+    }
 }
 
 /// One array: `count` elements of `size` bytes.
@@ -251,6 +403,21 @@ impl LooseTag {
             }
         }
         out
+    }
+
+    /// The game whose format the tag is in: its tree's marker. An alias
+    /// has no bytes of its own and is Halo 2's; its owner says.
+    pub fn format(&self) -> TagFormat {
+        match &self.body {
+            Body::Tree(t) => t.format,
+            Body::Alias { .. } => TagFormat::Halo2,
+        }
+    }
+
+    /// The group as a listing shows it, with the format's suffix
+    /// ([`TagFormat::label`]): `bipd·h3`.
+    pub fn group_label(&self) -> String {
+        self.format().label(self.key.group)
     }
 
     /// The tree, if the tag has one.
@@ -447,3 +614,5 @@ pub fn canonical_with(tag: &LooseTag, full: bool) -> (Vec<String>, Vec<RawRes>) 
 mod tests;
 #[cfg(test)]
 mod low_detail_tests;
+#[cfg(test)]
+mod format_tests;

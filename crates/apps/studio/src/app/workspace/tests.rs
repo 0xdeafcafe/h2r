@@ -241,6 +241,7 @@ fn prune_removes_unnamed_raws_unused_caches_and_unasked_for_layers() {
         key: TagKey::new(FourCC(*b"bitm"), "a\\named"),
         body: Body::Tree(Tree {
             region: Region::Metadata,
+            format: Default::default(),
             nodes: vec![Node {
                 bytes: vec![0; 4],
                 count: 1,

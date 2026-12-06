@@ -44,10 +44,11 @@ fn chopper() -> Extension {
     }
 }
 
-/// The definition words as a converted Hornet holds them; a retail
-/// definition (no signature) has no extension.
+/// The definition words as a converted Hornet holds them: read for a
+/// Halo 3 definition only, whatever its `+0x300` word holds.
 #[test]
-fn the_extension_reads_behind_its_signature_only() {
+fn the_extension_reads_for_a_halo3_definition_only() {
+    use sim_tags::formats::TagFormat;
     let mut words = std::collections::BTreeMap::new();
     words.insert(0x304, VTOL);
     words.insert(0x338, 0.15f32.to_bits());
@@ -55,16 +56,19 @@ fn the_extension_reads_behind_its_signature_only() {
     words.insert(0x358, 2.25f32.to_bits());
     words.insert(0x39c, 6.0f32.to_bits());
     words.insert(0x264, 6.5f32.to_bits());
-    let read = |w: &std::collections::BTreeMap<u32, u32>| Extension::read(|at| w.get(&at).copied().unwrap_or(0));
-    assert_eq!(read(&words), None, "no signature: retail");
-    words.insert(RETAIL, SIGNATURE);
-    let e = read(&words).unwrap();
+    let read = |f: TagFormat, w: &std::collections::BTreeMap<u32, u32>| {
+        Extension::read(f, |at| w.get(&at).copied().unwrap_or(0))
+    };
+    let e = read(TagFormat::Halo3, &words).unwrap();
+    assert_eq!(read(TagFormat::Halo3, &words), Some(e), "no signature word needed");
+    words.insert(RETAIL, u32::from_le_bytes(*b"h2ex"));
+    assert_eq!(read(TagFormat::Halo2, &words), None, "a Halo 2 definition: none, signature or not");
+    assert_eq!(read(TagFormat::Halo1, &words), None);
     assert_eq!(e.behaviours, VTOL);
     assert_eq!(e.rise_target_lag, [0.15, 1.0]);
     assert_eq!(e.rotor_damping, 2.25);
     assert_eq!(e.boost_push, 6.0);
     assert_eq!(e.engine_maximum_angular_velocity, 6.5);
-    assert_eq!(SIGNATURE, u32::from_le_bytes(*b"h2ex"));
 }
 
 /// Below 1 / drag (13.3) the drag is the constant 1 times the speed: 9

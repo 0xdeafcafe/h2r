@@ -256,6 +256,26 @@ fn diff(a: &[u8], b: &[u8]) -> Vec<(usize, usize)> {
     out
 }
 
+/// A loaded map's tags are Halo 2's until its format table marks them, and
+/// a marked tag lists as `group·h3`.
+#[test]
+fn a_format_table_marks_the_open_maps_tags() {
+    use tags::repo::{FormatTable, TagFormat};
+    let mut map = map::Map::from_reader(std::io::Cursor::new(fixture::fixture())).unwrap();
+    let mut doc = TagDoc::default();
+    doc.load(&mut map).unwrap();
+    let id = fixture::id(1);
+    let t = doc.tag(id).unwrap();
+    assert_eq!(t.format, TagFormat::Halo2);
+    assert_eq!(t.group_label(), t.group.to_string());
+    let table: FormatTable = [(id.0, TagFormat::Halo3)].into_iter().collect();
+    doc.set_formats(&table);
+    let t = doc.tag(id).unwrap();
+    assert_eq!(t.format, TagFormat::Halo3);
+    assert_eq!(t.group_label(), format!("{}\u{b7}h3", t.group));
+    assert!(doc.tags().iter().filter(|e| e.id != id).all(|e| e.format == TagFormat::Halo2));
+}
+
 #[test]
 fn scene_owned_scenario_blocks_are_read_only_in_the_panel() {
     let mut map = map::Map::from_reader(std::io::Cursor::new(fixture::fixture())).unwrap();

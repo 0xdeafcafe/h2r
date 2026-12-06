@@ -231,7 +231,7 @@ fn root_def(
     let present = def.retail.is_some()
         && doc
             .read(tag, at, def.size)
-            .is_some_and(|b| def.extension_present(&b));
+            .is_some_and(|b| def.extension_present(entry.format, &b));
     (Some(def), present)
 }
 

@@ -169,9 +169,11 @@ hold both, so each group has its own copy from `0x1c8`.
 ## Engine extensions
 
 A group can carry fields retail Halo 2 has no room for, in an area
-appended past every retail byte of its root. The `group` line names the
-retail size with `retail=`, and the first extension field is the
-signature:
+appended past every retail byte of its root. The fields are Halo 3's, so
+only a tag in Halo 3's format has the area (its format marker,
+[source-formats.md](source-formats.md); `defs::EXTENSION_FORMAT`).
+The `group` line names the retail size with `retail=`, and the first
+extension field is the signature word:
 
 ```text
 group vehi 0x3a0 retail=0x300
@@ -185,12 +187,14 @@ group vehi 0x3a0 retail=0x300
 | Rule | Where |
 |---|---|
 | `retail=` is below the group's size, no field crosses it, and the area opens with `<retail> u32 extension_signature` | `defs::check_extension` |
-| The signature is `h2ex` (`defs::EXTENSION_SIGNATURE`, little-endian) | `defs.rs` |
+| The signature word is written as `h2ex` (`defs::EXTENSION_SIGNATURE`, little-endian), for a person reading the bytes; no reader tests it | `defs.rs` |
+| A Halo 3 tag always has the whole root, the extension at its defaults when it uses none (`defs::encode_as` with `TagFormat::Halo3`) | `defs::encode_as` |
+| A Halo 2 or Halo 1 tag has the retail root; a record of one that sets an extension field is an error naming it (`defs::encode` writes Halo 2's) | `defs::encode_as` |
 | A root of the retail size decodes as the retail part, the extension's fields at their defaults | `defs::decode`, `defs::from_built` |
-| A record with every extension field past the signature at its default writes a retail root: a retail tag round-trips byte for byte | `defs::encode`, `defs::to_built` |
-| A record that uses the extension writes the whole root, the signature at `retail` | `defs::encode`, `defs::to_built` |
+| `to_built` has no format: it writes the retail root, or the whole root with the signature when the record uses the extension | `defs::to_built` |
 | The schema check and the registry merge use the retail part (`StructDef::retail_part`) | `defs::agree`, `registry::merge` |
-| A reader tests the signature before it trusts a byte past `retail`: past a retail root lies whatever follows it | `StructDef::extension_present`; `sim_tags::read::extended` |
+| A reader goes by the format marker before it trusts a byte past `retail`: past a retail root lies whatever follows it | `StructDef::extension_present(format, root)`; `sim_tags::read::extended`; `h3_extension::Extension::read` |
+| A Halo 3 store refuses a tag of a group with an extension whose root is shorter than the group's | `h1store::Store::put` |
 
 The groups with an extension: `vehi` ([objects.md](objects.md),
 "Engine extension: vehi").
@@ -209,8 +213,8 @@ the field itself, and a target that is itself `beside` another field.
 and `registry::display_order(layout, def, extension)` over a layout's
 top-level fields. With `extension` false it leaves the extension out,
 as for a retail tag. Studio's field panel (`fields::row::rows`) lists a
-tag root in that order, and `h2 object` prints a tag's extension with
-the field each one sits beside.
+tag root in that order, and `h2 object --entry <image entry>` prints a
+Halo 3 tag's extension with the field each one sits beside.
 
 ## The API
 

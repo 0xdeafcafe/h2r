@@ -2,7 +2,9 @@
 //! Halo 2 type physics for a vehicle whose definition carries the
 //! extension (`docs/formats/tags/objects.md`, "Engine extension: vehi";
 //! `docs/rewrites/sim-objects/object-update-bodies-units.md`, "Halo 3
-//! behaviours"). A retail vehicle has no extension and nothing here runs.
+//! behaviours"). Only a definition in Halo 3's format has the extension
+//! (its format marker, `sim_tags::formats`); for any other nothing here
+//! runs.
 //!
 //! Each function is one formula of Halo 3's `default.xex` (addresses as
 //! the `h3` Ghidra project loads them,
@@ -11,9 +13,6 @@
 //! applies; the rest are ported for the kernels that will need them and
 //! tested on the tags' numbers.
 
-/// The extension's signature at definition `+0x300` (`h2ex`, the same
-/// word as `tags::defs::EXTENSION_SIGNATURE`).
-pub const SIGNATURE: u32 = u32::from_le_bytes(*b"h2ex");
 /// Where the extension starts: the retail root's size.
 pub const RETAIL: u32 = 0x300;
 /// `h3_behaviours` (`+0x304`) bits.
@@ -57,11 +56,12 @@ pub struct Extension {
 }
 
 impl Extension {
-    /// The extension of the definition whose little-endian words `word`
-    /// reads by offset, or `None` without the signature (a retail
-    /// definition, whose `+0x300` is whatever follows its root).
-    pub fn read(word: impl Fn(u32) -> u32) -> Option<Self> {
-        if word(RETAIL) != SIGNATURE {
+    /// The extension of a definition in `format` whose little-endian
+    /// words `word` reads by offset, or `None` for a definition not in
+    /// Halo 3's format (a retail one, whose `+0x300` is whatever follows
+    /// its root). A Halo 3 definition's root always holds the whole area.
+    pub fn read(format: sim_tags::formats::TagFormat, word: impl Fn(u32) -> u32) -> Option<Self> {
+        if format != sim_tags::formats::TagFormat::Halo3 {
             return None;
         }
         let f = |at: u32| f32::from_bits(word(at));

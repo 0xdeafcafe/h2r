@@ -10,15 +10,17 @@
 
 use std::marker::PhantomData;
 
+pub mod formats;
 pub mod generated;
 pub mod read;
 mod store;
 
 pub use store::TagStore;
 
-/// The first word of a present engine extension area: the bytes `h2ex`
-/// as a little-endian word (`tags::defs::EXTENSION_SIGNATURE`, checked by a
-/// test).
+/// The first word of an engine extension area: the bytes `h2ex` as a
+/// little-endian word (`tags::defs::EXTENSION_SIGNATURE`, checked by a
+/// test). Written by the converters; not tested by any reader: the tag's
+/// format marker says whether the area is there ([`read::extended`]).
 pub const EXTENSION_SIGNATURE: u32 = u32::from_le_bytes(*b"h2ex");
 
 /// A failed read or an element count that cannot be a tag's.
@@ -52,6 +54,17 @@ pub trait TagBytes {
     fn locate(&self, index: u16) -> Result<Option<TagLoc>, Fault>;
     /// Fill `buf` from `at`: all or nothing.
     fn read(&self, at: u32, buf: &mut [u8]) -> Result<(), Fault>;
+
+    /// The source format of the tag whose data starts at `at`
+    /// ([`formats`]): the loaded map's table, by the datum of the tag the
+    /// index places there. Halo 2's for an address no tag starts at.
+    fn format_at(&self, at: u32) -> formats::TagFormat {
+        let n = self.tag_count().min(u32::from(u16::MAX) + 1);
+        (0..n)
+            .filter_map(|i| self.locate(i as u16).ok().flatten())
+            .find(|loc| loc.address == at)
+            .map_or(formats::TagFormat::Halo2, |loc| formats::of(loc.datum))
+    }
 }
 
 /// A tag group, as a type: what makes a [`TagRef`] say which group it names.

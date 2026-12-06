@@ -54,6 +54,16 @@ impl Game {
     pub fn owns(self, key: &TagKey) -> bool {
         key.path.starts_with(self.prefix())
     }
+
+    /// The format marker every tag of this game's store carries
+    /// (`tags::repo::TagFormat`; docs/formats/tags/source-formats.md):
+    /// [`crate::Store::put`] and [`crate::Built::new_in`] set it.
+    pub const fn format(self) -> tags::repo::TagFormat {
+        match self {
+            Game::Halo1 => tags::repo::TagFormat::Halo1,
+            Game::Halo3 => tags::repo::TagFormat::Halo3,
+        }
+    }
 }
 
 /// A level stem qualified by the game whose store folder holds its entry

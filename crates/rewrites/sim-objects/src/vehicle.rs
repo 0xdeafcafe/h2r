@@ -303,7 +303,7 @@ pub trait VehicleHost {
     fn f6bd0(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
     /// The `vehi` engine extension's Halo 3 behaviours after the type's
     /// physics ([`crate::vehicle_physics::h3_extension::step`]), for a
-    /// definition with the extension's signature at `+300`. Not a retail
+    /// definition in Halo 3's format (`sim_tags::formats`). Not a retail
     /// call: the default does nothing, as for every retail vehicle.
     fn h3_extension(
         &mut self,

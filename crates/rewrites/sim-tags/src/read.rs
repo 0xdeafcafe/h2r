@@ -1,7 +1,7 @@
 //! The readers the generated decoders call: one bulk read of an element,
 //! then little-endian fields out of the buffer.
 
-use crate::{Decode, EXTENSION_SIGNATURE, Fault, TagBytes};
+use crate::{Decode, Fault, TagBytes};
 
 /// A block's element count above which the tag is taken as corrupt: no
 /// retail block is within an order of magnitude of it.
@@ -15,23 +15,18 @@ pub fn bytes(r: &dyn TagBytes, at: u32, len: u32) -> Result<Vec<u8>, Fault> {
 }
 
 /// The root of a group with an engine extension area
-/// (docs/formats/tags/tag-definitions.md, "Engine extensions"): `retail`
-/// bytes at `at`, then the area's bytes up to `len` when its first word
-/// holds [`EXTENSION_SIGNATURE`], else zeros. A retail tag's root ends at
-/// `retail` and the bytes after it are another block's or tag's, so they
-/// are read only behind the signature; a word past the source reads as no
-/// extension.
+/// (docs/formats/tags/tag-definitions.md, "Engine extensions"): the whole
+/// root at `at` for a tag in the extension's format (Halo 3's, by the
+/// loaded map's format table, [`TagBytes::format_at`]), whose root always
+/// reaches `len`; for any other tag, `retail` bytes and zeros for the
+/// area. A retail tag's root ends at `retail` and the bytes after it are
+/// another block's or tag's, so they are never read for it.
 pub fn extended(r: &dyn TagBytes, at: u32, retail: u32, len: u32) -> Result<Vec<u8>, Fault> {
+    if r.format_at(at) == tags::defs::EXTENSION_FORMAT {
+        return bytes(r, at, len);
+    }
     let mut buf = bytes(r, at, retail)?;
     buf.resize(len as usize, 0);
-    let mut word = [0u8; 4];
-    let tail = at.wrapping_add(retail);
-    if r.read(tail, &mut word).is_ok()
-        && u32::from_le_bytes(word) == EXTENSION_SIGNATURE
-        && r.read(tail, &mut buf[retail as usize..]).is_err()
-    {
-        buf[retail as usize..].fill(0);
-    }
     Ok(buf)
 }
 

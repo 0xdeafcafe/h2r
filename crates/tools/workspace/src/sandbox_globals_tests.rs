@@ -24,6 +24,7 @@ impl T {
     fn new(root: usize) -> Self {
         T(Tree {
             region: Region::Metadata,
+            format: Default::default(),
             nodes: vec![Node { bytes: vec![0; root], count: 1, size: root as u32, align: 4, fields: Vec::new() }],
             raws: Vec::new(),
             losses: Vec::new(),

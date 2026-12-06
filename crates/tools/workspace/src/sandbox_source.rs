@@ -29,7 +29,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use map::FourCC;
-use tags::defs::{Record, Str, Target, Val, decode, encode};
+use tags::defs::{Record, Str, Target, Val, decode, encode_as};
 use tags::repo::{Body, Error, LooseTag, RawRes, Result, TagKey, TagSource, Value};
 
 use crate::edit::def_of;
@@ -164,7 +164,8 @@ impl<S: TagSource> SandboxSource<S> {
         let Body::Tree(t) = &old.body else {
             return Err(self.fail(key, "an alias has no bytes of its own"));
         };
-        let mut out = encode(def, key.clone(), rec, t.region)
+        // A swapped tag keeps the format of the tag it was read from.
+        let mut out = encode_as(def, key.clone(), rec, t.region, t.format)
             .map_err(|e| self.fail(key, format!("writing the tag: {e}")))?;
         if let Body::Tree(nt) = &mut out.body {
             nt.losses = t.losses.clone();

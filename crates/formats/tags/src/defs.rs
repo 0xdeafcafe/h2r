@@ -126,15 +126,24 @@ pub struct StructDef {
     /// `retail=` on a `group` line: the root's size in retail tags. The
     /// fields from it to `size` are an engine extension
     /// (docs/formats/tags/tag-definitions.md, "Engine extensions"): the
-    /// first is the `u32` `extension_signature`, which holds
-    /// [`EXTENSION_SIGNATURE`] when the area is present. A tag whose
-    /// root ends at `retail`, or whose signature word differs, has none.
+    /// first is the `u32` `extension_signature`, written as
+    /// [`EXTENSION_SIGNATURE`]. Only a tag in [`EXTENSION_FORMAT`] has the
+    /// area, and its root always reaches `size`; every other tag's root
+    /// ends at `retail`.
     pub retail: Option<u32>,
 }
 
-/// The first word of a present engine extension area: the bytes `h2ex`,
-/// read as the little-endian word the tags hold ([`StructDef::retail`]).
+/// The first word of an engine extension area: the bytes `h2ex`, read as
+/// the little-endian word the tags hold ([`StructDef::retail`]). Written
+/// for a person reading the bytes; no reader tests it: the tag's format
+/// marker says whether the area is there ([`EXTENSION_FORMAT`]).
 pub const EXTENSION_SIGNATURE: u32 = u32::from_le_bytes(*b"h2ex");
+
+/// The format whose tags carry their group's engine extension: the
+/// extension's fields are Halo 3's (the Hornet's and the Chopper's), so a
+/// Halo 3 tag of a group with one always has the whole root, and a Halo 2
+/// or Halo 1 tag never has it.
+pub const EXTENSION_FORMAT: crate::repo::TagFormat = crate::repo::TagFormat::Halo3;
 
 /// The name the first field of an engine extension area must have.
 pub const EXTENSION_SIGNATURE_FIELD: &str = "extension_signature";
@@ -1147,14 +1156,12 @@ impl StructDef {
         }
     }
 
-    /// Whether `root` (the root element's bytes, as long as the tag holds)
-    /// carries this group's engine extension: it reaches the definition's
-    /// size and the signature word holds [`EXTENSION_SIGNATURE`].
-    pub fn extension_present(&self, root: &[u8]) -> bool {
-        let Some(r) = self.retail else { return false };
-        let r = r as usize;
-        root.len() >= self.size as usize
-            && root[r..r + 4] == EXTENSION_SIGNATURE.to_le_bytes()
+    /// Whether a tag in `format` whose root is `root` (the root element's
+    /// bytes, as long as the tag holds) carries this group's engine
+    /// extension: the format is [`EXTENSION_FORMAT`] and the root reaches
+    /// the definition's size. The signature word is not read.
+    pub fn extension_present(&self, format: crate::repo::TagFormat, root: &[u8]) -> bool {
+        self.retail.is_some() && format == EXTENSION_FORMAT && root.len() >= self.size as usize
     }
 
     /// The field named `name`.

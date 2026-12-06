@@ -4,8 +4,8 @@
 //! ([`diff`]).
 
 use crate::bytes::{put_u32, u32_at};
-use super::{Coverage, EXTENSION_SIGNATURE, FieldDef, Kind, StructDef};
-use crate::repo::{Body, LooseTag, Node, RawRes, Region, TagKey, Tree, Value};
+use super::{Coverage, EXTENSION_FORMAT, EXTENSION_SIGNATURE, FieldDef, Kind, StructDef};
+use crate::repo::{Body, LooseTag, Node, RawRes, Region, TagFormat, TagKey, Tree, Value};
 use map::build::{Block, FixupKind, RawRef};
 use map::{FourCC, TagId};
 use std::collections::{BTreeMap, HashMap};
@@ -488,9 +488,43 @@ fn retail_cut(def: &StructDef, rec: &Record) -> Result<Option<(StructDef, Record
     if extension_used(def, rec) {
         return Ok(None);
     }
+    Ok(Some(retail_part_of(def, rec)))
+}
+
+fn retail_part_of(def: &StructDef, rec: &Record) -> (StructDef, Record) {
     let part = def.retail_part();
     let short = Record::new(rec.fields[..part.fields.len()].to_vec());
-    Ok(Some((part, short)))
+    (part, short)
+}
+
+/// [`retail_cut`] for a tag in `format`: a tag in [`EXTENSION_FORMAT`]
+/// always writes the whole root; any other writes the retail part, and a
+/// record of one that uses the extension is an error naming the field.
+fn format_cut(
+    def: &StructDef,
+    rec: &Record,
+    format: TagFormat,
+) -> Result<Option<(StructDef, Record)>, DefError> {
+    let Some(r) = def.retail else { return Ok(None) };
+    check_names(def, rec, "")?;
+    if format == EXTENSION_FORMAT {
+        return Ok(None);
+    }
+    if let Some((f, _)) = def
+        .fields
+        .iter()
+        .zip(&rec.fields)
+        .find(|(f, (_, v))| f.offset > r && *v != default_val(f))
+    {
+        return fail(
+            &f.name,
+            format!(
+                "the engine extension is {}'s: a {format} tag has none",
+                EXTENSION_FORMAT
+            ),
+        );
+    }
+    Ok(Some(retail_part_of(def, rec)))
 }
 
 struct Decoder<'t> {
@@ -728,16 +762,30 @@ enum OField {
     Bsp,
 }
 
-/// Writes a record as a loose tag. Arrays with the same contents become
-/// one node, as the cache compiler shares them.
+/// Writes a record as a loose Halo 2 tag ([`encode_as`]).
 pub fn encode(
     def: &StructDef,
     key: TagKey,
     rec: &Record,
     region: Region,
 ) -> Result<LooseTag, DefError> {
-    if let Some((part, short)) = retail_cut(def, rec)? {
-        return encode(&part, key, &short, region);
+    encode_as(def, key, rec, region, TagFormat::Halo2)
+}
+
+/// Writes a record as a loose tag in `format` (the tree's marker). Arrays
+/// with the same contents become one node, as the cache compiler shares
+/// them. A group with an engine extension writes the whole root for a tag
+/// in [`EXTENSION_FORMAT`] and the retail root for any other; a record of
+/// another format that sets an extension field is an error.
+pub fn encode_as(
+    def: &StructDef,
+    key: TagKey,
+    rec: &Record,
+    region: Region,
+    format: TagFormat,
+) -> Result<LooseTag, DefError> {
+    if let Some((part, short)) = format_cut(def, rec, format)? {
+        return encode_as(&part, key, &short, region, format);
     }
     let mut root = ONode {
         bytes: vec![0; def.size as usize],
@@ -755,6 +803,7 @@ pub fn encode(
     digest(&mut root);
     let mut tree = Tree {
         region,
+        format,
         ..Default::default()
     };
     let mut seen = HashMap::new();

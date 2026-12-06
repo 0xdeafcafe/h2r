@@ -35,7 +35,7 @@ use h3map::{FourCc, H3Map, TagId as H3Id};
 use map::FourCC;
 use map::build::Block;
 use tags::defs::{self, Defs, Record, Str, Target, Val};
-use tags::repo::{LooseTag, TagKey};
+use tags::repo::{LooseTag, TagFormat, TagKey};
 
 use crate::arsenal::{self, ItemKind, Num};
 use crate::characters::{collision_globals, graph_out, hlmt_materials};
@@ -859,7 +859,7 @@ pub fn vehicle_tag(template: &LooseTag, src: &VehicleSource, halo2: &[String]) -
         tags::repo::Body::Tree(t) => t.region,
         _ => return Err(invalid(format!("{}: an alias, not a tree", template.key))),
     };
-    let tag = defs::encode(d, src.key.clone(), &r, region).map_err(|e| invalid(format!("{}: {e}", src.key)))?;
+    let tag = defs::encode_as(d, src.key.clone(), &r, region, TagFormat::Halo3).map_err(|e| invalid(format!("{}: {e}", src.key)))?;
     Ok((tag, losses))
 }
 

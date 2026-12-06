@@ -225,6 +225,7 @@ fn scenario_tag(start: Node, flag: Node, item: Node) -> LooseTag {
         key: key(b"scnr", "scenarios\\multi\\x\\x"),
         body: Body::Tree(Tree {
             region: Region::Metadata,
+            format: Default::default(),
             nodes: vec![root, start, flag, item],
             raws: Vec::new(),
             losses: Vec::new(),
@@ -274,6 +275,7 @@ fn marked(k: &TagKey, marker: u8) -> LooseTag {
         key: k.clone(),
         body: Body::Tree(Tree {
             region: Region::Metadata,
+            format: Default::default(),
             nodes: vec![Node { bytes: vec![marker; 4], ..node(4, 1, Vec::new()) }],
             raws: Vec::new(),
             losses: Vec::new(),
@@ -327,6 +329,7 @@ fn collection(k: &TagKey, items: &[&TagKey]) -> LooseTag {
         key: k.clone(),
         body: Body::Tree(Tree {
             region: Region::Metadata,
+            format: Default::default(),
             nodes: vec![root, entries],
             raws: Vec::new(),
             losses: Vec::new(),
