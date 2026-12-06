@@ -128,10 +128,10 @@ impl WaterPlane {
 /// `water_static`, the pools' `water_pool` and `water_pool_static`, the
 /// lakes'). Only a flat part of one is a plane ([`WaterPlane::of`]). The
 /// shore's `transparent\waves` is not: its stages are foam images, with
-/// no reflection a mirror could stand in for.
-pub fn is_water_template(name: &str) -> bool {
-    name.split(['\\', '/']).any(|part| part.eq_ignore_ascii_case("water"))
-}
+/// no reflection a mirror could stand in for. The converter keeps to the
+/// same rule (a Halo 1 `swat` lands on `water_pool`), so it lives in
+/// `h1_contract`.
+pub use h1_contract::shader::is_water_template;
 
 /// What a draw belongs to in the BSP (the scene's type).
 pub use frame_scene::Owner;

@@ -2,7 +2,7 @@
 
 Status: **Built.** The hooks and the switch are confirmed in a game run; the
 meter's placement is not.
-Code: `crates/extensions/game-core/src/health.rs` (feature `h1-health`), `crates/tools/h1objects/src/health_hud.rs` (the meter). Tests: `crates/extensions/game-core/src/health/tests.rs`, `crates/apps/boot/tests/health_xbe.rs`.
+Code: `crates/extensions/game-core/src/health.rs` (feature `h1-health`), `crates/tools/workspace/src/sandbox_health.rs` (the meter in a build), `crates/tools/h1convert/src/health_hud.rs` (its numbers), `crates/tools/h1objects/src/health_hud.rs` (the converter's copy). Tests: `crates/extensions/game-core/src/health/tests.rs`, `crates/apps/boot/tests/health_xbe.rs`.
 Switch: `H2_HEALTH_MODEL` (debug override), listed in [switches.md](../../runtime/switches.md).
 
 Halo 1 has a shield that recharges over a health bar that doesn't, and
@@ -129,12 +129,23 @@ The `h1-health` feature, on the feature plan:
 
 ### The health meter in the HUD
 
-Built by the converter (`h1objects::health_hud`), so it is data the game
-draws, not a host overlay.
+Built into the level by the build on load (`workspace::sandbox_source`,
+`workspace::sandbox_health`), so it is data the game draws, not a host
+overlay. The sandbox's `health` decides, not the biped:
 
-- The converted player biped (`is_player_biped`: the Halo 1 biped named like
-  `cyborg`) gets HUD interfaces (`unit +0x1a0`) naming a copy of the template
-  `nhdt`, `<name>_h1_health` (`ui\hud\masterchief_h1_health`).
+| Build's `health` | Every player unit's HUD (`nhdt`) |
+|---|---|
+| `halo1` | has the health widget: Halo 1, Halo 2 and Halo 3 units alike (Chief, Elite, cyborg) |
+| `halo2`, `halo3` | has none: a converted Halo 1 player's copy has its widget removed |
+
+- The player units are the build's sandbox's: `player.multiplayer`,
+  `player.campaign` and the Elite. The build rewrites the `nhdt` each names
+  in its HUD interfaces (`unit +0x1a0`) as the build reads it, in place; a
+  HUD the units don't name is the level's own. An `nhdt` shared with a unit
+  that is not a player gets the same edit.
+- A Halo 1 level's stored player `nhdt` (`<name>_h1_health`, from
+  `h1objects::health_hud`, which still writes it for the converted cyborg)
+  already has the widget: a `halo1` build leaves it, any other build removes it.
 - That `nhdt` gains one bitmap widget after the others, made from the shield
   meter's (same state flags, anchor, flags) with input 0 set to **17** (body),
   special type 0 (the shield code of `0x22aff1` doesn't run), no effects,
@@ -154,12 +165,13 @@ state flags, so gate `0x13ac87` answers the same for both. Menus, pause,
 cinematics, Blind and death hide it, and it scales with split screen and the
 safe area. No hook is involved.
 
-**Where it exists.** On converted Halo 1 maps in the Halo 1 sandbox, which
-are the maps whose player is the converted cyborg. The Halo 2 sandbox keeps
-Halo 2's player, HUD and model; a retail map under `H2_HEALTH_MODEL=halo1`
-has no meter. If the base map lacks the `disintegrator_meter` bitmap, the
-`ammo_meter` shader or the template's shield meter, conversion goes on
-without the meter and the biped's report says `HUD: no health meter: ...`.
+**Where it exists.** In every build whose sandbox has `health: halo1`, with
+whatever player unit the sandbox names. A `health: halo2` build has none, a
+retail map under `H2_HEALTH_MODEL=halo1` has no meter. A `halo1` build whose
+store lacks the `disintegrator_meter` bitmap or the `ammo_meter` shader, or
+whose player `nhdt` has no shield meter, fails naming the tag (nothing
+falls back). The converter's own copy, for the converted cyborg, still
+skips the meter with `HUD: no health meter: ...` in the biped's report.
 
 ### The switch
 
@@ -192,6 +204,10 @@ the Halo 2 assets setting the player is Halo 2's biped.
 - `cargo xtask test -p game-core health`: the model switch and override, the
   hold rule, which objects are sampled, write-back, the log lines, and the
   hooks on a feature plan around stand-ins for the damage update and body restore.
+- `cargo xtask test -p workspace sandbox_health`: a Halo 2 biped under
+  `halo1` health gets the widget (input 17, the strip, 2 pixels above the
+  shield meter), a Halo 1 biped under `halo2` health loses it, a HUD no
+  player unit names is left alone, and add and remove are idempotent.
 - `cargo xtask test -p h1objects health_hud` (5, invented bytes and
   `ui\hud\masterchief`'s offsets): the health widget reads input 17, has no
   special type or effects, keeps every byte gate `0x13ac87` reads, overlaps

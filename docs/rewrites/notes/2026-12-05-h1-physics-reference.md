@@ -39,8 +39,8 @@ the vehicle type definition at `0x001fc2d0`.
 | 3a | Body frame from the object | `0x81900` |
 | 3b | Forces per mass point: gravity, ground spring and friction, water, air, antigravity | `0x83970`, ground probe `0x82380`, water depth `0x58020` |
 | 3c | Add the queued external force and torque (object `+0x460` to `+0x474`), then clear them | `0x84d40` |
-| 3d | Integrate velocities through the inertia matrices | `0x81b90` |
-| 3e | Move and collide with the structure | `0x84c00`, `0x81160`, `0x846e0` |
+| 3d | Integrate velocities through the inertia matrices, sweep each mass point's move against the structure (a ray, `0x1721b0` flags `0xc0a1`, up to four passes), place the object (`0x8eb90`) | `0x81b90` |
+| 3e | Object against object: nearby objects (`0x8d320`); another vehicle's mass points (`0x81160`), a biped (`0x846e0`) | `0x84c00` |
 | 4 | Common tail: suspension and wheel state, engine and blur values, flipped and stuck timers | `0x37330`, `0x369f0`, `0x37520`, `0x35630` |
 | 5 | Flight ceiling for the two flying types | tail of `0x39450` |
 

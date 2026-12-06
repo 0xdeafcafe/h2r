@@ -329,6 +329,9 @@ fn begin_step(step: &mut Step, m: &Ro<'_>) {
     // The renderer's campaign-only work (the live environment probe) keys
     // on the game's mode.
     let _ = step.builder.set_campaign(campaign(m));
+    // ...and the Halo 1 reflections on a converted level's marker
+    // (docs/rewrites/native-render/h1-live-reflections.md).
+    let _ = step.builder.set_halo1(engine::render::object_lighting::light::halo1_level(m.0));
     step.shadow_open = false;
     step.menu = false;
     step.head_applied.clear();

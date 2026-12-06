@@ -19,6 +19,8 @@
 //!   checked: its template is the layout's stem, every datum in it is the
 //!   stem, a default bitmap of the base, or a Halo 1 map's (so nothing of
 //!   a Halo 2 shader instance is in it), and its tiling is Halo 1's.
+//!   Every `swat`, and nothing else, lands on a water template
+//!   (`h1_contract::shader::is_water_template`), the lake mirror's.
 //! - **Ammunition counters** (`ammunition_counter_instances_share_one_tree`):
 //!   retail's counter digits (the battle rifle's `ones` and `tens`) are
 //!   `illum_detail` with `shad::COUNTER_TREE` and the properties
@@ -343,6 +345,7 @@ fn every_halo1_shader_and_sky_shader_rebuilds() {
     let mut maps_read = 0;
     let mut campaign_read = 0;
     let mut sky_shaders = 0;
+    let mut swat_water = 0;
     for name in names {
         let Some(e) = disc.map(name).cloned() else {
             eprintln!("{name}: not on the disc");
@@ -372,6 +375,14 @@ fn every_halo1_shader_and_sky_shader_rebuilds() {
             *counts
                 .entry((group.clone(), s.layout.stem.rsplit('\\').next().unwrap().into()))
                 .or_default() += 1;
+            // Every `swat` (each has a ripple map) lands on the stem the
+            // renderer mirrors as water, and nothing else does
+            // (docs/rewrites/native-render/h1-live-reflections.md, slice 1).
+            let water = h1_contract::shader::is_water_template(s.layout.stem);
+            if water != (group == "swat") {
+                failures.push(format!("{name}: {}: {group} on {}: water template {water}", tag.name, s.layout.stem));
+            }
+            swat_water += usize::from(water);
             // The first choice, and the fallback a base without its
             // stem draws with.
             for c in s.chain() {
@@ -447,6 +458,7 @@ fn every_halo1_shader_and_sky_shader_rebuilds() {
     }
     eprintln!("{maps_read} maps, {sky_shaders} sky shaders, {} failures", failures.len());
     assert_eq!(campaign_read, CAMPAIGN.len(), "every campaign level");
+    assert!(swat_water > 0, "a swat on a water template");
     assert!(maps_read > campaign_read, "multiplayer maps");
     assert!(failures.is_empty(), "{failures:#?}");
     let _ = FourCC(*b"shad");
