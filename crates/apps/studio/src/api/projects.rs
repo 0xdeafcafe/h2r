@@ -4,8 +4,8 @@
 //! registered in [`super::seams`]. Each call reads the files again, so an
 //! edit file changed in an editor or by `h2 tags edits set` is what the
 //! next call sees. `project.play` loads the build in the paired game
-//! through its `maps.load`; `doc.open {project}` (`api/docs.rs`) opens the
-//! build as the document through [`build_and_write`].
+//! through its `maps.load`. After `project.build`, `doc.open {package}`
+//! opens the written map in Studio.
 //!
 //! The roots are the `tags_root` setting (the tree), the data root, and the
 //! checkout Studio was built from (the packages `content/*/`,
@@ -100,7 +100,14 @@ impl Provider for Projects {
                 "packages": project::list_packages(&roots),
             })),
             m::PROJECT_READ => read(&roots, &p),
-            m::PROJECT_BUILD => build(&roots, &p),
+            m::PROJECT_BUILD => {
+                let result = build(&roots, &p);
+                if result.is_ok() {
+                    app.refresh_packages();
+                    app.game_maps_stale = true;
+                }
+                result
+            }
             m::PROJECT_PLAY => play(app, &roots, &p),
             m::EDITS_LIST => {
                 let files = edits::list(roots.checkout.as_deref(), &roots.workspace());
@@ -113,7 +120,7 @@ impl Provider for Projects {
     }
 }
 
-fn tools() -> Tools<'static> {
+pub(super) fn tools() -> Tools<'static> {
     Tools {
         kits: workspace::stage::project_kit::KITS,
         keep: workspace::stage::project_kit::KEEP,

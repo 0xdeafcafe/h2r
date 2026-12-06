@@ -21,7 +21,7 @@ pub struct SlotArt;
 const IMPORT: MethodDef = def(
     m::IMPORT_SLOT,
     "Put one owned PNG into one bitmap slot of a shader (`tag`, `slot` as `shader.read` lists them) as a package of two items that reuse the existing builders: a `bitmap-images` item that appends the PNG to the slot's bitmap, fitted to the image the slot draws now (its size, format and every mip) and an `edits` item that sets the slot's `image` to the new one, with `from` the image it drew. Other shaders that draw the bitmap's retail images draw them still. The slot picker refuses by name a slot the shader lacks, one that names no bitmap, an image that is not 2D, a format Studio does not write, an image whose pixels are in a shared map, a bitmap with images added in Studio and not saved, and a bitmap the package adds images to already. The package defaults to the edit target; `package.export` moves it, and a second install rebuilds the same bytes from it over the same retail base",
-    r#"{"file":"string (a PNG path)","tag":"string|integer (the shader)","slot":"integer (a bitmap slot of the shader)","package?":"string (a local package's id)","id?":"string (the art's file stem, default the PNG's)"}"#,
+    r#"{"file":"string (a PNG path)","tag":"string|integer (the shader)","slot":"integer (a bitmap slot of the shader)","package?":"string (a local package's id)","id?":"string (the art's file stem, default the PNG's)","maps?":"string|[string] (scope for both items, default all)"}"#,
     r#"{"package":"string","dir":"string","art":"string","edits":"string","items":"[integer, integer]","target":"{shader, slot, bitmap, like, was, index, width, height, format, mips}"}"#,
     r#"{"file":"$OUT/floor.png","tag":"shad:levels\\test\\shaders\\floor","slot":0,"package":"mine"}"#,
 );
@@ -79,6 +79,7 @@ fn import(app: &mut App, p: &P) -> Reply {
     let target = picked(&facts(app, p)?)?;
     let (file, bytes) = read_png(p)?;
     let package = super::assets::package_or_target(app, p)?;
+    let maps = super::patches::maps_param(p)?.unwrap_or_default();
     let dir = crate::app::sound_import::package_dir(&app.data_root(), &package)
         .map_err(super::import::copy_error)?;
     let id = match p.opt_str("id")? {
@@ -89,13 +90,14 @@ fn import(app: &mut App, p: &P) -> Reply {
             .unwrap_or("art")
             .to_owned(),
     };
-    let w = slot_art::into_package(&dir, &package, &target, &id, &bytes).map_err(|e| {
+    let w = slot_art::into_package(&dir, &package, &target, &id, &bytes, maps).map_err(|e| {
         super::import::copy_error(match e {
             ImportRefusal::Params(m) => CopyRefusal::Params(m),
             ImportRefusal::Refused(m) => CopyRefusal::Refused(m),
             ImportRefusal::Failed(m) => CopyRefusal::Failed(m),
         })
     })?;
+    app.packages_changed();
     Ok(json!({
         "package": package,
         "dir": dir.display().to_string(),

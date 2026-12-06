@@ -240,6 +240,40 @@ fn an_onto_map_that_takes_nothing_is_refused() {
 }
 
 #[test]
+fn studio_fork_can_start_with_only_its_base() {
+    let text = MapSpec::studio_fork("tiny", "orphaned", "Orphaned").unwrap();
+    let p = pkg(
+        "s",
+        &[],
+        &[("map", "map.toml", None, "all")],
+        &[("map.toml", text.as_bytes())],
+    );
+    let original = base_map();
+    let built = build_maps(std::slice::from_ref(&p), &Disc(original.clone()), &NoFresh);
+    let [m] = built.maps.as_slice() else {
+        panic!("one map: {built:?}");
+    };
+    assert_eq!(m.dir, "orphaned");
+    assert_eq!(m.manifest.package.name, "Orphaned");
+    assert!(m.manifest.package.studio_made());
+    assert_eq!(m.manifest.list.as_ref().unwrap().base.as_deref(), Some("tiny"));
+    assert_eq!(m.files[0].1, original);
+    let maps = temp("studio-fork");
+    let mut cooked = m.clone();
+    cooked.key = TREE_KEY.into();
+    cooked.item = 2;
+    write(&maps, &cooked).unwrap();
+    let held = build_maps_held(&[p], &NoDisc, &NoFresh, &|dir, package, item, key| {
+        held_in(&maps, dir, package, item, key)
+    });
+    assert_eq!(held.held.len(), 1);
+    assert!(held.failed.is_empty());
+    cooked.item = 0;
+    assert_eq!(write(&maps, &cooked), Ok(Wrote::Written));
+    std::fs::remove_dir_all(maps).unwrap();
+}
+
+#[test]
 fn a_fresh_map_with_no_builder_and_a_missing_disc_fail_by_name() {
     let p = map_package("stage", FRESH_TOML, "fresh");
     let built = build_maps(std::slice::from_ref(&p), &Disc(base_map()), &NoFresh);

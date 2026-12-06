@@ -1148,6 +1148,7 @@ fn a_take_brings_a_campaign_only_tag_and_what_it_reaches_into_a_multiplayer_map(
                 },
             ),
         ]),
+        ..World::default()
     };
     let patch = Patch::take(
         "p-0001",

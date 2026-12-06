@@ -329,6 +329,7 @@ pub fn into_package(
     target: &SlotTarget,
     id: &str,
     png: &[u8],
+    maps: Maps,
 ) -> Result<Written, ImportRefusal> {
     use ImportRefusal::{Failed, Params, Refused};
     decode(png).map_err(|e| Refused(format!("the art: {e}")))?;
@@ -391,7 +392,7 @@ pub fn into_package(
         inputs: vec![art.clone()],
         source: None,
         tag: Some(target.bitmap.clone()),
-        maps: Maps::default(),
+        maps: maps.clone(),
         replaces: None,
         was: None,
         like: Some(target.like),
@@ -401,7 +402,7 @@ pub fn into_package(
         inputs: Vec::new(),
         source: Some(edits.clone()),
         tag: None,
-        maps: Maps::default(),
+        maps,
         replaces: None,
         was: None,
         like: None,

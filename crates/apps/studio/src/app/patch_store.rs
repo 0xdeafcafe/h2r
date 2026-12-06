@@ -171,7 +171,12 @@ impl App {
                 (name.clone(), MapInfo { class, tags: e.tags.clone() })
             })
             .collect();
-        Some(World { maps })
+        let forks = ::workspace::project::list(&self.project_roots())
+            .into_iter()
+            .filter(|p| p.mode == Some(::workspace::Mode::Onto))
+            .filter_map(|p| p.name.zip(p.base))
+            .collect();
+        Some(World { maps, forks })
     }
 
     /// The world patches `list` are resolved over, and whether it is the
@@ -194,7 +199,7 @@ impl App {
                 (n, MapInfo { class: MapScope::Shared, tags })
             })
             .collect();
-        (World { maps }, false)
+        (World { maps, ..World::default() }, false)
     }
 
     /// Resolve `list` over the world with the tree's guard (or none).

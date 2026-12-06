@@ -405,6 +405,7 @@ fn build_key(
         h.update(bytes);
     };
     part(&TREE_BUILD_VERSION.to_le_bytes());
+    part(&crate::builders::BUILDERS_VERSION.to_le_bytes());
     part(toml::to_string(project).unwrap_or_default().as_bytes());
     for (i, f) in opened.stack.files().iter().enumerate() {
         if i >= opened.shared_edits {

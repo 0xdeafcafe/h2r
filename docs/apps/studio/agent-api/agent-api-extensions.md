@@ -535,6 +535,29 @@ h2 agent maps.load '{"map_id":"<map_id>"}'    # a Slayer game on it
 
 The block-out document is saved as `sources/<map>/blockout.yaml`.
 
+`map.fork {base, name, package?, items?}` (`api/new_map.rs`) creates a
+local project over a named retail map in the open source. `name` sets the
+title and the new map's directory name. `package` defaults to the edit
+target. The optional `items` array names the existing package item indices
+whose map scopes are replaced with the fork's name.
+
+Use the returned `project` selector with `project.build` to write the
+derived Custom Maps package, then open it with `doc.open {package: "<map name>"}`.
+The project keeps the base scenario and structure BSP.
+
+`scenery.place {project, from, tag, placements, collision?}`
+(`api/scenery.rs`) adds scenery from an extracted map `from` to a named
+local project in `onto` mode. `tag` is a `scen:<path>` key. Each
+placement has `position: [x,y,z]` in world units, optional
+`rotation: [yaw,pitch,roll]` in radians and optional positive `scale`.
+The default rotation is zero and scale is one. `collision: "none"`
+(the default) uses a decorative copy and checks that it has no collision,
+physics or attached objects. `"keep"` preserves the donor's setup.
+
+The call validates the candidate project build before it saves the
+fork-scoped tag and scenario items. It returns the palette index and the
+new placement indices. Use `project.build` to write the revised map.
+
 ### Block-out
 
 Provider `api/blockout_doc.rs` (feature `blockout-build`). Tests: `api/tests/blockout_doc_tests.rs`.

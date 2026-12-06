@@ -13,10 +13,14 @@ pub(super) fn material_map(layer: u8) -> Vec<u8> {
 }
 
 fn open(t: &Temp, layer: u8) -> (Api, App) {
+    open_map(t, &material_map(layer))
+}
+
+fn open_map(t: &Temp, bytes: &[u8]) -> (Api, App) {
     let mut app = app(t);
     let mut api = Api::new();
-    let map = t.path(&format!("shader-{layer}.map"));
-    std::fs::write(&map, material_map(layer)).unwrap();
+    let map = t.path("shader.map");
+    std::fs::write(&map, bytes).unwrap();
     call(
         &mut api,
         &mut app,
@@ -97,6 +101,44 @@ fn shader_set_is_the_tag_set_at_the_slots_path() {
     call(&mut api, &mut by_slot, m::DOC_UNDO, json!({"doc": "tags"}));
     let r = call(&mut api, &mut by_slot, m::SHADER_READ, json!({"tag": SHADER}));
     assert_eq!(r["colours"][0]["hex"], format!("#{:08x}", fixture::SHADER_COLOUR));
+}
+
+#[test]
+fn shader_set_refuses_a_slot_stored_in_another_tags_payload() {
+    let t = Temp::new("shader-set-shared-slot");
+    let mut bytes = material_map(fixture::LAYERED_LAYER);
+    let foreign_colour = fixture::TEX_BASE + 0xf0;
+    fixture::put(
+        &mut bytes,
+        fixture::META_FILE + fixture::TEX_SHAD + 0x60 + 0x10,
+        fixture::META + foreign_colour as u32,
+    );
+    fixture::put(
+        &mut bytes,
+        fixture::META_FILE + foreign_colour,
+        fixture::SHADER_COLOUR,
+    );
+    let (mut api, mut app) = open_map(&t, &bytes);
+
+    let read = call(&mut api, &mut app, m::SHADER_READ, json!({"tag": SHADER}));
+    let colour = &read["colours"][0];
+    assert_eq!(colour["hex"], format!("#{:08x}", fixture::SHADER_COLOUR));
+    for (method, params) in [
+        (
+            m::SHADER_SET,
+            json!({"tag": SHADER, "slot": {"kind": "colour", "index": 0}, "value": "#ffff0000"}),
+        ),
+        (
+            m::TAG_SET,
+            json!({"tag": SHADER, "path": colour["path"], "value": "#ffff0000"}),
+        ),
+    ] {
+        let error = api.call(&mut app, method, params).unwrap_err();
+        assert_eq!(error.code, code::REFUSED, "{error}");
+        assert!(error.message.contains("asset.fork"), "{error}");
+    }
+    assert!(!app.tags.has_edits());
+    assert!(app.tags.patches().is_empty());
 }
 
 #[test]

@@ -39,7 +39,7 @@ fn world() -> World {
     add("05b", MapScope::Campaign, Some(Some("b")));
     add("01a", MapScope::Campaign, None);
     add("zanzibar", MapScope::Multiplayer, None);
-    World { maps }
+    World { maps, ..World::default() }
 }
 
 fn line(from: Option<f64>, value: f64) -> SetLine {
@@ -70,6 +70,17 @@ fn guard(
 
 fn names(v: &[&str]) -> Maps {
     Maps::Names(v.iter().map(|s| (*s).to_owned()).collect())
+}
+
+#[test]
+fn explicitly_scoped_patches_resolve_against_the_forks_retail_base() {
+    let mut world = world();
+    world.forks.insert("orphaned".into(), "lockout".into());
+    let p = patch("p-0001", names(&["Orphaned"]));
+    let (built, receipt) = lower(&[p], &world, &mut guard).unwrap();
+    assert_eq!(built.items[0].maps, names(&["orphaned"]));
+    assert_eq!(receipt.maps.keys().collect::<Vec<_>>(), ["orphaned"]);
+    assert!(!world.in_scope(&Maps::default()).contains(&"orphaned".into()));
 }
 
 #[test]

@@ -283,7 +283,10 @@ Notes on some:
   read), `read_only` and the bindings that did not read (`refusals`).
   `shader.set {tag, slot: {kind, index}, value}` writes one slot: the
   `tag.set` at the slot's path with the same value, one undo step,
-  refused as `tag.set` refuses; a slot past the shader's is
+  refused as `tag.set` refuses. Both methods return `REFUSED` when the
+  slot's bytes lie outside the shader's own payload. Use
+  [`asset.fork`](agent-api-workspace.md) with the slot's `path` to give the
+  shader an independent, map-scoped edit. A slot past the shader's is
   `INVALID_PARAMS`. `shader.preview {tag, shape?, object?, size?, time?, out?}`
   draws the shader alone on a sphere (the default), a flat square
   (`quad`) or an object tag's model, unlit, to a PNG outside Git; it

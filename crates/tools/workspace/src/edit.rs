@@ -18,7 +18,9 @@
 //! The tag is read through its group's definition
 //! ([`tags::defs::from_built`]), changed as a [`Record`] and written back
 //! ([`tags::defs::to_built`]); a tag the base map pinned is laid out anew
-//! first ([`Unpin`](crate::Unpin)). A line that does not resolve stops the
+//! first ([`Unpin`](crate::Unpin)). Shader edits copy any arrays the cache
+//! shares with other tags so the edit reaches only the shader named by the
+//! entry. A line that does not resolve stops the
 //! build with its tag and the entry's line; nothing is dropped quietly.
 //!
 //! A line's `from` is the value it replaces, checked against one field
@@ -299,7 +301,13 @@ fn edit_one(cx: &mut Cx<'_>, e: &TagEdit) -> Result<(), String> {
         return Ok(());
     }
     let def = def_of(group)?;
-    let block = cx.read_block(id)?;
+    // Retail shaders share compiled parameter arrays across tag payloads.
+    // Give the edited shader its own copy so its fields can be set by path.
+    let block = if group.0 == *b"shad" {
+        cx.read_owned_block(id)?
+    } else {
+        cx.read_block(id)?
+    };
     // Nothing has changed the tag since the build found it, as a rule:
     // these are the bytes a later package's `from` lines check.
     if !over_override {

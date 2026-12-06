@@ -294,7 +294,7 @@ the data root and the checkout Studio was built from.
 |---|---|---|
 | `project.list` | every `map` item of the packages `content/*/` in the checkout, then `<data>/packages/*/` | `{projects: [{name, path, origin, package, item, level, mode, base, error}], packages: [{package, path, origin, levels, shared_edits, shared_imports, error}]}` |
 | `project.read {project, closure?}` | resolves a project (a map's name, or a package directory with one map item) without building it or writing anything | `{project, file, package, item, origin, layers, authored, edit_files, edited, kits, scenario_from, lossy, problems}` |
-| `project.build {project}` | builds and writes the map package `<data>/maps/<name>/` with `receipt.json`; the authored layer is kept under `<data>/workspace/generated/` | `{dir, map_id, file, unchanged, took_ms, receipt, cache}`; `cache` is the build cache's `{reused, rebuilt, dropped, changed, laid_out, laid_reused, output_reused}` ([tag-workspace.md](../../../tools/workspace/tag-workspace.md#build-speed)) |
+| `project.build {project}` | builds the map package `<data>/maps/<name>/` with `receipt.json` and refreshes Studio's map library. It keeps the authored layer under `<data>/workspace/generated/` | `{dir, map_id, file, unchanged, took_ms, receipt, cache}`. `cache` is the build cache's `{reused, rebuilt, dropped, changed, laid_out, laid_reused, output_reused}` ([tag-workspace.md](../../../tools/workspace/tag-workspace.md#build-speed)) |
 | `project.play {project}` | refused (`REFUSED`) with no paired game, before anything is built; builds and writes as `project.build`, then calls the paired game's `maps.load {map_id}` | `{dir, map_id, file, unchanged, took_ms, game}` (`game`: `maps.load`'s answer) |
 | `edits.list` | every `assets/tag-edits/*.yaml`, then `<data>/workspace/edits/*.yaml` | `{files: [{name, origin, path, entries, tags, problems}]}` |
 | `edits.check {project}` | applies every edit of the project once over its layers | `{project, files, edited, problems: [{file, line, tag, why}], overrides}` |
@@ -844,7 +844,7 @@ The tests are in `api/tests/import_tests.rs`, over an invented PNG.
 
 ## Art into a material slot
 
-`import.slot {file, tag, slot, package?, id?}` and `slot.preview {file, tag,
+`import.slot {file, tag, slot, package?, id?, maps?}` and `slot.preview {file, tag,
 slot, on_screen?, mip?, out?}` (`api/slot_art.rs`, `app/slot_art.rs`,
 `workspace::slot_art`) put one owned PNG into one bitmap slot of a shader
 (`tag` and `slot` as `shader.read` lists them), and show it first. A slot
@@ -866,10 +866,16 @@ map. The picker refuses any other by name:
 a `bitmap-images` item that appends the PNG to the slot's bitmap, shaped
 like the image the slot draws now (`like`), and an `edits` item that sets
 `postprocess[0].bitmaps[slot].image` to the new image's index, with `from`
-the index it had. The PNG is copied to `art/<id>.png` and the edit to
+the index it had.
+
+The PNG is copied to `art/<id>.png` and the edit to
 `edits/<id>.yaml`. Another shader that draws the bitmap's retail images
 draws them still. The answer names the `target`: the bitmap, `like`,
 `index`, the size, the format and the mips.
+
+Both items take the same
+`maps` scope. Pass an array such as `["orphaned"]` for a named fork.
+The default is `"all"`.
 
 `slot.preview` writes `before.png` (the image the slot draws now) and
 `after.png` (the PNG fitted as the build fits it, `workspace::fit`) to

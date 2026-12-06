@@ -353,6 +353,11 @@ package, so one that does not load stops it.
 `MapSpec` refuses unknown fields, a fresh map with no scenario or kits,
 an onto map with either, the base's name and an entry named twice.
 
+Studio's [`map.fork` API](../../apps/studio/agent-api/agent-api-extensions.md#new-maps)
+writes an `onto` project with `studio = true`. The fork can start with
+just its base. Its derived package appears in Custom Maps, and the
+project takes package items whose map scopes name the fork.
+
 **Shared assets.** A package's `project.toml` (`workspace::SharedSpec`)
 holds the same `edits` and `imports`, which every level applies first:
 the shared edit files, then `<data>/workspace/edits/<package id>.yaml`

@@ -87,6 +87,9 @@ pub struct MapSpec {
     /// The package's display name; else the map's.
     #[serde(default)]
     pub title: Option<String>,
+    /// Studio's named fork can start with just the retail base.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub studio: bool,
     #[serde(default)]
     pub author: Option<String>,
     #[serde(default)]
@@ -102,6 +105,26 @@ pub struct MapSpec {
 }
 
 impl MapSpec {
+    /// The source file for a named Studio fork over a retail map.
+    pub fn studio_fork(base: &str, name: &str, title: &str) -> Result<String, String> {
+        let spec = Self {
+            mode: Mode::Onto,
+            base: base.to_owned(),
+            name: name.to_owned(),
+            scenario: None,
+            kits: Vec::new(),
+            ground: None,
+            title: Some(title.to_owned()),
+            studio: true,
+            author: None,
+            description: None,
+            edits: Vec::new(),
+            imports: Vec::new(),
+        };
+        spec.validate()?;
+        toml::to_string(&spec).map_err(|e| e.to_string())
+    }
+
     pub fn parse(bytes: &[u8]) -> Result<Self, String> {
         let text = std::str::from_utf8(bytes).map_err(|_| "map.toml is not UTF-8".to_owned())?;
         let spec: Self = toml::from_str(text).map_err(|e| format!("map.toml: {e}"))?;
@@ -579,10 +602,10 @@ fn build_map_item(
     held: &HeldIn<'_>,
 ) -> Result<Outcome, String> {
     let spec = MapSpec::parse(source_of(p, item)?)?;
-    if !spec.edits.is_empty()
+    let needs_tree = !spec.edits.is_empty()
         || !spec.imports.is_empty()
-        || p.files.contains_key(SHARED_FILE)
-    {
+        || p.files.contains_key(SHARED_FILE);
+    if spec.studio || needs_tree {
         // The tag workspace's build of this item is the map: kept as it is.
         let package = p.package.manifest.package.id.clone();
         if let Some(id) = held(&spec.served(), &package, index, TREE_KEY) {
@@ -593,10 +616,12 @@ fn build_map_item(
                 id,
             }));
         }
-        return Err(format!(
-            "map {:?} names edit files or import layers (or its package has shared assets), which apply to the tag tree: it builds with the tag workspace (Studio's project.build, h2 tags project build), not from the disc map",
-            spec.name
-        ));
+        if needs_tree {
+            return Err(format!(
+                "map {:?} names edit files or import layers (or its package has shared assets), which apply to the tag tree: it builds with the tag workspace (Studio's project.build, h2 tags project build), not from the disc map",
+                spec.name
+            ));
+        }
     }
     let ground = match &spec.ground {
         Some(file) => {
@@ -657,7 +682,7 @@ fn build_map_item(
         })?,
     };
     let taken = restrict(all, &|i| taken_by(i, &name));
-    if taken.is_empty() && spec.mode == Mode::Onto && ground.is_none() {
+    if taken.is_empty() && spec.mode == Mode::Onto && ground.is_none() && !spec.studio {
         return Err(format!(
             "no item names the map {name:?} in its maps: an onto map is its base plus what it takes"
         ));
@@ -697,6 +722,9 @@ pub(crate) fn derived_manifest(spec: &MapSpec, bytes: &[u8]) -> (MapManifest, St
     manifest.base.sha256 = None;
     manifest.base.derived = true;
     manifest.package.name = spec.title.clone().unwrap_or_else(|| name.clone());
+    if spec.studio {
+        manifest.package.tool = Some(content::manifest::STUDIO_TOOL.to_owned());
+    }
     manifest.package.author = spec.author.clone();
     manifest.package.description = spec.description.clone();
     let file = format!("{name}.map");
@@ -778,22 +806,33 @@ fn marker(m: &MapPackage) -> String {
     )
 }
 
-/// The id of the package `<maps>/<dir>/` holds when it was built by item
-/// `item` of `package` for `key`, and its map file is there.
+/// The id of the package `<maps>/<dir>/` holds for the requested build.
+/// A Studio tree fork keeps its identity when its map item moves.
 pub fn held_in(maps: &Path, dir: &str, package: &str, item: usize, key: &str) -> Option<MapId> {
-    let text = std::fs::read_to_string(maps.join(dir).join(BUILT_FILE)).ok()?;
+    let path = maps.join(dir);
+    let text = std::fs::read_to_string(path.join(BUILT_FILE)).ok()?;
     let lines: Vec<&str> = text.lines().collect();
     let [p, i, id, k] = lines.as_slice() else {
         return None;
     };
     let key_ok = *k == format!("key = \"{key}\"");
-    if *p != format!("package = {package:?}") || *i != format!("item = {item}") || !key_ok {
+    if *p != format!("package = {package:?}")
+        || !key_ok
+        || (*i != format!("item = {item}") && !(key == TREE_KEY && studio_package(&path)))
+    {
         return None;
     }
-    if !maps.join(dir).join(format!("{dir}.map")).is_file() {
+    if !path.join(format!("{dir}.map")).is_file() {
         return None;
     }
     id.strip_prefix("id = \"")?.strip_suffix('"')?.parse().ok()
+}
+
+fn studio_package(dir: &Path) -> bool {
+    std::fs::read_to_string(dir.join(content::manifest::MANIFEST_FILE))
+        .ok()
+        .and_then(|text| MapManifest::from_toml(&text).ok())
+        .is_some_and(|m| m.package.studio_made())
 }
 
 /// Why `m` was built rather than held ([`held_in`]): what
@@ -838,7 +877,12 @@ pub fn write(maps: &Path, m: &MapPackage) -> Result<Wrote, String> {
             ));
         };
         let same_item = have.lines().take(2).eq(want.lines().take(2));
-        if !same_item {
+        let same_fork = m.key == TREE_KEY
+            && m.manifest.package.studio_made()
+            && have.lines().next() == want.lines().next()
+            && have.lines().last() == want.lines().last()
+            && studio_package(&target);
+        if !same_item && !same_fork {
             return Err(format!(
                 "{} was built by another package item",
                 target.display()

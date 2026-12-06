@@ -75,6 +75,7 @@ mod mirror;
 pub(crate) mod models;
 mod nav;
 mod new_map;
+mod scenery;
 mod game;
 mod ground;
 mod jobs;

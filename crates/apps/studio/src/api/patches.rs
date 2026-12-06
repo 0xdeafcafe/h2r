@@ -47,7 +47,7 @@ fn package(app: &App, p: &P) -> Result<String, RpcError> {
     Ok(app.patch_package(p.opt_str("package")?))
 }
 
-fn maps_param(p: &P) -> Result<Option<Maps>, RpcError> {
+pub(super) fn maps_param(p: &P) -> Result<Option<Maps>, RpcError> {
     p.get("maps")
         .map(|v| patches::maps_from_json(v).map_err(|e| err(code::INVALID_PARAMS, format!("maps: {e}"))))
         .transpose()

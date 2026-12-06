@@ -373,6 +373,8 @@ pub struct MapInfo {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct World {
     pub maps: BTreeMap<String, MapInfo>,
+    /// Named onto projects resolve through their base only when named explicitly.
+    pub forks: BTreeMap<String, String>,
 }
 
 impl World {
@@ -380,6 +382,15 @@ impl World {
         self.maps
             .get_key_value(name)
             .or_else(|| self.maps.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)))
+    }
+
+    fn info(&self, name: &str) -> Option<&MapInfo> {
+        self.maps.get(name).or_else(|| {
+            self.forks.iter()
+                .find(|(fork, _)| fork.eq_ignore_ascii_case(name))
+                .and_then(|(_, base)| self.find(base))
+                .map(|(_, info)| info)
+        })
     }
 
     /// The maps `maps` names, whether or not they hold a tag.
@@ -395,7 +406,9 @@ impl World {
             Maps::Names(n) => {
                 let mut out: Vec<String> = Vec::new();
                 for name in n {
-                    let at = self.find(name).map_or_else(|| name.clone(), |(k, _)| k.clone());
+                    let at = self.find(name).map(|(k, _)| k)
+                        .or_else(|| self.forks.keys().find(|k| k.eq_ignore_ascii_case(name)))
+                        .unwrap_or(name).clone();
                     if !out.contains(&at) {
                         out.push(at);
                     }
@@ -503,7 +516,7 @@ pub fn resolve(patch: &Patch, world: &World, guard: &mut Guard<'_>) -> Result<Re
         OpKind::New => {
             // A tag no map has: every chosen map that exists gets it.
             for m in &chosen {
-                let o = if world.maps.contains_key(m) {
+                let o = if world.info(m).is_some() {
                     Outcome::Applies
                 } else {
                     Outcome::Lacks
@@ -525,7 +538,7 @@ pub fn resolve(patch: &Patch, world: &World, guard: &mut Guard<'_>) -> Result<Re
                 Some(Some(None)) => None,
             };
             for m in &chosen {
-                let o = match (world.maps.get(m), &refusal) {
+                let o = match (world.info(m), &refusal) {
                     (None, _) => Outcome::Lacks,
                     (Some(_), Some(why)) => Outcome::Skipped(why.clone()),
                     (Some(i), None) if i.tags.contains_key(&key) => {
@@ -540,7 +553,7 @@ pub fn resolve(patch: &Patch, world: &World, guard: &mut Guard<'_>) -> Result<Re
             let all = matches!(patch.maps, Maps::Scope(MapScope::All));
             let mut verdicts: BTreeMap<Option<String>, Option<String>> = BTreeMap::new();
             for m in &chosen {
-                let held = world.maps.get(m).and_then(|i| i.tags.get(&key));
+                let held = world.info(m).and_then(|i| i.tags.get(&key));
                 let Some(variant) = held else {
                     // `all` is every map that has it: a map without it is not counted.
                     if !all {
@@ -633,15 +646,21 @@ pub fn is_derived(item: &Item) -> bool {
 /// Whether `item` is one the lowering of `list` makes: a derived file's
 /// item, or the item of a `raw` or `new` patch's source.
 pub fn is_lowered(list: &[Patch], item: &Item) -> bool {
-    is_derived(item)
-        || list.iter().any(|p| {
-            let source = p
-                .raw
-                .as_ref()
-                .map(|r| &r.source)
-                .or(p.new.as_ref().map(|n| &n.source));
-            source.is_some() && item.source.as_ref() == source
-        })
+    is_derived(item) || list.iter().any(|patch| lowers_to(patch, item))
+}
+
+/// Whether one patch produces the item's source.
+pub fn lowers_to(patch: &Patch, item: &Item) -> bool {
+    let Some(source) = item.source.as_deref() else { return false };
+    match patch.op() {
+        Ok(OpKind::Set | OpKind::Block) => source == derived_source(&patch.id),
+        Ok(OpKind::Raw) => patch.raw.as_ref().is_some_and(|r| source == r.source),
+        Ok(OpKind::New) => patch.new.as_ref().is_some_and(|n| source == n.source),
+        Ok(OpKind::Take) => patch.tag.split_once(':').is_some_and(|(group, _)| {
+            source == derived_tag_source(&patch.id, group)
+        }),
+        Err(_) => false,
+    }
 }
 
 fn raw_kind(tag: &str) -> Result<Kind, String> {

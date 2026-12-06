@@ -838,10 +838,22 @@ impl TagDoc {
         if let Some(why) = self.refusal(tag) {
             return Err(why.into());
         }
-        let region = self.tag(tag).ok_or("no such tag")?.region();
+        let entry = self.tag(tag).ok_or("no such tag")?;
+        let region = entry.region();
         let l = self.loaded.as_ref().ok_or("no map is open")?;
         if l.src_range(region, address, len).is_none() {
             return Err(format!("{address:#x} is outside the tag's address space"));
+        }
+        if entry.group.0 == *b"shad"
+            && !self.is_grown_room(address)
+            && !address
+                .checked_sub(entry.address)
+                .is_some_and(|offset| u64::from(offset) + u64::from(len) <= u64::from(entry.size))
+        {
+            return Err(
+                "shader field is stored outside this tag's payload; use asset.fork with the field path"
+                    .into(),
+            );
         }
         match region {
             Region::Metadata => {

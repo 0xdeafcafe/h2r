@@ -181,6 +181,72 @@ fn scoped_edits_apply_only_to_their_tag_in_the_selected_maps() {
 }
 
 #[test]
+fn shader_edit_copies_a_colour_stored_in_another_shaders_payload() {
+    use std::io::Cursor;
+
+    use map::Map;
+    use map::build::Block;
+
+    const COLOUR: &str = "postprocess[0].colors[0].color";
+    const ORIGINAL: u32 = 0x00ff_ffff;
+    const TINT: u32 = 0x00df_e8e2;
+
+    let shader = cc(b"shad");
+    let def = Defs::builtin().group(shader).unwrap();
+    let mut set = base();
+    set.add_group(shader, None, None);
+    let mut add_shader = |name, owns_colour| {
+        let mut root = Block::zeroed(0x54);
+        let mut postprocess = Block::zeroed(0x7c);
+        root.tag_ref(0, TagId::NULL).tag_ref(0x34, TagId::NULL);
+        postprocess.tag_id(0, TagId::NULL);
+        if owns_colour {
+            postprocess.block(0xc, 1, Block::new(ORIGINAL.to_le_bytes().to_vec()));
+        }
+        root.block(0x20, 1, postprocess);
+        set.add_tag(shader, name, TagPayload::Built(root)).unwrap()
+    };
+    let owner = add_shader("invented\\shaders\\owner", true);
+    let edited = add_shader("invented\\shaders\\edited", false);
+
+    let mut bytes = set.build().unwrap().0;
+    let map = Map::from_reader(Cursor::new(&bytes)).unwrap();
+    let word = |address| {
+        let offset = map.file_offset(address, 4).unwrap() as usize;
+        u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
+    };
+    let colours = |id| word(map.tag(id).unwrap().index_address + 0x24) + 0xc;
+    let shared = word(colours(owner) + 4);
+    let pair = map.file_offset(colours(edited), 8).unwrap() as usize;
+    bytes[pair..pair + 4].copy_from_slice(&1u32.to_le_bytes());
+    bytes[pair + 4..pair + 8].copy_from_slice(&shared.to_le_bytes());
+
+    let mut map = Map::from_reader(Cursor::new(&bytes)).unwrap();
+    let unpin = MapUnpin::new(&mut map).unwrap();
+    let mut set = TagSet::from_map(&mut map).unwrap();
+    let patch = format!(
+        "- tag: 'shad:invented\\shaders\\edited'\n  set:\n    - {{path: '{COLOUR}', from: {ORIGINAL}, value: {TINT}}}\n"
+    );
+    let report = build(&mut set, &[edits("tint", &[], &patch)], &target(), Some(&unpin)).unwrap();
+    assert_eq!(report.changed.len(), 1);
+    assert!(matches!(
+        set.tag(owner).unwrap().payload,
+        TagPayload::Pinned { .. }
+    ));
+
+    let output = set.build().unwrap().0;
+    let mut map = Map::from_reader(Cursor::new(output)).unwrap();
+    let unpin = MapUnpin::new(&mut map).unwrap();
+    for (id, expected) in [(edited, TINT), (owner, ORIGINAL)] {
+        let shader = Unpin::owned_tree(&unpin, id).unwrap();
+        assert_eq!(
+            from_built(def, &shader).unwrap().at(COLOUR),
+            Some(&Val::Int(i64::from(expected)))
+        );
+    }
+}
+
+#[test]
 fn plain_tag_metadata_keeps_the_edit_files_own_targets() {
     // Older manifests could put a bare path in tag; the YAML still names
     // every tag to edit, including paths other than the manifest's.

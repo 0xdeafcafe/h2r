@@ -102,13 +102,24 @@ fn import_package_and_a_clean_rebuild_are_byte_equal() {
 
     // Import into a package, then build it onto the retail map.
     let mine = Dir::new("mine");
-    let written = into_package(&mine.0, "mine", &t, "My Art!", &png).unwrap();
+    let scope = content::package::Maps::Names(vec![target().name.to_owned()]);
+    let written = into_package(&mine.0, "mine", &t, "My Art!", &png, scope.clone()).unwrap();
     assert_eq!(
         (written.art.as_str(), written.items),
         ("art/My_Art_.png", [0, 1])
     );
     let loaded = Loaded::from_dir(&mine.0).unwrap();
+    assert!(loaded.package.manifest.items.iter().all(|i| i.maps == scope));
     assert!(check_package(&loaded).is_empty());
+    let mut other = retail_map();
+    build(
+        &mut other,
+        std::slice::from_ref(&loaded),
+        &crate::Target { name: "another_map", ..target() },
+        None,
+    )
+    .unwrap();
+    assert_eq!(other, retail_set);
     let mut built = retail_map();
     let raws = built.raw.len();
     let report = build(&mut built, &[loaded], &target(), None).unwrap();
@@ -215,16 +226,16 @@ fn a_second_art_for_one_bitmap_and_a_bad_png_are_refused_and_leave_nothing() {
     let png = png_bytes(4, 2, 1);
     let dir = Dir::new("refuse");
 
-    let err = into_package(&dir.0, "mine", &t, "a", b"not a png").unwrap_err();
+    let err = into_package(&dir.0, "mine", &t, "a", b"not a png", Default::default()).unwrap_err();
     assert!(
         err.message().contains("the art") && err.message().contains("not a PNG"),
         "{err}"
     );
     assert!(!dir.0.join("art").exists() && !dir.0.join("edits").exists());
 
-    into_package(&dir.0, "mine", &t, "a", &png).unwrap();
+    into_package(&dir.0, "mine", &t, "a", &png, Default::default()).unwrap();
     let manifest = std::fs::read(dir.0.join(content::package::MANIFEST_FILE)).unwrap();
-    let err = into_package(&dir.0, "mine", &t, "b", &png).unwrap_err();
+    let err = into_package(&dir.0, "mine", &t, "b", &png, Default::default()).unwrap_err();
     assert!(
         err.message().contains("adds images to") && err.message().contains(PIC),
         "{err}"
