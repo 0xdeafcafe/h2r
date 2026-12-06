@@ -20,7 +20,7 @@ const GROUPS: [&str; 36] = [
 ];
 
 /// Groups Guardian has no tag of.
-const NOT_ON_GUARDIAN: [&str; 2] = ["rmfl", "rmw "];
+const NOT_ON_GUARDIAN: [&str; 3] = ["rmfl", "rmw ", "ssce"];
 
 struct Mem {
     base: u32,
