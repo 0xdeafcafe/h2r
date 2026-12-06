@@ -32,7 +32,19 @@ The function at `0x8249ba68` switches on the anchor type (`cmplwi r29, 36`; jump
 | `grenade_human` .. `grenade_fire` | `0x8249bbc0` | (`grenade_anchor_offset` (`hud_globals +0x1e8`) * (k), 0), k = type - 6, one less for the fire grenade when a player byte (`+0x141c`) is set |
 | `center` | `0x8249bf2c` | (w/2, h/2) |
 | `bottom_center` | `0x8249becc` | (w/2, h) |
+| `s_b_friendly` (10), `s_b_friendly_score_offset` (29) | `0x8249bfc0` | (w, h - s * spacing); the offset variant also less the int at HUD state `+0x1400` across |
+| `s_b_enemy` (11), `s_b_enemy_score_offset` (30) | `0x8249c030` | (w, h - (1 - s) * spacing), likewise |
 | above 36 (`center2`) | `0x8249c28c` | not placed by this switch |
+
+`s` is the float at per-user HUD state `+0x1410` (stride `0x2880`, base `[r13] +0xdc`); its writer is not found. `spacing` is `hud_globals +0x1fc` `scoreboard_spacing_size`, 26 (**V**).
+
+## The scoreboard
+
+| Fact | Where seen |
+|---|---|
+| Halo 2's multiplayer globals name `ui\hud\scoreboard` at universal `+0x540` | beavercreek `mulg` |
+| Halo 2's scoreboard widgets: `player_score` meter inputs 64, 66, special 3, `widget_meter_custom`, show A `0x1` D `0x30`, hide A `0x400`; `other_player_score` inputs 65, 66, special 4, show D `0x130`, hide A `0x400` D `0x200`; `player_arrow` `widget_simple_flash_red`; `bomb_defusal` input 67, show D `0x400`; texts `scoreboard_playerscore`, `scoreboard_otherplayerscore`, `scoreboard_variantname`, `scoreboard_timeleft` (show D `0x40`, hide D `0x80`), `blahblahblah` (flag 8, show D `0x800`), all through `text_flash` | beavercreek `ui\hud\scoreboard` |
+| Halo 3's scoreboard is `chgd` `mini_scoreboard_reference`, `ui\chud\scoreboard`: rows on `s_b_friendly` / `s_b_enemy`, meter art `scoreboard_meter`, `meter_single_color` coloured `scoreboard_friendly`, scores at (-140, 4), variant name 50 and time 72 above the bottom right | Guardian, Riverworld |
 
 ## The widgets
 

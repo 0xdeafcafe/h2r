@@ -2,8 +2,10 @@
 //! `nhdt` in the store, with the meter ramp bitmaps they name
 //! (docs/tools/h3/hud.md, "The importer step").
 //!
-//! The player's HUD (a `chdt` with a shield collection) and each weapon's (a
-//! `weapon_stats` collection) are planned ([`h3convert::hud`]) and written
+//! The player's HUD (a `chdt` with a shield collection), each weapon's (a
+//! `weapon_stats` collection) and the scoreboard (`ui\chud\scoreboard`,
+//! which the sandbox's multiplayer globals name) are planned
+//! ([`h3convert::hud`]) and written
 //! as `<halo3 path>_h3_hud`. A meter's ramp is a bitmap of its sprite's size
 //! under the art's shape ([`h3_assets::ramp`]), stored once a sprite as
 //! `<halo3 bitmap path>_ramp<sequence>`. The Halo 3 biped and weapons name
@@ -18,7 +20,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use h1store::key::Game;
 use h1store::{Built, Refs, Source, Store};
-use h3convert::hud::{self, Role, Shaders};
+use h3convert::hud::{self, Shaders};
 use h3convert::objects::h3_key;
 use h3map::resource::MapSet;
 use map::FourCC;
@@ -28,6 +30,11 @@ use crate::h3_store_import::{CONVERTER, Counts, MapReport};
 
 /// The player's biped, by the last part of its path.
 const PLAYER: &str = "mp_masterchief";
+
+/// The scoreboard's `chdt`, by the last part of its path: the `chgd`'s
+/// `mini_scoreboard_reference` (V: `ui\chud\scoreboard` on guardian and
+/// riverworld).
+const SCOREBOARD: &str = "scoreboard";
 
 /// What the HUD step did.
 #[derive(Clone, Debug, Default)]
@@ -86,13 +93,16 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
             let chud = hud::read(&mut set.main, id).map_err(|e| e.to_string())?;
             let unit = chud.collections.iter().any(|c| c.class == "shield");
             let weapon = chud.collections.iter().any(|c| c.class == "weapon_stats");
-            if !unit && !weapon {
-                return Ok(None);
-            }
-            let plan = if unit { hud::plan_unit(&chud) } else { hud::plan_weapon(&chud) };
+            let scoreboard = last(&name).eq_ignore_ascii_case(SCOREBOARD);
+            let plan = match (unit, weapon, scoreboard) {
+                (true, _, _) => hud::plan_unit(&chud),
+                (_, true, _) => hud::plan_weapon(&chud),
+                (_, _, true) => hud::plan_scoreboard(&chud),
+                _ => return Ok(None),
+            };
             let mut unshaped = Vec::new();
             // One ramp a meter sprite, of its size and shape.
-            for p in plan.pieces.iter().filter(|p| matches!(p.role, Role::Meter(_))) {
+            for p in plan.pieces.iter().filter(|p| p.role.meter()) {
                 let Some(bitmap) = p.bitmap else { continue };
                 if ramps.contains_key(&(bitmap.0, p.sequence)) {
                     continue;
@@ -141,7 +151,15 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
                     }
                 }
                 step.losses.extend(plan.losses.iter().map(|l| format!("{name}: {l}")));
-                let owner = if unit { owners(set, "bipd", PLAYER, prefix) } else { owners(set, "weap", last(&name), prefix) };
+                // The scoreboard's owner is the sandbox's multiplayer
+                // globals (`scoreboard`), not a tag of the map.
+                let owner = if unit {
+                    owners(set, "bipd", PLAYER, prefix)
+                } else if last(&name).eq_ignore_ascii_case(SCOREBOARD) {
+                    Vec::new()
+                } else {
+                    owners(set, "weap", last(&name), prefix)
+                };
                 step.pairs.extend(owner.into_iter().map(|o| (o, b.tag.key.clone())));
             }
             Ok(Err(e)) => report.errors.push((key, e)),
