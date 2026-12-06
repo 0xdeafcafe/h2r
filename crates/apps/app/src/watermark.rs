@@ -961,6 +961,7 @@ mod tests {
                 format,
                 size,
                 area,
+                0,
             );
             ctx.queue.submit([enc.finish()]);
         }
