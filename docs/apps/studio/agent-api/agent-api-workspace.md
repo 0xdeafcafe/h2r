@@ -135,8 +135,9 @@ h2 studio node.reach '{"address":"tag:bitm:objects\\pixels"}'
 `chain.get` answers `{here, links, cursor, bench, can_back, can_forward,
 global, layout}`: `layout` is `{here, drawer}`, Here's share of the width
 (75, 50 or 20) and the open drawer tab or null; each link has its `chip`, `lens`, `selection` and `scope`; chips
-have no reach while the Index builds. `chain.open {address, lens?,
-selection?, scope?}` is one hop (`REFUSED` for an address not in the tree,
+have no reach while the Index builds. `chain.open {address, follow?, lens?,
+selection?, scope?}` opens the address on a fresh chain, and with `follow`
+is one hop from the bench in front (`REFUSED` for an address not in the tree,
 `INVALID_PARAMS` for a lens the node lacks); `chain.back {to?}` moves back
 one link or to link `to` (`-1`: Here) and closes nothing, `REFUSED` at
 Here; `chain.forward` returns along the links a hop has not dropped.

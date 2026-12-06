@@ -1,6 +1,8 @@
 //! Package document and item authoring controls (docs/apps/studio/studio-flow.md).
 
 
+use crate::theme;
+use crate::ui::controls;
 use dear_imgui_rs::{Ui, WindowKey};
 use serde_json::{Value, json};
 use studio_proto::method as m;
@@ -37,7 +39,7 @@ fn initial_map<'a>(
 }
 
 fn patch_row(ui: &Ui, item: &Value, asset: &str, tag: &str) -> bool {
-    let open = ui.small_button(format!("Open tag##{asset}"));
+    let open = controls::ghost(ui, "Open tag", &format!("open-{asset}"));
     ui.same_line();
     ui.text_wrapped(tag);
     for edit in item["edits"].as_array().into_iter().flatten() {
@@ -129,7 +131,9 @@ pub(super) fn window(
             }
         };
         let map = selected(&st.map_choices);
-        if let Some(_combo) = ui.begin_combo("Map", map.unwrap_or("All applicable maps")) {
+        ui.text("Map");
+        ui.same_line();
+        if let Some(_combo) = theme::combo(ui, "##map", &map.unwrap_or("All applicable maps"), 160.0) {
             if ui.menu_item("All applicable maps") {
                 st.map_choices.insert(id.to_owned(), None);
             }
@@ -160,7 +164,7 @@ pub(super) fn window(
         let local = read["editable"] == true;
         if local {
             let mut on = enabled;
-            if ui.checkbox("Enabled", &mut on) {
+            if theme::checkbox(ui, &"Enabled", &mut on) {
                 command(actions, m::PACKAGE_ENABLE, json!({"id": id, "on": on}));
             }
             ui.same_line();
@@ -217,8 +221,8 @@ pub(super) fn window(
                 actions.push(Action::OpenAsset { asset: asset.to_owned(), map });
             }
         }
-        if let Some(_manifest) = ui.tree_node("Manifest") {
-            if local && ui.small_button("Rename...") {
+        if let Some(_manifest) = theme::tree_node(ui, "Manifest", "Manifest", dear_imgui_rs::TreeNodeFlags::empty()) {
+            if local && controls::ghost(ui, "Rename...", "Rename...") {
                 st.name = app.doc_title(crate::app::Doc::Package);
                 ui.open_popup("##rename-package");
             }

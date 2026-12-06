@@ -5,6 +5,7 @@
 //! change, a run of typing or dragging in one field is one step); file
 //! commands go back to [`App`] as [`Action`]s.
 
+use crate::ui::controls;
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 
@@ -226,7 +227,7 @@ pub fn entries(ui: &Ui, app: &mut App, fonts: &Fonts, actions: &mut Vec<Action>)
             return (fr, k);
         }
         ui.same_line();
-        if ui.small_button(format!("Remove playlist##clear-{sel}")) {
+        if controls::ghost(ui, "Remove playlist", &format!("clear-{sel}")) {
             actions.push(Action::EditPlaylist(PlaylistEdit::Clear { playlist: sel }));
         }
         let label_w = 110.0;
@@ -340,14 +341,10 @@ fn entries_table(
             }
             ui.set_item_tooltip("Edit in the variant tool: opens a copy of this variant there");
             ui.table_next_column();
-            ui.set_next_item_width(-1.0);
-            let mut w = r.dwords[0] as i32;
-            let c = dear_imgui_rs::Drag::<i32, &str>::new("##weight")
-                .range(1, MAX_WEIGHT as i32)
-                .speed(0.2)
-                .build(ui, &mut w);
+            let mut w = i64::from(r.dwords[0]);
+            let c = theme::number_i64(ui, "##weight", &mut w, ui.content_region_avail()[0], 0.2, 1, MAX_WEIGHT as i64);
             if c {
-                weight = Some((i, w.clamp(1, MAX_WEIGHT as i32) as u32));
+                weight = Some((i, w.clamp(1, MAX_WEIGHT as i64) as u32));
             }
             fr.changed(ui, c, key(("weight", sel, i)));
             ui.table_next_column();
@@ -422,12 +419,12 @@ fn row_buttons(ui: &Ui, i: usize, n: usize, op: &mut Option<RowOp>) {
         *op = Some(RowOp::Down(i));
     }
     ui.same_line();
-    if button(n < MAX_RECORDS, &|| ui.small_button(icon::COPY)) {
+    if button(n < MAX_RECORDS, &|| controls::ghost(ui, icon::COPY, icon::COPY)) {
         *op = Some(RowOp::Copy(i));
     }
     ui.set_item_tooltip("Duplicate");
     ui.same_line();
-    if button(n > 1, &|| ui.small_button(icon::TRASH)) {
+    if button(n > 1, &|| controls::ghost(ui, icon::TRASH, icon::TRASH)) {
         *op = Some(RowOp::Remove(i));
     }
     ui.set_item_tooltip("Remove");
@@ -442,7 +439,7 @@ fn map_picker(ui: &Ui, view: &EditView<'_>, r: &mut EditRecord) {
         .map_by_id(r.id)
         .map(|m| m.name.clone())
         .unwrap_or_else(|| format!("id {} (not a map in this game)", r.id));
-    if let Some(_c) = ui.begin_combo("##map", shown) {
+    if let Some(_c) = theme::combo(ui, &"##map", &shown, 160.0) {
         let group = MapGroup::Multiplayer;
         let mut maps: Vec<_> = c
             .maps
@@ -474,7 +471,7 @@ fn variant_picker(ui: &Ui, view: &EditView<'_>, r: &EditRecord) -> Option<GameVa
     if r.picked.is_some() {
         shown.push_str("  (picked)");
     }
-    let _combo = ui.begin_combo("##variant", shown)?;
+    let _combo = theme::combo(ui, &"##variant", &shown, 160.0)?;
     let Some(c) = view.choices else {
         ui.text_disabled("No variants read yet.");
         return None;
@@ -560,8 +557,7 @@ pub fn inspector(
             .and_then(|i| PRESETS.get(i))
             .map(|p| format!("{} - {}", p.label, p.era))
             .unwrap_or_else(|| "Choose a historical playlist...".into());
-        ui.set_next_item_width(-1.0);
-        if let Some(_c) = ui.begin_combo("##preset", shown) {
+        if let Some(_c) = theme::combo(ui, &"##preset", &shown, ui.content_region_avail()[0]) {
             if ui
                 .selectable_config("(none)")
                 .selected(preset.is_none())
@@ -709,7 +705,7 @@ fn advanced(ui: &Ui, h: &mut EditHopper, sel: usize, fr: &mut Frame) {
             .find(|(v, _)| v == value)
             .map(|(_, l)| l.to_string())
             .unwrap_or_else(|| format!("{value} (out of range)"));
-        if let Some(_c) = ui.begin_combo(format!("##raw-{label}"), shown) {
+        if let Some(_c) = theme::combo(ui, &format!("##raw-{label}"), &shown, 160.0) {
             for (v, l) in options {
                 if ui.selectable_config(*l).selected(*v == *value).build() {
                     *value = *v;
@@ -721,11 +717,15 @@ fn advanced(ui: &Ui, h: &mut EditHopper, sel: usize, fr: &mut Frame) {
     ui.align_text_to_frame_padding();
     ui.text_disabled("Ranges");
     ui.same_line_with_pos(label_w);
-    ui.set_next_item_width(-1.0);
-    let mut r = h.ranges.map(|x| x as i32);
-    let c = dear_imgui_rs::Drag::<i32, &str>::new("##ranges")
-        .range(0, i32::MAX)
-        .build_array(ui, &mut r);
+    let mut r = h.ranges.map(i64::from);
+    let each = ((ui.content_region_avail()[0] - 4.0 * (r.len() as f32 - 1.0)) / r.len() as f32).max(30.0);
+    let mut c = false;
+    for (k, x) in r.iter_mut().enumerate() {
+        if k > 0 {
+            ui.same_line_with_spacing(0.0, 4.0);
+        }
+        c |= theme::number_i64(ui, &format!("##ranges-{k}"), x, each, 1.0, 0, i64::from(i32::MAX));
+    }
     if c {
         h.ranges = r.map(|x| x.max(0) as u32);
     }

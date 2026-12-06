@@ -35,11 +35,40 @@ const LABELS: [&str; 3] = ["Draft", "Game", "Diff"];
 fn strip(ui: &Ui, app: &mut App, key: &str, paired: bool) -> StageView {
     let on = VIEWS.iter().position(|v| *v == app.bench_stage.view).unwrap_or(0);
     let none = (!paired).then_some("Needs a paired game: Draft is Studio's own render.");
-    if let Some(i) = controls::segmented_off(ui, &LABELS, &[None, none, none], "stage-view", on) {
+    let picked = if ui.content_region_avail()[0] >= NARROW_STRIP {
+        controls::segmented_off(ui, &LABELS, &[None, none, none], "stage-view", on)
+    } else {
+        // Too narrow for three tabs: one menu, `Draft`, with the other two inside.
+        let mut picked = None;
+        if let Some(_m) = controls::menu(ui, LABELS[on], "stage-view-menu", "Draft, Game or Diff") {
+            for (i, label) in LABELS.iter().enumerate() {
+                let off = [None, none, none][i];
+                let _off = ui.begin_disabled_with_cond(off.is_some());
+                if ui.selectable_config(format!("{label}###stage-view-{i}")).selected(i == on).build() {
+                    picked = Some(i);
+                }
+                if let Some(why) = off {
+                    ui.set_item_tooltip(why);
+                }
+            }
+        }
+        picked
+    };
+    if let Some(i) = picked {
         // Game and Diff need a job of the game (`bench.stage` starts it).
         let _ = app.bench_stage.select(VIEWS[i], key);
     }
     app.bench_stage.view
+}
+
+/// Narrowest stage, points, that still has the three tabs.
+const NARROW_STRIP: f32 = 300.0;
+/// A bench narrower than this stacks the stage over its checks.
+const STACK_UNDER: f32 = 560.0;
+
+/// The HUD tool failed to open the tag: its panel is in the error state.
+fn hud_failed(app: &mut App) -> bool {
+    matches!(app.panel_state(crate::app::panel_state::Panel::HudPreview), crate::app::panel_state::State::Error(_))
 }
 
 /// A PNG on the GPU, loaded again when its key changes.
@@ -178,13 +207,26 @@ impl Studio {
         let is_hud = t == NodeType::HUD;
         let kit = is_hud && matches!(address, Address::Other { .. });
         let key = format!("{}:{}", t.name, frame::short_name(address));
-        let width = (r.size[0] * 0.32).clamp(220.0, 360.0);
-        let (stage, rail) = r.split_x(r.size[0] - width);
+        // Something is picked: a kit HUD always is, the rest once the tool has a picture.
+        let picked = kit || if is_hud { app.hud.shot().is_some() } else { app.ui_screens.shot().is_some() };
+        let (stage, rail) = if !picked {
+            (r, None)
+        } else if r.size[0] < STACK_UNDER {
+            // Stage on top, the checks below it.
+            let (stage, rail) = r.split_y(r.size[1] * 0.65);
+            (stage, Some(rail))
+        } else {
+            // Stage left, checks right at 30 % clamped to 240..320.
+            let width = (r.size[0] * 0.30).clamp(240.0, 320.0);
+            let (stage, rail) = r.split_x(r.size[0] - width);
+            (stage, Some(rail))
+        };
 
         let paired = self.play.play.is_paired();
         let fonts = &self.fonts;
         let dialogs = self.dialogs;
         let image = &mut self.stage_image;
+        let mut show_fields = false;
         let window = pinned(ui.window("Stage###bench-stage"), stage, WindowFlags::HORIZONTAL_SCROLLBAR);
         let hud_ui = &mut self.hud;
         let screens_ui = &mut self.ui_screens;
@@ -192,6 +234,10 @@ impl Studio {
             StageView::Draft => {
                 if kit {
                     kit_draft(ui, app, gpu, image, &frame::short_name(address));
+                } else if is_hud && app.hud.shot().is_none() && hud_failed(app) {
+                    if crate::theme::empty_state_action(ui, crate::theme::icon::ALERT, "This HUD did not open", "The tool has no picture of it.", "Show fields") {
+                        show_fields = true;
+                    }
                 } else if is_hud {
                     hud::preview(ui, app, hud_ui, fonts, gpu, actions);
                 } else {
@@ -200,7 +246,13 @@ impl Studio {
             }
             view => game_picture(ui, app, gpu, image, view, is_hud && !kit),
         });
+        if show_fields
+            && let Some(link) = app.frame.chain.cursor.and_then(|i| app.frame.chain.links.get_mut(i))
+        {
+            link.lens = "fields".into();
+        }
 
+        let Some(rail) = rail else { return };
         let window = pinned(ui.window("Parts###bench-rail"), rail, WindowFlags::empty());
         let image = &mut self.stage_image;
         window.build(|| {

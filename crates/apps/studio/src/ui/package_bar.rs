@@ -8,6 +8,7 @@
 //! reloaded, the bar says how many and offers **Reload map**.
 //!
 //! The reads and writes are `app::package_stack`'s; this file draws them.
+use crate::ui::controls;
 use dear_imgui_rs::Ui;
 
 use super::play::PlayUi;
@@ -144,7 +145,7 @@ fn stack(ui: &Ui, app: &mut App, ask: &mut Option<Ask>) {
         let mut on = r.on;
         let locked = r.always_on;
         let disabled = ui.begin_disabled_with_cond(locked);
-        if ui.checkbox("##on", &mut on) {
+        if theme::checkbox(ui, &"##on", &mut on) {
             *ask = Some(Ask::Toggle(r.id.clone(), on));
         }
         drop(disabled);
@@ -160,15 +161,15 @@ fn stack(ui: &Ui, app: &mut App, ask: &mut Option<Ask>) {
         }
         if !r.builtin {
             ui.same_line();
-            if ui.small_button("Up##up") {
+            if controls::ghost(ui, "Up", "up") {
                 *ask = Some(Ask::Move(r.id.clone(), -1));
             }
             ui.same_line();
-            if ui.small_button("Down##down") {
+            if controls::ghost(ui, "Down", "down") {
                 *ask = Some(Ask::Move(r.id.clone(), 1));
             }
             ui.same_line();
-            if ui.small_button("Export##export") {
+            if controls::ghost(ui, "Export", "export") {
                 *ask = Some(Ask::Export(r.id.clone()));
             }
         }

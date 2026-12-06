@@ -274,7 +274,7 @@ fn picker(ui: &Ui, app: &mut App, st: &mut AnimUi, tag: TagId, info: &AnimInfo) 
         Clip::Retail(index) => info.animations.get(index).map(|row| row.name.as_str()),
         Clip::Draft(id) => app.anim_doc(id).ok().map(AnimDoc::name),
     };
-    if let Some(_combo) = ui.begin_combo("Clip##anim-clip", title.unwrap_or("Choose a clip")) {
+    if let Some(_combo) = crate::theme::combo(ui, "##anim-clip", title.unwrap_or("Choose a clip"), ui.content_region_avail()[0]) {
         for row in &info.animations {
             let clip = Clip::Retail(row.index);
             let grid = if row.aim_grid { " · aim grid" } else { "" };
@@ -310,7 +310,7 @@ fn picker(ui: &Ui, app: &mut App, st: &mut AnimUi, tag: TagId, info: &AnimInfo) 
     }
     if info.users.len() > 1 {
         let name = info.users.get(st.model).map_or("", |m| m.name.as_str());
-        if let Some(_combo) = ui.begin_combo("Model##anim-model", name) {
+        if let Some(_combo) = crate::theme::combo(ui, "##anim-model", name, ui.content_region_avail()[0]) {
             for (index, model) in info.users.iter().enumerate() {
                 if ui
                     .selectable_config(format!("{}##model-{index}", model.name))
@@ -437,7 +437,7 @@ fn overlay_picker(ui: &Ui, st: &mut AnimUi, info: &AnimInfo) {
         .base
         .and_then(|index| info.animations.get(index))
         .map_or("Rest pose", |row| row.name.as_str());
-    if let Some(_combo) = ui.begin_combo("Base##anim-overlay-base", label) {
+    if let Some(_combo) = crate::theme::combo(ui, "##anim-overlay-base", label, ui.content_region_avail()[0]) {
         if ui
             .selectable_config("Rest pose##overlay-rest")
             .selected(st.base.is_none())
@@ -480,10 +480,9 @@ fn transport(ui: &Ui, st: &mut AnimUi, frames: usize, aim_grid: bool) {
             st.transport.step(1, frames);
         }
         ui.same_line();
-        ui.checkbox("Loop##anim-loop", &mut st.transport.looping);
+        crate::theme::checkbox(ui, "Loop##anim-loop", &mut st.transport.looping);
         ui.same_line();
-        ui.set_next_item_width(70.0);
-        if let Some(_combo) = ui.begin_combo("##anim-speed", format!("{}x", st.transport.speed)) {
+        if let Some(_combo) = crate::theme::combo(ui, "##anim-speed", &format!("{}x", st.transport.speed), 96.0) {
             for speed in Transport::SPEEDS {
                 if ui
                     .selectable_config(format!("{speed}x##anim-speed-{speed}"))

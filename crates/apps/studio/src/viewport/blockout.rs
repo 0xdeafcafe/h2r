@@ -524,7 +524,7 @@ pub(crate) fn overlay(ui: &Ui, app: &App, camera: &Camera, origin: [f32; 2], siz
     }
 
     // Chips stack up from the foot of the picture, over the readout line
-    // (`tool_options::footer`) when it is on; each is cut to the picture's
+    // (`tool_options::footer_plate`) when it is on; each is cut to the picture's
     // width with its whole text in a tooltip, so none runs off an edge or
     // over another line.
     let room = (size[0] - 30.0).max(40.0);

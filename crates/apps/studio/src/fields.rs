@@ -44,7 +44,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use dear_imgui_rs::{
-    Condition, Drag, DragRange, ListClipper, NumericFormat, StyleColor, TreeNodeToken, Ui,
+    ListClipper, StyleColor, TreeNodeToken, Ui,
 };
 use map::{FourCC, TagId};
 use scenario_edit::{Role, Scenario};
@@ -337,15 +337,20 @@ impl PanelState {
     }
 }
 
-/// Width of the label column, in points.
-pub(crate) const LABEL: f32 = 210.0;
-/// A short field has room for a value without stretching across the sheet.
-const SHORT_VALUE: f32 = 176.0;
+/// The widest the label column is, in points.
+pub(crate) const LABEL: f32 = 200.0;
+/// The narrowest the label column is, in points.
+const LABEL_MIN: f32 = 112.0;
 
-/// Where the value column starts: two fifths of the panel, from 90 points
-/// up to [`LABEL`], so a narrow panel keeps room for the value.
+/// Where the value column starts: two fifths of the panel, from
+/// [`LABEL_MIN`] up to [`LABEL`], so a narrow panel keeps room for the
+/// value. Every value runs from here to one right edge.
 pub(crate) fn label_col(ui: &Ui) -> f32 {
-    (ui.window_size()[0] * 0.4).clamp(90.0, LABEL)
+    (ui.window_size()[0] * 0.4).clamp(LABEL_MIN, LABEL)
+}
+/// The screen x where tree labels stop: the value column, less a gap.
+fn label_stop(ui: &Ui) -> f32 {
+    ui.window_pos()[0] - ui.scroll_x() + label_col(ui) - GAP
 }
 /// Width of the edited dot's column, in points.
 const DOT: f32 = 12.0;
@@ -546,7 +551,10 @@ pub(crate) fn reference_action(trail: Option<&[TagId]>, prefix: &str, field: &st
 fn command(ui: &Ui, label: &str, why: Option<&'static str>, tip: &str) -> bool {
     let clicked = {
         let _off = ui.begin_disabled_with_cond(why.is_some());
-        ui.small_button(label)
+        {
+            let (text, id) = label.split_once("##").unwrap_or((label, label));
+            crate::ui::controls::ghost(ui, text, id)
+        }
     };
     if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
         ui.set_item_tooltip(why.unwrap_or(tip));
@@ -610,7 +618,16 @@ impl<'a> Cx<'a, '_> {
     ) -> Option<TreeNodeToken<'a>> {
         let ui = self.ui;
         self.dot(r);
-        let node = ui.tree_node_config(id).label(&r.label).push();
+        // The label stops at the value column, where the summary starts.
+        let room = (label_col(ui) - ui.cursor_pos()[0] - ui.frame_height() - GAP).max(1.0);
+        let label = crate::ui::controls::fit_text(ui, &r.label, room);
+        let node = {
+            let _clip = crate::theme::tree_label_clip(ui, label_stop(ui));
+            crate::theme::tree_node(ui, &id, &r.label, dear_imgui_rs::TreeNodeFlags::empty())
+        };
+        if label != r.label {
+            ui.set_item_tooltip(&r.label);
+        }
         self.hover(at, layout, r);
         if let Some(summary) = &r.summary {
             ui.same_line_with_pos(label_col(ui));
@@ -649,7 +666,10 @@ impl Cx<'_, '_> {
             if r.field.section != section {
                 section = r.field.section.clone();
                 if !section.is_empty() {
+                    // From the labels' x, past the edited dot's column.
+                    ui.indent_by(DOT);
                     ui.separator_with_text(row::section_label(self.doc, layout, &section));
+                    ui.unindent_by(DOT);
                     if let Some(text) = form::note(layout, &section) {
                         form::note_box(ui, text);
                     }
@@ -702,10 +722,20 @@ impl Cx<'_, '_> {
         } else {
             self.st.auto_opened.remove(&key);
         }
-        let node = ui
-            .tree_node_config(format!("unnamed{at:x}"))
-            .label(row::group_label(group.len()))
-            .push();
+        // The label stops at the value column, where the summary starts.
+        let full = row::group_label(group.len());
+        let label = crate::ui::controls::fit_text(
+            ui,
+            &full,
+            (label_col(ui) - ui.cursor_pos()[0] - ui.frame_height() - GAP).max(1.0),
+        );
+        let node = {
+            let _clip = crate::theme::tree_label_clip(ui, label_stop(ui));
+            crate::theme::tree_node(ui, &format!("unnamed{at:x}"), &full, dear_imgui_rs::TreeNodeFlags::empty())
+        };
+        if label != full {
+            ui.set_item_tooltip(&full);
+        }
         ui.same_line_with_pos(label_col(ui));
         ui.text_disabled(row::summary(group.iter().map(|r| r.field)));
         let Some(_node) = node else { return };
@@ -743,10 +773,16 @@ impl Cx<'_, '_> {
         let dim = (!r.field.named).then(|| {
             ui.push_style_color(StyleColor::Text, ui.style_color(StyleColor::TextDisabled))
         });
-        ui.selectable_config(format!("{}##label", r.label))
+        let shown = crate::ui::controls::fit_text(ui, &r.label, width);
+        // A cut label keeps the whole one as its id.
+        let id = if shown == r.label { format!("{shown}##label") } else { format!("{shown}###label-{}", r.label) };
+        ui.selectable_config(id)
             .selected(self.is_selected(r))
             .size([width, 0.0])
             .build();
+        if shown != r.label {
+            ui.set_item_tooltip(&r.label);
+        }
         drop(dim);
         self.hover(at, layout, r);
         self.row_menu(r);
@@ -948,7 +984,6 @@ impl Cx<'_, '_> {
         }
         self.label(at, layout, r);
         let value_width = (ui.content_region_avail()[0] - self.trailing).max(1.0);
-        let short_width = value_width.min(SHORT_VALUE);
         // A reference's Open works on a read-only tag; its Change says why
         // it does not.
         let is_ref = matches!(f.kind, Kind::TagRef { .. } | Kind::Datum { .. });
@@ -976,14 +1011,16 @@ impl Cx<'_, '_> {
                         if *signed { sign(u, n) } else { u as i64 }
                     })
                     .collect();
-                if *count == 1 {
-                    ui.set_next_item_width(short_width);
+                // One or many, equal fields over the value column.
+                let each = ((value_width - 4.0 * (v.len().max(1) - 1) as f32) / v.len().max(1) as f32).max(1.0);
+                let mut changed = false;
+                for (i, x) in v.iter_mut().enumerate() {
+                    if i > 0 {
+                        ui.same_line_with_spacing(0.0, 4.0);
+                    }
+                    changed |= crate::theme::number_i64(ui, &format!("##v{i}"), x, each, 0.2, lo, hi);
                 }
-                if Drag::<i64, _>::new("##v")
-                    .range(lo, hi)
-                    .speed(0.2)
-                    .build_array(ui, &mut v)
-                {
+                if changed {
                     let mut out = Vec::with_capacity(w as usize);
                     for x in v {
                         out.extend_from_slice(&x.to_le_bytes()[..n]);
@@ -993,30 +1030,31 @@ impl Cx<'_, '_> {
                 self.after();
             }
             Kind::Float { count, hint } => {
-                if *count == 1 {
-                    ui.set_next_item_width(short_width);
-                }
-                self.float(a, f, &b, *count, *hint);
+                self.float(a, f, &b, *count, *hint, value_width);
             }
             Kind::Enum { .. } => {
-                let shown = r.summary.as_deref().unwrap_or_default();
-                let needed = ui.calc_text_size(shown)[0] + 2.0 * ui.clone_style().frame_padding()[0];
-                let width = value_width.min(needed.max(SHORT_VALUE));
-                if ui.button_with_size(format!("{shown}##choose"), [width, 0.0]) {
+                let summary = r.summary.as_deref().unwrap_or_default();
+                // A value with no name is its number, then `unnamed`.
+                let unnamed = summary
+                    .strip_prefix("Value ")
+                    .and_then(|s| s.strip_suffix(" (not named)"));
+                let shown = unnamed.unwrap_or(summary);
+                let note = if unnamed.is_some() { ui.calc_text_size("unnamed")[0] + GAP } else { 0.0 };
+                let width = (value_width - note).max(1.0);
+                if crate::theme::field_button(ui, "choose", shown, crate::theme::Trail::Chevron, width) {
                     self.open_picker(r, picker::What::Choice);
+                }
+                if unnamed.is_some() {
+                    ui.same_line();
+                    ui.text_disabled("unnamed");
                 }
             }
             Kind::StringId => self.string_id(a, f, &b),
             Kind::TagRef { groups } => self.reference(r, groups, le(&b, 4, 4) as u32),
             Kind::Datum { groups } => self.reference(r, groups, le(&b, 0, 4) as u32),
             Kind::Word => {
-                ui.set_next_item_width(short_width);
                 let mut v = le(&b, 0, 4);
-                if Drag::<u64, _>::new("##v")
-                    .range(0, 0xffff_ffff)
-                    .display_format(fmt_hex("0x%08llx"))
-                    .build(ui, &mut v)
-                {
+                if crate::theme::number_hex(ui, "##v", &mut v, value_width, 4) {
                     self.write(a, (v as u32).to_le_bytes().to_vec(), &f.name);
                 }
                 self.after();
@@ -1071,10 +1109,10 @@ impl Cx<'_, '_> {
             return self.bit_columns(at, layout, r, n, v, &rest);
         }
         self.bit_columns(at, layout, r, n, v, &named);
-        let open = ui
-            .tree_node_config(format!("ubits{:x}", r.address))
-            .label("Unnamed bits")
-            .push();
+        let open = {
+            let _clip = crate::theme::tree_label_clip(ui, label_stop(ui));
+            crate::theme::tree_node(ui, &format!("ubits{:x}", r.address), "Unnamed bits", dear_imgui_rs::TreeNodeFlags::empty())
+        };
         let set = rest.iter().filter(|bit| v >> bit.bit & 1 == 1).count();
         ui.same_line_with_pos(label_col(ui));
         ui.text_disabled(format!("{set} of {} on", rest.len()));
@@ -1101,7 +1139,7 @@ impl Cx<'_, '_> {
                 ui.same_line_with_pos(x + half);
             }
             let mut on = v >> bit.bit & 1 == 1;
-            if ui.checkbox(format!("{}##b{}", bit.label, bit.bit), &mut on) {
+            if crate::theme::checkbox(ui, &format!("{}##b{}", bit.label, bit.bit), &mut on) {
                 let flipped = v ^ (1 << bit.bit);
                 self.write(r.address, flipped.to_le_bytes()[..n].to_vec(), &r.field.name);
                 self.actions.push(Action::Tag(TagAction::Seal));
@@ -1110,7 +1148,7 @@ impl Cx<'_, '_> {
         }
     }
 
-    fn float(&mut self, a: u32, f: &Field, b: &[u8], count: u32, hint: Hint) {
+    fn float(&mut self, a: u32, f: &Field, b: &[u8], count: u32, hint: Hint, width: f32) {
         let ui = self.ui;
         let mut v: Vec<f32> = (0..count as usize)
             .map(|i| f32::from_bits(le(b, 4 * i, 4) as u32))
@@ -1118,26 +1156,15 @@ impl Cx<'_, '_> {
         let deg = 180.0 / std::f32::consts::PI;
         let changed = match hint {
             Hint::Bounds if count == 2 => {
-                let (mut lo, mut hi) = (v[0], v[1]);
-                let ch = DragRange::<f32, _>::new("##v")
-                    .speed(0.01)
-                    .build(ui, &mut lo, &mut hi);
-                v = vec![lo, hi];
-                ch
+                crate::theme::number_row_f32(ui, "##v", &mut v, width, 0.01, 4, false)
             }
             Hint::Angle => {
                 let mut d: Vec<f32> = v.iter().map(|x| x * deg).collect();
-                let ch = Drag::<f32, _>::new("##v")
-                    .speed(0.5)
-                    .display_format(fmt_f("%.2f"))
-                    .build_array(ui, &mut d);
+                let ch = crate::theme::number_row_f32(ui, "##v", &mut d, width, 0.5, 2, count > 1);
                 v = d.iter().map(|x| x / deg).collect();
                 ch
             }
-            _ => Drag::<f32, _>::new("##v")
-                .speed(0.01)
-                .display_format(fmt_f("%.4f"))
-                .build_array(ui, &mut v),
+            _ => crate::theme::number_row_f32(ui, "##v", &mut v, width, 0.01, 4, count > 1),
         };
         if changed {
             let out = v.iter().flat_map(|x| x.to_le_bytes()).collect();
@@ -1154,43 +1181,31 @@ impl Cx<'_, '_> {
         let key = show_as_key(group, &self.prefix, f.offset);
         let view = shown_as(&self.st.settings, &key, f, v);
         let n = len as usize;
+        let width = (ui.content_region_avail()[0] - self.trailing - ui.calc_text_size(SHOW_AS)[0] - 16.0 - GAP).max(80.0);
         match view {
             View::Float => {
                 let mut x = f32::from_bits(v);
-                if Drag::<f32, _>::new("##v")
-                    .speed(0.01)
-                    .display_format(fmt_f("%.4f"))
-                    .build(ui, &mut x)
-                {
+                if crate::theme::number_f32(ui, "##v", &mut x, width, 0.01, 4) {
                     self.write(a, x.to_le_bytes().to_vec(), &f.name);
                 }
             }
             View::Hex => {
                 let mut x = u64::from(v);
-                let hexfmt = format!("0x%0{}llx", 2 * n);
-                if Drag::<u64, _>::new("##v")
-                    .range(0, (1u64 << (8 * n)) - 1)
-                    .display_format(fmt_hex(hexfmt.as_str()))
-                    .build(ui, &mut x)
-                {
+                if crate::theme::number_hex(ui, "##v", &mut x, width, n) {
                     self.write(a, x.to_le_bytes()[..n].to_vec(), &f.name);
                 }
             }
             View::Int => {
                 let mut x = sign(u64::from(v), n);
                 let lim = 1i64 << (8 * n - 1);
-                if Drag::<i64, _>::new("##v")
-                    .range(-lim, lim - 1)
-                    .speed(0.2)
-                    .build(ui, &mut x)
-                {
+                if crate::theme::number_i64(ui, "##v", &mut x, width, 0.2, -lim, lim - 1) {
                     self.write(a, x.to_le_bytes()[..n].to_vec(), &f.name);
                 }
             }
         }
         self.after();
         ui.same_line();
-        if ui.small_button(SHOW_AS) {
+        if crate::ui::controls::ghost(ui, SHOW_AS, "show-as") {
             self.open_picker(r, picker::What::ShowAs);
         }
         if ui.is_item_hovered() {
@@ -1320,11 +1335,8 @@ impl Cx<'_, '_> {
         let ui = self.ui;
         let pair = r.address;
         let title = row::element_title(self.doc, self.tag, list.address + i * child.size, child);
-        let expanded = ui
-            .tree_node_config(format!("el{pair:x}-{i}"))
-            .label(row::element_text(i, title.as_deref()))
-            .opened(open, Condition::Always)
-            .push();
+        ui.set_next_item_open(open);
+        let expanded = crate::theme::tree_node(ui, &format!("el{pair:x}-{i}"), &row::element_text(i, title.as_deref()), dear_imgui_rs::TreeNodeFlags::empty());
         if expanded.is_some() != open {
             if expanded.is_some() {
                 self.st.index.insert((self.tag, pair), i);
@@ -1355,7 +1367,7 @@ impl Cx<'_, '_> {
             if same_line {
                 ui.same_line();
             }
-            if ui.small_button(format!("Open alone##alone{i}")) {
+            if crate::ui::controls::ghost(ui, "Open alone", &format!("alone{i}")) {
                 self.actions.push(Action::Navigate(NavAction::Go {
                     tag: self.tag,
                     path: None,
@@ -1374,7 +1386,7 @@ impl Cx<'_, '_> {
         let remove = format!("{} Remove##rm{i}", icon::TRASH);
         self.list_op(pair, child, n, &remove, BlockOp::Remove(i));
         ui.same_line();
-        if ui.small_button(format!("Show bytes##show-bytes{i}")) {
+        if crate::ui::controls::ghost(ui, "Show bytes", &format!("show-bytes{i}")) {
             self.st.bytes = Some(Element {
                 tag: self.tag,
                 at: list.address + i * child.size,
@@ -1409,7 +1421,8 @@ impl Cx<'_, '_> {
         ui.same_line();
         {
             let _d = ui.begin_disabled_with_cond(why.is_some());
-            if ui.small_button(label) {
+            let (text, id) = label.split_once("##").unwrap_or((label, label));
+            if crate::ui::controls::ghost(ui, text, id) {
                 self.actions.push(Action::Tag(TagAction::Block {
                     tag,
                     pair,
@@ -1449,7 +1462,7 @@ impl Cx<'_, '_> {
             return;
         };
         ui.same_line();
-        if ui.small_button(format!("Open {} in Scene", def.label)) {
+        if crate::ui::controls::ghost(ui, &format!("Open {} in Scene", def.label), "open-in-scene") {
             let block = scene.block(def.kind);
             let index = if f.offset == def.offset {
                 let index = i as usize;
@@ -1543,15 +1556,6 @@ impl Cx<'_, '_> {
     }
 }
 
-/// Display formats (fixed here, so always valid).
-fn fmt_f(s: &str) -> NumericFormat<'_, f32> {
-    NumericFormat::new(s).expect("a valid float format")
-}
-/// Hex conversions are unsigned in C, so hex drags carry `u64`.
-fn fmt_hex(s: &str) -> NumericFormat<'_, u64> {
-    NumericFormat::new(s).expect("a valid hex format")
-}
-
 /// Bytes as space-separated hex.
 pub fn hex(b: &[u8]) -> String {
     b.iter()
@@ -1579,17 +1583,6 @@ pub fn parse_hex(s: &str) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn every_display_format_the_inspector_uses_is_valid() {
-        super::fmt_hex("0x%08llx");
-        for n in 1..=4 {
-            super::fmt_hex(&format!("0x%0{}llx", 2 * n));
-        }
-        for f in ["%.2f", "%.4f"] {
-            super::fmt_f(f);
-        }
-    }
-
     use super::*;
 
     #[test]
