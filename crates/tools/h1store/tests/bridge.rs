@@ -87,6 +87,11 @@ fn a_block_tree_lays_out_as_a_tag_with_halo1_and_template_refs() {
     assert_eq!(b.raws, vec![vec![7u8; 600]]);
     // It lays out for the builder.
     lay(&me, t).unwrap();
+    // A Halo 1 tag says so; one built for Halo 3 says that.
+    assert_eq!(t.format, tags::repo::TagFormat::Halo1);
+    let h3 = TagKey::new(g(b"shad"), "halo3\\a\\s");
+    let b3 = Built::new_in(key::Game::Halo3, h3, &Block::zeroed(20), &[], None, &Refs::new(), None).unwrap();
+    assert_eq!(b3.tag.format(), tags::repo::TagFormat::Halo3);
 }
 
 #[test]

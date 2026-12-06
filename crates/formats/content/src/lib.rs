@@ -46,6 +46,7 @@ pub mod relight;
 mod resolve;
 pub mod store;
 pub mod texture_pack;
+pub mod water_pack;
 
 pub use canonical::{NotInteger, canonicalize};
 pub use hash::{BadHex, Hasher, Sha256};

@@ -46,6 +46,16 @@ pub enum Error {
         /// The datum.
         datum: u32,
     },
+    /// A tag handed to the store carries another game's format marker.
+    #[error("{key} is marked as a {format} tag; the {} store holds {} tags", game.dir(), game.format())]
+    Format {
+        /// The tag.
+        key: TagKey,
+        /// Its marker.
+        format: tags::repo::TagFormat,
+        /// The store's game.
+        game: Game,
+    },
     /// A tag handed to the store is not under its game's prefix.
     #[error("{key} is not a {} key", game.prefix())]
     NotOwn {

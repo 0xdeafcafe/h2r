@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 
 use content::Sha256;
 use serde::Serialize;
-use tags::defs::{decode, default_record, encode};
+use tags::defs::{decode, default_record, encode_as};
 use tags::repo::{Body, LooseTag, RawRes, TagKey, TagSource};
 
 use crate::edit::{
@@ -481,8 +481,8 @@ pub fn apply(
     let tag = key_text(&base.key);
     let at_first = |why: String| Problem::new(first_file, first_line, &tag, why);
     let def = def_of(base.key.group).map_err(at_first)?;
-    let (region, losses) = match &base.body {
-        Body::Tree(t) => (t.region, t.losses.clone()),
+    let (region, losses, format) = match &base.body {
+        Body::Tree(t) => (t.region, t.losses.clone(), t.format),
         Body::Alias { owner, .. } => {
             return Err(at_first(format!(
                 "the tag is an alias of {owner}: edit that tag"
@@ -530,7 +530,8 @@ pub fn apply(
             }
         }
     }
-    let mut out = encode(def, base.key.clone(), &rec, region)
+    // An edited tag keeps its format: an edit of a Halo 3 tag is a Halo 3 tag.
+    let mut out = encode_as(def, base.key.clone(), &rec, region, format)
         .map_err(|e| Problem::new(last.0, last.1, &tag, format!("writing the tag: {e}")))?;
     // What extraction could not keep is still not kept: an edit does not
     // make a lossy tag exact.

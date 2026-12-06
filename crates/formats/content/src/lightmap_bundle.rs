@@ -271,6 +271,27 @@ pub struct Manifest {
     /// and an import before it was carried.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exposure_weights: Option<ExposureWeights>,
+    /// A [`Basis::Halo3`] level's sun as its sky names it ([`SkySun`]);
+    /// `None` for Halo 2's and for a level whose sky names none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sky_sun: Option<SkySun>,
+}
+
+/// A Halo 3 level's sun as its sky names it (docs/tools/h3/dynamic-lighting.md,
+/// "The sun"): the last `sky_lights` element of the sky object's render
+/// model, which default.xex takes as the real sun (0x8216fbf8) and the
+/// lightmaps were baked with. The renderer's live sun, the Sun Glare and
+/// the clouds on the level take its direction.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SkySun {
+    /// The scenario's `skies` element the sun is from.
+    pub sky: u32,
+    /// World-space unit vector from a receiver towards the sun.
+    pub direction: [f32; 3],
+    /// The light's `intensity` (radiance) times its `solid_angle`, as
+    /// 0x8216fbf8 scales it before its own constant.
+    pub colour: [f32; 3],
 }
 
 /// A Halo 3 level's camera exposure: the exposure fields of the
@@ -369,6 +390,7 @@ impl Manifest {
             layers: Vec::new(),
             exposure: None,
             exposure_weights: None,
+            sky_sun: None,
             transfer: None,
         }
     }

@@ -88,3 +88,70 @@ pub fn global_materials<R: Read + Seek>(
         })
         .collect()
 }
+
+/// Halo 3's global materials as a store sheet (docs/tools/h3/geometry.md,
+/// "Global materials"): a `matg` whose materials block (`+0x150`) holds one
+/// element per Halo 3 global material, in Halo 3's order. Each element is
+/// Halo 2's `0xb4` element ([`GLOBAL_MATERIAL_SIZE`]) followed by
+/// [`sheet::EXTENSION`] bytes of Halo 3 fields Halo 2's element has no
+/// place for. A build appends the first `0xb4` bytes of every element to
+/// its globals' materials block (`workspace::sandbox_globals::append_materials`):
+/// the engine strides the block by `0xb4` (E `0x00182b90`: `index * 0xb4`
+/// after a bound check against the block's count), so the extension stays
+/// in the sheet.
+pub mod sheet {
+    use super::GLOBAL_MATERIAL_SIZE;
+
+    /// The sheet's key path (group `matg`), as the Halo 3 import stores it.
+    pub const PATH: &str = "halo3\\globals\\materials";
+
+    /// Halo 2's element fields a ported element sets; every other byte is
+    /// the Halo 2 material it stands on ([`ALIAS`]).
+    pub const NAME: usize = 0x00;
+    pub const PARENT_NAME: usize = 0x04;
+    pub const GENERAL_ARMOR: usize = 0x10;
+    pub const SPECIFIC_ARMOR: usize = 0x14;
+    /// Physics: friction, restitution, density (f32 each). The havok
+    /// contact callback reads `+0x1c` and `+0x20` by index (E `0x00182b90`).
+    pub const FRICTION: usize = 0x1c;
+    pub const RESTITUTION: usize = 0x20;
+    pub const DENSITY: usize = 0x24;
+    /// The fourteen sweetener references (8 bytes each): sound small,
+    /// medium, large, rolling, grinding, melee, (unnamed); effect small,
+    /// medium, large, rolling, grinding, melee, (unnamed).
+    pub const SWEETENERS: usize = 0x38;
+    pub const SWEETENER_COUNT: usize = 14;
+    /// The sweeteners' inheritance flags (u32).
+    pub const INHERITANCE: usize = 0xa8;
+
+    /// The extension's size, past every retail byte of the element.
+    pub const EXTENSION: usize = 0x60;
+    /// The sheet's element stride.
+    pub const ELEMENT: usize = GLOBAL_MATERIAL_SIZE + EXTENSION;
+    /// i16: the element's index in a build's globals materials block (Halo
+    /// 2's count plus the Halo 3 index): what collision, models and
+    /// vehicles name.
+    pub const INDEX: usize = 0xb4;
+    /// i16: the material's index in Halo 3's own globals.
+    pub const HALO3_INDEX: usize = 0xb6;
+    /// String ID: the Halo 2 global material the element stands on, whose
+    /// bytes it keeps where Halo 3 gives no value, and which a Halo 1 or
+    /// Halo 2 build appends in its place.
+    pub const ALIAS: usize = 0xb8;
+    /// u16: Halo 3's material flags (flammable, biomass, rad xfer interior).
+    pub const HALO3_FLAGS: usize = 0xbc;
+    /// u32: Halo 3's physics flags.
+    pub const PHYSICS_FLAGS: usize = 0xc0;
+    /// f32 x 8: the water drag element (drag k, q, e; super floater,
+    /// floater, neutral, sinker, super sinker).
+    pub const WATER_DRAG: usize = 0xc4;
+    /// Sweeteners Halo 2's element has no slot for (8 bytes each): sound
+    /// melee small, sound melee large, water ripple small, medium, large.
+    pub const MORE_SWEETENERS: usize = 0xe4;
+    pub const MORE_SWEETENER_COUNT: usize = 5;
+    /// u32: Halo 3's sweetener inheritance flags, in its own bit order.
+    pub const HALO3_INHERITANCE: usize = 0x10c;
+    /// i16 x 2: the first underwater proxy (underwater material, proxy
+    /// material) as build indices, `-1` for none.
+    pub const UNDERWATER: usize = 0x110;
+}

@@ -292,14 +292,36 @@ fn small_formats_decode() {
 }
 
 #[test]
+fn v8u8_is_signed_and_comes_out_biased() {
+    // u, v = 0, 0; 127, -127; -128, 64 (u first, as native_order leaves it).
+    let data = [0x00, 0x00, 0x7f, 0x81, 0x80, 0x40];
+    assert_eq!(level(Format::V8U8, 3, 1, &data).to_rgba8().unwrap(), [128, 128, 0, 255, 255, 1, 0, 255, 0, 192, 0, 255]);
+    // Stored big-endian: the 16-bit texel (v << 8 | u) reverses into u, v.
+    let mut stored = [0x81, 0x7f];
+    native_order(Format::V8U8, &mut stored);
+    assert_eq!(stored, [0x7f, 0x81]);
+}
+
+#[test]
 fn unsupported_formats_and_bad_lengths_are_errors() {
-    assert!(matches!(level(Format::V8U8, 1, 1, &[0, 0]).to_rgba8(), Err(Error::Unsupported(_))));
+    assert!(matches!(level(Format::G8B8, 1, 1, &[0, 0]).to_rgba8(), Err(Error::Unsupported(_))));
     assert!(matches!(level(Format::A2R10G10B10, 1, 1, &[0; 4]).to_rgba8(), Err(Error::Unsupported(_))));
     assert!(level(Format::Dxt1, 4, 4, &[0; 7]).to_rgba8().is_err());
 }
 
+/// An interleaved image: texture `texture` of interleaved texture `pair`.
+fn interleaved(format: Format, size: u32, mips: u32, pair: i8, texture: i8) -> Image {
+    let mut i = image(Kind::D2, format, size, size, mips);
+    i.more_flags |= MORE_INTERLEAVED;
+    i.interleaved = (pair, texture);
+    i
+}
+
 /// A bitmap of two images, one with high resolution data, in one resource
-/// segment; an interleaved one in another.
+/// segment; a pair of interleaved images in another, as the battle rifle's
+/// `numbers_plate` (its tag names 8 KiB of high resolution pixels the
+/// segment does not have); and a pair with high resolution pixels, as the
+/// HUD's 128 x 128 compass, sharing the first segment.
 fn located() -> (Bitmap, Zone, Play, TagId) {
     let tag = TagId::new(7, 0xe100);
     let mut high = image(Kind::D2, Format::Dxt1, 64, 64, 3);
@@ -307,19 +329,18 @@ fn located() -> (Bitmap, Zone, Play, TagId) {
     high.high_offset = 0x20;
     high.high_size = 0x2000;
     let plain = image(Kind::D2, Format::A8, 8, 8, 0);
-    let mut inter = image(Kind::D2, Format::Dxn, 8, 8, 0);
-    inter.more_flags |= MORE_INTERLEAVED;
-    inter.interleaved = (0, 1);
+    let mut digit = interleaved(Format::Dxt1, 32, 5, 0, 1);
+    digit.high_size = 0x2000;
     let bm = Bitmap {
         usage: 0,
         flags: 0,
         sequences: Vec::new(),
-        images: vec![high, plain, inter],
-        hardware: vec![0xe1630000, 0xe1630001, 0xe1630001],
-        interleaved: vec![0xe1630002],
+        images: vec![high, plain, digit, interleaved(Format::Dxt1, 32, 5, 0, 0), interleaved(Format::Dxt1, 128, 5, 1, 0), interleaved(Format::Dxt1, 128, 5, 1, 1)],
+        hardware: vec![0xe1630000, 0xe1630001, 0xe1630001, 0xe1630001, 0xe1630001, 0xe1630001],
+        interleaved: vec![0xe1630002, 0xe1630004],
     };
     let entry = |parent: TagId, segment: i16| ResourceEntry { parent, type_index: 0, flags: 2, words: [0; 3], bits: 0, segment, root: 0, fixups: (0, 0), definition_fixups: (0, 0) };
-    let zone = Zone { types: Vec::new(), resources: vec![entry(tag, 0), entry(tag, 1), entry(tag, 1), entry(TagId::new(9, 1), 0)], definitions: None };
+    let zone = Zone { types: Vec::new(), resources: vec![entry(tag, 0), entry(tag, 1), entry(tag, 1), entry(TagId::new(9, 1), 0), entry(tag, 0)], definitions: None };
     let seg = |req: (i16, i32), opt: (i16, i32)| {
         let mut raw = [0u8; 16];
         raw[0..2].copy_from_slice(&req.0.to_be_bytes());
@@ -343,8 +364,214 @@ fn locate_follows_the_datum_to_the_segment() {
     // The image's own offsets (0x40, 0x20) are its place before the split: not added.
     // No high resolution pixels: the optional data is not looked at.
     assert_eq!(bm.locate(&zone, &play, tag, 1).unwrap(), Location { low: Some(Span { page: 3, offset: 0 }), high: None });
-    // An interleaved image is refused by name.
+}
+
+#[test]
+fn locate_places_interleaved_texture_1_half_tiles_past_texture_0() {
+    let (bm, zone, play, tag) = located();
+    // The digits pair: texture 0 at the start, texture 1 half a 32 x 32 DXT1
+    // tile (4 KiB) on. No optional data, so no high resolution pixels,
+    // whatever the tag's size says.
+    assert_eq!(bm.locate(&zone, &play, tag, 3).unwrap(), Location { low: Some(Span { page: 3, offset: 0 }), high: None });
+    assert_eq!(bm.locate(&zone, &play, tag, 2).unwrap(), Location { low: Some(Span { page: 3, offset: 0x1000 }), high: None });
+    // The compass pair: the optional data is the base levels, a whole tile
+    // each, so texture 1's is a whole tile (two halves) on; its mips half one.
+    assert_eq!(bm.locate(&zone, &play, tag, 4).unwrap(), Location { low: Some(Span { page: 2, offset: 0x1000 }), high: Some(Span { page: 5, offset: 0x300 }) });
+    assert_eq!(bm.locate(&zone, &play, tag, 5).unwrap(), Location { low: Some(Span { page: 2, offset: 0x2000 }), high: Some(Span { page: 5, offset: 0x2300 }) });
+}
+
+#[test]
+fn interleave_shift_is_the_first_half_tile_clear_of_texture_0() {
+    // The shifts the disc's pairs decode at (docs/tools/h3/bitmaps.md,
+    // "Interleaved textures").
+    let shift = |format: Format, size: u32, mips: u32, first: u32| {
+        let p = xenos::plan_levels(format.shape(), size, size, mips, first);
+        interleave_shift(format.shape(), &p, &p).unwrap()
+    };
+    assert_eq!(shift(Format::Dxt1, 32, 5, 0), 4096, "numbers_plate");
+    assert_eq!(shift(Format::Dxt1, 128, 5, 1), 4096, "compass, mips");
+    assert_eq!(shift(Format::Dxt1, 128, 0, 0), 8192, "compass, base");
+    assert_eq!(shift(Format::Dxt5, 32, 5, 0), 8192, "glowbug");
+    assert_eq!(shift(Format::DxnMonoAlpha, 64, 6, 0), 8192, "scorpion icon");
+}
+
+#[test]
+fn interleaved_images_that_do_not_add_up_are_refused() {
+    let (mut bm, zone, play, tag) = located();
+    // Texture 1 with no texture 0.
+    bm.images[3].interleaved = (0, 1);
+    assert!(bm.locate(&zone, &play, tag, 2).is_err());
+    // A third texture, a pair past the table, a cube map.
+    let (mut bm, zone, play, tag) = located();
+    bm.images[2].interleaved = (0, 2);
+    assert!(bm.locate(&zone, &play, tag, 2).is_err());
+    bm.images[2].interleaved = (7, 0);
+    assert!(bm.locate(&zone, &play, tag, 2).is_err());
+    // Texture 1 a cube map, texture 0 not; an interleaved array.
+    bm.images[2].interleaved = (0, 1);
+    bm.images[2].kind = Kind::Cube;
     assert!(matches!(bm.locate(&zone, &play, tag, 2), Err(Error::Unsupported(_))));
+    bm.images[2].kind = Kind::Array;
+    assert!(matches!(bm.locate(&zone, &play, tag, 2), Err(Error::Unsupported(_))));
+}
+
+/// An interleaved cube map: texture `texture` of pair 0.
+fn interleaved_cube(size: u32, mips: u32, texture: i8) -> Image {
+    let mut i = interleaved(Format::Dxt5, size, mips, 0, texture);
+    i.kind = Kind::Cube;
+    i
+}
+
+#[test]
+fn a_cube_allocation_is_level_by_level_six_faces_each() {
+    // Cyberdyne's cube maps: 128 x 128 DXT5, levels 1 and 2 in the required
+    // data; each face of each level its own one-tile surface.
+    let img = interleaved_cube(128, 2, 0);
+    let p = allocation_plans(&img, 2, 1).unwrap();
+    assert_eq!(p.len(), 12);
+    let offsets: Vec<(u32, usize)> = p.iter().map(|l| (l.level, l.offset)).collect();
+    assert_eq!(&offsets[..7], &[(1, 0), (1, 0x4000), (1, 0x8000), (1, 0xc000), (1, 0x10000), (1, 0x14000), (2, 0x18000)]);
+    // A 2D image's plan is the chain's.
+    let flat = interleaved(Format::Dxt5, 128, 2, 0, 0);
+    assert_eq!(allocation_plans(&flat, 2, 1).unwrap(), xenos::plan_levels(flat.format.shape(), 128, 128, 2, 1));
+    // A cube whose chain reaches the mip tail is refused by name.
+    assert!(matches!(allocation_plans(&interleaved_cube(128, 7, 0), 7, 0), Err(Error::Unsupported(w)) if w.contains("mip tail")));
+}
+
+#[test]
+fn interleaved_cube_maps_shift_by_the_same_rule() {
+    // The shifts the disc's interleaved cube maps decode at
+    // (docs/tools/h3/bitmaps.md, "Interleaved textures").
+    let shift = |size: u32, mips: u32, first: u32| {
+        let img = interleaved_cube(size, mips, 0);
+        let p = allocation_plans(&img, mips, first).unwrap();
+        interleave_shift(img.format.shape(), &p, &p).unwrap()
+    };
+    // Sandtrap: 32 x 32, no mips: each face's 8 x 8 blocks leave half the
+    // tile free, so texture 1 sits half a tile into each face.
+    assert_eq!(shift(32, 0, 0), 0x2000);
+    // Cyberdyne's levels 1 and 2: the same.
+    assert_eq!(shift(128, 2, 1), 0x2000);
+    // Cyberdyne's base levels fill their tiles: texture 1 after texture 0's
+    // six faces.
+    assert_eq!(shift(128, 0, 0), 6 * 0x4000);
+}
+
+#[test]
+fn an_interleaved_cube_pair_reads_each_texture_s_faces() {
+    // A Sandtrap-sized pair (32 x 32 DXT5, no mips) tiled into one
+    // allocation by the rule: texture 1 half a tile on.
+    let shape = Format::Dxt5.shape();
+    let (t0, t1) = (interleaved_cube(32, 0, 0), interleaved_cube(32, 0, 1));
+    let plans = allocation_plans(&t0, 0, 0).unwrap();
+    let mut alloc = vec![0xcd; 6 * 0x4000];
+    let mut want: Vec<Vec<Vec<u8>>> = vec![Vec::new(), Vec::new()];
+    for (t, shift) in [(0usize, 0usize), (1, 0x2000)] {
+        for (face, p) in plans.iter().enumerate() {
+            let rows = blocks(8 * 8 * shape.bytes, 10 * t + face);
+            let mut stored = rows.clone();
+            native_order(Format::Dxt5, &mut stored);
+            xenos::tile(&mut alloc, p.offset + shift, p.at, 8, p.pitch, shape.bytes, &stored);
+            want[t].push(rows);
+        }
+    }
+    let tag = TagId::new(7, 0xe100);
+    let bm = Bitmap { usage: 0, flags: 0, sequences: Vec::new(), images: vec![t0, t1], hardware: vec![0xe1630000, 0xe1630000], interleaved: vec![0xe1630000] };
+    let entry = ResourceEntry { parent: tag, type_index: 0, flags: 2, words: [0; 3], bits: 0, segment: 0, root: 0, fixups: (0, 0), definition_fixups: (0, 0) };
+    let zone = Zone { types: Vec::new(), resources: vec![entry], definitions: None };
+    let mut raw = [0xffu8; 16];
+    raw[0..2].copy_from_slice(&3i16.to_be_bytes());
+    raw[4..8].copy_from_slice(&0i32.to_be_bytes());
+    let play = Play { externals: Vec::new(), pages: Vec::<Page>::new(), segments: vec![Segment::parse(raw)], sizes: Vec::new() };
+    for t in 0..2 {
+        let loc = bm.locate(&zone, &play, tag, t).unwrap();
+        assert_eq!(loc, Location { low: Some(Span { page: 3, offset: 0x2000 * t }), high: None });
+        let levels = bm.images[t].levels(Some(&alloc[0x2000 * t..]), None).unwrap();
+        assert_eq!(levels.len(), 6);
+        for (face, l) in levels.iter().enumerate() {
+            assert_eq!((l.level, l.face, l.width, l.height), (0, face as u32, 32, 32));
+            assert_eq!(l.data, want[t][face], "texture {t} face {face}");
+        }
+    }
+}
+
+/// Tiles `img`'s cube levels `first..` into `alloc`, `shift` bytes on, as
+/// [`allocation_plans`] lays them; returns the base level's six faces'
+/// blocks in the usual order (empty when `first` is past it).
+fn tile_cube(alloc: &mut [u8], img: &Image, first: u32, shift: usize, seed: usize) -> Vec<Vec<u8>> {
+    let shape = img.format.shape();
+    let mut faces = Vec::new();
+    for (k, p) in allocation_plans(img, img.mip_count, first).unwrap().iter().enumerate() {
+        let (bw, bh) = (p.blocks_wide(shape), p.blocks_high(shape));
+        let rows = blocks(bw as usize * bh as usize * shape.bytes, seed + k);
+        let mut stored = rows.clone();
+        native_order(img.format, &mut stored);
+        xenos::tile(alloc, p.offset + shift, p.at, bw, p.pitch, shape.bytes, &stored);
+        if p.level == 0 {
+            faces.push(rows);
+        }
+    }
+    faces
+}
+
+#[test]
+fn a_smaller_interleaved_cube_sits_beside_the_lead_s_level_1() {
+    // Guardian's `guardian_guardian_cubemaps` pair 0: a 128 x 128 lead (2
+    // mips, its base the optional data) and a 32 x 32 texture 1 (no mips),
+    // wholly in the required data half a tile into the lead's level 1. The
+    // Construct's: a 64 x 64 lead (1 mip) as texture 1, a 32 x 32 texture 0,
+    // no optional data: half a tile into the lead's level 1, after its base's
+    // six faces. The same texture 1 is not where the half-tile rule over the
+    // lead's whole chain would put it (0x2000, beside the 64 x 64 base).
+    for (lead_size, lead_mips, small_first, optional, want) in [(128, 2, false, true, 0x2000usize), (64, 1, true, false, 0x1a000)] {
+        let lead = interleaved_cube(lead_size, lead_mips, i8::from(small_first));
+        let small = interleaved_cube(32, 0, i8::from(!small_first));
+        let mut req = vec![0xcd; 12 * 0x4000];
+        let mut opt = vec![0xcd; 6 * 0x4000];
+        let lead_faces = if optional {
+            // The optional data holds the base level alone: its six faces.
+            tile_cube(&mut req, &lead, 1, 0, 0);
+            let mut base = lead.clone();
+            base.mip_count = 0;
+            tile_cube(&mut opt, &base, 0, 0, 20)
+        } else {
+            tile_cube(&mut req, &lead, 0, 0, 20)
+        };
+        let small_faces = tile_cube(&mut req, &small, 0, want, 40);
+        let (lead_i, small_i) = if small_first { (1, 0) } else { (0, 1) };
+        let images = if small_first { vec![small.clone(), lead.clone()] } else { vec![lead.clone(), small.clone()] };
+        let tag = TagId::new(7, 0xe100);
+        let bm = Bitmap { usage: 0, flags: 0, sequences: Vec::new(), images, hardware: vec![0xe1630000, 0xe1630000], interleaved: vec![0xe1630000] };
+        let entry = ResourceEntry { parent: tag, type_index: 0, flags: 2, words: [0; 3], bits: 0, segment: 0, root: 0, fixups: (0, 0), definition_fixups: (0, 0) };
+        let zone = Zone { types: Vec::new(), resources: vec![entry], definitions: None };
+        let mut raw = [0xffu8; 16];
+        raw[0..2].copy_from_slice(&3i16.to_be_bytes());
+        raw[4..8].copy_from_slice(&0i32.to_be_bytes());
+        if optional {
+            raw[2..4].copy_from_slice(&4i16.to_be_bytes());
+            raw[8..12].copy_from_slice(&0i32.to_be_bytes());
+        }
+        let play = Play { externals: Vec::new(), pages: Vec::<Page>::new(), segments: vec![Segment::parse(raw)], sizes: Vec::new() };
+        let what = format!("{lead_size} x {lead_size} lead");
+        let at_lead = bm.locate(&zone, &play, tag, lead_i).unwrap();
+        assert_eq!(at_lead, Location { low: Some(Span { page: 3, offset: 0 }), high: optional.then_some(Span { page: 4, offset: 0 }) }, "{what}");
+        let at_small = bm.locate(&zone, &play, tag, small_i).unwrap();
+        assert_eq!(at_small, Location { low: Some(Span { page: 3, offset: want }), high: None }, "{what}");
+        let lead_levels = lead.levels(Some(&req[..]), optional.then_some(&opt[..])).unwrap();
+        let small_levels = small.levels(Some(&req[want..]), None).unwrap();
+        for (levels, faces, size, who) in [(lead_levels, lead_faces, lead_size, "lead"), (small_levels, small_faces, 32, "smaller")] {
+            assert_eq!(levels.len(), 6, "{what}: {who}");
+            for (face, l) in levels.iter().enumerate() {
+                assert_eq!((l.level, l.face, l.width, l.height), (0, face as u32, size, size), "{what}: {who}");
+                assert_eq!(l.data, faces[face], "{what}: {who} face {face}");
+            }
+        }
+    }
+    // Two 2D textures of two sizes: none seen on the maps read, refused by name.
+    let (mut bm, zone, play, tag) = located();
+    bm.images[2].width = 64;
+    bm.images[2].height = 64;
+    assert!(matches!(bm.locate(&zone, &play, tag, 2), Err(Error::Unsupported(w)) if w.contains("two sizes")));
 }
 
 #[test]
@@ -413,10 +640,6 @@ fn disc_every_guardian_bitmap_decodes() {
                     no_data.push(format!("{name} image {i}"));
                     continue;
                 }
-                Err(Error::Unsupported(what)) if what == "interleaved texture" => {
-                    interleaved += 1;
-                    continue;
-                }
                 Err(e) => {
                     failures.push(format!("{name} image {i} ({:?} {} {}x{} mips {}): {e}", img.kind, img.format.name(), img.width, img.height, img.mip_count));
                     continue;
@@ -435,15 +658,205 @@ fn disc_every_guardian_bitmap_decodes() {
             }
             *census.entry((img.format.name(), img.kind.raw())).or_default() += 1;
             images += 1;
+            interleaved += usize::from(img.is_interleaved());
         }
     }
     for ((format, kind), n) in &census {
         eprintln!("{n:5} {format} type {kind}");
     }
-    eprintln!("{images} images, {levels_n} levels, {interleaved} interleaved (unsupported), {} without pixels: {no_data:?}", no_data.len());
+    eprintln!(
+        "{images} images ({interleaved} interleaved), {levels_n} levels, {} without pixels: {no_data:?}",
+        no_data.len()
+    );
+    assert!(interleaved > 0, "no interleaved image decoded");
     for f in &failures {
         eprintln!("FAIL {f}");
     }
     assert!(failures.is_empty(), "{} of {} images failed (listed above)", failures.len(), images + failures.len());
     assert!(images > 1000);
+}
+
+/// The ammunition counter's digits: Valhalla's `numbers_plate`, ten 32 x 32
+/// DXT1 images in five interleaved pairs, each decodes to its own digit, and
+/// none reads the 0xcd padding between a pair's two textures.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_numbers_plate_digits_decode_from_their_pairs() {
+    let Some(path) = iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    let mut set = crate::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "riverworld").unwrap();
+    let (play, zone) = (set.main.play().unwrap(), set.main.zone().unwrap());
+    let id = set.main.find_tag(r"objects\weapons\rifle\battle_rifle\bitmaps\numbers_plate", crate::FourCc::new("bitm").unwrap()).unwrap();
+    let bm = Bitmap::read(&set.main.read_typed(id).unwrap()).unwrap();
+    assert_eq!(bm.images.len(), 10);
+    assert_eq!(bm.interleaved.len(), 5);
+    let mut pages = Pages::default();
+    let mut bases: Vec<Vec<u8>> = Vec::new();
+    for (i, img) in bm.images.iter().enumerate() {
+        assert!(img.is_interleaved());
+        assert_eq!((img.interleaved.0 as usize, img.interleaved.1 as usize), (i / 2, i % 2), "image {i}");
+        let levels = read_levels(&mut set, &play, &zone, &mut pages, &bm, id, i).unwrap();
+        assert_eq!((levels[0].level, levels[0].width, levels[0].height), (0, 32, 32));
+        for l in &levels {
+            assert!(l.data.chunks_exact(8).all(|b| b != [0xcd; 8]), "image {i} level {} reads padding", l.level);
+        }
+        assert!(!bases.contains(&levels[0].data), "image {i} repeats an earlier digit");
+        bases.push(levels[0].data.clone());
+    }
+}
+
+/// Opens map `stem` of the owner's disc, or `None` (the test skips).
+fn disc_set(stem: &str) -> Option<crate::resource::MapSet<xiso::FileSlice<std::io::BufReader<std::fs::File>>>> {
+    let Some(path) = iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return None;
+    };
+    Some(crate::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), stem).unwrap())
+}
+
+/// The bitmaps of Cyberdyne (The Pit) and Shrine (Sandtrap) whose zone
+/// row is blank: render method option defaults, unplaced decals and
+/// decorators, the Flood's effects, `rasterizer\invalid`, and Sandtrap's
+/// `z_null_stone_broken` maps (docs/tools/h3/bitmaps.md, "Empty resource
+/// rows"). Each is `NoData`, every image of it, and no other bitmap is.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_cyberdyne_and_shrine_empty_rows_are_the_unloaded_bitmaps() {
+    let defaults = [
+        r"shaders\default_bitmaps\bitmaps\reference_grids",
+        r"shaders\default_bitmaps\bitmaps\color_red",
+        r"shaders\default_bitmaps\bitmaps\monochrome_alpha_grid",
+        r"shaders\default_bitmaps\bitmaps\gray_50_percent_linear",
+        r"shaders\default_bitmaps\bitmaps\alpha_grey50",
+        r"rasterizer\invalid",
+        r"fx\particles\models\debris\flood_chips\_bitmaps\fx_flood_chips",
+        r"fx\particles\_gradients\clumps_flood",
+    ];
+    let cyberdyne = [
+        r"levels\shared\decals\human\military\unscdf_flag_white",
+        r"levels\solo\020_base\decals\decal_base_arrow_c",
+        r"levels\shared\decals\human\industrial\decal_painted_variety_0_diffuse",
+        r"levels\shared\decals\human\industrial\decal_painted_variety_corner_diffuse",
+        r"levels\shared\decals\stains\bitmaps\ustdamage_old_oil",
+        r"levels\shared\decals\stains\bitmaps\ustdamage_paint_stain",
+        r"levels\shared\decorators\bitmaps\mooring",
+    ];
+    let shrine = [
+        r"levels\multi\shrine\bitmaps\sand_mound_decal_dif",
+        r"levels\multi\shrine\bitmaps\sand_mound_decal_bump",
+        r"levels\shared\bitmaps\multi\sand_color_overlay",
+        r"levels\shared\bitmaps\nature\ground\sand_detail",
+        r"levels\shared\bitmaps\multi\sand_ripple_bump",
+        r"levels\shared\bitmaps\multi\sand_detail_bump",
+    ];
+    for (stem, own) in [("cyberdyne", &cyberdyne[..]), ("shrine", &shrine[..])] {
+        let Some(mut set) = disc_set(stem) else { return };
+        let (play, zone) = (set.main.play().unwrap(), set.main.zone().unwrap());
+        let mut empty = std::collections::BTreeSet::new();
+        for id in set.main.tags_of_group(crate::FourCc::new("bitm").unwrap()) {
+            let name = set.main.tag_name(id).unwrap_or("?").to_owned();
+            let bm = Bitmap::read(&set.main.read_typed(id).unwrap()).unwrap();
+            let none: Vec<bool> = (0..bm.images.len()).map(|i| matches!(bm.locate(&zone, &play, id, i), Err(Error::NoData(_)))).collect();
+            if none.iter().any(|n| *n) {
+                assert!(none.iter().all(|n| *n), "{stem}: {name} has pixels for some images only");
+                empty.insert(name);
+            }
+        }
+        let want: std::collections::BTreeSet<String> = defaults.iter().chain(own).map(|s| s.to_string()).collect();
+        assert_eq!(empty, want, "{stem}");
+    }
+}
+
+/// The interleaved cube maps of Cyberdyne (128 x 128 DXT5, levels 1 and 2
+/// in the required data, the base in the optional) and Shrine (32 x 32, no
+/// mips): every image gives six faces, none reads the 0xcd padding between
+/// a pair's textures, and no two images are the same.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_interleaved_cube_maps_read_their_faces() {
+    // Guardian's pair 0 is two sizes: a 128 x 128 lead (its base the
+    // optional data) and a 32 x 32 texture 1 half a tile into the required
+    // data; its other pairs are 32 x 32 both.
+    for (stem, path) in [
+        ("cyberdyne", r"levels\multi\cyberdyne\cyberdyne_cyberdyne_cubemaps"),
+        ("shrine", r"levels\multi\shrine\shrine_shrine_cubemaps"),
+        ("guardian", r"levels\multi\guardian\guardian_guardian_cubemaps"),
+    ] {
+        let Some(mut set) = disc_set(stem) else { return };
+        let (play, zone) = (set.main.play().unwrap(), set.main.zone().unwrap());
+        let id = set.main.find_tag(path, crate::FourCc::new("bitm").unwrap()).unwrap();
+        let bm = Bitmap::read(&set.main.read_typed(id).unwrap()).unwrap();
+        assert!(bm.images.len() > 2, "{stem}: {} images", bm.images.len());
+        if stem == "guardian" {
+            let sizes: Vec<(u32, u32, (i8, i8))> = bm.images[..2].iter().map(|i| (i.width, i.mip_count, i.interleaved)).collect();
+            assert_eq!(sizes, [(128, 2, (0, 0)), (32, 0, (0, 1))]);
+            let (lead, small) = (bm.locate(&zone, &play, id, 0).unwrap(), bm.locate(&zone, &play, id, 1).unwrap());
+            let req = lead.low.unwrap();
+            assert!(lead.high.is_some(), "the lead's base is the optional data");
+            assert_eq!(small, Location { low: Some(Span { page: req.page, offset: req.offset + 0x2000 }), high: None });
+        }
+        let mut pages = Pages::default();
+        let mut seen: Vec<Vec<u8>> = Vec::new();
+        for (i, img) in bm.images.iter().enumerate() {
+            assert!(img.kind == Kind::Cube && img.is_interleaved(), "{stem} image {i}");
+            let levels = read_levels(&mut set, &play, &zone, &mut pages, &bm, id, i).unwrap();
+            assert_eq!(levels.len(), 6, "{stem} image {i}");
+            for l in &levels {
+                assert_eq!((l.level, l.width, l.height), (0, img.width, img.height));
+                assert!(l.data.chunks_exact(16).all(|b| b != [0xcd; 16]), "{stem} image {i} face {} reads padding", l.face);
+            }
+            let all: Vec<u8> = levels.iter().flat_map(|l| l.data.iter().copied()).collect();
+            assert!(!seen.contains(&all), "{stem} image {i} repeats an earlier image");
+            seen.push(all);
+        }
+    }
+}
+
+/// Shrine's HEV bump maps are `v8u8`: signed, so most texels of a bump map
+/// sit near (0, 0), not near 128; every level reads and decodes biased.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_shrine_hev_bumps_are_signed_v8u8() {
+    let Some(mut set) = disc_set("shrine") else { return };
+    let (play, zone) = (set.main.play().unwrap(), set.main.zone().unwrap());
+    let mut pages = Pages::default();
+    for (path, size) in [(r"levels\multi\shrine\bitmaps\human\hev1_bump", 1024), (r"levels\multi\shrine\bitmaps\human\hev2_bump", 512)] {
+        let id = set.main.find_tag(path, crate::FourCc::new("bitm").unwrap()).unwrap();
+        let bm = Bitmap::read(&set.main.read_typed(id).unwrap()).unwrap();
+        assert_eq!(bm.images[0].format, Format::V8U8, "{path}");
+        let levels = read_levels(&mut set, &play, &zone, &mut pages, &bm, id, 0).unwrap();
+        assert_eq!((levels[0].level, levels[0].width), (0, size), "{path}");
+        let base = &levels[0].data;
+        let small = base.iter().filter(|b| (**b as i8).unsigned_abs() < 32).count();
+        assert!(small * 2 > base.len(), "{path}: {small} of {} bytes near 0", base.len());
+        for l in &levels {
+            assert_eq!(l.to_rgba8().unwrap().len(), l.width as usize * l.height as usize * 4);
+        }
+    }
+}
+
+/// The arrays: Cyberdyne's lightmap arrays (8 and 2 DXT5 slices, 1024
+/// square) and the shared `water_ripples` (3 A8R8G8B8 slices of 256, its
+/// slices in the optional data) read slice by slice.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_cyberdyne_arrays_read_slice_by_slice() {
+    let Some(mut set) = disc_set("cyberdyne") else { return };
+    let (play, zone) = (set.main.play().unwrap(), set.main.zone().unwrap());
+    let mut pages = Pages::default();
+    for (path, size, slices) in [
+        (r"levels\multi\cyberdyne\cyberdyne_lightmap_cyberdyne_16f_lp_array_dxt5", 1024, 8),
+        (r"levels\multi\cyberdyne\cyberdyne_lightmap_cyberdyne_16f_lp_array_intensity_dxt5", 1024, 2),
+        (r"levels\shared\bitmaps\nature\water\water_ripples", 256, 3),
+    ] {
+        let id = set.main.find_tag(path, crate::FourCc::new("bitm").unwrap()).unwrap();
+        let bm = Bitmap::read(&set.main.read_typed(id).unwrap()).unwrap();
+        assert_eq!((bm.images[0].kind, bm.images[0].depth), (Kind::Array, slices), "{path}");
+        let levels = read_levels(&mut set, &play, &zone, &mut pages, &bm, id, 0).unwrap();
+        assert_eq!(levels.len(), slices as usize, "{path}");
+        assert!(levels.iter().all(|l| (l.level, l.width, l.height) == (0, size, size)), "{path}");
+        assert!(levels.windows(2).all(|w| w[0].data != w[1].data), "{path}: two slices the same");
+    }
 }

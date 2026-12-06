@@ -4,7 +4,7 @@
 
 #![allow(non_camel_case_types, unused_imports, clippy::all)]
 
-use crate::read::{block, bytes, f32_at, i16_at, i32_at, i8_at, u16_at, u32_at, u8_at};
+use crate::read::{block, bytes, extended, f32_at, i16_at, i32_at, i8_at, u16_at, u32_at, u8_at};
 use crate::{AnyGroup, Decode, Fault, Group, Record, StringId, TagBytes, TagRef};
 use std::any::{Any, TypeId};
 use std::sync::Arc;
@@ -1696,14 +1696,88 @@ pub struct Vehi {
     pub friction_points: Vec<VehiFrictionPoints>,
     /// `+0x2f8`
     pub phantom_shapes: Vec<VehiPhantomShapes>,
+    /// `+0x300`
+    pub extension_signature: u32,
+    /// `+0x304`
+    pub h3_behaviours: u32,
+    /// `+0x308`
+    pub vtol_left_lift_marker: StringId,
+    /// `+0x30c`
+    pub vtol_right_lift_marker: StringId,
+    /// `+0x310`
+    pub vtol_thrust_marker: StringId,
+    /// `+0x314`
+    pub vtol_full_lift_angle_up: f32,
+    /// `+0x318`
+    pub vtol_lift_dead_angle_up: f32,
+    /// `+0x31c`
+    pub vtol_full_lift_angle_down: f32,
+    /// `+0x320`
+    pub vtol_lift_dead_angle_down: f32,
+    /// `+0x324`
+    pub vtol_lift_arm_pivot_length: f32,
+    /// `+0x328`
+    pub vtol_lift_angles_acceleration: f32,
+    /// `+0x32c`
+    pub vtol_render_lift_angles_acceleration: f32,
+    /// `+0x330`
+    pub vtol_propeller_rotation_speed: [f32; 2],
+    /// `+0x338`
+    pub vtol_rise_target_lag: [f32; 2],
+    /// `+0x340`
+    pub vtol_up_acceleration: [f32; 2],
+    /// `+0x348`
+    pub vtol_maximum_turn_acceleration: f32,
+    /// `+0x34c`
+    pub vtol_turn_acceleration_gain: f32,
+    /// `+0x350`
+    pub vtol_drag_coefficient: f32,
+    /// `+0x354`
+    pub vtol_constant_deceleration: f32,
+    /// `+0x358`
+    pub vtol_rotor_damping: f32,
+    /// `+0x35c`
+    pub vtol_magic_angular_acceleration_exponent: f32,
+    /// `+0x360`
+    pub vtol_magic_angular_acceleration_scale: f32,
+    /// `+0x364`
+    pub vtol_magic_angular_acceleration_k: f32,
+    /// `+0x368`
+    pub chopper_rotation_marker: StringId,
+    /// `+0x36c`
+    pub chopper_magic_turning_scale: f32,
+    /// `+0x370`
+    pub chopper_magic_turning_acceleration: f32,
+    /// `+0x374`
+    pub chopper_magic_turning_maximum_velocity: f32,
+    /// `+0x378`
+    pub chopper_magic_turning_exponent: f32,
+    /// `+0x37c`
+    pub chopper_bank_to_slide_ratio: f32,
+    /// `+0x380`
+    pub chopper_bank_slide_exponent: f32,
+    /// `+0x384`
+    pub chopper_bank_to_turn_ratio: f32,
+    /// `+0x388`
+    pub chopper_bank_turn_exponent: f32,
+    /// `+0x38c`
+    pub chopper_bank_fraction: f32,
+    /// `+0x390`
+    pub chopper_bank_rate: f32,
+    /// `+0x394`
+    pub chopper_wheel_acceleration: f32,
+    /// `+0x398`
+    pub chopper_gyroscopic_damping: f32,
+    /// `+0x39c`
+    pub chopper_boost_push: f32,
 }
 
 impl Decode for Vehi {
-    const SIZE: u32 = 0x300;
+    const SIZE: u32 = 0x3a0;
 
     #[allow(unused_variables)]
     fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
-        let b = bytes(r, at, Self::SIZE)?;
+        let b = extended(r, at, 0x300, Self::SIZE)?;
         Ok(Self {
             unit: Unit::decode(r, at + 0x0)?,
             seats: block::<VehiSeats>(r, &b, 0x1c8)?,
@@ -1769,6 +1843,43 @@ impl Decode for Vehi {
             anti_gravity_points: block::<VehiAntiGravityPoints>(r, &b, 0x2e8)?,
             friction_points: block::<VehiFrictionPoints>(r, &b, 0x2f0)?,
             phantom_shapes: block::<VehiPhantomShapes>(r, &b, 0x2f8)?,
+            extension_signature: u32_at(&b, 0x300),
+            h3_behaviours: u32_at(&b, 0x304),
+            vtol_left_lift_marker: StringId(u32_at(&b, 0x308)),
+            vtol_right_lift_marker: StringId(u32_at(&b, 0x30c)),
+            vtol_thrust_marker: StringId(u32_at(&b, 0x310)),
+            vtol_full_lift_angle_up: f32_at(&b, 0x314),
+            vtol_lift_dead_angle_up: f32_at(&b, 0x318),
+            vtol_full_lift_angle_down: f32_at(&b, 0x31c),
+            vtol_lift_dead_angle_down: f32_at(&b, 0x320),
+            vtol_lift_arm_pivot_length: f32_at(&b, 0x324),
+            vtol_lift_angles_acceleration: f32_at(&b, 0x328),
+            vtol_render_lift_angles_acceleration: f32_at(&b, 0x32c),
+            vtol_propeller_rotation_speed: std::array::from_fn(|k| f32_at(&b, 0x330 + 4 * k)),
+            vtol_rise_target_lag: std::array::from_fn(|k| f32_at(&b, 0x338 + 4 * k)),
+            vtol_up_acceleration: std::array::from_fn(|k| f32_at(&b, 0x340 + 4 * k)),
+            vtol_maximum_turn_acceleration: f32_at(&b, 0x348),
+            vtol_turn_acceleration_gain: f32_at(&b, 0x34c),
+            vtol_drag_coefficient: f32_at(&b, 0x350),
+            vtol_constant_deceleration: f32_at(&b, 0x354),
+            vtol_rotor_damping: f32_at(&b, 0x358),
+            vtol_magic_angular_acceleration_exponent: f32_at(&b, 0x35c),
+            vtol_magic_angular_acceleration_scale: f32_at(&b, 0x360),
+            vtol_magic_angular_acceleration_k: f32_at(&b, 0x364),
+            chopper_rotation_marker: StringId(u32_at(&b, 0x368)),
+            chopper_magic_turning_scale: f32_at(&b, 0x36c),
+            chopper_magic_turning_acceleration: f32_at(&b, 0x370),
+            chopper_magic_turning_maximum_velocity: f32_at(&b, 0x374),
+            chopper_magic_turning_exponent: f32_at(&b, 0x378),
+            chopper_bank_to_slide_ratio: f32_at(&b, 0x37c),
+            chopper_bank_slide_exponent: f32_at(&b, 0x380),
+            chopper_bank_to_turn_ratio: f32_at(&b, 0x384),
+            chopper_bank_turn_exponent: f32_at(&b, 0x388),
+            chopper_bank_fraction: f32_at(&b, 0x38c),
+            chopper_bank_rate: f32_at(&b, 0x390),
+            chopper_wheel_acceleration: f32_at(&b, 0x394),
+            chopper_gyroscopic_damping: f32_at(&b, 0x398),
+            chopper_boost_push: f32_at(&b, 0x39c),
         })
     }
 }

@@ -265,6 +265,7 @@ mod base {
             key,
             body: Body::Tree(Tree {
                 region,
+                format: Default::default(),
                 nodes,
                 raws: Vec::new(),
                 losses: Vec::new(),

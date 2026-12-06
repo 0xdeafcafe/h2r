@@ -60,6 +60,11 @@ macro_rules! error_once {
 }
 
 #[macro_export]
+macro_rules! debug_once {
+    ($($arg:tt)+) => { $crate::log_once!(debug, $($arg)+) };
+}
+
+#[macro_export]
 macro_rules! info_once {
     ($($arg:tt)+) => { $crate::log_once!(info, $($arg)+) };
 }

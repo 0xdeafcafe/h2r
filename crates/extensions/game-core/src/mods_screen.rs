@@ -653,11 +653,14 @@ impl Repo {
             g.failed = r.is_err();
             match r {
                 Ok(items) => {
-                    logging::info!(
-                        target: "mods", "{} on the server, {} new",
-                        items.len(),
-                        mods::new_count(&items, g.seen)
-                    );
+                    // Said when the counts change, not on every refresh.
+                    static LAST: std::sync::atomic::AtomicU64 =
+                        std::sync::atomic::AtomicU64::new(u64::MAX);
+                    let (total, new) = (items.len(), mods::new_count(&items, g.seen));
+                    let packed = ((total as u64) << 32) | new as u64;
+                    if LAST.swap(packed, std::sync::atomic::Ordering::Relaxed) != packed {
+                        logging::info!(target: "mods", "{total} on the server, {new} new");
+                    }
                     if g.visiting && matches!(&g.list, List::Loaded(rows) if !rows.is_empty()) {
                         g.next_list = Some(items);
                     } else {

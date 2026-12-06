@@ -110,6 +110,8 @@ review, as a name does: the evidence goes in the line's meaning text.
 | `title=<field>` | a `block` line | The element's field whose value titles each element. It names a field with a value: not a block, data reference, struct, `unknown` or `pad`. |
 | `view=<word>` | a field line | How a rich editor shows the field: `rgb`, `hdr_rgb` (`f32[3]`), `argb` (`f32[4]`), `rgb8`, `argb8`, `xrgb8` (a `u32`) or `function` (a `data` reference). A word on another type, or any other word, fails the parse ([rich-editors.md](../../apps/studio/rich-editors.md)). Needs evidence of the stored form in the meaning text. |
 | `applies=frame\|use\|creation` | a field, `block`, `struct`, `group` line | When a live write shows. Inherited, below. |
+| `beside=<field>` | a field line of a group root | A display group: the field is listed right after the named field of the same element, in Studio's field panel and `h2 object`. Byte order is unchanged. See [Engine extensions](#engine-extensions). |
+| `retail=<size>` | a `group` line | The retail root's size, below the group's: the bytes past it are an engine extension. See [Engine extensions](#engine-extensions). |
 | `runtime=1` | a field line | The game writes the field while it plays. The generated structs of the simulation's typed tag store leave it out ([tag-store.md](../../rewrites/sim-tags/tag-store.md)). Needs evidence of the write in the meaning text. |
 
 ```text
@@ -126,7 +128,7 @@ group test 0x1c title="Test thing" applies=frame
 A `label` and a `title` are single-line text in our own words: not empty,
 no space at either end, no double space, no control character. They use
 the same `\"` and `\\` escapes as `doc=`. A group or struct line takes
-only `title=` and `applies=`. `label` is refused on `unknown`, `pad` and
+only `title=` and `applies=`; a group line also takes `retail=`. `label` is refused on `unknown`, `pad` and
 embedded `struct` lines; `unit` and `axes` on any other type; `title` on
 a field line that is not a `block`.
 
@@ -164,6 +166,56 @@ at `0x1c8`, before the seat block: the schema infers its element as
 `0xb4` in `bipd` and `0xb0` in `vehi`. One of the two is an inference
 artefact (objects.md has `0xb0` from the layout). A shared struct can't
 hold both, so each group has its own copy from `0x1c8`.
+
+## Engine extensions
+
+A group can carry fields retail Halo 2 has no room for, in an area
+appended past every retail byte of its root. The fields are Halo 3's, so
+only a tag in Halo 3's format has the area (its format marker,
+[source-formats.md](source-formats.md); `defs::EXTENSION_FORMAT`).
+The `group` line names the retail size with `retail=`, and the first
+extension field is the signature word:
+
+```text
+group vehi 0x3a0 retail=0x300
+  ...
+  0x2f8 block phantom_shapes 0x2a0 align 16
+  0x300 u32 extension_signature -- D engine extension: ...
+  0x304 flags32 h3_behaviours bits=vtol|chopper beside=vehicle_type
+  0x338 f32[2] vtol_rise_target_lag beside=maximum_forward_speed
+```
+
+| Rule | Where |
+|---|---|
+| `retail=` is below the group's size, no field crosses it, and the area opens with `<retail> u32 extension_signature` | `defs::check_extension` |
+| The signature word is written as `h2ex` (`defs::EXTENSION_SIGNATURE`, little-endian), for a person reading the bytes; no reader tests it | `defs.rs` |
+| A Halo 3 tag always has the whole root, the extension at its defaults when it uses none (`defs::encode_as` with `TagFormat::Halo3`) | `defs::encode_as` |
+| A Halo 2 or Halo 1 tag has the retail root; a record of one that sets an extension field is an error naming it (`defs::encode` writes Halo 2's) | `defs::encode_as` |
+| A root of the retail size decodes as the retail part, the extension's fields at their defaults | `defs::decode`, `defs::from_built` |
+| `to_built` has no format: it writes the retail root, or the whole root with the signature when the record uses the extension | `defs::to_built` |
+| The schema check and the registry merge use the retail part (`StructDef::retail_part`) | `defs::agree`, `registry::merge` |
+| A reader goes by the format marker before it trusts a byte past `retail`: past a retail root lies whatever follows it | `StructDef::extension_present(format, root)`; `sim_tags::read::extended`; `h3_extension::Extension::read` |
+| A Halo 3 store refuses a tag of a group with an extension whose root is shorter than the group's | `h1store::Store::put` |
+
+The groups with an extension: `vehi` ([objects.md](objects.md),
+"Engine extension: vehi").
+
+### Display groups
+
+`beside=<field>` lists a field right after another field of the same
+element. An extension field sits at the end of the root in bytes but
+reads beside the retail fields it belongs with: `vtol_drag_coefficient`
+after `air_drag_deceleration`, the Chopper's lean after
+`anti_gravity_points`. Several fields beside one field keep their byte
+order. The parser refuses a name that is not a field of the element,
+the field itself, and a target that is itself `beside` another field.
+
+`StructDef::display_order` gives the order over a definition's fields,
+and `registry::display_order(layout, def, extension)` over a layout's
+top-level fields. With `extension` false it leaves the extension out,
+as for a retail tag. Studio's field panel (`fields::row::rows`) lists a
+tag root in that order, and `h2 object --entry <image entry>` prints a
+Halo 3 tag's extension with the field each one sits beside.
 
 ## The API
 
@@ -390,6 +442,7 @@ file in the meaning text:
 - `matg`:
   - aim-assist slowdown and follow ([aim-assist.md](../../extensions/game/aim-assist.md));
   - grenades and player representations (`h1convert::globals`);
+  - the global materials block `+0x150` (`0xb4` each; name, parent, armor names, physics, sweeteners at the offsets `h1convert::materials::sheet` names), which a Halo 3 build extends with Halo 3's materials ([h3/geometry.md](../../tools/h3/geometry.md#global-materials));
   - the UI globals references ([ui.md](ui.md));
   - start levels and level select (`content::campaign_list`);
   - the locale descriptors ([localisation.md](localization.md)).

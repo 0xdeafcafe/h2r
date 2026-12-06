@@ -143,6 +143,10 @@ host (`native_objects::sky_after_fog`, `Host::sky_draws_after_fog`) and
 draws such a sky after `native_fog_quad::draw_view`. The fog has already
 covered the clear behind it, and the dome's opaque picture replaces it.
 
+A Halo 3 level whose content authors no fog has no Halo 2 fog to draw:
+its surfaces and object parts carry their materials' Halo 3 atmosphere
+in their own pass ([materials.md](../tools/h3/materials.md#the-atmosphere)).
+
 Blood Gulch's fog is peach (`1, 0.9, 0.77`), density 0.4, 3 to 100
 units. Under it the dome's blue `(70, 92, 185)` drew as lavender
 `(144, 147, 189)`. Drawn after the fog, it stays blue.

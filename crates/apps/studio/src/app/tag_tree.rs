@@ -382,6 +382,7 @@ mod tests {
             access: Access::Edit,
             bsp: None,
             elsewhere: None,
+            format: tags::repo::TagFormat::Halo2,
         }
     }
 

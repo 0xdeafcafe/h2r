@@ -379,9 +379,8 @@ Not established without a run:
 **Checklist for a game run** (`h2 play --live-server URL` with an account
 made on that server's web dashboard and none on this machine):
 
-1. `h2 play` prints `... needs a code from Account on URL/dash; the game
-   asks for it when you sign in to Xbox Live` and starts without a terminal
-   prompt.
+1. `h2 play` prints `live: <tag> on <host> needs a code from URL/dash (the
+   game asks when you sign in)` and starts without a terminal prompt.
 2. Xbox Live on the main menu lists the gamertag; pick it. Stderr:
    `live: <tag> needs a code to sign in on <url>; asking in game`, then
    `signin prompt: opening for controller 0 (window kind 5)`.

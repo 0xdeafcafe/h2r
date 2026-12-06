@@ -13,7 +13,7 @@ use content::texture_pack::Curve;
 use map::TagId;
 use native_render::gpu::Image;
 use native_render::h3::reference::{self, Pixel, PixelAlbedo, PixelLayer, PixelSelfIllum};
-use native_render::h3::world::{Camera, H3Look, H3World, mean_texel};
+use native_render::h3::world::{Camera, H3Look, H3World, LevelFog, mean_texel};
 use tags::h3_shader::{Albedo, Family, Halo3Shader, Layer, SelfIllum};
 
 #[test]
@@ -85,6 +85,12 @@ fn draw_at(shader: Halo3Shader, bundle: Option<&Bundle>, maps: &Maps, exposure: 
 
 /// [`draw_at`] with every vertex's lightmap coordinates `lightmap_uv`.
 fn draw_with(shader: Halo3Shader, bundle: Option<&Bundle>, maps: &Maps, exposure: f32, lightmap_uv: [f32; 2]) -> Option<[u8; 4]> {
+    draw_in(shader, bundle, maps, exposure, lightmap_uv, LevelFog::Halo2)
+}
+
+/// [`draw_with`] on a level whose fog is `fog`. The triangle lies in the
+/// plane `z = 0` around the origin, the eye at the origin.
+fn draw_in(shader: Halo3Shader, bundle: Option<&Bundle>, maps: &Maps, exposure: f32, lightmap_uv: [f32; 2], fog: LevelFog) -> Option<[u8; 4]> {
     use native_render::program::{VIEW_CONSTANTS, ViewInputs};
     use native_render::world::{Batch, World, WorldVertex};
     let Ok(ctx) = gfx::GfxContext::headless() else {
@@ -104,7 +110,7 @@ fn draw_with(shader: Halo3Shader, bundle: Option<&Bundle>, maps: &Maps, exposure
     let world = World { batches: vec![Batch { material: 3, lightmap: None, first_draw: 0, draw_count: 1 }], ..Default::default() };
     let looks = HashMap::from([(3, H3Look { tag: TagId(1), shader })]);
     let mut images = |key: u64| maps.get(&key).map(|&(c, curve)| (Image::solid(c), curve));
-    let mut h3 = H3World::new(&ctx.device, &ctx.queue, &world, looks, &mut images, bundle, Camera::at(exposure)).expect("a batch of the look");
+    let mut h3 = H3World::new(&ctx.device, &ctx.queue, &world, looks, &mut images, bundle, Camera::at(exposure), fog).expect("a batch of the look");
     let (color_format, depth_format) = (wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureFormat::Depth32Float);
     assert!(h3.pipelines(&ctx.device, color_format, depth_format, &wgpu::StencilState::default()));
     let half = SIZE as f32 / 2.0;
@@ -267,6 +273,51 @@ fn h3_world_a_lit_part_draws_the_reference() {
         let Some(got) = draw(shader.clone(), Some(&b), &m) else { return };
         close(got, expected(&shader, sample(&SH), &m), if bump { "bumped" } else { "flat" });
     }
+}
+
+/// A surface under an atmosphere whose path is clamped to its thickness
+/// (bias and thickness 1000, every vertex at the eye's height, the sun
+/// overhead): extinction and inscatter are the same at every vertex.
+fn flat_haze() -> tags::h3_shader::Atmosphere {
+    [
+        [0.0, 0.0, 1.0, 1000.0],
+        [0.2, 0.3, 0.4, 1000.0],
+        [0.001, 0.0005, 0.0002, 1.1],
+        [0.0005, 0.0005, 0.0005, 0.0],
+        [0.5, 0.5, 0.5, 10.0],
+        [0.25, 0.25, 0.25, 100.0],
+        [0.2; 4],
+    ]
+}
+
+/// On a level that takes Halo 3's atmosphere, a black surface draws its
+/// inscatter (`h3::reference::atmosphere`) exposed and to the screen; on
+/// one that takes Halo 2's authored fog it draws black, as does a
+/// material with no atmosphere.
+#[test]
+fn h3_world_a_surface_takes_its_material_s_atmosphere_on_a_halo_3_fogged_level() {
+    let m = maps([Curve::Gamma2; 2]);
+    let b = bundle(&[SH], 1);
+    let shader = Halo3Shader {
+        page: Some(0),
+        albedo_color: [0.0, 0.0, 0.0, 1.0],
+        layers: vec![standard(false, 1.0, KEYS.map(Some))],
+        atmosphere: Some(flat_haze()),
+        ..Default::default()
+    };
+    let Some(got) = draw_in(shader.clone(), Some(&b), &m, 1.0, [0.5, 0.5], LevelFog::Halo3) else { return };
+    let (extinction, inscatter) = reference::atmosphere(&flat_haze(), [0.5, 0.5, 0.0], [0.0; 3]);
+    // tau (1.5, 1, 0.7) over the 1000 units: 2^-tau.
+    for (e, want) in extinction.iter().zip([0.353_553, 0.5, 0.615_572]) {
+        assert!((e - want).abs() < 1e-5, "{extinction:?}");
+    }
+    let want = inscatter.map(|v| (reference::to_screen(v).clamp(0.0, 1.0) * 255.0).round() as u8);
+    assert!(want.iter().all(|&v| v > 60), "a visible haze: {want:?}");
+    close(got, want, "halo 3 atmosphere");
+    let Some(halo2) = draw_in(shader.clone(), Some(&b), &m, 1.0, [0.5, 0.5], LevelFog::Halo2) else { return };
+    close(halo2, [0; 3], "halo 2's fog: none in the pass");
+    let Some(none) = draw_in(Halo3Shader { atmosphere: None, ..shader }, Some(&b), &m, 1.0, [0.5, 0.5], LevelFog::Halo3) else { return };
+    close(none, [0; 3], "no atmosphere");
 }
 
 #[test]
@@ -519,8 +570,15 @@ fn h3_world_the_uniform_block_carries_the_material() {
     let t = batch_uniform(&times, true, curves, [false; 4]);
     assert_eq!((t[70], t[71]), (2.0, 0.25));
     // The change colours: white, alpha 1, past the block's other fields.
-    assert_eq!(native_render::h3::world::BATCH_FLOATS, 128);
-    assert_eq!(&u[native_render::h3::world::CHANGE_COLOURS..], &[1.0; 16][..]);
+    use native_render::h3::world::{ATMOSPHERE, BATCH_FLOATS, CHANGE_COLOURS, DECAL};
+    assert_eq!(BATCH_FLOATS, 160);
+    assert_eq!(&u[CHANGE_COLOURS..CHANGE_COLOURS + 16], &[1.0; 16][..]);
+    assert_eq!((DECAL, ATMOSPHERE), (128, 132), "the decal, then the atmosphere");
+    // No atmosphere until a level's is put: c234.w -1, the vertex stage's
+    // skip (`setp_ge`), every other lane 0.
+    let off: Vec<f32> = tags::h3_shader::ATMOSPHERE_OFF.iter().flatten().copied().collect();
+    assert_eq!(&u[ATMOSPHERE..], &off[..]);
+    assert_eq!(u[ATMOSPHERE + 7], -1.0);
     // The albedo option: its colours, the option and the alpha test.
     let mask = Halo3Shader {
         albedo: Albedo::ColorMask,
@@ -764,7 +822,7 @@ fn h3_world_a_culled_game_view_draws_the_halo3_batch() {
     let world = b.finish();
     let mut set = ProgramSet::new(&ctx.device, &ctx.queue, &world, HashMap::new(), &mut |_| None, &mut |_| None);
     let mut images = |key: u64| m.get(&key).map(|&(c, curve)| (Image::solid(c), curve));
-    set.install_h3(&ctx.device, &ctx.queue, &world, HashMap::from([(3, H3Look { tag: TagId(1), shader })]), &mut images, None);
+    set.install_h3(&ctx.device, &ctx.queue, &world, HashMap::from([(3, H3Look { tag: TagId(1), shader })]), &mut images, None, LevelFog::Halo2);
     let mut gpu = GpuWorld::with_programs(&ctx.device, &ctx.queue, world, set);
     let half = SIZE as f32 / 2.0;
     let mut constants = [[0.0; 4]; VIEW_CONSTANTS];

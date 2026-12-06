@@ -335,6 +335,103 @@ pub fn copy_cues(hudg: &mut Tree, sheet: &Tree, has: &mut Has<'_>, out: &mut Cop
     prune(hudg);
 }
 
+/// The string ID field at `at` of `node`.
+fn string_at(node: &Node, at: usize) -> Option<String> {
+    node.fields.iter().find_map(|(o, v)| match v {
+        Value::String(s) if *o as usize == at => Some(s.clone()),
+        _ => None,
+    })
+}
+
+/// The field at `at` of `node`.
+fn field_at(node: &Node, at: usize) -> Option<Value> {
+    node.fields.iter().find(|(o, _)| *o as usize == at).map(|(_, v)| v.clone())
+}
+
+/// Appends a global materials sheet's elements (`h1convert::materials::sheet`;
+/// docs/tools/h3/geometry.md, "Global materials") to the globals' materials
+/// block (`matg +0x150`, `0xb4` each). Sheet element `k` becomes element
+/// `N + k`, `N` the globals' count, which the element's recorded index
+/// must be: the index the Halo 3 level's collision, models and vehicles
+/// name. Each new element is a copy of the globals' element its alias
+/// names, under the sheet's name; with `port`, the sheet's parent, armor
+/// names, friction, restitution, density, sweeteners and inheritance flags
+/// replace the copy's (Halo 3's own values). The extension stays in the
+/// sheet: the engine strides the block by `0xb4`. Returns how many were
+/// appended.
+pub fn append_materials(matg: &mut Tree, sheet: &Tree, port: bool) -> Result<usize, String> {
+    use h1convert::materials::{GLOBAL_MATERIAL_SIZE as SIZE, GLOBAL_MATERIALS, sheet as x};
+    let at = GLOBAL_MATERIALS as u32;
+    let Some(sn) = child(sheet, 0, at) else {
+        return Ok(0);
+    };
+    let src = &sheet.nodes[sn];
+    if src.size as usize != x::ELEMENT {
+        return Err(format!("the materials sheet's elements are {:#x} bytes, not {:#x}", src.size, x::ELEMENT));
+    }
+    let Some(m) = child(matg, 0, at) else {
+        return Err("the globals have no materials block".into());
+    };
+    let mut node = matg.nodes[m].clone();
+    if node.size as usize != SIZE {
+        return Err(format!("the globals' materials are {:#x} bytes each, not {SIZE:#x}", node.size));
+    }
+    let n = node.count as usize;
+    let names: Vec<Option<String>> = (0..n).map(|i| string_at(&node, i * SIZE + x::NAME)).collect();
+    for k in 0..src.count as usize {
+        let e = k * x::ELEMENT;
+        let name = string_at(src, e + x::NAME).unwrap_or_default();
+        let index = i16::from_le_bytes([src.bytes[e + x::INDEX], src.bytes[e + x::INDEX + 1]]);
+        if index < 0 || index as usize != n + k {
+            return Err(format!(
+                "materials sheet element {k} ({name}) is for element {index}, and the globals have {n} materials before the sheet"
+            ));
+        }
+        let alias = string_at(src, e + x::ALIAS).ok_or_else(|| format!("materials sheet element {k} ({name}) names no alias"))?;
+        let from = names
+            .iter()
+            .position(|g| g.as_deref() == Some(alias.as_str()))
+            .ok_or_else(|| format!("{name}: its alias {alias} is not one of the globals' materials"))?;
+        let (lo, hi) = (from * SIZE, (from + 1) * SIZE);
+        let mut bytes = node.bytes[lo..hi].to_vec();
+        let mut fields: Vec<(u32, Value)> = node
+            .fields
+            .iter()
+            .filter(|(o, _)| (lo..hi).contains(&(*o as usize)))
+            .map(|(o, v)| (*o - lo as u32, v.clone()))
+            .collect();
+        let set_field = |fields: &mut Vec<(u32, Value)>, off: usize, v: Option<Value>| {
+            fields.retain(|(o, _)| *o as usize != off);
+            if let Some(v) = v {
+                fields.push((off as u32, v));
+            }
+        };
+        set_field(&mut fields, x::NAME, (!name.is_empty()).then(|| Value::String(name.clone())));
+        if port {
+            for off in [x::PARENT_NAME, x::GENERAL_ARMOR, x::SPECIFIC_ARMOR] {
+                bytes[off..off + 4].fill(0);
+                set_field(&mut fields, off, field_at(src, e + off));
+            }
+            bytes[x::FRICTION..x::DENSITY + 4].copy_from_slice(&src.bytes[e + x::FRICTION..e + x::DENSITY + 4]);
+            for i in 0..x::SWEETENER_COUNT {
+                let o = x::SWEETENERS + 8 * i;
+                bytes[o..o + 8].copy_from_slice(&src.bytes[e + o..e + o + 8]);
+                set_field(&mut fields, o + 4, field_at(src, e + o + 4));
+            }
+            bytes[x::INHERITANCE..x::INHERITANCE + 4].copy_from_slice(&src.bytes[e + x::INHERITANCE..e + x::INHERITANCE + 4]);
+        }
+        fields.sort_by_key(|(o, _)| *o);
+        let base = (n + k) * SIZE;
+        node.bytes.extend_from_slice(&bytes);
+        node.fields.extend(fields.into_iter().map(|(o, v)| (o + base as u32, v)));
+        node.count += 1;
+    }
+    let appended = node.count as usize - n;
+    set_child(matg, 0, at, node);
+    prune(matg);
+    Ok(appended)
+}
+
 #[cfg(test)]
 #[path = "sandbox_globals_tests.rs"]
 mod tests;

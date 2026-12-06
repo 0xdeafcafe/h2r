@@ -184,7 +184,11 @@ impl<F: ?Sized> Link<F> {
             && !self.seen.load(Ordering::Relaxed)
             && !self.seen.swap(true, Ordering::Relaxed)
         {
-            eprintln!("feature: {name} active");
+            // The first use of each hook: a line per feature under
+            // `H2_FEATURE_PLAN=1`, nothing at the default level.
+            if crate::plan_verbose() {
+                eprintln!("feature: {name} active");
+            }
         }
     }
 }

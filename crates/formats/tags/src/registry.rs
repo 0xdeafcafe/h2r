@@ -241,6 +241,42 @@ impl Coverage {
     }
 }
 
+/// The fields of `layout` (the element `def` defines) in display order:
+/// byte order, with each top-level field whose definition says
+/// `beside=<field>` moved right after that field ([`StructDef::display_order`]).
+/// With `extension` false, the fields of `def`'s engine extension area
+/// ([`StructDef::retail`]) are left out: the tag has none. Indices into
+/// `layout.fields`. Without a definition, every field in byte order.
+pub fn display_order(layout: &Layout, def: Option<&StructDef>, extension: bool) -> Vec<usize> {
+    let cut = def.and_then(|d| d.retail).filter(|_| !extension);
+    let shown = |f: &Field| cut.is_none_or(|r| f.offset < r);
+    let beside = |f: &Field| -> Option<&str> {
+        if !f.section.is_empty() {
+            return None;
+        }
+        def?.field(&f.name)?.beside.as_deref()
+    };
+    let mut out = Vec::with_capacity(layout.fields.len());
+    for (i, f) in layout.fields.iter().enumerate() {
+        if !shown(f) || beside(f).is_some() {
+            continue;
+        }
+        out.push(i);
+        if !f.section.is_empty() {
+            continue;
+        }
+        out.extend(
+            layout
+                .fields
+                .iter()
+                .enumerate()
+                .filter(|(_, g)| shown(g) && beside(g) == Some(f.name.as_str()))
+                .map(|(j, _)| j),
+        );
+    }
+    out
+}
+
 impl Layout {
     /// Flatten one text definition without supplying a pointer schema.
     pub fn from_definition(definition: &StructDef) -> Self {
@@ -490,8 +526,13 @@ fn merge(
     inherit: Option<&'static str>,
     conflicts: &mut Vec<String>,
 ) -> Layout {
-    let def = def.filter(|d| schema.is_none_or(|s| s.size == d.size));
-    let size = schema.map(|s| s.size).or(def.map(|d| d.size)).unwrap_or(0);
+    // A definition with an engine extension agrees with the schema on its
+    // retail part, and its layout reaches past it to the extension's end.
+    let def = def.filter(|d| schema.is_none_or(|s| s.size == d.retail.unwrap_or(d.size)));
+    let size = match def {
+        Some(d) if d.retail.is_some() => d.size,
+        _ => schema.map(|s| s.size).or(def.map(|d| d.size)).unwrap_or(0),
+    };
     let align = schema
         .map(|s| s.align)
         .or(def.map(|d| d.align))
