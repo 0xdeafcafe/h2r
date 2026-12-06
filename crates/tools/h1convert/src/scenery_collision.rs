@@ -581,7 +581,7 @@ impl Gather<'_> {
         if h.ref_count == 0 {
             return Ok(());
         }
-        let first = usize::from(h.first_ref);
+        let first = h.first_ref as usize;
         let refs = self
             .level
             .refs
@@ -776,13 +776,13 @@ pub(crate) fn merge_materials(
                 flags: src.flags,
                 ref_count: src.ref_count,
                 first_ref: if src.ref_count == 0 {
-                    u16::MAX
+                    0xffff
                 } else {
-                    shift(src.first_ref, base.refs)
+                    (src.first_ref as usize + base.refs) as u32
                 },
             }
         } else {
-            let first = usize::from(src.first_ref);
+            let first = src.first_ref as usize;
             let own = if src.ref_count == 0 {
                 &[][..]
             } else {
@@ -815,7 +815,7 @@ pub(crate) fn merge_materials(
             Leaf {
                 flags: src.flags | gather.host_flags[j],
                 ref_count: count,
-                first_ref: at as u16,
+                first_ref: at as u32,
             }
         };
         out.leaves.push(leaf);

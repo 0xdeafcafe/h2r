@@ -3743,6 +3743,9 @@ impl ProgramSet {
         bundle: Option<&content::lightmap_bundle::Bundle>,
     ) {
         self.h3 = crate::h3::world::H3World::new(device, queue, world, looks, map_image, bundle, crate::h3::world::Camera::of(bundle));
+        if let Some(h) = &mut self.h3 {
+            h.drive(bundle);
+        }
     }
 
     /// Whether `material` draws as a family look (Halo 1's or Halo 3's),
@@ -4458,8 +4461,9 @@ impl ProgramSet {
             uploads.write(&buffer, offset, &bytes);
         }
         if let Some(h) = &self.h3 {
-            let (buffer, offset, bytes) = h.frame_write(view);
-            uploads.write(&buffer, offset, &bytes);
+            for (buffer, offset, bytes) in h.frame_write(view) {
+                uploads.write(&buffer, offset, &bytes);
+            }
         }
         let bytes = view_bytes(view);
         for (buffer, offset, block) in self.stipple_writes(view, selection, &bytes[VIEW_PREFIX + 32..]) {
@@ -4508,7 +4512,7 @@ impl ProgramSet {
         let (viewport, pixel) = rest.split_at(32);
         let mut writes = self.sampled_writes(view, selection);
         writes.extend(self.h1.as_ref().map(|h| h.frame_write(view)));
-        writes.extend(self.h3.as_ref().map(|h| h.frame_write(view)));
+        writes.extend(self.h3.iter().flat_map(|h| h.frame_write(view)));
         writes.extend(self.stipple_writes(view, selection, pixel));
         for material in selection.materials.keys() {
             if selection.constants.contains_key(material) || self.materials[material].program.needs_texaccum() {

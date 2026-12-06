@@ -106,7 +106,7 @@ fn run_port<'m>(oracle: &mut Oracle<'_>, c: &CpuAbi, m: &Ram<'m>, case: &str) ->
 fn compare(oracle: &mut Oracle<'_>, c: &CpuAbi, m: &Ram<'_>, case: &str) {
     let (gc, gm) = run_guest(oracle, c, m, case);
     let (got, nm) = run_port(oracle, c, m, case);
-    assert_eq!(got, gc, "{case}: CPU");
+    assert_eq!(unrecorded(got), unrecorded(gc), "{case}: CPU");
     for p in nm.touched(&gm, c.esp, (0, 0)) {
         assert_eq!(nm.get(p), gm.get(p), "{case}: byte at {p:#x}");
     }

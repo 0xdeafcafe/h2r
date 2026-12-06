@@ -236,6 +236,11 @@ pub struct Manifest {
     /// drawn under; `None` for Halo 2's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exposure: Option<Exposure>,
+    /// The weight map retail's luminance measure reads (`exposure_downsample`'s
+    /// `weight_sampler`), for a [`Basis::Halo3`] level; `None` for Halo 2's
+    /// and an import before it was carried.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exposure_weights: Option<ExposureWeights>,
 }
 
 /// A Halo 3 level's camera exposure: the exposure fields of the
@@ -256,6 +261,39 @@ pub struct Exposure {
     /// written before they were carried (`g_alt_exposure.x` is then 1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alt: Option<AltExposure>,
+    /// How the stops move toward the target each frame; `None` in a
+    /// bundle written before they were carried.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feedback: Option<Feedback>,
+}
+
+/// The `cfxs` fields of the luminance feedback's law (docs/tools/h3/materials.md,
+/// "Exposure"): default.xex 0x8216b4b8 moves the stops a fraction of the
+/// way to the target each frame, and 0x82185b38 measures the frame.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Feedback {
+    /// `cfxs + 0xc`: the largest fraction of the way the stops move in a
+    /// frame.
+    pub rate: f32,
+    /// `cfxs + 0x1c`, in seconds: the stops move only past every target
+    /// of this window.
+    pub window: f32,
+    /// `cfxs + 0x24` (its own setting, flags at `+0x20`): the measure's
+    /// blend of the log of the mean luminance into the mean log
+    /// luminance (`exposure_downsample`'s `scale`).
+    pub blend: f32,
+}
+
+/// The weight map of retail's luminance measure: `rasterizer_globals`'
+/// default bitmap 7, `auto_exposure_weight` (default.xex 0x82185ff0),
+/// `width` by `height` bytes of its `y8` level 0, rows top first.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExposureWeights {
+    pub width: u32,
+    pub height: u32,
+    pub texels: Vec<u8>,
 }
 
 /// The `cfxs` fields `g_alt_exposure` follows (docs/tools/h3/materials.md,
@@ -300,6 +338,7 @@ impl Manifest {
             charts: Vec::new(),
             layers: Vec::new(),
             exposure: None,
+            exposure_weights: None,
         }
     }
 }

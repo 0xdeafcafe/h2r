@@ -59,7 +59,7 @@ fn compare<'a>(
     let (mut gc, mut gm) = (ir_cpu(c), m.clone());
     oracle.run(&mut gc, &mut gm, entry);
     let (got, nm) = drive(oracle, entry, sites, run, c, m, case);
-    assert_eq!(got, gc, "{case}: CPU");
+    assert_eq!(unrecorded(got), unrecorded(gc), "{case}: CPU");
     for p in nm.touched(&gm, c.esp, (0, 0)) {
         assert_eq!(nm.get(p), gm.get(p), "{case}: byte at {p:#x}");
     }
@@ -87,7 +87,7 @@ fn weapon_selection_leaves_match_the_guest() {
                 let mut m = fresh(image);
                 m.word(0x004e_6948, GLOBALS);
                 m.word(GLOBALS + 8, mode);
-                let mut rng = Rng(0x51 + u64::from(mode * 16 + selected));
+                let mut rng = Rng(0x51 + u64::from(mode) * 16 + u64::from(selected));
                 for index in [false, true] {
                     let entry = if index {
                         points::WEAPON_SELECTION_INDEX.base
@@ -162,9 +162,9 @@ fn weapon_slot_update_without_a_status_matches_the_guest() {
             m.word(STACK + 12, n % 2);
             m.word(0x004e_9bc8, SLOT_BLOCKS);
             // The slot state: held word -1 or a word the status names.
-            let slot = SLOT_BLOCKS + block.wrapping_mul(0x20cc) + (n % 2) * 0x1010 + 0xc;
-            m.word(slot + 0x1008, [u32::MAX, 3][((n / 6) % 2) as usize]);
-            m.store(slot + 0x100c, &[0xff, 0xff]);
+            let slot = SLOT_BLOCKS.wrapping_add(block.wrapping_mul(0x20cc)).wrapping_add((n % 2) * 0x1010 + 0xc);
+            m.word(slot.wrapping_add(0x1008), [u32::MAX, 3][((n / 6) % 2) as usize]);
+            m.store(slot.wrapping_add(0x100c), &[0xff, 0xff]);
             let mut c = float_cpu(&mut rng, points::WEAPON_SLOT_UPDATE.base);
             // A kind past 0x28 has no status.
             c.ebx = 0x30 + (n % 5) * 0x10;
@@ -440,7 +440,7 @@ fn compare_relaxed<'a>(
         }
     }
     got.x87.status = (got.x87.status & STATUS_KEPT as u16) | (gc.x87.status & !(STATUS_KEPT as u16));
-    assert_eq!(got, gc, "{case}: CPU");
+    assert_eq!(unrecorded(got), unrecorded(gc), "{case}: CPU");
     for p in nm.touched(&gm, c.esp, (0, 0)) {
         assert_eq!(nm.get(p), gm.get(p), "{case}: byte at {p:#x}");
     }

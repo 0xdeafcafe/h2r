@@ -491,14 +491,21 @@ fn a_leaf_halo_2_cannot_hold_is_an_error() {
     let mut b = floor_blocks(0);
     b[2] = vec![0, 0, 1, 0, 0, 0, 0, 0]; // 256 references
     assert!(collision::decode(&b, |m| Ok(m as u16)).is_err());
-    b[2] = vec![0, 0, 0, 1, 0, 1, 0, 0]; // first reference 0x10000
+    // A first reference past 16 bits fits (its bits 16 to 22 go in the
+    // flags byte); from 2^23 on it does not.
+    b[2] = vec![1, 0, 0, 1, 0, 0x7f, 0x12, 0x34];
+    let leaf = collision::decode(&b, |m| Ok(m as u16)).unwrap().leaves[0];
+    assert_eq!((leaf.flags, leaf.ref_count, leaf.first_ref), (1, 1, 0x7f_1234));
+    b[2] = vec![0, 0, 0, 1, 0, 0x80, 0, 0];
     assert!(collision::decode(&b, |m| Ok(m as u16)).is_err());
-    // The flags are the first byte; the second is always zero.
+    // The flags are the first byte, bit 0 only; the second is always zero.
     b[2] = vec![1, 0, 0, 1, 0, 0, 0, 0];
     assert_eq!(
         collision::decode(&b, |m| Ok(m as u16)).unwrap().leaves[0].flags,
         1
     );
+    b[2] = vec![2, 0, 0, 1, 0, 0, 0, 0];
+    assert!(collision::decode(&b, |m| Ok(m as u16)).is_err());
     b[2] = vec![0, 1, 0, 1, 0, 0, 0, 0];
     assert!(collision::decode(&b, |m| Ok(m as u16)).is_err());
     // An empty leaf's first reference -1 is Halo 2's 0xffff; with references

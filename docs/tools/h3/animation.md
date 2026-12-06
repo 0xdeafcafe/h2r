@@ -17,7 +17,7 @@ flowchart LR
   zone[zone resource groups] --> aread
   aread --> graph[Graph: nodes, screens, records, clips, modes]
   graph --> conv[animation::convert]
-  conv --> jout[H2 jmad + one raw resource]
+  conv --> jout[H2 jmad + its raw resources]
   mout --> store[character_step: store under halo3]
   jout --> store
 ```
@@ -69,14 +69,22 @@ Between keys a rotation is the raw quaternions weighted by distance and normalis
 |---|---|
 | skeleton node: name, sibling, child, parent, model flags (`+0xa` `u8`), joint flags (`+0xb`), base vector, range | node `0x20`: `+0xa` flags `u16`, `+0xc` joint flags, `+0x10` base vector, `+0x1c` range |
 | blend screen `0x1c` | blend screen `0x1c`, same fields little-endian |
-| animation `0x88`: name, weight, loop frame, playback flags, blend screen, node count, frames, type, frame info, node list checksum, parent and next animation, frame events | record `0x6c`: `+0` name, `+4` checksum, `+0x10` type, `+0x11` frame info, `+0x12` screen (`0xff` none), `+0x13` nodes, `+0x14` frames, `+0x16` `0x10` (in the resource), `+0x18` playback, `+0x1c` weight, `+0x28` offset, `+0x2e` loop frame, `+0x30` parent, `+0x32` next, `+0x3c` sizes, `+0x4c` frame events |
+| animation `0x88`: name, weight, loop frame, playback flags, blend screen, node count, frames, type, frame info, node list checksum, parent and next animation, frame events | record `0x6c`: `+0` name, `+4` checksum, `+0x10` type, `+0x11` frame info, `+0x12` screen (`0xff` none), `+0x13` nodes, `+0x14` frames, `+0x16` `0x10` (in the resource), `+0x18` playback, `+0x1c` weight, `+0x24` resource, `+0x28` offset, `+0x2e` loop frame, `+0x30` parent, `+0x32` next, `+0x3c` sizes, `+0x4c` frame events |
 | mode `0x28`: label, classes, mode IK | mode `0x14`: `+4` classes, `+0xc` IK |
 | class `0x1c`: label, types, weapon IK | class `0x14`: `+4` types, `+0xc` IK |
 | type `0x34`: actions, overlays, death and damage, transitions | type `0x34`: `+4` actions, `+0xc` overlays, `+0x14` damage (`0xc`), `+0x1c` transitions (`0x14`) |
 | weapon list `(name, class)` | `+0x54` pairs |
 | left and right arm node words | `+0x5c` left arm mask, `+0x7c` the rest |
 
-Each level of the mode tree is sorted by string ID, as Halo 2 searches it. Every animation's blob starts 16-aligned in one raw resource padded to `0x200`.
+Each level of the mode tree is sorted by string ID, as Halo 2 searches it.
+
+#### Resources
+
+The blobs are packed in order into raw resources of at most `animation::RESOURCE_TARGET` (`0x8000`) bytes, each blob 16-aligned, each resource placed at a `0x200` boundary; a blob larger than that has a resource of its own. A record names its resource (`+0x24`) and offset (`+0x28`); the graph's resource block (`+0xac`, `0x14` each) holds per resource the graph's datum, its length and its raw pointer. This is retail's packing (V: the elite graph's 101 resources, the largest `0x7ff0`; masterchief's 64, the largest `0x9cd8`).
+
+The guest loads a whole resource into its animation cache to play any animation in it (E `0x1237e0`). `0x123230` sizes the cache 4 MiB for a campaign or multiplayer map and 3 MiB for the others. A resource the cache cannot hold is not allocated (`0x1234a0` gives none after three flushes) and the load reads it to an address made from that none: the job worker's `ReadFile` (`0x1a0ec6`) writes to unmapped memory and the game stops right after the map loads. The Spartan's 694 animations in one resource were `0x4075d0` bytes and did that on Guardian under the `halo3` sandbox. A blob over `animation::ANIMATION_CACHE_MIN` (3 MiB) is refused.
+
+Test: `a_large_graph_is_split_into_resources_the_animation_cache_holds` (invented clips).
 
 ### The Spartan
 
@@ -106,7 +114,7 @@ The physics model is the Halo 1 import's biped recipe on the converted collision
 
 Named losses (`Graph::losses`, counted): sound and effect references and events, dialogue events, object-space parent nodes, foot tracking, foot markers and mode foot defaults, Halo 3's frame event type 11 (`left_back_foot`), playback bit 7 (`force_weapon_ik_on`), node `z_position`, inherited graphs, vehicle suspension, object overlays, additional node data.
 
-Refused: a codec past 8, uncompressed or pill data, a member whose frame or node count differs from its record, a blob shorter than its sizes, a read past a stream, a rotation of length 0, a static stream of `0x8000` bytes or more.
+Refused: a codec past 8, uncompressed or pill data, an animation whose blob is over 3 MiB (the smallest animation cache), a member whose frame or node count differs from its record, a blob shorter than its sizes, a read past a stream, a rotation of length 0, a static stream of `0x8000` bytes or more.
 
 Not carried: Halo 3's `bipd` and `unit` fields (Halo 2's player's stand in), Halo 3's `phmo` (built from the collision instead). A store without Halo 2's `masterchief_mp` (no `h2 tags extract`) puts none of the chain, named. The Elite (`objects\characters\elite`) goes through the same code once named.
 

@@ -8,7 +8,7 @@
 //! | Block | Halo 3 element | Halo 2 element |
 //! |---|---|---|
 //! | 3D nodes | 8 bytes, one big-endian `u64`: plane in bits 0-15, back child 16-39, front child 40-63 | the same `u64`, little-endian |
-//! | leaves | 8 bytes: flags `u8`, a zero byte, reference count `u16`, first reference `u32` | 4 bytes: flags `u8`, count `u8`, first `u16` |
+//! | leaves | 8 bytes: flags `u8`, a zero byte, reference count `u16`, first reference `u32` | 4 bytes: flags `u8` (bit 0; bits 1-7 the first reference's bits 16-22), count `u8`, first `u16` |
 //! | surfaces | 12 bytes: plane, first edge, material `i16`, breakable set `i16`, breakable surface `i16`, flags `u8`, best plane vertex `u8` | 8 bytes: plane, first edge, flags `u8`, breakable surface `u8`, material `u16` |
 //!
 //! Planes, 2D references, 2D nodes, edges and vertices are the same fields
@@ -16,7 +16,9 @@
 //! an error, never a truncation.
 
 use h3map::resource::ResourceData;
-use tags::collision::{Bsp, Bsp2dRef, Child, Edge, Leaf, Node2d, Node3d, Plane, Surface, Vertex};
+use tags::collision::{
+    Bsp, Bsp2dRef, Child, Edge, LEAF_FIRST_LIMIT, Leaf, Node2d, Node3d, Plane, Surface, Vertex,
+};
 
 use crate::{Result, invalid};
 
@@ -123,22 +125,29 @@ pub fn decode_counted(
         .collect();
     let leaves = el(2)
         .map(|c| {
+            if c[1] != 0 {
+                return Err(invalid(format!("collision leaf byte 1 is {:#x}, not 0", c[1])));
+            }
+            // Halo 2's leaf has flag bit 0 only: the byte's bits 1 to 7 hold
+            // the first reference's bits 16 to 22.
+            if c[0] & !1 != 0 {
+                return Err(invalid(format!("collision leaf flags {:#x} past bit 0", c[0])));
+            }
             Ok(Leaf {
-                flags: if c[1] == 0 {
-                    c[0]
-                } else {
-                    return Err(invalid(format!(
-                        "collision leaf byte 1 is {:#x}, not 0",
-                        c[1]
-                    )));
-                },
+                flags: c[0],
                 ref_count: narrow("leaf reference count", u32::from(be16(c, 2)))?,
                 // An empty leaf's first reference is -1 in both games:
                 // Halo 2's is 0xffff.
                 first_ref: if be16(c, 2) == 0 && be32(c, 4) == u32::MAX {
-                    u16::MAX
+                    0xffff
                 } else {
-                    narrow("leaf first reference", be32(c, 4))?
+                    let first = be32(c, 4);
+                    if first >= LEAF_FIRST_LIMIT {
+                        return Err(invalid(format!(
+                            "collision leaf first reference {first} does not fit Halo 2's 23 bits"
+                        )));
+                    }
+                    first
                 },
             })
         })

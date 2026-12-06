@@ -61,7 +61,8 @@ The run prints a report when it ends. It covers:
 
 `kernel-trace.tsv` has one row per kernel import call: seq, thread, ordinal,
 name, return address, args, EAX and decoded detail (object names for the
-file APIs). Diff two of them to compare runs.
+file APIs, and `pos` for a handle's new file position, so a read after it
+names the bytes it asks for). Diff two of them to compare runs.
 It is written through a 64 KiB buffer, flushed at the end of the run
 (`trace::flush`), so a crash can lose the last rows; the report's last 40
 calls come from memory and are complete.

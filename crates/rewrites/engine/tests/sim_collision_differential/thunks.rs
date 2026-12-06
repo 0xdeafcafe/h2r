@@ -14,6 +14,39 @@ const OBJECTS: u32 = 0x0065_2000;
 const VARIANT: u32 = 0x0066_0000;
 const RECORD: u32 = 0x0067_0000;
 
+/// `0x2d67c7` (handle close's callee, `ret 8`) ends in kernel imports the
+/// harness cannot run: it stands in, as success (EAX 0), in both arms.
+const CLOSE: u32 = 0x002d_67c7;
+
+/// The stand-in's return target when `pc` is [`CLOSE`].
+fn stand_in(pc: u32, c: &mut Cpu, m: &mut impl interp::Memory) -> Option<u32> {
+    if pc != CLOSE {
+        return None;
+    }
+    let mut ret = [0u8; 4];
+    m.read(c.gpr[4], &mut ret).ok()?;
+    c.gpr[0] = 0;
+    c.gpr[4] = c.gpr[4].wrapping_add(12);
+    Some(u32::from_le_bytes(ret))
+}
+
+/// [`Oracle::run`] with [`stand_in`].
+fn run_guest(oracle: &mut Oracle<'_>, c: &mut Cpu, m: &mut Ram<'_>, mut pc: u32) {
+    for _ in 0..4_000_000 {
+        c.eip = pc;
+        if pc == HARNESS_EXIT {
+            return;
+        }
+        if let Some(next) = stand_in(pc, c, m) {
+            pc = next;
+            continue;
+        }
+        oracle.prime(pc);
+        pc = interp::step(c, m, &oracle.cache[&pc]).unwrap_or_else(|e| panic!("at {pc:#x}: {e:?}")).target();
+    }
+    panic!("step limit at {pc:#x}");
+}
+
 fn run_port<'m>(
     oracle: &mut Oracle<'_>,
     c: &CpuAbi,
@@ -42,6 +75,10 @@ fn run_port<'m>(
             got = lifted::cpu::to_interp(&abi);
             continue;
         }
+        if let Some(next) = stand_in(pc, &mut got, &mut mem) {
+            transfer = TransferAbi::jump(next);
+            continue;
+        }
         oracle.prime(pc);
         let step = interp::step(&mut got, &mut mem, &oracle.cache[&pc])
             .unwrap_or_else(|e| panic!("{case} at {pc:#x}: {e:?}"));
@@ -60,9 +97,9 @@ fn compare(
     body: Body<'_>,
 ) {
     let (mut gc, mut gm) = (ir_cpu(c), m.clone());
-    oracle.run(&mut gc, &mut gm, entry);
+    run_guest(oracle, &mut gc, &mut gm, entry);
     let (got, nm) = run_port(oracle, c, m, case, entry, sites, body);
-    assert_eq!(got, gc, "{case}: CPU");
+    assert_eq!(unrecorded(got), unrecorded(gc), "{case}: CPU");
     for p in nm.touched(&gm, c.esp, (0, 0)) {
         assert_eq!(nm.get(p), gm.get(p), "{case}: byte at {p:#x}");
     }

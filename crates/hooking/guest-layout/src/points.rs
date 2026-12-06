@@ -2377,6 +2377,10 @@ points! { ALL;
     OBJECT_STATE_THUNK_C @ 0x0021_1680: [fn(object: ecx, arg: stack 0) ret 4], Optional; "docs/rewrites/sim-collision/collision-queries.md";
     /// The handle in ECX: a zero state calls `0x28fe50` with it.
     OBJECT_STATE_THUNK_D @ 0x0021_16c0: [fn(object: ecx, arg: stack 0) ret 8], Optional; "docs/rewrites/sim-collision/collision-queries.md";
+    /// The collision BSP's volume search: builds the search context on its frame, clears the result's counts and walks the 3D tree from the root (`0x1ddea0`); EAX is 1 when a leaf, surface or edge is listed.
+    COLLISION_VOLUME_SEARCH @ 0x001d_de10: [fn(bsp: eax, count: ecx, mask: edx, out: esi, center: stack 0, radius: stack 1) -> eax ret 8], Optional; "docs/rewrites/sim-collision/collision-queries.md";
+    /// The volume search's sphere walk of the 3D tree: straddled planes are recorded and both children walked; a leaf is listed and its 2D references on a recorded plane are walked with `0x1de220`.
+    COLLISION_VOLUME_TREE @ 0x001d_dea0: [fn(context: stack 0, node: stack 1) ret 8], Optional; "docs/rewrites/sim-collision/collision-queries.md";
     /// The collision BSP's plane-tree walk for a volume: a leaf (bit 15 of the node word) goes to `0x1de2c0`; a plane node's front side recurses and its back side iterates, each while the radius reaches it.
     COLLISION_VOLUME_WALK @ 0x001d_e220: [fn(context: stack 0, node: stack 1) ret 8], Optional; "docs/rewrites/sim-collision/collision-queries.md";
     /// Allocates the collision reference lists' heads array through the list manager's vtable (`0x510c2c`) and initialises it and the node pool (`0x4f55d8`, `0x4f55d4`).
