@@ -194,24 +194,22 @@ There is no Halo 3 oracle: the recompiler runs x86. The port is checked by formu
 | `h3_triggers` and `h3_barrels` sidecars are indexed, not nested | a layout test asserts element counts equal the retail blocks' |
 | HUD input bytes `22+` may be used by Halo 2 | the layout slice reads the input dispatch at E `0x0013ad48` and picks unused bytes |
 
-## Open choices
+## Decisions
 
-Recommendations only; the owner decides.
-
-| # | Choice | Options | Recommendation |
-|---|---|---|---|
-| 1 | What gates Halo 3's behaviour | A: the tag's `·h3` marker with the extension alone. B: also the sandbox `movement` field | A: Halo 2 has no behaviour of these kinds to switch back to; the sandbox aliases already cover `halo1` and `halo2` |
-| 2 | Where per-trigger and per-barrel extras live (Halo 2's blocks have fixed element strides) | A: widen the elements (needs `retail=` on a struct). B: a sidecar block in the root extension indexed by element | B: the extension scheme and `defs::check_extension` are group-level today; a block in the root costs no new rule |
-| 3 | How much of Halo 3's trigger loop to port | A: only the new arms (6, 7), the charge ramp, lock-on and the heat latch. B: the whole loop for `·h3` weapons | A, after slice 1 shows arms 0 to 5 behave as Halo 2's; any arm that differs becomes a branch |
-| 4 | Where the grenade table lives | A: the sandbox globals sheet, as the bipeds' numbers. B: a `matg` extension block | B: each slot holds tag references (projectile, pickup, effect) that must travel as tag dependencies, which a yaml sheet does not carry |
-| 5 | Grenade counts for slots 2 and 3 | A: widen Halo 2's object body. B: the H3 store, slots 0 and 1 stay in the retail bytes | B: the body layout is a retail contract with the oracle and saves |
-| 6 | Events 14 and 22 (one bit) | A: widen `w0` to two bits for every match. B: new event kinds for `halo3` matches only. C: keep one bit, derive the slot from host state | A: pre-launch, no compatibility to keep, and one codec |
-| 7 | How the laser beam hits | A: a Halo 2 projectile at beam speed. B: a trace with a damage ray in `sim_h3::projectile`. C: wait for the trace | C then B if the retail beam is a trace; A only if the retail projectile is a real projectile |
-| 8 | The melee combo, lunge and clang | A: carry the fields now, run them after the bipeds' dash (their slice 10). B: port with this system. C: leave out | A: the fields are on nearly every multiplayer weapon, the behaviour needs the biped and the animation lane |
-| 9 | Lock-on times | A: port (missile pod, Hornet missile). B: Halo 2's fixed lock | A: small, and the times are data we already convert |
-| 10 | Ammunition equipment, weapon aging, `material_effects`, power-on effects | A: leave out, named. B: carry and run | A: no multiplayer map places or sets them; impact effects are the effects lane's |
-| 11 | HUD input bytes and gate bits for the spike and firebomb | A: new bytes and bits read from the H3 store, `nhdt·h3` only. B: draw the two slots outside the widget system | A: the HUD keeps one pipeline; the bytes are fixed after reading the input dispatch |
-| 12 | `weapon_type` value 7 | A: store it in the retail byte (Halo 2 code ignores unknown values). B: the extension only | B: the Halo 2 reader of `+0x292` is not proven to ignore 7 |
+| # | Choice | Decided |
+|---|---|---|
+| 1 | What gates Halo 3's behaviour | the weapon has it (the `·h3` marker with the extension) and the match enables it: a session setting like the bipeds' `movement` (the sandbox's weapons axis, a rules capability may override it before the first tick). Off, a `·h3` weapon runs Halo 2's trigger loop and the gap is named once per definition |
+| 2 | Per-trigger and per-barrel extras | a sidecar block in the weapon's root extension, one element per trigger or barrel |
+| 3 | How much of the trigger loop | the new arms (6, 7), the charge ramp, lock-on and the heat latch; an arm among 0 to 5 that differs from Halo 2's is its own branch |
+| 4 | The four-slot grenade table | a `matg` extension block, so its tag references travel as dependencies |
+| 5 | Counts for slots 2 and 3 | the H3 store; slots 0 and 1 stay in the retail bytes |
+| 6 | Events 14 and 22 | `w0` widened to two bits for every match |
+| 7 | The laser beam | trace the retail beam first (slice 1), then a ray or a projectile as it shows |
+| 8 | Melee combo, lunge and clang | the fields are carried now and run after the bipeds' dash (their slice 10) |
+| 9 | Lock-on times | ported |
+| 10 | Ammunition equipment, aging, `material_effects`, power-on effects | left out, each named |
+| 11 | Spike and firebomb on the HUD | new input bytes and gate bits read from the H3 store, `nhdt·h3` only |
+| 12 | Weapon type 7 | in the extension only |
 
 ## Slices
 
