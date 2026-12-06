@@ -375,6 +375,10 @@ impl Host for Glue {
         if map.is_empty() {
             return false;
         }
+        // The map's cloud layer (docs/rewrites/native-render/post/clouds.md,
+        // "The content item"), once per map load, at its first BSP: a
+        // converted level's own when no package item names the map.
+        crate::sky_clouds_package::ensure(&map, generation);
         if !render_bridge::native_world::on(&self.switches) {
             return true;
         }
