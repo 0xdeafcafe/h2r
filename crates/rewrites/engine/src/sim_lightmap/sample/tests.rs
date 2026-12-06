@@ -209,8 +209,9 @@ fn an_unlit_mesh_stores_the_defaults_only_when_asked() {
 fn a_surface_hit_reads_the_page_through_its_palette() {
     let m = world();
     let s = run(&m, args(0)).unwrap();
-    // The lock path.
-    assert_eq!(s.eax, 3);
+    // Pixels the store holds are resident in the cache: EDI 0, a good
+    // sample (`0x000d303b`), not the lock fallback's 3.
+    assert_eq!(s.eax, 0);
     assert_eq!(
         words(&s.writes),
         [
@@ -349,7 +350,7 @@ fn a_dxt1_base_map_is_read_by_block() {
     m.h(BLOCKS + 2, 0x001f);
     m.w(BLOCKS + 4, 2 << 16);
     let s = run(&m, args(0)).unwrap();
-    assert_eq!(s.eax, 3);
+    assert_eq!(s.eax, 0);
     assert_eq!(words(&s.writes)[0], (OUT + 0xc, 0x00aa_0055));
 }
 

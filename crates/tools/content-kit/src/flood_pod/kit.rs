@@ -275,7 +275,7 @@ pub fn install_from(
             name: manifest().region().to_owned(),
             collision: -1,
             physics: -1,
-            permutations: vec![(manifest().region().to_owned(), -1, -1)],
+            permutations: vec![h1objects::rebuild::Permutation { name: manifest().region().to_owned(), collision: -1, physics: -1, not_random: false }],
         }],
         materials: vec![rebuild::ModelMaterial {
             name: shading.material.0.clone(),
