@@ -170,7 +170,7 @@ fn clip(poly: &[[f32; 4]], side: fn(&[f32; 4]) -> f32) -> Vec<[f32; 4]> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::program::ViewInputs;
     use crate::stage::{Stage, StageWork};
@@ -180,7 +180,7 @@ mod tests {
     /// The invented scene: the camera 10 units above the water at z 0,
     /// looking down at 45 degrees along +x with a 1.2 radian lens, so the
     /// screen holds the water from about x 2 to x 53.
-    fn camera() -> RenderCamera {
+    pub(crate) fn camera() -> RenderCamera {
         RenderCamera {
             position: [0.0, 0.0, 10.0],
             forward: [1.0, 0.0, -1.0],
@@ -294,11 +294,11 @@ mod tests {
         }
     }
 
-    fn stage(view: u8, layer: Option<u8>, planes: Vec<WaterPlane>) -> FrameOp {
+    pub(crate) fn stage(view: u8, layer: Option<u8>, planes: Vec<WaterPlane>) -> FrameOp {
         FrameOp::Stage { slot: SlotAt { slot: Slot::Opaque, view }, stage: Box::new(Probe(layer, planes)) }
     }
 
-    fn cameras() -> Cameras {
+    pub(crate) fn cameras() -> Cameras {
         Cameras {
             eye_view: false,
             views: vec![(0, camera()), (1, camera())],

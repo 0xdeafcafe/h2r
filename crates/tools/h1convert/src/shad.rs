@@ -4087,6 +4087,22 @@ mod tests {
         assert!(swat_water(&d).is_none());
     }
 
+    /// A `swat` with a ripple lands on the one stem the renderer takes for
+    /// water (`h1_contract::shader::is_water_template`), so its flat parts
+    /// get a lake mirror at Planar and Full
+    /// (docs/rewrites/native-render/h1-live-reflections.md, slice 1); no
+    /// other layout is water, so no other Halo 1 shader is mirrored.
+    #[test]
+    fn only_the_water_pool_stem_is_a_water_template() {
+        use h1_contract::shader::is_water_template;
+        assert!(is_water_template(WATER_POOL.stem));
+        for l in LAYOUTS.iter().filter(|l| l.stem != WATER_POOL.stem) {
+            assert!(!is_water_template(l.stem), "{}", l.stem);
+        }
+        // A `swat` without a ripple falls back to glass: not a lake.
+        assert!(!is_water_template(ONE_ALPHA_ENV.stem));
+    }
+
     #[test]
     fn retail_lod_offsets_follow_the_size() {
         // The values retail holds for 4², 8², 16² and 512² bitmaps.
