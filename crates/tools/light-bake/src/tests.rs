@@ -103,6 +103,7 @@ fn bake(world: &World, sources: &Sources, receivers: Vec<Receiver>) -> Transport
         sources,
         receivers,
         cluster_of: None,
+        gpu: None,
     })
     .unwrap()
 }
@@ -717,6 +718,96 @@ fn a_spot_shares_light_to_a_floor_under_it_only() {
     let beside = transport::light_share(&world, &spot, [3.0, 0.0, 0.0], up).unwrap();
     assert!(beside > 0.0 && beside < under);
     assert!(transport::light_share(&world, &spot, [5.0, 0.0, 0.0], up).is_none());
+}
+
+/// The rows of `a` and `b` that differ, and the link units they hold
+/// apart: `sum |units_a - units_b|` per sender over all rows.
+fn links_apart(a: &Links, b: &Links) -> (usize, u64) {
+    assert_eq!(a.len(), b.len());
+    let mut rows = 0;
+    let mut units = 0u64;
+    for i in 0..a.len() {
+        if a.of(i) == b.of(i) {
+            continue;
+        }
+        rows += 1;
+        let mut by: std::collections::BTreeMap<usize, i64> = std::collections::BTreeMap::new();
+        for &l in a.of(i) {
+            *by.entry(sender(l)).or_default() += (weight(l) * 256.0).round() as i64;
+        }
+        for &l in b.of(i) {
+            *by.entry(sender(l)).or_default() -= (weight(l) * 256.0).round() as i64;
+        }
+        units += by.values().map(|v| v.unsigned_abs()).sum::<u64>();
+    }
+    (rows, units)
+}
+
+/// The transport traced on the GPU (`transport::Inputs::gpu`) against the
+/// CPU's on an open-topped rooms level with grates, leaves and ghost
+/// panels. A hit on a grate or leaves is traced again on the CPU, and the
+/// ghosts are empty on both, so only a ray the device's fast math parts
+/// at an edge differs: under 1% of the rays. Skips with no GPU device.
+#[test]
+fn the_gpu_transport_gives_the_cpus_links() {
+    let Some(ctx) = gfx::GfxContext::headless().ok() else {
+        eprintln!("skipped: no GPU device");
+        return;
+    };
+    let level = rooms::level([2, 2], 2, 7);
+    let tris: Vec<Tri> = level
+        .tris
+        .iter()
+        .filter(|t| !t.p.iter().all(|p| p[2] == 3.0))
+        .copied()
+        .collect();
+    let masks = mask::Masks::new(&level.coverage);
+    let world = World::new(tris, vec![GREY; 4], &masks);
+    let sources = sky(1);
+    let receivers = floor([0.1, 0.1], [7.9, 7.9], 0.0, 24, 0);
+    let build = |gpu| {
+        transport::build(Inputs {
+            world: &world,
+            sources: &sources,
+            receivers: receivers.clone(),
+            cluster_of: None,
+            gpu,
+        })
+        .unwrap()
+    };
+    let cpu = build(None);
+    let gpu = build(Some((&ctx.device, &ctx.queue)));
+    assert_eq!(gpu.surfels, cpu.surfels);
+    assert_eq!(gpu.receivers, cpu.receivers);
+    assert_eq!(gpu.footprints, cpu.footprints);
+    let rays = |t: &Transport| (t.surfels.len() + t.receivers.len() + t.probes.len()) as u64 * u64::from(transport::RAYS);
+    for (what, a, b) in [
+        ("surfel", &gpu.surfel_links, &cpu.surfel_links),
+        ("receiver", &gpu.receiver_links, &cpu.receiver_links),
+    ] {
+        let (rows, units) = links_apart(a, b);
+        eprintln!("{what} links: {rows} of {} rows differ, {units} units", a.len());
+        assert!(units * 100 <= rays(&cpu), "{what} links part by {units} units");
+    }
+    // Every ray the grates and leaves stop or pass is the CPU's: on the
+    // device as solid, they would stop every ray that meets them.
+    let parted = |a: u64, b: u64| a.abs_diff(b) * 100 <= rays(&cpu);
+    assert!(parted(gpu.back_rays, cpu.back_rays), "{} {}", gpu.back_rays, cpu.back_rays);
+    assert!(parted(gpu.lost_rays, cpu.lost_rays), "{} {}", gpu.lost_rays, cpu.lost_rays);
+    assert!(gpu.probes.len().abs_diff(cpu.probes.len()) <= 1);
+    // The device gives the same links every time.
+    assert_eq!(build(Some((&ctx.device, &ctx.queue))).receiver_links, gpu.receiver_links);
+}
+
+/// `par_map` and `par_each` give `f(0..n)` in order, whatever worker made
+/// each.
+#[test]
+fn the_parallel_maps_keep_the_order() {
+    for n in [0, 1, 5, 63, 64, 1000, 100_003] {
+        let want: Vec<u64> = (0..n as u64).map(|i| i * i + 7).collect();
+        assert_eq!(transport::par_map(n, |i| (i as u64) * (i as u64) + 7), want);
+        assert_eq!(transport::par_each(n.min(200), |i| (i as u64) * (i as u64) + 7), want[..n.min(200)]);
+    }
 }
 
 mod bundle;
