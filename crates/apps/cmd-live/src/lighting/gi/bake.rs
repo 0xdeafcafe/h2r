@@ -110,6 +110,7 @@ pub(in crate::lighting) fn run(mut args: impl Iterator<Item = String>) -> Result
         baseline,
         trace,
         fit: fit_time,
+        phases,
     } = trace_and_fit(&world, &sources, receivers, &lookup, &targets, &config, prior, device)?;
     let bytes = cache::write(&key, &t, &baseline);
     let r = &fitted.report;
@@ -158,6 +159,10 @@ pub(in crate::lighting) fn run(mut args: impl Iterator<Item = String>) -> Result
                 trace.as_secs_f64(),
                 fit_time.as_secs_f64()
             ),
+        ),
+        (
+            "trace phases",
+            phases.map_or_else(|| "-".to_string(), |p| p.to_string()),
         ),
         (
             "gain, transfer",
@@ -269,6 +274,8 @@ pub(super) struct Traced {
     pub baseline: cache::Baseline,
     pub trace: std::time::Duration,
     pub fit: std::time::Duration,
+    /// Where the trace's time went; `None` for a transport from `prior`.
+    pub phases: Option<transport::Phases>,
 }
 
 /// The transport and the fit that `h2 lighting bake` and `h2 lighting
@@ -287,15 +294,18 @@ pub(super) fn trace_and_fit(
 ) -> Result<Traced> {
     let started = std::time::Instant::now();
     let cluster_of = |p: super::V3| lookup.cluster(p).map(|c| c as u32);
-    let t = match prior {
-        Some(t) => t,
-        None => transport::build(transport::Inputs {
-            world,
-            sources,
-            receivers,
-            cluster_of: Some(&cluster_of),
-            gpu,
-        })?,
+    let (t, phases) = match prior {
+        Some(t) => (t, None),
+        None => {
+            let (t, phases) = transport::build_timed(transport::Inputs {
+                world,
+                sources,
+                receivers,
+                cluster_of: Some(&cluster_of),
+                gpu,
+            })?;
+            (t, Some(phases))
+        }
     };
     let trace = started.elapsed();
     let fitted = fit::fit(world, &t, sources, targets, config);
@@ -316,6 +326,7 @@ pub(super) fn trace_and_fit(
         baseline,
         trace,
         fit: started.elapsed() - trace,
+        phases,
     })
 }
 
