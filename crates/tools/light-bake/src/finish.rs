@@ -14,8 +14,9 @@
 //!    around a chart take theirs from the chart they touch, so bilinear
 //!    reads at a chart's edge stay inside it. A filled covered texel keeps
 //!    its own sun direction and takes only the visibility.
-//! 3. **Mips**: box means over the texels that hold data, down to one
-//!    texel.
+//! 3. **Mips**: box means over the texels that hold data, each mip with a
+//!    gutter of its own from the same fill, down to the level whose
+//!    shorter edge is [`MIP_FLOOR`] texels.
 //! 4. **Encode**: `rgb9e5` for `ambient`, `snorm8` for the vectors and the
 //!    suns.
 //!
@@ -28,8 +29,12 @@ use content::lightmap_bundle::{self, Level, rgb9e5_pack, snorm8_pack};
 /// A texel with a larger share of its rays on back faces is buried and
 /// filled ("Quality targets": over a quarter).
 pub const BURIED: f32 = 0.25;
-/// Texels the fill spreads out from a chart's edge.
+/// Texels the fill spreads out from a chart's edge, on every mip.
 pub const GUTTER: usize = 4;
+/// The mip chain ends at the level whose shorter edge is this many texels
+/// or a little more; a page whose shorter edge is under twice it has mip
+/// 0 alone. Below it a chart and its gutter are a texel or two.
+pub const MIP_FLOOR: usize = 8;
 
 const NONE: u32 = u32::MAX;
 /// Floats of a texel before the suns: `ambient` (3) and three channels'
@@ -108,11 +113,16 @@ pub fn finish(
     if options.denoise {
         denoise(&mut grid, page, &chart);
     }
-    fill(&mut grid, &covered, chart);
+    let mut chart = fill(&mut grid, &covered, chart);
     let mut mips = vec![encode(&grid)];
     let mut level = grid;
-    while level.size[0] > 1 || level.size[1] > 1 {
-        level = halve(&level);
+    while (level.size[0].min(level.size[1]) >> 1) >= MIP_FLOOR {
+        let next = halve(&level, &chart);
+        level = next.0;
+        // Each mip has its own gutter, so a far read at a chart's edge
+        // stays inside the chart.
+        let have = level.have.clone();
+        chart = fill(&mut level, &have, next.1);
         mips.push(encode(&level));
     }
     lightmap_bundle::Page {
@@ -120,6 +130,8 @@ pub fn finish(
         width: page.size[0],
         height: page.size[1],
         mips,
+        // The bake adds the sun's shade layers (`shade::bake_page`).
+        shade: None,
     }
 }
 
@@ -181,8 +193,9 @@ fn denoise(g: &mut Grid, page: &Page, chart: &[u32]) {
 }
 
 /// Spreads data from the texels that have it into buried covered texels
-/// (without limit, inside their chart) and into the gutter.
-fn fill(g: &mut Grid, covered: &[bool], mut chart: Vec<u32>) {
+/// (without limit, inside their chart) and into the gutter. Returns each
+/// texel's chart after it, [`NONE`] where nothing reached.
+fn fill(g: &mut Grid, covered: &[bool], mut chart: Vec<u32>) -> Vec<u32> {
     let [w, h] = g.size;
     let mut pass = 0;
     loop {
@@ -237,14 +250,17 @@ fn fill(g: &mut Grid, covered: &[bool], mut chart: Vec<u32>) {
         }
         pass += 1;
     }
+    chart
 }
 
-/// The next mip: the mean of the texels that hold data under each texel.
-fn halve(g: &Grid) -> Grid {
+/// The next mip: the mean of the texels that hold data under each texel,
+/// and each texel's chart, that of the first of them.
+fn halve(g: &Grid, chart: &[u32]) -> (Grid, Vec<u32>) {
     let [sw, sh] = g.size;
     let (dw, dh) = ((sw >> 1).max(1), (sh >> 1).max(1));
     let mut data = vec![0.0f32; dw * dh * g.stride];
     let mut have = vec![false; dw * dh];
+    let mut charts = vec![NONE; dw * dh];
     for y in 0..dh {
         for x in 0..dw {
             let (x0, x1) = (x * sw / dw, ((x + 1) * sw).div_ceil(dw));
@@ -256,6 +272,9 @@ fn halve(g: &Grid) -> Grid {
                     let j = yy * sw + xx;
                     if !g.have[j] {
                         continue;
+                    }
+                    if count == 0 {
+                        charts[y * dw + x] = chart[j];
                     }
                     for (o, v) in out.iter_mut().zip(g.rec(j)) {
                         *o += v;
@@ -272,12 +291,15 @@ fn halve(g: &Grid) -> Grid {
             }
         }
     }
-    Grid {
-        size: [dw, dh],
-        stride: g.stride,
-        data,
-        have,
-    }
+    (
+        Grid {
+            size: [dw, dh],
+            stride: g.stride,
+            data,
+            have,
+        },
+        charts,
+    )
 }
 
 fn encode(g: &Grid) -> Level {

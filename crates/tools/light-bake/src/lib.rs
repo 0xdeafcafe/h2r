@@ -22,6 +22,7 @@ pub mod paths;
 pub mod rays;
 pub mod receivers;
 pub mod rooms;
+pub mod shade;
 pub mod solve;
 pub mod sun;
 pub mod transport;

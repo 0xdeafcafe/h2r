@@ -2428,7 +2428,14 @@ pub fn frame_pixel(base: &PixelUniforms, view: &ViewInputs) -> PixelUniforms {
         // y and z: the pass's polygon offset (`pass_state::DepthOffset`).
         depth: [view.z_scale, base.depth[1], base.depth[2], 1.0],
         // y: the Lightmap Filtering row's Bicubic (`PixelOptions::bicubic`).
-        alpha_ref: [base.alpha_ref[0], f32::from(crate::options::lightmap_bicubic()), base.alpha_ref[2], base.alpha_ref[3]],
+        // z: the live lightmap multiplier less 1 (`crate::options::lightmap_scale`),
+        // so a block that never sets it (0) leaves the page as it was.
+        alpha_ref: [
+            base.alpha_ref[0],
+            f32::from(crate::options::lightmap_bicubic()),
+            crate::options::lightmap_scale() - 1.0,
+            base.alpha_ref[3],
+        ],
         depth_range: view.w_clip.map_or([0.0, view.z_scale], |(range, _)| range),
         stipple_scale: PixelUniforms::stipple_grid(view.guest_size, view.size),
         ..*base
@@ -2790,10 +2797,10 @@ struct BundleBatches {
     /// Per batch of the world, as `batch_groups`: shaded by the baked `V`
     /// (Retail, Vibey) and by the cascades (Dynamic).
     batches: [Vec<Option<BatchTextures>>; 2],
-    /// The layers of each retail page number the groups bind.
-    pages: HashMap<u16, [wgpu::TextureView; 5]>,
-    /// The arm's two blocks, in `batches`' order.
-    blocks: [wgpu::Buffer; 2],
+    /// The layers of each retail page number the groups bind, and the
+    /// page's two arm blocks in `batches`' order: each carries the page's
+    /// `shade` crop ([`crate::bundle_world::page_block`]).
+    pages: HashMap<u16, ([wgpu::TextureView; 6], [wgpu::Buffer; 2])>,
     /// The unit vector towards the bundle's sun, when it has one.
     to_sun: Option<[f32; 3]>,
 }
@@ -2801,7 +2808,8 @@ struct BundleBatches {
 impl BundleBatches {
     /// The layers of retail page `page` under arm `n` of `batches`.
     fn layers(&self, page: u16, n: usize) -> Option<crate::bundle_world::BundleLayers> {
-        Some(crate::bundle_world::BundleLayers { views: self.pages.get(&page)?.clone(), block: self.blocks[n].clone() })
+        let (views, blocks) = self.pages.get(&page)?;
+        Some(crate::bundle_world::BundleLayers { views: views.clone(), block: blocks[n].clone() })
     }
 }
 
@@ -2842,7 +2850,7 @@ pub(crate) enum BatchTextures {
 }
 
 impl BatchTextures {
-    fn resident(&self) -> Option<&wgpu::BindGroup> {
+    pub(crate) fn resident(&self) -> Option<&wgpu::BindGroup> {
         match self { Self::Resident(group) => Some(group), Self::Accumulation { .. } => None }
     }
 }
@@ -4162,9 +4170,8 @@ impl ProgramSet {
             Some(Transfer::Gamma22) => true,
             None => return Err("the bundle names no transfer: it was baked before page units"),
         };
-        let blocks = [false, true]
-            .map(|live| crate::bundle_world::block(device, LightmapArmBlock::bundle(k, HALO2_VECTOR_SCALE, live).with_gamma(gamma).with_baked_sun(to_sun)));
-        let mut out = BundleBatches { batches: [Vec::new(), Vec::new()], pages: HashMap::new(), blocks, to_sun };
+        let base = |live| LightmapArmBlock::bundle(k, HALO2_VECTOR_SCALE, live).with_gamma(gamma).with_baked_sun(to_sun);
+        let mut out = BundleBatches { batches: [Vec::new(), Vec::new()], pages: HashMap::new(), to_sun };
         let mut groups: HashMap<(u16, LightmapKey), [BatchTextures; 2]> = HashMap::new();
         for batch in &world.batches {
             let gpu = self.materials.get(&batch.material).ok_or("world material unavailable")?;
@@ -4181,7 +4188,8 @@ impl ProgramSet {
             let key = batch.lightmap.ok_or("world batch has no lightmap key")?;
             if let std::collections::hash_map::Entry::Vacant(e) = out.pages.entry(key.page) {
                 let page = bundle.pages.iter().find(|p| p.index == u32::from(key.page)).ok_or("the bundle has no page the world samples")?;
-                e.insert(crate::bundle_world::upload_page(device, queue, page));
+                let blocks = [false, true].map(|live| crate::bundle_world::block(device, crate::bundle_world::page_block(page, base(live))));
+                e.insert((crate::bundle_world::upload_page(device, queue, page), blocks));
             }
             let pair = match groups.get(&(batch.material, key)) {
                 Some(pair) => pair.clone(),
@@ -4228,35 +4236,40 @@ impl ProgramSet {
             .is_some_and(|b| b.changed)
     }
 
-    pub(crate) fn lit_batch_textures(&self, index: usize, lighting: crate::lighting::Lighting) -> Option<&wgpu::BindGroup> {
-        self.lit_batch_binding(index, lighting)?.resident()
+    pub(crate) fn lit_batch_binding(&self, index: usize, lighting: crate::lighting::Lighting) -> Option<&BatchTextures> {
+        self.lit_batch_pick(index, lighting).map(|(b, _)| b)
     }
 
-    pub(crate) fn lit_batch_binding(&self, index: usize, lighting: crate::lighting::Lighting) -> Option<&BatchTextures> {
+    /// [`Self::lit_batch_binding`] with the light its lightmap stage draws
+    /// (the retail page for a batch that samples none too: the caller
+    /// knows whether it samples one).
+    pub(crate) fn lit_batch_pick(
+        &self, index: usize, lighting: crate::lighting::Lighting,
+    ) -> Option<(&BatchTextures, crate::bundle_world::LightmapSource)> {
+        use crate::bundle_world::LightmapSource;
         // The Lightmaps row's Rebaked: our bundle under every Lighting value
         // but the relight review's, its sun cast live under Dynamic.
+        let live = lighting == crate::lighting::Lighting::Dynamic;
         if crate::options::lightmaps_rebaked()
             && !lighting.is_relight()
             && let Some(bundle) = &self.bundle
-            && let Some(batch) = bundle.batches[usize::from(lighting == crate::lighting::Lighting::Dynamic)]
+            && let Some(batch) = bundle.batches[usize::from(live)]
                 .get(index)
                 .and_then(Option::as_ref)
         {
-            return Some(batch);
+            return Some((batch, if live { LightmapSource::BundleLive } else { LightmapSource::Bundle }));
         }
-        if lighting == crate::lighting::Lighting::Dynamic
-            && let Some(batch) = self.sun.as_ref().and_then(|s| s.batches.get(index)).and_then(Option::as_ref)
-        {
-            return Some(batch);
+        if live && let Some(batch) = self.sun.as_ref().and_then(|s| s.batches.get(index)).and_then(Option::as_ref) {
+            return Some((batch, LightmapSource::SunSplit));
         }
         if let Some(batch) = self.relit.as_ref().and_then(|v| v.get(index)).and_then(Option::as_ref) {
             match lighting {
-                crate::lighting::Lighting::RelightOn => return Some(&batch.on),
-                crate::lighting::Lighting::RelightOff => return Some(&batch.off),
+                crate::lighting::Lighting::RelightOn => return Some((&batch.on, LightmapSource::Relight)),
+                crate::lighting::Lighting::RelightOff => return Some((&batch.off, LightmapSource::Relight)),
                 _ => {}
             }
         }
-        self.batch_groups.get(index)?.as_ref()
+        Some((self.batch_groups.get(index)?.as_ref()?, LightmapSource::Retail))
     }
 
     /// The group of an [`BatchTextures::Accumulation`] batch of `material`
@@ -6225,7 +6238,7 @@ mod tests {
         let level = Level { ambient: vec![0], sh: [vec![[0; 4]], vec![[0; 4]], vec![[0; 4]]], suns: Vec::new() };
         let mut bundle = Bundle {
             manifest: Manifest::new("test", 0, 0, 0, content::Sha256([0; 32]), "draft", 1, Vec::new()),
-            pages: vec![Page { index: 0, width: 1, height: 1, mips: vec![level] }],
+            pages: vec![Page { index: 0, width: 1, height: 1, mips: vec![level], shade: None }],
             sh_pages: Vec::new(),
             streams: Vec::new(),
         };
@@ -6245,7 +6258,7 @@ mod tests {
             };
             assert!(page.is_some() && direct.is_none());
             let layers = layers.as_ref().expect("the bundle page's layers");
-            assert_eq!(&layers.views, &installed.pages[&0], "the layers of the page the batch samples");
+            assert_eq!(&layers.views, &installed.pages[&0].0, "the layers of the page the batch samples");
             assert!(set.accumulation_group(&ctx.device, 0, page.as_ref(), None, Some(layers), &target).is_some());
         }
         assert_ne!(installed.batches[0][0], installed.batches[1][0], "Retail and Dynamic bind their own blocks");
@@ -6370,7 +6383,7 @@ mod tests {
         let level = Level { ambient: vec![0], sh: [vec![[0; 4]], vec![[0; 4]], vec![[0; 4]]], suns: Vec::new() };
         let mut bundle = Bundle {
             manifest: Manifest::new("test", 0, 0, 0, content::Sha256([0; 32]), "draft", 1, Vec::new()),
-            pages: vec![Page { index: 0, width: 1, height: 1, mips: vec![level] }],
+            pages: vec![Page { index: 0, width: 1, height: 1, mips: vec![level], shade: None }],
             sh_pages: Vec::new(),
             streams: Vec::new(),
         };

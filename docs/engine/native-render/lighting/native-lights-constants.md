@@ -1,7 +1,7 @@
 # Native lights: constants, engine inputs and the native look
 
 Status: Partly built. The constants, flag and chooser ports are built and tested against the lifted functions; the native look draws cluster-part lights. Pixel parity is not verified.
-Code: `crates/engine/engine/src/light_constants.rs`, `shadow_constants.rs`, `light_passes.rs`, `crates/engine/native-render/src/light_look.rs`, `light_list.rs`, `light_gpu.rs`, `crates/extensions/game-render/src/native_lights_glue.rs`, `native_lights_glue/materials.rs`. Tests: named per section.
+Code: `crates/engine/engine/src/light_constants.rs`, `shadow_constants.rs`, `light_passes.rs`, `crates/engine/native-render/src/light_look.rs`, `light_gpu.rs`, `crates/extensions/game-render/src/native_lights_glue.rs`, `native_lights_glue/materials.rs`. Tests: named per section.
 Switch: `impl.render.native` (on), listed in [switches.md](../../../runtime/switches.md).
 
 Part of [native-lights.md](native-lights.md), which has the light path, the frame under the cut and the scene groups. This page holds what the guest's setup functions store for a light and how a light pass is translated.
@@ -252,9 +252,7 @@ The per-layer path draws the world's lit parts with their materials' layer-12 an
   shader and instance inputs, the vertex programs and stage images of
   every implementation of its layer-12 and 13 passes, the light
   textures, the gels of the map's `ligh` tags, and the cluster parts
-  keyed by owner and part. At the hook,
-  `native_render::light_list::SortedCall` checks the built dispatches,
-  including its list interval and layer. The host decodes the
+  keyed by owner and part. The host decodes the
   standard handlers' entries with the scene group's reader and resolves
   them against the loaded parts and materials. A missing stream,
   texture, stale stage palette or unsupplied constant leaves the

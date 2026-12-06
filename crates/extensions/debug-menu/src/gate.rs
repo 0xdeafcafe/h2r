@@ -14,9 +14,11 @@
 //!   then (a press shorter than that still reaches it, one sync late).
 //! * **Navigating** while open: touchpad swipes move and change, the click
 //!   selects, a two-finger tap goes back ([`input::touchpad`]); the D-pad
-//!   moves and changes (held, it repeats: [`REPEAT_DELAY`], then
-//!   [`REPEAT_EVERY`]), Cross/A selects, Circle/B goes back, the bumpers
-//!   page and Triangle/Y stars, on any pad.
+//!   or the left stick moves and changes (held, it repeats:
+//!   [`REPEAT_DELAY`], then [`REPEAT_EVERY`]), Cross/A selects, Circle/B
+//!   or Back (View) goes back, the bumpers page and Triangle/Y stars, on
+//!   any pad. Start (Menu) closes it on a pad without a touchpad (on one
+//!   with a touchpad, Options is half of the closing chord).
 //! * **Swallowing.** While open, every pad the game sees is neutral (no
 //!   buttons, sticks centred, triggers released), so opening releases
 //!   whatever was held. On closing, whatever is still held stays hidden
@@ -45,6 +47,9 @@ pub const REPEAT_EVERY: Duration = Duration::from_millis(80);
 
 /// A trigger counts as held from this pull.
 const TRIGGER_HELD: f32 = 0.1;
+/// The left stick moves the selection past this deflection, along its
+/// longer axis, as the D-pad does.
+pub const STICK_PUSH: f32 = 0.5;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum StartHold {
@@ -176,6 +181,7 @@ impl Gate {
                 for (b, n) in [
                     (HostButton::South, Nav::Select),
                     (HostButton::East, Nav::Back),
+                    (HostButton::Back, Nav::Back),
                     (HostButton::North, Nav::Favourite),
                     (HostButton::LeftBumper, Nav::PageUp),
                     (HostButton::RightBumper, Nav::PageDown),
@@ -184,15 +190,26 @@ impl Gate {
                         navs.push((n, Device::Pad));
                     }
                 }
-                if let Some(n) = repeat(t, raw, now) {
+                if let Some(n) = repeat(t, raw, s.left_stick, now) {
                     navs.push((n, Device::Pad));
                 }
+                // Start closes the menu on a pad without a touchpad; on one
+                // with a touchpad Options is half of the closing chord, and
+                // closing on it alone would let the click reopen it.
+                let start = s.touchpad.is_none()
+                    && raw.contains(HostButton::Start)
+                    && !t.held.contains(HostButton::Start);
                 for (n, d) in navs {
                     m.set_device(d);
                     m.nav(n, now);
                 }
+                if start && m.is_open() {
+                    m.set_device(Device::Pad);
+                    m.toggle(now);
+                }
             } else {
-                t.repeat = held_dir(raw).map(|(b, _)| (b, Duration::MAX, Duration::MAX));
+                t.repeat = held_dir(raw, s.left_stick)
+                    .map(|(b, _)| (b, Duration::MAX, Duration::MAX));
             }
             // Back and D-pad down, held: opens the menu on any pad.
             if raw.contains(HostButton::Back) && raw.contains(HostButton::DpadDown) {
@@ -267,22 +284,37 @@ impl PadGate for Gate {
     }
 }
 
-/// The D-pad direction held, first of up, down, left, right.
-fn held_dir(raw: HostButtons) -> Option<(HostButton, Nav)> {
-    [
+/// The direction held: the D-pad's first of up, down, left, right, else
+/// the left stick pushed past [`STICK_PUSH`] along its longer axis (named
+/// by the D-pad button it stands for, so a stick and a D-pad press of the
+/// same way repeat as one).
+fn held_dir(raw: HostButtons, stick: (f32, f32)) -> Option<(HostButton, Nav)> {
+    let dirs = [
         (HostButton::DpadUp, Nav::Up),
         (HostButton::DpadDown, Nav::Down),
         (HostButton::DpadLeft, Nav::Left),
         (HostButton::DpadRight, Nav::Right),
-    ]
-    .into_iter()
-    .find(|(b, _)| raw.contains(*b))
+    ];
+    if let Some(d) = dirs.into_iter().find(|(b, _)| raw.contains(*b)) {
+        return Some(d);
+    }
+    let (x, y) = stick;
+    if !(x.is_finite() && y.is_finite()) || x.abs().max(y.abs()) < STICK_PUSH {
+        return None;
+    }
+    Some(if y.abs() >= x.abs() {
+        if y > 0.0 { dirs[0] } else { dirs[1] }
+    } else if x < 0.0 {
+        dirs[2]
+    } else {
+        dirs[3]
+    })
 }
 
-/// The step a held D-pad direction makes now: one at the press, then
-/// every [`REPEAT_EVERY`] after [`REPEAT_DELAY`].
-fn repeat(t: &mut Track, raw: HostButtons, now: Duration) -> Option<Nav> {
-    let Some((b, n)) = held_dir(raw) else {
+/// The step a held direction makes now: one at the press, then every
+/// [`REPEAT_EVERY`] after [`REPEAT_DELAY`].
+fn repeat(t: &mut Track, raw: HostButtons, stick: (f32, f32), now: Duration) -> Option<Nav> {
+    let Some((b, n)) = held_dir(raw, stick) else {
         t.repeat = None;
         return None;
     };

@@ -22,32 +22,6 @@ pub fn on(_: &hooks::Switches) -> bool {
     true
 }
 
-/// Where the light layers draw in the view's pass graph: every light's
-/// layers 10, 11, 14, 12 and 13 in slot 4 ([`SCENE_PASSES`]), the
-/// first-person lights' in slot 10. The scene's groups give both orders
-/// whatever the view's render scale ([`native_render::light_scene::passes`]).
-pub const LIGHT_SLOT: frame_scene::ViewSlot = frame_scene::ViewSlot::LightAccumulation;
-pub const FIRST_PERSON_SLOT: frame_scene::ViewSlot = frame_scene::ViewSlot::FirstPerson;
-pub use native_render::light_scene::{PER_LIGHT_LAYERS as SCENE_PASSES, passes as scene_passes};
-
-/// One light layer of the open view, owned, in the slot it draws in.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ScenePass {
-    pub slot: frame_scene::ViewSlot,
-    pub light: frame_scene::Light,
-    pub group: SceneGroup,
-}
-
-/// What the host is asked to draw: `view`'s light layers in the order the
-/// game draws them ([`native_render::light_scene::order`]): slot 4's, then
-/// slot 10's.
-pub struct SceneDraw<'a> {
-    pub passes: &'a [ScenePass],
-    pub view_target: [u32; 8],
-    /// The serial of the first pass; pass `n` takes `serial + n`.
-    pub serial: u64,
-}
-
 /// Vibey's first-person lights over `view`, the open first-person view of
 /// `scene`, handed to the host once its parts are in the frame; nothing
 /// when no light host is set.
@@ -69,27 +43,6 @@ pub(crate) fn draw_first_person_lights(
 /// Whether a renderer (a host) is set. Without one nothing draws.
 pub fn has_host() -> bool {
     HOST.lock().unwrap_or_else(|e| e.into_inner()).is_some()
-}
-
-/// A gathered group as the scene holds it (`frame_scene::LightGroup`),
-/// copied out of the frame step: its entries and each entry's node rows
-/// (empty but for an object's).
-#[derive(Clone, Debug, PartialEq)]
-pub struct SceneGroup {
-    pub group: frame_scene::LightGroup,
-    pub entries: Vec<frame_scene::LightEntry>,
-    pub rows: Vec<Vec<frame_scene::Row>>,
-}
-
-impl SceneGroup {
-    /// The node rows of `entry`, one of [`Self::entries`].
-    pub fn rows_of(&self, entry: &frame_scene::LightEntry) -> &[frame_scene::Row] {
-        self.entries
-            .iter()
-            .position(|e| std::ptr::eq(e, entry))
-            .and_then(|n| self.rows.get(n))
-            .map_or(&[], Vec::as_slice)
-    }
 }
 
 pub trait Host: Send + Sync {

@@ -1338,6 +1338,12 @@ fn run_configured(
     if let (Some(theater), Some(input)) = (&theater, &mut host.input) {
         input.add_gate(theater.pad_gate(None));
     }
+    // `render.flycam`: while the free camera is on, the pads fly it and the
+    // game sees neutral ones (`game::agent_flycam`). Last, so the debug menu
+    // and Theater keep the pads they own.
+    if let Some(input) = &mut host.input {
+        input.add_gate(Box::new(game::agent_flycam::gate()));
+    }
     // `input.host` (`h2 agent hostpads`) reads the manager's report after
     // the manager moves into XAPI.
     let host_pads = host.input.as_ref().map(input::InputManager::host_report);
