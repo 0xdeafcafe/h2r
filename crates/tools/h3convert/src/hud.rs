@@ -11,9 +11,12 @@
 //! bitmaps, drawn by Halo 2's own HUD code. Everything the plan leaves out
 //! is a named entry of [`Plan::losses`], never dropped quietly.
 //!
-//! Units: Halo 3's HUD is authored at 1280 by 720 (`chgd` curvature info,
-//! `virtual_width` and `virtual_height`), Halo 2's at 640 by 480, so offsets
-//! and scales take [`HALF`].
+//! Units: Halo 3 lays its HUD out in a virtual frame per view (`chgd`
+//! curvature info, `virtual_width` and `virtual_height`). Halo 2's HUD
+//! frame is 4:3 (544 by 408 HUD pixels inside 640 by 480), so the plan
+//! takes Halo 3's own 4:3 view, the 480i full screen (920 by 690), and
+//! scales it by [`SCALE`] into Halo 2's frame: the layout keeps its
+//! proportions, the frame's corners meet.
 
 use std::collections::BTreeSet;
 use std::io::{Read, Seek};
@@ -29,8 +32,29 @@ use crate::objects::Out;
 use crate::structure::key;
 use crate::{Result, invalid};
 
-/// Halo 3's 1280 by 720 HUD frame to Halo 2's 640 wide one.
-pub const HALF: f32 = 0.5;
+/// Halo 3's 480i full-screen virtual frame (V: `ui\chud\globals`
+/// curvature info for `f_480i_fullscreen`, 920 by 690), its 4:3 view.
+pub const VIRTUAL: [f32; 2] = [920.0, 690.0];
+/// Halo 2's full-screen HUD frame, the rectangle its anchors are the
+/// corners and centre of (E `0x1396c7`: 48, 36 to 592, 444 in 640 by 480;
+/// `hud_kit_core::walk::anchor_point`).
+pub const FRAME: [f32; 2] = [544.0, 408.0];
+/// Halo 3 virtual pixels to Halo 2 HUD pixels: 544 / 920 = 408 / 690.
+pub const SCALE: f32 = FRAME[0] / VIRTUAL[0];
+/// The step between grenade anchors, rightwards from the top left (V:
+/// `ui\chud\globals` `grenade_anchor_offset`, 53; E: the anchor switch at
+/// `0x8249bbc0` puts grenade anchor `k` at `(k * offset, 0)`).
+pub const GRENADE_ANCHOR_OFFSET: f32 = 53.0;
+/// Where Halo 3 centres the motion sensor's blips in the 480i view (V:
+/// `ui\chud\globals` `sensor_origin` (55, 630) in 920 by 690), from the
+/// bottom-left corner, y down.
+pub const SENSOR_ORIGIN: [f32; 2] = [55.0, 630.0 - VIRTUAL[1]];
+
+/// [`SENSOR_ORIGIN`] in Halo 2 HUD pixels from the bottom-left corner,
+/// what Halo 2's sensor table holds (`game_core::hud_swap::SENSOR_CENTRES`).
+pub fn sensor_centre() -> [i16; 2] {
+    SENSOR_ORIGIN.map(|v| (v * SCALE).round() as i16)
+}
 /// The suffix of a converted Halo 3 HUD's name.
 pub const NHDT_SUFFIX: &str = "_h3_hud";
 
@@ -56,17 +80,19 @@ pub mod input {
     pub const GRENADE_COUNT: u8 = 20;
 }
 
-/// The window state flag of the 720p full screen (`chdt` `window_state`).
-const FULLSCREEN: &str = "window_state.f_720p_fullscreen";
+/// The window state flag of the view the plan takes, the 480i full
+/// screen (`chdt` `window_state`; [`VIRTUAL`]).
+const FULLSCREEN: &str = "window_state.f_480i_fullscreen";
 
 /// A widget's or collection's first placement.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Placement {
     /// The anchor's name (`top_right`, `crosshair`, `parent`, ...).
     pub anchor: String,
-    /// The widget origin, each -1 to 1.
+    /// The point of the sprite placed at the offset, -1 to 1 across its
+    /// width and height (y down); beyond 1 the point is outside it.
     pub origin: [f32; 2],
-    /// The offset from the anchor, in 1280 by 720 pixels.
+    /// The offset from the anchor, in virtual pixels ([`VIRTUAL`]).
     pub offset: [f32; 2],
     /// The widget scale.
     pub scale: [f32; 2],
@@ -95,8 +121,14 @@ pub struct Widget {
     pub sequence: u8,
     /// The path of the animation it plays while active, if it names one.
     pub active_animation: Option<String>,
+    /// The path of its base animation, if it names one.
+    pub animation: Option<String>,
     /// The text's input string (`chud_out_a`, ...).
     pub string: Option<String>,
+    /// The bitmap widget flags `mirror_horizontal` and `mirror_vertical`
+    /// (`+0x3c` bits 0 and 1): the sprite is drawn again flipped across
+    /// its placement point, once per axis (and once more for both).
+    pub mirror: [bool; 2],
 }
 
 /// One widget collection.
@@ -108,6 +140,8 @@ pub struct Collection {
     pub class: String,
     /// Its first placement.
     pub place: Option<Placement>,
+    /// The state flags that gate the whole collection, as a widget's.
+    pub states: BTreeSet<String>,
     /// Its widgets, bitmaps then text.
     pub widgets: Vec<Widget>,
 }
@@ -144,12 +178,13 @@ fn states(s: &h3map::tag::Struct) -> BTreeSet<String> {
 
 fn widget<R: Read + Seek>(m: &H3Map<R>, w: &h3map::tag::Struct, text: bool) -> Widget {
     let render = w.block("render_data").and_then(|b| b.first());
-    let animation = w
-        .block("animation_data")
-        .and_then(|b| b.first())
-        .and_then(|a| a.tag_ref("active_animation"))
-        .filter(|r| !r.datum.is_none())
-        .and_then(|r| m.tag_name(r.datum).map(str::to_owned));
+    let named = |field: &str| {
+        w.block("animation_data")
+            .and_then(|b| b.first())
+            .and_then(|a| a.tag_ref(field))
+            .filter(|r| !r.datum.is_none())
+            .and_then(|r| m.tag_name(r.datum).map(str::to_owned))
+    };
     Widget {
         name: w.int("artist_name").and_then(|v| m.string_id(v as u32)).unwrap_or_default().to_owned(),
         text,
@@ -160,8 +195,15 @@ fn widget<R: Read + Seek>(m: &H3Map<R>, w: &h3map::tag::Struct, text: bool) -> W
         input_a: render.and_then(|r| r.enum_name("external_input_a")).unwrap_or_default().to_owned(),
         bitmap: w.tag_ref("bitmap").filter(|r| !r.datum.is_none()).map(|r| r.datum),
         sequence: w.int("sequence_index").unwrap_or(0).clamp(0, 255) as u8,
-        active_animation: animation,
+        active_animation: named("active_animation"),
+        animation: named("animation"),
         string: if text { w.int("input_string").and_then(|v| m.string_id(v as u32)).map(str::to_owned) } else { None },
+        mirror: if text {
+            [false; 2]
+        } else {
+            let f = w.flag_names("flags").unwrap_or_default();
+            [f.contains(&"mirror_horizontal"), f.contains(&"mirror_vertical")]
+        },
     }
 }
 
@@ -176,6 +218,41 @@ pub fn sprite_size(bm: &h3map::bitmap::Bitmap, sequence: u8) -> Option<(u32, u32
     let img = bm.images.get(usize::try_from(image).ok()?)?;
     let px = |span: f32, of: u32| ((span * of as f32).round() as u32).max(1);
     Some((px(r - l, img.width), px(b - t, img.height)))
+}
+
+/// The RGBA8 texels of the sprite `sequence` of the bitmap `bm` (the tag
+/// `id` of `set.main`) draws, with its width and height: the first
+/// sprite's rectangle on its image, or the sequence's first image whole,
+/// as [`sprite_size`] measures it.
+pub fn sprite_texels<R: Read + Seek>(
+    set: &mut h3map::resource::MapSet<R>,
+    pages: &mut h3map::bitmap::Pages,
+    bm: &h3map::bitmap::Bitmap,
+    id: H3Id,
+    sequence: u8,
+) -> Result<(u32, u32, Vec<u8>)> {
+    let seq = bm.sequences.get(usize::from(sequence)).ok_or_else(|| invalid(format!("no sequence {sequence}")))?;
+    let (image, [l, _, t, _]) = match seq.sprites.first() {
+        Some(s) => (s.image, s.bounds),
+        None => (seq.first_image, [0.0, 1.0, 0.0, 1.0]),
+    };
+    let (w, h) = sprite_size(bm, sequence).ok_or_else(|| invalid(format!("sequence {sequence}: no sprite size")))?;
+    let index = usize::try_from(image).map_err(|_| invalid(format!("image {image}")))?;
+    let (zone, play) = (set.main.zone()?, set.main.play()?);
+    let levels = h3map::bitmap::read_levels(set, &play, &zone, pages, bm, id, index)?;
+    let base = levels.iter().find(|l| l.level == 0 && l.face == 0).ok_or_else(|| invalid("no base level"))?;
+    let rgba = base.to_rgba8()?;
+    let (iw, ih) = (base.width, base.height);
+    let (x0, y0) = ((l * iw as f32).round() as u32, (t * ih as f32).round() as u32);
+    if x0 + w > iw || y0 + h > ih {
+        return Err(invalid(format!("sprite {w}x{h} at ({x0}, {y0}) outside its {iw}x{ih} image")));
+    }
+    let mut out = Vec::with_capacity((w * h * 4) as usize);
+    for y in y0..y0 + h {
+        let row = ((y * iw + x0) * 4) as usize;
+        out.extend_from_slice(&rgba[row..row + (w * 4) as usize]);
+    }
+    Ok((w, h, out))
 }
 
 /// Reads the `chdt` tag `id`.
@@ -196,6 +273,7 @@ pub fn read<R: Read + Seek>(m: &mut H3Map<R>, id: H3Id) -> Result<Chud> {
             name: c.int("artist_name").and_then(|v| m.string_id(v as u32)).unwrap_or_default().to_owned(),
             class: c.enum_name("scripting_class").unwrap_or_default().to_owned(),
             place: placement(c),
+            states: states(c),
             widgets,
         });
     }
@@ -251,26 +329,38 @@ pub struct Plan {
     pub losses: Vec<String>,
 }
 
-/// A Halo 3 anchor as Halo 2's corner and the offset it adds (Halo 2
-/// pixels, y down) for the anchors Halo 2 has no corner for. `None` for an
-/// anchor the plan does not place.
+/// A Halo 3 anchor as Halo 2's corner and the offset it adds, in virtual
+/// pixels (y down), for the anchors Halo 2 has no corner for. `None` for
+/// an anchor the plan does not place.
+///
+/// Halo 3 puts its anchors in the virtual frame (E: the switch at
+/// `0x8249bb00` on the anchor type; the frame's size at `0x828877a0`
+/// `+0x88`, `+0x8c`): the corners at the frame's corners, `top_center` at
+/// (w/2, 0), `center` at (w/2, h/2), `bottom_center` at (w/2, h), and
+/// grenade anchor `k` (human, plasma, brute, fire) at `(k * 53, 0)`
+/// ([`GRENADE_ANCHOR_OFFSET`]). Those are placed from Halo 2's top-left or
+/// bottom-left corner, not its centre, whose y follows the aim point.
+/// `crosshair` projects the aim, as Halo 2's centre does.
 fn anchor(name: &str) -> Option<(Anchor, [f32; 2])> {
+    let [w, h] = VIRTUAL;
     Some(match name {
         "top_left" => (Anchor::TopLeft, [0.0, 0.0]),
         "top_right" => (Anchor::TopRight, [0.0, 0.0]),
         "bottom_left" => (Anchor::BottomLeft, [0.0, 0.0]),
         "bottom_right" => (Anchor::BottomRight, [0.0, 0.0]),
-        "crosshair" | "center" | "center2" => (Anchor::Centre, [0.0, 0.0]),
-        // The grenade anchors sit at the top left (Halo 3's grenades are
-        // there; only the selected type draws, so the two share the point).
-        "grenade_human" | "grenade_plasma" => (Anchor::TopLeft, [0.0, 0.0]),
-        "top_center" => (Anchor::Centre, [0.0, -240.0]),
-        "bottom_center" => (Anchor::Centre, [0.0, 240.0]),
+        "crosshair" => (Anchor::Centre, [0.0, 0.0]),
+        "center" | "center2" => (Anchor::TopLeft, [w / 2.0, h / 2.0]),
+        "top_center" => (Anchor::TopLeft, [w / 2.0, 0.0]),
+        "bottom_center" => (Anchor::BottomLeft, [w / 2.0, 0.0]),
+        "grenade_human" => (Anchor::TopLeft, [0.0, 0.0]),
+        "grenade_plasma" => (Anchor::TopLeft, [GRENADE_ANCHOR_OFFSET, 0.0]),
+        "grenade_brute" => (Anchor::TopLeft, [2.0 * GRENADE_ANCHOR_OFFSET, 0.0]),
+        "grenade_fire" => (Anchor::TopLeft, [3.0 * GRENADE_ANCHOR_OFFSET, 0.0]),
         _ => return None,
     })
 }
 
-/// Whether a widget is drawn in the 720p full screen view.
+/// Whether a widget is drawn in the view the plan takes ([`FULLSCREEN`]).
 fn fullscreen(w: &Widget) -> bool {
     let any_window = w.states.iter().any(|s| s.starts_with("window_state."));
     !any_window || w.states.contains(FULLSCREEN)
@@ -306,13 +396,13 @@ fn piece(c: &Collection, w: &Widget, role: Role, state: [u8; 20]) -> std::result
     }
     let mirror = u16::from(scale[0] < 0.0) | u16::from(scale[1] < 0.0) << 1;
     let scale = scale.map(f32::abs);
-    let off = |v: f32, shift: f32| (v * HALF + shift).round().clamp(i16::MIN as f32, i16::MAX as f32) as i16;
+    let off = |v: f32, shift: f32| ((v + shift) * SCALE).round().clamp(i16::MIN as f32, i16::MAX as f32) as i16;
     Ok(Piece {
         name: w.name.clone(),
         anchor: corner,
         offset: (off(x, shift[0]), off(y, shift[1])),
         registration: [(origin[0] + 1.0) / 2.0, (origin[1] + 1.0) / 2.0],
-        scale: [scale[0] * HALF, scale[1] * HALF],
+        scale: [scale[0] * SCALE, scale[1] * SCALE],
         bitmap,
         sequence: w.sequence,
         role,
@@ -357,10 +447,128 @@ fn lose(plan: &mut Plan, c: &Collection, w: &Widget, why: impl std::fmt::Display
     plan.losses.push(format!("{} / {}: {why}", c.name, w.name));
 }
 
+/// What a widget's state flags ask of Halo 2's state words
+/// ([`gate`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gate {
+    /// Shown whenever its HUD is.
+    Always,
+    /// Shown while Halo 2's grenade type `k` (frag 0, plasma 1) is
+    /// selected.
+    Grenade(u8),
+    /// Shown on the stowed weapon's pass (word C `0x04`).
+    Backpack,
+}
+
+/// State flags that hold whenever Halo 2 draws the HUD the plan writes
+/// them into: the Spartan, in first person, one weapon in the right hand,
+/// unzoomed, the shield and the sensor there, the binoculars away.
+/// Halo 3's sensor range flags pick the range's label; Halo 2's sensor has
+/// one range, Halo 3's multiplayer default 25 m.
+const HOLDS: [&str; 10] = [
+    "skin_state.spartan",
+    "unit_zoom_state.unzoomed",
+    "unit_armed_state.unarmed",
+    "unit_armed_state.single_wielding",
+    "unit_misc_state.motion_sensor_enabled",
+    "unit_misc_state.binoculars_disabled",
+    "unit_misc_state.first_person",
+    "unit_misc_state.shield_available",
+    "weapon_armed_state.right_hand",
+    "hindsight_state.sensor_range_25m",
+];
+
+/// The fields of the state block that never gate: hidden-state words
+/// (they hide), the flash words (the plugin's notes: a flash word plays an
+/// animation, the widget is drawn), and the view (`fullscreen`).
+const NOT_GATES: [&str; 4] = ["hidden_state", "non_weapon_flash", "weapon_flash", "window_state"];
+
+/// The gate of `w` in `c`: each state block (the collection's, the
+/// widget's) gates by its words, and a word passes when one of its flags
+/// does (the plugin's notes: one matching bit per word is enough). A word
+/// none of whose flags Halo 2 can tell is an error naming it.
+pub fn gate(c: &Collection, w: &Widget) -> std::result::Result<Gate, String> {
+    let mut out = Gate::Always;
+    for set in [&c.states, &w.states] {
+        let mut words: std::collections::BTreeMap<&str, Vec<&str>> = std::collections::BTreeMap::new();
+        for s in set {
+            let (field, _) = s.split_once('.').unwrap_or((s.as_str(), ""));
+            if !NOT_GATES.contains(&field) {
+                words.entry(field).or_default().push(s.as_str());
+            }
+        }
+        for flags in words.values() {
+            if flags.iter().any(|f| HOLDS.contains(f)) {
+                continue;
+            }
+            let special = flags.iter().find_map(|f| match *f {
+                "unit_misc_state.human_gren_selected" => Some(Gate::Grenade(0)),
+                "unit_misc_state.plasma_gren_selected" => Some(Gate::Grenade(1)),
+                "weapon_armed_state.backpack" => Some(Gate::Backpack),
+                _ => None,
+            });
+            match special {
+                Some(g) => out = g,
+                None => return Err(format!("gated by {}, which Halo 2's HUD has no state for", flags.join("|"))),
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Halo 2's state words of a stowed weapon's widget: show on word C
+/// `0x04` alone (docs/extensions/h1-runtime/hud-weapons.md: Halo 2 draws
+/// a weapon's `nhdt` for the stowed weapon with word C `0x04`; the retail
+/// `backpack` widget shows on it).
+pub const BACKPACK_STATE: [u8; 20] = {
+    let mut s = [0u8; 20];
+    s[4] = h1hud::weapon_word_c::BACKPACK as u8;
+    s
+};
+
+/// `p` and the copies Halo 3's mirror flags draw: each flag adds the
+/// pieces so far flipped across the placement point on its axis (the
+/// registration mirrored, Halo 2's widget flag bit 0 or 1 toggled).
+pub fn mirrored(p: Piece, mirror: [bool; 2]) -> Vec<Piece> {
+    let mut out = vec![p];
+    for (axis, on) in mirror.into_iter().enumerate() {
+        if !on {
+            continue;
+        }
+        let flipped: Vec<Piece> = out
+            .iter()
+            .map(|q| {
+                let mut m = q.clone();
+                m.registration[axis] = 1.0 - m.registration[axis];
+                m.flags ^= 1 << axis;
+                m
+            })
+            .collect();
+        out.extend(flipped);
+    }
+    out
+}
+
+fn push(plan: &mut Plan, c: &Collection, w: &Widget, role: Role, state: [u8; 20]) {
+    match piece(c, w, role, state) {
+        Ok(p) => plan.pieces.extend(mirrored(p, w.mirror)),
+        Err(why) => lose(plan, c, w, why),
+    }
+}
+
+/// Whether `w` of `c` is drawn in the view the plan takes.
+fn in_view(c: &Collection, w: &Widget) -> bool {
+    let any_window = c.states.iter().any(|s| s.starts_with("window_state."));
+    (!any_window || c.states.contains(FULLSCREEN)) && fullscreen(w)
+}
+
 /// The unit HUD's pieces from `chud` (the player's: `spartan`): the shield
-/// meter, its border and the helmet frame, the motion tracker's frame.
-/// Grenades, messages, the shield's overshield layers and the other views
-/// are losses.
+/// meter and its border, the helmet frame, the motion tracker's frame and
+/// range label, and the frag and plasma grenades with their counts, each
+/// type at its own anchor and its highlight shown while it is selected.
+/// The shield's overshield layers, spike and fire grenades, messages,
+/// widgets gated by states Halo 2 has no word for and the other views are
+/// losses.
 pub fn plan_unit(chud: &Chud) -> Plan {
     let mut plan = Plan::default();
     for c in &chud.collections {
@@ -381,18 +589,24 @@ pub fn plan_unit(chud: &Chud) -> Plan {
             continue;
         }
         for w in &c.widgets {
-            if !fullscreen(w) {
+            if !in_view(c, w) {
                 continue;
             }
+            let state = match gate(c, w) {
+                Ok(Gate::Always) => h1hud::STATE,
+                Ok(Gate::Grenade(k)) if grenade == Some(k) => h1hud::GRENADE_STATES[usize::from(k)],
+                Ok(g) => {
+                    lose(&mut plan, c, w, format_args!("{g:?} on the unit's HUD"));
+                    continue;
+                }
+                Err(why) => {
+                    lose(&mut plan, c, w, why);
+                    continue;
+                }
+            };
             if w.text {
                 match count_input(w, grenade) {
-                    Ok(i) if grenade.is_some() => {
-                        let state = h1hud::GRENADE_STATES[usize::from(grenade.unwrap_or(0))];
-                        match piece(c, w, Role::Count(i), state) {
-                            Ok(p) => plan.pieces.push(p),
-                            Err(why) => lose(&mut plan, c, w, why),
-                        }
-                    }
+                    Ok(i) if grenade.is_some() => push(&mut plan, c, w, Role::Count(i), state),
                     Ok(_) => lose(&mut plan, c, w, "text"),
                     Err(why) => lose(&mut plan, c, w, why),
                 }
@@ -404,6 +618,11 @@ pub fn plan_unit(chud: &Chud) -> Plan {
             }
             if w.active_animation.as_deref().is_some_and(|a| a.ends_with("\\invisible")) {
                 lose(&mut plan, c, w, "drawn only by a flash");
+                continue;
+            }
+            // The sensor's sweep: Halo 2's own sensor draws it.
+            if sensor && [&w.animation, &w.active_animation].iter().any(|a| a.as_deref().is_some_and(|a| a.ends_with("_ping"))) {
+                lose(&mut plan, c, w, "the sweep: Halo 2's sensor draws its own");
                 continue;
             }
             let input = (w.input_a == "shield_amount").then_some(input::SHIELD);
@@ -418,18 +637,16 @@ pub fn plan_unit(chud: &Chud) -> Plan {
                     continue;
                 }
             };
-            let state = grenade.map_or(h1hud::STATE, |k| h1hud::GRENADE_STATES[usize::from(k)]);
-            match piece(c, w, role, state) {
-                Ok(p) => plan.pieces.push(p),
-                Err(why) => lose(&mut plan, c, w, why),
-            }
+            push(&mut plan, c, w, role, state);
         }
     }
     plan
 }
 
-/// A weapon HUD's pieces: the panel's sprites and ammo meters and the
-/// crosshair. Counts (text) are losses.
+/// A weapon HUD's pieces: the panel's sprites, ammo meters and counts,
+/// the stowed weapon's icon, and the crosshair. Warning flashes, widgets
+/// gated by states Halo 2 has no word for (zoom levels, crosshair
+/// targets, pickups) and the other views are losses.
 pub fn plan_weapon(chud: &Chud) -> Plan {
     let mut plan = Plan::default();
     for c in &chud.collections {
@@ -437,19 +654,31 @@ pub fn plan_weapon(chud: &Chud) -> Plan {
             continue;
         }
         for w in &c.widgets {
-            if !fullscreen(w) {
-                continue;
-            }
-            if w.text {
-                match count_input(w, None).and_then(|i| piece(c, w, Role::Count(i), h1hud::ACTIVE_WEAPON_STATE)) {
-                    Ok(p) => plan.pieces.push(p),
-                    Err(why) => lose(&mut plan, c, w, format_args!("count: {why}")),
-                }
+            if !in_view(c, w) {
                 continue;
             }
             // Flash layers are animated warnings (`flashes` sort layer).
             if w.layer == "flashes" || c.name.starts_with("warning_flashes") {
                 lose(&mut plan, c, w, "a warning flash");
+                continue;
+            }
+            let state = match gate(c, w) {
+                Ok(Gate::Always) => h1hud::ACTIVE_WEAPON_STATE,
+                Ok(Gate::Backpack) => BACKPACK_STATE,
+                Ok(g) => {
+                    lose(&mut plan, c, w, format_args!("{g:?} on a weapon's HUD"));
+                    continue;
+                }
+                Err(why) => {
+                    lose(&mut plan, c, w, why);
+                    continue;
+                }
+            };
+            if w.text {
+                match count_input(w, None) {
+                    Ok(i) => push(&mut plan, c, w, Role::Count(i), state),
+                    Err(why) => lose(&mut plan, c, w, format_args!("count: {why}")),
+                }
                 continue;
             }
             let input = match w.input_a.as_str() {
@@ -465,10 +694,7 @@ pub fn plan_weapon(chud: &Chud) -> Plan {
                     continue;
                 }
             };
-            match piece(c, w, role, h1hud::ACTIVE_WEAPON_STATE) {
-                Ok(p) => plan.pieces.push(p),
-                Err(why) => lose(&mut plan, c, w, why),
-            }
+            push(&mut plan, c, w, role, state);
         }
     }
     plan
