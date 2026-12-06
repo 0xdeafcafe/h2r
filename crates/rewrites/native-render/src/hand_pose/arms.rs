@@ -1076,7 +1076,10 @@ mod tests {
         let s = Scene { shoulders: [Some([-0.6, -0.08, -0.1]), None], ..scene(x) };
         let posed = pose(&s, &t(), &mut far, &sides);
         assert!(posed.clamped && posed.from_body == [true, false]);
-        let (sh, el, wr) = (w(&far, 1), w(&far, 2), w(&far, 3));
+        // The clamped arm's upper arm collapses toward the elbow (confidence
+        // 0), so the bend is read from the solved shoulder.
+        let (sh, el, wr) = (posed.shoulders[0].unwrap(), w(&far, 2), w(&far, 3));
+        assert_eq!(posed.confidence[0], 0.0, "a clamped arm's upper arm collapses");
         assert!(near(wr, x.compose(&before[3]).position, 1e-4), "the hand leads: {wr:?}");
         assert!(length(cross(sub(el, sh), sub(wr, el))) > 1e-6, "bent, not locked straight");
         // No socket: the head's rule.
