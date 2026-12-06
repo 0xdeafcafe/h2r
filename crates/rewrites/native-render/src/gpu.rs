@@ -2001,6 +2001,16 @@ impl GpuWorld {
         self.select_accumulation_size(selection, target.map(|target| target.size))
     }
 
+    /// Whether any of this world's draws reads the texture accumulation
+    /// target: a reflection (a mirror, a probe face) chooses its own parts
+    /// from all of them, so the world stage asks for the target for it
+    /// before its first replay.
+    pub fn any_texaccum(&self) -> bool {
+        self.programs.as_ref().is_some_and(|p| {
+            self.world.draws.iter().any(|d| p.program(d.material).is_some_and(|p| p.needs_texaccum()))
+        })
+    }
+
     /// Screen-space material inputs use the target's logical extent at every render scale.
     pub fn select_accumulation_size(&self, selection: &mut WorldSelection, size: Option<(u32, u32)>) -> bool {
         let needed = self.programs.as_ref().is_some_and(|p| selection.materials.keys()

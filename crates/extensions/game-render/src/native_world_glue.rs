@@ -71,6 +71,11 @@ pub struct Ready {
     /// Published with the GPU bindings. A live edit clears it under the
     /// GPU lock. Testing scene ownership must never depend on lock contention.
     relit: AtomicBool,
+    /// Some part reads the texture accumulation target
+    /// (`GpuWorld::any_texaccum`), so a reflection of this world may: the
+    /// world stage asks for the target from the first frame
+    /// ([`world_samples`]). A shader edit's refresh sets it again.
+    texaccum: AtomicBool,
     pub(crate) upload_device: Option<(wgpu::Device, wgpu::Queue)>,
     /// Resident layer-3 parts in each rigid placement or cluster, in section order.
     section_parts: HashMap<Owner, Vec<u8>>,
@@ -902,6 +907,7 @@ fn refresh_shaders(key: &BspKey, ready: &Ready, tags: &[u32]) -> Result<(), Stri
         Stage::Bitmap { bitmap, image } => images.get(&(bitmap, image)).cloned(),
         _ => None,
     }, &layered)?;
+    ready.texaccum.store(gpu.any_texaccum(), Ordering::Relaxed);
     drop(guard);
     // Flush the writes before the next admitted draw.
     queue.submit([]);
@@ -959,6 +965,19 @@ fn display_section_parts(
 /// for it ([`WorldPass::samples`]), so the mirror finds it bound. The frame
 /// that finds it missing draws its reflection without the world.
 static MIRROR_TEXACCUM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// What a game view's world stage samples: the accumulation target
+/// (`Game(1)`) when its own selection reads it (`view`), when some part of
+/// the world reads it (`world`, [`Ready::texaccum`]), or once a
+/// reflection's selection has found it missing (`missed`,
+/// [`MIRROR_TEXACCUM`]). A mirror or probe face draws parts of its own
+/// choosing (`WorldPass::mirror_parts`), which may read it where the
+/// view's do not; asked for only after a reflection missed it, the first
+/// reflection that needs it draws no world (the first frame from a
+/// `render.view` camera, whose mirror sees parts the player's did not).
+fn world_samples(view: bool, world: bool, missed: bool) -> Vec<frame_types::TargetRef> {
+    (view || world || missed).then_some(frame_types::TargetRef::Game(1)).into_iter().collect()
+}
 
 struct WorldPass {
     selection: Arc<WorldSelection>,
@@ -1102,11 +1121,13 @@ impl native_render::stage::Stage for WorldPass {
     }
 
     /// The accumulation target when the view's selection samples it, or a
-    /// mirror of this world has ([`MIRROR_TEXACCUM`]): a mirror draws the
-    /// unculled parts, which may sample it where the view's do not.
+    /// reflection of this world may ([`world_samples`]).
     fn samples(&self) -> Vec<frame_types::TargetRef> {
-        let mirror = MIRROR_TEXACCUM.load(Ordering::Relaxed);
-        (self.selection.texaccum.is_some() || mirror).then_some(frame_types::TargetRef::Game(1)).into_iter().collect()
+        world_samples(
+            self.selection.texaccum.is_some(),
+            self.ready.texaccum.load(Ordering::Relaxed),
+            MIRROR_TEXACCUM.load(Ordering::Relaxed),
+        )
     }
 
     /// The material programs' parts as commands for the frame's encoder:
@@ -1837,6 +1858,7 @@ fn load_ready(
     if !send(StageReady::World(Arc::new(Ready {
         sun_world: Some(sun_world),
         relit: AtomicBool::new(gpu.has_relight()),
+        texaccum: AtomicBool::new(gpu.any_texaccum()),
         retire: Some(retire),
         part_bounds,
         h3_transparents,
@@ -2580,6 +2602,20 @@ mod tests {
         ]);
         assert!(display_section_parts([Owner::Cluster(2)].into_iter(), &resident, &bounds, &frustum(1.)).is_empty());
         assert_eq!(display_section_parts([Owner::Cluster(2)].into_iter(), &resident, &bounds, &frustum(0.75)), [(Owner::Cluster(2), 0)]);
+    }
+
+    /// A world whose parts read the accumulation target asks for it
+    /// before any reflection has missed it: the first mirror from a
+    /// `render.view` camera, which sees parts the player's view did not,
+    /// draws its world.
+    #[test]
+    fn the_world_asks_for_the_accumulation_target_before_a_reflection_misses_it() {
+        let target = vec![frame_types::TargetRef::Game(1)];
+        assert_eq!(world_samples(false, true, false), target);
+        assert_eq!(world_samples(true, false, false), target);
+        assert_eq!(world_samples(false, false, true), target);
+        assert!(world_samples(false, false, false).is_empty());
+        assert!(!Ready::default().texaccum.load(Ordering::Relaxed));
     }
 
     #[test]
