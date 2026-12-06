@@ -12,11 +12,12 @@
 //! Draft renderer's vertices, which the viewport uploads as the
 //! [`Blockout`](scenario_edit::layers::LayerId::Blockout) overlay (`viewport.rs`).
 
-use dear_imgui_rs::{DrawListMut, Key, MouseButton, Ui};
+use dear_imgui_rs::{DrawListMut, Key, MouseButton, TextureId, Ui};
+use dear_imgui_wgpu::ExternalTextureId;
 use scenario_edit::geometry::{Camera, Vec3};
 use scenario_edit::render::Vertex;
 
-use super::{Pointer, Press};
+use super::{Gpu, Pointer, Press};
 use crate::app::App;
 use crate::ui::controls;
 use crate::app::blockout::{self as bo, Drag};
@@ -443,18 +444,123 @@ fn paint_gauges(ui: &Ui, list: &DrawListMut<'_>, s: &Screen<'_>, g: &blockout_bu
     }
 }
 
-/// The Plan layer (`app::blockout_plan`): each mark of the plan on the
-/// ground, labelled with its id and tip, and in place with why when the
-/// latest proposal makes nothing of it (unsupported, unread, a conflict);
-/// the brushes that proposal adds or changes as wire.
-fn paint_plan(ui: &Ui, list: &DrawListMut<'_>, s: &Screen<'_>, app: &App) {
+/// The sketch of the block-out's Plan bench draft (`app::plan_draft`) on
+/// the GPU, uploaded again when its picture changes.
+#[derive(Default)]
+pub(crate) struct UnderlayTexture {
+    shown: Option<(String, wgpu::Texture, ExternalTextureId)>,
+}
+
+impl UnderlayTexture {
+    /// The texture of the sketch the Plan layer shows now, if any.
+    pub(crate) fn sync(&mut self, gpu: &mut Gpu<'_>, app: &App) -> Option<TextureId> {
+        let want = app
+            .blockout
+            .map()
+            .filter(|_| app.blockout.on && app.plan.show)
+            .and_then(|m| app.plan_draft_of(m))
+            .and_then(|d| d.underlay.as_ref());
+        let Some(u) = want else {
+            if let Some((_, _, id)) = self.shown.take() {
+                let _ = gpu.renderer.unregister_external_texture(id);
+            }
+            return None;
+        };
+        if self.shown.as_ref().is_none_or(|(digest, _, _)| *digest != u.digest) {
+            if let Some((_, _, id)) = self.shown.take() {
+                let _ = gpu.renderer.unregister_external_texture(id);
+            }
+            let [w, h] = u.transform.size;
+            let extent = wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 };
+            let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("plan sketch"),
+                size: extent,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                // Dear ImGui takes texels as sRGB-encoded already.
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            gpu.queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &u.rgba,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * w), rows_per_image: Some(h) },
+                extent,
+            );
+            let view = texture.create_view(&Default::default());
+            let id = gpu.renderer.register_external_texture(&view).ok()?;
+            self.shown = Some((u.digest.clone(), texture, id));
+        }
+        self.shown.as_ref().map(|(_, _, id)| id.texture_id())
+    }
+}
+
+/// A round length near `about`: 1, 2 or 5 times a power of ten.
+fn round_length(about: f64) -> f64 {
+    let ten = 10f64.powf(about.max(1e-6).log10().floor());
+    [5.0, 2.0, 1.0].into_iter().map(|k| k * ten).find(|l| *l <= about).unwrap_or(ten)
+}
+
+/// The draft's sketch on the ground (`underlay` is its texture), outlined,
+/// with a scale bar in world units along its south edge.
+fn paint_underlay(ui: &Ui, list: &DrawListMut<'_>, s: &Screen<'_>, u: &crate::app::plan_draft::Underlay, underlay: Option<TextureId>) {
+    let ground = |q: [f64; 2]| [q[0] as f32, q[1] as f32, 0.01];
+    let corners = u.transform.corners();
+    let on_screen = corners.map(|c| s.at(ground(c)));
+    if let (Some(tex), [Some(a), Some(b), Some(c), Some(d)]) = (underlay, on_screen) {
+        list.add_image_quad(tex, a, b, c, d, [0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0], [1.0, 1.0, 1.0, 0.8]);
+    }
+    for i in 0..4 {
+        line(list, s, ground(corners[i]), ground(corners[(i + 1) % 4]), PLAN_QUIET, 1.0);
+    }
+    let lo = |a: usize| corners.iter().map(|c| c[a]).fold(f64::INFINITY, f64::min);
+    let hi = |a: usize| corners.iter().map(|c| c[a]).fold(f64::NEG_INFINITY, f64::max);
+    let length = round_length((hi(0) - lo(0)) * 0.25);
+    let from = [lo(0) + length * 0.1, lo(1) + length * 0.1];
+    let to = [from[0] + length, from[1]];
+    line(list, s, ground(from), ground(to), CHIP_TEXT, 3.0);
+    for end in [from, to] {
+        line(list, s, ground([end[0], end[1] - length * 0.04]), ground([end[0], end[1] + length * 0.04]), CHIP_TEXT, 2.0);
+    }
+    if let Some(q) = s.at(ground(from)) {
+        let text = format!("{length} world units");
+        let at = [q[0], q[1] + 4.0];
+        let size = ui.calc_text_size(&text);
+        list.add_rect(at, [at[0] + size[0] + 6.0, at[1] + size[1] + 2.0], CHIP_FILL).filled(true).build();
+        list.add_text([at[0] + 3.0, at[1] + 1.0], CHIP_TEXT, &text);
+        controls::record_overlay(&text, at, size);
+    }
+}
+
+/// The Plan layer (`app::blockout_plan`): the Plan bench draft's sketch
+/// when it has one, then each mark of the draft's staged plan (else the
+/// package's plan) on the ground, labelled with its id and tip, and in
+/// place with why when the latest proposal makes nothing of it
+/// (unsupported, unread, a conflict); the brushes that proposal adds or
+/// changes as wire.
+fn paint_plan(ui: &Ui, list: &DrawListMut<'_>, s: &Screen<'_>, app: &App, underlay: Option<TextureId>) {
     use crate::app::blockout_plan::drawn;
     use plan_gen::Status;
     let p = &app.plan;
-    let Some(plan) = p.plan.as_ref().filter(|_| p.show && p.map.as_deref() == app.blockout.map()) else {
+    let Some(map) = app.blockout.map().filter(|_| p.show) else {
         return;
     };
-    let ready = p.map.as_deref().and_then(|m| p.ready(m)).and_then(|g| g.outcome.as_ref().ok());
+    let draft = app.plan_draft_of(map);
+    if let Some(u) = draft.and_then(|d| d.underlay.as_ref()) {
+        paint_underlay(ui, list, s, u, underlay);
+    }
+    let package = p.plan.as_ref().filter(|_| p.map.as_deref() == Some(map));
+    let Some(plan) = draft.and_then(|d| d.plan.as_ref()).or(package) else {
+        return;
+    };
+    let ready = p.ready(map).and_then(|g| g.outcome.as_ref().ok());
     let ground = |q: [f32; 2]| [q[0], q[1], 0.02];
     for m in drawn(plan, ready.map(|r| &r.receipt)) {
         let colour = match m.status {
@@ -488,7 +594,7 @@ fn paint_plan(ui: &Ui, list: &DrawListMut<'_>, s: &Screen<'_>, app: &App) {
 
 /// The gauges, the Draft preview and the picked brush over the
 /// picture `camera` drew, in block-out mode.
-pub(crate) fn overlay(ui: &Ui, app: &App, camera: &Camera, origin: [f32; 2], size: [f32; 2]) {
+pub(crate) fn overlay(ui: &Ui, app: &App, camera: &Camera, origin: [f32; 2], size: [f32; 2], underlay: Option<TextureId>) {
     let b = &app.blockout;
     let Some(doc) = b.doc().filter(|_| b.on) else { return };
     let s = Screen { camera, aspect: size[0] / size[1].max(1.0), origin, size };
@@ -506,7 +612,7 @@ pub(crate) fn overlay(ui: &Ui, app: &App, camera: &Camera, origin: [f32; 2], siz
         paint_gauges(ui, &list, &s, g, b.cursor.unwrap_or([0.0; 3]), &handles);
     }
 
-    paint_plan(ui, &list, &s, app);
+    paint_plan(ui, &list, &s, app, underlay);
     // Cuts are not in the built faces: shown as wire.
     for br in doc.of_form(blockout_build::Form::Cut) {
         wire_box(&list, &s, brush_corners(br), CUT, 1.0);

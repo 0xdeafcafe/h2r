@@ -9,7 +9,7 @@ use plan_gen::fixtures::{BOARDING_LOCK_PLAN, BOARDING_LOCK_PROPOSAL, BOARDING_LO
 
 use super::*;
 
-const MAP: &str = "boarding-lock";
+pub(super) const MAP: &str = "boarding-lock";
 
 /// A package holding the study's block-out; its file.
 fn boarding_lock(t: &Temp) -> PathBuf {
@@ -20,11 +20,11 @@ fn boarding_lock(t: &Temp) -> PathBuf {
     file
 }
 
-fn on_disk(file: &Path) -> Document {
+pub(super) fn on_disk(file: &Path) -> Document {
     Document::parse(&std::fs::read_to_string(file).unwrap()).unwrap()
 }
 
-fn open(t: &Temp) -> (App, Api, PathBuf) {
+pub(super) fn open(t: &Temp) -> (App, Api, PathBuf) {
     let mut app = app(t);
     let mut api = Api::new();
     let file = boarding_lock(t);
@@ -63,7 +63,9 @@ fn a_plan_set_generated_and_accepted_over_the_socket_is_one_undo_step() {
     assert_eq!(r["counts"]["brushes"], json!(12));
     assert_eq!(r["check"]["ok"], json!(true), "{}", r["check"]);
     assert_eq!(r["receipt"]["source_revision"], json!(plan_gen::revision(&source)));
-    assert_eq!(r["will_write"], json!([file.display().to_string()]));
+    let receipt = file.with_file_name("plan.receipt.json");
+    assert_eq!(r["will_write"], json!([file.display().to_string(), receipt.display().to_string()]));
+    assert!(!receipt.exists());
     assert_eq!(on_disk(&file), source, "nothing is written before Accept");
 
     let a = api.call(&mut app, m::PLAN_ACCEPT, json!({"id": id})).expect("plan.accept");
@@ -74,11 +76,18 @@ fn a_plan_set_generated_and_accepted_over_the_socket_is_one_undo_step() {
     let again = api.call(&mut app, m::PLAN_ACCEPT, json!({"id": id})).unwrap_err();
     assert_eq!(again.code, code::REFUSED);
 
-    // One step: Undo gives the source back, Redo the proposal.
+    assert!(receipt.is_file(), "the receipt is written with the block-out");
+    assert_eq!(app.plan.accepted(MAP).map(|r| r.changed.clone()), Some(vec!["cargo-cover-b".to_owned()]));
+
+    // One step: Undo gives the source back and takes the receipt away, Redo the proposal.
     app.dispatch(Action::Undo);
     assert_eq!(on_disk(&file), source);
+    assert!(!receipt.exists());
+    assert!(app.plan.accepted(MAP).is_none());
     app.dispatch(Action::Redo);
     assert_eq!(on_disk(&file), Document::parse(BOARDING_LOCK_PROPOSAL).unwrap());
+    assert!(receipt.is_file());
+    assert!(app.plan.accepted(MAP).is_some());
 
     // A proposal made before an edit is refused at Accept.
     let late = api.call(&mut app, m::PLAN_GENERATE, json!({})).unwrap()["id"].as_u64().unwrap();

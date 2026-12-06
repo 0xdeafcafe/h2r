@@ -38,7 +38,7 @@ fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         changed |= super::controls::toggle(ui, "Construction grid", "construction-grid", &mut layers.construction_grid);
         changed |= super::controls::toggle(ui, "Blockout edges", "blockout-edges", &mut layers.blockout_edges);
         super::controls::toggle(ui, "Scale guides", "blockout-scale-guides", &mut app.blockout.show_gauges);
-        if app.plan.plan.is_some() {
+        if app.plan.plan.is_some() || app.blockout.map().and_then(|m| app.plan_draft_of(m)).is_some() {
             super::controls::toggle(ui, "Plan", "blockout-plan", &mut app.plan.show);
         }
         ui.separator();

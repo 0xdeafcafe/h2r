@@ -9795,6 +9795,7 @@ dependencies = [
  "hs",
  "hud-edit",
  "hud-kit",
+ "image",
  "input",
  "js-sys",
  "libc",
