@@ -607,7 +607,12 @@ fn load_model(opened: &mut Opened, definition: u32) -> Result<CpuModel, load::Er
         }
     }
     let h3 = crate::native_objects_glue::h3_parts(opened.formats.as_ref(), &geometry, &h3_looks);
-    let input = match compiled_parts(lit_parts(opened, &geometry)) {
+    let mut rig = body_rig(&geometry);
+    let drops = rig.as_ref().map(|rig| BodyDrops::new(rig, &geometry));
+    if let (Some(rig), Some(drops)) = (rig.as_mut(), drops.as_ref()) {
+        drops.set_cells(rig, &geometry);
+    }
+    let input = match compiled_parts(lit_parts(opened, &geometry, drops.as_ref())) {
         Ok(input) => input,
         Err(_) if !h3.is_empty() => LitModelInput::default(),
         Err(why) => return Err(why),
@@ -616,7 +621,7 @@ fn load_model(opened: &mut Opened, definition: u32) -> Result<CpuModel, load::Er
     Ok(CpuModel {
         nodes,
         arm_sides: geometry.nodes.iter().map(|n| n.name.as_deref().and_then(native_render::hand_pose::Side::from_node_name)).collect(),
-        body_rig: body_rig(&geometry).map(Arc::new),
+        body_rig: rig.map(Arc::new),
         node_maps: geometry.sections.iter().map(|section| section.node_map.clone()).collect(),
         section_parts: geometry.sections.iter().map(|s| SectionParts {
             has_subparts: !s.geometry.subparts.is_empty(),
@@ -640,13 +645,15 @@ fn load_model(opened: &mut Opened, definition: u32) -> Result<CpuModel, load::Er
     })
 }
 
-/// The model as a look-down body (`native_render::hand_pose::body::BodyRig`):
+/// The model as the VR own body (`native_render::hand_pose::body::BodyRig`):
 /// its nodes' names and parents, and its skin, every section's vertices
 /// with their section node indices taken through the section's node map
 /// to model nodes, as the palette's remap rows take them
-/// (`render_bridge::native_scene_lists::setup::palette::fill`). `None`
-/// for a model with no head or neck node (the arms, a weapon), which is
-/// never a body.
+/// (`render_bridge::native_scene_lists::setup::palette::fill`); a section
+/// with no vertex nodes is rigid on its `rigid_node`, as the palette draws
+/// it. Each drawn part keeps the vertices its indices name, for its fold
+/// and its bounds (`vr.body`). `None` for a model with no head or neck
+/// node (the arms, a weapon), which is never a body.
 pub(crate) fn body_rig(geometry: &RenderModelGeometry) -> Option<native_render::hand_pose::body::BodyRig> {
     use native_render::hand_pose::body::{BodyPart, BodyRig};
     let names: Vec<Option<&str>> = geometry.nodes.iter().map(|n| n.name.as_deref()).collect();
@@ -659,21 +666,52 @@ pub(crate) fn body_rig(geometry: &RenderModelGeometry) -> Option<native_render::
         .iter()
         .map(|n| model_load::inverse_bind(&n.wire.unknown_028[..]))
         .collect::<Option<_>>()?;
-    let vertices = geometry.sections.iter().flat_map(|section| {
-        let v = &section.vertices;
-        let map = |local: u8| -> u16 {
-            if section.node_map.is_empty() {
-                u16::from(local)
-            } else {
-                // Past the map: no node, so the rig drops the influence.
-                section.node_map.get(usize::from(local)).map_or(u16::MAX, |&node| u16::from(node))
-            }
-        };
-        v.positions.iter().zip(&v.node_indices).zip(&v.node_weights).map(move |((&position, indices), &weights)| {
-            (position, indices.map(map), weights)
-        })
-    });
+    let vertices = geometry.sections.iter().flat_map(section_skin);
     let mut rig = BodyRig::new(&names, &parents, &inverse_rest, vertices);
+    for section in &geometry.sections {
+        rig.add_section_skin(&inverse_rest, section_skin(section));
+    }
+    for (index, section) in geometry.sections.iter().enumerate() {
+        let (Ok(index), skin) = (u16::try_from(index), section_skin(section).collect::<Vec<_>>()) else { continue };
+        for (p, part) in section.geometry.parts.iter().enumerate() {
+            let Ok(p) = u8::try_from(p) else { break };
+            if !part.is_drawn() {
+                continue;
+            }
+            let mut used: Vec<usize> = section.geometry.indices.get(part.index_range()).unwrap_or(&[]).iter().map(|&i| usize::from(i)).collect();
+            used.sort_unstable();
+            used.dedup();
+            rig.add_part(&inverse_rest, index, p, used.into_iter().filter_map(|i| skin.get(i).copied()));
+        }
+    }
+    // The collar by the mesh: the torso-side vertices of every triangle
+    // that joins a head or neck vertex to one that is neither.
+    let mut seam = BTreeSet::new();
+    for (index, section) in geometry.sections.iter().enumerate() {
+        let skin: Vec<_> = section_skin(section).collect();
+        let head = |i: usize| skin.get(i).is_some_and(|&(_, n, w)| rig.on_head(n, w));
+        for part in section.geometry.parts.iter().filter(|p| p.is_drawn()) {
+            let indices = section.geometry.indices.get(part.index_range()).unwrap_or(&[]);
+            let triangles: Vec<[usize; 3]> = if part.is_triangle_list() {
+                indices.chunks_exact(3).map(|t| [t[0], t[1], t[2]].map(usize::from)).collect()
+            } else {
+                indices.windows(3).map(|t| [t[0], t[1], t[2]].map(usize::from)).collect()
+            };
+            for t in triangles {
+                if t[0] == t[1] || t[1] == t[2] || t[0] == t[2] || t.iter().any(|&i| i >= skin.len()) {
+                    continue;
+                }
+                if t.iter().any(|&i| head(i)) {
+                    seam.extend(t.iter().filter(|&&i| !head(i)).map(|&i| (index, i)));
+                }
+            }
+        }
+    }
+    let seam: Vec<_> = seam
+        .into_iter()
+        .filter_map(|(section, i)| section_skin(&geometry.sections[section]).nth(i))
+        .collect();
+    rig.seam_collar(&inverse_rest, seam);
     // Each section's region, permutation and level, for `vr.body`.
     rig.sections = vec![String::new(); geometry.sections.len()];
     for region in &geometry.regions {
@@ -688,6 +726,82 @@ pub(crate) fn body_rig(geometry: &RenderModelGeometry) -> Option<native_render::
         }
     }
     Some(rig)
+}
+
+/// `section`'s vertices as the rig takes them: model-space position, the
+/// model node of each influence (through the section's node map; past the
+/// map, `u16::MAX`, no node) and its weight. A section with no vertex
+/// nodes is wholly its rigid node's; with none of those either, its
+/// vertices name no node and the rig drops them.
+fn section_skin(section: &tags::model::Section) -> impl Iterator<Item = ([f32; 3], [u16; 4], [f32; 4])> + '_ {
+    let v = &section.vertices;
+    let rigid = u16::try_from(section.wire.rigid_node).ok().filter(|_| v.node_indices.is_empty());
+    let map = move |local: u8| -> u16 {
+        if section.node_map.is_empty() {
+            u16::from(local)
+        } else {
+            section.node_map.get(usize::from(local)).map_or(u16::MAX, |&node| u16::from(node))
+        }
+    };
+    v.positions.iter().enumerate().map(move |(i, &position)| match (v.node_indices.get(i), v.node_weights.get(i), rigid) {
+        (Some(indices), Some(&weights), _) => (position, indices.map(map), weights),
+        (_, _, Some(node)) => (position, [node, u16::MAX, u16::MAX, u16::MAX], [1.0, 0.0, 0.0, 0.0]),
+        _ => (position, [u16::MAX; 4], [0.0; 4]),
+    })
+}
+
+/// The triangles a body model (one with a [`body_rig`]) does not draw:
+/// each with a vertex [`BodyRig::drops`](native_render::hand_pose::body::BodyRig::drops)
+/// names, mostly on the head and neck (and, outside the arms' parts, the
+/// arms), which the own body folds to points with no axes, or, outside
+/// the arms' parts, standing above the head node in the rest pose
+/// ([`BodyRig::rises`](native_render::hand_pose::body::BodyRig::rises)):
+/// an Elite's armour beside its head, above the eye. The first
+/// person set loads a body model only as the VR own body, so its head
+/// draws in no other view.
+pub(crate) struct BodyDrops {
+    /// Per section, per vertex: dropped in an arm part, dropped elsewhere.
+    sections: Vec<Vec<(bool, bool)>>,
+    arm_parts: BTreeSet<(u16, u8)>,
+}
+
+impl BodyDrops {
+    pub(crate) fn new(rig: &native_render::hand_pose::body::BodyRig, geometry: &RenderModelGeometry) -> Self {
+        let sections = geometry
+            .sections
+            .iter()
+            .map(|section| section_skin(section).map(|(at, n, w)| (rig.drops(n, w, true), rig.rises(at) || rig.drops(n, w, false))).collect())
+            .collect();
+        let arm_parts = rig.parts.iter().filter(|p| rig.arm_part(p.section, p.part)).map(|p| (p.section, p.part)).collect();
+        BodyDrops { sections, arm_parts }
+    }
+
+    /// Whether part `part` of section `section` draws triangle `t`.
+    pub(crate) fn keeps(&self, section: usize, part: u8, t: &[u16; 3]) -> bool {
+        let arm = u16::try_from(section).is_ok_and(|s| self.arm_parts.contains(&(s, part)));
+        let Some(vertices) = self.sections.get(section) else { return true };
+        !t.iter().any(|&i| vertices.get(usize::from(i)).is_some_and(|&(in_arm, elsewhere)| if arm { in_arm } else { elsewhere }))
+    }
+
+    /// Gives `rig` the near clip's cells: each drawn part's triangles it
+    /// keeps, in the order `lit_parts` makes them subparts.
+    pub(crate) fn set_cells(&self, rig: &mut native_render::hand_pose::body::BodyRig, geometry: &RenderModelGeometry) {
+        for (s, section) in geometry.sections.iter().enumerate() {
+            for (p, part) in section.geometry.parts.iter().enumerate().filter(|(_, p)| p.is_drawn()) {
+                let cells = Self::filter(Some(self), s, p as u8, section.geometry.part_triangles(part));
+                rig.set_cells(s as u16, p as u8, cells);
+            }
+        }
+    }
+
+    /// `triangles` of part `part` of section `section` without those it
+    /// drops.
+    fn filter(drops: Option<&Self>, section: usize, part: u8, triangles: Vec<[u16; 3]>) -> Vec<[u16; 3]> {
+        match drops {
+            Some(d) => triangles.into_iter().filter(|t| d.keeps(section, part, t)).collect(),
+            None => triangles,
+        }
+    }
 }
 
 /// A layer-3 refusal names one material. Other layers of that material
@@ -705,6 +819,7 @@ fn compiled_parts(build: LitBuild) -> Result<LitModelInput, load::Error> {
 fn lit_parts(
     opened: &mut Opened,
     geo: &RenderModelGeometry,
+    drops: Option<&BodyDrops>,
 ) -> LitBuild {
     let mut sections = Vec::new();
     let mut used = BTreeSet::new();
@@ -736,7 +851,7 @@ fn lit_parts(
         // sorted pass `0x00040870`) name it as the scene's objects' do.
         let parts: Vec<_> = geometry.parts.iter().enumerate()
             .filter(|(_, part)| part.is_drawn())
-            .map(|(index, part)| (index as u8, part.material, geometry.part_triangles(part)))
+            .map(|(index, part)| (index as u8, part.material, BodyDrops::filter(drops, section_index, index as u8, geometry.part_triangles(part))))
             .collect();
         let vertex_count = section.vertices.positions.len();
         used.extend(parts.iter().filter_map(|(_, material, triangles)| {
@@ -761,10 +876,21 @@ fn lit_parts(
                 .enumerate()
                 .filter(|(_, part)| part.is_drawn())
                 .filter_map(|(index, part)| {
-                    Some((
-                        index as u8,
-                        native_render::object_program_gpu::lit_subparts(&geometry.indices, &geometry.subparts, part)?,
-                    ))
+                    // A body model's part draws its triangles one subpart
+                    // each, the own body's near clip's cells
+                    // (`BodyRig::near_clip`), in place of its own subparts.
+                    if drops.is_some() {
+                        let cells = BodyDrops::filter(drops, section_index, index as u8, geometry.part_triangles(part));
+                        if u16::try_from(cells.len()).is_ok() {
+                            let triangles = cells.into_iter().map(|t| vec![t]).collect();
+                            return Some((index as u8, native_render::object_program_gpu::LitSubparts { first: 0, triangles, listed: None }));
+                        }
+                    }
+                    let mut subparts = native_render::object_program_gpu::lit_subparts(&geometry.indices, &geometry.subparts, part)?;
+                    for triangles in &mut subparts.triangles {
+                        *triangles = BodyDrops::filter(drops, section_index, index as u8, std::mem::take(triangles));
+                    }
+                    Some((index as u8, subparts))
                 })
                 .collect(),
             // A record without bit 9 draws a strip part as a list.
@@ -773,8 +899,12 @@ fn lit_parts(
                 .iter()
                 .enumerate()
                 .filter(|(_, part)| part.is_drawn())
+                // A body model's parts draw their triangles as decoded:
+                // the own body's records choose its cells.
+                .filter(|_| drops.is_none())
                 .filter_map(|(index, part)| {
-                    Some((index as u8, native_render::object_program_gpu::lit_listed(&geometry.indices, part)?))
+                    let listed = native_render::object_program_gpu::lit_listed(&geometry.indices, part)?;
+                    Some((index as u8, BodyDrops::filter(drops, section_index, index as u8, listed)))
                 })
                 .collect(),
         });

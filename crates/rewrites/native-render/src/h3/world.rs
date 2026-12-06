@@ -258,6 +258,7 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
         u[70] = 1.0;
     }
     if one_layer {
+        u[32..36].copy_from_slice(&shader.third_transform);
         u[36..40].copy_from_slice(&shader.second_transform);
         u[40..44].copy_from_slice(&shader.alpha_test_transform);
         u[58] = f32::from(curves[2][0] as u8);
@@ -356,6 +357,7 @@ pub(crate) fn batch_group(
     let mut views: Vec<wgpu::TextureView> = Vec::with_capacity(3 * LAYERS + 2);
     let mut curves = [[Curve::Gamma2; 2]; LAYERS];
     let mut bumps = [false; LAYERS];
+    let mut third_curve = Curve::Gamma2;
     // A one-layer material's (standard or halogram) self-illumination
     // reads layer 1's base and detail slots (`batch_uniform`): white where
     // it names no map, and no detail for `simple`.
@@ -381,7 +383,17 @@ pub(crate) fn batch_group(
             ),
             None => (view(key(Map::Base), white).unwrap_or_else(|d| d), view(key(Map::Detail), grey).unwrap_or_else(|d| d)),
         };
-        let bump = view(key(Map::Bump), flat);
+        // A one-layer material's albedo third map takes layer 1's bump
+        // slot (grey where missing, as a detail map reads; its curve in
+        // `base_curve.w`, `batch_uniform`).
+        let third = (one_layer && l == 1).then(|| view(s.third, grey).unwrap_or_else(|d| d));
+        if let Some((_, curve)) = &third {
+            third_curve = *curve;
+        }
+        let bump = match third {
+            Some(t) => Err(t),
+            None => view(key(Map::Bump), flat),
+        };
         bumps[l] = bump.is_ok();
         let bump = bump.unwrap_or_else(|d| d);
         curves[l] = [base.1, detail.1];
@@ -395,7 +407,11 @@ pub(crate) fn batch_group(
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
-    queue.write_buffer(&buffer, 0, bytemuck::cast_slice(&uniform(curves, bumps)));
+    let mut u = uniform(curves, bumps);
+    if one_layer {
+        u[59] = f32::from(third_curve as u8);
+    }
+    queue.write_buffer(&buffer, 0, bytemuck::cast_slice(&u));
     let tv = wgpu::BindingResource::TextureView;
     let mut entries = vec![wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }];
     entries.extend(views.iter().enumerate().map(|(i, v)| wgpu::BindGroupEntry { binding: 1 + i as u32, resource: tv(v) }));
@@ -461,10 +477,11 @@ impl Layouts {
             count: None,
         };
         // Binding 2: the camera block ([`Camera::bytes`]); binding 3: the
-        // eye ([`eye_of`]).
+        // eye ([`eye_of`]), which an object part's vertex stage reads for its
+        // atmosphere (`h3_fog`).
         let frame = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("h3 frame"),
-            entries: &[uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT), sampler(1), uniform(2, wgpu::ShaderStages::FRAGMENT), uniform(3, wgpu::ShaderStages::FRAGMENT)],
+            entries: &[uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT), sampler(1), uniform(2, wgpu::ShaderStages::FRAGMENT), uniform(3, wgpu::ShaderStages::VERTEX_FRAGMENT)],
         });
         let mut entries = vec![uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT)];
         entries.extend((1..=SH_BINDING).map(texture));

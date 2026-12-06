@@ -8,7 +8,9 @@ mod scene;
 mod solve;
 
 pub(in crate::lighting) use input::ClusterLookup;
-pub(in crate::lighting) use scene::{GiGeometry, bsp_sky_lights, gi_geometry};
+pub(in crate::lighting) use scene::{BspSkies, GiGeometry, SkyRecord, bsp_sky_lights, gi_geometry, receiver_to_sky};
+#[cfg(test)]
+pub(in crate::lighting) use scene::lighting_sky;
 
 use anyhow::{Context, Result, ensure};
 use assets::ResourceFiles;

@@ -221,6 +221,8 @@ fn expected(shader: &Halo3Shader, light: Sample, maps: &Maps) -> [u8; 3] {
             let (m, curve) = second([128, 128, 128, 255]);
             PixelAlbedo::TwoChangeColor { mask: unit(m), curve, colors: reference::UNREAD_CHANGE_COLOURS }
         }
+        // The detail-mixing options are checked by `reference::detail_albedo`.
+        other => panic!("{other:?}: no pixel reference here"),
     };
     let p = Pixel {
         albedo,

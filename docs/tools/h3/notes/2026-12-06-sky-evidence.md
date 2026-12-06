@@ -1,0 +1,56 @@
+# Sky: vertex colour lighting, the atmosphere and the cloud albedo options
+
+Evidence for [objects.md](../objects.md), "The sky" and "The sky's atmosphere", and [materials.md](../materials.md), "Albedo options and alpha test". Nothing here states what the code does; the design pages do.
+
+## 2026-12-06
+
+Method: `default.xex` in the Ghidra project `h3` ([ghidra.md](../../../apps/cli/ghidra.md), "Halo 3 executable") read through a running bridge with a read-only disassembler; Guardian's and Valhalla's (`riverworld`) tags and shader ucode read from the owner's `halo3.iso` by a Python mirror of `h3map`'s tag reader and the Xenos disassembler (the lane ran no Rust tests). Checked by `disc_the_skies_carry_their_vertex_colour_and_atmosphere` and `disc_guardian_s_render_models_read_with_their_side_streams` (h3convert), `atmosphere::tests` and `h3::reference` tests. Commit: the one that adds this note.
+
+### The sky models
+
+| What | Value | Label |
+|---|---|---|
+| Sky materials, both maps | every one an `rmsh` of `shaders\shader` | V |
+| Guardian's | `skydome_dark` (`constant_color` 0.753), `tree_branches`, `treebark_a`, `tree_strip`, `guardian_canopy` (`two_detail_black_point`, `alpha_blend`), `fog_plane` (`parallax=simple`, `alpha_blend`); `shader_flags` all 0 | V |
+| Valhalla's `levels\multi\riverworld\sky\sky` | 10 meshes, all but mesh 6 with a declaration 14 stream (mesh flags bit 0) | V |
+| Valhalla's materials | `skydome` (`constant_color` (0.0039, 0.0039, 0.063), stars as self-illumination), `clouds_patchy` (`two_detail_black_point`), `clouds_horizon` (`default`), `clouds_cumulus` (`detail_blend`), `clouds_fore_frontlit` (`two_detail_overlay`), `clouds_hazy_wisps` (`two_detail_overlay`, additive), `mountains_snow`, `mountains_terrain` (`three_detail_blend`), `matte_waypoint_reverse`, `sun_halves`, `sun_ring`, `sun_lines`, `sundisk` | V |
+| Valhalla's `shader_flags` | skydome, clouds, mountains: bit 1, index 1; matte: index 3; suns: index 0; `sun_ring`: bit 0 | V |
+| Structure clusters, both maps | atmosphere index (`+0x19`) -1 in every cluster; atmosphere palette empty | V |
+
+The skydome's own albedo is near black: Valhalla's blue sky is the atmosphere's inscatter.
+
+### The pixel stage
+
+`vertex_color_lighting` (entry point 14) of Valhalla's `skydome` and `clouds_cumulus` and Guardian's `skydome_dark`: `(vertex colour + simple lights) * albedo + self-illumination * g_alt_exposure.x`, then `mad r0.xyz, r0, r6, r7` (o6 extinction, o7 inscatter), then `* g_exposure.x`; no 1/pi, no `diffuse_coefficient`. **E**.
+
+Albedo entry points (pixel `compiled_shaders[0]` of each template), `c255` literals 4.59479 and 21.112095:
+
+| Option | Template | Slots read |
+|---|---|---|
+| `detail_blend` | `_1_0_0_0_0_0_0_3_0_0` | 8 to 13 |
+| `two_detail_overlay` | `_6_0_0_0_0_0_0_3_0_0` | 11 to 17 |
+| `two_detail_black_point` | `_9_0_0_0_0_0_0_3_0_0` | 8 to 17 |
+| `three_detail_blend` | `_5_1_0_0_0_0_0_0_0_0` | 14 to 24 |
+
+`two_detail_black_point`'s `muls_prev r3.y, r2.w` and `two_detail_overlay`'s `muls_prev oC0.w, r2.w` multiply a previous scalar the disassembly does not show; read as `d1.a` and as `oC1.w`'s product. **S**.
+
+### The atmosphere
+
+Vertex stage: glvs rigid `vertex_color_lighting`, `compiled_shaders[23]`, slots 45 to 85, constants named `v_atmosphere_constant_0..5` (c233 to c238) and `v_atmosphere_constant_extra` (c15). **E**.
+
+| Address | What |
+|---|---|
+| 0x82164f90 | per frame: each setting's weights; the camera's cluster setting at 0x82165860 |
+| 0x821655f0 | accumulates the weighted settings (bit 0 `enable_atmosphere` only) |
+| 0x8216c7d8 | the overridden sun: colour by luminance (sRGB/D65 Y), direction `deg * pi / 180` |
+| 0x8216ca48 | the seven constants, vertex constants from 0xE9 (233), six; c15 at device `+0x870` |
+| 0x82180618 | off: `c234 = (0, 0, 0, -1)` |
+| 0x82171968, 0x8244e660 | per draw: `shader_flags` bit 0 off, bit 1 `0x8217bd18(custom_fog_setting_index)` at weight 1 |
+
+`c235.w = 1 + g` (`fadds f13, f13, f9` at 0x8216cc50), `c15 = 2g` (0x8216cc44), `c238.xyz` times `1 - g^2` (`fnmsubs` at 0x8216cb04), `c234.w = max(thickness, 0.1)`. **E**.
+
+Valhalla's `haze_skydome` (setting 1): flags 7, pitch 45, heading 25, colour (0.541, 0.584, 0.965), intensity 5, sea level 0, Rayleigh height 150, Mie height 5, g 0.1, bias 0, thickness 65536, `beta_m` (0.000825, 0.00141, 0.00296), `beta_p` (0.00172, 0.00222, 0.00315). **V**. Its constants: sun direction (0.641, 0.299, 0.707); sun colour (4.49, 4.85, 8.01); `c234.xyz` about (1764, 1336, 1311). At the horizon across the sun (cos 0) the inscatter tends to `c234.rgb (c237.rgb + 1.1^-1.5 c238.rgb)` = (0.69, 0.71, 1.08) before the exposure. **D**.
+
+Guardian's `forest_base` (flags 7) is reached by no material: its sky's `shader_flags` are 0 and no cluster names it. **V**.
+
+Not proven: the names of `skya` root `+0x20..+0x28` (the weights' falloff), `0x82098c90` as pow, and that `rayleigh_multiplier`, `mie_multiplier`, `de_saturation` are unread beyond this path.

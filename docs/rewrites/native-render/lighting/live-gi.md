@@ -112,17 +112,19 @@ choices"; the rest is the design, in the present tense.
 
 `h2 lighting bake <map> --bsp N --out DIR` reads the owner's disc and
 writes one transport cache per BSP (`transport.h2gi`, keyed by map, map
-checksum, BSP, structure checksum and bake version, `light_bake::cache::VERSION`),
+checksum, BSP, structure checksum and bake version, `light_bake::cache::VERSION`, 9),
 with `fit.json` and `report.md`, to a directory outside Git; slice G3
 installs it into the cache directory.
 
 A change to the fit alone needs no trace: `--from DIR` reads an earlier
 run's `transport.h2gi` (refused when its key or receiver count differ, or
-its version is older than `cache::TRACE_SINCE`) and runs the solve and fit,
+its version is older than `cache::TRACE_SINCE`, 9) and runs the solve and fit,
 about a minute against four. A cache version that changes the fit's
 layout and not the trace keeps the older trace readable: `cache::read`
 gives its transport and no baseline, and `h2 lighting lightmaps` and the
-game's bake fit it again rather than trace it.
+game's bake fit it again rather than trace it. A change to which sky a
+cluster sends its escaping rays to changes the trace, and moves
+`TRACE_SINCE` with `VERSION` (version 9: the lighting selector).
 `--gains A,B,..` sets the fit's gain grid (`fit::Config::gains`).
 
 It traces with the CPU BVH of the level's render geometry (clusters and
@@ -242,14 +244,14 @@ refuses it by name and reason in the bake's warnings (`not a bake source`).
 | Gel | A frustum's gel (`ligh +0x78`, image 0, level 0) projects through the frustum: `u = 0.5 + 0.5 x / extent`, `v = 0.5 - 0.5 y / extent` over the cross-section at the receiver's depth (`Cone::gel_uv`). Retail's frame block holds those rows as `(axis cross / extent + forward) * half` over `forward` (`0x000497a0`, stage 3 of `lightaccum_frustum_*_gel_tex`). The share is times the gel's luminance (a group is one scale per channel, so the tint is lost). P8 gels have no palette offline: logged by name, lit flat. Animated gels (several images) take frame 0, logged. A sphere's gel is ignored (its stage 3 is the volume), logged | rows **E**; axis signs and luminance **S** |
 | Refused, logged | Orthogonal and pyramid shapes, a dynamic-only light, and a frustum with a non-finite or empty field | |
 
-The transport cache (`VERSION` 6) holds the footprints, so a cache from
-spheres only is rebaked.
+The transport cache holds the footprints, so a cache from spheres only
+is rebaked.
 
 ### Light sources
 
 | Source | From | In the solve | Lost or unknown |
 |---|---|---|---|
-| Sun | The sky light's yaw and pitch (**E**), colour and power (**V**, `crates/formats/tags/src/defs/sky_.txt`). Each cluster names its sky ([structure-bsp.md](../../../formats/tags/structure-bsp.md), cluster `6c` and `6e`), and a surfel takes its cluster's | Direct onto surfels through a level sun map: one depth map of the whole BSP's static geometry along each sky light, drawn when that light moves. Onto pixels through the cascades | How the bake scaled colour and power; the four flag values (**S**: where the light applies in the bake). 22 of 91 skies have no light (**V**) |
+| Sun | The sky light's yaw and pitch (**E**), colour and power (**V**, `crates/formats/tags/src/defs/sky_.txt`). Each cluster's sky is its lighting sky (0x00130f60: its first sky field `6c`, else its drawn sky `6e`, else the BSP's; [structure-bsp.md](../../../formats/tags/structure-bsp.md), `solver::bsp_sky_lights`), the one selector for the receivers, the transport and the fit; a surfel takes its cluster's | Direct onto surfels through a level sun map: one depth map of the whole BSP's static geometry along each sky light, drawn when that light moves. Onto pixels through the cascades | How the bake scaled colour and power; the four flag values (**S**: where the light applies in the bake). 22 of 91 skies have no light (**V**) |
 | Sky | The sky's model drawn once into a small map and averaged per sender direction; `sky +34`'s fallback colour where there is no model | The 32 sky senders | The bake shot sky photons from sky quads in the level (**P**, c20 materials). Those faces are not in the render geometry (**S**), so a ray that leaves is taken as sky |
 | Glowing materials | The `shad +0x0c` block's self-illumination map and colour, on 239 of 2,288 tags (**V**, `crates/formats/tags/src/defs/shad.txt`) | Emission per surfel: colour times the map's mean over the surfel | That the block is the bake's input is **S**. The tools' per-material power, half-life and diffuse scale (**P**, c20) are not known to be on the disc |
 | Placed lights | `ligh` and the scenario's 428 placements (**V**, [effects.md](../../../formats/tags/effects.md)), as the scene's live lights | Onto surfels through the traced footprint, at the live colour and intensity. Their direct light on pixels stays retail's own per-light passes. Shapes: see "Placed light shapes" | Whether the bake counted them (**S**; the fit tests it) |

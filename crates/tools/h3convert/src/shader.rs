@@ -9,7 +9,7 @@
 //! | Halo 3 | Stored |
 //! |---|---|
 //! | `rmdf` categories and the material's `options` | the family ([`family`]), the layers and their bump flags |
-//! | `postprocess[0].textures[i]` named by the template's `textures[i]` | `rmsh`: `base_map`, `detail_map`, `bump_map`, `self_illum_map`, `self_illum_detail_map`, `detail_map2` or `color_mask_map`, `alpha_test_map`; `rmtr`: `blend_map` and `base_map_m_<i>`, `detail_map_m_<i>`, `bump_map_m_<i>`; each a texture pack key ([`tags::h3_shader::map_key`]) |
+//! | `postprocess[0].textures[i]` named by the template's `textures[i]` | `rmsh`: `base_map`, `detail_map`, `bump_map`, `self_illum_map`, `self_illum_detail_map`, `detail_map2` or `color_mask_map`, `detail_map3` or `detail_map_overlay`, `alpha_test_map`; `rmtr`: `blend_map` and `base_map_m_<i>`, `detail_map_m_<i>`, `bump_map_m_<i>`; each a texture pack key ([`tags::h3_shader::map_key`]) |
 //! | `postprocess[0].float_constants[j]` named by the template's `float_constants[j]` | `albedo_color` (`rmtr`: `global_albedo_tint`), `diffuse_coefficient` (`rmtr`: `diffuse_coefficient_m_<i>`), `self_illum_color`, `self_illum_intensity`, `albedo_color2`, `albedo_color3`, `neutral_gray`; a texture's transform is the constant its `texture_transform_constant_index` names |
 //! | the parts' lightmap chart | the key's chart suffix ([`Chart`]) and the stored page |
 //!
@@ -68,7 +68,20 @@ pub const TERRAIN_LOSSES: &[&str] = &[
 /// family leaves out of those is [`STANDARD_LOSSES`], and the options it
 /// draws as a simpler one are [`APPROXIMATED`].
 pub const STANDARD: &[(&str, &[&str])] = &[
-    ("albedo", &["default", "constant_color", "two_detail", "color_mask", "two_change_color"]),
+    (
+        "albedo",
+        &[
+            "default",
+            "constant_color",
+            "two_detail",
+            "color_mask",
+            "two_change_color",
+            "detail_blend",
+            "two_detail_overlay",
+            "two_detail_black_point",
+            "three_detail_blend",
+        ],
+    ),
     ("bump_mapping", &["standard", "off", "detail"]),
     ("alpha_test", &["none", "simple"]),
     ("self_illumination", &["off", "simple", "illum_detail"]),
@@ -292,6 +305,7 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
             let pick_of = |category: &str| picks.iter().find(|(c, _)| c == category).map_or("", |(_, o)| o.as_str());
             // The albedo entry point of each option
             // (docs/tools/h3/materials.md, "Albedo options and alpha test").
+            let mut third = None;
             let second = match pick_of("albedo") {
                 "constant_color" => {
                     shader.albedo = tags::h3_shader::Albedo::ConstantColor;
@@ -309,6 +323,24 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                         }
                     }
                     Some("color_mask_map")
+                }
+                "detail_blend" => {
+                    shader.albedo = tags::h3_shader::Albedo::DetailBlend;
+                    Some("detail_map2")
+                }
+                "two_detail_overlay" => {
+                    shader.albedo = tags::h3_shader::Albedo::TwoDetailOverlay;
+                    third = Some("detail_map_overlay");
+                    Some("detail_map2")
+                }
+                "two_detail_black_point" => {
+                    shader.albedo = tags::h3_shader::Albedo::TwoDetailBlackPoint;
+                    Some("detail_map2")
+                }
+                "three_detail_blend" => {
+                    shader.albedo = tags::h3_shader::Albedo::ThreeDetailBlend;
+                    third = Some("detail_map3");
+                    Some("detail_map2")
                 }
                 "two_change_color" => {
                     shader.albedo = tags::h3_shader::Albedo::TwoChangeColor;
@@ -346,6 +378,15 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                 shader.second = path.as_deref().map(tags::h3_shader::map_key);
                 if let Some(t) = t {
                     shader.second_transform = t;
+                }
+            }
+            if let Some((path, t)) = third.and_then(texture) {
+                if let Some(p) = &path {
+                    bitmaps.push(p.clone());
+                }
+                shader.third = path.as_deref().map(tags::h3_shader::map_key);
+                if let Some(t) = t {
+                    shader.third_transform = t;
                 }
             }
             if pick_of("alpha_test") == "simple" {

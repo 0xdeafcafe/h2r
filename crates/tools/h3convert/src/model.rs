@@ -20,13 +20,15 @@
 //! model by majority ([`wind`]). A model whose meshes name more than one
 //! compression record per mesh, a part naming a material the model lacks,
 //! and a skinned vertex naming a node the model lacks are errors. A model's instanced meshes
-//! (`instance_placements`) and each mesh's vertex colour and PRT streams
-//! (checked by [`geometry::decode_mesh`], not carried) are named losses.
+//! (`instance_placements`) and each mesh's PRT stream (checked by
+//! [`geometry::decode_mesh`], not carried) are named losses; a mesh's
+//! vertex colour is carried as its sections' colour stream
+//! ([`stream_colour`]; docs/tools/h3/objects.md, "Render models").
 
 use std::io::{Read, Seek};
 
 use h1_assets::models::h1 as h1m;
-use h1_assets::models::mode::{ExtraInfluences, ModelOptions, convert_model_skinned};
+use h1_assets::models::mode::{ExtraInfluences, ModelOptions, VertexColour, convert_model_coloured};
 use h3map::resource::MapSet;
 use h3map::tag::Struct;
 use h3map::{FourCc, H3Map, TagId as H3Id};
@@ -347,6 +349,8 @@ struct Building {
     vertices: Vec<h1m::Vertex>,
     /// Each vertex's third and fourth influences.
     extra: Vec<ExtraInfluences>,
+    /// Each vertex's colour, when its mesh has them.
+    colours: Vec<VertexColour>,
     triangles: Vec<[u16; 3]>,
 }
 
@@ -358,13 +362,14 @@ impl Building {
             map: Default::default(),
             vertices: Vec::new(),
             extra: Vec::new(),
+            colours: Vec::new(),
             triangles: Vec::new(),
         }
     }
 
-    /// The part, and its vertices' third and fourth influences (empty when
-    /// no vertex has one).
-    fn finish(self) -> Option<(h1m::Part, Vec<ExtraInfluences>)> {
+    /// The part, its vertices' third and fourth influences (empty when no
+    /// vertex has one) and their colours (empty when its mesh has none).
+    fn finish(self) -> Option<Finished> {
         if self.triangles.is_empty() {
             return None;
         }
@@ -389,6 +394,7 @@ impl Building {
                 strip: h1m::triangles_strip(&self.triangles),
             },
             extra,
+            self.colours,
         ))
     }
 }
@@ -418,8 +424,19 @@ fn h1_vertex(v: &geometry::Vertex, node: i16) -> (h1m::Vertex, ExtraInfluences) 
     )
 }
 
-/// One section's parts and their vertices' extra influences.
-type Section = (Vec<h1m::Part>, Vec<Vec<ExtraInfluences>>);
+/// A finished part, its vertices' extra influences and colours.
+type Finished = (h1m::Part, Vec<ExtraInfluences>, Vec<VertexColour>);
+
+/// One section's parts, their vertices' extra influences and colours.
+type Section = (Vec<h1m::Part>, Vec<Vec<ExtraInfluences>>, Vec<Vec<VertexColour>>);
+
+/// A vertex colour in `[0, 1]` as the section's colour stream holds it
+/// (`h1_assets::models::mode::VB_COLOUR`): blue, green, red bytes, alpha
+/// 255. A part whose mesh has no colours writes its vertices alpha 0.
+pub fn stream_colour(c: [f32; 3]) -> VertexColour {
+    let b = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    [b(c[2]), b(c[1]), b(c[0]), 255]
+}
 
 /// The sections of the meshes `meshes`: each a list of Halo 1 parts, one
 /// per mesh part, split where a section would pass [`SECTION_LIMIT`]
@@ -427,10 +444,11 @@ type Section = (Vec<h1m::Part>, Vec<Vec<ExtraInfluences>>);
 fn sections(meshes: &[&ModelMesh], strips: bool) -> Vec<Section> {
     let mut out = Vec::new();
     let mut parts: Section = Default::default();
-    let push = |parts: &mut Section, b: Option<(h1m::Part, Vec<ExtraInfluences>)>| {
-        if let Some((p, x)) = b {
+    let push = |parts: &mut Section, b: Option<Finished>| {
+        if let Some((p, x, c)) = b {
             parts.0.push(p);
             parts.1.push(x);
+            parts.2.push(c);
         }
     };
     let (mut verts, mut indices) = (0usize, 0usize);
@@ -453,6 +471,9 @@ fn sections(meshes: &[&ModelMesh], strips: bool) -> Vec<Section> {
                         let (v, x) = h1_vertex(&m.mesh.vertices[i as usize], m.node);
                         b.vertices.push(v);
                         b.extra.push(x);
+                        if let Some(&c) = m.mesh.colours.get(i as usize) {
+                            b.colours.push(stream_colour(c));
+                        }
                         verts += 1;
                         (b.vertices.len() - 1) as u16
                     })
@@ -486,9 +507,17 @@ pub fn to_halo1(model: &RenderModel, strips: bool) -> Result<h1m::Model> {
     Ok(to_halo1_skinned(model, strips)?.0)
 }
 
-/// Each skinned vertex's third and fourth influences, by geometry, part and
-/// vertex of a [`to_halo1_skinned`] model ([`convert_model_skinned`]).
-pub type Extra = Vec<Vec<Vec<ExtraInfluences>>>;
+/// What a [`to_halo1_skinned`] model's vertices carry past the Halo 1
+/// vertex, by geometry, part and vertex
+/// ([`h1_assets::models::mode::convert_model_coloured`]).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Extra {
+    /// Each skinned vertex's third and fourth influences.
+    pub influences: Vec<Vec<Vec<ExtraInfluences>>>,
+    /// Each vertex's colour ([`stream_colour`]); a part whose mesh has no
+    /// colour stream has an empty list.
+    pub colours: Vec<Vec<Vec<VertexColour>>>,
+}
 
 /// [`to_halo1`] and the influences past each vertex's first two.
 pub fn to_halo1_skinned(model: &RenderModel, strips: bool) -> Result<(h1m::Model, Extra)> {
@@ -508,7 +537,7 @@ pub fn to_halo1_skinned(model: &RenderModel, strips: bool) -> Result<(h1m::Model
         }
     }
     let mut geometries = Vec::new();
-    let mut influences: Extra = Vec::new();
+    let mut influences = Extra::default();
     let mut regions = Vec::new();
     let mut extra = Vec::new();
     for r in &model.regions {
@@ -530,10 +559,11 @@ pub fn to_halo1_skinned(model: &RenderModel, strips: bool) -> Result<(h1m::Model
                     })
                 })
                 .collect::<Result<Vec<_>>>()?;
-            for (k, (parts, x)) in sections(&picked, strips).into_iter().enumerate() {
+            for (k, (parts, x, c)) in sections(&picked, strips).into_iter().enumerate() {
                 let g = geometries.len() as i16;
                 geometries.push(h1m::Geometry { flags: 0, parts });
-                influences.push(x);
+                influences.influences.push(x);
+                influences.colours.push(c);
                 let perm = h1m::Permutation { name: p.name.clone(), flags: 0, lods: [g; 5] };
                 if k == 0 {
                     perms.push(perm);
@@ -605,16 +635,18 @@ pub const MODE_MATERIALS: u32 = 0x60;
 /// material `k` a reference to `shaders[k]`, written from the `mode`
 /// definition (every other material field at its default).
 /// A skinned model's vertices take their third and fourth influences from
-/// `extra` ([`to_halo1_skinned`]; empty for none).
+/// `extra`, and a mesh's colours its section's colour stream
+/// ([`to_halo1_skinned`]; empty for none).
 pub fn convert(
     h1: &h1m::Model,
-    extra: &[Vec<Vec<ExtraInfluences>>],
+    extra: &Extra,
     name: &str,
     shaders: &[TagId],
     strips: bool,
 ) -> Result<h1_assets::models::Converted> {
     let opts = ModelOptions { shaders: shaders.to_vec(), strips };
-    let mut c = convert_model_skinned(h1, name, &opts, extra).map_err(|e| invalid(format!("{name}: {e}")))?;
+    let mut c = convert_model_coloured(h1, name, &opts, &extra.influences, &extra.colours)
+        .map_err(|e| invalid(format!("{name}: {e}")))?;
     let d = Defs::builtin().group(FourCC(*b"mode")).expect("mode is defined");
     let md = d.child("materials").expect("mode materials");
     let mut child = Block::zeroed(md.size as usize * shaders.len()).aligned(md.align.max(1));

@@ -7,8 +7,11 @@
 # Guardian. It must be extracted into the store (`h2 tags extract`).
 base = "beavercreek"
 
-# Halo 2 fog, authored: Halo 3's atmosphere is not converted. An open glacial
-# valley: a thin, cold haze that starts well out and softens the far ridges.
+# Halo 2 fog, authored. Halo 3's atmosphere (`skya`) reaches the sky's own
+# materials only, and Valhalla's clusters name none of it, so Halo 3 fogs no
+# surface of the level (docs/tools/h3/objects.md, "The sky's atmosphere").
+# An open glacial valley: a thin, cold haze that starts well out and softens
+# the far ridges.
 [fog]
 color = [0.66, 0.73, 0.80]
 density = 0.25

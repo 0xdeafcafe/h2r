@@ -1522,7 +1522,12 @@ fn view_dimension(dim: shaders::psh::TextureDim) -> wgpu::TextureViewDimension {
 pub struct PlannedDraw {
     /// Salted handle of the object whose record supplied this draw.
     pub instance: frame_scene::InstanceKey,
+    /// The part's index in the model's lit set.
     pub part: usize,
+    /// The item's model section and the part's index in it
+    /// (`ItemKey::section`, `ItemKey::part`): what the scene and
+    /// `render.object` name the part by.
+    pub key: (u16, u8),
     pub implementation: usize,
     pub program: usize,
     pub buffer: usize,
@@ -1586,6 +1591,7 @@ impl PlannedDraw {
             pass: pass.to_owned(),
             target,
             part: self.part,
+            key: Some(self.key),
             implementation: self.implementation,
             program: self.program,
             buffer: self.buffer,
@@ -3108,6 +3114,7 @@ fn plan_layer_part_at_entry<'a>(
             scene_rows: 0..0,
             aux_shown: None,
             part: at,
+            key: (key.section, key.part),
             implementation,
             program,
             buffer,
@@ -3377,6 +3384,7 @@ fn plan_indexed_part<'a>(
         scene_rows: 0..0,
         aux_shown: None,
         part,
+        key: (key.section, key.part),
         implementation: key.implementation,
         program,
         buffer,

@@ -49,7 +49,7 @@ The structure BSP's own render geometry slot is empty; the level draws the light
 | 27 water vertex (`DECL_WATER_VERTEX`) | 36 | `f32` x9 a water vertex; slot 7 |
 | other | | not read; a mesh naming one is an error |
 
-Declarations 9, 10, 11, 14 are side streams (`geometry::side_stream`): `decode_mesh` checks stride and count and names them in `Mesh::left_out`; Halo 2 has neither PRT nor a colour stream. 26 and 27 are checked against the mesh's water parts (`geometry::check_water_streams`) and named the same way. A render model records each as a loss ([objects.md](objects.md)); a structure counts them per piece in `Converted::left_out`, which the import prints under the `sbsp` key. Slots: 0 vertices, 1 lightmap coordinates, 2 colour, 3 PRT, 6 and 7 water ([notes/2026-12-05-model-vertex-streams.md](notes/2026-12-05-model-vertex-streams.md)).
+Declarations 9, 10, 11, 14 are side streams (`geometry::side_stream`): `decode_mesh` checks stride and count. The first vertex colour stream it decodes into `Mesh::colours` (clamped to `[0, 1]`, `geometry::decode_colours`), which a render model carries as its sections' colour stream ([objects.md](objects.md), "Render models"); the rest it names in `Mesh::left_out`: Halo 2 has no PRT stream, and a structure's sections no colour stream. 26 and 27 are checked against the mesh's water parts (`geometry::check_water_streams`) and named the same way. A render model records each as a loss ([objects.md](objects.md)); a structure counts them per piece in `Converted::left_out`, which the import prints under the `sbsp` key. Slots: 0 vertices, 1 lightmap coordinates, 2 colour, 3 PRT, 6 and 7 water ([notes/2026-12-05-model-vertex-streams.md](notes/2026-12-05-model-vertex-streams.md)).
 
 ### Water streams
 

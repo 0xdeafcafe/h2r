@@ -882,6 +882,36 @@ fn a_sky_model_draws_its_parts_as_strips() {
     );
 }
 
+/// A section given colours writes them as a fourth stream of type `0x2e`
+/// (one `D3DCOLOR` a vertex, B G R A): a coloured part's vertices with
+/// alpha 255, a part given none transparent black. A section with no
+/// colours writes no such stream.
+#[test]
+fn vertex_colours_write_a_colour_stream() {
+    use crate::models::mode::{VB_COLOUR, convert_model_coloured};
+    let (img, at) = synthetic_model();
+    let m = h1::Model::read(&img, at).unwrap();
+    let parts = &m.geometries[0].parts;
+    assert!(parts.len() > 1, "the synthetic model's first geometry has two parts");
+    let mut colours = vec![vec![[10u8, 20, 30, 255]; parts[0].vertices.len()]];
+    colours.extend(parts[1..].iter().map(|_| Vec::new()));
+    let out = convert_model_coloured(&m, "thing", &ModelOptions::default(), &[], &[colours]).unwrap();
+    let (bytes, ids) = build(vec![(out, "invented\\thing")]);
+    let mut map = Map::from_reader(Cursor::new(bytes.clone())).unwrap();
+    let g = RenderModelGeometry::read(&mut map, ids[0], &mut Raw(bytes)).unwrap();
+    let s = &g.sections[0].geometry;
+    let b = s.vertex_buffers.iter().find(|b| b.type_id == VB_COLOUR).expect("the colour stream");
+    assert_eq!((b.slot, b.stride), (3, 4));
+    let data = s.data(b);
+    assert_eq!(data.len(), 4 * s.vertex_count());
+    let lit = data.chunks_exact(4).filter(|c| *c == [10, 20, 30, 255]).count();
+    let black = data.chunks_exact(4).filter(|c| *c == [0, 0, 0, 0]).count();
+    assert_eq!((lit, lit + black), (parts[0].vertices.len(), s.vertex_count()));
+    if let Some(other) = g.sections.get(1) {
+        assert!(other.geometry.vertex_buffers.iter().all(|b| b.type_id != VB_COLOUR), "no colours, no stream");
+    }
+}
+
 #[test]
 fn transparent_shaders_make_transparent_parts() {
     let (img, at) = synthetic_model();
