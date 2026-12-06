@@ -84,7 +84,10 @@ fn a_dual_role_volume_draws_once() {
     };
     let all = placed(&[], |_| Gameplay::default(), |_| Item::Weapon, |_| false, Some(&volumes));
     assert_eq!(all.len(), 2, "one per role");
+    // Volume layers start hidden; this test turns both roles on.
     let mut layers = Layers::default();
+    layers.set(LayerId::Volume(VolumeKind::Kill), true);
+    layers.set(LayerId::Volume(VolumeKind::Trigger), true);
     let one = index(all.clone(), &[], &layers);
     assert_eq!(one.len(), 1);
     assert_eq!(one[0].layer(), LayerId::Volume(VolumeKind::Kill));
