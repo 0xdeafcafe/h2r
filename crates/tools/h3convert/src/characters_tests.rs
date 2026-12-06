@@ -40,6 +40,7 @@ fn source() -> BipedSource {
         bounding_offset: [0.0, 0.0, 0.4],
         nodes: names(&["pelvis", "spine", "head"]),
         markers: names(&["head", "right_hand", "left_hand"]),
+        hud: Some(k(b"nhdt", "halo3\\ui\\chud\\spartan_h3_hud")),
     }
 }
 
@@ -102,5 +103,6 @@ fn disc_spartan_converts_with_its_collision_and_physics() {
     for m in ["head", "right_hand", "left_hand"] {
         assert!(s.biped.markers.iter().any(|x| x == m), "{m}: {:?}", s.biped.markers);
     }
+    assert_eq!(s.biped.hud.as_ref().map(|k| k.path.as_str()), Some("halo3\\ui\\chud\\spartan_h3_hud"), "the player HUD");
     eprintln!("{:#?}", s.object.losses);
 }

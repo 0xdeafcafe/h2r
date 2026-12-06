@@ -84,6 +84,9 @@ pub const SPARTAN_BIPED: &str = SPARTAN_MODEL;
 /// The Halo 2 player biped whose `bipd` the Spartan's is written over
 /// ([`spartan_biped`]).
 pub const HALO2_PLAYER: &str = "objects\\characters\\masterchief\\masterchief_mp";
+/// The player's HUD (`chdt`): the one with the shield, motion sensor and
+/// grenade collections (V: Guardian's `ui\chud\spartan`, docs/tools/h3/hud.md).
+pub const SPARTAN_HUD: &str = "ui\\chud\\spartan";
 
 /// Halo 3 `hlmt +0x7c`: the materials (`0x14` each): the collision
 /// material's name at `+0`, its global material's name at `+0xc` (V: the
@@ -103,6 +106,11 @@ pub struct BipedSource {
     pub nodes: Vec<String>,
     /// The render model's marker group names.
     pub markers: Vec<String>,
+    /// The HUD step's `nhdt` for the player's `chdt` ([`SPARTAN_HUD`],
+    /// `arsenal::hud_key`), which the biped names in its HUD interfaces;
+    /// `None` when the map has no such `chdt` (the template's HUD stays,
+    /// a named loss).
+    pub hud: Option<TagKey>,
 }
 
 /// The Spartan converted: its tags and what its `bipd` takes.
@@ -253,6 +261,13 @@ pub fn convert_spartan<R: Read + Seek>(set: &mut MapSet<R>, prefix: &str, halo2:
         bounding_offset: h.bounding_offset,
         nodes: m.nodes.iter().map(|n| n.name.clone()).collect(),
         markers: m.markers.iter().map(|g| g.name.clone()).collect(),
+        hud: match find(set, "chdt", SPARTAN_HUD) {
+            Ok(id) => Some(crate::arsenal::hud_key(&set.main, id, prefix)?),
+            Err(e) => {
+                losses.push((bipd_key.clone(), format!("HUD: Halo 2's player's kept: {e}")));
+                None
+            }
+        },
     };
     tags.push(mode_out(&m, mode_key.clone(), &h1, &extra, false)?);
 
@@ -344,6 +359,16 @@ pub fn spartan_biped(template: &LooseTag, src: &BipedSource) -> Result<(LooseTag
     put(&mut p, "resource_index", Val::Int(-1))?;
     put(&mut p, "tag", Val::Datum(Target::Key(src.mode.clone())))?;
     put(&mut r, "unit.obje.predicted_resources", Val::Block(vec![p]))?;
+    // Halo 3's HUD in the one interface the HUD reads (`unit +0x1a0`,
+    // docs/extensions/h1-runtime/hud.md, "The switch"), as a weapon names
+    // its own (`arsenal`): the biped is the `halo3` sandbox's alone, so no
+    // swap is needed.
+    if let Some(hud) = &src.hud {
+        let hd = d.child("unit.hud_interfaces").expect("bipd HUD interfaces");
+        let mut h = defs::default_record(hd);
+        put(&mut h, "hud_interface", Val::Ref { group: FourCC(*b"nhdt").as_u32(), target: Target::Key(hud.clone()) })?;
+        put(&mut r, "unit.hud_interfaces", Val::Block(vec![h]))?;
+    }
     let mut losses = Vec::new();
     for (path, name) in BIPED_NODES {
         let at = src.nodes.iter().position(|n| n.eq_ignore_ascii_case(name));

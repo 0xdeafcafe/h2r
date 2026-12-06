@@ -37,11 +37,11 @@ pub struct PixelLayer {
 /// The inputs of one pixel.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pixel {
-    /// One layer (the standard family) or up to three (the terrain).
+    /// One layer (the standard family) or up to four (the terrain).
     pub layers: Vec<PixelLayer>,
-    /// The terrain's blend map texel, as stored; `None` for the standard
-    /// family.
-    pub blend: Option<[f32; 3]>,
+    /// The terrain's blend map texel (red, green, blue, alpha), as stored;
+    /// `None` for the standard family.
+    pub blend: Option<[f32; 4]>,
     /// The interpolated normal, binormal and tangent (world space).
     pub frame: [[f32; 3]; 3],
     /// The SH lightmap texel.
@@ -66,7 +66,16 @@ pub enum PixelAlbedo {
     /// `color_mask_map`'s texel as stored, its curve, `albedo_color2`,
     /// `albedo_color3` and `neutral_gray`.
     ColorMask { mask: [f32; 3], curve: Curve, colors: [[f32; 3]; 3] },
+    /// `change_color_map`'s texel as stored, its curve, and the object's
+    /// primary and secondary change colours.
+    TwoChangeColor { mask: [f32; 3], curve: Curve, colors: [[f32; 3]; 2] },
 }
+
+/// The change colours a [`PixelAlbedo::TwoChangeColor`] material draws
+/// with: the object's are not read yet, so white, which leaves base times
+/// detail untinted (docs/tools/h3/materials.md, "Albedo options and alpha
+/// test").
+pub const UNREAD_CHANGE_COLOURS: [[f32; 3]; 2] = [[1.0; 3]; 2];
 
 /// The alpha test's reference: an alpha test map texel below it is not
 /// drawn. Xenos tests in the render state, not the shader, and the state
@@ -81,7 +90,11 @@ pub const ALPHA_REFERENCE: f32 = 0.5;
 ///   no `albedo_color`;
 /// - color_mask: `* 4.59479 * product over k of (mask_k * color_k /
 ///   neutral_gray + 1 - mask_k)`, `color_k` `albedo_color`,
-///   `albedo_color2`, `albedo_color3`.
+///   `albedo_color2`, `albedo_color3`;
+/// - two_change_color: `* 4.59479 * (cc.r * primary + 1 - cc.r) * (cc.g *
+///   secondary + 1 - cc.g)`, `cc` the change colour map, no
+///   `albedo_color` (`mad r6.xyz, r4.x, c235, 1 - r4.x`; `mul r4.yzw,
+///   r4.y, c100`, `add r4, 1 - r4.y, r4`).
 pub fn albedo(option: &PixelAlbedo, base_detail: [f32; 3], albedo_color: [f32; 3]) -> [f32; 3] {
     match option {
         PixelAlbedo::Default => std::array::from_fn(|c| base_detail[c] * DETAIL_MULTIPLIER * albedo_color[c]),
@@ -97,6 +110,13 @@ pub fn albedo(option: &PixelAlbedo, base_detail: [f32; 3], albedo_color: [f32; 3
                 [albedo_color, c2, c3].iter().enumerate().map(|(k, col)| m[k] * col[c] / gray[c] + 1.0 - m[k]).product::<f32>()
             };
             std::array::from_fn(|c| base_detail[c] * DETAIL_MULTIPLIER * tint(c))
+        }
+        PixelAlbedo::TwoChangeColor { mask, curve, colors } => {
+            let m = degamma(*mask, *curve);
+            let [primary, secondary] = *colors;
+            std::array::from_fn(|c| {
+                base_detail[c] * DETAIL_MULTIPLIER * (m[0] * primary[c] + 1.0 - m[0]) * (m[1] * secondary[c] + 1.0 - m[1])
+            })
         }
     }
 }
@@ -215,16 +235,16 @@ pub fn tangent_normal(bump: Option<[f32; 2]>) -> [f32; 3] {
 }
 
 /// The layers' weights: the standard family's one layer whole; the
-/// terrain's blend texel's red, green and blue (layer 0, 1, 2) over their
-/// sum across the drawn layers (`rmtr` albedo: `dp3` of the blend with 1
-/// for three layers, `adds` of red and green for two, then `rcp`). Where
-/// they sum to 0 retail's `rcp` is infinite and every layer is skipped
-/// (`cndgt` on a NaN weight): all 0.
-pub fn weights(layers: &[PixelLayer], blend: Option<[f32; 3]>) -> [f32; 3] {
-    let Some(b) = blend else { return [1.0, 0.0, 0.0] };
-    let w: [f32; 3] = std::array::from_fn(|l| if layers.get(l).is_some_and(|x| x.drawn) { b[l] } else { 0.0 });
-    let sum = w[0] + w[1] + w[2];
-    if sum > 0.0 { w.map(|x| x / sum) } else { [0.0; 3] }
+/// terrain's blend texel's red, green, blue and alpha (layer 0, 1, 2, 3)
+/// over their sum across the drawn layers (`rmtr` albedo: `dp4` of the
+/// blend with 1 for four layers, `dp3` of the drawn three, `adds` of red
+/// and green for two, then `rcp`). Where they sum to 0 retail's `rcp` is
+/// infinite and every layer is skipped (`cndgt` on a NaN weight): all 0.
+pub fn weights(layers: &[PixelLayer], blend: Option<[f32; 4]>) -> [f32; 4] {
+    let Some(b) = blend else { return [1.0, 0.0, 0.0, 0.0] };
+    let w: [f32; 4] = std::array::from_fn(|l| if layers.get(l).is_some_and(|x| x.drawn) { b[l] } else { 0.0 });
+    let sum = w[0] + w[1] + w[2] + w[3];
+    if sum > 0.0 { w.map(|x| x / sum) } else { [0.0; 4] }
 }
 
 /// The pixel's colour in Halo 2's LDR frame. The albedo entry point mixes
@@ -242,7 +262,7 @@ pub fn shade(p: &Pixel) -> [f32; 3] {
     let mut albedo = [0.0f32; 3];
     let mut t = [0.0f32; 3];
     let mut coefficient = 0.0;
-    for (l, layer) in p.layers.iter().enumerate().take(3) {
+    for (l, layer) in p.layers.iter().enumerate().take(4) {
         if w[l] <= 0.0 {
             continue;
         }

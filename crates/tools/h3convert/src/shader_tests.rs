@@ -36,12 +36,12 @@ fn the_standard_family_covers_the_commonest_level_set_and_names_what_it_refuses(
     );
     // Detail bump and parallax draw as plain bump and flat, named.
     assert!(approximations(&picks(&[])).is_empty());
-    for (c, o) in [("bump_mapping", "detail"), ("parallax", "simple"), ("parallax", "interpolated")] {
+    for (c, o) in [("bump_mapping", "detail"), ("parallax", "simple"), ("parallax", "interpolated"), ("albedo", "two_change_color")] {
         assert_eq!(family(&picks(&[(c, o)])), Ok(Family::Standard), "{c}={o}");
         assert_eq!(approximations(&picks(&[(c, o)])).len(), 1, "{c}={o}");
     }
     for (c, o) in [
-        ("albedo", "two_change_color"),
+        ("albedo", "four_change_color"),
         ("self_illumination", "multilayer_additive"),
         ("parallax", "simple_detail"),
     ] {
@@ -158,6 +158,7 @@ fn a_stored_albedo_option_names_its_second_map_and_colours() {
             ("color_mask_map".into(), Some("a\\mask".into()), Some(4)),
             ("detail_map2".into(), Some("a\\detail2".into()), None),
             ("alpha_test_map".into(), Some("a\\cut".into()), None),
+            ("change_color_map".into(), Some("a\\cc".into()), None),
         ],
         ..Default::default()
     };
@@ -174,7 +175,12 @@ fn a_stored_albedo_option_names_its_second_map_and_colours() {
     assert_eq!((constant.shader.albedo, constant.shader.second), (Albedo::ConstantColor, None));
     assert_eq!(constant.shader.alpha_test, Some(Some(tags::h3_shader::map_key("a\\cut"))));
     assert_eq!(of(&[]).shader.alpha_test, None);
-    for s in [&mask, &two, &constant] {
+    // two_change_color (efp_mp_arms_metal): the change colour map in the
+    // second slot.
+    let cc = of(&[("albedo", "two_change_color")]);
+    assert_eq!((cc.shader.albedo, cc.shader.second), (Albedo::TwoChangeColor, Some(tags::h3_shader::map_key("a\\cc"))));
+    assert_eq!(family(&picks(&[("albedo", "two_change_color"), ("bump_mapping", "detail")])), Ok(Family::Standard));
+    for s in [&mask, &two, &constant, &cc] {
         let keys: Vec<u64> = s.shader.map_keys().collect();
         assert_eq!(keys, s.bitmaps.iter().map(|p| tags::h3_shader::map_key(p)).collect::<Vec<_>>(), "bitmaps in map_keys order");
     }
@@ -218,15 +224,28 @@ fn terrain_picks(materials: [&str; 4]) -> Picks {
 }
 
 #[test]
-fn the_terrain_family_takes_three_layers_and_refuses_a_fourth() {
+fn the_terrain_family_takes_up_to_four_layers() {
     assert_eq!(family_for(RMTR, &terrain_picks(["diffuse_only", "diffuse_plus_specular", "off", "off"])), Ok(Family::Terrain));
+    // Riverworld's four-material picks (riverworld_ground, _snow, _cliff).
+    for four in [
+        ["diffuse_only", "diffuse_only", "diffuse_only", FOUR_MATERIAL_SPECULAR],
+        ["off", "diffuse_only", "diffuse_only", FOUR_MATERIAL_SPECULAR],
+        ["diffuse_plus_specular", "off", "diffuse_only", FOUR_MATERIAL_DIFFUSE],
+        ["off", "off", "off", FOUR_MATERIAL_DIFFUSE],
+    ] {
+        assert_eq!(family_for(RMTR, &terrain_picks(four)), Ok(Family::Terrain), "{four:?}");
+    }
+    // material_3 has no plain diffuse_only option: a name outside the
+    // definition's is refused by name.
     assert_eq!(family_for(RMTR, &terrain_picks(["diffuse_only", "off", "off", "diffuse_only"])), Err("material_3=diffuse_only".into()));
-    assert_eq!(family_for(RMTR, &terrain_picks(["off", "off", "off", "off"])), Err("material_0..2=off".into()));
+    assert_eq!(family_for(RMTR, &terrain_picks(["off", "off", "off", "off"])), Err("material_0..3=off".into()));
     assert!(family_for("rmhg", &[]).is_err());
     assert_eq!(family_for(RMSH, &picks(&[])), Ok(Family::Standard));
     // Specular and an environment map are named as drawn simpler.
     let mut spec = terrain_picks(["diffuse_plus_specular", "off", "off", "off"]);
     assert_eq!(approximations(&spec).len(), 1);
+    assert_eq!(approximations(&terrain_picks(["off", "off", "off", FOUR_MATERIAL_SPECULAR])).len(), 1);
+    assert!(approximations(&terrain_picks(["off", "off", "off", FOUR_MATERIAL_DIFFUSE])).is_empty());
     spec[1].1 = "per_pixel".into();
     assert_eq!(approximations(&spec).len(), 2);
 }
@@ -266,6 +285,25 @@ fn a_stored_terrain_names_its_blend_map_and_each_layer() {
     assert_eq!(gap.shader.layers.len(), 3);
     assert_eq!((gap.shader.layers[1].drawn, gap.shader.layers[1].maps), (false, [None; 3]));
     assert_eq!(tags::h3_shader::Halo3Shader::parse(&gap.shader.to_bytes()), Some(gap.shader.clone()));
+    // A fourth material (Riverworld's riverworld_ground): layer 3 reads
+    // its maps and, for the specular option, its coefficient.
+    for (k, map) in ["base_map", "detail_map", "bump_map"].iter().enumerate() {
+        params.floats.push((format!("{map}_m_3"), [(k + 20) as f32, 1.0, 0.0, 0.0]));
+        params.textures.push((format!("{map}_m_3"), Some(format!("t\\{map}3")), None));
+    }
+    params.floats.push(("diffuse_coefficient_m_3".into(), [0.75, 0.0, 0.0, 0.0]));
+    let four = stored(Family::Terrain, &terrain_picks(["diffuse_only", "diffuse_only", "diffuse_only", FOUR_MATERIAL_SPECULAR]), &params, Chart::Page(0));
+    assert_eq!(four.shader.layers.len(), 4);
+    let l3 = &four.shader.layers[3];
+    assert!(l3.drawn && l3.bump);
+    assert_eq!(l3.diffuse_coefficient, 0.75);
+    assert_eq!(l3.transforms[0], [20.0, 1.0, 0.0, 0.0]);
+    assert_eq!(l3.maps[0], Some(tags::h3_shader::map_key("t\\base_map3")));
+    assert_eq!(four.bitmaps.len(), 13);
+    assert_eq!(tags::h3_shader::Halo3Shader::parse(&four.shader.to_bytes()), Some(four.shader.clone()));
+    let diffuse = stored(Family::Terrain, &terrain_picks(["off", "off", "off", FOUR_MATERIAL_DIFFUSE]), &params, Chart::None);
+    assert_eq!(diffuse.shader.layers.len(), 4);
+    assert_eq!(diffuse.shader.layers[3].diffuse_coefficient, 1.0, "a diffuse_only material lights at 1");
 }
 
 fn halogram_picks(over: &[(&str, &str)]) -> Picks {

@@ -1617,3 +1617,81 @@ fn disc_guardian_glass_and_the_halogram_are_blended() {
         .collect();
     assert_eq!(blended.len(), 4, "Guardian's four blended render methods: {blended:?}");
 }
+
+/// Riverworld (Valhalla): its six terrain materials, four of them with a
+/// fourth material (`material_3`), all draw in the terrain family, and
+/// each map they name packs. With `material_3` refused they were Halo 2's
+/// placeholder `shaders\invalid`, whose `grid_256x256` drew the ground
+/// as a rainbow grid. riverworld_ground's fourth layer reads its maps and
+/// its `diffuse_coefficient_m_3` (docs/tools/h3/materials.md, "The
+/// terrain family").
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_riverworld_s_terrain_draws_in_the_terrain_family() {
+    use tags::h3_shader::Family;
+
+    use crate::shader::{self, Chart};
+    let Some(path) = iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    let mut set = h3map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "riverworld").unwrap();
+    let rmtr = h3map::FourCc::new("rmtr").unwrap();
+    let terrain: Vec<_> = set
+        .main
+        .tags_of_group(rmtr)
+        .into_iter()
+        .filter(|&id| set.main.tag_name(id).is_some_and(|n| n.starts_with("levels\\multi\\riverworld\\")))
+        .collect();
+    assert_eq!(terrain.len(), 6, "Riverworld's terrain materials");
+    let mut pages = h3map::bitmap::Pages::default();
+    let mut four = 0;
+    for id in terrain {
+        let name = set.main.tag_name(id).unwrap().to_owned();
+        assert_eq!(shader::family_of(&mut set.main, id), Ok(Family::Terrain), "{name}");
+        let rm = shader::read(&mut set.main, id).unwrap();
+        let s = shader::stored(Family::Terrain, &rm.picks, &rm.params, Chart::None);
+        four += usize::from(s.shader.layers.len() == 4);
+        for p in &s.bitmaps {
+            if let Err(e) = crate::textures::texture(&mut set, &mut pages, p) {
+                panic!("{name}: {p} does not pack: {e}");
+            }
+        }
+    }
+    assert_eq!(four, 4, "four materials have a fourth layer");
+    let ground = shader::find(&set.main, "levels\\multi\\riverworld\\shaders\\riverworld_ground").unwrap();
+    let rm = shader::read(&mut set.main, ground).unwrap();
+    let s = shader::stored(Family::Terrain, &rm.picks, &rm.params, Chart::Page(0));
+    assert!(s.shader.layers.iter().all(|l| l.drawn));
+    let l3 = &s.shader.layers[3];
+    assert_eq!(l3.maps[0], Some(tags::h3_shader::map_key("levels\\multi\\riverworld\\bitmaps\\cliff_rock_base")));
+    assert_eq!(l3.transforms[0], [15.0, 30.0, 0.0, 0.0]);
+    assert_eq!(l3.diffuse_coefficient, 1.0);
+    assert_eq!(s.shader.blend, Some(tags::h3_shader::map_key("levels\\multi\\riverworld\\bitmaps\\cliff_snow_distant_blend")));
+}
+
+/// The first-person arms' metal (`efp_mp_arms_metal`, albedo
+/// `two_change_color`) draws in the standard family with its change
+/// colour map; refused, it was the placeholder grid on the sleeve.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_first_person_arms_metal_draws_in_the_standard_family() {
+    use tags::h3_shader::{Albedo, Family};
+
+    use crate::shader::{self, Chart};
+    let Some(path) = iso_path() else {
+        eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
+        return;
+    };
+    let mut set = h3map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "riverworld").unwrap();
+    let id = shader::find(&set.main, "objects\\characters\\masterchief\\shaders\\efp_mp_arms_metal").unwrap();
+    assert_eq!(shader::family_of(&mut set.main, id), Ok(Family::Standard));
+    let rm = shader::read(&mut set.main, id).unwrap();
+    let s = shader::stored(Family::Standard, &rm.picks, &rm.params, Chart::None);
+    assert_eq!(s.shader.albedo, Albedo::TwoChangeColor);
+    assert_eq!(s.shader.second, Some(tags::h3_shader::map_key("objects\\characters\\masterchief\\fp\\bitmaps\\efp_arms_cc")));
+    let mut pages = h3map::bitmap::Pages::default();
+    for p in &s.bitmaps {
+        crate::textures::texture(&mut set, &mut pages, p).unwrap_or_else(|e| panic!("{p} does not pack: {e}"));
+    }
+}

@@ -275,11 +275,14 @@ fn write_or_print(var: &str, out: &str) {
 /// Every level `rmtr` option set's `albedo` and `static_per_pixel` pixel
 /// shaders as text: the terrain family's spec (docs/tools/h3/materials.md,
 /// "The terrain family"). Written to `$H3_RMTR_UCODE_OUT` if it is set.
+/// The map is `$H3_UCODE_MAP` (a stem, default `guardian`; `riverworld`
+/// has the four-material sets).
 #[test]
 #[ignore = "reads the Halo 3 disc ($H3_ISO)"]
 fn disc_the_level_rmtr_pixel_shaders_disassemble() {
     let Some(img) = image() else { return };
-    let mut m = disc::open_map(img, "maps/guardian.map").unwrap();
+    let stem = std::env::var("H3_UCODE_MAP").unwrap_or_else(|_| "guardian".into());
+    let mut m = disc::open_map(img, &format!("maps/{stem}.map")).unwrap();
     let out = level_sets_text(&mut m, "rmtr", &["albedo", "static_per_pixel"], |_| true);
     assert!(out.contains("tfetch2D") && out.contains("entry point albedo"), "the level's terrain has an albedo shader");
     write_or_print("H3_RMTR_UCODE_OUT", &out);

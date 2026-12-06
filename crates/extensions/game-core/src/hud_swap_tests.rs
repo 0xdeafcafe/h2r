@@ -247,6 +247,20 @@ fn a_map_without_a_halo1_sensor_gets_halo2s_back() {
 }
 
 #[test]
+fn halo3s_hud_centres_the_sensor_at_its_own_point_with_no_swap_table() {
+    let mut m = world(H1_HUD, H1_HUD);
+    retail_sensor(&mut m);
+    let mut s = Sensor::default();
+    // A Halo 3 level has no swap table entry: no centre, yet Halo 3's own.
+    assert!(s.activate(&mut m, None, HudStyle::Halo3).unwrap());
+    assert_eq!(read_sensor(&m).unwrap(), [HALO3_SENSOR; 3]);
+    assert!(!s.activate(&mut m, None, HudStyle::Halo3).unwrap());
+    // Then a Halo 2 level: the retail table back.
+    assert!(s.activate(&mut m, None, HudStyle::Halo2).unwrap());
+    assert_eq!(read_sensor(&m).unwrap(), [[41, -42], [31, -31], [31, -31]]);
+}
+
+#[test]
 fn the_swap_plans_after_the_live_options() {
     let mut r = hooks::Registry::new(hooks::Switches::defaults());
     r.add(&crate::variant_ext::Transport { hle: None }).unwrap();

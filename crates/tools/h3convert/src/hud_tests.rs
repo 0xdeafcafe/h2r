@@ -20,15 +20,17 @@ fn widget(name: &str, shader: &str, input: &str, place: Option<Placement>, state
         bitmap: Some(H3Id(0xe000_0001)),
         sequence: 2,
         active_animation: None,
+        animation: None,
         string: None,
+        mirror: [false; 2],
     }
 }
 
 fn collection(name: &str, class: &str, place: Option<Placement>, widgets: Vec<Widget>) -> Collection {
-    Collection { name: name.into(), class: class.into(), place, widgets }
+    Collection { name: name.into(), class: class.into(), place, states: BTreeSet::new(), widgets }
 }
 
-const SHIELD_STATES: [&str; 2] = ["window_state.f_720p_fullscreen", "unit_misc_state.shield_available"];
+const SHIELD_STATES: [&str; 2] = ["window_state.f_480i_fullscreen", "unit_misc_state.shield_available"];
 
 #[test]
 fn a_shield_meter_is_a_meter_on_input_16_placed_from_its_collection() {
@@ -48,10 +50,11 @@ fn a_shield_meter_is_a_meter_on_input_16_placed_from_its_collection() {
     assert!(plan.losses.is_empty(), "{:?}", plan.losses);
     let [p] = &plan.pieces[..] else { panic!("{:?}", plan.pieces) };
     assert_eq!(p.role, Role::Meter(input::SHIELD));
-    // Top centre is Halo 2's centre, 240 up; the offset halves.
-    assert_eq!((p.anchor, p.offset), (Anchor::Centre, (2, -244)));
+    // Top centre is half the frame across from the top left; offsets and
+    // scales take 544 / 920.
+    assert_eq!((p.anchor, p.offset), (Anchor::TopLeft, (274, -5)), "((460 + 4), -8) * 0.591");
     assert_eq!(p.registration, [0.5, 0.0], "origin (0, -1): centred across, top edge down");
-    assert_eq!(p.scale, [1.0, 0.5]);
+    assert_eq!(p.scale, [2.0 * SCALE, SCALE]);
     assert_eq!(p.sequence, 2);
     assert_eq!(p.state, h1hud::STATE);
 }
@@ -67,7 +70,7 @@ fn what_the_plan_cannot_place_is_named_not_dropped() {
     quarter.states = ["window_state.f_480i_quarterscreen", "unit_misc_state.shield_available"].map(String::from).into();
     // An overshield layer, a flash and a shader the plan has no role for.
     let mut over = base("over", "meter_shield", "shield_amount_3");
-    over.states = ["window_state.f_720p_fullscreen", "unit_misc_state.overshield_3"].map(String::from).into();
+    over.states = ["window_state.f_480i_fullscreen", "unit_misc_state.overshield_3"].map(String::from).into();
     let mut flash = base("flash", "meter", "shield_amount");
     flash.active_animation = Some("ui\\chud\\animations\\invisible".into());
     let odd = base("odd", "medal", "zero");
@@ -87,7 +90,7 @@ fn what_the_plan_cannot_place_is_named_not_dropped() {
     let plan = plan_unit(&c);
     assert!(plan.pieces.is_empty());
     let all = plan.losses.join("\n");
-    for want in ["overshield layer", "a flash", "shader medal", "meter input weapon_zoom", "Halo 2 has no state for this grenade"] {
+    for want in ["unit_misc_state.overshield_3, which Halo 2", "a flash", "shader medal", "meter input weapon_zoom", "Halo 2 has no state for this grenade"] {
         assert!(all.contains(want), "{want}: {all}");
     }
     assert!(!all.contains("small"), "{all}");
@@ -95,7 +98,7 @@ fn what_the_plan_cannot_place_is_named_not_dropped() {
 }
 
 #[test]
-fn an_ammo_meter_reads_the_rounds_and_a_count_is_a_loss() {
+fn an_ammo_meter_reads_the_rounds_and_a_count_its_input() {
     let panel = collection(
         "ammo_area",
         "weapon_stats",
@@ -114,7 +117,7 @@ fn an_ammo_meter_reads_the_rounds_and_a_count_is_a_loss() {
     );
     assert_eq!(plan.pieces[2].bitmap, None);
     assert_eq!(plan.pieces[0].anchor, Anchor::TopRight);
-    assert_eq!(plan.pieces[0].offset, (4, 21), "(12 - 4, -8 + 50), halved");
+    assert_eq!(plan.pieces[0].offset, (5, 25), "(12 - 4, -8 + 50) * 0.591");
     assert_eq!(plan.pieces[0].registration, [1.0, 0.5]);
     assert_eq!(plan.pieces[0].state, h1hud::ACTIVE_WEAPON_STATE);
     assert!(plan.losses.is_empty(), "{:?}", plan.losses);
@@ -136,15 +139,21 @@ fn a_kudos_count_is_a_loss_and_a_grenade_count_reads_its_type() {
     };
     count.layer = "inherited".into();
     let schematic = widget("schematic", "simple", "zero", Some(place("parent", [-1.0, -1.0], [35.0, 9.0], [1.0; 2])), &[]);
-    let frag = collection("frag_grenade", "grenades", Some(place("grenade_human", [0.0; 2], [-12.0, -8.0], [1.0; 2])), vec![schematic.clone(), count.clone(), kudos.clone()]);
+    let hilight = widget("hilight", "simple", "grenade_selected", Some(place("parent", [-1.0, -1.0], [8.0, 3.0], [1.0; 2])), &["unit_misc_state.human_gren_selected"]);
+    let frag = collection("frag_grenade", "grenades", Some(place("grenade_human", [0.0; 2], [-12.0, -8.0], [1.0; 2])), vec![schematic.clone(), hilight, count.clone(), kudos.clone()]);
     let plasma = collection("plasma_grenade", "grenades", Some(place("grenade_plasma", [0.0; 2], [-12.0, -8.0], [1.0; 2])), vec![count, kudos]);
     let plan = plan_unit(&Chud { collections: vec![frag, plasma] });
     let counts: Vec<_> = plan.pieces.iter().filter_map(|p| match p.role { Role::Count(i) => Some(i), _ => None }).collect();
     assert_eq!(counts, [input::GRENADE_COUNT, input::GRENADE_COUNT + 1]);
     assert_eq!(plan.pieces[0].role, Role::Static);
-    assert_eq!(plan.pieces[0].state, h1hud::GRENADE_STATES[0]);
-    assert_eq!(plan.pieces[2].state, h1hud::GRENADE_STATES[1]);
+    // Every type shows; only the selected one's highlight is gated.
+    assert_eq!(plan.pieces[0].state, h1hud::STATE);
+    assert_eq!((plan.pieces[1].name.as_str(), plan.pieces[1].state), ("hilight", h1hud::GRENADE_STATES[0]));
+    assert_eq!(plan.pieces[2].state, h1hud::STATE);
     assert_eq!(plan.pieces[0].anchor, Anchor::TopLeft);
+    // Each type at its own anchor, 53 virtual pixels apart.
+    assert_eq!(plan.pieces[2].offset, (6, 9), "(-12 + 22, -8 + 23) * 0.591");
+    assert_eq!(plan.pieces[3].offset, (37, 9), "(53 - 12 + 22, -8 + 23) * 0.591");
     assert_eq!(plan.losses.len(), 2, "{:?}", plan.losses);
     assert!(plan.losses.iter().all(|l| l.contains("impulse_value")), "{:?}", plan.losses);
 }
@@ -162,7 +171,7 @@ fn a_crosshair_is_centred_and_flashes_are_left_out() {
     let plan = plan_weapon(&Chud { collections: vec![cross, flashes] });
     assert_eq!(plan.pieces.len(), 1);
     assert_eq!(plan.pieces[0].anchor, Anchor::Centre);
-    assert_eq!(plan.pieces[0].scale, [0.59, 0.59]);
+    assert_eq!(plan.pieces[0].scale, [1.18 * SCALE, 1.18 * SCALE]);
     assert_eq!(plan.losses.len(), 1);
 }
 
@@ -177,11 +186,74 @@ fn a_negative_scale_is_a_mirror_and_a_zero_one_is_a_loss() {
         )
     };
     let plan = plan_weapon(&Chud { collections: vec![panel([-1.0, 1.0])] });
-    assert_eq!((plan.pieces[0].scale, plan.pieces[0].flags), ([0.5, 0.5], 1));
+    assert_eq!((plan.pieces[0].scale, plan.pieces[0].flags), ([SCALE, SCALE], 1));
     let plan = plan_weapon(&Chud { collections: vec![panel([1.0, -1.0])] });
     assert_eq!(plan.pieces[0].flags, 2);
     let plan = plan_weapon(&Chud { collections: vec![panel([0.0, 1.0])] });
     assert!(plan.pieces.is_empty() && plan.losses[0].contains("scale"), "{:?}", plan.losses);
+}
+
+#[test]
+fn a_mirror_flag_draws_the_sprite_again_flipped_across_its_point() {
+    let mut bar = widget("middle_bar", "really_simple", "zero", Some(place("parent", [1.02, 1.0], [0.0, 350.0], [1.0; 2])), &[]);
+    bar.mirror = [true, false];
+    let mut mask = widget("scope", "simple", "zero", Some(place("crosshair", [-1.0, -1.0], [0.0; 2], [1.5, 1.5])), &[]);
+    mask.mirror = [true, true];
+    let ring = collection("in_helmet_bottom", "undefined_use_parent", Some(place("center", [0.0; 2], [0.0; 2], [1.0; 2])), vec![bar]);
+    let plan = plan_unit(&Chud { collections: vec![ring] });
+    let got: Vec<_> = plan.pieces.iter().map(|p| (p.registration, p.flags, p.offset)).collect();
+    assert_eq!(got, [([1.01, 1.0], 0, (272, 411)), ([1.0 - 1.01, 1.0], 1, (272, 411))], "a bar each side of the centre");
+    let scope = collection("scope_mask", "crosshair", None, vec![mask]);
+    let plan = plan_weapon(&Chud { collections: vec![scope] });
+    let flags: Vec<_> = plan.pieces.iter().map(|p| (p.registration, p.flags)).collect();
+    assert_eq!(flags, [([0.0, 0.0], 0), ([1.0, 0.0], 1), ([0.0, 1.0], 2), ([1.0, 1.0], 3)], "four quadrants");
+}
+
+#[test]
+fn the_centre_anchors_are_placed_from_the_frames_corners() {
+    let at = |anchor: &str| {
+        let c = collection("c", "shield", Some(place(anchor, [0.0; 2], [0.0; 2], [1.0; 2])), vec![widget("meter", "meter", "shield_amount", None, &SHIELD_STATES)]);
+        let p = plan_unit(&Chud { collections: vec![c] }).pieces.remove(0);
+        (p.anchor, p.offset)
+    };
+    assert_eq!(at("top_center"), (Anchor::TopLeft, (272, 0)));
+    assert_eq!(at("center"), (Anchor::TopLeft, (272, 204)));
+    assert_eq!(at("bottom_center"), (Anchor::BottomLeft, (272, 0)));
+    assert_eq!(at("crosshair"), (Anchor::Centre, (0, 0)));
+    assert_eq!(at("bottom_right"), (Anchor::BottomRight, (0, 0)));
+}
+
+#[test]
+fn a_stowed_weapons_icon_shows_on_the_backpack_pass_and_other_gates_are_losses() {
+    let mut backpack = collection("backpack", "weapon_stats", Some(place("top_right", [0.0; 2], [0.0; 2], [1.0; 2])), vec![
+        widget("scematic", "simple", "zero", Some(place("parent", [1.0, -1.0], [0.0, 72.0], [0.7, 0.7])), &["unit_zoom_state.unzoomed", "weapon_armed_state.backpack", "hidden_state.zoomed"]),
+    ]);
+    backpack.states = ["unit_zoom_state.unzoomed", "weapon_armed_state.backpack"].map(String::from).into();
+    let cross = collection("crosshair", "crosshair", None, vec![
+        widget("headshot", "crosshair", "autoaim", Some(place("crosshair", [0.0; 2], [0.0; 2], [1.0; 2])), &["weapon_armed_state.right_hand", "weapon_crosshair_state.enemy_headshot"]),
+        widget("scope_crosshair", "simple", "zero", Some(place("crosshair", [0.0; 2], [0.0; 2], [1.0; 2])), &["unit_zoom_state.zoom_lvl_1"]),
+    ]);
+    let plan = plan_weapon(&Chud { collections: vec![backpack, cross] });
+    let [p] = &plan.pieces[..] else { panic!("{:?}", plan.pieces) };
+    assert_eq!((p.name.as_str(), p.state), ("scematic", BACKPACK_STATE));
+    assert_eq!(BACKPACK_STATE[4], 0x04, "show word C 0x04");
+    let all = plan.losses.join("\n");
+    assert!(all.contains("enemy_headshot") && all.contains("zoom_lvl_1"), "{all}");
+    // The sensor's range labels: the 25 m one shows, the others are losses.
+    let label = |name: &str, range: &str| widget(name, "simple", "zero", Some(place("parent", [-1.0, 1.0], [87.0, 2.0], [0.8, 0.8])), &[range]);
+    let sensor = collection("motion_tracker", "motion_sensor", Some(place("bottom_left", [0.0; 2], [5.0, 3.0], [1.0; 2])), vec![
+        label("motion_tracker_25m", "hindsight_state.sensor_range_25m"),
+        label("motion_tracker_75m", "hindsight_state.sensor_range_75m"),
+    ]);
+    let plan = plan_unit(&Chud { collections: vec![sensor] });
+    assert_eq!(plan.pieces.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["motion_tracker_25m"]);
+    assert!(plan.losses[0].contains("sensor_range_75m"), "{:?}", plan.losses);
+}
+
+#[test]
+fn halo_3s_sensor_centre_in_halo_2s_frame() {
+    assert_eq!(sensor_centre(), [33, -35], "(55, 630 - 690) * 544 / 920");
+    assert_eq!(FRAME[0] / VIRTUAL[0], FRAME[1] / VIRTUAL[1], "both 4:3: one scale");
 }
 
 #[test]
@@ -265,4 +337,91 @@ fn disc_every_guardian_weapon_hud_plans_and_writes() {
     }
     eprintln!("{huds} weapon HUDs, {pieces} pieces, {meters} meters");
     assert!(huds > 20 && pieces > huds && meters > 0);
+}
+
+/// The constants the plan takes from `ui\chud\globals`: the 480i view's
+/// virtual frame, its sensor centre, and the grenade anchors' step.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_globals_give_the_view_the_plan_takes() {
+    let Some(mut m) = guardian() else { return };
+    let id = m.find_tag("ui\\chud\\globals", h3map::FourCc::new("chgd").unwrap()).unwrap();
+    let t = m.read_typed(id).unwrap();
+    let g = &t.root.block("hud_globals").unwrap()[0];
+    assert_eq!(g.float("grenade_anchor_offset"), Some(GRENADE_ANCHOR_OFFSET));
+    let view = g
+        .block("curvature_infos")
+        .unwrap()
+        .iter()
+        .find(|c| c.flag_names("resolution_flags").unwrap() == ["f_480i_fullscreen"])
+        .expect("a 480i full-screen view");
+    assert_eq!([view.int("virtual_width"), view.int("virtual_height")], [Some(920), Some(690)]);
+    assert_eq!(VIRTUAL, [920.0, 690.0]);
+    assert_eq!(view.floats("sensor_origin"), Some(&[55.0, 630.0][..]));
+    assert_eq!(SENSOR_ORIGIN, [55.0, 630.0 - 690.0]);
+}
+
+/// Guardian's player HUD in Halo 2's frame: the shield centred at the top,
+/// the frag and plasma grenades side by side at the top left, the tracker
+/// at the bottom left, the helmet frame's mirrored pairs, and no widget
+/// gated by a state Halo 2 cannot tell drawn.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_guardians_player_hud_is_laid_out_as_halo_3s() {
+    let Some(mut m) = guardian() else { return };
+    let id = m.find_tag("ui\\chud\\spartan", h3map::FourCc::new("chdt").unwrap()).unwrap();
+    let plan = plan_unit(&read(&mut m, id).unwrap());
+    let named = |n: &str| plan.pieces.iter().filter(|p| p.name == n).collect::<Vec<_>>();
+    let meter = named("meter");
+    let [meter] = &meter[..] else { panic!("one shield meter: {meter:?}") };
+    assert_eq!(meter.anchor, Anchor::TopLeft);
+    assert_eq!(meter.offset.0, 272, "half the frame across");
+    assert_eq!(meter.registration, [0.5, 0.0]);
+    let schematics = named("schematic");
+    assert_eq!(schematics.len(), 2, "frag and plasma: {schematics:?}");
+    assert!(schematics.iter().all(|p| p.anchor == Anchor::TopLeft && p.state == h1hud::STATE));
+    assert!(schematics[1].offset.0 > schematics[0].offset.0 + 20, "plasma right of frag: {schematics:?}");
+    let hilights = named("hilight");
+    assert_eq!(hilights.iter().map(|p| p.state).collect::<Vec<_>>(), h1hud::GRENADE_STATES.to_vec());
+    let tracker = named("motion_tracker");
+    let [tracker] = &tracker[..] else { panic!("{tracker:?}") };
+    assert_eq!((tracker.anchor, tracker.registration), (Anchor::BottomLeft, [0.0, 1.0]));
+    assert_eq!(named("motion_tracker_25m").len(), 1);
+    assert!(named("motion_tracker_75m").is_empty() && named("voice_broadcast1").is_empty() && named("ping").is_empty());
+    let corners = named("corners_480i");
+    assert_eq!(corners.len(), 4, "top and bottom, each mirrored: {corners:?}");
+    assert!(corners.iter().any(|p| p.flags == 1) && corners.iter().any(|p| p.flags == 0));
+    assert!(named("corners_720").is_empty(), "the 720p view's widgets are not drawn");
+    eprintln!("{} pieces; losses:\n{}", plan.pieces.len(), plan.losses.join("\n"));
+}
+
+/// The assault rifle's HUD: its panel at the top right, its stowed icon on
+/// the backpack pass only, the crosshair at the aim point.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_assault_rifles_hud_shows_its_stowed_icon_on_the_backpack_pass() {
+    let Some(mut m) = guardian() else { return };
+    let id = m.find_tag("ui\\chud\\assault_rifle", h3map::FourCc::new("chdt").unwrap()).unwrap();
+    let plan = plan_weapon(&read(&mut m, id).unwrap());
+    let states: Vec<_> = plan.pieces.iter().filter(|p| p.name == "scematic").map(|p| p.state).collect();
+    assert_eq!(states, [BACKPACK_STATE, h1hud::ACTIVE_WEAPON_STATE], "backpack, then the panel");
+    let cross = plan.pieces.iter().find(|p| p.name == "ar_crosshair").unwrap();
+    assert_eq!((cross.anchor, cross.offset), (Anchor::Centre, (0, 0)));
+    let count = plan.pieces.iter().find(|p| p.name == "ammo_count").unwrap();
+    assert_eq!((count.anchor, count.role), (Anchor::TopRight, Role::Count(input::RESERVE_COUNT)));
+}
+
+/// The shield meter's art decodes, so its ramp takes the art's shape.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_the_shield_meters_ramp_takes_the_arts_shape() {
+    let Some(path) = iso_path() else { return };
+    let mut set = h3map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "guardian").unwrap();
+    let id = set.main.find_tag("ui\\chud\\bitmaps\\shield_meter", h3map::FourCc::new("bitm").unwrap()).unwrap();
+    let bm = h3map::bitmap::Bitmap::read(&set.main.read_typed(id).unwrap()).unwrap();
+    let mut pages = h3map::bitmap::Pages::default();
+    let (w, h, texels) = sprite_texels(&mut set, &mut pages, &bm, id, 0).unwrap();
+    assert_eq!((w, h), (311, 28));
+    assert_eq!(texels.len(), 311 * 28 * 4);
+    assert!(texels.chunks_exact(4).any(|p| p[3] > 0 || p[0] > 0), "the art shows somewhere");
 }

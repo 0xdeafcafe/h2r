@@ -51,6 +51,17 @@ Blood Gulch on Coagulation drops 253 tags (85 `bitm`, 50 `shad`, 15 `snd!`, 14 `
 - Halo 1's cluster keeps its sound and environment at `+0x04`/`+0x06` (`i16` palette indices, -1 none; clusters at `sbsp +0x134`, `0x68` each); each structure leaf (`+0xe0`, `0x10` each, one per collision leaf) names its cluster at `+0x08` (`h1convert/tests/h1_clusters.rs`). Halo 2 reads the listener's cluster (its collision leaf's) and that cluster's `+0x72`/`+0x74`, indices into the structure's own palette copies (`sbsp +0xd4`/`+0xdc`, equal to the scenario's on all 160 retail structures; [structure-bsp.md](../../../formats/tags/structure-bsp.md)). `Ambience::index` maps each Halo 1 pair through the written palettes (not written, or past the engine's 64, is -1); `clusters::sound_zones` sets each converted cluster's pair and each collision leaf's cluster; `check_sound_clusters` checks the ranges on every map.
 - A gestalt that gains sounds is built, not pinned; a fresh build copies its base chunks from the pinned file (`fresh::sound_gestalt`). `h1sounds/tests/looping_disc.rs`: all 734 looping sounds (829 tracks, 52 detail sounds, 1261 sounds) and 63 environments on the disc convert.
 
+**Object lighting** (`h1convert::leaf_triangles`). An object is lit by the lightmap texel under it: a ray from its centre hits the collision, and the structure hit (`0x0014ac60`, ported in `engine::sim_lightmap::object::ray`) finds the render triangle in the run of the hit's leaf. Without a triangle every ray fails and the object keeps the default grey lighting.
+
+| Field | Holds | Evidence |
+|---|---|---|
+| leaf `sbsp +0x2c`, 8 bytes | `i16` cluster, `i16` count, `u32` first entry of `+0x4c` | E `0x0014ac60`; V Coagulation 7,512 leaves, 460 with count 0 |
+| `sbsp +0x4c`, 8 bytes | `u16` the triangle's first index, `u16` the triangle in the leaf's cluster's section, `i32` a 3D node (-1 none) | E: matches when the node's plane is the hit's (record `+0x54`, low 15 bits) and the hit is inside the triangle; V Coagulation and Lockout: every node is an ancestor of its leaf, its plane one of the leaf's 2D reference planes |
+
+The converter sends each section triangle down the collision BSP, split by each plane it crosses and to both sides of a plane it lies on (within `ON_PLANE`, 0.001). Each leaf of the triangle's own cluster that it reaches below such a plane gets an entry naming the nearest node, and a triangle on no node's plane gets none (retail writes -1, which the engine never matches).
+
+Tests: `leaf_triangles::tests`, `structure_tests::a_converted_structure_reads_back_through_halo_2s_decoders`, and `tests/real_maps.rs` `every_spawn_stands_in_a_leaf_that_lists_the_ground_under_it` (`$H1_MAP_DIR`).
+
 **Then built from scratch (`h1convert::scratch`).**
 The pruned set is a step, not the output: `fresh::from_scratch` reads
 every tag by `(group, path)` through `tags::repo` (`scratch::LevelSource`:

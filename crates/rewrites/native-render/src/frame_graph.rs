@@ -642,8 +642,10 @@ impl<'a, 'g> Walk<'a, 'g> {
 
     /// Clouds ([`crate::clouds`]) over the scene's colour for game view
     /// `view`'s `camera`, the layer `look`; the sun is the Dynamic
-    /// lighting's when it runs and noted one, else the sky cube's brightest
-    /// lobe ([`crate::clouds::Sun`]), else the noted sun or the layer's own.
+    /// lighting's when it runs and noted one, else the layer's own
+    /// (`sun_azimuth_deg`, `sun_elevation_deg`; [`crate::clouds::Sun`],
+    /// never the sky cube's lobe), and is noted for `render.clouds` with
+    /// the frame's noted sun ([`crate::clouds::note_sun`]).
     fn clouds(&mut self, view: u8, camera: &RenderCamera, look: &frame_types::sky_clouds::SkyClouds) {
         let Some(rect) = guest_rect(camera) else { return };
         let (Some(scene), Some(depth)) = (self.target(TargetRef::SceneColour), self.target(TargetRef::SceneDepth)) else {
@@ -651,10 +653,13 @@ impl<'a, 'g> Walk<'a, 'g> {
         };
         let rect = texel_viewport(rect, scene.size);
         let noted = crate::glamour::sun();
-        let to_sun = match noted {
-            Some(d) if self.options.lighting == crate::lighting::Lighting::Dynamic => crate::clouds::Sun::Fixed(d),
-            _ => crate::clouds::Sun::Fallback(noted.unwrap_or_else(|| look.fallback_sun())),
+        use crate::clouds::{Sun, SunSource};
+        let (to_sun, source) = match noted {
+            Some(d) if self.options.lighting == crate::lighting::Lighting::Dynamic => (Sun::Fixed(d), SunSource::Dynamic),
+            _ => (Sun::Fallback(look.fallback_sun()), SunSource::Item),
         };
+        let (Sun::Fixed(d) | Sun::Fallback(d)) = to_sun;
+        crate::clouds::note_sun(source, d, noted);
         let clock = crate::clouds::clock(crate::immersive::walk_eyes().map(|w| w.draw));
         let scope = self.open(gfx::timing::StageKey::frame("clouds"));
         let passes = self.targets.clouds(self.gpu.device).apply(

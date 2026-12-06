@@ -6,13 +6,14 @@
 //                 texel marches the view ray through the layer's slab, to
 //                 the farthest surface of its 2x2 footprint, and writes
 //                 the cloud's colour (its light through the exposure,
-//                 capped by the painted sky's brightness, hazed towards
+//                 capped by the painted sky behind it, hazed towards
 //                 the sky cube along the ray) times its cover, thinned by
 //                 the haze (rgb), with the transmittance left (a), and the
 //                 view depth of the cloud's front (a second target). The
-//                 sky's light, the ground's bounce, the haze, the sun's
-//                 gate and (when the frame has no Dynamic sun) the sun
-//                 come from the map's sky cube (`sky`, `sky_cube`).
+//                 sky's light, the ground's bounce, the haze and the cap
+//                 come from the map's sky cube (`sky`, `sky_cube`); the sun
+//                 is the block's (the Dynamic lighting's, else the noted
+//                 or the item's), never the cube's.
 //   fs_resolve    the same size: the march blended with last frame's
 //                 result reprojected through its camera, clamped to the
 //                 march's 3x3 neighbourhood in YCoCg. Writes the history.
@@ -39,16 +40,18 @@ struct Params {
     layer: vec4f,     // base z, top z, coverage, extinction per unit
     scale: vec4f,     // 1 / shape size, 1 / detail size, 1 / weather size, detail
     wind: vec4f,      // wind offset x, y; history weight, history valid
-    sun: vec4f,       // to-sun unit vector (the frame's or the item's); sine of the horizon fade's elevation
+    sun: vec4f,       // to-sun unit vector (the Dynamic lighting's, the noted or the item's); sine of the horizon fade's elevation
     sun_light: vec4f, // the sun's light on the clouds (tint times strength); the layer's cloud type
     ambient: vec4f,   // the sky's light with no sky cube; its share at a cloud's base
     march: vec4f,     // scene texels a march texel spans a side (1 or 2), transmittance floor, shortest fine step, deck
-    extra: vec4f,     // the shafts' strength; unused; 1 when `sun` is the Dynamic lighting's; the sun's strength
+    extra: vec4f,     // the shafts' strength; unused; 1 when `sun` is the Dynamic lighting's (not read); the sun's strength (not read)
     prev: mat4x4f,    // last frame's world-to-clip for this eye
 };
 
 // The sky cube's numbers (`clouds_sky.wgsl`, `clouds::light::sky_stats`):
-// linear light but for the lumas, which are display values.
+// linear light but for the lumas, which are display values. The march
+// reads the ambient, the peak, the bounce and the held flag; the lobe and
+// its hue are `render.clouds`'s report only.
 struct SkyStats {
     ambient: vec4f,   // the upper hemisphere's mean light; the peak luma
     bounce: vec4f,    // the horizon ring's mean light; 1 when the cube holds a sky
@@ -108,35 +111,30 @@ const FORWARD: f32 = 0.5;
 const POWDER: f32 = 0.85;
 // The exposure of the cloud's light before it is stored: `1 - e^(-k x)`.
 const EXPOSURE: f32 = 1.3;
-// The stored colour's luma is held under TONE_CAP times the sky cube's
-// peak luma, rolling off from TONE_KNEE of that cap: a cloud is never
-// brighter than the painted sky's glow by more than a little.
-const TONE_CAP: f32 = 1.2;
-const TONE_KNEE: f32 = 0.6;
+// The stored colour's luma is held under TONE_CAP times the painted sky's
+// luma behind the cloud, or TONE_FLOOR times the sky cube's peak luma if
+// that is more, rolling off from TONE_KNEE of that cap: a lit top may
+// stand out of the sky behind it, never glare against it.
+const TONE_CAP: f32 = 2.2;
+const TONE_FLOOR: f32 = 0.8;
+const TONE_KNEE: f32 = 0.75;
 // The most of a far cloud the haze takes, and the share of the march's
 // reach at which it has taken 63% of that: that share of its colour goes
 // to the sky cube's along the ray, and of its cover to the painted sky.
 const HAZE: f32 = 0.9;
-const HAZE_REACH: f32 = 0.35;
+const HAZE_REACH: f32 = 0.6;
 // The coverage ends with distance: full to COVER_FADE_START of the march's
 // reach (world units across the ground from the eye), none from
 // COVER_FADE_END, so a deck breaks up into scattered clouds and stops
 // before the reach rather than ending in a lid.
 const COVER_FADE_START: f32 = 0.35;
 const COVER_FADE_END: f32 = 0.8;
-// The sun's gate (`sun_gate`): a cloud seen against the painted sky's
-// darkest takes SUN_FLOOR of the sun, against its glow all of it, rising
-// between GATE_LO and GATE_HI of the cube's peak luma; the same again for
-// the sky towards the sun.
-const SUN_FLOOR: f32 = 0.25;
-const GATE_LO: f32 = 0.3;
-const GATE_HI: f32 = 0.9;
-// The sky cube's level the haze and the gate read (8 texels a face of 32:
+// The sky cube's level the haze and the cap read (8 texels a face of 32:
 // the painted sky blurred over about 11 degrees).
 const SKY_LEVEL: f32 = 2.0;
 // The cloud's density over its eroded shape: `c * smoothstep(0, EDGE, c)`,
 // so a rim's optical depth rises slowly and the edge dissolves.
-const EDGE: f32 = 0.25;
+const EDGE: f32 = 0.5;
 // The second, larger shape sample: LARGE times the shape's frequency, at
 // LARGE_OFFSET of a tile, scaling the coverage between LARGE_LOW and
 // LARGE_HIGH; its Worley octaves curl the shape's own lookup by SHAPE_CURL
@@ -150,12 +148,14 @@ const SHAPE_CURL: f32 = 0.1;
 // fetch); it fades to that over the last quarter.
 const DETAIL_REACH: f32 = 0.5;
 // The sky's light at a point is shaded by the cloud AMBIENT_PROBE world
-// units above it, by `e^(-AMBIENT_OCC c)`; the light bounced up from the
-// ground and the lake is BOUNCE of the sky cube's horizon ring at the
-// layer's base, none at its top.
+// units above it, by `e^(-AMBIENT_OCC c)`; a cloud's own base takes
+// OWN_BASE of the sky's light, rising to all of it at its top; the light
+// bounced up from the ground and the lake is BOUNCE of the sky cube's
+// horizon ring at the layer's base, none at its top.
 const AMBIENT_PROBE: f32 = 150.0;
-const AMBIENT_OCC: f32 = 0.8;
-const BOUNCE: f32 = 0.3;
+const AMBIENT_OCC: f32 = 2.0;
+const OWN_BASE: f32 = 0.3;
+const BOUNCE: f32 = 0.15;
 // The shafts: SHAFT_TAPS taps from the texel SHAFT_SPAN of the way to the
 // sun, each SHAFT_DECAY of the last; a clear sky texel's light falls off
 // from the sun as `cos^SHAFT_FOCUS`; SHAFT_GAIN of the mean is the result.
@@ -219,18 +219,19 @@ fn sun_scatter(d: f32, cos_sun: f32) -> f32 {
 // The powder term (Schneider, Horizon Zero Dawn): a point with little cloud
 // round it (`c` here, `d` towards the sun) has had little light scattered
 // into it, so a cloud's thin edges and the cracks between its billows are
-// darker, by POWDER wherever the view is more than 60 degrees from the
-// sun, fading out towards it.
+// darker, by POWDER wherever the view is more than about 45 degrees from
+// the sun, fading out towards it. `c + d`, not more of `c`: a rim stays
+// darker than the core rather than a pale outline.
 fn powder_dim(c: f32, d: f32, cos_sun: f32) -> f32 {
-    return mix(1.0, powder(3.0 * c + d), POWDER * (1.0 - smoothstep(0.5, 1.0, cos_sun)));
+    return mix(1.0, powder(c + d), POWDER * (1.0 - smoothstep(0.7, 1.0, cos_sun)));
 }
 
 // The sky's light at a point, over the item's `ambient`: `bottom` of it at
 // the layer's base rising to all of it at the top (`hl`, the height in the
 // layer), and a cloud's own lower parts shaded by the cloud above them
-// (`hn`, the height in its own cloud).
+// (`hn`, the height in its own cloud: OWN_BASE at its base).
 fn ambient_share(hl: f32, hn: f32, bottom: f32) -> f32 {
-    return mix(bottom, 1.0, clamp(hl, 0.0, 1.0)) * mix(0.55, 1.0, clamp(hn, 0.0, 1.0));
+    return mix(bottom, 1.0, clamp(hl, 0.0, 1.0)) * mix(OWN_BASE, 1.0, clamp(hn, 0.0, 1.0));
 }
 
 // The light bounced up from the ground and the lake at layer height `hl`,
@@ -261,14 +262,20 @@ fn luma_of(c: vec3f) -> f32 {
     return dot(c, vec3f(0.2126, 0.7152, 0.0722));
 }
 
-// The stored colour `c` with its luma held under TONE_CAP times the sky
-// cube's peak luma (none with no cube), its hue kept.
-fn tone_capped(c: vec3f) -> vec3f {
+// The cap on a cloud's luma seen along `dir`: TONE_CAP times the painted
+// sky's luma behind it, at least TONE_FLOOR times the cube's peak luma.
+fn tone_cap(dir: vec3f) -> f32 {
+    return max(TONE_CAP * luma_of(sky_at(dir)), TONE_FLOOR * sky.ambient.w);
+}
+
+// The stored colour `c` of a cloud seen along `dir` with its luma held
+// under `tone_cap` (none with no cube), its hue kept.
+fn tone_capped(c: vec3f, dir: vec3f) -> vec3f {
     if !sky_valid() {
         return c;
     }
     let l = luma_of(c);
-    return c * (capped_luma(l, TONE_CAP * sky.ambient.w) / max(l, 1e-5));
+    return c * (capped_luma(l, tone_cap(dir)) / max(l, 1e-5));
 }
 
 // The haze's share of a cloud `dist` world units away, for a march
@@ -302,37 +309,17 @@ fn sky_at(dir: vec3f) -> vec3f {
     return textureSampleLevel(sky_cube, edge_smp, vec3f(dir.xy, -dir.z), SKY_LEVEL).rgb;
 }
 
-// Towards the sun: the Dynamic lighting's when it runs, else the sky
-// cube's brightest lobe, else the item's (or the frame's noted) sun.
+// Towards the sun: the block's, the Dynamic lighting's when it runs, else
+// the noted or the item's. Never the cube's brightest patch: a painted sky
+// with no warm pixel has no lobe to find (`render.clouds` reports the
+// cube's lobe, for tuning the item's sun).
 fn to_sun() -> vec3f {
-    if cp.extra.z > 0.5 || !sky_valid() {
-        return cp.sun.xyz;
-    }
-    return sky.sun.xyz;
+    return cp.sun.xyz;
 }
 
-// The sun's light on the clouds: the item's tint times its strength for
-// the Dynamic lighting's sun or with no cube, else the cube's lobe's hue
-// times the strength.
+// The sun's light on the clouds: the item's tint times its strength.
 fn sun_colour() -> vec3f {
-    if cp.extra.z > 0.5 || !sky_valid() {
-        return cp.sun_light.rgb;
-    }
-    return sky.sun_hue.rgb * cp.extra.w;
-}
-
-// The sun's share on a cloud seen along `dir`: SUN_FLOOR against the
-// painted sky's dark side rising to all of it against its glow (the
-// cube's luma there over its peak), times the same towards the sun, so
-// a cloud warms only on the glow side. All of it with no cube.
-fn sun_gate(dir: vec3f) -> f32 {
-    if !sky_valid() {
-        return 1.0;
-    }
-    let peak = max(sky.ambient.w, 1e-3);
-    let behind = luma_of(sky_at(dir)) / peak;
-    let toward = luma_of(sky_at(to_sun())) / peak;
-    return mix(SUN_FLOOR, 1.0, smoothstep(GATE_LO, GATE_HI, behind)) * mix(SUN_FLOOR, 1.0, smoothstep(GATE_LO, GATE_HI, toward));
+    return cp.sun_light.rgb;
 }
 
 // The sky's light on the clouds from above: the cube's upper hemisphere,
@@ -660,9 +647,10 @@ fn march(px: vec2f, stored: f32) -> Marched {
     let spread = cone();
     let sun_dir = to_sun();
     let cos_sun = dot(dir, sun_dir);
-    // The sun's light on this ray's clouds, gated by the painted sky behind
-    // them; the sky's light from above and the ground's from below.
-    let sun_light = sun_colour() * sun_gate(dir);
+    // The sun's light on this ray's clouds, from one direction whatever
+    // the painted sky behind them; the sky's light from above and the
+    // ground's from below.
+    let sun_light = sun_colour();
     let sky_lit = sky_light();
     let ground = ground_light();
     let detail_reach = DETAIL_REACH * reach;
@@ -735,7 +723,7 @@ fn march(px: vec2f, stored: f32) -> Marched {
     // that colour to the painted sky along the ray and of its cover away,
     // so a far cloud thins into the sky behind it.
     let h = haze(dist, reach);
-    let colour = mix(tone_capped(tone(light / max(cover, 1e-4))), haze_colour(dir), h);
+    let colour = mix(tone_capped(tone(light / max(cover, 1e-4)), dir), haze_colour(dir), h);
     // The cover also fades below the fade's elevation at the horizon, so
     // the painted horizon (its haze and mountains) stays.
     let alpha = cover * (1.0 - h) * smoothstep(0.0, max(cp.sun.w, 1e-3), abs(dir.z));
@@ -875,8 +863,7 @@ fn fs_composite(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     // 0 where the pixel's surface stands in front of the cloud.
     let shown = smoothstep(front * 0.9, front, surface);
     // The shafts light the air in front of whatever is there, in the sun's
-    // colour as the painted sky towards it lets it through.
-    let sun_dir = to_sun();
-    let shafts = textureSampleLevel(shaft_tex, edge_smp, uv, 0.0).r * sun_colour() * sun_gate(sun_dir);
+    // colour.
+    let shafts = textureSampleLevel(shaft_tex, edge_smp, uv, 0.0).r * sun_colour();
     return vec4f(c.rgb * shown + shafts, mix(1.0, c.a, shown));
 }

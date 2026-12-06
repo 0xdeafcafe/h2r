@@ -30,7 +30,6 @@ use tags::h3_shader::Family;
 
 use super::probe::{Probe, Probes};
 use super::world::{self, Camera, Defaults, H3Look, Layouts, MapCache};
-use crate::gpu::Image;
 use crate::object_streams::{self, Attribute, StreamData, StreamElement};
 use crate::program::ViewInputs;
 use crate::stage::{Stage, StageWork};
@@ -270,7 +269,7 @@ pub struct H3Objects {
     defaults: Defaults,
     /// The SH layers a batch binds and never reads (the probe is the
     /// vertex stage's).
-    unread: [wgpu::TextureView; 4],
+    unread: wgpu::TextureView,
     /// Each wrap sampler of `world::WRAP_CLAMPS`.
     wraps: Vec<wgpu::Sampler>,
     /// The material groups by shader tag, for the level of `generation`.
@@ -290,7 +289,7 @@ impl H3Objects {
                 entry(2, wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }),
             ],
         });
-        let zero = crate::gpu::texture(device, queue, &Image::solid([0; 4]), "h3 object unread sh");
+        let zero = [[0u16; 4]];
         Self {
             device: device.clone(),
             parts: HashMap::new(),
@@ -299,7 +298,7 @@ impl H3Objects {
             pipelines: HashMap::new(),
             module: None,
             defaults: Defaults::new(device, queue),
-            unread: [zero.clone(), zero.clone(), zero.clone(), zero],
+            unread: world::sh_texture(device, queue, 1, 1, [&zero; 4], "h3 object unread sh"),
             wraps: world::WRAP_CLAMPS.iter().map(|&c| device.create_sampler(&world::wrap_sampler(c))).collect(),
             generation: 0,
             groups: HashMap::new(),

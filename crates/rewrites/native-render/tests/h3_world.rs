@@ -192,7 +192,7 @@ fn expected(shader: &Halo3Shader, light: Sample, maps: &Maps) -> [u8; 3] {
             PixelLayer { base: unit(base), detail: unit(detail), curves: [bc, dc], bump, diffuse_coefficient: l.diffuse_coefficient, drawn: l.drawn }
         })
         .collect();
-    let blend = (shader.family == Family::Terrain).then(|| unit(get(shader.blend, [255; 4]).0));
+    let blend = (shader.family == Family::Terrain).then(|| get(shader.blend, [255; 4]).0.map(|v| f32::from(v) / 255.0));
     let self_illum = shader.self_illum.as_ref().map(|s| {
         let (map, mc) = get(s.maps[0], [255; 4]);
         let (detail, dc) = get(s.maps[1], [128, 128, 128, 255]);
@@ -216,6 +216,10 @@ fn expected(shader: &Halo3Shader, light: Sample, maps: &Maps) -> [u8; 3] {
             let (m, curve) = second([128, 128, 128, 255]);
             let c = |v: [f32; 4]| [v[0], v[1], v[2]];
             PixelAlbedo::ColorMask { mask: unit(m), curve, colors: shader.mask_colors.map(c) }
+        }
+        Albedo::TwoChangeColor => {
+            let (m, curve) = second([128, 128, 128, 255]);
+            PixelAlbedo::TwoChangeColor { mask: unit(m), curve, colors: reference::UNREAD_CHANGE_COLOURS }
         }
         // The detail-mixing options are checked by `reference::detail_albedo`.
         other => panic!("{other:?}: no pixel reference here"),
@@ -325,15 +329,42 @@ fn h3_world_a_terrain_mixes_its_layers_by_the_blend_map() {
     close(got2, expected(&two, sample(&SH), &m), "an off layer");
     assert_ne!(got, got2);
     let layers = [false, true, true].map(|drawn| PixelLayer { base: [0.0; 3], detail: [0.0; 3], curves: [Curve::Linear; 2], bump: None, diffuse_coefficient: 1.0, drawn });
-    assert_eq!(reference::weights(&layers, Some([0.5, 0.25, 0.25])), [0.0, 0.5, 0.5]);
+    // Alpha weighs nothing without a fourth layer.
+    assert_eq!(reference::weights(&layers, Some([0.5, 0.25, 0.25, 1.0])), [0.0, 0.5, 0.5, 0.0]);
     // A blend texel of nothing skips every layer, as retail's NaN weights do.
-    assert_eq!(reference::weights(&layers, Some([0.0; 3])), [0.0; 3]);
+    assert_eq!(reference::weights(&layers, Some([0.0; 4])), [0.0; 4]);
+    // A fourth layer takes the alpha channel, over the sum of the drawn
+    // four (`dp4` with 1; riverworld_ground's albedo).
+    let four = [true; 4].map(|drawn| PixelLayer { base: [0.0; 3], detail: [0.0; 3], curves: [Curve::Linear; 2], bump: None, diffuse_coefficient: 1.0, drawn });
+    assert_eq!(reference::weights(&four, Some([0.25, 0.25, 0.25, 0.25])), [0.25; 4]);
+    // Three layers: alpha weighs nothing, and the three share the whole.
+    let w = reference::weights(&four[1..], Some([0.5, 0.25, 0.125, 0.125]));
+    for (got, want) in w.iter().zip([4.0 / 7.0, 2.0 / 7.0, 1.0 / 7.0, 0.0]) {
+        assert!((got - want).abs() < 1e-6, "{w:?}");
+    }
     let mut black = terrain.clone();
     black.blend = Some(60);
     let mut m0 = m.clone();
     m0.insert(60, ([0, 0, 0, 255], Curve::Linear));
     let Some(got3) = draw(black, Some(&b), &m0) else { return };
     assert_eq!(&got3[..3], &[0, 0, 0], "no weight draws black");
+    // Four layers (Riverworld's ground), the first off: the blend map's
+    // alpha weighs the fourth, bumped, with its own coefficient.
+    let mut m4 = m.clone();
+    m4.insert(70, ([200, 200, 60, 255], Curve::Gamma2));
+    m4.insert(71, (BUMP, Curve::Linear));
+    m4.insert(51, ([90, 60, 30, 120], Curve::Linear));
+    let mut four = terrain.clone();
+    four.layers[0] = Layer { drawn: false, ..Default::default() };
+    four.layers.push(layer(70, Some(71), 0.6));
+    four.blend = Some(51);
+    let Some(got4) = draw(four.clone(), Some(&b), &m4) else { return };
+    close(got4, expected(&four, sample(&SH), &m4), "four layers");
+    let mut three = four.clone();
+    three.layers[3] = Layer { drawn: false, ..Default::default() };
+    let Some(got5) = draw(three.clone(), Some(&b), &m4) else { return };
+    close(got5, expected(&three, sample(&SH), &m4), "the fourth off");
+    assert_ne!(got4, got5, "the fourth layer draws");
 }
 
 #[test]
@@ -372,7 +403,7 @@ fn h3_world_each_albedo_option_draws_the_reference() {
     let b = bundle(&[SH], 1);
     let base = Halo3Shader { page: Some(0), albedo_color: [0.9, 0.7, 0.5, 1.0], layers: vec![standard(false, 1.0, KEYS.map(Some))], ..Default::default() };
     let mut seen = Vec::new();
-    for (albedo, second) in [(Albedo::Default, None), (Albedo::ConstantColor, None), (Albedo::TwoDetail, Some(70)), (Albedo::ColorMask, Some(71))] {
+    for (albedo, second) in [(Albedo::Default, None), (Albedo::ConstantColor, None), (Albedo::TwoDetail, Some(70)), (Albedo::ColorMask, Some(71)), (Albedo::TwoChangeColor, Some(71))] {
         let s = Halo3Shader { albedo, second, mask_colors: [[0.3, 0.6, 0.9, 1.0], [0.8, 0.2, 0.4, 1.0], [0.5, 0.5, 0.5, 1.0]], ..base.clone() };
         let Some(got) = draw(s.clone(), Some(&b), &m) else { return };
         close(got, expected(&s, sample(&SH), &m), &format!("{albedo:?}"));
@@ -381,6 +412,35 @@ fn h3_world_each_albedo_option_draws_the_reference() {
     for i in 1..seen.len() {
         assert_ne!(seen[i], seen[0], "option {i} draws differently from default");
     }
+}
+
+/// two_change_color's albedo entry point (efp_mp_arms_metal's): base times
+/// detail times 4.59479, each change colour mixed in by its channel of the
+/// change colour map, no albedo_color.
+#[test]
+fn two_change_color_tints_by_the_change_colour_map() {
+    let option = |mask: [f32; 3], colors| PixelAlbedo::TwoChangeColor { mask, curve: Curve::Linear, colors };
+    let bd = [0.2, 0.1, 0.05];
+    let colors = [[0.5, 1.0, 0.25], [1.0, 0.5, 0.0]];
+    let m = reference::DETAIL_MULTIPLIER;
+    // No mask: untinted, whatever the colours and albedo_color.
+    let plain = reference::albedo(&option([0.0; 3], colors), bd, [0.1; 3]);
+    let want = bd.map(|v| v * m);
+    assert!(plain.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-6), "{plain:?}");
+    // Red all primary, green all secondary: the product of the two.
+    let both = reference::albedo(&option([1.0, 1.0, 0.0], colors), bd, [0.1; 3]);
+    let want: [f32; 3] = std::array::from_fn(|c| bd[c] * m * colors[0][c] * colors[1][c]);
+    assert!(both.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-6), "{both:?}");
+    // Half red: halfway to the primary.
+    let half = reference::albedo(&option([0.5, 0.0, 0.0], colors), bd, [0.1; 3]);
+    let want: [f32; 3] = std::array::from_fn(|c| bd[c] * m * (0.5 * colors[0][c] + 0.5));
+    assert!(half.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-6), "{half:?}");
+    // The unread colours are white: no tint.
+    assert_eq!(reference::albedo(&option([1.0; 3], reference::UNREAD_CHANGE_COLOURS), bd, [0.1; 3]), want_plain(bd));
+}
+
+fn want_plain(bd: [f32; 3]) -> [f32; 3] {
+    bd.map(|v| v * reference::DETAIL_MULTIPLIER)
 }
 
 #[test]
@@ -412,8 +472,8 @@ fn h3_world_the_uniform_block_carries_the_material() {
         blend_transform: [2.0, 2.0, 0.5, 0.5],
         ..Default::default()
     };
-    let curves = [[Curve::Srgb, Curve::Linear], [Curve::Gamma2; 2], [Curve::Gamma2; 2]];
-    let u = batch_uniform(&s, true, curves, [true, false, false]);
+    let curves = [[Curve::Srgb, Curve::Linear], [Curve::Gamma2; 2], [Curve::Gamma2; 2], [Curve::Gamma2; 2]];
+    let u = batch_uniform(&s, true, curves, [true, false, false, false]);
     assert_eq!(&u[0..4], &[0.1, 0.2, 0.3, 0.4]);
     assert_eq!(&u[4..8], &[0.0, 1.0, 0.0, 1.0], "unused (the camera block's), lit, standard, layer 0 drawn");
     assert_eq!(&u[8..12], &[2.0, 2.0, 0.5, 0.5]);
@@ -422,17 +482,24 @@ fn h3_world_the_uniform_block_carries_the_material() {
     assert_eq!(&u[52..56], &[1.0, 0.0, 0.0, 0.0], "bump");
     assert_eq!((u[56], u[60]), (2.0, 0.0), "the curves");
     // A bump flag with no bump map bound draws flat; a terrain says so.
-    let flat = batch_uniform(&Halo3Shader { family: Family::Terrain, ..s.clone() }, false, curves, [false; 3]);
+    let flat = batch_uniform(&Halo3Shader { family: Family::Terrain, ..s.clone() }, false, curves, [false; 4]);
     assert_eq!((flat[5], flat[6], flat[52]), (0.0, 1.0, 0.0));
     let mut gap = Halo3Shader { family: Family::Terrain, layers: vec![Layer::default(); 3], ..Default::default() };
     gap.layers[1].drawn = false;
-    assert_eq!(batch_uniform(&gap, true, curves, [false; 3])[7], 5.0, "layers 0 and 2 drawn");
+    assert_eq!(batch_uniform(&gap, true, curves, [false; 4])[7], 5.0, "layers 0 and 2 drawn");
+    // A fourth layer: drawn bit 3, its transforms after the block's other
+    // fields (`xforms_3`, floats 100 to 111), its per-layer slots in w.
+    gap.layers.push(Layer { transforms: [[13.0; 4], [14.0; 4], [15.0; 4]], diffuse_coefficient: 0.25, bump: true, ..Default::default() });
+    let g4 = batch_uniform(&gap, true, curves, [false, false, false, true]);
+    assert_eq!(g4[7], 13.0, "layers 0, 2 and 3 drawn");
+    assert_eq!(&g4[100..112], &[13.0, 13.0, 13.0, 13.0, 14.0, 14.0, 14.0, 14.0, 15.0, 15.0, 15.0, 15.0]);
+    assert_eq!((g4[51], g4[55], g4[59], g4[63]), (0.25, 1.0, 1.0, 1.0));
     // Self-illumination: its transforms in layer 1's base and detail slots.
     let glow = Halo3Shader {
         self_illum: Some(SelfIllum { detail: true, transforms: [[3.0; 4], [5.0; 4]], color: [0.5, 0.25, 0.125, 1.0], intensity: 2.0, ..Default::default() }),
         ..s.clone()
     };
-    let g = batch_uniform(&glow, true, curves, [false; 3]);
+    let g = batch_uniform(&glow, true, curves, [false; 4]);
     assert_eq!((&g[24..28], &g[28..32]), (&[3.0; 4][..], &[5.0; 4][..]));
     assert_eq!(&g[64..72], &[0.5, 0.25, 0.125, 1.0, 2.0, 4.59479, 1.0, 0.0], "g_alt_exposure.x is the camera block's");
     assert_eq!(Camera { exposure: 3.0, alt_exposure: 0.25 }.bytes(), [3.0, 0.25, 0.0, 0.0], "g_exposure.x and g_alt_exposure.x");
@@ -446,14 +513,14 @@ fn h3_world_the_uniform_block_carries_the_material() {
         mask_colors: [[0.1; 4], [0.2; 4], [0.5; 4]],
         ..s.clone()
     };
-    let c = batch_uniform(&mask, true, curves, [false; 3]);
+    let c = batch_uniform(&mask, true, curves, [false; 4]);
     assert_eq!((&c[36..40], &c[40..44]), (&[6.0; 4][..], &[7.0; 4][..]));
     assert_eq!((c[72], c[76], c[80], c[84], c[85]), (0.1, 0.2, 0.5, 3.0, 1.0));
     assert_eq!((u[84], u[85]), (0.0, 0.0));
     // Lit per vertex: params.y is 2 with the atlas bound, 0 without.
     let pv = Halo3Shader { per_vertex: true, ..s.clone() };
-    assert_eq!(batch_uniform(&pv, true, curves, [false; 3])[5], 2.0);
-    assert_eq!(batch_uniform(&pv, false, curves, [false; 3])[5], 0.0);
+    assert_eq!(batch_uniform(&pv, true, curves, [false; 4])[5], 2.0);
+    assert_eq!(batch_uniform(&pv, false, curves, [false; 4])[5], 0.0);
 }
 
 /// One retail-shaped vertex of a per-vertex SH stream: five big-endian

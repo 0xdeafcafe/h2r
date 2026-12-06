@@ -386,6 +386,14 @@ pub fn baked(files: &[(&str, &[(&str, &[u8])])]) -> (Vec<Loaded>, Vec<String>) {
     let mut out = Vec::new();
     let mut problems = Vec::new();
     for (folder, list) in files {
+        // A checkout without its Git LFS content holds pointer text for the
+        // art; the package is left out and named, not served half-empty.
+        if let Some((name, _)) = list.iter().find(|(_, b)| is_lfs_pointer(b)) {
+            problems.push(format!(
+                "content/{folder}: {name} is a Git LFS pointer, not the file; run `git lfs pull` in the checkout"
+            ));
+            continue;
+        }
         let map: BTreeMap<String, Vec<u8>> = list
             .iter()
             .map(|(n, b)| ((*n).to_owned(), b.to_vec()))
@@ -396,6 +404,13 @@ pub fn baked(files: &[(&str, &[(&str, &[u8])])]) -> (Vec<Loaded>, Vec<String>) {
         }
     }
     (out, problems)
+}
+
+/// Whether `bytes` are a Git LFS pointer file (the text a checkout holds in
+/// place of an LFS file whose content was never fetched): the spec line
+/// first, and short.
+pub fn is_lfs_pointer(bytes: &[u8]) -> bool {
+    bytes.len() < 1024 && bytes.starts_with(b"version https://git-lfs.github.com/spec/v1\n")
 }
 
 /// One package read from disk: its folder name and `(path in the package,
@@ -465,6 +480,33 @@ pub fn loose(root: &Path) -> Result<(Vec<Loaded>, Vec<String>), String> {
         .map(|((n, _), v)| (n.as_str(), v.as_slice()))
         .collect();
     Ok(baked(&refs))
+}
+
+#[cfg(test)]
+mod lfs_tests {
+    use super::*;
+
+    const POINTER: &[u8] = b"version https://git-lfs.github.com/spec/v1\noid sha256:ab\nsize 12\n";
+
+    #[test]
+    fn pointer_text_is_detected_and_real_files_are_not() {
+        assert!(is_lfs_pointer(POINTER));
+        assert!(!is_lfs_pointer(b"\x89PNG\r\n\x1a\n"));
+        assert!(!is_lfs_pointer(b""));
+        let mut big = POINTER.to_vec();
+        big.resize(2048, b' ');
+        assert!(!is_lfs_pointer(&big), "a long file that starts alike is content");
+    }
+
+    #[test]
+    fn a_package_holding_a_pointer_is_left_out_and_named() {
+        let manifest: &[u8] = b"[package]\nformat = 1\nid = \"tiny\"\nname = \"Tiny\"\n";
+        let files: &[(&str, &[u8])] = &[(MANIFEST_FILE, manifest), ("art/a.png", POINTER)];
+        let (loaded, problems) = baked(&[("tiny", files)]);
+        assert!(loaded.is_empty());
+        assert_eq!(problems.len(), 1);
+        assert!(problems[0].contains("art/a.png") && problems[0].contains("LFS"), "{problems:?}");
+    }
 }
 
 #[cfg(test)]

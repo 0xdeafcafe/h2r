@@ -91,7 +91,7 @@ impl App {
         let has_world = !world.is_empty();
         if has_world {
             let bounds = self.session.play_bounds();
-            *self.session.camera_mut() = crate::camera::fit_bounds(&bounds, aspect, 0.8);
+            *self.session.camera_mut() = crate::camera::fit_bounds(&bounds, aspect, 0.92);
         } else {
             self.session.frame_all();
         }

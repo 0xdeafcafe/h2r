@@ -55,7 +55,7 @@ pub fn converter_version() -> String {
 }
 
 /// Raised when the level step's output changes for the same source.
-pub const LEVEL_CONVERTER: u32 = 11;
+pub const LEVEL_CONVERTER: u32 = 12;
 
 /// The sandbox a level is native to.
 const NATIVE: &str = "halo1";
@@ -539,6 +539,11 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     let mut store = Store::open(&root).map_err(|e| anyhow!("{}: {e}", root.display()))?;
     let version = converter_version();
     let stale = store.converter().as_deref() != Some(version.as_str());
+    // The store's sources were done under the converter it records; under
+    // a new one none is, the maps this run leaves alone included.
+    if stale {
+        store.forget_sources().map_err(|e| anyhow!("{e}"))?;
+    }
     // Errors carry the converters' version; `--force` or a new version
     // drops those of an older one, and what still fails is found again.
     store.start_import(&version, r.force || stale);
@@ -1053,6 +1058,13 @@ impl<'a> Cx<'a> {
                 let why = "no conversion put this tag (the level names it, no Halo 1 tag gave it)";
                 let _ = self.store.record_error(&stem, k, why);
                 missing.push(format!("{stem}: {k}: {why}"));
+            }
+        }
+        // A Halo PC level reads the disc's copy of its own level kind of
+        // each key the disc holds (`Store::disc_copy`), not the main file.
+        if self.source.kind.is_pc_file() {
+            for (k, v) in self.store.disc_copies(self.source.level) {
+                variants.entry(k).or_insert(v);
             }
         }
         let entry = LevelEntry {
