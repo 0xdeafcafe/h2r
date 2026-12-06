@@ -26,6 +26,8 @@ lift.workspace = true
 xbe.workspace = true
 xiso.workspace = true
 h1map = { path = "../../tools/h1map" }
+# A Halo 2 disc structure for the features check (tests/h1_structure_disc.rs).
+map.workspace = true
 
 [lints]
 workspace = true

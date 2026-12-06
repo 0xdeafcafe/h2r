@@ -9126,6 +9126,7 @@ dependencies = [
  "ir",
  "lift",
  "lifted",
+ "map",
  "sim-collision",
  "sim-tags",
  "sim-world",

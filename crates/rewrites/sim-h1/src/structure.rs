@@ -7,6 +7,7 @@
 //! | ray | `0x1721b0` | the BSP vector test (`Bsp::vector_test`, front-facing surfaces only) |
 //! | gather | `0x171f10` | `queries::features::in_sphere` at radius `+ 0.0625`, then [`features::build`] |
 //! | test | `0x86720` | [`features::test`] |
+//! | sweep | `0x864c0` | [`features::sweep`] |
 //! | water depth | `0x58020` | `queries::liquid::depth` in the point's cluster |
 //! | location | `0x17a8b0` and the leaf's cluster | `Bsp::point_to_leaf`, then the leaf's cluster |
 //! | bounds | the scenario structure's bounds | given at construction |
@@ -184,6 +185,20 @@ impl<G: GuestRead> World for Structure<'_, G> {
                 material: self.material(c.header.material),
             },
             flags: c.header.flags,
+        })
+    }
+
+    fn sweep(&self, origin: [f32; 3], delta: [f32; 3]) -> Option<Hit> {
+        let s = features::sweep(&self.features, origin, delta);
+        let (plane, header) = s.hit?;
+        Some(Hit {
+            t: s.t,
+            point: s.point,
+            surface: Surface {
+                normal: [plane[0], plane[1], plane[2]],
+                d: plane[3],
+                material: self.material(header.material),
+            },
         })
     }
 
