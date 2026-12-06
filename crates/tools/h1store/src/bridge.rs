@@ -364,10 +364,7 @@ impl Store {
     /// that is stored.
     pub fn put_built(&mut self, source: &Source, converter: u32, built: &Built) -> Result<Outcome> {
         let bytes = tags::repo::format::encode(&built.tag);
-        let inputs = Inputs::new(converter).source(&bytes).finish();
-        if self.tracing() {
-            self.trace_built(&built.tag.key, inputs, sha256(&bytes));
-        }
+        let inputs = self.built_inputs(&built.tag.key, converter, &bytes);
         match self.decide(&built.tag.key, source, inputs)? {
             Action::DiscWins => return Ok(Outcome::DiscWins),
             Action::Reuse { variant } => return Ok(Outcome::Reused { variant }),
@@ -377,6 +374,14 @@ impl Store {
             self.repo().put_raw(r)?;
         }
         self.put(source, converter, &built.tag, inputs)
+    }
+
+    pub(crate) fn built_inputs(&mut self, key: &TagKey, converter: u32, bytes: &[u8]) -> crate::InputsHash {
+        let inputs = Inputs::new(converter).source(bytes).finish();
+        if self.tracing() {
+            self.trace_built(key, inputs, sha256(bytes));
+        }
+        inputs
     }
 }
 

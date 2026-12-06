@@ -1,10 +1,6 @@
 //! Read the bind pose by the same names a built map will give the weapon graph.
 
-use std::path::Path;
-
 use h1_assets::models::h1::Node;
-use h1store::Built;
-use scenario_edit::{geometry::RawFiles, save::MapSource};
 use tags::records::ModeNode;
 use tags::repo::{LooseTag, Value};
 use tags::wire::BinaryRecord;
@@ -63,19 +59,4 @@ pub fn read(target: &LooseTag) -> Result<Vec<Node>, String> {
             })
         })
         .collect()
-}
-
-/// Build from the retail multiplayer Elite and the level's converted hands.
-/// Section geometry on the disc lives in the shared resource cache.
-pub fn from_disc(disc: &Path, target: &LooseTag) -> Result<Built, String> {
-    let nodes = read(target)?;
-    let source = MapSource::disc_maps(disc)
-        .map_err(|e| e.to_string())?
-        .into_iter()
-        .find(|(name, _)| name.eq_ignore_ascii_case("beavercreek"))
-        .ok_or_else(|| format!("{}: missing beavercreek.map", disc.display()))?
-        .1;
-    let mut base = source.open().map_err(|e| e.to_string())?;
-    let mut raw = RawFiles::open(&source).map_err(|e| e.to_string())?;
-    super::build(&mut base, &mut raw, &nodes)
 }

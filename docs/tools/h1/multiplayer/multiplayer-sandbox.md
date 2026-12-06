@@ -35,7 +35,11 @@ checks the datums came out so.
 - **Grips.** The Elite's rifle classes pin the left hand to the weapon's `left_hand_elite` marker (crouching: `left_hand`). Halo 1 weapons have one grip, `left hand cyborg`, so each converted model carries it under both Halo 2 names too (`h1_assets::models::mode::GRIP_MARKERS`).
 - **Scorpion riders.** Halo 1's `scorpionLF`, `RF`, `LB`, `RB` seats become `scorpion_p_lf`, `_rf`, `_lb`, `_rb` (`h1_assets::models::names::MODES`), the modes of the retail biped graphs, on the cyborg's graph and the rebuilt scorpion alike.
 
-The arms row names `halo1\characters\elite\fp\fp`. A store without the arms or the unit drops the Elite by name and element 3 is the cyborg ([asset-store reference](../notes/2026-12-05-asset-store-reference.md#the-sandbox-table)).
+The arms row names `halo1\characters\elite\fp\fp`, built from the
+highest-detail arms of Halo 1's campaign Elite. See the [mesh and rig
+mapping](../objects/models.md#first-person-graphs). A store without the
+arms or the unit drops the Elite by name and element 3 is the cyborg
+([asset-store reference](../notes/2026-12-05-asset-store-reference.md#the-sandbox-table)).
 
 A standalone converter build (`convert::halo1`, no store) uses the cyborg in element 2 and the base map’s `elite_mp` in element 3. Both draw the cyborg’s arms because a Halo 1 map carries no Elite arms. Lookups and figures: [note](notes/2026-12-06-elite-player.md).
 
@@ -153,7 +157,6 @@ evidence](text.md#multiplayer-pickup-text).
 | Scorpion/Ghost draw | Partly view-angle dependent; fix in progress | native render |
 | Island solve | "LIFO block does not fit" | sim-havok |
 | First-person body | Stays Halo 2's; binds to no Halo 1 graph node | `globals::set_player_hands` |
-| Elite arms model | `halo1\characters\elite\fp\fp` is not in the store yet: the Elite is dropped by name and element 3 is the cyborg | `player.elite.arms` |
 | Elite's HUD | `elite_mp` draws Halo 2's Elite HUD, which has no Halo 1 health meter widget (the cyborg's HUD has it) | `h1objects::health_hud` |
 | Elite's third-person melee and stun | Halo 2's graph has a `melee` action and no `stunned_*` actions; the cyborg's weapon-specific melee overlays and stuns are not drawn on the Elite | the `objects\characters\elite\elite` graph |
 | Object reflection in shade | `tex_bump_env` weighs the reflection by the light (`r1.b`), so it fades in shadow where Halo 1's does not | converted `soso` on `tex_bump_env` |

@@ -38,10 +38,12 @@ use h1store::{
 };
 use map::FourCC;
 use sha2::{Digest, Sha256};
-use tags::repo::{TagKey, TagSource};
+use tags::repo::TagKey;
 use xiso::Xiso;
 
 use crate::h1_cmd;
+
+mod elite_hands;
 
 /// The converters' version, recorded in the store: the assets', the
 /// objects' and this step's. A source imported under another version is
@@ -571,6 +573,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     } else {
         Arc::new(Vec::new())
     };
+    let mut elite_donor = None;
     for s in wanted {
         let opened = match open_source(disc.as_mut(), s, &ce_dirs, &donors) {
             Ok(o) => o,
@@ -625,6 +628,8 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
             source: s,
             opened: &opened,
             h1_path: h1_path.as_deref(),
+            disc: disc.as_mut(),
+            elite_donor: &mut elite_donor,
             h2_disc: r.h2_disc,
             scripting: &mut scripting,
             say,
@@ -717,6 +722,8 @@ struct Cx<'a> {
     source: &'a Source,
     opened: &'a Opened,
     h1_path: Option<&'a Path>,
+    disc: Option<&'a mut DiscSource>,
+    elite_donor: &'a mut Option<elite_hands::Donor>,
     h2_disc: &'a Path,
     scripting: &'a mut Option<Result<Option<h1campaign::Scripting>, String>>,
     say: &'a mut dyn FnMut(String),
@@ -1017,11 +1024,6 @@ impl<'a> Cx<'a> {
             let _ = self.store.refuse_level(&stem, &keys);
             return LevelResult::Refused(named);
         }
-        if self.source.level == LevelKind::Multiplayer
-            && let Err(e) = self.elite_hands(counts, variants)
-        {
-            return self.refuse(&stem, Some(&scenario_key), format!("Elite first-person arms: {e:#}"));
-        }
         let set = match catch_unwind(AssertUnwindSafe(|| self.level_set(&scenario))) {
             Ok(Ok(s)) => s,
             Ok(Err(e)) => return self.refuse(&stem, Some(&scenario_key), format!("{e:#}")),
@@ -1072,6 +1074,11 @@ impl<'a> Cx<'a> {
                 variants.entry(k).or_insert(v);
             }
         }
+        if self.source.level == LevelKind::Multiplayer
+            && let Err(e) = self.elite_hands(counts, variants)
+        {
+            return self.refuse(&stem, Some(&scenario_key), format!("Elite first-person arms: {e:#}"));
+        }
         let entry = LevelEntry {
             stem: stem.clone(),
             kind: self.source.level,
@@ -1121,34 +1128,6 @@ impl<'a> Cx<'a> {
             }
             Err(e) => self.refuse(&stem, Some(&scenario_key), e.to_string()),
         }
-    }
-
-    /// The native multiplayer sandbox names a second hands model which no
-    /// Halo 1 object references. Fit it to this level's stored cyborg rig.
-    fn elite_hands(
-        &mut self,
-        counts: &mut Counts,
-        variants: &mut BTreeMap<TagKey, String>,
-    ) -> Result<()> {
-        use h1convert::elite_arms;
-        let cyborg = key::key(FourCC(*b"mode"), r"characters\cyborg\fp\fp")?;
-        if self.store.is_errored_in(&self.source.stem, &cyborg) {
-            bail!("the conversion of {cyborg} failed");
-        }
-        // A PC source may have deferred to the disc's multiplayer copy.
-        if self.source.kind.is_pc_file() && !variants.contains_key(&cyborg)
-            && let Some(v) = self.store.disc_copy(&cyborg, LevelKind::Multiplayer)
-        {
-            variants.insert(cyborg.clone(), v);
-        }
-        let target = h1store::View::new(self.store.repo(), variants)
-            .read(&cyborg)?
-            .with_context(|| format!("missing converted hands model {cyborg}"))?;
-        let built = elite_arms::target::from_disc(self.h2_disc, &target).map_err(anyhow::Error::msg)?;
-        let out = self.store.put_built(self.source, LEVEL_CONVERTER, &built)?;
-        counts.add(&out);
-        note_variant(variants, &built.tag.key, &out);
-        Ok(())
     }
 
     /// The level's own tags as the conversion makes them.

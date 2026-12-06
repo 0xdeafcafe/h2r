@@ -46,6 +46,12 @@ pub trait World {
     fn gather(&mut self, point: [f32; 3], radius: f32) -> bool;
     /// A point against the gathered features (`0x86720`).
     fn test(&self, point: [f32; 3]) -> Option<Contact>;
+    /// The sphere of the gathered radius moved from `origin` by `delta`
+    /// against the gathered features (`0x864c0`): the first surface it
+    /// meets moving into it, `t` in `[0, 1]`, the centre then and the
+    /// surface's plane pushed out by the radius; `None` when it meets none
+    /// (`0x864c0` then answers `t` 1 at `origin + delta`).
+    fn sweep(&self, origin: [f32; 3], delta: [f32; 3]) -> Option<Hit>;
     /// How far `point` is below the water plane of its cluster
     /// (`0x58020`), `None` where there is no water.
     fn water_depth(&self, point: [f32; 3]) -> Option<f32>;
@@ -105,6 +111,20 @@ impl World for Plane {
 
     fn test(&self, point: [f32; 3]) -> Option<Contact> {
         Some(Contact { depth: self.radius - self.height(point), surface: self.surface(), flags: 0 })
+    }
+
+    /// The slab of the gathered radius over the plane, as `0x85720` sweeps
+    /// a prism with no edges, and `0x864c0`'s facing test.
+    fn sweep(&self, origin: [f32; 3], delta: [f32; 3]) -> Option<Hit> {
+        let plane = [self.normal[0], self.normal[1], self.normal[2], self.d];
+        let (t, ..) = crate::features::sweep_slab(plane, self.radius, origin, delta)?;
+        let out = [plane[0], plane[1], plane[2], (f64::from(self.d) + f64::from(self.radius)) as f32];
+        if !crate::features::facing(out, delta) {
+            return None;
+        }
+        let tt = f64::from(t);
+        let point = std::array::from_fn(|i| (tt * f64::from(delta[i]) + f64::from(origin[i])) as f32);
+        Some(Hit { t, point, surface: Surface { normal: self.normal, d: out[3], material: None } })
     }
 
     fn water_depth(&self, point: [f32; 3]) -> Option<f32> {
