@@ -31,9 +31,9 @@ use tags::structure::StructureRender;
 pub(in crate::lighting) struct PageInfo {
     /// The page's number in the mesh ([`MeshTri::page`]).
     pub index: u32,
-    /// The retail render info's image and palette.
+    /// The retail render info's image and palette (`None`: a colour page).
     pub image: u32,
-    pub palette: u32,
+    pub palette: Option<u32>,
     pub size: [u32; 2],
     pub triangles: usize,
     pub charts: usize,
@@ -274,7 +274,7 @@ pub(in crate::lighting) fn census(name: &str, bsp_index: usize, r: &ReceiversInp
             "  page {} (image {}, palette {}): {}x{}, {} triangles, {} charts, {:.0} texels ({:.1}% of the page)",
             p.index,
             p.image,
-            p.palette,
+            p.palette.map_or_else(|| "-1 (colour)".to_owned(), |p| p.to_string()),
             p.size[0],
             p.size[1],
             p.triangles,
@@ -436,7 +436,7 @@ mod tests {
             pages: vec![PageInfo {
                 index: 0,
                 image: 2,
-                palette: 1,
+                palette: Some(1),
                 size: [64, 64],
                 triangles: 10,
                 charts: 3,
