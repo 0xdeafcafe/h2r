@@ -72,6 +72,10 @@ pub mod method {
     pub const STATE_LOAD: &str = "state.load";
     pub const STATE_LIST: &str = "state.list";
     pub const MAP_RELOAD: &str = "map.reload";
+    /// `{}`: reload the running level in the sandbox the settings name.
+    pub const SANDBOX_APPLY: &str = agent_proto::sim::method::SANDBOX_APPLY;
+    /// `{}`: every method this game answers, as a list of names.
+    pub const METHODS: &str = agent_proto::method::METHODS;
     pub const MAPS_TEST_LIST: &str = "maps.test.list";
     pub const MAPS_TEST_LOAD: &str = "maps.test.load";
     pub const GAME_MENU: &str = "game.menu";

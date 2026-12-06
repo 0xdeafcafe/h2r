@@ -151,6 +151,7 @@ connection to hold `session.claim`.
 | `trace.*`, `flight.*` | read | [Tick traces and the flight recorder](agent-api-checks.md#tick-traces-and-the-flight-recorder) |
 | `guest.watch`, `guest.watch.read`, `guest.watch.stop` | act, read, act | [Guest call watch](agent-api-checks.md#guest-call-watch) |
 | `map.reload` | act | [Test maps](agent-api-checks.md#test-maps) |
+| `sandbox.apply` | act | [Sandbox reload](agent-api-sandbox.md#sandbox-reload) |
 | `maps.load`, `maps.test.list`, `create`, `load`, `remove` | act, read, act, act, act | [Test maps](agent-api-checks.md#test-maps) |
 | `maps.list`, `maps.rescan` | read, act | [The map list](../game/map-select.md#the-map-list-over-the-agent-api) |
 | `packages.list` | read | [Content packages](agent-api-checks.md#content-packages) |

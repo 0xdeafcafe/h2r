@@ -22,6 +22,11 @@ pub struct Game {
     pub code_ready: bool,
     /// `host.pause`'s window pause.
     pub paused: bool,
+    /// `session.methods` lists `sandbox.apply` (the game serves store levels).
+    pub sandbox_reload: bool,
+    /// `sandbox.apply`'s refusal: the store cannot build the level in the
+    /// sandbox the settings name.
+    pub sandbox_refusal: Option<String>,
 }
 
 impl Default for Game {
@@ -38,6 +43,8 @@ impl Default for Game {
             frame_stats: true,
             code_ready: false,
             paused: false,
+            sandbox_reload: true,
+            sandbox_refusal: None,
         }
     }
 }
@@ -150,6 +157,20 @@ impl Game {
                 "name": n, "bytes": 52_428_800u64, "tick": 4000, "presents": 5000,
                 "notes": {"map": "coagulation", "mode": "campaign"},
             })).collect::<Vec<_>>()})),
+            // agent_proto::method::METHODS: a list of names.
+            "session.methods" => {
+                let mut m = vec!["session.status", "sim.session", "settings.list", "map.reload"];
+                if self.sandbox_reload {
+                    m.push("sandbox.apply");
+                }
+                Ok(json!(m))
+            }
+            // agent_proto::sim::MapReloadResult, with the sandbox.
+            "sandbox.apply" => match &self.sandbox_refusal {
+                Some(why) => Err(why.clone()),
+                None => Ok(json!({"queued": true, "map": "coagulation", "activation": 3,
+                                  "sandbox": "halo1"})),
+            },
             "state.save" | "state.load" | "map.reload" | "game.menu" => {
                 Ok(json!({"name": p["name"], "queued": true, "map": "coagulation"}))
             }

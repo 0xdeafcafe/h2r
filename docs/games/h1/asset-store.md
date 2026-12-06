@@ -229,13 +229,13 @@ same image: the `LevelId` travels as a retail level's identity does
 
 | Setting | Values | Applies |
 |---|---|---|
-| `game.sandbox` | the preset: `native` (default: the level's own game), `halo1`, `halo2`, `halo3`, `custom` | the level's next load |
-| `game.sandbox.hud` | `native` (default), `halo1`, `halo2`, `halo3`: the HUD style, HUD alarms and announcer | the level's next load |
-| `game.sandbox.weapons` | the same: weapons, equipment, grenades and first-person arms | the level's next load |
-| `game.sandbox.vehicles` | the same: vehicles | the level's next load |
-| `game.sandbox.bipeds` | the same: player units, characters, falling damage, water sounds | the level's next load |
-| `game.sandbox.gameplay` | the same: the health model (Halo 1's: no body regeneration, health packs, a health meter; Halo 2 and 3: shields with recharging health) | the level's next load |
-| `game.sandbox.campaign` | the same: the one sandbox a campaign level takes for every axis but gameplay | the level's next load |
+| `game.sandbox` | the preset: `native` (default: the level's own game), `halo1`, `halo2`, `halo3`, `custom` | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
+| `game.sandbox.hud` | `native` (default), `halo1`, `halo2`, `halo3`: the HUD style, HUD alarms and announcer | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
+| `game.sandbox.weapons` | the same: weapons, equipment, grenades and first-person arms | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
+| `game.sandbox.vehicles` | the same: vehicles | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
+| `game.sandbox.bipeds` | the same: player units, characters, falling damage, water sounds | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
+| `game.sandbox.gameplay` | the same: the health model (Halo 1's: no body regeneration, health packs, a health meter; Halo 2 and 3: shields with recharging health) | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
+| `game.sandbox.campaign` | the same: the one sandbox a campaign level takes for every axis but gameplay | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
 | `game.physics` | `native` (default: each object its own game's physics), `halo2` (everything on Halo 2's update) | nothing reads it yet; `game_core::physics::halo1_allowed` holds it for the sim |
 
 The sandbox is the six axes (`vfs::level_map::Mix`); `game.sandbox` is the
@@ -264,6 +264,36 @@ shows when any axis is not `native`.
 at each open, and `Backend::map_changed` reports a level whose key moved so
 `boot::map_slots` drops the cached copy. A sandbox the set does not offer
 fails the build with its name.
+
+### Applying to the game in play
+
+The rows are also on the debug menu's Settings > Sandbox page, under one
+action, **Apply to this game (reloads the level)**
+([debug-menu.md](../../extensions/debug-menu/debug-menu.md#sandbox)). A row
+change only sets the sandbox in force; the action calls `sandbox.apply`,
+which reloads the running level in it:
+
+```
+settings.set game.sandbox.* ──► sandbox in force (next open builds for it)
+sandbox.apply ──► build (level, sandbox) on a worker ──fails──► REFUSED, game unchanged
+                        │ built
+                        ▼
+              tick boundary: retire the level's cache slot key,
+              replay the active options (retail's options queue)
+                        │
+                        ▼
+              copier misses ──► VFS opens the level ──► image hit
+```
+
+The build is `LevelBuilds::build_job` (`SandboxLevels`' runs
+`assemble_sandbox` over owned copies of the set, off the backend's lock,
+and tells `on_served` nothing); the open that follows hits its image. The
+level is the one the VFS serves the active slot's path as
+(`game_core::sandbox::level_of_slot`: a disc map's name, or the stem the
+data partition's level paths name for a content package's map). The
+reload keeps the map, mode, game variant, difficulty and players, and is
+refused while other people are in a multiplayer game. Its steps and
+refusals: [Sandbox reload](../../extensions/agent/agent-api-sandbox.md#sandbox-reload).
 
 Each image served is recorded with its entry (`SandboxLevels::on_served`
 into `game_core::sandbox::record`, by map name and stem). The health model

@@ -1113,4 +1113,32 @@ impl vfs::level_map::LevelBuilds for SandboxLevels {
         self.told(level, a.entry.as_ref());
         Ok(Self::image_of(a))
     }
+
+    /// [`assemble_sandbox`] for the pair over owned copies of the set, so
+    /// it runs without the backend's lock. It tells no one what was served:
+    /// the level is not loaded until the game opens it, which then hits
+    /// the image built here.
+    fn build_job(
+        &mut self,
+        level: &str,
+        sandbox: &str,
+    ) -> Result<Option<vfs::level_map::BuildJob>, String> {
+        let Some(stem) = self.built_stem(level, sandbox)? else {
+            return Ok(None);
+        };
+        let (store, images) = (self.store.clone(), self.images.clone());
+        let (sandboxes, packages) = (self.sandboxes.clone(), Arc::clone(&self.packages));
+        let sandbox = sandbox.to_owned();
+        Ok(Some(Box::new(move || {
+            assemble_sandbox(&Request {
+                store: &store,
+                images: &images,
+                level: &stem,
+                sandbox: &sandbox,
+                sandboxes: &sandboxes,
+                packages: &packages,
+            })
+            .map(|_| ())
+        })))
+    }
 }

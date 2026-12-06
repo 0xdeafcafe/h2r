@@ -124,6 +124,12 @@ pub mod method {
     pub const OBJECT_DELETE: &str = "world.object.delete";
     pub const OBJECT_RESPAWN: &str = "world.object.respawn";
     pub const MAP_RELOAD: &str = "map.reload";
+    /// Reload the running level in the sandbox the `game.sandbox.*`
+    /// settings name ([`super::SandboxApplyParams`], answered with a
+    /// [`super::MapReloadResult`] naming the sandbox). The image is built
+    /// first; a refusal leaves the game as it was. Listed when the host
+    /// serves store levels. Not in [`EDITS`]: it changes no placement.
+    pub const SANDBOX_APPLY: &str = "sandbox.apply";
     /// One transaction on a scenario placement block ([`super::PlacementEditParams`]).
     pub const PLACEMENT_EDIT: &str = "world.placement.edit";
     /// Play a named animation of an object's own graph from its first

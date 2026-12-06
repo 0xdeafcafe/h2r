@@ -4,7 +4,7 @@
 //!
 //! | Piece | Who sets it | Who reads it |
 //! |---|---|---|
-//! | the sandbox in force ([`set`]; the four `game.sandbox.<axis>` settings, [`install`]) | the "Sandbox" rows (`crate::h1_options`), `--set game.sandbox=<id>` (sets every axis) | the vfs level backend, at each open of a level |
+//! | the sandbox in force ([`set`]; the four `game.sandbox.<axis>` settings, [`install`]) | the "Sandbox" rows (`crate::h1_options`), `--set game.sandbox=<id>` (sets every axis) | the vfs level backend, at each open of a level; `sandbox.apply` (boot's `sandbox_apply`), which builds the running level for it and reloads it |
 //! | the data partition's level paths ([`level_paths`]) | `crate::new_maps`, one content offer per store multiplayer level | the vfs level backend over the data partition |
 //! | what each loaded level was built for ([`record`], [`loaded`]) | the boot's level builds, as each image is served | `crate::health` (its `health`), `crate::hud` (its `hud`), `crate::loaded_map` (its `formats`) |
 //! | the store's levels ([`store_levels`]) | `h2 import halo1` (`<data>/tags/halo1/levels/`), `h2 import halo3` (`<data>/tags/halo3/levels/`) | `crate::level_boot` (`--level`), `crate::new_maps`, `crate::campaigns` |
@@ -46,6 +46,21 @@ pub fn active() -> ActiveSandbox {
 /// The data partition's level paths, as the VFS's level backend holds them.
 pub fn level_paths() -> LevelPaths {
     PATHS.clone()
+}
+
+/// The level the VFS's level backend serves a cache slot's source path as
+/// (`map_slots::current_source`): a disc map `d:\maps\<name>.map` is
+/// `<name>`, a content package's map is the stem [`level_paths`] names for
+/// its file on the data partition. `None` for a path the backend does not
+/// serve as a level. `sandbox.apply` builds this level before it reloads
+/// (docs/games/h1/asset-store.md, "Settings").
+pub fn level_of_slot(source: &str) -> Option<String> {
+    if let Some(name) = crate::map_slots::map_name(source) {
+        return Some(name);
+    }
+    let file = crate::map_slots::slot_file(source)?;
+    let partition = file.strip_prefix(vfs::DATA_DEVICE)?.strip_prefix('\\')?;
+    level_paths().level(partition)
 }
 
 /// Set while [`install`]'s callbacks write the settings they keep in step,
@@ -325,6 +340,20 @@ mod tests {
         assert_eq!(loaded("bloodgulch"), Some(b));
         record("bloodgulch", None);
         assert_eq!(loaded("bloodgulch"), None);
+    }
+
+    #[test]
+    fn a_slot_source_names_the_level_the_backend_serves() {
+        assert_eq!(level_of_slot("D:\\MAPS\\Lockout.map").as_deref(), Some("lockout"));
+        let offer = 0x4d53_0064_0000_0177;
+        let path = crate::new_maps::content_path(offer, "halo1_dangercanyon");
+        level_paths().register(&path, "halo1/dangercanyon");
+        assert_eq!(
+            level_of_slot("t:\\$C\\4D53006400000177\\halo1_dangercanyon.map").as_deref(),
+            Some("halo1/dangercanyon")
+        );
+        assert_eq!(level_of_slot("t:\\$C\\4D53006400000178\\halo1_dangercanyon.map"), None, "not a store level");
+        assert_eq!(level_of_slot("w:\\maps\\x.map"), None);
     }
 
     fn installed() -> std::sync::Arc<settings::Store> {

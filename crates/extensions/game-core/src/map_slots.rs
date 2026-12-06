@@ -108,6 +108,28 @@ pub fn can_reload<M: Gm>(m: &M, source: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// A sandbox reload (`sandbox.apply`) targets the active slot's source,
+/// a disc map or a content package's: the copier must be idle and the
+/// active slot must still name `source`.
+pub fn can_refresh<M: Gm>(m: &M, source: &str) -> Result<(), String> {
+    if m.u32(STATE) != Some(0) {
+        return Err("the map copier is busy or its state is unreadable".into());
+    }
+    if !current_source(m).is_some_and(|path| path.eq_ignore_ascii_case(source)) {
+        return Err("the active cache slot no longer names the running level".into());
+    }
+    Ok(())
+}
+
+/// [`reload_keys`] for a sandbox reload: every slot holding `source`, so
+/// the reload misses and the copier opens the level again through the VFS,
+/// which serves it in the sandbox in force (docs/runtime/cache-slots.md,
+/// "Changed maps").
+pub fn refresh_keys<M: Gm>(m: &M, source: &str) -> Result<RetiredReloadKeys, String> {
+    can_refresh(m, source)?;
+    matching_keys(m, source)
+}
+
 /// Resident path keys retired for one reload. Keep the old spellings so a
 /// cancelled reload can restore only keys that still belong to this request.
 #[derive(Debug)]
@@ -151,6 +173,10 @@ impl RetiredReloadKeys {
 /// journal even if retirement stops partway through the matching slots.
 pub fn reload_keys<M: Gm>(m: &M, source: &str) -> Result<RetiredReloadKeys, String> {
     can_reload(m, source)?;
+    matching_keys(m, source)
+}
+
+fn matching_keys<M: Gm>(m: &M, source: &str) -> Result<RetiredReloadKeys, String> {
     let mut keys = Vec::new();
     for slot in SLOTS {
         let path = path_at(m, slot)
@@ -453,6 +479,35 @@ mod tests {
             expected.insert(RECORDS + slot * STRIDE + HEADER + PATH, 0);
         }
         assert_eq!(m.0, expected);
+    }
+
+    /// A sandbox reload retires a content package's level as well as a
+    /// disc map, only while the copier is idle and the slot is the active one.
+    #[test]
+    fn a_sandbox_refresh_retires_the_active_level_disc_or_content() {
+        let content = "t:\\$C\\4D53006400000101\\h1_gulch.map";
+        let mut paths = PATHS;
+        paths[3] = content;
+        let mut m = world(3, paths);
+        assert!(can_reload(&m, content).is_err(), "a file reload is the DVD's only");
+        let original = m.0.clone();
+        let mut keys = refresh_keys(&m, content).unwrap();
+        keys.retire(&mut m).unwrap();
+        let mut expected = original.clone();
+        expected.insert(RECORDS + 3 * STRIDE + HEADER + PATH, 0);
+        assert_eq!(m.0, expected);
+        keys.restore(&mut m).unwrap();
+        assert_eq!(m.0, original, "a refused reload puts the key back");
+
+        let mut m = world(4, PATHS);
+        refresh_keys(&m, PATHS[4]).unwrap().retire(&mut m).unwrap();
+        assert_eq!(m.u8(RECORDS + 4 * STRIDE + HEADER + PATH), Some(0));
+        let m = world(4, PATHS);
+        let e = refresh_keys(&m, PATHS[3]).unwrap_err();
+        assert!(e.contains("no longer names"), "{e}");
+        let mut busy = world(4, PATHS);
+        busy.set_u32(STATE, 1);
+        assert!(refresh_keys(&busy, PATHS[4]).unwrap_err().contains("busy"));
     }
 
     #[test]
