@@ -608,7 +608,7 @@ const BADGE_H: f32 = 18.0;
 const BADGE_PAD: f32 = 7.0;
 
 /// A badge's text width in the caption font.
-fn caption_width(ui: &Ui, text: &str) -> f32 {
+pub(crate) fn caption_width(ui: &Ui, text: &str) -> f32 {
     match CAPTION_FONT.with(Cell::get) {
         Some(font) => {
             let _font = ui.push_font(font);
@@ -1276,6 +1276,29 @@ pub fn icon_button(ui: &Ui, glyph: &str, id: &str, tip: &str, on: bool) -> bool 
     clicked
 }
 
+/// Caption-size text in [`DIM`] on the current line.
+pub fn caption_label(ui: &Ui, text: &str) {
+    let _font = CAPTION_FONT.with(Cell::get).map(|f| ui.push_font(f));
+    ui.text_colored(DIM, text);
+}
+
+/// An icon button, 24 by 24, whose glyph is one chevron pointing `dir`
+/// (the pager's steps).
+pub fn chevron_button(ui: &Ui, id: &str, tip: &str, dir: Chevron) -> bool {
+    let (clicked, hovered, held) = press_box(ui, &format!("##{id}"), [CONTROL_H, CONTROL_H]);
+    let fill = if held { PRESS } else if hovered { HOVER } else { rgba(0, 0, 0, 0.0) };
+    let colour = if hovered || held { TEXT } else { DIM };
+    let [x, y] = ui.item_rect_min();
+    let dl = paint();
+    dl.add_rect([x, y], [x + CONTROL_H, y + CONTROL_H], ink(fill)).rounding(5.0).filled(true).build();
+    chevron_on(&dl, [x + CONTROL_H * 0.5, y + CONTROL_H * 0.5], dir, 6.0, colour);
+    drop(dl);
+    if !tip.is_empty() {
+        ui.set_item_tooltip(tip);
+    }
+    clicked
+}
+
 /// An icon button, 24 by 24, whose glyph is two stacked chevrons (the
 /// Lucide subset has none): `expand` points them apart (open everything),
 /// else together (fold everything).
@@ -1295,6 +1318,48 @@ pub fn chevrons_button(ui: &Ui, id: &str, tip: &str, expand: bool) -> bool {
         ui.set_item_tooltip(tip);
     }
     clicked
+}
+
+/// A segmented control for a second-level choice (not a lens tab): a track
+/// in [`INPUT`] (r 6, 24 high, 2 pt inside), segments 20 high (r 4, 10 pt
+/// each side of the text); the chosen one on [`RAISED`] in [`TEXT`], the
+/// others [`DIM`]. Whether `on` changed. A segment's id is `{id}-{index}`.
+pub fn segmented(ui: &Ui, id: &str, items: &[&str], on: &mut usize) -> bool {
+    if items.len() < 2 {
+        return false;
+    }
+    let widths: Vec<f32> = items.iter().map(|t| ui.calc_text_size(t)[0] + 20.0).collect();
+    let total = widths.iter().sum::<f32>() + 4.0;
+    let [x, y] = ui.cursor_screen_pos();
+    paint().add_rect([x, y], [x + total, y + CONTROL_H], ink(INPUT)).rounding(6.0).filled(true).build();
+    let mut at = x + 2.0;
+    let mut picked = None;
+    for (i, (text, w)) in items.iter().zip(&widths).enumerate() {
+        ui.set_cursor_screen_pos([at, y + 2.0]);
+        let (clicked, hovered, held) = press_box(ui, &format!("{text}###{id}-{i}"), [*w, CONTROL_H - 4.0]);
+        let chosen = i == *on;
+        let dl = paint();
+        if chosen || held || hovered {
+            let fill = if chosen { RAISED } else if held { PRESS } else { HOVER };
+            dl.add_rect([at, y + 2.0], [at + w, y + CONTROL_H - 2.0], ink(fill)).rounding(4.0).filled(true).build();
+        }
+        let colour = if chosen || hovered || held { TEXT } else { DIM };
+        dl.add_text([at + 10.0, text_top(ui, y + 2.0, CONTROL_H - 4.0)], ink(colour), text);
+        drop(dl);
+        if clicked && !chosen {
+            picked = Some(i);
+        }
+        at += w;
+    }
+    ui.set_cursor_screen_pos([x, y]);
+    ui.dummy([total, CONTROL_H]);
+    match picked {
+        Some(i) => {
+            *on = i;
+            true
+        }
+        None => false,
+    }
 }
 
 /// A text button with no fill at rest (a named tool): the hover fill,
