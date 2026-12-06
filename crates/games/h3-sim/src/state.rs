@@ -109,12 +109,19 @@ pub struct H3Object {
     pub shields: Shields,
     /// The class of the landing in `landing_ticks`.
     pub landing_kind: LandingKind,
+    /// The ticks since the last jump launch (the motor's byte `+0x1e`),
+    /// counted up to 127 by the jump gate ([`crate::air::jump_gate`]).
+    pub since_jump: u16,
+    /// The ticks the ground mode has had no ground contact (the motor's
+    /// byte `+0x1d`), counted up to 127 ([`crate::air::count`]) and read by
+    /// [`crate::air::leaves_ground`].
+    pub no_ground_ticks: u16,
 }
 
 impl H3Object {
     /// A biped standing, on the ground, with full shields.
     pub fn standing(handle: u32) -> Self {
-        H3Object { handle, grounded: true, ..Self::default() }
+        H3Object { handle, grounded: true, since_jump: crate::air::COUNT_MAX, ..Self::default() }
     }
 
     pub(crate) fn write(&self, w: &mut Writer) {
@@ -134,6 +141,8 @@ impl H3Object {
             w.u16(t);
         }
         w.u8(self.landing_kind.byte());
+        w.u16(self.since_jump);
+        w.u16(self.no_ground_ticks);
     }
 
     pub(crate) fn read(r: &mut Reader<'_>) -> Result<Self, RestoreError> {
@@ -153,6 +162,8 @@ impl H3Object {
             *v = r.u16()?;
         }
         let landing_kind = LandingKind::from_byte(r.u8()?).ok_or_else(|| corrupt("a landing kind of none"))?;
+        let since_jump = r.u16()?;
+        let no_ground_ticks = r.u16()?;
         Ok(H3Object {
             handle,
             mode,
@@ -166,6 +177,8 @@ impl H3Object {
             recharge_ticks: t[5],
             shields,
             landing_kind,
+            since_jump,
+            no_ground_ticks,
         })
     }
 }

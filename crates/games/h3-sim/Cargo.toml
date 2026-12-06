@@ -17,5 +17,9 @@ sim-tags.workspace = true
 # The `Store` the `H3` section is, and its save reader and writer.
 sim-world.workspace = true
 
+[dev-dependencies]
+# The pill move the collision tests run the ground rule over.
+sim-collision.workspace = true
+
 [lints]
 workspace = true

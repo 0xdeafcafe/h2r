@@ -6,7 +6,7 @@
 use std::any::Any;
 use std::collections::BTreeMap;
 
-use sim_objects::steps::Motion;
+use sim_objects::steps::{Contacts, Motion};
 use sim_tags::formats::TagFormat;
 use sim_tags::generated::Bipd;
 use sim_world::{Reader, RestoreError, Store, Writer};
@@ -19,7 +19,7 @@ use crate::{Step, biped, lookup};
 pub const KIND: u16 = sim_world::kind::GAME_FIRST;
 
 /// The section's layout version.
-pub const VERSION: u16 = 1;
+pub const VERSION: u16 = 2;
 
 /// The Halo 3 bipeds' state.
 #[derive(Debug, Default)]
@@ -68,6 +68,12 @@ impl H3Store {
     /// `None` when `handle` is not a Halo 3 biped.
     pub fn step_with(&mut self, handle: u32, motion: &mut Motion, bipd: &Bipd) -> Option<Step> {
         Some(biped::step_with(self.objects.get_mut(&handle)?, motion, bipd))
+    }
+
+    /// [`H3Store::step_with`] with the contacts of the host's move: the
+    /// ground comes from them and the ground mode's transitions run.
+    pub fn step_contacts(&mut self, handle: u32, motion: &mut Motion, bipd: &Bipd, contacts: &Contacts) -> Option<Step> {
+        Some(biped::step_contacts(self.objects.get_mut(&handle)?, motion, bipd, contacts))
     }
 }
 

@@ -19,6 +19,8 @@ fn damaged(handle: u32) -> H3Object {
         recharge_ticks: 90,
         shields: Shields::Recharging,
         landing_kind: LandingKind::Hard,
+        since_jump: 4,
+        no_ground_ticks: 2,
     }
 }
 

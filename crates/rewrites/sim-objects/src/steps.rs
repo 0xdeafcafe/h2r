@@ -35,8 +35,10 @@ pub struct Motion {
     /// The object's forward unit vector (its xy turns the animation's
     /// forward and left motion into the world).
     pub forward: [f32; 3],
-    /// The unit normal of the ground under the feet, from the move's
-    /// contacts; `None` when nothing is under the feet.
+    /// The unit normal of the ground under the feet (the input's `+0x90`);
+    /// `None` when nothing is under the feet. With contacts from the host
+    /// ([`StepHost::contacts`]) a contact the ground rule picks replaces
+    /// it and it is kept when none is picked; without them it is the host's.
     pub ground_normal: Option<[f32; 3]>,
     /// The velocity of the ground object under the feet, zero on static ground.
     pub ground_velocity: [f32; 3],
@@ -83,6 +85,26 @@ pub struct Motion {
     /// The landing is forced hard (the object's flag halfword `+0x448`,
     /// bit 1).
     pub landing_forced: bool,
+    /// The jump input is held (the object's flag `+0x188`, bit 1).
+    pub jump_held: bool,
+    /// A player's jump cooldown (the object's signed byte `+0x491`); `None`
+    /// for an object without a player (`+0x17c`). The step sets it to the
+    /// cooldown when a jump launches.
+    pub jump_cooldown: Option<i8>,
+    /// The object's up vector (`+0x6c`), which the jump lifts along.
+    pub up: [f32; 3],
+    /// A player's jump penalty (the globals' `player_information +0x38`),
+    /// scaled by `stun`; `None` for an object without a player.
+    pub jump_penalty: Option<f32>,
+    /// The object has a player handle (`+0x16c`): the jump hook runs, and
+    /// may replace the launch velocity by `jump_assist`.
+    pub jump_hook: bool,
+    pub jump_assist: Option<[f32; 3]>,
+    /// The object's flag `+0xac` bit 9: its velocity is a fixed one, so it
+    /// never leaves the ground (`0x82385420`).
+    pub fixed_velocity: bool,
+    /// The physics mode byte `+0x4c2` is 1 (the ground mode's).
+    pub physics_ground: bool,
 }
 
 impl Default for Motion {
@@ -108,8 +130,44 @@ impl Default for Motion {
             unit_airborne: false,
             landing_speed: None,
             landing_forced: false,
+            jump_held: false,
+            jump_cooldown: None,
+            up: [0.0, 0.0, 1.0],
+            jump_penalty: None,
+            jump_hook: false,
+            jump_assist: None,
+            fixed_velocity: false,
+            physics_ground: true,
         }
     }
+}
+
+/// One contact point the move left on an object's rigid bodies, as the
+/// step reads it (Halo 3's `0x44`-byte contact points: `+0x20` the
+/// point's height, `+0x24..+0x2c` its normal).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Contact {
+    /// The contact point's height (world z).
+    pub height: f32,
+    /// The surface's unit normal at the point.
+    pub normal: [f32; 3],
+    /// The contact record's flag bit 1 (the halfword `+0x3e`): the contact
+    /// iterator `0x820e7880` skips a point that has it, unless asked for
+    /// all of them (`0x820e7498` does not).
+    pub ignored: bool,
+}
+
+/// The contacts of one object's move (world axes), game-neutral: the game's
+/// step applies its own rule to them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Contacts {
+    /// The object's origin height (the input's `+0x100`).
+    pub origin_z: f32,
+    /// The direction the ground rule measures a contact normal against
+    /// (the input's `+0x90`; the object's up for a biped standing upright).
+    pub reference: [f32; 3],
+    /// The points, in the order the move left them.
+    pub points: Vec<Contact>,
 }
 
 /// What a step may reach beyond its object handle; the host owns all of
@@ -126,6 +184,12 @@ pub trait StepHost {
     fn set_motion(&mut self, object: u32, motion: &Motion);
     /// The `bipd` record of `object`'s definition.
     fn biped(&mut self, object: u32) -> Option<Arc<sim_tags::generated::Bipd>>;
+    /// The contacts the move left on `object`; `None` when the host runs
+    /// no move for it (the step then has no ground information of its own).
+    fn contacts(&mut self, object: u32) -> Option<Contacts> {
+        let _ = object;
+        None
+    }
 }
 
 /// A host with nothing behind it: every step is unported there.

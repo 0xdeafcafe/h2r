@@ -305,6 +305,13 @@ pub trait BipedHost {
         let _ = object;
         None
     }
+
+    /// The contacts the move left on `object` for a registered step
+    /// ([`crate::steps::Contacts`]); `None` until the host runs a move.
+    fn step_contacts(&mut self, object: u32) -> Option<crate::steps::Contacts> {
+        let _ = object;
+        None
+    }
 }
 
 /// A biped host seen as the seam's [`crate::steps::StepHost`].
@@ -322,6 +329,9 @@ impl<H: BipedHost> crate::steps::StepHost for StepView<'_, H> {
     }
     fn biped(&mut self, object: u32) -> Option<std::sync::Arc<sim_tags::generated::Bipd>> {
         self.0.step_biped(object)
+    }
+    fn contacts(&mut self, object: u32) -> Option<crate::steps::Contacts> {
+        self.0.step_contacts(object)
     }
 }
 
