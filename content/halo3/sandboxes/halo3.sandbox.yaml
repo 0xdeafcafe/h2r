@@ -41,6 +41,11 @@ player:
 # halo3`; docs/tools/h3/hud.md "The scoreboard"): the multiplayer globals
 # name it in place of Halo 2's.
 scoreboard: { group: nhdt, path: 'halo3\ui\chud\scoreboard_h3_hud' }
+# Halo 3's global materials, ported (the level step of `h2 import halo3`;
+# docs/tools/h3/geometry.md "Global materials"): a build appends them to the
+# globals' materials with Halo 3's own friction, restitution, density and
+# sweeteners. Without it a build appends each one's Halo 2 alias.
+materials: { group: matg, path: 'halo3\globals\materials' }
 roles:
   # Roles Halo 1 and Halo 2 share.
   weapon.rifle.automatic:  { group: weap, path: 'halo3\objects\weapons\rifle\assault_rifle\assault_rifle', also: ['halo3\objects\weapons\rifle\smg\smg'] }

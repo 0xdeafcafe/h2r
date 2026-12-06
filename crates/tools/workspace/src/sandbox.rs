@@ -15,6 +15,7 @@
 //! | `player`, `starting`, `keep`, `health`, `hud` | the globals' player units and (optionally) their first-person arms, the multiplayer Elite and its arms, and HUD alarms, the multiplayer item list, what the swap leaves alone, and the health model and HUD of a build for this sandbox |
 //! | `globals` | (optionally) the globals sheet whose sounds, grenades and falling damage a build copies over the level's globals ([`crate::sandbox_globals`]) |
 //! | `scoreboard` | (optionally) the scoreboard HUD (`nhdt`) a build names in the multiplayer globals ([`crate::sandbox_source`]) |
+//! | `materials` | (optionally) the global materials sheet (`matg`) whose elements a build appends to its globals' materials, ported ([`crate::sandbox_globals::append_materials`]) |
 //!
 //! Rows are in file order. When two rows of one table name one tag, the
 //! first is that tag's role.
@@ -83,6 +84,8 @@ struct Doc {
     globals: Option<PickDoc>,
     #[serde(default)]
     scoreboard: Option<PickDoc>,
+    #[serde(default)]
+    materials: Option<PickDoc>,
     #[serde(default)]
     roles: IndexMap<String, RowDoc>,
     #[serde(default)]
@@ -236,6 +239,11 @@ pub struct Sandbox {
     /// score rows, variant name and time left with. `None` leaves the
     /// level's own.
     pub scoreboard: Option<TagKey>,
+    /// The global materials sheet (`matg`, `h1convert::materials::sheet`)
+    /// whose elements a build appends to its globals' materials with their
+    /// own values (Halo 3's, ported). `None`: a build of a level whose tags
+    /// index past Halo 2's materials appends each element's Halo 2 alias.
+    pub materials: Option<TagKey>,
     pub roles: IndexMap<String, Row>,
     pub characters: IndexMap<String, CharRow>,
     pub aliases: BTreeMap<String, String>,
@@ -356,6 +364,10 @@ impl Sandbox {
             Some(p) => Some(sheet("scoreboard", p, "nhdt", "the scoreboard is a HUD")?),
             None => None,
         };
+        let materials = match &doc.materials {
+            Some(p) => Some(sheet("materials", p, "matg", "the materials sheet is a globals tag")?),
+            None => None,
+        };
         let mut roles = IndexMap::new();
         for (name, r) in &doc.roles {
             let row = format!("roles.{name}");
@@ -425,6 +437,7 @@ impl Sandbox {
             player_alarms,
             globals,
             scoreboard,
+            materials,
             roles,
             characters,
             aliases: doc.aliases,
@@ -468,12 +481,13 @@ impl Sandbox {
         out
     }
 
-    /// The sheets the file names (the globals sheet, the scoreboard and the
-    /// player units' alarms), with their rows.
+    /// The sheets the file names (the globals sheet, the scoreboard, the
+    /// materials sheet and the player units' alarms), with their rows.
     pub fn sheets(&self) -> Vec<(&'static str, &TagKey)> {
         [
             ("globals", self.globals.as_ref()),
             ("scoreboard", self.scoreboard.as_ref()),
+            ("materials", self.materials.as_ref()),
             ("player.alarms.multiplayer", self.player_alarms[0].as_ref()),
             ("player.alarms.campaign", self.player_alarms[1].as_ref()),
         ]
@@ -651,6 +665,7 @@ pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> 
             match row.as_str() {
                 "globals" => s.globals = None,
                 "scoreboard" => s.scoreboard = None,
+                "materials" => s.materials = None,
                 "player.alarms.multiplayer" => s.player_alarms[0] = None,
                 _ => s.player_alarms[1] = None,
             }

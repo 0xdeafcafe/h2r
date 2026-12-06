@@ -659,3 +659,32 @@ fn sandbox_the_scoreboard_is_halo3s_and_dropped_when_missing() {
     let e = Sandbox::parse("x.sandbox.yaml", text).unwrap_err();
     assert!(matches!(&e, Error::Row { row, .. } if row == "scoreboard"), "{e}");
 }
+
+/// Halo 3's sandbox names its global materials sheet (the import's
+/// `halo3\globals\materials`, `h1convert::materials::sheet::PATH`); Halo 2's
+/// and Halo 1's name none. A sheet the store lacks is dropped and named
+/// (the sandbox stays offered), and one of another group is a row error.
+#[test]
+fn sandbox_the_materials_sheet_is_halo3s_and_dropped_when_missing() {
+    let h3 = Sandbox::parse("halo3.sandbox.yaml", H3).unwrap();
+    let sheet = k("matg", h1convert::materials::sheet::PATH);
+    assert_eq!(h3.materials, Some(sheet.clone()));
+    assert!(h3.named().iter().any(|(r, k)| r == "materials" && k == &sheet));
+    assert!(shipped().iter().all(|s| s.materials.is_none()));
+    let mut set = shipped();
+    set.push(h3);
+    let store: BTreeSet<TagKey> = set.iter().flat_map(|s| s.named()).map(|(_, k)| k).filter(|k| k != &sheet).collect();
+    let r = resolve(set, &store).unwrap();
+    assert_eq!(r.get("halo3").unwrap().materials, None);
+    assert!(r.unoffered.is_empty(), "{:?}", r.unoffered);
+    assert!(
+        r.unavailable.iter().any(|(f, row, k)| f == "halo3.sandbox.yaml" && row == "materials" && k == &sheet),
+        "{:?}",
+        r.unavailable
+    );
+    let text = "sandbox: x\nname: X\nprefix: ''\nhealth: halo2\nhud: halo2\nplayer:\n  \
+                multiplayer: { group: bipd, path: 'a\\mp' }\n  campaign: { group: bipd, path: 'a\\camp' }\n\
+                materials: { group: hudg, path: 'a\\materials' }\n";
+    let e = Sandbox::parse("x.sandbox.yaml", text).unwrap_err();
+    assert!(matches!(&e, Error::Row { row, .. } if row == "materials"), "{e}");
+}

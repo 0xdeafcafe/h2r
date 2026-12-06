@@ -162,7 +162,7 @@ The authored `[fog]` is not seeded from `skya`. Retail draws the level's surface
 | Crate with no collision model | `no collision: ...` (`objects::CRATE_NO_COLLISION`), on the `bloc`; placed as scenery |
 | Crate whose collision has no solid cell | `scenery: ...` (`objects::CRATE_NO_SOLID_CELL`), on the `bloc`; placed as scenery with its collision |
 | A control's use | `placed as a machine: ... it does not operate`, on the `ctrl` |
-| Collision that does not read, or whose materials Halo 2's globals lack | `collision left out: ...`, on the `coll`; placed without it |
+| Collision that does not read, or whose materials have no global material (Halo 3's own, ported, else a `TABLE` alias; [geometry.md](geometry.md#global-materials)) | `collision left out: ...`, on the `coll`; placed without it |
 | Placement flags past bit 0, `game_engine_flags`, `symmetric_placement` | on the placement; placed in every game |
 | Decals | not objects: projected onto the structure and drawn by the decal family ([decals.md](decals.md)) |
 | Sound scenery, giants and bipeds, effect scenery | each with its reason ([scenario.md](scenario.md)) |
