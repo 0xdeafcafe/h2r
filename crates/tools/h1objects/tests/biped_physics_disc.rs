@@ -47,7 +47,7 @@ fn h1_level(name: &str) -> H1Map {
     .unwrap();
     let d = h1map::disc::Disc::open(&mut iso).unwrap();
     let e = d.map(name).unwrap().clone();
-    H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap()
+    H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap().with_bump_palette(d.bump_palette.clone().ok())
 }
 
 fn def(g: &[u8; 4]) -> &'static StructDef {

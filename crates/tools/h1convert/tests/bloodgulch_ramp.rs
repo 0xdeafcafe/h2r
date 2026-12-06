@@ -23,7 +23,7 @@ fn bloodgulch() -> H1Map {
     let mut iso = xiso::Xiso::open(BufReader::new(File::open(&path).unwrap())).unwrap();
     let d = h1map::disc::Disc::open(&mut iso).unwrap();
     let e = d.map("bloodgulch").cloned().unwrap();
-    H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap()
+    H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap().with_bump_palette(d.bump_palette.clone().ok())
 }
 
 fn round_trip(h1: &h1map::bsp::CollisionBsp) -> tags::collision::Bsp {

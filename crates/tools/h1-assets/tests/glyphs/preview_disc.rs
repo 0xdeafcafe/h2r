@@ -258,7 +258,7 @@ fn draw_weapons() -> (Set, Vec<String>) {
         if (0..11).all(|s| set.get(s).is_some()) {
             break;
         }
-        let m = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap();
+        let m = H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap().with_bump_palette(d.bump_palette.clone().ok());
         from(&m, &mut set, &mut said, h1map::disc::map_stem(&e));
     }
     if let Some(keep) = std::env::var_os("RUSH_KEEP") {

@@ -244,7 +244,7 @@ fn h1_collision_material_types() {
     let mut iso = xiso::Xiso::open(BufReader::new(File::open(path).unwrap())).unwrap();
     let disc = h1map::disc::Disc::open(&mut iso).unwrap();
     let e = disc.map("bloodgulch").unwrap().clone();
-    let h1 = h1map::H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap();
+    let h1 = h1map::H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap().with_bump_palette(disc.bump_palette.clone().ok());
     let space = h1.tag_space();
     for t in h1.tags().iter().filter(|t| t.group.to_string() == "coll") {
         let b = h1.tag_data(t).unwrap();

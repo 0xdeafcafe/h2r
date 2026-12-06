@@ -561,7 +561,7 @@ fn retail_spawn_bindings_keep_every_actor_weapon_and_command() {
     let disc = h1map::disc::Disc::open(&mut iso).unwrap();
     let (mut maps, mut starts, mut inherited, mut empty, mut commands) = (0, 0, 0, 0, 0);
     for entry in &disc.maps {
-        let m = h1map::H1Map::from_bytes(&iso.read(entry).unwrap()).unwrap();
+        let m = h1map::H1Map::from_bytes(&iso.read(entry).unwrap()).unwrap().with_bump_palette(disc.bump_palette.clone().ok());
         if m.header().cache_type == h1map::CacheType::UserInterface {
             continue;
         }

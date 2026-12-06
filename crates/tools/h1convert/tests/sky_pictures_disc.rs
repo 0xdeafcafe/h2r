@@ -34,7 +34,7 @@ fn every_sky_picture_draws_with_the_alpha_halo_1_draws_it_with() {
     let (mut skies, mut shaders, mut opaque) = (0, 0, Vec::new());
     for e in &entries {
         let name = h1map::disc::map_stem(e).to_string();
-        let h1 = H1Map::from_reader(Cursor::new(iso.read(e).unwrap())).unwrap();
+        let h1 = H1Map::from_reader(Cursor::new(iso.read(e).unwrap())).unwrap().with_bump_palette(disc.bump_palette.clone().ok());
         let tags: Vec<h1map::Tag> = h1
             .tags()
             .iter()

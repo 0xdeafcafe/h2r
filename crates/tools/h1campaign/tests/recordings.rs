@@ -30,7 +30,7 @@ fn disc(var: &str, name: &str) -> String {
 fn h1_level(iso: &mut xiso::Xiso<BufReader<File>>, name: &str) -> h1map::H1Map {
     let d = h1map::disc::Disc::open(iso).unwrap();
     let e = d.map(name).unwrap().clone();
-    h1map::H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap()
+    h1map::H1Map::from_reader(Cursor::new(iso.read(&e).unwrap())).unwrap().with_bump_palette(d.bump_palette.clone().ok())
 }
 
 fn h1_iso() -> xiso::Xiso<BufReader<File>> {

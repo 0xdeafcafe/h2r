@@ -1585,7 +1585,7 @@ fn terrain_detail_modes_are_read_and_installed() {
     let mut iso = xiso::Xiso::open(BufReader::new(File::open(&h1_iso).unwrap())).unwrap();
     let disc = h1map::disc::Disc::open(&mut iso).unwrap();
     let b30 = disc.map("b30").unwrap().clone();
-    let h1 = H1Map::from_bytes(&iso.read(&b30).unwrap()).unwrap();
+    let h1 = H1Map::from_bytes(&iso.read(&b30).unwrap()).unwrap().with_bump_palette(disc.bump_palette.clone().ok());
     // The one non-default pair on the disc is on Silent Cartographer.
     let source = h1
         .tags()
@@ -1671,7 +1671,7 @@ fn every_cloud_layer_draws_on_a_base_without_the_retail_stem() {
     let mut maps = 0;
     for name in CAMPAIGN.iter().copied().chain(h1convert::convert::MAPS.iter().map(|m| m.0)) {
         let Some(entry) = disc.map(name) else { continue };
-        let h1 = H1Map::from_bytes(&iso.read(entry).unwrap()).unwrap();
+        let h1 = H1Map::from_bytes(&iso.read(entry).unwrap()).unwrap().with_bump_palette(disc.bump_palette.clone().ok());
         let mut skies = h1convert::sky::read(&h1).unwrap();
         skies.templates = templates.clone();
         maps += 1;
