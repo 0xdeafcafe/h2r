@@ -51,7 +51,18 @@ Vertex stage: glvs rigid `vertex_color_lighting`, `compiled_shaders[23]`, slots 
 
 Valhalla's `haze_skydome` (setting 1): flags 7, pitch 45, heading 25, colour (0.541, 0.584, 0.965), intensity 5, sea level 0, Rayleigh height 150, Mie height 5, g 0.1, bias 0, thickness 65536, `beta_m` (0.000825, 0.00141, 0.00296), `beta_p` (0.00172, 0.00222, 0.00315). **V**. Its constants: sun direction (0.641, 0.299, 0.707); sun colour (4.49, 4.85, 8.01); `c234.xyz` about (1764, 1336, 1311). At the horizon across the sun (cos 0) the inscatter tends to `c234.rgb (c237.rgb + 1.1^-1.5 c238.rgb)` = (0.69, 0.71, 1.08) before the exposure. **D**.
 
-Guardian's `forest_base` (flags 7) is reached by no material: its sky's `shader_flags` are 0 and no cluster names it. **V**.
+Guardian's `forest_base` (flags 7) is setting 0: its sky's `shader_flags` are 0, so it draws under the camera's setting, which is setting 0 ("The camera's setting"). **V**, **X**.
+
+### The camera's setting
+
+`0x82165860` (the camera's location: BSP byte, cluster byte): a BSP of -1, or one not loaded, gives none; no `sky_parameters` (scenario `+0x6dc`) gives none; else the cluster's `atmosphere_index` (`+0x19`, clusters at `sbsp +0xb8`, 0xdc bytes): -1 returns setting 0 of the `skya` (`+0x38`, when the count at `+0x34` is above 0); otherwise palette entry `sbsp +0x88 [index] +4` names the setting. **X**.
+
+| Map | Setting 0 | Flags | Sun, colour, intensity | Betas (`beta_m`, `beta_p`), g, sea level, heights, bias, thickness |
+|---|---|---|---|---|
+| Guardian | `forest_base` | 7 | pitch 56, heading 30; (0.169, 0.780, 0.580); 0.95 | 0.00099, 0.197 (grey); 0.75; -10; Rayleigh 100, Mie 25; -20; 65535 |
+| Valhalla | `haze_level` | 3 | pitch 45, heading 25; (0.541, 0.584, 0.965); 4 | (0.000295, 0.000502, 0.001059), (0.00143, 0.00185, 0.00263); 0.2; 0; 150, 6; -15; 65536 |
+
+Every Guardian sky material has `shader_flags` 0, so retail draws the dome, the trees, the canopy and the fog plane under `forest_base`: past about 20 units of bias a far tree fades to its inscatter, green and brightest towards the sun. Retail's level surfaces with `shader_flags` 0 take setting 0 as well. **X**, **V**.
 
 ### The sky's sun
 

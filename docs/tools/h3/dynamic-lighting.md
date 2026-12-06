@@ -69,7 +69,7 @@ The sun is the one the level's sky names, as default.xex takes its real sun (**X
 
 A bundle with no sky sun (none stored, or imported before it was) gives the level no live sun, no Sun Glare and no sun on the clouds, logged once; the import report names why. `fit_sun` (the top 10% of texels by dominant luminance, their weighted mean direction refined within cosine 0.95) is a check only: the disc test holds it against the stored sun.
 
-Guardian's atmosphere setting `forest_base` (pitch 56, heading 30) is another direction; no cluster and no material draws under it, so it lights nothing in retail and is not the sun.
+Guardian's atmosphere setting `forest_base` (pitch 56, heading 30) overrides the sun for its own inscatter only ([objects.md](objects.md), "The sky's atmosphere"); the lightmaps and default.xex's real sun are the sky light's.
 
 Under Dynamic, per texel:
 

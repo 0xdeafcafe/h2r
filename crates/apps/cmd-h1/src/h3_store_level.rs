@@ -4,7 +4,7 @@
 //!
 //! | Input | From |
 //! |---|---|
-//! | the level's content: `base`, `[fog]` | `content/halo3/levels/<stem>.toml` ([`content_of`]) |
+//! | the level's content: `base`, `[fog]`, `[sky]`, `[clouds]` | `content/halo3/levels/<stem>.toml` ([`content_of`]) |
 //! | the item rows | `content/halo3/sandboxes/halo3.sandbox.yaml`, `content/core/sandboxes/halo2.sandbox.yaml`, `content/halo1/sandboxes/halo1.sandbox.yaml` ([`Rows`]) |
 //! | the base elements | the first start, netgame flag and netgame equipment entry of the base level's scenario in the store, `h2 tags extract` ([`read_bases`]) |
 //! | the collections each item names | the store's `itmc` and `vehc` under `multiplayer\` ([`Collections`]) |
@@ -60,6 +60,11 @@ pub struct LevelContent {
     /// The sky's fallback object-lighting colour (`sky +0x34`), `[sky]`
     /// `fallback_color`.
     pub sky_fallback: [f32; 3],
+    /// The level's volumetric cloud layer, `[clouds]`: a `sky-clouds`
+    /// document's fields (`frame_types::sky_clouds::SkyClouds`), a field
+    /// left out keeping its default; `None` without one (no clouds). Its
+    /// sun is the sky's ([`clouds_document`]).
+    pub clouds: Option<frame_types::sky_clouds::SkyClouds>,
 }
 
 /// The content of level `stem` from the checkout's `content` folder.
@@ -75,10 +80,11 @@ fn number(v: &toml::Value) -> Option<f32> {
 }
 
 /// Reads a level content file: `base`, `[fog]` (`color`, `density`,
-/// `start`, `opaque`) and `[sky]` (`fallback_color`), nothing else.
+/// `start`, `opaque`), `[sky]` (`fallback_color`) and an optional
+/// `[clouds]` (the fields of a `sky-clouds` document), nothing else.
 pub fn parse_content(text: &str) -> Result<LevelContent, String> {
     let t: toml::Table = text.parse().map_err(|e: toml::de::Error| e.to_string())?;
-    if let Some(k) = t.keys().find(|k| !["base", "fog", "sky"].contains(&k.as_str())) {
+    if let Some(k) = t.keys().find(|k| !["base", "fog", "sky", "clouds"].contains(&k.as_str())) {
         return Err(format!("unknown key {k}"));
     }
     let base = t
@@ -145,7 +151,32 @@ pub fn parse_content(text: &str) -> Result<LevelContent, String> {
     if [r, g, b].iter().any(|c| !(0.0..=1.0).contains(c)) {
         return Err("[sky]: a fallback_color channel is not in [0, 1]".into());
     }
-    Ok(LevelContent { base, fog, sky_fallback: [r, g, b] })
+    let clouds = match t.get("clouds") {
+        None => None,
+        Some(v) => {
+            let c: frame_types::sky_clouds::SkyClouds = v.clone().try_into().map_err(|e: toml::de::Error| format!("[clouds]: {e}"))?;
+            c.check().map_err(|e| format!("[clouds]: {e}"))?;
+            Some(c)
+        }
+    };
+    Ok(LevelContent { base, fog, sky_fallback: [r, g, b], clouds })
+}
+
+/// The level's cloud layer as the store keeps it beside the entry
+/// (`h1store::CLOUDS_FILE`, docs/rewrites/native-render/post/clouds.md,
+/// "The content item"): `clouds` with its fallback sun (`sun_azimuth_deg`,
+/// `sun_elevation_deg`) set to `sky_sun`, the sun the level's sky names
+/// (docs/tools/h3/dynamic-lighting.md, "The sun"). The renderer lights the
+/// clouds by that sun itself whenever the level's bundle names it; the
+/// fallback holds the same direction for a game without one. `None` when
+/// the level has no `[clouds]`.
+pub fn clouds_document(clouds: Option<frame_types::sky_clouds::SkyClouds>, sky_sun: Option<[f32; 3]>) -> Option<String> {
+    let mut c = clouds?;
+    if let Some([x, y, z]) = sky_sun {
+        c.sun_azimuth_deg = y.atan2(x).to_degrees().rem_euclid(360.0);
+        c.sun_elevation_deg = z.clamp(-1.0, 1.0).asin().to_degrees();
+    }
+    Some(c.to_yaml())
 }
 
 /// The sandbox rows an import reads: Halo 3's (a Halo 3 tag's role), the
@@ -720,6 +751,19 @@ fn convert_and_enter<R: Read + Seek>(
     match store.add_level(entry) {
         Ok(()) => {
             step.entered = true;
+            // The level's cloud layer (`[clouds]`), lit by the sky's sun; a
+            // level with none removes a stale one. What does not read is
+            // named, as the Halo 1 import names its clouds; the level stands.
+            let sun = match content.clouds {
+                None => Ok(None),
+                Some(_) => h3convert::lighting::sky_sun(set, &scnr.root, 0).map_err(|e| e.to_string()).and_then(|s| s.map(|s| Some(s.direction))),
+            };
+            if let Err(why) = &sun {
+                eprintln!("{stem}: the clouds' sun: {why}; they keep the [clouds] azimuth and elevation");
+            }
+            if let Err(e) = store.put_level_clouds(&stem, clouds_document(content.clouds, sun.ok().flatten()).as_deref()) {
+                eprintln!("{stem}: the cloud layer not written: {e}");
+            }
             Ok(())
         }
         Err(StoreError::Errored { keys, .. }) => {
