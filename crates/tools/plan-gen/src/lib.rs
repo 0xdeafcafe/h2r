@@ -5,6 +5,8 @@
 //! - [`plan`]: the plan: its frame, and its marks (regions, paths and
 //!   points), each with a tip from the vocabulary, a note, and the brush it
 //!   names.
+//! - [`sketch`]: a sketch under the plan, calibrated to world units, and
+//!   the `sketch.yaml` record Accept writes beside it.
 //! - [`generate`]: `generate(plan, source, options)`, pure and
 //!   deterministic: the same plan over the same source gives the same bytes.
 //!   It answers a [`Proposal`]: the candidate [`blockout_build::Document`]
@@ -22,6 +24,7 @@
 
 pub mod generate;
 pub mod plan;
+pub mod sketch;
 
 pub use generate::{Left, MarkReceipt, Options, Proposal, Receipt, Status, generate, revision};
 pub use plan::{Mark, Plan, References, Section};

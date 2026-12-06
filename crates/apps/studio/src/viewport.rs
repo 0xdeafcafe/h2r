@@ -272,6 +272,8 @@ pub struct ViewportView {
     /// The block-out's textured, Quick-lit preview, made off the frame; the
     /// Draft stands until it is ready (docs/apps/studio/blockout.md, "Lighting").
     pub(crate) blockout_textured: blockout_textured::Preview,
+    /// The Plan bench draft's sketch, for the Plan layer.
+    blockout_underlay: blockout::UnderlayTexture,
     /// The playtest result and whether the bots' mesh was there when the
     /// playtest layers last uploaded.
     playtest_rev: Option<(u64, bool)>,
@@ -343,6 +345,7 @@ impl ViewportView {
             blockout_rev: None,
             blockout_grid: None,
             blockout_textured: Default::default(),
+            blockout_underlay: Default::default(),
             playtest_rev: None,
             layers: None,
             labels: Vec::new(),
@@ -658,7 +661,8 @@ impl ViewportView {
         // The hovered and the selected BSP area, in the geometry mode.
         self.area_overlay(ui, app, &drawn_by, origin, size);
         // Block-out mode: the grid, the gauges and the Draft preview.
-        blockout::overlay(ui, app, &drawn_by, origin, size);
+        let underlay = self.blockout_underlay.sync(gpu, app);
+        blockout::overlay(ui, app, &drawn_by, origin, size, underlay);
         let (over_gizmo, using_gizmo) = (
             over_gizmo || over_area || over_brush,
             using_gizmo || using_area || using_brush,

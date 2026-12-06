@@ -38,6 +38,7 @@ pub mod blockout;
 pub mod blockout_bench;
 pub mod blockout_live;
 pub mod blockout_plan;
+pub mod plan_draft;
 pub mod blockout_tools;
 pub mod bsp_areas;
 pub mod inspect;
