@@ -14,7 +14,7 @@ use crate::theme::{self, Fonts};
 use crate::update::Restart;
 
 /// The window's padding at its left and right edges.
-pub(super) const EDGE: f32 = 12.0;
+pub(super) const EDGE: f32 = theme::BAR_PAD_X;
 /// The game pill's height (`theme::pill_labelled`), centred in the row.
 const PILL_H: f32 = 24.0;
 /// The picker that opens the command bar (Cmd+K).

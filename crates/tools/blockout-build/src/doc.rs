@@ -111,6 +111,10 @@ pub struct Document {
     /// The level's defaults by role.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub materials: BTreeMap<String, String>,
+    /// The sun, the sky fill and the sky over the template's
+    /// ([`crate::mood`]); absent, the level lights as the template does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mood: Option<crate::mood::Mood>,
     pub brushes: Vec<Brush>,
 }
 
@@ -180,6 +184,9 @@ impl Document {
             )));
         }
         check_roles("materials", &self.materials)?;
+        if let Some((field, why)) = self.mood.as_ref().and_then(|m| m.problems().into_iter().next()) {
+            return Err(Error::Document(format!("{field}: {why}")));
+        }
         let mut ids = BTreeSet::new();
         for b in &self.brushes {
             if b.id.is_empty() || b.id.len() > 31 || !b.id.is_ascii() {

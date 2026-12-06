@@ -280,6 +280,7 @@ pub(super) fn menus(app: &App) -> Vec<Menu> {
                 win(W::SnapGrid),
                 win(W::SnapAngles),
                 cmd(MenuCommand::Overlay),
+                win(W::GameWindow),
                 sep(),
                 item(Entry::Home),
                 item(Entry::Review),

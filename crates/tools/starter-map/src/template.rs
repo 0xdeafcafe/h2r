@@ -426,6 +426,29 @@ impl Template {
         Ok(layout)
     }
 
+    /// [`Template::layout`] lit by the structure's `mood`
+    /// (`blockout_build::mood`): its sun and fill over the ground's
+    /// `lights`. With no mood it is [`Template::layout`] exactly.
+    pub fn lit_layout(&self, player: Player) -> Result<Layout> {
+        let mut layout = self.layout(player)?;
+        if let Some(mood) = self.mood() {
+            mood.apply(&mut layout.lights);
+        }
+        Ok(layout)
+    }
+
+    /// The structure's mood, when it has one.
+    pub fn mood(&self) -> Option<&blockout_build::Mood> {
+        self.structure.as_ref().and_then(|d| d.mood.as_ref())
+    }
+
+    /// The base's `sky ` the structure's mood names in place of the
+    /// stage's dome.
+    pub fn sky(&self) -> Option<tags::repo::TagKey> {
+        let path = self.mood()?.sky_path()?;
+        Some(tags::repo::TagKey::new(map::FourCC(*b"sky "), path.to_owned()))
+    }
+
     pub fn common(&self, kind: Kind) -> Common<'_> {
         match kind {
             Kind::Multiplayer => Common {

@@ -28,6 +28,7 @@ mod stage_tests;
 mod playtest_tests;
 mod image_gen_tests;
 mod review_tests;
+mod scope_tests;
 mod chat_tests;
 mod ai_tests;
 mod markers_tests;
@@ -1711,6 +1712,9 @@ fn every_method_in_methods_has_a_test() {
                         | m::INSPECT_TIME
                         // A cloud parameter goes to a game (api/tests/world_tests.rs).
                         | m::CLOUDS_SET
+                        // No Studio window to pop the picture out into
+                        // (api/tests/game_tests.rs hosts one).
+                        | m::GAME_PLACEMENT
                 ) && e.code == code::REFUSED => {}
             // No edit target is set here; app/ground_tests.rs sets one.
             (None, Err(e)) if d.name == m::GROUND_SAVE && e.code == code::NO_TARGET => {}
@@ -1808,6 +1812,8 @@ fn every_method_in_methods_has_a_test() {
             (None, Err(e)) if d.name == m::LOOK_ACCEPT && e.code == code::REFUSED => {}
             // Settling a paid hold is the owner's: the socket is refused.
             (None, Err(e)) if d.name == m::CONCEPT_SETTLE && e.code == code::REFUSED => {}
+            // A grant binds on the agent listener only (`scope_tests`).
+            (None, Err(e)) if d.name == m::SESSION_BIND && e.code == code::REFUSED => {}
             (None, Err(e)) => panic!("{} {params}: {e}", d.name),
             (None, Ok(v)) => {
                 assert!(

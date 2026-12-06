@@ -10,6 +10,7 @@ use agent_proto::debug::View;
 use dear_imgui_rs::{Key, Ui, WindowKey};
 
 use crate::app::App;
+use crate::app::game_window::Placement;
 use crate::app::world::Source;
 use crate::play::camera;
 use crate::play::mode::Mode;
@@ -26,18 +27,20 @@ const LINK_POPUP: &str = "##game-link-popup";
 const MODE_POPUP: &str = "Start mode";
 const LEVEL_CONTROLS: &str = "level-game-controls";
 
-/// Why **Pop out** is off: one OS window a panel is Dear ImGui's
-/// multi-viewport mode, and `lib.rs` turns on docking only.
-const POP_OUT_WHY: &str = "Needs one OS window a panel (Dear ImGui viewports), which this build does not turn on";
-
-/// The Game view's **Pop out** menu item, disabled with its reason
-/// beside it (docs/apps/studio/studio-redesign.md, "The shell").
-pub(super) fn pop_out_item(ui: &Ui) {
-    let off = ui.begin_disabled_with_cond(true);
-    ui.menu_item("Pop out");
-    drop(off);
-    ui.text_disabled("  Needs viewports, not enabled");
-    ui.set_item_tooltip(POP_OUT_WHY);
+/// The Game view's **Pop out**: the picture moves into Studio's Game
+/// window (`app::game_window`, docs/apps/studio/game-view.md, "Pop out").
+/// Off with its reason in a Studio with no window to host it.
+fn pop_out_button(ui: &Ui, app: &mut App) {
+    let hosted = app.game_window.hosted();
+    let off = (!hosted).then_some(crate::app::game_window::NO_WINDOW);
+    if super::controls::action_off(ui, "Pop out", "game-pop-out", off)
+        && let Err(why) = app.game_window.request(Placement::Window)
+    {
+        app.error(why);
+    }
+    if hosted {
+        ui.set_item_tooltip("Show the game in a window of its own; closing it snaps it back here");
+    }
 }
 
 /// The panel's state around [`Play`].
@@ -216,10 +219,13 @@ impl PlayUi {
     }
 
     /// The World draws the game's picture (`World`'s Game source asked).
+    /// Popped out, the Game window comes to the front instead: F5 and
+    /// Play go to the surface showing the picture.
     pub(super) fn focus_level_game(&mut self, app: &mut App) {
         self.level_game = true;
         app.frame.world.asked = Source::Game;
         self.world_seen = Source::Game;
+        app.game_window.raise();
     }
 
     fn start_scenario_test(&mut self, app: &mut App, walkthrough: bool, held: bool) {
@@ -265,13 +271,40 @@ impl PlayUi {
         self.level_game
     }
 
-    /// Keep a menu, a different level, or a stale frame out of the scenario canvas.
+    /// Keep a menu, a different level, a load or a stale frame out of the
+    /// scenario canvas: the game's picture shows only from its first frame
+    /// in the level (`play::world_cut`); until then the canvas keeps
+    /// Studio's own frame (docs/apps/studio/game-view.md, "No loading screens").
     pub(super) fn show_engine_picture(&self, app: &App) -> bool {
         self.level_game
+            && !app.game_window.popped()
             && app.areas.mode != crate::app::bsp_areas::AreaMode::Geometry
             && matches!(app.game_at(), crate::app::world::GameAt::Here)
             && self.play.displayed_link(app).paired
-            && app.pairing.picture.as_ref().is_some_and(|p| p.frame().is_some())
+            && app
+                .pairing
+                .picture
+                .as_ref()
+                .and_then(|p| p.frame())
+                .is_some_and(|f| self.play.world_cut.shows(f.present))
+    }
+
+    /// What the canvas says while a game for this level is on its way in
+    /// and Studio's own frame stands in for it: `Loading <level>`, or
+    /// `None` when no game is coming or the game's picture is shown.
+    pub(super) fn world_loading(&self, app: &App) -> Option<String> {
+        if !self.level_game
+            || app.areas.mode == crate::app::bsp_areas::AreaMode::Geometry
+            || app.pairing.start_failure.is_some()
+            || self.show_engine_picture(app)
+        {
+            return None;
+        }
+        let map = app.session.map_name()?;
+        let view = self.play.displayed_link(app);
+        let starting = view.own.as_ref().is_some_and(|own| own.level == map);
+        let here = view.paired && matches!(app.game_at(), crate::app::world::GameAt::Here);
+        (starting || here).then(|| format!("Loading {map}\u{2026}"))
     }
 
     pub(super) fn preview_header(&mut self, ui: &Ui, app: &mut App) {
@@ -279,7 +312,8 @@ impl PlayUi {
         if asked != self.world_seen {
             self.world_seen = asked;
             self.level_game = asked == Source::Game;
-            if !self.level_game {
+            // Popped out, the Game window holds the input, not the dock.
+            if !self.level_game && !app.game_window.popped() {
                 app.pairing.input.request_release();
             }
         }
@@ -348,6 +382,13 @@ impl PlayUi {
                 }
             }
         }
+        if app.game_window.popped() {
+            super::controls::same_line_if_fits(ui, "Snap game back");
+            if super::controls::action(ui, "Snap game back", "game-snap-back") {
+                let _ = app.game_window.request(Placement::Docked);
+            }
+            ui.set_item_tooltip("The game is in its own window: bring it back into this view");
+        }
         if let Some(why) = &failure {
             super::controls::same_line_if_fits(ui, "Launch failed");
             if let Some(_details) = super::controls::menu(ui, "Launch failed", "scenario-run-error", "View launch details") {
@@ -380,6 +421,8 @@ impl PlayUi {
             super::controls::same_line_if_fits(ui, "Take control");
             capture_toggle(ui, app);
         }
+        super::controls::same_line_if_fits(ui, "Pop out");
+        pop_out_button(ui, app);
         super::controls::same_line_if_fits(ui, "Controls");
         if let Some(_popup) = super::controls::menu(ui, "Controls", LEVEL_CONTROLS, "Start, stop and the game's details") {
             let height = ui.main_viewport().work_size()[1] * 0.5;
@@ -781,6 +824,9 @@ impl PlayUi {
     /// T over the viewport teleports the player to the point under the cursor.
     pub fn overlay(&mut self, ui: &Ui, app: &mut App, rect: Option<[f32; 4]>) {
         let Some([x, y, w, h]) = rect else { return };
+        if let Some(text) = self.world_loading(app) {
+            toasts::loading(ui, [x, y, w, h], &text);
+        }
         toasts::draw(ui, &self.play, [x, y, w, h]);
         let view = self.play.displayed_link(app);
         if matches!(

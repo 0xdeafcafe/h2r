@@ -329,7 +329,9 @@ pub fn draw(
         let mut picked = None;
         let mut open_tag = None;
         let footer = ui.frame_height_with_spacing();
-        theme::panel_list_above(ui, &format!("##library-results-{id}"), footer, 40.0, || {
+        // The tag list is data: the compact density.
+        let dense = theme::density(ui, theme::Density::Compact);
+        theme::panel_list_above(ui, &format!("##library-results-{id}"), footer, theme::row_h() + 16.0, || {
             let _tight = ui.push_style_var(StyleVar::ItemSpacing([ui.clone_style().item_spacing()[0], 0.0]));
             for i in ListClipper::new(tags.len()).begin(ui).iter() {
                 let tag = &tags[i];
@@ -339,7 +341,7 @@ pub fn draw(
                     None => ("", tag.path.as_str()),
                 };
                 let _id = ui.push_id(tag.address.as_str());
-                // The name row, then the folder path as a faint caption: 40 pt.
+                // The name row, then the folder path as a faint caption: 16 pt.
                 let mut hit = theme::tree_row(
                     ui,
                     &format!("###library-result-{}", tag.address),
@@ -367,6 +369,7 @@ pub fn draw(
                 }
             }
         });
+        drop(dense);
         if ui.is_window_focused() && !ui.io().want_text_input() && ui.is_key_pressed(Key::Enter) {
             open_tag = open_tag.or_else(|| selected.cloned()).or_else(|| tags.first().map(|t| t.address.clone()));
         }
@@ -387,13 +390,15 @@ pub fn draw(
     let mut open_tag = None;
     let mut toggle = None;
     let mut picked = None;
-    theme::panel_list_above(ui, &format!("##library-tree-{id}"), footer, theme::ROW_H, || {
+    // The tag tree is data: the compact density.
+    let dense = theme::density(ui, theme::Density::Compact);
+    theme::panel_list_above(ui, &format!("##library-tree-{id}"), footer, theme::row_h(), || {
         let _tight = ui.push_style_var(StyleVar::ItemSpacing([ui.clone_style().item_spacing()[0], 0.0]));
         // Scroll to a tag the chain brought to the front.
         if let Some(address) = st.reveal.take()
             && let Some(at) = tree.position(&rows, &address)
         {
-            ui.set_scroll_y((at as f32 * theme::ROW_H - ui.window_size()[1] * 0.4).max(0.0));
+            ui.set_scroll_y((at as f32 * theme::row_h() - ui.window_size()[1] * 0.4).max(0.0));
         }
         let hint = TYPES[st.ty].0;
         for i in ListClipper::new(rows.len()).begin(ui).iter() {
@@ -448,6 +453,7 @@ pub fn draw(
             }
         }
     });
+    drop(dense);
     if let Some(path) = toggle
         && !st.open.remove(&path)
     {

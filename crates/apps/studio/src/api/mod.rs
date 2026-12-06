@@ -97,6 +97,7 @@ mod scenario;
 pub(crate) mod cinematics;
 pub(crate) mod recordings;
 pub(crate) mod scripts;
+pub mod scope;
 pub mod seams;
 mod shell;
 mod shell_capture;
@@ -250,6 +251,13 @@ pub const METHODS: &[MethodDef] = &[
         "{}",
         r#"{"protocol":"integer","window":"boolean","tool":"string","source":"string|null","docs":"[doc.list entry]"}"#,
         "null",
+    ),
+    def(
+        m::SESSION_BIND,
+        "Bind this agent-listener connection to an agent session's grant; the first request there, and refused on the ordinary socket (docs/apps/studio/studio-agent.md)",
+        r#"{"token":"string"}"#,
+        r#"{"session":"string","mode":"ask|edit|auto","project":"[package id]","window":"string"}"#,
+        r#"{"token":"h2sa.<window>.<secret>"}"#,
     ),
     def(
         m::METHODS,
@@ -1247,6 +1255,9 @@ pub struct Api {
     /// The serve loop's game link, lent to `shell.capture` for one turn so
     /// the capture draws the real link and starts no game of its own.
     lent: Option<crate::play::Play>,
+    /// This window's agent session grants and journal, shared with its
+    /// agent listener ([`scope`]).
+    grants: std::sync::Arc<scope::Grants>,
 }
 
 impl Default for Api {
@@ -1265,6 +1276,7 @@ impl Api {
             window: false,
             waits: Vec::new(),
             lent: None,
+            grants: std::sync::Arc::new(scope::Grants::new()),
         };
         seams::register(&mut api);
         api
@@ -1408,6 +1420,14 @@ impl Api {
                 "docs": docs::list(app),
             })),
             m::METHODS => Ok(Value::Array(self.methods().iter().map(describe).collect())),
+            // A grant is checked on the agent listener (`scope::gate`).
+            // Here it binds nothing: a client that meant to bind has the
+            // wrong socket, and must not run its call with the owner's
+            // authority.
+            m::SESSION_BIND => Err(err(
+                code::REFUSED,
+                "session.bind is for the agent socket; this socket is the owner's and takes no grant",
+            )),
             m::LOG => {
                 let n = p.opt_u64("last")?.unwrap_or(20) as usize;
                 let log = app.log();
@@ -1566,6 +1586,17 @@ impl Api {
     /// verdict yet is not answered here: it is parked, so the window stays
     /// live for the owner to give the verdict ([`Self::settle_waits`]).
     fn take(&mut self, app: &mut App, inc: server::Incoming) {
+        // An agent connection's call: the scope, before anything else
+        // (review.wait is not on its list, so is never parked for it).
+        if let scope::Actor::Agent(b) = &inc.actor {
+            let b = b.clone();
+            let id = inc.request.id.clone();
+            let r = self.call_as(app, &b, &inc.request.method, inc.request.params.clone());
+            return inc.answer(id.map(|id| match r {
+                Ok(v) => Response::ok(id, v),
+                Err(e) => Response::err(id, e),
+            }));
+        }
         if inc.request.method != m::REVIEW_WAIT || inc.request.id.is_none() {
             return inc.answer(self.handle(app, inc.request.clone()));
         }

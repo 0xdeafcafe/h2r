@@ -21,6 +21,12 @@ pub const PROTOCOL: u32 = 1;
 /// path).
 pub const ENV: &str = "H2_STUDIO";
 
+/// The environment variable carrying an agent session's binding token
+/// (docs/apps/studio/studio-agent.md, "Fence 3: the scope"). With it set,
+/// the client binds on the agent socket `$H2_STUDIO` names before its call,
+/// and never falls back to the ordinary socket.
+pub const AGENT_ENV: &str = "H2_STUDIO_AGENT";
+
 /// Where `h2-editor` listens and `h2 studio` connects when neither is told:
 /// `$H2_STUDIO`, else `studio.sock` in the user's cache directory (beside
 /// the game's `agent.sock`, never in a repository).
@@ -28,6 +34,12 @@ pub fn default_socket() -> std::path::PathBuf {
     if let Some(p) = std::env::var_os(ENV).filter(|p| !p.is_empty()) {
         return p.into();
     }
+    cache_socket()
+}
+
+/// `studio.sock` in the user's cache directory: the ordinary socket when
+/// `$H2_STUDIO` names none.
+pub fn cache_socket() -> std::path::PathBuf {
     agent_proto::cache_dir().join("studio.sock")
 }
 
@@ -65,6 +77,9 @@ pub mod code {
 pub mod method {
     pub const STATUS: &str = "session.status";
     pub const METHODS: &str = "session.methods";
+    /// Ties an agent listener's connection to an agent session's grant
+    /// (docs/apps/studio/studio-agent.md, "Fence 3: the scope").
+    pub const SESSION_BIND: &str = "session.bind";
     pub const LOG: &str = "session.log";
     /// Frame timing: frame ms, p95, max, the costliest stages, the
     /// allocations per frame and the redraw mode (studio's `perf`).
@@ -489,6 +504,7 @@ pub mod method {
     pub const GAME_RESULT: &str = "game.result";
     pub const GAME_SNAPSHOT: &str = "game.snapshot";
     pub const GAME_CAMERA: &str = "game.camera";
+    pub const GAME_PLACEMENT: &str = "game.placement";
 
     pub const MIRROR_STATUS: &str = "mirror.status";
     pub const MIRROR_PENDING: &str = "mirror.pending";

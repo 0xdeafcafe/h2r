@@ -23,12 +23,14 @@ pub const AB: f32 = 0.4;
 /// How a swatch is made from a base map: part of every look digest.
 pub const SWATCH_RECIPE: &str = "look-swatch/1: base map texels, unit white light, no lift";
 
-fn linear(c: u8) -> f32 {
+/// An sRGB byte as a linear level.
+pub fn linear(c: u8) -> f32 {
     let c = f32::from(c) / 255.0;
     if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
 }
 
-fn encode(c: f32) -> u8 {
+/// A linear level as an sRGB byte.
+pub fn encode(c: f32) -> u8 {
     let c = c.clamp(0.0, 1.0);
     let s = if c <= 0.003_130_8 { 12.92 * c } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
     (s * 255.0).round().clamp(0.0, 255.0) as u8

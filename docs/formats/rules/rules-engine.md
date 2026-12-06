@@ -315,6 +315,7 @@ No source derived from a leaked build is used.
 
 ## Related
 
+- [rules-editor.md](../../apps/studio/rules-editor.md): the design for editing scripts in Studio with Monaco and `h2 rules lsp`
 - [game-types-without-carriers.md](game-types-without-carriers.md): the design behind the `type` and `uses` lines
 - [firefight.md](../firefight/firefight.md): the template for a host-side director over engine entries
 - [forge-design.md](../../extensions/forge/forge-design.md), [forge-features.md](../../extensions/forge/forge-features.md): `SimExt`, `ForgeExt`, the logic graph, edit classes and the edit log

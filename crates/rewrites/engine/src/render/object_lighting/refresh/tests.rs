@@ -253,3 +253,23 @@ fn a_still_object_blends_only_by_its_type() {
     run(&mut m).unwrap();
     assert_eq!(read(&mut m, REC + 0x1c), 2.125f32.to_bits());
 }
+
+/// A sample taken before the light it read changed (frame 99 here) is
+/// forgotten, so the next refresh samples the still object again and
+/// copies it whole; one taken on or after that frame is kept.
+#[test]
+fn a_sample_from_before_the_epoch_is_taken_again() {
+    let mut m = world();
+    assert_eq!(forget_before(&mut m, HANDLE, 98), Ok(false), "sampled on the epoch");
+    assert_eq!(run(&mut m), Ok(Refresh::Lit { sampled: false }));
+    assert_eq!(forget_before(&mut m, HANDLE, 99), Ok(true));
+    assert_eq!(read(&mut m, REC + 8), NONE);
+    assert_eq!(g(&mut m).u8(REC + 2), Ok(0));
+    assert_eq!(forget_before(&mut m, HANDLE, 99), Ok(false), "nothing left to forget");
+    vec(&mut m, REC + 0x30, [0.0, 0.0, 2.0]);
+    w(&mut m, REC + 0x3c, 0x0011_2233);
+    assert_eq!(run(&mut m), Ok(Refresh::Lit { sampled: true }), "still, yet sampled");
+    assert_eq!(read(&mut m, REC + 8), FRAME_NOW);
+    assert_eq!(read(&mut m, REC + 0x28), 0x0011_2233, "the fresh sample copied whole");
+    assert_eq!(forget_before(&mut m, HANDLE, 99), Ok(false), "sampled after the epoch");
+}

@@ -144,12 +144,20 @@ fn late(item: &EffectItem) -> bool {
 }
 
 /// Whether the stage draws `item`: a contrail, effect quad or billboard,
-/// or a weather plate the guest places for `camera`'s clip range.
+/// or a weather plate the guest places for `camera`'s clip range while
+/// `pass.weather` is on ([`shown`]).
 fn draws(item: &EffectItem, camera: &RenderCamera) -> bool {
-    match item {
-        EffectItem::WeatherPlate(p) => weather_scene::placed(p, camera.near, camera.far).is_some(),
-        _ => matches!(item, EffectItem::Ribbon(_) | EffectItem::Quad(_) | EffectItem::Billboard(_)),
-    }
+    shown(item, crate::passes::drawn(crate::passes::Pass::Weather))
+        && match item {
+            EffectItem::WeatherPlate(p) => weather_scene::placed(p, camera.near, camera.far).is_some(),
+            _ => matches!(item, EffectItem::Ribbon(_) | EffectItem::Quad(_) | EffectItem::Billboard(_)),
+        }
+}
+
+/// Whether `item` is left in by the toggles: a weather plate only while
+/// `weather` (`pass.weather`) is on; every other item always.
+fn shown(item: &EffectItem, weather: bool) -> bool {
+    weather || !matches!(item, EffectItem::WeatherPlate(_))
 }
 
 /// What `item` draws, a billboard's corners on `camera`'s axes.
@@ -369,7 +377,8 @@ impl RibbonStage {
         let mut items = Vec::new();
         let mut pack = Pack::default();
         let mut used: Vec<Arc<SpriteBitmap>> = Vec::new();
-        for item in self.scene.views[self.index].effects.items().iter().filter(|i| late(i) == self.late) {
+        let weather = crate::passes::drawn(crate::passes::Pass::Weather);
+        for item in self.scene.views[self.index].effects.items().iter().filter(|i| late(i) == self.late && shown(i, weather)) {
             if let EffectItem::WeatherPlate(p) = item {
                 let Some(placed) = weather_scene::placed(p, self.camera.near, self.camera.far) else { continue };
                 items.extend(plate_item(&mut held, target, &mut pack, &mut used, p.bitmaps, &placed, viewport));
@@ -612,6 +621,20 @@ mod tests {
         assert!(draws(item, &camera()));
         let refused = scene(vec![plate([4.0, 1.0])]);
         assert!(stages(&refused, &ops(), &Cameras::of(&refused, None), false).is_empty());
+    }
+
+    /// `pass.weather` off leaves a plate out and every other item in
+    /// (lab job 0063's Delta Halo step: the plate is the one item of the
+    /// stage no other pass toggle reaches).
+    #[test]
+    fn the_weather_toggle_leaves_out_only_the_plates() {
+        assert_eq!(crate::passes::Pass::Weather.toggle(), "pass.weather");
+        let s = scene(vec![plate([1.0, 4.0])]);
+        let item = &s.views[0].effects.items()[0];
+        assert!(shown(item, true));
+        assert!(!shown(item, false), "off: the plate is skipped");
+        let other = scene(vec![ribbon(), billboard(BillboardPass::LightVolume)]);
+        assert!(other.views[0].effects.items().iter().all(|i| shown(i, false)), "the other items still draw");
     }
 
     #[test]

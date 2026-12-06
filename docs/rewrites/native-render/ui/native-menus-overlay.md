@@ -201,7 +201,10 @@ at `0x2bd0f` on the game thread.
 Every boot that installs the render frame
 also installs the `campaign-loading` feature. Its widget, scene draw and
 cache progress callback stay active with the HUD switched off. The light
-host skips these views.
+host skips these views. A game a tool holds (`h2 play --editor`) draws
+neither the scene draw nor the cache progress line:
+`render_bridge::loading_share::quiet` is on there
+([game-view.md](../../../apps/studio/game-view.md#no-loading-screens)).
 
 The screen is package data, `content/ui/primitives/loading.yaml`, laid
 out through the UI primitives: its one part is the `loading.composite`

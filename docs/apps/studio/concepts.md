@@ -1,7 +1,7 @@
 # Sketch to block-out, block-out to concepts, concept to look
 
-Status: In progress. The Sketch read slice is built (`plan.underlay`, `plan.sketch`, `plan.draft`, `review.add` kind `plan_read`, `plan.generate {draft}` and its Accept); its direct-manipulation gestures are not. The concept flow's board is built ([The board](#the-board), [Spend](#spend)): views x candidates, the owner's key, picks and Accept, and settling a paid hold. Depth and normal passes and a scoped agent session are proposed. The Material look slice of the look flow is built ([Material look](#material-look)); its secondary-view overrides, mood and lighting, bitmaps and props are proposed.
-Code: `crates/apps/studio/src` (native Rust and Dear ImGui; `concepts.rs`, `concepts/passes.rs`, `app/concepts.rs`, `api/concepts.rs`, `ui/concepts.rs`, `ai/budget.rs`; `look.rs`, `app/look.rs`, `api/look.rs`, `ui/look.rs`), `crates/tools/plan-gen`, `crates/tools/blockout-build`, `content/blockout/materials.yaml`.
+Status: In progress. The Sketch read slice is built (`plan.underlay`, `plan.sketch`, `plan.draft`, `review.add` kind `plan_read`, `plan.generate {draft}` and its Accept); its direct-manipulation gestures are not. The concept flow's board is built ([The board](#the-board), [Spend](#spend)): views x candidates, the owner's key, picks and Accept, and settling a paid hold. Depth and normal passes and a scoped agent session are proposed. The Material look and Lighting slices of the look flow are built ([Material look](#material-look), [Lighting](#lighting)); secondary-view overrides, a picked sky, bitmaps and props are proposed.
+Code: `crates/apps/studio/src` (native Rust and Dear ImGui; `concepts.rs`, `concepts/passes.rs`, `app/concepts.rs`, `api/concepts.rs`, `ui/concepts.rs`, `ai/budget.rs`; `look.rs`, `look/light.rs`, `app/look.rs`, `api/look.rs`, `ui/look.rs`), `crates/tools/plan-gen`, `crates/tools/blockout-build` (`mood.rs`), `content/blockout/materials.yaml`.
 Switch: none.
 
 ```text
@@ -25,7 +25,7 @@ Models read the sketch, paint a view or suggest a look. Studio owns coordinates,
 | Plan drawing and generation | `viewport/blockout.rs::paint_plan` draws marks and labels. `plan-gen/src/generate.rs` makes cover and high ground from four axis-aligned corners, and a footpath ramp from two east/west endpoints. Height, dimensions and hundredth-unit precision must also validate. Tip classification alone does not establish buildability. |
 | Cameras and surfaces | `api/view.rs` takes colour snapshots, including `projection: "ortho"` with `axis` and `span`. `viewport/blockout_textured.rs` builds the textured preview. In `blockout-build/src/build.rs` the build emits geometry, material indices and each drawn face's owner and role (`Built::owners`; a cut's cap is the cutter's). A snapshot has no brush-role legend; the concept passes (`concepts/passes.rs`) have one. |
 | Source document | `blockout-build/src/doc.rs` defines map, base, grid, materials and ordered brushes. `Brush.faces` maps **roles** to materials. A face uses its brush override, then the level default, with a wall fallback for ceilings and a dev fallback. The starter catalogue has three sets of eight picks. Its role descriptions are prose. |
-| Light | `content-kit/src/stage/layout.rs::Lights` has sun, fill, flat and dark fields. The block-out document rejects unknown fields. Per-map mood needs a schema, preview and build consumer. |
+| Light | `content-kit/src/stage/layout.rs::Lights` has sun, fill, flat and dark fields. `blockout.yaml`'s `mood` (`blockout-build/src/mood.rs`) sets the sun, the fill and the sky over the template's; the build (`starter_map::Template::lit_layout`) and the Quick preview (`viewport/blockout_textured.rs::lights`) read it ([blockout.md](blockout.md#mood)). |
 | Image source | `imagegen.rs::ImageSource` takes a `GenRequest` with prompt, ordered reference paths, optional edit files, size and work directory. There is no request seed, quality or depth condition. Codex CLI attaches references. OpenAI sends references to its edits endpoint and selects a supported size from the requested aspect. Its configured model and quality are source settings. |
 | Image API | `api/image_gen.rs` accepts up to ten references on `image.generate`, a bitmap slot or a size, and optional review metadata. An ordinary start checks busy. `image.variations {bitmap,image?,n?}` starts 1–8 edits of a bitmap. It does not take a kept painting path. Image Accept handles slot edits and job provenance. |
 | Accounting and policy | `ai/jobs.rs` runs the separate AI job hub with cache, slots, budget and provenance. `ai/budget.rs` has approximate provider/model/tier prices, monthly caps and a spend ledger. Ordinary `image.generate` does not use this accounting. `ai/policy.rs` permits disc pixels for a cloud provider. Concepts need their own stricter input check. |
@@ -149,7 +149,7 @@ A painted pixel has no brush ID. The ID buffer identifies the frontmost **source
 | Rank | Measure a colour histogram over qualified interior pixels. Compare with starter swatches rendered locally under the same preview light using the share-weighted mean nearest-swatch distance in Oklab, averaged in both directions. Use fixed histogram bins and material ID as the tie-break. Filter by resolvable shader and a curated role-to-pick list. Skip missing swatches. Lit colours are evidence for a shortlist, never a recovered base texture. |
 | Combine picks | Pool qualified key-view samples by role for the proposed level defaults. Record the contributing brush IDs and pixel counts. The key supplies the mood. Show every brush inheriting a changed default, including unseen brushes and ceilings inheriting walls. Secondary picks supply overrides only for brush-role regions they see and qualify. Two secondary views disagreeing on a region leave it pending for owner selection. A group is a display grouping only. |
 | Scope a change | The writable address is a whole brush role. Carry a face ordinal within the pinned build alongside each ID. Compare visible ordinals with the complete affected-face list, including ceiling fallback. Highlight all faces the edit affects. If a secondary view sees only part of that role and the patch would also repaint hidden faces, withhold the override. A region with no separable write address is reported, never expanded to a whole group. |
-| Refine | `look.measure` returns ranked candidates, coverage and skips. `look.suggest` returns a deterministic draft. An agent may refine materials; a change outside the shortlist cites the chosen view's region and a reason. Sun/fill values and prop/bitmap notes wait for their slices. |
+| Refine | `look.measure` returns ranked candidates, coverage and skips. `look.suggest` returns a deterministic draft. An agent may refine materials; a change outside the shortlist cites the chosen view's region and a reason. `light` gives the key's sun and fill ([Lighting](#lighting)); a sun or fill the key did not measure needs a reason. Prop and bitmap notes wait for their slices. |
 
 ```yaml
 # Staged look.yaml fragment. Each row resolves against the pinned source.
@@ -160,13 +160,13 @@ suggestions:
   - {brush: b14, note: "Stack crates at the ramp foot"}
 ```
 
-**Proposal.** Validate the draft against the chosen manifest, source document and local material inventory. Apply a typed patch to a copy. The first slice allows level `materials` and brush `faces` only. Compare the remaining document values, including brush order and geometry, for exact equality. Build-check the candidate. A missing brush, impossible role, unresolved material or invalid source refuses the patch by row.
+**Proposal.** Validate the draft against the chosen manifest, source document and local material inventory. Apply a typed patch to a copy. A look writes level `materials` and the mood's `sun` and `fill`; brush `faces` wait for overrides. Compare the remaining document values, including brush order and geometry, for exact equality. Build-check the candidate. A missing brush, impossible role, unresolved material or invalid source refuses the patch by row.
 
 **Hand edits.** Compare current values with the last accepted receipt per address, including absent entries. On first use, preserve explicit authored values. Later, preserve changed or deleted values as conflicts. Show the effective before/after for inherited roles too. Suppress a default or wall fallback change that would override a protected effective value. A conflict stays in the receipt and out of the patch.
 
 **Review.** Proposed `look.generate {draft}` and `look.result {id}` expose the exact patch, conflicts, skipped regions, impacted faces and file list. Draw original, candidate and painting from the pinned camera with a wipe. Changing a material in the bench regenerates and invalidates the prior review. Accept writes the reviewed `look.yaml`, patched `blockout.yaml` and per-address receipt as one package undo step. Draft preview refreshes immediately. Building the playable map remains a separate action.
 
-**Mood and suggestions.** Show the key painting's mood alongside the first material proposal. Promote sun and fill to writable fields only when both preview and build consume the same validated values and preserve template flat/dark. Validate finite linear colours, direction and power. Sky and fog remain suggestions pending a verified build path. Starting a suggested bitmap job requires a separate spend decision and a review that names its target slot. Prop suggestions identify a location. Neither places content on look Accept.
+**Mood and suggestions.** The key's sun and fill are proposed with its materials and written by the same Accept ([Lighting](#lighting)). The preview and the build read the same validated `mood`, and the template's flat and dark stay. The sky's tint is reported; a sky is set by hand (`mood.sky`), and fog is refused. Starting a suggested bitmap job requires a separate spend decision and a review that names its target slot. Prop suggestions identify a location. Neither places content on look Accept.
 
 ## The board
 
@@ -237,7 +237,7 @@ look.suggest  → each role's nearest pick (deterministic)
 look.draft    → a staged look checked row by row against the key
 look.generate → the exact patch, conflicts, impacts, files and previews (same draft, same proposal)
 Review panel  → painting · before · after · outlines with Confirm outline · Accept (owner only)
-Accept        → look.yaml, look.receipt.json and blockout.yaml, one block-out undo step
+Accept        → look.yaml, look.receipt.json and blockout.yaml (materials and mood), one block-out undo step
 ```
 
 | Piece | Code and contract |
@@ -246,18 +246,43 @@ Accept        → look.yaml, look.receipt.json and blockout.yaml, one block-out 
 | Region | `look/region.rs` (`look-local/1`), at the adherence comparison raster. A supported outline pixel borders the background or another ID across a clay step of 4 or more: the seam of two coplanar floors is not one. A region abstains, naming why, when under half of what its faces cover alone shows (occluded), under 24 pixels (tiny), under 16 supported outline pixels, with no painting contour near it, with over 25 % of its samples on painting contours (texture-heavy), under 70 % of its supported outline matched within 2 px (shifted), under 30 % of its outline supported, or under 24 samples after a 2 px erosion. An unregistered painting samples nothing. |
 | Manual swatch | `look::ManualSpec`: a polygon on the painting (painting pixels) paired with a `(brush, role)` the key view shows; another slot is unavailable. It stands for that slot's automatic samples, is labelled manual, and `look.yaml` pins the painting's and the clay's digests beside it. |
 | Rank | `look/colour.rs`. Oklab histograms over 8 bins a side; the share-weighted mean nearest-bin distance, both ways, averaged; material name breaks ties. Candidates are the role's `fits` in `materials.yaml` that resolve; a pick with no swatch is listed as missing. Swatches are read from the disc's shaders (base map, else the set's map; `look-swatch/1`). |
-| Draft | `look::LookDoc`, `look::check`. `defaults` by role only (Decision 2). A pick outside the role's five nearest needs a reason and a qualified region of the key. `overrides`, `mood`, `sun`, `fill`, `sky`, `fog`, `lights`, `bitmaps`, `props` and `suggestions` are refused by row with the slice they wait for. |
-| Patch | `look/patch.rs`. Writes level `materials` only; brushes, faces and geometry are compared for equality and the candidate is build-checked. Hand edits follow [Hand edits](#flow-3-chosen-concept-to-look): authored or hand-edited values are conflicts, and a default change that would repaint a face following a kept value (a ceiling following its brush's own wall) is suppressed. Impacts list every face whose effective material changes, visible in the key or hidden. |
+| Draft | `look::LookDoc`, `look::check`, `look::check_light`. `defaults` by role (Decision 2), and `sun` and `fill` ([Lighting](#lighting)). A pick outside the role's five nearest needs a reason and a qualified region of the key. `overrides`, `mood`, `sky`, `fog`, `lights`, `bitmaps`, `props` and `suggestions` are refused by row with why. |
+| Patch | `look/patch.rs`. Writes level `materials` (`plan`) and `mood.sun` and `mood.fill` (`with_mood`); brushes, faces and geometry are compared for equality and the candidate is checked and build-checked. Hand edits follow [Hand edits](#flow-3-chosen-concept-to-look): authored or hand-edited values are conflicts, and a default change that would repaint a face following a kept value (a ceiling following its brush's own wall) is suppressed. Impacts list every face whose effective material changes, visible in the key or hidden. |
 | Owner | `app::look::LookAction` (Confirm, Accept, Discard) from the Review panel's `look_proposal` item (`ui/look.rs`). Accept needs every contributing outline confirmed; it rechecks the document's revision, `blockout.yaml`'s bytes, the prior `look.yaml` and receipt, and the key's digests. A repeated Accept answers its receipt. |
 
 ```text
 sources/<map>/look.yaml           version, set, key, painting digest, constants' versions,
-                                  defaults {role: {material, reason, region, evidence}}, manual swatches
-sources/<map>/look.receipt.json   proposal, addresses {materials.<role>: value}, conflicts
-sources/<map>/blockout.yaml       the level's materials patched
+                                  defaults {role: {material, reason, region, evidence}}, manual swatches,
+                                  sun, fill, light (the measurement, look-light/1)
+sources/<map>/look.receipt.json   proposal, addresses {materials.<role> | mood.sun | mood.fill: value}, conflicts
+sources/<map>/blockout.yaml       the level's materials and mood patched
 ```
 
 The receipt carries every address a look has written, so the next look tells its own values from hand edits. Building the playable map stays `blockout.build`.
+
+## Lighting
+
+The key sets the level's sun and fill as well as its materials (Decision 2). `look::light` measures them from the painting. They are proposed in the same look and written by the same Accept.
+
+```text
+look.measure  → light: the role, lit and shaded sides, sun:fill ratio, sun and fill, sky tint
+look.suggest  → sun and fill beside the defaults (none when the light abstains)
+look.generate → mood.sun and mood.fill in the patch; previews lit by each document's lights
+Accept        → blockout.yaml's mood with the materials, one undo step
+```
+
+| Piece | Code and contract |
+|---|---|
+| Model | The stage's day bay (`content_kit::stage::light`): a face takes `fill * up + sun * max(n . s, 0)`, `up = 0.5 + 0.5 n.z`. Over one material of grey albedo `a`, a side facing away from the sun shows `a * fill * up`, and a side facing it shows `a * (fill * up + sun * d)`. |
+| Measure | `look/light.rs` (`look-light/1`). Samples are qualified-region pixels of the key whose 5 by 5 neighbourhood is one face. A sample is **lit** at `n . s` of 0.25 or more under the document's current sun, **shaded** at 0.05 or less. The role with the most samples on its fewer side is measured; each side needs 24. `a * sun = (lit - shade * up_l / up_s) / d` and `a * fill = shade / up_s`, in linear light. |
+| Values | Each colour is scaled to a brightest channel of 1. The sun keeps the document's direction and intensity; the fill's intensity is the sun's over the measured ratio. Three decimals. |
+| Abstain | Too few samples a side. A channel whose direct light is under 0.01, which means the painting is lit from elsewhere. A black shade. An unregistered painting. The light is then read by eye, and a hand-given sun or fill needs a `reason`. |
+| Sky | The background's mean colour over the top quarter of the passes, 24 samples or more. It is reported as `sky_tint` and never written. No sky carries a tint to pick by, and a base sky in a built map is not yet shown to draw. `mood.sky` is set by hand ([blockout.md](blockout.md#mood)). |
+| Fog | Refused. The stage writes no fog or atmosphere of its own and the structure has no fog planes, so no field would keep it. |
+| Patch | `patch::with_mood`. `mood.sun` and `mood.fill` are addresses holding a whole value, carried in the receipt as JSON text (`Sun::text`). They follow the same table as materials: a mood set by hand before any look is `authored`, and one changed since the last look is a `hand_edit`. Both stay out of the patch. |
+| Previews | `look::preview` lights each face's swatch colour by its document's lights (`viewport/blockout_textured.rs::lights`: the template's, the mood over them), with no shadow. Before and after differ when the mood does. |
+
+Tolerance: a painting lit by a known sun and fill measures to each colour channel and the fill's intensity within 0.03, and to the sun:fill ratio within 5 % (8-bit sRGB rounding of the shade).
 
 ## Slices and proof
 
@@ -269,7 +294,7 @@ The receipt carries every address a look has written, so the next look tells its
 | The board (built) | Top and eye views x candidates, one key, per-view picks, Accept of every kept painting | Multi-view estimate is stable and counts cells across views; each view's passes differ and are byte-stable; one key a set; a pick without a key, in the key's view or of another view's painting is refused; Accept writes all kept files and the choice as one undo step, undo restores prior bytes; reopen from accepted files. Tests: `concepts/tests.rs` `the_top_view_is_a_plan_of_the_bounds_and_each_view_draws_its_own_passes`; `api/tests/concepts_tests.rs` `board_estimate_counts_cells_across_views_and_is_stable`, `one_key_per_set_and_a_pick_needs_a_key_in_another_view`, `accept_writes_every_kept_painting_and_the_choice_as_one_undo_step`, `a_board_reads_back_from_its_accepted_files`. |
 | Material look (built; overrides not) | One accepted key, pinned passes, one qualified brush role, ranked picks and a reviewable material patch | Shared-material adjacent brushes, cut-owned faces, occlusion, two walls of one brush, bad aspect, drift in one region of a good frame, flat and texture-heavy paintings. Test a manual swatch on a shifted image, exact patch and stability on repeated input, preserve a hand edit after reopen. Tests: `look/tests.rs`, `api/tests/look_tests.rs`. Next: per-view disagreement and hidden impacts before enabling overrides. |
 | Review and recovery across flows | Package transactions and owner-only dispatch are dependencies of each publishing slice | Agent attempts direct and indirect approval/Accept. Switch maps or edit a source externally between review and Accept. Inject failure after each file write, reopen and retry. Double-click Accept. Undo/redo restores bytes and receipt. Discard and every failed precondition leave package bytes intact. |
-| Lighting | Sun and fill work in the candidate preview and built map | Same camera under two light settings, default map matches template, invalid values refused. Enable further mood fields individually once they round-trip. |
+| Lighting (built; sky picking and fog not) | Sun and fill work in the candidate preview, the Quick preview and the built map's layout | Mood round-trips through `blockout.yaml`; no mood lays out as the template; two lights, two previews; invalid values refused by field; a known warm sun and cool fill measured within tolerance; Accept writes the mood with the materials as one undo step; a hand-set mood is a conflict. Tests: `blockout-build` `a_mood_round_trips_through_blockout_yaml_and_none_leaves_the_text_as_it_was`, `a_mood_lights_over_the_template_and_no_mood_is_the_template_exactly`, `a_mood_out_of_range_is_refused_by_field`; `starter-map` `a_structure_without_a_mood_lights_as_the_template_and_a_mood_relights_it`; studio `the_quick_page_is_the_templates_without_a_mood_and_changes_with_one`, `look/tests.rs` `a_painting_with_a_warm_sun_and_a_cool_fill_measures_to_that_sun_and_fill`, `the_same_camera_under_two_light_settings_gives_two_previews`, `a_staged_sun_and_fill_read_back_and_bad_values_are_refused_by_field`, `the_mood_patch_writes_the_looks_own_and_keeps_a_hand_set_mood_as_a_conflict`, `api/tests/look_tests.rs` `the_keys_sun_and_fill_are_proposed_with_the_materials_and_accepted_as_one_undo_step`, `a_hand_set_mood_is_kept_out_of_the_looks_patch_as_a_conflict`. Next: boot a built map with a mood and with `mood.sky`, and look at it. |
 
 ## Decisions
 
@@ -287,7 +312,9 @@ The receipt carries every address a look has written, so the next look tells its
 - Whether the local check's constants (`look-local/1`: 2 px, 70 % matched, 30 % supported, 25 % clutter, 50 % shown) reject misleading matches. They are set on synthetic fixtures only.
 - Whether painting contours predict correct brush-role correspondence. Calibrate frame and local thresholds on labelled aligned, shifted, occluded and textured examples. Test on held-out views. Until the local check rejects misleading matches reliably, require owner confirmation of the overlay for each measured region.
 - Whether the swatch distance ranks plausible materials across lighting conditions. A swatch is the base map's texels under a unit white light (`look-swatch/1`), not the preview's Quick bake. Compare shortlists with owner picks under neutral and dusk lighting. Leave a region unassigned when evidence is weak.
-- Whether a top view makes a useful painting and whether sky/fog can round-trip through a fresh map. Compare the top view with an eye view. Verify sky/fog in a built map before offering either as a write.
+- Whether a top view makes a useful painting. Compare the top view with an eye view.
+- Whether a mood's sun and fill and a base's sky by key (`mood.sky`) look right in a built, booted map. The build takes them, and the unit tests show the layout changes, but no built map has been looked at. Verify a base sky draws in a fresh map before a look offers `sky` as a write.
+- Whether a real painting's sun:fill ratio matches the owner's eye. It is checked only on synthetic paintings lit by the model it inverts. Painted shade often carries bounce and ambient occlusion, which the model reads as more fill.
 
 ## Related
 

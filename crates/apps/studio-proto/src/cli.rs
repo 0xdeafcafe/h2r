@@ -1,12 +1,14 @@
 //! The client: `h2 studio <call> [args]` and `h2-editor call <call> [args]`
 //! are this. One call per run, or a script of calls on one connection
-//! (`-`), as `h2 agent` does.
+//! (`-`), as `h2 agent` does. With an agent session's grant in the
+//! environment (`$H2_STUDIO_AGENT`), every connection binds first
+//! (docs/apps/studio/studio-agent.md, "Fence 3: the scope").
 
-use std::io::BufRead;
+use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use agent_proto::{CallError, Client};
+use agent_proto::{CallError, Client, RpcError};
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
 
@@ -29,15 +31,70 @@ or a short form:
     s.push_str(
         "
 The socket is --socket, else $H2_STUDIO, else studio.sock in the cache
-directory (beside the game's agent.sock). Results print as JSON, one per line
+directory (beside the game's agent.sock). With $H2_STUDIO_AGENT set (an
+agent session's grant), the call binds on the agent socket $H2_STUDIO names
+and never tries the cache directory's. Results print as JSON, one per line
 in scripts; an error prints to stderr and exits 1 (a script stops at its
 first error). docs/apps/studio/agent-api/agent-api.md has every method.",
     );
     s
 }
 
-/// Runs the client over `args` (everything after `h2 studio`).
+/// What the client takes from its environment: the socket `$H2_STUDIO`
+/// names and an agent session's binding token (`$H2_STUDIO_AGENT`).
+#[derive(Clone, Debug, Default)]
+pub struct Env {
+    pub socket: Option<PathBuf>,
+    pub grant: Option<String>,
+}
+
+impl Env {
+    /// This process's environment (an empty variable counts as unset).
+    pub fn from_process() -> Self {
+        let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty());
+        Env {
+            socket: var(crate::ENV).map(PathBuf::from),
+            grant: var(crate::AGENT_ENV).map(|v| v.to_string_lossy().into_owned()),
+        }
+    }
+}
+
+/// Runs the client over `args` (everything after `h2 studio`). Both
+/// spellings, `h2 studio` and `h2-editor call`, are this one function, so
+/// both bind when the session environment carries a grant.
 pub fn run(prog: &str, args: Vec<String>) -> Result<()> {
+    let stdout = std::io::stdout();
+    let stdin = std::io::stdin();
+    let answered = exec(
+        prog,
+        args,
+        &Env::from_process(),
+        &mut stdout.lock(),
+        &mut stdin.lock(),
+    )?;
+    if let Err(e) = answered {
+        eprintln!("{}", serde_json::to_string_pretty(&e)?);
+        std::process::exit(1);
+    }
+    Ok(())
+}
+
+/// [`run`] with its environment, output and script input given: results
+/// go to `out`, a script's calls come from `input`. The outer error is the
+/// client's own (usage, connect, I/O); the inner one is the studio's
+/// answer to a call, a refused `session.bind` included.
+///
+/// With `env.grant`, the call goes to `--socket` or `env.socket` only (the
+/// agent listener), never the cache directory's ordinary socket, and the
+/// first request on the connection is `session.bind {token}`. The bind's
+/// answer is not printed, and no error carries the token.
+pub fn exec(
+    prog: &str,
+    args: Vec<String>,
+    env: &Env,
+    out: &mut dyn Write,
+    input: &mut dyn BufRead,
+) -> Result<Result<(), RpcError>> {
     let mut socket = None;
     let mut timeout = Some(Duration::from_secs(120));
     let mut rest = Vec::new();
@@ -54,8 +111,8 @@ pub fn run(prog: &str, args: Vec<String>) -> Result<()> {
                 timeout = Duration::try_from_secs_f64(s).ok().filter(|d| !d.is_zero());
             }
             "-h" | "--help" => {
-                println!("{}", usage(prog));
-                return Ok(());
+                writeln!(out, "{}", usage(prog))?;
+                return Ok(Ok(()));
             }
             _ => rest.push(a),
         }
@@ -63,16 +120,40 @@ pub fn run(prog: &str, args: Vec<String>) -> Result<()> {
     if rest.is_empty() {
         bail!("{}", usage(prog));
     }
-    let path = socket.unwrap_or_else(crate::default_socket);
+    let path = match (socket, &env.grant) {
+        (Some(p), _) => p,
+        (None, Some(_)) => env.socket.clone().with_context(|| {
+            format!(
+                "{} is set, so {} must name the agent socket (the ordinary socket is not tried)",
+                crate::AGENT_ENV,
+                crate::ENV
+            )
+        })?,
+        (None, None) => env.socket.clone().unwrap_or_else(crate::cache_socket),
+    };
     let mut c = connect(&path)?;
     c.set_timeout(timeout)?;
+    if let Some(token) = &env.grant
+        && let Err(e) = bind(&mut c, token)?
+    {
+        return Ok(Err(e));
+    }
     if rest[0] == "-" {
-        return script(&mut c);
+        return script(&mut c, out, input);
     }
     let (m, p) = crate::parse_call(&rest).map_err(anyhow::Error::msg)?;
-    let v = call(&mut c, &m, p)?;
-    println!("{}", serde_json::to_string_pretty(&v)?);
-    Ok(())
+    match call(&mut c, &m, p)? {
+        Ok(v) => writeln!(out, "{}", serde_json::to_string_pretty(&v)?)?,
+        Err(e) => return Ok(Err(e)),
+    }
+    Ok(Ok(()))
+}
+
+/// Binds `c` to the agent session `token` grants (`session.bind`): its
+/// answer (`{session, mode, project, window}`), or the studio's refusal,
+/// after which the studio closes the connection.
+pub fn bind(c: &mut Client, token: &str) -> Result<Result<Value, RpcError>> {
+    call(c, crate::method::SESSION_BIND, serde_json::json!({ "token": token }))
 }
 
 /// Connects to the studio at `path` (a Unix socket only: the studio never
@@ -92,19 +173,20 @@ pub fn connect(path: &Path) -> Result<Client> {
     })
 }
 
-fn call(c: &mut Client, m: &str, p: Value) -> Result<Value> {
+fn call(c: &mut Client, m: &str, p: Value) -> Result<Result<Value, RpcError>> {
     match c.call(m, p) {
-        Ok(v) => Ok(v),
-        Err(CallError::Rpc(e)) => {
-            eprintln!("{}", serde_json::to_string_pretty(&e)?);
-            std::process::exit(1);
-        }
+        Ok(v) => Ok(Ok(v)),
+        Err(CallError::Rpc(e)) => Ok(Err(e)),
         Err(e) => Err(anyhow::anyhow!("{m}: {e}")),
     }
 }
 
-fn script(c: &mut Client) -> Result<()> {
-    for line in std::io::stdin().lock().lines() {
+fn script(
+    c: &mut Client,
+    out: &mut dyn Write,
+    input: &mut dyn BufRead,
+) -> Result<Result<(), RpcError>> {
+    for line in input.lines() {
         let line = line?;
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -112,8 +194,10 @@ fn script(c: &mut Client) -> Result<()> {
         }
         let words = crate::split(line).map_err(anyhow::Error::msg)?;
         let (m, p) = crate::parse_call(&words).map_err(anyhow::Error::msg)?;
-        let v = call(c, &m, p)?;
-        println!("{}", serde_json::to_string(&v)?);
+        match call(c, &m, p)? {
+            Ok(v) => writeln!(out, "{}", serde_json::to_string(&v)?)?,
+            Err(e) => return Ok(Err(e)),
+        }
     }
-    Ok(())
+    Ok(Ok(()))
 }

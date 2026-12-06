@@ -124,11 +124,32 @@ pub fn context(ini: Option<std::path::PathBuf>) -> (Context, theme::Fonts) {
     let mut flags = io.config_flags();
     flags.insert(ConfigFlags::DOCKING_ENABLE);
     io.set_config_flags(flags);
-    io.set_config_windows_move_from_title_bar_only(true);
-    // Off for players: the headless frames' gate (`Headless::id_conflicts`,
-    // `ui::controls::check_id_conflicts`) fails a duplicate ID instead.
-    io.set_config_debug_highlight_id_conflicts(false);
+    settle(&mut ctx);
     let fonts = theme::load_fonts(&mut ctx);
     theme::apply(ctx.style_mut());
     (ctx, fonts)
+}
+
+/// The Game window's own context (`h2-editor`'s `GameWin`,
+/// docs/apps/studio/game-view.md, "Pop out"), set up the studio's way but
+/// apart from the window's: no saved layout, the body font only
+/// ([`theme::load_body_font`]: the window's font ids belong to its own
+/// atlas) and the theme. `ctx` is the Game window's, made current.
+pub fn game_window_context(ctx: &mut Context) {
+    ctx.set_ini_filename(None::<std::path::PathBuf>)
+        .expect("no ini path");
+    settle(ctx);
+    theme::load_body_font(ctx);
+    theme::apply(ctx.style_mut());
+}
+
+/// What every Studio context shares: windows move by their title bars only
+/// (so dragging in a picture never drags the window), and no ID-conflict
+/// highlight for players: the headless frames' gate
+/// (`Headless::id_conflicts`, `ui::controls::check_id_conflicts`) fails a
+/// duplicate ID instead.
+fn settle(ctx: &mut Context) {
+    let io = ctx.io_mut();
+    io.set_config_windows_move_from_title_bar_only(true);
+    io.set_config_debug_highlight_id_conflicts(false);
 }

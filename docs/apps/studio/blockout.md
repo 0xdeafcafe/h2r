@@ -176,6 +176,10 @@ base: coagulation            # the disc map whose globals, shaders and objects t
 grid: 16
 terrain: {heights: terrain.png, origin: [-81.92, -81.92, 0], cell: 64, z: [0, 4096]}
 materials: {floor: starter/grass, wall: starter/rock, trim: starter/metal_trim}
+mood:
+  sun: {azimuth: 215, elevation: 50, color: [1.0, 0.85, 0.6], intensity: 1.0}
+  fill: {color: [0.45, 0.64, 1.0], intensity: 0.4}
+  sky: stage                 # or sky:<tag path> of a sky the base holds
 brushes:
   - {id: b12, kind: ramp, shape: ramp, size: [512, 256, 128], at: [-2.56, 4.0, 0], yaw: 90, group: red-base}
   - {id: b14, kind: platform, shape: block, size: [384, 256, 128], at: [2.56, 4.0, 0], faces: {floor: starter/metal}}
@@ -188,6 +192,7 @@ zones: []
 | Brush | a `forge_shapes::PieceDef`, a position, a yaw, a form, a group. The `pieces` list of `content/new-map/courtyard.yaml` is this list | 4 to 2,048 u an axis; convex; `add` or `cut` |
 | Terrain | a 16-bit greyscale PNG, one sample a cell corner, the value a height in units | cell 64 u; up to 257 x 257 samples (164 world units square) |
 | Materials | the level's defaults by role, and a brush's own by role; a name of the starter set or a `shad` key of the base | the slots are fixed at build |
+| Mood | the sun, the sky fill and the sky over the template's (below, "Mood") | optional; absent, the template's lights exactly |
 | Zone | a box and the doors that bound it | below, "Clusters and portals" |
 
 | Form | Is | Used |
@@ -195,6 +200,36 @@ zones: []
 | `structure` (default on a map of ours) | faces of the level's `sbsp` | floors, walls, anything permanent |
 | `piece` | a Forge block-out crate with a fixed body ([forge-blockout.md](../../extensions/forge/forge-blockout.md), "A definition as tags") | on a retail map, where the structure is not rebuilt; for a thing a Forge session should move later |
 | `clip` | collision only | invisible walls, the map's edge |
+
+### Mood
+
+`mood` (`blockout_build::mood`) sets a level's light over the template's
+`lights` block. Each part is optional and changes only what it names. A
+document with no `mood` writes no `mood` and lights exactly as the template
+does. The template's `flat` and `dark` greys never change.
+
+| Field | Is | Takes |
+|---|---|---|
+| `sun.azimuth` | degrees counter-clockwise from +x of the sun's side of the sky | finite, -360 to 360 |
+| `sun.elevation` | degrees above the horizon | over 0, up to 90 |
+| `sun.color` | linear RGB | each 0 to 1, not all 0 |
+| `sun.intensity` | the stage's `lights.sun.power` | over 0, up to 4 |
+| `fill.color` | linear RGB of the sky fill | each 0 to 1, not all 0 |
+| `fill.intensity` | the stage's `lights.fill` is `color * intensity` | 0 to 4 |
+| `sky` | `stage` (the stage's dome), or `sky:<tag path>`, a `sky ` tag of the base | the base must hold it |
+
+A value out of range is refused by its field (`mood.sun.elevation: 95
+degrees is not over 0 and up to 90`), and an unknown field by name.
+
+| Reader | Takes |
+|---|---|
+| The build | `starter_map::Template::lit_layout`: the ground's layout with the mood's sun and fill, so the lightmap and the stage's sky dome follow them. `Template::sky` names a base sky as a closure root, and `content_kit::stage::map::Over::sky` names it as the scenario's one sky in place of the dome |
+| Quick light | `viewport/blockout_textured.rs::quick_layout_lit` (below, "Lighting") |
+| The look | `look::preview` and the key's measured light ([concepts.md](concepts.md#lighting)): a look's Accept writes `mood.sun` and `mood.fill` |
+
+The build key covers the mood, so a changed mood builds again. A base's sky
+by key builds into the map, but no built map with one has been booted yet
+([concepts.md](concepts.md#not-verified)).
 
 ### From brushes to a structure
 
@@ -210,7 +245,7 @@ same bytes, as `forge-shapes` promises for a definition.
 | MOPP | `h1convert::convert::structure_mopp` | as the stage |
 | Clusters, portals | one cluster with no zones; else below | |
 | Lightmap | below, "Lighting" | |
-| Sky | the stage's dome, or the base's sky by key | |
+| Sky | the stage's dome, or the base's sky by key (`mood.sky`, above) | |
 | Pieces | `forge_build::blockout::install` for each `piece` brush, with a crate palette row | as File > New map |
 | Placements | a scenario-edit recipe through a `Session` (`starter_map::build::place`) | spawns, flags, items, vehicles. A brush's `at` is its lowest corner (`blockout_build::solid::Placement`): a floor plate at z -0.16, 0.16 thick, has its top at z 0, and a bench at z 0 stands on it. Every netgame equipment entry the recipe writes has its four game-type slots at 12, which matches every engine (`map::scenario_layout::game_types::ALL`), and an item's `respawn` (seconds) is the entry's respawn time; a crate or other object added past the base's entries is a copy of the base's first, keeping its tail and taking no scenario object name (`Session::add_unnamed_copy`) |
 | Bots' mesh | `forge_nav` over the built map | pieces are solids of it already |
@@ -255,12 +290,13 @@ so portals are never laid automatically over open ground.
 
 Draft is drawn the moment the document builds. Quick runs on a thread
 after each rebuild (`blockout_textured::make`): `light::bake` of the faces
-with the template's `lights` block into one lightmap page, and the World
+with the template's `lights` block, the document's `mood` over it, into
+one lightmap page, and the World
 swaps the Draft's faces for the textured scene lit by it (the Draft's edges
 stay). A failed bake leaves the faces sun-lit and says why in the report.
 
-The sun, the fill and the sky are the `lights` block of the stage's
-layout, edited in the level's bench. A baked page that is stale against
+The sun, the fill and the sky are the template's `lights` block with the
+document's `mood` over it (above, "Mood"). A baked page that is stale against
 the brushes is named in the global bar beside the reload count.
 
 ### Into the running game
@@ -572,7 +608,7 @@ not wait for it.
 
 ## The agent skill
 
-`.claude/skills/h2-blockout/SKILL.md`, in the shape of
+`.claude/skills/h2-blockout/SKILL.md` is written against the plan, draft and review methods that are built (it stops at the owner's Accept and uses `blockout.check` only once it is ready); the outline below is the fuller design, in the shape of
 `h2-studio-content`: front matter with `name` and a `description` that
 says when to use it, then steps with the commands.
 

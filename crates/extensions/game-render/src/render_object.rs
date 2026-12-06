@@ -229,6 +229,11 @@ fn ray_json(t: &engine::sim_lightmap::object::trace::Trace) -> serde_json::Value
             json!({
                 "queries": queries, "resolved": r.resolved, "sampler": r.sampler,
                 "light": colour(r.light), "albedo": colour(r.albedo),
+                "page": r.page.as_ref().map(|p| json!({
+                    "page": p.page, "palette": p.palette, "uv": p.uv, "result": p.result,
+                    "page_light": p.page_light, "bundle_light": p.bundle_light,
+                    "from": if p.bundle_light.is_some() { "bundle" } else { "retail_page" },
+                })),
             })
         })
         .collect();
@@ -241,6 +246,22 @@ fn ray_json(t: &engine::sim_lightmap::object::trace::Trace) -> serde_json::Value
 /// no level names today, is not told apart from the default arm.
 fn lighting_arm(f: &ObjectFacts) -> &'static str {
     if f.halo1_lighting { "halo1" } else { "default" }
+}
+
+/// Where the object's record takes its light from, as the setup's refresh
+/// picks it (`0x0003db00`; `frame_scene::LightClass`): the scene block
+/// (body `+4` bit 24), its root's record (an attachment, body `+0x14`), a
+/// light of the active structure (body `+0xd0`), else its own sample.
+fn light_source(f: &ObjectFacts) -> &'static str {
+    if f.body_flags & CINEMATIC_LIGHTING != 0 {
+        "scene_block"
+    } else if f.parent != u32::MAX {
+        "root_sample"
+    } else if f.structure_light != u16::MAX {
+        "structure_light"
+    } else {
+        "sample"
+    }
 }
 
 fn lighting_stage(
@@ -275,7 +296,13 @@ fn lighting_stage(
     let count = l.colour_count();
     let dark = |v: [f32; 3]| v.iter().all(|c| *c <= 0.0);
     let (ambient, primary, secondary) = (vec3(l, 0x10), vec3(l, 0x30), vec3(l, 0x48));
-    let source = if cinematic { "the scene block (cinematic lighting)" } else { "the object's own sample (the lightmap at the bound centre)" };
+    let light_source = light_source(f);
+    let source = match light_source {
+        "scene_block" => "the scene block (cinematic lighting)".to_owned(),
+        "root_sample" => format!("its root's record (attached to {:#010x})", f.parent),
+        "structure_light" => format!("the active structure's light {}", f.structure_light),
+        _ => "the object's own sample (the lightmap at the bound centre)".to_owned(),
+    };
     let arm = lighting_arm(f);
     let mut detail = format!(
         "lit from {source}: ambient {} primary {} secondary {}, {count} colour slot(s), implementation byte {:#04x}, {arm} arm",
@@ -287,12 +314,26 @@ fn lighting_stage(
     if dark(ambient) && dark(primary) && dark(secondary) && count == 0 {
         detail.push_str("; every light is zero, so the object draws black");
     }
+    let bundle_installed = engine::sim_lightmap::bundle::installed();
+    let bundle_answering = engine::sim_lightmap::bundle::state().is_some();
+    if let Some(page) = ray.and_then(|t| t.rays.iter().rev().find_map(|r| r.page.as_ref())) {
+        let from = match page.bundle_light {
+            Some(_) => "our bundle's light",
+            None if bundle_answering => "the retail page's light (the bundle has no such page)",
+            None => "the retail page's light",
+        };
+        detail.push_str(&format!("; its last sample read page {} at ({:.3}, {:.3}): {from}", page.page, page.uv[0], page.uv[1]));
+    }
     if let Some(view) = from {
         detail.push_str(&format!("; the lighting of its instance in {view} (the object draws as the first-person model)"));
     }
     let mut data = json!({
         "cinematic": cinematic,
         "source": if cinematic { "scene_block" } else { "sample" },
+        "light_source": light_source,
+        "structure_light": (f.structure_light != u16::MAX).then_some(f.structure_light),
+        "holds_sample": f.holds_sample,
+        "bundle": {"installed": bundle_installed, "answering": bundle_answering},
         "arm": arm,
         "instance_view": from,
         "sample_point": f.bound_centre, "origin": f.position,
@@ -766,6 +807,8 @@ mod tests {
             placement: -1,
             scene_lights: None,
             halo1_lighting: false,
+            structure_light: u16::MAX,
+            holds_sample: false,
         }
     }
 
@@ -884,6 +927,37 @@ mod tests {
         assert!(s.detail.contains("draws black"), "{}", s.detail);
         // No lighting on the instance is unknown, not a guess.
         assert_eq!(lighting_stage(&f, None, None, None).verdict, "unknown");
+    }
+
+    /// The lighting stage names where the record's light comes from (its
+    /// own sample, its root's, a structure light) and, for a sample, which
+    /// page it read and whether our bundle's light or the retail page's
+    /// stood there.
+    #[test]
+    fn the_lighting_stage_names_the_light_source_and_the_page_the_sample_read() {
+        use engine::sim_lightmap::object::trace::{PageRead, Ray, Trace};
+        let mut f = facts(3);
+        let l = lit(&[(0x10, 0.2)]);
+        assert_eq!(lighting_stage(&f, Some(&l), None, None).data["light_source"], json!("sample"));
+        f.structure_light = 4;
+        let s = lighting_stage(&f, Some(&l), None, None);
+        assert_eq!((s.data["light_source"].clone(), s.data["structure_light"].clone()), (json!("structure_light"), json!(4)));
+        assert!(s.detail.contains("the active structure's light 4"), "{}", s.detail);
+        f.parent = 0xe100_0007;
+        assert_eq!(lighting_stage(&f, Some(&l), None, None).data["light_source"], json!("root_sample"));
+
+        let f = facts(3);
+        let read = PageRead { page: 5, palette: 2, uv: [0.25, 0.5], result: 0, page_light: [0.8, 0.8, 0.7], bundle_light: None };
+        let mut t = Trace { sampled: true, ..Trace::default() };
+        t.rays.push(Ray { resolved: true, sampler: Some(0), page: Some(read.clone()), ..Ray::default() });
+        let s = lighting_stage(&f, Some(&l), Some(&t), None);
+        let page = &s.data["ray"]["rays"][0]["page"];
+        assert_eq!((page["page"].clone(), page["from"].clone()), (json!(5), json!("retail_page")));
+        assert!(s.detail.contains("read page 5"), "{}", s.detail);
+        t.rays[0].page = Some(PageRead { bundle_light: Some([0.1, 0.1, 0.1]), ..read });
+        let s = lighting_stage(&f, Some(&l), Some(&t), None);
+        assert_eq!(s.data["ray"]["rays"][0]["page"]["from"], json!("bundle"));
+        assert!(s.detail.contains("our bundle's light"), "{}", s.detail);
     }
 
     /// The parts stage names each part's shader and template and the

@@ -111,7 +111,9 @@ pub fn draw(ui: &Ui, app: &App, st: &mut ProblemsUi, actions: &mut Vec<Action>) 
             }
             return;
         }
-        // Severity, Source, Message (fitted, whole on hover), Where. Rows are 24 pt.
+        // Severity, Source, Message (fitted, whole on hover), Where. The
+        // list is data: the compact density, rows 24 pt.
+        let _dense = theme::density(ui, theme::Density::Compact);
         let flags = crate::theme::table_flags();
         let Some(_table) = ui.begin_table_with_flags("##problems-table", 4, flags) else {
             return;

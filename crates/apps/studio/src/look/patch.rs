@@ -1,9 +1,12 @@
 //! The look's typed patch over `blockout.yaml` (docs/apps/studio/concepts.md,
 //! "Flow 3", "Proposal" and "Hand edits").
 //!
-//! The first slice writes level `materials` only: the key concept sets the
-//! level's default per role (Decision 2). An address is `materials.<role>`
-//! or `brushes.<id>.faces.<role>`.
+//! A look writes the level's `materials` and its mood's `sun` and `fill`:
+//! the key concept sets the level's default per role and its light
+//! (Decision 2). An address is `materials.<role>`, `mood.sun`, `mood.fill`
+//! or `brushes.<id>.faces.<role>`. A mood address holds its whole value,
+//! carried in the receipt as its JSON text (`Sun::text`); [`with_mood`]
+//! plans it by the same table.
 //!
 //! | Address state | Without a receipt (first look) | With the last accepted receipt |
 //! |---|---|---|
@@ -20,7 +23,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use blockout_build::{Built, Document, Starter, material_name};
+use blockout_build::mood::{Fill, Sun};
+use blockout_build::{Built, Document, Mood, Starter, material_name};
 use serde_json::{Value, json};
 
 /// The address a face of `brush` taking its material by `role` reads now:
@@ -68,7 +72,22 @@ pub struct Conflict {
 
 impl Conflict {
     pub fn json(&self) -> Value {
-        json!({"address": self.address, "current": self.current, "wanted": self.wanted, "kind": self.kind, "why": self.why})
+        json!({
+            "address": self.address,
+            "current": self.current.as_deref().map(|v| shown(&self.address, v)),
+            "wanted": shown(&self.address, &self.wanted),
+            "kind": self.kind,
+            "why": self.why,
+        })
+    }
+}
+
+/// An address's value as a report shows it: a mood value as its object.
+pub fn shown(address: &str, value: &str) -> Value {
+    if address.starts_with("mood.") {
+        serde_json::from_str(value).unwrap_or_else(|_| json!(value))
+    } else {
+        json!(value)
     }
 }
 
@@ -117,7 +136,14 @@ impl Plan {
         Value::Array(
             self.changes
                 .iter()
-                .map(|c| json!({"op": "set", "address": c.address, "before": c.before, "after": c.after}))
+                .map(|c| {
+                    json!({
+                        "op": "set",
+                        "address": c.address,
+                        "before": c.before.as_deref().map(|v| shown(&c.address, v)),
+                        "after": shown(&c.address, &c.after),
+                    })
+                })
                 .collect(),
         )
     }
@@ -240,6 +266,54 @@ pub fn plan(
     }
     conflicts.sort_by(|a, b| a.address.cmp(&b.address));
     Ok(Plan { changes: survivors, conflicts, candidate, impacts: by.into_values().collect() })
+}
+
+/// Whether address `address` of `doc`, now at `current`, is kept against
+/// `receipt` (module docs' table).
+fn kept_at(address: &str, current: Option<&String>, receipt: Option<&Receipt>) -> Option<(&'static str, String)> {
+    match receipt.and_then(|r| r.get(address)) {
+        Some(recorded) if recorded.as_ref() == current => None,
+        Some(recorded) => Some((
+            "hand_edit",
+            format!(
+                "changed by hand since the last look: it wrote {}, it is {}",
+                recorded.as_deref().unwrap_or("nothing"),
+                current.map_or("nothing", String::as_str)
+            ),
+        )),
+        None => current.map(|c| ("authored", format!("set by hand ({c}) before any look wrote it: kept"))),
+    }
+}
+
+/// `plan` with the mood's `sun` and `fill` set to `sun` and `fill` where
+/// they are not kept: an authored or hand-edited mood value is a conflict
+/// and stays. The candidate is checked again (the mood's ranges).
+pub fn with_mood(mut plan: Plan, doc: &Document, sun: Option<&Sun>, fill: Option<&Fill>, receipt: Option<&Receipt>) -> Result<Plan, String> {
+    let now = doc.mood.clone().unwrap_or_default();
+    let wanted: [(&str, Option<String>, Option<String>); 2] = [
+        ("mood.sun", sun.map(Sun::text), now.sun.as_ref().map(Sun::text)),
+        ("mood.fill", fill.map(Fill::text), now.fill.as_ref().map(Fill::text)),
+    ];
+    let mut mood: Mood = plan.candidate.mood.clone().unwrap_or_default();
+    for (address, want, current) in wanted {
+        let Some(want) = want else { continue };
+        if current.as_deref() == Some(want.as_str()) {
+            continue;
+        }
+        if let Some((kind, why)) = kept_at(address, current.as_ref(), receipt) {
+            plan.conflicts.push(Conflict { address: address.to_owned(), current, wanted: want, kind, why });
+            continue;
+        }
+        match address {
+            "mood.sun" => mood.sun = sun.copied(),
+            _ => mood.fill = fill.copied(),
+        }
+        plan.changes.push(Change { address: address.to_owned(), before: current, after: want });
+    }
+    plan.candidate.mood = (!mood.is_empty()).then_some(mood);
+    plan.candidate.check().map_err(|e| format!("the candidate's mood: {e}"))?;
+    plan.conflicts.sort_by(|a, b| a.address.cmp(&b.address));
+    Ok(plan)
 }
 
 /// The receipt after `plan` is accepted: the last one with the patch's

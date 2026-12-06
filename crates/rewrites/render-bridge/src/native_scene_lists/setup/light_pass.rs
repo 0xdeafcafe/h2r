@@ -112,8 +112,18 @@ pub fn sample_roots(
     Ok(())
 }
 
+/// Where the light the render's samples read last changed
+/// (`engine::sim_lightmap::bundle::Epoch`): our bundle installed or
+/// removed, or the Lightmaps row moved between Retail and Rebaked.
+static EPOCH: Mutex<engine::sim_lightmap::bundle::Epoch> =
+    Mutex::new(engine::sim_lightmap::bundle::Epoch::new());
+
 /// The roots' samples (`0x0003dfe0` over each root's record), as
-/// [`sample_roots`] and [`sample_first_person`] make them.
+/// [`sample_roots`] and [`sample_first_person`] make them. A record
+/// sampled before the light its sample reads last changed is sampled
+/// again (`refresh::forget_before`): a still object keeps its sample, so
+/// otherwise it would keep the retail page's light under Rebaked, or the
+/// bundle's under Retail, until it moved.
 fn run_samples(
     g: &mut Guest,
     cpu: &CpuAbi,
@@ -128,6 +138,10 @@ fn run_samples(
         x87_control: cpu.x87.control,
     };
     let view = g.i32(VIEW_INDEX).map_err(|f| format!("{f:?}"))?;
+    let epoch = EPOCH
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .observe(lightmap::bundle::state(), frame);
     let store = if roots.is_empty() {
         None
     } else {
@@ -160,6 +174,12 @@ fn run_samples(
                 continue;
             }
         };
+        if let Some(epoch) = epoch
+            && let Err(e) = refresh::forget_before(&mut *g, record, epoch)
+        {
+            record_pass(frame, handle, LightPass::Stopped(stop_of(e)));
+            continue;
+        }
         let c = *cpu;
         let j = |g: &mut Guest, esp| object::collide(&c, g, esp);
         let mut r = object::Run::new(&mut *g, store, fpu, j);

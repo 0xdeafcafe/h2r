@@ -154,14 +154,22 @@ Rotate, Add placement and Overlays sit in its toolbar. More opens secondary tool
 **Run mission** or **Start round** starts the test from the scenario. The session
 menu in the global bar carries pause, resume and stop controls across tabs.
 
-The camera starts over the level's play space (`Session::play_bounds`): the
-structure's bounds, or, when backdrop geometry makes them over twice as wide as
-the trimmed, padded box of the placements (4 or more of them), that box with the
-structure's height inside it; with no structure, the placements'. **Frame all**
-still frames everything. It looks from yaw 45 degrees and 35 degrees down, so the longer side fills 80 percent of
-the picture (`App::frame_level_camera`, `camera::fit_bounds`). It fits again
-when the structure arrives after the placements and when the picture changes
-shape, until the camera is moved; **Frame map** (Home) fits it on demand. The
+The camera opens on the level's play space, framed tight
+(`Session::opening_bounds`, `Camera::frame_play`):
+
+| | Opening a level | **Frame all**, **Frame map** (Home) |
+|---|---|---|
+| Bounds | the structure's vertices less the 1 % at each end of each axis (sky and far backdrop); the trimmed, padded placements' box (4 or more) when that is over 1.5 times narrower, with the structure's height inside it | `Session::play_bounds`: the whole structure; the placements' box when it is over 2 times narrower |
+| No structure | the placements' | the placements' |
+| Angle | 30 degrees down, looking along the shorter side turned 15 degrees: the longer side runs across the picture | yaw 45 degrees, 35 degrees down |
+| Fill | the box's side corners to 1.25 of the half-width (past the edges), its height to 0.95 of the half-height, whichever first | its corners to 0.92 of the picture |
+| Code | `App::fit_level_camera` | `App::frame_level_camera`, `camera::fit_bounds` |
+
+Both are `Camera::fit_view`. The opening view fits again when the
+structure arrives after the placements and when the picture changes
+shape, until the camera is moved. Around the level the backdrop is the
+map's fog colour when it has fog ([editor-scenario.md](editor-scenario.md),
+"The map's sun and fog"). The
 picture runs flush to the pane's left, right and bottom edges under a 32 pt
 strip (8 pt in, 4 pt above and below its row).
 
@@ -191,32 +199,57 @@ Adding the link is one undo step. See
 
 ## Surfaces and controls
 
-Studio uses layered graphite surfaces and reserves the warm accent for
-the current tool, current tab, and primary run action. Green, amber, and
-red accompany text status labels.
+Studio uses warm dark surfaces (R > G > B in every neutral) and one warm
+accent for the current tool, current tab, focus and the primary action.
+Green, amber, red and blue always have a word beside them.
 
 | Surface, dark to light | `theme::` | rgb | Used for |
 |---|---|---|---|
-| Clear | `BG` | 17,17,20 | swapchain clear (`theme::clear_colour`), empty dock space |
-| Well | `INPUT` | 21,22,25 | text input, number field, search, checkbox box |
-| Chrome | `CHROME` | 24,24,28 | menu bar, bar, chain row, drawer row |
-| Pane | `PANEL` | 30,31,35 | every pane |
-| Popup | `POPUP` | 36,38,43 | popup, menu list, tooltip |
-| Raised | `RAISED`, `RAISED_HOVER`, `RAISED_PRESS` | 42,44,50 / 50,52,59 / 58,60,68 | secondary button, combo, field button |
+| Canvas | `BG` (`CHROME`, `BAR_BG`, `STATUS_BG` alias it) | 27,25,24 | swapchain clear (`theme::clear_colour`), empty dock space, menu bar, bar, chain row, drawer row, the gutter between panes |
+| Well | `INPUT` | 29,27,26 | text input, number field, search, checkbox box, preview, terminal, code; only inside a pane |
+| Pane | `PANEL` | 37,35,33 | every pane, a card on the canvas |
+| Popup | `POPUP` | 46,43,41 | popup, menu list, tooltip, toast, palette |
+| Raised | `RAISED`, `RAISED_HOVER`, `RAISED_PRESS` | 52,49,46 / 61,58,54 / 70,66,62 | secondary button, combo, field button, card on a pane |
 
-Lines are `RULE` (between panes, section lines) and `RULE_STRONG` (popup
-and box borders); inputs and buttons have a 1 pt `CONTROL_BORDER`
-(white at 7 %). Text is `TEXT`, `DIM` (labels, unselected tabs) or
-`FAINT` (placeholders, counts, units). Rows lift with white overlays:
-`HOVER` 4.5 %, `SELECT` 7 %, `PRESS` 9 %; a selected list row adds a 2 pt
-accent bar. `ACCENT_SOFT` fills an active tool only.
+Lines are `RULE` (section and table lines inside a pane) and
+`RULE_STRONG` (popup borders, scrollbar grab); wells have a 1 pt
+`CONTROL_BORDER`. Text is `TEXT`, `DIM` (labels, unselected tabs, icons
+at rest) or `FAINT` (placeholders, counts, units). Rows lift with opaque
+fills, pre-mixed because the renderer blends in linear light: `HOVER`,
+`PRESS`, `SELECT` (the accent at 10 %) and `SELECT_HOVER`, so hover and
+selection never stack; a selected list row adds a 2 pt accent bar.
+
+`ACCENT_SOFT` fills an active tool. States are `OK`, `WARN`, `ERROR` and
+`INFO`, each with a `*_SOFT` fill for banners and chips; red is only for
+something that failed or will destroy work. `MODAL_DIM` dims behind a
+modal, `SCRIM` sits under text on the viewport and `SHADOW` colours a
+floating thing's shadow. The test `palette_contrast` holds the contrast
+ratios on `PANEL` and `POPUP`, and `ui_colours_come_from_the_theme` keeps
+colour literals in `theme.rs`.
 
 | Size | Value |
 |---|---|
-| Type | Inter 13 body and SemiBold 13, captions 11, titles 16; JetBrains Mono 12 for code and the terminal |
-| Controls and rows | 24 high (`CONTROL_H`, `ROW_H`); form rows 28 apart; bar and strips 32 (`BAR`, `STRIP_H`) |
-| Radius | controls 5, check box 4, tab 4, popup 8, pill 11, panes and children 0 |
-| Spacing | item [8, 4], window [12, 10], popup [6, 6], tooltip [8, 6], cells [6, 3] |
+| Type | Inter: caption 12, body 13, body strong Medium 13 (the primary button, the selected tab and row, form section labels, card titles), head SemiBold 13, title SemiBold 16, hero SemiBold 22 (one per screen); JetBrains Mono 12 for code, 13 for the terminal. Wrapped text goes through `theme::paragraph` at a pitch of 1.45 times its size (19 for 13 pt, 17 for 12 pt) |
+| Icons | Lucide outline (`assets/fonts/lucide-subset.ttf`), merged into Inter at 13 for text; `Fonts.icons` through `theme::icon_size` at 16 (icon buttons, toasts), 20 (Home's cards), 22 (an empty state's tile); one glyph per meaning in `theme::icon` |
+| Controls and rows | 28 high comfortable, 24 compact (`theme::control_h`, `theme::row_h`); form rows 36 or 28 apart; bar and chain row 40 (`BAR`), viewport strip and bench head rows 36 (`STRIP_H`), drawer row 36 (`DRAWER_ROW`), their ends padded 16 |
+| Radius | controls, tab hover and the segmented thumb 7, check box 5, child wells 8, segmented track 9, popup 10, menu rows 6, scrollbar 5, slider grab 6, pill half its height, panes 0 |
+| Spacing, comfortable | item [8, 6], inner [8, 6], window [16, 14], indent 18, section gap 20; button pad x 14 / 12 / 10 (primary, secondary, ghost) |
+| Spacing, compact | item [8, 4], inner [6, 4], window [12, 10], indent 16, section gap 12; button pad x 12 / 10 / 8 |
+| Other spacing | popup [6, 6], cells [6, 3] (every table is compact) |
+
+Two densities, chosen by the surface and never by a setting.
+`theme::density(ui, Density::Compact)` returns a guard that pushes the
+compact spacing and makes `control_h`, `row_h` and the primitives follow
+it. The field sheet (the Fields, Bytes, Live and Patches lenses and the
+placement inspector), the Library's tag tree and results, tables and the
+Problems list are compact; bars, panels, popups, dialogs and settings are
+comfortable.
+
+Wells (inputs, combos, number fields, the checkbox box) have a 1 pt
+`CONTROL_BORDER`; buttons of every kind and field buttons have none. A
+focused well's border turns accent, with a 3 pt ring (`FOCUS_RING`, the
+accent at 18 %) outside it; keyboard focus on a button draws the ring
+only.
 
 The terminal font is JetBrains Mono, which draws box drawing, blocks,
 arrows and geometric shapes, with the Symbols Nerd Font cut merged in for
@@ -227,9 +260,9 @@ strokes (`theme::chevron`), never filled triangles or `>` and `v` text.
 
 | Primitive | Look |
 |---|---|
-| `button` | `Primary` accent fill, `Secondary` raised and bordered, `Ghost` no fill until hovered, `Danger` a ghost in red |
-| `icon_button` | 24 by 24, dim glyph; the soft accent fill when on |
-| `combo`, `field_button` | raised and bordered, text left at 8, a chevron at the right edge less 12; no arrow square. A combo's name is its preview (`All types`) |
+| `button` | `Primary` accent fill, `Secondary` raised, `Ghost` no fill until hovered, `Danger` a ghost in red; no border |
+| `icon_button` | `control_h` square, dim glyph; the soft accent fill when on |
+| `combo`, `field_button` | raised (a combo also bordered), text left at 8, a chevron at the right edge less 12; no arrow square. A combo's name is its preview (`All types`) |
 | `checkbox` | a 16 pt box, the accent with a stroked check when on, the label 8 after |
 | `search` | the well with the search glyph, a ghost × while it has text |
 | `number_f32`, `number_i64`, `number_hex`, `number_row_f32` | the well, the value left at 8; drag to change, Ctrl+click to type; a vector's fields carry X/Y/Z/W stripes |

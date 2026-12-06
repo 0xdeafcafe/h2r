@@ -35,6 +35,29 @@ pub struct Ray {
     /// packed `0x00RRGGBB`), read after the sampler.
     pub light: Option<u32>,
     pub albedo: Option<u32>,
+    /// The structure sampler's lightmap read (`0x000d2f90`), when the hit
+    /// was on the structure and lit by a page.
+    pub page: Option<PageRead>,
+}
+
+/// The structure sampler's page read: which page, palette and lightmap
+/// coordinates it read, the retail page's light there, and the bundle's
+/// answer that replaced it under the Lightmaps row's Rebaked
+/// ([`crate::sim_lightmap::bundle`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PageRead {
+    /// The page and palette from the cluster's or instance's render info.
+    pub page: i32,
+    pub palette: i32,
+    /// The lightmap coordinates under the hit.
+    pub uv: [f32; 2],
+    /// `0x000d2f90`'s EDI: 0 or 3 a texel, 1 no lightmap or page.
+    pub result: u32,
+    /// The retail page's light colour (0 to 1 a channel) before the bundle.
+    pub page_light: [f32; 3],
+    /// The bundle's light where it answered; `None` where the retail
+    /// page's light stands.
+    pub bundle_light: Option<[f32; 3]>,
 }
 
 /// One collision query and, for a structure hit, `0x0014ac60`'s walk.

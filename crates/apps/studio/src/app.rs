@@ -17,6 +17,7 @@ pub mod commands;
 pub mod disc;
 pub mod disc_search;
 pub mod disc_values;
+pub mod game_window;
 mod favourites;
 pub(crate) mod new_map;
 pub mod history;
@@ -819,6 +820,9 @@ pub struct App {
     /// Pairing with a running game: what the agent API asks of it and what
     /// it publishes back (`crate::play::pair`).
     pub pairing: crate::play::pair::Bridge,
+    /// Where the Game panel's picture shows: docked or in its own window
+    /// (`game_window`, docs/apps/studio/game-view.md, "Pop out").
+    pub game_window: game_window::GameWindow,
     /// The tag editor's document over the open map.
     pub tags: TagDoc,
     pub disc: disc::DiscState,
@@ -999,6 +1003,7 @@ impl App {
             map_text: map_text::MapText::default(),
             cinematics: CinematicsTool::default(),
             pairing: Default::default(),
+            game_window: Default::default(),
             tags: TagDoc::default(),
             disc: Default::default(),
             disc_index: Default::default(),
