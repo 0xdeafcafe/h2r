@@ -17,6 +17,7 @@ mod bitmaps_tests;
 mod tool_options_tests;
 mod blockout_doc_tests;
 mod blockout_edit_tests;
+mod plan_tests;
 mod blockout_tests;
 mod game_tests;
 mod live_start_tests;
@@ -1756,6 +1757,15 @@ fn every_method_in_methods_has_a_test() {
                         | m::BLOCKOUT_GROUP
                         | m::BLOCKOUT_MOVE
                 ) && matches!(e.code, code::REFUSED | code::NO_DOCUMENT) => {}
+            // A plan needs a package with a block-out document, and Accept
+            // and Discard a proposal (`plan_tests` runs them).
+            (None, Err(e))
+                if matches!(
+                    d.name,
+                    m::PLAN_GET | m::PLAN_SET | m::PLAN_CHECK | m::PLAN_GENERATE | m::PLAN_RESULT
+                ) && e.code == code::NO_DOCUMENT => {}
+            (None, Err(e))
+                if matches!(d.name, m::PLAN_ACCEPT | m::PLAN_DISCARD) && e.code == code::INVALID_PARAMS => {}
             (None, Err(e)) => panic!("{} {params}: {e}", d.name),
             (None, Ok(v)) => {
                 assert!(

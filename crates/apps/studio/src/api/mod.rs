@@ -35,6 +35,7 @@ mod card;
 pub(crate) mod blockout;
 mod blockout_doc;
 mod blockout_edit;
+mod plan;
 pub(crate) mod checks;
 mod problems;
 mod projects;

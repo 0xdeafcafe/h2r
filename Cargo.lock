@@ -6899,6 +6899,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
+name = "plan-gen"
+version = "0.1.0"
+dependencies = [
+ "blockout-build",
+ "forge-shapes",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "png"
 version = "0.18.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9112,6 +9124,7 @@ dependencies = [
  "mem-watch",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
+ "plan-gen",
  "png",
  "pollster",
  "portable-pty",

@@ -240,6 +240,9 @@ pub fn register(api: &mut Api) {
     // blockout.mode, .add, .set and .remove: the brushes edited as block-out
     // mode edits them, one undo step an edit, the Draft preview rebuilt.
     api.register(Box::new(super::blockout_edit::BlockoutEdit));
+    // plan.*: the block-out's plan, proposals generated from it, and Accept
+    // as one undo step of the block-out.
+    api.register(Box::new(super::plan::Plans));
     // anim.*: a jmad's animations listed and one posed on the model that
     // uses it (app::anim), the Animation window's own path.
     api.register(Box::new(super::anim::Anim::default()));

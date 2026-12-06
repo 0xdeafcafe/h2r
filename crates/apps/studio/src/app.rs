@@ -37,6 +37,7 @@ pub mod map_text;
 pub mod blockout;
 pub mod blockout_bench;
 pub mod blockout_live;
+pub mod blockout_plan;
 pub mod blockout_tools;
 pub mod bsp_areas;
 pub mod inspect;
@@ -835,6 +836,8 @@ pub struct App {
     pub inspect_cache: inspect::Cache,
     /// The World's block-out mode: the level's brushes (`app::blockout`).
     pub blockout: blockout::Blockout,
+    /// The block-out's plan and the proposals generated from it (`app::blockout_plan`).
+    pub plan: blockout_plan::Plans,
     /// The Textures tool: the open map's bitmaps and their edits.
     pub textures: textures::Textures,
     /// The Pixels bench's document (`app::pixels`).
@@ -988,6 +991,7 @@ impl App {
             areas: Default::default(),
             inspect_cache: Default::default(),
             blockout: Default::default(),
+            plan: Default::default(),
             textures: Default::default(),
             pixels: Default::default(),
             imagegen: Default::default(),

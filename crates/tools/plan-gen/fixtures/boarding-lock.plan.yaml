@@ -1,0 +1,55 @@
+map: boarding-lock
+origin: [-10, -6.5]
+size: [20, 13]
+symmetry: none
+note: A cargo crossing with staggered cover, a low service way, and a raised overlook.
+regions:
+  - id: cargo-west
+    tip: cover
+    outline: [[-4.6, -1.6], [-2.4, -1.6], [-2.4, -0.6], [-4.6, -0.6]]
+    height: 0.9
+    brush: cargo-cover-a
+    faces: {wall: starter/human_metal}
+    note: The west crate hides the approach from the east.
+  - id: cargo-east
+    tip: cover
+    outline: [[3.0, 0.6], [5.2, 0.6], [5.2, 1.6], [3.0, 1.6]]
+    height: 0.9
+    brush: cargo-cover-b
+    faces: {wall: starter/covenant_metal}
+    note: Move the east crate 0.6 units east to open the crossing.
+  - id: south-overlook
+    tip: high-ground
+    outline: [[-2.5, -5.8], [2.5, -5.8], [2.5, -3.8], [-2.5, -3.8]]
+    height: 1.25
+    brush: overlook
+    group: overlook
+    note: Preserve a clear view over the cargo lane.
+paths:
+  - id: west-approach
+    tip: footpath
+    points: [[-6.5, -4.8], [-2.5, -4.8]]
+    width: 2
+    height: 1.25
+    brush: west-ramp
+    group: overlook
+    note: Low end west, high end meets the overlook.
+  - id: east-approach
+    tip: footpath
+    points: [[6.5, -4.8], [2.5, -4.8]]
+    width: 2
+    height: 1.25
+    brush: east-ramp
+    group: overlook
+    note: Low end east, high end meets the overlook.
+  - id: service-way
+    tip: tunnel
+    points: [[-3.5, 4.9], [3.5, 4.9]]
+    width: 2.3
+    clearance: 0.64
+    note: Keep the original roof and wall for this study. Verify crouch clearance later.
+points:
+  - id: boarding-beat
+    tip: story-beat
+    at: [7.75, 0.1]
+    note: A warning from the far hatch. Keep it as a writing note.
