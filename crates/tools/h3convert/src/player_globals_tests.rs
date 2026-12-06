@@ -34,9 +34,8 @@ fn the_retail_fields_carry_the_numbers_of_the_same_meaning() {
     let Some(Val::Block(f)) = r.at("block_140") else { panic!("falling damage") };
     assert_eq!(f[0].at("harmful_falling_distance"), Some(&Val::floats(&[6.0, 10.0])));
     assert_eq!(float_at(&f[0], "maximum_falling_distance"), 14.0);
-    let Some(Val::Bytes(b)) = f[0].at("@0x4c") else { panic!("fall speeds") };
-    let at = |k: usize| f32::from_le_bytes(b[FALL_SPEEDS + 4 * k..FALL_SPEEDS + 4 * k + 4].try_into().unwrap());
-    assert_eq!((at(0), at(1), at(2)), (9.479, 6.205, 8.011), "maximum, harmful low, harmful high");
+    assert_eq!(float_at(&f[0], "maximum_falling_velocity"), 9.479);
+    assert_eq!(f[0].at("harmful_falling_velocity"), Some(&Val::floats(&[6.205, 8.011])));
     let Some(Val::Block(t)) = r.at("block_d0") else { panic!("damage table") };
     let Some(Val::Block(g)) = t[0].at("block_0") else { panic!("damage groups") };
     assert!(matches!(g[0].at("string_0"), Some(Val::String(defs::Str::Text(n))) if n == "name65"));

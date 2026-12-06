@@ -12,7 +12,7 @@
 //! |---|---|---|
 //! | `player_control`: `seconds_to_start`, `seconds_to_full_speed`, `decay_rate`, `full_speed_multiplier` | `player_control` (`+0xf0`) | the retail fields of the same names |
 //! | `falling_damage`: harmful distance, maximum distance | `+0x140`: `harmful_falling_distance`, `maximum_falling_distance` | retail |
-//! | `falling_damage`: maximum velocity, damage velocity bounds | `+0x140` `+0x5c` (maximum, harmful low, harmful high) | retail, the floats of `@0x4c` |
+//! | `falling_damage`: maximum velocity, damage velocity bounds | `+0x140` `+0x5c` (maximum, harmful low, harmful high) | `maximum_falling_velocity`, `harmful_falling_velocity` |
 //! | `damage_table`: damage groups and their armour modifiers | `block_d0` (`+0xd0`) | retail: the table, group name, armour name and multiplier |
 //! | `player_information` | none | the `h3` extension (`h3_walking_speed` to `h3_maximum_stun_time`) |
 //! | `falling_damage`: the six damage effects | none | the extension (`h3_falling_damage` to `h3_distance_damage`), the `jpt!` converted as an item's |
@@ -30,9 +30,6 @@ use tags::repo::TagKey;
 use crate::objects::{Object, Out, h3_key};
 use crate::{Result, arsenal, invalid};
 
-/// The offset of the three fall speeds in the `+0x140` block's `@0x4c`
-/// bytes: `+0x5c`, `0x10` into the unnamed `0x1c` bytes at `+0x4c`.
-pub const FALL_SPEEDS: usize = 0x10;
 
 /// The six damage effects of Halo 3's falling damage, in the order the
 /// extension names them: (Halo 2 extension field, Halo 3 field).
@@ -77,11 +74,8 @@ pub fn sheet_record(
     let mut e = defs::default_record(d.child("block_140").expect("matg falling damage"));
     set(&mut e, "harmful_falling_distance", Val::floats(&[f.harmful_falling_distance.0, f.harmful_falling_distance.1]))?;
     set(&mut e, "maximum_falling_distance", Val::Float(f.maximum_falling_distance))?;
-    let mut speeds = vec![0u8; 0x1c];
-    for (k, v) in [f.maximum_falling_velocity, f.damage_velocity_bounds.0, f.damage_velocity_bounds.1].into_iter().enumerate() {
-        speeds[FALL_SPEEDS + 4 * k..FALL_SPEEDS + 4 * k + 4].copy_from_slice(&v.to_le_bytes());
-    }
-    set(&mut e, "@0x4c", Val::Bytes(speeds))?;
+    set(&mut e, "maximum_falling_velocity", Val::Float(f.maximum_falling_velocity))?;
+    set(&mut e, "harmful_falling_velocity", Val::floats(&[f.damage_velocity_bounds.0, f.damage_velocity_bounds.1]))?;
     set(&mut r, "block_140", Val::Block(vec![e]))?;
 
     let td = d.child("block_d0").expect("matg damage table");
