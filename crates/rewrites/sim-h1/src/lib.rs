@@ -17,6 +17,7 @@
 
 pub mod biped;
 pub mod lookup;
+pub mod physics;
 pub mod state;
 pub mod store;
 pub mod vehicle;
