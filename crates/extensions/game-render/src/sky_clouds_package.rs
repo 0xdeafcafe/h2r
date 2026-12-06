@@ -184,7 +184,12 @@ pub struct LevelLink {
 impl LevelLink {
     /// The links for the loaded map `map` (the cache header's name).
     pub fn of(map: &str) -> Self {
+        // The boot's data root comes with `gpu` (`game_core::native_map`);
+        // without it there is no level store to link to.
+        #[cfg(feature = "gpu")]
         let data_root = game_core::native_map::data_root();
+        #[cfg(not(feature = "gpu"))]
+        let data_root: Option<std::path::PathBuf> = None;
         let built_for = game_core::sandbox::loaded(map).map(|b| b.sandbox);
         let file = data_root
             .as_deref()
@@ -241,7 +246,10 @@ pub fn ensure(map: &str, generation: u64) {
             return;
         }
     }
+    #[cfg(feature = "gpu")]
     let package = game_core::native_map::checkout_path(DIR);
+    #[cfg(not(feature = "gpu"))]
+    let package = std::path::PathBuf::from(DIR);
     let level = LevelLink::of(map);
     let loaded = install(&package, map, level.file.as_deref());
     *INSTALLED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Installed {
