@@ -34,7 +34,11 @@ h2 h1 cards copies it to workspace::card::destinations(<data>, stem, kind)
    with `--socket`.
 2. `card.list` reads the game's set (`app::assets::read_set`), its `card`
    items (`workspace::card::cards_of`), and for each card whether the store
-   has the Halo 1 level and its kind.
+   has the Halo 1 level and its kind (`workspace::card::store_kind`). An
+   entry the store has that does not read here (an `h2-editor` built
+   before the import's store format, a missing Halo 2 base manifest) is
+   answered in `store_error`, and `h2 h1 cards` stops naming it rather than
+   calling the level missing.
 3. `card.render` builds the level as the game builds it on load
    (`level_sandbox::build_file` under the level's native sandbox), opens it
    as Studio's source, turns on the Art preset, sets the card's lighting

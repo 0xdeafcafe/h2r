@@ -173,3 +173,23 @@ fn a_cards_level_is_read_as_halo1s() {
     assert_eq!(crate::card::halo1_level("halo1/beavercreek"), "halo1/beavercreek");
     assert_eq!(crate::card::halo1_level("halo3/guardian"), "halo3/guardian");
 }
+
+/// A level the store has an entry for that does not read is not "not in
+/// the store": the reason is named. Gephyrophobia's entry (`source =
+/// "pc"`) read as missing in a Studio built before the Halo PC source kind.
+#[test]
+fn a_store_entry_that_does_not_read_is_named_not_missing() {
+    let d = std::env::temp_dir().join(format!("workspace-card-kind-{}", std::process::id()));
+    let levels = d.join("halo1").join("levels");
+    std::fs::create_dir_all(&levels).unwrap();
+    assert_eq!(crate::card::store_kind(&d, "gephyrophobia"), Ok(None));
+    std::fs::write(
+        levels.join("gephyrophobia.toml"),
+        "stem = \"gephyrophobia\"\nkind = \"multiplayer\"\nsource = \"nosuch\"\nsandbox = \"halo1\"\n\
+         scenario = 'scnr:halo1\\levels\\test\\gephyrophobia\\gephyrophobia'\n",
+    )
+    .unwrap();
+    let e = crate::card::store_kind(&d, "gephyrophobia").unwrap_err();
+    assert!(e.contains("bad source"), "{e}");
+    let _ = std::fs::remove_dir_all(&d);
+}

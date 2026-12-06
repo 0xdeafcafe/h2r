@@ -48,17 +48,6 @@ fn store_of(app: &App, p: &P) -> Result<PathBuf, agent_proto::RpcError> {
     Ok(p.opt_str("store")?.map_or_else(|| app.tags_root(), PathBuf::from))
 }
 
-/// The level's kind in the store: `None` when the store has no Halo 1
-/// level of that stem.
-fn kind_in(store: &std::path::Path, level: &str) -> Option<LevelKind> {
-    let l = workspace::level_sandbox::level_ref(store, &workspace::card::halo1_level(level)).ok()?;
-    l.halo1.as_ref()?;
-    Some(match l.cache_type {
-        map::CacheType::Campaign => LevelKind::Campaign,
-        _ => LevelKind::Multiplayer,
-    })
-}
-
 /// `card.list`: every card of the game's set, whether the store has its
 /// level, and where `h2 h1 cards` writes its picture.
 pub fn list(app: &mut App, p: &P) -> Reply {
@@ -70,14 +59,21 @@ pub fn list(app: &mut App, p: &P) -> Reply {
     let rows: Vec<Value> = cards
         .iter()
         .map(|c| {
-            let kind = kind_in(&store, &c.level);
-            json!({
+            let (kind, store_error) = match card::store_kind(&store, &c.level) {
+                Ok(k) => (k, None),
+                Err(e) => (None, Some(e)),
+            };
+            let mut row = json!({
                 "level": c.level,
                 "kind": kind_name(kind),
                 "in_store": kind.is_some(),
                 "destinations": kind.map(|k| card::destinations(&data, &c.level, k)).unwrap_or_default(),
                 "camera": camera_json(c),
-            })
+            });
+            if let Some(e) = store_error {
+                row["store_error"] = json!(e);
+            }
+            row
         })
         .collect();
     Ok(json!({ "store": store, "cards": rows, "problems": problems }))
