@@ -96,7 +96,7 @@ Halo 3's global materials come across as themselves. The import reads every mate
 
 | Step | Rule |
 |---|---|
-| Halo 3 name | the render method's `global_material_name`; a terrain's four told apart by the collision material's `global_material_index` (one of `global_material_index_0..3`); none or empty is `default_material`. An object's collision material names it through the model's material table (`hlmt +0x7c`, `characters::hlmt_materials`, `objects::by_table`); a vehicle's friction point and a projectile's material response by name |
+| Halo 3 name | the render method's `global_material_name` (`rmsh`, `rmfl`, `rmcs`, `rmhg`); a terrain's four told apart by the collision material's `global_material_index` (one of `global_material_index_0..3`); none or empty is `default_material`. An object's collision material names it through the model's material table (`hlmt +0x7c`, `characters::hlmt_materials`, `objects::by_table`); a vehicle's friction point and a projectile's material response by name |
 | Index | `materials::index` over `materials::globals` (Halo 2's names, then Halo 3's): Halo 3's own element first, so a name both games have (`hard_metal_thin`) is Halo 3's; a name Halo 3's globals lack (`metal`, `collision`) takes its `materials::TABLE` alias, Halo 2's element |
 | Written | `sbsp+0x0c` collision materials `+0x08`, `hlmt +0x58` materials `+0x10`, vehicle friction points, projectile material responses: `i16` |
 | Unmatched | one error from `to_store` naming all; never index 0 |

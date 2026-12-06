@@ -12,15 +12,15 @@ fn fourcc(s: &str) -> FourCc {
 /// The groups slices 2 and 9 define, the camera's exposure, and slice 13's
 /// HUD, weapons, equipment, projectiles, damage effects, animation graphs,
 /// vehicles and effects, the water material, Valhalla's foliage materials
-/// and decal systems, and the globals' materials.
-const GROUPS: [&str; 37] = [
+/// and decal systems, the custom shaders (`rmcs`) and the globals' materials.
+const GROUPS: [&str; 38] = [
     "bitm", "sbsp", "sLdT", "scnr", "mode", "rmsh", "rmtr", "rmd ", "rmhg", "rmw ", "rmt2", "rmdf", "rmop", "pixl", "vtsh", "skya",
     "coll", "phmo", "scen", "lsnd", "snd!", "ugh!", "snde", "cfxs", "chdt", "chgd", "weap", "eqip", "proj", "jpt!", "jmad",
-    "vehi", "ssce", "rmfl", "decs", "effe", "matg",
+    "vehi", "ssce", "rmfl", "rmcs", "decs", "effe", "matg",
 ];
 
 /// Groups Guardian has no tag of.
-const NOT_ON_GUARDIAN: [&str; 3] = ["rmfl", "rmw ", "ssce"];
+const NOT_ON_GUARDIAN: [&str; 4] = ["rmfl", "rmw ", "ssce", "rmcs"];
 
 struct Mem {
     base: u32,
@@ -329,6 +329,34 @@ fn disc_riverworld_foliage_reads_and_writes_back_to_its_bytes() {
             assert!(want == seg.bytes, "{name}: segment at {:#x}+{:#x}", seg.addr, seg.bytes.len());
         }
     }
+}
+
+/// Every multiplayer map's custom shaders (`rmcs`, which structure
+/// collision materials name) read through the `rmcs` definition, write back
+/// to their bytes and carry a global material name.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_multiplayer_custom_shaders_read_and_write_back_to_their_bytes() {
+    let maps = ["chill", "construct", "cyberdyne", "deadlock", "guardian", "isolation", "riverworld", "salvation", "shrine", "snowbound", "zanzibar"];
+    let mut count = 0usize;
+    for map in maps {
+        let Some(img) = image() else { return };
+        let mut m = disc::open_map(img, &format!("maps/{map}.map")).unwrap();
+        for id in m.tags_of_group(fourcc("rmcs")) {
+            let name = format!("{map}: {}", m.tag_name(id).unwrap_or("?"));
+            let tag = m.read_typed(id).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let root_len = tag.def.root.size as usize;
+            assert_eq!(tag.root_bytes().unwrap(), m.read_tag_addr(tag.addr, root_len).unwrap(), "{name}: root");
+            for seg in tag.segments().unwrap() {
+                let want = m.read_tag_addr(seg.addr, seg.bytes.len()).unwrap();
+                assert!(want == seg.bytes, "{name}: segment at {:#x}+{:#x}", seg.addr, seg.bytes.len());
+            }
+            assert!(tag.root.int("global_material_name").is_some(), "{name}");
+            count += 1;
+        }
+    }
+    eprintln!("{count} custom shaders");
+    assert!(count > 0, "no multiplayer map has a custom shader");
 }
 
 #[test]

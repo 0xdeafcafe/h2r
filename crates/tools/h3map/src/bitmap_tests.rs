@@ -529,8 +529,11 @@ fn a_smaller_interleaved_cube_sits_beside_the_lead_s_level_1() {
         let mut req = vec![0xcd; 12 * 0x4000];
         let mut opt = vec![0xcd; 6 * 0x4000];
         let lead_faces = if optional {
+            // The optional data holds the base level alone: its six faces.
             tile_cube(&mut req, &lead, 1, 0, 0);
-            tile_cube(&mut opt, &lead, 0, 0, 20)
+            let mut base = lead.clone();
+            base.mip_count = 0;
+            tile_cube(&mut opt, &base, 0, 0, 20)
         } else {
             tile_cube(&mut req, &lead, 0, 0, 20)
         };
