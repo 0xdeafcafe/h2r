@@ -292,6 +292,12 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
         u[96..99].copy_from_slice(&e.center_tint);
         u[99] = 1.0;
     }
+    // A scenario decal (`standard.wgsl`'s `decal`): x 1, y and z the fade
+    // range (docs/tools/h3/decals.md, "Drawing").
+    if shader.family == Family::Decal {
+        let [start, end] = shader.fade.unwrap_or([f32::MAX, f32::MAX]);
+        u[112..116].copy_from_slice(&[1.0, start, end, 0.0]);
+    }
     u
 }
 
@@ -420,7 +426,7 @@ pub(crate) fn batch_group(
 }
 
 /// The floats of the per-batch uniform block.
-pub const BATCH_FLOATS: usize = 112;
+pub const BATCH_FLOATS: usize = 116;
 
 /// The batch group's binding of the SH layers' array texture
 /// ([`sh_texture`]), after the four layers' maps and the blend map.
@@ -495,7 +501,7 @@ impl Layouts {
 /// evaluator, then the family's body.
 pub fn source(family: Family) -> String {
     let body = match family {
-        Family::Standard | Family::Terrain | Family::Halogram => super::STANDARD,
+        Family::Standard | Family::Terrain | Family::Halogram | Family::Decal => super::STANDARD,
     };
     format!("{}\n{}\n{}\n{body}", crate::h1::COMMON, crate::h1::VIEW, shaders::psh::LIGHTMAP_WGSL)
 }

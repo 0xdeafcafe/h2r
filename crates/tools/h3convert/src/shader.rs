@@ -456,6 +456,15 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                 shader.layers.pop();
             }
         }
+        // A decal (`rmd `, `shaders\decal`): `diffuse_only`'s base map,
+        // `bump_mapping=standard`'s bump map, no detail map
+        // (docs/tools/h3/materials.md, "The decal family"). The fade is
+        // the `decs`'s, set by [`crate::decals`].
+        Family::Decal => {
+            let bump = picks.iter().any(|(c, o)| c == "bump_mapping" && o != "leave");
+            let l = layer(["base_map", "", "bump_map"], bump, None, &mut bitmaps);
+            shader.layers.push(l);
+        }
     }
     Stored { shader, bitmaps }
 }
@@ -478,7 +487,13 @@ fn sid<R: Read + Seek>(m: &H3Map<R>, id: i64) -> String {
 pub fn read<R: Read + Seek>(m: &mut H3Map<R>, id: TagId) -> Result<RenderMethod> {
     let group = m.tag_group(id)?;
     let tag = m.read_typed(id)?;
-    let root = &tag.root;
+    read_method(m, group, &tag.root)
+}
+
+/// Reads the render method whose fields (`definition`, `options`,
+/// `postprocess`) are `root`'s: a render method tag's root, or a `decs`
+/// `decal_system` element, which holds one inline ([`crate::decals`]).
+pub fn read_method<R: Read + Seek>(m: &mut H3Map<R>, group: FourCc, root: &h3map::tag::Struct) -> Result<RenderMethod> {
     let def = root
         .tag_ref("definition")
         .filter(|r| !r.datum.is_none())

@@ -60,6 +60,9 @@ struct Batch {
     // Layer 3's base, detail and bump transforms (a terrain's
     // `material_3`).
     xforms_3: array<vec4<f32>, 3>,
+    // A scenario decal (`h3::world::batch_uniform`): x 1, y and z the
+    // `decs` fade range's start and end (docs/tools/h3/decals.md).
+    decal: vec4<f32>,
 };
 
 // The eye's block after the view block (`h3::world::eye_of`): the camera
@@ -96,6 +99,12 @@ const H3_ALPHA_REFERENCE: f32 = 0.5;
 // feedback's (`h3::exposure`): x g_exposure.x, y g_alt_exposure.x.
 @group(0) @binding(2) var<uniform> h3_camera: vec4<f32>;
 @group(1) @binding(16) var clamped: sampler;
+
+// A decal's depth stands this many W-buffer units, plus this many times
+// the pixel's depth slope, in front of the surface it was projected onto,
+// as a polygon offset (docs/tools/h3/decals.md, "Drawing").
+const H3_DECAL_OFFSET: f32 = 16.0;
+const H3_DECAL_SLOPE: f32 = 2.0;
 
 // The albedo entry point's `c255.z`: the detail map's multiplier
 // (`h3::reference::DETAIL_MULTIPLIER`).
@@ -294,6 +303,13 @@ fn h3_detail_albedo(option: f32, b: vec4<f32>, d1: vec4<f32>, d2: vec4<f32>, d3:
 @fragment
 fn fs_main(v: V) -> Out {
     let depth = h1_w_depth(v.position);
+    // A decal's offset depth (`h1_w_depth`, nearer by the polygon offset);
+    // the slope's derivatives taken in uniform control flow.
+    let zw = 1.0 / v.position.w;
+    let slope = max(abs(dpdx(zw)), abs(dpdy(zw)));
+    let decal_zw = floor(clamp(zw - H3_DECAL_OFFSET - H3_DECAL_SLOPE * slope, frame.depth.y, frame.depth.z));
+    let decal_depth = clamp(decal_zw / frame.depth.x, 0.0, 1.0);
+    let decal = batch.decal.x > 0.5;
     let uv = v.uv;
     let base0 = textureSample(base_0, wrap, h3_xform(uv, batch.xforms[0]));
     let detail0 = textureSample(detail_0, wrap, h3_xform(uv, batch.xforms[1]));
@@ -340,6 +356,11 @@ fn fs_main(v: V) -> Out {
         albedo = l0.albedo * second_linear * H3_DETAIL_MULTIPLIER * H3_DETAIL_MULTIPLIER;
     } else if (option > 0.5) {
         albedo = batch.albedo_color.rgb;
+    }
+    // A decal's `diffuse_only` albedo: the base map, linear, times the
+    // tint; no detail map.
+    if (decal) {
+        albedo = base_lin.rgb * batch.albedo_color.rgb;
     }
     let coefficient = dot(w, batch.diffuse);
     let mixed = l0.normal * w.x + l1.normal * w.y + l2.normal * w.z + l3.normal * w.w;
@@ -398,11 +419,27 @@ fn fs_main(v: V) -> Out {
     if (mode > 4.5 && mode < 5.5) {
         lit = lit * alpha;
     }
-    let colour = h3_to_screen(lit * h3_camera.x);
+    var colour = h3_to_screen(lit * h3_camera.x);
     // alpha_test=simple: the map's alpha against the state's reference,
     // after every sample (derivatives stay uniform).
     if (batch.albedo_option.y > 0.5 && alpha_test.a < H3_ALPHA_REFERENCE) {
         discard;
+    }
+    if (decal) {
+        // Faded out over the decs' distance range; multiply and
+        // double_multiply blend the frame by the albedo itself, taken to
+        // the frame's gamma 2 (docs/tools/h3/decals.md, "Drawing").
+        let fade = clamp((batch.decal.z - length(h3_eye.eye.xyz - v.world)) / max(batch.decal.z - batch.decal.y, 1e-4), 0.0, 1.0);
+        alpha = alpha * fade;
+        if (mode > 1.5 && mode < 2.5) {
+            colour = mix(vec3<f32>(1.0), sqrt(clamp(albedo, vec3<f32>(0.0), vec3<f32>(1.0))), fade);
+        } else if (mode > 3.5 && mode < 4.5) {
+            colour = 0.5 * mix(vec3<f32>(1.0), sqrt(clamp(2.0 * albedo, vec3<f32>(0.0), vec3<f32>(2.0))), fade);
+        } else if (mode < 2.5 || (mode > 4.5 && mode < 5.5)) {
+            // additive and pre_multiplied_alpha add the colour itself.
+            colour = colour * fade;
+        }
+        return Out(vec4<f32>(colour, alpha), decal_depth);
     }
     return Out(vec4<f32>(colour, alpha), depth);
 }

@@ -49,7 +49,7 @@ use crate::h3_store_level::{self, LevelInputs, LevelStep};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 37;
+pub const CONVERTER: u32 = 41;
 
 /// The maps imported when none is asked for.
 pub const DEFAULT_MAPS: &[&str] = &["guardian"];
@@ -651,6 +651,10 @@ fn structures<R: std::io::Read + std::io::Seek>(
         }
         for (why, pieces) in &c.left_out {
             report.structure_losses.push(format!("{key}: {why} ({pieces} piece(s))"));
+        }
+        // The scenario's decals on this BSP (docs/tools/h3/decals.md).
+        for (why, n) in &c.decals.losses {
+            report.structure_losses.push(format!("{key}: decal {why} ({n} decal(s))"));
         }
         materials.extend(h3_store_level::material_keys(&c));
         refs.push(put.then(|| h3_store_level::bsp_ref(&c)));

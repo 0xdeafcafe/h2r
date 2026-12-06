@@ -51,10 +51,12 @@ pub fn curve(raw: u8) -> (Curve, Option<&'static str>) {
     }
 }
 
-/// The maps of `bsp`'s render methods that the native family draws, and
-/// of the render methods named `objects` (the level's object models'
-/// materials, [`shader::find`]; one not in the map is skipped), in path
-/// order: every bitmap [`shader::stored`] names.
+/// The maps of `bsp`'s render methods that the native family draws, of
+/// the render methods named `objects` (the level's object models'
+/// materials, [`shader::find`]; one not in the map is skipped) and of the
+/// scenario's decal systems the decal family draws
+/// ([`crate::decals::methods`]), in path order: every bitmap
+/// [`shader::stored`] names.
 pub fn map_paths<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, objects: &[String]) -> Result<BTreeMap<String, Vec<String>>> {
     let mut by_path: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut methods = crate::structure::render_methods(set, bsp)?;
@@ -70,6 +72,15 @@ pub fn map_paths<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, objects: &[Str
         let Ok(family) = shader::family_of(&mut set.main, id) else { continue };
         let rm = shader::read(&mut set.main, id)?;
         let s = shader::stored(family, &rm.picks, &rm.params, Chart::None);
+        for p in s.bitmaps {
+            let users = by_path.entry(p).or_default();
+            if !users.contains(&name) {
+                users.push(name.clone());
+            }
+        }
+    }
+    // The scenario's decals the decal family draws (docs/tools/h3/decals.md).
+    for (name, s) in crate::decals::methods(&mut set.main)? {
         for p in s.bitmaps {
             let users = by_path.entry(p).or_default();
             if !users.contains(&name) {

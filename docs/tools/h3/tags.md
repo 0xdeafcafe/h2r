@@ -1,6 +1,6 @@
 # Halo 3 tag definitions: typed groups read from a map
 
-Status: Built (slice 2 of [import.md](import.md)): 19 groups (`jmad` with them, [animation.md](animation.md)), the four item groups of [weapons.md](weapons.md) (`weap`, `eqip`, `proj`, `jpt!`), `cfxs` (its exposure fields, [materials.md](materials.md) "Exposure"), the four sound groups of [sound.md](sound.md) the two HUD groups of [hud.md](hud.md) (`chdt`, `chgd`) and `vehi` ([vehicles.md](vehicles.md); the last three made by `scripts/h3-plugin-to-def.py`). `h3map` turns a tag's bytes into a tree of named values and back, byte for byte; the round trip is proved on Guardian, and on Riverworld's vehicles.
+Status: Built (slice 2 of [import.md](import.md)): 19 groups (`jmad` with them, [animation.md](animation.md)), the four item groups of [weapons.md](weapons.md) (`weap`, `eqip`, `proj`, `jpt!`), `cfxs` (its exposure fields, [materials.md](materials.md) "Exposure"), the four sound groups of [sound.md](sound.md) the two HUD groups of [hud.md](hud.md) (`chdt`, `chgd`), `vehi` ([vehicles.md](vehicles.md)) and `decs` ([decals.md](decals.md); the last four made by `scripts/h3-plugin-to-def.py`). `h3map` turns a tag's bytes into a tree of named values and back, byte for byte; the round trip is proved on Guardian, and on Riverworld's vehicles and decal systems.
 Code: `crates/tools/h3map/src/def.rs` (definitions), `tag.rs` (read, write), `defs/` (one file per group). Tests: `tag_tests.rs`; disc tier `cargo xtask test --disc -p h3map`.
 Switch: none. Evidence and rationale (why a text format of our own, group sizes): [notes/2026-12-05-tags-evidence.md](notes/2026-12-05-tags-evidence.md).
 
@@ -70,6 +70,7 @@ A block's elements may lie anywhere in the tag image, and two blocks may name th
 | Spawns | `scnr.player_starting_locations`, `scnr.player_starting_profile` |
 | Placements, palettes | `scnr.scenery`, `scenery_palette`; the pair for `weapons`, `vehicles`, `equipment`, `crates`, `machines`, `controls`, `sound_scenery`, `light_volumes` |
 | Volumes, zone sets, decals | `scnr.trigger_volumes`, `zone_sets`, `decals`, `decal_palette` |
+| Decals as drawn | `sbsp.runtime_decals` (palette index, rotation, position), `scnr.decal_palette`, `decs.decal_system` ([decals.md](decals.md)) |
 | Render geometry | `sbsp.render_geometry_meshes`, `render_geometry_compression_info`, `render_geometry_per_mesh_*`, `raw_resources_block*`, `zone_tag_resources_asset_datum`, `use_resource_items` |
 | Clusters, materials, instances | `sbsp.clusters`, `sbsp.materials`, `sbsp.instanced_geometry_instances` |
 | Animation | `jmad.skeleton_nodes`, `animations` (`resource_group_index`, `resource_group_member_index`), `modes`, `tag_resource_groups` ([animation.md](animation.md)) |
