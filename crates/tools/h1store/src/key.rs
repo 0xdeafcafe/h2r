@@ -50,6 +50,14 @@ impl Game {
         Game::ALL.into_iter().find(|g| g.dir().eq_ignore_ascii_case(dir))
     }
 
+    /// The name of this game's multiplayer level `stem` as a map file:
+    /// the game's folder and the stem (`halo3_zanzibar`). Halo 2's own
+    /// maps have no prefix, so no level of another game takes a Halo 2
+    /// map's name (docs/tools/h1/asset-store.md, "Map names").
+    pub fn map_name(self, stem: &str) -> String {
+        format!("{}_{stem}", self.dir())
+    }
+
     /// Whether `key` is under this game's prefix.
     pub fn owns(self, key: &TagKey) -> bool {
         key.path.starts_with(self.prefix())
@@ -64,6 +72,16 @@ impl Game {
             Game::Halo3 => tags::repo::TagFormat::Halo3,
         }
     }
+}
+
+/// The game and bare stem a map file's name carries ([`Game::map_name`]:
+/// `halo3_zanzibar`, any case). `None` for a name with no game's prefix.
+pub fn split_map_name(name: &str) -> Option<(Game, &str)> {
+    let (dir, bare) = name.split_once('_')?;
+    if bare.is_empty() {
+        return None;
+    }
+    Some((Game::from_dir(dir)?, bare))
 }
 
 /// A level stem qualified by the game whose store folder holds its entry

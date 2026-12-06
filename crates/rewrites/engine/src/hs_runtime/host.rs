@@ -16,6 +16,7 @@ mod leaves;
 mod unit_actions;
 mod unit_lists;
 
+pub(super) use leaves::{DeviceStep, apply_device_step, device_trigger_kind};
 pub(super) use unit_lists::record_prediction;
 
 use super::{COUNT, FIRST, GAME_GLOBALS, GuestEngine, NODE_NEXT, NODE_OBJECT, NODES, OBJECTS, ai, builtins};

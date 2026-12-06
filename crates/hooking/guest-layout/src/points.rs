@@ -2752,6 +2752,23 @@ points! { ALL;
     MACHINE_UPDATE @ 0x0011_52e0: [fn(object: stack 0) -> al ret 4], Hot; "docs/rewrites/sim-objects/object-update.md";
     /// Machine slot `+48`: whether any of the machine's entries has its bit set in `bits`; 1 to `[out]` on a hit.
     MACHINE_SLOT_48 @ 0x0011_5a40: [fn(object: stack 0, bits: stack 1, out: stack 2) -> al ret 12], Hot; "docs/rewrites/sim-objects/object-update.md";
+    // Slice 3 of docs/rewrites/sim-objects/devices.md: the device and machine type slots.
+    /// Device new: slot of `devi`; the device fields to their empty state.
+    DEVICE_NEW @ 0x0010_6510: [fn(object: stack 0, a: stack 1, b: stack 2) -> al ret 12]; "docs/rewrites/sim-objects/devices.md";
+    /// Device delete: slot of `devi` (`0x106780` jumps to it); frees the groups the device made.
+    DEVICE_DELETE @ 0x0010_6680: [fn(object: stack 0) ret 4]; "docs/rewrites/sim-objects/devices.md";
+    /// Device placement: slot of `devi`; the power and position groups, their values, the flag word, the overlay selects.
+    DEVICE_PLACEMENT @ 0x0010_76e0: [fn(object: stack 0, placement: stack 1) ret 8]; "docs/rewrites/sim-objects/devices.md";
+    /// Machine placement: slot of `mach`; the placement flags into the machine word and the pathfinding reference.
+    MACHINE_PLACEMENT @ 0x0011_5020: [fn(object: stack 0, placement: stack 1) ret 8]; "docs/rewrites/sim-objects/devices.md";
+    /// Machine new: slot of `mach`; the elevator object flags, the door range, the format marker.
+    MACHINE_NEW @ 0x0011_5190: [fn(object: stack 0, a: stack 1, b: stack 2) -> al ret 12]; "docs/rewrites/sim-objects/devices.md";
+    /// Machine delete: slot of `mach`; each door entry's bit set and word zeroed.
+    MACHINE_DELETE @ 0x0011_5220: [fn(object: stack 0) ret 4]; "docs/rewrites/sim-objects/devices.md";
+    /// Machine wake: the machine's rigid bodies placed (`flag` 0) or synced and placed (`flag` 1); the awake bit.
+    MACHINE_WAKE @ 0x0011_5b10: [fn(object: eax, flag: stack 0) -> eax ret 4], Hot; "docs/rewrites/sim-objects/devices.md";
+    /// Machine sleep: the machine's rigid bodies synced and the awake bit cleared.
+    MACHINE_SLEEP @ 0x0011_5c70: [fn(object: eax) -> eax ret 0], Hot; "docs/rewrites/sim-objects/devices.md";
     /// Device pose: slot `+6c` of `devi`; evaluates the channels at body `+18c` and `+1ac`.
     DEVICE_POSE @ 0x0010_7000: [fn(object: stack 0, a: stack 1, b: stack 2, c: stack 3) ret 16], Hot; "docs/rewrites/sim-objects/object-update.md";
     /// Projectile update: slot `+40` of `proj`; calls the projectile step `0xf8eb0`.

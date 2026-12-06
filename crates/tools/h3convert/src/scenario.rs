@@ -32,7 +32,7 @@
 //! groups). The decals are not the scenario's to write: the structure
 //! step projects them into each BSP ([`crate::decals`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek};
 
 use h1_assets::sky::h1::Fog;
@@ -705,6 +705,11 @@ pub struct Report {
     pub starts: usize,
     /// Netgame flags written, by Halo 2 type.
     pub flags: BTreeMap<u16, usize>,
+    /// The Halo 2 teams the starting locations written belong to (neutral,
+    /// 8, among them).
+    pub start_teams: BTreeSet<u16>,
+    /// The Halo 2 teams of the netgame flags written, by Halo 2 type.
+    pub flag_teams: BTreeMap<u16, BTreeSet<u16>>,
     /// Netgame equipment entries written.
     pub items: usize,
     /// Starting equipment entries written.
@@ -732,6 +737,49 @@ impl Report {
     /// Netgame flags written, every type.
     pub fn flag_count(&self) -> usize {
         self.flags.values().sum()
+    }
+
+    /// The most teams each Halo 2 game type takes on this scenario, as the
+    /// map list holds them: 16 bytes indexed by the game engine number
+    /// (1 CTF, 2 Slayer, 3 Oddball, 4 King of the Hill, 7 Juggernaut,
+    /// 8 Territories, 9 Assault; 5 and 6 serve as Slayer does). The retail
+    /// maps hold 8 for the modes that need no objective, 2 or 4 for a flag
+    /// or bomb mode, and 0 for a mode the map lacks the markers of
+    /// (docs/tools/h3/level-info.md, "Teams"). Here:
+    ///
+    /// | game type | takes | teams |
+    /// |---|---|---|
+    /// | Slayer, Juggernaut, 5, 6 | a starting location | the teams of the starts |
+    /// | Oddball | an oddball spawn | the teams of the starts |
+    /// | King of the Hill | a hill | the teams of the starts |
+    /// | Territories | a territory | the teams of the starts |
+    /// | CTF | a flag spawn | the teams of the flag spawns |
+    /// | Assault | a bomb spawn | the teams of the bomb spawns |
+    ///
+    /// A mode without what it takes is 0. A set of teams counts the teams
+    /// but neutral; only neutral markers serve any of the 8 teams.
+    pub fn game_type_teams(&self) -> [u8; 16] {
+        fn teams(set: &BTreeSet<u16>) -> u8 {
+            match set.iter().filter(|&&t| t != NEUTRAL).count() {
+                0 if set.is_empty() => 0,
+                0 => 8,
+                n => n.min(8) as u8,
+            }
+        }
+        let starts = teams(&self.start_teams);
+        let of = |ty: u16| self.flag_teams.get(&ty).map(teams).unwrap_or(0);
+        let with = |ty: u16| if self.flags.get(&ty).copied().unwrap_or(0) > 0 { starts } else { 0 };
+        let hills = (0..8).map(|n| flag_type::HILL + n).any(|ty| self.flags.get(&ty).copied().unwrap_or(0) > 0);
+        let mut out = [0u8; 16];
+        out[1] = of(flag_type::CTF_FLAG_SPAWN);
+        for engine in [2, 5, 6, 7] {
+            out[engine] = starts;
+        }
+        out[3] = with(flag_type::ODDBALL_SPAWN);
+        out[4] = if hills { starts } else { 0 };
+        out[8] = with(flag_type::TERRITORY);
+        out[9] = of(flag_type::ASSAULT_BOMB_SPAWN);
+        out
     }
 
     /// Placements left out.
@@ -862,12 +910,22 @@ pub fn is_object(p: &Placement) -> bool {
     becomes(p) == Becomes::Object
 }
 
-/// Halo 2's team for a Halo 3 one: red, blue and neutral are the same
-/// number in both enums; the others are named errors.
+/// Halo 2's team for each of Halo 3's teams 0 to 7, kept by colour. Halo 3
+/// numbers them red, blue, green, orange, purple, yellow, brown, pink;
+/// Halo 2's eight (its starting locations' and netgame flags' `team`) run
+/// red, blue, yellow, green, purple, orange, brown, pink
+/// (docs/formats/game-markers/gametype-markers.md, "Colours"). Neutral is 8
+/// in both.
+const H2_TEAM: [u16; 8] = [0, 1, 3, 5, 4, 2, 6, 7];
+
+/// Halo 2's team for a Halo 3 one: each of the eight teams by colour
+/// ([`H2_TEAM`]), neutral as neutral; a number past neutral is a named
+/// error.
 fn h2_team(t: u16) -> std::result::Result<u16, String> {
     match t {
-        0 | 1 | NEUTRAL => Ok(t),
-        n => Err(format!("team {n} (Halo 3's enum: green, orange, purple, yellow, brown or pink) has no checked Halo 2 value")),
+        NEUTRAL => Ok(NEUTRAL),
+        0..=7 => Ok(H2_TEAM[t as usize]),
+        n => Err(format!("team {n}: Halo 3's teams are 0 to 7 and neutral (8)")),
     }
 }
 
@@ -1241,6 +1299,7 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
         match how {
             Becomes::Start(mode) => {
                 starts.push(start_of(p.position, facing, team, p.bsp, mode));
+                report.start_teams.insert(team);
                 for why in lost_fields(mp, false) {
                     misses.add(key.clone(), why, false);
                 }
@@ -1248,6 +1307,7 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
             Becomes::Flag(ty) => {
                 flags.push(flag_of(p.position, facing, ty, team, 0));
                 *report.flags.entry(ty).or_default() += 1;
+                report.flag_teams.entry(ty).or_default().insert(team);
                 for why in lost_fields(mp, true) {
                     misses.add(key.clone(), why, false);
                 }
@@ -1255,6 +1315,7 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
             Becomes::Territory => {
                 flags.push(flag_of(p.position, facing, flag_type::TERRITORY, team, i16::from(mp.order)));
                 *report.flags.entry(flag_type::TERRITORY).or_default() += 1;
+                report.flag_teams.entry(flag_type::TERRITORY).or_default().insert(team);
                 for why in lost_fields(mp, true) {
                     misses.add(key.clone(), why, false);
                 }
@@ -1273,6 +1334,7 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
                 for c in corners {
                     flags.push(flag_of(c, facing, ty, team, 0));
                     *report.flags.entry(ty).or_default() += 1;
+                    report.flag_teams.entry(ty).or_default().insert(team);
                 }
                 for why in lost_fields(mp, true) {
                     misses.add(key.clone(), why, false);

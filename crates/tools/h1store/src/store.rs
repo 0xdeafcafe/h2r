@@ -872,19 +872,19 @@ impl Store {
     /// tag. An alias has no marker of its own.
     pub(crate) fn marked<'t>(&self, tag: &'t LooseTag) -> Result<std::borrow::Cow<'t, LooseTag>> {
         let want = self.game.format();
-        // A tag in the engine extension's format has the whole root: a
-        // reader that goes by the marker reads the area (`defs::encode_as`).
-        if want == tags::defs::EXTENSION_FORMAT
-            && let Body::Tree(t) = &tag.body
+        // A tag in a format with an engine extension area has the root to
+        // the area's end: a reader that goes by the marker reads the area
+        // (`defs::encode_as`).
+        if let Body::Tree(t) = &tag.body
             && let Some(def) = tags::defs::Defs::builtin().group(tag.key.group)
-            && def.retail.is_some()
-            && t.nodes.first().is_some_and(|root| root.size < def.size)
+            && let Some(end) = def.extension_end(want)
+            && t.nodes.first().is_some_and(|root| root.size < end)
         {
             return Err(Error::Unsupported {
                 key: tag.key.clone(),
                 what: format!(
-                    "a {:#x}-byte root in {want}'s format (its engine extension needs {:#x}; write it with defs::encode_as)",
-                    t.nodes[0].size, def.size
+                    "a {:#x}-byte root in {want}'s format (its engine extension needs {end:#x}; write it with defs::encode_as)",
+                    t.nodes[0].size
                 ),
             });
         }
@@ -1045,6 +1045,18 @@ impl Store {
         self.reached.remove(&stem);
         self.levels.insert(stem, entry);
         self.commit()
+    }
+
+    /// Writes the picture the game's own data has for level `stem`: `jpeg`
+    /// as the level's `preview.jpg` ([`crate::level::PREVIEW_FILES`]), and
+    /// no other picture of it is left to hide it.
+    pub fn put_level_preview(&self, stem: &str, jpeg: &[u8]) -> Result<()> {
+        let dir = crate::level::level_dir(&self.dir(), stem);
+        write_atomic(&dir.join("preview.jpg"), jpeg)?;
+        match std::fs::remove_file(dir.join("preview.png")) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        }
     }
 
     /// Writes the cloud layer the import converted from level `stem`'s sky

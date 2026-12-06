@@ -45,6 +45,7 @@ pub mod sim_weapon_fire;
 pub mod sim_scenery;
 pub mod sim_walks;
 pub mod sim_device;
+pub mod sim_device_slots;
 pub mod sim_machine;
 pub mod sim_mover_record;
 pub mod sim_damage_update;

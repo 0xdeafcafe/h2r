@@ -43,6 +43,7 @@ mod builtins;
 pub use builtins::runs_in_guest;
 pub mod calls;
 mod delete;
+mod device_steps;
 mod host;
 mod light_link;
 pub mod render_calls;
@@ -56,6 +57,7 @@ pub fn set_editor_walkthrough() {
 pub(crate) use builtins::volume_marker;
 
 pub use animation::Animation;
+pub use device_steps::Pending as DeviceWalk;
 pub use light_link::Relink;
 #[cfg(feature = "runtime-glue")]
 pub use host::eye;
@@ -145,6 +147,9 @@ pub const GUEST_CALLS: &[u32] = &[
     0x001c_b0d0, 0x001c_b490, 0x001c_cae0, 0x001d_aea0, 0x001d_d0b0, 0x000b_7290, 0x000b_7360,
     0x000b_75a0, 0x000b_77d0, 0x000b_8600, 0x000b_8840, 0x000b_8890, 0x000b_8bd0, 0x000b_9a50,
     0x000b_9b90, 0x000b_a350, 0x000b_a3d0, 0x000b_d020, 0x000c_d660,
+    // The device group walk's triggers (`device_steps`): the effect and the
+    // sound `0x107980` starts.
+    device_steps::EFFECT_AT, device_steps::SOUND_ON_OBJECT,
 ];
 /// What the feature declares: [`GUEST_CALLS`] and every call and callback
 /// the builtin bodies hand the driver ([`sound::run`];
@@ -230,6 +235,9 @@ static SOUNDING: Mutex<Option<sim_script::natives::sound::SoundCall>> = Mutex::n
 /// The unhide's light links a body asked for ([`light_link`]), set and
 /// taken as [`ANIMATING`] is.
 static RELINKING: Mutex<Option<light_link::Relink>> = Mutex::new(None);
+/// The rest of a device group walk a body asked for ([`device_steps`]), set
+/// and taken as [`ANIMATING`] is.
+static WALKING: Mutex<Option<device_steps::Pending>> = Mutex::new(None);
 
 /// A hook run when a global is stored (`0x0020a490`'s entry): the guest
 /// cell already holds the value. The word is `eax`.
@@ -707,6 +715,11 @@ async fn finish(cx: &Cx, reserve: u32, mut pass: Pass) -> Result<(), EntryError>
             pass = relink_and_resume(cx, reserve, relink).await?;
             continue;
         }
+        let walking = WALKING.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(pending) = walking {
+            pass = walk_and_resume(cx, reserve, pending).await?;
+            continue;
+        }
         let guest = cx.write(|m| {
             if let Some(view) = with(|r| (hs_guest::mirror(m, &r.vm), sync_globals(m, &r.vm, r.strings))) {
                 view.0?;
@@ -771,6 +784,7 @@ async fn delete_and_resume(
             builtins::Outcome::Animate(a) => panic!("hs builtin: a delete re-run asks for {a:?}"),
             builtins::Outcome::Sound(c) => panic!("hs builtin: a delete re-run asks for {c:?}"),
             builtins::Outcome::Relink(r) => panic!("hs builtin: a delete re-run asks for {r:?}"),
+            builtins::Outcome::Device(d) => panic!("hs builtin: a delete re-run asks for {d:?}"),
         }
     };
     Ok(cx.write(|m| {
@@ -800,6 +814,19 @@ async fn relink_and_resume(cx: &Cx, reserve: u32, relink: light_link::Relink) ->
     Ok(cx.write(|m| {
         let mut e = GuestEngine::new(m)?;
         let Some(pass) = with(|r| r.vm.resume(&mut e, Answer::Returned(Cell::ZERO))) else { return Ok(Pass::Done) };
+        let pass = pass.unwrap_or_else(|er| panic!("hs_runtime: resume: {er}"));
+        e.finish(pass)
+    })?)
+}
+
+/// A parked body's device group walk reached a trigger that starts an effect
+/// or a sound ([`device_steps`]): run the rest of the walk, and resume the
+/// pass with the builtin's answer.
+async fn walk_and_resume(cx: &Cx, reserve: u32, pending: device_steps::Pending) -> Result<Pass, EntryError> {
+    let value = Cell(device_steps::run(cx, reserve, pending).await);
+    Ok(cx.write(|m| {
+        let mut e = GuestEngine::new(m)?;
+        let Some(pass) = with(|r| r.vm.resume(&mut e, Answer::Returned(value))) else { return Ok(Pass::Done) };
         let pass = pass.unwrap_or_else(|er| panic!("hs_runtime: resume: {er}"));
         e.finish(pass)
     })?)
@@ -1048,6 +1075,12 @@ impl Engine for GuestEngine<'_> {
             // the driver links the lights ([`finish`]).
             builtins::Outcome::Relink(relink) => {
                 *RELINKING.lock().unwrap_or_else(|e| e.into_inner()) = Some(relink);
+                return Err(EngineError::Pending);
+            }
+            // A device group walk's trigger makes guest calls: park the pass
+            // and the driver runs the rest of the walk ([`finish`]).
+            builtins::Outcome::Device(pending) => {
+                *WALKING.lock().unwrap_or_else(|e| e.into_inner()) = Some(pending);
                 return Err(EngineError::Pending);
             }
         };

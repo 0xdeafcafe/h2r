@@ -1,6 +1,6 @@
 //! The multiplayer map select by category (docs/extensions/game/map-select.md): Game
 //! Setup's Change Map opens a list of categories (Halo 2, Map Pack, Custom
-//! Maps, Mods, Halo: CE; an empty one is left out), and a category opens its maps,
+//! Maps, Mods, one a game of the store's: Halo: CE, Halo 3; an empty one is left out), and a category opens its maps,
 //! sorted. A on a map makes it the lobby's map and goes back to Game Setup;
 //! B on the maps comes back to the categories, B there to Game Setup.
 //!
@@ -100,19 +100,32 @@ pub enum Category {
     /// Maps of the community: new map packages (docs/formats/content/maps.md §4),
     /// downloads and imports, and any other content package.
     Mods,
-    /// Converted Halo 1 maps (`h2 import halo1`, `h1_<map>`).
+    /// Converted Halo 1 maps (`h2 import halo1`, `halo1_<map>`).
     Halo1,
+    /// Converted Halo 3 maps (`h2 import halo3`, `halo3_<map>`).
+    Halo3,
 }
 
 impl Category {
     /// The categories' order on the screen.
-    pub const ALL: [Category; 5] = [
+    pub const ALL: [Category; 6] = [
         Category::Halo2,
         Category::MapPack,
         Category::Custom,
         Category::Mods,
         Category::Halo1,
+        Category::Halo3,
     ];
+
+    /// The category of the levels imported from `game`
+    /// (`h1store::key::Game`): one a game the store holds, so a game added
+    /// to the store has to name its category here.
+    pub fn of_game(game: h1store::key::Game) -> Category {
+        match game {
+            h1store::key::Game::Halo1 => Category::Halo1,
+            h1store::key::Game::Halo3 => Category::Halo3,
+        }
+    }
 
     pub fn label(self) -> &'static str {
         match self {
@@ -121,6 +134,7 @@ impl Category {
             Category::Custom => "Custom Maps",
             Category::Mods => "Mods",
             Category::Halo1 => "Halo: CE",
+            Category::Halo3 => "Halo 3",
         }
     }
 
@@ -148,8 +162,9 @@ pub const HALO1_PREFIX: &str = "h1_";
 /// - `t:\$C\<offer ID>\<map>`, the low half of the offer in the Map Pack's
 ///   range: the Map Pack;
 /// - a new map's offer ([`content::map_list::is_new_map_offer`]) that is a
-///   store level's (`crate::sandbox::level_paths`, docs/tools/h1/asset-store.md)
-///   or whose map is `h1_<map>`: Halo 1;
+///   store level's (`crate::sandbox::level_paths`, docs/tools/h1/asset-store.md):
+///   the category of the game its entry is in ([`Category::of_game`]); or
+///   whose map is `h1_<map>`: Halo 1;
 /// - any other content: Mods.
 ///
 /// The path alone never says Custom Maps: that is the offer's marker
@@ -165,17 +180,19 @@ pub fn category_of(path: &str) -> Category {
         .filter(|o| o.len() == 16)
         .and_then(|o| u64::from_str_radix(o, 16).ok());
     let map = lower.rsplit('\\').next().unwrap_or("");
+    // The store level the path serves, as its game's folder and stem
+    // (`halo3/zanzibar`); a level named by its stem alone is Halo 1's, the
+    // store's first game.
+    let store_game = offer.and_then(|o| {
+        let level = crate::sandbox::level_paths().level(&crate::new_maps::content_path(o, map))?;
+        Some(h1store::key::split_qualified(&level).map(|(g, _)| g).unwrap_or_default())
+    });
     match offer.map(|o| o as u32) {
         Some(low) if MAP_PACK_OFFERS.contains(&low) => Category::MapPack,
-        Some(low)
-            if content::map_list::is_new_map_offer(low)
-                && (map.starts_with(HALO1_PREFIX)
-                    || offer.is_some_and(|o| {
-                        crate::sandbox::level_paths()
-                            .level(&crate::new_maps::content_path(o, map))
-                            .is_some()
-                    })) =>
-        {
+        Some(low) if content::map_list::is_new_map_offer(low) && store_game.is_some() => {
+            Category::of_game(store_game.unwrap_or_default())
+        }
+        Some(low) if content::map_list::is_new_map_offer(low) && map.starts_with(HALO1_PREFIX) => {
             Category::Halo1
         }
         _ => Category::Mods,
@@ -208,7 +225,7 @@ impl Map {
     pub fn category(&self) -> Category {
         match category_of(&self.path) {
             Category::Mods if self.custom => Category::Custom,
-            Category::Halo1 if self.community => Category::Custom,
+            Category::Halo1 | Category::Halo3 if self.community => Category::Custom,
             c => c,
         }
     }
@@ -2139,6 +2156,7 @@ fn slug(c: Category) -> &'static str {
         Category::Custom => "custom",
         Category::Mods => "mods",
         Category::Halo1 => "halo1",
+        Category::Halo3 => "halo3",
     }
 }
 

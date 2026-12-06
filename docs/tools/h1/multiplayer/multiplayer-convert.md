@@ -140,8 +140,8 @@ game's cached copy of a level whose sandbox changed is dropped
   is not carried to guests (not solved).
 
 **One list entry per level.** `game_core::new_maps` offers one content
-entry per multiplayer level of the store (`Report::levels`), under the
-scenario's basename; a map name the disc or the Map Pack has is skipped.
+entry per multiplayer level of the store (`Report::levels`), named by its game and stem
+(`halo1_<stem>`, [asset-store.md](../asset-store.md#map-names)).
 
 ## What's left
 

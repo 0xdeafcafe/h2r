@@ -1,0 +1,25 @@
+# Deadlock's (High Ground's) level content for Halo 2's engine, read by `h2
+# import halo3` (docs/tools/h3/scenario.md). Every value here is authored for
+# the level, not read from the Halo 3 map.
+
+# The retail Halo 2 multiplayer level whose first starting location, netgame
+# flag and netgame equipment entry each converted one is written on, as for
+# Guardian. A human coastal base under a clear sky: Beaver Creek. It must be
+# extracted into the store (`h2 tags extract`).
+base = "beavercreek"
+
+# Halo 2 fog, authored. Halo 3 draws High Ground's surfaces and sky under its
+# atmosphere's first setting (`skya` levels\multi\deadlock\sky\deadlock,
+# `haze`: colour (0.815, 0.886, 1.0), Rayleigh multiplier 0.1 and Mie 0.019,
+# so a light haze; its clusters name none, so the first is taken;
+# docs/tools/h3/objects.md, "The sky's atmosphere"). The level geometry takes
+# this fog instead: a thin, cool daylight haze that starts well out.
+[fog]
+color = [0.74, 0.80, 0.88]
+density = 0.20
+start = 50.0
+opaque = 350.0
+
+# The sky's fallback colour (`sky +0x34`), authored: a clear daylight blue.
+[sky]
+fallback_color = [0.64, 0.72, 0.84]

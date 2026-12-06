@@ -1,0 +1,188 @@
+// Halo 3 VIP: each team has a VIP; killing the other team's earns a takedown,
+// and the VIP can score by reaching a destination.
+//
+// Source: the `sily` tags under multiplayer\game_variant_settings\vip\ in
+// mainmenu.map (scripts/h3-gametype-settings.py;
+// docs/formats/rules/halo3-game-types.md has the table):
+//   vip_score_to_win          default 10, options 1 to 50
+//   vip_selection             random | next kill | unchanged   (default unchanged)
+//   vip_single_vip            default off: each team has its own VIP
+//   vip_round_end_on_death    default off
+//   vip_scoring_takedown      default 1: killing the other team's VIP
+//   vip_scoring_arrival       default 1: the VIP at a destination
+//   vip_scoring_vip_betrayal  default -1: killing your own VIP
+//   vip_scoring_kill, _vip_kill, _death, _suicide, _betrayal   default 0
+//   vip_zones_count           default off; _movement none, 10 s to 5 min,
+//                             on arrival, on switch; _order random | sequence
+// Differences from this repo's VIP (content/modes/rules/vip.rules): the role
+// stays with its player by default (`unchanged`) instead of passing at once,
+// a kill by a non-VIP scores nothing, the takedown is a point and not three,
+// a destination scores, and the scoring is Halo 3's.
+// Interpretations, not settled by the tags (their names only): `next kill`
+// gives the role to the next player of the team to score a kill after the
+// VIP dies; `single VIP` makes team 0's VIP the only one, the rest hunt it.
+// Gaps (named, not faked):
+//   vip_traits_influence_radius   the aura that gives teammates near the VIP
+//                                 traits (0, 3 to 16 world units, default off):
+//                                 no read or action gives a player traits by
+//                                 distance, and `role_traits` is untraced
+//   the VIP's mark and its traits  `role_traits` only (untraced); the values
+//                                 are in the XEX, not in a tag
+//   vip_zones_movement `on switch` no read says a switch happened
+// Entries a host cannot make yet (`verify::unhostable`): none; `h2 rules caps` lists
+// `role_traits` as untraced, so the role's traits are not known to apply.
+rules "Halo 3 VIP" 1
+type party
+teams 2
+requires hud.message
+about "Halo 3's VIP: keep your VIP alive, kill theirs, and take the VIP to the destination."
+quick score_limit, time_limit
+
+settings {
+    team_play = true
+    score_limit = 10
+    time_limit = 0s
+}
+
+enum Role { none, vip }
+enum Pick { random, next_kill, unchanged }
+
+option kill_points: int 0..7 = 0 "Kill points" "Points for a kill by a player who is not the VIP"
+option takedown_points: int 0..7 = 1 "Takedown points" "Points for killing the other team's VIP"
+option vip_kill_points: int 0..7 = 0 "VIP kill points" "Points for a kill by the VIP"
+option death_points: int 0..7 = 0 "VIP death points" "Points the VIP gets when it dies"
+option arrival_points: int 0..7 = 1 "Arrival points" "Points when the VIP reaches the destination"
+option suicide_cost: int 0..3 = 0 "Suicide penalty" "Points a suicide costs"
+option betrayal_cost: int 0..3 = 0 "Betrayal penalty" "Points killing a teammate costs"
+option vip_betrayal_cost: int 0..3 = 1 "VIP betrayal penalty" "Points killing your own VIP costs"
+option selection: Pick = Pick.unchanged "VIP selection" "Who takes the role when the VIP dies"
+option single_vip: bool = false "Single VIP" "One VIP for the game"
+option end_on_death: bool = false "Round ends on VIP death" "The VIP's death ends the round"
+option zones_time: time 0s..30s = 0s "Destination moves" "Time a destination stays; 0 never moves it"
+option zones_random: bool = true "Random destinations" "The next destination is drawn, not the next in order"
+
+// The map's destinations, numbered from 0 (a netgame flag each).
+label destination: zones numbered at most 8 = "vip_destination"
+
+player var role: Role = Role.none
+// Each team's points as the script counts them: a score lands a tick late
+// on a host, so the limit is checked against this.
+team var points: int = 0
+// A team that lost its VIP waits for the next kill (`next kill`).
+team var heirless: bool = false
+global var dest: int = -1
+global var moves: timer
+global var over: bool = false
+
+fn crown(p: player) {
+    p.role = Role.vip
+    let side = p.team
+    side.heirless = false
+    role_traits(p, true)
+    message(side, "{p} is your VIP")
+}
+
+fn has_vip(t: team) -> bool = count(players q where q.team == t and q.role == Role.vip) > 0
+
+// A draw from the team, a living player first.
+fn draw(t: team) {
+    if let heir = first(players q where q.team == t and q.alive and q.role == Role.none) {
+        crown(heir)
+    } else if let heir = first(players q where q.team == t and q.role == Role.none) {
+        crown(heir)
+    }
+}
+
+fn award(p: player, n: int) {
+    let side = p.team
+    side.points = side.points + n
+    score(p, n)
+    if variant.score_limit > 0 and side.points >= variant.score_limit {
+        over = true
+        end_round(side)
+    }
+}
+
+fn relocate() {
+    let n = count(destination)
+    if n > 0 {
+        if let old = destination[dest] { hide_area(old) }
+        if zones_random { dest = random(n) } else { dest = (dest + 1) % n }
+        if let zone = destination[dest] { show_area(zone, none) }
+        if zones_time > 0s { moves = zones_time }
+    }
+}
+
+on round_start {
+    over = false
+    dest = -1
+    for each players p { p.role = Role.none }
+    for each teams t {
+        t.points = 0
+        t.heirless = false
+        if single_vip { if t == team 0 { draw(t) } } else { draw(t) }
+    }
+    relocate()
+}
+
+// A team with no VIP (it had no players at the start, or its VIP quit)
+// crowns the next of its players to spawn, unless it is waiting for a kill.
+on spawn(p) {
+    if not over and not has_vip(p.team) and not p.team.heirless {
+        if not single_vip or p.team == team 0 { crown(p) }
+    }
+}
+
+on kill(victim, killer) {
+    if not over {
+        let was_vip = victim.role == Role.vip
+        let side = victim.team
+        if killer == none or killer == victim {
+            if suicide_cost != 0 { score(victim, 0 - suicide_cost) }
+        } else if killer.team == victim.team {
+            if was_vip {
+                if vip_betrayal_cost != 0 { score(killer, 0 - vip_betrayal_cost) }
+            } else if betrayal_cost != 0 { score(killer, 0 - betrayal_cost) }
+        } else if was_vip {
+            if takedown_points != 0 { award(killer, takedown_points) }
+        } else if killer.role == Role.vip {
+            if vip_kill_points != 0 { award(killer, vip_kill_points) }
+        } else if kill_points != 0 { award(killer, kill_points) }
+        // `next kill`: a waiting team gives the role to its next killer.
+        if killer != none and killer != victim and killer.team.heirless and not has_vip(killer.team) {
+            crown(killer)
+        }
+        if was_vip {
+            if death_points != 0 { award(victim, death_points) }
+            if selection == Pick.unchanged {
+                // The role stays with the player through the death.
+            } else {
+                victim.role = Role.none
+                role_traits(victim, false)
+                if selection == Pick.random { draw(side) } else { side.heirless = true }
+            }
+            if end_on_death and not over {
+                over = true
+                for each teams t where t != side { end_round(t) }
+            }
+        }
+    }
+}
+
+on quit(p) {
+    if p.role == Role.vip {
+        p.role = Role.none
+        draw(p.team)
+    }
+}
+
+on timer(moves) { relocate() }
+
+// The VIP at the destination in play scores the arrival.
+on enter(destination z, o) {
+    if not over and label_number(z) == dest {
+        if let who = player_of(o) {
+            if who.role == Role.vip and arrival_points != 0 { award(who, arrival_points) }
+        }
+    }
+}

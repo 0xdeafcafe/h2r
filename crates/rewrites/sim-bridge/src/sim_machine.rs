@@ -55,11 +55,11 @@ use crate::sim_device::DEVICE_GROUPS;
 pub const LABEL: &str = "machine: typed";
 
 /// The structure whose `+220` holds the entry word table (`+c`).
-const INDEX_OWNER: u32 = 0x004e_0348;
+pub(crate) const INDEX_OWNER: u32 = 0x004e_0348;
 /// The word array the door writes per entry (base `+28`).
-const DOOR_WORDS: u32 = 0x004e_d288;
+pub(crate) const DOOR_WORDS: u32 = 0x004e_d288;
 /// The bit set the door sets or clears per entry.
-const DOOR_BITS: u32 = 0x004f_93a4;
+pub(crate) const DOOR_BITS: u32 = 0x004f_93a4;
 /// The threshold below which a power or rate counts as zero.
 const EPSILON: u32 = 0x0045_dbdc;
 /// The scale of the words the door writes.
