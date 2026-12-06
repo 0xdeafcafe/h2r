@@ -25,12 +25,13 @@
 //! | `0x28` | `u64` key of the blend map, 0 for none |
 //! | `0x30 + 0x50 i`, `i` 0 to 2; `0x200` for 3 | layer `i`: the base, detail and bump transforms (3 x 16 bytes), the base, detail and bump keys (3 x `u64`, [`map_key`], 0 for none), `diffuse_coefficient` (`f32`), 4 zero bytes |
 //! | `0x120` | self-illumination (flag bit 8; bit 9 `illum_detail`): `self_illum_color` (4 `f32`), the map's and the detail map's transforms, their keys (2 x `u64`), `self_illum_intensity` (`f32`) |
-//! | `0x164` | `u32` the blend mode, `postprocess[0].blend_mode` ([`BlendMode`]); `u32` the standard family's [`Albedo`]; `u32` second flags: bit 0 the atmosphere at `0x260` |
+//! | `0x164` | `u32` the blend mode, `postprocess[0].blend_mode` ([`BlendMode`]); `u32` the standard family's [`Albedo`]; `u32` second flags: bit 0 the atmosphere at `0x260`, bit 1 the decal fade at `0x250` |
 //! | `0x170` | the standard family's albedo (flag bit 12 alpha tested): `albedo_color2`, `albedo_color3`, `neutral_gray` (3 x 4 `f32`), the second map's (`detail_map2`, `color_mask_map` or `change_color_map`) and the alpha test map's transforms, their keys (2 x `u64`) |
 //! | `0x1d0` | `material_model=glass`'s alpha arm (flag bit 14): `fresnel_coefficient`, `fresnel_curve_steepness`, `fresnel_curve_bias` (3 `f32`) |
 //! | `0x1dc` | the halogram's `edge_fade=simple` (flag bit 15): `edge_fade_edge_tint`, `edge_fade_center_tint` (2 x 3 `f32`), `edge_fade_power` (`f32`) |
 //! | `0x1f8` | `self_illum_times_diffuse`'s `primary_change_color_blend` (`f32`, flag bit 10), then 4 zero bytes |
-//! | `0x200` | layer 3 (a terrain's `material_3`), as the others, then 16 zero bytes |
+//! | `0x200` | layer 3 (a terrain's `material_3`), as the others |
+//! | `0x250` | a decal's distance fade (second flags bit 1): the `decs` `distance_fade_range`, start and end (2 `f32`), then 8 zero bytes |
 //! | `0x260` | the atmosphere (second flags bit 0, [`Atmosphere`]): Halo 3's vertex constants `c233`..`c238` and `c15`, 7 x 4 `f32` |
 //! | `0x2d0` | the albedo's third map (`detail_map3` or `detail_map_overlay`): its transform (4 `f32`), its key (`u64`), 8 zero bytes |
 //!
@@ -61,6 +62,8 @@ const FRESNEL: usize = 0x1d0;
 const EDGE_FADE: usize = 0x1dc;
 /// `self_illum_times_diffuse`'s `primary_change_color_blend`.
 const TIMES_DIFFUSE: usize = 0x1f8;
+/// A decal's distance fade.
+const DECAL_FADE: usize = 0x250;
 const FLAGS2: usize = 0x16c;
 const ATMOSPHERE: usize = 0x260;
 const THIRD: usize = 0x2d0;
@@ -105,6 +108,11 @@ pub enum Family {
     /// `rmhg`: the halogram, drawn in the sorted transparent pass by its
     /// blend mode. One layer.
     Halogram = 3,
+    /// A scenario decal's render method (`decs`, the `rmd ` family's
+    /// `shaders\decal`): its base map's colour and alpha, bump map and
+    /// blend mode over the surface it was projected onto, faded with
+    /// distance. One layer.
+    Decal = 4,
 }
 
 impl Family {
@@ -113,6 +121,7 @@ impl Family {
             1 => Some(Family::Standard),
             2 => Some(Family::Terrain),
             3 => Some(Family::Halogram),
+            4 => Some(Family::Decal),
             _ => None,
         }
     }
@@ -122,6 +131,7 @@ impl Family {
             Family::Standard => "standard",
             Family::Terrain => "terrain",
             Family::Halogram => "halogram",
+            Family::Decal => "decal",
         }
     }
 }
@@ -338,6 +348,9 @@ pub struct Halo3Shader {
     /// `shader_flags` bit 1 and `custom_fog_setting_index`); `None` for
     /// none.
     pub atmosphere: Option<Atmosphere>,
+    /// A decal's distance fade, the `decs` `distance_fade_range`: fully
+    /// drawn nearer than the start, gone past the end (world units).
+    pub fade: Option<[f32; 2]>,
 }
 
 impl Default for Halo3Shader {
@@ -363,6 +376,7 @@ impl Default for Halo3Shader {
             fresnel: None,
             edge_fade: None,
             atmosphere: None,
+            fade: None,
         }
     }
 }
@@ -439,6 +453,8 @@ impl Halo3Shader {
             third_transform: vec4_at(b, THIRD),
             atmosphere: (u32::from_le_bytes(b[FLAGS2..FLAGS2 + 4].try_into().ok()?) & 1 != 0)
                 .then(|| std::array::from_fn(|k| vec4_at(b, ATMOSPHERE + 16 * k))),
+            fade: (u32::from_le_bytes(b[FLAGS2..FLAGS2 + 4].try_into().ok()?) & 2 != 0)
+                .then(|| [f32_at(b, DECAL_FADE), f32_at(b, DECAL_FADE + 4)]),
         })
     }
 
@@ -533,12 +549,18 @@ impl Halo3Shader {
         b[ALBEDO + 0x58..ALBEDO + 0x60].copy_from_slice(&self.alpha_test.flatten().unwrap_or(0).to_le_bytes());
         put(&mut b, THIRD, self.third_transform);
         b[THIRD + 0x10..THIRD + 0x18].copy_from_slice(&self.third.unwrap_or(0).to_le_bytes());
+        let mut flags2 = 0u32;
         if let Some(a) = &self.atmosphere {
-            b[FLAGS2..FLAGS2 + 4].copy_from_slice(&1u32.to_le_bytes());
+            flags2 |= 1;
             for (k, c) in a.iter().enumerate() {
                 put(&mut b, ATMOSPHERE + 16 * k, *c);
             }
         }
+        if let Some(f) = &self.fade {
+            flags2 |= 2;
+            floats(&mut b, DECAL_FADE, f);
+        }
+        b[FLAGS2..FLAGS2 + 4].copy_from_slice(&flags2.to_le_bytes());
         b
     }
 
@@ -711,6 +733,26 @@ mod tests {
         assert_eq!(BlendMode::of_option("maximum"), None);
         // A root written before the field reads as opaque.
         assert_eq!(Halo3Shader::parse(&Halo3Shader::default().to_bytes()).unwrap().blend_mode, BlendMode::OPAQUE);
+    }
+
+    /// A decal's family and fade read back beside the halogram's edge fade
+    /// and the atmosphere: the regions do not overlap.
+    #[test]
+    fn a_decal_and_its_fade_read_back() {
+        let s = Halo3Shader {
+            family: Family::Decal,
+            blend_mode: BlendMode::ALPHA_BLEND,
+            layers: vec![Layer { bump: true, maps: [Some(5), None, Some(6)], ..Default::default() }],
+            fade: Some([50.0, 60.0]),
+            edge_fade: Some(EdgeFade { edge_tint: [0.5; 3], center_tint: [0.25; 3], power: 3.0 }),
+            atmosphere: Some(ATMOSPHERE_OFF),
+            ..Default::default()
+        };
+        let back = Halo3Shader::parse(&s.to_bytes()).unwrap();
+        assert_eq!(back, s);
+        assert_eq!(Family::from_raw(4), Some(Family::Decal));
+        assert_eq!(Family::Decal.name(), "decal");
+        assert_eq!(Halo3Shader::parse(&Halo3Shader::default().to_bytes()).unwrap().fade, None);
     }
 
     #[test]

@@ -275,6 +275,37 @@ fn disc_riverworld_vehicles_read_and_write_back_to_their_bytes() {
     }
 }
 
+/// Riverworld's decal systems read through the `decs` definition, write
+/// back to their bytes, and hold an `rmd ` method inline: a definition
+/// reference to `rmdf` and a template in the postprocess.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_riverworld_decal_systems_read_and_write_back_to_their_bytes() {
+    let Some(img) = image() else { return };
+    let mut m = disc::open_map(img, "maps/riverworld.map").unwrap();
+    let ids = m.tags_of_group(fourcc("decs"));
+    assert!(ids.len() >= 10, "{} decal systems", ids.len());
+    for id in ids {
+        let name = m.tag_name(id).unwrap_or("?").to_owned();
+        let tag = m.read_typed(id).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let root_len = tag.def.root.size as usize;
+        assert_eq!(tag.root_bytes().unwrap(), m.read_tag_addr(tag.addr, root_len).unwrap(), "{name}: root");
+        for seg in tag.segments().unwrap() {
+            let want = m.read_tag_addr(seg.addr, seg.bytes.len()).unwrap();
+            assert!(want == seg.bytes, "{name}: segment at {:#x}+{:#x}", seg.addr, seg.bytes.len());
+        }
+        let systems = tag.root.block("decal_system").unwrap();
+        assert!(!systems.is_empty(), "{name}");
+        let first = &systems[0];
+        assert_eq!(first.tag_ref("definition").unwrap().group, fourcc("rmdf"), "{name}");
+        let post = first.block("postprocess").unwrap();
+        assert_eq!(post[0].tag_ref("shader_template").unwrap().group, fourcc("rmt2"), "{name}");
+        let radius = first.floats("radius").unwrap();
+        assert!(radius[0] > 0.0 && radius[1] >= radius[0], "{name}: {radius:?}");
+        assert!(tag.root.float("runtime_maximum_radius").unwrap() >= radius[1], "{name}");
+    }
+}
+
 #[test]
 #[ignore = "reads the Halo 3 disc ($H3_ISO)"]
 fn disc_tag_references_name_tags_of_their_own_group() {

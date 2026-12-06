@@ -342,6 +342,9 @@ pub struct Converted {
     /// The ambient sound: the background sound and sound environment
     /// palettes and each Halo 2 cluster's entries ([`crate::acoustics`]).
     pub acoustics: Acoustics,
+    /// The scenario's decals on this BSP: placed, triangles, losses
+    /// ([`crate::decals`]).
+    pub decals: crate::decals::Report,
     /// The cluster meshes' water parts, out of the sections: the water
     /// pack's surfaces ([`crate::water::split`]).
     pub water: Vec<crate::water::WaterSurface>,
@@ -729,6 +732,9 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
     };
     let mut pieces = Vec::new();
     let mut h1_meshes = Vec::new();
+    // Per converted mesh, whether it is an instance's (the decals' flags
+    // keep some off the structure or the instances).
+    let mut instance_meshes = Vec::new();
     let mut source = Counts::default();
     // Each render method's path, for a water surface's look.
     let method_paths: Vec<String> = materials.iter().map(|m| m.path.clone()).collect();
@@ -788,6 +794,7 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         }
         for (mat, triangles) in by {
             let mat = chart_slot(&mut materials, mat as usize, chart, prefix);
+            instance_meshes.push(matches!(src, Source::Instance(_)));
             h1_meshes.push((
                 mat,
                 h1s::Mesh {
@@ -852,6 +859,11 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         let per_vertex = if tex.is_none() { vertex_lit.get(&i).copied() } else { None };
         add(Source::Instance(i), cluster, m, Some(p), tex, per_vertex, &mut pieces)?;
     }
+
+    // The scenario's decals: projected onto the meshes, appended as meshes
+    // of their own materials, after every other (docs/tools/h3/decals.md).
+    let instances_from = instance_meshes.iter().position(|&i| i).unwrap_or(instance_meshes.len());
+    let decals = crate::decals::place(&mut set.main, &scnr.root, &sbsp.root, prefix, &mut materials, &mut h1_meshes, instances_from)?;
 
     let (material_of, mut meshes_out): (Vec<u16>, Vec<h1s::Mesh>) = h1_meshes.into_iter().unzip();
     let flipped = h1s::fix_winding(&mut meshes_out);
@@ -957,6 +969,7 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         spill_parents,
         rewound_portals: vis.rewound,
         acoustics,
+        decals,
         water,
     })
 }

@@ -1,6 +1,6 @@
 # Halo 3 scenery, devices and sky as Halo 2 objects
 
-Status: Partly built (slice 8 of [import.md](import.md)). Scenery, machines, controls (as machines), crates and the sky convert and are placed, static or visible-only; Guardian plays with them. Man cannons and lifts do not push. Decals, animation, device behaviour and Halo 3 crate physics are left out by name. Disc tier not run in full.
+Status: Partly built (slice 8 of [import.md](import.md)). Scenery, machines, controls (as machines), crates and the sky convert and are placed, static or visible-only; Guardian plays with them. Man cannons and lifts do not push. Animation, device behaviour and Halo 3 crate physics are left out by name. Disc tier not run in full.
 Code: `crates/tools/h3convert/src/objects.rs` (`convert_object`, `crate_physics`, `convert_sky`), `h3convert/src/model.rs` (`read`, `to_halo1`, `convert`), `h3convert/src/atmosphere.rs`, `crates/apps/cmd-h1/src/h3_store_level.rs` (`object_step`), `crates/extensions/game-render/src/native_objects_glue/sky.rs`, `crates/rewrites/native-render/src/h3/objects.rs` (`SkyStage`). Tests: `h3convert/src/{objects_tests,model_tests,scenario_tests}.rs`, `cmd-h1/src/{h3_store_level_tests,h3_store_import_tests}.rs`.
 Switch: none. Evidence: [notes/2026-12-05-objects-evidence.md](notes/2026-12-05-objects-evidence.md), [notes/2026-12-06-sky-evidence.md](notes/2026-12-06-sky-evidence.md).
 
@@ -164,7 +164,7 @@ The authored `[fog]` is not seeded from `skya`. Retail draws the level's surface
 | A control's use | `placed as a machine: ... it does not operate`, on the `ctrl` |
 | Collision that does not read, or whose materials Halo 2's globals lack | `collision left out: ...`, on the `coll`; placed without it |
 | Placement flags past bit 0, `game_engine_flags`, `symmetric_placement` | on the placement; placed in every game |
-| Decals | `scenario::DECALS_LEFT_OUT` once per decal, on the `decs`: Halo 2 decals name a `deca` with its own bitmap and blend; `rmd ` is slice 11 |
+| Decals | not objects: projected onto the structure and drawn by the decal family ([decals.md](decals.md)) |
 | Sound scenery, giants and bipeds, effect scenery | each with its reason ([scenario.md](scenario.md)) |
 
 `h3_store_level::losses_key` records the losses of a tag the level reaches under `halo3\<scenario path>\objects.scnr` (they would refuse the level on their own key), each naming its tag. An object that fails to convert is not placed; its error is under its Halo 3 key.

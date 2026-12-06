@@ -852,7 +852,7 @@ mod tests {
         let cc = Halo3Shader { albedo: Albedo::TwoChangeColor, ..Default::default() };
         let u = object_uniform(&cc, [[Curve::Gamma2; 2]; tags::h3_shader::LAYERS], [false; tags::h3_shader::LAYERS], &colours);
         assert_eq!(&u[world::CHANGE_COLOURS..world::CHANGE_COLOURS + 8], &[0.1, 0.2, 0.3, 1.0, 0.4, 0.5, 0.6, 1.0]);
-        assert_eq!(&u[world::CHANGE_COLOURS + 12..world::BATCH_FLOATS], &[1.0, 0.5, 0.25, 1.0]);
+        assert_eq!(&u[world::CHANGE_COLOURS + 12..world::CHANGE_COLOURS + 16], &[1.0, 0.5, 0.25, 1.0]);
         assert!(world::reads_change_colours(&cc));
         assert!(world::reads_change_colours(&Halo3Shader { albedo: Albedo::FourChangeColor, ..Default::default() }));
         let glow = SelfIllum { times_diffuse: Some(0.0), ..Default::default() };

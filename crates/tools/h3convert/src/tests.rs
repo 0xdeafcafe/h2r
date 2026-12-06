@@ -756,6 +756,7 @@ pub(crate) fn invented(place: Placement) -> structure::Converted {
         spill_parents: Vec::new(),
         rewound_portals: 0,
         acoustics: Default::default(),
+        decals: Default::default(),
         water: Vec::new(),
     }
 }
@@ -1221,7 +1222,7 @@ fn disc_guardian_converts_with_the_source_s_triangles_and_vertices() {
     // The tags' own count, apart from the decoding.
     assert_eq!(c.source.triangles, want);
     // Every source triangle is drawn once.
-    assert_eq!(c.triangles(), c.source.triangles);
+    assert_eq!(c.triangles(), c.source.triangles + c.decals.triangles);
     assert_eq!(
         c.pieces.iter().map(|p| p.triangles).sum::<usize>(),
         c.source.triangles
@@ -1293,7 +1294,7 @@ fn disc_riverworld_s_bsp_0_converts_with_its_water_as_surfaces() {
         c.left_out
     );
     assert_eq!(c.source.triangles, want);
-    assert_eq!(c.triangles() + water, c.source.triangles);
+    assert_eq!(c.triangles() + water, c.source.triangles + c.decals.triangles);
     // Eleven cluster meshes carry the river, every vertex with its water
     // values; no water stream is a loss.
     let clusters: std::collections::BTreeSet<u32> = c.water.iter().map(|w| w.surface.cluster).collect();
@@ -1310,6 +1311,13 @@ fn disc_riverworld_s_bsp_0_converts_with_its_water_as_surfaces() {
         .find(|m| m.path.ends_with("riverworld_water_rough"))
         .expect("the river's material");
     assert_eq!(water.part_kind, h1convert::structure::PART_KIND_TRANSPARENT);
+    // The rock and grass decals land on the terrain (docs/tools/h3/decals.md):
+    // most of the listed decals draw, each family's material a decal part.
+    eprintln!("decals {:?}", c.decals);
+    assert!(c.decals.listed > 200, "{:?}", c.decals);
+    assert!(c.decals.placed * 4 >= c.decals.listed * 3, "{:?}", c.decals);
+    assert!(c.decals.triangles >= c.decals.placed);
+    assert!(c.materials.iter().any(|m| m.path.ends_with("granite") && m.part_kind == h1convert::structure::PART_KIND_DECAL));
     let [sbsp, ltmp] = c.to_store(&disc_halo2_globals()).unwrap();
     assert_eq!(sbsp.tag.key.path, "halo3\\levels\\multi\\riverworld\\riverworld");
     assert_eq!(ltmp.tag.key.path, sbsp.tag.key.path);
