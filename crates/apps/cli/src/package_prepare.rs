@@ -129,12 +129,24 @@ pub fn summary(out: &Converted, offs: bool) -> Vec<String> {
 }
 
 /// Before the game boots: look, never extract or convert. A stale store
-/// or a map not converted is a line naming `h2 package prepare`, which does
-/// the work with progress; a map that failed for this converter version
-/// stays failed (`--force` tries again). The game starts with what is
+/// or a map not converted is one line naming `h2 ark` (`ark_cmd::on_launch`),
+/// which does the work with progress; a map that failed for this converter version
+/// stays failed (`--force` tries again). The disc folder is looked at first
+/// ([`crate::ark_cmd::on_launch`]), which may ask to install. The game starts with what is
 /// there, so it never draws while it extracts or converts. Never fails.
-pub fn before_boot(disc: &Path, data: &Path, no_halo1: bool, no_halo3: bool, no_mappack: bool) {
-    crate::store_prepare::before_boot(disc, data);
+pub fn before_boot(
+    disc: &Path,
+    data: &Path,
+    no_halo1: bool,
+    no_halo3: bool,
+    no_mappack: bool,
+    no_ark_prompt: bool,
+    ark: bool,
+) {
+    let mut notes: Vec<String> = Vec::new();
+    if crate::store_prepare::before_boot(disc, data).is_some() {
+        notes.push("Halo 2 store out of date".to_owned());
+    }
     let o = Opts {
         force: false,
         halo1: crate::h1_import::auto_enabled(no_halo1),
@@ -147,11 +159,11 @@ pub fn before_boot(disc: &Path, data: &Path, no_halo1: bool, no_halo3: bool, no_
     match r {
         Ok(out) => {
             if out.to_convert > 0 {
-                eprintln!(
-                    "packages: {} maps not converted yet; not converted at launch, run `h2 package prepare`; the game starts with what is there",
-                    out.to_convert
-                );
+                notes.push(format!("{} maps not converted", out.to_convert));
             }
+            // New things in the disc folder, and the notes above: one line
+            // naming `h2 ark`, or one question on a terminal.
+            crate::ark_cmd::on_launch(disc, data, no_ark_prompt, ark, &notes);
             if out.not_retried > 0 {
                 eprintln!(
                     "packages: {} maps failed before and are not tried again (`h2 package prepare --force` tries)",
@@ -159,7 +171,10 @@ pub fn before_boot(disc: &Path, data: &Path, no_halo1: bool, no_halo3: bool, no_
                 );
             }
         }
-        Err(_) => eprintln!("packages: look stopped; the game starts with what is there"),
+        Err(_) => {
+            crate::ark_cmd::on_launch(disc, data, no_ark_prompt, ark, &notes);
+            eprintln!("packages: look stopped; the game starts with what is there");
+        }
     }
 }
 
