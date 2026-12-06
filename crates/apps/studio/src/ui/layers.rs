@@ -64,9 +64,9 @@ fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             }
         }
     }
-    changed |= ui.checkbox("X-ray", &mut layers.xray);
+    changed |= theme::checkbox(ui, &"X-ray", &mut layers.xray);
     ui.set_item_tooltip("Draw occluded overlays at quarter strength");
-    changed |= ui.checkbox("All labels", &mut layers.all_labels);
+    changed |= theme::checkbox(ui, &"All labels", &mut layers.all_labels);
     ui.set_item_tooltip("Caption every marker and volume, not only the hovered, selected and game type's");
     let mut previous_group = None;
     for id in LayerId::all() {
@@ -83,7 +83,7 @@ fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         ui.same_line();
         let mut on = layers.visible(id);
         let label = format!("{} ({})###{}", id.label(), app.layer_count(id), id.id());
-        if ui.checkbox(label, &mut on) {
+        if theme::checkbox(ui, &label, &mut on) {
             layers.set(id, on);
             changed = true;
         }

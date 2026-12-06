@@ -6,13 +6,13 @@
 //! through [`Action::SetArea`] as one undo step (a drag is one step), and
 //! an area `Area::validate` refuses goes to the status line with its
 //! sentence and leaves the document as it was.
+use crate::ui::controls;
 use dear_imgui_rs::Ui;
 use scenario_edit::AreaFrom;
 use scenario_edit::area_edit::{self, ShapeKind};
 use scenario_edit::marker_view::game_markers::area::MIN_POINTS;
 use scenario_edit::marker_view::game_markers::{Area, Shape};
 
-use super::drag_fmt;
 use crate::app::{Action, App};
 use crate::theme;
 
@@ -69,7 +69,7 @@ pub(super) fn rows(ui: &Ui, app: &mut App, index: usize) {
         } else {
             k.name().to_owned()
         };
-        if ui.small_button(label) && k != kind {
+        if controls::ghost(ui, &label, &label) && k != kind {
             let yaw = app.session.flag_yaw(index);
             let next = area_edit::with_shape(&area, k, yaw).map_err(|e| e.to_string());
             store(app, index, next, false);
@@ -81,23 +81,19 @@ pub(super) fn rows(ui: &Ui, app: &mut App, index: usize) {
     let mut done = false;
     match &mut next.shape {
         Shape::Radius(r) | Shape::Sphere(r) => {
-            changed |= drag_fmt(ui, "Radius".to_owned(), 0.05, "%.2f", r);
-            done |= ui.is_item_deactivated_after_edit();
+            changed |= number(ui, &"Radius", r, &mut done);
         }
         Shape::Box { half } => {
             for (i, name) in ["Half x", "Half y"].into_iter().enumerate() {
-                changed |= drag_fmt(ui, name.to_owned(), 0.05, "%.2f", &mut half[i]);
-                done |= ui.is_item_deactivated_after_edit();
+                changed |= number(ui, &name, &mut half[i], &mut done);
             }
         }
         Shape::Path(_) => {}
     }
     // A ball has no height: its radius is all of it.
     if !matches!(next.shape, Shape::Sphere(_)) {
-        changed |= drag_fmt(ui, "Below".to_owned(), 0.05, "%.2f", &mut next.below);
-        done |= ui.is_item_deactivated_after_edit();
-        changed |= drag_fmt(ui, "Above".to_owned(), 0.05, "%.2f", &mut next.above);
-        done |= ui.is_item_deactivated_after_edit();
+        changed |= number(ui, &"Below", &mut next.below, &mut done);
+        changed |= number(ui, &"Above", &mut next.above, &mut done);
     }
 
     let mut remove = None;
@@ -105,13 +101,11 @@ pub(super) fn rows(ui: &Ui, app: &mut App, index: usize) {
         let n = points.len();
         for (i, p) in points.iter_mut().enumerate() {
             let _row = ui.push_id(i);
-            changed |= drag_fmt(ui, format!("Point {}  x", i + 1), 0.05, "%.2f", &mut p[0]);
-            done |= ui.is_item_deactivated_after_edit();
+            changed |= number(ui, &format!("Point {}  x", i + 1), &mut p[0], &mut done);
             ui.same_line();
-            changed |= drag_fmt(ui, "y".to_owned(), 0.05, "%.2f", &mut p[1]);
-            done |= ui.is_item_deactivated_after_edit();
+            changed |= number(ui, &"y", &mut p[1], &mut done);
             ui.same_line();
-            if ui.small_button("Remove") {
+            if controls::ghost(ui, "Remove", "Remove") {
                 remove = Some(i);
             }
             if n <= MIN_POINTS {
@@ -138,4 +132,13 @@ pub(super) fn rows(ui: &Ui, app: &mut App, index: usize) {
     if done {
         app.dispatch(Action::SealEdit);
     }
+}
+
+/// A number field with its label after it; `done` is set when an edit ends.
+fn number(ui: &Ui, label: &str, v: &mut f32, done: &mut bool) -> bool {
+    let changed = theme::number_f32(ui, &format!("##{label}"), v, 96.0, 0.05, 2);
+    *done |= ui.is_item_deactivated_after_edit();
+    ui.same_line();
+    ui.text(label);
+    changed
 }

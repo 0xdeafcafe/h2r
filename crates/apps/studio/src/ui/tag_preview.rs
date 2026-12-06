@@ -30,9 +30,48 @@ enum Media {
 #[derive(Default)]
 pub(in crate::ui) struct Visual {
     current: Option<(PreviewKey, Result<Media, String>)>,
+    /// The height of the well the picture is centred in, while one is drawn.
+    well: Option<f32>,
 }
 
 impl Visual {
+    /// The picture in a well as wide as the pane and `height` high: filled,
+    /// rounded, the picture centred and fitted (the stacked sheet's preview).
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::ui) fn draw_in_well(
+        &mut self,
+        ui: &Ui,
+        app: &mut App,
+        key: &TagKey,
+        gpu: &mut Gpu<'_>,
+        pictures: &mut MapListUi,
+        slot: &str,
+        height: f32,
+    ) {
+        self.well = Some(height);
+        let edge = ui.content_region_avail()[0];
+        self.draw(ui, app, key, gpu, pictures, slot, edge);
+        self.well = None;
+    }
+
+    /// Draw the well's fill and place the cursor for a picture of `size`
+    /// fitted inside it; the cursor goes under the well after the picture.
+    fn well_frame(ui: &Ui, height: f32, size: [f32; 2], image: impl FnOnce([f32; 2])) {
+        let width = ui.content_region_avail()[0];
+        let origin = ui.cursor_screen_pos();
+        ui.get_window_draw_list()
+            .add_rect(origin, [origin[0] + width, origin[1] + height], theme::BG)
+            .rounding(6.0)
+            .filled(true)
+            .build();
+        let fit = (width / size[0].max(1.0)).min(height / size[1].max(1.0));
+        let shown = [size[0] * fit, size[1] * fit];
+        ui.set_cursor_screen_pos([origin[0] + (width - shown[0]) * 0.5, origin[1] + (height - shown[1]) * 0.5]);
+        image(shown);
+        ui.set_cursor_screen_pos([origin[0], origin[1] + height]);
+        ui.dummy([width, 0.0]);
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(in crate::ui) fn draw(
         &mut self,
@@ -71,6 +110,10 @@ impl Visual {
         match self.current.as_ref().map(|(_, value)| value) {
             Some(Ok(Media::Image(pic))) => {
                 if let Some(tex) = pictures.picture(gpu, slot, pic) {
+                    if let Some(height) = self.well {
+                        Self::well_frame(ui, height, [pic.width as f32, pic.height as f32], |size| ui.image(tex, size));
+                        return;
+                    }
                     let scale = edge.min(ui.content_region_avail()[0])
                         / pic.width.max(pic.height).max(1) as f32;
                     let scale = scale.min(1.0);
@@ -78,10 +121,15 @@ impl Visual {
                 }
             }
             Some(Ok(Media::Model { id, .. })) => {
+                if let Some(height) = self.well {
+                    Self::well_frame(ui, height, [4.0, 3.0], |size| ui.image(id.texture_id(), size));
+                    return;
+                }
                 let width = edge.min(ui.content_region_avail()[0]);
                 ui.image(id.texture_id(), [width, width * 0.75]);
             }
-            Some(Err(message)) => ui.text_wrapped(message),
+            // A preview that failed is a well with a reason, not a bare line.
+            Some(Err(message)) => crate::theme::empty_state(ui, crate::theme::icon::PACKAGE, "No preview", &message),
             None => {}
         }
     }
@@ -167,41 +215,39 @@ impl Sound {
                 return;
             }
         };
-        let caption = if looping {
-            "Play loop sample"
-        } else {
-            "Play preview"
+        // One toggle: play, then stop while it plays; the length is a caption.
+        let playing = app.audition.state().playing;
+        let (glyph, tip) = match (playing, looping) {
+            (true, _) => (crate::theme::icon::CLOSE, "Stop the sound"),
+            (false, true) => (crate::theme::icon::RUN, "Play the loop sample"),
+            (false, false) => (crate::theme::icon::RUN, "Play the preview"),
         };
-        if ui.button(caption)
-            && let Err(error) = app.sound_play(audio.id, audio.range, 0, 0)
-        {
-            app.error(error.to_string());
+        if crate::theme::icon_button(ui, glyph, "sound-toggle", tip, playing) {
+            if playing {
+                app.sound_stop();
+            } else if let Err(error) = app.sound_play(audio.id, audio.range, 0, 0) {
+                app.error(error.to_string());
+            }
         }
         ui.same_line();
-        if ui.button("Stop preview") {
-            app.sound_stop();
-        }
-        ui.same_line();
+        ui.align_text_to_frame_padding();
         ui.text_disabled(format!("{:.2} s", audio.duration as f64 / 1000.0));
         let width = ui.content_region_avail()[0].clamp(1.0, 480.0);
         let origin = ui.cursor_screen_pos();
-        let height = 48.0;
+        let height = 96.0;
         ui.dummy([width, height]);
         let dl = ui.get_window_draw_list();
         let mid = origin[1] + height * 0.5;
         let step = width / audio.waveform.len().max(1) as f32;
-        dl.add_rect(
-            origin,
-            [origin[0] + width, origin[1] + height],
-            theme::RAISED,
-        )
-        .filled(true)
-        .build();
+        dl.add_rect(origin, [origin[0] + width, origin[1] + height], theme::BG)
+            .rounding(6.0)
+            .filled(true)
+            .build();
         for (i, [lo, hi]) in audio.waveform.iter().enumerate() {
             let x = origin[0] + i as f32 * step;
             let top = mid - f32::from(*hi) / 32768.0 * height * 0.5;
             let bottom = mid - f32::from(*lo) / 32768.0 * height * 0.5;
-            dl.add_rect([x, top], [x + step, bottom.max(top + 1.0)], theme::ACCENT)
+            dl.add_rect([x, top], [x + step, bottom.max(top + 1.0)], [theme::TEXT[0], theme::TEXT[1], theme::TEXT[2], 0.7])
                 .filled(true)
                 .build();
         }

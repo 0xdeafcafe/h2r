@@ -140,14 +140,11 @@ pub fn tree(
 fn root_node(ui: &Ui, fonts: &Fonts, cx: &mut Cx<'_>, root: Root, body: impl FnOnce(&mut Cx<'_>)) {
     let this = Browse::root(root);
     let f = ui.push_font(fonts.bold);
-    let node = ui
-        .tree_node_config(format!("ui-root-{}", root.name()))
-        .label(root.title())
-        .default_open(true)
-        .open_on_arrow(true)
-        .span_avail_width(true)
-        .selected(cx.at.as_ref() == Some(&this))
-        .push();
+    let mut flags = dear_imgui_rs::TreeNodeFlags::DEFAULT_OPEN | dear_imgui_rs::TreeNodeFlags::OPEN_ON_ARROW;
+    if cx.at.as_ref() == Some(&this) {
+        flags |= dear_imgui_rs::TreeNodeFlags::SELECTED;
+    }
+    let node = crate::theme::tree_node(ui, &format!("ui-root-{}", root.name()), root.title(), flags);
     f.pop();
     if ui.is_item_clicked() && !ui.is_item_toggled_open() {
         cx.actions.push(Action::UiBrowse(Some(this)));
@@ -170,14 +167,14 @@ fn walk(ui: &Ui, folder: &Folder, root: Root, cx: &mut Cx<'_>, row: fn(&Ui, &Ite
             Some(Pick::Retail { tag, .. }) => root == Root::Retail && sub.contains(tag),
             None => false,
         };
-        let node = ui
-            .tree_node_config(format!("ui-folder-{}-{}", root.name(), sub.id))
-            .label(format!("{}  {}", icon::FOLDER, sub.label))
-            .default_open(cx.open || holds_pick)
-            .open_on_arrow(true)
-            .span_avail_width(true)
-            .selected(cx.at.as_ref() == Some(&this))
-            .push();
+        let mut flags = dear_imgui_rs::TreeNodeFlags::OPEN_ON_ARROW;
+        if cx.open || holds_pick {
+            flags |= dear_imgui_rs::TreeNodeFlags::DEFAULT_OPEN;
+        }
+        if cx.at.as_ref() == Some(&this) {
+            flags |= dear_imgui_rs::TreeNodeFlags::SELECTED;
+        }
+        let node = crate::theme::tree_node(ui, &format!("ui-folder-{}-{}", root.name(), sub.id), &format!("{}  {}", icon::FOLDER, sub.label), flags);
         if ui.is_item_clicked() && !ui.is_item_toggled_open() {
             cx.actions.push(Action::UiBrowse(Some(this)));
         }
@@ -199,12 +196,8 @@ fn ours_row(ui: &Ui, item: &Item, cx: &mut Cx<'_>) {
         .map(Vec::as_slice)
         .unwrap_or(&[]);
     let picked = matches!(&cx.pick, Some(Pick::Native { screen: s, .. }) if s == screen);
-    let node = ui
-        .tree_node_config(format!("ui-{screen}"))
-        .label(format!("{}  {}", icon::LAYERS, item.label))
-        .default_open(cx.open || picked)
-        .span_avail_width(true)
-        .push();
+    let flags = if cx.open || picked { dear_imgui_rs::TreeNodeFlags::DEFAULT_OPEN } else { dear_imgui_rs::TreeNodeFlags::empty() };
+    let node = crate::theme::tree_node(ui, &format!("ui-{screen}"), &format!("{}  {}", icon::LAYERS, item.label), flags);
     let Some(_node) = node else { return };
     for state in states {
         let this = Pick::Native {
@@ -280,11 +273,11 @@ fn preview_picture(
     ui.set_next_item_width(140.0);
     ui.slider_f32("Zoom", &mut s.zoom, 0.5, 3.0);
     ui.same_line();
-    ui.checkbox("Rects", &mut s.show_rects);
+    crate::theme::checkbox(ui, "Rects", &mut s.show_rects);
     ui.same_line();
-    ui.checkbox("Title safe", &mut s.show_safe);
+    crate::theme::checkbox(ui, "Title safe", &mut s.show_safe);
     ui.same_line();
-    ui.checkbox("Reserved", &mut s.show_reserved);
+    crate::theme::checkbox(ui, "Reserved", &mut s.show_reserved);
     if matches!(s.pick.as_ref(), Some(Pick::Native { .. })) {
         transport::bar(ui, s, &mut st.transport);
     }
@@ -298,7 +291,7 @@ fn preview_picture(
         })
         .unwrap_or_default();
     let Some(shot) = s.shot() else {
-        ui.text_disabled("Pick a screen and a state on the left.");
+        crate::theme::empty_state(ui, icon::SLIDERS, "No screen picked", "Pick a screen and a state in the list.");
         return None;
     };
     ui.same_line();

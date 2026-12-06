@@ -10,6 +10,7 @@ use geometry_edit::mesh_edit::{DeleteWhat, MergeAt, Mesh, MeshOp, SelectMode};
 use geometry_edit::{DEFAULT_LOD_RATIOS, Target, TargetKind};
 
 use crate::app::Action;
+use crate::theme;
 use crate::app::mesh_tool::{self, Dispatch, MeshTool, ToolKey};
 use crate::app::modeling::{self as model, ModelAction};
 
@@ -124,7 +125,10 @@ const MERGE_AT: [(MergeAt, &str); 3] = [
 fn merge_at(ui: &Ui, label: &str, at: &mut MergeAt) -> bool {
     let shown = MERGE_AT.iter().find(|(a, _)| *a == *at).map_or("Cursor", |(_, n)| *n);
     let mut changed = false;
-    if let Some(_c) = ui.begin_combo(label, shown) {
+    let (text, id) = label.split_once("##").unwrap_or((label, label));
+    ui.text(text);
+    ui.same_line();
+    if let Some(_c) = theme::combo(ui, &format!("##{id}"), shown, 160.0) {
         for (option, name) in MERGE_AT {
             if ui.selectable_config(name).selected(option == *at).build() && option != *at {
                 *at = option;
@@ -218,7 +222,7 @@ pub(super) fn panel(ui: &Ui, tool: &mut MeshTool, mesh: &Mesh, t: Target, rev: u
     command(ui, "Extrude", ToolKey::Extrude, tool, mesh, t, actions);
     float(ui, "Inset thickness##mesh-inset-thickness", &mut tool.params.inset_thickness);
     float(ui, "Inset depth##mesh-inset-depth", &mut tool.params.inset_depth);
-    ui.checkbox("Each face alone##mesh-inset-individual", &mut tool.params.inset_individual);
+    theme::checkbox(ui, &"Each face alone##mesh-inset-individual", &mut tool.params.inset_individual);
     command(ui, "Inset", ToolKey::Inset, tool, mesh, t, actions);
     float(ui, "Bevel width##mesh-bevel-width", &mut tool.params.bevel_width);
     command(ui, "Bevel", ToolKey::Bevel, tool, mesh, t, actions);
@@ -238,7 +242,9 @@ pub(super) fn panel(ui: &Ui, tool: &mut MeshTool, mesh: &Mesh, t: Target, rev: u
     // A picker: the mode's own kind, or one named.
     const BY_MODE: &str = "The mode's kind";
     let shown = tool.params.delete.map_or(BY_MODE, delete_name);
-    if let Some(_c) = ui.begin_combo("Delete what##mesh-delete-what", shown) {
+    ui.text("Delete what");
+    ui.same_line();
+    if let Some(_c) = theme::combo(ui, "##mesh-delete-what", &shown, 160.0) {
         if ui.selectable_config(BY_MODE).selected(tool.params.delete.is_none()).build() {
             tool.params.delete = None;
         }
@@ -267,8 +273,8 @@ pub(super) fn panel(ui: &Ui, tool: &mut MeshTool, mesh: &Mesh, t: Target, rev: u
 
     ui.separator();
     ui.text("Overlays");
-    ui.checkbox("Wire and points##mesh-overlay-wire", &mut tool.overlays.wire);
-    ui.checkbox("Normals##mesh-overlay-normals", &mut tool.overlays.normals);
+    theme::checkbox(ui, &"Wire and points##mesh-overlay-wire", &mut tool.overlays.wire);
+    theme::checkbox(ui, &"Normals##mesh-overlay-normals", &mut tool.overlays.normals);
     if tool.overlays.normals && float(ui, "Normal length##mesh-overlay-normal-length", &mut tool.overlays.normal_length) {
         tool.overlays.normal_length = tool.overlays.normal_length.max(0.0);
     }
@@ -325,7 +331,7 @@ fn op_params(ui: &Ui, op: &mut MeshOp) -> bool {
         } => {
             let a = float(ui, "Thickness##mesh-last-thickness", thickness);
             let b = float(ui, "Depth##mesh-last-depth", depth);
-            let c = ui.checkbox("Each face alone##mesh-last-individual", individual);
+            let c = theme::checkbox(ui, &"Each face alone##mesh-last-individual", individual);
             a || b || c
         }
         MeshOp::Bevel { width } => float(ui, "Width##mesh-last-width", width),
@@ -340,7 +346,9 @@ fn op_params(ui: &Ui, op: &mut MeshOp) -> bool {
         MeshOp::Weld { distance } => float(ui, "Distance##mesh-last-weld", distance),
         MeshOp::Delete { what } => {
             let mut changed = false;
-            if let Some(_c) = ui.begin_combo("What##mesh-last-delete", delete_name(*what)) {
+            ui.text("What");
+            ui.same_line();
+            if let Some(_c) = theme::combo(ui, "##mesh-last-delete", &delete_name(*what), 160.0) {
                 for (option, name) in DELETE {
                     if ui.selectable_config(name).selected(option == *what).build() && option != *what {
                         *what = option;

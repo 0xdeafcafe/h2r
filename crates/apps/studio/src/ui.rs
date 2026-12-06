@@ -5,6 +5,7 @@
 //! kind of asset. Document edits go back to [`App`] as [`Action`]s.
 
 mod bar;
+mod bsp_summary;
 pub(crate) mod controls;
 mod chain_row;
 mod console;
@@ -551,7 +552,7 @@ impl Studio {
             }
             "packages" => {
                 let target = app.write_target_name();
-                frame::hop(app, crate::app::graph::Address::Other { kind: "pkg".into(), rest: target });
+                frame::open(app, crate::app::graph::Address::Other { kind: "pkg".into(), rest: target });
             }
             _ => self.want_panel = Some((format!("###{id}"), 6)),
         }
@@ -1221,15 +1222,11 @@ impl Studio {
                     format!("{} of {}", shown.len(), b.len())
                 };
                 let header = format!("{}  {}  ({count})", theme::block_icon(kind), b.def.label);
-                let mut node = ui
-                    .tree_node_config(format!("block-{kind:?}"))
-                    .label(header)
-                    .span_avail_width(true);
                 if !filter.is_empty() {
                     // A search opens every block with a match.
-                    node = node.opened(true, Condition::Always);
+                    ui.set_next_item_open(true);
                 }
-                let node = node.push();
+                let node = crate::theme::tree_node(ui, &format!("block-{kind:?}"), &header, dear_imgui_rs::TreeNodeFlags::empty());
                 if let Some(_p) = ui.begin_popup_context_item() {
                     place = entry_menu(ui, session, kind, None, actions).or(place);
                 }
@@ -1318,13 +1315,11 @@ impl Studio {
                     };
                     let all: Vec<_> = rows.iter().map(|&i| (kind, i)).collect();
                     let name = scenario.tag_name(*id).unwrap_or("?");
-                    let open = ui
-                        .tree_node_config(format!("fold-{kind:?}-{}", id.0))
-                        .label(format!("{name} \u{d7}{}", rows.len()))
-                        .open_on_arrow(true)
-                        .span_avail_width(true)
-                        .selected(all.iter().all(|e| session.is_selected(*e)))
-                        .push();
+                    let mut flags = dear_imgui_rs::TreeNodeFlags::OPEN_ON_ARROW;
+                    if all.iter().all(|e| session.is_selected(*e)) {
+                        flags |= dear_imgui_rs::TreeNodeFlags::SELECTED;
+                    }
+                    let open = crate::theme::tree_node(ui, &format!("fold-{kind:?}-{}", id.0), &format!("{name} \u{d7}{}", rows.len()), flags);
                     if ui.is_item_clicked() && !ui.is_item_toggled_open() {
                         actions.push(Action::SelectMany(all));
                     }
@@ -1369,7 +1364,8 @@ impl Studio {
                 self.play.preview_header(ui, app);
                 if app.session.is_open() || app.loaded_halo1().is_some() {
                     if app.session.map_name().is_some() {
-                        controls::same_line_if_fits(ui, "Find placements…");
+                        // A rule after the run action, then the pickers.
+                        controls::strip_rule(ui);
                     }
                     if controls::picker(ui, "Find placements", "find-placements")
                         || app.session.is_open() && interact::find_requested(interact::Panel::Outliner)
@@ -1417,7 +1413,7 @@ impl Studio {
                         && ui.is_key_pressed(Key::Escape);
                     viewport.draw(ui, app, gpu, cancel, actions);
                     play.overlay(ui, app, viewport.shown().map(|(r, _)| r));
-                    tool_options::footer(ui, app, viewport.shown().map(|(r, _)| r));
+                    tool_options::footer_plate(ui, app, viewport.shown().map(|(r, _)| r), &self.fonts);
                     if viewport.hovered() || viewport.looking() {
                         self.hint = Some(viewport.tool_hint().unwrap_or_else(|| {
                             "RMB look and fly · Alt+LMB orbit · MMB pan · Wheel dolly".into()
@@ -1767,8 +1763,7 @@ impl Studio {
         }
         let templates = [("courtyard", "Courtyard"), ("empty", "Empty floor"), ("range", "VR range")];
         let current = templates.iter().find(|row| row.0 == template).map_or("Courtyard", |row| row.1);
-        ui.set_next_item_width(240.0);
-        if let Some(_menu) = ui.begin_combo("Template", current) {
+        if let Some(_menu) = crate::theme::combo(ui, "##template", current, 240.0) {
             for (id, label) in templates {
                 if ui.selectable_config(label).selected(id == template).build() {
                     template = id;
@@ -1976,14 +1971,10 @@ fn volume_outliner(
     } else {
         format!("{} of {total}", shown.len())
     };
-    let mut node = ui
-        .tree_node_config("block-volumes")
-        .label(format!("{}  Volumes  ({count})", icon::BOX))
-        .span_avail_width(true);
     if !filter.is_empty() || reveal {
-        node = node.opened(true, Condition::Always);
+        ui.set_next_item_open(true);
     }
-    let node = node.push();
+    let node = crate::theme::tree_node(ui, "block-volumes", &format!("{}  Volumes  ({count})", icon::BOX), dear_imgui_rs::TreeNodeFlags::empty());
     if let Some(_p) = ui.begin_popup_context_item() {
         volume_menu(ui, session, actions);
     }
@@ -2037,14 +2028,10 @@ fn ground_outliner(
     if labels.is_empty() && !show_empty {
         return None;
     }
-    let mut node = ui
-        .tree_node_config("block-ground")
-        .label(format!("{}  AI and objectives  ({})", icon::FLAG, labels.len()))
-        .span_avail_width(true);
     if !filter.is_empty() {
-        node = node.opened(true, Condition::Always);
+        ui.set_next_item_open(true);
     }
-    let _node = node.push()?;
+    let _node = crate::theme::tree_node(ui, "block-ground", &format!("{}  AI and objectives  ({})", icon::FLAG, labels.len()), dear_imgui_rs::TreeNodeFlags::empty())?;
     let mut place = None;
     let building = state == crate::app::ground::GroundState::Building;
     let d = ui.begin_disabled_with_cond(building);
@@ -2068,11 +2055,7 @@ fn ground_outliner(
             .filter(|(_, l)| l.kind == kind)
             .map(|(i, _)| *i)
             .collect();
-        let Some(_row) = ui
-            .tree_node_config(format!("ground-{}", kind.text()))
-            .label(format!("{}  ({})", kind.title(), mine.len()))
-            .span_avail_width(true)
-            .push()
+        let Some(_row) = crate::theme::tree_node(ui, &format!("ground-{}", kind.text()), &format!("{}  ({})", kind.title(), mine.len()), dear_imgui_rs::TreeNodeFlags::empty())
         else {
             continue;
         };
@@ -2119,11 +2102,7 @@ fn halo1_outliner(
             let block = block_of(kind);
             let n = view.of(kind).count();
             let header = format!("{}  {}  ({n})", theme::block_icon(block), kind.label());
-            let Some(_node) = ui
-                .tree_node_config(format!("h1-{kind:?}"))
-                .label(header)
-                .span_avail_width(true)
-                .push()
+            let Some(_node) = crate::theme::tree_node(ui, &format!("h1-{kind:?}"), &header, dear_imgui_rs::TreeNodeFlags::empty())
             else {
                 continue;
             };

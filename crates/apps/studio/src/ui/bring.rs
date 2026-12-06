@@ -24,9 +24,9 @@ pub(super) fn strip(ui: &Ui, app: &mut App, tag: &str) {
         return;
     };
     ui.text_disabled(if b.copy {
-        "NEW TAG PATH"
+        "New tag path"
     } else {
-        "TAKE FROM MAP (blank: the first that has it)"
+        "Take from map (blank: the first that has it)"
     });
     ui.same_line();
     if ui.input_text("##bring-text", &mut b.text).build() {

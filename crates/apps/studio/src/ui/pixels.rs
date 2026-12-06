@@ -34,7 +34,8 @@ pub fn draw(ui: &Ui, app: &mut App, tag: &str) {
             app.pixels.status = e;
         }
     }
-    theme::section(ui, format!("PIXELS  {want}   edits go to {}", app.write_target_name()));
+    // The head names the tag once; the lens names where edits go.
+    theme::section(ui, format!("PIXELS   edits go to {}", app.write_target_name()));
     if app.pixels.doc.is_none() {
         empty(ui, app, &want);
         return;
@@ -130,8 +131,7 @@ fn canvas(ui: &Ui, app: &mut App) {
     let levels = d.mips().len();
     app.pixels.mip = app.pixels.mip.min(levels.saturating_sub(1));
     ui.same_line();
-    ui.set_next_item_width(80.0);
-    if let Some(_c) = ui.begin_combo("Mip##px-mip", format!("{}", app.pixels.mip)) {
+    if let Some(_c) = crate::theme::combo(ui, "##px-mip", &format!("Mip {}", app.pixels.mip), 96.0) {
         for m in 0..levels {
             if ui.selectable_config(format!("{m}##px-mip-{m}")).selected(app.pixels.mip == m).build() {
                 app.pixels.mip = m;
@@ -139,7 +139,7 @@ fn canvas(ui: &Ui, app: &mut App) {
         }
     }
     ui.same_line();
-    ui.checkbox("UV wires##px-wires", &mut app.pixels.show_wires);
+    crate::theme::checkbox(ui, "UV wires##px-wires", &mut app.pixels.show_wires);
     if app.pixels.show_wires {
         app.pixels_wires();
     }
@@ -240,7 +240,7 @@ fn layers(ui: &Ui, app: &mut App) {
         .unwrap_or_default();
     for (i, (name, visible)) in rows.iter().enumerate().rev() {
         let mut on = *visible;
-        if ui.checkbox(format!("##px-vis-{i}"), &mut on) {
+        if crate::theme::checkbox(ui, &format!("##px-vis-{i}"), &mut on) {
             if let Some(d) = app.pixels.doc.as_mut() {
                 let _ = d.set_visible(i, on);
             }
@@ -295,7 +295,7 @@ fn image(ui: &Ui, app: &mut App) {
         let _ = app.pixels_send();
     }
     let now = app.pixels.doc.as_ref().map(|d| d.format().to_owned()).unwrap_or_default();
-    if let Some(_c) = ui.begin_combo("Format##px-format", now.to_uppercase()) {
+    if let Some(_c) = crate::theme::combo(ui, "##px-format", &now.to_uppercase(), ui.content_region_avail()[0]) {
         for f in FORMATS {
             if ui.selectable_config(format!("{}##px-format-{f}", f.to_uppercase())).selected(now == f).build() {
                 app.pixels.status = match app.pixels.doc.as_mut().map(|d| d.set_format(f)) {

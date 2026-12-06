@@ -62,16 +62,14 @@ fn crumbs(
     let last_plain = current.is_none();
     if parts.is_empty() && last_plain {
         ui.text(root.title());
-    } else if ui.small_button(format!("{}##crumb-root", root.title())) {
+    } else if crate::ui::controls::ghost(ui, root.title(), "crumb-root") {
         go = Some(Browse::root(root));
     }
     for (i, (label, id)) in parts.iter().enumerate() {
-        ui.same_line();
-        ui.text_disabled(">");
-        ui.same_line();
+        crate::ui::controls::crumb_separator(ui);
         if last_plain && i + 1 == parts.len() {
             ui.text(label);
-        } else if ui.small_button(format!("{label}##crumb-{id}")) {
+        } else if crate::ui::controls::ghost(ui, label, &format!("crumb-{id}")) {
             go = Some(Browse {
                 root,
                 folder: id.clone(),
@@ -79,9 +77,7 @@ fn crumbs(
         }
     }
     if let Some(c) = current {
-        ui.same_line();
-        ui.text_disabled(">");
-        ui.same_line();
+        crate::ui::controls::crumb_separator(ui);
         ui.text(c);
     }
     go
@@ -146,7 +142,7 @@ pub fn show(ui: &Ui, app: &mut App, st: &mut GalleryUi, gpu: &mut Gpu<'_>, at: B
     ui.slider_f32("Size", &mut g.zoom, 0.4, 1.0);
     if at.root == Root::Ours {
         ui.same_line();
-        ui.checkbox("All states", &mut g.states);
+        crate::theme::checkbox(ui, "All states", &mut g.states);
     }
     let (zoom, states) = (g.zoom, g.states);
     let sections = app.ui_screens.sections(&at, states);
