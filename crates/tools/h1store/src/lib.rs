@@ -5,6 +5,7 @@
 //! - [`key`]: the `halo1\` path scheme.
 //! - [`sources`]: which maps are imported, and in what order.
 //! - [`inputs`]: the inputs hash of a converted key.
+//! - [`memo`]: the conversion memo, by source fingerprint.
 //! - [`Store`]: tags put under the dedup rules, the index, level entries,
 //!   named errors and the revision.
 //!
@@ -17,12 +18,14 @@ mod error;
 pub mod inputs;
 pub mod key;
 mod level;
+pub mod memo;
 pub mod sources;
 mod store;
 
 pub use bridge::{Built, Refs, payload_of};
 pub use error::{Error, Result};
 pub use inputs::{Inputs, InputsHash};
+pub use memo::{Fingerprint, MemoOut};
 pub use level::{CLOUDS_FILE, LevelEntry, clouds_path, level_dir};
 pub use sources::{LevelKind, Plan, Skipped, Source, SourceKind};
 pub use store::{Action, IndexEntry, Outcome, SourceInfo, Store, View};

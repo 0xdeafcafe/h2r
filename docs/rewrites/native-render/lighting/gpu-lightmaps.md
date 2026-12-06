@@ -497,8 +497,8 @@ The game ([agent-api.md](../../../extensions/agent/agent-api.md)):
   authored sun. A moved sun parts from the painted one.
 - The bake's working buffers are about 180 MB at Final at the cap; a GPU
   with less runs it in tiles.
-- A Halo 1 map converted by `h1convert` has colour pages and no fitted
-  sources; it bakes with `calibrate: none`.
+- A Halo 1 map converted by `h1convert` has colour pages (palette `-1`, read direct
+  by cli `solver/input.rs`) and no fitted sources; it bakes with `calibrate: none`.
 
 ## Slices
 

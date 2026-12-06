@@ -147,6 +147,7 @@ impl Halo1 {
                 only: &[],
                 need_halo2: true,
                 dry_run: false,
+                verify_memo: false,
             },
             &mut |s| eprintln!("halo1: {s}"),
         )

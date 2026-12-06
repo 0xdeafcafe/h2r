@@ -4023,6 +4023,7 @@ dependencies = [
  "map",
  "mopp",
  "scenario-edit",
+ "sha2 0.10.9",
  "tags",
  "tempfile",
  "thiserror 2.0.21",

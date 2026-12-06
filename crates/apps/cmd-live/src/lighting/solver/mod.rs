@@ -147,7 +147,7 @@ pub fn compare<R: Read + Seek>(
     for (page, mip, trace) in traced {
         let split = solve::split_page(&trace, &mip.retail, k, 1);
         ensure!(page.group == 0, "only the bound lightmap group has display pages");
-        let palette = u8::try_from(page.palette)?;
+        let palette = u8::try_from(page.palette.context("a colour lightmap page: the relight split reads P8 pages")?)?;
         let image = u16::try_from(page.image)?;
         let stem = relight::page_stem(image, palette, mip.level);
         if let Some([retail, on, off, direct]) =
