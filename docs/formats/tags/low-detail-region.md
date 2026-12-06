@@ -34,7 +34,7 @@ their bytes.
 A retail map rebuilt with its own region (`build::from_repo`,
 `level_sandbox::build_file` for a Halo 2 level) has every copy's region
 equal to the base, so its offsets and region stay byte for byte. A Halo 1
-level ([asset-store.md](../../tools/h1/asset-store.md), "Build on load")
+level ([asset-store.md](../../games/h1/asset-store.md), "Build on load")
 has no base: its region is only the pictures its Halo 2 bitmaps need.
 
 The adds onto a retail file (`add_closure`, `onto_retail_adding`) keep
@@ -45,7 +45,7 @@ that file's pinned region and leave pictures as the source has them.
 | Source | Region it reports for a copy |
 |---|---|
 | `TagRepo::for_map(m)` | `m`'s, for every bitmap `m`'s manifest lists |
-| `TagRepo` (otherwise), `h1store::View` | `TagRepo::low_detail_of(key, variant)`: the first map in extraction order whose manifest lists the key at that copy (a variant, or the main file) and has a region |
+| `TagRepo` (otherwise), `h1_store::View` | `TagRepo::low_detail_of(key, variant)`: the first map in extraction order whose manifest lists the key at that copy (a variant, or the main file) and has a region |
 | `MapSource` | the map's own |
 | `SandboxSource`, `Edited`, `Layered`, `Only`, `StageSource`, `level_sandbox`'s `Dyn` | the source below's, for the tags they pass through |
 | any other (the trait's default) | none: the picture must lie in the base |

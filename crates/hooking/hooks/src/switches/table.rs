@@ -86,7 +86,7 @@ pub const TABLE: &[Switch] = &[
         "ticks with no local user skip the presentation phases (sim-bridge/src/present.rs); h2 sim diff of lockout-2v2 is identical over 9000 ticks"),
     sw("impl.sim.arena-hash", Off, "sim", "2026-11-20", DIAGNOSTIC),
     sw("impl.sim.frame-guard", Off, "sim", "2026-11-28",
-        "the frame guard (lockstep::frame_guard, docs/rewrites/sim-bridge/sim-render-split.md): a test mode; goes when the render-blind gate (slice 10) holds the rule in h2 sim and the ladder"),
+        "the frame guard (lockstep::frame_guard, docs/engine/sim-bridge/sim-render-split.md): a test mode; goes when the render-blind gate (slice 10) holds the rule in h2 sim and the ladder"),
     sw("impl.sim.metrics-projection", On, "sim", "2026-11-20", EXACT),
     sw("impl.sim.page-census", On, "sim", "2026-11-22",
         "the guest page census in the report (docs/live/sim-bench/sim-light.md, L1): a timing arm turns it off; deleted when the page figures are measured for good"),

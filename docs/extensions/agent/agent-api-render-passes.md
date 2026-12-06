@@ -1,7 +1,7 @@
 # Agent API: the render pass tree and its private switches
 
 Status: Built (R1 of the Studio render workbench). Part of the [agent API](agent-api.md), which holds the wire, the method index and the rules.
-Code: `crates/rewrites/native-render/src/pass_tree.rs`, `crates/rewrites/native-render/src/debug_mode.rs` (`render.mode`), `crates/rewrites/native-render/src/sun_live.rs` (`render.sun`), the walk in `crates/rewrites/native-render/src/frame_graph.rs`, the methods in `crates/extensions/game-core/src/hot_glue.rs` (`add_pass_methods`), names in `crates/extensions/agent-proto/src/hot.rs`.
+Code: `crates/engine/native-render/src/pass_tree.rs`, `crates/engine/native-render/src/debug_mode.rs` (`render.mode`), `crates/engine/native-render/src/sun_live.rs` (`render.sun`), the walk in `crates/engine/native-render/src/frame_graph.rs`, the methods in `crates/extensions/game-core/src/hot_glue.rs` (`add_pass_methods`), names in `crates/extensions/agent-proto/src/hot.rs`.
 Switch: none. The overrides start empty and are never saved.
 
 "Which pass made this change?" is answered by drawing the frame without one

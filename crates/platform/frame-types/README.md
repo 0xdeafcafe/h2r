@@ -18,4 +18,4 @@ The frame types the guest's Direct3D device and `FrameScene` share: the carried 
 
 ## Docs
 
-- [graphics/framescene.md](../../../docs/rewrites/frame-scene/frame-scene.md)
+- [graphics/framescene.md](../../../docs/engine/frame-scene/frame-scene.md)

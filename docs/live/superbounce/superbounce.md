@@ -118,7 +118,7 @@ behind it ([the launch](#the-launch-code-trace)).
 
 ## The launch (Code, Trace)
 
-The island solve (`0x0031c100`, [havok-step.md](../../rewrites/sim-havok/havok-step.md#the-island-solve),
+The island solve (`0x0031c100`, [havok-step.md](../../engine/sim-havok/havok-step.md#the-island-solve),
 ported in `sim-havok`) turns the two contact points of the pinch into the
 launch. Read from the image (`0x003101c0`, `0x001c2d40`, `0x0030fcb0`,
 `0x0031f620`, `0x0031c940`) and checked against the traced impulses:
@@ -159,7 +159,7 @@ the pinch from a fall. Tests: `pinch_matches_the_traced_impulses`,
 `pinch_launch_follows_the_drift`.
 
 **Not decoded.** The sideways normal itself, from the convex agent's
-penetration case (`0x002eeb40`, [havok-convex.md](../../rewrites/sim-havok/havok-convex.md)):
+penetration case (`0x002eeb40`, [havok-convex.md](../../engine/sim-havok/havok-convex.md)):
 the model takes the second normal square to the velocity. The velocity
 term of a fresh point (restitution, `0x00318e09`) is taken as zero. The
 model disagrees with the faster falls, where the two depths are not
@@ -197,7 +197,7 @@ ground-mode biped with pill shapes, the rebuild chooses pill 1 when
 crouched and pill 0 when standing (`0x001d6bc6`, `0x001d6dd6`).
 That pill supplies the head contact on a rising jump. The fit probe
 only decides whether the body can grow.
-[Havok shapes](../../rewrites/sim-havok/havok-runtime.md#a-bipeds-shape)
+[Havok shapes](../../engine/sim-havok/havok-runtime.md#a-bipeds-shape)
 
 ## The crouch height term (Code)
 

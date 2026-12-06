@@ -18,10 +18,52 @@ kind = "convert"
 source = "convert/halo3.convert.toml"
 
 # The Halo 3 sandbox: its roles and the halo3\ tag paths that fill them
-# (docs/tools/h1/asset-store.md, "The sandbox table";
-# docs/tools/h3/weapons.md). Offered when the store has halo3\ tags and
+# (docs/games/h1/asset-store.md, "The sandbox table";
+# docs/games/h3/weapons.md). Offered when the store has halo3\ tags and
 # the player biped its `player` rows name.
 
 [[item]]
 kind = "sandbox"
 source = "sandboxes/halo3.sandbox.yaml"
+
+# Halo 3's multiplayer game types as rules scripts, from the settings tags of
+# mainmenu.map (docs/formats/rules/halo3-game-types.md): the scripted ones
+# (Slayer, Juggernaut, Infection, VIP) and the settings scripts that play
+# Halo 2's own engine games under Halo 3's defaults (Capture the Flag,
+# Assault, Oddball, King of the Hill, Territories). Forge is not one of them.
+
+[[item]]
+kind = "rules"
+source = "rules/h3_slayer.rules"
+
+[[item]]
+kind = "rules"
+source = "rules/h3_juggernaut.rules"
+
+[[item]]
+kind = "rules"
+source = "rules/h3_infection.rules"
+
+[[item]]
+kind = "rules"
+source = "rules/h3_vip.rules"
+
+[[item]]
+kind = "rules"
+source = "rules/h3_ctf.rules"
+
+[[item]]
+kind = "rules"
+source = "rules/h3_assault.rules"
+
+[[item]]
+kind = "rules"
+source = "rules/h3_oddball.rules"
+
+[[item]]
+kind = "rules"
+source = "rules/h3_king_of_the_hill.rules"
+
+[[item]]
+kind = "rules"
+source = "rules/h3_territories.rules"

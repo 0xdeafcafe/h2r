@@ -1,4 +1,4 @@
-//! More than one campaign (docs/extensions/h1-runtime/campaign-picker.md): a campaign's
+//! More than one campaign (docs/games/h1-runtime/campaign-picker.md): a campaign's
 //! manifest, and the level-list records 1.0 reads, built from it.
 //!
 //! 1.0 keeps its campaign levels in two lists in the globals tag (`matg`) of

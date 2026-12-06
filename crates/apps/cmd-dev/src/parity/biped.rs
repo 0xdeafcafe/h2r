@@ -1,5 +1,5 @@
 use super::*;
-use h1objects::parity::{Pose, RegionRay, Target};
+use h1_objects::parity::{Pose, RegionRay, Target};
 
 impl Case {
     fn unit(&mut self, tag: &Tag) -> Result<String> {
@@ -54,7 +54,7 @@ impl Case {
     }
 
     pub(super) fn biped(&mut self, tag: &Tag) -> Result<()> {
-        let target = h1objects::parity::target(&self.h1, tag, &self.rules)?;
+        let target = h1_objects::parity::target(&self.h1, tag, &self.rules)?;
         let unit = self.unit(tag)?;
         if target.poses.is_empty() {
             self.table.row(
@@ -76,9 +76,9 @@ impl Case {
         ensure!(!target.rays.is_empty(), "no default collision surfaces");
         let rifle = self
             .h1
-            .find(h1map::Group::new(b"weap"), RIFLE)
+            .find(h1_map::Group::new(b"weap"), RIFLE)
             .context("missing reference assault rifle")?;
-        let gun = h1objects::parity::gun(&self.h1, rifle)?;
+        let gun = h1_objects::parity::gun(&self.h1, rifle)?;
         let bullet = self.h1.tag(
             gun.weapon
                 .triggers
@@ -89,14 +89,14 @@ impl Case {
         let effect = self
             .h1
             .tag(
-                h1objects::h1::Projectile::read(&self.h1, bullet)?
+                h1_objects::h1::Projectile::read(&self.h1, bullet)?
                     .impact_damage
                     .context("rifle projectile has no impact damage")?,
             )?
             .clone();
         let projectile = format!("proj:{}", bullet.name);
         let meta = tags::object::Metadata::read(&mut self.h2)?;
-        let materials = h1objects::base::global_materials(&mut self.h2, &meta).map_err(|e| anyhow::anyhow!(e))?;
+        let materials = h1_objects::base::global_materials(&mut self.h2, &meta).map_err(|e| anyhow::anyhow!(e))?;
         let snapshot = format!("parity-target-{}", std::process::id());
         self.call(agent_proto::state::method::SAVE, json!({"name":snapshot}))?;
         let trials = (|| -> Result<()> {
@@ -160,7 +160,7 @@ impl Case {
             .as_u64()
             .and_then(|i| materials.get(i as usize))
             .context("unknown global material")?;
-        let expected_material = h1objects::arsenal::MATERIALS
+        let expected_material = h1_objects::arsenal::MATERIALS
             .get(usize::from(ray.material_type))
             .context("unknown CE material")?
             .1;
@@ -180,7 +180,7 @@ impl Case {
             (0, ray.material_type, ray.body_scale, target.body)
         };
         ensure!(vitality > 0., "invalid source vitality {vitality}");
-        let bounds = h1objects::parity::damage(&self.h1, effect, material, &self.rules)?;
+        let bounds = h1_objects::parity::damage(&self.h1, effect, material, &self.rules)?;
         let starting_shield = hit["before"][1]
             .as_f64()
             .context("missing starting shield")?;

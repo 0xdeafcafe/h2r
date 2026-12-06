@@ -1,8 +1,8 @@
 # Decal decorators in the sorted layer
 
-Code: `crates/rewrites/render-bridge/src/native_decal_decorators.rs`,
-`crates/rewrites/scene-extract/src/layout/decorators.rs` (`read_decal`),
-`crates/rewrites/native-render/src/decorators_load.rs` (`load_decorator_records`),
+Code: `crates/engine/render-bridge/src/native_decal_decorators.rs`,
+`crates/engine/scene-extract/src/layout/decorators.rs` (`read_decal`),
+`crates/engine/native-render/src/decorators_load.rs` (`load_decorator_records`),
 and `crates/extensions/game-render/src/native_decorators_glue.rs` (`DecoratorPass`).
 
 ## How it works
@@ -24,5 +24,5 @@ transparent slot, at the original dispatch position, and returns with
 
 ## Related
 
-- [Native decorators](../rewrites/native-render/objects/native-decorators.md)
-- [Native transparents](../rewrites/native-render/world/native-transparents.md)
+- [Native decorators](../engine/native-render/objects/native-decorators.md)
+- [Native transparents](../engine/native-render/world/native-transparents.md)

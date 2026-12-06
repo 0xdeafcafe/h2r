@@ -1,5 +1,5 @@
 //! The VM's persistent state and its canonical bytes: what a world save
-//! holds for HaloScript (docs/rewrites/sim-world/sim-world.md, scripts section).
+//! holds for HaloScript (docs/engine/sim-world/sim-world.md, scripts section).
 //!
 //! Little-endian, no padding. Threads are written in slot order with their
 //! frames; the pool's allocation cursor and next salt are part of the

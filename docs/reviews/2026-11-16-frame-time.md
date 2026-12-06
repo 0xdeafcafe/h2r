@@ -473,7 +473,7 @@ immediate draws it issues, which the items above make cheaper where they
 are. Moving decode means the render thread reads guest memory at a later
 time than the guest wrote it, which needs either snapshots of everything
 a draw can reach or real asynchronous fences that Halo would then wait
-on (`docs/rewrites/render-bridge/render-thread.md` reaches the same conclusion). The split is
+on (`docs/engine/render-bridge/render-thread.md` reaches the same conclusion). The split is
 right; the per-draw work on the guest's side of it is too heavy.
 
 Guest-visible behaviour: unchanged if the tracker is complete, since a

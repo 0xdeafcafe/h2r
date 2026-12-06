@@ -66,7 +66,7 @@ audio = { path = "../../platform/audio", default-features = false, optional = tr
 input = { path = "../../platform/input", default-features = false, optional = true }
 hooks = { path = "../../hooking/hooks", optional = true }
 guest-layout = { path = "../../hooking/guest-layout", features = ["runtime-glue"], optional = true }
-render-bridge = { path = "../../rewrites/render-bridge", optional = true }
+render-bridge = { path = "../../engine/render-bridge", optional = true }
 # The player with the disc's .bik decoder (`playback`), not the transcode
 # fallback (`transcode`: files and a platform codec). The decoder is
 # GPL-3.0-or-later, so the browser's module is too
@@ -94,7 +94,7 @@ agent = { path = "../../extensions/agent", default-features = false, optional = 
 # so (options `live`, src/services.rs `install_live`).
 live-hle = { path = "../../live/live-hle", optional = true }
 # The draw (feature `draw`).
-native-render = { path = "../../rewrites/native-render", optional = true }
+native-render = { path = "../../engine/native-render", optional = true }
 gfx = { path = "../../platform/gfx", optional = true }
 
 # The page glue of a `draw` build (src/host.rs, src/page_gpu.rs): the

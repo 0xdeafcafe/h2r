@@ -68,13 +68,13 @@ impl From<map::CacheType> for MapGroup {
     }
 }
 
-impl From<h1map::CacheType> for MapGroup {
-    fn from(kind: h1map::CacheType) -> Self {
+impl From<h1_map::CacheType> for MapGroup {
+    fn from(kind: h1_map::CacheType) -> Self {
         match kind {
-            h1map::CacheType::Multiplayer => Self::Multiplayer,
-            h1map::CacheType::Campaign => Self::Campaign,
-            h1map::CacheType::UserInterface => Self::SharedAndMenu,
-            h1map::CacheType::Other(_) => Self::Other,
+            h1_map::CacheType::Multiplayer => Self::Multiplayer,
+            h1_map::CacheType::Campaign => Self::Campaign,
+            h1_map::CacheType::UserInterface => Self::SharedAndMenu,
+            h1_map::CacheType::Other(_) => Self::Other,
         }
     }
 }
@@ -104,6 +104,6 @@ mod tests {
         ] {
             assert_eq!(super::MapGroup::classify("custom", kind.into()), group);
         }
-        assert_eq!(super::MapGroup::from(h1map::CacheType::UserInterface), SharedAndMenu);
+        assert_eq!(super::MapGroup::from(h1_map::CacheType::UserInterface), SharedAndMenu);
     }
 }

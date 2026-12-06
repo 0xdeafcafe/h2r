@@ -27,7 +27,7 @@ pub(crate) fn load(
 }
 
 /// What a sky light's split gives the live sun
-/// (docs/rewrites/native-render/lighting/dynamic-lighting.md): the indirect and direct pages for
+/// (docs/engine/native-render/lighting/dynamic-lighting.md): the indirect and direct pages for
 /// every lightmap page of the BSP, and the light's direction.
 pub(crate) struct SunBake {
     /// The pages `I` and `D`, in that order.
@@ -56,7 +56,7 @@ pub(crate) fn load_sun(
 }
 
 /// Where a BSP's lightmaps come from at its load
-/// (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "Install").
+/// (docs/engine/native-render/lighting/gpu-lightmaps.md, "Install").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
     /// The bundle whose state hash is the BSP's.
@@ -91,7 +91,7 @@ pub(crate) struct Chosen {
 }
 
 /// Our own lightmap bundle for `map`'s BSP `index`
-/// (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "What layer 3
+/// (docs/engine/native-render/lighting/gpu-lightmaps.md, "What layer 3
 /// draws"), from `<data>/lightmaps/<map>-bsp<N>/`, by the first that holds:
 /// the bundle whose state hash is `expected`, a bundle of the same
 /// structure marked stale, the retail lightmap. `expected` is the BSP's
@@ -214,7 +214,7 @@ fn read_bundle(
 }
 
 /// The object lighting query's light from our bundle
-/// (docs/rewrites/native-render/objects/native-objects.md, "Object
+/// (docs/engine/native-render/objects/native-objects.md, "Object
 /// lighting"): where the frame's sample under an object reads a retail
 /// lightmap page, the bundle's texel at the same page and coordinates, on
 /// the flat normal: `ambient` plus the first sun's facing under its baked

@@ -985,7 +985,7 @@ impl Implementation {
     /// it (`0x0004d561`..`0x0004d572`), which the first time a frame
     /// clears the shader cache and, when the active structure has a
     /// parameter block, copies and binds the structure's target
-    /// (docs/rewrites/native-render/objects/native-objects.md, "Fade, the shader flag and the
+    /// (docs/engine/native-render/objects/native-objects.md, "Fade, the shader flag and the
     /// item's argument").
     pub fn copies_target(&self) -> bool {
         self.unknown_118 >> 20 & 1 != 0

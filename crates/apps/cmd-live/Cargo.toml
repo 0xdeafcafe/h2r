@@ -31,9 +31,9 @@ scenario-edit = { path = "../../tools/scenario-edit", default-features = false, 
 forge = { workspace = true, optional = true }
 # `h2 live maps census`: the start gate's census of a map file.
 forge-doc = { workspace = true, optional = true }
-h1-assets = { path = "../../tools/h1-assets", optional = true }
+h1-assets = { path = "../../games/h1-assets", optional = true }
 # Halo 1 objects for the Halo 1 sandbox (`h2 h1 convert --sandbox h1`).
-h1objects = { path = "../../tools/h1objects", optional = true }
+h1-objects = { path = "../../games/h1-objects", optional = true }
 xbe = { workspace = true, optional = true }
 anyhow.workspace = true
 sha2 = { workspace = true, optional = true }
@@ -70,7 +70,7 @@ sha2 = { workspace = true, features = ["asm"], optional = true }
 [features]
 # The windowed client's commands, as the `h2` bin's `desktop` feature has them.
 default = ["desktop"]
-desktop = ["dep:hs", "dep:tags", "dep:shaders", "dep:font", "dep:assets", "dep:map", "dep:xiso", "dep:gfx", "dep:light-bake", "dep:scenario-edit", "dep:forge", "dep:forge-doc", "dep:h1-assets", "dep:h1objects", "dep:xbe", "dep:sha2", "dep:kernel", "dep:input", "dep:live-hle", "dep:flate2", "dep:sha2", "dep:cli-common", "cmd/desktop", "cmd-h1/desktop"]
+desktop = ["dep:hs", "dep:tags", "dep:shaders", "dep:font", "dep:assets", "dep:map", "dep:xiso", "dep:gfx", "dep:light-bake", "dep:scenario-edit", "dep:forge", "dep:forge-doc", "dep:h1-assets", "dep:h1-objects", "dep:xbe", "dep:sha2", "dep:kernel", "dep:input", "dep:live-hle", "dep:flate2", "dep:sha2", "dep:cli-common", "cmd/desktop", "cmd-h1/desktop"]
 
 [dev-dependencies]
 # The game's map store and campaigns, for the tests that read what an import installed.

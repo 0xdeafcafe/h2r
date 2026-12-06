@@ -3,7 +3,7 @@ use super::{
     Point, RENDER_ALTERNATE_VIEW, RENDER_GAME_VIEW, Sig, UI_RENDER_LAYERS, ui_render,
 };
 
-pub const DOC: &str = "docs/rewrites/native-render/post/high-resolution.md";
+pub const DOC: &str = "docs/engine/native-render/post/high-resolution.md";
 // The active camera builder has returned its projection terms on the stack,
 // one instruction after the call's continuation (0x0002fd9e loads only the
 // camera's +0x20): a return resumes the caller's own code, never a hook at

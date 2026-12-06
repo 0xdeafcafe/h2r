@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Per-group overlay table for docs/rewrites/overlay.md.
+"""Per-group overlay table for docs/engine/overlay.md.
 
 Reads the call graph database (read-only, `h2 graph build` writes it) and
 groups every function by `owner_map.owner`. Prints the markdown table, the

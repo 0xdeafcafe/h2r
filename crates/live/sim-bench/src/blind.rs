@@ -1,4 +1,4 @@
-//! The render-blind gate's comparison (docs/rewrites/sim-bridge/sim-render-split.md,
+//! The render-blind gate's comparison (docs/engine/sim-bridge/sim-render-split.md,
 //! "The proof"): one tape run in several arms, the render skipped in one and
 //! drawn in the rest in different windows, lenses and frame rates, must
 //! leave the same `state_hashes_v1` series, tick for tick.

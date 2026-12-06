@@ -183,7 +183,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
 /// `h2 sim blind [--ticks N] [--no-arena] <name=file>...`: the first arm is
 /// the reference (the render skipped); each file is a sim report or a
 /// `sim.hashes` reply. Fails unless every arm has the reference's series
-/// (docs/rewrites/sim-bridge/sim-render-split.md, "The proof").
+/// (docs/engine/sim-bridge/sim-render-split.md, "The proof").
 fn blind(args: Vec<String>) -> Result<()> {
     let mut needs = sim_bench::blind::Needs { ticks: 0, arena: true };
     let mut arms = Vec::new();

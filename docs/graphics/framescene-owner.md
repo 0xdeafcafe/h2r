@@ -1,7 +1,7 @@
 # FrameScene slice 6: the renderer owns game-view frames
 
-Status: Partly built. Slice 6 of [framescene.md](../rewrites/frame-scene/frame-scene.md) (section 10): the carried census, private draws of sealed scenes and a display owner for eligible game views are built. Display adoption is on by default for a paced display (a window with a render thread) and opt-in for a locked run. The scheduling, corpus, parity and timing gates are not yet measured.
-Code: `crates/rewrites/frame-scene/src/mailbox.rs`, `crates/platform/frame-types/src/carried.rs`, `crates/rewrites/native-render/src/frame_graph`, `crates/extensions/game/src/{frame_cutover,scene_glue}.rs`.
+Status: Partly built. Slice 6 of [framescene.md](../engine/frame-scene/frame-scene.md) (section 10): the carried census, private draws of sealed scenes and a display owner for eligible game views are built. Display adoption is on by default for a paced display (a window with a render thread) and opt-in for a locked run. The scheduling, corpus, parity and timing gates are not yet measured.
+Code: `crates/engine/frame-scene/src/mailbox.rs`, `crates/platform/frame-types/src/carried.rs`, `crates/engine/native-render/src/frame_graph`, `crates/extensions/game/src/{frame_cutover,scene_glue}.rs`.
 Switch: `frame-scene.sink`, listed in [switches.md](../runtime/switches.md): on for a paced display; `frame-scene.sink=off` turns it off; a locked run asks for it with `frame-scene.sink`.
 
 ```mermaid

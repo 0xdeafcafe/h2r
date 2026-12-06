@@ -27,7 +27,7 @@ pub struct VertexOptions {
     #[serde(default)]
     pub input_fetch: [InputFetch; INPUT_COUNT],
     /// Above 0, the program can draw both eyes of a multiview pass
-    /// (docs/rewrites/native-render/stereo-single-pass.md):
+    /// (docs/engine/native-render/stereo-single-pass.md):
     /// [`VertexShader::stereo_entry`] is the eye block ([`eye_views_wgsl`]
     /// at group 0, [`EYE_VIEWS_BINDING`]) and the `vs_stereo` entry point,
     /// whose reads of `c[0..stereo_rows]` (the view's registers) come from
@@ -178,7 +178,7 @@ pub struct VertexUniforms {
     /// 0 at the guest's size. A target rendered at `s` times the guest's
     /// size takes `(2 s - 1) / (4 s)` (`gfx::renderer::window_shift`), so
     /// an edge on a guest pixel centre covers whole blocks of host pixels,
-    /// as it covers whole pixels at 1x (docs/rewrites/native-render/post/high-resolution.md,
+    /// as it covers whole pixels at 1x (docs/engine/native-render/post/high-resolution.md,
     /// "Half-pixel and texel offsets"). Above 0 it also turns the 1/16
     /// truncation off, so seams between draws stay closed at scale
     /// ("Subpixel snapping and cracks").
@@ -355,7 +355,7 @@ fn xvs_lit(s: vec4f) -> vec4f {
 // lands up to 1/16 of a guest pixel off the neighbouring draw's edge: at
 // 1x that sliver covers few pixel centres, at 4x it is a quarter of a host
 // pixel wide and shows as a see-through line along the seam
-// (docs/rewrites/native-render/post/high-resolution.md, "Subpixel snapping and cracks").
+// (docs/engine/native-render/post/high-resolution.md, "Subpixel snapping and cracks").
 //
 // A z inside the range is held at most `XVS_FAR_HOLD` (1 - 2^-20) of w. The
 // host clips each fragment's interpolated depth, not just the vertices: a

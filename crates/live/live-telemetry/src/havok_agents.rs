@@ -1,5 +1,5 @@
 //! Per-island collision pairs and their narrow-phase agents. See
-//! docs/rewrites/sim-havok/havok-runtime.md for the retail addresses behind this walk.
+//! docs/engine/sim-havok/havok-runtime.md for the retail addresses behind this walk.
 
 mod cache;
 pub mod digest;
@@ -19,7 +19,7 @@ const HANDLE_IN_ENTITY: u32 = 0x1c;
 const MAX_PAIRS: u32 = 32768;
 const MAX_CACHE_BYTES: u32 = 256 * 1024;
 /// The pair word's offset in a 16-byte pair record
-/// (docs/rewrites/sim-havok/havok-runtime.md, "Collision agents").
+/// (docs/engine/sim-havok/havok-runtime.md, "Collision agents").
 pub const PAIR_WORD: u32 = 12;
 
 #[derive(Debug)]

@@ -1,7 +1,7 @@
 # State only the D3D path wrote
 
-Supports [d3d-entries.md](../../rewrites/render-bridge/guest-entries.md) and
-[render-loop.md](../../rewrites/engine/render-loop.md), "One frame". Follows
+Supports [d3d-entries.md](../../engine/render-bridge/guest-entries.md) and
+[render-loop.md](../../engine/engine/render-loop.md), "One frame". Follows
 [2026-11-28-d3d-live-callers.md](2026-11-28-d3d-live-callers.md).
 
 ## 2026-11-29: static sweep at 26ceb3a1a

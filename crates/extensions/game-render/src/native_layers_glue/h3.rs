@@ -1,7 +1,7 @@
 //! The structure's Halo 3 transparent parts in the sorted list
-//! (docs/tools/h3/materials.md, "Blend modes"): a material whose blend
+//! (docs/games/h3/materials.md, "Blend modes"): a material whose blend
 //! mode blends (glass, the halogram) is a transparent part of the BSP
-//! (`h3convert::structure::part_kind`), keyed as the structure's own
+//! (`h3_convert::structure::part_kind`), keyed as the structure's own
 //! transparent parts are ([`keyed`]) and drawn at its place in the list by
 //! [`H3TransparentStage`], depth tested, writing no depth, blended by its
 //! mode (`native_render::h3::world::blend_state`).
@@ -85,7 +85,7 @@ impl Stage for H3TransparentStage {
     }
 }
 
-/// The BSP's Halo 3 water (docs/rewrites/native-render/water.md,
+/// The BSP's Halo 3 water (docs/engine/native-render/water.md,
 /// "Drawing"): the sorted list's first stage, so the water is over the
 /// opaque world and under every transparent the list sorts. It reports
 /// its mirror planes, so under Planar and Full the frame graph draws the

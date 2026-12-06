@@ -1,5 +1,5 @@
 //! A menu's frame on a window wider (or taller) than its canvas
-//! (docs/rewrites/native-render/ui/native-menus-overlay.md, "Widescreen menus").
+//! (docs/engine/native-render/ui/native-menus-overlay.md, "Widescreen menus").
 //!
 //! The menu's content is fitted uniformly (`render_bridge::ui_layout::menu_fit`):
 //! the 4:3 canvas centred at the window's height, text and art undistorted.

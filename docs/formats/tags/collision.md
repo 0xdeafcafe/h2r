@@ -82,8 +82,8 @@ either (rigid bodies, below): on converted Blood Gulch the player walked
 through boulders with slots (version 84) and with a `phmo` (version 90). Since
 converter version 96 a converted map makes its placed scenery solid as
 structure instead: each placement's collision BSP, moved to its place, is
-merged into the structure's collision BSP (`h1convert::scenery_collision`,
-docs/tools/h1/multiplayer/multiplayer.md, "Collision"), whose surfaces Havok meets
+merged into the structure's collision BSP (`h1_convert::scenery_collision`,
+docs/games/h1/multiplayer/multiplayer.md, "Collision"), whose surfaces Havok meets
 through the structure's MOPP code.
 
 **The rule (V, `retail_static_scenery_carries_bsp_physics`, every map on
@@ -110,11 +110,11 @@ BSP's surface count (`0x001ee470` reads BSP `+0x28`, one less when the
 last surface has flag `0x10`). The engine fills in every pointer and
 vtable at load (`0x002122b0` → `0x00246c60`, which skips a BSP with no
 surfaces); the tag's own bytes that matter are the box and the code.
-`tags::collision::BspPhysics` decodes them; `h1objects::coll` writes them
+`tags::collision::BspPhysics` decodes them; `h1_objects::coll` writes them
 for converted Halo 1 objects. A structure BSP's instanced geometry
 definition carries one slot at `+0xb0` (the engine's `[definition + 0xb4]`
-collection, tree at `+0x40`); `h1convert::bsp_physics::slot` writes both
-([geometry.md](../../tools/h3/geometry.md), "Instance physics").
+collection, tree at `+0x40`); `h1_convert::bsp_physics::slot` writes both
+([geometry.md](../../games/h3/geometry.md), "Instance physics").
 
 ### `hlmt` region bytes
 
@@ -162,7 +162,7 @@ first = u16 at +2 | (flags >> 1) << 16      up to 2^23 - 1
 `Leaf::first_ref` holds the whole value; `sim_collision::bsp::Leaf::first`
 reads it in the Rust queries, including the sphere walk `0x001ddea0`
 of the volume search `0x001dde10`
-([collision-queries.md](../../rewrites/sim-collision/collision-queries.md#volume-search)).
+([collision-queries.md](../../engine/sim-collision/collision-queries.md#volume-search)).
 
 Names `back`/`front`, `left`/`right` and `forward`/`reverse` describe what the
 engine does with them (child chosen when the point is on the negative/positive
@@ -284,7 +284,7 @@ switch (byte table `0x001cf20c`) has cases for those five types only.
 Scenery, weapons, equipment, garbage, projectiles, controls and light and
 sound scenery never get a rigid body from their `phmo`. A game run on
 converted Blood Gulch agrees: `havok.bodies` shows no body for any of its
-50 scenery placements ([rebuild.md](../../tools/h1/objects/rebuild.md), Scenery
+50 scenery placements ([rebuild.md](../../games/h1/objects/rebuild.md), Scenery
 from definitions).
 
 How a body's motion and layer are chosen (E, `0x001d5940` and callers):
@@ -305,7 +305,7 @@ How a body's motion and layer are chosen (E, `0x001d5940` and callers):
   Layer 1 collides with everything but 7, 8 and 14; layer 9 with 0, 1, 3,
   5 to 9, 12 and 14.
 
-V (`h1objects/tests/biped_physics_disc.rs`, `retail_rigid_body_words_by_kind`):
+V (`h1-objects/tests/biped_physics_disc.rs`, `retail_rigid_body_words_by_kind`):
 every body of the Chief's and the Covenant's ragdolls (`masterchief`,
 `elite`, `brute`, `hunter`, `jackal`, `bugger`; 59 bodies) holds flags 3,
 motion 2 and `+0x1e` 1. The grunt's hold flags 1, the marines' 0. Vehicles,
@@ -374,7 +374,7 @@ transform; a ragdoll joint's node A is the child, its frame A on the
 child's origin with forward `-x` (back up the bone), and its frame B
 positioned on the child's rest origin in the parent's space (rotated a
 little off rest: the cone is not centred on the bone).
-`h1objects/tests/ragdoll_disc.rs` checks this on the Chief and the Elite.
+`h1-objects/tests/ragdoll_disc.rs` checks this on the Chief and the Elite.
 
 ### Ragdolls (what makes a dead biped go limp)
 
@@ -406,7 +406,7 @@ the `hlmt` physics model and `bipd +0x1f0` bit 11, both the same for a
 converted biped; the bodies' motion (2) and layer flags (3) were already
 retail's. Without node edges and constraints the dynamic bodies have
 nothing joining them. Converted bipeds get a ragdoll since this change
-(`h1objects::ragdoll`, docs/tools/h1/objects/rebuild.md, "Bipeds from definitions").
+(`h1_objects::ragdoll`, docs/games/h1/objects/rebuild.md, "Bipeds from definitions").
 
 ### Structural validation (`PhysicsModel::validate`)
 
@@ -431,8 +431,8 @@ Capsules are built along their end-point axis, not a fixed one.
 ## What the engine does with a BSP
 
 How the engine answers "which surface" from the blocks above; modelled in
-`h1convert::surface_query` and checked on the disc by
-`crates/tools/h1convert/tests/collision_engine.rs`. The same code serves object
+`h1_convert::surface_query` and checked on the disc by
+`crates/games/h1-convert/tests/collision_engine.rs`. The same code serves object
 and structure BSPs.
 
 | Step | Rule | Evidence |
@@ -453,7 +453,7 @@ it, every time; every reference is on its leaf's path on the side its
 flip bit says (1,596,791 references); leaf flag bit 0 is set exactly on
 leaves whose references reach a two-sided surface (one leaf of 611,684
 differs); rings have at most 8 vertices. Halo 1's data meets all of it
-(below and [map-format.md](../../tools/h1/assets/map-format.md)).
+(below and [map-format.md](../../games/h1/assets/map-format.md)).
 
 ## Not established
 

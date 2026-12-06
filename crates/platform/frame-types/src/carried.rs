@@ -1,4 +1,4 @@
-//! The carried part of a frame (docs/rewrites/frame-scene/frame-scene.md, section 4.4
+//! The carried part of a frame (docs/engine/frame-scene/frame-scene.md, section 4.4
 //! and slice 6): the guest's own D3D work, in the frame's order, at the
 //! slot of the frame the frame step declared current.
 //!

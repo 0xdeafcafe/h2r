@@ -1,6 +1,6 @@
 {
   "game": "slayer",
   "scenario": "slayer_scoring",
-  "oracle": "SLAYER_KILL 0x2bc000, read from the disassembly (docs/rewrites/notes/2026-11-21-engine-vtables.md, 'Slayer's kill callback'): the flag clear scores the attacker +1 (0x2bc046, SCORE_ADD 0x2bc05d); the flag set on a teammate kill scores -1 (0x2bc059); attacker == victim scores -1 only with type-area bit 1 (0x2bc051), the script's suicide_costs, which is on; a death with no killer (attacker -1, 0x2bc01a) scores nothing, the victim losing a point only with type-area bit 2 (0x2bc068), which is off",
+  "oracle": "SLAYER_KILL 0x2bc000, read from the disassembly (docs/engine/notes/2026-11-21-engine-vtables.md, 'Slayer's kill callback'): the flag clear scores the attacker +1 (0x2bc046, SCORE_ADD 0x2bc05d); the flag set on a teammate kill scores -1 (0x2bc059); attacker == victim scores -1 only with type-area bit 1 (0x2bc051), the script's suicide_costs, which is on; a death with no killer (attacker -1, 0x2bc01a) scores nothing, the victim losing a point only with type-area bit 2 (0x2bc068), which is off",
   "rows": {"0": [1, -1], "1": [], "2": [-1, 1]}
 }

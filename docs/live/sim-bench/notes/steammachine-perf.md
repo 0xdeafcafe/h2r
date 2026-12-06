@@ -214,7 +214,7 @@ Measured on 6078b140 plus this branch. A native producer's draw
 writes the same targets goes through `queue_external_draw`: the device
 commits the suppression when it queues the draw, and the render thread
 records the pass or draws the packet
-([render-thread.md](../../../rewrites/render-bridge/render-thread.md), "Keeping
+([render-thread.md](../../../engine/render-bridge/render-thread.md), "Keeping
 guest-visible semantics exact"). The particle, effect and single-draw UI
 passes keep their packet. The transparents' range pass already kept one, so
 its round trips go too. A UI model draw with sibling ranges still waits.

@@ -1,5 +1,5 @@
 //! One BSP of the disc as the GPU lightmap bake's inputs
-//! (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "The layout"
+//! (docs/engine/native-render/lighting/gpu-lightmaps.md, "The layout"
 //! and "Where the sun is"): the `light_bake::receivers` mesh of every
 //! lightmapped triangle, the pages' sizes, and the sky lights that light
 //! the BSP as `light_bake::sun` inputs.

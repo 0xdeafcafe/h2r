@@ -1,6 +1,6 @@
 //! The scenario entry counts the engine sizes its state by
-//! (docs/rewrites/sim-rewrite.md, "Headroom";
-//! docs/rewrites/engine/netgame-equipment.md): a value the code takes, with
+//! (docs/engine/sim-rewrite.md, "Headroom";
+//! docs/engine/engine/netgame-equipment.md): a value the code takes, with
 //! retail's numbers in [`Limits::RETAIL`] and this engine's in
 //! [`Limits::ENGINE`]. The editors refuse an entry past
 //! [`Limits::ENGINE`] ([`crate::scenario_layout::BlockDef::max_count`]),

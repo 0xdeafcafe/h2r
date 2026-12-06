@@ -1,13 +1,13 @@
 # Feature engine and engine contracts: evidence
 
-Evidence for [feature-engine.md](../feature-engine.md), [README.md](../../../rewrites/engine/README.md)
+Evidence for [feature-engine.md](../feature-engine.md), [README.md](../../../engine/engine/README.md)
 and [hs_vm.md](../../../formats/hs/hs_vm.md). Nothing here states what the code does today;
 the design pages do.
 
 ## 2026-11-16: differential harness over every leaf, the game path and the views
 
-Commit `ae5e6a190` (harness at `crates/rewrites/engine/tests/differential.rs`); image
-pinned by SHA-256 (the hash is in `crates/rewrites/engine/tests/common`). Debug build.
+Commit `ae5e6a190` (harness at `crates/engine/engine/tests/differential.rs`); image
+pinned by SHA-256 (the hash is in `crates/engine/engine/tests/common`). Debug build.
 
 Method: every call runs from one 64 MB guest state three ways: the lifted
 original on the IR interpreter, the adapter directly, and
@@ -33,7 +33,7 @@ exercised:
 The locale leaves saw 4,500 finds and 4,502 exists (one a fault), the tag
 leaves 11,762 calls and the datum leaves 72,540.
 
-Reproduce: the command in the header of `crates/rewrites/engine/tests/differential.rs`
+Reproduce: the command in the header of `crates/engine/engine/tests/differential.rs`
 (feature `differential`, the owner's XBE, `--nocapture` prints the table).
 
 ## 2026-11-15: first differential run and injected bugs

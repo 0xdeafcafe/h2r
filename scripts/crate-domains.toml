@@ -13,24 +13,21 @@
 about = "Disc, tag and file formats, ours and the game's: plain data, no guest, no host"
 uses = []
 crates = [
-    "asf", "content", "firefight", "font", "forge-doc", "game-markers", "h1-contract", "host-dirs", "host-log", "hs", "map", "pogo",
-    "mopp", "movies", "pathfind", "rules", "settings", "shaders", "tags", "variants", "xbe", "xiso", "xma",
+    "asf", "content", "firefight", "font", "forge-doc", "game-markers", "host-dirs", "host-log", "hs", "map", "pogo", "mopp", "movies", "pathfind", "rules", "settings", "shaders", "tags", "variants", "xbe", "xiso", "xma",
 ]
 
 [recompiler]
 about = "XBE to host code: analysis, lifting, IR, the C, Cranelift and WebAssembly back ends, their oracles"
 uses = ["formats"]
 crates = [
-    "analyze", "clif", "emit", "hostfault", "ir", "lift", "lowering", "opt", "oracle",
-    "sim-tier", "simd", "sse-oracle", "symbols", "wasmgen", "wasmgen-abi", "x87",
+    "analyze", "clif", "emit", "hostfault", "ir", "lift", "lowering", "opt", "oracle", "sim-tier", "simd", "sse-oracle", "symbols", "wasmgen", "wasmgen-abi", "x87",
 ]
 
 [runtime]
 about = "The machine the lifted code runs on: memory, CPU state, kernel, filesystem, snapshots, the build-and-load driver"
 uses = ["formats", "recompiler"]
 crates = [
-    "background", "kernel", "lifted", "mem-watch", "recomp", "runtime", "runtime-test-probe",
-    "snapshot", "timeline", "vfs",
+    "background", "kernel", "lifted", "mem-watch", "recomp", "runtime", "runtime-test-probe", "snapshot", "timeline", "vfs",
 ]
 # Guest-free: no workspace dependencies, no guest memory. `background`
 # names and lowers worker threads; `timeline` records trace events;
@@ -42,23 +39,21 @@ guest_free = ["background", "mem-watch", "timeline"]
 about = "Platform HLE: the Xbox's devices and libraries on the host (Direct3D 8, DirectSound, XAPI, pads, Bink, voice) and the host graphics and audio under them"
 uses = ["formats", "runtime"]
 crates = [
-    "assets", "audio", "bink-hle", "d3d", "dsound", "frame-types", "gfx", "hot-render",
-    "input", "sound-clips", "voice", "wma", "xapi", "xr-projection",
+    "assets", "audio", "bink-hle", "d3d", "dsound", "frame-types", "gfx", "hot-render", "input", "sound-clips", "voice", "wma", "xapi", "xr-projection",
 ]
 
 [hooking]
 about = "How our code meets guest code: the hook engine, named points, typed guest layouts, switches"
 uses = ["formats", "runtime"]
-crates = ["guest-layout", "hooks", "switches"]
+crates = [
+    "guest-layout", "hooks", "switches",
+]
 
-[rewrites]
+[engine]
 about = "Rust that replaces a guest subsystem: the native simulation, FrameScene, the native renderer, ported engine functions, and the bridge that installs each one"
 uses = ["formats", "recompiler", "runtime", "platform", "hooking"]
 crates = [
-    "engine", "frame-scene", "hud-kit-core", "native-render", "render-bridge",
-    "scene-extract", "sim-anim", "sim-bridge", "sim-collision", "sim-core", "sim-effects", "sim-objects", "sim-sound",
-    "scene-extract", "sim-anim", "sim-bridge", "sim-collision", "sim-core", "sim-effects", "sim-game", "sim-objects", "sim-players", "sim-script", "sim-sound",
-    "sim-state",
+    "engine", "frame-scene", "hud-kit-core", "native-render", "render-bridge", "scene-extract", "sim-anim", "sim-bridge", "sim-collision", "sim-core", "sim-effects", "sim-objects", "sim-sound", "sim-game", "sim-players", "sim-script", "sim-state",
 ]
 # Guest-free: these take typed values and may use only `formats`,
 # `platform` and each other (in any domain). No guest memory, no hook, no
@@ -68,45 +63,40 @@ guest_free = ["frame-scene", "hud-kit-core", "native-render", "sim-anim", "sim-c
 
 [live]
 about = "Live, co-op transport, bots, films, cloud saves, the dedicated host's data, the service itself (another session owns this domain)"
-uses = ["formats", "runtime", "platform", "hooking", "rewrites"]
+uses = ["formats", "runtime", "platform", "hooking", "engine"]
 crates = [
-    "actor-net", "bots", "cloud-saves", "coop", "film", "host-data", "live-hle", "live-proto", "show-lan",
-    "live-server", "live-telemetry", "live-worker", "sim-bench",
+    "actor-net", "bots", "cloud-saves", "coop", "film", "host-data", "live-hle", "live-proto", "show-lan", "live-server", "live-telemetry", "live-worker", "sim-bench",
 ]
 
 [extensions]
-about = "Features we add to the game: menus and settings screens, skulls, the campaign picker, Halo 1 in game, Live and bots in game, theater, the agent API, the debug menu"
-uses = ["formats", "runtime", "platform", "hooking", "rewrites", "live"]
+about = "Features we add to the game: menus and settings screens, skulls, the campaign picker, Live and bots in game, theater, the agent API, the debug menu"
+uses = ["formats", "runtime", "platform", "hooking", "engine", "live"]
 crates = [
-    "agent", "agent-proto", "bot-glue", "debug-menu", "game", "game-core", "game-forge", "game-h1", "game-render", "game-rules", "game-superbounce", "game-theater", "game-vr", "h1-runtime",
-    "hot-tags", "lockstep", "net-glue", "theater", "ui-kit",
+    "agent", "agent-proto", "bot-glue", "debug-menu", "game", "game-core", "game-forge", "game-h1", "game-render", "game-rules", "game-superbounce", "game-theater", "game-vr", "hot-tags", "lockstep", "net-glue", "theater", "ui-kit",
 ]
 # Crates here that the Live owner's session owns.
 live_owned = ["bot-glue", "net-glue", "theater"]
 
 [tools]
-about = "Offline work on game data: the Halo 1 converters, the editor cores, the profiler; and xtask, the workspace's test runner"
-uses = ["formats", "recompiler", "runtime", "platform", "rewrites", "live"]
+about = "Offline work on game data: the editor cores, the profiler; and xtask, the workspace's test runner"
+uses = ["formats", "recompiler", "runtime", "platform", "engine", "live"]
 crates = [
-    "editor-core", "firefight-kit", "forge-build", "geometry-edit", "h1-assets", "h1campaign",
-    "h1convert", "h1map", "h1objects", "hopper-edit", "hud-edit", "hud-kit", "live-art", "mesh-edit",
-    "perf", "perf-cli",
-    "scenario-edit", "xtask",
+    "editor-core", "firefight-kit", "forge-build", "geometry-edit", "hopper-edit", "hud-edit", "hud-kit", "live-art", "mesh-edit", "perf", "perf-cli", "scenario-edit", "xtask",
 ]
 live_owned = ["live-art"]
 
 [games]
 about = "Every crate for one game other than Halo 2 (Halo 1, Halo 3, later), named <game>-<role>, behind the engine's seams; no engine domain may use it (docs/dev/multi-game.md)"
-uses = ["formats", "recompiler", "runtime", "platform", "hooking", "rewrites", "live", "extensions", "tools"]
-crates = ["h1-render"]
+uses = ["formats", "recompiler", "runtime", "platform", "hooking", "engine", "live", "extensions", "tools"]
+crates = [
+    "h1-assets", "h1-campaign", "h1-contract", "h1-convert", "h1-map", "h1-objects", "h1-render", "h1-runtime", "h1-sim", "h1-store", "h3-assets", "h3-convert", "h3-map", "h3-sim",
+]
 
 [apps]
 about = "What links a binary: the composition root, the desktop shell, the command line and its command crates, the editor, the embedded hosts"
-uses = ["formats", "recompiler", "runtime", "platform", "hooking", "rewrites", "live", "extensions", "tools", "games"]
+uses = ["formats", "recompiler", "runtime", "platform", "hooking", "engine", "live", "extensions", "tools", "games"]
 crates = [
-    "app", "app-icon", "boot", "cli", "cli-common", "cmd", "cmd-dev",
-    "cmd-drive", "cmd-h1", "cmd-host", "cmd-live", "cmd-play", "cmd-recomp",
-    "cmd-tags", "h2-lab", "h2-tools", "h2-web", "h2host", "lift-web", "live-mirror", "studio", "studio-proto", "studio-web", "uwp-host",
+    "app", "app-icon", "boot", "cli", "cli-common", "cmd", "cmd-dev", "cmd-drive", "cmd-h1", "cmd-host", "cmd-live", "cmd-play", "cmd-recomp", "cmd-tags", "h2-lab", "h2-tools", "h2-web", "h2host", "lift-web", "live-mirror", "studio", "studio-proto", "studio-web", "uwp-host",
 ]
 live_owned = ["cmd-drive", "cmd-live"]
 
@@ -117,7 +107,7 @@ live_owned = ["cmd-drive", "cmd-live"]
 [[exception]]
 from = "native-render"
 to = "scene-extract"
-until = "the guest readers native-render re-exports (src/camera.rs, the `layout` modules in src/lib.rs, decorators_load.rs, object_streams.rs) are reached from render-bridge or scene-extract instead (docs/rewrites/frame-scene/frame-scene.md, slices 3 to 6)"
+until = "the guest readers native-render re-exports (src/camera.rs, the `layout` modules in src/lib.rs, decorators_load.rs, object_streams.rs) are reached from render-bridge or scene-extract instead (docs/engine/frame-scene/frame-scene.md, slices 3 to 6)"
 
 [[exception]]
 from = "sim-collision"
@@ -306,5 +296,131 @@ until = "forge's packaged variants (forge::files::variants) move to a format cra
 
 [[exception]]
 from = "game-core"
-to = "h1store"
-until = "the store's level index (h1store::LevelEntry, LevelKind) moves to a format crate; sandbox.rs lists the store's levels for game.sandbox"
+to = "h1-store"
+until = "the store's level index (h1_store::LevelEntry, LevelKind) moves to a format crate; sandbox.rs lists the store's levels for game.sandbox"
+
+[[exception]]
+from = "content-kit"
+to = "h1-assets"
+until = "content-kit reaches h1-assets through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
+
+[[exception]]
+from = "content-kit"
+to = "h1-convert"
+until = "content-kit reaches h1-convert through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
+
+[[exception]]
+from = "content-kit"
+to = "h1-map"
+until = "content-kit reaches h1-map through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
+
+[[exception]]
+from = "content-kit"
+to = "h1-objects"
+until = "content-kit reaches h1-objects through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
+
+[[exception]]
+from = "editor-core"
+to = "h1-assets"
+until = "editor-core reaches h1-assets through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
+
+[[exception]]
+from = "editor-core"
+to = "h1-contract"
+until = "editor-core reaches h1-contract through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
+
+[[exception]]
+from = "editor-core"
+to = "h1-map"
+until = "editor-core reaches h1-map through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
+
+[[exception]]
+from = "firefight-kit"
+to = "h1-assets"
+until = "firefight-kit reaches h1-assets through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
+
+[[exception]]
+from = "firefight-kit"
+to = "h1-campaign"
+until = "firefight-kit reaches h1-campaign through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
+
+[[exception]]
+from = "firefight-kit"
+to = "h1-convert"
+until = "firefight-kit reaches h1-convert through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
+
+[[exception]]
+from = "game"
+to = "h1-contract"
+until = "game reaches h1-contract through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
+
+[[exception]]
+from = "game"
+to = "h1-runtime"
+until = "game reaches h1-runtime through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
+
+[[exception]]
+from = "game-core"
+to = "h1-contract"
+until = "game-core reaches h1-contract through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
+
+[[exception]]
+from = "game-h1"
+to = "h1-contract"
+until = "game-h1 reaches h1-contract through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
+
+[[exception]]
+from = "game-render"
+to = "h1-contract"
+until = "game-render reaches h1-contract through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
+
+[[exception]]
+from = "hud-edit"
+to = "h1-assets"
+until = "hud-edit reaches h1-assets through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
+
+[[exception]]
+from = "hud-edit"
+to = "h1-map"
+until = "hud-edit reaches h1-map through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
+
+[[exception]]
+from = "hud-kit"
+to = "h1-assets"
+until = "hud-kit reaches h1-assets through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
+
+[[exception]]
+from = "hud-kit"
+to = "h1-map"
+until = "hud-kit reaches h1-map through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
+
+[[exception]]
+from = "native-render"
+to = "h1-contract"
+until = "native-render reaches h1-contract through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
+
+[[exception]]
+from = "scenario-edit"
+to = "h1-assets"
+until = "scenario-edit reaches h1-assets through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
+
+[[exception]]
+from = "sim-objects"
+to = "h1-sim"
+until = "sim-objects reaches h1-sim through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
+
+[[exception]]
+from = "workspace"
+to = "h1-assets"
+until = "workspace reaches h1-assets through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
+
+[[exception]]
+from = "workspace"
+to = "h1-convert"
+until = "workspace reaches h1-convert through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
+
+[[exception]]
+from = "workspace"
+to = "h1-store"
+until = "workspace reaches h1-store through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
+

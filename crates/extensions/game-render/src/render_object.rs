@@ -196,7 +196,7 @@ fn part_json(p: &frame_scene::PartDraw, shaders: Shaders<'_>) -> Value {
 
 /// The `lighting` stage: what the object's lighting is made from and what
 /// the scene holds for it. The lighting is the copy the instance carries
-/// (the cache record's `+0x44`, `0x78` bytes; docs/rewrites/native-render/objects/native-objects.md,
+/// (the cache record's `+0x44`, `0x78` bytes; docs/engine/native-render/objects/native-objects.md,
 /// "Object lighting"). The sample point is body `+0x30`, the bounding
 /// sphere's centre (`0x0003dfe0` samples it; the origin at `+0x64` is not
 /// read). A cinematic-lit object (body `+4` bit 24) takes the scene block's
@@ -351,7 +351,7 @@ fn lighting_stage(
 }
 
 /// What one lighting copy holds, as the object's programs read it
-/// (docs/rewrites/native-render/objects/native-objects-programs.md): the
+/// (docs/engine/native-render/objects/native-objects-programs.md): the
 /// record's owner, the ambient, primary and secondary lights, the sample's
 /// colour, the colour slots, and the share a sun-receiving pass scales by
 /// the live shadow.

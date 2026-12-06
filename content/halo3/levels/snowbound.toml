@@ -1,0 +1,26 @@
+# Snowbound's level content for Halo 2's engine, read by `h2 import halo3`
+# (docs/games/h3/scenario.md). Every value here is authored for the level,
+# not read from the Halo 3 map.
+
+# The retail Halo 2 multiplayer level whose first starting location, netgame
+# flag and netgame equipment entry each converted one is written on, as for
+# Guardian. A cold, open Covenant-and-Forerunner site: Lockout. It must be
+# extracted into the store (`h2 tags extract`).
+base = "lockout"
+
+# Halo 2 fog, authored. Halo 3 draws Snowbound's surfaces and sky under its
+# atmosphere's one setting (`skya` levels\multi\snowbound\sky\snowbound, an
+# unnamed setting: colour (0.301, 0.337, 0.662), Rayleigh multiplier 0.07 and
+# Mie 0.05, bias -20, sun high at pitch 75; all 40 clusters name it through
+# the palette entry `snow`; docs/games/h3/objects.md, "The sky's
+# atmosphere"). The level geometry takes this fog instead: a pale blue-white
+# snow haze that starts close and closes off the far slopes.
+[fog]
+color = [0.62, 0.70, 0.84]
+density = 0.28
+start = 30.0
+opaque = 200.0
+
+# The sky's fallback colour (`sky +0x34`), authored: a cold, bright blue-grey.
+[sky]
+fallback_color = [0.60, 0.68, 0.82]

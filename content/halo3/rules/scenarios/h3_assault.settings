@@ -1,0 +1,4 @@
+team_play On script
+score_limit 15 script
+time_limit None script
+assault_arm_time 0 seconds script

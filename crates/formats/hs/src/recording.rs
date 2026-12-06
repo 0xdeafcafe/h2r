@@ -5,7 +5,7 @@
 //!
 //! The stream layout, its evidence and the handler tables are written up
 //! with the converter that rewrites Halo 1's streams
-//! (`h1campaign::recordings`): the initial unit control state in the
+//! (`h1_campaign::recordings`): the initial unit control state in the
 //! layout of the control version, twelve bytes copied as they are, then
 //! events, each a header byte (low two bits the delay form, upper six the
 //! type) with its delay and payload. [`crate::recording_edit`] encodes a

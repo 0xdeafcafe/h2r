@@ -1331,7 +1331,7 @@ fn decode_and_blit_cost_per_frame() {
 
 /// The native display: the tick's decode and blit never lock or copy into
 /// the guest's texture, and its draw hands the host the guest's quad and
-/// the decoded picture (docs/rewrites/render-bridge/display.md, "Movies").
+/// the decoded picture (docs/engine/render-bridge/display.md, "Movies").
 #[test]
 fn a_native_display_takes_the_picture_and_leaves_the_guest_texture_alone() {
     use bink_hle::{MovieDisplay, MovieDraw, display::MOVIE_RECORD, set_display};

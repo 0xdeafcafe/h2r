@@ -47,7 +47,7 @@ and clips; it calls back only for cache, allocation and event consumers.
 
 | Address / assigned name | Label | Evidence |
 |---|---|---|
-| `0x001dd1c0` `ANIM_GRAPH_MATRICES` | Likely | Node matrices from the graph ([animation-manager.md](../../rewrites/sim-anim/animation-manager.md)). |
+| `0x001dd1c0` `ANIM_GRAPH_MATRICES` | Likely | Node matrices from the graph ([animation-manager.md](../../engine/sim-anim/animation-manager.md)). |
 | `0x002798a0` `SIM_ANIMATION_STREAM` | Likely | Sampling entry. |
 | `0x0028c470`, `0x0028c530`, `0x0028c790`, `0x0028c960`, `0x0028cb70` | Confirmed | Codec bodies reached through the codec table ([formats.md](formats.md#evaluation-and-the-codec-table)). |
 | `0x00280ac0` `ANIM_ADDITIVE_NODES` | Likely | Additive overlays. |

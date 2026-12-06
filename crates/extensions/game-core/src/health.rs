@@ -1,4 +1,4 @@
-//! The Halo 1 health model on Halo 2's engine (docs/extensions/h1-runtime/health.md).
+//! The Halo 1 health model on Halo 2's engine (docs/games/h1-runtime/health.md).
 //!
 //! Halo 2 regenerates a player's body vitality once the body's stun timer
 //! runs out; Halo 1 does not, and has health packs instead. For a Halo 1
@@ -19,14 +19,14 @@
 //!   full; refused when full or dead). An observer logs each use.
 //! - **HUD.** The meter is part of Halo 2's HUD: the map converter gives
 //!   the converted Halo 1 player a copy of its `nhdt` with a widget on HUD
-//!   input 17, the unit's body (`h1objects::health_hud`), so the game draws,
+//!   input 17, the unit's body (`h1_objects::health_hud`), so the game draws,
 //!   places and hides it with the shield meter. Nothing here draws it. A
 //!   retail map under the debug switch has no meter.
 //!
 //! **The switch.** At each game start [`set_mode`] gets [`model_for_map`]
 //! of the loaded map's name: the `health` field of the sandbox the level's
 //! image was built for (the image's entry, `crate::sandbox::loaded`;
-//! docs/tools/h1/asset-store.md "Settings"). A level served from its own
+//! docs/games/h1/asset-store.md "Settings"). A level served from its own
 //! file is Halo 2's. The debug override `H2_HEALTH_MODEL=halo1|halo2`
 //! beats it, so the model can be tried on a retail level.
 
@@ -186,7 +186,7 @@ pub fn parse_override(v: Option<&str>) -> Result<Option<HealthModel>, String> {
     }
 }
 
-// ---- the guest layout (docs/extensions/h1-runtime/health.md "What we do") ----
+// ---- the guest layout (docs/games/h1-runtime/health.md "What we do") ----
 
 /// Object body: health (body vitality) and shield, fractions (1.0 full),
 /// as `object_get_health` (`0x2a1a20`) and `object_get_shield`
@@ -304,7 +304,7 @@ pub struct H1Health {
 impl hooks::Feature for H1Health {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new(FEATURE, "Halo 1's health model on Halo 1 maps")
-            .doc("docs/extensions/h1-runtime/health.md")
+            .doc("docs/games/h1-runtime/health.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
         use hooks::points::{BODY_RESTORE, OBJECT_DAMAGE_UPDATE};
@@ -451,7 +451,7 @@ pub fn install(registry: &mut hooks::Registry) -> anyhow::Result<bool> {
         Ok(Some(m)) => {
             force(Some(m));
             logging::info!(
-                target: "health", "DEBUG OVERRIDE {ENV}={}: the {} health model on every map (not for play; docs/extensions/h1-runtime/health.md)",
+                target: "health", "DEBUG OVERRIDE {ENV}={}: the {} health model on every map (not for play; docs/games/h1-runtime/health.md)",
                 env.as_deref().unwrap_or_default().trim(),
                 m.name()
             );

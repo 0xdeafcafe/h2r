@@ -1,6 +1,6 @@
 # Dynamic lighting: where slices 5 and 6 live in the code
 
-Supports [dynamic-lighting.md](../../rewrites/native-render/lighting/dynamic-lighting.md), "Slices". Both slices
+Supports [dynamic-lighting.md](../../engine/native-render/lighting/dynamic-lighting.md), "Slices". Both slices
 run behind the launch's Lighting `dynamic` (`H2_LIGHTING`); with it off or
 on another value no program, resource or draw below exists.
 

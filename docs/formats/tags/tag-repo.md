@@ -4,7 +4,7 @@ Status: Built for extraction, the file format, closure, building a map
 from scratch and the asset catalogue. Proven offline on the owner's disc
 (below; the catalogue on invented stores only); the Halo 1
 converter assembles its levels from the repository
-(`crates/tools/h1convert/src/scratch.rs`), and the builder's open points are in
+(`crates/games/h1-convert/src/scratch.rs`), and the builder's open points are in
 [map-builder.md](../map/map-builder.md), "Not verified".
 Code: `crates/formats/tags/src/repo.rs`, `crates/formats/tags/src/repo/skeleton.rs` (skeletons and extent tables), `crates/formats/tags/src/repo/normal.rs` (normal forms), `crates/formats/tags/src/repo/catalogue.rs` (the asset catalogue), `crates/formats/tags/src/schema/hash.rs` (layout hashes). Switch: none.
 Evidence labels are those of
@@ -234,7 +234,7 @@ h2 tags build ~/h2-data/tags a10 --sandbox halo2 [--sandboxes DIR] --out a10.map
 
 `--sandbox ID` builds a level for that sandbox from the store alone (no
 retail manifest), through `build::from_source`; `native` is the level's own
-game ([asset-store.md](../../tools/h1/asset-store.md), "Build on load").
+game ([asset-store.md](../../games/h1/asset-store.md), "Build on load").
 `--sandboxes` defaults to `content/core/sandboxes` and
 `content/halo1/sandboxes` found upward from the working directory.
 
@@ -551,7 +551,7 @@ rest. A first run that stored a shared cache's own resources as local
 Tags the closure does not reach (not in the rebuilt map) are only `bitm`,
 `shad`, `prt3`, `stem`, `spas`, `pmov`, `vrtx`, `deca`, `PRTM`: lockout 83,
 `01a` 140. Nothing names them by datum; whether the engine finds any by
-name is the open question `h1convert::fresh` keeps them for
+name is the open question `h1_convert::fresh` keeps them for
 (`KEEP_PREFIXES`). The game run decides.
 
 ## Open
@@ -566,7 +566,7 @@ name is the open question `h1convert::fresh` keeps them for
   `sbsp`/`ltmp` layouts: `tags::structure` already has the cluster (`0xb0`),
   instanced definition (`0xc8`) and geometry header (`0x54`) strides.
 - **`scnr` is lossy too**: lockout 8.9 KB and `01a_tutorial` 97 KB of
-  nonzero bytes no schema block reaches (as in `h1convert::fresh`). One
+  nonzero bytes no schema block reaches (as in `h1_convert::fresh`). One
   `coll` (the 55-gallon drum) loses a block with an undescribed pointer.
 - **Per-map couplings.** A `snd!` indexes its map's sound gestalt (`ugh!`),
   and bitmaps index their map's low-detail region (header `+0x158`). A
@@ -585,7 +585,7 @@ name is the open question `h1convert::fresh` keeps them for
   maps (a source of variants, in the asset hash too: only a resource of
   `matg` or `scnr` whose element stores a size is cut to it).
 - **Tags reached by name**, not by datum, are not in a closure (above).
-  `h1convert::fresh` keeps `shaders\` and `rasterizer\` for that reason.
+  `h1_convert::fresh` keeps `shaders\` and `rasterizer\` for that reason.
 - **Raw in the shared caches** is stored too (with its origin), but a build
   keeps the pointer: a tag from a campaign map that points into
   `single_player_shared.map` must not go into a multiplayer map, which does

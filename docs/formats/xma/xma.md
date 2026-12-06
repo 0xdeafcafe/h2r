@@ -1,6 +1,6 @@
 # XMA2 decoding
 
-Status: Partly built. `xma` turns XMA2, the Xbox 360's audio format, into interleaved PCM in [-1, 1]; decodes mono, stereo and interleaved multi-stream audio. 5.1 is not checked on real data. Halo 3 stores its sounds this way ([sound.md](../../tools/h3/sound.md)); open items are in [import.md](../../tools/h3/import.md), "What's left".
+Status: Partly built. `xma` turns XMA2, the Xbox 360's audio format, into interleaved PCM in [-1, 1]; decodes mono, stereo and interleaved multi-stream audio. 5.1 is not checked on real data. Halo 3 stores its sounds this way ([sound.md](../../games/h3/sound.md)); open items are in [import.md](../../games/h3/import.md), "What's left".
 Code: `crates/formats/xma/src/lib.rs` (`decode`, `Decoder`). Tests: `crates/formats/xma/src` unit tests, `tests/disc.rs`, `tests/ffmpeg_oracle.rs`.
 Switch: none. Evidence: [notes/2026-12-05-xma-evidence.md](notes/2026-12-05-xma-evidence.md).
 
@@ -40,7 +40,7 @@ let samples = d.take_samples();
 
 ## Halo 3 sounds
 
-Where a sound's XMA2 bytes sit, as `tests/common/mod.rs` and `h3map::sound` read them (Assembly's layouts, u16 chunk size and u16 pitch range halves corrected). The import is [sound.md](../../tools/h3/sound.md).
+Where a sound's XMA2 bytes sit, as `tests/common/mod.rs` and `h3_map::sound` read them (Assembly's layouts, u16 chunk size and u16 pitch range halves corrected). The import is [sound.md](../../games/h3/sound.md).
 
 | Step | Fields |
 |---|---|

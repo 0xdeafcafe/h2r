@@ -27,8 +27,11 @@ pub enum CampaignTitle {
 }
 
 impl CampaignTitle {
-    /// A campaign title we recognize from a stock level's map stem.
+    /// A campaign title we recognize from a stock level's map stem, or from
+    /// a Halo 1 campaign level's map name (`halo1_a30`,
+    /// `h1_store::key::Game::map_name`).
     pub fn from_level(level: &str) -> Option<Self> {
+        let level = level.strip_prefix("halo1_").unwrap_or(level);
         match level {
             "a10" | "a30" | "a50" | "b30" | "b40" | "c10" | "c20" | "c40" | "d20" | "d40" => {
                 Some(Self::HaloCe)
@@ -44,7 +47,8 @@ impl CampaignTitle {
 
 impl MapCategory {
     /// Recognizes stock map stems, display titles and scenario paths. The
-    /// Halo: CE converter reserves the `h1_` prefix for multiplayer maps.
+    /// Halo: CE converter reserves the `h1_` prefix for multiplayer maps, and the store's
+    /// Halo 1 levels are `halo1_<stem>` (`h1_store::key::Game::map_name`).
     pub fn from_map_name(map: &str) -> Option<Self> {
         if content::map_pack::is_map_name(map) {
             return Some(Self::MapPack);
@@ -56,7 +60,7 @@ impl MapCategory {
             Some(CampaignTitle::Halo2) => return Some(Self::Halo2),
             None => {}
         }
-        if stem.starts_with("h1_") && stem.len() > 3 {
+        if (stem.starts_with("h1_") && stem.len() > 3) || (stem.starts_with("halo1_") && stem.len() > 6) {
             return Some(Self::HaloCe);
         }
         let words = stem.replace('_', " ");

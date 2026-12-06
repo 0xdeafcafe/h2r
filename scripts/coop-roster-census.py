@@ -11,9 +11,9 @@ Layouts as the repo's own readers parse them: the XDVDFS volume
 descriptor and directory tree from crates/formats/xiso/src/lib.rs, the
 map header, index and metadata address space from
 crates/formats/map/src/reader.rs, and the representation block constants
-from crates/tools/h1convert/src/globals.rs (PLAYER_REPRESENTATION 0x138,
+from crates/games/h1-convert/src/globals.rs (PLAYER_REPRESENTATION 0x138,
 PLAYER_REPRESENTATION_SIZE 0xbc, REPRESENTATION_UNIT 0xb0). The count is
-four on every disc map (the ignored h1convert test
+four on every disc map (the ignored h1-convert test
 `every_disc_map_names_its_player_bipeds_there`); this script prints what
 each element is, which that test only asserts.
 

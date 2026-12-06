@@ -2,7 +2,7 @@
 //! bitmap widgets and a number, a weapon HUD, and the biped and weapon
 //! that name them. Built with `map::build`; nothing comes from a disc.
 
-use h1map::bitmap::{BITM, Bitmap, IMAGE_LEN, Image, Sequence, Sprite};
+use h1_map::bitmap::{BITM, Bitmap, IMAGE_LEN, Image, Sequence, Sprite};
 use map::build::{Block, TagPayload, TagSet};
 use map::{CacheType, FourCC, TagId};
 
@@ -104,7 +104,7 @@ fn bitmap_widget(
     b
 }
 
-/// The frag grenade widgets' state flags (retail, V; docs/extensions/h1-runtime/hud.md).
+/// The frag grenade widgets' state flags (retail, V; docs/games/h1-runtime/hud.md).
 pub const FRAG_STATE: [u8; 20] = [0x04, 0, 0, 0, 0, 0, 0, 0, 0x2a, 0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 /// Shown on word A `0x1000` (the retail shield meter's show word).
 pub const ALWAYS: [u8; 20] = [0x00, 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];

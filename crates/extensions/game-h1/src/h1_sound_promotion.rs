@@ -15,7 +15,7 @@ pub struct H1SoundPromotion;
 
 impl Feature for H1SoundPromotion {
     fn manifest(&self) -> Manifest {
-        Manifest::new("h1-sound-promotion", "Halo 1 impulse promotion").doc("docs/tools/h1/assets/sounds.md")
+        Manifest::new("h1-sound-promotion", "Halo 1 impulse promotion").doc("docs/games/h1/assets/sounds.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

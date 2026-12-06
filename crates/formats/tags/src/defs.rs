@@ -127,26 +127,34 @@ pub struct StructDef {
     /// fields from it to `size` are an engine extension
     /// (docs/formats/tags/tag-definitions.md, "Engine extensions"): the
     /// first is the `u32` `extension_signature`, written as
-    /// [`EXTENSION_SIGNATURE`]. Only a tag in [`EXTENSION_FORMAT`] has the
-    /// area, and its root always reaches `size`; every other tag's root
-    /// ends at `retail`.
+    /// [`EXTENSION_SIGNATURE`]. A group has at most one area per source
+    /// format ([`EXTENSION_FORMATS`]): Halo 3's from `retail` and Halo 1's
+    /// from [`Self::h1`]. A tag has only the area of its own format, and
+    /// its root ends there ([`Self::extension_end`]); every other tag's
+    /// root ends at `retail`.
     pub retail: Option<u32>,
+    /// `h1=` on a `group` line: where Halo 1's area starts, in the bytes
+    /// after Halo 3's (`retail..h1`, empty when `h1 == retail`) and
+    /// running to `size`. It opens with the `u32` `h1_extension_signature`.
+    /// Needs `retail`.
+    pub h1: Option<u32>,
 }
 
 /// The first word of an engine extension area: the bytes `h2ex`, read as
 /// the little-endian word the tags hold ([`StructDef::retail`]). Written
 /// for a person reading the bytes; no reader tests it: the tag's format
-/// marker says whether the area is there ([`EXTENSION_FORMAT`]).
+/// marker says whether the area is there ([`StructDef::extension_end`]).
 pub const EXTENSION_SIGNATURE: u32 = u32::from_le_bytes(*b"h2ex");
 
-/// The format whose tags carry their group's engine extension: the
-/// extension's fields are Halo 3's (the Hornet's and the Chopper's), so a
-/// Halo 3 tag of a group with one always has the whole root, and a Halo 2
-/// or Halo 1 tag never has it.
-pub const EXTENSION_FORMAT: crate::repo::TagFormat = crate::repo::TagFormat::Halo3;
+/// The formats whose tags carry an engine extension: Halo 1's area (the
+/// `h1=` bytes) and Halo 3's (from `retail`). A Halo 2 tag never has one.
+pub const EXTENSION_FORMATS: [crate::repo::TagFormat; 2] = [crate::repo::TagFormat::Halo1, crate::repo::TagFormat::Halo3];
 
-/// The name the first field of an engine extension area must have.
+/// The name the first field of Halo 3's engine extension area must have.
 pub const EXTENSION_SIGNATURE_FIELD: &str = "extension_signature";
+
+/// The name the first field of Halo 1's engine extension area must have.
+pub const H1_EXTENSION_SIGNATURE_FIELD: &str = "h1_extension_signature";
 
 impl FieldDef {
     /// A field whose type is known but whose role is not: by convention
@@ -186,7 +194,7 @@ pub struct FieldDef {
     /// `view=<word>`: how a rich editor shows the field.
     pub view: Option<FieldView>,
     /// `runtime=1`: the game writes this field while it plays, so a decoded
-    /// copy of the tag (docs/rewrites/sim-tags/tag-store.md) must not hold it.
+    /// copy of the tag (docs/engine/sim-tags/tag-store.md) must not hold it.
     pub runtime: bool,
     /// `beside=<field>`: the display group. Editors and dumps list this
     /// field right after the named field of the same element (in byte
@@ -348,6 +356,7 @@ impl Defs {
             let mut title = l.title.clone().map(Title::Text);
             let mut applies = None;
             let mut retail = None;
+            let mut h1 = None;
             for (k, v) in &attrs {
                 match *k {
                     "applies" => applies = Some(parse_applies(v).map_err(&err)?),
@@ -355,6 +364,10 @@ impl Defs {
                         retail = Some(parse_num(v).ok_or_else(|| err(format!("bad retail={v}")))?)
                     }
                     "retail" => return Err(err("retail= is for a group line".into())),
+                    "h1" if is_group => {
+                        h1 = Some(parse_num(v).ok_or_else(|| err(format!("bad h1={v}")))?)
+                    }
+                    "h1" => return Err(err("h1= is for a group line".into())),
                     "title" => {
                         return Err(err(
                             "title on a group or struct is text: title=\"...\"".into()
@@ -378,6 +391,7 @@ impl Defs {
                 title,
                 applies,
                 retail,
+                h1,
             };
             check(&s).map_err(err)?;
             check_extension(&s).map_err(err)?;
@@ -492,6 +506,7 @@ impl Defs {
                         title,
                         applies: None,
                         retail: None,
+                        h1: None,
                     };
                     check(&s).map_err(err)?;
                     (name, Kind::Block(Box::new(s)))
@@ -793,20 +808,46 @@ fn check(s: &StructDef) -> Result<(), String> {
     Ok(())
 }
 
-/// A group's engine extension area ([`StructDef::retail`]): inside the
-/// root, on a field boundary, opened by the `u32` signature field.
+/// A group's engine extension areas ([`StructDef::retail`], [`StructDef::h1`]):
+/// inside the root, on field boundaries, each opened by its `u32` signature
+/// field.
 fn check_extension(s: &StructDef) -> Result<(), String> {
-    let Some(r) = s.retail else { return Ok(()) };
+    let Some(r) = s.retail else {
+        return match s.h1 {
+            Some(_) => Err(format!("{}: h1= needs retail=", s.name)),
+            None => Ok(()),
+        };
+    };
     if r >= s.size {
         return Err(format!(
             "{}: retail={r:#x} is not below the size {:#x}",
             s.name, s.size
         ));
     }
-    match s.fields.iter().find(|f| f.offset + f.kind.width() > r) {
+    if let Some(h) = s.h1
+        && (h < r || h >= s.size)
+    {
+        return Err(format!(
+            "{}: h1={h:#x} is not within the extension ({r:#x}..{:#x})",
+            s.name, s.size
+        ));
+    }
+    match s.h1 {
+        Some(h) if h == r => check_signature(s, r, H1_EXTENSION_SIGNATURE_FIELD),
+        Some(h) => {
+            check_signature(s, r, EXTENSION_SIGNATURE_FIELD)?;
+            check_signature(s, h, H1_EXTENSION_SIGNATURE_FIELD)
+        }
+        None => check_signature(s, r, EXTENSION_SIGNATURE_FIELD),
+    }
+}
+
+/// The field at `at` is the `u32` signature `name`, and no field crosses `at`.
+fn check_signature(s: &StructDef, at: u32, name: &str) -> Result<(), String> {
+    match s.fields.iter().find(|f| f.offset + f.kind.width() > at) {
         Some(f)
-            if f.offset == r
-                && f.name == EXTENSION_SIGNATURE_FIELD
+            if f.offset == at
+                && f.name == name
                 && matches!(
                     f.kind,
                     Kind::Int {
@@ -818,12 +859,12 @@ fn check_extension(s: &StructDef) -> Result<(), String> {
         {
             Ok(())
         }
-        Some(f) if f.offset < r => Err(format!(
-            "{}: {} crosses retail={r:#x}",
+        Some(f) if f.offset < at => Err(format!(
+            "{}: {} crosses the extension area at {at:#x}",
             s.name, f.name
         )),
         _ => Err(format!(
-            "{}: the extension area at {r:#x} opens with `{r:#x} u32 {EXTENSION_SIGNATURE_FIELD}`",
+            "{}: the extension area at {at:#x} opens with `{at:#x} u32 {name}`",
             s.name
         )),
     }
@@ -1129,6 +1170,9 @@ impl StructDef {
         if let Some(r) = self.retail {
             out.push_str(&format!(" retail={r:#x}"));
         }
+        if let Some(h) = self.h1 {
+            out.push_str(&format!(" h1={h:#x}"));
+        }
         out
     }
 
@@ -1156,24 +1200,72 @@ impl StructDef {
     /// The root as retail tags hold it: the fields below
     /// [`Self::retail`] (the whole definition when it has no extension).
     pub fn retail_part(&self) -> StructDef {
-        let Some(r) = self.retail else { return self.clone() };
+        self.prefix(self.retail.unwrap_or(self.size))
+    }
+
+    /// The fields below `end` as a definition of its own: `end` is a field
+    /// boundary (`retail`, the Halo 1 area's start or `size`). It keeps
+    /// `retail` while it still holds Halo 3's area, so a Halo 3 root
+    /// written from it opens with the signature.
+    pub fn prefix(&self, end: u32) -> StructDef {
+        if end >= self.size {
+            return self.clone();
+        }
+        let keeps = self.retail.is_some_and(|r| end > r);
         StructDef {
             name: self.name.clone(),
-            size: r,
+            size: end,
             align: self.align,
-            fields: self.fields.iter().filter(|f| f.offset < r).cloned().collect(),
+            fields: self.fields.iter().filter(|f| f.offset < end).cloned().collect(),
             title: self.title.clone(),
             applies: self.applies,
-            retail: None,
+            retail: if keeps { self.retail } else { None },
+            h1: None,
+        }
+    }
+
+    /// The byte range of the extension area a tag in `format` carries:
+    /// Halo 3's is `retail..h1` (to `size` when there is no Halo 1 area),
+    /// Halo 1's is `h1..size`. `None` for any other format, a group with
+    /// no such area, or an empty one.
+    pub fn extension_area(&self, format: crate::repo::TagFormat) -> Option<(u32, u32)> {
+        use crate::repo::TagFormat;
+        let r = self.retail?;
+        let (from, to) = match (format, self.h1) {
+            (TagFormat::Halo3, h1) => (r, h1.unwrap_or(self.size)),
+            (TagFormat::Halo1, Some(h)) => (h, self.size),
+            _ => return None,
+        };
+        (from < to).then_some((from, to))
+    }
+
+    /// The length of a root in `format` that has an area: where it ends
+    /// (Halo 1's root also holds the zero bytes of Halo 3's area before
+    /// its own).
+    pub fn extension_end(&self, format: crate::repo::TagFormat) -> Option<u32> {
+        self.extension_area(format).map(|(_, to)| to)
+    }
+
+    /// The length of a root in `format`: its area's end, else the retail
+    /// root (`size` for a group with no extension).
+    pub fn root_len(&self, format: crate::repo::TagFormat) -> u32 {
+        match self.retail {
+            None => self.size,
+            Some(r) => self.extension_end(format).unwrap_or(r),
         }
     }
 
     /// Whether a tag in `format` whose root is `root` (the root element's
-    /// bytes, as long as the tag holds) carries this group's engine
-    /// extension: the format is [`EXTENSION_FORMAT`] and the root reaches
-    /// the definition's size. The signature word is not read.
+    /// bytes, as long as the tag holds) carries its own format's engine
+    /// extension: the group has an area for that format and the root
+    /// reaches its end. The signature word is not read.
     pub fn extension_present(&self, format: crate::repo::TagFormat, root: &[u8]) -> bool {
-        self.retail.is_some() && format == EXTENSION_FORMAT && root.len() >= self.size as usize
+        self.extension_end(format).is_some_and(|e| root.len() >= e as usize)
+    }
+
+    /// Whether the field at `offset` is in the extension area of `format`.
+    pub fn in_extension(&self, format: crate::repo::TagFormat, offset: u32) -> bool {
+        self.extension_area(format).is_some_and(|(from, to)| (from..to).contains(&offset))
     }
 
     /// The field named `name`.

@@ -1,6 +1,6 @@
 //! The sandbox table: parse, path rows, character rows, resolution and
 //! the swap, on invented stores and on the two shipped files
-//! (docs/tools/h1/asset-store.md, slice 2).
+//! (docs/games/h1/asset-store.md, slice 2).
 
 use std::collections::BTreeSet;
 
@@ -9,7 +9,7 @@ use tags::repo::TagKey;
 
 use vfs::level_map::Mix;
 
-use crate::sandbox::{CharSwap, Elite, Error, GlobalSheets, Resolved, Sandbox, Swap, Vitality, resolve};
+use crate::sandbox::{CharSwap, Elite, Error, Game, GlobalSheets, Resolved, Sandbox, Swap, Vitality, resolve};
 
 const H2: &str = include_str!("../../../../content/core/sandboxes/halo2.sandbox.yaml");
 const H1: &str = include_str!("../../../../content/halo1/sandboxes/halo1.sandbox.yaml");
@@ -98,7 +98,7 @@ fn sandbox_shipped_files_parse() {
         assert!(!s.roles.is_empty() && !s.characters.is_empty());
         for (row, key) in s.named() {
             // Halo 1 has no player Elite: its sandbox plays Halo 2's own
-            // `elite_mp` (docs/tools/h1/multiplayer/multiplayer-sandbox.md,
+            // `elite_mp` (docs/games/h1/multiplayer/multiplayer-sandbox.md,
             // "The Elite"), the one row outside its prefix.
             let base_elite = row == "player.elite.unit" && key.path.starts_with("objects\\");
             assert!(key.path.starts_with(&s.prefix) || base_elite, "{row}: {key}");
@@ -766,7 +766,7 @@ fn sandbox_mix_globals_are_per_part() {
 
 #[test]
 fn sandbox_mix_games_cover_every_prefixed_part() {
-    use h1store::key::Game as G;
+    use h1_store::key::Game as G;
     let r = resolve(shipped(), &full_store()).unwrap();
     assert_eq!(r.games_of(&Mix::uniform("halo2")), Vec::<G>::new());
     assert_eq!(r.games_of(&mix("halo2", "halo1", "halo2", "halo2")), vec![G::Halo1]);
@@ -800,13 +800,13 @@ fn sandbox_the_scoreboard_is_halo3s_and_dropped_when_missing() {
 }
 
 /// Halo 3's sandbox names its global materials sheet (the import's
-/// `halo3\globals\materials`, `h1convert::materials::sheet::PATH`); Halo 2's
+/// `halo3\globals\materials`, `h1_convert::materials::sheet::PATH`); Halo 2's
 /// and Halo 1's name none. A sheet the store lacks is dropped and named
 /// (the sandbox stays offered), and one of another group is a row error.
 #[test]
 fn sandbox_the_materials_sheet_is_halo3s_and_dropped_when_missing() {
     let h3 = Sandbox::parse("halo3.sandbox.yaml", H3).unwrap();
-    let sheet = k("matg", h1convert::materials::sheet::PATH);
+    let sheet = k("matg", h1_convert::materials::sheet::PATH);
     assert_eq!(h3.materials, Some(sheet.clone()));
     assert!(h3.named().iter().any(|(r, k)| r == "materials" && k == &sheet));
     assert!(shipped().iter().all(|s| s.materials.is_none()));
@@ -851,4 +851,39 @@ fn sandbox_mix_scoreboard_follows_the_hud_axis() {
     assert!(board.is_some());
     assert_eq!(r.compose(&mix("halo3", "halo2", "halo2", "halo2")).unwrap().scoreboard, board);
     assert_eq!(r.compose(&mix("halo2", "halo3", "halo3", "halo3")).unwrap().scoreboard, None);
+}
+
+/// The `movement` field: Halo 2's when absent, a game's word when named,
+/// an error for another word (docs/games/h1/physics.md, "Which objects").
+#[test]
+fn sandbox_movement_field_parses_and_defaults_to_halo_2() {
+    let file = |extra: &str| {
+        format!(
+            "sandbox: x\nname: X\nprefix: ''\nhealth: halo2\nhud: halo2\n{extra}player:\n  \
+             multiplayer: {{ group: bipd, path: 'a\\mp' }}\n  campaign: {{ group: bipd, path: 'a\\camp' }}\n"
+        )
+    };
+    let movement = |extra: &str| Sandbox::parse("x.sandbox.yaml", &file(extra)).map(|s| s.movement);
+    assert_eq!(movement("").unwrap(), Game::Halo2);
+    assert_eq!(movement("movement: halo1\n").unwrap(), Game::Halo1);
+    assert_eq!(movement("movement: halo2\n").unwrap(), Game::Halo2);
+    assert_eq!(movement("movement: halo3\n").unwrap(), Game::Halo3);
+    assert!(movement("movement: halo4\n").is_err());
+}
+
+/// The shipped sandboxes name their own game's movement.
+#[test]
+fn shipped_sandboxes_carry_their_movement() {
+    for s in shipped() {
+        let want = match s.id.as_str() {
+            "halo1" => Game::Halo1,
+            "halo3" => Game::Halo3,
+            _ => Game::Halo2,
+        };
+        assert_eq!(s.movement, want, "{}", s.id);
+    }
+    // A mix takes the gameplay axis's (the bipeds', see `mix`).
+    let r = resolve(shipped(), &full_store()).unwrap();
+    assert_eq!(r.compose(&mix("halo2", "halo2", "halo2", "halo1")).unwrap().movement, Game::Halo1);
+    assert_eq!(r.compose(&mix("halo1", "halo1", "halo1", "halo2")).unwrap().movement, Game::Halo2);
 }

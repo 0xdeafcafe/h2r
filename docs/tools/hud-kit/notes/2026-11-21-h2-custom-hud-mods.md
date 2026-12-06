@@ -96,7 +96,7 @@ halo2.online Assembly HUD colour thread and the Nexus Mods HUD pages. Search
 snippets of them describe the shield as two widgets (a mask and a meter
 whose bitmap carries the fill gradient) and name overlay functions of the
 stock meter shaders (gradient minimum, gradient maximum, empty). Those
-agree with [health.md](../../../extensions/h1-runtime/health.md) but are not evidence here.
+agree with [health.md](../../../games/h1-runtime/health.md) but are not evidence here.
 
 Not relied on: Assembly's plugins for pre-release builds (not opened),
 threads about pre-release HUDs, and Project Cartographer's engine-named

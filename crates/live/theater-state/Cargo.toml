@@ -21,7 +21,7 @@ sim-effects.workspace = true
 sim-world.workspace = true
 sim-sound.workspace = true
 # The scene playback builds.
-frame-scene = { path = "../../rewrites/frame-scene" }
+frame-scene = { path = "../../engine/frame-scene" }
 anyhow.workspace = true
 
 [dev-dependencies]

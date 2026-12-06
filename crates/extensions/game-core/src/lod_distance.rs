@@ -105,7 +105,7 @@ impl LodDistance {
 impl Feature for LodDistance {
     fn manifest(&self) -> Manifest {
         Manifest::new("lod-distance", "Output-resolution level of detail")
-            .doc("docs/rewrites/engine/occlusion-culling.md")
+            .doc("docs/engine/engine/occlusion-culling.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
@@ -171,7 +171,7 @@ impl Feature for LodDistance {
 }
 
 /// The guest return address of a `RESET_SCENE_RECORDS` call. The light
-/// frame body (docs/rewrites/native-render/lighting/native-light-gather.md, L2) makes the call
+/// frame body (docs/engine/native-render/lighting/native-light-gather.md, L2) makes the call
 /// in place of `0x00031c80` with a continuation as its return address,
 /// and names the guest's own site while it does.
 fn caller(return_address: u32) -> u32 {

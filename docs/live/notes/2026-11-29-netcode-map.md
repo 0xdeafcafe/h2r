@@ -1,7 +1,7 @@
 # Netcode map: retail's multiplayer networking, ours, and what to modernise
 
 Evidence for [dedicated-host.md](../live-server/dedicated-host/dedicated-host.md), [ai-networking.md](../actor-net/ai-networking.md)
-and the "Network and session" group of [lifted-to-rust-map.md](../../rewrites/sim-bridge/lifted-to-rust-map.md#network-and-session).
+and the "Network and session" group of [lifted-to-rust-map.md](../../engine/sim-bridge/lifted-to-rust-map.md#network-and-session).
 Nothing here states what our code does today beyond the paths it cites.
 
 ## 2026-11-29: static read of the retail netcode, and options for dedicated hosts
@@ -137,7 +137,7 @@ stick is held and drops a tap that started and ended inside the gap
 | Outside the margin the transform is set in one step. Nothing replays the inputs sent since | `0xaa260` (mode 1) | E |
 | Remote bipeds and vehicles with small errors go through a blend with a dead band | `0xaa260` (mode 2), `0xaaca0` | E for the path; S for how many ticks the blend takes |
 | Health, shields, weapon state, grenade counts and camouflage are host fields with no prediction | `0x9d950`, `0xa6430` | E |
-| The pending transform is applied in the object update | `0xa9570`; [object-update.md](../../rewrites/sim-objects/object-update.md) | E |
+| The pending transform is applied in the object update | `0xa9570`; [object-update.md](../../engine/sim-objects/object-update.md) | E |
 
 The host runs the same inputs a few ticks later, so the two positions
 normally agree and the wide margin hides the rest. When they part (a
@@ -246,12 +246,12 @@ sent whole or not at all.
 Three gaps matter for what follows.
 
 - **The lifted netcode has no successor for distributed play.**
-  [lifted-to-rust-map.md](../../rewrites/sim-bridge/lifted-to-rust-map.md#network-and-session)
+  [lifted-to-rust-map.md](../../engine/sim-bridge/lifted-to-rust-map.md#network-and-session)
   marks the group "not ported: all of it" and
-  [sim-world-design.md](../../rewrites/sim-world/sim-world-design.md) replaces the
+  [sim-world-design.md](../../engine/sim-world/sim-world-design.md) replaces the
   update record with `TickInput`, lockstep and actor-net. Neither page
   says what replicates a 16-player match once the group is gone.
-  [sim-rewrite.md](../../rewrites/sim-rewrite.md) still lists the protocol
+  [sim-rewrite.md](../../engine/sim-rewrite.md) still lists the protocol
   as staying in guest code, which the two newer pages contradict.
 - **Retail trusts the client** for melee damage, the muzzle position and
   grenade throws. On a player-hosted console that was acceptable. On our
@@ -265,7 +265,7 @@ Every option keeps one rule: a host with default settings plays as
 retail does, and each improvement is a host setting that a playlist can
 turn on. `NetTuning::RETAIL` (new) holds retail's numbers the way
 `Limits::RETAIL` holds its sizes. The Headroom column names the rows of
-[sim-rewrite.md section 1](../../rewrites/sim-rewrite.md#1-goals-non-goals-done).
+[sim-rewrite.md section 1](../../engine/sim-rewrite.md#1-goals-non-goals-done).
 
 | # | Option | What changes | Feel and fairness | Cost here | Match the original | Headroom |
 |---|---|---|---|---|---|---|
@@ -277,7 +277,7 @@ turn on. `NetTuning::RETAIL` (new) holds retail's numbers the way
 | 6 | Interpolation buffer | Remote units are drawn a fixed delay behind, between two host snapshots, in place of dead reckoning | Smooth remote motion under jitter. Adds the buffer to what you see, so it needs row 4 to stay fair | Small on the client once snapshots are tick-stamped (row 2) | Off by default: retail extrapolates | Delay is a setting, in ticks |
 | 7 | Baseline delta compression | Fields are sent as deltas against the last snapshot the client acknowledged; keyframes recover loss | Less bandwidth per player; room for more entities per packet | Medium. The spectator track's keyframe-and-delta codec is the starting point | Invisible. Retail's "whole field or nothing" stays as the fallback encoding | Field tables come from the typed stores, so a new field is one row |
 | 8 | Uncapped send rate | The host's budget ceiling and target packet size become settings; a dedicated host sends at the tick rate always | Fewer stale remote players in busy fights | Trivial in row 2. On the lifted host it is a write to retail's tuning block | A dedicated host already differs from a 2004 uplink; the ladder stays for player hosts | Budget and ladder are `NetTuning` |
-| 9 | Higher tick rate | 60 Hz simulation | Halves input-to-photon and hit granularity | Large, and not ours to start: the sim must be rate-clean first ([sim-world-design.md](../../rewrites/sim-world/sim-world-design.md)); host CPU doubles | Off by default. Physics feel changes with rate; needs its own proof | "30 Hz, with the rate a parameter" |
+| 9 | Higher tick rate | 60 Hz simulation | Halves input-to-photon and hit granularity | Large, and not ours to start: the sim must be rate-clean first ([sim-world-design.md](../../engine/sim-world/sim-world-design.md)); host CPU doubles | Off by default. Physics feel changes with rate; needs its own proof | "30 Hz, with the rate a parameter" |
 | 10 | Bigger lobbies | More than 16 players and 1,024 entities | New modes | Row 2 with wider `Limits`, row 7 for bandwidth, relevance culling already in retail's design | Not retail by definition; separate playlists | No literal 16, no 16-bit player mask, no 10-bit entity index in the wire |
 | 11 | Reconnect and mid-game join | A returning or new machine gets creations for the live world | Dropped players come back; backfill for long matches | Medium in row 2. On the lifted host it depends on probe P6 | Retail refuses; a host setting | Same view code as game start |
 

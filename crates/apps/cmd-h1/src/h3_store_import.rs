@@ -1,37 +1,37 @@
 //! `h2 import halo3` into the tag store: Halo 3's bitmaps, ambient sounds,
-//! structure BSPs and level of a map set, under `halo3\` (docs/tools/h3/import.md, "Import CLI";
-//! docs/tools/h1/asset-store.md, "One store, several games").
+//! structure BSPs and level of a map set, under `halo3\` (docs/games/h3/import.md, "Import CLI";
+//! docs/games/h1/asset-store.md, "One store, several games").
 //!
 //! It sits beside `h2 import halo1` ([`crate::h1_store_import`]) and uses the
-//! same [`h1store::Store`], opened for [`Game::Halo3`]: its files are in
+//! same [`h1_store::Store`], opened for [`Game::Halo3`]: its files are in
 //! `<store>/halo3/`, its keys carry the `halo3\` prefix. Per map of the
 //! request (default `guardian`), the import opens the map and the shared maps
-//! its `play` tag names ([`h3map::disc::open_set`]) and runs four steps:
+//! its `play` tag names ([`h3_map::disc::open_set`]) and runs four steps:
 //!
 //! | Step | Entry | Puts |
 //! |---|---|---|
 //! | bitmaps | `h3_assets::store::to_store`, each `bitm` of the map | `halo3\<path>.bitm` |
 //! | sounds | `h3_assets::sounds::looping_to_store` and `environment_to_store`, each background sound, inside cluster sound and sound environment the structure BSPs' acoustics palettes name, and each looping sound the scenario's sound scenery attach | `halo3\<path>.lsnd`, the `.snd!` it names, `halo3\<path>.snde` |
-//! | structure | `h3convert::structure::convert` and `to_store`, each structure BSP | `halo3\<bsp path>.sbsp` and `.ltmp` |
-//! | lightmaps | [`lightmaps`]: each structure BSP's lighting through `h3convert::lighting::convert` | `<data>/lightmaps/<stem>-bsp<N>/<state hash>.h2lm` |
-//! | level | [`crate::h3_store_level::level`]: the placed objects, the Spartan's models and graphs (`h3convert::characters::convert_spartan`), the Halo 3 weapons and equipment of the `halo3` sandbox rows (`h3convert::arsenal`), its vehicles (`h3convert::vehicles`, each written over Halo 2's of its kind), the native Halo 3 shaders (the structure's and the object models') and the placeholder shaders, `h3convert::scenario::convert`, the entry | `halo3\<path>.weap`, `.eqip`, `.proj`, `.jpt!`, `.vehi` and their models, `halo3\<rm path>@<chart>.rmsh`, `halo3\<rm path>.shad`, `halo3\<scenario path>.scnr`, `halo3/levels/<stem>.toml`, `halo3/levels/<stem>/clouds.yaml` (the level content's `[clouds]`) |
-//! | water packs | [`water_pack`]: each structure BSP's cluster water surfaces and their looks through `h3convert::water::pack` | `<data>/materials/<stem>-bsp<N>/water.h2wp` |
-//! | texture packs | [`texture_packs`]: each structure BSP's native materials' maps and the level's object materials' through `h3convert::textures::pack` | `<data>/materials/<stem>-bsp<N>/textures.h2tp` |
+//! | structure | `h3_convert::structure::convert` and `to_store`, each structure BSP | `halo3\<bsp path>.sbsp` and `.ltmp` |
+//! | lightmaps | [`lightmaps`]: each structure BSP's lighting through `h3_convert::lighting::convert` | `<data>/lightmaps/<stem>-bsp<N>/<state hash>.h2lm` |
+//! | level | [`crate::h3_store_level::level`]: the placed objects, the Spartan's models and graphs (`h3_convert::characters::convert_spartan`), the Halo 3 weapons and equipment of the `halo3` sandbox rows (`h3_convert::arsenal`), its vehicles (`h3_convert::vehicles`, each written over Halo 2's of its kind), the native Halo 3 shaders (the structure's and the object models') and the placeholder shaders, `h3_convert::scenario::convert`, the entry | `halo3\<path>.weap`, `.eqip`, `.proj`, `.jpt!`, `.vehi` and their models, `halo3\<rm path>@<chart>.rmsh`, `halo3\<rm path>.shad`, `halo3\<scenario path>.scnr`, `halo3/levels/<stem>.toml` (with the level's names, descriptions and teams per game type, [`crate::h3_store_info`]), `halo3/levels/<stem>/clouds.yaml` (the level content's `[clouds]`), `halo3/levels/<stem>/preview.jpg` (the disc's picture) |
+//! | water packs | [`water_pack`]: each structure BSP's cluster water surfaces and their looks through `h3_convert::water::pack` | `<data>/materials/<stem>-bsp<N>/water.h2wp` |
+//! | texture packs | [`texture_packs`]: each structure BSP's native materials' maps and the level's object materials' through `h3_convert::textures::pack` | `<data>/materials/<stem>-bsp<N>/textures.h2tp` |
 //!
 //! A tag that does not convert (a format Halo 2 has no form for, a BSP the
 //! writer refuses) is a named error recorded under its key and the map's
 //! stem, as for Halo 1 (`h2 h1 store errors` reads them); the other tags
 //! import. A bitmap that is no Halo 2 `bitm` by design is left out and named
 //! in the printed report, not recorded: one whose zone row is blank (the
-//! map stores no pixels for it; docs/tools/h3/bitmaps.md, "Empty resource
+//! map stores no pixels for it; docs/games/h3/bitmaps.md, "Empty resource
 //! rows") and an array, with the output that reads it or "no reader"
-//! (`h3convert::textures::array_readers`; bitmaps.md, "Arrays").
+//! (`h3_convert::textures::array_readers`; bitmaps.md, "Arrays").
 //!
 //! A background sound or sound environment that does not store is left out of the palettes, its clusters naming none
-//! (`h3convert::acoustics::Acoustics::keeping`), so the level still enters;
+//! (`h3_convert::acoustics::Acoustics::keeping`), so the level still enters;
 //! what a sound loses on the way (a detail flag, a mix-down) is printed, not
 //! recorded, since the level reaches those tags. So is each placement or field the scenario
-//! conversion leaves out, under its Halo 3 tag's key (docs/tools/h3/scenario.md).
+//! conversion leaves out, under its Halo 3 tag's key (docs/games/h3/scenario.md).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
@@ -40,13 +40,13 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow};
-use h1store::key::Game;
-use h1store::{Built, LevelKind, Outcome, Source, SourceKind, Store};
+use h1_store::key::Game;
+use h1_store::{Built, LevelKind, Outcome, Source, SourceKind, Store};
 use h3_assets::store::{Ctx, Sink};
-use h3convert::scenario::BspRef;
-use h3convert::structure;
-use h3map::bitmap::Pages;
-use h3map::disc;
+use h3_convert::scenario::BspRef;
+use h3_convert::structure;
+use h3_map::bitmap::Pages;
+use h3_map::disc;
 use map::FourCC;
 use sha2::{Digest, Sha256};
 use tags::repo::TagKey;
@@ -55,7 +55,7 @@ use crate::h3_store_level::{self, LevelInputs, LevelStep};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 63;
+pub const CONVERTER: u32 = 70;
 
 /// The maps imported when none is asked for.
 pub const DEFAULT_MAPS: &[&str] = &["guardian"];
@@ -91,7 +91,7 @@ pub struct Request<'a> {
     /// The data root; the store is `<data>/tags`.
     pub data: &'a Path,
     /// The Halo 2 disc: its globals' material names are the indices the
-    /// collision materials are written with (`h3convert::materials`).
+    /// collision materials are written with (`h3_convert::materials`).
     pub h2_disc: &'a Path,
     /// The maps (stems) to import.
     pub maps: &'a [String],
@@ -383,17 +383,23 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         // read keeps the fog's element; the level step names the error.
         let fogged = h3_store_level::content_of(r.content, &source.stem).map_or(true, |c| c.fog.is_some());
         // The global materials a conversion indexes: Halo 2's, then this
-        // map's Halo 3 ones, ported (h3convert::materials; the level step
+        // map's Halo 3 ones, ported (h3_convert::materials; the level step
         // stores them as the sheet a build appends).
-        let halo3_materials = h3convert::materials::read_globals(&mut set.main)
+        let halo3_materials = h3_convert::materials::read_globals(&mut set.main)
             .map_err(|e| anyhow!("{}: the globals' materials: {e}", source.stem))?;
-        let map_globals = h3convert::materials::globals(&globals, &halo3_materials);
+        let map_globals = h3_convert::materials::globals(&globals, &halo3_materials);
         let (bsps, materials) = structures(&mut store, &source, &mut set, &map_globals, fogged, &mut report, &mut variants, r.data);
         let checksums = lightmaps(r.data, &source.stem, &mut set, bsps.len(), &mut report);
         for (key, why) in &report.errors {
             store.record_error(&source.stem, key, why).map_err(|e| anyhow!("{e}"))?;
         }
         let sounds = report.sounds.stored.clone();
+        // What the disc says of the level for the map list: its names,
+        // descriptions and picture (docs/games/h3/level-info.md).
+        let menu = crate::h3_store_info::read(&open_image, &source.stem);
+        for note in &menu.notes {
+            say(format!("  {note}"));
+        }
         let inputs = LevelInputs {
             content: r.content,
             root: &root,
@@ -403,8 +409,15 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
             halo2_materials: globals.len(),
             halo3_materials: &halo3_materials,
             sounds: &sounds,
+            info: &menu.info,
         };
         report.level = h3_store_level::level(&mut store, &source, &mut set, &inputs, &mut variants);
+        if report.level.entered
+            && let Some(jpeg) = &menu.preview
+            && let Err(e) = store.put_level_preview(&source.stem, jpeg)
+        {
+            say(format!("  menu data: the picture not written: {e}"));
+        }
         // The packs after the level: its object models name more native
         // materials, whose maps join each BSP's pack.
         let objects: Vec<String> = report.level.object_methods.iter().cloned().collect();
@@ -456,14 +469,14 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
 fn bitmaps<R: std::io::Read + std::io::Seek>(
     store: &mut Store,
     source: &Source,
-    set: &mut h3map::resource::MapSet<R>,
+    set: &mut h3_map::resource::MapSet<R>,
     report: &mut MapReport,
 ) -> Result<()> {
     let play = set.main.play().context("the map's play tag")?;
     let zone = set.main.zone().context("the map's zone tag")?;
-    let ids = set.main.tags_of_group(h3map::FourCc::new("bitm").expect("fourcc"));
+    let ids = set.main.tags_of_group(h3_map::FourCc::new("bitm").expect("fourcc"));
     // What reads each array: a map with no such reader still imports.
-    let readers = h3convert::textures::array_readers(set).unwrap_or_else(|e| {
+    let readers = h3_convert::textures::array_readers(set).unwrap_or_else(|e| {
         report.errors.push((bitmap_key("arrays"), format!("finding the arrays' readers: {e}")));
         Default::default()
     });
@@ -475,7 +488,7 @@ fn bitmaps<R: std::io::Read + std::io::Seek>(
         let done = catch_unwind(AssertUnwindSafe(|| h3_assets::store::to_store(&mut ctx, id)));
         match done {
             Ok(Ok(stored)) => report.bitmaps.add(&stored.outcome),
-            Ok(Err(h3_assets::Error::H3(h3map::Error::NoData(why)))) => report.bitmaps_left.push((bitmap_key(&name), format!("no pixels in the map ({why})"))),
+            Ok(Err(h3_assets::Error::H3(h3_map::Error::NoData(why)))) => report.bitmaps_left.push((bitmap_key(&name), format!("no pixels in the map ({why})"))),
             Ok(Err(e @ h3_assets::Error::Array(_))) => {
                 let reader = readers.get(&name.to_ascii_lowercase()).copied().unwrap_or("no reader: no output of the import draws it");
                 report.bitmaps_left.push((bitmap_key(&name), format!("{e}; {reader}")));
@@ -494,13 +507,13 @@ fn bitmaps<R: std::io::Read + std::io::Seek>(
 fn sounds<R: std::io::Read + std::io::Seek>(
     store: &mut Store,
     source: &Source,
-    set: &mut h3map::resource::MapSet<R>,
+    set: &mut h3_map::resource::MapSet<R>,
     report: &mut MapReport,
 ) {
     use h3_assets::sounds::{environment_to_store, key_or_prefixed, looping_to_store};
-    let lsnd = h3map::FourCc::new("lsnd").expect("fourcc");
-    let snde = h3map::FourCc::new("snde").expect("fourcc");
-    let sbsp = h3map::FourCc::new("sbsp").expect("fourcc");
+    let lsnd = h3_map::FourCc::new("lsnd").expect("fourcc");
+    let snde = h3_map::FourCc::new("snde").expect("fourcc");
+    let sbsp = h3_map::FourCc::new("sbsp").expect("fourcc");
     let mut backgrounds: Vec<String> = Vec::new();
     let mut environments: Vec<String> = Vec::new();
     let names = match structure::bsp_names(set) {
@@ -515,10 +528,10 @@ fn sounds<R: std::io::Read + std::io::Seek>(
         let read = set
             .main
             .find_tag(name, sbsp)
-            .ok_or(h3map::Error::TagNotFound)
+            .ok_or(h3_map::Error::TagNotFound)
             .and_then(|id| set.main.read_typed(id))
-            .map_err(h3convert::Error::from)
-            .and_then(|tag| h3convert::acoustics::read(&set.main, &tag.root));
+            .map_err(h3_convert::Error::from)
+            .and_then(|tag| h3_convert::acoustics::read(&set.main, &tag.root));
         match read {
             Ok((entries, _)) => {
                 for e in entries {
@@ -538,7 +551,7 @@ fn sounds<R: std::io::Read + std::io::Seek>(
             }
         }
     }
-    match h3convert::sound_scenery::looping_sounds(&mut set.main) {
+    match h3_convert::sound_scenery::looping_sounds(&mut set.main) {
         Ok(paths) => {
             for p in paths {
                 if !backgrounds.contains(&p) {
@@ -564,7 +577,7 @@ fn sounds<R: std::io::Read + std::io::Seek>(
             return;
         }
     };
-    let gestalt = match h3map::sound::Gestalt::read(&mut set.main) {
+    let gestalt = match h3_map::sound::Gestalt::read(&mut set.main) {
         Ok(g) => Some(g),
         Err(e) => {
             for p in &backgrounds {
@@ -639,7 +652,7 @@ fn halo2_globals(disc: &Path) -> Result<Vec<String>> {
         .map_err(|e| anyhow!("{}: beavercreek.map: {e}", disc.display()))?;
     let meta = tags::object::Metadata::read(&mut map)
         .map_err(|e| anyhow!("{}: beavercreek.map: {e}", disc.display()))?;
-    let names = h1convert::materials::global_materials(&mut map, &meta).map_err(|e| anyhow!("{e}"))?;
+    let names = h1_convert::materials::global_materials(&mut map, &meta).map_err(|e| anyhow!("{e}"))?;
     if names.is_empty() {
         return Err(anyhow!("{}: beavercreek.map has no global materials", disc.display()));
     }
@@ -655,7 +668,7 @@ fn halo2_globals(disc: &Path) -> Result<Vec<String>> {
 fn structures<R: std::io::Read + std::io::Seek>(
     store: &mut Store,
     source: &Source,
-    set: &mut h3map::resource::MapSet<R>,
+    set: &mut h3_map::resource::MapSet<R>,
     globals: &[String],
     fogged: bool,
     report: &mut MapReport,
@@ -682,7 +695,7 @@ fn structures<R: std::io::Read + std::io::Seek>(
             // A palette element whose tag did not store is left out.
             c.acoustics = c.acoustics.keeping(|k| stored.contains(k));
             let pair = c.to_store(globals)?;
-            Ok::<_, h3convert::Error>((c, pair))
+            Ok::<_, h3_convert::Error>((c, pair))
         }));
         let (c, pair) = match built {
             Ok(Ok(done)) => done,
@@ -718,7 +731,7 @@ fn structures<R: std::io::Read + std::io::Seek>(
         for (why, pieces) in &c.left_out {
             report.structure_losses.push(format!("{key}: {why} ({pieces} piece(s))"));
         }
-        // The scenario's decals on this BSP (docs/tools/h3/decals.md).
+        // The scenario's decals on this BSP (docs/games/h3/decals.md).
         for (why, n) in &c.decals.losses {
             report.structure_losses.push(format!("{key}: decal {why} ({n} decal(s))"));
         }
@@ -732,7 +745,7 @@ fn structures<R: std::io::Read + std::io::Seek>(
 /// BSP `n`'s water (`c.water`) as its water pack, written to
 /// `<data>/materials/<stem>-bsp<N>/water.h2wp`, where the game's native
 /// world finds it by its structure checksum
-/// (docs/rewrites/native-render/water.md, "The water pack"); a BSP with
+/// (docs/engine/native-render/water.md, "The water pack"); a BSP with
 /// none removes the one an earlier import wrote. A look that does not
 /// read, or a pack that does not write, is a named error under the
 /// `sbsp` key; the import goes on.
@@ -741,7 +754,7 @@ fn water_pack<R: std::io::Read + std::io::Seek>(
     stem: &str,
     n: usize,
     c: &structure::Converted,
-    set: &mut h3map::resource::MapSet<R>,
+    set: &mut h3_map::resource::MapSet<R>,
     report: &mut MapReport,
 ) {
     let path = content::water_pack::path_for(data, stem, n as u16);
@@ -752,7 +765,7 @@ fn water_pack<R: std::io::Read + std::io::Seek>(
         return;
     }
     let key = c.sbsp.clone();
-    let (pack, losses) = h3convert::water::pack(&mut set.main, c.checksum, &c.water);
+    let (pack, losses) = h3_convert::water::pack(&mut set.main, c.checksum, &c.water);
     for why in losses {
         report.errors.push((key.clone(), format!("water: {why}")));
     }
@@ -771,14 +784,14 @@ fn water_pack<R: std::io::Read + std::io::Seek>(
 /// Every structure BSP's lighting as a Halo 3 lightmap bundle, written to
 /// `<data>/lightmaps/<stem>-bsp<N>/<state hash>.h2lm`, where the game's
 /// native world finds it by its structure checksum
-/// (docs/tools/h3/lighting.md, "The bundle"). A BSP whose lighting does
+/// (docs/games/h3/lighting.md, "The bundle"). A BSP whose lighting does
 /// not convert is a named error under its `ltmp` key; the import goes on.
 /// Returns each BSP's structure checksum, `None` for one whose bundle did
 /// not write.
 fn lightmaps<R: std::io::Read + std::io::Seek>(
     data: &std::path::Path,
     stem: &str,
-    set: &mut h3map::resource::MapSet<R>,
+    set: &mut h3_map::resource::MapSet<R>,
     bsps: usize,
     report: &mut MapReport,
 ) -> Vec<Option<u32>> {
@@ -789,7 +802,7 @@ fn lightmaps<R: std::io::Read + std::io::Seek>(
         let name = names.get(n).cloned().unwrap_or_else(|| format!("bsp{n}"));
         let key = structure::key(prefix, FourCC(*b"ltmp"), &name);
         let written = catch_unwind(AssertUnwindSafe(|| {
-            let l = h3convert::lighting::convert(set, n, stem).map_err(|e| e.to_string())?;
+            let l = h3_convert::lighting::convert(set, n, stem).map_err(|e| e.to_string())?;
             let path = content::lightmap_bundle::path_for(data, stem, n as u16, &l.bundle.manifest.state_hash);
             l.bundle.write(&path).map_err(|e| format!("{}: {e}", path.display()))?;
             // The bundles this one replaces go, or the game may find a
@@ -834,13 +847,13 @@ fn lightmaps<R: std::io::Read + std::io::Seek>(
 /// The maps each structure BSP's native materials read, and those of the
 /// level's object materials (`objects`, render method paths), as the BSP's
 /// texture pack, `<data>/materials/<stem>-bsp<N>/`: beside the map, not in
-/// it (docs/tools/h3/materials.md, "The texture pack"). `checksums` are
+/// it (docs/games/h3/materials.md, "The texture pack"). `checksums` are
 /// [`lightmaps`]'; a BSP with none has no pack. A pack that does not write,
 /// and each map it leaves out, is a named error under the BSP's `ltmp` key.
 fn texture_packs<R: std::io::Read + std::io::Seek>(
     data: &std::path::Path,
     stem: &str,
-    set: &mut h3map::resource::MapSet<R>,
+    set: &mut h3_map::resource::MapSet<R>,
     checksums: &[Option<u32>],
     objects: &[String],
     report: &mut MapReport,
@@ -852,7 +865,7 @@ fn texture_packs<R: std::io::Read + std::io::Seek>(
         let name = names.get(n).cloned().unwrap_or_else(|| format!("bsp{n}"));
         let key = structure::key(prefix, FourCC(*b"ltmp"), &name);
         let packed = catch_unwind(AssertUnwindSafe(|| {
-            let p = h3convert::textures::pack(set, n, checksum, objects).map_err(|e| e.to_string())?;
+            let p = h3_convert::textures::pack(set, n, checksum, objects).map_err(|e| e.to_string())?;
             let path = content::texture_pack::path_for(data, stem, n as u16);
             p.pack.write(&path).map_err(|e| format!("{}: {e}", path.display()))?;
             Ok::<_, String>((path, p))

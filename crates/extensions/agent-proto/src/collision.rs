@@ -1,6 +1,6 @@
 //! `collision.*`: the native collision world's counters
 //! (docs/extensions/agent/agent-api.md, "collision"; the entries are
-//! docs/rewrites/sim-collision/collision-queries.md). Wire types only.
+//! docs/engine/sim-collision/collision-queries.md). Wire types only.
 
 use std::collections::BTreeMap;
 

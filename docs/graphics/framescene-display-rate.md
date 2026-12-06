@@ -1,7 +1,7 @@
 # FrameScene slices 7 to 10: outside frames, display rate, typed stages, deletion
 
-Status: Partly built. Slice 8's blend, pacer and display-rate loop are built; slices 7, 9 and 10 are design. Slices 7 to 10 of [framescene.md](../rewrites/frame-scene/frame-scene.md) (section 10); the rules for 60 and 120 fps are section 7 there.
-Code: `crates/rewrites/frame-scene/src/{blend,pace,display}.rs`, `crates/rewrites/native-render/src/frame_graph/display_rate.rs`, `crates/rewrites/native-render/src/frame_owner.rs`, `crates/platform/gfx/src/raster.rs`.
+Status: Partly built. Slice 8's blend, pacer and display-rate loop are built; slices 7, 9 and 10 are design. Slices 7 to 10 of [framescene.md](../engine/frame-scene/frame-scene.md) (section 10); the rules for 60 and 120 fps are section 7 there.
+Code: `crates/engine/frame-scene/src/{blend,pace,display}.rs`, `crates/engine/native-render/src/frame_graph/display_rate.rs`, `crates/engine/native-render/src/frame_owner.rs`, `crates/platform/gfx/src/raster.rs`.
 
 | Slice | State | What |
 |---|---|---|
@@ -28,7 +28,7 @@ flowchart LR
 
 ### Built
 
-**`frame-scene::blend`** (pure, `crates/rewrites/frame-scene/src/blend.rs`).
+**`frame-scene::blend`** (pure, `crates/engine/frame-scene/src/blend.rs`).
 
 - `plan(a, b, due)` gives `Plan::Newest` (B's own values at `alpha >= 1`, on a pause or load, on a cut or menu transition, across map epochs, or for missing, unordered or more than 45 ms apart publish stamps) or `Plan::Blend(alpha)`.
 - `blend(a, b, alpha)` returns `Blended`: cameras parallel to `B.views`, node matrices to `B.nodes`, palette rows to `B.rows` and light candidates to `B.lights`, with `BlendCounts`.
@@ -84,7 +84,7 @@ A sealed scene replays on the grid of its display, a `RenderScale` (`crates/plat
 |---|---|
 | Which grids | `RenderScale::replayable_display(MAX_SCALE)`: no axis minifies, none magnifies past twice `MAX_SCALE` (12x), and the pixel count is at most `MAX_SCALE` squared times the guest's. A 5120x1440 window (8x across, 3x down) is in, an 8x8 one is not. A window smaller than 640x480 is refused (`SceneRefusal::Grid`) and runs the guest's commands |
 | Targets | each attachment the pass makes is `grid.size(width, height)`: guest edges times the ratio, rounded half up. A level whose edges round (an odd-sized auxiliary) has its own reduced ratio, `RenderScale::level`, which the surface records. `scene_target_matches` takes an existing target only with that size, format, kind and level ratio, so a borrowed target and a fresh one behave alike. Below the display grid's frame size, the scaled owner and `MixedPrivatePass` keep a level at 1x as at whole numbers |
-| Viewports and scissors | guest rectangles keep their guest coordinates up to the device. `RenderScale::rect` maps each edge on its own, so adjacent rectangles share their boundary, and the window-coordinate shift (`window_shift`) is per axis. Typed stages map their viewport the same way (`backend::external_viewport`). [high-resolution.md](../rewrites/native-render/post/high-resolution.md) has the rounding rules |
+| Viewports and scissors | guest rectangles keep their guest coordinates up to the device. `RenderScale::rect` maps each edge on its own, so adjacent rectangles share their boundary, and the window-coordinate shift (`window_shift`) is per axis. Typed stages map their viewport the same way (`backend::external_viewport`). [high-resolution.md](../engine/native-render/post/high-resolution.md) has the rounding rules |
 | Depth | depth and colour of a frame-sized pair are on one grid. A mixed pair (fixed-size colour over the scaled depth) goes through the single-copy backend's guest-size intermediate, as at whole numbers. 32-bit depth aliases decode on the GPU; reinterpreted cube and volume aliases decode at guest size |
 | Sampled targets | a live sample must name its attachment's image on the grid that attachment has (`live_view_matches`). A frozen sample uses its reference copy at 1x and its display copy on any other grid. Uploads into a fractional target are staged at its guest size and expanded on the GPU through the level's inverse ratio |
 | Shadows and Vibey | Vibey's shadow tiles and sun tiles follow the grid's nearest whole vertical scale (`RenderScale::vertical_rounded`) |
@@ -92,8 +92,8 @@ A sealed scene replays on the grid of its display, a `RenderScale` (`crates/plat
 
 ## Slice 9: type the carried stages that cost the most
 
-One stage per sub-slice, chosen by the guest time `render-timing` attributes to its producer: transparents (2.58 ms at the sorted dispatch when last measured), then particles and contrails ([native-particles.md](../rewrites/native-render/objects/native-particles.md)), decals ([native-decals-research.md](../rewrites/native-render/objects/native-decals.md)), gels. Each follows 8.2. Typed particles also turn to face the blended camera and move with their parent at display rate.
+One stage per sub-slice, chosen by the guest time `render-timing` attributes to its producer: transparents (2.58 ms at the sorted dispatch when last measured), then particles and contrails ([native-particles.md](../engine/native-render/objects/native-particles.md)), decals ([native-decals-research.md](../engine/native-render/objects/native-decals.md)), gels. Each follows 8.2. Typed particles also turn to face the blended camera and move with their parent at display rate.
 
 ## Slice 10: deletion
 
-Section 11 of [framescene.md](../rewrites/frame-scene/frame-scene.md), as its own lane, after a soak the user decides.
+Section 11 of [framescene.md](../engine/frame-scene/frame-scene.md), as its own lane, after a soak the user decides.

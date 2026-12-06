@@ -20,7 +20,7 @@ pause menu. If sign-in fails, the log says why and the level starts with
 the default player.
 
 `h2 play --editor` uses the default player and routes Start to the editor.
-[Loading screen](../../rewrites/native-render/ui/native-menus-overlay.md#the-loading-screen-in-rust).
+[Loading screen](../../engine/native-render/ui/native-menus-overlay.md#the-loading-screen-in-rust).
 Code: `crates/extensions/game-core/src/level_boot.rs`.
 
 A level the disc does not list opens from its tags when `H2_MAP_DIR` holds
@@ -30,9 +30,11 @@ A level the disc does not list opens from its tags when `H2_MAP_DIR` holds
 ### A name the disc and the store both have
 
 A store level (`<data>/tags/<game>/levels/<stem>.toml`, from `h2 import
-halo1` or `halo3`) can have the file name of a Halo 2 map: Halo 1's
-`beavercreek` and Halo 2's Battle Canyon are both `maps\beavercreek.map`.
-`level_boot::choose` resolves the name:
+halo1` or `halo3`) can have the stem of a Halo 2 map: Halo 1's `beavercreek`
+and Halo 2's Battle Canyon. The levels' map names differ (`halo1_beavercreek`, and `halo1_a30` for a campaign level,
+`halo2` has none, [asset-store.md](../../games/h1/asset-store.md#map-names)),
+but a bare `--level` name is a stem, a map name or a scenario basename, so
+`level_boot::choose` resolves it:
 
 | `--level` | Opens |
 |---|---|
@@ -43,16 +45,12 @@ halo1` or `halo3`) can have the file name of a Halo 2 map: Halo 1's
 
 A qualified name the source lacks stops with the names its folder has.
 
-The game opens a level by `maps\<scenario basename>.map`, so the two
-levels share a file name, a cache entry and a sandbox record. The VFS keeps
-serving the retail map under that name (`SandboxLevels::built_stem`) unless
-the boot pinned it: `resolve_in` drops every pin, then pins the file name
-to `halo1/beavercreek` when a disc map holds the name
-(`vfs::level_map::pin_level`). The level backend then builds and serves the
-store's level, under the qualified stem `halo1/beavercreek` (`level_ref`
-reads that game's entry, never a retail manifest), whose image id differs
-from the retail map's. The pin holds until the next `resolve_in`; a map
-chosen in the menu by that name in the same run is the store's level too.
+The game opens a multiplayer store level by `maps\<game>_<stem>.map`
+(`StoreLevel::map`), a name no Halo 2 map has, so the two levels share no
+file name, cache entry or sandbox record. `SandboxLevels::stem_of` resolves
+that name to the qualified stem `halo1/beavercreek` (`level_ref` reads that
+game's entry, never a retail manifest), whose image id differs from the
+retail map's. The bare `maps\beavercreek.map` stays the retail map.
 
 A multiplayer map from the disc (`--level ascension`, `H2_LEVEL=ascension`)
 starts a local game instead: one player, the game's default Slayer

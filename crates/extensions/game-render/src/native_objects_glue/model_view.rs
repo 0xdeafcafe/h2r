@@ -1,6 +1,6 @@
 //! A menu model widget's objects through layer 3's object programs, or the
 //! sorted layer's for a section of transparent parts
-//! (docs/rewrites/native-render/ui/native-menus-overlay.md, "Model views"): planned at the
+//! (docs/engine/native-render/ui/native-menus-overlay.md, "Model views"): planned at the
 //! overlay's hook as the display path plans an object outside the gather
 //! ([`super::display`]: `native_scene_lists::display_model`, then
 //! `LitObjects::plan_scene` with the fog its pass takes), and recorded in

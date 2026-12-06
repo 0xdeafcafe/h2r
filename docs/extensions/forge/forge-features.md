@@ -183,7 +183,7 @@ positions and sixteen squad slots; the document carries one wave set in
 the director's own format; and Firefight's director places the squads,
 in the session as a test and in a match from the lobby. The scenario
 blocks are written by the code that converts Halo 1's encounters
-(`crates/tools/h1campaign`, [ai.md](../../tools/h1/ai/ai.md), "Halo 2: the
+(`crates/games/h1-campaign`, [ai.md](../../games/h1/ai/ai.md), "Halo 2: the
 scenario's AI blocks and `char`"). Characters past the kit's Elite are
 `char` tags on the player's campaign maps, brought in by the ground
 recipe's class list. A graph node that places a squad from a trigger or
@@ -269,7 +269,7 @@ vertices a section, split past it); map source bones to the chassis's
 nodes by name, then by hand; re-bind the mesh to the chassis's bind pose;
 reduce each vertex to the two strongest nodes with weights summing to
 255 (the layout the `mode` writer emits, **Code**,
-`crates/tools/h1-assets/src/models/mode.rs`); encode textures
+`crates/games/h1-assets/src/models/mode.rs`); encode textures
 (`assets::encode`, modeling slice 6); make each material a `shad` from a
 short list of retail templates (opaque, alpha test, emissive) with its
 base map replaced ([shader-instances.md](../../formats/tags/shader-instances.md)).
@@ -371,5 +371,5 @@ The list is in [forge-design.md](forge-design.md), "Not verified"; every
 - [forge-design.md](forge-design.md): architecture, UI, risks, slices.
 - [forge.md](forge.md): retail evidence.
 - [modeling.md](../../tools/mesh-edit/modeling.md), [bots.md](../../live/bots/bots.md),
-  [ai.md](../../tools/h1/ai/ai.md), [models.md](../../tools/h1/objects/models.md): what the
+  [ai.md](../../games/h1/ai/ai.md), [models.md](../../games/h1/objects/models.md): what the
   features reuse.

@@ -1,0 +1,181 @@
+//! The Halo 3 behaviours' maths on the Hornet's and Chopper's numbers
+//! (Riverworld, docs/games/h3/notes/2026-12-06-hornet-chopper-research.md).
+
+use super::*;
+
+const DT: f32 = 1.0 / 30.0;
+
+fn near(a: f32, b: f32) -> bool {
+    (a - b).abs() < 1e-4
+}
+
+fn near3(a: [f32; 3], b: [f32; 3]) -> bool {
+    (0..3).all(|i| near(a[i], b[i]))
+}
+
+fn hornet() -> Extension {
+    Extension {
+        behaviours: VTOL,
+        rise_target_lag: [0.15, 1.0],
+        up_acceleration: [0.5, 19.0],
+        drag: 0.075,
+        constant_deceleration: 1.0,
+        rotor_damping: 2.25,
+        righting_exponent: 1.15,
+        righting_scale: 15.0,
+        righting_k: 1.25,
+        ..Extension::default()
+    }
+}
+
+fn chopper() -> Extension {
+    Extension {
+        behaviours: CHOPPER,
+        turning_scale: 0.7,
+        turning_acceleration: 12.0,
+        turning_maximum_velocity: 3.0,
+        turning_exponent: 1.6,
+        wheel_acceleration: 7.0,
+        gyroscopic_damping: 3.0,
+        boost_push: 6.0,
+        wheel_circumference: 6.0,
+        engine_maximum_angular_velocity: 6.5,
+        ..Extension::default()
+    }
+}
+
+/// The definition words as a converted Hornet holds them: read for a
+/// Halo 3 definition only, whatever its `+0x300` word holds.
+#[test]
+fn the_extension_reads_for_a_halo3_definition_only() {
+    use sim_tags::formats::TagFormat;
+    let mut words = std::collections::BTreeMap::new();
+    words.insert(0x304, VTOL);
+    words.insert(0x338, 0.15f32.to_bits());
+    words.insert(0x33c, 1.0f32.to_bits());
+    words.insert(0x358, 2.25f32.to_bits());
+    words.insert(0x39c, 6.0f32.to_bits());
+    words.insert(0x264, 6.5f32.to_bits());
+    let read = |f: TagFormat, w: &std::collections::BTreeMap<u32, u32>| {
+        Extension::read(f, |at| w.get(&at).copied().unwrap_or(0))
+    };
+    let e = read(TagFormat::Halo3, &words).unwrap();
+    assert_eq!(read(TagFormat::Halo3, &words), Some(e), "no signature word needed");
+    words.insert(RETAIL, u32::from_le_bytes(*b"h2ex"));
+    assert_eq!(read(TagFormat::Halo2, &words), None, "a Halo 2 definition: none, signature or not");
+    assert_eq!(read(TagFormat::Halo1, &words), None);
+    assert_eq!(e.behaviours, VTOL);
+    assert_eq!(e.rise_target_lag, [0.15, 1.0]);
+    assert_eq!(e.rotor_damping, 2.25);
+    assert_eq!(e.boost_push, 6.0);
+    assert_eq!(e.engine_maximum_angular_velocity, 6.5);
+}
+
+/// Below 1 / drag (13.3) the drag is the constant 1 times the speed: 9
+/// forward meets 9 of drag, the Hornet's thrust.
+#[test]
+fn the_hornet_s_drag_meets_its_thrust_at_its_speed() {
+    let h = hornet();
+    assert!(near3(drag([9.0, 0.0, 0.0], h.drag, h.constant_deceleration, 30.0), [-9.0, 0.0, 0.0]));
+    assert!(near3(drag([0.0, 6.0, 0.0], h.drag, h.constant_deceleration, 30.0), [0.0, -6.0, 0.0]));
+    // Past 1 / drag the quadratic term rules: at 20, (0.075 * 20)^2 = 2.25.
+    assert!(near3(drag([20.0, 0.0, 0.0], h.drag, h.constant_deceleration, 30.0), [-45.0, 0.0, 0.0]));
+    assert_eq!(drag([0.0; 3], h.drag, h.constant_deceleration, 30.0), [0.0; 3]);
+}
+
+/// With no input the target is held within 0.15 of the body; with input
+/// it is the height plus input times 1.
+#[test]
+fn the_rise_target_holds_or_reaches_by_its_lag() {
+    let lag = hornet().rise_target_lag;
+    assert!(near(rise_target(12.0, 10.0, 0.0, lag), 10.15));
+    assert!(near(rise_target(9.0, 10.0, 0.0, lag), 9.85));
+    assert!(near(rise_target(10.05, 10.0, 0.0, lag), 10.05));
+    assert!(near(rise_target(0.0, 10.0, 1.0, lag), 11.0));
+    assert!(near(rise_target(0.0, 10.0, -0.5, lag), 9.5));
+    assert!(near(rise_target(0.0, 10.0, 3.0, lag), 11.0), "within the reach");
+}
+
+/// At rest on its target the Hornet wants the floor (0.5); a target 1
+/// above or a fall to stop wants the ceiling (19).
+#[test]
+fn the_up_acceleration_stops_at_the_target_within_its_range() {
+    let [lo, hi] = hornet().up_acceleration;
+    let g = -4.0;
+    assert!(near(up_acceleration(0.0, g, lo, hi, 0.0, DT), 0.5));
+    assert!(near(up_acceleration(0.0, g, lo, hi, 1.0, DT), 19.0));
+    assert!(near(up_acceleration(-2.0, g, lo, hi, 0.0, DT), 19.0));
+    // Rising fast past the target: it wants the least it may.
+    assert!(near(up_acceleration(5.0, g, lo, hi, -0.5, DT), 0.5));
+}
+
+/// Upright, nothing; tipped 0.1 about x, `1.25 (15 * 0.1)^1.15` back
+/// about -x.
+#[test]
+fn the_self_righting_turns_up_back_to_world_up() {
+    let h = hornet();
+    let k = |up| righting(up, 1.0, h.righting_exponent, h.righting_scale, h.righting_k);
+    assert_eq!(k([0.0, 0.0, 1.0]), [0.0; 3]);
+    let a = 0.1f32;
+    let got = k([0.0, -a.sin(), a.cos()]);
+    let want = 1.25 * (15.0 * a).powf(1.15);
+    assert!(near3(got, [-want, 0.0, 0.0]), "{got:?} {want}");
+    assert!(near3(righting([0.0, -a.sin(), a.cos()], 0.0, 1.15, 15.0, 1.25), [0.0; 3]), "no power");
+}
+
+/// 2.25 a second over a tick takes 7.5% off roll and pitch; yaw keeps.
+#[test]
+fn rotor_damping_spares_the_yaw() {
+    assert!(near3(rotor_damping([1.0, 2.0, 3.0], 2.25, 1.0, DT), [0.925, 1.85, 3.0]));
+    assert!(near3(rotor_damping([1.0, 2.0, 3.0], 100.0, 1.0, DT), [0.0, 0.0, 3.0]), "at most all of it");
+}
+
+/// An error of 1 at the Chopper's numbers: `dv = dt * 1^1.6 * 12 = 0.4`,
+/// far from stopping, so the full 0.4 against it; none at no error.
+#[test]
+fn the_magic_turning_pushes_against_the_error() {
+    let c = chopper();
+    let t = |x: f32| magic_turning(x, x, c.turning_acceleration, c.turning_exponent, DT);
+    assert!(near(t(1.0), -0.4));
+    assert!(near(t(-1.0), 0.4));
+    assert_eq!(t(0.0), 0.0);
+    // A small error close to stopping: sqrt(2 |x| dv), within dv.
+    let x = 0.01f32;
+    let dv = DT * x.powf(1.6) * 12.0;
+    if dv > 1.0e-4 {
+        assert!(t(x).abs() <= dv + 1e-6);
+    } else {
+        assert_eq!(t(x), 0.0);
+    }
+}
+
+/// The boost pushes 6 a second along the heading; the gyroscope at the
+/// engine's limit keeps 90% of the roll a tick (`1 - 6.5 * dt / 6.5 * 3`).
+#[test]
+fn the_chopper_boost_and_gyroscope() {
+    assert!(near3(boost_push([1.0, 0.0, 0.0], 6.0, 1.0, DT), [0.2, 0.0, 0.0]));
+    assert!(near(gyroscopic_scale(6.5, 6.5, 3.0, DT), 0.9));
+    assert!(near(gyroscopic_scale(0.0, 6.5, 3.0, DT), 1.0));
+    assert!(near(gyroscopic_scale(6.5, 0.0, 3.0, DT), 1.0), "no engine limit: no gyroscope");
+}
+
+/// The step: a level, still Hornet is left alone; a tipped one is turned
+/// back and damped; a boosting Chopper at speed gains the push and loses
+/// some of its roll, not its yaw.
+#[test]
+fn the_step_applies_each_vehicle_s_behaviours() {
+    let level = Motion { linear: [0.0; 3], angular: [0.0; 3], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] };
+    let tick = Tick { dt: DT, power: 1.0, boost: None };
+    assert_eq!(step(&hornet(), level, tick), level);
+    let a = 0.1f32;
+    let tipped = Motion { up: [0.0, -a.sin(), a.cos()], ..level };
+    let out = step(&hornet(), tipped, tick);
+    assert!(out.angular[0] < 0.0 && out.linear == [0.0; 3], "{out:?}");
+
+    let moving = Motion { linear: [6.3, 0.0, 0.0], angular: [1.0, 0.0, 0.5], ..level };
+    let out = step(&chopper(), moving, Tick { boost: Some(1.0), ..tick });
+    assert!(near(out.linear[0], 6.5), "{out:?}");
+    assert!(near(out.angular[0], 0.9), "the engine at its limit: 90% of the roll");
+    assert!(near(out.angular[2], 0.5), "yaw keeps");
+    assert_eq!(step(&Extension::default(), moving, tick), moving, "no behaviour bits");
+}

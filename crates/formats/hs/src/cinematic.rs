@@ -465,8 +465,8 @@ pub fn timeline(
 
 /// The scenario data a cutscene's calls name: cutscene flags, camera
 /// points and titles, as elements of the scenario root's blocks
-/// (docs/tools/h1/campaign/scripts.md, "Level data the scripts name";
-/// `h1campaign::scripts::level::h2` writes the same layout).
+/// (docs/games/h1/campaign/scripts.md, "Level data the scripts name";
+/// `h1_campaign::scripts::level::h2` writes the same layout).
 pub mod level {
     /// Cutscene flags: (root offset, element size). Name (32 bytes) `+4`,
     /// position `+0x24`, facing (yaw, pitch) `+0x30`.

@@ -18,9 +18,9 @@ That's the base. On top of it sit a replacement for Xbox Live, bots, Forge and F
 
 **Playing it**
 
-- **60 and 120 fps** over a game that ticks at 30, any resolution or aspect, and a render scale you set. The shots above are 4x. [High frame rate](docs/extensions/game/high-framerate.md) · [resolution](docs/rewrites/native-render/post/high-resolution.md)
-- **A native GPU renderer.** Scene lists built in Rust, geometry kept on the GPU between frames, the game's own draw handlers skipped. On by default. [Renderer](docs/rewrites/native-render/native-renderer.md)
-- **Halo 1 in the Halo 2 engine.** The 13 multiplayer maps on Halo 2 base maps, and the campaign with Halo 1's health model. All ten levels convert at import; none has been played through yet. [Campaign](docs/tools/h1/campaign/campaign.md) · [multiplayer](docs/tools/h1/multiplayer/multiplayer.md)
+- **60 and 120 fps** over a game that ticks at 30, any resolution or aspect, and a render scale you set. The shots above are 4x. [High frame rate](docs/extensions/game/high-framerate.md) · [resolution](docs/engine/native-render/post/high-resolution.md)
+- **A native GPU renderer.** Scene lists built in Rust, geometry kept on the GPU between frames, the game's own draw handlers skipped. On by default. [Renderer](docs/engine/native-render/native-renderer.md)
+- **Halo 1 in the Halo 2 engine.** The 13 multiplayer maps on Halo 2 base maps, and the campaign with Halo 1's health model. All ten levels convert at import; none has been played through yet. [Campaign](docs/games/h1/campaign/campaign.md) · [multiplayer](docs/games/h1/multiplayer/multiplayer.md)
 - **iPhone, iPad, Apple TV and Linux.** Touch controls on iOS, a Steam Deck build, and an Apple TV build that's still slow. [iOS](docs/apps/h2host/ios.md) · [tvOS](docs/apps/h2host/tvos.md) · [SteamOS](docs/apps/app/steamos.md)
 - **In a browser, partly.** Open your own disc at [live.forbes.red/halo2](https://live.forbes.red/halo2): a 2002 living room with an Xbox in it, the disc's tags, and the main menu's scene drawn on WebGPU. The game itself doesn't run there yet. [Web play](docs/apps/h2-web/web-play.md) · [the room](docs/apps/h2-web/web-room.md)
 
@@ -161,7 +161,7 @@ Where to go next:
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the whole design
 - [docs/recompiler/README.md](docs/recompiler/README.md): x86 to IR to C11
-- [docs/rewrites/native-render/native-renderer.md](docs/rewrites/native-render/native-renderer.md): the GPU renderer
+- [docs/engine/native-render/native-renderer.md](docs/engine/native-render/native-renderer.md): the GPU renderer
 - [docs/live/live.md](docs/live/live.md): the Xbox Live replacement
 - [docs/README.md](docs/README.md): every doc, by area
 

@@ -1,0 +1,36 @@
+tick 0: 4 calls
+  on init: NoHandler
+  on round_start: Ran
+  on spawn: Ran
+  on spawn: Ran
+  on spawn: Ran
+  on spawn: Ran
+  on tick: NoHandler
+  role_traits(Player(Some(0)), Bool(true))
+  message_team(Team(Some(0)), Text("{player} is your VIP"), Player(Some(0)))
+  role_traits(Player(Some(2)), Bool(true))
+  message_team(Team(Some(1)), Text("{player} is your VIP"), Player(Some(2)))
+tick 1: 0 calls
+  on tick: NoHandler
+tick 2: 2 calls
+  on kill: Ran
+  on tick: NoHandler
+  score(Player(Some(0)), Int(1))
+  role_traits(Player(Some(2)), Bool(false))
+tick 3: 2 calls
+  on kill: Ran
+  on tick: NoHandler
+  role_traits(Player(Some(3)), Bool(true))
+  message_team(Team(Some(1)), Text("{player} is your VIP"), Player(Some(3)))
+tick 4: 0 calls
+  on tick: NoHandler
+tick 5: 0 calls
+  on tick: NoHandler
+total: 8 calls over 6 ticks
+player 0: team 0, score 1, lives 0, alive
+player 1: team 0, score 0, lives 0, dead
+player 2: team 1, score 0, lives 0, dead
+player 3: team 1, score 0, lives 0, alive
+team 0: score 1
+team 1: score 0
+result: the round was still running

@@ -1,0 +1,126 @@
+# globals: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
+# Named: the global materials block (h3_convert::materials; docs/games/h3/geometry.md, "Global materials"),
+# and the bipeds' reads (h3_map::biped; docs/games/h3/bipeds.md): damage_table, player_control,
+# player_information and falling_damage, and the grenade slots (h3_map::weapon; docs/games/h3/weapon-sim.md),
+# laid out from Assembly's retail plugin. Every other byte is raw.
+group matg 0x554 globals
+  0xd4 block damage_table 0xc
+    0x0 block damage_groups 0x10
+      0x0 stringid name
+      0x4 block armor_modifiers 0x8
+        0x0 stringid name
+        0x4 f32 damage_multiplier
+  0x104 block player_control 0x88
+    0x0 f32 magnetism_friction
+    0x4 f32 magnetism_adhesion
+    0x8 f32 inconsequential_target_scale
+    0x18 point2 crosshair_location
+    0x20 f32 seconds_to_start
+    0x24 f32 seconds_to_full_speed
+    0x28 f32 decay_rate
+    0x2c f32 full_speed_multiplier
+    0x30 f32 pegged_magnitude
+    0x34 f32 pegged_angular_threshold
+    0x40 f32 look_default_pitch_rate
+    0x44 f32 look_default_yaw_rate
+    0x48 f32 look_peg_threshold
+    0x4c f32 look_yaw_acceleration_time
+    0x50 f32 look_yaw_acceleration_scale
+    0x54 f32 look_pitch_acceleration_time
+    0x58 f32 look_pitch_acceleration_scale
+    0x5c f32 look_autoleveling_scale
+    0x68 f32 gravity_scale
+    0x6e i16 minimum_autoleveling_ticks
+    0x70 degree minimum_angle_for_vehicle_flipping
+    0x74 block look_function 0x4
+      0x0 f32 scale
+    0x80 f32 minimum_action_hold_time
+    0x84 f32 pegged_zoom_supression_threshold
+  0x11c block grenades 0x44
+    0x0 i16 maximum_count
+    0x4 tagref throwing_effect
+    0x24 tagref equipment
+    0x34 tagref projectile
+  0x158 block player_information 0xc0
+    0x0 f32 walking_speed
+    0x4 f32 run_forward
+    0x8 f32 run_backward
+    0xc f32 run_sideways
+    0x10 f32 run_acceleration
+    0x14 f32 sneak_forward
+    0x18 f32 sneak_backward
+    0x1c f32 sneak_sideways
+    0x20 f32 sneak_acceleration
+    0x24 f32 airborne_acceleration
+    0x28 point3 grenade_origin
+    0x34 f32 stun_movement_penalty
+    0x38 f32 stun_turning_penalty
+    0x3c f32 stun_jumping_penalty
+    0x40 f32 minimum_stun_time
+    0x44 f32 maximum_stun_time
+    0x48 rangef first_person_idle_time
+    0x50 f32 first_person_skip_fraction
+    0x54 tagref coop_countdown_sound
+    0x64 tagref coop_respawn_sound
+    0x74 tagref coop_respawn_effect
+    0x84 i32 binoculars_zoom_count
+    0x88 rangef binoculars_zoom_range
+    0x90 tagref flashlight_on
+    0xa0 tagref flashlight_off
+    0xb0 tagref default_damage_response
+  0x170 block falling_damage 0x78
+    0x0 rangef harmful_falling_distance
+    0x8 tagref falling_damage
+    0x18 tagref jumping_damage
+    0x28 tagref soft_landing_damage
+    0x38 tagref hard_landing_damage
+    0x48 tagref script_damage
+    0x58 f32 maximum_falling_distance
+    0x5c tagref distance_damage
+    0x6c f32 maximum_falling_velocity
+    0x70 rangef damage_velocity_bounds
+  0x17c block materials 0x170
+    0x0 stringid name
+    0x4 stringid parent_name
+    0x8 i16 material_index
+    0xa flags16 flags 0=flammable 1=biomass 2=rad_xfer_interior
+    0xc stringid general_armor
+    0x10 stringid specific_armor
+    0x14 flags32 physics_flags
+    0x18 f32 friction
+    0x1c f32 restitution
+    0x20 f32 density
+    0x24 block water_drag_properties 0x28
+      0x0 f32 drag_k
+      0x4 f32 drag_q
+      0x8 f32 drag_e
+      0x10 f32 super_floater
+      0x14 f32 floater
+      0x18 f32 neutral
+      0x1c f32 sinker
+      0x20 f32 super_sinker
+    0x30 tagref breakable_surface
+    0x40 tagref sound_sweetener_small
+    0x50 tagref sound_sweetener_medium
+    0x60 tagref sound_sweetener_large
+    0x70 tagref sound_sweetener_rolling
+    0x80 tagref sound_sweetener_grinding
+    0x90 tagref sound_sweetener_melee_small
+    0xa0 tagref sound_sweetener_melee_medium
+    0xb0 tagref sound_sweetener_melee_large
+    0xc0 tagref effect_sweetener_small
+    0xd0 tagref effect_sweetener_medium
+    0xe0 tagref effect_sweetener_large
+    0xf0 tagref effect_sweetener_rolling
+    0x100 tagref effect_sweetener_grinding
+    0x110 tagref effect_sweetener_melee
+    0x120 tagref water_ripple_small
+    0x130 tagref water_ripple_medium
+    0x140 tagref water_ripple_large
+    0x150 flags32 sweetener_inheritance_flags 0=sound_small 1=sound_medium 2=sound_large 3=sound_rolling 4=sound_grinding 5=sound_melee_small 6=sound_melee_medium 7=sound_melee_large 8=effect_small 9=effect_medium 10=effect_large 11=effect_rolling 12=effect_grinding 13=effect_melee 14=water_ripple_small 15=water_ripple_medium 16=water_ripple_large
+    0x154 tagref material_effects
+    0x164 block underwater_proxies 0xc
+      0x0 stringid underwater_material
+      0x4 stringid proxy_material
+      0x8 i16 underwater_material_index
+      0xa i16 proxy_material_index

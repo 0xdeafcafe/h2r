@@ -72,7 +72,7 @@ flowchart LR
 ```
 
 Each box has a page: [LIFTER.md](recompiler/README.md),
-[BOOT.md](runtime/boot.md), [native-renderer.md](rewrites/native-render/native-renderer.md),
+[BOOT.md](runtime/boot.md), [native-renderer.md](engine/native-render/native-renderer.md),
 [rules-engine.md](formats/rules/rules-engine.md), [forge.md](extensions/forge/forge.md),
 [theater-design.md](live/theater-state/theater-design.md), [agent-api.md](extensions/agent/agent-api.md),
 [lab.md](apps/cli/lab.md), [editor.md](apps/studio/editor.md) and
@@ -114,7 +114,7 @@ register itself as the override for an address, so the game runs at every
 step and a replacement can be backed out. Overrides are Rust features with
 hooks and switches ([feature-engine.md](hooking/hooks/feature-engine.md)); the
 rewritten engine functions and their differential tests against the
-original guest code are in [engine/README.md](rewrites/engine/README.md). Booting and
+original guest code are in [engine/README.md](engine/engine/README.md). Booting and
 running is in [BOOT.md](runtime/boot.md).
 
 Statically linked SDK libraries (D3D, DSOUND, XONLINE, XNET, BINK, ...) are
@@ -126,10 +126,10 @@ by client HLE over our own service ([live.md](live/live.md)).
 
 What is rewritten first is what editing and modding touch: tag and cache-file
 loading as a typed data model ([map-format.md](formats/map/map-format.md)),
-then the renderer above the D3D layer ([native-renderer.md](rewrites/native-render/native-renderer.md)),
+then the renderer above the D3D layer ([native-renderer.md](engine/native-render/native-renderer.md)),
 then objects, game state and the HaloScript runtime, and physics and AI
 last, because their floating-point behaviour needs the most care
-([sim-rewrite.md](rewrites/sim-rewrite.md)). Where each part stands is on its
+([sim-rewrite.md](engine/sim-rewrite.md)). Where each part stands is on its
 own page.
 
 ## Crates
@@ -153,7 +153,6 @@ the workspace checks are in
 | `forge-doc` | formats | Forge documents: portable map edits, bounded canonical JSON and the host edit log |  |  |
 | `forge-shapes` | formats | Block-out pieces: a piece's definition, its canonical name and the generators that turn it into a closed shell and convex hulls, the same bits on every machine | [forge-blockout.md](extensions/forge/forge-blockout.md) | in progress |
 | `game-markers` | formats | Game type markers: the shapes Forge and Studio draw for spawns, goals, areas, teleporters, item spawns, volumes and script labels, and the area a hill or a site covers | [gametype-markers.md](formats/game-markers/gametype-markers.md) | in progress |
-| `h1-contract` | formats | The names both Halo 1 halves share: what the converters write and the game's Halo 1 hooks read (tag layouts, markers, script slots, function names) | [text.md](tools/h1/campaign/text.md), [script-builtins.md](extensions/h1-runtime/script-builtins.md), [crate-structure.md](dev/crate-structure.md) |  |
 | `host-dirs` | formats | The per-user data, cache and config directories under each host's convention (docs/runtime/vfs/storage.md) | [storage.md](runtime/vfs/storage.md) |  |
 | `host-log` | formats | Canonical hash-chained command entries for Forge and Firefight |  |  |
 | `hs` | formats | HaloScript scenario tables, builtin catalogue, typed expression API, and a native VM | [haloscript.md](formats/hs/haloscript.md), [hs_vm.md](formats/hs/hs_vm.md) | decoding done, VM checks supported campaign script executions against the guest |
@@ -204,9 +203,9 @@ the workspace checks are in
 | `assets` | platform | Glue from decoded game tags (bitmaps first) to gfx texture decoding | [bitmaps.md](platform/assets/bitmaps.md) | done |
 | `audio` | platform | DirectSound-level audio model, Xbox ADPCM decoder and software mixer for h2recomp | [audio.md](platform/audio/audio.md) | done |
 | `bink-hle` | platform | High-level replacement for the statically linked Bink player ([bink-hle.md](platform/bink-hle/bink-hle.md)) † | [bink-hle.md](platform/bink-hle/bink-hle.md) | Plays the disc's `.bik` movies, decoded in Rust a frame at a time (`infinitier_bik_decoder`, GPL-3.0-or-later, so binaries built with it are GPL-3.0-or-later), with audio through the game mixer, on the native hosts and in the browser; or skips them at the movie wrapper. Transcodes from `h2 movies` play a movie the disc lacks on the native hosts. |
-| `canvas-fit` | platform | The one widescreen rule: the lens and the uniform fit of the guest's 640x480 canvas on a window of any shape (docs/rewrites/native-render/post/high-resolution.md) | [high-resolution.md](rewrites/native-render/post/high-resolution.md) | in progress |
+| `canvas-fit` | platform | The one widescreen rule: the lens and the uniform fit of the guest's 640x480 canvas on a window of any shape (docs/engine/native-render/post/high-resolution.md) | [high-resolution.md](rewrites/native-render/post/high-resolution.md) | in progress |
 | `dsound` | platform | Guest-facing DirectSound replacement for h2recomp: guest memory in, crates/platform/audio out | [dsound.md](platform/dsound/dsound.md) | done |
-| `frame-types` | platform | The frame types the Direct3D device and FrameScene share: the carried part by slot, the render camera, the view and instance keys; plain data (docs/rewrites/frame-scene/frame-scene.md) | [frame-scene.md](rewrites/frame-scene/frame-scene.md) |  |
+| `frame-types` | platform | The frame types the Direct3D device and FrameScene share: the carried part by slot, the render camera, the view and instance keys; plain data (docs/engine/frame-scene/frame-scene.md) | [frame-scene.md](rewrites/frame-scene/frame-scene.md) |  |
 | `gfx` | platform | The wgpu layer under the native renderer: retail texture decoding, pass state, pipelines, upload rings, presenter | [graphics.md](platform/gfx/graphics.md) | done, foundation only |
 | `hot-render` | platform | Hot iteration on the host renderer: WGSL overrides of translated programs from a watched directory, tunable parameters and toggles (docs/platform/hot-render/hot-iteration.md) | [hot-iteration.md](platform/hot-render/hot-iteration.md) |  |
 | `input` | platform | Xbox gamepad model (XINPUT_GAMEPAD), 4-port device model and host backends for h2recomp | [input.md](platform/input/input.md) | done, foundation only |
@@ -217,30 +216,29 @@ the workspace checks are in
 | `xr-projection` | platform | Stereo projection policy and the development module ABI | [vr-head-look.md](extensions/game/vr-head-look.md) |  |
 | `guest-layout` | hooking | Typed guest layouts: every Halo 2 structure offset and global address, written once; the guest-memory boundary, typed views and the named points (docs/hooking/guest-layout/guest-layout.md) | [guest-layout.md](hooking/guest-layout/guest-layout.md) |  |
 | `hooks` | hooking | The feature registry: named points, ordered hook chains, conflicts at plan time, switches, a guest arena, and the frame and game bridges (docs/hooking/hooks/feature-engine.md) | [feature-engine.md](hooking/hooks/feature-engine.md) | in progress |
-| `engine` | rewrites | Hand-written Rust replacements for Halo 2 engine functions, over guest memory | [engine/README.md](rewrites/engine/README.md) | in progress; the game installs the leaves through the `engine-leaves` feature (locale group on by default) |
-| `frame-scene` | rewrites | FrameScene: the owned, typed snapshot of one rendered frame that the native renderer reads; no guest addresses, no GPU (docs/rewrites/frame-scene/frame-scene.md) | [frame-scene.md](rewrites/frame-scene/frame-scene.md) |  |
-| `hud-kit-core` | rewrites | The HUD kit's shared core: the element model, the templates and their resolution from a map, the compiler to nhdt widget records and the HUDs of ours, for the offline preview and the game's runtime alike (docs/tools/hud-kit/hud-kit.md) | [hud-kit.md](tools/hud-kit/hud-kit.md) | in progress |
-| `native-render` | rewrites | Native GPU renderer: the static world (structure BSP) loaded once from the map's tags, culled and drawn with indirect draws (docs/rewrites/native-render/native-renderer.md) | [native-renderer.md](rewrites/native-render/native-renderer.md) |  |
-| `render-bridge` | rewrites | The guest side of the native renderer: the frame step, its stage hooks, the guest D3D entries and the frame wait (docs/rewrites/frame-scene/frame-scene.md) | [native-renderer.md](rewrites/native-render/native-renderer.md), [frame-scene.md](rewrites/frame-scene/frame-scene.md) | in progress |
-| `scene-extract` | rewrites | Guest memory to FrameScene: the only render code with guest offsets (docs/rewrites/frame-scene/frame-scene.md) | [frame-scene.md](rewrites/frame-scene/frame-scene.md) |  |
-| `sim-ai` | rewrites | The AI of the native simulation: store kind 8, the Ai record store and the ports of the AI's functions (docs/rewrites/sim-ai/ai-port-plan.md) | [ai-port-plan.md](rewrites/sim-ai/ai-port-plan.md), [sim-rewrite.md](rewrites/sim-rewrite.md) | in progress |
-| `sim-anim` | rewrites | Native animation sampling: decoded clips and the node-record sampler (docs/rewrites/sim-anim/anim-sampling.md) | [anim-sampling.md](rewrites/sim-anim/anim-sampling.md) |  |
-| `sim-bridge` | rewrites | The guest side of the native simulation: adapters from hook entries to the sim crates, the installs under impl.sim.native and the tick driver (docs/rewrites/sim-rewrite.md) | [sim-rewrite.md](rewrites/sim-rewrite.md) | in progress |
-| `sim-collision` | rewrites | The native collision world: BSPs decoded once, queries as single Rust calls (docs/rewrites/sim-collision/sim-rewrite-collision.md) | [sim-rewrite-collision.md](rewrites/sim-collision/sim-rewrite-collision.md) |  |
-| `sim-core` | rewrites | Shared math, exact SSE-order lanes and float rules for the native simulation subsystems |  |  |
-| `sim-effects` | rewrites | The effects phase of the native simulation: the effect walk, the damage, object and sound part arms and the renderer's part events | [effects-parts.md](rewrites/sim-effects/effects-parts.md), [sim-rewrite.md](rewrites/sim-rewrite.md) | in progress |
-| `sim-game` | rewrites | The game state's small tick phases as systems over typed World stores (docs/rewrites/sim-world/sim-world.md) | [sim-world.md](rewrites/sim-world/sim-world.md), [sim-rewrite.md](rewrites/sim-rewrite.md) | in progress |
-| `sim-h1` | rewrites | Halo 1 vehicle and biped physics as a native sim system (docs/rewrites/h1-physics.md) | [h1-physics.md](rewrites/h1-physics.md) | in progress |
-| `sim-havok` | rewrites | Ordered Havok simulation kernels over transient, Rust-owned data |  |  |
-| `sim-net` | rewrites | Native network replication: retail's relevance, priority, rates and views as a sim-world slice, with NetTuning::RETAIL and an envelope that carries ticks, inputs and acknowledgements | [netcode-options.md](live/netcode-options.md) | in progress |
-| `sim-objects` | rewrites | The object update in Rust: typed views over the object pool, the definition table and the object kernels (docs/rewrites/sim-objects/sim-rewrite-objects.md) | [sim-rewrite-objects.md](rewrites/sim-objects/sim-rewrite-objects.md) |  |
-| `sim-players` | rewrites | The players pool, the players' globals and the first-person state of the native simulation, held by the World (docs/rewrites/sim-world/sim-world.md) | [sim-world.md](rewrites/sim-world/sim-world.md), [live-gamestate.md](retail/live-gamestate.md) | in progress |
-| `sim-script` | rewrites | HaloScript threads and natives on the world's pools: the hs VM's state held as the world's scripts section, a runtime that updates it, and Rust bodies for engine builtins | [hs_vm.md](formats/hs/hs_vm.md), [sim-world.md](rewrites/sim-world/sim-world.md), [sim-rewrite.md](rewrites/sim-rewrite.md) | in progress |
-| `sim-sound` | rewrites | Sound source, scheduling and environment kernels for the native simulation | [sim-rewrite.md](rewrites/sim-rewrite.md), [sound-instances.md](rewrites/sim-sound/sound-instances.md), [dsound.md](platform/dsound/dsound.md) | in progress |
-| `sim-state` | rewrites | Typed, read-only views of the simulation for theater, stats, Live and the agent API (docs/rewrites/sim-objects/sim-rewrite-objects.md section 8) | [sim-rewrite-objects.md](rewrites/sim-objects/sim-rewrite-objects.md) |  |
-| `sim-tags` | rewrites | The simulation's typed tag store: Rust structs generated from the tag definitions, decoded once per map through a byte source and dropped by epoch or by a tag write (docs/rewrites/sim-tags/tag-store.md) | [tag-store.md](rewrites/sim-tags/tag-store.md) | in progress |
-| `sim-world` | rewrites | The native simulation's World: salted slot pools, canonical save and restore, an incremental hash and the shared RNG stream | [sim-world.md](rewrites/sim-world/sim-world.md), [sim-rewrite.md](rewrites/sim-rewrite.md) | in progress |
-| `ui-prim` | rewrites | UI primitives: a package's widget doc of base ops and data points, the one layout function, its lowering to overlay items and the native screen stack they draw through (docs/rewrites/ui-prim/ui-primitives.md) | [ui-primitives.md](rewrites/ui-prim/ui-primitives.md) | in progress |
+| `engine` | engine | Hand-written Rust replacements for Halo 2 engine functions, over guest memory | [engine/README.md](engine/engine/README.md) | in progress; the game installs the leaves through the `engine-leaves` feature (locale group on by default) |
+| `frame-scene` | engine | FrameScene: the owned, typed snapshot of one rendered frame that the native renderer reads; no guest addresses, no GPU (docs/engine/frame-scene/frame-scene.md) | [frame-scene.md](engine/frame-scene/frame-scene.md) |  |
+| `hud-kit-core` | engine | The HUD kit's shared core: the element model, the templates and their resolution from a map, the compiler to nhdt widget records and the HUDs of ours, for the offline preview and the game's runtime alike (docs/tools/hud-kit/hud-kit.md) | [hud-kit.md](tools/hud-kit/hud-kit.md) | in progress |
+| `native-render` | engine | Native GPU renderer: the static world (structure BSP) loaded once from the map's tags, culled and drawn with indirect draws (docs/engine/native-render/native-renderer.md) | [native-renderer.md](engine/native-render/native-renderer.md) |  |
+| `render-bridge` | engine | The guest side of the native renderer: the frame step, its stage hooks, the guest D3D entries and the frame wait (docs/engine/frame-scene/frame-scene.md) | [native-renderer.md](rewrites/native-render/native-renderer.md), [frame-scene.md](rewrites/frame-scene/frame-scene.md) | in progress |
+| `scene-extract` | engine | Guest memory to FrameScene: the only render code with guest offsets (docs/engine/frame-scene/frame-scene.md) | [frame-scene.md](engine/frame-scene/frame-scene.md) |  |
+| `sim-ai` | engine | The AI of the native simulation: store kind 8, the Ai record store and the ports of the AI's functions (docs/engine/sim-ai/ai-port-plan.md) | [ai-port-plan.md](rewrites/sim-ai/ai-port-plan.md), [sim-rewrite.md](rewrites/sim-rewrite.md) | in progress |
+| `sim-anim` | engine | Native animation sampling: decoded clips and the node-record sampler (docs/engine/sim-anim/anim-sampling.md) | [anim-sampling.md](engine/sim-anim/anim-sampling.md) |  |
+| `sim-bridge` | engine | The guest side of the native simulation: adapters from hook entries to the sim crates, the installs under impl.sim.native and the tick driver (docs/engine/sim-rewrite.md) | [sim-rewrite.md](rewrites/sim-rewrite.md) | in progress |
+| `sim-collision` | engine | The native collision world: BSPs decoded once, queries as single Rust calls (docs/engine/sim-collision/sim-rewrite-collision.md) | [sim-rewrite-collision.md](engine/sim-collision/sim-rewrite-collision.md) |  |
+| `sim-core` | engine | Shared math, exact SSE-order lanes and float rules for the native simulation subsystems |  |  |
+| `sim-effects` | engine | The effects phase of the native simulation: the effect walk, the damage, object and sound part arms and the renderer's part events | [effects-parts.md](rewrites/sim-effects/effects-parts.md), [sim-rewrite.md](rewrites/sim-rewrite.md) | in progress |
+| `sim-game` | engine | The game state's small tick phases as systems over typed World stores (docs/engine/sim-world/sim-world.md) | [sim-world.md](rewrites/sim-world/sim-world.md), [sim-rewrite.md](rewrites/sim-rewrite.md) | in progress |
+| `sim-havok` | engine | Ordered Havok simulation kernels over transient, Rust-owned data |  |  |
+| `sim-net` | engine | Native network replication: retail's relevance, priority, rates and views as a sim-world slice, with NetTuning::RETAIL and an envelope that carries ticks, inputs and acknowledgements | [netcode-options.md](live/netcode-options.md) | in progress |
+| `sim-objects` | engine | The object update in Rust: typed views over the object pool, the definition table and the object kernels (docs/engine/sim-objects/sim-rewrite-objects.md) | [sim-rewrite-objects.md](engine/sim-objects/sim-rewrite-objects.md) |  |
+| `sim-players` | engine | The players pool, the players' globals and the first-person state of the native simulation, held by the World (docs/engine/sim-world/sim-world.md) | [sim-world.md](rewrites/sim-world/sim-world.md), [live-gamestate.md](retail/live-gamestate.md) | in progress |
+| `sim-script` | engine | HaloScript threads and natives on the world's pools: the hs VM's state held as the world's scripts section, a runtime that updates it, and Rust bodies for engine builtins | [hs_vm.md](formats/hs/hs_vm.md), [sim-world.md](rewrites/sim-world/sim-world.md), [sim-rewrite.md](rewrites/sim-rewrite.md) | in progress |
+| `sim-sound` | engine | Sound source, scheduling and environment kernels for the native simulation | [sim-rewrite.md](rewrites/sim-rewrite.md), [sound-instances.md](rewrites/sim-sound/sound-instances.md), [dsound.md](platform/dsound/dsound.md) | in progress |
+| `sim-state` | engine | Typed, read-only views of the simulation for theater, stats, Live and the agent API (docs/engine/sim-objects/sim-rewrite-objects.md section 8) | [sim-rewrite-objects.md](engine/sim-objects/sim-rewrite-objects.md) |  |
+| `sim-tags` | engine | The simulation's typed tag store: Rust structs generated from the tag definitions, decoded once per map through a byte source and dropped by epoch or by a tag write (docs/engine/sim-tags/tag-store.md) | [tag-store.md](rewrites/sim-tags/tag-store.md) | in progress |
+| `sim-world` | engine | The native simulation's World: salted slot pools, canonical save and restore, an incremental hash and the shared RNG stream | [sim-world.md](rewrites/sim-world/sim-world.md), [sim-rewrite.md](rewrites/sim-rewrite.md) | in progress |
+| `ui-prim` | engine | UI primitives: a package's widget doc of base ops and data points, the one layout function, its lowering to overlay items and the native screen stack they draw through (docs/engine/ui-prim/ui-primitives.md) | [ui-primitives.md](rewrites/ui-prim/ui-primitives.md) | in progress |
 | `actor-net` | live | Versioned actor presentation records and per-client scheduling for distributed games | [ai-networking.md](live/actor-net/ai-networking.md) |  |
 | `bots` | live | Multiplayer bots (Clankers): the brain that turns what a bot sees into controller input, and the phantom peers that play through the host simulation (docs/live/bots/bots.md) | [bots.md](live/bots/bots.md) |  |
 | `cloud-saves` | live | Cloud saves on the Live service: merge an account's saved items into the local save storage at sign-in, and push changes as the game writes them (docs/live/cloud-saves/live-cloud-saves.md) | [live-cloud-saves.md](live/cloud-saves/live-cloud-saves.md) | in progress |
@@ -265,13 +263,12 @@ the workspace checks are in
 | `game` | extensions | Our additions to the game: menus and settings screens, skulls, variants, the campaign picker, gameplay hooks and the glue to the platform crates (docs/formats/settings/settings-menu.md) | [settings-menu.md](formats/settings/settings-menu.md) |  |
 | `game-core` | extensions | The core of our additions to the game: menus and settings screens, skulls, variants, the campaign picker, settings, lobbies and the glue to the platform crates, below the leaf crates (docs/formats/settings/settings-menu.md) | [settings-menu.md](formats/settings/settings-menu.md) |  |
 | `game-forge` | extensions | The Forge's side of our additions to the game: the monitor's controls, glue, HUD and readout, the Forge map and screens, and the monitor's model, above game-rules and below game (docs/extensions/forge/forge-map-variants.md) | [forge-map-variants.md](extensions/forge/forge-map-variants.md) |  |
-| `game-h1` | extensions | Halo 1 in our additions to the game: the converted maps' command atoms, conversations, flags, glow, lightning, particle physics, recordings, squads, sound promotion and HUD text, above game-core and below game (docs/tools/h1/README.md) | [README.md](tools/h1/README.md) |  |
+| `game-h1` | extensions | Halo 1 in our additions to the game: the converted maps' command atoms, conversations, flags, glow, lightning, particle physics, recordings, squads, sound promotion and HUD text, above game-core and below game (docs/games/h1/README.md) | [README.md](games/h1/README.md) |  |
 | `game-render` | extensions | The render side of our additions to the game: the glue from the guest's frame to the native renderer, the HUD and overlay draws, the loading screen, relighting, the VR grip and tuning packages and the debug views, above game-core and below game (docs/dev/crate-structure.md) | [crate-structure.md](dev/crate-structure.md) |  |
 | `game-rules` | extensions | The rules half of our additions to the game: the rules script runtime, the Firefight host, the actors' net replication and the objective HUD, above game-core and below game (docs/formats/rules/rules-engine.md) | [rules-engine.md](formats/rules/rules-engine.md) |  |
 | `game-superbounce` | extensions | The Superbounce game type and the Pogo Stick in our additions to the game: the mode, its HUD, readout, guide, assist and verifier, the pogo's pose, camera, ride and sound, the practice bot and teabag, above game-core and below game (docs/live/superbounce/pogo-stick.md) | [pogo-stick.md](live/superbounce/pogo-stick.md) |  |
 | `game-theater` | extensions | Theater's side of our additions to the game: the film recorder and player, the playback screens and HUD, and the Forge monitor's film, above game-forge and below game (docs/live/theater-state/theater.md) | [theater.md](live/theater-state/theater.md) |  |
 | `game-vr` | extensions | The headset's side of our additions to the game: the head pose and eye stream, the hand aim, grip and interact hooks, the reticle's cast and the VR capture, above game-core and below game (docs/extensions/game/vr-head-look.md) | [vr-head-look.md](extensions/game/vr-head-look.md) |  |
-| `h1-runtime` | extensions | Hooks that only converted Halo 1 maps need: projectile velocity curves and the scope zoom (docs/tools/h1/README.md); the rest of Halo 1 in the game is game's h1_* modules | [README.md](tools/h1/README.md) | in progress |
 | `hot-tags` | extensions | Live edits of the running game's tags in guest memory, by field path from the tag definitions, with a journal to list and revert them (docs/platform/hot-render/hot-iteration.md) | [hot-iteration.md](platform/hot-render/hot-iteration.md) |  |
 | `lockstep` | extensions | Determinism harness: per-tick guest-RAM hashes, run traces and their comparison (docs/extensions/game/high-framerate.md) | [high-framerate.md](extensions/game/high-framerate.md) | done |
 | `anim-edit` | tools | *(no description)* † |  |  |
@@ -284,19 +281,10 @@ the workspace checks are in
 | `forge-build` | tools | Deterministic local Forge map materialisation over the user's Halo 2 maps |  |  |
 | `forge-nav` | tools | Generate nav for a Forge map: the bots' nav mesh over the structure BSP with the map's solid objects merged in, the teleporters linked, and its problems (docs/extensions/forge/forge-design.md, F9) | [forge-nav.md](tools/forge-nav/forge-nav.md) | in progress |
 | `geometry-edit` | tools | The Modeling tool's targets and save: structure clusters, instanced geometry definitions and render-model sections opened as mesh-edit meshes, with undo, the op log, in-place and grown writes (docs/tools/mesh-edit/modeling.md) | [modeling.md](tools/mesh-edit/modeling.md), [modeling-targets.md](tools/mesh-edit/modeling-targets.md) | in progress |
-| `h1-assets` | tools | Halo 1 assets as Halo 2 tags: bitmaps, models, sounds, skies and text, read from Xbox cache files (docs/tools/h1/README.md) | [README.md](tools/h1/README.md) |  |
-| `h1campaign` | tools | Halo 1 campaign levels converted to Halo 2 v8 maps (docs/tools/h1/campaign/campaign.md) | [campaign.md](tools/h1/campaign/campaign.md) |  |
-| `h1convert` | tools | Halo 1 multiplayer maps converted to Halo 2 tags: collision, shaders, objects ([multiplayer.md](tools/h1/multiplayer/multiplayer.md)) † | [multiplayer.md](tools/h1/multiplayer/multiplayer.md) | in progress: all 13 disc maps convert |
-| `h1map` | tools | Halo 1 Xbox cache (v5) reader ([map-format.md](tools/h1/assets/map-format.md)) † | [map-format.md](tools/h1/assets/map-format.md) | done |
-| `h1objects` | tools | Halo 1 sandbox objects converted to Halo 2 tags |  |  |
-| `h1store` | tools | *(no description)* † |  |  |
-| `h3-assets` | tools | Halo 3 assets as Halo 2 tags: bitmaps and sounds read from Xbox 360 cache files (docs/tools/h3/bitmaps.md, docs/tools/h3/sound.md) | [bitmaps.md](tools/h3/bitmaps.md), [sound.md](tools/h3/sound.md) |  |
-| `h3convert` | tools | Halo 3 (Xbox 360) tags converted to Halo 2 tags for the tag store: the structure BSP's render geometry and collision, its lighting as a lightmap bundle, and the multiplayer scenario |  |  |
-| `h3map` | tools | *(no description)* † |  |  |
 | `hopper-edit` | tools | The playlist (multiplayer_hopper.dat) editor's UI-free logic: the working copy, validation, presets, the variant picker's sources, undo and file handling | [editor.md](apps/studio/editor.md) | in progress |
 | `hud-edit` | tools | The HUD editor's UI-free logic: a map's nhdt HUDs and their widgets, the engine's placement, a preview canvas, layout checks, edits with undo and the patched-map save (docs/tools/hud-edit/hud-editor.md) | [hud-editor.md](tools/hud-edit/hud-editor.md) |  |
 | `hud-kit` | tools | HUD elements of ours drawn by Halo 2's own HUD: the element model, the compiler to nhdt widget records, the offline preview over the retail player HUD and its checks (docs/tools/hud-kit/hud-kit.md) | [hud-kit.md](tools/hud-kit/hud-kit.md) | in progress |
-| `light-bake` | tools | The light bake's core: the BVH, the GPU ray tracer with alpha tests, live GI's transport, solve, fit and cache (docs/rewrites/native-render/lighting/gpu-lightmaps.md) | [gpu-lightmaps.md](rewrites/native-render/lighting/gpu-lightmaps.md), [gpu-paths.md](rewrites/native-render/lighting/gpu-paths.md), [live-gi.md](rewrites/native-render/lighting/live-gi.md) | in progress |
+| `light-bake` | tools | The light bake's core: the BVH, the GPU ray tracer with alpha tests, live GI's transport, solve, fit and cache (docs/engine/native-render/lighting/gpu-lightmaps.md) | [gpu-lightmaps.md](rewrites/native-render/lighting/gpu-lightmaps.md), [gpu-paths.md](rewrites/native-render/lighting/gpu-paths.md), [live-gi.md](rewrites/native-render/lighting/live-gi.md) | in progress |
 | `mesh-edit` | tools | The modeling kernel of h2-editor: a radial-edge mesh in index arenas, selection, MeshOp operations as values, import and stable export (docs/tools/mesh-edit/modeling.md) | [modeling.md](tools/mesh-edit/modeling.md) | in progress |
 | `path-array` | tools | The curve tool's maths: cubic bezier paths, an arc-length table, rotation-minimising frames and piece fitting into placements (docs/tools/path-array/studio-path-tool.md) | [studio-path-tool.md](tools/path-array/studio-path-tool.md) | in progress |
 | `perf` | tools | Performance tooling: guest-aware sampling profiler, timeline capture, benchmark harness | [profiling.md](tools/perf/profiling.md) | done |
@@ -308,7 +296,20 @@ the workspace checks are in
 | `starter-map` | tools | File > New map: a playable starter map built from a template (content/new-map), block-out pieces and the content stage's fresh build | [editor.md](apps/studio/editor.md) | in progress |
 | `workspace` | tools | The package build: the builder registry, Layered tag sources and the build of a package set onto a map's TagSet (docs/apps/studio/studio-redesign.md, "Packages") | [studio-redesign.md](apps/studio/studio-redesign.md), [tag-workspace.md](tools/workspace/tag-workspace.md) | in progress |
 | `xtask` (bin `xtask`) | tools | The workspace's test and check runner, `cargo xtask`: a branch's affected crates in one nextest run, their doctests, the disc tier, the web tests and the pre-merge checks (docs/dev/build-speed.md) | [build-speed.md](dev/build-speed.md), [crate-structure.md](dev/crate-structure.md) |  |
-| `h1-render` | games | Halo 1's side of the engine's render seams: which converted levels' models read the live reflection probe (docs/rewrites/native-render/h1-live-reflections.md) | [h1-live-reflections.md](rewrites/native-render/h1-live-reflections.md) | in progress |
+| `h1-assets` | games | Halo 1 assets as Halo 2 tags: bitmaps, models, sounds, skies and text, read from Xbox cache files (docs/games/h1/README.md) | [README.md](games/h1/README.md) |  |
+| `h1-campaign` | games | Halo 1 campaign levels converted to Halo 2 v8 maps (docs/games/h1/campaign/campaign.md) | [campaign.md](games/h1/campaign/campaign.md) |  |
+| `h1-contract` | games | The names both Halo 1 halves share: what the converters write and the game's Halo 1 hooks read (tag layouts, markers, script slots, function names) | [text.md](tools/h1/campaign/text.md), [script-builtins.md](extensions/h1-runtime/script-builtins.md), [crate-structure.md](dev/crate-structure.md) |  |
+| `h1-convert` | games | Halo 1 multiplayer maps converted to Halo 2 tags: collision, shaders, objects ([multiplayer.md](games/h1/multiplayer/multiplayer.md)) † | [multiplayer.md](games/h1/multiplayer/multiplayer.md) | in progress: all 13 disc maps convert |
+| `h1-map` | games | Halo 1 Xbox cache (v5) reader ([map-format.md](games/h1/assets/map-format.md)) † | [map-format.md](games/h1/assets/map-format.md) | done |
+| `h1-objects` | games | Halo 1 sandbox objects converted to Halo 2 tags |  |  |
+| `h1-render` | games | Halo 1's side of the engine's render seams: which converted levels' models read the live reflection probe (docs/engine/native-render/h1-live-reflections.md) | [h1-live-reflections.md](rewrites/native-render/h1-live-reflections.md) | in progress |
+| `h1-runtime` | games | Hooks that only converted Halo 1 maps need: projectile velocity curves and the scope zoom (docs/games/h1/README.md); the rest of Halo 1 in the game is game's h1_* modules | [README.md](tools/h1/README.md) | in progress |
+| `h1-sim` | games | Halo 1 vehicle and biped physics as a native sim system (docs/games/h1/physics.md) | [h1-physics.md](rewrites/h1-physics.md) | in progress |
+| `h1-store` | games | *(no description)* † |  |  |
+| `h3-assets` | games | Halo 3 assets as Halo 2 tags: bitmaps and sounds read from Xbox 360 cache files (docs/games/h3/bitmaps.md, docs/games/h3/sound.md) | [bitmaps.md](games/h3/bitmaps.md), [sound.md](games/h3/sound.md) |  |
+| `h3-convert` | games | Halo 3 (Xbox 360) tags converted to Halo 2 tags for the tag store: the structure BSP's render geometry and collision, its lighting as a lightmap bundle, and the multiplayer scenario |  |  |
+| `h3-map` | games | *(no description)* † |  |  |
+| `h3-sim` | games | Halo 3 biped movement, shields and damage as a native sim system (docs/games/h3/bipeds.md) | [h3-bipeds.md](rewrites/h3-bipeds.md) | in progress |
 | `app` (bin `h2-app-demo`) | apps | Host shell for h2recomp: window, presentation, live input, audio device and guest-thread lifecycle (macOS first) | [app.md](apps/app/app.md) | done; `h2 play` runs the game in it |
 | `app-icon` | apps | The app icon for the unbundled Mac windows (h2 play, h2-editor) from art/app-icon |  |  |
 | `boot` | apps | The composition root: a built module run on the runtime with the kernel HLE, the hooks and every feature attached | [BOOT.md](runtime/boot.md) | done |

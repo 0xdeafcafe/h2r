@@ -304,7 +304,7 @@ pub struct CommandAtoms;
 impl hooks::Feature for CommandAtoms {
     fn manifest(&self) -> hooks::Manifest {
         hooks::Manifest::new("h1-command-atoms", "Halo 1 AI command atoms")
-            .doc("docs/tools/h1/ai/ai.md")
+            .doc("docs/games/h1/ai/ai.md")
     }
     fn build(&self, b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
         b.calls_guest_slice(GUEST_CALLS);

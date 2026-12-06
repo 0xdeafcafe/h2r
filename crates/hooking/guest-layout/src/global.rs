@@ -35,7 +35,7 @@ crate::globals! { GLOBALS;
     TERRITORIES_GLOBALS @ 0x0051_eccc; "docs/live/bots/bots.md";
     JUGGERNAUT_GLOBALS @ 0x0051_0c9c; "docs/live/bots/bots.md";
     /// Loaded hudg metadata; the motion sensor reads its range at +0x290.
-    HUD_GLOBALS_TAG @ 0x0051_0c94; "docs/extensions/h1-runtime/hud.md";
+    HUD_GLOBALS_TAG @ 0x0051_0c94; "docs/games/h1-runtime/hud.md";
     /// Loaded matg metadata. Its multiplayer reference leads to the weapon list.
     GLOBALS_TAG @ 0x004e_034c; "docs/live/bots/bots.md";
     /// Pointer to the game globals ([`crate::game::GameGlobals`]): active
@@ -48,7 +48,7 @@ crate::globals! { GLOBALS;
     /// Pointer to the tick clock `game_tick` advances after its phases when
     /// the update record's run flag is set: `+4` gains the f32 tick length
     /// (`[*GAME_TIME + 4]`), `+0x14` is a counter that falls by one to zero.
-    TICK_CLOCK @ 0x0051_0c6c; "docs/rewrites/sim-rewrite.md";
+    TICK_CLOCK @ 0x0051_0c6c; "docs/engine/sim-rewrite.md";
     /// Pointer to the two shared random seeds: `+0` the game's, `+4` the
     /// effects', each stepped `x * 0x19660d + 0x3c6ef35f` (both the sim
     /// and the render step them).
@@ -59,13 +59,13 @@ crate::globals! { GLOBALS;
     /// Pointer to the first-person state: four local users' blocks of
     /// `0x20cc` bytes (`first_person` phase `0x00165dc1`), each holding the
     /// user's unit at `+4` and two `0x1010`-byte weapon slots from `+0x10`.
-    FIRST_PERSON @ 0x004e_9bc8; "docs/rewrites/sim-world/sim-world.md";
+    FIRST_PERSON @ 0x004e_9bc8; "docs/engine/sim-world/sim-world.md";
     /// Pointer to the objects datum array (`0xc`-byte
     /// [`crate::object::ObjectHeader`]s).
     OBJECTS @ 0x004e_0300; "docs/formats/tags/objects.md";
     /// Pointer to the lights datum array (`0x110`-byte elements, the salt
-    /// first: docs/rewrites/sim-objects/object-update.md, "Slice 5 bodies").
-    LIGHTS @ 0x004e_030c; "docs/rewrites/sim-objects/object-update.md";
+    /// first: docs/engine/sim-objects/object-update.md, "Slice 5 bodies").
+    LIGHTS @ 0x004e_030c; "docs/engine/sim-objects/object-update.md";
     /// Pointer to the loaded scenario tag (`scnr`): player starting
     /// locations at `+0x100` (count) and `+0x104`, `0x34` each.
     SCENARIO @ 0x004e_0350; "docs/tools/scenario-edit/scenario-editor.md";
@@ -154,17 +154,17 @@ crate::globals! { GLOBALS;
     CINEMATIC_GLOBALS @ 0x0051_0c50; "docs/retail/live-gamestate.md";
     /// Pointer to the physics component datum array (`0xa0`-byte
     /// components; an object's index at body `+0xb4`).
-    PHYSICS_COMPONENTS @ 0x0051_e9b8; "docs/rewrites/sim-havok/havok-runtime.md";
+    PHYSICS_COMPONENTS @ 0x0051_e9b8; "docs/engine/sim-havok/havok-runtime.md";
     /// Pointer to the Havok world (`0x001c2f07` stores it after
     /// `0x003101c0`).
-    HAVOK_WORLD @ 0x0051_e9a4; "docs/rewrites/sim-havok/havok-runtime.md";
+    HAVOK_WORLD @ 0x0051_e9a4; "docs/engine/sim-havok/havok-runtime.md";
     /// The engine table: one engine object pointer per record engine
     /// index (`+0x44`), read at `[ENGINE_TABLE + 4 * E+0xc14]`. Filled by
     /// `0x378500`; 5, 6 and 10 are zero. An object's only dword is its
     /// vtable of 51 thiscall slots.
     ENGINE_TABLE @ 0x0055_e4d0; "docs/formats/rules/game-types-without-carriers.md";
     /// Slayer's engine vtable (51 slots); its object is `0x47fc80`.
-    SLAYER_VTABLE @ 0x0045_c6d8; "docs/rewrites/notes/2026-11-21-engine-vtables.md";
+    SLAYER_VTABLE @ 0x0045_c6d8; "docs/engine/notes/2026-11-21-engine-vtables.md";
 }
 
 /// The global at `base`, if the table names one.

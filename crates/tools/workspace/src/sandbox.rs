@@ -1,5 +1,5 @@
 //! The `sandbox` builder and the sandbox table
-//! (docs/tools/h1/asset-store.md, "The sandbox table").
+//! (docs/games/h1/asset-store.md, "The sandbox table").
 //!
 //! A sandbox is one YAML file per game (`<id>.sandbox.yaml`). It is data:
 //! its rows name full tag paths of the store, so no Rust names an item.
@@ -12,13 +12,13 @@
 //! | `roles` | role name to the one tag that fills it (`group`, `path`; optionally `precision`, `variant`, `also`), or `none` |
 //! | `characters` | role name to a biped path and the matching `char` path, or `none` |
 //! | `aliases` | a role this game has no row for, sent to one of its own |
-//! | `player`, `starting`, `keep`, `health`, `hud` | the globals' player units and (optionally) their first-person arms, the multiplayer Elite and its arms, and HUD alarms, the multiplayer item list, what the swap leaves alone, and the health model and HUD of a build for this sandbox |
+//! | `player`, `starting`, `keep`, `health`, `hud`, `movement` | the globals' player units and (optionally) their first-person arms, the multiplayer Elite and its arms, and HUD alarms, the multiplayer item list, what the swap leaves alone, and the health model, HUD and (optionally, Halo 2's when absent) movement model of a build for this sandbox |
 //! | `globals` | (optionally) the globals sheet whose sounds, grenades and falling damage a build copies over the level's globals ([`crate::sandbox_globals`]) |
 //! | `scoreboard` | (optionally) the scoreboard HUD (`nhdt`) a build names in the multiplayer globals ([`crate::sandbox_source`]) |
 //! | `materials` | (optionally) the global materials sheet (`matg`) whose elements a build appends to its globals' materials, ported ([`crate::sandbox_globals::append_materials`]) |
 //!
 //! [`Resolved::compose`] builds a sandbox from the parts of several by axis
-//! (docs/tools/h1/asset-store.md, "Mixed sandboxes").
+//! (docs/games/h1/asset-store.md, "Mixed sandboxes").
 //!
 //! Rows are in file order. When two rows of one table name one tag, the
 //! first is that tag's role.
@@ -90,6 +90,9 @@ struct Doc {
     prefix: String,
     health: Game,
     hud: Game,
+    /// Which game's movement the match runs; Halo 2's when absent.
+    #[serde(default)]
+    movement: Option<Game>,
     player: PlayerDoc,
     #[serde(default)]
     globals: Option<PickDoc>,
@@ -206,8 +209,8 @@ pub enum CharRow {
     None,
 }
 
-pub use h1convert::camera::CameraHeights;
-pub use h1convert::vitality::Vitality;
+pub use h1_convert::camera::CameraHeights;
+pub use h1_convert::vitality::Vitality;
 
 /// The globals sheet each part of the globals is copied from. A sandbox file
 /// names one sheet for all four parts; a mixed sandbox takes each part from
@@ -272,6 +275,10 @@ pub struct Sandbox {
     pub prefix: String,
     pub health: Game,
     pub hud: Game,
+    /// The movement model a match of this sandbox starts with
+    /// (`sim_objects::movement`): biped and vehicle movement, shields and
+    /// damage follow it. Halo 2's when the file names none.
+    pub movement: Game,
     pub player_multiplayer: TagKey,
     pub player_campaign: TagKey,
     /// The first-person arms (`mode`) the player units are drawn with: the
@@ -286,10 +293,10 @@ pub struct Sandbox {
     pub player_elite: Option<Elite>,
     /// The HUD alarms of the player units (shield and health warning
     /// sounds), multiplayer then campaign: unit HUD sheets (`hudg`,
-    /// `h1objects::globals_sheet`) whose sound cues a build of that mode
+    /// `h1_objects::globals_sheet`) whose sound cues a build of that mode
     /// puts in the level's HUD globals. `None` leaves the level's own.
     pub player_alarms: [Option<TagKey>; 2],
-    /// The globals sheets (`matg`, `h1objects::globals_sheet`) whose global
+    /// The globals sheets (`matg`, `h1_objects::globals_sheet`) whose global
     /// sounds, grenades, multiplayer announcer and falling damage a build
     /// copies over the level's globals, one per part. A part with `None`
     /// leaves the level's own.
@@ -299,7 +306,7 @@ pub struct Sandbox {
     /// score rows, variant name and time left with. `None` leaves the
     /// level's own.
     pub scoreboard: Option<TagKey>,
-    /// The global materials sheet (`matg`, `h1convert::materials::sheet`)
+    /// The global materials sheet (`matg`, `h1_convert::materials::sheet`)
     /// whose elements a build appends to its globals' materials with their
     /// own values (Halo 3's, ported). `None`: a build of a level whose tags
     /// index past Halo 2's materials appends each element's Halo 2 alias.
@@ -495,6 +502,7 @@ impl Sandbox {
             prefix,
             health: doc.health,
             hud: doc.hud,
+            movement: doc.movement.unwrap_or(Game::Halo2),
             player_multiplayer: player_mp.key,
             player_campaign: player_camp.key,
             player_arms,
@@ -565,17 +573,17 @@ impl Sandbox {
 
     /// The store game the tags under this sandbox's prefix come from: `None`
     /// for Halo 2's own (no prefix), Halo 3 for `halo3\`, else Halo 1.
-    pub fn store_game(&self) -> Option<h1store::key::Game> {
+    pub fn store_game(&self) -> Option<h1_store::key::Game> {
         match self.prefix.as_str() {
             "" => None,
-            "halo3\\" => Some(h1store::key::Game::Halo3),
-            _ => Some(h1store::key::Game::Halo1),
+            "halo3\\" => Some(h1_store::key::Game::Halo3),
+            _ => Some(h1_store::key::Game::Halo1),
         }
     }
 
     /// The row a role has here: its own, else its alias's; `None` when the
     /// file has neither (an import names such a role as unmapped,
-    /// docs/tools/h3/scenario.md).
+    /// docs/games/h3/scenario.md).
     pub fn role_row(&self, role: &str) -> Option<&Row> {
         self.roles
             .get(role)
@@ -824,7 +832,7 @@ impl Resolved {
     }
 
     /// The sandbox `mix` is, its axes' rows taken from each axis's sandbox
-    /// (docs/tools/h1/asset-store.md, "Mixed sandboxes"). Its id is the
+    /// (docs/games/h1/asset-store.md, "Mixed sandboxes"). Its id is the
     /// mix's id; a mix whose axes agree is that sandbox itself. The mix is
     /// the level's own (`campaign` already folded in by
     /// [`Mix::for_campaign`] for a campaign level); every axis must name a
@@ -885,6 +893,8 @@ impl Resolved {
             prefix: String::new(),
             health: gameplay.health,
             hud: hud.hud,
+            // Movement, as the health model, follows the gameplay axis.
+            movement: gameplay.movement,
             scoreboard: hud.scoreboard.clone(),
             // Halo 3's ported global materials: surface physics, as the
             // health model, follow the gameplay axis.
@@ -920,7 +930,7 @@ impl Resolved {
     }
 
     /// The store games the sandboxes of `mix` read tags of.
-    pub fn games_of(&self, mix: &Mix) -> Vec<h1store::key::Game> {
+    pub fn games_of(&self, mix: &Mix) -> Vec<h1_store::key::Game> {
         let mut out = Vec::new();
         for (_, id) in mix.axes() {
             if let Some(g) = self.plain(id).and_then(Sandbox::store_game)

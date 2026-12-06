@@ -1,7 +1,7 @@
 # Source formats: `bipd·h3`
 
 Status: Built. A built map carries no marker of its own: its format table lives beside the image, and only the image's entry has one.
-Code: `crates/formats/tags/src/repo.rs` (`TagFormat`, `FormatTable`), `crates/formats/tags/src/repo/format.rs` (`peek`, the header's flags), `crates/rewrites/sim-tags/src/formats.rs` (the loaded map's table). Tests: `crates/formats/tags/src/repo/format_tests.rs`, `crates/tools/h1store/tests/it.rs` (`a_stored_tag_carries_its_games_format_marker`), `crates/rewrites/sim-tags/src/tests.rs`.
+Code: `crates/formats/tags/src/repo.rs` (`TagFormat`, `FormatTable`), `crates/formats/tags/src/repo/format.rs` (`peek`, the header's flags), `crates/engine/sim-tags/src/formats.rs` (the loaded map's table). Tests: `crates/formats/tags/src/repo/format_tests.rs`, `crates/games/h1-store/tests/it.rs` (`a_stored_tag_carries_its_games_format_marker`), `crates/engine/sim-tags/src/tests.rs`.
 Switch: none.
 
 A converted Halo 1 or Halo 3 tag keeps its Halo 2 group: a Halo 3 biped
@@ -23,12 +23,15 @@ converter ─► Built::new_in / defs::encode_as ─► Store::put (stamps the g
 | Code | `TagFormat` | Written by | Listed as |
 |---|---|---|---|
 | 0 | `Halo2` | extraction, Studio, packages | `bipd` |
-| 1 | `Halo1` | `h2 import halo1`: `h1store::Built::new`, `Store::put` | `bipd·h1` |
+| 1 | `Halo1` | `h2 import halo1`: `h1_store::Built::new`, `Store::put` | `bipd·h1` |
 | 2 | `Halo3` | `h2 import halo3`: `Built::new_in`, `defs::encode_as`, `Store::put` | `bipd·h3` |
 
-`h1store::Store::put` sets its game's format (`Game::format`) on a tag a
+`h1_store::Store::put` sets its game's format (`Game::format`) on a tag a
 converter left as Halo 2's, keeps one already marked as the game's, and
-refuses one marked as another game's (`Error::Format`).
+refuses one marked as another game's (`Error::Format`). It also refuses a
+tag of a group that has an engine extension for the store's format whose
+root stops short of that area's end (write it with `defs::encode_as` or
+`defs::to_built_as` in the store's format).
 
 ## Interfaces
 
@@ -38,10 +41,12 @@ refuses one marked as another game's (`Error::Format`).
 | `TagFormat::label`, `LooseTag::group_label` | the listing form: `bipd`, `bipd·h1`, `bipd·h3` |
 | Studio `asset.list` rows | `format` (`halo2`, `halo1`, `halo3`) and `label`, for the rows returned |
 | Studio tag pickers, `TagEntry::format` | the suffix after the tag's name; Halo 2's unless `TagDoc::set_formats` gives a table |
-| `h2 object --entry <id>.entry` | the label on the header line; a Halo 3 tag's engine extension |
+| `h2 object --entry <id>.entry` | the label on the header line; the tag's own format's engine extension |
 | `h2 h1 store status` | keys per group with the store's format (`sky ·h1`) |
 | `workspace::edits::apply`, `SandboxSource::tag_of` | an edit or a swap re-encodes a tag in its own format |
-| `sim_tags::read::extended`, `sim_bridge::sim_vehicle` | the `vehi` engine extension for a Halo 3 tag only ([tag-definitions.md](tag-definitions.md), "Engine extensions") |
+| `sim_tags::read::{extended, extended_by}`, `sim_bridge::sim_vehicle` | the `vehi`, `bipd`, `hlmt`, `weap`, `proj` and `jpt!` Halo 3 engine extensions (and `matg`'s grenade slots, `sim_tags::grenade::Grenades`) for a Halo 3 tag only, and `jpt!`'s Halo 1 extension (`h1_damage_category`, `h1_death_impulse`) for a Halo 1 tag only ([tag-definitions.md](tag-definitions.md), "Engine extensions") |
+| `defs::encode_as`, `defs::to_built_as`, `StructDef::extension_area` | a group may carry one extension per source format: a tag has the area of its own format and no other, and a record that sets another format's field is refused (a Halo 1 `jpt!` holds the whole root with Halo 3's area zero; a Halo 3 one stops before Halo 1's) |
+| `sim_tags::device::{Machine, Control}` | the `mach` and `ctrl` extension and Halo 3's machine flag bits for a Halo 3 tag only ([devices.md](../../engine/sim-objects/devices.md)) |
 
 ## Rules and limits
 

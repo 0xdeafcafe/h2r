@@ -568,7 +568,7 @@ fn real_disc_base_entry_and_record() {
     }
 }
 
-/// Writes the store's entry of level `stem` (docs/tools/h1/asset-store.md,
+/// Writes the store's entry of level `stem` (docs/games/h1/asset-store.md,
 /// "The level entry").
 pub fn store_level(data: &Path, stem: &str, kind: &str, scenario: &str) {
     store_level_from(data, stem, kind, "disc", scenario);
@@ -576,14 +576,19 @@ pub fn store_level(data: &Path, stem: &str, kind: &str, scenario: &str) {
 
 /// [`store_level`] imported from `source` (`disc`, `pc`, `ce`).
 pub fn store_level_from(data: &Path, stem: &str, kind: &str, source: &str, scenario: &str) {
-    let d = content::store::tags_root(data).join("halo1").join("levels");
+    store_level_in(data, "halo1", stem, kind, source, scenario);
+}
+
+/// [`store_level_from`] in `game`'s store folder (`halo1`, `halo3`).
+pub fn store_level_in(data: &Path, game: &str, stem: &str, kind: &str, source: &str, scenario: &str) {
+    let d = content::store::tags_root(data).join(game).join("levels");
     std::fs::create_dir_all(&d).unwrap();
     let mut entry = toml::Table::new();
     for (k, v) in [
         ("stem", stem.to_owned()),
         ("kind", kind.to_owned()),
         ("source", source.to_owned()),
-        ("sandbox", "halo1".into()),
+        ("sandbox", game.into()),
         ("scenario", format!("scnr:{scenario}")),
     ] {
         entry.insert(k.into(), v.into());
@@ -600,9 +605,9 @@ fn a_store_multiplayer_level_is_one_map_in_the_list() {
     let r = install(data, &mut disc()).unwrap();
     assert_eq!(r.installed.len(), 1, "{r:?}");
     let (map, offer, _) = &r.installed[0];
-    assert_eq!(map, "bloodgulch", "named by its scenario");
-    let path = content_path(*offer, "bloodgulch");
-    assert_eq!(r.levels, [(path.clone(), "bloodgulch".to_owned())]);
+    assert_eq!(map, "halo1_bloodgulch", "named by its game and stem");
+    let path = content_path(*offer, "halo1_bloodgulch");
+    assert_eq!(r.levels, [(path.clone(), "halo1/bloodgulch".to_owned())]);
     assert!(r.mounts.is_empty(), "the level backend serves it, not a package");
     // The path names the placeholder the install wrote.
     let host = data.join("disk").join("Partition1").join(path.replace('\\', "/"));
@@ -630,29 +635,88 @@ fn a_community_store_level_is_a_custom_map_and_a_halo_pc_one_halo_ce() {
     }
     let cfg = vfs::Config::new(data, HALO2_TITLE);
     let offer = |map: &str| r.installed.iter().find(|(m, ..)| m == map).unwrap().1;
-    assert!(is_community(&cfg.content_dir(offer("yoyorast_v2"))));
-    assert!(!is_community(&cfg.content_dir(offer("dangercanyon"))));
+    assert!(is_community(&cfg.content_dir(offer("halo1_yoyorast_island_v2"))));
+    assert!(!is_community(&cfg.content_dir(offer("halo1_dangercanyon"))));
     let cat = crate::map_select::read(&d.slots, &content_root(data));
     let names = |c: Category| cat.maps(c).iter().map(|m| m.short_name()).collect::<Vec<_>>();
-    assert_eq!(names(Category::Halo1), ["dangercanyon"]);
-    assert_eq!(names(Category::Custom), ["yoyorast_v2"]);
+    assert_eq!(names(Category::Halo1), ["halo1_dangercanyon"]);
+    assert_eq!(names(Category::Custom), ["halo1_yoyorast_island_v2"]);
     assert!(names(Category::Mods).is_empty());
 }
 
+/// A store level whose stem is a Halo 2 map's, or another game's, has the
+/// name of its game, so each is listed beside the others; a removed one goes.
 #[test]
-fn a_store_level_named_as_a_disc_map_is_left_out_and_a_removed_one_goes() {
+fn store_levels_of_the_same_stem_are_listed_beside_the_disc_map_each_under_its_game() {
     let t = Temp::new("store-clash");
     let data = &t.0;
-    store_level(data, "alpha_h1", "multiplayer", r"levels\test\alpha\alpha");
+    store_level(data, "alpha", "multiplayer", r"levels\test\alpha\alpha");
+    store_level_in(data, "halo3", "alpha", "multiplayer", "disc", r"levels\multi\alpha\alpha");
     store_level(data, "gulch", "multiplayer", r"levels\test\gulch\gulch");
+    assert!(disc().has_map("alpha").unwrap(), "the disc has an alpha");
     let r = install(data, &mut disc()).unwrap();
-    assert_eq!(r.installed.len(), 1, "{r:?}");
-    assert!(r.skipped.iter().any(|s| s.starts_with("alpha:")), "{:?}", r.skipped);
+    assert!(r.skipped.is_empty(), "{:?}", r.skipped);
+    let mut maps: Vec<&str> = r.installed.iter().map(|(m, ..)| m.as_str()).collect();
+    maps.sort_unstable();
+    assert_eq!(maps, ["halo1_alpha", "halo1_gulch", "halo3_alpha"]);
+    let mut levels: Vec<&str> = r.levels.iter().map(|(_, q)| q.as_str()).collect();
+    levels.sort_unstable();
+    assert_eq!(levels, ["halo1/alpha", "halo1/gulch", "halo3/alpha"], "each path serves its own game's level");
     let levels = content::store::tags_root(data).join("halo1").join("levels");
     std::fs::remove_file(levels.join("gulch.toml")).unwrap();
     let r = install(data, &mut disc()).unwrap();
-    assert!(r.installed.is_empty() && r.levels.is_empty(), "{r:?}");
+    assert_eq!(r.installed.len(), 2, "{r:?}");
     assert_eq!(r.removed.len(), 1);
+}
+
+/// An imported Halo 3 level shows its own name, description and picture,
+/// its own teams per game type, and is in Halo 3's category.
+#[test]
+fn a_halo3_store_level_is_listed_with_its_own_data_under_halo_3() {
+    use crate::map_select::Category;
+    let t = Temp::new("halo3-level");
+    let data = &t.0;
+    store_level_in(data, "halo3", "zanzibar", "multiplayer", "disc", r"levels\multi\zanzibar\zanzibar");
+    let entry = content::store::tags_root(data).join("halo3").join("levels").join("zanzibar.toml");
+    let mut text = std::fs::read_to_string(&entry).unwrap();
+    text += "\n[info]\nteams = [0, 2, 8, 8, 8, 8, 8, 0, 8, 2, 0, 0, 0, 0, 0, 0]\n\
+             [info.names]\nen = \"Last Resort\"\nde = \"Letzte Zuflucht\"\n\
+             [info.descriptions]\nen = \"Remote industrial sites like this one are often home to Spartan training. 4-12 players.\"\n";
+    std::fs::write(&entry, text).unwrap();
+    // Its picture, where the import puts it.
+    let level_dir = content::store::tags_root(data).join("halo3").join("levels").join("zanzibar");
+    std::fs::create_dir_all(&level_dir).unwrap();
+    let mut out = Vec::new();
+    {
+        let mut e = png::Encoder::new(&mut out, 2, 2);
+        e.set_color(png::ColorType::Rgba);
+        e.set_depth(png::BitDepth::Eight);
+        e.write_header().unwrap().write_image_data(&[200u8; 16]).unwrap();
+    }
+    std::fs::write(level_dir.join("preview.png"), &out).unwrap();
+    let mut d = disc();
+    let r = install(data, &mut d).unwrap();
+    assert_eq!(r.installed.len(), 1, "{:?}", r.skipped);
+    let (map, offer, _) = &r.installed[0];
+    assert_eq!(map, "halo3_zanzibar");
+    assert_eq!(r.levels[0].1, "halo3/zanzibar");
+    let cfg = vfs::Config::new(data, HALO2_TITLE);
+    let lvl = std::fs::read(cfg.content_dir(*offer).join(LVL)).unwrap();
+    let e = Entry::from_v2(&lvl[..patch_lvl::V2_LEN]).unwrap();
+    assert_eq!(e.names[0], "Last Resort");
+    assert_eq!(e.names[2], "Letzte Zuflucht", "a language it has");
+    assert_eq!(e.names[1], "Last Resort", "a language it lacks takes English");
+    assert!(e.descriptions[0].ends_with("4-12 players."), "{}", e.descriptions[0]);
+    assert_eq!(e.teams, [0, 2, 8, 8, 8, 8, 8, 0, 8, 2, 0, 0, 0, 0, 0, 0], "from the level, not the list's first slot");
+    assert_eq!(e.flags, 0);
+    for (path, stem) in &r.levels {
+        crate::sandbox::level_paths().register(path, stem);
+    }
+    let cat = crate::map_select::read(&d.slots, &content_root(data));
+    let listed = |c: Category| cat.maps(c).iter().map(|m| (m.name.clone(), m.short_name())).collect::<Vec<_>>();
+    assert_eq!(listed(Category::Halo3), [("Last Resort".to_owned(), "halo3_zanzibar".to_owned())]);
+    assert!(listed(Category::Halo1).is_empty() && listed(Category::Mods).is_empty());
+    assert_eq!(Category::Halo3.label(), "Halo 3");
 }
 
 fn retail_package(data: &Path, dir: &str, name: &str, map: &str, base: &[u8], value: u8) -> MapId {

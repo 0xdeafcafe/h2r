@@ -123,7 +123,7 @@ impl render_bridge::native_hud::seam::Seam for ControlsSeam {
 pub fn register(b: &mut Builder) {
     b.calls_guest_slice(GUEST_CALLS);
     // The scripted widget visibility is the Rust walk's gate answer
-    // (docs/rewrites/native-render/ui/native-hud-overlay.md, "The override seam").
+    // (docs/engine/native-render/ui/native-hud-overlay.md, "The override seam").
     #[cfg(feature = "desktop-runtime")]
     render_bridge::native_hud::seam::register(0, "h1-controls", std::sync::Arc::new(ControlsSeam));
     b.raw().before(

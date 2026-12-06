@@ -97,7 +97,7 @@ map = "x1"
 name = "New"
 "#;
 
-// ---- the game's readers, transcribed (docs/extensions/h1-runtime/campaign-picker.md) ----
+// ---- the game's readers, transcribed (docs/games/h1-runtime/campaign-picker.md) ----
 
 fn read_list<M: Gm>(m: &M, at: u32, len: usize) -> Vec<Vec<u8>> {
     let b = block(m, at, len as u32).unwrap();
@@ -584,7 +584,7 @@ fn real_disc_lists_take_both_campaigns() {
 
 /// `0x214db0`: the file the cache loader opens for a scenario path: a `t:\`
 /// or `w:\` path as `<path>.map`, anything else as
-/// `d:\maps\<basename>.map` (docs/extensions/h1-runtime/campaign-picker.md §3).
+/// `d:\maps\<basename>.map` (docs/games/h1-runtime/campaign-picker.md §3).
 fn map_file_of(scenario: &str) -> String {
     let lower = scenario.to_ascii_lowercase();
     if lower.starts_with("t:\\") || lower.starts_with("w:\\") {
@@ -595,7 +595,7 @@ fn map_file_of(scenario: &str) -> String {
 }
 
 /// What `h2 import halo1` leaves in `<data>/campaigns/halo1/`
-/// (docs/tools/h1/campaign/campaign.md "Importing"), followed from the picker to the
+/// (docs/games/h1/campaign/campaign.md "Importing"), followed from the picker to the
 /// file the game opens: the picker lists Halo 1 after Halo 2; its level
 /// list holds the ten levels in play order with their names; each level's
 /// start record (`0x19c270` by the campaign and map id the menu selects)
@@ -638,7 +638,7 @@ fn a_halo1_import_is_picked_started_and_served() {
     let (ms, lines) = installed(&data, &|m| m == "01a_tutorial" || m == "mainmenu");
     assert!(lines.is_empty(), "{lines:?}");
     let retail: Vec<u32> = (0..15).map(|i| 0x65 + i).collect();
-    let built = cl::build(&ms, &[1], &retail).unwrap();
+    let built = build_installed(&data, &ms, &[1], &retail).unwrap();
     assert_eq!(built.len(), 1);
     let b = &built[0];
 
@@ -665,16 +665,20 @@ fn a_halo1_import_is_picked_started_and_served() {
         b.levels.iter().map(|l| l.map_id).collect::<Vec<_>>()
     );
 
-    // Each level starts at the store's scenario, the file the game opens
-    // being the level the store holds.
+    // Each level starts at the store's scenario with its map's name, which
+    // has its game in it: the file the game opens is `halo1_<level>`, the
+    // level the store holds.
     let stored = crate::sandbox::store_levels(&data);
     for l in &b.levels {
         // The menu's start: the selected map id, the campaign fixed to it.
         let scenario = lookup(&start, b.campaign_id, l.map_id).expect("a start record");
-        assert_eq!(scenario, format!("levels\\{0}\\{0}", l.map));
+        assert_eq!(scenario, format!("levels\\{0}\\halo1_{0}", l.map));
         let file = map_file_of(scenario);
-        assert_eq!(file, format!("d:\\maps\\{}.map", l.map));
-        assert!(stored.iter().any(|s| s.map() == l.map && s.scenario == scenario), "{file}");
+        assert_eq!(file, format!("d:\\maps\\halo1_{}.map", l.map));
+        assert!(
+            stored.iter().any(|s| s.map() == format!("halo1_{}", l.map) && s.open_scenario() == scenario),
+            "{file}"
+        );
     }
     let _ = std::fs::remove_dir_all(&dir);
 }

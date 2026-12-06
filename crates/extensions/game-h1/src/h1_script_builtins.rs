@@ -1,6 +1,6 @@
 //! Halo 1 HaloScript operations without an equivalent retail evaluator.
 //! The converter and runtime share the descriptor assignments in
-//! `h1_contract::unit_builtins`. See docs/extensions/h1-runtime/script-builtins.md.
+//! `h1_contract::unit_builtins`. See docs/games/h1-runtime/script-builtins.md.
 
 use std::sync::{
     Arc, Mutex,
@@ -220,7 +220,7 @@ fn calls_flashlight_list(call: &mut hooks::Call<'_>, slot: &RuntimeSlot) -> Opti
 impl Feature for ScriptBuiltins {
     fn manifest(&self) -> Manifest {
         Manifest::new("h1-script-builtins", "Extra Halo 1 campaign script operations")
-            .doc("docs/extensions/h1-runtime/script-builtins.md")
+            .doc("docs/games/h1-runtime/script-builtins.md")
     }
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {

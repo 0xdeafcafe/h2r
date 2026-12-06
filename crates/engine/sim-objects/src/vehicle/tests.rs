@@ -1,0 +1,615 @@
+use super::*;
+use crate::lights::block_on;
+use guest_layout::FlatRam;
+
+#[test]
+fn the_part_names_the_bytes_the_update_reads() {
+    assert_eq!(VehiclePart::SIZE, BODY_END - 0x12c);
+    let at = |name: &str| VehiclePart::FIELDS.iter().find(|f| f.name == name).map(|f| f.offset + 0x12c);
+    assert_eq!(at("flags"), Some(0x134));
+    assert_eq!(at("mode"), Some(0x148));
+    assert_eq!(at("ramp"), Some(0x2c4));
+    assert_eq!(at("state"), Some(0x348));
+    assert_eq!(at("mover"), Some(0x349));
+    assert_eq!(at("speed"), Some(0x354));
+    assert_eq!(at("first_word"), Some(0x12c));
+    assert_eq!(at("carrier"), Some(0x248));
+    assert_eq!(at("input_358"), Some(0x358));
+    assert_eq!(at("input_370"), Some(0x370));
+    assert_eq!(at("input_374"), Some(0x374));
+    assert_eq!(at("input_378"), Some(0x378));
+    assert_eq!(at("hold"), Some(0x38b));
+    assert_eq!(at("contact_mean"), Some(0x3fc));
+    assert_eq!(at("channels"), Some(0x404));
+    assert_eq!(at("indexed"), Some(0x41c));
+}
+
+fn definition(kind: i16, flier: u16) -> Definition {
+    Definition { kind, flier, ..Default::default() }
+}
+
+#[test]
+fn the_gate_answers_for_types_five_and_four_with_the_flag() {
+    for (damage, kind, flier, yes) in [
+        (4, 5, 0, true),
+        (4, 4, 1, true),
+        (4, 4, 0, false),
+        (4, 2, 1, false),
+        (0, 5, 1, false),
+        (0x0e, 5, 0, true),
+        (0x0b, 5, 0, false),
+    ] {
+        assert_eq!(gate(damage, &definition(kind, flier)), yes, "damage {damage:#x} type {kind} flier {flier}");
+    }
+}
+
+fn inputs(values: [f32; 6]) -> ObjectRecord {
+    let mut r = ObjectRecord::with_core(0, 1, 0x500);
+    for (field, v) in [
+        VehiclePart::INPUT_378,
+        VehiclePart::SPEED,
+        VehiclePart::STEER,
+        VehiclePart::INPUT_358,
+        VehiclePart::INPUT_370,
+        VehiclePart::INPUT_374,
+    ]
+    .into_iter()
+    .zip(values)
+    {
+        r.set_part_field(field, v);
+    }
+    r
+}
+
+fn input_values(r: &ObjectRecord) -> [f32; 6] {
+    [
+        VehiclePart::INPUT_378,
+        VehiclePart::SPEED,
+        VehiclePart::STEER,
+        VehiclePart::INPUT_358,
+        VehiclePart::INPUT_370,
+        VehiclePart::INPUT_374,
+    ]
+    .map(|f| r.part_field(f))
+}
+
+#[test]
+fn the_decay_zeroes_the_small_and_scales_the_rest() {
+    // Step 0.5 and rate 0.5 make 0.25; the floor is 0.125.
+    let mut r = inputs([1.0, -2.0, 0.1, -0.1, 0.125, f32::NAN]);
+    r.set_part_field(VehiclePart::STATE, 0xff);
+    decay_inputs(&mut r, 0.5, 0.5, 0.125);
+    let v = input_values(&r);
+    assert_eq!(&v[..5], &[0.25, -0.5, 0.0, 0.0, 0.125 * 0.25]);
+    assert!(v[5].is_nan());
+    // Bit 5 of the state goes; the byte at `+38b` is set.
+    assert_eq!(r.part_field(VehiclePart::STATE), 0xdf);
+    assert_eq!(r.part_field(VehiclePart::HOLD), 0xff);
+    assert_eq!(r.body[0x38b], 0xff);
+}
+
+#[test]
+fn the_decay_touches_nothing_else() {
+    let mut r = inputs([1.0; 6]);
+    let before = r.body.clone();
+    decay_inputs(&mut r, 1.0, 1.0, 0.5);
+    for (i, (a, b)) in before.iter().zip(&r.body).enumerate() {
+        // `+348` (state), `+38b` (hold) and the six floats.
+        let named = [0x348, 0x38b].contains(&i)
+            || [0x378, 0x354, 0x35c, 0x358, 0x370, 0x374].iter().any(|&f| (f..f + 4).contains(&i));
+        assert!(named || a == b, "byte {i:#x} changed");
+    }
+}
+
+#[test]
+fn the_carrier_word_is_this_bodys_without_a_carrier() {
+    let mut r = vehicle();
+    r.set_part_field(VehiclePart::CARRIER, u32::MAX);
+    r.set_part_field(VehiclePart::FIRST_WORD, 5);
+    assert!(carrier_word_set(&r, |_| panic!("no carrier to read")));
+    r.set_part_field(VehiclePart::FIRST_WORD, u32::MAX);
+    assert!(!carrier_word_set(&r, |_| panic!("no carrier to read")));
+}
+
+#[test]
+fn the_carrier_word_is_the_carriers_when_there_is_one() {
+    let mut r = vehicle();
+    r.set_part_field(VehiclePart::CARRIER, 0x8001_0002);
+    // This body's own word is not read.
+    r.set_part_field(VehiclePart::FIRST_WORD, u32::MAX);
+    assert!(carrier_word_set(&r, |d| {
+        assert_eq!(d, Datum(0x8001_0002));
+        0
+    }));
+    assert!(!carrier_word_set(&r, |_| u32::MAX));
+}
+
+#[test]
+fn the_contact_reset_marks_sixteen_records_and_nothing_else() {
+    let mut m = FlatRam::new(0x1000, 0x2000);
+    reset_contacts(&mut m, 0x1000).unwrap();
+    let mut bytes = vec![0u8; 0x2000];
+    guest_layout::Mem::read_bytes(&m, 0x1000, &mut bytes).unwrap();
+    for i in 0..16usize {
+        let at = 0xbc0 + 0xd8 * i;
+        assert_eq!(&bytes[at..at + 2], &[0xff, 0xff]);
+        assert_eq!(&bytes[at + 2..at + 4], &[0, 0]);
+    }
+    assert_eq!(bytes.iter().filter(|&&b| b != 0).count(), 32);
+}
+
+/// A velocity change with nothing for the drag or the pull to do is left
+/// as it was.
+#[test]
+fn the_drag_with_no_structure_leaves_the_vector() {
+    let mut v = [1.0, 2.0, 3.0];
+    drag(&mut v, [0.0; 3], &Structure::default(), 0.5, 0.9);
+    assert_eq!(v, [1.0, 2.0, 3.0]);
+}
+
+#[test]
+fn the_drag_above_the_top_pulls_down_and_the_radius_pulls_in() {
+    let s = Structure { top: 4.0, bottom: 0.0, radius: 0.0, point: [0.0; 3] };
+    let mut v = [0.0, 0.0, 2.0];
+    drag(&mut v, [0.0, 0.0, 1.0], &s, 0.5, 0.25);
+    // (4 - 1) * 0.5 + 2 * 0.25
+    assert_eq!(v[2], 2.0);
+    let s = Structure { top: 0.0, bottom: 0.0, radius: 1.0, point: [3.0, 0.0, 0.0] };
+    let mut v = [0.0; 3];
+    drag(&mut v, [0.0; 3], &s, 0.5, 0.25);
+    // distance 3, past the radius by 2: k = (3 - 1) / 3 * 0.5
+    let k = (3.0f32 - 1.0) / 3.0 * 0.5;
+    assert_eq!(v, [3.0 * k, 0.0, 0.0]);
+    // Inside the radius: nothing.
+    let mut v = [0.0; 3];
+    drag(&mut v, [2.5, 0.0, 0.0], &s, 0.5, 0.25);
+    assert_eq!(v, [0.0; 3]);
+}
+
+#[test]
+fn the_drag_below_the_bottom_blends_toward_it() {
+    let s = Structure { top: 0.0, bottom: 1.0, radius: 0.0, point: [0.0; 3] };
+    let mut v = [0.0, 0.0, 8.0];
+    drag(&mut v, [0.0, 0.0, 3.0], &s, 0.5, 0.5);
+    // z above the bottom: `(1 - 3) * 0.5 + 8 * 0.5`.
+    assert_eq!(v[2], 3.0);
+}
+
+/// The calls the update made, by name, in order.
+#[derive(Default)]
+struct Fake {
+    calls: Vec<String>,
+    definition: Definition,
+    structure: Structure,
+    matg: Matg,
+    floats: Vec<f32>,
+    mode: u8,
+    gather: bool,
+    post: bool,
+    vector: [f32; 3],
+    b9ef0: u32,
+    actions: bool,
+    animation: bool,
+    child: Option<Child>,
+    /// What `h1_step` answers; `None` is the trait's default.
+    h1: Option<crate::h1::Step>,
+    /// The match's movement model.
+    model: crate::movement::MovementModel,
+}
+
+impl Fake {
+    fn log(&mut self, s: impl Into<String>) {
+        self.calls.push(s.into());
+    }
+}
+
+impl VehicleHost for Fake {
+    fn constants(&self) -> Constants {
+        Constants {
+            one: 1.0,
+            rate_floor: 0.5,
+            step_scale: 2.0,
+            pow_base: 0.5,
+            decay_rate: 0.5,
+            input_floor: 0.125,
+            idle_name: 7,
+            pair: 9,
+        }
+    }
+    fn definition(&self, _: Datum) -> Definition {
+        self.definition.clone()
+    }
+    fn clock(&self) -> Clock {
+        Clock { tick: 100, step: 0.25 }
+    }
+    fn network_mode(&self) -> u8 {
+        self.mode
+    }
+    fn structure(&self) -> Structure {
+        self.structure
+    }
+    fn matg(&self) -> Matg {
+        self.matg
+    }
+    fn component(&self, index: u32) -> u32 {
+        0x7000 + index
+    }
+    fn child(&self, _: Datum) -> Child {
+        self.child.expect("a child")
+    }
+    fn contact_floats(&self, count: usize) -> Vec<f32> {
+        self.floats[..count].to_vec()
+    }
+    fn contacts_reset(&mut self) {
+        self.log("contacts_reset");
+    }
+    async fn component_rate(&mut self, component: u32, rate: f32) {
+        self.log(format!("component_rate {component:#x} {rate}"));
+    }
+    async fn component_commit(&mut self, component: u32) {
+        self.log(format!("component_commit {component:#x}"));
+    }
+    async fn gated(&mut self, _: &mut ObjectRecord, _: u32) {
+        self.log("gated");
+    }
+    async fn reattach(&mut self, _: &mut ObjectRecord, _: u32) {
+        self.log("reattach");
+    }
+    async fn attach(&mut self, _: &mut ObjectRecord, _: u32, cell: &mut f32) {
+        *cell = 0.75;
+        self.log("attach");
+    }
+    async fn ef870(&mut self, _: &mut ObjectRecord, _: u32) -> bool {
+        self.log("ef870");
+        false
+    }
+    async fn efb60(&mut self, _: &mut ObjectRecord, _: u32) -> bool {
+        self.log("efb60");
+        false
+    }
+    async fn mover(&mut self, _: &mut ObjectRecord, component: u32, definition: u32, _: &mut [f32; 3]) -> bool {
+        self.log(format!("mover {component:#x} {definition:#x}"));
+        true
+    }
+    async fn node_matrix(&mut self, _: &mut ObjectRecord, _: u32) -> [u32; 13] {
+        self.log("node_matrix");
+        [5; 13]
+    }
+    async fn mover_apply(&mut self, _: &mut ObjectRecord, _: u32, _: &[f32; 3], m: &[u32; 13]) {
+        self.log(format!("mover_apply {}", m[0]));
+    }
+    async fn f6670(&mut self, _: &mut ObjectRecord, _: u32, flag: u32) {
+        self.log(format!("f6670 {flag}"));
+    }
+    async fn ba3d0(&mut self, _: &mut ObjectRecord, _: u32) {
+        self.log("ba3d0");
+    }
+    async fn root_velocity(&mut self, _: &mut ObjectRecord, _: u32, v: &mut [f32; 3]) {
+        self.log("root_velocity");
+        *v = self.vector;
+    }
+    async fn gather(&mut self, _: &mut ObjectRecord, _: u32) -> bool {
+        self.log("gather");
+        self.gather
+    }
+    async fn physics(&mut self, _: &mut ObjectRecord, _: u32, kind: u16, cell: f32) {
+        self.log(format!("physics {kind} {cell}"));
+    }
+    async fn f6010(&mut self, _: &mut ObjectRecord, _: u32) {
+        self.log("f6010");
+    }
+    async fn f6bd0(&mut self, _: &mut ObjectRecord, _: u32) {
+        self.log("f6bd0");
+    }
+    async fn cc380(&mut self, _: &mut ObjectRecord, _: u32) -> bool {
+        self.log("cc380");
+        false
+    }
+    async fn pow(&mut self, base: f64, exponent: f32) -> f32 {
+        self.log(format!("pow {base} {exponent}"));
+        0.5
+    }
+    async fn pull(&mut self, _: &mut ObjectRecord, _: u32, v: &[f32; 3]) {
+        self.log(format!("pull {v:?}"));
+    }
+    async fn child_record(&mut self, _: &mut ObjectRecord, link: u32) {
+        self.log(format!("child_record {link:#x}"));
+    }
+    async fn child_apply(&mut self, _: &mut ObjectRecord, child: Datum) {
+        self.log(format!("child_apply {:#x}", child.raw()));
+    }
+    async fn ba7f0(&mut self, body: &mut ObjectRecord, _: u32, mask: u32) {
+        self.log(format!("ba7f0 {mask:#x}"));
+        // The callee may change the body: the update reads the state after.
+        let s = body.part_field(VehiclePart::STATE);
+        body.set_part_field(VehiclePart::STATE, s);
+    }
+    async fn post_state(&mut self, _: &mut ObjectRecord, _: u32) -> bool {
+        self.log("post_state");
+        self.post
+    }
+    async fn wake_for_post(&mut self, _: &mut ObjectRecord, _: u32) {
+        self.log("wake_for_post");
+    }
+    async fn unit_actions(&mut self, _: &mut ObjectRecord, _: u32) -> bool {
+        self.log("unit_actions");
+        self.actions
+    }
+    async fn unit_animation(&mut self, _: &mut ObjectRecord, _: u32, w: [u32; 3]) -> bool {
+        self.log(format!("unit_animation {w:?}"));
+        self.animation
+    }
+    async fn b9ef0(&mut self, _: &mut ObjectRecord, _: u32) -> u32 {
+        self.log("b9ef0");
+        self.b9ef0
+    }
+    fn h1_step(&mut self, _: &mut ObjectRecord, object: u32, entry: u32) -> crate::h1::Step {
+        self.log(format!("h1_step {object:#x} {entry:#x}"));
+        self.h1.unwrap_or(crate::h1::Step::Unported(crate::h1::NO_STORE))
+    }
+    fn movement_model(&mut self) -> crate::movement::MovementModel {
+        self.model
+    }
+}
+
+fn vehicle() -> ObjectRecord {
+    let mut r = ObjectRecord::with_core(0, 1, 0x500);
+    r.set_field(ObjectCore::PHYSICS, u32::MAX);
+    r.set_field(ObjectCore::ANIMATION_MANAGER, 0x440);
+    // A manager that is idle: its state, tag and index set and its name idle's.
+    r.body[0x440 + 0x68..][..4].copy_from_slice(&1u32.to_le_bytes());
+    r.body[0x440..][..4].copy_from_slice(&1u32.to_le_bytes());
+    r.body[0x440 + 6..][..2].copy_from_slice(&3u16.to_le_bytes());
+    r.body[0x440 + 0x7c..][..4].copy_from_slice(&7u32.to_le_bytes());
+    r
+}
+
+fn run(host: &mut Fake, body: &mut ObjectRecord) -> u32 {
+    block_on(update(host, body, 0x8001_0002))
+}
+
+#[test]
+fn a_halo_2_vehicle_takes_no_halo_1_branch() {
+    let mut body = vehicle();
+    body.set_field(ObjectCore::PHYSICS_FLAGS, 0x40);
+    body.set_field(ObjectCore::PARENT, Datum(0x8002_0003));
+    body.set_field(LATCH, 1);
+    let mut host = Fake { definition: definition(2, 0), ..Default::default() };
+    run(&mut host, &mut body);
+    assert!(host.calls.iter().all(|c| !c.starts_with("h1_step")));
+}
+
+#[test]
+fn a_marked_vehicle_runs_the_halo_1_step_and_nothing_of_halo_2s() {
+    let mut body = vehicle();
+    body.set_field(ObjectCore::PHYSICS_FLAGS, 0x40);
+    body.set_field(LATCH, 1);
+    let before = body.clone();
+    let mut host = Fake {
+        definition: Definition { h1mv: Some(0xe001_0042), ..definition(1, 0) },
+        h1: Some(crate::h1::Step::Ran),
+        model: crate::movement::MovementModel::Halo1,
+        ..Default::default()
+    };
+    assert_eq!(run(&mut host, &mut body), 1);
+    assert_eq!(host.calls, ["h1_step 0x80010002 0xe0010042"]);
+    assert_eq!(body.body, before.body, "Halo 2's update leaves the body alone");
+}
+
+#[test]
+fn a_marked_vehicle_under_another_model_runs_halo_2s_update() {
+    for model in [crate::movement::MovementModel::Halo2, crate::movement::MovementModel::Halo3] {
+        let mut body = vehicle();
+        body.set_field(ObjectCore::PHYSICS_FLAGS, 0x40);
+        body.set_field(LATCH, 1);
+        let mut host = Fake {
+            definition: Definition { h1mv: Some(0xe001_0042), ..definition(1, 0) },
+            h1: Some(crate::h1::Step::Ran),
+            model,
+            ..Default::default()
+        };
+        run(&mut host, &mut body);
+        assert!(host.calls.iter().all(|c| !c.starts_with("h1_step")), "{model}");
+    }
+}
+
+#[test]
+fn an_unmarked_vehicle_under_halo_1_is_a_gap_and_runs_halo_2s_update() {
+    let mut body = vehicle();
+    body.set_field(ObjectCore::PHYSICS_FLAGS, 0x40);
+    body.set_field(LATCH, 1);
+    let mut host = Fake { definition: definition(2, 0), model: crate::movement::MovementModel::Halo1, ..Default::default() };
+    run(&mut host, &mut body);
+    assert!(host.calls.iter().all(|c| !c.starts_with("h1_step")));
+    let datum = body.field(ObjectCore::DEFINITION).raw();
+    assert!(
+        crate::movement::gaps().iter().any(|g| g.definition == datum && g.kind == crate::movement::Kind::Vehicle),
+        "the definition is listed"
+    );
+}
+
+#[test]
+fn a_parented_vehicle_is_reattached_and_nothing_else_moves() {
+    let mut body = vehicle();
+    body.set_field(ObjectCore::PHYSICS_FLAGS, 0x40);
+    body.set_field(ObjectCore::PARENT, Datum(0x8002_0003));
+    body.set_field(LATCH, 1);
+    let mut host = Fake { definition: definition(2, 0), b9ef0: 0x1234_5600, ..Default::default() };
+    let eax = run(&mut host, &mut body);
+    assert_eq!(
+        host.calls,
+        ["reattach", "post_state", "unit_actions", "unit_animation [9, 9, 0]", "b9ef0"]
+    );
+    // `f0645 push ebp` comes before the two stores of the name, so they
+    // land on the request's words `+0` and `+4`; its bytes `+8` and `+9`,
+    // which `111650` passes to `1103a0` and `10eef0`, are zero.
+    // The four links are cleared, the callee's `eax` keeps its high bytes
+    // and `al` is the OR of the three answers.
+    assert_eq!(body.part_field(VehiclePart::LINK_A), u32::MAX);
+    assert_eq!(body.part_field(VehiclePart::LINK_D), u32::MAX);
+    assert_eq!(eax, 0x1234_5600);
+}
+
+#[test]
+fn an_unlatched_ground_vehicle_runs_the_physics_and_the_mean() {
+    let mut body = vehicle();
+    body.set_field(ObjectCore::PHYSICS_FLAGS, 0x40);
+    body.set_field(LATCH, 0);
+    let mut host = Fake {
+        definition: Definition { kind: 3, contacts: 2, speed: 10.0, ..definition(3, 0) },
+        floats: vec![1.0, 4.0],
+        gather: true,
+        ..Default::default()
+    };
+    run(&mut host, &mut body);
+    assert_eq!(
+        host.calls[..10],
+        [
+            "attach",
+            "ef870",
+            "contacts_reset",
+            "root_velocity",
+            "gather",
+            "physics 3 0.75",
+            "f6010",
+            "f6670 1",
+            "f6bd0",
+            "post_state"
+        ]
+    );
+    assert_eq!(body.part_field(VehiclePart::CONTACT_MEAN), 2.5);
+    assert_eq!(body.field(WOKEN), 100);
+}
+
+#[test]
+fn a_type_three_vehicle_over_a_structure_asks_pow_and_the_pull() {
+    let mut body = vehicle();
+    body.set_field(ObjectCore::PHYSICS_FLAGS, 0x40);
+    body.set_part_field(VehiclePart::PULL, 1.0);
+    let mut host = Fake {
+        definition: Definition { kind: 3, contacts: 0, ..definition(3, 0) },
+        structure: Structure { top: 0.0, bottom: 0.0, radius: 1.0, point: [3.0, 0.0, 0.0] },
+        gather: true,
+        ..Default::default()
+    };
+    run(&mut host, &mut body);
+    let pow = host.calls.iter().position(|c| c.starts_with("pow")).expect("pow");
+    assert_eq!(host.calls[pow], "pow 0.5 0.25");
+    let k = (3.0f32 - 1.0) / 3.0 * (0.25 * 2.0);
+    assert_eq!(host.calls[pow + 2], format!("pull {:?}", [3.0 * k, 0.0, 0.0f32]));
+}
+
+#[test]
+fn the_early_mover_runs_when_latched_and_the_mover_byte_is_set() {
+    let mut body = vehicle();
+    body.set_field(ObjectCore::PHYSICS_FLAGS, 0x40);
+    body.set_field(LATCH, 1);
+    body.set_field(ObjectCore::PHYSICS, 0x0002_0005);
+    body.set_part_field(VehiclePart::MOVER, 1);
+    let mut host = Fake { definition: Definition { address: 0x6000, ..definition(2, 0) }, ..Default::default() };
+    run(&mut host, &mut body);
+    assert_eq!(
+        host.calls[..8],
+        ["attach", "ef870", "efb60", "mover 0x7005 0x62ac", "node_matrix", "mover_apply 5", "f6670 0", "ba3d0"]
+    );
+}
+
+#[test]
+fn the_ramp_rises_to_one_and_falls_to_zero() {
+    let mut body = vehicle();
+    body.set_field(ObjectCore::PHYSICS_FLAGS, 0x40);
+    body.set_field(LATCH, 1);
+    body.set_part_field(VehiclePart::MODE, 1);
+    body.set_part_field(VehiclePart::RAMP, 0.9);
+    let mut host = Fake { definition: Definition { ramp_rate: 1.0, ..definition(2, 0) }, ..Default::default() };
+    run(&mut host, &mut body);
+    assert_eq!(body.part_field(VehiclePart::RAMP), 1.0);
+    assert_ne!(body.part_field(VehiclePart::FLAGS) & 0x80_0000, 0);
+    body.set_part_field(VehiclePart::MODE, 0);
+    body.set_part_field(VehiclePart::RAMP, 0.1);
+    run(&mut host, &mut body);
+    assert_eq!(body.part_field(VehiclePart::RAMP), 0.0);
+    assert_eq!(body.part_field(VehiclePart::FLAGS) & 0x80_0000, 0);
+}
+
+#[test]
+fn the_state_bits_follow_the_speed_test() {
+    let mut body = vehicle();
+    body.set_field(ObjectCore::PHYSICS_FLAGS, 0x40);
+    body.set_field(LATCH, 1);
+    // A latched component: the vehicle is not its own root, so nothing
+    // else sets the result byte.
+    body.set_field(ObjectCore::PHYSICS, 1);
+    body.set_part_field(VehiclePart::SPEED, -5.0);
+    let mut host = Fake { definition: Definition { speed: 2.0, ..definition(2, 0) }, ..Default::default() };
+    let eax = run(&mut host, &mut body);
+    assert!(host.calls.contains(&"ba7f0 0xffffffff".to_string()));
+    assert_eq!(body.part_field(VehiclePart::STATE) & 3, 1);
+    // `f057a..f05be`: the new bits are not a change of the result byte.
+    assert_eq!(eax & 0xff, 0, "{:?}", host.calls);
+    // The bit is set now: the same speed changes nothing.
+    host.calls.clear();
+    run(&mut host, &mut body);
+    assert!(!host.calls.iter().any(|c| c.starts_with("ba7f0")));
+    // Bit 5 selects bit 1, and the flagged blocks come out of the mask.
+    body.set_part_field(VehiclePart::STATE, 0x20);
+    host.definition.blocks = vec![Block { flags: 0x10, id: 3 }, Block { flags: 0, id: 4 }, Block { flags: 0x10, id: NONE }];
+    host.calls.clear();
+    run(&mut host, &mut body);
+    assert!(host.calls.contains(&format!("ba7f0 {:#x}", !(1u32 << 3))));
+    assert_eq!(body.part_field(VehiclePart::STATE), 0x22);
+}
+
+#[test]
+#[should_panic(expected = "vehicle: the animation manager offset")]
+fn a_missing_animation_manager_is_a_named_panic() {
+    let mut body = vehicle();
+    body.set_field(ObjectCore::ANIMATION_MANAGER, -1);
+    let mut host = Fake { definition: definition(6, 0), post: true, ..Default::default() };
+    run(&mut host, &mut body);
+}
+
+#[test]
+fn the_wake_follows_the_post_state_and_the_manager() {
+    let mut body = vehicle();
+    body.set_field(ObjectCore::PHYSICS_FLAGS, 0);
+    body.set_field(ObjectCore::PHYSICS, 1);
+    body.set_field(LATCH, 1);
+    let mut host = Fake { definition: definition(6, 0), post: true, ..Default::default() };
+    run(&mut host, &mut body);
+    assert!(!host.calls.contains(&"wake_for_post".to_string()), "an idle manager and no isolated root: no wake");
+    // Another name wakes it.
+    body.body[0x440 + 0x7c..][..4].copy_from_slice(&8u32.to_le_bytes());
+    host.calls.clear();
+    run(&mut host, &mut body);
+    assert!(host.calls.contains(&"wake_for_post".to_string()));
+    // Unposted and isolated wakes too.
+    let mut body = vehicle();
+    body.set_field(LATCH, 0);
+    let mut host = Fake { definition: definition(6, 0), post: false, ..Default::default() };
+    run(&mut host, &mut body);
+    assert!(host.calls.contains(&"wake_for_post".to_string()));
+}
+
+#[test]
+fn the_biped_children_get_their_record_and_apply_it() {
+    let mut body = vehicle();
+    body.set_field(ObjectCore::PHYSICS_FLAGS, 0x40);
+    body.set_field(LATCH, 1);
+    body.set_field(ObjectCore::FIRST_CHILD, Datum(0x8004_0004));
+    let mut host = Fake {
+        definition: Definition { flags_1ec: 0x40, ..definition(2, 0) },
+        matg: Matg { link: 0x55, floor: 1.0 },
+        vector: [0.0, 0.0, -2.0],
+        child: Some(Child { kind: 0, damage: 0, next: Datum::NONE }),
+        ..Default::default()
+    };
+    run(&mut host, &mut body);
+    assert!(host.calls.contains(&"child_record 0x55".to_string()));
+    assert!(host.calls.contains(&"child_apply 0x80040004".to_string()));
+    // A vehicle above the floor leaves its children.
+    host.calls.clear();
+    host.vector = [0.0, 0.0, 2.0];
+    run(&mut host, &mut body);
+    assert!(!host.calls.iter().any(|c| c.starts_with("child_")));
+}

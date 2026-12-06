@@ -1,7 +1,7 @@
 # D3D visibility tests and lens flares
 
 Status: Built. Visibility tests (occlusion counts) and the lens flares that use them.
-Code: `crates/rewrites/render-bridge/src/native_flare_query.rs`, `crates/rewrites/render-bridge/src/flare_pass.rs`.
+Code: `crates/engine/render-bridge/src/native_flare_query.rs`, `crates/engine/render-bridge/src/flare_pass.rs`.
 Switch: none. Part of [d3d.md](d3d.md).
 
 ## Visibility tests
@@ -80,7 +80,7 @@ The visibility tests feed lens flares, and through them some scripted lights. Al
 
 - A `lens` attachment on an object (definition `+0x94`, classes `lens`, `MGS2`, `tdtl`) is not instantiated by the attachment constructor; the object render walk `0x41c80 -> 0x41c20 -> 0x41980` submits it every frame at its marker through `0x2dba0`. The native main view runs that walk in Rust (`render_bridge::one_frame::attachments`: each visible root, its children, its siblings, the guest body `0x41980` with kind 0) after the effects update; the guest walk bodies `0x41c80`, `0x41c20` and `0xd4cf0` are pruned. Lights (`ligh +0x94`, `0xc3340`), the sky's sun (`0x3eec0`) and effect parts (`0x179d23`) submit theirs the same way.
 - `0x2dba0` registers the flare in the visibility array at `0x51f40c` (32-byte entries, `0x209b0`). The test pass `0x2dd30` (called from `0x2c2e4`) sets `ZEnable(2)`, colour writes off, `LESSEQUAL` without depth writes, and runs `0x20bb0` with the callback `0x2e540`: a quad of half-size `[2, 128]` pixels around the projected flare, pushed inline (a triangle fan with four position-register writes) through a game vertex program, its expected count the quad's area.
-- The reader `0x20770` divides the landed count by that area, clamps it to `[0, 1]`, scales it to a byte (x256, at most 255) and smooths it into the entry's visibility byte. The draw pass `0x2df00` (from `0x13b7e`, callback `0x2e9e0`) reads the visibility byte and can skip the reflection loop when the computed visibility is zero. Its billboards and the optional filtered fans are in [Retail lens-flare draws](../rewrites/native-render/notes/2026-11-24-lens-flares.md).
+- The reader `0x20770` divides the landed count by that area, clamps it to `[0, 1]`, scales it to a byte (x256, at most 255) and smooths it into the entry's visibility byte. The draw pass `0x2df00` (from `0x13b7e`, callback `0x2e9e0`) reads the visibility byte and can skip the reflection loop when the computed visibility is zero. Its billboards and the optional filtered fans are in [Retail lens-flare draws](../engine/native-render/notes/2026-11-24-lens-flares.md).
 
 A count of 0 is an invisible flare. Under the W-buffer the quad's rasterized z is about 1 (or 0.5 with depth clamp), above every stored w except the cleared far plane, so without the count entry only flares seen against the sky show.
 
@@ -94,12 +94,12 @@ The query pass's walker call and the reader are Rust (`render_bridge::native_fla
 |---|---|
 | `0x20bb0(view, 0x1f, 0, 0, 1, 0x2e540)` | each entry's quad (`scene_extract::flares::Lens::query`, the port of `0x2e540` and `0x48b00`), one compute pass over the bound depth (`native_render::flare_gpu`), the area at `+6` and the set's bit |
 | `0x20770` | each byte from its count two frames back (`read_byte`), `0x20e50` for an inactive entry, the view's read frame |
-| the water ocean's gate `0x3c270`: `0x209b0` and its listed `0x20bb0(view, 0x20, &entry, 1, 1, 0x3bf20)` | `register` and `walk_listed`, called by `water_end::ocean::gate` ([retire-d3d-display.md](../rewrites/render-bridge/display.md#the-water-end)): its corners' rectangle in tiles, the counts summed into one slot |
-| the draw pass's `0x20bb0(view, 0xf, 0, 0, 0, 0x2e9e0)` | `flare_pass::walk` ([render-loop.md](../rewrites/engine/render-loop.md), "Flare draw pass"); no query, so the reader only reads slots the cut ended |
+| the water ocean's gate `0x3c270`: `0x209b0` and its listed `0x20bb0(view, 0x20, &entry, 1, 1, 0x3bf20)` | `register` and `walk_listed`, called by `water_end::ocean::gate` ([retire-d3d-display.md](../engine/render-bridge/display.md#the-water-end)): its corners' rectangle in tiles, the counts summed into one slot |
+| the draw pass's `0x20bb0(view, 0xf, 0, 0, 0, 0x2e9e0)` | `flare_pass::walk` ([render-loop.md](../engine/engine/render-loop.md), "Flare draw pass"); no query, so the reader only reads slots the cut ended |
 
 - The count is exact: a guest pixel of the quad passes when the quad's stored depth (its `w` held to the W clip and floored, over the full scale) is at most the depth at the pixel's centre. A quad the W clip culls counts 0.
 - The counts are the display copy's: under exact mode the display copy's recording replaces the reference copy's, unless the display is drawn through a wider lens than the quads (`native_flare_query_glue::counts_on`).
-- Between frames the flare state is in the render-private store and the region holds the simulation's bytes ([sim-render-split.md](../rewrites/sim-bridge/sim-render-split.md), "4. The flare visibility byte").
+- Between frames the flare state is in the render-private store and the region holds the simulation's bytes ([sim-render-split.md](../engine/sim-bridge/sim-render-split.md), "4. The flare visibility byte").
 - The bitmaps at `0x5233f0` stay the one record of which slots hold a test. `State::scrub` clears the bits of Rust's slots in a set, so a guest body is never asked for a test it did not end.
 - The query's walker call and every reader call are Rust's; neither guest body runs for them. A call Rust cannot make, or a walker call that is not the query's, is `unimplemented!("flare query: <cause>")`.
 - Counters in `render.scene`: `scene_dropped_flare_{query,read}_<cause>` (a placed pass that did not count, or `read_device`: a device read refused for a slot the guest ended).
@@ -108,7 +108,7 @@ Tests: `scene-extract` `a_flare_fades_from_its_query_result` and `a_quad_is_the_
 
 ### The glow in Rust
 
-The draw pass's late glows are Rust (`render_bridge::native_flare_draw`). The draw pass `0x2df00` is the post's last call (`0x13b7e`, after the colour glow `0x214f0` and the screen effects `0x2d140`), so the glows are the view's last draws, in slot 13, before the overlay. The pass is Rust (`render_bridge::flare_setup`, [render-loop.md](../rewrites/engine/render-loop.md), "Flares' setup"): its states, its walk (`render_bridge::flare_pass`: the reflections of the view's visible lenses as billboards, the late list), then each late-list entry's glow through `native_flare_draw::late_glow`. The glow's hook is marked `replaces_guest`.
+The draw pass's late glows are Rust (`render_bridge::native_flare_draw`). The draw pass `0x2df00` is the post's last call (`0x13b7e`, after the colour glow `0x214f0` and the screen effects `0x2d140`), so the glows are the view's last draws, in slot 13, before the overlay. The pass is Rust (`render_bridge::flare_setup`, [render-loop.md](../engine/engine/render-loop.md), "Flares' setup"): its states, its walk (`render_bridge::flare_pass`: the reflections of the view's visible lenses as billboards, the late list), then each late-list entry's glow through `native_flare_draw::late_glow`. The glow's hook is marked `replaces_guest`.
 
 ```mermaid
 flowchart LR

@@ -481,23 +481,21 @@ pub fn resolve(disc: &Path, name: &str, difficulty: Difficulty) -> Result<Reques
 enum Choice<'a> {
     /// A map of the disc.
     Disc(&'a DiscLevel),
-    /// A level of the store; `pin` when a Halo 2 map holds its file name,
-    /// so the VFS serves the store's level under it
-    /// (`vfs::level_map::pin_level`).
-    Store { level: crate::sandbox::StoreLevel, pin: bool },
+    /// A level of the store.
+    Store(crate::sandbox::StoreLevel),
     /// Not a disc map or a qualified store level: the installed campaigns,
     /// the store and the tags are tried, and this is the error if none has it.
     Elsewhere(anyhow::Error),
 }
 
-/// The store level `n` names (its stem or its map's name) among `levels`.
+/// The store level `n` names among `levels`: its stem, its map's name
+/// (`halo3_zanzibar`, `halo1_a30`) or its scenario's basename.
 fn find_store<'a>(levels: &'a [crate::sandbox::StoreLevel], n: &str) -> Option<&'a crate::sandbox::StoreLevel> {
-    levels.iter().find(|l| l.stem.eq_ignore_ascii_case(n) || l.map().eq_ignore_ascii_case(n))
-}
-
-/// Whether a map of the disc has the file name of the store level.
-fn shares_a_disc_name(disc: &[DiscLevel], level: &crate::sandbox::StoreLevel) -> bool {
-    disc.iter().any(|d| d.name.eq_ignore_ascii_case(level.map()) || d.name.eq_ignore_ascii_case(&level.stem))
+    levels.iter().find(|l| {
+        l.stem.eq_ignore_ascii_case(n)
+            || l.map().eq_ignore_ascii_case(n)
+            || l.scenario.rsplit('\\').next().is_some_and(|b| b.eq_ignore_ascii_case(n))
+    })
 }
 
 /// Chooses between the disc's maps and the store's levels for `name`: a name
@@ -506,7 +504,7 @@ fn shares_a_disc_name(disc: &[DiscLevel], level: &crate::sandbox::StoreLevel) ->
 /// game) is that source's; a bare name that both the disc and the store hold is
 /// an error naming both qualified choices.
 fn choose<'a>(disc: &'a [DiscLevel], data_root: Option<&Path>, name: &str) -> Result<Choice<'a>> {
-    use h1store::key::Game;
+    use h1_store::key::Game;
     let n = name.trim().trim_end_matches(".map");
     let qualified = n.split_once(['/', '\\']).filter(|(source, bare)| {
         !bare.is_empty()
@@ -530,8 +528,7 @@ fn choose<'a>(disc: &'a [DiscLevel], data_root: Option<&Path>, name: &str) -> Re
                 if stems.is_empty() { "no levels".to_owned() } else { stems.join(", ") }
             );
         };
-        let pin = shares_a_disc_name(disc, level);
-        return Ok(Choice::Store { level: level.clone(), pin });
+        return Ok(Choice::Store(level.clone()));
     }
     let on_disc = pick(disc, n);
     let in_store = data_root.map(crate::sandbox::store_levels);
@@ -558,7 +555,7 @@ fn store_level_request(level: &crate::sandbox::StoreLevel, difficulty: Difficult
     }
     Some(Request {
         name: level.map().to_owned(),
-        scenario: level.scenario.clone(),
+        scenario: level.open_scenario(),
         campaign: u32::MAX,
         map: u32::MAX,
         difficulty,
@@ -574,27 +571,17 @@ fn store_level_request(level: &crate::sandbox::StoreLevel, difficulty: Difficult
 ///
 /// `halo2/<name>` is the disc's map and `<game>/<name>` (`halo1/beavercreek`)
 /// the store's level of that game's folder. A bare name both hold is an
-/// error that names both ([`choose`]). A store level whose file name a
-/// disc map holds is pinned to the VFS, which would otherwise serve the
-/// retail map under that name; every other resolve drops the pin.
+/// error that names both ([`choose`]). A store level's map name has its
+/// game in it (`halo1_beavercreek`, [`crate::sandbox::StoreLevel::map`]), so
+/// the VFS never serves a Halo 2 map for it.
 pub fn resolve_in(disc: &Path, data_root: Option<&Path>, name: &str, difficulty: Difficulty) -> Result<Request> {
     let levels = disc_levels(disc)?;
-    vfs::level_map::clear_pins();
     let level = match choose(&levels, data_root, name)? {
         Choice::Disc(l) => l,
-        Choice::Store { level, pin } => {
+        Choice::Store(level) => {
             let Some(r) = store_level_request(&level, difficulty) else {
                 bail!("{}: scenario path {:?} is longer than the game options hold", level.stem, level.scenario);
             };
-            if pin {
-                let qualified = format!("{}/{}", level.folder, level.stem);
-                logging::info!(
-                    target: "level_boot",
-                    "{qualified}: maps\\{}.map is served from the store's level, not Halo 2's map of that name",
-                    r.name
-                );
-                vfs::level_map::pin_level(&r.name, &qualified);
-            }
             return Ok(r);
         }
         Choice::Elsewhere(e) => {
@@ -635,19 +622,26 @@ pub fn resolve_in(disc: &Path, data_root: Option<&Path>, name: &str, difficulty:
     })
 }
 
-/// A level of an installed campaign, called by its map name (`a30`) or
-/// scenario path: the start record's campaign id, map id and scenario path
-/// as [`crate::campaigns`] builds them, so the game opens
-/// `d:\maps\<map>.map`, which the VFS's level backend builds from the
-/// store for Halo 1 levels (`vfs::level_map`).
+/// A level of an installed campaign, called by its manifest's map name
+/// (`a30`), the name its file has (`halo1_a30`) or its scenario path: the
+/// start record's campaign id, map id and scenario path as
+/// [`crate::campaigns`] builds them, so the game opens
+/// `d:\maps\<basename of the scenario>.map` (`halo1_a30.map` for a Halo 1
+/// level), which the VFS's level backend builds from the store
+/// (`vfs::level_map`). The request's name is that file's.
 pub fn campaign_request(built: &[cl::Built], name: &str, difficulty: Difficulty) -> Option<Request> {
     let n = name.trim().trim_end_matches(".map");
+    let file = |l: &cl::BuiltLevel| short(&l.scenario).to_owned();
     built.iter().find_map(|b| {
         b.levels
             .iter()
-            .find(|l| l.map.eq_ignore_ascii_case(n) || l.scenario.eq_ignore_ascii_case(n))
+            .find(|l| {
+                l.map.eq_ignore_ascii_case(n)
+                    || l.scenario.eq_ignore_ascii_case(n)
+                    || file(l).eq_ignore_ascii_case(n)
+            })
             .map(|l| Request {
-                name: l.map.clone(),
+                name: file(l),
                 scenario: l.scenario.clone(),
                 campaign: b.campaign_id,
                 map: l.map_id,
@@ -665,14 +659,14 @@ pub fn campaign_request(built: &[cl::Built], name: &str, difficulty: Difficulty)
 fn installed_request(data_root: &Path, disc: &Path, name: &str, difficulty: Difficulty) -> Option<Request> {
     let (names, campaigns, maps) = crate::campaigns::read_disc(disc).ok()?;
     let (ms, _) = crate::campaigns::installed(data_root, &|m| names.iter().any(|n| n == m));
-    let built = cl::build(&ms, &campaigns, &maps).ok()?;
+    let built = crate::campaigns::build_installed(data_root, &ms, &campaigns, &maps).ok()?;
     campaign_request(&built, name, difficulty)
 }
 
 /// A level of the store (`<data>/tags/halo1/levels/<stem>.toml`), called
-/// by its stem or its map's name: the game opens `d:\maps\<map>.map` (the
-/// scenario's basename), which the VFS's level backend builds for the
-/// sandbox in force (docs/tools/h1/asset-store.md, "Build on load"). The
+/// by its stem, its map's name or its scenario's basename: the game opens
+/// `d:\maps\<map>.map` (`halo1_<stem>`, campaign or multiplayer), which the
+/// VFS's level backend builds for the sandbox in force (docs/games/h1/asset-store.md, "Build on load"). The
 /// campaign and map ids are the options' default, `u32::MAX`.
 pub fn store_request(data_root: &Path, name: &str, difficulty: Difficulty) -> Option<Request> {
     let n = name.trim().trim_end_matches(".map");
@@ -1801,11 +1795,16 @@ mod tests {
         crate::new_maps::tests::store_level(&dir, "a30", "campaign", r"levels\a30\a30");
         let get = |name| store_request(&dir, name, Difficulty::Heroic);
         let island = get("island_ce").expect("by stem");
-        assert_eq!(get("ISLAND.map"), Some(island.clone()), "by its map's name");
-        assert_eq!((island.name.as_str(), island.scenario.as_str()), ("island", r"levels\ce\island"));
+        assert_eq!(get("ISLAND.map"), Some(island.clone()), "by its scenario's basename");
+        assert_eq!((island.name.as_str(), island.scenario.as_str()), ("halo1_island_ce", r"levels\ce\island"));
+        assert_eq!(get("halo1_island_ce"), Some(island.clone()), "by its map name");
         assert_eq!((island.kind, island.campaign, island.map), (Kind::Multiplayer, u32::MAX, u32::MAX));
         let a30 = get("a30").unwrap();
         assert_eq!((a30.kind, a30.difficulty), (Kind::Campaign, Difficulty::Heroic));
+        // A campaign level's map name has its game in it, as a multiplayer
+        // level's does; the game is asked for that file.
+        assert_eq!((a30.name.as_str(), a30.scenario.as_str()), ("halo1_a30", r"levels\a30\halo1_a30"));
+        assert_eq!(get("halo1_a30"), Some(a30.clone()), "by its map name");
         assert_eq!(get("b30"), None);
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -1827,16 +1826,20 @@ mod tests {
         assert!(matches!(choose(&l, root, "ascension").unwrap(), Choice::Disc(d) if d.name == "ascension"));
         assert!(matches!(choose(&l, root, "bloodgulch").unwrap(), Choice::Elsewhere(_)));
         assert!(matches!(choose(&l, None, "lockout").unwrap(), Choice::Disc(_)));
-        // Qualified: the disc's, or the store's with the pin the collision needs.
+        // Qualified: the disc's, or the store's.
         assert!(matches!(choose(&l, root, "halo2/lockout").unwrap(), Choice::Disc(d) if d.name == "lockout"));
         match choose(&l, root, r"halo1\Lockout.map").unwrap() {
-            Choice::Store { level, pin } => assert_eq!((level.stem.as_str(), level.folder, pin), ("lockout", "halo1", true)),
+            Choice::Store(level) => assert_eq!(
+                (level.stem.as_str(), level.folder, level.map()),
+                ("lockout", "halo1", "halo1_lockout"),
+                "its map name is not Halo 2's"
+            ),
             other => panic!("{other:?}"),
         }
-        match choose(&l, root, "halo1/bloodgulch").unwrap() {
-            Choice::Store { pin, .. } => assert!(!pin, "no disc map has that name"),
-            other => panic!("{other:?}"),
-        }
+        // By its map name no disc map holds: the store's, with no qualifier.
+        assert!(matches!(choose(&l, root, "halo1_lockout").unwrap(), Choice::Elsewhere(_)));
+        let r = store_request(&dir, "halo1_lockout", Difficulty::default()).unwrap();
+        assert_eq!(r.name, "halo1_lockout");
         // A name the source lacks lists what it has.
         let e = choose(&l, root, "halo1/nope").unwrap_err().to_string();
         assert!(e.contains("bloodgulch, lockout"), "{e}");

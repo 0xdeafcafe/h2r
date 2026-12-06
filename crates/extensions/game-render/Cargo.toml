@@ -16,13 +16,13 @@ rules = { workspace = true, optional = true }
 guest-layout = { path = "../../hooking/guest-layout" }
 # The native renderer's and the native simulation's guest halves
 # (docs/dev/crate-structure.md, S3).
-render-bridge = { path = "../../rewrites/render-bridge", default-features = false }
-sim-bridge = { path = "../../rewrites/sim-bridge" }
+render-bridge = { path = "../../engine/render-bridge", default-features = false }
+sim-bridge = { path = "../../engine/sim-bridge" }
 film = { path = "../../live/film" }
 # Our settings (setting_defs, the ui model).
 settings = { path = "../../formats/settings" }
 hooks = { path = "../../hooking/hooks", default-features = false }
-engine = { path = "../../rewrites/engine", features = ["runtime-glue"] }
+engine = { path = "../../engine/engine", features = ["runtime-glue"] }
 font = { path = "../../formats/font" }
 # Our added game variant choices (variant_options, docs/extensions/game/game-options.md).
 variants = { path = "../../formats/variants" }
@@ -34,15 +34,15 @@ png = { workspace = true }
 wgpu = { version = "30", optional = true }
 # New maps' list previews from mainmenu.map's level pictures (new_maps).
 assets = { path = "../../platform/assets" }
-native-render = { path = "../../rewrites/native-render", optional = true }
+native-render = { path = "../../engine/native-render", optional = true }
 # The starter materials' tag paths (content/blockout/materials.yaml), for the live instances' base maps (instance_draw.rs).
 blockout-build = { path = "../../tools/blockout-build" }
-# The frame step's scene (docs/rewrites/frame-scene/frame-scene.md); pure, no GPU.
-frame-scene = { path = "../../rewrites/frame-scene" }
+# The frame step's scene (docs/engine/frame-scene/frame-scene.md); pure, no GPU.
+frame-scene = { path = "../../engine/frame-scene" }
 # Widget rectangles as the UI draw reads them (the pointer's hit test, pointer_tap.rs).
-scene-extract = { path = "../../rewrites/scene-extract" }
+scene-extract = { path = "../../engine/scene-extract" }
 # The HUD walk the overlay stage draws the HUD from (hud_overlay.rs,
-# docs/rewrites/native-render/post/native-post-hud.md "The HUD on the overlay").
+# docs/engine/native-render/post/native-post-hud.md "The HUD on the overlay").
 hud-edit = { path = "../../tools/hud-edit", optional = true }
 shaders = { path = "../../formats/shaders", optional = true }
 bink-hle = { path = "../../platform/bink-hle", default-features = false }

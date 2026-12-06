@@ -1,4 +1,4 @@
-# The rocket_launcher's grip, measured in the first-person rig (crates/rewrites/native-render/src/hand_pose/defaults.rs).
+# The rocket_launcher's grip, measured in the first-person rig (crates/engine/native-render/src/hand_pose/defaults.rs).
 # Root-local, world units: the stock centimetres (32, -5, -9) and muzzle (86, -4, 11) divided by 304.8.
 format: 1
 weapon: objects\weapons\support_high\rocket_launcher\rocket_launcher

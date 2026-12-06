@@ -7,6 +7,7 @@ name: Halo 1
 prefix: 'halo1\'
 health: halo1
 hud: halo1
+movement: halo1             # Halo 1 bipeds and vehicles move by Halo 1's step (docs/games/h1/physics.md, "Which objects")
 player:
   multiplayer: { group: bipd, path: 'halo1\characters\cyborg_mp\cyborg_mp' }
   campaign:    { group: bipd, path: 'halo1\characters\cyborg\cyborg' }
@@ -17,7 +18,7 @@ player:
   # no player Elite, so the unit is Halo 2's own `elite_mp`: its graph
   # holds every Halo 1 multiplayer weapon's class and type and every seat
   # of Halo 1's multiplayer vehicles, and it takes the profile's colours
-  # and emblem as in Halo 2 (docs/tools/h1/multiplayer/multiplayer-sandbox.md,
+  # and emblem as in Halo 2 (docs/games/h1/multiplayer/multiplayer-sandbox.md,
   # "The Elite"). The arms are Elite arms skinned to Halo 1's first-person
   # node names, so Halo 1's weapon graphs drive them. Without either tag in
   # the store the Elite is dropped by name and element 3 is the cyborg.
@@ -34,7 +35,7 @@ player:
     campaign:    { group: hudg, path: 'halo1\ui\hud\cyborg' }
 # Halo 1's globals as the import stores them: water sounds, grenade rows,
 # the multiplayer announcer and falling damage
-# (docs/tools/h1/assets/global-sounds.md).
+# (docs/games/h1/assets/global-sounds.md).
 globals: { group: matg, path: 'halo1\globals\globals' }
 roles:
   weapon.rifle.automatic:  { group: weap, path: 'halo1\weapons\assault rifle\assault rifle' }
@@ -70,6 +71,8 @@ roles:
   equipment.instant.cover:   none
   equipment.grav.lift:       none
   equipment.flare:           none
+  equipment.jammer:          none
+  equipment.regenerator:     none
   # Halo 3's Elephant, a mobile base: nothing like it here.
   vehicle.elephant:          none
 characters:
@@ -104,6 +107,7 @@ aliases:
   vehicle.warthog.troop:     vehicle.warthog
   vehicle.turret.machinegun: vehicle.turret.shade
   vehicle.turret.plasma:     vehicle.turret.shade
+  vehicle.turret.defender:   vehicle.turret.shade
   vehicle.prowler:           vehicle.ghost
   vehicle.chopper:           vehicle.ghost
   vehicle.hornet:            vehicle.banshee

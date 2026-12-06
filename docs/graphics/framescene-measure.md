@@ -1,6 +1,6 @@
 # FrameScene measurements: how to run the A/B, the counters and the parity gates
 
-Status: Guide. Section 12 of [framescene.md](../rewrites/frame-scene/frame-scene.md): the commands that measure a slice. No measured row is recorded here; numbers go in `notes/` with the commit that produced them.
+Status: Guide. Section 12 of [framescene.md](../engine/frame-scene/frame-scene.md): the commands that measure a slice. No measured row is recorded here; numbers go in `notes/` with the commit that produced them.
 Switch: the `H2_FEATURES` arms below (`impl.render.native`, `frame-scene.sink`, `frame-scene.census`) are listed in [switches.md](../runtime/switches.md).
 
 | Check | Where | Section |

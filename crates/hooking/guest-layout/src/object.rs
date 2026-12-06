@@ -16,7 +16,7 @@ crate::layout! {
         /// Datum salt; zero when the slot is free.
         SALT salt @ 0x0: u16,
         /// Header flags ([`header`]): the walks select objects by them
-        /// (docs/rewrites/sim-objects/sim-rewrite-objects.md section 2).
+        /// (docs/engine/sim-objects/sim-rewrite-objects.md section 2).
         FLAGS flags @ 0x2: u8,
         /// The concrete type ([`ObjectType`]).
         KIND kind @ 0x3: u8,
@@ -69,7 +69,7 @@ crate::layout! {
         /// placement data's `+0x10` (`0x000b7c87`).
         PLACEMENT_INDEX placement_index @ 0x1a: i16,
         /// Where the object is in the structure BSP: the 8-byte location
-        /// record (leaf, cluster, BSP index; docs/rewrites/sim-collision/collision-queries.md
+        /// record (leaf, cluster, BSP index; docs/engine/sim-collision/collision-queries.md
         /// entry B). The early-mover wake `0x00109580` queries the
         /// partition with it.
         LOCATION location @ 0x28: [u8; 8],
@@ -104,7 +104,7 @@ crate::layout! {
         /// low byte (`0x0015ac15`), `object_new` sets `0xff` (`0x000b7db1`).
         /// Retail read it as an `i8` (`0x0015ae00`, `0x000b85cd`); this
         /// engine reads it unsigned, so entries 128 to 254 have objects
-        /// (docs/rewrites/engine/netgame-equipment.md).
+        /// (docs/engine/engine/netgame-equipment.md).
         NETGAME_EQUIPMENT netgame_equipment @ 0xaf: u8,
         /// Ticks the object stays awake with nothing to do: the pre-update
         /// `0x000bc470` decrements it and keeps the object awake while it
@@ -144,7 +144,7 @@ crate::layout! {
         NODES_SIZE nodes_size @ 0x114: u16,
         /// The node matrices' offset from the body (signed; world space).
         NODES_OFFSET nodes_offset @ 0x116: i16,
-        /// Region block reserved by object_new (docs/rewrites/native-render/objects/native-objects.md).
+        /// Region block reserved by object_new (docs/engine/native-render/objects/native-objects.md).
         REGIONS_SIZE regions_size @ 0x118: u16,
         /// Its first byte per region selects the live permutation, as the
         /// marker lookup reads at 0x1d8faf (h1_hud_text/weapon/origin.rs).
@@ -163,8 +163,8 @@ pub const IN_PARTITION: u32 = 1 << 8;
 
 /// Bits of [`ObjectHeader::FLAGS`]. Confirmed from the walks
 /// `0x000b6f10`, `0x000b7060`, `0x000b7150` and the per-object updates
-/// `0x000bc470`, `0x000bc820` (docs/rewrites/sim-objects/sim-rewrite-objects.md
-/// section 2; docs/rewrites/sim-objects/object-update.md).
+/// `0x000bc470`, `0x000bc820` (docs/engine/sim-objects/sim-rewrite-objects.md
+/// section 2; docs/engine/sim-objects/object-update.md).
 pub mod header {
     /// Live and simulated: every walk requires it.
     pub const ACTIVE: u8 = 0x01;
@@ -213,7 +213,7 @@ pub const NETGAME_EQUIPMENT_NONE: u8 = 0xff;
 
 /// The netgame equipment entry an [`Object::NETGAME_EQUIPMENT`] byte names,
 /// `None` for [`NETGAME_EQUIPMENT_NONE`]. Unsigned: entries 128 to 254 are
-/// entries, not none (docs/rewrites/engine/netgame-equipment.md).
+/// entries, not none (docs/engine/engine/netgame-equipment.md).
 pub const fn netgame_entry(byte: u8) -> Option<u8> {
     if byte == NETGAME_EQUIPMENT_NONE { None } else { Some(byte) }
 }

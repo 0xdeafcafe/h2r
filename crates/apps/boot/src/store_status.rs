@@ -15,7 +15,7 @@ pub use content::store::tags_root as root;
 pub const FIRST_MAPS: [&str; 3] = ["shared", "single_player_shared", "mainmenu"];
 
 /// The store's levels as the VFS's level backend serves them
-/// (docs/tools/h1/asset-store.md, "Build on load"): built for the sandbox
+/// (docs/games/h1/asset-store.md, "Build on load"): built for the sandbox
 /// in force under the set's sandboxes (`packages`' `sandbox` items), with
 /// each served image's entry recorded for the health model and the HUD
 /// (`game::sandbox::record`). `None` when the data root has no store
@@ -50,6 +50,7 @@ pub fn level_serve(
             halo1_health: e.health == "halo1",
             halo1_hud: e.hud == "halo1",
             halo3_hud: e.hud == "halo3",
+            movement: e.movement.clone(),
             formats: e.format_table().unwrap_or_else(|why| {
                 // Never quietly Halo 2's: a tag the table cannot name
                 // keeps its format out of the native simulation, said here.

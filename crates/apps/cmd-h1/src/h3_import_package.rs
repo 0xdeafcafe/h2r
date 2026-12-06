@@ -119,7 +119,7 @@ impl Converter for Halo3 {
     fn kept(&self, _: &ConvertSpec) -> bool {
         let root = content::store::tags_root(&self.data);
         root.join("halo3").join("sources.txt").is_file()
-            && h1store::Store::open_game(h1store::key::Game::Halo3, &root)
+            && h1_store::Store::open_game(h1_store::key::Game::Halo3, &root)
                 .is_ok_and(|s| !s.sources().is_empty())
     }
 

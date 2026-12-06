@@ -6,7 +6,7 @@ retail, and emits a `map::build` block tree.
 
 ## Where it sits
 
-Domain `formats`; it depends on `map` and `tags`. `h1campaign` and `bots`
+Domain `formats`; it depends on `map` and `tags`. `h1-campaign` and `bots`
 use it.
 
 ## Layout

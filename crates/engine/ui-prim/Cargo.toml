@@ -1,0 +1,20 @@
+[package]
+name = "ui-prim"
+description = "UI primitives: a package's widget doc of base ops and data points, the one layout function, its lowering to overlay items and the native screen stack they draw through (docs/engine/ui-prim/ui-primitives.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["rewrites/ui-prim/ui-primitives.md"]
+status = "in progress"
+
+[dependencies]
+# The overlay items a primitive lowers to (docs/engine/native-render/ui/native-menus-overlay.md).
+frame-scene = { path = "../../engine/frame-scene" }
+# A primitive is package YAML.
+serde_yaml_ng.workspace = true
+
+[lints]
+workspace = true

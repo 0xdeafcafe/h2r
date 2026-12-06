@@ -40,7 +40,8 @@ pub struct Report {
     pub skipped: Vec<String>,
     pub notices: Vec<String>,
     /// The store's multiplayer levels in the list: the path 1.0 opens on
-    /// the data partition and the level's stem, built for the sandbox in
+    /// the data partition and the level's game and stem (`halo3/zanzibar`,
+    /// `crate::sandbox::StoreLevel::qualified`), built for the sandbox in
     /// force when opened (`crate::sandbox::level_paths`).
     pub levels: Vec<(String, String)>,
 }
@@ -185,37 +186,47 @@ fn alias(id: u32, package: MapId) -> String {
     format!("m-{id:08x}-{}", &package.to_string()[..20])
 }
 
-/// A store level's picture in its folder, as `workspace::card::destinations`
-/// writes it.
-const STORE_CARD: &str = "preview.png";
-
 /// The store's multiplayer levels as packages the map list can show: one
-/// a level, its map named by its scenario (docs/tools/h1/asset-store.md,
-/// "Build on load"). The VFS's level backend serves each from the image
-/// built for the sandbox in force. Each with its stem and whether the
-/// level is the community's (imported from a community Custom Edition
-/// map: `h1store::SourceKind::official`), which the map select lists under
-/// Custom Maps.
-fn store_packages(data_root: &Path) -> Vec<(Package, String, bool)> {
+/// a level, its map named by its game and stem (`halo3_zanzibar`,
+/// [`crate::sandbox::StoreLevel::map`]; docs/games/h1/asset-store.md, "Map
+/// names"). The VFS's level backend serves each from the image built for
+/// the sandbox in force. Each with its level, whose game is the map
+/// select's category for it and whose `community` flag lists it under
+/// Custom Maps (imported from a community Custom Edition map:
+/// `h1_store::SourceKind::official`).
+///
+/// The list shows what the level's entry says of it
+/// (`h1_store::LevelInfo`: name, description by language), else the stem; its
+/// picture is the level's `preview.png` or `preview.jpg`
+/// (`h1_store::preview_path`).
+fn store_packages(data_root: &Path) -> Vec<(Package, crate::sandbox::StoreLevel)> {
     crate::sandbox::store_levels(data_root)
         .into_iter()
         .filter(|l| l.kind == crate::level_boot::Kind::Multiplayer)
         .map(|l| {
             let mut manifest = content::Manifest::retail(
                 l.map(),
-                content::Sha256::of(format!("store level {}", l.stem).as_bytes()),
+                content::Sha256::of(format!("store level {}", l.qualified()).as_bytes()),
             );
             manifest.base.derived = true;
-            let dir = content::store::tags_root(data_root)
-                .join(l.folder)
-                .join("levels")
-                .join(&l.stem);
-            // The level's rendered card (`h2 h1 cards`, docs/tools/h1/level-cards.md).
-            if dir.join(STORE_CARD).is_file() {
-                manifest.package.image = Some(STORE_CARD.to_owned());
+            let game_dir = content::store::tags_root(data_root).join(l.folder);
+            let dir = h1_store::level_dir(&game_dir, &l.stem);
+            manifest.package.name = l.info.names.get("en").cloned().unwrap_or_else(|| l.stem.clone());
+            manifest.package.description = l.info.descriptions.get("en").cloned();
+            if !l.info.names.is_empty() || !l.info.descriptions.is_empty() {
+                manifest.list = Some(content::manifest::ListInfo {
+                    name: l.info.names.clone(),
+                    description: l.info.descriptions.clone(),
+                    ..Default::default()
+                });
+            }
+            // The level's picture: its card (`h2 h1 cards`,
+            // docs/games/h1/level-cards.md) or the one its game keeps.
+            if let Some(picture) = h1_store::preview_path(&game_dir, &l.stem) {
+                manifest.package.image = picture.file_name().and_then(|n| n.to_str()).map(str::to_owned);
             }
             let id = manifest.map_id();
-            (Package { dir, manifest, id, list_key: id }, l.stem, l.community)
+            (Package { dir, manifest, id, list_key: id }, l)
         })
         .collect()
 }
@@ -233,9 +244,7 @@ pub fn install(data_root: &Path, disc: &mut dyn Disc) -> Result<Report> {
         }
         let stored = store_packages(data_root);
         let mut packages: Vec<_> = library.packages().iter().map(|p| (p, None)).collect();
-        packages.extend(stored.iter().map(|(p, stem, _)| (p, Some(stem))));
-        let community: BTreeSet<&str> =
-            stored.iter().filter(|s| s.2).map(|s| s.1.as_str()).collect();
+        packages.extend(stored.iter().map(|(p, l)| (p, Some(l))));
         if !packages.is_empty() {
             let slots = disc.slots().context("reading mainmenu.map's map list")?;
             let bases: Vec<_> = slots
@@ -376,14 +385,21 @@ pub fn install(data_root: &Path, disc: &mut dyn Disc) -> Result<Report> {
                     .or_else(|| first_slot.map(|(b, _)| b));
                 let mut entry = Entry::for_manifest(&p.manifest, id, base_entry, preview);
                 entry.scenario = format!("scenarios\\multi\\{map}\\{map}");
-                let from_community = stored.is_some_and(|s| community.contains(s.as_str()));
+                // A store level's own game types: the teams its converted
+                // scenario has the markers and spawns for
+                // (`h1_store::LevelInfo::teams`), not the list's first slot's.
+                if let Some(teams) = stored.and_then(|l| <[u8; 16]>::try_from(l.info.teams.as_slice()).ok()) {
+                    entry.teams = teams;
+                    entry.flags = map_list::DEFAULT_FLAGS;
+                }
+                let from_community = stored.is_some_and(|l| l.community);
                 match install_one(&cfg, p, map, &entry, template.as_deref(), from_community) {
                     Ok(offer) => {
                         keep.insert(offer);
                         let path = content_path(offer, map);
                         report.installed.push((map.to_owned(), offer, id));
-                        if let Some(stem) = stored {
-                            report.levels.push((path, stem.clone()));
+                        if let Some(level) = stored {
+                            report.levels.push((path, level.qualified()));
                         } else {
                             report.mounts.push((
                                 path,

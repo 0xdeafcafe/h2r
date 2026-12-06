@@ -1,5 +1,5 @@
 //! `probe.*`: tick-boundary behaviour measurements (docs/extensions/agent/agent-api.md,
-//! "probe"; docs/extensions/h1-runtime/parity.md).
+//! "probe"; docs/games/h1-runtime/parity.md).
 //! Wire types only. Game methods: `session.methods` lists them where the
 //! game registered them (`game::agent_methods`).
 
@@ -23,7 +23,11 @@ pub mod method {
     /// (no params).
     pub const ROUND: &str = "probe.round";
 
-    pub const ALL: &[&str] = &[WEAPON, ANIMATION, HIT, ROUND];
+    /// Drive a player's biped with a scripted pad and capture its
+    /// trajectory and ground state per tick ([`super::Move`]).
+    pub const MOVE: &str = "probe.move";
+
+    pub const ALL: &[&str] = &[WEAPON, ANIMATION, HIT, ROUND, MOVE];
 }
 
 /// `probe.weapon`'s params.
@@ -37,6 +41,21 @@ pub struct Weapon {
     /// Ticks to capture, 1 to 290.
     pub ticks: u64,
     /// The pad script, in whole ticks, no longer than `ticks`.
+    pub steps: Vec<crate::PadStep>,
+}
+
+/// `probe.move`'s params.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Move {
+    /// The player's index; the player needs a local controller and a
+    /// biped.
+    pub player: u32,
+    /// Ticks to capture, 1 to 290.
+    pub ticks: u64,
+    /// The pad script (left stick for movement, `a` for a jump, `b` for
+    /// a crouch under the default layout), in whole ticks, no longer than
+    /// `ticks`. Ticks past the script's end read a neutral pad.
     pub steps: Vec<crate::PadStep>,
 }
 
@@ -72,4 +91,31 @@ pub struct Animation {
     /// Use the overlay lookup rather than the base one.
     #[serde(default)]
     pub overlay: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn move_params_round_trip() {
+        let v = json!({"player":0,"ticks":90,"steps":[{"left":[0.0,1.0],"ticks":60},{"buttons":["a"],"ticks":1}]});
+        let p: Move = serde_json::from_value(v).unwrap();
+        assert_eq!((p.player, p.ticks, p.steps.len()), (0, 90, 2));
+        assert_eq!(p.steps[0].left, [0.0, 1.0]);
+        assert_eq!(p.steps[1].buttons, ["a"]);
+    }
+
+    #[test]
+    fn move_params_reject_unknown_fields_and_missing_ones() {
+        assert!(serde_json::from_value::<Move>(json!({"player":0,"ticks":1,"steps":[],"x":1})).is_err());
+        assert!(serde_json::from_value::<Move>(json!({"player":0,"steps":[]})).is_err());
+    }
+
+    #[test]
+    fn move_is_listed_once() {
+        assert_eq!(method::MOVE, "probe.move");
+        assert_eq!(method::ALL.iter().filter(|m| **m == method::MOVE).count(), 1);
+    }
 }

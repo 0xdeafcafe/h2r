@@ -28,7 +28,11 @@ pub fn republish(m: &dyn GuestMemory) {
 /// (`sim_tags::formats`): its image's, when it is served from a built image
 /// (`crate::sandbox::loaded`); else empty, every tag Halo 2's.
 fn install_formats(name: &str) {
-    let table = crate::sandbox::loaded(name).map(|b| b.formats).unwrap_or_default();
+    let built = crate::sandbox::loaded(name);
+    // The match's movement model: its sandbox's (docs/games/h1/physics.md,
+    // "Which objects"); Halo 2's for a disc map.
+    sim_bridge::tag_store::start_movement(built.as_ref().map_or("", |b| b.movement.as_str()));
+    let table = built.map(|b| b.formats).unwrap_or_default();
     if !table.is_empty() {
         logging::info!(target: "sandbox", "{name}: {} tag(s) in Halo 1's or Halo 3's format", table.len());
     }
@@ -187,6 +191,7 @@ mod tests {
                 halo1_health: false,
                 halo1_hud: false,
                 halo3_hud: true,
+                movement: String::new(),
                 formats: table,
             }),
         );

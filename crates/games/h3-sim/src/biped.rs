@@ -1,0 +1,183 @@
+//! The Halo 3 biped step (docs/games/h3/bipeds.md, "How it works").
+//!
+//! The ground mode ([`crate::ground`]) and the airborne mode with its
+//! landing ([`crate::air`]) are ported; the dead mode's velocity is the
+//! physics model's, so a dead biped is unported. A ground biped whose host
+//! runs a move ([`step_contacts`]) takes its ground from the contacts
+//! ([`crate::contact`]) and runs the ground mode's transitions: the jump
+//! and the leaving of the ground. The `biped_stun` count runs down each
+//! tick and damps the ground change ([`crate::stun`]).
+
+use sim_objects::steps::{Contacts, Motion};
+use sim_tags::generated::Bipd;
+
+use crate::air::{self, AirNumbers, JumpHook, JumpInput, JumpPenalty, LeaveGround};
+use crate::contact;
+use crate::ground::{self, Numbers};
+use crate::state::{H3Object, LandingKind, Mode};
+use crate::stun;
+use crate::Step;
+
+/// What the step does not do yet, for the caller's gap.
+pub const UNPORTED: &str = "the Halo 3 biped step is not ported (docs/games/h3/bipeds.md, slices 6 to 10)";
+/// The host has no motion record or `bipd` for the object.
+pub const NO_MOTION: &str = "the host gives the Halo 3 step no motion record or bipd (docs/games/h3/bipeds.md, slice 6)";
+/// The mode is the dead one: its velocity is the physics model's.
+pub const DEAD_VELOCITY: &str = "the Halo 3 dead mode's velocity is the physics model's, not the velocity solve's (docs/games/h3/bipeds.md, slices 7 and 8)";
+/// A ground biped has no ground normal: the move reported no ground
+/// contact and the host holds none from an earlier tick (`Motion::ground_normal`).
+pub const NO_CONTACT: &str = "the Halo 3 ground step has no ground normal: the move found no ground contact and none is kept (docs/games/h3/bipeds.md, slice 8)";
+
+/// The ground mode begins (`0x82382e48`): the motor's landing state is
+/// cleared (the halfword `+0x20` to none, the bytes `+0x22`, `+0x23` to
+/// 0), and the pills touch the ground. The counters it also clears
+/// (`+0x1d`, `+0x25`, and the jump timer `+0x1e`, set to 127) are the
+/// ground mode's: the ground-loss count and the jump timer here, which
+/// [`air::jump_gate`] and [`air::leaves_ground`] read. The airborne tick
+/// count (`+0xb`) is not touched by it.
+pub fn enter_ground(object: &mut H3Object) {
+    object.mode = Mode::Ground;
+    object.grounded = true;
+    object.landing_ticks = 0;
+    object.landing_kind = LandingKind::None;
+    object.since_jump = air::COUNT_MAX;
+    object.no_ground_ticks = 0;
+}
+
+/// The airborne mode begins (`0x82385640`): the pills no longer touch the
+/// ground. The motor's animation state it also sets (`+0x4`, `+0x8`,
+/// `+0xc..+0x18`) is Halo 2's animation here.
+pub fn enter_airborne(object: &mut H3Object) {
+    object.mode = Mode::Airborne;
+    object.grounded = false;
+}
+
+/// One tick of `object` with its motion and `bipd`, the host running no
+/// move for it: the ground mode runs on the ground normal in the motion
+/// and none of its transitions.
+pub fn step_with(object: &mut H3Object, motion: &mut Motion, bipd: &Bipd) -> Step {
+    step_mode(object, motion, bipd, None)
+}
+
+/// One tick of `object` with the contacts of the host's move. A ground
+/// biped's ground is the contact [`contact::ground_contact`] chooses (its
+/// normal replaces the motion's; with none chosen the motion's is kept and
+/// the ground mode counts a tick without ground), and the ground mode's
+/// transitions run: the landing, the jump gate and launch, the leave test.
+pub fn step_contacts(object: &mut H3Object, motion: &mut Motion, bipd: &Bipd, contacts: &Contacts) -> Step {
+    step_mode(object, motion, bipd, Some(contacts))
+}
+
+/// The ground mode's tick, then its transitions in `0x82385508`'s order:
+/// the landing (`0x82385230`), the jump gate (`0x82385110`) and launch
+/// (`0x82384e48`), the leave test (`0x82385420`). The transitions after
+/// the landing run only with contacts: they read the move.
+fn ground_mode(object: &mut H3Object, motion: &mut Motion, bipd: &Bipd, contacts: Option<&Contacts>) -> Step {
+    let n = Numbers::of(bipd);
+    let an = AirNumbers::of(bipd);
+    let mut next = *motion;
+    let mut no_ground = false;
+    if let Some(c) = contacts {
+        match contact::ground_normal(bipd.radius, c) {
+            Some(normal) => next.ground_normal = Some(normal),
+            None => no_ground = true,
+        }
+    }
+    let Some(normal) = next.ground_normal else {
+        return Step::Unported(NO_CONTACT);
+    };
+    if let Err(why) = ground::tick(&n, &mut next, normal) {
+        return Step::Unported(why);
+    }
+    let mut o = *object;
+    if let Some(speed) = motion.landing_speed {
+        if let Some(landing) = air::land(&an, speed, motion.landing_forced) {
+            if let Some(l) = landing.motor {
+                o.landing_kind = landing.kind;
+                o.landing_ticks = u16::from(l.ticks);
+            }
+        }
+    }
+    o.grounded = true;
+    o.crouching = next.crouching;
+    if contacts.is_some() {
+        o.no_ground_ticks = if no_ground { air::count(o.no_ground_ticks) } else { 0 };
+        let launches = air::jump_gate(&mut o.since_jump, next.jump_held, next.jump_cooldown);
+        if launches && o.landing_kind != LandingKind::Hard && next.physics_ground {
+            let ground = next.ground_velocity;
+            next.velocity = air::launch(
+                &an,
+                &JumpInput {
+                    velocity: next.velocity,
+                    up: next.up,
+                    ground_velocity: (ground != [0.0; 3]).then_some(ground),
+                    penalty: next.jump_penalty.map(|penalty| JumpPenalty { stun: next.stun, penalty }),
+                    hook: next.jump_hook.then_some(JumpHook { assist: next.jump_assist }),
+                },
+            );
+            o.since_jump = 0;
+            if next.jump_cooldown.is_some() {
+                next.jump_cooldown = Some(air::ticks_of(air::JUMP_COOLDOWN) as i8);
+            }
+        }
+        let leave = LeaveGround {
+            no_ground_ticks: o.no_ground_ticks as i8,
+            no_ground,
+            fixed_velocity: next.fixed_velocity,
+            physics_ground: next.physics_ground,
+        };
+        if air::leaves_ground(&an, &leave) {
+            enter_airborne(&mut o);
+        }
+    }
+    *object = o;
+    *motion = next;
+    Step::Ran
+}
+
+fn step_mode(object: &mut H3Object, motion: &mut Motion, bipd: &Bipd, contacts: Option<&Contacts>) -> Step {
+    let n = Numbers::of(bipd);
+    // The `biped_stun` count runs down once a tick in the object update
+    // (`0x820e5950`), before the motor builds the movement input, which
+    // damps the ground change by the count's fraction of the stun
+    // duration (`0x8236df68`). The order against the motor update is
+    // **S**: the object update's body does not show the motor call.
+    object.stun_ticks = stun::count_down(object.stun_ticks);
+    if let Some(damping) = stun::damping(object.stun_ticks, bipd.stun_duration) {
+        motion.lateral_damping = Some(damping);
+    }
+    match object.mode {
+        Mode::Ground => ground_mode(object, motion, bipd, contacts),
+        Mode::Airborne => {
+            let mut next = *motion;
+            // The final gravity of the build (`0x8236e254`): the world's
+            // gravity from the host times the biped's scale. The object's
+            // own scale (`+0x6a8`) is not in the host's motion and a
+            // player's is its traits' (`0x820f0748`): neither is read, so
+            // both are the neutral 1 (docs/games/h3/bipeds.md, "The
+            // engine host").
+            if next.gravity.is_none() {
+                if let Some(world) = next.world_gravity {
+                    next.gravity = Some(air::gravity(world, air::gravity_scale(AirNumbers::of(bipd).gravity_scale, 0.0)));
+                }
+            }
+            if let Err(why) = air::tick(&n, &mut next) {
+                return Step::Unported(why);
+            }
+            *motion = next;
+            object.airborne_ticks = air::count(object.airborne_ticks);
+            object.crouching = motion.crouching;
+            if motion.landing_speed.is_some() {
+                enter_ground(object);
+            }
+            Step::Ran
+        }
+        Mode::Dead => Step::Unported(DEAD_VELOCITY),
+    }
+}
+
+/// One tick of `object` when the host gave no motion: unported.
+pub fn step(object: &mut H3Object) -> Step {
+    let _ = object;
+    Step::Unported(UNPORTED)
+}

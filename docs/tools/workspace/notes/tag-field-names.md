@@ -102,8 +102,8 @@ raw words over typed fields (`Record::set` with `Val::Bytes`,
 typed fields"). A word that names no field start is addressed by its
 name and offset (`pitch_range+0x4`) or by its element offset (`@0x38`),
 as the `weap` triggers, `vehi` phantom and `obje` change colours do in
-their loops. Every path in `crates/tools/h1objects`, its tests, the
-`h1campaign` disc test and the studio's chain labels moved with the
+their loops. Every path in `crates/games/h1-objects`, its tests, the
+`h1-campaign` disc test and the studio's chain labels moved with the
 names.
 
 ### Counts
@@ -409,3 +409,27 @@ Where our definitions and a plugin disagree, the difference is listed
 by `tag.names` and by the opt-in test
 `every_plugin_merges_against_our_definitions`; settled differences are
 added below with the evidence that settled them.
+
+## 2026-12-06: the `hlmt` damage information block, `jpt!` and `bipd` flags
+
+Commit: the `hlmt` damage-names commit on this branch. Source: Assembly's
+retail Halo 2 plugins `Halo2/hlmt.xml`, `Halo2/jpt!.xml` and
+`Halo2/bipd.xml` (the `Halo2` fallback folder; `Halo2Xbox` has no `hlmt`,
+`jpt!` or `bipd`), branch `dev`, path `src/Assembly/Plugins/`. The MCC
+tag definition dump was not on the machine, so it was not used. Offsets
+and element sizes in the plugin equal ours at every field; the Xbox
+layout still rules.
+
+| Definition | Named |
+|---|---|
+| `hlmt` `new_damage_info` (`+0x60`) | 71 typed fields across the block and its sub-blocks `damage_sections`, `instant_responses`, `nodes`, `damage_seats`, `damage_constraints`, with the flag and enumeration values; the zero or untyped spans stay `unknown` or `pad` |
+| `jpt!` `+0x14` | `damage_flags` (16 bits), and `shake_duration` (`+0x8c`) |
+| `bipd` `+0x264` | `physics_flags` (7 bits) |
+| `unit` `+0x128` | `stun_motion_threshold` becomes `stunned_movement_threshold` |
+
+`jpt!` `+0x34` and `+0x38` are `stun` and `maximum_stun` in the plugin and in
+the definition, which holds only stun there; the Halo 1 converter's
+`h1_damage_category` and `h1_death_impulse` are in the `jpt!` Halo 1
+extension. To check the layout on retail data:
+`H2_DEFS_GROUPS=hlmt,jpt!,bipd cargo xtask test -p tags -- tag_defs:: --ignored`
+with `H2_DISC` set.

@@ -13,8 +13,8 @@ use std::io::{Read, Seek};
 
 use anyhow::{Context, Result, ensure};
 use bots::los::Walls;
-use h1campaign::ai::h2::{Point, PointSet, ScenarioAi, Zone, layout};
-use h1campaign::scenario::{OBJECT_NAME, OBJECT_NAMES, PALETTE, UNIQUE_ID_HIGH};
+use h1_campaign::ai::h2::{Point, PointSet, ScenarioAi, Zone, layout};
+use h1_campaign::scenario::{OBJECT_NAME, OBJECT_NAMES, PALETTE, UNIQUE_ID_HIGH};
 use map::{Map, TagId, build::{Block, TagSet}, FourCC};
 use pathfind::geom::V3;
 use scenario_edit::scene::metadata_block;
@@ -655,7 +655,7 @@ impl HoverSurvey {
 
     /// Add the ships' waypoints of a campaign map's scenario.
     pub fn add_map<R: Read + Seek>(&mut self, name: &str, map: &mut Map<R>) -> Result<()> {
-        use h1campaign::scenario::{BSP, BSPS};
+        use h1_campaign::scenario::{BSP, BSPS};
         use tags::{collision::Bsp, geometry::TagView};
         let sets = ScenarioAi::read_map(map)
             .map_err(|e| anyhow::anyhow!("{name}: reading the point sets: {e}"))?

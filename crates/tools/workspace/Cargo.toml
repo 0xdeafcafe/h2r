@@ -44,7 +44,7 @@ thiserror.workspace = true
 # The `hud` builder reads a HUD kit YAML (`hud_kit_core::data`).
 hud-kit-core.workspace = true
 # The `primitives` builder reads a UI primitive's YAML (`ui_prim::Primitive`).
-ui-prim = { path = "../../rewrites/ui-prim" }
+ui-prim = { path = "../../engine/ui-prim" }
 # The `rules` and `variant` builders compile a script; `registry` is the
 # built-in scripts of a set.
 rules.workspace = true
@@ -59,10 +59,10 @@ variants = { path = "../../formats/variants" }
 audio = { path = "../../platform/audio", default-features = false }
 # The sound gestalt model and the converter's sound entries, which a
 # `sound` item with a `tag` is written through (`import`).
-h1-assets = { path = "../h1-assets" }
+h1-assets = { path = "../../games/h1-assets" }
 # The build on load reads a Halo 1 level's entry, variants and revision
-# (docs/tools/h1/asset-store.md, "Build on load").
-h1store = { path = "../h1store" }
+# (docs/games/h1/asset-store.md, "Build on load").
+h1-store = { path = "../../games/h1-store" }
 # A sheet the store lacks, or a Halo 1 sound a sheet names, is logged once
 # (`sandbox_source`).
 logging.workspace = true
@@ -72,7 +72,7 @@ vfs.workspace = true
 # look is built into; the content stage (`stage`) is its map build.
 content-kit = { path = "../content-kit" }
 # The stage kit's fresh keep lists (`stage::project_kit`).
-h1convert = { path = "../h1convert" }
+h1-convert = { path = "../../games/h1-convert" }
 
 # Firefight's wave sets: the `rules` items the director script is built from.
 firefight = { path = "../../formats/firefight" }

@@ -641,6 +641,7 @@ pub fn scene_stats(scene: &Scene) -> Value {
         "lightmapped_triangles": lit,
         "materials": materials,
         "sky": scene.sky.as_ref().map(|s| s.name.clone()),
+        "sky_gap": scene.sky_gap,
         "atmosphere": {
             "sky": a.sky,
             "sun": sun,
@@ -734,5 +735,12 @@ mod tests {
         assert_eq!(v["atmosphere"]["fog"]["density"], 0.5);
         assert_eq!(v["atmosphere"]["sun"]["power"], 1.5);
         assert_eq!(v["atmosphere"]["sky"], "main_menu");
+        assert_eq!(v["sky"], Value::Null);
+        assert_eq!(v["sky_gap"], Value::Null);
+        let gap = Scene {
+            sky_gap: Some("sky_day: names no render model".into()),
+            ..Scene::default()
+        };
+        assert_eq!(scene_stats(&gap)["sky_gap"], "sky_day: names no render model");
     }
 }

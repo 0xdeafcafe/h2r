@@ -1,0 +1,25 @@
+// Halo 3 Territories: the settings of Halo 3's own Territories record played
+// on Halo 2's Territories game (`uses territories`).
+//
+// Source: the `sily` tags under multiplayer\game_variant_settings\territories\
+// in mainmenu.map (docs/formats/rules/halo3-game-types.md has the table).
+//   territories_capture_time        default 30 seconds (options 0 to 120)
+//   territories_lock_after_capture  default enabled
+//   territories_one_sided           default disabled
+//   territories_respawn_on_capture  default disabled (options ally, enemy, all)
+//   territories_sudden_death        default no limit
+//   round_time_limit                default no limit (Halo 2's stock: 8 minutes)
+// Halo 3's Territories has no score to win: the tags list no score setting,
+// only the five above. Gaps: Halo 2's stock record scores by time held to 300,
+// and its settings carry no capture time, lock, one-sided or respawn-on-capture
+// value, so those four are not applied (`territories_contest_time` is Halo 2's
+// own contest time, not Halo 3's capture time, and stays at its stock value).
+rules "Halo 3 Territories" 1
+type territories
+uses territories
+about "Halo 3's Territories settings: teams, no time limit."
+
+settings {
+    team_play = true
+    time_limit = 0s
+}

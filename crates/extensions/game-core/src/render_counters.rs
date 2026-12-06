@@ -1,5 +1,5 @@
 //! The frame counters, made by the tick driver in every mode
-//! (docs/rewrites/sim-bridge/sim-render-split.md, "7. Frame counters", slice 10).
+//! (docs/engine/sim-bridge/sim-render-split.md, "7. Frame counters", slice 10).
 //!
 //! A world frame the guest draws moves three words the next tick reads:
 //! the render frame counter, the one-shot byte and the present counter

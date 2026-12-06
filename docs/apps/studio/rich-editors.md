@@ -1,7 +1,7 @@
 # Rich editors: shaders, colours, curves, scripts, sounds and recordings
 
 Status: Design, except the seam (X1), "Data that changes length", sound audition (A1), mouth curves, read (A2), mouth curves, write (A4), Scripts, read (H1), Recordings, read (K1), Recordings, play (K2), Recordings, write (K3), Scripts, write (H3), the curve editor, same length (F1), curve type changes (F2), Model poses (M1), the colour picker (C1) and the colour forms of `obje`, `deca`, `lens` and `sky ` (C2), the Shader tab (S1), shader animation (S2), shader code, read (S4) and WGSL overrides (S5), which are built; each section names the format code it stands on and the gaps in it.
-Code: `crates/apps/studio/src/fields.rs` (the panel the rich views join), `crates/apps/studio/src/fields/rich.rs` (the seam), `crates/formats/tags/src/defs/attrs.rs` (`FieldView`), `crates/apps/studio/src/app/tag_doc.rs` (`TagDoc`, the only write path), `crates/tools/scenario-edit/src/scenario/data.rs` (the scenario's data that changes length), `crates/apps/studio/src/fields/colour.rs` and `crates/apps/studio/src/api/colours.rs` (C1), `crates/apps/studio/src/fields/curve.rs` and `crates/apps/studio/src/api/curves.rs` (F1), `crates/formats/tags/src/shader.rs`, `crates/formats/tags/src/effects/function.rs`, `crates/formats/hs/src/source.rs`, `crates/formats/hs/src/script_doc.rs`, `crates/formats/hs/src/recording.rs`, `crates/formats/hs/src/recording_edit.rs`, `crates/apps/studio/src/app/recordings.rs`, `crates/apps/studio/src/api/recordings.rs`, `crates/apps/studio/src/app/scripts.rs`, `crates/apps/studio/src/app/script_edit.rs`, `crates/formats/hs/src/table_writes.rs`, `crates/apps/studio/src/ui/scripts.rs`, `crates/apps/studio/src/api/scripts.rs`, `crates/tools/h1campaign/src/recordings.rs`, `crates/formats/tags/src/sound.rs`, `crates/apps/studio/src/app/audition.rs`, `crates/apps/studio/src/app/shader.rs`, `crates/apps/studio/src/fields/shader.rs`, `crates/apps/studio/src/api/shader.rs` and `crates/tools/scenario-edit/src/native_view/preview.rs` (`material`, S1) and `crates/tools/scenario-edit/src/native_view/code.rs` (`pass_code`, S4). `linked_code`, `check_override`, S4, S5) and `crates/apps/studio/src/app/shader_override.rs` (S5). S4) S1). and `crates/tools/scenario-edit/src/native_view/animate.rs` (`value_at`, S2). Tests: `defs/tests.rs`, `registry/tests.rs`, `fields::rich::tests` and `api/tests.rs` (X1), `effects::function::tests` and `api/curves/tests.rs` (F1), `app/tag_data_tests.rs` and scenario-edit's `data_tests.rs` (X2), `app/audition_tests.rs` and `api/sound/tests.rs` (A1), `app::scripts::tests`, `app/script_edit_tests.rs`, `hs/src/table_writes_tests.rs` and scenario-edit's `the_script_tables_writes_save_with_the_scenario` (H3), `hs::script_doc::tests` and `hs::source::each_tests` (H1), `hs::recording::tests`, `hs::recording_edit::tests` (`recording_edit_tests.rs`) and `app/recordings_tests.rs` (K1, K3), `fields/colour/tests.rs` and `api/colours/tests.rs` (C1), `scenario-edit`'s `the_recordings_blocks_writes_save_with_the_scenario` (K3), `app/shader_tests.rs`, `api/tests/shader_tests.rs` and `native_view::tests` (S1), `native_view::code::tests` and `shader_code_lists_both_programs_of_a_pass` (S4); `app/shader_override_tests.rs`, `api/tests/shader_tests.rs` (`shader_override_*`, `shader_push_*`) and `play/tests/shader_override.rs` (S5); (S1); `native_view::animate::tests` and `the_preview_clock_is_read_and_checked` (S2); each other slice names its own, `crates/apps/studio/src/app/anim.rs`, `crates/apps/studio/src/ui/anim.rs` (M1), `api/anim/tests.rs`, `anim_tests.rs`.
+Code: `crates/apps/studio/src/fields.rs` (the panel the rich views join), `crates/apps/studio/src/fields/rich.rs` (the seam), `crates/formats/tags/src/defs/attrs.rs` (`FieldView`), `crates/apps/studio/src/app/tag_doc.rs` (`TagDoc`, the only write path), `crates/tools/scenario-edit/src/scenario/data.rs` (the scenario's data that changes length), `crates/apps/studio/src/fields/colour.rs` and `crates/apps/studio/src/api/colours.rs` (C1), `crates/apps/studio/src/fields/curve.rs` and `crates/apps/studio/src/api/curves.rs` (F1), `crates/formats/tags/src/shader.rs`, `crates/formats/tags/src/effects/function.rs`, `crates/formats/hs/src/source.rs`, `crates/formats/hs/src/script_doc.rs`, `crates/formats/hs/src/recording.rs`, `crates/formats/hs/src/recording_edit.rs`, `crates/apps/studio/src/app/recordings.rs`, `crates/apps/studio/src/api/recordings.rs`, `crates/apps/studio/src/app/scripts.rs`, `crates/apps/studio/src/app/script_edit.rs`, `crates/formats/hs/src/table_writes.rs`, `crates/apps/studio/src/ui/scripts.rs`, `crates/apps/studio/src/api/scripts.rs`, `crates/games/h1-campaign/src/recordings.rs`, `crates/formats/tags/src/sound.rs`, `crates/apps/studio/src/app/audition.rs`, `crates/apps/studio/src/app/shader.rs`, `crates/apps/studio/src/fields/shader.rs`, `crates/apps/studio/src/api/shader.rs` and `crates/tools/scenario-edit/src/native_view/preview.rs` (`material`, S1) and `crates/tools/scenario-edit/src/native_view/code.rs` (`pass_code`, S4). `linked_code`, `check_override`, S4, S5) and `crates/apps/studio/src/app/shader_override.rs` (S5). S4) S1). and `crates/tools/scenario-edit/src/native_view/animate.rs` (`value_at`, S2). Tests: `defs/tests.rs`, `registry/tests.rs`, `fields::rich::tests` and `api/tests.rs` (X1), `effects::function::tests` and `api/curves/tests.rs` (F1), `app/tag_data_tests.rs` and scenario-edit's `data_tests.rs` (X2), `app/audition_tests.rs` and `api/sound/tests.rs` (A1), `app::scripts::tests`, `app/script_edit_tests.rs`, `hs/src/table_writes_tests.rs` and scenario-edit's `the_script_tables_writes_save_with_the_scenario` (H3), `hs::script_doc::tests` and `hs::source::each_tests` (H1), `hs::recording::tests`, `hs::recording_edit::tests` (`recording_edit_tests.rs`) and `app/recordings_tests.rs` (K1, K3), `fields/colour/tests.rs` and `api/colours/tests.rs` (C1), `scenario-edit`'s `the_recordings_blocks_writes_save_with_the_scenario` (K3), `app/shader_tests.rs`, `api/tests/shader_tests.rs` and `native_view::tests` (S1), `native_view::code::tests` and `shader_code_lists_both_programs_of_a_pass` (S4); `app/shader_override_tests.rs`, `api/tests/shader_tests.rs` (`shader_override_*`, `shader_push_*`) and `play/tests/shader_override.rs` (S5); (S1); `native_view::animate::tests` and `the_preview_clock_is_read_and_checked` (S2); each other slice names its own, `crates/apps/studio/src/app/anim.rs`, `crates/apps/studio/src/ui/anim.rs` (M1), `api/anim/tests.rs`, `anim_tests.rs`.
 Switch: none.
 
 A rich editor shows a tag, or part of one, as the thing it is: a material
@@ -172,7 +172,7 @@ only with evidence of its form: the engine's reader (**E**), a disc check
 **Gradients.** Where a tag holds a colour that changes over an input, the
 row is a gradient strip: the colour function sampled left to right,
 opening the curve editor below with the strip under the plot. The reader (**E**, the engine's colour
-property at `0x0013bc00`, `docs/rewrites/sim-objects/object-update.md`) is
+property at `0x0013bc00`, `docs/engine/sim-objects/object-update.md`) is
 `Function::output_colour`: the flags' high nibble picks grey, one to four
 packed ARGB stops (the two range words and the two words of header
 `+0xc`) or white, blended in 14-bit fractions. `function.colours` returns
@@ -596,7 +596,7 @@ globals `+0x1c0`, tag references `+0x1c8`):
 ### Sounds and facial animation
 
 **Where the game keeps facial animation.** In the sound, not the
-animation graph (**E**, [sounds.md](../../tools/h1/assets/sounds.md)):
+animation graph (**E**, [sounds.md](../../games/h1/assets/sounds.md)):
 
 - A `snd!` tag indexes the map's sound gestalt (`ugh!`). Each permutation
   holds a signed index of a descriptor in the gestalt's *extra info*
@@ -724,7 +724,7 @@ curves and stays the reference for the resource's layout.
 
 "Recordings" here are the scenario's recorded animations: named unit
 control streams a script plays on a unit (`recording_play` and its
-relatives, identified by position in `h1campaign::scripts::identified`).
+relatives, identified by position in `h1_campaign::scripts::identified`).
 The game's films and the input logs are other things, with their own
 pages ([film-format.md](../../live/film/film-format.md),
 [input-film.md](../../live/film/input-film.md)), and are not edited here.
@@ -732,7 +732,7 @@ pages ([film-format.md](../../live/film/film-format.md),
 **What they are worth.** The disc's scenarios leave the block empty
 (`defs/recorded_animation.txt`), and no retail script plays one. The
 converted Halo 1 campaign carries them
-([campaign.md](../../tools/h1/campaign/campaign.md)). The editor is for converted and
+([campaign.md](../../games/h1/campaign/campaign.md)). The editor is for converted and
 custom maps; on a retail map it shows `This map has no recordings.`
 
 **What the user does.** The Scripts tab's **Recordings** section lists
@@ -759,7 +759,7 @@ sanity limits, not the engine's) and frames and types a stream:
 the handler table (24 Halo 2 types), and `decode_stream` gives the
 initial state by field and each payload as named values (`Value`:
 unsigned, signed or floats, by the field's width), keeping the payload
-bytes beside them. `h1campaign::recordings` re-exports the walker and
+bytes beside them. `h1_campaign::recordings` re-exports the walker and
 holds the converter and the evidence for the layout;
 `map::recording` and `crates/extensions/game-h1/src/h1_recordings.rs` hold
 the converted-campaign extensions. Two readings are by width only: the
@@ -1019,10 +1019,10 @@ that can be read, and models that move.
   `encode` module of `crates/formats/shaders/src/vsh/mod.rs`; the compiler is
   `crates/formats/hs/src/compiler.rs` (`compile`).
 - **E**: the mouth curve and its sampler, as cited in
-  [sounds.md](../../tools/h1/assets/sounds.md); the function evaluator, as cited in
+  [sounds.md](../../games/h1/assets/sounds.md); the function evaluator, as cited in
   [effects.md](../../formats/tags/effects.md); the recording decoder loop and
   handler table, in the module comment of
-  `crates/tools/h1campaign/src/recordings.rs`.
+  `crates/games/h1-campaign/src/recordings.rs`.
 - **V**: the disc's scenarios hold no recordings
   (`defs/recorded_animation.txt`); the builtin name counts and the
   decompiler's node-count check are in
@@ -1073,6 +1073,6 @@ that can be read, and models that move.
   programs and overrides.
 - [haloscript.md](../../formats/hs/haloscript.md),
   [hs_vm.md](../../formats/hs/hs_vm.md): script tables, the decompiler and the VM.
-- [sound.md](../../formats/tags/sound.md), [sounds.md](../../tools/h1/assets/sounds.md): the
+- [sound.md](../../formats/tags/sound.md), [sounds.md](../../games/h1/assets/sounds.md): the
   sound tags and the lip-sync read.
 - [effects.md](../../formats/tags/effects.md): function data.

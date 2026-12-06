@@ -12,11 +12,11 @@
 use std::collections::HashMap;
 
 use h1_assets::bitmaps::BitmapExt;
-use h1map::bitmap::{Bitmap, ImageKind};
-use h1map::bsp::{Lightmap, unpack_normal};
-use h1map::{Block, Group, H1Map, TagId};
+use h1_map::bitmap::{Bitmap, ImageKind};
+use h1_map::bsp::{Lightmap, unpack_normal};
+use h1_map::{Block, Group, H1Map, TagId};
 #[cfg(test)]
-use h1map::TagRef;
+use h1_map::TagRef;
 
 fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
@@ -294,7 +294,7 @@ impl<'m> ArtBuilder<'m> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use h1map::bsp::{LightmapVertex, Material, RenderVertex};
+    use h1_map::bsp::{LightmapVertex, Material, RenderVertex};
     use std::io::Cursor;
 
     /// A page's colour halves (full light 255 to 128, which the
@@ -313,7 +313,7 @@ mod tests {
     }
 
     fn tiny() -> H1Map {
-        H1Map::from_reader(Cursor::new(h1map::testing::tiny_map())).unwrap()
+        H1Map::from_reader(Cursor::new(h1_map::testing::tiny_map())).unwrap()
     }
 
     fn material(shader: TagId, lit: bool) -> Material {
@@ -418,9 +418,9 @@ mod tests {
             return;
         };
         let src = H1Source::open(&path).unwrap();
-        let skip: Vec<&str> = h1map::disc::CAMPAIGN_LEVELS
+        let skip: Vec<&str> = h1_map::disc::CAMPAIGN_LEVELS
             .iter()
-            .chain(&h1map::disc::CAMPAIGN_EXTRAS)
+            .chain(&h1_map::disc::CAMPAIGN_EXTRAS)
             .copied()
             .collect();
         let mut seen = 0;

@@ -28,7 +28,7 @@ native = [
     "dep:vt100", "dep:tempfile", "dep:app-icon", "dep:rfd", "dep:content", "dep:workspace",
     "dep:editor-core", "dep:scenario-edit", "dep:starter-map", "dep:geometry-edit", "dep:bitmap-edit",
     "dep:hud-edit", "dep:hud-kit", "dep:content-kit", "dep:variants", "dep:rules", "dep:hopper-edit",
-    "dep:live-proto", "dep:h1convert", "dep:h1objects", "dep:h1map", "dep:assets", "dep:audio",
+    "dep:live-proto", "dep:h1-convert", "dep:h1-objects", "dep:h1-map", "dep:assets", "dep:audio",
     "dep:wma", "dep:sound-clips", "dep:anim-edit", "dep:sound-edit", "dep:xiso", "dep:hs", "dep:xbe",
     "dep:boot", "dep:bots", "dep:superbounce", "dep:sim-bench", "dep:vfs", "dep:sha2", "dep:base64",
     "dep:forge-doc", "dep:forge-shapes", "dep:dev-texture", "dep:forge", "dep:firefight-kit",
@@ -96,10 +96,10 @@ rules = { workspace = true, optional = true }
 hopper-edit = { path = "../../tools/hopper-edit", optional = true }
 live-proto = { workspace = true, optional = true }
 # Convert to Halo 2: the Halo 1 converter, over Halo 1 and Halo 2 maps.
-h1convert = { path = "../../tools/h1convert", optional = true }
+h1-convert = { path = "../../games/h1-convert", optional = true }
 # The Halo 1 sandbox's objects.
-h1objects = { path = "../../tools/h1objects", optional = true }
-h1map = { path = "../../tools/h1map", optional = true }
+h1-objects = { path = "../../games/h1-objects", optional = true }
+h1-map = { path = "../../games/h1-map", optional = true }
 # The converted map card's PNG.
 assets = { workspace = true, optional = true }
 map.workspace = true
@@ -220,7 +220,7 @@ hud-edit = { path = "../../tools/hud-edit", features = ["fixture"] }
 content-kit = { path = "../../tools/content-kit", features = ["fixture"] }
 # anim.*'s tests build the invented two-bone model and its graph with the
 # Halo 1 converter's writers (api/anim/tests.rs).
-h1-assets = { path = "../../tools/h1-assets" }
+h1-assets = { path = "../../games/h1-assets" }
 # The agent's real server behind an invented game (src/play/tests.rs).
 agent = { path = "../../extensions/agent" }
 # Invented script tables and an invented executable for the Scripts tool.

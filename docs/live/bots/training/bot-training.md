@@ -331,7 +331,7 @@ play 2 v 2 on the small maps and keep larger teams for the holdout gate
 the arena hash off. `H2_BOT_THREADS` moves thinking off the game thread but
 a full pool has no idle core for it, so training keeps it serial. Each
 native subsystem of the sim rewrite
-([sim-rewrite.md](../../../rewrites/sim-rewrite.md)) lowers ms/tick for every row
+([sim-rewrite.md](../../../engine/sim-rewrite.md)) lowers ms/tick for every row
 of the table above with no change here.
 
 ## Live admin
@@ -565,4 +565,4 @@ the acceptance runs are the coordinator's.
 - [agent-api.md](../../../extensions/agent/agent-api.md): `match.status`, `match.report`, `host.metrics`.
 - [live-admin.md](../../live-server/admin/live-admin.md), [live-api.md](../../live-server/api/live-api.md), [web-app.md](../../web/web-app.md): the admin role, the API and the page.
 - [live-telemetry.md](../../live-telemetry/live-telemetry.md): the frames the habits are read from.
-- [sim-rewrite.md](../../../rewrites/sim-rewrite.md): the native sim that lowers ms/tick.
+- [sim-rewrite.md](../../../engine/sim-rewrite.md): the native sim that lowers ms/tick.

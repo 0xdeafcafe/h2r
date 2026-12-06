@@ -170,7 +170,7 @@ patch, and its checks hold the other two.
 | A screen of ours | layout, widgets, texts, art and icon, on a retail class | `content/<package>/screens/<name>.yaml` | Host, `ui.reload` |
 | A settings page | `sily` rows and a `goof` page; a row with choices opens the value picker | the package's `settings` item (`ui.setting.add`) | Shape, reload |
 | Art and icons | `bitm` images a `bitmap-images` item appends | `content/<package>/art/<id>.png` | Shape, reload |
-| Engine primitives | `content/ui/primitives/*.yaml` ([ui-primitives.md](../../rewrites/ui-prim/ui-primitives.md)) | the YAML | Host |
+| Engine primitives | `content/ui/primitives/*.yaml` ([ui-primitives.md](../../engine/ui-prim/ui-primitives.md)) | the YAML | Host |
 
 | Check | Finds | Fix in the bench |
 |---|---|---|
@@ -249,7 +249,7 @@ boards, kept in the package.
 | Camera points, flags, titles | `scnr` blocks: position, orientation; a title's string and fades | `set`; add and remove are `block`; level-local | live (`cinematic.point.set`) |
 | The script | `camera_set` and its ticks, waits, field of view, fades, titles, `recording_play` | the level's script, through the Scripts compiler ([rich-editors.md](rich-editors.md), "Scripts") | reload |
 | A new cutscene | a static script with the framing calls and one point | the same | reload |
-| A shot's light | `cinematic_lighting_set_primary_light`, `_secondary_light`, `_ambient_light`, and `object_uses_cinematic_lighting` per unit ([native-objects.md](../../rewrites/native-render/objects/native-objects.md)) | calls at the shot's first tick | `hs.eval` in the own game while the dials move |
+| A shot's light | `cinematic_lighting_set_primary_light`, `_secondary_light`, `_ambient_light`, and `object_uses_cinematic_lighting` per unit ([native-objects.md](../../engine/native-render/objects/native-objects.md)) | calls at the shot's first tick | `hs.eval` in the own game while the dials move |
 | Recordings | `scnr` recorded animations (`recording.write`) | `block` and the stream | reload when the stream grows |
 
 A shot is the span between two cuts. **Split into shots** makes one per `camera_set` that
@@ -460,7 +460,7 @@ The loop: a Field write whose effect word is `NextUse` fires the effect again on
 (`effect.play` at the stage pad, or **Fire here** at Here's pick). `A | B` fires the
 unpatched tag beside the patched one (`patches.toggle` between fires). The cost row is
 the game's own counts: `render.particles`, `render.effects`, `render.flares`, and a
-refused `prt3` walk by name ([native-particles.md](../../rewrites/native-render/objects/native-particles.md)).
+refused `prt3` walk by name ([native-particles.md](../../engine/native-render/objects/native-particles.md)).
 
 | AI tool | Does | Through |
 |---|---|---|
@@ -487,7 +487,7 @@ refused `prt3` walk by name ([native-particles.md](../../rewrites/native-render/
 
 A lens of the level, because a level's light is level-local: its sun, fog, placed
 lights, lightmap and clouds. The lightmap's bake is the GPU lightmap design
-([gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md));
+([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md));
 this bench starts it, shows before and after, and files the result. A `sky `, `fog `,
 `fpch`, `ligh` or `ltmp` opened from the repository shows that one source on the same
 body, with no level's rows.
@@ -516,7 +516,7 @@ body, with no level's rows.
 
 | Edits | Tags and fields | Written as | Reaches the game |
 |---|---|---|---|
-| The sun and sky lights | `sky ` lights: direction, colour, intensity | `set` | Field: the Draft on the next frame (`ui::sky::apply`). The baked lightmap does not follow; **S**: the live sun of [dynamic-lighting.md](../../rewrites/native-render/lighting/dynamic-lighting.md) does |
+| The sun and sky lights | `sky ` lights: direction, colour, intensity | `set` | Field: the Draft on the next frame (`ui::sky::apply`). The baked lightmap does not follow; **S**: the live sun of [dynamic-lighting.md](../../engine/native-render/lighting/dynamic-lighting.md) does |
 | Fog | the sky's fog, `fog `, `fpch` | `set` | Field |
 | A placed light | the level's light fixtures, each a `ligh` | `block`, `set`; level-local | live, as a placement |
 | A light's look | `ligh`: shape, colour, intensity, falloff, gel, shadow flags, functions | `set` | next spawn |
@@ -592,5 +592,5 @@ Accept writes the recipe. Here's views are the game's own (`render.toggle` `ligh
 
 - [frame.md](frame.md), [live-editors.md](live-editors.md), [realtime-edits.md](realtime-edits.md), [content-stage.md](content-stage.md), [game-view.md](game-view.md)
 - [hud-kit.md](../../tools/hud-kit/hud-kit.md), [ui-in-maps.md](../../extensions/game/ui-in-maps.md), [vr-head-look.md](../../extensions/game/vr-head-look.md)
-- [vibey-lighting.md](../../rewrites/native-render/lighting/vibey-lighting.md), [live-gi.md](../../rewrites/native-render/lighting/live-gi.md), [native-decals.md](../../rewrites/native-render/objects/native-decals.md)
+- [vibey-lighting.md](../../engine/native-render/lighting/vibey-lighting.md), [live-gi.md](../../engine/native-render/lighting/live-gi.md), [native-decals.md](../../engine/native-render/objects/native-decals.md)
 - The game's methods: [agent-api.md](../../extensions/agent/agent-api.md)

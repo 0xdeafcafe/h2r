@@ -6,7 +6,7 @@
 //! cluster block) stays valid. This is the `append` mode of
 //! `edit.collision.commit` (docs/apps/studio/realtime-edits.md, "Collision").
 //!
-//! The method is `h1convert::scenery_collision::merge`'s, on this crate's
+//! The method is `h1_convert::scenery_collision::merge`'s, on this crate's
 //! types and limits; the cells, the cut of a leaf's references
 //! ([`crate::cell::narrowed`]) and the pocket's planes are
 //! [`crate::cell`]'s, shared by both:

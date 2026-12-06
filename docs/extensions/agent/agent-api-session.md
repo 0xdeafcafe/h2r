@@ -33,7 +33,7 @@ relative to its parent, as in `sim.objects`. Players carry their name,
 team, unit, held weapon, aim and local user.
 
 `camera` (layer id 7) carries each view of the last sealed frame scene
-(`frame_scene::View`; [framescene.md](../../rewrites/frame-scene/frame-scene.md)
+(`frame_scene::View`; [framescene.md](../../engine/frame-scene/frame-scene.md)
 section 4). A view's key is `kind << 16 | player << 8 | view`, the kind
 indexing `game`, `cinematic`, `alternate`, `first_person`, which
 `agent_proto::live::View::name` writes as `render.scene` does
@@ -74,7 +74,7 @@ object count, byte rate and capture timings.
 | `session.takeover_status` | `{id}` | `{decision}` for the request |
 | `features.list` | none | `{at, plan, features}`: the feature plan text the game printed at start, and each feature as `{id, on, reason?}` (`reason` when the plan turned it off), read from the plan's `feature <id>: on` and `feature <id>: off (<reason>)` lines (`agent_proto::FeatureState`) |
 
-`session.status` is answered at once while a map load runs and the connection has nothing queued, from the state last published at a boundary ([native-map-load.md](../../rewrites/native-render/world/native-map-load.md#the-agent-during-a-load)).
+`session.status` is answered at once while a map load runs and the connection has nothing queued, from the state last published at a boundary ([native-map-load.md](../../engine/native-render/world/native-map-load.md#the-agent-during-a-load)).
 
 `until` takes `tick`, `ticks` (more ticks than when the wait began),
 `activation` (exact match), `map_ticks`, `present`, `phase`, `map` and `paused`; all given must hold,

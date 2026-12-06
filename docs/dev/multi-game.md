@@ -11,7 +11,7 @@ that knows about one game lives in that game's crates under
 defines.
 
 ```
- crates/formats rewrites extensions tools ...   engine: never names h1/h3
+ crates/formats engine extensions tools ...     never name h1/h3
       native-render   ShaderFamily, FrameStage      ┐
       sim-objects     MovementModel, VehicleBehaviour│ traits + registries
       tags, hs        tag layouts, script builtins   │ (the seams)
@@ -50,8 +50,8 @@ game keys. The module inside is plain: `h1_render::world`, never
 | `<game>-convert` | Writing converted tags and maps for the host | tools |
 | `<game>-campaign` | Campaign-only conversion: scripts, AI, cinematics | tools |
 | `<game>-store` | The installed-content index | tools |
-| `<game>-sim` | Ported simulation (movement, physics, AI) behind the engine's sim seams | rewrites |
-| `<game>-render` | Shader families, frame stages and lighting behind the engine's render seams | rewrites |
+| `<game>-sim` | Ported simulation (movement, physics, AI) behind the engine's sim seams | engine |
+| `<game>-render` | Shader families, frame stages and lighting behind the engine's render seams | engine |
 | `<game>-runtime` | In-game hooks, script builtins, settings rows, HUD | extensions |
 | `<game>-cli` | The `h2 <game>` commands | apps |
 
@@ -65,7 +65,7 @@ subsystem. The game crate implements the trait and exposes
 or link-time magic: the call is visible in the composition root.
 
 ```rust
-// engine: crates/rewrites/native-render
+// engine: crates/engine/native-render
 pub trait ShaderFamily: Send + Sync {
     fn name(&self) -> &'static str;
     fn claims(&self, shader: &ShaderRef) -> bool;   // by tag content (rule 5)
@@ -91,8 +91,8 @@ h3_render::register(&mut families);
 | Engine crate | Seam | Today's code that should sit behind it |
 |---|---|---|
 | `native-render` | `ShaderFamily`, `FrameStage` | `src/h1/`, `src/h3/`, `frame_graph/h3_exposure.rs` |
-| `sim-objects` | `MovementModel` (keyed by the converter's marker), `VehicleBehaviour` | `src/h1.rs`, `vehicle_physics/h3_extension.rs` |
-| `tags` | layouts owned by the game crate | `h3_shader.rs`, `effects/h1_*.rs` |
+| `sim-objects` | `MovementStep` and `MovementSteps` (`src/steps.rs`, built: `h3-sim` registers its step, keyed by the sandbox `MovementModel` word and claiming a definition by its format; a step reaches the host's world store, the object's `Motion` and its definition through `step(kind, object, &mut dyn StepHost)`), `DamageStep` and `DamageSteps` (`src/damage_steps.rs`, built the same way for a biped's hits and recharge), `VehicleBehaviour` | `src/h1.rs` (Halo 1 route), `vehicle_physics/h3_extension.rs` |
+| `tags` | layouts owned by the game crate (`h1-tags`, `h3-tags`) | `h3_shader.rs`, `effects/h1_*.rs` |
 | `hs` | script slots and builtins | `h1_conversation.rs`, `h1_ai_slots/` |
 | `game-core` | settings rows | `h1_options.rs`, `h1_options_row.rs` |
 | `game-render` | cinematics and layer glue | `h1_cinematics/`, `native_layers_glue/h3.rs` |
@@ -109,14 +109,16 @@ where it is unless your change rewrites it anyway; the cleanup moves it.
 
 | Where | Breaks |
 |---|---|
-| `h1map`, `h1convert`, `h1campaign`, `h1objects`, `h1store`, `h1-assets`, `h3map`, `h3convert`, `h3-assets` in `tools` | rule 3, names |
-| `h1-contract` in `formats`, `h1-runtime` and `game-h1` in `extensions`, `sim-h1` in `rewrites`, `cmd-h1` in `apps` | rule 3, names |
+| `game-h1` in `extensions` (a leaf of the `game` split), `cmd-h1` in `apps` (uses `cli-common`) | rule 3 |
+| Every engine crate that depends on a `games` crate: one `[[exception]]` each in `scripts/crate-domains.toml`, whose `until` names this page | rule 1 |
 | `h1-contract/src/physics/h2_materials` | rule 4: the host's table inside a game crate |
+| `sim-objects/src/h1.rs` and the `Route::Halo1` arms (`movement.rs`, `biped/update.rs`, `vehicle.rs`), `sim-world` `kind::H1`, `MovementModel::Halo1` | rule 2: the Halo 1 route calls `h1-sim` directly, not through `MovementSteps`; the move is `h1-sim` registering a `MovementStep` |
 | `formats/font/src/h1_weapons` | rule 2 |
 | `scenario-edit/src/native_view/h1_look.rs`, `studio`, `editor-core`, `cmd-live` | rule 2 |
 | The modules in the seam table above | rule 2 |
+| `native-render/src/h3/{standard.wgsl, world.rs, reference.rs}`: the Halo 3 self-illumination (`plasma`, `3_channel_self_illum`, `multilayer_additive`) and `rmcs` multiply-map maths | rule 2: `crates/games/h3-render` does not exist, so they extend the Halo 3 family path in `native-render` |
 
 ## Not verified
 
-- The seam traits above are a shape, not code, except `game_render::live_cubes`.
-- Whether `games` crates need a guest-free tier like `rewrites` has.
+- The seam traits above are a shape, not code, except `game_render::live_cubes` and the `sim-objects` seams (`MovementStep`, `DamageStep`).
+- Whether `games` crates need a guest-free tier like `engine` has.

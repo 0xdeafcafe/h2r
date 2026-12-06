@@ -1,0 +1,26 @@
+# Construct's level content for Halo 2's engine, read by `h2 import halo3`
+# (docs/games/h3/scenario.md). Every value here is authored for the level,
+# not read from the Halo 3 map.
+
+# The retail Halo 2 multiplayer level whose first starting location, netgame
+# flag and netgame equipment entry each converted one is written on, as for
+# Guardian. A Forerunner platform in a white sky: Coagulation. It must be
+# extracted into the store (`h2 tags extract`).
+base = "coagulation"
+
+# Halo 2 fog, authored. Halo 3 draws Construct's surfaces under its
+# atmosphere's `bsp_fog` setting (`skya` levels\multi\construct\sky\construct,
+# setting 9: colour (0.913, 0.913, 0.941), intensity 5, Mie multiplier 10, a
+# sheet density of 3000; every one of the 15 clusters names it through the
+# palette entry `bsp_fog`; docs/games/h3/objects.md, "The sky's
+# atmosphere"). The level geometry takes this fog instead: a pale grey-white
+# mist over the platforms that thickens toward the far towers.
+[fog]
+color = [0.88, 0.89, 0.92]
+density = 0.30
+start = 40.0
+opaque = 260.0
+
+# The sky's fallback colour (`sky +0x34`), authored: a bright, pale grey.
+[sky]
+fallback_color = [0.82, 0.84, 0.88]

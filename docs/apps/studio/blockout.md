@@ -36,10 +36,10 @@ Every figure in a mockup is an example, not read from a disc.
 |---|---|---|
 | Shapes and their solids | `forge_shapes::{PieceDef, Shape, Solid}` ([forge-blockout.md](../../extensions/forge/forge-blockout.md)) | block, wall, floor plate, ramp, wedge, stairs, cylinder, arch and five seeded rocks, each a closed shell with roles, texture coordinates and convex hulls (**Code**) |
 | Units and the grid | the same page, "Units and the grid" | 1 unit is a hundredth of a world unit; the grid is a power of two, 16 by default (**Code**) |
-| A structure from nothing | `content_kit::stage::map::build_over`, `h1convert::structure::{pack, Structure::write}` ([content-stage.md](content-stage.md)) | an `sbsp` and `ltmp` from convex faces: render mesh, collision, MOPP, one cluster, a sun and sky-fill lightmap (**Code**) |
+| A structure from nothing | `content_kit::stage::map::build_over`, `h1_convert::structure::{pack, Structure::write}` ([content-stage.md](content-stage.md)) | an `sbsp` and `ltmp` from convex faces: render mesh, collision, MOPP, one cluster, a sun and sky-fill lightmap (**Code**) |
 | File > New map | `starter_map`, `map.new`, `content/new-map/courtyard.yaml` ([editor-scenario.md](editor-scenario.md#new-maps)) | a derived package that boots: a floor, pieces as crates, spawns and flags for every retail mode (**Code**) |
 | Collision from polygons | `collision_build::{build, merge, verify}` ([modeling.md](../../tools/mesh-edit/modeling.md)) | a Halo 2 collision BSP from convex polygons, solids merged into a level, the acceptance check (**Code**) |
-| Portals and the flood | `h1convert::{clusters, flood}` | Halo 2 portals written, and the engine's flood run offline to count its nodes (**Code**) |
+| Portals and the flood | `h1_convert::{clusters, flood}` | Halo 2 portals written, and the engine's flood run offline to count its nodes (**Code**) |
 | Nav and static checks | `forge_nav`, `app::playtest_static`, `playtest.static` ([playtest.md](playtest.md)) | the bots' mesh over a level with its solids, reachability, traps, spawn sight lines, game type readiness (**Code**) |
 | Sculpting | `mesh_edit` sculpt, `geometry_edit::level_rebuild` | a stroke on a structure cluster with its collision rebuilt (**Code**) |
 | Edits into a running game | [realtime-edits.md](realtime-edits.md), "What is live and what is not" | vertex moves, section topology, level collision adds and rebuilds without a reload (**Code**) |
@@ -240,9 +240,9 @@ same bytes, as `forge-shapes` promises for a definition.
 | Output | Made by | Notes |
 |---|---|---|
 | Faces | `Shape::generate` per brush, turned and moved; the terrain triangulated | a face buried inside another solid is dropped from the render mesh, never from collision |
-| Render mesh | faces grouped by cluster, then by shader, packed by `h1convert::structure::pack` | one part a shader; the texture coordinates are the shape's, so tiles continue across brushes on the grid |
+| Render mesh | faces grouped by cluster, then by shader, packed by `h1_convert::structure::pack` | one part a shader; the texture coordinates are the shape's, so tiles continue across brushes on the grid |
 | Collision | the terrain compiled as the level (`collision_build::build`), each structure brush merged as a closed solid (`collision_build::merge`), checked by `verify::check` | merging is what keeps touching brushes from giving the compiler coplanar overlapping surfaces, which it refuses |
-| MOPP | `h1convert::convert::structure_mopp` | as the stage |
+| MOPP | `h1_convert::convert::structure_mopp` | as the stage |
 | Clusters, portals | one cluster with no zones; else below | |
 | Lightmap | below, "Lighting" | |
 | Sky | the stage's dome, or the base's sky by key (`mood.sky`, above) | |
@@ -270,15 +270,15 @@ the courtyard do. That holds for a block-out: a few thousand faces.
 
 The engine draws a structure by flooding portals from the camera's
 cluster, one node per chain of portals, 256 nodes at most
-(`h1convert::flood`). A grid of open portals would run the flood out,
+(`h1_convert::flood`). A grid of open portals would run the flood out,
 so portals are never laid automatically over open ground.
 
 | Step | Does |
 |---|---|
 | Zone | a box marks an interior; its faces go to a cluster of their own; the rest is the outdoor cluster |
 | Door | an opening in a zone's wall becomes one portal polygon, fitted to the opening |
-| Write | `h1convert::clusters`' portal and cluster layout, each collision leaf naming its cluster |
-| Check | `h1convert::flood` from sample points in every cluster: a cluster no flood reaches, a flood over 200 nodes and a door that seals nothing are Problems |
+| Write | `h1_convert::clusters`' portal and cluster layout, each collision leaf naming its cluster |
+| Check | `h1_convert::flood` from sample points in every cluster: a cluster no flood reaches, a flood over 200 nodes and a door that seals nothing are Problems |
 
 ### Lighting
 
@@ -286,7 +286,7 @@ so portals are never laid automatically over open ground.
 |---|---|---|---|
 | Draft | every face at one flat level, shaded by its angle to the sun | on each edit | none |
 | Quick | the sun and a sky fill with the sun's shadows, direct only (`content_kit::stage::light`) | on each rebuild | under a second for a courtyard (**S**) |
-| Bake | bounced light on the GPU: [gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md) | on demand, and before a package is shared | that page's |
+| Bake | bounced light on the GPU: [gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md) | on demand, and before a package is shared | that page's |
 
 Draft is drawn the moment the document builds. Quick runs on a thread
 after each rebuild (`blockout_textured::make`): `light::bake` of the faces
@@ -318,7 +318,7 @@ texture coordinates, so it reads the same texel the baked structure will.
 Detail and bump maps are not drawn, and `dev` draws white. It is lit by the
 level's sun and ambient, drawn with a small depth offset toward the camera
 so a face coplanar with structure shows, and culled part by part by its
-box ([native-objects.md](../../rewrites/native-render/objects/native-objects.md),
+box ([native-objects.md](../../engine/native-render/objects/native-objects.md),
 "Live instances").
 
 | Edit since the structure was built | The game | Shows |
@@ -717,7 +717,7 @@ A new map is a package, and the package is all that is shared.
 | 8 | Zones and baked light | Zone and Door, clusters and portals, the flood check, the Bake stage | a two-room fixture: each room drawn only through its door, node counts under the limit; a baked render beside a quick one |
 
 Slices 1 to 4 are (a). Slices 5 to 7 are (b) and need only slice 2.
-Slice 8 waits on [gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md).
+Slice 8 waits on [gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md).
 
 ## Risks
 
@@ -768,4 +768,4 @@ The owner's picks, 2026-12-04.
 - [structure-bsp.md](../../formats/tags/structure-bsp.md), [collision.md](../../formats/tags/collision.md), [pathfinding.md](../../formats/tags/pathfinding.md): the formats written.
 - [playtest.md](playtest.md), [forge-nav.md](../../tools/forge-nav/forge-nav.md): the checks and the bots' mesh.
 - [realtime-edits.md](realtime-edits.md): the live paths.
-- [gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md): the bake.
+- [gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md): the bake.

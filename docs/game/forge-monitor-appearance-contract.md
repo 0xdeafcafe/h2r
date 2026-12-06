@@ -39,7 +39,7 @@ fields, in the F5 transport.
 **Renderer.** A host model list beside the map's models (a model named
 by census entry, not by tag datum), presentation instances and light
 candidates appended to the `FrameScene` after extraction
-([framescene.md](../rewrites/frame-scene/frame-scene.md) 4.5), and the offscreen
+([framescene.md](../engine/frame-scene/frame-scene.md) 4.5), and the offscreen
 preview target.
 
 **Live.** None. No roster field, event or route carries a look.
@@ -223,8 +223,8 @@ Gaps, named:
   picker.
 - [settings-menu.md](../formats/settings/settings-menu.md): per-profile settings.
 - [objects.md](../formats/tags/objects.md): object models and variants.
-- [framescene.md](../rewrites/frame-scene/frame-scene.md),
-  [native-objects.md](../rewrites/native-render/objects/native-objects.md): the scene and the
+- [framescene.md](../engine/frame-scene/frame-scene.md),
+  [native-objects.md](../engine/native-render/objects/native-objects.md): the scene and the
   object path.
 - [film-format.md](../live/film/film-format.md), [theater-design.md](../live/theater-state/theater-design.md):
   tagged records and the player.

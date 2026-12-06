@@ -1,17 +1,17 @@
 # ugh!: the map's sound gestalt; every snd! indexes its pitch ranges, permutations and chunks.
-# Evidence: crates/formats/tags/src/sound.rs (Gestalt), docs/formats/tags/sound.md, crates/tools/h1-assets/src/sounds/gestalt.rs
-# and docs/tools/h1/assets/sounds.md ("The Halo 2 gestalt"). Fields whose only source is a public
+# Evidence: crates/formats/tags/src/sound.rs (Gestalt), docs/formats/tags/sound.md, crates/games/h1-assets/src/sounds/gestalt.rs
+# and docs/games/h1/assets/sounds.md ("The Halo 2 gestalt"). Fields whose only source is a public
 # description (marked S there: playback/scale/pitch-range-parameter fields, promotions,
 # custom playbacks) stay unnamed.
 group ugh! 0x58 align 4
-  0x0 block playbacks 0x38 align 4 -- E snd! flags 0x400/0x800 take the distances from the sound class instead of playback +0x0/+0x4 (0x00124fc0, 0x00125010, 0x0012ac20); stride V (docs/tools/h1/assets/sounds.md:134,158; h1sounds gestalt.rs:39)
-    0x0 f32 minimum_distance -- E 0x00124fc0/0x0012ac20 read in place of the class minimum unless snd! flag 0x400 (docs/tools/h1/assets/sounds.md:158)
-    0x4 f32 maximum_distance -- E 0x00125010/0x0012ac20 read in place of the class maximum unless snd! flag 0x800 (docs/tools/h1/assets/sounds.md:158)
+  0x0 block playbacks 0x38 align 4 -- E snd! flags 0x400/0x800 take the distances from the sound class instead of playback +0x0/+0x4 (0x00124fc0, 0x00125010, 0x0012ac20); stride V (docs/games/h1/assets/sounds.md:134,158; h1sounds gestalt.rs:39)
+    0x0 f32 minimum_distance -- E 0x00124fc0/0x0012ac20 read in place of the class minimum unless snd! flag 0x400 (docs/games/h1/assets/sounds.md:158)
+    0x4 f32 maximum_distance -- E 0x00125010/0x0012ac20 read in place of the class maximum unless snd! flag 0x800 (docs/games/h1/assets/sounds.md:158)
     0x8 unknown 0x30
   0x8 block block_8 0x14 align 4
     0x0 unknown 0x14
-  0x10 block import_names 0x4 align 4 -- V string IDs (docs/tools/h1/assets/sounds.md:136; h1sounds gestalt.rs:43)
-    0x0 string name -- V string ID (docs/tools/h1/assets/sounds.md:136)
+  0x10 block import_names 0x4 align 4 -- V string IDs (docs/games/h1/assets/sounds.md:136; h1sounds gestalt.rs:43)
+    0x0 string name -- V string ID (docs/games/h1/assets/sounds.md:136)
   0x18 block block_18 0xa align 4
     0x0 unknown 0xa
   0x20 block pitch_ranges 0xc align 4 -- V stride 12; snd! +8/+0xa select a run (sound.rs:162,195; sound.md:31-32)
@@ -20,8 +20,8 @@ group ugh! 0x58 align 4
     0xa u16 permutation_count -- V (sound.rs:206; sound.md:32)
   0x28 block permutations 0x10 align 4 -- V stride 16 (sound.rs:163,196; sound.md:33)
     0x0 unknown 0x5 -- S name index, skip fraction, gain (sound.rs Permutation); the permutation order while the sound has no extra info (h1sounds convert.rs)
-    0x5 i8 extra_info_descriptor -- E the signed index of a descriptor in the sound's extra-info resource: mouth offset, mouth length, facial-sequence offset and length (0x0018c720..0x0018ca20; sound.rs Permutation::extra_info_descriptor; docs/tools/h1/assets/sounds.md "Dialogue mouth curves")
-    0x6 u16 length_ms -- E 0x00218c60 returns it x0.001 as a playing impulse's length in campaign; V 03a dialogue (docs/tools/h1/assets/sounds.md:188-191)
+    0x5 i8 extra_info_descriptor -- E the signed index of a descriptor in the sound's extra-info resource: mouth offset, mouth length, facial-sequence offset and length (0x0018c720..0x0018ca20; sound.rs Permutation::extra_info_descriptor; docs/games/h1/assets/sounds.md "Dialogue mouth curves")
+    0x6 u16 length_ms -- E 0x00218c60 returns it x0.001 as a playing impulse's length in campaign; V 03a dialogue (docs/games/h1/assets/sounds.md:188-191)
     0x8 u32 encoded_size -- V equals the sum of its chunks' sizes for every permutation (sound.rs:215,287; sound.md:33)
     0xc u16 first_chunk -- V (sound.rs:216; sound.md:33)
     0xe u16 chunk_count -- V (sound.rs:217; sound.md:33)
@@ -32,7 +32,7 @@ group ugh! 0x58 align 4
     0x1c block block_1c 0x30 align 4
       0x0 unknown 0x30
     0x24 unknown 0x10
-  0x38 data runtime_permutation_flags align 4 -- V one bit per permutation; multi-permutation ranges own non-overlapping bit runs inside it (h1sounds gestalt.rs:53; tests/real_disc.rs:257-299; docs/tools/h1/assets/sounds.md:141)
+  0x38 data runtime_permutation_flags align 4 -- V one bit per permutation; multi-permutation ranges own non-overlapping bit runs inside it (h1sounds gestalt.rs:53; tests/real_disc.rs:257-299; docs/games/h1/assets/sounds.md:141)
   0x40 block chunks 0xc align 4 -- V stride 12; raw-resource spans of encoded samples (sound.rs:164,197; sound.md:34)
     0x0 raw pointer -- V file selector in the top two bits; every span lies inside its file (sound.rs:226; sound.md:34)
     0x4 u32 size -- V byte length (bit 31 a flag of unknown meaning, masked off) (sound.rs:228-229; sound.md:34)
@@ -43,9 +43,9 @@ group ugh! 0x58 align 4
     0x8 block block_8 0x4 align 4
       0x0 unknown 0x4
     0x10 unknown 0xc
-  0x50 block extra_infos 0x2c align 4 -- V stride 0x2c by coverage; E the extra-info resource a speaking unit's sound class requests for lip sync, named by snd! +0xe (0x0018c630; docs/tools/h1/assets/sounds.md "The Halo 2 gestalt", "Dialogue mouth curves")
+  0x50 block extra_infos 0x2c align 4 -- V stride 0x2c by coverage; E the extra-info resource a speaking unit's sound class requests for lip sync, named by snd! +0xe (0x0018c630; docs/games/h1/assets/sounds.md "The Halo 2 gestalt", "Dialogue mouth curves")
     0x0 unknown 0x8 -- V a child block no retail element has and whose layout is unknown; present is refused (h1sounds gestalt.rs:67; sound.rs Gestalt::decode)
-    0x8 raw resource -- V an hklb block: the mouth curves and their descriptors (sound.rs ExtraInfo; docs/tools/h1/assets/sounds.md "Dialogue mouth curves")
+    0x8 raw resource -- V an hklb block: the mouth curves and their descriptors (sound.rs ExtraInfo; docs/games/h1/assets/sounds.md "Dialogue mouth curves")
     0xc rawsize resource_size of=0x8 -- V the resource's whole byte length (h1sounds tests/sounds/real_disc.rs mouth_resource)
     0x10 unknown 0x8 -- V 16 and the resource's own size word (real_disc.rs mouth_resource; h1sounds mouth.rs)
     0x18 block locators 0x10 align 4 -- E the loader follows both locators: the curve data first, the descriptors second (real_disc.rs mouth_resource; h1sounds mouth.rs; sound.rs Gestalt::mouth_curve)

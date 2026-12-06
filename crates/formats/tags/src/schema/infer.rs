@@ -323,7 +323,7 @@ pub fn infer(maps: &mut [MapSample]) -> Schema {
 /// Groups only converters write: no retail map has an instance, so
 /// inference never sees them. Each takes its whole relocation layout from
 /// its definition. `hmt ` is the Halo 1 campaign's rebuilt HUD message list
-/// (`defs/hmt_.txt`, docs/tools/h1/campaign/text.md): retail scenarios leave
+/// (`defs/hmt_.txt`, docs/games/h1/campaign/text.md): retail scenarios leave
 /// `scnr +0x208` null.
 pub const CONVERTER_GROUPS: &[FourCC] = &[FourCC(*b"hmt ")];
 
@@ -434,7 +434,7 @@ pub fn apply_engine_data(schema: &mut Schema) {
 /// - the magazines' (`weap +0x2c0`) `+0x44` chambering effect (S: between
 ///   two `jpt!` group words, as the reloading effect at `+0x34`).
 ///
-/// Halo 1's weapons fill each (`h1objects::arsenal::WEAPON_EFFECTS`,
+/// Halo 1's weapons fill each (`h1_objects::arsenal::WEAPON_EFFECTS`,
 /// `MAGAZINE_CHAMBERING_EFFECT`).
 pub const ENGINE_REFS: &[(FourCC, &[u32], u32)] = &[
     (FourCC(*b"bipd"), &[], 0x4c),
@@ -505,7 +505,7 @@ pub fn apply_engine_refs(schema: &mut Schema) {
 /// it came out 4 bytes. Every object palette is read with one `0x28`-byte
 /// stride and its datum at `+4` (`0x000a743b`..`0x000a7473`, through the
 /// object type table `0x00468630`; checked in
-/// `h1convert/tests/h2_scenario.rs`).
+/// `h1_convert/tests/h2_scenario.rs`).
 ///
 /// The scenery placement stride comes from the same object type table
 /// (`scenario_edit::layout::BLOCKS`). HaloScript syntax slots are 0x14
@@ -555,7 +555,7 @@ pub fn apply_engine_strides(schema: &mut Schema) {
 ///   `+0x34`), their cluster masks words, flight hints at `+0x80`.
 ///
 /// The Halo 1 campaign converter writes these strides
-/// (`h1campaign::ai::h2::layout`); a definition that disagreed refused the
+/// (`h1_campaign::ai::h2::layout`); a definition that disagreed refused the
 /// converted scenario (docs/formats/tags/tag-schema.md, step 13).
 pub const ENGINE_AI_BLOCKS: &[u32] = &[0x160, 0x168];
 

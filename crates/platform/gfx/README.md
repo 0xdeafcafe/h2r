@@ -38,4 +38,4 @@ Domain `platform`; it depends only on `timeline`. `assets`, `viewer`,
 
 - [docs/platform/gfx/graphics.md](../../../docs/platform/gfx/graphics.md)
 - [docs/formats/shaders/shaders.md](../../../docs/formats/shaders/shaders.md)
-- [docs/rewrites/native-render/post/high-resolution.md](../../../docs/rewrites/native-render/post/high-resolution.md)
+- [docs/engine/native-render/post/high-resolution.md](../../../docs/engine/native-render/post/high-resolution.md)

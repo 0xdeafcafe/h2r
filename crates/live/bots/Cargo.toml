@@ -10,7 +10,7 @@ rustc-hash = { workspace = true }
 serde.workspace = true
 live-proto.workspace = true
 input = { path = "../../platform/input", default-features = false }
-engine = { path = "../../rewrites/engine" }
+engine = { path = "../../engine/engine" }
 # A hill's area, the zone a script scores (bots::objective::Hill).
 game-markers = { path = "../../formats/game-markers" }
 # The actor pool Firefight's bots read their enemies from (bots::firefight).
@@ -34,7 +34,7 @@ host-dirs.workspace = true
 timeline = { path = "../../runtime/timeline" }
 
 [dev-dependencies]
-h1map = { path = "../../tools/h1map" }
+h1-map = { path = "../../games/h1-map" }
 serde_json.workspace = true
 xiso = { path = "../../formats/xiso" }
 

@@ -13,7 +13,7 @@ by running processes side by side ([sim.md §7](sim.md#7-parallel-runs-ab-and-tu
 The rule that binds every lever: the same build and switches give the same
 match ([sim.md §8](sim.md#8-determinism)), and a lever that
 replaces guest code is proven by equal state hashes against the lifted
-code ([sim-rewrite.md](../../rewrites/sim-rewrite.md), bar E), unless the user
+code ([sim-rewrite.md](../../engine/sim-rewrite.md), bar E), unless the user
 signs it off as deterministic only.
 
 Evidence labels are those of [docs-style.md](../../meta/docs-style.md).
@@ -75,13 +75,13 @@ The first run with `impl.sim.native` actually installed measured the same
 speed as off ([notes](notes/sim-10x.md)). The code says why (**Code**).
 
 - **The object bodies are ports of the machine, not of the work.**
-  `crates/rewrites/engine/src/sim_objects` (96 bodies, about 31,700 lines)
+  `crates/engine/engine/src/sim_objects` (96 bodies, about 31,700 lines)
   reproduces each function register by register over the retail stack
   frame: every push, every flag (`sim_physics::logic`, `arithmetic`),
   every load and store through `Guest::u32` (a page-table lookup and a
   bounds check each, `crates/runtime/runtime/src/guest.rs`,
   `read_bytes`). That is the callout contract of
-  [sim-rewrite-objects.md](../../rewrites/sim-objects/sim-rewrite-objects.md#bodies-segments-frames),
+  [sim-rewrite-objects.md](../../engine/sim-objects/sim-rewrite-objects.md#bodies-segments-frames),
   and it makes the bodies swappable with the lifted code at any site. It
   also makes their own-code cost about that of the lifted code (*k* near
   1). Clang deletes dead flag writes in the lifted function; the Rust
@@ -99,7 +99,7 @@ speed as off ([notes](notes/sim-10x.md)). The code says why (**Code**).
   its host frame. The callee then runs as an outermost handler (its own
   `h2abi_v1_fast_acquire`), its return goes through the runner's resume
   lookup to the body's installed closure
-  (`crates/rewrites/sim-bridge/src/sim_objects.rs`, `install_table`),
+  (`crates/engine/sim-bridge/src/sim_objects.rs`, `install_table`),
   which takes a memory guard (`ctx.memory()`: a mutex, and under the paged
   model the gate and the dirty drain), checks the float environment,
   binary-searches the body table and re-enters the body's `match` on `pc`.
@@ -109,13 +109,13 @@ speed as off ([notes](notes/sim-10x.md)). The code says why (**Code**).
   `1420f0` and the CRT `_ftol2`. The unit shell alone makes nine calls.
 - **Animation is a real kernel but a thin slice.**
   `engine::sim_anim::stream` samples from a decoded clip with no guest
-  access ([anim-sampling.md](../../rewrites/sim-anim/anim-sampling.md)). It replaces
+  access ([anim-sampling.md](../../engine/sim-anim/anim-sampling.md)). It replaces
   `2798a0` and below: 3.5% of the Waterworks thread, less the first-person
   share a phantom roster does not have. About 0.19 ms on Lockout all-in.
 - **Collision takes two leaves.** The always-installed collision world answers
   point-to-leaf and location; the vector and instance traces run the
   original while their float environments are observed
-  (`crates/rewrites/sim-bridge/src/sim_native.rs`, `COLLISION_OBSERVED`).
+  (`crates/engine/sim-bridge/src/sim_native.rs`, `COLLISION_OBSERVED`).
 
 So the expected result of turning the three on is animation's 0.1 ms,
 plus or minus the callout cost of the objects. Census M2 measures both.
@@ -140,8 +140,8 @@ discounted by risk.
 | 10 | Emitter: sample the host float mode once per handler activation, not once per run of SSE operations (`h2sn_host_mode` is 1.4% of the Waterworks thread) | 0.05–0.15 | 0.27 | one emitter lane, one image rebuild | medium | batch with the next image rebuild |
 | 11 | PGO image trained on sim matches (`H2_PGO`, [BUILD-CACHE.md](../../recompiler/emit/build-cache.md)) | 0.1–0.25 | unknown | built; two image builds | low | measure in a quiet gap |
 | 12 | Effects and particles: phase 6 at bar E, or particles off under sign-off | 0.2 | 0.36 | weeks at bar E; one lane for the cut | high for the cut: particle setup draws from the shared RNG, effect parts deal damage | not by hand; the tier covers it |
-| 13 | Finish native collision (slices S2–S7 of [sim-rewrite-collision.md](../../rewrites/sim-collision/sim-rewrite-collision.md)) | 0.08–0.10 | 0.16 | six lanes | medium | not for this goal: a phantom roster has no camera asking |
-| 14 | Havok by hand at bar E ([sim-rewrite-havok.md](../../rewrites/sim-havok/sim-rewrite-havok.md)) | 0.55 | 0.91 | ten slices | very high | not for this goal; the tier gives its speed with no semantic risk |
+| 13 | Finish native collision (slices S2–S7 of [sim-rewrite-collision.md](../../engine/sim-collision/sim-rewrite-collision.md)) | 0.08–0.10 | 0.16 | six lanes | medium | not for this goal: a phantom roster has no camera asking |
+| 14 | Havok by hand at bar E ([sim-rewrite-havok.md](../../engine/sim-havok/sim-rewrite-havok.md)) | 0.55 | 0.91 | ten slices | very high | not for this goal; the tier gives its speed with no semantic risk |
 | 15 | More register-level object bodies | 0 ± 0.1 | 0.14 | weeks | low | stop; keep the bodies as oracles and as the event source |
 | 16 | Sound sim rewrite at bar E (phase 4) | 0.3–0.4 | 0.73 | weeks | medium | only if lever 6 is refused and the tier gate fails |
 | 17 | Rust jobs inside a tick | 0 | small | — | determinism | no ([2026-11-20-sim.md](../../reviews/2026-11-20-sim.md), 4.5) |
@@ -226,12 +226,12 @@ hours without running anything. The coordinator checks, tests and measures.
 | **A1** timing report | Sim report gains `wall.bots_ms_per_tick` (game-thread time in observe, think and conclude), `dispatch_per_tick`, `flat.fixups_per_tick`; match key `components = false` leaves `state_components_v1` out for timing arms | `crates/live/sim-bench/src/metrics.rs`, `crates/extensions/game-core/src/sim_glue.rs`, `crates/apps/cli/src/sim_cmd.rs`, [sim.md](sim.md) | none | metrics unit tests on the JSON; `h2 sim diff` on a report without components says so | ≤ 0.05 |
 | **A2** profiler host category and `h2 profile attribute` | Slices 1 and 2 of [sim-attribution.md](sim-attribution.md#slices-a-lane-can-start) | `crates/tools/perf` | none | its symbolize tests; the tool reproduces the page's totals from the 2026-11-20 profile | 0; makes M1 one command |
 | **B1** brain threads (measured: batched is 9% slower, so the default is serial) | A single `h2 sim run` thinks serially unless the match or the environment says otherwise; match keys `bot_threads` and `bot_pipeline`; the environment variables win | `crates/live/bots/src/think.rs` (`Mode`), `crates/apps/cli/src/sim_cmd.rs`, `crates/live/sim-bench` match file, sim.md, switches.md | match key, default batched | unit test of the precedence; `h2 sim diff` serial against batched prints nothing (M3) | 0.2–0.3 |
-| **B2** small host fixes (built) | The read is in [cache-slots.md](../../runtime/cache-slots.md#the-status-poll): the poll `0x163680` asks `0x213f10` two to five times a frame, and its answer is a pure function of the path, the slot paths, the copy requests, the queued paths and the CRT locale. `engine::map_status` keys the answer on all of them plus the entry ESP; a hit returns EAX, ECX, EDX and the arithmetic flags as the original left them. `InputManager::sync` with no backend, gate or pad only counts, and `service_input` skips the empty signal round trip. `vfs::host` builds each record path once (`RecordPaths`), with no allocation per byte | `crates/rewrites/engine/src/map_status.rs`, `crates/rewrites/sim-bridge/src/sim_status_poll.rs`, `crates/platform/input/src/device.rs`, `crates/platform/xapi/src/register.rs`, `crates/runtime/vfs/src/host.rs` | none for the hook, always on light hosts (1.3% on Lockout, [note](notes/sim-10x.md#2026-11-22-the-status-poll-on-the-quiet-laptop)); none for the host fixes, which change nothing the guest sees | `map_status_differential` (the status and the poll against the lifted original, `H2_XBE`); `h2 sim diff` on against off, arena hashes on | 0.10–0.15 |
+| **B2** small host fixes (built) | The read is in [cache-slots.md](../../runtime/cache-slots.md#the-status-poll): the poll `0x163680` asks `0x213f10` two to five times a frame, and its answer is a pure function of the path, the slot paths, the copy requests, the queued paths and the CRT locale. `engine::map_status` keys the answer on all of them plus the entry ESP; a hit returns EAX, ECX, EDX and the arithmetic flags as the original left them. `InputManager::sync` with no backend, gate or pad only counts, and `service_input` skips the empty signal round trip. `vfs::host` builds each record path once (`RecordPaths`), with no allocation per byte | `crates/engine/engine/src/map_status.rs`, `crates/engine/sim-bridge/src/sim_status_poll.rs`, `crates/platform/input/src/device.rs`, `crates/platform/xapi/src/register.rs`, `crates/runtime/vfs/src/host.rs` | none for the hook, always on light hosts (1.3% on Lockout, [note](notes/sim-10x.md#2026-11-22-the-status-poll-on-the-quiet-laptop)); none for the host fixes, which change nothing the guest sees | `map_status_differential` (the status and the poll against the lifted original, `H2_XBE`); `h2 sim diff` on against off, arena hashes on | 0.10–0.15 |
 | **C1** sound off | Step 0, read with `h2 disasm`: the path the title takes when DirectSound creation fails or reports no device, and the flag the sound manager then tests (`125b40`, `1293f0`). Under the switch the sim boots down that path, so the guest runs its own no-sound code. If the title has no such path, stop and report: do not stub entries. Read done: the path is partial, so the lane stopped ([note](notes/sim-10x.md#2026-11-22-lane-c1s-read-the-titles-no-sound-path)) | `crates/platform/dsound` (the refusal), `crates/extensions/game-core/src/sim_glue.rs` | `impl.sim.sound-off` | unit test of the refusal; M5: equal `gameplay` digests against sound on over 20 seeds, or the first differing component from `h2 sim diff` for the user to judge | 0.5–0.65 |
-| **K1** in-place callouts (built) | [spec](../../runtime/sim-10x-callouts.md): `ExecCtx::call_inline`, used by `sim_objects::drive_in_place` | `crates/runtime/runtime/src/direct.rs`, `crates/rewrites/sim-bridge/src/sim_objects.rs` | none (direct calls off) | the spec's runtime tests; `sim_objects_differential` unchanged; `h2 sim diff` on against off, arena hashes on | 0.10–0.25 with objects on |
-| **R1** Rust tick driver | A body for `GAME_TICK` (`137fe0`) that calls the retail phases in retail order through `call_inline`, with inclusive CPU time and an optional arena hash per phase in the report ([2026-11-20-sim.md](../../reviews/2026-11-20-sim.md), 4.4). Needs K1 | new `crates/rewrites/engine/src/sim_tick.rs`, `crates/rewrites/sim-bridge` installer, `sim-bench` report | `impl.sim.tick-driver` | differential: the transcript of calls from `GAME_TICK` equals the lifted function's; `h2 sim diff` | 0; gives per-phase time, and the tier its stage 3 roots |
+| **K1** in-place callouts (built) | [spec](../../runtime/sim-10x-callouts.md): `ExecCtx::call_inline`, used by `sim_objects::drive_in_place` | `crates/runtime/runtime/src/direct.rs`, `crates/engine/sim-bridge/src/sim_objects.rs` | none (direct calls off) | the spec's runtime tests; `sim_objects_differential` unchanged; `h2 sim diff` on against off, arena hashes on | 0.10–0.25 with objects on |
+| **R1** Rust tick driver | A body for `GAME_TICK` (`137fe0`) that calls the retail phases in retail order through `call_inline`, with inclusive CPU time and an optional arena hash per phase in the report ([2026-11-20-sim.md](../../reviews/2026-11-20-sim.md), 4.4). Needs K1 | new `crates/engine/engine/src/sim_tick.rs`, `crates/engine/sim-bridge` installer, `sim-bench` report | `impl.sim.tick-driver` | differential: the transcript of calls from `GAME_TICK` equals the lifted function's; `h2 sim diff` | 0; gives per-phase time, and the tier its stage 3 roots |
 | **E1** SSE mode sample | `H2_FP_SAMPLE` (`crates/recompiler/emit/c/h2sse_native.h`) is taken once per handler activation and again after each call or control-word write, not at the first operation of each register-only run | `crates/recompiler/emit/c/h2sse_native.h`, `crates/recompiler/emit/src/c.rs` | none (image) | `emit` SSE tests; the sse-oracle sweep; hash gate on the rebuilt image | 0.05–0.15 |
-| **T1–T8** the sim tier | [spec](../../recompiler/emit/sim-10x-tier.md), "Lanes" | `crates/recompiler/emit/src/sim.rs`, `emit/c/h2tier.h`, new `crates/runtime/runtime/src/tier.rs`, `crates/rewrites/sim-bridge` | `H2_SIM_TIER` at build, `impl.sim.tier` at run | the spec's ladder | 0.9, then 1.7, then 2.4–3.0 |
+| **T1–T8** the sim tier | [spec](../../recompiler/emit/sim-10x-tier.md), "Lanes" | `crates/recompiler/emit/src/sim.rs`, `emit/c/h2tier.h`, new `crates/runtime/runtime/src/tier.rs`, `crates/engine/sim-bridge` | `H2_SIM_TIER` at build, `impl.sim.tier` at run | the spec's ladder | 0.9, then 1.7, then 2.4–3.0 |
 
 **Needs a Fable-level spec first:** T1–T8 ([sim-10x-tier.md](../../recompiler/emit/sim-10x-tier.md))
 and K1 ([sim-10x-callouts.md](../../runtime/sim-10x-callouts.md)); both are written.
@@ -450,10 +450,10 @@ against M0's `aa1`, then `timed`, on Lockout and Waterworks.
 | 5.5 ms on Lockout, 6.2 ms on Ascension, four phantoms | Run | [notes/sim-10x.md](notes/sim-10x.md) |
 | The family and kind rows | S | the note's arithmetic over [sim-attribution.md](sim-attribution.md); M1 |
 | The native subsystems never installed before the point-shape fix; on equals off in speed under load | Run | the note |
-| Object bodies keep retail frames, registers and flags; a callout returns a `CALL` transfer | Code | `crates/rewrites/engine/src/sim_objects/mod.rs` (`drive`, `Next`), `object.rs` |
+| Object bodies keep retail frames, registers and flags; a callout returns a `CALL` transfer | Code | `crates/engine/engine/src/sim_objects/mod.rs` (`drive`, `Next`), `object.rs` |
 | A thunk-run override continues inline only on a plain return | Code | `crates/runtime/runtime/src/direct.rs` module doc |
 | T1–T3, F3–F5 built and unmeasured | Code | [contract](../../runtime/contract-thin-transfers-flat-ram.md), first paragraph |
-| The sim tier compiles five roots in a test dylib and is not in the image | Code | `crates/recompiler/emit/src/sim.rs`, `crates/rewrites/engine/tests/sim_tier_differential.rs` |
+| The sim tier compiles five roots in a test dylib and is not in the image | Code | `crates/recompiler/emit/src/sim.rs`, `crates/engine/engine/tests/sim_tier_differential.rs` |
 | `h2 lab` runs `h2 play` jobs only | Code | `crates/apps/h2-lab/src/proto.rs` (`RUN_ENV`, `check_play_args`) |
 | A slice is 65,536 guest accesses | Code | `runtime::preempt::DEFAULT_SLICE` |
 | Every expected and ceiling figure | S | its measurement above |
@@ -478,7 +478,7 @@ against M0's `aa1`, then `timed`, on Lockout and Waterworks.
 - [sim-headless-skips.md](sim-headless-skips.md): work a headless sim does for no consumer, classed for state, films and the viewer.
 - [notes/sim-10x.md](notes/sim-10x.md): the measurements and the budget arithmetic.
 - [sim-attribution.md](sim-attribution.md), [sim-budget.md](sim-budget.md): the profile this scales from.
-- [sim-rewrite.md](../../rewrites/sim-rewrite.md): the phases, the ownership rule and the exactness bars.
+- [sim-rewrite.md](../../engine/sim-rewrite.md): the phases, the ownership rule and the exactness bars.
 - [contract-thin-transfers-flat-ram.md](../../runtime/contract-thin-transfers-flat-ram.md): levers 2 and 3.
 - [2026-11-20-sim.md](../../reviews/2026-11-20-sim.md): the review that proposed the tier and the tick driver.
 - [host-halving.md](../live-server/dedicated-host/host-halving.md): the same levers priced for a paced host.

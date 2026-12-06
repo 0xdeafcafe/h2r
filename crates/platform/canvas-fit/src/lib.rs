@@ -1,4 +1,4 @@
-//! The one widescreen rule (docs/rewrites/native-render/post/high-resolution.md, "Window
+//! The one widescreen rule (docs/engine/native-render/post/high-resolution.md, "Window
 //! shapes"). The guest draws a 640x480 canvas; the window stretches it to
 //! its own shape. Pure arithmetic with no dependencies, so the device
 //! (`d3d::backend::UiFit`, `ScaledBackend::anamorphic_guest_frame`) and the

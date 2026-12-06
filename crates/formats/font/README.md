@@ -7,7 +7,7 @@ binary and checked against every font file on the disc.
 ## Where it sits
 
 Domain `formats`; no workspace dependencies. `boot` and `game` use it to
-draw host text, `hud-edit` and `h1objects` to read and write fonts, and
+draw host text, `hud-edit` and `h1-objects` to read and write fonts, and
 `cli` to inspect them.
 
 ## Layout

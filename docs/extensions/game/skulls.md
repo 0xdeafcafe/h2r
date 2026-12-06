@@ -1,7 +1,7 @@
 # Campaign skulls per profile
 
 Status: Built. Pickup tracking, per-profile storage and the campaign-start apply (`boot::skulls`, the settings store's per-profile values) are seen working. The Skulls page between the difficulty and the level (`boot::skulls_screen`, `boot::skulls_menu`, our own list class with the level select's layout, "Menu" below) is tested offline; "Not verified" lists what only a run shows.
-Code: `crates/extensions/game-core/src/skulls.rs`, `skulls_screen.rs`, `skulls_menu.rs`, `skulls_mp.rs`, `skulls_custom.rs`, `skulls_model.rs` (and `skulls_model/gpu.rs`), `skull_glyphs.rs`, `crates/rewrites/native-render/src/showcase.rs`, `showcase_gpu.rs`. Tests: in those files and `crates/rewrites/native-render/tests/showcase_gpu.rs`.
+Code: `crates/extensions/game-core/src/skulls.rs`, `skulls_screen.rs`, `skulls_menu.rs`, `skulls_mp.rs`, `skulls_custom.rs`, `skulls_model.rs` (and `skulls_model/gpu.rs`), `skull_glyphs.rs`, `crates/engine/native-render/src/showcase.rs`, `showcase_gpu.rs`. Tests: in those files and `crates/engine/native-render/tests/showcase_gpu.rs`.
 Switch: feature ids `skulls`, `skulls-page`, `skulls-screen`, `skulls-mp`, `skulls-mp-row`, `skulls-mp-screen`, `skulls-custom`, `skulls-model` (`H2_FEATURES=<id>=off`), and `H2_SKULLS_REVEAL`; listed in [switches.md](../../runtime/switches.md).
 
 The ask: a skull a player has picked up is remembered on their profile, and
@@ -184,7 +184,7 @@ layout, from the design system's parts (`skulls_menu::SkullsScreen`,
 - **Title**: "SKULLS" on both, in capitals.
 - **Rows, in groups by order**: Start Level first, focused when the page
   opens; then the level's options (on a Halo 1 level, "Assets: Halo 1"
-  and "HUD: Halo 1", [Halo 1 options](../../tools/h1/multiplayer/multiplayer.md)); then
+  and "HUD: Halo 1", [Halo 1 options](../../games/h1/multiplayer/multiplayer.md)); then
   the skulls, gold first ("Gold and silver" below), then our six ("Our
   skulls"). Retail's lists have no header or separator rows, so the
   order alone groups them. The multiplayer screen has only its skulls.

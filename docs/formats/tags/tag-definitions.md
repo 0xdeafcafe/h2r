@@ -9,7 +9,7 @@ choice made here.
 The Halo 1 converter writes scenery, vehicles, bipeds, devices, physics
 models, effects, weapons and particles from these definitions. That
 behaviour, with its per-section evidence, is in
-[../halo1/rebuild.md](../../tools/h1/objects/rebuild.md).
+[../halo1/rebuild.md](../../games/h1/objects/rebuild.md).
 
 [tag-schema.md](tag-schema.md) knows where a group's pointers, references,
 string IDs and raw pointers are, and nothing else. A converter that knows
@@ -112,7 +112,7 @@ review, as a name does: the evidence goes in the line's meaning text.
 | `applies=frame\|use\|creation` | a field, `block`, `struct`, `group` line | When a live write shows. Inherited, below. |
 | `beside=<field>` | a field line of a group root | A display group: the field is listed right after the named field of the same element, in Studio's field panel and `h2 object`. Byte order is unchanged. See [Engine extensions](#engine-extensions). |
 | `retail=<size>` | a `group` line | The retail root's size, below the group's: the bytes past it are an engine extension. See [Engine extensions](#engine-extensions). |
-| `runtime=1` | a field line | The game writes the field while it plays. The generated structs of the simulation's typed tag store leave it out ([tag-store.md](../../rewrites/sim-tags/tag-store.md)). Needs evidence of the write in the meaning text. |
+| `runtime=1` | a field line | The game writes the field while it plays. The generated structs of the simulation's typed tag store leave it out ([tag-store.md](../../engine/sim-tags/tag-store.md)). Needs evidence of the write in the meaning text. |
 
 ```text
 struct shared 0x8 title="Shared kind" applies=use
@@ -169,12 +169,13 @@ hold both, so each group has its own copy from `0x1c8`.
 
 ## Engine extensions
 
-A group can carry fields retail Halo 2 has no room for, in an area
-appended past every retail byte of its root. The fields are Halo 3's, so
-only a tag in Halo 3's format has the area (its format marker,
-[source-formats.md](source-formats.md); `defs::EXTENSION_FORMAT`).
-The `group` line names the retail size with `retail=`, and the first
-extension field is the signature word:
+A group can carry fields retail Halo 2 has no room for, in areas appended
+past every retail byte of its root: one area per source format, Halo 3's
+from `retail=` and Halo 1's from `h1=`. A tag has only the area of its own
+format (its format marker, [source-formats.md](source-formats.md);
+`StructDef::extension_area`), so a Halo 3 tag never reads Halo 1's fields
+and the reverse. The `group` line names the retail size with `retail=`,
+and the first extension field is the signature word:
 
 ```text
 group vehi 0x3a0 retail=0x300
@@ -187,18 +188,30 @@ group vehi 0x3a0 retail=0x300
 
 | Rule | Where |
 |---|---|
-| `retail=` is below the group's size, no field crosses it, and the area opens with `<retail> u32 extension_signature` | `defs::check_extension` |
+| `retail=` is below the group's size, no field crosses it, and the area opens with `<retail> u32 extension_signature`. `h1=` (needs `retail=`, at or past it, below the size) starts Halo 1's area, which opens with `<h1> u32 h1_extension_signature`; Halo 3's area is `retail..h1`, and is empty when `h1 == retail` (a group with a Halo 1 area only) | `defs::check_extension` |
 | The signature word is written as `h2ex` (`defs::EXTENSION_SIGNATURE`, little-endian), for a person reading the bytes; no reader tests it | `defs.rs` |
-| A Halo 3 tag always has the whole root, the extension at its defaults when it uses none (`defs::encode_as` with `TagFormat::Halo3`) | `defs::encode_as` |
-| A Halo 2 or Halo 1 tag has the retail root; a record of one that sets an extension field is an error naming it (`defs::encode` writes Halo 2's) | `defs::encode_as` |
-| A root of the retail size decodes as the retail part, the extension's fields at their defaults | `defs::decode`, `defs::from_built` |
+| A tag in a format with an area always has the root to the end of that area, the area at its defaults when the record uses none and its signature written: a Halo 3 root ends at `h1` (the size when there is no Halo 1 area), a Halo 1 root at the size with Halo 3's area zero (`defs::encode_as`, `StructDef::extension_end`) | `defs::encode_as`, `defs::to_built_as` |
+| Any other tag has the retail root; a record that sets a field of an area its format lacks is an error naming it, so a Halo 3 record cannot set a Halo 1 field (`defs::encode` writes Halo 2's) | `defs::encode_as` |
+| A root of a shorter size than the definition (the retail size, or Halo 3's end) decodes as that part of it, the rest at their defaults | `defs::decode`, `defs::from_built` |
 | `to_built` has no format: it writes the retail root, or the whole root with the signature when the record uses the extension | `defs::to_built` |
 | The schema check and the registry merge use the retail part (`StructDef::retail_part`) | `defs::agree`, `registry::merge` |
-| A reader goes by the format marker before it trusts a byte past `retail`: past a retail root lies whatever follows it | `StructDef::extension_present(format, root)`; `sim_tags::read::extended`; `h3_extension::Extension::read` |
-| A Halo 3 store refuses a tag of a group with an extension whose root is shorter than the group's | `h1store::Store::put` |
+| A reader goes by the format marker before it trusts a byte past `retail`, and reads only the area of its own format: past a retail root lies whatever follows it | `StructDef::extension_present(format, root)`; `sim_tags::read::{extended, extended_by}`; `h3_extension::Extension::read` |
+| A Halo 1 or Halo 3 store refuses a tag of a group with an area for its format whose root is shorter than the area's end | `h1_store::Store::put` |
 
 The groups with an extension: `vehi` ([objects.md](objects.md),
-"Engine extension: vehi").
+"Engine extension: vehi"), `mach` and `ctrl` ([objects.md](objects.md),
+"Engine extension: mach and ctrl"), and `bipd` (`0x314..0x360`), `hlmt`
+(`0xfc..0x104`), which carry the numbers Halo 3's biped step reads, and
+`matg` (`0x284..0x2fc`: the player information, the falling damage effects
+and the four grenade slots, in the globals sheet)
+([h3-bipeds.md](../../games/h3/bipeds.md), "The extension bytes"). `weap`
+(`0x31c..0x364`, with the `h3_triggers` and `h3_barrels` sidecar blocks), `proj`
+(`0x1a4..0x1ec`) and `matg`'s `h3_grenades` block carry Halo 3's weapon kinds
+([h3-weapons.md](../../games/h3/weapon-sim.md), "The extension bytes"). `jpt!`
+has both: Halo 3's (`0xc8..0xdc`, the same page) and Halo 1's
+(`0xdc..0xe8`: `h1_damage_category`, `h1_death_impulse`, written by
+`h1-objects` for the dialogue, [source-formats.md](source-formats.md)).
+Halo 2's `stun` and `maximum_stun` (`+0x34`, `+0x38`) hold only stun.
 
 ### Display groups
 
@@ -212,10 +225,11 @@ the field itself, and a target that is itself `beside` another field.
 
 `StructDef::display_order` gives the order over a definition's fields,
 and `registry::display_order(layout, def, extension)` over a layout's
-top-level fields. With `extension` false it leaves the extension out,
-as for a retail tag. Studio's field panel (`fields::row::rows`) lists a
-tag root in that order, and `h2 object --entry <image entry>` prints a
-Halo 3 tag's extension with the field each one sits beside.
+top-level fields. With `extension` `None` it leaves the extension areas
+out, as for a retail tag; `Some(format)` lists the area of that format
+only. Studio's field panel (`fields::row::rows`) lists a tag root in that
+order, and `h2 object --entry <image entry>` prints a tag's extension
+(its own format's) with the field each one sits beside.
 
 ## The API
 
@@ -355,7 +369,7 @@ summary:
     marker `0x000b8c40`).
   - V: widgets, change colours, predicted resources (each element's `+4`
     an existing tag), the `weap` magazines and barrels (strides and the
-    barrel's `proj` reference, [objects.md](../../tools/h1/objects/objects.md) V2).
+    barrel's `proj` reference, [objects.md](../../games/h1/objects/objects.md) V2).
   - The other object-family names (the `weap` heat, aim-assist, magazine
     and barrel scalars, the `vehi` seats, gears and physics points, the
     `bipd` movement and shapes, `proj`, `jpt!`) match the layouts the
@@ -368,6 +382,11 @@ summary:
   - V: the region and permutation collision and physics bytes
     ([collision.md](collision.md), and what the converter writes); nodes
     as the `mode` node's first `0x5c` bytes.
+  - Names: the damage information block (`new_damage_info`, `0x60`) and its
+    sub-blocks, named from the retail Halo 2 layout in Assembly's plugin tree
+    ([tag-field-names.md](../../tools/workspace/notes/tag-field-names.md),
+    2026-12-06); the retail round trip (`every_retail_tag_round_trips`,
+    `H2_DEFS_GROUPS=hlmt`) checks the layout.
 - **`mode`**:
   - V, data checks: compression bounds that contain every decoded
     position, LOD section indices in range, section counts equal to the
@@ -396,7 +415,7 @@ summary:
 - **`snd!`**: the sample rate, encoding, compression (E `0x0021e421`),
   pitch ranges and the extra-info index (E the engine requests the
   sound's extra-info resource for lip sync, V the index names an `ugh!`
-  extra info or is `ffff`; [sounds.md](../../tools/h1/assets/sounds.md)). Flags, class
+  extra info or is `ffff`; [sounds.md](../../games/h1/assets/sounds.md)). Flags, class
   and playback index stay unknown (nothing of ours supports their
   meaning).
 - **`lsnd`**: the Halo 2 layout the Halo 1 sound converter writes
@@ -419,7 +438,7 @@ file in the meaning text:
   `cli::extract_shaders`.
 - `ugh!`: `tags::sound` and [sound.md](sound.md). The playback distances
   and the permutation length come from
-  [halo1/sounds.md](../../tools/h1/assets/sounds.md) (E). The extra-info names - the
+  [halo1/sounds.md](../../games/h1/assets/sounds.md) (E). The extra-info names - the
   permutation's descriptor index, the block, its resource, its locators
   and the owner datum - come from the lip-sync read there ("Dialogue
   mouth curves", E and V). The fields that doc marks S
@@ -441,8 +460,8 @@ file in the meaning text:
   XBE).
 - `matg`:
   - aim-assist slowdown and follow ([aim-assist.md](../../extensions/game/aim-assist.md));
-  - grenades and player representations (`h1convert::globals`);
-  - the global materials block `+0x150` (`0xb4` each; name, parent, armor names, physics, sweeteners at the offsets `h1convert::materials::sheet` names), which a Halo 3 build extends with Halo 3's materials ([h3/geometry.md](../../tools/h3/geometry.md#global-materials));
+  - grenades and player representations (`h1_convert::globals`);
+  - the global materials block `+0x150` (`0xb4` each; name, parent, armor names, physics, sweeteners at the offsets `h1_convert::materials::sheet` names), which a Halo 3 build extends with Halo 3's materials ([h3/geometry.md](../../games/h3/geometry.md#global-materials));
   - the UI globals references ([ui.md](ui.md));
   - start levels and level select (`content::campaign_list`);
   - the locale descriptors ([localisation.md](localization.md)).
@@ -459,11 +478,11 @@ file in the meaning text:
   `deca`, `udlg`, `proj` and `jpt!` done; open: damage parts in effects,
   particle systems and Halo 1's particles as `prt3`, contrails; `lens`
   and `garb` done, their open fields in
-  [rebuild-effects.md](../../tools/h1/objects/rebuild-effects.md), "Lens flares, debris and light
+  [rebuild-effects.md](../../games/h1/objects/rebuild-effects.md), "Lens flares, debris and light
   fixtures"), and the other object groups (`bloc`, `crea`, `ssce`),
   which `struct obje` already covers.
 - **Physics shapes from Halo 1**: built from the collision BSP's solid
-  cells ([rebuild.md](../../tools/h1/objects/rebuild.md), "Physics models from Halo 1"). Open: whether a device's bodies need retail's
+  cells ([rebuild.md](../../games/h1/objects/rebuild.md), "Physics models from Halo 1"). Open: whether a device's bodies need retail's
   `block_30` node pairs, the shape header's material index table, and
   the rigid body words at `+0x18`/`+0x1c`.
 - **Rebuilt bipeds**: Halo 1's body and shield vitality in the `hlmt` damage block (the

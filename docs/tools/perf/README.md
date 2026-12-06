@@ -84,7 +84,7 @@ Performance work that lives with its area:
 - [build-perf.md](../../recompiler/emit/notes/build-perf.md): build times and the caches
 - [x87-native.md](../../recompiler/emit/x87-native.md), [sse-native.md](../../recompiler/emit/sse-native.md),
   [x87-transcendentals.md](../../recompiler/x87/x87-transcendentals.md): floating point
-- [render-thread.md](../../rewrites/render-bridge/render-thread.md),
-  [occlusion-culling.md](../../rewrites/engine/occlusion-culling.md),
-  [layer-draw.md](../../rewrites/engine/layer-draw.md): rendering
+- [render-thread.md](../../engine/render-bridge/render-thread.md),
+  [occlusion-culling.md](../../engine/engine/occlusion-culling.md),
+  [layer-draw.md](../../engine/engine/layer-draw.md): rendering
 - [high-framerate.md](../../extensions/game/high-framerate.md): 60 and 120 fps

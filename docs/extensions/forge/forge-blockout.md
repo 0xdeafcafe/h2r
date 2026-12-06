@@ -142,9 +142,9 @@ placements with equal definitions share one set of tags.
 `content_kit::blockout::install(&mut TagSet, &PieceDef, &Facts) -> Result<Installed>`
 adds a definition's tags to a map's tag set, as `pogo_kit::kit` and
 `content_kit::stage::kit` add theirs. `Facts` is what is read from the base map
-when it is built: the shader templates (`h1convert::shad::Library`,
+when it is built: the shader templates (`h1_convert::shad::Library`,
 of which the pieces draw with `shad::TEX_BUMP`), the global material
-(`h1objects::rebuild::PIECE_MATERIAL`'s where the map has it, else the
+(`h1_objects::rebuild::PIECE_MATERIAL`'s where the map has it, else the
 first). Every tag
 is at the definition's path, and a definition the set already holds is
 refused; so is one that does not generate, whose collision fails its
@@ -154,11 +154,11 @@ nothing added. A set made with `TagSet::from_map` takes
 
 | Tag | Made from | With |
 |---|---|---|
-| `bloc` | its definition in `tags::defs`, as `h1objects::rebuild::scenery` writes a `scen` (`content-kit/src/blockout/object.rs`) | the `hlmt`, the bounding sphere of the bounds |
-| `hlmt` | `h1objects::rebuild::model` | the `mode` (none for a barrier), `coll` and `phmo`; one region and permutation, `default`; one node, `piece`, at the origin; the collision material `blockout` mapped to the global one |
+| `bloc` | its definition in `tags::defs`, as `h1_objects::rebuild::scenery` writes a `scen` (`content-kit/src/blockout/object.rs`) | the `hlmt`, the bounding sphere of the bounds |
+| `hlmt` | `h1_objects::rebuild::model` | the `mode` (none for a barrier), `coll` and `phmo`; one region and permutation, `default`; one node, `piece`, at the origin; the collision material `blockout` mapped to the global one |
 | `mode` | the mesh of `content_kit::blockout::mesh`, through `h1_assets::models::mode::convert_model` as `pogo_kit::kit::install_model` does | one part per shader in use, triangle lists; absent when every face is `Nodraw` or `Clip` |
 | `coll` | `collision_build::build` over the shell, checked by `collision_build::verify::check`, the BSP's eight blocks (`Bsp::encode_blocks`) written as a tag tree so the set interns its names (`content_kit::blockout::collision`) | one BSP, one material, one node, no BSP physics slots |
-| `phmo` | `h1objects::rebuild::physics_model` over the hulls (`content_kit::blockout::physics`) | one rigid body on no node, `content_kit::blockout::piece_body`: flags 0, motion 5, the size class `+0x1e` of the retail band its bounding sphere falls in; a mass of 1,000 kg whatever the size |
+| `phmo` | `h1_objects::rebuild::physics_model` over the hulls (`content_kit::blockout::physics`) | one rigid body on no node, `content_kit::blockout::piece_body`: flags 0, motion 5, the size class `+0x1e` of the retail band its bounding sphere falls in; a mass of 1,000 kg whatever the size |
 
 **The render mesh** (`content_kit::blockout::mesh::build`). A face draws with
 its role's material: `Dev` the role's tile, `Map` the named shader,

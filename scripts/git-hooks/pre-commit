@@ -32,7 +32,7 @@ git add -A -- docs/ARCHITECTURE.md ':(glob)**/BUCK' build-support/buck third-par
 
 fail=0
 python3 scripts/crate-graph.py layers --check >/dev/null 2>&1 || {
-	python3 scripts/crate-graph.py layers --check 2>&1 | grep -vE '^(excused|formats|recompiler|runtime|platform|hooking|rewrites|live|extensions|tools|apps) ' >&2
+	python3 scripts/crate-graph.py layers --check 2>&1 | grep -vE '^(excused|formats|recompiler|runtime|platform|hooking|engine|live|extensions|tools|games|apps) ' >&2
 	fail=1
 }
 python3 scripts/crate-graph.py game-split --check >/dev/null 2>&1 || {

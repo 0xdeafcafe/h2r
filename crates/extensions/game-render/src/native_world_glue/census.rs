@@ -1,4 +1,4 @@
-//! The render census's BSP half (docs/rewrites/native-render/world/render-census.md,
+//! The render census's BSP half (docs/engine/native-render/world/render-census.md,
 //! `h2 render-census`): `load_ready`'s device-free steps run over one BSP of
 //! a map file, and every part the native world or the fog layer would leave
 //! to the guest comes back with the reason, the shader and the owner.

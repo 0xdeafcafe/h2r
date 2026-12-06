@@ -3,7 +3,7 @@
 
 Reads ~/Library/Caches/h2recomp/graph/h2.db read-only (built by `h2 graph build`,
 docs/apps/cli/graph.md) and puts each function in one of the fifteen groups of
-docs/rewrites/sim-bridge/lifted-to-rust-map.md, by the owner map in owner_map.py plus
+docs/engine/sim-bridge/lifted-to-rust-map.md, by the owner map in owner_map.py plus
 three rules: library sections are Maths/CRT/XDK, 0xa4000..0xb5270 is Network, and
 a function below 0x2d0000 at an address not a multiple of 16 is UI/HUD unless its
 window is first person.

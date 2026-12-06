@@ -67,7 +67,7 @@ pub mod verify;
 use tags::collision::{Bsp, Plane, Surface, Vertex};
 
 /// Surface flag bit 0: the surface is open on both sides (the Halo 1
-/// meaning, which `h1convert::collision` copies unchanged).
+/// meaning, which `h1_convert::collision` copies unchanged).
 pub const TWO_SIDED: u8 = 0x1;
 /// A surface's breakable-surface byte when it has none.
 pub const NO_BREAKABLE: u8 = 0xff;

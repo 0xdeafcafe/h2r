@@ -1,7 +1,7 @@
 //! The lightmap bundle (`.h2lm`): the pages one BSP's lighting is drawn
-//! from, in one of two bases (docs/rewrites/native-render/lighting/gpu-lightmaps.md,
+//! from, in one of two bases (docs/engine/native-render/lighting/gpu-lightmaps.md,
 //! "The layout", "Install" and "The evaluator"; Halo 3's basis is
-//! docs/tools/h3/lighting.md).
+//! docs/games/h3/lighting.md).
 //!
 //! File: the magic [`MAGIC`], the version (u32 LE), the manifest's byte
 //! length (u32 LE), the manifest as TOML, then every layer blob in the order
@@ -207,7 +207,7 @@ pub enum Owner {
 
 /// Where one cluster's or instance's lighting is: a page its lightmap
 /// coordinates address, or a vertex stream (one texel per mesh vertex, in
-/// the mesh's vertex order). Halo 3's keying (docs/tools/h3/lighting.md,
+/// the mesh's vertex order). Halo 3's keying (docs/games/h3/lighting.md,
 /// "Charts"); a [`Basis::Halo2`] bundle keys pages by the retail charts
 /// and lists none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -278,7 +278,7 @@ pub struct Manifest {
     pub sky_sun: Option<SkySun>,
 }
 
-/// A Halo 3 level's sun as its sky names it (docs/tools/h3/dynamic-lighting.md,
+/// A Halo 3 level's sun as its sky names it (docs/games/h3/dynamic-lighting.md,
 /// "The sun"): the last `sky_lights` element of the sky object's render
 /// model, which default.xex takes as the real sun (0x8216fbf8) and the
 /// lightmaps were baked with. The renderer's live sun, the Sun Glare and
@@ -296,7 +296,7 @@ pub struct SkySun {
 }
 
 /// A Halo 3 level's camera exposure: the exposure fields of the
-/// scenario's `camera_effects` (`cfxs`), in stops (docs/tools/h3/materials.md,
+/// scenario's `camera_effects` (`cfxs`), in stops (docs/games/h3/materials.md,
 /// "Exposure"). Retail draws with `g_exposure.x = 0.66943 * 2^stops`,
 /// `stops` the target clamped to `[minimum, maximum]`: `exposure` when
 /// `auto` is off, else the one its luminance feedback settles on, which
@@ -319,7 +319,7 @@ pub struct Exposure {
     pub feedback: Option<Feedback>,
 }
 
-/// The `cfxs` fields of the luminance feedback's law (docs/tools/h3/materials.md,
+/// The `cfxs` fields of the luminance feedback's law (docs/games/h3/materials.md,
 /// "Exposure"): default.xex 0x8216b4b8 moves the stops a fraction of the
 /// way to the target each frame, and 0x82185b38 measures the frame.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -348,7 +348,7 @@ pub struct ExposureWeights {
     pub texels: Vec<u8>,
 }
 
-/// The `cfxs` fields `g_alt_exposure` follows (docs/tools/h3/materials.md,
+/// The `cfxs` fields `g_alt_exposure` follows (docs/games/h3/materials.md,
 /// "Exposure"): default.xex keeps `alt = stops + (exposure stops -
 /// stops) * blend` and draws self-illumination at `2^(alt - exposure
 /// stops)` times `g_exposure.x`.

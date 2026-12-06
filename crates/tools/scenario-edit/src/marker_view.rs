@@ -255,6 +255,11 @@ pub(crate) fn soften(p: &Placed, selected: bool, faces: &mut Vec<Vertex>, lines:
         }
         _ => return,
     };
+    // The floor grid goes first: it is told apart by its alpha, which the
+    // halving below would change.
+    if p.volume.is_some() && !selected {
+        lines.retain(|v| v.alpha != game_markers::look::GRID_ALPHA);
+    }
     if matches!(p.marker.kind, Kind::Volume(..)) && !selected {
         faces.clear();
         for v in lines.iter_mut() {
@@ -264,9 +269,6 @@ pub(crate) fn soften(p: &Placed, selected: bool, faces: &mut Vec<Vertex>, lines:
     let full = game_markers::form::WALL_LOW;
     for v in faces {
         v.alpha = (v.alpha * fill / full).min(fill);
-    }
-    if p.volume.is_some() && !selected {
-        lines.retain(|v| v.alpha != game_markers::look::GRID_ALPHA);
     }
 }
 
@@ -749,6 +751,27 @@ mod tests {
         assert!(second.place.forward[1] > 0.99);
         let (lo, hi) = second.bounds().unwrap();
         assert!((hi[1] - lo[1] - 6.0).abs() < 1e-4, "{lo:?} {hi:?}");
+    }
+
+    /// A volume's floor grid draws only while it is selected: unselected,
+    /// its outline keeps half its alpha and no grid line, at any alpha.
+    #[test]
+    fn an_unselected_volume_draws_no_floor_grid() {
+        let scenario = open(fixture::fixture_with_volumes());
+        let all = of(&scenario, true);
+        let palette = Palette::default();
+        let kill = LayerId::Volume(VolumeKind::Kill);
+        let grid = |lines: &[Vertex], alpha: f32| lines.iter().filter(|v| v.alpha == alpha).count();
+        let picked = overlays(&all, &palette, |p| p.layer == kill);
+        assert!(
+            grid(&picked[&kill].1, game_markers::look::GRID_ALPHA) > 0,
+            "selected, the box has its floor grid"
+        );
+        let plain = overlays(&all, &palette, |_| false);
+        let lines = &plain[&kill].1;
+        assert!(!lines.is_empty(), "the outline stays");
+        assert_eq!(grid(lines, game_markers::look::GRID_ALPHA), 0);
+        assert_eq!(grid(lines, game_markers::look::GRID_ALPHA * VOLUME_LINE), 0);
     }
 
     #[test]

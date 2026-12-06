@@ -37,7 +37,7 @@ struct CpuModel {
     lit: LitModelInput,
     normalization: Option<Arc<StaticLightTexture>>,
     /// The parts whose material is a stored Halo 3 shader, for the
-    /// family's object pass (docs/tools/h3/materials.md, "Object materials").
+    /// family's object pass (docs/games/h3/materials.md, "Object materials").
     h3: Vec<native_render::h3::objects::PartInput>,
 }
 
@@ -499,7 +499,7 @@ fn open(
 
 /// The shaders the object visit draws the first person's arms again with
 /// (the shield impact and overshield, `native_objects_glue::variant_overlay_shaders`;
-/// docs/rewrites/native-render/objects/native-objects-first-person.md,
+/// docs/engine/native-render/objects/native-objects-first-person.md,
 /// "Shield overlays"), each as the materials map `{OVERRIDE_MATERIAL:
 /// shader}` with its layer-15 passes alone: a record names one in place
 /// of its parts' materials, so each model compiles them over every part.

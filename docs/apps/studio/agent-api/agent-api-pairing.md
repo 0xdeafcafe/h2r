@@ -328,7 +328,8 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   equipment respawn labels. The Art preset keeps equipment models visible.
   The Volumes rows are `trigger_volumes`, `kill_volumes` and
   `bsp_switches`. Every trigger volume is in the first; the other two
-  count the distinct volumes a kill trigger or a BSP switch names. The
+  count the distinct volumes a kill trigger or a BSP switch names. They
+  start hidden (a map's kill box is often bigger than its level); the
   Gameplay preset shows all three and the Collision preset shows
   `kill_volumes`. The Navigation rows are `pathfinding`, `bot_nav` and
   `bot_spots`, counting sectors, bot polygons and spots; the bot rows
@@ -536,7 +537,8 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   `triangles` by blend with `solid_triangles` and `lightmapped_triangles`,
   every material (`shader`, `template`, `blend`, `blend_from_passes`,
   `emissive`, `base`, `details`, and `mask`: the coverage mask a
-  see-through layer multiplies in, or null), the `sky` drawn and the `atmosphere`
+  see-through layer multiplies in, or null), the `sky` drawn (`sky_gap` says why
+  none is: each sky and the step it failed at) and the `atmosphere`
   read from it (`sun` direction, colour and power; `fog` colour, density,
   start and opaque distance; `fallback_rgb`). `halo1` lists Halo 1's nine shader
   groups: each one's `tags` in the shown map and its family look (`family`,

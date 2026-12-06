@@ -1,7 +1,7 @@
 # The HUD kit: HUD elements of ours, drawn by Halo 2's own HUD
 
 Status: In progress. Built: the model, the compiler, the preview and the checks, the widget runtime (install, gate, inputs, string, crop), the prompt, message (notification), training, banner and navpoint channels, the superbounce HUD on them with its medals ("The medals"), the Firefight HUD ([firefight.md](../../formats/firefight/firefight.md), "The HUD") and the display HUDs of the scripted game types ([game-types-without-carriers.md](../../formats/rules/game-types-without-carriers.md), "The display"; `views/objective.rs`, their feed from the script's replicated state not built). Not built: the colour hook and the flash, the pointer's turn, and the `hud.kit` agent method (build plan). Nothing of the runtime has been run in a game ("Not verified").
-Code: `crates/rewrites/hud-kit-core` (the model, the HUDs' states, `data` which reads a HUD's YAML, the templates, the record compiler), `content/{superbounce,forge,modes,core}/huds/` (the HUDs' elements as YAML), `crates/tools/hud-kit` (the preview, the checks), `crates/extensions/game-core/src/hud_kit.rs` (the runtime), `crates/extensions/game-superbounce/src/superbounce_hud.rs` (the superbounce HUD's feed), `crates/apps/h2-tools/src/hud_cmd.rs` (`h2 hud`). Tests: `crates/rewrites/hud-kit-core/src/tests.rs`, `crates/tools/hud-kit/src/tests.rs`, `crates/tools/hud-kit/tests/disc.rs`, `crates/extensions/game-core/src/hud_kit_tests.rs`, `crates/extensions/game-superbounce/src/superbounce_hud_tests.rs`.
+Code: `crates/engine/hud-kit-core` (the model, the HUDs' states, `data` which reads a HUD's YAML, the templates, the record compiler), `content/{superbounce,forge,modes,core}/huds/` (the HUDs' elements as YAML), `crates/tools/hud-kit` (the preview, the checks), `crates/extensions/game-core/src/hud_kit.rs` (the runtime), `crates/extensions/game-superbounce/src/superbounce_hud.rs` (the superbounce HUD's feed), `crates/apps/h2-tools/src/hud_cmd.rs` (`h2 hud`). Tests: `crates/engine/hud-kit-core/src/tests.rs`, `crates/tools/hud-kit/src/tests.rs`, `crates/tools/hud-kit/tests/disc.rs`, `crates/extensions/game-core/src/hud_kit_tests.rs`, `crates/extensions/game-superbounce/src/superbounce_hud_tests.rs`.
 Switch: none (the runtime is the feature `hud-kit`).
 
 A feature of ours that wants something on the in-game HUD describes it as
@@ -26,7 +26,7 @@ what would verify it), **Design** our choice.
 
 The HUD has four parts, each with its own draw routine. All are called
 per user from `0x001917eb` (`points::UI_HUD_DRAW`), in a 640 by 480 frame
-(E, [native-post-hud.md](../../rewrites/native-render/post/native-post-hud.md), "The UI and
+(E, [native-post-hud.md](../../engine/native-render/post/native-post-hud.md), "The UI and
 HUD").
 
 | Part | Draw | Data |
@@ -53,7 +53,7 @@ of the fields. What the kit depends on:
   byte each (`+0x04`); `0x0013ad48` (`points::HUD_WIDGET_INPUTS`) turns
   them into four floats the shader reads as `hud_input1`..`4` (16 shield,
   17 body, 20 and 21 grenade counts, `0x31` heat, `0x36` rounds, `0x38`
-  battery) (E, [health.md](../../extensions/h1-runtime/health.md), "HUD").
+  battery) (E, [health.md](../../games/h1-runtime/health.md), "HUD").
 - **A state gate.** `0x0013ac87` (`points::HUD_WIDGET_GATE`) draws a
   widget when one of its four show words meets the state and no hide
   word does (E).
@@ -219,12 +219,12 @@ disc or the running game.
 | Text shadow | the four floats `[0x004686d4]` points at | E `0x0024d3ab` |
 | Prompt and help text | `hudg +0xa4`, packed ARGB | E `0x0024d0a6` |
 | Flash records | `hudg +0xa4`..`+0xbc` (help), `+0xcc`..`+0xe4` (objective), `+0x318`, `+0x338` (timer): a rest colour, a peak colour, period, delay, count, flags, duration | Code `defs/hudg.txt`; E the help and objective reads above |
-| A team's colour | the loaded map's `matg +0x16c` is the datum of its `mulg`; the `mulg`'s first `universal` record (block at `+0`, element address at `+4`) has the team colour block at `+0x10`: one `real_rgb_color` of 12 bytes per team, 8 teams. `0x0007f720` is the game's lookup of it (`0x0007f790` gives it a player's slot 0 in a team game). `pad_lightbar::team_rgb` reads it; `Style::Team(n)` draws in it | E `0x0007f720` ([objects.md](../h1/objects/objects.md), "Change colours"); Code `crates/extensions/game-core/src/pad_lightbar.rs` (`team_palette`, synthetic-guest tests) |
-| Widget art | the widget's shader: a meter's fill and a panel's tint are shader colours | [health.md](../../extensions/h1-runtime/health.md) |
+| A team's colour | the loaded map's `matg +0x16c` is the datum of its `mulg`; the `mulg`'s first `universal` record (block at `+0`, element address at `+4`) has the team colour block at `+0x10`: one `real_rgb_color` of 12 bytes per team, 8 teams. `0x0007f720` is the game's lookup of it (`0x0007f790` gives it a player's slot 0 in a team game). `pad_lightbar::team_rgb` reads it; `Style::Team(n)` draws in it | E `0x0007f720` ([objects.md](../../games/h1/objects/objects.md), "Change colours"); Code `crates/extensions/game-core/src/pad_lightbar.rs` (`team_palette`, synthetic-guest tests) |
+| Widget art | the widget's shader: a meter's fill and a panel's tint are shader colours | [health.md](../../games/h1-runtime/health.md) |
 | Text widget colour | the text draw hands `0x0013edb0` (`HUD_TEXT_SETUP`) the static colour `[0x004686d4]` points at, the one the message draw copies as its shadow, and the static `[0x004686cc]` as the shadow; `0x0013edb0` copies the colour to `0x004e73c4`..`0x004e73d0` and sets `0x004e73c0`. So the widget's own colour is not set at that call: the HUD material it binds (`0x00131bb0` on `0x004e6950`, `0x0022aabb`) gives it (S) | E `0x0022aa5b`..`0x0022aa6e`, `0x0013edcb`..`0x0013edf7`; decoding needed (4) |
 
 A record's colour over its flash is `hud_kit_core::flash::colour`
-(`crates/rewrites/hud-kit-core/src/flash.rs`), its curve `strength`:
+(`crates/engine/hud-kit-core/src/flash.rs`), its curve `strength`:
 Halo 1's, which Halo 2's help text is drawn with on converted maps
 (`h1_hud_text/flash.rs` calls it). Where each `Pulse`'s record starts
 comes from the `hudg` definition (`flash::record_at`), and a test reads
@@ -253,8 +253,8 @@ The kit names retail art by the widget that draws it, never by pixels.
 
 | Art | Where it is |
 |---|---|
-| Shield meter, its mask, the tracker's frame, the grenade panel | bitmap widgets of the player's `nhdt` (V: eight on the multiplayer player's, the shield meter the widget with special type 5, [health.md](../../extensions/h1-runtime/health.md)) |
-| A thin strip meter | the energy sword's battery meter: a 92 by 8 strip with the legacy meter shader, which fills where the texture's blue is below `hud_input1` (V, [health.md](../../extensions/h1-runtime/health.md)) |
+| Shield meter, its mask, the tracker's frame, the grenade panel | bitmap widgets of the player's `nhdt` (V: eight on the multiplayer player's, the shield meter the widget with special type 5, [health.md](../../games/h1-runtime/health.md)) |
+| A thin strip meter | the energy sword's battery meter: a 92 by 8 strip with the legacy meter shader, which fills where the texture's blue is below `hud_input1` (V, [health.md](../../games/h1-runtime/health.md)) |
 | Weapon panels, ammunition counts, reticles | each weapon's `nhdt` |
 | Waypoint arrows and markers | `hudg +0x408` (image, shader, sequence) and `+0x410` |
 | Message icons, button glyph sprites | `hudg +0x8c`, `+0x9c` |
@@ -277,12 +277,12 @@ The kit names retail art by the widget that draws it, never by pixels.
 - **Our renderer.** The guest always draws in 640 by 480. The host fits
   each HUD draw scope to the window: Centred keeps the corners in a
   4:3 area, Pinned moves each corner group to its viewport edge at the
-  same scale ([high-resolution.md](../../rewrites/native-render/post/high-resolution.md),
+  same scale ([high-resolution.md](../../engine/native-render/post/high-resolution.md),
   "HUD and UI"; `points::render_aspect::GROUPS`). A kit widget is inside
   the widget scopes, so it moves and scales with the tracker and the
   shield meter. A kit message is inside the message scope.
 - **What is where on the bottom left** (V, 640 by 480 fullscreen,
-  [health.md](../../extensions/h1-runtime/health.md)): the tracker at x 47..130, y 360..443;
+  [health.md](../../games/h1-runtime/health.md)): the tracker at x 47..130, y 360..443;
   the shield meter's visible band at x 47..129, y 346..370 (its bitmap
   reaches x 174); on converted Halo 1 maps a health strip at y 336..343.
 
@@ -290,7 +290,7 @@ The kit names retail art by the widget that draws it, never by pixels.
 
 | Behaviour | How the game does it | Evidence |
 |---|---|---|
-| A meter fills | the shader compares the texture with `hud_input1`; the shield by its own code (special type 5), up to five layers | V, [health.md](../../extensions/h1-runtime/health.md) |
+| A meter fills | the shader compares the texture with `hud_input1`; the shield by its own code (special type 5), up to five layers | V, [health.md](../../games/h1-runtime/health.md) |
 | A meter flashes | a second widget over it (the shield's mask) whose input is a state (22, shield low) | V |
 | A widget pulses, scales or turns | the widget's effects block (`+0x58`, text `+0x4c`), through `0x0022bcaf` | E; the record not decoded (5). The kit scales its own widgets at that call (runtime step 4) |
 | A warning appears | the state gate, with thresholds at `+0x18` | E |
@@ -344,7 +344,7 @@ Three places were possible.
 
 The kit takes the third, as the UI kit does for menus and as the Halo 1
 health strip does (a widget added to the player's `nhdt` by the
-converter, [health.md](../../extensions/h1-runtime/health.md), "The health meter in the
+converter, [health.md](../../games/h1-runtime/health.md), "The health meter in the
 HUD"). The second is used only offline, by the preview, where
 `hud-edit` already draws an `nhdt` from the disc.
 
@@ -362,9 +362,9 @@ Each heading below stays here so that sections cited from code and other pages r
 
 See [HUD kit: how it works](hud-kit-how-it-works.md#how-it-works).
 
-### The model (`crates/rewrites/hud-kit-core`)
+### The model (`crates/engine/hud-kit-core`)
 
-See [HUD kit: how it works](hud-kit-how-it-works.md#the-model-cratesrewriteshud-kit-core).
+See [HUD kit: how it works](hud-kit-how-it-works.md#the-model-cratesenginehud-kit-core).
 
 ### HUDs as data
 

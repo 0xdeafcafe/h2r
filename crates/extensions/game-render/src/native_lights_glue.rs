@@ -1554,7 +1554,7 @@ impl Stage for RunPass {
         self.cones
     }
 
-    /// Both eyes in one multiview pass (docs/rewrites/native-render/stereo-single-pass.md)
+    /// Both eyes in one multiview pass (docs/engine/native-render/stereo-single-pass.md)
     /// when every pass of the light reads its eye through the eye block and
     /// its multiview pipelines are made: until then the eyes are walked
     /// apart. A local receiver under Dynamic lighting also reads the sun's

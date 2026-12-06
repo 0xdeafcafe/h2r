@@ -1,6 +1,6 @@
 //! The GPU and retail-data layer under the native renderer, on wgpu.
 //!
-//! The renderer itself lives in `native-render` (docs/rewrites/native-render/native-renderer.md);
+//! The renderer itself lives in `native-render` (docs/engine/native-render/native-renderer.md);
 //! this crate holds what it and the app shell share. See
 //! `docs/platform/gfx/graphics.md` for the design and `docs/graphics/retire-d3d.md`
 //! for what the crate no longer holds.

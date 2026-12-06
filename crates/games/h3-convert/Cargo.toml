@@ -1,0 +1,44 @@
+[package]
+name = "h3-convert"
+description = "Halo 3 (Xbox 360) tags converted to Halo 2 tags for the tag store: the structure BSP's render geometry and collision, its lighting as a lightmap bundle, and the multiplayer scenario"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+h3-map = { path = "../h3-map" }
+# The Halo 2 structure writer, collision walk checks and point queries the
+# Halo 1 conversion uses (docs/games/h3/geometry.md).
+h1-convert = { path = "../h1-convert" }
+# A converted tag as a stored tag (`Built`, `Refs`).
+h1-store = { path = "../h1-store" }
+map.workspace = true
+# The structure's and the clusters' Havok MOPP code.
+mopp = { path = "../../formats/mopp" }
+tags.workspace = true
+thiserror.workspace = true
+# The lightmap bundle a BSP's lighting is written into (lighting.rs).
+content.workspace = true
+# The scenario's atmosphere element and its fog (scenario.rs).
+h1-assets = { path = "../h1-assets" }
+# The Halo 1 model types the Halo 2 model writer takes (model.rs).
+h1-map = { path = "../h1-map" }
+# A crate's physics model from its collision: the solid cells as convex
+# pieces and one fixed body (objects.rs, as the Halo 1 import builds them).
+h1-objects = { path = "../h1-objects" }
+
+[dev-dependencies]
+# The disc tier's offline picture of Guardian through the Halo 3 family
+# (render_tests.rs).
+native-render = { path = "../../engine/native-render" }
+gfx = { path = "../../platform/gfx" }
+wgpu = "30"
+bytemuck = "1"
+frame-types = { path = "../../platform/frame-types" }
+# The false-colour page of the lighting disc test.
+png.workspace = true
+# Halo 2's global material names, read from the Halo 2 disc by the disc tier.
+xiso.workspace = true
+
+[lints]
+workspace = true

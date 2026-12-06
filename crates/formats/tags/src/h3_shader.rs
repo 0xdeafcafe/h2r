@@ -1,12 +1,12 @@
 //! A Halo 3 material as the store and a built map hold it: group `rmsh`,
 //! a fixed root of our own that names its maps by key
-//! (docs/tools/h3/materials.md, "The stored material").
+//! (docs/games/h3/materials.md, "The stored material").
 //!
 //! The maps are not tags of the map: the native family reads their pixels
 //! from the level's texture pack (`content::texture_pack`), so a built map
 //! carries no Halo 3 bitmap.
 //!
-//! `h3convert::shader` writes it from a Halo 3 `rmsh`, `rmtr` or `rmhg` whose
+//! `h3_convert::shader` writes it from a Halo 3 `rmsh`, `rmtr` or `rmhg` whose
 //! option set a native family covers; `native_render::h3` draws it. A
 //! material key of this group is Halo 3's by its group alone
 //! ([`crate::material::Drawn::Halo3`]).
@@ -34,7 +34,9 @@
 //! | `0x200` | layer 3 (a terrain's `material_3`), as the others |
 //! | `0x250` | a decal's distance fade (second flags bit 1): the `decs` `distance_fade_range`, start and end (2 `f32`), then 8 zero bytes |
 //! | `0x260` | the atmosphere (second flags bit 0, [`Atmosphere`]): Halo 3's vertex constants `c233`..`c238` and `c15`, 7 x 4 `f32` |
-//! | `0x2d0` | the albedo's third map (`detail_map3` or `detail_map_overlay`): its transform (4 `f32`), its key (`u64`), 8 zero bytes |
+//! | `0x2d0` | the albedo's third map (`detail_map3` or `detail_map_overlay`; a plasma's `alpha_mask_map`): its transform (4 `f32`), its key (`u64`), 8 zero bytes |
+//! | `0x2f0` | the self-illumination's [`Glow`] (`u32`), its eight scalars ([`SelfIllum::scalars`], 8 `f32`), its two extra colours ([`SelfIllum::colors`], 2 x 4 `f32`) |
+//! | `0x334` | `alpha_test=multiply_map`: the multiply map's transform (4 `f32`), its key (`u64`) |
 //!
 //! Everything little-endian.
 
@@ -43,7 +45,7 @@ use map::FourCC;
 /// The group of a stored Halo 3 shader.
 pub const GROUP: FourCC = FourCC(*b"rmsh");
 /// The root's size.
-pub const ROOT: usize = 0x2f0;
+pub const ROOT: usize = 0x350;
 /// The most layers a material has: a terrain's four materials.
 pub const LAYERS: usize = 4;
 const LAYER: usize = 0x30;
@@ -70,11 +72,15 @@ const DECAL_FADE: usize = 0x250;
 const FLAGS2: usize = 0x16c;
 const ATMOSPHERE: usize = 0x260;
 const THIRD: usize = 0x2d0;
+/// The self-illumination's [`Glow`], scalars and extra colours.
+const GLOW: usize = 0x2f0;
+/// `alpha_test=multiply_map`'s multiply map: transform, then key.
+const MULTIPLY: usize = 0x334;
 
 /// The atmosphere a material draws under, as Halo 3's vertex stage takes
 /// it: `v_atmosphere_constant_0..5` (`c233`..`c238`) then
 /// `v_atmosphere_constant_extra` (`c15`), each four `f32`
-/// (docs/tools/h3/objects.md, "The sky's atmosphere"). `c234.w < 0` draws
+/// (docs/games/h3/objects.md, "The sky's atmosphere"). `c234.w < 0` draws
 /// none ([`ATMOSPHERE_OFF`]).
 pub type Atmosphere = [[f32; 4]; 7];
 
@@ -110,7 +116,7 @@ pub fn frame_key(key: u64, frame: u32) -> u64 {
 
 /// The object value a map's frame follows: the input of a Halo 3
 /// `frame_index` overlay, as Halo 2's object function of the same name
-/// gives it (docs/tools/h3/materials.md, "Map frames").
+/// gives it (docs/games/h3/materials.md, "Map frames").
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u16)]
 pub enum FrameInput {
@@ -227,7 +233,7 @@ impl Default for Layer {
 /// the detail multiplier), added to the lit colour.
 /// `self_illum_times_diffuse` also times the albedo where the map's green
 /// is low, and mixes the colour toward the object's primary change colour
-/// (docs/tools/h3/materials.md, "Self-illumination").
+/// (docs/games/h3/materials.md, "Self-illumination").
 #[derive(Clone, Debug, PartialEq)]
 pub struct SelfIllum {
     /// `self_illumination=illum_detail`: the detail map is read.
@@ -244,11 +250,64 @@ pub struct SelfIllum {
     /// The map's frame, when an overlay picks it by an object value (the
     /// assault rifle's ammunition counter).
     pub frame: Option<FrameInput>,
+    /// What the glow draws ([`Glow`]).
+    pub glow: Glow,
+    /// The glow's two colours past `color`: a plasma's `color_wide` then
+    /// `color_sharp` (`color` is its `color_medium`), a 3-channel's
+    /// `channel_b` then `channel_c` (`color` is `channel_a`).
+    pub colors: [[f32; 4]; 2],
+    /// The glow's scalars: a plasma's `thinness_medium`, `thinness_wide`,
+    /// `thinness_sharp`; a multilayer's `layer_depth`, `layer_contrast`,
+    /// `layers_of_4`, `texcoord_aspect_ratio`, `depth_darken`.
+    pub scalars: [f32; 8],
 }
 
 impl Default for SelfIllum {
     fn default() -> Self {
-        Self { detail: false, maps: [None; 2], transforms: [[1.0, 1.0, 0.0, 0.0]; 2], color: [1.0; 4], intensity: 1.0, times_diffuse: None, frame: None }
+        Self {
+            detail: false,
+            maps: [None; 2],
+            transforms: [[1.0, 1.0, 0.0, 0.0]; 2],
+            color: [1.0; 4],
+            intensity: 1.0,
+            times_diffuse: None,
+            frame: None,
+            glow: Glow::Map,
+            colors: [[1.0; 4]; 2],
+            scalars: [0.0; 8],
+        }
+    }
+}
+
+/// What a self-illumination draws (docs/games/h3/materials.md,
+/// "Self-illumination options").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Glow {
+    /// The map (times the detail map), `self_illumination=simple`,
+    /// `illum_detail` or `self_illum_times_diffuse`.
+    #[default]
+    Map = 0,
+    /// `self_illumination=plasma`: two noise maps (`maps`) whose
+    /// difference makes three bands of colour, masked by the alpha of
+    /// `alpha_mask_map` (the shader's third map).
+    Plasma = 1,
+    /// `self_illumination=3_channel_self_illum`: the map's red, green and
+    /// blue each weigh a colour.
+    ThreeChannel = 2,
+    /// `self_illumination=multilayer_additive`: the map sampled through
+    /// layers of parallax depth, summed.
+    Multilayer = 3,
+}
+
+impl Glow {
+    pub fn from_raw(v: u32) -> Option<Self> {
+        match v {
+            0 => Some(Glow::Map),
+            1 => Some(Glow::Plasma),
+            2 => Some(Glow::ThreeChannel),
+            3 => Some(Glow::Multilayer),
+            _ => None,
+        }
     }
 }
 
@@ -326,7 +385,7 @@ impl Default for EdgeFade {
 
 /// A render method's blend mode: the index `postprocess.blend_mode`
 /// holds and default.xex's blend setter 0x82196118 switches on
-/// (docs/tools/h3/materials.md, "Blend modes"). The names are the
+/// (docs/games/h3/materials.md, "Blend modes"). The names are the
 /// `blend_mode` category's options, in their order.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct BlendMode(pub u8);
@@ -395,6 +454,11 @@ pub struct Halo3Shader {
     /// with no map) and transform.
     pub alpha_test: Option<Option<u64>>,
     pub alpha_test_transform: [f32; 4],
+    /// `alpha_test=multiply_map` (a `rmcs` custom shader): the multiply
+    /// map's key, whose alpha times the alpha test map's is tested; and its
+    /// transform.
+    pub alpha_multiply: Option<u64>,
+    pub alpha_multiply_transform: [f32; 4],
     /// `postprocess[0].blend_mode`: opaque, or a blend drawn in the sorted
     /// transparent pass.
     pub blend_mode: BlendMode,
@@ -432,6 +496,8 @@ impl Default for Halo3Shader {
             third_transform: [1.0, 1.0, 0.0, 0.0],
             alpha_test: None,
             alpha_test_transform: [1.0, 1.0, 0.0, 0.0],
+            alpha_multiply: None,
+            alpha_multiply_transform: [1.0, 1.0, 0.0, 0.0],
             blend_mode: BlendMode::OPAQUE,
             fresnel: None,
             edge_fade: None,
@@ -480,6 +546,7 @@ impl Halo3Shader {
         if layers.is_empty() {
             return None;
         }
+        let glow = Glow::from_raw(u32::from_le_bytes(b[GLOW..GLOW + 4].try_into().ok()?))?;
         Some(Self {
             family,
             page: u32::try_from(page).ok(),
@@ -496,6 +563,9 @@ impl Halo3Shader {
                 intensity: f32_at(b, SELF_ILLUM + 0x40),
                 times_diffuse: (flags & 1 << 10 != 0).then(|| f32_at(b, TIMES_DIFFUSE)),
                 frame: FrameInput::from_raw(u16::from_le_bytes([b[FRAME], b[FRAME + 1]])),
+                glow,
+                colors: [vec4_at(b, GLOW + 0x24), vec4_at(b, GLOW + 0x34)],
+                scalars: std::array::from_fn(|k| f32_at(b, GLOW + 4 + 4 * k)),
             }),
             albedo: Albedo::from_raw(u32::from_le_bytes(b[ALBEDO_OPTION..ALBEDO_OPTION + 4].try_into().ok()?))?,
             mask_colors: [vec4_at(b, ALBEDO), vec4_at(b, ALBEDO + 0x10), vec4_at(b, ALBEDO + 0x20)],
@@ -503,6 +573,8 @@ impl Halo3Shader {
             alpha_test_transform: vec4_at(b, ALBEDO + 0x40),
             second: key_at(b, ALBEDO + 0x50),
             alpha_test: (flags & 1 << 12 != 0).then(|| key_at(b, ALBEDO + 0x58)),
+            alpha_multiply: key_at(b, MULTIPLY + 0x10),
+            alpha_multiply_transform: vec4_at(b, MULTIPLY),
             blend_mode: BlendMode(u8::try_from(u32::from_le_bytes(b[BLEND..BLEND + 4].try_into().ok()?)).ok()?),
             fresnel: (flags & 1 << 14 != 0).then(|| std::array::from_fn(|k| f32_at(b, FRESNEL + 4 * k))),
             edge_fade: (flags & 1 << 15 != 0).then(|| EdgeFade {
@@ -588,6 +660,12 @@ impl Halo3Shader {
             if let Some(input) = s.frame {
                 b[FRAME..FRAME + 2].copy_from_slice(&(input as u16).to_le_bytes());
             }
+            b[GLOW..GLOW + 4].copy_from_slice(&(s.glow as u32).to_le_bytes());
+            for (k, x) in s.scalars.iter().enumerate() {
+                b[GLOW + 4 + 4 * k..GLOW + 8 + 4 * k].copy_from_slice(&x.to_le_bytes());
+            }
+            put(&mut b, GLOW + 0x24, s.colors[0]);
+            put(&mut b, GLOW + 0x34, s.colors[1]);
         }
         b[BLEND..BLEND + 4].copy_from_slice(&u32::from(self.blend_mode.0).to_le_bytes());
         b[ALBEDO_OPTION..ALBEDO_OPTION + 4].copy_from_slice(&(self.albedo as u32).to_le_bytes());
@@ -611,6 +689,8 @@ impl Halo3Shader {
         put(&mut b, ALBEDO + 0x40, self.alpha_test_transform);
         b[ALBEDO + 0x50..ALBEDO + 0x58].copy_from_slice(&self.second.unwrap_or(0).to_le_bytes());
         b[ALBEDO + 0x58..ALBEDO + 0x60].copy_from_slice(&self.alpha_test.flatten().unwrap_or(0).to_le_bytes());
+        put(&mut b, MULTIPLY, self.alpha_multiply_transform);
+        b[MULTIPLY + 0x10..MULTIPLY + 0x18].copy_from_slice(&self.alpha_multiply.unwrap_or(0).to_le_bytes());
         put(&mut b, THIRD, self.third_transform);
         b[THIRD + 0x10..THIRD + 0x18].copy_from_slice(&self.third.unwrap_or(0).to_le_bytes());
         let mut flags2 = 0u32;
@@ -639,6 +719,7 @@ impl Halo3Shader {
             .chain(self.second)
             .chain(self.third)
             .chain(self.alpha_test.flatten())
+            .chain(self.alpha_multiply)
     }
 }
 
@@ -724,6 +805,9 @@ mod tests {
                     intensity: 3.0,
                     times_diffuse: None,
                     frame: None,
+                    glow: Glow::Map,
+                    colors: [[1.0; 4]; 2],
+                    scalars: [0.0; 8],
                 }),
                 ..Default::default()
             };
@@ -732,6 +816,45 @@ mod tests {
             assert_eq!(back.map_keys().collect::<Vec<_>>(), if detail { vec![40, 41] } else { vec![40] });
         }
         assert_eq!(Halo3Shader::parse(&Halo3Shader::default().to_bytes()).unwrap().self_illum, None);
+    }
+
+    /// The glow kinds, their colours and scalars, and the multiply map read
+    /// back, in regions that overlap none of the others.
+    #[test]
+    fn a_glow_and_a_multiply_map_read_back() {
+        let plasma = Halo3Shader {
+            self_illum: Some(SelfIllum {
+                glow: Glow::Plasma,
+                maps: [Some(40), Some(41)],
+                color: [0.0, 0.1, 0.3, 1.0],
+                colors: [[0.5, 0.25, 0.0, 1.0], [0.75, 0.5, 0.25, 0.5]],
+                scalars: [16.0, 4.0, 32.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+                intensity: 4.0,
+                ..Default::default()
+            }),
+            third: Some(42),
+            third_transform: [2.0, 2.0, 0.5, 0.0],
+            alpha_test: Some(Some(51)),
+            alpha_multiply: Some(52),
+            alpha_multiply_transform: [3.0, 3.0, 0.25, 0.0],
+            atmosphere: Some(ATMOSPHERE_OFF),
+            ..Default::default()
+        };
+        let back = Halo3Shader::parse(&plasma.to_bytes()).unwrap();
+        assert_eq!(back, plasma);
+        assert_eq!(back.map_keys().collect::<Vec<_>>(), [40, 41, 42, 51, 52]);
+        for (glow, raw) in [(Glow::Map, 0), (Glow::Plasma, 1), (Glow::ThreeChannel, 2), (Glow::Multilayer, 3)] {
+            assert_eq!(Glow::from_raw(raw), Some(glow));
+            let s = Halo3Shader { self_illum: Some(SelfIllum { glow, ..Default::default() }), ..Default::default() };
+            assert_eq!(Halo3Shader::parse(&s.to_bytes()).unwrap().self_illum.unwrap().glow, glow);
+        }
+        assert_eq!(Glow::from_raw(4), None);
+        // A glow outside the four is refused.
+        let mut bad = plasma.to_bytes();
+        bad[GLOW] = 9;
+        assert_eq!(Halo3Shader::parse(&bad), None);
+        let plain = Halo3Shader::parse(&Halo3Shader::default().to_bytes()).unwrap();
+        assert_eq!((plain.alpha_multiply, plain.alpha_multiply_transform), (None, [1.0, 1.0, 0.0, 0.0]));
     }
 
     /// The assault rifle's counter digit: the self-illumination map's

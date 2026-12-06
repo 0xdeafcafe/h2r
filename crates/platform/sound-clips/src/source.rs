@@ -1,5 +1,5 @@
 //! [`ClipSource`]: the keyed clip cache and chunk streaming.
-//! docs/rewrites/sim-sound/sound-instances.md, "Clip source".
+//! docs/engine/sim-sound/sound-instances.md, "Clip source".
 //!
 //! A [`Library`] says where a permutation's chunks are; the source decodes
 //! them. [`ClipSource::get`] never blocks the caller: the first request for

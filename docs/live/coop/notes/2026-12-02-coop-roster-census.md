@@ -7,9 +7,9 @@ Evidence for [live-coop-clankers.md](../live-coop-clankers.md).
 Read offline, on the owner's disc (`disc/halo2.iso`), with
 `scripts/coop-roster-census.py`: tag names and tagrefs only; no tag
 bytes were read or kept, nothing was built or run. Cross-checked
-against `h2 tags <map> bipd` and the ignored h1convert test
+against `h2 tags <map> bipd` and the ignored h1-convert test
 `every_disc_map_names_its_player_bipeds_there`
-(crates/tools/h1convert/tests/h2_globals.rs), which asserts the count
+(crates/games/h1-convert/tests/h2_globals.rs), which asserts the count
 the tables below print.
 
 ### Player representations

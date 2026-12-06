@@ -10,7 +10,7 @@ use guest_layout::{
     tags::{entry_layout, index_layout},
     testing::FakeGuest,
 };
-use h1map::{Block, Group, H1Map, TagRef};
+use h1_map::{Block, Group, H1Map, TagRef};
 use map::{FourCC, Map, TagId, TagQuery};
 
 const H1_SHOTGUN: &str = r"weapons\shotgun\shotgun";

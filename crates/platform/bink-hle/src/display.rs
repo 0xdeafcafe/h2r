@@ -1,5 +1,5 @@
 //! The movie's picture on the native renderer
-//! (docs/rewrites/render-bridge/display.md, "Movies").
+//! (docs/engine/render-bridge/display.md, "Movies").
 //!
 //! The wrapper's tick (`0x00156040`) runs its decode and blit
 //! (`0x001568d0`: `BinkDoFrame`, `BinkNextFrame`, a lock of its texture,

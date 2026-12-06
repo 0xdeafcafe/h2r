@@ -1,7 +1,7 @@
 # DSP effects
 
 Status: Partly built. Function-driven effect parameters, the chorus and the headset effects are not.
-Code: `crates/rewrites/sim-bridge/src/sim_sound/voice_fx.rs` (`playback_fx`, `voice_fx`), `crates/rewrites/sim-bridge/src/sim_sound/mixer_feed.rs` (`TableHost::playback`, `effect_bus`), `crates/platform/audio/src/dspfx.rs` (`DspState`). Tests: `voice_fx/tests.rs`, `mixer_feed/tests.rs` (`a_playback_filters_its_voice_and_sends_it_to_its_effect`), `dspfx::tests`.
+Code: `crates/engine/sim-bridge/src/sim_sound/voice_fx.rs` (`playback_fx`, `voice_fx`), `crates/engine/sim-bridge/src/sim_sound/mixer_feed.rs` (`TableHost::playback`, `effect_bus`), `crates/platform/audio/src/dspfx.rs` (`DspState`). Tests: `voice_fx/tests.rs`, `mixer_feed/tests.rs` (`a_playback_filters_its_voice_and_sends_it_to_its_effect`), `dspfx::tests`.
 Switch: none.
 
 A sound's tag picks its voice effects through its playback rows: a filter,
@@ -99,4 +99,4 @@ image's chain. The parametric EQ's Q table (`fx::parameq_q`, the width read as a
 - [audio.md](audio.md), "Voice effects": the filter modes and the LFO units.
 - [dsound.md](../dsound/dsound.md), "Dry effects image": the guest's DSP image
   download and effect state.
-- [sound-instances.md](../../rewrites/sim-sound/sound-instances.md): the feed.
+- [sound-instances.md](../../engine/sim-sound/sound-instances.md): the feed.

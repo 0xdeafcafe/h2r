@@ -1,6 +1,6 @@
 use super::*;
-use h1map::testing::{Opts, build};
-use h1store::{Inputs, LevelEntry};
+use h1_map::testing::{Opts, build};
+use h1_store::{Inputs, LevelEntry};
 use tags::repo::{Body, LooseTag, Node, Tree, Value};
 
 fn k(group: &[u8; 4], p: &str) -> TagKey {
@@ -36,7 +36,7 @@ fn source(stem: &str, kind: SourceKind) -> Source {
     }
 }
 
-fn hash(n: u8) -> h1store::InputsHash {
+fn hash(n: u8) -> h1_store::InputsHash {
     Inputs::new(1).source(&[n]).finish()
 }
 
@@ -55,6 +55,7 @@ fn store_with_levels(dir: &Path) -> Store {
         sandbox: "halo1".into(),
         scenario: scnr,
         variants: BTreeMap::new(),
+        info: Default::default(),
     })
     .unwrap();
     let ce = source("timberland", SourceKind::CustomEdition);
@@ -108,7 +109,7 @@ fn ce_folder(stem: &str) -> tempfile::TempDir {
     .file;
     file[0x60] = 1;
     std::fs::write(d.path().join(format!("{stem}.map")), file).unwrap();
-    for r in h1store::sources::CE_RESOURCE_MAPS {
+    for r in h1_store::sources::CE_RESOURCE_MAPS {
         std::fs::write(d.path().join(format!("{r}.map")), b"x").unwrap();
     }
     d
@@ -137,7 +138,7 @@ fn the_default_ce_folders_are_h1pc_then_h1pcce_beside_the_halo_2_disc() {
 fn a_community_map_borrows_the_halo_pc_folders_resource_maps() {
     let pc = ce_folder("alpha");
     let community = ce_folder("Yoyorast Island V2");
-    for r in h1store::sources::CE_RESOURCE_MAPS {
+    for r in h1_store::sources::CE_RESOURCE_MAPS {
         std::fs::remove_file(community.path().join(format!("{r}.map"))).unwrap();
     }
     let file = community.path().join("Yoyorast Island V2.map");
@@ -185,7 +186,7 @@ fn a_halo_pc_map_without_the_disc_names_the_missing_bump_palette() {
     let h1 = open_pc_file(&file, &bytes, &dirs, &none, Err(why.clone())).unwrap();
     assert!(h1.bump_palette().is_none());
     assert_eq!(h1.no_bump_palette(), Some(why.as_str()));
-    let palette = h1map::BumpPalette::new(std::array::from_fn(|_| 0xff80_80ff)).unwrap();
+    let palette = h1_map::BumpPalette::new(std::array::from_fn(|_| 0xff80_80ff)).unwrap();
     let h1 = open_pc_file(&file, &bytes, &dirs, &none, Ok(palette.clone())).unwrap();
     assert_eq!(h1.bump_palette(), Some(&palette));
     assert_eq!(h1.no_bump_palette(), None);
@@ -201,7 +202,7 @@ fn the_halo_pc_levels_import_as_pc() {
     bytes[0x20..0x40].fill(0);
     bytes[0x20..0x2c].copy_from_slice(b"dangercanyon");
     std::fs::write(&file, &bytes).unwrap();
-    let sources = h1store::sources::ce_sources(pc.path()).unwrap();
+    let sources = h1_store::sources::ce_sources(pc.path()).unwrap();
     assert_eq!(sources[0].kind, SourceKind::Pc);
     let line = SourceReport {
         stem: "dangercanyon".into(),
@@ -313,7 +314,7 @@ fn a_level_puts_the_shaders_the_asset_stage_left_to_it() {
 /// or another map's, stays the store's.
 #[test]
 fn a_levels_own_tag_from_an_earlier_import_is_put_again() {
-    let entry = |map: &str| h1store::IndexEntry {
+    let entry = |map: &str| h1_store::IndexEntry {
         inputs: hash(1),
         source: SourceKind::Pc,
         map: map.into(),
@@ -484,14 +485,14 @@ fn halo_pc_levels_import_before_a_community_map_named_before_them() {
 
 // ---- the conversion memo ---------------------------------------------------
 
-fn built(fill: u8) -> h1store::Built {
+fn built(fill: u8) -> h1_store::Built {
     let root = map::build::Block::new(vec![fill; 16]);
-    h1store::Built::new(k(b"bitm", "x\\one"), &root, &[], None, &h1store::Refs::new(), None).unwrap()
+    h1_store::Built::new(k(b"bitm", "x\\one"), &root, &[], None, &h1_store::Refs::new(), None).unwrap()
 }
 
 type Put = std::result::Result<Vec<(TagKey, Outcome)>, String>;
 
-fn put_built(store: &mut Store, src: &Source, b: &h1store::Built) -> Put {
+fn put_built(store: &mut Store, src: &Source, b: &h1_store::Built) -> Put {
     let out = store.put_built(src, 1, b).map_err(|e| e.to_string())?;
     Ok(vec![(b.tag.key.clone(), out)])
 }
@@ -504,7 +505,7 @@ fn a_memo_hit_converts_nothing_and_verify_names_a_difference() {
     let d = tempfile::tempdir().unwrap();
     let mut store = Store::open(d.path()).unwrap();
     store.start_import("1.1.1", false);
-    let fp = || Some(Ok(h1store::Fingerprint([1; 32])));
+    let fp = || Some(Ok(h1_store::Fingerprint([1; 32])));
     let (a, b) = (source("a", SourceKind::Disc), source("b", SourceKind::Disc));
     let mut memo = MemoCounts::default();
     let mut mismatches = Vec::new();
@@ -557,7 +558,7 @@ fn a_tag_with_no_fingerprint_or_a_failed_conversion_is_not_memoised() {
     })
     .unwrap();
     assert_eq!((ran, memo.off, memo.miss, memo.hit), (2, 1, 0, 0));
-    let fp = h1store::Fingerprint([2; 32]);
+    let fp = h1_store::Fingerprint([2; 32]);
     let failed = memoised(&mut store, &a, Some(Ok(fp)), false, &mut memo, &mut mismatches, "senv x", |_| -> Put {
         Err("no template".into())
     });

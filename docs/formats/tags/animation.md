@@ -259,8 +259,8 @@ The engine's own interpolated functions are the same piecewise-linear blend.
 These channels are the animation's own, in the node's local space; a caller
 composes them onto a skeleton. The rule (settled by the pose viewer,
 docs/apps/studio/rich-editors.md slice M1, against the engine's own composition
-in [anim-sampling.md](../../rewrites/sim-anim/anim-sampling.md) and the Halo 1
-converter's disc round-trip, [models.md](../../tools/h1/objects/models.md)):
+in [anim-sampling.md](../../engine/sim-anim/anim-sampling.md) and the Halo 1
+converter's disc round-trip, [models.md](../../games/h1/objects/models.md)):
 
 - A channel the animation supplies none for is the render model node's
   own default (`mode` node `+0xc` translation, `+0x18` orientation):

@@ -1,0 +1,237 @@
+# chud_definition: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
+# Names and layout from Assembly's retail Halo 3 plugin, proven on Guardian (docs/games/h3/hud.md);
+# made by scripts/h3-plugin-to-def.py. Bytes no field names are raw spans.
+group chdt 0x18 chud_definition
+  0x0 block widget_collections 0x50
+    0x0 stringid artist_name
+    0x4 enum16 scripting_class 0=undefined_use_parent 1=weapon_stats 2=crosshair 3=shield 4=grenades 5=messages 6=motion_sensor 7=spike_grenade 8=fire_grenade
+    0x6 flags8 base_flags 0=die_on_active 1=skip_input_update_when_unreadying 2=reset_timer_on_input_change 3=weapon_swap_hack 4=equipment_hack
+    0x7 enum8 sort_layer 0=background 1=flashes 2=parent 3=middle 4=child 5=foreground 6=inherited 7=saved_film
+    0x8 block state_data 0x28
+      0x0 flags16 game_state 0=campaign_solo 1=campaign_coop 2=multi_ffa 3=multi_team 4=mp_ctf 5=mp_slayer 6=mp_oddball 7=mp_king 8=mp_juggernaut 9=mp_territories 10=mp_assault 11=mp_vip 12=mp_infection 13=bit_13 14=mp_sandbox 15=film_playback
+      0x2 flags16 skin_state 0=spartan 1=elite 2=monitor
+      0x4 flags16 game_team 0=offense 1=defense 2=doesn_t_apply 3=player_is_special 4=player_special_and_defense 5=voice_no 6=voice_banned 7=voice_radio 8=voice_radio_brdcst 9=voice_open 10=voice_open_brdcst
+      0x6 flags16 window_state 0=f_720p_fullscreen 1=f_720p_halfscreen 2=f_480p_fullscreen 3=f_480i_fullscreen 4=f_720p_quarterscreen 5=f_480_halfscreen 6=f_480p_quarterscreen 7=f_480i_quarterscreen
+      0x8 flags16 game_engine_state 0=friendly_score_available 1=enemy_score_available 2=variant_name_available 3=talking_player_available 4=arming_meter_available 5=time_left_available 6=friendly_posession 7=enemy_posession 8=variant_custom_a 9=variant_custom_b 10=variant_custom_c 11=round_start_period 12=test_enabled
+      0xa flags16 misc_state 0=texture_cam_available 1=sniper_flava_available 2=saved_film_recording_mode 3=saved_film_normal_mode 4=player_training_available 5=campaign_objective_available
+      0xc flags16 sandbox_state 0=default_crosshair 1=active_crosshair 2=manipulation_crosshair 3=not_allowed_crosshair 4=budget_available
+      0xe flags16 hindsight_state 0=sensor_range_10m 1=sensor_range_25m 2=sensor_range_75m 3=sensor_range_150m 4=bit_4 5=metagame_p1_talking 6=metagame_p2_enabled 7=metagame_p2_talking 8=metagame_p3_enabled 9=metagame_p3_talking 10=metagame_p4_enabled 11=metagame_p4_talking 12=metagame_transient_score 13=metagame_multikill 14=metagame_negative_score
+      0x10 flags16 unit_impulse_state 0=grenade_human_pickup 1=grenade_plasma_pickup 2=grenade_brute_pickup 3=grenade_fire_pickup 4=grenade_empty 5=zoom_0_to_1 6=zoom_1_to_2 7=zoom_1_to_0 8=zoom_2_to_0
+      0x12 flags16 unit_zoom_state 0=unzoomed 1=zoom_lvl_1 2=zoom_lvl_2
+      0x14 flags16 unit_armed_state 0=unarmed 1=single_wielding 2=dual_wielding 3=support_weapon
+      0x16 flags16 unit_misc_state 0=motion_sensor_enabled 1=motion_sensor_disabled 2=human_gren_selected 3=plasma_gren_selected 4=claymore_gren_selected 5=fire_gren_selected 6=binoculars_enabled 7=binoculars_disabled 8=first_person 9=third_person 10=player_is_talking 11=player_is_broadcasting 12=overshield_2 13=overshield_3 14=overshield_4 15=shield_available
+      0x18 flags16 weapon_impulse_state 0=ammo_used 1=ammo_pickup 2=ammo_threshold
+      0x1a flags16 weapon_armed_state 0=right_hand 1=left_hand 2=backpack 3=hidden
+      0x1c flags16 weapon_crosshair_state 0=normal 1=friendly 2=enemy 3=enemy_headshot 4=enemy_weakpoint 5=invincible 6=lock_available 7=plasma_track 8=lock_unavailable
+      0x1e flags16 weapon_misc_state 0=locking_on_available 1=locked_on_available 2=locked_on_unavailable
+      0x20 flags16 non_weapon_flash 0=shield_low 1=shield_empty 2=frag_empty 3=plasma_empty 4=claymore_empty 5=firebomb_empty
+      0x22 flags16 weapon_flash 0=ammo_loaded_low 1=ammo_loaded_empty 2=ammo_reserve_low 3=ammo_reserve_empty 4=battery_low 5=battery_empty 6=overheating
+      0x24 flags16 hidden_state 0=zoomed 1=grenades_unusable 2=backpack_weapon_unavailable
+    0x14 block placement_data 0x1c
+      0x0 enum16 anchor_type 0=top_left 1=top_right 2=bottom_right 3=bottom_left 4=crosshair 5=top_center 6=grenade_human 7=grenade_plasma 8=grenade_brute 9=grenade_fire 10=s_b_friendly 11=s_b_enemy 12=parent 13=center 14=backpack_weapon 15=equipment 16=d_damge 17=territory_1 18=territory_2 19=territory_3 20=territory_4 21=territory_5 22=messaging 23=bottom_center 24=weapon_target 25=state_msg_right 26=state_msg_left 27=msg_bottom_state 28=msg_bottom_prim 29=s_b_friendly_score_offset 30=s_b_enemy_score_offset 31=metagame_bar 32=metagame_p1 33=metagame_p2 34=metagame_p3 35=metagame_p4 36=top_center_savedfilm 37=center2
+      0x2 flags16 anchor_flags 0=more_soon
+      0x4 point2 widget_origin
+      0xc point2 origin_offset
+      0x14 point2 widget_scale
+    0x20 block animation_data 0x78
+      0x0 flags16 flags 0=play_reverse
+      0x2 enum16 input_type 0=time 1=extern_1 2=extern_2
+      0x4 tagref animation
+      0x14 flags16 active_flags 0=play_reverse
+      0x16 enum16 active_input_type 0=time 1=extern_1 2=extern_2
+      0x18 tagref active_animation
+      0x28 flags16 flashing_flags 0=play_reverse
+      0x2a enum16 flashing_input_type 0=time 1=extern_1 2=extern_2
+      0x2c tagref flashing_animation
+      0x3c flags16 readying_flags 0=play_reverse
+      0x3e enum16 readying_input_type 0=time 1=extern_1 2=extern_2
+      0x40 tagref readying_animation
+      0x50 flags16 unreadying_flags 0=play_reverse
+      0x52 enum16 unreadying_input_type 0=time 1=extern_1 2=extern_2
+      0x54 tagref unreadying_animation
+      0x64 flags16 impulse_flags 0=play_reverse
+      0x66 enum16 impulse_input_type 0=time 1=extern_1 2=extern_2
+      0x68 tagref impulse_animation
+    0x2c block render_data 0x40
+      0x0 enum16 shader_type 0=simple 1=meter 2=text_simple 3=meter_shield 4=meter_gradient 5=crosshair 6=directional_damage 7=solid 8=sensor 9=meter_single_color 10=navpoints 11=medal 12=texture_cam 13=cortana_screen 14=cortana_camera 15=cortana_offscreen 16=cortana_screen_final 17=meter_chapter 18=meter_double_gradient 19=meter_radial_gradient 20=distortion_and_blue 21=emblem 22=cortana_composite 23=directional_damage_apply 24=really_simple
+      0x4 enum16 external_input_a 0=zero 1=one 2=debug_slide_1 3=debug_slide_100 4=shield_amount 5=shield_recent_damage 6=weapon_ammo_loaded 7=weapon_ammo_reserve 8=weapon_heat 9=weapon_battery 10=impulse_value 11=autoaim 12=grenade_selected 13=grenade_count 14=weapon_charge 15=s_b_friendly_score 16=s_b_enemy_score 17=s_b_max_score 18=arming_meter_frac 19=locking_amount 20=shield_amount_2 21=shield_recent_damage_2 22=shield_amount_3 23=shield_recent_damage_3 24=shield_amount_4 25=shield_recent_damage_4 26=camera_yaw 27=camera_pitch 28=flava_tgt_distance 29=flava_tgt_elevation 30=budget_fraction 31=budget_left 32=s_f_total_time 33=s_f_marker_time 34=s_f_chap_width 35=s_f_buffered_theta 36=s_f_curr_pos_theta 37=s_f_record_start_theta 38=s_f_pie_fraction 39=metagame_time 40=metagame_transient_score 41=metagame_p1_score 42=metagame_p2_score 43=metagame_p3_score 44=metagame_p4_score 45=metagame_time_multiplier 46=metagame_skull_diff_mult 47=motion_sensor_range 48=network_latency 49=network_latency_quality 50=network_host_quality 51=network_local_quality 52=metagame_neg_trans_score
+      0x6 enum16 external_input_b 0=zero 1=one 2=debug_slide_1 3=debug_slide_100 4=shield_amount 5=shield_recent_damage 6=weapon_ammo_loaded 7=weapon_ammo_reserve 8=weapon_heat 9=weapon_battery 10=impulse_value 11=autoaim 12=grenade_selected 13=grenade_count 14=weapon_charge 15=s_b_friendly_score 16=s_b_enemy_score 17=s_b_max_score 18=arming_meter_frac 19=locking_amount 20=shield_amount_2 21=shield_recent_damage_2 22=shield_amount_3 23=shield_recent_damage_3 24=shield_amount_4 25=shield_recent_damage_4 26=camera_yaw 27=camera_pitch 28=flava_tgt_distance 29=flava_tgt_elevation 30=budget_fraction 31=budget_left 32=s_f_total_time 33=s_f_marker_time 34=s_f_chap_width 35=s_f_buffered_theta 36=s_f_curr_pos_theta 37=s_f_record_start_theta 38=s_f_pie_fraction 39=metagame_time 40=metagame_transient_score 41=metagame_p1_score 42=metagame_p2_score 43=metagame_p3_score 44=metagame_p4_score 45=metagame_time_multiplier 46=metagame_skull_diff_mult 47=motion_sensor_range 48=network_latency 49=network_latency_quality 50=network_host_quality 51=network_local_quality 52=metagame_neg_trans_score
+      0x8 color32 custom_color_a
+      0xc color32 custom_color_b
+      0x10 color32 custom_color_c
+      0x14 color32 custom_color_d
+      0x18 f32 custom_scalar_a
+      0x1c f32 custom_scalar_b
+      0x20 f32 custom_scalar_c
+      0x24 f32 custom_scalar_d
+      0x28 enum16 color_output_a 0=custom_color_a 1=custom_color_b 2=custom_color_c 3=custom_color_d 4=color_animation_a 5=color_animation_b 6=scoreboard_friendly 7=scoreboard_enemy 8=arming_meter 9=metagame_p1_color 10=metagame_p2_color 11=metagame_p3_color 12=metagame_p4_color 13=unused8 14=primary_background 15=secondary_background 16=highlight 17=flash 18=crosshair_normal 19=crosshair_enemy 20=crosshair_friendly 21=blip_base 22=blip_self 23=blip_enemy 24=blip_neutral 25=blip_friend 26=blip_ping 27=blip_custom_onscreen 28=blip_custom_offscreen 29=navpt_normal 30=navpt_neutral 31=navpt_enemy 32=navpt_dead 33=msg_flash_self 34=msg_flash_friend 35=msg_flash_enemy 36=msg_flash_neutral 37=invincible_shield 38=player_navpoint_standing_by 39=player_navpoint_firing 40=player_navpoint_taking_damage 41=player_navpoint_speaking
+      0x2a enum16 color_output_b 0=custom_color_a 1=custom_color_b 2=custom_color_c 3=custom_color_d 4=color_animation_a 5=color_animation_b 6=scoreboard_friendly 7=scoreboard_enemy 8=arming_meter 9=metagame_p1_color 10=metagame_p2_color 11=metagame_p3_color 12=metagame_p4_color 13=unused8 14=primary_background 15=secondary_background 16=highlight 17=flash 18=crosshair_normal 19=crosshair_enemy 20=crosshair_friendly 21=blip_base 22=blip_self 23=blip_enemy 24=blip_neutral 25=blip_friend 26=blip_ping 27=blip_custom_onscreen 28=blip_custom_offscreen 29=navpt_normal 30=navpt_neutral 31=navpt_enemy 32=navpt_dead 33=msg_flash_self 34=msg_flash_friend 35=msg_flash_enemy 36=msg_flash_neutral 37=invincible_shield 38=player_navpoint_standing_by 39=player_navpoint_firing 40=player_navpoint_taking_damage 41=player_navpoint_speaking
+      0x2c enum16 color_output_c 0=custom_color_a 1=custom_color_b 2=custom_color_c 3=custom_color_d 4=color_animation_a 5=color_animation_b 6=scoreboard_friendly 7=scoreboard_enemy 8=arming_meter 9=metagame_p1_color 10=metagame_p2_color 11=metagame_p3_color 12=metagame_p4_color 13=unused8 14=primary_background 15=secondary_background 16=highlight 17=flash 18=crosshair_normal 19=crosshair_enemy 20=crosshair_friendly 21=blip_base 22=blip_self 23=blip_enemy 24=blip_neutral 25=blip_friend 26=blip_ping 27=blip_custom_onscreen 28=blip_custom_offscreen 29=navpt_normal 30=navpt_neutral 31=navpt_enemy 32=navpt_dead 33=msg_flash_self 34=msg_flash_friend 35=msg_flash_enemy 36=msg_flash_neutral 37=invincible_shield 38=player_navpoint_standing_by 39=player_navpoint_firing 40=player_navpoint_taking_damage 41=player_navpoint_speaking
+      0x2e enum16 color_output_d 0=custom_color_a 1=custom_color_b 2=custom_color_c 3=custom_color_d 4=color_animation_a 5=color_animation_b 6=scoreboard_friendly 7=scoreboard_enemy 8=arming_meter 9=metagame_p1_color 10=metagame_p2_color 11=metagame_p3_color 12=metagame_p4_color 13=unused8 14=primary_background 15=secondary_background 16=highlight 17=flash 18=crosshair_normal 19=crosshair_enemy 20=crosshair_friendly 21=blip_base 22=blip_self 23=blip_enemy 24=blip_neutral 25=blip_friend 26=blip_ping 27=blip_custom_onscreen 28=blip_custom_offscreen 29=navpt_normal 30=navpt_neutral 31=navpt_enemy 32=navpt_dead 33=msg_flash_self 34=msg_flash_friend 35=msg_flash_enemy 36=msg_flash_neutral 37=invincible_shield 38=player_navpoint_standing_by 39=player_navpoint_firing 40=player_navpoint_taking_damage 41=player_navpoint_speaking
+      0x30 enum16 color_output_e 0=custom_color_a 1=custom_color_b 2=custom_color_c 3=custom_color_d 4=color_animation_a 5=color_animation_b 6=scoreboard_friendly 7=scoreboard_enemy 8=arming_meter 9=metagame_p1_color 10=metagame_p2_color 11=metagame_p3_color 12=metagame_p4_color 13=unused8 14=primary_background 15=secondary_background 16=highlight 17=flash 18=crosshair_normal 19=crosshair_enemy 20=crosshair_friendly 21=blip_base 22=blip_self 23=blip_enemy 24=blip_neutral 25=blip_friend 26=blip_ping 27=blip_custom_onscreen 28=blip_custom_offscreen 29=navpt_normal 30=navpt_neutral 31=navpt_enemy 32=navpt_dead 33=msg_flash_self 34=msg_flash_friend 35=msg_flash_enemy 36=msg_flash_neutral 37=invincible_shield 38=player_navpoint_standing_by 39=player_navpoint_firing 40=player_navpoint_taking_damage 41=player_navpoint_speaking
+      0x32 enum16 color_output_f 0=custom_color_a 1=custom_color_b 2=custom_color_c 3=custom_color_d 4=color_animation_a 5=color_animation_b 6=scoreboard_friendly 7=scoreboard_enemy 8=arming_meter 9=metagame_p1_color 10=metagame_p2_color 11=metagame_p3_color 12=metagame_p4_color 13=unused8 14=primary_background 15=secondary_background 16=highlight 17=flash 18=crosshair_normal 19=crosshair_enemy 20=crosshair_friendly 21=blip_base 22=blip_self 23=blip_enemy 24=blip_neutral 25=blip_friend 26=blip_ping 27=blip_custom_onscreen 28=blip_custom_offscreen 29=navpt_normal 30=navpt_neutral 31=navpt_enemy 32=navpt_dead 33=msg_flash_self 34=msg_flash_friend 35=msg_flash_enemy 36=msg_flash_neutral 37=invincible_shield 38=player_navpoint_standing_by 39=player_navpoint_firing 40=player_navpoint_taking_damage 41=player_navpoint_speaking
+      0x34 enum16 scalar_output_a 0=external_input_a 1=external_input_b 2=custom_scalar_a 3=custom_scalar_b 4=custom_scalar_c 5=custom_scalar_d 6=flash_animation 7=scalar_animation_b
+      0x36 enum16 scalar_output_b 0=external_input_a 1=external_input_b 2=custom_scalar_a 3=custom_scalar_b 4=custom_scalar_c 5=custom_scalar_d 6=flash_animation 7=scalar_animation_b
+      0x38 enum16 scalar_output_c 0=external_input_a 1=external_input_b 2=custom_scalar_a 3=custom_scalar_b 4=custom_scalar_c 5=custom_scalar_d 6=flash_animation 7=scalar_animation_b
+      0x3a enum16 scalar_output_d 0=external_input_a 1=external_input_b 2=custom_scalar_a 3=custom_scalar_b 4=custom_scalar_c 5=custom_scalar_d 6=flash_animation 7=scalar_animation_b
+      0x3c enum16 scalar_output_e 0=external_input_a 1=external_input_b 2=custom_scalar_a 3=custom_scalar_b 4=custom_scalar_c 5=custom_scalar_d 6=flash_animation 7=scalar_animation_b
+      0x3e enum16 scalar_output_f 0=external_input_a 1=external_input_b 2=custom_scalar_a 3=custom_scalar_b 4=custom_scalar_c 5=custom_scalar_d 6=flash_animation 7=scalar_animation_b
+    0x38 block bitmap_widgets 0x54
+      0x0 stringid artist_name
+      0x4 enum16 scripting_class 0=undefined_use_parent 1=weapon_stats 2=crosshair 3=shield 4=grenades 5=messages 6=motion_sensor 7=spike_grenade 8=fire_grenade
+      0x6 flags8 base_flags 0=die_on_active 1=skip_input_update_when_unreadying 2=reset_timer_on_input_change 3=weapon_swap_hack 4=equipment_hack
+      0x7 enum8 sort_layer 0=background 1=flashes 2=parent 3=middle 4=child 5=foreground 6=inherited 7=saved_film
+      0x8 block state_data 0x28
+        0x0 flags16 game_state 0=campaign_solo 1=campaign_coop 2=multi_ffa 3=multi_team 4=mp_ctf 5=mp_slayer 6=mp_oddball 7=mp_king 8=mp_juggernaut 9=mp_territories 10=mp_assault 11=mp_vip 12=mp_infection 13=bit_13 14=mp_sandbox 15=film_playback
+        0x2 flags16 skin_state 0=spartan 1=elite 2=monitor
+        0x4 flags16 game_team 0=offense 1=defense 2=doesn_t_apply 3=player_is_special 4=player_special_and_defense 5=voice_no 6=voice_banned 7=voice_radio 8=voice_radio_brdcst 9=voice_open 10=voice_open_brdcst
+        0x6 flags16 window_state 0=f_720p_fullscreen 1=f_720p_halfscreen 2=f_480p_fullscreen 3=f_480i_fullscreen 4=f_720p_quarterscreen 5=f_480_halfscreen 6=f_480p_quarterscreen 7=f_480i_quarterscreen
+        0x8 flags16 game_engine_state 0=friendly_score_available 1=enemy_score_available 2=variant_name_available 3=talking_player_available 4=arming_meter_available 5=time_left_available 6=friendly_posession 7=enemy_posession 8=variant_custom_a 9=variant_custom_b 10=variant_custom_c 11=round_start_period 12=test_enabled
+        0xa flags16 misc_state 0=texture_cam_available 1=sniper_flava_available 2=saved_film_recording_mode 3=saved_film_normal_mode 4=player_training_available 5=campaign_objective_available
+        0xc flags16 sandbox_state 0=default_crosshair 1=active_crosshair 2=manipulation_crosshair 3=not_allowed_crosshair 4=budget_available
+        0xe flags16 hindsight_state 0=sensor_range_10m 1=sensor_range_25m 2=sensor_range_75m 3=sensor_range_150m 4=bit_4 5=metagame_p1_talking 6=metagame_p2_enabled 7=metagame_p2_talking 8=metagame_p3_enabled 9=metagame_p3_talking 10=metagame_p4_enabled 11=metagame_p4_talking 12=metagame_transient_score 13=metagame_multikill 14=metagame_negative_score
+        0x10 flags16 unit_impulse_state 0=grenade_human_pickup 1=grenade_plasma_pickup 2=grenade_brute_pickup 3=grenade_fire_pickup 4=grenade_empty 5=zoom_0_to_1 6=zoom_1_to_2 7=zoom_1_to_0 8=zoom_2_to_0
+        0x12 flags16 unit_zoom_state 0=unzoomed 1=zoom_lvl_1 2=zoom_lvl_2
+        0x14 flags16 unit_armed_state 0=unarmed 1=single_wielding 2=dual_wielding 3=support_weapon
+        0x16 flags16 unit_misc_state 0=motion_sensor_enabled 1=motion_sensor_disabled 2=human_gren_selected 3=plasma_gren_selected 4=claymore_gren_selected 5=fire_gren_selected 6=binoculars_enabled 7=binoculars_disabled 8=first_person 9=third_person 10=player_is_talking 11=player_is_broadcasting 12=overshield_2 13=overshield_3 14=overshield_4 15=shield_available
+        0x18 flags16 weapon_impulse_state 0=ammo_used 1=ammo_pickup 2=ammo_threshold
+        0x1a flags16 weapon_armed_state 0=right_hand 1=left_hand 2=backpack 3=hidden
+        0x1c flags16 weapon_crosshair_state 0=normal 1=friendly 2=enemy 3=enemy_headshot 4=enemy_weakpoint 5=invincible 6=lock_available 7=plasma_track 8=lock_unavailable
+        0x1e flags16 weapon_misc_state 0=locking_on_available 1=locked_on_available 2=locked_on_unavailable
+        0x20 flags16 non_weapon_flash 0=shield_low 1=shield_empty 2=frag_empty 3=plasma_empty 4=claymore_empty 5=firebomb_empty
+        0x22 flags16 weapon_flash 0=ammo_loaded_low 1=ammo_loaded_empty 2=ammo_reserve_low 3=ammo_reserve_empty 4=battery_low 5=battery_empty 6=overheating
+        0x24 flags16 hidden_state 0=zoomed 1=grenades_unusable 2=backpack_weapon_unavailable
+      0x14 block placement_data 0x1c
+        0x0 enum16 anchor_type 0=top_left 1=top_right 2=bottom_right 3=bottom_left 4=crosshair 5=top_center 6=grenade_human 7=grenade_plasma 8=grenade_brute 9=grenade_fire 10=s_b_friendly 11=s_b_enemy 12=parent 13=center 14=backpack_weapon 15=equipment 16=d_damge 17=territory_1 18=territory_2 19=territory_3 20=territory_4 21=territory_5 22=messaging 23=bottom_center 24=weapon_target 25=state_msg_right 26=state_msg_left 27=msg_bottom_state 28=msg_bottom_prim 29=s_b_friendly_score_offset 30=s_b_enemy_score_offset 31=metagame_bar 32=metagame_p1 33=metagame_p2 34=metagame_p3 35=metagame_p4 36=top_center_savedfilm 37=center2
+        0x2 flags16 anchor_flags 0=more_soon
+        0x4 point2 widget_origin
+        0xc point2 origin_offset
+        0x14 point2 widget_scale
+      0x20 block animation_data 0x78
+        0x0 flags16 flags 0=play_reverse
+        0x2 enum16 input_type 0=time 1=extern_1 2=extern_2
+        0x4 tagref animation
+        0x14 flags16 active_flags 0=play_reverse
+        0x16 enum16 active_input_type 0=time 1=extern_1 2=extern_2
+        0x18 tagref active_animation
+        0x28 flags16 flashing_flags 0=play_reverse
+        0x2a enum16 flashing_input_type 0=time 1=extern_1 2=extern_2
+        0x2c tagref flashing_animation
+        0x3c flags16 readying_flags 0=play_reverse
+        0x3e enum16 readying_input_type 0=time 1=extern_1 2=extern_2
+        0x40 tagref readying_animation
+        0x50 flags16 unreadying_flags 0=play_reverse
+        0x52 enum16 unreadying_input_type 0=time 1=extern_1 2=extern_2
+        0x54 tagref unreadying_animation
+        0x64 flags16 impulse_flags 0=play_reverse
+        0x66 enum16 impulse_input_type 0=time 1=extern_1 2=extern_2
+        0x68 tagref impulse_animation
+      0x2c block render_data 0x40
+        0x0 enum16 shader_type 0=simple 1=meter 2=text_simple 3=meter_shield 4=meter_gradient 5=crosshair 6=directional_damage 7=solid 8=sensor 9=meter_single_color 10=navpoints 11=medal 12=texture_cam 13=cortana_screen 14=cortana_camera 15=cortana_offscreen 16=cortana_screen_final 17=meter_chapter 18=meter_double_gradient 19=meter_radial_gradient 20=distortion_and_blue 21=emblem 22=cortana_composite 23=directional_damage_apply 24=really_simple
+        0x4 enum16 external_input_a 0=zero 1=one 2=debug_slide_1 3=debug_slide_100 4=shield_amount 5=shield_recent_damage 6=weapon_ammo_loaded 7=weapon_ammo_reserve 8=weapon_heat 9=weapon_battery 10=impulse_value 11=autoaim 12=grenade_selected 13=grenade_count 14=weapon_charge 15=s_b_friendly_score 16=s_b_enemy_score 17=s_b_max_score 18=arming_meter_frac 19=locking_amount 20=shield_amount_2 21=shield_recent_damage_2 22=shield_amount_3 23=shield_recent_damage_3 24=shield_amount_4 25=shield_recent_damage_4 26=camera_yaw 27=camera_pitch 28=flava_tgt_distance 29=flava_tgt_elevation 30=budget_fraction 31=budget_left 32=s_f_total_time 33=s_f_marker_time 34=s_f_chap_width 35=s_f_buffered_theta 36=s_f_curr_pos_theta 37=s_f_record_start_theta 38=s_f_pie_fraction 39=metagame_time 40=metagame_transient_score 41=metagame_p1_score 42=metagame_p2_score 43=metagame_p3_score 44=metagame_p4_score 45=metagame_time_multiplier 46=metagame_skull_diff_mult 47=motion_sensor_range 48=network_latency 49=network_latency_quality 50=network_host_quality 51=network_local_quality 52=metagame_neg_trans_score
+        0x6 enum16 external_input_b 0=zero 1=one 2=debug_slide_1 3=debug_slide_100 4=shield_amount 5=shield_recent_damage 6=weapon_ammo_loaded 7=weapon_ammo_reserve 8=weapon_heat 9=weapon_battery 10=impulse_value 11=autoaim 12=grenade_selected 13=grenade_count 14=weapon_charge 15=s_b_friendly_score 16=s_b_enemy_score 17=s_b_max_score 18=arming_meter_frac 19=locking_amount 20=shield_amount_2 21=shield_recent_damage_2 22=shield_amount_3 23=shield_recent_damage_3 24=shield_amount_4 25=shield_recent_damage_4 26=camera_yaw 27=camera_pitch 28=flava_tgt_distance 29=flava_tgt_elevation 30=budget_fraction 31=budget_left 32=s_f_total_time 33=s_f_marker_time 34=s_f_chap_width 35=s_f_buffered_theta 36=s_f_curr_pos_theta 37=s_f_record_start_theta 38=s_f_pie_fraction 39=metagame_time 40=metagame_transient_score 41=metagame_p1_score 42=metagame_p2_score 43=metagame_p3_score 44=metagame_p4_score 45=metagame_time_multiplier 46=metagame_skull_diff_mult 47=motion_sensor_range 48=network_latency 49=network_latency_quality 50=network_host_quality 51=network_local_quality 52=metagame_neg_trans_score
+        0x8 color32 custom_color_a
+        0xc color32 custom_color_b
+        0x10 color32 custom_color_c
+        0x14 color32 custom_color_d
+        0x18 f32 custom_scalar_a
+        0x1c f32 custom_scalar_b
+        0x20 f32 custom_scalar_c
+        0x24 f32 custom_scalar_d
+        0x28 enum16 color_output_a 0=custom_color_a 1=custom_color_b 2=custom_color_c 3=custom_color_d 4=color_animation_a 5=color_animation_b 6=scoreboard_friendly 7=scoreboard_enemy 8=arming_meter 9=metagame_p1_color 10=metagame_p2_color 11=metagame_p3_color 12=metagame_p4_color 13=unused8 14=primary_background 15=secondary_background 16=highlight 17=flash 18=crosshair_normal 19=crosshair_enemy 20=crosshair_friendly 21=blip_base 22=blip_self 23=blip_enemy 24=blip_neutral 25=blip_friend 26=blip_ping 27=blip_custom_onscreen 28=blip_custom_offscreen 29=navpt_normal 30=navpt_neutral 31=navpt_enemy 32=navpt_dead 33=msg_flash_self 34=msg_flash_friend 35=msg_flash_enemy 36=msg_flash_neutral 37=invincible_shield 38=player_navpoint_standing_by 39=player_navpoint_firing 40=player_navpoint_taking_damage 41=player_navpoint_speaking
+        0x2a enum16 color_output_b 0=custom_color_a 1=custom_color_b 2=custom_color_c 3=custom_color_d 4=color_animation_a 5=color_animation_b 6=scoreboard_friendly 7=scoreboard_enemy 8=arming_meter 9=metagame_p1_color 10=metagame_p2_color 11=metagame_p3_color 12=metagame_p4_color 13=unused8 14=primary_background 15=secondary_background 16=highlight 17=flash 18=crosshair_normal 19=crosshair_enemy 20=crosshair_friendly 21=blip_base 22=blip_self 23=blip_enemy 24=blip_neutral 25=blip_friend 26=blip_ping 27=blip_custom_onscreen 28=blip_custom_offscreen 29=navpt_normal 30=navpt_neutral 31=navpt_enemy 32=navpt_dead 33=msg_flash_self 34=msg_flash_friend 35=msg_flash_enemy 36=msg_flash_neutral 37=invincible_shield 38=player_navpoint_standing_by 39=player_navpoint_firing 40=player_navpoint_taking_damage 41=player_navpoint_speaking
+        0x2c enum16 color_output_c 0=custom_color_a 1=custom_color_b 2=custom_color_c 3=custom_color_d 4=color_animation_a 5=color_animation_b 6=scoreboard_friendly 7=scoreboard_enemy 8=arming_meter 9=metagame_p1_color 10=metagame_p2_color 11=metagame_p3_color 12=metagame_p4_color 13=unused8 14=primary_background 15=secondary_background 16=highlight 17=flash 18=crosshair_normal 19=crosshair_enemy 20=crosshair_friendly 21=blip_base 22=blip_self 23=blip_enemy 24=blip_neutral 25=blip_friend 26=blip_ping 27=blip_custom_onscreen 28=blip_custom_offscreen 29=navpt_normal 30=navpt_neutral 31=navpt_enemy 32=navpt_dead 33=msg_flash_self 34=msg_flash_friend 35=msg_flash_enemy 36=msg_flash_neutral 37=invincible_shield 38=player_navpoint_standing_by 39=player_navpoint_firing 40=player_navpoint_taking_damage 41=player_navpoint_speaking
+        0x2e enum16 color_output_d 0=custom_color_a 1=custom_color_b 2=custom_color_c 3=custom_color_d 4=color_animation_a 5=color_animation_b 6=scoreboard_friendly 7=scoreboard_enemy 8=arming_meter 9=metagame_p1_color 10=metagame_p2_color 11=metagame_p3_color 12=metagame_p4_color 13=unused8 14=primary_background 15=secondary_background 16=highlight 17=flash 18=crosshair_normal 19=crosshair_enemy 20=crosshair_friendly 21=blip_base 22=blip_self 23=blip_enemy 24=blip_neutral 25=blip_friend 26=blip_ping 27=blip_custom_onscreen 28=blip_custom_offscreen 29=navpt_normal 30=navpt_neutral 31=navpt_enemy 32=navpt_dead 33=msg_flash_self 34=msg_flash_friend 35=msg_flash_enemy 36=msg_flash_neutral 37=invincible_shield 38=player_navpoint_standing_by 39=player_navpoint_firing 40=player_navpoint_taking_damage 41=player_navpoint_speaking
+        0x30 enum16 color_output_e 0=custom_color_a 1=custom_color_b 2=custom_color_c 3=custom_color_d 4=color_animation_a 5=color_animation_b 6=scoreboard_friendly 7=scoreboard_enemy 8=arming_meter 9=metagame_p1_color 10=metagame_p2_color 11=metagame_p3_color 12=metagame_p4_color 13=unused8 14=primary_background 15=secondary_background 16=highlight 17=flash 18=crosshair_normal 19=crosshair_enemy 20=crosshair_friendly 21=blip_base 22=blip_self 23=blip_enemy 24=blip_neutral 25=blip_friend 26=blip_ping 27=blip_custom_onscreen 28=blip_custom_offscreen 29=navpt_normal 30=navpt_neutral 31=navpt_enemy 32=navpt_dead 33=msg_flash_self 34=msg_flash_friend 35=msg_flash_enemy 36=msg_flash_neutral 37=invincible_shield 38=player_navpoint_standing_by 39=player_navpoint_firing 40=player_navpoint_taking_damage 41=player_navpoint_speaking
+        0x32 enum16 color_output_f 0=custom_color_a 1=custom_color_b 2=custom_color_c 3=custom_color_d 4=color_animation_a 5=color_animation_b 6=scoreboard_friendly 7=scoreboard_enemy 8=arming_meter 9=metagame_p1_color 10=metagame_p2_color 11=metagame_p3_color 12=metagame_p4_color 13=unused8 14=primary_background 15=secondary_background 16=highlight 17=flash 18=crosshair_normal 19=crosshair_enemy 20=crosshair_friendly 21=blip_base 22=blip_self 23=blip_enemy 24=blip_neutral 25=blip_friend 26=blip_ping 27=blip_custom_onscreen 28=blip_custom_offscreen 29=navpt_normal 30=navpt_neutral 31=navpt_enemy 32=navpt_dead 33=msg_flash_self 34=msg_flash_friend 35=msg_flash_enemy 36=msg_flash_neutral 37=invincible_shield 38=player_navpoint_standing_by 39=player_navpoint_firing 40=player_navpoint_taking_damage 41=player_navpoint_speaking
+        0x34 enum16 scalar_output_a 0=external_input_a 1=external_input_b 2=custom_scalar_a 3=custom_scalar_b 4=custom_scalar_c 5=custom_scalar_d 6=flash_animation 7=scalar_animation_b
+        0x36 enum16 scalar_output_b 0=external_input_a 1=external_input_b 2=custom_scalar_a 3=custom_scalar_b 4=custom_scalar_c 5=custom_scalar_d 6=flash_animation 7=scalar_animation_b
+        0x38 enum16 scalar_output_c 0=external_input_a 1=external_input_b 2=custom_scalar_a 3=custom_scalar_b 4=custom_scalar_c 5=custom_scalar_d 6=flash_animation 7=scalar_animation_b
+        0x3a enum16 scalar_output_d 0=external_input_a 1=external_input_b 2=custom_scalar_a 3=custom_scalar_b 4=custom_scalar_c 5=custom_scalar_d 6=flash_animation 7=scalar_animation_b
+        0x3c enum16 scalar_output_e 0=external_input_a 1=external_input_b 2=custom_scalar_a 3=custom_scalar_b 4=custom_scalar_c 5=custom_scalar_d 6=flash_animation 7=scalar_animation_b
+        0x3e enum16 scalar_output_f 0=external_input_a 1=external_input_b 2=custom_scalar_a 3=custom_scalar_b 4=custom_scalar_c 5=custom_scalar_d 6=flash_animation 7=scalar_animation_b
+      0x38 i32 runtime_widget_index
+      0x3c flags16 flags 0=mirror_horizontal 1=mirror_vertical 2=extend_border 3=use_texture_cam 4=use_wrap_sampling 5=auto_permute 6=emblem_p1 7=emblem_p2 8=emblem_p3 9=emblem_p4 10=scale_alpha_by_col_out_a 11=stretch
+      0x40 tagref bitmap
+      0x50 u8 sequence_index
+    0x44 block text_widgets 0x44
+      0x0 stringid artist_name
+      0x4 enum16 scripting_class 0=undefined_use_parent 1=weapon_stats 2=crosshair 3=shield 4=grenades 5=messages 6=motion_sensor 7=spike_grenade 8=fire_grenade
+      0x6 flags8 base_flags 0=die_on_active 1=skip_input_update_when_unreadying 2=reset_timer_on_input_change 3=weapon_swap_hack 4=equipment_hack
+      0x7 enum8 sort_layer 0=background 1=flashes 2=parent 3=middle 4=child 5=foreground 6=inherited 7=saved_film
+      0x8 block state_data 0x28
+        0x0 flags16 game_state 0=campaign_solo 1=campaign_coop 2=multi_ffa 3=multi_team 4=mp_ctf 5=mp_slayer 6=mp_oddball 7=mp_king 8=mp_juggernaut 9=mp_territories 10=mp_assault 11=mp_vip 12=mp_infection 13=bit_13 14=mp_sandbox 15=film_playback
+        0x2 flags16 skin_state 0=spartan 1=elite 2=monitor
+        0x4 flags16 game_team 0=offense 1=defense 2=doesn_t_apply 3=player_is_special 4=player_special_and_defense 5=voice_no 6=voice_banned 7=voice_radio 8=voice_radio_brdcst 9=voice_open 10=voice_open_brdcst
+        0x6 flags16 window_state 0=f_720p_fullscreen 1=f_720p_halfscreen 2=f_480p_fullscreen 3=f_480i_fullscreen 4=f_720p_quarterscreen 5=f_480_halfscreen 6=f_480p_quarterscreen 7=f_480i_quarterscreen
+        0x8 flags16 game_engine_state 0=friendly_score_available 1=enemy_score_available 2=variant_name_available 3=talking_player_available 4=arming_meter_available 5=time_left_available 6=friendly_posession 7=enemy_posession 8=variant_custom_a 9=variant_custom_b 10=variant_custom_c 11=round_start_period 12=test_enabled
+        0xa flags16 misc_state 0=texture_cam_available 1=sniper_flava_available 2=saved_film_recording_mode 3=saved_film_normal_mode 4=player_training_available 5=campaign_objective_available
+        0xc flags16 sandbox_state 0=default_crosshair 1=active_crosshair 2=manipulation_crosshair 3=not_allowed_crosshair 4=budget_available
+        0xe flags16 hindsight_state 0=sensor_range_10m 1=sensor_range_25m 2=sensor_range_75m 3=sensor_range_150m 4=bit_4 5=metagame_p1_talking 6=metagame_p2_enabled 7=metagame_p2_talking 8=metagame_p3_enabled 9=metagame_p3_talking 10=metagame_p4_enabled 11=metagame_p4_talking 12=metagame_transient_score 13=metagame_multikill 14=metagame_negative_score
+        0x10 flags16 unit_impulse_state 0=grenade_human_pickup 1=grenade_plasma_pickup 2=grenade_brute_pickup 3=grenade_fire_pickup 4=grenade_empty 5=zoom_0_to_1 6=zoom_1_to_2 7=zoom_1_to_0 8=zoom_2_to_0
+        0x12 flags16 unit_zoom_state 0=unzoomed 1=zoom_lvl_1 2=zoom_lvl_2
+        0x14 flags16 unit_armed_state 0=unarmed 1=single_wielding 2=dual_wielding 3=support_weapon
+        0x16 flags16 unit_misc_state 0=motion_sensor_enabled 1=motion_sensor_disabled 2=human_gren_selected 3=plasma_gren_selected 4=claymore_gren_selected 5=fire_gren_selected 6=binoculars_enabled 7=binoculars_disabled 8=first_person 9=third_person 10=player_is_talking 11=player_is_broadcasting 12=overshield_2 13=overshield_3 14=overshield_4 15=shield_available
+        0x18 flags16 weapon_impulse_state 0=ammo_used 1=ammo_pickup 2=ammo_threshold
+        0x1a flags16 weapon_armed_state 0=right_hand 1=left_hand 2=backpack 3=hidden
+        0x1c flags16 weapon_crosshair_state 0=normal 1=friendly 2=enemy 3=enemy_headshot 4=enemy_weakpoint 5=invincible 6=lock_available 7=plasma_track 8=lock_unavailable
+        0x1e flags16 weapon_misc_state 0=locking_on_available 1=locked_on_available 2=locked_on_unavailable
+        0x20 flags16 non_weapon_flash 0=shield_low 1=shield_empty 2=frag_empty 3=plasma_empty 4=claymore_empty 5=firebomb_empty
+        0x22 flags16 weapon_flash 0=ammo_loaded_low 1=ammo_loaded_empty 2=ammo_reserve_low 3=ammo_reserve_empty 4=battery_low 5=battery_empty 6=overheating
+        0x24 flags16 hidden_state 0=zoomed 1=grenades_unusable 2=backpack_weapon_unavailable
+      0x14 block placement_data 0x1c
+        0x0 enum16 anchor_type 0=top_left 1=top_right 2=bottom_right 3=bottom_left 4=crosshair 5=top_center 6=grenade_human 7=grenade_plasma 8=grenade_brute 9=grenade_fire 10=s_b_friendly 11=s_b_enemy 12=parent 13=center 14=backpack_weapon 15=equipment 16=d_damge 17=territory_1 18=territory_2 19=territory_3 20=territory_4 21=territory_5 22=messaging 23=bottom_center 24=weapon_target 25=state_msg_right 26=state_msg_left 27=msg_bottom_state 28=msg_bottom_prim 29=s_b_friendly_score_offset 30=s_b_enemy_score_offset 31=metagame_bar 32=metagame_p1 33=metagame_p2 34=metagame_p3 35=metagame_p4 36=top_center_savedfilm 37=center2
+        0x2 flags16 anchor_flags 0=more_soon
+        0x4 point2 widget_origin
+        0xc point2 origin_offset
+        0x14 point2 widget_scale
+      0x20 block animation_data 0x78
+        0x0 flags16 flags 0=play_reverse
+        0x2 enum16 input_type 0=time 1=extern_1 2=extern_2
+        0x4 tagref animation
+        0x14 flags16 active_flags 0=play_reverse
+        0x16 enum16 active_input_type 0=time 1=extern_1 2=extern_2
+        0x18 tagref active_animation
+        0x28 flags16 flashing_flags 0=play_reverse
+        0x2a enum16 flashing_input_type 0=time 1=extern_1 2=extern_2
+        0x2c tagref flashing_animation
+        0x3c flags16 readying_flags 0=play_reverse
+        0x3e enum16 readying_input_type 0=time 1=extern_1 2=extern_2
+        0x40 tagref readying_animation
+        0x50 flags16 unreadying_flags 0=play_reverse
+        0x52 enum16 unreadying_input_type 0=time 1=extern_1 2=extern_2
+        0x54 tagref unreadying_animation
+        0x64 flags16 impulse_flags 0=play_reverse
+        0x66 enum16 impulse_input_type 0=time 1=extern_1 2=extern_2
+        0x68 tagref impulse_animation
+      0x2c block render_data 0x40
+        0x0 enum16 shader_type 0=simple 1=meter 2=text_simple 3=meter_shield 4=meter_gradient 5=crosshair 6=directional_damage 7=solid 8=sensor 9=meter_single_color 10=navpoints 11=medal 12=texture_cam 13=cortana_screen 14=cortana_camera 15=cortana_offscreen 16=cortana_screen_final 17=meter_chapter 18=meter_double_gradient 19=meter_radial_gradient 20=distortion_and_blue 21=emblem 22=cortana_composite 23=directional_damage_apply 24=really_simple
+        0x4 enum16 external_input_a 0=zero 1=one 2=debug_slide_1 3=debug_slide_100 4=shield_amount 5=shield_recent_damage 6=weapon_ammo_loaded 7=weapon_ammo_reserve 8=weapon_heat 9=weapon_battery 10=impulse_value 11=autoaim 12=grenade_selected 13=grenade_count 14=weapon_charge 15=s_b_friendly_score 16=s_b_enemy_score 17=s_b_max_score 18=arming_meter_frac 19=locking_amount 20=shield_amount_2 21=shield_recent_damage_2 22=shield_amount_3 23=shield_recent_damage_3 24=shield_amount_4 25=shield_recent_damage_4 26=camera_yaw 27=camera_pitch 28=flava_tgt_distance 29=flava_tgt_elevation 30=budget_fraction 31=budget_left 32=s_f_total_time 33=s_f_marker_time 34=s_f_chap_width 35=s_f_buffered_theta 36=s_f_curr_pos_theta 37=s_f_record_start_theta 38=s_f_pie_fraction 39=metagame_time 40=metagame_transient_score 41=metagame_p1_score 42=metagame_p2_score 43=metagame_p3_score 44=metagame_p4_score 45=metagame_time_multiplier 46=metagame_skull_diff_mult 47=motion_sensor_range 48=network_latency 49=network_latency_quality 50=network_host_quality 51=network_local_quality 52=metagame_neg_trans_score
+        0x6 enum16 external_input_b 0=zero 1=one 2=debug_slide_1 3=debug_slide_100 4=shield_amount 5=shield_recent_damage 6=weapon_ammo_loaded 7=weapon_ammo_reserve 8=weapon_heat 9=weapon_battery 10=impulse_value 11=autoaim 12=grenade_selected 13=grenade_count 14=weapon_charge 15=s_b_friendly_score 16=s_b_enemy_score 17=s_b_max_score 18=arming_meter_frac 19=locking_amount 20=shield_amount_2 21=shield_recent_damage_2 22=shield_amount_3 23=shield_recent_damage_3 24=shield_amount_4 25=shield_recent_damage_4 26=camera_yaw 27=camera_pitch 28=flava_tgt_distance 29=flava_tgt_elevation 30=budget_fraction 31=budget_left 32=s_f_total_time 33=s_f_marker_time 34=s_f_chap_width 35=s_f_buffered_theta 36=s_f_curr_pos_theta 37=s_f_record_start_theta 38=s_f_pie_fraction 39=metagame_time 40=metagame_transient_score 41=metagame_p1_score 42=metagame_p2_score 43=metagame_p3_score 44=metagame_p4_score 45=metagame_time_multiplier 46=metagame_skull_diff_mult 47=motion_sensor_range 48=network_latency 49=network_latency_quality 50=network_host_quality 51=network_local_quality 52=metagame_neg_trans_score
+        0x8 color32 custom_color_a
+        0xc color32 custom_color_b
+        0x10 color32 custom_color_c
+        0x14 color32 custom_color_d
+        0x18 f32 custom_scalar_a
+        0x1c f32 custom_scalar_b
+        0x20 f32 custom_scalar_c
+        0x24 f32 custom_scalar_d
+        0x28 enum16 color_output_a 0=custom_color_a 1=custom_color_b 2=custom_color_c 3=custom_color_d 4=color_animation_a 5=color_animation_b 6=scoreboard_friendly 7=scoreboard_enemy 8=arming_meter 9=metagame_p1_color 10=metagame_p2_color 11=metagame_p3_color 12=metagame_p4_color 13=unused8 14=primary_background 15=secondary_background 16=highlight 17=flash 18=crosshair_normal 19=crosshair_enemy 20=crosshair_friendly 21=blip_base 22=blip_self 23=blip_enemy 24=blip_neutral 25=blip_friend 26=blip_ping 27=blip_custom_onscreen 28=blip_custom_offscreen 29=navpt_normal 30=navpt_neutral 31=navpt_enemy 32=navpt_dead 33=msg_flash_self 34=msg_flash_friend 35=msg_flash_enemy 36=msg_flash_neutral 37=invincible_shield 38=player_navpoint_standing_by 39=player_navpoint_firing 40=player_navpoint_taking_damage 41=player_navpoint_speaking
+        0x2a enum16 color_output_b 0=custom_color_a 1=custom_color_b 2=custom_color_c 3=custom_color_d 4=color_animation_a 5=color_animation_b 6=scoreboard_friendly 7=scoreboard_enemy 8=arming_meter 9=metagame_p1_color 10=metagame_p2_color 11=metagame_p3_color 12=metagame_p4_color 13=unused8 14=primary_background 15=secondary_background 16=highlight 17=flash 18=crosshair_normal 19=crosshair_enemy 20=crosshair_friendly 21=blip_base 22=blip_self 23=blip_enemy 24=blip_neutral 25=blip_friend 26=blip_ping 27=blip_custom_onscreen 28=blip_custom_offscreen 29=navpt_normal 30=navpt_neutral 31=navpt_enemy 32=navpt_dead 33=msg_flash_self 34=msg_flash_friend 35=msg_flash_enemy 36=msg_flash_neutral 37=invincible_shield 38=player_navpoint_standing_by 39=player_navpoint_firing 40=player_navpoint_taking_damage 41=player_navpoint_speaking
+        0x2c enum16 color_output_c 0=custom_color_a 1=custom_color_b 2=custom_color_c 3=custom_color_d 4=color_animation_a 5=color_animation_b 6=scoreboard_friendly 7=scoreboard_enemy 8=arming_meter 9=metagame_p1_color 10=metagame_p2_color 11=metagame_p3_color 12=metagame_p4_color 13=unused8 14=primary_background 15=secondary_background 16=highlight 17=flash 18=crosshair_normal 19=crosshair_enemy 20=crosshair_friendly 21=blip_base 22=blip_self 23=blip_enemy 24=blip_neutral 25=blip_friend 26=blip_ping 27=blip_custom_onscreen 28=blip_custom_offscreen 29=navpt_normal 30=navpt_neutral 31=navpt_enemy 32=navpt_dead 33=msg_flash_self 34=msg_flash_friend 35=msg_flash_enemy 36=msg_flash_neutral 37=invincible_shield 38=player_navpoint_standing_by 39=player_navpoint_firing 40=player_navpoint_taking_damage 41=player_navpoint_speaking
+        0x2e enum16 color_output_d 0=custom_color_a 1=custom_color_b 2=custom_color_c 3=custom_color_d 4=color_animation_a 5=color_animation_b 6=scoreboard_friendly 7=scoreboard_enemy 8=arming_meter 9=metagame_p1_color 10=metagame_p2_color 11=metagame_p3_color 12=metagame_p4_color 13=unused8 14=primary_background 15=secondary_background 16=highlight 17=flash 18=crosshair_normal 19=crosshair_enemy 20=crosshair_friendly 21=blip_base 22=blip_self 23=blip_enemy 24=blip_neutral 25=blip_friend 26=blip_ping 27=blip_custom_onscreen 28=blip_custom_offscreen 29=navpt_normal 30=navpt_neutral 31=navpt_enemy 32=navpt_dead 33=msg_flash_self 34=msg_flash_friend 35=msg_flash_enemy 36=msg_flash_neutral 37=invincible_shield 38=player_navpoint_standing_by 39=player_navpoint_firing 40=player_navpoint_taking_damage 41=player_navpoint_speaking
+        0x30 enum16 color_output_e 0=custom_color_a 1=custom_color_b 2=custom_color_c 3=custom_color_d 4=color_animation_a 5=color_animation_b 6=scoreboard_friendly 7=scoreboard_enemy 8=arming_meter 9=metagame_p1_color 10=metagame_p2_color 11=metagame_p3_color 12=metagame_p4_color 13=unused8 14=primary_background 15=secondary_background 16=highlight 17=flash 18=crosshair_normal 19=crosshair_enemy 20=crosshair_friendly 21=blip_base 22=blip_self 23=blip_enemy 24=blip_neutral 25=blip_friend 26=blip_ping 27=blip_custom_onscreen 28=blip_custom_offscreen 29=navpt_normal 30=navpt_neutral 31=navpt_enemy 32=navpt_dead 33=msg_flash_self 34=msg_flash_friend 35=msg_flash_enemy 36=msg_flash_neutral 37=invincible_shield 38=player_navpoint_standing_by 39=player_navpoint_firing 40=player_navpoint_taking_damage 41=player_navpoint_speaking
+        0x32 enum16 color_output_f 0=custom_color_a 1=custom_color_b 2=custom_color_c 3=custom_color_d 4=color_animation_a 5=color_animation_b 6=scoreboard_friendly 7=scoreboard_enemy 8=arming_meter 9=metagame_p1_color 10=metagame_p2_color 11=metagame_p3_color 12=metagame_p4_color 13=unused8 14=primary_background 15=secondary_background 16=highlight 17=flash 18=crosshair_normal 19=crosshair_enemy 20=crosshair_friendly 21=blip_base 22=blip_self 23=blip_enemy 24=blip_neutral 25=blip_friend 26=blip_ping 27=blip_custom_onscreen 28=blip_custom_offscreen 29=navpt_normal 30=navpt_neutral 31=navpt_enemy 32=navpt_dead 33=msg_flash_self 34=msg_flash_friend 35=msg_flash_enemy 36=msg_flash_neutral 37=invincible_shield 38=player_navpoint_standing_by 39=player_navpoint_firing 40=player_navpoint_taking_damage 41=player_navpoint_speaking
+        0x34 enum16 scalar_output_a 0=external_input_a 1=external_input_b 2=custom_scalar_a 3=custom_scalar_b 4=custom_scalar_c 5=custom_scalar_d 6=flash_animation 7=scalar_animation_b
+        0x36 enum16 scalar_output_b 0=external_input_a 1=external_input_b 2=custom_scalar_a 3=custom_scalar_b 4=custom_scalar_c 5=custom_scalar_d 6=flash_animation 7=scalar_animation_b
+        0x38 enum16 scalar_output_c 0=external_input_a 1=external_input_b 2=custom_scalar_a 3=custom_scalar_b 4=custom_scalar_c 5=custom_scalar_d 6=flash_animation 7=scalar_animation_b
+        0x3a enum16 scalar_output_d 0=external_input_a 1=external_input_b 2=custom_scalar_a 3=custom_scalar_b 4=custom_scalar_c 5=custom_scalar_d 6=flash_animation 7=scalar_animation_b
+        0x3c enum16 scalar_output_e 0=external_input_a 1=external_input_b 2=custom_scalar_a 3=custom_scalar_b 4=custom_scalar_c 5=custom_scalar_d 6=flash_animation 7=scalar_animation_b
+        0x3e enum16 scalar_output_f 0=external_input_a 1=external_input_b 2=custom_scalar_a 3=custom_scalar_b 4=custom_scalar_c 5=custom_scalar_d 6=flash_animation 7=scalar_animation_b
+      0x38 i32 runtime_widget_index
+      0x3c flags16 flags 0=string_is_a_number 1=force_2_digit_number 2=force_3_digit_number 3=kudos 4=postfix_m_for_meters 5=decimal_2_digits 6=decimal_3_digits 7=decimal_5_digits 8=superhuge_nubmer 9=postfix_x 10=wrap_with_brackets 11=format_as_time 12=format_as_hh_mm_ss_time 13=format_as_budget_number 14=kudos_negative
+      0x3e enum16 font 0=f_06_conduit_18 1=f_05_fixedsys_9 2=f_00_fixedsys_9 3=f_01_conduit_16 4=f_02_conduit_32 5=f_03_conduit_32 6=f_04_conduit_23 7=f_07_larabie_10 8=f_08_conduit_18 9=f_09_conduit_16 10=f_10_pragmata_14
+      0x40 stringid input_string
+  0xc i32 low_ammo_loaded_threshold
+  0x10 i32 low_ammo_reserve_threshold
+  0x14 i32 low_battery_threshold

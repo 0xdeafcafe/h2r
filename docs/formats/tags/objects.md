@@ -154,7 +154,7 @@ because their stride is either unproven or only an upper bound.
   `+0x20` block (`bipd +0x284`, `0x80` each: a sphere at `+0x20`, a
   transform at `+0x30` whose child pointer `+0x3c` is the sphere), `+0x28`
   (`+0x28c`, `0x50` each: a pill at `+0x20`) and `+0x30` (`+0x294`, as
-  `+0x20`). The sizes they are built from are in [rebuild.md](../../tools/h1/objects/rebuild.md)
+  `+0x20`). The sizes they are built from are in [rebuild.md](../../games/h1/objects/rebuild.md)
   ("Bipeds from definitions").
 - The same code passes `vehi +0x2ac` to `0x00205550`.
 
@@ -189,9 +189,28 @@ after the layers.
 
 The fields' lines and evidence are in `defs/unit.txt`. The native vehicle
 update applies the behaviours the bits name on top of the type's physics
-([object-update-bodies-units.md](../../rewrites/sim-objects/object-update-bodies-units.md),
+([object-update-bodies-units.md](../../engine/sim-objects/object-update-bodies-units.md),
 "Halo 3 behaviours"). What fills them is in
-[vehicles.md](../../tools/h3/vehicles.md).
+[vehicles.md](../../games/h3/vehicles.md).
+
+## Engine extension: mach and ctrl
+
+A `mach` or `ctrl` converted from Halo 3 has the whole root: Halo 2's
+retail layout, then an extension of two words opened by the signature
+`h2ex` (`mach` `0x134..0x13c`, `ctrl` `0x140..0x148`). A Halo 2 or Halo 1
+device keeps its retail root (`0x134`, `0x140`). Design:
+[devices.md](../../engine/sim-objects/devices.md).
+
+| Bytes | Field | Shown beside | From Halo 3 |
+|---|---|---|---|
+| `mach +0x134`, `ctrl +0x140` | `extension_signature` | (hidden) | written by `defs::encode_as`, `defs::to_built_as`; not read |
+| `mach +0x138`, `ctrl +0x144` | `h3_device_flags`: bit 0 position loops, bit 2 allow interpolation | `machine_flags`, `control_trigger` | `+0xf8`, whole |
+
+`mach +0x11e` (`machine_flags`) names six bits: `pathfinding_obstacle`,
+`but_not_when_open` and `elevator` are Halo 2's; `h3_portal_blocker`,
+`h3_not_pathfinding_mobile` and `h3_default_occlusion_bounds` (bits 3 to
+5) are Halo 3's, written only by the Halo 3 converter and read only for a
+tag in Halo 3's format (`sim_tags::device::Machine::h3_flags`).
 
 ## `hlmt` object models
 
@@ -336,7 +355,7 @@ name, and 28 use a name the region lacks.
 - **Weapon report loudness.** `weap +0x270` (f32): Halo 1 multiplies it
   by three and adds the hearing unit's radius (`0x0014e379`) for the
   reach of a shot's alert report to the AI. The converter carries it in
-  the perception table's weapon rows (docs/extensions/h1-runtime/ai-control.md, "alert
+  the perception table's weapon rows (docs/games/h1-runtime/ai-control.md, "alert
   reports and forced combat levels").
 - **Gameplay fields.** Most unit, biped, vehicle, weapon, projectile and device
   scalars are opaque (the weapon's aim-assist floats are the exception). Several blocks are kept opaque because their stride is only

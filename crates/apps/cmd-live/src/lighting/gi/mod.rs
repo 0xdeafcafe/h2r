@@ -1,4 +1,4 @@
-//! Live GI's offline half on the disc (docs/rewrites/native-render/lighting/live-gi.md,
+//! Live GI's offline half on the disc (docs/engine/native-render/lighting/live-gi.md,
 //! slice G1) and the GPU tracer's bench (gpu-lightmaps.md, slice 1).
 //!
 //! The core (the BVH, the tracer, transport, solve, fit and cache) is the

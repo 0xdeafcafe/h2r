@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The render-blind gate (docs/rewrites/sim-bridge/sim-render-split.md, "The proof"; step
-# 4b of the verification ladder in docs/rewrites/sim-rewrite.md): one input
+# The render-blind gate (docs/engine/sim-bridge/sim-render-split.md, "The proof"; step
+# 4b of the verification ladder in docs/engine/sim-rewrite.md): one input
 # tape, run from one snapshot in several arms, leaves the same
 # `state_hashes_v1` series, every row and arena hash, tick for tick.
 #

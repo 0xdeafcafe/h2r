@@ -13,10 +13,10 @@ use crate::project_build::{Installed, Keep, Kit, KitStep};
 use content_kit::stage::map::{Base, build};
 
 /// A fresh closure's roots besides the globals and the scenario: the tags
-/// the engine finds by name (`h1convert::fresh`).
+/// the engine finds by name (`h1_convert::fresh`).
 pub const KEEP: Keep = Keep {
-    groups: &h1convert::fresh::KEEP_GROUPS,
-    prefixes: &h1convert::fresh::KEEP_PREFIXES,
+    groups: &h1_convert::fresh::KEEP_GROUPS,
+    prefixes: &h1_convert::fresh::KEEP_PREFIXES,
 };
 
 /// The kits a project can name: the stage and the Pogo over its built-in

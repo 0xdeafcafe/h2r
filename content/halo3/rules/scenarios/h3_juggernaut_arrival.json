@@ -1,0 +1,71 @@
+{
+ "teams": [
+  0,
+  1,
+  2
+ ],
+ "players": [
+  {
+   "slot": 0,
+   "team": 0,
+   "unit": 100
+  },
+  {
+   "slot": 1,
+   "team": 1,
+   "unit": 101
+  },
+  {
+   "slot": 2,
+   "team": 2,
+   "unit": 102
+  }
+ ],
+ "options": 1076909128,
+ "map": [
+  {
+   "label": "juggernaut_destination",
+   "object": 40,
+   "number": 0,
+   "class": "flag"
+  },
+  {
+   "label": "juggernaut_destination",
+   "object": 41,
+   "number": 1,
+   "class": "flag"
+  }
+ ],
+ "ticks": [
+  {
+   "events": [
+    {
+     "spawn": 0
+    },
+    {
+     "spawn": 1
+    },
+    {
+     "spawn": 2
+    }
+   ]
+  },
+  {},
+  {
+   "events": [
+    {
+     "enter": {
+      "zone": 40,
+      "object": 100
+     }
+    }
+   ]
+  },
+  {},
+  {},
+  {},
+  {},
+  {}
+ ],
+ "seed": 2
+}

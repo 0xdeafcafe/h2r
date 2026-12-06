@@ -148,7 +148,7 @@ each one holds:
   variants the guest's variant list names (not the store on disk, and not
   the sim's script block, which is the run's setting), and `sim-world`'s extension records (`ext`) with
   their checkpoint-slot copies, empty when there are none;
-  [sim-rewrite.md](../../rewrites/sim-rewrite.md), "The `SimExt` blob").
+  [sim-rewrite.md](../../engine/sim-rewrite.md), "The `SimExt` blob").
 
 Two features hold live host state in an ordinary gameplay boot and are
 rebuilt or carried instead of refused:
@@ -180,7 +180,7 @@ Boot registers the render features in every run, with their
 `impl.render.*` switches off by default. Each declares its policy before
 any early return for a switch that is off, so a run with all of them off
 is not `Unaudited` and `state.save` is not refused. The other `native-*`
-features (`crates/rewrites/render-bridge/src/native_*.rs`) are `Stateless`.
+features (`crates/engine/render-bridge/src/native_*.rs`) are `Stateless`.
 
 None of them changes simulation state. A save runs between slices, with
 the D3D render thread drained. Section loads run last, on the

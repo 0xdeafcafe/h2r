@@ -12,10 +12,11 @@ rules and `python3 scripts/crate-graph.py layers --check` enforces them.
 | [`runtime/`](runtime/) | The machine the lifted code runs on: memory, CPU state, kernel HLE, filesystem, snapshots, the build-and-load driver. |
 | [`platform/`](platform/) | The Xbox's devices and libraries on the host (Direct3D 8, DirectSound, XAPI, pads, Bink, voice) and the host graphics and audio under them. |
 | [`hooking/`](hooking/) | How our code meets guest code: the hook registry, named points, typed guest layouts, switches. |
-| [`rewrites/`](rewrites/) | Rust that replaces a guest subsystem: the native simulation, FrameScene, the native renderer, ported engine functions, and the bridges that install them. |
+| [`engine/`](engine/) | Rust that replaces a guest subsystem: the native simulation, FrameScene, the native renderer, ported engine functions, and the bridges that install them. |
 | [`live/`](live/) | Live, co-op, bots, films, cloud saves, telemetry and the dedicated host's data. |
 | [`extensions/`](extensions/) | Features we add to the game: screens, skulls, the agent API, the debug menu, hot tag edits, the determinism harness. |
-| [`tools/`](tools/) | Offline work on game data: the Halo 1 converters, the editor cores, the profiler. |
+| [`tools/`](tools/) | Offline work on game data: the editor cores, the profiler. |
+| [`games/`](games/) | Every crate for one game other than Halo 2 (Halo 1, Halo 3), named `<game>-<role>`, behind the engine's seams. |
 | [`apps/`](apps/) | What links a binary: the composition root, the `h2` command line, the desktop shell, the editor and the embedded hosts. |
 
 Dependencies point down the list: `formats` uses nothing, `apps` may use

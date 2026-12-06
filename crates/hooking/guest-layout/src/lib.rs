@@ -19,7 +19,7 @@
 //!
 //! What sits on top: `sim-state` (docs/engine/sim-review.md
 //! lane 6) builds `ObjectView`/`UnitView` and `SimRead` over [`object`],
-//! [`unit`], [`player`] and [`game`] (docs/rewrites/sim-objects/sim-rewrite-objects.md
+//! [`unit`], [`player`] and [`game`] (docs/engine/sim-objects/sim-rewrite-objects.md
 //! section 8). Bots, telemetry and the agent API read the same
 //! definitions, so a layout fix lands once.
 //!

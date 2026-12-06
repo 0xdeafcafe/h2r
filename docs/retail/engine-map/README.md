@@ -93,7 +93,7 @@ The full matrix is in [Size, coupling, and rewrite priority](#size-coupling-and-
 
 A function's group is its owner-map window (`scripts/sim-attribution/owner_map.py`,
 confidence H, M or L per window), folded into the fifteen groups of
-[lifted-to-rust-map.md](../../rewrites/sim-bridge/lifted-to-rust-map.md#the-target-tree),
+[lifted-to-rust-map.md](../../engine/sim-bridge/lifted-to-rust-map.md#the-target-tree),
 with three rules: the library sections (`D3D`, `DSOUND`, `WMADEC`, `XNET`,
 `XONLINE`, `XPP`, `BINK*`) are Maths/CRT/XDK; `0xa4000` to `0xb5270` is
 Network; a function below `0x2d0000` at an address that is not a multiple
@@ -363,8 +363,8 @@ D3D code reads (XDK column).
 
 Distinct direct call pairs from the row group to the column group
 (**Graph**). Sizes per group are in [The groups](#the-groups); the order in
-which subsystems are rewritten is in [sim-rewrite.md](../../rewrites/sim-rewrite.md)
-and [lifted-to-rust-map.md](../../rewrites/sim-bridge/lifted-to-rust-map.md#the-order).
+which subsystems are rewritten is in [sim-rewrite.md](../../engine/sim-rewrite.md)
+and [lifted-to-rust-map.md](../../engine/sim-bridge/lifted-to-rust-map.md#the-order).
 
 |  | AI | HS | PHY | ANM | OBJ | COL | FX | PLY | GE | NET | UI | RND | SND | SHL | XDK |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -515,4 +515,4 @@ In [formats.md](formats.md#object-definitions-and-models).
 
 In [formats.md](formats.md#shader-instance-setup).
 
-What we have changed on top of this map, group by group: [overlay.md](../../rewrites/overlay.md).
+What we have changed on top of this map, group by group: [overlay.md](../../engine/overlay.md).

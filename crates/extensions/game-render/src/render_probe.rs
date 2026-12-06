@@ -45,7 +45,7 @@ fn display_rate_of(s: native_render::frame_graph::display_rate::DisplayRateStats
 
 #[cfg(feature = "gpu")]
 /// Effects, particle systems and lens flares since the start
-/// (`render.stats`' `effects`; docs/rewrites/native-render/objects/native-particles.md).
+/// (`render.stats`' `effects`; docs/engine/native-render/objects/native-particles.md).
 fn effects() -> Option<agent_proto::EffectStats> {
     let updates: std::collections::BTreeMap<String, u64> = render_bridge::one_frame::effect_counters().into_iter().collect();
     let live = native_render::particle_set::published()

@@ -81,7 +81,7 @@ pub enum Lighting {
     /// Vibey: shadow maps at `shadow_scale` times their
     /// size in the view, compared with one tap.
     Vibey,
-    /// The live sun (docs/rewrites/native-render/lighting/dynamic-lighting.md): the world's
+    /// The live sun (docs/engine/native-render/lighting/dynamic-lighting.md): the world's
     /// layer-3 lightmap fetch is the split's indirect page plus its direct
     /// page under the sun's cascade shadow, `I + D * S`.
     Dynamic,
@@ -492,23 +492,23 @@ pub struct ExternalAttachments {
     pub lighting: Lighting,
     /// The Shadows row is High or Ultra: a receiver that compares a
     /// light's shadow map takes the Sharp edge instead of retail's 2x2
-    /// filter (docs/rewrites/native-render/post/graphics-options.md, "Shadows").
+    /// filter (docs/engine/native-render/post/graphics-options.md, "Shadows").
     pub sharp_shadows: bool,
     /// These attachments are the scene's and the frame marches (the
     /// Reflections row Full), boosts glass (Glamour On) or draws lake
     /// mirrors (Planar or Full): the copies, the view uniform and the lake
     /// mirrors a cube fetch in layer 8 reads
-    /// (docs/rewrites/native-render/post/graphics-options.md, "Reflections").
+    /// (docs/engine/native-render/post/graphics-options.md, "Reflections").
     /// `None` otherwise.
     pub reflections: Option<ReflectionCopies>,
     /// The Reflections row is Full: the ocean's pass blends its mirror over
     /// its colour by the angle it is seen at (`shaders::psh::water_fresnel`,
-    /// docs/rewrites/native-render/post/graphics-options.md, "The ocean's
+    /// docs/engine/native-render/post/graphics-options.md, "The ocean's
     /// Fresnel"). False at Retail and Planar, which draw the retail program.
     pub full_reflections: bool,
     /// The texel edges of a renderer-shadowed cone's tile in target 9:
     /// `[an ordinary cone's, the flashlight's]`; `[0, 0]` where the frame
-    /// shadows no cones (docs/rewrites/native-render/lighting/vibey-lighting-cones.md, "Drawing").
+    /// shadows no cones (docs/engine/native-render/lighting/vibey-lighting-cones.md, "Drawing").
     pub tile_edges: [u32; 2],
     pub copy: TargetCopy,
 }
@@ -542,7 +542,7 @@ pub struct ReflectionCopies {
 
 
 /// How many vertex constants a view's block holds: the per-view constants
-/// the game uploads before a view's draws (docs/rewrites/native-render/world/native-world.md,
+/// the game uploads before a view's draws (docs/engine/native-render/world/native-world.md,
 /// "What a world pass reads").
 pub const VIEW_CONSTANTS: usize = 18;
 

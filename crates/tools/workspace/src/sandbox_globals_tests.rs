@@ -1,9 +1,9 @@
 //! Halo 1's global sounds copied over a build's globals, on invented trees
-//! (docs/tools/h1/assets/global-sounds.md). No game data.
+//! (docs/games/h1/assets/global-sounds.md). No game data.
 
 use std::collections::BTreeSet;
 
-use h1convert::globals::sounds::mp;
+use h1_convert::globals::sounds::mp;
 use map::FourCC;
 use tags::defs::{Val, default_record, encode};
 use tags::repo::{Body, LooseTag, RawRes, Region, TagSource};
@@ -115,7 +115,7 @@ fn h1(group: &[u8; 4], path: &str) -> TagKey {
     k(group, &format!(r"halo1\{path}"))
 }
 
-/// The globals sheet as `h1objects::globals_sheet` lays it out.
+/// The globals sheet as `h1_objects::globals_sheet` lays it out.
 fn sheet() -> Tree {
     let mut t = T::new(s::MATG_SIZE);
     let n = t.block(0, s::SOUNDS, 2, s::SOUND_SIZE, 0xff);
@@ -464,7 +464,7 @@ fn the_multiplayer_globals_name_the_targets_scoreboard() {
 // ---- Halo 3's global materials ---------------------------------------------
 
 mod materials {
-    use h1convert::materials::{GLOBAL_MATERIAL_SIZE as SIZE, GLOBAL_MATERIALS, sheet as x};
+    use h1_convert::materials::{GLOBAL_MATERIAL_SIZE as SIZE, GLOBAL_MATERIALS, sheet as x};
 
     use super::*;
 

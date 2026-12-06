@@ -8,7 +8,7 @@ UI-free state and commands that `h2-editor` draws).
 ## Where it sits
 
 Domain `formats`; it depends on `content`, `map`, `tags` and `xbe`.
-`editor-core`, `hopper-edit`, `studio`, `boot`, `game` and `h1objects` use
+`editor-core`, `hopper-edit`, `studio`, `boot`, `game` and `h1-objects` use
 it.
 
 ## Layout

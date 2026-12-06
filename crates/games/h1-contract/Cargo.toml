@@ -1,0 +1,23 @@
+[package]
+name = "h1-contract"
+description = "The names both Halo 1 halves share: what the converters write and the game's Halo 1 hooks read (tag layouts, markers, script slots, function names)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["tools/h1/campaign/text.md", "extensions/h1-runtime/script-builtins.md", "dev/crate-structure.md"]
+
+[dependencies]
+# `FourCC` for the HUD text tag's group.
+map.workspace = true
+
+[dev-dependencies]
+# The disc test reads every shader tag of the Halo 1 disc and of Custom
+# Edition maps (tests/disc.rs).
+h1-map = { path = "../h1-map" }
+xiso.workspace = true
+
+[lints]
+workspace = true

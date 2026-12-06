@@ -1,5 +1,5 @@
 //! The `sky-clouds` builder: a map's volumetric cloud layer
-//! (docs/rewrites/native-render/post/clouds.md, "The content item").
+//! (docs/engine/native-render/post/clouds.md, "The content item").
 //!
 //! A `sky-clouds` item adds no tag and changes no map. The source must read
 //! as a [`frame_types::sky_clouds::SkyClouds`] (every field known by name)

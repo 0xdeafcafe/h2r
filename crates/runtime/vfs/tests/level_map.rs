@@ -1,4 +1,4 @@
-//! Levels served by (level, sandbox) (docs/tools/h1/asset-store.md, slice 6):
+//! Levels served by (level, sandbox) (docs/games/h1/asset-store.md, slice 6):
 //! an invented store and an invented disc whose map holds other bytes, so a
 //! byte from the disc shows.
 use std::collections::HashMap;

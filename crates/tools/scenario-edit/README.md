@@ -4,7 +4,7 @@ A Sapien-style scenario placement editor for Halo 2 cache files: typed `scnr` pl
 
 ## Where it sits
 
-`tools` domain. Depends on `map`, `tags`, `assets`, `content` and `xiso`. Used by `h1convert`, `h1campaign`, `hud-edit`, `game`, `studio` and `cli`.
+`tools` domain. Depends on `map`, `tags`, `assets`, `content` and `xiso`. Used by `h1-convert`, `h1-campaign`, `hud-edit`, `game`, `studio` and `cli`.
 
 ## Layout
 

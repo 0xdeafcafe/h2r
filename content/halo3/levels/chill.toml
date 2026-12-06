@@ -1,0 +1,27 @@
+# Chill's (Narrows') level content for Halo 2's engine, read by `h2 import
+# halo3` (docs/games/h3/scenario.md). Every value here is authored for the
+# level, not read from the Halo 3 map.
+
+# The retail Halo 2 multiplayer level whose first starting location, netgame
+# flag and netgame equipment entry each converted one is written on, as for
+# Guardian. A cold, compact Forerunner-and-ice arena: Lockout. It must be
+# extracted into the store (`h2 tags extract`).
+base = "lockout"
+
+# Halo 2 fog, authored. Halo 3 draws Chill's surfaces and sky under its
+# atmosphere's first setting (`skya` levels\multi\chill\sky\chill,
+# `chill_fog`: colour (0.745, 0.855, 1.0), Mie multiplier 1.2 against a
+# Rayleigh 0.05, so a heavy haze, starting 14 units out; 21 of the 35
+# clusters name it through the palette entry `snow`, the others none;
+# docs/games/h3/objects.md, "The sky's atmosphere"). The level geometry takes
+# this fog instead: a cold, pale blue haze that starts close and closes off
+# the far canyon walls.
+[fog]
+color = [0.72, 0.82, 0.92]
+density = 0.35
+start = 20.0
+opaque = 150.0
+
+# The sky's fallback colour (`sky +0x34`), authored: an overcast icy blue-grey.
+[sky]
+fallback_color = [0.66, 0.74, 0.84]

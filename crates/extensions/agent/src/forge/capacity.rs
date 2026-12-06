@@ -43,7 +43,7 @@ const STARTS: Block = Block {
 };
 
 // Retail strides from docs/formats/tags/objects.md and docs/tools/scenario-edit/scenario-editor.md.
-// Device groups: docs/tools/h1/campaign/scripts.md. Squad blocks: docs/tools/h1/ai/ai.md.
+// Device groups: docs/games/h1/campaign/scripts.md. Squad blocks: docs/games/h1/ai/ai.md.
 const BLOCKS: &[Block] = &[
     Block {
         name: "object_names",

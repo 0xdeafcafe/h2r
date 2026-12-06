@@ -1,4 +1,4 @@
-//! Levels served by (level, sandbox) (docs/tools/h1/asset-store.md, "Build
+//! Levels served by (level, sandbox) (docs/games/h1/asset-store.md, "Build
 //! on load").
 //!
 //! [`LevelMapBackend`] serves `maps\<level>.map` for the level the game
@@ -68,7 +68,7 @@ impl ActiveSandbox {
 pub const MIX_PREFIX: &str = "mix:";
 
 /// A sandbox mixed by axis: each axis takes its rows from one sandbox id
-/// (`native` or a sandbox of the set) (docs/tools/h1/asset-store.md, "Mixed
+/// (`native` or a sandbox of the set) (docs/games/h1/asset-store.md, "Mixed
 /// sandboxes"). Its id is
 /// `mix:hud=<id>,weapons=<id>,vehicles=<id>,bipeds=<id>,gameplay=<id>,campaign=<id>`,
 /// in that order; a mix whose axes are all one id is that id, not a mix.
@@ -246,33 +246,6 @@ impl LevelPaths {
     pub fn is_empty(&self) -> bool {
         self.lock().is_empty()
     }
-}
-
-static PINS: std::sync::LazyLock<Mutex<HashMap<String, String>>> =
-    std::sync::LazyLock::new(Default::default);
-
-/// Serve the map file `file` (stem, any case) as the store level
-/// `qualified` (`halo1/beavercreek`: the game's folder and the stem) when a
-/// retail Halo 2 map has the same name. The level boot pins the store's
-/// level when `--level halo1/beavercreek` names it; without a pin a file
-/// name a retail map holds is the retail map.
-pub fn pin_level(file: &str, qualified: &str) {
-    PINS.lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(file.to_ascii_lowercase(), qualified.to_ascii_lowercase());
-}
-
-/// Drop every pin: each file name is its retail map again.
-pub fn clear_pins() {
-    PINS.lock().unwrap_or_else(|e| e.into_inner()).clear();
-}
-
-/// The qualified store level `file` is pinned to, if any.
-pub fn pinned_level(file: &str) -> Option<String> {
-    PINS.lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(&file.to_ascii_lowercase())
-        .cloned()
 }
 
 /// What the game's VFS needs to serve store levels: the store's root, the

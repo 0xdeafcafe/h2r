@@ -338,7 +338,7 @@ didn't. Positions agreed to 0.05. Two differences stand out:
   `pair_word` is `fffffffd` (−3) in the primed body and `00000000` in the
   teleported one. A negative word puts the pair in the mode that sets its
   input threshold to −1000 instead of `world[+0x244] + word ×
-  world[+0x248]` ([havok-runtime.md](../../rewrites/sim-havok/havok-runtime.md)).
+  world[+0x248]` ([havok-runtime.md](../../engine/sim-havok/havok-runtime.md)).
 
 Copying every other differing word of the object, physics component,
 entity, motion and shape onto the teleported body at that tick (697
@@ -377,7 +377,7 @@ starts at 0. Those runs had nothing to write.
 
 ### The pair word: where -3 comes from
 
-**Where −3 comes from** (Code, [havok-runtime.md](../../rewrites/sim-havok/havok-runtime.md)).
+**Where −3 comes from** (Code, [havok-runtime.md](../../engine/sim-havok/havok-runtime.md)).
 The word is the pair's tolerance level in the pair pass `FUN_00317950`.
 At 0 or more it widens when contact points fall outside the tolerance and
 narrows when they fit. −3 is the give-up value. `FUN_00316460` writes it
@@ -2391,7 +2391,7 @@ mode's other marks. Everything is in the HUD's colour (`0x00468c84`,
 
 ### The bounce view: the button
 
-(`crates/extensions/h1-runtime/src/h1_scope_zoom.rs`). A layout that
+(`crates/games/h1-runtime/src/h1_scope_zoom.rs`). A layout that
 moves the flashlight (Bumper Jumper puts it on X) moves the view with
 it. The press is read, never taken from the game: on a converted Halo 1
 map the light and the view come on together. A press let go within 8

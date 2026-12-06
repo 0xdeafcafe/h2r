@@ -6,8 +6,8 @@ use std::io::{Read, Seek};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use forge_shapes::{Material, PieceDef, Role};
 use h1_assets::models::mode::{ModelOptions, convert_model};
-use h1convert::shad::{self, Layout, Library};
-use h1objects::rebuild::{self, ModelMaterial};
+use h1_convert::shad::{self, Layout, Library};
+use h1_objects::rebuild::{self, ModelMaterial};
 use map::build::{Block, FixupKind, TagPayload, TagSet};
 use map::{FourCC, Map, TagId};
 
@@ -22,7 +22,7 @@ pub struct Facts {
     /// `shad::TEX_BUMP`.
     pub layout: &'static Layout,
     /// The global material and its index in the globals: the one
-    /// `h1objects` gives every built physics piece
+    /// `h1_objects` gives every built physics piece
     /// (`rebuild::PIECE_MATERIAL`) where the map has it, else the first.
     pub material: (String, i16),
 }
@@ -40,7 +40,7 @@ impl Facts {
             layout.stem
         );
         let globals =
-            h1convert::materials::global_materials(map, &meta).map_err(|e| anyhow!("{e}"))?;
+            h1_convert::materials::global_materials(map, &meta).map_err(|e| anyhow!("{e}"))?;
         let index = globals
             .iter()
             .position(|g| g == rebuild::PIECE_MATERIAL.0)
