@@ -9,7 +9,7 @@ Reproduce (both read `disc/halo3.iso`, no writes):
 
 ## Status
 
-Items 1, 2, 4 and 5 below are fixed (`CONVERTER` 64): the seven level tomls and their `base`s, the water options (`bankalpha=paint`, `watercolor=pure`; [water evidence](2026-12-06-water-shader-evidence.md), "Options of the other maps"), the sandbox rows for `jammer_equipment`, `regenerator_equipment` and `cov_defender`, and teams 2 to 7 on spawns (`scenario::h2_team`). Item 3 (shaders) and 6 (lighting probes) remain. Nothing has been imported or run.
+Items 1, 2, 4 and 5 below are fixed (`CONVERTER` 64): the seven level tomls and their `base`s, the water options (`bankalpha=paint`, `watercolor=pure`; [water evidence](2026-12-06-water-shader-evidence.md), "Options of the other maps"), the sandbox rows for `jammer_equipment`, `regenerator_equipment` and `cov_defender`, and teams 2 to 7 on spawns (`scenario::h2_team`). Item 3 is fixed (`CONVERTER` 66; [evidence](2026-12-06-self-illumination-families-evidence.md)): `plasma`, `3_channel_self_illum`, `multilayer_additive`, `edge_fade=none` and `rmcs` draw natively; unit tests written, the disc test and the build not yet run. Item 6 (lighting probes) remains. Nothing has been imported or run.
 
 ## Blocking, ranked
 
